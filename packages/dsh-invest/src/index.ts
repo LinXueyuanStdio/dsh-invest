@@ -109,6 +109,9 @@ import { BUILTIN_PROVIDERS } from './shared/settings.ts';
 import { registerSettingsActions } from './host/actions/settings.ts';
 import { registerChartDocumentActions } from './host/charts/actions.ts';
 import { registerInvestSkill } from './host/skill.ts';
+import { registerOnboardingActions } from './host/onboarding/actions.ts';
+import { createOnboardingStore } from './host/onboarding/store.ts';
+import { dshHome } from './host/paths.ts';
 import { registerTradingActions } from './host/trading/actions.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
@@ -795,6 +798,13 @@ export interface InvestHandlerExtras {
    * 请求线索。缺席时回 503。
    */
   updateCheck?: (hints: WorkspaceHints) => UpdateCheckResult | Promise<UpdateCheckResult>;
+  /**
+   * 全局引导/画像存储。缺席时 `/onboarding` 与 `profile.*` 回 503/not-implemented。
+   * 惰性函数是刻意与 settings 同一条纪律：apply 期间不碰磁盘。
+   */
+  onboarding?: () => import('./host/onboarding/store.ts').OnboardingStore | undefined;
+  /** 运行时 skill 是否注册成功（`/onboarding` 用它回答 `skill` 字段）。 */
+  skillAvailable?: () => boolean;
   /** 其他 DSH 插件注册的数据源元数据;设置页只读展示。 */
   pluginSources?: () => readonly PluginSourceInfo[];
   /** provider 注册的配置（字段 + 后端实现）；缺席时 `/provider-config*` 回 503。 */
@@ -1310,6 +1320,77 @@ async function setActiveChart(
   sendJson(res, 200, index);
 }
 
+/**
+ * 组装 `/onboarding` 的响应。状态、答案与 skill 可用性一次说完 —— 客户端据此
+ * 决定弹不弹、prompt 用正常版还是降级版。
+ * @param state - 读到的引导状态。
+ * @param extras - 可选的 skill 可用性。
+ * @returns 响应体。
+ */
+function onboardingBody(
+  state: import('./shared/onboarding.ts').OnboardingState,
+  extras: InvestHandlerExtras | undefined,
+): Record<string, unknown> {
+  return {
+    status: state.status,
+    ...(state.answers === undefined ? {} : { answers: state.answers }),
+    skill: extras?.skillAvailable?.() === true ? 'registered' : 'unavailable',
+  };
+}
+
+/** GET|HEAD /onboarding。 */
+async function serveOnboarding(res: HttpResponseLike, extras: InvestHandlerExtras | undefined): Promise<void> {
+  const store = extras?.onboarding?.();
+  if (store === undefined) {
+    sendJson(res, 503, { code: 'not-implemented', message: '这个部署没有接上引导状态存储。' });
+    return;
+  }
+  try {
+    sendJson(res, 200, onboardingBody(await store.readOnboarding(), extras));
+  } catch (error) {
+    sendJson(res, 500, { code: 'script-error', message: `读取引导状态失败:${describeError(error)}` });
+  }
+}
+
+/** PUT /onboarding。 */
+async function writeOnboarding(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  extras: InvestHandlerExtras | undefined,
+  log: InvestLogger,
+): Promise<void> {
+  const store = extras?.onboarding?.();
+  if (store === undefined) {
+    sendJson(res, 503, { code: 'not-implemented', message: '这个部署没有接上引导状态存储。' });
+    return;
+  }
+  const parsed = await readJsonPayload(req, res, readBody(req));
+  if (!parsed.ok) return;
+  const input = typeof parsed.payload === 'object' && parsed.payload !== null
+    ? parsed.payload as Record<string, unknown>
+    : {};
+  const status = input['status'];
+  if (status !== 'started' && status !== 'dismissed') {
+    sendJson(res, 400, { code: 'bad-args', message: 'status 只能是 started 或 dismissed。' });
+    return;
+  }
+  const answers = input['answers'] as import('./shared/onboarding.ts').OnboardingAnswers | undefined;
+  try {
+    const state = await store.writeOnboarding({
+      status,
+      ...(answers === undefined ? {} : { answers }),
+    });
+    sendJson(res, 200, onboardingBody(state, extras));
+  } catch (error) {
+    if (error instanceof TypeError) {
+      sendJson(res, 400, { code: 'bad-args', message: error.message });
+      return;
+    }
+    log.warn(`写入引导状态失败:${describeError(error)}`);
+    sendJson(res, 500, { code: 'script-error', message: `写入引导状态失败:${describeError(error)}` });
+  }
+}
+
 /** GET|HEAD /settings。 */
 async function serveSettings(
   req: HttpRequestLike,
@@ -1479,7 +1560,7 @@ function sendError(
   message: string,
 ): void {
   if (route === '/charts' || route.startsWith('/charts/')
-    || route === '/settings' || route === '/update-check'
+    || route === '/settings' || route === '/update-check' || route === '/onboarding'
     || route === '/actions' || route.startsWith('/actions/')
     || route === '/detail' || route.startsWith('/detail/')
     || route === '/lake' || route.startsWith('/lake/')
@@ -1981,6 +2062,12 @@ export function createInvestHandler(
       sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
     }
+    if (route === '/onboarding') {
+      if (method === 'GET' || method === 'HEAD') return serveOnboarding(res, extras);
+      if (method === 'PUT') return writeOnboarding(req, res, extras, log);
+      sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+      return;
+    }
     if (route === '/provider-config' || route.startsWith('/provider-config/')) {
       if (extras?.providerConfigs === undefined) {
         sendError(res, route, 503, 'not-implemented', '这个部署没有接 provider 配置注册表。');
@@ -2150,6 +2237,8 @@ export function createInvestHandler(
           `GET ${ROUTE_PREFIX}/charts/explore`,
           `GET ${ROUTE_PREFIX}/settings`,
           `PUT ${ROUTE_PREFIX}/settings`,
+          `GET ${ROUTE_PREFIX}/onboarding`,
+          `PUT ${ROUTE_PREFIX}/onboarding`,
           `GET ${ROUTE_PREFIX}/provider-config`,
           `POST ${ROUTE_PREFIX}/provider-config/:id`,
           `GET ${ROUTE_PREFIX}/watchlist`,
@@ -2478,6 +2567,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const hostActions = createActionRegistry((message) => log.warn(`${message}`));
   provideInvestActions(ctx, hostActions, log);
+  /*
+   * 引导状态与画像是**全局**的（$DSH_HOME/invest），不随工作区变。这里只建对象：
+   * 第一次真正读/写才碰磁盘，apply 不该因为一个目录权限就失败。
+   */
+  const onboardingStore = createOnboardingStore({
+    dir: join(dshHome(), 'invest'),
+    warn: (message) => log.warn(message),
+  });
   if (typeof ctx.inject !== 'function') {
     log.info('ctx.inject 不可用,/dsh-invest 路由未注册(右侧栏界面不受影响)。');
     return;
@@ -2612,8 +2709,13 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 交易 playbook 是一个运行时 skill:目录在会话开始时就发给模型,所以「用户说
    * 帮我交易」这一步之前它就已经知道了流程。没有 skills 服务只是少一份说明书。
    */
+  let skillsAvailable = false;
   try {
-    const skillInjection = ctx.inject(['skills'], (injected) => registerInvestSkill(injected.get('skills'), log));
+    const skillInjection = ctx.inject(['skills'], (injected) => {
+      const service = injected.get('skills');
+      skillsAvailable = typeof (service as { register?: unknown } | undefined)?.register === 'function';
+      return registerInvestSkill(service, log);
+    });
     if (typeof skillInjection === 'object' && skillInjection !== null && typeof skillInjection.dispose === 'function') {
       disposers.push(() => skillInjection.dispose?.());
     }
@@ -2646,8 +2748,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 是 `history-not-installed` 还是跳过资金费结算。
    */
   function paperSymbolOf(instrumentId: string): string {
-    // `BINANCE:BTCUSDT` / `BTC/USDT` 都要折成湖里的 `BTCUSDT`。
-    return instrumentId.replace(/^[A-Za-z0-9_-]+:/, '').replace(/[/_-]/g, '').toUpperCase();
+    // `BINANCE:BTCUSDT` / `CCXT.COINBASE:BTC/USDT` / `BTC/USDT` 都要折成湖里的
+    // `BTCUSDT`。venue 段可以带 `.`(聚合器命名空间),所以不能只认 `[A-Za-z0-9_-]`。
+    return instrumentId.replace(/^[A-Za-z0-9_.-]+:/, '').replace(/[/_-]/g, '').toUpperCase();
   }
 
   async function paperBarOf(venue: string, marketType: string, instrumentId: string): Promise<PaperBar | undefined> {
@@ -3301,6 +3404,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     pluginSources: () => sourceRegistry.list(),
     providerConfigs,
 }), 'dsh-invest: settings actions');
+  ctx.effect(
+    () => registerOnboardingActions(hostActions, () => onboardingStore, log),
+    'dsh-invest: onboarding actions',
+  );
   /*
    * 图表文档/脚本动作也在宿主侧:它们读写的是工作区里的 chart.json,页面只是
    * 展示面。留在浏览器半会让**后台会话**每改一次图都要求用户把窗口切过来。
@@ -3466,6 +3573,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           feed: (hints) => runtime.feed(hints),
           catalog: catalogFor,
           settings: (hints) => runtime.settings(hints),
+          onboarding: () => onboardingStore,
+          skillAvailable: () => skillsAvailable,
           trading: tradingFor,
           exchanges: exchangesFor,
           updateCheck: (hints) => runtime.updateCheck(hints),
