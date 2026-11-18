@@ -88,6 +88,11 @@ export interface TabSessionProps {
 export interface SidebarRightTabsLike {
   register(definition: TabTypeDefinition): () => void;
   openTab?(kind: string, options?: Record<string, unknown>): void;
+  /**
+   * 在册的类型(宿主的公开读面)。{@link tabTypeSeated} 用它探测同 id 重复。
+   * **可选**:旧宿主没有它,探测就退化为「不在册」,由注册处的 try/catch 兜底。
+   */
+  entries?(): readonly TabTypeDefinition[];
 }
 
 /** 席位系统。 */

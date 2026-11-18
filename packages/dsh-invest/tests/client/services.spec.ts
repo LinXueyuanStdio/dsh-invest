@@ -10,6 +10,7 @@ import {
   entrySeated,
   localeFaceOf,
   slotsOf,
+  tabTypeSeated,
 } from '../../src/client/services.ts';
 import type { ClientCtx } from '../../src/client/types.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
@@ -133,6 +134,35 @@ describe('slotsOf', () => {
     expect(slotsOf(ctxWith({ inject: () => () => {} }))).toBeUndefined();
     expect(slotsOf(ctxWith({ register: () => () => {} }))).toBeUndefined();
     expect(slotsOf({ effect() {} } as ClientCtx)).toBeUndefined();
+  });
+});
+
+describe('tabTypeSeated(tab 类型账本)', () => {
+  test('在册的类型命中同 id', () => {
+    const tabs = { register: () => () => {}, entries: () => [{ id: 'dsh-invest' }] };
+    expect(tabTypeSeated(tabs as never, 'dsh-invest')).toBe(true);
+  });
+
+  test('只有别的类型时不算命中(同 kind 也不算 —— 那是另一条冲突)', () => {
+    const tabs = { register: () => () => {}, entries: () => [{ id: 'someone-else' }] };
+    expect(tabTypeSeated(tabs as never, 'dsh-invest')).toBe(false);
+    expect(tabTypeSeated({ register: () => () => {} } as never, 'dsh-invest')).toBe(false);
+  });
+
+  test('失败开放:形状不符或抛错都判为不在册(于是注册继续,由调用处兜底)', () => {
+    const throwing = {
+      register: () => () => {},
+      entries(): never {
+        throw new Error('hostile registry');
+      },
+    };
+    expect(tabTypeSeated(throwing as never, 'dsh-invest')).toBe(false);
+    expect(tabTypeSeated({ register: () => () => {}, entries: () => 'nope' } as never, 'dsh-invest')).toBe(false);
+    // 敌意条目被跳过,不影响后面的正常条目。
+    expect(tabTypeSeated({
+      register: () => () => {},
+      entries: () => [null, 'x', 1, { id: 'dsh-invest' }],
+    } as never, 'dsh-invest')).toBe(true);
   });
 });
 

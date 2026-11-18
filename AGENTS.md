@@ -250,6 +250,13 @@ client-plugin runner 会为**每一次**注册强制分配新的 shadowing prior
 4. 左栏全局面板的两席(`main` / `sidebar.panellist`),按席补缺 —— 偏好可以被在线关掉
    再打开,重挂时只该补缺的那一席。
 
+**tab 类型是另一条账本**,由 `tabTypeSeated` 探 `tabs.entries()`。它不能靠上面那条判据:
+类型坐在宿主的 `SidebarRightTabRegistry.ids` 里,而正文席位 `sidebar.right.pane.tab` 是
+keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留在原处。只探席位会在那个窗口里
+重复 `register`,宿主抛 `tab type id "dsh-invest" is already registered`,异常穿出延迟注入,
+**整条客户端启动链断掉**(不只是少一个 tab)。注册处仍包一层 try/catch 兜旧宿主(没有
+`entries()` 时探测只能放行)。
+
 **失败开放**:探测失误只该导致重复注册,绝不该导致不注册。
 
 ## i18n

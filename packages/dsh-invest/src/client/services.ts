@@ -7,7 +7,7 @@
  * @module dsh-invest/client/services
  */
 
-import type { ClientCtx, ConfigFormsFace, LocaleFace, SlotsLike } from './types.ts';
+import type { ClientCtx, ConfigFormsFace, LocaleFace, SidebarRightTabsLike, SlotsLike } from './types.ts';
 
 /**
  * 把未知值收窄成普通对象(数组不算)。
@@ -48,6 +48,36 @@ export function entrySeated(ctx: ClientCtx, name: string, id: string): boolean {
       const options = asRecord(asRecord(entry)?.options);
       if (options === null) continue;
       if (options.id === id || options.key === id) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * tab 类型是否已经在宿主的注册表里。
+ *
+ * **为什么不能只看 {@link entrySeated}**:类型与正文是**两条账本**。类型坐在
+ * `SidebarRightTabRegistry.ids` 里,正文坐在 `sidebar.right.pane.tab` 席位里,
+ * 而那个席位是宿主的 keyed 会话席位 —— 声明塌掉时条目会整席消失、类型却留在原处。
+ * 在这个窗口里再挂一次,只探席位就会漏掉「类型其实还在」,`register` 随即抛
+ * `tab type id "…" is already registered`,异常穿出延迟注入,整条挂载链断掉。
+ *
+ * 探的是注册表的公开读面 `entries()`(只在册的类型)。失败开放与
+ * {@link entrySeated} 同一条:面缺失、形状不符或抛错都判为「不在册」,
+ * 于是放行 —— 真撞上重复时由调用处的 try/catch 兜底,没有一次探测失误
+ * 该让本来能用的部署变空白。
+ * @param tabs - 宿主的 tab 类型注册表。
+ * @param id - 类型的注册 id(本插件等于包名)。
+ * @returns 已经注册时为 true。
+ */
+export function tabTypeSeated(tabs: SidebarRightTabsLike, id: string): boolean {
+  try {
+    const entries = tabs.entries?.();
+    if (!Array.isArray(entries)) return false;
+    for (const entry of entries) {
+      if (asRecord(entry)?.id === id) return true;
     }
     return false;
   } catch {
