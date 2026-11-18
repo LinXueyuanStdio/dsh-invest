@@ -1,0 +1,182 @@
+/**
+ * 浏览器半入口:把三张东财卡片与三个详情注册到首页的席位。
+ *
+ * 卡片组件按 Task 19 注册的 id 对齐:`eastmoney:hot-stocks` / `hot-sectors` /
+ * `limit-up`。首页的容器按同一个 id 从 `dsh-invest-home.cards` 取组件、从
+ * `dsh-invest-home.card-details` 取详情 —— 两边各写一个字面量,写错一个字的表现是
+ * 「装了但卡片一直显示组件未加载」,所以 id 只在这里与 `shared/datasets.ts` 各存一份
+ * (后者是宿主侧注册用的,浏览器产物不 import 它)。
+ *
+ * 静态 `inject` 只有 `slots`(外壳核心服务);首页与核心都只 `import type`,运行期
+ * 由宿主的外部模块提供 —— value-import 会把它们的浏览器半打进本产物,变成两份状态。
+ *
+ * @module dsh-invest-provider-eastmoney/client
+ */
+
+import type { ComponentType } from 'react';
+import type {
+  HomeCardDetailProps,
+  HomeCardDetailsSlotName,
+  HomeCardsSlotName,
+  HomeCardProps,
+} from 'dsh-invest-home/client/service';
+import { HotSectorsCard, HotSectorsDetail } from './cards/hot-sectors.tsx';
+import { HotStocksCard, HotStocksDetail } from './cards/hot-stocks.tsx';
+import { LimitUpCard, LimitUpDetail } from './cards/limit-up.tsx';
+import { ensureStyles } from './styles.ts';
+
+/** Cordis 插件名(= 包名,也是 ModuleLoader id)。 */
+export const name = 'dsh-invest-provider-eastmoney';
+
+/** 静态依赖:只有外壳核心服务 `slots`。 */
+export const inject = ['slots'];
+
+/** 卡片组件席位;类型来自首页的公开契约,值仍只写一次。 */
+const HOME_CARDS_SLOT: HomeCardsSlotName = 'dsh-invest-home.cards';
+
+/** 卡片详情组件席位。 */
+const HOME_CARD_DETAILS_SLOT: HomeCardDetailsSlotName = 'dsh-invest-home.card-details';
+
+/** 首页席位面的最小形状(只声明用到的方法)。 */
+interface SlotsLike {
+  inject(name: string, fn: () => (() => void) | void): () => void;
+  register(spec: Record<string, unknown>, component: unknown): () => void;
+  entries?(name: string): unknown;
+}
+
+/** 浏览器插件 context 的最小切面。 */
+interface ClientCtx {
+  effect(fn: () => (() => void) | void, label?: string): unknown;
+  slots?: SlotsLike;
+}
+
+/** 一个组件注册项。 */
+interface ComponentSpec<P> {
+  readonly id: string;
+  readonly Component: ComponentType<P>;
+}
+
+/** 三张卡(顺序只影响注册顺序,显示顺序由首页布局决定)。 */
+const CARDS: readonly ComponentSpec<HomeCardProps>[] = [
+  { id: 'eastmoney:hot-stocks', Component: HotStocksCard },
+  { id: 'eastmoney:hot-sectors', Component: HotSectorsCard },
+  { id: 'eastmoney:limit-up', Component: LimitUpCard },
+];
+
+/** 三个详情,与卡片同 id 对齐。 */
+const DETAILS: readonly ComponentSpec<HomeCardDetailProps>[] = [
+  { id: 'eastmoney:hot-stocks', Component: HotStocksDetail },
+  { id: 'eastmoney:hot-sectors', Component: HotSectorsDetail },
+  { id: 'eastmoney:limit-up', Component: LimitUpDetail },
+];
+
+/** 已经挂过本插件的席位面(同一页第二次挂载不再重复注册)。 */
+const mounted = new WeakSet<object>();
+
+/** 把未知值收窄成普通对象(数组不算)。 */
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+/** 取席位面;核心服务缺席时什么都不做(不阻塞启动链)。 */
+function slotsOf(ctx: ClientCtx): SlotsLike | undefined {
+  const slots = ctx.slots;
+  if (slots === undefined) return undefined;
+  if (typeof slots.inject !== 'function' || typeof slots.register !== 'function') return undefined;
+  return slots;
+}
+
+/**
+ * 账本里是否已经坐着这个 id。
+ *
+ * 跨两次挂载时 runner 会给每次注册分配新的 priority,席位自带的同 id 去重不会触发;
+ * 只有读原始账本才能挡住「同一张卡画两遍」。失败开放:探测不到就照常注册。
+ * @param slots - 席位面。
+ * @param name - 席位名。
+ * @param id - 条目 id。
+ * @returns 已在账本里时为 true。
+ */
+function isSeated(slots: SlotsLike, name: string, id: string): boolean {
+  let entries: unknown;
+  try {
+    entries = slots.entries?.(name);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(entries)) return false;
+  for (const entry of entries) {
+    const options = asRecord(asRecord(entry)?.['options']);
+    if (options?.['id'] === id || options?.['key'] === id) return true;
+  }
+  return false;
+}
+
+/**
+ * 逐项注册;单项失败不影响其余项,返回撤销全部成功项的 disposer。
+ * @param slots - 席位面。
+ * @param slot - 席位名。
+ * @param specs - 组件注册项。
+ * @returns 撤销函数。
+ */
+function registerAll<P>(slots: SlotsLike, slot: string, specs: readonly ComponentSpec<P>[]): () => void {
+  const disposers: Array<() => void> = [];
+  for (const spec of specs) {
+    if (isSeated(slots, slot, spec.id)) continue;
+    try {
+      disposers.push(slots.register({ name: slot, id: spec.id }, spec.Component));
+    } catch {
+      // 一个 id 撞了(或席位没声明)不该挡住另外两个。
+    }
+  }
+  return () => {
+    for (const dispose of [...disposers].reverse()) {
+      try {
+        dispose();
+      } catch {
+        // 宿主可能已经先清理了;清理链不能因此中断。
+      }
+    }
+  };
+}
+
+/**
+ * 把一段注册挂进 effect 生命周期;`slots.inject` 在席位声明之后才跑。
+ * @param ctx - 浏览器 context。
+ * @param slots - 席位面。
+ * @param slot - 席位名。
+ * @param specs - 组件注册项。
+ * @param label - effect 的诊断名。
+ */
+function injectSlot<P>(
+  ctx: ClientCtx,
+  slots: SlotsLike,
+  slot: string,
+  specs: readonly ComponentSpec<P>[],
+  label: string,
+): void {
+  ctx.effect(() => {
+    try {
+      return slots.inject(slot, () => registerAll(slots, slot, specs));
+    } catch {
+      return () => {};
+    }
+  }, label);
+}
+
+/**
+ * 浏览器半入口。
+ * @param ctx - 浏览器插件 context。
+ */
+export function apply(ctx: ClientCtx): void {
+  ensureStyles();
+  const slots = slotsOf(ctx);
+  if (slots === undefined) return;
+  if (mounted.has(slots)) return;
+  if (typeof ctx.effect !== 'function') return;
+  mounted.add(slots);
+  ctx.effect(() => () => { mounted.delete(slots); }, 'eastmoney:mount-guard');
+  injectSlot(ctx, slots, HOME_CARDS_SLOT, CARDS, 'eastmoney:cards');
+  injectSlot(ctx, slots, HOME_CARD_DETAILS_SLOT, DETAILS, 'eastmoney:card-details');
+}

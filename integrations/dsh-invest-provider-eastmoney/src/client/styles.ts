@@ -1,0 +1,218 @@
+/**
+ * 三张东财卡片 body 的样式(作用域化)。
+ *
+ * 外框、卡槽网格与卡片标题由首页画,这里只画 body:列宽、状态行、涨跌颜色。三条
+ * 规矩与仓库其余界面一致:每个顶层选择器以 `.dsh-invest-*` 开头;主题令牌只用宿主
+ * 声明过的名字且带 fallback;响应式走容器查询(卡片自己的根是容器,窄跨度时先收起
+ * 次要列,而不是让整页横向溢出)。
+ *
+ * @module dsh-invest-provider-eastmoney/client/styles
+ */
+
+const STYLE_ID = 'dsh-invest-provider-eastmoney-styles';
+
+/** 样式表正文;测试与构建都靠它核对类名覆盖面。 */
+export const EASTMONEY_CSS = `
+.dsh-invest-eastmoney-card,
+.dsh-invest-eastmoney-detail {
+  --eastmoney-text: var(--dsw-alias-label-primary, #e6e8eb);
+  --eastmoney-soft: var(--dsw-alias-label-secondary, #a8adb5);
+  --eastmoney-muted: var(--dsw-alias-label-tertiary, #8a8f98);
+  --eastmoney-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
+  --eastmoney-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
+  --eastmoney-up: var(--dsw-alias-state-error-primary, #e5484d);
+  --eastmoney-down: var(--dsw-alias-state-success-primary, #0ecb81);
+  --eastmoney-gap: 4px;
+  min-width: 0;
+  color: var(--eastmoney-text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.dsh-invest-eastmoney-card {
+  container-type: inline-size;
+}
+
+.dsh-invest-eastmoney-caption {
+  margin: 0 0 6px;
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-eastmoney-stale {
+  margin: 0 0 6px;
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-eastmoney-table {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-head,
+.dsh-invest-eastmoney-row {
+  display: grid;
+  align-items: center;
+  gap: var(--eastmoney-gap);
+  min-width: 0;
+  padding: 3px 4px;
+}
+
+.dsh-invest-eastmoney-head {
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+  border-bottom: 1px solid var(--eastmoney-border);
+}
+
+.dsh-invest-eastmoney-row {
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.dsh-invest-eastmoney-row:hover {
+  background: var(--eastmoney-hover);
+}
+
+.dsh-invest-eastmoney-row:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary, #2563eb);
+  outline-offset: -2px;
+}
+
+.dsh-invest-eastmoney-row-stocks {
+  grid-template-columns: 1.8em minmax(0, 1fr) auto auto auto;
+}
+
+.dsh-invest-eastmoney-row-stocks-detail {
+  grid-template-columns: 1.8em minmax(0, 1.6fr) 4.4em auto auto auto;
+}
+
+.dsh-invest-eastmoney-row-sectors {
+  grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+}
+
+.dsh-invest-eastmoney-row-limit-up {
+  grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1.3fr);
+}
+
+.dsh-invest-eastmoney-row-limit-up-detail {
+  grid-template-columns: minmax(0, 1.2fr) 4.4em auto auto auto auto minmax(0, 1.2fr);
+}
+
+.dsh-invest-eastmoney-rank {
+  color: var(--eastmoney-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dsh-invest-eastmoney-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ticker {
+  margin-left: 6px;
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-eastmoney-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-up {
+  color: var(--eastmoney-up);
+}
+
+.dsh-invest-eastmoney-down {
+  color: var(--eastmoney-down);
+}
+
+.dsh-invest-eastmoney-reason {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--eastmoney-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-count {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+
+.dsh-invest-eastmoney-count-label {
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-eastmoney-count-value {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-eastmoney-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 2px;
+  color: var(--eastmoney-muted);
+}
+
+.dsh-invest-eastmoney-state-error {
+  color: var(--dsw-alias-state-error-primary, #e5484d);
+}
+
+.dsh-invest-eastmoney-error-message {
+  color: var(--eastmoney-soft);
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-eastmoney-retry {
+  padding: 3px 10px;
+  border: 1px solid var(--eastmoney-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--eastmoney-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dsh-invest-eastmoney-retry:hover {
+  background: var(--eastmoney-hover);
+}
+
+@container (max-width: 300px) {
+  .dsh-invest-eastmoney-hide-narrow {
+    display: none;
+  }
+}
+`;
+
+/**
+ * 把样式表插进文档一次。多次调用(重挂/HMR)不会重复插入。
+ */
+export function ensureStyles(): void {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById(STYLE_ID) !== null) return;
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = EASTMONEY_CSS;
+  document.head.append(style);
+}

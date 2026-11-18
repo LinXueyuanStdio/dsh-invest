@@ -1,0 +1,145 @@
+/**
+ * 热门板块卡与详情。
+ *
+ * 板块代码不是可交易的标的(东财的 `BKxxxx`),所以行内**没有**动作 —— 点板块行与
+ * 点卡片空白一样落到首页外框的整卡打开(进详情)。`inflow` / `leader` 在上游缺失时
+ * 显示占位符,不补 0、不补空板块名。
+ *
+ * @module dsh-invest-provider-eastmoney/client/cards/hot-sectors
+ */
+
+import type { ReactElement } from 'react';
+import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
+import {
+  CardBody,
+  DASH,
+  formatPct,
+  formatSignedAmount,
+  numberOf,
+  rowsOf,
+  staleBlock,
+  stateBlock,
+  textOf,
+  toneClass,
+  translator,
+} from './common.tsx';
+
+/** 卡片最多画 6 行。 */
+const CARD_ROWS = 6;
+
+/** 详情最多画 100 行(与 dataset 的 limit 上限一致)。 */
+const DETAIL_ROWS = 100;
+
+/** 校验后的一行。 */
+interface SectorRow {
+  readonly code: string;
+  readonly name: string;
+  readonly changePct: number;
+  readonly leader?: string;
+  readonly inflow?: number;
+}
+
+/**
+ * 把 `ready.value` 收窄成板块行。
+ * @param value - dataset 载荷。
+ * @returns 可用行;形状不对时 undefined。
+ */
+function sectorsOf(value: unknown): readonly SectorRow[] | undefined {
+  const rows = rowsOf(value);
+  if (rows === undefined) return undefined;
+  const parsed: SectorRow[] = [];
+  for (const row of rows) {
+    const code = textOf(row['code']);
+    const name = textOf(row['name']);
+    const changePct = numberOf(row['changePct']);
+    if (code === undefined || name === undefined || changePct === undefined) continue;
+    const leader = textOf(row['leader']);
+    const inflow = numberOf(row['inflow']);
+    parsed.push({
+      code,
+      name,
+      changePct,
+      ...(leader === undefined ? {} : { leader }),
+      ...(inflow === undefined ? {} : { inflow }),
+    });
+  }
+  return parsed;
+}
+
+/** 一列板块。 */
+function SectorsTable(props: {
+  readonly rows: readonly SectorRow[];
+  readonly locale?: string;
+}): ReactElement {
+  const t = translator(props.locale);
+  return (
+    <div className="dsh-invest-eastmoney-table">
+      <div className="dsh-invest-eastmoney-head dsh-invest-eastmoney-row-sectors">
+        <span>{t('sector.name')}</span>
+        <span className="dsh-invest-eastmoney-num">{t('sector.change')}</span>
+        <span className="dsh-invest-eastmoney-num">{t('sector.inflow')}</span>
+        <span>{t('sector.leader')}</span>
+      </div>
+      {props.rows.map((row) => (
+        <div key={row.code} className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-sectors" data-sector-code={row.code}>
+          <span className="dsh-invest-eastmoney-name">
+            {row.name}
+            <span className="dsh-invest-eastmoney-ticker">{row.code}</span>
+          </span>
+          <span className={`dsh-invest-eastmoney-num ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
+          <span className="dsh-invest-eastmoney-num">
+            {row.inflow === undefined ? DASH : formatSignedAmount(row.inflow, props.locale)}
+          </span>
+          <span className="dsh-invest-eastmoney-reason">{row.leader ?? DASH}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 卡片 body。 */
+export function HotSectorsCard(props: HomeCardProps): ReactElement {
+  const t = translator(props.locale);
+  return (
+    <div className="dsh-invest-eastmoney-card" data-eastmoney-card="hot-sectors">
+      <CardBody
+        locale={props.locale}
+        data={props.data}
+        ready={(value, stale) => {
+          const rows = sectorsOf(value);
+          if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
+          return (
+            <>
+              {staleBlock(t, stale)}
+              <SectorsTable rows={rows.slice(0, CARD_ROWS)} locale={props.locale} />
+            </>
+          );
+        }}
+      />
+    </div>
+  );
+}
+
+/** 详情 body。 */
+export function HotSectorsDetail(props: HomeCardDetailProps): ReactElement {
+  const t = translator(props.locale);
+  return (
+    <div className="dsh-invest-eastmoney-detail" data-eastmoney-detail="hot-sectors">
+      <CardBody
+        locale={props.locale}
+        data={props.data}
+        ready={(value, stale) => {
+          const rows = sectorsOf(value);
+          if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
+          return (
+            <>
+              <p className="dsh-invest-eastmoney-caption">{t('detail.sectors')}</p>
+              {staleBlock(t, stale)}
+              <SectorsTable rows={rows.slice(0, DETAIL_ROWS)} locale={props.locale} />
+            </>
+          );
+        }}
+      />
+    </div>
+  );
+}

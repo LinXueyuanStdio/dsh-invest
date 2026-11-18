@@ -1,0 +1,474 @@
+/**
+ * 三张东财卡片与三个详情的浏览器半行为。
+ *
+ * 断言的是**卡片 body 的契约**:五态各有可读文本、行点击进标的详情且不触发整卡
+ * 打开、板块行没有行内动作(点哪里都进卡片详情)、涨停卡是「总数 + 5 行」而详情
+ * 是完整列表。整卡打开由首页的 `CardFrame` 实现,这里用一个同规则的极简外框复现
+ * 它的冒泡判据(`[data-card-interactive]` / 原生控件让路)。
+ *
+ * @module tests/client/cards
+ */
+
+import { act, createElement, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  HomeCardData,
+  HomeCardDetailProps,
+  HomeCardProps,
+  HomeCardView,
+} from 'dsh-invest-home/client/service';
+import { apply } from '../../src/client/index.tsx';
+import { HotSectorsCard, HotSectorsDetail } from '../../src/client/cards/hot-sectors.tsx';
+import { HotStocksCard, HotStocksDetail } from '../../src/client/cards/hot-stocks.tsx';
+import { LimitUpCard, LimitUpDetail } from '../../src/client/cards/limit-up.tsx';
+import type {
+  HotSectorsPayload,
+  HotStocksPayload,
+  LimitUpPayload,
+} from '../../src/shared/datasets.ts';
+
+const HOT_STOCKS_ID = 'eastmoney:hot-stocks';
+const HOT_SECTORS_ID = 'eastmoney:hot-sectors';
+const LIMIT_UP_ID = 'eastmoney:limit-up';
+
+/* ── 渲染工具 ─────────────────────────────────────────────────────── */
+
+const mounted: Array<{ root: Root; container: HTMLElement }> = [];
+
+afterEach(() => {
+  act(() => {
+    for (const { root } of mounted) root.unmount();
+  });
+  for (const { container } of mounted) container.remove();
+  mounted.length = 0;
+});
+
+/** 挂进 jsdom,返回容器。 */
+function mount(element: ReactElement): HTMLElement {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  let root: Root | undefined;
+  act(() => {
+    root = createRoot(container);
+    root.render(element);
+  });
+  mounted.push({ root: root as Root, container });
+  return container;
+}
+
+/** 找一个纯文本节点(避免匹配到包含子元素的父节点)。 */
+function byText(container: HTMLElement, text: string): HTMLElement {
+  for (const element of container.querySelectorAll<HTMLElement>('*')) {
+    if (element.children.length === 0 && element.textContent === text) return element;
+  }
+  throw new Error(`没有找到文本「${text}」:${container.textContent ?? ''}`);
+}
+
+/** 在 act 里点一下。 */
+function click(element: Element): void {
+  act(() => {
+    element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  });
+}
+
+/**
+ * 首页 CardFrame 的点击判据复现:原生控件与 `[data-card-interactive]` 让路,
+ * 其余冒泡到外框 → 整卡打开。
+ */
+function FrameHarness(props: { readonly open: () => void; readonly children: ReactElement }): ReactElement {
+  const onClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
+    const target = event.target;
+    const selector = 'button, a, input, select, textarea, [role="button"], [data-card-interactive]';
+    if (target instanceof Element && target.closest(selector) !== null) return;
+    props.open();
+  };
+  return createElement('div', { onClick, 'data-frame': 'true' }, props.children);
+}
+
+/* ── 替身 props ───────────────────────────────────────────────────── */
+
+/** 一张卡片在布局里的视图。 */
+function cardView(id: string): HomeCardView {
+  return {
+    id,
+    name: { zh: '卡片', en: 'Card' },
+    description: { zh: '说明', en: 'Description' },
+    defaultSpan: 1,
+    dataset: { id },
+    available: true,
+    enabled: true,
+    position: 0,
+    span: 1,
+  };
+}
+
+/** 卡片 props;只覆盖用例关心的字段。 */
+function props(overrides: Partial<HomeCardProps> = {}): HomeCardProps {
+  return {
+    id: HOT_STOCKS_ID,
+    locale: 'zh',
+    active: true,
+    card: cardView(HOT_STOCKS_ID),
+    data: { status: 'loading' },
+    open: vi.fn(),
+    openInstrument: vi.fn(),
+    openPage: vi.fn(),
+    ...overrides,
+  };
+}
+
+/** 详情 props。 */
+function detailProps(overrides: Partial<HomeCardDetailProps> = {}): HomeCardDetailProps {
+  return {
+    card: cardView(HOT_STOCKS_ID),
+    locale: 'zh',
+    data: { status: 'loading' },
+    close: vi.fn(),
+    openInstrument: vi.fn(),
+    openPage: vi.fn(),
+    ...overrides,
+  };
+}
+
+/** `ready` 数据视图。 */
+function ready(value: unknown, stale = false): HomeCardData {
+  return {
+    status: 'ready',
+    value,
+    asOf: 1,
+    ...(stale ? { stale: true as const } : {}),
+  };
+}
+
+/* ── fixtures(与 Task 19 的载荷契约一致) ─────────────────────────── */
+
+const HOT_STOCKS: HotStocksPayload = {
+  rows: [
+    { ticker: '600519', name: '贵州茅台', price: 1500, changePct: 1.2, turnover: 1e9 },
+    { ticker: '000001', name: '平安银行', price: 12.34, changePct: -0.5, turnover: 2.5e8 },
+    ...Array.from({ length: 10 }, (_, index) => ({
+      ticker: String(600000 + index).padStart(6, '0'),
+      name: `样本股票${index + 3}`,
+      price: 10 + index,
+      changePct: index % 2 === 0 ? 0.8 : -1.1,
+      turnover: 1e7 * (index + 1),
+    })),
+  ],
+};
+
+const HOT_SECTORS: HotSectorsPayload = {
+  rows: [
+    { code: 'BK0475', name: '银行', changePct: 2.4, leader: '招商银行', inflow: 1.2e9 },
+    { code: 'BK0473', name: '证券', changePct: -0.8 },
+    { code: 'BK0447', name: '半导体', changePct: 3.1, leader: '中芯国际', inflow: -2.5e8 },
+    { code: 'BK0428', name: '光伏设备', changePct: 1.7, leader: '隆基绿能', inflow: 3.4e8 },
+    { code: 'BK0727', name: '汽车整车', changePct: 0.9, leader: '比亚迪', inflow: 6.1e8 },
+    { code: 'BK0478', name: '酿酒行业', changePct: -1.3, leader: '贵州茅台', inflow: -9.9e8 },
+    { code: 'BK0465', name: '医药商业', changePct: 0.6, leader: '老百姓', inflow: 8.8e7 },
+    { code: 'BK0459', name: '消费电子', changePct: -0.4, leader: '立讯精密', inflow: -1.6e8 },
+  ],
+};
+
+const LIMIT_UP: LimitUpPayload = {
+  count: 42,
+  rows: [
+    { ticker: '600519', name: '贵州茅台', price: 1500, changePct: 10, streak: 3, time: '09:25:00', reason: '酿酒行业', industry: '酿酒行业' },
+    { ticker: '000001', name: '平安银行', price: 12.34, changePct: 10.02 },
+    { ticker: '600000', name: '浦发银行', price: 9.8, changePct: 10, streak: 2, time: '09:30:12', reason: '银行' },
+    { ticker: '000002', name: '万科A', price: 7.7, changePct: 10, streak: 1, time: '09:31:00', reason: '房地产' },
+    { ticker: '600036', name: '招商银行', price: 36.5, changePct: 10, streak: 4, time: '09:32:00', reason: '银行' },
+    { ticker: '601318', name: '中国平安', price: 51.2, changePct: 10, streak: 1, time: '09:33:00', reason: '保险' },
+    { ticker: '600030', name: '中信证券', price: 26.8, changePct: 10, streak: 5, time: '09:34:00', reason: '证券' },
+  ],
+};
+
+/* ── 五态 ─────────────────────────────────────────────────────────── */
+
+const CARD_CASES = [
+  { name: '热门股票', id: HOT_STOCKS_ID, Card: HotStocksCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
+  { name: '热门板块', id: HOT_SECTORS_ID, Card: HotSectorsCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
+  { name: '涨停聚焦', id: LIMIT_UP_ID, Card: LimitUpCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
+] as const;
+
+for (const item of CARD_CASES) {
+  const Card = item.Card;
+  describe(`${item.name}的五态`, () => {
+    it('loading 有可读文本', () => {
+      const container = mount(createElement(Card, props({ id: item.id, card: cardView(item.id), data: { status: 'loading' } })));
+      expect(container.textContent).toContain(item.loading);
+    });
+
+    it('empty 有可读文本', () => {
+      const container = mount(createElement(Card, props({ id: item.id, card: cardView(item.id), data: { status: 'empty' } })));
+      expect(container.textContent).toContain(item.empty);
+    });
+
+    it('ready 但没有行时按 empty 画', () => {
+      const emptyValue = item.id === LIMIT_UP_ID ? { count: 0, rows: [] } : { rows: [] };
+      const container = mount(createElement(Card, props({ id: item.id, card: cardView(item.id), data: ready(emptyValue) })));
+      expect(container.textContent).toContain(item.empty);
+    });
+
+    it('static 有可读文本', () => {
+      const container = mount(createElement(Card, props({ id: item.id, card: cardView(item.id), data: { status: 'static' } })));
+      expect(container.textContent).toContain(item.empty);
+    });
+
+    it('error 带说明与可重试的按钮', () => {
+      const retry = vi.fn();
+      const container = mount(createElement(Card, props({
+        id: item.id,
+        card: cardView(item.id),
+        data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
+      })));
+      expect(container.textContent).toContain(item.error);
+      expect(container.textContent).toContain('上游不可用');
+      click(byText(container, '重试'));
+      expect(retry).toHaveBeenCalledTimes(1);
+    });
+  });
+}
+
+/* ── 热门股票 ─────────────────────────────────────────────────────── */
+
+describe('热门股票卡', () => {
+  it('8–10 行,带排名/价格/涨跌幅/成交额', () => {
+    const container = mount(createElement(HotStocksCard, props({ data: ready(HOT_STOCKS) })));
+    const rows = container.querySelectorAll('[data-stock-ticker]');
+    expect(rows.length).toBe(10);
+    const first = rows[0] as HTMLElement;
+    expect(first.textContent).toContain('1');
+    expect(first.textContent).toContain('贵州茅台');
+    expect(first.textContent).toContain('1500.00');
+    expect(first.textContent).toContain('+1.20%');
+    expect(first.textContent).toContain('10.00亿');
+    const second = rows[1] as HTMLElement;
+    expect(second.textContent).toContain('-0.50%');
+    expect(second.textContent).toContain('2.50亿');
+  });
+
+  it('行点击进标的详情,整卡点击走 open()', () => {
+    const open = vi.fn();
+    const openInstrument = vi.fn();
+    const container = mount(createElement(FrameHarness, {
+      open,
+      children: createElement(HotStocksCard, props({ data: ready(HOT_STOCKS), open, openInstrument })),
+    }));
+    // 行是显式可交互元素:自己的动作优先,整卡打开必须让路。
+    const row = container.querySelector('[data-stock-ticker="600519"]');
+    expect(row?.getAttribute('data-card-interactive')).toBe('true');
+    click(row as Element);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', undefined);
+    expect(open).not.toHaveBeenCalled();
+
+    // 非交互区域(表头)冒泡到外框 → 整卡打开。
+    click(byText(container, '价格'));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('stale 数据有提示,但不挡住旧值', () => {
+    const container = mount(createElement(HotStocksCard, props({ data: ready(HOT_STOCKS, true) })));
+    expect(container.textContent).toContain('行情可能已过期');
+    expect(container.textContent).toContain('贵州茅台');
+  });
+
+  it('英文界面用英文标签与缩写的金额单位', () => {
+    const container = mount(createElement(HotStocksCard, props({ locale: 'en', data: ready(HOT_STOCKS) })));
+    expect(container.textContent).toContain('Price');
+    expect(container.textContent).toContain('Turnover');
+    expect(container.textContent).toContain('1.00B');
+  });
+});
+
+describe('热门股票详情', () => {
+  it('画完整列表(卡片只画 10 行)', () => {
+    const container = mount(createElement(HotStocksDetail, detailProps({ data: ready(HOT_STOCKS) })));
+    expect(container.querySelectorAll('[data-stock-ticker]').length).toBe(12);
+    expect(container.textContent).toContain('样本股票12');
+  });
+
+  it('行点击进标的详情', () => {
+    const openInstrument = vi.fn();
+    const container = mount(createElement(HotStocksDetail, detailProps({
+      data: ready(HOT_STOCKS),
+      openInstrument,
+    })));
+    click(container.querySelector('[data-stock-ticker="600519"]') as Element);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', undefined);
+  });
+
+  it('错误的详情也有重试', () => {
+    const retry = vi.fn();
+    const container = mount(createElement(HotStocksDetail, detailProps({
+      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
+    })));
+    expect(container.textContent).toContain('加载失败');
+    click(byText(container, '重试'));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+});
+
+/* ── 热门板块 ─────────────────────────────────────────────────────── */
+
+describe('热门板块卡', () => {
+  it('5–6 行,带涨幅/资金/领涨股', () => {
+    const container = mount(createElement(HotSectorsCard, props({ data: ready(HOT_SECTORS) })));
+    const rows = container.querySelectorAll('[data-sector-code]');
+    expect(rows.length).toBe(6);
+    const first = rows[0] as HTMLElement;
+    expect(first.textContent).toContain('银行');
+    expect(first.textContent).toContain('+2.40%');
+    expect(first.textContent).toContain('+12.00亿');
+    expect(first.textContent).toContain('招商银行');
+    // 第二行没有领涨股与资金 → 不编造,显示占位。
+    expect((rows[1] as HTMLElement).textContent).toContain('—');
+  });
+
+  it('行内没有动作,点击板块行落到整卡 open()', () => {
+    const open = vi.fn();
+    const openInstrument = vi.fn();
+    const container = mount(createElement(FrameHarness, {
+      open,
+      children: createElement(HotSectorsCard, props({ data: ready(HOT_SECTORS), open, openInstrument })),
+    }));
+    const row = container.querySelector('[data-sector-code="BK0475"]');
+    expect(row?.getAttribute('data-card-interactive')).toBeNull();
+    click(row as Element);
+    expect(openInstrument).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('热门板块详情', () => {
+  it('画完整列表与资金列', () => {
+    const container = mount(createElement(HotSectorsDetail, detailProps({ data: ready(HOT_SECTORS) })));
+    // 卡片只画 6 行,详情画完整 8 行。
+    expect(container.querySelectorAll('[data-sector-code]').length).toBe(8);
+    expect(container.textContent).toContain('主力净流入');
+    expect(container.textContent).toContain('半导体');
+    expect(container.textContent).toContain('-2.50亿');
+    expect(container.textContent).toContain('消费电子');
+  });
+});
+
+/* ── 涨停聚焦 ─────────────────────────────────────────────────────── */
+
+describe('涨停聚焦卡', () => {
+  it('画涨停总数 + 5 行(连板/时间/原因)', () => {
+    const container = mount(createElement(LimitUpCard, props({ data: ready(LIMIT_UP) })));
+    expect(container.textContent).toContain('涨停数');
+    expect(container.textContent).toContain('42 只');
+    const rows = container.querySelectorAll('[data-limit-up-ticker]');
+    expect(rows.length).toBe(5);
+    const first = rows[0] as HTMLElement;
+    expect(first.textContent).toContain('贵州茅台');
+    expect(first.textContent).toContain('3连板');
+    expect(first.textContent).toContain('09:25:00');
+    expect(first.textContent).toContain('酿酒行业');
+    // 缺连板/时间/原因的行不编造。
+    expect((rows[1] as HTMLElement).textContent).toContain('—');
+    // 第 6 行留给详情。
+    expect(container.textContent).not.toContain('中国平安');
+  });
+
+  it('行点击进标的详情,整卡点击走 open()', () => {
+    const open = vi.fn();
+    const openInstrument = vi.fn();
+    const container = mount(createElement(FrameHarness, {
+      open,
+      children: createElement(LimitUpCard, props({ data: ready(LIMIT_UP), open, openInstrument })),
+    }));
+    click(container.querySelector('[data-limit-up-ticker="600519"]') as Element);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', undefined);
+    expect(open).not.toHaveBeenCalled();
+    click(byText(container, '首封'));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('涨停聚焦详情', () => {
+  it('画总数与完整涨停池(价格/涨跌幅)', () => {
+    const container = mount(createElement(LimitUpDetail, detailProps({ data: ready(LIMIT_UP) })));
+    expect(container.textContent).toContain('42 只');
+    expect(container.querySelectorAll('[data-limit-up-ticker]').length).toBe(7);
+    expect(container.textContent).toContain('中国平安');
+    expect(container.textContent).toContain('51.20');
+    expect(container.textContent).toContain('+10.00%');
+  });
+
+  it('行点击进标的详情', () => {
+    const openInstrument = vi.fn();
+    const container = mount(createElement(LimitUpDetail, detailProps({ data: ready(LIMIT_UP), openInstrument })));
+    click(container.querySelector('[data-limit-up-ticker="600519"]') as Element);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', undefined);
+  });
+});
+
+/* ── 注册面 ───────────────────────────────────────────────────────── */
+
+describe('client 半注册', () => {
+  it('三张卡与三个详情按 Task 19 的 id 注册到首页席位', () => {
+    const registered = new Map<string, string[]>();
+    const slots = {
+      inject(_name: string, fn: () => (() => void) | void): () => void {
+        fn();
+        return () => {};
+      },
+      register(spec: Record<string, unknown>, _component: unknown): () => void {
+        const name = String(spec['name']);
+        const id = String(spec['id']);
+        const list = registered.get(name) ?? [];
+        list.push(id);
+        registered.set(name, list);
+        return () => {};
+      },
+      entries(): unknown {
+        return [];
+      },
+    };
+    const ctx = {
+      effect(fn: () => (() => void) | void): unknown {
+        return fn();
+      },
+      slots,
+    };
+
+    apply(ctx);
+
+    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID]);
+    expect(registered.get('dsh-invest-home.card-details')).toEqual([HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID]);
+
+    // 同页第二次挂载不重复注册(席位账本跨挂载不去重)。
+    apply(ctx);
+    expect(registered.get('dsh-invest-home.cards')).toHaveLength(3);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(3);
+  });
+
+  it('账本里已经坐着的 id 不再注册', () => {
+    const registered = new Map<string, string[]>();
+    const slots = {
+      inject(_name: string, fn: () => (() => void) | void): () => void {
+        fn();
+        return () => {};
+      },
+      register(spec: Record<string, unknown>, _component: unknown): () => void {
+        const name = String(spec['name']);
+        const id = String(spec['id']);
+        const list = registered.get(name) ?? [];
+        list.push(id);
+        registered.set(name, list);
+        return () => {};
+      },
+      entries(name: string): unknown {
+        if (name !== 'dsh-invest-home.cards') return [];
+        return [{ options: { id: HOT_STOCKS_ID } }];
+      },
+    };
+
+    apply({ effect: (fn) => fn(), slots });
+
+    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_SECTORS_ID, LIMIT_UP_ID]);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(3);
+  });
+});
