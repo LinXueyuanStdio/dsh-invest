@@ -11,6 +11,8 @@
 import {
   ONBOARDING_GOALS,
   ONBOARDING_MARKETS,
+  normalizeProfile,
+  type InvestmentProfile,
   type OnboardingAnswers,
   type OnboardingStatus,
 } from '../shared/onboarding.ts';
@@ -22,6 +24,8 @@ export interface OnboardingSnapshot {
   readonly status: OnboardingStatus;
   readonly answers?: OnboardingAnswers;
   readonly skill: 'registered' | 'unavailable';
+  /** 已经落盘的画像（重新引导时用它跳过问卷）。 */
+  readonly profile?: InvestmentProfile;
 }
 
 /** 客户端面。 */
@@ -55,6 +59,7 @@ function snapshotOf(body: unknown): OnboardingSnapshot {
       ? {}
       : { answers: { markets, goal } }),
     skill: body['skill'] === 'registered' ? 'registered' : 'unavailable',
+    ...(normalizeProfile(body['profile']) === undefined ? {} : { profile: normalizeProfile(body['profile']) }),
   };
 }
 

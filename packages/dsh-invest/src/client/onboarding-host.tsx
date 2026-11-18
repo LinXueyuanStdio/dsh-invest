@@ -194,11 +194,9 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
   const [fallback, setFallback] = useState<{ prompt: string; copied: boolean } | undefined>(undefined);
   const [choice, setChoice] = useState<{ id?: string; path?: string }>({});
   const autoOpened = useRef(false);
+  const restartRef = useRef<() => void>(() => { /* 等下面装配 */ });
   const ready = useSyncExternalStore(subscribeOnboardingRuntime, onboardingRuntimeReady, onboardingRuntimeReady);
-  useOnboardingRequest(() => {
-    setError(undefined);
-    setOpen(true);
-  });
+  useOnboardingRequest(() => { restartRef.current(); });
   useEffect(() => () => { dialogClaimed = false; }, []);
 
   useEffect(() => {
@@ -247,8 +245,12 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     setFallback(undefined);
   };
 
-  const dismiss = (): void => {
-    void runtime?.api.update({ status: 'dismissed' })
+  const dismiss = (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }): void => {
+    const answers = input.markets.length === 0 ? undefined : { markets: input.markets, goal: input.goal };
+    setSnapshot((previous) => previous === undefined
+      ? previous
+      : { ...previous, status: 'dismissed', ...(answers === undefined ? {} : { answers }) });
+    void runtime?.api.update({ status: 'dismissed', ...(answers === undefined ? {} : { answers }) })
       .then(close)
       .catch(() => { setError(t('onboarding.error.state')); });
   };
@@ -330,6 +332,57 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     })();
   };
 
+  /** 重新引导：有画像就直接按画像预填，不再问一遍问卷。 */
+  const startFromProfile = (): void => {
+    const attached = runtime;
+    const profile = snapshot?.profile;
+    if (attached === undefined || profile === undefined || profile.markets.length === 0) {
+      setError(undefined);
+      setOpen(true);
+      return;
+    }
+    const markets = profile.markets;
+    const goal = profile.goal ?? 'watch';
+    const prompt = buildOnboardingPrompt({ mode: 'rerun', t, markets, goal, profile });
+    setBusy(true);
+    setError(undefined);
+    void prefillOnboardingSession({
+      services: attached.services,
+      api: attached.api,
+      prompt,
+      answers: { markets, goal },
+      ...(choice.id === undefined ? {} : { workspaceId: choice.id }),
+      ...(workspacePath === undefined ? {} : { workspacePath }),
+      t,
+    }).then((result) => {
+      setBusy(false);
+      if (result.ok && result.prefill === 'verified') {
+        setSnapshot({ status: 'started', skill: snapshot.skill });
+        close();
+        return;
+      }
+      setOpen(true);
+      if (result.ok) setFallback({ prompt, copied: false });
+      else setError(result.message);
+    }).catch((cause: unknown) => {
+      setBusy(false);
+      setOpen(true);
+      setError(cause instanceof Error ? cause.message : t('onboarding.error.prefill'));
+    });
+  };
+
+  restartRef.current = () => {
+    if (snapshot?.profile !== undefined) startFromProfile();
+    else {
+      setError(undefined);
+      setOpen(true);
+    }
+  };
+
+  const hint = snapshot.skill === 'unavailable'
+    ? t('onboarding.hint.noSkill')
+    : (runtime?.services.conversation === undefined ? t('onboarding.hint.legacy') : undefined);
+
   if (!open) return marker;
 
   return createElement(Fragment, null, marker, createElement(OnboardingDialog, {
@@ -340,8 +393,14 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     ...(workspacePath === undefined ? {} : { workspacePath }),
     onStart: start,
     onDismiss: dismiss,
+    onSkip: () => { start({ markets: [], goal: 'browse' }); },
+    ...(snapshot.answers === undefined ? {} : {
+      initialMarkets: snapshot.answers.markets,
+      initialGoal: snapshot.answers.goal,
+    }),
+    ...(hint === undefined ? {} : { hint }),
     onPickWorkspace: pickWorkspace,
-    onClose: dismiss,
+    onClose: (input) => { dismiss(input); },
     ...(fallback === undefined ? {} : {
       fallbackPrompt: fallback.prompt,
       fallbackCopied: fallback.copied,

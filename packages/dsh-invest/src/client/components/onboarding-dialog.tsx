@@ -11,7 +11,9 @@
  * @module dsh-invest/client/components/onboarding-dialog
  */
 
-import { createElement, Fragment, useId, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  createElement, Fragment, useEffect, useId, useRef, useState, type ReactElement, type ReactNode,
+} from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   ArrowRight, Bitcoin, Building2, CandlestickChart, Check, Compass, Eye, FlaskConical,
@@ -36,9 +38,16 @@ export interface OnboardingDialogProps {
   readonly workspaceLabel: string;
   readonly workspacePath?: string;
   readonly onStart: (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }) => void;
-  readonly onDismiss: () => void;
+  readonly onDismiss: (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }) => void;
+  /** 用户不想答题：直接开一个会话，让 agent 在对话里补问。 */
+  readonly onSkip?: () => void;
+  /** 上一次的选择（dismissed 后重开 / 重新引导时恢复）。 */
+  readonly initialMarkets?: OnboardingMarket[];
+  readonly initialGoal?: OnboardingGoal;
+  /** 预填能力或 skill 的降级说明（点之前就告知）。 */
+  readonly hint?: string;
   readonly onPickWorkspace: () => void;
-  readonly onClose: () => void;
+  readonly onClose: (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }) => void;
   /** 会话打开了但 prompt 没落进输入框时的兜底内容。 */
   readonly fallbackPrompt?: string;
   readonly fallbackCopied?: boolean;
@@ -77,9 +86,11 @@ function withIcon(Icon: typeof Landmark, children: ReactNode): ReactElement {
  */
 export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
   const { t } = props;
-  const [markets, setMarkets] = useState<OnboardingMarket[]>([]);
-  const [goal, setGoal] = useState<OnboardingGoal>('watch');
+  const [markets, setMarkets] = useState<OnboardingMarket[]>(props.initialMarkets ?? []);
+  const [goal, setGoal] = useState<OnboardingGoal>(props.initialGoal ?? 'watch');
   const base = useId().replace(/:/g, '');
+  const goalRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const fallbackRef = useRef<HTMLTextAreaElement | null>(null);
   const canStart = markets.length > 0 && !props.busy;
   const step = markets.length === 0 ? 0 : 1;
 
@@ -89,9 +100,26 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
       : [...current, market]);
   };
 
+  /** 目标卡的 roving tabindex：方向键在 2×2 网格里移动。 */
+  const moveGoal = (delta: number): void => {
+    const index = ONBOARDING_GOALS.indexOf(goal);
+    const next = (index + delta + ONBOARDING_GOALS.length) % ONBOARDING_GOALS.length;
+    setGoal(ONBOARDING_GOALS[next] as OnboardingGoal);
+    goalRefs.current[next]?.focus();
+  };
+
+  /* 兜底正文出现时自动选中，复制失败也能直接 Ctrl/Cmd+C。 */
+  useEffect(() => {
+    if (props.fallbackPrompt === undefined) return;
+    const node = fallbackRef.current;
+    if (node === null) return;
+    node.focus();
+    node.select();
+  }, [props.fallbackPrompt]);
+
   return createElement(Modal, {
     open: true,
-    onClose: props.onClose,
+    onClose: () => { props.onClose({ markets, goal }); },
     title: t('onboarding.title'),
     closeLabel: t('onboarding.close'),
     className: 'dsh-invest-onboarding',
@@ -118,10 +146,12 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
           createElement('p', { className: 'dsh-invest-onboarding-hint' }, t('onboarding.fallback.hint')),
           createElement('textarea', {
             className: 'dsh-invest-onboarding-fallback-text',
+            ref: fallbackRef,
             readOnly: true,
             value: props.fallbackPrompt,
             rows: 4,
             'aria-label': t('onboarding.fallback.title'),
+            onFocus: (event: { currentTarget: HTMLTextAreaElement }) => { event.currentTarget.select(); },
           }),
           createElement('div', { className: 'dsh-invest-onboarding-fallback-actions' },
             createElement('button', {
@@ -163,6 +193,10 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
         className: 'dsh-invest-onboarding-group',
         role: 'radiogroup',
         'aria-labelledby': `${base}-goals`,
+        onKeyDown: (event: { key: string; preventDefault: () => void }) => {
+          if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); moveGoal(1); }
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); moveGoal(-1); }
+        },
       },
       createElement('span', {
         className: 'dsh-invest-onboarding-label',
@@ -176,6 +210,8 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
             type: 'button',
             role: 'radio',
             'aria-checked': checked,
+            ref: (node: HTMLButtonElement | null): void => { goalRefs.current[ONBOARDING_GOALS.indexOf(one)] = node; },
+            tabIndex: checked ? 0 : -1,
             className: 'dsh-invest-onboarding-goal',
             'data-goal': one,
             onClick: () => { setGoal(one); },
@@ -196,6 +232,9 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
           className: 'dsh-invest-onboarding-link',
           onClick: props.onPickWorkspace,
         }, t('onboarding.workspace.pick'))),
+      props.hint === undefined
+        ? null
+        : createElement('p', { className: 'dsh-invest-onboarding-hint' }, props.hint),
       props.error === undefined
         ? null
         : createElement('p', { className: 'dsh-invest-onboarding-error', role: 'alert' }, props.error),
@@ -207,11 +246,19 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
           markets.length === 0
             ? createElement('span', { className: 'dsh-invest-onboarding-need' }, t('onboarding.needMarket'))
             : null,
+          props.onSkip === undefined
+            ? null
+            : createElement('button', {
+              type: 'button',
+              className: 'dsh-invest-onboarding-link',
+              disabled: props.busy,
+              onClick: props.onSkip,
+            }, t('onboarding.skipQuestionnaire')),
           createElement('button', {
             type: 'button',
             className: 'dsh-invest-onboarding-later',
             disabled: props.busy,
-            onClick: props.onDismiss,
+            onClick: () => { props.onDismiss({ markets, goal }); },
           }, t('onboarding.later')),
           createElement('button', {
             type: 'button',
