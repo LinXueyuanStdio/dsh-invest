@@ -58,6 +58,7 @@ import { setRequestLocale } from './session.ts';
 import { configFormsFaceOf, entrySeated, localeFaceOf, slotsOf } from './services.ts';
 import { createInvestSettings, type InvestSettingsStore } from './settings.ts';
 import { getShell, mountShell } from './shell.ts';
+import { adoptLandingPath } from './landing.ts';
 import { installWsCarrier } from './ws-carrier.ts';
 import { setUiWorkspace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
@@ -282,6 +283,11 @@ export function apply(ctx: ClientCtx): void {
     setPage: (id, component) => { shell.setPage(id, component); },
     activate: (id) => { shell.navigate(id); },
   }), 'dsh-invest: nav host');
+  /*
+   * 打开面板先落哪一页：首页（没有首页插件时回 chart），之后回到上次那一页。
+   * 必须排在 attachHost 之后：落点靠导航表，而页面要先登记进壳才切得过去。
+   */
+  ctx.effect(() => adoptLandingPath({ shell, nav: invest.nav }), 'dsh-invest: landing path');
 
   /*
    * 核心自带的两个一级页面。自选不在这里：它由 dsh-invest-watchlist 注册自己的
