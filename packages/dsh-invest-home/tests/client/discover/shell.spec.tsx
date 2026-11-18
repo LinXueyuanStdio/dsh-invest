@@ -15,6 +15,7 @@ import {
   type DiscoverSurfaceProps,
 } from '../../../src/client/discover/shell.tsx';
 import {
+  createLayoutHub,
   useHomeLayout,
   type HomeLayoutController,
 } from '../../../src/client/discover/use-layout.ts';
@@ -152,6 +153,61 @@ describe('DiscoverShell:发现面选择', () => {
     expect(mounted.text()).not.toContain('custom');
   });
 
+  it('does not mistake an id-less lower-priority surface for the default', async () => {
+    const data = fakeDataApi();
+    const defaultSurface = () => createElement('div', null, 'default body');
+    const seen: DiscoverSurfaceProps[] = [];
+    const replacement = (props: DiscoverSurfaceProps) => {
+      seen.push(props);
+      return createElement('div', null, 'replacement body');
+    };
+    mounted = mount(createElement(DiscoverShell, baseProps(data.api, makeSlots({
+      [HOME_DISCOVER_SLOT]: [
+        // 无 id 的替换面:single 席位允许没有 id,但它不是默认面。
+        { options: { priority: 0 }, component: replacement },
+        { options: { priority: 1000 }, component: defaultSurface },
+      ],
+    }))));
+
+    expect(mounted.text()).toContain('replacement body');
+    expect(mounted.text()).not.toContain('default body');
+    // 默认面的 config/components 不该漏给替换面(即使它没有 id)。
+    expect(seen.at(-1)?.config).toBeUndefined();
+    expect(seen.at(-1)?.components).toBeUndefined();
+  });
+
+  it('?default finds the priority-1000 default even when a lower id-less surface is registered', async () => {
+    window.history.replaceState(null, '', '/?dsh-invest-home=default');
+    const data = fakeDataApi();
+    mounted = mount(createElement(DiscoverShell, baseProps(data.api, makeSlots({
+      [HOME_DISCOVER_SLOT]: [
+        { options: { priority: 0 }, component: () => createElement('div', null, 'replacement body') },
+        { options: { priority: 1000 }, component: () => createElement('div', null, 'default body') },
+      ],
+    }))));
+
+    await flush(() => { data.emit(snapshotOf(6)); });
+    expect(mounted.text()).toContain('default body');
+    expect(mounted.text()).not.toContain('replacement body');
+  });
+
+  it('falls back to the placeholder when the default surface throws', async () => {
+    // 默认面(Task 15 的容器)抛错时页面仍然可用:错误边界回退到占位。
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const data = fakeDataApi();
+    const Boom = () => { throw new Error('default boom'); };
+    mounted = mount(createElement(DiscoverShell, baseProps(data.api, makeSlots({
+      [HOME_DISCOVER_SLOT]: [{ options: { priority: 1000 }, component: Boom }],
+    }))));
+
+    await flush(() => { data.emit(snapshotOf(2)); });
+    expect(mounted.text()).toContain('发现面出错');
+    expect(mounted.text()).toContain('默认卡片容器');
+    // 默认面自己出错时不给「使用默认发现面」按钮(点了还是同一个面)。
+    expect(mounted.queryAll('button').some((one) => one.textContent === '使用默认发现面')).toBe(false);
+    errorSpy.mockRestore();
+  });
+
   it('falls back to the default surface when a replacement throws', async () => {
     // React 的错误边界会往 console.error 打一份;这里只静音预期噪声,不断言它。
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -257,6 +313,15 @@ describe('DiscoverShell:布局控制面', () => {
     expect(mounted.text()).toContain('布局同步不可用');
   });
 
+  it('fills the first frame from the store cache via peek', () => {
+    const data = fakeDataApi();
+    const peek = vi.fn(() => ({ data: snapshotOf(7), asOf: 1 }));
+    (data.api as unknown as { peek: unknown }).peek = peek;
+    mounted = mount(createElement(DiscoverShell, baseProps(data.api)));
+    expect(peek).toHaveBeenCalledWith('dsh-invest-home:layout', {});
+    expect(mounted.text()).toContain('revision 7');
+  });
+
   it('does not subscribe while the discover tab is inactive', () => {
     const data = fakeDataApi();
     mounted = mount(createElement(DiscoverShell, { ...baseProps(data.api), active: false }));
@@ -348,3 +413,51 @@ describe('useHomeLayout:保存', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('createLayoutHub:提供顺序', () => {
+  it('buffers subscribers until the data face attaches, then delivers frames', async () => {
+    const data = fakeDataApi();
+    const hub = createLayoutHub();
+    hub.attach(undefined);
+    const listener = vi.fn();
+    const off = hub.subscribe(listener);
+    expect(data.subscribe).not.toHaveBeenCalled();
+
+    hub.attach(data.api);
+    expect(data.subscribe).toHaveBeenCalledWith(
+      'dsh-invest-home:layout',
+      {},
+      expect.any(Function),
+      expect.any(Function),
+    );
+    await flush(() => { data.emit(snapshotOf(5)); });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    off();
+    await flush(() => { data.emit(snapshotOf(6)); });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts subscribers after attach and saves through the feed', async () => {
+    const data = fakeDataApi();
+    const fetchMock = vi.fn(async () => responseOf(200, { ok: true, data: snapshotOf(3) }));
+    vi.stubGlobal('fetch', fetchMock);
+    const hub = createLayoutHub();
+    hub.attach(data.api);
+
+    const listener = vi.fn();
+    const off = hub.subscribe(listener);
+    await flush(() => { data.emit(snapshotOf(4)); });
+    expect(listener).toHaveBeenCalledTimes(1);
+    off();
+
+    let saved: HomeLayoutSnapshot | undefined;
+    await flush(async () => { saved = await hub.save({ baseRevision: 2 }); });
+    expect(saved).toMatchObject({ revision: 3 });
+  });
+});
+
+/** 一次 HTTP 响应的最小面。 */
+function responseOf(status: number, payload: unknown): Response {
+  return { ok: status >= 200 && status < 300, status, json: async () => payload } as unknown as Response;
+}

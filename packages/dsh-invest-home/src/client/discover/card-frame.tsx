@@ -8,8 +8,11 @@
  *
  *  · 标题是**按钮**(可打开时),不是标题里再塞按钮 —— 嵌套按钮在 HTML 里非法,
  *    读屏器也会把它读成两个控件;不可打开时退回 `<h3>`。
- *  · 整卡点击靠事件冒泡,但内部 `[data-card-interactive]`(标题按钮、把手、卡片
- *    自己的行内按钮)一律不触发打开:否则点一下行内动作会同时打开详情。
+ *  · 整卡点击靠事件冒泡,但内部的可交互元素一律不触发打开:既包括原生控件
+ *    (`button` / `a` / `input` / `select` / `textarea`)与 `role="button"`,也包括
+ *    显式的 `[data-card-interactive]`。卡片作者给「看起来不是控件、但有自己动作」
+ *    的元素(例如可点的行、标签)加上这个属性即可;否则点一下行内动作会同时打开
+ *    详情。
  *
  * @module dsh-invest-home/client/discover/card-frame
  */
@@ -23,6 +26,22 @@ import {
   type ReactNode,
 } from 'react';
 import type { HomeCardView } from '../../shared/cards.ts';
+
+/**
+ * 卡片 body 里这些元素自己处理点击,整卡打开必须让路。
+ *
+ * `[data-card-interactive]` 是给非原生控件(自定义行/标签)的显式标记;它写进
+ * 卡片组件的契约里(`HomeCardProps` 的 body 约定),不靠类名猜。
+ */
+const INTERACTIVE_SELECTOR = [
+  'button',
+  'a',
+  'input',
+  'select',
+  'textarea',
+  '[role="button"]',
+  '[data-card-interactive]',
+].join(', ');
 
 /** 卡片外框 props。 */
 export interface CardFrameProps {
@@ -71,7 +90,7 @@ export function CardFrame(props: CardFrameProps): ReactElement {
   const onCardClick = (event: ReactMouseEvent<HTMLElement>): void => {
     if (!openable) return;
     const target = event.target;
-    if (target instanceof Element && target.closest('[data-card-interactive]') !== null) return;
+    if (target instanceof Element && target.closest(INTERACTIVE_SELECTOR) !== null) return;
     onOpen();
   };
 

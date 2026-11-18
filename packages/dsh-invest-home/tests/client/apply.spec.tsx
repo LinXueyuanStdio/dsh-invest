@@ -16,7 +16,7 @@ import {
 } from '../../src/client/constants.ts';
 import type { InvestHomeAccountProtocol } from '../../src/client/account.ts';
 import type { InvestHomeService, LocaleFace } from '../../src/client/types.ts';
-import { mount } from './helpers/kit.ts';
+import { flush, mount } from './helpers/kit.ts';
 
 interface Registration {
   spec: Record<string, unknown>;
@@ -24,7 +24,7 @@ interface Registration {
 }
 
 /** 一个够真的宿主替身。 */
-function makeHost(options: { omit?: readonly string[] } = {}) {
+function makeHost(options: { omit?: readonly string[]; data?: unknown } = {}) {
   const omit = new Set(options.omit ?? []);
   const services: Record<string, unknown> = {};
   const registrations: Registration[] = [];
@@ -82,7 +82,13 @@ function makeHost(options: { omit?: readonly string[] } = {}) {
     attachHost: () => () => undefined,
   };
 
-  const invest = { version: '0.1.0', features: ['nav'], nav };
+  // 数据面挂在 workbench 服务的 `data` 上(不是服务本身),真实宿主同形。
+  const invest = {
+    version: '0.1.0',
+    features: ['nav'],
+    nav,
+    ...(options.data === undefined ? {} : { data: options.data }),
+  };
 
   const locale: LocaleFace = {
     register(namespace, dicts) {
@@ -197,6 +203,53 @@ describe('席位与导航页', () => {
     registry.registerSearch({ id: 'demo', label: () => 'demo', search: async () => [] });
   });
 
+/** 布局控制 dataset 的替身:记录每条订阅,允许手动推帧。 */
+function makeLayoutData(): {
+  readonly api: {
+    subscribe: ReturnType<typeof vi.fn>;
+    refresh: ReturnType<typeof vi.fn>;
+    peek: ReturnType<typeof vi.fn>;
+    status(): 'live';
+  };
+  emit(dataset: string, payload: unknown): void;
+  handlerCount(dataset: string): number;
+} {
+  interface Handler {
+    onData: (event: { readonly data: unknown; readonly asOf: number }) => void;
+    onError?: (error: unknown) => void;
+  }
+  const handlers = new Map<string, Set<Handler>>();
+  const subscribe = vi.fn((
+    dataset: string,
+    _params: unknown,
+    onData: Handler['onData'],
+    onError?: Handler['onError'],
+  ) => {
+    const entry: Handler = { onData, ...(onError === undefined ? {} : { onError }) };
+    const set = handlers.get(dataset) ?? new Set<Handler>();
+    handlers.set(dataset, set);
+    set.add(entry);
+    return () => { set.delete(entry); };
+  });
+  return {
+    api: {
+      subscribe,
+      refresh: vi.fn(),
+      peek: vi.fn(() => undefined),
+      status: () => 'live' as const,
+    },
+    emit(dataset, payload) {
+      for (const entry of [...(handlers.get(dataset) ?? [])]) entry.onData({ data: payload, asOf: 1 });
+    },
+    handlerCount: (dataset) => (handlers.get(dataset) ?? new Set()).size,
+  };
+}
+
+/** 一份合法的布局快照。 */
+function layoutFrame(revision: number): unknown {
+  return { revision, persisted: true, status: 'ready', cards: [], catalog: [] };
+}
+
   it('数据面缺席时内建发现 tab 只说「数据面不可用」', () => {
     const host = makeHost();
     apply(host.ctx as never);
@@ -210,6 +263,40 @@ describe('席位与导航页', () => {
     ));
     expect(mounted.text()).toContain('数据面不可用');
     mounted.unmount();
+  });
+
+  it('数据面在位时发现 tab 用真的外壳,并把 invest.data 接到布局订阅', async () => {
+    const layout = makeLayoutData();
+    const host = makeHost({ data: layout.api });
+    apply(host.ctx as never);
+
+    // 布局共享源在 invest 到位时就 attach 了数据面。
+    const registry = host.provided.get('investHome') as InvestHomeService;
+    const listener = vi.fn();
+    const off = registry.subscribeLayout(listener);
+    expect(layout.api.subscribe).toHaveBeenCalledWith(
+      'dsh-invest-home:layout',
+      {},
+      expect.any(Function),
+      expect.any(Function),
+    );
+
+    const tab = host.registrations.find(
+      (entry) => entry.spec['name'] === HOME_TABS_SLOT && entry.spec['id'] === 'discover',
+    );
+    const mounted = mount(createElement(
+      tab?.component as (props: { active: boolean; search: string }) => ReactElement,
+      { active: true, search: '' },
+    ));
+    // 真的 DiscoverShell,不是「数据面不可用」降级。
+    expect(mounted.text()).not.toContain('数据面不可用');
+    // 默认发现面也已在账本里,首帧后渲染它而不是内部占位。
+    await flush(() => { layout.emit('dsh-invest-home:layout', layoutFrame(1)); });
+    expect(mounted.text()).toContain('默认卡片容器');
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    mounted.unmount();
+    off();
   });
 
   it('把登录协议注册表放进 ctx.investHome', () => {

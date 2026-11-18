@@ -466,7 +466,8 @@ export function apply(ctx: ClientCtx): void {
   // 导航组:首页是第一个一级页面;顺带注册内建发现 tab。
   ctx.inject(['invest'], (injected) => {
     const invest = injected.get('invest');
-    const data = dataFaceOf(invest);
+    // 数据面挂在 workbench 服务的 `data` 上(`invest.data`),不是服务本身。
+    const data = dataFaceOf(asRecord(invest)?.['data']);
     layoutHub.attach(data);
 
     const nav = navFaceOf(invest);
