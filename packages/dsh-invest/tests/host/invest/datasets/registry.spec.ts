@@ -47,6 +47,17 @@ describe('dataset registry', () => {
     expect(registry.info()[0]).toMatchObject({ id: 'x:control', control: true, minIntervalMs: 0, hasSubscribe: true });
   });
 
+  it('rejects control: false at registration', () => {
+    const registry = createDatasetRegistry({ warn: () => {} });
+    // `control` 是字面量 true 的能力标记；`false` 不是「数据源」，是插件写错了。
+    // 静默按数据源处理会多出 5s 地板与读缓存，且没有任何一处日志能看出差别。
+    const contradictory = { ...provider('x:not-control'), control: false } as unknown as Parameters<
+      typeof registry.provide
+    >[0];
+    expect(() => registry.provide(contradictory)).toThrow();
+    expect(registry.info()).toEqual([]);
+  });
+
   it('floors a data provider at 5s and keeps a larger declared interval', () => {
     const registry = createDatasetRegistry({ warn: () => {} });
     registry.provide({ ...provider('x:fast'), minIntervalMs: 1_000 });
