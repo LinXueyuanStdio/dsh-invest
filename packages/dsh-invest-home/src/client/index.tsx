@@ -42,10 +42,10 @@ import {
   OVERLAY_SLOT,
 } from './constants.ts';
 import { HomePage } from './components/home-page.tsx';
+import { DiscoverContainer } from './discover/container.tsx';
 import {
   DEFAULT_DISCOVER_SURFACE_PRIORITY,
   DiscoverShell,
-  type DiscoverSurfaceProps,
 } from './discover/shell.tsx';
 import { createLayoutHub, dataFaceOf } from './discover/use-layout.ts';
 import {
@@ -142,17 +142,13 @@ function messageOf(error: unknown): string {
 /**
  * 内建发现 tab 的标题。
  *
- * 本包的字典里没有 `tab.discover`(字典不在本任务的文件边界内),所以按语言面直接
- * 取两种写法;语言面缺席时用英文默认,不会把 key 漏到界面上。
+ * 标题跟随 `dsh-invest-home` 字典的 `tab.discover`;语言面缺席时走本地默认字典
+ * (英文),不会把 key 漏到界面上。
  * @param localeSource - 语言面持有者。
  * @returns 标题 thunk。
  */
 function discoverTabLabel(localeSource: LocaleSource): () => string {
-  return () => {
-    const face = localeSource.getSnapshot();
-    const active = face === undefined ? undefined : face.getSnapshot().active;
-    return typeof active === 'string' && active.startsWith('zh') ? '发现' : 'Discover';
-  };
+  return () => translateWith(localeSource, 'tab.discover');
 }
 
 /**
@@ -240,14 +236,6 @@ function UnavailableDiscoverTab(): ReactElement {
 }
 
 /**
- * 默认发现面的占位实现(Task 15 换成 masonry 容器)。
- * @returns 可断言的占位。
- */
-function DefaultDiscoverSurface(_props: DiscoverSurfaceProps): ReactElement {
-  return createElement('div', { className: 'dsh-invest-home-discover-placeholder' }, '默认卡片容器');
-}
-
-/**
  * 声明首页的四个子席位。
  *
  * 挂到宿主的 `shell.overlay` 上:那是一个 list 席位(宿主一定有),条目本身返回
@@ -288,8 +276,10 @@ function declareHomeSlots(ctx: ClientCtx, slots: SlotsLike, warn: (message: stri
 /**
  * 注册默认发现面(priority 1000 的兜底条目)。
  *
- * 默认面**不带 id**(宿主的 single 席位只定义 priority):发现面外壳把「无 id」当作
- * 默认面的标记,逃生口据此在替换面还注册着的时候也能找回它。
+ * 默认面是 masonry 卡片容器({@link DiscoverContainer});外壳在布局首帧之后把
+ * `config` / `components` 一起交给它。条目**不带 id**(宿主的 single 席位只定义
+ * priority):发现面外壳把「无 id」当作默认面的标记,逃生口据此在替换面还注册着
+ * 的时候也能找回它。
  * @param ctx - 插件 context。
  * @param slots - 席位面。
  * @param warn - 诊断出口。
@@ -305,7 +295,7 @@ function registerDefaultDiscoverSurface(
         return slots.register({
           name: HOME_DISCOVER_SLOT,
           priority: DEFAULT_DISCOVER_SURFACE_PRIORITY,
-        }, DefaultDiscoverSurface);
+        }, DiscoverContainer);
       } catch (error) {
         warn(`默认发现面注册被拒(发现 tab 只剩占位):${messageOf(error)}`);
         return undefined;

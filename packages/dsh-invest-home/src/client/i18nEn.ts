@@ -38,4 +38,21 @@ export const DICT_EN = {
   'tabs.empty': 'No content source yet',
   'tabs.emptyHint': 'Let the guide pick a few names for your markets and walk you through the five pages.',
   'tabs.emptyAction': 'Restart the guide',
+
+  'tab.discover': 'Discover',
+
+  'cards.label': 'Home cards',
+  'cards.customize': 'Customize home',
+  'cards.allHidden': 'All home cards are turned off',
+  'cards.allHiddenHint': 'Use "Customize home" to turn the cards you want back on.',
+
+  'card.loading': 'Loading…',
+  'card.empty': 'No data',
+  'card.error': 'Could not load: {message}',
+  'card.retry': 'Retry',
+  'card.stale': 'Data may be out of date',
+  'card.placeholder.title': 'Data source not installed',
+  'card.placeholder.hint': 'Install the {provider} data source plugin',
+  'card.componentMissing': 'Card component not loaded',
+  'card.componentMissingHint': 'The data source is registered, but this version has no card component.',
 } satisfies Record<DictKey, string>;

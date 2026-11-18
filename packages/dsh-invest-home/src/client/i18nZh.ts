@@ -39,6 +39,23 @@ export const DICT_ZH = {
   'tabs.empty': '还没有内容来源',
   'tabs.emptyHint': '让引导按你关心的市场挑几只标的，再把五个页面讲一遍。',
   'tabs.emptyAction': '重新开始引导',
+
+  'tab.discover': '发现',
+
+  'cards.label': '首页卡片',
+  'cards.customize': '自定义首页',
+  'cards.allHidden': '首页卡片都关掉了',
+  'cards.allHiddenHint': '用「自定义首页」把想看的卡片打开。',
+
+  'card.loading': '正在读取',
+  'card.empty': '暂无数据',
+  'card.error': '读取失败:{message}',
+  'card.retry': '重试',
+  'card.stale': '数据可能已过期',
+  'card.placeholder.title': '待安装数据源',
+  'card.placeholder.hint': '需要安装 {provider} 数据源插件',
+  'card.componentMissing': '卡片组件未加载',
+  'card.componentMissingHint': '数据源已注册,但这个版本没有卡片组件。',
 } as const;
 
 /** 中文键集合。 */

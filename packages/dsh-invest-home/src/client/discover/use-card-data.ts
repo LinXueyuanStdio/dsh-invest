@@ -1,0 +1,289 @@
+/**
+ * 一张卡的**数据面**:把 `ctx.invest.data` 的推送折成 {@link HomeCardData} 五态。
+ *
+ * 四条纪律:
+ *
+ * 1. **只订阅一次、且只在真的需要时。** 挂载后先等 300ms(一屏 10 张卡同时订阅会
+ *    在连接建立瞬间打一串请求);元素进入一屏预取范围(IntersectionObserver,
+ *    `rootMargin` 一屏)且页面可见才订阅;`active` 为假、dataset 变了、组件卸载都
+ *    立刻退订。占位卡没有 dataset,一次都不订阅。
+ * 2. **身份用 canonical key。** dataset 的 `params` 键序不同不算换了一份数据 ——
+ *    否则每次父组件重建对象都会退订再订阅。
+ * 3. **没有帧要说出来。** 10s 没收到第一帧就转 `error` 并给 `retry`;订阅**不**拆,
+ *    下一帧到达时自己恢复。`retry` 走 `data.refresh`(同一条订阅,不新开)。
+ * 4. **错误只报一次。** store 的 `onError` 与 `onStatus('down')` 走同一个出口;
+ *    `down` 只在还没有数据时生效,不把已经画出来的数据抹掉。
+ *
+ * 这里不轮询、不自己缓存、不读 HTTP —— 数据只有推送。
+ *
+ * @module dsh-invest-home/client/discover/use-card-data
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { InvestDataApi } from 'dsh-invest/client/service';
+import type { HomeCardData, HomeCardDatasetRef } from '../../shared/cards.ts';
+
+/** 挂载防抖:首屏一屏内的卡不必在同一毫秒一起订阅。 */
+export const SUBSCRIBE_DEBOUNCE_MS = 300;
+
+/** 第一帧的等待上限;超时只把状态标成 error,订阅继续。 */
+export const FRAME_TIMEOUT_MS = 10_000;
+
+/** 一屏预取的观察边距(向下的一个视口高度)。 */
+export const PREFETCH_ROOT_MARGIN = '0px 0px 100% 0px';
+
+/** 这条 dataset 订阅自己的状态(与核心 `StreamStatus` 结构相同,不引值)。 */
+type DatasetStatus = 'live' | 'retrying' | 'down';
+
+/** 一帧推送(与核心 `DatasetEvent` 结构相同)。 */
+interface Frame {
+  readonly data: unknown;
+  readonly asOf: number;
+  readonly stale?: true;
+}
+
+/** hook 选项。 */
+export interface UseCardDataOptions {
+  /** 浏览器数据面(只有推送)。 */
+  readonly data: InvestDataApi;
+  /** 卡片声明的 dataset;没有时返回 `static`,不订阅。 */
+  readonly dataset?: HomeCardDatasetRef;
+  /** 发现 tab 是否活跃;为假时不订阅并释放已有订阅。 */
+  readonly active: boolean;
+  /** 观察这个元素是否进入一屏预取范围;缺省视为在视野内(无 DOM 的探针)。 */
+  readonly targetRef?: { readonly current: Element | null };
+  /** 超时/上游不可用时消息的语言;缺省中文。 */
+  readonly locale?: string;
+}
+
+/** 把参数折成稳定的字符串:对象键排序、数组保序。 */
+function canonicalValue(value: unknown): string {
+  if (value === null || value === undefined) return 'null';
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'null';
+  if (typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((one) => canonicalValue(one)).join(',')}]`;
+  if (typeof value === 'object') {
+    const record = value as Readonly<Record<string, unknown>>;
+    const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalValue(record[key])}`).join(',')}}`;
+  }
+  // 函数/符号不是合法参数;折成 null 只会让两份非法输入撞在一起,不会误判合法参数。
+  return 'null';
+}
+
+/**
+ * dataset 的身份键:同 id、同参数(键序无关)就是同一份订阅。
+ * @param dataset - 卡片声明的 dataset。
+ * @returns 稳定的键。
+ */
+export function canonicalDatasetKey(dataset: HomeCardDatasetRef): string {
+  return `${dataset.id}\u0000${canonicalValue(dataset.params ?? {})}`;
+}
+
+/** 把一帧折成 ready/empty。 */
+function cardDataOf(frame: Frame | undefined): HomeCardData {
+  if (frame === undefined || frame.data === null || frame.data === undefined) {
+    return { status: 'empty' };
+  }
+  const asOf = typeof frame.asOf === 'number' && Number.isFinite(frame.asOf) ? frame.asOf : Date.now();
+  return {
+    status: 'ready',
+    value: frame.data,
+    asOf,
+    ...(frame.stale === true ? { stale: true as const } : {}),
+  };
+}
+
+/** 把任意失败折成可读的 code/message。 */
+function asErrorDetail(error: unknown): { code: string; message: string } {
+  if (typeof error === 'object' && error !== null) {
+    const record = error as Readonly<Record<string, unknown>>;
+    const code = typeof record['code'] === 'string' && record['code'] !== '' ? record['code'] : 'unknown';
+    const message = typeof record['message'] === 'string' && record['message'] !== ''
+      ? record['message']
+      : error instanceof Error && error.message !== '' ? error.message : code;
+    return { code, message };
+  }
+  if (typeof error === 'string' && error !== '') return { code: 'unknown', message: error };
+  return { code: 'unknown', message: String(error) };
+}
+
+/** 超时/上游不可用的消息(不查字典:它是运行期诊断,不是装饰词)。 */
+function messageFor(kind: 'no-frame' | 'upstream-down', locale: string | undefined): string {
+  const en = locale !== undefined && locale.toLowerCase().startsWith('en');
+  if (kind === 'no-frame') return en ? 'No data arrived within 10 seconds' : '数据在 10 秒内没有到达';
+  return en ? 'The data source is unavailable' : '数据源不可用';
+}
+
+/** 文档此刻是否可见(无 document 时按可见处理)。 */
+function readDocumentVisibility(): boolean {
+  try {
+    if (typeof document === 'undefined') return true;
+    return document.visibilityState !== 'hidden';
+  } catch {
+    return true;
+  }
+}
+
+/** 是否需要用 IntersectionObserver 等元素进入一屏范围。 */
+function observeTarget(targetRef: UseCardDataOptions['targetRef']): boolean {
+  return targetRef !== undefined && typeof IntersectionObserver !== 'undefined';
+}
+
+/**
+ * 订阅一张卡的数据。
+ * @param options - 数据面、dataset、活跃标记、观察目标与语言。
+ * @returns 五态数据视图。
+ */
+export function useCardData(options: UseCardDataOptions): HomeCardData {
+  const { data, dataset, active, targetRef, locale } = options;
+  const key = dataset === undefined ? '' : canonicalDatasetKey(dataset);
+
+  // retry 与定时器回调都读最新的 data/dataset/locale;不捕获旧闭包。
+  const dataRef = useRef(data);
+  const datasetRef = useRef(dataset);
+  const localeRef = useRef(locale);
+
+  const [state, setState] = useState<HomeCardData>(() =>
+    (dataset === undefined ? { status: 'static' } : { status: 'loading' }));
+  const stateRef = useRef(state);
+
+  // 每个 commit 同步一次 ref。放在所有其它 effect 之前:订阅 effect 与 retry 在
+  // 同一次 commit 里读到的都是刚提交的值,而不是尚未生效的下一次渲染。
+  useEffect(() => {
+    dataRef.current = data;
+    datasetRef.current = dataset;
+    localeRef.current = locale;
+    stateRef.current = state;
+  });
+
+  const [visible, setVisible] = useState<boolean>(() => !observeTarget(targetRef));
+  const [docVisible, setDocVisible] = useState<boolean>(readDocumentVisibility);
+
+  /** 当前订阅 effect 里重新武装超时的方法;retry 用它给下一帧再等 10s。 */
+  const armRef = useRef<(() => void) | undefined>(undefined);
+
+  const retry = useCallback((): void => {
+    const current = datasetRef.current;
+    if (current === undefined) return;
+    const loading: HomeCardData = { status: 'loading' };
+    // 先更新 ref:同一 tick 内紧跟的 onStatus('down') 不该把刚点下的重试又判成错误。
+    stateRef.current = loading;
+    setState(loading);
+    armRef.current?.();
+    try {
+      dataRef.current.refresh(current.id, current.params ?? {});
+    } catch {
+      // 旧 store / 替代实现没有 refresh:保持 loading,用户还能等下一帧。
+    }
+  }, []);
+
+  // dataset 换了才回到 loading;active 开关与文档可见性不该丢掉已知数据。
+  useEffect(() => {
+    setState(datasetRef.current === undefined ? { status: 'static' } : { status: 'loading' });
+  }, [key]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const onChange = (): void => { setDocVisible(readDocumentVisibility()); };
+    document.addEventListener('visibilitychange', onChange);
+    return () => { document.removeEventListener('visibilitychange', onChange); };
+  }, []);
+
+  useEffect(() => {
+    if (!observeTarget(targetRef)) {
+      setVisible(true);
+      return undefined;
+    }
+    const node = targetRef?.current;
+    if (node === null || node === undefined) {
+      // 元素还没挂上:宁可先订阅,也不要让卡片永远停在 loading。
+      setVisible(true);
+      return undefined;
+    }
+    let observer: IntersectionObserver | undefined;
+    try {
+      observer = new IntersectionObserver((entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        setVisible(true);
+        // 预取是单程的:进入过一屏范围后不再因为滚出而退订。
+        observer?.disconnect();
+      }, { root: null, rootMargin: PREFETCH_ROOT_MARGIN, threshold: 0 });
+      observer.observe(node);
+    } catch {
+      setVisible(true);
+      return undefined;
+    }
+    return () => { observer?.disconnect(); };
+  }, [targetRef]);
+
+  useEffect(() => {
+    const current = datasetRef.current;
+    if (current === undefined || !active || !visible || !docVisible) {
+      armRef.current = undefined;
+      return undefined;
+    }
+
+    let off: (() => void) | undefined;
+    let debounce: ReturnType<typeof setTimeout> | undefined;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+
+    const clearWatchdog = (): void => {
+      if (watchdog !== undefined) {
+        clearTimeout(watchdog);
+        watchdog = undefined;
+      }
+    };
+    const fail = (code: string, message: string): void => {
+      clearWatchdog();
+      const next: HomeCardData = { status: 'error', code, message, retry };
+      stateRef.current = next;
+      setState(next);
+    };
+    const arm = (): void => {
+      clearWatchdog();
+      // 从激活那一刻起算,300ms 防抖也算在 10s 里 —— 否则「打开 10 秒还没有帧」的
+      // 判定会被防抖悄悄变成 10.3s。
+      watchdog = setTimeout(() => { fail('no-frame', messageFor('no-frame', localeRef.current)); }, FRAME_TIMEOUT_MS);
+    };
+    arm();
+    armRef.current = arm;
+
+    debounce = setTimeout(() => {
+      try {
+        off = data.subscribe(
+          current.id,
+          current.params ?? {},
+          (frame: Frame) => {
+            clearWatchdog();
+            const next = cardDataOf(frame);
+            stateRef.current = next;
+            setState(next);
+          },
+          (error: unknown) => {
+            const detail = asErrorDetail(error);
+            fail(detail.code, detail.message);
+          },
+          (status: DatasetStatus) => {
+            // 只有「还没拿到任何帧」时才把 down 说成错误;已有数据时保留画面。
+            if (status === 'down' && stateRef.current.status === 'loading') {
+              fail('upstream-down', messageFor('upstream-down', localeRef.current));
+            }
+          },
+        );
+      } catch (error) {
+        const detail = asErrorDetail(error);
+        fail('subscribe-failed', detail.message);
+      }
+    }, SUBSCRIBE_DEBOUNCE_MS);
+
+    return () => {
+      armRef.current = undefined;
+      if (debounce !== undefined) clearTimeout(debounce);
+      clearWatchdog();
+      off?.();
+    };
+  }, [data, key, active, visible, docVisible, retry]);
+
+  return state;
+}

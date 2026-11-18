@@ -1,0 +1,430 @@
+/**
+ * 卡片数据 hook:300ms 挂载防抖、一屏 IntersectionObserver 预取、文档可见性、
+ * store 五态、10s 无帧超时与 retry 走 `data.refresh`、卸载/换 dataset/停用释放。
+ *
+ * 这些全部是**行为**:返回的 `HomeCardData`、订阅参数、`off` 是否被调用。不检查
+ * 内部状态对象,也不依赖任何日志文案。
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement, useRef, type ReactElement } from 'react';
+import type { InvestDataApi } from 'dsh-invest/client/service';
+import type { HomeCardData, HomeCardDatasetRef } from '../../../src/shared/cards.ts';
+import {
+  canonicalDatasetKey,
+  useCardData,
+} from '../../../src/client/discover/use-card-data.ts';
+import { DICT_ZH } from '../../../src/client/i18nZh.ts';
+import { interpolate } from '../../../src/client/i18n.ts';
+import { flush, mount, type Mounted } from '../helpers/kit.ts';
+
+interface FakeSubscription {
+  readonly dataset: string;
+  readonly params: unknown;
+  readonly onData: (event: { readonly data: unknown; readonly asOf: number; readonly stale?: true }) => void;
+  readonly onError?: (error: unknown) => void;
+  readonly onStatus?: (status: string) => void;
+  readonly off: ReturnType<typeof vi.fn>;
+}
+
+interface FakeData {
+  readonly api: InvestDataApi;
+  readonly subscribe: ReturnType<typeof vi.fn>;
+  readonly refresh: ReturnType<typeof vi.fn>;
+  readonly subs: FakeSubscription[];
+  emit(dataset: string, event: { readonly data: unknown; readonly asOf: number; readonly stale?: true }): void;
+  emitError(dataset: string, error: unknown): void;
+  emitStatus(dataset: string, status: string): void;
+}
+
+/** 一份只有推送的数据面替身:记录订阅,允许手动推帧/报错/报状态。 */
+function makeData(): FakeData {
+  const subs: FakeSubscription[] = [];
+  const subscribe = vi.fn((
+    dataset: string,
+    params: unknown,
+    onData: FakeSubscription['onData'],
+    onError?: (error: unknown) => void,
+    onStatus?: (status: string) => void,
+  ) => {
+    const off = vi.fn();
+    subs.push({
+      dataset,
+      params,
+      onData,
+      ...(onError === undefined ? {} : { onError }),
+      ...(onStatus === undefined ? {} : { onStatus }),
+      off,
+    });
+    // 真实 store 建立订阅时立刻回调一次当前状态。
+    onStatus?.('live');
+    return off;
+  });
+  const refresh = vi.fn();
+  return {
+    api: {
+      subscribe: subscribe as unknown as InvestDataApi['subscribe'],
+      refresh: refresh as unknown as InvestDataApi['refresh'],
+      peek: vi.fn(),
+      status: () => 'live' as const,
+    },
+    subscribe,
+    refresh,
+    subs,
+    emit(dataset, event) {
+      for (const sub of subs.filter((one) => one.dataset === dataset)) sub.onData(event);
+    },
+    emitError(dataset, error) {
+      for (const sub of subs.filter((one) => one.dataset === dataset)) sub.onError?.(error);
+    },
+    emitStatus(dataset, status) {
+      for (const sub of subs.filter((one) => one.dataset === dataset)) sub.onStatus?.(status);
+    },
+  };
+}
+
+/** 五种状态各自的可断言文本(与卡片的字典 key 对齐)。 */
+function stateBody(data: HomeCardData): ReactElement {
+  switch (data.status) {
+    case 'static':
+      return createElement('span', null, 'static');
+    case 'loading':
+      return createElement('span', null, DICT_ZH['card.loading']);
+    case 'empty':
+      return createElement('span', null, DICT_ZH['card.empty']);
+    case 'ready':
+      return createElement('span', null,
+        `ready:${JSON.stringify(data.value)}:${data.asOf}${data.stale === true ? ':stale' : ''}`);
+    case 'error':
+      return createElement('div', null,
+        createElement('span', null, interpolate(DICT_ZH['card.error'], { message: data.message })),
+        createElement('button', { type: 'button', onClick: data.retry }, DICT_ZH['card.retry']));
+  }
+}
+
+interface ProbeProps {
+  readonly data: InvestDataApi;
+  readonly dataset?: HomeCardDatasetRef;
+  readonly active: boolean;
+}
+
+/** 直接用 hook 的探针。 */
+function Probe(props: ProbeProps): ReactElement {
+  const card = useCardData({
+    data: props.data,
+    ...(props.dataset === undefined ? {} : { dataset: props.dataset }),
+    active: props.active,
+  });
+  return createElement('div', { 'data-status': card.status }, stateBody(card));
+}
+
+/** 带观察目标的探针(IntersectionObserver 用例)。 */
+function ObservedProbe(props: ProbeProps): ReactElement {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const card = useCardData({
+    data: props.data,
+    ...(props.dataset === undefined ? {} : { dataset: props.dataset }),
+    active: props.active,
+    targetRef: ref,
+  });
+  return createElement('div', { ref, 'data-status': card.status }, stateBody(card));
+}
+
+/** 可控的 IntersectionObserver。 */
+class FakeIntersectionObserver {
+  static instances: FakeIntersectionObserver[] = [];
+
+  readonly options: IntersectionObserverInit | undefined;
+  readonly observed: Element[] = [];
+  disconnected = false;
+  private readonly callback: IntersectionObserverCallback;
+
+  constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+    this.callback = callback;
+    this.options = options;
+    FakeIntersectionObserver.instances.push(this);
+  }
+
+  observe(node: Element): void {
+    this.observed.push(node);
+  }
+
+  unobserve(): void {
+    /* 用例不关心单项取消 */
+  }
+
+  disconnect(): void {
+    this.disconnected = true;
+  }
+
+  intersect(): void {
+    this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+  }
+}
+
+let mounted: Mounted | undefined;
+
+afterEach(() => {
+  mounted?.unmount();
+  mounted = undefined;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  delete (document as unknown as Record<string, unknown>)['visibilityState'];
+});
+
+/** 在 act 里推进假时钟。 */
+async function advance(ms: number): Promise<void> {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+}
+
+/** 按名字找一个按钮。 */
+function buttonNamed(view: Mounted, name: string): HTMLButtonElement | undefined {
+  return view.queryAll('button').find((one) => one.textContent === name) as HTMLButtonElement | undefined;
+}
+
+/** 覆盖 `document.visibilityState` 并派发一次变化。 */
+function setVisibility(value: DocumentVisibilityState): void {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
+}
+
+describe('useCardData', () => {
+  it('is static when the card declares no dataset and never touches the store', () => {
+    const data = makeData();
+    mounted = mount(createElement(Probe, { data: data.api, active: true }));
+
+    expect(mounted.text()).toBe('static');
+    expect(data.subscribe).not.toHaveBeenCalled();
+    expect(data.refresh).not.toHaveBeenCalled();
+  });
+
+  it('debounces the subscription by 300ms and maps a frame to ready', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y', params: { limit: 20 } },
+      active: true,
+    }));
+
+    expect(mounted.text()).toContain(DICT_ZH['card.loading']);
+    await advance(299);
+    expect(data.subscribe).not.toHaveBeenCalled();
+    await advance(1);
+    expect(data.subscribe).toHaveBeenCalledTimes(1);
+
+    const call = data.subscribe.mock.calls[0] as [string, unknown, unknown, unknown, unknown];
+    expect(call[0]).toBe('x:y');
+    expect(call[1]).toEqual({ limit: 20 });
+    expect(typeof call[2]).toBe('function');
+    expect(typeof call[3]).toBe('function');
+    expect(typeof call[4]).toBe('function');
+
+    await flush(() => { data.emit('x:y', { data: { n: 1 }, asOf: 7 }); });
+    expect(mounted.text()).toBe('ready:{"n":1}:7');
+  });
+
+  it('maps a null frame to empty and keeps stale explicit', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: true,
+    }));
+    await advance(300);
+    await flush(() => { data.emit('x:y', { data: null, asOf: 1 }); });
+    expect(mounted.text()).toContain(DICT_ZH['card.empty']);
+
+    await flush(() => { data.emit('x:y', { data: { n: 2 }, asOf: 3, stale: true }); });
+    expect(mounted.text()).toBe('ready:{"n":2}:3:stale');
+  });
+
+  it('maps a store error to a retryable error and retries through data.refresh', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y', params: { limit: 20 } },
+      active: true,
+    }));
+    await advance(300);
+    await flush(() => {
+      data.emitError('x:y', { code: 'rate-limited', message: '限速', retryable: true });
+    });
+
+    expect(mounted.query('[data-status="error"]')).not.toBeNull();
+    expect(mounted.text()).toContain('限速');
+    const retry = buttonNamed(mounted, DICT_ZH['card.retry']);
+    expect(retry).toBeDefined();
+
+    await flush(() => { retry?.click(); });
+    expect(data.refresh).toHaveBeenCalledWith('x:y', { limit: 20 });
+    expect(mounted.text()).toContain(DICT_ZH['card.loading']);
+
+    await flush(() => { data.emit('x:y', { data: { n: 3 }, asOf: 9 }); });
+    expect(mounted.text()).toBe('ready:{"n":3}:9');
+  });
+
+  it('turns a 10s no-frame subscription into a retryable error without releasing it', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: true,
+    }));
+
+    await advance(10_000);
+    expect(mounted.query('[data-status="error"]')).not.toBeNull();
+    expect(mounted.text()).toContain('数据在 10 秒内没有到达');
+    expect(buttonNamed(mounted, DICT_ZH['card.retry'])).toBeDefined();
+    // 订阅继续:超时只标错误,不是一次退订。
+    expect(data.subs[0]?.off).not.toHaveBeenCalled();
+
+    await flush(() => { data.emit('x:y', { data: { ok: true }, asOf: 11 }); });
+    expect(mounted.text()).toBe('ready:{"ok":true}:11');
+  });
+
+  it('marks the card unavailable when the subscription reports down before any frame', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: true,
+    }));
+    await advance(300);
+    await flush(() => { data.emitStatus('x:y', 'down'); });
+    expect(mounted.query('[data-status="error"]')).not.toBeNull();
+    expect(mounted.text()).toContain('数据源不可用');
+  });
+
+  it('releases the subscription on unmount', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: true,
+    }));
+    await advance(300);
+    const off = data.subs[0]?.off;
+    mounted.unmount();
+    mounted = undefined;
+    expect(off).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not subscribe while inactive and releases when it turns inactive', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: false,
+    }));
+    await advance(5_000);
+    expect(data.subscribe).not.toHaveBeenCalled();
+
+    mounted.rerender(createElement(Probe, { data: data.api, dataset: { id: 'x:y' }, active: true }));
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    const off = data.subs[0]?.off;
+
+    mounted.rerender(createElement(Probe, { data: data.api, dataset: { id: 'x:y' }, active: false }));
+    expect(off).toHaveBeenCalledTimes(1);
+    await advance(5_000);
+    expect(data.subscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a canonical dataset key: reordered params do not resubscribe', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y', params: { a: 1, b: 2 } },
+      active: true,
+    }));
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(1);
+
+    mounted.rerender(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y', params: { b: 2, a: 1 } },
+      active: true,
+    }));
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(1);
+
+    mounted.rerender(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y', params: { a: 1, b: 3 } },
+      active: true,
+    }));
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(2);
+    expect(data.subs[0]?.off).toHaveBeenCalledTimes(1);
+    expect(data.subs[1]?.params).toEqual({ a: 1, b: 3 });
+  });
+
+  it('canonicalDatasetKey ignores key order and distinguishes values', () => {
+    expect(canonicalDatasetKey({ id: 'x:y', params: { b: 2, a: 1 } }))
+      .toBe(canonicalDatasetKey({ id: 'x:y', params: { a: 1, b: 2 } }));
+    expect(canonicalDatasetKey({ id: 'x:y' })).toBe(canonicalDatasetKey({ id: 'x:y', params: {} }));
+    expect(canonicalDatasetKey({ id: 'x:y', params: { a: 1 } }))
+      .not.toBe(canonicalDatasetKey({ id: 'x:y', params: { a: 2 } }));
+    expect(canonicalDatasetKey({ id: 'x:y' })).not.toBe(canonicalDatasetKey({ id: 'x:z' }));
+  });
+
+  it('waits for one-screen IntersectionObserver prefetch before subscribing', async () => {
+    vi.useFakeTimers();
+    FakeIntersectionObserver.instances = [];
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    const data = makeData();
+    mounted = mount(createElement(ObservedProbe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: true,
+    }));
+
+    expect(FakeIntersectionObserver.instances).toHaveLength(1);
+    const observer = FakeIntersectionObserver.instances[0];
+    expect(observer?.options).toMatchObject({ root: null, rootMargin: '0px 0px 100% 0px', threshold: 0 });
+    expect(observer?.observed).toHaveLength(1);
+
+    await advance(300);
+    expect(data.subscribe).not.toHaveBeenCalled();
+
+    await flush(() => { observer?.intersect(); });
+    expect(observer?.disconnected).toBe(true);
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for a visible document and releases the subscription when hidden', async () => {
+    vi.useFakeTimers();
+    setVisibility('hidden');
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: true,
+    }));
+    await advance(300);
+    expect(data.subscribe).not.toHaveBeenCalled();
+
+    await flush(() => {
+      setVisibility('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    const off = data.subs[0]?.off;
+
+    await flush(() => {
+      setVisibility('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(off).toHaveBeenCalledTimes(1);
+  });
+});
