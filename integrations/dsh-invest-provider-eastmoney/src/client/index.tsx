@@ -1,5 +1,5 @@
 /**
- * 浏览器半入口:把四张东财卡片与四个详情注册到首页的席位。
+ * 浏览器半入口:把五张东财卡片与五个详情注册到首页的席位。
  *
  * 卡片组件按 Task 19 注册的 id 对齐(`HOT_STOCKS_DATASET` 等,直接取自
  * `../shared/datasets.ts`)。首页的容器按同一个 id 从 `dsh-invest-home.cards` 取组件、
@@ -21,11 +21,13 @@ import type {
   HomeCardProps,
 } from 'dsh-invest-home/client/service';
 import {
+  CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
   HOT_SECTORS_DATASET,
   HOT_STOCKS_DATASET,
   LIMIT_UP_DATASET,
 } from '../shared/datasets.ts';
+import { CalendarCard, CalendarDetail } from './cards/calendar.tsx';
 import { CapitalFlowCard, CapitalFlowDetail } from './cards/capital-flow.tsx';
 import { HotSectorsCard, HotSectorsDetail } from './cards/hot-sectors.tsx';
 import { HotStocksCard, HotStocksDetail } from './cards/hot-stocks.tsx';
@@ -63,20 +65,22 @@ interface ComponentSpec<P> {
   readonly Component: ComponentType<P>;
 }
 
-/** 四张卡(顺序只影响注册顺序,显示顺序由首页布局决定)。 */
+/** 五张卡(顺序只影响注册顺序,显示顺序由首页布局决定)。 */
 const CARDS: readonly ComponentSpec<HomeCardProps>[] = [
   { id: HOT_STOCKS_DATASET, Component: HotStocksCard },
   { id: HOT_SECTORS_DATASET, Component: HotSectorsCard },
   { id: LIMIT_UP_DATASET, Component: LimitUpCard },
   { id: CAPITAL_FLOW_DATASET, Component: CapitalFlowCard },
+  { id: CALENDAR_DATASET, Component: CalendarCard },
 ];
 
-/** 四个详情,与卡片同 id 对齐。 */
+/** 五个详情,与卡片同 id 对齐。 */
 const DETAILS: readonly ComponentSpec<HomeCardDetailProps>[] = [
   { id: HOT_STOCKS_DATASET, Component: HotStocksDetail },
   { id: HOT_SECTORS_DATASET, Component: HotSectorsDetail },
   { id: LIMIT_UP_DATASET, Component: LimitUpDetail },
   { id: CAPITAL_FLOW_DATASET, Component: CapitalFlowDetail },
+  { id: CALENDAR_DATASET, Component: CalendarDetail },
 ];
 
 /** 已经挂过本插件的席位面(同一页第二次挂载不再重复注册)。 */

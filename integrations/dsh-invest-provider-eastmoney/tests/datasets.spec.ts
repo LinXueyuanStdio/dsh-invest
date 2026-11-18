@@ -17,6 +17,7 @@ import {
 } from '../src/host/datasets.ts';
 import {
   BREADTH_DATASET,
+  CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
   FLASH_DATASET,
   HEADLINES_DATASET,
@@ -108,25 +109,29 @@ function read(
 }
 
 /** 按 id 取 provider。 */
-function providerOf(id: string, options?: { now?: () => number }): DatasetProvider {
+function providerOf(
+  id: string,
+  options?: { now?: () => number; calendarHosts?: readonly string[] },
+): DatasetProvider {
   const found = eastmoneyDatasetProviders(options).find((one) => one.id === id);
   if (found === undefined) throw new Error(`没有 dataset ${id}`);
   return found;
 }
 
 describe('dataset 声明', () => {
-  it('十个 read-only provider；首页榜单 5s，排行/资讯按参考插件的节奏', () => {
+  it('十一个 read-only provider；首页榜单 5s，排行/资讯按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
       BREADTH_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
-      HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
+      CALENDAR_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     expect(interval.get(HOT_STOCKS_DATASET)).toBe(5000);
     expect(interval.get(BREADTH_DATASET)).toBe(30_000);
     expect(interval.get(MOVERS_DATASET)).toBe(30_000);
     expect(interval.get(CAPITAL_FLOW_DATASET)).toBe(5000);
+    expect(interval.get(CALENDAR_DATASET)).toBe(5000);
     expect(interval.get(HOTSPOTS_DATASET)).toBe(60_000);
     expect(interval.get(HEADLINES_DATASET)).toBe(60_000);
     expect(interval.get(FLASH_DATASET)).toBe(60_000);
@@ -576,6 +581,201 @@ describe('eastmoney:capital-flow', () => {
   });
 });
 
+/** 宏观日历的「今天」：2026-11-19 10:00 北京时间（周四）。 */
+const CALENDAR_NOW = Date.parse('2026-11-19T10:00:00+08:00');
+
+/** 华尔街见闻 `macrodatas` 的响应；`public_date` 是 unix 秒，空字符串是「没有这一格」。 */
+const CALENDAR_FIXTURE = {
+  code: 20000,
+  message: 'OK',
+  data: {
+    items: [
+      {
+        id: 2,
+        public_date: Date.parse('2026-11-20T09:30:00+08:00') / 1000,
+        country: '中国',
+        title: '贷款市场报价利率(LPR)',
+        importance: 4,
+        actual: '3.1',
+        forecast: '3.1',
+        previous: '3.15',
+        calendar_type: 'FD',
+        unit: '%',
+      },
+      {
+        id: 1,
+        public_date: Date.parse('2026-11-19T14:00:00+08:00') / 1000,
+        country: '美国',
+        title: '美国初请失业金人数',
+        importance: 2,
+        actual: '',
+        forecast: '0.2',
+        previous: '0.1',
+        calendar_type: 'FD',
+        unit: '万人',
+      },
+    ],
+  },
+} as const;
+
+/** 一个日历 fixture：`count` 条合法条目，每条相隔一分钟，全部落在请求窗口内。 */
+function calendarItems(count: number): unknown[] {
+  const base = Date.parse('2026-11-19T08:00:00+08:00') / 1000;
+  return Array.from({ length: count }, (_, index) => ({
+    id: 1000 + index,
+    public_date: base + index * 60,
+    country: '中国',
+    title: `事件${index}`,
+    importance: 1 + (index % 4),
+  }));
+}
+
+describe('eastmoney:calendar', () => {
+  it('把宏观日历 fixture 解析成稳定载荷：北京时间 date/time、升序、可选字段缺了就不出现', async () => {
+    const { port, urls } = fakePort(() => ({ body: CALENDAR_FIXTURE }));
+    const payload = await read(
+      providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW }),
+      { limit: 20 },
+      port,
+    );
+    expect(payload).toEqual({
+      rows: [
+        {
+          date: '2026-11-19',
+          time: '14:00',
+          event: '美国初请失业金人数',
+          importance: 2,
+          country: '美国',
+          previous: '0.1',
+          forecast: '0.2',
+        },
+        {
+          date: '2026-11-20',
+          time: '09:30',
+          event: '贷款市场报价利率(LPR)',
+          importance: 4,
+          country: '中国',
+          previous: '3.15',
+          forecast: '3.1',
+          actual: '3.1',
+        },
+      ],
+    });
+    const url = new URL(urls[0]!);
+    expect(url.hostname).toBe('api-one-wscn.awtmt.com');
+    expect(url.pathname).toBe('/apiv1/finance/macrodatas');
+    expect(Number(url.searchParams.get('start'))).toBe(Date.parse('2026-11-19T00:00:00+08:00') / 1000);
+    expect(Number(url.searchParams.get('end'))).toBe(
+      Date.parse('2026-11-19T00:00:00+08:00') / 1000 + 7 * 86400 - 1,
+    );
+  });
+
+  it('丢掉坏行：缺标题/时间、importance 不在 1–4、窗口外与重复 id', async () => {
+    const body = {
+      code: 20000,
+      data: {
+        items: [
+          ...CALENDAR_FIXTURE.data.items,
+          { id: 3, public_date: CALENDAR_NOW / 1000, importance: 2 },
+          { id: 4, title: '没有发布时间', importance: 2 },
+          { id: 5, public_date: CALENDAR_NOW / 1000, title: '重要度越界', importance: 9 },
+          {
+            id: 6,
+            public_date: Date.parse('2026-11-18T09:30:00+08:00') / 1000,
+            title: '窗口之前',
+            importance: 2,
+          },
+          {
+            id: 2,
+            public_date: Date.parse('2026-11-20T10:00:00+08:00') / 1000,
+            title: '重复 id',
+            importance: 2,
+          },
+        ],
+      },
+    };
+    const { port } = fakePort(() => ({ body }));
+    const payload = await read(providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW }), {}, port) as {
+      rows: Array<{ event: string }>;
+    };
+    expect(payload.rows.map((one) => one.event)).toEqual(['美国初请失业金人数', '贷款市场报价利率(LPR)']);
+  });
+
+  it('limit 夹到 1–100，缺省 20', async () => {
+    const { port } = fakePort(() => ({ body: { code: 20000, data: { items: calendarItems(120) } } }));
+    const provider = providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW });
+    const lengths: number[] = [];
+    for (const limit of [0, 500, 'x']) {
+      const payload = await read(provider, { limit }, port) as { rows: unknown[] };
+      lengths.push(payload.rows.length);
+    }
+    expect(lengths).toEqual([1, 100, 20]);
+  });
+
+  it('空 items 是空载荷，不是错误', async () => {
+    const { port } = fakePort(() => ({ body: { code: 20000, data: { items: [] } } }));
+    await expect(read(providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW }), {}, port))
+      .resolves.toEqual({ rows: [] });
+  });
+
+  it('缺 code / data / items 或 code 不是 20000 → upstream-error（不假装空表）', async () => {
+    const bodies = [
+      { data: { items: [] } },
+      { code: 20000 },
+      { code: 20000, data: null },
+      { code: 20000, data: {} },
+      { code: 20000, data: { items: 'x' } },
+      { code: 500, data: { items: [] } },
+    ];
+    for (const body of bodies) {
+      const { port, urls } = fakePort(() => ({ body }));
+      await expect(read(providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW }), {}, port))
+        .rejects.toMatchObject({ code: 'upstream-error' });
+      expect(urls).toHaveLength(1);
+    }
+  });
+
+  it('429 折成 rate-limited，不换主机重试', async () => {
+    const { port, urls } = fakePort(() => ({ status: 429, body: null }));
+    const provider = providerOf(CALENDAR_DATASET, {
+      now: () => CALENDAR_NOW,
+      calendarHosts: ['https://calendar-primary.test', 'https://calendar-mirror.test'],
+    });
+    let caught: unknown;
+    try {
+      await read(provider, {}, port);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({ name: 'FeedError', code: 'rate-limited' });
+    expect(provider.classifyError?.(caught)).toBe('rate-limited');
+    expect(urls).toHaveLength(1);
+  });
+
+  it('网络失败与 5xx 换镜像主机；成功后不再打第二台', async () => {
+    const hosts = ['https://calendar-primary.test', 'https://calendar-mirror.test'];
+    let calls = 0;
+    const network = fakePort(() => {
+      calls += 1;
+      return calls === 1 ? { error: new Error('ECONNRESET') } : { body: CALENDAR_FIXTURE };
+    });
+    await expect(read(providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW, calendarHosts: hosts }), {}, network.port))
+      .resolves.toMatchObject({ rows: expect.any(Array) });
+    expect(network.urls).toHaveLength(2);
+    expect(new URL(network.urls[0]!).host).toBe('calendar-primary.test');
+    expect(new URL(network.urls[1]!).host).toBe('calendar-mirror.test');
+
+    let statuses = 0;
+    const serverError = fakePort(() => {
+      statuses += 1;
+      return statuses === 1 ? { status: 503, body: null } : { body: CALENDAR_FIXTURE };
+    });
+    await expect(read(providerOf(CALENDAR_DATASET, { now: () => CALENDAR_NOW, calendarHosts: hosts }), {}, serverError.port))
+      .resolves.toMatchObject({ rows: expect.any(Array) });
+    expect(serverError.urls).toHaveLength(2);
+  });
+});
+
 describe('eastmoney:headlines / flash', () => {
   it('解 var ajaxResult，映射 id/title/time/summary/url，并按 limit 截断', async () => {
     const { port, urls } = fakePort(() => ({ body: NEWS_TEXT }));
@@ -679,14 +879,14 @@ describe('eastmoney:trends', () => {
 });
 
 describe('宿主卡片元数据', () => {
-  it('四张卡的 id / 跨度 / dataset / target 与首页 seed 对齐', () => {
+  it('五张卡的 id / 跨度 / dataset / target 与首页 seed 对齐', () => {
     const cards = eastmoneyCardRegistrations();
     expect(cards.map((one) => one.id)).toEqual([
-      HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET, CAPITAL_FLOW_DATASET,
+      HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET, CAPITAL_FLOW_DATASET, CALENDAR_DATASET,
     ]);
-    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 2]);
+    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 2, 2]);
     expect(cards.map((one) => one.dataset?.id)).toEqual([
-      HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET, CAPITAL_FLOW_DATASET,
+      HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET, CAPITAL_FLOW_DATASET, CALENDAR_DATASET,
     ]);
     for (const card of cards) {
       expect(card.name.zh.length).toBeGreaterThan(0);
@@ -701,5 +901,14 @@ describe('宿主卡片元数据', () => {
     expect(cards[3]?.dataset?.params).toEqual({ limit: 20 });
     expect(cards[3]?.name).toEqual({ zh: '暗盘资金', en: 'Capital flow' });
     expect(cards[3]?.description).toEqual({ zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' });
+    // 第 5 张卡与首页 seed 的文案/跨度/参数逐字一致。
+    expect(cards[4]).toMatchObject({
+      id: CALENDAR_DATASET,
+      name: { zh: '财经日历', en: 'Financial calendar' },
+      description: { zh: '重要财经事件与数据发布', en: 'Key events and data releases' },
+      defaultSpan: 2,
+      dataset: { id: CALENDAR_DATASET, params: { limit: 20 } },
+      target: { kind: 'detail' },
+    });
   });
 });

@@ -1,5 +1,5 @@
 /**
- * 四张东财卡片与四个详情的浏览器半行为。
+ * 五张东财卡片与五个详情的浏览器半行为。
  *
  * 断言的是**卡片 body 的契约**:五态各有可读文本、行点击进标的详情且不触发整卡
  * 打开、板块行没有行内动作(点哪里都进卡片详情)、涨停卡是「总数 + 5 行」而详情
@@ -19,12 +19,14 @@ import type {
   HomeCardView,
 } from 'dsh-invest-home/client/service';
 import { apply } from '../../src/client/index.tsx';
+import { CalendarCard, CalendarDetail } from '../../src/client/cards/calendar.tsx';
 import { CapitalFlowCard, CapitalFlowDetail } from '../../src/client/cards/capital-flow.tsx';
 import { HotSectorsCard, HotSectorsDetail } from '../../src/client/cards/hot-sectors.tsx';
 import { HotStocksCard, HotStocksDetail } from '../../src/client/cards/hot-stocks.tsx';
 import { LimitUpCard, LimitUpDetail } from '../../src/client/cards/limit-up.tsx';
 import { EASTMONEY_CSS } from '../../src/client/styles.ts';
 import type {
+  CalendarPayload,
   CapitalFlowPayload,
   HotSectorsPayload,
   HotStocksPayload,
@@ -35,6 +37,7 @@ const HOT_STOCKS_ID = 'eastmoney:hot-stocks';
 const HOT_SECTORS_ID = 'eastmoney:hot-sectors';
 const LIMIT_UP_ID = 'eastmoney:limit-up';
 const CAPITAL_FLOW_ID = 'eastmoney:capital-flow';
+const CALENDAR_ID = 'eastmoney:calendar';
 
 /* ── 渲染工具 ─────────────────────────────────────────────────────── */
 
@@ -208,6 +211,19 @@ const CAPITAL_FLOW: CapitalFlowPayload = {
   ],
 };
 
+const CALENDAR: CalendarPayload = {
+  rows: [
+    { date: '2026-11-19', time: '09:30', event: '中国11月LPR报价', importance: 4, country: '中国', previous: '3.10', forecast: '3.10', actual: '3.10' },
+    { date: '2026-11-19', time: '21:30', event: '美国初请失业金人数', importance: 2, country: '美国', previous: '21.0', forecast: '21.5' },
+    { date: '2026-11-20', event: '欧元区CPI同比', importance: 3, country: '欧元区', forecast: '2.1' },
+    { date: '2026-11-20', time: '22:45', event: '美国11月Markit制造业PMI', importance: 3, country: '美国', previous: '51.2' },
+    { date: '2026-11-21', time: '02:00', event: '英国央行行长讲话', importance: 1, country: '英国' },
+    { date: '2026-11-21', time: '07:30', event: '日本10月核心CPI', importance: 2, country: '日本', forecast: '2.8', actual: '2.9' },
+    { date: '2026-11-22', time: '21:30', event: '加拿大9月零售销售', importance: 2, country: '加拿大', forecast: '0.4' },
+    { date: '2026-11-23', time: '21:30', event: '美国11月非农就业', importance: 4, country: '美国', forecast: '18.0' },
+  ],
+};
+
 /* ── 五态 ─────────────────────────────────────────────────────────── */
 
 const CARD_CASES = [
@@ -215,6 +231,7 @@ const CARD_CASES = [
   { name: '热门板块', id: HOT_SECTORS_ID, Card: HotSectorsCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
   { name: '涨停聚焦', id: LIMIT_UP_ID, Card: LimitUpCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
   { name: '暗盘资金', id: CAPITAL_FLOW_ID, Card: CapitalFlowCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
+  { name: '财经日历', id: CALENDAR_ID, Card: CalendarCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
 ] as const;
 
 for (const item of CARD_CASES) {
@@ -536,6 +553,122 @@ describe('暗盘资金详情', () => {
   });
 });
 
+/* ── 财经日历 ─────────────────────────────────────────────────────── */
+
+describe('财经日历卡', () => {
+  it('6 行：日期/时间、事件、重要度、地区与公布值/预期/前值', () => {
+    const container = mount(createElement(CalendarCard, props({
+      id: CALENDAR_ID,
+      card: cardView(CALENDAR_ID),
+      data: ready(CALENDAR),
+    })));
+    const rows = container.querySelectorAll('[data-calendar-index]');
+    expect(rows.length).toBe(6);
+    const first = rows[0] as HTMLElement;
+    expect(first.textContent).toContain('2026-11-19');
+    expect(first.textContent).toContain('09:30');
+    expect(first.textContent).toContain('中国11月LPR报价');
+    expect(first.textContent).toContain('高');
+    expect(first.textContent).toContain('中国');
+    expect(first.textContent).toContain('前值 3.10');
+    expect(first.textContent).toContain('预期 3.10');
+    expect(first.textContent).toContain('实际 3.10');
+    // 没有公布值的行不编造「实际」。
+    expect((rows[1] as HTMLElement).textContent).not.toContain('实际');
+    expect((rows[2] as HTMLElement).textContent).toContain('中');
+    expect((rows[4] as HTMLElement).textContent).toContain('低');
+    // 第 7 行留给详情。
+    expect(container.textContent).not.toContain('加拿大9月零售销售');
+  });
+
+  it('没有标的行：点行落到整卡 open()，不触发 openInstrument', () => {
+    const open = vi.fn();
+    const openInstrument = vi.fn();
+    const container = mount(createElement(FrameHarness, {
+      open,
+      children: createElement(CalendarCard, props({
+        id: CALENDAR_ID,
+        card: cardView(CALENDAR_ID),
+        data: ready(CALENDAR),
+        open,
+        openInstrument,
+      })),
+    }));
+    const row = container.querySelector('[data-calendar-index="0"]');
+    expect(row?.getAttribute('data-card-interactive')).toBeNull();
+    expect(row?.querySelector('button')).toBeNull();
+    click(row as Element);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(openInstrument).not.toHaveBeenCalled();
+  });
+
+  it('英文界面用英文标签', () => {
+    const container = mount(createElement(CalendarCard, props({
+      id: CALENDAR_ID,
+      card: cardView(CALENDAR_ID),
+      locale: 'en',
+      data: ready(CALENDAR),
+    })));
+    expect(container.textContent).toContain('Actual');
+    expect(container.textContent).toContain('Forecast');
+    expect(container.textContent).toContain('High');
+    // 地区是数据,不翻译。
+    expect(container.textContent).toContain('中国');
+  });
+
+  it('stale 数据有提示，但不挡住旧值', () => {
+    const container = mount(createElement(CalendarCard, props({
+      id: CALENDAR_ID,
+      card: cardView(CALENDAR_ID),
+      data: ready(CALENDAR, true),
+    })));
+    expect(container.textContent).toContain('行情可能已过期');
+    expect(container.textContent).toContain('中国11月LPR报价');
+  });
+});
+
+describe('财经日历详情', () => {
+  it('画更大的事件表：完整 8 行与前值/预期/实际三列', () => {
+    const container = mount(createElement(CalendarDetail, detailProps({
+      card: cardView(CALENDAR_ID),
+      data: ready(CALENDAR),
+    })));
+    const rows = container.querySelectorAll('[data-calendar-index]');
+    expect(rows.length).toBe(8);
+    expect(container.textContent).toContain('前值');
+    expect(container.textContent).toContain('预期');
+    expect(container.textContent).toContain('实际');
+    expect(container.textContent).toContain('加拿大9月零售销售');
+    expect(container.textContent).toContain('美国11月非农就业');
+    expect((rows[0] as HTMLElement).textContent).toContain('3.10');
+  });
+
+  it('没有标的行；错误的详情也有重试', () => {
+    const open = vi.fn();
+    const openInstrument = vi.fn();
+    const ok = mount(createElement(FrameHarness, {
+      open,
+      children: createElement(CalendarDetail, detailProps({
+        card: cardView(CALENDAR_ID),
+        data: ready(CALENDAR),
+        openInstrument,
+      })),
+    }));
+    click(ok.querySelector('[data-calendar-index="0"]') as Element);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(openInstrument).not.toHaveBeenCalled();
+
+    const retry = vi.fn();
+    const failed = mount(createElement(CalendarDetail, detailProps({
+      card: cardView(CALENDAR_ID),
+      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
+    })));
+    expect(failed.textContent).toContain('加载失败');
+    click(byText(failed, '重试'));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+});
+
 /* ── 样式 ─────────────────────────────────────────────────────────── */
 
 describe('样式表', () => {
@@ -569,6 +702,14 @@ describe('样式表', () => {
     collect(createElement(HotSectorsDetail, detailProps({ data: ready(HOT_SECTORS) })));
     collect(createElement(LimitUpDetail, detailProps({ data: ready(LIMIT_UP) })));
     collect(createElement(CapitalFlowDetail, detailProps({ data: ready(CAPITAL_FLOW) })));
+    collect(createElement(CalendarCard, props({ data: ready(CALENDAR) })));
+    collect(createElement(CalendarCard, props({ data: ready(CALENDAR, true) })));
+    collect(createElement(CalendarCard, props({ data: { status: 'loading' } })));
+    collect(createElement(CalendarCard, props({ data: { status: 'empty' } })));
+    collect(createElement(CalendarCard, props({
+      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry: () => {} },
+    })));
+    collect(createElement(CalendarDetail, detailProps({ data: ready(CALENDAR) })));
 
     expect(classNames.size).toBeGreaterThan(10);
     const missing = [...classNames].filter((name) => !EASTMONEY_CSS.includes(`.${name}`));
@@ -594,7 +735,7 @@ describe('样式表', () => {
 /* ── 注册面 ───────────────────────────────────────────────────────── */
 
 describe('client 半注册', () => {
-  it('四张卡与四个详情按 Task 19 的 id 注册到首页席位', () => {
+  it('五张卡与五个详情按 Task 19 的 id 注册到首页席位', () => {
     const registered = new Map<string, string[]>();
     const slots = {
       inject(_name: string, fn: () => (() => void) | void): () => void {
@@ -622,13 +763,13 @@ describe('client 半注册', () => {
 
     apply(ctx);
 
-    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID]);
-    expect(registered.get('dsh-invest-home.card-details')).toEqual([HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID]);
+    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID]);
+    expect(registered.get('dsh-invest-home.card-details')).toEqual([HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID]);
 
     // 同页第二次挂载不重复注册(席位账本跨挂载不去重)。
     apply(ctx);
-    expect(registered.get('dsh-invest-home.cards')).toHaveLength(4);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(4);
+    expect(registered.get('dsh-invest-home.cards')).toHaveLength(5);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(5);
   });
 
   it('账本里已经坐着的 id 不再注册', () => {
@@ -654,7 +795,7 @@ describe('client 半注册', () => {
 
     apply({ effect: (fn) => fn(), slots });
 
-    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID]);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(4);
+    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID]);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(5);
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-eastmoney",
-  "description": "DSH 插件:把东方财富的场内 ETF 目录、前复权 K 线、A 股新闻、F10 与首页发现页四张卡/详情注册进 dsh-invest | DSH plugin: registers Eastmoney ETF catalog/K-lines, A-share news/F10, and four home discovery cards with details into dsh-invest.",
+  "description": "DSH 插件:把东方财富的场内 ETF 目录、前复权 K 线、A 股新闻、F10 与首页发现页五张卡/详情注册进 dsh-invest | DSH plugin: registers Eastmoney ETF catalog/K-lines, A-share news/F10, and five home discovery cards with details into dsh-invest.",
   "version": "0.3.0",
   "type": "module",
   "license": "MIT",

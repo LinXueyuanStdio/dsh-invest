@@ -67,14 +67,15 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 [宿主读路径](../../packages/dsh-invest/src/host/invest/datasets/)），
 **今天只有 home 的布局 dataset 在用**；`integrations/` 与 `apps/` 里
 `provideDataset` 的调用数**当时是 0**（`grep -rn "provideDataset" integrations/ apps/`）；
-2026-11-18 起东财注册了**四张**（`hot-stocks` / `hot-sectors` / `limit-up` / `capital-flow`，
-见 §8 批次 1），其余仍空。
+2026-11-18 起东财注册了**五张**（`hot-stocks` / `hot-sectors` / `limit-up` /
+`capital-flow` / `calendar`，见 §8 批次 1 与 Batch 2），其余仍空。
 
 而首页已经预先写好了 **10 张卡的期望目录**
 （[catalog.ts](../../packages/dsh-invest-home/src/shared/catalog.ts#L19-L104)）：
 `viben:today`、`eastmoney:hot-stocks|hot-sectors|limit-up|capital-flow|ma|calendar|data-center`、
-`tencent:turnover|global`。其中 9 张要东财/腾讯提供 dataset —— 今天全部是
-`dataset-missing`。
+`tencent:turnover|global`。其中 5 张已由东财交付；`viben:today` /
+`tencent:turnover` / `tencent:global` / `eastmoney:ma` 仍缺 dataset，
+`eastmoney:data-center` 是无 dataset 的静态入口。
 
 > **这就是最短路径**：不加包、不改契约，把这些 dataset 的 `read()` 写出来。
 
@@ -112,7 +113,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | 行业板块涨跌 | `dataset` | 3 |
 | 涨停池（含连板/封单） | `dataset` | 8 |
 | 主力净流入榜 | `dataset` | 3/4 |
-| 财经日历（解禁/新股/事件） | `dataset` | 12/14 |
+| 财经日历（解禁/新股/事件） | `dataset`（已交付：`eastmoney:calendar`） | 12/14 |
 | 大盘成交趋势、全球指数快照 | `dataset` | 1 |
 | 两融、大宗、解禁、增减持、回购、质押、调研、业绩预告 | ✅ 进 `profile`（**合并**语义：段落拼接，东财 F10 不会被挤掉） | 3/4/14 |
 | 三表、估值历史、筹码分布、ETF 份额、ST、行业变迁、可转债条款 | 同上（文档类都进 `profile`） | 4/6/15 |

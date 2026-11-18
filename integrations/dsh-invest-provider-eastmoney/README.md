@@ -7,7 +7,7 @@
 ```text
 图表:  EASTMONEY:510050      (或 EASTMONEY:sh510050)
 搜索:  场内 ETF 目录（约 1000 只，按 `type: etf` 归到 Vela 的 ETFs 页签）
-首页:  发现页四张卡（热门股票 / 热门板块 / 涨停聚焦 / 暗盘资金）与四个详情
+首页:  发现页五张卡（热门股票 / 热门板块 / 涨停聚焦 / 暗盘资金 / 财经日历）与五个详情
 ```
 
 卸掉它，图表里就没有 `EASTMONEY`，ETF 搜索也少这一份目录 —— 不会留下一个
@@ -68,12 +68,12 @@ pnpm add dsh-invest-provider-eastmoney
 | 周期 | `1 / 5 / 15 / 30 / 60 / D / W / M`（上游 `klt` 1/5/15/30/60/101/102/103） |
 | 复权 | 前复权（`fqt=1`），与腾讯源同一口径 |
 | 目录 | `clist` 的四个 `MK` 板块（沪/深 ETF、沪/深 LOF），按 `type: etf` 上报 |
-| dataset | `eastmoney:hot-stocks` / `hot-sectors` / `limit-up` / `breadth` / `movers` / `hotspots` / `capital-flow` / `headlines` / `flash` |
+| dataset | `eastmoney:hot-stocks` / `hot-sectors` / `limit-up` / `breadth` / `movers` / `hotspots` / `capital-flow` / `calendar` / `headlines` / `flash` / `trends` |
 
 ### dataset（发现页卡片 + 行情侧栏的数据源）
 
-十个横截面 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
-**读取节奏**：首页四张榜 5s、涨跌家数/个股排行 30s、板块热点/资讯 60s；
+十一个横截面 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
+**读取节奏**：首页五张卡 5s、涨跌家数/个股排行 30s、板块热点/资讯 60s；
 核心按 `(dataset, params)` 单飞，经同一条 WS 推给页面。provider **不**在 dataset 之间做
 串行闸：东财的风控由每源轮询下限与 `limit` 上限共同约束；一个 provider 内部的多张榜
 用 `Promise.allSettled` 并发，缺一张只记 `unavailable`。
@@ -87,17 +87,18 @@ pnpm add dsh-invest-provider-eastmoney
 | `movers` | `{ gainers, losers, netInflow, netOutflow, unavailable }` | 四张个股榜（`clist` 的 `fid=f3/f62` 与 `po`，最多 20 行/张） |
 | `hotspots` | `{ industry, concept, unavailable }` | 行业/概念板块涨幅榜（`fs=m:90+t:2` / `t:3`，最多 20 行/组） |
 | `capital-flow` | `{ rows: [{ ticker, name, price, changePct, mainNet, mainPct }] }` | 主力净流入榜（`fid=f62` + `po=1`，一次 `clist`；`mainNet` 是 `f62` 元、`mainPct` 是 `f184` 百分数，首页「暗盘资金」卡） |
+| `calendar` | `{ rows: [{ date, time?, event, importance?, country?, previous?, forecast?, actual? }] }` | 财经日历（华尔街见闻 `macrodatas`，一次请求取北京时间今天起 7 天；`importance` 1–4，时间统一北京时间，首页「财经日历」卡） |
 | `headlines` | `{ items: [{ id, title, time, summary, url? }] }` | 要闻头条（`newsapi` 的 column 101，60s） |
 | `flash` | 同上 | 7×24 快讯（column 102，60s） |
 
 - `count` 是当日涨停池的总只数（`data.tc`，可能大于本次返回的 `rows.length`）；`streak`
   是连板数，`time` 是首次封板时间 `HH:MM:SS`（缺 `fbt` 时退到 `lbt`），`reason` / `industry`
   都来自 `hybk`（东财把行业板块名当涨停原因）。
-- `params` 只有 `limit`（1–100 或更小的上限，按 dataset 不同，越界夹住）；`limit-up` 另有 `date`（`YYYY-MM-DD`）。
-  `breadth` 没有参数。
+- `params` 只有 `limit`（1–100 或更小的上限，按 dataset 不同，越界夹住）；`limit-up` 另有 `date`
+  （`YYYY-MM-DD`）；`calendar` 的窗口固定为北京时间今天起 7 天。`breadth` 没有参数。
 - 空就是空：`data:null` / 空 `diff` / 空 `pool` 返回 `{ rows: [] }`（涨停池是
   `{ count: 0, rows: [] }`），不是错误。429 折成 `rate-limited` 交给核心按限速处理；
-  网络失败与 5xx 会按 `CATALOG_HOSTS` 换镜像主机（429 不换）。
+  网络失败与 5xx 会换下一台主机（榜单按 `CATALOG_HOSTS`，日历按 `CALENDAR_HOSTS`；429 不换）。
 - 单位口径：涨停池 `price` 上游是「元 × 1000」（已除），`changePct` 上游已是百分数（未除）；
   `turnover` / `inflow` / `mainNet` 单位元，`mainPct` 是百分数（`12.3` 即 12.3%）。
 - 排行/热点/资讯的失败是**部分失败**：能取到的榜单照常返回，失败的那张进 `unavailable`
@@ -111,8 +112,8 @@ pnpm add dsh-invest-provider-eastmoney
 
 ### 发现页卡片（浏览器半）
 
-浏览器半在首页的 `dsh-invest-home.cards` / `dsh-invest-home.card-details` 席位注册四张卡
-与四个详情，id 与上表的 `hot-stocks` / `hot-sectors` / `limit-up` / `capital-flow` 对齐：
+浏览器半在首页的 `dsh-invest-home.cards` / `dsh-invest-home.card-details` 席位注册五张卡
+与五个详情，id 与上表的 `hot-stocks` / `hot-sectors` / `limit-up` / `capital-flow` / `calendar` 对齐：
 
 | 卡 | 卡片 body | 详情 |
 |---|---|---|
@@ -120,6 +121,7 @@ pnpm add dsh-invest-provider-eastmoney
 | 热门板块 | 6 行：板块 / 涨跌幅 / 主力净流入 / 领涨股 | 完整列表 |
 | 涨停聚焦 | 涨停数 + 5 行：名称 / 连板 / 首封 / 原因 | 完整涨停池（含价格/涨跌幅） |
 | 暗盘资金 | 6 行：名称+代码 / 涨跌幅 / 主力净流入 / 主力净占比；行点进标的，整卡进详情 | 完整列表 + 排名/代码/价格 |
+| 财经日历 | 6 个事件：日期+时间 / 事件 / 重要度 / 地区 / 公布值/预期/前值；没有标的行，整卡进详情 | 更大的事件表（完整行 + 前值/预期/实际） |
 
 卡片只画 body（标题、状态点与整卡点击归首页的外框），行内动作标
 `[data-card-interactive]`，不会和外框的整卡打开抢事件；被截断的名称/原因带 `title`。

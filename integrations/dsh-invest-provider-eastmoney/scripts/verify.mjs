@@ -33,6 +33,7 @@ const CLIENT_MARKERS = [
   'eastmoney:hot-sectors',
   'eastmoney:limit-up',
   'eastmoney:capital-flow',
+  'eastmoney:calendar',
 ];
 
 /** host 半必须真的带上的面:少一个就是「装上没数据」。 */
@@ -43,10 +44,18 @@ const HOST_MARKERS = [
   'clist/get',
   'push2ex.eastmoney.com',
   'getTopicZTPool',
+  'api-one-wscn.awtmt.com',
+  'macrodatas',
 ];
 
 /** 浏览器半不该出现上游主机/HTTP 读取:卡片的数由宿主的 dataset 面推过来。 */
-const CLIENT_FORBIDDEN = ['push2his.eastmoney.com', 'push2.eastmoney.com', 'push2ex.eastmoney.com', 'fetchJson'];
+const CLIENT_FORBIDDEN = [
+  'push2his.eastmoney.com',
+  'push2.eastmoney.com',
+  'push2ex.eastmoney.com',
+  'api-one-wscn.awtmt.com',
+  'fetchJson',
+];
 
 /** 读一个产物;缺失返回 undefined(由调用方折成一条问题)。 */
 async function readArtifact(name) {

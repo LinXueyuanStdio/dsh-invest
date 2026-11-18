@@ -5,7 +5,7 @@
  * **形状、顺序与可读文案**上,不绑定某一刻的行情数字。
  *
  * 三条轨迹:
- *  1. 进入发现页 → 4 张东财真卡取到数据、6 个非真卡位置各说自己缺什么 → masonry
+ *  1. 进入发现页 → 5 张东财真卡取到数据、5 个非真卡位置各说自己缺什么 → masonry
  *     容器与末尾「自定义首页」→ 点开卡片详情 → Esc 返回;
  *  2. 自定义首页:关掉一张卡、把热门股票下移 → 保存 → 网格立刻变 → 刷新后仍是新布局
  *     → 恢复默认(把工作区还给下一条故事);
@@ -21,20 +21,20 @@ import { expect, test, type Locator, type Page, type TestInfo } from '@playwrigh
 import { dismissStartupGates } from '../charts/helpers.ts';
 import { openDiscover } from './helpers.ts';
 
-/** 四张已随本版发布的东财卡片。 */
+/** 五张已随本版发布的东财卡片。 */
 const REAL = [
   'eastmoney:hot-stocks',
   'eastmoney:hot-sectors',
   'eastmoney:limit-up',
   'eastmoney:capital-flow',
+  'eastmoney:calendar',
 ] as const;
-/** 目录里有、但这版没有数据源的 6 个位置。 */
+/** 目录里有、但这版没有数据源的 5 个位置。 */
 const PLACEHOLDERS = [
   'viben:today',
   'tencent:turnover',
   'tencent:global',
   'eastmoney:ma',
-  'eastmoney:calendar',
   'eastmoney:data-center',
 ] as const;
 
@@ -114,10 +114,11 @@ test.describe('US-2 首页发现卡片', () => {
     expect(await root.locator('.dsh-invest-home-discover-cards > :last-child')
       .evaluate((element) => element.className)).toContain('dsh-invest-home-discover-customize');
 
-    // ── 4 张真卡:外框可用、客户端组件真的挂上、至少一张取到数据 ──────
+    // ── 5 张真卡:外框可用、客户端组件真的挂上、至少一张取到数据 ──────
     /*
      * 东财三个 `clist` 榜单(热门股票/热门板块/暗盘资金)在某些网络里会被上游拒绝,
-     * 而涨停池(`push2ex`)仍可用;所以四张卡都断言「组件挂上了」,但只要求**至少一张**
+     * 而涨停池(`push2ex`)与财经日历(华尔街见闻)仍可用;所以五张卡都断言「组件挂上了」,
+     * 但只要求**至少一张**
      * 真的画出数据列 —— 具体哪一张由上游决定,故事不该绑死某一个端点。
      */
     for (const id of REAL) {
@@ -132,7 +133,7 @@ test.describe('US-2 首页发现卡片', () => {
     await expect(page.locator('.dsh-invest-home-masonry-item[data-card-state="ready"]').first())
       .toContainText(/涨跌幅|Change|首封|First seal|涨停数|Limits/);
 
-    // ── 非真卡位置各说各的:6 个待安装 ──────────────────────────────
+    // ── 非真卡位置各说各的:5 个待安装 ──────────────────────────────
     for (const id of PLACEHOLDERS) {
       await expect(slot(page, id).locator('.dsh-invest-home-card-placeholder')).toContainText(/待安装数据源|Data source not installed/);
     }

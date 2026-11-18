@@ -28,6 +28,7 @@ import type {
 import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
   BREADTH_DATASET,
+  CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
   DATASET_CACHE_TTL_MS,
   DATASET_LIMIT_MAX,
@@ -43,6 +44,8 @@ import {
   MOVERS_DATASET,
   MOVER_SECTIONS,
   TRENDS_DATASET,
+  type CalendarPayload,
+  type CalendarRow,
   type CapitalFlowPayload,
   type CapitalFlowRow,
   type IndexTrend,
@@ -434,6 +437,7 @@ const MOVERS_LIMIT_MAX = 20;
 const DEFAULT_HOTSPOTS_LIMIT = 5;
 const HOTSPOTS_LIMIT_MAX = 20;
 const DEFAULT_CAPITAL_FLOW_LIMIT = 20;
+const DEFAULT_CALENDAR_LIMIT = 20;
 const DEFAULT_HEADLINES_LIMIT = 10;
 const HEADLINES_LIMIT_MAX = 20;
 const DEFAULT_FLASH_LIMIT = 30;
@@ -530,6 +534,158 @@ function parseAjaxResult(text: string, what: string): Record<string, unknown> {
     throw new FeedError('upstream-error', `${what}响应不是 JSON 对象。`);
   }
   return parsed as Record<string, unknown>;
+}
+
+/**
+ * 财经日历上游：华尔街见闻的公开宏观日历。
+ *
+ * `eastmoney:calendar` 是首页 seed 的卡片 id（卡片由本包交付），不是上游主机；
+ * 数据本身来自华尔街见闻的 `macrodatas`。东财自己的「财经日历」页只有会议/事件名，
+ * 没有公布值/预期/重要度，满足不了卡片契约。
+ */
+const CALENDAR_BASE = 'https://api-one-wscn.awtmt.com';
+
+/** 宏观日历路径。 */
+const CALENDAR_PATH = '/apiv1/finance/macrodatas';
+
+/**
+ * 主机候选；主站在前、镜像在后。上游目前只有一个公开主机，循环按同一套退避纪律写：
+ * 网络失败/5xx 才换下一台，429 与结构错误原样抛。
+ */
+const CALENDAR_HOSTS = [CALENDAR_BASE] as const;
+
+/** 日历窗口：北京时间今天起 7 天（含今天）。上游单次最多允许一周。 */
+const CALENDAR_WINDOW_DAYS = 7;
+
+/**
+ * unix 秒 → 北京时间日期与时刻。
+ * @param seconds - 上游 `public_date`（秒）。
+ * @returns `date`（`YYYY-MM-DD`）与 `time`（`HH:MM`）。
+ */
+function shanghaiStamp(seconds: number): { readonly date: string; readonly time: string } {
+  const iso = new Date(seconds * 1000 + 8 * 60 * 60 * 1000).toISOString();
+  return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
+}
+
+/**
+ * 上游重要度：只认 1–4 的整数。
+ * @param value - `importance`。
+ * @returns 合法值；否则 undefined。
+ */
+function importanceOf(value: unknown): 1 | 2 | 3 | 4 | undefined {
+  return value === 1 || value === 2 || value === 3 || value === 4 ? value : undefined;
+}
+
+/**
+ * 日历里的展示值：字符串原样（去空白），数字转成字符串，其余（空串/null）当缺失。
+ * @param value - `actual` / `forecast` / `previous`。
+ * @returns 展示文本；缺失时 undefined。
+ */
+function calendarValueOf(value: unknown): string | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return textOf(value);
+}
+
+/**
+ * 按主机顺序读宏观日历；与 `getClist` 同一条退避纪律。
+ * @param port - 出站面。
+ * @param hosts - 主机候选。
+ * @param begin - 窗口起点（unix 秒）。
+ * @param end - 窗口终点（unix 秒）。
+ * @param what - 诊断用的动作名。
+ * @returns 第一份可用的响应体。
+ */
+async function getCalendar(
+  port: EgressPort,
+  hosts: readonly string[],
+  begin: number,
+  end: number,
+  what: string,
+): Promise<Record<string, unknown>> {
+  const query = `start=${begin}&end=${end}`;
+  let lastError: FeedError | undefined;
+  for (const host of hosts) {
+    try {
+      return await getJson(port, `${host}${CALENDAR_PATH}?${query}`, what);
+    } catch (error) {
+      if (!isMirrorRetryable(error)) throw error;
+      lastError = error instanceof FeedError
+        ? error
+        : new FeedError('upstream-error', `${what}请求失败。`, { transport: true });
+    }
+  }
+  throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
+}
+
+/**
+ * 把 `items` 映射成日历载荷：坏行丢掉（缺发布时间/标题、重要度越界、窗口外、重复 id），
+ * 按发布时间升序，再按 `limit` 截断。
+ *
+ * 缺 `data` / `items` 是结构变了，不是「今天没有」—— 空数组才是空表。
+ * @param body - 响应根对象。
+ * @param firstDate - 窗口第一天（`YYYY-MM-DD`，北京时间）。
+ * @param lastDate - 窗口最后一天（`YYYY-MM-DD`，北京时间）。
+ * @param limit - 最多返回多少行（已夹到 1–100）。
+ * @returns 稳定载荷。
+ */
+function parseCalendar(
+  body: Record<string, unknown>,
+  firstDate: string,
+  lastDate: string,
+  limit: number,
+): CalendarPayload {
+  const code = numberOf(body['code']);
+  if (code !== 20000) {
+    throw new FeedError('upstream-error', `华尔街见闻宏观日历返回 code=${String(body['code'])}，接口可能已变。`);
+  }
+  const data = body['data'];
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    throw new FeedError('upstream-error', '华尔街见闻宏观日历缺少 data，接口可能已变。');
+  }
+  const items = (data as Record<string, unknown>)['items'];
+  if (!Array.isArray(items)) {
+    throw new FeedError('upstream-error', '华尔街见闻宏观日历缺少 items，接口可能已变。');
+  }
+
+  const seen = new Set<number>();
+  const rows: Array<CalendarRow & { readonly sort: number }> = [];
+  for (const raw of items) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+    const item = raw as Record<string, unknown>;
+    const stamp = numberOf(item['public_date']);
+    const event = textOf(item['title']);
+    if (stamp === undefined || event === undefined) continue;
+    const when = shanghaiStamp(stamp);
+    if (when.date < firstDate || when.date > lastDate) continue;
+    // `importance` 是可选字段；给了就必须在 1–4，越界的行整行丢掉。
+    const rawImportance = item['importance'];
+    const importance = importanceOf(rawImportance);
+    if (rawImportance !== undefined && rawImportance !== null && importance === undefined) continue;
+    const id = numberOf(item['id']);
+    if (id !== undefined) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+    }
+    const country = textOf(item['country']);
+    const previous = calendarValueOf(item['previous']);
+    const forecast = calendarValueOf(item['forecast']);
+    const actual = calendarValueOf(item['actual']);
+    rows.push({
+      sort: stamp,
+      date: when.date,
+      time: when.time,
+      event,
+      ...(importance === undefined ? {} : { importance }),
+      ...(country === undefined ? {} : { country }),
+      ...(previous === undefined ? {} : { previous }),
+      ...(forecast === undefined ? {} : { forecast }),
+      ...(actual === undefined ? {} : { actual }),
+    });
+  }
+  rows.sort((left, right) => left.sort - right.sort);
+  return {
+    rows: rows.slice(0, limit).map(({ sort: _sort, ...row }) => row),
+  };
 }
 
 /** 把 `ulist` 的 `diff` 映射成涨跌家数；两个指数缺一个就报结构错误。 */
@@ -728,17 +884,24 @@ function baseOf(
 
 /** 造 dataset 的可注入面（测试用；生产用缺省值）。 */
 export interface DatasetOptions {
-  /** 当前毫秒；涨停池的缺省 `date` 用它算北京时间今天。 */
+  /** 当前毫秒；涨停池的缺省 `date` 与日历的窗口起点用它算北京时间今天。 */
   readonly now?: () => number;
+  /**
+   * 宏观日历的主机候选（主站在前、镜像在后）。
+   *
+   * 上游今天只有一个公开主机；保留这个注入口是为了让「网络/5xx 才换主机、429 不换」
+   * 这条纪律可测，而不是为测试在产物里留一条假镜像。
+   */
+  readonly calendarHosts?: readonly string[];
 }
 
 /**
- * 东财的横截面 dataset：首页四张榜 + 行情侧栏/9 工具用的涨跌家数、个股排行、
+ * 东财的横截面 dataset：首页五张卡 + 行情侧栏/9 工具用的涨跌家数、个股排行、
  * 板块热点、主力资金与资讯。
  *
  * 载荷形状见 `shared/datasets.ts`：卡片只认那几种形状，核心不认识字段。
  * @param options - 时钟（测试注入）。
- * @returns 十个 read-only provider（注册顺序无含义）。
+ * @returns 十一个 read-only provider（注册顺序无含义）。
  */
 export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonly DatasetProvider[] {
   const now = options.now ?? Date.now;
@@ -916,6 +1079,33 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const calendar: DatasetProvider = {
+    ...baseOf(
+      CALENDAR_DATASET,
+      { zh: '财经日历', en: 'Financial calendar' },
+      {
+        zh: '重要财经事件与数据发布（公布值/预期/前值）',
+        en: 'Key events and data releases with actual, forecast and previous',
+      },
+    ),
+    params: { limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_CALENDAR_LIMIT}` } },
+    async read(ctx) {
+      const limit = limitOf(ctx.params, DEFAULT_CALENDAR_LIMIT);
+      const firstDate = shanghaiToday(now());
+      const begin = Date.parse(`${firstDate}T00:00:00+08:00`) / 1000;
+      const end = begin + CALENDAR_WINDOW_DAYS * 86400 - 1;
+      const body = await getCalendar(
+        ctx.port,
+        options.calendarHosts ?? CALENDAR_HOSTS,
+        begin,
+        end,
+        '华尔街见闻宏观日历',
+      );
+      const lastDate = shanghaiStamp(end).date;
+      return parseCalendar(body, firstDate, lastDate, limit);
+    },
+  };
+
   const newsOf = (id: string, column: 101 | 102, fallbackLimit: number, max: number, title: { zh: string; en: string }, description: { zh: string; en: string }): DatasetProvider => ({
     ...baseOf(id, title, description),
     minIntervalMs: NEWS_MIN_INTERVAL_MS,
@@ -976,7 +1166,10 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
-  return [hotStocks, hotSectors, limitUp, breadth, movers, hotspots, capitalFlow, headlines, flash, trends];
+  return [
+    hotStocks, hotSectors, limitUp, breadth, movers, hotspots,
+    capitalFlow, calendar, headlines, flash, trends,
+  ];
 }
 
 /**
@@ -984,7 +1177,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
  *
  * 名字/说明/跨度与首页 seed（`dsh-invest-home` 的期望目录）一致：注册只补 seed 没有
  * 的东西（`target`），不一致会让默认布局里的卡与注册后的卡看起来是两张。
- * @returns 四张卡的 `HomeCardRegistration`。
+ * @returns 五张卡的 `HomeCardRegistration`。
  */
 export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
   return [
@@ -1018,6 +1211,14 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
       description: { zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' },
       defaultSpan: 2,
       dataset: { id: CAPITAL_FLOW_DATASET, params: { limit: DEFAULT_CAPITAL_FLOW_LIMIT } },
+      target: { kind: 'detail' },
+    },
+    {
+      id: CALENDAR_DATASET,
+      name: { zh: '财经日历', en: 'Financial calendar' },
+      description: { zh: '重要财经事件与数据发布', en: 'Key events and data releases' },
+      defaultSpan: 2,
+      dataset: { id: CALENDAR_DATASET, params: { limit: DEFAULT_CALENDAR_LIMIT } },
       target: { kind: 'detail' },
     },
   ];
