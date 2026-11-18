@@ -52,6 +52,11 @@ function numberOf(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
+/** 非空字符串,否则空串(账本里的 id/key 可能是任意值)。 */
+function stringOf(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
 /** 账本里的 `options.label` 可能是 thunk(跟随语言);两种都要能读。 */
 function readLabel(value: unknown, fallback: string): string {
   if (typeof value === 'string' && value.trim() !== '') return value;
@@ -70,14 +75,17 @@ function readLabel(value: unknown, fallback: string): string {
  * 一条读得出来的席位条目。
  *
  * `key` 是「同一个位置」的身份:list 席位用 id,single 席位所有条目共享一个 key
- * (它们互相遮蔽,与 id 无关)。读不出来的条目(id 或组件缺失)在入口就丢掉,
- * 不让一条坏条目挡住其余条目。
+ * (它们互相遮蔽,与 id 无关)。读不出来的条目(缺组件;list 还要求非空 id)在入口
+ * 就丢掉,不让一条坏条目挡住其余条目。
+ *
+ * single 席位不要求 id:宿主的 `single` 席位 options 只有 priority,默认发现面这类
+ * 注册可以完全不带 id。它的 id 只用于诊断:取 `options.id`,没有就退回 `options.key`。
  */
 interface SlotCandidate {
   readonly key: string;
   readonly id: string;
   readonly priority: number;
-  readonly options: Record<string, unknown> | null;
+  readonly options: Record<string, unknown>;
   readonly component: unknown;
 }
 
@@ -86,16 +94,16 @@ function candidatesOf(entries: readonly unknown[], single: boolean): SlotCandida
   const candidates: SlotCandidate[] = [];
   for (const entry of entries) {
     const record = asRecord(entry);
-    const options = asRecord(record?.['options']);
-    const id = options?.['id'];
+    const options = asRecord(record?.['options']) ?? {};
     const component = record?.['component'];
-    if (typeof id !== 'string' || id === '') continue;
     // React.lazy 是对象,函数组件/类组件是函数 —— 两种都能渲染。
     if (typeof component !== 'function' && (typeof component !== 'object' || component === null)) continue;
+    const id = stringOf(options['id']);
+    if (!single && id === '') continue;
     candidates.push({
       key: single ? '' : id,
-      id,
-      priority: numberOf(options?.['priority'], 0),
+      id: single && id === '' ? stringOf(options['key']) : id,
+      priority: numberOf(options['priority'], 0),
       options,
       component,
     });
@@ -145,8 +153,8 @@ export function readTabs(entries: readonly unknown[]): readonly HomeTab[] {
   for (const candidate of lowestByKey(candidatesOf(entries, false)).values()) {
     tabs.push({
       id: candidate.id,
-      title: readLabel(candidate.options?.['label'], candidate.id),
-      order: numberOf(candidate.options?.['order'], 0),
+      title: readLabel(candidate.options['label'], candidate.id),
+      order: numberOf(candidate.options['order'], 0),
       component: candidate.component as ComponentType<InvestHomeTabProps>,
     });
   }
