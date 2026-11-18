@@ -59,6 +59,8 @@ export interface HotSectorRow {
   readonly changePct: number;
   /** 领涨股名称；板块没有领涨股时不出现。 */
   readonly leader?: string;
+  /** 主力净流入（元，上游 `f62`）；上游没有这一格时不出现。 */
+  readonly inflow?: number;
 }
 
 /** `eastmoney:hot-sectors` 的载荷。 */
@@ -77,6 +79,12 @@ export interface LimitUpRow {
   readonly changePct: number;
   /** 连板数；上游缺这个字段时不出现。 */
   readonly streak?: number;
+  /** 首次封板时间 `HH:MM:SS`（上游 `fbt`，缺失时用 `lbt`）；上游给不出时不出现。 */
+  readonly time?: string;
+  /** 涨停原因（上游 `hybk`，东财把行业板块名当原因）；上游缺这个字段时不出现。 */
+  readonly reason?: string;
+  /** 所属行业（同样来自 `hybk`）；上游缺这个字段时不出现。 */
+  readonly industry?: string;
 }
 
 /** `eastmoney:limit-up` 的载荷。 */
@@ -86,13 +94,7 @@ export interface LimitUpPayload {
   readonly rows: readonly LimitUpRow[];
 }
 
-/** 三个 dataset 的共同参数；`date` 只有涨停池认。 */
-export interface EastmoneyDatasetParams {
-  /** 1–100；缺省值各 dataset 不同（股票 20 / 板块 12 / 涨停 20），越界夹住。 */
-  readonly limit?: number;
-  /** 涨停池的交易日 `YYYY-MM-DD`；缺省北京时间今天。 */
-  readonly date?: string;
-}
-
-/** 三个 dataset 的载荷联合。 */
-export type EastmoneyDatasetPayload = HotStocksPayload | HotSectorsPayload | LimitUpPayload;
+/*
+ * 参数形状没有单独导出：三个 provider 在 `DatasetProvider.params` 里各写一次
+ * （`limit`；涨停池另有 `date`），首个消费方（Task 20 的卡片）只读载荷。
+ */

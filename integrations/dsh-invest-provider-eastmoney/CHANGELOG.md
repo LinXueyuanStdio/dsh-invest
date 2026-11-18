@@ -2,12 +2,18 @@
 
 ## Unreleased
 
-- 新增 `dataset` 面（`ctx.invest.provideDatasets`）：`eastmoney:hot-stocks`（涨幅榜）、
-  `eastmoney:hot-sectors`（行业板块）、`eastmoney:limit-up`（涨停池，含连板/封单/封板时间）、
-  `eastmoney:capital-flow`（主力净流入榜）。四个共用一个串行闸（≥1.1s），因为东财按 IP 风控；
-  `limit-up` 的 `date` 缺省按北京时间取今天。
-- 榜单不翻页、不补默认值：`data:null` 折成 `not-covered`（非交易日），`diff` 结构变化折成
-  `upstream-error`，空数组就是空数组。
+- 新增 `dataset` 面（`ctx.invest.provideDatasets`），首批三个榜单：
+  - `eastmoney:hot-stocks` → `{ rows: [{ ticker, name, price, changePct, turnover }] }`（涨幅榜，一次 `clist`）；
+  - `eastmoney:hot-sectors` → `{ rows: [{ code, name, changePct, leader?, inflow? }] }`
+    （行业板块；`inflow` 来自 `f62` 主力净流入）；
+  - `eastmoney:limit-up` → `{ count, rows: [{ ticker, name, price, changePct, streak?, time?,
+    reason?, industry? }] }`（涨停池；`count` = `data.tc`，`time` = 首次封板 `HH:MM:SS`，
+    `reason`/`industry` 来自 `hybk`；`date` 缺省北京时间今天）。
+  每次 `read()` 一次上游请求，不翻页；不再有跨 dataset 的串行闸（核心按 key 单飞 + 5s 地板）。
+- 空就是空：`data:null` / 空 `diff` / 空 `pool` 返回 `{ rows: [] }` / `{ count: 0, rows: [] }`；
+  `diff`/`pool` 结构不对、或上游自报还有行却没有行集合，折成 `upstream-error`。
+  429 折成 `rate-limited`；网络失败与 5xx 按 `CATALOG_HOSTS` 换镜像主机（429 不换）。
+- 市场级 `up/down/broken` 统计与 `hot-sectors` 的 `sort` 参数不在首批载荷内，留待后续数据扩展。
 
 ## 0.2.0 - 2026-11-16
 
