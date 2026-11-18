@@ -5,6 +5,9 @@
  * 只画公告 / 研报 / 数据 / 资讯四个入口。每个入口与整卡标题都切到同一个一级页
  * (`DATA_CENTER_PAGE_ID`),所以这里没有行内标的动作,也不注册详情组件。
  *
+ * 行情页并没有公告/研报分区(它只有全球/指数/脉搏/排行/热点/资讯),所以卡片底部
+ * 必须写明入口去哪、公告与研报实际在哪 —— 否则那两行 hint 会承诺一个不存在的分区。
+ *
  * 入口是原生 `button` 并标 `[data-card-interactive]`:首页外框的整卡点击必须给它们
  * 让路,否则一次点击会既切页又叠一层详情意图。
  *
@@ -43,7 +46,7 @@ export function DataCenterCard(props: HomeCardProps): ReactElement {
     <div className="dsh-invest-eastmoney-card dsh-invest-eastmoney-dc" data-eastmoney-card="data-center">
       <div className="dsh-invest-eastmoney-dc-caption">
         <span className="dsh-invest-eastmoney-dc-caption-title">{t('dc.caption')}</span>
-        <span className="dsh-invest-eastmoney-dc-caption-hint">{t('dc.captionHint')}</span>
+        <span className="dsh-invest-eastmoney-dc-caption-hint" title={t('dc.captionHint')}>{t('dc.captionHint')}</span>
       </div>
       <div className="dsh-invest-eastmoney-dc-list">
         {ENTRIES.map((entry) => (
@@ -57,12 +60,13 @@ export function DataCenterCard(props: HomeCardProps): ReactElement {
           >
             <span className="dsh-invest-eastmoney-dc-main">
               <span className="dsh-invest-eastmoney-dc-name">{t(entry.name)}</span>
-              <span className="dsh-invest-eastmoney-dc-hint">{t(entry.hint)}</span>
+              <span className="dsh-invest-eastmoney-dc-hint" title={t(entry.hint)}>{t(entry.hint)}</span>
             </span>
             <span className="dsh-invest-eastmoney-dc-arrow" aria-hidden="true">→</span>
           </button>
         ))}
       </div>
+      <p className="dsh-invest-eastmoney-dc-note" data-data-center-note="true">{t('dc.note')}</p>
     </div>
   );
 }

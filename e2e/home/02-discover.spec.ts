@@ -4,7 +4,7 @@
  * 上游是真实 DSH + 真实数据源插件(tencent / 东财 / viben mock),所以断言只落到
  * **形状、顺序与可读文案**上,不绑定某一刻的行情数字。
  *
- * 三条轨迹:
+ * 四条轨迹:
  *  1. 进入发现页 → 7 张东财真卡取到数据、3 个非真卡位置各说自己缺什么 → masonry
  *     容器与末尾「自定义首页」→ 点开卡片详情 → Esc 返回;
  *  2. 自定义首页:关掉一张卡、把热门股票下移 → 保存 → 网格立刻变 → 刷新后仍是新布局
@@ -306,6 +306,10 @@ test.describe('US-2 首页发现卡片', () => {
     await expect(card.locator('.dsh-invest-home-card')).toHaveAttribute('data-available', 'true');
     await expect(card.locator('[data-eastmoney-card="data-center"]')).toBeVisible();
     await expect(card.locator('[data-data-center-entry]')).toHaveCount(4);
+    // 行情页没有公告/研报分区,卡片底部必须说清它们实际在哪(否则 hint 在承诺不存在的分区)。
+    await expect(card.locator('[data-data-center-note]')).toHaveText(
+      /入口打开行情页；公告\/研报在标的详情查看|Opens the market page; announcements\/research live in instrument details/,
+    );
     await expect(card.locator(
       '[data-stock-ticker], [data-limit-up-ticker], [data-capital-flow-ticker], [data-sector-code]',
     )).toHaveCount(0);
@@ -321,11 +325,11 @@ test.describe('US-2 首页发现卡片', () => {
     // 回首页:同一个 page target 也从整卡标题走通(没有详情组件,不该进详情栈)。
     await openDiscover(page);
     const again = slot(page, 'eastmoney:data-center');
+    // 离开首页去行情页会把首页卸掉,所以「没进详情栈」必须在这里断言 —— 切页之后再断言是空的。
+    await expect(root.locator('.dsh-invest-home-detail')).toHaveCount(0);
     await again.locator('.dsh-invest-home-card-title').click();
     await expect(market).toBeVisible({ timeout: 20_000 });
     await expect(nav).toHaveAttribute('aria-current', 'page');
-    // 离开首页后没有留下详情栈。
-    await expect(root.locator('.dsh-invest-home-detail')).toHaveCount(0);
   });
 
   test('搜索浮层:打开、输入、落到可断言的状态、Esc 关闭', async ({ page }, testInfo) => {

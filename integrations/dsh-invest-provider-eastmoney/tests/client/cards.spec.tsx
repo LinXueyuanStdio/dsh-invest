@@ -889,6 +889,11 @@ describe('数据中心卡', () => {
     for (const text of ['公告', '研报', '数据', '资讯']) {
       expect(byText(container, text)).toBeTruthy();
     }
+    // 入口都去行情页,而行情页没有公告/研报分区 —— 底部必须说清它们实际在哪。
+    expect(byText(container, '入口打开行情页；公告/研报在标的详情查看')).toBeTruthy();
+    // 被截断的 hint 有完整 title(窄容器里 hint 会省略)。
+    const hint = container.querySelector('[data-data-center-entry="announcements"] .dsh-invest-eastmoney-dc-hint');
+    expect(hint?.getAttribute('title')).toBe('新股与公司公告');
     // 静态入口不订阅数据:不应出现任何五态文案,也不应有标的/榜单行。
     expect(container.textContent).not.toContain('加载中');
     expect(container.textContent).not.toContain('暂无数据');
@@ -927,6 +932,8 @@ describe('数据中心卡', () => {
     for (const text of ['Announcements', 'Research', 'Data', 'News']) {
       expect(byText(container, text)).toBeTruthy();
     }
+    expect(byText(container, 'Opens the market page; announcements/research live in instrument details'))
+      .toBeTruthy();
     expect(container.textContent).not.toContain('公告');
   });
 });

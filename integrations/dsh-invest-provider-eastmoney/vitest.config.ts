@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 /**
  * 两个项目:host 侧是纯 node(venue / dataset 的请求与解析),浏览器侧要 jsdom
- * 与 React(六张卡与六个详情)。
+ * 与 React(七张卡与六个详情;数据中心是静态入口)。
  *
  * 用例一律 import `src/**`;产物层由 `scripts/verify.mjs` 负责。
  */

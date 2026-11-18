@@ -178,7 +178,7 @@ export function apply(ctx: HostCtx): void {
     ctx.inject(['invest'], (injected) => {
       const invest = investOf(injected.get('invest'));
       if (invest === undefined) {
-        log.warn?.('invest 未就绪：venue 与 dataset 未注册（首页七张卡会显示缺少数据源）。');
+        log.warn?.('invest 未就绪：venue 与 dataset 未注册（首页六张数据卡会显示缺少数据源；数据中心入口仍是静态的）。');
         return;
       }
       registerEffect(ctx, log, 'eastmoney:venues', () => {
