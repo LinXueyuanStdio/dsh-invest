@@ -25,6 +25,28 @@ export const DICT_ZH = {
   'turnover.caveat': '日成交额；盘中最新一根为部分成交额，较前日的涨跌幅会偏低',
   'turnover.chartAria': '近 {count} 个交易日两市成交额走势',
   'detail.turnover': '两市成交额：最近 {count} 个交易日',
+
+  // 全球机会：数据来自新浪，标签按资产 id 写（载荷里没有中文名）。
+  'global.asset.sse': '上证指数',
+  'global.asset.hangSeng': '恒生指数',
+  'global.asset.nasdaq': '纳斯达克',
+  'global.asset.kospi': '韩国综合',
+  'global.asset.nikkei': '日经 225',
+  'global.asset.brent': '布伦特原油',
+  'global.asset.newYorkGold': '纽约黄金',
+  'global.caption': '全球市场 · {count} 个资产',
+  'global.asOf': '更新于 {time}',
+  'global.source': '数据来源：新浪财经',
+  'global.unavailable': '暂无行情',
+  'global.detailCaption': '全球市场：{count} 个资产的最新行情',
+  'global.asset': '资产',
+  'global.price': '最新',
+  'global.change': '涨跌',
+  'global.changePct': '涨跌幅',
+  'global.open': '今开',
+  'global.high': '最高',
+  'global.low': '最低',
+  'global.marketTime': '行情时间',
 } as const;
 
 /** 一份字典必须覆盖的 key。 */

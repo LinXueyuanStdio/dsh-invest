@@ -16,6 +16,8 @@ import type { DatasetProvider, DatasetReadContext, EgressPort, LocalizedText } f
 import type { HomeCardRegistration } from 'dsh-invest-home';
 import { DAILY_BASE_URL, DAILY_FALLBACK_URL } from '../shared/descriptor.ts';
 import {
+  GLOBAL_CARD_ID,
+  GLOBAL_DATASET,
   INDEX_CODES,
   INDEX_QUOTES_DATASET,
   INDEX_QUOTES_MIN_INTERVAL_MS,
@@ -448,22 +450,37 @@ export function tencentDatasets(options: DatasetOptions = {}): readonly DatasetP
 }
 
 /**
- * 首页发现页「成交趋势」卡的宿主元数据。
+ * 首页发现页两张卡的宿主元数据。
  *
  * 名字/说明/跨度与首页 seed（`dsh-invest-home` 的期望目录）一致：注册只补 seed
- * 没有的东西（`target` 与 dataset 参数），不一致会让默认布局里的卡与注册后的卡
- * 看起来是两张。
- * @returns 一张卡的 `HomeCardRegistration`。
+ * 没有的东西（`target` 与 dataset），不一致会让默认布局里的卡与注册后的卡看起来
+ * 是两张。
+ *
+ * 「全球机会」的 dataset 指向 `sina:global` 而**不是** seed 里写的 `tencent:global`，
+ * 且**不带参数**：新浪的读入口拒绝任何 `params`（见 sina 包的 `paramsOf`），而
+ * 首页的 `mergeDataset` 在注册换了 dataset id 时不会继承 seed 的 `{ limit: 20 }`。
+ * 所以卡片订阅的是「无参数的新浪快照」，不会落到 `bad-args`。
+ * @returns 两张卡的 `HomeCardRegistration`。
  */
 export function tencentCardRegistrations(): readonly HomeCardRegistration[] {
-  return [{
-    id: TURNOVER_DATASET,
-    name: { zh: '成交趋势', en: 'Turnover trend' },
-    description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
-    defaultSpan: 2,
-    dataset: { id: TURNOVER_DATASET, params: { limit: TURNOVER_DEFAULT_LIMIT } },
-    target: { kind: 'detail' },
-  }];
+  return [
+    {
+      id: TURNOVER_DATASET,
+      name: { zh: '成交趋势', en: 'Turnover trend' },
+      description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
+      defaultSpan: 2,
+      dataset: { id: TURNOVER_DATASET, params: { limit: TURNOVER_DEFAULT_LIMIT } },
+      target: { kind: 'detail' },
+    },
+    {
+      id: GLOBAL_CARD_ID,
+      name: { zh: '全球机会', en: 'Global opportunities' },
+      description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
+      defaultSpan: 2,
+      dataset: { id: GLOBAL_DATASET },
+      target: { kind: 'detail' },
+    },
+  ];
 }
 
 /** 本地化标题（导出给测试/未来卡片用）。 */

@@ -129,14 +129,24 @@ describe('首页卡片', () => {
     apply(ctx as never);
 
     expect(depsSeen).toEqual([['investHomeCards']]);
-    expect(registered).toEqual([{
-      id: 'tencent:turnover',
-      name: { zh: '成交趋势', en: 'Turnover trend' },
-      description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
-      defaultSpan: 2,
-      dataset: { id: 'tencent:turnover', params: { limit: 30 } },
-      target: { kind: 'detail' },
-    }]);
+    expect(registered).toEqual([
+      {
+        id: 'tencent:turnover',
+        name: { zh: '成交趋势', en: 'Turnover trend' },
+        description: { zh: '两市成交额趋势', en: 'Market turnover trend' },
+        defaultSpan: 2,
+        dataset: { id: 'tencent:turnover', params: { limit: 30 } },
+        target: { kind: 'detail' },
+      },
+      {
+        id: 'tencent:global',
+        name: { zh: '全球机会', en: 'Global opportunities' },
+        description: { zh: '全球市场与跨境机会', en: 'Global markets and cross-border opportunities' },
+        defaultSpan: 2,
+        dataset: { id: 'sina:global' },
+        target: { kind: 'detail' },
+      },
+    ]);
     for (const dispose of disposers) dispose();
     expect(registered).toEqual([]);
   });

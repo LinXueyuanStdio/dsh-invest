@@ -1,9 +1,10 @@
 /**
  * 「成交趋势」卡与详情 body 的样式（作用域化）。
  *
- * 外框、卡槽网格与卡片标题由首页画，这里只画 body：最新值、柱状走势与逐日列表。
- * 三条规矩与仓库其余界面一致：每个顶层选择器以 `.dsh-invest-*` 开头；主题令牌只用
- * 宿主声明过的名字且带 fallback；响应式走容器查询（卡片根是容器）。
+ * 外框、卡槽网格与卡片标题由首页画，这里只画 body：成交趋势的最新值/柱状走势/
+ * 逐日列表，以及全球机会的七行快照与详情表。三条规矩与仓库其余界面一致：每个
+ * 顶层选择器以 `.dsh-invest-*` 开头；主题令牌只用宿主声明过的名字且带 fallback；
+ * 响应式走容器查询（卡片根是容器）。
  *
  * @module dsh-invest-provider-tencent-finance/client/styles
  */
@@ -185,6 +186,118 @@ export const TENCENT_CSS = `
 
 .dsh-invest-tencent-num {
   text-align: right;
+}
+
+/* 全球机会：卡片是两列七行（窄容器一列），详情是八列表。 */
+
+.dsh-invest-tencent-global-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+}
+
+.dsh-invest-tencent-global-row {
+  display: grid;
+  grid-template-columns: minmax(4.6em, 1fr) auto minmax(6.2em, auto);
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 4px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-tencent-global-name {
+  overflow: hidden;
+  color: var(--tencent-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-tencent-global-value {
+  font-weight: 600;
+  text-align: right;
+}
+
+.dsh-invest-tencent-global-change {
+  display: inline-flex;
+  justify-content: flex-end;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.dsh-invest-tencent-global-pct {
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-tencent-global-missing {
+  grid-column: 2 / span 2;
+  color: var(--tencent-muted);
+  text-align: right;
+}
+
+.dsh-invest-tencent-asof {
+  margin: 6px 0 0;
+  color: var(--tencent-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-tencent-source {
+  margin: 0;
+  color: var(--tencent-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-tencent-global-table {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-tencent-global-table-row {
+  display: grid;
+  grid-template-columns: minmax(4.6em, 1.5fr) repeat(6, minmax(0, 1fr)) minmax(7.4em, 1.1fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-tencent-global-table-head {
+  color: var(--tencent-muted);
+  font-size: 11px;
+  border-bottom: 1px solid var(--tencent-border);
+  border-radius: 0;
+}
+
+.dsh-invest-tencent-global-cell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-tencent-global-time {
+  padding-left: 6px;
+  color: var(--tencent-muted);
+  font-size: 11px;
+}
+
+@container (max-width: 320px) {
+  .dsh-invest-tencent-global-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 520px) {
+  .dsh-invest-tencent-global-table-row {
+    gap: 4px;
+    font-size: 11px;
+  }
 }
 
 @container (max-width: 220px) {

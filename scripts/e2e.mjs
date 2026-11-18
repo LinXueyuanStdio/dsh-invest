@@ -349,6 +349,7 @@ async function main() {
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-eastmoney'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-sse'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-szse'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-sina'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', CORE_DIR], { env });
     // 数据源插件只有 host 半:它必须比图表/自选的 e2e 先装进同一个 profile,
@@ -377,8 +378,9 @@ async function main() {
     run(DSH, ['plugin', '--profile', 'web', 'add', PLUGIN_DIR], { env });
     // 资产页:只读核心的组合派生视图,不依赖任何数据源/凭据。
     run(DSH, ['plugin', '--profile', 'web', 'add', ASSET_DIR], { env });
-    // 行情页:消费 sina/tencent/eastmoney 的 dataset;注册它自己与新浪全球行情源。
+    // 新浪全球行情:行情页与首页「全球机会」卡都消费 `sina:global`。
     run(DSH, ['plugin', '--profile', 'web', 'add', SINA_DIR], { env });
+    // 行情页:消费 sina/tencent/eastmoney 的 dataset;注册它自己。
     run(DSH, ['plugin', '--profile', 'web', 'add', MARKET_DIR], { env });
     // 首页:默认落点;本身没有数据,内容是下游注入的 tab。
     run(DSH, ['plugin', '--profile', 'web', 'add', HOME_DIR], { env });
