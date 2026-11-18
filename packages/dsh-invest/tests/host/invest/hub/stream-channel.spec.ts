@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { createHubStreamChannel } from '../../../../src/host/invest/hub/stream-channel.ts';
 import { createInvestHub } from '../../../../src/host/invest/hub/index.ts';
 import type { InvestHub } from '../../../../src/host/invest/hub/index.ts';
+import type { DatasetHub } from '../../../../src/host/invest/datasets/hub.ts';
 import type { ChannelSocket } from '../../../../src/host/channel/server.ts';
+import type { DatasetEvent } from '../../../../src/shared/invest/dataset.ts';
+import { FeedError } from '../../../../src/host/feed/index.ts';
 import { streamTopicKey } from '../../../../src/shared/invest/stream.ts';
 import type { StreamRequest } from '../../../../src/shared/invest/stream.ts';
 
@@ -12,6 +15,7 @@ function fakeSocket() {
   const handlers = new Map<string, (value?: unknown) => void>();
   return {
     sent,
+    bufferedAmount: 0,
     on(event: string, listener: (value?: unknown) => void) { handlers.set(event, listener); },
     send(data: string) { sent.push(data); },
     close() { handlers.get('close')?.(); },
@@ -20,6 +24,26 @@ function fakeSocket() {
 }
 
 const frame = (value: unknown) => JSON.stringify(value);
+
+/** 把通道发出去的帧解析成对象，按顺序。 */
+const parsed = (socket: ReturnType<typeof fakeSocket>): Record<string, unknown>[] =>
+  socket.sent.map((one) => JSON.parse(one) as Record<string, unknown>);
+
+/** 向通道发一帧并让出微任务；异步订阅落定后再用 `vi.waitFor` 断言。 */
+async function send(socket: ReturnType<typeof fakeSocket>, value: unknown): Promise<void> {
+  socket.fire('message', frame(value));
+  await Promise.resolve();
+}
+
+/** 只实现订阅面的 dataset hub 替身；未实现的方法在用例里用不到。 */
+function datasetHubOf(subscribe: DatasetHub['subscribe'], refresh: DatasetHub['refresh'] = () => {}): DatasetHub {
+  return { subscribe, refresh } as unknown as DatasetHub;
+}
+
+/** 只实现订阅面的市场 hub 替身；未实现的方法在用例里用不到。 */
+function marketHubOf(subscribe: InvestHub['subscribe']): InvestHub {
+  return { subscribe } as unknown as InvestHub;
+}
 
 describe('createHubStreamChannel', () => {
   it('subscribe 调 hub.subscribe，帧按 id 回推；unsubscribe 停订阅', async () => {
@@ -235,5 +259,196 @@ describe('createHubStreamChannel', () => {
     await vi.waitFor(() => expect(hub.subscribe).toHaveBeenCalledTimes(1));
     socket.fire('close');
     await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+  });
+
+  it('dataset 订阅：ack 后按 id 回推 payload/asOf，参数原样交给 hub', async () => {
+    const captured: Array<{ dataset: string; params: unknown; sink: Parameters<DatasetHub['subscribe']>[3] }> = [];
+    const stop = vi.fn();
+    const datasetHub = datasetHubOf(async (dataset, params, _workspace, sink) => {
+      captured.push({ dataset, params, sink });
+      return { key: 'topic-1', stop };
+    });
+    const channel = createHubStreamChannel({ hub: marketHubOf(vi.fn()), datasetHub });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    await send(socket, { op: 'subscribe', id: 'd1', kind: 'dataset', dataset: 'x:y', params: { limit: 2 } });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual({ op: 'subscribed', id: 'd1' }));
+    expect(captured).toHaveLength(1);
+    expect(captured[0]!.dataset).toBe('x:y');
+    expect(captured[0]!.params).toEqual({ limit: 2 });
+
+    captured[0]!.sink.push({ data: { rows: [] }, asOf: 123 });
+    captured[0]!.sink.push({ data: { rows: [{ n: 1 }] }, asOf: 456, stale: true });
+    const frames = parsed(socket);
+    expect(frames).toContainEqual({ op: 'frame', id: 'd1', payload: { rows: [] }, asOf: 123 });
+    expect(frames).toContainEqual({ op: 'frame', id: 'd1', payload: { rows: [{ n: 1 }] }, asOf: 456, stale: true });
+    // ack 必须排在任何数据帧之前。
+    expect(frames.findIndex((one) => one['op'] === 'subscribed' && one['id'] === 'd1'))
+      .toBeLessThan(frames.findIndex((one) => one['op'] === 'frame' && one['id'] === 'd1'));
+
+    socket.fire('message', frame({ op: 'unsubscribe', id: 'd1' }));
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+    expect(parsed(socket)).toContainEqual({ op: 'unsubscribed', id: 'd1' });
+    socket.fire('close');
+  });
+
+  it('subscribe 内部同步 push 的首帧被缓冲，subscribed 先发出', async () => {
+    const stop = vi.fn();
+    const datasetHub = datasetHubOf(async (_dataset, _params, _workspace, sink) => {
+      // dataset hub 的 control 源会在 subscribe 里同步 emit 首帧（见 hub.startSource）。
+      sink.push({ data: { first: true }, asOf: 1 });
+      sink.status?.('live');
+      return { key: 'k', stop };
+    });
+    const channel = createHubStreamChannel({ hub: marketHubOf(vi.fn()), datasetHub });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    await send(socket, { op: 'subscribe', id: 'd1', kind: 'dataset', dataset: 'x:y' });
+    await vi.waitFor(() => expect(parsed(socket)).toHaveLength(3));
+    expect(parsed(socket)).toEqual([
+      { op: 'subscribed', id: 'd1' },
+      { op: 'frame', id: 'd1', payload: { first: true }, asOf: 1 },
+      { op: 'status', id: 'd1', state: 'live' },
+    ]);
+    socket.fire('close');
+  });
+
+  it('refresh 按订阅的 hub key 调到 datasetHub；未知 id 是 bad-request', async () => {
+    const refresh = vi.fn();
+    const datasetHub = datasetHubOf(async () => ({ key: 'key-d1', stop: () => {} }), refresh);
+    const channel = createHubStreamChannel({ hub: marketHubOf(vi.fn()), datasetHub });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    await send(socket, { op: 'subscribe', id: 'd1', kind: 'dataset', dataset: 'x:y' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual({ op: 'subscribed', id: 'd1' }));
+
+    await send(socket, { op: 'refresh', id: 'd1' });
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledWith('key-d1'));
+
+    await send(socket, { op: 'refresh', id: 'nope' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual(
+      expect.objectContaining({ op: 'error', id: 'nope', code: 'bad-request' }),
+    ));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    socket.fire('close');
+  });
+
+  it('unsubscribe 与 close 都只停一次 dataset 句柄', async () => {
+    const stop = vi.fn();
+    const datasetHub = datasetHubOf(async () => ({ key: 'k', stop }));
+    const channel = createHubStreamChannel({ hub: marketHubOf(vi.fn()), datasetHub });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    await send(socket, { op: 'subscribe', id: 'd1', kind: 'dataset', dataset: 'x:y' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual({ op: 'subscribed', id: 'd1' }));
+    await send(socket, { op: 'unsubscribe', id: 'd1' });
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+    socket.close();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('socket 关闭时停掉 dataset 订阅', async () => {
+    const stop = vi.fn();
+    const datasetHub = datasetHubOf(async () => ({ key: 'k', stop }));
+    const channel = createHubStreamChannel({ hub: marketHubOf(vi.fn()), datasetHub });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    await send(socket, { op: 'subscribe', id: 'd1', kind: 'dataset', dataset: 'x:y' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual({ op: 'subscribed', id: 'd1' }));
+    socket.close();
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+  });
+
+  it('dataset hub 缺席时回 not-implemented，连接保持可用', async () => {
+    const stop = vi.fn();
+    const market = marketHubOf(vi.fn(async () => ({ key: 'm', stop })));
+    const channel = createHubStreamChannel({ hub: market });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    await send(socket, { op: 'subscribe', id: 'd1', kind: 'dataset', dataset: 'x:y' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual(
+      expect.objectContaining({ op: 'error', id: 'd1', code: 'not-implemented' }),
+    ));
+    expect(channel.stats().clients).toBe(1);
+
+    // 同一条 socket 上的市场订阅不受影响。
+    await send(socket, { op: 'subscribe', id: 'm1', venue: 'binance', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m', channel: 'bars' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual({ op: 'subscribed', id: 'm1' }));
+    socket.fire('close');
+  });
+
+  it('kind 缺省是 market：市场帧不带 kind，dataset hub 不被调用', async () => {
+    const sinks: Array<Parameters<InvestHub['subscribe']>[2]> = [];
+    const market = marketHubOf(vi.fn(async (_venue, _request, sink) => {
+      sinks.push(sink);
+      return { key: 'm', stop: () => {} };
+    }));
+    const datasetSubscribe = vi.fn<DatasetHub['subscribe']>();
+    const channel = createHubStreamChannel({ hub: market, datasetHub: datasetHubOf(datasetSubscribe) });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    await send(socket, { op: 'subscribe', id: 'm1', venue: 'binance', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m', channel: 'bars' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual({ op: 'subscribed', id: 'm1' }));
+    await send(socket, { op: 'subscribe', id: 'm2', kind: 'market', venue: 'binance', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m', channel: 'bars' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual({ op: 'subscribed', id: 'm2' }));
+
+    expect(datasetSubscribe).not.toHaveBeenCalled();
+    sinks[0]!.push({ payload: { n: 1 } });
+    expect(parsed(socket)).toContainEqual({ op: 'frame', id: 'm1', payload: { n: 1 } });
+    socket.fire('close');
+  });
+
+  it('dataset 帧沿用 bufferedAmount 高水位：超限时 push 返回 false 且不发帧', async () => {
+    let sink: Parameters<DatasetHub['subscribe']>[3] | undefined;
+    const datasetHub = datasetHubOf(async (_dataset, _params, _workspace, next) => {
+      sink = next;
+      return { key: 'k', stop: () => {} };
+    });
+    const channel = createHubStreamChannel({ hub: marketHubOf(vi.fn()), datasetHub });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    await send(socket, { op: 'subscribe', id: 'd1', kind: 'dataset', dataset: 'x:y' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual({ op: 'subscribed', id: 'd1' }));
+
+    socket.bufferedAmount = (1 << 20) + 1;
+    expect(sink!.push({ data: { n: 1 }, asOf: 1 })).toBe(false);
+    expect(parsed(socket).some((one) => one['op'] === 'frame')).toBe(false);
+
+    socket.bufferedAmount = 0;
+    expect(sink!.push({ data: { n: 2 }, asOf: 2 })).toBe(true);
+    expect(parsed(socket)).toContainEqual({ op: 'frame', id: 'd1', payload: { n: 2 }, asOf: 2 });
+    socket.fire('close');
+  });
+
+  it('hub 拒绝 dataset 订阅时回 error 且不留订阅', async () => {
+    const subscribe = vi.fn<DatasetHub['subscribe']>()
+      .mockRejectedValueOnce(new FeedError('bad-args', '参数不对'))
+      .mockRejectedValueOnce(new FeedError('not-covered', '没有注册 dataset'))
+      .mockResolvedValueOnce({ key: 'k', stop: () => {} });
+    const channel = createHubStreamChannel({ hub: marketHubOf(vi.fn()), datasetHub: datasetHubOf(subscribe) });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    await send(socket, { op: 'subscribe', id: 'd1', kind: 'dataset', dataset: 'x:y' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual(
+      expect.objectContaining({ op: 'error', id: 'd1', code: 'bad-request' }),
+    ));
+    await send(socket, { op: 'subscribe', id: 'd1', kind: 'dataset', dataset: 'x:y' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual(
+      expect.objectContaining({ op: 'error', id: 'd1', code: 'not-covered' }),
+    ));
+    // 上一次失败没在账上留下这个 id：同 id 可以重新订阅。
+    await send(socket, { op: 'subscribe', id: 'd1', kind: 'dataset', dataset: 'x:y' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual({ op: 'subscribed', id: 'd1' }));
+    expect(subscribe).toHaveBeenCalledTimes(3);
+    socket.fire('close');
   });
 });
