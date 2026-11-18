@@ -17,6 +17,24 @@ import type { TelemetryFields } from '../../shared/observability.ts';
 /** 事件名。消费方(provider)按它决定怎么转成 span。 */
 export const ACTION_EVENT = 'user.action';
 
+/**
+ * 取请求里的 `traceparent`。
+ *
+ * 只作为事件字段带走,由 provider 决定要不要拿它当父上下文;核心不解析、不建 span。
+ * @param headers - 请求头。
+ * @returns 头值;没有就 undefined。
+ */
+export function traceparentOf(headers: Record<string, string | string[] | undefined> | undefined): string | undefined {
+  if (headers === undefined) return undefined;
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== 'traceparent') continue;
+    const raw = Array.isArray(value) ? value[0] : value;
+    return typeof raw === 'string' && raw !== '' ? raw : undefined;
+  }
+  return undefined;
+}
+
+
 /** 动作上报出口。 */
 export type ActionEmitter = (name: string, fields: TelemetryFields) => void;
 
@@ -24,6 +42,8 @@ export type ActionEmitter = (name: string, fields: TelemetryFields) => void;
 export interface ActionRequestLike {
   method?: string;
   url?: string;
+  /** 入站头;浏览器半会给本插件路由带 `traceparent`。 */
+  headers?: Record<string, string | string[] | undefined>;
 }
 
 /** 响应的最小切面。 */
@@ -113,6 +133,7 @@ export function trackHttpActions<Req extends ActionRequestLike, Res extends Acti
     const action = actionOf((req.method ?? 'GET').toUpperCase(), routeOfAction(req.url, options.prefix));
     if (action === undefined) return handler(req, res);
     const started = now();
+    const traceparent = traceparentOf(req.headers);
     const finish = (): void => {
       const status = typeof res.statusCode === 'number' ? res.statusCode : 0;
       options.emit(ACTION_EVENT, {
@@ -120,6 +141,7 @@ export function trackHttpActions<Req extends ActionRequestLike, Res extends Acti
         ok: status >= 200 && status < 400,
         status,
         ms: now() - started,
+        ...(traceparent === undefined ? {} : { traceparent }),
       });
     };
     const result = handler(req, res);

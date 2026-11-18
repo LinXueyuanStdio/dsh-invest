@@ -412,7 +412,8 @@ export function resolveTraceSettings(
 export function eventAttributes(record: TelemetryEventLike): Attributes {
   const attributes: Attributes = {};
   for (const [key, value] of Object.entries(record.fields)) {
-    if (key === 'message' || value === null) continue;
+    // traceparent 只用于建父上下文,不该变成 span 属性。
+    if (key === 'message' || key === 'traceparent' || value === null) continue;
     attributes[key] = typeof value === 'string' ? value.slice(0, MAX_ATTRIBUTE_CHARS) : value;
   }
   return attributes;
@@ -594,6 +595,18 @@ export function createTraceHandle(input: TraceHandleOptions): TraceHandle {
     }
   };
 
+  /** 从事件里的 `traceparent` 取父上下文。 */
+  const parentOfTraceparent = (value: string): unknown => {
+    if (api === undefined) return undefined;
+    const remote = parseTraceparent(value);
+    if (remote === undefined) return undefined;
+    try {
+      return api.trace.setSpanContext(api.context.active(), { ...remote, isRemote: true });
+    } catch {
+      return undefined;
+    }
+  };
+
   const span = <T>(name: string, attributes: Attributes, fn: (span: Span) => T): T =>
     runSpan(name, attributes, undefined, fn);
 
@@ -622,10 +635,15 @@ export function createTraceHandle(input: TraceHandleOptions): TraceHandle {
         && typeof action === 'string' && action !== '';
       const offset = typeof record.fields['ms'] === 'number' && record.fields['ms'] > 0 ? record.fields['ms'] : 0;
       const endedAt = new Date(record.at);
-      const current = tracer.startSpan(named ? action : record.name, {
+      const traceparent = record.fields['traceparent'];
+      const parent = typeof traceparent === 'string' ? parentOfTraceparent(traceparent) : undefined;
+      const options = {
         startTime: new Date(record.at - offset),
         attributes: eventAttributes(record),
-      });
+      };
+      const current = parent === undefined
+        ? tracer.startSpan(named ? action : record.name, options)
+        : tracer.startSpan(named ? action : record.name, options, parent as never);
       const message = record.fields['message'];
       if (typeof message === 'string' && message !== '') {
         current.addEvent('exception', {

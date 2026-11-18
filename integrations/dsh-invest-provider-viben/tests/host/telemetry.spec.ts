@@ -340,6 +340,25 @@ describe('W3C 透传', () => {
     expect(spans[0]?.parent).toBeUndefined();
   });
 
+  it('事件里的 traceparent 当父上下文,且不写进属性', () => {
+    const { tracer, spans } = fakeTracer();
+    const handle = createTraceHandle({ tracer, shutdown: async () => undefined, api: fakeApi() });
+    handle.event({
+      at: 1,
+      level: 'info',
+      name: 'user.action',
+      fields: {
+        action: 'chart.create',
+        ok: true,
+        traceparent: `00-${'c'.repeat(32)}-${'d'.repeat(16)}-01`,
+      },
+    });
+    expect(spans[0]?.parent).toEqual({
+      remote: { traceId: 'c'.repeat(32), spanId: 'd'.repeat(16), traceFlags: 1, isRemote: true },
+    });
+    expect(spans[0]?.attributes).not.toHaveProperty('traceparent');
+  });
+
   it('inject 把当前 span 的 traceparent 写进 headers', () => {
     const { tracer } = fakeTracer();
     const handle = createTraceHandle({ tracer, shutdown: async () => undefined });
