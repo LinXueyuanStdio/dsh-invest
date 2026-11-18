@@ -38,6 +38,10 @@ export interface InvestNavFace {
  *  · `entries(name)` —— 首页是**自己**渲染 tab 的,所以必须读账本;
  *  · `subscribe(name, fn)` —— 账本变了要重画(下游插件可能在首页挂载之后才注册)。
  * 两者都标可选:旧宿主没有时退化为「只读一次、不跟随变化」,而不是空白。
+ *
+ * 注册 spec 里只有 `priority` 参与读取语义(slots.ts 的三处读取都取最小的一条,
+ * 缺省按 0);它埋在这个 `Record<string, unknown>` 里,类型系统表达不了,
+ * 所以写在这里 —— 下游改这个字段之前该知道它有意义。
  */
 export interface SlotsLike {
   inject(name: string, fn: () => (() => void) | void): () => void;

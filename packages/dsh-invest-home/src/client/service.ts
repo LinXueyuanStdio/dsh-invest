@@ -19,13 +19,41 @@ export type {
   InvestHomeUser,
 } from './account.ts';
 export type { InvestHomeTabProps } from './tab.ts';
-export type { HomeTab } from './slots.ts';
+export type { HomeSurface, HomeTab } from './slots.ts';
 
 /**
- * tablist 席位名的**字面量类型**。
+ * 发现页卡片与展示面的共享形状。
  *
- * 它是契约的一部分,但这里不能导出值(本文件禁止值导出)。下游可以写
- * `const NAME: HomeTabsSlotName = 'dsh-invest-home.tabs'` —— 如果首页改了名字,
- * 下游的 typecheck 会当场红,而不是等运行期「注册了但没出现」。
+ * 宿主注册面(`HomeCardRegistration` / `HomeCardTarget` / `LayoutRow`)与卡片组件
+ * props(`HomeCardProps` / `HomeCardData` / `HomeCardView`)是同一份:数据源插件
+ * 一半注册元数据、一半画组件,按 `id` 对齐,不能各自长出一个近似类型。
+ */
+export type {
+  HomeCardData,
+  HomeCardProps,
+  HomeCardRegistration,
+  HomeCardTarget,
+  HomeCardView,
+  LayoutRow,
+} from '../shared/cards.ts';
+
+/**
+ * 布局快照/补丁。
+ *
+ * **只取类型**:宿主服务文件同时含有运行期实现,子插件 value-import 它会把宿主半
+ * 打进浏览器产物。`export type` 在产物里一行都不剩(本文件没有任何值导出)。
+ */
+export type { HomeLayoutPatch, HomeLayoutSnapshot } from '../host/registry.ts';
+
+/**
+ * 席位名的**字面量类型**。
+ *
+ * 它们是契约的一部分,但这里不能导出值(本文件禁止值导出)。下游可以写
+ * `const NAME: HomeDiscoverSlotName = 'dsh-invest-home.discover'` —— 如果首页改了名字,
+ * 下游的 typecheck 会当场红,而不是等运行期「注册了但没出现」。常量值在
+ * `constants.ts`;tests/client/discover/slots.spec.ts 用类型赋值钉住两者一致。
  */
 export type HomeTabsSlotName = 'dsh-invest-home.tabs';
+export type HomeDiscoverSlotName = 'dsh-invest-home.discover';
+export type HomeCardsSlotName = 'dsh-invest-home.cards';
+export type HomeCardDetailsSlotName = 'dsh-invest-home.card-details';
