@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- 新增 `lake` 切面：场内基金**日线**进湖（市场类型 `etf`，`fqt=1` 前复权，只存已收线
+  的 bar，整日口径日历）。此前 ETF 日线不进湖 —— 离线/重启后自选没有历史。
+  周/月不进湖：那是上游聚合口径，与日线混存会出现两套数。
+
 - 新增行情侧栏/9 工具用的 6 个 dataset：
   - `eastmoney:breadth` → `{ rising, falling, flat }`（沪深两市涨跌家数）；
   - `eastmoney:movers` → `{ gainers, losers, netInflow, netOutflow, unavailable }`（四张个股榜）；

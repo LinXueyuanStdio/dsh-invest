@@ -77,7 +77,7 @@ describe('apply', () => {
     expect(host.manifests).toHaveLength(1);
     const manifest = host.manifests[0]!;
     expect(manifest.id).toBe('eastmoney');
-    expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'history']);
+    expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'history', 'lake']);
     expect(manifest.markets.length).toBeGreaterThan(0);
 
     const detail = manifest.facets.detail!;
