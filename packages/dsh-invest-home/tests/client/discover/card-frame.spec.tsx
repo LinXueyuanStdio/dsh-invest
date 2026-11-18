@@ -63,11 +63,23 @@ describe('CardFrame', () => {
       onOpen,
     },
     createElement('div', { 'data-card-body': 'true' }, '正文'),
-    createElement('button', { 'data-card-interactive': 'true', type: 'button' }, 'inner')));
+    createElement('button', { 'data-card-interactive': 'true', type: 'button' }, 'inner'),
+    // 没写 data-card-interactive 的原生控件也不该打开整卡。
+    createElement('button', { type: 'button' }, 'plain'),
+    // role=button 的非原生控件同理。
+    createElement('div', { role: 'button', tabIndex: 0 }, 'role-button')));
 
     const inner = mounted.queryAll('button[data-card-interactive]')
       .find((one) => one.textContent === 'inner');
     await click(inner);
+    expect(onOpen).not.toHaveBeenCalled();
+
+    const plain = mounted.queryAll('button').find((one) => one.textContent === 'plain');
+    await click(plain);
+    expect(onOpen).not.toHaveBeenCalled();
+
+    const roleButton = mounted.queryAll('[role="button"]').find((one) => one.textContent === 'role-button');
+    await click(roleButton);
     expect(onOpen).not.toHaveBeenCalled();
 
     await click(mounted.query('button.dsh-invest-home-card-title'));

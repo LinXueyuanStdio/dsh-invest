@@ -3,15 +3,18 @@
  *
  * 三层责任,刻意不混:
  *
- *  1. **席位选择** —— 读 `dsh-invest-home.discover` 账本,priority 最低的一条生效
- *     (默认面 1000,下游 0);替换面卸载后自动回落默认面。
+ *  1. **席位选择** —— 读 `dsh-invest-home.discover` 账本,priority 最低的一条生效。
  *  2. **布局控制面** —— 快照由 {@link useHomeLayout} 内部订阅,不经过 prop;默认面
  *     拿到 `config`,替换面也可以自己用 `data` 订阅自己要的数据。
  *  3. **逃生口** —— `?dsh-invest-home=default` 与本地 `SurfaceBoundary` 都只改本地
- *     选择,不写盘;`使用默认发现面` 之后恢复默认面。
+ *     选择,不写盘。
  *
- * 默认面用**无 id** 的注册来标记(宿主的 single 席位允许没有 id)。下游替换面必须
- * 带 id:无 id 的条目与默认面无法区分,会被当成默认面拿 `config`/`components`。
+ * ## 默认面怎么认
+ *
+ * **按 priority 认,不按 id 认**:single 席位本来就可以没有 id,拿「无 id」当默认面
+ * 会把一个无 id 的下游替换面误认成默认面。默认面是 priority 1000 的条目
+ * ({@link DEFAULT_DISCOVER_SURFACE_PRIORITY}),priority 更低的条目一律是替换面
+ * (可以带 id 也可以不带)。`?default` 与错误回退都按这个优先级找回默认面。
  *
  * @module dsh-invest-home/client/discover/shell
  */
@@ -35,17 +38,19 @@ import type { SlotsLike } from '../types.ts';
 import { useHomeLayout, type HomeLayoutState } from './use-layout.ts';
 
 /**
- * 默认发现面的兜底优先级。
+ * 默认发现面的兜底优先级,同时是**默认面的身份标记**。
  *
  * 比下游的 `0` 高:任何人都能用更低的 priority 整页替换;卸载后自动回到这里。
+ * 默认面带不带 id 都不影响识别 —— 识别只看这个数。
  */
 export const DEFAULT_DISCOVER_SURFACE_PRIORITY = 1000;
 
 /**
  * 一个发现面收到的环境。
  *
- * `config` / `components` 只对**默认面**有值:替换面是整页实现,自己决定版式与要
- * 订阅什么;默认卡片容器才需要布局行与单卡组件账本。
+ * **默认面**(priority 1000)额外收 `config` / `components`:它是卡片容器,需要布局
+ * 行与单卡组件账本。**替换面**(priority 更低)是整页实现,自己决定版式与要订阅
+ * 什么,不收这两项 —— 即使它没有 id 也一样。
  */
 export interface DiscoverSurfaceProps {
   /** 发现 tab 是不是当前 tab;不活跃时发现面必须停掉自己的订阅/动画。 */
@@ -76,7 +81,10 @@ export interface DiscoverShellProps extends Omit<DiscoverSurfaceProps, 'config' 
 
 /** 发现面出错时的本地回退。 */
 interface SurfaceBoundaryProps {
-  readonly onFallback: () => void;
+  /** 替换面出错时切回默认面;默认面自己出错时不给按钮(再点还是同一个面)。 */
+  readonly onFallback?: () => void;
+  /** 自定义回退内容(默认面用占位)。 */
+  readonly fallback?: ReactNode;
   readonly children?: ReactNode;
 }
 
@@ -86,7 +94,7 @@ interface SurfaceBoundaryState {
 }
 
 /**
- * 捕获替换面的渲染期异常。
+ * 捕获发现面的渲染期异常。
  *
  * 用 class 而不是函数 + hook:错误边界是 React 唯一要求 class 的地方。回退只改本地
  * 选择,不写盘 —— 用户刷新后仍然会看到下游的面。
@@ -104,36 +112,38 @@ class SurfaceBoundary extends Component<SurfaceBoundaryProps, SurfaceBoundarySta
     return createElement('div', { className: 'dsh-invest-home-discover-error', role: 'alert' },
       createElement('p', { className: 'dsh-invest-home-discover-error-text' },
         `发现面出错,已回退默认${detail}`),
-      createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-home-discover-error-action',
-        onClick: () => {
-          // 先清错误状态再换默认面:否则恢复后的替换面(若又被选中)还停在错误态。
-          this.setState({ failed: false, detail: undefined });
-          this.props.onFallback();
-        },
-      }, '使用默认发现面'));
+      this.props.fallback ?? null,
+      this.props.onFallback === undefined
+        ? null
+        : createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-home-discover-error-action',
+          onClick: () => {
+            // 先清错误状态再换默认面:否则恢复后的替换面(若又被选中)还停在错误态。
+            this.setState({ failed: false, detail: undefined });
+            this.props.onFallback?.();
+          },
+        }, '使用默认发现面'));
   }
 }
 
-/** 这条席位条目是不是「默认面」的注册(无 id 也无 key)。 */
-function isIdlessEntry(entry: unknown): boolean {
+/** 一个席位条目的 priority(缺失 / 非数字按 0,与席位读取面同一套规则)。 */
+function priorityOf(entry: unknown): number {
   const options = asRecord(asRecord(entry)?.['options']);
-  if (options === null) return false;
-  const id = options['id'];
-  const key = options['key'];
-  return !(typeof id === 'string' && id !== '') && !(typeof key === 'string' && key !== '');
+  const value = options?.['priority'];
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
 /**
- * 在账本里找默认面。
+ * 在账本里找默认面:priority 恰好是 1000 的那些条目里 priority 最低的(就是它们
+ * 自己),与 id 无关。
  *
  * 不能直接取 `readSurface` 的赢家:逃生口要在替换面赢着的时候仍然找到默认面。
  * @param entries - 发现面席位账本。
  * @returns 默认面;没有注册时 undefined。
  */
 function readDefaultSurface<P>(entries: readonly unknown[]): HomeSurface<P> | undefined {
-  return readSurface<P>(entries.filter(isIdlessEntry));
+  return readSurface<P>(entries.filter((entry) => priorityOf(entry) === DEFAULT_DISCOVER_SURFACE_PRIORITY));
 }
 
 /** 从 URL 读逃生口参数(只在本次页面生命周期内有效)。 */
@@ -154,6 +164,16 @@ function layoutStatusText(layout: HomeLayoutState): string {
       : `布局已同步(revision ${layout.snapshot.revision})`;
   }
   return layout.status === 'unavailable' ? '布局同步不可用,显示占位' : '正在同步布局…';
+}
+
+/** 默认面的占位内容:首帧之前、布局失败、默认面自己抛错时都用它。 */
+function placeholderOf(layout: HomeLayoutState): ReactElement {
+  return createElement('div', { className: 'dsh-invest-home-discover-placeholder' },
+    createElement('div', { className: 'dsh-invest-home-discover-placeholder-title' }, '默认卡片容器'),
+    createElement('div', {
+      className: 'dsh-invest-home-discover-placeholder-status',
+      role: 'status',
+    }, layoutStatusText(layout)));
 }
 
 /**
@@ -184,11 +204,14 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     () => readDefaultSurface<DiscoverSurfaceProps>(discoverEntries),
     [discoverEntries],
   );
+  // 默认面按组件身份比对:readSurface 只给 { id, component },而默认面的身份是
+  // priority 1000 的那一次注册;同一个组件不会在两个 priority 上各注册一次。
+  const winnerIsDefault = winner !== undefined && defaultSurface !== undefined
+    && winner.component === defaultSurface.component;
 
   const forced = urlDefault || overrideDefault;
+  const showDefault = forced || winnerIsDefault;
   const surface = forced ? defaultSurface : winner;
-  // id 为空的条目就是默认面(见文件头);替换面必须带 id。
-  const isDefault = surface === undefined || surface.id === '';
 
   const surfaceProps: DiscoverSurfaceProps = {
     active: props.active,
@@ -201,10 +224,10 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     openPage: props.openPage,
   };
 
-  if (!isDefault && surface !== undefined) {
+  if (!showDefault && surface !== undefined) {
     return createElement('div', {
       className: 'dsh-invest-home-discover',
-      'data-surface': surface.id,
+      'data-surface': surface.id === '' ? 'replacement' : surface.id,
       'data-layout-status': layout.status,
     }, createElement(SurfaceBoundary, {
       // 换了一个替换面就重开边界:旧面的异常状态不该困住新面。
@@ -215,28 +238,27 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
 
   /*
    * 默认面要等首帧快照:没有布局行就无从渲染卡片。首帧之前/失败之后都给一个
-   * 带可断言文本的占位,Task 15 再把默认面换成 masonry 容器。
+   * 带可断言文本的占位;替换面不会走到这里。
    */
   if (surface !== undefined && layout.snapshot !== undefined) {
     return createElement('div', {
       className: 'dsh-invest-home-discover',
       'data-surface': 'default',
       'data-layout-status': layout.status,
+    }, createElement(SurfaceBoundary, {
+      // 默认面(Task 15 的容器)抛错时回退到占位,而不是把整页带走。
+      key: 'default',
+      fallback: placeholderOf(layout),
     }, createElement(surface.component, {
       ...surfaceProps,
       config: layout.snapshot,
       components,
-    }));
+    })));
   }
 
   return createElement('div', {
-    className: 'dsh-invest-home-discover dsh-invest-home-discover-placeholder',
+    className: 'dsh-invest-home-discover',
     'data-surface': 'default',
     'data-layout-status': layout.status,
-  },
-  createElement('div', { className: 'dsh-invest-home-discover-placeholder-title' }, '默认卡片容器'),
-  createElement('div', {
-    className: 'dsh-invest-home-discover-placeholder-status',
-    role: 'status',
-  }, layoutStatusText(layout)));
+  }, placeholderOf(layout));
 }

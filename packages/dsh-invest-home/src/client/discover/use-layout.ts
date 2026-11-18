@@ -6,6 +6,10 @@
  * 不自己缓存 —— store 已经有 refcount、宽限与旧值,再加一套读取会让「等推送」与
  * 「自己拉一次」分叉,前端轮询迟早以第二种形态长回来。
  *
+ * 一个例外必须补:store 有 1s 宽限,宽限内重新订阅**不会重放**上一帧(句柄还在,
+ * 只挂新消费者)。所以订阅后先用 `peek` 补一次 store 里的旧值,再等首帧 —— 否则
+ * 切走再切回发现 tab 会停在「正在同步」直到有人动布局。
+ *
  * 写只有一次 `PUT /dsh-invest-home/layout`。布局是活偏好:写成功的快照由控制 dataset
  * 推回,这里把响应也收进本地状态,只是为了让「保存」在推回之前就有可渲染的结果。
  *
@@ -190,6 +194,16 @@ export function createLayoutFeed(data: InvestDataApi): LayoutFeed {
     }
   };
 
+  /** store 里最后那一帧(1s TTL);宽限内重新订阅时宿主不会再推它。 */
+  const peekedSnapshot = (): HomeLayoutSnapshot | undefined => {
+    try {
+      const event = data.peek(LAYOUT_DATASET_ID, {});
+      return event === undefined ? undefined : snapshotOf(event.data);
+    } catch {
+      return undefined;
+    }
+  };
+
   const start = (): void => {
     if (off !== undefined) return;
     try {
@@ -207,6 +221,9 @@ export function createLayoutFeed(data: InvestDataApi): LayoutFeed {
       publish({ snapshot: state.snapshot, status: 'unavailable' });
       return;
     }
+    // 先补 store 的旧值(见文件头的宽限说明),它比「等下一帧」早一拍。
+    const cached = peekedSnapshot();
+    if (cached !== undefined) publish({ snapshot: cached, status: cached.status });
     /*
      * 页面连接还没 live 时不要停在「正在同步」:先给 unavailable(界面据此说
      * 「布局不可用」),重连后的首帧会把它翻回 ready。这里读的是 store 里的同步
@@ -281,13 +298,22 @@ export function useHomeLayout(options: {
 /**
  * 给 `ctx.investHome.subscribeLayout` / `saveLayout` 用的共享源。
  *
- * 数据面要到 `ctx.inject(['invest'])` 才可能到位,所以先造一个空壳、稍后 `attach`;
- * 没有数据面时 `save` 仍走一次 PUT(写路径不依赖 WS),`subscribe` 则退化为空订阅。
+ * 数据面要到 `ctx.inject(['invest'])` 才可能到位,所以先造一个空壳、稍后 `attach`。
+ * `attach` 之前来的订阅会被缓存,接上数据面后立刻补订阅(否则「先 provide 服务、
+ * 后注入 invest」这段窗口里的订阅者会永远收不到帧);没有数据面时 `save` 仍走一次
+ * PUT(写路径不依赖 WS)。
  */
 export interface LayoutHub {
   attach(data: InvestDataApi | undefined): void;
   subscribe(listener: () => void): () => void;
   save(patch: HomeLayoutPatch): Promise<HomeLayoutSnapshot>;
+}
+
+/** 一个已登记到 hub 的订阅;`off` 只有数据面接上之后才有值。 */
+interface HubSubscriber {
+  readonly listener: () => void;
+  off: (() => void) | undefined;
+  active: boolean;
 }
 
 /**
@@ -296,12 +322,31 @@ export interface LayoutHub {
  */
 export function createLayoutHub(): LayoutHub {
   let feed: LayoutFeed | undefined;
+  const subscribers = new Set<HubSubscriber>();
+
   return {
     attach(data) {
       if (feed !== undefined || data === undefined) return;
-      feed = createLayoutFeed(data);
+      const attached = createLayoutFeed(data);
+      feed = attached;
+      // 先把 attach 之前就来的订阅补上:它们不该因为提供顺序而永远收不到帧。
+      for (const subscriber of [...subscribers]) {
+        if (!subscriber.active || subscriber.off !== undefined) continue;
+        subscriber.off = attached.subscribe(subscriber.listener);
+      }
     },
-    subscribe: (listener) => feed?.subscribe(listener) ?? (() => undefined),
+    subscribe(listener) {
+      const subscriber: HubSubscriber = { listener, off: undefined, active: true };
+      subscribers.add(subscriber);
+      if (feed !== undefined) subscriber.off = feed.subscribe(listener);
+      return () => {
+        if (!subscriber.active) return;
+        subscriber.active = false;
+        subscribers.delete(subscriber);
+        subscriber.off?.();
+        subscriber.off = undefined;
+      };
+    },
     save: (patch) => feed?.save(patch) ?? saveHomeLayout(patch),
   };
 }
