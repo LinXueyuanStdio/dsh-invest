@@ -1,5 +1,5 @@
 /**
- * 标的详情三段内容的纯渲染器：资讯 / 简况 / 盘口。
+ * 标的详情四段内容的纯渲染器：资讯 / 公告 / 简况 / 盘口。
  *
  * 与壳无关：只认 `DetailSectionState` 与回调。旧的 Vela 面板与新的详情实例
  * 共用这一份，避免两套 loading/error/empty 文案漂移。
@@ -452,7 +452,8 @@ export function DetailSectionBody(props: {
   readonly onRetry: () => void;
   readonly onMore: () => void;
 }): ReactNode {
-  if (props.tab === 'news') return NewsBody(props);
+  // 公告与资讯同形状（`NewsFeed`），共用同一个渲染器；只有 section 不同。
+  if (props.tab === 'news' || props.tab === 'announcements') return NewsBody(props);
   if (props.tab === 'profile') return ProfileBody(props);
   return DepthBody(props);
 }

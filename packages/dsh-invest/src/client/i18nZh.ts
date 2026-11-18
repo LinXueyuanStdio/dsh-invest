@@ -14,6 +14,7 @@ export const DICT_ZH = {
   'nav.chart': '图表',
   'detail.tab.depth': '盘口',
   'detail.tab.news': '资讯',
+  'detail.tab.announcements': '公告',
   'detail.tab.profile': '简况',
   'detail.back': '返回',
   'detail.search': '搜索标的',

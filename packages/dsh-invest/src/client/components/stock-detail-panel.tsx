@@ -28,6 +28,7 @@ import type {
 } from '../../shared/detail.ts';
 import type { DetailApi } from '../detail-api.ts';
 import type { DetailStream } from '../detail-stream.ts';
+import { isFeedSection } from '../../shared/detail.ts';
 import { DetailClientError } from '../detail-api.ts';
 import { formatDateTime } from '../detail-format.ts';
 import { resolveDetailColors, subscribeDetailColors, type DetailColorChart } from '../detail-vela-colors.ts';
@@ -70,22 +71,24 @@ export interface StockDetailPanelProps {
   readonly now?: () => number;
 }
 
-const TABS: readonly DetailSection[] = ['news', 'profile', 'depth'];
+const TABS: readonly DetailSection[] = ['news', 'announcements', 'profile', 'depth'];
 
 const TAB_TEXT: Readonly<Record<DetailSection, { zh: string; en: string }>> = {
   news: { zh: '资讯', en: 'News' },
+  announcements: { zh: '公告', en: 'Filings' },
   profile: { zh: '简况', en: 'Profile' },
   depth: { zh: '盘口', en: 'Depth' },
 };
 
-const TTL: Readonly<Record<'news' | 'profile' | 'depth', number>> = {
+const TTL: Readonly<Record<DetailSection, number>> = {
   news: 60_000,
+  announcements: 300_000,
   profile: 600_000,
   depth: 300_000,
 };
 
 function isTab(value: unknown): value is DetailSection {
-  return value === 'news' || value === 'profile' || value === 'depth';
+  return value === 'news' || value === 'announcements' || value === 'profile' || value === 'depth';
 }
 
 /** tab 条。 */
@@ -239,7 +242,7 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
         asOf: response.asOf,
         fetchedAt: response.fetchedAt,
         ...(response.stale === true ? { stale: true } : {}),
-        ...(section === 'news' && (response.data as NewsFeed).nextCursor !== undefined
+        ...(isFeedSection(section) && (response.data as NewsFeed).nextCursor !== undefined
           ? { nextCursor: (response.data as NewsFeed).nextCursor }
           : {}),
       },

@@ -23,6 +23,8 @@ import type { WorkspaceHints } from '../workspace.ts';
 /** 默认轮询间隔：REST 源统一 5 分钟（用户可感知的自动刷新）。 */
 export const DETAIL_POLL_MS: Readonly<Record<DetailSection, number>> = {
   news: 5 * 60_000,
+  // 公告按天才变，轮询间隔与 profile 同级。
+  announcements: 5 * 60_000,
   profile: 5 * 60_000,
   // 盘口是行情面：REST 回退用 3s，而不是 5 分钟。新闻/简况才用 5 分钟。
   depth: 3_000,

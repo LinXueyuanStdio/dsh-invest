@@ -6,7 +6,7 @@
  * 拆动作**:每加一个市场就让模型重新学一组名字,而回退顺序核心早就算好了。
  *
  * 两个动作:
- *  · `detail.read` 读一个 section(`news` / `profile` / `depth`);
+ *  · `detail.read` 读一个 section(`news` / `announcements` / `profile` / `depth`);
  *  · `detail.providers` 回答「谁覆盖这只标的 / 为什么是 not-covered」。
  *
  * ## 失败分档
@@ -81,8 +81,8 @@ function optionalText(args: unknown, key: string): string | undefined {
 /** section。 */
 function sectionOf(args: unknown): DetailSection {
   const value = recordOf(args)?.['section'];
-  if (value === 'news' || value === 'profile' || value === 'depth') return value;
-  throw codedError('bad-args', 'section 必须是 news / profile / depth 之一');
+  if (value === 'news' || value === 'announcements' || value === 'profile' || value === 'depth') return value;
+  throw codedError('bad-args', 'section 必须是 news / announcements / profile / depth 之一');
 }
 
 /** 界面语言;缺省中文(与面板一致)。 */
@@ -193,14 +193,14 @@ export function createDetailActions(
   const read: InvestAction = {
     name: 'detail.read',
     side: 'host',
-    title: '读一个标的的详情(资讯 / 简况 / 盘口);简况先给段落目录,传 sectionIds 读正文',
+    title: '读一个标的的详情(资讯 / 公告 / 简况 / 盘口);简况先给段落目录,传 sectionIds 读正文',
     args: {
       type: 'object',
       required: ['venue', 'ticker', 'section'],
       properties: {
         venue: { type: 'string', description: '图表侧 venue(小写),如 tencent / eastmoney / binance / longbridge' },
         ticker: { type: 'string', description: '冒号后的代码原文,如 600519 / BTCUSDT / 700.HK' },
-        section: { type: 'string', enum: ['news', 'profile', 'depth'], description: 'news 资讯 / profile 简况 / depth 盘口' },
+        section: { type: 'string', enum: ['news', 'announcements', 'profile', 'depth'], description: 'news 资讯 / announcements 公告 / profile 简况 / depth 盘口' },
         locale: { type: 'string', enum: ['zh', 'en'], description: '标题与错误语言,缺省 zh' },
         limit: { type: 'integer', minimum: 1, maximum: 50, description: 'news 每页条数(1–50);其余 section 忽略' },
         cursor: { type: 'string', description: 'news 翻页游标:上一次返回的 nextCursor;其余 section 忽略' },

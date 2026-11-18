@@ -16,6 +16,7 @@ export const DICT_EN = {
   'nav.chart': 'Chart',
   'detail.tab.depth': 'Depth',
   'detail.tab.news': 'News',
+  'detail.tab.announcements': 'Filings',
   'detail.tab.profile': 'Profile',
   'detail.back': 'Back',
   'detail.search': 'Search instruments',
