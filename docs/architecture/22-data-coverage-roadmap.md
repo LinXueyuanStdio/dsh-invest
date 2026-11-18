@@ -51,6 +51,12 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | `dataset` | `(id, params) → JSON` + WS | **任何**横截面 / 按日期参数化的表 | 时间序列（不是不能装，是不该） |
 | `lake` | 逐标的回填 | 日线长期存档 | 全市场单日截面（一次一个标的） |
 
+> **2026-11-18 补一条硬约束**：`detail` 的 4 个 section 里，**一个 section 只有一个
+> provider 会赢**（`host/detail/service.ts` 按 priority 取第一个成功的）。所以「往
+> `profile` / `news` 加数据」在多源世界里不成立 —— 第二个源要么挤掉第一个，要么
+> 永远轮不到。要并存的独立品类必须**开自己的 section**（本轮就为公告开了
+> `announcements`）或走 `dataset`。这条推翻本文初稿里 A 档「往 profile 加段」的写法。
+
 `dataset` 是 2026-11 新增的第七个面
 （[契约](../../packages/dsh-invest/src/shared/invest/dataset.ts)、
 [宿主读路径](../../packages/dsh-invest/src/host/invest/datasets/)），
@@ -102,7 +108,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | 主力净流入榜 | `dataset` | 3/4 |
 | 财经日历（解禁/新股/事件） | `dataset` | 12/14 |
 | 大盘成交趋势、全球指数快照 | `dataset` | 1 |
-| 两融、大宗、解禁、增减持、回购、质押、调研、业绩预告 | `detail.profile` 加段（`ProfileSection` 只有 facts/table/text 三种通用形状） | 3/4/14 |
+| 两融、大宗、解禁、增减持、回购、质押、调研、业绩预告 | ⚠️ **不能**「往上加一段」：同一 section 的多个 provider 是**回退链**（取第一个成功的），一个只有两融的源要么挤掉整份 F10、要么永远轮不到。要么进**新 section**，要么进 `dataset` | 3/4/14 |
 | 三表、估值历史、筹码分布、ETF 份额、ST、行业变迁、可转债条款 | 同上 | 4/6/15 |
 | 公告（`kind: 'announcement'`）、研报（`kind: 'research'`） | `detail.news` —— **`NewsItem.kind` 已经声明了这两个值，全仓库没有一处产生它** | 2/7 |
 | 期权合约清单 | `catalog` + `contract{strike,right,expiry}` | 9 |
@@ -143,7 +149,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | 优先级 | 包 | 接哪几个面 | 源 / 门槛 |
 |---|---|---|---|
 | **P0** | *不加包* | 东财 +若干 `dataset`；腾讯 +2 | 东财 clist/push2ex 都是 GET JSON；**串行 1 请求/秒要自己做**（`EgressPort` 只管单次出站） |
-| **P1** | `provider-cninfo` | news(`kind=announcement`) + profile「互动问答」 | 巨潮 POST form；PDF 先只给链接 |
+| **P1** | `provider-cninfo`（✅ 公告已落） | **`announcements` section**（不是 `news`：同 section 多 provider 是回退链） | 巨潮 POST form；orgId 表缓存一次；PDF 只给链接 |
 | **P1** | `provider-ths` | profile「一致预期」+ `dataset` 热点题材、热榜 | GBK 页面 ⇒ 只取数值/代码（C 档 2） |
 | **P1** | `provider-sina-option` | catalog(合约) + history(合约 K 线) + `contract` | **唯一能用现有身份模型直接开的新品种** |
 | **P2** | `provider-cffex` / `shfe` | `dataset`(日行情/持仓排名) + 单合约 history | 主力连续卡在 D 档 |
@@ -215,7 +221,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | 批次 | 内容 | 为什么排这里 |
 |---|---|---|
 | **1**（2026-11-18 **已完成**） | ① §7.1 修 920；② 东财 4 个 `dataset`（hot-stocks/hot-sectors/limit-up/capital-flow）；③ §7.4 接通 `adjust` 管道 | 全部零契约改动、零新包；datasets 直接决定「发现页」有没有数据 |
-| **2** | `provider-cninfo`（公告+互动）→ `provider-ths`（一致预期）→ §7.3 日历生成 → §7.5 东财湖 | 每项都能独立发布；先后按「对现有界面的增益」 |
+| **2**（进行中） | ✅ `provider-cninfo`（公告，新增 `announcements` section）；◻ 互动问答；◻ `provider-ths`（一致预期，同样要自己的 section 或走 `dataset`）；◻ §7.3 日历生成；◻ §7.5 东财湖 | 每项都能独立发布；先后按「对现有界面的增益」 |
 | **3** | `provider-sina-option` → 期货 → 利率/宏观；同时评估 D 档 | 第一个新品种需要 `option` 身份的验收；D 档要看第 3 步的真实需求 |
 
 **批次 1 的 4 个 dataset 都遵循同一条**:一次 GET、串行限流 ≥1s、`read()` 返回
