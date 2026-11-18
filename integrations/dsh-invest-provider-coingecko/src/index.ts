@@ -18,6 +18,7 @@
 
 import { readConfig, type ConfigInput } from './config.ts';
 import { createCoingeckoAuth } from './host/auth.ts';
+import { registerProviderConfig } from './host/provider-config.ts';
 import { credentialSourceLabel, LOG_PREFIX, PLUGIN_NAME, VENUE_ID } from './shared/descriptor.ts';
 import { coingeckoManifest } from './shared/manifest.ts';
 import type { InvestHostCtx } from 'dsh-invest';
@@ -112,4 +113,10 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
   } catch (error) {
     log.warn(`详情切面注册失败:${error instanceof Error ? error.message : String(error)}`);
   }
+
+  /*
+   * 可选的 Key:没有它也能用(公共端点)。把它摆到界面上,用户才不用为了一个
+   * 「可选的加速项」去改 cordis.yml;明文 `apiKey` 在时后端拒绝写入。
+   */
+  registerProviderConfig(ctx, options, (message) => log.warn(message));
 }

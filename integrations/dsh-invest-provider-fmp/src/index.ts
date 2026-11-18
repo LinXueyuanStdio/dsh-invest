@@ -20,6 +20,7 @@
 import type { InvestHostCtx } from 'dsh-invest';
 import { readConfig, type ConfigInput } from './config.ts';
 import { createFmpAuth, type FmpCredentialOptions } from './host/auth.ts';
+import { registerProviderConfig } from './host/provider-config.ts';
 import { credentialSourceLabel, LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { fmpManifests } from './shared/manifest.ts';
 
@@ -119,4 +120,10 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
     intraday: initial.intraday,
   })));
 
+  /*
+   * Key 的界面入口:插件页的行页与「提供商配置」共用这一份后端。写的是官方
+   * 凭据域里那条引用,所以和配置里的 `apiKeyEnv` 是同一个名字;明文 `apiKey`
+   * 在时后端会拒绝写入(它优先级更高,存了也不生效)。
+   */
+  registerProviderConfig(ctx, options, (message) => log.warn(message));
 }

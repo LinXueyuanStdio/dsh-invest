@@ -1561,6 +1561,10 @@ export const DICT_ZH = {
   'providerPage.empty': '这个数据源没有可配置项。',
   'providerPage.readonly': '当前部署不接受写入。',
   'providerPage.count': '{count} 项配置',
+  'providerPage.configured': '已配置',
+  'providerPage.configuredMasked': '已配置 · {masked}',
+  'providerPage.notConfigured': '未配置',
+  'providerPage.envFallback': '未配置；将从环境变量 {env} 读取',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */

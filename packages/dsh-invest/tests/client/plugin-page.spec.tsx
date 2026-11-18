@@ -353,7 +353,10 @@ describe('provider 行页', () => {
   test('只画这个包的配置视图', async () => {
     const bindings = bindingsOf({
       providerConfigs: apiOf([
-        viewOf('mine', PROVIDER, { configured: true }),
+        viewOf('mine', PROVIDER, {
+          configured: true,
+          secrets: { apiKey: { configured: true, masked: '••••wxyz' } },
+        }),
         viewOf('theirs', 'other', {}),
       ]),
     });
@@ -362,6 +365,8 @@ describe('provider 行页', () => {
       expect(view.query('[data-provider="mine"]')).not.toBeNull();
       expect(view.query('[data-provider="theirs"]')).toBeNull();
       expect(view.text()).toContain('API Key');
+      // 状态行:已配置 + 掩码(不出现完整值)。
+      expect(view.text()).toContain(copy('providerPage.configuredMasked', { masked: '••••wxyz' }));
     });
   });
 
@@ -378,6 +383,8 @@ describe('provider 行页', () => {
     const api = apiOf([view]);
     await withView(createElement(ProviderRowPage, { view: 'page', packageName: PROVIDER, bindings: bindingsOf({ providerConfigs: api }) }), async (container) => {
       await flush(async () => { await Promise.resolve(); });
+      // 未配置时说明会从哪个环境变量读,而不是只给一个空输入框。
+      expect(container.text()).toContain(copy('providerPage.envFallback', { env: 'DEMO_KEY' }));
       const save = container.queryAll('button').find((one) => one.textContent === copy('prefs.providers.save'));
       expect(save).toBeDefined();
       await flush(() => { (save as HTMLButtonElement).click(); });
