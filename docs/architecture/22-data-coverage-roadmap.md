@@ -6,7 +6,7 @@
 >
 > 前置阅读:[17 数据源插件](./17-data-source-plugins.md)、[06 插件契约](./06-plugin-contract.md)、
 > [21 预测市场](./21-prediction-venues.md)、
-> [`writing-dsh-invest-provider`](../../.dsh/skills/writing-dsh-invest-provider/references/protocol.md)。
+> [`writing-dsh-invest-provider`](../../.dsh/skills/writing-dsh-invest-provider/references/00-map.md)。
 >
 > **核实时点**:2026-11-18，`main` @ `3a307c59`。本文对「我们有什么」的判断**全部来自读代码**
 > （文件与行号在正文里给），对「上游有什么」的判断来自

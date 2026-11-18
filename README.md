@@ -164,10 +164,33 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | AkShare | ◻ | ◻ | ◻ | -->
 
 
+### 🔮 预测市场
+
+当前开箱可用的是 **Polymarket 预测市场**,由独立 provider 提供:
+
+| 名称  | 供应商插件包 | 功能支持 |
+| ---- | ------------ | --- |
+| [Polymarket](https://polymarket.com) | [dsh-invest-provider-polymarket](./integrations/dsh-invest-provider-polymarket) | 目录 / 概率 K 线 / 快照 / 简况(只读) |
+
+Polymarket 的标的是**事件合约**(`Yes` / `No` 之类的 outcome),价格就是 0–1 的概率。
+ticker 写作 `polymarket:<marketId>` 或 `polymarket:<marketId>.<outcomeIndex>`;目录按
+24h 成交额取前 300 个市场,概率 K 线由 CLOB 的点聚合而来(没有成交量)。本包只读,
+不含下单 —— 下单要钱包签名,不在这一版里。
+
+Polymarket 的**永续**站是另一个产品:它由 ccxt provider 以 venue `ccxt.polymarket`
+(上游交易所 id 仍是 `polymarket`)提供,`PUSD` 结算。
+
+> ⚠️ 下面这张表是 **CCXT 4.5.90 自己声明**的预测市场(`ccxt.prediction.*`)。本仓库
+> **尚未接入**这套命名空间(见 [docs/market/12-ccxt-parity.md](docs/market/12-ccxt-parity.md)
+> §5「非目标」),所以表里的 `id` 不是可用的图表 venue;当前可用的预测市场只有上面
+> 那个独立 provider 的 Polymarket。
+
 ### 🪙 加密货币
 <!--- init list -->
 
-`dsh-invest-workbench` 目前支持以下 104 个加密货币市场和交易所。标的详情另有通用资讯/资料源：[CoinDesk](https://www.coindesk.com)（[dsh-invest-provider-coindesk](./integrations/dsh-invest-provider-coindesk)）、[The Block](https://www.theblock.co)（[dsh-invest-provider-theblock](./integrations/dsh-invest-provider-theblock)）、[CoinGecko](https://www.coingecko.com)（[dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko)）——它们不改变交易所列表，只补 `资讯/简况` tab。
+`dsh-invest-workbench` 目前支持以下 104 个加密货币市场和交易所。ccxt provider 注册的
+图表 venue 一律是 `ccxt.<上游 id>`(如 `CCXT.BINANCE`、`CCXT.POLYMARKET`);下表 `id` 列
+写的是上游 ccxt id。A 股个股的详情面板另有**公告** tab（[dsh-invest-provider-cninfo](./integrations/dsh-invest-provider-cninfo)，巨潮资讯）。标的详情另有通用资讯/资料源：[CoinDesk](https://www.coindesk.com)（[dsh-invest-provider-coindesk](./integrations/dsh-invest-provider-coindesk)）、[The Block](https://www.theblock.co)（[dsh-invest-provider-theblock](./integrations/dsh-invest-provider-theblock)）、[CoinGecko](https://www.coingecko.com)（[dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko)）——它们不改变交易所列表，只补 `资讯/简况` tab。
 
 | 名称                                                                                        | logo                                                                                                                                                                                                | id                    | 供应商插件包                                                          | API 版本                                                                                |
 | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | --------------------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
@@ -285,7 +308,7 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 ### 🎯 预测市场
 
 <!--- init prediction list -->
-`dsh-invest-workbench` 目前支持以下 9 家预测市场和交易所:
+CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
 
 | 名称                                                     | logo                                                                                                                                         | id          | 供应商插件包                                                        | API 版本                                                                           |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------- | :--------------------------------------------------------------------------------- |

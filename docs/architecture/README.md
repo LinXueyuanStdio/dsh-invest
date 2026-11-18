@@ -79,6 +79,7 @@
 | 20 | [日志与遥测](20-observability.md) | **复用宿主 `ctx.logger` 与可选 `ctx.otel`**：三层（logger / 结构化事件 / 只读快照）、文件与保留、`ctx.investTelemetry` 窄面、脱敏边界、失败纪律，以及与 `run.log` / `audit.jsonl` 的分工 |
 | 22 | [A 股数据覆盖与 provider 路线图](22-data-coverage-roadmap.md) | **面够用、缺的是填面的人**:13 个 provider 的现状矩阵、六个数据面各自能装什么、15 层覆盖对照、按改动半径分的 A/B/C/D 四档、provider 短名单与负清单、落地三批次；★ **`dataset` 面已落地却零数据 provider**（首页 9 张卡全空） |
 | 23 | [把 dsh-stock-market 迁进 dsh-invest](23-stock-market-migration.md) | 参考插件 4 源 / 57 接口 / 9 工具 / 右侧栏的**落点矩阵**：哪些进 venue、哪些进 `dataset`、哪些进 action、哪些不迁；新建/扩展包清单、核心要补的 8 个缺口（4k 结果截断、dataset 读接缝、GBK/字节上限……）、批次与核实边界 |
+| 24 | [workbench 的插件页](24-workbench-plugin-page.md) | **插件页是配置台，不是说明书**：宿主详情页的槽位分工（`plugins.detail.actions` / `bundle.config` / `row.config` / `badge` / `section`）、`meta.detail` 换掉 README、行页复用 provider 表单、provider 状态词汇与“先算连带再开关”、跳转按钮的三级落位；附 A/B/C 三档落地清单 |
 | ★ | [基础设施缺口分析 · 对照 `dsh-context`](../infrastructure-gaps-vs-dsh-context.md) | **逐条结清账**：哪些旧缺口已结清、今天真正开着的是哪几条、每条的决定归属在哪 |
 | ★ | [基础设施缺口分析 · 对照 `DSH-better-sidebar`](../infrastructure-gaps-vs-dsh-better-sidebar.md) | **工具链与工程基础设施**：类型产物、真机挂载车道、发布链策略、命令面、门禁链顺序 |
 | ★ | [新增市场实现指南](../market/README.md) | **市场/venue 的落地手册**：数据层、图表接线、自选、测试、批量子 agent 任务拆分 |
@@ -106,7 +107,7 @@
 
 ## 参照项目
 
-八个参照物都在 [`references/`](../../references) 下（symlink），分两轮读：
+参照物都在 [`references/`](../../references) 下（symlink），按主题分轮读：
 
 **第一轮 = 宿主与插件机制**（结论落在 02–08）
 
@@ -125,3 +126,9 @@
 | [`stock-research-system`](../../references/stock-research-system) | **引用与证据模型**（`SourceRef`/`AcquisitionPath`/`Evidence`）+"可信度独立于 LLM 自评"；快照+时间线双写；多阶段断点续跑；量化诚实性三件套（T+1 次日开盘成交 / 可插拔成本模型 / DSR-PBO-Walk-Forward）；数据质量报告作为一等产物 | 它的 UI 形态（单页 tab 全屏切页）、Express 路由组织、测试布局、LLM 专家编排、**把存储根硬编码进每个模块**（抄模式不抄路径） |
 | [`dsh-quant`](../../references/dsh-quant) | **契约**：等长 null 对齐、无未来函数的 bar 语义、契约即 skill；**OMS/风控内核**：订单状态机 + 审计 replay、`RiskRule` 组合 + 单一闸门；`dsh-alpha/*` 纯函数原样搬 | **按团队代号的目录划分**（用户点的就是这条）；`if` 链式 provider；用抛错表达"不支持"；把数据塞进模型上下文；把视图协议放业务域 |
 | [`nautilus_trader`](../../references/nautilus_trader) | 待评审（见 [10 §4](./10-reference-review.md)） | — |
+
+**插件页参照**（结论落在 [24](./24-workbench-plugin-page.md)）
+
+| 项目 | 我们从它抄 | 我们明确不抄 |
+|---|---|---|
+| [`dsh-mnemon`](../../references/dsh-mnemon) | **插件页当配置台**：`meta.detail` 换掉 README；`plugins.bundle.config` 只放“不属于任何组件的东西”；每个组件行一个“状态 → 齿轮 → 开关”，齿轮只在有东西可配时出现；行页复用同一份表单；开关先算连带（`planSwitches`）再执行；“打开”按钮只在该去的时候画 | 它的记忆域模型本身；把密钥放进 bundle 配置；客户端轮询 DOM 切 tab（我们有窗口层）；把 `enabled` 说成 `active` |
