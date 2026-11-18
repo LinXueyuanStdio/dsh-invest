@@ -2,14 +2,18 @@
 
 **Viben 社区**接进 [`dsh-invest-home`](../../packages/dsh-invest-home) 首页的应用插件。
 
-它向首页注入两样东西：
+它向首页注入三样东西：
 
 1. **登录协议**（`ctx.investHome.registerAccount`）——打开系统浏览器走 Viben 的
    **GitHub/Google OAuth**（登录与注册都在 Viben 完成），等 loopback 回调；登录态、退出与重试；
-2. **四个 tab**（`dsh-invest-home.tabs` 席位）——**关注 / 发现 / 推荐 / 热榜**。
+2. **四个 tab**（`dsh-invest-home.tabs` 席位）——**关注 / 发现 / 推荐 / 热榜**；
+3. **「今天炒什么」卡**（`viben:today` dataset + `dsh-invest-home.cards` /
+   `dsh-invest-home.card-details` 席位）——6–8 条社区动态（标题 / 作者 / 点赞热度 /
+   6 位 A 股代码 chip），详情是同一份数据的完整列表；整卡点击进详情，代码 chip 进
+   东财标的详情。上游仍是 `/api/moments/feed?feed_type=latest`，60s 轮询/缓存。
 
-首页本身不认识 Viben：它只提供头像、账号面板外壳与 tab 条。本插件不需要核心为它加
-任何能力面。
+首页本身不认识 Viben：它只提供头像、账号面板外壳、tab 条与卡片席位。本插件不需要核心
+为它加任何能力面。
 
 ## 装与配
 
@@ -42,6 +46,13 @@ pnpm --filter dsh-invest-provider-viben run check:all
 | `/dsh-invest-viben/logout` | POST | 清本地会话与缓存里的 bearer |
 | `/dsh-invest-viben/feed?feed=following / latest / recommended` | GET | 一条动态流（`latest` 就是首页的「发现」）；60s 内直接回本地缓存 |
 | `/dsh-invest-viben/hot` | GET | 排名快照 `published_page`；没有快照时退回 `/api/search/hot`；同样有缓存 |
+
+首页的「今天炒什么」卡**不走**上面这些 HTTP 路由：它由 host 半直接注册成核心的
+`viben:today` dataset（`ctx.invest.provideDatasets`），复用同一个 feed 客户端读
+`/api/moments/feed?feed_type=latest`；载荷是
+`{ rows: [{ id, title, summary?, tickers?, author?, heat?, createdAt?, href? }] }`
+（`title` 是正文首行、`summary` 是其余行、`tickers` 是话题里的 6 位 A 股代码、
+`heat` 是点赞数）。429 折 `rate-limited`，空流是 `{ rows: [] }`。
 
 旧的 `POST /login` 与 `POST /register` 仍保留给 host 级调用/测试，但浏览器面板已经不再用邮箱密码。
 

@@ -11,8 +11,12 @@
  * @module dsh-invest-provider-viben/client
  */
 
-import { createElement, type ReactElement } from 'react';
+import { createElement, type ComponentType, type ReactElement } from 'react';
 import type {
+  HomeCardDetailProps,
+  HomeCardDetailsSlotName,
+  HomeCardProps,
+  HomeCardsSlotName,
   HomeTabsSlotName,
   InvestHomeAccountProtocol,
   InvestHomeRegistry,
@@ -20,11 +24,13 @@ import type {
 } from 'dsh-invest-home/client/service';
 import { createVibenAccount } from './account.tsx';
 import { createVibenApi } from './api.ts';
+import { TodayCard, TodayDetail } from './cards/today.tsx';
 import { makeFeedPanel } from './feed-panel.tsx';
 import { makeHotPanel } from './hot-panel.tsx';
 import { createLocaleSource, DICT_EN, DICT_ZH, translateWith, type LocaleSource } from './i18n.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, SlotsLike } from './types.ts';
+import { TODAY_DATASET } from '../shared/datasets.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from '../shared/descriptor.ts';
 
 /** Cordis 插件名。 */
@@ -40,6 +46,12 @@ export const inject = ['slots'];
  * (那会把首页的整份浏览器半打进本产物)。名字对不上时 typecheck 会红。
  */
 const HOME_TABS_SLOT: HomeTabsSlotName = 'dsh-invest-home.tabs';
+
+/** 卡片组件席位;类型来自首页的公开契约,值仍只写一次。 */
+const HOME_CARDS_SLOT: HomeCardsSlotName = 'dsh-invest-home.cards';
+
+/** 卡片详情组件席位(与卡片同 id 对齐)。 */
+const HOME_CARD_DETAILS_SLOT: HomeCardDetailsSlotName = 'dsh-invest-home.card-details';
 
 /** 已经挂过本插件的宿主(同一页的第二次挂载不再重复注册 tab)。 */
 const mountedHosts = new WeakSet<object>();
@@ -67,6 +79,112 @@ function investHomeOf(value: unknown): InvestHomeRegistry | undefined {
   if (typeof face['account'] !== 'function') return undefined;
   if (typeof face['subscribe'] !== 'function') return undefined;
   return value as InvestHomeRegistry;
+}
+
+/** 一个组件注册项。 */
+interface ComponentSpec<P> {
+  readonly id: string;
+  readonly Component: ComponentType<P>;
+}
+
+/**
+ * 首页卡片与详情(按同一个 id 对齐)。
+ *
+ * id 取自 `../shared/datasets.ts`:host 用同一个常量注册 dataset 与卡片元数据,
+ * 三处写错一个字的表现是「装了但卡片一直显示组件未加载」。
+ */
+const CARDS: readonly ComponentSpec<HomeCardProps>[] = [
+  { id: TODAY_DATASET, Component: TodayCard },
+];
+
+/** 卡片详情,与 {@link CARDS} 同 id。 */
+const DETAILS: readonly ComponentSpec<HomeCardDetailProps>[] = [
+  { id: TODAY_DATASET, Component: TodayDetail },
+];
+
+/**
+ * 账本里是否已经坐着这个 id。
+ *
+ * 跨两次挂载时 runner 会给每次注册分配新的 priority,席位自带的同 id 去重不会触发;
+ * 只有读原始账本才能挡住「同一张卡画两遍」。失败开放:探测不到就照常注册。
+ * @param slots - 席位面。
+ * @param name - 席位名。
+ * @param id - 条目 id。
+ * @returns 已在账本里时为 true。
+ */
+function isSeated(slots: SlotsLike, name: string, id: string): boolean {
+  let entries: unknown;
+  try {
+    entries = slots.entries?.(name);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(entries)) return false;
+  for (const entry of entries) {
+    const options = asRecord(asRecord(entry)?.['options']);
+    if (options?.['id'] === id || options?.['key'] === id) return true;
+  }
+  return false;
+}
+
+/**
+ * 逐项注册;单项失败不影响其余项,返回撤销全部成功项的 disposer。
+ * @param slots - 席位面。
+ * @param slot - 席位名。
+ * @param specs - 组件注册项。
+ * @param warn - 诊断出口。
+ * @returns 撤销函数。
+ */
+function registerAll<P>(
+  slots: SlotsLike,
+  slot: string,
+  specs: readonly ComponentSpec<P>[],
+  warn: (message: string) => void,
+): () => void {
+  const disposers: Array<() => void> = [];
+  for (const spec of specs) {
+    if (isSeated(slots, slot, spec.id)) continue;
+    try {
+      disposers.push(slots.register({ name: slot, id: spec.id }, spec.Component));
+    } catch (error) {
+      warn(`${slot} 席位里 '${spec.id}' 注册失败:${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return () => {
+    for (const dispose of [...disposers].reverse()) {
+      try {
+        dispose();
+      } catch {
+        // 宿主可能已经先清理了;清理链不能因此中断。
+      }
+    }
+  };
+}
+
+/**
+ * 把一段注册挂进 effect 生命周期;`slots.inject` 在席位声明之后才跑。
+ * @param ctx - 浏览器 context。
+ * @param slots - 席位面。
+ * @param slot - 席位名。
+ * @param specs - 组件注册项。
+ * @param label - effect 的诊断名。
+ * @param warn - 诊断出口。
+ */
+function injectSlot<P>(
+  ctx: ClientCtx,
+  slots: SlotsLike,
+  slot: string,
+  specs: readonly ComponentSpec<P>[],
+  label: string,
+  warn: (message: string) => void,
+): void {
+  ctx.effect(() => {
+    try {
+      return slots.inject(slot, () => registerAll(slots, slot, specs, warn));
+    } catch {
+      return () => {};
+    }
+  }, label);
 }
 
 /** 四个 tab 的静态描述。 */
@@ -207,6 +325,13 @@ export function apply(ctx: ClientCtx): void {
       }
     };
   }), 'dsh-invest-provider-viben: home tabs');
+
+  /*
+   * 卡片与详情。和 tab 一样走 `slots.inject`:首页声明席位之后才注册,首页卸载时跟着撤。
+   * 两个席位分开注册 —— 详情组件缺席时卡片仍能画,只是点不开详情。
+   */
+  injectSlot(ctx, slots, HOME_CARDS_SLOT, CARDS, 'dsh-invest-provider-viben: cards', warn);
+  injectSlot(ctx, slots, HOME_CARD_DETAILS_SLOT, DETAILS, 'dsh-invest-provider-viben: card-details', warn);
 
   /*
    * 预取相邻 tab:发现是默认页,推荐/热榜是左右滑一下就到的地方。先让 host 的

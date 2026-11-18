@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Viben",
-    "description": "把 Viben 社区接进投资首页:邮箱登录、关注 / 发现 / 推荐 / 热榜四个 tab。"
+    "description": "把 Viben 社区接进投资首页:浏览器 OAuth 登录、关注 / 发现 / 推荐 / 热榜四个 tab,以及「今天炒什么」社区动态卡。"
   }
 }

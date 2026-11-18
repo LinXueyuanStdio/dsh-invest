@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-viben",
-  "description": "DSH 应用插件:把 Viben 社区的登录协议与关注/发现/推荐/热榜注入 dsh-invest 首页 | DSH application plugin: injects Viben sign-in and Following / Discover / For you / Trending tabs into the dsh-invest home page.",
+  "description": "DSH 应用插件:把 Viben 社区的登录协议、关注/发现/推荐/热榜与「今天炒什么」卡注入 dsh-invest 首页 | DSH application plugin: injects Viben sign-in, Following / Discover / For you / Trending tabs and the What’s hot today card into the dsh-invest home page.",
   "version": "0.1.0",
   "type": "module",
   "license": "MIT",

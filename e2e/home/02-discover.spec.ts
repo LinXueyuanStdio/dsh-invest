@@ -5,8 +5,8 @@
  * **形状、顺序与可读文案**上,不绑定某一刻的行情数字。
  *
  * 四条轨迹:
- *  1. 进入发现页 → 7 张东财真卡取到数据、3 个非真卡位置各说自己缺什么 → masonry
- *     容器与末尾「自定义首页」→ 点开卡片详情 → Esc 返回;
+ *  1. 进入发现页 → 8 张真卡(7 张东财 + 今天炒什么)取到数据、2 个非真卡位置各说
+ *     自己缺什么 → masonry 容器与末尾「自定义首页」→ 点开卡片详情 → Esc 返回;
  *  2. 自定义首页:关掉一张卡、把热门股票下移 → 保存 → 网格立刻变 → 刷新后仍是新布局
  *     → 恢复默认(把工作区还给下一条故事);
  *  3. 数据中心(静态入口):卡片没有 dataset,四个入口与整卡标题都落到行情页;
@@ -22,8 +22,12 @@ import { expect, test, type Locator, type Page, type TestInfo } from '@playwrigh
 import { dismissStartupGates } from '../charts/helpers.ts';
 import { openDiscover } from './helpers.ts';
 
-/** 七张已随本版发布的东财卡片(最后一张是没有 dataset 的静态入口)。 */
+/**
+ * 八张已随本版发布真数据的卡片:今天炒什么(Viben)+ 七张东财(最后一张是没有
+ * dataset 的静态入口)。顺序按默认布局。
+ */
 const REAL = [
+  'viben:today',
   'eastmoney:hot-stocks',
   'eastmoney:hot-sectors',
   'eastmoney:limit-up',
@@ -32,12 +36,22 @@ const REAL = [
   'eastmoney:ma',
   'eastmoney:data-center',
 ] as const;
-/** 目录里有、但这版没有数据源的 3 个位置。 */
+/** 目录里有、但这版没有数据源的 2 个位置。 */
 const PLACEHOLDERS = [
-  'viben:today',
   'tencent:turnover',
   'tencent:global',
 ] as const;
+
+/**
+ * 每张真卡 body 根上的「客户端组件已挂载」标记。
+ *
+ * 各 provider 的标记前缀不同(东财统一 `data-eastmoney-card`,Viben 是
+ * `data-viben-card`),所以按 id 取;缺省是东财的那条。
+ */
+const CARD_MARKERS: Record<string, string> = {
+  'viben:today': '[data-viben-card="today"]',
+};
+const DEFAULT_CARD_MARKER = '[data-eastmoney-card]';
 
 /** 数据中心卡打开的一级页(`dsh-invest-market` 注册的 nav id)。 */
 const DATA_CENTER_PAGE = 'market';
@@ -118,10 +132,10 @@ test.describe('US-2 首页发现卡片', () => {
     expect(await root.locator('.dsh-invest-home-discover-cards > :last-child')
       .evaluate((element) => element.className)).toContain('dsh-invest-home-discover-customize');
 
-    // ── 7 张真卡:外框可用、客户端组件真的挂上、至少一张取到数据 ──────
+    // ── 8 张真卡:外框可用、客户端组件真的挂上、至少一张取到数据 ──────
     /*
      * 东财三个 `clist` 榜单(热门股票/热门板块/暗盘资金)在某些网络里会被上游拒绝,
-     * 而涨停池(`push2ex`)、财经日历(华尔街见闻)与并购重组(东财数据中心报表)仍可用;所以七张卡
+     * 而涨停池(`push2ex`)、财经日历(华尔街见闻)与并购重组(东财数据中心报表)仍可用;所以八张卡
      * 都断言「组件挂上了」,但只要求**至少一张**
      * 真的画出数据列 —— 具体哪一张由上游决定,故事不该绑死某一个端点。
      */
@@ -129,13 +143,48 @@ test.describe('US-2 首页发现卡片', () => {
       const card = slot(page, id).locator('.dsh-invest-home-card');
       await expect(card).toHaveAttribute('data-available', 'true');
       await expect(card.locator('.dsh-invest-home-card-title')).toBeVisible();
-      await expect(slot(page, id).locator('[data-eastmoney-card]')).toBeVisible({ timeout: 15_000 });
+      await expect(slot(page, id).locator(CARD_MARKERS[id] ?? DEFAULT_CARD_MARKER))
+        .toBeVisible({ timeout: 15_000 });
     }
     await expect.poll(async () => page.locator('.dsh-invest-home-masonry-item[data-card-state="ready"]').count(), {
       timeout: 60_000,
     }).toBeGreaterThan(0);
+    /*
+     * 第一张 ready 卡现在通常是「今天炒什么」(默认布局的第 1 位,上游是本地 mock),
+     * 所以词表里既有东财榜单的列名,也有社区动态的热度;这样无论哪张先就绪都能判。
+     */
     await expect(page.locator('.dsh-invest-home-masonry-item[data-card-state="ready"]').first())
-      .toContainText(/涨跌幅|Change|首封|First seal|涨停数|Limits|重要度|High|Medium|Low|实际|Previous|Forecast|进展|Progress/);
+      .toContainText(/赞|likes|涨跌幅|Change|首封|First seal|涨停数|Limits|重要度|High|Medium|Low|实际|Previous|Forecast|进展|Progress/);
+
+    /*
+     * ── 今天炒什么:上游是本地 mock Viben(固定演示数据)────────────────
+     * 它是唯一一条不依赖公网的「真卡」:卡片必须在**这一页**取到行,断言可以绑到
+     * 演示文案上。mock 的 `latest` 流有 6 条,卡片最多画 8 条 —— 6 条都该在。
+     */
+    const today = slot(page, 'viben:today');
+    await expect(today).toHaveAttribute('data-card-state', 'ready', { timeout: 30_000 });
+    await expect(today.locator('[data-viben-card="today"]')).toBeVisible();
+    await expect.poll(async () => today.locator('[data-viben-index]').count(), { timeout: 30_000 })
+      .toBe(6);
+    await expect(today).toContainText(/今天只做了一笔 BTC 的日内/);
+    await expect(today).toContainText(/兮尘/);
+    await today.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await shot(page, testInfo, 'us2-viben-today');
+
+    /*
+     * 详情是同一份数据的**完整列表**(卡片只画前 8 条,这里 6 条都在),并多出
+     * 「打开原文」。点标题进栈、Esc 回网格 —— 与东财卡同一个详情栈语义。
+     */
+    await today.locator('.dsh-invest-home-card-title').click();
+    const todayDetail = root.locator('.dsh-invest-home-detail[data-card-id="viben:today"]');
+    await expect(todayDetail).toBeVisible({ timeout: 15_000 });
+    await expect(todayDetail.locator('[data-viben-detail="today"]')).toBeVisible();
+    await expect(todayDetail.locator('[data-viben-index]')).toHaveCount(6);
+    await expect(todayDetail).toContainText(/打开原文|Open original/);
+    await shot(page, testInfo, 'us2-viben-detail');
+    await page.keyboard.press('Escape');
+    await expect(todayDetail).toBeHidden({ timeout: 15_000 });
 
     // ── 财经日历:可直接进截图的用户可见证据 ──────────────────────────
     /*
@@ -178,7 +227,7 @@ test.describe('US-2 首页发现卡片', () => {
     await page.keyboard.press('Escape');
     await expect(maDetail).toBeHidden({ timeout: 15_000 });
 
-    // ── 非真卡位置各说各的:3 个待安装 ──────────────────────────────
+    // ── 非真卡位置各说各的:2 个待安装 ──────────────────────────────
     for (const id of PLACEHOLDERS) {
       await expect(slot(page, id).locator('.dsh-invest-home-card-placeholder')).toContainText(/待安装数据源|Data source not installed/);
     }

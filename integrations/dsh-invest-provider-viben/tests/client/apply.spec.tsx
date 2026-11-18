@@ -116,8 +116,17 @@ describe('首页注入', () => {
     expect(host.defaultTab()).toBe('discover');
   });
 
-  it('注册 zh + en 字典', () => {
+  it('卡片与详情按 viben:today 注册到首页两个席位', () => {
     const host = makeHost();
+    apply(host.ctx as never);
+    expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.cards').map((entry) => entry.spec['id']))
+      .toEqual(['viben:today']);
+    expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.card-details').map((entry) => entry.spec['id']))
+      .toEqual(['viben:today']);
+    expect(host.registrations.every((entry) => typeof entry.component === 'function')).toBe(true);
+  });
+
+  it('注册 zh + en 字典', () => {    const host = makeHost();
     apply(host.ctx as never);
     const registered = host.locales.find((entry) => entry.namespace === 'dsh-invest-provider-viben');
     expect(registered?.dicts['zh']?.['tab.following']).toBe('关注');

@@ -235,8 +235,8 @@ stock.research / stock.news
 | 腾讯能取恒生/纳指/道指/布伦特/纽约金，取不到 KOSPI/日经 | 2026-11-18 实测 `qt.gtimg.cn`，KOSPI/日经返回 `pv_none_match` | **实测** |
 | 新浪能取全部 7 个全球资产 | 2026-11-18 实测 `hq.sinajs.cn` | **实测** |
 | 新浪 `hq.sinajs.cn` / `newSinaHy.php` 是 GBK | 2026-11-18 实测 UTF-8 解码后中文名乱码 | **实测** |
-| 东财 `dataset` 已落地 3 张 | 读 `integrations/dsh-invest-provider-eastmoney/src/host/datasets.ts` | **代码** |
-| 首页 10 张卡只实现 3 张 | 读 `packages/dsh-invest-home/src/shared/catalog.ts` + 东财 datasets | **代码** |
+| 东财 `dataset` 已落地 12 张（`eastmoneyDatasetProviders()` 的返回数组） | 读 `integrations/dsh-invest-provider-eastmoney/src/host/datasets.ts` | **代码** |
+| 首页 10 张卡已实现 8 张（东财 7 + Viben 1），2 张仍是占位 | 读 `packages/dsh-invest-home/src/shared/catalog.ts` + 东财/Viben 的 datasets 与卡片注册 | **代码** |
 | 动作结果 4000 字符截断 | 读 `packages/dsh-invest/src/host/actions/tool.ts` | **代码** |
 | 自选报价每只 2 次上游 | 读 `packages/dsh-invest/src/host/watchlist/feed-quotes.ts` | **代码** |
 
@@ -246,6 +246,21 @@ stock.research / stock.news
 ---
 
 ## 10 · 落地记录
+
+**2026-11-19 · `viben:today`（首页「今天炒什么」）**
+
+- dataset 在 [`integrations/dsh-invest-provider-viben`](../../integrations/dsh-invest-provider-viben) 的
+  `src/host/datasets.ts`：复用包内已有的 feed 客户端读
+  `api/moments/feed?feed_type=latest`，没有新增网络源；60s 轮询/缓存。
+- 载荷 `{ rows: [{ id, title, summary?, tickers?, author?, heat?, createdAt?, href? }] }`：
+  `title` 是正文第一行（Viben 的动态没有独立标题，没有正文时退到附件标题），
+  `summary` 是其余行，`tickers` 只收话题标签里的 6 位 A 股代码，`heat` 是点赞数（0 不出现）。
+- 429 折 `rate-limited`、空流是 `{ rows: [] }`、5xx/网络层折 `upstream-error`；
+  `limit` 夹 1–100（缺省 20），单页请求按上游上限夹到 50。
+- 卡片与详情在同一个包的浏览器半（`src/client/cards/today.tsx`）：最多 8 行，代码 chip
+  调 `openInstrument('eastmoney:<code>')`，整卡开详情；宿主元数据经 `ctx.investHomeCards`。
+- 这是首页第 1 张（目录顺序）真卡，全在 Viben 包里；`tencent:turnover` / `tencent:global`
+  仍是占位。
 
 **2026-11-18 · `sina:global`**
 
