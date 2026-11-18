@@ -33,6 +33,10 @@ export const EASTMONEY_CSS = `
   container-type: inline-size;
 }
 
+.dsh-invest-eastmoney-detail {
+  container-type: inline-size;
+}
+
 .dsh-invest-eastmoney-caption {
   margin: 0 0 6px;
   color: var(--eastmoney-muted);
@@ -208,6 +212,12 @@ export const EASTMONEY_CSS = `
   min-width: 0;
 }
 
+.dsh-invest-eastmoney-calendar-source {
+  margin: 6px 0 0;
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+}
+
 .dsh-invest-eastmoney-calendar-table-head,
 .dsh-invest-eastmoney-calendar-table-row {
   display: grid;
@@ -320,6 +330,22 @@ export const EASTMONEY_CSS = `
 @media (hover: hover) {
   .dsh-invest-eastmoney-retry:hover {
     background: var(--eastmoney-hover);
+  }
+}
+
+/*
+ * 详情在 390px 的手机上放不下 8 列：不压字号，改成整表横向滚动（列宽按可读值保底）。
+ * 用详情的容器宽度判断，而不是视口 —— 详情在桌面侧栏里也可能很窄。
+ */
+@container (max-width: 420px) {
+  .dsh-invest-eastmoney-calendar-table {
+    overflow-x: auto;
+  }
+
+  .dsh-invest-eastmoney-calendar-table-head,
+  .dsh-invest-eastmoney-calendar-table-row {
+    grid-template-columns: 5.2em 2.8em minmax(9em, 1fr) 3.4em 4em 3.4em 3.4em 3.4em;
+    min-width: 34em;
   }
 }
 

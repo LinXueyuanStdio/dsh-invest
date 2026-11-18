@@ -4,7 +4,7 @@
  * 三个面，全部**动态注入**（缺一个只少一项能力，不让插件 pending）：
  *  · `ctx.invest.provideVenues` —— 公开 K 线 venue（图表 / 自选 / 标的目录）与它的
  *    详情切面（A 股个股新闻/F10、场内 ETF 基金资料/盘口）；
- *  · `ctx.invest.provideDatasets` —— 发现页卡片要的五张横截面榜单；
+ *  · `ctx.invest.provideDatasets` —— 发现页卡片要的五张横截面榜单（财经日历数据来源华尔街见闻）；
  *  · `ctx.investHomeCards.register` —— 这五张卡的宿主元数据（名字/跨度/目标）。
  *
  * 本模块**不** value-import 核心，也不被核心 import —— 两侧只共享类型契约。

@@ -51,12 +51,13 @@ export const DICT_ZH = {
   'calendar.high': '高',
   'calendar.medium': '中',
   'calendar.low': '低',
+  'calendar.source': '数据来源：华尔街见闻',
 
   'detail.stocks': '全部热门股票',
   'detail.sectors': '全部热门板块',
   'detail.limitUp': '全部涨停',
   'detail.capitalFlow': '全部主力净流入',
-  'detail.calendar': '全部财经日历',
+  'detail.calendar': '近期财经日历',
 } as const;
 
 /** 一份字典必须覆盖的 key。 */

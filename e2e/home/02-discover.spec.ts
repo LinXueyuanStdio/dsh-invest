@@ -131,7 +131,21 @@ test.describe('US-2 首页发现卡片', () => {
       timeout: 60_000,
     }).toBeGreaterThan(0);
     await expect(page.locator('.dsh-invest-home-masonry-item[data-card-state="ready"]').first())
-      .toContainText(/涨跌幅|Change|首封|First seal|涨停数|Limits/);
+      .toContainText(/涨跌幅|Change|首封|First seal|涨停数|Limits|重要度|High|Medium|Low|实际|Previous|Forecast/);
+
+    // ── 财经日历:可直接进截图的用户可见证据 ──────────────────────────
+    /*
+     * 日历在上游可用时不是第一张 ready 卡,前面的截图看不到它。滚到它再截一张:
+     * 底部必须写清数据来源(华尔街见闻),值带单位(`13.5%`)。上游临时不可用时
+     * 卡片是 error,来源脚注不画 —— 那是数据面,不让故事在这里失败。
+     */
+    const calendar = slot(page, 'eastmoney:calendar');
+    await calendar.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(500);
+    await shot(page, testInfo, 'us2-calendar');
+    if (await calendar.getAttribute('data-card-state') === 'ready') {
+      await expect(calendar).toContainText(/数据来源：华尔街见闻|Source: Wallstreetcn/);
+    }
 
     // ── 非真卡位置各说各的:5 个待安装 ──────────────────────────────
     for (const id of PLACEHOLDERS) {
