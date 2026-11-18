@@ -276,6 +276,152 @@ export const HOME_CSS = `
   padding: 10px 14px 18px;
 }
 
+.dsh-invest-home-discover-cards {
+  box-sizing: border-box;
+  /* 横向留白已经由 tab 面板(.dsh-invest-home-panel)给过,这里只留纵向节奏。 */
+  padding: 2px 0 4px;
+}
+
+.dsh-invest-home-masonry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: 8px;
+  column-gap: 10px;
+  /*
+   * 网格项默认 stretch 到自己的网格区域高度;那样量到的就是「已经拉伸过」的
+   * 高度,跨度永远收敛到 1 行。start 让项保持内容高度,量到的才是卡片真正需要
+   * 的行数。
+   */
+  align-items: start;
+}
+
+.dsh-invest-home-masonry-item {
+  min-width: 0;
+  /* 卡片之间的纵向留白算进量到的高度里,否则跨度会少一行、卡片贴在一起。 */
+  padding-bottom: 12px;
+  grid-column: span 1;
+}
+
+@container (min-width: 520px) {
+  .dsh-invest-home-masonry {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dsh-invest-home-masonry-item[data-span='2'] {
+    grid-column: span 2;
+  }
+}
+
+.dsh-invest-home-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--home-border);
+  border-radius: 10px;
+  background: var(--home-layer);
+}
+
+.dsh-invest-home-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--home-border);
+}
+
+.dsh-invest-home-card-title {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--home-text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-card-title[type='button'] {
+  cursor: pointer;
+}
+
+.dsh-invest-home-card-title[type='button']:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.dsh-invest-home-card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 10px;
+}
+
+.dsh-invest-home-card-placeholder,
+.dsh-invest-home-card-missing {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px 2px 6px;
+}
+
+.dsh-invest-home-card-placeholder-title,
+.dsh-invest-home-card-missing-title {
+  color: var(--home-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dsh-invest-home-card-placeholder-hint,
+.dsh-invest-home-card-missing-hint {
+  color: var(--home-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-home-discover-empty {
+  margin: 4px 0 12px;
+  padding: 22px 16px;
+  border: 1px dashed var(--home-border-strong);
+  border-radius: 10px;
+  text-align: center;
+}
+
+.dsh-invest-home-discover-empty-title {
+  color: var(--home-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.dsh-invest-home-discover-empty-hint {
+  margin-top: 5px;
+  color: var(--home-text-soft);
+  font-size: 12px;
+}
+
+.dsh-invest-home-discover-customize {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px dashed var(--home-border-strong);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--home-text-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-home-discover-customize:hover {
+  color: var(--home-text);
+  background: var(--home-hover);
+}
+
 .dsh-invest-home-account-body {
   display: flex;
   flex-direction: column;

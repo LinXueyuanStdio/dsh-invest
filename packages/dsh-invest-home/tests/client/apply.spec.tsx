@@ -290,9 +290,9 @@ function layoutFrame(revision: number): unknown {
     ));
     // 真的 DiscoverShell,不是「数据面不可用」降级。
     expect(mounted.text()).not.toContain('数据面不可用');
-    // 默认发现面也已在账本里,首帧后渲染它而不是内部占位。
+    // 默认发现面也已在账本里,首帧后渲染真容器(空布局 → 全禁用空态)而不是内部占位。
     await flush(() => { layout.emit('dsh-invest-home:layout', layoutFrame(1)); });
-    expect(mounted.text()).toContain('默认卡片容器');
+    expect(mounted.text()).toContain('首页卡片都关掉了');
     expect(listener).toHaveBeenCalledTimes(1);
 
     mounted.unmount();

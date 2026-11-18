@@ -1,0 +1,439 @@
+/**
+ * 发现页 masonry 容器:10 个期望位置(3 张已装 / 7 个待安装)、末尾「自定义首页」、
+ * 全禁用空态、无 config 的默认布局、四类卡槽与五态数据。
+ *
+ * 断言的是渲染结果与订阅行为(哪些 dataset 被订阅、占位卡一次都不订阅),不碰
+ * provider 内部,也不伪造数据。
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement, type ComponentType, type ReactElement } from 'react';
+import type { InvestDataApi } from 'dsh-invest/client/service';
+import type {
+  HomeCardData,
+  HomeCardProps,
+  HomeCardSeed,
+  HomeCardTarget,
+  HomeCardView,
+} from '../../../src/shared/cards.ts';
+import { HOME_CARD_SEED } from '../../../src/shared/catalog.ts';
+import type { HomeLayoutSnapshot } from '../../../src/host/registry.ts';
+import {
+  DiscoverContainer,
+  type DiscoverContainerProps,
+} from '../../../src/client/discover/container.tsx';
+import { DICT_ZH } from '../../../src/client/i18nZh.ts';
+import { interpolate } from '../../../src/client/i18n.ts';
+import { flush, mount, type Mounted } from '../helpers/kit.ts';
+
+/** 三个真的装了客户端组件的东财卡(Task 20 的那三张)。 */
+const REGISTERED = ['eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up'] as const;
+
+/** 三个已装卡各自的可打开目标。 */
+const TARGETS: Readonly<Record<string, HomeCardTarget>> = {
+  'eastmoney:hot-stocks': { kind: 'instrument', instrumentId: 'eastmoney:600519' },
+  'eastmoney:hot-sectors': { kind: 'detail' },
+  'eastmoney:limit-up': { kind: 'page', pageId: 'limit-up' },
+  'eastmoney:data-center': { kind: 'page', pageId: 'data-center' },
+};
+
+interface FakeData {
+  readonly api: InvestDataApi;
+  readonly subscribe: ReturnType<typeof vi.fn>;
+  readonly refresh: ReturnType<typeof vi.fn>;
+  emit(dataset: string, event: { readonly data: unknown; readonly asOf: number; readonly stale?: true }): void;
+  emitError(dataset: string, error: unknown): void;
+}
+
+interface Handler {
+  readonly onData: (event: { readonly data: unknown; readonly asOf: number; readonly stale?: true }) => void;
+  readonly onError?: (error: unknown) => void;
+}
+
+/** 一份只有推送的数据面替身。 */
+function makeData(): FakeData {
+  const handlers = new Map<string, Set<Handler>>();
+  const subscribe = vi.fn((
+    dataset: string,
+    _params: unknown,
+    onData: Handler['onData'],
+    onError?: (error: unknown) => void,
+  ) => {
+    const entry: Handler = { onData, ...(onError === undefined ? {} : { onError }) };
+    const set = handlers.get(dataset) ?? new Set<Handler>();
+    handlers.set(dataset, set);
+    set.add(entry);
+    return () => { set.delete(entry); };
+  });
+  const refresh = vi.fn();
+  return {
+    api: {
+      subscribe: subscribe as unknown as InvestDataApi['subscribe'],
+      refresh: refresh as unknown as InvestDataApi['refresh'],
+      peek: vi.fn(),
+      status: () => 'live' as const,
+    },
+    subscribe,
+    refresh,
+    emit(dataset, event) {
+      for (const entry of [...(handlers.get(dataset) ?? [])]) entry.onData(event);
+    },
+    emitError(dataset, error) {
+      for (const entry of [...(handlers.get(dataset) ?? [])]) entry.onError?.(error);
+    },
+  };
+}
+
+/** 按 seed 拼一条 joined 视图。 */
+function viewOf(
+  seed: HomeCardSeed,
+  position: number,
+  options: {
+    readonly available: boolean;
+    readonly enabled: boolean;
+    readonly span: 1 | 2;
+    readonly target?: HomeCardTarget;
+  },
+): HomeCardView {
+  return {
+    id: seed.id,
+    name: seed.name,
+    description: seed.description,
+    defaultOrder: seed.defaultOrder,
+    defaultSpan: seed.defaultSpan,
+    ...(seed.dataset === undefined ? {} : { dataset: seed.dataset }),
+    provider: seed.provider,
+    available: options.available,
+    ...(options.available ? {} : { reason: 'no-provider' as const }),
+    ...(options.target === undefined ? {} : { target: options.target }),
+    enabled: options.enabled,
+    position,
+    span: options.span,
+  };
+}
+
+/** 一份 10 行的布局快照(默认全部启用)。 */
+function snapshotOf(options: {
+  readonly available?: ReadonlySet<string>;
+  readonly disabled?: ReadonlySet<string>;
+  readonly spans?: Readonly<Record<string, 1 | 2>>;
+  readonly extraRows?: readonly { readonly id: string }[];
+} = {}): HomeLayoutSnapshot {
+  const available = options.available ?? new Set<string>();
+  const disabled = options.disabled ?? new Set<string>();
+  const cards = HOME_CARD_SEED.map((seed) => ({
+    id: seed.id,
+    enabled: !disabled.has(seed.id),
+    span: options.spans?.[seed.id] ?? seed.defaultSpan,
+  }));
+  for (const row of options.extraRows ?? []) cards.push({ id: row.id, enabled: true, span: 1 });
+  const catalog = HOME_CARD_SEED.map((seed, position) => viewOf(seed, position, {
+    available: available.has(seed.id),
+    enabled: !disabled.has(seed.id),
+    span: options.spans?.[seed.id] ?? seed.defaultSpan,
+    ...(TARGETS[seed.id] === undefined ? {} : { target: TARGETS[seed.id] }),
+  }));
+  return { revision: 1, persisted: true, status: 'ready', cards, catalog };
+}
+
+/** 把一组 id 投影成组件账本。 */
+function componentsOf(
+  ids: readonly string[],
+  component: ComponentType<HomeCardProps>,
+): ReadonlyMap<string, ComponentType<HomeCardProps>> {
+  return new Map(ids.map((id) => [id, component]));
+}
+
+/** 让容器渲染五种状态的可断言文本(与卡片作者的字典 key 对齐)。 */
+function StateBody(props: HomeCardProps): ReactElement {
+  const data: HomeCardData = props.data;
+  switch (data.status) {
+    case 'static':
+      return createElement('span', { 'data-state': 'static' }, 'static');
+    case 'loading':
+      return createElement('span', { 'data-state': 'loading' }, DICT_ZH['card.loading']);
+    case 'empty':
+      return createElement('span', { 'data-state': 'empty' }, DICT_ZH['card.empty']);
+    case 'ready':
+      return createElement('span', { 'data-state': 'ready' },
+        `值:${JSON.stringify(data.value)}${data.stale === true ? `(${DICT_ZH['card.stale']})` : ''}`);
+    case 'error':
+      return createElement('div', null,
+        createElement('span', { 'data-state': 'error' },
+          interpolate(DICT_ZH['card.error'], { message: data.message })),
+        createElement('button', { type: 'button', 'data-retry': 'true', onClick: data.retry },
+          DICT_ZH['card.retry']));
+  }
+}
+
+let mounted: Mounted | undefined;
+
+beforeEach(() => {
+  mounted = undefined;
+});
+
+afterEach(() => {
+  mounted?.unmount();
+  mounted = undefined;
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** 基础 props。 */
+function propsOf(
+  data: InvestDataApi,
+  config: HomeLayoutSnapshot | undefined,
+  components: ReadonlyMap<string, ComponentType<HomeCardProps>>,
+): DiscoverContainerProps {
+  return {
+    active: true,
+    data,
+    config,
+    components,
+    locale: 'zh',
+    openCardDetail: vi.fn(() => true),
+    openInstrument: vi.fn(() => true),
+    openPage: vi.fn(() => true),
+  };
+}
+
+/** 在 act 里推进假时钟。 */
+async function advance(ms: number): Promise<void> {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+}
+
+/** 数一下文本完全等于给定串的元素(标题/占位文案都是叶子节点)。 */
+function countText(view: Mounted, text: string): number {
+  return view.queryAll('*').filter((node) => node.textContent === text).length;
+}
+
+/** 按名字找一个按钮。 */
+function buttonNamed(view: Mounted, name: string): HTMLButtonElement | undefined {
+  return view.queryAll('button').find((one) => one.textContent === name) as HTMLButtonElement | undefined;
+}
+
+describe('DiscoverContainer:布局', () => {
+  it('renders ten cards, seven installation placeholders and the customize tile', () => {
+    const data = makeData();
+    mounted = mount(createElement(DiscoverContainer, propsOf(
+      data.api,
+      snapshotOf({ available: new Set(REGISTERED) }),
+      componentsOf(REGISTERED, StateBody),
+    )));
+
+    expect(mounted.queryAll('article.dsh-invest-home-card')).toHaveLength(10);
+    expect(countText(mounted, '热门股票')).toBe(1);
+    expect(countText(mounted, DICT_ZH['card.placeholder.title'])).toBe(7);
+    expect(buttonNamed(mounted, DICT_ZH['cards.customize'])).toBeDefined();
+    expect(mounted.query('.dsh-invest-home-discover-cards')?.getAttribute('data-active')).toBe('true');
+    // 顺序来自 config.cards(seed 顺序),不是目录的排序。
+    expect(mounted.queryAll('.dsh-invest-home-masonry-item').map((slot) => slot.getAttribute('data-card-id')))
+      .toEqual(HOME_CARD_SEED.map((seed) => seed.id));
+  });
+
+  it('subscribes only the three real cards, after the mount debounce', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(DiscoverContainer, propsOf(
+      data.api,
+      snapshotOf({ available: new Set(REGISTERED) }),
+      componentsOf(REGISTERED, StateBody),
+    )));
+
+    expect(data.subscribe).not.toHaveBeenCalled();
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(3);
+    const ids = data.subscribe.mock.calls.map((call) => call[0] as string).sort();
+    expect(ids).toEqual([...REGISTERED].sort());
+    // 订阅面是五参数:最后一个 onStatus 不能丢。
+    expect(data.subscribe.mock.calls[0]).toHaveLength(5);
+  });
+
+  it('renders only enabled rows and skips ids the catalog no longer knows', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(DiscoverContainer, propsOf(
+      data.api,
+      snapshotOf({
+        available: new Set(REGISTERED),
+        disabled: new Set(['eastmoney:hot-stocks', 'viben:today']),
+        extraRows: [{ id: 'ghost:card' }],
+      }),
+      componentsOf(REGISTERED, StateBody),
+    )));
+
+    expect(mounted.queryAll('article.dsh-invest-home-card')).toHaveLength(8);
+    expect(countText(mounted, DICT_ZH['card.placeholder.title'])).toBe(6);
+    expect(mounted.query('[data-card-id="ghost:card"]')).toBeNull();
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders the all-hidden state with the customize tile and subscribes nothing', () => {
+    const data = makeData();
+    mounted = mount(createElement(DiscoverContainer, propsOf(
+      data.api,
+      snapshotOf({ disabled: new Set(HOME_CARD_SEED.map((seed) => seed.id)) }),
+      new Map(),
+    )));
+
+    expect(mounted.queryAll('article.dsh-invest-home-card')).toHaveLength(0);
+    expect(countText(mounted, DICT_ZH['cards.allHidden'])).toBe(1);
+    expect(buttonNamed(mounted, DICT_ZH['cards.customize'])).toBeDefined();
+    expect(data.subscribe).not.toHaveBeenCalled();
+  });
+
+  it('renders the seeded placeholder layout when no config is given', () => {
+    const data = makeData();
+    mounted = mount(createElement(DiscoverContainer, propsOf(data.api, undefined, new Map())));
+
+    expect(mounted.queryAll('article.dsh-invest-home-card')).toHaveLength(10);
+    expect(countText(mounted, DICT_ZH['card.placeholder.title'])).toBe(10);
+    expect(buttonNamed(mounted, DICT_ZH['cards.customize'])).toBeDefined();
+    expect(data.subscribe).not.toHaveBeenCalled();
+  });
+
+  it('marks each slot with its layout span and a measured 8px row span', () => {
+    const data = makeData();
+    mounted = mount(createElement(DiscoverContainer, propsOf(
+      data.api,
+      snapshotOf({ available: new Set(REGISTERED), spans: { 'eastmoney:hot-stocks': 2 } }),
+      componentsOf(REGISTERED, StateBody),
+    )));
+
+    const slots = mounted.queryAll('.dsh-invest-home-masonry-item');
+    expect(slots).toHaveLength(10);
+    const hot = mounted.query('.dsh-invest-home-masonry-item[data-card-id="eastmoney:hot-stocks"]');
+    const sector = mounted.query('.dsh-invest-home-masonry-item[data-card-id="eastmoney:hot-sectors"]');
+    expect(hot?.getAttribute('data-span')).toBe('2');
+    expect(sector?.getAttribute('data-span')).toBe('1');
+    expect(hot?.getAttribute('style')).toContain('grid-row-end');
+  });
+});
+
+describe('DiscoverContainer:卡片状态', () => {
+  it('maps the store to loading/ready/empty/error and retries in place', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(DiscoverContainer, propsOf(
+      data.api,
+      snapshotOf({ available: new Set(['eastmoney:hot-stocks']) }),
+      componentsOf(['eastmoney:hot-stocks'], StateBody),
+    )));
+
+    expect(mounted.text()).toContain(DICT_ZH['card.loading']);
+    await advance(300);
+    expect(data.subscribe).toHaveBeenCalledTimes(1);
+    expect(data.subscribe.mock.calls[0]?.[0]).toBe('eastmoney:hot-stocks');
+    expect(data.subscribe.mock.calls[0]?.[1]).toEqual({ limit: 20 });
+
+    await flush(() => { data.emit('eastmoney:hot-stocks', { data: { n: 1 }, asOf: 5 }); });
+    expect(mounted.text()).toContain('值:{"n":1}');
+    expect(mounted.query('.dsh-invest-home-masonry-item[data-card-state="ready"]')).not.toBeNull();
+
+    await flush(() => { data.emit('eastmoney:hot-stocks', { data: null, asOf: 6 }); });
+    expect(mounted.text()).toContain(DICT_ZH['card.empty']);
+    expect(mounted.query('.dsh-invest-home-masonry-item[data-card-state="empty"]')).not.toBeNull();
+
+    await flush(() => {
+      data.emitError('eastmoney:hot-stocks', { code: 'rate-limited', message: '限速', retryable: true });
+    });
+    expect(mounted.text()).toContain('限速');
+    expect(mounted.query('.dsh-invest-home-masonry-item[data-card-state="error"]')).not.toBeNull();
+    const retry = buttonNamed(mounted, DICT_ZH['card.retry']);
+    expect(retry).toBeDefined();
+
+    await flush(() => { retry?.click(); });
+    expect(data.refresh).toHaveBeenCalledWith('eastmoney:hot-stocks', { limit: 20 });
+    expect(mounted.text()).toContain(DICT_ZH['card.loading']);
+  });
+
+  it('passes static to cards that declare no dataset and never subscribes them', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(DiscoverContainer, propsOf(
+      data.api,
+      snapshotOf({ available: new Set(['eastmoney:data-center']) }),
+      componentsOf(['eastmoney:data-center'], StateBody),
+    )));
+
+    expect(mounted.text()).toContain('static');
+    expect(mounted.query('.dsh-invest-home-masonry-item[data-card-state="static"]')).not.toBeNull();
+    await advance(300);
+    expect(data.subscribe).not.toHaveBeenCalled();
+  });
+
+  it('renders a component-missing card without subscribing it', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(DiscoverContainer, propsOf(
+      data.api,
+      snapshotOf({ available: new Set(['eastmoney:hot-stocks']) }),
+      new Map(),
+    )));
+
+    expect(mounted.text()).toContain(DICT_ZH['card.componentMissing']);
+    await advance(300);
+    expect(data.subscribe).not.toHaveBeenCalled();
+  });
+});
+
+describe('DiscoverContainer:打开动作', () => {
+  it('opens instrument/detail/page targets and forwards the openers to card bodies', async () => {
+    const seen: HomeCardProps[] = [];
+    function RecordingBody(props: HomeCardProps): ReactElement {
+      seen.push(props);
+      return createElement('div', { 'data-card-body': props.id },
+        createElement('button', {
+          type: 'button',
+          'data-open-instrument': 'true',
+          onClick: () => { props.openInstrument('probe:instrument', 'stock'); },
+        }, 'open instrument'),
+        createElement('button', {
+          type: 'button',
+          'data-open-page': 'true',
+          onClick: () => { props.openPage('probe:page'); },
+        }, 'open page'));
+    }
+
+    const data = makeData();
+    const openInstrument = vi.fn(() => true);
+    const openPage = vi.fn(() => true);
+    const openCardDetail = vi.fn(() => true);
+    const onCustomize = vi.fn();
+    const available = [...REGISTERED, 'eastmoney:data-center'];
+    mounted = mount(createElement(DiscoverContainer, {
+      ...propsOf(data.api, snapshotOf({ available: new Set(available) }), componentsOf(available, RecordingBody)),
+      openInstrument,
+      openPage,
+      openCardDetail,
+      onCustomize,
+    }));
+
+    await flush(() => { buttonNamed(mounted!, '热门股票')?.click(); });
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', undefined);
+
+    await flush(() => { buttonNamed(mounted!, '热门板块')?.click(); });
+    expect(openCardDetail).toHaveBeenCalledWith('eastmoney:hot-sectors');
+
+    await flush(() => { buttonNamed(mounted!, '涨停聚焦')?.click(); });
+    expect(openPage).toHaveBeenCalledWith('limit-up');
+
+    const hot = mounted.query('[data-card-id="eastmoney:hot-stocks"]');
+    await flush(() => {
+      (hot?.querySelector('button[data-open-instrument]') as HTMLButtonElement | null)?.click();
+    });
+    expect(openInstrument).toHaveBeenCalledWith('probe:instrument', 'stock');
+
+    await flush(() => {
+      (hot?.querySelector('button[data-open-page]') as HTMLButtonElement | null)?.click();
+    });
+    expect(openPage).toHaveBeenCalledWith('probe:page');
+
+    await flush(() => { buttonNamed(mounted!, DICT_ZH['cards.customize'])?.click(); });
+    expect(onCustomize).toHaveBeenCalledTimes(1);
+
+    expect(seen.at(-1)?.active).toBe(true);
+    expect(seen.at(-1)?.locale).toBe('zh');
+  });
+});
