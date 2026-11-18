@@ -20,6 +20,7 @@
 import {
   createElement,
   useId,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
@@ -52,6 +53,8 @@ export interface CardFrameProps {
   onOpen(): void;
   /** 把手按下;拖拽实现由容器注入(Task 16)。 */
   onDragStart?(event: ReactPointerEvent<HTMLElement>): void;
+  /** 把手的键盘激活:回车/空格打开「自定义首页」(拖拽不要求键盘等价物)。 */
+  onHandleActivate?(): void;
   /** 卡片 body(经 createElement 的 children 参数传入,所以可选)。 */
   readonly children?: ReactNode;
   /** 标题语言;缺省中文(外框拿不到翻译函数,语言由容器给)。 */
@@ -82,7 +85,7 @@ function handleLabelOf(title: string, locale: string | undefined): string {
  * @returns 一张可点击、可拖动的卡片。
  */
 export function CardFrame(props: CardFrameProps): ReactElement {
-  const { card, openable, onOpen, onDragStart, children, locale } = props;
+  const { card, openable, onOpen, onDragStart, onHandleActivate, children, locale } = props;
   const titleId = useId();
   const title = titleOf(card, locale);
   const available = card.available;
@@ -135,6 +138,12 @@ export function CardFrame(props: CardFrameProps): ReactElement {
       'data-card-interactive': 'true',
       'aria-label': handleLabelOf(title, locale),
       onPointerDown: onDragStart,
+      onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+        // 只接管回车/空格;方向键留给滚动,点击仍归把手自己的拖拽。
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        onHandleActivate?.();
+      },
       style: {
         padding: 0,
         border: 'none',

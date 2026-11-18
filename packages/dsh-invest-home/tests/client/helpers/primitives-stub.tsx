@@ -6,8 +6,8 @@
  * simple-icons / mdast-util-* —— 在 pnpm 的 isolated linker 下 vitest 会在收集阶段
  * 就红(`Cannot find package 'clsx'`)。所以测试里只顶替模块名。
  *
- * 本文件只导出**首页真的 value-import 的那两个成员**(`Modal` / `Button`,与核心
- * `tests/client/helpers/primitives-stub.tsx` 同一份维护契约):少一个 → 测试红;
+ * 本文件只导出**首页真的 value-import 的那三个成员**(`Modal` / `Button` / `Switch`,
+ * 与核心 `tests/client/helpers/primitives-stub.tsx` 同一份维护契约):少一个 → 测试红;
  * 多一个 → 一份没人核对的假契约。
  *
  * @module dsh-invest-home/tests/client/helpers/primitives-stub
@@ -36,6 +36,30 @@ export const Button = forwardRef<HTMLButtonElement, {
     'data-size': size,
   }, icon === undefined || icon === null ? null : createElement('span', { 'aria-hidden': true }, icon), children);
 });
+
+/** 开关替身:role=switch 的 checkbox(jsdom 里可用 `.checked` 断言当前状态)。 */
+export function Switch({ checked, onChange, label, disabled, title, className }: {
+  readonly checked: boolean;
+  readonly onChange: (next: boolean) => void;
+  readonly label: string;
+  readonly disabled?: boolean;
+  readonly title?: string;
+  readonly className?: string;
+}): ReactNode {
+  return createElement('input', {
+    type: 'checkbox',
+    role: 'switch',
+    'aria-label': label,
+    'aria-checked': checked,
+    ...(title === undefined ? {} : { title }),
+    className,
+    checked,
+    disabled: disabled === true,
+    onChange: (event: { readonly target: { readonly checked: boolean } }) => {
+      onChange(event.target.checked);
+    },
+  });
+}
 
 /** 弹窗替身:portal、遮罩、Esc、关闭键与真身同形(只保留测试会断言的部分)。 */
 export function Modal({ open, onClose, title, closeLabel, children, className, footer }: {

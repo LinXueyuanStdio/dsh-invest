@@ -30,7 +30,7 @@ import {
 } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import type { HomeCardProps } from '../../shared/cards.ts';
-import type { HomeLayoutSnapshot } from '../../host/registry.ts';
+import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
 import { HOME_CARDS_SLOT, HOME_DISCOVER_SLOT } from '../constants.ts';
 import { asRecord } from '../services.ts';
 import { readComponents, readSurface, useSlotEntries, type HomeSurface } from '../slots.ts';
@@ -71,6 +71,10 @@ export interface DiscoverSurfaceProps {
   readonly config?: HomeLayoutSnapshot;
   /** 单卡组件账本,按卡 id 取(只有默认面收)。 */
   readonly components?: ReadonlyMap<string, ComponentType<HomeCardProps>>;
+  /** 布局写入口(只有默认面收):弹窗保存与拖拽排序共用同一条 PUT。 */
+  readonly onSaveLayout?: (patch: HomeLayoutPatch) => Promise<HomeLayoutSnapshot>;
+  /** 恢复默认(只有默认面收):`POST /reset`。 */
+  readonly onResetLayout?: (baseRevision?: number) => Promise<HomeLayoutSnapshot>;
 }
 
 /** 发现面外壳的 props(快照由内部 hook 取,不从外部注入)。 */
@@ -253,6 +257,8 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
       ...surfaceProps,
       config: layout.snapshot,
       components,
+      onSaveLayout: layout.save,
+      onResetLayout: layout.reset,
     })));
   }
 

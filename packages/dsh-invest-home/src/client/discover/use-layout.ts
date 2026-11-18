@@ -23,8 +23,11 @@ import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts
 /** 布局控制 dataset 的 id(宿主 `createLayoutDataset` 注册的那一条)。 */
 export const LAYOUT_DATASET_ID = 'dsh-invest-home:layout';
 
-/** 唯一的写入口(宿主 routes.ts 的 `PUT /layout`)。 */
+/** 排序/启停/跨度的写入口(宿主 routes.ts 的 `PUT /layout`)。 */
 export const LAYOUT_ROUTE = '/dsh-invest-home/layout';
+
+/** 恢复默认布局(宿主 routes.ts 的 `POST /reset`,与 `/layout/reset` 同一处理)。 */
+export const RESET_ROUTE = '/dsh-invest-home/reset';
 
 /** 发现面布局的三种数据态(与仓库其它展示面同一套取值)。 */
 export type HomeLayoutStatus = 'loading' | 'ready' | 'unavailable';
@@ -124,20 +127,21 @@ function saveErrorOf(status: number, payload: Record<string, unknown> | undefine
 }
 
 /**
- * 保存一次布局:一次 `PUT`,把宿主的 409/400/503 折成 {@link HomeLayoutError}。
- * @param patch - 要写的补丁(只有给出的字段进 wire)。
+ * 发一次布局写请求,把 409/400/503 折成 {@link HomeLayoutError}。
+ * @param method - `PUT`(改布局)或 `POST`(恢复默认)。
+ * @param url - 路由。
+ * @param body - 请求体(只有给出的字段进 wire)。
  * @returns 写成功后的快照。
  */
-export async function saveHomeLayout(patch: HomeLayoutPatch): Promise<HomeLayoutSnapshot> {
-  const body: Record<string, unknown> = {};
-  if (patch.baseRevision !== undefined) body['baseRevision'] = patch.baseRevision;
-  if (patch.order !== undefined) body['order'] = patch.order;
-  if (patch.cards !== undefined) body['cards'] = patch.cards;
-
+async function writeLayout(
+  method: 'PUT' | 'POST',
+  url: string,
+  body: Record<string, unknown>,
+): Promise<HomeLayoutSnapshot> {
   let response: Response;
   try {
-    response = await fetch(LAYOUT_ROUTE, {
-      method: 'PUT',
+    response = await fetch(url, {
+      method,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     });
@@ -153,6 +157,28 @@ export async function saveHomeLayout(patch: HomeLayoutPatch): Promise<HomeLayout
   return snapshot;
 }
 
+/**
+ * 保存一次布局:一次 `PUT`,把宿主的 409/400/503 折成 {@link HomeLayoutError}。
+ * @param patch - 要写的补丁(只有给出的字段进 wire)。
+ * @returns 写成功后的快照。
+ */
+export async function saveHomeLayout(patch: HomeLayoutPatch): Promise<HomeLayoutSnapshot> {
+  const body: Record<string, unknown> = {};
+  if (patch.baseRevision !== undefined) body['baseRevision'] = patch.baseRevision;
+  if (patch.order !== undefined) body['order'] = patch.order;
+  if (patch.cards !== undefined) body['cards'] = patch.cards;
+  return writeLayout('PUT', LAYOUT_ROUTE, body);
+}
+
+/**
+ * 恢复默认布局:一次 `POST /reset`(体内只有可选的 `baseRevision`)。
+ * @param baseRevision - 读到的 revision;给出时过期仍然是 `stale-revision`。
+ * @returns 写成功后的默认快照。
+ */
+export async function resetHomeLayout(baseRevision?: number): Promise<HomeLayoutSnapshot> {
+  return writeLayout('POST', RESET_ROUTE, baseRevision === undefined ? {} : { baseRevision });
+}
+
 /** 一份布局控制面:状态 + 订阅 + 写。 */
 export interface LayoutFeed {
   getState(): HomeLayoutState;
@@ -162,6 +188,7 @@ export interface LayoutFeed {
    */
   subscribe(listener: () => void): () => void;
   save(patch: HomeLayoutPatch): Promise<HomeLayoutSnapshot>;
+  reset(baseRevision?: number): Promise<HomeLayoutSnapshot>;
 }
 
 /** 两份状态是否同一个值(保留引用,`useState` 才不会每帧重画)。 */
@@ -258,12 +285,18 @@ export function createLayoutFeed(data: InvestDataApi): LayoutFeed {
       publish({ snapshot, status: snapshot.status });
       return snapshot;
     },
+    async reset(baseRevision) {
+      const snapshot = await resetHomeLayout(baseRevision);
+      publish({ snapshot, status: snapshot.status });
+      return snapshot;
+    },
   };
 }
 
 /** 发现面布局的读取面:快照 + 状态 + 写。 */
 export interface HomeLayoutController extends HomeLayoutState {
   save(patch: HomeLayoutPatch): Promise<HomeLayoutSnapshot>;
+  reset(baseRevision?: number): Promise<HomeLayoutSnapshot>;
 }
 
 /**
@@ -292,7 +325,7 @@ export function useHomeLayout(options: {
     });
   }, [feed, active]);
 
-  return { snapshot: state.snapshot, status: state.status, save: feed.save };
+  return { snapshot: state.snapshot, status: state.status, save: feed.save, reset: feed.reset };
 }
 
 /**
