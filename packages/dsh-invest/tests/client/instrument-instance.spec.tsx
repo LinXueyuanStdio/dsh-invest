@@ -47,6 +47,7 @@ function deps(id = 'detail:1', overrides: Partial<InstrumentDetailInstanceDeps> 
   const api = {
     depth: vi.fn(async () => ok(depth())),
     news: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no news', retryable: false })),
+    announcements: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no announcements', retryable: false })),
     profile: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no profile', retryable: false })),
   } satisfies DetailApi;
   const templates = createTemplateRegistry({ warn: () => { /* 静音 */ }, features: [] });

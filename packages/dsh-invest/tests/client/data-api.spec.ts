@@ -28,8 +28,8 @@ function eventOf(asOf: number): DatasetEvent {
 /**
  * 账本替身:四个面都记调用账,`peek` / `status` 的返回值可改。
  *
- * 类型写成 `DatasetStore` 的完整形状(多出来的 `setPageVisible` / `dispose` 也实现),
- * 这样「数据面只暴露四个方法」的断言才不是拿一个残缺对象凑出来的。
+ * 类型写成 `DatasetStore` 的完整形状(多出来的 `dispose` 也实现),这样「数据面
+ * 只暴露四个方法」的断言才不是拿一个残缺对象凑出来的。
  */
 function fakeStore() {
   const unsubscribe = vi.fn();
@@ -44,7 +44,6 @@ function fakeStore() {
     refresh: vi.fn((_dataset: string, _params: unknown): void => { /* 替身不打上游 */ }),
     peek: vi.fn((_dataset: string, _params: unknown): DatasetEvent | undefined => undefined),
     status: vi.fn((): StreamStatus => 'retrying'),
-    setPageVisible: vi.fn((_visible: boolean): void => { /* 数据面不暴露它 */ }),
     dispose: vi.fn(),
   } satisfies DatasetStore;
   return { store, unsubscribe };
@@ -62,7 +61,6 @@ describe('InvestDataApi', () => {
     expect(api.peek).toBeTypeOf('function');
     expect(api.status).toBeTypeOf('function');
     // store 自己的生命周期方法不借数据面漏出去。
-    expect('setPageVisible' in api).toBe(false);
     expect('dispose' in api).toBe(false);
   });
 

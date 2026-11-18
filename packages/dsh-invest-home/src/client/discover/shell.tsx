@@ -202,6 +202,18 @@ function layoutStatusText(layout: HomeLayoutState): string {
   return layout.status === 'unavailable' ? '布局同步不可用,显示占位' : '正在同步布局…';
 }
 
+/**
+ * 布局没有快照、但仍然 fail open 到 seed 默认布局时,画在卡片网格上方的状态条。
+ *
+ * 与占位那句不同:这里卡片是真的画出来了,说的是「这十张是默认布局」而不是
+ * 「只剩占位」。
+ */
+function layoutBannerText(layout: HomeLayoutState): string {
+  return layout.status === 'unavailable'
+    ? '布局同步不可用,显示默认布局'
+    : '正在同步布局,先显示默认布局';
+}
+
 /** 默认面的占位内容:首帧之前、布局失败、默认面自己抛错时都用它。 */
 function placeholderOf(layout: HomeLayoutState): ReactElement {
   return createElement('div', { className: 'dsh-invest-home-discover-placeholder' },
@@ -427,6 +439,29 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
       onSaveLayout: layout.save,
       onResetLayout: layout.reset,
     }));
+  } else if (surface !== undefined) {
+    /*
+     * 布局控制数据集还没有快照(首帧之前,或 WS 被代理拦掉/宿主的 control
+     * provider 不可用):fail open 到 seed 默认布局。容器自己会用 `HOME_CARD_SEED`
+     * 画出十个位置与末尾「自定义首页」,弹窗因为没有写入口而只读。
+     *
+     * 不给 `config` 是有意的:十张卡全部按「待安装数据源」画,这不是假数据 ——
+     * 它说的是「布局还没到」,而不是「你的布局长这样」。占位只留给「连默认面都
+     * 没有注册」这一种情况。
+     */
+    surfaceName = 'default';
+    surfaceNode = createElement('div', { className: 'dsh-invest-home-discover-fallback' },
+      createElement('div', {
+        className: 'dsh-invest-home-discover-notice',
+        role: 'status',
+      }, layoutBannerText(layout)),
+      createElement(SurfaceBoundary, {
+        key: 'default',
+        fallback: placeholderOf(layout),
+      }, createElement(surface.component, {
+        ...surfaceProps,
+        components,
+      })));
   } else {
     /*
      * 默认面要等首帧快照:没有布局行就无从渲染卡片。首帧之前/失败之后都给一个

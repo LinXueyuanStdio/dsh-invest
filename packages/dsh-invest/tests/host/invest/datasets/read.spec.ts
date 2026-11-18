@@ -34,6 +34,25 @@ it('single-flights concurrent reads and caches for 5s', async () => {
   expect(provider.read).toHaveBeenCalledTimes(2);
 });
 
+it('counts cache hits and misses for /health', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(1_000);
+  const provider = makeProvider();
+  const reader = createDatasetReader({ port });
+  expect(reader.stats()).toMatchObject({ cacheHits: 0, cacheMisses: 0 });
+
+  await reader.read(provider, {});
+  expect(reader.stats()).toMatchObject({ cacheHits: 0, cacheMisses: 1 });
+
+  // 5s TTL 内的第二次:命中正缓存,不打上游。
+  await reader.read(provider, {});
+  expect(reader.stats()).toMatchObject({ cacheHits: 1, cacheMisses: 1 });
+
+  vi.setSystemTime(6_001);
+  await reader.read(provider, {});
+  expect(reader.stats()).toMatchObject({ cacheHits: 1, cacheMisses: 2 });
+});
+
 it('bypasses cache for control datasets', async () => {
   const provider = makeProvider();
   // `control` 的字面量类型是 `true`；这里显式收窄，与契约一致。

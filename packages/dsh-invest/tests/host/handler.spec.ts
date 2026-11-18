@@ -227,6 +227,25 @@ describe('GET /health', () => {
     expect(body.executorFactories).toEqual(['paper']);
   });
 
+  test('/health 的 datasets 段是 spec §8.9 的扁平形状（含 reader 命中计数）', () => {
+    const shape = {
+      providers: 3,
+      control: 1,
+      topics: 2,
+      sinks: 4,
+      upstreams: 2,
+      retained: 2,
+      pollers: 1,
+      coalesced: 5,
+      dropped: 1,
+      cacheHits: 7,
+      cacheMisses: 3,
+      floorHolds: 2,
+    };
+    const custom = createInvestHandler(DEFAULT_PREFS, undefined, { datasets: () => shape });
+    expect(json(call(custom, { url: '/health' })).datasets).toEqual(shape);
+  });
+
   test('/health 的 lake 带上根与 readOnly（doctor 只靠这一条回答"为什么写被拒"）', async () => {
     // 只给 lakeFace、不给 lake 路由:doctor 读的是 health,不该为两个字段再去读
     // /lake/status —— 那等于给 CLI 开第二个能力面。

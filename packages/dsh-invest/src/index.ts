@@ -842,19 +842,23 @@ export interface InvestHandlerExtras {
    */
   datasetRoutes?: DatasetRouteDeps;
   /**
-   * `/health` 的 dataset 段：注册数、控制数据集数量与 hub 的账本。
+   * `/health` 的 dataset 段(spec §8.9):注册数、hub 的账本与 reader 的命中计数。
    *
    * 与 `datasetRoutes` 分开：诊断读数不需要读能力，没有读路径的部署也该能报计数。
    */
   datasets?: () => {
-    readonly count: number;
+    readonly providers: number;
     readonly control: number;
-    readonly hub: {
-      readonly topics: number;
-      readonly sinks: number;
-      readonly upstreams: number;
-      readonly retained: number;
-    };
+    readonly topics: number;
+    readonly sinks: number;
+    readonly upstreams: number;
+    readonly retained: number;
+    readonly pollers: number;
+    readonly coalesced: number;
+    readonly dropped: number;
+    readonly cacheHits: number;
+    readonly cacheMisses: number;
+    readonly floorHolds: number;
   };
   /** `/stream` 的浏览器连接数（Hub 之外的独立账本）。 */
   streamClients?: () => { readonly clients: number };
@@ -3738,16 +3742,21 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           investStats: () => investRuntime.stats(),
           datasets: () => {
             const infos = investRuntime.datasets();
-            const stats = datasetHub.stats();
+            const hub = datasetHub.stats();
+            const reader = datasetReader.stats();
             return {
-              count: infos.length,
+              providers: infos.length,
               control: infos.filter((one) => one.control).length,
-              hub: {
-                topics: stats.topics,
-                sinks: stats.sinks,
-                upstreams: stats.upstreams,
-                retained: stats.retained,
-              },
+              topics: hub.topics,
+              sinks: hub.sinks,
+              upstreams: hub.upstreams,
+              retained: hub.retained,
+              pollers: hub.pollers,
+              coalesced: hub.coalesced,
+              dropped: hub.dropped,
+              cacheHits: reader.cacheHits,
+              cacheMisses: reader.cacheMisses,
+              floorHolds: hub.floorHolds,
             };
           },
           detailProviders: () => detailRegistry.list(),

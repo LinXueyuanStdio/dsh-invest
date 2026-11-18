@@ -314,6 +314,32 @@ describe('搜索浮层', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
+  it('输入法组合期间的 Enter 不会打开第一条结果', async () => {
+    vi.useFakeTimers();
+    const first = result('1', 'A');
+    const onClose = vi.fn();
+    await renderOverlay(providerOf(async () => [first]), onClose);
+    await setQuery('mao');
+    await advance(SEARCH_DEBOUNCE_MS);
+    expect(options()).toHaveLength(1);
+
+    const input = combobox();
+    await flush(() => {
+      input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
+    });
+    expect(first.open).not.toHaveBeenCalled();
+
+    // keyCode 229 是部分浏览器/输入法在组合阶段只给的线索。
+    await flush(() => {
+      input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, keyCode: 229 }));
+    });
+    expect(first.open).not.toHaveBeenCalled();
+
+    // 组合结束后同一个键照常工作。
+    await press('Enter');
+    expect(first.open).toHaveBeenCalledTimes(1);
+  });
+
   it('warming 与「没有找到」是两种可断言的态,前者不是空结果', async () => {
     vi.useFakeTimers();
     await renderOverlay(providerOf(async () => {

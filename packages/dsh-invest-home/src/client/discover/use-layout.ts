@@ -252,17 +252,10 @@ export function createLayoutFeed(data: InvestDataApi): LayoutFeed {
     const cached = peekedSnapshot();
     if (cached !== undefined) publish({ snapshot: cached, status: cached.status });
     /*
-     * 页面连接还没 live 时不要停在「正在同步」:先给 unavailable(界面据此说
-     * 「布局不可用」),重连后的首帧会把它翻回 ready。这里读的是 store 里的同步
-     * 状态,不发请求。
+     * 「连接还没 live」不是一次失败:停在 loading 由界面说「正在同步布局」,只有
+     * 明确的订阅错误才翻成 unavailable。把两者混在一起,冷启动时会先闪一句
+     * 错误的「布局不可用」,再被首帧纠正。
      */
-    let live = false;
-    try {
-      live = data.status() === 'live';
-    } catch {
-      live = false;
-    }
-    if (!live) publish({ snapshot: state.snapshot, status: 'unavailable' });
   };
 
   const stop = (): void => {

@@ -29,8 +29,9 @@ function depthData(price = 100): DepthSnapshot {
 function fakeApi() {
   const depth = vi.fn<DetailApi['depth']>(async () => ok('depth', depthData()));
   const news = vi.fn<DetailApi['news']>(async () => ok('news', { items: [] } satisfies NewsFeed));
+  const announcements = vi.fn<DetailApi['announcements']>(async () => ok('announcements', { items: [] } satisfies NewsFeed));
   const profile = vi.fn<DetailApi['profile']>(async () => ok('profile', { title: 'T', sections: [] } satisfies ProfileDocument));
-  return { api: { depth, news, profile } satisfies DetailApi, depth, news, profile };
+  return { api: { depth, news, announcements, profile } satisfies DetailApi, depth, news, announcements, profile };
 }
 
 function fakeStream() {

@@ -33,7 +33,7 @@ function makeReader(): { reader: DatasetReader; read: ReadMock; invalidate: Mock
     reader: {
       read,
       invalidate,
-      stats: () => ({ entries: 0, bytes: 0, inFlight: 0, failures: 0 }),
+      stats: () => ({ entries: 0, bytes: 0, inFlight: 0, failures: 0, cacheHits: 0, cacheMisses: 0 }),
       dispose: () => {},
     },
   };
@@ -133,7 +133,7 @@ describe('DatasetHub', () => {
     const readers: DatasetReader = {
       read: ((one: DatasetProvider) => (one.id === 'x:slow' ? new Promise<never>(() => {}) : Promise.resolve({ ok: true, data: { id: one.id }, asOf: 1 }))) as DatasetReader['read'],
       invalidate: () => {},
-      stats: () => ({ entries: 0, bytes: 0, inFlight: 0, failures: 0 }),
+      stats: () => ({ entries: 0, bytes: 0, inFlight: 0, failures: 0, cacheHits: 0, cacheMisses: 0 }),
       dispose: () => {},
     };
     const hub = makeHub((id) => (id === 'x:slow' ? slow : fast), readers);
@@ -210,6 +210,9 @@ describe('DatasetHub', () => {
     emit[0]!({ n: 2 }); // 还在 12s 地板里：只留最新一份，到点再发
     emit[0]!({ n: 3 });
     expect(frames).toHaveLength(1);
+    // 诊断计数:hub 不跑轮询(pollers=0),两帧都被地板留在待发位上。
+    expect(hub.stats()).toMatchObject({ pollers: 0 });
+    expect(hub.stats().floorHolds).toBe(2);
     await vi.advanceTimersByTimeAsync(11_999);
     expect(frames).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
@@ -239,6 +242,7 @@ describe('DatasetHub', () => {
     const sub = await hub.subscribe('x:y', {}, undefined, sink);
     expect(frames).toHaveLength(1);
     expect(read).toHaveBeenCalledTimes(1);
+    expect(hub.stats().pollers).toBe(1);
 
     hub.refresh(sub.key);
     hub.refresh(sub.key); // 1s 去抖窗口内的第二次是用户手滑，不该多排一次

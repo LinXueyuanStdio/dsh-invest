@@ -333,6 +333,32 @@ describe('DiscoverShell:详情栈', () => {
     expect(document.activeElement).toBe(title);
   });
 
+  it('leaves Escape to a host modal that is open above the detail', async () => {
+    const data = makeData();
+    const card = cardOf({ target: { kind: 'detail' } });
+    mounted = mountShell(baseProps(data.api, slotsOf({
+      surface: surfaceOf(card, { active: [], opened: [] }),
+      details: [detailSeed(detailOf('热门股票详情'))],
+    })));
+    await emitLayout(data, snapshotOf(card));
+
+    const title = buttonNamed(mounted!, '热门股票');
+    await flush(() => { title?.click(); });
+    expect(mounted.text()).toContain('热门股票详情');
+
+    // 搜索/自定义首页这类宿主 Modal 打开时,一次 Esc 只能关那一层。
+    const modal = document.createElement('div');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    await pressEscape();
+    expect(mounted.text()).toContain('热门股票详情');
+    modal.remove();
+
+    // 模态层关掉后,Esc 重新归详情栈。
+    await pressEscape();
+    expect(mounted.text()).not.toContain('热门股票详情');
+  });
+
   it('picks the lowest-priority detail component for a card id', async () => {
     const data = makeData();
     const card = cardOf({ target: { kind: 'detail' } });
