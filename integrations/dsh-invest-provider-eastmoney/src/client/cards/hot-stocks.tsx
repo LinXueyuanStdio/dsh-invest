@@ -95,7 +95,7 @@ function StocksTable(props: {
           onClick={() => { props.openInstrument(`${SOURCE_ID}:${row.ticker}`, undefined); }}
         >
           <span className="dsh-invest-eastmoney-rank">{index + 1}</span>
-          <span className="dsh-invest-eastmoney-name">
+          <span className="dsh-invest-eastmoney-name" title={row.name}>
             {row.name}
             {detail ? null : <span className="dsh-invest-eastmoney-ticker">{row.ticker}</span>}
           </span>

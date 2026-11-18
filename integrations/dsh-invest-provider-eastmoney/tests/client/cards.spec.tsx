@@ -22,6 +22,7 @@ import { apply } from '../../src/client/index.tsx';
 import { HotSectorsCard, HotSectorsDetail } from '../../src/client/cards/hot-sectors.tsx';
 import { HotStocksCard, HotStocksDetail } from '../../src/client/cards/hot-stocks.tsx';
 import { LimitUpCard, LimitUpDetail } from '../../src/client/cards/limit-up.tsx';
+import { EASTMONEY_CSS } from '../../src/client/styles.ts';
 import type {
   HotSectorsPayload,
   HotStocksPayload,
@@ -73,14 +74,22 @@ function click(element: Element): void {
 }
 
 /**
- * 首页 CardFrame 的点击判据复现:原生控件与 `[data-card-interactive]` 让路,
- * 其余冒泡到外框 → 整卡打开。
+ * 首页 CardFrame 的交互让路判据。
+ *
+ * 值必须与 `packages/dsh-invest-home/src/client/discover/card-frame.tsx` 的
+ * `INTERACTIVE_SELECTOR` 一致;本包只能 `import type` 首页,拿不到那个值,所以这里抄
+ * 一份。首页改选择器时,这条用例与首页自己的 card-frame 用例会一起暴露分歧。
+ */
+const FRAME_INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [role="button"], [data-card-interactive]';
+
+/**
+ * 用同一条判据复现外框点击:原生控件与 `[data-card-interactive]` 让路,其余冒泡到
+ * 外框 → 整卡打开。
  */
 function FrameHarness(props: { readonly open: () => void; readonly children: ReactElement }): ReactElement {
   const onClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
     const target = event.target;
-    const selector = 'button, a, input, select, textarea, [role="button"], [data-card-interactive]';
-    if (target instanceof Element && target.closest(selector) !== null) return;
+    if (target instanceof Element && target.closest(FRAME_INTERACTIVE_SELECTOR) !== null) return;
     props.open();
   };
   return createElement('div', { onClick, 'data-frame': 'true' }, props.children);
@@ -402,6 +411,53 @@ describe('涨停聚焦详情', () => {
     const container = mount(createElement(LimitUpDetail, detailProps({ data: ready(LIMIT_UP), openInstrument })));
     click(container.querySelector('[data-limit-up-ticker="600519"]') as Element);
     expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', undefined);
+  });
+});
+
+/* ── 样式 ─────────────────────────────────────────────────────────── */
+
+describe('样式表', () => {
+  it('卡片与详情渲染出的每个 eastmoney 类都在样式表里有定义', () => {
+    const classNames = new Set<string>();
+    const collect = (element: ReactElement): void => {
+      const container = mount(element);
+      for (const node of container.querySelectorAll<HTMLElement>('[class]')) {
+        for (const name of node.classList) {
+          if (name.startsWith('dsh-invest-eastmoney-')) classNames.add(name);
+        }
+      }
+    };
+    collect(createElement(HotStocksCard, props({ data: ready(HOT_STOCKS) })));
+    collect(createElement(HotStocksCard, props({ data: ready(HOT_STOCKS, true) })));
+    collect(createElement(HotStocksCard, props({ data: { status: 'loading' } })));
+    collect(createElement(HotStocksCard, props({ data: { status: 'empty' } })));
+    collect(createElement(HotStocksCard, props({
+      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry: () => {} },
+    })));
+    collect(createElement(HotSectorsCard, props({ data: ready(HOT_SECTORS) })));
+    collect(createElement(LimitUpCard, props({ data: ready(LIMIT_UP) })));
+    collect(createElement(HotStocksDetail, detailProps({ data: ready(HOT_STOCKS) })));
+    collect(createElement(HotSectorsDetail, detailProps({ data: ready(HOT_SECTORS) })));
+    collect(createElement(LimitUpDetail, detailProps({ data: ready(LIMIT_UP) })));
+
+    expect(classNames.size).toBeGreaterThan(10);
+    const missing = [...classNames].filter((name) => !EASTMONEY_CSS.includes(`.${name}`));
+    expect(missing).toEqual([]);
+  });
+
+  it('每个顶层选择器都在 dsh-invest 命名空间里', () => {
+    // CSS 只有 @media / @container 两层嵌套块;按 `{` 切段,取每段里最后一个 `}`
+    // 之后的部分就是该规则的选择器。@ 开头的 at-rule 自身跳过。
+    const selectors = EASTMONEY_CSS.split('{')
+      .slice(0, -1)
+      .map((chunk) => chunk.slice(chunk.lastIndexOf('}') + 1).trim())
+      .filter((selector) => selector !== '' && !selector.startsWith('@'));
+    expect(selectors.length).toBeGreaterThan(10);
+    for (const selector of selectors) {
+      for (const one of selector.split(',')) {
+        expect(one.trim().startsWith('.dsh-invest-')).toBe(true);
+      }
+    }
   });
 });
 

@@ -104,9 +104,6 @@ export async function verifyArtifacts() {
     }
     if (!clientJs.includes(CLIENT_FOOTER.trim())) problems.push('lib/client.js 缺少收尾的 factory footer。');
     if (DEP_IMPORT.test(clientJs)) problems.push('lib/client.js 运行期 import 了核心/首页 —— 只允许 import type。');
-    for (const marker of CORE_MARKERS) {
-      if (clientJs.includes(marker)) problems.push(`lib/client.js 里出现了核心浏览器半标记「${marker}」`);
-    }
     for (const marker of CLIENT_MARKERS) {
       if (!clientJs.includes(marker)) problems.push(`lib/client.js 里没有稳定名字「${marker}」`);
     }
@@ -115,6 +112,14 @@ export async function verifyArtifacts() {
     }
     if (/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs)) {
       problems.push('lib/client.js 里出现了外部脚本/样式 URL(运行时零 CDN)。');
+    }
+  }
+
+  // 核心被打进来的证据要两半都查:host 半也只 import type,不该出现核心浏览器半的字符串。
+  for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs]]) {
+    if (text === undefined) continue;
+    for (const marker of CORE_MARKERS) {
+      if (text.includes(marker)) problems.push(`${file} 里出现了核心浏览器半标记「${marker}」`);
     }
   }
 

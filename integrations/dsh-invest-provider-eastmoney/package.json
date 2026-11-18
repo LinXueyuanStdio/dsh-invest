@@ -1,6 +1,6 @@
 {
   "name": "dsh-invest-provider-eastmoney",
-  "description": "DSH 插件:把东方财富的场内 ETF 目录、前复权 K 线、A 股个股新闻与 F10 注册进 dsh-invest | DSH plugin: registers Eastmoney ETF catalog/K-lines and A-share news/F10 into dsh-invest.",
+  "description": "DSH 插件:把东方财富的场内 ETF 目录、前复权 K 线、A 股新闻、F10 与首页发现页三张卡/详情注册进 dsh-invest | DSH plugin: registers Eastmoney ETF catalog/K-lines, A-share news/F10, and three home discovery cards with details into dsh-invest.",
   "version": "0.2.0",
   "type": "module",
   "license": "MIT",
@@ -68,7 +68,7 @@
     "test:watch": "vitest",
     "verify": "node scripts/verify.mjs",
     "check": "node --check lib/index.js && node --check lib/client.js",
-    "check:all": "pnpm run build && pnpm run typecheck && pnpm run verify && pnpm run test",
+    "check:all": "pnpm run build && pnpm run typecheck && pnpm run check && pnpm run verify && pnpm run test",
     "prepublishOnly": "pnpm run check:all"
   },
   "peerDependencies": {

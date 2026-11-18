@@ -1,11 +1,11 @@
 /**
  * 浏览器半入口:把三张东财卡片与三个详情注册到首页的席位。
  *
- * 卡片组件按 Task 19 注册的 id 对齐:`eastmoney:hot-stocks` / `hot-sectors` /
- * `limit-up`。首页的容器按同一个 id 从 `dsh-invest-home.cards` 取组件、从
- * `dsh-invest-home.card-details` 取详情 —— 两边各写一个字面量,写错一个字的表现是
- * 「装了但卡片一直显示组件未加载」,所以 id 只在这里与 `shared/datasets.ts` 各存一份
- * (后者是宿主侧注册用的,浏览器产物不 import 它)。
+ * 卡片组件按 Task 19 注册的 id 对齐(`HOT_STOCKS_DATASET` 等,直接取自
+ * `../shared/datasets.ts`)。首页的容器按同一个 id 从 `dsh-invest-home.cards` 取组件、
+ * 从 `dsh-invest-home.card-details` 取详情 —— 两边写错一个字的表现是「装了但卡片一直
+ * 显示组件未加载」,所以 id 只存一份。shared 模块是纯常量与类型,没有宿主依赖,
+ * 可以安全地进浏览器产物。
  *
  * 静态 `inject` 只有 `slots`(外壳核心服务);首页与核心都只 `import type`,运行期
  * 由宿主的外部模块提供 —— value-import 会把它们的浏览器半打进本产物,变成两份状态。
@@ -20,6 +20,11 @@ import type {
   HomeCardsSlotName,
   HomeCardProps,
 } from 'dsh-invest-home/client/service';
+import {
+  HOT_SECTORS_DATASET,
+  HOT_STOCKS_DATASET,
+  LIMIT_UP_DATASET,
+} from '../shared/datasets.ts';
 import { HotSectorsCard, HotSectorsDetail } from './cards/hot-sectors.tsx';
 import { HotStocksCard, HotStocksDetail } from './cards/hot-stocks.tsx';
 import { LimitUpCard, LimitUpDetail } from './cards/limit-up.tsx';
@@ -58,16 +63,16 @@ interface ComponentSpec<P> {
 
 /** 三张卡(顺序只影响注册顺序,显示顺序由首页布局决定)。 */
 const CARDS: readonly ComponentSpec<HomeCardProps>[] = [
-  { id: 'eastmoney:hot-stocks', Component: HotStocksCard },
-  { id: 'eastmoney:hot-sectors', Component: HotSectorsCard },
-  { id: 'eastmoney:limit-up', Component: LimitUpCard },
+  { id: HOT_STOCKS_DATASET, Component: HotStocksCard },
+  { id: HOT_SECTORS_DATASET, Component: HotSectorsCard },
+  { id: LIMIT_UP_DATASET, Component: LimitUpCard },
 ];
 
 /** 三个详情,与卡片同 id 对齐。 */
 const DETAILS: readonly ComponentSpec<HomeCardDetailProps>[] = [
-  { id: 'eastmoney:hot-stocks', Component: HotStocksDetail },
-  { id: 'eastmoney:hot-sectors', Component: HotSectorsDetail },
-  { id: 'eastmoney:limit-up', Component: LimitUpDetail },
+  { id: HOT_STOCKS_DATASET, Component: HotStocksDetail },
+  { id: HOT_SECTORS_DATASET, Component: HotSectorsDetail },
+  { id: LIMIT_UP_DATASET, Component: LimitUpDetail },
 ];
 
 /** 已经挂过本插件的席位面(同一页第二次挂载不再重复注册)。 */

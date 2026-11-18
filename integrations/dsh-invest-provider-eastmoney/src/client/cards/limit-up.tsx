@@ -102,7 +102,6 @@ function streakText(t: Translate, streak: number | undefined): string {
 /** 卡片里的一列(5 行)。 */
 function LimitUpTable(props: {
   readonly rows: readonly LimitUpRow[];
-  readonly locale?: string;
   readonly t: Translate;
   openInstrument(instrumentId: string, template?: string): void;
 }): ReactElement {
@@ -124,10 +123,10 @@ function LimitUpTable(props: {
           data-limit-up-ticker={row.ticker}
           onClick={() => { props.openInstrument(`${SOURCE_ID}:${row.ticker}`, undefined); }}
         >
-          <span className="dsh-invest-eastmoney-name">{row.name}</span>
+          <span className="dsh-invest-eastmoney-name" title={row.name}>{row.name}</span>
           <span className="dsh-invest-eastmoney-num">{streakText(t, row.streak)}</span>
           <span className="dsh-invest-eastmoney-num">{row.time ?? DASH}</span>
-          <span className="dsh-invest-eastmoney-reason">{row.reason ?? DASH}</span>
+          <span className="dsh-invest-eastmoney-reason" title={row.reason ?? DASH}>{row.reason ?? DASH}</span>
         </button>
       ))}
     </div>
@@ -137,7 +136,6 @@ function LimitUpTable(props: {
 /** 详情里的一列(完整池子)。 */
 function LimitUpDetailTable(props: {
   readonly rows: readonly LimitUpRow[];
-  readonly locale?: string;
   readonly t: Translate;
   openInstrument(instrumentId: string, template?: string): void;
 }): ReactElement {
@@ -162,13 +160,13 @@ function LimitUpDetailTable(props: {
           data-limit-up-ticker={row.ticker}
           onClick={() => { props.openInstrument(`${SOURCE_ID}:${row.ticker}`, undefined); }}
         >
-          <span className="dsh-invest-eastmoney-name">{row.name}</span>
+          <span className="dsh-invest-eastmoney-name" title={row.name}>{row.name}</span>
           <span className="dsh-invest-eastmoney-num">{row.ticker}</span>
           <span className="dsh-invest-eastmoney-num">{formatPrice(row.price)}</span>
           <span className={`dsh-invest-eastmoney-num ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
           <span className="dsh-invest-eastmoney-num">{streakText(t, row.streak)}</span>
           <span className="dsh-invest-eastmoney-num">{row.time ?? DASH}</span>
-          <span className="dsh-invest-eastmoney-reason">{row.reason ?? DASH}</span>
+          <span className="dsh-invest-eastmoney-reason" title={row.reason ?? DASH}>{row.reason ?? DASH}</span>
         </button>
       ))}
     </div>
@@ -192,7 +190,6 @@ export function LimitUpCard(props: HomeCardProps): ReactElement {
               {staleBlock(t, stale)}
               <LimitUpTable
                 rows={payload.rows.slice(0, CARD_ROWS)}
-                locale={props.locale}
                 t={t}
                 openInstrument={props.openInstrument}
               />
@@ -222,7 +219,6 @@ export function LimitUpDetail(props: HomeCardDetailProps): ReactElement {
               {staleBlock(t, stale)}
               <LimitUpDetailTable
                 rows={payload.rows.slice(0, DETAIL_ROWS)}
-                locale={props.locale}
                 t={t}
                 openInstrument={props.openInstrument}
               />
