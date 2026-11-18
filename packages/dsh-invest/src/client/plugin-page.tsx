@@ -11,8 +11,8 @@
  *     此刻真的能打开(有 `layout` 能力)—— 不画按下去没反应的按钮;
  *  2. **行页复用同一份表单**:`ProviderConfigEditor` 就是提供商配置页那一份,
  *     secret 留空不改、视图里永远没有 secret 值;
- *  3. **行页只给真有字段的源开**:今天只有 binance / ccxt / longbridge 注册了
- *     配置后端,其余源没有可配项,宿主不该给它们画齿轮。
+ *  3. **行页只给真有字段的源开**:今天注册了配置后端的是 binance / ccxt /
+ *     longbridge / fmp / coingecko,其余源没有可配项,宿主不该给它们画齿轮。
  *
  * @module dsh-invest/client/plugin-page
  */
@@ -23,6 +23,7 @@ import { RefreshCw, TrendingUp } from 'lucide-react';
 import { NAMESPACE, PANEL_ID } from './constants.ts';
 import { describeError } from '../shared/errors.ts';
 import type { ProviderConfigApi, ProviderConfigList } from './provider-config-api.ts';
+import type { ProviderConfigView } from '../shared/provider-config.ts';
 import { ProviderConfigEditor } from './components/provider-settings.tsx';
 import { currentInvestService } from './invest/current.ts';
 import type { InvestSettingsStore } from './settings.ts';
@@ -51,6 +52,8 @@ export const CONFIGURABLE_PROVIDERS = [
   'dsh-invest-provider-binance',
   'dsh-invest-provider-ccxt',
   'dsh-invest-provider-longbridge',
+  'dsh-invest-provider-fmp',
+  'dsh-invest-provider-coingecko',
 ] as const;
 
 /** `/health` 里这一页用得上的三项。 */
@@ -396,6 +399,7 @@ export function ProviderRowPage({ view, packageName, bindings }: { readonly view
       'data-provider': entry.id,
     },
     createElement('h4', { className: 'dsh-invest-provider-config-title' }, kit.text(entry.label)),
+    statusLine(entry, kit),
     createElement(ProviderConfigEditor, {
       view: entry,
       api,
@@ -403,6 +407,22 @@ export function ProviderRowPage({ view, packageName, bindings }: { readonly view
       testIdPrefix: `plugin-provider-${entry.id}`,
       ...(panels === undefined ? {} : { panels }),
     }))));
+}
+
+/** 一条 provider 配置的状态行:已配置(带掩码)或未配置(说明会从哪个环境变量读)。 */
+function statusLine(
+  entry: ProviderConfigView,
+  kit: { t: (key: string, params?: Record<string, string | number>) => string },
+): ReactElement {
+  const masked = Object.values(entry.secrets).find((secret) => secret.configured)?.masked;
+  const env = entry.fields.find((field) => field.kind === 'secret' && field.env !== undefined)?.env;
+  const text = entry.configured
+    ? masked === undefined ? kit.t('providerPage.configured') : kit.t('providerPage.configuredMasked', { masked })
+    : env === undefined ? kit.t('providerPage.notConfigured') : kit.t('providerPage.envFallback', { env });
+  return createElement('p', {
+    className: 'dsh-invest-provider-config-note',
+    'data-state': entry.configured ? 'configured' : 'missing',
+  }, text);
 }
 
 /** 一次安装需要的东西。 */

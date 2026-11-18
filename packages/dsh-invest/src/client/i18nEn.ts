@@ -1565,4 +1565,8 @@ export const DICT_EN = {
   'providerPage.empty': 'This source has nothing to configure.',
   'providerPage.readonly': 'This deployment does not accept writes.',
   'providerPage.count': '{count} configuration items',
+  'providerPage.configured': 'Configured',
+  'providerPage.configuredMasked': 'Configured · {masked}',
+  'providerPage.notConfigured': 'Not configured',
+  'providerPage.envFallback': 'Not configured; will read the {env} environment variable',
 } satisfies Record<DictKey, string>;
