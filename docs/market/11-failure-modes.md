@@ -13,7 +13,7 @@
 | 把 `last`/游标当 bar | 多一根假 K 线 | 只取 OHLC 数组；游标单独处理 |
 | 未知 symbol 当 500 | 用户以为源挂了，反复重试 | `notCoveredStatus` → 404；HTTP 200+error 要先设计 `classify` |
 | 一次请求把上游打死 | 429/封 IP | 尊重 `maxLimit`/rps/concurrent；HostFeed 单飞/缓存 |
-| 所有市场共用一个 ticker | BTC/ETH 能看，其他全错 | 每个 venue 明确 ticker 映射；`.HOST`/`venue:ticker` 三层一致 |
+| 所有市场共用一个 ticker | BTC/ETH 能看，其他全错 | 每个 venue 明确 ticker 映射；文档标的/路由 venue/自选 venue 三层一致 |
 | 用 `volume×price` 冒充真实 quoteVolume | 成交额与交易所对不上 | 有 `quoteVolume` 用；没有标近似/留空 |
 | 把 stale 当日线实时 | 用户按旧价决策 | `asOf/stale` + 状态词 |
 
@@ -22,7 +22,7 @@
 | 反模式 | 症状 | 正确做法 |
 |---|---|---|
 | 只加 `BUILTIN_FACTORIES`，没加 `BUILTIN_PROVIDERS` | 数据层有，设置里没有，用户选不到 | 两处都加；normalize/默认值测试 |
-| 只加设置，没加 `.host` provider | 设置里能选，图表空白 | `createVelaProviders` + 标的写法 `VENUE.HOST:TICKER` |
+| 只加设置，没加 `.host` provider | 设置里能选，图表空白 | `createVelaProviders` + 标的写法 `VENUE:TICKER` |
 | 内置/自定义 id 冲突 | 后注册覆盖前者/静默失效 | 注册表拒绝重复；测试覆盖 |
 | 禁用没生效 | 关掉后仍在拉数 | `createVenues` 只收 enabled；客户端注销 |
 | 新源插到第一位就改变取数端点 | 老用户打开图表换市场 | 不可能：没有全局「当前源」，端点在标的里 |

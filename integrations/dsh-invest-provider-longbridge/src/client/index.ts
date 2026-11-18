@@ -67,7 +67,7 @@ export function apply(ctx: CtxLike): void {
     const effect = typeof injected.effect === 'function' ? injected.effect : ctx.effect;
     const register = (): (() => void) | undefined => {
       try {
-        // 没有 `create`:数据经宿主 `.HOST` 路由,浏览器不直连长桥。
+        // 没有 `create`:数据经宿主路由,浏览器不直连长桥。
         return charts.register({ id: SOURCE_ID, timeframes: [...TIMEFRAMES] });
       } catch (error) {
         log.warn(`图表周期表注册失败:${String(error)}`);

@@ -101,5 +101,5 @@
 [`dsh-invest-provider-binance`](./integrations/dsh-invest-provider-binance) 提供，腾讯 A 股由
 [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance) 提供，
 CCXT 多交易所由 [`dsh-invest-provider-ccxt`](./integrations/dsh-invest-provider-ccxt) 提供。
-图表标的 `BINANCE.HOST:BTCUSDT` 的 provider 段来自 venue id（`binance` / `binancefutures` /
+图表标的 `BINANCE:BTCUSDT` 的 provider 段来自 venue id（`binance` / `binancefutures` /
 `binance-testnet` 来自 Binance 插件；`coinbase` / `hyperliquid` / `okx` / `bybit` / `kraken` 来自 CCXT 插件。核心自带的公开源为空）。

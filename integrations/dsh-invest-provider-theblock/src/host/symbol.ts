@@ -29,7 +29,7 @@ const BASE_SHAPE = /^[A-Z0-9]{2,15}$/;
 /** 6 位 A 股代码(可能带交易所后缀)。 */
 const A_SHARE_SHAPE = /^\d{6}(?:\.(?:SH|SZ|SS|BJ))?$/;
 
-/** 图表侧 venue 前缀(`BINANCE:` / `BINANCE.HOST:`)。 */
+/** 图表侧 venue 前缀(`BINANCE:` / `BINANCE:`)。 */
 const VENUE_PREFIX = /^[A-Za-z][A-Za-z0-9_.-]{0,31}:/;
 
 /** ticker 允许的字符集;名字/空格/中文都在这里被拒。 */
@@ -166,7 +166,7 @@ export function cryptoPairOf(raw: string): string | undefined {
   const direct = parseBare(trimmed);
   if (direct !== undefined) return direct;
 
-  // `BINANCE:BTCUSDT` / `BINANCE.HOST:BTCUSDT`:剥掉前缀再试一次。
+  // `BINANCE:BTCUSDT` / `BINANCE:BTCUSDT`:剥掉前缀再试一次。
   // 只在直接解析失败后剥,否则 `BTC/USDT:USDT` 的结算段会被当成 venue 前缀。
   const stripped = trimmed.replace(VENUE_PREFIX, '');
   if (stripped === trimmed || stripped === '') return undefined;

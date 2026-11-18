@@ -5,13 +5,13 @@
 装上它，核心就多出三样东西：
 
 ```text
-图表:  TENCENT.HOST:600519       (或 TENCENT.HOST:sh600519)
+图表:  TENCENT:600519       (或 TENCENT:sh600519)
 自选:  tencent:600519
 搜索:  A 股目录（约 5500 只，中文名 + 裸 6 位代码）
 行情湖: tencent / stock / trade / 1d
 ```
 
-卸掉它，图表里就没有 `TENCENT.HOST`，自选里 `tencent:600519` 只会得到一条明确的
+卸掉它，图表里就没有 `TENCENT`，自选里 `tencent:600519` 只会得到一条明确的
 失败说明，湖里也没有 `tencent/stock` 这一格 —— 不会留下一个永远空白的价。
 
 ## 详情面板
@@ -93,7 +93,7 @@ ctx.effect(() => ctx.invest.provideVenues(tencentManifests()), 'tencent:venues')
 | `BTCUSDT` | 拒绝 | 不是 6 位 A 股代码，路由回 `not-covered` |
 
 `000001` 永远不会被猜成上证指数：指数的代码必须写全 `sh000001`。目录里股票用裸
-6 位代码，所以搜索出来的标的直接就是 `TENCENT.HOST:600519`。
+6 位代码，所以搜索出来的标的直接就是 `TENCENT:600519`。
 
 源的 `aliases` 是 `['SSE', 'SZSE', 'BSE']`：自选/TradingView 导入里的
 `SSE:600519` / `SZSE:000001` / `BSE:430047` 会按前缀解析成 `tencent:` 下的标的
@@ -114,7 +114,7 @@ GET https://proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList
   （否则 `sh000001` 会和 `000001` 撞成同一只票）。
 - 单行形状不对只丢那一行；分页游标按**原始行数**推进，不会因为丢行漏页。
 - 目录按页有界并发（8 路）读取，单页失败重试一次；宿主把整份目录缓存一小时。
-  目录只服务搜索，取不到时用户仍然可以手写 `TENCENT.HOST:600519`。
+  目录只服务搜索，取不到时用户仍然可以手写 `TENCENT:600519`。
 - 目录声明 `caps.names`：每一行都有中文简称，有行情湖的源在湖里只有代码时会据此
   改走这个目录切面 —— 选标的与自选表才会显示「贵州茅台」而不是裸代码。
 

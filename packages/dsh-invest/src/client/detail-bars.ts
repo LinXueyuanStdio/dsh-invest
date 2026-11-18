@@ -43,7 +43,7 @@ export function detailProviderOf(venue: string): DataProvider {
 }
 
 /**
- * 默认取 bars。`symbol` 是 `venue:ticker`，venue 可能带 `.HOST` 后缀。
+ * 默认取 bars。`symbol` 是 `venue:ticker`。
  * @param symbol - 标的 id。
  * @param timeframe - Vela 周期。
  * @param range - Vela 的区间；缺省取一屏。

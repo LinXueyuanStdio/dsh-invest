@@ -5,7 +5,7 @@
 装上它,核心就多出四样东西:
 
 ```text
-图表:  FMP.HOST:AAPL          (设置页显示为「FMP 美股」)
+图表:  FMP:AAPL          (设置页显示为「FMP 美股」)
 自选:  fmp:AAPL
 行情湖: fmp / stock / trade / 1d
 标的详情: 简况 / 资讯          (美股;盘口不提供)
@@ -15,7 +15,7 @@
 (`stock-list` + `etf-list`),免费订阅自动降级到三个「活跃榜」
 (`most-actives` / `biggest-gainers` / `biggest-losers`,各 50 条)。
 
-卸掉它,图表里就没有 `FMP.HOST`,`fmp:AAPL` 只会得到一条明确的失败说明,湖里
+卸掉它,图表里就没有 `FMP`,`fmp:AAPL` 只会得到一条明确的失败说明,湖里
 也没有 `fmp/stock` 这一格 —— 不会留下一个永远空白的价。
 
 ## 安装
@@ -112,9 +112,9 @@ FMP_API_KEY=你的key dsh web
 
 ## 标的详情(简况 / 资讯)
 
-装上本包后,「标的详情」面板对 `FMP.HOST:<代码>` 会多出两个 tab 的数据。
+装上本包后,「标的详情」面板对 `FMP:<代码>` 会多出两个 tab 的数据。
 provider 的 id 是 **`fmp:detail`**,`accepts` 只认 `fmp` venue 下形状合法的代码
-(与图表的 `FMP.HOST` 规则同一份 `fmpSymbolOf`)。
+(与图表的 `FMP` 规则同一份 `fmpSymbolOf`)。
 
 | section | 端点 | 面板里看到什么 |
 |---|---|---|

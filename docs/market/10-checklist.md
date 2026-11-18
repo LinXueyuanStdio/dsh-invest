@@ -30,7 +30,7 @@
 ## C. 图表（03）
 
 - [ ] `HostVenue`、`hostProviders`、`createVelaProviders` 加 `.host`
-- [ ] `.HOST` 文档标的、路由 venue、自选 venue 三处一致
+- [ ] 文档标的、路由 venue、自选 venue 三处一致
 - [ ] 设置页可开关/改 baseUrl/代理
 - [ ] 禁用后不注册 `.host`；保存/状态行正常
 
@@ -39,7 +39,7 @@
 - [ ] `venue:TICKER` 可加入/读取；重复添加提示
 - [ ] 1m/D 读取正确；D-1 前收/quoteVolume/amount 正确
 - [ ] stale/延迟/错误态可读；不伪造实时
-- [ ] 点行 → 图表 `.HOST` 切换（tab + 投资侧栏）
+- [ ] 点行 → 图表切图（tab + 投资侧栏）
 - [ ] 筛选：资产类别/交易所/市场类型/仅置顶正确
 - [ ] 分组/聚合：Venue/Asset/Market 正确；不误合并
 - [ ] 批量加入：目录/映射/已存在勾选正确

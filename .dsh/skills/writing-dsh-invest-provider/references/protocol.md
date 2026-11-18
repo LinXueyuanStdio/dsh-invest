@@ -305,7 +305,7 @@ value import of core or Vela. See `03-chart-client.md`.
 |---|---|
 | package | `dsh-invest-provider-<slug>` |
 | venue / provider id | core: `^[a-z][a-z0-9_-]{0,31}$`; **chart-visible: use only `[a-z0-9]`** — Vela parses `VENUE:TICKER` with `[A-Za-z0-9_.]+`, so `-`/`_`/`.` in the provider segment break the symbol |
-| chart symbol | `VENUE:TICKER` (bare, written back); legacy `VENUE.HOST:TICKER` is normalized on read; do not create a second provider key |
+| chart symbol | `VENUE:TICKER` (bare); do not create a second provider key |
 | market key | `marketKey(family, contract)` → `stock`, `linear-usdt`, `future-linear-usdt-20261231`, …; contract only for perp/future/option |
 | ticker | the same spelling in `accepts`, catalog rows and upstream requests; trim; case-insensitive grammar; URL-encode when interpolating |
 | patch row / loader name | both equal the package name; row `id` === `name` |

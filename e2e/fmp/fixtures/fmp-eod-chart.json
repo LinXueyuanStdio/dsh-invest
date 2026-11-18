@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "revision": 3,
-  "symbol": "FMP.HOST:AAPL",
+  "symbol": "FMP:AAPL",
   "timeframe": "D",
   "view": {
     "from": 0,

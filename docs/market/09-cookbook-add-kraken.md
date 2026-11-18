@@ -10,7 +10,7 @@
 | 项 | 取值 | 说明 |
 |---|---|---|
 | venue id | `kraken` | 小写，可做 URL/venue 段 |
-| provider | `kraken` | Vela provider 名；图表 `KRAKEN.HOST:TICKER` |
+| provider | `kraken` | Vela provider 名；图表 `KRAKEN:TICKER` |
 | baseUrl | `https://api.kraken.com` | 只放 origin |
 | asset class | `crypto` | 当前 provider 只有 crypto |
 | market type | `spot` | 非 perp |
@@ -31,7 +31,7 @@ Kraken 的代码与 Binance/Coinbase 不同：
 
 建议：
 
-1. **标的写法由源自己定**：Kraken 的图表标的写成 `KRAKEN.HOST:XBTUSD`，映射
+1. **标的写法由源自己定**：Kraken 的图表标的写成 `KRAKEN:XBTUSD`，映射
    （`BTC` → `XBT`）在源的 ticker 约定里做 —— 核心不再替用户折 ticker。
 2. 在 `Venue.request` 里只接受**已经映射后的 ticker**；不要在 provider 里再猜一次。
 3. 在 `Venue.parse` 里取 result 的第一个非 `last` 数组，不依赖 key 名
@@ -132,7 +132,7 @@ export function krakenVenue(baseUrl: string): Venue {
 
 `chart-page.tsx`：
 
-- 不需要改：标的写法由用户/文档给（`KRAKEN.HOST:XBTUSD`）。
+- 不需要改：标的写法由用户/文档给（`KRAKEN:XBTUSD`）。
 - 不要改默认文档。
 
 ### 4.4 自选
@@ -183,7 +183,7 @@ tests/shared/settings.spec.ts
   默认包含 kraken、启用、顺序
 tests/client/chart/mount.spec.tsx
   createVelaProviders 含 kraken.host
-  KRAKEN.HOST:XBTUSD 能解析
+  KRAKEN:XBTUSD 能解析
 tests/host/watchlist/feed-quotes.spec.ts
   kraken:XBTUSD 1m/D/prevClose/stale
 e2e/watchlist/10-kraken.spec.ts

@@ -227,17 +227,13 @@ async function commitChart(
 
 /**
  * 把文档里的标的写成 `{ venue, ticker }`。
- *
- * 文档的写法有直连(`BINANCE:BTCUSDT`)与宿主适配器(`BINANCE.HOST:BTCUSDT`)两种;
- * 两者对行情面是同一个 venue —— `.HOST` 只是「数据经宿主路由」的标记,而宿主自己
- * 取数时本来就走路由。
  * @param symbol - 文档里的标的。
  * @returns venue(小写)与 ticker;写法不认识时 undefined。
  */
 export function symbolParts(symbol: string): { venue: string; ticker: string } | undefined {
   const at = symbol.indexOf(':');
   if (at <= 0) return undefined;
-  const venue = symbol.slice(0, at).replace(/\.host$/i, '').trim().toLowerCase();
+  const venue = symbol.slice(0, at).trim().toLowerCase();
   const ticker = symbol.slice(at + 1).trim();
   if (venue === '' || ticker === '') return undefined;
   return { venue, ticker };
@@ -385,10 +381,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
           document: loaded.doc,
           revision: loaded.doc.revision,
           source: loaded.source,
-          /*
-           * 前端不取数之后,文档里的标的一律由宿主提供(`.HOST` 后缀在读文档时已
-           * 归一掉),所以来源恒为 `host`。
-           */
+          // 文档里的标的一律由宿主提供,来源恒为 `host`。
           sourceKind: 'host',
         };
       },
@@ -404,7 +397,7 @@ export function registerChartDocumentActions(deps: ChartActionDeps): () => void 
         required: ['symbol'],
         properties: {
           chart: CHART_ARG,
-          symbol: { type: 'string', description: 'VENUE:TICKER,例如 BINANCE:BTCUSDT 或 TENCENT.HOST:600519' },
+          symbol: { type: 'string', description: 'VENUE:TICKER,例如 BINANCE:BTCUSDT 或 TENCENT:600519' },
         },
       },
       idempotency: 'mutable',

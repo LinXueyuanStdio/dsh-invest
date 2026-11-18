@@ -3,7 +3,7 @@
  *
  * 行为轨迹：打开自选 → 点「+」→ 在手动输入行写 tencent:600519 → 加入
  * → 看到 TENCENT 的真实 A 股价格 → 点行 → 新 tab → Invest
- * → 图表切到 TENCENT.HOST:600519 → 设置 → 金融数据里看见插件源。
+ * → 图表切到 TENCENT:600519 → 设置 → 金融数据里看见插件源。
  *
  * 这条故事同时回答三件事：
  *  1. `dsh-invest-provider-tencent-finance` 真的被 `dsh plugin add` 装进了隔离 profile；
@@ -23,7 +23,7 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     await resetWatchlist(page);
   });
 
-  test('手动加入 tencent:600519 → 有价 → TENCENT.HOST 图表 → 设置里看见插件', async ({ page }, testInfo) => {
+  test('手动加入 tencent:600519 → 有价 → TENCENT 图表 → 设置里看见插件', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     const panel = surface(page);
     const dialog = page.getByTestId('batch-dialog');
@@ -71,7 +71,7 @@ test.describe('US-13 腾讯 A 股数据源', () => {
     const chart = page.locator('.dsh-invest-chart-root');
     await expect(chart).toBeVisible({ timeout: 30_000 });
     // 标的段在图表头/状态行里;不再依赖某个具体的徽标元素(它随版式改过名)。
-    // 图表写出去只有裸写法(`TENCENT:600519`);`.HOST` 只在读取期归一,不再显示。
+    // 图表写出去只有裸写法(`TENCENT:600519`),界面里没有别的写法。
     await expect(chart).toContainText('TENCENT', { timeout: 20_000 });
     await expect(chart).toContainText('600519');
     // 前一条故事可能把图表的「自选」侧栏留在打开状态：它会把画布挤没。

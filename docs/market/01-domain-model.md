@@ -30,18 +30,16 @@
 
 | 层 | 写法 | 例子 | 代码 |
 |---|---|---|---|
-| 文档/图表 URL | `VENUE.HOST:TICKER` | `BINANCE.HOST:BTCUSDT` | `shared/document.ts`、`providerSymbol()` |
+| 文档/图表 URL | `VENUE:TICKER` | `BINANCE:BTCUSDT` | `shared/document.ts`、`providerSymbol()` |
 | 自选/工具/HTTP 契约 | `venue:TICKER` | `binance:BTCUSDT` | `host/watchlist/feed-quotes.ts` 的 `parseInstrument` |
-| Vela provider 名 | `venue.host` | `binance.host` | `client/chart/vela-controller.ts` 的 `createVelaProviders` |
+| Vela provider 名 | `venue` | `binance` | `client/chart/vela-controller.ts` 的 `createVelaProviders` |
 
 规则：
 
 - venue 段**小写**；ticker 大小写**保留交易所语义**（Binance 是大写，Coinbase 常见
   `BTC-USD`，Kraken 可能是 `XBTUSD`）。
-- `.HOST` 只表示“走宿主缓存/宿主 provider”，不是交易所名的一部分。
-- 不带 `.HOST` 的 provider 段是**浏览器直连**(由数据源插件通过 `ctx.invest.charts`
-  注册);设置里没有 `direct` 字段,也没有 `direct:` 前缀 —— 端点只由标的携带。
-  新市场默认只提供宿主源,标的一律写 `<VENUE>.HOST`。
+- provider 段就是 venue id；数据由宿主统一取，标的一律写 `VENUE:TICKER`。
+- 图表插件也可以通过 `ctx.invest.charts` 注册浏览器直连 provider，但那不改变标的写法。
 
 ## 3. 市场规则模型（当前实现的边界）
 

@@ -186,7 +186,7 @@ Engines and rules that already work (they live on the same registries):
 (`crypto` / `equity` / `future` / `option` / `fx` / `bond` / `index` / `etf` / `fund`), which decides the normalisation rules
 (adjustments, settlement, price limits, contract multipliers) — that is why it is a closed enum, not free text.
 Tencent A-shares comes from [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance); Longbridge HK/US quotes, account and trading from [`dsh-invest-provider-longbridge`](./integrations/dsh-invest-provider-longbridge); the provider segment of a chart symbol
-such as `BINANCE.HOST:BTCUSDT` comes from the venue id (from the Binance plugin: `binance` / `binancefutures` / `binance-testnet`; from the CCXT plugin: `coinbase` / `hyperliquid` / `okx` / `bybit` / `kraken`; `tencent` for A-shares). The core ships no exchange implementation of its own.
+such as `BINANCE:BTCUSDT` comes from the venue id (from the Binance plugin: `binance` / `binancefutures` / `binance-testnet`; from the CCXT plugin: `coinbase` / `hyperliquid` / `okx` / `bybit` / `kraken`; `tencent` for A-shares). The core ships no exchange implementation of its own.
 
 ## 📦 Install
 

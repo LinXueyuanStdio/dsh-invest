@@ -113,7 +113,6 @@ const INITIAL_DOCUMENT: PageDocument = {
   degraded: false,
 };
 
-/** 标的的 provider 段(`BINANCE.HOST:BTCUSDT` → `BINANCE.HOST`)。 */
 
 /**
  * 把文档顶层的标的/周期盖回持久化的 workspace 状态。
@@ -190,7 +189,7 @@ const FLUSH_TIMEOUT_MS = 1000;
  * 就是这一组。
  *
  * 插件 venue 不在设置文件里(它们没有启停开关,装了就有),所以只能从 sources 读。
- * 设置还没到时插件 id 仍要返回:文档可能先指向 `TENCENT.HOST`,provider 越晚登记,
+ * 设置还没到时插件 id 仍要返回:文档可能先指向 `TENCENT`,provider 越晚登记,
  * 那一格就多挂起一会儿。
  * @param settings - 已读到的设置;未读到时只有插件 venue。
  * @param pluginVenueIds - `/sources` 里带 venue 的源 id。
@@ -198,7 +197,7 @@ const FLUSH_TIMEOUT_MS = 1000;
  */
 /**
  * 从标的里取 provider 段(`binance:BTCUSDT` → `binance`)。
- * @param symbol - 图表里的标的(可能是历史写法,`.HOST` 在读取时已归一)。
+ * @param symbol - 图表里的标的。
  * @returns provider 段;没有冒号时空串。
  */
 function venueOfSymbol(symbol: string): string {
@@ -241,7 +240,7 @@ function workspaceSymbols(document: ChartDocument): string[] {
  *
  * 「可浏览」这一项是必需的:选择器的股票/ETF 页签只列**已注册 provider** 的标的,
  * 而用户的图里通常只有 `BTCUSDT` —— 不给这些源注册,他们除了手写
- * `TENCENT.HOST:600519` 就再也没有别的路(2026-11-04 的 e2e/charts/03 正是这样红的)。
+ * `TENCENT:600519` 就再也没有别的路(2026-11-04 的 e2e/charts/03 正是这样红的)。
  * @param settings - 当前设置。
  * @param pluginVenueIds - 插件注册的 venue id。
  * @param symbols - 这张图已知的标的。
@@ -493,7 +492,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
 
   /*
    * 自选表点击 → 工作台 activeInstrument → 本页切图。只在自选侧写,图表回写
-   * 文档不会反过来再触发一次;`venue:ticker` 在这里换成宿主的 `.HOST` 写法。
+   * 文档不会反过来再触发一次;两边都用 `venue:ticker`。
    */
   useEffect(() => {
     const invest = pageInvest();
@@ -947,7 +946,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         created = vela.createVelaController(canvas, {
           theme: vela.readDocumentTheme(),
           locale: resolvedLocaleOf(pageLocale),
-          // 自定义数据源也要进 provider 表,否则保存之后图上的 `<id>.HOST` 无人认领。
+          // 自定义数据源也要进 provider 表,否则保存之后图上的 `<id>` 无人认领。
           providers: vela.createVelaProviders(providerIdsOf(
             settingsRef.current,
             pluginVenueIdsRef.current,
@@ -1025,7 +1024,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
              * workspace 里存的是**每个 cell** 的标的,而恢复时 `withDocumentMarket`
              * 用文档顶层的 `symbol/timeframe` 覆盖活动 cell —— 也就是说顶层才是
              * 恢复的权威。只写 workspace 的话,搜索框里换一只票(或者手输一个
-             * `TENCENT.HOST:600519`),画布会换、刷新一次却回到旧标的。
+             * `TENCENT:600519`),画布会换、刷新一次却回到旧标的。
              */
             void persistMarket(symbol, timeframe);
           },

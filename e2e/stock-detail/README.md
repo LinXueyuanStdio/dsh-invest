@@ -34,11 +34,11 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | US-6 | tab 持久化与切标的 | 简况 → reload → 切 000001 | dock 实例的 `localStorage` tab 记忆为 `core:profile`；reload 仍简况；000001 仍简况 | `s6-persist`、`s6-reload`、`s6-switch` |
 | US-7 | 窄面板 | 桌面视口打开 → viewport 560 | 无横向滚动；面板仍可读 | `s7-narrow` |
 | US-8 | 真实 provider（opt-in） | 真实 600519 三 tab | 三个 tab 都 ready；来源腾讯/东财 | `s8-real-*`（只有 `DSH_E2E_REAL_DETAIL=1` 才生成） |
-| US-10 | ETF 基金资料与盘口 | SSE.HOST:510300 → 简况 → 盘口 | 基金概况/费率/规模/折溢价；五档；缺档 `—` | `s10-etf-profile`、`s10-etf-depth` |
+| US-10 | ETF 基金资料与盘口 | SSE:510300 → 简况 → 盘口 | 基金概况/费率/规模/折溢价；五档；缺档 `—` | `s10-etf-profile`、`s10-etf-depth` |
 | US-11 | 港股/美股（opt-in） | 长桥 HK depth / US profile | 有 token 才跑；无 token 明确 skip | `s11-*`（需要 `LONGBRIDGE_*`） |
 | US-12 | 美股 FMP（opt-in） | profile/news | 有 `FMP_API_KEY` 才跑；无 Key 明确 skip | `s12-*`（需要 `FMP_API_KEY`） |
 | US-13 | 加密盘口/资料/公告（Binance） | BINANCE:BTCUSDT → 盘口 → 简况 → 资讯 | 五档 ready；币种概况/24h 行情；Binance 公告按 BTC 过滤；provider 不可用时简况空态 | `s13-binance-depth`、`s13-binance-profile`、`s13-binance-news`、`s13-binance-profile-empty` |
-| US-14 | 长尾加密盘口（CCXT） | GATE.HOST:BTC/USDT → 盘口 | mock ccxt 五档；来源 CCXT；UTC 时间 | `s14-ccxt-depth` |
+| US-14 | 长尾加密盘口（CCXT） | GATE:BTC/USDT → 盘口 | mock ccxt 五档；来源 CCXT；UTC 时间 | `s14-ccxt-depth` |
 | US-15 | 加密通用资讯/资料（opt-in） | 真实 BTCUSDT → 资讯 → 简况 | 来源 CoinDesk/The Block/Binance；CoinGecko/Binance 资料 | `s15-crypto-news`、`s15-crypto-profile`（`DSH_E2E_REAL_DETAIL=1`） |
 | US-16 | Binance 实时盘口（opt-in） | 真实 BTCUSDT → 盘口 | 首屏后盘口内容持续变化（WS 或 3s REST 回退） | `s16-binance-live`（`DSH_E2E_REAL_DETAIL=1`） |
 
@@ -47,7 +47,7 @@ e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web 
 | 需求 | 做法 |
 |---|---|
 | 确定性 | `page.route('**/dsh-invest/detail/*/<ticker>/<section>*')` 注入固定信封；mock 只匹配 600519，避免默认 BTCUSDT 的初始请求消费序列 |
-| 符号准备 | `seedTencentSymbol` 优先用 chart API 把 `symbol` 写成 `TENCENT.HOST:600519`；已经是这只票就不 reload（reload 会提前消费 route 序列）；API 失败回退 symbol picker |
+| 符号准备 | `seedTencentSymbol` 优先用 chart API 把 `symbol` 写成 `TENCENT:600519`；已经是这只票就不 reload（reload 会提前消费 route 序列）；API 失败回退 symbol picker |
 | 不绑价格 | 只断言出现/顺序/计数/状态；盘口用固定 10.00/11.00 |
 | 自动推送 | 首屏仍走 HTTP（可 page.route 注入）；后续由宿主 `/dsh-invest/detail/ws` 推。REST 源 5min 一轮，Binance 盘口直接订阅上游 `depth5@100ms` |
 | 持久化证据 | 读页面 `localStorage` 的 `dsh-invest:detail:tab:dock:dock`（dock 实例） |

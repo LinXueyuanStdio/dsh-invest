@@ -32,7 +32,7 @@ async function settle(): Promise<void> {
 }
 
 /** 假 Vela 面板上下文。 */
-function fakeContext(symbol = 'BINANCE.HOST:BTCUSDT', marketSymbol?: string): OrderPanelContext & { emit(event: string, payload?: unknown): void } {
+function fakeContext(symbol = 'BINANCE:BTCUSDT', marketSymbol?: string): OrderPanelContext & { emit(event: string, payload?: unknown): void } {
   const listeners = new Map<string, Set<(payload?: unknown) => void>>();
   return {
     symbol,
@@ -69,10 +69,9 @@ function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
 }
 
 describe('venueOfSymbol', () => {
-  it('把宿主与直连标的都折成小写 provider', () => {
-    expect(venueOfSymbol('BINANCE.HOST:BTCUSDT')).toBe('binance');
+  it('把 provider 段折成小写并保留点号', () => {
     expect(venueOfSymbol('BINANCE:BTCUSDT')).toBe('binance');
-    expect(venueOfSymbol('coinbase.host:BTC-USD')).toBe('coinbase');
+    expect(venueOfSymbol('CCXT.COINBASE:BTC-USD')).toBe('ccxt.coinbase');
   });
 
   it('没有 provider 段时返回空串', () => {
@@ -82,9 +81,9 @@ describe('venueOfSymbol', () => {
 
 describe('instrumentOfSymbol', () => {
   it('把 Binance 的连写 ticker 折成交易用的 BASE/QUOTE', () => {
-    expect(instrumentOfSymbol('BINANCE.HOST:BTCUSDT')).toBe('BTC/USDT');
+    expect(instrumentOfSymbol('BINANCE:BTCUSDT')).toBe('BTC/USDT');
     expect(instrumentOfSymbol('BINANCE:ETHBTC')).toBe('ETH/BTC');
-    expect(instrumentOfSymbol('BINANCE.HOST:1000SHIBUSDT')).toBe('1000SHIB/USDT');
+    expect(instrumentOfSymbol('BINANCE:1000SHIBUSDT')).toBe('1000SHIB/USDT');
   });
 
   it('已经是 BASE/QUOTE 或带连字符时只做规整', () => {
@@ -106,7 +105,7 @@ describe('defaultAccountFor', () => {
       account({ id: 'paper' }),
       account({ id: 'test', executorId: 'binance', mode: 'testnet' }),
     ];
-    expect(defaultAccountFor(accounts, 'BINANCE.HOST:BTCUSDT')?.id).toBe('test');
+    expect(defaultAccountFor(accounts, 'BINANCE:BTCUSDT')?.id).toBe('test');
     expect(defaultAccountFor(accounts, 'BINANCE:BTCUSDT')?.id).toBe('test');
   });
 
@@ -118,10 +117,20 @@ describe('defaultAccountFor', () => {
       account({ id: 'paper-binance', executorId: 'paper:binance:spot', mode: 'paper' }),
     ];
     // testnet 排在 paper/live 前；paper 也是 binance 这一族，但不能盖过 testnet。
-    expect(defaultAccountFor(accounts, 'BINANCE.HOST:BTCUSDT')?.id).toBe('spot-test');
+    expect(defaultAccountFor(accounts, 'BINANCE:BTCUSDT')?.id).toBe('spot-test');
     expect(defaultAccountFor(accounts, 'COINBASE:BTC-USD')?.id).toBe('coinbase');
     // `LIVE` 不是任何执行器的 venue 段；整串比较的旧实现会误命中 `live:binance:spot`。
     expect(defaultAccountFor(accounts, 'LIVE:BTCUSDT')?.id).toBe('paper-binance');
+  });
+
+  it('ccxt 命名空间的 venue 与执行器 id 同源(都带 ccxt 前缀)', () => {
+    const accounts = [
+      account({ id: 'cb', executorId: 'live:ccxt.coinbase:spot', mode: 'live' }),
+      account({ id: 'paper' }),
+    ];
+    // provider 段是 `CCXT.COINBASE`,执行器的 venue 段也是 `ccxt.coinbase`;
+    // 两处不同源时(执行器写成 `live:ccxt:coinbase:spot`)这里会落回 paper。
+    expect(defaultAccountFor(accounts, 'CCXT.COINBASE:BTC/USDT')?.id).toBe('cb');
   });
 
   it('没有 provider 账户时回落到 paper', () => {
@@ -648,7 +657,7 @@ function fakeApi(options: {
       state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
     });
     const body = document.createElement('div');
-    mountOrderPanel({ ctx: fakeContext('BINANCE.HOST:BTCUSDT'), body, locale: 'zh', api, sessionId: 's1' });
+    mountOrderPanel({ ctx: fakeContext('BINANCE:BTCUSDT'), body, locale: 'zh', api, sessionId: 's1' });
     document.body.append(body);
     await settle();
     expect(body.textContent).toContain('先用 Paper');
@@ -1508,7 +1517,7 @@ it('标的不在规则白名单里时给出提示', async () => {
     }),
   });
   const body = document.createElement('div');
-  mountOrderPanel({ ctx: fakeContext('BINANCE.HOST:ETHUSDT'), body, locale: 'zh', api, sessionId: 's1' });
+  mountOrderPanel({ ctx: fakeContext('BINANCE:ETHUSDT'), body, locale: 'zh', api, sessionId: 's1' });
   document.body.append(body);
   await settle();
   typeInto(body, 'order-panel-price', '100');

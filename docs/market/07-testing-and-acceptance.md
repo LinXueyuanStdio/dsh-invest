@@ -50,7 +50,7 @@
 `tests/client/chart/mount.spec.tsx`
 
 - `createVelaProviders` 含 `<venue>.host`。
-- `.HOST` 文档标的解析/切图/保存。
+- 文档标的解析/切图/保存。
 
 `tests/client/chart/page.spec.tsx`
 
@@ -114,7 +114,7 @@ DSH_E2E_PATH=e2e/watchlist pnpm run e2e:run
 
 1. 设置 → 数据源：新 provider 行（含 baseUrl/开关/代理）。
 2. 自选表：新 venue 的标的（深色 + 浅色）。
-3. 图表：`.HOST` 标的 + 状态行（数据源、asOf/stale）。
+3. 图表：标的 + 状态行（数据源、asOf/stale）。
 4. 失败态：错误/无数据/不支持周期至少一种。
 
 截图放 `artifacts/` 或 `.tmp/`，不要提交大图；文档/PR 里给路径。

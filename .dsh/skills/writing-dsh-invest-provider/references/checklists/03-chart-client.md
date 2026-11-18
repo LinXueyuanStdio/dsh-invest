@@ -21,8 +21,7 @@
 
 ## 2 · 标的写法
 
-- [ ] **P0** 应用写出去的是 `VENUE:TICKER`（裸写法）；旧文档的 `VENUE.HOST:TICKER` 只在
-  读取时归一，不要为它创建第二个 provider key。
+- [ ] **P0** 应用写出去的是 `VENUE:TICKER`（裸写法），不要为它创建第二个 provider key。
 - [ ] **P0** `ticker` 与目录、`accepts`、bars 请求是同一套；大小写按上游语法，路由不替你
   uppercase。
 - [ ] **P0** `ticker` 出现在 URL 时做编码；`/`、`+`、`&`、空格会截断。
@@ -91,5 +90,5 @@
 | 200 但只有 1 根 | 空页被 502 / 每页返回最新 N / 日线时间戳全相同（见 `01-data-source.md`） |
 | 图能画但价格不对 | 列序、单位、复权口径（见 `01-data-source.md` §3） |
 | 时间轴差 8 小时/一天 | 日线本地零点、分钟没按交易所时区（见 §0.3） |
-| 切标的失败 | ticker 写法不一致、id 带 `_`、`.HOST` 旧写法没归一 |
+| 切标的失败 | ticker 写法不一致、id 带 `_`、provider 段大小写不一致 |
 | 图表面板/图标不出现 | 贡献 id 撞了 / 没包 `ctx.effect` / `visible=false` 时没停 |

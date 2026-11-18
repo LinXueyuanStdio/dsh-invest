@@ -87,7 +87,7 @@ describe('longbridge:stock accepts', () => {
     expect(provider.accepts({ venue: 'longbridge', ticker: '700.HK' })).toBe(true);
     expect(provider.accepts({ venue: 'longbridge', ticker: 'aapl.us' })).toBe(true);
     expect(provider.accepts({ venue: 'LONGBRIDGE', ticker: 'D05.SG' })).toBe(true);
-    expect(provider.accepts({ venue: 'longbridge', ticker: 'LONGBRIDGE.HOST:700.HK' })).toBe(true);
+    expect(provider.accepts({ venue: 'longbridge', ticker: 'LONGBRIDGE:700.HK' })).toBe(true);
   });
 
   test('不认 A 股代码、别的 venue、与不认识的市场后缀', () => {

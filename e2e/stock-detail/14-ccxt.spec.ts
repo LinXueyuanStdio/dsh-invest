@@ -16,7 +16,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { dismissStartupGates, openChartTabs } from '../charts/helpers.ts';
 import { clickTab, openDetail, shot } from './helpers.ts';
 
-/** 把当前图表切到 GATE.HOST:BTC/USDT；API 不可用时抛，不静默跳过。 */
+/** 把当前图表切到 GATE:BTC/USDT；API 不可用时抛，不静默跳过。 */
 async function seedGateSymbol(page: Page): Promise<void> {
   await openChartTabs(page);
   // chart.json 的 symbol 是异步恢复的；等它落定再 PATCH，避免和恢复竞态。
@@ -36,7 +36,7 @@ async function seedGateSymbol(page: Page): Promise<void> {
       body: JSON.stringify({ patch: { symbol: target }, baseRevision: doc.revision }),
     });
     return response.ok;
-  }, 'GATE.HOST:BTC/USDT');
+  }, 'GATE:BTC/USDT');
   expect(seeded).toBe(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await dismissStartupGates(page);
@@ -45,7 +45,7 @@ async function seedGateSymbol(page: Page): Promise<void> {
 }
 
 test.describe('US 标的详情 · CCXT 长尾盘口', () => {
-  test('GATE.HOST:BTC/USDT 的盘口由 mock ccxt 提供', async ({ page }, testInfo) => {
+  test('GATE:BTC/USDT 的盘口由 mock ccxt 提供', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await openChartTabs(page);
 

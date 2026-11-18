@@ -1,6 +1,6 @@
 ---
 name: writing-dsh-invest-provider
-description: 'Use when adding, changing, or reviewing a dsh-invest provider plugin in this repo — a new venue/data source (K-line history, catalog, lake), a chart integration, or a provider bug. Triggers: 数据源插件, provider, venue, VenueManifest, history facet, catalog facet, K线, K-line, 图表只有一根 K 线, 回溯分页, empty page 502, 拉不到历史, 图表没数据, 搜不到标的, TENCENT.HOST, new exchange, 接入行情.'
+description: 'Use when adding, changing, or reviewing a dsh-invest provider plugin in this repo — a new venue/data source (K-line history, catalog, lake), a chart integration, or a provider bug. Triggers: 数据源插件, provider, venue, VenueManifest, history facet, catalog facet, K线, K-line, 图表只有一根 K 线, 回溯分页, empty page 502, 拉不到历史, 图表没数据, 搜不到标的, TENCENT, new exchange, 接入行情.'
 ---
 
 # 写一个 dsh-invest provider

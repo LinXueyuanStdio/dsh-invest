@@ -115,11 +115,11 @@ T5 评审/合并（1 agent）
 ### 4.3 T2 图表 agent
 
 ```text
-把 `<venue>` 接到图表 `.HOST` provider。只改：
+把 `<venue>` 接到图表 provider。只改：
 - client/chart/vela-controller.ts（HostVenue/hostProviders/createVelaProviders）
 - tests/client/chart/*
 不要改 host/feed（已由 T1 完成）。
-验证设置启用/禁用、`.HOST` 解析；跑 check:all + 相关 e2e。
+验证设置启用/禁用、标的解析；跑 check:all + 相关 e2e。
 ```
 
 ### 4.4 T3 自选 agent
@@ -149,7 +149,7 @@ T5 评审/合并（1 agent）
 审查当前新市场改动：
 - 是否只有一条行情路径（HostFeed）
 - 是否伪造数据/跳过测试
-- .HOST/venue:ticker/ticker 映射是否一致
+- venue/provider/ticker 映射是否一致
 - 资产类别/筛选/分组是否正确
 - exact 列表/设置默认值是否更新
 - 真实 e2e/截图是否存在

@@ -5,7 +5,7 @@
  * 详情切面(A 股个股新闻/F10、场内 ETF 基金资料/盘口)。
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
- * 核心不认识东财;缺了这个包,图表里就没有 `EASTMONEY.HOST`。
+ * 核心不认识东财;缺了这个包,图表里就没有 `EASTMONEY`。
  *
  * @module dsh-invest-provider-eastmoney
  */

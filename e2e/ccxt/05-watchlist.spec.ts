@@ -1,5 +1,5 @@
 /**
- * CCXT 源进入自选:API 播种 `gate:BTC/USDT` → 自选表 → 点行 → 图表 `GATE.HOST`。
+ * CCXT 源进入自选:API 播种 `gate:BTC/USDT` → 自选表 → 点行 → 图表 `GATE`。
  *
  * 自选候选器目前只内置 Binance/Coinbase/Hyperliquid,所以用 API 播种来覆盖
  * 「长尾 venue 在自选里也能绑定/打开」这条路径;点击与渲染仍然是真实页面。
@@ -10,7 +10,7 @@ import { appUrl, openWatchlist, rowOf, surface } from '../watchlist/helpers.ts';
 import { isBarsUrl } from '../charts/helpers.ts';
 
 test.describe('CCXT 自选', () => {
-  test('gate:BTC/USDT 出现在自选并可打开 GATE.HOST 图表', async ({ page }, testInfo) => {
+  test('gate:BTC/USDT 出现在自选并可打开 GATE 图表', async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
     await expect(page.locator('body')).toContainText(/探索|DeepSeek|Harness/, { timeout: 20_000 });

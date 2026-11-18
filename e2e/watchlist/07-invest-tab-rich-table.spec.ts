@@ -83,7 +83,7 @@ test.describe('US-7 投资 tab 里的富自选表', () => {
     await rich.locator('tbody tr').filter({ hasText: 'ETHUSDT' }).first().click();
     await page.waitForTimeout(1_500);
     await expect(page.locator('body')).toContainText(/ETHUSDT\s*1h/, { timeout: 20_000 });
-    await expect(page.locator('body')).toContainText(/BINANCE\.HOST/);
+    await expect(page.locator('body')).toContainText(/BINANCE/);
     // 详情属于 Vela 的 dockStrip:侧栏 body 里没有,但图表下方有一条 symbol 详情。
     await expect(rich.locator('.dsh-invest-watchlist-detail')).toHaveCount(0);
     const detailStrip = page.locator('.dsh-invest-watchlist-detail-host');

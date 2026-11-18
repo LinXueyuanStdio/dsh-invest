@@ -7,7 +7,7 @@
 
 文件：`host/watchlist/feed-quotes.ts`
 
-- 文档里的 `BINANCE.HOST:BTCUSDT`、自选里的 `binance:BTCUSDT` 都经
+- 文档里的 `BINANCE:BTCUSDT`、自选里的 `binance:BTCUSDT` 都经
   `parseInstrument(raw)` 折成 `{ venue, ticker }`：
   - venue 小写、去掉 `.host`；
   - ticker 原样（上游语义）；
@@ -123,7 +123,7 @@ listing 字段），而不是在 `grouping.ts` 里维护第二套 venue 列表�
 
 - [ ] 能通过 `venue:TICKER` 加入，表格出现；重复添加被拒/提示
 - [ ] 1m/D 读取与 stale 状态正确；不伪造前收/成交额
-- [ ] 点行 → 图表 `.HOST` 切换（独立 tab 与投资侧栏都验证）
+- [ ] 点行 → 图表切图（独立 tab 与投资侧栏都验证）
 - [ ] 筛选：资产类别/交易所/市场类型/仅置顶对新 venue 正确
 - [ ] 分组：Venue/Asset/Market 的 section 标题正确；聚合不误合并不同资产
 - [ ] 批量加入：目录/venue 映射/已存在勾选正确

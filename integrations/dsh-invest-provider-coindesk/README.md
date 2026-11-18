@@ -5,7 +5,7 @@
 装上它,加密标的的「标的详情 → 资讯」会多一个来源:
 
 ```text
-BINANCE.HOST:BTCUSDT / GATE.HOST:BTC/USDT / KRAKEN.HOST:ETHUSD
+BINANCE:BTCUSDT / GATE:BTC/USDT / KRAKEN:ETHUSD
   └─ 资讯: CoinDesk(通用加密新闻)
 ```
 
@@ -54,7 +54,7 @@ provider 的注册 id 是 **`coindesk:detail`**,`priority: 40` —— 比 Binanc
 | `BTC/USDT` | `BTCUSDT` | `BTC` |
 | `BTC/USDT:USDT`(ccxt 永续) | `BTCUSDT` | `BTC` |
 | `BINANCE:BTCUSDT` | `BTCUSDT` | `BTC` |
-| `BINANCE.HOST:BTCUSDT` | `BTCUSDT` | `BTC` |
+| `BINANCE:BTCUSDT` | `BTCUSDT` | `BTC` |
 | `BTCFDUSD` | `BTCFDUSD` | `BTC`(长报价后缀优先) |
 
 被拒的例子:`AAPL`(没有计价后缀)、`700.HK`(没有计价后缀)、`BRK.B`、

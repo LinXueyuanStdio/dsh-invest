@@ -14,7 +14,7 @@
 
 /** 一条客户端 provider 注册。 */
 export interface ClientChartProvider {
-  /** provider id(`binance`;不带 `.HOST` 后缀)。 */
+  /** provider id(`binance`)。 */
   readonly id: string;
   /**
    * 浏览器直连的 Vela provider 工厂;不给表示只登记周期。

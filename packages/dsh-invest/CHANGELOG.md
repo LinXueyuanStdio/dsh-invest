@@ -260,11 +260,11 @@
   公开 K 线 venue、WebSocket 推送描述、交易执行器、交易所适配器与行情湖驱动
   不再由核心持有;核心只保留四张注册表(`investSources` / `investExecutors` /
   `investExchanges` / `investLakeVenues`)与契约。
-  **升级注意**:只装 `dsh-invest` 时,`BINANCE.HOST`、Binance 交易账户与
+  **升级注意**:只装 `dsh-invest` 时,`BINANCE`、Binance 交易账户与
   `binance:usdm` 湖驱动都不存在 —— 需要同时装
   `dsh-invest-provider-binance`。
 - **`activeProvider` 退役:没有全局「当前数据源」。** 端点由标的自己携带
-  (`BINANCE.HOST:BTCUSDT` / `binance:BTCUSDT`)。删除的内容:
+  (`BINANCE:BTCUSDT` / `binance:BTCUSDT`)。删除的内容:
   - 设置字段 `activeProvider` 与 `normalizeActive`(旧 `settings.json` 里的该字段
     被忽略,不会让设置加载失败);
   - 设置页每行的「设为当前」按钮与 `data-active` 标记;
@@ -425,7 +425,7 @@
   - **数据源 `binancefutures`**:走 `/fapi/v1/klines`(响应与现货同形状,单页上限
     1500),预设/baseUrl/代理/图表周期与 ticker 折算都接进现有设置与 HostFeed。
     id 不带连字符是硬约束:Vela 的标的解析只认 `[A-Za-z0-9_.]` 的 provider 段,
-    `BINANCE-FUTURES.HOST:BTCUSDT` 会被整串当成 ticker。
+    `BINANCE-FUTURES:BTCUSDT` 会被整串当成 ticker。
   - **交易账户执行器 `binancefutures`**:签名/凭据/精度与现货共用
     `src/host/trading/binance-rest.ts`。支持限价/市价、`reduceOnly`、多空双向持仓
     (有符号 qty)、`cumQuote`/`avgPrice` 成交额、`/fapi/v2/account` 的钱包余额与
@@ -440,7 +440,7 @@
     host 半自己实现 CONNECT 隧道(`src/host/feed/proxy.ts`),不为一条 GET 引入
     `https-proxy-agent`;`createFetchJsonFor` 是唯一的传输选择点,行情与更新检查共用。
   - **金融数据**:列出内置(可改名称/baseUrl/启用)与自定义数据源;支持增删自定义源、
-    「设为当前」,并保存后把图表切到 `<PROVIDER>.HOST:<当前 ticker>`。
+    「设为当前」,并保存后把图表切到 `<PROVIDER>:<当前 ticker>`。
     自定义源走一条通用契约:`GET <urlTemplate>`(占位符 `{ticker}` `{timeframe}`
     `{from}` `{to}` `{limit}`),响应为 `[time, open, high, low, close, volume]` 数组
     或 `{ bars: [...] }`,time 为 epoch 毫秒。

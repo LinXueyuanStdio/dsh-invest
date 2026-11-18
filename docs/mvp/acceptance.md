@@ -25,7 +25,7 @@
 | 控制器初始化失败 → 有文本的不可用状态,重试按钮不画成死按钮 | `first-paint.spec.tsx`「控制器初始化失败…」「mount 抛错…」;`tests/client/chart/page.spec.tsx`「init 失败…没有重试」 |
 | 窄屏(≤420px)告警不被 CSS 隐藏 | `first-paint.spec.tsx`「窄屏也会换行显示告警…」;`tests/client/styles.spec.ts` |
 | 主题跟随 `document.body[data-ds-dark-theme]`;持久化的旧主题外观配置不会盖掉宿主主题 | `tests/client/chart/mount.spec.tsx` 主题用例与「外观配置持久化」;根因证据见 `tests/client/chart/config-theme.spec.ts` |
-| 公共数据源 → 「直连」;`.HOST:` → 「宿主缓存」+ asOf | `tests/client/chart/page.spec.tsx` 四条例 |
+| 公共数据源 → 「直连」;宿主源 → 「宿主缓存」+ asOf | `tests/client/chart/page.spec.tsx` 四条例 |
 | 用户在 Vela 工具栏换市场会被持久化(stale 时重试一次,其余失败告警);重试的合成事件不会覆盖真文档 | `first-paint.spec.tsx`「market:changed → 提交…」「页面自己重试补发的同市场事件不写文档…」 |
 | 文档读失败时**不启动画线同步**,不会用默认文档覆盖磁盘上的画线 | `first-paint.spec.tsx`「第一次读失败 → 拖动画线不产生任何提交…」 |
 | `/chart` GET/POST 有 10s 超时;挂住的读取降级而不是永久转圈 | `tests/client/shell.spec.tsx`「每次读/写都带超时信号…」;`first-paint.spec.tsx`「文档 GET 挂住 → 超时后按读失败降级…」 |
@@ -118,7 +118,7 @@ pnpm pack --filter dsh-invest-pine && tar -tzf dsh-invest-pine-*.tgz
 
 ## 本轮实机验收记录(2026-10-17,Desktop)
 
-- 数据源:`HYPERLIQUID.HOST:BTC` / `1h` 正常加载(K 线、成交量、价格轴、宿主 asOf)。
+- 数据源:`HYPERLIQUID:BTC` / `1h` 正常加载(K 线、成交量、价格轴、宿主 asOf)。
 - `chart.screenshot` 实测成功:PNG 写入 `.dsh-invest/screenshots/chart-1792250638938.png`,
   133,063 字节,工具只回 `{path, bytes}`(此前 image block 会让 DeepSeek transport 断开)。
 - `chart.apply_script` 实测成功:EMA 20 写入 `chart.json` 的 `studies`,revision 5,
@@ -127,7 +127,7 @@ pnpm pack --filter dsh-invest-pine && tar -tzf dsh-invest-pine-*.tgz
   `c0d0dbd1…f7730c`,逐字节相同;报告追加进 `chart.json.reports`。
 - 界面:移除 `dsh-invest-pine` 的顶层 Vela import、改为 `prepare` 时惰性加载后,
   双工具条/大水印消失,EMA 正常叠加。
-- `chart.set_symbol` 实机切到 `HYPERLIQUID.HOST:ETH` 再切回 BTC,两条 EMA 均重算。
+- `chart.set_symbol` 实机切到 `HYPERLIQUID:ETH` 再切回 BTC,两条 EMA 均重算。
 - **场景 3 实机**:用户在图上画了一条趋势线,1 秒防抖后 `chart.json` 到 revision 13,
   `drawings[0] = {id:"dw-1", type:"trendline", points:[{time:1791647708108.1, price:83643.20},
   {time:1792223318918.9, price:82043.08}]}`;`chart.get_state` 原样读到。

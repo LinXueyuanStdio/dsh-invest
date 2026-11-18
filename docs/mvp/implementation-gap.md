@@ -141,7 +141,7 @@
 | 先框架后数据 | `ChartPage` 同步画状态行/画布容器；文档到了才造控制器（`src/client/components/chart-page.tsx`） |
 | 文档读失败 | 用默认文档 + 降级标记；不把整页压成空白 |
 | 数据源不可用 | 0 根 bar → `unavailable` + 重试；重试真的重载 |
-| 来源徽标 | 直连 → “直连”；`BINANCE.HOST:` → “宿主缓存” + asOf（`src/client/chart/host-provider.ts`） |
+| 来源徽标 | 直连 → “直连”；`BINANCE:` → “宿主缓存” + asOf（`src/client/chart/host-provider.ts`） |
 | 画线同步 | drawings 变化 → 1s 防抖 → 整块替换 → CAS；卸载前 `flush()`（`src/client/chart/drawings.ts`） |
 | 刷新恢复 | 文档里的 studies/drawings 重新铺回画布 |
 | 换市场持久化 | Vela 工具栏换市场 → 读文档比较 → 提交；stale 重试一次（`chart-page.tsx`） |

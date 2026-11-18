@@ -106,7 +106,7 @@ export interface WatchlistPanelApi {
   readonly sessionId?: string;
   /** 当前会话工作区;缺席时会话头仍能定位工作区,只有连会话都没有才按全局自选。 */
   readonly workspace?: string;
-  /** 点击一行时切换图表标的(完整 Vela 写法,如 `BINANCE.HOST:BTCUSDT`)。 */
+  /** 点击一行时切换图表标的(完整 Vela 写法,如 `BINANCE:BTCUSDT`)。 */
   onSelectSymbol(symbol: string): void;
   /** Vela 面板标题栏的插槽;面板的紧凑控制件应挂在这里,而不是再画一条自己的 chrome。 */
   readonly headerSlot?: HTMLElement;

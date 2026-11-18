@@ -29,5 +29,5 @@
   - 交易:`longbridge` 执行器(下单/查单/撤单/账户快照/挂单/对账/探测),
     实盘与模拟盘(`testnet` 档)共用一套 REST。
   - 交易所适配器:`longbridge`(Key → 账户卡)。
-  - 浏览器半:登记 `LONGBRIDGE.HOST` 的图表周期表。
+  - 浏览器半:登记 `LONGBRIDGE` 的图表周期表。
 - 零运行期依赖:HMAC-SHA256 签名走 `node:crypto`,不引入 `longbridge` 原生 SDK。

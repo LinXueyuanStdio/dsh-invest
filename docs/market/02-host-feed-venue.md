@@ -111,7 +111,7 @@ export function krakenVenue(baseUrl: string): Venue {
 
 规则：
 
-- `id` 同时是 provider id、venue、`.HOST` 前缀、`venue:ticker` 的 venue 段。
+- `id` 同时是 provider id、venue 与标的里的 provider 段。
 - `label` 是设置页展示名；双语目前用同一个 label，可为未来 i18n 留位。
 - `baseUrl` 只放 origin（路径由 venue 拼）。必须是 http(s)。
 - 顺序即设置页顺序，**不再隐含「默认源」**：端点由标的自己携带，没有全局「当前源」。

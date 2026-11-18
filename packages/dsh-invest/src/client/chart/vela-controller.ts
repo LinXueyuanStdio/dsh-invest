@@ -48,7 +48,6 @@ import { DEFAULT_LOCALE, type LocaleId } from '../../shared/locale.ts';
 import type { Drawing, Study } from '../../shared/document.ts';
 import type { IndicatorBar, IndicatorOutput, IndicatorEngine } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
-import { bareSymbol } from '../../shared/settings.ts';
 import { actionError } from './actions.ts';
 import {
   clientChartProviderOf,
@@ -167,7 +166,7 @@ export function hostProviderFor(providerId: string): HostProvider {
  * 某个 provider 最近一次成功响应的 `asOf`。
  *
  * 只读**已存在**的适配器:状态行问的是一个可能没人认领的 venue(文档里手写的
- * `KRAKEN.HOST:BTCUSD`),为它凭空造一个实例只会让「从没成功过」变成一次分配的
+ * `KRAKEN:BTCUSD`),为它凭空造一个实例只会让「从没成功过」变成一次分配的
  * 副作用。认不出就是 undefined。
  * @param providerId - 标的里的 venue。
  * @returns asOf;没有这个 provider 或还没成功过时 undefined。
@@ -202,8 +201,7 @@ function providerFactoryOf(
  * Vela 的数据源表:注册表里的直连 provider 优先,其余交给宿主适配器。
  *
  * 每个启用的源**只有一个** key:裸 id(`binance` / `coinbase` / 自定义 id …)。
- * 同时给 `binance` 与 `binance.host` 会让 Vela 把同一个源索引两遍(它按 key 建索引);
- * 历史写法(文档里的 `BINANCE.HOST:BTCUSDT`)由 `bareSymbol()` 在读入时归一。
+ * 同一个源不能给两个 key:Vela 按 key 建索引,会索引两遍。
  * @param providerIds - 要进表的源 id;缺省空表（客户端不再自带任何 venue）。
  * @param registered - 插件注册的图表 provider;缺省读模块级注册表。
  * @returns provider 工厂表(交给 `VelaWorkspace` 的 `providers` 选项)。
@@ -1130,12 +1128,10 @@ export function createVelaController(
     },
 
     async setSymbol(symbol) {
-      // 历史写法(`BINANCE.HOST:BTCUSDT`)读进来就归一,写出去只有裸写法。
-      const bare = bareSymbol(symbol);
       // 只注册「用到的源」之后,切到一个还没登记的源要先把它补上,否则解析不到。
-      const colon = bare.indexOf(':');
-      if (colon > 0) registerAll([bare.slice(0, colon)]);
-      currentCell().setSymbol(bare);
+      const colon = symbol.indexOf(':');
+      if (colon > 0) registerAll([symbol.slice(0, colon)]);
+      currentCell().setSymbol(symbol);
       symbolLabels?.refresh();
     },
 

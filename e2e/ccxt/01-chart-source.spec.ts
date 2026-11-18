@@ -2,7 +2,7 @@
  * CCXT 长尾源在真实 DSH 页面里的图表故事。
  *
  * 用 mock ccxt 模块(见 e2e/fixtures/mock-ccxt.mjs),所以不依赖公网:
- * 导入一张 `GATE.HOST:BTC/USDT` 的图 → 图表必须真的向 gate 这个 venue 取 K 线并画出来。
+ * 导入一张 `GATE:BTC/USDT` 的图 → 图表必须真的向 gate 这个 venue 取 K 线并画出来。
  */
 
 import { join } from 'node:path';
@@ -10,7 +10,7 @@ import { expect, test } from '@playwright/test';
 import { dismissStartupGates, openChartTabs, openMenu, isBarsUrl } from '../charts/helpers.ts';
 
 test.describe('CCXT 长尾源图表', () => {
-  test('导入 GATE.HOST 图表并画出 K 线', async ({ page }, testInfo) => {
+  test('导入 GATE 图表并画出 K 线', async ({ page }, testInfo) => {
     await openChartTabs(page);
     const menu = await openMenu(page);
     await menu.locator('[data-role="import"]').click();

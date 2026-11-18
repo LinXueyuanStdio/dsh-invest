@@ -57,7 +57,7 @@ node packages/dsh-invest/scripts/migrate-binance-identity.mjs <workspace> --writ
 本包没有浏览器半（`package.json` 没有 `./client` 导出）:图表数据经宿主 `/data/:venue/*`，浏览器不再直连交易所
 （浏览器直连的 `BinanceProvider` 已退役，见 02 §数据源插件）。
 
-缺了这个包,界面上的表现是:图表里没有 `BINANCE.HOST`,交易账户页没有 Binance
+缺了这个包,界面上的表现是:图表里没有 `BINANCE`,交易账户页没有 Binance
 连接卡,行情湖里没有这一格,标的详情没有盘口 —— 核心本身不会因此报错。
 
 ### 本地模拟盘(paper):和线上同一个执行器接口

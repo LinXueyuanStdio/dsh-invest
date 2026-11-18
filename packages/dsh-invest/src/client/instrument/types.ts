@@ -17,9 +17,9 @@ import type { Translate } from '../i18n.ts';
 import type { DetailApi } from '../detail-api.ts';
 import type { DetailStream } from '../detail-stream.ts';
 
-/** 一个标的的身份。`instrumentId` 是 `venue:ticker` 或 `VENUE.HOST:TICKER`。 */
+/** 一个标的的身份。`instrumentId` 是 `venue:ticker`。 */
 export interface InstrumentDetailTarget {
-  /** `venue:ticker` 或 `VENUE.HOST:TICKER`。 */
+  /** `venue:ticker`。 */
   readonly instrumentId: string;
   /** 已知类别；不给就由模板判定链去判。 */
   readonly assetClass?: AssetClass;

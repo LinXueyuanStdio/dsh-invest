@@ -11,7 +11,7 @@
 |---|---|---|
 | **market / venue** | 一个交易场所（Binance、Coinbase、Hyperliquid、上交所…）。新增一个市场，本质是新增一个 `Venue` 配置 | `packages/dsh-invest/src/host/feed/venues.ts` |
 | **provider** | 一个**数据源**。它可能服务一个或多个市场；也是一个 venue 在图表里的 provider 名 | `Venue.provider`、`BUILTIN_PROVIDERS` |
-| **instrument / listing** | 可寻址实体与它在某市场的挂牌。行情和自选里的身份是 `venue:ticker`（图表里写作 `VENUE.HOST:TICKER`） | `shared/market/ids.ts`、`shared/document.ts` |
+| **instrument / listing** | 可寻址实体与它在某市场的挂牌。行情和自选里的身份是 `venue:ticker`（图表里写作 `VENUE:TICKER`） | `shared/market/ids.ts`、`shared/document.ts` |
 
 **市场不是标签，是一组规则**：时区、交易日历、交易时段、币种、最小变动单位、
 结算/交收、复权、合约乘数。今天的 feed 只实现了「K 线读取」这一层；如果新市场需要
@@ -19,7 +19,7 @@
 
 ## 0.1 当前已接的市场（2026-10，代码事实）
 
-| venue | provider | 类型 | 数据层 | 图表 `.HOST` | 自选 | 交易 |
+| venue | provider | 类型 | 数据层 | 图表 provider | 自选 | 交易 |
 |---|---|---|---|---|---|---|
 | `binance` | Binance（`dsh-invest-provider-binance`） | crypto spot | ✅ 插件 venue | ✅ | ✅ | ✅（Binance executor） |
 | `binance-testnet` | Binance Testnet（插件） | crypto spot | ✅ 插件 venue | ✅ | ✅ | ✅ testnet |
@@ -33,7 +33,7 @@
 | 其它 | — | — | 需新增 Venue | 需接线 | 需目录/类别 | 需 executor |
 
 **核心是微内核**：交易所实现全部在 `integrations/dsh-invest-provider-*`，核心**不带任何**
-交易所。A 股来自 `dsh-invest-provider-tencent-finance`（装上才有 `TENCENT.HOST`），
+交易所。A 股来自 `dsh-invest-provider-tencent-finance`（装上才有 `TENCENT`），
 Binance 来自 `dsh-invest-provider-binance`，Coinbase / Hyperliquid / OKX / Bybit / Kraken
 来自 `dsh-invest-provider-ccxt`；美股 EOD 来自 `dsh-invest-provider-fmp`（需要 API Key，
 目录按订阅能力降级：付费读全量名录，免费退到三个活跃榜）。自选“添加标的”的目录目前
@@ -72,7 +72,7 @@ tests + e2e                见 07
    `/sources` 只把 `{ id, timeframes, maxLimit }` 投影给浏览器，函数不会过 wire。
 2. manifest 的 catalog / history 切面直接进 Router；同 id 二次注册会抛错，
    `HostFeed` 对没有设置项的插件 venue 跟随全局代理。
-3. 图表页从 `/sources` 读周期表并注册 `TENCENT.HOST` 这类 provider；
+3. 图表页从 `/sources` 读周期表并注册 `TENCENT` 这类 provider；
    自选靠“按代码加入”/TradingView 导入加入 `tencent:600519`。
 4. 参考实现：`integrations/dsh-invest-provider-tencent-finance`（纯 REST）、
    `integrations/dsh-invest-provider-binance`（一份 manifest 用齐 catalog / history /
@@ -93,7 +93,7 @@ tests + e2e                见 07
 |---|---|---|
 | [`01-domain-model.md`](./01-domain-model.md) | 市场、标的、挂牌、覆盖率、身份字符串；哪些是契约，哪些是当前实现 | 动手前 |
 | [`02-host-feed-venue.md`](./02-host-feed-venue.md) | 怎样写一个 `Venue`：request/parse/周期/限速/错误/quoteVolume；HostFeed 的不变量 | 写数据层 |
-| [`03-settings-and-client-wiring.md`](./03-settings-and-client-wiring.md) | 设置里的 provider、图表 `.HOST` provider、标的的 `VENUE:TICKER` 写法 | 接图表 |
+| [`03-settings-and-client-wiring.md`](./03-settings-and-client-wiring.md) | 设置里的 provider、图表 provider、标的的 `VENUE:TICKER` 写法 | 接图表 |
 | [`04-watchlist-and-catalog.md`](./04-watchlist-and-catalog.md) | 自选如何读新市场；symbol 目录、筛选、分组、资产类别、图标 | 接自选 |
 | [`05-trading-execution.md`](./05-trading-execution.md) | 行情市场 ≠ 交易通道；什么时候要做 executor、风控、凭据、审批 | 需要下单时 |
 | [`06-provider-plugin-contract.md`](./06-provider-plugin-contract.md) | 独立 provider 插件的目标契约与核心缺口 | 要做第三方源时 |
@@ -111,7 +111,7 @@ tests + e2e                见 07
       `pnpm --filter dsh-invest-watchlist run check:all` 绿。
 - [ ] **G1 数据**：真实上游能返回 K 线；venue 的 `parse` 有「字段缺失/非数/乱序/重复」用例；
       错误映射为 `not-covered` / `rate-limited` / `upstream-error` / `bad-args`。
-- [ ] **G2 图表**：设置里出现新 provider；`BINANCE.HOST` 式的 `.HOST` provider 能切图；
+- [ ] **G2 图表**：设置里出现新 provider；`BINANCE:BTCUSDT` 这类标的能切图；
       ticker 映射正确（新市场如果是 `BTC-USD`/`XBTUSD`，不能直接拿 `BTCUSDT`）。
 - [ ] **G3 自选**：`venue:TICKER` 能加入/读取/刷新；卡片/详情显示真实 quote 或明确的 `—`；
       筛选/分组不会把新市场误判成 crypto/stocks（或明确加入对应资产类别）。

@@ -9,7 +9,7 @@
  * 字段名的运行时真源也在这里:`BUILTIN_PROVIDERS` 的 id 同时是
  *   · 设置里的 provider id;
  *   · 宿主 `/dsh-invest/data/:venue/bars` 的 venue;
- *   · 图表里的标的写法 `BINANCE.HOST:BTCUSDT` 的前半段。
+ *   · 图表里的标的写法 `BINANCE:BTCUSDT` 的前半段。
  * 三处指的是同一个字符串,所以只能有一份字面量。
  *
  * @module dsh-invest/shared/settings
@@ -178,9 +178,9 @@ export interface ReplaySettings {
 /**
  * 一份完整的设置。
  *
- * **没有「当前数据源」字段**:取数端点由标的自己携带(`VENUE.HOST:TICKER` /
- * `venue:ticker`);自选在写入时绑定 venue,盯盘用账户执行器声明的 venue 或 Run
- * 绑定的数据源。一个全局默认值只会让裸代码在别处设置变化时静默指向另一个交易所,
+ * **没有「当前数据源」字段**:取数端点由标的自己携带(`VENUE:TICKER`);自选在写入时
+ * 绑定 venue,盯盘用账户执行器声明的 venue 或 Run 绑定的数据源。一个全局默认值只会让
+ * 裸代码在别处设置变化时静默指向另一个交易所,
  * 还会把「保存设置」变成「切换当前图表标的」的副作用。
  */
 export interface InvestSettings {
@@ -536,25 +536,12 @@ export function normalizeSettings(raw: unknown): InvestSettings {
 /**
  * 数据源在图表里的 provider 名:就是设置里的 id 本身(`binance`),不改大小写。
  *
- * **只有一种写法**:裸 provider id。数据全部由宿主取(`hostProviderFor`),所以
- * 不再需要 `.HOST` 后缀来区分「本地」与「直连」—— 前端不再直连任何交易所。
+ * **只有一种写法**:裸 provider id。数据全部由宿主取(`hostProviderFor`)。
  * @param providerId - 设置里的 provider id。
  * @returns 标的的 provider 段。
  */
 export function hostProviderLabel(providerId: string): string {
   return providerId;
-}
-
-/**
- * 把历史写法 `VENUE.HOST:TICKER` 归一成 `VENUE:TICKER`。
- *
- * 老图文档、旧 skill 提示与外部脚本里都出现过 `.HOST`。读进来时一律归一,写出去
- * 只有裸写法 —— 「只认一种写法」不能靠调用方记得。
- * @param symbol - 可能带 `.HOST` 的标的。
- * @returns 不含 `.HOST` 的标的(其余原样)。
- */
-export function bareSymbol(symbol: string): string {
-  return symbol.replace(/\.host(?=:|$)/i, '');
 }
 
 /** 一个宿主源最终使用的代理(解析 global/none/custom)。 */

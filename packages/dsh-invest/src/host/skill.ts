@@ -242,7 +242,7 @@ invest_action { "name": "strategy.signal.set",
 
 判据：\`settings.get\` 的 \`builtins\` / \`custom\` / \`exchangeSources\` 里一个启用的源
 都没有，**且** \`source.list\` 里也没有带 venue 的插件源 → 需要配。没有「当前源」这种
-全局选择：取数端点由标的（\`VENUE.HOST:TICKER\` / \`venue:ticker\`）自己带，Run 的行情源
+全局选择：取数端点由标的（\`VENUE:TICKER\`）自己带，Run 的行情源
 来自账户执行器或它绑定的数据源。
 \`source.list\` 列的是**已注册**的源：插件源（装了就有、没有开关）与内置/自定义源都在里面；
 「列表里没有」时先问用户要装哪个插件，不要自己编一个 id。

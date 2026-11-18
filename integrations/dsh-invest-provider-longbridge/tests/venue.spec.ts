@@ -80,7 +80,7 @@ describe('长桥 venue 元数据', () => {
   it('accepts 只认 代码.市场 形状,不猜市场', () => {
     const { venue } = venueOf();
     expect(venue.accepts?.('700.HK')).toBe(true);
-    expect(venue.accepts?.('LONGBRIDGE.HOST:AAPL.US')).toBe(true);
+    expect(venue.accepts?.('LONGBRIDGE:AAPL.US')).toBe(true);
     expect(venue.accepts?.('700')).toBe(false);
     expect(venue.accepts?.('')).toBe(false);
   });

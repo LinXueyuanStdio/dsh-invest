@@ -1,7 +1,7 @@
 # 03 · 设置与图表接线：让新市场“能被选中、能切图”
 
 > 数据层只让 `/dsh-invest/data/:venue/bars` 能返回 K 线；这一页让用户能在设置里
-> 看到它、在图表里用 `.HOST` 选中它。
+> 看到它、在图表里用 `VENUE:TICKER` 选中它。
 >
 > 入口：`shared/settings.ts`、`client/chart/vela-controller.ts`、
 > `client/components/chart-page.tsx`。
@@ -12,7 +12,7 @@
 
 | 组 | 类型 | 含义 | 新市场通常要不要加 |
 |---|---|---|---|
-| `builtins` | `BuiltinProviderSettings[]` | 宿主内置数据源（**主库为空**；Coinbase/Hyperliquid 等交易所源全在插件里注册），走 `.HOST` | 不要（走插件） |
+| `builtins` | `BuiltinProviderSettings[]` | 宿主内置数据源（**主库为空**；Coinbase/Hyperliquid 等交易所源全在插件里注册） | 不要（走插件） |
 | `custom` | `CustomProviderSettings[]` | 用户自己填 URL 模板的通用 HTTP 源 | 不要（除非市场是用户自定义） |
 
 新增内置市场：
@@ -28,7 +28,7 @@ export const BUILTIN_PROVIDERS = [
 
 - 设置里的 provider id；
 - `/dsh-invest/data/:venue/bars` 的 `:venue`；
-- 文档标的 `KRAKEN.HOST:BTCUSD` 的前半段；
+- 文档标的 `KRAKEN:BTCUSD` 的前半段；
 - 自选 `kraken:BTCUSD` 的 venue 段；
 - Vela provider `kraken.host` 的前半段。
 
@@ -50,7 +50,7 @@ export const BUILTIN_PROVIDERS = [
 ### 没有全局「当前源」
 
 设置里**没有**「当前数据源」字段，也没有「设为当前」操作。取数端点是标的自带的
-（`BINANCE.HOST:BTCUSDT` / `binance:BTCUSDT`）：自选在**写入**时就绑定 venue（目录行、
+（`BINANCE:BTCUSDT` / `binance:BTCUSDT`）：自选在**写入**时就绑定 venue（目录行、
 手输、TradingView 导入三条路径都如此）；盯盘用**账户执行器**声明的 venue，或 **Run
 绑定的数据源**（`provenance.providerId`），两者都没有就跳过并告警。
 
@@ -67,7 +67,7 @@ export const BUILTIN_PROVIDERS = [
 裸 ticker（`BTCUSDT`）现在直接报「instrumentId 不合法（应写成 venue:ticker）」。
 所以新增市场不会改变任何人的默认取数行为。
 
-## 2. 图表接线：三个 `.HOST` 注册点
+## 2. 图表接线：三个注册点
 
 文件：`packages/dsh-invest/src/client/chart/vela-controller.ts`
 
@@ -117,7 +117,7 @@ const providers = {
 
 ### 2.4 文档默认值 / 恢复
 
-`shared/document.ts` 的 `DEFAULT_CHART_DOCUMENT` 目前是 `BINANCE.HOST:BTCUSDT`。
+`shared/document.ts` 的 `DEFAULT_CHART_DOCUMENT` 目前是 `BINANCE:BTCUSDT`。
 新增市场**不要改默认文档**；让用户从设置里选。若产品要求默认新市场，需要单独
 迁移/设置项，不能悄悄改默认值。
 
@@ -144,20 +144,20 @@ const providers = {
 ## 4. 图表打开/切换链路
 
 1. `chart-page` 读设置 → `providerIdsOf` → `controller.ensureProviders`。
-2. `createVelaProviders` 注册 `venue.host`。
-3. 文档里的 `VENUE.HOST:TICKER` → Vela 解析 provider/ticker。
+2. `createVelaProviders` 用 venue id 注册 provider。
+3. 文档里的 `VENUE:TICKER` → Vela 解析 provider/ticker。
 4. HostProvider 调 `/dsh-invest/data/:venue/bars`。
 5. 状态行显示 `asOf`/stale；保存设置只写设置，不改标的。
 
 新增市场要验证第 2、3 步的映射；如果 provider 名包含 `-`（如
-`binance-testnet`），`.HOST` 注册名、文档标的、路由 venue 必须完全一致。
+`binance-testnet`），provider 注册名、文档标的、路由 venue 必须完全一致。
 
 ## 5. 测试与验收
 
 | 测试 | 断言 |
 |---|---|
 | `tests/shared/settings.spec.ts` | 新预设默认启用；normalize 保留/覆盖；exact builtins 列表 |
-| `tests/client/chart/mount.spec.tsx` | `createVelaProviders` 含 `kraken.host`；`.HOST` 解析 |
+| `tests/client/chart/mount.spec.tsx` | `createVelaProviders` 含 `kraken`；标的解析 |
 | `tests/client/chart/page.spec.tsx` | 设置加载后 provider 注册；保存不碰标的 |
 | `tests/client/apply.spec.tsx` | 设置卡片/默认值无回归 |
 | e2e | 设置 → 新源 → 图表加载真实 K 线（见 07） |
@@ -167,7 +167,7 @@ const providers = {
 - [ ] `BUILTIN_PROVIDERS` 增加一项，id 与 venue/provider 一致
 - [ ] `DEFAULT_SETTINGS` 自动包含
 - [ ] `HostVenue`/`hostProviders`/`createVelaProviders` 补齐
-- [ ] `.HOST` 文档标的、路由 venue、自选 venue 三处一致
+- [ ] 文档标的、路由 venue、自选 venue 三处一致
 - [ ] 设置页可开关/改 baseUrl/代理
 - [ ] 禁用后图表不注册该 `.host`，路由也不返回该 venue
 - [ ] 相关单测/e2e 绿

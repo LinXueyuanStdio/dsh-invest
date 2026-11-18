@@ -132,7 +132,7 @@ export function longbridgeManifests(
     assetClass: 'equity',
     marketType: 'stock',
     order: 11,
-    defaultInstrument: 'LONGBRIDGE.HOST:700.HK',
+    defaultInstrument: 'LONGBRIDGE:700.HK',
     markets: [market],
     facets: { history, ...(execution === undefined ? {} : { execution }), ...(detail === undefined ? {} : { detail }) },
   }];

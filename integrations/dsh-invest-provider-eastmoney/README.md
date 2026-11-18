@@ -5,11 +5,11 @@
 装上它，核心就多出两样东西：
 
 ```text
-图表:  EASTMONEY.HOST:510050      (或 EASTMONEY.HOST:sh510050)
+图表:  EASTMONEY:510050      (或 EASTMONEY:sh510050)
 搜索:  场内 ETF 目录（约 1000 只，按 `type: etf` 归到 Vela 的 ETFs 页签）
 ```
 
-卸掉它，图表里就没有 `EASTMONEY.HOST`，ETF 搜索也少这一份目录 —— 不会留下一个
+卸掉它，图表里就没有 `EASTMONEY`，ETF 搜索也少这一份目录 —— 不会留下一个
 永远空白的价。
 
 ## 详情面板

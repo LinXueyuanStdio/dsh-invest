@@ -40,7 +40,7 @@ export function parseDetailSymbol(symbol: string | undefined): { venue: string; 
   const at = text.indexOf(':');
   if (at < 0) return { venue: '', ticker: text.trim() };
   return {
-    venue: text.slice(0, at).toLowerCase().replace(/\.host$/, ''),
+    venue: text.slice(0, at).toLowerCase(),
     ticker: text.slice(at + 1).trim(),
   };
 }

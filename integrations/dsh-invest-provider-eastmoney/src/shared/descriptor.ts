@@ -2,7 +2,7 @@
  * 东方财富源的身份与出厂参数。
  *
  * 这些字符串同时出现在三处:注册表 id、`/data/:venue/bars` 的 venue、
- * 图表标的 `EASTMONEY.HOST` 的前半段。只留一份字面量。
+ * 图表标的 `EASTMONEY` 的前半段。只留一份字面量。
  *
  * @module dsh-invest-provider-eastmoney/shared/descriptor
  */

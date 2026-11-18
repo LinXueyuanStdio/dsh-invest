@@ -4,7 +4,7 @@
  * 这里不是另造一条取数链路,而是把「自选要的行情」翻译成宿主行情缓存认识的一次
  * 读取:
  *
- *  · venue / ticker 来自 `instrumentId`(`binance:BTCUSDT` / `BINANCE.HOST:BTCUSDT`)。
+ *  · venue / ticker 来自 `instrumentId`(`binance:BTCUSDT`)。
  *    没有冒号的裸 ticker 不合法:取数端点是标的自己的属性,读取期拿某个全局值去补
  *    只会猜错 —— 用户改了别处的设置,`BTCUSDT` 就指向另一个交易所。
  *  · 最新价 = 最近一根 **1 分钟** 收盘价(日线收盘是「昨天的价」,标成最新价就是
@@ -125,9 +125,8 @@ export interface ParsedInstrument {
 /**
  * 把 `instrumentId` 解析成 venue + ticker。
  *
- * 支持两种写法:`binance:BTCUSDT` 与图表里的 `BINANCE.HOST:BTCUSDT`。venue 统一
- * 小写、去掉 `.host` 前缀 —— 两种写法在宿主里指的是同一个源。**没有冒号的一律
- * 不合法**:端点必须由标的自己携带,不在读取期补一个全局默认值。
+ * venue 统一小写。**没有冒号的一律不合法**:端点必须由标的自己携带,不在读取期
+ * 补一个全局默认值。
  * @param raw - 文档里的 instrumentId。
  * @returns 解析结果;空串或缺 venue 时 undefined。
  */
@@ -138,10 +137,7 @@ export function parseInstrument(raw: string): ParsedInstrument | undefined {
   if (colon < 0) return undefined;
   const ticker = text.slice(colon + 1).trim();
   if (ticker === '') return undefined;
-  const venue = text.slice(0, colon)
-    .trim()
-    .toLowerCase()
-    .replace(/\.host$/, '');
+  const venue = text.slice(0, colon).trim().toLowerCase();
   if (venue === '') return undefined;
   return { venue, ticker: ticker.toUpperCase() };
 }

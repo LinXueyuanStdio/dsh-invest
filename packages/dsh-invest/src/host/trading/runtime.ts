@@ -573,12 +573,11 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return typeof code === 'string' ? code : undefined;
   }
 
-  /** 标的 id 的 venue 前缀：`TENCENT.HOST:000001` → `TENCENT.HOST`。 */
+  /** 标的 id 的 venue 前缀：`tencent:000001` → `tencent`。 */
   function instrumentVenueOf(instrumentId: string): string | undefined {
     const at = instrumentId.indexOf(':');
     if (at <= 0) return undefined;
-    // `TENCENT.HOST:000001` / `BINANCE:BTCUSDT` 的 venue 段可能带 `.HOST` 后缀。
-    return instrumentId.slice(0, at).toLowerCase().split('.')[0];
+    return instrumentId.slice(0, at).toLowerCase();
   }
 
   /** `BINANCE:BTCUSDT` 与 `BTC/USDT` 视为同一标的。 */

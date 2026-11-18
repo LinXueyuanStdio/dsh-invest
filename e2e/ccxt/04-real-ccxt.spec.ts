@@ -11,9 +11,9 @@ import { expect, test } from '@playwright/test';
 import { dismissStartupGates, openChartTabs, isBarsUrl } from '../charts/helpers.ts';
 
 const CASES = [
-  { id: 'gate', label: 'Gate', host: 'GATE.HOST', fixture: 'gate-real-chart.json' },
-  { id: 'coinbase', label: 'Coinbase', host: 'COINBASE.HOST', fixture: 'coinbase-real-chart.json' },
-  { id: 'hyperliquid', label: 'Hyperliquid', host: 'HYPERLIQUID.HOST', fixture: 'hyperliquid-real-chart.json' },
+  { id: 'gate', label: 'Gate', host: 'GATE', fixture: 'gate-real-chart.json' },
+  { id: 'coinbase', label: 'Coinbase', host: 'COINBASE', fixture: 'coinbase-real-chart.json' },
+  { id: 'hyperliquid', label: 'Hyperliquid', host: 'HYPERLIQUID', fixture: 'hyperliquid-real-chart.json' },
 ] as const;
 
 test.describe('真实 ccxt 公网图表', () => {

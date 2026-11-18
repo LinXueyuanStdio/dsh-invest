@@ -255,7 +255,7 @@ function barOf(value: unknown, index: number): OHLCV {
  * 把宿主的一个标的映射成 Vela 的 `SymbolDescriptor`。
  *
  * `prefix` 刻意不填:对加密交易所来说 provider 名就是身份,Vela 会用它拼
- * `PREFIX:TICKER`(宿主适配器因此写作 `BINANCE.HOST:BTCUSDT`)。填一个假的
+ * `PREFIX:TICKER`。填一个假的
  * listing prefix 会让同一条序列出现两种写法。
  * @param value - 宿主响应里的一条。
  * @param index - 第几条(报错用)。
@@ -281,9 +281,7 @@ function symbolOf(value: unknown, index: number): SymbolDescriptor {
 /**
  * provider 的注册名 = venue id 本身。
  *
- * 曾经是 `<venue>.host`(用来和 Vela 自带的直连 provider 区分)。规矩改成「前端
- * 不取数、所有源都走宿主」之后不再需要那个后缀,一个源只有一个名字;历史写法由
- * `bareSymbol()` 在读入时归一。
+ * 前端不取数、所有源都走宿主,所以一个源只有一个名字,不需要额外后缀。
  * @param venueId - venue id。
  * @returns 注册名(裸 id)。
  */

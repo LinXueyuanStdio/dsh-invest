@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "revision": 7,
-  "symbol": "GATE.HOST:BTC/USDT",
+  "symbol": "GATE:BTC/USDT",
   "timeframe": "240",
   "view": {
     "from": 0,

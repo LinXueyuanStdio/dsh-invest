@@ -37,14 +37,14 @@ const QUOTE_ASSETS = [
 ] as const;
 
 /**
- * 标的里的 provider 段:`BINANCE.HOST:BTCUSDT` → `binance`。
+ * 标的里的 provider 段:`BINANCE:BTCUSDT` → `binance`。
  * @param symbol - Vela 标的。
  * @returns 小写 provider;没有 provider 段时为空串。
  */
 export function venueOfSymbol(symbol: string): string {
   const at = symbol.indexOf(':');
   if (at < 0) return '';
-  return symbol.slice(0, at).replace(/\.host$/i, '').toLowerCase();
+  return symbol.slice(0, at).toLowerCase();
 }
 
 /**

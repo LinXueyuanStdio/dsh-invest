@@ -17,9 +17,9 @@ DSH 应用插件:把 **长桥(Longbridge)** 的港股/美股行情、账户与�
 | `history` | `longbridge` 港股/美股 K 线(图表 / 自选 / 状态行) |
 | `execution` | 交易执行器(下单/查单/撤单/账户快照/挂单/对账/探测) + 交易所适配器(App Key → 账户卡，实盘 / 模拟盘) |
 | `detail` | `longbridge:detail` 标的详情:盘口 / 资讯 / 简况(见下) |
-| `ctx.invest.charts`(浏览器半) | `LONGBRIDGE.HOST` 的周期表(没有浏览器直连 provider) |
+| `ctx.invest.charts`(浏览器半) | `LONGBRIDGE` 的周期表(没有浏览器直连 provider) |
 
-装上之后图表里的标的长这样:`LONGBRIDGE.HOST:700.HK`、`LONGBRIDGE.HOST:AAPL.US`。
+装上之后图表里的标的长这样:`LONGBRIDGE:700.HK`、`LONGBRIDGE:AAPL.US`。
 代码用长桥自己的 `代码.市场` 写法(`700.HK` / `AAPL.US` / `BRK.B.US`),**必须带
 市场后缀** —— 本包不猜 `700` 是港股还是美股。
 

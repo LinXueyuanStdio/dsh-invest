@@ -221,8 +221,8 @@ interface ProviderDescriptor {
   （Binance `exchangeInfo`、Coinbase `/products`、Hyperliquid `meta`）并缓存一小时，
   浏览器只收一份精简列表（`{ ticker, description?, type? }`）。客户端适配器实现
   `listSymbols()` 之后，Vela 的 symbol search 才会**同时**列出多个源的标的；选中
-  `.HOST` 那一行写的是 `BINANCE.HOST:BTCUSDT`（provider 名即前缀），因此不会和直连
-  源的 `BINANCE:BTCUSDT` 混在一起。通用/自定义源没有可移植的目录约定，不实现枚举。
+  一行写的是 `BINANCE:BTCUSDT`（provider 名即前缀）。通用/自定义源没有可移植的
+  目录约定，不实现枚举。
 - **标的元数据**：`GET /data/:venue/symbol?ticker=` 从**同一份**目录缓存里查
   （最小价格变动在解析目录时就抓好：Binance `PRICE_FILTER.tickSize`、Coinbase
   `quote_increment`、Hyperliquid `szDecimals`），不额外打上游。客户端据此实现

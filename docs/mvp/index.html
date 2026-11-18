@@ -1710,14 +1710,14 @@ pre .t{color:#8fd0ff}
   <thead><tr><th>路径</th><th>谁发起</th><th>数据在哪</th><th>可观测性</th><th>典型用途</th></tr></thead>
   <tbody>
     <tr><td><b>浏览器直连</b><br><code>BINANCE:BTCUSDT</code></td><td>浏览器</td><td>Vela 自己的 bar 数组</td><td>宿主看不见</td><td>看盘，快、零往返</td></tr>
-    <tr><td><b>宿主数据源</b><br><code>BINANCE.HOST:BTCUSDT</code></td><td>宿主</td><td>宿主内存缓存（第一版不落盘）</td><td>可缓存、可限速、可审计</td><td>需要宿主知道你在看什么</td></tr>
+    <tr><td><b>宿主数据源</b><br><code>BINANCE:BTCUSDT</code></td><td>宿主</td><td>宿主内存缓存（第一版不落盘）</td><td>可缓存、可限速、可审计</td><td>需要宿主知道你在看什么</td></tr>
     <tr><td><b>工作区文件</b><br><code>backtest/&lt;name&gt;/data</code></td><td>宿主</td><td>磁盘</td><td>可 diff、可重放</td><td>回测</td></tr>
   </tbody>
 </table></div>
 
 <p>
 前两条路径覆盖同样的三个 venue，用<b>标的前缀</b>区分。Vela 的符号文法本来就允许一个 venue 有多个变体
-（它自己的例子是 <code>BINANCE.US:BTCUSDT</code>），所以 <code>BINANCE.HOST:</code> 不是我们发明的语法。
+（它自己的例子是 <code>BINANCE.US:BTCUSDT</code>），所以 <code>BINANCE:</code> 不是我们发明的语法。
 </p>
 
 <div class="doc-key">
