@@ -4,11 +4,11 @@
  * 三个面，全部**动态注入**（缺一个只少一项能力，不让插件 pending）：
  *  · `ctx.invest.provideVenues` —— 公开 K 线 venue（图表 / 自选 / 标的目录）与它的
  *    详情切面（A 股个股新闻/F10、场内 ETF 基金资料/盘口）；
- *  · `ctx.invest.provideDatasets` —— 发现页卡片要的四张横截面榜单；
- *  · `ctx.investHomeCards.register` —— 这四张卡的宿主元数据（名字/跨度/目标）。
+ *  · `ctx.invest.provideDatasets` —— 发现页卡片要的五张横截面榜单；
+ *  · `ctx.investHomeCards.register` —— 这五张卡的宿主元数据（名字/跨度/目标）。
  *
  * 本模块**不** value-import 核心，也不被核心 import —— 两侧只共享类型契约。
- * 核心不认识东财；缺了这个包，图表里就没有 `EASTMONEY`、发现页那四张卡就停在占位。
+ * 核心不认识东财；缺了这个包，图表里就没有 `EASTMONEY`、发现页那五张卡就停在占位。
  *
  * @module dsh-invest-provider-eastmoney
  */
@@ -178,7 +178,7 @@ export function apply(ctx: HostCtx): void {
     ctx.inject(['invest'], (injected) => {
       const invest = investOf(injected.get('invest'));
       if (invest === undefined) {
-        log.warn?.('invest 未就绪：venue 与 dataset 未注册（首页四张卡会显示缺少数据源）。');
+        log.warn?.('invest 未就绪：venue 与 dataset 未注册（首页五张卡会显示缺少数据源）。');
         return;
       }
       registerEffect(ctx, log, 'eastmoney:venues', () => {
@@ -202,7 +202,7 @@ export function apply(ctx: HostCtx): void {
     ctx.inject(['investHomeCards'], (injected) => {
       const cards = homeCardsOf(injected.get('investHomeCards'));
       if (cards === undefined) {
-        log.warn?.('investHomeCards 未就绪：四张东财卡片未注册（发现页保留占位）。');
+        log.warn?.('investHomeCards 未就绪：五张东财卡片未注册（发现页保留占位）。');
         return;
       }
       registerEffect(ctx, log, 'eastmoney:cards', () => registerEach(

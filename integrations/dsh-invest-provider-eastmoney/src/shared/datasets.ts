@@ -1,5 +1,5 @@
 /**
- * 东财四个发现页 dataset 的身份、参数与载荷契约（纯常量与类型）。
+ * 东财五个发现页 dataset 的身份、参数与载荷契约（纯常量与类型）。
  *
  * id 就是首页 seed 里的卡片 id：`<plugin>:<local>`。卡片按这个 id 订阅，宿主按这个
  * id 注册 —— 两边写错一个字的表现是「卡片一直在等数据」，而不是报错，所以字面量
@@ -102,8 +102,8 @@ export interface LimitUpPayload {
 /*
  * ── 行情侧栏 / 9 工具用的横截面数据 ─────────────────────────────────────────
  *
- * 下面这些 id 里只有 `capital-flow` 在首页 seed（它是第四张卡的数据）；其余不在
- * seed 里，但和四张卡是同一个 `dataset` 面：一张表、一个轮询节奏、一个稳定的载荷形状。
+ * 下面这些 id 里 `capital-flow` 与 `calendar` 在首页 seed（第四、第五张卡）；其余
+ * 不在 seed 里，但和五张卡是同一个 `dataset` 面：一张表、一个轮询节奏、一个稳定的载荷形状。
  * 参考插件的侧栏用 9 个私有 RPC 资源表达同一批数据
  * （见 docs/architecture/23-stock-market-migration.md）。
  */
@@ -119,6 +119,9 @@ export const HOTSPOTS_DATASET = 'eastmoney:hotspots';
 
 /** 主力资金净流入榜（首页 `capital-flow` 卡）。 */
 export const CAPITAL_FLOW_DATASET = 'eastmoney:capital-flow';
+
+/** 财经日历（首页 `calendar` 卡）。 */
+export const CALENDAR_DATASET = 'eastmoney:calendar';
 
 /** 要闻头条。 */
 export const HEADLINES_DATASET = 'eastmoney:headlines';
@@ -201,6 +204,32 @@ export interface CapitalFlowRow {
 /** `eastmoney:capital-flow` 的载荷。 */
 export interface CapitalFlowPayload {
   readonly rows: readonly CapitalFlowRow[];
+}
+
+/**
+ * 财经日历的一行（一个即将发布/已发布的事件）。
+ *
+ * 时间统一成北京时间：`date` 是 `YYYY-MM-DD`，`time` 是 `HH:MM`。`importance` 是
+ * 上游的 1–4（越大越重要），不是本包自己的分级；缺失就不出现。
+ * `actual` / `forecast` / `previous` 保留上游的展示文本（`%`、`亿` 等后缀不丢）。
+ */
+export interface CalendarRow {
+  /** 北京时间 `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 北京时间 `HH:MM`；全天事件/上游没给时刻时不出现。 */
+  readonly time?: string;
+  readonly event: string;
+  /** 1–4，越大越重要。 */
+  readonly importance?: number;
+  readonly country?: string;
+  readonly previous?: string;
+  readonly forecast?: string;
+  readonly actual?: string;
+}
+
+/** `eastmoney:calendar` 的载荷。 */
+export interface CalendarPayload {
+  readonly rows: readonly CalendarRow[];
 }
 
 /** 一条财经资讯。 */

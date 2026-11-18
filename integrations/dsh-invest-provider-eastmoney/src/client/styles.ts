@@ -1,5 +1,5 @@
 /**
- * 四张东财卡片 body 的样式(作用域化)。
+ * 五张东财卡片 body 的样式(作用域化)。
  *
  * 外框、卡槽网格与卡片标题由首页画,这里只画 body:列宽、状态行、涨跌颜色。三条
  * 规矩与仓库其余界面一致:每个顶层选择器以 `.dsh-invest-*` 开头;主题令牌只用宿主
@@ -114,6 +114,119 @@ export const EASTMONEY_CSS = `
 
 .dsh-invest-eastmoney-row-capital-flow-detail {
   grid-template-columns: 1.8em minmax(0, 1.4fr) 4.4em auto auto auto auto;
+}
+
+.dsh-invest-eastmoney-calendar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-calendar-row {
+  display: grid;
+  grid-template-columns: 5.6em minmax(0, 1fr);
+  gap: var(--eastmoney-gap);
+  min-width: 0;
+  padding: 4px;
+  border-bottom: 1px solid var(--eastmoney-border);
+}
+
+.dsh-invest-eastmoney-calendar-when {
+  display: flex;
+  flex-direction: column;
+  color: var(--eastmoney-soft);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.dsh-invest-eastmoney-calendar-date {
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-calendar-time {
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-eastmoney-calendar-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-calendar-event {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-calendar-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.dsh-invest-eastmoney-calendar-country {
+  color: var(--eastmoney-soft);
+}
+
+.dsh-invest-eastmoney-calendar-importance {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--eastmoney-hover);
+  font-size: 11px;
+}
+
+.dsh-invest-eastmoney-calendar-importance-high {
+  color: var(--eastmoney-up);
+}
+
+.dsh-invest-eastmoney-calendar-importance-medium {
+  color: var(--eastmoney-soft);
+}
+
+.dsh-invest-eastmoney-calendar-importance-low {
+  color: var(--eastmoney-muted);
+}
+
+.dsh-invest-eastmoney-calendar-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-calendar-table {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-calendar-table-head,
+.dsh-invest-eastmoney-calendar-table-row {
+  display: grid;
+  grid-template-columns: 5.6em 3em minmax(0, 1.6fr) 4.2em 4.8em 4em 4em 4em;
+  align-items: center;
+  gap: var(--eastmoney-gap);
+  min-width: 0;
+  padding: 4px;
+}
+
+.dsh-invest-eastmoney-calendar-table-head {
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+  border-bottom: 1px solid var(--eastmoney-border);
+}
+
+.dsh-invest-eastmoney-calendar-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .dsh-invest-eastmoney-rank {
