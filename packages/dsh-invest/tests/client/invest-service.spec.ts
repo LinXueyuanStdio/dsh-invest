@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { fakeDetailFace } from './helpers/detail-face.ts';
 import { instrumentId } from '../../src/shared/market/ids.ts';
 import { createElement } from 'react';
+import type { InvestDataApi } from '../../src/client/data-api.ts';
 import {
   INVEST_FEATURES,
   INVEST_SERVICE_VERSION,
@@ -376,5 +377,41 @@ describe('标的详情服务面', () => {
     const face = fakeDetailFace();
     const service = createInvestWorkbenchService({ warn: () => { /* 静音 */ }, instrumentDetail: face });
     expect(service.instrumentDetail).toBe(face);
+  });
+});
+
+describe('数据集服务面(ctx.invest.data)', () => {
+  /** 契约上只有四个方法的数据面替身。 */
+  function fakeDataApi(): InvestDataApi {
+    return {
+      subscribe: () => () => { /* 替身不退订 */ },
+      refresh: () => { /* 替身不刷新 */ },
+      peek: () => undefined,
+      status: () => 'live' as const,
+    };
+  }
+
+  it('service.data 就是注入的数据面,能力清单宣告 datasets', () => {
+    const data = fakeDataApi();
+    const service = createInvestWorkbenchService({
+      warn: () => { /* 静音 */ },
+      instrumentDetail: fakeDetailFace(),
+      data,
+    });
+
+    expect(service.data).toBe(data);
+    expect(service.features).toContain('datasets');
+    // 只增不减:原有能力一个都不许被换掉。
+    expect(service.features).toContain('windowType');
+    expect(service.features).toContain('watchlist');
+    // 能力清单是常量数组,不该有重复项。
+    expect(new Set(INVEST_FEATURES).size).toBe(INVEST_FEATURES.length);
+  });
+
+  it('不传 data 的老调用照常工作:只是没有数据面,其余能力不变', () => {
+    const { service } = makeService();
+    expect(service.data).toBeUndefined();
+    // 能力清单仍然宣告数据集(能力是核心提供的,与这一次装配有没有数据面无关)。
+    expect(service.features).toContain('datasets');
   });
 });

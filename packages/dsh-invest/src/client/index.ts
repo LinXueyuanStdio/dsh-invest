@@ -79,6 +79,9 @@ import { registerInstrumentDetailActions } from './instrument/actions.ts';
 import { registerBuiltinTemplates } from './instrument/builtin/templates.tsx';
 import { createDetailMarketApi } from './instrument/market.ts';
 import type { VenueInfoPort } from './instrument/types.ts';
+import { sharedDataStream } from './data-stream.ts';
+import { createDatasetStore } from './dataset-store.ts';
+import { createInvestDataApi } from './data-api.ts';
 
 /** Cordis 插件名。 */
 export const name = 'dsh-invest';
@@ -226,9 +229,25 @@ export function apply(ctx: ClientCtx): void {
     slots: detailSlots,
     translate: (key) => translateWith(localeSource, NAMESPACE, key),
   }), 'dsh-invest: detail builtins');
+  /*
+   * 页面唯一的 WS 与 dataset 账本在**这里**建一次,teardown 也只归这里。
+   *
+   * 图表侧的 `sharedMarketStream()` 只复用同一条页面 socket、只释放自己的 series
+   * 订阅;它 dispose 时不关页面连接(否则图表一关,首页卡片的推送就一起停了 ——
+   * R19)。socket 是懒连的:没人订阅时这里不产生上游连接。
+   */
+  const dataStream = sharedDataStream();
+  const datasetStore = createDatasetStore({ stream: dataStream });
+  const data = createInvestDataApi({ store: datasetStore });
+  ctx.effect(() => () => {
+    // 先收账本(它负责停掉各订阅句柄与宽限计时器),再关页面 socket 本身。
+    datasetStore.dispose();
+    dataStream.dispose();
+  }, 'dsh-invest: data stream + dataset store');
   const invest = createInvestWorkbenchService({
     warn: (message) => { log.warn(`${message}`); },
     instrumentDetail,
+    data,
   });
   setCurrentInvestService(invest);
   const shell = mountShell(ctx, {

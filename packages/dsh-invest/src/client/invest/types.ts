@@ -16,6 +16,7 @@ import type { InstrumentScope } from '../../shared/market/coverage.ts';
 import type { InstrumentId } from '../../shared/market/ids.ts';
 import type { AsOf, Resolution } from '../../shared/market/time.ts';
 import type { PanelRequest, SeriesRequest } from '../../shared/market/series.ts';
+import type { InvestDataApi } from '../data-api.ts';
 import type { ClientCtx } from '../types.ts';
 import type { InvestNavRegistry } from './nav.ts';
 import type { InvestScope, InvestScopeKind } from './scope.ts';
@@ -259,6 +260,13 @@ export interface InvestWorkbenchServiceLike {
   readonly chart: import('../../shared/chart-contributions/types.ts').ChartContributionRegistry;
   /** **单调不减**的能力清单。子插件按它探测,不比较版本号。 */
   readonly features: readonly string[];
+  /**
+   * 浏览器侧 dataset 订阅面（WS 推送，**没有 `read`**）。
+   *
+   * 首页发现卡片用它消费数据；缺省时（老核心 / 精简装配）按没有数据集能力处理。
+   * 能力探测仍看 `features` 里的 `datasets`。
+   */
+  readonly data?: InvestDataApi;
   /**
    * 自选扩展面:列 / 行动作 / 详情页 / 事件。
    *
