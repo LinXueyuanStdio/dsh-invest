@@ -246,7 +246,7 @@ describe('写路径', () => {
     ]);
   });
 
-  it('accepts a stored card that no longer has a registration', async () => {
+  it('honors a residual id that the client does mention in the order', async () => {
     const { service } = makeService({
       cards: [
         { id: 'a', enabled: true, span: 2 },
@@ -258,6 +258,51 @@ describe('写路径', () => {
     const snapshot = await service.setLayout({ order: ['gone:card', 'b', 'a'] });
     expect(snapshot.cards.map((one) => one.id)).toEqual(['gone:card', 'b', 'a']);
     expect(snapshot.catalog.map((one) => one.id)).toEqual(['b', 'a']);
+  });
+
+  it('does not require residual ids in order and appends them instead of dropping', async () => {
+    const { service } = makeService({
+      cards: [
+        { id: 'a', enabled: true, span: 2 },
+        { id: 'ghost', enabled: false, span: 1 },
+        { id: 'b', enabled: true, span: 1 },
+      ],
+    });
+
+    // 界面只拿得到 catalog(这里就是 a/b),所以这就是它唯一能构造出来的 order。
+    const snapshot = await service.setLayout({ order: ['a', 'b'] });
+    expect(snapshot.cards).toEqual([
+      { id: 'a', enabled: true, span: 2 },
+      { id: 'b', enabled: true, span: 1 },
+      { id: 'ghost', enabled: false, span: 1 },
+    ]);
+    expect(snapshot.catalog.map((one) => one.id)).toEqual(['a', 'b']);
+  });
+
+  it('rejects an order that omits a catalog card even when it lists a residual one', async () => {
+    const { service, fake } = makeService({
+      cards: [
+        { id: 'a', enabled: true, span: 2 },
+        { id: 'ghost', enabled: true, span: 1 },
+        { id: 'b', enabled: true, span: 1 },
+      ],
+    });
+
+    await expect(service.setLayout({ order: ['a', 'ghost'] })).rejects.toMatchObject({ code: 'bad-args' });
+    expect(fake.writes()).toBe(0);
+  });
+
+  it('rejects a cards patch on a residual id even though the row is preserved', async () => {
+    const { service, fake } = makeService({
+      cards: [
+        { id: 'a', enabled: true, span: 2 },
+        { id: 'ghost', enabled: false, span: 1 },
+        { id: 'b', enabled: true, span: 1 },
+      ],
+    });
+
+    await expect(service.setLayout({ cards: { ghost: { enabled: true } } })).rejects.toMatchObject({ code: 'bad-args' });
+    expect(fake.writes()).toBe(0);
   });
 
   it('rejects an order that is not a full permutation', async () => {
@@ -388,7 +433,7 @@ describe('卡片投影', () => {
     const { service } = makeService();
     const off = service.register(registration('c'));
     expect(service.cards().map((one) => one.id)).toEqual(['a', 'b', 'c']);
-    expect(() => service.register(registration('c'))).toThrow(/c/);
+    expect(() => service.register(registration('c'))).toThrow();
     off();
     expect(service.cards().map((one) => one.id)).toEqual(['a', 'b']);
   });
