@@ -48,6 +48,7 @@ import {
   parseOtlpEndpoint,
   provideTelemetry,
 } from './host/observability/index.ts';
+import { trackHttpActions } from './host/observability/actions.ts';
 import { createBroker, thrownCode } from './host/actions/broker.ts';
 import { validateArgs } from './host/actions/args.ts';
 import { provideInvestActions } from './host/actions/invest-actions.ts';
@@ -1371,6 +1372,50 @@ async function onboardingBody(
   };
 }
 
+/** GET|HEAD /profile。 */
+async function serveProfile(res: HttpResponseLike, extras: InvestHandlerExtras | undefined): Promise<void> {
+  const store = extras?.onboarding?.();
+  if (store === undefined) {
+    sendJson(res, 503, { code: 'not-implemented', message: '这个部署没有接上画像存储。' });
+    return;
+  }
+  try {
+    sendJson(res, 200, { profile: (await store.readProfile()) ?? null });
+  } catch (error) {
+    sendJson(res, 500, { code: 'script-error', message: `读取画像失败:${describeError(error)}` });
+  }
+}
+
+/** PUT /profile。 */
+async function writeProfileRoute(
+  req: HttpRequestLike,
+  res: HttpResponseLike,
+  extras: InvestHandlerExtras | undefined,
+  log: InvestLogger,
+): Promise<void> {
+  const store = extras?.onboarding?.();
+  if (store === undefined) {
+    sendJson(res, 503, { code: 'not-implemented', message: '这个部署没有接上画像存储。' });
+    return;
+  }
+  const parsed = await readJsonPayload(req, res, readBody(req));
+  if (!parsed.ok) return;
+  const input = typeof parsed.payload === 'object' && parsed.payload !== null
+    ? parsed.payload as Record<string, unknown>
+    : {};
+  try {
+    const profile = await store.writeProfile(input['profile'] as import('./shared/onboarding.ts').InvestmentProfile);
+    sendJson(res, 200, { profile });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      sendJson(res, 400, { code: 'bad-args', message: error.message });
+      return;
+    }
+    log.warn(`写入画像失败:${describeError(error)}`);
+    sendJson(res, 500, { code: 'script-error', message: `写入画像失败:${describeError(error)}` });
+  }
+}
+
 /** GET|HEAD /onboarding。 */
 async function serveOnboarding(res: HttpResponseLike, extras: InvestHandlerExtras | undefined): Promise<void> {
   const store = extras?.onboarding?.();
@@ -1593,7 +1638,7 @@ function sendError(
   message: string,
 ): void {
   if (route === '/charts' || route.startsWith('/charts/')
-    || route === '/settings' || route === '/update-check' || route === '/onboarding'
+    || route === '/settings' || route === '/update-check' || route === '/onboarding' || route === '/profile'
     || route === '/actions' || route.startsWith('/actions/')
     || route === '/detail' || route.startsWith('/detail/')
     || route === '/lake' || route.startsWith('/lake/')
@@ -2102,6 +2147,12 @@ export function createInvestHandler(
       sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
       return;
     }
+    if (route === '/profile') {
+      if (method === 'GET' || method === 'HEAD') return serveProfile(res, extras);
+      if (method === 'PUT') return writeProfileRoute(req, res, extras, log);
+      sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+      return;
+    }
     if (route === '/provider-config' || route.startsWith('/provider-config/')) {
       if (extras?.providerConfigs === undefined) {
         sendError(res, route, 503, 'not-implemented', '这个部署没有接 provider 配置注册表。');
@@ -2289,6 +2340,8 @@ export function createInvestHandler(
           `PUT ${ROUTE_PREFIX}/settings`,
           `GET ${ROUTE_PREFIX}/onboarding`,
           `PUT ${ROUTE_PREFIX}/onboarding`,
+          `GET ${ROUTE_PREFIX}/profile`,
+          `PUT ${ROUTE_PREFIX}/profile`,
           `GET ${ROUTE_PREFIX}/provider-config`,
           `POST ${ROUTE_PREFIX}/provider-config/:id`,
           `GET ${ROUTE_PREFIX}/datasets`,
@@ -3653,7 +3706,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const dispose = webServer.register({
         kind: 'prefix',
         path: ROUTE_PREFIX,
-        handler: createInvestHandler(prefs, () => store.status, {
+        // 只对白名单里的写操作发 `user.action`:GET 与自动保存/下单刻意不埋。
+        handler: trackHttpActions(createInvestHandler(prefs, () => store.status, {
           log: ctx.logger,
           telemetry: (limit) => observability.snapshot(limit),
           observability: () => observability.status(),
@@ -3720,7 +3774,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             const root = await resolveWorkspace.resolve(hints);
             await observability.writeClientLog(root, line);
           },
-        }),
+        }), { prefix: ROUTE_PREFIX, emit: (name, fields) => { observability.event(name, fields); } }),
       });
       if (typeof dispose === 'function') {
         disposers.push(dispose);

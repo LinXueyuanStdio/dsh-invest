@@ -72,6 +72,41 @@ describe('GET /onboarding', () => {
     });
   });
 
+  it('GET /profile 无画像回 null，PUT 后能原样读出', async () => {
+    const store = await tempStore();
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, { onboarding: () => store });
+    const before = await request(handler as Handler, { url: '/dsh-invest/profile' });
+    expect(before).toEqual({ status: 200, json: { profile: null } });
+
+    const profile = {
+      version: 1,
+      updatedAt: '2026-11-18T00:00:00.000Z',
+      markets: ['cn', 'crypto'],
+      goal: 'research',
+      experience: 'some',
+    };
+    const written = await request(handler as Handler, {
+      method: 'PUT',
+      url: '/dsh-invest/profile',
+      body: JSON.stringify({ profile }),
+    });
+    expect(written.status).toBe(200);
+    expect(written.json).toMatchObject({ profile: { markets: ['cn', 'crypto'], goal: 'research' } });
+    const after = await request(handler as Handler, { url: '/dsh-invest/profile' });
+    expect(after.json).toMatchObject({ profile: { markets: ['cn', 'crypto'], goal: 'research' } });
+  });
+
+  it('PUT /profile 形状不认时回 400', async () => {
+    const store = await tempStore();
+    const handler = createInvestHandler(DEFAULT_PREFS, undefined, { onboarding: () => store });
+    const result = await request(handler as Handler, {
+      method: 'PUT',
+      url: '/dsh-invest/profile',
+      body: JSON.stringify({ profile: { markets: ['mars'] } }),
+    });
+    expect(result.status).toBe(400);
+  });
+
   it('有画像时 GET 一起带回（重新引导不再问问卷）', async () => {
     const store = await tempStore();
     await store.writeProfile({

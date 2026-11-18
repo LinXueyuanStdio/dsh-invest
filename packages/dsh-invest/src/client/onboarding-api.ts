@@ -32,6 +32,8 @@ export interface OnboardingSnapshot {
 export interface OnboardingApi {
   read(): Promise<OnboardingSnapshot>;
   update(input: { status: 'started' | 'dismissed'; answers?: OnboardingAnswers }): Promise<void>;
+  /** 整份替换画像（设置页的「编辑画像」）。 */
+  writeProfile(profile: InvestmentProfile): Promise<InvestmentProfile>;
 }
 
 /** 默认超时；本地路由不应更久。 */
@@ -87,6 +89,20 @@ export function createOnboardingApi(options: { fetchImpl?: FetchLike; timeoutMs?
       });
       if (!response.ok) throw new Error(`读取引导状态失败(HTTP ${response.status})`);
       return snapshotOf(await response.json());
+    },
+
+    async writeProfile(profile) {
+      const response = await doFetch('/dsh-invest/profile', {
+        method: 'PUT',
+        headers: withSessionHeader({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ profile }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const body: unknown = await response.json().catch(() => undefined);
+      if (!response.ok) throw new Error(messageOf(body, `保存画像失败(HTTP ${response.status})`));
+      const saved = isRecord(body) ? normalizeProfile(body['profile']) : undefined;
+      if (saved === undefined) throw new Error('保存画像失败：宿主返回的形状不认识');
+      return saved;
     },
 
     async update(input) {

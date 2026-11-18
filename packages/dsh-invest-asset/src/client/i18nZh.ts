@@ -100,6 +100,7 @@ export const DICT_ZH = {
   'settings.sliceStrategy': '策略',
   'settings.showReconciliation': '显示对账残差',
   'settings.showReconciliationHint': '场所数量与本地成交不一致时给出提示。',
+  'asset.emptyAction': '让引导跑一个 paper 账户',
 } as const;
 
 /** 字典 key。 */

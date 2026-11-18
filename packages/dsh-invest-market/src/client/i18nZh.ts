@@ -82,6 +82,9 @@ export const DICT_ZH = {
   'error.unknown': '暂时无法加载',
 
   'chart.aria': '{name}分时',
+  'emptyCard.title': '这一页还没有数据',
+  'emptyCard.body': '行情由数据源插件供数：A股/ETF、加密、预测市场开箱即用；美股要 FMP Key，港股要长桥凭据。',
+  'emptyCard.action': '让引导检查数据源',
 } as const;
 
 /** 中文 key 的联合类型。 */

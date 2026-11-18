@@ -10,6 +10,34 @@
  */
 
 export const MARKET_CSS = `
+.dsh-invest-market-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.24));
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.06));
+}
+
+.dsh-invest-market-empty-card p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-market-empty-card-action {
+  padding: 4px 10px;
+  border: 1px solid var(--dsw-alias-brand-primary, #4d6bfe);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 12px;
+  cursor: pointer;
+}
+
 .dsh-invest-market-root {
   --market-up: var(--dsw-alias-state-error-primary, #f6465d);
   --market-down: var(--dsw-alias-state-success-primary, #0ecb81);

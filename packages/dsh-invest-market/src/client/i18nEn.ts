@@ -82,4 +82,7 @@ export const DICT_EN = {
   'error.unknown': 'Could not load',
 
   'chart.aria': '{name} intraday',
+  'emptyCard.title': 'No data on this page yet',
+  'emptyCard.body': 'Quotes come from data-source plugins. CN/ETF, crypto and prediction markets work out of the box; US needs an FMP key, HK needs Longbridge credentials.',
+  'emptyCard.action': 'Let the guide check data sources',
 } as const satisfies Record<DictKey, string>;

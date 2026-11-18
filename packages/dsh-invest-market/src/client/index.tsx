@@ -119,6 +119,10 @@ export function apply(ctx: ClientCtx): void {
             return createElement(MarketSurface, {
               data: invest.data,
               localeSource,
+              onRestartGuide: () => {
+                const raw = injected.get('invest') as { onboarding?: { request?: () => void } } | undefined;
+                raw?.onboarding?.request?.();
+              },
             });
           },
         });

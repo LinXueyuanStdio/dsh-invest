@@ -53,6 +53,8 @@ export interface AssetSurfaceProps {
   readonly onNotify?: (message: string) => void;
   /** 点持仓标的名打开核心详情；旧核心没有详情面时不传。 */
   readonly onOpenInstrument?: (instrumentId: string) => void;
+  /** 空态里的「让引导跑一个 paper 账户」。 */
+  readonly onRestartGuide?: () => void;
 }
 
 /** 一次成功读取的数据。 */
@@ -549,7 +551,14 @@ export function AssetSurface(props: AssetSurfaceProps): ReactElement {
     : views.length === 0
       ? createElement('div', { className: 'dsh-invest-asset-empty' },
         createElement('div', { className: 'dsh-invest-asset-empty-title' }, t('asset.empty')),
-        createElement('div', { className: 'dsh-invest-asset-empty-hint' }, t('asset.emptyHint')))
+        createElement('div', { className: 'dsh-invest-asset-empty-hint' }, t('asset.emptyHint')),
+        props.onRestartGuide === undefined
+          ? null
+          : createElement('button', {
+            type: 'button',
+            className: 'dsh-invest-asset-empty-action',
+            onClick: props.onRestartGuide,
+          }, t('asset.emptyAction')))
       : createElement('div', { className: 'dsh-invest-asset-layout' },
       createElement('ul', { className: 'dsh-invest-asset-list', role: 'listbox', 'aria-label': t('asset.list.label') },
         visibleViews.length === 0

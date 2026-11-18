@@ -295,6 +295,17 @@ export const ASSET_CSS = `
   font-weight: 600;
 }
 
+.dsh-invest-asset-empty-action {
+  margin-top: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.24));
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 12px;
+  cursor: pointer;
+}
+
 .dsh-invest-asset-empty-hint {
   margin-top: 4px;
   color: var(--asset-muted);

@@ -1532,4 +1532,11 @@ export const DICT_EN = {
   'onboarding.receipt.bodyPlain': 'Profile saved locally. The watchlist and strategies can continue with the agent any time.',
   'onboarding.receipt.continue': 'Keep improving',
   'trading.strategies.emptyAction': 'Let the guide run my first paper strategy',
+  'onboarding.profile.edit': 'Edit profile',
+  'onboarding.profile.save': 'Save',
+  'onboarding.profile.cancel': 'Cancel',
+  'onboarding.profile.saved': 'Profile saved',
+  'onboarding.profile.saveError': 'The profile was not saved. Try again.',
+  'onboarding.profile.pickMarkets': 'Markets you care about',
+  'onboarding.profile.pickGoal': 'What you want to do first',
 } satisfies Record<DictKey, string>;

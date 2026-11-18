@@ -684,6 +684,8 @@ describe('方法门与 404', () => {
       `PUT ${ROUTE_PREFIX}/settings`,
       `GET ${ROUTE_PREFIX}/onboarding`,
       `PUT ${ROUTE_PREFIX}/onboarding`,
+      `GET ${ROUTE_PREFIX}/profile`,
+      `PUT ${ROUTE_PREFIX}/profile`,
       `GET ${ROUTE_PREFIX}/provider-config`,
       `POST ${ROUTE_PREFIX}/provider-config/:id`,
       `GET ${ROUTE_PREFIX}/datasets`,

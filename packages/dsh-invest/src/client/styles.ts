@@ -16262,6 +16262,28 @@ const CSS = `
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
 }
 
+.dsh-invest-profile-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dsh-invest-profile-chip {
+  padding: 4px 10px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.24));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-profile-chip[aria-pressed='true'] {
+  border-color: var(--dsw-alias-brand-primary, #4d6bfe);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 12%, transparent);
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */
