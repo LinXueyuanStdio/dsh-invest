@@ -69,10 +69,9 @@ function investHomeOf(value: unknown): InvestHomeRegistry | undefined {
   return value as InvestHomeRegistry;
 }
 
-/** 四个 tab 的静态描述。 */
+/** 三个 tab 的静态描述（发现页由 home 内建，不在这里注册）。 */
 const TAB_SPECS = [
   { id: 'following', order: 10, titleKey: 'tab.following', kind: 'following' },
-  { id: 'discover', order: 20, titleKey: 'tab.discover', kind: 'latest' },
   { id: 'recommended', order: 30, titleKey: 'tab.recommended', kind: 'recommended' },
   { id: 'hot', order: 40, titleKey: 'tab.hot', kind: 'hot' },
 ] as const;
@@ -158,7 +157,7 @@ export function apply(ctx: ClientCtx): void {
   });
 
   /*
-   * 四个 tab。注册要在首页声明席位之后才生效,所以走 `slots.inject`:席位没声明时
+   * 三个 tab。注册要在首页声明席位之后才生效,所以走 `slots.inject`:席位没声明时
    * 它会等,声明之后自动跑;首页卸载时这里也跟着撤。
    */
   ctx.effect(() => slots.inject(HOME_TABS_SLOT, () => {
