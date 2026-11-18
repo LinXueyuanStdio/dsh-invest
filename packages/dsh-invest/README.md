@@ -7,7 +7,9 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-4d6bfe.svg)](./LICENSE)
 
 > DSH 插件：面向**投资全生命周期**的右侧栏工作台。
-> **当前是 0.1.0 预览版** —— 静态界面 + 只读阶段模型，尚未接入真实投资数据。
+> **当前是 0.4.0** —— 核心只认识契约与空表：行情、图表、自选、标的详情、交易与
+> 回测都通过子插件/provider 接入；0.4.0 新增 **dataset 数据面**（注册、WS 推送、
+> 控制面与诊断路由），首页发现卡片就是它的第一个消费者。
 
 [DSH（DeepSeek Harness）](https://github.com/deepseek-ai/deepseek-harness) 的双半插件：
 node 半在 host 进程注册只读 HTTP 路由，浏览器半在官方右侧栏注册一个 `invest` tab。
@@ -36,22 +38,28 @@ host 半与浏览器半 import 同一份，所以两侧不可能漂移。
 而「计划外的追高」正是从这种错觉里来的。合并后的 `trade` 必须在一段之内同时交代
 买入理由、失效条件与跟踪清单，被合并两段的内容一条都没丢。
 
-## 状态（0.1.0）
+## 状态（0.4.0）
 
 | 能力 | 状态 |
 |---|---|
-| 右侧栏 tab + 静态界面 | ✅ |
+| 右侧栏 tab + 工作台界面 | ✅ |
 | 阶段模型（host 路由 + 界面共享） | ✅ |
 | 中文 / 英文界面（跟随 DSH 语言设置） | ✅ |
 | Plugins 页里的偏好设置（后台会话要面板时怎么处理、是否固定到左侧栏） | ✅ |
-| 行情 / 持仓 / 交易记录 | ❌ 未接入 |
-| 持久化 / 凭据 / 外部命令 | ❌ 刻意不做（预览版不碰用户数据） |
+| 行情 / 图表 / 自选 / 标的详情 | ✅ 由数据源与视图子插件接入；核心只有契约与空表 |
+| 回测 / 模拟盘 / 交易执行 | ✅ 由引擎与执行器插件接入 |
+| dataset 数据面（注册 / WS 推送 / 控制面 / 诊断） | ✅ 0.4.0 |
+| 持仓 / 交易记录 | 由 provider 落文件；核心不持有用户数据 |
+| 凭据 | provider 读写宿主凭据域；核心只在创建/修改账户时把值转交 |
 
-这一版的首要目标是**确立 npm 包名 `dsh-invest`**，并把双半插件的装载链路、
-语言与配置两条接缝打通到可验证的程度。它不写用户数据、不碰凭据、不执行任何外部命令。
+核心是**微内核**：它定义契约、装载插件、合并 WS 与路由，不认识任何交易所的协议
+知识。所以「界面上有什么」取决于装了什么子插件与数据源；没装时每一处都有可断言的
+空态/失败文案，而不是白屏或永恒的转圈（见 AGENTS.md 的「数据态约定」）。
 
-界面上没有数据可读，所以也不存在 loading / error 分支：host 路由没注册时，
-右侧栏照常渲染完整界面（拿不到数据就不显示数据，而不是白屏）。
+**升级到 0.4.0 的公开面变化**：`ctx.invest` 新增 `provideDataset` /
+`provideDatasets` / `datasets` / `homeDir`，`features` 新增 `datasets`；浏览器半新增
+`ctx.invest.data`（`subscribe / refresh / peek / status`，**没有 `read`**）。旧的
+provider 与子插件不受影响 —— 新面全部是增量的。
 
 ## 安装
 
@@ -124,6 +132,8 @@ curl 'http://127.0.0.1:<port>/dsh-invest/catalog/search?q=BTCUSDT&limit=5'  # �
 curl http://127.0.0.1:<port>/dsh-invest/catalog/status                     # 索引行数 / 预热进度
 curl -X POST 'http://127.0.0.1:<port>/dsh-invest/catalog/warm?venues=binance,coinbase'
 curl http://127.0.0.1:<port>/dsh-invest/settings # 数据源与代理设置（GET / PUT）
+curl http://127.0.0.1:<port>/dsh-invest/datasets # dataset 目录（投影，不含实现）
+curl 'http://127.0.0.1:<port>/dsh-invest/datasets/eastmoney:hot-stocks?params=%7B%7D' # 读一份
 curl http://127.0.0.1:<port>/dsh-invest/update-check
 curl 'http://127.0.0.1:<port>/dsh-invest/telemetry?limit=200'  # 最近日志/事件 + 计数
 ```
@@ -239,6 +249,65 @@ ctx.inject(['invest'], (injected) => {
 `../dsh-invest/src/client/service.ts`，与 `dsh-invest` 主入口同一套做法。任何
 value-import 都会把核心打进子插件产物（两份注册表），构建期由
 `tests/build/watchlist-entry.spec.ts` 拦下。
+
+### dataset 数据面（0.4.0）
+
+venue 面回答「某只标的的 K 线」，dataset 回答「一份**命名、参数化**的 JSON」——
+排行榜、涨跌家数、资金流、资讯列表、首页布局这类没有 symbol/timeframe 轴的数据。
+两者共用同一个 WS、同一套缓存纪律，但身份与读路径分开。
+
+**宿主注册**（`ctx.invest`，全部动态注入；缺了只少数据，不让插件 pending）：
+
+```ts
+/** 一次上游读取：核心负责缓存/单飞/超时/载荷上限，provider 只管拿数。 */
+async function read({ port }: DatasetReadContext): Promise<unknown> {
+  return { rows: [] };
+}
+
+const provider: DatasetProvider = {
+  id: 'eastmoney:hot-stocks',                 // <plugin>:<local>，两段都小写
+  title: { zh: '热门股票', en: 'Hot stocks' },
+  description: { zh: '按涨跌幅排序', en: 'Ranked by change' },
+  minIntervalMs: 30_000,                      // 可选；核心取 max(5s, 这个值)
+  cacheTtlMs: 30_000,                         // 可选；读缓存的 TTL
+  read,
+  // 上游自己推数据时才实现；不实现就由宿主按地板轮询 read。
+  subscribe({ minIntervalMs, port, signal }, emit) {
+    const timer = setInterval(() => { void read({ params: {}, port, signal }).then(emit); }, minIntervalMs);
+    return { stop: () => { clearInterval(timer); } };
+  },
+  classifyError(error) { return 'upstream-error'; },  // 可选，折成数据面码
+};
+
+ctx.inject(['invest'], (injected) => {
+  const seam = injected.get('invest') as InvestSeam;
+  return seam.provideDatasets([provider]);
+});
+```
+
+规则：
+
+- **id 只注册一次**：批量注册 all-or-nothing（批内/批外重复都整批拒绝）；disposer
+  带身份检查，只删自己那一条。撤销会通知宿主停掉该 id 的活跃上游。
+- **参数先规范化再当身份**：键序无关；根必须是普通对象；≤2048 字节、≤8 层；不是
+  JSON 的值直接拒绝（`bad-request`），不截断。缺省 / `null` / `{}` 是同一份身份。
+- **地板与上限**：轮询不低于 5s（`DATASET_FLOOR_MS`；`control: true` 为 0，布局这类
+  控制数据用它）。读缓存按 `cacheTtlMs`（同样不低于 5s，`control` 为 0）、同键单飞、
+  8s 超时；单份载荷默认上限 512 KiB，超限是失败，不静默丢字段。
+- **页面只看推送**：`/dsh-invest/market` 这条唯一 WS 新增 `kind: 'dataset'` 帧
+  （行情帧不带 `kind`，缺省即 market）；订阅帧 `{ op:'subscribe', kind:'dataset',
+  dataset, params? }`，`refresh` 让宿主重读一次。上游没有推送能力时由宿主按地板
+  轮询，页面这一侧仍然是推送 —— **不要**在卡片里自己 `setInterval` 或 `fetch`。
+- **浏览器面**：`ctx.invest.data`（`InvestWorkbenchServiceLike.data`）只有
+  `subscribe(dataset, params, onData, onError?, onStatus?)` / `refresh` / `peek` /
+  `status`，**没有 `read`**。同一 key 的 N 个订阅共用一个上游；全零后 1s 宽限再停；
+  页面隐藏时摘掉订阅但保留最后一份值（`peek` 同步可读，不发请求）。
+- **诊断**：`GET /dsh-invest/datasets`（目录投影：id/title/params/control/
+  minIntervalMs/hasSubscribe）与 `GET /dsh-invest/datasets/:id?params=...`
+  （读一份，与 WS 的读路径同一套缓存/单飞）。`/health` 里带 dataset 计数。
+
+`Kind: 'dataset'` 的帧与市场帧共用一条连接与重连逻辑，所以「页面只挂一条上游连接」
+这条约束在加了一整类数据之后仍然成立。
 
 ### provider 一致性套件（`dsh-invest/testing`）
 

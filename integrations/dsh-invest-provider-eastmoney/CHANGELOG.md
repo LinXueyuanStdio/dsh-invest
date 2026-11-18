@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-11-18
 
+- 首页发现页：注册三张卡（热门股票 / 热门板块 / 涨停聚焦）与三个详情组件到
+  `dsh-invest-home.cards` / `dsh-invest-home.card-details`，宿主元数据走
+  `ctx.investHomeCards.register`。卡片只画 body（标题/状态点/整卡点击归首页外框），
+  数据走 `dataset` 推送，五态分派与行内动作复用 `cards/common.tsx`。另外的
+  `capital-flow` 只有宿主元数据（dataset 见下），本版没有客户端卡片 —— 首页会画
+  「卡片组件未加载」，不假装有内容。
 - 新增 `lake` 切面：场内基金**日线**进湖（市场类型 `etf`，`fqt=1` 前复权，只存已收线
   的 bar，整日口径日历）。此前 ETF 日线不进湖 —— 离线/重启后自选没有历史。
   周/月不进湖：那是上游聚合口径，与日线混存会出现两套数。

@@ -127,6 +127,10 @@ error + retry / static）都有可读文本，缺可选字段显示 `—`。样�
 `.dsh-invest-eastmoney-*` 命名空间里，`verify` 会检查 client 产物没有上游主机、没有核心/
 首页的运行期 import。
 
+> 宿主半还注册了第四张「暗盘资金」（`capital-flow`）的元数据，dataset 也已就绪，但
+> **客户端卡片不在本版**：首页会画「卡片组件未加载」。这是刻意的诚实状态 —— 「有数据源」
+> 不等于「有卡片」，两者缺席时给不同的话。
+
 ## 行情湖
 
 `manifest.facets.lake` 提供**场内基金日线**回填（市场类型 `etf`，与 manifest 的

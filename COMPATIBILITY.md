@@ -3,7 +3,8 @@
 本插件与宿主、与各个可选服务之间的**边界**,以及每条边界的证据。只记别的文件
 没有承载的**决定**与**限制**;代码能自证的不重复。
 
-最后核对:**2026-10-14**,目标宿主 `@deepseek-ai/dsh` `0.2.0-rc.2`、`@deepseek-ai/schemastery` `3.18.4`。
+最后核对:**2026-11-18**,目标宿主 `@deepseek-ai/dsh` `0.2.0-rc.2`、`@deepseek-ai/schemastery` `3.18.4`。
+本仓库版本:核心 `0.4.0` / 首页 `0.2.0` / 东财 `0.3.0` / Viben `0.2.0`。
 
 > **路径约定(M0 起)**:核心包住在 [`packages/dsh-invest/`](./packages/dsh-invest),
 > 所以本文里的 `src/...`、`scripts/...`、`lib/...`、`package.json` 一律相对**该目录**;
@@ -186,7 +187,11 @@ peer 会让**旧宿主整份 bundle 静默跳过**——代价远大于一条可
 3. **没有兼容矩阵测试**(对照物:`tests/baselines.ts` + `tests/compat/`)。它需要拉真实
    dsh tag 并装依赖,成本由「支持多个宿主代际」这个需求证明;而本插件当前**没有**
    宿主依赖(见 §1),所以矩阵能覆盖的东西极少。加门禁时(§1 末尾)必须一起加。
-4. **没有类型产物**(`lib/index.d.ts`)。本包没有外部消费者;`tsconfig` 是 `noEmit`。
+4. **类型产物只覆盖公开入口**(`lib/index.d.ts`、`lib/client/service.d.ts`、
+   `lib/identity.d.ts`、`lib/testing.d.ts` 与首页的 `lib/index.d.ts` /
+   `lib/client/service.d.ts`)。`files` 收 `lib/**/*.d.ts`,所以消费者不必把源码目录
+   当类型 ABI。**内部的 `lib/host/**` 声明只作为这些入口的依赖被带出去**,不是承诺:
+   它们可能随小版本改形状,直接 import 内部路径不受兼容保护。
 5. **没有投影单元 / 会话状态通道**。投资数据不是会话日志,`ctx.sessionProjections`
    不适用;数据通道是自建 HTTP 路由(§6)。
 6. **没有 lint / 格式化闸门**。`ci.yml` 明确不跑源码卫生那一族(理由写在那个文件的注释里)。
@@ -221,3 +226,70 @@ peer 会让**旧宿主整份 bundle 静默跳过**——代价远大于一条可
 - `Volatile` 与 `plainConfig`:`packages/util/cosmokit`、`packages/settings/settings/src/schema.ts`
 - 插件兼容预检:`packages/boot/app-boot/src/plugin-compatibility.ts`
 - 插件展示元数据(`icon` / `locale/*.json`):`packages/boot/app-boot/src/package-meta.ts`
+
+## 9 · 0.4.0 的公开契约（dataset / 类型产物 / 首页）
+
+本节记录 **0.4.0 相对 0.3.0** 的公开面变化。全部是**增量**:旧的 provider、子插件与
+`ctx.invest` 形状都不动。
+
+### 9.1 版本与依赖边
+
+| 包 | 0.3.0 线 | 0.4.0 线 | 理由 |
+|---|---|---|---|
+| `dsh-invest` | `0.3.0` | `0.4.0` | 新公开面(dataset 契约、`ctx.invest.data`、`homeDir`、`features`) |
+| `dsh-invest-home` | `0.1.0` | `0.2.0` | 发现页(卡片/布局/详情栈/搜索) |
+| `dsh-invest-provider-eastmoney` | `0.2.0` | `0.3.0` | 首页三张卡 + 详情 + dataset/lake |
+| `dsh-invest-provider-viben` | `0.1.0` | `0.2.0` | 跟随首页 `0.2.0` 的 peer 下界 |
+
+子插件对核心/首页一律写 `workspace:^`(发布时替换成 `^<minor>`)。消费者升级到
+核心 `0.4.x` 时,首页需要 `>=0.2.0`;东财与 Viben 的 peer 也随之上移。**`0.3.x` 的
+子插件仍能装**,但它们拿不到新面(按 `features` / 形状再证降级)。
+
+### 9.2 新增的公开面
+
+- **核心根导出**(`dsh-invest`):`DatasetProvider`、`DatasetEvent`、`DatasetInfo`、
+  `DatasetReadContext`、`DatasetSubscribeContext`、`DatasetSubscription`(纯类型;
+  `LocalizedText` 此前已从根导出,`shared/cards` 的 `HomeCardRegistration` 依赖它)。
+- **`ctx.invest` 运行时面**:`provideDataset(provider)` /
+  `provideDatasets(providers)` / `datasets()` / `homeDir: string`;`features` 尾部追加
+  `datasets`(只增不减,不重排)。`datasetOf(id)` 刻意**不**进 seam —— 按 id 取
+  provider 是宿主读路径的口子,不是注册面。
+- **浏览器面**:`InvestDataApi`(`subscribe` / `refresh` / `peek` / `status`,
+  **没有 `read`**),经 `InvestWorkbenchServiceLike.data` 暴露。
+  没有 `read` 是**决定**:一旦有一次性读取,卡片会在「等推送」与「自己拉一次」之间
+  分叉,前端轮询会以第二种形态长回来;宿主读路径只服务 WS Hub。核心以
+  `tests/host/invest/datasets/*` 钉住这条。
+- **HTTP**:`GET /dsh-invest/datasets`(目录投影)与 `GET /dsh-invest/datasets/:id`
+  (读一份)。`/health` 带 dataset 计数。仍是 §6 的 loopback + 方法门。
+- **首页包**:`exports["."]` 现在有 `types`;`exports["./client/service"].types` 指向
+  **真实存在**的 `lib/client/service.d.ts`(0.2.0 之前指向一个不会产出的路径);`files`
+  收 `lib/**/*.d.ts`。`scripts/build-types.mjs` 从 `src/index.ts` 与
+  `src/client/service.ts` emit,依赖的 `shared/cards` / `host/registry` 随 import 一起
+  带出。首页的声明**对着核心的已发布声明**编译(`tsconfig.dts.json` 的 `paths` 指
+  `../dsh-invest/lib/index.d.ts`),不拿核心源码当类型 ABI。
+- **首页席位**:`dsh-invest-home.tabs` / `.discover` / `.cards` / `.card-details`
+  四个 list/single 席位名进入公开契约;`ctx.investHome.features` =
+  `cards` / `cardDetails` / `surfaces` / `search` / `layout`。
+- **首页 host 路由**:`/dsh-invest-home/*`(`PUT /layout`、`POST /reset`、
+  `GET /layout`、`GET /health`)。访问门是**首页自己复制**的核心判据(loopback +
+  方法门),它不 value-import 核心;两边改判据时必须一起改。
+
+### 9.3 已知延期（不在 0.4.0 里）
+
+- 东财 dataset 的**市场级上/下/炸板统计**与**板块 `sort` 参数**:首批载荷只有
+  `count + rows`(涨停)与行业板块的 `inflow`,留待数据扩展。
+- **首页「暗盘资金」卡的客户端组件**:宿主元数据与 dataset 已注册,本版没有组件,
+  界面显示「卡片组件未加载」——这是**诚实**状态,不是隐藏功能。
+- **Viben 的旧 `discover` tab 删除**:首页内建 tab(priority `-1`)已经遮蔽它,
+  删除是清理而不是行为变更;留给 Viben 自己的提交(Task 21 因该文件有并发改动而延期)。
+- **Viben 的 search provider**:协议已开,首页默认用核心目录索引兜底;社区来源需要时
+  另开任务。
+
+### 9.4 类型 ABI 的验证方式
+
+`0.4.0` 的判据不是「`pnpm build` 绿」,而是**用已构建的包做一次消费方 typecheck**:
+把东财的 `tsconfig` 里的 `paths` 去掉,让 `dsh-invest-home/client/service` 走
+`package.json` 的 `exports.types` 解析到 `lib/client/service.d.ts`、`dsh-invest` 解析到
+`lib/index.d.ts`,再 typecheck 东财的 `src/**`。这条在 Task 22 里跑过(退出码 0,
+`--traceResolution` 确认命中 `lib/**` 而不是源码)。**重建首页时先重建核心**,否则
+首页声明会对着一份旧的 `lib/index.d.ts` 编译。

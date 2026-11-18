@@ -3,10 +3,33 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.4.0] - 2026-11-18
 
 ### Added
 
+- **dataset 数据面（0.4.0 的新公开契约）**：一份**命名、参数化**的 JSON 数据。
+  - 契约在 `src/shared/invest/dataset.ts`：`DatasetProvider`
+    （`id/title/description?/params?/read/subscribe?/classifyError?/control?/
+    minIntervalMs?/cacheTtlMs?/maxBytes?`）、`DatasetEvent`（`data/asOf/stale?`）、
+    `DatasetInfo`。id 是 `<plugin>:<local>`（两段小写）；参数先规范化（键序无关、
+    根必须是普通对象、≤2048 字节、≤8 层），非法参数是拒绝而不是截断。
+  - 注册面在 `ctx.invest`：`provideDataset` / `provideDatasets` / `datasets()`，
+    `features` 新增 `datasets`。同 id 重复注册整批拒绝（all-or-nothing），disposer
+    带身份检查；撤销会通知宿主停掉该 id 的活跃上游。
+  - 读路径（`host/invest/datasets/read.ts`）：**5s 地板**（`DATASET_FLOOR_MS`，
+    `control: true` 为 0）、同键单飞、读缓存按 TTL、8s 超时、单份载荷上限
+    （默认 512 KiB，超限是失败不截断）。
+  - 推送面（`host/invest/datasets/hub.ts`）：页面唯一 WS（`/dsh-invest/market`）
+    新增 `kind: 'dataset'` 帧；上游有 `subscribe` 时用上游推送，没有时由宿主按地板
+    轮询 —— 页面看到的始终是推送，前端不轮询。`refresh` 让宿主重读一次。
+  - 浏览器面（`src/client/data-api.ts`）：`ctx.invest.data` 只有
+    `subscribe / refresh / peek / status`，**没有 `read`**。store 负责同 key 一个
+    上游、refcount、全零后 1s 宽限、页面隐藏时摘订阅但保留旧值。加一次性 `read`
+    会让「等推送」与「自己拉一次」分叉，轮询会以第二种形态长回来。
+  - 诊断：`GET /dsh-invest/datasets`（目录投影）与 `GET /dsh-invest/datasets/:id`
+    （读一份，参数走 query）；`/health` 里带 dataset 计数。
+- **`ctx.invest.homeDir`**：宿主解析好的 DSH home（`$DSH_HOME` 或 `~/.dsh`）。子插件
+  要落自己的文件时取它，不要各自再读一遍环境变量（那会在宿主显式配置时读到另一个值）。
 - **`profile` 改成合并式 section**：同一 section 的多个 provider 原本是回退链
   （取第一个成功的），现在 `profile` 例外 —— 各 provider 的段落**拼接**成一份
   文档（同 id 段落后者丢弃，warnings 全部保留），主来源仍取优先级最高的那个。

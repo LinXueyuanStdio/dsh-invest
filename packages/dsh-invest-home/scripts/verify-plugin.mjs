@@ -30,8 +30,16 @@ const norm = (one) => one.replace(/^\.\//, '');
 console.log('清单:');
 check(pkg.name === 'dsh-invest-home', `包名是 dsh-invest-home(${pkg.name})`);
 check(pkg.dsh?.bundle?.patch === './cordis.patch.yml', 'dsh.bundle.patch 指向 cordis.patch.yml');
-check(pkg.exports?.['.'] === './lib/index.js', 'exports["."] 指向 host 产物');
+/*
+ * `exports["."]` 是带条件的对象(types / import / default):打包后 `types` 必须指向
+ * 真实 emit 出来的声明,否则下游 `import type { HomeCardRegistration } from
+ * 'dsh-invest-home'` 会退化成 any。`./client/service` 同理 —— 它是子插件的类型入口。
+ */
+const root = pkg.exports?.['.'];
+check(typeof root === 'object' && root !== null && root.import === './lib/index.js', 'exports["."] 指向 host 产物');
+check(typeof root === 'object' && root !== null && root.types === './lib/index.d.ts', 'exports["."].types 指向 emit 的声明');
 check(pkg.exports?.['./client'] === './lib/client.js', 'exports["./client"] 指向 client 产物');
+check(pkg.exports?.['./client/service']?.types === './lib/client/service.d.ts', 'exports["./client/service"].types 指向 emit 的声明');
 check(pkg.exports?.['./locale/*.json'] !== undefined, 'exports 暴露 locale/*.json');
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
 check(patch.includes('dsh-invest-home'), 'cordis.patch.yml 里的 insert 用完整包名');
@@ -53,7 +61,7 @@ try {
 }
 
 if (files !== null) {
-  for (const one of ['lib/index.js', 'lib/client.js', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json', 'README.md', 'THIRD-PARTY-NOTICES.md', 'icon.svg']) {
+  for (const one of ['lib/index.js', 'lib/client.js', 'lib/index.d.ts', 'lib/client/service.d.ts', 'lib/shared/cards.d.ts', 'lib/host/registry.d.ts', 'cordis.patch.yml', 'locale/zh.json', 'locale/en.json', 'README.md', 'THIRD-PARTY-NOTICES.md', 'icon.svg']) {
     check(files.includes(one), `包里含 ${one}`);
   }
   const leaked = files.filter((one) => one.endsWith('.map') || one.startsWith('src/') || one.startsWith('scripts/') || one.startsWith('tests/') || one.startsWith('node_modules/'));

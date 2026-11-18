@@ -1,13 +1,14 @@
 # dsh-invest-home
 
-**首页**：DSH 投资 tab 里的第一个一级页面（`home`）。
+**首页**：DSH 投资 tab 里的第一个一级页面（`home`，`order: 0`）。
 
 第一行是**登录头像 / 搜索 / 消息**；第二行是一条可被下游插件注入的 **tablist**；
 下面是当前 tab 的详情。左右滑动切换 tab，上下滚动时 tablist 粘滞在顶部，头部按
 滚动距离做视差与淡出。
 
-首页自己**不认任何具体内容**：关注 / 发现 / 推荐 / 热榜都由 provider 注册进来
-（例如 [`dsh-invest-provider-viben`](../../integrations/dsh-invest-provider-viben)）。
+首页自己**不认任何具体内容**：关注 / 推荐 / 热榜都由 provider 注册进来
+（例如 [`dsh-invest-provider-viben`](../../integrations/dsh-invest-provider-viben)）；
+首页**内建**的「发现」tab 也不画具体卡片，卡片是数据源插件注册的元数据 + 组件。
 
 ## 运行
 
@@ -18,7 +19,118 @@ pnpm dev:register                             # 把核心与子插件注册进 p
 pnpm dev:web                                  # 重启 dsh web
 ```
 
-## 对外两样
+## 首页结构
+
+| 区域 | 是什么 | 谁提供 |
+|---|---|---|
+| 头部 | 登录头像 / 搜索浮层入口 / 消息 | 首页自己 |
+| tablist | `dsh-invest-home.tabs` 席位里的条目 | provider 注册，首页画 |
+| 发现 tab | masonry 卡片网格 + 卡片详情栈 + 自定义布局 | **首页内建**（priority `-1`，遮蔽旧版 viben 的同名 tab） |
+| 关注 / 推荐 / 热榜 | provider 自己的面板 | Viben 等 provider |
+
+## 发现页（0.2.0）
+
+### 三张真卡 + 七个位置
+
+内建发现 tab 的目录由首页的**期望目录**（`src/shared/catalog.ts`）给出 10 个位置，
+其中随本版真正交付的是东财的三张卡：
+
+- **热门股票**（`eastmoney:hot-stocks`，双列）：涨幅榜，带成交额；
+- **热门板块**（`eastmoney:hot-sectors`）：行业板块涨幅、领涨股、主力净流入；
+- **涨停聚焦**（`eastmoney:limit-up`）：涨停池，带首封时间、连板与原因。
+
+其余 7 个位置是**契约与占位**，不是隐藏功能：没有数据源插件时显示
+「待安装数据源 + 需要安装哪个插件」；数据源注册了但客户端卡片没跟上时显示
+「卡片组件未加载」（本版的「暗盘资金」就是这一类 —— 宿主元数据已注册，卡片组件
+还没有）。目录里还有成交趋势 / 全球机会 / 并购重组 / 财经日历 / 数据中心等位置，
+它们等后续的数据源与组件，**本版不假装有**。
+
+### 卡片 = 宿主元数据 + 浏览器组件
+
+两半按同一个 id（`<plugin>:<local>`）对齐，写错一个字的表现是「装了但卡片一直
+显示组件未加载」，所以 id 只存一份：
+
+```ts
+// host 半：注册卡片元数据（名字 / 跨度 / dataset / 打开目标）
+ctx.inject(['investHomeCards'], (injected) => {
+  const cards = injected.get('investHomeCards') as InvestHomeCardsService;
+  return cards.register({
+    id: 'eastmoney:hot-stocks',
+    name: { zh: '热门股票', en: 'Hot stocks' },
+    description: { zh: '按涨跌幅排序的 A 股列表（附成交额）', en: '…' },
+    defaultSpan: 2,
+    dataset: { id: 'eastmoney:hot-stocks' },
+    target: { kind: 'detail' },
+  });
+});
+
+// 浏览器半：注册卡片 body 与详情组件（只 import type 首页的契约）
+ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.register({
+  name: 'dsh-invest-home.cards',
+  id: 'eastmoney:hot-stocks',
+}, HotStocksCard)), 'eastmoney: hot stocks card');
+```
+
+卡片组件只画 **body**：标题、状态点、整卡点击、拖拽把手都在首页的 `CardFrame` 里，
+每张卡的可达性行为只有一份实现。组件收到的是五态数据视图
+（`HomeCardData`：`static` / `loading` / `ready` / `empty` / `error`，`ready` 可能带
+`stale`），**没有** HTTP、没有自己的轮询 —— 数据只从页面的唯一 WS 推送。
+
+可用性由**宿主**算，不由组件猜：没装 provider 是 `no-provider`，声明了 dataset 但
+没有注册是 `dataset-missing`。所以「装了数据源但没装首页卡片组件」与「没装数据源」
+在界面上是两句不同的话。
+
+### 布局
+
+发现页的布局是**全局文件**（`$DSH_HOME/invest/home/home.sqlite`，跨工作区共享），
+不是宿主的 domain，也不在浏览器 localStorage：
+
+- 每张卡是一行 `{ id, enabled, span }`，数组顺序就是显示顺序；
+- 写入带 `baseRevision` 的乐观并发检查，冲突回 409 且**不清**用户弹窗里的草稿；
+- 页面读布局只走核心的控制 dataset `dsh-invest-home:layout`（WS 推送、无 5s 地板、
+  无读缓存），不 GET、不轮询；写只有一次 `PUT /dsh-invest-home/layout`，
+  `POST /dsh-invest-home/reset` 恢复默认。`GET /dsh-invest-home/layout` 与
+  `/health` 只给诊断/curl；
+- **拖拽**走卡片把手（pointer 手势），保存时把可见卡的新顺序摊回完整目录顺序；
+  禁用卡没参与拖拽，占住原位置。把手的键盘等价物是「打开自定义弹窗」。
+
+「自定义首页」弹窗（宿主 `Modal`）可以调顺序、开关、单/双列，保存发**完整 order**
++ 用户真的改过的 per-card 补丁 + 保存那一刻的 `baseRevision`；读不到布局时整份
+只读，把默认值画成「当前布局」是在告诉用户一个还没读到的答案。
+
+### 卡片详情栈
+
+点卡片标题进**发现 tab 里的栈**（不是浮窗、也不是一级页）：同一内容区换成详情，
+返回回到原来的滚动位置与焦点。打开顺序是固定的：
+
+1. 卡片注册了详情组件（`dsh-invest-home.card-details`，同 id）→ 进栈；
+2. 否则卡的 `target.kind === 'instrument'` → 核心的标的详情；
+3. `target.kind === 'page'` → 一级导航页；
+4. 都没有 → 标题画成 `<h3>`，不做「可点但没反应」的假按钮。
+
+栈归**发现面外壳**而不是默认容器：替换面调同一个 `openCardDetail`，行为不随版式变。
+`Esc` 只关栈顶，pop 后焦点还给打开它的控件。
+
+### 搜索
+
+头部的搜索是**模态浮层**（宿主 `Modal`，portal 到 `body`），不是原地替换导航行：
+
+- 默认来源是核心的目录索引（`GET /dsh-invest/catalog/search`，一次输入一次请求、
+  250ms 防抖、新查询立刻 abort 旧查询、**不轮询**）；下游可以用更小的
+  `ctx.investHome.registerSearch({ order })` 整条替换；
+- 状态有 idle / loading / ready / empty / error / warming / unavailable 七种
+  （需求里的五态 + 两种前置态），每一种都有可断言的文案；`warming` 由 provider 抛
+  `code: 'warming'` 表达，画成「标的库正在准备」而不是失败；
+- 结果只来自**一个**来源，不合并：两份来源的行 id 语义不同，合并会让「打开哪一只」
+  变成猜测。
+
+### 替换与逃生口
+
+发现面是 `dsh-invest-home.discover` 席位（single，priority 最小者生效）。首页的默认
+容器以 priority `1000` 注册；下游用更低的 priority 可以整页替换发现面，卸载后自动
+回到默认面。`?dsh-invest-home=default` 是只在本次页面生命周期内生效的逃生口，不写盘。
+
+## 对外契约
 
 ### 1. tablist 席位 `dsh-invest-home.tabs`
 
@@ -35,24 +147,44 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.tabs', () => ctx.slots.regist
 
 面板组件收到
 [`InvestHomeTabProps`](src/client/tab.ts)：`locale` / `active` / `sessionId` /
-`workspace` / `search`。**没有** `t` —— 文案属于 provider 自己的字典，首页只传环境。
+`workspace`。**没有** `t` —— 文案属于 provider 自己的字典，首页只传环境。
 
 首页是**自己**画 tablist 的（原生 `role="tablist"` + pointer 手势），所以下游拿到
 的是「往席位里注册」，而不是「让宿主画一个按钮」。
 
 > 宿主的席位核心要求**先声明后注册**。首页把一个空条目挂到 `shell.overlay`、把
-> `dsh-invest-home.tabs` 写进它的 `children` 表来完成声明；页面渲染仍然由首页接管。
-> 这样既不新增宿主席位，也不需要核心为首页改任何东西。
+> 四个子席位写进它的 `children` 表来完成声明；页面渲染仍然由首页接管。这样既不
+> 新增宿主席位，也不需要核心为首页改任何东西。
 
-### 2. 登录协议服务 `ctx.investHome`
+另外三个席位都由同一个 overlay 条目声明：
 
-首页提供 `ctx.investHome`，下游插件用 `registerAccount(protocol)` 注入
-「登录态 + 认证面板（登录与注册）+ 退出」。头像点开的是**宿主的 `Modal`**（portal 到
-`body`、遮罩、只关最上层的 Esc、焦点归还都由宿主负责），插件只提供面板内容：
+| 席位 | 形状 | 下游注册什么 |
+|---|---|---|
+| `dsh-invest-home.discover` | single | 整页替换的发现面（priority 更低的赢） |
+| `dsh-invest-home.cards` | list | 单卡组件，id = 卡 id |
+| `dsh-invest-home.card-details` | list | 单卡详情组件，id = 卡 id |
+
+### 2. 服务面 `ctx.investHome`
+
+首页提供 `ctx.investHome`（旧名 `InvestHomeRegistry`，类型就是 `InvestHomeService`）：
+
+```ts
+interface InvestHomeService extends InvestHomeAccountRegistry {
+  readonly features: readonly string[];   // cards / cardDetails / surfaces / search / layout
+  subscribeLayout(listener: () => void): () => void;
+  saveLayout(patch: HomeLayoutPatch): Promise<HomeLayoutSnapshot>;
+  registerSearch(provider: InvestHomeSearchProvider): () => void;
+  registerAccount(protocol: InvestHomeAccountProtocol): () => void;
+}
+```
+
+**登录协议**：下游注册「登录态 + 认证面板（登录与注册）+ 退出」。头像点开的是
+**宿主的 `Modal`**（portal 到 `body`、遮罩、只关最上层的 Esc、焦点归还都由宿主
+负责），插件只提供面板内容：
 
 ```ts
 ctx.inject(['investHome'], (injected) => {
-  const home = injected.get('investHome') as InvestHomeRegistry;
+  const home = injected.get('investHome') as InvestHomeService;
   return home.registerAccount({
     id: 'viben',
     label: () => t('account.label'),
@@ -69,6 +201,9 @@ ctx.inject(['investHome'], (injected) => {
 都写了可断言的文案（不存在转圈到底）；`unavailable` 时若协议给了 `refresh`，面板里
 会出现重试。
 
+**布局**：`subscribeLayout` / `saveLayout` 给「不在发现页上但想读写布局」的插件
+（例如 agent 动作的界面预览）；`features` 只增不减，消费方用 `includes()` 探测。
+
 ## 交互
 
 - **切页**：点标签、方向键（`←` / `→` / `Home` / `End`）、左右滑动，三种入口同一个
@@ -78,27 +213,37 @@ ctx.inject(['investHome'], (injected) => {
   `0.18×` 跟随滚动，并在 64px 内淡出。滚动处理器只写 CSS 变量与 `data-scrolled`，
   不触发 React 重渲染。
 - **默认落点**：提供方用 `ctx.investHome.setDefaultTab('discover')` 提名初始 tab；首页
-  不认识 tab 名，没有提名时退回注册顺序第一项。Viben 的「发现」就是这样成为首屏的。
-- **搜索**：**原地替换导航行**（不插进文档流），输入即把词传给当前 tab；`Cancel` 或
-  `Esc` 退出，切 tab 保留搜索词。
+  不认识 tab 名，没有提名时退回注册顺序第一项。
+- **发现页的落点**：卡片与布局读不到时画**占位**（「正在同步布局…」/「布局同步不可用，
+  显示占位」），不画一份假的默认布局；这跟展示面的 fail-open 是两条规则 —— 布局是
+  存下来的用户意图，猜错比空着更糟。
+- **搜索**：见上文；`Cancel`/`Esc`/关闭键都退出，切 tab 不保留浮层。
 - **消息**：宿主 `Modal` 的空态，不再把 tab 条推下去。
 - **未登录的关注流**：卡片里直接给「登录」按钮（`onSignIn`），点了打开账号弹窗。
 - **窄屏**：容器查询只改间距；触屏下输入框 16px、触控目标 ≥40px，hover 只在
-  `(hover: hover)` 下生效。
+  `(hover: hover)` 下生效。发现页的 masonry 在窄容器里压成一列。
 
 ## 边界
 
-- 不取数、不写文件、不碰凭据；登录与内容都在 provider 里。
+- 首页只画壳与布局，**不取数、不碰凭据**：卡片数据来自数据源插件注册的 dataset，
+  经核心的页面唯一 WS 推来；登录与 tab 内容都在 provider 里。
 - 不注册右侧栏 tab，不占宿主的任何渲染席位（除了那个画 `null` 的声明条目）。
+- 布局是唯一会写的东西：`$DSH_HOME/invest/home/home.sqlite`（宿主给的 `invest.homeDir`），
+  原子写 + revision 冲突检查；坏库/锁库折成「布局同步不可用」，界面只读。
 - 不声明快捷键：本仓库的插件一律不预占键位。
 
 ## 数据态
 
-见根 [`AGENTS.md`](../../AGENTS.md)。首页只对**自己没有数据**的两种情况负责：
+见根 [`AGENTS.md`](../../AGENTS.md)。首页要回答的几种「自己没有数据」：
 
 | 情况 | 界面 |
 |---|---|
 | 一个 tab 都没有 | 「还没有内容来源」+ 下一步（装一个带首页 tab 的插件） |
 | 没有登录协议 | 头像仍可点，弹窗说「还没有插件提供登录方式」+ 下一步 |
+| 布局首帧还没到 | 「正在同步布局…」（占位，不是假默认布局） |
+| 布局同步不可用 | 「布局同步不可用，显示占位」；自定义弹窗整份只读 |
+| 卡片的数据还没到 | 卡片 body 画「正在读取」；10s 没首帧转「读取失败」+ 重试（订阅不拆） |
+| 数据源没装 / 组件没跟上 | 「待安装数据源 + 装哪个」/「卡片组件未加载」 |
+| 搜索来源缺席 | 「搜索暂不可用」+ 缺什么；目录还在建时画「标的库正在准备」 |
 
 tab 内容自己的加载/失败由 tab 回答（那是 provider 的数据）。
