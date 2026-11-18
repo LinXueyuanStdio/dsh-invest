@@ -58,6 +58,10 @@
     - id: dsh-invest-provider-polymarket
       name: dsh-invest-provider-polymarket
 
+    # ── A 股发现页榜单:同花顺人气热榜(dataset `ths:hot-list`)──────────────
+    - id: dsh-invest-provider-ths
+      name: dsh-invest-provider-ths
+
     # ── A 股公告:巨潮资讯(详情面板的 `announcements` section)──────────────
     - id: dsh-invest-provider-cninfo
       name: dsh-invest-provider-cninfo
