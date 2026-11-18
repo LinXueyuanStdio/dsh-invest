@@ -126,8 +126,9 @@ function optionalCards(value: unknown): HomeLayoutPatch['cards'] {
 /**
  * 把 wire 上的任意值收窄成一份布局补丁 —— agent 与 HTTP 写路由共用这一份判断。
  *
- * `order` 与 `cards` **至少给一个**:只带 `baseRevision` 的「写入」除了让所有页面
- * 无谓重读、让并发写者白拿一次 `stale-revision` 之外什么也没改。
+ * `order` 与 `cards` 都可省略:`{}` / `cards: {}` 这种**空写**由服务层识别为「没有变化」
+ * 并返回当前快照(不涨 revision),而 `baseRevision` 过期时仍是 `stale-revision`。
+ * 这里只判形状,不判「值不值得写」。
  * @param value - 参数原样(来自工具或请求体)。
  * @returns 已收窄的补丁。
  * @throws 带 `code: 'bad-args'` 的错误。
@@ -139,9 +140,6 @@ export function layoutPatchOf(value: unknown): HomeLayoutPatch {
   const baseRevision = optionalRevision(value['baseRevision']);
   const order = optionalOrder(value['order']);
   const cards = optionalCards(value['cards']);
-  if (order === undefined && cards === undefined) {
-    throw codedError('bad-args', 'order 与 cards 至少要给一个(要恢复默认请用 home.cards.reset)');
-  }
   return {
     ...(baseRevision === undefined ? {} : { baseRevision }),
     ...(order === undefined ? {} : { order }),

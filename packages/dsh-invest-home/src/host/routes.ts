@@ -6,8 +6,12 @@
  *
  *  · `PUT  /layout`       ← UI 保存 / curl;`{baseRevision?,order?,cards?}` → 快照
  *  · `POST /reset`        ← 恢复默认(兼容 Spec A.1 的 `/layout/reset`)
- *  · `GET  /health`       ← 插件名、能力、当前 revision/状态
+ *  · `GET  /health`       ← Spec §8.9:`{db, exists, revision, cards, controlDataset, unavailable?}`
  *  · `GET  /layout`       ← 只给诊断/curl,返回整份快照(布局行 + joined 目录)
+ *
+ * 前缀路由**必须答满**:webServer 的 prefix handler 不看返回值,谁都不写响应就是挂住
+ * 连接。所以前缀下不认识的路径在这里回 404(而不是 `false`);`false` 只留给前缀之外
+ * 的路径 —— 而载体把前缀剥掉之后交给我们的相对路径,由 `src/index.ts` 的包装器兜底 404。
  *
  * ## 门与上限
  *
@@ -23,14 +27,12 @@
  * @module dsh-invest-home/host/routes
  */
 
+import { existsSync } from 'node:fs';
 import { layoutPatchOf, layoutResetArgsOf } from './actions.ts';
 import type { HomeLayoutSnapshot, InvestHomeCardsService } from './registry.ts';
 
 /** 本插件在宿主路由表里的前缀(与 `src/index.ts` 的 `name` 一致,改它等于换接口)。 */
 export const HOME_ROUTE_PREFIX = '/dsh-invest-home';
-
-/** 插件名:健康面与 loader id 同源。 */
-const PLUGIN_NAME = 'dsh-invest-home';
 
 /** 请求体硬上限。布局是几十个 id,64 KiB 已经远超真实需要。 */
 export const HOME_BODY_LIMIT = 64 * 1024;
@@ -56,6 +58,10 @@ export interface HomeRouteResponse {
 export interface HomeRouteDeps {
   /** 宿主卡片服务。 */
   readonly service: InvestHomeCardsService;
+  /** 布局库文件的绝对路径(健康面要如实报它在哪、在不在)。 */
+  readonly dbFile: string;
+  /** 布局控制 dataset 是否已经注册成功(`invest.provideDataset` 的那一次)。 */
+  readonly controlDataset: boolean;
   /** 诊断出口(目前只用于请求体读取失败这类不该静默的事);缺省静默。 */
   readonly warn?: (message: string) => void;
 }
@@ -83,23 +89,40 @@ function isLoopback(req: HomeRouteRequest): boolean {
     || address === '::ffff:7f00:1';
 }
 
+/** 请求 url 的路径部分(不含 query)。 */
+function pathOf(raw: string | undefined): string {
+  const path = (raw ?? '/').split('?')[0] ?? '';
+  return path === '' ? '/' : path;
+}
+
+/**
+ * 这条请求是不是落在本插件的前缀下。
+ *
+ * 前缀用整段比较:`/dsh-invest-home-other` 不会被误认成我们的路径。
+ * @param raw - `req.url`。
+ * @returns 严格等于前缀或以 `前缀/` 开头时为 true。
+ */
+function isUnderPrefix(raw: string | undefined): boolean {
+  const path = pathOf(raw);
+  return path === HOME_ROUTE_PREFIX || path.startsWith(`${HOME_ROUTE_PREFIX}/`);
+}
+
 /**
  * 把请求 url 归一到本插件前缀之后的路径。
  *
- * 载体两种形态都给过:相对路径(`/layout`)与含前缀的全路径(带 query)。前缀用整段
- * 比较,`/dsh-invest-home-other` 不会被误认成我们的路径。
+ * 载体两种形态都给过:相对路径(`/layout`,宿主已按前缀派发)与含前缀的全路径(带
+ * query)。两者都要认,否则「有的宿主能保存、有的 404」。
  * @param raw - `req.url`。
  * @returns 归一后的路径(不含 query);空路径是 `/`。
  */
 function routeOf(raw: string | undefined): string {
-  const value = raw ?? '/';
-  const relative = value === HOME_ROUTE_PREFIX
+  const path = pathOf(raw);
+  const relative = path === HOME_ROUTE_PREFIX
     ? ''
-    : value.startsWith(`${HOME_ROUTE_PREFIX}/`)
-      ? value.slice(HOME_ROUTE_PREFIX.length)
-      : value;
-  const path = relative.split('?')[0] ?? '';
-  return path === '' ? '/' : path;
+    : path.startsWith(`${HOME_ROUTE_PREFIX}/`)
+      ? path.slice(HOME_ROUTE_PREFIX.length)
+      : path;
+  return relative === '' ? '/' : relative;
 }
 
 /** 写一个 JSON 响应。HEAD 回同样的头、不写 body。 */
@@ -130,6 +153,15 @@ function fail(
     message,
     ...(revision === undefined ? {} : { revision }),
   });
+}
+
+/**
+ * 回一条 404 —— 前缀下不认识的路径、以及包装器兜底都走这里,JSON/头的形状只有一份。
+ * @param req - 请求(决定 HEAD 是否写 body)。
+ * @param res - 响应。
+ */
+export function writeHomeNotFound(req: HomeRouteRequest, res: HomeRouteResponse): void {
+  write(req, res, 404, { ok: false, code: 'not-found', message: '没有这条 dsh-invest-home 路由。' });
 }
 
 /** 服务/DB 抛的东西 → HTTP 状态与码。 */
@@ -226,11 +258,17 @@ export async function handleHomeRoute(
   deps: HomeRouteDeps,
 ): Promise<boolean> {
   const route = routeOf(req.url);
-  if (!KNOWN_PATHS.has(route)) return false;
+  const known = KNOWN_PATHS.has(route);
+  // 前缀之外的路径不认领(宿主还有别的插件);前缀之下一律答满,见文件头。
+  if (!known && !isUnderPrefix(req.url)) return false;
 
-  // 门在最前面:连「这个方法支不支持」都不该告诉非本机调用方。
+  // 门在最前面:连「这个方法支不支持」「这个路径在不在」都不该告诉非本机调用方。
   if (!isLoopback(req)) {
     fail(req, res, 403, 'forbidden', 'dsh-invest-home 路由只允许本机访问。');
+    return true;
+  }
+  if (!known) {
+    writeHomeNotFound(req, res);
     return true;
   }
   const method = (req.method ?? 'GET').toUpperCase();
@@ -246,14 +284,23 @@ export async function handleHomeRoute(
     }
     try {
       const snapshot = await deps.service.readLayout();
+      /*
+       * 坏库是**健康面要如实报出来的状态**,不是 503:读路径本身没抛,服务给了默认视图 +
+       * `status: 'unavailable'`。503 只留给「读都读不了」(库已释放这类)。
+       */
+      const unavailable = snapshot.status === 'unavailable'
+        ? (snapshot.detail ?? '布局库不可用')
+        : undefined;
       write(req, res, 200, {
         ok: true,
         data: {
-          name: PLUGIN_NAME,
-          features: deps.service.features,
+          db: deps.dbFile,
+          exists: existsSync(deps.dbFile),
           revision: snapshot.revision,
-          status: snapshot.status,
-          persisted: snapshot.persisted,
+          // 行本身在 `GET /layout` 里;健康面只要一个低基数计数。
+          cards: snapshot.cards.length,
+          controlDataset: deps.controlDataset,
+          ...(unavailable === undefined ? {} : { unavailable }),
         },
       });
     } catch (error) {

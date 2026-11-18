@@ -25,7 +25,13 @@ import { createHomeCardRegistry } from './host/catalog.ts';
 import { createLayoutDataset } from './host/layout-dataset.ts';
 import { createLayoutDb } from './host/layout-db.ts';
 import { createHomeCardsService } from './host/registry.ts';
-import { handleHomeRoute, HOME_ROUTE_PREFIX, type HomeRouteRequest, type HomeRouteResponse } from './host/routes.ts';
+import {
+  handleHomeRoute,
+  HOME_ROUTE_PREFIX,
+  writeHomeNotFound,
+  type HomeRouteRequest,
+  type HomeRouteResponse,
+} from './host/routes.ts';
 
 /*
  * 卡片的宿主契约面只以**类型**导出:下游插件写
@@ -171,11 +177,15 @@ export function apply(ctx: HostCtx): void {
    * **defaultCards 必须是闭包,不是启动时快照。** 它既是「没存过」的读视图,也是
    * `reset` 写回的行:写成空数组会让用户点一次「恢复默认」就把十张卡全丢掉。
    */
+  const dbFile = join(homeDirOf(ctx), 'invest', 'home', 'home.sqlite');
   const db = createLayoutDb({
-    file: join(homeDirOf(ctx), 'invest', 'home', 'home.sqlite'),
+    file: dbFile,
     defaultCards: () => registry.defaults(),
     warn: (message) => log.warn(message),
   });
+
+  /** 控制 dataset 是否真的注册成功 —— 健康面要如实报它,而不是报「我们试过」。 */
+  let controlDataset = false;
 
   /** 注入回调里看到的最新 `ctx.invest`;`datasets()` 每次读取时现取,不缓存投影。 */
   let liveSeam: InvestSeamLike | undefined;
@@ -200,6 +210,7 @@ export function apply(ctx: HostCtx): void {
   ctx.effect(() => () => {
     // 先摘注册表(它会通知一遍),再关库:反过来会让最后一次通知读到已释放的 DB。
     liveSeam = undefined;
+    controlDataset = false;
     registry.dispose();
     db.dispose();
   }, 'dsh-invest-home: lifecycle');
@@ -232,8 +243,13 @@ export function apply(ctx: HostCtx): void {
     }
     try {
       const dispose = seam.provideDataset(createLayoutDataset(service));
+      controlDataset = true;
       log.info('已注册控制 dataset dsh-invest-home:layout');
-      return typeof dispose === 'function' ? dispose : undefined;
+      return () => {
+        // 注入 fiber 重载/卸载:健康面要立刻改口说「没有控制 dataset」。
+        controlDataset = false;
+        if (typeof dispose === 'function') dispose();
+      };
     } catch (error) {
       // 同 id 已注册(重挂/HMR):只告警,布局仍然能读 —— 页面只是收不到这一条推送。
       log.warn(`布局控制 dataset 未注册(可能已被注册):${describeError(error)}`);
@@ -251,10 +267,21 @@ export function apply(ctx: HostCtx): void {
       const dispose = webServer.register({
         kind: 'prefix',
         path: HOME_ROUTE_PREFIX,
-        handler: (req, res) => handleHomeRoute(req, res, {
-          service,
-          warn: (message) => log.warn(message),
-        }),
+        /*
+         * 前缀路由**必须答满**:webServer 不看返回值,谁都不写响应就是挂住连接。
+         * `handleHomeRoute` 已经认领整段前缀;这里再兜一次,覆盖「载体把前缀剥掉、
+         * 交给我们一条相对路径」的形态(那种路径在它眼里是前缀之外的)。
+         */
+        handler: async (req, res) => {
+          const handled = await handleHomeRoute(req, res, {
+            service,
+            dbFile,
+            controlDataset,
+            warn: (message) => log.warn(message),
+          });
+          if (!handled) writeHomeNotFound(req, res);
+          return handled;
+        },
       });
       log.info(`已注册 ${HOME_ROUTE_PREFIX}/*`);
       return typeof dispose === 'function' ? dispose : undefined;

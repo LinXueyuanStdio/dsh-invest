@@ -13,9 +13,9 @@
  *    `apply` 跑两次(重挂/HMR)不抛。
  */
 
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DatasetInfo, DatasetProvider } from 'dsh-invest';
 import type { HomeCardRegistration } from '../../src/shared/cards.ts';
@@ -172,21 +172,62 @@ function host(options: {
   };
 }
 
-/** 一条不需要请求体的 GET /health。 */
-function healthRequest(): Record<string, unknown> {
-  return { method: 'GET', url: '/health', socket: { remoteAddress: '127.0.0.1' } };
-}
-
-function healthResponse(): {
+/** 响应替身:健康面/写路由的断言要看状态、头与 body。 */
+interface FakeResponse {
   statusCode: number;
+  headers: Record<string, string>;
+  body: string;
+  ended: number;
   setHeader(name: string, value: string): void;
   end(body?: string): void;
-} {
+}
+
+function response(): FakeResponse {
   return {
     statusCode: 0,
-    setHeader() {},
-    end() {},
+    headers: {},
+    body: '',
+    ended: 0,
+    setHeader(name, value) {
+      this.headers[name.toLowerCase()] = value;
+    },
+    end(value) {
+      this.ended += 1;
+      this.body = value ?? '';
+    },
   };
+}
+
+/** 一条本机请求;给了 body 就带上可读流(与真实 http 请求同形)。 */
+function request(url: string, method = 'GET', body?: unknown): Record<string, unknown> {
+  const req: Record<string, unknown> = { method, url, socket: { remoteAddress: '127.0.0.1' } };
+  if (body !== undefined) {
+    const text = JSON.stringify(body);
+    req['on'] = (event: string, listener: (...args: unknown[]) => void) => {
+      if (event === 'data') listener(text);
+      if (event === 'end') listener();
+      return req;
+    };
+  }
+  return req;
+}
+
+/** 走**注册进宿主的那条 handler**(不是直接调 handleHomeRoute)。 */
+async function callRoute(
+  h: Host,
+  url: string,
+  method = 'GET',
+  body?: unknown,
+): Promise<{
+  readonly handled: unknown;
+  readonly res: FakeResponse;
+  readonly json: Record<string, unknown>;
+}> {
+  const route = h.routes[0];
+  if (route === undefined) throw new Error('没有注册前缀路由');
+  const res = response();
+  const handled = await route.handler(request(url, method, body), res);
+  return { handled, res, json: res.body === '' ? {} : JSON.parse(res.body) as Record<string, unknown> };
 }
 
 let dir = '';
@@ -211,7 +252,7 @@ describe('host 入口', () => {
 
     const service = h.provided.get('investHomeCards') as InvestHomeCardsService;
     expect(service).toBeDefined();
-    expect(service.features).toEqual(['cards', 'layout']);
+    expect(service.features).toEqual(['cards', 'layout', 'actions', 'catalog']);
 
     expect(h.datasets.map((one) => one.id)).toEqual(['dsh-invest-home:layout']);
     expect(h.datasets[0]).toMatchObject({ control: true, minIntervalMs: 0, cacheTtlMs: 0 });
@@ -221,10 +262,20 @@ describe('host 入口', () => {
 
     expect(h.actionNames).toEqual(['home.cards.list', 'home.cards.set', 'home.cards.reset']);
 
-    // 路由真的接在服务上,不是一条空注册。
-    const res = healthResponse();
-    expect(await h.routes[0]!.handler(healthRequest(), res)).toBe(true);
+    // 路由真的接在服务上,不是一条空注册:健康面按 Spec §8.9 报四项。
+    const { handled, res, json } = await callRoute(h, '/health');
+    expect(handled).toBe(true);
     expect(res.statusCode).toBe(200);
+    expect(json).toEqual({
+      ok: true,
+      data: {
+        db: join(dir, 'invest', 'home', 'home.sqlite'),
+        exists: false,
+        revision: 0,
+        cards: HOME_CARD_SEED.length,
+        controlDataset: true,
+      },
+    });
   });
 
   it('布局落在 invest.homeDir 下的 invest/home/home.sqlite,写才建目录', async () => {
@@ -236,6 +287,110 @@ describe('host 入口', () => {
     expect(existsSync(file)).toBe(false);
     await service.setLayout({ order: HOME_CARD_SEED.map((one) => one.id) });
     expect(existsSync(file)).toBe(true);
+  });
+
+  it('写之后健康面报 exists: true 与当前 revision', async () => {
+    const h = host({ homeDir: dir });
+    apply(h.ctx as never);
+    const service = h.provided.get('investHomeCards') as InvestHomeCardsService;
+    await service.setLayout({ order: HOME_CARD_SEED.map((one) => one.id).reverse() });
+
+    const { json } = await callRoute(h, '/health');
+    expect(json['data']).toMatchObject({
+      db: join(dir, 'invest', 'home', 'home.sqlite'),
+      exists: true,
+      revision: 1,
+      cards: HOME_CARD_SEED.length,
+      controlDataset: true,
+    });
+    h.cleanup();
+  });
+
+  it('invest 缺席时健康面如实报 controlDataset: false,其余照常', async () => {
+    const previous = process.env.DSH_HOME;
+    process.env.DSH_HOME = dir;
+    try {
+      const h = host({ invest: false });
+      apply(h.ctx as never);
+      const { json } = await callRoute(h, '/health');
+      expect(json['data']).toMatchObject({
+        db: join(dir, 'invest', 'home', 'home.sqlite'),
+        controlDataset: false,
+      });
+      h.cleanup();
+    } finally {
+      if (previous === undefined) delete process.env.DSH_HOME;
+      else process.env.DSH_HOME = previous;
+    }
+  });
+
+  it('坏库:健康面 200 + unavailable 原因(不是 503),诊断面照常给默认视图', async () => {
+    const file = join(dir, 'invest', 'home', 'home.sqlite');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, 'not a sqlite database at all');
+    const h = host({ homeDir: dir });
+    apply(h.ctx as never);
+
+    const health = await callRoute(h, '/health');
+    expect(health.res.statusCode).toBe(200);
+    const data = health.json['data'] as Record<string, unknown>;
+    expect(data).toMatchObject({ db: file, exists: true, revision: 0, cards: HOME_CARD_SEED.length });
+    expect(typeof data['unavailable']).toBe('string');
+    expect(String(data['unavailable']).length).toBeGreaterThan(0);
+
+    const diagnostic = await callRoute(h, '/layout');
+    expect(diagnostic.res.statusCode).toBe(200);
+    expect((diagnostic.json['data'] as Record<string, unknown>)['status']).toBe('unavailable');
+    h.cleanup();
+  });
+
+  it('空写不涨 revision:空补丁 200 原样返回,baseRevision 过期仍是 409', async () => {
+    const h = host({ homeDir: dir });
+    apply(h.ctx as never);
+    const revisionOf = (json: Record<string, unknown>): unknown =>
+      (json['data'] as Record<string, unknown>)['revision'];
+
+    const empty = await callRoute(h, '/layout', 'PUT', { cards: {} });
+    expect(empty.res.statusCode).toBe(200);
+    expect(revisionOf(empty.json)).toBe(0);
+
+    const sameBase = await callRoute(h, '/layout', 'PUT', { baseRevision: 0 });
+    expect(sameBase.res.statusCode).toBe(200);
+    expect(revisionOf(sameBase.json)).toBe(0);
+
+    const perCardEmpty = await callRoute(h, '/layout', 'PUT', { baseRevision: 0, cards: { [HOME_CARD_SEED[0]!.id]: {} } });
+    expect(perCardEmpty.res.statusCode).toBe(200);
+    expect(revisionOf(perCardEmpty.json)).toBe(0);
+
+    const stale = await callRoute(h, '/layout', 'PUT', { baseRevision: 7, cards: {} });
+    expect(stale.res.statusCode).toBe(409);
+    expect(stale.json).toMatchObject({ ok: false, code: 'stale-revision', revision: 0 });
+
+    // 真改一项才涨:反序 order 是一次显式排序命令。
+    const order = HOME_CARD_SEED.map((one) => one.id).reverse();
+    const changed = await callRoute(h, '/layout', 'PUT', { baseRevision: 0, order });
+    expect(changed.res.statusCode).toBe(200);
+    expect(revisionOf(changed.json)).toBe(1);
+    h.cleanup();
+  });
+
+  it('前缀下未知路径回 404;载体剥前缀后的相对未知路径由包装器兜底 404', async () => {
+    const h = host({ homeDir: dir });
+    apply(h.ctx as never);
+
+    for (const url of ['/dsh-invest-home/nope', '/dsh-invest-home/']) {
+      const { handled, res, json } = await callRoute(h, url);
+      expect(handled, url).toBe(true);
+      expect(res.statusCode, url).toBe(404);
+      expect(json, url).toMatchObject({ ok: false, code: 'not-found' });
+      expect(res.headers['cache-control'], url).toBe('no-store');
+    }
+
+    const relative = await callRoute(h, '/whatever');
+    expect(relative.handled).toBe(false);
+    expect(relative.res.statusCode).toBe(404);
+    expect(relative.json).toMatchObject({ ok: false, code: 'not-found' });
+    h.cleanup();
   });
 
   it('R24:重置写回的是注册表默认行,不是空布局', async () => {
