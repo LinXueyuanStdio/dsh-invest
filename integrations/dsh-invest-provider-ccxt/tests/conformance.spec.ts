@@ -1,7 +1,7 @@
 import { describe, it } from 'vitest';
 import { describeVenue, type ExistingVenue } from 'dsh-invest/testing';
 import type { CcxtExchangeInfo } from '../src/host/discovery.ts';
-import { SOURCES, type CcxtSource } from '../src/shared/descriptor.ts';
+import { exchangeIdOfVenue, SOURCES, type CcxtSource } from '../src/shared/descriptor.ts';
 import { ccxtLongTailManifests, ccxtManifests } from '../src/shared/manifest.ts';
 
 /*
@@ -39,8 +39,15 @@ function fakeInfo(id: string, marketTypes: readonly string[]): CcxtExchangeInfo 
   };
 }
 
+/*
+ * 发现结果按**上游交易所 id** 建表(venue 是 `ccxt.<id>`);用 venue id 当键会让
+ * curated 的 execution 切面整段缺席,V6 空转成永远绿。
+ */
 const infos = new Map<string, CcxtExchangeInfo>(
-  SOURCES.map((source: CcxtSource) => [source.id, fakeInfo(source.id, [source.market])]),
+  SOURCES.map((source: CcxtSource) => {
+    const exchangeId = exchangeIdOfVenue(source.id) ?? source.id;
+    return [exchangeId, fakeInfo(exchangeId, [source.market])];
+  }),
 );
 infos.set('mixed', fakeInfo('mixed', ['spot', 'linear-usdt']));
 

@@ -26,6 +26,7 @@ import type {
 } from 'dsh-invest';
 import type { CcxtExchangeInfo } from './discovery.ts';
 import { canonicalMarketKeyOf } from './discovery.ts';
+import { venueIdOfExchange } from '../shared/descriptor.ts';
 import { ccxtVenue, loadCcxtExchange, type CcxtFetch, type CcxtLoader } from './venue.ts';
 
 /** 能力目录 id;测试与适配器共用。 */
@@ -42,15 +43,19 @@ export type CcxtExecutorMode = 'live' | 'testnet';
 /**
  * 账户执行器的 id。
  *
- * 同时带模式与规范市场身份：`live:ccxt:okx:spot` / `testnet:ccxt:okx:linear-usdt`。
+ * 同时带模式与规范市场身份：`live:ccxt.okx:spot` / `testnet:ccxt.okx:linear-usdt`。
  * M4 的工厂用同一个函数，保证账户卡指得到执行器。
+ *
+ * 中间那段是 **venue id**（ccxt 命名空间里的 `ccxt.<exchange>`），不是上游交易所
+ * id：客户端用 `mode:venue:market` 与图表标的的 provider 段做匹配，两处必须是同
+ * 一个身份。命名空间在这里拼，调用方只管给上游 id。
  * @param exchange - ccxt 交易所 id。
  * @param marketType - `spot` / `linear-<settle>` / `inverse-<settle>` …
  * @param mode - live 或 testnet。
  * @returns 执行器 id。
  */
 export function executorIdFor(exchange: string, marketType: string, mode: CcxtExecutorMode): string {
-  return `${mode}:ccxt:${exchange}:${marketType}`;
+  return `${mode}:${venueIdOfExchange(exchange)}:${marketType}`;
 }
 
 /**
@@ -411,7 +416,6 @@ export function createCcxtExchangeAdapter(
       return ccxtVenue({
         id: source.id,
         exchange: info.id,
-        provider: info.id,
         market: marketKey,
       });
     },

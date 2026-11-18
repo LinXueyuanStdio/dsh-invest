@@ -113,6 +113,32 @@ describe('listInstruments', () => {
     ]);
   });
 
+  it('venue id 带命名空间时,驱动按 venue id 落盘、按交易所 id 加载', async () => {
+    const seen: string[] = [];
+    const source = createCcxtBarSource({
+      id: 'ccxt.polymarket',
+      http,
+      marketTypes: ['linear-pusd'],
+      now: () => NOW,
+      load: async (exchange) => {
+        seen.push(exchange);
+        return fakeExchange({
+          markets: {
+            'SP500/USD:PUSD': {
+              symbol: 'SP500/USD:PUSD', base: 'SP500', quote: 'USD', settle: 'PUSD',
+              spot: false, contract: true, swap: true, linear: true,
+            },
+          },
+        });
+      },
+    });
+    const files = await source.listInstruments();
+    expect(source.id).toBe('ccxt.polymarket');
+    expect(seen).toEqual(['polymarket']);
+    expect(files[0]?.instrumentId).toBe('ccxt.polymarket:linear-pusd:SP500%2FUSD%3APUSD');
+  });
+
+
   it('只声明 spot 的驱动不列 linear/inverse(即使市场表里有)', async () => {
     const files = await createCcxtBarSource({
       id: 'gate', http, marketTypes: ['spot'], now: () => NOW, load: async () => fakeExchange(),

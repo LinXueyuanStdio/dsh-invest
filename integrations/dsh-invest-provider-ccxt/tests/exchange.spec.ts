@@ -84,12 +84,12 @@ describe('适配器目录', () => {
     expect(adapter.label).toBe('Gate');
     expect(adapter.modes).toEqual(['live', 'testnet']);
     expect(adapter.executorIds).toEqual([
-      'live:ccxt:gate:inverse-usdt',
-      'testnet:ccxt:gate:inverse-usdt',
-      'live:ccxt:gate:linear-usdt',
-      'testnet:ccxt:gate:linear-usdt',
-      'live:ccxt:gate:spot',
-      'testnet:ccxt:gate:spot',
+      'live:ccxt.gate:inverse-usdt',
+      'testnet:ccxt.gate:inverse-usdt',
+      'live:ccxt.gate:linear-usdt',
+      'testnet:ccxt.gate:linear-usdt',
+      'live:ccxt.gate:spot',
+      'testnet:ccxt.gate:spot',
     ]);
     expect(adapter.credentialFields.map((field) => [field.key, field.required, field.secret])).toEqual([
       ['apiKey', true, false],
@@ -107,8 +107,8 @@ describe('适配器目录', () => {
   });
 
   it('执行器 id 与 M4 共用同一个拼法', () => {
-    expect(executorIdFor('okx', 'linear-usdt', 'live')).toBe('live:ccxt:okx:linear-usdt');
-    expect(executorIdFor('okx', 'linear-usdt', 'testnet')).toBe('testnet:ccxt:okx:linear-usdt');
+    expect(executorIdFor('okx', 'linear-usdt', 'live')).toBe('live:ccxt.okx:linear-usdt');
+    expect(executorIdFor('okx', 'linear-usdt', 'testnet')).toBe('testnet:ccxt.okx:linear-usdt');
   });
 });
 
@@ -181,8 +181,8 @@ describe('cards', () => {
       capabilities: merged(adapter, probe), probeMeta: probe.meta,
     });
     expect(cards.accounts).toEqual([
-      { market: 'spot', label: 'My Gate · Spot', executorId: 'live:ccxt:gate:spot', state: 'connected' },
-      { market: 'perp', label: 'My Gate · Perp', executorId: 'live:ccxt:gate:linear-usdt', state: 'connected' },
+      { market: 'spot', label: 'My Gate · Spot', executorId: 'live:ccxt.gate:spot', state: 'connected' },
+      { market: 'perp', label: 'My Gate · Perp', executorId: 'live:ccxt.gate:linear-usdt', state: 'connected' },
     ]);
     expect(cards.sources).toEqual([
       { market: 'spot', label: 'My Gate · Spot', baseUrl: 'https://gate.test/api' },
@@ -216,7 +216,8 @@ describe('venue', () => {
     };
     const venue = adapter.venue(source);
     expect(venue?.id).toBe('gate_perp_abc');
-    expect(venue?.provider).toBe('gate');
+    // provider 段也是公共身份(命名空间里的 venue id),不泄漏上游 id。
+    expect(venue?.provider).toBe('gate_perp_abc');
     expect(venue?.maxLimit).toBe(1000);
   });
 });

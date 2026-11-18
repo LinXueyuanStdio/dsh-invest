@@ -11,7 +11,7 @@
  */
 
 import { marketKey } from 'dsh-invest/identity';
-import { SOURCES } from '../shared/descriptor.ts';
+import { exchangeIdOfVenue, SOURCES } from '../shared/descriptor.ts';
 
 /** 结算币未知时的后缀（与 venue 的规范 marketType 同一约定）。 */
 const UNKNOWN_SETTLE = 'unknown';
@@ -69,7 +69,7 @@ function normalizedIdsOf(table: unknown): readonly string[] {
     ids.push(id);
   }
 
-  // 空清单多半是装错了包或版本过旧;静默返回空数组会让调用方以为「ccxt 只有 curated 五个」。
+  // 空清单多半是装错了包或版本过旧;静默返回空数组会让调用方以为「ccxt 只有 curated 那几个」。
   if (ids.length === 0) {
     throw new Error('ccxt 的 exchanges 清单里没有可用的交易所 id(是否已安装 ccxt?)');
   }
@@ -233,12 +233,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * curated 源手写的市场身份。
  *
- * 只有 curated 的五个源有这类协议知识（例如 Hyperliquid 的永续以 USDC 结算），
+ * 只有 curated 源有这类协议知识（例如 Hyperliquid 的永续以 USDC 结算），
  * 长尾交易所不抄第二份。它比静态推断更准：ccxt 的 `defaultSettle` 并不覆盖所有
  * 交易所，而 venue 的湖映射必须和驱动声明的 marketType 对上。
  */
 const CURATED_MARKET_TYPES: ReadonlyMap<string, string> = new Map(
-  SOURCES.map((source) => [source.id, source.market]),
+  SOURCES.map((source) => [exchangeIdOfVenue(source.id) ?? source.id, source.market]),
 );
 
 /** 从 ccxt 的任意字段里读出非空小写字符串。 */

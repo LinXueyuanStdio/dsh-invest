@@ -12,6 +12,7 @@
  */
 
 import type { FeedBar, FetchJson, Venue, VenueSymbol } from 'dsh-invest';
+import { exchangeIdOfVenue } from '../shared/descriptor.ts';
 import { encodeLakeSymbol } from './lake.ts';
 
 /** ccxt 的一个市场。 */
@@ -533,7 +534,11 @@ export interface CcxtVenueOptions {
  */
 export function ccxtVenue(options: CcxtVenueOptions): Venue {
   const load = options.load ?? loadCcxtExchange;
-  const exchangeId = options.exchange ?? options.id;
+  /*
+   * venue id 在 ccxt 命名空间里(`ccxt.coinbase`),ccxt 交易所 id 是反解析出来的
+   * 那一半;派生源(执行器连接建的 `okx_spot_<conn>`)显式给 `exchange`。
+   */
+  const exchangeId = options.exchange ?? exchangeIdOfVenue(options.id) ?? options.id;
   /**
    * 每个出站面一份客户端:markets 与连接池复用才有意义,但绝不能跨工作区复用 ——
    * 见 {@link createClientCache}。
@@ -543,7 +548,8 @@ export function ccxtVenue(options: CcxtVenueOptions): Venue {
 
   return {
     id: options.id,
-    provider: options.provider ?? exchangeId,
+    // provider 段就是 venue id:客户端拼 `VENUE:TICKER` 读它,上游 id 不该泄漏出来。
+    provider: options.provider ?? options.id,
     timeframes: options.timeframes ?? Object.keys(CCXT_TIMEFRAMES),
     // ccxt 统一层不声明单页上限;各源可以覆盖(Coinbase 300 / Hyperliquid 5000)。
     maxLimit: options.maxLimit ?? 1000,

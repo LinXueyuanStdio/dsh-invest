@@ -290,6 +290,19 @@ describe('discoverExchanges', () => {
     ]);
   });
 
+  it('curated 的 settle 提示同样覆盖 Polymarket 永续(pUSD)', async () => {
+    // ccxt 的静态元数据里 polymarket 没有 defaultSettle,推断出来是 linear-unknown;
+    // curated 手写的 `linear-pusd` 必须替换掉它 —— 否则 venue 的市场键、执行器市场
+    // 与湖映射会三处对不上。
+    const load = loaderOf({
+      exchanges: ['polymarket'],
+      polymarket: fakeExchange({ swap: true, types: ['swap'] }),
+    });
+    await expect(discoverExchanges(load)).resolves.toMatchObject([
+      { id: 'polymarket', marketTypes: ['linear-pusd'] },
+    ]);
+  });
+
   it('形状不认 / 空清单时抛与 id 版相同的错误', async () => {
     await expect(discoverExchanges(loaderOf({}))).rejects.toThrow(/exchanges/);
     await expect(discoverExchanges(loaderOf({ exchanges: [] }))).rejects.toThrow(/exchanges/);

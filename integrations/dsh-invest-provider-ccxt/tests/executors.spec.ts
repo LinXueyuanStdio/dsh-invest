@@ -115,10 +115,10 @@ function credentialStore(values: Record<string, string> = credentials) {
 describe('执行器工厂', () => {
   it('id 带 mode 与真实 marketType,venue 指回交易所', () => {
     const factory = createCcxtExecutorFactory(INFO, 'linear-usdt', 'live', { load: async () => fakeExchange(), credentials: credentialStore() });
-    expect(factory.id).toBe('live:ccxt:gate:linear-usdt');
-    expect(factory.venue).toBe('gate');
+    expect(factory.id).toBe('live:ccxt.gate:linear-usdt');
+    expect(factory.venue).toBe('ccxt.gate');
     const executor = factory.create(scope());
-    expect(executor.id).toBe('live:ccxt:gate:linear-usdt');
+    expect(executor.id).toBe('live:ccxt.gate:linear-usdt');
     expect(executor.market).toBe('perp');
     expect(executor.modes).toEqual(['live']);
   });
@@ -131,8 +131,8 @@ describe('执行器工厂', () => {
     const live = createCcxtExecutorFactory(INFO, 'spot', 'live', { load, credentials: credentialStore() });
     const testnet = createCcxtExecutorFactory(INFO, 'spot', 'testnet', { load, credentials: credentialStore() });
     expect(live.id).not.toBe(testnet.id);
-    expect(live.id).toBe('live:ccxt:gate:spot');
-    expect(testnet.id).toBe('testnet:ccxt:gate:spot');
+    expect(live.id).toBe('live:ccxt.gate:spot');
+    expect(testnet.id).toBe('testnet:ccxt.gate:spot');
     expect(live.create(scope()).modes).toEqual(['live']);
     expect(testnet.create(scope()).modes).toEqual(['testnet']);
 

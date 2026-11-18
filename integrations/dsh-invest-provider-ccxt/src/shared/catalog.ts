@@ -1,7 +1,7 @@
 /**
  * 把运行时发现到的 ccxt 交易所折成「长尾源」。
  *
- * curated 的五个源(`descriptor.ts` 的 `SOURCES`)是手写的:各自有周期表、单页上限、
+ * curated 源(`descriptor.ts` 的 `SOURCES`)是手写的:各自有周期表、单页上限、
  * ticker 映射或 WS 推送,这些是交易所协议知识,只能一个交易所写一次。其余 100+ 个
  * 交易所没有这类差异,同一条规则就够用 —— 所以它们不抄进 `SOURCES`,而由发现结果在
  * 这里折成源。不然 `SOURCES` 会膨胀成一百多条几乎相同的记录,每加一个交易所都要改
@@ -12,7 +12,7 @@
  * @module dsh-invest-provider-ccxt/shared/catalog
  */
 
-import { SOURCES } from './descriptor.ts';
+import { exchangeIdOfVenue, SOURCES, venueIdOfExchange } from './descriptor.ts';
 
 /** 一条长尾源(注册面只用到这几个字段)。 */
 export interface CatalogSource {
@@ -91,8 +91,20 @@ export const CURATED_IDS: readonly string[] = SOURCES.map((source) => source.id)
  */
 export const NATIVE_VENUE_IDS: readonly string[] = ['binance', 'binanceusdm', 'binancecoinm'];
 
+/**
+ * curated 已经占用的**上游交易所 id**(把 venue 命名空间剥掉)。
+ *
+ * 长尾发现拿到的是 ccxt 的交易所 id,而 curated 的 venue 是 `ccxt.<id>`;两边比较
+ * 必须落在同一个轴上,否则 `ccxt.polymarket` 与发现里的 `polymarket` 对不上,
+ * 长尾会再注册一份。
+ */
+const CLAIMED = new Set(
+  SOURCES
+    .map((source) => exchangeIdOfVenue(source.id))
+    .filter((exchangeId): exchangeId is string => exchangeId !== undefined),
+);
+
 /** 模块加载时建一次:调用期不再建集合,`catalogSources` 因此没有可变状态。 */
-const CURATED = new Set(CURATED_IDS);
 const NATIVE = new Set(NATIVE_VENUE_IDS);
 
 /**
@@ -105,7 +117,7 @@ const NATIVE = new Set(NATIVE_VENUE_IDS);
  * @param ids - 发现到的交易所 id(不保证是数组,元素不保证是字符串)。
  * @returns 归一、去重、去掉 curated 后的长尾源,顺序即首次出现的顺序。
  *
- * **只排除原生插件已覆盖的 id**:除 curated 与 {@link NATIVE_VENUE_IDS} 外，其余
+ * **只排除原生插件已覆盖的 id**:除 curated(含它们的 `exchangeId`)与 {@link NATIVE_VENUE_IDS} 外，其余
  * 交易所全部进入注册尝试。`binance` 这类与原生接入撞 venue id 的条目若留在这里，
  * 「谁先注册谁赢」会随插件顺序变化；所以在这里就确定性跳过。
  */
@@ -125,7 +137,7 @@ export function catalogSources(ids: readonly unknown[]): CatalogSource[] {
     if (id === '') continue;
     if (seen.has(id)) continue;
     seen.add(id);
-    if (CURATED.has(id) || NATIVE.has(id)) continue;
+    if (CLAIMED.has(id) || NATIVE.has(id)) continue;
     // `has.fetchOHLCV === false`:注册但把周期表设成空 —— 清单要全,取数要可读地拒绝。
     const timeframes = info === undefined
       ? undefined
@@ -133,8 +145,11 @@ export function catalogSources(ids: readonly unknown[]): CatalogSource[] {
         ? ([] as const)
         : ccxtVelaTimeframes(info.timeframes);
     // 100 起排:curated 的名次(1–22 之间)不因发现了多少交易所而变,长尾始终在末尾。
+    // 公共身份是命名空间里的 venue id;上游 id 只留在 label/description 里给人看。
+    // 反解析再解析是幂等的:发现器给 venue id 时不会拼出 `ccxtccxt…`。
+    const venueId = venueIdOfExchange(exchangeIdOfVenue(id) ?? id);
     sources.push({
-      id,
+      id: venueId,
       label: id,
       description: `${id} public data (ccxt)`,
       order: 100 + sources.length,

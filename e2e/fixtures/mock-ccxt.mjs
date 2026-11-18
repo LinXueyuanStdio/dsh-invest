@@ -56,6 +56,26 @@ class MockExchange {
   }
 
   async loadMarkets() {
+    /*
+     * Polymarket 的永续站以 pUSD 结算、价格按 USD 计(ccxt 的 settle 来自
+     * `quote_asset`)。通用 mock 的 spot/USDT 表在这里是错的:curated 的
+     * `ccxt.polymarket` 声明 `linear-pusd`,市场表不带 settle 就一行都匹配不上。
+     */
+    if (this.id === 'polymarket') {
+      this.markets = {
+        'SP500/USD:PUSD': {
+          symbol: 'SP500/USD:PUSD', base: 'SP500', quote: 'USD', settle: 'PUSD',
+          spot: false, contract: true, swap: true, linear: true, active: true,
+          precision: { price: 1 }, limits: { amount: { min: 0.001 } },
+        },
+        'BTC/USD:PUSD': {
+          symbol: 'BTC/USD:PUSD', base: 'BTC', quote: 'USD', settle: 'PUSD',
+          spot: false, contract: true, swap: true, linear: true, active: true,
+          precision: { price: 1 }, limits: { amount: { min: 0.001 } },
+        },
+      };
+      return this.markets;
+    }
     this.markets = {
       'BTC/USDT': { symbol: 'BTC/USDT', base: 'BTC', quote: 'USDT', spot: true, active: true, precision: { price: 2 }, limits: { amount: { min: 0.0001 }, cost: { min: 10 } } },
       'ETH/USDT': { symbol: 'ETH/USDT', base: 'ETH', quote: 'USDT', spot: true, active: true, precision: { price: 2 }, limits: { amount: { min: 0.001 }, cost: { min: 10 } } },
