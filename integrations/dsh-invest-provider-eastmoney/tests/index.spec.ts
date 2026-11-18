@@ -137,3 +137,47 @@ describe('降级', () => {
     expect(warnings.length).toBeGreaterThan(0);
   });
 });
+
+describe('effect 失败回滚', () => {
+  it('ctx.effect 在回调之后抛错时，已完成的注册被撤销并告警', () => {
+    const datasets: string[] = [];
+    const cards: string[] = [];
+    const warnings: string[] = [];
+    const invest = {
+      provideVenues: () => () => {},
+      provideDatasets: (batch: readonly DatasetProvider[]) => {
+        datasets.push(...batch.map((one) => one.id));
+        return () => { datasets.length = 0; };
+      },
+    };
+    const investHomeCards = {
+      register(card: HomeCardRegistration) {
+        cards.push(card.id);
+        return () => {
+          const at = cards.indexOf(card.id);
+          if (at >= 0) cards.splice(at, 1);
+        };
+      },
+    };
+    const ctx = {
+      effect(run: () => (() => void) | void) {
+        run();
+        // cordis 在 effect 回调之后才报错：注册已经发生，必须被撤销。
+        throw new Error('effect failed after callback');
+      },
+      inject(
+        _deps: readonly string[],
+        run: (injected: { get(name: string): unknown }) => (() => void) | void,
+      ) {
+        run({ get: (name: string) => name === 'invest' ? invest : investHomeCards });
+        return { dispose() {} };
+      },
+      logger: { warn: (message: string) => { warnings.push(message); } },
+    };
+
+    expect(() => apply(ctx as never)).not.toThrow();
+    expect(warnings.length).toBeGreaterThan(0);
+    expect(datasets).toEqual([]);
+    expect(cards).toEqual([]);
+  });
+});

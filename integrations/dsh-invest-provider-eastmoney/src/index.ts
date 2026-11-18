@@ -128,7 +128,8 @@ function registerEffect(
 /**
  * 逐项注册；一项失败不影响其余项，返回撤销全部成功项的 disposer。
  *
- * 卡片注册按 id 幂等检查（重挂/HMR 会撞 id），所以这里刻意不把整批当一次事务。
+ * 卡片的同 id 去重由 home 注册表做，重复注册会抛错（重挂/HMR 会撞 id）；所以这里
+ * 逐项注册、单项失败不影响其余，而不是把整批当一次事务。
  * @param items - 待注册项。
  * @param register - 单项注册；返回值是 disposer。
  * @param log - 诊断出口。
@@ -151,7 +152,8 @@ function registerEach<T>(
     }
   }
   return () => {
-    for (const dispose of disposers.reverse()) {
+    // 倒序撤销，但不原地 reverse：同一个清理函数可能被 effect 与注入 fiber 各调一次。
+    for (const dispose of [...disposers].reverse()) {
       try {
         dispose();
       } catch {

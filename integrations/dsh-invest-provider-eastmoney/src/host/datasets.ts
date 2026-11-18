@@ -8,8 +8,8 @@
  * 四条约定：
  * 1. **空是空，不是故障**：上游 `data:null` / 空数组返回 `{ rows: [] }`（涨停池
  *    是 `{ count: 0, rows: [] }`），卡片的 `empty` 状态才有意义；
- * 2. **429 是限速，不是普通失败**：折成 `rate-limited`，宿主据此退避；混成
- *    `upstream-error` 会让卡片每 5s 重试一次被封的接口；
+ * 2. **429 是限速，不是普通失败**：折成 `rate-limited`，核心据此把这次读取标成
+ *    可重试的限速；混成 `upstream-error` 会让卡片每 5s 重试一次被封的接口；
  * 3. **字段缺了就丢这一行**：三个载荷里的数值字段都是必需的，用 0 顶替会把
  *    「没有这一格」画成「价格是 0」；
  * 4. **一条榜单一次请求**：榜单只取前 `limit` 名，不翻页（卡片读不完更多）。
@@ -41,7 +41,7 @@ import {
   type LimitUpPayload,
   type LimitUpRow,
 } from '../shared/datasets.ts';
-import { CATALOG_BASE, CATALOG_UT } from '../shared/descriptor.ts';
+import { CATALOG_HOSTS, CATALOG_UT } from '../shared/descriptor.ts';
 
 /** 出站 UA。东财对无 UA 的请求会给风控，带上更稳。 */
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36';
@@ -79,10 +79,22 @@ export type DatasetFailureCode = 'rate-limited' | 'upstream-error' | 'bad-args';
 export class FeedError extends Error {
   readonly code: DatasetFailureCode;
 
-  constructor(code: DatasetFailureCode, message: string) {
+  /** 非 2xx 时的 HTTP 状态；网络层失败时没有。 */
+  readonly status?: number;
+
+  /** 网络层失败（连接/超时/代理）。只有这种失败值得换镜像主机重试。 */
+  readonly transport: boolean;
+
+  constructor(
+    code: DatasetFailureCode,
+    message: string,
+    options: { readonly status?: number; readonly transport?: boolean } = {},
+  ) {
     super(message);
     this.name = 'FeedError';
     this.code = code;
+    this.transport = options.transport === true;
+    if (options.status !== undefined) this.status = options.status;
   }
 }
 
@@ -178,18 +190,62 @@ async function getJson(
       headers: { 'user-agent': UA, referer: 'https://quote.eastmoney.com/' },
     });
   } catch (error) {
-    throw new FeedError('upstream-error', `${what}请求失败：${error instanceof Error ? error.message : String(error)}`);
+    throw new FeedError(
+      'upstream-error',
+      `${what}请求失败：${error instanceof Error ? error.message : String(error)}`,
+      { transport: true },
+    );
   }
   if (response.status === 429) {
-    throw new FeedError('rate-limited', `${what}被上游限速（HTTP 429）。`);
+    throw new FeedError('rate-limited', `${what}被上游限速（HTTP 429）。`, { status: response.status });
   }
   if (response.status < 200 || response.status >= 300) {
-    throw new FeedError('upstream-error', `${what}返回 HTTP ${response.status}。`);
+    throw new FeedError('upstream-error', `${what}返回 HTTP ${response.status}。`, { status: response.status });
   }
   if (typeof response.body !== 'object' || response.body === null || Array.isArray(response.body)) {
     throw new FeedError('upstream-error', `${what}返回的不是 JSON 对象。`);
   }
   return response.body as Record<string, unknown>;
+}
+
+/**
+ * 只有网络层失败与 5xx 值得换镜像主机重试。
+ *
+ * 429 必须原样保留 `rate-limited`（换一台主机也还是被限速）；4xx 与结构错误是
+ * 参数/接口问题，换主机拿到的还是同一份坏结果。
+ * @param error - `getJson` 抛出的错误。
+ * @returns 该不该试下一台主机。
+ */
+function isMirrorRetryable(error: unknown): boolean {
+  return error instanceof FeedError
+    && error.code === 'upstream-error'
+    && (error.transport || (error.status !== undefined && error.status >= 500));
+}
+
+/**
+ * 按主机顺序试 `clist`：主站在部分网络下会连接失败，编号镜像回的是同一份数据。
+ *
+ * 每次读仍然只发一次成功请求；重试只发生在网络层/5xx，且 429 不重试。
+ * @param port - 出站面。
+ * @param query - 不含 `ut` 的查询串。
+ * @param what - 诊断用的动作名。
+ * @returns 第一份可用的响应体。
+ */
+async function getClist(
+  port: EgressPort,
+  query: string,
+  what: string,
+): Promise<Record<string, unknown>> {
+  let lastError: FeedError | undefined;
+  for (const host of CATALOG_HOSTS) {
+    try {
+      return await getJson(port, `${host}${CLIST_PATH}?${query}&ut=${CATALOG_UT}`, what);
+    } catch (error) {
+      if (!isMirrorRetryable(error)) throw error;
+      lastError = error instanceof FeedError ? error : new FeedError('upstream-error', `${what}请求失败。`, { transport: true });
+    }
+  }
+  throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
 }
 
 /**
@@ -220,7 +276,17 @@ function rankRowsOf(
   what: string,
 ): Record<string, unknown>[] {
   const raw = data?.[key];
-  if (raw === undefined || raw === null) return [];
+  if (raw === undefined || raw === null) {
+    /*
+     * 上游自报还有行（`tc` / `total` > 0）却找不到行集合：这是结构变了，不是
+     * 「今天没有」。返回空表会让卡片永远停在 empty，比报错更难诊断。
+     */
+    const claimed = countOf(data, 0);
+    if (claimed > 0) {
+      throw new FeedError('upstream-error', `${what}声称有 ${claimed} 行，但没有 ${key}，接口可能已变。`);
+    }
+    return [];
+  }
   const rows = rowsOf(raw);
   if (rows === undefined) {
     throw new FeedError('upstream-error', `${what}的 ${key} 不是行集合，接口可能已变。`);
@@ -253,9 +319,28 @@ function parseHotSectors(body: Record<string, unknown>): HotSectorsPayload {
     const changePct = numberOf(row['f3']);
     if (code === undefined || name === undefined || changePct === undefined) continue;
     const leader = textOf(row['f128']);
-    rows.push({ code, name, changePct, ...(leader === undefined ? {} : { leader }) });
+    const inflow = numberOf(row['f62']);
+    rows.push({
+      code,
+      name,
+      changePct,
+      ...(leader === undefined ? {} : { leader }),
+      ...(inflow === undefined ? {} : { inflow }),
+    });
   }
   return { rows };
+}
+
+/**
+ * 涨停池的封板时间：上游给的是「时分的整数」（`92500`），不是时间戳。
+ * @param value - `fbt` / `lbt`。
+ * @returns `HH:MM:SS`；给不出时 undefined。
+ */
+function sealTimeOf(value: unknown): string | undefined {
+  const number = numberOf(value);
+  if (number === undefined || !Number.isInteger(number) || number < 0) return undefined;
+  const text = String(number).padStart(6, '0');
+  return `${text.slice(0, 2)}:${text.slice(2, 4)}:${text.slice(4, 6)}`;
 }
 
 /** 把涨停池的行映射成载荷；价格上游是「元×1000」，涨跌幅已是百分数。 */
@@ -269,13 +354,24 @@ function parseLimitUp(body: Record<string, unknown>): LimitUpPayload {
     const changePct = numberOf(row['zdp']);
     if (ticker === undefined || name === undefined) continue;
     if (scaled === undefined || changePct === undefined) continue;
-    const streak = numberOf(row['lbc']);
+    // 连板数：`lbc` 是「连续几板」；只有 `zttj` 时退到它的 `ct`（N 天 M 板里的 M）。
+    const tally = row['zttj'];
+    const tallyBoards = typeof tally === 'object' && tally !== null
+      ? numberOf((tally as Record<string, unknown>)['ct'])
+      : undefined;
+    const streak = numberOf(row['lbc']) ?? tallyBoards;
+    // 首次封板时间；老数据里偶尔只有最后封板时间，那就退到 lbt。
+    const time = sealTimeOf(row['fbt']) ?? sealTimeOf(row['lbt']);
+    // 东财把行业板块名同时当作「涨停原因」；两个字段的值因此相同，语义不同。
+    const industry = textOf(row['hybk']);
     rows.push({
       ticker,
       name,
       price: scaled / 1000,
       changePct,
       ...(streak === undefined ? {} : { streak }),
+      ...(time === undefined ? {} : { time }),
+      ...(industry === undefined ? {} : { reason: industry, industry }),
     });
   }
   return { count: countOf(data, rows.length), rows };
@@ -342,7 +438,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
       const limit = limitOf(ctx.params, DEFAULT_STOCKS_LIMIT);
       const query = `pn=1&pz=${limit}&po=1&np=1&fltt=2&invt=2&fid=f3`
         + `&fs=${FS_A_SHARES}&fields=f2,f3,f6,f12,f14`;
-      const body = await getJson(ctx.port, `${CATALOG_BASE}${CLIST_PATH}?${query}&ut=${CATALOG_UT}`, '东财涨幅榜');
+      const body = await getClist(ctx.port, query, '东财涨幅榜');
       return parseHotStocks(body);
     },
   };
@@ -357,8 +453,8 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     async read(ctx) {
       const limit = limitOf(ctx.params, DEFAULT_SECTORS_LIMIT);
       const query = `pn=1&pz=${limit}&po=1&np=1&fltt=2&invt=2&fid=f3`
-        + `&fs=${FS_INDUSTRY}&fields=f3,f12,f14,f128`;
-      const body = await getJson(ctx.port, `${CATALOG_BASE}${CLIST_PATH}?${query}&ut=${CATALOG_UT}`, '东财行业板块');
+        + `&fs=${FS_INDUSTRY}&fields=f3,f12,f14,f62,f128`;
+      const body = await getClist(ctx.port, query, '东财行业板块');
       return parseHotSectors(body);
     },
   };
@@ -398,7 +494,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
     {
       id: HOT_STOCKS_DATASET,
       name: { zh: '热门股票', en: 'Hot stocks' },
-      description: { zh: '按人气排序的 A 股列表', en: 'Most-followed A-share stocks' },
+      description: { zh: '按涨跌幅排序的 A 股列表（附成交额）', en: 'A-shares ranked by change, with turnover' },
       defaultSpan: 2,
       dataset: { id: HOT_STOCKS_DATASET },
       target: { kind: 'detail' },

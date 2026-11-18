@@ -1,17 +1,16 @@
 /**
- * 东财三个发现页 dataset 与宿主卡片元数据。
+ * 东财三个发现页 dataset 的载荷契约。
  *
  * 这一层不碰网络：`EgressPort.fetchJson` 是替身，上游 JSON 是 fixture。最贵的错误是
  * **把「上游没有」当成故障**（空表要能画「今天没有」）、**把 429 当成普通失败**
- * （会污染卡片错误态且丢掉退避语义），以及**卡片元数据与首页 seed 对不上**（卡片会
- * 一直停在 `dataset-missing`）。
+ * （会污染卡片错误态且丢掉限速语义），以及**卡片需要的字段没进载荷**（Task 20 的
+ * 卡片只能渲染半边）。接线（`apply`）的用例在 `tests/index.spec.ts`。
  *
  * @module tests/datasets
  */
 
 import { describe, expect, it } from 'vitest';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
-import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
   eastmoneyCardRegistrations,
   eastmoneyDatasetProviders,
@@ -21,7 +20,6 @@ import {
   HOT_STOCKS_DATASET,
   LIMIT_UP_DATASET,
 } from '../src/shared/datasets.ts';
-import { apply } from '../src/index.ts';
 
 /** `push2 clist` 的涨幅榜响应（字段名是上游的压缩名）。 */
 const HOT_STOCKS_FIXTURE = {
@@ -37,38 +35,34 @@ const HOT_STOCKS_FIXTURE = {
   },
 } as const;
 
-/** `push2 clist` 的行业板块响应；第二行刻意没有领涨股。 */
+/** `push2 clist` 的行业板块响应；第二行刻意没有领涨股与主力净流入。 */
 const HOT_SECTORS_FIXTURE = {
   rc: 0,
   data: {
     total: 2,
     diff: [
-      { f3: 2.4, f12: 'BK0475', f14: '银行', f128: '招商银行' },
+      { f3: 2.4, f12: 'BK0475', f14: '银行', f62: 1.2e9, f128: '招商银行' },
       { f3: -0.8, f12: 'BK0473', f14: '证券' },
     ],
   },
 } as const;
 
-/** `push2ex getTopicZTPool` 的涨停池响应；`p` 是「元×1000」。 */
+/** `push2ex getTopicZTPool` 的涨停池响应；`p` 是「元×1000」，`fbt` 是「时分的整数」。 */
 const LIMIT_UP_FIXTURE = {
   rc: 0,
   data: {
     tc: 42,
     qdate: 20261117,
     pool: [
-      { c: '600519', n: '贵州茅台', p: 1500000, zdp: 10, lbc: 3 },
+      { c: '600519', n: '贵州茅台', p: 1500000, zdp: 10, lbc: 3, zttj: { days: 5, ct: 3 }, fbt: 92500, lbt: 145959, hybk: '酿酒行业' },
       { c: '000001', n: '平安银行', p: 12340, zdp: 10.02 },
     ],
   },
 } as const;
 
-/**
- * 一个记下 URL 的出站替身。
- * @param handler - 每次请求的响应（缺省 200 + 空 body）。
- * @returns 端口与请求过的 URL（测试断言查询参数）。
- */
+/** 一个记下 URL 的出站替身。 */
 function fakePort(
-  handler: (url: string) => { status?: number; body?: unknown } = () => ({}),
+  handler: (url: string) => { status?: number; body?: unknown; error?: Error } = () => ({}),
 ): { port: EgressPort; urls: string[] } {
   const urls: string[] = [];
   return {
@@ -76,7 +70,8 @@ function fakePort(
     port: {
       async fetchJson(url: string) {
         urls.push(url);
-        const { status = 200, body } = handler(url);
+        const { status = 200, body, error } = handler(url);
+        if (error !== undefined) throw error;
         return { status, body };
       },
     },
@@ -162,29 +157,38 @@ describe('eastmoney:hot-stocks', () => {
 });
 
 describe('eastmoney:hot-sectors', () => {
-  it('把行业板块 fixture 解析成稳定载荷（leader 可缺）', async () => {
+  it('把行业板块 fixture 解析成稳定载荷（leader / inflow 可缺）', async () => {
     const { port, urls } = fakePort(() => ({ body: HOT_SECTORS_FIXTURE }));
     const payload = await read(providerOf(HOT_SECTORS_DATASET), { limit: 2 }, port);
     expect(payload).toEqual({
       rows: [
-        { code: 'BK0475', name: '银行', changePct: 2.4, leader: '招商银行' },
+        { code: 'BK0475', name: '银行', changePct: 2.4, inflow: 1.2e9, leader: '招商银行' },
         { code: 'BK0473', name: '证券', changePct: -0.8 },
       ],
     });
-    const url = new URL(urls[0]!);
     expect(urls[0]).toContain('fs=m:90+t:2');
-    expect(url.searchParams.get('pz')).toBe('2');
+    expect(urls[0]).toContain('f62');
+    expect(new URL(urls[0]!).searchParams.get('pz')).toBe('2');
   });
 });
 
 describe('eastmoney:limit-up', () => {
-  it('把涨停池 fixture 解析成稳定载荷：价格除 1000、streak 可缺、count 是池总数', async () => {
+  it('把涨停池 fixture 解析成稳定载荷：价格除 1000、时间补零、原因/行业、streak 可缺', async () => {
     const { port, urls } = fakePort(() => ({ body: LIMIT_UP_FIXTURE }));
     const payload = await read(providerOf(LIMIT_UP_DATASET), { limit: 2, date: '2026-11-17' }, port);
     expect(payload).toEqual({
       count: 42,
       rows: [
-        { ticker: '600519', name: '贵州茅台', price: 1500, changePct: 10, streak: 3 },
+        {
+          ticker: '600519',
+          name: '贵州茅台',
+          price: 1500,
+          changePct: 10,
+          streak: 3,
+          time: '09:25:00',
+          reason: '酿酒行业',
+          industry: '酿酒行业',
+        },
         { ticker: '000001', name: '平安银行', price: 12.34, changePct: 10.02 },
       ],
     });
@@ -194,12 +198,39 @@ describe('eastmoney:limit-up', () => {
     expect(url.searchParams.get('date')).toBe('20261117');
   });
 
+  it('只有 zttj 时 streak 退到它的 ct', async () => {
+    const body = {
+      rc: 0,
+      data: { tc: 1, pool: [{ c: '600519', n: '贵州茅台', p: 1500000, zdp: 10, zttj: { days: 5, ct: 2 } }] },
+    };
+    const { port } = fakePort(() => ({ body }));
+    const payload = await read(providerOf(LIMIT_UP_DATASET), {}, port) as { rows: Array<{ streak?: number }> };
+    expect(payload.rows[0]?.streak).toBe(2);
+  });
+
+  it('只有最后封板时间时 time 退到 lbt', async () => {
+    const body = {
+      rc: 0,
+      data: { tc: 1, pool: [{ c: '600519', n: '贵州茅台', p: 1500000, zdp: 10, lbt: 145959 }] },
+    };
+    const { port } = fakePort(() => ({ body }));
+    const payload = await read(providerOf(LIMIT_UP_DATASET), {}, port) as { rows: Array<{ time?: string }> };
+    expect(payload.rows[0]?.time).toBe('14:59:59');
+  });
+
   it('date 缺省是北京时间今天', async () => {
     // 2026-11-17T16:30:00Z = 北京时间 11-18 00:30。
     const now = Date.parse('2026-11-17T16:30:00Z');
     const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { tc: 0, pool: [] } } }));
     await read(providerOf(LIMIT_UP_DATASET, { now: () => now }), {}, port);
     expect(new URL(urls[0]!).searchParams.get('date')).toBe('20261118');
+  });
+
+  it('date 写法不对是 bad-args，不发请求', async () => {
+    const { port, urls } = fakePort();
+    await expect(read(providerOf(LIMIT_UP_DATASET), { date: '2026/11/17' }, port))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    expect(urls).toHaveLength(0);
   });
 
   it('没有池数据时是空载荷，不是错误', async () => {
@@ -214,8 +245,8 @@ describe('eastmoney:limit-up', () => {
 });
 
 describe('失败语义', () => {
-  it('HTTP 429 折成 rate-limited（且 classifyError 认得）', async () => {
-    const { port } = fakePort(() => ({ status: 429, body: null }));
+  it('HTTP 429 折成 rate-limited（且 classifyError 认得），不换主机重试', async () => {
+    const { port, urls } = fakePort(() => ({ status: 429, body: null }));
     const provider = providerOf(HOT_STOCKS_DATASET);
     let caught: unknown;
     try {
@@ -225,6 +256,7 @@ describe('失败语义', () => {
     }
     expect(caught).toMatchObject({ name: 'FeedError', code: 'rate-limited' });
     expect(provider.classifyError?.(caught)).toBe('rate-limited');
+    expect(urls).toHaveLength(1);
   });
 
   it('clist 空 diff 是空载荷', async () => {
@@ -233,9 +265,43 @@ describe('失败语义', () => {
     await expect(read(providerOf(HOT_SECTORS_DATASET), {}, port)).resolves.toEqual({ rows: [] });
   });
 
-  it('结构不对是 upstream-error，不返回空表', async () => {
-    const { port } = fakePort(() => ({ body: { rc: 0, data: { diff: 42 } } }));
+  it('结构不对是 upstream-error，不返回空表、也不换主机重试', async () => {
+    const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { diff: 42 } } }));
     await expect(read(providerOf(HOT_STOCKS_DATASET), {}, port)).rejects.toMatchObject({ code: 'upstream-error' });
+    expect(urls).toHaveLength(1);
+  });
+
+  it('自报还有行却没有行集合 → upstream-error（不永远停在 empty）', async () => {
+    const stocks = fakePort(() => ({ body: { rc: 0, data: { total: 5 } } }));
+    await expect(read(providerOf(HOT_STOCKS_DATASET), {}, stocks.port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+
+    const limitUp = fakePort(() => ({ body: { rc: 0, data: { tc: 5 } } }));
+    await expect(read(providerOf(LIMIT_UP_DATASET), {}, limitUp.port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it('网络失败换镜像主机；5xx 也换，429 不换', async () => {
+    // 第一台网络失败，第二台成功。
+    let calls = 0;
+    const network = fakePort(() => {
+      calls += 1;
+      return calls === 1
+        ? { error: new Error('ECONNRESET') }
+        : { body: HOT_STOCKS_FIXTURE };
+    });
+    await expect(read(providerOf(HOT_STOCKS_DATASET), {}, network.port)).resolves.toMatchObject({ rows: expect.any(Array) });
+    expect(network.urls).toHaveLength(2);
+    expect(new URL(network.urls[0]!).host).not.toBe(new URL(network.urls[1]!).host);
+
+    // 第一台 503，第二台成功。
+    let statuses = 0;
+    const serverError = fakePort(() => {
+      statuses += 1;
+      return statuses === 1 ? { status: 503, body: null } : { body: HOT_STOCKS_FIXTURE };
+    });
+    await expect(read(providerOf(HOT_STOCKS_DATASET), {}, serverError.port)).resolves.toMatchObject({ rows: expect.any(Array) });
+    expect(serverError.urls).toHaveLength(2);
   });
 });
 
@@ -252,95 +318,8 @@ describe('宿主卡片元数据', () => {
       expect(card.description.en.length).toBeGreaterThan(0);
       expect(card.target).toEqual({ kind: 'detail' });
     }
-  });
-});
-
-describe('apply 接线', () => {
-  /** 宿主接缝的替身集合。 */
-  interface FakeHost {
-    readonly injections: Array<{ deps: readonly string[]; cleanup: (() => void) | undefined }>;
-    readonly effects: Array<() => void>;
-    readonly warnings: string[];
-    readonly datasets: string[];
-    readonly registered: string[];
-    readonly venues: string[];
-  }
-
-  /**
-   * 跑一次 apply；注入回调里给 `services` 里登记的服务。
-   * @param services - 服务名 → 值；缺席即 undefined（降级路径）。
-   * @returns 记账结果。
-   */
-  function fakeHost(services: Record<string, unknown>): FakeHost {
-    const injections: Array<{ deps: readonly string[]; cleanup: (() => void) | undefined }> = [];
-    const effects: Array<() => void> = [];
-    const warnings: string[] = [];
-    const datasets: string[] = [];
-    const registered: string[] = [];
-    const venues: string[] = [];
-
-    const invest = {
-      provideVenues(batch: readonly { id: string }[]) {
-        venues.push(...batch.map((one) => one.id));
-        return () => { venues.length = 0; };
-      },
-      provideDatasets(batch: readonly DatasetProvider[]) {
-        datasets.push(...batch.map((one) => one.id));
-        return () => { datasets.length = 0; };
-      },
-    };
-    const homeCards = {
-      register(card: HomeCardRegistration) {
-        registered.push(card.id);
-        return () => {
-          const index = registered.indexOf(card.id);
-          if (index >= 0) registered.splice(index, 1);
-        };
-      },
-    };
-    const resolved = { invest, investHomeCards: homeCards, ...services };
-
-    const ctx = {
-      effect(run: () => (() => void) | void) {
-        const dispose = run();
-        effects.push(typeof dispose === 'function' ? dispose : () => {});
-      },
-      inject(
-        deps: readonly string[],
-        run: (injected: { get(name: string): unknown }) => (() => void) | void,
-      ) {
-        const cleanup = run({ get: (name: string) => resolved[name as keyof typeof resolved] });
-        injections.push({ deps, cleanup: typeof cleanup === 'function' ? cleanup : undefined });
-        return { dispose() {} };
-      },
-      logger: { warn: (message: string) => { warnings.push(message); } },
-    };
-
-    apply(ctx as never);
-    return { injections, effects, warnings, datasets, registered, venues };
-  }
-
-  it('invest 到位时注册 venue 与三个 dataset；investHomeCards 到位时注册三张卡', () => {
-    const host = fakeHost({});
-    expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investHomeCards']]);
-    expect(host.venues).toEqual(['eastmoney']);
-    expect(host.datasets).toEqual([HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET]);
-    expect(host.registered).toEqual([HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET]);
-  });
-
-  it('服务缺席时降级并告警，不抛', () => {
-    const host = fakeHost({ invest: undefined, investHomeCards: undefined });
-    expect(host.warnings.length).toBeGreaterThan(0);
-    expect(host.datasets).toEqual([]);
-    expect(host.registered).toEqual([]);
-  });
-
-  it('disposer 撤销全部注册', () => {
-    const host = fakeHost({});
-    expect(host.registered).toHaveLength(3);
-    for (const dispose of [...host.effects].reverse()) dispose();
-    for (const injection of host.injections) injection.cleanup?.();
-    expect(host.registered).toEqual([]);
-    expect(host.datasets).toEqual([]);
+    // 榜单按 f3 排序，不是「人气」；说明必须与取数口径一致。
+    expect(cards[0]?.description.zh).toContain('涨跌幅');
+    expect(cards[0]?.description.zh).not.toContain('人气');
   });
 });
