@@ -2788,7 +2788,15 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     },
       createElement('div', { className: 'dsh-invest-watchlist-table' },
         showEmpty
-          ? createElement('div', { className: 'dsh-invest-watchlist-empty' }, emptyText)
+          ? createElement('div', { className: 'dsh-invest-watchlist-empty' },
+            emptyText,
+            props.invest?.onboarding === undefined
+              ? null
+              : createElement('button', {
+                type: 'button',
+                className: 'dsh-invest-watchlist-empty-action',
+                onClick: () => { props.invest?.onboarding.request(); },
+              }, t('surface.emptyAction')))
           : createElement(GridTable, {
             rows: gridRows,
             venueCounts,

@@ -17,13 +17,14 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 ├─ dsh-invest-provider-fmp               美股 EOD(需 FMP_API_KEY)
 ├─ dsh-invest-provider-binance           加密现货/永续 + 执行器 + 行情湖
 ├─ dsh-invest-provider-ccxt              CCXT 全交易所
+├─ dsh-invest-provider-polymarket        Polymarket 预测市场(只读)
 ├─ dsh-invest-provider-coindesk          CoinDesk 通用加密资讯
 ├─ dsh-invest-provider-theblock          The Block 加密资讯
 ├─ dsh-invest-provider-coingecko         CoinGecko 币种资料
 └─ dsh-invest-provider-longbridge        长桥(行情 + 交易执行器)
 ```
 
-装它**等价于**把这十六个包逐个装上 —— 不是另写一套实现,也不是把它们编译进一个文件。
+装它**等价于**把这十八个包逐个装上 —— 不是另写一套实现,也不是把它们编译进一个文件。
 每个源仍然是它自己那个包:可以单独安装、单独卸载、单独发版。
 
 Pine 是 AGPL-3.0-only,与 MIT 的其余包**分开分发**;装 workbench 等于把它一并带进 profile。
@@ -43,7 +44,7 @@ dsh plugin --profile web add dsh-invest-workbench
 ## 组件开关:一个组件一个 switch
 
 插件页打开 workbench 的卡片,详情里有「包含的组件」——**这份 patch 的每一行就是一行一个
-开关**(十六行,超过十行还会多出「筛选组件」框)。开关的标题读的是**该行那个包自己**的
+开关**(十八行,超过十行还会多出「筛选组件」框)。开关的标题读的是**该行那个包自己**的
 `locale/*.json` 的 `meta.title`,所以每个组件都带了中英文名,不会退化成裸包名。
 
 关掉一行 = 这个 provider 不挂载、不 import,核心的注册表里就没有这个源。DSH 把开关写成
@@ -75,7 +76,7 @@ dsh plugin --profile web add dsh-invest-workbench
 
 所以:
 
-- 想要**一个详情页、十六个开关** → profile 里只选 workbench;
+- 想要**一个详情页、十八个开关** → profile 里只选 workbench;
 - 已经单装了某个组件 → 那个卡片里各自有一个开关,不要为了开关再装 workbench。
 
 ## 为什么这里没有 `src/`
@@ -118,7 +119,7 @@ pnpm --filter dsh-invest-workbench run verify     # 清单 / 行 ↔ 依赖 / �
 ```
 
 这个包没有 `tests/`,也没有 E2E:它没有行为可测,能错的只有清单。真正的端到端验收是
-装进一个 profile 后看合成结果 —— 十六行都在、且没有重复:
+装进一个 profile 后看合成结果 —— 十八行都在、且没有重复:
 
 ```bash
 dsh --profile web --dump-config | grep -E '^\s*- id: dsh-invest'

@@ -57,6 +57,8 @@ export interface HomePageProps {
   readonly locale?: string;
   readonly sessionId?: string;
   readonly workspace?: string;
+  /** 请求重新打开引导（核心的 `ctx.invest.onboarding`）；缺席时不画入口。 */
+  readonly onRestartGuide?: () => void;
 }
 
 /** 当前展开的行内面板(同时只开一个)。 */
@@ -324,5 +326,12 @@ export function HomePage(props: HomePageProps): ReactElement {
     }))))
     : createElement('div', { className: 'dsh-invest-home-empty' },
       createElement('div', { className: 'dsh-invest-home-empty-title' }, t('tabs.empty')),
-      createElement('div', { className: 'dsh-invest-home-empty-hint' }, t('tabs.emptyHint'))));
+      createElement('div', { className: 'dsh-invest-home-empty-hint' }, t('tabs.emptyHint')),
+      props.onRestartGuide === undefined
+        ? null
+        : createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-home-empty-action',
+          onClick: props.onRestartGuide,
+        }, t('tabs.emptyAction'))));
 }

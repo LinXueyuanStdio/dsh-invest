@@ -67,7 +67,8 @@ packages/dsh-invest-cli/        命令行(bin 只有 `dsh-invest`;对核心只�
                                 `bin/` 是构建产物、不进版本库,发布时要先 build
 integrations/              ★ 应用插件:外部数据源 / 交易所接入,只依赖核心的服务面
   ├─ dsh-invest-provider-binance/          Binance 行情 / 执行器 / 交易所适配器 / 湖驱动 / 图表 provider
-  ├─ dsh-invest-provider-ccxt/             CCXT 全部交易所(curated 5 个 + 运行时发现 99 个长尾;`bars`/`symbols` SDK 接缝)
+  ├─ dsh-invest-provider-ccxt/             CCXT 全部交易所(curated 6 个 + 运行时发现 98 个长尾;venue id 一律 `ccxt.<上游 id>`,如 `ccxt.polymarket`)
+  ├─ dsh-invest-provider-polymarket/       Polymarket 预测市场(事件合约;目录 / 概率 K 线 / 快照 / 简况,只读)
   ├─ dsh-invest-provider-tencent-finance/  腾讯 A 股 / 指数 K 线
   ├─ dsh-invest-provider-eastmoney/        东方财富场内 ETF(目录 + 前复权 K 线)
   ├─ dsh-invest-provider-sse/              上交所 ETF(目录 + 日线;周/月由日线聚合)
@@ -77,9 +78,9 @@ integrations/              ★ 应用插件:外部数据源 / 交易所接入,�
   ├─ dsh-invest-provider-coindesk/         CoinDesk 通用加密资讯(RSS)
   ├─ dsh-invest-provider-theblock/         The Block 加密资讯(RSS)
   ├─ dsh-invest-provider-coingecko/        CoinGecko 币种资料(公共 API)
-  └─ dsh-invest-provider-viben/            Viben 社区接入(首页 tab;只对用户自己的部署有意义,不进开箱装)
+  └─ dsh-invest-provider-viben/            Viben 社区接入(首页关注/发现/推荐/热榜;默认连线上部署,匿名可读)
 apps/                      ★ 组合包:把内核与若干组件装成一个开箱即用的东西
-  └─ dsh-invest-workbench/ 开箱装:内核 + 首页 + 自选 + 资产 + Pine 指标引擎 + 十一个 provider。
+  └─ dsh-invest-workbench/ 开箱装:内核 + 首页 + 自选 + 资产 + Pine 指标引擎 + 十三个 provider。
                            **没有运行期代码**,
                            全部内容是 cordis.patch.yml 与 dependencies;
                            改法(行 ↔ 依赖双向一致、发布顺序)见该包 README

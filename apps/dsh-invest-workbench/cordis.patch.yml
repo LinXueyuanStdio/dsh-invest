@@ -54,6 +54,10 @@
     - id: dsh-invest-provider-ccxt
       name: dsh-invest-provider-ccxt
 
+    # ── 预测市场:Polymarket 事件合约(只读行情,不含下单)────────────────────
+    - id: dsh-invest-provider-polymarket
+      name: dsh-invest-provider-polymarket
+
     # ── 加密资讯/资料:通用新闻与币种资料(与交易所公告互补)──────────────
     - id: dsh-invest-provider-coindesk
       name: dsh-invest-provider-coindesk
@@ -65,3 +69,7 @@
     # ── 券商:长桥(行情 + 交易执行器)──────────────────────────────────────
     - id: dsh-invest-provider-longbridge
       name: dsh-invest-provider-longbridge
+
+    # ── 社区:Viben 首页(关注 / 发现 / 推荐 / 热榜;匿名可读,登录走 OAuth)──
+    - id: dsh-invest-provider-viben
+      name: dsh-invest-provider-viben

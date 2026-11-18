@@ -440,6 +440,21 @@ export const HOME_CSS = `
   font-size: 12px;
 }
 
+.dsh-invest-home-empty-action {
+  margin-top: 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--home-border-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--home-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-home-empty-action:hover {
+  background: var(--home-hover);
+}
+
 .dsh-invest-home-spinner {
   width: 16px;
   height: 16px;

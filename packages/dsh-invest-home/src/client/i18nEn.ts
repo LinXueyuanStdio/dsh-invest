@@ -36,5 +36,6 @@ export const DICT_EN = {
 
   'tabs.label': 'Home content tabs',
   'tabs.empty': 'No content source yet',
-  'tabs.emptyHint': 'Install a plugin that contributes home tabs (for example dsh-invest-provider-viben) and Following / Discover / For you / Trending appear here.',
+  'tabs.emptyHint': 'Let the guide pick a few names for your markets and walk you through the five pages.',
+  'tabs.emptyAction': 'Restart the guide',
 } satisfies Record<DictKey, string>;
