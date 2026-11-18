@@ -1,0 +1,46 @@
+/**
+ * 三张东财卡片的界面文案(中文,key 集合的真源)。
+ *
+ * 卡片由首页的画布画外框;这里只有 body 里看得到的文字 —— 状态、列名、单位与详情
+ * 的标题。板块名/股票名/涨跌数字是数据,不进字典。英文那份用 `satisfies
+ * Record<DictKey, string>` 钉住奇偶性:漏一条或多一条都是编译错误。
+ *
+ * @module dsh-invest-provider-eastmoney/client/i18nZh
+ */
+
+export const DICT_ZH = {
+  'state.loading': '加载中…',
+  'state.empty': '暂无数据',
+  'state.error': '加载失败',
+  'state.retry': '重试',
+  'state.stale': '行情可能已过期',
+
+  'stock.rank': '排名',
+  'stock.name': '名称',
+  'stock.code': '代码',
+  'stock.price': '价格',
+  'stock.change': '涨跌幅',
+  'stock.turnover': '成交额',
+
+  'sector.name': '板块',
+  'sector.change': '涨跌幅',
+  'sector.inflow': '主力净流入',
+  'sector.leader': '领涨股',
+
+  'limitUp.count': '涨停数',
+  'limitUp.countValue': '{count} 只',
+  'limitUp.name': '名称',
+  'limitUp.price': '价格',
+  'limitUp.change': '涨跌幅',
+  'limitUp.streak': '连板',
+  'limitUp.streakValue': '{count}连板',
+  'limitUp.time': '首封',
+  'limitUp.reason': '原因',
+
+  'detail.stocks': '全部热门股票',
+  'detail.sectors': '全部热门板块',
+  'detail.limitUp': '全部涨停',
+} as const;
+
+/** 一份字典必须覆盖的 key。 */
+export type DictKey = keyof typeof DICT_ZH;
