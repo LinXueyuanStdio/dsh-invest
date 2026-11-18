@@ -1,5 +1,5 @@
 /**
- * 三张东财卡片与三个详情的浏览器半行为。
+ * 四张东财卡片与四个详情的浏览器半行为。
  *
  * 断言的是**卡片 body 的契约**:五态各有可读文本、行点击进标的详情且不触发整卡
  * 打开、板块行没有行内动作(点哪里都进卡片详情)、涨停卡是「总数 + 5 行」而详情
@@ -19,11 +19,13 @@ import type {
   HomeCardView,
 } from 'dsh-invest-home/client/service';
 import { apply } from '../../src/client/index.tsx';
+import { CapitalFlowCard, CapitalFlowDetail } from '../../src/client/cards/capital-flow.tsx';
 import { HotSectorsCard, HotSectorsDetail } from '../../src/client/cards/hot-sectors.tsx';
 import { HotStocksCard, HotStocksDetail } from '../../src/client/cards/hot-stocks.tsx';
 import { LimitUpCard, LimitUpDetail } from '../../src/client/cards/limit-up.tsx';
 import { EASTMONEY_CSS } from '../../src/client/styles.ts';
 import type {
+  CapitalFlowPayload,
   HotSectorsPayload,
   HotStocksPayload,
   LimitUpPayload,
@@ -32,6 +34,7 @@ import type {
 const HOT_STOCKS_ID = 'eastmoney:hot-stocks';
 const HOT_SECTORS_ID = 'eastmoney:hot-sectors';
 const LIMIT_UP_ID = 'eastmoney:limit-up';
+const CAPITAL_FLOW_ID = 'eastmoney:capital-flow';
 
 /* ── 渲染工具 ─────────────────────────────────────────────────────── */
 
@@ -192,12 +195,26 @@ const LIMIT_UP: LimitUpPayload = {
   ],
 };
 
+const CAPITAL_FLOW: CapitalFlowPayload = {
+  rows: [
+    { ticker: '300750', name: '宁德时代', price: 210, changePct: 1.2, mainNet: 5e8, mainPct: 12.34 },
+    { ticker: '002594', name: '比亚迪', price: 250, changePct: -1.6, mainNet: -3e8, mainPct: -8.76 },
+    { ticker: '600519', name: '贵州茅台', price: 1500, changePct: 0.8, mainNet: 2.4e8, mainPct: 6.2 },
+    { ticker: '000001', name: '平安银行', price: 12.34, changePct: -0.5, mainNet: 8.8e7, mainPct: 3.1 },
+    { ticker: '601318', name: '中国平安', price: 51.2, changePct: 0.3, mainNet: 6.1e7, mainPct: 2.4 },
+    { ticker: '600036', name: '招商银行', price: 36.5, changePct: -0.2, mainNet: 4.2e6, mainPct: 0.9 },
+    { ticker: '600030', name: '中信证券', price: 26.8, changePct: 2.1, mainNet: 3.3e8, mainPct: 9.8 },
+    { ticker: '000002', name: '万科A', price: 7.7, changePct: -1.1, mainNet: -1.2e8, mainPct: -4.5 },
+  ],
+};
+
 /* ── 五态 ─────────────────────────────────────────────────────────── */
 
 const CARD_CASES = [
   { name: '热门股票', id: HOT_STOCKS_ID, Card: HotStocksCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
   { name: '热门板块', id: HOT_SECTORS_ID, Card: HotSectorsCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
   { name: '涨停聚焦', id: LIMIT_UP_ID, Card: LimitUpCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
+  { name: '暗盘资金', id: CAPITAL_FLOW_ID, Card: CapitalFlowCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
 ] as const;
 
 for (const item of CARD_CASES) {
@@ -414,6 +431,111 @@ describe('涨停聚焦详情', () => {
   });
 });
 
+/* ── 暗盘资金 ─────────────────────────────────────────────────────── */
+
+describe('暗盘资金卡', () => {
+  it('5–8 行,带名称/代码/主力净流入/净占比/涨跌幅', () => {
+    const container = mount(createElement(CapitalFlowCard, props({
+      id: CAPITAL_FLOW_ID,
+      card: cardView(CAPITAL_FLOW_ID),
+      data: ready(CAPITAL_FLOW),
+    })));
+    const rows = container.querySelectorAll('[data-capital-flow-ticker]');
+    expect(rows.length).toBe(6);
+    const first = rows[0] as HTMLElement;
+    expect(first.textContent).toContain('宁德时代');
+    expect(first.textContent).toContain('300750');
+    expect(first.textContent).toContain('+5.00亿');
+    expect(first.textContent).toContain('+12.34%');
+    expect(first.textContent).toContain('+1.20%');
+    // 净流出与净占比为负：负数自带 `-`。
+    expect((rows[1] as HTMLElement).textContent).toContain('-3.00亿');
+    expect((rows[1] as HTMLElement).textContent).toContain('-8.76%');
+    // 不足一亿按「万」画。
+    expect((rows[5] as HTMLElement).textContent).toContain('+420.00万');
+    // 第 7 行留给详情。
+    expect(container.textContent).not.toContain('中信证券');
+  });
+
+  it('行点击进标的详情,整卡点击走 open()', () => {
+    const open = vi.fn();
+    const openInstrument = vi.fn();
+    const container = mount(createElement(FrameHarness, {
+      open,
+      children: createElement(CapitalFlowCard, props({
+        id: CAPITAL_FLOW_ID,
+        card: cardView(CAPITAL_FLOW_ID),
+        data: ready(CAPITAL_FLOW),
+        open,
+        openInstrument,
+      })),
+    }));
+    const row = container.querySelector('[data-capital-flow-ticker="300750"]');
+    expect(row?.getAttribute('data-card-interactive')).toBe('true');
+    click(row as Element);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney:300750', undefined);
+    expect(open).not.toHaveBeenCalled();
+
+    click(byText(container, '主力净流入'));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('英文界面用英文标签', () => {
+    const container = mount(createElement(CapitalFlowCard, props({
+      id: CAPITAL_FLOW_ID,
+      card: cardView(CAPITAL_FLOW_ID),
+      locale: 'en',
+      data: ready(CAPITAL_FLOW),
+    })));
+    expect(container.textContent).toContain('Main net inflow');
+    expect(container.textContent).toContain('Main net %');
+  });
+
+  it('stale 数据有提示,但不挡住旧值', () => {
+    const container = mount(createElement(CapitalFlowCard, props({
+      id: CAPITAL_FLOW_ID,
+      card: cardView(CAPITAL_FLOW_ID),
+      data: ready(CAPITAL_FLOW, true),
+    })));
+    expect(container.textContent).toContain('行情可能已过期');
+    expect(container.textContent).toContain('宁德时代');
+  });
+});
+
+describe('暗盘资金详情', () => {
+  it('画完整列表(价格/代码/净占比)', () => {
+    const container = mount(createElement(CapitalFlowDetail, detailProps({
+      card: cardView(CAPITAL_FLOW_ID),
+      data: ready(CAPITAL_FLOW),
+    })));
+    expect(container.querySelectorAll('[data-capital-flow-ticker]').length).toBe(8);
+    expect(container.textContent).toContain('中信证券');
+    expect(container.textContent).toContain('万科A');
+    expect(container.textContent).toContain('210.00');
+    expect(container.textContent).toContain('+9.80%');
+  });
+
+  it('行点击进标的详情,错误的详情也有重试', () => {
+    const openInstrument = vi.fn();
+    const container = mount(createElement(CapitalFlowDetail, detailProps({
+      card: cardView(CAPITAL_FLOW_ID),
+      data: ready(CAPITAL_FLOW),
+      openInstrument,
+    })));
+    click(container.querySelector('[data-capital-flow-ticker="300750"]') as Element);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney:300750', undefined);
+
+    const retry = vi.fn();
+    const failed = mount(createElement(CapitalFlowDetail, detailProps({
+      card: cardView(CAPITAL_FLOW_ID),
+      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
+    })));
+    expect(failed.textContent).toContain('加载失败');
+    click(byText(failed, '重试'));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+});
+
 /* ── 样式 ─────────────────────────────────────────────────────────── */
 
 describe('样式表', () => {
@@ -436,9 +558,17 @@ describe('样式表', () => {
     })));
     collect(createElement(HotSectorsCard, props({ data: ready(HOT_SECTORS) })));
     collect(createElement(LimitUpCard, props({ data: ready(LIMIT_UP) })));
+    collect(createElement(CapitalFlowCard, props({ data: ready(CAPITAL_FLOW) })));
+    collect(createElement(CapitalFlowCard, props({ data: ready(CAPITAL_FLOW, true) })));
+    collect(createElement(CapitalFlowCard, props({ data: { status: 'loading' } })));
+    collect(createElement(CapitalFlowCard, props({ data: { status: 'empty' } })));
+    collect(createElement(CapitalFlowCard, props({
+      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry: () => {} },
+    })));
     collect(createElement(HotStocksDetail, detailProps({ data: ready(HOT_STOCKS) })));
     collect(createElement(HotSectorsDetail, detailProps({ data: ready(HOT_SECTORS) })));
     collect(createElement(LimitUpDetail, detailProps({ data: ready(LIMIT_UP) })));
+    collect(createElement(CapitalFlowDetail, detailProps({ data: ready(CAPITAL_FLOW) })));
 
     expect(classNames.size).toBeGreaterThan(10);
     const missing = [...classNames].filter((name) => !EASTMONEY_CSS.includes(`.${name}`));
@@ -464,7 +594,7 @@ describe('样式表', () => {
 /* ── 注册面 ───────────────────────────────────────────────────────── */
 
 describe('client 半注册', () => {
-  it('三张卡与三个详情按 Task 19 的 id 注册到首页席位', () => {
+  it('四张卡与四个详情按 Task 19 的 id 注册到首页席位', () => {
     const registered = new Map<string, string[]>();
     const slots = {
       inject(_name: string, fn: () => (() => void) | void): () => void {
@@ -492,13 +622,13 @@ describe('client 半注册', () => {
 
     apply(ctx);
 
-    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID]);
-    expect(registered.get('dsh-invest-home.card-details')).toEqual([HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID]);
+    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID]);
+    expect(registered.get('dsh-invest-home.card-details')).toEqual([HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID]);
 
     // 同页第二次挂载不重复注册(席位账本跨挂载不去重)。
     apply(ctx);
-    expect(registered.get('dsh-invest-home.cards')).toHaveLength(3);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(3);
+    expect(registered.get('dsh-invest-home.cards')).toHaveLength(4);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(4);
   });
 
   it('账本里已经坐着的 id 不再注册', () => {
@@ -524,7 +654,7 @@ describe('client 半注册', () => {
 
     apply({ effect: (fn) => fn(), slots });
 
-    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_SECTORS_ID, LIMIT_UP_ID]);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(3);
+    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID]);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(4);
   });
 });

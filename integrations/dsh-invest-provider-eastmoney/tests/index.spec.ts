@@ -1,4 +1,4 @@
-/** 入口：行情/详情走 manifest，三张发现页卡片走 dataset 与 `investHomeCards` 两个接缝。 */
+/** 入口：行情/详情走 manifest，四张发现页卡片走 dataset 与 `investHomeCards` 两个接缝。 */
 
 import { describe, expect, it } from 'vitest';
 import type { DatasetProvider, VenueManifest } from 'dsh-invest';
@@ -68,7 +68,7 @@ function start(services: Record<string, unknown> = {}) {
 }
 
 describe('apply', () => {
-  it('用两个动态注入注册行情、九个榜单与四张卡片', () => {
+  it('用两个动态注入注册行情、十个榜单与四张卡片', () => {
     const host = start();
     expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investHomeCards']]);
 

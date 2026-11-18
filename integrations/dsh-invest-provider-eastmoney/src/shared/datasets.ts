@@ -1,5 +1,5 @@
 /**
- * 东财三个发现页 dataset 的身份、参数与载荷契约（纯常量与类型）。
+ * 东财四个发现页 dataset 的身份、参数与载荷契约（纯常量与类型）。
  *
  * id 就是首页 seed 里的卡片 id：`<plugin>:<local>`。卡片按这个 id 订阅，宿主按这个
  * id 注册 —— 两边写错一个字的表现是「卡片一直在等数据」，而不是报错，所以字面量
@@ -102,9 +102,10 @@ export interface LimitUpPayload {
 /*
  * ── 行情侧栏 / 9 工具用的横截面数据 ─────────────────────────────────────────
  *
- * 下面这些 id 不在首页 seed 里，但它们和上面三张卡是同一个 `dataset` 面：
- * 一张表、一个轮询节奏、一个稳定的载荷形状。参考插件的侧栏用 9 个私有 RPC
- * 资源表达同一批数据（见 docs/architecture/23-stock-market-migration.md）。
+ * 下面这些 id 里只有 `capital-flow` 在首页 seed（它是第四张卡的数据）；其余不在
+ * seed 里，但和四张卡是同一个 `dataset` 面：一张表、一个轮询节奏、一个稳定的载荷形状。
+ * 参考插件的侧栏用 9 个私有 RPC 资源表达同一批数据
+ * （见 docs/architecture/23-stock-market-migration.md）。
  */
 
 /** 涨跌家数（沪深两市）。 */
@@ -116,7 +117,7 @@ export const MOVERS_DATASET = 'eastmoney:movers';
 /** 板块热点（行业/概念）。 */
 export const HOTSPOTS_DATASET = 'eastmoney:hotspots';
 
-/** 主力净流入/净流出（首页 `capital-flow` 卡 + 侧栏资金榜）。 */
+/** 主力资金净流入榜（首页 `capital-flow` 卡）。 */
 export const CAPITAL_FLOW_DATASET = 'eastmoney:capital-flow';
 
 /** 要闻头条。 */
@@ -182,11 +183,24 @@ export interface HotspotsPayload {
   readonly unavailable: readonly HotspotGroup[];
 }
 
+/** 主力资金榜的一行。 */
+export interface CapitalFlowRow {
+  /** 6 位 A 股代码。 */
+  readonly ticker: string;
+  readonly name: string;
+  /** 最新价（元）。 */
+  readonly price: number;
+  /** 涨跌幅（百分数，`1.2` 即 +1.2%）。 */
+  readonly changePct: number;
+  /** 主力净流入（元，上游 `f62`；净流出为负）。 */
+  readonly mainNet: number;
+  /** 主力净流入净占比（百分数，上游 `f184`；净流出为负）。 */
+  readonly mainPct: number;
+}
+
 /** `eastmoney:capital-flow` 的载荷。 */
 export interface CapitalFlowPayload {
-  readonly inflow: readonly MoverRow[];
-  readonly outflow: readonly MoverRow[];
-  readonly unavailable: readonly ('inflow' | 'outflow')[];
+  readonly rows: readonly CapitalFlowRow[];
 }
 
 /** 一条财经资讯。 */

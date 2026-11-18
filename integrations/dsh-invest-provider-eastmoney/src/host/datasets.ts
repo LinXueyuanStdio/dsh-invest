@@ -10,7 +10,7 @@
  *    是 `{ count: 0, rows: [] }`），卡片的 `empty` 状态才有意义；
  * 2. **429 是限速，不是普通失败**：折成 `rate-limited`，核心据此把这次读取标成
  *    可重试的限速；混成 `upstream-error` 会让卡片每 5s 重试一次被封的接口；
- * 3. **字段缺了就丢这一行**：三个载荷里的数值字段都是必需的，用 0 顶替会把
+ * 3. **字段缺了就丢这一行**：四个载荷里的数值字段都是必需的，用 0 顶替会把
  *    「没有这一格」画成「价格是 0」；
  * 4. **一条榜单一次请求**：榜单只取前 `limit` 名，不翻页（卡片读不完更多）。
  *
@@ -44,6 +44,7 @@ import {
   MOVER_SECTIONS,
   TRENDS_DATASET,
   type CapitalFlowPayload,
+  type CapitalFlowRow,
   type IndexTrend,
   type IndexTrendPoint,
   type HotSectorRow,
@@ -578,6 +579,24 @@ function parseMoverRows(body: Record<string, unknown>, what: string): MoverRow[]
   return rows;
 }
 
+/** 把 `clist` 的行映射成主力资金榜；价格/涨跌/净额/净占比必需，缺一行丢一行。 */
+function parseCapitalFlow(body: Record<string, unknown>): CapitalFlowPayload {
+  const rows: CapitalFlowRow[] = [];
+  for (const row of rankRowsOf(dataOf(body, '东财主力资金榜'), 'diff', '东财主力资金榜')) {
+    const ticker = tickerOf(row['f12']);
+    const name = textOf(row['f14']);
+    const price = numberOf(row['f2']);
+    const changePct = numberOf(row['f3']);
+    const mainNet = numberOf(row['f62']);
+    const mainPct = numberOf(row['f184']);
+    if (ticker === undefined || name === undefined) continue;
+    if (price === undefined || changePct === undefined) continue;
+    if (mainNet === undefined || mainPct === undefined) continue;
+    rows.push({ ticker, name, price, changePct, mainNet, mainPct });
+  }
+  return { rows };
+}
+
 /** 个股排行的查询串。 */
 function moverQuery(sort: string, order: 'asc' | 'desc', limit: number): string {
   return `pn=1&pz=${limit}&po=${order === 'desc' ? 1 : 0}&np=1&fltt=2&invt=2&fid=${sort}`
@@ -691,7 +710,7 @@ function parseTrends(body: Record<string, unknown>, id: string): IndexTrend | un
 }
 
 
-/** 三个 provider 的共同声明。 */
+/** 所有 provider 的共同声明。 */
 function baseOf(
   id: string,
   title: LocalizedText,
@@ -714,12 +733,12 @@ export interface DatasetOptions {
 }
 
 /**
- * 东财的横截面 dataset：首页三张榜 + 行情侧栏/9 工具用的涨跌家数、个股排行、
+ * 东财的横截面 dataset：首页四张榜 + 行情侧栏/9 工具用的涨跌家数、个股排行、
  * 板块热点、主力资金与资讯。
  *
  * 载荷形状见 `shared/datasets.ts`：卡片只认那几种形状，核心不认识字段。
  * @param options - 时钟（测试注入）。
- * @returns 九个 read-only provider（注册顺序无含义）。
+ * @returns 十个 read-only provider（注册顺序无含义）。
  */
 export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonly DatasetProvider[] {
   const now = options.now ?? Date.now;
@@ -884,41 +903,16 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     ...baseOf(
       CAPITAL_FLOW_DATASET,
       { zh: '暗盘资金', en: 'Capital flow' },
-      { zh: '主力净流入/净流出榜', en: 'Main-fund net inflow and outflow' },
+      { zh: '主力资金净流入榜', en: 'Main-fund net inflow ranking' },
     ),
-    minIntervalMs: MOVERS_MIN_INTERVAL_MS,
-    cacheTtlMs: MOVERS_MIN_INTERVAL_MS,
     params: { limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_CAPITAL_FLOW_LIMIT}` } },
     async read(ctx) {
-      const limit = Math.min(DATASET_LIMIT_MAX, limitOf(ctx.params, DEFAULT_CAPITAL_FLOW_LIMIT));
-      const specs = [
-        { id: 'inflow', order: 'desc' },
-        { id: 'outflow', order: 'asc' },
-      ] as const satisfies readonly { readonly id: 'inflow' | 'outflow'; readonly order: 'asc' | 'desc' }[];
-      const settled = await Promise.allSettled(specs.map(async (spec) => ({
-        id: spec.id,
-        rows: parseMoverRows(
-          await getClist(ctx.port, moverQuery('f62', spec.order, limit), `东财主力${spec.id}`),
-          `东财主力${spec.id}`,
-        ),
-      })));
-      const lists: Record<'inflow' | 'outflow', MoverRow[]> = { inflow: [], outflow: [] };
-      const unavailable: ('inflow' | 'outflow')[] = [];
-      for (const [index, result] of settled.entries()) {
-        const spec = specs[index]!;
-        if (result.status === 'fulfilled') {
-          lists[spec.id] = result.value.rows;
-        } else {
-          unavailable.push(spec.id);
-        }
-      }
-      if (unavailable.length === specs.length) {
-        const first = settled.find((one) => one.status === 'rejected');
-        throw first?.status === 'rejected'
-          ? first.reason
-          : new FeedError('upstream-error', '东财主力资金榜全部失败。');
-      }
-      return { ...lists, unavailable } satisfies CapitalFlowPayload;
+      const limit = limitOf(ctx.params, DEFAULT_CAPITAL_FLOW_LIMIT);
+      // `fid=f62` + `po=1`：按主力净流入降序；`f184` 是净占比，卡片要它显示强度。
+      const query = `pn=1&pz=${limit}&po=1&np=1&fltt=2&invt=2&fid=f62`
+        + `&fs=${FS_A_SHARES}&fields=f12,f14,f2,f3,f62,f184`;
+      const body = await getClist(ctx.port, query, '东财主力资金榜');
+      return parseCapitalFlow(body);
     },
   };
 
