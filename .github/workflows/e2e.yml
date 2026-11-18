@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: '套件，逗号分隔（watchlist,asset,market,charts,trading,downloads,detail,stream,ccxt,providers,fmp,longbridge）；all = 全部；留空 = 默认集'
+        description: '套件，逗号分隔（watchlist,asset,market,charts,trading,downloads,detail,stream,ccxt,home,onboarding,providers,fmp,longbridge）；all = 全部；留空 = 默认集'
         required: false
         type: string
         default: ''
@@ -79,6 +79,9 @@ jobs:
               // 合并推送：起一个只数 CONNECT 的本地代理，证明宿主只挂一条上游连接。
               { id: "stream", path: "e2e/stream", needs: [] },
               { id: "ccxt", path: "e2e/ccxt", needs: [] },
+              // 首页:发现页卡片网格/详情栈/布局/搜索,与首次引导。都不需要凭据。
+              { id: "home", path: "e2e/home", needs: [] },
+              { id: "onboarding", path: "e2e/onboarding", needs: [] },
               // 每个 provider 一条「搜到 → 点中 → 画出 K 线」的故事,见 e2e/providers。
               { id: "providers", path: "e2e/providers", needs: [] },
               { id: "fmp", path: "e2e/fmp", needs: ["FMP_API_KEY"] },
