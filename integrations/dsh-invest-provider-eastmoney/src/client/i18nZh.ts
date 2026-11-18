@@ -1,5 +1,5 @@
 /**
- * 三张东财卡片的界面文案(中文,key 集合的真源)。
+ * 四张东财卡片的界面文案(中文,key 集合的真源)。
  *
  * 卡片由首页的画布画外框;这里只有 body 里看得到的文字 —— 状态、列名、单位与详情
  * 的标题。板块名/股票名/涨跌数字是数据,不进字典。英文那份用 `satisfies
@@ -37,9 +37,13 @@ export const DICT_ZH = {
   'limitUp.time': '首封',
   'limitUp.reason': '原因',
 
+  'flow.mainNet': '主力净流入',
+  'flow.mainPct': '主力净占比',
+
   'detail.stocks': '全部热门股票',
   'detail.sectors': '全部热门板块',
   'detail.limitUp': '全部涨停',
+  'detail.capitalFlow': '全部主力净流入',
 } as const;
 
 /** 一份字典必须覆盖的 key。 */

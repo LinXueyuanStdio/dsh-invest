@@ -54,6 +54,18 @@ const HOT_SECTORS_FIXTURE = {
   },
 } as const;
 
+/** `push2 clist` 的主力资金榜响应；`f62` 是主力净额（元），`f184` 是主力净占比（%）。 */
+const CAPITAL_FLOW_FIXTURE = {
+  rc: 0,
+  data: {
+    total: 2,
+    diff: [
+      { f2: 210, f3: 1.2, f12: '300750', f14: '宁德时代', f62: 5e8, f184: 12.34 },
+      { f2: 250, f3: -1.6, f12: '002594', f14: '比亚迪', f62: -3e8, f184: -8.76 },
+    ],
+  },
+} as const;
+
 /** `push2ex getTopicZTPool` 的涨停池响应；`p` 是「元×1000」，`fbt` 是「时分的整数」。 */
 const LIMIT_UP_FIXTURE = {
   rc: 0,
@@ -103,7 +115,7 @@ function providerOf(id: string, options?: { now?: () => number }): DatasetProvid
 }
 
 describe('dataset 声明', () => {
-  it('九个 read-only provider；榜单 5s，排行/资讯按参考插件的节奏', () => {
+  it('十个 read-only provider；首页榜单 5s，排行/资讯按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -114,7 +126,7 @@ describe('dataset 声明', () => {
     expect(interval.get(HOT_STOCKS_DATASET)).toBe(5000);
     expect(interval.get(BREADTH_DATASET)).toBe(30_000);
     expect(interval.get(MOVERS_DATASET)).toBe(30_000);
-    expect(interval.get(CAPITAL_FLOW_DATASET)).toBe(30_000);
+    expect(interval.get(CAPITAL_FLOW_DATASET)).toBe(5000);
     expect(interval.get(HOTSPOTS_DATASET)).toBe(60_000);
     expect(interval.get(HEADLINES_DATASET)).toBe(60_000);
     expect(interval.get(FLASH_DATASET)).toBe(60_000);
@@ -457,21 +469,110 @@ describe('eastmoney:hotspots', () => {
 });
 
 describe('eastmoney:capital-flow', () => {
-  it('净流入/净流出两张榜；载荷与首页 seed 的 id 对齐', async () => {
-    const { port, urls } = fakePort((url) => {
-      const po = new URL(url).searchParams.get('po');
-      return po === '1'
-        ? { body: { rc: 0, data: { diff: [{ f2: 210, f3: 1, f12: '300750', f14: '宁德时代', f62: 5e8 }] } } }
-        : { body: { rc: 0, data: { diff: [{ f2: 250, f3: -1.2, f12: '002594', f14: '比亚迪', f62: -3e8 }] } } };
-    });
+  it('把主力净流入榜 fixture 解析成稳定载荷（f62 净额、f184 净占比）', async () => {
+    const { port, urls } = fakePort(() => ({ body: CAPITAL_FLOW_FIXTURE }));
     const payload = await read(providerOf(CAPITAL_FLOW_DATASET), { limit: 20 }, port);
     expect(payload).toEqual({
-      inflow: [{ ticker: '300750', name: '宁德时代', price: 210, changePct: 1, netInflow: 5e8 }],
-      outflow: [{ ticker: '002594', name: '比亚迪', price: 250, changePct: -1.2, netInflow: -3e8 }],
-      unavailable: [],
+      rows: [
+        { ticker: '300750', name: '宁德时代', price: 210, changePct: 1.2, mainNet: 5e8, mainPct: 12.34 },
+        { ticker: '002594', name: '比亚迪', price: 250, changePct: -1.6, mainNet: -3e8, mainPct: -8.76 },
+      ],
     });
-    expect(urls).toHaveLength(2);
-    expect(urls.map((one) => new URL(one).searchParams.get('pz'))).toEqual(['20', '20']);
+    const url = new URL(urls[0]!);
+    expect(url.pathname).toBe('/api/qt/clist/get');
+    expect(url.searchParams.get('fid')).toBe('f62');
+    expect(url.searchParams.get('po')).toBe('1');
+    expect(url.searchParams.get('pz')).toBe('20');
+    const fields = url.searchParams.get('fields') ?? '';
+    expect(fields).toContain('f12');
+    expect(fields).toContain('f14');
+    expect(fields).toContain('f2');
+    expect(fields).toContain('f3');
+    expect(fields).toContain('f62');
+    expect(fields).toContain('f184');
+  });
+
+  it('缺代码/名称/价格/涨跌幅/净额/净占比的行丢掉，其余保持上游顺序', async () => {
+    const body = {
+      rc: 0,
+      data: {
+        diff: [
+          { f2: 1, f3: 1, f12: '300750', f14: '宁德时代', f62: 1e8, f184: 5 },
+          { f2: 1, f3: 1, f12: '--', f14: '坏代码', f62: 1e8, f184: 5 },
+          { f2: 1, f3: 1, f12: '000001', f14: '', f62: 1e8, f184: 5 },
+          { f2: null, f3: 1, f12: '600519', f14: '没有价格', f62: 1e8, f184: 5 },
+          { f2: 1, f3: 1, f12: '600000', f14: '没有净额', f184: 5 },
+          { f2: 1, f3: 1, f12: '600036', f14: '没有净占比', f62: 1e8 },
+          { f2: 2, f3: -2, f12: '002594', f14: '比亚迪', f62: -2e8, f184: -4 },
+        ],
+      },
+    };
+    const { port } = fakePort(() => ({ body }));
+    const payload = await read(providerOf(CAPITAL_FLOW_DATASET), {}, port) as {
+      rows: Array<{ ticker: string }>;
+    };
+    expect(payload.rows.map((one) => one.ticker)).toEqual(['300750', '002594']);
+  });
+
+  it('limit 被夹到 1–100，缺省 20', async () => {
+    const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { diff: [] } } }));
+    await read(providerOf(CAPITAL_FLOW_DATASET), { limit: 0 }, port);
+    await read(providerOf(CAPITAL_FLOW_DATASET), { limit: 500 }, port);
+    await read(providerOf(CAPITAL_FLOW_DATASET), { limit: 'x' }, port);
+    expect(urls.map((one) => new URL(one).searchParams.get('pz'))).toEqual(['1', '100', '20']);
+  });
+
+  it('空 diff 是空载荷，不是错误', async () => {
+    const empty = fakePort(() => ({ body: { rc: 0, data: { total: 0, diff: [] } } }));
+    await expect(read(providerOf(CAPITAL_FLOW_DATASET), {}, empty.port)).resolves.toEqual({ rows: [] });
+    const missing = fakePort(() => ({ body: { rc: 0, data: null } }));
+    await expect(read(providerOf(CAPITAL_FLOW_DATASET), {}, missing.port)).resolves.toEqual({ rows: [] });
+  });
+
+  it('429 折成 rate-limited，不换主机重试', async () => {
+    const { port, urls } = fakePort(() => ({ status: 429, body: null }));
+    const provider = providerOf(CAPITAL_FLOW_DATASET);
+    let caught: unknown;
+    try {
+      await read(provider, {}, port);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({ name: 'FeedError', code: 'rate-limited' });
+    expect(provider.classifyError?.(caught)).toBe('rate-limited');
+    expect(urls).toHaveLength(1);
+  });
+
+  it('网络失败与 5xx 换镜像主机；429 不重试', async () => {
+    let calls = 0;
+    const network = fakePort(() => {
+      calls += 1;
+      return calls === 1 ? { error: new Error('ECONNRESET') } : { body: CAPITAL_FLOW_FIXTURE };
+    });
+    await expect(read(providerOf(CAPITAL_FLOW_DATASET), {}, network.port))
+      .resolves.toMatchObject({ rows: expect.any(Array) });
+    expect(network.urls).toHaveLength(2);
+    expect(new URL(network.urls[0]!).host).not.toBe(new URL(network.urls[1]!).host);
+
+    let statuses = 0;
+    const serverError = fakePort(() => {
+      statuses += 1;
+      return statuses === 1 ? { status: 503, body: null } : { body: CAPITAL_FLOW_FIXTURE };
+    });
+    await expect(read(providerOf(CAPITAL_FLOW_DATASET), {}, serverError.port))
+      .resolves.toMatchObject({ rows: expect.any(Array) });
+    expect(serverError.urls).toHaveLength(2);
+
+    const limited = fakePort(() => ({ status: 429, body: null }));
+    await expect(read(providerOf(CAPITAL_FLOW_DATASET), {}, limited.port))
+      .rejects.toMatchObject({ code: 'rate-limited' });
+    expect(limited.urls).toHaveLength(1);
+  });
+
+  it('自报还有行却没有 diff → upstream-error（缺行键守卫）', async () => {
+    const { port } = fakePort(() => ({ body: { rc: 0, data: { total: 5 } } }));
+    await expect(read(providerOf(CAPITAL_FLOW_DATASET), {}, port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
   });
 });
 

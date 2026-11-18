@@ -5,7 +5,7 @@
  * **形状、顺序与可读文案**上,不绑定某一刻的行情数字。
  *
  * 三条轨迹:
- *  1. 进入发现页 → 3 张东财真卡取到数据、7 个非真卡位置各说自己缺什么 → masonry
+ *  1. 进入发现页 → 4 张东财真卡取到数据、6 个非真卡位置各说自己缺什么 → masonry
  *     容器与末尾「自定义首页」→ 点开卡片详情 → Esc 返回;
  *  2. 自定义首页:关掉一张卡、把热门股票下移 → 保存 → 网格立刻变 → 刷新后仍是新布局
  *     → 恢复默认(把工作区还给下一条故事);
@@ -21,9 +21,14 @@ import { expect, test, type Locator, type Page, type TestInfo } from '@playwrigh
 import { dismissStartupGates } from '../charts/helpers.ts';
 import { openDiscover } from './helpers.ts';
 
-/** 三张已随本版发布的东财卡片。 */
-const REAL = ['eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up'] as const;
-/** 目录里有、但这版没有数据源的 6 个位置(第 7 个非真卡位置是「组件未加载」)。 */
+/** 四张已随本版发布的东财卡片。 */
+const REAL = [
+  'eastmoney:hot-stocks',
+  'eastmoney:hot-sectors',
+  'eastmoney:limit-up',
+  'eastmoney:capital-flow',
+] as const;
+/** 目录里有、但这版没有数据源的 6 个位置。 */
 const PLACEHOLDERS = [
   'viben:today',
   'tencent:turnover',
@@ -32,8 +37,6 @@ const PLACEHOLDERS = [
   'eastmoney:calendar',
   'eastmoney:data-center',
 ] as const;
-/** 宿主注册了元数据、但客户端没有卡片组件的第四个位置。 */
-const COMPONENT_MISSING = 'eastmoney:capital-flow';
 
 const CUSTOMIZE_TITLE = /自定义首页|Customize home/;
 const SAVE = /^保存$|^Save$/;
@@ -111,10 +114,10 @@ test.describe('US-2 首页发现卡片', () => {
     expect(await root.locator('.dsh-invest-home-discover-cards > :last-child')
       .evaluate((element) => element.className)).toContain('dsh-invest-home-discover-customize');
 
-    // ── 3 张真卡:外框可用、客户端组件真的挂上、至少一张取到数据 ──────
+    // ── 4 张真卡:外框可用、客户端组件真的挂上、至少一张取到数据 ──────
     /*
-     * 东财两个 `clist` 榜单(热门股票/热门板块)在某些网络里会被上游拒绝,而涨停池
-     * (`push2ex`)仍可用;所以三张卡都断言「组件挂上了」,但只要求**至少一张**
+     * 东财三个 `clist` 榜单(热门股票/热门板块/暗盘资金)在某些网络里会被上游拒绝,
+     * 而涨停池(`push2ex`)仍可用;所以四张卡都断言「组件挂上了」,但只要求**至少一张**
      * 真的画出数据列 —— 具体哪一张由上游决定,故事不该绑死某一个端点。
      */
     for (const id of REAL) {
@@ -129,13 +132,11 @@ test.describe('US-2 首页发现卡片', () => {
     await expect(page.locator('.dsh-invest-home-masonry-item[data-card-state="ready"]').first())
       .toContainText(/涨跌幅|Change|首封|First seal|涨停数|Limits/);
 
-    // ── 非真卡位置各说各的:6 个待安装 + 1 个组件未加载 ──────────────
+    // ── 非真卡位置各说各的:6 个待安装 ──────────────────────────────
     for (const id of PLACEHOLDERS) {
       await expect(slot(page, id).locator('.dsh-invest-home-card-placeholder')).toContainText(/待安装数据源|Data source not installed/);
     }
     await expect(page.locator('.dsh-invest-home-card-placeholder')).toHaveCount(PLACEHOLDERS.length);
-    await expect(slot(page, COMPONENT_MISSING).locator('.dsh-invest-home-card-missing'))
-      .toContainText(/卡片组件未加载|Card component not loaded/);
 
     // 卡片高度在 error/ready 切换时会让 masonry 重新量跨度;等它落定再截图。
     await page.waitForTimeout(700);

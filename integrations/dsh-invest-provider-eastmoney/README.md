@@ -7,7 +7,7 @@
 ```text
 图表:  EASTMONEY:510050      (或 EASTMONEY:sh510050)
 搜索:  场内 ETF 目录（约 1000 只，按 `type: etf` 归到 Vela 的 ETFs 页签）
-首页:  发现页三张卡（热门股票 / 热门板块 / 涨停聚焦）与三个详情
+首页:  发现页四张卡（热门股票 / 热门板块 / 涨停聚焦 / 暗盘资金）与四个详情
 ```
 
 卸掉它，图表里就没有 `EASTMONEY`，ETF 搜索也少这一份目录 —— 不会留下一个
@@ -72,8 +72,8 @@ pnpm add dsh-invest-provider-eastmoney
 
 ### dataset（发现页卡片 + 行情侧栏的数据源）
 
-九个横截面 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
-**读取节奏**：榜单类 5s（首页三张榜）、涨跌家数/个股排行/资金榜 30s、板块热点/资讯 60s；
+十个横截面 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
+**读取节奏**：首页四张榜 5s、涨跌家数/个股排行 30s、板块热点/资讯 60s；
 核心按 `(dataset, params)` 单飞，经同一条 WS 推给页面。provider **不**在 dataset 之间做
 串行闸：东财的风控由每源轮询下限与 `limit` 上限共同约束；一个 provider 内部的多张榜
 用 `Promise.allSettled` 并发，缺一张只记 `unavailable`。
@@ -86,7 +86,7 @@ pnpm add dsh-invest-provider-eastmoney
 | `breadth` | `{ rising, falling, flat }` | 沪深两市涨/跌/平家数（`ulist` 的 `f104/f105/f106`，一次请求） |
 | `movers` | `{ gainers, losers, netInflow, netOutflow, unavailable }` | 四张个股榜（`clist` 的 `fid=f3/f62` 与 `po`，最多 20 行/张） |
 | `hotspots` | `{ industry, concept, unavailable }` | 行业/概念板块涨幅榜（`fs=m:90+t:2` / `t:3`，最多 20 行/组） |
-| `capital-flow` | `{ inflow, outflow, unavailable }` | 主力净流入/净流出（`fid=f62`，首页「暗盘资金」卡） |
+| `capital-flow` | `{ rows: [{ ticker, name, price, changePct, mainNet, mainPct }] }` | 主力净流入榜（`fid=f62` + `po=1`，一次 `clist`；`mainNet` 是 `f62` 元、`mainPct` 是 `f184` 百分数，首页「暗盘资金」卡） |
 | `headlines` | `{ items: [{ id, title, time, summary, url? }] }` | 要闻头条（`newsapi` 的 column 101，60s） |
 | `flash` | 同上 | 7×24 快讯（column 102，60s） |
 
@@ -99,7 +99,7 @@ pnpm add dsh-invest-provider-eastmoney
   `{ count: 0, rows: [] }`），不是错误。429 折成 `rate-limited` 交给核心按限速处理；
   网络失败与 5xx 会按 `CATALOG_HOSTS` 换镜像主机（429 不换）。
 - 单位口径：涨停池 `price` 上游是「元 × 1000」（已除），`changePct` 上游已是百分数（未除）；
-  `turnover` / `inflow` 单位元。
+  `turnover` / `inflow` / `mainNet` 单位元，`mainPct` 是百分数（`12.3` 即 12.3%）。
 - 排行/热点/资讯的失败是**部分失败**：能取到的榜单照常返回，失败的那张进 `unavailable`
   （四张全失败才抛 `upstream-error`）；资讯缺 `LivesList` 是结构错误，空 `LivesList`
   是空表。
@@ -111,14 +111,15 @@ pnpm add dsh-invest-provider-eastmoney
 
 ### 发现页卡片（浏览器半）
 
-浏览器半在首页的 `dsh-invest-home.cards` / `dsh-invest-home.card-details` 席位注册三张卡
-与三个详情，id 与上表的 `hot-stocks` / `hot-sectors` / `limit-up` 对齐：
+浏览器半在首页的 `dsh-invest-home.cards` / `dsh-invest-home.card-details` 席位注册四张卡
+与四个详情，id 与上表的 `hot-stocks` / `hot-sectors` / `limit-up` / `capital-flow` 对齐：
 
 | 卡 | 卡片 body | 详情 |
 |---|---|---|
 | 热门股票 | 10 行：排名 / 名称+代码 / 价格 / 涨跌幅 / 成交额；行点进标的，整卡进详情 | 完整列表 + 代码列 |
 | 热门板块 | 6 行：板块 / 涨跌幅 / 主力净流入 / 领涨股 | 完整列表 |
 | 涨停聚焦 | 涨停数 + 5 行：名称 / 连板 / 首封 / 原因 | 完整涨停池（含价格/涨跌幅） |
+| 暗盘资金 | 6 行：名称+代码 / 涨跌幅 / 主力净流入 / 主力净占比；行点进标的，整卡进详情 | 完整列表 + 排名/代码/价格 |
 
 卡片只画 body（标题、状态点与整卡点击归首页的外框），行内动作标
 `[data-card-interactive]`，不会和外框的整卡打开抢事件；被截断的名称/原因带 `title`。
@@ -126,10 +127,6 @@ pnpm add dsh-invest-provider-eastmoney
 error + retry / static）都有可读文本，缺可选字段显示 `—`。样式全部在
 `.dsh-invest-eastmoney-*` 命名空间里，`verify` 会检查 client 产物没有上游主机、没有核心/
 首页的运行期 import。
-
-> 宿主半还注册了第四张「暗盘资金」（`capital-flow`）的元数据，dataset 也已就绪，但
-> **客户端卡片不在本版**：首页会画「卡片组件未加载」。这是刻意的诚实状态 —— 「有数据源」
-> 不等于「有卡片」，两者缺席时给不同的话。
 
 ## 行情湖
 

@@ -2,12 +2,11 @@
 
 ## 0.3.0 - 2026-11-18
 
-- 首页发现页：注册三张卡（热门股票 / 热门板块 / 涨停聚焦）与三个详情组件到
+- 首页发现页：注册四张卡（热门股票 / 热门板块 / 涨停聚焦 / 暗盘资金）与四个详情组件到
   `dsh-invest-home.cards` / `dsh-invest-home.card-details`，宿主元数据走
   `ctx.investHomeCards.register`。卡片只画 body（标题/状态点/整卡点击归首页外框），
-  数据走 `dataset` 推送，五态分派与行内动作复用 `cards/common.tsx`。另外的
-  `capital-flow` 只有宿主元数据（dataset 见下），本版没有客户端卡片 —— 首页会画
-  「卡片组件未加载」，不假装有内容。
+  数据走 `dataset` 推送，五态分派与行内动作复用 `cards/common.tsx`；暗盘资金卡画
+  6 行主力净流入榜，行点进标的、整卡进详情。
 - 新增 `lake` 切面：场内基金**日线**进湖（市场类型 `etf`，`fqt=1` 前复权，只存已收线
   的 bar，整日口径日历）。此前 ETF 日线不进湖 —— 离线/重启后自选没有历史。
   周/月不进湖：那是上游聚合口径，与日线混存会出现两套数。
@@ -16,10 +15,11 @@
   - `eastmoney:breadth` → `{ rising, falling, flat }`（沪深两市涨跌家数）；
   - `eastmoney:movers` → `{ gainers, losers, netInflow, netOutflow, unavailable }`（四张个股榜）；
   - `eastmoney:hotspots` → `{ industry, concept, unavailable }`（行业/概念板块）；
-  - `eastmoney:capital-flow` → `{ inflow, outflow, unavailable }`（主力资金榜，首页「暗盘资金」卡）；
+  - `eastmoney:capital-flow` → `{ rows: [{ ticker, name, price, changePct, mainNet, mainPct }] }`
+    （主力净流入榜 `fid=f62`，`f62`/`f184` 映射为净额/净占比；首页「暗盘资金」卡）；
   - `eastmoney:headlines` / `eastmoney:flash` → `{ items: [{ id, title, time, summary, url? }] }`
     （`newsapi` 的 column 101/102，解 `var ajaxResult={…}`）。
-  轮询节奏：涨跌家数/排行/资金 30s，板块热点/资讯 60s；多张榜用 `Promise.allSettled`，
+  轮询节奏：首页四张榜 5s，涨跌家数/排行 30s，板块热点/资讯 60s；多张榜用 `Promise.allSettled`，
   缺一张只记 `unavailable`，全失败才抛 `upstream-error`。
 - 新增 `dataset` 面（`ctx.invest.provideDatasets`），首批三个榜单：
   - `eastmoney:hot-stocks` → `{ rows: [{ ticker, name, price, changePct, turnover }] }`（涨幅榜，一次 `clist`）；

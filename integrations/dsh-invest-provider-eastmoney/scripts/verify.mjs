@@ -32,6 +32,7 @@ const CLIENT_MARKERS = [
   'eastmoney:hot-stocks',
   'eastmoney:hot-sectors',
   'eastmoney:limit-up',
+  'eastmoney:capital-flow',
 ];
 
 /** host 半必须真的带上的面:少一个就是「装上没数据」。 */

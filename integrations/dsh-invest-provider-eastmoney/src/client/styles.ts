@@ -1,5 +1,5 @@
 /**
- * 三张东财卡片 body 的样式(作用域化)。
+ * 四张东财卡片 body 的样式(作用域化)。
  *
  * 外框、卡槽网格与卡片标题由首页画,这里只画 body:列宽、状态行、涨跌颜色。三条
  * 规矩与仓库其余界面一致:每个顶层选择器以 `.dsh-invest-*` 开头;主题令牌只用宿主
@@ -106,6 +106,14 @@ export const EASTMONEY_CSS = `
 
 .dsh-invest-eastmoney-row-limit-up-detail {
   grid-template-columns: minmax(0, 1.2fr) 4.4em auto auto auto auto minmax(0, 1.2fr);
+}
+
+.dsh-invest-eastmoney-row-capital-flow {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+
+.dsh-invest-eastmoney-row-capital-flow-detail {
+  grid-template-columns: 1.8em minmax(0, 1.4fr) 4.4em auto auto auto auto;
 }
 
 .dsh-invest-eastmoney-rank {
