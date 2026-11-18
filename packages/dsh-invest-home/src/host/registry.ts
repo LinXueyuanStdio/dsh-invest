@@ -10,9 +10,11 @@
  *
  * 1. **读是投影,不是隐式保存。** `readLayout` 把目录里缺的行(新注册的卡、从没落库过
  *    的 seed)补在末尾,但不写库;所以升级插件后不需要用户点一次「重置」才看得到新卡。
- * 2. **写只收完整排列。** `order` 必须是当前全部卡片 id 的一次排列(含禁用的、含已卸载
- *    插件残留的行),`cards` 的键必须是这些 id。少一个、多一个、重复一个都是
- *    {@link BadLayoutArgsError} —— 合并式写入会把「客户端只见过一半卡片」变成删卡。
+ * 2. **写只收目录的完整排列。** `order` 必须把**目录/默认行**(seed + 注册,含禁用的)
+ *    各列一次;少一个、重复一个、未知 id 都是 {@link BadLayoutArgsError} —— 合并式写入
+ *    会把「客户端只见过一半卡片」变成删卡。库里残留的已卸载插件行**不要求**出现在
+ *    `order` 里(界面只拿得到 catalog),没提到的按原相对顺序补在末尾,永远不丢;
+ *    `cards` 的键只认目录 id,给残留行打补丁是 `bad-args`。
  * 3. **冲突归 DB。** `baseRevision` 过期一律让 DB 的 `stale-revision` 原样上来,服务
  *    不重试、不合并不覆盖:那是「别的页面刚保存过」的唯一信号。
  *
@@ -40,9 +42,9 @@ export interface HomeLayoutSnapshot {
 export interface HomeLayoutPatch {
   /** 读到的 revision;不给表示无条件提交(仍会自增)。 */
   readonly baseRevision?: number;
-  /** 完整排列:当前全部卡片 id 各出现一次,包含禁用的与已卸载插件残留的行。 */
+  /** 目录的完整排列:seed + 注册 id 各出现一次(含禁用的)。残留行可以不列,不会丢。 */
   readonly order?: readonly string[];
-  /** 按 id 打的补丁;键必须是当前卡片集合里的 id。 */
+  /** 按 id 打的补丁;键必须是目录 id(残留行不可打补丁)。 */
   readonly cards?: Readonly<Record<string, { readonly enabled?: boolean; readonly span?: 1 | 2 }>>;
 }
 
@@ -141,12 +143,20 @@ function withMissingCards(
 
 /**
  * 校验补丁并算出下一份行。
+ *
+ * `order` 的判据只针对**目录 id**:界面从 `catalog` 拿到哪些卡,就只需要把哪些卡列全。
+ * 库里残留的已卸载插件行**不要求**出现 —— 否则它们的查看页永远过不了校验、布局再也
+ * 保存不了;没提到的残留行按库里相对顺序补在末尾,永远不丢。反过来,给残留行打 `cards`
+ * 补丁仍是 `bad-args`:客户端根本拿不到它的目录元数据,那种写入只可能是拼错了 id。
+ *
  * @param current - 已补齐目录行的当前行。
+ * @param catalogIds - 目录 id(seed + 注册,有序;每个都必须出现在 `order` 里)。
  * @param input - 原样来自 wire 的补丁。
  * @returns 有序的下一份行;不合法时抛 {@link BadLayoutArgsError}。
  */
 function applyPatch(
   current: readonly LayoutRow[],
+  catalogIds: readonly string[],
   input: Readonly<Record<string, unknown>>,
 ): readonly LayoutRow[] {
   /** 行在补丁阶段必须可写(只在内存里,写出去时再收窄回 `LayoutRow`)。 */
@@ -156,32 +166,41 @@ function applyPatch(
     span: 1 | 2;
   }
 
+  const catalog = new Set(catalogIds);
   const candidates: MutableRow[] = current.map((row) => ({ ...row }));
   const byId = new Map(candidates.map((row) => [row.id, row]));
 
   const order = input['order'];
   if (order !== undefined) {
     if (!Array.isArray(order)) throw new BadLayoutArgsError('order 必须是数组');
-    const ids: string[] = [];
     const seen = new Set<string>();
+    const ordered: MutableRow[] = [];
     for (const value of order as unknown[]) {
       if (typeof value !== 'string' || value === '') {
         throw new BadLayoutArgsError('order 里的每一项都必须是非空字符串');
       }
-      if (!byId.has(value)) throw new BadLayoutArgsError(`order 里的 '${value}' 不在当前卡片集合里`);
+      // 既不在目录、也不在库里:纯粹的未知 id。
+      const row = byId.get(value);
+      if (row === undefined) throw new BadLayoutArgsError(`order 里的 '${value}' 不在当前卡片集合里`);
       if (seen.has(value)) throw new BadLayoutArgsError(`order 里的 '${value}' 出现了两次`);
       seen.add(value);
-      ids.push(value);
+      ordered.push(row);
     }
-    // 套用之前先算完整排列:半份 order 会静默丢卡,是这里最不能容忍的一类写。
-    if (seen.size !== byId.size) {
-      throw new BadLayoutArgsError(`order 不是当前卡片集合的完整排列(需要 ${byId.size} 项,收到 ${seen.size} 项)`);
+    // 目录卡片必须全在:半份 order 会静默丢卡,是这里最不能容忍的一类写。
+    const missing = catalogIds.filter((id) => !seen.has(id));
+    if (missing.length > 0) {
+      throw new BadLayoutArgsError(
+        `order 不是当前目录的完整排列(缺少 '${missing[0]}',需要 ${catalogIds.length} 张目录卡片)`,
+      );
     }
     candidates.length = 0;
-    for (const id of ids) {
-      const row = byId.get(id);
-      if (row === undefined) continue; // 上面已证明存在。
-      candidates.push(row);
+    candidates.push(...ordered);
+    // 没被 order 提到的残留行:按库里相对顺序补在末尾(提到的已按 order 的位置排好)。
+    for (const row of current) {
+      if (catalog.has(row.id) || seen.has(row.id)) continue;
+      seen.add(row.id);
+      const stored = byId.get(row.id);
+      if (stored !== undefined) candidates.push(stored);
     }
   }
 
@@ -189,6 +208,7 @@ function applyPatch(
   if (patches !== undefined) {
     assertPlainObject(patches, 'cards');
     for (const [id, change] of Object.entries(patches)) {
+      if (!catalog.has(id)) throw new BadLayoutArgsError(`cards 里的 '${id}' 不是目录卡片`);
       const row = byId.get(id);
       if (row === undefined) throw new BadLayoutArgsError(`cards 里的 '${id}' 不在当前卡片集合里`);
       assertPlainObject(change, `cards['${id}']`);
@@ -267,9 +287,11 @@ export function createHomeCardsService(options: CreateHomeCardsServiceOptions): 
 
     async setLayout(input) {
       assertPlainObject(input, '布局补丁');
-      // 先把参数判死(非法写不碰库),再读当前行补齐目录行作为校验全集,最后交给 DB 做 CAS。
+      // 先把参数判死(非法写不碰库),再读当前行补齐目录行,最后交给 DB 做 CAS。
       assertBaseRevision(input.baseRevision);
-      const patch = applyPatch(withMissingCards((await db.read()).cards, registry.defaults()), input);
+      const defaults = registry.defaults();
+      const current = withMissingCards((await db.read()).cards, defaults);
+      const patch = applyPatch(current, defaults.map((row) => row.id), input);
       const written = await db.write({
         ...(input.baseRevision === undefined ? {} : { baseRevision: input.baseRevision }),
         cards: patch,

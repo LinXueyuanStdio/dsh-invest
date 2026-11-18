@@ -136,11 +136,6 @@ function context(signal = new AbortController().signal): DatasetSubscribeContext
   };
 }
 
-/** 把当前已排队的微任务放干净(实现里只有 promise,没有定时器)。 */
-async function flush(): Promise<void> {
-  for (let index = 0; index < 20; index += 1) await Promise.resolve();
-}
-
 describe('控制面身份与读', () => {
   it('declares a control dataset with zero floor and no cache', () => {
     const { service } = makeService();
@@ -179,8 +174,7 @@ describe('订阅', () => {
     const sub = provider.subscribe!(context(), (data) => frames.push(data));
     expect(sub.stop).toBeTypeOf('function');
 
-    await flush();
-    expect(frames).toHaveLength(1);
+    await vi.waitFor(() => expect(frames).toHaveLength(1));
     expect(frames[0]).toEqual(await service.readLayout());
     sub.stop();
   });
@@ -191,13 +185,11 @@ describe('订阅', () => {
     const frames: HomeLayoutSnapshot[] = [];
 
     const sub = provider.subscribe!(context(), (data) => frames.push(data as HomeLayoutSnapshot));
-    await flush();
-    expect(frames).toHaveLength(1);
+    await vi.waitFor(() => expect(frames).toHaveLength(1));
 
     await service.setLayout({ baseRevision: 0, order: ['b', 'a'] });
-    await flush();
+    await vi.waitFor(() => expect(frames.length).toBeGreaterThan(1));
 
-    expect(frames.length).toBeGreaterThan(1);
     expect(frames.at(-1)).toMatchObject({ revision: 1, persisted: true, status: 'ready' });
     expect(frames.at(-1)?.cards).toEqual([
       { id: 'b', enabled: true, span: 1 },
@@ -212,13 +204,11 @@ describe('订阅', () => {
     const frames: HomeLayoutSnapshot[] = [];
 
     const sub = provider.subscribe!(context(), (data) => frames.push(data as HomeLayoutSnapshot));
-    await flush();
-    expect(frames).toHaveLength(1);
+    await vi.waitFor(() => expect(frames).toHaveLength(1));
 
     registry.register(registration('c', { defaultSpan: 2 }));
-    await flush();
+    await vi.waitFor(() => expect(frames.length).toBeGreaterThan(1));
 
-    expect(frames.length).toBeGreaterThan(1);
     expect(frames.at(-1)?.catalog.map((one) => one.id)).toEqual(['a', 'b', 'c']);
     expect(frames.at(-1)?.revision).toBe(0);
     sub.stop();
@@ -232,17 +222,17 @@ describe('订阅', () => {
 
     const a = provider.subscribe!(context(), (data) => first.push(data));
     const b = provider.subscribe!(context(), (data) => second.push(data));
-    await flush();
-    expect(first).toHaveLength(1);
-    expect(second).toHaveLength(1);
+    await vi.waitFor(() => {
+      expect(first).toHaveLength(1);
+      expect(second).toHaveLength(1);
+    });
 
     a.stop();
     a.stop();
     await service.setLayout({ order: ['a', 'b'] });
-    await flush();
-
+    // 另一个订阅者收到这次写,说明通知与读取都跑完了;被停掉的那个一帧都不该再多。
+    await vi.waitFor(() => expect(second.length).toBeGreaterThan(1));
     expect(first).toHaveLength(1);
-    expect(second.length).toBeGreaterThan(1);
     b.stop();
   });
 
@@ -250,27 +240,33 @@ describe('订阅', () => {
     const { service } = makeService();
     const provider = createLayoutDataset(service);
     const frames: unknown[] = [];
+    const live: unknown[] = [];
     const controller = new AbortController();
 
+    // 另留一条不 abort 的订阅:它收到写,才能证明这次写的推送确实跑过。
+    provider.subscribe!(context(), (data) => live.push(data));
     provider.subscribe!(context(controller.signal), (data) => frames.push(data));
-    await flush();
-    expect(frames).toHaveLength(1);
+    await vi.waitFor(() => {
+      expect(live).toHaveLength(1);
+      expect(frames).toHaveLength(1);
+    });
 
     controller.abort();
     await service.setLayout({ order: ['a', 'b'] });
-    await flush();
+    await vi.waitFor(() => expect(live.length).toBeGreaterThan(1));
     expect(frames).toHaveLength(1);
   });
 
   it('never polls: no frame arrives while nothing changes', async () => {
+    // 假定时器必须在 subscribe 之前装:装晚了,实现里真开的定时器就不会被 fake 到,
+    // 这个用例会假绿。
     vi.useFakeTimers();
     try {
       const { service } = makeService();
       const provider = createLayoutDataset(service);
       const frames: unknown[] = [];
       const sub = provider.subscribe!(context(), (data) => frames.push(data));
-      await flush();
-      expect(frames).toHaveLength(1);
+      await vi.waitFor(() => expect(frames).toHaveLength(1));
 
       await vi.advanceTimersByTimeAsync(60_000);
       expect(frames).toHaveLength(1);
@@ -287,7 +283,8 @@ describe('订阅', () => {
 
     const sub = provider.subscribe!(context(), (data) => frames.push(data));
     sub.stop();
-    await flush();
+    // 反例没有「可等的正值」:让出一轮宏任务,足够读过完整条 promise 链。
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(frames).toHaveLength(0);
   });
 });
