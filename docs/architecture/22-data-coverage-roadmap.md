@@ -67,9 +67,8 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 [宿主读路径](../../packages/dsh-invest/src/host/invest/datasets/)），
 **今天只有 home 的布局 dataset 在用**；`integrations/` 与 `apps/` 里
 `provideDataset` 的调用数**当时是 0**（`grep -rn "provideDataset" integrations/ apps/`）；
-2026-11-18 起东财注册了**三张**（`hot-stocks` / `hot-sectors` / `limit-up`，见 §8 批次 1），
-其余仍空；首页 seed 里的 `eastmoney:capital-flow` 还没有 provider（那张卡是
-`dataset-missing`）。
+2026-11-18 起东财注册了**四张**（`hot-stocks` / `hot-sectors` / `limit-up` / `capital-flow`，
+见 §8 批次 1），其余仍空。
 
 而首页已经预先写好了 **10 张卡的期望目录**
 （[catalog.ts](../../packages/dsh-invest-home/src/shared/catalog.ts#L19-L104)）：

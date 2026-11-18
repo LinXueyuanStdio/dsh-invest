@@ -10,7 +10,7 @@ Viben 的 `baseUrl` 指过去）与东财的公开端点。所以断言可以落
 | 故事 | 用户轨迹 | 关键断言 | 截图（`testInfo.outputPath`） |
 |---|---|---|---|
 | `01-home` | 打开首页 → 切关注看登录 → 滑动切 tab → 滚动看粘滞/视差 → 搜索 → 消息 → 浏览器 OAuth 登录/退出 | 4 个 tab；匿名首屏先给内容；tab 条粘在顶部且头部淡出；搜索结果与登录态；深色/320 仍可读 | `home-top.png`、`home-scrolled.png`、`home-search.png`、`home-messages.png`、`home-login.png`、`home-signed-in.png`、`home-login-dark.png`、`home-login-320.png`、`home-dark.png`、`home-narrow.png` |
-| `02-discover` | 进入「发现」→ 看 3 张真卡与 7 个非真卡位置 → 点卡片进详情 → Esc 返回 → 自定义首页关一张卡/下移 → 保存 → 刷新 → 恢复默认 → 搜索浮层 → 全部关掉看空态 → 深色/390 窄屏 | 3 张东财卡 `data-available="true"` 且至少一张真的取到数据；6 个占位 + 1 个「组件未加载」；masonry 是 grid 且末尾是「自定义首页」；保存后网格立刻变、刷新后仍在；搜索落到 ready/empty/warming 之一；空态有出路；窄屏单列不横向溢出 | `us2-discover.png`、`us2-detail.png`、`us2-customize.png`、`us2-search.png`、`us2-empty.png`、`us2-dark.png`、`us2-narrow.png` |
+| `02-discover` | 进入「发现」→ 看 4 张真卡与 6 个非真卡位置 → 点卡片进详情 → Esc 返回 → 自定义首页关一张卡/下移 → 保存 → 刷新 → 恢复默认 → 搜索浮层 → 全部关掉看空态 → 深色/390 窄屏 | 4 张东财卡 `data-available="true"` 且至少一张真的取到数据；6 个占位；masonry 是 grid 且末尾是「自定义首页」；保存后网格立刻变、刷新后仍在；搜索落到 ready/empty/warming 之一；空态有出路；窄屏单列不横向溢出 | `us2-discover.png`、`us2-detail.png`、`us2-customize.png`、`us2-search.png`、`us2-empty.png`、`us2-dark.png`、`us2-narrow.png` |
 
 ## 跑
 
@@ -26,8 +26,8 @@ DSH_E2E_GREP='US-2' pnpm run e2e:run
 ```
 
 **需要公网**（东财的排行榜/涨停池）。没有网络时真卡会落到 `data-card-state="error"`，
-`02-discover` 会在「三张真卡至少一张取到数据」处失败 —— 那是数据面的失败，不是布局的。
-Viben 的登录与四个 tab 走 mock，不需要公网。
+`02-discover` 会在「四张真卡至少一张取到数据」处失败 —— 那是数据面的失败，不是布局的。
+Viben 的登录与三个 tab 走 mock，不需要公网。
 
 ## 已知边界
 

@@ -82,7 +82,7 @@
 | `eastmoney:movers` | `dataset` | 涨幅/跌幅/净流入/净流出四张榜，内部 `Promise.allSettled`，缺一张回 `unavailable` |
 | `eastmoney:hotspots` | `dataset` | 行业/概念两组 |
 | `eastmoney:headlines` / `flash` | `dataset` | 要闻 / 7×24 快讯；60s 级轮询 |
-| `eastmoney:capital-flow` | `dataset` | 首页 seed 已有 id，provider 仍缺 |
+| `eastmoney:capital-flow` | `dataset` | 已交付：host dataset + 首页第 4 张卡 |
 | `eastmoney:f10` / `events` / `research` / `money-flow` | `dataset` | 财务、股东、估值、公告、两融、大宗、龙虎榜、研报、评级、盈利预测、资金流；按 `section` / `action` 参数分组，不 1:1 建 |
 | `eastmoney:quotes` | `dataset` | 批量报价（`stock_quote` 的数据源） |
 

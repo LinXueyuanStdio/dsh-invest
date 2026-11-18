@@ -95,7 +95,7 @@ export interface LimitUpPayload {
 }
 
 /*
- * 参数形状没有单独导出：三个 provider 在 `DatasetProvider.params` 里各写一次
+ * 参数形状没有单独导出：这些 provider 在 `DatasetProvider.params` 里各写一次
  * （`limit`；涨停池另有 `date`），首个消费方（Task 20 的卡片）只读载荷。
  */
 
