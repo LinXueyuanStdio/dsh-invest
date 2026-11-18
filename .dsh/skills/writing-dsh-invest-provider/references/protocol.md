@@ -1,10 +1,6 @@
 # dsh-invest provider protocol — the map
 
-> Code is the truth. The prose docs (`docs/architecture/06`, `17`, `AGENTS.md` in places)
-> describe an older service surface: they still name `ctx.investSources` /
-> `investExecutors` / `investExchanges` / `investLakeVenues`, and one section says the
-> plugin `apply` does not import providers. Those registries were deleted; registration
-> is `ctx.invest.provideVenues(manifest)` (M5). When a doc and this page disagree, read
+> Code is the truth. When this page and the code disagree, read
 > [`runtime.ts`](../../../../packages/dsh-invest/src/host/invest/runtime.ts),
 > [`manifest.ts`](../../../../packages/dsh-invest/src/shared/invest/manifest.ts) and
 > [`project.ts`](../../../../packages/dsh-invest/src/host/invest/project.ts).
@@ -329,13 +325,8 @@ assert `bars.length > 1` (or a first/last time span). The current provider helpe
 asserts 200; that is exactly how a one-candle regression passes CI. Add the count
 assertion in the story or the helper when you touch it.
 
-## 10. Do not copy these stale names
+## 10. One registration surface
 
-- `ctx.investSources`, `ctx.investExecutors`, `ctx.investExchanges`,
-  `ctx.investLakeVenues` — deleted; use manifest facets.
-- `ctx.invest.register*` (host) — deleted; use `provideVenues`.
-- `investLakeVenues` / `lake.register` in old comments — lake is `manifest.facets.lake`.
-- The "apply 目前不 import host/providers" paragraph in `AGENTS.md` — historical; the
-  current `src/index.ts` wires the manifest runtime, HostFeed, Router and lake.
-- `docs/architecture/17` §5.1's "provider 还没有接进 apply" — historical; check
-  `packages/dsh-invest/src/index.ts` for the current wiring.
+Registration is `ctx.invest.provideVenues(manifests)`; catalog / history / lake /
+snapshot / detail / execution are facets on the same manifest. There is no second
+host-side registry to write to.
