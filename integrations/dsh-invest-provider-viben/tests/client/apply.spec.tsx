@@ -34,6 +34,17 @@ function makeHost(options: { omit?: readonly string[] } = {}) {
 
   let defaultTabId: string | undefined;
   const registry: InvestHomeRegistry = {
+    /*
+     * 首页 0.2.0 的服务面:发现页布局与搜索来源是新增字段。这份替身只验证 Viben 的
+     * 登录/四个 tab,所以新面给「有形状但不做事」的实现,别让契约扩张把测试变成
+     * 类型错误。
+     */
+    features: ['cards', 'cardDetails', 'surfaces', 'search', 'layout'],
+    subscribeLayout: () => () => undefined,
+    saveLayout: async () => {
+      throw new Error('apply.spec 不写布局');
+    },
+    registerSearch: () => () => undefined,
     registerAccount(protocol) {
       accounts.push(protocol);
       return () => {
