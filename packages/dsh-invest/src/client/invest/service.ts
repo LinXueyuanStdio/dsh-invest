@@ -21,6 +21,7 @@ import { createRegistry, type Registry } from '../../shared/registry.ts';
 import type { ProviderConfigPanelRegistry } from '../../shared/provider-config.ts';
 import { chartProviderRegistry } from '../chart/provider-registry.ts';
 import { chartContributionRegistry } from '../chart/contributions/registry.ts';
+import type { InvestDataApi } from '../data-api.ts';
 import type { InstrumentId } from '../../shared/market/ids.ts';
 import type { InstrumentDetailFace } from '../instrument/types.ts';
 import { cascadeGeometry } from './geometry.ts';
@@ -115,6 +116,8 @@ export const INVEST_FEATURES = [
   'marks',
   /** `ctx.invest.onboarding`：请求重新打开首次引导。 */
   'onboarding',
+  /** `ctx.invest.data`：WS 推送的 dataset 订阅面（**没有 `read`**）。 */
+  'datasets',
 ] as const;
 
 /** 窗口的默认几何。 */
@@ -140,6 +143,13 @@ export interface InvestWorkbenchOptions {
   readonly version?: string;
   /** 标的详情服务面（核心必带；老测试用 fake face）。 */
   readonly instrumentDetail: InstrumentDetailFace;
+  /**
+   * 浏览器侧 dataset 订阅面。
+   *
+   * 可选:老调用方(测试、嵌套装配)不传仍然工作 —— 只是 `service.data` 缺席,
+   * `features` 里的 `datasets` 是能力宣告,不是「这一次一定装配了推送面」的承诺。
+   */
+  readonly data?: InvestDataApi;
   /** 引导请求面；测试可注入同一份以断言。 */
   readonly onboarding?: OnboardingRequest;
 }
@@ -359,6 +369,7 @@ export function createInvestWorkbenchService(
   return {
     version: options.version ?? INVEST_SERVICE_VERSION,
     features: INVEST_FEATURES,
+    data: options.data,
     watchlist,
     nav,
     onboarding,

@@ -37,3 +37,8 @@ export type * from '../shared/observability.ts';
 export type * from '../shared/invest/dataset.ts';
 export type * from '../shared/market/result.ts';
 export type * from '../shared/locale.ts';
+/*
+ * `InvestDataApi`（`ctx.invest.data`）：数据的浏览器面只有推送，没有 `read`。
+ * 子插件用它消费 dataset，用 `DatasetEvent` / `DataError` 渲染与说明失败。
+ */
+export type * from './data-api.ts';
