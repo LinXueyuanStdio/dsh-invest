@@ -1512,6 +1512,17 @@ export const DICT_ZH = {
   'onboarding.skipQuestionnaire': '先随便看看，不答问卷',
   'onboarding.hint.noSkill': '当前部署没有引导技能：会打开会话，并把引导内容放在可复制的位置。',
   'onboarding.hint.legacy': '当前 DSH 版本不支持自动预填：会话打开后，引导内容会放在可复制的位置。',
+  'onboarding.resume.title': '上手还没完成',
+  'onboarding.resume.body': '接着上次的引导，把自选和图表配完。',
+  'onboarding.resume.continue': '继续上手',
+  'onboarding.resume.dismiss': '知道了',
+  'onboarding.profile.group': '投资画像',
+  'onboarding.profile.reading': '正在读取画像…',
+  'onboarding.profile.none': '还没有画像。过一遍引导，它会按你的市场与目标生成一份。',
+  'onboarding.profile.error': '读不到画像。',
+  'onboarding.profile.retry': '重试',
+  'onboarding.profile.rerun': '按画像重新配置',
+  'onboarding.profile.complete': '让引导补全',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */

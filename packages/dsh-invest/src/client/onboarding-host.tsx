@@ -14,6 +14,7 @@
 import {
   createElement, Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type {
   OnboardingAnswers,
   OnboardingGoal,
@@ -37,6 +38,9 @@ let runtime: OnboardingRuntime | undefined;
 let pendingDraft: { conversation: unknown; sessions: unknown } | undefined;
 /** 两个席位可能同时挂载，弹窗只允许一个实例自动弹。 */
 let dialogClaimed = false;
+/** 两个席位只允许一条「继续上手」提示。 */
+let resumeClaimed = false;
+const RESUME_KEY = 'dsh-invest:onboarding:resume:v1';
 const runtimeListeners = new Set<() => void>();
 
 /** 运行期依赖变化时通知（注入可能晚于组件挂载）。 */
@@ -193,11 +197,33 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
   const [error, setError] = useState<string | undefined>(undefined);
   const [fallback, setFallback] = useState<{ prompt: string; copied: boolean } | undefined>(undefined);
   const [choice, setChoice] = useState<{ id?: string; path?: string }>({});
+  const [resumeDismissed, setResumeDismissed] = useState<boolean>(() => {
+    try { return globalThis.localStorage?.getItem(RESUME_KEY) === '1'; } catch { return false; }
+  });
+  const [showResume, setShowResume] = useState(false);
   const autoOpened = useRef(false);
   const restartRef = useRef<() => void>(() => { /* 等下面装配 */ });
   const ready = useSyncExternalStore(subscribeOnboardingRuntime, onboardingRuntimeReady, onboardingRuntimeReady);
   useOnboardingRequest(() => { restartRef.current(); });
   useEffect(() => () => { dialogClaimed = false; }, []);
+
+  /* 「继续上手」：status=started、画像在、用户没关过，且当前没有弹窗。 */
+  useEffect(() => {
+    if (open || resumeDismissed || snapshot?.status !== 'started' || snapshot.profile === undefined) {
+      setShowResume(false);
+      return undefined;
+    }
+    if (resumeClaimed) return undefined;
+    resumeClaimed = true;
+    setShowResume(true);
+    return () => { resumeClaimed = false; };
+  }, [open, resumeDismissed, snapshot?.status, snapshot?.profile]);
+
+  const dismissResume = (): void => {
+    setShowResume(false);
+    setResumeDismissed(true);
+    try { globalThis.localStorage?.setItem(RESUME_KEY, '1'); } catch { /* 存不进去只是下次还会出现 */ }
+  };
 
   useEffect(() => {
     if (!ready) return undefined;
@@ -383,7 +409,29 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     ? t('onboarding.hint.noSkill')
     : (runtime?.services.conversation === undefined ? t('onboarding.hint.legacy') : undefined);
 
-  if (!open) return marker;
+  if (!open) {
+    if (!showResume || typeof document === 'undefined') return marker;
+    return createElement(Fragment, null, marker, createPortal(
+      createElement('aside', {
+        className: 'dsh-invest-onboarding-resume',
+        role: 'status',
+        'aria-live': 'polite',
+      },
+      createElement('strong', { className: 'dsh-invest-onboarding-resume-title' }, t('onboarding.resume.title')),
+      createElement('p', { className: 'dsh-invest-onboarding-resume-body' }, t('onboarding.resume.body')),
+      createElement('div', { className: 'dsh-invest-onboarding-resume-actions' },
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-onboarding-resume-dismiss',
+          onClick: dismissResume,
+        }, t('onboarding.resume.dismiss')),
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-onboarding-resume-continue',
+          onClick: () => { dismissResume(); currentInvestService()?.onboarding.request(); },
+        }, t('onboarding.resume.continue')))),
+      document.body));
+  }
 
   return createElement(Fragment, null, marker, createElement(OnboardingDialog, {
     t,
