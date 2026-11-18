@@ -3,7 +3,8 @@
 适用：新增或修改 `HistoryFacet`、`CatalogFacet`、`LakeFacet`，以及“图表只有 1 根 K 线 /
 拉不到历史 / 价格不对 / 时间轴不对 / 搜不到标的”这类故障。
 
-先读 [`../protocol.md`](../protocol.md) §3–§5。这里只列**能被测试钉住**的判据。
+先读 [`../03-venue.md`](../03-venue.md)（manifest/caps）与 [`../04-bars.md`](../04-bars.md)
+（数据路径）。这里只列**能被测试钉住**的判据。
 
 ---
 
@@ -72,7 +73,7 @@ expect(new Set([...p1.bars, ...p2.bars].map((b) => b.eventTime)).size).toBe(8);
 ```
 
 这两条仍不能替代真实页面：e2e 必须解析响应并断言 `bars.length > 1`（见 §8 与
-`05-packaging-and-verification.md`）。
+`08-packaging-and-verification.md`）。helper 已经这么断言了，别把它关掉。
 
 ---
 
@@ -123,6 +124,11 @@ expect(new Set([...p1.bars, ...p2.bars].map((b) => b.eventTime)).size).toBe(8);
 - [ ] **P0** 数字只接受有限数或**非空数字字符串**；`''`、`'-'`、`null`、布尔、缺列 → 抛可读错误，
   **不补 0**。`0` 是真实价格/成交量，缺失不是 0。
 - [ ] **P0** 缺 `volume` 时保持 `undefined`，不要写 `0`；`0` 表示“真的没有成交”。
+- [ ] **P0** 聚合出来的 K 线不能是**零振幅**：上游的采样粒度（`fidelity` / interval /
+  tick 间隔）必须**细于**你的周期。按“粒度 = 周期”取值时一个桶只有一个点，每根都是
+  `O=H=L=C`；Vela 不画零振幅蜡烛 —— 图例有 OHLC、价格轴也对，画面却是空的（2026-11-17
+  Polymarket 的实测事故）。测试钉住 `fidelity * 60_000 < barMs`。概率/指数这类**阶梯**
+  序列即使粒度更细也会有平静桶，那是真实数据；在 README 里说明“空档 = 价格没动”。
 - [ ] **P0** 明确 `volume`（base 量）与 `amount`（quote 额）的口径；手/股、base/quote
   的换算写清并测试。少乘 100 会让成交额差两个数量级。
 - [ ] **P0** 时间戳按 §0.3；周/月用周期起点（或与核心聚合约定一致），且跨请求稳定。
@@ -195,10 +201,12 @@ fixture 断言 pre/post 是否出现。
 - [ ] **P0** `calendars` 的 key 是 marketKey；周末显式列进 `holidays`（与 feed clock 不同）。
 - [ ] **P0** `create(port)` 返回的驱动 `fetchBars(request)` 只返回**已收线**的 bar；时间戳、
   单位、复权口径与 `history` **完全一致**。两套口径不一致会在 shared-feed 合并时重复/缺口。
-- [ ] **P0** `nextFrom` 严格前进；不前进会让回填循环卡住或重复。
-- [ ] **P0** 只采集不读的源设 `backfillOnly: true`；否则 V7 会因为“湖里的市场没有 history”
-  拒绝注册。
-- [ ] **P1** `weightPerMinute` 诚实（请求/分钟），宁保守勿激进。
+- [ ] **P0** 真限速写在 `driver.bars.limits.weightPerMinute`（令牌桶读它）。
+  manifest 的 `lake.caps.weightPerMinute` **只是声明/投影，不接进调度**——写它不会限速。
+- [ ] **P0** 只采集不读的源设 `backfillOnly: true`（或多市场用 `backfillOnlyMarkets`）；
+  否则 V7 会因为“湖里的市场没有 history”拒绝注册。
+- [ ] **P1** `fetchBars` 返回的 `nextFrom` 在 **bars** 路径上没人读（调度器自己规划窗口）；
+  它只在 funding 的翻页循环里被用来推进。别把它当成你的分页游标。
 - [ ] **P1** 写湖是旁路：写失败只告警，不影响这次读。
 
 **回归测试**：上市前窗口的空页 → `{records: []}`；当天未收盘的 bar 不入湖；收盘后入湖；
@@ -211,7 +219,8 @@ fixture 断言 pre/post 是否出现。
 - [ ] **P0** 单测覆盖：列序、时区（日线 UTC / 分钟 DST）、空页、分页 tail、`limit` 夹紧、
   错误分类、目录分页/去重。
 - [ ] **P0** 真实 e2e：搜到 → 点中 → `/router/history`（或 `/data/:venue/bars`）返回
-  **非空且 bars.length > 1**；不能只断言 200。最好再选一只**短历史的新股**，确认不是 1 根。
+  **非空且 bars.length > 1**；不能只断言 200。`runProviderStory` 已经这么断言——
+  只有确实只有一根的源才该写 `assertBarCount: false`。最好再选一只**短历史的新股**确认不是 1 根。
 - [ ] **P1** 非交易时段打开不显示“Data source unavailable”（或明确说明只显示最近一段）。
 - [ ] **P1** 失败有可重试的文本；状态行不永远转圈。
 - [ ] **P1** 把 `pnpm --filter dsh-invest-provider-<slug> run check:all` 和真实 e2e 都跑过，
@@ -235,7 +244,7 @@ fixture 断言 pre/post 是否出现。
 | 10 | 不存在的代码变成 502 | 没映射 404/未知标的；`notCoveredStatus` 不生效于 fetch | `classifyError → not-covered`；测 404 |
 | 11 | 429 变成 502 | 没有 `classifyError` | 映射 `rate-limited`；测 429 |
 | 12 | 注册期就失败 | caps 写了 Vela 周期 / `pageSize` 非正整数 / `adjust` 为空 | 用契约周期；看 `validation.ts` 的报错 |
-| 13 | 插件装了但图表里没这个源 | `/sources` 没有 venue；id 带 `_`/`-`；`assetClass` 缺失被当 crypto | 只用小写字母数字 id；`assetClass:'equity'`；看 `/sources` |
+| 13 | 插件装了但图表里没这个源 | `/sources` 没有 venue；id 里带 `-`（Vela 解析不了，`_` 与 `.` 可以）；`assetClass` 缺失被当 crypto | 图表可见的 id 只用 `[a-z0-9.]`；`assetClass:'equity'`；看 `/sources` |
 | 14 | 图上没有图标/周期不对 | `/sources` 投影缺字段；`timeframes` 没映射 | 检查 `venue.timeframes/maxLimit/clock` 与 provider `info()` |
 | 15 | 湖与图重复/缺口 | 湖和 history 时间戳/单位/复权口径不一致 | 同一套口径；测湖记录与 history 对齐 |
 | 16 | 日志/错误里出现 key | 把请求 URL 原样抛进错误 | 脱敏；只留状态码与上游错误码 |

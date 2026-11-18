@@ -1,42 +1,40 @@
 # Checklists
 
-Use these **before** writing the first line of a provider and again before handing it off.
-Each item is a yes/no; an unchecked P0 is a stop-ship, not a style note.
+写第一行代码之前过一遍，交付之前再过一遍。每条都是 yes/no 问题；
+**一条没勾的 P0 是 stop-ship，不是风格建议。**
 
-| File | Category | Use when |
+| 文件 | 适用 | 什么时候用 |
 |---|---|---|
-| [`01-data-source.md`](./01-data-source.md) | history / catalog / lake / bars | any K-line data source; the "only one candle", "no history", "wrong price" family |
-| [`02-manifest-lifecycle.md`](./02-manifest-lifecycle.md) | manifest, facets, caps, registration, client lifecycle | creating a venue or changing its declared capabilities |
-| [`03-chart-client.md`](./03-chart-client.md) | chart discovery, symbols, sessions, contributions | a source does not appear in the chart, or you add chart UI |
-| [`04-detail-snapshot-stream-execution.md`](./04-detail-snapshot-stream-execution.md) | news/profile/depth, tickers, WebSocket, trading | any facet beyond catalog/history |
-| [`05-packaging-and-verification.md`](./05-packaging-and-verification.md) | package, root wiring, tests, e2e, release | every provider, before commit |
+| [`01-data-source.md`](./01-data-source.md) | history / catalog / lake | 任何 K 线源；「只有一根 K 线」「往左拖没历史」「价格不对」这一族 |
+| [`02-manifest-lifecycle.md`](./02-manifest-lifecycle.md) | manifest、caps、注册、生命周期 | 新建 venue 或改声明能力 |
+| [`03-chart-client.md`](./03-chart-client.md) | 图表发现、标的、周期、图表贡献 | 源不出现在图表里，或你要往图表里加东西 |
+| [`04-detail-snapshot-stream.md`](./04-detail-snapshot-stream.md) | 资讯/公告/简况/盘口、24h 快照、推送 | catalog/history 之外的读面 |
+| [`05-execution.md`](./05-execution.md) | 账户、下单、持仓、模拟盘 | 任何带 `execution` 切面的包 |
+| [`06-dataset-and-config.md`](./06-dataset-and-config.md) | dataset、providerConfig、凭据 | 榜单/资金流、要用户填 Key |
+| [`07-client-plugin.md`](./07-client-plugin.md) | 浏览器半：窗口/面板/自选/导航/详情页 | 你要在界面里加东西 |
+| [`08-packaging-and-verification.md`](./08-packaging-and-verification.md) | 包、接线、测试、e2e、发布 | 每一个包，提交前 |
 
-## How to use
+## 怎么用
 
-1. Read [`../protocol.md`](../protocol.md) once; it names the files behind each claim.
-2. Pick the category file(s) for what you are changing.
-3. Walk the list top-to-bottom. For a P0 item, **write the test first** (the test recipe is
-   usually in the item); a checklist item without a test is an opinion.
-4. Run the commands in `05-packaging-and-verification.md`.
-5. For a code review, use the same list and mark evidence (file:line or test name).
+1. 先读 [`../00-map.md`](../00-map.md)（有哪些面）与 [`../01-decide.md`](../01-decide.md)（选哪个面）。
+2. 挑对应分类的文件。
+3. 从上往下走。**P0 项先写测试**（配方通常就在条目里）——没有测试的清单项只是意见。
+4. 跑 [`08-packaging-and-verification.md`](./08-packaging-and-verification.md) 里的命令。
+5. code review 时用同一份清单，每条标注证据（`path:line` 或测试名）。
 
-## Severity
+## 严重度
 
-- **P0** — data loss, a chart that shows wrong data, a provider that never appears, or a
-  credential leak. Stop.
-- **P1** — a feature silently degrades (no backfill, no session shading, a catalog that is
-  missing rows). Fix before release.
-- **P2** — polish/diagnostics. May be a follow-up.
+- **P0** —— 数据丢失、图表显示错误数据、源永远不出现、凭据泄漏、真单失控。停下。
+- **P1** —— 某个功能静默降级（没有回填、没有时段底纹、目录少几行）。发版前修。
+- **P2** —— 打磨 / 诊断。可以留作后续。
 
-## The cross-cutting invariants
+## 六条横切不变量
 
-These hold in every category; they are repeated where they bite:
+每一类都重复它们，因为它们咬人的地方不一样：
 
-1. **Empty is a page, not an error** unless you can prove the instrument does not exist.
-2. **One page is the bars nearest `to`**, never the first bars of the window.
-3. **Daily timestamps are `00:00 UTC`** for every market; intraday is the exchange-local bar
-   open converted to epoch ms.
-4. **`limit` is per request and is clamped to `pageSize`**; it is not the total history.
-5. **No second data path / cache / state** — the egress port and the host caches are the
-   only ones.
-6. **A 200 is not proof** — assert bar count/time span in the real page story.
+1. **空页是页，不是错误** —— 除非你能证明标的不存在。
+2. **一页是离 `to` 最近的 bar** —— 不是窗口的头。
+3. **日线是 `00:00 UTC`**（所有市场）；分钟是交易所本地 bar 开盘转 epoch ms。
+4. **`limit` 是单页量，已被夹到 `pageSize`** —— 它不是总历史。
+5. **没有第二条数据路径 / 缓存 / 状态** —— 出站口与宿主缓存是唯一的。
+6. **200 不是证据** —— 真实页面里断言 bar 数量与时间跨度。

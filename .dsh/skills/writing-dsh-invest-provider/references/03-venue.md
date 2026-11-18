@@ -1,0 +1,178 @@
+# 03 · venue manifest
+
+一份 manifest = **一个身份 + 零到七个切面**。切面的数据路径各自成篇：
+行情 [`04-bars.md`](./04-bars.md)、详情/快照/流 [`05`](./05-detail-snapshot-stream.md)、
+执行 [`06`](./06-execution.md)、湖在 [`04`](./04-bars.md) 末节。
+
+## 1 · 最小形状
+
+```ts
+import type { VenueManifest } from 'dsh-invest';
+import { marketKey } from 'dsh-invest/identity';   // 值导入，合法
+
+export const acme: VenueManifest = {
+  id: 'acme',
+  display: { zh: 'Acme 行情', en: 'Acme quotes' },
+  assetClass: 'equity',
+  marketType: 'stock',
+  markets: [{
+    family: 'stock',
+    display: { zh: '美股', en: 'US equities' },
+    symbols: { matches: (s) => /^[A-Z]{1,5}$/.test(s) },
+    clock: { timezone: 'America/New_York', sessions: [{ open: '09:30', close: '16:00' }] },
+  }],
+  facets: {
+    history: {
+      caps: { timeframes: ['1d'], pageSize: 5000, adjust: ['none'] },
+      async fetch(q, port) { /* 见 04-bars.md */ return { bars: [] }; },
+    },
+  },
+};
+```
+
+## 2 · 顶层字段
+
+| 字段 | 必填 | 作用 | 出处 |
+|---|---|---|---|
+| `id` | ✅ | `/^[a-z][a-z0-9_.-]{0,31}$/`；图表可见时只用 `[a-z0-9_.]` | `shared/invest/identity.ts:30` |
+| `display` | ✅ | 双语，两条都非空 | `validation.ts:48-54` |
+| `description` | | 双语 | `shared/invest/manifest.ts:351` |
+| `icon` / `links` | | **source 级**（不是 venue 级）；icon 会 sanitize（8 KB、允许的 SVG 标签），失败开放 | `shared/sources.ts:99,164-179` |
+| `assetClass` | | `crypto\|equity\|etf\|fund\|index\|bond\|convertible\|future\|option\|fx\|macro\|prediction`；**缺省会被客户端当 crypto**，于是不进图表选择器 | `shared/invest/manifest.ts:357-358`；`client/components/chart-page.tsx:309-315` |
+| `marketType` | | `spot\|perp\|future\|option\|stock\|fx`；Hub 选市场族用 | `shared/invest/manifest.ts:359` |
+| `order` | | 选择器排序 | `shared/invest/manifest.ts:360` |
+| `dynamicScreen` | | 允许「动态选股」入口 | `shared/invest/manifest.ts:361` |
+| `defaultInstrument` | | 打开图表时的默认标的（`VENUE:TICKER`） | `shared/invest/manifest.ts:362` |
+| `aliases` | | 旧 id 的兼容别名；**也参与选择器与交易账户匹配**，不只是迁移用 | `client/components/chart-page.tsx:354` |
+| `defaultMarket` | | 多市场时 `VENUE:TICKER` 落到哪个市场；缺省 = 「唯一匹配，多个则报错」 | `shared/invest/manifest.ts:364-365`；`host/invest/project.ts:244-253` |
+| `markets` | ✅ | 允许为空（**仅** detail-only 源） | `shared/invest/manifest.ts:367-374` |
+| `facets` | ✅ | 至少一个 | `validation.ts:167-169` |
+| `requiresApiKey` | | 宿主才会按工作区把凭据放进 `history.fetch` 的 `q.credentials` | `shared/invest/manifest.ts:354-355`；`host/feed/index.ts:1418-1427` |
+
+## 3 · markets[]
+
+| 字段 | 说明 |
+|---|---|
+| `family` | `MARKET_FAMILIES` 的成员（`spot`/`linear`/`inverse`/`stock`/`prediction`/…） |
+| `contract` | **只有** `perp`/`future`/`option` 允许带；其余家族带上就错（`shared/invest/identity.ts:33`） |
+| `display` | 双语 |
+| `symbols` | 显式数组，或 `{ matches(s) }` 纯谓词（**注册期会抽样调用**，不得联网） |
+| `clock` | `{ timezone, sessions[], extended?, holidays? }`；缺省 = 连续市场 |
+| `tick` | `{ price, amount }` 两个**有限正数**；作目录行 `mintick` 的兜底（`validation.ts:150-155`） |
+| `clocks` | 按 ticker 后缀分派的时钟（长桥 `.HK`/`.US`/`.SG`），投影成 `Venue.clockOf` |
+
+市场键由 `marketKey(family, contract)` 生成（`dsh-invest/identity`），**不要自己拼**：
+`stock`、`linear-usdt`、`future-linear-usdt-20261231`。重复会被拒。
+
+**两条时钟口径别混**：
+
+- feed 的时钟**默认周末休市**，`holidays` 只列额外休市日（`shared/venue-clock.ts:30-35`）；
+- 湖的 `MarketCalendar` **要求周末也显式列进 `holidays`**（`shared/lake/driver.ts:128-133`）。
+
+## 4 · 七个切面
+
+| 切面 | 点亮什么 | caps | P0 |
+|---|---|---|---|
+| `catalog` | 选择器可搜、`/data/:venue/symbols`、`/router/catalog` | `markets?`、`names?` | `names: true` 表示目录行带展示名；有湖的源会先读湖，湖里只有代码时才回头问你 |
+| `history` | 图表 K 线、自选报价、回测 | `timeframes`、`pageSize`、`adjust`、`markets?`、`notCoveredStatus?` | `pageSize` 是**上游单页真实上限**；投影的默认复权是「**含 `none` 就用 `none`，否则用第一档**」 |
+| `snapshot` | 24h 涨跌与成交额、自选列 | `markets?` | 一次拿全市场；宿主缓存 60 s |
+| `stream` | 推送代替 3 s 轮询 | `channels`、`unwatch`、`connKey()`、`timeframes?`、`markets?`、`maxSymbolsPerConn?` | `connKey` 会被**抽样调用**，抛错/空串当场拒注册 |
+| `detail` | 详情页四个 section | `sections`（+`priority`） | `sections` 与实现方法**一一对应**，双向都查 |
+| `lake` | 历史回填、读通 | `markets`、`kinds`、`weightPerMinute`、`calendars?`、`backfillOnly?`、`backfillOnlyMarkets?` | V7：能回填的市场必须能读，除非显式 `backfillOnly` |
+| `execution` | 账户、下单、持仓 | `modes`、`markets`、`methods`（+`adapter` 等） | `adapter` **必填**，见 [`06`](./06-execution.md) |
+
+caps 的通用规则：
+
+- **`caps.markets` 省略 = 全部声明市场**，写了就必须是子集（`validation.ts:68-80`）。
+- **caps 是注册期数据**：不能闭包设置、不能看探测结果。多市场里模式不同用
+  `execution.modesFor(market)`，不要改 `caps.modes`。
+- **别声明「以后可能用」的切面**：未实现的 caps 是撒谎，界面会照着画入口。
+
+## 5 · 注册期会拒什么
+
+`validateManifest` 在提交前跑（`shared/invest/validation.ts`）。按组：
+
+| 组 | 拒绝条件 |
+|---|---|
+| 身份 | 坏 `id`；`display` 非双语/空；**同 id 已注册**（`duplicate-venue`，`:157-160`） |
+| markets | 有市场轴切面却零市场；`marketKey` 不可重现或重复；`display` 非双语；`clock`/`clocks` 形态不对（`sessions` 不是数组）；`tick` 不是两个有限正数；`defaultMarket` 未声明 |
+| facets | 不认识的名字；一个都没有（`:167-169`） |
+| caps.markets | 不在声明市场里（catalog/snapshot/history/stream/lake/execution 各自查一遍） |
+| history | `timeframes` 空；**任一周期没有 Vela 写法**；`pageSize` 不是正整数；`adjust` 空 |
+| detail | `sections` 空或含未知值；声明了没实现、实现了没声明；`accepts` 不是函数 |
+| lake | `markets`/`kinds` 空；`weightPerMinute` 非正；`calendars` 的 key 不在 `caps.markets` 里；`map` 与 `maps` 同时给；`maps` 形状坏或市场未声明；缺 `create`；V7 |
+| stream | `channels` 空或含未知值；`unwatch` 非布尔；`connKey` 对任一 channel × market 抛错或空串；`maxSymbolsPerConn` 非负整数；`timeframes` 无 Vela 写法 |
+| execution | `caps.markets` 空；缺 `adapter`；市场 > 1 却 `perMarket !== true`；`modes`/`methods` 空；`credential` 非数组；`perMarket` 缺 `createIn`，否则缺 `create`；`executorId` 非函数；V6（会创建的执行器必须出现在 `adapter.executorIds` 里） |
+
+**它不检查你 `fetch` 的语义** —— 那靠 [`12-testing.md`](./12-testing.md) 的一致性套件与单测。
+`describeVenue()` 把上面这些纯数据规则包成了 12 条可跑的检查，新包先接它。
+
+## 6 · 无行情的详情源（`markets: []`）
+
+RSS / 公告 / 币种资料这类源**不要造一个假 venue**：把 `markets` 设成空数组，`facets` 里只放
+`detail`。校验专门放行这一种组合，任何带市场轴的切面配空 markets 都会被拒。
+
+```ts
+export const coindesk: VenueManifest = {
+  id: 'coindesk',
+  display: { zh: 'CoinDesk 资讯', en: 'CoinDesk news' },
+  markets: [],
+  facets: {
+    detail: {
+      caps: { sections: ['news'] },
+      // 入参是 DetailTarget{ venue, symbol }；注意查询对象 DetailQuery 用的是 ticker。
+      accepts: ({ venue, symbol }) => CRYPTO_VENUES.has(venue) && symbol !== '',
+      async news(q, ports) { /* 见 05 */ },
+    },
+  },
+};
+```
+
+`accepts` 的入参是 `DetailTarget{ venue, symbol }`（`shared/invest/manifest.ts:233-236`）——
+**字段名是 `symbol`**。真实的资讯源通常认领**别人的 venue**（coindesk 认领各加密所），
+所以 `accepts` 里比对的是 `venue` 而不是自己的 id。
+
+## 7 · 一市场一 venue，还是多市场？
+
+旧的消费者契约（`Venue.accepts` + 一条 `timeframes`）只表达**一个**市场。所以：
+
+- **图表可见的源优先「一个 venue 一个市场/家族」**（binance 早期就是这么拆的）。
+- 多市场写在**一个** manifest 里只适合 ticker 能唯一确定的源：
+  - 每个 market 的 `symbols.matches` 必须互斥；
+  - 若有重叠，**必须**给 `defaultMarket`，否则 `bars` 会 `bad-args`
+    （`host/invest/project.ts:244-253`）；
+  - 不同市场模式不同时，用 `execution.modesFor(market)` 而不是拆包。
+- 今天的 binance 是**两个** manifest（`binance` + `binance-testnet`），
+  三个市场在**一个** manifest 里（`integrations/dsh-invest-provider-binance/src/shared/descriptor.ts:31-34`）。
+  拆分的判据是**数据来源是否同一个 origin**，不是「市场数」。
+
+## 8 · 预测市场
+
+`assetClass: 'prediction'` + 一个 `family: 'prediction'` 的市场，**不要假装成 spot**。
+一个 outcome 就是一只标的：ticker 必须稳定、可往返、唯一 —— 核心从不解析它。
+最细的一条：上游给 `(t, p)` 点时，采样要**比 bar 更细**（`fidelity*60_000 < barMs`），
+否则一个桶里只有一个点 = 零振幅 K 线，Vela 画不出来（2026-11-17 的空白图事故）。
+
+现状：仓库里只有 `polymarket`。`ccxt.prediction.*` 与 Kalshi **没有实现**，
+`docs/architecture/21-prediction-venues.md:169,179` 把前者列为非目标 —— 别照名字写代码。
+
+## 9 · 注册
+
+```ts
+import type { InvestHostCtx } from 'dsh-invest';
+
+export const name = 'dsh-invest-provider-acme';
+export const inject = ['invest'];            // 静态：ctx.invest 必须到位
+
+export function apply(ctx: InvestHostCtx): void {
+  ctx.effect(() => ctx.invest.provideVenues(acmeManifests()), 'acme:venues');
+}
+```
+
+- **批量注册是事务**：整批校验 → 投影 → 提交，坏一个不留半批；返回的 disposer 撤整批。
+- **单条注册**返回 `VenueHandle`：它**可调用**（撤销），也可 `.replace(m)`。
+  `replace` 拒绝改 id；重新挂 sink 失败时会回滚并可能摘掉该 venue
+  （`host/invest/runtime.ts:588-641`）—— 只在 caps 真变了时用。
+- **manifest 会被快照**（display/markets/caps 数组），facet 函数按引用保留。
+  注册后再改自己的数组不会生效；运行时可变的 base URL / token / 开关**在 facet 内部读**。
+- 注册失败只该让这个源缺席，不该炸宿主启动链；但**形状错误**应该响亮地失败在加载期。
