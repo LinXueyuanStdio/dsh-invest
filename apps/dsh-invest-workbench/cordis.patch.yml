@@ -3,7 +3,7 @@
 # 这个包没有运行期代码 —— 它全部的内容就是这份 patch 加一份 `dependencies` 清单。
 # 每一行都指向**另一个包**,组件靠依赖边传递:
 #
-#   · `dependencies` 让 pnpm 在装 workbench 时把十四个包一并装上;
+#   · `dependencies` 让 pnpm 在装 workbench 时把全部组件包一并装上;
 #   · DSH 的 profile 解析会把「被选中 bundle 的依赖闭包」交给 Loader
 #     (app-boot 的 collectProfileScopePackages → dependencyClosure),
 #     所以这些行名在装了 workbench 的机器上都能解析,不需要用户再逐个装;
@@ -61,6 +61,10 @@
     # ── A 股发现页榜单:同花顺人气热榜(dataset `ths:hot-list`)──────────────
     - id: dsh-invest-provider-ths
       name: dsh-invest-provider-ths
+
+    # ── 全球行情快照:新浪财经(dataset `sina:global`)──────────────────────
+    - id: dsh-invest-provider-sina
+      name: dsh-invest-provider-sina
 
     # ── A 股公告:巨潮资讯(详情面板的 `announcements` section)──────────────
     - id: dsh-invest-provider-cninfo
