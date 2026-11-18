@@ -25,6 +25,7 @@ import {
   HOT_STOCKS_DATASET,
   HOTSPOTS_DATASET,
   LIMIT_UP_DATASET,
+  MA_DATASET,
   MOVERS_DATASET,
   TRENDS_DATASET,
 } from '../src/shared/datasets.ts';
@@ -118,7 +119,7 @@ function read(
 /** 按 id 取 provider。 */
 function providerOf(
   id: string,
-  options?: { now?: () => number; calendarHosts?: readonly string[] },
+  options?: { now?: () => number; calendarHosts?: readonly string[]; maHosts?: readonly string[] },
 ): DatasetProvider {
   const found = eastmoneyDatasetProviders(options).find((one) => one.id === id);
   if (found === undefined) throw new Error(`没有 dataset ${id}`);
@@ -126,12 +127,12 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('十一个 read-only provider；首页榜单 5s，排行/资讯按参考插件的节奏', () => {
+  it('十二个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
       BREADTH_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
-      CALENDAR_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
+      CALENDAR_DATASET, MA_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -141,6 +142,8 @@ describe('dataset 声明', () => {
     expect(interval.get(CAPITAL_FLOW_DATASET)).toBe(5000);
     expect(interval.get(CALENDAR_DATASET)).toBe(60_000);
     expect(ttl.get(CALENDAR_DATASET)).toBe(60_000);
+    expect(interval.get(MA_DATASET)).toBe(60_000);
+    expect(ttl.get(MA_DATASET)).toBe(60_000);
     expect(interval.get(HOTSPOTS_DATASET)).toBe(60_000);
     expect(interval.get(HEADLINES_DATASET)).toBe(60_000);
     expect(interval.get(FLASH_DATASET)).toBe(60_000);
@@ -848,6 +851,220 @@ describe('eastmoney:calendar', () => {
   });
 });
 
+/** 东财并购重组报表 `RPTA_WEB_BGCZMX` 的一页。 */
+const MA_FIXTURE = {
+  version: '486f532ca8b75dc4f6c560d4c1c53cc7',
+  result: {
+    pages: 1,
+    count: 9,
+    data: [
+      {
+        MXID: 'a',
+        H_COMNAME: '上海大智慧股份有限公司',
+        S_COMNAME: '湘财股份有限公司',
+        SCODE: '600095',
+        SNAME: '湘财股份',
+        JYJE: 3.34e9,
+        BZNAME: '人民币',
+        TJEBZH: 'CNY',
+        JD: '交易所中止审核',
+        ZRFS: '发行股份购买',
+        SCGGRQ: '2026-11-19 00:00:00',
+        ANNOUNDATE: '2026-11-19 00:00:00',
+        MKT: 'sh',
+      },
+      {
+        // 披露日期缺失时用最新公告日；买方/金额/代码都没有，不该编造。
+        MXID: 'b',
+        H_COMNAME: '某标的资产',
+        S_COMNAME: null,
+        SCODE: null,
+        JYJE: null,
+        BZNAME: null,
+        TJEBZH: null,
+        JD: '签署协议',
+        SCGGRQ: null,
+        ANNOUNDATE: '2026-11-18 00:00:00',
+      },
+      {
+        // 非人民币交易不输出 amount：载荷里没有币种，写进「元」就是假数。
+        MXID: 'c',
+        H_COMNAME: '香港某股权',
+        S_COMNAME: '买方甲',
+        SCODE: '000001',
+        JYJE: 8e8,
+        BZNAME: '港元',
+        TJEBZH: 'HKD',
+        JD: '实施中',
+        SCGGRQ: '2026-11-18 00:00:00',
+      },
+      {
+        // 上游偶发数字字符串；金额为 0 时输出 0 没有意义，按缺失处理。
+        MXID: 'd',
+        H_COMNAME: '标的乙',
+        S_COMNAME: '买方乙',
+        SCODE: '600000',
+        JYJE: '5000',
+        BZNAME: '人民币',
+        TJEBZH: 'CNY',
+        JD: '实施中',
+        SCGGRQ: '2026-11-17 00:00:00',
+      },
+      {
+        MXID: 'e',
+        H_COMNAME: '标的丙',
+        SCODE: '12345',
+        JYJE: 0,
+        BZNAME: '人民币',
+        TJEBZH: 'CNY',
+        JD: '实施中',
+        SCGGRQ: '2026-11-16 00:00:00',
+      },
+      { MXID: 'f', H_COMNAME: '没有进展', SCODE: '600001', SCGGRQ: '2026-11-16 00:00:00' },
+      { MXID: 'g', H_COMNAME: '   ', SCODE: '600002', JD: '实施中', SCGGRQ: '2026-11-16 00:00:00' },
+      { MXID: 'h', SCODE: '600003', JD: '实施中', SCGGRQ: '2026-11-16 00:00:00' },
+      { MXID: 'i', H_COMNAME: '没有日期', SCODE: '600004', JD: '实施中', SCGGRQ: '坏日期' },
+    ],
+  },
+  success: true,
+  message: 'ok',
+  code: 0,
+} as const;
+
+/** 一条合法的并购重组行；`count` 条用于夹取用例。 */
+function maRows(count: number): unknown[] {
+  return Array.from({ length: count }, (_, index) => ({
+    MXID: `m${index}`,
+    H_COMNAME: `标的${index}`,
+    SCODE: '600095',
+    JD: '实施中',
+    SCGGRQ: '2026-11-19 00:00:00',
+  }));
+}
+
+describe('eastmoney:ma', () => {
+  it('把并购重组 fixture 解析成稳定载荷：日期/标的/代码/买方/进展/金额(元)', async () => {
+    const { port, urls, headers } = fakePort(() => ({ body: MA_FIXTURE }));
+    const payload = await read(providerOf(MA_DATASET), { limit: 20 }, port);
+    expect(payload).toEqual({
+      rows: [
+        {
+          date: '2026-11-19',
+          code: '600095',
+          name: '上海大智慧股份有限公司',
+          acquirer: '湘财股份有限公司',
+          progress: '交易所中止审核',
+          amount: 3.34e9,
+        },
+        { date: '2026-11-18', name: '某标的资产', progress: '签署协议' },
+        {
+          date: '2026-11-18',
+          code: '000001',
+          name: '香港某股权',
+          acquirer: '买方甲',
+          progress: '实施中',
+        },
+        {
+          date: '2026-11-17',
+          code: '600000',
+          name: '标的乙',
+          acquirer: '买方乙',
+          progress: '实施中',
+          amount: 5000,
+        },
+        { date: '2026-11-16', name: '标的丙', progress: '实施中' },
+      ],
+    });
+    const url = new URL(urls[0]!);
+    expect(url.hostname).toBe('datacenter-web.eastmoney.com');
+    expect(url.pathname).toBe('/api/data/v1/get');
+    expect(url.searchParams.get('reportName')).toBe('RPTA_WEB_BGCZMX');
+    expect(url.searchParams.get('columns')).toBe('ALL');
+    expect(url.searchParams.get('source')).toBe('WEB');
+    expect(url.searchParams.get('token')).toBe('894050c76af8597a853f5b408b759f5d');
+    expect(url.searchParams.get('pageNumber')).toBe('1');
+    expect(url.searchParams.get('pageSize')).toBe('20');
+    expect(url.searchParams.get('sortColumns')).toBe('SCGGRQ');
+    expect(url.searchParams.get('sortTypes')).toBe('-1');
+    expect(headers[0]?.referer).toBe('https://quote.eastmoney.com/');
+  });
+
+  it('limit 夹到 1–100，缺省 20', async () => {
+    const { port, urls } = fakePort(() => ({ body: { result: { data: maRows(120), count: 120 } } }));
+    const provider = providerOf(MA_DATASET);
+    const lengths: number[] = [];
+    for (const limit of [0, 500, 'x']) {
+      const payload = await read(provider, { limit }, port) as { rows: unknown[] };
+      lengths.push(payload.rows.length);
+    }
+    expect(lengths).toEqual([1, 100, 20]);
+    expect(urls.map((url) => new URL(url).searchParams.get('pageSize'))).toEqual(['1', '100', '20']);
+  });
+
+  it('空 data / data:null / 自称 0 条但缺 data 都是空载荷', async () => {
+    for (const result of [{ data: [], count: 0 }, { data: null, count: 0 }, { count: 0 }]) {
+      const { port } = fakePort(() => ({ body: { result, success: true, code: 0 } }));
+      await expect(read(providerOf(MA_DATASET), {}, port)).resolves.toEqual({ rows: [] });
+    }
+  });
+
+  it('缺 result / data 形状不对 / success:false → upstream-error（不假装空表）', async () => {
+    const bodies = [
+      {},
+      { result: 5 },
+      { result: { count: 3 } },
+      { result: { data: 'x' } },
+      { result: { data: [{ H_COMNAME: '标的', JD: '实施中', SCGGRQ: '2026-11-19 00:00:00' }] }, success: false },
+      { result: { data: [] }, success: true, code: 500 },
+    ];
+    for (const body of bodies) {
+      const { port, urls } = fakePort(() => ({ body }));
+      await expect(read(providerOf(MA_DATASET), {}, port))
+        .rejects.toMatchObject({ code: 'upstream-error' });
+      expect(urls).toHaveLength(1);
+    }
+  });
+
+  it('429 折成 rate-limited，不换主机重试', async () => {
+    const { port, urls } = fakePort(() => ({ status: 429, body: null }));
+    const provider = providerOf(MA_DATASET, {
+      maHosts: ['https://datacenter-primary.test', 'https://datacenter-mirror.test'],
+    });
+    let caught: unknown;
+    try {
+      await read(provider, {}, port);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({ name: 'FeedError', code: 'rate-limited' });
+    expect(provider.classifyError?.(caught)).toBe('rate-limited');
+    expect(urls).toHaveLength(1);
+  });
+
+  it('网络失败与 5xx 换镜像主机；成功后不再打第二台', async () => {
+    const hosts = ['https://datacenter-primary.test', 'https://datacenter-mirror.test'];
+    let calls = 0;
+    const network = fakePort(() => {
+      calls += 1;
+      return calls === 1 ? { error: new Error('ECONNRESET') } : { body: MA_FIXTURE };
+    });
+    await expect(read(providerOf(MA_DATASET, { maHosts: hosts }), {}, network.port))
+      .resolves.toMatchObject({ rows: expect.any(Array) });
+    expect(network.urls).toHaveLength(2);
+    expect(new URL(network.urls[0]!).host).toBe('datacenter-primary.test');
+    expect(new URL(network.urls[1]!).host).toBe('datacenter-mirror.test');
+
+    let statuses = 0;
+    const serverError = fakePort(() => {
+      statuses += 1;
+      return statuses === 1 ? { status: 503, body: null } : { body: MA_FIXTURE };
+    });
+    await expect(read(providerOf(MA_DATASET, { maHosts: hosts }), {}, serverError.port))
+      .resolves.toMatchObject({ rows: expect.any(Array) });
+    expect(serverError.urls).toHaveLength(2);
+  });
+});
+
 describe('eastmoney:headlines / flash', () => {
   it('解 var ajaxResult，映射 id/title/time/summary/url，并按 limit 截断', async () => {
     const { port, urls } = fakePort(() => ({ body: NEWS_TEXT }));
@@ -951,14 +1168,16 @@ describe('eastmoney:trends', () => {
 });
 
 describe('宿主卡片元数据', () => {
-  it('五张卡的 id / 跨度 / dataset / target 与首页 seed 对齐', () => {
+  it('六张卡的 id / 跨度 / dataset / target 与首页 seed 对齐', () => {
     const cards = eastmoneyCardRegistrations();
     expect(cards.map((one) => one.id)).toEqual([
-      HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET, CAPITAL_FLOW_DATASET, CALENDAR_DATASET,
+      HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
+      CAPITAL_FLOW_DATASET, CALENDAR_DATASET, MA_DATASET,
     ]);
-    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 2, 2]);
+    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 2, 2, 2]);
     expect(cards.map((one) => one.dataset?.id)).toEqual([
-      HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET, CAPITAL_FLOW_DATASET, CALENDAR_DATASET,
+      HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
+      CAPITAL_FLOW_DATASET, CALENDAR_DATASET, MA_DATASET,
     ]);
     for (const card of cards) {
       expect(card.name.zh.length).toBeGreaterThan(0);
@@ -980,6 +1199,15 @@ describe('宿主卡片元数据', () => {
       description: { zh: '重要财经事件与数据发布', en: 'Key events and data releases' },
       defaultSpan: 2,
       dataset: { id: CALENDAR_DATASET, params: { limit: 20 } },
+      target: { kind: 'detail' },
+    });
+    // 第 6 张（并购重组）同样与 seed 一致；没有标的可打开，整卡进自己的详情。
+    expect(cards[5]).toMatchObject({
+      id: MA_DATASET,
+      name: { zh: '并购重组', en: 'M&A and restructuring' },
+      description: { zh: '并购重组事件与进展', en: 'Merger and restructuring events' },
+      defaultSpan: 2,
+      dataset: { id: MA_DATASET, params: { limit: 20 } },
       target: { kind: 'detail' },
     });
   });

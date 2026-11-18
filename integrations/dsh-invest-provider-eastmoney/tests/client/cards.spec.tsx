@@ -1,5 +1,5 @@
 /**
- * 五张东财卡片与五个详情的浏览器半行为。
+ * 六张东财卡片与六个详情的浏览器半行为。
  *
  * 断言的是**卡片 body 的契约**:五态各有可读文本、行点击进标的详情且不触发整卡
  * 打开、板块行没有行内动作(点哪里都进卡片详情)、涨停卡是「总数 + 5 行」而详情
@@ -24,6 +24,7 @@ import { CapitalFlowCard, CapitalFlowDetail } from '../../src/client/cards/capit
 import { HotSectorsCard, HotSectorsDetail } from '../../src/client/cards/hot-sectors.tsx';
 import { HotStocksCard, HotStocksDetail } from '../../src/client/cards/hot-stocks.tsx';
 import { LimitUpCard, LimitUpDetail } from '../../src/client/cards/limit-up.tsx';
+import { MaCard, MaDetail } from '../../src/client/cards/ma.tsx';
 import { EASTMONEY_CSS } from '../../src/client/styles.ts';
 import type {
   CalendarPayload,
@@ -31,6 +32,7 @@ import type {
   HotSectorsPayload,
   HotStocksPayload,
   LimitUpPayload,
+  MaPayload,
 } from '../../src/shared/datasets.ts';
 
 const HOT_STOCKS_ID = 'eastmoney:hot-stocks';
@@ -38,6 +40,7 @@ const HOT_SECTORS_ID = 'eastmoney:hot-sectors';
 const LIMIT_UP_ID = 'eastmoney:limit-up';
 const CAPITAL_FLOW_ID = 'eastmoney:capital-flow';
 const CALENDAR_ID = 'eastmoney:calendar';
+const MA_ID = 'eastmoney:ma';
 
 /* ── 渲染工具 ─────────────────────────────────────────────────────── */
 
@@ -224,6 +227,19 @@ const CALENDAR: CalendarPayload = {
   ],
 };
 
+const MA: MaPayload = {
+  rows: [
+    { date: '2026-11-19', code: '600095', name: '上海大智慧股份有限公司', acquirer: '湘财股份有限公司', progress: '交易所中止审核', amount: 3.34e9 },
+    { date: '2026-11-18', name: '某标的资产', progress: '签署协议' },
+    { date: '2026-11-18', code: '000001', name: '香港某股权', acquirer: '买方甲', progress: '实施中' },
+    { date: '2026-11-17', code: '600000', name: '标的乙', acquirer: '买方乙', progress: '实施中', amount: 5000 },
+    { date: '2026-11-16', name: '标的丙', progress: '实施中' },
+    { date: '2026-11-15', code: '600004', name: '标的丁', acquirer: '买方丁', progress: '达成意向', amount: 2.5e8 },
+    { date: '2026-11-14', name: '标的戊', progress: '失败' },
+    { date: '2026-11-13', name: '标的己', progress: '实施完成', amount: 1.2e7 },
+  ],
+};
+
 /* ── 五态 ─────────────────────────────────────────────────────────── */
 
 const CARD_CASES = [
@@ -232,6 +248,7 @@ const CARD_CASES = [
   { name: '涨停聚焦', id: LIMIT_UP_ID, Card: LimitUpCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
   { name: '暗盘资金', id: CAPITAL_FLOW_ID, Card: CapitalFlowCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
   { name: '财经日历', id: CALENDAR_ID, Card: CalendarCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
+  { name: '并购重组', id: MA_ID, Card: MaCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
 ] as const;
 
 for (const item of CARD_CASES) {
@@ -689,6 +706,147 @@ describe('财经日历详情', () => {
   });
 });
 
+/* ── 并购重组 ─────────────────────────────────────────────────────── */
+
+describe('并购重组卡', () => {
+  it('6 行：日期、交易标的、买方、进展与金额', () => {
+    const container = mount(createElement(MaCard, props({
+      id: MA_ID,
+      card: cardView(MA_ID),
+      data: ready(MA),
+    })));
+    const rows = container.querySelectorAll('[data-ma-index]');
+    expect(rows.length).toBe(6);
+    const first = rows[0] as HTMLElement;
+    expect(first.textContent).toContain('2026-11-19');
+    expect(first.textContent).toContain('上海大智慧股份有限公司');
+    expect(first.textContent).toContain('湘财股份有限公司');
+    expect(first.textContent).toContain('交易所中止审核');
+    expect(first.textContent).toContain('33.40亿');
+    // 缺买方/金额的行不编造「买方 —」或 0。
+    const second = rows[1] as HTMLElement;
+    expect(second.textContent).toContain('某标的资产');
+    expect(second.textContent).toContain('签署协议');
+    expect(second.textContent).not.toContain('买方');
+    // 第 7 行留给详情。
+    expect(container.textContent).not.toContain('标的戊');
+  });
+
+  it('没有标的行：点行落到整卡 open()，不触发 openInstrument', () => {
+    const open = vi.fn();
+    const openInstrument = vi.fn();
+    const container = mount(createElement(FrameHarness, {
+      open,
+      children: createElement(MaCard, props({
+        id: MA_ID,
+        card: cardView(MA_ID),
+        data: ready(MA),
+        open,
+        openInstrument,
+      })),
+    }));
+    const row = container.querySelector('[data-ma-index="0"]');
+    expect(row?.getAttribute('data-card-interactive')).toBeNull();
+    expect(row?.querySelector('button')).toBeNull();
+    click(row as Element);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(openInstrument).not.toHaveBeenCalled();
+  });
+
+  it('英文界面用英文标签', () => {
+    const container = mount(createElement(MaCard, props({
+      id: MA_ID,
+      card: cardView(MA_ID),
+      locale: 'en',
+      data: ready(MA),
+    })));
+    // 列表头 + 买方前缀都要翻；金额在英文里用 B/M/K。
+    expect(container.textContent).toContain('Target');
+    expect(container.textContent).toContain('Buyer');
+    expect(container.textContent).toContain('Progress');
+    expect(container.textContent).toContain('Amount');
+    expect(container.textContent).toContain('3.34B');
+    expect(container.textContent).not.toContain('买方 湘财股份有限公司');
+    // 标的名是数据，不翻译。
+    expect(container.textContent).toContain('上海大智慧股份有限公司');
+
+    const detail = mount(createElement(MaDetail, detailProps({
+      card: cardView(MA_ID),
+      locale: 'en',
+      data: ready(MA),
+    })));
+    expect(detail.textContent).toContain('Stock code');
+  });
+
+  it('stale 数据有提示，但不挡住旧值', () => {
+    const container = mount(createElement(MaCard, props({
+      id: MA_ID,
+      card: cardView(MA_ID),
+      data: ready(MA, true),
+    })));
+    expect(container.textContent).toContain('行情可能已过期');
+    expect(container.textContent).toContain('上海大智慧股份有限公司');
+  });
+});
+
+describe('并购重组详情', () => {
+  it('画更大的事件表：fixture 的 8 行与代码/买方/金额列', () => {
+    const container = mount(createElement(MaDetail, detailProps({
+      card: cardView(MA_ID),
+      data: ready(MA),
+    })));
+    const rows = container.querySelectorAll('[data-ma-index]');
+    expect(rows.length).toBe(8);
+    expect(container.textContent).toContain('交易标的');
+    expect(container.textContent).toContain('股票代码');
+    expect(container.textContent).toContain('买方');
+    expect(container.textContent).toContain('进展');
+    expect(container.textContent).toContain('金额');
+    expect(container.textContent).toContain('标的戊');
+    expect((rows[0] as HTMLElement).textContent).toContain('600095');
+    expect(container.textContent).toContain('33.40亿');
+  });
+
+  it('详情最多画 20 行：与卡片订阅的 limit 一致，不假装“全部”', () => {
+    const rows = Array.from({ length: 25 }, (_, index) => ({
+      date: '2026-11-19',
+      name: `标的${index}`,
+      progress: '实施中',
+    }));
+    const container = mount(createElement(MaDetail, detailProps({
+      card: cardView(MA_ID),
+      data: ready({ rows } satisfies MaPayload),
+    })));
+    expect(container.querySelectorAll('[data-ma-index]').length).toBe(20);
+    expect(container.textContent).not.toContain('标的24');
+  });
+
+  it('没有标的行；错误的详情也有重试', () => {
+    const open = vi.fn();
+    const openInstrument = vi.fn();
+    const ok = mount(createElement(FrameHarness, {
+      open,
+      children: createElement(MaDetail, detailProps({
+        card: cardView(MA_ID),
+        data: ready(MA),
+        openInstrument,
+      })),
+    }));
+    click(ok.querySelector('[data-ma-index="0"]') as Element);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(openInstrument).not.toHaveBeenCalled();
+
+    const retry = vi.fn();
+    const failed = mount(createElement(MaDetail, detailProps({
+      card: cardView(MA_ID),
+      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry },
+    })));
+    expect(failed.textContent).toContain('加载失败');
+    click(byText(failed, '重试'));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+});
+
 /* ── 样式 ─────────────────────────────────────────────────────────── */
 
 describe('样式表', () => {
@@ -730,6 +888,14 @@ describe('样式表', () => {
       data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry: () => {} },
     })));
     collect(createElement(CalendarDetail, detailProps({ data: ready(CALENDAR) })));
+    collect(createElement(MaCard, props({ data: ready(MA) })));
+    collect(createElement(MaCard, props({ data: ready(MA, true) })));
+    collect(createElement(MaCard, props({ data: { status: 'loading' } })));
+    collect(createElement(MaCard, props({ data: { status: 'empty' } })));
+    collect(createElement(MaCard, props({
+      data: { status: 'error', code: 'upstream-error', message: '上游不可用', retry: () => {} },
+    })));
+    collect(createElement(MaDetail, detailProps({ data: ready(MA) })));
 
     expect(classNames.size).toBeGreaterThan(10);
     const missing = [...classNames].filter((name) => !EASTMONEY_CSS.includes(`.${name}`));
@@ -757,7 +923,7 @@ describe('样式表', () => {
 /* ── 注册面 ───────────────────────────────────────────────────────── */
 
 describe('client 半注册', () => {
-  it('五张卡与五个详情按 Task 19 的 id 注册到首页席位', () => {
+  it('六张卡与六个详情按 Task 19 的 id 注册到首页席位', () => {
     const registered = new Map<string, string[]>();
     const slots = {
       inject(_name: string, fn: () => (() => void) | void): () => void {
@@ -785,13 +951,17 @@ describe('client 半注册', () => {
 
     apply(ctx);
 
-    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID]);
-    expect(registered.get('dsh-invest-home.card-details')).toEqual([HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID]);
+    expect(registered.get('dsh-invest-home.cards')).toEqual([
+      HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID,
+    ]);
+    expect(registered.get('dsh-invest-home.card-details')).toEqual([
+      HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID,
+    ]);
 
     // 同页第二次挂载不重复注册(席位账本跨挂载不去重)。
     apply(ctx);
-    expect(registered.get('dsh-invest-home.cards')).toHaveLength(5);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(5);
+    expect(registered.get('dsh-invest-home.cards')).toHaveLength(6);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(6);
   });
 
   it('账本里已经坐着的 id 不再注册', () => {
@@ -817,7 +987,7 @@ describe('client 半注册', () => {
 
     apply({ effect: (fn) => fn(), slots });
 
-    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID]);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(5);
+    expect(registered.get('dsh-invest-home.cards')).toEqual([HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID]);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(6);
   });
 });

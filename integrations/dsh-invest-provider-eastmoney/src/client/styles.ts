@@ -1,5 +1,5 @@
 /**
- * 五张东财卡片 body 的样式(作用域化)。
+ * 六张东财卡片 body 的样式(作用域化)。
  *
  * 外框、卡槽网格与卡片标题由首页画,这里只画 body:列宽、状态行、涨跌颜色。三条
  * 规矩与仓库其余界面一致:每个顶层选择器以 `.dsh-invest-*` 开头;主题令牌只用宿主
@@ -299,6 +299,113 @@ export const EASTMONEY_CSS = `
   font-variant-numeric: tabular-nums;
 }
 
+.dsh-invest-eastmoney-ma-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-ma-head,
+.dsh-invest-eastmoney-ma-row {
+  display: grid;
+  grid-template-columns: 6.6em minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: var(--eastmoney-gap);
+  min-width: 0;
+  padding: 4px;
+  border-bottom: 1px solid var(--eastmoney-border);
+}
+
+.dsh-invest-eastmoney-ma-head {
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-eastmoney-ma-date {
+  color: var(--eastmoney-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ma-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-ma-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ma-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-eastmoney-ma-acquirer {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ma-progress {
+  padding: 1px 6px;
+  border: 1px solid var(--eastmoney-border);
+  border-radius: 999px;
+  color: var(--eastmoney-soft);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ma-amount {
+  color: var(--eastmoney-soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ma-table {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-eastmoney-ma-table-head,
+.dsh-invest-eastmoney-ma-table-row {
+  display: grid;
+  grid-template-columns: 6.6em minmax(0, 1.6fr) 5.6em minmax(0, 1fr) 5.4em 5.2em;
+  align-items: center;
+  gap: var(--eastmoney-gap);
+  min-width: 0;
+  padding: 4px;
+}
+
+.dsh-invest-eastmoney-ma-table-head {
+  color: var(--eastmoney-muted);
+  font-size: 11px;
+  border-bottom: 1px solid var(--eastmoney-border);
+}
+
+.dsh-invest-eastmoney-ma-table-head span {
+  white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-ma-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .dsh-invest-eastmoney-state {
   display: flex;
   flex-direction: column;
@@ -349,8 +456,30 @@ export const EASTMONEY_CSS = `
   }
 }
 
+@container (max-width: 420px) {
+  .dsh-invest-eastmoney-ma-table {
+    overflow-x: auto;
+  }
+
+  .dsh-invest-eastmoney-ma-table-head,
+  .dsh-invest-eastmoney-ma-table-row {
+    grid-template-columns: 6.4em minmax(9em, 1fr) 5.4em minmax(8em, 1fr) 5.2em 5em;
+    min-width: 34.5em;
+  }
+}
+
 @container (max-width: 300px) {
   .dsh-invest-eastmoney-hide-narrow {
+    display: none;
+  }
+
+  /* 窄卡先收起日期列：披露日期在详情里仍在，标题里的「哪天」不是扫读的第一列。 */
+  .dsh-invest-eastmoney-ma-head,
+  .dsh-invest-eastmoney-ma-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .dsh-invest-eastmoney-ma-date {
     display: none;
   }
 }
