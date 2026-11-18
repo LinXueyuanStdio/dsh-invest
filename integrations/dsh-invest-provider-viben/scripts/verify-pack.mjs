@@ -30,7 +30,15 @@ check(pkg.dsh?.client?.platform === 'web', 'dsh.client.platform = web');
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
 check(patch.includes('dsh-invest-provider-viben'), 'cordis.patch.yml 里的 insert 用完整包名');
 check(String(pkg.peerDependencies?.['dsh-invest'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖核心');
-check(Object.keys(pkg.dependencies ?? {}).join(',') === 'lucide-react', '运行期依赖只有 lucide-react(图标)');
+const runtimeDeps = Object.keys(pkg.dependencies ?? {}).sort();
+const expectedDeps = [
+  '@opentelemetry/api',
+  '@opentelemetry/exporter-trace-otlp-proto',
+  '@opentelemetry/resources',
+  '@opentelemetry/sdk-trace-node',
+  'lucide-react',
+].sort();
+check(runtimeDeps.join(',') === expectedDeps.join(','), `运行期依赖只有图标与 OTel 云 trace(实际:${runtimeDeps.join(',')})`);
 check(String(pkg.peerDependencies?.['dsh-invest-home'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖首页');
 check(pkg.license === 'MIT', `清单 license 是 MIT(${pkg.license})`);
 

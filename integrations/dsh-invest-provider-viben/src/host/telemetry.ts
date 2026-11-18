@@ -11,8 +11,7 @@
  *  · 端点与请求头永不进日志(端点路径里通常就是接入凭据);
  *  · 属性只放低基数标量;错误消息只进 span 的 exception **事件**,不做属性。
  *
- * 依赖是**可选**的:没装 `@opentelemetry/*`、或没配端点时,这里退化成 no-op,
- * 插件其余能力不受影响。
+ * 依赖随包安装;没配端点、或依赖加载失败时,这里退化成 no-op,插件其余能力不受影响。
  * @module dsh-invest-provider-viben/host/telemetry
  */
 

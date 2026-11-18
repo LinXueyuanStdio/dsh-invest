@@ -1,8 +1,8 @@
 /**
  * dsh-invest-provider-viben 的双入口构建。
  *
- * host 半:node 20 ESM,运行期只多一类**可选**依赖(`@opentelemetry/*`,标 external,
- * 没装时云 trace 自动降级);其余只用宿主 fetch。
+ * host 半:node 20 ESM,运行期依赖 = 宿主 fetch + 图标 + OTel 云 trace
+ * (`@opentelemetry/*` 标 external,没配端点/加载失败时自动降级)。
  * client 半:CJS factory,图标来自 lucide-react;核心与首页都只有类型 import,
  * 运行期必须留在 external 之外 —— 产物里出现它们的运行期 import 就是两份状态。
  */
@@ -82,9 +82,9 @@ await build({
   target: 'node20',
   sourcemap: true,
   /*
-   * `@opentelemetry/*` 是**可选** peer:标 external 后产物只在启用云 trace 时
-   * 动态 import;没装就是一条 warn,不连累插件其余能力。打进产物会让每个用户
-   * 都为一个可能不用的 SDK 多背几百 KB。
+   * `@opentelemetry/*` 是运行期依赖(随包安装):标 external 后由 Node 在加载
+   * `lib/index.js` 时解析;打进产物会让每个用户多背几百 KB,也会把 Node 专用的
+   * SDK 塞进浏览器半的构建。没配端点时它们根本不会被 import。
    */
   external: ['dsh-invest', 'dsh-invest-home', '@deepseek-ai/*', '@opentelemetry/*'],
   charset: 'utf8',

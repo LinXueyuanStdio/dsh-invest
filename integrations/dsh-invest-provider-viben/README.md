@@ -143,13 +143,8 @@ pnpm --filter dsh-invest-provider-viben run check:all
 新增一个地域 = 在 `PROFILE_ENV` 加一行 + `BakedTelemetry.endpoints` 加一个键；只有换协议
 （不再是 OTLP traces）才需要动 `createExporter`。
 
-依赖是**可选 peer**：没装 `@opentelemetry/*` 或没配端点时，`startTrace` 直接返回，
-连 SDK 都不加载（不会因为云上报挡住插件）：
-
-```bash
-pnpm add @opentelemetry/api@1.9.1 @opentelemetry/sdk-trace-node@2.11.0 \
-  @opentelemetry/exporter-trace-otlp-proto@0.222.0 @opentelemetry/resources@2.11.0
-```
+`@opentelemetry/*` 是**运行期依赖**，随包安装（不需要用户额外 `pnpm add`）。没配端点时
+`startTrace` 直接返回，连 SDK 都不加载；加载失败也只降级，不会挡住插件。
 
 **换一个云服务**：首选换 profile/端点；只有换协议才改 `createExporter` —— 事件映射、
 采样、限额、脱敏都不动，核心更不用动（它只提供事件流）。
