@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { RunStatus, RunSummary } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
+import { currentInvestService } from '../invest/current.ts';
 import { durationOf, formatDate, formatSignedMoney, pnlTone, sourceLabel } from '../trading-format.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import { StatusPill } from './status-pill.tsx';
@@ -337,7 +338,18 @@ export function StrategyList({
           </tbody>
         </table>
         {visible.length === 0 ? (
-          <p className="dsh-invest-strategy-empty">{t(strategies.length === 0 ? 'trading.strategies.empty' : 'trading.strategies.noMatch')}</p>
+          <div className="dsh-invest-strategy-empty-wrap">
+            <p className="dsh-invest-strategy-empty">{t(strategies.length === 0 ? 'trading.strategies.empty' : 'trading.strategies.noMatch')}</p>
+            {strategies.length === 0 ? (
+              <button
+                type="button"
+                className="dsh-invest-strategy-empty-action"
+                onClick={() => { currentInvestService()?.onboarding.request(); }}
+              >
+                {t('trading.strategies.emptyAction')}
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </section>

@@ -1523,6 +1523,11 @@ export const DICT_ZH = {
   'onboarding.profile.retry': '重试',
   'onboarding.profile.rerun': '按画像重新配置',
   'onboarding.profile.complete': '让引导补全',
+  'onboarding.receipt.title': '上手完成',
+  'onboarding.receipt.body': '画像已存本机；图上 {symbol}。自选和策略可以随时让 agent 继续。',
+  'onboarding.receipt.bodyPlain': '画像已存本机；自选和策略可以随时让 agent 继续。',
+  'onboarding.receipt.continue': '继续完善',
+  'trading.strategies.emptyAction': '让引导带我跑第一个 paper 策略',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */
