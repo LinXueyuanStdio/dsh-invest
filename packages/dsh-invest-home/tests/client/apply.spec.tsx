@@ -3,15 +3,20 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { createElement, type ReactElement } from 'react';
 import { apply } from '../../src/client/index.tsx';
 import {
+  HOME_CARD_DETAILS_SLOT,
+  HOME_CARDS_SLOT,
+  HOME_DISCOVER_SLOT,
   HOME_NAV_ID,
   HOME_SLOT_OWNER_ID,
   HOME_TABS_SLOT,
   OVERLAY_SLOT,
 } from '../../src/client/constants.ts';
 import type { InvestHomeAccountProtocol } from '../../src/client/account.ts';
-import type { LocaleFace } from '../../src/client/types.ts';
+import type { InvestHomeService, LocaleFace } from '../../src/client/types.ts';
+import { mount } from './helpers/kit.ts';
 
 interface Registration {
   spec: Record<string, unknown>;
@@ -129,7 +134,7 @@ describe('席位与导航页', () => {
     expect(HOME_TABS_SLOT).toBe('dsh-invest-home.tabs');
   });
 
-  it('声明 tablist 席位:挂一个空条目,把子席位写进 children', () => {
+  it('声明首页的四个子席位:tablist、发现面、卡片、卡片详情', () => {
     const host = makeHost();
     apply(host.ctx as never);
     const owner = host.registrations.find((entry) => entry.spec['id'] === HOME_SLOT_OWNER_ID);
@@ -137,8 +142,74 @@ describe('席位与导航页', () => {
     expect(owner?.spec['name']).toBe(OVERLAY_SLOT);
     const children = owner?.spec['children'] as Record<string, { kind: string; scope: string }>;
     expect(children[HOME_TABS_SLOT]).toEqual({ kind: 'list', scope: 'root' });
+    expect(children[HOME_DISCOVER_SLOT]).toEqual({ kind: 'single', scope: 'root' });
+    expect(children[HOME_CARDS_SLOT]).toEqual({ kind: 'list', scope: 'root' });
+    expect(children[HOME_CARD_DETAILS_SLOT]).toEqual({ kind: 'list', scope: 'root' });
     // 条目本身什么都不画。
     expect((owner?.component as () => unknown)()).toBeNull();
+  });
+
+  it('注册内建发现 tab(-1/20)与默认发现面(1000,无 id),并提名默认 tab', () => {
+    const host = makeHost();
+    apply(host.ctx as never);
+    const tab = host.registrations.find(
+      (entry) => entry.spec['name'] === HOME_TABS_SLOT && entry.spec['id'] === 'discover',
+    );
+    expect(tab?.spec).toMatchObject({ order: 20, priority: -1 });
+    const surface = host.registrations.find((entry) => entry.spec['name'] === HOME_DISCOVER_SLOT);
+    expect(surface?.spec).toMatchObject({ priority: 1000 });
+    // 默认面靠「无 id」被外壳识别;下游替换面则必须带 id。
+    expect(surface?.spec['id']).toBeUndefined();
+
+    const registry = host.provided.get('investHome') as InvestHomeService;
+    expect(registry.defaultTab()).toBe('discover');
+  });
+
+  it('ctx.investHome 暴露发现面/布局/搜索能力,账号协议不变', () => {
+    const host = makeHost();
+    apply(host.ctx as never);
+    const registry = host.provided.get('investHome') as InvestHomeService;
+    expect(registry.features).toEqual(expect.arrayContaining([
+      'cards',
+      'cardDetails',
+      'surfaces',
+      'search',
+      'layout',
+    ]));
+    expect(typeof registry.subscribeLayout).toBe('function');
+    expect(typeof registry.saveLayout).toBe('function');
+    expect(typeof registry.registerSearch).toBe('function');
+    expect(typeof registry.registerAccount).toBe('function');
+    expect(typeof registry.setDefaultTab).toBe('function');
+
+    const dispose = registry.registerSearch({
+      id: 'demo',
+      label: () => 'demo',
+      search: async () => [],
+    });
+    expect(() => registry.registerSearch({
+      id: 'demo',
+      label: () => 'demo',
+      search: async () => [],
+    })).toThrow(/已经注册/);
+    dispose();
+    // 撤销之后同一个 id 可以重新注册(幂等 disposer 只撤自己那一项)。
+    registry.registerSearch({ id: 'demo', label: () => 'demo', search: async () => [] });
+  });
+
+  it('数据面缺席时内建发现 tab 只说「数据面不可用」', () => {
+    const host = makeHost();
+    apply(host.ctx as never);
+    const tab = host.registrations.find(
+      (entry) => entry.spec['name'] === HOME_TABS_SLOT && entry.spec['id'] === 'discover',
+    );
+    expect(tab).toBeDefined();
+    const mounted = mount(createElement(
+      tab?.component as (props: { active: boolean; search: string }) => ReactElement,
+      { active: true, search: '' },
+    ));
+    expect(mounted.text()).toContain('数据面不可用');
+    mounted.unmount();
   });
 
   it('把登录协议注册表放进 ctx.investHome', () => {
@@ -201,12 +272,16 @@ describe('席位与导航页', () => {
     expect(host.locales.some((one) => one.namespace === 'dsh-invest-home')).toBe(true);
   });
 
-  it('二次挂载守卫失败开放:持仓已存在时不再重复声明', () => {
+  it('二次挂载守卫失败开放:席位与内建条目都不会重复声明', () => {
     const host = makeHost();
     apply(host.ctx as never);
     // 模拟「上一次挂载的条目还在账本里」:同页重挂时不能再声明一次。
-    const before = host.registrations.filter((entry) => entry.spec['id'] === HOME_SLOT_OWNER_ID).length;
-    expect(before).toBe(1);
-    expect(host.registrations.some((entry) => entry.spec['name'] === HOME_TABS_SLOT)).toBe(false);
+    const owners = host.registrations.filter((entry) => entry.spec['id'] === HOME_SLOT_OWNER_ID);
+    expect(owners).toHaveLength(1);
+    const tabs = host.registrations.filter((entry) => entry.spec['name'] === HOME_TABS_SLOT);
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0]?.spec['id']).toBe('discover');
+    const surfaces = host.registrations.filter((entry) => entry.spec['name'] === HOME_DISCOVER_SLOT);
+    expect(surfaces).toHaveLength(1);
   });
 });

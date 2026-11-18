@@ -11,6 +11,8 @@
  */
 
 import type { InvestNavRegistry } from 'dsh-invest/client/service';
+import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../host/registry.ts';
+import type { InvestHomeRegistry as InvestHomeAccountRegistry } from './account.ts';
 
 export type {
   InvestNavEntry,
@@ -82,3 +84,39 @@ export interface ClientCtx {
   slots?: SlotsLike;
   locale?: LocaleFace;
 }
+
+/**
+ * 一个发现/搜索结果的来源(Task 17 的搜索浮层按 `order` 取第一个可用的)。
+ *
+ * 结果形状由 Task 17 定义:这里只声明协议,避免首页现在就长出一份结果模型。
+ */
+export interface InvestHomeSearchProvider {
+  /** 稳定 id(诊断用;重复注册会被拒绝)。 */
+  readonly id: string;
+  /** 小的先赢;平手保持注册顺序。 */
+  readonly order?: number;
+  /** 提供方名字(空态/诊断)。写成函数才会跟随语言。 */
+  label(): string;
+  /** 查询;必须响应 `AbortSignal`。 */
+  search(query: string, signal: AbortSignal): Promise<readonly unknown[]>;
+}
+
+/**
+ * `ctx.investHome` 的完整服务面。
+ *
+ * 账号协议保持不变(下游一直在用),新增的是发现面/布局/搜索这三件本轮才出现的
+ * 能力。`features` 只增不减:消费方用 `includes()` 探测,删一项等于让旧界面静默降级。
+ */
+export interface InvestHomeService extends InvestHomeAccountRegistry {
+  /** 能力清单:`cards` / `cardDetails` / `surfaces` / `search` / `layout`。 */
+  readonly features: readonly string[];
+  /** 订阅发现页布局(内部就是 `dsh-invest-home:layout` 控制 dataset)。 */
+  subscribeLayout(listener: () => void): () => void;
+  /** 保存布局:布局的唯一写路径(一次 `PUT`)。 */
+  saveLayout(patch: HomeLayoutPatch): Promise<HomeLayoutSnapshot>;
+  /** 注册搜索来源;返回幂等 disposer。 */
+  registerSearch(provider: InvestHomeSearchProvider): () => void;
+}
+
+/** `ctx.investHome` 的旧名字。下游一直从 service 入口拿它,能力只增不减。 */
+export type InvestHomeRegistry = InvestHomeService;

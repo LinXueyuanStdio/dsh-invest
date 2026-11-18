@@ -22,11 +22,22 @@ export type {
   InvestHomeAccountProtocol,
   InvestHomeAccountSnapshot,
   InvestHomeAccountStatus,
-  InvestHomeRegistry,
   InvestHomeUser,
 } from './account.ts';
 export type { InvestHomeTabProps } from './tab.ts';
 export type { HomeSurface, HomeTab } from './slots.ts';
+/*
+ * 发现面的契约:外壳/外框 props(下游替换面与卡片详情组件按它们对齐)与
+ * `ctx.investHome` 的完整服务面。仍然全部是 `export type` —— 本文件禁止值导出。
+ */
+export type { CardFrameProps } from './discover/card-frame.ts';
+export type { DiscoverShellProps, DiscoverSurfaceProps } from './discover/shell.tsx';
+export type { HomeLayoutController, HomeLayoutState } from './discover/use-layout.ts';
+export type {
+  InvestHomeRegistry,
+  InvestHomeSearchProvider,
+  InvestHomeService,
+} from './types.ts';
 
 /**
  * 发现页卡片与展示面的共享形状。

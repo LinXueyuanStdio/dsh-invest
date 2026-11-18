@@ -1,0 +1,131 @@
+/**
+ * 卡片外框:标题、状态点、拖拽把手与「整卡点击」。
+ *
+ * 卡片组件只画 body(见 `HomeCardProps`);外框负责所有交互与可达性,这样每张卡
+ * 打开详情的入口、状态点与键盘行为只有一份实现。
+ *
+ * 两个细节是刻意的:
+ *
+ *  · 标题是**按钮**(可打开时),不是标题里再塞按钮 —— 嵌套按钮在 HTML 里非法,
+ *    读屏器也会把它读成两个控件;不可打开时退回 `<h3>`。
+ *  · 整卡点击靠事件冒泡,但内部 `[data-card-interactive]`(标题按钮、把手、卡片
+ *    自己的行内按钮)一律不触发打开:否则点一下行内动作会同时打开详情。
+ *
+ * @module dsh-invest-home/client/discover/card-frame
+ */
+
+import {
+  createElement,
+  useId,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import type { HomeCardView } from '../../shared/cards.ts';
+
+/** 卡片外框 props。 */
+export interface CardFrameProps {
+  /** 布局视图(标题/可用性/跨度)。 */
+  readonly card: HomeCardView;
+  /** 这张卡有没有可打开的详情;为假时标题不是按钮,整卡点击也不响应。 */
+  readonly openable: boolean;
+  onOpen(): void;
+  /** 把手按下;拖拽实现由容器注入(Task 16)。 */
+  onDragStart?(event: ReactPointerEvent<HTMLElement>): void;
+  /** 卡片 body(经 createElement 的 children 参数传入,所以可选)。 */
+  readonly children?: ReactNode;
+  /** 标题语言;缺省中文(外框拿不到翻译函数,语言由容器给)。 */
+  readonly locale?: string;
+}
+
+/** 卡片标题:按语言取双语名,缺语言时用中文名/ id。 */
+function titleOf(card: HomeCardView, locale: string | undefined): string {
+  const zh = card.name?.zh ?? card.id;
+  const en = card.name?.en ?? zh;
+  return locale === 'en' ? en : zh;
+}
+
+/** 状态点的可读说明(视觉上是圆点,读屏器读这句)。 */
+function statusLabelOf(available: boolean, locale: string | undefined): string {
+  if (locale === 'en') return available ? 'Available' : 'Unavailable';
+  return available ? '可用' : '不可用';
+}
+
+/** 把手的可访问名字。 */
+function handleLabelOf(title: string, locale: string | undefined): string {
+  return locale === 'en' ? `Drag ${title}` : `拖动 ${title}`;
+}
+
+/**
+ * 卡片外框。
+ * @param props - 卡片视图、打开回调与 body。
+ * @returns 一张可点击、可拖动的卡片。
+ */
+export function CardFrame(props: CardFrameProps): ReactElement {
+  const { card, openable, onOpen, onDragStart, children, locale } = props;
+  const titleId = useId();
+  const title = titleOf(card, locale);
+  const available = card.available;
+
+  const onCardClick = (event: ReactMouseEvent<HTMLElement>): void => {
+    if (!openable) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest('[data-card-interactive]') !== null) return;
+    onOpen();
+  };
+
+  return createElement('article', {
+    className: 'dsh-invest-home-card',
+    role: 'group',
+    'aria-labelledby': titleId,
+    'data-card-id': card.id,
+    'data-available': available ? 'true' : 'false',
+    onClick: onCardClick,
+  },
+  createElement('header', { className: 'dsh-invest-home-card-head' },
+    openable
+      ? createElement('button', {
+        id: titleId,
+        type: 'button',
+        className: 'dsh-invest-home-card-title',
+        'data-card-interactive': 'true',
+        onClick: (event: ReactMouseEvent<HTMLButtonElement>) => {
+          event.stopPropagation();
+          onOpen();
+        },
+      }, title)
+      : createElement('h3', { id: titleId, className: 'dsh-invest-home-card-title' }, title),
+    createElement('span', {
+      className: 'dsh-invest-home-card-dot',
+      'data-status': available ? 'available' : 'unavailable',
+      role: 'img',
+      'aria-label': statusLabelOf(available, locale),
+      style: {
+        width: 6,
+        height: 6,
+        borderRadius: '50%',
+        display: 'inline-block',
+        flex: 'none',
+        background: available ? 'var(--home-down, #0ecb81)' : 'var(--home-muted, #8a8f98)',
+      },
+    }),
+    createElement('button', {
+      type: 'button',
+      className: 'dsh-invest-home-card-handle',
+      'data-card-interactive': 'true',
+      'aria-label': handleLabelOf(title, locale),
+      onPointerDown: onDragStart,
+      style: {
+        padding: 0,
+        border: 'none',
+        background: 'transparent',
+        color: 'var(--home-muted, #8a8f98)',
+        cursor: 'grab',
+        touchAction: 'none',
+        fontSize: 12,
+        lineHeight: 1,
+      },
+    }, '⠿')),
+  createElement('div', { className: 'dsh-invest-home-card-body' }, children));
+}
