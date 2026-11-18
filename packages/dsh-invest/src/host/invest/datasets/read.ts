@@ -93,6 +93,10 @@ export interface DatasetReaderStats {
   readonly inFlight: number;
   /** 负缓存条目数。 */
   readonly failures: number;
+  /** 累计：命中了新鲜的正缓存（没有打上游）。 */
+  readonly cacheHits: number;
+  /** 累计：没有可用的新鲜缓存，启动了一次上游读取（同 key 单飞只算一次）。 */
+  readonly cacheMisses: number;
 }
 
 /** 宿主 dataset reader。 */
@@ -153,6 +157,9 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
   const generations = new Map<string, number>();
   const controllers = new Set<AbortController>();
   let bytes = 0;
+  /** 诊断计数：命中/未命中各记一次，单飞合并的第二次调用算命中在飞的那次读取。 */
+  let cacheHits = 0;
+  let cacheMisses = 0;
   let disposed = false;
 
   const generationOf = (id: string): number => generations.get(id) ?? 0;
@@ -407,6 +414,7 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     if (ttl > 0) {
       const cached = entries.get(key);
       if (cached !== undefined && at < cached.freshUntil) {
+        cacheHits += 1;
         return { ok: true, data: cached.data, asOf: cached.asOf };
       }
     }
@@ -418,13 +426,18 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     }
 
     const pending = inFlight.get(key);
-    if (pending !== undefined) return pending;
+    if (pending !== undefined) {
+      // 同一份身份已经在读：这次等它的结果，不另开上游。
+      cacheHits += 1;
+      return pending;
+    }
 
     if (readOptions.signal?.aborted === true) {
       return failWith(provider, 'bad-request', `${provider.id}: 读取已取消`);
     }
 
     const generation = generationOf(provider.id);
+    cacheMisses += 1;
     const started = execute(provider, checked, readOptions, generation);
     inFlight.set(key, started);
     /*
@@ -447,6 +460,8 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
       bytes,
       inFlight: inFlight.size,
       failures: failures.size,
+      cacheHits,
+      cacheMisses,
     }),
     dispose() {
       disposed = true;

@@ -69,8 +69,6 @@ export interface HomeCardRegistration {
   /** 声明后,dataset 未注册时这张卡不可用(`dataset-missing`)。 */
   readonly dataset?: HomeCardDatasetRef;
   readonly target?: HomeCardTarget;
-  /** 能力清单的门(例如 `['datasets']`);不满足时由客户端渲染「当前版本不支持」。 */
-  readonly requires?: readonly string[];
 }
 
 /** 卡片不可用的原因。可用时该字段不出现。 */

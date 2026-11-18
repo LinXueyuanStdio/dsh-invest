@@ -300,6 +300,50 @@ describe('useCardData', () => {
     expect(mounted.text()).toContain('数据源不可用');
   });
 
+  it('keeps the last value but marks it stale when the connection drops, and clears it on a new frame', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: true,
+    }));
+    await advance(300);
+    const asOf = Date.now();
+    await flush(() => { data.emit('x:y', { data: { n: 1 }, asOf }); });
+    expect(mounted.text()).toBe(`ready:{"n":1}:${asOf}`);
+
+    // 断线:值还在,但不能再冒充「刚取到」。
+    await flush(() => { data.emitStatus('x:y', 'retrying'); });
+    expect(mounted.text()).toBe(`ready:{"n":1}:${asOf}:stale`);
+    expect(mounted.query('[data-status="ready"]')).not.toBeNull();
+
+    // 重连后的新帧把标记清掉。
+    await flush(() => { data.emit('x:y', { data: { n: 2 }, asOf: Date.now() }); });
+    expect(mounted.text()).not.toContain(':stale');
+  });
+
+  it('marks a ready value stale once asOf is older than 15s, without waiting for a status frame', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: true,
+    }));
+    await advance(300);
+    const asOf = Date.now();
+    await flush(() => { data.emit('x:y', { data: { n: 1 }, asOf }); });
+    expect(mounted.text()).not.toContain(':stale');
+
+    // 阈值是 3× 数据地板(spec §9.1):14.999s 仍算新,15s 起算旧。
+    await advance(14_999);
+    expect(mounted.text()).not.toContain(':stale');
+    await advance(1);
+    expect(mounted.text()).toBe(`ready:{"n":1}:${asOf}:stale`);
+    expect(mounted.query('[data-status="ready"]')).not.toBeNull();
+  });
+
   it('releases the subscription on unmount', async () => {
     vi.useFakeTimers();
     const data = makeData();

@@ -2,7 +2,7 @@
  * dataset store：N 张卡共用一条 WS 订阅的浏览器侧账本。
  *
  * 这些用例钉住的是**合并身份与生命周期**：同 key 只开一条订阅、最后一个 listener
- * 离开后的宽限、宽限内的复用、页面隐藏时的暂停/恢复、断线保留旧值、refresh 的转发，
+ * 离开后的宽限、宽限内的复用、断线保留旧值、refresh 的转发、listener 之间的隔离，
  * 以及「store 没有读路径」这条结构约束。替身 stream 让每次订阅/停止/刷新都能数出来，
  * 所以断言的是调用账，不是日志。
  *
@@ -194,37 +194,6 @@ describe('dataset store', () => {
     store.dispose();
   });
 
-  it('页面隐藏时停掉所有句柄并保留需求，恢复时重订', () => {
-    const stream = fakeStream();
-    const store = createDatasetStore({ stream });
-
-    const off = store.subscribe('x:y', {}, () => {});
-    store.setPageVisible(false);
-    expect(stream.handles[0]!.stop).toHaveBeenCalledTimes(1);
-
-    store.setPageVisible(true);
-    expect(stream.subscribeDataset).toHaveBeenCalledTimes(2);
-    expect(stream.handles[1]!.stop).not.toHaveBeenCalled();
-
-    off();
-    store.dispose();
-  });
-
-  it('隐藏期间的新订阅只登记需求，不开句柄', () => {
-    const stream = fakeStream();
-    const store = createDatasetStore({ stream });
-
-    store.setPageVisible(false);
-    const off = store.subscribe('x:y', {}, () => {});
-    expect(stream.subscribeDataset).not.toHaveBeenCalled();
-
-    store.setPageVisible(true);
-    expect(stream.subscribeDataset).toHaveBeenCalledTimes(1);
-
-    off();
-    store.dispose();
-  });
-
   it('refresh 只转给活跃句柄，且按完整 key 匹配', async () => {
     vi.useFakeTimers();
     const stream = fakeStream();
@@ -268,11 +237,6 @@ describe('dataset store', () => {
     expect(store.status()).toBe('down');
     expect(statuses).toEqual(['retrying', 'live']);
 
-    // 隐藏再恢复会换一条句柄，监听者跟着挂到新的那条上。
-    store.setPageVisible(false);
-    store.setPageVisible(true);
-    expect(statuses).toEqual(['retrying', 'live', 'retrying']);
-
     store.dispose();
   });
 
@@ -313,6 +277,25 @@ describe('dataset store', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(store.peek('c:c', {})).toBeUndefined();
 
+    store.dispose();
+  });
+
+  it('一个 listener 抛错不会让同 key 的其它 listener 丢帧', () => {
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+
+    const seen: DatasetEvent[] = [];
+    const offA = store.subscribe('x:y', {}, () => { throw new Error('这张卡坏了'); });
+    const offB = store.subscribe('x:y', {}, (event) => seen.push(event));
+    expect(stream.subscribeDataset).toHaveBeenCalledTimes(1);
+
+    expect(() => { stream.emit(0, eventOf(1)); }).not.toThrow();
+    expect(seen).toEqual([eventOf(1)]);
+    // 旧值照记：抛错的是渲染回调，不是这一帧。
+    expect(store.peek('x:y', {})).toMatchObject({ asOf: 1 });
+
+    offA();
+    offB();
     store.dispose();
   });
 

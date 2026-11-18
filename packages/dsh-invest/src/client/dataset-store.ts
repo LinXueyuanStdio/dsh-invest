@@ -1,16 +1,18 @@
 /**
- * 浏览器侧的 dataset 订阅账本：refcount / 宽限 / 可见性 / 旧值。
+ * 浏览器侧的 dataset 订阅账本：refcount / 宽限 / 旧值。
  *
  * data-stream 只认「一条 WS 上的一条订阅」，而同一个 dataset 参数会被多张卡片同时
  * 需要（同一张热榜卡可能出现两次），布局切换时还会「先卸后装」。如果每张卡各订阅
  * 一次，宿主侧的上游请求会随卡片数翻倍；如果卸载即退订，布局重排的瞬间就会把还在
- * 用的订阅打断。所以这里做三件事：
+ * 用的订阅打断。所以这里做两件事：
  *  1. **按身份合并**：`dataset + '\0' + canonicalParams(params)` 相同的订阅共用一条
  *     宿主订阅，N 个 listener 挂在同一份帧上。
  *  2. **最后一个 listener 离开后宽限 graceMs**：布局切换、卡片短暂卸载不触发退订；
  *     宽限内回来直接复用原句柄。
- *  3. **页面隐藏即暂停**：后台标签页不该继续占用上游请求；`setPageVisible(true)` 时
- *     只重建仍有 listener 的 key。
+ *
+ * **页面可见性是消费方的责任**（`use-card-data` 在 `document.visibilityState` 变化时
+ * 释放自己的需求）：store 自己没有「暂停整个页面」的开关 —— 那个开关从来没有生产
+ * 调用方，留着只会让读代码的人以为后台标签页由这里停。
  *
  * **这里没有读路径，也没有定时器轮询。** 构造选项只给一条推送面，没有 fetch/read
  * 端口；store 能拿到的数据只有 WS 帧与它自己保留的旧值。断线时卡片显示的是
@@ -79,8 +81,6 @@ export interface DatasetStore {
   peek(dataset: string, params: unknown): DatasetEvent | undefined;
   /** 页面/market 连接状态；dataset 订阅自己的状态在 `subscribe` 的 `onStatus` 上。 */
   status(): StreamStatus;
-  /** 页面可见性；隐藏时停掉所有句柄但保留需求。 */
-  setPageVisible(visible: boolean): void;
   /** 清定时器、停句柄、丢监听；之后不再订阅，幂等。 */
   dispose(): void;
 }
@@ -139,7 +139,6 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   const now = options.now ?? (() => Date.now());
 
   const entries = new Map<string, Entry>();
-  let pageVisible = true;
   let disposed = false;
 
   /** 停宽限计时器（幂等）。 */
@@ -165,8 +164,8 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   /**
    * 摘掉状态转发再停句柄。
    *
-   * 宽限与页面隐藏都只是「暂时不要」，不是数据源故障；如果让 `stop()` 的终态
-   * `down` 透给卡片，用户切个标签页就会看到一次假故障。
+   * 宽限只是「暂时不要」，不是数据源故障；如果让 `stop()` 的终态 `down` 透给
+   * 卡片，用户切个标签页就会看到一次假故障。
    */
   const stopHandle = (entry: Entry): void => {
     for (const consumer of entry.consumers) {
@@ -222,7 +221,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
    * 帧先记进 `last` 再分发：某个 listener 抛错不该让「这一 key 的旧值」停在上一帧。
    */
   const openHandle = (key: string, entry: Entry): void => {
-    if (disposed || !pageVisible || entry.handle !== undefined || entry.consumers.size === 0) return;
+    if (disposed || entry.handle !== undefined || entry.consumers.size === 0) return;
     const handle = stream.subscribeDataset(
       entry.dataset,
       entry.params,
@@ -231,13 +230,25 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         for (const consumer of [...entry.consumers]) {
           // 某个 listener 在回调里 dispose 了 store：剩下的不该再收到这一帧。
           if (disposed) break;
-          consumer.onData(event);
+          /*
+           * 逐 listener 隔离：一张卡渲染时抛错不该让同一 key 的其它卡丢掉这一帧
+           * （与 `registry` 的 notify 同一条纪律）。
+           */
+          try {
+            consumer.onData(event);
+          } catch {
+            /* 该 listener 自己的问题，store 没有可报的上下文 */
+          }
         }
       },
       (error: DataError) => {
         for (const consumer of [...entry.consumers]) {
           if (disposed) break;
-          consumer.onError?.(error);
+          try {
+            consumer.onError?.(error);
+          } catch {
+            /* 同上：一个 listener 抛错不影响其它 listener 收到失败 */
+          }
         }
       },
     );
@@ -250,13 +261,12 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   /**
    * 一个 listener 离开后的收尾。
    *
-   * 还有别的 listener 就不排计时器；最后一个离开才等宽限。隐藏时句柄已经停了，
-   * 没有可等的东西，直接按旧值决定条目去留。
+   * 还有别的 listener 就不排计时器；最后一个离开才等宽限。
    */
   const release = (key: string, entry: Entry): void => {
     cancelRelease(entry);
     if (entry.consumers.size > 0) return;
-    if (!pageVisible || entry.handle === undefined) {
+    if (entry.handle === undefined) {
       if (idle(entry) && expired(entry)) entries.delete(key);
       return;
     }
@@ -327,22 +337,6 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
 
     status() {
       return stream.status;
-    },
-
-    setPageVisible(visible) {
-      if (disposed || visible === pageVisible) return;
-      pageVisible = visible;
-      if (!visible) {
-        // 保留 listeners（需求）与 last（旧值），只把连接让出去。
-        for (const entry of entries.values()) {
-          cancelRelease(entry);
-          stopHandle(entry);
-        }
-        return;
-      }
-      for (const [key, entry] of entries) {
-        if (entry.consumers.size > 0) openHandle(key, entry);
-      }
     },
 
     dispose() {

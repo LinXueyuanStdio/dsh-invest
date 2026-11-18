@@ -210,6 +210,11 @@ export function SearchOverlay(props: SearchOverlayProps): ReactElement | null {
   }, [onClose, phase]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    /*
+     * 输入法组合中的按键属于候选词,不是浮层的快捷键:中文输入按 Enter 选词时
+     * 顺手打开第一条结果是最容易踩的一次误操作。
+     */
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (event.key === 'Escape') {
       // 宿主的 Modal 也在 document 上监听 Esc;不拦住会 close 两次。
       event.preventDefault();

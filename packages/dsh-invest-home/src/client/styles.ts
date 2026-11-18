@@ -386,6 +386,19 @@ export const HOME_CSS = `
   overflow-wrap: anywhere;
 }
 
+/*
+ * 布局控制面还没到时的状态条:卡片仍然按 seed 默认布局画出来(fail open),
+ * 这一行只负责说明「这是默认布局」。
+ */
+.dsh-invest-home-discover-notice {
+  margin: 2px 0 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--home-hover);
+  color: var(--home-text-soft);
+  font-size: 12px;
+}
+
 .dsh-invest-home-discover-empty {
   margin: 4px 0 12px;
   padding: 22px 16px;

@@ -12,6 +12,7 @@ import type { InstrumentDetailFace, InstrumentDetailInstance } from '../../src/c
 function fakeApi(): DetailApi {
   return {
     news: vi.fn(async () => new Promise<never>(() => {})),
+    announcements: vi.fn(async () => new Promise<never>(() => {})),
     profile: vi.fn(async () => new Promise<never>(() => {})),
     depth: vi.fn(async () => new Promise<never>(() => {})),
   };
@@ -234,6 +235,7 @@ function makeApi(overrides: Partial<DetailApi> = {}): DetailApi {
   const never = () => new Promise<never>(() => {});
   return {
     news: vi.fn(never) as never,
+    announcements: vi.fn(never) as never,
     profile: vi.fn(never) as never,
     depth: vi.fn(never) as never,
     ...overrides,

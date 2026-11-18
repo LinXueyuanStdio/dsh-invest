@@ -224,6 +224,60 @@ describe('DiscoverShell:发现面选择', () => {
     errorSpy.mockRestore();
   });
 
+  it('fails open to the seed default layout while the layout dataset has no snapshot', async () => {
+    // 控制数据集还没到 / 被代理拦掉:不能只剩一个「默认卡片容器」死胡同。
+    const data = fakeDataApi();
+    const received: DiscoverSurfaceProps[] = [];
+    const Card = () => null;
+    function DefaultSurface(props: DiscoverSurfaceProps): ReactElement {
+      received.push(props);
+      return createElement('div', null, 'default body');
+    }
+    mounted = mount(createElement(DiscoverShell, baseProps(data.api, makeSlots({
+      [HOME_DISCOVER_SLOT]: [{ options: { priority: 1000 }, component: DefaultSurface }],
+      [HOME_CARDS_SLOT]: [{ options: { id: 'eastmoney:hot-stocks', priority: 0 }, component: Card }],
+    }))));
+
+    // 首帧之前:默认面照画,状态条说「先显示默认布局」。
+    expect(mounted.text()).toContain('default body');
+    expect(mounted.text()).toContain('先显示默认布局');
+    expect(mounted.text()).not.toContain('默认卡片容器');
+    const props = received.at(-1);
+    expect(props?.config).toBeUndefined();
+    expect(props?.components?.get('eastmoney:hot-stocks')).toBe(Card);
+    // 只读:没有写入口,弹窗/拖拽都不会把默认布局写回宿主。
+    expect(props?.onSaveLayout).toBeUndefined();
+    expect(props?.onResetLayout).toBeUndefined();
+
+    // 明确不可用(订阅失败):仍然是默认布局,但状态条换成「不可用」。
+    await flush(() => { data.emitError({ code: 'upstream-error', message: '没了' }); });
+    expect(mounted.text()).toContain('默认布局');
+    expect(mounted.text()).toContain('布局同步不可用');
+    expect(mounted.text()).not.toContain('默认卡片容器');
+    expect(received.at(-1)?.config).toBeUndefined();
+  });
+
+  it('does not flash「布局不可用」before the page socket is live', () => {
+    const data = fakeDataApi();
+    // 冷启动:store 的连接状态还不是 live,但订阅没有报错。
+    (data.api as unknown as { status: unknown }).status = () => 'retrying';
+    mounted = mount(createElement(DiscoverShell, baseProps(data.api, makeSlots({
+      [HOME_DISCOVER_SLOT]: [{ options: { priority: 1000 }, component: () => createElement('div', null, 'default body') }],
+    }))));
+
+    expect(mounted.text()).toContain('正在同步布局');
+    expect(mounted.text()).not.toContain('布局同步不可用');
+  });
+
+  it('still shows the placeholder when the layout is unavailable and no default surface exists', async () => {
+    const data = fakeDataApi();
+    mounted = mount(createElement(DiscoverShell, baseProps(data.api, makeSlots())));
+
+    await flush(() => { data.emitError({ code: 'upstream-error', message: '没了' }); });
+    expect(mounted.text()).toContain('默认卡片容器');
+    expect(mounted.text()).toContain('布局同步不可用');
+  });
+
   it('hands the layout snapshot and the card component ledger to the default surface', async () => {
     const data = fakeDataApi();
     const received: DiscoverSurfaceProps[] = [];

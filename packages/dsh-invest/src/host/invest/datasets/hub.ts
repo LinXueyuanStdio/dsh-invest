@@ -104,8 +104,12 @@ export interface DatasetHubStats {
    * 出现在账上，上限就管不住「关掉又打开」刷出来的 topic。
    */
   readonly retained: number;
+  /** 当前在跑的 poll source 数（push/control 不算）。 */
+  readonly pollers: number;
   /** pool 级累计：被最新的值合并掉的帧数。 */
   readonly coalesced: number;
+  /** hub 累计：因为还没到地板而被留在待发位上的帧数。 */
+  readonly floorHolds: number;
   /** pool 级累计：sink 抛错/溢出丢弃的帧数。 */
   readonly dropped: number;
 }
@@ -247,6 +251,8 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
   /** key → 记得的 topic。活 source 与“只剩 last”的 key 都在这里，`maxTopics` 数它。 */
   const known = new Map<string, KnownKey>();
   let pollers = 0;
+  /** 数据源帧因为地板窗口未到而被推迟的次数（control 不走地板）。 */
+  let floorHolds = 0;
   let disposed = false;
 
   /** 忘掉一个 key（同时取消它的 last 到期清理）。 */
@@ -341,6 +347,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       flushPending(source);
       return;
     }
+    floorHolds += 1;
     source.cancelDeferred ??= options.schedule(() => flushPending(source), wait);
   };
 
@@ -787,7 +794,9 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         sinks: topics.reduce((sum, one) => sum + one.sinks, 0),
         upstreams: [...sources.values()].filter((source) => !source.closed).length,
         retained: known.size,
+        pollers,
         coalesced: counters.coalesced,
+        floorHolds,
         dropped: counters.dropped,
       };
     },

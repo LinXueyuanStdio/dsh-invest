@@ -38,6 +38,7 @@ describe('下游详情插件夹具', () => {
     const api: DetailApi = {
       depth: vi.fn(async () => ok(depth())),
       news: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no', retryable: false })),
+      announcements: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no', retryable: false })),
       profile: vi.fn(async () => ({ ok: false as const, code: 'not-covered' as const, message: 'no', retryable: false })),
     };
     const templates = createTemplateRegistry({ warn: () => { /* 静音 */ }, features: [] });

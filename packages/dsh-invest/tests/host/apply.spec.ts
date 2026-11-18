@@ -470,9 +470,10 @@ describe('invest 注册面', () => {
     expect(JSON.parse(one.body)).toMatchObject({ ok: true, data: { rows: [] } });
 
     const health = JSON.parse((await callRoute(fake.routes, '/health')).body) as {
-      datasets?: { count: number; control: number };
+      datasets?: { providers: number; control: number; cacheMisses: number };
     };
-    expect(health.datasets).toMatchObject({ count: 1, control: 1 });
+    // spec §8.9 的扁平形状:providers 是注册数,reader 的命中计数与 hub 的账本平铺。
+    expect(health.datasets).toMatchObject({ providers: 1, control: 1, cacheMisses: expect.any(Number) });
     fake.disposeAll();
   });
 

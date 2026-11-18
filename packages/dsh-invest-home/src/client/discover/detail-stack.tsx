@@ -111,12 +111,14 @@ export function DetailStack(props: DetailStackProps): ReactElement | null {
   const escEnabled = active !== false;
 
   // Esc 只关栈顶:详情卸载时监听一起拆掉,不会在关掉之后还吞掉宿主的 Escape。
-  // 已经被别人处理过的事件(defaultPrevented,例如宿主 Modal)不再接。
+  // 已经被别人处理过的事件(defaultPrevented,例如宿主 Modal)不再接;宿主还开着
+  // 模态层(搜索/自定义首页)时,Escape 归那一层 —— 否则一次 Esc 会同时关掉两层。
   useEffect(() => {
     if (!escEnabled) return undefined;
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented) return;
       if (event.key !== 'Escape' && event.key !== 'Esc') return;
+      if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]') !== null) return;
       close();
     };
     document.addEventListener('keydown', onKeyDown);

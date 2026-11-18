@@ -13,6 +13,9 @@
  *    下一帧到达时自己恢复。`retry` 走 `data.refresh`(同一条订阅,不新开)。
  * 4. **错误只报一次。** store 的 `onError` 与 `onStatus('down')` 走同一个出口;
  *    `down` 只在还没有数据时生效,不把已经画出来的数据抹掉。
+ * 5. **旧数据要自己说出来。** 订阅 `retrying`/`down` 之后画面保留,但同时标
+ *    `stale`;没有任何状态帧时,`asOf` 超过 {@link STALE_AFTER_MS} 也由本地定时器
+ *    翻成 `stale`。别把「断线前最后一帧」冒充成刚取到的行情(spec §8.7/§9.2)。
  *
  * 这里不轮询、不自己缓存、不读 HTTP —— 数据只有推送。
  *
@@ -28,6 +31,9 @@ export const SUBSCRIBE_DEBOUNCE_MS = 300;
 
 /** 第一帧的等待上限;超时只把状态标成 error,订阅继续。 */
 export const FRAME_TIMEOUT_MS = 10_000;
+
+/** `asOf` 超过 3× 数据地板的旧值标记 `stale`(spec §9.1);与宿主轮询节奏同量级。 */
+export const STALE_AFTER_MS = 15_000;
 
 /** 一屏预取的观察边距(向下的一个视口高度)。 */
 export const PREFETCH_ROOT_MARGIN = '0px 0px 100% 0px';
@@ -225,6 +231,26 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
     return () => { document.removeEventListener('visibilitychange', onChange); };
   }, []);
 
+  /*
+   * 没有新帧时,用 `asOf` 自己把值标旧:一帧数据超过 STALE_AFTER_MS 就不再是
+   * 「刚取到的」。只挂一个定时器(不是轮询),新帧/换卡/卸载都会重挂或清掉。
+   * 上限 2^31-1 是 setTimeout 的容量;超过它浏览器会把延迟当成 0。
+   */
+  useEffect(() => {
+    if (state.status !== 'ready' || state.stale === true) return undefined;
+    const wait = Math.min(2_147_483_647, Math.max(0, state.asOf + STALE_AFTER_MS - Date.now()));
+    const timer = setTimeout(() => {
+      const current = stateRef.current;
+      if (current.status !== 'ready' || current.stale === true) return;
+      // 期间可能已经有新帧把 asOf 推后;以最新值再判一次。
+      if (Date.now() - current.asOf < STALE_AFTER_MS) return;
+      const next: HomeCardData = { ...current, stale: true };
+      stateRef.current = next;
+      setState(next);
+    }, wait);
+    return () => { clearTimeout(timer); };
+  }, [state]);
+
   useEffect(() => {
     if (!observeTarget(targetRef)) {
       setVisible(true);
@@ -305,8 +331,20 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
           },
           (status: DatasetStatus) => {
             // 只有「还没拿到任何帧」时才把 down 说成错误;已有数据时保留画面。
-            if (status === 'down' && stateRef.current.status === 'loading') {
+            const current = stateRef.current;
+            if (status === 'down' && current.status === 'loading') {
               fail('upstream-down', messageFor('upstream-down', localeRef.current));
+              return;
+            }
+            /*
+             * 断线/上游重试:画面不抹,但这份值立刻变成「旧」。宿主用 `last` 重放
+             * 同一帧时不会带 stale,所以只靠帧字段会把它冒充成新数据。
+             */
+            if ((status === 'retrying' || status === 'down')
+              && current.status === 'ready' && current.stale !== true) {
+              const next: HomeCardData = { ...current, stale: true };
+              stateRef.current = next;
+              setState(next);
             }
           },
         );
