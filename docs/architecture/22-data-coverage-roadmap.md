@@ -159,7 +159,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 |---|---|---|---|
 | **P0** | *不加包* | 东财 +若干 `dataset`；腾讯 +2 | 东财 clist/push2ex 都是 GET JSON；**串行 1 请求/秒要自己做**（`EgressPort` 只管单次出站） |
 | **P1** | `provider-cninfo`（✅ 公告已落） | **`announcements` section**（不是 `news`：同 section 多 provider 是回退链） | 巨潮 POST form；orgId 表缓存一次；PDF 只给链接 |
-| **P1** | `provider-ths`（✅ 热榜已落） | `dataset` 人气热榜 + 题材归因（UTF-8 JSON）；一致预期仍卡在 GBK 页面 | 见 C 档 2：要接 GBK 源得先给端口加编码参数 |
+| **P1** | `provider-ths`（✅ 热榜 + 北向已落） | `dataset` 人气热榜（题材归因）+ 北向分钟（深股通上游只回很短一段，载荷带 `partial`）；一致预期仍卡在 GBK 页面 | 见 C 档 2：要接 GBK 源得先给端口加编码参数 |
 | **P1** | `provider-sina-option` | catalog(合约) + history(合约 K 线) + `contract` | **唯一能用现有身份模型直接开的新品种** |
 | **P2** | `provider-cffex` / `shfe` | `dataset`(日行情/持仓排名) + 单合约 history | 主力连续卡在 D 档 |
 | **P2** | `provider-chinabond` / `stats` | `dataset`(曲线/PMI) | 社融 xls 卡在 C 档 1；PMI 是 HTML 文本可做 |
@@ -235,7 +235,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | 批次 | 内容 | 为什么排这里 |
 |---|---|---|
 | **1**（2026-11-18 **已完成**） | ① §7.1 修 920；② 东财 `dataset`（hot-stocks/hot-sectors/limit-up；`capital-flow` 仍缺）；③ §7.4 接通 `adjust` 管道 | 全部零契约改动、零新包；datasets 直接决定「发现页」有没有数据 |
-| **2**（进行中） | ✅ `provider-cninfo`（公告 → `announcements`；互动问答 → `profile` 合并）；✅ §7.3 日历生成脚本（2027 待官方公布后跑一次）；✅ `provider-ths` 热榜 dataset（一致预期仍卡 GBK）；◻ §7.5 东财湖 | 每项都能独立发布；先后按「对现有界面的增益」 |
+| **2**（进行中） | ✅ `provider-cninfo`（公告 → `announcements`；互动问答 → `profile` 合并）；✅ §7.3 日历生成脚本（2027 待官方公布后跑一次）；✅ `provider-ths` 热榜 + 北向 dataset（一致预期仍卡 GBK）；◻ §7.5 东财湖 | 每项都能独立发布；先后按「对现有界面的增益」 |
 | **3** | `provider-sina-option` → 期货 → 利率/宏观；同时评估 D 档 | 第一个新品种需要 `option` 身份的验收；D 档要看第 3 步的真实需求 |
 
 **批次 1 的 4 个 dataset 都遵循同一条**:一次 GET、串行限流 ≥1s、`read()` 返回

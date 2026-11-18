@@ -62,9 +62,6 @@ packages/dsh-invest-pine/       引擎子插件(AGPL,独立版本节奏)
 packages/dsh-invest-watchlist/  自选视图子插件
 packages/dsh-invest-home/       首页子插件(头像/搜索/消息 + 可注入 tablist)
 packages/dsh-invest-asset/      资产页子插件(账户/策略持仓、敞口与盈亏)
-packages/dsh-invest-cli/        命令行(bin 只有 `dsh-invest`;对核心只有类型依赖):
-                                连上运行中的宿主或自起一个,把动作注册表投影成命令。
-                                `bin/` 是构建产物、不进版本库,发布时要先 build
 integrations/              ★ 应用插件:外部数据源 / 交易所接入,只依赖核心的服务面
   ├─ dsh-invest-provider-binance/          Binance 行情 / 执行器 / 交易所适配器 / 湖驱动 / 图表 provider
   ├─ dsh-invest-provider-ccxt/             CCXT 全部交易所(curated 6 个 + 运行时发现 98 个长尾;venue id 一律 `ccxt.<上游 id>`,如 `ccxt.polymarket`)
@@ -76,16 +73,19 @@ integrations/              ★ 应用插件:外部数据源 / 交易所接入,�
   ├─ dsh-invest-provider-longbridge/       长桥(行情 + 交易执行器)
   ├─ dsh-invest-provider-fmp/              FMP 美股 EOD(需 API Key;目录两级降级;周/月由日线聚合)
   ├─ dsh-invest-provider-cninfo/           巨潮资讯公告(详情面板的 announcements section)
-  ├─ dsh-invest-provider-ths/              同花顺人气热榜(dataset `ths:hot-list`)
+  ├─ dsh-invest-provider-ths/              同花顺人气热榜 + 北向资金(dataset `ths:hot-list` / `ths:northbound`)
   ├─ dsh-invest-provider-coindesk/         CoinDesk 通用加密资讯(RSS)
   ├─ dsh-invest-provider-theblock/         The Block 加密资讯(RSS)
   ├─ dsh-invest-provider-coingecko/        CoinGecko 币种资料(公共 API)
   └─ dsh-invest-provider-viben/            Viben 社区接入(首页关注/发现/推荐/热榜;默认连线上部署,匿名可读)
-apps/                      ★ 组合包:把内核与若干组件装成一个开箱即用的东西
-  └─ dsh-invest-workbench/ 开箱装:内核 + 首页 + 自选 + 资产 + Pine 指标引擎 + 十五个 provider。
-                           **没有运行期代码**,
-                           全部内容是 cordis.patch.yml 与 dependencies;
-                           改法(行 ↔ 依赖双向一致、发布顺序)见该包 README
+apps/                      ★ 应用:开箱即用的组合包与命令行
+  ├─ dsh-invest-workbench/ 开箱装:内核 + 首页 + 自选 + 资产 + Pine 指标引擎 + 十五个 provider。
+  │                        **没有运行期代码**,
+  │                        全部内容是 cordis.patch.yml 与 dependencies;
+  │                        改法(行 ↔ 依赖双向一致、发布顺序)见该包 README
+  └─ dsh-invest-cli/       命令行(bin 只有 `dsh-invest`;对核心只有类型依赖):
+                           连上运行中的宿主或自起一个,把动作注册表投影成命令。
+                           `bin/` 是构建产物、不进版本库,发布时要先 build
 references/                8 个参照项目的 symlink(只读)
 ```
 
