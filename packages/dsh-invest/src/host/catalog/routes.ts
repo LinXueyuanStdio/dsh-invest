@@ -49,8 +49,8 @@ export const CATALOG_WARM_MAX_VENUES = 128;
 /** 一次搜索最多接受的 venue 过滤项(资产类别 tab 的源子集)。 */
 export const CATALOG_SEARCH_VENUES_MAX = 128;
 
-/** venue id 的形状;与核心 `venueId` 一致(小写、最多 32 字符)。 */
-const VENUE_ID = /^[a-z][a-z0-9_-]{0,31}$/;
+/** venue id 的形状;与核心 `venueId` 一致(小写、允许 `.` 命名空间、最多 32 字符)。 */
+const VENUE_ID = /^[a-z][a-z0-9_.-]{0,31}$/;
 
 /** 写一个 JSON 响应。 */
 function sendJson(res: CatalogResponseLike, status: number, body: unknown): void {

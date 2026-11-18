@@ -20,8 +20,14 @@
 
 import type { Resolution } from '../market/time.ts';
 
-/** venue id 的形状：小写字母开头，只含小写字母、数字、`_`、`-`，最多 32 字符。 */
-const VENUE_ID = /^[a-z][a-z0-9_-]{0,31}$/;
+/**
+ * venue id 的形状：小写字母开头，只含小写字母、数字、`_`、`-`、`.`，最多 32 字符。
+ *
+ * `.` 是**聚合器的命名空间分隔符**（`ccxt.coinbase`）：`VENUE:TICKER` 里的冒号
+ * 已经被符号本身用掉（ccxt 的永续 ticker 是 `SP500/USD:PUSD`），所以 venue id 里
+ * 不能再放冒号。
+ */
+const VENUE_ID = /^[a-z][a-z0-9_.-]{0,31}$/;
 
 /** 需要合约条款的家族。 */
 const CONTRACT_FAMILIES: ReadonlySet<string> = new Set(['perp', 'future', 'option']);
@@ -34,9 +40,16 @@ const CONTRACT_FAMILIES: ReadonlySet<string> = new Set(['perp', 'future', 'optio
  */
 export type VenueId = string;
 
-/** 交易机制（family）。它只是身份的一轴；永续的线性/反向在 {@link ContractSpec} 里。 */
+/**
+ * 交易机制（family）。它只是身份的一轴；永续的线性/反向在 {@link ContractSpec} 里。
+ *
+ * `prediction` 是**事件合约**：一个市场有 N 个 outcome，每个 outcome 的价格是 0–1
+ * 的概率，结算时归 1 或归 0。它不是现货，也不带合约条款（没有到期行权价、没有
+ * 保证金），所以放在非合约家族里；outcome 的身份写在 ticker 里由 provider 定义。
+ * 把它写成 `spot` 会让身份撒谎：自选/筛选/图表市场身份都会把概率当币价处理。
+ */
 export const MARKET_FAMILIES = [
-  'spot', 'margin', 'perp', 'future', 'option', 'stock', 'etf', 'fund', 'fx',
+  'spot', 'margin', 'perp', 'future', 'option', 'stock', 'etf', 'fund', 'fx', 'prediction',
 ] as const;
 
 /** 交易机制。 */
@@ -234,7 +247,7 @@ export function marketOfKey(key: string): { readonly family: MarketFamily; reado
 
 /** 没有合约条款的家族；其余家族必须能从键里读回合约。 */
 const NON_CONTRACT_FAMILIES: ReadonlySet<string> = new Set([
-  'spot', 'margin', 'stock', 'etf', 'fund', 'fx',
+  'spot', 'margin', 'stock', 'etf', 'fund', 'fx', 'prediction',
 ]);
 
 /** 合约的 `margin` 轴只认这两个值。 */
