@@ -26,7 +26,7 @@ A 股侧的真实能力约等于「K 线 + 五档 + F10 + 个股新闻」，其�
 | 包 | 市场 / 品种 | 已声明的面 | 备注 |
 |---|---|---|---|
 | `tencent-finance` | A 股 / 指数 / 带前缀的 ETF | catalog·history·lake·detail(depth) | 日周月 + 1~60m；`adjust` 只声明 `qfq` |
-| `eastmoney` | 场内 ETF（5/15/16/18 段） | catalog·history·detail(news+profile+depth) | profile 已是 15 个可选段 F10 |
+| `eastmoney.sh` / `.sz` / `.bj` | 沪/深/北三个市场（ETF+股票+债券） | catalog·history·detail(news+profile+depth) | 一个市场一个 venue；detail 只挂一次 |
 | `sse` / `szse` | 沪深 ETF | catalog·history | 只有日线，周/月本地聚合，`adjust: none` |
 | `fmp` | 美股 EOD | catalog·history·detail·lake | 需 API Key |
 | `longbridge` | 港股 / 美股 | 行情 + 执行 | — |

@@ -26,7 +26,7 @@ import type { VenueSymbol } from '../feed/index.ts';
  * 2:空查询改成按 base 的全局分页,且目录行的 name 来自 provider 目录切面
  *    (湖只有代码)。旧库重建一次,已装的用户才不用等 24 小时 TTL 才看到名字。
  */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 /** 一次搜索的行数上限(路由还会再夹一次)。 */
 export const CATALOG_SEARCH_LIMIT_MAX = 2_000;
