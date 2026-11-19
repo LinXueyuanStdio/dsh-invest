@@ -27,6 +27,7 @@ import type { InstrumentId } from '../../shared/market/ids.ts';
 import type { InstrumentDetailFace } from '../instrument/types.ts';
 import { cascadeGeometry } from './geometry.ts';
 import { createInvestNav } from './nav.ts';
+import { createPages, type InvestPagesApi } from './pages.ts';
 import { createOnboardingRequest, type OnboardingRequest } from '../onboarding-request.ts';
 import { scopeKey, type InvestScope } from './scope.ts';
 import { createWatchlistRegistry } from './watchlist.ts';
@@ -119,6 +120,8 @@ export const INVEST_FEATURES = [
   'onboarding',
   /** `ctx.invest.data`：WS 推送的 dataset 订阅面（**没有 `read`**）。 */
   'datasets',
+  /** `ctx.invest.pages`：宿主页面栈（插件注册/打开整页）。 */
+  'pages',
 ] as const;
 
 /** 窗口的默认几何。 */
@@ -153,6 +156,8 @@ export interface InvestWorkbenchOptions {
   readonly data?: InvestDataApi;
   /** 引导请求面；测试可注入同一份以断言。 */
   readonly onboarding?: OnboardingRequest;
+  /** 页面栈；不传时自建一份（老测试/嵌套装配仍工作）。 */
+  readonly pages?: InvestPagesApi;
 }
 
 /** 注册表的内容总览(命令面板、诊断、测试用)。 */
@@ -204,6 +209,7 @@ export function createInvestWorkbenchService(
   options: InvestWorkbenchOptions,
 ): InvestWorkbenchService {
   const { warn } = options;
+  const pages = options.pages ?? createPages({ warn });
   const windowTypes: Registry<WindowTypeDescriptor> = createRegistry('窗口类型', warn);
   const widgets: Registry<WidgetDescriptor> = createRegistry('widget', warn);
   const dataViews: Registry<DataViewDescriptor> = createRegistry('数据视图', warn);
@@ -371,6 +377,7 @@ export function createInvestWorkbenchService(
     version: options.version ?? INVEST_SERVICE_VERSION,
     features: INVEST_FEATURES,
     data: options.data,
+    pages,
     watchlist,
     nav,
     onboarding,

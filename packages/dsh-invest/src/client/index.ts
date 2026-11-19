@@ -53,6 +53,7 @@ import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
 import { DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
 import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
+import { createPages } from './invest/pages.ts';
 import { setCurrentInvestService } from './invest/current.ts';
 import { setWatchlistPanelProvider } from './invest/panel-host.ts';
 import { setPageInvest } from './invest/page-link.ts';
@@ -262,10 +263,22 @@ export function apply(ctx: ClientCtx): void {
     datasetStore.dispose();
     dataStream.dispose();
   }, 'dsh-invest: data stream + dataset store');
+  const pages = createPages({
+    warn: (message) => { log.warn(`${message}`); },
+    env: () => {
+      const face = localeSource.get();
+      const active = face?.getSnapshot().active;
+      return {
+        t: (key, params) => translateWith(localeSource, NAMESPACE, key, params),
+        ...(active === undefined ? {} : { locale: active }),
+      };
+    },
+  });
   const invest = createInvestWorkbenchService({
     warn: (message) => { log.warn(`${message}`); },
     instrumentDetail,
     data,
+    pages,
   });
   setCurrentInvestService(invest);
   const shell = mountShell(ctx, {

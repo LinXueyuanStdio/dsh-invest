@@ -1,0 +1,70 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createPages } from '../../src/client/invest/pages.ts';
+
+const component = () => null;
+const reg = { kind: 'x', title: (p: { id: string }) => `T:${p.id}`, component };
+
+describe('pages', () => {
+  it('open/back/top/stack 维护 LIFO，back 空栈返回 false', () => {
+    const pages = createPages();
+    pages.register(reg);
+    const a = pages.open({ kind: 'x', params: { id: 'a' } });
+    const b = pages.open({ kind: 'x', params: { id: 'b' } });
+    expect(pages.stack().map((entry) => entry.id)).toEqual([a, b]);
+    expect(pages.top()?.id).toBe(b);
+    expect(pages.top()?.title).toBe('T:b');
+    expect(pages.back()).toBe(true);
+    expect(pages.top()?.id).toBe(a);
+    expect(pages.back()).toBe(true);
+    expect(pages.back()).toBe(false);
+    expect(pages.stack()).toEqual([]);
+  });
+
+  it('open 可显式覆盖标题；未知 kind 抛错且不压栈', () => {
+    const pages = createPages();
+    pages.register(reg);
+    pages.open({ kind: 'x', params: { id: 'a' }, title: 'Override' });
+    expect(pages.top()?.title).toBe('Override');
+    expect(() => pages.open({ kind: 'nope', params: {} })).toThrow(/nope/);
+    expect(pages.stack()).toHaveLength(1);
+  });
+
+  it('注册 disposer 幂等；重复 kind 抛错；closeAll 清栈', () => {
+    const pages = createPages();
+    const dispose = pages.register(reg);
+    expect(() => pages.register(reg)).toThrow();
+    dispose();
+    expect(() => pages.open({ kind: 'x', params: { id: 'a' } })).toThrow();
+    pages.register(reg);
+    pages.open({ kind: 'x', params: { id: 'a' } });
+    pages.closeAll();
+    expect(pages.stack()).toEqual([]);
+  });
+
+  it('snapshot 引用只在变更时换新；subscribe 收到通知', () => {
+    const pages = createPages();
+    pages.register(reg);
+    const listener = vi.fn();
+    pages.subscribe(listener);
+    const s0 = pages.stack();
+    expect(pages.stack()).toBe(s0);
+    pages.open({ kind: 'x', params: { id: 'a' } });
+    expect(pages.stack()).not.toBe(s0);
+    expect(listener).toHaveBeenCalledTimes(1);
+    pages.setSeat('main');
+    expect(pages.seat()).toBe('main');
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(pages.setSeat('main')).toBeUndefined();
+  });
+
+  it('entry 的 kind/params/sharedId 可序列化（为未来 URL 层保留）', () => {
+    const pages = createPages();
+    pages.register({ ...reg, sharedId: () => 'card-x-title' });
+    pages.open({ kind: 'x', params: { id: 'a', n: 1 } });
+    expect(JSON.parse(JSON.stringify(pages.top()))).toMatchObject({
+      kind: 'x',
+      params: { id: 'a', n: 1 },
+      sharedId: 'card-x-title',
+    });
+  });
+});

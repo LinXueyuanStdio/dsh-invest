@@ -19,6 +19,7 @@ import type { PanelRequest, SeriesRequest } from '../../shared/market/series.ts'
 import type { InvestDataApi } from '../data-api.ts';
 import type { ClientCtx } from '../types.ts';
 import type { InvestNavRegistry } from './nav.ts';
+import type { InvestPagesApi } from './pages.ts';
 import type { InvestScope, InvestScopeKind } from './scope.ts';
 import type { WatchlistRegistry } from './watchlist.ts';
 
@@ -267,6 +268,12 @@ export interface InvestWorkbenchServiceLike {
    * 能力探测仍看 `features` 里的 `datasets`。
    */
   readonly data?: InvestDataApi;
+  /**
+   * 页面栈（`ctx.invest.pages`）。
+   *
+   * 老核心/精简装配缺席时按没有页面能力处理；新核心总是提供。
+   */
+  readonly pages?: InvestPagesApi;
   /**
    * 自选扩展面:列 / 行动作 / 详情页 / 事件。
    *
