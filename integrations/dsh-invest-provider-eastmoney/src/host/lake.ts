@@ -119,11 +119,11 @@ export function classifyEastmoneyLakeError(error: unknown): VenueErrorKind {
 }
 
 /** 目录行 → `instrument.json`。 */
-function instrumentOf(item: { readonly code: string; readonly name: string }): InstrumentFile {
+function instrumentOf(venue: string, item: { readonly code: string; readonly name: string }): InstrumentFile {
   return {
     schemaVersion: 1,
-    instrumentId: `${SOURCE_ID}:${LAKE_MARKET_TYPE}:${item.code}`,
-    venue: SOURCE_ID,
+    instrumentId: `${venue}:${LAKE_MARKET_TYPE}:${item.code}`,
+    venue,
     marketType: LAKE_MARKET_TYPE,
     symbol: item.code,
     status: 'TRADING',
@@ -141,11 +141,12 @@ function instrumentOf(item: { readonly code: string; readonly name: string }): I
  * @returns `BarSource`。
  */
 export function createEastmoneyEtfDriver(
+  venue: string,
   http: FetchJson,
   now: () => number = Date.now,
 ): BarSource & { readonly timeframes: readonly Timeframe[] } {
   return {
-    id: SOURCE_ID,
+    id: venue,
     marketTypes: [LAKE_MARKET_TYPE],
     kinds: ['trade'],
     timeframes: ['1d'],
@@ -153,8 +154,8 @@ export function createEastmoneyEtfDriver(
     limits: { weightPerMinute: 60, cost: () => 1 },
 
     async listInstruments(): Promise<readonly InstrumentFile[]> {
-      const instruments = await fetchCatalog(http);
-      return instruments.map((item) => instrumentOf(item));
+      const instruments = await fetchCatalog(venue, http);
+      return instruments.map((item) => instrumentOf(venue, item));
     },
 
     async fetchBars(request: BarRequest): Promise<BarPage> {
@@ -164,7 +165,7 @@ export function createEastmoneyEtfDriver(
       if (request.tf !== '1d') {
         throw new TypeError(`eastmoney: 湖驱动只支持日线（1d）；${request.tf} 没有可回填的历史窗口。`);
       }
-      const symbol = eastmoneySymbolOf(request.symbol);
+      const symbol = eastmoneySymbolOf(request.venue, request.symbol);
       if (symbol === undefined) throw new TypeError(`eastmoney: ${request.symbol} 不是场内基金代码。`);
 
       const limit = Math.max(1, Math.min(MAX_DAILY_ROWS, Math.floor(request.limit)));

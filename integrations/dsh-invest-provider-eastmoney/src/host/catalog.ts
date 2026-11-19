@@ -76,7 +76,7 @@ function rowsOf(value: unknown): unknown[] {
  * @param payload - `clist` 的响应。
  * @returns 有效标的、总数与原始行数。
  */
-export function parseCatalogPage(payload: unknown): CatalogPage {
+export function parseCatalogPage(venue: string, payload: unknown): CatalogPage {
   const record = recordOf(payload);
   if (record === undefined) throw new Error('东方财富列表响应不是对象。');
   checkCode(record);
@@ -101,7 +101,7 @@ export function parseCatalogPage(payload: unknown): CatalogPage {
      * `accepts` 只认场内基金代码段。两处漂移的表现是「搜得到、点开 not-covered」——
      * 搜索里出现一只这个源根本取不到的标的,比它不出现更坏。
      */
-    if (eastmoneySymbolOf(code) === undefined) continue;
+    if (eastmoneySymbolOf(venue, code) === undefined) continue;
     const rawName = item['f14'];
     const name = typeof rawName === 'string' && rawName.trim() !== '' ? rawName.trim() : code;
     instruments.push({ code, market, name });
@@ -143,6 +143,7 @@ export function catalogUrl(page: number, pageSize = CATALOG_PAGE_SIZE, base = CA
  * @returns 去重后的目录(顺序与上游一致)。
  */
 export async function fetchCatalog(
+  venue: string,
   http: (url: string) => Promise<{ status: number; body: unknown }>,
   options: {
     readonly pageSize?: number;
@@ -187,7 +188,7 @@ export async function fetchCatalog(
       throw new Error(`东方财富目录取不到(已试 ${hosts.length} 台主机):${failure?.message ?? '未知错误'}`);
     }
 
-    const parsed = parseCatalogPage(body);
+    const parsed = parseCatalogPage(venue, body);
     for (const instrument of parsed.instruments) {
       const key = `${instrument.market}.${instrument.code}`;
       if (seen.has(key)) continue;

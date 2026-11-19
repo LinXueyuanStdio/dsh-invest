@@ -12,7 +12,7 @@ import type { DetailFacet, LakeFacet, VenueManifest } from 'dsh-invest';
 import { eastmoneyDetailProvider } from '../host/detail.ts';
 import { eastmoneyCatalogFacet, eastmoneyHistoryFacet, eastmoneyMarkets } from '../host/facets.ts';
 import { createEastmoneyEtfDriver, LAKE_CALENDAR, LAKE_MARKET_TYPE } from '../host/lake.ts';
-import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
+import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL, VENUES } from './descriptor.ts';
 
 /**
  * 造东方财富的详情切面。
@@ -39,7 +39,7 @@ export function eastmoneyDetailFacet(): DetailFacet {
  * manifest 的 `family`（`etf`）一致，否则 `/markets` 上会出现一个没有驱动认领的格子。
  * @returns 只回填 `etf` / 日线的湖切面。
  */
-export function eastmoneyLakeFacet(): LakeFacet {
+export function eastmoneyLakeFacet(venue: string): LakeFacet {
   return {
     caps: {
       markets: [LAKE_MARKET_TYPE],
@@ -47,9 +47,9 @@ export function eastmoneyLakeFacet(): LakeFacet {
       weightPerMinute: 60,
       calendars: { [LAKE_MARKET_TYPE]: LAKE_CALENDAR },
     },
-    map: { venue: SOURCE_ID, marketType: LAKE_MARKET_TYPE },
+    map: { venue, marketType: LAKE_MARKET_TYPE },
     create(port) {
-      const bars = createEastmoneyEtfDriver(port.fetchJson as never);
+      const bars = createEastmoneyEtfDriver(venue, port.fetchJson as never);
       // 湖读市场元数据时看的是这一层；只给 bars 会丢掉 timeframes。
       return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, bars };
     },
@@ -61,19 +61,19 @@ export function eastmoneyLakeFacet(): LakeFacet {
  * @returns 单元素数组（一个 venue 一份 manifest）。
  */
 export function eastmoneyManifests(): readonly VenueManifest[] {
-  return [{
-    id: SOURCE_ID,
-    display: SOURCE_LABEL,
-    description: SOURCE_DESCRIPTION,
+  return VENUES.map((venue, index) => ({
+    id: venue.id,
+    display: venue.display,
+    description: venue.description,
     assetClass: 'etf',
     marketType: 'stock',
-    order: 20,
-    markets: eastmoneyMarkets(),
+    order: 20 + index,
+    markets: eastmoneyMarkets(venue.id),
     facets: {
-      catalog: eastmoneyCatalogFacet(),
-      history: eastmoneyHistoryFacet(),
+      catalog: eastmoneyCatalogFacet(venue.id),
+      history: eastmoneyHistoryFacet(venue.id),
       detail: eastmoneyDetailFacet(),
-      lake: eastmoneyLakeFacet(),
+      lake: eastmoneyLakeFacet(venue.id),
     },
-  }];
+  }));
 }

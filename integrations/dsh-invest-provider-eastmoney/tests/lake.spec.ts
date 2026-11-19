@@ -45,7 +45,7 @@ function klineHttp(klines: string[]): { fetchJson: FetchJson; calls: string[] } 
 const NOW = Date.parse('2026-11-18T20:00:00+08:00');
 
 const request: BarRequest = {
-  venue: 'eastmoney',
+  venue: 'eastmoney.sh',
   marketType: 'etf',
   symbol: '510050',
   kind: 'trade',
@@ -57,8 +57,8 @@ const request: BarRequest = {
 
 describe('createEastmoneyEtfDriver', () => {
   it('声明 eastmoney / etf / trade / 日线，权重保守', () => {
-    const driver = createEastmoneyEtfDriver(catalogHttp(), () => NOW);
-    expect(driver.id).toBe('eastmoney');
+    const driver = createEastmoneyEtfDriver('eastmoney.sh', catalogHttp(), () => NOW);
+    expect(driver.id).toBe('eastmoney.sh');
     expect(driver.marketTypes).toEqual(['etf']);
     expect(driver.kinds).toEqual(['trade']);
     // 湖只回填日线；/markets 从这里读周期。
@@ -68,11 +68,12 @@ describe('createEastmoneyEtfDriver', () => {
   });
 
   it('目录 → instrument.json：代码段即标的，带中文名与三位小数 tickSize', async () => {
-    const files = await createEastmoneyEtfDriver(catalogHttp(), () => NOW).listInstruments();
-    expect(files.map((one) => one.symbol)).toEqual(['510050', '159915']);
+    const files = await createEastmoneyEtfDriver('eastmoney.sh', catalogHttp(), () => NOW).listInstruments();
+    // 单 venue 只收本市场代码；深市 159915 属于 eastmoney.sz。
+    expect(files.map((one) => one.symbol)).toEqual(['510050']);
     expect(files[0]).toMatchObject({
-      instrumentId: 'eastmoney:etf:510050',
-      venue: 'eastmoney',
+      instrumentId: 'eastmoney.sh:etf:510050',
+      venue: 'eastmoney.sh',
       marketType: 'etf',
       name: '上证50ETF',
       status: 'TRADING',
@@ -96,12 +97,12 @@ describe('createEastmoneyEtfDriver', () => {
       row('2026-11-18'),
       row('2026-11-19'), // 未来
     ]);
-    const early = await createEastmoneyEtfDriver(fetchJson, () => Date.parse('2026-11-18T10:00:00+08:00'))
+    const early = await createEastmoneyEtfDriver('eastmoney.sh', fetchJson, () => Date.parse('2026-11-18T10:00:00+08:00'))
       .fetchBars(request);
     expect(early.records.map((one) => new Date(one.eventTime).toISOString().slice(0, 10)))
       .toEqual(['2026-11-16', '2026-11-17']);
 
-    const late = await createEastmoneyEtfDriver(fetchJson, () => Date.parse('2026-11-18T15:30:00+08:00'))
+    const late = await createEastmoneyEtfDriver('eastmoney.sh', fetchJson, () => Date.parse('2026-11-18T15:30:00+08:00'))
       .fetchBars(request);
     expect(late.records).toHaveLength(3);
     // nextFrom 指向下一根（11-19）的 00:00 UTC。
@@ -110,21 +111,21 @@ describe('createEastmoneyEtfDriver', () => {
 
   it('按请求区间裁掉区间外的行', async () => {
     const { fetchJson } = klineHttp([row('2026-11-10'), row('2026-11-17')]);
-    const page = await createEastmoneyEtfDriver(fetchJson, () => NOW).fetchBars(request);
+    const page = await createEastmoneyEtfDriver('eastmoney.sh', fetchJson, () => NOW).fetchBars(request);
     expect(page.records).toHaveLength(1);
     expect(page.records[0]!.close).toBe(1.01);
   });
 
   it('非日线 / 非 trade / 非场内基金代码都抛可读错误', async () => {
     const { fetchJson } = klineHttp([row('2026-11-17')]);
-    const driver = createEastmoneyEtfDriver(fetchJson, () => NOW);
+    const driver = createEastmoneyEtfDriver('eastmoney.sh', fetchJson, () => NOW);
     await expect(driver.fetchBars({ ...request, tf: '1h' })).rejects.toThrow(/只支持日线/);
     await expect(driver.fetchBars({ ...request, kind: 'funding' as never })).rejects.toThrow(/只支持 trade/);
-    await expect(driver.fetchBars({ ...request, symbol: '600519' })).rejects.toThrow(/不是场内基金代码/);
+    await expect(driver.fetchBars({ ...request, symbol: '301348' })).rejects.toThrow(/不是场内基金代码/);
   });
 
   it('HTTP 429 / 5xx / 网络错误折成 rate-limit / transient', async () => {
-    const driver = createEastmoneyEtfDriver(async () => ({ status: 429, body: null }), () => NOW);
+    const driver = createEastmoneyEtfDriver('eastmoney.sh', async () => ({ status: 429, body: null }), () => NOW);
     await expect(driver.fetchBars(request)).rejects.toThrow(/HTTP 429/);
     expect(driver.classifyError(new Error('东方财富日线返回 HTTP 429。'))).toMatchObject({ kind: 'rate-limit' });
     expect(driver.classifyError(new Error('东方财富日线返回 HTTP 502。'))).toMatchObject({ kind: 'transient' });

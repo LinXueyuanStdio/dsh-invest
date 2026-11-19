@@ -36,32 +36,26 @@ describe('venues', () => {
 });
 
 describe('symbol', () => {
-  it('裸代码按代码段判市场', () => {
-    expect(eastmoneySymbolOf('510050')).toEqual({ code: '510050', market: 1 });
-    expect(eastmoneySymbolOf(' 159915 ')).toEqual({ code: '159915', market: 0 });
-    expect(eastmoneySymbolOf('161725')).toEqual({ code: '161725', market: 0 });
-    // 扩展后的股票段:手写代码可用(目录仍只列 ETF)。
-    expect(eastmoneySymbolOf('301348')).toEqual({ code: '301348', market: 0 });
-    expect(eastmoneySymbolOf('600519')).toEqual({ code: '600519', market: 1 });
-    expect(eastmoneySymbolOf('sh600519')).toEqual({ code: '600519', market: 1 });
-    expect(eastmoneySymbolOf('sz301348')).toEqual({ code: '301348', market: 0 });
-    // 前缀与代码段冲突仍然拒绝。
-    expect(eastmoneySymbolOf('sh301348')).toBeUndefined();
+  it('market 由 venue 决定，裸代码只校验代码段', () => {
+    expect(eastmoneySymbolOf('eastmoney.sh', '600519')).toEqual({ code: '600519', market: 1 });
+    expect(eastmoneySymbolOf('eastmoney.sh', '510050')).toEqual({ code: '510050', market: 1 });
+    expect(eastmoneySymbolOf('eastmoney.sz', '301348')).toEqual({ code: '301348', market: 0 });
+    expect(eastmoneySymbolOf('eastmoney.sz', '159915')).toEqual({ code: '159915', market: 0 });
+    expect(eastmoneySymbolOf('eastmoney.bj', '830799')).toEqual({ code: '830799', market: 0 });
   });
 
-  it('显式前缀必须与代码段一致,不能借前缀绕过代码段', () => {
-    expect(eastmoneySymbolOf('sh510050')).toEqual({ code: '510050', market: 1 });
-    expect(eastmoneySymbolOf('SZ159915')).toEqual({ code: '159915', market: 0 });
-    // 股票段也在覆盖范围内(目录仍只列 ETF),前缀必须与代码段一致。
-    expect(eastmoneySymbolOf('600519')).toEqual({ code: '600519', market: 1 });
-    expect(eastmoneySymbolOf('000001')).toEqual({ code: '000001', market: 0 });
-    expect(eastmoneySymbolOf('sh600519')).toEqual({ code: '600519', market: 1 });
-    expect(eastmoneySymbolOf('sz000001')).toEqual({ code: '000001', market: 0 });
-    // 前缀与代码段冲突:159915 是深市代码,写 sh 会让上游收到不存在的 1.159915。
-    expect(eastmoneySymbolOf('sh159915')).toBeUndefined();
-    expect(eastmoneySymbolOf('sz510050')).toBeUndefined();
-    expect(eastmoneySymbolOf('sz600519')).toBeUndefined();
-    expect(eastmoneySymbolOf('51005')).toBeUndefined();
+  it('venue 与代码段冲突时拒绝', () => {
+    expect(eastmoneySymbolOf('eastmoney.sh', '301348')).toBeUndefined();
+    expect(eastmoneySymbolOf('eastmoney.sz', '600519')).toBeUndefined();
+    expect(eastmoneySymbolOf('eastmoney.xx', '600519')).toBeUndefined();
+    expect(eastmoneySymbolOf('eastmoney.sh', 'abc')).toBeUndefined();
+  });
+
+  it('显式前缀必须与 venue 的市场一致', () => {
+    expect(eastmoneySymbolOf('eastmoney.sh', 'sh600519')).toEqual({ code: '600519', market: 1 });
+    expect(eastmoneySymbolOf('eastmoney.sz', 'SZ159915')).toEqual({ code: '159915', market: 0 });
+    expect(eastmoneySymbolOf('eastmoney.sh', 'sz600519')).toBeUndefined();
+    expect(eastmoneySymbolOf('eastmoney.sz', 'sh600519')).toBeUndefined();
   });
 });
 
@@ -69,8 +63,8 @@ describe('venue', () => {
   it('请求带 secid / klt / 前复权与窗口', async () => {
     const calls: string[] = [];
     const fetchJson: FetchJson = async (url) => { calls.push(url); return { status: 200, body: KLINE }; };
-    await eastmoneyHistoryFacet('https://kline.test').fetch({
-      series: { venue: 'eastmoney', family: 'etf', symbol: '159915', timeframe: '1d', adjust: 'qfq' },
+    await eastmoneyHistoryFacet('eastmoney.sz', 'https://kline.test').fetch({
+      series: { venue: 'eastmoney.sz', family: 'etf', symbol: '159915', timeframe: '1d', adjust: 'qfq' },
       from: Date.UTC(2026, 0, 5),
       to: Date.UTC(2026, 9, 30),
       limit: 120,
@@ -91,7 +85,7 @@ describe('venue', () => {
       vi.setSystemTime(new Date('2026-11-02T12:00:00+08:00'));
       const calls: string[] = [];
       const fetchJson: FetchJson = async (url) => { calls.push(url); return { status: 200, body: KLINE }; };
-      await eastmoneyHistoryFacet().fetch({
+      await eastmoneyHistoryFacet('eastmoney.sh', ).fetch({
         series: { venue: 'eastmoney', family: 'etf', symbol: '510050', timeframe: '15m', adjust: 'qfq' },
         limit: 50,
       }, { fetchJson });
@@ -109,7 +103,7 @@ describe('venue', () => {
     try {
       vi.setSystemTime(new Date('2026-11-02T12:00:00+08:00'));
       const fetchJson: FetchJson = async () => ({ status: 200, body: KLINE });
-      const page = await eastmoneyHistoryFacet().fetch({
+      const page = await eastmoneyHistoryFacet('eastmoney.sh', ).fetch({
         series: { venue: 'eastmoney', family: 'etf', symbol: '510050', timeframe: '1d', adjust: 'qfq' },
         limit: 50,
       }, { fetchJson });
@@ -122,7 +116,7 @@ describe('venue', () => {
   it('不认识的周期在请求前就抛(不打上游)', async () => {
     let calls = 0;
     const fetchJson: FetchJson = async () => { calls += 1; return { status: 200, body: KLINE }; };
-    await expect(eastmoneyHistoryFacet().fetch({
+    await expect(eastmoneyHistoryFacet('eastmoney.sh', ).fetch({
       series: { venue: 'eastmoney', family: 'etf', symbol: '510050', timeframe: '1q' as never, adjust: 'qfq' },
       limit: 10,
     }, { fetchJson })).rejects.toThrow(/不支持周期/);
@@ -167,17 +161,18 @@ describe('venue', () => {
   });
 
   it('accepts 覆盖常见 A 股/基金代码段', () => {
-    expect(eastmoneyAccepts('510050')).toBe(true);
-    expect(eastmoneyAccepts('sh510300')).toBe(true);
-    expect(eastmoneyAccepts('600519')).toBe(true);
-    expect(eastmoneyAccepts('301348')).toBe(true);
-    expect(eastmoneyAccepts('sh600519')).toBe(true);
-    expect(eastmoneyAccepts('abc')).toBe(false);
+    expect(eastmoneyAccepts('eastmoney.sh', '510050')).toBe(true);
+    expect(eastmoneyAccepts('eastmoney.sh', 'sh510300')).toBe(true);
+    expect(eastmoneyAccepts('eastmoney.sh', '600519')).toBe(true);
+    expect(eastmoneyAccepts('eastmoney.sz', '301348')).toBe(true);
+    expect(eastmoneyAccepts('eastmoney.sh', '301348')).toBe(false);
+    expect(eastmoneyAccepts('eastmoney.sh', 'sh600519')).toBe(true);
+    expect(eastmoneyAccepts('eastmoney.sh', 'abc')).toBe(false);
   });
 
   it('目录走 catalog 切面且上报 type: etf', async () => {
     const seen: string[] = [];
-    const symbols = await eastmoneyCatalogFacet('https://catalog.test').list('etf', {
+    const symbols = await eastmoneyCatalogFacet('eastmoney.sh', 'https://catalog.test').list('etf', {
       fetchJson: async (url) => {
         seen.push(url);
         return {
@@ -191,7 +186,7 @@ describe('venue', () => {
   });
 
   it('429 由 classifyError 折成 rate-limited(其它非 2xx 留给 upstream-error)', () => {
-    const classify = eastmoneyHistoryFacet().classifyError!;
+    const classify = eastmoneyHistoryFacet('eastmoney.sh', ).classifyError!;
     expect(classify(new Error('东方财富列表返回 HTTP 429。'))).toBe('rate-limited');
     expect(classify(new Error('东方财富列表返回 HTTP 503。'))).toBeUndefined();
   });
@@ -199,13 +194,13 @@ describe('venue', () => {
 
 describe('交易时钟', () => {
   it('声明 A 股连续竞价（午休两段）', () => {
-    expect(eastmoneyMarkets()[0]!.clock).toMatchObject({
+    expect(eastmoneyMarkets('eastmoney.sh')[0]!.clock).toMatchObject({
       timezone: 'Asia/Shanghai',
       sessions: [
         { open: '09:30', close: '11:30' },
         { open: '13:00', close: '15:00' },
       ],
     });
-    expect(eastmoneyMarkets()[0]!.clock?.holidays).toContain('2026-10-01');
+    expect(eastmoneyMarkets('eastmoney.sh')[0]!.clock?.holidays).toContain('2026-10-01');
   });
 });
