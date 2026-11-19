@@ -2,8 +2,8 @@
  * `instrument` 页面（D-18）：窄容器下标的详情作为整页。
  *
  * 内容仍是 core 的 `instrumentDetail`（page 变体），只是外壳从浮层换成宿主
- * 页面栈：header/back/焦点/滚动归 `PageStackView`。宽容器不走这里（服务面的
- * `openInstrument` 继续用详情面自己的浮层/停靠）。
+ * 页面栈。header/back 由详情视图自己画（页面自己实现），焦点/滚动/Esc 归
+ * `PageStackView`。
  *
  * @module dsh-invest/client/pages/instrument-page
  */
@@ -37,6 +37,6 @@ export function createInstrumentPage(detail: InstrumentDetailFace): (props: Page
       setInstance(created);
       return () => { created.dispose(); };
     }, [detail, params.instrumentId, params.template]);
-    return instance === undefined ? null : createElement(instance.View);
+    return instance === undefined ? null : createElement('div', { className: 'dsh-invest-instrument-page' }, createElement(instance.View));
   };
 }

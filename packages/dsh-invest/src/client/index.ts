@@ -57,6 +57,8 @@ import { createPages, type InvestPagesApi } from './invest/pages.ts';
 import { createInstrumentPage } from './pages/instrument-page.tsx';
 
 export { AnimatePresence, LayoutGroup, MotionConfig, motion, useReducedMotion } from './pages/motion.ts';
+export { PageHeader } from './pages/page-header.tsx';
+export type { PageHeaderProps } from './pages/page-header.tsx';
 import { setCurrentInvestService } from './invest/current.ts';
 import { setWatchlistPanelProvider } from './invest/panel-host.ts';
 import { setPageInvest } from './invest/page-link.ts';

@@ -1,8 +1,8 @@
 /**
  * `home-card` 页面（D-18）：卡片详情作为宿主页面栈的一页。
  *
- * 外壳只注册这个页面并 `pages.open`；标题/back/焦点/滚动归宿主的
- * `PageStackView`。这里只负责「按 cardId 取卡 + 取详情组件 + 保持同一份
+ * 外壳只注册这个页面并 `pages.open`；页面自己画 header（`PageHeader`：back + 标题），
+ * 焦点/滚动/返回键归 `PageStackView`。这里只负责「按 cardId 取卡 + 取详情组件 + 保持同一份
  * dataset 视图」，把 `HomeCardDetailProps` 拼出来——与 D9 时给详情组件的契约
  * 完全一致，provider 不需要改。
  *
@@ -17,6 +17,7 @@ import type { SlotsLike } from '../types.ts';
 import { useCardData } from '../discover/use-card-data.ts';
 import { useHomeLayout } from '../discover/use-layout.ts';
 import type { HomeCardDetailProps } from '../discover/detail-props.ts';
+import { PageHeader } from 'dsh-invest/client';
 
 /** `home-card` 页的入口参数。 */
 export interface HomeCardPageParams {
@@ -37,7 +38,7 @@ export interface HomeCardPageDeps {
  * @returns 页面组件（`pages.register({ kind: 'home-card', component })`）。
  */
 export function createHomeCardPage(deps: HomeCardPageDeps): (props: PageRenderProps<HomeCardPageParams>) => ReactNode {
-  return function HomeCardPage({ params, back, locale, sessionId, workspace }: PageRenderProps<HomeCardPageParams>): ReactNode {
+  return function HomeCardPage({ params, back, t, locale, sessionId, workspace }: PageRenderProps<HomeCardPageParams>): ReactNode {
     const layout = useHomeLayout({ data: deps.data, active: true });
     const card = layout.snapshot?.catalog.find((view) => view.id === params.cardId);
     const detailEntries = useSlotEntries(deps.slots, HOME_CARD_DETAILS_SLOT);
@@ -59,7 +60,12 @@ export function createHomeCardPage(deps: HomeCardPageDeps): (props: PageRenderPr
     }
 
     return createElement('div', { className: 'dsh-invest-home-detail', 'data-card-id': params.cardId },
-      createElement(Detail, {
+      createElement(PageHeader, {
+        title: card.name[locale === 'en' ? 'en' : 'zh'],
+        back,
+        t,
+      }),
+      createElement('div', { className: 'dsh-invest-home-detail-body' }, createElement(Detail, {
         card,
         data,
         close: back,
@@ -68,6 +74,6 @@ export function createHomeCardPage(deps: HomeCardPageDeps): (props: PageRenderPr
         ...(locale === undefined ? {} : { locale }),
         ...(sessionId === undefined ? {} : { sessionId }),
         ...(workspace === undefined ? {} : { workspace }),
-      }));
+      })));
   };
 }
