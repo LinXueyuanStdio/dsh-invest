@@ -22,12 +22,15 @@ import type { VibenHotItem, VibenHotPayload } from '../shared/wire.ts';
 import type { VibenApi } from './api.ts';
 import { errorText } from './errors.ts';
 import { boundTranslate, type LocaleSource } from './i18n.ts';
+import { onIdle } from './idle.ts';
 import { useLocaleFace } from './hooks.ts';
 
 /** 面板依赖。 */
 export interface HotPanelDeps {
   readonly api: VibenApi;
   readonly localeSource: LocaleSource;
+  /** 空闲调度（测试可注入同步实现）。只在 `warm` 且还没取过数时用。 */
+  readonly idle?: (fn: () => void) => () => void;
 }
 
 /** 面板状态。 */
@@ -80,6 +83,19 @@ export function makeHotPanel(deps: HotPanelDeps): ComponentType<InvestHomeTabPro
       loaded.current = true;
       load();
     }, [load, props.active]);
+
+    /*
+     * 相邻页的预热：`warm` 且还没取过数时，让出去空闲再取。独立的 effect，不合并进
+     * 上面那条 —— 前台首次取数的时机不该被预热改写。
+     */
+    useEffect(() => {
+      if (props.active === true || props.warm !== true || loaded.current) return undefined;
+      return (deps.idle ?? onIdle)(() => {
+        if (loaded.current) return;
+        loaded.current = true;
+        load();
+      });
+    }, [deps.idle, load, props.active, props.warm]);
 
     const retry = useCallback((): void => {
       loaded.current = true;

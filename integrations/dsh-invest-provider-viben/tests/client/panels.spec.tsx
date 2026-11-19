@@ -444,3 +444,33 @@ describe('浏览器登录', () => {
     account.dispose();
   });
 });
+
+describe('预热', () => {
+  it('warm 的页在空闲时预取一次', async () => {
+    const feed = vi.fn(async () => feedPage([]));
+    const Panel = makeFeedPanel({
+      api: fakeApi({ feed }),
+      kind: 'latest',
+      localeSource: createLocaleSource(),
+      idle: (fn) => { fn(); return () => undefined; },
+    });
+    const view = mount(createElement(Panel, { active: false, warm: true, search: '', locale: 'en' }));
+    await settle();
+    expect(feed).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it('没有 warm 就不预取', async () => {
+    const feed = vi.fn(async () => feedPage([]));
+    const Panel = makeFeedPanel({
+      api: fakeApi({ feed }),
+      kind: 'latest',
+      localeSource: createLocaleSource(),
+      idle: (fn) => { fn(); return () => undefined; },
+    });
+    const view = mount(createElement(Panel, { active: false, search: '', locale: 'en' }));
+    await settle();
+    expect(feed).not.toHaveBeenCalled();
+    view.unmount();
+  });
+});
