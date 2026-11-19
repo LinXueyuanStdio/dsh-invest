@@ -28,6 +28,8 @@
  */
 
 import { createElement, type ReactElement } from 'react';
+import type { InvestPagesApi } from 'dsh-invest/client/service';
+import { createHomeCardPage } from './pages/card-page.tsx';
 import { House } from 'lucide-react';
 import type { InstrumentDetailFace, InvestDataApi, InvestNavPageProps } from 'dsh-invest/client/service';
 import { createInvestHomeRegistry } from './account.ts';
@@ -219,6 +221,7 @@ function makeDiscoverTabPage(deps: {
   readonly slots: SlotsLike;
   readonly data: InvestDataApi;
   readonly openers: DiscoverOpeners;
+  readonly pages?: InvestPagesApi;
 }): (props: InvestHomeTabProps) => ReactElement {
   return function DiscoverTab(props: InvestHomeTabProps): ReactElement {
     return createElement(DiscoverShell, {
@@ -230,6 +233,7 @@ function makeDiscoverTabPage(deps: {
       data: deps.data,
       openInstrument: deps.openers.openInstrument,
       openPage: deps.openers.openPage,
+      ...(deps.pages === undefined ? {} : { pages: deps.pages }),
     });
   };
 }
@@ -475,9 +479,23 @@ export function apply(ctx: ClientCtx): void {
     }
 
     const openers = makeDiscoverOpeners(invest);
+    const pages = asRecord(asRecord(invest)?.['pages']) !== null
+      ? (asRecord(invest)?.['pages'] as unknown as InvestPagesApi)
+      : undefined;
     const component = data === undefined
       ? UnavailableDiscoverTab
-      : makeDiscoverTabPage({ slots, data, openers });
+      : makeDiscoverTabPage({ slots, data, openers, ...(pages === undefined ? {} : { pages }) });
+    let disposeHomeCardPage = (): void => { /* 没有页面栈时无事可撤 */ };
+    if (data !== undefined && pages !== undefined) {
+      try {
+        disposeHomeCardPage = pages.register({
+          kind: 'home-card',
+          component: createHomeCardPage({ slots, data, openInstrument: openers.openInstrument, openPage: openers.openPage }),
+        });
+      } catch (error) {
+        warn(`home-card 页面注册被拒(详情退回 target 回退):${messageOf(error)}`);
+      }
+    }
     const disposeDiscoverTab = registerDiscoverTab(
       ctx,
       registry,
@@ -506,6 +524,7 @@ export function apply(ctx: ClientCtx): void {
 
     return () => {
       disposeSearch();
+      disposeHomeCardPage();
       disposeDiscoverTab();
       if (typeof disposeNav === 'function') disposeNav();
     };

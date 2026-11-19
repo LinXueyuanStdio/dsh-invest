@@ -35,23 +35,21 @@ import {
   createElement,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
   type ComponentType,
   type ReactElement,
   type ReactNode,
 } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
-import type { HomeCardData, HomeCardProps, HomeCardView } from '../../shared/cards.ts';
+import type { HomeCardProps, HomeCardView } from '../../shared/cards.ts';
+import type { InvestPagesApi } from 'dsh-invest/client/service';
 import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
 import { HOME_CARDS_SLOT, HOME_CARD_DETAILS_SLOT, HOME_DISCOVER_SLOT } from '../constants.ts';
 import { asRecord } from '../services.ts';
 import { readComponents, readSurface, useSlotEntries, type HomeSurface } from '../slots.ts';
 import type { SlotsLike } from '../types.ts';
-import { DetailStack, type HomeCardDetailProps } from './detail-stack.tsx';
-import { useCardData } from './use-card-data.ts';
+import type { HomeCardDetailProps } from './detail-props.ts';
 import { useHomeLayout, type HomeLayoutState } from './use-layout.ts';
 
 /**
@@ -111,6 +109,8 @@ export interface DiscoverSurfaceProps {
 export interface DiscoverShellProps extends Omit<DiscoverSurfaceProps, 'config' | 'components' | 'openCardDetail'> {
   /** 席位面;缺席时只剩默认占位。 */
   readonly slots?: SlotsLike;
+  /** 宿主页面栈；缺席时详情按 target 回退（老核心）。 */
+  readonly pages?: InvestPagesApi;
 }
 
 /** 发现面/详情出错时的本地回退。 */
@@ -293,36 +293,8 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
   );
   const layout = useHomeLayout({ data, active: props.active });
 
-  // 栈只存卡 id:组件/视图随时可能被下游换成新版本,渲染时再按 id 取。
-  const [stack, setStack] = useState<readonly string[]>([]);
-  const surfaceRef = useRef<HTMLDivElement | null>(null);
-  const scrollTopRef = useRef(0);
-  const openerRef = useRef<HTMLElement | null>(null);
-  /** 上一次提交的栈,用来在 pop 时知道弹掉的是哪一条(不在 updater 里写 ref)。 */
-  const previousStackRef = useRef<readonly string[]>([]);
-
-  const detailId = stack.length === 0 ? undefined : stack[stack.length - 1];
-  const detailCard = useMemo(
-    () => (detailId === undefined ? undefined : layout.snapshot?.catalog.find((view) => view.id === detailId)),
-    [detailId, layout.snapshot],
-  );
-  const Detail = detailId === undefined ? undefined : details.get(detailId);
-  const detailOpen = detailCard !== undefined && Detail !== undefined;
   /** 给默认面判断「`target.kind === 'detail'` 的标题能不能点」。 */
   const detailIds = useMemo(() => new Set(details.keys()), [details]);
-
-  /*
-   * 详情打开时发现面收到 `active: false`(卡的订阅释放),但详情要的同一份数据
-   * 视图还得有人订 —— 这份 demand 由外壳保持,关掉详情立刻结束。详情没有 dataset
-   * 时 hook 返回 `static`,一次都不订阅。
-   */
-  const detailData: HomeCardData = useCardData({
-    data,
-    active: detailOpen && props.active,
-    ...(detailCard?.dataset === undefined ? {} : { dataset: detailCard.dataset }),
-    ...(detailCard?.minIntervalMs === undefined ? {} : { minIntervalMs: detailCard.minIntervalMs }),
-    ...(props.locale === undefined ? {} : { locale: props.locale }),
-  });
 
   /**
    * 打开一张卡的详情。
@@ -336,61 +308,15 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     const card = layout.snapshot?.catalog.find((view) => view.id === cardId);
     const component = details.get(cardId);
     if (card !== undefined && component !== undefined) {
-      scrollTopRef.current = scrollRootOf(surfaceRef.current)?.scrollTop ?? 0;
-      openerRef.current = openerOf(surfaceRef.current, cardId);
-      setStack((current) => [...current, cardId]);
+      if (props.pages === undefined) return false;
+      props.pages.open({ kind: 'home-card', params: { cardId }, title: card.name[props.locale === 'en' ? 'en' : 'zh'] });
       return true;
     }
     const target = card?.target;
     if (target?.kind === 'instrument') return props.openInstrument(target.instrumentId, target.template);
     if (target?.kind === 'page') return props.openPage(target.pageId);
     return false;
-  }, [details, layout.snapshot, props.openInstrument, props.openPage]);
-
-  /*
-   * 详情组件或卡片在详情打开期间被卸载(插件热更新/卸载):栈里那一条已经没有内容
-   * 可画,静默弹掉,别让发现面永远停在 active: false 且 Esc 无处可去。
-   */
-  useEffect(() => {
-    setStack((current) => {
-      if (current.length === 0) return current;
-      const catalog = layout.snapshot?.catalog;
-      const next = current.filter((id) => details.has(id)
-        && (catalog?.some((view) => view.id === id) ?? false));
-      return next.length === current.length ? current : next;
-    });
-  }, [details, layout.snapshot]);
-
-  /** pop 栈顶;Esc 与返回按钮都走这里(updater 保持纯函数,StrictMode 会重放)。 */
-  const closeDetail = useCallback((): void => {
-    setStack((current) => (current.length === 0 ? current : current.slice(0, -1)));
-  }, []);
-
-  /*
-   * push 时内容区回到顶部(否则详情停在卡片原来的滚动深度),pop 后写回记录的
-   * 位置并把焦点还给打开它的控件。用 layout effect:在浏览器绘制前写,避免先闪
-   * 一下旧位置。
-   */
-  useLayoutEffect(() => {
-    const previous = previousStackRef.current;
-    previousStackRef.current = stack;
-    const root = scrollRootOf(surfaceRef.current);
-    if (stack.length > previous.length) {
-      if (root !== null) root.scrollTop = 0;
-      return;
-    }
-    if (stack.length >= previous.length) return;
-    if (root !== null) root.scrollTop = scrollTopRef.current;
-    const opener = openerRef.current;
-    openerRef.current = null;
-    if (opener !== null && opener.isConnected) {
-      opener.focus();
-      return;
-    }
-    // 被弹掉的是 previous[stack.length](栈尾那一条)。
-    const popped = previous[stack.length];
-    if (popped !== undefined) openerOf(surfaceRef.current, popped)?.focus();
-  }, [stack]);
+  }, [details, layout.snapshot, props.pages, props.openInstrument, props.openPage]);
 
   const winner = useMemo(() => readSurface<DiscoverSurfaceProps>(discoverEntries), [discoverEntries]);
   const defaultSurface = useMemo(
@@ -407,7 +333,7 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
   const surface = forced ? defaultSurface : winner;
 
   const surfaceProps: DiscoverSurfaceProps = {
-    active: props.active && !detailOpen,
+    active: props.active,
     ...(props.locale === undefined ? {} : { locale: props.locale }),
     ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
@@ -476,37 +402,6 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     className: 'dsh-invest-home-discover',
     'data-surface': surfaceName,
     'data-layout-status': layout.status,
-    'data-detail-open': detailOpen ? 'true' : 'false',
   },
-  createElement('div', {
-    className: 'dsh-invest-home-discover-main',
-    ref: surfaceRef,
-    ...(detailOpen ? { hidden: true } : {}),
-  }, surfaceNode),
-  detailOpen && detailCard !== undefined && Detail !== undefined
-    ? createElement(SurfaceBoundary, {
-      // 换了一张详情就重开边界;同一个详情重试仍是同一次异常状态才有意义。
-      key: `detail:${detailCard.id}`,
-      label: '详情出错',
-      // 详情组件抛错时不能把整个投资 tab 带走:给一个明确的出口回卡片网格。
-      fallback: createElement('button', {
-        type: 'button',
-        className: 'dsh-invest-home-discover-error-action',
-        onClick: closeDetail,
-      }, '返回发现页'),
-    }, createElement(DetailStack, {
-      card: detailCard,
-      detail: Detail,
-      data: detailData,
-      active: props.active,
-      close: closeDetail,
-      openInstrument: (instrumentId: string, template?: string): void => {
-        props.openInstrument(instrumentId, template);
-      },
-      openPage: (pageId: string): void => { props.openPage(pageId); },
-      ...(props.locale === undefined ? {} : { locale: props.locale }),
-      ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
-      ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
-    }))
-    : null);
+  createElement('div', { className: 'dsh-invest-home-discover-main' }, surfaceNode));
 }
