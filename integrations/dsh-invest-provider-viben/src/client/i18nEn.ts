@@ -79,6 +79,8 @@ export const DICT_EN = {
   'hot.open': 'Open',
 
   'today.empty': 'No community posts yet today',
+  'today.summary.count': '{count} posts',
+  'today.summary.likes': '{count} likes',
   'today.likes': '{count} likes',
   'today.caption': 'Community buzz',
   'today.open': 'Open original',

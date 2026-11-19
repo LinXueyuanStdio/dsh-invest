@@ -164,6 +164,269 @@ export const EASTMONEY_CSS = `
   outline-offset: -2px;
 }
 
+
+
+/* 涨停聚焦:涨停总数 + 连板梯队 + 自解释行 */
+.dsh-invest-eastmoney-limitup-ladder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0 0 5px;
+}
+.dsh-invest-eastmoney-limitup-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--eastmoney-up) 24%, transparent);
+  border-radius: 999px; color: var(--eastmoney-up);
+  background: color-mix(in srgb, var(--eastmoney-up) 7%, transparent);
+  font-size: 10px; white-space: nowrap;
+}
+.dsh-invest-eastmoney-limitup-chip-label { color: inherit; }
+.dsh-invest-eastmoney-limitup-chip-count {
+  min-width: 12px; padding: 0 3px; border-radius: 999px;
+  background: color-mix(in srgb, var(--eastmoney-up) 14%, transparent);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 9px; text-align: center;
+}
+.dsh-invest-eastmoney-limitup-list { display: flex; flex-direction: column; min-width: 0; }
+.dsh-invest-eastmoney-limitup-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.2em 4.6em minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 45%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dsh-invest-eastmoney-limitup-row:last-child { border-bottom: 0; }
+@media (hover: hover) { .dsh-invest-eastmoney-limitup-row:hover { background: var(--eastmoney-hover); } }
+.dsh-invest-eastmoney-limitup-row:focus-visible { outline: 2px solid var(--eastmoney-accent, #2563eb); outline-offset: -2px; }
+.dsh-invest-eastmoney-limitup-name {
+  overflow: hidden; color: var(--eastmoney-text); font-size: 12px; font-weight: 500;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.dsh-invest-eastmoney-limitup-streak {
+  justify-self: end; padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--eastmoney-up) 26%, transparent);
+  border-radius: 999px; color: var(--eastmoney-up); background: color-mix(in srgb, var(--eastmoney-up) 8%, transparent);
+  font-size: 10px; white-space: nowrap;
+}
+.dsh-invest-eastmoney-limitup-time {
+  color: var(--eastmoney-soft); font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 10px; text-align: right; white-space: nowrap;
+}
+.dsh-invest-eastmoney-limitup-reason {
+  overflow: hidden; color: var(--eastmoney-muted); font-size: 11px;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+@container (max-width: 300px) {
+  .dsh-invest-eastmoney-limitup-row { grid-template-columns: minmax(0, 1fr) 5.2em 4.6em; }
+  .dsh-invest-eastmoney-limitup-reason { display: none; }
+}
+
+
+/* 暗盘资金:净流入/流出摘要 + 带发散条的资金榜 */
+.dsh-invest-eastmoney-flow-summary {
+  display: flex; align-items: baseline; gap: 9px; margin: 0 0 3px; padding: 0 0 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 60%, transparent);
+  font-size: 10px; font-variant-numeric: tabular-nums;
+}
+.dsh-invest-eastmoney-flow-list { display: flex; flex-direction: column; min-width: 0; }
+.dsh-invest-eastmoney-flow-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(3em, 1.2fr) 5.8em 4.6em;
+  align-items: center; gap: 7px; min-width: 0; padding: 5px 0;
+  border: 0; border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 45%, transparent);
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.dsh-invest-eastmoney-flow-row:last-child { border-bottom: 0; }
+@media (hover: hover) { .dsh-invest-eastmoney-flow-row:hover { background: var(--eastmoney-hover); } }
+.dsh-invest-eastmoney-flow-row:focus-visible { outline: 2px solid var(--eastmoney-accent, #2563eb); outline-offset: -2px; }
+.dsh-invest-eastmoney-flow-id { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dsh-invest-eastmoney-flow-name {
+  overflow: hidden; color: var(--eastmoney-text); font-size: 12px; font-weight: 500;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.dsh-invest-eastmoney-flow-meta {
+  overflow: hidden; color: var(--eastmoney-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 9.5px;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.dsh-invest-eastmoney-flow-bar {
+  position: relative; height: 3px; border-radius: 2px;
+  background: color-mix(in srgb, var(--eastmoney-text) 7%, transparent);
+}
+.dsh-invest-eastmoney-flow-bar::before {
+  content: ''; position: absolute; top: -2px; bottom: -2px; left: 50%; width: 1px;
+  background: color-mix(in srgb, var(--eastmoney-border) 90%, transparent);
+}
+.dsh-invest-eastmoney-flow-bar-fill {
+  position: absolute; top: 0; bottom: 0; left: 50%; border-radius: 2px; background: var(--eastmoney-up);
+}
+.dsh-invest-eastmoney-flow-bar-fill[data-tone='down'] { right: 50%; left: auto; background: var(--eastmoney-down); }
+.dsh-invest-eastmoney-flow-bar-fill[data-tone='flat'] { width: 0; }
+.dsh-invest-eastmoney-flow-net, .dsh-invest-eastmoney-flow-pct {
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 10.5px;
+  font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap;
+}
+@container (max-width: 380px) {
+  .dsh-invest-eastmoney-flow-row { grid-template-columns: minmax(0, 1fr) 5.8em 4.6em; gap: 6px; }
+  .dsh-invest-eastmoney-flow-bar { display: none; }
+}
+@container (max-width: 300px) {
+  .dsh-invest-eastmoney-flow-row { grid-template-columns: minmax(0, 1fr) 5.8em; }
+  .dsh-invest-eastmoney-flow-pct { display: none; }
+}
+
+
+/* 热门板块:领涨摘要 + 相对强弱条 */
+.dsh-invest-eastmoney-sector-summary {
+  display: flex; align-items: baseline; gap: 8px; margin: 0 0 3px; padding: 0 0 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 60%, transparent);
+  font-size: 10px; min-width: 0;
+}
+.dsh-invest-eastmoney-sector-summary-inflow {
+  margin-left: auto; color: var(--eastmoney-muted); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.dsh-invest-eastmoney-sector-list { display: flex; flex-direction: column; min-width: 0; }
+.dsh-invest-eastmoney-sector-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(3em, 1.1fr) 4.6em 5.8em minmax(0, 1fr);
+  align-items: center; gap: 7px; min-width: 0; padding: 5px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 45%, transparent);
+}
+.dsh-invest-eastmoney-sector-row:last-child { border-bottom: 0; }
+.dsh-invest-eastmoney-sector-id { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dsh-invest-eastmoney-sector-name {
+  overflow: hidden; color: var(--eastmoney-text); font-size: 12px; font-weight: 500;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.dsh-invest-eastmoney-sector-code {
+  color: var(--eastmoney-muted); font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 9.5px;
+}
+.dsh-invest-eastmoney-sector-bar {
+  position: relative; height: 3px; border-radius: 2px;
+  background: color-mix(in srgb, var(--eastmoney-text) 7%, transparent);
+}
+.dsh-invest-eastmoney-sector-bar::before {
+  content: ''; position: absolute; top: -2px; bottom: -2px; left: 50%; width: 1px;
+  background: color-mix(in srgb, var(--eastmoney-border) 90%, transparent);
+}
+.dsh-invest-eastmoney-sector-bar-fill {
+  position: absolute; top: 0; bottom: 0; left: 50%; border-radius: 2px; background: var(--eastmoney-up);
+}
+.dsh-invest-eastmoney-sector-bar-fill[data-tone='down'] { right: 50%; left: auto; background: var(--eastmoney-down); }
+.dsh-invest-eastmoney-sector-bar-fill[data-tone='flat'] { width: 0; }
+.dsh-invest-eastmoney-sector-pct, .dsh-invest-eastmoney-sector-inflow {
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 10.5px;
+  font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap;
+}
+.dsh-invest-eastmoney-sector-inflow { color: var(--eastmoney-soft); }
+.dsh-invest-eastmoney-sector-leader {
+  overflow: hidden; color: var(--eastmoney-muted); font-size: 10.5px;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+@container (max-width: 380px) {
+  .dsh-invest-eastmoney-sector-row { grid-template-columns: minmax(0, 1fr) 4.6em 5.8em minmax(0, 1fr); gap: 6px; }
+  .dsh-invest-eastmoney-sector-bar { display: none; }
+}
+@container (max-width: 300px) {
+  .dsh-invest-eastmoney-sector-row { grid-template-columns: minmax(0, 1fr) 4.6em 5.8em; }
+  .dsh-invest-eastmoney-sector-leader { display: none; }
+}
+
+/* 热门股票:带涨跌条的热度榜 */
+.dsh-invest-eastmoney-stock-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin: 0 0 3px;
+  padding: 0 0 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 60%, transparent);
+  color: var(--eastmoney-muted);
+  font-size: 10px;
+}
+.dsh-invest-eastmoney-stock-summary-count { color: var(--eastmoney-text); font-weight: 500; }
+.dsh-invest-eastmoney-stock-summary-turnover { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dsh-invest-eastmoney-stock-list { display: flex; flex-direction: column; min-width: 0; }
+.dsh-invest-eastmoney-stock-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(3em, 1.2fr) auto 4.6em;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 0;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 45%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dsh-invest-eastmoney-stock-row:last-child { border-bottom: 0; }
+@media (hover: hover) { .dsh-invest-eastmoney-stock-row:hover { background: var(--eastmoney-hover); } }
+.dsh-invest-eastmoney-stock-row:focus-visible { outline: 2px solid var(--eastmoney-accent, #2563eb); outline-offset: -2px; }
+.dsh-invest-eastmoney-stock-rank {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 5px;
+  background: color-mix(in srgb, var(--eastmoney-text) 5%, transparent);
+  color: var(--eastmoney-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 10px; font-variant-numeric: tabular-nums;
+}
+.dsh-invest-eastmoney-stock-row[data-rank='1'] .dsh-invest-eastmoney-stock-rank {
+  color: var(--eastmoney-accent, #2563eb);
+  background: color-mix(in srgb, var(--eastmoney-accent, #2563eb) 12%, transparent);
+}
+.dsh-invest-eastmoney-stock-row[data-rank='2'] .dsh-invest-eastmoney-stock-rank,
+.dsh-invest-eastmoney-stock-row[data-rank='3'] .dsh-invest-eastmoney-stock-rank {
+  color: var(--eastmoney-soft); background: color-mix(in srgb, var(--eastmoney-text) 8%, transparent);
+}
+.dsh-invest-eastmoney-stock-id { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dsh-invest-eastmoney-stock-name {
+  overflow: hidden; color: var(--eastmoney-text); font-size: 12px; font-weight: 500;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.dsh-invest-eastmoney-stock-row[data-rank='1'] .dsh-invest-eastmoney-stock-name { font-size: 12.5px; }
+.dsh-invest-eastmoney-stock-meta {
+  overflow: hidden; color: var(--eastmoney-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 9.5px;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.dsh-invest-eastmoney-stock-bar {
+  position: relative; height: 3px; border-radius: 2px;
+  background: color-mix(in srgb, var(--eastmoney-text) 7%, transparent);
+}
+.dsh-invest-eastmoney-stock-bar::before {
+  content: ''; position: absolute; top: -2px; bottom: -2px; left: 50%; width: 1px;
+  background: color-mix(in srgb, var(--eastmoney-border) 90%, transparent);
+}
+.dsh-invest-eastmoney-stock-bar-fill {
+  position: absolute; top: 0; bottom: 0; left: 50%;
+  border-radius: 2px; background: var(--eastmoney-up);
+}
+.dsh-invest-eastmoney-stock-bar-fill[data-tone='down'] { right: 50%; left: auto; background: var(--eastmoney-down); }
+.dsh-invest-eastmoney-stock-bar-fill[data-tone='flat'] { width: 0; }
+.dsh-invest-eastmoney-stock-price {
+  color: var(--eastmoney-text); font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap;
+}
+.dsh-invest-eastmoney-stock-pct {
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 10.5px;
+  font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap;
+}
+@container (max-width: 380px) {
+  .dsh-invest-eastmoney-stock-row { grid-template-columns: 20px minmax(0, 1fr) auto 4.6em; gap: 6px; }
+  .dsh-invest-eastmoney-stock-bar { display: none; }
+}
+@container (max-width: 300px) {
+  .dsh-invest-eastmoney-stock-row { grid-template-columns: 20px minmax(0, 1fr) auto; }
+}
+
 .dsh-invest-eastmoney-calendar-list {
   display: flex;
   flex-direction: column;

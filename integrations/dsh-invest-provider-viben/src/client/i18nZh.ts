@@ -77,6 +77,8 @@ export const DICT_ZH = {
   'hot.open': '打开',
 
   'today.empty': '今天还没有讨论',
+  'today.summary.count': '{count} 条',
+  'today.summary.likes': '共 {count} 赞',
   'today.likes': '{count} 赞',
   'today.caption': '社区热议',
   'today.open': '打开原文',

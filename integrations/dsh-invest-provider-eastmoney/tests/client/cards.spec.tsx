@@ -326,8 +326,8 @@ describe('热门股票卡', () => {
     expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined);
     expect(open).not.toHaveBeenCalled();
 
-    // 非交互区域(表头)冒泡到外框 → 整卡打开。
-    click(byText(container, '价格'));
+    // 非交互区域(摘要行)冒泡到外框 → 整卡打开。
+    click(container.querySelector('.dsh-invest-eastmoney-stock-summary-count') as Element);
     expect(open).toHaveBeenCalledTimes(1);
   });
 
@@ -339,7 +339,7 @@ describe('热门股票卡', () => {
 
   it('英文界面用英文标签与缩写的金额单位', () => {
     const container = mount(createElement(HotStocksCard, props({ locale: 'en', data: ready(HOT_STOCKS) })));
-    expect(container.textContent).toContain('Price');
+    expect(container.textContent).toContain('names');
     expect(container.textContent).toContain('Turnover');
     expect(container.textContent).toContain('1.00B');
   });
@@ -446,7 +446,7 @@ describe('涨停聚焦卡', () => {
     click(container.querySelector('[data-limit-up-ticker="600519"]') as Element);
     expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519', undefined);
     expect(open).not.toHaveBeenCalled();
-    click(byText(container, '首封'));
+    click(container.querySelector('.dsh-invest-eastmoney-limitup-ladder') as Element);
     expect(open).toHaveBeenCalledTimes(1);
   });
 });
@@ -514,7 +514,7 @@ describe('暗盘资金卡', () => {
     expect(openInstrument).toHaveBeenCalledWith('eastmoney.sz.stock:300750', undefined);
     expect(open).not.toHaveBeenCalled();
 
-    click(byText(container, '主力净流入'));
+    click(container.querySelector('.dsh-invest-eastmoney-flow-summary') as Element);
     expect(open).toHaveBeenCalledTimes(1);
   });
 
@@ -525,8 +525,9 @@ describe('暗盘资金卡', () => {
       locale: 'en',
       data: ready(CAPITAL_FLOW),
     })));
-    expect(container.textContent).toContain('Main net inflow');
-    expect(container.textContent).toContain('Main net %');
+    expect(container.textContent).toContain('Net in');
+    expect(container.textContent).toContain('Net out');
+    expect(container.textContent).toContain('+12.34%');
   });
 
   it('stale 数据有提示,但不挡住旧值', () => {

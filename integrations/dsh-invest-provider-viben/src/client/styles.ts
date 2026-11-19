@@ -394,6 +394,26 @@ export const VIBEN_CSS = `
 
 /* ── 今天炒什么(首页卡片与详情) ─────────────────────────────────────── */
 
+.dsh-invest-viben-today-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin: 0 0 2px;
+  padding: 0 0 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--viben-border) 55%, transparent);
+  color: var(--viben-muted);
+  font-size: 10px;
+}
+
+.dsh-invest-viben-today-summary-count {
+  color: var(--viben-text);
+  font-weight: 500;
+}
+
+.dsh-invest-viben-today-summary-likes {
+  font-variant-numeric: tabular-nums;
+}
+
 .dsh-invest-viben-today-list {
   display: flex;
   flex-direction: column;
@@ -419,6 +439,30 @@ export const VIBEN_CSS = `
 .dsh-invest-viben-today-row:last-child {
   padding-bottom: 2px;
   border-bottom: 0;
+}
+
+/* 第一条是导语:标题和摘要放大,其余条目退成紧凑列表。 */
+.dsh-invest-viben-today-row[data-lead='true'] {
+  padding: 4px 0 8px;
+}
+
+.dsh-invest-viben-today-row[data-lead='true'] .dsh-invest-viben-today-rank {
+  width: 20px;
+  height: 20px;
+  color: var(--viben-accent);
+  background: color-mix(in srgb, var(--viben-accent) 12%, transparent);
+}
+
+.dsh-invest-viben-today-row[data-lead='true'] .dsh-invest-viben-today-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  -webkit-line-clamp: 3;
+}
+
+.dsh-invest-viben-today-row[data-lead='true'] .dsh-invest-viben-today-summary {
+  margin-top: 3px;
+  color: var(--viben-soft);
+  font-size: 11.5px;
 }
 
 .dsh-invest-viben-today-rank {
