@@ -141,6 +141,7 @@ describe('Pager', () => {
       createElement('div', null, createElement('div', { 'data-row': 'true' }, 'row'))));
     const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
     const row = mounted.query('[data-row="true"]') as HTMLElement;
+    row.style.overflowX = 'auto';
     Object.defineProperty(row, 'scrollWidth', { value: 400, configurable: true });
     Object.defineProperty(row, 'clientWidth', { value: 100, configurable: true });
     // 空白处横滑 = 翻页。
@@ -167,6 +168,20 @@ describe('Pager', () => {
     const row = mounted.query('[data-row="true"]') as HTMLElement;
     await flush(() => {
       row.dispatchEvent(new WheelEvent('wheel', { deltaX: 120, deltaY: 0, bubbles: true }));
+    });
+    expect(onShift).toHaveBeenCalledWith(1);
+  });
+
+  it('内容比卡片宽、但卡片是 overflow: hidden 时照常翻页', async () => {
+    const onShift = vi.fn();
+    mounted = mount(createElement(Pager, { index: 1, count: 3, onShift },
+      createElement('div', null, createElement('div', { 'data-card': 'true' }, 'card'))));
+    const card = mounted.query('[data-card="true"]') as HTMLElement;
+    card.style.overflowX = 'hidden';
+    Object.defineProperty(card, 'scrollWidth', { value: 400, configurable: true });
+    Object.defineProperty(card, 'clientWidth', { value: 100, configurable: true });
+    await flush(() => {
+      card.dispatchEvent(new WheelEvent('wheel', { deltaX: 120, deltaY: 0, bubbles: true }));
     });
     expect(onShift).toHaveBeenCalledWith(1);
   });

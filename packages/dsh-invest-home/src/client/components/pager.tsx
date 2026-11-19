@@ -78,11 +78,14 @@ export function decideWheel(accX: number, deltaX: number, deltaY: number): Swipe
 }
 
 /**
- * 事件目标到翻页器之间有没有能横向滚动的东西(卡片行、代码块)。
+ * 事件目标到翻页器之间有没有**用户能横向滚的**容器(卡片行、代码块)。
  *
- * 必须**停在视口之前**:track 有 n 页宽,视口自己的 `scrollWidth` 永远大于
- * `clientWidth`,连它一起查会把每一次横滑都当成「属于子区域」吃掉。也不能一直
- * 查到 `documentElement` —— 页面里任何一处横向溢出都会让翻页整体失效。
+ * 三个判据缺一不可,每个都对应一次真实误判:
+ *  · **只查视口以内**:track 有 n 页宽,视口自己的 `scrollWidth` 永远大于
+ *    `clientWidth`;查到 `documentElement` 更糟 —— 页面里任何一处横向溢出都会让
+ *    翻页整体失效。
+ *  · **要求 `overflow-x` 是 auto/scroll**:卡片为了圆角写了 `overflow: hidden`,
+ *    里面内容比卡片宽时 `scrollWidth` 一样会更大,但那不是用户能滚的东西。
  *
  * @param target - 事件目标。
  * @param stop - 查询的上界(视口),不含它自己。
@@ -91,7 +94,9 @@ export function decideWheel(accX: number, deltaX: number, deltaY: number): Swipe
 function hasHorizontalScroller(target: EventTarget | null, stop: Element | null): boolean {
   let node: Element | null = target instanceof Element ? target : null;
   while (node !== null && node !== stop) {
-    if (node.scrollWidth > node.clientWidth + 1) return true;
+    const overflowX = getComputedStyle(node).overflowX;
+    if ((overflowX === 'auto' || overflowX === 'scroll')
+      && node.scrollWidth > node.clientWidth + 1) return true;
     node = node.parentElement;
   }
   return false;
@@ -219,9 +224,10 @@ export function Pager(props: PagerProps): ReactElement {
    * 动页面。纵向分量更大时放手,让根节点照常滚。
    */
   const onWheel = (event: ReactWheelEvent<HTMLDivElement>): void => {
-    if (hasHorizontalScroller(event.target, viewportRef.current)) return;
     const now = Date.now();
+    // 先冷却再查 DOM:惯性事件会连续来几百毫秒,不该每次都读一遍样式。
     if (now - lastWheelAt.current < WHEEL_COOLDOWN_MS) return;
+    if (hasHorizontalScroller(event.target, viewportRef.current)) return;
     wheelAcc.current += event.deltaX;
     const direction = decideWheel(wheelAcc.current, event.deltaX, event.deltaY);
     if (direction === 0) return;
