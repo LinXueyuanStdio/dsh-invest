@@ -266,11 +266,7 @@ export const HOME_CSS = `
   display: flex;
   align-items: flex-start;
   touch-action: pan-y;
-  transform: translate3d(
-    calc(var(--home-pager-index, 0) * -100% + var(--home-pager-drag, 0px)),
-    0,
-    0
-  );
+  /* transform 由 pager.tsx 直接写在元素上:自定义属性会继承,白白波及四页面板。 */
   transition: transform 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
   will-change: transform;
 }

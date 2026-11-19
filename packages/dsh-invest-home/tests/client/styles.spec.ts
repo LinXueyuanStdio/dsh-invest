@@ -93,7 +93,9 @@ describe('样式表', () => {
     expect(HOME_CSS).toMatch(/\.dsh-invest-home-pager-viewport\s*\{[^}]*overflow:\s*hidden/);
     expect(HOME_CSS).toMatch(/\.dsh-invest-home-pager\s*\{[^}]*display:\s*flex/);
     expect(HOME_CSS).toMatch(/\.dsh-invest-home-panel\s*\{[^}]*flex:\s*0 0 100%/);
-    expect(HOME_CSS).toContain('var(--home-pager-index');
+    // 位移由 pager.tsx 写在元素上:自定义属性会继承,拖动时波及整棵四页子树。
+    expect(HOME_CSS).not.toContain('--home-pager-drag');
+    expect(HOME_CSS).not.toContain('--home-pager-index');
     expect(HOME_CSS).not.toContain('.dsh-invest-home-panel[hidden]');
     expect(HOME_CSS).toMatch(/\.dsh-invest-home-tab\[aria-selected='true'\]::after/);
   });
