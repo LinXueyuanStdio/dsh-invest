@@ -584,67 +584,24 @@ export const HOME_CSS = `
 .dsh-invest-home-detail {
   box-sizing: border-box;
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 10px;
   min-width: 0;
-  padding: 2px 0 8px;
-}
-
-.dsh-invest-home-detail-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.dsh-invest-home-detail-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  min-height: 28px;
-  padding: 2px 8px;
-  border: 1px solid var(--home-border);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--home-text);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.dsh-invest-home-detail-back:hover {
-  background: var(--home-hover);
-}
-
-.dsh-invest-home-detail-back:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--home-accent) 70%, transparent);
-  outline-offset: 1px;
-}
-
-.dsh-invest-home-detail-title {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--home-text);
-  font-size: 15px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-height: 0;
 }
 
 .dsh-invest-home-detail-body {
+  flex: 1;
   min-width: 0;
+  min-height: 0;
+  padding: 12px;
 }
 
-@container (max-width: 359px) {
-  .dsh-invest-home-detail-head {
-    flex-wrap: wrap;
-  }
-
-  .dsh-invest-home-detail-title {
-    flex-basis: 100%;
-  }
+.dsh-invest-home-page-empty {
+  margin: 0;
+  padding: 24px 12px;
+  color: var(--home-muted);
+  font-size: 13px;
 }
 
 .dsh-invest-home-account-body {
