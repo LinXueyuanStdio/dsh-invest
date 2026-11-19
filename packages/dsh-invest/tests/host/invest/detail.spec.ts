@@ -28,6 +28,27 @@ describe('projectDetail', () => {
     expect(fetchJson).toHaveBeenCalledWith('https://example.test/profile');
   });
 
+  it('读成功与可重试失败记到 hooks；not-covered 不记失败', async () => {
+    const events: string[] = [];
+    const hooks = {
+      success: (venue: string) => { events.push(`ok:${venue}`); },
+      failure: (venue: string) => { events.push(`fail:${venue}`); },
+    };
+    const ports = { fetchJson: async () => ({ status: 200, body: {} }), now: () => 1, warn: () => {} };
+    const ok = projectDetail(sampleManifest(), facet({
+      profile: async () => ({ ok: true, data: { title: 'x', sections: [] }, asOf: 1 }),
+    }), hooks);
+    await ok.profile!({ venue: 'sse', ticker: '510050', locale: 'zh' }, ports);
+    const failing = projectDetail(sampleManifest(), facet({
+      profile: async () => ({ ok: false, code: 'upstream-error', message: '429', retryable: true }),
+    }), hooks);
+    await failing.profile!({ venue: 'sse', ticker: '510050', locale: 'zh' }, ports);
+    // 默认 facet 回 not-covered：调用方的问题，不记成 provider 的失败。
+    const missing = projectDetail(sampleManifest(), facet(), hooks);
+    await missing.profile!({ venue: 'sse', ticker: '510050', locale: 'zh' }, ports);
+    expect(events).toEqual(['ok:sse', 'fail:sse']);
+  });
+
   it('manifest 顶层 requiresApiKey 投影到 provider（detail-only 源没有市场可声明）', () => {
     const manifest = sampleManifest({
       markets: [],

@@ -21,5 +21,7 @@ export const inject = ['invest'];
  * @param ctx - 宿主插件 context。
  */
 export function apply(ctx: InvestHostCtx): void {
-  ctx.effect(() => ctx.invest.provideDatasets(thsDatasets()), 'ths:datasets');
+  ctx.effect(() => ctx.invest.provideDatasets(
+    thsDatasets().map((provider) => ({ ...provider, plugin: name })),
+  ), 'ths:datasets');
 }

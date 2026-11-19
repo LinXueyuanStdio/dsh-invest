@@ -72,6 +72,7 @@ export function providerStatusEntryOf(value: unknown): ProviderStatusEntry | und
     package: name,
     venues: strings(record['venues']),
     configs: strings(record['configs']),
+    datasets: strings(record['datasets']),
     configured: record['configured'] === true,
     writable: record['writable'] === true,
     inUse: {

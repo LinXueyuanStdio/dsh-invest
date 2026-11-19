@@ -12,6 +12,7 @@ import type { DatasetProvider } from 'dsh-invest';
 
 export const hotList: DatasetProvider = {
   id: 'acme:hot-list',                 // <plugin>:<local>，两段都小写
+  plugin: 'dsh-invest-provider-acme',  // 可选：插件页状态表按它归属
   title: { zh: '热度榜', en: 'Hot list' },
   description: { zh: '按成交额排序', en: 'Ranked by turnover' },
   params: { /* ActionArgsSchema，给 agent 与文档用；核心不解释 */ },
@@ -38,6 +39,9 @@ ctx.effect(() => ctx.invest.provideDatasets([hotList]), 'acme:datasets');
 - 同 id 再注册抛错；disposer 只撤自己的（`host/invest/datasets/registry.ts:126-140`）。
 - **与 venue 分开注册**：用一个独立的 `ctx.effect`，这样一块坏了另一块还在
   （`integrations/dsh-invest-provider-eastmoney/src/index.ts:186-191` 的做法）。
+- **带上 `plugin` 归属**：`/provider-status` 用它把 dataset 归到包，没有 venue 的
+  源（sina / ths / viben）才能在状态表里出现。可以在工厂里写，也可以在注册边界统一
+  `map((provider) => ({ ...provider, plugin: PLUGIN_NAME }))`（这四家就是这么做的）。
 
 ## 3 · 五条硬规则
 

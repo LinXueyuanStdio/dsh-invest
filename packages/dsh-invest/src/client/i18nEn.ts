@@ -1546,6 +1546,8 @@ export const DICT_EN = {
   'pluginPage.statVenues': 'Registered sources',
   'pluginPage.statProviders': 'Configuration items',
   'pluginPage.statStorage': 'User data storage',
+  'pluginPage.statSources': 'Sources',
+  'pluginPage.sourcesValue': 'Sources: {count} ({configured} configured)',
   'pluginPage.venuesValue': '{count}',
   'pluginPage.providersValue': '{configured}/{total} configured',
   'pluginPage.providersEmpty': 'No configuration items',

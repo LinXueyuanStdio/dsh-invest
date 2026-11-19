@@ -9,6 +9,7 @@
 
 import type { ProviderConfigBackend } from '../../shared/provider-config.ts';
 import type { ProviderUsageCounts } from '../../shared/provider-status.ts';
+import type { DatasetInfo } from '../../shared/invest/dataset.ts';
 import type { VenueInfo } from '../../shared/invest/projection.ts';
 import type { ConfigRequest, ConfigResponse } from './provider-config-routes.ts';
 import { projectProviderStatus } from './provider-status.ts';
@@ -23,6 +24,8 @@ export interface ProviderStatusDeps {
   usage?(): Promise<ProviderUsageCounts>;
   /** 按 venue 的最近成败；缺席时没有 `health` 段。 */
   health?(): Readonly<Record<string, VenueHealthRecord>>;
+  /** 当前注册的 dataset；缺席时不算 dataset 归属。 */
+  datasets?(): readonly DatasetInfo[];
 }
 
 /** 写 JSON。与 provider-config 保持同一组响应头。 */
@@ -62,6 +65,7 @@ export async function handleProviderStatusRoute(
     revision: deps.revision(),
     ...(usage === undefined ? {} : { usage }),
     ...(deps.health === undefined ? {} : { health: deps.health() }),
+    ...(deps.datasets === undefined ? {} : { datasets: deps.datasets() }),
   }));
   return true;
 }

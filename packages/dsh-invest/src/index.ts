@@ -2182,6 +2182,7 @@ export function createInvestHandler(
           ? {}
           : { usage: () => extras.providerUsage!(sessionHintOf(req)) }),
         ...(extras.venueHealth === undefined ? {} : { health: extras.venueHealth }),
+        ...(extras.datasetRoutes === undefined ? {} : { datasets: extras.datasetRoutes.datasets }),
       });
       return;
     }

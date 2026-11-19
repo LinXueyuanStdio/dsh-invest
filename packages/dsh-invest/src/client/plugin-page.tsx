@@ -24,7 +24,7 @@ import { NAMESPACE, PANEL_ID } from './constants.ts';
 import { describeError } from '../shared/errors.ts';
 import type { ProviderConfigApi, ProviderConfigList } from './provider-config-api.ts';
 import type { ProviderStatusApi } from './provider-status-api.ts';
-import type { ProviderStatusEntry } from '../shared/provider-status.ts';
+import type { ProviderStatusEntry, ProviderStatusList } from '../shared/provider-status.ts';
 import type { ProviderConfigView } from '../shared/provider-config.ts';
 import { ProviderConfigEditor } from './components/provider-settings.tsx';
 import { currentInvestService } from './invest/current.ts';
@@ -260,6 +260,26 @@ function useProviderList(bindings: PluginPageBindings): { read: Read<ProviderCon
   return { read, reload };
 }
 
+/** 读一次 provider 状态表(总览卡的「数据源」用它)。 */
+function useStatusList(bindings: PluginPageBindings): Read<ProviderStatusList> {
+  const api = bindings.providerStatus ?? getShell()?.providerStatus;
+  const [read, setRead] = useState<Read<ProviderStatusList>>(api === undefined ? { status: 'unavailable' } : { status: 'loading' });
+  useEffect(() => {
+    if (api === undefined) {
+      setRead({ status: 'unavailable' });
+      return undefined;
+    }
+    let live = true;
+    setRead({ status: 'loading' });
+    api.list().then(
+      (value) => { if (live) setRead({ status: 'ready', value }); },
+      (error: unknown) => { if (live) setRead({ status: 'failed', message: describeError(error) }); },
+    );
+    return () => { live = false; };
+  }, [api]);
+  return read;
+}
+
 /** 一行统计:标签 + 值(值可能还在读)。 */
 function Stat(props: { label: string; value: string | undefined; pending: boolean }): ReactElement {
   return createElement('div', { className: 'dsh-invest-settings-row' },
@@ -309,6 +329,7 @@ export function WorkbenchOverview({ view, bindings }: { readonly view?: string; 
   const kit = useInvestKit(bindings.localeSource, NAMESPACE);
   const health = useHealth(bindings);
   const providers = useProviderList(bindings);
+  const statuses = useStatusList(bindings);
   const canOpen = useSyncExternalStore(bindings.open.subscribe, bindings.open.getSnapshot, bindings.open.getSnapshot);
   if (view !== undefined && view !== 'page') return null;
 
@@ -331,6 +352,16 @@ export function WorkbenchOverview({ view, bindings }: { readonly view?: string; 
         pending: health.read.status === 'loading',
         value: health.read.status === 'ready' && health.read.value.venues !== undefined
           ? kit.t('pluginPage.venuesValue', { count: health.read.value.venues })
+          : undefined,
+      }),
+      createElement(Stat, {
+        label: kit.t('pluginPage.statSources'),
+        pending: statuses.status === 'loading',
+        value: statuses.status === 'ready'
+          ? kit.t('pluginPage.sourcesValue', {
+            count: statuses.value.providers.length,
+            configured: statuses.value.providers.filter((entry) => entry.configured).length,
+          })
           : undefined,
       }),
       createElement(Stat, {

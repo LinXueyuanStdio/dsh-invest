@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ProviderConfigBackend, ProviderConfigField } from '../../../src/shared/provider-config.ts';
+import type { DatasetInfo } from '../../../src/shared/invest/dataset.ts';
 import type { VenueInfo } from '../../../src/shared/invest/projection.ts';
 import { projectProviderStatus } from '../../../src/host/invest/provider-status.ts';
 
@@ -84,6 +85,7 @@ describe('projectProviderStatus', () => {
       package: 'dsh-invest-provider-binance',
       venues: [],
       configs: ['binance', 'binance-testnet'],
+      datasets: [],
       configured: true,
       writable: true,
       inUse: { charts: 0, watchlist: 0 },
@@ -97,6 +99,29 @@ describe('projectProviderStatus', () => {
       backends: [backendOf('mystery', undefined, { configured: true })],
     });
     expect(status.providers.map((entry) => entry.package)).toEqual(['dsh-invest-provider-fmp']);
+  });
+
+  it('dataset 型 provider 也进表（没有 venue 也能有归属）', async () => {
+    const datasets: DatasetInfo[] = [
+      { id: 'sina:global', plugin: 'dsh-invest-provider-sina', title: { zh: '新浪', en: 'Sina' }, control: false, minIntervalMs: 0, hasSubscribe: false },
+      { id: 'anon:rows', title: { zh: '匿名', en: 'Anon' }, control: false, minIntervalMs: 0, hasSubscribe: false },
+    ];
+    const status = await projectProviderStatus({
+      revision: 1,
+      venues: [],
+      backends: [],
+      datasets,
+    });
+    expect(status.providers).toHaveLength(1);
+    expect(status.providers[0]).toMatchObject({
+      package: 'dsh-invest-provider-sina',
+      venues: [],
+      configs: [],
+      datasets: ['sina:global'],
+      configured: false,
+      writable: false,
+      inUse: { charts: 0, watchlist: 0 },
+    });
   });
 
   it('按 venue 汇总图库/自选计数', async () => {

@@ -137,6 +137,9 @@ export function createDatasetRegistry(options: DatasetRegistryOptions = {}): Dat
     if (control !== undefined && control !== true) {
       throw new Error(`dataset: '${provider.id}' 的 control 只能是 true（收到 ${String(control)}）`);
     }
+    if (provider.plugin !== undefined && (typeof provider.plugin !== 'string' || provider.plugin.trim() === '')) {
+      throw new Error(`dataset: '${provider.id}' 的 plugin 必须是非空包名`);
+    }
   };
 
   /**
@@ -176,6 +179,7 @@ export function createDatasetRegistry(options: DatasetRegistryOptions = {}): Dat
 
   const infoOf = (provider: DatasetProvider): DatasetInfo => ({
     id: provider.id,
+    ...(provider.plugin === undefined ? {} : { plugin: provider.plugin }),
     title: provider.title,
     control: provider.control === true,
     minIntervalMs: datasetMinIntervalMs(provider),

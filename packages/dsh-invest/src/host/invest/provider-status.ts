@@ -15,6 +15,7 @@ import type {
   ProviderStatusList,
   ProviderUsageCounts,
 } from '../../shared/provider-status.ts';
+import type { DatasetInfo } from '../../shared/invest/dataset.ts';
 import type { VenueInfo } from '../../shared/invest/projection.ts';
 import type { VenueHealthRecord } from './venue-health.ts';
 import { projectProviderConfig } from './provider-config-routes.ts';
@@ -31,12 +32,15 @@ export interface ProviderStatusInput {
   readonly usage?: ProviderUsageCounts;
   /** 按 venue 的最近成败；缺席表示这个部署没有记账。 */
   readonly health?: Readonly<Record<string, VenueHealthRecord>>;
+  /** 当前注册的 dataset；宿主没接 dataset 面时缺席。 */
+  readonly datasets?: readonly DatasetInfo[];
 }
 
 /** 一个包在投影过程中攒下的账。 */
 interface Accumulator {
   venues: string[];
   configs: string[];
+  datasets: string[];
   configured: boolean;
   writable: boolean;
 }
@@ -55,7 +59,7 @@ export async function projectProviderStatus(input: ProviderStatusInput): Promise
   const bucket = (name: string): Accumulator => {
     const existing = byPackage.get(name);
     if (existing !== undefined) return existing;
-    const created: Accumulator = { venues: [], configs: [], configured: false, writable: false };
+    const created: Accumulator = { venues: [], configs: [], datasets: [], configured: false, writable: false };
     byPackage.set(name, created);
     return created;
   };
@@ -63,6 +67,11 @@ export async function projectProviderStatus(input: ProviderStatusInput): Promise
   for (const venue of input.venues) {
     if (venue.plugin === undefined) continue;
     bucket(venue.plugin).venues.push(venue.id);
+  }
+
+  for (const dataset of input.datasets ?? []) {
+    if (dataset.plugin === undefined) continue;
+    bucket(dataset.plugin).datasets.push(dataset.id);
   }
 
   for (const backend of input.backends) {
@@ -88,6 +97,7 @@ export async function projectProviderStatus(input: ProviderStatusInput): Promise
         package: name,
         venues,
         configs: [...entry.configs].sort(),
+        datasets: [...entry.datasets].sort(),
         configured: entry.configured,
         writable: entry.configs.length > 0 && entry.writable,
         inUse: {

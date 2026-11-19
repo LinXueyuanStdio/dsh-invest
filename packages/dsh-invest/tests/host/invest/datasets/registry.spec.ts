@@ -47,6 +47,14 @@ describe('dataset registry', () => {
     expect(registry.info()[0]).toMatchObject({ id: 'x:control', control: true, minIntervalMs: 0, hasSubscribe: true });
   });
 
+  it('carries the optional plugin attribution; an empty plugin is rejected', () => {
+    const registry = createDatasetRegistry({ warn: () => {} });
+    registry.provide({ ...provider('x:with-plugin'), plugin: 'dsh-invest-provider-sina' });
+    expect(registry.info()[0]?.plugin).toBe('dsh-invest-provider-sina');
+    expect(() => registry.provide({ ...provider('x:bad-plugin'), plugin: '  ' })).toThrow();
+    expect(registry.get('x:bad-plugin')).toBeUndefined();
+  });
+
   it('rejects control: false at registration', () => {
     const registry = createDatasetRegistry({ warn: () => {} });
     // `control` 是字面量 true 的能力标记；`false` 不是「数据源」，是插件写错了。

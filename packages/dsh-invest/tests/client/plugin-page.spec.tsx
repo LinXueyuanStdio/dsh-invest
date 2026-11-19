@@ -131,6 +131,7 @@ function statusWith(
       package: packageName,
       venues: [...venues],
       configs: ['x'],
+      datasets: [],
       configured: options.configured ?? true,
       writable: true,
       inUse: { charts: options.charts ?? 0, watchlist: options.watchlist ?? 0 },
@@ -334,11 +335,21 @@ describe('workbench 总览', () => {
         viewOf('b', 'other', {}),
       ]),
       health: async () => ({ venues: 42, storage: 'ready', version: '0.0.0' }),
+      providerStatus: statusOf({
+        revision: 1,
+        providers: [
+          { package: 'a', venues: ['a'], configs: ['a'], datasets: [], configured: true, writable: true, inUse: { charts: 0, watchlist: 0 } },
+          { package: 'b', venues: [], configs: [], datasets: ['b:rows'], configured: false, writable: false, inUse: { charts: 0, watchlist: 0 } },
+        ],
+        errors: [],
+      }),
     });
     await withView(createElement(WorkbenchOverview, { view: 'page', bindings }), async (view) => {
       await flush(async () => { await Promise.resolve(); });
       expect(view.text()).toContain(copy('pluginPage.venuesValue', { count: 42 }));
       expect(view.text()).toContain(copy('pluginPage.providersValue', { configured: 1, total: 2 }));
+      // 数据源按包数（含只有一个 dataset 的包）。
+      expect(view.text()).toContain(copy('pluginPage.sourcesValue', { count: 2, configured: 1 }));
       expect(view.text()).toContain(copy('pluginPage.storageReady'));
       expect(view.text()).toContain(copy('pluginPage.openInvest'));
     });

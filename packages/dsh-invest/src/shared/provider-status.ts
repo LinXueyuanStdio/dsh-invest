@@ -36,6 +36,8 @@ export interface ProviderStatusEntry {
   readonly venues: readonly string[];
   /** 它注册的配置后端 id。 */
   readonly configs: readonly string[];
+  /** 它注册的 dataset id（榜单/快照这类没有 venue 的源）。 */
+  readonly datasets: readonly string[];
   /** 至少一个配置项已配置（没有配置项的包为 false）。 */
   readonly configured: boolean;
   /** 有配置项、且全部接受写入。 */
