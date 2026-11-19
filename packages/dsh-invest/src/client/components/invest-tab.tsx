@@ -22,6 +22,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
   type ComponentType,
   type ReactElement,
@@ -303,6 +304,12 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
   const stack = useSyncExternalStore(pagesSubscribe, pagesStack, pagesStack);
   const activeSeat = useSyncExternalStore(pagesSubscribe, pagesSeat, pagesSeat);
   const pageOpen = pages !== undefined && seat === 'tab' && activeSeat === 'tab' && stack.length > 0;
+  const pageShellRef = useRef<HTMLDivElement | null>(null);
+  // inert 走 DOM 属性：宿主 React 版本不一定把 inert 作为自家 prop 渲染出来。
+  useEffect(() => {
+    const element = pageShellRef.current;
+    if (element !== null) element.inert = pageOpen;
+  }, [pageOpen]);
 
   // 页面只属于 invest tab（宿主就是这块 tab）：左栏全局面板不承载整页。
   useEffect(() => {
@@ -353,7 +360,13 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
       : null,
     createElement(
       'div',
-      { className: 'dsh-invest-page-shell', hidden: pageOpen, ...(pageOpen ? { 'aria-hidden': true } : {}) },
+      // 底层页面**不 display:none**：它要继续参与布局（nav 的响应式量宽度），
+      // 只是被页面栈盖住；inert 禁掉它的交互与焦点。
+      {
+        ref: pageShellRef,
+        className: 'dsh-invest-page-shell',
+        ...(pageOpen ? { 'aria-hidden': true } : {}),
+      },
       shell.nav === undefined
         ? content
         : createElement(InvestApp, {

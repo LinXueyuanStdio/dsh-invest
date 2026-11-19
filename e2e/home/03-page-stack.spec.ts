@@ -11,12 +11,12 @@ test('US-2 页面栈：卡详情整页、back、窄/宽标的详情', async ({ p
 
   const stack = page.locator('[data-dsh-invest-page-stack]');
   await expect(stack).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('.dsh-invest-page-shell')).toBeHidden();
+  await expect(page.locator('.dsh-invest-page-shell')).toHaveAttribute('inert', '');
   await expect(stack.locator('.dsh-invest-home-detail[data-card-id="eastmoney:hot-stocks"]')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('us2-page-stack.png'), fullPage: false });
 
   await page.getByRole('button', { name: /返回|Back/i }).click();
   await expect(stack).toHaveCount(0);
-  await expect(page.locator('.dsh-invest-page-shell')).toBeVisible();
+  await expect(page.locator('.dsh-invest-page-shell')).not.toHaveAttribute('inert', '');
   await expect(title).toBeVisible();
 });
