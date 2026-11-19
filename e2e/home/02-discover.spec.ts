@@ -607,6 +607,11 @@ test.describe('US-2 首页发现卡片', () => {
     // 深色只换令牌,卡片外框与标题必须还在(数据列由上游决定,不在这一步断言)。
     await expect(slot(page, 'eastmoney:limit-up').locator('.dsh-invest-home-card-title')).toBeVisible();
     await shot(page, testInfo, 'us2-dark');
+    // 全球机会是这次改版里结构最复杂的一张:深色下单独看一眼分组台账与涨跌条。
+    await slot(page, 'tencent:global').scrollIntoViewIfNeeded();
+    await expect(slot(page, 'tencent:global').locator('[data-global-asset]')).toHaveCount(7, { timeout: 20_000 });
+    await page.waitForTimeout(300);
+    await shot(page, testInfo, 'us2-global-dark');
     await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
 
     // ── 窄容器:单列(masonry 压成一列),不横向溢出 ──────────────────
@@ -618,6 +623,11 @@ test.describe('US-2 首页发现卡片', () => {
     const overflowX = await root.evaluate((element) => element.scrollWidth - element.clientWidth);
     expect(overflowX).toBeLessThanOrEqual(0);
     await shot(page, testInfo, 'us2-narrow');
+    // 窄容器把条形与涨跌额依次收掉,但名称/价格/涨跌幅仍在;单独留一张证据。
+    await slot(page, 'tencent:global').scrollIntoViewIfNeeded();
+    await expect(slot(page, 'tencent:global').locator('[data-global-asset]')).toHaveCount(7, { timeout: 20_000 });
+    await page.waitForTimeout(300);
+    await shot(page, testInfo, 'us2-global-narrow');
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await expect(root).toBeVisible();

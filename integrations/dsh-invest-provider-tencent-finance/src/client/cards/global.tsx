@@ -5,8 +5,9 @@
  * `tencent:global`（改 id 会把默认布局里的位置变成残留行），dataset 由注册元数据
  * 指向新浪。载荷里没有中文名（上游是 GBK），所以七个标签全部按 id 由 i18n 给。
  *
- * 卡片画「标签 + 最新价 + 涨跌额/涨跌幅」七行 + asOf + 来源标注；详情是同一份数据
- * 的放大表（多出今开/最高/最低/行情时间）。整卡点击交给首页外框，本组件**没有
+ * 卡片是一张**分组行情台账**（全球指数 / 商品），每行画「名称 + 零轴发散条 +
+ * 最新价 + 涨跌额/涨跌幅」；详情是同一份数据的放大表（多出今开/最高/最低/行情
+ * 时间）。分组与条形都来自真实载荷，不是装饰。整卡点击交给首页外框，本组件**没有
  * 标的行**、不调 `openInstrument`，行内也没有按钮。
  *
  * 解析规则只在 `snapshotOf` 一处：只认七个固定 id 与有限数；未知 id、坏行丢掉，
@@ -46,6 +47,10 @@ const ASSET_LABEL_KEYS: Readonly<Record<GlobalAssetId, DictKey>> = {
   brent: 'global.asset.brent',
   newYorkGold: 'global.asset.newYorkGold',
 };
+
+/** 指数与商品分两组读;DOM 顺序仍是全局固定顺序,分组只改变视觉层级。 */
+const GLOBAL_INDEX_IDS: readonly GlobalAssetId[] = ['sse', 'hangSeng', 'nasdaq', 'kospi', 'nikkei'];
+const GLOBAL_COMMODITY_IDS: readonly GlobalAssetId[] = ['brent', 'newYorkGold'];
 
 /** 有限数。 */
 function numberOf(value: unknown): number | undefined {
@@ -175,42 +180,98 @@ function findQuote(quotes: readonly GlobalQuote[], id: GlobalAssetId): GlobalQuo
 /** 数据来源标注：全球行情不是腾讯的数据，卡片与详情都要写清。 */
 function SourceNote(props: { readonly locale?: string }): ReactElement {
   return (
-    <p className="dsh-invest-tencent-source" data-global-source>
+    <span className="dsh-invest-tencent-source" data-global-source>
       {translator(props.locale)('global.source')}
-    </p>
+    </span>
   );
+}
+
+/** 涨/跌/平家数只用作一句概览;缺失的资产不参与统计。 */
+function breadthOf(quotes: readonly GlobalQuote[]): { readonly up: number; readonly down: number; readonly flat: number } {
+  let up = 0;
+  let down = 0;
+  let flat = 0;
+  for (const quote of quotes) {
+    if (quote.changePct > 0) up += 1;
+    else if (quote.changePct < 0) down += 1;
+    else flat += 1;
+  }
+  return { up, down, flat };
 }
 
 /** 卡片里的一行（不是按钮：整卡点击归首页外框）。 */
 function AssetLine(props: {
   readonly id: GlobalAssetId;
   readonly quote: GlobalQuote | undefined;
+  readonly maxAbs: number;
   readonly locale?: string;
 }): ReactElement {
   const t: Translate = translator(props.locale);
   const { quote } = props;
+  const tone = quote === undefined
+    ? 'missing'
+    : quote.changePct > 0
+      ? 'up'
+      : quote.changePct < 0
+        ? 'down'
+        : 'flat';
+  const ratio = quote === undefined || props.maxAbs <= 0
+    ? 0
+    : Math.min(1, Math.abs(quote.changePct) / props.maxAbs);
   return (
-    <div className="dsh-invest-tencent-global-row" data-global-asset={props.id}>
-      <span className="dsh-invest-tencent-global-name">
+    <div className="dsh-invest-tencent-global-quote" data-global-asset={props.id} data-tone={tone}>
+      <span className="dsh-invest-tencent-global-quote-name">{t(ASSET_LABEL_KEYS[props.id])}</span>
+      <span className="dsh-invest-tencent-global-quote-bar" aria-hidden="true">
         <span
-          className="dsh-invest-tencent-global-tone"
-          data-tone={quote === undefined ? 'missing' : quote.change > 0 ? 'up' : quote.change < 0 ? 'down' : 'flat'}
-          aria-hidden="true"
+          className="dsh-invest-tencent-global-quote-fill"
+          data-tone={tone === 'missing' ? 'flat' : tone}
+          style={{ width: `${ratio * 50}%` }}
         />
-        {t(ASSET_LABEL_KEYS[props.id])}
       </span>
       {quote === undefined ? (
-        <span className="dsh-invest-tencent-global-missing">{t('global.unavailable')}</span>
+        <span className="dsh-invest-tencent-global-quote-missing">{t('global.unavailable')}</span>
       ) : (
         <>
-          <span className="dsh-invest-tencent-global-value">{formatPrice(quote.price)}</span>
-          <span className={`dsh-invest-tencent-global-change ${toneClass(quote.change)}`}>
-            <span>{formatChange(quote.change)}</span>
-            <span className="dsh-invest-tencent-global-pct">{formatPct(quote.changePct)}</span>
+          <span className="dsh-invest-tencent-global-quote-price">{formatPrice(quote.price)}</span>
+          <span className={`dsh-invest-tencent-global-quote-change ${toneClass(quote.change)}`}>
+            {formatChange(quote.change)}
+          </span>
+          <span className={`dsh-invest-tencent-global-quote-pct ${toneClass(quote.changePct)}`}>
+            {formatPct(quote.changePct)}
           </span>
         </>
       )}
     </div>
+  );
+}
+
+/** 一组资产:组头是结构性信息(指数/商品),不是装饰。 */
+function QuoteGroup(props: {
+  readonly title: string;
+  readonly count: number;
+  readonly ids: readonly GlobalAssetId[];
+  readonly quotes: readonly GlobalQuote[];
+  readonly maxAbs: number;
+  readonly locale?: string;
+}): ReactElement {
+  return (
+    <section className="dsh-invest-tencent-global-group" aria-label={props.title}>
+      <div className="dsh-invest-tencent-global-group-head">
+        <h4 className="dsh-invest-tencent-global-group-title">{props.title}</h4>
+        <span className="dsh-invest-tencent-global-group-count">{props.count}</span>
+      </div>
+      <div className="dsh-invest-tencent-global-group-rows">
+        {props.ids.map((id) => (
+          <AssetLine
+            key={id}
+            id={id}
+            quote={findQuote(props.quotes, id)}
+            maxAbs={props.maxAbs}
+            locale={props.locale}
+          />
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -267,21 +328,51 @@ export function GlobalCard(props: HomeCardProps): ReactElement {
         ready={(value, stale, asOf) => {
           const snapshot = snapshotOf(value);
           if (snapshot === undefined) return stateBlock(t, 'state.empty');
+          const breadth = breadthOf(snapshot.quotes);
+          const maxAbs = snapshot.quotes.reduce((top, quote) => Math.max(top, Math.abs(quote.changePct)), 0);
           return (
             <>
               {staleBlock(t, stale)}
-              <p className="dsh-invest-tencent-caption">
-                {t('global.caption', { count: GLOBAL_ASSET_IDS.length })}
+              <p className="dsh-invest-tencent-global-summary">
+                <span className="dsh-invest-tencent-global-summary-title">
+                  {t('global.caption', { count: GLOBAL_ASSET_IDS.length })}
+                </span>
+                <span className="dsh-invest-tencent-global-breadth" data-global-breadth>
+                  {breadth.up > 0 ? (
+                    <span className="dsh-invest-tencent-up">{t('global.breadth.up', { count: breadth.up })}</span>
+                  ) : null}
+                  {breadth.down > 0 ? (
+                    <span className="dsh-invest-tencent-down">{t('global.breadth.down', { count: breadth.down })}</span>
+                  ) : null}
+                  {breadth.flat > 0 ? (
+                    <span className="dsh-invest-tencent-global-breadth-flat">
+                      {t('global.breadth.flat', { count: breadth.flat })}
+                    </span>
+                  ) : null}
+                </span>
               </p>
-              <div className="dsh-invest-tencent-global-list">
-                {GLOBAL_ASSET_IDS.map((id) => (
-                  <AssetLine key={id} id={id} quote={findQuote(snapshot.quotes, id)} locale={props.locale} />
-                ))}
-              </div>
-              <p className="dsh-invest-tencent-asof" data-global-asof>
-                {t('global.asOf', { time: formatAsOf(asOf) })}
+              <QuoteGroup
+                title={t('global.group.indices')}
+                count={GLOBAL_INDEX_IDS.length}
+                ids={GLOBAL_INDEX_IDS}
+                quotes={snapshot.quotes}
+                maxAbs={maxAbs}
+                locale={props.locale}
+              />
+              <QuoteGroup
+                title={t('global.group.commodities')}
+                count={GLOBAL_COMMODITY_IDS.length}
+                ids={GLOBAL_COMMODITY_IDS}
+                quotes={snapshot.quotes}
+                maxAbs={maxAbs}
+                locale={props.locale}
+              />
+              <p className="dsh-invest-tencent-global-footer">
+                <span className="dsh-invest-tencent-asof" data-global-asof>
+                  {t('global.asOf', { time: formatAsOf(asOf) })}
+                </span>
+                <SourceNote locale={props.locale} />
               </p>
-              <SourceNote locale={props.locale} />
             </>
           );
         }}
@@ -328,10 +419,12 @@ export function GlobalDetail(props: HomeCardDetailProps): ReactElement {
                   />
                 ))}
               </div>
-              <p className="dsh-invest-tencent-asof" data-global-asof>
-                {t('global.asOf', { time: formatAsOf(asOf) })}
+              <p className="dsh-invest-tencent-global-footer">
+                <span className="dsh-invest-tencent-asof" data-global-asof>
+                  {t('global.asOf', { time: formatAsOf(asOf) })}
+                </span>
+                <SourceNote locale={props.locale} />
               </p>
-              <SourceNote locale={props.locale} />
             </>
           );
         }}
