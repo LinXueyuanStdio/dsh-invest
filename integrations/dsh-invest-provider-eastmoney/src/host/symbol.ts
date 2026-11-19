@@ -45,8 +45,8 @@ function segmentsOf(venue: string): readonly string[] {
   const decl = venueDeclOf(venue);
   if (decl === undefined) return [];
   if (decl.marketType === 'etf') return decl.exchange === 'sh' ? ['5'] : ['15', '16', '18'];
-  if (decl.exchange === 'sh') return ['6', '9', '11', '12'];
-  if (decl.exchange === 'bj') return ['4', '8'];
+  if (decl.exchange === 'sh') return ['6', '11', '12'];
+  if (decl.exchange === 'bj') return ['4', '8', '920'];
   return ['0', '2', '3', '13'];
 }
 
