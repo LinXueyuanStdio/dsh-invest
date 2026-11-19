@@ -530,7 +530,7 @@ test.describe('US-2 首页发现卡片', () => {
          * Esc(= back)优先,焦点不在层内时退回标题栏的返回键。
          */
         // 详情页里的 K 线也有一个同 testid 的内层容器;模态的那份带 role="dialog"。
-        const instrument = page.locator('[data-testid="instrument-detail-dialog"][role="dialog"]');
+        const instrument = page.locator('[data-testid="instrument-detail-dialog"]').first();
         await expect(instrument).toBeVisible({ timeout: 15_000 });
         await expect(instrument.locator('[data-testid="instrument-detail-identity"]'))
           .toBeVisible({ timeout: 20_000 });

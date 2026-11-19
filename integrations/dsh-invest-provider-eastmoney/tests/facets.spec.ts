@@ -29,19 +29,27 @@ describe('symbol', () => {
     expect(eastmoneySymbolOf('510050')).toEqual({ code: '510050', market: 1 });
     expect(eastmoneySymbolOf(' 159915 ')).toEqual({ code: '159915', market: 0 });
     expect(eastmoneySymbolOf('161725')).toEqual({ code: '161725', market: 0 });
+    // 扩展后的股票段:手写代码可用(目录仍只列 ETF)。
+    expect(eastmoneySymbolOf('301348')).toEqual({ code: '301348', market: 0 });
+    expect(eastmoneySymbolOf('600519')).toEqual({ code: '600519', market: 1 });
+    expect(eastmoneySymbolOf('sh600519')).toEqual({ code: '600519', market: 1 });
+    expect(eastmoneySymbolOf('sz301348')).toEqual({ code: '301348', market: 0 });
+    // 前缀与代码段冲突仍然拒绝。
+    expect(eastmoneySymbolOf('sh301348')).toBeUndefined();
   });
 
   it('显式前缀必须与代码段一致,不能借前缀绕过代码段', () => {
     expect(eastmoneySymbolOf('sh510050')).toEqual({ code: '510050', market: 1 });
     expect(eastmoneySymbolOf('SZ159915')).toEqual({ code: '159915', market: 0 });
-    // 股票代码不是这个源的覆盖范围;带前缀也不能放行(实测上游认 1.600519 = 贵州茅台)。
-    expect(eastmoneySymbolOf('600519')).toBeUndefined();
-    expect(eastmoneySymbolOf('000001')).toBeUndefined();
-    expect(eastmoneySymbolOf('sh600519')).toBeUndefined();
-    expect(eastmoneySymbolOf('sz000001')).toBeUndefined();
+    // 股票段也在覆盖范围内(目录仍只列 ETF),前缀必须与代码段一致。
+    expect(eastmoneySymbolOf('600519')).toEqual({ code: '600519', market: 1 });
+    expect(eastmoneySymbolOf('000001')).toEqual({ code: '000001', market: 0 });
+    expect(eastmoneySymbolOf('sh600519')).toEqual({ code: '600519', market: 1 });
+    expect(eastmoneySymbolOf('sz000001')).toEqual({ code: '000001', market: 0 });
     // 前缀与代码段冲突:159915 是深市代码,写 sh 会让上游收到不存在的 1.159915。
     expect(eastmoneySymbolOf('sh159915')).toBeUndefined();
     expect(eastmoneySymbolOf('sz510050')).toBeUndefined();
+    expect(eastmoneySymbolOf('sz600519')).toBeUndefined();
     expect(eastmoneySymbolOf('51005')).toBeUndefined();
   });
 });
@@ -147,11 +155,13 @@ describe('venue', () => {
       .toThrow(/时间不合法/);
   });
 
-  it('accepts 只认场内基金代码段', () => {
+  it('accepts 覆盖常见 A 股/基金代码段', () => {
     expect(eastmoneyAccepts('510050')).toBe(true);
     expect(eastmoneyAccepts('sh510300')).toBe(true);
-    expect(eastmoneyAccepts('600519')).toBe(false);
-    expect(eastmoneyAccepts('sh600519')).toBe(false);
+    expect(eastmoneyAccepts('600519')).toBe(true);
+    expect(eastmoneyAccepts('301348')).toBe(true);
+    expect(eastmoneyAccepts('sh600519')).toBe(true);
+    expect(eastmoneyAccepts('abc')).toBe(false);
   });
 
   it('目录走 catalog 切面且上报 type: etf', async () => {
