@@ -302,6 +302,7 @@ export function HomePage(props: HomePageProps): ReactElement {
       ? createElement(tab.component, {
         ...(props.locale === undefined ? {} : { locale: props.locale }),
         active: tab.id === activeTab?.id,
+        ...(tab.id === activeTab?.id ? {} : { warm: true }),
         ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
         ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
         // 兼容旧契约:tab 仍收到 search,但首页不再往这里传非空词(搜索走浮层)。

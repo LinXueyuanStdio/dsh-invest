@@ -64,7 +64,7 @@ function makeSlots(initial: readonly TabSeed[] = []): { slots: SlotsLike; add(se
 /** 一个把 props 写进文本的 tab,便于断言传到面板里的环境。 */
 function Probe(props: InvestHomeTabProps) {
   return createElement('div', { 'data-probe': 'true' },
-    `active=${String(props.active)};search=${props.search};locale=${props.locale ?? ''}`);
+    `active=${String(props.active)};warm=${String(props.warm)};search=${props.search};locale=${props.locale ?? ''}`);
 }
 
 /** 账号弹窗(portal 到 document.body,不在页面容器里)。 */
@@ -201,6 +201,19 @@ describe('切页', () => {
     expect(panels()[0]?.getAttribute('aria-hidden')).toBe('true');
     expect(panels()[1]?.getAttribute('aria-hidden')).toBeNull();
     expect(panels()[1]?.textContent).toContain('active=true');
+  });
+
+  it('相邻页拿到 warm,当前页没有', async () => {
+    const host = makeSlots([
+      { id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' },
+    ]);
+    const view = render({ slots: host.slots });
+    await flush();
+    const panels = (): Element[] => view.queryAll('[role="tabpanel"]');
+    expect(panels()[0]?.textContent).toContain('active=true');
+    expect(panels()[1]?.textContent).toContain('warm=true');
+    // 当前页不给 warm(它有 active),别把两档混成一个真值。
+    expect(panels()[0]?.textContent).toContain('warm=undefined');
   });
 
   it('方向键在 tab 之间移动(Home / End 也认)', async () => {

@@ -14,6 +14,13 @@ export interface InvestHomeTabProps {
   readonly locale?: string;
   /** 这个 tab 现在是不是可见的那一个。轮询/定时器应当按它停表。 */
   readonly active: boolean;
+  /**
+   * 相邻页的预热信号:这一页马上就到,但还不是可见的那一页。
+   *
+   * 只表达「可以准备了」,不是「现在就去请求」—— 取数仍由 `active` 独占,
+   * 否则首帧会同时发好几页的请求。旧 tab 不读它,行为与今天完全一致。
+   */
+  readonly warm?: boolean;
   /** 本页所属会话(宿主没给时缺席)。 */
   readonly sessionId?: string;
   /** 本页所属工作区的绝对路径(宿主没给时缺席)。 */
