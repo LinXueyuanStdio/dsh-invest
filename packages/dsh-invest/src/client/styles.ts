@@ -15973,6 +15973,7 @@ const CSS = `
 
 .dsh-invest-onboarding-link {
   flex: none;
+  white-space: nowrap;
   border: 0;
   background: transparent;
   color: var(--dsw-alias-brand-text, var(--dsw-alias-brand-primary, #4d6bfe));
@@ -15998,39 +15999,51 @@ const CSS = `
 
 .dsh-invest-onboarding-footer {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
   margin-top: auto;
-  padding-top: 8px;
+  padding-top: 10px;
   border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
 }
 
 .dsh-invest-onboarding-note {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 5px;
+  width: 100%;
   font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
 .dsh-invest-onboarding-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
+  width: 100%;
 }
 
 .dsh-invest-onboarding-need {
+  margin-right: auto;
   font-size: 11px;
+  line-height: 1.4;
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
 .dsh-invest-onboarding-later {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex: none;
+  white-space: nowrap;
   gap: 6px;
+  min-width: 64px;
   height: 34px;
-  padding: 0 14px;
+  padding: 0 16px;
   border-radius: 8px;
   font-size: 13px;
   cursor: pointer;
@@ -16043,9 +16056,12 @@ const CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
+  white-space: nowrap;
   gap: 6px;
+  min-width: 112px;
   height: 34px;
-  padding: 0 14px;
+  padding: 0 18px;
   border-radius: 8px;
   font-size: 13px;
   cursor: pointer;
@@ -16117,13 +16133,26 @@ const CSS = `
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .dsh-invest-onboarding-footer {
-    flex-wrap: wrap;
+  .dsh-invest-onboarding-actions {
+    justify-content: stretch;
+  }
+
+  .dsh-invest-onboarding-need {
+    flex: 1 1 100%;
+    margin-right: 0;
+  }
+
+  .dsh-invest-onboarding-link {
+    flex: 1 1 100%;
+    text-align: center;
+  }
+
+  .dsh-invest-onboarding-later {
+    flex: 1 1 auto;
   }
 
   .dsh-invest-onboarding-start {
-    flex: 1;
-    justify-content: center;
+    flex: 1 1 100%;
   }
 }
 
