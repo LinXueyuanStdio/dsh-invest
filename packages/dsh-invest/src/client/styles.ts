@@ -217,6 +217,72 @@ const CSS = `
   gap: 10px;
   height: 100%;
   min-height: 0;
+  /* 页面栈的绝对定位层以它为包含块（不用 fixed：容器查询会改包含块）。 */
+  position: relative;
+}
+
+.dsh-invest-page-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.dsh-invest-page-shell[hidden] {
+  display: none;
+}
+
+.dsh-invest-page-stack {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--dsh-color-bg-elevated, #fff);
+  color: var(--dsh-color-text, inherit);
+}
+
+.dsh-invest-page-stack-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--dsh-color-border, rgba(127, 127, 127, 0.2));
+}
+
+.dsh-invest-page-stack-back {
+  appearance: none;
+  border: 1px solid var(--dsh-color-border, rgba(127, 127, 127, 0.2));
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 4px 10px;
+}
+
+.dsh-invest-page-stack-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-page-stack-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.dsh-invest-page-stack-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
 }
 
 /*
@@ -744,6 +810,19 @@ const CSS = `
   border-radius: 7px;
   color: var(--dsw-alias-state-warn-label, var(--dsw-alias-label-secondary, inherit));
   font-size: 11.5px;
+}
+
+.dsh-invest-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-settings-section:first-child {
+  border-top: 0;
+  padding-top: 0;
 }
 
 .dsh-invest-settings-group {
@@ -14914,6 +14993,21 @@ const CSS = `
 .dsh-invest-provider-config-note { margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 11px; }
 .dsh-invest-provider-config-foot { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 10.5px; }
 .dsh-invest-provider-config { display: flex; flex-direction: column; gap: 12px; }
+/* 插件页总览:一行摘要 + 七个分组行;无卡片、无逐源列表。 */
+.dsh-invest-plugin-summary { display: flex; flex-direction: column; }
+.dsh-invest-plugin-summary-line { margin: 0; padding: 2px 0 8px; color: var(--dsw-alias-label-secondary, inherit); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.dsh-invest-plugin-group { display: flex; align-items: baseline; gap: 10px; min-height: 32px; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); }
+.dsh-invest-plugin-group-title { color: var(--dsw-alias-label-primary, inherit); font-size: 12.5px; font-weight: 500; }
+.dsh-invest-plugin-group-count { margin-left: auto; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 行页的平铺段:段间发丝线,不套卡片。 */
+.dsh-invest-provider-coverage { display: flex; gap: 6px; flex-wrap: wrap; color: var(--dsw-alias-label-secondary, inherit); font-size: 11.5px; line-height: 1.6; }
+.dsh-invest-provider-coverage-label { color: var(--dsw-alias-label-tertiary, inherit); }
+.dsh-invest-provider-chips { display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--dsw-alias-label-tertiary, inherit); font-size: 10.5px; }
+.dsh-invest-chip + .dsh-invest-chip::before { content: '·'; margin-right: 5px; }
+.dsh-invest-provider-docs { align-self: flex-start; color: var(--dsw-alias-brand-primary, var(--dsw-alias-label-primary, inherit)); font-size: 11.5px; text-decoration: none; }
+.dsh-invest-provider-docs:hover { text-decoration: underline; }
+.dsh-invest-provider-section { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 2px; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); }
+.dsh-invest-provider-note { margin: 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11.5px; }
 .dsh-invest-provider-config-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--dsw-alias-border-l1,currentColor); border-radius: 10px; background: var(--dsw-alias-bg-layer-1,#fff); }
 .dsh-invest-provider-config-form-head { display: flex; align-items: flex-start; gap: 9px; }
 .dsh-invest-provider-config-form-head > span:nth-child(2) { flex: 1; min-width: 0; }
