@@ -182,19 +182,19 @@ export function parseEastmoneyKline(payload: unknown): FeedBar[] {
  * @returns 可注册进 `ctx.invest` 的 venue。
  */
 /** 场内基金的标的判定；manifest 的符号语法与 `accepts` 共用。 */
-export function eastmoneyAccepts(ticker: string): boolean {
-  return eastmoneySymbolOf(ticker) !== undefined;
+export function eastmoneyAccepts(venue: string, ticker: string): boolean {
+  return eastmoneySymbolOf(venue, ticker) !== undefined;
 }
 
 /**
  * 东方财富的市场声明。
  * @returns 单市场（场内 ETF / LOF）+ 交易时钟。
  */
-export function eastmoneyMarkets(): readonly MarketDecl[] {
+export function eastmoneyMarkets(venue: string): readonly MarketDecl[] {
   return [{
     family: 'etf',
     display: { zh: '场内基金', en: 'On-exchange funds' },
-    symbols: { matches: eastmoneyAccepts },
+    symbols: { matches: (ticker: string) => eastmoneyAccepts(venue, ticker) },
     clock: {
       timezone: 'Asia/Shanghai',
       sessions: [
@@ -214,11 +214,11 @@ export function eastmoneyMarkets(): readonly MarketDecl[] {
  * @param catalogBase - 目录端点 origin 或镜像。
  * @returns 场内基金列表，折成 `SymbolRow`。
  */
-export function eastmoneyCatalogFacet(catalogBase: string = CATALOG_BASE): CatalogFacet {
+export function eastmoneyCatalogFacet(venue: string, catalogBase: string = CATALOG_BASE): CatalogFacet {
   return {
     caps: {},
     async list(_market, port): Promise<readonly SymbolRow[]> {
-      const instruments = await fetchCatalog(port.fetchJson, {
+      const instruments = await fetchCatalog(venue, port.fetchJson, {
         hosts: catalogBase === CATALOG_BASE ? CATALOG_HOSTS : [catalogBase],
       });
       return instruments.map((instrument) => {
@@ -254,7 +254,7 @@ function toBar(bar: FeedBar): Bar {
  * @param baseUrl - K 线端点 origin（测试/代理镜像可换）。
  * @returns 日/周/月与分钟的统一读取面。
  */
-export function eastmoneyHistoryFacet(baseUrl: string = KLINE_BASE): HistoryFacet {
+export function eastmoneyHistoryFacet(venue: string, baseUrl: string = KLINE_BASE): HistoryFacet {
   return {
     caps: {
       timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'],
@@ -263,7 +263,7 @@ export function eastmoneyHistoryFacet(baseUrl: string = KLINE_BASE): HistoryFace
       notCoveredStatus: [],
     },
     async fetch(q, port) {
-      const symbol = eastmoneySymbolOf(q.series.symbol);
+      const symbol = eastmoneySymbolOf(venue, q.series.symbol);
       if (symbol === undefined) throw new Error(`${q.series.symbol} 不是场内基金代码。`);
       const klt = KLT[q.series.timeframe];
       if (klt === undefined) {

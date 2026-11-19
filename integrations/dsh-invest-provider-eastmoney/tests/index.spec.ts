@@ -74,9 +74,9 @@ describe('apply', () => {
 
     expect(name).toBe('dsh-invest-provider-eastmoney');
 
-    expect(host.manifests).toHaveLength(1);
+    expect(host.manifests).toHaveLength(3);
     const manifest = host.manifests[0]!;
-    expect(manifest.id).toBe('eastmoney');
+    expect(manifest.id).toBe('eastmoney.sh');
     expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'history', 'lake']);
     expect(manifest.markets.length).toBeGreaterThan(0);
 
@@ -116,7 +116,7 @@ describe('apply', () => {
     const detail = host.manifests[0]!.facets.detail!;
     expect(detail.accepts({ venue: 'sse', symbol: '510050' })).toBe(true);
     expect(detail.accepts({ venue: 'szse', symbol: '159915' })).toBe(true);
-    expect(detail.accepts({ venue: 'eastmoney', symbol: '510300' })).toBe(true);
+    expect(detail.accepts({ venue: 'eastmoney.sh', symbol: '510300' })).toBe(true);
     expect(detail.accepts({ venue: 'tencent', symbol: '600519' })).toBe(true);
     expect(detail.accepts({ venue: 'binance', symbol: '510050' })).toBe(false);
     expect(detail.accepts({ venue: 'fmp', symbol: 'AAPL' })).toBe(false);

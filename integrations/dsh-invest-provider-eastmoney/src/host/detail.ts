@@ -26,11 +26,11 @@ import type {
   ProfileSection,
 } from 'dsh-invest';
 import { DETAIL_LABEL, SOURCE_ID } from '../shared/descriptor.ts';
-import { eastmoneySymbolOf, type EastmoneySymbol } from './symbol.ts';
+import { eastmoneySymbolOf, eastmoneySymbolOfAny, type EastmoneySymbol } from './symbol.ts';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36';
 const NEWS_URL = 'https://search-api-web.eastmoney.com/search/jsonp';
-const CN_VENUES = new Set(['tencent', 'eastmoney', 'sse', 'szse']);
+const CN_VENUES = new Set(['tencent', 'eastmoney', 'eastmoney.sh', 'eastmoney.sz', 'eastmoney.bj', 'sse', 'szse']);
 
 /** 对象但不是数组。 */
 function recordOf(value: unknown): Record<string, unknown> | undefined {
@@ -75,10 +75,10 @@ type DetailTarget =
  * `sh`/`sz` 前缀必须一致。否则 `sh159915` 这种写法会被当成深市 ETF，
  * 去拉一个不存在的 secid。
  */
-function targetOf(ticker: string): DetailTarget | undefined {
+function targetOf(venue: string, ticker: string): DetailTarget | undefined {
   const stock = codeOf(ticker);
   if (stock !== undefined) return { kind: 'stock', code: stock };
-  const symbol = eastmoneySymbolOf(ticker);
+  const symbol = eastmoneySymbolOf(venue, ticker) ?? eastmoneySymbolOfAny(ticker);
   return symbol === undefined ? undefined : { kind: 'etf', symbol };
 }
 
@@ -840,9 +840,9 @@ export function eastmoneyDetailProvider(): DetailProvider {
     id: `${SOURCE_ID}:detail`,
     label: DETAIL_LABEL,
     priority: 100,
-    accepts: ({ venue, ticker }) => CN_VENUES.has(venue.toLowerCase()) && targetOf(ticker) !== undefined,
+    accepts: ({ venue, ticker }) => CN_VENUES.has(venue.toLowerCase()) && targetOf(venue, ticker) !== undefined,
     async profile(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>> {
-      const target = targetOf(query.ticker);
+      const target = targetOf(query.venue, query.ticker);
       if (target === undefined) {
         return { ok: false, code: 'not-covered', message: '东财只提供沪深 A 股与场内 ETF 的简况。' };
       }
@@ -851,7 +851,7 @@ export function eastmoneyDetailProvider(): DetailProvider {
         : etfProfile(target.symbol, query, ports);
     },
     async news(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>> {
-      const target = targetOf(query.ticker);
+      const target = targetOf(query.venue, query.ticker);
       if (target === undefined) {
         return { ok: false, code: 'not-covered', message: '东财只提供沪深 A 股与场内 ETF 的资讯。' };
       }
@@ -905,7 +905,7 @@ export function eastmoneyDetailProvider(): DetailProvider {
       }
     },
     async depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
-      const target = targetOf(query.ticker);
+      const target = targetOf(query.venue, query.ticker);
       /*
        * 只给 ETF 提供盘口。A 股的五档是腾讯 provider 的职责：本 provider 若也认领，
        * 会变成「同一个 section 两个源」，而东财这一路在部分网络里根本连不上。

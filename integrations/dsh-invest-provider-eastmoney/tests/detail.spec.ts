@@ -81,7 +81,7 @@ describe('eastmoney news provider', () => {
   test('认沪深 A 股与场内 ETF，不认其它市场', () => {
     const provider = eastmoneyDetailProvider();
     expect(provider.accepts({ venue: 'tencent', ticker: '600519' })).toBe(true);
-    expect(provider.accepts({ venue: 'eastmoney', ticker: '510300' })).toBe(true);
+    expect(provider.accepts({ venue: 'eastmoney.sh', ticker: '510300' })).toBe(true);
     expect(provider.accepts({ venue: 'sse', ticker: 'sh510050' })).toBe(true);
     expect(provider.accepts({ venue: 'szse', ticker: '159915' })).toBe(true);
     expect(provider.accepts({ venue: 'tencent', ticker: '700.HK' })).toBe(false);
@@ -329,7 +329,7 @@ describe('eastmoney ETF（场内基金）', () => {
 
   test('ETF profile 是基金资料（全称/跟踪指数/费率/规模/上市日/折溢价），不是公司 F10', async () => {
     const result = await eastmoneyDetailProvider().profile!(
-      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      { venue: 'eastmoney.sh', ticker: '510300', locale: 'zh' },
       ports(etfFetch() as unknown as DetailFetchJson),
     );
     expect(result.ok).toBe(true);
@@ -382,13 +382,13 @@ describe('eastmoney ETF（场内基金）', () => {
 
   test('基金概况读不到 → upstream-error；净值/行情失败只进 warnings', async () => {
     const required = await eastmoneyDetailProvider().profile!(
-      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      { venue: 'eastmoney.sh', ticker: '510300', locale: 'zh' },
       ports(etfFetch({ detailStatus: 500 }) as unknown as DetailFetchJson),
     );
     expect(required).toMatchObject({ ok: false, code: 'upstream-error', retryable: true });
 
     const optional = await eastmoneyDetailProvider().profile!(
-      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      { venue: 'eastmoney.sh', ticker: '510300', locale: 'zh' },
       ports(etfFetch({ baseStatus: 500, quoteStatus: 500 }) as unknown as DetailFetchJson),
     );
     expect(optional.ok).toBe(true);
@@ -403,7 +403,7 @@ describe('eastmoney ETF（场内基金）', () => {
 
   test('ETF depth：五档按买一→买五/卖一→卖五，份为单位，上海时钟', async () => {
     const result = await eastmoneyDetailProvider().depth!(
-      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      { venue: 'eastmoney.sh', ticker: '510300', locale: 'zh' },
       ports(etfFetch() as unknown as DetailFetchJson),
     );
     expect(result.ok).toBe(true);
@@ -443,7 +443,7 @@ describe('eastmoney ETF（场内基金）', () => {
 
   test('ETF depth 缺档不补 0；空 data 是 not-covered；429 是 rate-limited', async () => {
     const sparse = await eastmoneyDetailProvider().depth!(
-      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      { venue: 'eastmoney.sh', ticker: '510300', locale: 'zh' },
       ports(etfFetch({
         quote: quoteBody({
           f11: '-', f12: '-', f13: '-', f14: '-', f15: '-', f16: '-', f17: '-', f18: '-',
@@ -459,13 +459,13 @@ describe('eastmoney ETF（场内基金）', () => {
     }
 
     const empty = await eastmoneyDetailProvider().depth!(
-      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      { venue: 'eastmoney.sh', ticker: '510300', locale: 'zh' },
       ports(etfFetch({ quote: { rc: 0, data: null } }) as unknown as DetailFetchJson),
     );
     expect(empty).toMatchObject({ ok: false, code: 'not-covered' });
 
     const limited = await eastmoneyDetailProvider().depth!(
-      { venue: 'eastmoney', ticker: '510300', locale: 'zh' },
+      { venue: 'eastmoney.sh', ticker: '510300', locale: 'zh' },
       ports(etfFetch({ quoteStatus: 429 }) as unknown as DetailFetchJson),
     );
     expect(limited).toMatchObject({ ok: false, code: 'rate-limited', retryable: true });
