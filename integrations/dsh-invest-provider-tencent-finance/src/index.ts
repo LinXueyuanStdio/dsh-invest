@@ -166,7 +166,10 @@ export function apply(ctx: HostCtx): void {
   // 老宿主没有这个面时跳过，不影响 K 线。
   const provideDatasets = ctx.invest.provideDatasets;
   if (typeof provideDatasets === 'function') {
-    registerVenueEffect(ctx, 'tencent:datasets', () => provideDatasets.call(ctx.invest, tencentDatasets()), log);
+    registerVenueEffect(ctx, 'tencent:datasets', () => provideDatasets.call(
+      ctx.invest,
+      tencentDatasets().map((provider) => ({ ...provider, plugin: name })),
+    ), log);
   }
 
   // 首页发现页的两张卡（成交趋势 / 全球机会）：卡片服务由首页提供，比核心晚到也照样接上；

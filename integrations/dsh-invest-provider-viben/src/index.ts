@@ -334,7 +334,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
         return;
       }
       registerEffect(ctx, 'dsh-invest-provider-viben:datasets', () => {
-        const dispose = invest.provideDatasets(createVibenDatasetProviders({ baseUrl }));
+        const dispose = invest.provideDatasets(
+          createVibenDatasetProviders({ baseUrl }).map((provider) => ({ ...provider, plugin: name })),
+        );
         return typeof dispose === 'function' ? dispose : () => {};
       }, warn);
     });

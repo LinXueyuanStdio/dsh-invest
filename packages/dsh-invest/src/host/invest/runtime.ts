@@ -451,7 +451,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
         info: projectVenueInfo(manifest),
         detail: manifest.facets.detail === undefined
           ? undefined
-          : projectDetail(manifest, manifest.facets.detail),
+          : projectDetail(manifest, manifest.facets.detail, options.venueReadHooks),
         lakeFactory: manifest.facets.lake === undefined
           ? undefined
           : projectLake(manifest, manifest.facets.lake),
@@ -602,7 +602,7 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
           info: projectVenueInfo(manifest),
           detail: manifest.facets.detail === undefined
             ? undefined
-            : projectDetail(manifest, manifest.facets.detail),
+            : projectDetail(manifest, manifest.facets.detail, options.venueReadHooks),
           lakeFactory: manifest.facets.lake === undefined
             ? undefined
             : projectLake(manifest, manifest.facets.lake),

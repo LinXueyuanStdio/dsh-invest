@@ -82,6 +82,11 @@ export interface DatasetSubscription {
 export interface DatasetProvider {
   /** `<plugin>:<local>`，见 {@link isDatasetId}。 */
   readonly id: string;
+  /**
+   * 提供它的 npm 包名。与 venue manifest 的 `plugin` 同一个用途：provider 状态
+   * 表按它把 dataset 归到包；没有它只是没有归属，不会被拒绝。
+   */
+  readonly plugin?: string;
   readonly title: LocalizedText;
   readonly description?: LocalizedText;
   /** 只用于文档 / agent 自检；核心不解释。 */
@@ -108,6 +113,8 @@ export interface DatasetProvider {
 /** 注册表暴露给页面/agent 的 dataset 信息（provider 的可序列化投影）。 */
 export interface DatasetInfo {
   readonly id: string;
+  /** 提供它的 npm 包名；老插件可能没有。 */
+  readonly plugin?: string;
   readonly title: LocalizedText;
   readonly description?: LocalizedText;
   readonly params?: ActionArgsSchema;

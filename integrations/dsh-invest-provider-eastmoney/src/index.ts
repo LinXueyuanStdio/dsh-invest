@@ -190,7 +190,9 @@ export function apply(ctx: HostCtx): void {
       // dataset 与 venue 是两套身份（没有 symbol/周期轴），所以分两次注册；
       // 各自随 provider fiber 撤销，缺一个不影响另一个。
       registerEffect(ctx, log, 'eastmoney:datasets', () => {
-        const dispose = invest.provideDatasets(eastmoneyDatasetProviders());
+        const dispose = invest.provideDatasets(
+          eastmoneyDatasetProviders().map((provider) => ({ ...provider, plugin: name })),
+        );
         return typeof dispose === 'function' ? dispose : () => {};
       });
     });

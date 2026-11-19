@@ -1542,6 +1542,8 @@ export const DICT_ZH = {
   'pluginPage.statVenues': '已注册行情源',
   'pluginPage.statProviders': '可配置项',
   'pluginPage.statStorage': '用户数据存储',
+  'pluginPage.statSources': '数据源',
+  'pluginPage.sourcesValue': '{count} 个（{configured} 已配置）',
   'pluginPage.venuesValue': '{count} 条',
   'pluginPage.providersValue': '{configured}/{total} 已配置',
   'pluginPage.providersEmpty': '没有可配置项',
