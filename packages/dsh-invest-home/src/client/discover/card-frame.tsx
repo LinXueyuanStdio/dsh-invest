@@ -179,6 +179,7 @@ export function CardFrame(props: CardFrameProps): ReactElement {
       type: 'button',
       className: 'dsh-invest-home-card-title',
       'data-card-interactive': 'true',
+      title: description === '' ? undefined : description,
       layoutId: `card-${card.id}-title`,
       onClick: (event: ReactMouseEvent<HTMLButtonElement>) => {
         event.stopPropagation();
@@ -188,6 +189,7 @@ export function CardFrame(props: CardFrameProps): ReactElement {
     : createElement(motion.h3, {
       id: titleId,
       className: 'dsh-invest-home-card-title',
+      title: description === '' ? undefined : description,
       layoutId: `card-${card.id}-title`,
     }, title);
 
@@ -204,11 +206,7 @@ export function CardFrame(props: CardFrameProps): ReactElement {
   },
   createElement('header', { className: 'dsh-invest-home-card-head' },
     createElement('div', { className: 'dsh-invest-home-card-head-text' },
-      titleNode,
-      description === '' ? null : createElement('p', {
-        className: 'dsh-invest-home-card-desc',
-        title: description,
-      }, description)),
+      titleNode),
     chip === undefined
       ? null
       : createElement('span', {

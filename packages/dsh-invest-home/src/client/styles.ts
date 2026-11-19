@@ -339,7 +339,7 @@ export const HOME_CSS = `
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--home-border);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--home-card-bg);
   /* 一条内高光取代投影:十张卡不叠十层阴影,层次仍在。 */
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--home-text) 6%, transparent);
@@ -360,20 +360,20 @@ export const HOME_CSS = `
 .dsh-invest-home-card-head {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 9px 10px 8px 12px;
+  gap: 6px;
+  padding: 7px 10px;
   border-bottom: 1px solid color-mix(in srgb, var(--home-border) 72%, transparent);
 }
 
 .dsh-invest-home-card-head-text {
   display: flex;
   flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
   min-width: 0;
 }
 
 .dsh-invest-home-card-title {
+  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -382,7 +382,7 @@ export const HOME_CSS = `
   background: transparent;
   color: var(--home-text);
   font-family: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   line-height: 1.25;
   text-align: left;
@@ -404,17 +404,6 @@ export const HOME_CSS = `
   border-radius: 4px;
 }
 
-.dsh-invest-home-card-desc {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--home-muted);
-  font-size: 11px;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* 数据状态章:实时/缓存/读取中/离线;颜色只承载状态,不装饰。 */
 .dsh-invest-home-card-chip {
   display: inline-flex;
@@ -422,12 +411,12 @@ export const HOME_CSS = `
   align-items: center;
   gap: 4px;
   align-self: center;
-  padding: 1px 6px;
+  padding: 0 5px;
   border: 1px solid var(--home-border);
   border-radius: 999px;
   color: var(--home-muted);
   background: color-mix(in srgb, var(--home-text) 3%, transparent);
-  font-size: 10px;
+  font-size: 9.5px;
   font-variant-numeric: tabular-nums;
   line-height: 1.6;
   white-space: nowrap;
@@ -496,8 +485,8 @@ export const HOME_CSS = `
   align-items: center;
   justify-content: center;
   align-self: center;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   margin: 0 -4px 0 -2px;
   padding: 0;
   border: 0;
@@ -530,7 +519,7 @@ export const HOME_CSS = `
 .dsh-invest-home-card-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 10px 12px 12px;
+  padding: 8px 10px 10px;
 }
 
 /* 头部的读取中圆点与(可选)body 的加载态共用这一个脉冲。 */
@@ -1134,10 +1123,6 @@ export const HOME_CSS = `
 @container (max-width: 360px) {
   .dsh-invest-home-hero {
     padding-inline: 10px;
-  }
-
-  .dsh-invest-home-card-desc {
-    display: none;
   }
 
   .dsh-invest-home-card-body {

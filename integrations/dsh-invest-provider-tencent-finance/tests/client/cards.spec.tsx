@@ -163,8 +163,8 @@ describe('成交趋势卡', () => {
     expect(container.querySelectorAll('[data-turnover-bar]')).toHaveLength(30);
     expect(container.querySelector('[data-turnover-chart]')?.getAttribute('data-turnover-chart')).toBe('card');
     expect(container.textContent).toContain('近 30 个交易日两市成交额（沪 + 深）');
-    // 日频口径：盘中最后一根是部分成交额，写出来而不是让用户误读同比。
-    expect(container.textContent).toContain('盘中最新一根为部分成交额');
+    // 盘中口径提示留在详情里,卡片只保留一句 caption(排版更紧凑)。
+    expect(container.textContent).not.toContain('盘中最新一根为部分成交额');
     // 最后一根是「最新」，用高亮类。
     expect(container.querySelector('[data-turnover-bar="29"]')?.classList)
       .toContain('dsh-invest-tencent-bar-latest');

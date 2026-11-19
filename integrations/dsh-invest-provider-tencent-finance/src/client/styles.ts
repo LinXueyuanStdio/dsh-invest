@@ -123,13 +123,14 @@ export const TENCENT_CSS = `
   font-size: 11px;
 }
 
+/* 标签 / 数值 / 日期 / 涨跌各占一列:窄卡也不会折行,视觉起点永远一致。 */
 .dsh-invest-tencent-latest {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 6px;
-  margin-bottom: 4px;
-  padding-bottom: 7px;
+  margin-bottom: 2px;
+  padding-bottom: 5px;
   border-bottom: 1px solid color-mix(in srgb, var(--tencent-border) 55%, transparent);
 }
 
@@ -141,7 +142,7 @@ export const TENCENT_CSS = `
 .dsh-invest-tencent-amount {
   color: var(--tencent-text);
   font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -152,14 +153,17 @@ export const TENCENT_CSS = `
 }
 
 .dsh-invest-tencent-date {
+  min-width: 0;
+  overflow: hidden;
   color: var(--tencent-muted);
   font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dsh-invest-tencent-change {
-  margin-left: auto;
   padding: 1px 6px;
   border-radius: 5px;
   background: color-mix(in srgb, var(--tencent-text) 5%, transparent);
@@ -187,8 +191,8 @@ export const TENCENT_CSS = `
 .dsh-invest-tencent-chart {
   display: block;
   width: 100%;
-  height: 38px;
-  overflow: visible;
+  height: 32px;
+  overflow: hidden;
 }
 
 .dsh-invest-tencent-chart-baseline {
@@ -211,15 +215,15 @@ export const TENCENT_CSS = `
 }
 
 .dsh-invest-tencent-caption {
-  margin: 5px 0 0;
+  margin: 3px 0 0;
   color: var(--tencent-muted);
-  font-size: 10.5px;
+  font-size: 10px;
 }
 
 .dsh-invest-tencent-caveat {
-  margin: 2px 0 0;
+  margin: 1px 0 0;
   color: var(--tencent-muted);
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .dsh-invest-tencent-table {
@@ -231,7 +235,7 @@ export const TENCENT_CSS = `
 
 .dsh-invest-tencent-row {
   display: grid;
-  grid-template-columns: 6.6em minmax(0, 1fr) 5.2em;
+  grid-template-columns: 6.6em minmax(0, 1fr) 6.2em;
   align-items: center;
   gap: 6px;
   padding: 3px 4px;
@@ -241,9 +245,13 @@ export const TENCENT_CSS = `
 
 .dsh-invest-tencent-row-head {
   color: var(--tencent-muted);
-  font-size: 11px;
+  font-size: 10.5px;
   border-bottom: 1px solid var(--tencent-border);
   border-radius: 0;
+}
+
+.dsh-invest-tencent-row-head span {
+  white-space: nowrap;
 }
 
 .dsh-invest-tencent-num {
@@ -255,7 +263,8 @@ export const TENCENT_CSS = `
 .dsh-invest-tencent-global-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px;
+  margin-bottom: 4px;
 }
 
 /* 每个资产是一枚小牌:名字一行、价格与涨跌一行,两列拼成一块行情板。 */
@@ -264,9 +273,9 @@ export const TENCENT_CSS = `
   grid-template-areas: 'name name' 'value change';
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  gap: 3px 6px;
+  gap: 2px 6px;
   min-width: 0;
-  padding: 7px 8px;
+  padding: 6px 7px;
   border: 1px solid color-mix(in srgb, var(--tencent-border) 85%, transparent);
   border-radius: 9px;
   background: color-mix(in srgb, var(--tencent-text) 3%, transparent);
@@ -277,6 +286,11 @@ export const TENCENT_CSS = `
   .dsh-invest-tencent-global-row:hover {
     border-color: color-mix(in srgb, var(--tencent-bar-latest) 26%, var(--tencent-border));
   }
+}
+
+/* 七个资产两列排:最后一个不能被留在半格里,让它横跨整行。 */
+.dsh-invest-tencent-global-row:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .dsh-invest-tencent-global-name {
@@ -316,7 +330,7 @@ export const TENCENT_CSS = `
   grid-area: value;
   color: var(--tencent-text);
   font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.15;
 }
@@ -341,16 +355,18 @@ export const TENCENT_CSS = `
 }
 
 .dsh-invest-tencent-asof {
-  margin: 8px 0 0;
+  display: inline;
+  margin: 0;
   color: var(--tencent-muted);
-  font-size: 10.5px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-tencent-source {
-  margin: 2px 0 0;
+  display: inline;
+  margin: 0 0 0 6px;
   color: var(--tencent-muted);
-  font-size: 10.5px;
+  font-size: 10px;
 }
 
 .dsh-invest-tencent-global-table {
@@ -406,7 +422,7 @@ export const TENCENT_CSS = `
 
 @container (max-width: 220px) {
   .dsh-invest-tencent-row {
-    grid-template-columns: 5.6em minmax(0, 1fr) 4.6em;
+    grid-template-columns: 5.6em minmax(0, 1fr) 5.8em;
     gap: 4px;
   }
 }

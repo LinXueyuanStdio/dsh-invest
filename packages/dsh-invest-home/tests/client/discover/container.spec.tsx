@@ -224,7 +224,9 @@ describe('DiscoverContainer:布局', () => {
     )));
 
     expect(mounted.queryAll('article.dsh-invest-home-card')).toHaveLength(10);
-    expect(countText(mounted, '热门股票')).toBe(1);
+    // 标题只出现一次:外框的 head 容器与标题按钮的 textContent 相同,按标题选择器数。
+    expect(mounted.queryAll('.dsh-invest-home-card-title').filter((node) => node.textContent === '热门股票'))
+      .toHaveLength(1);
     expect(countText(mounted, DICT_ZH['card.placeholder.title'])).toBe(7);
     expect(buttonNamed(mounted, DICT_ZH['cards.customize'])).toBeDefined();
     expect(mounted.query('.dsh-invest-home-discover-cards')?.getAttribute('data-active')).toBe('true');
