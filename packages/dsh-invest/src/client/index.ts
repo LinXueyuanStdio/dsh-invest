@@ -265,14 +265,9 @@ export function apply(ctx: ClientCtx): void {
   }, 'dsh-invest: data stream + dataset store');
   const pages = createPages({
     warn: (message) => { log.warn(`${message}`); },
-    env: () => {
-      const face = localeSource.get();
-      const active = face?.getSnapshot().active;
-      return {
-        t: (key, params) => translateWith(localeSource, NAMESPACE, key, params),
-        ...(active === undefined ? {} : { locale: active }),
-      };
-    },
+    env: () => ({
+      t: (key, params) => translateWith(localeSource, NAMESPACE, key, params),
+    }),
   });
   const invest = createInvestWorkbenchService({
     warn: (message) => { log.warn(`${message}`); },

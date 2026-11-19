@@ -83,7 +83,7 @@ export interface CreatePagesOptions {
  */
 export function createPages(options: CreatePagesOptions = {}): InvestPagesApi {
   const warn = options.warn ?? (() => { /* 没有诊断出口时静默 */ });
-  const registry = createRegistry<PageRegistration & { readonly id: string }>('页面', warn);
+  const registry = createRegistry<PageRegistration<any> & { readonly id: string }>('页面', warn);
   const env = (): PageEnv => options.env?.() ?? { t: (key) => key };
   const listeners = new Set<() => void>();
   let stack: readonly PageEntry[] = [];
