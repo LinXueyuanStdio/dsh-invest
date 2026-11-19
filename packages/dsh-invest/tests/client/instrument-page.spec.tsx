@@ -39,10 +39,10 @@ describe('InstrumentPage', () => {
     root = createRoot(container);
     const page = createInstrumentPage(face);
     act(() => {
-      root.render(createElement(page, { params: { instrumentId: 'eastmoney:510300', template: 'core:news' }, back: () => undefined, t }));
+      root.render(createElement(page, { params: { instrumentId: 'eastmoney.sh:510300', template: 'core:news' }, back: () => undefined, t }));
     });
-    expect(container.textContent).toContain('detail:eastmoney:510300');
-    expect(created[0]).toMatchObject({ target: { instrumentId: 'eastmoney:510300' }, variant: 'page', template: 'core:news' });
+    expect(container.textContent).toContain('detail:eastmoney.sh:510300');
+    expect(created[0]).toMatchObject({ target: { instrumentId: 'eastmoney.sh:510300' }, variant: 'page', template: 'core:news' });
     act(() => { root.unmount(); });
   });
 });

@@ -325,8 +325,8 @@ describe('DiscoverShell:发现面选择', () => {
     expect(seen?.sessionId).toBe('s1');
     expect(seen?.workspace).toBe('/w');
     expect(seen?.data).toBe(data.api);
-    seen?.openInstrument('eastmoney:600519', 'stock');
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', 'stock');
+    seen?.openInstrument('eastmoney.sh:600519', 'stock');
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh:600519', 'stock');
     seen?.openPage('data-center');
     expect(openPage).toHaveBeenCalledWith('data-center');
     // 详情栈归外壳:没有详情组件、没有 target、也没有布局快照时返回 false。
