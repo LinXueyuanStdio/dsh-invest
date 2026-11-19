@@ -35,6 +35,8 @@ export interface PageRenderProps<P = unknown> {
   readonly locale?: LocaleId;
   readonly sessionId?: string;
   readonly workspace?: string;
+  /** 入口带的共享元素 id（卡片 → 页面 title 的 Motion `layoutId`）。 */
+  readonly sharedId?: string;
 }
 
 /** 一个 kind 的页面注册。 */
@@ -43,7 +45,7 @@ export interface PageRegistration<P = unknown> {
   readonly kind: string;
   /** 标题；`open` 的显式 `title` 优先。 */
   readonly title?: (params: P, env: PageEnv) => string;
-  /** 页面本体（整页内容；header 由 host 画）。 */
+  /** 页面本体（整页内容；header 由页面自己画）。 */
   readonly component: (props: PageRenderProps<P>) => ReactNode;
   /** header 右侧动作（可选）。 */
   readonly actions?: (params: P, env: PageEnv) => ReactNode;

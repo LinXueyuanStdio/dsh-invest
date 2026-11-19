@@ -34,27 +34,35 @@ describe('PageStackView', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('打开后整页渲染 header（back+标题）与页面内容，back 弹栈', () => {
+  it('打开后整页渲染页面自己的 header 与正文，页面 back 弹栈', () => {
     const pages = createPages();
-    pages.register({ kind: 'x', title: (p: { id: string }) => `T:${p.id}`, component: (props) => createElement('div', null, `body:${props.params.id}`) });
+    pages.register({
+      kind: 'x',
+      title: () => 'T',
+      component: (props) => createElement('div', null,
+        createElement('header', null,
+          createElement('button', { type: 'button', 'data-page-back': '', onClick: props.back }, 'back')),
+        createElement('p', null, `body:${(props.params as { id: string }).id}`)),
+    });
     act(() => { pages.open({ kind: 'x', params: { id: 'a' } }); pages.setSeat('tab'); });
     renderView(createElement(PageStackView, { pages, t, seat: 'tab' }));
     expect(container.querySelector('[data-dsh-invest-page-stack]')).toBeTruthy();
-    expect(container.textContent).toContain('T:a');
     expect(container.textContent).toContain('body:a');
-    const back = container.querySelector<HTMLButtonElement>('[data-dsh-invest-page-stack-back]');
+    // 宿主不再画默认 header；back 由页面自己的 header 提供。
+    expect(container.querySelector('[data-dsh-invest-page-stack-back]')).toBeNull();
+    const back = container.querySelector<HTMLButtonElement>('[data-page-back]');
     expect(back).toBeTruthy();
     act(() => { back!.click(); });
     expect(pages.stack()).toEqual([]);
   });
 
-  it('Esc 只弹栈顶；焦点落在 back 上', () => {
+  it('Esc 只弹栈顶；焦点落在整页层上', () => {
     const pages = createPages();
     pages.register({ kind: 'x', title: () => 'T', component: () => null });
     act(() => { pages.open({ kind: 'x', params: {} }); pages.setSeat('tab'); });
     renderView(createElement(PageStackView, { pages, t, seat: 'tab' }));
-    const back = container.querySelector<HTMLButtonElement>('[data-dsh-invest-page-stack-back]');
-    expect(document.activeElement).toBe(back);
+    const section = container.querySelector<HTMLElement>('[data-dsh-invest-page-stack]');
+    expect(document.activeElement).toBe(section);
     act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     expect(pages.stack()).toEqual([]);
   });

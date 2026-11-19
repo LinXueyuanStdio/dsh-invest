@@ -88,6 +88,7 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
     ...(locale === undefined ? {} : { locale }),
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(workspace === undefined ? {} : { workspace }),
+    ...(top.sharedId === undefined ? {} : { sharedId: top.sharedId }),
   });
 
   return createElement(
