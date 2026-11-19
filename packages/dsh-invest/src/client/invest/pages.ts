@@ -63,6 +63,8 @@ export interface InvestPagesApi {
   top(): PageEntry | undefined;
   stack(): readonly PageEntry[];
   subscribe(listener: () => void): () => void;
+  /** 按 kind 取页面注册（渲染时用；注册被撤后返回 undefined）。 */
+  registration(kind: string): PageRegistration | undefined;
   /** 由 `InvestPage` 的 seat prop 调用。 */
   setSeat(seat: PageSeat): void;
   seat(): PageSeat;
@@ -143,6 +145,9 @@ export function createPages(options: CreatePagesOptions = {}): InvestPagesApi {
     subscribe(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
+    },
+    registration(kind) {
+      return registry.get(kind);
     },
     setSeat(next) {
       if (next === seat) return;

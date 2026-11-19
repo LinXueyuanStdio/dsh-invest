@@ -19,6 +19,7 @@
 
 import {
   createElement,
+  useCallback,
   useEffect,
   useMemo,
   useSyncExternalStore,
@@ -44,6 +45,9 @@ import { useInvestKit } from '../viewkit.ts';
 import { InvestErrorBoundary } from './error-boundary.tsx';
 import { InvestApp } from './invest-nav.tsx';
 import { InvestPage } from './invest-page.tsx';
+import { PageStackView } from '../pages/page-stack-view.tsx';
+import type { PageSeat } from '../../shared/pages.ts';
+import type { InvestPagesApi } from '../invest/pages.ts';
 import { OnboardingHost } from '../onboarding-host.tsx';
 
 /**
@@ -72,6 +76,8 @@ export interface InvestTabProps extends TabSessionProps {
    * 那一刻主列是面板自己,右侧栏没有会话面。
    */
   surface?: 'tab' | 'panel';
+  /** 页面栈；缺省时旧行为（没有整页页面）。 */
+  pages?: InvestPagesApi;
 }
 
 /** 非空字符串收窄:空串/非字符串一律视为「没有」。 */
@@ -153,11 +159,13 @@ function selectedSession(useSession: SessionSelectorLike | undefined): SelectedS
 export function InvestTab({
   localeSource,
   page,
+  pages,
   sessionId,
   useSession,
   useSessions,
   surface = 'tab',
 }: InvestTabProps): ReactElement {
+  const seat: PageSeat = surface === 'panel' ? 'main' : 'tab';
   /*
    * 会话 id 在**渲染期**写进持有者,不能等 useEffect:子组件的 effect(图表页读
    * 文档、行情适配器取 bars)先于父组件运行,放晚了第一次请求就没有会话头。
@@ -244,6 +252,8 @@ export function InvestTab({
                 shell={shell}
                 t={kit.t}
                 locale={kit.locale}
+                seat={seat}
+                {...(pages === undefined ? {} : { pages })}
                 {...globalPanel ? { navigate: (path: string) => { shell.setPath(path); } } : {}}
               />
               <OnboardingHost t={kit.t} {...(workspace === undefined ? {} : { workspace })} />
@@ -259,6 +269,10 @@ interface ShellBodyProps {
   t: Translate;
   /** DSH 当前语言;Vela 贡献的面板文案跟着它,而不是浏览器 navigator。 */
   locale: LocaleId;
+  /** 本页所在席位：右栏 tab / 左栏 main 全局面板。 */
+  seat: PageSeat;
+  /** 页面栈；缺省时没有整页页面。 */
+  pages?: InvestPagesApi;
   /** 本页所属会话;一级页面（自选）请求时要带同一个会话头。 */
   sessionId?: string;
   /** 本页所属工作区的绝对路径;一级页面（自选）靠它选中工作区。 */
@@ -270,6 +284,9 @@ interface ShellBodyProps {
   navigate?: (path: string) => void;
 }
 
+/** 没有页面栈时的稳定空快照（useSyncExternalStore 要求同一引用）。 */
+const EMPTY_STACK: readonly never[] = [];
+
 /**
  * 订阅壳的路径 store,画当前页面。
  *
@@ -278,8 +295,14 @@ interface ShellBodyProps {
  * @param props - 壳与翻译函数。
  * @returns 当前页面(或占位)。
  */
-function ShellBody({ shell, t, locale, sessionId, workspace, navigate }: ShellBodyProps): ReactElement {
+function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, navigate }: ShellBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(shell.subscribe, shell.getSnapshot, shell.getSnapshot);
+  const pagesSubscribe = useCallback((listener: () => void) => pages?.subscribe(listener) ?? (() => {}), [pages]);
+  const pagesStack = useCallback(() => pages?.stack() ?? EMPTY_STACK, [pages]);
+  const pagesSeat = useCallback(() => pages?.seat() ?? 'tab', [pages]);
+  const stack = useSyncExternalStore(pagesSubscribe, pagesStack, pagesStack);
+  const activeSeat = useSyncExternalStore(pagesSubscribe, pagesSeat, pagesSeat);
+  const pageOpen = pages !== undefined && activeSeat === seat && stack.length > 0;
   const page = shell.resolvePage(snapshot.path);
   const go = navigate ?? ((path: string) => { shell.navigate(path); });
 
@@ -322,18 +345,32 @@ function ShellBody({ shell, t, locale, sessionId, workspace, navigate }: ShellBo
     snapshot.readonly
       ? createElement('div', { className: 'dsh-invest-readonly', role: 'status' }, t('page.readonly'))
       : null,
-    shell.nav === undefined
-      ? content
-      : createElement(InvestApp, {
-          nav: shell.nav,
-          active: snapshot.path,
+    createElement(
+      'div',
+      { className: 'dsh-invest-page-shell', hidden: pageOpen, ...(pageOpen ? { 'aria-hidden': true } : {}) },
+      shell.nav === undefined
+        ? content
+        : createElement(InvestApp, {
+            nav: shell.nav,
+            active: snapshot.path,
+            t,
+            // 点导航条才算用户行为:页面内的程序化跳转不经过这里。
+            onSelect: (id: string) => {
+              if (id !== snapshot.path) reportToHost('ui.nav.switch', { to: id });
+              go(id);
+            },
+            children: content,
+          }),
+    ),
+    pages === undefined
+      ? null
+      : createElement(PageStackView, {
+          pages,
           t,
-          // 点导航条才算用户行为:页面内的程序化跳转不经过这里。
-          onSelect: (id: string) => {
-            if (id !== snapshot.path) reportToHost('ui.nav.switch', { to: id });
-            go(id);
-          },
-          children: content,
+          seat,
+          ...(locale === undefined ? {} : { locale }),
+          ...(sessionId === undefined ? {} : { sessionId }),
+          ...(workspace === undefined ? {} : { workspace }),
         }),
   );
 }

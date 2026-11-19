@@ -53,7 +53,7 @@ import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
 import { DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
 import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
-import { createPages } from './invest/pages.ts';
+import { createPages, type InvestPagesApi } from './invest/pages.ts';
 import { setCurrentInvestService } from './invest/current.ts';
 import { setWatchlistPanelProvider } from './invest/panel-host.ts';
 import { setPageInvest } from './invest/page-link.ts';
@@ -319,7 +319,7 @@ export function apply(ctx: ClientCtx): void {
    * 偏好是 volatile 的,所以订阅着在线改 —— 用户改一下开关就该立刻出现/消失,
    * 不必重挂插件。
    */
-  ctx.effect(() => attachLeftPanel(ctx, slots, settings, localeSource, log), 'dsh-invest: left panel');
+  ctx.effect(() => attachLeftPanel(ctx, slots, settings, localeSource, pages, log), 'dsh-invest: left panel');
 
   /*
    * 导航组的页面落点：插件只 `register` / `show`，页面怎么进壳由这里接线。
@@ -609,6 +609,7 @@ export function apply(ctx: ClientCtx): void {
           { name: BODY_SLOT, key: TAB_ID, locale: NAMESPACE },
           (props?: TabSessionProps) => createElement(InvestTab, {
             localeSource,
+            pages,
             sessionId: props?.sessionId,
             useSession: props?.useSession,
             useSessions: props?.useSessions,
@@ -659,6 +660,7 @@ function attachLeftPanel(
   slots: SlotsLike,
   settings: InvestSettingsStore,
   localeSource: LocaleSource,
+  pages: InvestPagesApi,
   log: InvestLogger,
 ): () => void {
   let detach: (() => void) | undefined;
@@ -698,6 +700,7 @@ function mountLeftPanel(ctx: ClientCtx, slots: SlotsLike, localeSource: LocaleSo
       { name: MAIN_SLOT, key: PANEL_ID, locale: NAMESPACE },
       () => createElement(InvestTab, {
         localeSource,
+        pages,
         surface: 'panel',
         ...panelSession(),
       }),
