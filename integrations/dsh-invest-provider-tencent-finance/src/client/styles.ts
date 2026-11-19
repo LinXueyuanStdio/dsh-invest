@@ -235,7 +235,7 @@ export const TENCENT_CSS = `
 
 .dsh-invest-tencent-row {
   display: grid;
-  grid-template-columns: 6.6em minmax(0, 1fr) 6.2em;
+  grid-template-columns: 86px minmax(0, 1fr) 80px;
   align-items: center;
   gap: 6px;
   padding: 3px 4px;
@@ -258,115 +258,188 @@ export const TENCENT_CSS = `
   text-align: right;
 }
 
-/* 全球机会：卡片是两列七行（窄容器一列），详情是八列表。 */
+/* 全球机会：卡片是一张分组行情台账（指数 / 商品），不是七个卡片套卡片。 */
 
-.dsh-invest-tencent-global-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 5px;
-  margin-bottom: 4px;
-}
-
-/* 每个资产是一枚小牌:名字一行、价格与涨跌一行,两列拼成一块行情板。 */
-.dsh-invest-tencent-global-row {
-  display: grid;
-  grid-template-areas: 'name name' 'value change';
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 2px 6px;
-  min-width: 0;
-  padding: 6px 7px;
-  border: 1px solid color-mix(in srgb, var(--tencent-border) 85%, transparent);
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--tencent-text) 3%, transparent);
-  font-variant-numeric: tabular-nums;
-}
-
-@media (hover: hover) {
-  .dsh-invest-tencent-global-row:hover {
-    border-color: color-mix(in srgb, var(--tencent-bar-latest) 26%, var(--tencent-border));
-  }
-}
-
-/* 七个资产两列排:最后一个不能被留在半格里,让它横跨整行。 */
-.dsh-invest-tencent-global-row:last-child:nth-child(odd) {
-  grid-column: 1 / -1;
-}
-
-.dsh-invest-tencent-global-name {
+.dsh-invest-tencent-global-summary {
   display: flex;
-  grid-area: name;
-  align-items: center;
-  gap: 5px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 5px;
+  color: var(--tencent-muted);
+  font-size: 10px;
+}
+
+.dsh-invest-tencent-global-summary-title {
   min-width: 0;
   overflow: hidden;
-  color: var(--tencent-soft);
-  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dsh-invest-tencent-global-tone {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--tencent-muted);
-}
-
-.dsh-invest-tencent-global-tone[data-tone='up'] {
-  background: var(--tencent-up);
-}
-
-.dsh-invest-tencent-global-tone[data-tone='down'] {
-  background: var(--tencent-down);
-}
-
-.dsh-invest-tencent-global-tone[data-tone='missing'] {
-  opacity: 0.4;
-}
-
-.dsh-invest-tencent-global-value {
-  grid-area: value;
-  color: var(--tencent-text);
-  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.15;
-}
-
-.dsh-invest-tencent-global-change {
+.dsh-invest-tencent-global-breadth {
   display: inline-flex;
-  grid-area: change;
-  justify-content: flex-end;
-  gap: 4px;
-  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
-  font-size: 10px;
-}
-
-.dsh-invest-tencent-global-pct {
+  flex: none;
+  gap: 7px;
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-tencent-global-missing {
-  grid-column: 1 / -1;
+.dsh-invest-tencent-global-breadth-flat {
   color: var(--tencent-muted);
-  font-size: 11px;
 }
 
-.dsh-invest-tencent-asof {
-  display: inline;
+.dsh-invest-tencent-global-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dsh-invest-tencent-global-group + .dsh-invest-tencent-global-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--tencent-border) 55%, transparent);
+}
+
+.dsh-invest-tencent-global-group-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-bottom: 2px;
+}
+
+.dsh-invest-tencent-global-group-title {
   margin: 0;
   color: var(--tencent-muted);
   font-size: 10px;
+  font-weight: 500;
+}
+
+.dsh-invest-tencent-global-group-count {
+  min-width: 14px;
+  padding: 0 4px;
+  border-radius: 999px;
+  color: var(--tencent-muted);
+  background: color-mix(in srgb, var(--tencent-text) 6%, transparent);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 9px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.dsh-invest-tencent-global-group-rows {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/*
+ * 一行 = 名称 / 中枢两侧的相对涨跌条 / 最新价 / 涨跌额 / 涨跌幅。
+ * 条形是零轴两侧的发散条:左负右正,长度按本组最大绝对涨跌幅归一。
+ */
+.dsh-invest-tencent-global-quote {
+  display: grid;
+  grid-template-columns: minmax(6.5em, 0.9fr) minmax(3em, 1.2fr) auto 4.4em 4.4em;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--tencent-border) 45%, transparent);
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-tencent-source {
-  display: inline;
-  margin: 0 0 0 6px;
+.dsh-invest-tencent-global-quote:last-child {
+  border-bottom: 0;
+}
+
+.dsh-invest-tencent-global-quote-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--tencent-soft);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-tencent-global-quote-bar {
+  position: relative;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tencent-text) 7%, transparent);
+}
+
+.dsh-invest-tencent-global-quote-bar::before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: 50%;
+  width: 1px;
+  background: color-mix(in srgb, var(--tencent-border) 90%, transparent);
+}
+
+.dsh-invest-tencent-global-quote-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  border-radius: 2px;
+  background: var(--tencent-up);
+}
+
+.dsh-invest-tencent-global-quote-fill[data-tone='down'] {
+  right: 50%;
+  left: auto;
+  background: var(--tencent-down);
+}
+
+.dsh-invest-tencent-global-quote-fill[data-tone='flat'] {
+  width: 0;
+}
+
+.dsh-invest-tencent-global-quote-price {
+  color: var(--tencent-text);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-invest-tencent-global-quote-change,
+.dsh-invest-tencent-global-quote-pct {
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-invest-tencent-global-quote-missing {
+  grid-column: 3 / -1;
+  color: var(--tencent-muted);
+  font-size: 10.5px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-invest-tencent-global-footer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+
+.dsh-invest-tencent-asof {
   color: var(--tencent-muted);
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-tencent-source {
+  color: var(--tencent-muted);
+  font-size: 10px;
+  white-space: nowrap;
 }
 
 .dsh-invest-tencent-global-table {
@@ -378,7 +451,7 @@ export const TENCENT_CSS = `
 
 .dsh-invest-tencent-global-table-row {
   display: grid;
-  grid-template-columns: minmax(4.6em, 1.5fr) repeat(6, minmax(0, 1fr)) minmax(7.4em, 1.1fr);
+  grid-template-columns: minmax(72px, 1.5fr) repeat(6, minmax(0, 1fr)) minmax(96px, 1.1fr);
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -407,9 +480,25 @@ export const TENCENT_CSS = `
   font-size: 11px;
 }
 
-@container (max-width: 320px) {
-  .dsh-invest-tencent-global-list {
-    grid-template-columns: minmax(0, 1fr);
+/* 窄卡先把条形收掉,保留名称/价格/涨跌;再窄就只保留名称/价格/涨跌幅。 */
+@container (max-width: 380px) {
+  .dsh-invest-tencent-global-quote {
+    grid-template-columns: minmax(0, 1fr) auto 4.4em 4.4em;
+    gap: 6px;
+  }
+
+  .dsh-invest-tencent-global-quote-bar {
+    display: none;
+  }
+}
+
+@container (max-width: 300px) {
+  .dsh-invest-tencent-global-quote {
+    grid-template-columns: minmax(0, 1fr) auto 4.4em;
+  }
+
+  .dsh-invest-tencent-global-quote-change {
+    display: none;
   }
 }
 
@@ -422,7 +511,7 @@ export const TENCENT_CSS = `
 
 @container (max-width: 220px) {
   .dsh-invest-tencent-row {
-    grid-template-columns: 5.6em minmax(0, 1fr) 5.8em;
+    grid-template-columns: 73px minmax(0, 1fr) 75px;
     gap: 4px;
   }
 }

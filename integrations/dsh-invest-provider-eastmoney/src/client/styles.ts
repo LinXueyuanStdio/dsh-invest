@@ -319,7 +319,7 @@ export const EASTMONEY_CSS = `
 .dsh-invest-eastmoney-calendar-table-head,
 .dsh-invest-eastmoney-calendar-table-row {
   display: grid;
-  grid-template-columns: 5.6em 3em minmax(0, 1.6fr) 4.2em 4.8em 4em 4em 4em;
+  grid-template-columns: 68px 36px minmax(0, 1.6fr) 50px 58px 48px 48px 48px;
   align-items: center;
   gap: var(--eastmoney-gap);
   min-width: 0;
@@ -581,7 +581,7 @@ export const EASTMONEY_CSS = `
 .dsh-invest-eastmoney-ma-table-head,
 .dsh-invest-eastmoney-ma-table-row {
   display: grid;
-  grid-template-columns: 6.6em minmax(0, 1.6fr) 5.6em minmax(0, 1fr) 5.4em 5.2em;
+  grid-template-columns: 80px minmax(0, 1.6fr) 68px minmax(0, 1fr) 66px 64px;
   align-items: center;
   gap: var(--eastmoney-gap);
   min-width: 0;
@@ -674,8 +674,8 @@ export const EASTMONEY_CSS = `
 
   .dsh-invest-eastmoney-calendar-table-head,
   .dsh-invest-eastmoney-calendar-table-row {
-    grid-template-columns: 5.2em 2.8em minmax(9em, 1fr) 3.4em 4em 3.4em 3.4em 3.4em;
-    min-width: 34em;
+    grid-template-columns: 64px 34px minmax(108px, 1fr) 42px 48px 42px 42px 42px;
+    min-width: 410px;
   }
 }
 
@@ -686,8 +686,8 @@ export const EASTMONEY_CSS = `
 
   .dsh-invest-eastmoney-ma-table-head,
   .dsh-invest-eastmoney-ma-table-row {
-    grid-template-columns: 6.4em minmax(9em, 1fr) 5.4em minmax(8em, 1fr) 5.2em 5em;
-    min-width: 34.5em;
+    grid-template-columns: 78px minmax(108px, 1fr) 66px minmax(96px, 1fr) 64px 60px;
+    min-width: 414px;
   }
 }
 

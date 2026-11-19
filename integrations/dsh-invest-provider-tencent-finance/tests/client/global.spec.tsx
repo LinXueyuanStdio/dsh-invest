@@ -248,6 +248,28 @@ describe('全球机会卡', () => {
     expect(container.querySelector('[data-card-interactive]')).toBeNull();
   });
 
+  it('分组、涨跌家数与零轴发散条：指数/商品分开读，条形颜色跟方向', () => {
+    const container = mount(createElement(GlobalCard, props({ data: ready(PAYLOAD) })));
+    const groups = [...container.querySelectorAll<HTMLElement>('.dsh-invest-tencent-global-group')];
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.textContent).toContain('全球指数');
+    expect(groups[0]!.textContent).toContain('5');
+    expect(groups[1]!.textContent).toContain('商品');
+    expect(groups[1]!.textContent).toContain('2');
+
+    const breadth = container.querySelector('[data-global-breadth]')?.textContent ?? '';
+    expect(breadth).toContain('5 涨');
+    expect(breadth).toContain('2 跌');
+    expect(breadth).not.toContain('平');
+
+    const quotes = [...container.querySelectorAll<HTMLElement>('[data-global-asset]')];
+    const sseFill = quotes[0]!.querySelector('.dsh-invest-tencent-global-quote-fill');
+    expect(sseFill?.getAttribute('data-tone')).toBe('up');
+    expect((sseFill as HTMLElement | null)?.style.width).toMatch(/%$/);
+    const nasdaqFill = quotes[2]!.querySelector('.dsh-invest-tencent-global-quote-fill');
+    expect(nasdaqFill?.getAttribute('data-tone')).toBe('down');
+  });
+
   it('unavailable：缺失的资产画灰行，不把整张卡说成失败', () => {
     const container = mount(createElement(GlobalCard, props({
       data: ready({ quotes: QUOTES.slice(0, 6), unavailable: ['newYorkGold'] }),
