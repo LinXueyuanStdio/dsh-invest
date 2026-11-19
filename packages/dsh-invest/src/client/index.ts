@@ -668,7 +668,7 @@ function attachLeftPanel(
     const wanted = settings.getSnapshot().pinToSidebar;
     if (wanted === (detach !== undefined)) return;
     if (wanted) {
-      detach = mountLeftPanel(ctx, slots, localeSource, log);
+      detach = mountLeftPanel(ctx, slots, localeSource, pages, log);
       return;
     }
     detach?.();
@@ -693,7 +693,7 @@ function attachLeftPanel(
  * @param localeSource - 语言面持有者。
  * @returns 撤销函数。
  */
-function mountLeftPanel(ctx: ClientCtx, slots: SlotsLike, localeSource: LocaleSource, log: InvestLogger): () => void {
+function mountLeftPanel(ctx: ClientCtx, slots: SlotsLike, localeSource: LocaleSource, pages: InvestPagesApi, log: InvestLogger): () => void {
   const disposers: Array<() => void> = [];
   if (!entrySeated(ctx, MAIN_SLOT, PANEL_ID)) {
     disposers.push(slots.inject(MAIN_SLOT, () => slots.register(
