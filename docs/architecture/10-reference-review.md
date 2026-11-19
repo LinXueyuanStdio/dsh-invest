@@ -13,7 +13,7 @@
 | [`references/stock-research-system`](../../references/stock-research-system) | 65k 行 TS | ✅ 已评审 | 本仓最有价值的领域参考；引用/证据模型与量化诚实性三件套直接采用 |
 | [`references/dsh-quant`](../../references/dsh-quant) | — | ⏳ 评审中 | 用户指出的重点：**它的划分不合适**，需先拿证据再给调整方案 |
 | [`references/nautilus_trader`](../../references/nautilus_trader) | — | ⛔ **不可用** | 见 §4：一次中断的克隆，工作树为空 |
-| [`references/dsh-mnemon`](../../references/dsh-mnemon) | 插件族（核心 + 18 个组件包） | ✅ 已评审（只评插件页） | **插件页 = 配置台**：`meta.detail`、bundle/row 配置槽、逐行状态+齿轮+开关、开关先算连带；细节见 [24](./24-workbench-plugin-page.md) |
+| [`references/dsh-mnemon`](../../references/dsh-mnemon) | 插件族（核心 + 18 个组件包） | ✅ 已评审（只评插件页） | **插件页 = 配置台**：`meta.detail`、bundle/row 配置槽、逐行状态+齿轮+开关、开关先算连带；本仓的**无卡片**插件页/管理面设计见 [24](./24-workbench-plugin-page.md) |
 
 ## 1 · OpenTerminal：窗口管理器的最小正确内核
 

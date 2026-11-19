@@ -79,7 +79,7 @@
 | 20 | [日志与遥测](20-observability.md) | **复用宿主 `ctx.logger` 与可选 `ctx.otel`**：三层（logger / 结构化事件 / 只读快照）、文件与保留、`ctx.investTelemetry` 窄面、脱敏边界、失败纪律，以及与 `run.log` / `audit.jsonl` 的分工 |
 | 22 | [A 股数据覆盖与 provider 路线图](22-data-coverage-roadmap.md) | **面够用、缺的是填面的人**:13 个 provider 的现状矩阵、六个数据面各自能装什么、15 层覆盖对照、按改动半径分的 A/B/C/D 四档、provider 短名单与负清单、落地三批次；★ **`dataset` 面已落地却零数据 provider**（写本文时；现为首页 10 张真卡 + 0 占位） |
 | 23 | [把 dsh-stock-market 迁进 dsh-invest](23-stock-market-migration.md) | 参考插件 4 源 / 57 接口 / 9 工具 / 右侧栏的**落点矩阵**：哪些进 venue、哪些进 `dataset`、哪些进 action、哪些不迁；新建/扩展包清单、核心要补的 8 个缺口（4k 结果截断、dataset 读接缝、GBK/字节上限……）、批次与核实边界 |
-| 24 | [workbench 的插件页](24-workbench-plugin-page.md) | **插件页是配置台，不是说明书**：宿主详情页的槽位分工（`plugins.detail.actions` / `bundle.config` / `row.config` / `badge` / `section`）、`meta.detail` 换掉 README、行页复用 provider 表单、provider 状态词汇与“先算连带再开关”、跳转按钮的三级落位；附 A/B/C 三档落地清单 |
+| 24 | [workbench 的插件页（设计稿）](24-workbench-plugin-page.md) | **无卡片**的插件页/管理面设计：插件页只做总览 + 深链，`投资 → 设置 → 数据源` 做分组管理（七组分类、行状态、搜索/筛选/批量/行内配置）；附宿主平铺列表的硬约束、文案改写与 M1–M4 里程碑 |
 | ★ | [基础设施缺口分析 · 对照 `dsh-context`](../infrastructure-gaps-vs-dsh-context.md) | **逐条结清账**：哪些旧缺口已结清、今天真正开着的是哪几条、每条的决定归属在哪 |
 | ★ | [基础设施缺口分析 · 对照 `DSH-better-sidebar`](../infrastructure-gaps-vs-dsh-better-sidebar.md) | **工具链与工程基础设施**：类型产物、真机挂载车道、发布链策略、命令面、门禁链顺序 |
 | ★ | [新增市场实现指南](../market/README.md) | **市场/venue 的落地手册**：数据层、图表接线、自选、测试、批量子 agent 任务拆分 |
