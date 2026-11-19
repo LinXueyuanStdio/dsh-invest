@@ -192,7 +192,7 @@ export function eastmoneyAccepts(venue: string, ticker: string): boolean {
  */
 export function eastmoneyMarkets(venue: string): readonly MarketDecl[] {
   return [{
-    family: 'etf',
+    family: venue === 'eastmoney.bj' ? 'stock' : 'etf',
     display: { zh: '场内基金', en: 'On-exchange funds' },
     symbols: { matches: (ticker: string) => eastmoneyAccepts(venue, ticker) },
     clock: {
