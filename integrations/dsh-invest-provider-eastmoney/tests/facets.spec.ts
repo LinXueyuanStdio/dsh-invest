@@ -26,11 +26,13 @@ const KLINE = {
 };
 
 describe('venues', () => {
-  it('三个市场各一个 venue，id 与 market 对齐', () => {
-    expect(VENUES.map((v) => [v.id, v.market])).toEqual([
-      ['eastmoney.sh', 1],
-      ['eastmoney.sz', 0],
-      ['eastmoney.bj', 0],
+  it('交易所 × 品种 = 一个 venue', () => {
+    expect(VENUES.map((v) => [v.id, v.exchange, v.market, v.marketType])).toEqual([
+      ['eastmoney.sh.etf', 'sh', 1, 'etf'],
+      ['eastmoney.sh.stock', 'sh', 1, 'stock'],
+      ['eastmoney.sz.etf', 'sz', 0, 'etf'],
+      ['eastmoney.sz.stock', 'sz', 0, 'stock'],
+      ['eastmoney.bj.stock', 'bj', 0, 'stock'],
     ]);
   });
 });
