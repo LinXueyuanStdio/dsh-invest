@@ -239,6 +239,8 @@ export const HOME_CSS = `
 
 .dsh-invest-home-pager-viewport {
   position: relative;
+  /* track 没铺满视口(短页)时,下面那条缝也要按 pan-y 判定,不然浏览器会双轴抢。 */
+  touch-action: pan-y;
   /*
    * clip 而不是 hidden:视口里放的是 n 页宽的 track,而 hidden 仍然是一个可编程
    * 滚动的容器 —— 指针/焦点落在某一页上时浏览器可以把视口横向滚走,整页内容
@@ -1025,6 +1027,14 @@ export const HOME_CSS = `
     gap: 4px;
   }
 }
+/* 用户关了动效就不位移:翻页仍发生,只是没有 220ms 的过程。 */
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-home-pager,
+  .dsh-invest-home-pager-viewport {
+    transition: none;
+  }
+}
+
 `;
 
 /** 样式表元素的 id(重复挂载时按它去重)。 */

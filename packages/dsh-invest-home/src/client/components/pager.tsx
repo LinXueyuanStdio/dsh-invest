@@ -9,6 +9,9 @@
  * 只渲染**当前**标签(其余 `hidden`),所以位移只作用在可见的那一页;拖动时两端有
  * 阻尼,松手后超过阈值才切页 —— 与原生 tab 的手感一致。
  *
+ * ⚠️ iOS 左边缘右滑、macOS 触控板的「历史翻页」都是**浏览器级**手势:页面里只能被
+ * 它们抢走,拦不回来(没有可用的 CSS/JS 出口)。那不是 bug,不要试图吞掉它。
+ *
  * @module dsh-invest-home/client/components/pager
  */
 
@@ -20,6 +23,7 @@ import {
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
   type ReactElement,
   type ReactNode,
 } from 'react';
@@ -51,6 +55,40 @@ export function decideSwipe(dx: number, width: number, velocity: number): SwipeD
   if (dx <= -threshold || velocity <= -VELOCITY_THRESHOLD) return 1;
   if (dx >= threshold || velocity >= VELOCITY_THRESHOLD) return -1;
   return 0;
+}
+
+/** 触控板一次横滑要累积多少 px 才算一次翻页(太小会被惯性事件连翻)。 */
+export const WHEEL_SHIFT_PX = 48;
+/** 两次翻页之间的冷却:macOS 松手后的惯性事件会持续几百毫秒。 */
+export const WHEEL_COOLDOWN_MS = 350;
+
+/**
+ * 触控板横滑往哪边翻。
+ * @param accX - 本次手势已经累积的水平位移(**含**本次的 `deltaX`)。
+ * @param deltaX - 本次事件的水平分量。
+ * @param deltaY - 本次事件的垂直分量。
+ * @returns `1` 下一页,`-1` 上一页,`0` 不动 —— 纵向分量更大时一律放过:
+ *          用户在手势里表达的是滚动,不是翻页。
+ */
+export function decideWheel(accX: number, deltaX: number, deltaY: number): SwipeDirection {
+  if (Math.abs(deltaX) <= Math.abs(deltaY)) return 0;
+  if (Math.abs(accX) < WHEEL_SHIFT_PX) return 0;
+  // 正向 deltaX = 内容往左滚(双指左滑)= 下一页;与手指位移的方向约定相反。
+  return accX > 0 ? 1 : -1;
+}
+
+/**
+ * 手指下面的祖先里有没有能横向滚动的东西(卡片行、代码块)。
+ * @param target - 事件目标。
+ * @returns 有就返回 `true` —— 那里的横滑属于它,不属于翻页。
+ */
+function hasHorizontalScroller(target: EventTarget | null): boolean {
+  let node: Element | null = target instanceof Element ? target : null;
+  while (node !== null) {
+    if (node.scrollWidth > node.clientWidth + 1) return true;
+    node = node.parentElement;
+  }
+  return false;
 }
 
 /**
@@ -101,6 +139,8 @@ export function Pager(props: PagerProps): ReactElement {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const [dragging, setDragging] = useState(false);
+  const wheelAcc = useRef(0);
+  const lastWheelAt = useRef(0);
 
   /** 写入拖动位移;0 就是回落。CSS 变量与 index 共同组成 transform。 */
   const setDrag = (px: number): void => {
@@ -168,6 +208,23 @@ export function Pager(props: PagerProps): ReactElement {
     setDrag(shift);
   };
 
+  /*
+   * 触控板横滑:不 preventDefault —— 横向滚轮在根节点上没有可滚的东西,本来就不会
+   * 动页面。纵向分量更大时放手,让根节点照常滚。
+   */
+  const onWheel = (event: ReactWheelEvent<HTMLDivElement>): void => {
+    if (hasHorizontalScroller(event.target)) return;
+    const now = Date.now();
+    if (now - lastWheelAt.current < WHEEL_COOLDOWN_MS) return;
+    wheelAcc.current += event.deltaX;
+    const direction = decideWheel(wheelAcc.current, event.deltaX, event.deltaY);
+    if (direction === 0) return;
+    wheelAcc.current = 0;
+    lastWheelAt.current = now;
+    const next = props.index + direction;
+    if (next >= 0 && next <= props.count - 1) props.onShift(direction);
+  };
+
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const current = gesture.current;
     if (current === null || current.pointerId !== event.pointerId) return;
@@ -224,6 +281,7 @@ export function Pager(props: PagerProps): ReactElement {
     ref: viewportRef,
     className: 'dsh-invest-home-pager-viewport',
     onPointerDown,
+    onWheel,
     onPointerMove,
     onPointerUp,
     onPointerCancel: reset,
