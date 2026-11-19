@@ -25,6 +25,7 @@ import type { VibenFeedItem, VibenFeedKind } from '../shared/wire.ts';
 import type { VibenApi } from './api.ts';
 import { errorText } from './errors.ts';
 import { boundTranslate, type LocaleSource } from './i18n.ts';
+import { onIdle } from './idle.ts';
 import { useLocaleFace } from './hooks.ts';
 import { timeAgo } from './time.ts';
 
@@ -40,6 +41,8 @@ export interface FeedPanelDeps {
    * 未登录时就已经取过一次数,而首页不会重新挂载它。
    */
   readonly auth?: InvestHomeAccountProtocol;
+  /** 空闲调度（测试可注入同步实现）。只在 `warm` 且还没取过数时用。 */
+  readonly idle?: (fn: () => void) => () => void;
 }
 
 /** 面板状态。 */
@@ -122,6 +125,19 @@ export function makeFeedPanel(deps: FeedPanelDeps): ComponentType<InvestHomeTabP
         void load();
       }
     }, [load, props.active]);
+
+    /*
+     * 相邻页的预热：`warm` 且还没取过数时，让出去空闲再取。独立的 effect，不合并进
+     * 上面那条 —— 前台重取的语义（stale 补一次）不该被预热改写。
+     */
+    useEffect(() => {
+      if (props.active === true || props.warm !== true || loaded.current) return undefined;
+      return (deps.idle ?? onIdle)(() => {
+        if (loaded.current) return;
+        loaded.current = true;
+        void load();
+      });
+    }, [deps.idle, load, props.active, props.warm]);
 
     /*
      * 登录/退出/失效之后重取一次。`loaded` 那一步已经覆盖首屏,这里只处理
