@@ -83,6 +83,20 @@ test.describe('US-1 首页', () => {
     await expect(activePanel.locator('.dsh-invest-viben-card')).toHaveCount(6, { timeout: 20_000 });
     await page.waitForTimeout(350);
 
+    // ── 触控板横滑:deltaX 累积越过阈值就翻到下一 tab ─────────────────
+    await pager.hover();
+    await page.mouse.wheel(120, 0);
+    await expect(tabs.nth(3)).toHaveAttribute('aria-selected', 'true');
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: testInfo.outputPath('home-wheel.png') });
+
+    // ── 缓存:切回发现,卡片立刻还在(页被卸载过就得重新等 10 张) ──────
+    await tabs.nth(1).click();
+    await expect(
+      root.locator('[role="tabpanel"]:not([aria-hidden="true"]) .dsh-invest-home-card'),
+    ).toHaveCount(10, { timeout: 20_000 });
+    await page.waitForTimeout(350);
+
     // ── 粘滞 + 视差:滚动后 tab 条贴在容器顶部,头部内容继续位移并淡出 ──
     // 内容必须真的能滚(否则粘滞/视差无从谈起)。宿主导航在布局稳定前会量到
     // 临时尺寸,所以轮询而不是量一次。

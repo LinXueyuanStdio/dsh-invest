@@ -78,13 +78,19 @@ export function decideWheel(accX: number, deltaX: number, deltaY: number): Swipe
 }
 
 /**
- * 手指下面的祖先里有没有能横向滚动的东西(卡片行、代码块)。
+ * 事件目标到翻页器之间有没有能横向滚动的东西(卡片行、代码块)。
+ *
+ * 必须**停在视口之前**:track 有 n 页宽,视口自己的 `scrollWidth` 永远大于
+ * `clientWidth`,连它一起查会把每一次横滑都当成「属于子区域」吃掉。也不能一直
+ * 查到 `documentElement` —— 页面里任何一处横向溢出都会让翻页整体失效。
+ *
  * @param target - 事件目标。
+ * @param stop - 查询的上界(视口),不含它自己。
  * @returns 有就返回 `true` —— 那里的横滑属于它,不属于翻页。
  */
-function hasHorizontalScroller(target: EventTarget | null): boolean {
+function hasHorizontalScroller(target: EventTarget | null, stop: Element | null): boolean {
   let node: Element | null = target instanceof Element ? target : null;
-  while (node !== null) {
+  while (node !== null && node !== stop) {
     if (node.scrollWidth > node.clientWidth + 1) return true;
     node = node.parentElement;
   }
@@ -213,7 +219,7 @@ export function Pager(props: PagerProps): ReactElement {
    * 动页面。纵向分量更大时放手,让根节点照常滚。
    */
   const onWheel = (event: ReactWheelEvent<HTMLDivElement>): void => {
-    if (hasHorizontalScroller(event.target)) return;
+    if (hasHorizontalScroller(event.target, viewportRef.current)) return;
     const now = Date.now();
     if (now - lastWheelAt.current < WHEEL_COOLDOWN_MS) return;
     wheelAcc.current += event.deltaX;
