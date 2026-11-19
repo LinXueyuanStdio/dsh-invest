@@ -154,4 +154,20 @@ describe('Pager', () => {
     });
     expect(onShift).toHaveBeenCalledTimes(1);
   });
+
+  it('视口自身装得下不止一页宽,也照样翻页(只查视口以内的祖先)', async () => {
+    const onShift = vi.fn();
+    mounted = mount(createElement(Pager, { index: 1, count: 3, onShift },
+      createElement('div', null, createElement('div', { 'data-row': 'true' }, 'row'))));
+    const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
+    // track 有 n 页宽:视口自己的 scrollWidth 永远大于 clientWidth。把它算成
+    // 「可横向滚动」的守卫会把每一次横滑都吃掉(真实页面里就是这么坏的)。
+    Object.defineProperty(viewport, 'scrollWidth', { value: 1200, configurable: true });
+    Object.defineProperty(viewport, 'clientWidth', { value: 400, configurable: true });
+    const row = mounted.query('[data-row="true"]') as HTMLElement;
+    await flush(() => {
+      row.dispatchEvent(new WheelEvent('wheel', { deltaX: 120, deltaY: 0, bubbles: true }));
+    });
+    expect(onShift).toHaveBeenCalledWith(1);
+  });
 });
