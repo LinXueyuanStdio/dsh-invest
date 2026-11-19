@@ -223,7 +223,7 @@ export const EASTMONEY_CSS = `
   overflow: hidden; color: var(--eastmoney-muted); font-size: 11px;
   text-overflow: ellipsis; white-space: nowrap;
 }
-@container (max-width: 300px) {
+@container (max-width: 260px) {
   .dsh-invest-eastmoney-limitup-row { grid-template-columns: minmax(0, 1fr) 5.2em 4.6em; }
   .dsh-invest-eastmoney-limitup-reason { display: none; }
 }
