@@ -187,10 +187,19 @@ interface DiscoverOpeners {
  */
 function makeDiscoverOpeners(invest: unknown): DiscoverOpeners {
   const detail = instrumentDetailOf(invest);
+  const coreOpen = asRecord(invest)?.['openInstrument'];
   const nav = navFaceOf(invest)?.nav;
   return {
     openInstrument(instrumentId, template) {
-      if (detail === undefined || typeof instrumentId !== 'string' || instrumentId === '') return false;
+      if (typeof instrumentId !== 'string' || instrumentId === '') return false;
+      if (typeof coreOpen === 'function') {
+        try {
+          return (coreOpen as (id: string, tpl?: string) => boolean)(instrumentId, template) === true;
+        } catch {
+          return false;
+        }
+      }
+      if (detail === undefined) return false;
       try {
         void Promise.resolve(detail.open({
           instrumentId,

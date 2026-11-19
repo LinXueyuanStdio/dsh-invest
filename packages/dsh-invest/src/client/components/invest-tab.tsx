@@ -302,7 +302,13 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
   const pagesSeat = useCallback(() => pages?.seat() ?? 'tab', [pages]);
   const stack = useSyncExternalStore(pagesSubscribe, pagesStack, pagesStack);
   const activeSeat = useSyncExternalStore(pagesSubscribe, pagesSeat, pagesSeat);
-  const pageOpen = pages !== undefined && activeSeat === seat && stack.length > 0;
+  const pageOpen = pages !== undefined && seat === 'tab' && activeSeat === 'tab' && stack.length > 0;
+
+  // 页面只属于 invest tab（宿主就是这块 tab）：左栏全局面板不承载整页。
+  useEffect(() => {
+    if (pages === undefined) return;
+    pages.setSeat('tab');
+  }, [pages]);
   const page = shell.resolvePage(snapshot.path);
   const go = navigate ?? ((path: string) => { shell.navigate(path); });
 

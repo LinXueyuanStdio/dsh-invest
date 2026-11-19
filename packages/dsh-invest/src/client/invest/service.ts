@@ -210,11 +210,6 @@ export function createInvestWorkbenchService(
 ): InvestWorkbenchService {
   const { warn } = options;
   const pages = options.pages ?? createPages({ warn });
-  const narrowInstrumentPage = (): boolean => {
-    // 工作台窄档（容器查询的 720px 同档）用整页；宽档保留详情面自己的浮层/停靠。
-    const width = typeof window === 'undefined' ? 1024 : window.innerWidth;
-    return width < 720;
-  };
   const windowTypes: Registry<WindowTypeDescriptor> = createRegistry('窗口类型', warn);
   const widgets: Registry<WidgetDescriptor> = createRegistry('widget', warn);
   const dataViews: Registry<DataViewDescriptor> = createRegistry('数据视图', warn);
@@ -392,19 +387,13 @@ export function createInvestWorkbenchService(
     charts: chartProviderRegistry,
     chart: chartContributionRegistry,
     openInstrument: (instrumentId, template) => {
-      if (narrowInstrumentPage() && options.pages !== undefined) {
+      if (options.pages === undefined) return false;
+      try {
         options.pages.open({
           kind: 'instrument',
           params: { instrumentId, ...(template === undefined ? {} : { template }) },
           title: instrumentId,
         });
-        return true;
-      }
-      try {
-        void Promise.resolve(options.instrumentDetail.open({
-          instrumentId,
-          ...(template === undefined ? {} : { template }),
-        })).catch(() => undefined);
         return true;
       } catch {
         return false;
