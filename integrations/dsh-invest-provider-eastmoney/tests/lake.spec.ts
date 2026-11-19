@@ -67,6 +67,14 @@ describe('createEastmoneyEtfDriver', () => {
     expect(driver.limits.weightPerMinute).toBe(60);
   });
 
+  it('同一代码在不同 venue 的 lake 身份不串', async () => {
+    const sh = await createEastmoneyEtfDriver('eastmoney.sh', catalogHttp(), () => NOW).listInstruments();
+    const sz = await createEastmoneyEtfDriver('eastmoney.sz', catalogHttp(), () => NOW).listInstruments();
+    expect(sh[0]!.instrumentId).toBe('eastmoney.sh:etf:510050');
+    expect(sz[0]!.instrumentId).toBe('eastmoney.sz:etf:159915');
+    expect(sh[0]!.venue).not.toBe(sz[0]!.venue);
+  });
+
   it('目录 → instrument.json：代码段即标的，带中文名与三位小数 tickSize', async () => {
     const files = await createEastmoneyEtfDriver('eastmoney.sh', catalogHttp(), () => NOW).listInstruments();
     // 单 venue 只收本市场代码；深市 159915 属于 eastmoney.sz。
