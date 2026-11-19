@@ -15169,7 +15169,11 @@ const CSS = `
 .dsh-invest-board-head-text { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
 .dsh-invest-board-title { margin: 0; color: var(--dsw-alias-label-primary, inherit); font-size: 14px; font-weight: 500; line-height: 20px; }
 .dsh-invest-board-lede { max-width: 66ch; margin: 2px 0 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 12px; line-height: 18px; }
-.dsh-invest-board-head > button { grid-column: 2; grid-row: 1; align-self: center; }
+.dsh-invest-board-head-actions { grid-column: 2; grid-row: 1; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.dsh-invest-board-badge { border: .5px solid var(--dsw-alias-border-l3, currentColor); border-radius: var(--dsw-radius-xs, 4px); padding: 1px 6px; color: var(--dsw-alias-label-secondary, inherit); font-size: 11px; line-height: 16px; white-space: nowrap; }
+.dsh-invest-board-search { display: flex; align-items: center; gap: 8px; margin-top: 14px; border: .5px solid var(--dsw-alias-border-l3, currentColor); border-radius: var(--dsw-radius-md, 8px); padding: 0 10px; color: var(--dsw-alias-label-tertiary, inherit); background: var(--dsw-alias-bg-base, transparent); }
+.dsh-invest-board-search input { min-width: 0; height: 32px; flex: 1; border: 0; outline: none; color: var(--dsw-alias-label-primary, inherit); background: transparent; font: inherit; font-size: 13px; }
+.dsh-invest-board-search:focus-within { box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); }
 .dsh-invest-board-section { display: flex; flex-direction: column; padding-top: 14px; }
 .dsh-invest-board-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 4px; }
 .dsh-invest-board-section-title { margin: 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 12px; font-weight: 500; line-height: 18px; }
@@ -15186,10 +15190,13 @@ const CSS = `
 .dsh-invest-board-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 2px; }
 .dsh-invest-board-group-title { margin: 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 12px; font-weight: 500; line-height: 18px; }
 .dsh-invest-board-group-meta { color: var(--dsw-alias-label-tertiary, inherit); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
-.dsh-invest-board-source { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; border-bottom: .5px solid var(--dsw-alias-border-l2, currentColor); }
+.dsh-invest-board-source { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 0; border-bottom: .5px solid var(--dsw-alias-border-l2, currentColor); }
 .dsh-invest-board-group > .dsh-invest-board-source:last-child { border-bottom: 0; padding-bottom: 4px; }
 .dsh-invest-board-source-text { display: flex; min-width: 0; flex: 1 1 auto; flex-direction: column; gap: 2px; }
-.dsh-invest-board-source-title { color: var(--dsw-alias-label-primary, inherit); font-size: 14px; font-weight: 400; line-height: 22px; }
+.dsh-invest-board-source-link { appearance: none; display: inline-flex; width: fit-content; max-width: 100%; align-items: center; border: 0; border-radius: var(--dsw-radius-sm, 8px); padding: 0; color: var(--dsw-alias-label-primary, inherit); background: transparent; font: inherit; font-size: 14px; font-weight: 400; line-height: 22px; text-align: left; cursor: pointer; }
+.dsh-invest-board-source-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.dsh-invest-board-source-chips { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 4px; }
+.dsh-invest-board-source-chip { border: .5px solid var(--dsw-alias-border-l3, currentColor); border-radius: 999px; padding: 0 8px; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11px; line-height: 18px; white-space: nowrap; }
 .dsh-invest-board-source-desc { color: var(--dsw-alias-label-tertiary, inherit); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .dsh-invest-board-source-control { display: flex; flex: none; align-items: center; gap: 8px; }
 .dsh-invest-board-source-state { display: inline-flex; align-items: center; gap: 5px; color: var(--dsw-alias-label-secondary, inherit); font-size: 12px; line-height: 18px; white-space: nowrap; }
