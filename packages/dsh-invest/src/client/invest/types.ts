@@ -274,6 +274,8 @@ export interface InvestWorkbenchServiceLike {
    * 老核心/精简装配缺席时按没有页面能力处理；新核心总是提供。
    */
   readonly pages?: InvestPagesApi;
+  /** 打开标的详情：窄容器走页面栈，宽容器走详情面自己的浮层/停靠。 */
+  openInstrument(instrumentId: string, template?: string): boolean;
   /**
    * 自选扩展面:列 / 行动作 / 详情页 / 事件。
    *

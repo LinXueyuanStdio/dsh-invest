@@ -1,0 +1,48 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { act } from 'react-dom/test-utils';
+import { createInstrumentPage } from '../../src/client/pages/instrument-page.tsx';
+import type { InstrumentDetailFace } from '../../src/client/instrument/types.ts';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const t = (key: string) => key;
+
+function faceOf(): { face: InstrumentDetailFace; created: Array<Record<string, unknown>>; disposed: number } {
+  const created: Array<Record<string, unknown>> = [];
+  let disposed = 0;
+  const face = {
+    create: (options: Record<string, unknown>) => {
+      created.push(options);
+      const target = options.target as { instrumentId: string };
+      return {
+        id: 'detail:1',
+        controller: {},
+        View: () => createElement('div', null, `detail:${target.instrumentId}`),
+        mount: () => () => undefined,
+        dispose: () => { disposed += 1; },
+      };
+    },
+  } as unknown as InstrumentDetailFace;
+  return { face, created, disposed };
+}
+
+describe('InstrumentPage', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  afterEach(() => { act(() => { root.unmount(); }); container.remove(); });
+
+  it('按参数创建 page 变体的详情实例，back（卸载）时 dispose', () => {
+    const { face, created } = faceOf();
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    const page = createInstrumentPage(face);
+    act(() => {
+      root.render(createElement(page, { params: { instrumentId: 'eastmoney:510300', template: 'core:news' }, back: () => undefined, t }));
+    });
+    expect(container.textContent).toContain('detail:eastmoney:510300');
+    expect(created[0]).toMatchObject({ target: { instrumentId: 'eastmoney:510300' }, variant: 'page', template: 'core:news' });
+    act(() => { root.unmount(); });
+  });
+});

@@ -1,0 +1,40 @@
+/**
+ * `instrument` 页面（D-18）：窄容器下标的详情作为整页。
+ *
+ * 内容仍是 core 的 `instrumentDetail`（page 变体），只是外壳从浮层换成宿主
+ * 页面栈：header/back/焦点/滚动归 `PageStackView`。宽容器不走这里（服务面的
+ * `openInstrument` 继续用详情面自己的浮层/停靠）。
+ *
+ * @module dsh-invest/client/pages/instrument-page
+ */
+
+import { createElement, useEffect, useState, type ReactNode } from 'react';
+import type { InstrumentDetailFace, InstrumentDetailInstance } from '../instrument/types.ts';
+import type { PageRenderProps } from '../invest/pages.ts';
+
+/** `instrument` 页的入口参数。 */
+export interface InstrumentPageParams {
+  readonly instrumentId: string;
+  readonly template?: string;
+}
+
+/**
+ * 造 `instrument` 页面组件。
+ * @param detail - 详情服务面。
+ * @returns 页面组件（`pages.register({ kind: 'instrument', component })`）。
+ */
+export function createInstrumentPage(detail: InstrumentDetailFace): (props: PageRenderProps<InstrumentPageParams>) => ReactNode {
+  return function InstrumentPage({ params }: PageRenderProps<InstrumentPageParams>): ReactNode {
+    const [instance, setInstance] = useState<InstrumentDetailInstance | undefined>(undefined);
+    useEffect(() => {
+      const created = detail.create({
+        target: { instrumentId: params.instrumentId },
+        variant: 'page',
+        ...(params.template === undefined ? {} : { template: params.template }),
+      });
+      setInstance(created);
+      return () => { created.dispose(); };
+    }, [detail, params.instrumentId, params.template]);
+    return instance === undefined ? null : createElement(instance.View);
+  };
+}

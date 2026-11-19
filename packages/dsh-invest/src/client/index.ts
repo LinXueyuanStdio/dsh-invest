@@ -54,6 +54,7 @@ import type { FrameScheduler } from './frame-batch.ts';
 import { DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
 import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
+import { createInstrumentPage } from './pages/instrument-page.tsx';
 import { setCurrentInvestService } from './invest/current.ts';
 import { setWatchlistPanelProvider } from './invest/panel-host.ts';
 import { setPageInvest } from './invest/page-link.ts';
@@ -275,6 +276,10 @@ export function apply(ctx: ClientCtx): void {
     data,
     pages,
   });
+  ctx.effect(() => pages.register({
+    kind: 'instrument',
+    component: createInstrumentPage(instrumentDetail),
+  }), 'dsh-invest: instrument page');
   setCurrentInvestService(invest);
   const shell = mountShell(ctx, {
     log,
