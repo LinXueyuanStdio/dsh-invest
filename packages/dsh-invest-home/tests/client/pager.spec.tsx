@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { decideSwipe, decideWheel, Pager, tallerOf } from '../../src/client/components/pager.tsx';
+import { decideSwipe, decideWheel, Pager, tallerOf, wheelPixels } from '../../src/client/components/pager.tsx';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
 
 let mounted: Mounted | undefined;
@@ -135,25 +135,55 @@ describe('Pager', () => {
     expect(decideWheel(70, 10, 80)).toBe(0);
   });
 
-  it('横滑翻页,但可横向滚动的子区域里的横滑不翻页', async () => {
+  it('空白处横滑翻页', async () => {
     const onShift = vi.fn();
     mounted = mount(createElement(Pager, { index: 1, count: 3, onShift },
       createElement('div', null, createElement('div', { 'data-row': 'true' }, 'row'))));
     const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
-    const row = mounted.query('[data-row="true"]') as HTMLElement;
-    row.style.overflowX = 'auto';
-    Object.defineProperty(row, 'scrollWidth', { value: 400, configurable: true });
-    Object.defineProperty(row, 'clientWidth', { value: 100, configurable: true });
-    // 空白处横滑 = 翻页。
     await flush(() => {
       viewport.dispatchEvent(new WheelEvent('wheel', { deltaX: 120, deltaY: 0, bubbles: true }));
     });
     expect(onShift).toHaveBeenCalledWith(1);
-    // 卡片行里的横滑属于它自己,不能翻页。
+  });
+
+  it('可横向滚动的子区域里的横滑不翻页', async () => {
+    const onShift = vi.fn();
+    mounted = mount(createElement(Pager, { index: 1, count: 3, onShift },
+      createElement('div', null, createElement('div', { 'data-row': 'true' }, 'row'))));
+    const row = mounted.query('[data-row="true"]') as HTMLElement;
+    row.style.overflowX = 'auto';
+    Object.defineProperty(row, 'scrollWidth', { value: 400, configurable: true });
+    Object.defineProperty(row, 'clientWidth', { value: 100, configurable: true });
+    // 首个事件就是它:不能被冷却时间掩盖(Vitest 用真实计时器,同一毫秒的第二次
+    // 事件会直接返回,那样这条用例就没有真正碰到守卫)。
     await flush(() => {
       row.dispatchEvent(new WheelEvent('wheel', { deltaX: 120, deltaY: 0, bubbles: true }));
     });
-    expect(onShift).toHaveBeenCalledTimes(1);
+    expect(onShift).not.toHaveBeenCalled();
+  });
+
+  it('纵向滚动时攒下的横向漂移不会变成一次翻页', async () => {
+    const onShift = vi.fn();
+    mounted = mount(createElement(Pager, { index: 1, count: 3, onShift },
+      createElement('div', null, createElement('div', null, 'page'))));
+    const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
+    // 滚一屏动态:每次都有 1-5px 的手抖横向漂移(纵向为主)。
+    for (let i = 0; i < 12; i += 1) {
+      await flush(() => {
+        viewport.dispatchEvent(new WheelEvent('wheel', { deltaX: 5, deltaY: 30, bubbles: true }));
+      });
+    }
+    // 然后手指轻轻侧推一下:不该把刚才那 60px 漂移算成一次横滑。
+    await flush(() => {
+      viewport.dispatchEvent(new WheelEvent('wheel', { deltaX: 1, deltaY: 0, bubbles: true }));
+    });
+    expect(onShift).not.toHaveBeenCalled();
+  });
+
+  it('按行/按页的滚轮增量折算成像素', () => {
+    expect(wheelPixels(1, 0)).toBe(1);
+    expect(wheelPixels(3, 1)).toBe(48);
+    expect(wheelPixels(1, 2)).toBe(800);
   });
 
   it('视口自身装得下不止一页宽,也照样翻页(只查视口以内的祖先)', async () => {
@@ -184,5 +214,21 @@ describe('Pager', () => {
       card.dispatchEvent(new WheelEvent('wheel', { deltaX: 120, deltaY: 0, bubbles: true }));
     });
     expect(onShift).toHaveBeenCalledWith(1);
+  });
+
+  it('跨多页的跳转不播位移(中间那些页可能根本没挂载)', async () => {
+    mounted = mount(createElement(Pager, { index: 0, count: 4, onShift: () => undefined },
+      createElement('div', null, 'a'), createElement('div', null, 'b'),
+      createElement('div', null, 'c'), createElement('div', null, 'd')));
+    const track = (): HTMLElement => mounted!.query('.dsh-invest-home-pager') as HTMLElement;
+    mounted.rerender(createElement(Pager, { index: 3, count: 4, onShift: () => undefined },
+      createElement('div', null, 'a'), createElement('div', null, 'b'),
+      createElement('div', null, 'c'), createElement('div', null, 'd')));
+    expect(track().dataset['instant']).toBe('true');
+    // 相邻一跳恢复动画。
+    mounted.rerender(createElement(Pager, { index: 2, count: 4, onShift: () => undefined },
+      createElement('div', null, 'a'), createElement('div', null, 'b'),
+      createElement('div', null, 'c'), createElement('div', null, 'd')));
+    expect(track().dataset['instant']).toBe('false');
   });
 });
