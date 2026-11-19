@@ -22,6 +22,7 @@ import {
 } from '../shared/descriptor.ts';
 import { fetchCatalog, venueSymbolOf } from './catalog.ts';
 import { eastmoneySymbolOf } from './symbol.ts';
+import { venueDeclOf } from '../shared/descriptor.ts';
 
 /** 契约层周期 → 东财的 `klt`。 */
 const KLT: Readonly<Record<string, number>> = {
@@ -192,7 +193,7 @@ export function eastmoneyAccepts(venue: string, ticker: string): boolean {
  */
 export function eastmoneyMarkets(venue: string): readonly MarketDecl[] {
   return [{
-    family: venue === 'eastmoney.bj' ? 'stock' : 'etf',
+    family: venueDeclOf(venue)?.marketType ?? 'etf',
     display: { zh: '场内基金', en: 'On-exchange funds' },
     symbols: { matches: (ticker: string) => eastmoneyAccepts(venue, ticker) },
     clock: {
