@@ -92,7 +92,7 @@ describe('venue', () => {
       const calls: string[] = [];
       const fetchJson: FetchJson = async (url) => { calls.push(url); return { status: 200, body: KLINE }; };
       await eastmoneyHistoryFacet('eastmoney.sh', ).fetch({
-        series: { venue: 'eastmoney', family: 'etf', symbol: '510050', timeframe: '15m', adjust: 'qfq' },
+        series: { venue: 'eastmoney.sh', family: 'etf', symbol: '510050', timeframe: '15m', adjust: 'qfq' },
         limit: 50,
       }, { fetchJson });
       const url = new URL(calls[0]!);
@@ -110,7 +110,7 @@ describe('venue', () => {
       vi.setSystemTime(new Date('2026-11-02T12:00:00+08:00'));
       const fetchJson: FetchJson = async () => ({ status: 200, body: KLINE });
       const page = await eastmoneyHistoryFacet('eastmoney.sh', ).fetch({
-        series: { venue: 'eastmoney', family: 'etf', symbol: '510050', timeframe: '1d', adjust: 'qfq' },
+        series: { venue: 'eastmoney.sh', family: 'etf', symbol: '510050', timeframe: '1d', adjust: 'qfq' },
         limit: 50,
       }, { fetchJson });
       expect(page.bars).toHaveLength(2);
@@ -123,7 +123,7 @@ describe('venue', () => {
     let calls = 0;
     const fetchJson: FetchJson = async () => { calls += 1; return { status: 200, body: KLINE }; };
     await expect(eastmoneyHistoryFacet('eastmoney.sh', ).fetch({
-      series: { venue: 'eastmoney', family: 'etf', symbol: '510050', timeframe: '1q' as never, adjust: 'qfq' },
+      series: { venue: 'eastmoney.sh', family: 'etf', symbol: '510050', timeframe: '1q' as never, adjust: 'qfq' },
       limit: 10,
     }, { fetchJson })).rejects.toThrow(/不支持周期/);
     expect(calls).toBe(0);
