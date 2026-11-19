@@ -490,6 +490,7 @@ export function apply(ctx: ClientCtx): void {
       try {
         disposeHomeCardPage = pages.register({
           kind: 'home-card',
+          sharedId: (params) => `card-${params.cardId}-title`,
           component: createHomeCardPage({ slots, data, openInstrument: openers.openInstrument, openPage: openers.openPage }),
         });
       } catch (error) {

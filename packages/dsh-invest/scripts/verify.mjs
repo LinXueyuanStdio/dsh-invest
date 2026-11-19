@@ -657,6 +657,7 @@ check(registration?.id === 'dsh-invest', 'factory id 与包名一致', String(re
 check(typeof registration?.factory === 'function', 'load 拿到 factory 函数');
 
 // 替身模块表:react 系与宿主 UI 原语都是平台侧提供的模块,必须由宿主 require 提供。
+const createContext = (defaultValue) => ({ Provider: (props) => props?.children, Consumer: (props) => props?.children, _currentValue: defaultValue });
 const createElement = (type, props, ...children) => ({
   kind: 'element', type, props: props ?? {}, children,
 });
@@ -691,8 +692,9 @@ const platformModules = {
     createElement,
     Fragment,
     Component,
+    createContext,
     forwardRef,
-    default: { createElement, Fragment, Component, forwardRef },
+    default: { createElement, Fragment, Component, forwardRef, createContext },
   },
   'react/jsx-runtime': { jsx, jsxs: jsx, Fragment, default: { jsx, jsxs: jsx } },
   'react-dom': {},

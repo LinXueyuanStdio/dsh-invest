@@ -6,6 +6,11 @@ import { defineConfig } from 'vitest/config';
  * import 了 clsx / shiki 等由宿主打包保证的包,isolated linker 下一个都解析不到。
  * 替身只覆盖本包真的 value-import 的 `Modal` / `Button`。
  */
+const coreClientAlias = [{
+  find: /^dsh-invest\/client$/,
+  replacement: fileURLToPath(new URL('../dsh-invest/src/client/index.ts', import.meta.url)),
+}];
+
 const primitiveStubAlias = [{
   find: /^@deepseek-ai\/dsh-client-ui-primitives$/,
   replacement: fileURLToPath(new URL('./tests/client/helpers/primitives-stub.tsx', import.meta.url)),
@@ -35,7 +40,7 @@ export default defineConfig({
           setupFiles: ['tests/client/setup.ts'],
         },
         // 只有浏览器半会 value-import 宿主原语;host 项目的模块图里没有它。
-        resolve: { alias: primitiveStubAlias },
+        resolve: { alias: [...coreClientAlias, ...primitiveStubAlias] },
       },
     ],
   },

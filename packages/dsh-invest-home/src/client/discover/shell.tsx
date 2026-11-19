@@ -309,7 +309,12 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     const component = details.get(cardId);
     if (card !== undefined && component !== undefined) {
       if (props.pages === undefined) return false;
-      props.pages.open({ kind: 'home-card', params: { cardId }, title: card.name[props.locale === 'en' ? 'en' : 'zh'] });
+      props.pages.open({
+        kind: 'home-card',
+        params: { cardId },
+        title: card.name[props.locale === 'en' ? 'en' : 'zh'],
+        sharedId: `card-${cardId}-title`,
+      });
       return true;
     }
     const target = card?.target;
