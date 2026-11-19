@@ -114,17 +114,18 @@ function LimitUpTable(props: {
         <span className="dsh-invest-eastmoney-num">{t('limitUp.time')}</span>
         <span>{t('limitUp.reason')}</span>
       </div>
-      {props.rows.map((row) => (
+      {props.rows.map((row, index) => (
         <button
           key={row.ticker}
           type="button"
           className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-limit-up"
           data-card-interactive="true"
           data-limit-up-ticker={row.ticker}
+          data-rank={index + 1}
           onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
         >
           <span className="dsh-invest-eastmoney-name" title={row.name}>{row.name}</span>
-          <span className="dsh-invest-eastmoney-num">{streakText(t, row.streak)}</span>
+          <span className="dsh-invest-eastmoney-num dsh-invest-eastmoney-streak">{streakText(t, row.streak)}</span>
           <span className="dsh-invest-eastmoney-num">{row.time ?? DASH}</span>
           <span className="dsh-invest-eastmoney-reason" title={row.reason ?? DASH}>{row.reason ?? DASH}</span>
         </button>
@@ -151,20 +152,21 @@ function LimitUpDetailTable(props: {
         <span className="dsh-invest-eastmoney-num">{t('limitUp.time')}</span>
         <span>{t('limitUp.reason')}</span>
       </div>
-      {props.rows.map((row) => (
+      {props.rows.map((row, index) => (
         <button
           key={row.ticker}
           type="button"
           className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-limit-up-detail"
           data-card-interactive="true"
           data-limit-up-ticker={row.ticker}
+          data-rank={index + 1}
           onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
         >
           <span className="dsh-invest-eastmoney-name" title={row.name}>{row.name}</span>
           <span className="dsh-invest-eastmoney-num">{row.ticker}</span>
           <span className="dsh-invest-eastmoney-num">{formatPrice(row.price)}</span>
-          <span className={`dsh-invest-eastmoney-num ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
-          <span className="dsh-invest-eastmoney-num">{streakText(t, row.streak)}</span>
+          <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
+          <span className="dsh-invest-eastmoney-num dsh-invest-eastmoney-streak">{streakText(t, row.streak)}</span>
           <span className="dsh-invest-eastmoney-num">{row.time ?? DASH}</span>
           <span className="dsh-invest-eastmoney-reason" title={row.reason ?? DASH}>{row.reason ?? DASH}</span>
         </button>

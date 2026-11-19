@@ -103,6 +103,13 @@ function importanceClass(importance: number): string {
   return 'dsh-invest-eastmoney-calendar-importance-low';
 }
 
+/** `YYYY-MM-DD` → 月/日;别的形状返回 undefined(原样显示,不猜)。 */
+function datePartsOf(date: string): { readonly month: string; readonly day: string } | undefined {
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(date);
+  if (match === null) return undefined;
+  return { month: match[1] ?? '', day: match[2] ?? '' };
+}
+
 /** 卡片里的一行事件（不是按钮：整卡点击归首页外框）。 */
 function CalendarLine(props: {
   readonly row: EventRow;
@@ -112,6 +119,7 @@ function CalendarLine(props: {
   const t = translator(props.locale);
   const { row } = props;
   const importance = importanceLabel(t, row.importance);
+  const parts = datePartsOf(row.date);
   return (
     <div
       className="dsh-invest-eastmoney-calendar-row"
@@ -119,7 +127,15 @@ function CalendarLine(props: {
       data-calendar-date={row.date}
     >
       <span className="dsh-invest-eastmoney-calendar-when">
-        <span className="dsh-invest-eastmoney-calendar-date">{row.date}</span>
+        {parts === undefined ? (
+          <span className="dsh-invest-eastmoney-calendar-date">{row.date}</span>
+        ) : (
+          <span className="dsh-invest-eastmoney-calendar-tile" aria-label={row.date}>
+            <span className="dsh-invest-eastmoney-visually-hidden">{row.date}</span>
+            <span className="dsh-invest-eastmoney-calendar-tile-month">{parts.month}</span>
+            <span className="dsh-invest-eastmoney-calendar-tile-day">{parts.day}</span>
+          </span>
+        )}
         {row.time === undefined ? null : <span className="dsh-invest-eastmoney-calendar-time">{row.time}</span>}
       </span>
       <span className="dsh-invest-eastmoney-calendar-main">
@@ -129,7 +145,10 @@ function CalendarLine(props: {
             <span className="dsh-invest-eastmoney-calendar-country">{row.country}</span>
           )}
           {row.importance === undefined || importance === undefined ? null : (
-            <span className={`dsh-invest-eastmoney-calendar-importance ${importanceClass(row.importance)}`}>
+            <span
+              className={`dsh-invest-eastmoney-calendar-importance ${importanceClass(row.importance)}`}
+              data-importance={row.importance}
+            >
               {importance}
             </span>
           )}

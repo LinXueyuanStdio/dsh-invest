@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { CardFrame } from '../../../src/client/discover/card-frame.tsx';
-import type { HomeCardView } from '../../../src/shared/cards.ts';
+import type { HomeCardData, HomeCardView } from '../../../src/shared/cards.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;
@@ -139,5 +139,65 @@ describe('CardFrame', () => {
 
     expect(mounted.query('button.dsh-invest-home-card-title')?.textContent).toBe('Hot stocks');
     expect(mounted.query('.dsh-invest-home-card-dot')?.getAttribute('data-status')).toBe('unavailable');
+  });
+});
+
+
+describe('CardFrame:数据状态', () => {
+  it('缓存命中画「缓存」章,并带上次更新时间', () => {
+    const data: HomeCardData = {
+      status: 'ready',
+      value: { n: 1 },
+      asOf: new Date(2026, 10, 19, 14, 5).getTime(),
+      stale: true,
+      cached: true,
+    };
+    mounted = mount(createElement(CardFrame, {
+      card: cardOf(),
+      openable: true,
+      data,
+      onOpen: () => undefined,
+    }, createElement('div', { 'data-card-body': 'true' }, 'body')));
+
+    const chip = mounted.query('.dsh-invest-home-card-chip');
+    expect(chip?.getAttribute('data-tone')).toBe('cached');
+    expect(chip?.textContent).toBe('缓存');
+    expect(chip?.getAttribute('title')).toContain('14:05');
+    expect(mounted.query('article')?.getAttribute('data-cached')).toBe('true');
+  });
+
+  it('读取中 body 仍然挂载,状态章说明正在读取', () => {
+    mounted = mount(createElement(CardFrame, {
+      card: cardOf(),
+      openable: true,
+      data: { status: 'loading' },
+      onOpen: () => undefined,
+    }, createElement('div', { 'data-card-body': 'true' }, 'body')));
+
+    expect(mounted.query('article')?.getAttribute('aria-busy')).toBe('true');
+    expect(mounted.query('[data-card-body]')).not.toBeNull();
+    expect(mounted.query('.dsh-invest-home-card-body')?.getAttribute('data-loading')).toBe('true');
+    expect(mounted.query('.dsh-invest-home-card-chip')?.textContent).toBe('正在读取');
+  });
+
+  it('实时帧画「实时」章,错误画「离线」', () => {
+    mounted = mount(createElement(CardFrame, {
+      card: cardOf(),
+      openable: true,
+      data: { status: 'ready', value: { n: 1 }, asOf: Date.now() },
+      onOpen: () => undefined,
+    }, createElement('div', null, 'body')));
+    expect(mounted.query('.dsh-invest-home-card-chip')?.getAttribute('data-tone')).toBe('live');
+
+    mounted.rerender(createElement(CardFrame, {
+      card: cardOf(),
+      openable: true,
+      data: { status: 'error', code: 'upstream-error', message: '上游挂了', retry: () => undefined },
+      onOpen: () => undefined,
+    }, createElement('div', null, 'body')));
+    const chip = mounted.query('.dsh-invest-home-card-chip');
+    expect(chip?.getAttribute('data-tone')).toBe('error');
+    expect(chip?.textContent).toBe('离线');
+    expect(chip?.getAttribute('title')).toBe('上游挂了');
   });
 });

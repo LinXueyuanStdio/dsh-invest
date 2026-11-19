@@ -397,7 +397,7 @@ export const VIBEN_CSS = `
 .dsh-invest-viben-today-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -406,18 +406,42 @@ export const VIBEN_CSS = `
 .dsh-invest-viben-today-row {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
+  padding: 7px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--viben-border) 50%, transparent);
+}
+
+.dsh-invest-viben-today-row:first-child {
+  padding-top: 2px;
+}
+
+.dsh-invest-viben-today-row:last-child {
+  padding-bottom: 2px;
+  border-bottom: 0;
 }
 
 .dsh-invest-viben-today-rank {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  justify-content: center;
   width: 18px;
-  padding-top: 1px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--viben-text) 5%, transparent);
   color: var(--viben-muted);
-  font-size: 11px;
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
-  text-align: right;
+}
+
+.dsh-invest-viben-today-row[data-viben-index='0'] .dsh-invest-viben-today-rank,
+.dsh-invest-viben-today-row[data-viben-index='1'] .dsh-invest-viben-today-rank,
+.dsh-invest-viben-today-row[data-viben-index='2'] .dsh-invest-viben-today-rank {
+  color: var(--viben-accent);
+  background: color-mix(in srgb, var(--viben-accent) 12%, transparent);
 }
 
 .dsh-invest-viben-today-main {
@@ -428,7 +452,8 @@ export const VIBEN_CSS = `
 .dsh-invest-viben-today-title {
   margin: 0;
   color: var(--viben-text);
-  font-size: 13px;
+  font-size: 12.5px;
+  font-weight: 500;
   line-height: 1.45;
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -459,7 +484,7 @@ export const VIBEN_CSS = `
   gap: 6px;
   margin-top: 4px;
   color: var(--viben-muted);
-  font-size: 11px;
+  font-size: 10.5px;
 }
 
 .dsh-invest-viben-today-author {
@@ -487,14 +512,15 @@ export const VIBEN_CSS = `
 }
 
 .dsh-invest-viben-today-ticker {
-  min-height: 24px;
-  padding: 1px 8px;
-  border: 1px solid var(--viben-border-strong);
+  min-height: 22px;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--viben-accent) 26%, var(--viben-border));
   border-radius: 999px;
-  background: transparent;
+  background: color-mix(in srgb, var(--viben-accent) 8%, transparent);
   color: var(--viben-accent);
   font: inherit;
-  font-size: 11px;
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
@@ -522,6 +548,49 @@ export const VIBEN_CSS = `
   padding: 14px 2px;
   color: var(--viben-soft);
   font-size: 12px;
+}
+
+.dsh-invest-viben-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dsh-invest-viben-today-state-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 7px 2px;
+}
+
+.dsh-invest-viben-today-skeleton-line {
+  height: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--viben-text) 7%, transparent);
+}
+
+.dsh-invest-viben-today-skeleton-line.is-wide {
+  width: 100%;
+}
+
+.dsh-invest-viben-today-skeleton-line.is-mid {
+  width: 74%;
+}
+
+.dsh-invest-viben-today-skeleton-line.is-short {
+  width: 46%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dsh-invest-viben-today-skeleton-line {
+    animation: dsh-invest-viben-pulse 1.4s ease-in-out infinite;
+  }
 }
 
 .dsh-invest-viben-today-state-error {

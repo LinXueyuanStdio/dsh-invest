@@ -249,6 +249,7 @@ function CardSlot(props: CardSlotProps): ReactElement {
   }, createElement(CardFrame, {
     card: view,
     openable,
+    data: cardData,
     onOpen: open,
     onDragStart,
     onHandleActivate,

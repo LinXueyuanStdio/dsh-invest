@@ -47,8 +47,21 @@ export function translator(locale: string | undefined): Translate {
   };
 }
 
+/** 加载态的几行占位;可读文本仍然在(视觉上隐藏),骨架只是视觉。 */
+function LoadingSkeleton(props: { readonly label: string }): ReactElement {
+  return (
+    <div className="dsh-invest-eastmoney-state dsh-invest-eastmoney-state-loading" role="status">
+      <span className="dsh-invest-eastmoney-visually-hidden">{props.label}</span>
+      <span className="dsh-invest-eastmoney-skeleton-line is-wide" aria-hidden="true" />
+      <span className="dsh-invest-eastmoney-skeleton-line is-mid" aria-hidden="true" />
+      <span className="dsh-invest-eastmoney-skeleton-line is-short" aria-hidden="true" />
+    </div>
+  );
+}
+
 /** 一个没有行的状态行(loading / empty / static 共用排版)。 */
 export function stateBlock(t: Translate, key: 'state.loading' | 'state.empty'): ReactElement {
+  if (key === 'state.loading') return <LoadingSkeleton label={t(key)} />;
   return <div className="dsh-invest-eastmoney-state" role="status">{t(key)}</div>;
 }
 

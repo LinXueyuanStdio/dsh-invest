@@ -22,6 +22,7 @@ export const EASTMONEY_CSS = `
   --eastmoney-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
   --eastmoney-up: var(--dsw-alias-state-error-primary, #e5484d);
   --eastmoney-down: var(--dsw-alias-state-success-primary, #0ecb81);
+  --eastmoney-accent: var(--dsw-alias-state-business-primary, #2563eb);
   --eastmoney-gap: 4px;
   min-width: 0;
   color: var(--eastmoney-text);
@@ -62,23 +63,53 @@ export const EASTMONEY_CSS = `
   align-items: center;
   gap: var(--eastmoney-gap);
   min-width: 0;
-  padding: 3px 4px;
+  padding: 5px 5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-eastmoney-head {
+  padding-bottom: 6px;
   color: var(--eastmoney-muted);
-  font-size: 11px;
-  border-bottom: 1px solid var(--eastmoney-border);
+  font-size: 10.5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 80%, transparent);
 }
 
 .dsh-invest-eastmoney-row {
   width: 100%;
   border: 0;
-  border-radius: 6px;
+  border-radius: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 50%, transparent);
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
+}
+
+.dsh-invest-eastmoney-row:last-child {
+  border-bottom-color: transparent;
+}
+
+/* 板块行的相对强弱条:绝对定位在行底,不参与列宽计算。 */
+.dsh-invest-eastmoney-row-bar {
+  position: relative;
+  overflow: hidden;
+}
+
+.dsh-invest-eastmoney-bar {
+  position: absolute;
+  inset: auto auto 0 0;
+  height: 2px;
+  border-radius: 0 2px 2px 0;
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+.dsh-invest-eastmoney-bar-up {
+  background: var(--eastmoney-up);
+}
+
+.dsh-invest-eastmoney-bar-down {
+  background: var(--eastmoney-down);
 }
 
 @media (hover: hover) {
@@ -129,16 +160,22 @@ export const EASTMONEY_CSS = `
 
 .dsh-invest-eastmoney-calendar-row {
   display: grid;
-  grid-template-columns: 5.6em minmax(0, 1fr);
-  gap: var(--eastmoney-gap);
+  grid-template-columns: 4.2em minmax(0, 1fr);
+  gap: 7px;
   min-width: 0;
-  padding: 4px;
-  border-bottom: 1px solid var(--eastmoney-border);
+  padding: 6px 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 55%, transparent);
+}
+
+.dsh-invest-eastmoney-calendar-row:last-of-type {
+  border-bottom-color: transparent;
 }
 
 .dsh-invest-eastmoney-calendar-when {
   display: flex;
   flex-direction: column;
+  align-items: center;
+  gap: 3px;
   color: var(--eastmoney-soft);
   font-variant-numeric: tabular-nums;
   line-height: 1.35;
@@ -148,9 +185,51 @@ export const EASTMONEY_CSS = `
   white-space: nowrap;
 }
 
+.dsh-invest-eastmoney-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dsh-invest-eastmoney-calendar-tile {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 34px;
+  border: 1px solid color-mix(in srgb, var(--eastmoney-border) 90%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--eastmoney-text) 4%, transparent);
+  line-height: 1;
+}
+
+.dsh-invest-eastmoney-calendar-tile-month {
+  color: var(--eastmoney-muted);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+
+.dsh-invest-eastmoney-calendar-tile-day {
+  margin-top: 2px;
+  color: var(--eastmoney-text);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .dsh-invest-eastmoney-calendar-time {
   color: var(--eastmoney-muted);
-  font-size: 11px;
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 10px;
 }
 
 .dsh-invest-eastmoney-calendar-main {
@@ -163,6 +242,9 @@ export const EASTMONEY_CSS = `
 .dsh-invest-eastmoney-calendar-event {
   min-width: 0;
   overflow: hidden;
+  color: var(--eastmoney-text);
+  font-size: 12.5px;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -182,16 +264,19 @@ export const EASTMONEY_CSS = `
 }
 
 .dsh-invest-eastmoney-calendar-importance {
-  padding: 0 4px;
+  padding: 0 5px;
   border-radius: 4px;
   background: var(--eastmoney-hover);
-  font-size: 11px;
+  font-size: 10.5px;
 }
 
+.dsh-invest-eastmoney-calendar-importance[data-importance='4'],
 .dsh-invest-eastmoney-calendar-importance-high {
   color: var(--eastmoney-up);
+  background: color-mix(in srgb, var(--eastmoney-up) 10%, transparent);
 }
 
+.dsh-invest-eastmoney-calendar-importance[data-importance='3'],
 .dsh-invest-eastmoney-calendar-importance-medium {
   color: var(--eastmoney-soft);
 }
@@ -240,16 +325,56 @@ export const EASTMONEY_CSS = `
 }
 
 .dsh-invest-eastmoney-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
   color: var(--eastmoney-muted);
+  background: color-mix(in srgb, var(--eastmoney-text) 5%, transparent);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
-  text-align: right;
+}
+
+.dsh-invest-eastmoney-head .dsh-invest-eastmoney-rank {
+  background: transparent;
+}
+
+.dsh-invest-eastmoney-row[data-rank='1'] .dsh-invest-eastmoney-rank {
+  color: var(--eastmoney-accent, #2563eb);
+  background: color-mix(in srgb, var(--eastmoney-accent, #2563eb) 12%, transparent);
+}
+
+.dsh-invest-eastmoney-row[data-rank='2'] .dsh-invest-eastmoney-rank {
+  color: var(--eastmoney-soft);
+  background: color-mix(in srgb, var(--eastmoney-text) 8%, transparent);
+}
+
+.dsh-invest-eastmoney-row[data-rank='3'] .dsh-invest-eastmoney-rank {
+  color: var(--eastmoney-muted);
+  background: color-mix(in srgb, var(--eastmoney-text) 7%, transparent);
 }
 
 .dsh-invest-eastmoney-name {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.dsh-invest-eastmoney-name .dsh-invest-eastmoney-ticker {
+  display: block;
+  margin-left: 0;
+  color: var(--eastmoney-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
 }
 
 .dsh-invest-eastmoney-ticker {
@@ -263,6 +388,33 @@ export const EASTMONEY_CSS = `
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
+}
+
+/* 涨跌幅用淡底胶囊;颜色仍来自 up/down,不引入第三套语义色。 */
+.dsh-invest-eastmoney-pct {
+  justify-self: end;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+}
+
+.dsh-invest-eastmoney-pct.dsh-invest-eastmoney-up {
+  background: color-mix(in srgb, var(--eastmoney-up) 10%, transparent);
+}
+
+.dsh-invest-eastmoney-pct.dsh-invest-eastmoney-down {
+  background: color-mix(in srgb, var(--eastmoney-down) 10%, transparent);
+}
+
+.dsh-invest-eastmoney-streak {
+  justify-self: end;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--eastmoney-up) 26%, transparent);
+  border-radius: 999px;
+  color: var(--eastmoney-up);
+  background: color-mix(in srgb, var(--eastmoney-up) 8%, transparent);
+  font-size: 10.5px;
 }
 
 .dsh-invest-eastmoney-up {
@@ -284,18 +436,23 @@ export const EASTMONEY_CSS = `
 .dsh-invest-eastmoney-count {
   display: flex;
   align-items: baseline;
-  gap: 6px;
-  margin: 0 0 6px;
+  gap: 7px;
+  margin: 0 0 8px;
+  padding: 0 1px 7px;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 55%, transparent);
 }
 
 .dsh-invest-eastmoney-count-label {
   color: var(--eastmoney-muted);
-  font-size: 11px;
+  font-size: 10.5px;
 }
 
 .dsh-invest-eastmoney-count-value {
-  font-size: 16px;
+  color: var(--eastmoney-text);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 22px;
   font-weight: 600;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
@@ -313,8 +470,35 @@ export const EASTMONEY_CSS = `
   align-items: start;
   gap: var(--eastmoney-gap);
   min-width: 0;
-  padding: 4px;
-  border-bottom: 1px solid var(--eastmoney-border);
+  padding: 6px 4px 6px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 55%, transparent);
+}
+
+.dsh-invest-eastmoney-ma-row {
+  position: relative;
+}
+
+/* 时间轴:一条细线 + 每行一个节点,让「最近披露」有方向。 */
+.dsh-invest-eastmoney-ma-row::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--eastmoney-border) 85%, transparent);
+}
+
+.dsh-invest-eastmoney-ma-row::after {
+  content: '';
+  position: absolute;
+  left: 1.5px;
+  top: 10px;
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--eastmoney-border);
+  border-radius: 50%;
+  background: var(--eastmoney-text);
 }
 
 .dsh-invest-eastmoney-ma-head {
@@ -359,10 +543,11 @@ export const EASTMONEY_CSS = `
 
 .dsh-invest-eastmoney-ma-progress {
   padding: 1px 6px;
-  border: 1px solid var(--eastmoney-border);
+  border: 1px solid color-mix(in srgb, var(--eastmoney-accent, #2563eb) 24%, var(--eastmoney-border));
   border-radius: 999px;
   color: var(--eastmoney-soft);
-  font-size: 11px;
+  background: color-mix(in srgb, var(--eastmoney-accent, #2563eb) 7%, transparent);
+  font-size: 10.5px;
   white-space: nowrap;
 }
 
@@ -414,6 +599,30 @@ export const EASTMONEY_CSS = `
   padding: 10px 2px;
   color: var(--eastmoney-muted);
 }
+
+.dsh-invest-eastmoney-state-loading {
+  gap: 7px;
+  padding: 7px 2px;
+}
+
+.dsh-invest-eastmoney-skeleton-line {
+  height: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--eastmoney-text) 7%, transparent);
+}
+
+.dsh-invest-eastmoney-skeleton-line.is-wide {
+  width: 100%;
+}
+
+.dsh-invest-eastmoney-skeleton-line.is-mid {
+  width: 76%;
+}
+
+.dsh-invest-eastmoney-skeleton-line.is-short {
+  width: 48%;
+}
+
 
 .dsh-invest-eastmoney-state-error {
   color: var(--dsw-alias-state-error-primary, #e5484d);
@@ -514,26 +723,45 @@ export const EASTMONEY_CSS = `
 }
 
 .dsh-invest-eastmoney-dc-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
   min-width: 0;
+}
+
+/* 双列只在宽卡上出现:单列时每条入口的说明才不会被省略号吃掉。 */
+@container (min-width: 380px) {
+  .dsh-invest-eastmoney-dc-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .dsh-invest-eastmoney-dc-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--eastmoney-border);
-  border-radius: 8px;
-  background: transparent;
+  padding: 8px 8px;
+  border: 1px solid color-mix(in srgb, var(--eastmoney-border) 90%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--eastmoney-text) 3%, transparent);
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.dsh-invest-eastmoney-dc-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: var(--eastmoney-accent, #2563eb);
+  background: color-mix(in srgb, var(--eastmoney-accent, #2563eb) 10%, transparent);
 }
 
 @media (hover: hover) {
@@ -572,8 +800,10 @@ export const EASTMONEY_CSS = `
 
 .dsh-invest-eastmoney-dc-note {
   margin: 0;
+  padding-top: 7px;
+  border-top: 1px solid color-mix(in srgb, var(--eastmoney-border) 55%, transparent);
   color: var(--eastmoney-muted);
-  font-size: 11px;
+  font-size: 10.5px;
   line-height: 1.4;
 }
 

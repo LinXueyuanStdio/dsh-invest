@@ -92,6 +92,7 @@ function StocksTable(props: {
           className={`dsh-invest-eastmoney-row ${detail ? 'dsh-invest-eastmoney-row-stocks-detail' : 'dsh-invest-eastmoney-row-stocks'}`}
           data-card-interactive="true"
           data-stock-ticker={row.ticker}
+          data-rank={index + 1}
           onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
         >
           <span className="dsh-invest-eastmoney-rank">{index + 1}</span>
@@ -101,7 +102,7 @@ function StocksTable(props: {
           </span>
           {detail ? <span className="dsh-invest-eastmoney-num">{row.ticker}</span> : null}
           <span className="dsh-invest-eastmoney-num">{formatPrice(row.price)}</span>
-          <span className={`dsh-invest-eastmoney-num ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
+          <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
           <span className={`dsh-invest-eastmoney-num ${detail ? '' : 'dsh-invest-eastmoney-hide-narrow'}`}>
             {formatAmount(row.turnover, props.locale)}
           </span>

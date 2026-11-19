@@ -35,6 +35,10 @@ export const HOME_CSS = `
   /* 宿主的业务蓝在亮/暗两套里都够对比度;不用写死的浅蓝(白底只有 ~3.2:1)。 */
   --home-accent: var(--dsw-alias-state-business-primary, #2563eb);
   --home-mono: var(--dsw-alias-font-mono, ui-monospace, SFMono-Regular, monospace);
+  --home-warn: var(--dsw-alias-state-warn-label, #c08a2e);
+  /* 卡片材料:比页面底稍亮一层,不靠每张卡一条投影堆体积。 */
+  --home-card-bg: color-mix(in srgb, var(--home-layer) 86%, var(--home-bg));
+  --home-card-bg-hover: color-mix(in srgb, var(--home-layer) 100%, var(--home-bg));
 }
 
 .dsh-invest-home-root {
@@ -302,7 +306,7 @@ export const HOME_CSS = `
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: 8px;
-  column-gap: 10px;
+  column-gap: 12px;
   /*
    * 网格项默认 stretch 到自己的网格区域高度;那样量到的就是「已经拉伸过」的
    * 高度,跨度永远收敛到 1 行。start 让项保持内容高度,量到的才是卡片真正需要
@@ -335,16 +339,38 @@ export const HOME_CSS = `
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--home-border);
-  border-radius: 10px;
-  background: var(--home-layer);
+  border-radius: 12px;
+  background: var(--home-card-bg);
+  /* 一条内高光取代投影:十张卡不叠十层阴影,层次仍在。 */
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--home-text) 6%, transparent);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.dsh-invest-home-card:focus-within {
+  border-color: color-mix(in srgb, var(--home-accent) 38%, var(--home-border));
+}
+
+@media (hover: hover) {
+  .dsh-invest-home-card:hover {
+    border-color: color-mix(in srgb, var(--home-accent) 30%, var(--home-border));
+    background: var(--home-card-bg-hover);
+  }
 }
 
 .dsh-invest-home-card-head {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--home-border);
+  gap: 7px;
+  padding: 9px 10px 8px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--home-border) 72%, transparent);
+}
+
+.dsh-invest-home-card-head-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .dsh-invest-home-card-title {
@@ -355,8 +381,10 @@ export const HOME_CSS = `
   border: 0;
   background: transparent;
   color: var(--home-text);
+  font-family: inherit;
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.25;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -366,17 +394,147 @@ export const HOME_CSS = `
   cursor: pointer;
 }
 
+.dsh-invest-home-card-title[type='button']:hover {
+  color: color-mix(in srgb, var(--home-accent) 72%, var(--home-text));
+}
+
 .dsh-invest-home-card-title[type='button']:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
   outline-offset: 2px;
   border-radius: 4px;
 }
 
+.dsh-invest-home-card-desc {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--home-muted);
+  font-size: 11px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 数据状态章:实时/缓存/读取中/离线;颜色只承载状态,不装饰。 */
+.dsh-invest-home-card-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  align-self: center;
+  padding: 1px 6px;
+  border: 1px solid var(--home-border);
+  border-radius: 999px;
+  color: var(--home-muted);
+  background: color-mix(in srgb, var(--home-text) 3%, transparent);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-card-chip-dot {
+  flex: none;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/*
+ * 实时是默认态:只用一个小绿点 + 灰字,不再给一整枚彩色胶囊。缓存/离线才是
+ * 异常,它们保留边框与底色 —— 一张页面上不该有十枚都在喊的胶囊。
+ */
+.dsh-invest-home-card-chip[data-tone='live'] {
+  border-color: transparent;
+  color: var(--home-muted);
+  background: transparent;
+}
+
+.dsh-invest-home-card-chip[data-tone='live'] .dsh-invest-home-card-chip-dot {
+  background: var(--home-down);
+}
+
+.dsh-invest-home-card-chip[data-tone='cached'] {
+  border-color: color-mix(in srgb, var(--home-warn) 34%, transparent);
+  color: var(--home-warn);
+  background: color-mix(in srgb, var(--home-warn) 8%, transparent);
+}
+
+.dsh-invest-home-card-chip[data-tone='error'] {
+  border-color: color-mix(in srgb, var(--home-up) 34%, transparent);
+  color: var(--home-up);
+  background: color-mix(in srgb, var(--home-up) 8%, transparent);
+}
+
+.dsh-invest-home-card-chip[data-tone='loading'] .dsh-invest-home-card-chip-dot {
+  animation: dsh-invest-home-pulse 1.2s ease-in-out infinite;
+}
+
+.dsh-invest-home-card-dot {
+  display: inline-block;
+  flex: none;
+  align-self: center;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--home-muted);
+}
+
+.dsh-invest-home-card-dot[data-status='available'] {
+  background: var(--home-down);
+}
+
+/* 有状态章时不再单画一个「可用」圆点:同一件事被说两遍,右侧会挤成三个点。 */
+.dsh-invest-home-card-chip + .dsh-invest-home-card-dot {
+  display: none;
+}
+
+.dsh-invest-home-card-handle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 -4px 0 -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--home-muted);
+  cursor: grab;
+  touch-action: none;
+  opacity: 0.45;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.dsh-invest-home-card:hover .dsh-invest-home-card-handle,
+.dsh-invest-home-card-handle:focus-visible {
+  opacity: 1;
+}
+
+.dsh-invest-home-card-handle:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--home-accent) 65%, transparent);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .dsh-invest-home-card-handle:hover {
+    background: var(--home-hover);
+    color: var(--home-text-soft);
+  }
+}
+
 .dsh-invest-home-card-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 10px;
+  padding: 10px 12px 12px;
 }
+
+/* 头部的读取中圆点与(可选)body 的加载态共用这一个脉冲。 */
+@keyframes dsh-invest-home-pulse { from { opacity: 1 } 50% { opacity: 0.45 } to { opacity: 1 } }
 
 .dsh-invest-home-card-placeholder,
 .dsh-invest-home-card-missing {
@@ -976,6 +1134,14 @@ export const HOME_CSS = `
 @container (max-width: 360px) {
   .dsh-invest-home-hero {
     padding-inline: 10px;
+  }
+
+  .dsh-invest-home-card-desc {
+    display: none;
+  }
+
+  .dsh-invest-home-card-body {
+    padding: 9px 10px 10px;
   }
 
   .dsh-invest-home-panel {

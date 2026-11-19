@@ -29,6 +29,7 @@
 
 import { existsSync } from 'node:fs';
 import { layoutPatchOf, layoutResetArgsOf } from './actions.ts';
+import type { CardCacheDb } from './card-cache.ts';
 import type { HomeLayoutSnapshot, InvestHomeCardsService } from './registry.ts';
 
 /** 本插件在宿主路由表里的前缀(与 `src/index.ts` 的 `name` 一致,改它等于换接口)。 */
@@ -36,6 +37,14 @@ export const HOME_ROUTE_PREFIX = '/dsh-invest-home';
 
 /** 请求体硬上限。布局是几十个 id,64 KiB 已经远超真实需要。 */
 export const HOME_BODY_LIMIT = 64 * 1024;
+
+/**
+ * 卡片缓存写回的请求体上限。
+ *
+ * 单条载荷上限 256 KiB、一次最多 8 条,理论上限 2 MiB;这里给同样的硬顶,既不放任
+ * 客户端把整页数据无限塞进来,也不因为一份多卡快照就回 413。
+ */
+export const HOME_CACHE_BODY_LIMIT = 2 * 1024 * 1024;
 
 /** 请求的最小面(宿主 handler 的入参兼容)。 */
 export interface HomeRouteRequest {
@@ -62,12 +71,16 @@ export interface HomeRouteDeps {
   readonly dbFile: string;
   /** 布局控制 dataset 是否已经注册成功(`invest.provideDataset` 的那一次)。 */
   readonly controlDataset: boolean;
+  /** 卡片快照缓存;旧宿主/测试可以不装,路由回 503。 */
+  readonly cache?: CardCacheDb;
+  /** 卡片缓存库文件的绝对路径(健康面如实报它在哪、在不在)。 */
+  readonly cardCacheFile?: string;
   /** 诊断出口(目前只用于请求体读取失败这类不该静默的事);缺省静默。 */
   readonly warn?: (message: string) => void;
 }
 
 /** 认领的路径。别的路径一律返回 `false`,不写响应。 */
-const KNOWN_PATHS = new Set(['/layout', '/layout/reset', '/reset', '/health']);
+const KNOWN_PATHS = new Set(['/layout', '/layout/reset', '/reset', '/health', '/cards/cache']);
 
 /** 请求体读取的四种结论。`none` = 这条请求根本没有流(测试替身/无体 GET)。 */
 type BodyResult =
@@ -180,7 +193,7 @@ function failureOf(error: unknown): { readonly status: number; readonly code: st
 }
 
 /** 读请求体,带硬上限。 */
-function readBody(req: HomeRouteRequest): Promise<BodyResult> {
+function readBody(req: HomeRouteRequest, limit: number = HOME_BODY_LIMIT): Promise<BodyResult> {
   if (typeof req.on !== 'function') return Promise.resolve({ status: 'none' });
   const on = req.on.bind(req);
   return new Promise((resolve) => {
@@ -199,7 +212,7 @@ function readBody(req: HomeRouteRequest): Promise<BodyResult> {
         ? chunk
         : new TextEncoder().encode(typeof chunk === 'string' ? chunk : String(chunk));
       size += bytes.byteLength;
-      if (size > HOME_BODY_LIMIT) {
+      if (size > limit) {
         // 已经超了就别再攒内存;余下的块照收但丢弃(settled 之后不再进 chunks)。
         settle({ status: 'too-large' });
         return;
@@ -300,6 +313,9 @@ export async function handleHomeRoute(
           // 行本身在 `GET /layout` 里;健康面只要一个低基数计数。
           cards: snapshot.cards.length,
           controlDataset: deps.controlDataset,
+          ...(deps.cardCacheFile === undefined
+            ? {}
+            : { cardCache: { file: deps.cardCacheFile, exists: existsSync(deps.cardCacheFile) } }),
           ...(unavailable === undefined ? {} : { unavailable }),
         },
       });
@@ -344,6 +360,67 @@ export async function handleHomeRoute(
       const patch = layoutPatchOf(parsed.value);
       const snapshot = await deps.service.setLayout(patch);
       write(req, res, 200, { ok: true, data: diagnosticOf(snapshot) });
+    } catch (error) {
+      const failure = failureOf(error);
+      fail(req, res, failure.status, failure.code, errorMessage(error), failure.revision);
+    }
+    return true;
+  }
+
+  /*
+   * 卡片快照缓存:整表读 + 整批写。
+   *
+   * GET 是页面启动时的**一次性种子**(与布局写路由同一条本机门);PUT 是客户端收到
+   * 新帧后的写回。两者都不参与上游调度 —— 读不到缓存只是卡片晚一点出数,绝不能
+   * 变成一次失败的页面加载。
+   */
+  if (route === '/cards/cache') {
+    if (method === 'GET' || method === 'HEAD') {
+      if (deps.cache === undefined) {
+        fail(req, res, 503, 'storage-unavailable', '卡片缓存未接入。');
+        return true;
+      }
+      try {
+        const snapshot = await deps.cache.read();
+        write(req, res, 200, { ok: true, data: snapshot });
+      } catch (error) {
+        const failure = failureOf(error);
+        fail(req, res, failure.status, failure.code, '读不到卡片缓存。');
+      }
+      return true;
+    }
+    if (method !== 'PUT') {
+      allow(['GET', 'HEAD', 'PUT']);
+      fail(req, res, 405, 'method-not-allowed', '读用 GET/HEAD,写用 PUT。');
+      return true;
+    }
+    if (deps.cache === undefined) {
+      fail(req, res, 503, 'storage-unavailable', '卡片缓存未接入。');
+      return true;
+    }
+    const body = await readBody(req, HOME_CACHE_BODY_LIMIT);
+    if (body.status === 'too-large') {
+      fail(req, res, 413, 'payload-too-large', '缓存写回超过 2 MiB。');
+      return true;
+    }
+    if (body.status !== 'ok') {
+      deps.warn?.('home routes: PUT /cards/cache 的请求体读不出来(连接中断,或没有 body)');
+      fail(req, res, 400, 'bad-args', '请求体读不出来(连接中断,或没有 body)。');
+      return true;
+    }
+    const parsed = parseBody(body, false);
+    if (!parsed.ok || typeof parsed.value !== 'object' || parsed.value === null || Array.isArray(parsed.value)) {
+      fail(req, res, 400, 'bad-args', '请求体必须是 JSON 对象 { entries }。');
+      return true;
+    }
+    const entries = (parsed.value as Record<string, unknown>)['entries'];
+    if (!Array.isArray(entries)) {
+      fail(req, res, 400, 'bad-args', 'entries 必须是数组。');
+      return true;
+    }
+    try {
+      const result = await deps.cache.write(entries as Parameters<CardCacheDb['write']>[0]);
+      write(req, res, 200, { ok: true, data: result });
     } catch (error) {
       const failure = failureOf(error);
       fail(req, res, failure.status, failure.code, errorMessage(error), failure.revision);

@@ -132,6 +132,16 @@ function rowsOf(value: unknown): readonly TodayRow[] | undefined {
 
 /** 一个没有行的状态行(loading / empty / static 共用排版)。 */
 function stateBlock(t: Translate, key: 'feed.loading' | 'today.empty'): ReactElement {
+  if (key === 'feed.loading') {
+    return (
+      <div className="dsh-invest-viben-today-state dsh-invest-viben-today-state-loading" role="status">
+        <span className="dsh-invest-viben-visually-hidden">{t(key)}</span>
+        <span className="dsh-invest-viben-today-skeleton-line is-wide" aria-hidden="true" />
+        <span className="dsh-invest-viben-today-skeleton-line is-mid" aria-hidden="true" />
+        <span className="dsh-invest-viben-today-skeleton-line is-short" aria-hidden="true" />
+      </div>
+    );
+  }
   return <div className="dsh-invest-viben-today-state" role="status">{t(key)}</div>;
 }
 

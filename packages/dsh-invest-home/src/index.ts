@@ -21,6 +21,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ActionRegistry, DatasetInfo, DatasetProvider } from 'dsh-invest';
 import { registerHomeCardActions } from './host/actions.ts';
+import { createCardCacheDb } from './host/card-cache.ts';
 import { createHomeCardRegistry } from './host/catalog.ts';
 import { createLayoutDataset } from './host/layout-dataset.ts';
 import { createLayoutDb } from './host/layout-db.ts';
@@ -183,6 +184,15 @@ export function apply(ctx: HostCtx): void {
     defaultCards: () => registry.defaults(),
     warn: (message) => log.warn(message),
   });
+  /*
+   * 卡片快照缓存是**第二份**库文件,不和布局同库:布局是权威的用户配置,缓存随时
+   * 可以丢;混在一张文件里会让「清缓存」与「重置布局」变成同一个危险动作。
+   */
+  const cacheFile = join(homeDirOf(ctx), 'invest', 'home', 'card-cache.sqlite');
+  const cache = createCardCacheDb({
+    file: cacheFile,
+    warn: (message) => log.warn(message),
+  });
 
   /** 控制 dataset 是否真的注册成功 —— 健康面要如实报它,而不是报「我们试过」。 */
   let controlDataset = false;
@@ -213,6 +223,7 @@ export function apply(ctx: HostCtx): void {
     controlDataset = false;
     registry.dispose();
     db.dispose();
+    cache.dispose();
   }, 'dsh-invest-home: lifecycle');
 
   if (typeof ctx.provide !== 'function') {
@@ -277,6 +288,8 @@ export function apply(ctx: HostCtx): void {
             service,
             dbFile,
             controlDataset,
+            cache,
+            cardCacheFile: cacheFile,
             warn: (message) => log.warn(message),
           });
           if (!handled) writeHomeNotFound(req, res);

@@ -35,6 +35,50 @@ const ENTRIES: readonly Entry[] = [
   { id: 'news', name: 'dc.news', hint: 'dc.newsHint' },
 ];
 
+/** 四个入口的行内图标;手画 16px 线稿,不引第二个图标库。 */
+function EntryIcon(props: { readonly id: string }): ReactElement {
+  const common = {
+    width: 16,
+    height: 16,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.7,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  };
+  switch (props.id) {
+    case 'announcements':
+      return (
+        <svg {...common}>
+          <path d="M6 3.5h8l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" />
+          <path d="M14 3.5V8h4M8.5 12h7M8.5 15.5h5" />
+        </svg>
+      );
+    case 'research':
+      return (
+        <svg {...common}>
+          <path d="M4 5.5h16v13H4z" />
+          <path d="M8 9h8M8 12.5h8M8 16h4" />
+        </svg>
+      );
+    case 'data':
+      return (
+        <svg {...common}>
+          <path d="M4 20V10M9.3 20V5M14.7 20v-8M20 20V8" />
+        </svg>
+      );
+    default:
+      return (
+        <svg {...common}>
+          <path d="M4 6.5h13v12H4z" />
+          <path d="M17 9h2.5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H17M7.5 10h6M7.5 13h4" />
+        </svg>
+      );
+  }
+}
+
 /**
  * 卡片 body。数据视图恒为 `static`(宿主不订阅 dataset),所以不画五态。
  * @param props - 首页卡片 props;只用到语言与 `openPage`。
@@ -58,11 +102,14 @@ export function DataCenterCard(props: HomeCardProps): ReactElement {
             data-data-center-entry={entry.id}
             onClick={() => { props.openPage(DATA_CENTER_PAGE_ID); }}
           >
+            <span className="dsh-invest-eastmoney-dc-icon" aria-hidden="true">
+              <EntryIcon id={entry.id} />
+            </span>
             <span className="dsh-invest-eastmoney-dc-main">
               <span className="dsh-invest-eastmoney-dc-name">{t(entry.name)}</span>
               <span className="dsh-invest-eastmoney-dc-hint" title={t(entry.hint)}>{t(entry.hint)}</span>
             </span>
-            <span className="dsh-invest-eastmoney-dc-arrow" aria-hidden="true">→</span>
+            <span className="dsh-invest-eastmoney-dc-arrow" aria-hidden="true">↗</span>
           </button>
         ))}
       </div>
