@@ -5,7 +5,7 @@
 装上它，核心就多出三样东西：
 
 ```text
-图表:  EASTMONEY.SH:510050  (深市 EASTMONEY.SZ:159915；北交所 EASTMONEY.BJ:830799)
+图表:  EASTMONEY.SH.ETF:510050  (深市 EASTMONEY.SZ.ETF:159915；北交所 EASTMONEY.BJ.STOCK:830799)
 搜索:  场内 ETF 目录（约 1000 只，按 `type: etf` 归到 Vela 的 ETFs 页签）
 首页:  发现页七张卡（热门股票 / 热门板块 / 涨停聚焦 / 暗盘资金 / 财经日历 / 并购重组 /
        数据中心）与六个详情（数据中心没有详情，整卡与四个入口都切到行情页）。
@@ -29,8 +29,8 @@
 - `depth`（ETF）：东财行情快照的五档 + 最新价/昨收/开高低/成交量额/换手率/
   涨跌停；`volume` 统一成**份**（上游手 ×100），`timezone` 固定 `Asia/Shanghai`；
 - 可选段（净值/行情）各自失败只进 `warnings`，不拖垮整块简况；F10 各段同样独立降级；
-- 标的范围：与三个 market venue 一致 —— 沪市 `eastmoney.sh`（5/6/9/11/12）、
-  深市 `eastmoney.sz`（0/2/3/4/8/13/15/16/18）、北交所 `eastmoney.bj`（4/8）；
+- 标的范围：按「交易所 × 品种」的五个 venue：`eastmoney.sh.etf`（5）、`eastmoney.sh.stock`（6/11）、
+  `eastmoney.sz.etf`（15/16/18）、`eastmoney.sz.stock`（0/2/3/12/13）、`eastmoney.bj.stock`（4/8/920）；
   港股、美股、加密不提供，面板会显示空态。
 
 ## 标的 id 与迁移（破坏性）

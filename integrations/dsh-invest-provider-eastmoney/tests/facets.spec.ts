@@ -10,7 +10,7 @@ import {
   parseEastmoneyKline,
 } from '../src/host/facets.ts';
 import { eastmoneySymbolOf } from '../src/host/symbol.ts';
-import { VENUES } from '../src/shared/descriptor.ts';
+import { VENUES, venueOfCode } from '../src/shared/descriptor.ts';
 
 const KLINE = {
   rc: 0,
@@ -52,6 +52,17 @@ describe('symbol', () => {
     expect(eastmoneySymbolOf('eastmoney.sz.etf', '301348')).toBeUndefined();
     expect(eastmoneySymbolOf('eastmoney.bj.stock', '301348')).toBeUndefined();
     expect(eastmoneySymbolOf('eastmoney.xx', '600519')).toBeUndefined();
+  });
+
+  it('920 归北交所，沪市股票段不再吞它', () => {
+    expect(eastmoneySymbolOf('eastmoney.bj.stock', '920001')).toEqual({ code: '920001', market: 0 });
+    expect(eastmoneySymbolOf('eastmoney.sh.stock', '920001')).toBeUndefined();
+    expect(venueOfCode('920001')).toBe('eastmoney.bj.stock');
+  });
+
+  it('旧 venue id 不再是合法 venue', () => {
+    expect(eastmoneySymbolOf('eastmoney.sh', '600519')).toBeUndefined();
+    expect(eastmoneySymbolOf('eastmoney', '600519')).toBeUndefined();
   });
 
   it('显式前缀必须与市场一致', () => {

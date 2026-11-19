@@ -34,6 +34,13 @@ describe('catalog', () => {
     ]);
   });
 
+  it('品种作用域：600519 归 .sh.stock，.sh.etf 丢弃', () => {
+    const stock = parseCatalogPage('eastmoney.sh.stock', page([{ f12: '600519', f13: 1, f14: '贵州茅台' }]));
+    expect(stock.instruments.map((i) => i.code)).toEqual(['600519']);
+    const etf = parseCatalogPage('eastmoney.sh.etf', page([{ f12: '600519', f13: 1, f14: '贵州茅台' }]));
+    expect(etf.instruments).toEqual([]);
+  });
+
   it('diff 是按序号作键的对象时也解析(上游两种形状)', () => {
     const parsed = parseCatalogPage('eastmoney.sh.etf', {
       rc: 0,
