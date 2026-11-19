@@ -17,8 +17,8 @@
  */
 
 import { createElement, useCallback, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives';
-import { RefreshCw, TrendingUp } from 'lucide-react';
+import { Button, StateDot } from '@deepseek-ai/dsh-client-ui-primitives';
+import { ChevronRight, RefreshCw, TrendingUp } from 'lucide-react';
 import { NAMESPACE, PANEL_ID } from './constants.ts';
 import { describeError } from '../shared/errors.ts';
 import type { ProviderConfigApi, ProviderConfigList } from './provider-config-api.ts';
@@ -265,6 +265,7 @@ export function OpenInvestAction({ subject, bindings }: { readonly subject?: unk
 export function PluginSummary({ view, bindings }: { readonly view?: string; readonly bindings: PluginPageBindings }): ReactElement | null {
   const kit = useInvestKit(bindings.localeSource, NAMESPACE);
   const statuses = useStatusList(bindings);
+  const canOpen = useSyncExternalStore(bindings.open.subscribe, bindings.open.getSnapshot, bindings.open.getSnapshot);
   if (view !== undefined && view !== 'page') return null;
 
   const status = statuses.read;
@@ -280,8 +281,7 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
   const running = providers.filter((entry) => byPackage.has(entry.package)).length;
   const needs = providers.filter((entry) => needsOf(entry.package)).length;
   const failed = providers.filter((entry) => failedOf(entry.package)).length;
-
-  const summary = status.status === 'loading'
+  const totalMeta = status.status === 'loading'
     ? kit.t('pluginPage.summaryLoading')
     : [
       kit.t('pluginPage.summarySources', { count: providers.length }),
@@ -294,32 +294,69 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
         : []),
     ].join(' · ');
 
-  return createElement('div', { className: 'dsh-invest-plugin-summary', 'data-testid': 'plugin-summary' },
-    createElement('p', { className: 'dsh-invest-plugin-summary-line', role: 'status' }, summary),
-    ...PROVIDER_GROUPS.map((group) => {
-      const members = group.id === 'workbench'
-        ? WORKBENCH_COMPONENTS
-        : providers.filter((entry) => entry.group === group.id);
-      const parts = group.id === 'workbench'
-        ? [kit.t('pluginPage.groupCount', { count: members.length })]
-        : [
-          kit.t('pluginPage.groupCount', { count: members.length }),
-          ...(known ? [kit.t('pluginPage.groupRunning', { count: members.filter((entry) => byPackage.has(entry.package)).length })] : []),
-          ...(members.filter((entry) => needsOf(entry.package)).length === 0
-            ? []
-            : [kit.t('pluginPage.groupNeedsConfig', { count: members.filter((entry) => needsOf(entry.package)).length })]),
-          ...(members.filter((entry) => failedOf(entry.package)).length === 0
-            ? []
-            : [kit.t('pluginPage.groupFailed', { count: members.filter((entry) => failedOf(entry.package)).length })]),
-        ];
-      return createElement('div', { key: group.id, className: 'dsh-invest-plugin-group', 'data-group': group.id },
-        createElement('span', { className: 'dsh-invest-plugin-group-title' }, kit.t(group.titleKey)),
-        createElement('span', { className: 'dsh-invest-plugin-group-count' }, parts.join(' · ')));
-    }),
+  const groupMeta = (members: readonly { readonly package: string }[]): string => [
+    kit.t('pluginPage.groupCount', { count: members.length }),
+    ...(known ? [kit.t('pluginPage.groupRunning', { count: members.filter((entry) => byPackage.has(entry.package)).length })] : []),
+    ...(members.filter((entry) => needsOf(entry.package)).length === 0
+      ? []
+      : [kit.t('pluginPage.groupNeedsConfig', { count: members.filter((entry) => needsOf(entry.package)).length })]),
+    ...(members.filter((entry) => failedOf(entry.package)).length === 0
+      ? []
+      : [kit.t('pluginPage.groupFailed', { count: members.filter((entry) => failedOf(entry.package)).length })]),
+  ].join(' · ');
+
+  return createElement('div', { className: 'dsh-invest-board', 'data-testid': 'plugin-summary' },
+    createElement('header', { className: 'dsh-invest-board-head' },
+      createElement('div', { className: 'dsh-invest-board-head-text' },
+        createElement('h2', { className: 'dsh-invest-board-title' }, kit.t('pluginPage.boardTitle')),
+        createElement('p', { className: 'dsh-invest-board-lede' }, kit.t('pluginPage.boardLede'))),
+      canOpen
+        ? createElement(Button, {
+          variant: 'outline',
+          size: 'md',
+          icon: createElement(TrendingUp, { size: 15, 'aria-hidden': true }),
+          onClick: () => { bindings.open.open(); },
+        }, kit.t('pluginPage.openInvest'))
+        : null),
+    createElement('section', { className: 'dsh-invest-board-section' },
+      createElement('div', { className: 'dsh-invest-board-section-head' },
+        createElement('h3', { className: 'dsh-invest-board-section-title' }, kit.t('pluginPage.sourcesSection')),
+        createElement('span', { className: 'dsh-invest-board-section-meta' }, totalMeta)),
+      ...providers.length === 0 ? [] : PROVIDER_GROUPS
+        .filter((group) => group.id !== 'workbench')
+        .map((group) => {
+          const members = providers.filter((entry) => entry.group === group.id);
+          const failedHere = members.filter((entry) => failedOf(entry.package)).length;
+          const needsHere = members.filter((entry) => needsOf(entry.package)).length;
+          const tone = failedHere > 0 ? 'error' : needsHere > 0 ? 'warning' : undefined;
+          return createElement('div', { key: group.id, className: 'dsh-invest-board-row', 'data-group': group.id },
+            createElement('div', { className: 'dsh-invest-board-row-text' },
+              createElement('span', { className: 'dsh-invest-board-row-title' }, kit.t(group.titleKey)),
+              createElement('span', { className: 'dsh-invest-board-row-desc' }, kit.t(group.descriptionKey))),
+            createElement('div', { className: 'dsh-invest-board-row-side' },
+              ...(tone === undefined ? [] : [createElement(StateDot, { key: 'tone', state: tone, size: 10 })]),
+              createElement('span', { className: 'dsh-invest-board-row-meta' }, groupMeta(members)),
+              createElement(Button, {
+                variant: 'outline',
+                size: 'md',
+                className: 'dsh-invest-board-row-action',
+                'aria-label': kit.t('pluginPage.manageGroup', { group: kit.t(group.titleKey) }),
+                onClick: () => { bindings.open.open(); },
+              }, kit.t('pluginPage.manage'), createElement(ChevronRight, { size: 14, 'aria-hidden': true }))));
+        })),
+    createElement('section', { className: 'dsh-invest-board-section' },
+      createElement('div', { className: 'dsh-invest-board-section-head' },
+        createElement('h3', { className: 'dsh-invest-board-section-title' }, kit.t('pluginGroup.workbench')),
+        createElement('span', { className: 'dsh-invest-board-section-meta' }, kit.t('pluginPage.groupCount', { count: WORKBENCH_COMPONENTS.length }))),
+      createElement('div', { className: 'dsh-invest-board-row', 'data-group': 'workbench' },
+        createElement('div', { className: 'dsh-invest-board-row-text' },
+          createElement('span', { className: 'dsh-invest-board-row-title' }, kit.t('pluginPage.componentsRowTitle')),
+          createElement('span', { className: 'dsh-invest-board-row-desc' }, kit.t('pluginGroup.workbenchDesc'))),
+        createElement('span', { className: 'dsh-invest-board-row-meta' }, kit.t('pluginPage.componentsRowMeta')))),
     status.status === 'failed'
       ? createElement(ReadFailure, { message: status.message, label: 'pluginPage.providersFailed', t: kit.t, onRetry: statuses.reload })
       : null,
-    createElement('p', { className: 'dsh-invest-settings-hint' }, kit.t('pluginPage.sourcesHint')));
+    createElement('p', { className: 'dsh-invest-board-foot' }, kit.t('pluginPage.sourcesHint')));
 }
 
 /** 一个包当前的运行归属与用量。 */

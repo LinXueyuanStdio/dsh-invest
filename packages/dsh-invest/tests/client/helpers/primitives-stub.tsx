@@ -134,6 +134,11 @@ export function Tag({ tone = 'outline', className, children }: {
  * @param props - 受控状态与回调。
  * @returns 开关按钮。
  */
+/** 宿主 `StateDot` 的最小替身：只带语义与尺寸，渲染由 CSS 决定。 */
+export function StateDot({ state, size = 10, className }: { state: 'done' | 'warning' | 'ongoing' | 'error' | 'idle'; size?: number; className?: string }) {
+  return createElement('span', { 'aria-hidden': 'true', 'data-state': state, className, style: { width: size, height: size } });
+}
+
 export function Switch({ checked, onChange, label, disabled = false, title, className }: {
   readonly checked: boolean;
   readonly onChange: (next: boolean) => void;

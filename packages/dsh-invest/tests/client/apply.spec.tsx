@@ -413,7 +413,8 @@ describe('设置卡片', () => {
     forms.get(NAMESPACE).accept({});
 
     const view = renderSeatKey(ctx, 'plugins.bundle.config', NAMESPACE);
-    expect(view?.text()).toContain(DICT_EN['settings.groupBehavior']);
+    expect(view?.text()).toContain(DICT_EN['settings.boardTitle']);
+    expect(view?.text()).toContain(DICT_EN['settings.appliesNow']);
     // 枚举偏好是宿主原语的下拉(Menu + Button),不再是浏览器原生 select。
     expect(view?.queryAll('select')).toHaveLength(0);
     const trigger = view?.query('[aria-haspopup="menu"]') as HTMLButtonElement | null;
