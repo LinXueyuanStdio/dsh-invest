@@ -1585,7 +1585,7 @@ export const DICT_EN = {
   'pluginPage.stateFailed': 'Failing',
   'pluginPage.configureSource': 'Configure {source}',
   'pluginPage.boardTitle': 'Source composition',
-  'pluginPage.boardLede': 'Grouped by market; switches live in the component list below.',
+  'pluginPage.boardLede': 'Grouped by market; switches apply immediately.',
   'pluginPage.sourcesSection': 'Sources',
   'pluginPage.componentsRowTitle': 'Pages and engines',
   'pluginPage.componentsRowMeta': 'On with the workbench',
