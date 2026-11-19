@@ -50,13 +50,13 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
   const open = stack.length > 0 && activeSeat === seat;
   const top = stack[stack.length - 1];
   const registration = top === undefined ? undefined : pages.registration(top.kind);
-  const backRef = useRef<HTMLButtonElement | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) return undefined;
     previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    backRef.current?.focus();
+    sectionRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -79,7 +79,9 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(workspace === undefined ? {} : { workspace }),
   };
-  const body = registration.component({
+  // 必须用 createElement 渲染页面组件：直接调用会把页面自己的 hooks 记到本组件名下
+  // （React #310：页面一打开就多出十几个 hook）。
+  const body = createElement(registration.component, {
     params: top.params,
     back,
     t,
@@ -95,39 +97,17 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
       motion.section,
       {
         key: top.id,
+        ref: sectionRef,
+        tabIndex: -1,
         className: 'dsh-invest-page-stack',
         'data-dsh-invest-page-stack': '',
         role: 'region',
-        'aria-labelledby': 'dsh-invest-page-stack-title',
+        'aria-label': top.title,
         initial: reduceMotion ? false : { opacity: 0, x: 24 },
         animate: { opacity: 1, x: 0 },
         exit: reduceMotion ? { opacity: 0 } : { opacity: 0, x: 24 },
         transition: { duration: reduceMotion ? 0 : 0.18, ease: 'easeOut' },
       } as unknown as HTMLMotionProps<'section'>,
-      createElement(
-        'header',
-        { className: 'dsh-invest-page-stack-header' },
-        createElement(
-          'button',
-          {
-            type: 'button',
-            className: 'dsh-invest-page-stack-back',
-            'data-dsh-invest-page-stack-back': '',
-            'aria-label': t('pageStack.back'),
-            ref: backRef,
-            onClick: back,
-          },
-          t('pageStack.back'),
-        ),
-        createElement(motion.h2, {
-          id: 'dsh-invest-page-stack-title',
-          className: 'dsh-invest-page-stack-title',
-          ...(top.sharedId === undefined ? {} : { layoutId: top.sharedId }),
-        }, top.title),
-        registration.actions === undefined
-          ? null
-          : createElement('div', { className: 'dsh-invest-page-stack-actions' }, registration.actions(top.params, env)),
-      ),
       createElement('div', { className: 'dsh-invest-page-stack-body' }, body),
     ),
   );

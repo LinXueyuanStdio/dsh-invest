@@ -211,7 +211,7 @@ test.describe('US-2 首页发现卡片', () => {
      * 「打开原文」。点标题进栈、Esc 回网格 —— 与东财卡同一个详情栈语义。
      */
     await today.locator('.dsh-invest-home-card-title').click();
-    const todayDetail = root.locator('.dsh-invest-home-detail[data-card-id="viben:today"]');
+    const todayDetail = page.locator('.dsh-invest-home-detail[data-card-id="viben:today"]');
     await expect(todayDetail).toBeVisible({ timeout: 15_000 });
     await expect(todayDetail.locator('[data-viben-detail="today"]')).toBeVisible();
     await expect(todayDetail.locator('[data-viben-index]')).toHaveCount(6);
@@ -232,7 +232,7 @@ test.describe('US-2 首页发现卡片', () => {
       await expect(turnover).toContainText(/成交额|Turnover/);
       // 详情是同一份数据的放大图 + 逐日列表；点标题进栈、Esc 回网格。
       await turnover.locator('.dsh-invest-home-card-title').click();
-      const turnoverDetail = root.locator('.dsh-invest-home-detail[data-card-id="tencent:turnover"]');
+      const turnoverDetail = page.locator('.dsh-invest-home-detail[data-card-id="tencent:turnover"]');
       await expect(turnoverDetail).toBeVisible({ timeout: 15_000 });
       await expect(turnoverDetail.locator('[data-tencent-detail="turnover"]')).toBeVisible();
       // 上游缺一根时是 29 行，不把「最近 30 个交易日」绑成固定行数。
@@ -258,7 +258,7 @@ test.describe('US-2 首页发现卡片', () => {
       await expect(global.locator('[data-global-asset]')).toHaveCount(7);
       await expect(global).toContainText(/数据来源：新浪财经|Source: Sina Finance/);
       await global.locator('.dsh-invest-home-card-title').click();
-      const globalDetail = root.locator('.dsh-invest-home-detail[data-card-id="tencent:global"]');
+      const globalDetail = page.locator('.dsh-invest-home-detail[data-card-id="tencent:global"]');
       await expect(globalDetail).toBeVisible({ timeout: 15_000 });
       await expect(globalDetail.locator('[data-tencent-detail="global"]')).toBeVisible();
       await expect(globalDetail.locator('[data-global-detail-index]')).toHaveCount(7);
@@ -297,7 +297,7 @@ test.describe('US-2 首页发现卡片', () => {
      */
     const maHasRows = await ma.locator('[data-ma-index]').count() > 0;
     await ma.locator('.dsh-invest-home-card-title').click();
-    const maDetail = root.locator('.dsh-invest-home-detail[data-card-id="eastmoney:ma"]');
+    const maDetail = page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:ma"]');
     await expect(maDetail).toBeVisible({ timeout: 15_000 });
     await expect(maDetail.locator('[data-eastmoney-detail="ma"]')).toBeVisible();
     if (maHasRows) {
@@ -331,17 +331,17 @@ test.describe('US-2 首页发现卡片', () => {
       .toHaveAttribute('data-card-state', 'ready', { timeout: 60_000 });
     const title = slot(page, 'eastmoney:limit-up').locator('.dsh-invest-home-card-title');
     await title.click();
-    const detail = root.locator('.dsh-invest-home-detail[data-card-id="eastmoney:limit-up"]');
+    const detail = page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:limit-up"]');
     await expect(detail).toBeVisible({ timeout: 15_000 });
-    await expect(detail.getByRole('heading', { name: /涨停聚焦|Limit-up focus/ })).toBeVisible();
-    await expect(root.locator('.dsh-invest-home-discover')).toHaveAttribute('data-detail-open', 'true');
+    await expect(detail).toBeVisible();
+    await expect(page.locator('[data-dsh-invest-page-stack]')).toBeVisible();
     await expect(detail.locator('[data-eastmoney-detail="limit-up"]')).toBeVisible();
     await expect(detail).toContainText(/首封|First seal/);
     await shot(page, testInfo, 'us2-detail');
 
     await page.keyboard.press('Escape');
     await expect(detail).toBeHidden({ timeout: 15_000 });
-    await expect(root.locator('.dsh-invest-home-discover')).toHaveAttribute('data-detail-open', 'false');
+    await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
     await expect(title).toBeFocused();
 
     // ── 自定义:关掉涨停聚焦 + 热门股票下移,保存后网格立刻变 ───────────

@@ -58,15 +58,16 @@ export function createHomeCardPage(deps: HomeCardPageDeps): (props: PageRenderPr
       return createElement('p', { className: 'dsh-invest-home-page-empty' }, '暂无详情');
     }
 
-    return createElement(Detail, {
-      card,
-      data,
-      close: back,
-      openInstrument: (instrumentId: string, template?: string): void => { void deps.openInstrument(instrumentId, template); },
-      openPage: (pageId: string): void => { void deps.openPage(pageId); },
-      ...(locale === undefined ? {} : { locale }),
-      ...(sessionId === undefined ? {} : { sessionId }),
-      ...(workspace === undefined ? {} : { workspace }),
-    });
+    return createElement('div', { className: 'dsh-invest-home-detail', 'data-card-id': params.cardId },
+      createElement(Detail, {
+        card,
+        data,
+        close: back,
+        openInstrument: (instrumentId: string, template?: string): void => { void deps.openInstrument(instrumentId, template); },
+        openPage: (pageId: string): void => { void deps.openPage(pageId); },
+        ...(locale === undefined ? {} : { locale }),
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(workspace === undefined ? {} : { workspace }),
+      }));
   };
 }

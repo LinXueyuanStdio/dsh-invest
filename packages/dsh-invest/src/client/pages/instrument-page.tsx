@@ -30,6 +30,8 @@ export function createInstrumentPage(detail: InstrumentDetailFace): (props: Page
       const created = detail.create({
         target: { instrumentId: params.instrumentId },
         variant: 'page',
+        // 整页仍保留 dialog 语义（role/testid/Esc 关页），只是外壳从全屏浮层换成 tab 内页面栈。
+        modal: true,
         ...(params.template === undefined ? {} : { template: params.template }),
       });
       setInstance(created);
