@@ -231,4 +231,37 @@ describe('Pager', () => {
       createElement('div', null, 'c'), createElement('div', null, 'd')));
     expect(track().dataset['instant']).toBe('false');
   });
+
+  it('一次触控板手势只翻一页:惯性尾巴不会再来一次', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const onShift = vi.fn();
+      mounted = mount(createElement(Pager, { index: 1, count: 4, onShift },
+        createElement('div', null, 'page')));
+      const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
+      const at = (ms: number): void => { vi.setSystemTime(new Date(Date.parse('2026-11-19T00:00:00Z') + ms)); };
+      const wheel = async (dx: number): Promise<void> => {
+        await flush(() => {
+          viewport.dispatchEvent(new WheelEvent('wheel', { deltaX: dx, deltaY: 0, bubbles: true }));
+        });
+      };
+      // 一次真实的触控板横滑:事件每 ~16ms 一个,手指离场后惯性还会持续几百毫秒。
+      let t = 0;
+      const momentum = async (dx: number): Promise<void> => {
+        at(t);
+        await wheel(dx);
+        t += 16;
+      };
+      await momentum(120);
+      expect(onShift).toHaveBeenCalledTimes(1);
+      for (const dx of [120, 110, 90, 70, 50, 30, 10, 6, 3, 1]) await momentum(dx);
+      expect(onShift).toHaveBeenCalledTimes(1);
+      // 停顿超过手势间隔,才是下一次手势。
+      at(2000);
+      await wheel(120);
+      expect(onShift).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
