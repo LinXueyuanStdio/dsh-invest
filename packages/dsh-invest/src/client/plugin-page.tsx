@@ -9,10 +9,9 @@
  * 三条判据(与 `docs/architecture/24-workbench-plugin-page.md` 一致):
  *  1. **只在该去的时候画**:按钮要求 subject 是含内核行的 bundle、已启用,并且
  *     此刻真的能打开(有 `layout` 能力)—— 不画按下去没反应的按钮;
- *  2. **行页复用同一份表单**:`ProviderConfigEditor` 就是提供商配置页那一份,
- *     secret 留空不改、视图里永远没有 secret 值;
- *  3. **行页只给真有字段的源开**:今天注册了配置后端的是 binance / ccxt /
- *     longbridge / fmp / coingecko,其余源没有可配项,宿主不该给它们画齿轮。
+ *  2. **无卡片**:总览是一行摘要 + 七个分组行;行页是平铺段,没有边框盒子;
+ *  3. **每个源都有行页**:16 个 provider 都注册 `plugins.row.config`;有配置的源
+ *     给字段,没有的源给覆盖 / 状态 / 文档 —— 「点标题有东西看」是统一的。
  *
  * @module dsh-invest/client/plugin-page
  */
@@ -26,6 +25,14 @@ import type { ProviderConfigApi, ProviderConfigList } from './provider-config-ap
 import type { ProviderStatusApi } from './provider-status-api.ts';
 import type { ProviderStatusEntry, ProviderStatusList } from '../shared/provider-status.ts';
 import type { ProviderConfigView } from '../shared/provider-config.ts';
+import {
+  ALL_PROVIDER_PACKAGES,
+  PROVIDER_CATALOG,
+  PROVIDER_GROUPS,
+  WORKBENCH_COMPONENTS,
+  catalogEntryOf,
+  type ProviderChip,
+} from './provider-catalog.ts';
 import { ProviderConfigEditor } from './components/provider-settings.tsx';
 import { currentInvestService } from './invest/current.ts';
 import type { InvestSettingsStore } from './settings.ts';
@@ -33,7 +40,6 @@ import type { LocaleSource } from './locale-source.ts';
 import { entrySeated, slotsOf } from './services.ts';
 import { getShell } from './shell.ts';
 import { readLastPath } from './path-storage.ts';
-import { withSessionHeader } from './session.ts';
 import type { ClientCtx } from './types.ts';
 import { useInvestKit } from './viewkit.ts';
 
@@ -42,28 +48,6 @@ const ACTIONS_ID = 'dsh-invest/open-invest';
 
 /** 开箱装的组合包;它是 workbench 页的 keyed 席位 key。 */
 export const WORKBENCH_BUNDLE = 'dsh-invest-workbench';
-
-/**
- * 注册了配置后端的 provider 包。
- *
- * 行页的 key 是 `<bundle>#<rowId>`,而宿主要求「先有这个 key 才画齿轮」;所以
- * 这份名单必须与真正注册 `provideProviderConfig` 的包一致。没有字段的源不登记,
- * 免得齿轮打开是一张空页 —— 名单的守卫见 `tests/client/plugin-page.spec.tsx`。
- */
-export const CONFIGURABLE_PROVIDERS = [
-  'dsh-invest-provider-binance',
-  'dsh-invest-provider-ccxt',
-  'dsh-invest-provider-longbridge',
-  'dsh-invest-provider-fmp',
-  'dsh-invest-provider-coingecko',
-] as const;
-
-/** `/health` 里这一页用得上的三项。 */
-export interface PluginHealth {
-  readonly venues?: number;
-  readonly storage?: 'ready' | 'uninitialized' | 'unavailable' | string;
-  readonly version?: string;
-}
 
 /** 打开投资页的能力面。 */
 export interface OpenInvestSeat {
@@ -82,8 +66,6 @@ export interface PluginPageBindings {
   readonly providerConfigs?: ProviderConfigApi;
   /** 缺省取壳上的状态客户端。 */
   readonly providerStatus?: ProviderStatusApi;
-  /** 缺省请求 `/dsh-invest/health`。 */
-  readonly health?: () => Promise<PluginHealth>;
   readonly warn?: (message: string) => void;
 }
 
@@ -190,28 +172,6 @@ export function createOpenInvest(
   };
 }
 
-/** 默认的健康读取:与 provider-config 同一条同源路由。 */
-async function fetchHealth(): Promise<PluginHealth> {
-  const response = await globalThis.fetch('/dsh-invest/health', {
-    method: 'GET',
-    headers: withSessionHeader(),
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const body = await response.json() as Record<string, unknown>;
-  const venues = typeof body['venues'] === 'object' && body['venues'] !== null
-    ? (body['venues'] as Record<string, unknown>)['count']
-    : undefined;
-  const storage = typeof body['storage'] === 'object' && body['storage'] !== null
-    ? (body['storage'] as Record<string, unknown>)['state']
-    : undefined;
-  return {
-    ...(typeof venues === 'number' ? { venues } : {}),
-    ...(typeof storage === 'string' ? { storage } : {}),
-    ...(typeof body['version'] === 'string' ? { version: body['version'] } : {}),
-  };
-}
-
 /** 一次读取的落地状态;没有「永恒的转圈」,也没有假装读到的零。 */
 type Read<T> =
   | { readonly status: 'loading' }
@@ -219,31 +179,35 @@ type Read<T> =
   | { readonly status: 'unavailable' }
   | { readonly status: 'failed'; readonly message: string };
 
-/** 读一次 health。 */
-function useHealth(bindings: PluginPageBindings): { read: Read<PluginHealth>; reload: () => void } {
-  const [read, setRead] = useState<Read<PluginHealth>>({ status: 'loading' });
+/** 读一次 provider 配置列表;`enabled` 为 false 时不发请求。 */
+function useProviderList(bindings: PluginPageBindings, enabled = true): { read: Read<ProviderConfigList>; reload: () => void } {
+  const api = bindings.providerConfigs ?? getShell()?.providerConfigs;
+  const [read, setRead] = useState<Read<ProviderConfigList>>(
+    enabled && api !== undefined ? { status: 'loading' } : { status: 'unavailable' },
+  );
   const [revision, setRevision] = useState(0);
-  const run = bindings.health ?? fetchHealth;
+  const reload = useCallback(() => { setRevision((count) => count + 1); }, []);
   useEffect(() => {
+    if (!enabled || api === undefined) {
+      setRead({ status: 'unavailable' });
+      return undefined;
+    }
     let live = true;
     setRead({ status: 'loading' });
-    run().then(
+    api.list().then(
       (value) => { if (live) setRead({ status: 'ready', value }); },
       (error: unknown) => { if (live) setRead({ status: 'failed', message: describeError(error) }); },
     );
     return () => { live = false; };
-  }, [run, revision]);
-  return { read, reload: () => { setRevision((count) => count + 1); } };
+  }, [api, enabled, revision]);
+  return { read, reload };
 }
 
-/** 读一次 provider 配置列表。 */
-function useProviderList(bindings: PluginPageBindings): { read: Read<ProviderConfigList>; reload: () => void } {
-  const api = bindings.providerConfigs ?? getShell()?.providerConfigs;
-  const [read, setRead] = useState<Read<ProviderConfigList>>(
-    api === undefined ? { status: 'unavailable' } : { status: 'loading' },
-  );
+/** 读一次 provider 状态表(总览的摘要与分组用它)。 */
+function useStatusList(bindings: PluginPageBindings): { read: Read<ProviderStatusList>; reload: () => void } {
+  const api = bindings.providerStatus ?? getShell()?.providerStatus;
+  const [read, setRead] = useState<Read<ProviderStatusList>>(api === undefined ? { status: 'unavailable' } : { status: 'loading' });
   const [revision, setRevision] = useState(0);
-  const reload = useCallback(() => { setRevision((count) => count + 1); }, []);
   useEffect(() => {
     if (api === undefined) {
       setRead({ status: 'unavailable' });
@@ -257,34 +221,7 @@ function useProviderList(bindings: PluginPageBindings): { read: Read<ProviderCon
     );
     return () => { live = false; };
   }, [api, revision]);
-  return { read, reload };
-}
-
-/** 读一次 provider 状态表(总览卡的「数据源」用它)。 */
-function useStatusList(bindings: PluginPageBindings): Read<ProviderStatusList> {
-  const api = bindings.providerStatus ?? getShell()?.providerStatus;
-  const [read, setRead] = useState<Read<ProviderStatusList>>(api === undefined ? { status: 'unavailable' } : { status: 'loading' });
-  useEffect(() => {
-    if (api === undefined) {
-      setRead({ status: 'unavailable' });
-      return undefined;
-    }
-    let live = true;
-    setRead({ status: 'loading' });
-    api.list().then(
-      (value) => { if (live) setRead({ status: 'ready', value }); },
-      (error: unknown) => { if (live) setRead({ status: 'failed', message: describeError(error) }); },
-    );
-    return () => { live = false; };
-  }, [api]);
-  return read;
-}
-
-/** 一行统计:标签 + 值(值可能还在读)。 */
-function Stat(props: { label: string; value: string | undefined; pending: boolean }): ReactElement {
-  return createElement('div', { className: 'dsh-invest-settings-row' },
-    createElement('span', { className: 'dsh-invest-settings-label' }, props.label),
-    createElement('span', { className: 'dsh-invest-settings-value' }, props.pending ? '…' : props.value ?? '—'));
+  return { read, reload: () => { setRevision((count) => count + 1); } };
 }
 
 /** 一条可重试的失败说明。 */
@@ -317,84 +254,72 @@ export function OpenInvestAction({ subject, bindings }: { readonly subject?: unk
 }
 
 /**
- * workbench 页的配置区:数据源总览 + 两个入口。
+ * workbench 页的配置区:一行摘要 + 七个分组行。
  *
- * 刻意**不**放逐源开关与密钥:开关是宿主那一列行自己的,密钥属于某个源的行页。
- * 这里只回答「装了什么、能用多少、去哪里」。
+ * 无卡片、无逐源列表:宿主的组件列表是开关的唯一位置;这里只回答「装了什么、
+ * 缺什么、去哪配」。分组与顺序来自 `provider-catalog`。
  * @param props.view - 宿主只请求 `page`。
  * @param props.bindings - 环境能力。
- * @returns 卡片。
+ * @returns 总览;不是 `page` 视图时返回 null。
  */
-export function WorkbenchOverview({ view, bindings }: { readonly view?: string; readonly bindings: PluginPageBindings }): ReactElement | null {
+export function PluginSummary({ view, bindings }: { readonly view?: string; readonly bindings: PluginPageBindings }): ReactElement | null {
   const kit = useInvestKit(bindings.localeSource, NAMESPACE);
-  const health = useHealth(bindings);
-  const providers = useProviderList(bindings);
   const statuses = useStatusList(bindings);
-  const canOpen = useSyncExternalStore(bindings.open.subscribe, bindings.open.getSnapshot, bindings.open.getSnapshot);
   if (view !== undefined && view !== 'page') return null;
 
-  const listed = providers.read.status === 'ready' ? providers.read.value.providers : undefined;
-  const configured = listed?.filter((entry) => entry.configured).length;
-  const total = listed?.length;
-  const storage = health.read.status === 'ready' ? health.read.value.storage : undefined;
-  const storageLabel = storage === 'ready' ? kit.t('pluginPage.storageReady')
-    : storage === 'uninitialized' ? kit.t('pluginPage.storageUninitialized')
-      : storage === 'unavailable' ? kit.t('pluginPage.storageUnavailable')
-        : storage === undefined ? undefined : kit.t('pluginPage.storageUnknown');
-  const onboarding = currentInvestService()?.onboarding;
+  const status = statuses.read;
+  const ready = status.status === 'ready' ? status.value : undefined;
+  const known = ready !== undefined;
+  const byPackage = new Map((ready?.providers ?? []).map((entry) => [entry.package, entry] as const));
+  const providers = PROVIDER_CATALOG;
+  const needsOf = (packageName: string): boolean => {
+    const entry = byPackage.get(packageName);
+    return entry !== undefined && entry.configs.length > 0 && !entry.configured;
+  };
+  const failedOf = (packageName: string): boolean => byPackage.get(packageName)?.health?.lastError !== undefined;
+  const running = providers.filter((entry) => byPackage.has(entry.package)).length;
+  const needs = providers.filter((entry) => needsOf(entry.package)).length;
+  const failed = providers.filter((entry) => failedOf(entry.package)).length;
 
-  return createElement('div', { className: 'dsh-invest-settings', 'data-testid': 'plugin-overview' },
-    createElement('div', { className: 'dsh-invest-settings-group' },
-      createElement('span', { className: 'dsh-invest-settings-group-label' }, kit.t('pluginPage.overviewTitle')),
-      createElement('p', { className: 'dsh-invest-settings-lede' }, kit.t('pluginPage.overviewDesc')),
-      createElement(Stat, {
-        label: kit.t('pluginPage.statVenues'),
-        pending: health.read.status === 'loading',
-        value: health.read.status === 'ready' && health.read.value.venues !== undefined
-          ? kit.t('pluginPage.venuesValue', { count: health.read.value.venues })
-          : undefined,
-      }),
-      createElement(Stat, {
-        label: kit.t('pluginPage.statSources'),
-        pending: statuses.status === 'loading',
-        value: statuses.status === 'ready'
-          ? kit.t('pluginPage.sourcesValue', {
-            count: statuses.value.providers.length,
-            configured: statuses.value.providers.filter((entry) => entry.configured).length,
-          })
-          : undefined,
-      }),
-      createElement(Stat, {
-        label: kit.t('pluginPage.statProviders'),
-        pending: providers.read.status === 'loading',
-        value: total === undefined ? undefined
-          : total === 0 ? kit.t('pluginPage.providersEmpty')
-            : kit.t('pluginPage.providersValue', { configured: configured ?? 0, total }),
-      }),
-      createElement(Stat, { label: kit.t('pluginPage.statStorage'), pending: health.read.status === 'loading', value: storageLabel }),
-      health.read.status === 'failed'
-        ? createElement(ReadFailure, { message: health.read.message, label: 'pluginPage.healthFailed', t: kit.t, onRetry: health.reload })
-        : null,
-      providers.read.status === 'failed'
-        ? createElement(ReadFailure, { message: providers.read.message, label: 'pluginPage.providersFailed', t: kit.t, onRetry: providers.reload })
-        : null,
-      createElement('div', { className: 'dsh-invest-dialog-actions' },
-        canOpen
-          ? createElement(Button, {
-            variant: 'primary',
-            size: 'sm',
-            icon: createElement(TrendingUp, { size: 13, 'aria-hidden': true }),
-            onClick: () => { bindings.open.open(); },
-          }, kit.t('pluginPage.openInvest'))
-          : null,
-        onboarding === undefined
-          ? null
-          : createElement(Button, {
-            variant: 'outline',
-            size: 'sm',
-            onClick: () => { onboarding.request(); },
-          }, kit.t('pluginPage.onboarding'))),
-      createElement('p', { className: 'dsh-invest-settings-hint' }, kit.t('pluginPage.sourcesHint'))));
+  const summary = status.status === 'loading'
+    ? kit.t('pluginPage.summaryLoading')
+    : [
+      kit.t('pluginPage.summarySources', { count: providers.length }),
+      ...(known
+        ? [
+          kit.t('pluginPage.summaryRunning', { count: running }),
+          ...(needs === 0 ? [] : [kit.t('pluginPage.summaryNeedsConfig', { count: needs })]),
+          ...(failed === 0 ? [] : [kit.t('pluginPage.summaryFailed', { count: failed })]),
+        ]
+        : []),
+    ].join(' · ');
+
+  return createElement('div', { className: 'dsh-invest-plugin-summary', 'data-testid': 'plugin-summary' },
+    createElement('p', { className: 'dsh-invest-plugin-summary-line', role: 'status' }, summary),
+    ...PROVIDER_GROUPS.map((group) => {
+      const members = group.id === 'workbench'
+        ? WORKBENCH_COMPONENTS
+        : providers.filter((entry) => entry.group === group.id);
+      const parts = group.id === 'workbench'
+        ? [kit.t('pluginPage.groupCount', { count: members.length })]
+        : [
+          kit.t('pluginPage.groupCount', { count: members.length }),
+          ...(known ? [kit.t('pluginPage.groupRunning', { count: members.filter((entry) => byPackage.has(entry.package)).length })] : []),
+          ...(members.filter((entry) => needsOf(entry.package)).length === 0
+            ? []
+            : [kit.t('pluginPage.groupNeedsConfig', { count: members.filter((entry) => needsOf(entry.package)).length })]),
+          ...(members.filter((entry) => failedOf(entry.package)).length === 0
+            ? []
+            : [kit.t('pluginPage.groupFailed', { count: members.filter((entry) => failedOf(entry.package)).length })]),
+        ];
+      return createElement('div', { key: group.id, className: 'dsh-invest-plugin-group', 'data-group': group.id },
+        createElement('span', { className: 'dsh-invest-plugin-group-title' }, kit.t(group.titleKey)),
+        createElement('span', { className: 'dsh-invest-plugin-group-count' }, parts.join(' · ')));
+    }),
+    status.status === 'failed'
+      ? createElement(ReadFailure, { message: status.message, label: 'pluginPage.providersFailed', t: kit.t, onRetry: statuses.reload })
+      : null,
+    createElement('p', { className: 'dsh-invest-settings-hint' }, kit.t('pluginPage.sourcesHint')));
 }
 
 /** 一个包当前的运行归属与用量。 */
@@ -470,7 +395,7 @@ function UsageLine({ usage, kit, onRetry }: {
     entry.venues.length === 0 ? undefined : kit.t('providerPage.statusVenues', { count: entry.venues.length }),
     entry.inUse.charts === 0 ? undefined : kit.t('providerPage.statusInUseCharts', { count: entry.inUse.charts }),
     entry.inUse.watchlist === 0 ? undefined : kit.t('providerPage.statusInUseWatchlist', { count: entry.inUse.watchlist }),
-    entry.configured ? kit.t('providerPage.statusConfigured') : kit.t('providerPage.statusNotConfigured'),
+    entry.configs.length === 0 ? undefined : entry.configured ? kit.t('providerPage.statusConfigured') : kit.t('providerPage.statusNotConfigured'),
   ].filter((part): part is string => part !== undefined);
   const clock = entry.health?.lastSuccess === undefined
     ? undefined
@@ -497,52 +422,79 @@ function UsageLine({ usage, kit, onRetry }: {
 }
 
 /**
- * 一个 provider 包的行页:该包注册的全部配置视图。
+ * 一个 provider 包的行页:状态 → 覆盖 → 配置（如有）→ 文档。
  *
- * 页头(标题、描述、行 id)由宿主画,这里只画「能配什么」;保存复用
- * {@link ProviderConfigEditor},与投资面板里的提供商配置页是同一份实现。
+ * 每个 provider 都有这一页（不再只有 5 个能点开）：没有配置字段的源给覆盖、
+ * 状态与文档，而不是一张「没有可配置项」的空页。页头由宿主画，这里只画正文，
+ * 段与段用发丝线，不套卡片。
  * @param props.view - 宿主只请求 `page`。
- * @param props.packageName - 这个行页对应的 provider 包名(注册时闭包给定)。
+ * @param props.packageName - 行页对应的 provider 包名（注册时闭包给定）。
  * @param props.bindings - 环境能力。
  * @returns 行页。
  */
 export function ProviderRowPage({ view, packageName, bindings }: { readonly view?: string; readonly packageName: string; readonly bindings: PluginPageBindings }): ReactElement | null {
   const kit = useInvestKit(bindings.localeSource, NAMESPACE);
-  const { read, reload } = useProviderList(bindings);
+  const catalog = catalogEntryOf(packageName);
+  const { read, reload } = useProviderList(bindings, catalog?.configurable === true);
   const usage = useProviderUsage(packageName, bindings);
-  const api = bindings.providerConfigs ?? getShell()?.providerConfigs;
+  // 没有配置后端的源不发配置请求:它的页只回答覆盖 / 状态 / 文档。
+  const api = catalog?.configurable === true ? (bindings.providerConfigs ?? getShell()?.providerConfigs) : undefined;
   if (view !== undefined && view !== 'page') return null;
 
-  if (api === undefined || read.status === 'unavailable') {
-    return createElement('p', { className: 'dsh-invest-settings-note', role: 'status' }, kit.t('prefs.providers.unavailable'));
-  }
-  if (read.status === 'loading') {
-    return createElement('p', { className: 'dsh-invest-settings-note', role: 'status' }, kit.t('providerPage.loading'));
-  }
-  if (read.status === 'failed') {
-    return createElement(ReadFailure, { message: read.message, label: 'providerPage.error', t: kit.t, onRetry: reload });
-  }
-  const views = read.value.providers.filter((entry) => entry.plugin === packageName);
-  if (views.length === 0) {
-    return createElement('p', { className: 'dsh-invest-settings-note', role: 'status' }, kit.t('providerPage.empty'));
-  }
+  const views = read.status === 'ready' ? read.value.providers.filter((entry) => entry.plugin === packageName) : [];
   const panels = currentInvestService()?.providerConfigPanels.list();
-  return createElement('div', { className: 'dsh-invest-provider-config', 'data-testid': `plugin-provider-${packageName}` },
-    createElement(UsageLine, { usage: usage.usage, kit, onRetry: usage.reload }),
-    ...views.map((entry) => createElement('section', {
+  const note = (text: string): ReactElement => createElement(
+    'p',
+    { className: 'dsh-invest-provider-note', role: 'status' },
+    text,
+  );
+  const configSection = (): ReactElement | ReactElement[] => {
+    if (catalog?.configurable !== true) return note(kit.t('providerPage.noFields'));
+    if (api === undefined || read.status === 'unavailable') return note(kit.t('prefs.providers.unavailable'));
+    if (read.status === 'loading') return note(kit.t('providerPage.loading'));
+    if (read.status === 'failed') return createElement(ReadFailure, { message: read.message, label: 'providerPage.error', t: kit.t, onRetry: reload });
+    if (views.length === 0) return note(kit.t('providerPage.noFields'));
+    return views.map((entry) => createElement('section', {
       key: entry.id,
-      className: 'dsh-invest-provider-config-form',
+      className: 'dsh-invest-provider-section',
       'data-provider': entry.id,
     },
-    createElement('h4', { className: 'dsh-invest-provider-config-title' }, kit.text(entry.label)),
+    createElement('h4', { className: 'dsh-invest-provider-section-title' },
+      views.length > 1 ? kit.text(entry.label) : kit.t('providerPage.configSection')),
     statusLine(entry, kit),
     createElement(ProviderConfigEditor, {
       view: entry,
       api,
       t: kit.t,
       testIdPrefix: `plugin-provider-${entry.id}`,
+      showDescription: false,
       ...(panels === undefined ? {} : { panels }),
-    }))));
+    })));
+  };
+
+  return createElement('div', { className: 'dsh-invest-provider-config', 'data-testid': `plugin-provider-${packageName}` },
+    createElement(UsageLine, { usage: usage.usage, kit, onRetry: usage.reload }),
+    catalog === undefined
+      ? null
+      : createElement('div', { className: 'dsh-invest-provider-coverage' },
+        createElement('span', { className: 'dsh-invest-provider-coverage-label' }, kit.t('providerPage.coverage')),
+        createElement('span', null, kit.text(catalog.coverage))),
+    catalog === undefined || catalog.chips.length === 0
+      ? null
+      : createElement('div', { className: 'dsh-invest-provider-chips' },
+        ...catalog.chips.map((chip: ProviderChip) => createElement('span', {
+          key: chip,
+          className: 'dsh-invest-source-chip',
+        }, kit.t(`chip.${chip}`)))),
+    configSection(),
+    catalog === undefined
+      ? null
+      : createElement('a', {
+        className: 'dsh-invest-provider-docs',
+        href: catalog.docs,
+        target: '_blank',
+        rel: 'noreferrer',
+      }, kit.t('providerPage.docs')));
 }
 
 /** 一条 provider 配置的状态行:已配置(带掩码)或未配置(说明会从哪个环境变量读)。 */
@@ -570,8 +522,6 @@ export interface InstallPluginPageDeps {
   readonly providerConfigs?: ProviderConfigApi;
   /** 测试注入:provider 状态客户端。 */
   readonly providerStatus?: ProviderStatusApi;
-  /** 测试注入:健康读取。 */
-  readonly health?: () => Promise<PluginHealth>;
 }
 
 /** 一个包 × 一个 bundle 的 row 页 key。 */
@@ -594,7 +544,6 @@ export function installPluginPage(ctx: ClientCtx, deps: InstallPluginPageDeps): 
     open,
     ...(deps.providerConfigs === undefined ? {} : { providerConfigs: deps.providerConfigs }),
     ...(deps.providerStatus === undefined ? {} : { providerStatus: deps.providerStatus }),
-    ...(deps.health === undefined ? {} : { health: deps.health }),
     warn: deps.warn,
   };
   /*
@@ -609,22 +558,22 @@ export function installPluginPage(ctx: ClientCtx, deps: InstallPluginPageDeps): 
     );
   }), 'dsh-invest: plugin page action');
 
-  /* workbench 的配置区:只放总览与入口。 */
+  /* workbench 的配置区:无卡片总览(摘要 + 七个分组行)。 */
   ctx.effect(() => slots.inject('plugins.bundle.config', () => {
     if (entrySeated(ctx, 'plugins.bundle.config', WORKBENCH_BUNDLE)) return undefined;
     return slots.register(
       { name: 'plugins.bundle.config', key: WORKBENCH_BUNDLE, locale: NAMESPACE },
-      (props?: { view?: string }) => createElement(WorkbenchOverview, { view: props?.view, bindings }),
+      (props?: { view?: string }) => createElement(PluginSummary, { view: props?.view, bindings }),
     );
-  }), 'dsh-invest: workbench overview');
+  }), 'dsh-invest: workbench summary');
 
   /*
-   * 每个可配置 provider 的行页。两种宿主组合都要覆盖:
+   * 每个 provider 的行页（16 个）。两种宿主组合都要覆盖:
    *  · 装 workbench(行属于 workbench 的 patch);
    *  · 单独装某个 provider(它的 patch 自己声明同名行)。
-   * 其余源没有配置后端,不登记 —— 没有字段就不该有齿轮。
+   * 有配置后端的源在页内给字段,其余给覆盖 / 状态 / 文档 —— 每行都可点。
    */
-  for (const packageName of CONFIGURABLE_PROVIDERS) {
+  for (const packageName of ALL_PROVIDER_PACKAGES) {
     for (const bundle of new Set([WORKBENCH_BUNDLE, packageName])) {
       const key = rowKey(bundle, packageName);
       ctx.effect(() => slots.inject('plugins.row.config', () => {

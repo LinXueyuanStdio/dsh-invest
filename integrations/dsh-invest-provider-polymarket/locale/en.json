@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Polymarket",
-    "description": "Catalog, bars, snapshot and profile for Polymarket event contracts (0–1 probabilities); read-only market data, no order placement."
+    "description": "Event-contract probability directory, bars and profiles; read-only."
   }
 }

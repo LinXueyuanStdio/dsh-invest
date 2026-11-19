@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "DSH Invest Workbench",
-    "description": "One install for the invest workbench: charts, watchlist, portfolio, strategies and sixteen built-in market sources. Open it from Invest in either sidebar; market data comes from each source's external requests, and credentials live under Invest → Settings → Provider configuration. Turning this bundle off removes the invest pages and every source with them.",
+    "description": "One install for charts, watchlist, portfolio and sixteen sources; turning it off removes them all. Quotes come from each source; keys live under Invest → Settings → Provider configuration.",
     "detail": "docs/DETAIL.md"
   }
 }
