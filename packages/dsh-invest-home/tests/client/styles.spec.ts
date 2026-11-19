@@ -47,6 +47,14 @@ describe('样式表', () => {
     expect(HOME_CSS).not.toMatch(/\.dsh-invest-home-pager\s*\{[^}]*overflow-x:\s*auto/);
   });
 
+  it('减少动效时没有位移过渡;视口也声明 pan-y', () => {
+    const reduced = HOME_CSS.slice(HOME_CSS.indexOf('@media (prefers-reduced-motion: reduce)'));
+    expect(reduced).toContain('.dsh-invest-home-pager');
+    expect(reduced).toContain('.dsh-invest-home-pager-viewport');
+    expect(reduced).toContain('transition: none');
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-pager-viewport\s*\{[^}]*touch-action:\s*pan-y/);
+  });
+
   it('触屏上限:输入 16px、触控目标 40px', () => {
     const coarse = HOME_CSS.slice(HOME_CSS.indexOf('@media (pointer: coarse)'));
     expect(coarse).toContain('font-size: 16px');

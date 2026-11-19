@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { decideSwipe, Pager, tallerOf } from '../../src/client/components/pager.tsx';
+import { decideSwipe, decideWheel, Pager, tallerOf } from '../../src/client/components/pager.tsx';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
 
 let mounted: Mounted | undefined;
@@ -124,5 +124,34 @@ describe('Pager', () => {
     expect(tallerOf(120, 0)).toBe(120);
     expect(tallerOf(Number.NaN, 80)).toBe(80);
     expect(tallerOf(0, 0)).toBe(0);
+  });
+
+  it('触控板横向累积越过阈值就翻页;纵向为主时不翻', () => {
+    // 第一个参数是「含本次」的累积位移。正向 deltaX = 双指左滑 = 下一页。
+    expect(decideWheel(60, 60, 4)).toBe(1);
+    expect(decideWheel(-60, -60, 4)).toBe(-1);
+    expect(decideWheel(60, 30, 0)).toBe(1);
+    expect(decideWheel(44, 4, 0)).toBe(0);
+    expect(decideWheel(70, 10, 80)).toBe(0);
+  });
+
+  it('横滑翻页,但可横向滚动的子区域里的横滑不翻页', async () => {
+    const onShift = vi.fn();
+    mounted = mount(createElement(Pager, { index: 1, count: 3, onShift },
+      createElement('div', null, createElement('div', { 'data-row': 'true' }, 'row'))));
+    const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
+    const row = mounted.query('[data-row="true"]') as HTMLElement;
+    Object.defineProperty(row, 'scrollWidth', { value: 400, configurable: true });
+    Object.defineProperty(row, 'clientWidth', { value: 100, configurable: true });
+    // 空白处横滑 = 翻页。
+    await flush(() => {
+      viewport.dispatchEvent(new WheelEvent('wheel', { deltaX: 120, deltaY: 0, bubbles: true }));
+    });
+    expect(onShift).toHaveBeenCalledWith(1);
+    // 卡片行里的横滑属于它自己,不能翻页。
+    await flush(() => {
+      row.dispatchEvent(new WheelEvent('wheel', { deltaX: 120, deltaY: 0, bubbles: true }));
+    });
+    expect(onShift).toHaveBeenCalledTimes(1);
   });
 });
