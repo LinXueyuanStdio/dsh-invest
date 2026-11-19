@@ -51,6 +51,12 @@ describe('symbol', () => {
     expect(eastmoneySymbolOf('eastmoney.sh', 'abc')).toBeUndefined();
   });
 
+  it('北交所段只归 eastmoney.bj，深市不收 4/8', () => {
+    expect(eastmoneySymbolOf('eastmoney.bj', '830799')).toEqual({ code: '830799', market: 0 });
+    expect(eastmoneySymbolOf('eastmoney.sz', '830799')).toBeUndefined();
+    expect(eastmoneySymbolOf('eastmoney.bj', '301348')).toBeUndefined();
+  });
+
   it('显式前缀必须与 venue 的市场一致', () => {
     expect(eastmoneySymbolOf('eastmoney.sh', 'sh600519')).toEqual({ code: '600519', market: 1 });
     expect(eastmoneySymbolOf('eastmoney.sz', 'SZ159915')).toEqual({ code: '159915', market: 0 });

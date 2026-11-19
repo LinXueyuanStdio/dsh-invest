@@ -11,7 +11,7 @@ const story: ProviderStory = {
   id: 'sse',
   name: '上交所 ETF',
   query: '510050',
-  acceptBarsFrom: ['sse', 'eastmoney', 'szse'],
+  acceptBarsFrom: ['sse', 'eastmoney.sh', 'szse'],
   ticker: '510050',
 };
 
