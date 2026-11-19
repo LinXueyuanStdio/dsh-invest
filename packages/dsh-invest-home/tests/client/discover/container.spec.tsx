@@ -31,7 +31,7 @@ const REGISTERED = ['eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:
 
 /** 三个已装卡各自的可打开目标。 */
 const TARGETS: Readonly<Record<string, HomeCardTarget>> = {
-  'eastmoney:hot-stocks': { kind: 'instrument', instrumentId: 'eastmoney:600519' },
+  'eastmoney:hot-stocks': { kind: 'instrument', instrumentId: 'eastmoney.sh:600519' },
   'eastmoney:hot-sectors': { kind: 'detail' },
   'eastmoney:limit-up': { kind: 'page', pageId: 'limit-up' },
   'eastmoney:data-center': { kind: 'page', pageId: 'data-center' },
@@ -447,7 +447,7 @@ describe('DiscoverContainer:打开动作', () => {
 
     await flush(() => { buttonNamed(mounted!, '热门股票')?.click(); });
     expect(openCardDetail).toHaveBeenCalledWith('eastmoney:hot-stocks');
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', undefined);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh:600519', undefined);
 
     await flush(() => { buttonNamed(mounted!, '热门板块')?.click(); });
     expect(openCardDetail).toHaveBeenCalledWith('eastmoney:hot-sectors');

@@ -10,7 +10,7 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
-import { SOURCE_ID } from '../../shared/descriptor.ts';
+import { SOURCE_ID, instrumentIdOf } from '../../shared/descriptor.ts';
 import {
   CardBody,
   DASH,
@@ -121,7 +121,7 @@ function LimitUpTable(props: {
           className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-limit-up"
           data-card-interactive="true"
           data-limit-up-ticker={row.ticker}
-          onClick={() => { props.openInstrument(`${SOURCE_ID}:${row.ticker}`, undefined); }}
+          onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
         >
           <span className="dsh-invest-eastmoney-name" title={row.name}>{row.name}</span>
           <span className="dsh-invest-eastmoney-num">{streakText(t, row.streak)}</span>
@@ -158,7 +158,7 @@ function LimitUpDetailTable(props: {
           className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-limit-up-detail"
           data-card-interactive="true"
           data-limit-up-ticker={row.ticker}
-          onClick={() => { props.openInstrument(`${SOURCE_ID}:${row.ticker}`, undefined); }}
+          onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
         >
           <span className="dsh-invest-eastmoney-name" title={row.name}>{row.name}</span>
           <span className="dsh-invest-eastmoney-num">{row.ticker}</span>

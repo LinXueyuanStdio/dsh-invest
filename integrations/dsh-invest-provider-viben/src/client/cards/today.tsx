@@ -38,7 +38,21 @@ const MAX_TICKERS = 3;
  * 6 位 A 股代码归东财的 A 股目录(与 `dsh-invest-provider-eastmoney` 的 venue id
  * 一致);本包不 value-import 东财,所以这里写死一次。
  */
-const A_SHARE_VENUE = 'eastmoney';
+/**
+ * 代码 → eastmoney 的 instrument id（venue 按市场拆分后）。
+ *
+ * 与 provider 的 `instrumentIdOf` 同一套代码段：沪 5/6/9/11/12、北 4/8、其余深市。
+ * @param code - 裸 6 位 A 股代码。
+ * @returns `<venue>:<code>`。
+ */
+function aShareInstrumentId(code: string): string {
+  const venue = /^(5|6|9|11|12)/.test(code)
+    ? 'eastmoney.sh'
+    : /^(4|8)/.test(code)
+      ? 'eastmoney.bj'
+      : 'eastmoney.sz';
+  return `${venue}:${code}`;
+}
 
 /** 文案函数(与首页外框一样只认 `en`,否则 `en-US` 下会出现英文 body + 中文标题)。 */
 type Translate = (key: DictKey, params?: Readonly<Record<string, string | number>>) => string;
@@ -199,7 +213,7 @@ function TopicRow(props: {
                 className="dsh-invest-viben-today-ticker"
                 data-card-interactive="true"
                 data-viben-ticker={code}
-                onClick={() => { props.openInstrument(`${A_SHARE_VENUE}:${code}`); }}
+                onClick={() => { props.openInstrument(aShareInstrumentId(code)); }}
               >{code}</button>
             ))}
           </div>

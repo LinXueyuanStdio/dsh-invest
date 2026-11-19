@@ -13,7 +13,7 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
-import { SOURCE_ID } from '../../shared/descriptor.ts';
+import { SOURCE_ID, instrumentIdOf } from '../../shared/descriptor.ts';
 import {
   CardBody,
   formatPct,
@@ -98,7 +98,7 @@ function FlowTable(props: {
           className={`dsh-invest-eastmoney-row ${rowClass}`}
           data-card-interactive="true"
           data-capital-flow-ticker={row.ticker}
-          onClick={() => { props.openInstrument(`${SOURCE_ID}:${row.ticker}`, undefined); }}
+          onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
         >
           {detail ? <span className="dsh-invest-eastmoney-rank">{index + 1}</span> : null}
           <span className="dsh-invest-eastmoney-name" title={row.name}>

@@ -15,7 +15,7 @@ test.describe('US-16 详情图 Vela 设置浮层', () => {
     await openChart(page);
     await seedWatchlist(page, {
       groups: [{ id: 'g-core', name: '核心', parentId: null, order: 0 }],
-      items: [{ id: 'i-600519', instrumentId: 'eastmoney:510300', groupId: 'g-core', order: 0, addedAt: 1 }],
+      items: [{ id: 'i-600519', instrumentId: 'eastmoney.sh:510300', groupId: 'g-core', order: 0, addedAt: 1 }],
     });
     await openWatchlist(page);
   });

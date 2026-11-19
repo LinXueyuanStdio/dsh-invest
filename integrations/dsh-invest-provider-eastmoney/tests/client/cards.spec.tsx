@@ -323,7 +323,7 @@ describe('热门股票卡', () => {
     const row = container.querySelector('[data-stock-ticker="600519"]');
     expect(row?.getAttribute('data-card-interactive')).toBe('true');
     click(row as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', undefined);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh:600519', undefined);
     expect(open).not.toHaveBeenCalled();
 
     // 非交互区域(表头)冒泡到外框 → 整卡打开。
@@ -359,7 +359,7 @@ describe('热门股票详情', () => {
       openInstrument,
     })));
     click(container.querySelector('[data-stock-ticker="600519"]') as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', undefined);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh:600519', undefined);
   });
 
   it('错误的详情也有重试', () => {
@@ -444,7 +444,7 @@ describe('涨停聚焦卡', () => {
       children: createElement(LimitUpCard, props({ data: ready(LIMIT_UP), open, openInstrument })),
     }));
     click(container.querySelector('[data-limit-up-ticker="600519"]') as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', undefined);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh:600519', undefined);
     expect(open).not.toHaveBeenCalled();
     click(byText(container, '首封'));
     expect(open).toHaveBeenCalledTimes(1);
@@ -465,7 +465,7 @@ describe('涨停聚焦详情', () => {
     const openInstrument = vi.fn();
     const container = mount(createElement(LimitUpDetail, detailProps({ data: ready(LIMIT_UP), openInstrument })));
     click(container.querySelector('[data-limit-up-ticker="600519"]') as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney:600519', undefined);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh:600519', undefined);
   });
 });
 
@@ -511,7 +511,7 @@ describe('暗盘资金卡', () => {
     const row = container.querySelector('[data-capital-flow-ticker="300750"]');
     expect(row?.getAttribute('data-card-interactive')).toBe('true');
     click(row as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney:300750', undefined);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sz:300750', undefined);
     expect(open).not.toHaveBeenCalled();
 
     click(byText(container, '主力净流入'));
@@ -561,7 +561,7 @@ describe('暗盘资金详情', () => {
       openInstrument,
     })));
     click(container.querySelector('[data-capital-flow-ticker="300750"]') as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney:300750', undefined);
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sz:300750', undefined);
 
     const retry = vi.fn();
     const failed = mount(createElement(CapitalFlowDetail, detailProps({
