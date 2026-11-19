@@ -84,6 +84,15 @@ export const DICT_ZH = {
   'today.open': '打开原文',
   'today.stale': '显示的是缓存数据',
 
+  'trending.hot': '热榜',
+  'trending.wire': '7×24 资讯',
+  'trending.source.ths': '同花顺',
+  'trending.source.eastmoney': '东方财富',
+  'trending.loading': '正在读取…',
+  'trending.empty': '暂无内容',
+  'trending.unavailable': '这条数据源暂时不可用',
+  'trending.open': '原文',
+
   'error.network': '网络不可达,检查 Viben 部署的地址',
   'error.session-unreadable': '登录状态读不出来',
   'error.login-required': '需要先登录',

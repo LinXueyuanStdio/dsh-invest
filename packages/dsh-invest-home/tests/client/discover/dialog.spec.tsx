@@ -48,21 +48,21 @@ function snapshotOf(overrides: {
   readonly status?: 'ready' | 'unavailable';
 } = {}): HomeLayoutSnapshot {
   const ids = [
-    ['viben:today', '今天炒什么'],
+    ['eastmoney:today', '今天炒什么'],
     ['eastmoney:hot-stocks', '热门股票'],
     ['eastmoney:hot-sectors', '热门板块'],
   ] as const;
   const cards: { id: string; enabled: boolean; span: 1 | 2 }[] = ids.map(([id]) => ({
     id,
     enabled: overrides.enabled?.[id] ?? true,
-    span: overrides.spans?.[id] ?? (id === 'viben:today' ? 2 as const : 1 as const),
+    span: overrides.spans?.[id] ?? (id === 'eastmoney:today' ? 2 as const : 1 as const),
   }));
   cards.push({ id: 'ghost:card', enabled: true, span: 1 });
   const catalog = ids.map(([id, name], position) => viewOf(
     id,
     name,
     position,
-    overrides.spans?.[id] ?? (id === 'viben:today' ? 2 : 1),
+    overrides.spans?.[id] ?? (id === 'eastmoney:today' ? 2 : 1),
     overrides.enabled?.[id] ?? true,
   ));
   return {
@@ -127,15 +127,15 @@ describe('CustomizeDialog:保存', () => {
       onSave,
     }));
 
-    expect(rowOrder()).toEqual(['viben:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors']);
+    expect(rowOrder()).toEqual(['eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors']);
     await click(switchNamed('热门股票'));
     await click(buttonNamed('上移 热门板块'));
-    expect(rowOrder()).toEqual(['viben:today', 'eastmoney:hot-sectors', 'eastmoney:hot-stocks']);
+    expect(rowOrder()).toEqual(['eastmoney:today', 'eastmoney:hot-sectors', 'eastmoney:hot-stocks']);
 
     await click(buttonNamed(DICT_ZH['cards.customize.save']));
     expect(onSave).toHaveBeenCalledWith({
       baseRevision: 1,
-      order: ['viben:today', 'eastmoney:hot-sectors', 'eastmoney:hot-stocks'],
+      order: ['eastmoney:today', 'eastmoney:hot-sectors', 'eastmoney:hot-stocks'],
       cards: { 'eastmoney:hot-stocks': { enabled: false } },
     });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -154,7 +154,7 @@ describe('CustomizeDialog:保存', () => {
     await click(buttonNamed(DICT_ZH['cards.customize.save']));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
       baseRevision: 1,
-      order: ['viben:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors'],
+      order: ['eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors'],
       cards: { 'eastmoney:hot-sectors': { span: 2 } },
     }));
   });
@@ -176,7 +176,7 @@ describe('CustomizeDialog:保存', () => {
 
     expect(dialog()?.textContent).toContain('布局已被别处修改');
     expect(switchNamed('热门股票')?.checked).toBe(false);
-    expect(rowOrder()).toEqual(['viben:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors']);
+    expect(rowOrder()).toEqual(['eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors']);
     expect(onClose).not.toHaveBeenCalled();
     // 草稿还在:再点一次保存仍会带着用户的修改发出去。
     await click(buttonNamed(DICT_ZH['cards.customize.save']));
@@ -198,9 +198,9 @@ describe('CustomizeDialog:保存', () => {
     expect(buttonNamed('上移 今天炒什么')?.disabled).toBe(true);
     expect(buttonNamed('下移 热门板块')?.disabled).toBe(true);
     await click(buttonNamed('下移 今天炒什么'));
-    expect(rowOrder()).toEqual(['eastmoney:hot-stocks', 'viben:today', 'eastmoney:hot-sectors']);
+    expect(rowOrder()).toEqual(['eastmoney:hot-stocks', 'eastmoney:today', 'eastmoney:hot-sectors']);
     await click(buttonNamed('上移 今天炒什么'));
-    expect(rowOrder()).toEqual(['viben:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors']);
+    expect(rowOrder()).toEqual(['eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors']);
   });
 });
 
@@ -336,7 +336,7 @@ describe('DiscoverContainer:自定义入口', () => {
     await click(buttonNamed(DICT_ZH['cards.customize.save']));
     expect(onSaveLayout).toHaveBeenCalledWith(expect.objectContaining({
       baseRevision: 1,
-      order: ['viben:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors'],
+      order: ['eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors'],
       cards: { 'eastmoney:hot-stocks': { enabled: false } },
     }));
   });
@@ -346,7 +346,7 @@ describe('DiscoverContainer:自定义入口', () => {
     mounted = mount(containerProps({
       config: snapshotOf({
         enabled: {
-          'viben:today': false,
+          'eastmoney:today': false,
           'eastmoney:hot-stocks': false,
           'eastmoney:hot-sectors': false,
         },

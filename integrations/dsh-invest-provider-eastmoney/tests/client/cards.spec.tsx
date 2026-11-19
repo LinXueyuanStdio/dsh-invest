@@ -24,6 +24,7 @@ import { CalendarCard, CalendarDetail } from '../../src/client/cards/calendar.ts
 import { CapitalFlowCard, CapitalFlowDetail } from '../../src/client/cards/capital-flow.tsx';
 import { DataCenterCard } from '../../src/client/cards/data-center.tsx';
 import { HotSectorsCard, HotSectorsDetail } from '../../src/client/cards/hot-sectors.tsx';
+import { TodayCard, TodayDetail } from '../../src/client/cards/today.tsx';
 import { HotStocksCard, HotStocksDetail } from '../../src/client/cards/hot-stocks.tsx';
 import { LimitUpCard, LimitUpDetail } from '../../src/client/cards/limit-up.tsx';
 import { MaCard, MaDetail } from '../../src/client/cards/ma.tsx';
@@ -39,6 +40,7 @@ import {
   type MaPayload,
 } from '../../src/shared/datasets.ts';
 
+const TODAY_ID = 'eastmoney:today';
 const HOT_STOCKS_ID = 'eastmoney:hot-stocks';
 const HOT_SECTORS_ID = 'eastmoney:hot-sectors';
 const LIMIT_UP_ID = 'eastmoney:limit-up';
@@ -250,7 +252,7 @@ const CARD_CASES = [
   { name: '热门股票', id: HOT_STOCKS_ID, Card: HotStocksCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
   { name: '热门板块', id: HOT_SECTORS_ID, Card: HotSectorsCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
   { name: '涨停聚焦', id: LIMIT_UP_ID, Card: LimitUpCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
-  { name: '暗盘资金', id: CAPITAL_FLOW_ID, Card: CapitalFlowCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
+  { name: '主力资金', id: CAPITAL_FLOW_ID, Card: CapitalFlowCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
   { name: '财经日历', id: CALENDAR_ID, Card: CalendarCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
   { name: '并购重组', id: MA_ID, Card: MaCard, loading: '加载中', empty: '暂无数据', error: '加载失败' },
 ] as const;
@@ -469,9 +471,9 @@ describe('涨停聚焦详情', () => {
   });
 });
 
-/* ── 暗盘资金 ─────────────────────────────────────────────────────── */
+/* ── 主力资金 ─────────────────────────────────────────────────────── */
 
-describe('暗盘资金卡', () => {
+describe('主力资金卡', () => {
   it('5–8 行,带名称/代码/主力净流入/净占比/涨跌幅', () => {
     const container = mount(createElement(CapitalFlowCard, props({
       id: CAPITAL_FLOW_ID,
@@ -541,7 +543,7 @@ describe('暗盘资金卡', () => {
   });
 });
 
-describe('暗盘资金详情', () => {
+describe('主力资金详情', () => {
   it('画完整列表(价格/代码/净占比)', () => {
     const container = mount(createElement(CapitalFlowDetail, detailProps({
       card: cardView(CAPITAL_FLOW_ID),
@@ -1049,17 +1051,17 @@ describe('client 半注册', () => {
     apply(ctx);
 
     expect(registered.get('dsh-invest-home.cards')).toEqual([
-      HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID,
+      TODAY_ID, HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID,
       DATA_CENTER_CARD,
     ]);
     expect(registered.get('dsh-invest-home.card-details')).toEqual([
-      HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID,
+      TODAY_ID, HOT_STOCKS_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID,
     ]);
 
     // 同页第二次挂载不重复注册(席位账本跨挂载不去重)。
     apply(ctx);
-    expect(registered.get('dsh-invest-home.cards')).toHaveLength(7);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(6);
+    expect(registered.get('dsh-invest-home.cards')).toHaveLength(8);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(7);
   });
 
   it('账本里已经坐着的 id 不再注册', () => {
@@ -1086,8 +1088,47 @@ describe('client 半注册', () => {
     apply({ effect: (fn) => fn(), slots });
 
     expect(registered.get('dsh-invest-home.cards')).toEqual([
-      HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID, DATA_CENTER_CARD,
+      TODAY_ID, HOT_SECTORS_ID, LIMIT_UP_ID, CAPITAL_FLOW_ID, CALENDAR_ID, MA_ID, DATA_CENTER_CARD,
     ]);
-    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(6);
+    expect(registered.get('dsh-invest-home.card-details')).toHaveLength(7);
+  });
+});
+
+/* ── 今天炒什么(东财要闻) ─────────────────────────────────────────── */
+
+describe('今天炒什么卡', () => {
+  const NEWS = {
+    items: Array.from({ length: 8 }, (_, index) => ({
+      id: `n${index}`,
+      title: `要闻标题 ${index + 1}`,
+      time: `2026-11-20 09:${String(30 + index).padStart(2, '0')}:00`,
+      summary: index === 0 ? '导语摘要' : '',
+      ...(index === 0 ? { url: 'https://example.com/a' } : {}),
+    })),
+  };
+
+  it('导语 + 快读列表,卡片最多 6 条', () => {
+    const container = mount(createElement(TodayCard, props({
+      id: TODAY_ID,
+      card: cardView(TODAY_ID),
+      data: ready(NEWS),
+    })));
+    expect(container.querySelectorAll('[data-today-index]')).toHaveLength(6);
+    expect(container.querySelector('[data-lead="true"]')?.textContent).toContain('要闻标题 1');
+    expect(container.textContent).toContain('导语摘要');
+    expect(container.textContent).toContain('09:30');
+  });
+
+  it('详情画更多条目并给原文链接', () => {
+    const container = mount(createElement(TodayDetail, detailProps({ data: ready(NEWS) })));
+    expect(container.querySelectorAll('[data-today-index]')).toHaveLength(8);
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.com/a');
+    expect(container.textContent).toContain('查看原文');
+  });
+
+  it('空载荷与坏行是空态,不编造标题', () => {
+    expect(mount(createElement(TodayCard, props({
+      id: TODAY_ID, card: cardView(TODAY_ID), data: ready({ items: [{}] }),
+    }))).textContent).toContain('暂无数据');
   });
 });

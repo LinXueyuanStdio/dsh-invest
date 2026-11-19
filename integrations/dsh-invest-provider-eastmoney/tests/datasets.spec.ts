@@ -21,6 +21,7 @@ import {
   CAPITAL_FLOW_DATASET,
   DATA_CENTER_CARD,
   DATA_CENTER_PAGE_ID,
+  TODAY_CARD,
   FLASH_DATASET,
   HEADLINES_DATASET,
   HOT_SECTORS_DATASET,
@@ -1197,11 +1198,13 @@ describe('宿主卡片元数据', () => {
   it('七张卡的 id / 跨度 / dataset / target 与首页 seed 对齐', () => {
     const cards = eastmoneyCardRegistrations();
     expect(cards.map((one) => one.id)).toEqual([
+      TODAY_CARD,
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
       CAPITAL_FLOW_DATASET, CALENDAR_DATASET, MA_DATASET, DATA_CENTER_CARD,
     ]);
-    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 1, 1, 2, 2, 2, 1]);
+    expect(cards.map((one) => one.defaultSpan)).toEqual([2, 2, 1, 1, 2, 2, 2, 1]);
     expect(cards.map((one) => one.dataset?.id)).toEqual([
+      HEADLINES_DATASET,
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
       CAPITAL_FLOW_DATASET, CALENDAR_DATASET, MA_DATASET, undefined,
     ]);
@@ -1211,24 +1214,24 @@ describe('宿主卡片元数据', () => {
       expect(card.description.zh.length).toBeGreaterThan(0);
       expect(card.description.en.length).toBeGreaterThan(0);
     }
-    for (const card of cards.slice(0, 6)) expect(card.target).toEqual({ kind: 'detail' });
+    for (const card of cards.slice(0, 7)) expect(card.target).toEqual({ kind: 'detail' });
     // 第 7 张是静态入口:没有 dataset,整卡与行内入口都切到已注册的一级页。
-    expect(cards[6]).toMatchObject({
+    expect(cards[7]).toMatchObject({
       id: DATA_CENTER_CARD,
       name: { zh: '数据中心', en: 'Data center' },
       description: { zh: '公告、研报与数据入口', en: 'Filings, research and data entry points' },
       defaultSpan: 1,
       target: { kind: 'page', pageId: DATA_CENTER_PAGE_ID },
     });
-    expect(cards[6]?.dataset).toBeUndefined();
+    expect(cards[7]?.dataset).toBeUndefined();
     // 榜单按 f3 排序，不是「人气」；说明必须与取数口径一致。
-    expect(cards[0]?.description.zh).toContain('涨跌幅');
-    expect(cards[0]?.description.zh).not.toContain('人气');
-    expect(cards[3]?.dataset?.params).toEqual({ limit: 20 });
-    expect(cards[3]?.name).toEqual({ zh: '暗盘资金', en: 'Capital flow' });
-    expect(cards[3]?.description).toEqual({ zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' });
+    expect(cards[1]?.description.zh).toContain('涨跌幅');
+    expect(cards[1]?.description.zh).not.toContain('人气');
+    expect(cards[4]?.dataset?.params).toEqual({ limit: 20 });
+    expect(cards[4]?.name).toEqual({ zh: '主力资金', en: 'Main funds' });
+    expect(cards[4]?.description).toEqual({ zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' });
     // 第 5 张卡与首页 seed 的文案/跨度/参数逐字一致。
-    expect(cards[4]).toMatchObject({
+    expect(cards[5]).toMatchObject({
       id: CALENDAR_DATASET,
       name: { zh: '财经日历', en: 'Financial calendar' },
       description: { zh: '重要财经事件与数据发布', en: 'Key events and data releases' },
@@ -1237,7 +1240,7 @@ describe('宿主卡片元数据', () => {
       target: { kind: 'detail' },
     });
     // 第 6 张（并购重组）同样与 seed 一致；没有标的可打开，整卡进自己的详情。
-    expect(cards[5]).toMatchObject({
+    expect(cards[6]).toMatchObject({
       id: MA_DATASET,
       name: { zh: '并购重组', en: 'M&A and restructuring' },
       description: { zh: '并购重组事件与进展', en: 'Merger and restructuring events' },

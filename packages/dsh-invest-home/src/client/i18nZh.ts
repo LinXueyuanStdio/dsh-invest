@@ -91,6 +91,16 @@ export const DICT_ZH = {
   'card.componentMissing': '卡片组件未加载',
   'card.componentMissingHint': '数据源已注册,但这个版本没有卡片组件。',
 
+  'feed.title': '市场信息流',
+  'feed.wire': '7×24 快讯',
+  'feed.loading': '正在读取信息流…',
+  'feed.loadingMore': '正在加载更多…',
+  'feed.end': '已经到底了',
+  'feed.empty': '暂时没有新的快讯',
+  'feed.error': '信息流读取失败',
+  'feed.retry': '重试',
+  'feed.open': '查看原文',
+
   'detail.back': '返回',
 } as const;
 

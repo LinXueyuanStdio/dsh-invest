@@ -260,7 +260,7 @@ describe('DiscoverContainer:布局', () => {
       data.api,
       snapshotOf({
         available: new Set(REGISTERED),
-        disabled: new Set(['eastmoney:hot-stocks', 'viben:today']),
+        disabled: new Set(['eastmoney:hot-stocks', 'eastmoney:today']),
         extraRows: [{ id: 'ghost:card' }],
       }),
       componentsOf(REGISTERED, StateBody),

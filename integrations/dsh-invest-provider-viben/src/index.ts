@@ -322,46 +322,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput, options: ApplyOptions 
     return;
   }
 
-  /*
-   * 首页的「今天炒什么」卡分两半注册:dataset 归核心的 dataset 面,元数据归首页的
-   * 卡片注册表。两个服务各自动态注入 —— 缺一个只少一张卡,不让插件 pending。
-   */
-  try {
-    ctx.inject(['invest'], (injected) => {
-      const invest = investOf(injected.get('invest'));
-      if (invest === undefined) {
-        console.info(`${LOG_PREFIX} invest 未就绪,viben:today 的 dataset 未注册(发现页保留占位)。`);
-        return;
-      }
-      registerEffect(ctx, 'dsh-invest-provider-viben:datasets', () => {
-        const dispose = invest.provideDatasets(
-          createVibenDatasetProviders({ baseUrl }).map((provider) => ({ ...provider, plugin: name })),
-        );
-        return typeof dispose === 'function' ? dispose : () => {};
-      }, warn);
-    });
-  } catch (error) {
-    warn(`invest 接线失败(viben:today 不注册):${describeError(error)}`);
-  }
-
-  try {
-    ctx.inject(['investHomeCards'], (injected) => {
-      const cards = homeCardsOf(injected.get('investHomeCards'));
-      if (cards === undefined) {
-        console.info(`${LOG_PREFIX} investHomeCards 未就绪,viben:today 卡片未注册(发现页保留占位)。`);
-        return;
-      }
-      registerEffect(
-        ctx,
-        'dsh-invest-provider-viben:cards',
-        () => registerEach(vibenCardRegistrations(), (card) => cards.register(card), 'viben:today 卡片', warn),
-        warn,
-      );
-    });
-  } catch (error) {
-    warn(`investHomeCards 接线失败(viben:today 不注册):${describeError(error)}`);
-  }
-
   ctx.inject(['webServer'], (injected) => {
     const webServer = injected.get('webServer') as WebServerLike | undefined;
     if (webServer === undefined || typeof webServer.register !== 'function') {

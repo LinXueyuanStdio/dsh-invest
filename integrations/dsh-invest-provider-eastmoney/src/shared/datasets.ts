@@ -11,6 +11,9 @@
  * @module dsh-invest-provider-eastmoney/shared/datasets
  */
 
+/** 今天炒什么：要闻头条（卡片 id 与 dataset 不同名）。 */
+export const TODAY_CARD = 'eastmoney:today';
+
 /** 热门股票（沪深京 A 股涨幅榜）。 */
 export const HOT_STOCKS_DATASET = 'eastmoney:hot-stocks';
 

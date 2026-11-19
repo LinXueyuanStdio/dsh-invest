@@ -103,6 +103,8 @@ export interface DiscoverSurfaceProps {
   readonly onSaveLayout?: (patch: HomeLayoutPatch) => Promise<HomeLayoutSnapshot>;
   /** 恢复默认(只有默认面收):`POST /reset`。 */
   readonly onResetLayout?: (baseRevision?: number) => Promise<HomeLayoutSnapshot>;
+  /** 默认卡片容器是否在末尾画 7×24 信息流。 */
+  readonly showFeed?: boolean;
 }
 
 /** 发现面外壳的 props(快照由内部 hook 取,详情栈也归外壳,都不从外部注入)。 */
@@ -344,6 +346,7 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
     ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
     data,
     detailIds,
+    showFeed: true,
     openCardDetail,
     openInstrument: props.openInstrument,
     openPage: props.openPage,

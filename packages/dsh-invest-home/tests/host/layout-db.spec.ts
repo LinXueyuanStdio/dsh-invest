@@ -18,7 +18,7 @@ import { createLayoutDb, type LayoutDb } from '../../src/host/layout-db.ts';
 
 const DEFAULT_ROWS: readonly LayoutRow[] = [
   { id: 'eastmoney:hot-stocks', enabled: true, span: 2 },
-  { id: 'viben:today', enabled: false, span: 1 },
+  { id: 'eastmoney:today', enabled: false, span: 1 },
 ];
 
 const OTHER_ROWS: readonly LayoutRow[] = [{ id: 'tencent:global', enabled: true, span: 1 }];

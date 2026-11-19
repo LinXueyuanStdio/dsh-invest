@@ -338,6 +338,44 @@ export const EASTMONEY_CSS = `
   .dsh-invest-eastmoney-sector-leader { display: none; }
 }
 
+
+/* 今天炒什么:要闻头条的导语 + 快读列表 */
+.dsh-invest-eastmoney-today-summary-bar {
+  display: flex; align-items: baseline; gap: 8px; margin: 0 0 2px; padding: 0 0 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 60%, transparent);
+  color: var(--eastmoney-muted); font-size: 10px;
+}
+.dsh-invest-eastmoney-today-count { color: var(--eastmoney-text); font-weight: 500; }
+.dsh-invest-eastmoney-today-latest { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dsh-invest-eastmoney-today-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.dsh-invest-eastmoney-today-row {
+  display: grid; grid-template-columns: 3.6em minmax(0, 1fr); gap: 7px; padding: 5px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 45%, transparent);
+}
+.dsh-invest-eastmoney-today-row:last-child { border-bottom: 0; }
+.dsh-invest-eastmoney-today-row[data-lead='true'] { padding: 3px 0 8px; }
+.dsh-invest-eastmoney-today-time {
+  padding-top: 1px; color: var(--eastmoney-muted); font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.dsh-invest-eastmoney-today-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.dsh-invest-eastmoney-today-title {
+  margin: 0; color: var(--eastmoney-text); font-size: 12px; font-weight: 500; line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-eastmoney-today-row[data-lead='true'] .dsh-invest-eastmoney-today-title { font-size: 13.5px; font-weight: 600; }
+.dsh-invest-eastmoney-today-summary {
+  margin: 0; color: var(--eastmoney-soft); font-size: 11.5px; line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.dsh-invest-eastmoney-today-detail-list { display: flex; flex-direction: column; gap: 8px; }
+.dsh-invest-eastmoney-today-detail-row { display: grid; grid-template-columns: 7.4em minmax(0, 1fr); gap: 8px; }
+.dsh-invest-eastmoney-today-detail-time {
+  color: var(--eastmoney-muted); font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 10px;
+}
+.dsh-invest-eastmoney-today-detail-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.dsh-invest-eastmoney-today-link { align-self: flex-start; color: var(--eastmoney-accent, #2563eb); font-size: 11px; text-decoration: none; }
+
 /* 热门股票:带涨跌条的热度榜 */
 .dsh-invest-eastmoney-stock-summary {
   display: flex;

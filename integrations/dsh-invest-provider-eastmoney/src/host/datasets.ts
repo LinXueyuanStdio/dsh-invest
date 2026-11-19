@@ -38,6 +38,7 @@ import {
   DATA_CENTER_PAGE_ID,
   FLASH_DATASET,
   HEADLINES_DATASET,
+  TODAY_CARD,
   HOT_SECTORS_DATASET,
   HOT_STOCKS_DATASET,
   HOTSPOTS_DATASET,
@@ -1296,7 +1297,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
   const capitalFlow: DatasetProvider = {
     ...baseOf(
       CAPITAL_FLOW_DATASET,
-      { zh: '暗盘资金', en: 'Capital flow' },
+      { zh: '主力资金', en: 'Main funds' },
       { zh: '主力资金净流入榜', en: 'Main-fund net inflow ranking' },
     ),
     params: { limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_CAPITAL_FLOW_LIMIT}` } },
@@ -1432,6 +1433,14 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
 export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
   return [
     {
+      id: TODAY_CARD,
+      name: { zh: '今天炒什么', en: "What's hot today" },
+      description: { zh: '今日要闻与市场热点', en: "Today's headlines and market talking points" },
+      defaultSpan: 2,
+      dataset: { id: HEADLINES_DATASET, params: { limit: DEFAULT_HEADLINES_LIMIT } },
+      target: { kind: 'detail' },
+    },
+    {
       id: HOT_STOCKS_DATASET,
       name: { zh: '热门股票', en: 'Hot stocks' },
       description: { zh: '按涨跌幅排序的 A 股列表（附成交额）', en: 'A-shares ranked by change, with turnover' },
@@ -1457,7 +1466,7 @@ export function eastmoneyCardRegistrations(): readonly HomeCardRegistration[] {
     },
     {
       id: CAPITAL_FLOW_DATASET,
-      name: { zh: '暗盘资金', en: 'Capital flow' },
+      name: { zh: '主力资金', en: 'Main funds' },
       description: { zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' },
       defaultSpan: 2,
       dataset: { id: CAPITAL_FLOW_DATASET, params: { limit: DEFAULT_CAPITAL_FLOW_LIMIT } },

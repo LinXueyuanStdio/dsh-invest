@@ -86,6 +86,15 @@ export const DICT_EN = {
   'today.open': 'Open original',
   'today.stale': 'Showing cached data',
 
+  'trending.hot': 'Hot list',
+  'trending.wire': '7×24 news',
+  'trending.source.ths': 'THS',
+  'trending.source.eastmoney': 'Eastmoney',
+  'trending.loading': 'Loading…',
+  'trending.empty': 'Nothing here yet',
+  'trending.unavailable': 'This source is unavailable',
+  'trending.open': 'Open',
+
   'error.network': 'Network unreachable — check the Viben base URL',
   'error.session-unreadable': 'Could not read the sign-in state',
   'error.login-required': 'Sign-in required',

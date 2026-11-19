@@ -16,13 +16,13 @@ import type { HomeCardSeed } from './cards.ts';
 /** 内置的 10 张期望卡片,顺序即默认布局顺序。 */
 export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
   {
-    id: 'viben:today',
+    id: 'eastmoney:today',
     name: { zh: '今天炒什么', en: "What's hot today" },
-    description: { zh: '社区热议与今日话题', en: "Community buzz and today's talking points" },
+    description: { zh: '今日要闻与市场热点', en: "Today's headlines and market talking points" },
     defaultOrder: 1,
     defaultSpan: 2,
-    dataset: { id: 'viben:today' },
-    provider: 'viben',
+    dataset: { id: 'eastmoney:headlines', params: { limit: 10 } },
+    provider: 'eastmoney',
   },
   {
     id: 'eastmoney:hot-stocks',
@@ -62,7 +62,7 @@ export const HOME_CARD_SEED: readonly HomeCardSeed[] = Object.freeze([
   },
   {
     id: 'eastmoney:capital-flow',
-    name: { zh: '暗盘资金', en: 'Capital flow' },
+    name: { zh: '主力资金', en: 'Main funds' },
     description: { zh: '主力资金流向与净流入', en: 'Main-fund flows and net inflows' },
     defaultOrder: 6,
     defaultSpan: 2,
