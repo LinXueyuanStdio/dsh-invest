@@ -107,7 +107,20 @@ export interface HomeCardView extends HomeCardRegistration {
 export type HomeCardData =
   | { readonly status: 'static' }
   | { readonly status: 'loading' }
-  | { readonly status: 'ready'; readonly value: unknown; readonly asOf: number; readonly stale?: true }
+  | {
+    readonly status: 'ready';
+    readonly value: unknown;
+    readonly asOf: number;
+    /** 这份值不再新鲜(断线/超时/过期)。 */
+    readonly stale?: true;
+    /**
+     * 这份值来自宿主 SQLite 快照,不是本次订阅的推送。
+     *
+     * 与 `stale` 分开:缓存刚写回时 `stale` 可能还没到阈值,但界面仍要说明「这是
+     * 上次看到的」;第一帧推送到达后两个字段一起消失。
+     */
+    readonly cached?: true;
+  }
   | { readonly status: 'empty' }
   | { readonly status: 'error'; readonly code: string; readonly message: string; readonly retry: () => void };
 

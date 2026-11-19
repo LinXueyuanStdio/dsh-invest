@@ -16,15 +16,20 @@
  * 5. **旧数据要自己说出来。** 订阅 `retrying`/`down` 之后画面保留,但同时标
  *    `stale`;没有任何状态帧时,`asOf` 超过 {@link staleAfterMs} 也由本地定时器
  *    翻成 `stale`。别把「断线前最后一帧」冒充成刚取到的行情(spec §8.7/§9.2)。
+ * 6. **先吃快照,再等推送。** 页面重开时订阅要从 300ms 防抖之后才开始,而宿主
+ *    SQLite 里存着上次看到的那一帧;先把它画出来(标 `cached`/`stale`),第一帧
+ *    到了就覆盖。缓存不是第二条读路径:读的只是一次整表快照,取数仍然只有推送。
  *
- * 这里不轮询、不自己缓存、不读 HTTP —— 数据只有推送。
+ * 这里不轮询、不直接向上游取数;唯一的 HTTP 是宿主自己写下的快照缓存。
  *
  * @module dsh-invest-home/client/discover/use-card-data
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
+import { cardCacheKeyOf } from '../../shared/card-cache.ts';
 import type { HomeCardData, HomeCardDatasetRef } from '../../shared/cards.ts';
+import { defaultCardCache, type CardCache } from './cache.ts';
 
 /** 挂载防抖:首屏一屏内的卡不必在同一毫秒一起订阅。 */
 export const SUBSCRIBE_DEBOUNCE_MS = 300;
@@ -85,21 +90,11 @@ export interface UseCardDataOptions {
    * 也就是 {@link STALE_FLOOR_MS} 的旧值阈值。
    */
   readonly minIntervalMs?: number;
-}
-
-/** 把参数折成稳定的字符串:对象键排序、数组保序。 */
-function canonicalValue(value: unknown): string {
-  if (value === null || value === undefined) return 'null';
-  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : 'null';
-  if (typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map((one) => canonicalValue(one)).join(',')}]`;
-  if (typeof value === 'object') {
-    const record = value as Readonly<Record<string, unknown>>;
-    const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort();
-    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalValue(record[key])}`).join(',')}}`;
-  }
-  // 函数/符号不是合法参数;折成 null 只会让两份非法输入撞在一起,不会误判合法参数。
-  return 'null';
+  /**
+   * 卡片快照缓存;缺省用页面级单例。测试可以注入一份内存替身,
+   * 不注入时在 vitest 里也会自动禁用(不碰网络)。
+   */
+  readonly cache?: CardCache;
 }
 
 /**
@@ -108,7 +103,9 @@ function canonicalValue(value: unknown): string {
  * @returns 稳定的键。
  */
 export function canonicalDatasetKey(dataset: HomeCardDatasetRef): string {
-  return `${dataset.id}\u0000${canonicalValue(dataset.params ?? {})}`;
+  // 键的规范化只在 `shared/card-cache` 存一份:宿主 SQLite 主键与浏览器 Map 必须
+  // 逐字相同,各写一份迟早会在「同一个 dataset,参数键序不同」上演成两套缓存。
+  return cardCacheKeyOf(dataset.id, dataset.params ?? {});
 }
 
 /** 把一帧折成 ready/empty。 */
@@ -197,6 +194,7 @@ function observeTarget(targetRef: UseCardDataOptions['targetRef']): boolean {
  */
 export function useCardData(options: UseCardDataOptions): HomeCardData {
   const { data, dataset, active, targetRef, locale, minIntervalMs } = options;
+  const cache = options.cache ?? defaultCardCache;
   const key = dataset === undefined ? '' : canonicalDatasetKey(dataset);
   const staleAfter = staleAfterMs(minIntervalMs);
 
@@ -219,6 +217,37 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
     setState(seedOf(data, dataset)
       ?? (dataset === undefined ? { status: 'static' } : { status: 'loading' }));
   }
+
+  /*
+   * 先吃缓存再等推送。`load()` 是全页共享的一次 GET;命中后只在「还没有任何数据」
+   * (loading / error)时落到 state —— 已经在画的实时帧优先,绝不用更旧的快照覆盖它。
+   *
+   * 缓存命中同时带 `stale` 与 `cached`:前者让现有卡片 body 的「旧值」提示照常工作,
+   * 后者让外框能说清「这是上次看到的」,第一帧推送到达后两者一起消失。
+   */
+  useEffect(() => {
+    const current = dataset;
+    if (current === undefined || cache === undefined) return undefined;
+    let cancelled = false;
+    const apply = (): void => {
+      if (cancelled) return;
+      const hit = cache.read(current.id, current.params ?? {});
+      if (hit === undefined) return;
+      const state = stateRef.current;
+      if (state.status === 'ready' || state.status === 'empty') return;
+      const next: HomeCardData = {
+        status: 'ready',
+        value: hit.data,
+        asOf: hit.asOf,
+        stale: true,
+        cached: true,
+      };
+      stateRef.current = next;
+      setState(next);
+    };
+    void cache.load().then(apply, apply);
+    return () => { cancelled = true; };
+  }, [cache, key]);
 
   // 每个 commit 同步一次 ref。放在所有其它 effect 之前:订阅 effect 与 retry 在
   // 同一次 commit 里读到的都是刚提交的值,而不是尚未生效的下一次渲染。
@@ -323,6 +352,20 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
     };
     const fail = (code: string, message: string): void => {
       clearWatchdog();
+      const current = stateRef.current;
+      /*
+       * 已经有可画的数据(实时帧或缓存)时,订阅失败只把它标旧,不抹掉画面:
+       * 「断线前最后一帧」比「整张卡变成错误」对用户更有用,也和 `onStatus('down')`
+       * 对已有数据的处理保持一致。
+       */
+      if (current.status === 'ready') {
+        if (current.stale !== true) {
+          const next: HomeCardData = { ...current, stale: true };
+          stateRef.current = next;
+          setState(next);
+        }
+        return;
+      }
       const next: HomeCardData = { status: 'error', code, message, retry };
       stateRef.current = next;
       setState(next);
@@ -350,6 +393,18 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
             const next = cardDataOf(frame);
             stateRef.current = next;
             setState(next);
+            /*
+             * 只缓存真正有载荷的帧:null/undefined 是「这次没有数据」,把它写进去会
+             * 让下一次打开先闪一张空卡,再被真正的空态覆盖。
+             */
+            if (next.status === 'ready') {
+              cache?.save({
+                dataset: current.id,
+                params: current.params ?? {},
+                data: next.value,
+                asOf: next.asOf,
+              });
+            }
           },
           (error: unknown) => {
             const detail = asErrorDetail(error);
@@ -386,7 +441,7 @@ export function useCardData(options: UseCardDataOptions): HomeCardData {
       clearWatchdog();
       off?.();
     };
-  }, [data, key, active, visible, docVisible, retry]);
+  }, [data, key, active, visible, docVisible, retry, cache]);
 
   return state;
 }

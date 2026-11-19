@@ -274,6 +274,10 @@ describe('host 入口', () => {
         revision: 0,
         cards: HOME_CARD_SEED.length,
         controlDataset: true,
+        cardCache: {
+          file: join(dir, 'invest', 'home', 'card-cache.sqlite'),
+          exists: false,
+        },
       },
     });
   });

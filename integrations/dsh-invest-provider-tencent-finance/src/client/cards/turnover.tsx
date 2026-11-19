@@ -115,6 +115,14 @@ function TurnoverChart(props: {
       aria-label={t('turnover.chartAria', { count: props.points.length })}
       data-turnover-chart={props.large ? 'detail' : 'card'}
     >
+      {/* 顶部基准线:让柱子的相对高度有参照,不是一排孤立的矩形。 */}
+      <line
+        className="dsh-invest-tencent-chart-baseline"
+        x1={0}
+        x2={width}
+        y1={0.5}
+        y2={0.5}
+      />
       {props.points.map((point, index) => {
         const ratio = max > 0 ? point.amount / max : 0;
         const barHeight = max > 0 ? Math.max(0.8, ratio * (height - 2)) : 0.8;
@@ -127,6 +135,8 @@ function TurnoverChart(props: {
             y={height - barHeight}
             width={barWidth}
             height={barHeight}
+            rx={Math.min(0.6, barWidth / 2)}
+            opacity={0.3 + 0.7 * ((index + 1) / props.points.length)}
             data-turnover-bar={index}
           />
         );

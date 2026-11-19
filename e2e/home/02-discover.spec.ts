@@ -194,6 +194,20 @@ test.describe('US-2 首页发现卡片', () => {
     await expect(today).toContainText(/今天只做了一笔 BTC 的日内/);
     await expect(today).toContainText(/兮尘/);
     /*
+     * 快照缓存真的写进了宿主 SQLite:卡片的帧会被批量 PUT 到
+     * `/dsh-invest-home/cards/cache`,下一轮页面启动用同一张表先出数据。
+     * 这里只断言「这条 dataset 在表里」,不绑定载荷内容。
+     */
+    await expect.poll(async () => {
+      const payload = await page.evaluate(async () => {
+        const response = await fetch('/dsh-invest-home/cards/cache');
+        return { status: response.status, body: await response.json() as unknown };
+      });
+      if (payload.status !== 200) return 0;
+      const entries = (payload.body as { data?: { entries?: { dataset?: string }[] } }).data?.entries ?? [];
+      return entries.some((entry) => entry.dataset === 'viben:today') ? 1 : 0;
+    }, { timeout: 20_000 }).toBe(1);
+    /*
      * 60s 轮询的卡不该在 15s 就被标成「旧」：旧阈值让这张卡在截图里显示
      * "Showing cached data"。mock 的下一帧在 60s 后，所以等过旧的 15s 边界再断言
      * 没有 stale 标记 —— 这 16s 里没有新帧，正好是旧缺陷的窗口。阈值本身（3× 间隔，

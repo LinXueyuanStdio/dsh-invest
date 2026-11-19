@@ -17,6 +17,8 @@ import {
 } from '../../../src/client/discover/use-card-data.ts';
 import { DICT_ZH } from '../../../src/client/i18nZh.ts';
 import { interpolate } from '../../../src/client/i18n.ts';
+import type { CardCache, CachedCardFrame } from '../../../src/client/discover/cache.ts';
+import { cardCacheKeyOf, type CardCacheWrite } from '../../../src/shared/card-cache.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
 interface FakeSubscription {
@@ -95,7 +97,8 @@ function stateBody(data: HomeCardData): ReactElement {
       return createElement('span', null, DICT_ZH['card.empty']);
     case 'ready':
       return createElement('span', null,
-        `ready:${JSON.stringify(data.value)}:${data.asOf}${data.stale === true ? ':stale' : ''}`);
+        `ready:${JSON.stringify(data.value)}:${data.asOf}`
+        + `${data.stale === true ? ':stale' : ''}${data.cached === true ? ':cached' : ''}`);
     case 'error':
       return createElement('div', null,
         createElement('span', null, interpolate(DICT_ZH['card.error'], { message: data.message })),
@@ -108,6 +111,7 @@ interface ProbeProps {
   readonly dataset?: HomeCardDatasetRef;
   readonly active: boolean;
   readonly minIntervalMs?: number;
+  readonly cache?: CardCache;
 }
 
 /** 直接用 hook 的探针。 */
@@ -116,6 +120,7 @@ function Probe(props: ProbeProps): ReactElement {
     data: props.data,
     ...(props.dataset === undefined ? {} : { dataset: props.dataset }),
     ...(props.minIntervalMs === undefined ? {} : { minIntervalMs: props.minIntervalMs }),
+    ...(props.cache === undefined ? {} : { cache: props.cache }),
     active: props.active,
   });
   return createElement('div', { 'data-status': card.status }, stateBody(card));
@@ -129,6 +134,7 @@ function ObservedProbe(props: ProbeProps): ReactElement {
     ...(props.dataset === undefined ? {} : { dataset: props.dataset }),
     active: props.active,
     targetRef: ref,
+    ...(props.cache === undefined ? {} : { cache: props.cache }),
   });
   return createElement('div', { ref, 'data-status': card.status }, stateBody(card));
 }
@@ -523,5 +529,110 @@ describe('useCardData', () => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
     expect(off).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+/** 一份内存缓存替身:load 由 `loadGate` 控制,记录 save。 */
+function makeCache(options: {
+  readonly hits?: ReadonlyMap<string, CachedCardFrame>;
+  readonly loadGate?: Promise<void>;
+} = {}): {
+  readonly cache: CardCache;
+  readonly saves: CardCacheWrite[];
+  readonly load: ReturnType<typeof vi.fn>;
+} {
+  const hits = options.hits ?? new Map();
+  const saves: CardCacheWrite[] = [];
+  const load = vi.fn(async () => { await options.loadGate; });
+  return {
+    load,
+    saves,
+    cache: {
+      load,
+      read: (dataset, params) => hits.get(cardCacheKeyOf(dataset, params)) as CachedCardFrame | undefined,
+      save: (entry) => { saves.push(entry); },
+      flush: async () => {},
+      dispose: () => {},
+    },
+  };
+}
+
+describe('缓存', () => {
+  it('先渲染缓存(带 cached/stale),推送到达后覆盖并写回', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    const hits = new Map<string, CachedCardFrame>([[
+      cardCacheKeyOf('x:y', { limit: 20 }),
+      { data: { n: 0 }, asOf: 1, cachedAt: 2 },
+    ]]);
+    const fake = makeCache({ hits });
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y', params: { limit: 20 } },
+      active: true,
+      cache: fake.cache,
+    }));
+
+    await flush();
+    expect(mounted.text()).toBe('ready:{"n":0}:1:stale:cached');
+    expect(data.subscribe).not.toHaveBeenCalled();
+
+    await advance(300);
+    await flush(() => { data.emit('x:y', { data: { n: 1 }, asOf: 5 }); });
+    expect(mounted.text()).toBe('ready:{"n":1}:5');
+    expect(fake.saves).toEqual([{
+      dataset: 'x:y',
+      params: { limit: 20 },
+      data: { n: 1 },
+      asOf: 5,
+    }]);
+  });
+
+  it('订阅报错不抹掉已经画出来的缓存,只把它标旧', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    const hits = new Map<string, CachedCardFrame>([[
+      cardCacheKeyOf('x:y', {}),
+      { data: { n: 0 }, asOf: 1, cachedAt: 2 },
+    ]]);
+    const fake = makeCache({ hits });
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: true,
+      cache: fake.cache,
+    }));
+    await flush();
+    expect(mounted.query('[data-status="ready"]')).not.toBeNull();
+
+    await advance(300);
+    await flush(() => { data.emitError('x:y', { code: 'rate-limited', message: '限速' }); });
+    expect(mounted.query('[data-status="ready"]')).not.toBeNull();
+    expect(mounted.text()).toBe('ready:{"n":0}:1:stale:cached');
+  });
+
+  it('实时帧先到时不回退到更旧的缓存', async () => {
+    vi.useFakeTimers();
+    const data = makeData();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const hits = new Map<string, CachedCardFrame>([[
+      cardCacheKeyOf('x:y', {}),
+      { data: { n: 0 }, asOf: 1, cachedAt: 2 },
+    ]]);
+    const fake = makeCache({ hits, loadGate: gate });
+    mounted = mount(createElement(Probe, {
+      data: data.api,
+      dataset: { id: 'x:y' },
+      active: true,
+      cache: fake.cache,
+    }));
+
+    await advance(300);
+    await flush(() => { data.emit('x:y', { data: { n: 9 }, asOf: 9 }); });
+    release();
+    await flush();
+    expect(mounted.text()).toBe('ready:{"n":9}:9');
   });
 });

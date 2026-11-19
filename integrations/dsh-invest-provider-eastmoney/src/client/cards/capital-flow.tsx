@@ -98,6 +98,7 @@ function FlowTable(props: {
           className={`dsh-invest-eastmoney-row ${rowClass}`}
           data-card-interactive="true"
           data-capital-flow-ticker={row.ticker}
+          data-rank={index + 1}
           onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
         >
           {detail ? <span className="dsh-invest-eastmoney-rank">{index + 1}</span> : null}
@@ -107,7 +108,7 @@ function FlowTable(props: {
           </span>
           {detail ? <span className="dsh-invest-eastmoney-num">{row.ticker}</span> : null}
           {detail ? <span className="dsh-invest-eastmoney-num">{formatPrice(row.price)}</span> : null}
-          <span className={`dsh-invest-eastmoney-num ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
+          <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
           <span className={`dsh-invest-eastmoney-num ${toneClass(row.mainNet)}`}>
             {formatSignedAmount(row.mainNet, props.locale)}
           </span>

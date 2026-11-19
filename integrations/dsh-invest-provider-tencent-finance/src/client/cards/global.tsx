@@ -191,7 +191,14 @@ function AssetLine(props: {
   const { quote } = props;
   return (
     <div className="dsh-invest-tencent-global-row" data-global-asset={props.id}>
-      <span className="dsh-invest-tencent-global-name">{t(ASSET_LABEL_KEYS[props.id])}</span>
+      <span className="dsh-invest-tencent-global-name">
+        <span
+          className="dsh-invest-tencent-global-tone"
+          data-tone={quote === undefined ? 'missing' : quote.change > 0 ? 'up' : quote.change < 0 ? 'down' : 'flat'}
+          aria-hidden="true"
+        />
+        {t(ASSET_LABEL_KEYS[props.id])}
+      </span>
       {quote === undefined ? (
         <span className="dsh-invest-tencent-global-missing">{t('global.unavailable')}</span>
       ) : (

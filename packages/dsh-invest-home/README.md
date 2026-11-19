@@ -90,7 +90,8 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
 卡片组件只画 **body**：标题、状态点、整卡点击、拖拽把手都在首页的 `CardFrame` 里，
 每张卡的可达性行为只有一份实现。组件收到的是五态数据视图
 （`HomeCardData`：`static` / `loading` / `ready` / `empty` / `error`，`ready` 可能带
-`stale`），**没有** HTTP、没有自己的轮询 —— 数据只从页面的唯一 WS 推送。
+`stale` / `cached`），**没有**自己的轮询 —— 数据只从页面的唯一 WS 推送；`cached`
+只表示「这一帧来自宿主快照缓存」，WS 首帧到达后消失。
 
 可用性由**宿主**算，不由组件猜：没装 provider 是 `no-provider`，声明了 dataset 但
 没有注册是 `dataset-missing`。所以「装了数据源但没装首页卡片组件」与「没装数据源」
@@ -107,6 +108,10 @@ ctx.effect(() => ctx.slots.inject('dsh-invest-home.cards', () => ctx.slots.regis
   无读缓存），不 GET、不轮询；写只有一次 `PUT /dsh-invest-home/layout`，
   `POST /dsh-invest-home/reset` 恢复默认。`GET /dsh-invest-home/layout` 与
   `/health` 只给诊断/curl；
+- 卡片**数据快照**另存 `$DSH_HOME/invest/home/card-cache.sqlite`：客户端收到帧后
+  批量 `PUT /dsh-invest-home/cards/cache`，页面启动时 `GET` 一次整表，先画出上次
+  那一帧（带 `cached`/`stale`），WS 首帧到了就地覆盖。单条 256 KiB、整表 4 MiB、
+  128 条、7 天四个上限；坏库/坏行只降级成「没有缓存」，不影响订阅；
 - **拖拽**走卡片把手（pointer 手势），保存时把可见卡的新顺序摊回完整目录顺序；
   禁用卡没参与拖拽，占住原位置。把手的键盘等价物是「打开自定义弹窗」。
 
