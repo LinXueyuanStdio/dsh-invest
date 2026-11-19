@@ -27,6 +27,8 @@ import {
   type ReactNode,
 } from 'react';
 import type { HomeCardView } from '../../shared/cards.ts';
+import type { HTMLMotionProps } from 'motion/react';
+import { motion } from 'dsh-invest/client';
 
 /**
  * 卡片 body 里这些元素自己处理点击,整卡打开必须让路。
@@ -107,17 +109,18 @@ export function CardFrame(props: CardFrameProps): ReactElement {
   },
   createElement('header', { className: 'dsh-invest-home-card-head' },
     openable
-      ? createElement('button', {
+      ? createElement(motion.button, {
         id: titleId,
         type: 'button',
         className: 'dsh-invest-home-card-title',
         'data-card-interactive': 'true',
+        layoutId: `card-${card.id}-title`,
         onClick: (event: ReactMouseEvent<HTMLButtonElement>) => {
           event.stopPropagation();
           onOpen();
         },
-      }, title)
-      : createElement('h3', { id: titleId, className: 'dsh-invest-home-card-title' }, title),
+      } as unknown as HTMLMotionProps<'button'>, title)
+      : createElement(motion.h3, { id: titleId, className: 'dsh-invest-home-card-title', layoutId: `card-${card.id}-title` }, title),
     createElement('span', {
       className: 'dsh-invest-home-card-dot',
       'data-status': available ? 'available' : 'unavailable',

@@ -11,7 +11,11 @@
       "import": "./lib/index.js",
       "default": "./lib/index.js"
     },
-    "./client": "./lib/client.js",
+    "./client": {
+      "types": "./lib/client/index.d.ts",
+      "import": "./lib/client.js",
+      "default": "./lib/client.js"
+    },
     "./client/service": {
       "types": "./lib/client/service.d.ts",
       "import": "./lib/client.js",
@@ -149,6 +153,7 @@
     "hyparquet-writer": "0.17.0",
     "lucide": "^1.59.0",
     "lucide-react": "^0.468.0",
+    "motion": "^12.43.0",
     "ws": "^8.22.0"
   }
 }

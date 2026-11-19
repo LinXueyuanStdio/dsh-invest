@@ -303,7 +303,7 @@ describe('DiscoverShell + DiscoverContainer:详情集成', () => {
     const title = buttonNamed(mounted, '热门股票');
     expect(title).toBeDefined();
     await flush(() => { title?.click(); });
-    expect(pages.opened).toEqual([{ kind: 'home-card', params: { cardId: CARD_ID }, title: '热门股票' }]);
+    expect(pages.opened).toEqual([{ kind: 'home-card', params: { cardId: CARD_ID }, title: '热门股票', sharedId: `card-${CARD_ID}-title` }]);
   });
 
   it('renders a non-clickable title when a detail target has no detail component', async () => {

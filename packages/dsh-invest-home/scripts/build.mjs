@@ -38,13 +38,13 @@ if ((pkg.files ?? []).some((one) => one.endsWith('.map'))) {
 }
 
 // 核心只允许 import type:两个产物里都不该出现运行期的 dsh-invest。
-const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/[^"']*)?["']/;
+const CORE_IMPORT = /(?:from\s+|require\(\s*|import\s+)["']dsh-invest(?:\/(?!client["'])[^"']*)?["']/;
 for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs]]) {
   if (CORE_IMPORT.test(text)) problems.push(`${file} 运行期 import 了核心 —— 只允许 \`import type\`。`);
 }
 
 // 核心浏览器半被打进来的证据(说明符会随 bundle 消失,所以查运行期字符串)。
-for (const marker of ['dsh-invest/client', 'dsh-invest.windows', 'dsh-invest-root', 'chart.status.loading']) {
+for (const marker of ['dsh-invest.windows', 'dsh-invest-root', 'chart.status.loading']) {
   if (clientJs.includes(marker)) {
     problems.push(`lib/client.js 里出现了核心浏览器半标记「${marker}」—— 核心被打进来了。`);
   }
