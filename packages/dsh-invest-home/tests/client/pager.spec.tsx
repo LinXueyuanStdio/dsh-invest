@@ -4,7 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { decideSwipe, Pager } from '../../src/client/components/pager.tsx';
+import { decideSwipe, Pager, tallerOf } from '../../src/client/components/pager.tsx';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
 
 let mounted: Mounted | undefined;
@@ -89,5 +89,40 @@ describe('Pager', () => {
     expect(track.style.getPropertyValue('--home-pager-drag')).not.toBe('160.0px');
     await flush(() => { viewport.dispatchEvent(pointer('pointerup', { clientX: 260 })); });
     expect(onShift).not.toHaveBeenCalled();
+  });
+
+  it('拖向更高的邻居页时视口取两者的高度,松手回到当前页', async () => {
+    const rect = (height: number): DOMRect => ({
+      height, width: 400, top: 0, left: 0, right: 400, bottom: height, x: 0, y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const proto = HTMLElement.prototype as unknown as { getBoundingClientRect: () => DOMRect };
+    const original = proto.getBoundingClientRect;
+    proto.getBoundingClientRect = function (this: HTMLElement): DOMRect {
+      return rect(Number(this.dataset['height'] ?? '0'));
+    };
+    try {
+      const onShift = vi.fn();
+      mounted = mount(createElement(Pager, { index: 0, count: 2, onShift },
+        createElement('div', { 'data-height': '100' }, 'short'),
+        createElement('div', { 'data-height': '300' }, 'tall')));
+      const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
+      await flush();
+      expect(viewport.style.height).toBe('100px');
+      await flush(() => { viewport.dispatchEvent(pointer('pointerdown', { clientX: 200 })); });
+      await flush(() => { viewport.dispatchEvent(pointer('pointermove', { clientX: 120, clientY: 2 })); });
+      expect(viewport.style.height).toBe('300px');
+      await flush(() => { viewport.dispatchEvent(pointer('pointerup', { clientX: 120, clientY: 2 })); });
+      expect(viewport.style.height).toBe('100px');
+    } finally {
+      proto.getBoundingClientRect = original;
+    }
+  });
+
+  it('tallerOf 忽略量不到的页', () => {
+    expect(tallerOf(120, 340)).toBe(340);
+    expect(tallerOf(120, 0)).toBe(120);
+    expect(tallerOf(Number.NaN, 80)).toBe(80);
+    expect(tallerOf(0, 0)).toBe(0);
   });
 });

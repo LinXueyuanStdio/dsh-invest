@@ -53,12 +53,28 @@ export function decideSwipe(dx: number, width: number, velocity: number): SwipeD
   return 0;
 }
 
+/**
+ * 两页里更高的那个高度。
+ *
+ * 量不到的页(0、NaN)不参与;全都量不到时返回 0,调用方据此不动高度。
+ * @param a - 当前页高度。
+ * @param b - 邻居页高度。
+ * @returns 两者较大者。
+ */
+export function tallerOf(a: number, b: number): number {
+  const one = Number.isFinite(a) && a > 0 ? a : 0;
+  const two = Number.isFinite(b) && b > 0 ? b : 0;
+  return Math.max(one, two);
+}
+
 /** 一次按下到松手之间的记录。 */
 interface Gesture {
   pointerId: number;
   x: number;
   y: number;
   axis: 'none' | 'x' | 'y';
+  /** 已经按哪个方向量过高度。只在方向翻转时重量,不逐帧读布局。 */
+  heightFor: -1 | 0 | 1;
   lastX: number;
   lastAt: number;
   velocity: number;
@@ -91,6 +107,12 @@ export function Pager(props: PagerProps): ReactElement {
     trackRef.current?.style.setProperty('--home-pager-drag', px === 0 ? '0px' : `${px.toFixed(1)}px`);
   };
 
+  /** 第 index 页的高度(量不到就是 0)。 */
+  const heightAt = useCallback((index: number): number => {
+    const child = trackRef.current?.children[index] as HTMLElement | undefined;
+    return child?.getBoundingClientRect().height ?? 0;
+  }, []);
+
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     if (gesture.current !== null) return;
@@ -99,6 +121,7 @@ export function Pager(props: PagerProps): ReactElement {
       x: event.clientX,
       y: event.clientY,
       axis: 'none',
+      heightFor: 0,
       lastX: event.clientX,
       lastAt: Date.now(),
       velocity: 0,
@@ -123,6 +146,17 @@ export function Pager(props: PagerProps): ReactElement {
       }
     }
     if (current.axis !== 'x') return;
+    /*
+     * 拖向邻居时视口临时取两者较高者:否则邻居比当前页高的时候,手指拖出来的
+     * 那半页会被视口裁掉。松手/取消后 reset 回当前页高度。
+     */
+    const direction: -1 | 1 = dx < 0 ? 1 : -1;
+    if (current.heightFor !== direction) {
+      current.heightFor = direction;
+      const height = tallerOf(heightAt(props.index), heightAt(props.index + direction));
+      const viewport = viewportRef.current;
+      if (viewport !== null && height > 0) viewport.style.height = `${height}px`;
+    }
     const now = Date.now();
     const elapsed = now - current.lastAt;
     if (elapsed > 0) current.velocity = (event.clientX - current.lastX) / elapsed;
@@ -157,11 +191,9 @@ export function Pager(props: PagerProps): ReactElement {
     const track = trackRef.current;
     const viewport = viewportRef.current;
     if (track === null || viewport === null) return;
-    const child = track.children[props.index] as HTMLElement | undefined;
-    if (child === undefined) return;
-    const height = child.getBoundingClientRect().height;
+    const height = heightAt(props.index);
     if (height > 0) viewport.style.height = `${height}px`;
-  }, [props.index]);
+  }, [heightAt, props.index]);
 
   useLayoutEffect(() => {
     measure();
@@ -177,6 +209,7 @@ export function Pager(props: PagerProps): ReactElement {
     setDrag(0);
     if (gesture.current !== null) gesture.current = null;
     setDragging(false);
+    measure();
   };
 
   const trackStyle = {
