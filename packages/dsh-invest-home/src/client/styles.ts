@@ -269,6 +269,11 @@ export const HOME_CSS = `
   cursor: grabbing;
 }
 
+/* 跨多页跳转:中间页可能没挂载,滑过去是空白,直接落位。 */
+.dsh-invest-home-pager[data-instant='true'] {
+  transition: none;
+}
+
 .dsh-invest-home-panel {
   /*
    * 必须 border-box:flex-basis 的 100% 是对内容盒算的,加了 28px 内边距后
