@@ -8,10 +8,10 @@ import { test } from '@playwright/test';
 import { runProviderStory, type ProviderStory } from './helpers.ts';
 
 const story: ProviderStory = {
-  id: 'eastmoney.sh',
+  id: 'eastmoney.sh.etf',
   name: '东方财富 ETF',
   query: '510050',
-  acceptBarsFrom: ['eastmoney.sh', 'sse', 'szse'],
+  acceptBarsFrom: ['eastmoney.sh.etf', 'sse', 'szse'],
   ticker: '510050',
 };
 

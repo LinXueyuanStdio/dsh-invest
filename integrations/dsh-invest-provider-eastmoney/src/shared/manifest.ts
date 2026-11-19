@@ -66,15 +66,15 @@ export function eastmoneyManifests(): readonly VenueManifest[] {
     display: venue.display,
     description: venue.description,
     assetClass: venue.marketType === 'etf' ? 'etf' : 'equity',
-    marketType: 'stock',
+    ...(venue.marketType === 'stock' ? { marketType: 'stock' } : {}),
     order: 20 + index,
     markets: eastmoneyMarkets(venue.id),
     facets: {
-      catalog: eastmoneyCatalogFacet(venue.id),
+      ...(venue.marketType === 'etf' ? { catalog: eastmoneyCatalogFacet(venue.id) } : {}),
       history: eastmoneyHistoryFacet(venue.id),
       // 同一份 detail 注册三次会让合并式 profile 把上游读三遍；只挂一份。
       ...(venue.id === 'eastmoney.sh.stock' ? { detail: eastmoneyDetailFacet() } : {}),
-      lake: eastmoneyLakeFacet(venue.id),
+      ...(venue.marketType === 'etf' ? { lake: eastmoneyLakeFacet(venue.id) } : {}),
     },
   }));
 }

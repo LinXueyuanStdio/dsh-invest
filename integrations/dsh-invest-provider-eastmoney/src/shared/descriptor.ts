@@ -94,6 +94,7 @@ export function venueDeclOf(id: string): EastmoneyVenueDecl | undefined {
 export function venueOfCode(code: string): EastmoneyVenueId | undefined {
   const text = code.trim().toLowerCase();
   const bare = /^(?:sh|sz)?(\d{6})$/.exec(text)?.[1] ?? text;
+  if (/^92/.test(bare)) return 'eastmoney.bj.stock';
   if (/^5/.test(bare)) return 'eastmoney.sh.etf';
   if (/^(15|16|18)/.test(bare)) return 'eastmoney.sz.etf';
   if (/^(6|9|11|12)/.test(bare)) return 'eastmoney.sh.stock';
