@@ -43,6 +43,34 @@ export const VENUES: readonly EastmoneyVenueDecl[] = [
   },
 ];
 
+/**
+ * 代码 → venue（卡片/搜索打开详情时拼 instrument id）。
+ *
+ * `4`/`8` 段归北交所；其余沪/深段与 host 的 `eastmoneySymbolOf` 白名单一致。
+ * @param code - 裸 6 位代码（或带 sh/sz 前缀）。
+ * @returns venue；不认识时为 undefined。
+ */
+export function venueOfCode(code: string): EastmoneyVenueId | undefined {
+  const text = code.trim().toLowerCase();
+  const bare = /^(?:sh|sz)?(\d{6})$/.exec(text)?.[1] ?? text;
+  if (/^(5|6|9|11|12)/.test(bare)) return 'eastmoney.sh';
+  if (/^(4|8)/.test(bare)) return 'eastmoney.bj';
+  if (/^(0|2|3|13|15|16|18)/.test(bare)) return 'eastmoney.sz';
+  return undefined;
+}
+
+/**
+ * 卡片行的 ticker → 新 instrument id（`<venue>:<code>`）。
+ * @param ticker - 上游行的 ticker。
+ * @returns instrument id；venue 认不出时退回 `eastmoney:<ticker>`（由核心判 not-covered）。
+ */
+export function instrumentIdOf(ticker: string): string {
+  const text = ticker.trim().toLowerCase();
+  const bare = /^(?:sh|sz)?(\d{6})$/.exec(text)?.[1] ?? text;
+  const venue = venueOfCode(bare);
+  return venue === undefined ? `${SOURCE_ID}:${text}` : `${venue}:${bare}`;
+}
+
 /** 注册表 / venue id。不能带连字符:Vela 的 provider 段只认 `[A-Za-z0-9_.]`。 */
 export const SOURCE_ID = 'eastmoney';
 

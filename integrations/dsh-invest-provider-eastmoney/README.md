@@ -29,8 +29,24 @@
 - `depth`（ETF）：东财行情快照的五档 + 最新价/昨收/开高低/成交量额/换手率/
   涨跌停；`volume` 统一成**份**（上游手 ×100），`timezone` 固定 `Asia/Shanghai`；
 - 可选段（净值/行情）各自失败只进 `warnings`，不拖垮整块简况；F10 各段同样独立降级；
-- 标的范围：沪深 A 股（0/3/6 开头）与场内 ETF（5/15/16/18 开头）；B 股、北交所、
+- 标的范围：与三个 market venue 一致 —— 沪市 `eastmoney.sh`（5/6/9/11/12）、
+  深市 `eastmoney.sz`（0/2/3/4/8/13/15/16/18）、北交所 `eastmoney.bj`（4/8）；
   港股、美股、加密不提供，面板会显示空态。
+
+## 标的 id 与迁移（破坏性）
+
+一个市场一个 venue（对齐 ccxt 的 `ccxt.<exchange>:<symbol>`），instrument id 是
+`<venue>:<code>`：
+
+| 旧 id | 新 id | 备注 |
+|---|---|---|
+| `eastmoney:600519` | `eastmoney.sh:600519` | 沪市股票 |
+| `eastmoney:510050` | `eastmoney.sh:510050` | 沪市 ETF |
+| `eastmoney:301348` | `eastmoney.sz:301348` | 深市股票 |
+| `eastmoney:159915` | `eastmoney.sz:159915` | 深市 ETF |
+| `eastmoney:830799` | `eastmoney.bj:830799` | 北交所 |
+
+旧 `eastmoney:<code>` 不再解析；lake 也按新 venue 落盘，旧本地缓存不会被混读。
 
 ETF 数据来源（均为东财公开 JSON）：
 

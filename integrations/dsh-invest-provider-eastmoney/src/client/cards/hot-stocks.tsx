@@ -13,7 +13,7 @@
 
 import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
-import { SOURCE_ID } from '../../shared/descriptor.ts';
+import { SOURCE_ID, instrumentIdOf } from '../../shared/descriptor.ts';
 import {
   CardBody,
   DASH,
@@ -92,7 +92,7 @@ function StocksTable(props: {
           className={`dsh-invest-eastmoney-row ${detail ? 'dsh-invest-eastmoney-row-stocks-detail' : 'dsh-invest-eastmoney-row-stocks'}`}
           data-card-interactive="true"
           data-stock-ticker={row.ticker}
-          onClick={() => { props.openInstrument(`${SOURCE_ID}:${row.ticker}`, undefined); }}
+          onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
         >
           <span className="dsh-invest-eastmoney-rank">{index + 1}</span>
           <span className="dsh-invest-eastmoney-name" title={row.name}>
