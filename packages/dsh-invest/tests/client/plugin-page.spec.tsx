@@ -28,6 +28,7 @@ import {
   PROVIDER_CATALOG,
   WORKBENCH_COMPONENTS,
 } from '../../src/client/provider-catalog.ts';
+import type { RowToggleSeat } from '../../src/client/row-toggle.ts';
 import { createLocaleSource, type LocaleSource } from '../../src/client/locale-source.ts';
 import { createInvestSettings, type InvestSettingsStore } from '../../src/client/settings.ts';
 import { DICT_EN, interpolate } from '../../src/client/i18n.ts';
@@ -393,17 +394,51 @@ describe('workbench 总览', () => {
     });
   });
 
-  test('分组行的管理按钮与头部的打开投资都走座位', async () => {
+  test('每个分组列出源行：状态、齿轮与开关', async () => {
     const seat = seatOf();
-    const bindings = bindingsOf({ open: seat });
+    const calls: Array<[string, boolean]> = [];
+    const toggles: RowToggleSeat = {
+      subscribe: () => () => { /* 本用例不改可用性 */ },
+      getSnapshot: () => true,
+      set: async (pkg, enabled) => { calls.push([pkg, enabled]); return { application: 'applied' }; },
+    };
+    const bindings = bindingsOf({
+      open: seat,
+      rowToggles: toggles,
+      providerConfigs: apiOf([viewOf('mine', 'dsh-invest-provider-fmp')]),
+      providerStatus: statusOf({
+        revision: 1,
+        providers: [
+          entryOf('dsh-invest-provider-fmp', { configured: false, configs: ['fmp'] }),
+          entryOf('dsh-invest-provider-sse', { configured: true, configs: [] }),
+        ],
+        errors: [],
+      }),
+    });
     await withView(createElement(PluginSummary, { view: 'page', bindings }), async (view) => {
       await flush(async () => { await Promise.resolve(); });
-      const open = view.queryAll('button').find((one) => one.textContent === copy('pluginPage.openInvest'));
-      expect(open).toBeDefined();
-      const manage = view.query('[aria-label="' + copy('pluginPage.manageGroup', { group: copy('pluginGroup.aShare') }) + '"]');
-      expect(manage).not.toBeNull();
-      (manage as HTMLButtonElement).click();
-      expect(seat.openCalls).toBe(1);
+      // 16 个源都画成行。
+      expect(view.queryAll('[data-source]')).toHaveLength(16);
+      expect(view.text()).toContain('FMP US equities');
+      expect(view.text()).toContain(copy('pluginPage.stateNeedsConfig'));
+      expect(view.text()).toContain(copy('pluginPage.stateRunning'));
+      // 开关按行状态勾选；点一下写 false。
+      const sw = view.query('[role="switch"][aria-label="FMP US equities"]') as HTMLElement | null;
+      expect(sw).not.toBeNull();
+      expect(sw?.getAttribute('aria-checked')).toBe('true');
+      await flush(() => { sw?.click(); });
+      expect(calls).toEqual([['dsh-invest-provider-fmp', false]]);
+      // 只有可配置的源有齿轮；点开是弹窗，不是空页。
+      const gear = view.query('[aria-label="' + copy('pluginPage.configureSource', { source: 'FMP US equities' }) + '"]') as HTMLButtonElement | null;
+      expect(gear).not.toBeNull();
+      expect(view.query('[aria-label="' + copy('pluginPage.configureSource', { source: 'SSE ETFs' }) + '"]')).toBeNull();
+      // 齿轮打开宿主 Modal：状态/覆盖 + 同一份配置编辑器。
+      await flush(() => { gear?.click(); });
+      await flush(async () => { await Promise.resolve(); });
+      const dialog = document.querySelector('[role="dialog"]');
+      expect(dialog).not.toBeNull();
+      expect(dialog?.textContent).toContain('API Key');
+      expect(dialog?.textContent).toContain(copy('providerPage.coverage'));
     });
   });
 
