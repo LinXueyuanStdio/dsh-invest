@@ -2,8 +2,8 @@
  * 页面栈的整页层（D-18 的 A2）。
  *
  * 栈非空且当前席位活跃时，它以 `position:absolute; inset:0` 盖住整个
- * workbench（`ShellBody` 的根），nav 让位；header 由 host 统一画（back +
- * 标题 + 可选 actions），插件只画 body。焦点/滚动/Esc 也归这里。
+ * workbench（`ShellBody` 的根），nav 让位。宿主**不**画默认 header：页面自己画
+ * （可复用 `PageHeader`）。焦点/滚动/Esc 归这里。
  *
  * 不用 `fixed`：工作台有 `container-type`（AGENTS「样式」），fixed 的包含块
  * 会被改成容器，页面会被裁成面板。共享元素的 `layoutId` 在 Task 5 接。
