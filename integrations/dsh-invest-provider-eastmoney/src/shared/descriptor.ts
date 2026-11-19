@@ -9,58 +9,101 @@
 
 import type { LocalizedText } from 'dsh-invest';
 
-/** 每个市场一个 venue（对齐 ccxt 的 `ccxt.<exchange>`）。 */
-export type EastmoneyVenueId = 'eastmoney.sh' | 'eastmoney.sz' | 'eastmoney.bj';
+/** 交易所 × 品种 = 一个市场；id 形如 `eastmoney.sh.etf`（对齐 ccxt 的 `ccxt.<exchange>`）。 */
+export type EastmoneyVenueId =
+  | 'eastmoney.sh.etf'
+  | 'eastmoney.sh.stock'
+  | 'eastmoney.sz.etf'
+  | 'eastmoney.sz.stock'
+  | 'eastmoney.bj.stock';
 
-/** 一个 venue 的声明。 */
+/** 一个 venue 的声明：交易所 + 品种 + secid 市场号。 */
 export interface EastmoneyVenueDecl {
   readonly id: EastmoneyVenueId;
+  /** 交易所。 */
+  readonly exchange: 'sh' | 'sz' | 'bj';
   /** 东财的 secid 市场号：1 = 沪市，0 = 深市（北交所也走 0）。 */
   readonly market: 0 | 1;
+  /** 品种：场内基金或股票。 */
+  readonly marketType: 'etf' | 'stock';
   readonly display: LocalizedText;
   readonly description: LocalizedText;
 }
 
-/** 三个市场各一个 venue；顺序即注册顺序。 */
+/** 五个市场各一个 venue；顺序即注册顺序。 */
 export const VENUES: readonly EastmoneyVenueDecl[] = [
   {
-    id: 'eastmoney.sh',
+    id: 'eastmoney.sh.etf',
+    exchange: 'sh',
     market: 1,
-    display: { zh: '东方财富·沪市', en: 'Eastmoney · Shanghai' },
-    description: { zh: '沪市 ETF / 股票 / 债券的目录与前复权 K 线', en: 'Shanghai ETFs, stocks and bonds: catalog and forward-adjusted K-lines' },
+    marketType: 'etf',
+    display: { zh: '东方财富·沪市 ETF', en: 'Eastmoney · Shanghai ETFs' },
+    description: { zh: '沪市场内基金的目录与前复权 K 线', en: 'Shanghai listed funds: catalog and forward-adjusted K-lines' },
   },
   {
-    id: 'eastmoney.sz',
-    market: 0,
-    display: { zh: '东方财富·深市', en: 'Eastmoney · Shenzhen' },
-    description: { zh: '深市 ETF / 股票 / 债券的目录与前复权 K 线', en: 'Shenzhen ETFs, stocks and bonds: catalog and forward-adjusted K-lines' },
+    id: 'eastmoney.sh.stock',
+    exchange: 'sh',
+    market: 1,
+    marketType: 'stock',
+    display: { zh: '东方财富·沪市股票', en: 'Eastmoney · Shanghai stocks' },
+    description: { zh: '沪市股票与债券的目录与前复权 K 线', en: 'Shanghai stocks and bonds: catalog and forward-adjusted K-lines' },
   },
   {
-    id: 'eastmoney.bj',
+    id: 'eastmoney.sz.etf',
+    exchange: 'sz',
     market: 0,
+    marketType: 'etf',
+    display: { zh: '东方财富·深市 ETF', en: 'Eastmoney · Shenzhen ETFs' },
+    description: { zh: '深市场内基金的目录与前复权 K 线', en: 'Shenzhen listed funds: catalog and forward-adjusted K-lines' },
+  },
+  {
+    id: 'eastmoney.sz.stock',
+    exchange: 'sz',
+    market: 0,
+    marketType: 'stock',
+    display: { zh: '东方财富·深市股票', en: 'Eastmoney · Shenzhen stocks' },
+    description: { zh: '深市股票与债券的目录与前复权 K 线', en: 'Shenzhen stocks and bonds: catalog and forward-adjusted K-lines' },
+  },
+  {
+    id: 'eastmoney.bj.stock',
+    exchange: 'bj',
+    market: 0,
+    marketType: 'stock',
     display: { zh: '东方财富·北交所', en: 'Eastmoney · Beijing' },
     description: { zh: '北交所股票的目录与前复权 K 线', en: 'Beijing Stock Exchange stocks: catalog and forward-adjusted K-lines' },
   },
 ];
 
 /**
+ * venue id → 声明。
+ * @param id - venue id（或旧的 `eastmoney.<exchange>`）。
+ * @returns 声明；不认识时为 undefined。
+ */
+export function venueDeclOf(id: string): EastmoneyVenueDecl | undefined {
+  return VENUES.find((venue) => venue.id === id);
+}
+
+/**
  * 代码 → venue（卡片/搜索打开详情时拼 instrument id）。
  *
- * `4`/`8` 段归北交所；其余沪/深段与 host 的 `eastmoneySymbolOf` 白名单一致。
+ * `5/15/16/18` 是先于市场判断的基金段：沪市 `5` 归 `.sh.etf`，深市 `15/16/18`
+ * 归 `.sz.etf`；`4/8` 归北交所股票；其余沪/深段归股票。
  * @param code - 裸 6 位代码（或带 sh/sz 前缀）。
  * @returns venue；不认识时为 undefined。
  */
 export function venueOfCode(code: string): EastmoneyVenueId | undefined {
   const text = code.trim().toLowerCase();
   const bare = /^(?:sh|sz)?(\d{6})$/.exec(text)?.[1] ?? text;
-  if (/^(5|6|9|11|12)/.test(bare)) return 'eastmoney.sh';
-  if (/^(4|8)/.test(bare)) return 'eastmoney.bj';
-  if (/^(0|2|3|13|15|16|18)/.test(bare)) return 'eastmoney.sz';
+  if (/^5/.test(bare)) return 'eastmoney.sh.etf';
+  if (/^(15|16|18)/.test(bare)) return 'eastmoney.sz.etf';
+  if (/^(6|9|11|12)/.test(bare)) return 'eastmoney.sh.stock';
+  if (/^(4|8)/.test(bare)) return 'eastmoney.bj.stock';
+  if (/^(0|2|3|13)/.test(bare)) return 'eastmoney.sz.stock';
   return undefined;
 }
 
 /**
- * 卡片行的 ticker → 新 instrument id（`<venue>:<code>`）。
+ * 卡片行的 ticker → instrument id（`<venue>:<code>`）。
  * @param ticker - 上游行的 ticker。
  * @returns instrument id；venue 认不出时退回 `eastmoney:<ticker>`（由核心判 not-covered）。
  */
