@@ -47,6 +47,15 @@ describe('样式表', () => {
     expect(HOME_CSS).not.toMatch(/\.dsh-invest-home-pager\s*\{[^}]*overflow-x:\s*auto/);
   });
 
+  it('短页也铺满:根节点是纵向 flex,翻页器吃掉剩余高度', () => {
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-root\s*\{[^}]*display:\s*flex/);
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-root\s*\{[^}]*flex-direction:\s*column/);
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-pager-viewport\s*\{[^}]*flex:\s*1 0 auto/);
+    // 头与 tab 条不能被压扁。
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-hero\s*\{[^}]*flex:\s*none/);
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-stick\s*\{[^}]*flex:\s*none/);
+  });
+
   it('减少动效时没有位移过渡;视口也声明 pan-y', () => {
     const at = HOME_CSS.indexOf('@media (prefers-reduced-motion: reduce)');
     const reduced = HOME_CSS.slice(at);

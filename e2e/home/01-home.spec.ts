@@ -83,12 +83,30 @@ test.describe('US-1 首页', () => {
     await expect(activePanel.locator('.dsh-invest-viben-card')).toHaveCount(6, { timeout: 20_000 });
     await page.waitForTimeout(350);
 
-    // ── 触控板横滑:deltaX 累积越过阈值就翻到下一 tab ─────────────────
+    // ── 触控板横滑:一次手势只翻一页(惯性尾巴不许再翻) ────────────────
     await pager.hover();
     await page.mouse.wheel(120, 0);
     await expect(tabs.nth(3)).toHaveAttribute('aria-selected', 'true');
     await page.waitForTimeout(350);
     await page.screenshot({ path: testInfo.outputPath('home-wheel.png') });
+
+    // ── 短页也铺满:热榜只有几行,翻页器的底边仍应贴着滚动容器底边 ──────
+    await root.evaluate((element) => { element.scrollTop = 0; });
+    const gap = await pager.evaluate((element) => {
+      const scroller = element.closest('.dsh-invest-home-root');
+      if (scroller === null) return Number.POSITIVE_INFINITY;
+      return scroller.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom;
+    });
+    expect(gap).toBeLessThanOrEqual(1);
+
+    // ── 内容下方的空白区也要能横滑(视口铺满才有接收者) ────────────────
+    await page.waitForTimeout(400); // 离开上一次手势,否则算同一次
+    const shortBox = await pager.boundingBox();
+    expect(shortBox).not.toBeNull();
+    await page.mouse.move(shortBox!.x + shortBox!.width / 2, shortBox!.y + shortBox!.height - 30);
+    await page.mouse.wheel(-120, 0);
+    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await page.waitForTimeout(350);
 
     // ── 缓存:切回发现,卡片立刻还在(页被卸载过就得重新等 10 张) ──────
     await tabs.nth(1).click();

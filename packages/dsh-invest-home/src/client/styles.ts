@@ -38,6 +38,13 @@ export const HOME_CSS = `
 }
 
 .dsh-invest-home-root {
+  /*
+   * 纵向 flex:短页(只有一条列表)时,翻页器要吃掉头与 tab 条之外的剩余高度,
+   * 否则内容下方的空白落在视口之外,横滑/滚轮在那里没有接收者 —— 看起来就是
+   * 「只有卡片那点区域能操作」。
+   */
+  display: flex;
+  flex-direction: column;
   position: relative;
   height: 100%;
   min-height: 0;
@@ -54,6 +61,7 @@ export const HOME_CSS = `
 
 .dsh-invest-home-hero {
   box-sizing: border-box;
+  flex: none;
   position: relative;
   overflow: hidden;
   padding: 12px 14px;
@@ -158,6 +166,7 @@ export const HOME_CSS = `
 }
 
 .dsh-invest-home-stick {
+  flex: none;
   position: sticky;
   top: 0;
   z-index: 2;
@@ -238,6 +247,8 @@ export const HOME_CSS = `
 }
 
 .dsh-invest-home-pager-viewport {
+  /* 与根节点的 flex 配套:基准高度仍是当前页的实测高度,剩余空间由它吃掉。 */
+  flex: 1 0 auto;
   position: relative;
   /* track 没铺满视口(短页)时,下面那条缝也要按 pan-y 判定,不然浏览器会双轴抢。 */
   touch-action: pan-y;
