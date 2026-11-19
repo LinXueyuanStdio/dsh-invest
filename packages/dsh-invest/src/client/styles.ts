@@ -228,11 +228,8 @@ const CSS = `
   min-height: 0;
 }
 
-.dsh-invest-page-shell[hidden] {
-  display: none;
-}
-
 .dsh-invest-page-stack {
+  container-type: inline-size;
   position: absolute;
   inset: 0;
   z-index: 20;

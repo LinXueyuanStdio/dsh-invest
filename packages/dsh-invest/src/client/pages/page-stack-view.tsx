@@ -65,7 +65,9 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      previousFocus.current?.focus();
+      // 下一帧再还焦点：父层刚在本帧清掉 inert，立刻 focus 会被拒。
+      const previous = previousFocus.current;
+      requestAnimationFrame(() => { previous?.focus(); });
     };
   }, [open, pages]);
 
