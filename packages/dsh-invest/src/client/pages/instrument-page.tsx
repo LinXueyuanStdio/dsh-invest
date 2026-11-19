@@ -24,14 +24,15 @@ export interface InstrumentPageParams {
  * @returns 页面组件（`pages.register({ kind: 'instrument', component })`）。
  */
 export function createInstrumentPage(detail: InstrumentDetailFace): (props: PageRenderProps<InstrumentPageParams>) => ReactNode {
-  return function InstrumentPage({ params }: PageRenderProps<InstrumentPageParams>): ReactNode {
+  return function InstrumentPage({ params, back }: PageRenderProps<InstrumentPageParams>): ReactNode {
     const [instance, setInstance] = useState<InstrumentDetailInstance | undefined>(undefined);
     useEffect(() => {
       const created = detail.create({
         target: { instrumentId: params.instrumentId },
         variant: 'page',
-        // 整页仍保留 dialog 语义（role/testid/Esc 关页），只是外壳从全屏浮层换成 tab 内页面栈。
-        modal: true,
+        // 非模态：页面栈本身就是外壳，再套一层模态层会把它缩成居中的浮层。
+        // 视图 header 的返回接页面栈的 back；不接的话那颗箭头只是「上一个标的」。
+        onBack: back,
         ...(params.template === undefined ? {} : { template: params.template }),
       });
       setInstance(created);

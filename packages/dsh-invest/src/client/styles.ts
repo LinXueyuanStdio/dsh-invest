@@ -298,6 +298,11 @@ const CSS = `
   min-height: 0;
 }
 
+.dsh-invest-instrument-page > * {
+  flex: 1;
+  min-height: 0;
+}
+
 .dsh-invest-page-stack-body {
   display: flex;
   flex: 1;

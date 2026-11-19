@@ -1,14 +1,14 @@
 /**
- * 场内 ETF 代码归一化。
+ * 东财代码归一化。
  *
  * 东财的行情标识是 `secid = <market>.<code>`,其中 `1` = 沪市、`0` = 深市。
  * 用户更常写裸 6 位(`510050`)或带前缀(`sh510050`),所以这里只做一件事:
  * 把三种写法折成 `{ market, code }`。
  *
- * 只认**场内基金代码段**,不猜股票:`5` 开头是沪市基金,`15/16/18` 开头是深市
- * 基金。把 `600519` 也收进来的话,这个「ETF 源」会静默变成第二个 A 股源,
- * 而它的目录里并没有那只票 —— 手写代码能出图、列表里搜不到,是最难排查的一种
- * 不一致。
+ * 覆盖**常见 A 股/场内基金/债券代码段**:沪市 `5`(基金)/`6`(股票)/`9`(B 股)/
+ * `11`、`12`(债券);深市 `0`、`2`、`3`、`4`、`8`、`13`、`15`、`16`、`18`。
+ * 目录仍只列 ETF —— 手写股票代码能取到 K 线,但列表里搜不到,这是刻意的
+ * 覆盖面差:详情页/分享链接能用,发现面不被股票淹没。
  *
  * @module dsh-invest-provider-eastmoney/host/symbol
  */
@@ -36,8 +36,12 @@ const BARE = /^\d{6}$/;
  * @returns 市场号,或 undefined。
  */
 function marketOf(code: string): EastmoneyMarket | undefined {
-  if (code.startsWith('5')) return 1;
-  if (code.startsWith('15') || code.startsWith('16') || code.startsWith('18')) return 0;
+  // 沪市:基金 5、股票 6、B 股 9、债券 11/12。
+  if (code.startsWith('5') || code.startsWith('6') || code.startsWith('9')) return 1;
+  if (code.startsWith('11') || code.startsWith('12')) return 1;
+  // 深市/北交所:0、2、3、4、8 与 13/15/16/18 段。
+  if (code.startsWith('0') || code.startsWith('2') || code.startsWith('3') || code.startsWith('4') || code.startsWith('8')) return 0;
+  if (code.startsWith('13') || code.startsWith('15') || code.startsWith('16') || code.startsWith('18')) return 0;
   return undefined;
 }
 
