@@ -446,31 +446,88 @@ describe('浏览器登录', () => {
 });
 
 describe('预热', () => {
-  it('warm 的页在空闲时预取一次', async () => {
+  /** 一个只会被攒住、不会自己跑的空闲调度。 */
+  function deferredIdle(): { idle: (fn: () => void) => () => void; run(): void; pending(): boolean } {
+    let queued: (() => void) | undefined;
+    return {
+      idle(fn) {
+        queued = fn;
+        return () => { queued = undefined; };
+      },
+      run() { queued?.(); },
+      pending: () => queued !== undefined,
+    };
+  }
+
+  it('warm 只把取数排进空闲,不立即请求;跑一次后正好一次', async () => {
     const feed = vi.fn(async () => feedPage([]));
+    const scheduler = deferredIdle();
     const Panel = makeFeedPanel({
       api: fakeApi({ feed }),
       kind: 'latest',
       localeSource: createLocaleSource(),
-      idle: (fn) => { fn(); return () => undefined; },
+      idle: scheduler.idle,
     });
     const view = mount(createElement(Panel, { active: false, warm: true, search: '', locale: 'en' }));
+    await settle();
+    expect(scheduler.pending()).toBe(true);
+    expect(feed).not.toHaveBeenCalled();
+    await flush(() => { scheduler.run(); });
     await settle();
     expect(feed).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 
-  it('没有 warm 就不预取', async () => {
+  it('没有 warm 就不排队', async () => {
     const feed = vi.fn(async () => feedPage([]));
+    const scheduler = deferredIdle();
     const Panel = makeFeedPanel({
       api: fakeApi({ feed }),
       kind: 'latest',
       localeSource: createLocaleSource(),
-      idle: (fn) => { fn(); return () => undefined; },
+      idle: scheduler.idle,
     });
     const view = mount(createElement(Panel, { active: false, search: '', locale: 'en' }));
     await settle();
+    expect(scheduler.pending()).toBe(false);
     expect(feed).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('排了队就被卸载:取消掉,不发请求', async () => {
+    const feed = vi.fn(async () => feedPage([]));
+    const scheduler = deferredIdle();
+    const Panel = makeFeedPanel({
+      api: fakeApi({ feed }),
+      kind: 'latest',
+      localeSource: createLocaleSource(),
+      idle: scheduler.idle,
+    });
+    const view = mount(createElement(Panel, { active: false, warm: true, search: '', locale: 'en' }));
+    await settle();
+    expect(scheduler.pending()).toBe(true);
+    view.unmount();
+    await settle();
+    expect(feed).not.toHaveBeenCalled();
+  });
+
+  it('排了队之后变成当前页:前台先取,预取不再重复', async () => {
+    const feed = vi.fn(async () => feedPage([]));
+    const scheduler = deferredIdle();
+    const Panel = makeFeedPanel({
+      api: fakeApi({ feed }),
+      kind: 'latest',
+      localeSource: createLocaleSource(),
+      idle: scheduler.idle,
+    });
+    const view = mount(createElement(Panel, { active: false, warm: true, search: '', locale: 'en' }));
+    await settle();
+    view.rerender(createElement(Panel, { active: true, search: '', locale: 'en' }));
+    await settle();
+    expect(feed).toHaveBeenCalledTimes(1);
+    await flush(() => { scheduler.run(); });
+    await settle();
+    expect(feed).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 });

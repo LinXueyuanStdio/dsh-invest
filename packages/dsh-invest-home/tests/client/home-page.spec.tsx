@@ -216,6 +216,21 @@ describe('切页', () => {
     expect(panels()[0]?.textContent).toContain('warm=undefined');
   });
 
+  it('访问过的远页还在,但不再收 warm', async () => {
+    const host = makeSlots([
+      { id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' },
+      { id: 'd', label: 'D' }, { id: 'e', label: 'E' }, { id: 'f', label: 'F' },
+    ]);
+    const view = render({ slots: host.slots });
+    await flush();
+    await click(view, '[role="tab"]:nth-of-type(6)'); // F
+    await click(view, '[role="tab"]:nth-of-type(3)'); // C:A 现在离当前页两格
+    const panelA = view.queryAll('[role="tabpanel"]')[0];
+    // A 是访问过的,所以还挂着(缓存),但它不再是相邻页。
+    expect(panelA?.querySelector('[data-probe="true"]')).not.toBeNull();
+    expect(panelA?.textContent).toContain('warm=undefined');
+  });
+
   it('方向键在 tab 之间移动(Home / End 也认)', async () => {
     const host = makeSlots([
       { id: 'a', label: 'Alpha' },
