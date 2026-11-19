@@ -143,8 +143,9 @@ describe('服务到达时序', () => {
      * + Connection 的 WS 载体(桌面端 origin/认证;缺席时退回同源 URL)。
      * 这些都必须是**可选**依赖:一个都没有时界面照常起得来。
      */
-    // 侧栏、语言、设置、窗口层、左栏、引导基础面、引导草稿面,以及插件页的 layout 座位。
-    expect(ctx.pendingCount()).toBe(9);
+    // 侧栏、语言、设置、窗口层、左栏、引导基础面、引导草稿面、插件页的 layout 座位，
+    // 以及板式开关的 remote。
+    expect(ctx.pendingCount()).toBe(10);
   });
 
   test('ctx.inject 不可用时直接返回,不抛错(只是没有 tab)', () => {

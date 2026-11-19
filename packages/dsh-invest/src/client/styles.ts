@@ -794,7 +794,6 @@ const CSS = `
 .dsh-invest-settings {
   display: flex;
   flex-direction: column;
-  max-width: 720px;
 }
 
 .dsh-invest-settings-lede {
@@ -15163,7 +15162,7 @@ const CSS = `
 .dsh-invest-provider-config-desc { margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 11.5px; line-height: 1.6; }
 .dsh-invest-provider-config-note { margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 11px; }
 .dsh-invest-provider-config-foot { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 10.5px; }
-.dsh-invest-provider-config { display: flex; flex-direction: column; gap: 12px; max-width: 720px; }
+.dsh-invest-provider-config { display: flex; flex-direction: column; gap: 12px; }
 /* 插件页总览:标题 + 说明 + 大按钮,下面是分组行;无卡片、无逐源列表。 */
 .dsh-invest-board { display: flex; flex-direction: column; }
 .dsh-invest-board-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 12px; padding-bottom: 16px; border-bottom: .5px solid var(--dsw-alias-border-l2, currentColor); }
@@ -15183,6 +15182,28 @@ const CSS = `
 .dsh-invest-board-row-side { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 10px; }
 .dsh-invest-board-row-meta { color: var(--dsw-alias-label-tertiary, inherit); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .dsh-invest-board-row-action { flex: none; }
+.dsh-invest-board-group { display: flex; flex-direction: column; padding-top: 14px; }
+.dsh-invest-board-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding-bottom: 2px; }
+.dsh-invest-board-group-title { margin: 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 12px; font-weight: 500; line-height: 18px; }
+.dsh-invest-board-group-meta { color: var(--dsw-alias-label-tertiary, inherit); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.dsh-invest-board-source { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; border-bottom: .5px solid var(--dsw-alias-border-l2, currentColor); }
+.dsh-invest-board-group > .dsh-invest-board-source:last-child { border-bottom: 0; padding-bottom: 4px; }
+.dsh-invest-board-source-text { display: flex; min-width: 0; flex: 1 1 auto; flex-direction: column; gap: 2px; }
+.dsh-invest-board-source-title { color: var(--dsw-alias-label-primary, inherit); font-size: 14px; font-weight: 400; line-height: 22px; }
+.dsh-invest-board-source-desc { color: var(--dsw-alias-label-tertiary, inherit); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+.dsh-invest-board-source-control { display: flex; flex: none; align-items: center; gap: 8px; }
+.dsh-invest-board-source-state { display: inline-flex; align-items: center; gap: 5px; color: var(--dsw-alias-label-secondary, inherit); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.dsh-invest-board-source-state[data-tone='error'] { color: var(--dsw-alias-state-error-primary, inherit); }
+.dsh-invest-board-source-state[data-tone='warning'] { color: var(--dsw-alias-state-warn-primary, inherit); }
+.dsh-invest-board-source-gear { flex: none; }
+@container dsh-invest (max-width: 560px) {
+  .dsh-invest-board-source { flex-direction: column; align-items: stretch; }
+  .dsh-invest-board-source-control { justify-content: space-between; }
+}
+/* 板式上的 provider 弹窗：宽度/高度在 className，滚动在 contentClassName，正文自带 padding。 */
+.dsh-invest-provider-dialog { display: flex; width: min(640px, calc(100vw - 24px)); max-height: min(780px, calc(100vh - 24px)); flex-direction: column; overflow: hidden; padding-bottom: 0; }
+.dsh-invest-provider-dialog-body { display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+.dsh-invest-provider-dialog-surface { display: flex; min-height: 0; flex-direction: column; gap: 12px; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0 24px; }
 .dsh-invest-board-foot { margin: 14px 0 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 12px; line-height: 18px; }
 @container dsh-invest (max-width: 480px) {
   .dsh-invest-board-row { flex-direction: column; align-items: stretch; }

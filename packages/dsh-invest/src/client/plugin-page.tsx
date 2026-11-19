@@ -17,8 +17,8 @@
  */
 
 import { createElement, useCallback, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
-import { Button, StateDot } from '@deepseek-ai/dsh-client-ui-primitives';
-import { ChevronRight, RefreshCw, TrendingUp } from 'lucide-react';
+import { Button, Modal, StateDot, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
+import { RefreshCw, Settings, TrendingUp } from 'lucide-react';
 import { NAMESPACE, PANEL_ID } from './constants.ts';
 import { describeError } from '../shared/errors.ts';
 import type { ProviderConfigApi, ProviderConfigList } from './provider-config-api.ts';
@@ -38,6 +38,7 @@ import { currentInvestService } from './invest/current.ts';
 import type { InvestSettingsStore } from './settings.ts';
 import type { LocaleSource } from './locale-source.ts';
 import { entrySeated, slotsOf } from './services.ts';
+import { createRowToggleSeat, type RowToggleSeat } from './row-toggle.ts';
 import { getShell } from './shell.ts';
 import { readLastPath } from './path-storage.ts';
 import type { ClientCtx } from './types.ts';
@@ -45,6 +46,10 @@ import { useInvestKit } from './viewkit.ts';
 
 /** 头部动作的席位 id。 */
 const ACTIONS_ID = 'dsh-invest/open-invest';
+
+/** 没有开关席位时的空订阅/恒不可用（保持 hook 调用顺序稳定）。 */
+const NO_TOGGLE_SUBSCRIBE = (): (() => void) => () => {};
+const NO_TOGGLE_AVAILABLE = (): boolean => false;
 
 /** 开箱装的组合包;它是 workbench 页的 keyed 席位 key。 */
 export const WORKBENCH_BUNDLE = 'dsh-invest-workbench';
@@ -66,6 +71,8 @@ export interface PluginPageBindings {
   readonly providerConfigs?: ProviderConfigApi;
   /** 缺省取壳上的状态客户端。 */
   readonly providerStatus?: ProviderStatusApi;
+  /** 板式开关；Remote 不可用时 `getSnapshot()` 为 false。 */
+  readonly rowToggles?: RowToggleSeat;
   readonly warn?: (message: string) => void;
 }
 
@@ -266,6 +273,16 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
   const kit = useInvestKit(bindings.localeSource, NAMESPACE);
   const statuses = useStatusList(bindings);
   const canOpen = useSyncExternalStore(bindings.open.subscribe, bindings.open.getSnapshot, bindings.open.getSnapshot);
+  const toggles = bindings.rowToggles;
+  const canToggle = useSyncExternalStore(
+    toggles?.subscribe ?? NO_TOGGLE_SUBSCRIBE,
+    toggles?.getSnapshot ?? NO_TOGGLE_AVAILABLE,
+    toggles?.getSnapshot ?? NO_TOGGLE_AVAILABLE,
+  );
+  const [pending, setPending] = useState<Record<string, boolean>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [restart, setRestart] = useState<Record<string, boolean>>({});
+  const [dialog, setDialog] = useState<string | undefined>(undefined);
   if (view !== undefined && view !== 'page') return null;
 
   const status = statuses.read;
@@ -305,6 +322,79 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
       : [kit.t('pluginPage.groupFailed', { count: members.filter((entry) => failedOf(entry.package)).length })]),
   ].join(' · ');
 
+  const stateFor = (packageName: string): { tone: 'done' | 'idle' | 'warning' | 'error' | 'ongoing'; text: string } => {
+    if (status.status === 'loading') return { tone: 'ongoing', text: kit.t('pluginPage.readingState') };
+    if (!known) return { tone: 'idle', text: '—' };
+    if (pending[packageName] === true) return { tone: 'ongoing', text: kit.t('pluginPage.toggling') };
+    const error = errors[packageName];
+    if (error !== undefined) return { tone: 'error', text: kit.t('pluginPage.toggleFailed', { message: error }) };
+    if (restart[packageName] === true) return { tone: 'warning', text: kit.t('pluginPage.restartRequired') };
+    if (!byPackage.has(packageName)) return { tone: 'idle', text: kit.t('pluginPage.stateOff') };
+    if (failedOf(packageName)) return { tone: 'error', text: kit.t('pluginPage.stateFailed') };
+    if (needsOf(packageName)) return { tone: 'warning', text: kit.t('pluginPage.stateNeedsConfig') };
+    return { tone: 'done', text: kit.t('pluginPage.stateRunning') };
+  };
+
+  const toggle = async (packageName: string, next: boolean): Promise<void> => {
+    if (toggles === undefined) return;
+    setPending((current) => ({ ...current, [packageName]: true }));
+    setErrors((current) => {
+      const copy = { ...current };
+      delete copy[packageName];
+      return copy;
+    });
+    const result = await toggles.set(packageName, next);
+    setPending((current) => {
+      const copy = { ...current };
+      delete copy[packageName];
+      return copy;
+    });
+    if (result.application === 'failed' || result.application === 'cancelled') {
+      setErrors((current) => ({ ...current, [packageName]: result.message ?? kit.t('pluginPage.toggleRefused') }));
+      return;
+    }
+    if (result.application === 'restart-required' || result.application === 'overridden') {
+      setRestart((current) => ({ ...current, [packageName]: true }));
+    } else {
+      setRestart((current) => {
+        const copy = { ...current };
+        delete copy[packageName];
+        return copy;
+      });
+    }
+    statuses.reload();
+    globalThis.setTimeout?.(() => { statuses.reload(); }, 700);
+  };
+
+  const sourceRow = (entry: typeof PROVIDER_CATALOG[number]): ReactElement => {
+    const source = stateFor(entry.package);
+    return createElement('div', { key: entry.package, className: 'dsh-invest-board-source', 'data-source': entry.package },
+      createElement('div', { className: 'dsh-invest-board-source-text' },
+        createElement('span', { className: 'dsh-invest-board-source-title' }, kit.text(entry.title)),
+        createElement('span', { className: 'dsh-invest-board-source-desc' }, kit.text(entry.summary))),
+      createElement('div', { className: 'dsh-invest-board-source-control' },
+        createElement('span', { className: 'dsh-invest-board-source-state', 'data-tone': source.tone },
+          createElement(StateDot, { state: source.tone, size: 10 }),
+          createElement('span', null, source.text)),
+        entry.configurable === true
+          ? createElement(Button, {
+            variant: 'ghost',
+            size: 'sm',
+            className: 'dsh-invest-board-source-gear',
+            'aria-label': kit.t('pluginPage.configureSource', { source: kit.text(entry.title) }),
+            onClick: () => { setDialog(entry.package); },
+          }, createElement(Settings, { size: 16, 'aria-hidden': true }))
+          : null,
+        canToggle && known
+          ? createElement(Switch, {
+            checked: byPackage.has(entry.package),
+            label: kit.text(entry.title),
+            disabled: pending[entry.package] === true,
+            onChange: (next: boolean) => { void toggle(entry.package, next); },
+          })
+          : null));
+  };
+
   return createElement('div', { className: 'dsh-invest-board', 'data-testid': 'plugin-summary' },
     createElement('header', { className: 'dsh-invest-board-head' },
       createElement('div', { className: 'dsh-invest-board-head-text' },
@@ -326,23 +416,11 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
         .filter((group) => group.id !== 'workbench')
         .map((group) => {
           const members = providers.filter((entry) => entry.group === group.id);
-          const failedHere = members.filter((entry) => failedOf(entry.package)).length;
-          const needsHere = members.filter((entry) => needsOf(entry.package)).length;
-          const tone = failedHere > 0 ? 'error' : needsHere > 0 ? 'warning' : undefined;
-          return createElement('div', { key: group.id, className: 'dsh-invest-board-row', 'data-group': group.id },
-            createElement('div', { className: 'dsh-invest-board-row-text' },
-              createElement('span', { className: 'dsh-invest-board-row-title' }, kit.t(group.titleKey)),
-              createElement('span', { className: 'dsh-invest-board-row-desc' }, kit.t(group.descriptionKey))),
-            createElement('div', { className: 'dsh-invest-board-row-side' },
-              ...(tone === undefined ? [] : [createElement(StateDot, { key: 'tone', state: tone, size: 10 })]),
-              createElement('span', { className: 'dsh-invest-board-row-meta' }, groupMeta(members)),
-              createElement(Button, {
-                variant: 'outline',
-                size: 'md',
-                className: 'dsh-invest-board-row-action',
-                'aria-label': kit.t('pluginPage.manageGroup', { group: kit.t(group.titleKey) }),
-                onClick: () => { bindings.open.open(); },
-              }, kit.t('pluginPage.manage'), createElement(ChevronRight, { size: 14, 'aria-hidden': true }))));
+          return createElement('div', { key: group.id, className: 'dsh-invest-board-group', 'data-group': group.id },
+            createElement('div', { className: 'dsh-invest-board-group-head' },
+              createElement('h4', { className: 'dsh-invest-board-group-title' }, kit.t(group.titleKey)),
+              createElement('span', { className: 'dsh-invest-board-group-meta' }, groupMeta(members))),
+            ...members.map(sourceRow));
         })),
     createElement('section', { className: 'dsh-invest-board-section' },
       createElement('div', { className: 'dsh-invest-board-section-head' },
@@ -356,7 +434,10 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
     status.status === 'failed'
       ? createElement(ReadFailure, { message: status.message, label: 'pluginPage.providersFailed', t: kit.t, onRetry: statuses.reload })
       : null,
-    createElement('p', { className: 'dsh-invest-board-foot' }, kit.t('pluginPage.sourcesHint')));
+    createElement('p', { className: 'dsh-invest-board-foot' }, kit.t('pluginPage.sourcesHint')),
+    dialog === undefined
+      ? null
+      : createElement(ProviderDialog, { packageName: dialog, bindings, onClose: () => { setDialog(undefined); } }));
 }
 
 /** 一个包当前的运行归属与用量。 */
@@ -469,6 +550,80 @@ function UsageLine({ usage, kit, onRetry }: {
  * @param props.bindings - 环境能力。
  * @returns 行页。
  */
+/**
+ * 板式上点齿轮打开的 provider 弹窗：状态、覆盖、配置与文档。
+ *
+ * 照 dsh-mnemon 的 Modal 用法：宿主 `Modal` 管焦点/关闭，`className` 管宽度与
+ * 高度，`contentClassName` 管滚动，正文自带 padding（弹窗渲染在页面之外）。
+ */
+function ProviderDialog({ packageName, bindings, onClose }: {
+  readonly packageName: string;
+  readonly bindings: PluginPageBindings;
+  readonly onClose: () => void;
+}): ReactElement {
+  const kit = useInvestKit(bindings.localeSource, NAMESPACE);
+  const catalog = catalogEntryOf(packageName);
+  const configurable = catalog?.configurable === true;
+  const { read, reload } = useProviderList(bindings, configurable);
+  const usage = useProviderUsage(packageName, bindings);
+  const api = configurable ? (bindings.providerConfigs ?? getShell()?.providerConfigs) : undefined;
+  const views = read.status === 'ready' ? read.value.providers.filter((entry) => entry.plugin === packageName) : [];
+  const panels = currentInvestService()?.providerConfigPanels.list();
+
+  const configContent = (): ReactElement | ReactElement[] | null => {
+    if (!configurable) return null;
+    if (api === undefined || read.status === 'unavailable') {
+      return createElement('p', { className: 'dsh-invest-provider-note', role: 'status' }, kit.t('prefs.providers.unavailable'));
+    }
+    if (read.status === 'loading') {
+      return createElement('p', { className: 'dsh-invest-provider-note', role: 'status' }, kit.t('providerPage.loading'));
+    }
+    if (read.status === 'failed') {
+      return createElement(ReadFailure, { message: read.message, label: 'providerPage.error', t: kit.t, onRetry: reload });
+    }
+    if (views.length === 0) {
+      return createElement('p', { className: 'dsh-invest-provider-note', role: 'status' }, kit.t('providerPage.noFields'));
+    }
+    return views.map((entry) => createElement('section', { key: entry.id, className: 'dsh-invest-provider-section', 'data-provider': entry.id },
+      createElement('h4', { className: 'dsh-invest-provider-section-title' }, views.length > 1 ? kit.text(entry.label) : kit.t('providerPage.configSection')),
+      statusLine(entry, kit),
+      createElement(ProviderConfigEditor, {
+        view: entry,
+        api,
+        t: kit.t,
+        testIdPrefix: `plugin-dialog-${entry.id}`,
+        showDescription: false,
+        onSaved: () => { reload(); },
+        ...(panels === undefined ? {} : { panels }),
+      })));
+  };
+
+  return createElement(Modal, {
+    open: true,
+    onClose,
+    title: catalog === undefined ? packageName : kit.text(catalog.title),
+    ...(catalog === undefined ? {} : { description: kit.text(catalog.summary) }),
+    closeLabel: kit.t('common.close'),
+    className: 'dsh-invest-provider-dialog',
+    contentClassName: 'dsh-invest-provider-dialog-body',
+  },
+  createElement('div', { className: 'dsh-invest-provider-dialog-surface' },
+    createElement(UsageLine, { usage: usage.usage, kit, onRetry: usage.reload }),
+    catalog === undefined
+      ? null
+      : createElement('div', { className: 'dsh-invest-provider-coverage' },
+        createElement('span', { className: 'dsh-invest-provider-coverage-label' }, kit.t('providerPage.coverage')),
+        createElement('span', null, kit.text(catalog.coverage))),
+    catalog === undefined || catalog.chips.length === 0
+      ? null
+      : createElement('div', { className: 'dsh-invest-provider-chips' },
+        ...catalog.chips.map((chip: ProviderChip) => createElement('span', { key: chip, className: 'dsh-invest-source-chip' }, kit.t(`chip.${chip}`)))),
+    configContent(),
+    catalog === undefined
+      ? null
+      : createElement('a', { className: 'dsh-invest-provider-docs', href: catalog.docs, target: '_blank', rel: 'noreferrer' }, kit.t('providerPage.docs'))));
+}
+
 export function ProviderRowPage({ view, packageName, bindings }: { readonly view?: string; readonly packageName: string; readonly bindings: PluginPageBindings }): ReactElement | null {
   const kit = useInvestKit(bindings.localeSource, NAMESPACE);
   const catalog = catalogEntryOf(packageName);
@@ -575,10 +730,12 @@ export function installPluginPage(ctx: ClientCtx, deps: InstallPluginPageDeps): 
   const slots = slotsOf(ctx);
   if (slots === undefined) return;
   const open = createOpenInvest(ctx, deps.settings, deps.warn);
+  const rowToggles = createRowToggleSeat(ctx, deps.warn);
   const bindings: PluginPageBindings = {
     localeSource: deps.localeSource,
     settings: deps.settings,
     open,
+    rowToggles,
     ...(deps.providerConfigs === undefined ? {} : { providerConfigs: deps.providerConfigs }),
     ...(deps.providerStatus === undefined ? {} : { providerStatus: deps.providerStatus }),
     warn: deps.warn,
