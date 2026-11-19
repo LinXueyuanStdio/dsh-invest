@@ -366,7 +366,10 @@ describe('workbench 总览', () => {
     });
     await withView(createElement(PluginSummary, { view: 'page', bindings }), async (view) => {
       await flush(async () => { await Promise.resolve(); });
-      expect(view.query('.dsh-invest-plugin-summary')).not.toBeNull();
+      expect(view.query('.dsh-invest-board')).not.toBeNull();
+      expect(view.text()).toContain(copy('pluginPage.boardTitle'));
+      expect(view.text()).toContain(copy('pluginPage.boardLede'));
+      expect(view.text()).toContain(copy('pluginPage.openInvest'));
       // 无卡片:不再出现设置卡片的容器类。
       expect(view.query('.dsh-invest-settings-group')).toBeNull();
       // 摘要:16 个源,4 个已注册,1 个需配置,1 个失败。
@@ -382,9 +385,25 @@ describe('workbench 总览', () => {
       expect(shares?.textContent).toContain(copy('pluginPage.groupCount', { count: 5 }));
       const crypto = view.query('[data-group="crypto"]');
       expect(crypto?.textContent).toContain(copy('pluginPage.groupCount', { count: 3 }));
-      // 组件组只有总数（状态表不覆盖组件）。
-      expect(view.query('[data-group="workbench"]')?.textContent).toContain(copy('pluginPage.groupCount', { count: 6 }));
+      // 组件组只有总数（状态表不覆盖组件），且不列逐个组件。
+      expect(view.query('[data-group="workbench"]')?.textContent).toContain(copy('pluginPage.componentsRowMeta'));
+      expect(view.text()).toContain(copy('pluginPage.componentsRowTitle'));
+      expect(view.text()).toContain(copy('pluginPage.groupCount', { count: 6 }));
       expect(view.text()).toContain(copy('pluginPage.sourcesHint'));
+    });
+  });
+
+  test('分组行的管理按钮与头部的打开投资都走座位', async () => {
+    const seat = seatOf();
+    const bindings = bindingsOf({ open: seat });
+    await withView(createElement(PluginSummary, { view: 'page', bindings }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      const open = view.queryAll('button').find((one) => one.textContent === copy('pluginPage.openInvest'));
+      expect(open).toBeDefined();
+      const manage = view.query('[aria-label="' + copy('pluginPage.manageGroup', { group: copy('pluginGroup.aShare') }) + '"]');
+      expect(manage).not.toBeNull();
+      (manage as HTMLButtonElement).click();
+      expect(seat.openCalls).toBe(1);
     });
   });
 

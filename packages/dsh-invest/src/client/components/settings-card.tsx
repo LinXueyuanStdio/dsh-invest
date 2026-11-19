@@ -55,8 +55,12 @@ function PrefChoice<Value extends string>(props: PrefChoiceProps<Value>): ReactE
   const [open, setOpen] = useState(false);
   const current = props.options.find((option) => option.value === props.value);
   return (
-    <div className="dsh-invest-settings-row">
-      <span className="dsh-invest-settings-label">{props.label}</span>
+    <div className="dsh-invest-pref-row">
+      <div className="dsh-invest-pref-copy">
+        <strong>{props.label}</strong>
+        <small>{props.hint}</small>
+      </div>
+      <div className="dsh-invest-pref-control">
       <Menu
         open={open}
         onClose={() => { setOpen(false); }}
@@ -86,7 +90,7 @@ function PrefChoice<Value extends string>(props: PrefChoiceProps<Value>): ReactE
           </Button>
         )}
       />
-      <span className="dsh-invest-settings-hint">{props.hint}</span>
+      </div>
     </div>
   );
 }
@@ -111,15 +115,19 @@ interface PrefToggleProps {
  */
 function PrefToggle(props: PrefToggleProps): ReactElement {
   return (
-    <div className="dsh-invest-settings-row">
-      <span className="dsh-invest-settings-label">{props.label}</span>
-      <Switch
-        checked={props.checked}
-        onChange={props.onChange}
-        label={props.label}
-        disabled={props.disabled}
-      />
-      <span className="dsh-invest-settings-hint">{props.hint}</span>
+    <div className="dsh-invest-pref-row">
+      <div className="dsh-invest-pref-copy">
+        <strong>{props.label}</strong>
+        <small>{props.hint}</small>
+      </div>
+      <div className="dsh-invest-pref-control">
+        <Switch
+          checked={props.checked}
+          onChange={props.onChange}
+          label={props.label}
+          disabled={props.disabled}
+        />
+      </div>
     </div>
   );
 }
@@ -170,32 +178,42 @@ function ProfileCard({ t }: { readonly t: (key: string) => string }): ReactEleme
     return () => { live = false; };
   }, [attempt]);
 
+  const head = (action?: ReactElement): ReactElement => createElement('div', { className: 'dsh-invest-pref-section-head' },
+    createElement('h3', { className: 'dsh-invest-pref-section-title' }, t('onboarding.profile.group')),
+    action ?? null);
+  const lede = createElement('p', { className: 'dsh-invest-pref-section-lede' }, t('settings.profileLede'));
+  const section = (...children: Array<ReactElement | null>): ReactElement => createElement('section', { className: 'dsh-invest-pref-section' }, ...children);
+  const actionRow = (copy: ReactElement, control: ReactElement): ReactElement => createElement('div', { className: 'dsh-invest-pref-row' },
+    createElement('div', { className: 'dsh-invest-pref-copy' }, copy),
+    createElement('div', { className: 'dsh-invest-pref-control' }, control));
+
   if (state.kind === 'loading') {
-    return createElement('div', { className: 'dsh-invest-settings-section' },
-      createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
-      createElement('p', { className: 'dsh-invest-settings-note', role: 'status' }, t('onboarding.profile.reading')));
+    return section(head(), lede,
+      createElement('p', { className: 'dsh-invest-pref-note', role: 'status' }, t('onboarding.profile.reading')));
   }
   if (state.kind === 'none') {
-    return createElement('div', { className: 'dsh-invest-settings-section' },
-      createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
-      createElement('p', { className: 'dsh-invest-settings-hint' }, t('onboarding.profile.none')),
-      createElement('Button', {
+    return section(
+      head(createElement(Button, {
         type: 'button',
-        variant: 'outline',
+        variant: 'ghost',
         size: 'sm',
+        className: 'dsh-invest-pref-section-action',
         onClick: () => { currentInvestService()?.onboarding.request(); },
-      }, t('onboarding.restart')));
+      }, t('onboarding.profile.start'))),
+      lede,
+      createElement('p', { className: 'dsh-invest-pref-note' }, t('onboarding.profile.none')));
   }
   if (state.kind === 'error') {
-    return createElement('div', { className: 'dsh-invest-settings-section' },
-      createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
-      createElement('p', { className: 'dsh-invest-settings-note', role: 'alert' }, t('onboarding.profile.error')),
-      createElement('Button', {
-        type: 'button',
-        variant: 'outline',
-        size: 'sm',
-        onClick: () => { setState({ kind: 'loading' }); setAttempt((n) => n + 1); },
-      }, t('onboarding.profile.retry')));
+    return section(head(), lede,
+      actionRow(
+        createElement('small', null, t('onboarding.profile.error')),
+        createElement(Button, {
+          type: 'button',
+          variant: 'outline',
+          size: 'md',
+          onClick: () => { setState({ kind: 'loading' }); setAttempt((n) => n + 1); },
+        }, t('onboarding.profile.retry')),
+      ));
   }
 
   const { profile } = state;
@@ -233,9 +251,8 @@ function ProfileCard({ t }: { readonly t: (key: string) => string }): ReactEleme
         setSaveError(t('onboarding.profile.saveError'));
       });
     };
-    return createElement('div', { className: 'dsh-invest-settings-section' },
-      createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
-      createElement('span', { className: 'dsh-invest-settings-hint' }, t('onboarding.profile.pickMarkets')),
+    return section(head(), lede,
+      createElement('span', { className: 'dsh-invest-pref-note' }, t('onboarding.profile.pickMarkets')),
       createElement('div', { className: 'dsh-invest-profile-editor' },
         ...ONBOARDING_MARKETS.map((market) => createElement('button', {
           key: market,
@@ -244,7 +261,7 @@ function ProfileCard({ t }: { readonly t: (key: string) => string }): ReactEleme
           'aria-pressed': editing.markets.includes(market),
           onClick: () => { toggle(market); },
         }, t(`onboarding.market.${market}`)))),
-      createElement('span', { className: 'dsh-invest-settings-hint' }, t('onboarding.profile.pickGoal')),
+      createElement('span', { className: 'dsh-invest-pref-note' }, t('onboarding.profile.pickGoal')),
       createElement('div', { className: 'dsh-invest-profile-editor' },
         ...ONBOARDING_GOALS.map((goal) => createElement('button', {
           key: goal,
@@ -253,49 +270,38 @@ function ProfileCard({ t }: { readonly t: (key: string) => string }): ReactEleme
           'aria-pressed': editing.goal === goal,
           onClick: () => { setEditing({ ...editing, goal }); },
         }, t(`onboarding.goal.${goal}`)))),
-      saveError === undefined ? null : createElement('p', { className: 'dsh-invest-settings-note', role: 'alert' }, saveError),
-      createElement('div', { className: 'dsh-invest-profile-actions' },
+      saveError === undefined ? null : createElement('p', { className: 'dsh-invest-pref-note', role: 'alert' }, saveError),
+      createElement('div', { className: 'dsh-invest-pref-actions' },
         createElement(Button, {
           type: 'button',
           variant: 'outline',
-          size: 'sm',
-          disabled: saving || editing.markets.length === 0,
-          onClick: save,
-        }, t('onboarding.profile.save')),
-        createElement(Button, {
-          type: 'button',
-          variant: 'outline',
-          size: 'sm',
+          size: 'md',
           disabled: saving,
           onClick: () => { setEditing(undefined); setSaveError(undefined); },
-        }, t('onboarding.profile.cancel'))));
+        }, t('onboarding.profile.cancel')),
+        createElement(Button, {
+          type: 'button',
+          variant: 'primary',
+          size: 'md',
+          disabled: saving || editing.markets.length === 0,
+          onClick: save,
+        }, t('onboarding.profile.save'))));
   }
 
-  return createElement('div', { className: 'dsh-invest-settings-section' },
-    createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
-    ...rows.map((row) => createElement('div', { className: 'dsh-invest-profile-row', key: row.label },
-      createElement('span', null, row.label),
-      createElement('span', null, row.value))),
-    saved ? createElement('p', { className: 'dsh-invest-settings-hint', role: 'status' }, t('onboarding.profile.saved')) : null,
-    createElement('div', { className: 'dsh-invest-profile-actions' },
-      createElement(Button, {
-        type: 'button',
-        variant: 'outline',
-        size: 'sm',
-        onClick: () => { setEditing({ markets: [...profile.markets], goal: profile.goal ?? 'watch' }); setSaved(false); },
-      }, t('onboarding.profile.edit')),
-      createElement(Button, {
-        type: 'button',
-        variant: 'outline',
-        size: 'sm',
-        onClick: () => { currentInvestService()?.onboarding.request(); },
-      }, t('onboarding.profile.rerun')),
-      createElement(Button, {
-        type: 'button',
-        variant: 'outline',
-        size: 'sm',
-        onClick: () => { currentInvestService()?.onboarding.request(); },
-      }, t('onboarding.profile.complete'))));
+  return section(
+    head(createElement(Button, {
+      type: 'button',
+      variant: 'ghost',
+      size: 'sm',
+      className: 'dsh-invest-pref-section-action',
+      onClick: () => { setEditing({ markets: [...profile.markets], goal: profile.goal ?? 'watch' }); setSaved(false); },
+    }, t('onboarding.profile.edit'))),
+    lede,
+    createElement('dl', { className: 'dsh-invest-pref-facts' },
+      ...rows.map((row) => createElement('div', { className: 'dsh-invest-pref-fact', key: row.label },
+        createElement('dt', null, row.label),
+        createElement('dd', null, row.value)))),
+    saved ? createElement('p', { className: 'dsh-invest-pref-note', role: 'status' }, t('onboarding.profile.saved')) : null);
 }
 
 export function makeSettingsCard(
@@ -324,12 +330,16 @@ export function makeSettingsCard(
     }
     const disabled = !prefs.writable;
     return (
-      <div className="dsh-invest-settings">
+      <div className="dsh-invest-settings" data-testid="settings-board">
+        <header className="dsh-invest-pref-head">
+          <h2 className="dsh-invest-pref-title">{kit.t('settings.boardTitle')}</h2>
+          <p className="dsh-invest-pref-lede">{kit.t('settings.boardLede')}</p>
+          <span className="dsh-invest-pref-badge">{kit.t('settings.appliesNow')}</span>
+        </header>
         {!prefs.writable ? (
           <p className="dsh-invest-settings-note" role="status">{kit.t('settings.unavailable')}</p>
         ) : null}
-        <div className="dsh-invest-settings-group">
-          <span className="dsh-invest-settings-group-label">{kit.t('settings.groupBehavior')}</span>
+        <section className="dsh-invest-pref-section">
           <PrefChoice
             label={kit.t('settings.panelSwitch')}
             hint={kit.t('settings.panelSwitchHint')}
@@ -348,20 +358,30 @@ export function makeSettingsCard(
             disabled={disabled}
             onChange={(next) => { settings.set('pinToSidebar', next); }}
           />
-        </div>
-        <div className="dsh-invest-settings-group">
-          <span className="dsh-invest-settings-group-label">{kit.t('onboarding.restartGroup')}</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => { currentInvestService()?.onboarding.request(); }}
-          >
-            {kit.t('onboarding.restart')}
-          </Button>
-          <span className="dsh-invest-settings-hint">{kit.t('onboarding.restartHint')}</span>
-        </div>
+        </section>
+        <section className="dsh-invest-pref-section">
+          <div className="dsh-invest-pref-section-head">
+            <h3 className="dsh-invest-pref-section-title">{kit.t('onboarding.restartGroup')}</h3>
+          </div>
+          <div className="dsh-invest-pref-row">
+            <div className="dsh-invest-pref-copy">
+              <strong>{kit.t('settings.guideTitle')}</strong>
+              <small>{kit.t('onboarding.restartHint')}</small>
+            </div>
+            <div className="dsh-invest-pref-control">
+              <Button
+                type="button"
+                variant="outline"
+                size="md"
+                onClick={() => { currentInvestService()?.onboarding.request(); }}
+              >
+                {kit.t('onboarding.restart')}
+              </Button>
+            </div>
+          </div>
+        </section>
         <ProfileCard t={(key) => kit.t(key)} />
+        <p className="dsh-invest-pref-foot">{kit.t('settings.sourcesFoot')}</p>
       </div>
     );
   };
