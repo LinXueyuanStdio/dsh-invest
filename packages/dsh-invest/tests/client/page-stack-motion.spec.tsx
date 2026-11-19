@@ -36,13 +36,13 @@ describe('PageStackView motion', () => {
   });
   const renderView = (element: ReactElement): void => { act(() => { root.render(element); }); };
 
-  it('页面 header 带上 entry 的 sharedId 作为 layoutId', () => {
+  it('把 entry 的 sharedId 传给页面组件（页面自己的 header 用它做共享元素）', () => {
     const pages = createPages();
-    pages.register({ kind: 'x', title: () => 'T', component: () => null });
+    let captured: { sharedId?: string } | undefined;
+    pages.register({ kind: 'x', title: () => 'T', component: (props) => { captured = props; return null; } });
     act(() => { pages.open({ kind: 'x', params: {}, sharedId: 'card-x-title' }); pages.setSeat('tab'); });
     renderView(createElement(PageStackView, { pages, t, seat: 'tab' }));
-    const heading = container.querySelector('#dsh-invest-page-stack-title');
-    expect(heading?.getAttribute('layoutId') ?? heading?.getAttribute('layoutid')).toBe('card-x-title');
+    expect(captured?.sharedId).toBe('card-x-title');
   });
 
   it('rapid open/back 之后栈清空且页面层消失', () => {

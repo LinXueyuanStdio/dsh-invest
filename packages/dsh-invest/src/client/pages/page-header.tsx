@@ -9,6 +9,8 @@
  */
 
 import { createElement, type ReactNode } from 'react';
+import type { HTMLMotionProps } from 'motion/react';
+import { motion } from './motion.ts';
 import type { Translate } from '../i18n.ts';
 
 /** 页面 header 的入参。 */
@@ -21,6 +23,8 @@ export interface PageHeaderProps {
   readonly t: Translate;
   /** 右侧额外动作。 */
   readonly actions?: ReactNode;
+  /** 与入口卡片标题共享的 Motion `layoutId`（可选）。 */
+  readonly layoutId?: string;
 }
 
 /**
@@ -28,7 +32,7 @@ export interface PageHeaderProps {
  * @param props - 见 {@link PageHeaderProps}。
  * @returns header 元素。
  */
-export function PageHeader({ title, back, t, actions }: PageHeaderProps) {
+export function PageHeader({ title, back, t, actions, layoutId }: PageHeaderProps) {
   const label = t('pageStack.back');
   return createElement(
     'header',
@@ -44,7 +48,10 @@ export function PageHeader({ title, back, t, actions }: PageHeaderProps) {
       },
       createElement('span', { 'aria-hidden': true }, '←'),
     ),
-    createElement('h2', { className: 'dsh-invest-page-title' }, title),
+    createElement(motion.h2, {
+      className: 'dsh-invest-page-title',
+      ...(layoutId === undefined ? {} : { layoutId }),
+    } as HTMLMotionProps<'h2'>, title),
     actions === undefined ? null : createElement('div', { className: 'dsh-invest-page-actions' }, actions),
   );
 }

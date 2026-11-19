@@ -38,7 +38,7 @@ export interface HomeCardPageDeps {
  * @returns 页面组件（`pages.register({ kind: 'home-card', component })`）。
  */
 export function createHomeCardPage(deps: HomeCardPageDeps): (props: PageRenderProps<HomeCardPageParams>) => ReactNode {
-  return function HomeCardPage({ params, back, t, locale, sessionId, workspace }: PageRenderProps<HomeCardPageParams>): ReactNode {
+  return function HomeCardPage({ params, back, t, locale, sessionId, workspace, sharedId }: PageRenderProps<HomeCardPageParams>): ReactNode {
     const layout = useHomeLayout({ data: deps.data, active: true });
     const card = layout.snapshot?.catalog.find((view) => view.id === params.cardId);
     const detailEntries = useSlotEntries(deps.slots, HOME_CARD_DETAILS_SLOT);
@@ -64,6 +64,7 @@ export function createHomeCardPage(deps: HomeCardPageDeps): (props: PageRenderPr
         title: card.name[locale === 'en' ? 'en' : 'zh'],
         back,
         t,
+        ...(sharedId === undefined ? {} : { layoutId: sharedId }),
       }),
       createElement('div', { className: 'dsh-invest-home-detail-body' }, createElement(Detail, {
         card,
