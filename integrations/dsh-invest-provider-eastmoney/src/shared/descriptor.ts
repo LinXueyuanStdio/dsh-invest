@@ -7,6 +7,42 @@
  * @module dsh-invest-provider-eastmoney/shared/descriptor
  */
 
+import type { LocalizedText } from 'dsh-invest';
+
+/** 每个市场一个 venue（对齐 ccxt 的 `ccxt.<exchange>`）。 */
+export type EastmoneyVenueId = 'eastmoney.sh' | 'eastmoney.sz' | 'eastmoney.bj';
+
+/** 一个 venue 的声明。 */
+export interface EastmoneyVenueDecl {
+  readonly id: EastmoneyVenueId;
+  /** 东财的 secid 市场号：1 = 沪市，0 = 深市（北交所也走 0）。 */
+  readonly market: 0 | 1;
+  readonly display: LocalizedText;
+  readonly description: LocalizedText;
+}
+
+/** 三个市场各一个 venue；顺序即注册顺序。 */
+export const VENUES: readonly EastmoneyVenueDecl[] = [
+  {
+    id: 'eastmoney.sh',
+    market: 1,
+    display: { zh: '东方财富·沪市', en: 'Eastmoney · Shanghai' },
+    description: { zh: '沪市 ETF / 股票 / 债券的目录与前复权 K 线', en: 'Shanghai ETFs, stocks and bonds: catalog and forward-adjusted K-lines' },
+  },
+  {
+    id: 'eastmoney.sz',
+    market: 0,
+    display: { zh: '东方财富·深市', en: 'Eastmoney · Shenzhen' },
+    description: { zh: '深市 ETF / 股票 / 债券的目录与前复权 K 线', en: 'Shenzhen ETFs, stocks and bonds: catalog and forward-adjusted K-lines' },
+  },
+  {
+    id: 'eastmoney.bj',
+    market: 0,
+    display: { zh: '东方财富·北交所', en: 'Eastmoney · Beijing' },
+    description: { zh: '北交所股票的目录与前复权 K 线', en: 'Beijing Stock Exchange stocks: catalog and forward-adjusted K-lines' },
+  },
+];
+
 /** 注册表 / venue id。不能带连字符:Vela 的 provider 段只认 `[A-Za-z0-9_.]`。 */
 export const SOURCE_ID = 'eastmoney';
 
