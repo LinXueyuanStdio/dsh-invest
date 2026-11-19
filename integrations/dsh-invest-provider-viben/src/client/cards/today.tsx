@@ -47,10 +47,10 @@ const MAX_TICKERS = 3;
  */
 function aShareInstrumentId(code: string): string {
   const venue = /^(5|6|9|11|12)/.test(code)
-    ? 'eastmoney.sh'
+    ? 'eastmoney.sh.stock'
     : /^(4|8)/.test(code)
-      ? 'eastmoney.bj'
-      : 'eastmoney.sz';
+      ? 'eastmoney.bj.stock'
+      : 'eastmoney.sz.stock';
   return `${venue}:${code}`;
 }
 

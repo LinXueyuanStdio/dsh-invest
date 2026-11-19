@@ -208,7 +208,7 @@ describe('今天炒什么卡片', () => {
     const chips = view.queryAll('[data-viben-ticker]');
     expect(chips).toHaveLength(2);
     click(chips[0] as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh:600519');
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519');
     expect(open).not.toHaveBeenCalled();
   });
 
@@ -266,7 +266,7 @@ describe('今天炒什么详情', () => {
       openInstrument,
     })));
     click(view.queryAll('[data-viben-ticker]')[0] as Element);
-    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh:600519');
+    expect(openInstrument).toHaveBeenCalledWith('eastmoney.sh.stock:600519');
 
     const failed = render(createElement(TodayDetail, detailProps({
       data: { status: 'error', code: 'upstream-error', message: 'x', retry: vi.fn() },

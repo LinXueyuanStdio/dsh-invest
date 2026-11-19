@@ -30,7 +30,7 @@ import { eastmoneySymbolOf, eastmoneySymbolOfAny, type EastmoneySymbol } from '.
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36';
 const NEWS_URL = 'https://search-api-web.eastmoney.com/search/jsonp';
-const CN_VENUES = new Set(['tencent', 'eastmoney.sh', 'eastmoney.sz', 'eastmoney.bj', 'sse', 'szse']);
+const CN_VENUES = new Set(['tencent', 'eastmoney.sh.etf', 'eastmoney.sh.stock', 'eastmoney.sz.etf', 'eastmoney.sz.stock', 'eastmoney.bj.stock', 'sse', 'szse']);
 
 /** 对象但不是数组。 */
 function recordOf(value: unknown): Record<string, unknown> | undefined {
