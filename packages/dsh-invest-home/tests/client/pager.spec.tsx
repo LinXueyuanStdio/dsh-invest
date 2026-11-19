@@ -59,10 +59,11 @@ describe('Pager', () => {
     await flush(() => { viewport.dispatchEvent(pointer('pointerdown', { clientX: 200 })); });
     await flush(() => { viewport.dispatchEvent(pointer('pointermove', { clientX: 120, clientY: 2 })); });
     expect(track.dataset['dragging']).toBe('true');
-    expect(track.style.getPropertyValue('--home-pager-drag')).toBe('-80.0px');
+    // 手指走了 80px,但轴锁吃掉 8px 不跟随,所以内容位移是 72px(起手没有跳变)。
+    expect(track.style.transform).toContain('-72.0px');
     await flush(() => { viewport.dispatchEvent(pointer('pointerup', { clientX: 120, clientY: 2 })); });
     expect(onShift).toHaveBeenCalledWith(1);
-    expect(track.style.getPropertyValue('--home-pager-drag')).toBe('0px');
+    expect(track.style.transform).toContain('translate3d(0px, 0, 0)');
     expect(track.dataset['dragging']).toBe('false');
   });
 
@@ -86,7 +87,7 @@ describe('Pager', () => {
     await flush(() => { viewport.dispatchEvent(pointer('pointerdown', { clientX: 100 })); });
     await flush(() => { viewport.dispatchEvent(pointer('pointermove', { clientX: 260 })); });
     // 阻尼后的位移远小于手指位移。
-    expect(track.style.getPropertyValue('--home-pager-drag')).not.toBe('160.0px');
+    expect(track.style.transform).not.toContain('160.0px');
     await flush(() => { viewport.dispatchEvent(pointer('pointerup', { clientX: 260 })); });
     expect(onShift).not.toHaveBeenCalled();
   });
@@ -262,6 +263,96 @@ describe('Pager', () => {
       expect(onShift).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('起手不跳:轴锁吃掉的那几像素之后一直补偿掉', async () => {
+    const onShift = vi.fn();
+    mounted = mount(createElement(Pager, { index: 1, count: 3, onShift },
+      createElement('div', null, 'page')));
+    const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
+    const track = mounted.query('.dsh-invest-home-pager') as HTMLElement;
+    await flush(() => { viewport.dispatchEvent(pointer('pointerdown', { clientX: 100 })); });
+    // 只走 9px:刚过轴锁阈值。内容应该跟 1px,而不是一下子跳 9px。
+    await flush(() => { viewport.dispatchEvent(pointer('pointermove', { clientX: 91, clientY: 0 })); });
+    expect(track.style.transform).toContain('-1.0px');
+    await flush(() => { viewport.dispatchEvent(pointer('pointerup', { clientX: 91, clientY: 0 })); });
+  });
+
+  it('拖动中不许有高度过渡,松手后恢复', async () => {
+    const onShift = vi.fn();
+    mounted = mount(createElement(Pager, { index: 1, count: 3, onShift },
+      createElement('div', { 'data-height': '100' }, 'a'),
+      createElement('div', { 'data-height': '100' }, 'b'),
+      createElement('div', { 'data-height': '100' }, 'c')));
+    const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
+    const track = mounted.query('.dsh-invest-home-pager') as HTMLElement;
+    await flush(() => { viewport.dispatchEvent(pointer('pointerdown', { clientX: 200 })); });
+    // 轴锁那一帧就把过渡关掉:否则第一段位移会被 220ms 的过渡吃掉。
+    await flush(() => { viewport.dispatchEvent(pointer('pointermove', { clientX: 180, clientY: 0 })); });
+    expect(track.style.transition).toBe('none');
+    await flush(() => { viewport.dispatchEvent(pointer('pointerup', { clientX: 180, clientY: 0 })); });
+    expect(track.style.transition).toBe('');
+    expect(viewport.style.transition).toBe('');
+  });
+
+  it('拖动期间一次布局都不读(高度与宽度都是缓存的)', async () => {
+    const read = vi.fn();
+    const proto = HTMLElement.prototype as unknown as { getBoundingClientRect: () => DOMRect };
+    const original = proto.getBoundingClientRect;
+    proto.getBoundingClientRect = function (this: HTMLElement): DOMRect {
+      read();
+      return { height: 120, width: 400, top: 0, left: 0, right: 400, bottom: 120, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    };
+    try {
+      mounted = mount(createElement(Pager, { index: 1, count: 3, onShift: vi.fn() },
+        createElement('div', null, 'a'), createElement('div', null, 'b'), createElement('div', null, 'c')));
+      const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
+      read.mockClear();
+      await flush(() => { viewport.dispatchEvent(pointer('pointerdown', { clientX: 200 })); });
+      await flush(() => { viewport.dispatchEvent(pointer('pointermove', { clientX: 120, clientY: 2 })); });
+      await flush(() => { viewport.dispatchEvent(pointer('pointermove', { clientX: 40, clientY: 2 })); });
+      expect(read).not.toHaveBeenCalled();
+      await flush(() => { viewport.dispatchEvent(pointer('pointerup', { clientX: 40, clientY: 2 })); });
+    } finally {
+      proto.getBoundingClientRect = original;
+    }
+  });
+
+  it('拖动中邻居页长高:视口跟上,不缩回当前页高度', async () => {
+    const callbacks: Array<() => void> = [];
+    const scope = globalThis as { ResizeObserver?: unknown };
+    const previous = scope.ResizeObserver;
+    scope.ResizeObserver = class {
+      constructor(callback: () => void) { callbacks.push(callback); }
+      observe(): void { /* 手动触发 */ }
+      disconnect(): void { /* 无 */ }
+    };
+    const proto = HTMLElement.prototype as unknown as { getBoundingClientRect: () => DOMRect };
+    const original = proto.getBoundingClientRect;
+    proto.getBoundingClientRect = function (this: HTMLElement): DOMRect {
+      const seeded = Number(this.dataset['height'] ?? '0');
+      return { height: seeded, width: 400, top: 0, left: 0, right: 400, bottom: seeded, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    };
+    try {
+      mounted = mount(createElement(Pager, { index: 0, count: 3, onShift: vi.fn() },
+        createElement('div', { 'data-height': '100' }, 'a'),
+        createElement('div', { 'data-height': '100' }, 'b'),
+        createElement('div', { 'data-height': '100' }, 'c')));
+      const viewport = mounted.query('.dsh-invest-home-pager-viewport') as HTMLElement;
+      const track = mounted.query('.dsh-invest-home-pager') as HTMLElement;
+      await flush(() => { viewport.dispatchEvent(pointer('pointerdown', { clientX: 200 })); });
+      await flush(() => { viewport.dispatchEvent(pointer('pointermove', { clientX: 120, clientY: 2 })); });
+      expect(viewport.style.height).toBe('100px');
+      // 邻居页(例如预取回来的「推荐」)在这时候撑高。
+      (track.children[1] as HTMLElement).dataset['height'] = '300';
+      await flush(() => { for (const callback of callbacks) callback(); });
+      expect(viewport.style.height).toBe('300px');
+      await flush(() => { viewport.dispatchEvent(pointer('pointerup', { clientX: 120, clientY: 2 })); });
+    } finally {
+      proto.getBoundingClientRect = original;
+      if (previous === undefined) delete scope.ResizeObserver;
+      else scope.ResizeObserver = previous;
     }
   });
 });

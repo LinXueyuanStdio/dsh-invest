@@ -22,7 +22,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
   type ReactElement,
@@ -141,6 +140,11 @@ interface Gesture {
   axis: 'none' | 'x' | 'y';
   /** 已经按哪个方向量过高度。只在方向翻转时重量,不逐帧读布局。 */
   heightFor: -1 | 0 | 1;
+  /**
+   * 轴锁吞掉的起始位移(带符号)。判定方向之前的那几像素没有跟随手指,
+   * 之后一直减掉它 —— 否则手指一动内容就「跳」一下,读起来就是不跟手。
+   */
+  compensation: number;
   lastX: number;
   lastAt: number;
   velocity: number;
@@ -185,15 +189,56 @@ export function Pager(props: PagerProps): ReactElement {
     setTransition({ index: props.index, instant: Math.abs(props.index - transition.index) > 1 });
   }
 
-  /** 写入拖动位移;0 就是回落。CSS 变量与 index 共同组成 transform。 */
-  const setDrag = (px: number): void => {
-    trackRef.current?.style.setProperty('--home-pager-drag', px === 0 ? '0px' : `${px.toFixed(1)}px`);
+  /*
+   * 位移直接写成 track 的 inline transform,不走自定义属性。
+   *
+   * 自定义属性会**继承**:每写一次,下面四页(卡片、列表、图表)整棵子树都要重算样式,
+   * 拖动时每帧一次,手感就糊了。transform 只有 track 自己的样式变化,而且能交给合成器。
+   */
+  const applyTransform = (dragPx: number, index: number): void => {
+    const track = trackRef.current;
+    if (track === null) return;
+    const drag = dragPx === 0 ? '0px' : `${dragPx.toFixed(1)}px`;
+    // 两段 translate3d 相加,而不是 calc(... + 负值):后者各浏览器写法更挑,
+    // 而 transform 列表按顺序叠加,语义一样。
+    track.style.transform = `translate3d(${-index * 100}%, 0, 0) translate3d(${drag}, 0, 0)`;
   };
 
-  /** 第 index 页的高度(量不到就是 0)。 */
+  /**
+   * 开关 track 上的过渡。按下时立刻关掉(不等 React 重渲染),否则第一帧的位移
+   * 会被 220ms 的过渡吃掉 —— 那种「先黏一下再动」就是不跟手。
+   */
+  const setTrackTransition = (enabled: boolean): void => {
+    const track = trackRef.current;
+    if (track !== null) track.style.transition = enabled ? '' : 'none';
+  };
+
+  /*
+   * 每一页的高度与视口宽度都在**变化时**量好缓存。
+   *
+   * 拖动起手时现量是这里最贵的一笔:一次 getBoundingClientRect 会强制整页同步布局,
+   * 而它恰好发生在手指刚过轴锁阈值的那一帧 —— 读起来就是「起手黏一下」。
+   * 现在读的都是缓存,拖动期间一次布局都不碰。
+   */
+  const heights = useRef<readonly number[]>([]);
+  const viewportWidth = useRef(0);
+
+  const measureChildren = useCallback((): void => {
+    const track = trackRef.current;
+    if (track === null) return;
+    const next: number[] = [];
+    for (const child of Array.from(track.children)) {
+      next.push((child as HTMLElement).getBoundingClientRect().height);
+    }
+    heights.current = next;
+    const viewport = viewportRef.current;
+    if (viewport !== null) viewportWidth.current = viewport.getBoundingClientRect().width;
+  }, []);
+
+  /** 第 index 页的高度(缓存;量不到就是 0)。 */
   const heightAt = useCallback((index: number): number => {
-    const child = trackRef.current?.children[index] as HTMLElement | undefined;
-    return child?.getBoundingClientRect().height ?? 0;
+    const cached = heights.current[index];
+    return typeof cached === 'number' && Number.isFinite(cached) ? cached : 0;
   }, []);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -205,6 +250,7 @@ export function Pager(props: PagerProps): ReactElement {
       y: event.clientY,
       axis: 'none',
       heightFor: 0,
+      compensation: 0,
       lastX: event.clientX,
       lastAt: Date.now(),
       velocity: 0,
@@ -220,6 +266,8 @@ export function Pager(props: PagerProps): ReactElement {
       if (Math.abs(dx) < AXIS_LOCK_PX && Math.abs(dy) < AXIS_LOCK_PX) return;
       current.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
       if (current.axis === 'x') {
+        current.compensation = dx === 0 ? 0 : Math.sign(dx) * AXIS_LOCK_PX;
+        setTrackTransition(false);
         setDragging(true);
         try {
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -240,17 +288,22 @@ export function Pager(props: PagerProps): ReactElement {
       current.heightFor = direction;
       const height = tallerOf(heightAt(props.index), heightAt(props.index + direction));
       const viewport = viewportRef.current;
-      if (viewport !== null && height > 0) viewport.style.height = `${height}px`;
+      if (viewport !== null && height > 0) {
+        // 拖动中高度要一步到位:带 180ms 过渡的话,手指下面那块可视区会一直追着长。
+        viewport.style.transition = 'none';
+        viewport.style.height = `${height}px`;
+      }
     }
     const now = Date.now();
     const elapsed = now - current.lastAt;
     if (elapsed > 0) current.velocity = (event.clientX - current.lastX) / elapsed;
     current.lastX = event.clientX;
     current.lastAt = now;
-    const atStart = props.index <= 0 && dx > 0;
-    const atEnd = props.index >= props.count - 1 && dx < 0;
-    const shift = atStart || atEnd ? dx * EDGE_RESISTANCE : dx;
-    setDrag(shift);
+    // 减掉轴锁吞掉的那几像素:内容从第一帧起就和手指 1:1,没有起手的跳变。
+    const mx = dx - current.compensation;
+    const atStart = props.index <= 0 && mx > 0;
+    const atEnd = props.index >= props.count - 1 && mx < 0;
+    applyTransform(atStart || atEnd ? mx * EDGE_RESISTANCE : mx, props.index);
   };
 
   /*
@@ -297,8 +350,7 @@ export function Pager(props: PagerProps): ReactElement {
     const velocity = current.velocity;
     reset();
     if (!horizontal) return;
-    const width = viewportRef.current?.getBoundingClientRect().width ?? 0;
-    const direction = decideSwipe(dx, width, velocity);
+    const direction = decideSwipe(dx, viewportWidth.current, velocity);
     // 端点没有下一页:往端点外甩一下不该切到不存在的页(手感与原生分页一致)。
     const next = props.index + direction;
     if (direction !== 0 && next >= 0 && next <= props.count - 1) props.onShift(direction);
@@ -309,33 +361,49 @@ export function Pager(props: PagerProps): ReactElement {
    * 但 track 的高度是最高那一页;不裁的话短页(热榜)下面会留一大块空白。
    */
   const measure = useCallback((): void => {
-    const track = trackRef.current;
     const viewport = viewportRef.current;
-    if (track === null || viewport === null) return;
-    const height = heightAt(props.index);
-    if (height > 0) viewport.style.height = `${height}px`;
+    if (viewport === null) return;
+    /*
+     * 拖动途中被观察者叫醒(邻居页预取回来、长高了):这时视口必须取两页的较大者,
+     * 否则一醒就缩回当前页高度,手指底下那块可视区会突然被裁掉。
+     */
+    const current = gesture.current;
+    const dragging = current !== null && current.axis === 'x';
+    const neighbor = current !== null && current.heightFor !== 0 ? current.heightFor : 1;
+    const height = dragging
+      ? tallerOf(heightAt(props.index), heightAt(props.index + neighbor))
+      : heightAt(props.index);
+    if (height <= 0) return;
+    if (dragging) viewport.style.transition = 'none';
+    viewport.style.height = `${height}px`;
   }, [heightAt, props.index]);
 
   useLayoutEffect(() => {
+    measureChildren();
     measure();
     if (typeof ResizeObserver === 'undefined') return undefined;
-    const child = trackRef.current?.children[props.index] as HTMLElement | undefined;
-    if (child === undefined) return undefined;
-    const observer = new ResizeObserver(() => { measure(); });
-    observer.observe(child);
+    const track = trackRef.current;
+    if (track === null) return undefined;
+    // 观察**每一页**:邻居的高度要在它自己长高时就更新,而不是等切过去再量。
+    const observer = new ResizeObserver(() => { measureChildren(); measure(); });
+    for (const child of Array.from(track.children)) observer.observe(child);
     return () => { observer.disconnect(); };
-  }, [measure, props.count]);
+  }, [measure, measureChildren, props.count]);
 
   const reset = (): void => {
-    setDrag(0);
+    setTrackTransition(true);
+    const viewport = viewportRef.current;
+    if (viewport !== null) viewport.style.transition = '';
+    applyTransform(0, props.index);
     if (gesture.current !== null) gesture.current = null;
     setDragging(false);
     measure();
   };
 
-  const trackStyle = {
-    '--home-pager-index': String(props.index),
-  } as CSSProperties;
+  // 落点跟着 index 走:切页(点标签、键盘、手势)都从当前位移过渡到新页。
+  useLayoutEffect(() => {
+    applyTransform(0, props.index);
+  }, [props.index]);
 
   /*
    * 手势挂在**视口**而不是 track 上:track 自己带 transform,指针捕获挂在被变换的
@@ -359,7 +427,6 @@ export function Pager(props: PagerProps): ReactElement {
   }, createElement('div', {
     ref: trackRef,
     className: 'dsh-invest-home-pager',
-    style: trackStyle,
     'data-dragging': dragging ? 'true' : 'false',
     'data-instant': transition.instant ? 'true' : 'false',
   }, props.children));
