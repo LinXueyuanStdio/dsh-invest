@@ -1581,7 +1581,7 @@ export const DICT_ZH = {
   'pluginPage.stateFailed': '失败',
   'pluginPage.configureSource': '配置{source}',
   'pluginPage.boardTitle': '数据源组合',
-  'pluginPage.boardLede': '按市场分组；开关在下方组件列表里。',
+  'pluginPage.boardLede': '按市场分组；开关即时生效。',
   'pluginPage.sourcesSection': '数据源',
   'pluginPage.componentsRowTitle': '页面与引擎',
   'pluginPage.componentsRowMeta': '随工作台启用',
