@@ -406,9 +406,9 @@ export const VIBEN_CSS = `
 .dsh-invest-viben-today-row {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
-  padding: 7px 0;
+  padding: 6px 0;
   border-bottom: 1px solid color-mix(in srgb, var(--viben-border) 50%, transparent);
 }
 

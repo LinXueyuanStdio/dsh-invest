@@ -107,7 +107,7 @@ function LimitUpTable(props: {
 }): ReactElement {
   const { t } = props;
   return (
-    <div className="dsh-invest-eastmoney-table">
+    <div className="dsh-invest-eastmoney-table" data-table="limit-up">
       <div className="dsh-invest-eastmoney-head dsh-invest-eastmoney-row-limit-up">
         <span>{t('limitUp.name')}</span>
         <span className="dsh-invest-eastmoney-num">{t('limitUp.streak')}</span>
@@ -142,7 +142,7 @@ function LimitUpDetailTable(props: {
 }): ReactElement {
   const { t } = props;
   return (
-    <div className="dsh-invest-eastmoney-table">
+    <div className="dsh-invest-eastmoney-table" data-table="limit-up-detail">
       <div className="dsh-invest-eastmoney-head dsh-invest-eastmoney-row-limit-up-detail">
         <span>{t('limitUp.name')}</span>
         <span className="dsh-invest-eastmoney-num">{t('stock.code')}</span>

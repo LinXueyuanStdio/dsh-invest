@@ -75,7 +75,7 @@ function SectorsTable(props: {
   // 行内条形只做相对强弱的视觉提示;涨跌幅本身仍是唯一的数值来源。
   const maxAbs = props.rows.reduce((top, row) => Math.max(top, Math.abs(row.changePct)), 0);
   return (
-    <div className="dsh-invest-eastmoney-table">
+    <div className="dsh-invest-eastmoney-table" data-table="sectors">
       <div className="dsh-invest-eastmoney-head dsh-invest-eastmoney-row-sectors">
         <span>{t('sector.name')}</span>
         <span className="dsh-invest-eastmoney-num">{t('sector.change')}</span>

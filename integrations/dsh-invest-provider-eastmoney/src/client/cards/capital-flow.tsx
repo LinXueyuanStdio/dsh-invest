@@ -81,7 +81,7 @@ function FlowTable(props: {
     ? 'dsh-invest-eastmoney-row-capital-flow-detail'
     : 'dsh-invest-eastmoney-row-capital-flow';
   return (
-    <div className="dsh-invest-eastmoney-table">
+    <div className="dsh-invest-eastmoney-table" data-table={detail ? 'capital-flow-detail' : 'capital-flow'}>
       <div className={`dsh-invest-eastmoney-head ${rowClass}`}>
         {detail ? <span className="dsh-invest-eastmoney-rank">{t('stock.rank')}</span> : null}
         <span>{t('stock.name')}</span>

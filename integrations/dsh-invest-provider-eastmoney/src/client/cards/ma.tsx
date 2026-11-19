@@ -124,7 +124,7 @@ export function MaCard(props: HomeCardProps): ReactElement {
           return (
             <>
               {staleBlock(t, stale)}
-              <div className="dsh-invest-eastmoney-ma-list">
+              <div className="dsh-invest-eastmoney-ma-list" data-table="ma">
                 <div className="dsh-invest-eastmoney-ma-head">
                   <span className="dsh-invest-eastmoney-ma-date">{t('ma.date')}</span>
                   <span>{t('ma.name')}</span>

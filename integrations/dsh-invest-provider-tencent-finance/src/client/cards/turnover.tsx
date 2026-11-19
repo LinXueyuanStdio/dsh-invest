@@ -104,8 +104,12 @@ function TurnoverChart(props: {
   const height = props.large ? 100 : 34;
   const width = 100;
   const max = props.points.reduce((top, point) => Math.max(top, point.amount), 0);
-  const step = width / Math.max(1, props.points.length);
-  const barWidth = Math.max(0.35, step * 0.72);
+  /*
+   * 首根贴左、末根贴右:图表与上面的数值/下面的说明共享同一条边线,而不是每根柱子
+   * 各留半个格子的空。根数为 1 时没有间距,单根就是整宽。
+   */
+  const barWidth = Math.max(0.35, (width / Math.max(1, props.points.length)) * 0.72);
+  const step = props.points.length > 1 ? (width - barWidth) / (props.points.length - 1) : 0;
   return (
     <svg
       className={`dsh-invest-tencent-chart${props.large ? ' dsh-invest-tencent-chart-detail' : ''}`}
@@ -131,7 +135,7 @@ function TurnoverChart(props: {
           <rect
             key={point.date}
             className={`dsh-invest-tencent-bar${latest ? ' dsh-invest-tencent-bar-latest' : ''}`}
-            x={index * step + (step - barWidth) / 2}
+            x={index * step}
             y={height - barHeight}
             width={barWidth}
             height={barHeight}
@@ -187,7 +191,6 @@ export function TurnoverCard(props: HomeCardProps): ReactElement {
               <LatestBlock latest={latest} previous={previous} locale={props.locale} detail={false} />
               <TurnoverChart points={points} locale={props.locale} large={false} />
               <p className="dsh-invest-tencent-caption">{t('turnover.caption', { count: points.length })}</p>
-              {caveatBlock(t)}
             </>
           );
         }}

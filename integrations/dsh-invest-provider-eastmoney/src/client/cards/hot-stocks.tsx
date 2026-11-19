@@ -76,7 +76,7 @@ function StocksTable(props: {
   const t = translator(props.locale);
   const detail = props.detail;
   return (
-    <div className="dsh-invest-eastmoney-table">
+    <div className="dsh-invest-eastmoney-table" data-table={detail ? 'stocks-detail' : 'stocks'}>
       <div className={`dsh-invest-eastmoney-head ${detail ? 'dsh-invest-eastmoney-row-stocks-detail' : 'dsh-invest-eastmoney-row-stocks'}`}>
         <span className="dsh-invest-eastmoney-rank">{t('stock.rank')}</span>
         <span>{t('stock.name')}</span>

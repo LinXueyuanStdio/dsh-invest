@@ -51,24 +51,65 @@ export const EASTMONEY_CSS = `
 }
 
 .dsh-invest-eastmoney-table {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  /* 列宽由父级网格定义,表头与每一行用 subgrid 共享 —— 这才是同一张表对齐的前提。 */
+  column-gap: var(--eastmoney-gap);
+  row-gap: 0;
   min-width: 0;
+}
+
+.dsh-invest-eastmoney-table[data-table='stocks'] {
+  grid-template-columns: 1.8em minmax(0, 1fr) auto auto auto;
+}
+
+.dsh-invest-eastmoney-table[data-table='stocks-detail'] {
+  grid-template-columns: 1.8em minmax(0, 1.6fr) 4.4em auto auto auto;
+}
+
+.dsh-invest-eastmoney-table[data-table='sectors'] {
+  grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+}
+
+.dsh-invest-eastmoney-table[data-table='limit-up'] {
+  grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1.3fr);
+}
+
+.dsh-invest-eastmoney-table[data-table='limit-up-detail'] {
+  grid-template-columns: minmax(0, 1.2fr) 4.4em auto auto auto auto minmax(0, 1.2fr);
+}
+
+.dsh-invest-eastmoney-table[data-table='capital-flow'] {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+
+.dsh-invest-eastmoney-table[data-table='capital-flow-detail'] {
+  grid-template-columns: 1.8em minmax(0, 1.4fr) 4.4em auto auto auto auto;
 }
 
 .dsh-invest-eastmoney-head,
 .dsh-invest-eastmoney-row {
   display: grid;
   align-items: center;
-  gap: var(--eastmoney-gap);
   min-width: 0;
-  padding: 5px 5px;
+  /* 横向不留内缩:表头、数据行与卡片标题共用同一条左边线。 */
+  padding: 4px 0;
   font-variant-numeric: tabular-nums;
 }
 
+/* 每个变体既是父级模板的名字,也是「这一行参与 subgrid」的锚点。 */
+.dsh-invest-eastmoney-row-stocks,
+.dsh-invest-eastmoney-row-stocks-detail,
+.dsh-invest-eastmoney-row-sectors,
+.dsh-invest-eastmoney-row-limit-up,
+.dsh-invest-eastmoney-row-limit-up-detail,
+.dsh-invest-eastmoney-row-capital-flow,
+.dsh-invest-eastmoney-row-capital-flow-detail {
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
 .dsh-invest-eastmoney-head {
-  padding-bottom: 6px;
+  padding-bottom: 5px;
   color: var(--eastmoney-muted);
   font-size: 10.5px;
   border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 80%, transparent);
@@ -121,34 +162,6 @@ export const EASTMONEY_CSS = `
 .dsh-invest-eastmoney-row:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary, #2563eb);
   outline-offset: -2px;
-}
-
-.dsh-invest-eastmoney-row-stocks {
-  grid-template-columns: 1.8em minmax(0, 1fr) auto auto auto;
-}
-
-.dsh-invest-eastmoney-row-stocks-detail {
-  grid-template-columns: 1.8em minmax(0, 1.6fr) 4.4em auto auto auto;
-}
-
-.dsh-invest-eastmoney-row-sectors {
-  grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
-}
-
-.dsh-invest-eastmoney-row-limit-up {
-  grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1.3fr);
-}
-
-.dsh-invest-eastmoney-row-limit-up-detail {
-  grid-template-columns: minmax(0, 1.2fr) 4.4em auto auto auto auto minmax(0, 1.2fr);
-}
-
-.dsh-invest-eastmoney-row-capital-flow {
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-}
-
-.dsh-invest-eastmoney-row-capital-flow-detail {
-  grid-template-columns: 1.8em minmax(0, 1.4fr) 4.4em auto auto auto auto;
 }
 
 .dsh-invest-eastmoney-calendar-list {
@@ -436,9 +449,9 @@ export const EASTMONEY_CSS = `
 .dsh-invest-eastmoney-count {
   display: flex;
   align-items: baseline;
-  gap: 7px;
-  margin: 0 0 8px;
-  padding: 0 1px 7px;
+  gap: 6px;
+  margin: 0 0 5px;
+  padding: 0 1px 5px;
   border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 55%, transparent);
 }
 
@@ -450,27 +463,28 @@ export const EASTMONEY_CSS = `
 .dsh-invest-eastmoney-count-value {
   color: var(--eastmoney-text);
   font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
 .dsh-invest-eastmoney-ma-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: 6.6em minmax(0, 1fr) auto auto;
+  column-gap: var(--eastmoney-gap);
+  row-gap: 0;
   min-width: 0;
 }
 
 .dsh-invest-eastmoney-ma-head,
 .dsh-invest-eastmoney-ma-row {
   display: grid;
-  grid-template-columns: 6.6em minmax(0, 1fr) auto auto;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
   align-items: start;
-  gap: var(--eastmoney-gap);
   min-width: 0;
-  padding: 6px 4px 6px 14px;
+  padding: 5px 4px 5px 14px;
   border-bottom: 1px solid color-mix(in srgb, var(--eastmoney-border) 55%, transparent);
 }
 
@@ -683,8 +697,7 @@ export const EASTMONEY_CSS = `
   }
 
   /* 窄卡先收起日期列：披露日期在详情里仍在，标题里的「哪天」不是扫读的第一列。 */
-  .dsh-invest-eastmoney-ma-head,
-  .dsh-invest-eastmoney-ma-row {
+  .dsh-invest-eastmoney-ma-list {
     grid-template-columns: minmax(0, 1fr) auto auto;
   }
 
@@ -724,15 +737,43 @@ export const EASTMONEY_CSS = `
 
 .dsh-invest-eastmoney-dc-list {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 7px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
   min-width: 0;
 }
 
-/* 双列只在宽卡上出现:单列时每条入口的说明才不会被省略号吃掉。 */
-@container (min-width: 380px) {
-  .dsh-invest-eastmoney-dc-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+/* 窄卡先把说明收起来:两列入口本身仍然对齐,title 上还能悬停看到全文。 */
+@container (max-width: 360px) {
+  /* 视觉上收起,读屏仍能读到这一行说明(不是 display:none)。 */
+  .dsh-invest-eastmoney-dc-hint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+/* 再窄一点就把图标与箭头收小,让入口名不被截断。 */
+@container (max-width: 340px) {
+  .dsh-invest-eastmoney-dc-row {
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 5px;
+    padding: 6px;
+  }
+
+  .dsh-invest-eastmoney-dc-icon {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+  }
+
+  .dsh-invest-eastmoney-dc-arrow {
+    display: none;
   }
 }
 
@@ -740,9 +781,9 @@ export const EASTMONEY_CSS = `
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   width: 100%;
-  padding: 8px 8px;
+  padding: 7px 7px;
   border: 1px solid color-mix(in srgb, var(--eastmoney-border) 90%, transparent);
   border-radius: 9px;
   background: color-mix(in srgb, var(--eastmoney-text) 3%, transparent);
@@ -800,18 +841,13 @@ export const EASTMONEY_CSS = `
 
 .dsh-invest-eastmoney-dc-note {
   margin: 0;
-  padding-top: 7px;
+  padding-top: 5px;
   border-top: 1px solid color-mix(in srgb, var(--eastmoney-border) 55%, transparent);
   color: var(--eastmoney-muted);
   font-size: 10.5px;
   line-height: 1.4;
 }
 
-@container (max-width: 240px) {
-  .dsh-invest-eastmoney-dc-hint {
-    display: none;
-  }
-}
 `;
 
 /**
