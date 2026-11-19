@@ -194,7 +194,9 @@ export function eastmoneyAccepts(venue: string, ticker: string): boolean {
 export function eastmoneyMarkets(venue: string): readonly MarketDecl[] {
   return [{
     family: venueDeclOf(venue)?.marketType ?? 'etf',
-    display: { zh: '场内基金', en: 'On-exchange funds' },
+    display: (venueDeclOf(venue)?.marketType === 'stock'
+      ? { zh: '股票', en: 'Stocks' }
+      : { zh: '场内基金', en: 'On-exchange funds' }),
     symbols: { matches: (ticker: string) => eastmoneyAccepts(venue, ticker) },
     clock: {
       timezone: 'Asia/Shanghai',
@@ -265,7 +267,7 @@ export function eastmoneyHistoryFacet(venue: string, baseUrl: string = KLINE_BAS
     },
     async fetch(q, port) {
       const symbol = eastmoneySymbolOf(venue, q.series.symbol);
-      if (symbol === undefined) throw new Error(`${q.series.symbol} 不是场内基金代码。`);
+      if (symbol === undefined) throw new Error(`${q.series.symbol} 不属于该 venue 的品种。`);
       const klt = KLT[q.series.timeframe];
       if (klt === undefined) {
         throw new Error(`eastmoney 不支持周期 ${String(q.series.timeframe)}。`);

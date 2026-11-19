@@ -38,7 +38,9 @@ export const LAKE_MARKET_TYPE = 'etf';
  * @returns 市场类型。
  */
 export function lakeMarketTypeOf(venue: string): string {
-  return venueDeclOf(venue)?.marketType ?? LAKE_MARKET_TYPE;
+  const type = venueDeclOf(venue)?.marketType;
+  if (type === undefined) throw new TypeError(`eastmoney: 不认识的 venue ${venue}`);
+  return type;
 }
 
 /** 一次回填最多要多少根（与 history 的 `MAX_LIMIT` 无关：湖按区间推进）。 */
