@@ -24,7 +24,7 @@ import type {
   Timeframe,
   VenueErrorKind,
 } from 'dsh-invest';
-import { KLINE_BASE, KLINE_UT, SOURCE_ID } from '../shared/descriptor.ts';
+import { KLINE_BASE, KLINE_UT, SOURCE_ID, venueDeclOf } from '../shared/descriptor.ts';
 import { fetchCatalog } from './catalog.ts';
 import { A_SHARE_HOLIDAYS, parseEastmoneyKline } from './facets.ts';
 import { eastmoneySymbolOf } from './symbol.ts';
@@ -38,7 +38,7 @@ export const LAKE_MARKET_TYPE = 'etf';
  * @returns 市场类型。
  */
 export function lakeMarketTypeOf(venue: string): string {
-  return venue === 'eastmoney.bj' ? 'stock' : LAKE_MARKET_TYPE;
+  return venueDeclOf(venue)?.marketType ?? LAKE_MARKET_TYPE;
 }
 
 /** 一次回填最多要多少根（与 history 的 `MAX_LIMIT` 无关：湖按区间推进）。 */
