@@ -225,7 +225,7 @@ export function eastmoneyCatalogFacet(venue: string, catalogBase: string = CATAL
         hosts: catalogBase === CATALOG_BASE ? CATALOG_HOSTS : [catalogBase],
       });
       return instruments.map((instrument) => {
-        const row = venueSymbolOf(instrument);
+        const row = venueSymbolOf(instrument, venue as never);
         return {
           ticker: row.ticker,
           ...(row.description === undefined ? {} : { description: row.description }),

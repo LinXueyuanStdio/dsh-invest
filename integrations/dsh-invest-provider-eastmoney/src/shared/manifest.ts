@@ -70,11 +70,11 @@ export function eastmoneyManifests(): readonly VenueManifest[] {
     order: 20 + index,
     markets: eastmoneyMarkets(venue.id),
     facets: {
-      ...(venue.marketType === 'etf' ? { catalog: eastmoneyCatalogFacet(venue.id) } : {}),
+      catalog: eastmoneyCatalogFacet(venue.id),
       history: eastmoneyHistoryFacet(venue.id),
       // 同一份 detail 注册三次会让合并式 profile 把上游读三遍；只挂一份。
       ...(venue.id === 'eastmoney.sh.stock' ? { detail: eastmoneyDetailFacet() } : {}),
-      ...(venue.marketType === 'etf' ? { lake: eastmoneyLakeFacet(venue.id) } : {}),
+      lake: eastmoneyLakeFacet(venue.id),
     },
   }));
 }

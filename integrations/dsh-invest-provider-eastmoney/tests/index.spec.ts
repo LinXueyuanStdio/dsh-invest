@@ -77,7 +77,7 @@ describe('apply', () => {
     expect(host.manifests).toHaveLength(5);
     const manifest = host.manifests.find((m) => m.id === 'eastmoney.sh.stock')!;
     expect(manifest.id).toBe('eastmoney.sh.stock');
-    expect(Object.keys(manifest.facets).sort()).toEqual(['detail', 'history']);
+    expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'history', 'lake']);
     expect(manifest.markets.length).toBeGreaterThan(0);
 
     const detail = manifest.facets.detail!;
@@ -88,7 +88,7 @@ describe('apply', () => {
     expect(typeof detail.depth).toBe('function');
 
     expect(host.datasets.map((one) => one.id)).toEqual([
-      'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
+      'eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
       'eastmoney:breadth', 'eastmoney:movers', 'eastmoney:hotspots',
       'eastmoney:capital-flow', 'eastmoney:calendar', 'eastmoney:ma',
       'eastmoney:headlines', 'eastmoney:flash', 'eastmoney:trends',

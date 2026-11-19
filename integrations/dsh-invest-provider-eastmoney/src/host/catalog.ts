@@ -16,7 +16,7 @@
  */
 
 import type { VenueSymbol } from 'dsh-invest';
-import { CATALOG_BASE, CATALOG_FS, CATALOG_HOSTS, CATALOG_UT } from '../shared/descriptor.ts';
+import { CATALOG_BASE, CATALOG_HOSTS, CATALOG_UT, venueDeclOf, type EastmoneyVenueId } from '../shared/descriptor.ts';
 import { eastmoneySymbolOf, marketOfField, type EastmoneyMarket } from './symbol.ts';
 
 /** 上游单页最多 100 条(`pz` 超过 100 会被夹回 100)。 */
@@ -116,7 +116,7 @@ export function parseCatalogPage(venue: string, payload: unknown): CatalogPage {
  * @param base - 端点 origin(测试可换)。
  * @returns 完整 URL。
  */
-export function catalogUrl(page: number, pageSize = CATALOG_PAGE_SIZE, base = CATALOG_BASE): string {
+export function catalogUrl(page: number, pageSize = CATALOG_PAGE_SIZE, base = CATALOG_BASE, fs?: string): string {
   const size = Math.min(CATALOG_PAGE_SIZE, Math.max(1, Math.floor(pageSize)));
   const params = new URLSearchParams({
     pn: String(Math.max(1, Math.floor(page))),
@@ -127,7 +127,7 @@ export function catalogUrl(page: number, pageSize = CATALOG_PAGE_SIZE, base = CA
     fltt: '2',
     invt: '2',
     fid: 'f12',
-    fs: CATALOG_FS,
+    fs: fs ?? '',
     fields: 'f12,f13,f14',
   });
   return `${base}/api/qt/clist/get?${params.toString()}`;
@@ -170,7 +170,7 @@ export async function fetchCatalog(
     let ok = false;
     for (let index = active; index < hosts.length; index += 1) {
       try {
-        const response = await http(catalogUrl(page, pageSize, hosts[index]));
+        const response = await http(catalogUrl(page, pageSize, hosts[index], venueDeclOf(venue)?.fs));
         if (response.status < 200 || response.status >= 300) {
           failure = new Error(`东方财富列表返回 HTTP ${response.status}。`);
           continue;
@@ -210,10 +210,10 @@ export async function fetchCatalog(
  * @param instrument - 目录行。
  * @returns `VenueSymbol`。
  */
-export function venueSymbolOf(instrument: EastmoneyInstrument): VenueSymbol {
+export function venueSymbolOf(instrument: EastmoneyInstrument, venue: EastmoneyVenueId): VenueSymbol {
   return {
     ticker: instrument.code,
     description: instrument.name,
-    type: 'etf',
+    type: venueDeclOf(venue)?.marketType === 'stock' ? 'stock' : 'etf',
   };
 }
