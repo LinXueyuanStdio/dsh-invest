@@ -119,7 +119,7 @@ function FlowTable(props: {
   );
 }
 
-/** 卡片 body。 */
+/** 卡片 body:主力净流入做成带发散条的榜单。 */
 export function CapitalFlowCard(props: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
@@ -128,17 +128,60 @@ export function CapitalFlowCard(props: HomeCardProps): ReactElement {
         locale={props.locale}
         data={props.data}
         ready={(value, stale) => {
-          const rows = flowsOf(value);
-          if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
+          const all = flowsOf(value);
+          if (all === undefined || all.length === 0) return stateBlock(t, 'state.empty');
+          const rows = all.slice(0, CARD_ROWS);
+          const inflow = rows.reduce((sum, row) => sum + Math.max(0, row.mainNet), 0);
+          const outflow = rows.reduce((sum, row) => sum + Math.min(0, row.mainNet), 0);
+          const maxAbs = rows.reduce((top, row) => Math.max(top, Math.abs(row.mainNet)), 0);
           return (
             <>
               {staleBlock(t, stale)}
-              <FlowTable
-                rows={rows.slice(0, CARD_ROWS)}
-                locale={props.locale}
-                detail={false}
-                openInstrument={props.openInstrument}
-              />
+              <div className="dsh-invest-eastmoney-flow-summary">
+                <span className="dsh-invest-eastmoney-up">
+                  {t('flow.summary.in', { amount: formatSignedAmount(inflow, props.locale) })}
+                </span>
+                <span className="dsh-invest-eastmoney-down">
+                  {t('flow.summary.out', { amount: formatSignedAmount(outflow, props.locale) })}
+                </span>
+              </div>
+              <div className="dsh-invest-eastmoney-flow-list">
+                {rows.map((row, index) => {
+                  const tone = row.mainNet > 0 ? 'up' : row.mainNet < 0 ? 'down' : 'flat';
+                  const ratio = maxAbs > 0 ? Math.min(1, Math.abs(row.mainNet) / maxAbs) : 0;
+                  return (
+                    <button
+                      key={row.ticker}
+                      type="button"
+                      className="dsh-invest-eastmoney-flow-row"
+                      data-card-interactive="true"
+                      data-capital-flow-ticker={row.ticker}
+                      data-rank={index + 1}
+                      onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
+                    >
+                      <span className="dsh-invest-eastmoney-flow-id">
+                        <span className="dsh-invest-eastmoney-flow-name" title={row.name}>{row.name}</span>
+                        <span className="dsh-invest-eastmoney-flow-meta">
+                          {row.ticker} · {formatPrice(row.price)} · {formatPct(row.changePct)}
+                        </span>
+                      </span>
+                      <span className="dsh-invest-eastmoney-flow-bar" aria-hidden="true">
+                        <span
+                          className="dsh-invest-eastmoney-flow-bar-fill"
+                          data-tone={tone}
+                          style={{ width: `${ratio * 50}%` }}
+                        />
+                      </span>
+                      <span className={`dsh-invest-eastmoney-flow-net ${toneClass(row.mainNet)}`}>
+                        {formatSignedAmount(row.mainNet, props.locale)}
+                      </span>
+                      <span className={`dsh-invest-eastmoney-flow-pct ${toneClass(row.mainPct)}`}>
+                        {formatPct(row.mainPct)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </>
           );
         }}

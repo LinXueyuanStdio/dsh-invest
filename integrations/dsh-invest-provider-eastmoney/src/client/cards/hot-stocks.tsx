@@ -112,7 +112,7 @@ function StocksTable(props: {
   );
 }
 
-/** 卡片 body。 */
+/** 卡片 body:热度榜做成带涨跌条的自解释数据行,不再套一张表头。 */
 export function HotStocksCard(props: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
@@ -121,17 +121,62 @@ export function HotStocksCard(props: HomeCardProps): ReactElement {
         locale={props.locale}
         data={props.data}
         ready={(value, stale) => {
-          const rows = stocksOf(value);
-          if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
+          const all = stocksOf(value);
+          if (all === undefined || all.length === 0) return stateBlock(t, 'state.empty');
+          const rows = all.slice(0, CARD_ROWS);
+          const up = rows.filter((row) => row.changePct > 0).length;
+          const down = rows.filter((row) => row.changePct < 0).length;
+          const turnover = rows.reduce((sum, row) => sum + row.turnover, 0);
+          const maxAbs = rows.reduce((top, row) => Math.max(top, Math.abs(row.changePct)), 0);
           return (
             <>
               {staleBlock(t, stale)}
-              <StocksTable
-                rows={rows.slice(0, CARD_ROWS)}
-                locale={props.locale}
-                detail={false}
-                openInstrument={props.openInstrument}
-              />
+              <div className="dsh-invest-eastmoney-stock-summary">
+                <span className="dsh-invest-eastmoney-stock-summary-count">
+                  {t('stock.summary.count', { count: rows.length })}
+                </span>
+                <span className="dsh-invest-eastmoney-up">{t('stock.summary.up', { count: up })}</span>
+                <span className="dsh-invest-eastmoney-down">{t('stock.summary.down', { count: down })}</span>
+                <span className="dsh-invest-eastmoney-stock-summary-turnover">
+                  {t('stock.summary.turnover', { amount: formatAmount(turnover, props.locale) })}
+                </span>
+              </div>
+              <div className="dsh-invest-eastmoney-stock-list">
+                {rows.map((row, index) => {
+                  const tone = row.changePct > 0 ? 'up' : row.changePct < 0 ? 'down' : 'flat';
+                  const ratio = maxAbs > 0 ? Math.min(1, Math.abs(row.changePct) / maxAbs) : 0;
+                  return (
+                    <button
+                      key={row.ticker}
+                      type="button"
+                      className="dsh-invest-eastmoney-stock-row"
+                      data-card-interactive="true"
+                      data-stock-ticker={row.ticker}
+                      data-rank={index + 1}
+                      onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
+                    >
+                      <span className="dsh-invest-eastmoney-stock-rank">{index + 1}</span>
+                      <span className="dsh-invest-eastmoney-stock-id">
+                        <span className="dsh-invest-eastmoney-stock-name" title={row.name}>{row.name}</span>
+                        <span className="dsh-invest-eastmoney-stock-meta">
+                          {row.ticker} · {formatAmount(row.turnover, props.locale)}
+                        </span>
+                      </span>
+                      <span className="dsh-invest-eastmoney-stock-bar" aria-hidden="true">
+                        <span
+                          className="dsh-invest-eastmoney-stock-bar-fill"
+                          data-tone={tone}
+                          style={{ width: `${ratio * 50}%` }}
+                        />
+                      </span>
+                      <span className="dsh-invest-eastmoney-stock-price">{formatPrice(row.price)}</span>
+                      <span className={`dsh-invest-eastmoney-stock-pct ${toneClass(row.changePct)}`}>
+                        {formatPct(row.changePct)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </>
           );
         }}

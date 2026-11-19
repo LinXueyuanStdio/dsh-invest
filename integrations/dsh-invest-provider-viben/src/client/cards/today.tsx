@@ -46,7 +46,8 @@ const MAX_TICKERS = 3;
  * @returns `<venue>:<code>`。
  */
 function aShareInstrumentId(code: string): string {
-  const venue = /^(5|6|9|11|12)/.test(code)
+  if (/^(5|15|16|18)/.test(code)) return `eastmoney.${/^5/.test(code) ? 'sh' : 'sz'}.etf:${code}`;
+  const venue = /^(92)/.test(code) ? 'eastmoney.bj.stock' : /^(6|11|12)/.test(code)
     ? 'eastmoney.sh.stock'
     : /^(4|8)/.test(code)
       ? 'eastmoney.bj.stock'
@@ -193,18 +194,23 @@ function TopicRow(props: {
   readonly index: number;
   readonly locale?: string;
   readonly detail: boolean;
+  readonly lead?: boolean;
   openInstrument(instrumentId: string, template?: string): void;
 }): ReactElement {
-  const { row, index, locale, detail } = props;
+  const { row, index, locale, detail, lead = false } = props;
   const t = translator(locale);
   const time = row.createdAt === undefined ? '' : timeAgo(row.createdAt, locale ?? 'zh');
   const tickers = (row.tickers ?? []).slice(0, MAX_TICKERS);
   return (
-    <li className="dsh-invest-viben-today-row" data-viben-index={index}>
+    <li
+      className="dsh-invest-viben-today-row"
+      data-viben-index={index}
+      data-lead={lead ? 'true' : 'false'}
+    >
       <span className="dsh-invest-viben-today-rank">{index + 1}</span>
       <div className="dsh-invest-viben-today-main">
         <p className="dsh-invest-viben-today-title" title={row.title}>{row.title}</p>
-        {detail && row.summary !== undefined
+        {(detail || lead) && row.summary !== undefined
           ? <p className="dsh-invest-viben-today-summary">{row.summary}</p>
           : null}
         <div className="dsh-invest-viben-today-meta">
@@ -258,6 +264,7 @@ function TopicList(props: {
           index={index}
           locale={props.locale}
           detail={props.detail}
+          lead={!props.detail && index === 0}
           openInstrument={props.openInstrument}
         />
       ))}
@@ -276,11 +283,21 @@ export function TodayCard(props: HomeCardProps): ReactElement {
         ready={(value, stale) => {
           const rows = rowsOf(value);
           if (rows === undefined || rows.length === 0) return stateBlock(t, 'today.empty');
+          const visible = rows.slice(0, CARD_ROWS);
+          const likes = visible.reduce((sum, row) => sum + (row.heat ?? 0), 0);
           return (
             <>
               {staleBlock(t, stale)}
+              <div className="dsh-invest-viben-today-summary">
+                <span className="dsh-invest-viben-today-summary-count">
+                  {t('today.summary.count', { count: visible.length })}
+                </span>
+                <span className="dsh-invest-viben-today-summary-likes">
+                  {t('today.summary.likes', { count: likes })}
+                </span>
+              </div>
               <TopicList
-                rows={rows.slice(0, CARD_ROWS)}
+                rows={visible}
                 locale={props.locale}
                 detail={false}
                 openInstrument={props.openInstrument}

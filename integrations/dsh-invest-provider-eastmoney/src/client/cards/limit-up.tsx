@@ -99,38 +99,50 @@ function streakText(t: Translate, streak: number | undefined): string {
   return streak === undefined ? DASH : t('limitUp.streakValue', { count: streak });
 }
 
-/** 卡片里的一列(5 行)。 */
+/** 卡片里的一列(5 行):先给梯队,再给逐只的首封与原因。 */
 function LimitUpTable(props: {
   readonly rows: readonly LimitUpRow[];
   readonly t: Translate;
   openInstrument(instrumentId: string, template?: string): void;
 }): ReactElement {
   const { t } = props;
+  const ladder = new Map<number, number>();
+  for (const row of props.rows) {
+    const step = row.streak === undefined || row.streak < 1 ? 1 : row.streak;
+    ladder.set(step, (ladder.get(step) ?? 0) + 1);
+  }
+  const steps = [...ladder.entries()].sort((left, right) => right[0] - left[0]);
   return (
-    <div className="dsh-invest-eastmoney-table" data-table="limit-up">
-      <div className="dsh-invest-eastmoney-head dsh-invest-eastmoney-row-limit-up">
-        <span>{t('limitUp.name')}</span>
-        <span className="dsh-invest-eastmoney-num">{t('limitUp.streak')}</span>
-        <span className="dsh-invest-eastmoney-num">{t('limitUp.time')}</span>
-        <span>{t('limitUp.reason')}</span>
+    <>
+      <div className="dsh-invest-eastmoney-limitup-ladder" data-limit-up-ladder>
+        {steps.map(([step, count]) => (
+          <span key={step} className="dsh-invest-eastmoney-limitup-chip" data-streak={step}>
+            <span className="dsh-invest-eastmoney-limitup-chip-label">
+              {step <= 1 ? t('limitUp.firstBoard') : t('limitUp.streakValue', { count: step })}
+            </span>
+            <span className="dsh-invest-eastmoney-limitup-chip-count">{count}</span>
+          </span>
+        ))}
       </div>
-      {props.rows.map((row, index) => (
-        <button
-          key={row.ticker}
-          type="button"
-          className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-limit-up"
-          data-card-interactive="true"
-          data-limit-up-ticker={row.ticker}
-          data-rank={index + 1}
-          onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
-        >
-          <span className="dsh-invest-eastmoney-name" title={row.name}>{row.name}</span>
-          <span className="dsh-invest-eastmoney-num dsh-invest-eastmoney-streak">{streakText(t, row.streak)}</span>
-          <span className="dsh-invest-eastmoney-num">{row.time ?? DASH}</span>
-          <span className="dsh-invest-eastmoney-reason" title={row.reason ?? DASH}>{row.reason ?? DASH}</span>
-        </button>
-      ))}
-    </div>
+      <div className="dsh-invest-eastmoney-limitup-list">
+        {props.rows.map((row, index) => (
+          <button
+            key={row.ticker}
+            type="button"
+            className="dsh-invest-eastmoney-limitup-row"
+            data-card-interactive="true"
+            data-limit-up-ticker={row.ticker}
+            data-rank={index + 1}
+            onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
+          >
+            <span className="dsh-invest-eastmoney-limitup-name" title={row.name}>{row.name}</span>
+            <span className="dsh-invest-eastmoney-limitup-streak">{streakText(t, row.streak)}</span>
+            <span className="dsh-invest-eastmoney-limitup-time">{row.time ?? DASH}</span>
+            <span className="dsh-invest-eastmoney-limitup-reason" title={row.reason ?? DASH}>{row.reason ?? DASH}</span>
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 

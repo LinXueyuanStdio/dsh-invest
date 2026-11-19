@@ -109,7 +109,7 @@ function SectorsTable(props: {
   );
 }
 
-/** 卡片 body。 */
+/** 卡片 body:板块做成带相对强弱条的自解释行。 */
 export function HotSectorsCard(props: HomeCardProps): ReactElement {
   const t = translator(props.locale);
   return (
@@ -118,12 +118,58 @@ export function HotSectorsCard(props: HomeCardProps): ReactElement {
         locale={props.locale}
         data={props.data}
         ready={(value, stale) => {
-          const rows = sectorsOf(value);
-          if (rows === undefined || rows.length === 0) return stateBlock(t, 'state.empty');
+          const all = sectorsOf(value);
+          if (all === undefined || all.length === 0) return stateBlock(t, 'state.empty');
+          const rows = all.slice(0, CARD_ROWS);
+          const maxAbs = rows.reduce((top, row) => Math.max(top, Math.abs(row.changePct)), 0);
+          const leader = rows.reduce((best, row) => (row.changePct > best.changePct ? row : best), rows[0]!);
+          const inflow = rows.reduce((sum, row) => sum + (row.inflow ?? 0), 0);
           return (
             <>
               {staleBlock(t, stale)}
-              <SectorsTable rows={rows.slice(0, CARD_ROWS)} locale={props.locale} />
+              <div className="dsh-invest-eastmoney-sector-summary">
+                <span className="dsh-invest-eastmoney-up">
+                  {t('sector.summary.leader', { name: leader.name, pct: formatPct(leader.changePct) })}
+                </span>
+                <span className="dsh-invest-eastmoney-sector-summary-inflow">
+                  {t('sector.summary.inflow', { amount: formatSignedAmount(inflow, props.locale) })}
+                </span>
+              </div>
+              <div className="dsh-invest-eastmoney-sector-list">
+                {rows.map((row, index) => {
+                  const tone = row.changePct > 0 ? 'up' : row.changePct < 0 ? 'down' : 'flat';
+                  const ratio = maxAbs > 0 ? Math.min(1, Math.abs(row.changePct) / maxAbs) : 0;
+                  return (
+                    <div
+                      key={row.code}
+                      className="dsh-invest-eastmoney-sector-row"
+                      data-sector-code={row.code}
+                      data-rank={index + 1}
+                    >
+                      <span className="dsh-invest-eastmoney-sector-id">
+                        <span className="dsh-invest-eastmoney-sector-name" title={row.name}>{row.name}</span>
+                        <span className="dsh-invest-eastmoney-sector-code">{row.code}</span>
+                      </span>
+                      <span className="dsh-invest-eastmoney-sector-bar" aria-hidden="true">
+                        <span
+                          className="dsh-invest-eastmoney-sector-bar-fill"
+                          data-tone={tone}
+                          style={{ width: `${ratio * 50}%` }}
+                        />
+                      </span>
+                      <span className={`dsh-invest-eastmoney-sector-pct ${toneClass(row.changePct)}`}>
+                        {formatPct(row.changePct)}
+                      </span>
+                      <span className="dsh-invest-eastmoney-sector-inflow">
+                        {row.inflow === undefined ? DASH : formatSignedAmount(row.inflow, props.locale)}
+                      </span>
+                      <span className="dsh-invest-eastmoney-sector-leader" title={row.leader ?? DASH}>
+                        {row.leader ?? DASH}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </>
           );
         }}

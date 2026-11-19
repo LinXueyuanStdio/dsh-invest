@@ -21,11 +21,17 @@ export const DICT_ZH = {
   'stock.price': '价格',
   'stock.change': '涨跌幅',
   'stock.turnover': '成交额',
+  'stock.summary.count': '{count} 只',
+  'stock.summary.up': '{count} 涨',
+  'stock.summary.down': '{count} 跌',
+  'stock.summary.turnover': '成交额 {amount}',
 
   'sector.name': '板块',
   'sector.change': '涨跌幅',
   'sector.inflow': '主力净流入',
-  'sector.leader': '领涨股',
+    'sector.summary.leader': '领涨 {name} {pct}',
+  'sector.summary.inflow': '净流入 {amount}',
+'sector.leader': '领涨股',
 
   'limitUp.count': '涨停数',
   'limitUp.countValue': '{count} 只',
@@ -33,10 +39,13 @@ export const DICT_ZH = {
   'limitUp.price': '价格',
   'limitUp.change': '涨跌幅',
   'limitUp.streak': '连板',
+  'limitUp.firstBoard': '首板',
   'limitUp.streakValue': '{count}连板',
   'limitUp.time': '首封',
   'limitUp.reason': '原因',
 
+  'flow.summary.in': '净流入 {amount}',
+  'flow.summary.out': '净流出 {amount}',
   'flow.mainNet': '主力净流入',
   'flow.mainPct': '主力净占比',
 

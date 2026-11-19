@@ -22,11 +22,17 @@ export const DICT_EN = {
   'stock.price': 'Price',
   'stock.change': 'Change',
   'stock.turnover': 'Turnover',
+  'stock.summary.count': '{count} names',
+  'stock.summary.up': '{count} up',
+  'stock.summary.down': '{count} down',
+  'stock.summary.turnover': 'Turnover {amount}',
 
   'sector.name': 'Sector',
   'sector.change': 'Change',
   'sector.inflow': 'Net inflow',
-  'sector.leader': 'Leader',
+  'sector.summary.leader': 'Leading {name} {pct}',
+  'sector.summary.inflow': 'Net in {amount}',
+'sector.leader': 'Leader',
 
   'limitUp.count': 'Limit-ups',
   'limitUp.countValue': '{count}',
@@ -34,10 +40,13 @@ export const DICT_EN = {
   'limitUp.price': 'Price',
   'limitUp.change': 'Change',
   'limitUp.streak': 'Streak',
+  'limitUp.firstBoard': 'First board',
   'limitUp.streakValue': '{count} boards',
   'limitUp.time': 'First seal',
   'limitUp.reason': 'Reason',
 
+  'flow.summary.in': 'Net in {amount}',
+  'flow.summary.out': 'Net out {amount}',
   'flow.mainNet': 'Main net inflow',
   'flow.mainPct': 'Main net %',
 
