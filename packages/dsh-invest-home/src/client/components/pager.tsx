@@ -6,8 +6,9 @@
  * 滚到的是 tab 内部,而不是首页。这里改成 transform:横向手势由 pointer 事件接管,
  * 纵向留给根节点的原生滚动(`touch-action: pan-y`)。
  *
- * 只渲染**当前**标签(其余 `hidden`),所以位移只作用在可见的那一页;拖动时两端有
- * 阻尼,松手后超过阈值才切页 —— 与原生 tab 的手感一致。
+ * 位移作用在整条 track 上,邻居页因此能在拖动时露出来;拖动时两端有阻尼,松手后
+ * 超过阈值才切页 —— 与原生 tab 的手感一致。页里的内容由首页决定挂不挂
+ * (见 `home-page.tsx` 的懒挂),这里不认。
  *
  * ⚠️ iOS 左边缘右滑、macOS 触控板的「历史翻页」都是**浏览器级**手势:页面里只能被
  * 它们抢走,拦不回来(没有可用的 CSS/JS 出口)。那不是 bug,不要试图吞掉它。
@@ -61,6 +62,24 @@ export function decideSwipe(dx: number, width: number, velocity: number): SwipeD
 export const WHEEL_SHIFT_PX = 48;
 /** 两次翻页之间的冷却:macOS 松手后的惯性事件会持续几百毫秒。 */
 export const WHEEL_COOLDOWN_MS = 350;
+/** 两次滚轮事件之间的停顿超过它,就算另一次手势(不把两次的位移攒在一起)。 */
+export const WHEEL_GESTURE_GAP_MS = 250;
+
+/**
+ * 把滚轮增量折算成像素。
+ *
+ * Firefox 的鼠标滚轮报的是「行」(`deltaMode === 1`),按 48px 的阈值算等于永远
+ * 翻不了页;「页」模式同理。
+ *
+ * @param delta - 原始增量。
+ * @param deltaMode - 事件的 `deltaMode`。
+ * @returns 像素增量。
+ */
+export function wheelPixels(delta: number, deltaMode: number): number {
+  if (deltaMode === 1) return delta * 16;
+  if (deltaMode === 2) return delta * 800;
+  return delta;
+}
 
 /**
  * 触控板横滑往哪边翻。
@@ -152,6 +171,16 @@ export function Pager(props: PagerProps): ReactElement {
   const [dragging, setDragging] = useState(false);
   const wheelAcc = useRef(0);
   const lastWheelAt = useRef(0);
+  const lastShiftAt = useRef(0);
+  /*
+   * 跨多页的跳转不播位移:中间的页可能根本没挂载,滑过去是一串空白。
+   * 用渲染期派生状态(而不是 effect)算它 —— 必须和 index 在同一次提交里生效,
+   * 否则浏览器已经把过渡起了头。
+   */
+  const [transition, setTransition] = useState({ index: props.index, instant: false });
+  if (transition.index !== props.index) {
+    setTransition({ index: props.index, instant: Math.abs(props.index - transition.index) > 1 });
+  }
 
   /** 写入拖动位移;0 就是回落。CSS 变量与 index 共同组成 transform。 */
   const setDrag = (px: number): void => {
@@ -197,6 +226,8 @@ export function Pager(props: PagerProps): ReactElement {
       }
     }
     if (current.axis !== 'x') return;
+    // 用户开始拖了:上一次跨页跳转留下的「不播动画」到此为止。
+    if (transition.instant) setTransition((previous) => ({ ...previous, instant: false }));
     /*
      * 拖向邻居时视口临时取两者较高者:否则邻居比当前页高的时候,手指拖出来的
      * 那半页会被视口裁掉。松手/取消后 reset 回当前页高度。
@@ -225,14 +256,29 @@ export function Pager(props: PagerProps): ReactElement {
    */
   const onWheel = (event: ReactWheelEvent<HTMLDivElement>): void => {
     const now = Date.now();
+    // 停顿够久就是另一次手势:滚动一屏之后的残量不该算进下一次横滑。
+    if (now - lastWheelAt.current > WHEEL_GESTURE_GAP_MS) wheelAcc.current = 0;
+    lastWheelAt.current = now;
+
+    const dx = wheelPixels(event.deltaX, event.deltaMode);
+    const dy = wheelPixels(event.deltaY, event.deltaMode);
+    /*
+     * 纵向为主 = 用户在手势里表达的是滚动。已经攒的横向位移要一起清掉:滚一屏动态
+     * 时每次都有几像素手抖,不清的话「滚完再轻轻侧推一下」就会翻页并把滚动位置
+     * 送回顶部 —— 那是比手势没反应更糟的一种坏。
+     */
+    if (Math.abs(dx) <= Math.abs(dy)) {
+      wheelAcc.current = 0;
+      return;
+    }
     // 先冷却再查 DOM:惯性事件会连续来几百毫秒,不该每次都读一遍样式。
-    if (now - lastWheelAt.current < WHEEL_COOLDOWN_MS) return;
+    if (now - lastShiftAt.current < WHEEL_COOLDOWN_MS) return;
     if (hasHorizontalScroller(event.target, viewportRef.current)) return;
-    wheelAcc.current += event.deltaX;
-    const direction = decideWheel(wheelAcc.current, event.deltaX, event.deltaY);
+    wheelAcc.current += dx;
+    const direction = decideWheel(wheelAcc.current, dx, dy);
     if (direction === 0) return;
     wheelAcc.current = 0;
-    lastWheelAt.current = now;
+    lastShiftAt.current = now;
     const next = props.index + direction;
     if (next >= 0 && next <= props.count - 1) props.onShift(direction);
   };
@@ -309,5 +355,6 @@ export function Pager(props: PagerProps): ReactElement {
     className: 'dsh-invest-home-pager',
     style: trackStyle,
     'data-dragging': dragging ? 'true' : 'false',
+    'data-instant': transition.instant ? 'true' : 'false',
   }, props.children));
 }
