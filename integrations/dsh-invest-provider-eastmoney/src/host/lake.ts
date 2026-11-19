@@ -32,6 +32,15 @@ import { eastmoneySymbolOf } from './symbol.ts';
 /** 湖里的市场类型，与 manifest 的 `family` 同一取值。 */
 export const LAKE_MARKET_TYPE = 'etf';
 
+/**
+ * venue → 湖的市场类型：北交所是股票，其余是场内基金。
+ * @param venue - `eastmoney.sh` / `.sz` / `.bj`。
+ * @returns 市场类型。
+ */
+export function lakeMarketTypeOf(venue: string): string {
+  return venue === 'eastmoney.bj' ? 'stock' : LAKE_MARKET_TYPE;
+}
+
 /** 一次回填最多要多少根（与 history 的 `MAX_LIMIT` 无关：湖按区间推进）。 */
 const MAX_DAILY_ROWS = 5000;
 
@@ -122,9 +131,9 @@ export function classifyEastmoneyLakeError(error: unknown): VenueErrorKind {
 function instrumentOf(venue: string, item: { readonly code: string; readonly name: string }): InstrumentFile {
   return {
     schemaVersion: 1,
-    instrumentId: `${venue}:${LAKE_MARKET_TYPE}:${item.code}`,
+    instrumentId: `${venue}:${lakeMarketTypeOf(venue)}:${item.code}`,
     venue,
-    marketType: LAKE_MARKET_TYPE,
+    marketType: lakeMarketTypeOf(venue),
     symbol: item.code,
     status: 'TRADING',
     name: item.name,
@@ -147,7 +156,7 @@ export function createEastmoneyEtfDriver(
 ): BarSource & { readonly timeframes: readonly Timeframe[] } {
   return {
     id: venue,
-    marketTypes: [LAKE_MARKET_TYPE],
+    marketTypes: [lakeMarketTypeOf(venue)],
     kinds: ['trade'],
     timeframes: ['1d'],
     calendar: LAKE_CALENDAR,

@@ -11,7 +11,7 @@
 import type { DetailFacet, LakeFacet, VenueManifest } from 'dsh-invest';
 import { eastmoneyDetailProvider } from '../host/detail.ts';
 import { eastmoneyCatalogFacet, eastmoneyHistoryFacet, eastmoneyMarkets } from '../host/facets.ts';
-import { createEastmoneyEtfDriver, LAKE_CALENDAR, LAKE_MARKET_TYPE } from '../host/lake.ts';
+import { createEastmoneyEtfDriver, LAKE_CALENDAR, lakeMarketTypeOf } from '../host/lake.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL, VENUES } from './descriptor.ts';
 
 /**
@@ -42,12 +42,12 @@ export function eastmoneyDetailFacet(): DetailFacet {
 export function eastmoneyLakeFacet(venue: string): LakeFacet {
   return {
     caps: {
-      markets: [LAKE_MARKET_TYPE],
+      markets: [lakeMarketTypeOf(venue)],
       kinds: ['trade'],
       weightPerMinute: 60,
-      calendars: { [LAKE_MARKET_TYPE]: LAKE_CALENDAR },
+      calendars: { [lakeMarketTypeOf(venue)]: LAKE_CALENDAR },
     },
-    map: { venue, marketType: LAKE_MARKET_TYPE },
+    map: { venue, marketType: lakeMarketTypeOf(venue) },
     create(port) {
       const bars = createEastmoneyEtfDriver(venue, port.fetchJson as never);
       // 湖读市场元数据时看的是这一层；只给 bars 会丢掉 timeframes。
@@ -65,7 +65,7 @@ export function eastmoneyManifests(): readonly VenueManifest[] {
     id: venue.id,
     display: venue.display,
     description: venue.description,
-    assetClass: 'etf',
+    assetClass: venue.id === 'eastmoney.bj' ? 'equity' : 'etf',
     marketType: 'stock',
     order: 20 + index,
     markets: eastmoneyMarkets(venue.id),
