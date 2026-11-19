@@ -48,11 +48,18 @@ describe('样式表', () => {
   });
 
   it('减少动效时没有位移过渡;视口也声明 pan-y', () => {
-    const reduced = HOME_CSS.slice(HOME_CSS.indexOf('@media (prefers-reduced-motion: reduce)'));
+    const at = HOME_CSS.indexOf('@media (prefers-reduced-motion: reduce)');
+    const reduced = HOME_CSS.slice(at);
     expect(reduced).toContain('.dsh-invest-home-pager');
     expect(reduced).toContain('.dsh-invest-home-pager-viewport');
     expect(reduced).toContain('transition: none');
+    // 同特异性下靠「在后面」赢:挪到过渡规则之前就等于没关。
+    expect(at).toBeGreaterThan(HOME_CSS.lastIndexOf('transition: transform'));
     expect(HOME_CSS).toMatch(/\.dsh-invest-home-pager-viewport\s*\{[^}]*touch-action:\s*pan-y/);
+  });
+
+  it('跨多页跳转直接落位', () => {
+    expect(HOME_CSS).toContain(".dsh-invest-home-pager[data-instant='true']");
   });
 
   it('触屏上限:输入 16px、触控目标 40px', () => {
