@@ -10,7 +10,7 @@ describe('manifests', () => {
     expect(manifests.map((m) => m.id)).toEqual(VENUES.map((v) => v.id));
     for (const manifest of manifests) {
       const venue = VENUES.find((v) => v.id === manifest.id)!;
-      expect(manifest.marketType).toBe(venue.marketType);
+      expect(manifest.marketType).toBe('stock');
       expect(manifest.assetClass).toBe(venue.marketType === 'etf' ? 'etf' : 'equity');
       expect(manifest.markets.map((m) => m.family)).toEqual([venue.marketType]);
     }

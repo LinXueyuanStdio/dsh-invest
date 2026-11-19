@@ -22,7 +22,7 @@ function page(rows: Array<{ f12: string; f13: number; f14: string }>, total?: nu
 
 describe('catalog', () => {
   it('解析一页:代码/市场/名称,缺名退回代码', () => {
-    const parsed = parseCatalogPage('eastmoney.sh', page([
+    const parsed = parseCatalogPage('eastmoney.sh.etf', page([
       { f12: '510050', f13: 1, f14: '上证50ETF华夏' },
       { f12: '510300', f13: 1, f14: '' },
     ], 2));
@@ -35,7 +35,7 @@ describe('catalog', () => {
   });
 
   it('diff 是按序号作键的对象时也解析(上游两种形状)', () => {
-    const parsed = parseCatalogPage('eastmoney.sh', {
+    const parsed = parseCatalogPage('eastmoney.sh.etf', {
       rc: 0,
       data: { total: 1, diff: { 0: { f12: '510300', f13: 1, f14: '沪深300ETF' } } },
     });
@@ -43,7 +43,7 @@ describe('catalog', () => {
   });
 
   it('坏行只丢那一行,不整页作废', () => {
-    const parsed = parseCatalogPage('eastmoney.sh', page([
+    const parsed = parseCatalogPage('eastmoney.sh.etf', page([
       { f12: '510050', f13: 1, f14: '好的' },
       { f12: 'abc', f13: 1, f14: '代码坏了' },
       { f12: '510300', f13: 9 as unknown as number, f14: '市场坏了' },
@@ -57,7 +57,7 @@ describe('catalog', () => {
   });
 
   it('rc 非 0 是上游自己的错', () => {
-    expect(() => parseCatalogPage('eastmoney.sz', { rc: 102, data: null })).toThrow(/rc=102/);
+    expect(() => parseCatalogPage('eastmoney.sz.stock', { rc: 102, data: null })).toThrow(/rc=102/);
   });
 
   it('URL 带上固定参数与分页', () => {
@@ -86,7 +86,7 @@ describe('catalog', () => {
       urls.push(url);
       return { status: 200, body: pages[urls.length - 1] };
     };
-    const instruments = await fetchCatalog('eastmoney.sh', http, { pageSize: 2 });
+    const instruments = await fetchCatalog('eastmoney.sh.etf', http, { pageSize: 2 });
     expect(urls).toHaveLength(2);
     expect(instruments.map((one) => `${one.market}.${one.code}`)).toEqual([
       '1.510050',
@@ -96,7 +96,7 @@ describe('catalog', () => {
 
   it('HTTP 非 2xx 折成可读错误', async () => {
     const http = async (): Promise<{ status: number; body: unknown }> => ({ status: 503, body: null });
-    await expect(fetchCatalog('eastmoney.sh', http, { pageSize: 2 })).rejects.toThrow(/HTTP 503/);
+    await expect(fetchCatalog('eastmoney.sh.etf', http, { pageSize: 2 })).rejects.toThrow(/HTTP 503/);
   });
 
   /*
@@ -117,7 +117,7 @@ describe('catalog', () => {
         ], 4),
       };
     };
-    const instruments = await fetchCatalog('eastmoney.sh', http, { pageSize: 2 });
+    const instruments = await fetchCatalog('eastmoney.sh.etf', http, { pageSize: 2 });
     expect(instruments).toHaveLength(2);
     expect(hosts[0]).toBe('https://push2.eastmoney.com');
     // 后续页直接从镜像开始:主站只被试过一次。
@@ -130,7 +130,7 @@ describe('catalog', () => {
     const http = async (): Promise<{ status: number; body: unknown }> => {
       throw new Error('fetch failed');
     };
-    await expect(fetchCatalog('eastmoney.sh', http, { pageSize: 2 })).rejects.toThrow(/已试 4 台主机.*fetch failed/);
+    await expect(fetchCatalog('eastmoney.sh.etf', http, { pageSize: 2 })).rejects.toThrow(/已试 4 台主机.*fetch failed/);
   });
 
   it('上报给核心的标的带 type: etf(Vela 的 ETFs 页签只认这个值)', () => {
