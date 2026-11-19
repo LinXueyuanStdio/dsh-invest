@@ -68,7 +68,7 @@ describe('catalog', () => {
   });
 
   it('URL 带上固定参数与分页', () => {
-    const url = new URL(catalogUrl(3, CATALOG_PAGE_SIZE));
+    const url = new URL(catalogUrl(3, CATALOG_PAGE_SIZE, undefined, 'b:MK0021,b:MK0022'));
     expect(url.pathname).toBe('/api/qt/clist/get');
     expect(url.searchParams.get('pn')).toBe('3');
     expect(url.searchParams.get('pz')).toBe(String(CATALOG_PAGE_SIZE));
@@ -141,7 +141,7 @@ describe('catalog', () => {
   });
 
   it('上报给核心的标的带 type: etf(Vela 的 ETFs 页签只认这个值)', () => {
-    expect(venueSymbolOf({ code: '510050', market: 1, name: '上证50ETF' })).toEqual({
+    expect(venueSymbolOf({ code: '510050', market: 1, name: '上证50ETF' }, 'eastmoney.sh.etf')).toEqual({
       ticker: '510050',
       description: '上证50ETF',
       type: 'etf',

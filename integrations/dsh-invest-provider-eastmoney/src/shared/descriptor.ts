@@ -26,6 +26,8 @@ export interface EastmoneyVenueDecl {
   readonly market: 0 | 1;
   /** 品种：场内基金或股票。 */
   readonly marketType: 'etf' | 'stock';
+  /** 目录的板块过滤器（东财 clist 的 `fs`）。 */
+  readonly fs: string;
   readonly display: LocalizedText;
   readonly description: LocalizedText;
 }
@@ -34,6 +36,7 @@ export interface EastmoneyVenueDecl {
 export const VENUES: readonly EastmoneyVenueDecl[] = [
   {
     id: 'eastmoney.sh.etf',
+    fs: 'b:MK0021,b:MK0023',
     exchange: 'sh',
     market: 1,
     marketType: 'etf',
@@ -42,6 +45,7 @@ export const VENUES: readonly EastmoneyVenueDecl[] = [
   },
   {
     id: 'eastmoney.sh.stock',
+    fs: 'm:1+t:2,m:1+t:23',
     exchange: 'sh',
     market: 1,
     marketType: 'stock',
@@ -50,6 +54,7 @@ export const VENUES: readonly EastmoneyVenueDecl[] = [
   },
   {
     id: 'eastmoney.sz.etf',
+    fs: 'b:MK0022,b:MK0024',
     exchange: 'sz',
     market: 0,
     marketType: 'etf',
@@ -58,6 +63,7 @@ export const VENUES: readonly EastmoneyVenueDecl[] = [
   },
   {
     id: 'eastmoney.sz.stock',
+    fs: 'm:0+t:6,m:0+t:80',
     exchange: 'sz',
     market: 0,
     marketType: 'stock',
@@ -66,6 +72,7 @@ export const VENUES: readonly EastmoneyVenueDecl[] = [
   },
   {
     id: 'eastmoney.bj.stock',
+    fs: 'm:0+t:81+s:2048',
     exchange: 'bj',
     market: 0,
     marketType: 'stock',
