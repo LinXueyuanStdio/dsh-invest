@@ -21,6 +21,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -147,6 +148,21 @@ export function HomePage(props: HomePageProps): ReactElement {
     ?? tabs.find((tab) => tab.id === defaultTabId)
     ?? tabs[0];
   const activeIndex = activeTab === undefined ? -1 : tabs.indexOf(activeTab);
+
+  /*
+   * 已访问过的面板 id。面板外壳永远渲染(track 位移与 aria 关系都靠它),
+   * 但内容只在「已访问 ∪ 相邻」时挂载:相邻是为了拖拽时邻居看得见,已访问是为了
+   * 切回来不丢状态(不卸载 = 缓存)。
+   */
+  const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set<string>());
+  useLayoutEffect(() => {
+    if (activeTab === undefined) return;
+    const id = activeTab.id;
+    setVisited((previous) => (previous.has(id) ? previous : new Set(previous).add(id)));
+  }, [activeTab]);
+
+  const isMounted = (index: number, id: string): boolean =>
+    Math.abs(index - activeIndex) <= 1 || visited.has(id);
 
   const idOf = useCallback((index: number): string => domId(base, `tab-${index}`), [base]);
   const panelIdOf = useCallback((index: number): string => domId(base, `panel-${index}`), [base]);
@@ -282,15 +298,17 @@ export function HomePage(props: HomePageProps): ReactElement {
         // 非当前页留在 track 上(滑动预览),但不可聚焦/点击。
         if (node !== null) node.inert = tab.id !== activeTab?.id;
       },
-    }, createElement(tab.component, {
-      ...(props.locale === undefined ? {} : { locale: props.locale }),
-      active: tab.id === activeTab?.id,
-      ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
-      ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
-      // 兼容旧契约:tab 仍收到 search,但首页不再往这里传非空词(搜索走浮层)。
-      search: '',
-      onSignIn: () => { setDisclosure('account'); },
-    }))))
+    }, isMounted(index, tab.id)
+      ? createElement(tab.component, {
+        ...(props.locale === undefined ? {} : { locale: props.locale }),
+        active: tab.id === activeTab?.id,
+        ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
+        ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
+        // 兼容旧契约:tab 仍收到 search,但首页不再往这里传非空词(搜索走浮层)。
+        search: '',
+        onSignIn: () => { setDisclosure('account'); },
+      })
+      : null)))
     : createElement('div', { className: 'dsh-invest-home-empty' },
       createElement('div', { className: 'dsh-invest-home-empty-title' }, t('tabs.empty')),
       createElement('div', { className: 'dsh-invest-home-empty-hint' }, t('tabs.emptyHint')),

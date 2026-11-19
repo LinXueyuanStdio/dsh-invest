@@ -398,3 +398,43 @@ describe('浏览器交互埋点', () => {
     expect(report).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('懒挂与缓存', () => {
+  it('首帧只挂当前页与两侧;访问过的页切走也不卸载', async () => {
+    const host = makeSlots([
+      { id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' },
+      { id: 'd', label: 'D' }, { id: 'e', label: 'E' },
+    ]);
+    const view = render({ slots: host.slots });
+    await flush();
+    const panels = (): Element[] => view.queryAll('[role="tabpanel"]');
+    const filled = (index: number): boolean =>
+      panels()[index]?.querySelector('[data-probe="true"]') !== null;
+    // 默认第一页(index 0):0 与邻居 1 挂,更远的没挂。
+    expect(filled(0)).toBe(true);
+    expect(filled(1)).toBe(true);
+    expect(filled(2)).toBe(false);
+    expect(filled(4)).toBe(false);
+    // 直接跳到最后一页:4 挂上;0 是访问过的,仍在;2 从未访问也不再相邻,没挂。
+    await click(view, '[role="tab"]:nth-of-type(5)');
+    expect(filled(4)).toBe(true);
+    expect(filled(3)).toBe(true);
+    expect(filled(0)).toBe(true);
+    expect(filled(2)).toBe(false);
+  });
+
+  it('中途插入更靠前的 tab 后,每个 tab 的 aria-controls 都指到存在的面板', async () => {
+    const host = makeSlots([{ id: 'a', label: 'A', order: 20 }, { id: 'b', label: 'B', order: 30 }]);
+    const view = render({ slots: host.slots });
+    await flush();
+    await host.add({ id: 'z', label: 'Z', order: 10 });
+    const tabs = view.queryAll('[role="tab"]');
+    const ids = new Set(view.queryAll('[role="tabpanel"]').map((panel) => panel.id));
+    expect(tabs).toHaveLength(3);
+    for (const tab of tabs) {
+      const controls = tab.getAttribute('aria-controls');
+      expect(controls).not.toBeNull();
+      expect(ids.has(controls as string)).toBe(true);
+    }
+  });
+});
