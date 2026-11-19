@@ -5,7 +5,8 @@
  *  1. **一行头部** —— 登录头像、搜索、消息;
  *  2. **可注入的 tablist** —— 条目来自 `dsh-invest-home.tabs` 席位,首页不认任何
  *     具体 tab;左右滑动翻页,上下滚动时粘滞在顶部;
- *  3. **tab 详情** —— 当前 tab 的面板,其余 `hidden` 但仍挂载(切回来不丢状态)。
+ *  3. **tab 详情** —— 每个 tab 的外壳都在 track 上,内容只挂「已访问 ∪ 相邻」的
+ *     那几页(相邻是为了拖拽时看得见,已访问是为了切回来不丢状态)。
  *
  * 动画全部由滚动写 CSS 变量驱动(见 `scroll.ts`),不触发重渲染。
  *
@@ -302,7 +303,7 @@ export function HomePage(props: HomePageProps): ReactElement {
       ? createElement(tab.component, {
         ...(props.locale === undefined ? {} : { locale: props.locale }),
         active: tab.id === activeTab?.id,
-        ...(tab.id === activeTab?.id ? {} : { warm: true }),
+        ...(tab.id === activeTab?.id || Math.abs(index - activeIndex) > 1 ? {} : { warm: true }),
         ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
         ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
         // 兼容旧契约:tab 仍收到 search,但首页不再往这里传非空词(搜索走浮层)。
