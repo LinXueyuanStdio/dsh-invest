@@ -72,7 +72,8 @@ export function eastmoneyManifests(): readonly VenueManifest[] {
     facets: {
       catalog: eastmoneyCatalogFacet(venue.id),
       history: eastmoneyHistoryFacet(venue.id),
-      detail: eastmoneyDetailFacet(),
+      // 同一份 detail 注册三次会让合并式 profile 把上游读三遍；只挂一份。
+      ...(index === 0 ? { detail: eastmoneyDetailFacet() } : {}),
       lake: eastmoneyLakeFacet(venue.id),
     },
   }));

@@ -480,7 +480,7 @@ invest_action { "name": "profile.set", "args": { "profile": {
 
 | 市场 | 候选（6–8 只） | 说明 |
 |---|---|---|
-| A股/ETF | \`tencent:600519\`、\`tencent:000001\`、\`tencent:300750\`、\`tencent:601318\`；ETF 用 \`eastmoney:510300\` 这类 | 零配置 |
+| A股/ETF | \`tencent:600519\`、\`tencent:000001\`、\`tencent:300750\`、\`tencent:601318\`；ETF 用 \`eastmoney.sh:510300\` 这类 | 零配置 |
 | 加密 | \`binance:BTCUSDT\`、\`binance:ETHUSDT\`、\`binance:SOLUSDT\`、\`binance:BNBUSDT\` | 可能需要代理 |
 | 预测市场 | 用 \`polymarket\` 目录里的前几个事件 | 只读 |
 | 美股 | \`fmp:AAPL\` 这类 | 先确认 FMP Key，否则只解释、不落 |

@@ -30,10 +30,10 @@ const BARE = /^\d{6}$/;
 /** 沪市：基金 5、股票 6、B 股 9、债券 11/12。 */
 const SH_SEGMENTS = ['5', '6', '9', '11', '12'] as const;
 
-/** 深市：0/2/3/4/8 与 13/15/16/18 段。 */
-const SZ_SEGMENTS = ['0', '2', '3', '4', '8', '13', '15', '16', '18'] as const;
+/** 深市：0/2/3 与 13/15/16/18 段（4/8 归北交所）。 */
+const SZ_SEGMENTS = ['0', '2', '3', '13', '15', '16', '18'] as const;
 
-/** 北交所：4/8 段（与深市重叠时以 venue 的白名单为准，深市仍接受这两段）。 */
+/** 北交所：4/8 段。 */
 const BJ_SEGMENTS = ['4', '8'] as const;
 
 /**
@@ -97,7 +97,7 @@ export function eastmoneySymbolOfAny(raw: string): EastmoneySymbol | undefined {
   if (!BARE.test(code)) return undefined;
   const market = segmentsOf('eastmoney.sh').some((segment) => code.startsWith(segment))
     ? 1
-    : segmentsOf('eastmoney.sz').some((segment) => code.startsWith(segment))
+    : segmentsOf('eastmoney.sz').some((segment) => code.startsWith(segment)) || segmentsOf('eastmoney.bj').some((segment) => code.startsWith(segment))
       ? 0
       : undefined;
   if (market === undefined) return undefined;
