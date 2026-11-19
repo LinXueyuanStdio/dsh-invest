@@ -10,6 +10,7 @@ import {
   parseEastmoneyKline,
 } from '../src/host/facets.ts';
 import { eastmoneySymbolOf } from '../src/host/symbol.ts';
+import { VENUES } from '../src/shared/descriptor.ts';
 
 const KLINE = {
   rc: 0,
@@ -23,6 +24,16 @@ const KLINE = {
     ],
   },
 };
+
+describe('venues', () => {
+  it('三个市场各一个 venue，id 与 market 对齐', () => {
+    expect(VENUES.map((v) => [v.id, v.market])).toEqual([
+      ['eastmoney.sh', 1],
+      ['eastmoney.sz', 0],
+      ['eastmoney.bj', 0],
+    ]);
+  });
+});
 
 describe('symbol', () => {
   it('裸代码按代码段判市场', () => {
