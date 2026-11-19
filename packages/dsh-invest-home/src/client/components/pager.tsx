@@ -60,9 +60,7 @@ export function decideSwipe(dx: number, width: number, velocity: number): SwipeD
 
 /** 触控板一次横滑要累积多少 px 才算一次翻页(太小会被惯性事件连翻)。 */
 export const WHEEL_SHIFT_PX = 48;
-/** 两次翻页之间的冷却:macOS 松手后的惯性事件会持续几百毫秒。 */
-export const WHEEL_COOLDOWN_MS = 350;
-/** 两次滚轮事件之间的停顿超过它,就算另一次手势(不把两次的位移攒在一起)。 */
+/** 两次滚轮事件之间的停顿超过它,就算另一次手势。 */
 export const WHEEL_GESTURE_GAP_MS = 250;
 
 /**
@@ -171,7 +169,12 @@ export function Pager(props: PagerProps): ReactElement {
   const [dragging, setDragging] = useState(false);
   const wheelAcc = useRef(0);
   const lastWheelAt = useRef(0);
-  const lastShiftAt = useRef(0);
+  /*
+   * 一次手势只翻一页。触控板松手后的惯性事件会持续几百毫秒(比任何冷却都长),
+   * 冷却一过它们就会把位移重新攒够,表现是「滑一下跳两页」。所以判据不是时间,
+   * 而是「这次手势已经用掉了」—— 只有停顿出一次手势之后才重新上膛。
+   */
+  const wheelArmed = useRef(true);
   /*
    * 跨多页的跳转不播位移:中间的页可能根本没挂载,滑过去是一串空白。
    * 用渲染期派生状态(而不是 effect)算它 —— 必须和 index 在同一次提交里生效,
@@ -257,7 +260,10 @@ export function Pager(props: PagerProps): ReactElement {
   const onWheel = (event: ReactWheelEvent<HTMLDivElement>): void => {
     const now = Date.now();
     // 停顿够久就是另一次手势:滚动一屏之后的残量不该算进下一次横滑。
-    if (now - lastWheelAt.current > WHEEL_GESTURE_GAP_MS) wheelAcc.current = 0;
+    if (now - lastWheelAt.current > WHEEL_GESTURE_GAP_MS) {
+      wheelAcc.current = 0;
+      wheelArmed.current = true;
+    }
     lastWheelAt.current = now;
 
     const dx = wheelPixels(event.deltaX, event.deltaMode);
@@ -271,14 +277,14 @@ export function Pager(props: PagerProps): ReactElement {
       wheelAcc.current = 0;
       return;
     }
-    // 先冷却再查 DOM:惯性事件会连续来几百毫秒,不该每次都读一遍样式。
-    if (now - lastShiftAt.current < WHEEL_COOLDOWN_MS) return;
+    // 这次手势已经翻过一页了:惯性尾巴全部丢掉,也别再读一遍样式。
+    if (!wheelArmed.current) return;
     if (hasHorizontalScroller(event.target, viewportRef.current)) return;
     wheelAcc.current += dx;
     const direction = decideWheel(wheelAcc.current, dx, dy);
     if (direction === 0) return;
     wheelAcc.current = 0;
-    lastShiftAt.current = now;
+    wheelArmed.current = false;
     const next = props.index + direction;
     if (next >= 0 && next <= props.count - 1) props.onShift(direction);
   };
