@@ -7,7 +7,7 @@
 ```text
 图表:  EASTMONEY.SH.ETF:510050  (深市 EASTMONEY.SZ.ETF:159915；北交所 EASTMONEY.BJ.STOCK:830799)
 搜索:  场内 ETF 目录（约 1000 只，按 `type: etf` 归到 Vela 的 ETFs 页签）
-首页:  发现页七张卡（热门股票 / 热门板块 / 涨停聚焦 / 暗盘资金 / 财经日历 / 并购重组 /
+首页:  发现页七张卡（热门股票 / 热门板块 / 涨停聚焦 / 主力资金 / 财经日历 / 并购重组 /
        数据中心）与六个详情（数据中心没有详情，整卡与四个入口都切到行情页）。
        财经日历的数据来自华尔街见闻（见「dataset」一节），其余来自东财
 ```
@@ -104,7 +104,7 @@ pnpm add dsh-invest-provider-eastmoney
 | `breadth` | `{ rising, falling, flat }` | 沪深两市涨/跌/平家数（`ulist` 的 `f104/f105/f106`，一次请求） |
 | `movers` | `{ gainers, losers, netInflow, netOutflow, unavailable }` | 四张个股榜（`clist` 的 `fid=f3/f62` 与 `po`，最多 20 行/张） |
 | `hotspots` | `{ industry, concept, unavailable }` | 行业/概念板块涨幅榜（`fs=m:90+t:2` / `t:3`，最多 20 行/组） |
-| `capital-flow` | `{ rows: [{ ticker, name, price, changePct, mainNet, mainPct }] }` | 主力净流入榜（`fid=f62` + `po=1`，一次 `clist`；`mainNet` 是 `f62` 元、`mainPct` 是 `f184` 百分数，首页「暗盘资金」卡） |
+| `capital-flow` | `{ rows: [{ ticker, name, price, changePct, mainNet, mainPct }] }` | 主力净流入榜（`fid=f62` + `po=1`，一次 `clist`；`mainNet` 是 `f62` 元、`mainPct` 是 `f184` 百分数，首页「主力资金」卡） |
 | `calendar` | `{ rows: [{ date, time?, event, importance?, country?, previous?, forecast?, actual? }] }` | 财经日历（华尔街见闻 `macrodatas`，一次请求取北京时间今天起 7 天，返回前过滤已发布、升序；`importance` 1–4，时间统一北京时间，`previous/forecast/actual` 已拼上上游单位；60s；首页「财经日历」卡） |
 | `ma` | `{ rows: [{ date, code?, name, acquirer?, progress, amount?, industry? }] }` | 并购重组（东财数据中心 `RPTA_WEB_BGCZMX`，按披露日期降序取前 `limit` 条；`name` 是交易标的、`code` 是所属上市公司、`acquirer` 是买方、`amount` 是人民币元（上游 `JYJE` 是万元，已 ×10^4）；60s；首页「并购重组」卡） |
 | `headlines` | `{ items: [{ id, title, time, summary, url? }] }` | 要闻头条（`newsapi` 的 column 101，60s） |
@@ -155,7 +155,7 @@ pnpm add dsh-invest-provider-eastmoney
 | 热门股票 | 10 行：排名 / 名称+代码 / 价格 / 涨跌幅 / 成交额；行点进标的，整卡进详情 | 完整列表 + 代码列 |
 | 热门板块 | 6 行：板块 / 涨跌幅 / 主力净流入 / 领涨股 | 完整列表 |
 | 涨停聚焦 | 涨停数 + 5 行：名称 / 连板 / 首封 / 原因 | 完整涨停池（含价格/涨跌幅） |
-| 暗盘资金 | 6 行：名称+代码 / 涨跌幅 / 主力净流入 / 主力净占比；行点进标的，整卡进详情 | 完整列表 + 排名/代码/价格 |
+| 主力资金 | 6 行：名称+代码 / 涨跌幅 / 主力净流入 / 主力净占比；行点进标的，整卡进详情 | 完整列表 + 排名/代码/价格 |
 | 财经日历 | 6 个**即将发布**的事件：日期+时间 / 事件 / 重要度 / 地区 / 公布值/预期/前值；没有标的行，整卡进详情；底部「数据来源：华尔街见闻」 | 近期事件表（最多 20 行，与卡片订阅的 limit 一致；前值/预期/实际），底部同样标注来源 |
 | 并购重组 | 6 个最近披露的事件：日期 / 交易标的 / 买方 / 进展 / 金额（上游万元→元，再缩写成亿/万）；没有标的行（并购标的未必上市），整卡进详情 | 近期事件表（最多 20 行，与卡片订阅的 limit 一致；含股票代码/买方/进展/金额） |
 | 数据中心 | **静态入口**（没有 dataset）：公告 / 研报 / 数据 / 资讯四个入口，每行都是原生按钮；没有标的行，整卡与入口都切到行情页（`market`）；底部注明「入口打开行情页；公告/研报在标的详情查看」 | 无（不注册详情，不走详情栈） |

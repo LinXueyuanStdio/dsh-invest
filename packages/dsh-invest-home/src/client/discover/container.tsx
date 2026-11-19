@@ -39,6 +39,7 @@ import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts
 import { CardFrame } from './card-frame.tsx';
 import { CustomizeDialog } from './customize-dialog.tsx';
 import { useCardDrag } from './drag.ts';
+import { DiscoverFeed } from './feed.tsx';
 import { interpolate } from '../i18n.ts';
 import { DICT_EN } from '../i18nEn.ts';
 import { DICT_ZH, type DictKey } from '../i18nZh.ts';
@@ -78,6 +79,8 @@ export interface DiscoverContainerProps {
   readonly onSaveLayout?: (patch: HomeLayoutPatch) => Promise<HomeLayoutSnapshot>;
   /** 恢复默认(来自外壳的 `useHomeLayout.reset`);缺席时弹窗不画这个按钮。 */
   readonly onResetLayout?: (baseRevision?: number) => Promise<HomeLayoutSnapshot>;
+  /** 是否在卡片末尾画出 7×24 信息流;只有外壳开启(直接挂容器测试不受影响)。 */
+  readonly showFeed?: boolean;
 }
 
 /** 一个卡槽的 props。 */
@@ -389,6 +392,13 @@ export function DiscoverContainer(props: DiscoverContainerProps): ReactElement {
       className: 'dsh-invest-home-discover-reorder-error',
       role: 'status',
     }, t('cards.reorderFailed'))
+    : null,
+  props.showFeed === true
+    ? createElement(DiscoverFeed, {
+      data: props.data,
+      active: props.active,
+      ...(locale === undefined ? {} : { locale }),
+    })
     : null,
   createElement('button', {
     type: 'button',

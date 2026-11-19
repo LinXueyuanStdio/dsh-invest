@@ -1,5 +1,5 @@
 /**
- * 浏览器半入口:登录协议注入、三个 tab、字典与二次挂载守卫。
+ * 浏览器半入口:登录协议注入、两个社交 tab、字典与二次挂载守卫;Trending 依赖 invest 服务,不在这个替身里。
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -95,14 +95,14 @@ function makeHost(options: { omit?: readonly string[] } = {}) {
 }
 
 describe('首页注入', () => {
-  it('三个 tab 按 关注 / 推荐 / 热榜 的顺序注册到首页席位', () => {
+  it('两个社交 tab 按 关注 / 推荐 的顺序注册到首页席位', () => {
     const host = makeHost();
     apply(host.ctx as never);
     const tabs = host.registrations.filter((entry) => entry.name === 'dsh-invest-home.tabs');
-    expect(tabs.map((entry) => entry.spec['id'])).toEqual(['following', 'recommended', 'hot']);
-    expect(tabs.map((entry) => entry.spec['order'])).toEqual([10, 30, 40]);
+    expect(tabs.map((entry) => entry.spec['id'])).toEqual(['following', 'recommended']);
+    expect(tabs.map((entry) => entry.spec['order'])).toEqual([10, 30]);
     expect(tabs.map((entry) => (entry.spec['label'] as () => string)())).toEqual([
-      'Following', 'For you', 'Trending',
+      'Following', 'For you',
     ]);
     expect(tabs.every((entry) => typeof entry.component === 'function')).toBe(true);
   });
@@ -114,16 +114,6 @@ describe('首页注入', () => {
     expect(host.accounts[0]?.id).toBe('viben');
     // 匿名首屏落在「发现」,而不是只有登录引导的「关注」。
     expect(host.defaultTab()).toBe('discover');
-  });
-
-  it('卡片与详情按 viben:today 注册到首页两个席位', () => {
-    const host = makeHost();
-    apply(host.ctx as never);
-    expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.cards').map((entry) => entry.spec['id']))
-      .toEqual(['viben:today']);
-    expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.card-details').map((entry) => entry.spec['id']))
-      .toEqual(['viben:today']);
-    expect(host.registrations.every((entry) => typeof entry.component === 'function')).toBe(true);
   });
 
   it('注册 zh + en 字典', () => {
@@ -138,7 +128,7 @@ describe('首页注入', () => {
     const host = makeHost({ omit: ['investHome'] });
     expect(() => apply(host.ctx as never)).not.toThrow();
     expect(host.accounts).toHaveLength(0);
-    expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.tabs')).toHaveLength(3);
+    expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.tabs')).toHaveLength(2);
   });
 
   it('同一页第二次挂载被挡住;卸载后可以重挂', () => {
@@ -163,7 +153,7 @@ describe('首页注入', () => {
     };
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     expect(() => apply(host.ctx as never)).not.toThrow();
-    expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.tabs')).toHaveLength(2);
+    expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.tabs')).toHaveLength(1);
     vi.restoreAllMocks();
   });
 });

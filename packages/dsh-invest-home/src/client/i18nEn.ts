@@ -90,5 +90,15 @@ export const DICT_EN = {
   'card.componentMissing': 'Card component not loaded',
   'card.componentMissingHint': 'The data source is registered, but this version has no card component.',
 
+  'feed.title': 'Market wire',
+  'feed.wire': '7×24 news',
+  'feed.loading': 'Loading the wire…',
+  'feed.loadingMore': 'Loading more…',
+  'feed.end': 'End of the wire',
+  'feed.empty': 'No new stories yet',
+  'feed.error': 'Could not load the wire',
+  'feed.retry': 'Retry',
+  'feed.open': 'Open story',
+
   'detail.back': 'Back',
 } satisfies Record<DictKey, string>;

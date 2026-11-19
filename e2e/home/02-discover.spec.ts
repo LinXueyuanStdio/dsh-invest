@@ -28,7 +28,7 @@ import { openDiscover } from './helpers.ts';
  * 顺序按默认布局。
  */
 const REAL = [
-  'viben:today',
+  'eastmoney:today',
   'eastmoney:hot-stocks',
   'eastmoney:hot-sectors',
   'eastmoney:limit-up',
@@ -49,7 +49,7 @@ const PLACEHOLDERS: readonly string[] = [];
  * `data-viben-card`),所以按 id 取;缺省是东财的那条。
  */
 const CARD_MARKERS: Record<string, string> = {
-  'viben:today': '[data-viben-card="today"]',
+  'eastmoney:today': '[data-eastmoney-card="today"]',
   'tencent:turnover': '[data-tencent-card="turnover"]',
   'tencent:global': '[data-tencent-card="global"]',
 };
@@ -158,7 +158,7 @@ test.describe('US-2 首页发现卡片', () => {
 
     // ── 10 张真卡:外框可用、客户端组件真的挂上、至少一张取到数据 ──────
     /*
-     * 东财三个 `clist` 榜单(热门股票/热门板块/暗盘资金)在某些网络里会被上游拒绝,
+     * 东财三个 `clist` 榜单(热门股票/热门板块/主力资金)在某些网络里会被上游拒绝,
      * 而涨停池(`push2ex`)、财经日历(华尔街见闻)、并购重组(东财数据中心报表)与
      * 成交趋势(腾讯日线)、全球机会(新浪全球快照)仍可用;所以十张卡
      * 都断言「组件挂上了」,但只要求**至少一张**
@@ -179,20 +179,18 @@ test.describe('US-2 首页发现卡片', () => {
      * 所以词表里既有东财榜单的列名,也有社区动态的热度;这样无论哪张先就绪都能判。
      */
     await expect(page.locator('.dsh-invest-home-masonry-item[data-card-state="ready"]').first())
-      .toContainText(/赞|likes|涨跌幅|Change|首封|First seal|涨停数|Limits|重要度|High|Medium|Low|实际|Previous|Forecast|进展|Progress|成交额|Turnover/);
+      .toContainText(/赞|likes|涨跌幅|Change|首封|First seal|涨停数|Limits|重要度|High|Medium|Low|实际|Previous|Forecast|进展|Progress|成交额|Turnover|stories|Latest|要闻/);
 
     /*
-     * ── 今天炒什么:上游是本地 mock Viben(固定演示数据)────────────────
-     * 它是唯一一条不依赖公网的「真卡」:卡片必须在**这一页**取到行,断言可以绑到
-     * 演示文案上。mock 的 `latest` 流有 6 条,卡片最多画 8 条 —— 6 条都该在。
+     * ── 今天炒什么:东财要闻头条(金融 provider,不再走 Viben)──────────
+     * 上游是东财公开接口,标题随时间变化;这里只断言结构(6 条要闻)与详情入口,
+     * 不绑定某一刻的新闻内容。
      */
-    const today = slot(page, 'viben:today');
+    const today = slot(page, 'eastmoney:today');
     await expect(today).toHaveAttribute('data-card-state', 'ready', { timeout: 30_000 });
-    await expect(today.locator('[data-viben-card="today"]')).toBeVisible();
-    await expect.poll(async () => today.locator('[data-viben-index]').count(), { timeout: 30_000 })
-      .toBe(6);
-    await expect(today).toContainText(/今天只做了一笔 BTC 的日内/);
-    await expect(today).toContainText(/兮尘/);
+    await expect(today.locator('[data-eastmoney-card="today"]')).toBeVisible();
+    await expect.poll(async () => today.locator('[data-today-index]').count(), { timeout: 30_000 })
+      .toBeGreaterThan(0);
     /*
      * 快照缓存真的写进了宿主 SQLite:卡片的帧会被批量 PUT 到
      * `/dsh-invest-home/cards/cache`,下一轮页面启动用同一张表先出数据。
@@ -205,31 +203,23 @@ test.describe('US-2 首页发现卡片', () => {
       });
       if (payload.status !== 200) return 0;
       const entries = (payload.body as { data?: { entries?: { dataset?: string }[] } }).data?.entries ?? [];
-      return entries.some((entry) => entry.dataset === 'viben:today') ? 1 : 0;
+      return entries.some((entry) => entry.dataset === 'eastmoney:headlines') ? 1 : 0;
     }, { timeout: 20_000 }).toBe(1);
-    /*
-     * 60s 轮询的卡不该在 15s 就被标成「旧」：旧阈值让这张卡在截图里显示
-     * "Showing cached data"。mock 的下一帧在 60s 后，所以等过旧的 15s 边界再断言
-     * 没有 stale 标记 —— 这 16s 里没有新帧，正好是旧缺陷的窗口。阈值本身（3× 间隔，
-     * 地板 15s）由 `tests/client/discover/use-card-data.spec.tsx` 的假定时器用例钉住。
-     */
-    await page.waitForTimeout(16_000);
     await expect(today).toHaveAttribute('data-card-state', 'ready');
-    await expect(today.locator('.dsh-invest-viben-today-stale')).toHaveCount(0);
     await today.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await shot(page, testInfo, 'us2-viben-today');
 
     /*
-     * 详情是同一份数据的**完整列表**(卡片只画前 8 条,这里 6 条都在),并多出
-     * 「打开原文」。点标题进栈、Esc 回网格 —— 与东财卡同一个详情栈语义。
+     * 详情是同一份数据的完整列表,并多出原文入口。点标题进栈、Esc 回网格。
      */
     await today.locator('.dsh-invest-home-card-title').click();
-    const todayDetail = page.locator('.dsh-invest-home-detail[data-card-id="viben:today"]');
+    const todayDetail = page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:today"]');
     await expect(todayDetail).toBeVisible({ timeout: 15_000 });
-    await expect(todayDetail.locator('[data-viben-detail="today"]')).toBeVisible();
-    await expect(todayDetail.locator('[data-viben-index]')).toHaveCount(6);
-    await expect(todayDetail).toContainText(/打开原文|Open original/);
+    await expect(todayDetail.locator('[data-eastmoney-detail="today"]')).toBeVisible();
+    await expect.poll(async () => todayDetail.locator('[data-today-index]').count(), { timeout: 15_000 })
+      .toBeGreaterThan(0);
+    await expect(todayDetail).toContainText(/今日要闻|Today’s stories/);
     await shot(page, testInfo, 'us2-viben-detail');
     await page.keyboard.press('Escape');
     await expect(todayDetail).toBeHidden({ timeout: 15_000 });

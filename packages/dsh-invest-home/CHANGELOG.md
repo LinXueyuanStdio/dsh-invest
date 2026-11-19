@@ -4,6 +4,9 @@
 
 ### Added
 
+- **发现页末尾的 7×24 信息流**：订阅 `eastmoney:flash`，首屏 20 条，哨兵进入一屏预取范围自动加 20 条，直到 100 条；只有外壳开启时渲染。
+- **「今天炒什么」改由东财要闻头条提供**（`eastmoney:headlines`）；Viben 不再注册这张卡或它的 dataset。
+
 - **发现页卡片快照缓存**：客户端收到新帧后批量写回宿主
   `$DSH_HOME/invest/home/card-cache.sqlite`（`PUT/GET /dsh-invest-home/cards/cache`），
   重新打开页面时先渲染上次那一帧并标「缓存」，WS 首帧到达后就地覆盖。缓存有单条

@@ -551,6 +551,129 @@ export const HOME_CSS = `
  * 布局控制面还没到时的状态条:卡片仍然按 seed 默认布局画出来(fail open),
  * 这一行只负责说明「这是默认布局」。
  */
+
+/* 卡片末尾的 7×24 信息流:时间在左,标题与摘要按阅读顺序排。 */
+.dsh-invest-home-feed {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--home-border);
+}
+
+.dsh-invest-home-feed-head {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-bottom: 2px;
+}
+
+.dsh-invest-home-feed-title {
+  color: var(--home-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dsh-invest-home-feed-subtitle {
+  color: var(--home-muted);
+  font-size: 10px;
+}
+
+.dsh-invest-home-feed-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.dsh-invest-home-feed-item {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--home-border) 55%, transparent);
+}
+
+.dsh-invest-home-feed-time {
+  padding-top: 1px;
+  color: var(--home-muted);
+  font-family: var(--home-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dsh-invest-home-feed-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.dsh-invest-home-feed-item-title {
+  margin: 0;
+  color: var(--home-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-home-feed-summary {
+  margin: 0;
+  color: var(--home-text-soft);
+  font-size: 11px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.dsh-invest-home-feed-link {
+  align-self: flex-start;
+  color: var(--home-accent);
+  font-size: 10.5px;
+  text-decoration: none;
+}
+
+.dsh-invest-home-feed-link:hover { text-decoration: underline; }
+
+.dsh-invest-home-feed-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 2px;
+  color: var(--home-muted);
+  font-size: 11px;
+}
+
+.dsh-invest-home-feed-retry {
+  padding: 2px 8px;
+  border: 1px solid var(--home-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--home-text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.dsh-invest-home-feed-end {
+  padding: 10px 2px 2px;
+  color: var(--home-muted);
+  font-size: 10px;
+  text-align: center;
+}
+
+.dsh-invest-home-feed-sentinel {
+  height: 1px;
+}
+
+@container (max-width: 360px) {
+  .dsh-invest-home-feed-item {
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 6px;
+  }
+}
+
 .dsh-invest-home-discover-notice {
   margin: 2px 0 10px;
   padding: 6px 10px;

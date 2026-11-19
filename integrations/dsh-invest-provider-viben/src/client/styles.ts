@@ -739,6 +739,62 @@ export const VIBEN_CSS = `
     display: none;
   }
 }
+
+/* Trending:热榜 + 7×24 两段,数据来自其它 provider。 */
+.dsh-invest-viben-trending {
+  --viben-up: var(--dsw-alias-state-error-primary, #f6465d);
+  --viben-down: var(--dsw-alias-state-success-primary, #0ecb81);
+  display: flex; flex-direction: column; gap: 14px; padding: 10px 12px 16px; color: var(--viben-text);
+}
+.dsh-invest-viben-trending-section { display: flex; flex-direction: column; min-width: 0; }
+.dsh-invest-viben-trending-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  margin: 0 0 5px; padding: 0 0 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--viben-border) 60%, transparent);
+}
+.dsh-invest-viben-trending-head h3 { margin: 0; color: var(--viben-text); font-size: 12px; font-weight: 600; }
+.dsh-invest-viben-trending-head span { color: var(--viben-muted); font-size: 10px; }
+.dsh-invest-viben-trending-state { margin: 0; padding: 8px 0; color: var(--viben-muted); font-size: 11px; }
+.dsh-invest-viben-trending-hot { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.dsh-invest-viben-trending-hot-row {
+  display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, 0.9fr) 4.6em;
+  align-items: center; gap: 7px; padding: 5px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--viben-border) 45%, transparent);
+}
+.dsh-invest-viben-trending-hot-row:last-child { border-bottom: 0; }
+.dsh-invest-viben-trending-rank {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 5px;
+  color: var(--viben-muted); background: color-mix(in srgb, var(--viben-text) 5%, transparent);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 10px;
+}
+.dsh-invest-viben-trending-name { display: flex; flex-direction: column; min-width: 0; }
+.dsh-invest-viben-trending-name strong {
+  overflow: hidden; color: var(--viben-text); font-size: 12px; font-weight: 500;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.dsh-invest-viben-trending-name small { color: var(--viben-muted); font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 9.5px; }
+.dsh-invest-viben-trending-reason { overflow: hidden; color: var(--viben-muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-viben-trending-pct {
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 10.5px;
+  font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap;
+}
+.dsh-invest-viben-trending-pct.is-up { color: var(--viben-up); }
+.dsh-invest-viben-trending-pct.is-down { color: var(--viben-down); }
+.dsh-invest-viben-trending-wire { display: flex; flex-direction: column; }
+.dsh-invest-viben-trending-wire-row {
+  display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; padding: 6px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--viben-border) 45%, transparent);
+}
+.dsh-invest-viben-trending-wire-row:last-child { border-bottom: 0; }
+.dsh-invest-viben-trending-wire-row time { color: var(--viben-muted); font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 10px; }
+.dsh-invest-viben-trending-wire-title { margin: 0; color: var(--viben-text); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.dsh-invest-viben-trending-wire-summary {
+  margin: 2px 0 0; color: var(--viben-soft); font-size: 11px; line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.dsh-invest-viben-trending-wire-row a { display: inline-block; margin-top: 2px; color: var(--viben-accent); font-size: 10.5px; text-decoration: none; }
+
 `;
 
 /** 样式表元素 id(重复挂载时按它去重)。 */

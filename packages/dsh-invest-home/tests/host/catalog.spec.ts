@@ -50,7 +50,7 @@ function seedRows(): { id: string; enabled: boolean; span: 1 | 2 }[] {
 describe('期望目录', () => {
   it('seeds exactly the ten cards in order with spans', () => {
     expect(HOME_CARD_SEED.map((one) => one.id)).toEqual([
-      'viben:today',
+      'eastmoney:today',
       'eastmoney:hot-stocks',
       'eastmoney:hot-sectors',
       'eastmoney:limit-up',
@@ -168,7 +168,7 @@ describe('合并与顺序', () => {
     registry.register(registration('acme:new-card'));
 
     expect(registry.defaults().slice(0, 3)).toEqual([
-      { id: 'viben:today', enabled: true, span: 2 },
+      { id: 'eastmoney:today', enabled: true, span: 2 },
       { id: 'eastmoney:hot-stocks', enabled: true, span: 1 },
       { id: 'eastmoney:hot-sectors', enabled: true, span: 1 },
     ]);

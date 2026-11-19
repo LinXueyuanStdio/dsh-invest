@@ -147,10 +147,10 @@ for (const marker of ['/dsh-invest-viben']) {
 for (const marker of ['dsh-invest-home.tabs', 'investHome']) {
   if (!clientJs.includes(marker)) problems.push(`lib/client.js 里没有稳定标记「${marker}」`);
 }
-// 首页卡片 id 同时出现在两半:host 注册 dataset 与宿主元数据,client 注册组件。
-// 写错一个字的表现是「插件装了但卡片一直在等数据」,两半都要能查。
-for (const [file, text] of [['lib/index.js', indexJs], ['lib/client.js', clientJs]]) {
-  if (!text.includes('viben:today')) problems.push(`${file} 里没有卡片 id「viben:today」`);
+// Trending 不读 Viben 的金融接口:两个 dataset id 必须出现在 client 产物里,
+// 写错一个字的表现是「tab 在,但热榜/快讯永远空着」。
+for (const marker of ['ths:hot-list', 'eastmoney:flash']) {
+  if (!clientJs.includes(marker)) problems.push(`lib/client.js 里没有 Trending dataset「${marker}」`);
 }
 
 // 运行时零 CDN:不引用外部脚本/样式 URL。
