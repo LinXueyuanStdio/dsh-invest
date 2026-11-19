@@ -383,9 +383,9 @@ describe('workbench 总览', () => {
         expect(view.text()).toContain(copy(key));
       }
       const shares = view.query('[data-group="a-share"]');
-      expect(shares?.textContent).toContain(copy('pluginPage.groupCount', { count: 5 }));
+      expect(shares?.textContent).toContain(copy('pluginPage.groupEnabled', { on: 1, total: 5 }));
       const crypto = view.query('[data-group="crypto"]');
-      expect(crypto?.textContent).toContain(copy('pluginPage.groupCount', { count: 3 }));
+      expect(crypto?.textContent).toContain(copy('pluginPage.groupEnabled', { on: 2, total: 3 }));
       // 组件组只有总数（状态表不覆盖组件），且不列逐个组件。
       expect(view.query('[data-group="workbench"]')?.textContent).toContain(copy('pluginPage.componentsRowMeta'));
       expect(view.text()).toContain(copy('pluginPage.componentsRowTitle'));

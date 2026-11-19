@@ -18,7 +18,7 @@
 
 import { createElement, useCallback, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Button, Modal, StateDot, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
-import { RefreshCw, Settings, TrendingUp } from 'lucide-react';
+import { RefreshCw, Search, Settings, TrendingUp } from 'lucide-react';
 import { NAMESPACE, PANEL_ID } from './constants.ts';
 import { describeError } from '../shared/errors.ts';
 import type { ProviderConfigApi, ProviderConfigList } from './provider-config-api.ts';
@@ -283,6 +283,7 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [restart, setRestart] = useState<Record<string, boolean>>({});
   const [dialog, setDialog] = useState<string | undefined>(undefined);
+  const [query, setQuery] = useState('');
   if (view !== undefined && view !== 'page') return null;
 
   const status = statuses.read;
@@ -311,16 +312,12 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
         : []),
     ].join(' · ');
 
-  const groupMeta = (members: readonly { readonly package: string }[]): string => [
-    kit.t('pluginPage.groupCount', { count: members.length }),
-    ...(known ? [kit.t('pluginPage.groupRunning', { count: members.filter((entry) => byPackage.has(entry.package)).length })] : []),
-    ...(members.filter((entry) => needsOf(entry.package)).length === 0
-      ? []
-      : [kit.t('pluginPage.groupNeedsConfig', { count: members.filter((entry) => needsOf(entry.package)).length })]),
-    ...(members.filter((entry) => failedOf(entry.package)).length === 0
-      ? []
-      : [kit.t('pluginPage.groupFailed', { count: members.filter((entry) => failedOf(entry.package)).length })]),
-  ].join(' · ');
+  const groupMeta = (members: readonly { readonly package: string }[]): string => known
+    ? kit.t('pluginPage.groupEnabled', {
+      on: members.filter((entry) => byPackage.has(entry.package)).length,
+      total: members.length,
+    })
+    : kit.t('pluginPage.groupCount', { count: members.length });
 
   const stateFor = (packageName: string): { tone: 'done' | 'idle' | 'warning' | 'error' | 'ongoing'; text: string } => {
     if (status.status === 'loading') return { tone: 'ongoing', text: kit.t('pluginPage.readingState') };
@@ -366,12 +363,30 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
     globalThis.setTimeout?.(() => { statuses.reload(); }, 700);
   };
 
+  const needle = query.trim().toLowerCase();
+  const matchesSource = (entry: typeof PROVIDER_CATALOG[number]): boolean => needle === ''
+    || [kit.text(entry.title), kit.text(entry.summary), entry.package].some((text) => text.toLowerCase().includes(needle));
+  const matched = providers.filter(matchesSource).length;
+
   const sourceRow = (entry: typeof PROVIDER_CATALOG[number]): ReactElement => {
     const source = stateFor(entry.package);
+    const usage = byPackage.get(entry.package);
+    const usageChips = [
+      ...(usage === undefined || usage.inUse.charts === 0 ? [] : [kit.t('providerPage.statusInUseCharts', { count: usage.inUse.charts })]),
+      ...(usage === undefined || usage.inUse.watchlist === 0 ? [] : [kit.t('providerPage.statusInUseWatchlist', { count: usage.inUse.watchlist })]),
+    ];
     return createElement('div', { key: entry.package, className: 'dsh-invest-board-source', 'data-source': entry.package },
       createElement('div', { className: 'dsh-invest-board-source-text' },
-        createElement('span', { className: 'dsh-invest-board-source-title' }, kit.text(entry.title)),
-        createElement('span', { className: 'dsh-invest-board-source-desc' }, kit.text(entry.summary))),
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-board-source-link',
+          onClick: () => { setDialog(entry.package); },
+        }, kit.text(entry.title)),
+        createElement('span', { className: 'dsh-invest-board-source-desc' }, kit.text(entry.summary)),
+        usageChips.length === 0
+          ? null
+          : createElement('span', { className: 'dsh-invest-board-source-chips' },
+            ...usageChips.map((chip) => createElement('span', { key: chip, className: 'dsh-invest-board-source-chip' }, chip)))),
       createElement('div', { className: 'dsh-invest-board-source-control' },
         createElement('span', { className: 'dsh-invest-board-source-state', 'data-tone': source.tone },
           createElement(StateDot, { state: source.tone, size: 10 }),
@@ -400,29 +415,46 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
       createElement('div', { className: 'dsh-invest-board-head-text' },
         createElement('h2', { className: 'dsh-invest-board-title' }, kit.t('pluginPage.boardTitle')),
         createElement('p', { className: 'dsh-invest-board-lede' }, kit.t('pluginPage.boardLede'))),
-      canOpen
-        ? createElement(Button, {
-          variant: 'outline',
-          size: 'md',
-          icon: createElement(TrendingUp, { size: 15, 'aria-hidden': true }),
-          onClick: () => { bindings.open.open(); },
-        }, kit.t('pluginPage.openInvest'))
-        : null),
+      createElement('div', { className: 'dsh-invest-board-head-actions' },
+        createElement('span', { className: 'dsh-invest-board-badge' }, kit.t('settings.appliesNow')),
+        canOpen
+          ? createElement(Button, {
+            variant: 'outline',
+            size: 'md',
+            icon: createElement(TrendingUp, { size: 15, 'aria-hidden': true }),
+            onClick: () => { bindings.open.open(); },
+          }, kit.t('pluginPage.openInvest'))
+          : null)),
+    providers.length > 8
+      ? createElement('label', { className: 'dsh-invest-board-search' },
+        createElement(Search, { size: 14, 'aria-hidden': true }),
+        createElement('input', {
+          type: 'search',
+          value: query,
+          placeholder: kit.t('pluginPage.searchSources'),
+          'aria-label': kit.t('pluginPage.searchSources'),
+          onChange: (event) => { setQuery(event.target.value); },
+        }))
+      : null,
     createElement('section', { className: 'dsh-invest-board-section' },
       createElement('div', { className: 'dsh-invest-board-section-head' },
         createElement('h3', { className: 'dsh-invest-board-section-title' }, kit.t('pluginPage.sourcesSection')),
         createElement('span', { className: 'dsh-invest-board-section-meta' }, totalMeta)),
-      ...providers.length === 0 ? [] : PROVIDER_GROUPS
+      ...PROVIDER_GROUPS
         .filter((group) => group.id !== 'workbench')
         .map((group) => {
-          const members = providers.filter((entry) => entry.group === group.id);
+          const members = providers.filter((entry) => entry.group === group.id && matchesSource(entry));
+          if (needle !== '' && members.length === 0) return null;
           return createElement('div', { key: group.id, className: 'dsh-invest-board-group', 'data-group': group.id },
             createElement('div', { className: 'dsh-invest-board-group-head' },
               createElement('h4', { className: 'dsh-invest-board-group-title' }, kit.t(group.titleKey)),
-              createElement('span', { className: 'dsh-invest-board-group-meta' }, groupMeta(members))),
+              createElement('span', { className: 'dsh-invest-board-group-meta' }, groupMeta(providers.filter((entry) => entry.group === group.id)))),
             ...members.map(sourceRow));
-        })),
-    createElement('section', { className: 'dsh-invest-board-section' },
+        }),
+      needle !== '' && matched === 0
+        ? createElement('p', { className: 'dsh-invest-board-foot' }, kit.t('pluginPage.searchEmpty', { query: query.trim() }))
+        : null),
+    query.trim() !== '' ? null : createElement('section', { className: 'dsh-invest-board-section' },
       createElement('div', { className: 'dsh-invest-board-section-head' },
         createElement('h3', { className: 'dsh-invest-board-section-title' }, kit.t('pluginGroup.workbench')),
         createElement('span', { className: 'dsh-invest-board-section-meta' }, kit.t('pluginPage.groupCount', { count: WORKBENCH_COMPONENTS.length }))),
