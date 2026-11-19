@@ -1597,6 +1597,7 @@ export const DICT_EN = {
   'chip.trading': 'Trading',
   'chip.community': 'Community',
   'chip.snapshot': 'Snapshots',
+  'providerPage.configSection': 'Configuration',
   'providerPage.coverage': 'Coverage',
   'providerPage.noFields': 'This source has no fields to configure.',
   'providerPage.docs': 'Read the docs',

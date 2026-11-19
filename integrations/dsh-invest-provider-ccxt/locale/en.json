@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "CCXT exchange quotes",
-    "description": "Crypto exchange K-lines through CCXT, including long-tail venues found at runtime."
+    "description": "Crypto exchanges through CCXT; six curated venues plus long-tail discovery."
   }
 }

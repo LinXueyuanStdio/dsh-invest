@@ -14992,7 +14992,7 @@ const CSS = `
 .dsh-invest-provider-config-desc { margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 11.5px; line-height: 1.6; }
 .dsh-invest-provider-config-note { margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 11px; }
 .dsh-invest-provider-config-foot { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--dsw-alias-label-secondary,inherit); font-size: 10.5px; }
-.dsh-invest-provider-config { display: flex; flex-direction: column; gap: 12px; }
+.dsh-invest-provider-config { display: flex; flex-direction: column; gap: 12px; max-width: 720px; }
 /* 插件页总览:一行摘要 + 七个分组行;无卡片、无逐源列表。 */
 .dsh-invest-plugin-summary { display: flex; flex-direction: column; }
 .dsh-invest-plugin-summary-line { margin: 0; padding: 2px 0 8px; color: var(--dsw-alias-label-secondary, inherit); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
@@ -15003,9 +15003,10 @@ const CSS = `
 .dsh-invest-provider-coverage { display: flex; gap: 6px; flex-wrap: wrap; color: var(--dsw-alias-label-secondary, inherit); font-size: 11.5px; line-height: 1.6; }
 .dsh-invest-provider-coverage-label { color: var(--dsw-alias-label-tertiary, inherit); }
 .dsh-invest-provider-chips { display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--dsw-alias-label-tertiary, inherit); font-size: 10.5px; }
-.dsh-invest-chip + .dsh-invest-chip::before { content: '·'; margin-right: 5px; }
+.dsh-invest-source-chip + .dsh-invest-source-chip::before { content: '·'; margin-right: 5px; }
 .dsh-invest-provider-docs { align-self: flex-start; color: var(--dsw-alias-brand-primary, var(--dsw-alias-label-primary, inherit)); font-size: 11.5px; text-decoration: none; }
 .dsh-invest-provider-docs:hover { text-decoration: underline; }
+.dsh-invest-provider-section-title { margin: 0; color: var(--dsw-alias-label-primary, inherit); font-size: 12.5px; font-weight: 500; }
 .dsh-invest-provider-section { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 2px; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); }
 .dsh-invest-provider-note { margin: 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11.5px; }
 .dsh-invest-provider-config-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--dsw-alias-border-l1,currentColor); border-radius: 10px; background: var(--dsw-alias-bg-layer-1,#fff); }

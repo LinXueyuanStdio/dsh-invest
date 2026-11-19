@@ -171,12 +171,12 @@ function ProfileCard({ t }: { readonly t: (key: string) => string }): ReactEleme
   }, [attempt]);
 
   if (state.kind === 'loading') {
-    return createElement('div', { className: 'dsh-invest-settings-group' },
+    return createElement('div', { className: 'dsh-invest-settings-section' },
       createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
       createElement('p', { className: 'dsh-invest-settings-note', role: 'status' }, t('onboarding.profile.reading')));
   }
   if (state.kind === 'none') {
-    return createElement('div', { className: 'dsh-invest-settings-group' },
+    return createElement('div', { className: 'dsh-invest-settings-section' },
       createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
       createElement('p', { className: 'dsh-invest-settings-hint' }, t('onboarding.profile.none')),
       createElement('Button', {
@@ -187,7 +187,7 @@ function ProfileCard({ t }: { readonly t: (key: string) => string }): ReactEleme
       }, t('onboarding.restart')));
   }
   if (state.kind === 'error') {
-    return createElement('div', { className: 'dsh-invest-settings-group' },
+    return createElement('div', { className: 'dsh-invest-settings-section' },
       createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
       createElement('p', { className: 'dsh-invest-settings-note', role: 'alert' }, t('onboarding.profile.error')),
       createElement('Button', {
@@ -233,7 +233,7 @@ function ProfileCard({ t }: { readonly t: (key: string) => string }): ReactEleme
         setSaveError(t('onboarding.profile.saveError'));
       });
     };
-    return createElement('div', { className: 'dsh-invest-settings-group' },
+    return createElement('div', { className: 'dsh-invest-settings-section' },
       createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
       createElement('span', { className: 'dsh-invest-settings-hint' }, t('onboarding.profile.pickMarkets')),
       createElement('div', { className: 'dsh-invest-profile-editor' },
@@ -271,7 +271,7 @@ function ProfileCard({ t }: { readonly t: (key: string) => string }): ReactEleme
         }, t('onboarding.profile.cancel'))));
   }
 
-  return createElement('div', { className: 'dsh-invest-settings-group' },
+  return createElement('div', { className: 'dsh-invest-settings-section' },
     createElement('span', { className: 'dsh-invest-settings-group-label' }, t('onboarding.profile.group')),
     ...rows.map((row) => createElement('div', { className: 'dsh-invest-profile-row', key: row.label },
       createElement('span', null, row.label),

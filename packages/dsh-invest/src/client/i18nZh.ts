@@ -1593,6 +1593,7 @@ export const DICT_ZH = {
   'chip.trading': '交易',
   'chip.community': '社区',
   'chip.snapshot': '快照',
+  'providerPage.configSection': '配置',
   'providerPage.coverage': '覆盖',
   'providerPage.noFields': '这个源没有需要配置的字段。',
   'providerPage.docs': '查看文档',

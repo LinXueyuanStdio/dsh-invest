@@ -1,28 +1,33 @@
 // @vitest-environment jsdom
 /**
- * 插件页上的三块投资贡献:头部动作、workbench 总览、provider 行页。
+ * 插件页上的三块投资贡献:头部动作、workbench 无卡片总览、provider 行页。
  *
  * 这一支钉住四件事:
  *  1. 按钮只在该去的时候画(subject 含内核行、包已启用、真的有 layout 能力);
- *  2. 三个 provider 包 × 两种宿主组合的行页 key 都登记了,其它源不登记;
- *  3. 总览的两条读取各有「数据 / 可重试的失败说明」,不落进永恒转圈;
- *  4. 行页只画这个包的配置视图,保存走同一份 `ProviderConfigEditor`。
+ *  2. 16 个 provider × 两种宿主组合的行页 key 都登记了,没有配置后端的源也有页;
+ *  3. 总览是一行摘要 + 七个分组行,没有卡片;读取失败有可重试说明;
+ *  4. 行页只画这个包的配置视图;没有字段的源给覆盖 / 状态 / 文档,而不是空页。
  * @module tests/client/plugin-page
  */
 
 import { createElement, type ReactElement } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
-  CONFIGURABLE_PROVIDERS,
   OpenInvestAction,
   ProviderRowPage,
+  PluginSummary,
   WORKBENCH_BUNDLE,
-  WorkbenchOverview,
   createOpenInvest,
   installPluginPage,
   type OpenInvestSeat,
   type PluginPageBindings,
 } from '../../src/client/plugin-page.tsx';
+import {
+  ALL_PROVIDER_PACKAGES,
+  CONFIGURABLE_PROVIDERS,
+  PROVIDER_CATALOG,
+  WORKBENCH_COMPONENTS,
+} from '../../src/client/provider-catalog.ts';
 import { createLocaleSource, type LocaleSource } from '../../src/client/locale-source.ts';
 import { createInvestSettings, type InvestSettingsStore } from '../../src/client/settings.ts';
 import { DICT_EN, interpolate } from '../../src/client/i18n.ts';
@@ -37,12 +42,12 @@ import { DEFAULT_PREFS } from '../../src/shared/prefs.ts';
 import { TestCtx, TestLocale } from './helpers/harness.ts';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
 
-const packages = [...CONFIGURABLE_PROVIDERS];
+const PROVIDER = 'dsh-invest-provider-binance';
+const NO_CONFIG = 'dsh-invest-provider-sse';
 
 /** 英文文案(TestLocale 默认 en);按字典 key 取,改文案不用改断言。 */
 const copy = (key: keyof typeof DICT_EN, params?: Record<string, string | number>): string =>
   interpolate(DICT_EN[key], params);
-const PROVIDER = packages[0]!;
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -119,24 +124,39 @@ function statusOf(list: ProviderStatusList): ProviderStatusApi {
   return { list: async () => list };
 }
 
-/** 只有一个包的 venue 归属。 */
+/** 一份状态表条目。 */
+function entryOf(
+  packageName: string,
+  options: {
+    configured?: boolean;
+    configs?: readonly string[];
+    venues?: readonly string[];
+    charts?: number;
+    watchlist?: number;
+    health?: ProviderStatusList['providers'][number]['health'];
+  } = {},
+): ProviderStatusList['providers'][number] {
+  return {
+    package: packageName,
+    venues: [...(options.venues ?? ['binance'])],
+    configs: [...(options.configs ?? ['binance'])],
+    datasets: [],
+    configured: options.configured ?? true,
+    writable: true,
+    inUse: { charts: options.charts ?? 0, watchlist: options.watchlist ?? 0 },
+    ...(options.health === undefined ? {} : { health: options.health }),
+  };
+}
+
+/** 只有一份条目的状态表。 */
 function statusWith(
   packageName: string,
   venues: readonly string[],
-  options: { configured?: boolean; charts?: number; watchlist?: number; health?: ProviderStatusList['providers'][number]['health'] } = {},
+  options: { configured?: boolean; configs?: readonly string[]; charts?: number; watchlist?: number; health?: ProviderStatusList['providers'][number]['health'] } = {},
 ): ProviderStatusList {
   return {
     revision: 1,
-    providers: [{
-      package: packageName,
-      venues: [...venues],
-      configs: ['x'],
-      datasets: [],
-      configured: options.configured ?? true,
-      writable: true,
-      inUse: { charts: options.charts ?? 0, watchlist: options.watchlist ?? 0 },
-      ...(options.health === undefined ? {} : { health: options.health }),
-    }],
+    providers: [entryOf(packageName, { ...options, venues, configs: options.configs ?? ['x'] })],
     errors: [],
   };
 }
@@ -262,7 +282,7 @@ describe('打开投资按钮', () => {
 });
 
 describe('安装', () => {
-  test('登记头部动作、workbench 总览与 3 个 provider × 2 种组合的行页', () => {
+  test('登记头部动作、workbench 总览与 16 个 provider × 2 种组合的行页', () => {
     const ctx = new TestCtx();
     installPluginPage(ctx as unknown as ClientCtx, {
       localeSource: localeOf(),
@@ -272,10 +292,10 @@ describe('安装', () => {
     expect(ctx.slots.optionsOf('plugins.detail.actions')?.id).toBe('dsh-invest/open-invest');
     expect(ctx.slots.optionsOfKey('plugins.bundle.config', WORKBENCH_BUNDLE)?.key).toBe(WORKBENCH_BUNDLE);
     expect(ctx.slots.keysOf('plugins.row.config').sort()).toEqual(
-      packages.flatMap((name) => [`${WORKBENCH_BUNDLE}#${name}`, `${name}#${name}`]).sort(),
+      ALL_PROVIDER_PACKAGES.flatMap((name) => [`${WORKBENCH_BUNDLE}#${name}`, `${name}#${name}`]).sort(),
     );
-    // 没有配置后端的源不登记:齿轮打开不能是空页。
-    expect(ctx.slots.keysOf('plugins.row.config').some((key) => key.includes('provider-sina'))).toBe(false);
+    // 没有配置后端的源也有页：覆盖 / 状态 / 文档，而不是空页。
+    expect(ctx.slots.keysOf('plugins.row.config')).toContain(`${WORKBENCH_BUNDLE}#${NO_CONFIG}`);
   });
 
   test('二次安装不重复登记', () => {
@@ -288,7 +308,7 @@ describe('安装', () => {
     installPluginPage(ctx as unknown as ClientCtx, deps);
     installPluginPage(ctx as unknown as ClientCtx, deps);
     expect(ctx.slots.countOf('plugins.detail.actions')).toBe(1);
-    expect(ctx.slots.keysOf('plugins.row.config')).toHaveLength(packages.length * 2);
+    expect(ctx.slots.keysOf('plugins.row.config')).toHaveLength(ALL_PROVIDER_PACKAGES.length * 2);
     ctx.disposeAll();
     expect(ctx.slots.countOf('plugins.detail.actions')).toBe(0);
   });
@@ -328,68 +348,86 @@ describe('安装', () => {
 });
 
 describe('workbench 总览', () => {
-  test('画出数据源数量、配置比例与存储状态', async () => {
+  test('一行摘要 + 七个分组,没有卡片', async () => {
     const bindings = bindingsOf({
-      providerConfigs: apiOf([
-        viewOf('a', PROVIDER, { configured: true }),
-        viewOf('b', 'other', {}),
-      ]),
-      health: async () => ({ venues: 42, storage: 'ready', version: '0.0.0' }),
       providerStatus: statusOf({
         revision: 1,
         providers: [
-          { package: 'a', venues: ['a'], configs: ['a'], datasets: [], configured: true, writable: true, inUse: { charts: 0, watchlist: 0 } },
-          { package: 'b', venues: [], configs: [], datasets: ['b:rows'], configured: false, writable: false, inUse: { charts: 0, watchlist: 0 } },
+          entryOf('dsh-invest-provider-binance', { configured: true, charts: 2 }),
+          entryOf('dsh-invest-provider-fmp', { configured: false, configs: ['fmp'] }),
+          entryOf('dsh-invest-provider-sse', { configured: true, configs: [] }),
+          entryOf('dsh-invest-provider-ccxt', {
+            configured: true,
+            health: { lastSuccess: 100, lastError: { at: 200, message: '429', venue: 'ccxt' } },
+          }),
         ],
         errors: [],
       }),
     });
-    await withView(createElement(WorkbenchOverview, { view: 'page', bindings }), async (view) => {
+    await withView(createElement(PluginSummary, { view: 'page', bindings }), async (view) => {
       await flush(async () => { await Promise.resolve(); });
-      expect(view.text()).toContain(copy('pluginPage.venuesValue', { count: 42 }));
-      expect(view.text()).toContain(copy('pluginPage.providersValue', { configured: 1, total: 2 }));
-      // 数据源按包数（含只有一个 dataset 的包）。
-      expect(view.text()).toContain(copy('pluginPage.sourcesValue', { count: 2, configured: 1 }));
-      expect(view.text()).toContain(copy('pluginPage.storageReady'));
-      expect(view.text()).toContain(copy('pluginPage.openInvest'));
+      expect(view.query('.dsh-invest-plugin-summary')).not.toBeNull();
+      // 无卡片:不再出现设置卡片的容器类。
+      expect(view.query('.dsh-invest-settings-group')).toBeNull();
+      // 摘要:16 个源,4 个已注册,1 个需配置,1 个失败。
+      expect(view.text()).toContain(copy('pluginPage.summarySources', { count: 16 }));
+      expect(view.text()).toContain(copy('pluginPage.summaryRunning', { count: 4 }));
+      expect(view.text()).toContain(copy('pluginPage.summaryNeedsConfig', { count: 1 }));
+      expect(view.text()).toContain(copy('pluginPage.summaryFailed', { count: 1 }));
+      // 七组都有标题;A 股组 5 个,加密组 3 个。
+      for (const key of ['pluginGroup.aShare', 'pluginGroup.globalEquity', 'pluginGroup.crypto', 'pluginGroup.prediction', 'pluginGroup.news', 'pluginGroup.discovery', 'pluginGroup.workbench'] as const) {
+        expect(view.text()).toContain(copy(key));
+      }
+      const shares = view.query('[data-group="a-share"]');
+      expect(shares?.textContent).toContain(copy('pluginPage.groupCount', { count: 5 }));
+      const crypto = view.query('[data-group="crypto"]');
+      expect(crypto?.textContent).toContain(copy('pluginPage.groupCount', { count: 3 }));
+      // 组件组只有总数（状态表不覆盖组件）。
+      expect(view.query('[data-group="workbench"]')?.textContent).toContain(copy('pluginPage.groupCount', { count: 6 }));
+      expect(view.text()).toContain(copy('pluginPage.sourcesHint'));
     });
   });
 
   test('读取失败给可重试说明,重试后再读', async () => {
     let attempts = 0;
     const bindings = bindingsOf({
-      providerConfigs: {
+      providerStatus: {
         list: async () => {
           attempts += 1;
           if (attempts === 1) throw new Error('boom');
-          return { providers: [viewOf('a', PROVIDER)], errors: [] };
+          return { revision: 1, providers: [entryOf(PROVIDER)], errors: [] };
         },
-        read: async () => viewOf('a', PROVIDER),
-        write: async () => viewOf('a', PROVIDER),
       },
-      health: async () => { throw new Error('down'); },
     });
-    await withView(createElement(WorkbenchOverview, { view: 'page', bindings }), async (view) => {
+    await withView(createElement(PluginSummary, { view: 'page', bindings }), async (view) => {
       await flush(async () => { await Promise.resolve(); });
       expect(view.text()).toContain(copy('pluginPage.providersFailed', { message: 'boom' }));
-      // 两条读取各有一个重试;这里点「数据源配置」那一条(排在后)。
       const retries = view.queryAll('button').filter((one) => one.textContent === copy('pluginPage.retry'));
-      expect(retries).toHaveLength(2);
-      await flush(() => { (retries[1] as HTMLButtonElement).click(); });
-      expect(view.text()).toContain(copy('pluginPage.providersValue', { configured: 0, total: 1 }));
+      expect(retries.length).toBe(1);
+      await flush(() => { (retries[0] as HTMLButtonElement).click(); });
+      expect(view.text()).toContain(copy('pluginPage.summaryRunning', { count: 1 }));
+    });
+  });
+
+  test('还没读到状态时只画总数,不假装运行数', async () => {
+    const bindings = bindingsOf({ providerStatus: { list: () => new Promise(() => { /* 永不落地 */ }) } });
+    await withView(createElement(PluginSummary, { view: 'page', bindings }), (view) => {
+      expect(view.text()).toContain(copy('pluginPage.summaryLoading'));
+      expect(view.query('[data-group="crypto"]')?.textContent).toContain(copy('pluginPage.groupCount', { count: 3 }));
+      expect(view.text()).not.toContain(copy('pluginPage.groupRunning', { count: 0 }));
     });
   });
 
   test('view 不是 page 时返回空', async () => {
     const bindings = bindingsOf();
-    await withView(createElement(WorkbenchOverview, { view: 'summary', bindings }), (view) => {
+    await withView(createElement(PluginSummary, { view: 'summary', bindings }), (view) => {
       expect(view.text()).toBe('');
     });
   });
 });
 
 describe('provider 行页', () => {
-  test('只画这个包的配置视图', async () => {
+  test('有配置的源:只画这个包的视图,并给覆盖/能力/文档', async () => {
     const bindings = bindingsOf({
       providerConfigs: apiOf([
         viewOf('mine', PROVIDER, {
@@ -411,14 +449,53 @@ describe('provider 行页', () => {
       expect(view.text()).toContain(copy('providerPage.statusVenues', { count: 2 }));
       expect(view.text()).toContain(copy('providerPage.statusInUseCharts', { count: 2 }));
       expect(view.text()).toContain(copy('providerPage.statusInUseWatchlist', { count: 3 }));
+      // 覆盖 / chips / 文档。
+      const catalog = PROVIDER_CATALOG.find((entry) => entry.package === PROVIDER)!;
+      expect(view.text()).toContain(copy('providerPage.coverage'));
+      expect(view.text()).toContain(copy('providerPage.configSection'));
+      expect(view.text()).toContain(catalog.coverage.en);
+      expect(view.text()).toContain(copy('chip.quote'));
+      const docs = view.query('a');
+      expect(docs?.getAttribute('href')).toBe(catalog.docs);
+      expect(view.text()).toContain(copy('providerPage.docs'));
     });
   });
 
-  test('没有视图时明说没有可配置项', async () => {
+  test('没有配置的源:给覆盖/状态/文档,不说空页', async () => {
+    const bindings = bindingsOf({
+      providerConfigs: apiOf([viewOf('other', 'other')]),
+      providerStatus: statusOf(statusWith(NO_CONFIG, ['sse'], { configs: [] })),
+    });
+    await withView(createElement(ProviderRowPage, { view: 'page', packageName: NO_CONFIG, bindings }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      expect(view.text()).toContain(copy('providerPage.noFields'));
+      expect(view.text()).not.toContain(copy('providerPage.empty'));
+      expect(view.text()).toContain(copy('providerPage.statusVenues', { count: 1 }));
+      // 没有配置项就不该说「未配置」。
+      expect(view.text()).not.toContain(copy('providerPage.statusNotConfigured'));
+      expect(view.text()).toContain(copy('chip.catalog'));
+      // 没有字段就没有保存按钮。
+      expect(view.queryAll('button').some((one) => one.textContent === copy('prefs.providers.save'))).toBe(false);
+    });
+  });
+
+  test('没有配置的源不因配置接口失败而报错', async () => {
+    const bindings = bindingsOf({
+      providerConfigs: apiOf([], 'config down'),
+      providerStatus: statusOf(statusWith(NO_CONFIG, ['sse'], { configs: [] })),
+    });
+    await withView(createElement(ProviderRowPage, { view: 'page', packageName: NO_CONFIG, bindings }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      expect(view.text()).toContain(copy('providerPage.noFields'));
+      expect(view.text()).not.toContain('config down');
+    });
+  });
+
+  test('有配置后端但这个包没有视图时,也明说没有字段(而不是空页)', async () => {
     const bindings = bindingsOf({ providerConfigs: apiOf([viewOf('other', 'other')]) });
     await withView(createElement(ProviderRowPage, { view: 'page', packageName: PROVIDER, bindings }), async (view) => {
       await flush(async () => { await Promise.resolve(); });
-      expect(view.text()).toContain(copy('providerPage.empty'));
+      expect(view.text()).toContain(copy('providerPage.noFields'));
     });
   });
 
@@ -487,5 +564,15 @@ describe('provider 行页', () => {
       expect(view.text()).toContain('network down');
       expect(view.queryAll('button').some((one) => one.textContent === copy('pluginPage.retry'))).toBe(true);
     });
+  });
+
+  test('分类表覆盖全部 16 个 provider,并给每个组至少一个成员', () => {
+    expect(ALL_PROVIDER_PACKAGES).toHaveLength(16);
+    expect(new Set(ALL_PROVIDER_PACKAGES).size).toBe(16);
+    expect(new Set(PROVIDER_CATALOG.map((entry) => entry.group))).toEqual(
+      new Set(['a-share', 'global-equity', 'crypto', 'prediction', 'news', 'discovery']),
+    );
+    expect(WORKBENCH_COMPONENTS).toHaveLength(6);
+    expect(CONFIGURABLE_PROVIDERS).toHaveLength(5);
   });
 });

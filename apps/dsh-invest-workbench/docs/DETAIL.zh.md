@@ -1,7 +1,5 @@
-# 投资工作台
+![投资工作台：图表、自选与数据源](preview.svg)
 
-图表、自选、资产、策略与十六个内置行情源，一次装好。
+图表、自选、资产与十六个数据源，一次装好。行情来自各源的外部请求；密钥与开关在「投资 → 设置 → 提供商配置」。
 
-打开方式：左侧栏的「投资」，或右侧栏的「投资」标签。数据源凭据在「投资 → 设置 → 提供商配置」。
-
-[开始使用](https://github.com/LinXueyuanStdio/dsh-invest#readme) · [数据源与 provider](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations) · [反馈问题](https://github.com/LinXueyuanStdio/dsh-invest/issues)
+[开始使用](https://github.com/LinXueyuanStdio/dsh-invest#readme) · [数据源清单](https://github.com/LinXueyuanStdio/dsh-invest/tree/main/integrations) · [反馈问题](https://github.com/LinXueyuanStdio/dsh-invest/issues)

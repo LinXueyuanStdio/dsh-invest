@@ -220,9 +220,25 @@ A 股 · ETF        5 个 · 4 运行中 · 1 需配置        管理 →
 
 **弹窗规则**
 
-- 只用宿主 `Modal` + `useModalLayer`：焦点陷阱、Esc、遮罩点击关闭、焦点回到触发按钮。
-- 危险确认的初始焦点在「取消」，不放在红色按钮上。
+- 只用宿主 `Modal` + 其内部 `useModalLayer`：焦点陷阱、Esc、遮罩点击关闭、焦点回到触发按钮；
+  不要自己写 trap / return focus。
+- 危险确认的初始焦点在「取消」，用 `data-modal-autofocus` 标记（React `autoFocus`
+  会破坏 Modal 的返回焦点，见 `ui-primitives/src/Modal.tsx:39`）。
 - 不做全屏遮罩页面、不做第二层抽屉；弹窗内不出现卡片。
+
+**实现参照（dsh-mnemon）**
+
+| 事情 | mnemon 的做法 | 出处 |
+|---|---|---|
+| 用哪个组件 | 宿主 `Modal`，传 `open/onClose/title/description/closeLabel/className/contentClassName` | `references/dsh-mnemon/src/client/component-details.tsx:49` |
+| 宽度与滚动 | `className` 设 `width: min(640px, calc(100vw - safe-area…))`、`max-height`、`display:flex; flex-direction:column; overflow:hidden`；`contentClassName` 设 `flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain` | `MnemonSaveAction.module.css:42-54`、`MnemonSettingsCard.module.css:119-122` |
+| 底部按钮 | 放在 `Modal` 的 `footer`，不在 body 里手画一条 footer | `component-options.tsx:144-156`、`MnemonSaveAction.tsx:335-350` |
+| 弹窗内的盒模型 | 弹窗渲染在页面之外，body 自带 `.surface` 的 padding/宽度，不依赖页面 CSS | `docs/plans/plugin-first-ui.md:58` |
+| 描述与标题 | 标题=对象名，`description` 一句话；不把正文塞进 description | `component-details.tsx:49` 的 `title`/`description` |
+| 确认弹窗 | 同一个 `Modal`，窄 `className`，footer 里「取消 / 危险主按钮」 | `component-options.tsx:144-156` |
+
+我们的两个弹窗照这个形状落地：配置弹窗 640、确认弹窗 460，body 都加
+`dsh-invest-dialog-surface`（padding / min-width），滚动只在 `contentClassName` 上。
 
 ### 5.6 加载 / 空 / 错误
 
@@ -392,3 +408,16 @@ provider 没登记就落到「其它数据源」，不猜。
    （`component-model.ts:105-160`、`settings-panel.tsx:57-70`）。
 
 本轮设计沿用这三条，但不照抄它的记忆域模型；「不要卡片」是本仓库自己的选择。
+
+## 12 · 实现状态
+
+| 里程碑 | 状态 | 落点 |
+|---|---|---|
+| M1 插件页无卡片总览 | ✅ 2026-11-19 | `provider-catalog.ts`（七组、16 源排序）、`PluginSummary`（摘要 + 分组行）、16 × 2 个行页、文案与 `preview.svg`；核心偏好卡同步改为 `.dsh-invest-settings-section` 发丝线分组 |
+| M2 管理面 | ⏳ | 投资 → 设置 → 数据源的完整分组列表、搜索/筛选、配置弹窗（照 §5.5 的 mnemon 形状） |
+| M3 开关 | ⏳ | 宿主 `remote.pluginManager.setPluginEnabled` + 关闭确认 / 重启态 |
+| M4 并入插件页 | ⏳ | 依赖宿主提供 `plugins.rows` 级能力 |
+
+M1 的视觉证据：临时 e2e `e2e/plugin-page/06-m1-rowpages.spec.ts`（跑完即删）
+截了 sse（无字段）与 fmp（有字段）两张行页；插件页总览本身没有可安装的 e2e 宿主
+（workbench 是组合包），由 `tests/client/plugin-page.spec.tsx` 与线框图覆盖。

@@ -231,6 +231,8 @@ export interface ProviderConfigEditorProps {
   readonly panels?: readonly ProviderConfigPanel[];
   /** 保存成功后的新视图;调用方据此刷新自己的列表。 */
   readonly onSaved?: (view: ProviderConfigView) => void;
+  /** 行页已经在上方写了描述;那里关掉,避免同一句话出现两次。 */
+  readonly showDescription?: boolean;
 }
 
 /**
@@ -241,7 +243,7 @@ export interface ProviderConfigEditorProps {
  * @param props - 见 {@link ProviderConfigEditorProps}。
  * @returns 编辑面节点。
  */
-export function ProviderConfigEditor({ view, api, t, testIdPrefix, panels, onSaved }: ProviderConfigEditorProps): ReactElement {
+export function ProviderConfigEditor({ view, api, t, testIdPrefix, panels, onSaved, showDescription = true }: ProviderConfigEditorProps): ReactElement {
   const [draft, setDraft] = useState<Record<string, DraftValue>>(() => initialDraftOf(view));
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | undefined>(undefined);
@@ -278,7 +280,7 @@ export function ProviderConfigEditor({ view, api, t, testIdPrefix, panels, onSav
   };
 
   return createElement(Fragment, null,
-    view.description === undefined
+    !showDescription || view.description === undefined
       ? null
       : createElement('p', { className: 'dsh-invest-provider-config-desc' }, textOf(view.description, t)),
     view.writable
