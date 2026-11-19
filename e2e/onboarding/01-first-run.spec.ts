@@ -59,7 +59,10 @@ test.describe('首次引导', () => {
     await openChart(page);
     const narrow = onboardingDialog(page);
     await expect(narrow).toBeVisible({ timeout: 20_000 });
+    await passModalGates(page);
+    await narrow.locator('.dsh-invest-onboarding-footer').scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('onboarding-narrow.png') });
+    await narrow.screenshot({ path: testInfo.outputPath('onboarding-narrow-dialog.png') });
     await expect(narrow.locator('[data-market="cn"]')).toBeVisible();
   });
 
