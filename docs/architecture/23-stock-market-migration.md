@@ -258,7 +258,7 @@ stock.research / stock.news
 - 429 折 `rate-limited`、空流是 `{ rows: [] }`、5xx/网络层折 `upstream-error`；
   `limit` 夹 1–100（缺省 20），单页请求按上游上限夹到 50。
 - 卡片与详情在同一个包的浏览器半（`src/client/cards/today.tsx`）：最多 8 行，代码 chip
-  调 `openInstrument('eastmoney.sh:<code>')`/`eastmoney.sz:<code>`，整卡开详情；宿主元数据经 `ctx.investHomeCards`。
+  调 `openInstrument('eastmoney.sh.stock:<code>')`/`eastmoney.sz.stock:<code>`，整卡开详情；宿主元数据经 `ctx.investHomeCards`。
 - 这是首页第 1 张（目录顺序）真卡，全在 Viben 包里；`tencent:turnover` 已在
   Batch 2 Task 6 交付，`tencent:global` 随后由 Batch 2 Task 7 交付。
 

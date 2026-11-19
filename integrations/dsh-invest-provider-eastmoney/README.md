@@ -40,13 +40,13 @@
 
 | 旧 id | 新 id | 备注 |
 |---|---|---|
-| `eastmoney:600519` | `eastmoney.sh:600519` | 沪市股票 |
-| `eastmoney:510050` | `eastmoney.sh:510050` | 沪市 ETF |
-| `eastmoney:301348` | `eastmoney.sz:301348` | 深市股票 |
-| `eastmoney:159915` | `eastmoney.sz:159915` | 深市 ETF |
-| `eastmoney:830799` | `eastmoney.bj:830799` | 北交所 |
+| `eastmoney:600519` | `eastmoney.sh.stock:600519` | 沪市股票 |
+| `eastmoney:510050` | `eastmoney.sh.etf:510050` | 沪市 ETF |
+| `eastmoney:301348` | `eastmoney.sz.stock:301348` | 深市股票 |
+| `eastmoney:159915` | `eastmoney.sz.etf:159915` | 深市 ETF |
+| `eastmoney:830799` | `eastmoney.bj.stock:830799` | 北交所 |
 
-旧 `eastmoney:<code>` 不再解析；lake 也按新 venue 落盘，旧本地缓存不会被混读。
+旧 `eastmoney:<code>` 与 `eastmoney.<exchange>:<code>` 都不再解析；lake 也按新 venue 落盘，旧本地缓存不会被混读。
 
 ETF 数据来源（均为东财公开 JSON）：
 
