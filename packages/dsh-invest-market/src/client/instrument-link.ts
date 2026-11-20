@@ -109,6 +109,45 @@ export function eastmoneyStockOf(instrumentId: string): EastmoneyStockRef | unde
   return undefined;
 }
 
+/**
+ * 理杏仁的个股口径：市场 + 代码。
+ *
+ * 三个来源三种写法，归一后才交给 dataset：
+ *  · A 股（东财/腾讯）→ `cn` + 6 位；
+ *  · 长桥 `700.HK` / `AAPL.US` → `hk` / `us`（港股补零交给 provider，它认得 `700`）；
+ *  · FMP `fmp:stock:AAPL` → `us`。
+ */
+export interface LixingerCompanyRef {
+  readonly market: 'cn' | 'hk' | 'us';
+  readonly ticker: string;
+}
+
+/**
+ * 详情 target → 理杏仁能查的个股。
+ * @param instrumentId - `venue:ticker`。
+ * @returns 市场与代码；不是 A 股/港股/美股个股时 undefined。
+ */
+export function lixingerCompanyOf(instrumentId: string): LixingerCompanyRef | undefined {
+  const text = instrumentId.trim();
+  const at = text.indexOf(':');
+  const venue = (at >= 0 ? text.slice(0, at) : '').toLowerCase();
+  const ticker = (at >= 0 ? text.slice(at + 1) : text).trim();
+  if (venue === 'longbridge') {
+    const match = /^([A-Za-z0-9.-]{1,20})\.(HK|US)$/i.exec(ticker);
+    if (match === null) return undefined;
+    const code = (match[1] ?? '').toUpperCase();
+    return match[2]?.toUpperCase() === 'HK'
+      ? { market: 'hk', ticker: code }
+      : { market: 'us', ticker: code };
+  }
+  if (venue === 'fmp') {
+    const symbol = ticker.replace(/^stock:/i, '').toUpperCase();
+    return /^[A-Z][A-Z0-9.-]{0,9}$/.test(symbol) ? { market: 'us', ticker: symbol } : undefined;
+  }
+  const cn = eastmoneyStockOf(instrumentId);
+  return cn === undefined ? undefined : { market: 'cn', ticker: cn.ticker };
+}
+
 /** ETF 持仓来源。 */
 export interface EtfHoldingsRef {
   readonly id: 'eastmoney:etf-holdings' | 'fmp:etf-holdings';

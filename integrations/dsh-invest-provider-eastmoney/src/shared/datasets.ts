@@ -510,24 +510,6 @@ export interface EtfHoldingsPayload {
   readonly rows: readonly IndexConstituent[];
 }
 
-/** 指数相关 ETF（数据来自 Lixinger tracking-fund，需要 LIXINGER_TOKEN）。 */
-export const RELATED_ETFS_DATASET = 'eastmoney:related-etfs';
-
-/** 一只相关 ETF。 */
-export interface RelatedEtf {
-  readonly code: string;
-  readonly name: string;
-  readonly shortName?: string;
-  /** `sh` / `sz`，由代码前缀推断。 */
-  readonly market?: string;
-}
-
-/** `eastmoney:related-etfs` 的载荷。 */
-export interface RelatedEtfsPayload {
-  readonly index: string;
-  readonly rows: readonly RelatedEtf[];
-}
-
 /** 场内 ETF 行情榜（按成交额降序；行情页「ETF」分类的榜单）。 */
 export const ETF_QUOTES_DATASET = 'eastmoney:etf-quotes';
 
