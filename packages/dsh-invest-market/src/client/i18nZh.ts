@@ -70,6 +70,13 @@ export const DICT_ZH = {
   'state.error': '加载失败',
   'state.retry': '重试',
   'state.stale': '数据可能已过期',
+  'state.staleChip': '旧数据',
+  'state.cached': '上次数据',
+  'state.cachedHint': '上次打开行情页时看到的数据（{time}），正在等新数据',
+  'state.closed': '休市',
+  'state.closedHint': '当前不是 A 股交易时段，显示最近一次收到的数据；开盘后自动更新。',
+  'state.emptyHint': '数据源这次没有返回内容。',
+  'state.emptyClosed': '休市期间没有新数据，开盘后会恢复。',
   'state.unavailable': '暂不可用',
 
   'error.rate-limited': '数据源限速，稍后重试',
@@ -83,6 +90,8 @@ export const DICT_ZH = {
   'chart.aria': '{name}分时',
   'emptyCard.title': '这一页还没有数据',
   'emptyCard.body': '行情由数据源插件供数：A股/ETF、加密、预测市场开箱即用；美股要 FMP Key，港股要长桥凭据。',
+  'emptyCard.closedTitle': '当前休市',
+  'emptyCard.closedBody': '现在不是 A 股交易时段，也没有可显示的上次数据；开盘后会自动更新。',
   'emptyCard.action': '让引导检查数据源',
 } as const;
 

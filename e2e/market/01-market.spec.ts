@@ -51,3 +51,47 @@ test.describe('US-17 行情页', () => {
     await page.screenshot({ path: testInfo.outputPath('market-narrow.png'), fullPage: true });
   });
 });
+
+test.describe('US-17c 重开行情页', () => {
+  test('切走再回来、整页刷新，都先画出上次的行情', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    const panel = await openMarket(page);
+
+    // 第一次打开：等指数真的出数，并确认所有分区都离开了 loading。
+    const price = panel.locator('.dsh-invest-market-index-price').first();
+    await expect(price).toContainText(/\d/, { timeout: 90_000 });
+    await expect(panel.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
+
+    // 缓存真的落了两层：宿主 SQLite（HTTP 整表读）与浏览器同步镜像。
+    await expect.poll(async () => {
+      const body = await page.evaluate(async () => {
+        const response = await fetch('/dsh-invest-market/cache', { cache: 'no-store' });
+        return response.text();
+      });
+      return body.includes('tencent:index-quotes');
+    }, { timeout: 20_000 }).toBe(true);
+    await expect.poll(async () => page.evaluate(
+      () => localStorage.getItem('dsh-invest-market:datasets:v1') ?? '',
+    ), { timeout: 20_000 }).toContain('tencent:index-quotes');
+
+    // 切走再回来：缓存帧应该在第一次渲染就出现，而不是一排骨架。
+    const home = page.locator('.dsh-invest-nav-item[data-nav-id="home"]');
+    await home.click();
+    const again = await openMarket(page);
+    // 指标分区第一次渲染就应当是数据（缓存或 store 里的上一帧），不是一排骨架。
+    const againIndices = again.locator('section.dsh-invest-market-section')
+      .filter({ hasText: /A 股指数|A-share indices/ }).first();
+    await expect(againIndices.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 5_000 });
+    await expect(again.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 5_000 });
+    await page.screenshot({ path: testInfo.outputPath('market-reopen.png'), fullPage: true });
+
+    // 整页刷新：同步镜像（localStorage）同样先把上一帧画出来。
+    await page.reload();
+    const afterReload = await openMarket(page);
+    const reloadIndices = afterReload.locator('section.dsh-invest-market-section')
+      .filter({ hasText: /A 股指数|A-share indices/ }).first();
+    await expect(reloadIndices.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 5_000 });
+    await expect(afterReload.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 5_000 });
+    await page.screenshot({ path: testInfo.outputPath('market-reload.png'), fullPage: true });
+  });
+});

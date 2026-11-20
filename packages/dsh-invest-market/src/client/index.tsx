@@ -21,6 +21,7 @@ import { createElement, type ReactElement } from 'react';
 import { Activity } from 'lucide-react';
 import type { InvestNavPageProps } from 'dsh-invest/client/service';
 import { MarketSurface } from './components/market-surface.tsx';
+import { defaultDatasetCache } from './dataset-cache.ts';
 import {
   boundTranslate,
   createLocaleSource,
@@ -119,6 +120,7 @@ export function apply(ctx: ClientCtx): void {
             return createElement(MarketSurface, {
               data: invest.data,
               localeSource,
+              cache: defaultDatasetCache,
               onRestartGuide: () => {
                 const raw = injected.get('invest') as { onboarding?: { request?: () => void } } | undefined;
                 raw?.onboarding?.request?.();
