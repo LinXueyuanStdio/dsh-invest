@@ -353,7 +353,9 @@ ctx.invest.provideSceneBinding({
   `bars:history` 也走同一套账本，但它们是 **core-owned** 场景：候选来自 manifest
   的 `detail` 切面与目录的 venue 表，不新增 `provideSceneBinding`。详情仍按
   `priority` 链回退（`profile` 合并式不参与）；bars 每个上游失败最多换一个 venue，
-  湖/缓存命中不记样本、空 bar 页不回退。`/scenes` 会多出这些平面的读数。
+  湖/缓存命中不记样本、空 bar 页不回退；详情载荷在记账前做基本形状校验，
+  坏载荷记 `malformed` 且不写正缓存。`/scenes` 会多出这些平面的读数，
+  `/health.scenes.registered` 也把它们算进去。
 
 ### provider 一致性套件（`dsh-invest/testing`）
 

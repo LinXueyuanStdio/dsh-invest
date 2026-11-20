@@ -24,7 +24,9 @@
   `detail:depth` 与 `bars:history` 复用同一套 `select` + 账本；详情候选来自 manifest
   的 detail 切面（profile 合并式与 live 推送不变），bars 候选来自目录 venue 表。
   bars 只在上游尝试后记账（湖/缓存命中不算），失败最多换一个 venue（预算 5s），
-  空 bar 页不回退；`declared` 下两者保持旧行为。
+  空 bar 页不回退；`declared` 下两者保持旧行为。详情载荷在记账前做基本形状校验，
+  坏载荷记 `malformed` 且不写正缓存；`/health.scenes.registered` 现在同时包含
+  core-owned 的详情/bars 场景。
 - **首个真实双源场景**：`market:a-share-indices` 同时接受腾讯
   `tencent:index-quotes` 与东财 `eastmoney:index-quotes`（新 dataset），腾讯为
   先验主源；`market:breadth`、`market:crypto-top` 亦已接入场景。
