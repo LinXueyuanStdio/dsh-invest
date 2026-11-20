@@ -324,7 +324,7 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
   都是可删诊断;`VITEST` 下 `apply` 不落盘。
 - **读取**:`GET /dsh-invest/telemetry?limit=N`(loopback,默认 200、上限 500);
   `/health.observability` 只回答「开没开、写到哪」。
-- **边界**:观测层记运行诊断;交易事实仍只写 `run.log` / `events.jsonl` /
+- **边界**:观测层记运行诊断;交易事实仍只写 `session.log` / `events.jsonl` /
   `audit.jsonl`。不要把成交写进日志文件。
 - 三个部署方开关 `logLevel` / `telemetry` / `otlpEndpoint` **刻意非 volatile**:
   不出现 Plugins 表单,只从 `cordis.yml` 配置。OTLP 默认关;没有 `ctx.otel` 时
