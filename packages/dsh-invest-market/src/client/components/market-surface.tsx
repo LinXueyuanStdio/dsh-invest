@@ -51,7 +51,6 @@ import {
   formatClock,
   formatCount,
   formatDay,
-  formatMarketTime,
   formatPct,
   formatPrice,
   toneOf,
@@ -80,6 +79,22 @@ import type {
   TurnoverPayload,
 } from '../market-data.ts';
 import type { OpenInstrumentTarget } from '../types.ts';
+import {
+  Card,
+  EmptyCard,
+  EmptyState,
+  RetryNotice,
+  Section,
+  SectionBody,
+  SkeletonRows,
+  dataChip,
+  latestAsOf,
+  listOf,
+  maybeChip,
+  toneClass,
+  type ChipSpec,
+} from './modules/shared.tsx';
+import { NewsList } from './modules/news.tsx';
 import { Sparkline } from './sparkline.tsx';
 
 /** 页面 props。 */
@@ -166,16 +181,6 @@ const HOTSPOTS_PARAMS = Object.freeze({ limit: 5 });
 const HEADLINES_PARAMS = Object.freeze({ limit: 10 });
 const FLASH_PARAMS = Object.freeze({ limit: 10 });
 
-/** 状态条的色调。 */
-type ChipTone = 'loading' | 'live' | 'cached' | 'stale' | 'empty' | 'closed' | 'error';
-
-/** 一个状态条。 */
-interface ChipSpec {
-  readonly tone: ChipTone;
-  readonly label: string;
-  readonly title?: string;
-}
-
 /** 当前语言 + 翻译函数。 */
 function useLocale(source: LocaleSource): { t: Translate; locale: string } {
   const face = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
@@ -183,25 +188,10 @@ function useLocale(source: LocaleSource): { t: Translate; locale: string } {
   return { t: boundTranslate(face, NAMESPACE), locale: active };
 }
 
-/** 把未知值收窄成数组；缓存/旧 provider 的形状不认时按空处理。 */
-function listOf<T>(value: readonly T[] | undefined): readonly T[] {
-  return Array.isArray(value) ? value : [];
-}
-
 /** 是合法的交易状态吗（缓存里可能是旧形状）。 */
 function isMarketStatus(value: unknown): value is MarketStatus {
   return value === 'preopen' || value === 'auction' || value === 'trading'
     || value === 'break' || value === 'closed';
-}
-
-/** 最近一次数据时间（只看 ready 的分区）。 */
-function latestAsOf(states: readonly DatasetState<unknown>[]): number | undefined {
-  let latest: number | undefined;
-  for (const state of states) {
-    if (state.status !== 'ready') continue;
-    latest = latest === undefined ? state.asOf : Math.max(latest, state.asOf);
-  }
-  return latest;
 }
 
 /** 有没有分区自报「旧数据」（缓存帧也算旧）。 */
@@ -215,30 +205,6 @@ function allCached(states: readonly DatasetState<unknown>[]): boolean {
   return ready.length > 0 && ready.every((state) => state.status === 'ready' && state.cached);
 }
 
-/** 方向 class。 */
-function toneClass(tone: Tone): string {
-  return `is-${tone}`;
-}
-
-/** 已知错误码的人类说明；未知码才显示原始 message。 */
-const ERROR_CODES = new Set([
-  'rate-limited', 'not-covered', 'upstream-error', 'timeout', 'down', 'bad-request', 'unknown',
-]);
-
-/** 把 dataset 错误码折成一句人话；原始 message 只进 title（诊断用）。 */
-function errorText(t: Translate, code: string, message: string): string {
-  return ERROR_CODES.has(code) ? t(`error.${code}`) : message;
-}
-
-/** 一条状态条。 */
-function Chip({ spec }: { spec: ChipSpec }): ReactNode {
-  return (
-    <span className={`dsh-invest-market-chip is-${spec.tone}`} title={spec.title}>
-      {spec.label}
-    </span>
-  );
-}
-
 /** 非交易时段的阶段条；交易中/集合竞价不占位置。 */
 function phaseChip(t: Translate, phase: MarketStatus): ChipSpec | undefined {
   if (!isQuietPhase(phase)) return undefined;
@@ -246,192 +212,6 @@ function phaseChip(t: Translate, phase: MarketStatus): ChipSpec | undefined {
   if (phase === 'break') return { tone: 'closed', label: t('status.break') };
   if (phase === 'preopen') return { tone: 'closed', label: t('status.preopen') };
   return undefined;
-}
-
-/**
- * 数据态条：loading / cached / stale / empty / error。
- *
- * 实时（live）不挂条 —— 页面头部已经写着「交易中」，每个分区再挂一个「实时」
- * 只会把真正需要被看见的旧数据/休市挤掉。休市同理：它是整个市场的一件事，
- * 只在页头说一次，不在每个分区重复。
- */
-function dataChip<T>(
-  t: Translate,
-  state: DatasetState<T>,
-  locale: string,
-): ChipSpec | undefined {
-  switch (state.status) {
-    case 'loading':
-      return { tone: 'loading', label: t('state.loading') };
-    case 'error':
-      return { tone: 'error', label: t('state.error'), title: state.message };
-    case 'empty':
-      return { tone: 'empty', label: t('state.empty') };
-    case 'ready':
-      if (state.cached) {
-        return {
-          tone: 'cached',
-          label: t('state.cached'),
-          title: t('state.cachedHint', { time: formatClock(state.asOf, locale) }),
-        };
-      }
-      if (state.stale) return { tone: 'stale', label: t('state.staleChip'), title: t('state.stale') };
-      return undefined;
-  }
-}
-
-/** 把可选的数据态条折成数组（Card / Section 都接受空数组）。 */
-function maybeChip(spec: ChipSpec | undefined): readonly ChipSpec[] {
-  return spec === undefined ? [] : [spec];
-}
-
-/** 一段可重试的失败说明。 */
-function RetryNotice({ t, retry }: { t: Translate; retry: () => void }): ReactNode {
-  return (
-    <div className="dsh-invest-market-notice" role="alert">
-      <span className="dsh-invest-market-notice-text">{t('state.error')}</span>
-      <button type="button" className="dsh-invest-market-text-button" onClick={retry}>
-        {t('state.retry')}
-      </button>
-    </div>
-  );
-}
-
-/** 骨架行。 */
-function SkeletonRows({ rows = 3 }: { rows?: number }): ReactNode {
-  return (
-    <div className="dsh-invest-market-skeleton-rows" aria-hidden="true">
-      {Array.from({ length: rows }, (_, index) => (
-        <span key={index} className="dsh-invest-market-skeleton-row" />
-      ))}
-    </div>
-  );
-}
-
-/** 空态：可读的标题 + 一句解释（休市时解释换掉，标题仍是「暂无数据」）。 */
-function EmptyState({ t, closed }: { t: Translate; closed: boolean }): ReactNode {
-  return (
-    <div className="dsh-invest-market-empty" role="status">
-      <strong className="dsh-invest-market-empty-title">{t('state.empty')}</strong>
-      <span className="dsh-invest-market-empty-detail">
-        {closed ? t('state.emptyClosed') : t('state.emptyHint')}
-      </span>
-    </div>
-  );
-}
-
-/** 一个分区的数据态外壳。 */
-function SectionBody<T>(props: {
-  readonly state: DatasetState<T>;
-  readonly t: Translate;
-  readonly closed: boolean;
-  readonly skeleton?: ReactNode;
-  readonly children: (value: T) => ReactNode;
-}): ReactNode {
-  const { state, t, closed, skeleton, children } = props;
-  if (state.status === 'loading') {
-    return (
-      <div className="dsh-invest-market-loading" aria-busy="true" aria-label={t('state.loading')}>
-        <span className="dsh-invest-market-sr-only">{t('state.loading')}</span>
-        {skeleton ?? <SkeletonRows />}
-      </div>
-    );
-  }
-  if (state.status === 'error') {
-    return (
-      <div className="dsh-invest-market-notice" role="alert" title={state.message}>
-        <span className="dsh-invest-market-notice-text">{t('state.error')}</span>
-        <span className="dsh-invest-market-notice-detail">{errorText(t, state.code, state.message)}</span>
-        <button type="button" className="dsh-invest-market-text-button" onClick={state.retry}>
-          {t('state.retry')}
-        </button>
-      </div>
-    );
-  }
-  if (state.status === 'empty') {
-    return <EmptyState t={t} closed={closed} />;
-  }
-  return <>{children(state.value)}</>;
-}
-
-/**
- * 一个顶层分区。
- *
- * 标题后面拖一条细线到状态条：它把「这一节叫什么」和「这一节的状态」拉成一行，
- * 代替原来每节一张带边框的卡片 —— 分区之间的分隔靠留白与细线，不靠叠盒子。
- */
-function Section(props: {
-  readonly kind: string;
-  readonly title: string;
-  readonly chips?: readonly ChipSpec[];
-  readonly retry?: { readonly label: string; readonly onClick: () => void };
-  readonly children: ReactNode;
-}): ReactNode {
-  const chips = props.chips ?? [];
-  return (
-    <section
-      className="dsh-invest-market-section"
-      data-section={props.kind}
-      aria-label={props.title}
-    >
-      <div className="dsh-invest-market-section-head">
-        <h3 className="dsh-invest-market-section-title">{props.title}</h3>
-        <span className="dsh-invest-market-section-rule" aria-hidden="true" />
-        {chips.length === 0 && props.retry === undefined ? null : (
-          <span className="dsh-invest-market-chips">
-            {chips.map((chip) => <Chip key={`${chip.tone}:${chip.label}`} spec={chip} />)}
-            {props.retry === undefined ? null : (
-              <button type="button" className="dsh-invest-market-chip is-action" onClick={props.retry.onClick}>
-                {props.retry.label}
-              </button>
-            )}
-          </span>
-        )}
-      </div>
-      {props.children}
-    </section>
-  );
-}
-
-/**
- * 分区里的一个模块（带标题的一格）。
- *
- * 它比 Section 低一级：Section 是「这一节在说什么」，Card 是这一节里并列的一块。
- */
-function Card(props: {
-  readonly title: string;
-  readonly module: string;
-  readonly tone?: Tone;
-  readonly className?: string;
-  readonly chips?: readonly ChipSpec[];
-  readonly retry?: () => void;
-  readonly t: Translate;
-  readonly children: ReactNode;
-}): ReactNode {
-  return (
-    <div
-      className={`dsh-invest-market-card${props.className === undefined ? '' : ` ${props.className}`}`}
-      data-module={props.module}
-    >
-      <div className="dsh-invest-market-card-head">
-        <h4 className="dsh-invest-market-card-title">
-          {props.tone === undefined ? null : (
-            <span className={`dsh-invest-market-card-dot ${toneClass(props.tone)}`} aria-hidden="true" />
-          )}
-          {props.title}
-        </h4>
-        <span className="dsh-invest-market-chips">
-          {props.chips?.map((chip) => <Chip key={`${chip.tone}:${chip.label}`} spec={chip} />)}
-          {props.retry === undefined ? null : (
-            <button type="button" className="dsh-invest-market-chip is-action" onClick={props.retry}>
-              {props.t('state.retry')}
-            </button>
-          )}
-        </span>
-      </div>
-      {props.children}
-    </div>
-  );
 }
 
 /**
@@ -950,53 +730,6 @@ function HotspotsGrid(props: {
 }
 
 /**
- * 一个资讯列表。
- *
- * `lead`（要闻）第一条给整行导语 + 摘要，其余收成单行标题；`wire`（快讯）是带
- * 时间轴的流水。同一条载荷的两种读法，所以不共用一套行样式。
- */
-function NewsList(props: {
-  value: NewsPayload;
-  t: Translate;
-  closed: boolean;
-  variant: 'lead' | 'wire';
-}): ReactNode {
-  const { value, t, closed, variant } = props;
-  const items = listOf(value.items);
-  if (items.length === 0) return <EmptyState t={t} closed={closed} />;
-  return (
-    <ul className={`dsh-invest-market-news is-${variant}`}>
-      {items.map((item, index) => {
-        const lead = variant === 'lead' && index === 0;
-        return (
-          <li
-            key={item.id}
-            className={`dsh-invest-market-news-item${lead ? ' is-lead' : ''}`}
-          >
-            <span className="dsh-invest-market-news-time">{formatMarketTime(item.time)}</span>
-            {item.url === undefined ? (
-              <span className="dsh-invest-market-news-title">{item.title}</span>
-            ) : (
-              <a
-                className="dsh-invest-market-news-title"
-                href={item.url}
-                target="_blank"
-                rel="noreferrer noopener"
-              >
-                {item.title}
-              </a>
-            )}
-            {item.summary !== '' && lead ? (
-              <p className="dsh-invest-market-news-summary">{item.summary}</p>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-/**
  * 行情页。
  * @param props - 数据面、语言面、缓存与时钟。
  * @returns 页面。
@@ -1089,15 +822,12 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
       )}
 
       {allEmpty ? (
-        <div className="dsh-invest-market-empty-card" role="status">
-          <strong>{quiet ? t('emptyCard.closedTitle') : t('emptyCard.title')}</strong>
-          <p>{quiet ? t('emptyCard.closedBody') : t('emptyCard.body')}</p>
-          {props.onRestartGuide === undefined ? null : (
-            <button type="button" className="dsh-invest-market-empty-card-action" onClick={props.onRestartGuide}>
-              {t('emptyCard.action')}
-            </button>
-          )}
-        </div>
+        <EmptyCard
+          title={quiet ? t('emptyCard.closedTitle') : t('emptyCard.title')}
+          body={quiet ? t('emptyCard.closedBody') : t('emptyCard.body')}
+          actionLabel={t('emptyCard.action')}
+          {...(props.onRestartGuide === undefined ? {} : { onAction: props.onRestartGuide })}
+        />
       ) : null}
 
       <Section kind="global" title={t('section.global')} chips={chipsFor(global)}>
