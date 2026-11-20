@@ -313,7 +313,9 @@ export function DiscoverShell(props: DiscoverShellProps): ReactElement {
       if (props.pages === undefined) return false;
       props.pages.open({
         kind: 'home-card',
-        params: { cardId },
+        // 把外壳手里这一份视图带过去:页面不用再等一次布局快照,也不会在
+        // 「快照还没到」的那一帧里把已有详情画成「暂无详情」。
+        params: { cardId, card },
         title: card.name[props.locale === 'en' ? 'en' : 'zh'],
         sharedId: `card-${cardId}-title`,
       });

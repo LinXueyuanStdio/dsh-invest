@@ -91,6 +91,33 @@ describe('HomeCardPage', () => {
     expect(back).toHaveBeenCalled();
   });
 
+  it('入口带着卡片视图时,布局首帧还没到也能直接画详情', () => {
+    const data = makeData();
+    const card = cardOf();
+    const page = createHomeCardPage({
+      slots: slotsOf([{ options: { id: card.id, priority: 0 }, component: detailOf('热门股票详情') }]),
+      data: data.api,
+      openInstrument: () => true,
+      openPage: () => true,
+    });
+    mounted = mount(createElement(page, { params: { cardId: card.id, card }, back: () => undefined, t }));
+    // 不推布局帧:详情仍然直接出现,不会先闪一下「暂无详情」。
+    expect(mounted.text()).toContain('热门股票详情');
+  });
+
+  it('只带 cardId 时,布局还没到说「正在读取」而不是「暂无详情」', () => {
+    const data = makeData();
+    const page = createHomeCardPage({
+      slots: slotsOf([]),
+      data: data.api,
+      openInstrument: () => true,
+      openPage: () => true,
+    });
+    mounted = mount(createElement(page, { params: { cardId: 'eastmoney:calendar' }, back: () => undefined, t }));
+    expect(mounted.text()).toContain('正在读取详情');
+    expect(mounted.text()).not.toContain('暂无详情');
+  });
+
   it('没有详情组件时渲染空态而不是抛错', async () => {
     const data = makeData();
     const card = cardOf();

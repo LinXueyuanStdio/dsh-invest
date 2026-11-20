@@ -17,11 +17,20 @@ import type { SlotsLike } from '../types.ts';
 import { useCardData } from '../discover/use-card-data.ts';
 import { useHomeLayout } from '../discover/use-layout.ts';
 import type { HomeCardDetailProps } from '../discover/detail-props.ts';
+import type { HomeCardView } from '../../shared/cards.ts';
 import { PageHeader } from 'dsh-invest/client';
 
 /** `home-card` 页的入口参数。 */
 export interface HomeCardPageParams {
   readonly cardId: string;
+  /**
+   * 卡片的视图快照。
+   *
+   * 外壳打开详情时把**已经拿到的那一份**传进来:页面自己再订阅一次布局会有
+   * 一帧「快照还没到」的窗口,那一帧里页面分不清「卡不存在」和「布局还没到」,
+   * 只能画「暂无详情」——打开详情偶尔闪一下这个空态就是这么来的。
+   */
+  readonly card?: HomeCardView;
 }
 
 /** 页面组件需要的环境（外壳在 apply 时闭包进来）。 */
@@ -40,7 +49,7 @@ export interface HomeCardPageDeps {
 export function createHomeCardPage(deps: HomeCardPageDeps): (props: PageRenderProps<HomeCardPageParams>) => ReactNode {
   return function HomeCardPage({ params, back, t, locale, sessionId, workspace, sharedId }: PageRenderProps<HomeCardPageParams>): ReactNode {
     const layout = useHomeLayout({ data: deps.data, active: true });
-    const card = layout.snapshot?.catalog.find((view) => view.id === params.cardId);
+    const card = params.card ?? layout.snapshot?.catalog.find((view) => view.id === params.cardId);
     const detailEntries = useSlotEntries(deps.slots, HOME_CARD_DETAILS_SLOT);
     const details = useMemo(
       () => readComponents(detailEntries) as unknown as ReadonlyMap<string, ComponentType<HomeCardDetailProps>>,
@@ -55,7 +64,12 @@ export function createHomeCardPage(deps: HomeCardPageDeps): (props: PageRenderPr
       ...(locale === undefined ? {} : { locale }),
     });
 
-    if (card === undefined || Detail === undefined) {
+    if (card === undefined) {
+      // 兼容只带 cardId 的旧调用方:布局还在路上时说「正在读取」,不假装没有这张卡。
+      const text = layout.status === 'loading' ? '正在读取详情…' : '暂无详情';
+      return createElement('p', { className: 'dsh-invest-home-page-empty' }, text);
+    }
+    if (Detail === undefined) {
       return createElement('p', { className: 'dsh-invest-home-page-empty' }, '暂无详情');
     }
 
