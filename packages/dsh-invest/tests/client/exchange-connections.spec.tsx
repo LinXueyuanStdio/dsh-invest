@@ -1,0 +1,105 @@
+/**
+ * 「添加交易所 API Key」卡片里的出口 IP：默认跟随全局代理，改出站选择会重探。
+ *
+ * 用户申请 Key 时要把这个地址填进交易所白名单，所以卡片上显示的必须是**这把 Key
+ * 真正会用的**地址，而不是页面打开时碰巧探到的那个。
+ * @module tests/client/exchange-connections
+ */
+
+import { afterEach, describe, expect, it } from 'vitest';
+import { ExchangeConnections } from '../../src/client/components/exchange-connections.tsx';
+import { DICT_ZH, interpolate } from '../../src/client/i18n.ts';
+import type { EgressIpQuery, TradingApi } from '../../src/client/trading-api.ts';
+import { flush, mount, type Mounted } from './helpers/kit.ts';
+
+const t = (key: string, params?: Record<string, string | number>): string =>
+  interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key, params);
+
+/** 一个声明了两项凭据的交易所目录项。 */
+const EXCHANGES = [{
+  id: 'acme',
+  label: 'Acme',
+  modes: ['live', 'testnet'],
+  executorIds: ['live:acme:spot', 'testnet:acme:spot'],
+  credentialFields: [
+    { key: 'apiKey', label: 'API Key', required: true },
+    { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
+  ],
+  capabilities: [],
+}] as const;
+
+function fakeApi() {
+  const calls: Array<EgressIpQuery | undefined> = [];
+  const api = {
+    async readState() {
+      return { accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, runs: [] };
+    },
+    async listExchanges() {
+      return { connections: [], exchanges: EXCHANGES };
+    },
+    async egressIp(query?: EgressIpQuery) {
+      calls.push(query);
+      return { ip: '203.0.113.9' };
+    },
+  } as unknown as TradingApi;
+  return { api, calls };
+}
+
+/** 受控 select 赋值。 */
+function choose(view: Mounted, value: string): Promise<void> {
+  return flush(() => {
+    const select = view.query('[data-testid="exchange-proxy-mode"]') as HTMLSelectElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+    setter.call(select, value);
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
+/** 受控 input 赋值。 */
+function typeInto(view: Mounted, testId: string, value: string): Promise<void> {
+  return flush(() => {
+    const input = view.query(`[data-testid="${testId}"]`) as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+let mounted: Mounted | undefined;
+afterEach(() => {
+  mounted?.unmount();
+  mounted = undefined;
+});
+
+describe('ExchangeConnections 出口 IP', () => {
+  it('shows the egress IP of the selected outbound proxy', async () => {
+    const { api, calls } = fakeApi();
+    mounted = mount(<ExchangeConnections t={t} api={api} sources={[]} onCardsChanged={() => {}} />);
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(mounted.text()).toContain('203.0.113.9');
+    // 默认「跟随全局代理」。
+    expect(calls).toEqual([{ mode: 'global' }]);
+
+    await choose(mounted, 'none');
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(calls.at(-1)).toEqual({ mode: 'none' });
+
+    // 专用代理还要等地址；没填之前不探，也不给一个直连的 IP。
+    await choose(mounted, 'custom');
+    await flush(async () => { await Promise.resolve(); });
+    expect(mounted.text()).toContain(t('trading.connect.ipPending'));
+
+    await typeInto(mounted, 'exchange-proxy-url', 'http://127.0.0.1:7890');
+    await flush(async () => { await new Promise((resolve) => { setTimeout(resolve, 500); }); });
+    expect(calls.at(-1)).toEqual({ mode: 'custom', url: 'http://127.0.0.1:7890' });
+  });
+
+  it('hides the row when the host has no probe route', async () => {
+    const { api } = fakeApi();
+    // 旧 host:没有这条方法。
+    delete (api as { egressIp?: unknown }).egressIp;
+    mounted = mount(<ExchangeConnections t={t} api={api} sources={[]} onCardsChanged={() => {}} />);
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(mounted.query('[data-testid="egress-ip"]')).toBeNull();
+  });
+});

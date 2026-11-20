@@ -33,6 +33,7 @@ import type {
 import type { TradingAccount } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { ExchangeProbeDetails, TradingApi } from '../trading-api.ts';
+import { EgressIpRow } from './egress-ip.tsx';
 
 /** 入参。 */
 export interface ExchangeConnectionsProps {
@@ -417,7 +418,8 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
               </label>
             ) : null}
           </div>
-          <p className="dsh-invest-dialog-hint">{t('prefs.exchange.customProxyEgress')}</p>
+          {/* 出口 IP 跟着上面选的出站代理走:申请 Key 时填的白名单必须是这把 Key 真正会用的地址。 */}
+          <EgressIpRow t={t} api={api} egress={{ mode: proxyMode, url: proxyUrl }} />
           <p className="dsh-invest-exchange-security"><ShieldAlert size={12} aria-hidden="true" /> {t('prefs.exchange.security')}</p>
           <div className="dsh-invest-dialog-actions">
             <button data-testid="exchange-probe" type="submit" className="dsh-invest-dialog-button dsh-invest-dialog-primary" disabled={!canSubmit}>

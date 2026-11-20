@@ -208,6 +208,12 @@ export async function openTradingAccounts(page: Page): Promise<Locator> {
   if (await accounts.isVisible().catch(() => false)) return accounts;
 
   await openChart(page);
+  /*
+   * 干净 DSH_HOME 里，第一次进入投资 tab 会弹「欢迎使用 DSH Invest」。它是宿主
+   * 模态，遮罩会吃掉紧接着的「设置」点击；单独跑这条故事时，前面没有别的故事
+   * 替我们关掉它。
+   */
+  await passModalGates(page);
 
   const dialog = page.locator('.dsh-invest-dialog');
   if (!(await dialog.isVisible().catch(() => false))) {
@@ -235,6 +241,8 @@ export async function openExchangeTab(page: Page): Promise<Locator> {
   if (await panel.isVisible().catch(() => false)) return panel;
 
   await openChart(page);
+  /* 同上：单独跑这条故事时，先关掉首进投资 tab 的欢迎模态。 */
+  await passModalGates(page);
   const dialog = page.locator('.dsh-invest-dialog');
   if (!(await dialog.isVisible().catch(() => false))) {
     await page.locator('.dsh-invest-chart-settings').click({ timeout: 8000 });
