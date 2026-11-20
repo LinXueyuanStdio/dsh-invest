@@ -8,9 +8,23 @@
  * @module dsh-invest-provider-sse/shared/manifest
  */
 
-import type { VenueManifest } from 'dsh-invest';
+import type { LakeFacet, VenueManifest } from 'dsh-invest';
 import { sseCatalogFacet, sseHistoryFacet, sseMarkets } from '../host/facets.ts';
+import { createSseEtfDriver, LAKE_MARKET_TYPE } from '../host/lake.ts';
+import { sseExecutionFacet } from '../host/execution.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
+
+/** 湖切面：只回填日线；周/月由历史切面聚合，不进湖。 */
+function sseLakeFacet(): LakeFacet {
+  return {
+    caps: { markets: [LAKE_MARKET_TYPE], kinds: ['trade'], weightPerMinute: 60 },
+    map: { venue: SOURCE_ID, marketType: LAKE_MARKET_TYPE },
+    create(port) {
+      const bars = createSseEtfDriver(port.fetchJson as never);
+      return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, timeframes: ['1d'], bars };
+    },
+  };
+}
 
 /**
  * 上交所的注册项。
@@ -26,6 +40,11 @@ export function sseManifests(): readonly VenueManifest[] {
     // 东财 20、腾讯 10：沪市 ETF 排在它们之后，设置页不抢前面两行。
     order: 30,
     markets: sseMarkets(),
-    facets: { catalog: sseCatalogFacet(), history: sseHistoryFacet() },
+    facets: {
+      catalog: sseCatalogFacet(),
+      history: sseHistoryFacet(),
+      lake: sseLakeFacet(),
+      execution: sseExecutionFacet(SOURCE_ID, LAKE_MARKET_TYPE),
+    },
   }];
 }

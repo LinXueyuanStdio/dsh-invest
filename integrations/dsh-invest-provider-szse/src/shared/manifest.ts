@@ -7,9 +7,23 @@
  * @module dsh-invest-provider-szse/shared/manifest
  */
 
-import type { VenueManifest } from 'dsh-invest';
+import type { LakeFacet, VenueManifest } from 'dsh-invest';
 import { szseCatalogFacet, szseHistoryFacet, szseMarkets } from '../host/facets.ts';
+import { createSzseEtfDriver, LAKE_MARKET_TYPE } from '../host/lake.ts';
+import { szseExecutionFacet } from '../host/execution.ts';
 import { SITE_BASE, SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
+
+/** 湖切面：只回填日线；周/月由历史切面聚合，不进湖。 */
+function szseLakeFacet(): LakeFacet {
+  return {
+    caps: { markets: [LAKE_MARKET_TYPE], kinds: ['trade'], weightPerMinute: 60 },
+    map: { venue: SOURCE_ID, marketType: LAKE_MARKET_TYPE },
+    create(port) {
+      const bars = createSzseEtfDriver(port.fetchJson as never);
+      return { id: bars.id, marketTypes: bars.marketTypes, kinds: bars.kinds, timeframes: ['1d'], bars };
+    },
+  };
+}
 
 /** manifest 工厂的可选端口。 */
 export interface SzseManifestOptions {
@@ -35,6 +49,8 @@ export function szseManifests(options: SzseManifestOptions = {}): readonly Venue
     facets: {
       catalog: szseCatalogFacet(SITE_BASE, options.warn === undefined ? {} : { warn: options.warn }),
       history: szseHistoryFacet(),
+      lake: szseLakeFacet(),
+      execution: szseExecutionFacet(SOURCE_ID, LAKE_MARKET_TYPE),
     },
   }];
 }
