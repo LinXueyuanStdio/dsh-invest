@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- 补上「设置 → 插件 → Infoway」的**插件详情页**:`locale/*.json` 的 `meta.detail`
+  指向新增的 `docs/DETAIL.md` / `docs/DETAIL.zh.md`(九个市场、Key 配在哪、免费档
+  限制与三个外链),两份文档进 `files`。
+- 打包验证与单测同时守住这条链(locale 路径、文档非空且带外链、tarball 里含文档)。
+
 ## 0.2.0
 
 - 新增执行面:每个 venue 一个**本地模拟盘**(`paper:<venue>:<market>`)。

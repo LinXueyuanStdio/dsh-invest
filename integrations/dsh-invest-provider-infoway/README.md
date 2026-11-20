@@ -160,11 +160,18 @@ pnpm --filter dsh-invest-provider-infoway run check:all
 - `tests/catalog.spec.ts`:行映射、加密三市场切分、缓存与失败降级;
 - `tests/detail.spec.ts`:盘口解析与失败映射;
 - `tests/execution.spec.ts`:模拟盘撮合(市价/限价/拒单)、账户数学、降级与 checkpoint 往返;
+- `tests/detail-doc.spec.ts`:插件详情页的 `meta.detail` 路径、文档内容与打包清单;
 - `tests/http.spec.ts`:429 退避、业务码映射、串行队列、Key 的位置;
 - `tests/index.spec.ts`:注册与撤销。
 
-真实宿主的注册面另有 e2e 故事 `e2e/trading/26-infoway-executor.spec.ts`:装进 DSH 后
-`/dsh-invest/trading/executors` 里必须有九个 `paper:infoway.*`,且永续不注册。
+插件详情页(设置 → 插件 → Infoway)的正文在 `docs/DETAIL.md` / `docs/DETAIL.zh.md`,
+由 `locale/*.json` 的 `meta.detail` 指过去;两份文档随 tarball 发布。
+
+真实宿主另有两条 e2e:
+- `e2e/providers/14-infoway-plugin-page.spec.ts`:「设置 → 插件 → Infoway」的详情页
+  渲染出 `docs/DETAIL*.md` 的正文与三个外链;
+- `e2e/trading/26-infoway-executor.spec.ts`:装进 DSH 后 `/dsh-invest/trading/executors`
+  里必须有九个 `paper:infoway.*`,且永续不注册。
 
 真实网络的手工冒烟(需要 `INFOWAY_API_KEY`):`.tmp/infoway-smoke.mjs` 是一次性脚本,
 不进版本库。
