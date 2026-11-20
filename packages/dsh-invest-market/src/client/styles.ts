@@ -50,12 +50,13 @@ export const MARKET_CSS = `
 .dsh-invest-market-root {
   display: flex;
   flex-direction: column;
-  gap: 18px;
   min-width: 0;
   min-height: 0;
   height: 100%;
-  overflow: auto;
-  padding: 0 16px 20px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 0;
   color: var(--market-text);
   background: var(--market-bg);
   container-type: inline-size;
@@ -79,19 +80,161 @@ export const MARKET_CSS = `
   opacity: 0.55;
 }
 
-/* ── 页头 ─────────────────────────────────────────────────────────────── */
+/* ── 页头（hero）：视差 + 淡出 ─────────────────────────────────────────── */
 
-.dsh-invest-market-header {
+.dsh-invest-market-hero {
+  box-sizing: border-box;
+  flex: none;
+  position: relative;
+  overflow: hidden;
+  padding: 12px 16px 4px;
+  min-height: 58px;
+}
+
+/*
+ * 装饰光晕比内容移动得慢（0.18x 对 0.35x）：两层位移差就是视差。
+ * 两者都随滚动淡出；数值由 scroll.ts 写进根节点的自定义属性。
+ */
+.dsh-invest-market-hero::before {
+  content: '';
+  position: absolute;
+  inset: -40% -12% 0;
+  border-radius: 50% 50% 0 0;
+  background: radial-gradient(
+    120% 100% at 12% 0%,
+    color-mix(in srgb, var(--market-accent) 20%, transparent),
+    transparent 68%
+  );
+  transform: translate3d(0, calc(var(--market-scroll, 0px) * 0.18), 0);
+  opacity: calc(1 - var(--market-fade, 0));
+  pointer-events: none;
+}
+
+.dsh-invest-market-hero-inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transform: translate3d(0, calc(var(--market-scroll, 0px) * 0.35), 0);
+  opacity: calc(1 - var(--market-fade, 0));
+  will-change: transform, opacity;
+}
+
+/* ── 粘滞分类条 ───────────────────────────────────────────────────────── */
+
+.dsh-invest-market-stick {
+  flex: none;
   position: sticky;
   top: 0;
   z-index: 2;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0 -16px;
-  padding: 14px 16px 8px;
-  background: var(--market-bg);
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  background: color-mix(in srgb, var(--market-bg) 96%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid transparent;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.dsh-invest-market-stick::-webkit-scrollbar {
+  display: none;
+}
+
+.dsh-invest-market-root[data-scrolled='true'] .dsh-invest-market-stick {
+  border-bottom-color: var(--market-border);
+  box-shadow: 0 10px 18px -14px rgba(0, 0, 0, 0.35);
+}
+
+.dsh-invest-market-tab {
+  position: relative;
+  flex: none;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--market-text-soft);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-market-tab::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--market-accent);
+  transform: translateX(-50%);
+  transition: width 160ms ease;
+}
+
+.dsh-invest-market-tab[aria-selected='true'] {
+  color: var(--market-text);
+}
+
+.dsh-invest-market-tab[aria-selected='true']::after {
+  width: 22px;
+}
+
+.dsh-invest-market-tab:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--market-accent) 70%, transparent);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+/* 宽面板才把十项均分：660px 时十个中文标签挤不下，宁可横滑。 */
+@container (min-width: 900px) {
+  .dsh-invest-market-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    text-align: center;
+  }
+}
+
+/* ── 翻页轨道与面板 ───────────────────────────────────────────────────── */
+
+.dsh-invest-market-pager-viewport {
+  flex: 1 0 auto;
+  position: relative;
+  touch-action: pan-y;
+  overflow: hidden;
+  overflow: clip;
+  transition: height 180ms ease;
+}
+
+.dsh-invest-market-pager {
+  display: flex;
+  align-items: flex-start;
+  touch-action: pan-y;
+  transition: transform 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  will-change: transform;
+}
+
+.dsh-invest-market-pager[data-dragging='true'] {
+  transition: none;
+  cursor: grabbing;
+}
+
+.dsh-invest-market-pager[data-instant='true'] {
+  transition: none;
+}
+
+.dsh-invest-market-panel {
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  min-width: 0;
+  padding: 10px 16px 18px;
 }
 
 .dsh-invest-market-heading {
@@ -187,7 +330,7 @@ export const MARKET_CSS = `
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: -8px 0 0;
+  margin: 0;
   color: var(--market-muted);
   font-size: 11px;
   line-height: 1.5;
@@ -1683,6 +1826,11 @@ export const MARKET_CSS = `
   .dsh-invest-market-skeleton-row {
     animation: none;
   }
+
+  .dsh-invest-market-pager,
+  .dsh-invest-market-pager-viewport {
+    transition: none;
+  }
 }
 
 /* ── 宽度分档（容器查询） ─────────────────────────────────────────────── */
@@ -1739,6 +1887,11 @@ export const MARKET_CSS = `
   .dsh-invest-market-icon-button {
     width: 40px;
     height: 40px;
+  }
+
+  .dsh-invest-market-tab {
+    min-height: 44px;
+    padding-inline: 14px;
   }
 
   .dsh-invest-market-text-button {
