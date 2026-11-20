@@ -5158,6 +5158,12 @@ const CSS = `
     font-size: 16px;
   }
 
+  /* 标的搜索的输入框同理:小于 16px 聚焦会放大整页。 */
+  .dsh-invest-symbol-search-input {
+    min-height: 40px;
+    font-size: 16px;
+  }
+
   /* 触控目标 ≥40px:页签、按钮、开关、行内删除。 */
   .dsh-invest-dialog-tab {
     min-height: 40px;
@@ -16565,6 +16571,266 @@ const CSS = `
   @container dsh-invest (max-width: 600px){
     .dsh-invest-run-targets{grid-template-columns:repeat(2,minmax(0,1fr))}
   }
+/* ── 标的搜索(核心自有弹窗;行为与 Vela 的 SymbolPicker 对等) ───────── */
+
+.dsh-invest-symbol-search-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(3px);
+  /* 窄容器(手机/窄侧栏)下卡片铺满;容器就是这层遮罩,宽度=视口。 */
+  container: dsh-invest-symbol-search / inline-size;
+}
+
+.dsh-invest-symbol-search-card {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: calc(100dvh - 40px);
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 16px;
+  background: var(--dsw-alias-bg-layer-1, #1b1b1f);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.42);
+}
+
+.dsh-invest-symbol-search-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px 0;
+}
+
+.dsh-invest-symbol-search-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-symbol-search-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dsh-invest-symbol-search-close:hover {
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.16));
+}
+
+.dsh-invest-symbol-search-searchrow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 16px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 10px;
+}
+
+.dsh-invest-symbol-search-searchrow:focus-within {
+  border-color: var(--dsw-alias-state-business-primary, #4d6bfe);
+}
+
+.dsh-invest-symbol-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  text-transform: uppercase;
+}
+
+.dsh-invest-symbol-search-input::placeholder {
+  color: var(--dsw-alias-label-tertiary, inherit);
+  text-transform: none;
+}
+
+.dsh-invest-symbol-search-tabs {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin: 12px 16px 0;
+  padding-bottom: 8px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, currentColor);
+  scrollbar-width: none;
+}
+
+.dsh-invest-symbol-search-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.dsh-invest-symbol-search-tab {
+  flex: none;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dsh-invest-symbol-search-tab[aria-selected="true"] {
+  background: var(--dsw-alias-state-business-primary, #4d6bfe);
+  color: var(--dsw-alias-label-on-color, #fff);
+}
+
+.dsh-invest-symbol-search-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px;
+  overflow: auto;
+}
+
+.dsh-invest-symbol-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.dsh-invest-symbol-search-row:hover,
+.dsh-invest-symbol-search-row[data-highlighted="1"] {
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.16));
+}
+
+.dsh-invest-symbol-search-row[data-current="1"] {
+  box-shadow: inset 2px 0 0 var(--dsw-alias-state-business-primary, #4d6bfe);
+}
+
+.dsh-invest-symbol-search-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-invest-symbol-search-ticker {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.dsh-invest-symbol-search-desc {
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-symbol-search-badge {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  border-radius: 6px;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* 场馆品牌色由场馆决定,不跟主题走(与 Vela 的 picker 同一取舍)。 */
+.dsh-invest-symbol-search-badge[data-p="binance"] {
+  color: #f0b90b;
+}
+
+.dsh-invest-symbol-search-badge[data-p="hyperliquid"] {
+  color: #50d2c1;
+}
+
+.dsh-invest-symbol-search-avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 50%;
+  color: var(--dsw-alias-label-on-color, #fff);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.dsh-invest-symbol-search-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.dsh-invest-symbol-search-expander {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-symbol-search-expander:hover {
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.16));
+}
+
+.dsh-invest-symbol-search-row[data-member="1"] {
+  padding-inline-start: 34px;
+}
+
+.dsh-invest-symbol-search-empty {
+  padding: 18px 12px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  font-size: 12px;
+  text-align: center;
+}
+
+@container dsh-invest-symbol-search (max-width: 640px) {
+  .dsh-invest-symbol-search-card {
+    width: 100dvw;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+}
+
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */

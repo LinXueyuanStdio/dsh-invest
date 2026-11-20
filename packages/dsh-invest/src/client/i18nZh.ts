@@ -1529,6 +1529,21 @@ export const DICT_ZH = {
   'providerPage.coverage': '覆盖',
   'providerPage.noFields': '这个源没有需要配置的字段。',
   'providerPage.docs': '查看文档',
+  'symbolSearch.title': '品种搜索',
+  'symbolSearch.search': '搜索品种…',
+  'symbolSearch.noMatch': '没有匹配的品种。',
+  'symbolSearch.empty': '暂无可用品种。',
+  'symbolSearch.loading': '正在读取标的目录…',
+  'symbolSearch.close': '关闭',
+  'symbolSearch.current': '当前',
+  'symbolSearch.showContracts': '显示合约',
+  'symbolSearch.tab.all': '全部',
+  'symbolSearch.tab.stocks': '股票',
+  'symbolSearch.tab.etfs': 'ETF',
+  'symbolSearch.tab.crypto': '加密货币',
+  'symbolSearch.tab.futures': '期货',
+  'symbolSearch.tab.forex': '外汇',
+  'symbolSearch.tab.commodities': '大宗商品',
 } satisfies Record<string, string>;
 
 /** 字典的 key 联合。 */
