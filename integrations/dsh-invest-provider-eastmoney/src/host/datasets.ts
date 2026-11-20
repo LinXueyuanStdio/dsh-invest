@@ -27,6 +27,7 @@ import type {
 } from 'dsh-invest';
 import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
+  BOARD_MEMBERS_DATASET,
   BREADTH_DATASET,
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
@@ -58,6 +59,7 @@ import {
   type HotSectorRow,
   type HotSectorsPayload,
   type HotspotGroup,
+  type BoardMembersPayload,
   type HotspotRow,
   type IndexConstituent,
   type IndexConstituentsPayload,
@@ -111,7 +113,7 @@ const DEFAULT_SECTORS_LIMIT = 12;
 const DEFAULT_LIMIT_UP_LIMIT = 20;
 
 /** 本包认识的失败码；与核心 `FeedError` 的码同名同义。 */
-export type DatasetFailureCode = 'rate-limited' | 'upstream-error' | 'bad-args';
+export type DatasetFailureCode = 'rate-limited' | 'upstream-error' | 'bad-args' | 'not-covered';
 
 /**
  * 带分类的失败。
@@ -143,7 +145,7 @@ export class FeedError extends Error {
 }
 
 /** classifyError 只交核心认识的三分类；`bad-args` 交给结构化分类。 */
-function classifyFeedError(error: unknown): 'rate-limited' | 'upstream-error' | undefined {
+function classifyFeedError(error: unknown): 'rate-limited' | 'upstream-error' | 'not-covered' | undefined {
   if (!(error instanceof FeedError)) return undefined;
   return error.code === 'bad-args' ? undefined : error.code;
 }
@@ -298,6 +300,62 @@ async function getClist(
     }
   }
   throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
+}
+
+/** `slist` 的读取（与 `clist` 同源、不同路径）。 */
+async function getSlist(
+  port: EgressPort,
+  query: string,
+  what: string,
+): Promise<Record<string, unknown>> {
+  let lastError: FeedError | undefined;
+  for (const host of CATALOG_HOSTS) {
+    try {
+      return await getJson(port, `${host}${SLIST_PATH}?${query}`, what);
+    } catch (error) {
+      if (!isMirrorRetryable(error)) throw error;
+      lastError = error instanceof FeedError
+        ? error
+        : new FeedError('upstream-error', `${what}请求失败。`, { transport: true });
+    }
+  }
+  throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
+}
+
+/**
+ * `slist` 的成分行。
+ *
+ * `data:null` 是「这个代码不被覆盖」，抛 `not-covered`（让多来源回退继续）；
+ * 只有 `data.total === 0` 才是合法空表。
+ * @param body - 响应根对象。
+ * @param what - 诊断名。
+ * @returns 成分行。
+ */
+function parseSlistConstituents(
+  body: Record<string, unknown>,
+  what: string,
+): IndexConstituent[] {
+  const data = body['data'];
+  if (data === null || data === undefined) {
+    throw new FeedError('not-covered', `${what}没有返回成分表（可能不覆盖这个代码）。`);
+  }
+  if (typeof data !== 'object' || Array.isArray(data)) {
+    throw new FeedError('upstream-error', `${what} data 不是对象。`);
+  }
+  const record = data as Record<string, unknown>;
+  const rows = rowsOf(record['diff']);
+  if (rows === undefined) {
+    throw new FeedError('upstream-error', `${what}缺少 diff 数组。`);
+  }
+  const out: IndexConstituent[] = [];
+  for (const row of rows) {
+    const code = tickerOf(row['f12']);
+    const name = textOf(row['f14']);
+    if (code === undefined || name === undefined) continue;
+    const market = numberOf(row['f13']);
+    out.push({ code, name, ...(market === 0 || market === 1 ? { market } : {}) });
+  }
+  return out;
 }
 
 /**
@@ -1451,49 +1509,46 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
       const secid = `${/^(399|899)/.test(index) ? '0' : '1'}.${index}`;
       const query = `fltt=2&invt=2&secid=${secid}&spt=11&pi=0&pz=6000&po=1`
         + `&fields=f12,f13,f14`;
-      let body: Record<string, unknown> | undefined;
-      let lastError: FeedError | undefined;
-      for (const host of CATALOG_HOSTS) {
-        try {
-          body = await getJson(ctx.port, `${host}${SLIST_PATH}?${query}`, '东财指数成分股');
-          break;
-        } catch (error) {
-          if (!isMirrorRetryable(error)) throw error;
-          lastError = error instanceof FeedError
-            ? error
-            : new FeedError('upstream-error', '东财指数成分股请求失败。', { transport: true });
-        }
+      const body = await getSlist(ctx.port, query, '东财指数成分股');
+      return {
+        index,
+        rows: parseSlistConstituents(body, '东财指数成分股'),
+      } satisfies IndexConstituentsPayload;
+    },
+  };
+
+  const boardMembers: DatasetProvider = {
+    ...baseOf(
+      BOARD_MEMBERS_DATASET,
+      { zh: '板块成员', en: 'Board members' },
+      { zh: '按 BK 板块代码取成员名单', en: 'Member list for a BK board code' },
+    ),
+    minIntervalMs: 60_000,
+    cacheTtlMs: 600_000,
+    params: {
+      board: { type: 'string', description: 'BK 开头的板块代码，如 BK0475' },
+    },
+    async read(ctx) {
+      const raw = ctx.params['board'];
+      const board = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+      if (!/^BK\d{4}$/.test(board)) {
+        throw new FeedError('bad-args', 'board 必须是 BK 开头的板块代码（如 BK0475）。');
       }
-      if (body === undefined) {
-        throw lastError ?? new FeedError('upstream-error', '东财指数成分股没有可用主机。');
-      }
-      const data = body['data'];
-      // `data:null` 是「这个代码没有成分表」，不是故障；空名单交给页面的空态。
-      if (data === null || data === undefined) {
-        return { index, rows: [] } satisfies IndexConstituentsPayload;
-      }
-      if (typeof data !== 'object' || Array.isArray(data)) {
-        throw new FeedError('upstream-error', '东财指数成分股 data 不是对象。');
-      }
-      const rows = rowsOf((data as Record<string, unknown>)['diff']);
-      if (rows === undefined) {
-        throw new FeedError('upstream-error', '东财指数成分股缺少 diff 数组。');
-      }
-      const out: IndexConstituent[] = [];
-      for (const row of rows) {
-        const code = tickerOf(row['f12']);
-        const name = textOf(row['f14']);
-        if (code === undefined || name === undefined) continue;
-        const market = numberOf(row['f13']);
-        out.push({ code, name, ...(market === 0 || market === 1 ? { market } : {}) });
-      }
-      return { index, rows: out } satisfies IndexConstituentsPayload;
+      // 东财的板块 secid 固定是 90.<BK>；`spt=11` 是成员表。
+      const query = `fltt=2&invt=2&secid=90.${board}&spt=11&pi=0&pz=6000&po=1`
+        + `&fields=f12,f13,f14`;
+      const body = await getSlist(ctx.port, query, '东财板块成员');
+      return {
+        board,
+        rows: parseSlistConstituents(body, '东财板块成员'),
+      } satisfies BoardMembersPayload;
     },
   };
 
   return [
     hotStocks, hotSectors, limitUp, breadth, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, indexConstituents,
+    boardMembers,
   ];
 }
 

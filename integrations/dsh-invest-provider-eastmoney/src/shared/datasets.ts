@@ -361,3 +361,13 @@ export interface IndexConstituentsPayload {
   readonly index: string;
   readonly rows: readonly IndexConstituent[];
 }
+
+/** 板块成员（按 `BK` 开头的板块代码查）。 */
+export const BOARD_MEMBERS_DATASET = 'eastmoney:board-members';
+
+/** `eastmoney:board-members` 的载荷。 */
+export interface BoardMembersPayload {
+  /** `BK` 开头的板块代码。 */
+  readonly board: string;
+  readonly rows: readonly IndexConstituent[];
+}
