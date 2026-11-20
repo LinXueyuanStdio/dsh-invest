@@ -19,10 +19,9 @@
  * @module dsh-invest/client/components/downloads/date-picker-dialog
  */
 
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useRef, useState, type ReactElement } from 'react';
-import { createPortal } from 'react-dom';
-import { Button, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
+import { useState, type ReactElement } from 'react';
+import { DayPicker } from 'react-day-picker';
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { Translate } from '../../i18n.ts';
 
 /**
@@ -111,104 +110,38 @@ export interface DatePickerDialogProps {
 export function DatePickerDialog({
   t, value, onCancel, onPick, now = Date.now,
 }: DatePickerDialogProps): ReactElement {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  useModalLayer(dialogRef, true, onCancel);
-
   const today = startOfDay(now());
-  const [month, setMonth] = useState(() => startOfMonth(value ?? today));
-  const first = new Date(month);
-  const year = first.getFullYear();
-  const monthIndex = first.getMonth();
-  // 周日在前,和 `Date#getDay()` 的 0 对齐;translate 那份也按同一顺序写。
-  const lead = new Date(year, monthIndex, 1).getDay();
-  const total = new Date(year, monthIndex + 1, 0).getDate();
-  const nextMonth = shiftMonth(month, 1);
-  const selected = value === undefined ? undefined : startOfDay(value);
-  const weekdays = t('downloads.date.weekdays').split(',');
-
-  const cells: readonly (number | undefined)[] = [
-    ...Array.from({ length: lead }, () => undefined),
-    ...Array.from({ length: total }, (_, index) => new Date(year, monthIndex, index + 1).getTime()),
-  ];
-
-  return createPortal(
-    (
-      <div className="dsh-invest-downloads-modal-backdrop is-nested">
-        <div
-          ref={dialogRef}
-          className="dsh-invest-downloads-dialog is-date"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('downloads.date.title')}
-          data-testid="downloads-date-dialog"
-        >
-          <div className="dsh-invest-downloads-calendar-head">
-            <Button
-              size="sm"
-              variant="ghost"
-              data-action="date-prev"
-              aria-label={t('downloads.date.prev')}
-              icon={<ChevronLeft size={12} aria-hidden="true" />}
-              onClick={() => { setMonth((current) => shiftMonth(current, -1)); }}
-            />
-            <span className="dsh-invest-downloads-month" data-testid="downloads-date-month">
-              {t('downloads.date.month', { year, month: monthIndex + 1 })}
-            </span>
-            <Button
-              size="sm"
-              variant="ghost"
-              data-action="date-next"
-              aria-label={t('downloads.date.next')}
-              disabled={nextMonth > today}
-              icon={<ChevronRight size={12} aria-hidden="true" />}
-              onClick={() => { setMonth((current) => shiftMonth(current, 1)); }}
-            />
-          </div>
-          <div className="dsh-invest-downloads-weekdays" data-testid="downloads-date-weekdays" aria-hidden="true">
-            {weekdays.map((label, index) => (
-              <span key={`${label}-${index}`} className="dsh-invest-downloads-weekday">{label}</span>
-            ))}
-          </div>
-          <div className="dsh-invest-downloads-days">
-            {cells.map((cell, index) => (cell === undefined
-              ? <span key={`blank-${index}`} className="dsh-invest-downloads-day is-blank" aria-hidden="true" />
-              : (
-                <button
-                  key={cell}
-                  type="button"
-                  className="dsh-invest-downloads-day"
-                  data-action="date-day"
-                  data-day={cell}
-                  data-selected={selected === cell ? 'true' : undefined}
-                  aria-pressed={selected === cell}
-                  disabled={cell > today}
-                  onClick={() => { onPick(cell); }}
-                >
-                  {new Date(cell).getDate()}
-                </button>
-              )))}
-          </div>
-          <div className="dsh-invest-downloads-dialog-foot">
-            <Button
-              size="sm"
-              variant="outline"
-              data-action="date-today"
-              onClick={() => { onPick(today); }}
-            >
-              {t('downloads.date.today')}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              data-action="date-cancel"
-              onClick={onCancel}
-            >
-              {t('downloads.date.cancel')}
-            </Button>
-          </div>
-        </div>
+  const [month, setMonth] = useState(() => (value === undefined ? new Date(today) : new Date(startOfDay(value))));
+  return (
+    <Modal
+      open
+      headless
+      title={t('downloads.date.title')}
+      onClose={onCancel}
+      className="dsh-invest-downloads-date-dialog"
+    >
+      <DayPicker
+        mode="single"
+        month={month}
+        onMonthChange={setMonth}
+        selected={value === undefined ? undefined : new Date(startOfDay(value))}
+        // 未来日期不可点；host 对 from/to > now 回 400，让用户先点再报错是错的。
+        disabled={{ after: new Date(today) }}
+        showOutsideDays
+        data-testid="downloads-date-dialog"
+        onSelect={(date) => {
+          if (date === undefined) return;
+          onPick(startOfDay(date.getTime()));
+        }}
+      />
+      <div className="dsh-invest-downloads-dialog-foot">
+        <Button size="sm" variant="outline" data-action="date-today" onClick={() => { onPick(today); }}>
+          {t('downloads.date.today')}
+        </Button>
+        <Button size="sm" variant="outline" data-action="date-cancel" onClick={onCancel}>
+          {t('downloads.date.cancel')}
+        </Button>
       </div>
-    ),
-    document.body,
+    </Modal>
   );
 }

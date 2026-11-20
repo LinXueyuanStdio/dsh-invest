@@ -144,6 +144,8 @@ export const CLIENT_BUILD = {
   // (DSH 自己的客户端产物里就有 require("react-dom")),必须标 external。
   // @deepseek-ai/* 同理:由宿主 loader 的模块表解析。
   external: CLIENT_EXTERNAL,
+  // 第三方组件的 CSS（react-day-picker）以文本导入，由 ensureStyles 注入。
+  loader: { '.css': 'text' },
   // 必须优先 CJS 入口:react 系在浏览器端由宿主以 CJS 形态种子化。
   mainFields: ['browser', 'module', 'main'],
   charset: 'utf8',
