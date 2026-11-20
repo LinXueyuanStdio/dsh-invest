@@ -18,20 +18,35 @@ function matchesOf(id: string, index = 0) {
 }
 
 describe('infoway manifest', () => {
-  it('每个 venue 一个市场,三个切面,没有声明的假面', () => {
+  it('每个 venue 四个切面,没有声明的假面', () => {
     for (const manifest of infowayManifests()) {
       expect(manifest.facets.catalog).toBeDefined();
       expect(manifest.facets.history).toBeDefined();
       expect(manifest.facets.detail).toBeDefined();
+      expect(manifest.facets.execution).toBeDefined();
       expect(manifest.facets.snapshot).toBeUndefined();
       expect(manifest.facets.stream).toBeUndefined();
       expect(manifest.facets.lake).toBeUndefined();
-      expect(manifest.facets.execution).toBeUndefined();
       expect(manifest.requiresApiKey).toBe(true);
       expect(manifest.plugin).toBe(PLUGIN_NAME);
       expect(manifest.defaultInstrument?.startsWith(`${manifest.id}:`)).toBe(true);
       assertVenue(manifest);
     }
+  });
+
+  it('执行面只有 paper,不挂 adapter、不要凭据(数据源没有下单 API)', () => {
+    for (const manifest of infowayManifests()) {
+      const execution = manifest.facets.execution!;
+      expect(execution.caps.modes).toEqual(['paper']);
+      expect(execution.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions']);
+      expect(execution.credential).toEqual([]);
+      expect(execution.adapter).toBeUndefined();
+      expect(execution.perMarket).toBe(true);
+    }
+    // 加密只把现货挂进执行面;永续没有保证金/资金费模型,不假装有。
+    expect(manifestOf('infoway.crypto').facets.execution!.caps.markets).toEqual(['spot']);
+    expect(manifestOf('infoway.us').facets.execution!.caps.markets).toEqual(['stock']);
+    expect(manifestOf('infoway.fx').facets.execution!.caps.markets).toEqual(['fx']);
   });
 
   it('股票 venue 的市场族是 stock,默认标的带交易所后缀', () => {
