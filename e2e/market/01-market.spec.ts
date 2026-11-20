@@ -177,3 +177,21 @@ test.describe('US-17f 板块热点打开板块详情', () => {
     await page.screenshot({ path: testInfo.outputPath('market-board-detail.png'), fullPage: true });
   });
 });
+
+test.describe('US-17g 指数相关 ETF', () => {
+  test('点指数卡 → 相关 ETF tab（需要 LIXINGER_TOKEN）', async ({ page }, testInfo) => {
+    test.skip((process.env.LIXINGER_TOKEN ?? '') === '', '没有 LIXINGER_TOKEN，跳过相关 ETF 故事');
+    test.setTimeout(180_000);
+    const panel = await openMarket(page);
+    await expect(panel.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
+    await panel.locator('.dsh-invest-market-index.is-clickable').first().click();
+
+    const tab = page.locator('[data-testid="instrument-detail-tab-market:related-etfs"]').last();
+    await expect(tab).toBeVisible({ timeout: 20_000 });
+    await tab.click();
+    const body = page.getByTestId('market-related-etfs').last();
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await expect(body).toContainText(/ETF|暂无数据|No data|加载失败|Failed to load/, { timeout: 30_000 });
+    await page.screenshot({ path: testInfo.outputPath('market-related-etfs.png'), fullPage: true });
+  });
+});
