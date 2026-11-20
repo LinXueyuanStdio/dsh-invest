@@ -215,6 +215,31 @@ async function unfinishedIntents(page: Page, ids: readonly string[]): Promise<nu
  * @param intentIds - 本故事建出来的 Intent id。
  * @returns 最后读到的序列行与安装行。
  */
+/** 读市场的真实规模：名录数（或实时目录 total）与 kinds/timeframes。 */
+async function readMarketSize(
+  page: Page,
+  venue: string,
+  marketType: string,
+): Promise<{ readonly symbols: number; readonly kinds: number; readonly timeframes: number }> {
+  return page.evaluate(async ({ venue, marketType }) => {
+    const headers = {};
+    const [marketsResponse, symbolsResponse] = await Promise.all([
+      fetch('/dsh-invest/lake/markets', { headers }),
+      fetch(`/dsh-invest/lake/markets/${encodeURIComponent(venue)}/${encodeURIComponent(marketType)}/symbols?limit=1`, { headers }),
+    ]);
+    const marketsBody = await marketsResponse.json() as { markets?: Array<{ venue?: string; marketType?: string; symbols?: number; kinds?: string[]; timeframes?: string[] }> };
+    const symbolsBody = await symbolsResponse.json() as { total?: number };
+    const market = (marketsBody.markets ?? []).find((one) => one.venue === venue && one.marketType === marketType);
+    const live = typeof symbolsBody.total === 'number' ? symbolsBody.total : 0;
+    const catalog = typeof market?.symbols === 'number' ? market.symbols : 0;
+    return {
+      symbols: catalog > 0 ? catalog : live,
+      kinds: market?.kinds?.length ?? 0,
+      timeframes: market?.timeframes?.length ?? 0,
+    };
+  }, { venue, marketType });
+}
+
 async function waitForLake(
   page: Page,
   intentIds: readonly string[],
@@ -318,7 +343,10 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
 
     // ── 等下载：湖里真的出现了这些序列（缺口标的带 missing） ───────────────
     const { rows, installation } = await waitForLake(page, intentIds);
-    console.info(`[us23] installation: ${JSON.stringify(installation)}；lake rows: ${JSON.stringify(rows)}`);
+    const marketSize = await readMarketSize(page, VENUE, MARKET_TYPE);
+    const expectedSeries = marketSize.symbols * marketSize.kinds * marketSize.timeframes;
+    const coveragePct = expectedSeries > 0 ? Math.round((installation.seriesDone / expectedSeries) * 100) : 0;
+    console.info(`[us23] installation: ${JSON.stringify(installation)}；market: ${JSON.stringify(marketSize)} expected=${expectedSeries} coverage=${coveragePct}%`);
     // 形状守卫：这张台账的数字只可能来自这 7 条序列；多一条就说明别的故事写过 coinm。
     expect(rows).toHaveLength(7);
     expect(rows.filter((row) => row.symbol === GAP_SYMBOL)).toHaveLength(3);
@@ -329,16 +357,19 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     for (const row of rows.filter((one) => one.symbol !== GAP_SYMBOL)) {
       expect(row.statuses, `${row.symbol} ${row.tf} 应该是连续覆盖`).not.toContain('missing');
     }
-    // 安装行口径：标的规模取 Intent 的 3 只（名录索引未建时退回 Intent）；
-    // 应下载序列 = 3 标的 × 1 kind × 市场声明的 11 个周期 = 33；最近两天有数据的 4 条 → 12%。
+    // host 只认市场名录；这个隔离工作区的名录索引没建，所以 host 侧是 0（未知），
+    // 页面会用实时目录补出真实规模。Intent 的 3 只绝不充当市场大小。
     expect(installation).toMatchObject({
       state: 'incomplete',
-      coveragePct: 12,
-      symbolsTotal: 3,
+      coveragePct: 0,
+      symbolsTotal: 0,
       symbolsDone: 2,
-      seriesTotal: 33,
+      seriesTotal: 0,
       seriesDone: 4,
     });
+    // 隔离工作区的目录索引可能没建、实时目录也可能取不到；此时页面显示「—」，
+    // 断言的是「不用 Intent 的 3 只冒充市场」，而不是某个固定数字。
+    expect(marketSize.symbols === 0 || marketSize.symbols > 3).toBe(true);
     expect(installation.bytes).toBeGreaterThan(0);
 
     // ── 管理页：插件 → 市场 → 品种 行 ─────────────────────────────────────
@@ -361,9 +392,9 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     await productRow.scrollIntoViewIfNeeded();
     await expect(productRow).toHaveAttribute('data-state', 'incomplete');
     await expect(productRow).toContainText(/币本位合约|COIN-M/);
-    await expect(productRow).toContainText(/3\s*(标的|Symbols)/);
-    // 覆盖率口径：应下载 33 条序列（3 标的 × 1 kind × 11 周期），最近两天就绪 4 条 → 12%。
-    await expect(productRow).toContainText('12%');
+    await expect(productRow).toContainText(marketSize.symbols > 0 ? new RegExp(`${marketSize.symbols.toLocaleString()}\\s*(标的|Symbols)`) : /—/);
+    // 覆盖率口径：应下载 = 市场标的 × kinds × 市场周期，最近两天就绪 4 条。
+    await expect(productRow).toContainText(`${coveragePct}%`);
     await expect(productRow).toContainText(/需准备|Needs data/);
     await page.screenshot({ path: testInfo.outputPath('us23-manager-row.png'), fullPage: true });
 
@@ -378,24 +409,24 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     await expect(ledger).toContainText(/准备历史数据|Prepare history/);
     await expect(ledger).toContainText('binance');
     await expect(ledger).toContainText(/币本位合约|COIN-M/);
-    await expect(ledger).toContainText(/3\s*(标的|Symbols)/);
+    await expect(ledger).toContainText(marketSize.symbols > 0 ? new RegExp(`${marketSize.symbols.toLocaleString()}\\s*(标的|Symbols)`) : /—\s*(标的|Symbols)/);
 
-    // ── 覆盖环：4 条就绪 / 33 条应下载 = 12% ────────────────────────────
+    // ── 覆盖环：4 条就绪 / 市场应下载序列 ──────────────────────────────
     const ring = ledger.locator('.dsh-invest-data-ring');
     await expect(ring).toBeVisible();
-    await expect(ring.locator('strong')).toHaveText('12%');
+    await expect(ring.locator('strong')).toHaveText(`${coveragePct}%`);
     await expect(ring).toHaveAttribute('data-tone', 'warn');
     await expect(ring).toContainText(/覆盖率|Coverage/);
     const verdict = ledger.locator('.dsh-invest-data-verdict');
-    await expect(verdict).toContainText(/还差 88\.0 pp/);
-    await expect(verdict).toContainText(/2 \/ 3/);
-    await expect(verdict).toContainText(/4 \/ 33/);
+    await expect(verdict).toContainText(new RegExp(`还差 ${(100 - coveragePct).toFixed(1)} pp`));
+    await expect(verdict).toContainText(marketSize.symbols > 0 ? new RegExp(`2 / ${marketSize.symbols}`) : /2 \/ —/);
+    await expect(verdict).toContainText(expectedSeries > 0 ? new RegExp(`4 / ${expectedSeries}`) : /4 \/ —/);
 
     // ── KPI 五项 ─────────────────────────────────────────────────────────
     const stats = ledger.locator('.dsh-invest-data-stats > div');
     await expect(stats).toHaveCount(5);
-    await expect(stats.nth(0)).toContainText('3');
-    await expect(stats.nth(1)).toContainText('4 / 33');
+    await expect(stats.nth(0)).toContainText(marketSize.symbols > 0 ? `${marketSize.symbols}` : '—');
+    await expect(stats.nth(1)).toContainText(expectedSeries > 0 ? `4 / ${expectedSeries}` : '—');
     await expect(stats.nth(2)).toContainText(/3\s*处/);
     await expect(stats.nth(2)).toHaveAttribute('data-tone', 'warn');
     await expect(stats.nth(3)).not.toContainText('0 B');
@@ -444,14 +475,14 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     const totalRow = gapTable.locator('tr.is-total');
     await expect(totalRow).toContainText(/合计|Total/);
     await expect(totalRow).toContainText(/3\s*处/);
-    await expect(totalRow.locator('td').nth(2)).toHaveText('12%');
+    await expect(totalRow.locator('td').nth(2)).toHaveText(`${coveragePct}%`);
 
-    // ── 当前方案：要求 33 条序列、当前 4/33、源是 binance ──────────────────
+    // ── 当前方案：要求市场应下载序列、当前 4/应下载、源是 binance ───────────
     const plan = ledger.locator('.dsh-invest-data-plan');
     const planValues = plan.locator('dd');
     await expect(planValues).toHaveCount(5);
-    await expect(planValues.nth(0)).toHaveText(/^33 /);
-    await expect(planValues.nth(1)).toHaveText('4 / 33');
+    await expect(planValues.nth(0)).toHaveText(expectedSeries > 0 ? new RegExp(`^${expectedSeries} `) : '—');
+    await expect(planValues.nth(1)).toHaveText(expectedSeries > 0 ? `4 / ${expectedSeries}` : '—');
     await expect(planValues.nth(2)).toHaveText('binance');
     await expect(planValues.nth(3)).not.toHaveText('0 B');
     await expect(planValues.nth(4)).toHaveText(/^\d{4}-\d{2}-\d{2}$/);

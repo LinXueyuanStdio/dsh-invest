@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
-import type { DownloadsApi, InstallationView } from '../downloads-api.ts';
+import type { DownloadsApi, InstallationView, MarketView } from '../downloads-api.ts';
 import type { SettingsApi } from '../settings-api.ts';
 import type { Translate } from '../i18n.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId } from '../../shared/locale.ts';
@@ -94,6 +94,9 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData }: Simulato
   const [error, setError] = useState<string | undefined>(undefined);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<StatusFilter>('all');
+  // 市场名录（标的规模 / kinds / timeframes 的唯一来源）与未建索引时的实时标的数。
+  const [marketInfo, setMarketInfo] = useState<ReadonlyMap<string, MarketView>>(new Map());
+  const [liveSymbols, setLiveSymbols] = useState<ReadonlyMap<string, number>>(new Map());
 
   useEffect(() => {
     let cancelled = false;
@@ -119,6 +122,33 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData }: Simulato
     }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [settings]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api.listMarkets().then((list) => {
+      if (!cancelled) setMarketInfo(new Map(list.markets.map((market) => [`${market.venue}:${market.marketType}`, market])));
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [api]);
+
+  useEffect(() => {
+    const missing = rows
+      .map((row) => ({ key: `${row.venue}:${row.marketType}`, venue: row.venue, marketType: row.marketType }))
+      .filter(({ key }) => {
+        const market = marketInfo.get(key);
+        return market !== undefined && market.symbolsIndexed !== true;
+      });
+    if (missing.length === 0) return undefined;
+    let cancelled = false;
+    for (const target of missing) {
+      void api.listSymbols({ venue: target.venue, marketType: target.marketType, limit: 1 }).then((page) => {
+        if (!cancelled && page.total > 0) {
+          setLiveSymbols((prev) => new Map(prev).set(target.key, page.total));
+        }
+      }).catch(() => undefined);
+    }
+    return () => { cancelled = true; };
+  }, [rows, marketInfo, api]);
 
   const locale: LocaleId = t.locale ?? DEFAULT_LOCALE;
   const sourceOf = useCallback((row: InstallationView): PluginSourceInfo | undefined =>
@@ -269,13 +299,25 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData }: Simulato
                             <small>{marketLabel(row)} · {row.paperExecutorId}</small>
                           </div>
                         </td>
-                        <td className="dsh-invest-simulator-symbols">{row.symbolsTotal.toLocaleString()} {t('simulator.summary.symbols')}</td>
-                        <td>
-                          <div className="dsh-invest-simulator-coverage">
-                            <span><i style={{ width: `${row.coveragePct}%` }} /></span>
-                            <b>{row.coveragePct}%</b>
-                          </div>
-                        </td>
+                        {(() => {
+                          const key = `${row.venue}:${row.marketType}`;
+                          const market = marketInfo.get(key);
+                          const live = liveSymbols.get(key);
+                          const symbols = market === undefined ? undefined : (market.symbols > 0 ? market.symbols : (live !== undefined && live > 0 ? live : undefined));
+                          const kinds = market?.kinds.length ?? 0;
+                          const tfs = market?.timeframes.length ?? 0;
+                          const expected = symbols === undefined ? 0 : symbols * kinds * tfs;
+                          const coverage = expected > 0 ? Math.round((row.seriesDone / expected) * 100) : row.coveragePct;
+                          return [
+                            <td key="symbols" className="dsh-invest-simulator-symbols">{symbols === undefined ? '—' : `${symbols.toLocaleString()} ${t('simulator.summary.symbols')}`}</td>,
+                            <td key="coverage">
+                              <div className="dsh-invest-simulator-coverage">
+                                <span><i style={{ width: `${coverage}%` }} /></span>
+                                <b>{coverage}%</b>
+                              </div>
+                            </td>,
+                          ];
+                        })()}
                         <td><Tag tone={status.tone}>{status.label}</Tag></td>
                         <td>
                           <Button size="sm" variant={status.primary ? 'primary' : 'outline'} data-action="open-data" onClick={() => { onOpenData(row); }}>{status.action}</Button>

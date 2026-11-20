@@ -41,6 +41,7 @@ function fakeApi(): DownloadsApi {
     listInstallations: async () => ({ readOnly: false, revision: 1, installations: [ROW] }),
     listSeries: async () => ({ readOnly: false, revision: 1, series: SERIES, nextCursor: null }),
     listMarkets: async () => ({ readOnly: false, revision: 1, markets: [] }),
+    listSymbols: async () => ({ readOnly: false, revision: 1, symbols: [], total: 0, nextCursor: null }),
   } as unknown as DownloadsApi;
 }
 

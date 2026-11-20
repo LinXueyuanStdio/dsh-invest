@@ -30,7 +30,12 @@ const NEEDS = row({
 });
 
 function fakeApi(installations: readonly InstallationView[]): DownloadsApi {
-  return { listInstallations: async () => ({ readOnly: false, revision: 1, installations }) } as unknown as DownloadsApi;
+  return {
+    listInstallations: async () => ({ readOnly: false, revision: 1, installations }),
+    // 管理页从市场名录取标的规模/kinds/timeframes；测试里给一个空名录，标的显示「—」。
+    listMarkets: async () => ({ readOnly: false, revision: 1, markets: [] }),
+    listSymbols: async () => ({ readOnly: false, revision: 1, symbols: [], total: 0, nextCursor: null }),
+  } as unknown as DownloadsApi;
 }
 
 const SETTINGS = {
