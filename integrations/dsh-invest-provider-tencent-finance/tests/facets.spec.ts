@@ -17,6 +17,7 @@ import {
   tencentMarkets,
 } from '../src/host/facets.ts';
 import { parseTencent } from '../src/host/parse.ts';
+import { tencentIndexSymbolOf } from '../src/host/symbol.ts';
 
 const WINDOW = {
   from: Date.parse('2026-09-20T00:00:00Z'),
@@ -331,5 +332,26 @@ describe('缺省窗口', () => {
     }, { fetchJson })).resolves.toBeDefined();
     expect(calls[0]).toContain(',1970-01-01,');
     expect(calls[0]).not.toContain('275760');
+  });
+});
+
+describe('tencent.index 的指数 K 线', () => {
+  it('港股指数保留大小写：hkHSI 走 fqkline，返回 bars', async () => {
+    const { fetchJson, calls } = stub({ code: 0, data: { hkHSI: { qfqday: [['2026-10-20', '1', '1', '1', '1', '100']] } } });
+    const page = await tencentHistoryFacet(DAILY_BASE_URL, MINUTE_BASE_URL, tencentIndexSymbolOf).fetch({
+      series: { venue: 'tencent.index', family: 'stock', symbol: 'hkHSI', timeframe: '1d', adjust: 'qfq' },
+      from: WINDOW.from,
+      to: WINDOW.to,
+      limit: 1,
+    }, { fetchJson });
+    expect(page.bars).toHaveLength(1);
+    expect(calls[0]).toContain('param=hkHSI,day,');
+  });
+
+  it('A 股指数 sh000001 与美股指数 usINX 都认；个股裸代码不认', async () => {
+    expect(tencentIndexSymbolOf('sh000001')).toBe('sh000001');
+    expect(tencentIndexSymbolOf('usINX')).toBe('usINX');
+    expect(tencentIndexSymbolOf('600519')).toBeUndefined();
+    expect(tencentIndexSymbolOf('hk00700')).toBeUndefined();
   });
 });

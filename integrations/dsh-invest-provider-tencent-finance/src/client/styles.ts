@@ -254,6 +254,34 @@ export const TENCENT_CSS = `
   white-space: nowrap;
 }
 
+.dsh-invest-tencent-detail .dsh-invest-tencent-row {
+  padding-block: 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--tencent-border) 45%, transparent);
+  border-radius: 0;
+}
+
+.dsh-invest-tencent-detail .dsh-invest-tencent-row:not(.dsh-invest-tencent-row-head):last-child {
+  border-bottom: 0;
+}
+
+.dsh-invest-tencent-detail .dsh-invest-tencent-row-head {
+  font-size: 11px;
+}
+
+.dsh-invest-tencent-detail .dsh-invest-tencent-global-table-row {
+  padding-block: 6px;
+  border-radius: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--tencent-border) 45%, transparent);
+}
+
+.dsh-invest-tencent-detail .dsh-invest-tencent-global-table-head {
+  border-bottom: 1px solid var(--tencent-border);
+}
+
+.dsh-invest-tencent-detail .dsh-invest-tencent-global-table-row:last-child {
+  border-bottom: 0;
+}
+
 .dsh-invest-tencent-num {
   text-align: right;
 }
