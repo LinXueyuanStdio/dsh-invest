@@ -105,30 +105,64 @@ describe('approval locale', () => {
 });
 
 describe('egress IP', () => {
-  it('returns the probed public IP', async () => {
+  /**
+   * 按端点造一个出站替身：只解析 A 的端点与只解析 AAAA 的端点给不同答案，
+   * 双栈兜底端点另给一份。族由端点决定，和真实网络一致。
+   */
+  function familyFetch(options: {
+    readonly ipv4?: string;
+    readonly ipv6?: string;
+    readonly fallback?: string;
+    readonly ipv6AnswersWith?: string;
+  }): typeof fetch {
+    return (async (url: string | URL) => {
+      const target = String(url);
+      if (target.includes('ipv6') || target.includes('api64')) {
+        const value = options.ipv6AnswersWith ?? options.ipv6;
+        if (value === undefined) throw new Error('no ipv6');
+        return { ok: true, text: async () => value } as never;
+      }
+      if (target.includes('ipv4') || target.includes('ipify')) {
+        if (options.ipv4 === undefined) throw new Error('no ipv4');
+        return { ok: true, text: async () => JSON.stringify({ ip: options.ipv4 }) } as never;
+      }
+      if (options.fallback === undefined) throw new Error('no fallback');
+      return { ok: true, text: async () => options.fallback } as never;
+    }) as typeof fetch;
+  }
+
+  it('returns IPv4 and IPv6 separately', async () => {
     const result = await call('/trading/egress-ip', {
-      fetch: async () => ({ ok: true, text: async () => JSON.stringify({ ip: '203.0.113.9' }) }) as never,
+      fetch: familyFetch({ ipv4: '203.0.113.9', ipv6: '2001:db8::1' }),
     });
-    expect(result).toMatchObject({ status: 200, body: { ip: '203.0.113.9' } });
+    expect(result).toMatchObject({
+      status: 200,
+      body: { ip: '203.0.113.9', ipv4: '203.0.113.9', ipv6: '2001:db8::1' },
+    });
   });
 
-  it('accepts an IPv6 egress address', async () => {
+  it('reports an IPv6-only egress without inventing an IPv4', async () => {
     const result = await call('/trading/egress-ip', {
-      fetch: async () => ({ ok: true, text: async () => '2001:db8::1' }) as never,
+      fetch: familyFetch({ ipv6: '2001:db8::1' }),
     });
-    expect(result).toMatchObject({ status: 200, body: { ip: '2001:db8::1' } });
+    expect(result).toMatchObject({ status: 200, body: { ip: '2001:db8::1', ipv6: '2001:db8::1' } });
+    expect(result.body.ipv4).toBeUndefined();
   });
 
-  it('falls back to the text source and reports failures', async () => {
-    let calls = 0;
+  it('discards a wrong-family answer from the dual-stack fallback endpoint', async () => {
+    // api64.ipify.org 在只有 IPv4 时会回 IPv4；不能把它当成 IPv6 的出口。
+    const result = await call('/trading/egress-ip', {
+      fetch: familyFetch({ ipv4: '203.0.113.9', ipv6AnswersWith: '203.0.113.9' }),
+    });
+    expect(result).toMatchObject({ status: 200, body: { ip: '203.0.113.9', ipv4: '203.0.113.9' } });
+    expect(result.body.ipv6).toBeUndefined();
+  });
+
+  it('falls back to the dual-stack endpoint and reports failures', async () => {
     const fallback = await call('/trading/egress-ip', {
-      fetch: async () => {
-        calls += 1;
-        if (calls === 1) throw new Error('first down');
-        return { ok: true, text: async () => '198.51.100.4' } as never;
-      },
+      fetch: familyFetch({ fallback: '198.51.100.4' }),
     });
-    expect(fallback).toMatchObject({ status: 200, body: { ip: '198.51.100.4' } });
+    expect(fallback).toMatchObject({ status: 200, body: { ip: '198.51.100.4', ipv4: '198.51.100.4' } });
     const failed = await call('/trading/egress-ip', { fetch: async () => { throw new Error('offline'); } });
     expect(failed).toMatchObject({ status: 502, body: { code: 'egress-ip-unavailable' } });
   });
@@ -138,7 +172,7 @@ describe('egress IP', () => {
     const direct = await call('/trading/egress-ip', {
       method: 'POST',
       body: { proxy: { mode: 'none' } },
-      fetch: async () => ({ ok: true, text: async () => '198.51.100.7' }) as never,
+      fetch: familyFetch({ ipv4: '198.51.100.7' }),
     });
     expect(direct).toMatchObject({ status: 200, body: { ip: '198.51.100.7' } });
   });

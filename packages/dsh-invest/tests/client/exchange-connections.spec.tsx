@@ -39,7 +39,7 @@ function fakeApi() {
     },
     async egressIp(query?: EgressIpQuery) {
       calls.push(query);
-      return { ip: '203.0.113.9' };
+      return { ip: '203.0.113.9', ipv4: '203.0.113.9', ipv6: '2401:db8::9' };
     },
   } as unknown as TradingApi;
   return { api, calls };
@@ -76,7 +76,8 @@ describe('ExchangeConnections 出口 IP', () => {
     const { api, calls } = fakeApi();
     mounted = mount(<ExchangeConnections t={t} api={api} sources={[]} onCardsChanged={() => {}} />);
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
-    expect(mounted.text()).toContain('203.0.113.9');
+    expect(mounted.query('[data-testid="egress-ip-ipv4"]')?.textContent).toBe('203.0.113.9');
+    expect(mounted.query('[data-testid="egress-ip-ipv6"]')?.textContent).toBe('2401:db8::9');
     // 默认「跟随全局代理」。
     expect(calls).toEqual([{ mode: 'global' }]);
 

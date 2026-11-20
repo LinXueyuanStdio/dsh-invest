@@ -25,10 +25,16 @@ describe('trading api', () => {
   });
 
   it('probes the egress IP on the path the form selected', async () => {
-    const global = apiWith({ ip: '203.0.113.7', source: 'ifconfig.me', at: 1 });
-    await expect(global.api.egressIp?.()).resolves.toEqual({ ip: '203.0.113.7', source: 'ifconfig.me', at: 1 });
+    const global = apiWith({ ip: '203.0.113.7', ipv4: '203.0.113.7', ipv6: '2001:db8::1', source: 'ipify', at: 1 });
+    await expect(global.api.egressIp?.()).resolves.toEqual({
+      ip: '203.0.113.7', ipv4: '203.0.113.7', ipv6: '2001:db8::1', source: 'ipify', at: 1,
+    });
     expect(global.calls[0]?.url).toBe('/dsh-invest/trading/egress-ip');
     expect(global.calls[0]?.init?.method).toBeUndefined();
+
+    // 空字符串不是地址:不能画出一行空气。
+    const empty = apiWith({ ip: '203.0.113.7', ipv4: '', ipv6: '  ' });
+    await expect(empty.api.egressIp?.()).resolves.toEqual({ ip: '203.0.113.7' });
 
     const direct = apiWith({ ip: '198.51.100.4' });
     await expect(direct.api.egressIp?.({ mode: 'none' })).resolves.toEqual({ ip: '198.51.100.4' });

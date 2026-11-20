@@ -984,11 +984,11 @@ export const DICT_ZH = {
   'trading.connect.createKey': '在 {provider} 创建密钥 ↗',
   'trading.connect.scope': '仅交易权限 · 建议配置 IP 白名单',
   'trading.connect.ipTitle': '当前出口 IP',
-  'trading.connect.ipHint': '申请 API Key 时把它填进交易所的 IP 白名单。',
+  'trading.connect.ipHint': '申请 API Key 时把交易所能看到的地址填进白名单；只收 IPv4 的交易所填 IPv4。',
   'trading.connect.ipLoading': '正在探测当前出口 IP…',
   'trading.connect.ipUnavailable': '无法探测当前出口 IP，检查网络或代理后重试。',
   'trading.connect.ipPending': '填好专用代理地址后自动探测出口 IP。',
-  'trading.connect.copyIp': '复制 IP',
+  'trading.connect.copyAddress': '复制 {family}',
   'trading.connect.copyFailed': '复制失败，请手动选中复制',
 
   'trading.account.showSecret': '显示密钥',

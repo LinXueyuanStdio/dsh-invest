@@ -1078,11 +1078,11 @@ export const DICT_EN = {
   'trading.connect.createKey': 'Create a {provider} key ↗',
   'trading.connect.scope': 'Trading-only key · use an IP allowlist',
   'trading.connect.ipTitle': 'Current egress IP',
-  'trading.connect.ipHint': 'Add it to the exchange IP allowlist when creating the API key.',
+  'trading.connect.ipHint': 'Add the address the exchange sees to its allowlist; use IPv4 when the exchange only accepts IPv4.',
   'trading.connect.ipLoading': 'Detecting the current egress IP…',
   'trading.connect.ipUnavailable': 'Could not detect the current egress IP. Check the network or proxy and retry.',
   'trading.connect.ipPending': 'Enter the custom proxy address to detect its egress IP.',
-  'trading.connect.copyIp': 'Copy IP',
+  'trading.connect.copyAddress': 'Copy {family}',
   'trading.connect.copyFailed': 'Copy failed — select and copy manually',
 
   'trading.account.showSecret': 'Show secret',

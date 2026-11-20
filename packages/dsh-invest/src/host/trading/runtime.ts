@@ -57,7 +57,7 @@ import {
 } from '../../shared/trading/index.ts';
 import type { BacktestBar, BacktestRunResult } from '../../shared/backtest/engines.ts';
 import type { EgressFetch, EgressResponse } from '../feed/egress.ts';
-import { probeEgressIp } from './egress.ts';
+import { probeEgressIp, type EgressProbe } from './egress.ts';
 import { createAdmissionGate, type WakeupSink } from './admission.ts';
 import { createApprovalQueue, type ApprovalQueue, type StoredApproval } from './approval-queue.ts';
 import { createCollectionStore, type CollectionStore } from './collection-store.ts';
@@ -215,8 +215,8 @@ export interface TradingRuntime {
   setKillSwitch(runId: string, latched: boolean): Promise<void>;
   updateAccount(accountId: string, patch: Partial<TradingAccount>, credentials?: CredentialValues): Promise<{ value: TradingAccount; revision: number }>;
   removeAccount(accountId: string): Promise<{ revision: number }>;
-  /** 当前出口 IP;走与交易请求相同的代理设置。 */
-  egressIp(): Promise<{ ip: string; source: string } | undefined>;
+  /** 当前出口 IP(IPv4 / IPv6 各一次);走与交易请求相同的代理设置。 */
+  egressIp(): Promise<EgressProbe | undefined>;
   /** 删除一个还没有 Run 的策略;rollback 用,也防止把 Run 变成孤儿。 */
   removeStrategy(strategyId: string, baseRevision: number): Promise<{ revision: number }>;
   testAccount(accountId: string): Promise<{ ok: true; state: AccountState } | { ok: false; code: string; message: string }>;

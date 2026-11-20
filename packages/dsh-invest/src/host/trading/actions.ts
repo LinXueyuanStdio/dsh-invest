@@ -569,7 +569,13 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       // 探测地址写死在 egress.ts 里：这个能力不能被参数化成「替我访问任意 URL」。
       const found = await probeEgressIp(options.fetchImpl ?? fetch);
       if (found === undefined) throw new Error('egress-ip-unavailable: 无法探测当前出口 IP');
-      return { ip: found.ip, source: found.source, at: Date.now() };
+      return {
+        ip: found.ip,
+        ...(found.ipv4 === undefined ? {} : { ipv4: found.ipv4 }),
+        ...(found.ipv6 === undefined ? {} : { ipv6: found.ipv6 }),
+        source: found.source,
+        at: Date.now(),
+      };
     },
   });
   add({

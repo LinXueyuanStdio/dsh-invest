@@ -56,9 +56,12 @@ export interface ExchangeList {
   readonly exchanges: readonly ExchangeDescriptor[];
 }
 
-/** 宿主当前出口 IP 的探测结果。 */
+/** 宿主当前出口 IP 的探测结果。IPv4 与 IPv6 分开给：交易所的白名单按族填。 */
 export interface EgressIp {
+  /** 主地址：优先 IPv4；只有 IPv6 出口时就是它。 */
   readonly ip: string;
+  readonly ipv4?: string;
+  readonly ipv6?: string;
   readonly source?: string;
   readonly at?: number;
 }
@@ -616,13 +619,21 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
        * 专用代理地址可能带凭据，所以走 body 而不是 query string。
        */
       const body = query === undefined || query.mode === 'global'
-        ? await request('/egress-ip')
+        ? await request('/egress-ip', {}, 20_000)
         : await post('/egress-ip', { proxy: query.mode === 'custom' ? { mode: query.mode, url: query.url ?? '' } : { mode: query.mode } }, 20_000);
       const ip = typeof body['ip'] === 'string' ? body['ip'].trim() : '';
       // 空 IP 不能当成成功:白名单填进去的是交易所永远不放行的地址。
       if (ip === '') throw new Error('出口 IP 响应不完整。');
+      const addressOf = (value: unknown): string | undefined => {
+        const text = typeof value === 'string' ? value.trim() : '';
+        return text === '' ? undefined : text;
+      };
+      const ipv4 = addressOf(body['ipv4']);
+      const ipv6 = addressOf(body['ipv6']);
       return {
         ip,
+        ...(ipv4 === undefined ? {} : { ipv4 }),
+        ...(ipv6 === undefined ? {} : { ipv6 }),
         ...(typeof body['source'] === 'string' ? { source: body['source'] } : {}),
         ...(typeof body['at'] === 'number' ? { at: body['at'] } : {}),
       };
