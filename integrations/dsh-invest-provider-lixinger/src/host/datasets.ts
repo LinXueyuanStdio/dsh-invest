@@ -1,6 +1,6 @@
 /**
- * 理杏仁的 dataset 面：指数跟踪基金、指数估值、指数成分、个股估值与年报财务、
- * 基金资料与净值。
+ * 理杏仁的 dataset 面：指数估值/成分/K 线/跟踪基金、个股估值/财务/资料/分红、
+ * 基金资料/净值/分红。
  *
  * 它们都**不是 venue**：没有 symbol / timeframe 轴，只是「某一刻的一张表」，
  * 正好是 `DatasetProvider` 的形状（`(id, params) → JSON`）。
@@ -18,11 +18,15 @@
 
 import type { DatasetProvider } from 'dsh-invest';
 import { resolveToken, type CredentialSeamLike } from './auth.ts';
+import { companyDividendDataset } from './company-dividend.ts';
 import { companyFinancialsDataset } from './company-financials.ts';
 import { companyFundamentalDataset } from './company-fundamental.ts';
+import { companyProfileDataset } from './company-profile.ts';
 import { missingTokenError } from './errors.ts';
+import { indexCandlestickDataset } from './index-candlestick.ts';
 import { indexConstituentsDataset } from './index-constituents.ts';
 import { indexFundamentalDataset } from './index-fundamental.ts';
+import { fundDividendDataset } from './fund-dividend.ts';
 import { fundNetValueDataset } from './fund-net-value.ts';
 import { fundProfileDataset } from './fund-profile.ts';
 import { trackingFundDataset } from './tracking-fund.ts';
@@ -62,7 +66,11 @@ export function lixingerDatasetProviders(options: DatasetOptions = {}): DatasetP
     indexConstituentsDataset(token),
     companyFundamentalDataset(token, now),
     companyFinancialsDataset(token, now),
+    companyProfileDataset(token),
+    companyDividendDataset(token, now),
+    indexCandlestickDataset(token, now),
     fundProfileDataset(token),
     fundNetValueDataset(token, now),
+    fundDividendDataset(token, now),
   ];
 }

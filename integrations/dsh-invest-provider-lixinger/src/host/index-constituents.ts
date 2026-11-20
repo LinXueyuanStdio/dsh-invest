@@ -9,7 +9,7 @@
  */
 
 import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
-import { INDEX_CONSTITUENTS_PATH, PLUGIN_NAME } from '../shared/descriptor.ts';
+import { AREA_PATHS, PLUGIN_NAME } from '../shared/descriptor.ts';
 import {
   INDEX_CONSTITUENTS_DATASET,
   type ConstituentRow,
@@ -18,9 +18,7 @@ import {
 import { LixingerError, classifyLixingerError } from './errors.ts';
 import { callLixinger } from './http.ts';
 import { isRecord, textOf } from './parse.ts';
-
-/** 指数是 6 位数字。 */
-const INDEX_CODE = /^\d{6}$/;
+import { areaOf, indexHintOf, indexTickerOf } from './ticker.ts';
 
 /**
  * 上游的名称是多语言对象（`{ cmn_hans_cn, en }`），旧响应里也可能直接是字符串。
@@ -60,18 +58,22 @@ export function indexConstituentsDataset(token: () => Promise<string>): DatasetP
       zh: '理杏仁指数样本名单（无权重；需 Token）',
       en: 'Lixinger index constituents, names only, no weights (token required)',
     },
-    params: { index: { type: 'string', description: '6 位指数代码，如 000300' } },
+    params: {
+      index: { type: 'string', description: '指数代码：A 股 6 位 / 港股大写 / 美股可带前导点' },
+      market: { type: 'string', description: '市场：cn（默认）/ hk / us' },
+    },
     minIntervalMs: 3_600_000,
     cacheTtlMs: 21_600_000,
     classifyError: classifyLixingerError,
     async read(ctx: DatasetReadContext): Promise<IndexConstituentsPayload> {
-      const raw = ctx.params['index'];
-      const index = typeof raw === 'string' ? raw.trim() : '';
-      if (!INDEX_CODE.test(index)) {
-        throw new LixingerError('bad-args', 'index 必须是 6 位指数代码（如 000300）。');
+      const area = areaOf(ctx.params['market']);
+      if (area === undefined) {
+        throw new LixingerError('bad-args', 'market 只能是 cn / hk / us。');
       }
+      const index = indexTickerOf(area, ctx.params['index']);
+      if (index === undefined) throw new LixingerError('bad-args', indexHintOf(area));
       const data = await callLixinger(ctx, {
-        path: INDEX_CONSTITUENTS_PATH,
+        path: AREA_PATHS[area].indexConstituents,
         body: { stockCodes: [index], date: 'latest' },
         token: await token(),
         what: '理杏仁指数成分',
@@ -81,7 +83,7 @@ export function indexConstituentsDataset(token: () => Promise<string>): DatasetP
       }
       const first = data[0];
       // 没有这个指数（上游对不认识的代码也回 `data: []`）：空表，让上层回退下一个源。
-      if (first === undefined) return { index, rows: [] };
+      if (first === undefined) return { market: area, index, rows: [] };
       if (!isRecord(first)) {
         throw new LixingerError('upstream-error', '理杏仁指数成分返回了非对象行。');
       }
@@ -96,7 +98,7 @@ export function indexConstituentsDataset(token: () => Promise<string>): DatasetP
       const rows = list
         .map(rowOf)
         .filter((row): row is ConstituentRow => row !== undefined);
-      return { index, rows };
+      return { market: area, index, rows };
     },
   };
 }
