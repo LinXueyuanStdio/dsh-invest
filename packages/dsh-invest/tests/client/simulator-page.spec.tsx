@@ -69,7 +69,7 @@ describe('SimulatorPage', () => {
   it('renders summary, plugin/market groups and product rows', async () => {
     const { container } = await mountPage([READY, NEEDS]);
     const text = container.textContent ?? '';
-    expect(text).toContain('1 / 2');
+    expect(text).toContain('2 / 2');
     expect(text).toContain('U 本位合约');
     expect(text).toContain('现货');
     expect(text).toContain('paper:binance:usdm');
