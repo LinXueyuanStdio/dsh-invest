@@ -18,7 +18,7 @@ import type {
   StreamFrame,
   StreamSpec,
 } from 'dsh-invest';
-import { marketOfSeries, stripPerpPrefix } from '../shared/market.ts';
+import { marketOfSeries, upstreamSymbolOf } from '../shared/market.ts';
 import type { BinanceStream } from './stream.ts';
 
 /** 契约层周期 → Vela 写法；没有映射时返回 undefined。 */
@@ -245,6 +245,6 @@ export function connectBinanceMarkets(
     if (stream === undefined) {
       throw new Error(`binance: 市场 ${market} 没有推送上游`);
     }
-    return connectBinanceStream(stream, velaOf, stripPerpPrefix, options)(init);
+    return connectBinanceStream(stream, velaOf, upstreamSymbolOf, options)(init);
   };
 }

@@ -7,6 +7,7 @@
  */
 
 import type { FeedBar } from 'dsh-invest';
+import { upstreamSymbolOf } from '../shared/market.ts';
 
 /** Binance 自己的频道描述（本包的建连素材）。 */
 export interface BinanceStream {
@@ -78,9 +79,9 @@ function tickerOf(ticker: string): string {
     .toUpperCase();
 }
 
-/** COIN-M 的频道名：去 venue 段、保留 `_`、小写（`btcusd_perp`）。 */
-function coinmTickerOf(ticker: string): string {
-  return ticker.replace(/^[^:]*:/, '').trim().toLowerCase();
+/** 频道名里的 symbol：上游写法的小写（现货 `btcusdt`、币本位 `btcusd_perp`）。 */
+function channelTickerOf(ticker: string): string {
+  return upstreamSymbolOf(ticker).toLowerCase();
 }
 
 /**
@@ -120,7 +121,7 @@ export function binanceStream(
   id: string,
   origin: string,
   path = '/ws',
-  channelTicker: (ticker: string) => string = (ticker) => tickerOf(ticker).toLowerCase(),
+  channelTicker: (ticker: string) => string = channelTickerOf,
   volumeField: 'v' | 'q' = 'v',
 ): BinanceStream {
   /** 一条 kline 频道的名字(不含 URL);周期不支持时 undefined。 */
@@ -192,7 +193,7 @@ export function binanceStreams(): {
      * COIN-M 的 kline 帧里 `v` 是**张数**、`q` 才是币量（与 REST 的第 6/8 列同义）。
      * 用 `v` 会让最新一根的 volume 比历史大三个数量级，而界面只表现为「成交量跳变」。
      */
-    coinm: binanceStream('binance-coinm', 'wss://dstream.binance.com', '/ws', coinmTickerOf, 'q'),
+    coinm: binanceStream('binance-coinm', 'wss://dstream.binance.com', '/ws', channelTickerOf, 'q'),
     testnet: binanceStream('binance-testnet', 'wss://stream.testnet.binance.vision'),
   };
 }

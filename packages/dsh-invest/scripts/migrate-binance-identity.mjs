@@ -16,22 +16,83 @@
 import { access, readdir, readFile, rename, copyFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-/** 旧字符串 → 新字符串；只认完整的 instrument 片段。 */
+/** 报价资产；长的在前（`FDUSD` 先于 `USD`）。 */
+const QUOTES = [
+  'FDUSD', 'USDT', 'USDC', 'TUSD', 'BUSD', 'DAI',
+  'BTC', 'ETH', 'BNB',
+  'EUR', 'TRY', 'BRL', 'ARS', 'ZAR', 'GBP', 'AUD', 'JPY', 'RUB', 'UAH', 'NGN',
+  'PLN', 'RON', 'MXN', 'CZK', 'IDRT', 'BIDR', 'USD',
+].sort((left, right) => right.length - left.length);
+
+const DAPI = /^[A-Z0-9]+_(?:PERP|\d{6})$/;
+
+/** 连写 ticker → `{ base, quote }`；拆不出时 undefined。 */
+function pairOf(symbol) {
+  const quote = QUOTES.find((one) => symbol.length > one.length && symbol.endsWith(one));
+  if (quote === undefined) return undefined;
+  return { base: symbol.slice(0, symbol.length - quote.length), quote };
+}
+
+/** 上游写法 → 规范标的（`BTCUSDT` → `BTC/USDT`、`BTCUSD_PERP` → `BTC/USD:BTC`）。 */
+function canonicalOf(market, raw) {
+  const symbol = String(raw).trim().toUpperCase();
+  if (market === 'inverse-btc') {
+    if (DAPI.test(symbol)) {
+      const match = /^(.*)USD(?:_(PERP|\d{6}))?$/.exec(symbol);
+      if (match === null) return symbol;
+      const expiry = match[2];
+      return `${match[1]}/USD:${match[1]}${expiry === undefined || expiry === 'PERP' ? '' : `-${expiry}`}`;
+    }
+    return symbol.includes('/') ? symbol : symbol;
+  }
+  if (symbol.includes('/')) {
+    const [pair = '', settle = ''] = symbol.split(':');
+    if (market === 'spot') return pair;
+    return `${pair}:${settle === '' ? (pair.split('/')[1] ?? '') : settle}`;
+  }
+  const pair = pairOf(symbol);
+  if (pair === undefined) return symbol;
+  return market === 'spot'
+    ? `${pair.base}/${pair.quote}`
+    : `${pair.base}/${pair.quote}:${pair.quote}`;
+}
+
+/**
+ * 旧字符串 → 新字符串；只认完整的 instrument 片段。
+ *
+ * 目标形状是「市场键 + 规范标的」：`BINANCE:spot:BTC/USDT`、
+ * `BINANCE:linear-usdt:BTC/USDT:USDT`、`BINANCE:inverse-btc:BTC/USD:BTC`。
+ * 已经是新形状的输入原样返回（幂等）。
+ * @param value - 可能带 instrument 的字符串。
+ * @returns 迁移后的字符串；不是 instrument 时原样返回。
+ */
 export function migrateInstrument(value) {
   if (typeof value !== 'string') return value;
   const text = value.trim();
-  let match = /^([A-Za-z0-9_-]+):(.+)$/.exec(text);
+  const match = /^([A-Za-z0-9_.-]+):(.+)$/.exec(text);
   if (match === null) return value;
   const venue = match[1].toUpperCase();
   let rest = match[2];
+  let market;
   if (venue === 'BINANCEFUTURES') {
-    return `BINANCE:linear-usdt:${rest.replace(/\.P$/i, '')}`;
+    market = 'linear-usdt';
+  } else if (venue === 'BINANCECOINM') {
+    market = 'inverse-btc';
+  } else if (venue === 'BINANCE') {
+    if (/\.P$/i.test(rest)) {
+      return `BINANCE:linear-usdt:${canonicalOf('linear-usdt', rest.slice(0, -2))}`;
+    }
+    const keyed = /^(spot|linear-usdt|inverse-btc):(.+)$/i.exec(rest);
+    if (keyed !== null) {
+      market = keyed[1].toLowerCase();
+      rest = keyed[2];
+    } else {
+      market = DAPI.test(rest.toUpperCase()) ? 'inverse-btc' : 'spot';
+    }
+  } else {
+    return value;
   }
-  if (venue === 'BINANCECOINM') return `BINANCE:${rest}`;
-  if (venue === 'BINANCE' && /\.P$/i.test(rest)) {
-    return `BINANCE:linear-usdt:${rest.slice(0, -2)}`;
-  }
-  return value;
+  return `BINANCE:${market}:${canonicalOf(market, rest)}`;
 }
 
 /** 递归改写对象里所有看起来像 instrument 的字符串（只动值，不动键）。 */

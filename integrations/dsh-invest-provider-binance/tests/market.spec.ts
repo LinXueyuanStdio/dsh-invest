@@ -20,9 +20,10 @@ describe('tradingInstrumentOf', () => {
     expect(tradingInstrumentOf('btcusdt')).toBe('BTC/USDT');
   });
 
-  it('USDⓈ-M：摘掉市场键前缀，形状与现货相同', () => {
-    expect(tradingInstrumentOf('linear-usdt:BTCUSDT')).toBe('BTC/USDT');
-    expect(tradingInstrumentOf('LINEAR-USDT:ETHUSDT')).toBe('ETH/USDT');
+  it('USDⓈ-M：摘掉市场键，形状带结算段（`BASE/QUOTE:QUOTE`）', () => {
+    expect(tradingInstrumentOf('linear-usdt:BTCUSDT')).toBe('BTC/USDT:USDT');
+    expect(tradingInstrumentOf('LINEAR-USDT:ETHUSDT')).toBe('ETH/USDT:USDT');
+    expect(tradingInstrumentOf('linear-usdt:BTC/USDT:USDT')).toBe('BTC/USDT:USDT');
   });
 
   it('反向永续：ccxt 形式 BASE/USD:SETTLE', () => {

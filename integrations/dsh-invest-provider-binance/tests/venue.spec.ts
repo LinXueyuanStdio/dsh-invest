@@ -101,7 +101,7 @@ describe('Binance venue 标的枚举', () => {
         { symbol: 'BTCUSDT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
         { symbol: 'OLDUSDT', status: 'BREAK', baseAsset: 'OLD', quoteAsset: 'USDT' },
       ],
-    })).toEqual([{ ticker: 'BTCUSDT', description: 'BTC / USDT', type: 'crypto' }]);
+    })).toEqual([{ ticker: 'spot:BTC/USDT', description: 'BTC / USDT', type: 'crypto' }]);
   });
 
   it('永续:走 fapi,只留 PERPETUAL/TRADING,type=futures', () => {
@@ -114,8 +114,8 @@ describe('Binance venue 标的枚举', () => {
         { symbol: 'AAPLUSDT', contractType: 'TRADIFI_PERPETUAL', status: 'TRADING', baseAsset: 'AAPL', quoteAsset: 'USDT' },
       ],
     })).toEqual([
-      { ticker: 'BTCUSDT', description: 'BTC / USDT Perpetual', type: 'crypto' },
-      { ticker: 'AAPLUSDT', description: 'AAPL / USDT Perpetual', type: 'crypto' },
+      { ticker: 'linear-usdt:BTC/USDT:USDT', description: 'BTC / USDT Perpetual', type: 'crypto' },
+      { ticker: 'linear-usdt:AAPL/USDT:USDT', description: 'AAPL / USDT Perpetual', type: 'crypto' },
     ]);
   });
 
@@ -145,7 +145,7 @@ describe('Binance venue 标的枚举', () => {
         filters: [{ filterType: 'PRICE_FILTER', tickSize: 'not-a-number' }],
       }],
     });
-    expect(parsed).toEqual([{ ticker: 'ETHUSDT', description: 'ETH / USDT', type: 'crypto' }]);
+    expect(parsed).toEqual([{ ticker: 'spot:ETH/USDT', description: 'ETH / USDT', type: 'crypto' }]);
   });
 
   it('形状不对/缺字段 → 整份列表作废', () => {
@@ -157,13 +157,14 @@ describe('Binance venue 标的枚举', () => {
 describe('24 小时快照', () => {
   it('现货与永续各用自己的端点,解析同一份形状', () => {
     const row = { symbol: 'BTCUSDT', lastPrice: '100.5', priceChangePercent: '1.25', quoteVolume: '9999' };
-    for (const [venue, url] of [
-      [binanceVenue('https://data-api.binance.vision'), 'https://data-api.binance.vision/api/v3/ticker/24hr'],
-      [binanceFuturesVenue('https://fapi.binance.com'), 'https://fapi.binance.com/fapi/v1/ticker/24hr'],
+    for (const [venue, url, ticker] of [
+      [binanceVenue('https://data-api.binance.vision'), 'https://data-api.binance.vision/api/v3/ticker/24hr', 'BTC/USDT'],
+      [binanceFuturesVenue('https://fapi.binance.com'), 'https://fapi.binance.com/fapi/v1/ticker/24hr', 'BTC/USDT:USDT'],
     ] as const) {
       expect(venue.tickers?.request().url).toBe(url);
+      // 快照行是**规范标的**（不带市场键）：Router 会先剥 instrument 的市场键再比对。
       expect(venue.tickers?.parse([row])).toEqual([
-        { ticker: 'BTCUSDT', price: 100.5, changePct: 1.25, quoteVolume: 9999 },
+        { ticker, price: 100.5, changePct: 1.25, quoteVolume: 9999 },
       ]);
     }
   });
@@ -177,7 +178,7 @@ describe('24 小时快照', () => {
       { symbol: 'ETHUSDT', lastPrice: 'not-a-number' },
       null,
       'x',
-    ])).toEqual([{ ticker: 'BTCUSDT', price: 1 }]);
+    ])).toEqual([{ ticker: 'BTC/USDT', price: 1 }]);
   });
 
   it('测试网的快照打测试网端点,不会串到线上', () => {

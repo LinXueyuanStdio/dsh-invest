@@ -34,7 +34,7 @@ import type {
   ProfileSection,
 } from 'dsh-invest';
 import { COINM_BASE, FUTURES_BASE, SPOT_DATA_BASE, SPOT_TESTNET_BASE } from '../shared/descriptor.ts';
-import { binanceCoinmInstrument, isInverseTicker, isPerpTicker, stripPerpPrefix } from '../shared/market.ts';
+import { binanceCoinmInstrument, INVERSE_MARKET, marketOfTicker, upstreamSymbolOf } from '../shared/market.ts';
 
 /** 注册表 id（`<plugin>:<local>`）。 */
 export const BINANCE_DETAIL_ID = 'binance:market';
@@ -95,21 +95,40 @@ function endpointsOf(
   venue: string,
   rawTicker: string,
 ): { endpoints: Endpoints; symbol: string; market: 'spot' | 'coinm' } | undefined {
+  if (venue !== 'binance' && venue !== 'binance-testnet') return undefined;
   const ticker = rawTicker.trim();
-  // COIN-M 先判：`BTCUSD_PERP` 不是现货交易对（`binanceSymbolOf` 会把它判成非法），
-  // 而它的 `_PERP` 后缀已经自证市场。
-  if (isInverseTicker(ticker) && venue === 'binance') {
-    return { endpoints: COINM_ENDPOINTS, symbol: ticker.toUpperCase(), market: 'coinm' };
+  if (ticker === '') return undefined;
+  const market = marketOfTicker(ticker);
+  const symbol = upstreamSymbolOf(ticker);
+  if (symbol === '') return undefined;
+  if (market === INVERSE_MARKET) {
+    if (venue !== 'binance') return undefined;
+    if (!COINM_SYMBOL_SHAPE.test(symbol)) return undefined;
+    return { endpoints: COINM_ENDPOINTS, symbol, market: 'coinm' };
   }
-  const perp = isPerpTicker(ticker);
-  // USDⓈ-M 前缀只属于线上 `binance`；测试网没有永续行情，别把前缀当成现货符号。
-  if (perp && venue !== 'binance') return undefined;
-  const symbol = binanceSymbolOf(perp ? stripPerpPrefix(ticker) : ticker);
-  if (symbol === undefined) return undefined;
-  if (perp) return { endpoints: FUTURES_ENDPOINTS, symbol, market: 'spot' };
-  const endpoints = ENDPOINTS.get(venue);
+  if (!SPOT_SYMBOL_SHAPE.test(symbol) || !hasQuoteSuffix(symbol)) return undefined;
+  const linear = isLinearShape(ticker);
+  // 测试网只有现货；线性永续的前缀/结算段不能落到测试网端点。
+  if (linear && venue !== 'binance') return undefined;
+  const endpoints = linear ? FUTURES_ENDPOINTS : ENDPOINTS.get(venue);
   return endpoints === undefined ? undefined : { endpoints, symbol, market: 'spot' };
 }
+
+/** USDⓈ-M 的写法：旧市场键前缀，或规范标的的 `:SETTLE` 段（`BTC/USDT:USDT`）。 */
+function isLinearShape(ticker: string): boolean {
+  return /^linear-usdt:/i.test(ticker) || /^[^/:]+\/[^/:]+:[^/:]+$/u.test(ticker);
+}
+
+/** 必须以一个已知报价资产结尾：`AAPL`、`600519` 不是交易对。 */
+function hasQuoteSuffix(symbol: string): boolean {
+  return QUOTES_BY_LENGTH.some((quote) => symbol.length > quote.length && symbol.endsWith(quote));
+}
+
+/** 上游交易对形状（`BTCUSDT` / `1000SHIBUSDT`）。 */
+const SPOT_SYMBOL_SHAPE = /^[A-Z0-9]{4,24}$/;
+
+/** DAPI 合约形状（`BTCUSD_PERP` / `BTCUSD_250328`）。 */
+const COINM_SYMBOL_SHAPE = /^[A-Z0-9]+_(?:PERP|\d{6})$/;
 
 /**
  * Binance 的报价资产。

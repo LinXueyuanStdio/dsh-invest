@@ -18,6 +18,7 @@
 
 import { access, copyFile, mkdir, readFile, readdir, rename, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { marketOfKey } from '../../shared/invest/identity.ts';
 import type {
   ChartDocument,
   ChartOrigin,
@@ -72,10 +73,22 @@ export interface ChartsStore {
   setActive(input: { active: string | null; open?: readonly string[] }): Promise<ChartIndex>;
 }
 
-/** 标的的展示名：`BINANCE:BTCUSDT` → `BTCUSDT`（没有冒号就原样）。 */
+/**
+ * 标的的展示名：去掉 venue 段与市场键。
+ *
+ * `BINANCE:spot:BTC/USDT` → `BTC/USDT`。市场键是核心自己的语法（`marketOfKey`），
+ * 认得出才剥；`BTC/USD:BTC` 的冒号前是交易对，不能当市场键。
+ * @param symbol - 图表文档里的标的。
+ * @returns 标签条上的默认名。
+ */
 function defaultNameOf(symbol: string): string {
   const at = symbol.indexOf(':');
-  return at < 0 ? symbol : symbol.slice(at + 1);
+  const rest = at < 0 ? symbol : symbol.slice(at + 1);
+  const keyColon = rest.indexOf(':');
+  if (keyColon > 0 && marketOfKey(rest.slice(0, keyColon).toLowerCase()) !== undefined) {
+    return rest.slice(keyColon + 1);
+  }
+  return rest;
 }
 
 /** 一条摘要,外加「这个名字是用户起的吗」—— 去重时谁先占位靠它。 */

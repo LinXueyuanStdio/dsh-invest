@@ -249,7 +249,7 @@ describe('自选联动', () => {
     active = 'bad';
     for (const listener of [...listeners]) listener();
     await settle();
-    expect(lastController().getState().symbol).toBe('BINANCE:BTCUSDT');
+    expect(lastController().getState().symbol).toBe('BINANCE:spot:BTC/USDT');
     view.unmount();
   });
 });
@@ -1284,7 +1284,7 @@ describe('插件 venue', () => {
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
-    expect(controller().getState().symbol).toBe('BINANCE:BTCUSDT');
+    expect(controller().getState().symbol).toBe('BINANCE:spot:BTC/USDT');
     view.unmount();
   });
 

@@ -77,9 +77,11 @@ export function credentialPrefixOf(account: TradingAccount, defaults: Credential
 export function binanceSymbol(instrumentId: string): string {
   // 只剥第一段 venue；剩下如果以市场键开头，再剥市场键（前缀里的 `-` 不能被当成
   // 符号分隔符删掉，否则 `linear-usdt:BTCUSDT` 会变成 `linearusdtBTCUSDT`）。
-  let text = instrumentId.trim().replace(/^[A-Za-z0-9_-]+:/, '');
+  let text = instrumentId.trim().replace(/^[A-Za-z0-9_.-]+:/, '');
   if (text.toUpperCase().startsWith(LINEAR_PREFIX.toUpperCase())) text = text.slice(LINEAR_PREFIX.length);
-  return text.replace(/[/_-]/g, '').toUpperCase();
+  // 规范标的的 `:SETTLE` 段不属上游 symbol（`BTC/USDT:USDT` → `BTCUSDT`）。
+  text = text.split(':')[0] ?? '';
+  return text.replace(/[/-]/g, '').toUpperCase();
 }
 
 /** 数字转成 Binance 接受的字符串,避免科学计数法。 */

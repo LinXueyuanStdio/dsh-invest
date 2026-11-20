@@ -54,7 +54,7 @@ import { shouldPollNow } from '../panel-visibility.ts';
 import { withSessionHeader } from '../session.ts';
 import { sharedMarketStream, type MarketStream } from './market-stream.ts';
 import { clientChartProviderOf } from './provider-registry.ts';
-import { venueMarketOf } from './venue-market.ts';
+import { marketIdentityOfTicker, venueMarketOf } from './venue-market.ts';
 
 /** fetch 响应的最小切面。 */
 export interface FetchResponseLike {
@@ -302,7 +302,11 @@ export function baseAssetOf(symbol: Pick<SymbolDescriptor, 'ticker' | 'descripti
   if (fromDescription !== undefined && fromDescription !== '') {
     return fromDescription.replace(/\s+Perpetual$/i, '');
   }
-  return symbol.ticker.replace(/[-_/]?(USDT|USDC|USD1|USDS|BUSD|USD|EUR|PERP)$/i, '') || symbol.ticker;
+  const ticker = symbol.ticker
+    // 市场键（`inverse-btc:`）与结算段（`:BTC`）都不是基础资产的一部分。
+    .replace(/^[A-Za-z0-9_.-]+:/, '')
+    .replace(/:.*$/, '');
+  return ticker.replace(/[-_/]?(USDT|USDC|USD1|USDS|BUSD|USD|EUR|PERP)$/i, '') || symbol.ticker;
 }
 
 /** 从描述推计价资产(第二段);没有时空串。 */
@@ -697,10 +701,11 @@ export function createHostProvider(
         else startPolling();
       });
       /*
-       * family 只能从 venue 声明的市场键推导（`venue-market.ts`）：合并后的 venue
-       * 同时声明 spot 与 linear/inverse，按 `marketType` 取会把两者读成同一个市场。
+       * family 先看 ticker 自带的市场键（迁移后的 `inverse-btc:BTC/USD:BTC`），
+       * 没有时退回 venue 的默认市场。合并后的 venue 同时声明 spot 与 linear/inverse，
+       * 按 `marketType` 取会把两者读成同一个市场。
        */
-      const identity = meta === undefined ? undefined : venueMarketOf(meta);
+      const identity = marketIdentityOfTicker(ticker) ?? (meta === undefined ? undefined : venueMarketOf(meta));
       const off = live.subscribe({
         venue: venueId,
         ticker,

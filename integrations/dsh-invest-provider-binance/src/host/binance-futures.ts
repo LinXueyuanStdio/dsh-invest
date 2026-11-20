@@ -41,6 +41,7 @@ import {
   type BinanceFetch,
   type CredentialPrefixDefaults,
 } from './binance-rest.ts';
+import { baseQuoteOf } from '../shared/market.ts';
 import { executionError } from './execution-error.ts';
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
@@ -99,7 +100,8 @@ export function binanceFuturesCredentialPrefix(account: TradingAccount): string 
 export function binanceFuturesInstrument(symbol: string): string {
   for (const quote of ['USDT', 'USDC', 'BUSD']) {
     if (symbol.length > quote.length && symbol.endsWith(quote)) {
-      return `${symbol.slice(0, symbol.length - quote.length)}/${quote}`;
+      // 交易面的规范形状是 `BASE/QUOTE:QUOTE`（结算币自证），与图表 ticker 去掉市场键一致。
+      return `${symbol.slice(0, symbol.length - quote.length)}/${quote}:${quote}`;
     }
   }
   return symbol;
@@ -326,7 +328,7 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       // 杠杆：这张单自己带的（策略逐标的设置）优先，账户上的是建议值。
       await alignAccount(account, credentials, symbol, intent.leverage ?? account.leverage);
       if (intent.type === 'market') {
-        const [, quoteAsset = ''] = intent.instrumentId.split('/');
+        const quoteAsset = baseQuoteOf(intent.instrumentId)?.quote ?? '';
         if (quoteAsset === 'USDT') {
           const ticker = await tickerPrice(account, symbol);
         }
@@ -415,7 +417,9 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
         ?? (averagePrice === undefined ? undefined : averagePrice * qty)
         ?? qty * orderPrice(intent);
       const fillPrice = qty > 0 ? quote / qty : orderPrice(intent);
-      const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
+      const assets = baseQuoteOf(intent.instrumentId);
+      const baseAsset = assets?.base ?? '';
+      const quoteAsset = assets?.quote ?? '';
       const fills = Array.isArray(record['fills']) ? record['fills'] : [];
       const feeNotional = feesFromTrades(
         fills.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null),
@@ -497,7 +501,9 @@ export function createBinanceFuturesExecutor(options: BinanceFuturesExecutorOpti
       if (filledQty > 0 && venueOrderId !== undefined) {
         try {
           const trades = await rest.request(account, 'GET', '/fapi/v1/userTrades', { symbol, orderId: venueOrderId }, credentials);
-          const [baseAsset = '', quoteAsset = ''] = order.instrumentId.split('/');
+          const assets = baseQuoteOf(order.instrumentId);
+          const baseAsset = assets?.base ?? '';
+          const quoteAsset = assets?.quote ?? '';
           feeNotional = feesFromTrades(rest.arrayOf(trades), baseAsset, quoteAsset);
         } catch {
           // 手续费只是附加信息：读不到就留空，不影响成交与终态。
