@@ -23,7 +23,7 @@ import {
   venueSymbolOf,
 } from './catalog.ts';
 import { parseTencent, utcDateOfTime, type TencentAdjust, type TencentMinute, type TencentPeriod } from './parse.ts';
-import { tencentSymbolOf } from './symbol.ts';
+import { tencentIndexSymbolOf, tencentSymbolOf } from './symbol.ts';
 
 /** Vela 分钟数 → 腾讯的分钟周期。 */
 const MINUTE_PERIODS: Readonly<Record<string, TencentMinute>> = {
@@ -52,6 +52,11 @@ const DAILY_PERIODS: Readonly<Record<string, TencentPeriod>> = {
 /** 腾讯 A 股的标的判定；manifest 的符号语法与 `accepts` 共用。 */
 export function tencentAccepts(ticker: string): boolean {
   return tencentSymbolOf(ticker) !== undefined;
+}
+
+/** 腾讯指数的标的判定（A 股 / 港股 / 美股指数）。 */
+export function tencentIndexAccepts(ticker: string): boolean {
+  return tencentIndexSymbolOf(ticker) !== undefined;
 }
 
 /**
@@ -140,6 +145,7 @@ function toBar(bar: FeedBar): Bar {
 export function tencentHistoryFacet(
   dailyBaseUrl: string = DAILY_BASE_URL,
   minuteBaseUrl: string = MINUTE_BASE_URL,
+  symbolOf: (raw: string) => string | undefined = tencentSymbolOf,
 ): HistoryFacet {
   const caps: HistoryCaps = {
     timeframes: ['1m', '5m', '15m', '30m', '60m', '1d', '1w', '1M'],
@@ -152,8 +158,8 @@ export function tencentHistoryFacet(
   return {
     caps,
     async fetch(q, port) {
-      const symbol = tencentSymbolOf(q.series.symbol);
-      if (symbol === undefined) throw new Error(`${q.series.symbol} 不是 A 股代码。`);
+      const symbol = symbolOf(q.series.symbol);
+      if (symbol === undefined) throw new Error(`${q.series.symbol} 不是 ${symbolOf === tencentIndexSymbolOf ? '指数' : 'A 股'}代码。`);
       const timeframe = q.series.timeframe;
       const limit = q.limit ?? MAX_LIMIT;
       const from = q.from ?? 0;

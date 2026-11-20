@@ -8,7 +8,14 @@
  */
 
 import type { DataKind, DetailFacet, ExecutionFacet, LakeFacet, MarketKey, Timeframe, VenueManifest } from 'dsh-invest';
-import { tencentAccepts, tencentCatalogFacet, tencentHistoryFacet, tencentMarkets } from '../host/facets.ts';
+import { tencentIndexSymbolOf } from '../host/symbol.ts';
+import {
+  tencentAccepts,
+  tencentCatalogFacet,
+  tencentHistoryFacet,
+  tencentIndexAccepts,
+  tencentMarkets,
+} from '../host/facets.ts';
 import { tencentDetailProvider } from '../host/detail.ts';
 import { createTencentStockDriver, LAKE_CALENDAR } from '../host/lake.ts';
 import { A_SHARE_HOLIDAYS } from '../host/holidays.ts';
@@ -208,6 +215,7 @@ export function tencentManifests(): readonly VenueManifest[] {
     subVenue('tencent.bj', { zh: '北交所', en: 'Beijing Stock Exchange' }, ['BSE'], (ticker) => /^bj\d{6}$/i.test(ticker.trim())),
     subVenue('tencent.hk', { zh: '港股', en: 'Hong Kong stocks' }, [], (ticker) => /^hk\d{5}$/i.test(ticker.trim()), tencentHkCatalogFacet()),
     dailyVenue(),
+    indexVenue(),
   ];
 }
 
@@ -244,5 +252,35 @@ function dailyVenue(): VenueManifest {
       execution: executionOf('tencent', ['stock'], 'stock', 'CNY', A_SHARE_RULES, '1d', (mode) => `${mode}:tencent:stock:1d`),
       detail: detailOf(),
     },
+  };
+}
+
+
+/**
+ * 指数 K 线 venue：A 股 / 港股 / 美股指数共用腾讯 fqkline。
+ *
+ * 指数不是可交易标的，所以只有 `history`，没有目录/执行/详情；详情页的
+ * header 用 quoteHint，tab 用 dataset。核心按 `assetClass: 'index'` 选模板，
+ * 不会被个股模板误匹配。
+ * @returns 1 个只读 manifest。
+ */
+function indexVenue(): VenueManifest {
+  const stockMarket = tencentMarkets()[0]!;
+  return {
+    id: 'tencent.index',
+    display: { zh: '腾讯指数', en: 'Tencent index' },
+    description: {
+      zh: '指数 K 线：A 股 / 港股 / 美股指数（腾讯 fqkline）',
+      en: 'Index candles for CN / HK / US indices (Tencent fqkline)',
+    },
+    assetClass: 'index',
+    marketType: 'stock',
+    order: 12,
+    markets: [{
+      ...stockMarket,
+      display: { zh: '指数', en: 'Indices' },
+      symbols: { matches: tencentIndexAccepts },
+    }],
+    facets: { history: tencentHistoryFacet(undefined, undefined, tencentIndexSymbolOf) },
   };
 }

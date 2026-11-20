@@ -36,3 +36,20 @@ export function tencentSymbolOf(raw: string): string | undefined {
   // `1`/`2`/`5`/`7` 开头的 6 位数字不是 A 股代码。
   return undefined;
 }
+
+
+/** 指数代码：A 股 `sh000001` / 港股 `hkHSI` / 美股 `usINX`。 */
+const INDEX_SYMBOL = /^(?:(?:sh|sz)\d{6}|hk[A-Z]{2,10}|us[A-Z][A-Z.]{0,9})$/i;
+
+/**
+ * 指数代码归一化：与个股不同，港股/美股指数必须保留腾讯的大小写写法
+ * (`hkHSI` / `usINX`)，不能像股票那样小写。
+ * @param raw - `sh000001` / `hkHSI` / `us.INX`。
+ * @returns 腾讯写法；不是指数代码时 undefined。
+ */
+export function tencentIndexSymbolOf(raw: string): string | undefined {
+  const text = raw.trim();
+  if (!INDEX_SYMBOL.test(text)) return undefined;
+  if (/^sh|^sz/i.test(text)) return text.toLowerCase();
+  return `${text.slice(0, 2).toLowerCase()}${text.slice(2).toUpperCase()}`;
+}
