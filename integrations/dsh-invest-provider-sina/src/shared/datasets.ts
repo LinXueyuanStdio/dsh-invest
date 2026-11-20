@@ -91,3 +91,24 @@ export interface GlobalPayload {
   /** 这次没解析出有效行情的资产；不是故障，界面照样画其余行。 */
   readonly unavailable: readonly GlobalAssetId[];
 }
+
+/** 指数成分（GBK HTML 回退源）。 */
+export const SINA_INDEX_CONSTITUENTS_DATASET = 'sina:index-constituents';
+
+/** 成分页的基础 URL；`indexid=` 后面接 6 位指数代码。 */
+export const SINA_COMPONENT_URL =
+  'https://vip.stock.finance.sina.com.cn/corp/view/vII_NewestComponent.php';
+
+/** 一份成分行。 */
+export interface SinaConstituentRow {
+  readonly code: string;
+  readonly name: string;
+  /** 纳入日期 `YYYY-MM-DD`；页面没给时不出现。 */
+  readonly includedAt?: string;
+}
+
+/** `sina:index-constituents` 的载荷。 */
+export interface SinaIndexConstituentsPayload {
+  readonly index: string;
+  readonly rows: readonly SinaConstituentRow[];
+}
