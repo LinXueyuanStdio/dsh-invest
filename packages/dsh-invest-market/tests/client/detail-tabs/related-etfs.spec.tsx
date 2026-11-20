@@ -1,0 +1,72 @@
+/**
+ * 相关 ETF tab。
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import type { DetailContext, InvestDataApi } from 'dsh-invest/client/service';
+import { RelatedEtfsTab } from '../../../src/client/detail-tabs/related-etfs.tsx';
+import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
+import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
+import { flush, mount, settle, type Mounted } from '../helpers/kit.ts';
+
+let mounted: Mounted | undefined;
+let cache: DatasetCache | undefined;
+
+afterEach(() => {
+  mounted?.unmount();
+  mounted = undefined;
+  cache?.dispose();
+  cache = undefined;
+});
+
+function fakeData(payload: unknown) {
+  const calls: Array<{ id: string; params: unknown }> = [];
+  const api = {
+    subscribe(id: string, params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) {
+      calls.push({ id, params });
+      onStatus?.('live');
+      onData({ data: payload, asOf: 1 });
+      return () => {};
+    },
+    refresh: vi.fn(),
+    peek: () => undefined,
+    status: () => 'live',
+  } as unknown as InvestDataApi;
+  return { api, calls };
+}
+
+function tab(data: InvestDataApi, open = vi.fn()) {
+  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
+  return createElement(RelatedEtfsTab, {
+    ctx: { target: { instrumentId: 'eastmoney.index:000300' }, openSymbol: open } as unknown as DetailContext,
+    deps: { data, cache, localeSource: createLocaleSource() },
+  });
+}
+
+describe('market:related-etfs', () => {
+  it('按指数订阅，点 ETF 用对应交易所 venue', async () => {
+    const fake = fakeData({
+      index: '000300',
+      rows: [
+        { code: '510300', name: '华泰柏瑞沪深300ETF', shortName: '沪深300ETF', market: 'sh' },
+        { code: '159919', name: '嘉实沪深300ETF', shortName: '300ETF', market: 'sz' },
+      ],
+    });
+    const open = vi.fn();
+    mounted = mount(tab(fake.api, open));
+    await settle();
+    expect(fake.calls[0]).toEqual({ id: 'eastmoney:related-etfs', params: { index: '000300' } });
+    expect(mounted.text()).toContain('沪深300ETF');
+    await flush(() => {
+      (mounted!.queryAll('.dsh-invest-market-board-row')[1] as HTMLElement | undefined)?.click();
+    });
+    expect(open).toHaveBeenCalledWith('eastmoney.sz.etf:159919');
+  });
+
+  it('空列表显示空态', async () => {
+    mounted = mount(tab(fakeData({ index: '000001', rows: [] }).api));
+    await settle();
+    expect(mounted.text()).toContain(DICT_EN['state.empty']);
+  });
+});

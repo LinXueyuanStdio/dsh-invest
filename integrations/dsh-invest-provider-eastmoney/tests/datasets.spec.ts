@@ -9,7 +9,7 @@
  * @module tests/datasets
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import {
   eastmoneyCardRegistrations,
@@ -19,6 +19,7 @@ import {
   BOARD_MEMBERS_DATASET,
   STOCK_FUND_FLOW_DATASET,
   ETF_HOLDINGS_DATASET,
+  RELATED_ETFS_DATASET,
   STOCK_OWNERSHIP_DATASET,
   STOCK_RESEARCH_DATASET,
   STOCK_SECTORS_DATASET,
@@ -137,7 +138,7 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('十九个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('二十个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -146,6 +147,7 @@ describe('dataset 声明', () => {
       INDEX_CONSTITUENTS_DATASET, BOARD_MEMBERS_DATASET,
       STOCK_SECTORS_DATASET, STOCK_FUND_FLOW_DATASET, STOCK_RESEARCH_DATASET,
       STOCK_OWNERSHIP_DATASET, ETF_HOLDINGS_DATASET,
+      RELATED_ETFS_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -1606,5 +1608,57 @@ describe('ETF 持仓', () => {
         { code: '000001', name: '平安银行', weightPercent: 4.5 },
       ],
     });
+  });
+});
+
+
+describe('相关 ETF（Lixinger）', () => {
+  it('POST token + stockCode；过滤出 ETF 并推市场', async () => {
+    vi.stubEnv('LIXINGER_TOKEN', 'test-token');
+    try {
+      const calls: Array<{ url: string; init?: { method?: string; body?: string } }> = [];
+      const port = {
+        async fetchJson(url: string, init?: { method?: string; body?: string }) {
+          calls.push({ url, ...(init === undefined ? {} : { init }) });
+          return {
+            status: 200,
+            body: {
+              code: 1,
+              data: [
+                { stockCode: '510300', name: '华泰柏瑞沪深300ETF', shortName: '沪深300ETF' },
+                { stockCode: '159919', name: '嘉实沪深300ETF', shortName: '沪深300ETF' },
+                { stockCode: '005113', name: '平安沪深300指数量化增强', shortName: '平安300增强' },
+                { stockCode: '162213', name: '宏利沪深300指数增强', shortName: '宏利300增强' },
+              ],
+            },
+          };
+        },
+      } as EgressPort;
+      const payload = await read(providerOf(RELATED_ETFS_DATASET), { index: '000300' }, port);
+      expect(calls[0]?.url).toBe('https://open.lixinger.com/api/cn/index/tracking-fund');
+      expect(calls[0]?.init?.method).toBe('POST');
+      expect(JSON.parse(calls[0]?.init?.body ?? '{}')).toEqual({ token: 'test-token', stockCode: '000300' });
+      expect(payload).toEqual({
+        index: '000300',
+        rows: [
+          { code: '510300', name: '华泰柏瑞沪深300ETF', shortName: '沪深300ETF', market: 'sh' },
+          { code: '159919', name: '嘉实沪深300ETF', shortName: '沪深300ETF', market: 'sz' },
+        ],
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('缺 token 是 upstream-error；坏参数是 bad-args', async () => {
+    vi.stubEnv('LIXINGER_TOKEN', '');
+    try {
+      await expect(read(providerOf(RELATED_ETFS_DATASET), { index: '000300' }, fakePort(() => ({})).port))
+        .rejects.toMatchObject({ code: 'upstream-error' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    await expect(read(providerOf(RELATED_ETFS_DATASET), { index: 'abc' }, fakePort(() => ({})).port))
+      .rejects.toMatchObject({ code: 'bad-args' });
   });
 });

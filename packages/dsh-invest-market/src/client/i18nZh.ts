@@ -80,6 +80,11 @@ export const DICT_ZH = {
   'state.unavailable': '暂不可用',
 
   'instrument.open': '打开 {name}',
+  'detail.relatedEtfs': '相关 ETF',
+  'relatedEtfs.emptyHint': '这只指数暂时没有相关 ETF。',
+  'relatedEtfs.errorHint': '相关 ETF 暂时取不到（需要 LIXINGER_TOKEN）。',
+  'relatedEtfs.notIndex': '这个标的不是指数。',
+  'relatedEtfs.open': '打开 {name}',
   'detail.options': '期权链',
   'options.name': '合约',
   'options.type': '类型',

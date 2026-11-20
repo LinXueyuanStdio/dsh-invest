@@ -509,3 +509,21 @@ export interface EtfHoldingsPayload {
   readonly asOf?: string;
   readonly rows: readonly IndexConstituent[];
 }
+
+/** 指数相关 ETF（数据来自 Lixinger tracking-fund，需要 LIXINGER_TOKEN）。 */
+export const RELATED_ETFS_DATASET = 'eastmoney:related-etfs';
+
+/** 一只相关 ETF。 */
+export interface RelatedEtf {
+  readonly code: string;
+  readonly name: string;
+  readonly shortName?: string;
+  /** `sh` / `sz`，由代码前缀推断。 */
+  readonly market?: string;
+}
+
+/** `eastmoney:related-etfs` 的载荷。 */
+export interface RelatedEtfsPayload {
+  readonly index: string;
+  readonly rows: readonly RelatedEtf[];
+}

@@ -18,6 +18,7 @@ import { EtfHoldingsTab } from './etf-holdings.tsx';
 import { IndexValuationTab } from './index-valuation.tsx';
 import { GlobalQuoteTab } from './global-quote.tsx';
 import { OptionsTab } from './options.tsx';
+import { RelatedEtfsTab } from './related-etfs.tsx';
 import { optionUnderlyingOf } from '../instrument-link.ts';
 import { globalIdOf } from '../instrument-link.ts';
 import { etfHoldingsOf } from '../instrument-link.ts';
@@ -27,6 +28,14 @@ import type { DetailTabDeps, DetailTabSpec } from './types.ts';
 
 /** 目前注册的 tab；Phase 2/3 往这里加。 */
 export const DETAIL_TABS: readonly DetailTabSpec[] = [
+  {
+    id: 'market:related-etfs',
+    titleKey: 'detail.relatedEtfs',
+    templates: ['index'],
+    order: 25,
+    when: (ctx) => indexCodeOfInstrument(ctx.target.instrumentId) !== undefined,
+    render: (ctx, deps) => createElement(RelatedEtfsTab, { ctx, deps }),
+  },
   {
     id: 'market:options',
     titleKey: 'detail.options',
