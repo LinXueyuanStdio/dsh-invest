@@ -6,10 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
-import {
-  useDetailSources,
-  type DetailSource,
-} from '../../../src/client/detail-tabs/use-detail-sources.ts';
+import { useDetailSources } from '../../../src/client/detail-tabs/use-detail-sources.ts';
+import type { DetailSource } from '../../../src/client/detail-tabs/use-detail-dataset.ts';
 import { flush, mount, settle, type Mounted } from '../helpers/kit.ts';
 
 let mounted: Mounted | undefined;

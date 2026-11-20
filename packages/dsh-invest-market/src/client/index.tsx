@@ -21,7 +21,6 @@ import { createElement, type ReactElement } from 'react';
 import { Activity } from 'lucide-react';
 import type { InvestNavPageProps } from 'dsh-invest/client/service';
 import { MarketSurface } from './components/market-surface.tsx';
-import { ConstituentsTab } from './components/constituents-tab.tsx';
 import { defaultDatasetCache } from './dataset-cache.ts';
 import { indexCodeOfInstrument } from './instrument-link.ts';
 import { registerDetailTabs } from './detail-tabs/registry.ts';
@@ -184,20 +183,6 @@ export function apply(ctx: ClientCtx): void {
           { data: invest.data, cache: defaultDatasetCache, localeSource },
           { warn: (message) => log.warn?.(message) },
         ));
-        detailDisposers.push(detail.slots.registerTab({
-          id: 'market:constituents',
-          templates: ['index'],
-          order: 15,
-          title: () => translateWith(localeSource, 'detail.constituents'),
-          when: (ctx) => indexCodeOfInstrument(ctx.target.instrumentId) !== undefined,
-          render: (ctx) => createElement(ConstituentsTab, {
-            data: invest.data,
-            cache: defaultDatasetCache,
-            localeSource,
-            instrumentId: ctx.target.instrumentId,
-            onOpenSymbol: (instrumentId) => { ctx.openSymbol(instrumentId); },
-          }),
-        }));
         if (typeof detail.slots.registerTabFilter === 'function') {
           detailDisposers.push(detail.slots.registerTabFilter({
             id: 'market:index-core-hide',

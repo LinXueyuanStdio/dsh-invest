@@ -33,9 +33,25 @@ export const GLOBAL_INDEX_TICKER: Partial<Record<GlobalAssetId, string>> = {
 export function indexCodeOfInstrument(instrumentId: string): string | undefined {
   const text = instrumentId.trim().toLowerCase();
   const at = text.indexOf(':');
+  const venue = at >= 0 ? text.slice(0, at) : '';
   const ticker = at >= 0 ? text.slice(at + 1) : text;
+  if (venue === 'eastmoney.index' && /^\d{6}$/.test(ticker)) return ticker;
   if (/^sh0\d{5}$/.test(ticker)) return ticker.slice(2);
   if (/^sz399\d{3}$/.test(ticker)) return ticker.slice(2);
+  return undefined;
+}
+
+/**
+ * 板块详情 target → `BK` 代码。
+ * @param instrumentId - `venue:ticker` 或裸 ticker。
+ * @returns `BK` 开头 4 位数字；不是板块时 undefined。
+ */
+export function boardCodeOfInstrument(instrumentId: string): string | undefined {
+  const text = instrumentId.trim().toLowerCase();
+  const at = text.indexOf(':');
+  const venue = at >= 0 ? text.slice(0, at) : '';
+  const ticker = (at >= 0 ? text.slice(at + 1) : text).toUpperCase();
+  if (venue === 'eastmoney.board' && /^BK\d{4}$/.test(ticker)) return ticker;
   return undefined;
 }
 

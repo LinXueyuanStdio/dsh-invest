@@ -784,6 +784,21 @@ export const MARKET_CSS = `
   min-width: 0;
 }
 
+.dsh-invest-market-constituent-weight {
+  min-width: 64px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-constituent-row.is-static {
+  cursor: default;
+}
+
+.dsh-invest-market-constituent-more {
+  align-self: center;
+  margin-top: 8px;
+}
+
 .dsh-invest-market-constituent-head {
   display: flex;
   align-items: baseline;

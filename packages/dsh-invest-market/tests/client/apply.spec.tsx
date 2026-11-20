@@ -170,8 +170,10 @@ describe('apply', () => {
       title: string | (() => string);
     };
     expect(tab.id).toBe('market:constituents');
-    expect(tab.templates).toEqual(['index']);
+    expect(tab.templates).toEqual(['index', 'market:board']);
     expect(tab.when({ target: { instrumentId: 'tencent:sh000001' } })).toBe(true);
+    expect(tab.when({ target: { instrumentId: 'eastmoney.index:000300' } })).toBe(true);
+    expect(tab.when({ target: { instrumentId: 'eastmoney.board:BK0475' } })).toBe(true);
     expect(tab.when({ target: { instrumentId: 'tencent:600519' } })).toBe(false);
     expect(typeof tab.title === 'function' ? tab.title() : tab.title).toBe('Constituents');
 

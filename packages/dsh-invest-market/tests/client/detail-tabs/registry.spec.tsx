@@ -18,7 +18,7 @@ function detailWith(registerTab: ReturnType<typeof vi.fn>): InstrumentDetailFace
 
 describe('registerDetailTabs', () => {
   it('当前 tab 表里的每条都能注册；title 跟随语言', () => {
-    const registerTab = vi.fn(() => () => {});
+    const registerTab = vi.fn((_spec: unknown) => () => {});
     const dispose = registerDetailTabs(detailWith(registerTab), {
       data: {} as never,
       cache: {} as never,
@@ -36,8 +36,9 @@ describe('registerDetailTabs', () => {
 
   it('一条抛错只让它缺席，其余照常注册；撤销幂等', () => {
     const warn = vi.fn();
-    const registerTab = vi.fn((spec: { id: string }) => {
-      if (spec.id === DETAIL_TABS[0]?.id) throw new Error('dup');
+    const registerTab = vi.fn((spec: unknown) => {
+      const id = (spec as { id: string }).id;
+      if (id === DETAIL_TABS[0]?.id) throw new Error('dup');
       return () => {};
     });
     // 临时替换一条会抛错的 spec
