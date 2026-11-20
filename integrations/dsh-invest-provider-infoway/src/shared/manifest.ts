@@ -1,0 +1,102 @@
+/**
+ * manifest:九个 venue 的装配。一个身份 + 三个切面(catalog / history / detail)。
+ *
+ * 九个 venue 共用**同一个上游客户端**:限速是按 Key 算的,分客户端反而更容易撞线。
+ * 每个 venue 的 caps 都由它自己的声明决定(周期表、市场、目录列表类型),所以
+ * 外汇少两个周期这件事只体现在 `infoway.fx` 的 caps 上 —— 校验层会先挡掉,
+ * 不会出现「菜单里有、点了报错」。
+ *
+ * 没有 `snapshot` / `stream` / `lake` / `execution` / dataset:
+ *
+ *  · 快照:上游没有横截面快照端点(`batch_trade` 是逐标的的),按标的轮询会立刻
+ *    撞上每秒 1 次的免费额度;
+ *  · 推送:WebSocket 是另一个协议面,本版没接;图表按 3 秒轮询拿形成中的那根;
+ *  · 湖:能回填,但免费档的分钟历史只有约半年,回填的收益不值一个新驱动;
+ *  · 执行面:这是数据源,不是券商。
+ *
+ * @module dsh-invest-provider-infoway/shared/manifest
+ */
+
+import type { MarketDecl, VenueManifest } from 'dsh-invest';
+import { createInfowayCatalog } from '../host/catalog.ts';
+import { createInfowayDetail } from '../host/detail.ts';
+import { createInfowayHistory } from '../host/history.ts';
+import { createInfowayClient, type InfowayClient } from '../host/http.ts';
+import type { KeySourceOptions } from '../host/auth.ts';
+import { PLUGIN_NAME, SOURCE_LINKS } from './descriptor.ts';
+import { VENUES, type MarketSpec, type VenueSpec } from './markets.ts';
+
+/** manifest 工厂的可注入面(测试与镜像用)。 */
+export interface InfowayManifestOptions extends KeySourceOptions {
+  /** 源站;测试/镜像可换。 */
+  readonly origin?: string;
+  /** 上游客户端;给了就九个 venue 共用它(测试注入假端口)。 */
+  readonly client?: InfowayClient;
+  /** 时钟;测试注入固定值。 */
+  readonly now?: () => number;
+  /** 诊断出口。 */
+  readonly warn?: (message: string) => void;
+  /** 只装配哪几个 venue(测试用);缺省全部。 */
+  readonly ids?: readonly string[];
+}
+
+/** 一个市场声明:纯数据,caps 与它一一对应。 */
+function marketDeclOf(market: MarketSpec): MarketDecl {
+  return {
+    family: market.family,
+    ...(market.contract === undefined ? {} : { contract: market.contract }),
+    display: { ...market.display },
+    symbols: { matches: market.matches },
+    ...(market.clock === undefined ? {} : { clock: market.clock }),
+  };
+}
+
+/** 一个 venue 的 manifest。 */
+function manifestOf(spec: VenueSpec, client: InfowayClient, options: InfowayManifestOptions): VenueManifest {
+  const shared = {
+    client,
+    ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
+    ...(options.environment === undefined ? {} : { environment: options.environment }),
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.warn === undefined ? {} : { warn: options.warn }),
+  };
+  return {
+    id: spec.id,
+    display: { ...spec.display },
+    description: { ...spec.description },
+    links: [...SOURCE_LINKS],
+    // 宿主按工作区解析凭据(`HistoryQuery.credentials`);读不到时解析器自己退到
+    // 凭据域 / `.env` / 启动环境。
+    requiresApiKey: true,
+    assetClass: spec.assetClass,
+    marketType: spec.marketType,
+    order: spec.order,
+    defaultInstrument: spec.defaultInstrument,
+    plugin: PLUGIN_NAME,
+    markets: spec.markets.map(marketDeclOf),
+    facets: {
+      catalog: createInfowayCatalog(spec, shared),
+      history: createInfowayHistory(spec, shared),
+      detail: createInfowayDetail(spec, shared),
+    },
+  };
+}
+
+/**
+ * 造九个 venue 的 manifest。
+ * @param options - 凭据、源站、客户端、时钟与诊断出口。
+ * @returns manifest 数组(一个市场一个 venue)。
+ */
+export function infowayManifests(options: InfowayManifestOptions = {}): readonly VenueManifest[] {
+  const client = options.client ?? createInfowayClient(
+    options.origin === undefined ? {} : { origin: options.origin },
+  );
+  const ids = options.ids;
+  const wanted = ids === undefined
+    ? VENUES
+    : VENUES.filter((spec) => ids.includes(spec.id));
+  return wanted.map((spec) => manifestOf(spec, client, options));
+}
+
+/** 导出给测试:venue 声明表。 */
+export { VENUES } from './markets.ts';

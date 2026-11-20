@@ -40,6 +40,8 @@ const CCXT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ccxt');
 const POLYMARKET_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-polymarket');
 const FMP_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-fmp');
 const LONGBRIDGE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-longbridge');
+// 全球多市场:Infoway(需要 INFOWAY_API_KEY;免费档即可,没配时那条故事自己跳过)。
+const INFOWAY_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-infoway');
 // 通用加密资讯/资料：和后端 provider 一起装，e2e 才能点到真实回退链。
 const COINDESK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-coindesk');
 const THEBLOCK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-theblock');
@@ -355,6 +357,7 @@ async function main() {
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-szse'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-sina'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-lixinger'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-infoway'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', CORE_DIR], { env });
     // 数据源插件只有 host 半:它必须比图表/自选的 e2e 先装进同一个 profile,
@@ -372,6 +375,8 @@ async function main() {
     run(DSH, ['plugin', '--profile', 'web', 'add', FMP_DIR], { env });
     // 长桥:OAuth token 或 Legacy API Key 只经启动环境传给宿主,不写进 profile/设置文件。
     run(DSH, ['plugin', '--profile', 'web', 'add', LONGBRIDGE_DIR], { env });
+    // Infoway:API Key 只经启动环境传给宿主(INFOWAY_API_KEY),不写进 profile/设置文件。
+    run(DSH, ['plugin', '--profile', 'web', 'add', INFOWAY_DIR], { env });
     // 通用加密资讯/资料:CoinDesk/The Block 走 RSS，CoinGecko 走公共 API；无需 Key。
     run(DSH, ['plugin', '--profile', 'web', 'add', COINDESK_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', THEBLOCK_DIR], { env });
