@@ -19,10 +19,14 @@ import type { Translate } from '../../i18n.ts';
 import {
   SYMBOL_TABS,
   TOP_TICKERS,
+  avatarColor,
+  baseOf,
   dedupeSymbols,
   filterSymbols,
   foldGroups,
   rowsOfTab,
+  symbolKey,
+  venueOf,
   type SymbolRow,
   type SymbolTab,
 } from './model.ts';
@@ -81,6 +85,15 @@ function el<K extends keyof HTMLElementTagNameMap>(
   const node = document.createElement(tag);
   node.className = className;
   return node;
+}
+
+/**
+ * 首字母(最多两个,大写);没有字母数字时给 `?`。
+ * @param name - 基础资产或 ticker。
+ * @returns 徽标文字。
+ */
+function initialsOf(name: string): string {
+  return (name === '' ? '?' : name).replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
 }
 
 /**
@@ -172,6 +185,25 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     return venue === undefined ? row.ticker : `${venue}:${row.ticker}`;
   };
 
+  /** 当前标的的 `symbolKey` 形态(大写场馆比较);空串表示没有当前项。 */
+  const currentKey = (): string => {
+    const current = options.current?.() ?? '';
+    const colon = current.indexOf(':');
+    return colon > 0
+      ? `${current.slice(0, colon).toLowerCase()}:${current.slice(colon + 1).toUpperCase()}`
+      : current.toUpperCase();
+  };
+
+  /**
+   * 首字母头像(图标缺席或加载失败时)。
+   * @param node - 头像元素。
+   * @param row - 行数据。
+   */
+  const paintInitials = (node: HTMLElement, row: SymbolRow): void => {
+    node.textContent = initialsOf(baseOf(row));
+    node.style.background = avatarColor(row.ticker);
+  };
+
   /**
    * 一行的 DOM。
    * @param row - 行数据。
@@ -183,9 +215,41 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     node.setAttribute('role', 'option');
     node.dataset['i'] = String(index);
     node.dataset['ticker'] = row.ticker;
+    const avatar = el('span', `${C}-avatar`);
+    const icon = options.iconFor?.(row);
+    if (icon !== undefined && icon !== '') {
+      const img = document.createElement('img');
+      img.alt = '';
+      // 与 Vela 一样带 CORS:不带的话这张图会把整张画布标脏,PNG 导出就带不上它。
+      img.crossOrigin = 'anonymous';
+      img.src = icon;
+      img.addEventListener('error', () => { img.remove(); paintInitials(avatar, row); }, { once: true });
+      avatar.append(img);
+    } else {
+      paintInitials(avatar, row);
+    }
+    const main = el('span', `${C}-main`);
     const ticker = el('span', `${C}-ticker`);
     ticker.textContent = row.ticker;
-    node.append(ticker);
+    main.append(ticker);
+    if (row.description !== undefined && row.description !== '') {
+      const desc = el('span', `${C}-desc`);
+      desc.textContent = row.description;
+      main.append(desc);
+    }
+    node.append(avatar, main);
+    const venue = venueOf(row);
+    if (venue !== undefined && venue !== '') {
+      node.dataset['venue'] = venue;
+      const badge = el('span', `${C}-badge`);
+      badge.dataset['p'] = row.provider ?? venue;
+      badge.textContent = venue;
+      node.append(badge);
+    }
+    if (symbolKey(row) === currentKey()) {
+      node.dataset['current'] = '1';
+      node.setAttribute('aria-current', 'true');
+    }
     node.addEventListener('click', () => {
       options.onSelect(commitOf(row));
       closeDialog();
@@ -215,6 +279,19 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     visible = PAGE;
     rows = computeRows(visible);
     render();
+  };
+
+  /**
+   * 追加新一页:只 append 多出来的行,已上屏的行不重排。
+   *
+   * `computeRows` 的顺序在 limit 变大时是稳定超集,这是能只 append 的前提。
+   */
+  const grow = (): void => {
+    const node = list;
+    if (node === null) return;
+    const already = rows.length;
+    rows = computeRows(visible);
+    rows.slice(already).forEach((row, offset) => node.append(rowEl(row, already + offset)));
   };
 
   /** 索引落定后重画(打开期间目录为空才有意义)。 */
@@ -310,6 +387,14 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
 
     list = el('div', `${C}-list`);
     list.setAttribute('role', 'listbox');
+    list.addEventListener('scroll', () => {
+      const node = list;
+      if (node === null || exhausted) return;
+      // 触底前 200px 就加载:13k 标的的场馆靠它一页页长到完整目录。
+      if (node.scrollTop + node.clientHeight < node.scrollHeight - 200) return;
+      visible += PAGE;
+      grow();
+    });
 
     card.append(head, searchRow, tabs, list);
     layer.append(card);
