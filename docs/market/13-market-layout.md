@@ -1,0 +1,105 @@
+# 13 · 行情页的分类版式
+
+> 行情页从「一条长页」改成了「页头 + 粘滞分类条 + 翻页轨道 + 十个分类页」。
+> 这份文档记录**版式不变量**、**分类与数据源的覆盖矩阵**，以及**为什么有些分类
+> 是空的**。它不重复组件代码能自证的事。
+
+## 1. 版式从哪来
+
+与 `dsh-invest-home` 同源（`components/home-page.tsx` / `tab-strip.tsx` / `pager.tsx` /
+`scroll.ts`）：子插件之间不横向依赖，所以这一套是**复制**过来的，类名换成
+`.dsh-invest-market-*`，变量换成 `--market-scroll` / `--market-fade`。两边手势判定
+应当逐行一致；改一边时另一边的单测会提醒你。
+
+结构（`components/market-surface.tsx`）：
+
+```
+main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type: inline-size
+├─ header.hero                     ← 页头：标题 + A 股时段 + 更新于 + 刷新
+│   └─ .hero-inner                 ← 0.35x 位移 + 淡出（光晕 ::before 是 0.18x）
+├─ div.stick[role=tablist]         ← 十个分类，粘在顶部，可横滑
+└─ div.pager-viewport              ← touch-action: pan-y，指针/触控板手势
+    └─ div.pager                   ← transform 位移；面板 = 10 × 100% 宽
+        └─ div.panel[role=tabpanel] × 10
+```
+
+四条不变量（`tests/client/styles.spec.ts` 钉住）：
+
+1. **只有一个纵向滚动容器**：根节点。翻页器只 `touch-action: pan-y`，不许出现
+   `overflow-x: auto`（那会变成第二个纵向滚动容器）。
+2. **粘滞的是分类条，不是页头**：页头随滚动位移并淡出（视差），分类条 `top: 0`；
+   `data-scrolled='true'` 时加下边线与阴影。
+3. **面板是一整页宽**：`box-sizing: border-box` + `flex: 0 0 100%`，内边距不会把页
+   撑出视口。
+4. **减少动效时没有位移过渡**（`prefers-reduced-motion`）。
+
+## 2. 懒挂载与焦点
+
+- 面板外壳永远渲染（track 位移、`aria-controls`、tabindex 都靠它）。
+- 内容只在「**已访问 ∪ 相邻**」时挂载：相邻为了拖动时看得见下一屏，已访问为了切回来
+  不丢状态（也意味着访问过的页会一直订阅自己的 dataset）。
+- 非当前页 `inert` + `aria-hidden` + `tabIndex=-1`；焦点与读屏都不会落进去。
+- 切页把根节点 `scrollTop` 归零，并同步写一次滚动变量（否则粘滞态会停在旧位置）。
+- 页头「更新于」取**当前分类页**上报的最新一帧（`useReportDataTime`）；没有数据的
+  分类（缺口页、全部分类）显示「等待数据」。
+
+## 3. 分类与覆盖矩阵
+
+十个 tab 的顺序由 `category-meta.ts` 的 `MARKET_CATEGORY_IDS` 决定：
+
+| tab | id | 覆盖 | 页面组件 | 数据源 |
+|---|---|---|---|---|
+| 全球 | `global` | 完整 | `tabs/global-tab.tsx` | `sina:global` + 要闻/快讯 |
+| A 股 | `a-share` | 完整 | `tabs/a-share-tab.tsx` | 指数/分时/涨跌家数/成交额/排行/热点 |
+| 港股 | `hk` | 部分 | `tabs/category-tab.tsx` | `sina:global` 的 `hangSeng` |
+| 美股 | `us` | 部分 | `tabs/category-tab.tsx` | `sina:global` 的 `nasdaq` |
+| 加密货币 | `crypto` | 无 | `tabs/placeholder-tab.tsx` | — |
+| ETF | `etf` | 无 | `tabs/placeholder-tab.tsx` | — |
+| 期货 | `futures` | 部分 | `tabs/category-tab.tsx` | `sina:global` 的 `brent` / `newYorkGold` |
+| 黄金 | `gold` | 部分 | `tabs/category-tab.tsx` | `sina:global` 的 `newYorkGold` |
+| 可转债 | `convertible` | 无 | `tabs/placeholder-tab.tsx` | — |
+| 全部分类 | `all` | — | `tabs/all-categories-tab.tsx` | 无订阅（索引） |
+
+**覆盖度是诚实度，不是规划**：只有 provider 真的供数才写 `full` / `partial`，否则
+写 `none` 并给 `providerKey`。缺口页必须回答三件事：这是什么分类、为什么现在是空的、
+装哪个插件会出现；它**不订阅任何 dataset**（订阅只会拿到空帧或错误，把「这里本来
+就没有」伪装成「这次取失败了」）。
+
+## 4. 数据态
+
+沿用 `useDataset` 的五态，且每个状态都有可断言文本：
+
+| 状态 | 界面 |
+|---|---|
+| loading | 骨架 + sr-only「正在加载」；只在该页从未有过数据时出现 |
+| ready | 数据；`cached` / `stale` 在分区标题旁挂状态条 |
+| empty | 「暂无数据」+ 解释；整页都空时换成一张 `EmptyCard`（带引导入口） |
+| closed | A 股非交易时段：**整页只说一次**（页内 `phase-note`），不是每个分区挂一条 |
+| unavailable | 单个标的这一帧不在载荷里；已有报价不抹掉，只标灰 + 「暂不可用」 |
+| error | 「加载失败」+ 原因 + 重试；只在该页还没有任何数据时出现 |
+
+「全球指数」是按**区域**读的：亚太（上证/恒生/韩国/日经）、欧非中东（布伦特）、
+美洲（纳斯达克/纽约金）。某格标「休市」是**它那个市场**的收盘（按报价日期与该市场
+时区判断），不是数据源坏了。
+
+## 5. 验收
+
+```bash
+pnpm --filter dsh-invest-market exec vitest run          # 单测（layouts / tabs / modules）
+DSH_E2E_PATH=e2e/market pnpm run e2e:run                 # 真实 DSH 页面 + 截图
+```
+
+e2e 覆盖：十个 tab 与默认落点、全球三区域、A 股四块、拖拽/触控板/键盘翻页、粘滞与
+视差几何、部分覆盖页的缺口说明、缺口页不转圈、全部分类索引与切换、详情返回停在
+A 股、深色主题、720px/390px 窄栏。截图逐张人工看一遍，不只看断言通过。
+
+## 6. P2（本轮不做）
+
+- A 股二级 tab（大盘 / 板块 / 个股）与截图里的快捷入口（选股/打新/ETF基金/热榜）：
+  依赖不存在的一级页或 dataset。
+- 资金流向 / 涨停池 / 北向模块：dataset 已有（`eastmoney:capital-flow`、
+  `eastmoney:limit-up`、`ths:northbound`），但 A 股页已经四块，塞进去需要重新编排。
+- 行情设置（模块开关 + 拖动排序，见 `docs/market/行情设置 *.jpg`）：需要一层持久化
+  与写入口，单独计划。
+- `useDataset(active)` 隐藏页暂停：现在只有 6 个真实页、共享 `sina:global` 一条 key，
+  订阅规模与旧单页相当；等某个分类接上重 dataset 再加。

@@ -35,6 +35,32 @@ async function passInvestOnboarding(page: Page): Promise<void> {
   }
 }
 
+/** 一个分类 tab 按钮（按 data-category，不按文案：文案随语言变）。 */
+export function marketTab(page: Page, id: string): Locator {
+  return marketSurface(page).locator(`[role="tab"][data-category="${id}"]`);
+}
+
+/** 一个分类面板（含未挂载内容的外壳）。 */
+export function marketPanel(page: Page, id: string): Locator {
+  return marketSurface(page).locator(`[role="tabpanel"][data-category="${id}"]`);
+}
+
+/**
+ * 切到某个分类并等它变成选中项。
+ * @param page - 页面。
+ * @param id - 分类 id（global / a-share / hk / us / crypto / etf / futures / gold / convertible / all）。
+ * @returns 该分类的面板。
+ */
+export async function openMarketTab(page: Page, id: string): Promise<Locator> {
+  const tab = marketTab(page, id);
+  await expect(tab).toBeVisible({ timeout: 20_000 });
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 20_000 });
+  // 翻页有 220ms 的位移动画；截图/量几何前先让它落定。
+  await page.waitForTimeout(320);
+  return marketPanel(page, id);
+}
+
 export async function openMarket(page: Page): Promise<Locator> {
   await openChart(page);
   // 干净 profile 的首启模态（登录/预览）会盖在导航上；openChart 在图表已可见时
