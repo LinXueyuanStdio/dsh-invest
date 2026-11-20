@@ -537,3 +537,35 @@ export interface CompanyFinancialsPayload {
   readonly fsTableType?: string;
   readonly rows: readonly FinancialPeriodRow[];
 }
+
+/** `lixinger:company-dividend` 的一行（只保留界面用到的字段）。 */
+export interface LixingerDividendRow {
+  readonly date: string;
+  readonly exDate?: string;
+  readonly dividendPerShare?: number;
+  readonly dividendAmount?: number;
+  readonly content?: string;
+}
+
+/** `lixinger:company-dividend` 的载荷。 */
+export interface LixingerDividendPayload {
+  readonly market: 'cn' | 'hk' | 'us';
+  readonly ticker: string;
+  readonly rows: readonly LixingerDividendRow[];
+}
+
+/** `lixinger:company-equity-change` 的一行（只保留界面用到的字段）。 */
+export interface LixingerEquityRow {
+  readonly date: string;
+  readonly changeReason?: string;
+  readonly totalShares?: number;
+  readonly floatSharesA?: number;
+  readonly restrictedSharesA?: number;
+}
+
+/** `lixinger:company-equity-change` 的载荷。 */
+export interface LixingerEquityPayload {
+  readonly market: 'cn' | 'hk' | 'us';
+  readonly ticker: string;
+  readonly rows: readonly LixingerEquityRow[];
+}

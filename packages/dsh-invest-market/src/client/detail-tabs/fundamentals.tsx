@@ -19,6 +19,10 @@ import type {
   CompanyFinancialsPayload,
   FinancialPeriodRow,
   LixingerCompanyFundamentalPayload,
+  LixingerDividendPayload,
+  LixingerDividendRow,
+  LixingerEquityPayload,
+  LixingerEquityRow,
 } from '../market-data.ts';
 import type { Translate } from '../i18n.ts';
 
@@ -77,6 +81,105 @@ function FinancialsSection(props: {
   );
 }
 
+/**
+ * 分红表：最近 5 次。
+ *
+ * 港股有些记录只有一句说明（「末期息HKD 5.30」）而没有结构化字段，这时优先显示
+ * 原文；两样都没有的行不画。
+ */
+function DividendsSection(props: {
+  deps: DetailTabDeps;
+  market: 'cn' | 'hk' | 'us';
+  ticker: string;
+  t: Translate;
+  locale: string;
+}): ReactNode {
+  const { t, market, ticker, locale } = props;
+  const state = useDetailDataset<LixingerDividendPayload>(
+    props.deps.data,
+    props.deps.cache,
+    { id: 'lixinger:company-dividend', params: { market, ticker } },
+  );
+  const rows: readonly LixingerDividendRow[] = state.status === 'ready' && Array.isArray(state.value.rows)
+    ? state.value.rows.slice(0, 5)
+    : [];
+  if (rows.length === 0) return null;
+  return (
+    <section className="dsh-invest-market-fundamentals-dividends">
+      <h4 className="dsh-invest-market-section-title">{t('fundamentals.dividends')}</h4>
+      <table className="dsh-invest-market-data-table">
+        <thead>
+          <tr>
+            <th scope="col">{t('fundamentals.period')}</th>
+            <th scope="col">{t('fundamentals.perShare')}</th>
+            <th scope="col">{t('fundamentals.exDate')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.date}>
+              <td>{row.date}</td>
+              <td>
+                {row.dividendPerShare === undefined
+                  ? (row.content ?? '—')
+                  : row.dividendPerShare.toFixed(3)}
+              </td>
+              <td>{row.exDate ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/**
+ * 股本变动：最近 3 次。
+ *
+ * A 股拆流通/限售，港股/美股只有总股本 —— 只画有的列，不要用 0 占位。
+ */
+function EquitySection(props: {
+  deps: DetailTabDeps;
+  market: 'cn' | 'hk' | 'us';
+  ticker: string;
+  t: Translate;
+  locale: string;
+}): ReactNode {
+  const { t, market, ticker, locale } = props;
+  const state = useDetailDataset<LixingerEquityPayload>(
+    props.deps.data,
+    props.deps.cache,
+    { id: 'lixinger:company-equity-change', params: { market, ticker } },
+  );
+  const rows: readonly LixingerEquityRow[] = state.status === 'ready' && Array.isArray(state.value.rows)
+    ? state.value.rows.slice(0, 3)
+    : [];
+  if (rows.length === 0) return null;
+  return (
+    <section className="dsh-invest-market-fundamentals-equity">
+      <h4 className="dsh-invest-market-section-title">{t('fundamentals.equity')}</h4>
+      <table className="dsh-invest-market-data-table">
+        <thead>
+          <tr>
+            <th scope="col">{t('fundamentals.period')}</th>
+            <th scope="col">{t('fundamentals.totalShares')}</th>
+            <th scope="col">{t('fundamentals.changeReason')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.date}>
+              <td>{row.date}</td>
+              <td>{row.totalShares === undefined ? '—' : formatAmount(row.totalShares, locale)}</td>
+              <td>{row.changeReason ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 /** 有代码后的主体。 */
 function FundamentalsBody(props: {
   deps: DetailTabDeps;
@@ -116,6 +219,8 @@ function FundamentalsBody(props: {
         </dl>
       ) : null}
       <FinancialsSection deps={props.deps} market={market} ticker={ticker} t={t} locale={locale} />
+      <DividendsSection deps={props.deps} market={market} ticker={ticker} t={t} locale={locale} />
+      <EquitySection deps={props.deps} market={market} ticker={ticker} t={t} locale={locale} />
     </DetailTabFrame>
   );
 }

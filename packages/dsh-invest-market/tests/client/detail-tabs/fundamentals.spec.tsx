@@ -22,14 +22,14 @@ afterEach(() => {
   cache = undefined;
 });
 
-/** 造一个按 id 回一帧的数据面；`financials` 只给年报那条。 */
-function fakeData(payload: unknown, financials?: unknown) {
+/** 造一个按 id 回一帧的数据面；`extras` 按 dataset id 覆盖默认载荷。 */
+function fakeData(payload: unknown, extras: Record<string, unknown> = {}) {
   const calls: Array<{ id: string; params: unknown }> = [];
   const api = {
     subscribe(id: string, params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) {
       calls.push({ id, params });
       onStatus?.('live');
-      const data = id === 'lixinger:company-financials' && financials !== undefined ? financials : payload;
+      const data = extras[id] ?? payload;
       onData({ data, asOf: 1 });
       return () => {};
     },
@@ -84,11 +84,13 @@ describe('market:fundamentals', () => {
     const fake = fakeData(
       { ticker: '600519', peTtm: 22.61 },
       {
-        ticker: '600519',
-        rows: [
-          { period: '2025-12-31', revenue: 172054171891, netProfit: 82320067102, roePercent: 32.53 },
-          { period: '2024-12-31', revenue: 174144069958, netProfit: 86228146422, roePercent: 36.02 },
-        ],
+        'lixinger:company-financials': {
+          ticker: '600519',
+          rows: [
+            { period: '2025-12-31', revenue: 172054171891, netProfit: 82320067102, roePercent: 32.53 },
+            { period: '2024-12-31', revenue: 174144069958, netProfit: 86228146422, roePercent: 36.02 },
+          ],
+        },
       },
     );
     mounted = mount(tab(fake.api));
@@ -99,6 +101,38 @@ describe('market:fundamentals', () => {
     expect(text).toContain('172.05B');
     expect(text).toContain('82.32B');
     expect(text).toContain('32.53%');
+  });
+
+  it('分红与股本变动各一张小表', async () => {
+    const fake = fakeData(
+      { market: 'cn', ticker: '600519', peTtm: 22.61 },
+      {
+        'lixinger:company-dividend': {
+          market: 'cn',
+          ticker: '600519',
+          rows: [
+            { date: '2025-06-20', dividendPerShare: 23.8, exDate: '2025-06-26' },
+            { date: '2024-06-19', content: '末期息HKD 5.30' },
+          ],
+        },
+        'lixinger:company-equity-change': {
+          market: 'cn',
+          ticker: '600519',
+          rows: [{ date: '2026-06-30', totalShares: 1250081601, changeReason: '定期报告' }],
+        },
+      },
+    );
+    mounted = mount(tab(fake.api));
+    await settle();
+    const text = mounted.text();
+    expect(text).toContain('Dividends');
+    expect(text).toContain('23.800');
+    expect(text).toContain('2025-06-26');
+    // 港股那种只有说明的记录显示原文。
+    expect(text).toContain('末期息HKD 5.30');
+    expect(text).toContain('Share capital');
+    expect(text).toContain('1.25B');
+    expect(text).toContain('定期报告');
   });
 
   it('tencent:sh600519 也能取到同一个 ticker', async () => {
