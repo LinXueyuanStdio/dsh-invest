@@ -61,11 +61,17 @@ import { startChartContributions } from './contributions/install.ts';
 import { velaSeams } from './contributions/seams.ts';
 import { actionApiOf, createMarketApi, panelApiOf, type ChartViewLike } from './contributions/api.ts';
 import type { HostProviderLike } from './contributions/market.ts';
-import type { ContributionPointer } from '../../shared/chart-contributions/types.ts';
+import type { ChartRankContribution, ContributionPointer } from '../../shared/chart-contributions/types.ts';
 import { createMarksApi } from './contributions/marks.ts';
 import { readDocumentTheme, type VelaThemeName } from './theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from './vela-locale.ts';
 import { createSymbolLabels, type SymbolLabels } from './symbol-labels.ts';
+import { createSymbolSearch, type SymbolSearchHandle } from './symbol-search/dialog.ts';
+import { catalogIcons, catalogRows } from './symbol-search/source.ts';
+import type { SymbolRow } from './symbol-search/model.ts';
+import { composeRanking } from './contributions/adapters/ranking.ts';
+import { chartContributionRegistry } from './contributions/registry.ts';
+import { fallbackTranslate, type Translate } from '../i18n.ts';
 import {
   stripThemeEchoes,
   stripWorkspaceThemeEchoes,
@@ -304,6 +310,11 @@ export interface VelaControllerOptions {
    * 缺省英文 —— 与 `DEFAULT_LOCALE` 一致,测试替身不必逐个补。
    */
   readonly locale?: LocaleId;
+  /**
+   * 界面文案（标的搜索弹窗）。做成 getter 是因为语言会在不重建图的情况下切换；
+   * 缺省 `fallbackTranslate`（英文回退）。
+   */
+  readonly translate?: () => Translate;
   /** provider 工厂表(见 {@link createVelaProviders})。 */
   readonly providers: Record<string, () => DataProvider>;
   /** 脚本引擎工厂表,key 是语言 id。 */
@@ -399,6 +410,12 @@ export function createVelaController(
   let unsubscribeWorkspace: (() => void) | undefined;
   /** 顶栏/状态栏的显示名适配器(没给解析器时 undefined)。 */
   let symbolLabels: SymbolLabels | undefined;
+  /** 标的搜索弹窗(首次打开时惰性创建)。 */
+  let symbolSearch: SymbolSearchHandle | undefined;
+  /** 弹窗压着的 `dialog` 键位作用域;关闭时弹出。 */
+  let dialogScopeOff: (() => void) | undefined;
+  /** 端口与贡献面共用的打开入口(挂载后才可用)。 */
+  let symbolSearchOpen: ((query?: string) => void) | undefined;
   let statusOff: (() => void) | undefined;
   let statusFallback: ReturnType<typeof setTimeout> | undefined;
   const statusListeners = new Set<(status: ChartStatus) => void>();
@@ -836,6 +853,41 @@ export function createVelaController(
       const contributionKeymap = workspace.keymap;
       /** 换标的/周期的订阅者（`api.onMarketChange`）。 */
       const marketListeners = new Set<() => void>();
+      /*
+       * 标的搜索:核心自己的弹窗,数据直接读 Vela 的共享索引(不新发请求)。
+       * 弹窗在第一次打开时创建;销毁由端口对象的 destroy 负责。
+       */
+      const openSymbolSearch = (query?: string): void => {
+        if (destroyed || workspace === undefined) return;
+        const catalog = () => currentCell().chart.data;
+        const iconOf = catalogIcons((name) => catalog().providerInstance(name));
+        symbolSearch ??= createSymbolSearch({
+          t: () => options.translate?.() ?? fallbackTranslate,
+          source: () => catalogRows(catalog()),
+          ready: () => catalog().ready(),
+          ranking: () => {
+            const list = chartContributionRegistry.list('rank') as ChartRankContribution[];
+            return (rows) => composeRanking(list, warnContribution)(rows) as readonly SymbolRow[];
+          },
+          iconFor: iconOf,
+          current: () => cell?.symbol ?? '',
+          onSelect: (symbol) => { void currentCell().setSymbol(symbol); },
+          onOpenChange: (open) => {
+            // 与 Vela 的 picker 同一条不变量:打开时关掉每个 cell 的图内对话框,
+            // 并压住图表自己的快捷键(否则 alt+T 之类会在模态背后生效)。
+            if (open) {
+              for (const each of workspace!.cells()) each.chart.renderer.closeDialogs();
+              dialogScopeOff = workspace!.keymap.pushScope('dialog');
+            } else {
+              dialogScopeOff?.();
+              dialogScopeOff = undefined;
+            }
+          },
+          warn: warnContribution,
+        });
+        symbolSearch.open(query);
+      };
+      symbolSearchOpen = openSymbolSearch;
       const buildApi = (id: string, ctx: unknown, header?: Parameters<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>>[2]): ReturnType<NonNullable<Parameters<typeof startChartContributions>[0]['apiFor']>> => {
         const candidate = ctx as { symbol?: unknown } | undefined;
         /*
@@ -854,6 +906,13 @@ export function createVelaController(
           dockStrip: {
             value: (element: HTMLElement) => (base as { dockStrip?(el: HTMLElement): () => void }).dockStrip?.(element) ?? (() => {}),
           },
+        });
+        // 接缝的 openSymbolSearch 改走核心自己的弹窗(而不是 Vela 内置的 picker)。
+        // `api.ts` 调的是 `view.openSymbolSearch(...)`,自有属性会盖住原型链上的那个。
+        Object.defineProperty(view, 'openSymbolSearch', {
+          value: openSymbolSearch,
+          enumerable: true,
+          configurable: true,
         });
         const pointer = (ctx as { pointer?: ContributionPointer }).pointer;
         const deps = {
@@ -1059,6 +1118,11 @@ export function createVelaController(
       if (destroyed) return;
       destroyed = true;
       mounted = false;
+      // 先拆弹窗:它的 close 会弹掉 `dialog` 键位作用域,此时 workspace 还活着。
+      symbolSearch?.destroy();
+      symbolSearch = undefined;
+      symbolSearchOpen = undefined;
+      dialogScopeOff = undefined;
       observer?.disconnect();
       observer = undefined;
       unsubscribeMarket?.();
@@ -1133,6 +1197,10 @@ export function createVelaController(
       if (colon > 0) registerAll([symbol.slice(0, colon)]);
       currentCell().setSymbol(symbol);
       symbolLabels?.refresh();
+    },
+
+    openSymbolSearch(query?: string) {
+      symbolSearchOpen?.(query);
     },
 
     async setTimeframe(timeframe) {
