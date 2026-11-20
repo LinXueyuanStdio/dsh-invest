@@ -120,6 +120,7 @@ function spotExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
     }),
     id: `${mode}:binance:spot`,
     venue: 'binance',
+    marketType: 'spot',
     mode,
     modes: [mode],
   };
@@ -139,6 +140,7 @@ function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
     }),
     id: `${mode}:binance:usdm`,
     venue: 'binance',
+    marketType: 'usdm',
     mode,
     modes: [mode],
   };
@@ -157,6 +159,7 @@ function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: 
     }),
     id: `${mode}:binance:coinm`,
     venue: 'binance',
+    marketType: 'coinm',
     mode,
     modes: [mode],
   };

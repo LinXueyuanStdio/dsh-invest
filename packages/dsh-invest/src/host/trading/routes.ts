@@ -488,7 +488,11 @@ export async function handleTradingRoute(
         .map((executor) => {
           const parts = executor.id.split(':');
           const venue = executor.venue ?? (parts.length >= 2 ? parts[1] : undefined);
-          const marketType = executor.marketType ?? (parts.length >= 3 ? parts.slice(2).join(':') : undefined);
+          /*
+           * 市场键由执行器自带；只有旧插件（id 恰好三段）才回退到 id 推导。
+           * 带后缀的 id（`paper:tencent:stock:1d`）不推导 —— 否则会得到 `stock:1d`。
+           */
+          const marketType = executor.marketType ?? (parts.length === 3 ? parts[2] : undefined);
           const source = venue === undefined ? undefined : options.sources?.find((item) => item.venue?.id === venue);
           const series = options.lake === undefined || venue === undefined || marketType === undefined
             ? []
@@ -648,7 +652,7 @@ export async function handleTradingRoute(
         return true;
       }
       if (parsed.value.mode === 'paper' || parsed.value.executorId.startsWith('paper:')) {
-        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一条 Executor Session，不再单独创建。' });
+        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一个 Executor Session，不再单独创建。' });
         return true;
       }
       const result = await runtime.createAccount(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0, credentialsOf(raw));
@@ -823,7 +827,7 @@ export async function handleTradingRoute(
         patch.positionMode = raw.positionMode;
       }
       if (raw.mode === 'paper') {
-        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一条 Executor Session，不能改成 paper。' });
+        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一个 Executor Session，不能改成 paper。' });
         return true;
       }
       if (raw.mode === 'testnet' || raw.mode === 'live') patch.mode = raw.mode;
@@ -1012,8 +1016,8 @@ export async function handleTradingRoute(
      * 「读到账户快照的时刻」的事实,客户端不该拿成交自己重算 —— 入金/出金/资金
      * 费率都会让两者对不上。
      */
-    const runEquityMatch = /^\/sessions\/([^/]+)\/equity$/.exec(path);
-    if (runEquityMatch !== null) {
+    const sessionEquityMatch = /^\/sessions\/([^/]+)\/equity$/.exec(path);
+    if (sessionEquityMatch !== null) {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
@@ -1025,7 +1029,7 @@ export async function handleTradingRoute(
       const limitParam = params.get('limit');
       const before = beforeParam === null ? undefined : Number(beforeParam);
       const limit = limitParam === null ? undefined : Number(limitParam);
-      send(res, 200, await runtime.runEquity(decodeURIComponent(runEquityMatch[1] as string), {
+      send(res, 200, await runtime.executorSessionEquity(decodeURIComponent(sessionEquityMatch[1] as string), {
         sample,
         ...(before !== undefined && Number.isFinite(before) ? { before } : {}),
         ...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
@@ -1052,10 +1056,10 @@ export async function handleTradingRoute(
       return true;
     }
 
-    const runMatch = /^\/sessions\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch|open-orders|sync-orders|reconcile|files))?$/.exec(path);
-    if (runMatch !== null) {
-      const executorSessionId = decodeURIComponent(runMatch[1]!);
-      const action = runMatch[2];
+    const sessionMatch = /^\/sessions\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch|open-orders|sync-orders|reconcile|files))?$/.exec(path);
+    if (sessionMatch !== null) {
+      const executorSessionId = decodeURIComponent(sessionMatch[1]!);
+      const action = sessionMatch[2];
       if (action === undefined) {
         if (method !== 'GET' && method !== 'HEAD') {
           send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
@@ -1067,7 +1071,7 @@ export async function handleTradingRoute(
       const executorSession = runtime.status(executorSessionId);
       const mutating = action === 'start' || action === 'pause' || action === 'stop' || action === 'resume' || action === 'kill-switch' || action === 'reconcile' || action === 'sync-orders';
       if (mutating && method === 'POST' && executorSession.sessionId !== '' && sessionOf(req) !== executorSession.sessionId) {
-        send(res, 403, { code: 'not-operator', message: 'only the operator session can change this executorSession' });
+        send(res, 403, { code: 'not-operator', message: 'only the operator session can change this executor session' });
         return true;
       }
 
@@ -1250,7 +1254,7 @@ export async function handleTradingRoute(
       const executorSessionId = typeof raw.executorSessionId === 'string' ? raw.executorSessionId : '';
       const executorSession = executorSessionId === '' ? undefined : runtime.status(executorSessionId);
       if (executorSession === undefined) {
-        send(res, 404, { code: 'session-not-found', message: 'executorSession not found' });
+        send(res, 404, { code: 'session-not-found', message: 'executor session not found' });
         return true;
       }
       if (executorSession.sessionId !== '' && sessionOf(req) !== executorSession.sessionId) {
@@ -1330,7 +1334,7 @@ export async function handleTradingRoute(
       }
       const caller = sessionOf(req);
       if (executorSession.sessionId !== '' && caller !== executorSession.sessionId) {
-        send(res, 403, { code: 'not-operator', message: 'only the operator session can trade this executorSession' });
+        send(res, 403, { code: 'not-operator', message: 'only the operator session can trade this executor session' });
         return true;
       }
       let approval: 'allowed-once' | 'rejected' | 'unavailable' | undefined;

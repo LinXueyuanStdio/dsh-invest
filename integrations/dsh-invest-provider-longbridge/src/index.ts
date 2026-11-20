@@ -218,6 +218,8 @@ export function longbridgeExecutionFacet(
             : { credentials: longbridgeCredentials(credentialStore) }),
         }),
         id: `${mode}:${SOURCE_ID}:stock`,
+        venue: SOURCE_ID,
+        marketType: 'stock',
         mode,
         modes: [mode],
       };

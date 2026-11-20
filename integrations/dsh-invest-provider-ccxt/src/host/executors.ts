@@ -184,8 +184,9 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     id: executorIdFor(info.id, market, mode),
     // 一个工厂只服务一个 mode：live 与 testnet 是两个注册项，不是同一个执行器的两种用法。
     modes: [mode],
-    // 核心的 `market` 只有 spot/perp 两档；真实身份留在 id 的 marketType 段。
+    // 核心的 `market` 只有 spot/perp 两档；真实身份是自带的市场键。
     market: derivative ? 'perp' : 'spot',
+    marketType: market,
     orderTypes: ['limit', 'market'],
     credentialFields: credentialFieldsOf(info, mode),
 
