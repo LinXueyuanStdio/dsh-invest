@@ -22,6 +22,7 @@ import {
   SINA_HK_DATASET,
   SINA_METALS_ASSETS,
   SINA_METALS_DATASET,
+  SINA_WORLD_INDICES_DATASET,
   SINA_REFERER,
   SINA_US_ASSETS,
   SINA_US_DATASET,
@@ -43,8 +44,27 @@ const HF_XAU = 'var hq_str_hf_XAU="3544.96,3625.010,3544.96,3545.31,3636.63,3514
 const NF_AU0 = 'var hq_str_nf_AU0="黄金连续,004244,771.000,773.660,760.360,0.000,764.780,764.860,764.840,0.000,778.640,2,1,154037.000,114382,沪,黄金,2026-11-21,1,,,,,,,,,768.010,764.760,2,764.700,1,764.660,1,764.540,3,764.880,2,765.000,1,765.100,2,765.120,2";';
 const NF_IF0 = 'var hq_str_nf_IF0="3889.800,3889.800,3836.000,3869.000,103707,400258664.200,188038.000,3869.000,0.000,4307.200,3524.400,0.000,0.000,3925.800,3915.800,185046.000,3868.600,1,0.000,0,0.000,0,0.000,0,0.000,0,3869.000,2,0.000,0,0.000,0,0.000,0,0.000,0,2026-11-20,15:00:00,400,1,,,,,,,,,3859.514,沪深300指数期货连续";';
 
+const HF_A50 = 'var hq_str_hf_CHA50CFD="12551.780,,12552.000,12553.000,12669.000,12550.000,02:12:01,12623.000,12623.000,1019690,5,9,2026-11-21,富时A50期指连续,0";';
+const HF_HSI = 'var hq_str_hf_HSI="22202.400,,22200.000,22205.000,22406.000,22188.000,02:11:14,22411.000,22405.000,19599,5,3,2026-11-21,恒生指数期货,0";';
+const HF_YM = 'var hq_str_hf_YM="48756.690,,48758.000,48761.000,49656.000,48738.000,02:12:02,49180.000,49237.000,0,2,3,2026-11-21,道琼斯指数期货,0";';
+const HF_NK = 'var hq_str_hf_NK="55170.200,,55170.000,55185.000,57150.000,55115.000,02:12:00,56555.000,56460.000,46999,1,3,2026-11-21,日经225指数期货,0";';
+const NF_IC0 = 'var hq_str_nf_IC0="6069.800,6093.800,5891.600,5902.000,155810,931548032.800,190090.000,5902.000,0.000,6799.000,5563.000,0.000,0.000,6179.000,6181.000,181398.000,5902.000,68,0.000,0,0.000,0,0.000,0,0.000,0,5904.600,1,0.000,0,0.000,0,0.000,0,0.000,0,2026-11-20,15:00:00,1,1,,,,,,,,,5978.744,中证500指数期货连续";';
+const NF_IH0 = 'var hq_str_nf_IH0="2701.000,2727.400,2669.000,2721.600,59501,160387162.600,79153.000,2721.600,0.000,2997.200,2452.400,0.000,0.000,2731.200,2724.800,73866.000,2721.600,5,0.000,0,0.000,0,0.000,0,0.000,0,2722.200,6,0.000,0,0.000,0,0.000,0,0.000,0,2026-11-20,15:00:00,1,1,,,,,,,,,2701.103,上证50指数期货连续";';
+const NF_IM0 = 'var hq_str_nf_IM0="5760.000,5769.800,5535.200,5545.600,288059,1632353117.200,337731.000,5545.600,0.000,6464.600,5289.400,0.000,0.000,5876.800,5877.000,320307.000,5545.000,12,0.000,0,0.000,0,0.000,0,0.000,0,5545.600,8,0.000,0,0.000,0,0.000,0,0.000,0,2026-11-20,15:00:00,1,1,,,,,,,,,5782.231,中证1000指数期货连续";';
+const HK_HSCEI = 'var hq_str_rt_hkHSCEI="HSCEI,恒生中国企业指数,7568.190,7690.340,7608.430,7514.150,7554.370,-135.970,-1.770,0.000,0.000,89048740.167,3179671868,0.000,0.000,9585.820,7404.470,2026/11/20,16:08:54,,,,,,";';
+const INT_HSI = 'var hq_str_int_hangseng="恒生指数,22410.80,-430.82,-1.89";';
+const INT_NKY = 'var hq_str_int_nikkei="日经指数,44946.64,-408.35,-0.90";';
+const INT_FTSE = 'var hq_str_int_ftse="伦敦指数,9284.83,70.85,0.77";';
+const B_DAX = 'var hq_str_b_DAX="德国DAX指数,24839.0605,-624.75,-2.45,9/26/2025,2025-09-26,2026-11-21";';
+const B_CAC = 'var hq_str_b_CAC="法国CAC40指数,7955.5400,-125.20,-1.55,9/26/2025,2025-09-26,2026-11-21";';
+const INT_DJI = 'var hq_str_int_dji="道琼斯,46247.29,299.97,0.65";';
+const INT_NDX = 'var hq_str_int_nasdaq="纳斯达克,22484.07,99.37,0.44";';
+const INT_SPX = 'var hq_str_int_sp500="标普指数,6643.70,38.98,0.59";';
+
 const SAMPLE = [
   HK_HSI, HK_00700, US_DJI, US_AAPL, HF_GC, HF_XAU, NF_AU0, NF_IF0,
+  HF_A50, HF_HSI, HF_YM, HF_NK, NF_IC0, NF_IH0, NF_IM0,
+  HK_HSCEI, INT_HSI, INT_NKY, INT_FTSE, B_DAX, B_CAC, INT_DJI, INT_NDX, INT_SPX,
 ].join('\n');
 
 /** 可转债 JSON（截断但字段完整）。 */
@@ -192,8 +212,24 @@ describe('parseSinaQuote', () => {
     });
   });
 
-  it('中金所 nf_ 行（字段 0 是纯数字）不解析，交给调用方记 unavailable', () => {
-    expect(parseSinaQuote('if', 'nf_IF0', rows.get('nf_IF0')!)).toBeUndefined();
+  it('中金所 nf_ 行（字段 0 是数字）按股指列序解析，昨收取第 14 列', () => {
+    const quote = parseSinaQuote('if', 'nf_IF0', rows.get('nf_IF0')!);
+    expect(quote).toBeDefined();
+    expect(quote?.price).toBe(3869);
+    // 最新 3869、昨收 3915.8：参考数据源同日显示 -46.8 / -1.20%。
+    expect(quote?.previousClose).toBe(3915.8);
+    expect(quote?.change).toBeCloseTo(-46.8, 4);
+    expect(quote?.changePct).toBeCloseTo(-1.1952, 3);
+    expect(quote?.marketTime).toBe('2026-11-20 15:00:00');
+  });
+
+  it('指数 int_ / b_ 行按「价格 / 涨跌 / 涨跌幅」解析', () => {
+    const ftse = parseSinaQuote('ftse', 'int_ftse', ['伦敦指数', '9284.83', '70.85', '0.77']);
+    expect(ftse?.price).toBe(9284.83);
+    expect(ftse?.previousClose).toBe(9213.98);
+    const dax = parseSinaQuote('dax', 'b_DAX', ['德国DAX指数', '24839.0605', '-624.75', '-2.45', '9/26/2025']);
+    expect(dax?.price).toBe(24839.0605);
+    expect(dax?.changePct).toBe(-2.45);
   });
 
   it('关键字段缺失/非数时 undefined', () => {
@@ -290,6 +326,7 @@ describe('dataset', () => {
       'sina:global',
       SINA_HK_DATASET,
       SINA_US_DATASET,
+      'sina:world-indices',
       SINA_FUTURES_DATASET,
       SINA_METALS_DATASET,
       SINA_CONVERTIBLES_DATASET,
@@ -313,7 +350,8 @@ describe('dataset', () => {
     const cases: Array<[string, string]> = [
       [SINA_HK_DATASET, 'https://hq.sinajs.cn/list=rt_hkHSI,rt_hkHSCEI,rt_hkHSTECH,rt_hk00700,rt_hk09988,rt_hk03690,rt_hk01810,rt_hk00939,rt_hk02318,rt_hk00388'],
       [SINA_US_DATASET, 'https://hq.sinajs.cn/list=gb_$dji,gb_ixic,gb_$inx,gb_aapl,gb_msft,gb_nvda,gb_tsla,gb_amzn,gb_googl,gb_meta'],
-      [SINA_FUTURES_DATASET, 'https://hq.sinajs.cn/list=nf_AU0,nf_AG0,nf_CU0,nf_RB0,nf_I0,nf_SC0,nf_RU0,nf_M0,hf_GC,hf_SI,hf_CL,hf_OIL'],
+      [SINA_FUTURES_DATASET, 'https://hq.sinajs.cn/list=hf_CHA50CFD,hf_HSI,hf_YM,hf_NK,nf_IF0,nf_IC0,nf_IH0,nf_IM0,nf_AU0,nf_AG0,nf_CU0,nf_RB0,nf_I0,nf_SC0,nf_RU0,nf_M0,hf_GC,hf_SI,hf_CL,hf_OIL'],
+      [SINA_WORLD_INDICES_DATASET, 'https://hq.sinajs.cn/list=int_hangseng,rt_hkHSCEI,int_nikkei,int_ftse,b_DAX,b_CAC,int_dji,int_nasdaq,int_sp500'],
       [SINA_METALS_DATASET, 'https://hq.sinajs.cn/list=hf_XAU,hf_XAG,hf_GC,hf_SI,nf_AU0,nf_AG0'],
     ];
     for (const [id, expected] of cases) {

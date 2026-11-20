@@ -26,6 +26,7 @@ describe('apply', () => {
       'sina:global',
       'sina:hk',
       'sina:us',
+      'sina:world-indices',
       'sina:futures',
       'sina:metals',
       'sina:convertibles',

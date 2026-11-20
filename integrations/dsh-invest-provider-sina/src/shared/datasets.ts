@@ -102,6 +102,9 @@ export const SINA_US_DATASET = 'sina:us';
 /** 期货快照（国内商品 + 外盘）。 */
 export const SINA_FUTURES_DATASET = 'sina:futures';
 
+/** 全球指数（行情页「全球」页的三区域九格；与首页的 `sina:global` 不是同一份）。 */
+export const SINA_WORLD_INDICES_DATASET = 'sina:world-indices';
+
 /** 黄金 / 白银快照。 */
 export const SINA_METALS_DATASET = 'sina:metals';
 
@@ -162,8 +165,38 @@ export const SINA_US_ASSETS: readonly SinaQuoteAsset[] = [
   { id: 'meta', symbol: 'gb_meta' },
 ];
 
-/** 期货：国内商品在前（`nf_`），外盘在后（`hf_`）。 */
+/**
+ * 全球指数：亚太（恒生 / 国企 / 日经）、欧非中东（富时 / DAX / CAC）、美洲（道指 / 纳指 / 标普）。
+ *
+ * 九行来自三种上游形状：`int_`（亚太与美股指数）、`b_`（欧洲指数）、`rt_hk`（国企指数）。
+ * 按 symbol 前缀分派解析，不按「第几列涨跌」猜。
+ */
+export const SINA_WORLD_INDICES: readonly SinaQuoteAsset[] = [
+  { id: 'hsi', symbol: 'int_hangseng' },
+  { id: 'hscei', symbol: 'rt_hkHSCEI' },
+  { id: 'nikkei', symbol: 'int_nikkei' },
+  { id: 'ftse', symbol: 'int_ftse' },
+  { id: 'dax', symbol: 'b_DAX' },
+  { id: 'cac', symbol: 'b_CAC' },
+  { id: 'dji', symbol: 'int_dji' },
+  { id: 'nasdaq', symbol: 'int_nasdaq' },
+  { id: 'sp500', symbol: 'int_sp500' },
+];
+
+/**
+ * 期货：股指期货在前（中金所 `nf_` 与外盘 `hf_`），然后国内商品（`nf_`）、外盘商品（`hf_`）。
+ *
+ * 中金所的 `nf_*` 与商品列序不同（字段 0 就是开盘价），解析按「字段 0 是否纯数字」分派。
+ */
 export const SINA_FUTURES_ASSETS: readonly SinaQuoteAsset[] = [
+  { id: 'a50', symbol: 'hf_CHA50CFD' },
+  { id: 'hsiF', symbol: 'hf_HSI' },
+  { id: 'ym', symbol: 'hf_YM' },
+  { id: 'nkF', symbol: 'hf_NK' },
+  { id: 'if', symbol: 'nf_IF0' },
+  { id: 'ic', symbol: 'nf_IC0' },
+  { id: 'ih', symbol: 'nf_IH0' },
+  { id: 'im', symbol: 'nf_IM0' },
   { id: 'au', symbol: 'nf_AU0' },
   { id: 'ag', symbol: 'nf_AG0' },
   { id: 'cu', symbol: 'nf_CU0' },
@@ -220,6 +253,12 @@ export const CONVERTIBLES_DEFAULT_LIMIT = 20;
 
 /** 可转债单次条数上限；上游列表一页给得动，再大也没人看。 */
 export const CONVERTIBLES_MAX_LIMIT = 100;
+
+/** 可转债榜单的排序：成交额（默认）、涨幅、跌幅。上游换 `sort`/`asc` 参数，不需要第二条 dataset。 */
+export type ConvertibleSort = 'amount' | 'gainers' | 'losers';
+
+/** 三种排序的取值（参数校验与错误消息共用）。 */
+export const CONVERTIBLE_SORTS: readonly ConvertibleSort[] = ['amount', 'gainers', 'losers'];
 
 /** 可转债的一行（JSON 接口给的是 UTF-8，中文名可用）。 */
 export interface SinaConvertibleRow {
