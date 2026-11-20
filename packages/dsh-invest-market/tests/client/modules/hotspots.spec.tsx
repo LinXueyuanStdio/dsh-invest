@@ -40,8 +40,7 @@ function mountHotspots(options: {
 } = {}): Mounted {
   return mount(createElement(HotspotsGrid, {
     value: options.value ?? PAYLOAD,
-    t: (key: string) => DICT_EN[key] ?? key,
-    locale: 'en',
+    t: (key: string) => (DICT_EN as Record<string, string>)[key] ?? key,
     retry: () => undefined,
     closed: false,
     ...(options.onOpenInstrument === undefined ? {} : { onOpenInstrument: options.onOpenInstrument }),

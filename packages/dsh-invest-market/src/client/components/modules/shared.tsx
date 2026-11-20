@@ -11,10 +11,29 @@
  * @module dsh-invest-market/client/components/modules/shared
  */
 
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { formatClock, type Tone } from '../../format.ts';
-import type { Translate } from '../../i18n.ts';
+import {
+  boundTranslate,
+  DEFAULT_LOCALE,
+  NAMESPACE,
+  type LocaleSource,
+  type Translate,
+} from '../../i18n.ts';
 import type { DatasetState } from '../../use-dataset.ts';
+
+/** 当前语言 + 翻译函数（语言面晚到时页面自己重渲染）。 */
+export function useLocale(source: LocaleSource): { t: Translate; locale: string } {
+  const face = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
+  const active = face?.getSnapshot().active ?? DEFAULT_LOCALE;
+  return { t: boundTranslate(face, NAMESPACE), locale: active };
+}
 
 /** 把未知值收窄成数组；缓存/旧 provider 的形状不认时按空处理。 */
 export function listOf<T>(value: readonly T[] | undefined): readonly T[] {
@@ -259,6 +278,15 @@ export function Card(props: {
       {props.children}
     </div>
   );
+}
+
+/** 分区标题行的重试按钮：只有「有旧值/缓存值」时才出现。 */
+export function retryActionOf<T>(
+  t: Translate,
+  state: DatasetState<T>,
+): { readonly label: string; readonly onClick: () => void } | undefined {
+  if (state.status !== 'ready' || (!state.cached && !state.stale)) return undefined;
+  return { label: t('state.retry'), onClick: state.retry };
 }
 
 /** 一组数据态里最新的一帧时间（只看 ready）。 */

@@ -19,7 +19,7 @@ afterEach(() => {
 
 /** 英文文案：按字典 key 取并插值（与真实 Translate 同形）。 */
 const translate = (key: string, params?: Record<string, string | number>): string =>
-  interpolate(DICT_EN[key] ?? key, params);
+  interpolate((DICT_EN as Record<string, string>)[key] ?? key, params);
 
 /** 挂一条涨跌家数。 */
 function mountBreadth(rising: number, falling: number, flat: number): Mounted {

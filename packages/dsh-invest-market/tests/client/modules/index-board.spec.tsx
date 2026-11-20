@@ -20,7 +20,7 @@ afterEach(() => {
 
 /** 英文文案：按字典 key 取并插值（与真实 Translate 同形）。 */
 const translate = (key: string, params?: Record<string, string | number>): string =>
-  interpolate(DICT_EN[key] ?? key, params);
+  interpolate((DICT_EN as Record<string, string>)[key] ?? key, params);
 
 /** 一条指数报价。 */
 function quote(id: 'sse' | 'szse' | 'chinext' | 'star50', price: number, changePct: number): IndexQuote {

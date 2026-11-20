@@ -38,13 +38,7 @@ import {
 } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
-import {
-  boundTranslate,
-  DEFAULT_LOCALE,
-  NAMESPACE,
-  type LocaleSource,
-  type Translate,
-} from '../i18n.ts';
+import type { LocaleSource, Translate } from '../i18n.ts';
 import {
   formatClock,
   formatPct,
@@ -52,6 +46,13 @@ import {
   toneOf,
 } from '../format.ts';
 import { defaultDatasetCache, type DatasetCache } from '../dataset-cache.ts';
+import {
+  FLASH_PARAMS,
+  HEADLINES_PARAMS,
+  HOTSPOTS_PARAMS,
+  MOVERS_PARAMS,
+  TURNOVER_PARAMS,
+} from '../dataset-params.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { isQuietPhase, resolveMarketPhase } from '../market-phase.ts';
 import { INDEX_TICKERS } from '../instrument-link.ts';
@@ -84,9 +85,11 @@ import {
   listOf,
   maybeChip,
   toneClass,
+  useLocale,
   type ChipSpec,
 } from './modules/shared.tsx';
 import { BreadthBody } from './modules/breadth.tsx';
+import { GlobalIndices } from './modules/global-indices.tsx';
 import { HotspotsGrid } from './modules/hotspots.tsx';
 import { INDEX_IDS, IndexBoard } from './modules/index-board.tsx';
 import { MoversGrid } from './modules/movers.tsx';
@@ -107,64 +110,6 @@ export interface MarketSurfaceProps {
   readonly now?: () => number;
   /** 打开标的详情；缺省时卡片/行不可点（没有详情能力的旧宿主）。 */
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
-}
-
-/** 固定七个全球资产的展示顺序。 */
-const GLOBAL_IDS: readonly GlobalAssetId[] = [
-  'sse', 'hangSeng', 'nasdaq', 'kospi', 'nikkei', 'brent', 'newYorkGold',
-];
-
-/** 每个全球资产所在市场的时区：判断「这条报价是不是今天的」只看当地日期。 */
-const GLOBAL_ZONES: Readonly<Record<GlobalAssetId, string>> = {
-  sse: 'Asia/Shanghai',
-  hangSeng: 'Asia/Hong_Kong',
-  nasdaq: 'America/New_York',
-  kospi: 'Asia/Seoul',
-  nikkei: 'Asia/Tokyo',
-  brent: 'Europe/London',
-  newYorkGold: 'America/New_York',
-};
-
-/** 当地日期 `YYYY-MM-DD`。 */
-function localDate(now: number, zone: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: zone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(now));
-}
-
-/**
- * 这条全球报价是不是「今天」的。
- *
- * 新浪的时间戳不保证是交易所当地时钟还是北京时间，所以两个日期任一与报价日期相同
- * 就算今天 —— 宁可少标一次休市，也不要把刚收盘那几小时标成休市。两个都不是今天，
- * 才说明这条报价至少隔了一个交易日：该说「休市」，而不是把昨天的价格冒充成刚取到的。
- * 没有 `marketTime` 的旧载荷不猜。
- * @param quote - 一条全球报价。
- * @param now - 当前时刻。
- * @returns 已知来源日期时给 true/false；没有时间戳时 undefined。
- */
-function quoteFromToday(quote: GlobalQuote, now: number): boolean | undefined {
-  if (typeof quote.marketTime !== 'string' || quote.marketTime.length < 10) return undefined;
-  const date = quote.marketTime.slice(0, 10);
-  return date === localDate(now, GLOBAL_ZONES[quote.id])
-    || date === localDate(now, 'Asia/Shanghai');
-}
-
-/** 每张 dataset 的参数（对象在模块级固定，避免每次渲染重订阅）。 */
-const TURNOVER_PARAMS = Object.freeze({ limit: 5 });
-const MOVERS_PARAMS = Object.freeze({ limit: 5 });
-const HOTSPOTS_PARAMS = Object.freeze({ limit: 5 });
-const HEADLINES_PARAMS = Object.freeze({ limit: 10 });
-const FLASH_PARAMS = Object.freeze({ limit: 10 });
-
-/** 当前语言 + 翻译函数。 */
-function useLocale(source: LocaleSource): { t: Translate; locale: string } {
-  const face = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
-  const active = face?.getSnapshot().active ?? DEFAULT_LOCALE;
-  return { t: boundTranslate(face, NAMESPACE), locale: active };
 }
 
 /** 是合法的交易状态吗（缓存里可能是旧形状）。 */
@@ -191,94 +136,6 @@ function phaseChip(t: Translate, phase: MarketStatus): ChipSpec | undefined {
   if (phase === 'break') return { tone: 'closed', label: t('status.break') };
   if (phase === 'preopen') return { tone: 'closed', label: t('status.preopen') };
   return undefined;
-}
-
-/**
- * 七个全球资产：一条横向报价带。
- *
- * 七行同构、横向扫读，用分隔线而不是七张卡片 —— 它们本来就是并列的同一个问题
- * 「世界今天怎么样」，拆成七张卡只会让每一张都读不出分量。
- */
-function GlobalTape(props: {
-  value: GlobalPayload;
-  t: Translate;
-  locale: string;
-  closed: boolean;
-  now: number;
-  onOpenInstrument?: (target: OpenInstrumentTarget) => void;
-}): ReactNode {
-  const { value, t, locale, closed, now } = props;
-  const quotes = listOf<GlobalQuote>(value.quotes);
-  const unavailable = listOf<GlobalAssetId>(value.unavailable);
-  if (quotes.length === 0) return <EmptyState t={t} closed={closed} />;
-  return (
-    <div className="dsh-invest-market-global" role="group" aria-label={t('section.global')}>
-      {GLOBAL_IDS.map((id) => {
-        const quote = quotes.find((one) => one.id === id);
-        const missing = quote === undefined || unavailable.includes(id);
-        // 有报价但当地日期不是今天：那个市场休市。和「这一帧里没有它」是两回事。
-        const closedQuote = quote !== undefined && quoteFromToday(quote, now) === false;
-        const tone = toneOf(quote?.changePct);
-        const stateLabel = missing ? t('state.unavailable') : closedQuote ? t('state.closed') : undefined;
-        const open = quote === undefined || props.onOpenInstrument === undefined
-          ? undefined
-          : () => {
-            props.onOpenInstrument?.(id === 'sse'
-              ? {
-                instrumentId: 'eastmoney.index:000001',
-                template: 'index',
-                assetClass: 'index',
-                name: t('global.sse'),
-                price: quote.price,
-                changePct: quote.changePct,
-              }
-              : {
-                instrumentId: `sina-global:${id}`,
-                template: 'market:quote',
-                name: t(`global.${id}`),
-                price: quote.price,
-                changePct: quote.changePct,
-              });
-          };
-        const content = (
-          <>
-            <span className="dsh-invest-market-global-name">{t(`global.${id}`)}</span>
-            <span className={`dsh-invest-market-global-price ${toneClass(tone)}`}>
-              {quote === undefined ? '—' : formatPrice(quote.price, locale)}
-            </span>
-            <span className="dsh-invest-market-global-meta">
-              <span className={`dsh-invest-market-global-pct ${toneClass(tone)}`}>
-                {quote === undefined ? '—' : formatPct(quote.changePct)}
-              </span>
-              {stateLabel === undefined ? null : (
-                <span className="dsh-invest-market-item-state">{stateLabel}</span>
-              )}
-            </span>
-          </>
-        );
-        const className = `dsh-invest-market-global-item${missing ? ' is-unavailable' : ''}`;
-        if (open === undefined) {
-          return (
-            <div key={id} className={className} data-global-id={id} title={stateLabel}>
-              {content}
-            </div>
-          );
-        }
-        return (
-          <button
-            key={id}
-            type="button"
-            data-global-id={id}
-            className={`${className} is-clickable`}
-            aria-label={t('instrument.open', { name: t(`global.${id}`) })}
-            onClick={open}
-          >
-            {content}
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 /**
@@ -385,13 +242,12 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
       <Section kind="global" title={t('section.global')} chips={chipsFor(global)}>
         <SectionBody state={global} t={t} closed={false} skeleton={<SkeletonRows rows={1} />}>
           {(value) => (
-            <GlobalTape
+            <GlobalIndices
               value={value}
               t={t}
               locale={locale}
-              closed={false}
               now={nowMs}
-              {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
+              {...(props.onOpenInstrument === undefined ? {} : { onOpen: props.onOpenInstrument })}
             />
           )}
         </SectionBody>
