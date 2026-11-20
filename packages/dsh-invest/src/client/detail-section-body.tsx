@@ -151,15 +151,23 @@ function numberOfText(value: string | undefined): number | undefined {
   return base;
 }
 
-/** 对数柱高：营收和净利差几个数量级时也能看出趋势。 */
-function barHeight(value: number | undefined, max: number): string {
-  if (value === undefined) return '0%';
-  const magnitude = Math.log10(Math.abs(value) + 1) / Math.log10(max + 1);
-  return `${Math.max(3, Math.min(100, magnitude * 100)).toFixed(1)}%`;
+/** 顶部数字带的标题、期间与 3–4 个关键数字。 */
+interface ProfileFigures {
+  readonly title: string;
+  readonly period?: string;
+  readonly items: readonly { readonly label: string; readonly value: string }[];
 }
 
-/** 简况顶部 KPI：从财务/行情 facts 里挑 3–4 个最关键的数字。 */
-function profileKpis(sections: readonly ProfileSection[]): readonly { readonly label: string; readonly value: string }[] {
+/**
+ * 简况顶部的数字带：财务表优先（营收 / 归母净利 / ROE / 毛利率），
+ * 没有财务时退到行情 facts（加密的 24h 行情、ETF 的规模）。
+ *
+ * 期间要与数字一起出现 —— 一串「1504.20亿」不写清是三季报还是年报，
+ * 读者会把它当成最新一期而不知道口径。
+ * @param sections - 简况各段。
+ * @returns 数字带；没有可用的数字时 undefined。
+ */
+function profileFigures(sections: readonly ProfileSection[]): ProfileFigures | undefined {
   const financials = sections.find((one) => one.id === 'financials');
   if (financials?.kind === 'table' && financials.rows.length > 0) {
     const row = financials.rows[0]!;
@@ -168,58 +176,178 @@ function profileKpis(sections: readonly ProfileSection[]): readonly { readonly l
       const value = row[index];
       return label === undefined || value === undefined || value === '—' ? undefined : { label, value };
     };
-    const out = [pick(1), pick(3), pick(7), pick(8)].filter((one): one is { label: string; value: string } => one !== undefined);
-    if (out.length >= 2) return out;
+    const items = [pick(1), pick(3), pick(7), pick(8)].filter((one): one is { label: string; value: string } => one !== undefined);
+    if (items.length >= 2) {
+      return {
+        title: financials.title,
+        ...(row[0] === undefined ? {} : { period: row[0] }),
+        items,
+      };
+    }
   }
   const market = sections.find((one) => one.id === 'asset-market' || one.id === 'coin-market' || one.id === 'fund-size');
   if (market?.kind === 'facts') {
-    return market.facts.filter((one) => one.value !== '—').slice(0, 4);
+    const items = market.facts.filter((one) => one.value !== '—').slice(0, 4);
+    if (items.length > 0) return { title: market.title, items };
   }
-  return [];
+  return undefined;
 }
 
-/** 财务柱状图：营业收入 / 归母净利润。 */
-function FinancialBars(props: {
+/**
+ * 简况的时间口径：中文用相对时间，英文自己拼一句话。
+ *
+ * 不复用 `formatRelativeTime` 的返回值：它写死中文（「3小时前」），
+ * 英文界面里会突然冒出一段中文。
+ * @param updatedAt - 数据源给的更新时间（epoch ms）。
+ * @param locale - 插件语言。
+ * @returns 可读的更新时间；缺失时 undefined。
+ */
+function updatedText(updatedAt: number | undefined, locale: 'zh' | 'en'): string | undefined {
+  if (updatedAt === undefined || !Number.isFinite(updatedAt)) return undefined;
+  if (locale === 'zh') return `更新于 ${formatRelativeTime(updatedAt)}`;
+  const diff = Date.now() - updatedAt;
+  if (diff < 60_000) return 'Updated just now';
+  if (diff < 3_600_000) return `Updated ${Math.floor(diff / 60_000)} min ago`;
+  if (diff < 86_400_000) return `Updated ${Math.floor(diff / 3_600_000)} h ago`;
+  return `Updated ${new Date(updatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+}
+
+/**
+ * 报告期的短标签：A 股「2026三季报」→ `2026Q3`，年报只留年份。
+ *
+ * 图表每格只有 30px 左右，完整报告期放不下；「2026…」又会让三期看似相同。
+ * 认不出的写法只截前 6 个字符，不猜它的口径。
+ * @param label - 原始报告期。
+ * @returns 轴上的短标签。
+ */
+function shortPeriod(label: string): string {
+  const year = /(\d{4})/.exec(label)?.[1];
+  if (year === undefined) return label.slice(0, 6);
+  if (label.includes('一季报')) return `${year}Q1`;
+  if (label.includes('中报') || label.includes('半年报')) return `${year}H1`;
+  if (label.includes('三季报')) return `${year}Q3`;
+  return year;
+}
+
+/** 一列是否该按数字右对齐：除首列外每一格都是数字 / 百分比 / 金额或 —。 */
+function numericColumns(section: Extract<ProfileSection, { kind: 'table' }>): readonly boolean[] {
+  return section.columns.map((_, index) => {
+    if (index === 0) return false;
+    const cells = section.rows
+      .map((row) => row[index]?.trim())
+      .filter((cell): cell is string => cell !== undefined && cell !== '');
+    if (cells.length === 0) return false;
+    return cells.every((cell) => cell === '—' || /^[-+]?\d[\d,.]*(?:%|亿|万|千|倍|元|股|手|份)?$/.test(cell));
+  });
+}
+
+/** 摘要仍然要截断:视觉上有省略号,但装进 DOM 的应该是它真正显示的那一段。 */
+function clipDigest(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length > 60 ? `${clean.slice(0, 60)}…` : clean;
+}
+
+/** 折叠时的一行摘要：让 15 段在展开前也能扫。 */
+function sectionDigest(section: ProfileSection): string | undefined {
+  if (section.kind === 'facts') {
+    const fact = section.facts.find((one) => one.value !== '—' && one.value.trim() !== '');
+    return fact === undefined ? undefined : clipDigest(fact.value);
+  }
+  if (section.kind === 'table') {
+    const row = section.rows[0];
+    if (row === undefined) return undefined;
+    const cells = row.filter((cell) => cell !== '—' && cell.trim() !== '').slice(0, 2);
+    return cells.length === 0 ? undefined : clipDigest(cells.join(' · '));
+  }
+  const text = clipDigest(section.text);
+  return text === '' ? undefined : text;
+}
+
+/** 一段财务/主营数字，供图表排版。 */
+interface PeriodValue {
+  readonly label: string;
+  readonly first?: number;
+  readonly second?: number;
+  readonly firstText?: string;
+  readonly secondText?: string;
+}
+
+/**
+ * 报告期柱状图：营收与净利并排，零线按正负值分。
+ *
+ * 不是「每期一行、每行一根对数柱」：那让 6 个报告期占掉 250px，而且两期之间的
+ * 高低差看不出来。并排柱共用一个零线，亏损期会真的画到零线下方。
+ * @param props - 段、取数下标与图例文案。
+ * @returns 图表；不足两期时 null。
+ */
+function ProfileBars(props: {
   readonly section: Extract<ProfileSection, { kind: 'table' }>;
+  readonly firstIndex: number;
+  readonly secondIndex: number;
   readonly locale: 'zh' | 'en';
 }): ReactNode {
-  const rows = props.section.rows.slice().reverse();
-  const values = rows.map((row) => ({
-    label: row[0] ?? '',
-    revenue: numberOfText(row[1]),
-    profit: numberOfText(row[3]),
-  })).filter((one) => one.revenue !== undefined || one.profit !== undefined);
+  const { section, firstIndex, secondIndex } = props;
+  const values: PeriodValue[] = section.rows
+    .slice()
+    .reverse()
+    .map((row) => {
+      const first = numberOfText(row[firstIndex]);
+      const second = numberOfText(row[secondIndex]);
+      return {
+        label: row[0] ?? '',
+        ...(first === undefined ? {} : { first }),
+        ...(second === undefined ? {} : { second }),
+        ...(row[firstIndex] === undefined ? {} : { firstText: row[firstIndex] }),
+        ...(row[secondIndex] === undefined ? {} : { secondText: row[secondIndex] }),
+      };
+    })
+    .filter((one) => one.first !== undefined || one.second !== undefined)
+    .slice(-8);
   if (values.length < 2) return null;
-  const max = Math.max(...values.flatMap((one) => [one.revenue ?? 0, one.profit ?? 0]).map((one) => Math.abs(one)), 1);
+  const numbers = values.flatMap((one) => [one.first ?? 0, one.second ?? 0]);
+  const max = Math.max(0, ...numbers);
+  const min = Math.min(0, ...numbers);
+  const span = max - min;
+  if (span <= 0) return null;
+  /** 零线距底部的百分比：全为正时就是底边。 */
+  const zero = (-min / span) * 100;
+  const bar = (tone: 'is-revenue' | 'is-profit', value: number | undefined, text: string | undefined): ReactNode => {
+    if (value === undefined) return null;
+    const height = `${(Math.abs(value) / span) * 100}%`;
+    return createElement('span', {
+      className: `dsh-invest-detail-profile-bar ${tone}${value < 0 ? ' is-negative' : ''}`,
+      style: value < 0 ? { height, top: `${100 - zero}%` } : { height, bottom: `${zero}%` },
+      ...(text === undefined ? {} : { title: text }),
+    });
+  };
   return createElement('div', { className: 'dsh-invest-detail-profile-chart', 'data-testid': 'stock-detail-financial-chart' },
     createElement('div', { className: 'dsh-invest-detail-profile-legend' },
-      createElement('span', { className: 'is-revenue' }, props.section.columns[1] ?? copy(props.locale, '营收', 'Revenue')),
-      createElement('span', { className: 'is-profit' }, props.section.columns[3] ?? copy(props.locale, '净利', 'Profit'))),
-    createElement('div', { className: 'dsh-invest-detail-profile-bars' },
-      ...values.map((one, index) => createElement('div', { className: 'dsh-invest-detail-profile-bar-row', key: `${one.label}-${index}` },
-        createElement('span', { className: 'dsh-invest-detail-profile-bar-label', title: one.label }, one.label),
-        createElement('span', { className: 'dsh-invest-detail-profile-bar-pair' },
-          createElement('span', { className: 'dsh-invest-detail-profile-bar-track' },
-            createElement('span', { className: 'dsh-invest-detail-profile-bar-fill is-revenue', style: { height: barHeight(one.revenue, max) }, title: one.revenue === undefined ? '—' : String(one.revenue) })),
-          createElement('span', { className: 'dsh-invest-detail-profile-bar-track' },
-            createElement('span', { className: 'dsh-invest-detail-profile-bar-fill is-profit', style: { height: barHeight(one.profit, max) }, title: one.profit === undefined ? '—' : String(one.profit) })))))));
+      createElement('span', { className: 'is-revenue' }, section.columns[firstIndex] ?? copy(props.locale, '营收', 'Revenue')),
+      createElement('span', { className: 'is-profit' }, section.columns[secondIndex] ?? copy(props.locale, '净利', 'Profit'))),
+    createElement('div', { className: 'dsh-invest-detail-profile-plot' },
+      ...values.map((one, index) => createElement('div', { className: 'dsh-invest-detail-profile-group', key: `${one.label}-${index}` },
+        createElement('div', { className: 'dsh-invest-detail-profile-columns' },
+          createElement('span', { className: 'dsh-invest-detail-profile-zero', style: { bottom: `${zero}%` } }),
+          bar('is-revenue', one.first, one.firstText),
+          bar('is-profit', one.second, one.secondText)),
+        createElement('span', { className: 'dsh-invest-detail-profile-bar-label', title: one.label }, shortPeriod(one.label))))));
 }
 
 /** 主营构成：占比条。 */
 function CompositionBars(props: {
   readonly section: Extract<ProfileSection, { kind: 'table' }>;
 }): ReactNode {
-  const rows = props.section.rows.slice(0, 10).map((row) => ({
+  const rows = props.section.rows.slice(0, 8).map((row) => ({
     label: [row[0], row[1]].filter((one) => one !== undefined && one !== '—' && one !== '').join(' · '),
     share: numberOfText(row[3]),
-  })).filter((one) => one.share !== undefined && one.share > 0);
+  })).filter((one) => one.share !== undefined && one.share > 0).slice(0, 6);
   if (rows.length === 0) return null;
   return createElement('div', { className: 'dsh-invest-detail-profile-chart', 'data-testid': 'stock-detail-business-chart' },
     ...rows.map((one, index) => createElement('div', { className: 'dsh-invest-detail-profile-composition-row', key: `${one.label}-${index}` },
       createElement('span', { className: 'dsh-invest-detail-profile-composition-label', title: one.label }, one.label),
+      createElement('span', { className: 'dsh-invest-detail-profile-composition-value' }, `${one.share!.toFixed(2)}%`),
       createElement('span', { className: 'dsh-invest-detail-profile-composition-track' },
-        createElement('span', { className: 'dsh-invest-detail-profile-composition-fill', style: { width: `${Math.min(100, one.share!)}%` } })),
-      createElement('span', { className: 'dsh-invest-detail-profile-composition-value' }, `${one.share!.toFixed(2)}%`))));
+        createElement('span', { className: 'dsh-invest-detail-profile-composition-fill', style: { width: `${Math.min(100, one.share!)}%` } })))));
 }
 
 /** 简况里的适度可视化；未知 section 返回 null（仍显示原表格）。 */
@@ -228,9 +356,10 @@ function ProfileVisual(props: {
   readonly locale: 'zh' | 'en';
 }): ReactNode {
   if (props.section.kind !== 'table') return null;
-  if (props.section.id === 'financials') return FinancialBars({ section: props.section, locale: props.locale });
+  if (props.section.id === 'financials') {
+    return ProfileBars({ section: props.section, firstIndex: 1, secondIndex: 3, locale: props.locale });
+  }
   if (props.section.id === 'business') return CompositionBars({ section: props.section });
-  if (props.section.id === 'forecast') return FinancialBars({ section: props.section, locale: props.locale });
   return null;
 }
 
@@ -242,18 +371,26 @@ function ProfileSectionView(props: {
   readonly onToggle: () => void;
 }): ReactNode {
   const { section, locale, open, onToggle } = props;
+  const numeric = section.kind === 'table' ? numericColumns(section) : [];
   const body = section.kind === 'facts'
     ? createElement('dl', { className: 'dsh-invest-detail-facts' },
       ...section.facts.map((fact) => createElement('div', { className: 'dsh-invest-detail-fact', key: fact.label },
         createElement('dt', null, fact.label),
         createElement('dd', null, fact.value))))
     : section.kind === 'table'
-      ? createElement('div', { className: 'dsh-invest-detail-table-wrap' },
+      ? createElement('div', { className: `dsh-invest-detail-table-wrap${section.columns.length >= 5 ? ' is-wide' : ''}` },
         createElement('table', { className: 'dsh-invest-detail-table' },
-          createElement('thead', null, createElement('tr', null, ...section.columns.map((col) => createElement('th', { key: col }, col)))),
+          createElement('thead', null, createElement('tr', null, ...section.columns.map((col, at) => createElement('th', {
+            key: col,
+            ...(numeric[at] === true ? { className: 'is-numeric' } : {}),
+          }, col)))),
           createElement('tbody', null, ...section.rows.map((row, index) => createElement('tr', { key: `${section.id}-${index}` },
-            ...row.map((cell, at) => createElement('td', { key: `${index}-${at}` }, cell)))))))
+            ...row.map((cell, at) => createElement('td', {
+              key: `${index}-${at}`,
+              ...(numeric[at] === true ? { className: 'is-numeric' } : {}),
+            }, cell)))))))
       : createElement('p', { className: 'dsh-invest-detail-text' }, section.text);
+  const digest = open ? undefined : sectionDigest(section);
   return createElement('section', {
     className: 'dsh-invest-detail-section',
     'data-testid': `stock-detail-section-${section.id}`,
@@ -265,8 +402,11 @@ function ProfileSectionView(props: {
     'data-testid': 'stock-detail-section-toggle',
     'aria-expanded': open ? 'true' : 'false',
     onClick: onToggle,
-  }, section.title),
-  open ? createElement('div', { className: 'dsh-invest-detail-section-body' },
+  },
+  createElement('span', { className: 'dsh-invest-detail-section-caret', 'aria-hidden': 'true' }),
+  createElement('span', { className: 'dsh-invest-detail-section-title' }, section.title),
+  digest === undefined ? null : createElement('span', { className: 'dsh-invest-detail-section-digest' }, digest)),
+  open ? createElement('div', { className: `dsh-invest-detail-section-body${section.kind === 'table' ? ' is-table' : ''}` },
     ProfileVisual({ section, locale }),
     body) : null);
 }
@@ -318,19 +458,37 @@ function ProfileDocumentView(props: {
     else setOpen(new Set(doc.sections.map((one) => one.id)));
     setAllOpen((value) => !value);
   };
-  const kpis = profileKpis(doc.sections);
+  const figures = profileFigures(doc.sections);
+  const updated = updatedText(doc.updatedAt, locale);
+  const count = copy(locale, `${doc.sections.length} 段`, `${doc.sections.length} sections`);
   return createElement('div', { className: 'dsh-invest-detail-profile', 'data-testid': 'stock-detail-profile' },
-    doc.subtitle === undefined ? null : createElement('p', { className: 'dsh-invest-detail-subtitle' }, doc.subtitle),
-    kpis.length === 0 ? null : createElement('div', { className: 'dsh-invest-detail-profile-kpis', 'data-testid': 'stock-detail-profile-kpis' },
-      ...kpis.map((one) => createElement('div', { className: 'dsh-invest-detail-profile-kpi', 'data-testid': 'stock-detail-profile-kpi', key: one.label },
-        createElement('span', { className: 'dsh-invest-detail-profile-kpi-label' }, one.label),
-        createElement('strong', { className: 'dsh-invest-detail-profile-kpi-value' }, one.value)))),
-    createElement('button', {
-      type: 'button',
-      className: 'dsh-invest-detail-expand',
-      'data-testid': 'stock-detail-expand-all',
-      onClick: toggleAll,
-    }, allOpen ? copy(locale, '全部收起', 'Collapse all') : copy(locale, '全部展开', 'Expand all')),
+    createElement('div', { className: 'dsh-invest-detail-profile-head' },
+      doc.subtitle === undefined && updated === undefined
+        ? null
+        : createElement('div', { className: 'dsh-invest-detail-profile-meta' },
+          doc.subtitle === undefined ? null : createElement('span', { className: 'dsh-invest-detail-subtitle' }, doc.subtitle),
+          updated === undefined ? null : createElement('span', { className: 'dsh-invest-detail-profile-updated' }, updated)),
+      figures === undefined
+        ? null
+        : createElement('div', { className: 'dsh-invest-detail-profile-figures' },
+          createElement('div', { className: 'dsh-invest-detail-profile-figures-head' },
+            createElement('span', { className: 'dsh-invest-detail-profile-figures-caption' }, figures.title),
+            figures.period === undefined
+              ? null
+              : createElement('span', { className: 'dsh-invest-detail-profile-figures-period' }, figures.period)),
+          createElement('div', { className: 'dsh-invest-detail-profile-kpis', 'data-testid': 'stock-detail-profile-kpis' },
+            ...figures.items.map((one) => createElement('div', { className: 'dsh-invest-detail-profile-kpi', 'data-testid': 'stock-detail-profile-kpi', key: one.label },
+              createElement('span', { className: 'dsh-invest-detail-profile-kpi-label' }, one.label),
+              createElement('strong', { className: 'dsh-invest-detail-profile-kpi-value' }, one.value))))),
+      createElement('div', { className: 'dsh-invest-detail-profile-tools' },
+        createElement('span', { className: 'dsh-invest-detail-profile-count' }, count),
+        createElement('button', {
+          type: 'button',
+          className: 'dsh-invest-detail-expand',
+          'data-testid': 'stock-detail-expand-all',
+          'aria-pressed': allOpen ? 'true' : 'false',
+          onClick: toggleAll,
+        }, allOpen ? copy(locale, '全部收起', 'Collapse all') : copy(locale, '全部展开', 'Expand all')))),
     ...doc.sections.map((section) => createElement(ProfileSectionView, {
       key: section.id,
       section,

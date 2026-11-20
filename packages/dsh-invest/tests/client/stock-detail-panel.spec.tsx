@@ -409,6 +409,45 @@ describe('profile tab', () => {
     document.body.replaceChildren();
   });
 
+  test('抬头带期间与更新时间；数字列右对齐、文字列不右对齐', async () => {
+    const updatedAt = Date.now() - 3 * 3_600_000;
+    const api = makeApi({
+      profile: vi.fn(async () => ({
+        ok: true as const,
+        section: 'profile' as const,
+        source: { id: 'eastmoney:stock', label: { zh: '东方财富', en: 'Eastmoney' } },
+        asOf: Date.now(),
+        fetchedAt: Date.now(),
+        data: {
+          title: '贵州茅台',
+          subtitle: '600519 · 白酒',
+          updatedAt,
+          sections: [
+            { id: 'financials', title: '主要财务指标', kind: 'table', columns: ['报告期', '营业收入', '机构'], rows: [
+              ['2026三季报', '1000.00亿', '中信证券'],
+              ['2025年报', '800.00亿', '华泰证券'],
+            ] },
+          ],
+        },
+      })) as never,
+    });
+    const headerSlot = document.createElement('div');
+    document.body.append(headerSlot);
+    const view = mount(<StockDetailPanel chart={fakeChart()} locale="zh" api={api} tabStore={fakeTabStore('profile')} headerSlot={headerSlot} />);
+    await flush(async () => {});
+    const profile = view.query('[data-testid="stock-detail-profile"]');
+    expect(profile?.textContent).toContain('600519 · 白酒');
+    expect(profile?.textContent).toContain('更新于 3小时前');
+    // 数字离开期间就没有口径:数字带必须写明报告期。
+    expect(profile?.textContent).toContain('2026三季报');
+    const numeric = view.queryAll('.dsh-invest-detail-table thead th')[1];
+    const text = view.queryAll('.dsh-invest-detail-table thead th')[2];
+    expect(numeric?.getAttribute('class') ?? '').toContain('is-numeric');
+    expect(text?.getAttribute('class') ?? '').not.toContain('is-numeric');
+    view.unmount();
+    document.body.replaceChildren();
+  });
+
   test('15 段、默认前 3 展开、全部展开/收起、warning', async () => {
     const api = makeApi({
       profile: vi.fn(async () => ({
@@ -428,7 +467,9 @@ describe('profile tab', () => {
     expect(view.query('[data-testid="stock-detail-section-s1"]')?.getAttribute('data-open')).toBe('1');
     expect(view.query('[data-testid="stock-detail-section-s3"]')?.getAttribute('data-open')).toBe('1');
     expect(view.query('[data-testid="stock-detail-section-s4"]')?.getAttribute('data-open')).toBe('0');
-    expect(view.query('[data-testid="stock-detail-section-s4"]')?.textContent).toBe('表格');
+    expect(view.query('[data-testid="stock-detail-section-s4"]')?.textContent).toContain('表格');
+    // 折叠行右端给一行摘要:展开前也能看到里面第一行的内容。
+    expect(view.query('[data-testid="stock-detail-section-s4"]')?.textContent).toContain('a · b');
     expect(view.query('[data-testid="stock-detail-warning"]')?.textContent).toContain('财务暂时失败');
     await flush(async () => {
       (view.query('[data-testid="stock-detail-expand-all"]') as HTMLButtonElement).click();
