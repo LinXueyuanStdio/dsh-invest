@@ -48,7 +48,12 @@ function cssTemplateBody(source) {
   const startMark = `const CSS = ${tick}`;
   const start = source.indexOf(startMark);
   if (start === -1) return null;
-  const end = source.lastIndexOf(`${tick};`);
+  /*
+   * 取第一个「反引号 + 分号」（模板的真正结尾），不能用 lastIndexOf:文件尾部还有
+   * 别的模板字符串（例如注入时拼的 `${CSS}\n${...}`），它的结尾也会匹配那个两字符
+   * 组合，于是把后半段代码算进 CSS，报出一堆并不存在的游离反引号。
+   */
+  const end = source.indexOf(`${tick};`, start + startMark.length);
   if (end <= start) return null;
   return source.slice(start + startMark.length, end);
 }
