@@ -1,0 +1,63 @@
+/**
+ * 期权链 tab。
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import type { DetailContext, InvestDataApi } from 'dsh-invest/client/service';
+import { OptionsTab } from '../../../src/client/detail-tabs/options.tsx';
+import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
+import { createLocaleSource } from '../../../src/client/i18n.ts';
+import { mount, settle, type Mounted } from '../helpers/kit.ts';
+
+let mounted: Mounted | undefined;
+let cache: DatasetCache | undefined;
+
+afterEach(() => {
+  mounted?.unmount();
+  mounted = undefined;
+  cache?.dispose();
+  cache = undefined;
+});
+
+function fakeData(payload: unknown) {
+  const calls: Array<{ id: string; params: unknown }> = [];
+  const api = {
+    subscribe(id: string, params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) {
+      calls.push({ id, params });
+      onStatus?.('live');
+      onData({ data: payload, asOf: 1 });
+      return () => {};
+    },
+    refresh: vi.fn(),
+    peek: () => undefined,
+    status: () => 'live',
+  } as unknown as InvestDataApi;
+  return { api, calls };
+}
+
+function tab(data: InvestDataApi) {
+  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
+  return createElement(OptionsTab, {
+    ctx: { target: { instrumentId: 'eastmoney.sh.etf:510050' } } as unknown as DetailContext,
+    deps: { data, cache, localeSource: createLocaleSource() },
+  });
+}
+
+describe('market:options', () => {
+  it('按 ETF 订阅并显示 call/put', async () => {
+    const fake = fakeData({
+      underlying: '510050', month: '2026-11',
+      rows: [
+        { code: '1', name: 'CALL-2650', type: 'call', strike: 2.65, last: 0.19, changePct: 1.2, openInterest: 1006 },
+        { code: '3', name: 'PUT-2650', type: 'put', strike: 2.65, last: 0.2, changePct: -2.3, openInterest: 900 },
+      ],
+    });
+    mounted = mount(tab(fake.api));
+    await settle();
+    expect(fake.calls[0]).toEqual({ id: 'sina:option-chain', params: { underlying: '510050' } });
+    expect(mounted.text()).toContain('CALL-2650');
+    expect(mounted.text()).toContain('PUT-2650');
+    expect(mounted.text()).toContain('1.20%');
+  });
+});

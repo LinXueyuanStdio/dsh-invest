@@ -164,7 +164,7 @@ describe('apply', () => {
     apply(host.ctx as never);
     host.runAll();
 
-    expect(host.registerTab).toHaveBeenCalledTimes(8);
+    expect(host.registerTab).toHaveBeenCalledTimes(9);
     type Tab = {
       id: string;
       templates: readonly string[];
@@ -216,6 +216,11 @@ describe('apply', () => {
     const global = all.find((one) => one.id === 'market:global-quote')!;
     expect(global.templates).toEqual(['market:quote']);
     expect(global.when({ target: { instrumentId: 'sina-global:kospi' } })).toBe(true);
+
+    const options = all.find((one) => one.id === 'market:options')!;
+    expect(options.templates).toEqual(['etf']);
+    expect(options.when({ target: { instrumentId: 'eastmoney.sh.etf:510050' } })).toBe(true);
+    expect(options.when({ target: { instrumentId: 'eastmoney.sh.etf:159915' } })).toBe(false);
 
     expect(host.registerTabFilter).toHaveBeenCalledTimes(1);
     const filter = host.registerTabFilter.mock.calls[0]?.[0] as {

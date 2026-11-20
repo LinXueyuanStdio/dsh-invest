@@ -146,3 +146,14 @@ export function globalIdOf(instrumentId: string): string | undefined {
   const match = /^sina-global:([a-z0-9-]+)$/i.exec(text);
   return match?.[1];
 }
+
+/** 新浪期权支持的 ETF 标的。 */
+const OPTION_UNDERLYINGS = new Set(['510050', '510300', '588000', '510500']);
+
+/** ETF target → 期权标的代码。 */
+export function optionUnderlyingOf(instrumentId: string): string | undefined {
+  const text = instrumentId.trim();
+  const at = text.indexOf(':');
+  const ticker = (at >= 0 ? text.slice(at + 1) : text).toUpperCase();
+  return /^\d{6}$/.test(ticker) && OPTION_UNDERLYINGS.has(ticker) ? ticker : undefined;
+}

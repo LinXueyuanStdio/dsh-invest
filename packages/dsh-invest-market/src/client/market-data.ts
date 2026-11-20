@@ -278,3 +278,23 @@ export interface IndexValuationPayload {
   readonly dividendYieldTotalPercent?: number;
   readonly dividendYieldCalculationPercent?: number;
 }
+
+
+
+
+export interface OptionContract {
+  readonly code: string;
+  readonly name: string;
+  readonly type: 'call' | 'put';
+  readonly strike: number;
+  readonly last?: number;
+  readonly changePct?: number;
+  readonly openInterest?: number;
+  readonly volume?: number;
+}
+
+export interface OptionChainPayload {
+  readonly underlying: string;
+  readonly month: string;
+  readonly rows: readonly OptionContract[];
+}
