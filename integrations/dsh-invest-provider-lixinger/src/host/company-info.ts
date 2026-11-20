@@ -9,7 +9,7 @@
  */
 
 import type { DatasetReadContext } from 'dsh-invest';
-import { COMPANY_INFO_PATH } from '../shared/descriptor.ts';
+import { AREA_PATHS, type LixingerArea } from '../shared/descriptor.ts';
 import { LixingerError } from './errors.ts';
 import { callLixinger } from './http.ts';
 import { isRecord, textOf } from './parse.ts';
@@ -46,17 +46,19 @@ export function fsSegmentOf(fsTableType: string): string | undefined {
 /**
  * 查一次基础信息，拿 `fsTableType`。
  * @param ctx - dataset 读取上下文。
- * @param ticker - 6 位代码。
+ * @param area - 市场（`cn` / `hk` / `us`）。
+ * @param ticker - 已归一的代码。
  * @param token - 已解析的 Token。
  * @returns 名称与财报类型。
  */
 export async function fetchCompanyInfo(
   ctx: DatasetReadContext,
+  area: LixingerArea,
   ticker: string,
   token: string,
 ): Promise<CompanyInfo> {
   const data = await callLixinger(ctx, {
-    path: COMPANY_INFO_PATH,
+    path: AREA_PATHS[area].info,
     body: { stockCodes: [ticker] },
     token,
     what: '理杏仁公司信息',

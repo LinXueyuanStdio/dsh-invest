@@ -10,19 +10,17 @@
  */
 
 import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
-import { COMPANY_FUNDAMENTAL_PATH, PLUGIN_NAME } from '../shared/descriptor.ts';
+import { AREA_PATHS, PLUGIN_NAME } from '../shared/descriptor.ts';
 import {
   COMPANY_FUNDAMENTAL_DATASET,
   type CompanyFundamentalPayload,
 } from '../shared/dataset.ts';
 import { latestWindow } from './clock.ts';
 import { fetchCompanyInfo, fsSegmentOf, type CompanyInfo } from './company-info.ts';
+import { areaOf, tickerHintOf, tickerOf } from './ticker.ts';
 import { LixingerError, classifyLixingerError } from './errors.ts';
 import { callLixinger } from './http.ts';
 import { dateOf, isRecord, numberOf, percentOf, textOf } from './parse.ts';
-
-/** A 股代码：6 位数字。 */
-const STOCK_CODE = /^\d{6}$/;
 
 /**
  * 要哪些指标。
@@ -50,12 +48,14 @@ const METRICS = [
  * @returns 载荷。
  */
 function payloadOf(
+  area: 'cn' | 'hk' | 'us',
   ticker: string,
   info: CompanyInfo,
   row: Record<string, unknown>,
 ): CompanyFundamentalPayload {
   const asOf = dateOf(row['date']);
   return {
+    market: area,
     ticker,
     ...(info.name === undefined ? {} : { name: info.name }),
     fsTableType: info.fsTableType,
@@ -95,19 +95,23 @@ export function companyFundamentalDataset(token: () => Promise<string>, now: () 
       zh: '理杏仁 A 股估值：PE-TTM / PB / PS-TTM / 股息率与 10 年分位（需 Token）',
       en: 'Lixinger A-share valuation: PE-TTM / PB / PS-TTM / dividend yield with 10-year percentiles (token required)',
     },
-    params: { ticker: { type: 'string', description: '6 位 A 股代码，如 600519' } },
+    params: {
+      ticker: { type: 'string', description: '代码：A 股 6 位 / 港股 5 位 / 美股大写' },
+      market: { type: 'string', description: '市场：cn（默认）/ hk / us' },
+    },
     minIntervalMs: 3_600_000,
     cacheTtlMs: 21_600_000,
     classifyError: classifyLixingerError,
     async read(ctx: DatasetReadContext): Promise<CompanyFundamentalPayload> {
-      const raw = ctx.params['ticker'];
-      const ticker = typeof raw === 'string' ? raw.trim() : '';
-      if (!STOCK_CODE.test(ticker)) {
-        throw new LixingerError('bad-args', 'ticker 必须是 6 位 A 股代码（如 600519）。');
+      const area = areaOf(ctx.params['market']);
+      if (area === undefined) {
+        throw new LixingerError('bad-args', 'market 只能是 cn / hk / us。');
       }
+      const ticker = tickerOf(area, ctx.params['ticker']);
+      if (ticker === undefined) throw new LixingerError('bad-args', tickerHintOf(area));
       // 一次读取只解一次 Token：两次调用之间用户改设置，不该出现半新半旧。
       const accessToken = await token();
-      const info = await fetchCompanyInfo(ctx, ticker, accessToken);
+      const info = await fetchCompanyInfo(ctx, area, ticker, accessToken);
       const segment = fsSegmentOf(info.fsTableType);
       if (segment === undefined) {
         throw new LixingerError(
@@ -116,7 +120,7 @@ export function companyFundamentalDataset(token: () => Promise<string>, now: () 
         );
       }
       const data = await callLixinger(ctx, {
-        path: `${COMPANY_FUNDAMENTAL_PATH}/${segment}`,
+        path: `${AREA_PATHS[area].fundamental}/${segment}`,
         body: {
           stockCodes: [ticker],
           ...latestWindow(now()),
@@ -133,6 +137,7 @@ export function companyFundamentalDataset(token: () => Promise<string>, now: () 
       // 窗口里没有交易日：仍然回显身份，让界面画「暂无」而不是错误。
       if (latest === undefined) {
         return {
+          market: area,
           ticker,
           ...(info.name === undefined ? {} : { name: info.name }),
           fsTableType: info.fsTableType,
@@ -145,7 +150,7 @@ export function companyFundamentalDataset(token: () => Promise<string>, now: () 
       if (code !== undefined && code !== ticker) {
         throw new LixingerError('upstream-error', `理杏仁个股估值返回了不同股票（${code}）。`);
       }
-      return payloadOf(ticker, info, latest);
+      return payloadOf(area, ticker, info, latest);
     },
   };
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- `company-fundamental` / `company-financials` 增加 `market` 参数（`cn` 默认 / `hk` / `us`），
+  走 `/api/{cn,hk,us}/company/...`。港股代码自动补零（`700` → `00700`），美股代码大写。
+- 财报指标按地区拼：港股/美股没有 `y.ps.wroe.t`（带上整批 400）。
+- payload 回显 `market`。
+- 个股「基本面」tab 对港股/美股个股也出现。
+
 ## 0.3.0
 
 - 新增 `lixinger:company-financials`：最近 5 期年报指标（营收/归母净利/扣非/毛利率/

@@ -14,7 +14,7 @@ import { bodyOf, fakePort, providerOf, read } from './helpers.ts';
 /** 上游的两段响应：基础信息 → 估值。 */
 function twoStep(info: unknown, rows: unknown) {
   return fakePort((url) => (
-    url.endsWith('/api/cn/company')
+    url.endsWith('/company')
       ? { status: 200, body: { code: 1, data: info } }
       : { status: 200, body: { code: 1, data: rows } }
   ));
@@ -59,6 +59,7 @@ describe('lixinger:company-fundamental', () => {
     expect(body['metricsList']).toEqual(expect.arrayContaining(['pe_ttm', 'pe_ttm.y10.cvpos']));
 
     expect(payload).toEqual({
+      market: 'cn',
       ticker: '600519',
       name: '贵州茅台',
       fsTableType: 'non_financial',
@@ -97,7 +98,51 @@ describe('lixinger:company-fundamental', () => {
   it('窗口里没有交易日 → 回显身份与名称', async () => {
     const { port } = twoStep([INFO_ROW], []);
     await expect(read(providerOf(COMPANY_FUNDAMENTAL_DATASET), { ticker: '600519' }, port))
-      .resolves.toEqual({ ticker: '600519', name: '贵州茅台', fsTableType: 'non_financial' });
+      .resolves.toEqual({
+        market: 'cn',
+        ticker: '600519',
+        name: '贵州茅台',
+        fsTableType: 'non_financial',
+      });
+  });
+
+  it('港股：5 位补零，走 /api/hk 端点', async () => {
+    const { port, calls } = twoStep(
+      [{ stockCode: '00700', fsTableType: 'non_financial', name: '腾讯控股' }],
+      [{ ...VALUATION_ROW, stockCode: '00700', pe_ttm: 11.33 }],
+    );
+    const payload = await read(
+      providerOf(COMPANY_FUNDAMENTAL_DATASET),
+      { market: 'hk', ticker: '700' },
+      port,
+    );
+    expect(calls.map((one) => one.url)).toEqual([
+      'https://open.lixinger.com/api/hk/company',
+      'https://open.lixinger.com/api/hk/company/fundamental/non_financial',
+    ]);
+    expect(bodyOf(calls[0])['stockCodes']).toEqual(['00700']);
+    expect(payload).toMatchObject({ market: 'hk', ticker: '00700', peTtm: 11.33 });
+  });
+
+  it('美股：代码大写，走 /api/us 端点', async () => {
+    const { port, calls } = twoStep(
+      [{ stockCode: 'AAPL', fsTableType: 'non_financial', name: '苹果' }],
+      [{ ...VALUATION_ROW, stockCode: 'AAPL', pe_ttm: 38.39 }],
+    );
+    const payload = await read(
+      providerOf(COMPANY_FUNDAMENTAL_DATASET),
+      { market: 'us', ticker: 'aapl' },
+      port,
+    );
+    expect(calls[1]?.url).toBe('https://open.lixinger.com/api/us/company/fundamental/non_financial');
+    expect(bodyOf(calls[0])['stockCodes']).toEqual(['AAPL']);
+    expect(payload).toMatchObject({ market: 'us', ticker: 'AAPL', peTtm: 38.39 });
+  });
+
+  it('market 不认识是 bad-args', async () => {
+    const { port } = twoStep([INFO_ROW], []);
+    await expect(read(providerOf(COMPANY_FUNDAMENTAL_DATASET), { market: 'jp', ticker: '7203' }, port))
+      .rejects.toMatchObject({ code: 'bad-args' });
   });
 
   it('不是 6 位代码是 bad-args；缺 Token 是 upstream-error', async () => {

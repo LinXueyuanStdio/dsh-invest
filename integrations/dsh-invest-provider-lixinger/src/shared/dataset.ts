@@ -100,9 +100,11 @@ export interface IndexConstituentsPayload {
 
 // ── company-fundamental ────────────────────────────────────────────────────
 
-/** `lixinger:company-fundamental`：一只 A 股最近一个交易日的估值与分位。 */
+/** `lixinger:company-fundamental`：一只个股最近一个交易日的估值与分位。 */
 export interface CompanyFundamentalPayload {
-  /** 6 位股票代码。 */
+  /** 市场（`cn` / `hk` / `us`）。 */
+  readonly market: 'cn' | 'hk' | 'us';
+  /** 归一后的代码：A 股 6 位、港股 5 位、美股大写。 */
   readonly ticker: string;
   readonly name?: string;
   /** 上游的财报类型（`non_financial` / `bank` / `security` / `insurance` / …），诊断用。 */
@@ -149,6 +151,7 @@ export interface FinancialPeriodRow {
 
 /** `lixinger:company-financials` 的载荷（按报告期从新到旧）。 */
 export interface CompanyFinancialsPayload {
+  readonly market: 'cn' | 'hk' | 'us';
   readonly ticker: string;
   readonly name?: string;
   readonly fsTableType?: string;

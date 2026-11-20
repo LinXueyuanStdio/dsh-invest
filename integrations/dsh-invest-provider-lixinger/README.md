@@ -7,8 +7,8 @@
 | `lixinger:tracking-fund` | 某个指数的跟踪基金，过滤出场内 ETF | `index`：6 位指数代码，如 `000300` |
 | `lixinger:index-fundamental` | 指数估值（PE-TTM/PB/PS-TTM/股息率）与 10 年/5 年分位 | `index` |
 | `lixinger:index-constituents` | 指数样本名单（**无权重**） | `index` |
-| `lixinger:company-fundamental` | A 股个股估值（PE-TTM/PB/PS-TTM/股息率）与 10 年分位 | `ticker`：6 位代码，如 `600519` |
-| `lixinger:company-financials` | 最近 5 期年报指标（营收/归母净利/扣非/毛利率/ROE/资产负债率/EPS/经营现金流） | `ticker` |
+| `lixinger:company-fundamental` | 个股估值（PE-TTM/PB/PS-TTM/股息率）与 10 年分位，**A 股 / 港股 / 美股** | `ticker` + `market`（`cn` 默认 / `hk` / `us`） |
+| `lixinger:company-financials` | 最近 5 期年报指标（营收/归母净利/扣非/毛利率/ROE/资产负债率/EPS/经营现金流），A 股 / 港股 / 美股 | `ticker` + `market` |
 | `lixinger:fund-profile` | 公募基金/ETF 资料：类型、场内场外、成立日、退市日 | `ticker`：6 位基金代码 |
 | `lixinger:fund-net-value` | 基金净值序列（最近 N 个交易日，默认 30、上限 250） | `ticker`、`days?` |
 
@@ -17,7 +17,9 @@
 - 指数详情「相关 ETF」：点一行就打开 `eastmoney.sh.etf:<code>` / `eastmoney.sz.etf:<code>`；
 - 指数详情「估值」：中证官方文件失败时回退到这里 —— 官方只有当前值，这里补的是分位；
 - 指数详情「成分股」：回退链 东财 → 中证 → 国证 → **理杏仁** → 新浪（理杏仁没有权重）；
-- 个股详情「基本面」：只对 A 股个股出现（估值 + 10 年分位 + 年报指标表）。
+- 个股详情「基本面」：A 股（东财/腾讯）、港股/美股（长桥 `700.HK` / `AAPL.US`）、
+  美股（FMP `fmp:stock:AAPL`）都出现 —— 估值 + 10 年分位 + 年报指标表。
+  港股代码补零交给 provider：`700` 与 `00700` 都认。
 
 ## 为什么是 dataset
 
@@ -55,6 +57,8 @@
   资产负债率、基本每股收益、经营现金流。
 - 毛利率只有非金融口径有：银行/证券/保险带上 `y.ps.gp_m.t` 会让整批请求 400，
   所以指标列表按 `fsTableType` 拼。
+- **加权 ROE 只有 A 股口径有**：港股/美股带 `y.ps.wroe.t` 同样整批 400，指标列表
+  按地区拼。
 - 上游的财报是嵌套结构（`y.ps.toi.t`），比率是 0–1，出口同样折成百分数。
 
 ## 财报口径
@@ -81,7 +85,8 @@
 
 ## 已知限制
 
-- 只接 **A 股指数与 A 股个股**；港股/美股的对应端点没接。
+- 指数面只接 **A 股指数**（港股/美股指数端点存在，但界面没有对应指数页，暂不接）。
+- 个股面覆盖 A 股 / 港股 / 美股；港股/美股的财报指标比 A 股少（没有加权 ROE）。
 - 指数成分没有权重（上游不给）；要权重走 `cnindex:*` 或东财。
 - 个股估值分位用的是近 10 年；5 年口径没接（同一次请求里加指标要 ×2 的载荷，界面也放不下）。
 - 三表全文（利润表/资产负债表/现金流量表的每个科目）没接 —— 见上面的「财报指标」。

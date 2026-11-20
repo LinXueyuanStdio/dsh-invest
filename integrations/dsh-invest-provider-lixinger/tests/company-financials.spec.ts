@@ -33,7 +33,7 @@ function yearRow(year: number, values: { toi: number; np: number; gm: number }) 
 /** 基础信息 + 财报两段响应。 */
 function twoStep(info: unknown, rows: unknown) {
   return fakePort((url) => (
-    url.endsWith('/api/cn/company')
+    url.endsWith('/company')
       ? { status: 200, body: { code: 1, data: info } }
       : { status: 200, body: { code: 1, data: rows } }
   ));
@@ -52,9 +52,15 @@ describe('lixinger:company-financials', () => {
     expect(body['stockCodes']).toEqual(['600519']);
     // 不能用 limit：它作用在聚合前的报告行上，y 粒度只剩 1 期。
     expect(body['limit']).toBeUndefined();
-    expect(body['metricsList']).toEqual(expect.arrayContaining(['y.ps.toi.t', 'y.ps.gp_m.t', 'y.ps.wroe.t']));
+    expect(body['metricsList']).toEqual(expect.arrayContaining([
+      'y.ps.toi.t',
+      'y.ps.gp_m.t',
+      'y.ps.wroe.t',
+      'y.ps.npadnrpatoshaopc.t',
+    ]));
 
     expect(payload).toEqual({
+      market: 'cn',
       ticker: '600519',
       name: '贵州茅台',
       fsTableType: 'non_financial',
@@ -83,7 +89,30 @@ describe('lixinger:company-financials', () => {
     expect(calls[1]?.url).toBe('https://open.lixinger.com/api/cn/company/fs/bank');
     const metrics = bodyOf(calls[1])['metricsList'] as readonly string[];
     expect(metrics).not.toContain('y.ps.gp_m.t');
-    expect(payload).toEqual({ ticker: '600036', name: '贵州茅台', fsTableType: 'bank', rows: [] });
+    expect(payload).toEqual({
+      market: 'cn',
+      ticker: '600036',
+      name: '贵州茅台',
+      fsTableType: 'bank',
+      rows: [],
+    });
+  });
+
+  it('港股/美股：不带 ROE（境外没有该指标），端点走 /api/hk|us', async () => {
+    for (const [market, code, segment, api] of [
+      ['hk', '00700', 'non_financial', 'hk'],
+      ['us', 'AAPL', 'non_financial', 'us'],
+    ] as const) {
+      const { port, calls } = twoStep([{ stockCode: code, fsTableType: segment, name: 'x' }], []);
+      await read(providerOf(COMPANY_FINANCIALS_DATASET), { market, ticker: code }, port);
+      expect(calls[1]?.url).toBe(`https://open.lixinger.com/api/${api}/company/fs/${segment}`);
+      const metrics = bodyOf(calls[1])['metricsList'] as readonly string[];
+      expect(metrics).not.toContain('y.ps.wroe.t');
+      // 扣非净利润同样是 A 股口径专属。
+      expect(metrics).not.toContain('y.ps.npadnrpatoshaopc.t');
+      // 非金融口径仍然有毛利率。
+      expect(metrics).toContain('y.ps.gp_m.t');
+    }
   });
 
   it('认不出的财报类型是 not-covered，只查一次基础信息', async () => {

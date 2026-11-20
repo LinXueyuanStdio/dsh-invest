@@ -27,19 +27,37 @@ export const INDEX_FUNDAMENTAL_PATH = '/api/cn/index/fundamental';
 /** 指数成分名单（`date: latest`）。 */
 export const INDEX_CONSTITUENTS_PATH = '/api/cn/index/constituents';
 
-/** 个股基础信息；只用来查 `fsTableType`，决定下面那个端点走哪一支。 */
-export const COMPANY_INFO_PATH = '/api/cn/company';
+/** 个股数据覆盖的三个市场；也是端点路径里的那一段。 */
+export type LixingerArea = 'cn' | 'hk' | 'us';
 
 /**
- * 个股估值；后面还要拼 `/<fsTableType>`（`non_financial` / `bank` / …）。
+ * 一个市场的三个公司端点。
  *
- * 上游按财报类型拆成多个端点，指标名相同但分母的会计口径不同 —— 用错一支不会报错，
- * 只会把银行股的 PE 算成非金融口径。
+ * 上游按地区把同一套面拆成 `/api/cn/...`、`/api/hk/...`、`/api/us/...`；
+ * 财报类型（`fsTableType`）的取值与端点拼法在三个地区一致，但**支持的具体指标
+ * 不完全一致**（境外没有 `y.ps.wroe.t`），所以指标集合按地区拼。
  */
-export const COMPANY_FUNDAMENTAL_PATH = '/api/cn/company/fundamental';
-
-/** 财务报表；同样要拼 `/<fsTableType>`，而且不同口径支持的指标不同。 */
-export const COMPANY_FS_PATH = '/api/cn/company/fs';
+export const AREA_PATHS: Readonly<Record<LixingerArea, {
+  readonly info: string;
+  readonly fundamental: string;
+  readonly fs: string;
+}>> = {
+  cn: {
+    info: '/api/cn/company',
+    fundamental: '/api/cn/company/fundamental',
+    fs: '/api/cn/company/fs',
+  },
+  hk: {
+    info: '/api/hk/company',
+    fundamental: '/api/hk/company/fundamental',
+    fs: '/api/hk/company/fs',
+  },
+  us: {
+    info: '/api/us/company',
+    fundamental: '/api/us/company/fundamental',
+    fs: '/api/us/company/fs',
+  },
+};
 
 /** 公募基金基础信息。 */
 export const FUND_PATH = '/api/cn/fund';
