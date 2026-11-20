@@ -58,8 +58,11 @@ describe('eastmoneyExecutionFacet', () => {
 });
 
 describe('manifests', () => {
-  it('每个 venue 的 manifest 都暴露 execution，市场键是它的湖市场类型', () => {
-    for (const manifest of eastmoneyManifests()) {
+  it('可交易的场内 venue 都暴露 execution，市场键是它的湖市场类型', () => {
+    // 指数/板块是 history-only venue，不挂执行切面；其余五个场内 venue 必须有。
+    const executable = eastmoneyManifests().filter((manifest) => manifest.facets.execution !== undefined);
+    expect(executable).toHaveLength(5);
+    for (const manifest of executable) {
       const execution = manifest.facets.execution;
       expect(execution, `${manifest.id} 缺 execution 切面`).toBeDefined();
       const market = lakeMarketTypeOf(manifest.id);

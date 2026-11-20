@@ -21,7 +21,12 @@ function fakePort(body: unknown) {
 
 function query(symbol: string): HistoryQuery {
   return {
-    series: { venue: symbol.startsWith('BK') ? 'eastmoney.board' : 'eastmoney.index', symbol, timeframe: '1d' },
+    series: {
+      venue: symbol.startsWith('BK') ? 'eastmoney.board' : 'eastmoney.index',
+      family: 'stock',
+      symbol,
+      timeframe: '1d',
+    },
     from: Date.parse('2026-11-01T00:00:00Z'),
     to: Date.parse('2026-11-20T00:00:00Z'),
     limit: 10,

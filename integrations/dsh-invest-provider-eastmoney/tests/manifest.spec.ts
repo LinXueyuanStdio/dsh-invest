@@ -26,11 +26,13 @@ describe('manifests', () => {
     // 否则上证 000001 / 板块 BK0475 都会被判成「不属于该 venue」。
     const index = extra.find((m) => m.id === 'eastmoney.index')!;
     const board = extra.find((m) => m.id === 'eastmoney.board')!;
-    expect(index.markets[0]?.symbols?.matches('000001')).toBe(true);
-    expect(index.markets[0]?.symbols?.matches('600519')).toBe(true);
-    expect(index.markets[0]?.symbols?.matches('BK0475')).toBe(false);
-    expect(board.markets[0]?.symbols?.matches('BK0475')).toBe(true);
-    expect(board.markets[0]?.symbols?.matches('000001')).toBe(false);
+    const matcher = (m: typeof index) =>
+      (m.markets[0]?.symbols as { matches?: (ticker: string) => boolean }).matches!;
+    expect(matcher(index)('000001')).toBe(true);
+    expect(matcher(index)('600519')).toBe(true);
+    expect(matcher(index)('BK0475')).toBe(false);
+    expect(matcher(board)('BK0475')).toBe(true);
+    expect(matcher(board)('000001')).toBe(false);
   });
 
   it('detail 只挂一份（股票侧），避免合并式 profile 读三遍', () => {
