@@ -268,3 +268,13 @@ export interface EtfHoldingsPayload {
   readonly asOf?: string;
   readonly rows: readonly IndexConstituent[];
 }
+
+
+export interface IndexValuationPayload {
+  readonly index: string;
+  readonly asOf: string;
+  readonly peTotal?: number;
+  readonly peCalculation?: number;
+  readonly dividendYieldTotalPercent?: number;
+  readonly dividendYieldCalculationPercent?: number;
+}
