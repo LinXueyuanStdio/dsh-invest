@@ -6,7 +6,7 @@ import { polymarketManifests } from '../src/shared/manifest.ts';
 describe('polymarket manifest', () => {
   const [manifest] = polymarketManifests();
 
-  it('一份 manifest:预测市场 + 四个切面,没有 execution', () => {
+  it('一份 manifest:预测市场 + 六个切面,只有 paper 执行器', () => {
     expect(manifest!.id).toBe('polymarket');
     expect(manifest!.assetClass).toBe('prediction');
     expect(manifest!.marketType).toBe('spot');
@@ -15,8 +15,10 @@ describe('polymarket manifest', () => {
     expect(manifest!.facets.history).toBeDefined();
     expect(manifest!.facets.snapshot).toBeDefined();
     expect(manifest!.facets.detail).toBeDefined();
-    // 只读:没有执行切面,界面上就不会出现点不动的下单按钮。
-    expect(manifest!.facets.execution).toBeUndefined();
+    expect(manifest!.facets.lake).toBeDefined();
+    // 只能模拟，没有实盘：执行器只有 paper。
+    expect(manifest!.facets.execution!.caps.modes).toEqual(['paper']);
+    expect(manifest!.facets.execution!.executorId!('paper', 'prediction')).toBe('paper:polymarket:prediction');
     expect(manifest!.facets.stream).toBeUndefined();
   });
 

@@ -1,0 +1,268 @@
+/**
+ * Polymarket 的本地模拟盘执行器（`paper:polymarket:prediction`）。
+ *
+ * 事件合约是**二元期权**：一份 outcome 份额在结算时值 0 或 1，中间价格就是市场
+ * 概率。模拟盘按现货方式记账：
+ *
+ * - 现金是 USD，持仓是 outcome 份额（可小数），**不能做空**；
+ * - 手续费 0（Polymarket 目前对多数市场不收交易费）；
+ * - 价格只读本地湖的概率 K 线；没有已安装数据时回落 `intent` 的参考价；
+ * - **不模拟结算**：没有 resolution 数据，份额只在市场里按最后价格盯市，不会自动
+ *   按 1/0 兑付。要模拟结算得先接市场的 resolution 字段。
+ *
+ * @module dsh-invest-provider-polymarket/host/paper
+ */
+
+import type {
+  ExecutorScope,
+  HoldingView,
+  OrderFill,
+  OrderIntent,
+  PaperBar,
+  PaperMarketData,
+  TradingAccount,
+  TradingExecutor,
+} from 'dsh-invest';
+
+/** 一张合约的标价范围（概率）。 */
+const MAX_PRICE = 1;
+
+/** 构造参数。 */
+export interface PolymarketPaperOptions {
+  readonly scope: ExecutorScope;
+  readonly id: string;
+  readonly venue: string;
+  readonly market: string;
+  readonly now?: () => number;
+}
+
+interface PositionState {
+  qty: number;
+  avgPrice: number;
+}
+
+interface RunBook {
+  cash: number;
+  realizedPnl: number;
+  fees: number;
+  readonly positions: Record<string, PositionState>;
+  readonly marks: Record<string, number>;
+  seq: number;
+  readonly startingEquity: number;
+  readonly openedAt: number;
+}
+
+/** 一次快照。 */
+export interface PolymarketSnapshot {
+  readonly cash: number;
+  readonly positions: readonly HoldingView[];
+  readonly equity: number;
+  readonly realizedPnl: number;
+  readonly fees: number;
+}
+
+function finite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function sessionIdOf(intent: OrderIntent): string {
+  const raw = intent as unknown as { executorSessionId?: unknown; runId?: unknown };
+  if (typeof raw.executorSessionId === 'string' && raw.executorSessionId !== '') return raw.executorSessionId;
+  if (typeof raw.runId === 'string' && raw.runId !== '') return raw.runId;
+  return 'default';
+}
+
+function parseState(raw: unknown): RunBook | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const value = raw as Record<string, unknown>;
+  const cash = value['cash'];
+  if (!finite(cash) || !Array.isArray(value['positions'])) return undefined;
+  const positions: Record<string, PositionState> = {};
+  const marks: Record<string, number> = {};
+  for (const row of value['positions']) {
+    if (typeof row !== 'object' || row === null) continue;
+    const position = row as Record<string, unknown>;
+    const instrumentId = position['instrumentId'];
+    const qty = position['qty'];
+    const avgPrice = position['avgPrice'];
+    if (typeof instrumentId !== 'string' || !finite(qty) || qty === 0 || !finite(avgPrice)) return undefined;
+    positions[instrumentId] = { qty, avgPrice };
+    if (finite(position['markPrice']) && position['markPrice'] > 0) marks[instrumentId] = position['markPrice'];
+  }
+  return {
+    cash,
+    realizedPnl: finite(value['realizedPnl']) ? value['realizedPnl'] : 0,
+    fees: finite(value['fees']) ? value['fees'] : 0,
+    positions,
+    marks,
+    seq: finite(value['seq']) ? value['seq'] : 0,
+    startingEquity: finite(value['startingEquity']) ? value['startingEquity'] : cash,
+    openedAt: finite(value['openedAt']) ? value['openedAt'] : 0,
+  };
+}
+
+/** Polymarket 模拟盘执行器。 */
+export interface PolymarketPaperExecutor extends TradingExecutor {
+  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
+  snapshot(account: TradingAccount): Promise<PolymarketSnapshot>;
+  snapshotRun(account: TradingAccount, runId: string): Promise<PolymarketSnapshot>;
+  snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<PolymarketSnapshot>;
+  readState(runId: string): unknown;
+  restoreState(runId: string, state: unknown): void;
+}
+
+/**
+ * 造一个 Polymarket 模拟盘执行器。
+ * @param options - 作用域与身份。
+ * @returns `TradingExecutor`。
+ */
+export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): PolymarketPaperExecutor {
+  const now = options.now ?? (() => Date.now());
+  const data: PaperMarketData | undefined = options.scope.paper;
+  const books = new Map<string, RunBook>();
+
+  async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
+    if (data === undefined) return fallback;
+    try {
+      const bar: PaperBar | undefined = await data.bar(options.venue, options.market, intent.instrumentId);
+      if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
+    } catch {
+      // 湖没起来/没安装：回落参考价。
+    }
+    return fallback;
+  }
+
+  function bookOf(account: TradingAccount, runId: string): RunBook {
+    const existing = books.get(runId);
+    if (existing !== undefined) return existing;
+    const startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
+      ? account.balance
+      : 10_000;
+    const created: RunBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, marks: {}, seq: 0, startingEquity, openedAt: now() };
+    books.set(runId, created);
+    return created;
+  }
+
+  function applyFill(book: RunBook, intent: OrderIntent, price: number, at: number): OrderFill {
+    const current = book.positions[intent.instrumentId];
+    const held = current?.qty ?? 0;
+    const notional = intent.qty * price;
+    if (intent.side === 'sell' && intent.qty > held) throw Object.assign(new Error('insufficient-position'), { code: 'rejected' });
+    if (intent.side === 'buy' && notional > book.cash) throw Object.assign(new Error('insufficient-funds'), { code: 'rejected' });
+    if (intent.side === 'buy') {
+      const qty = held + intent.qty;
+      book.positions[intent.instrumentId] = {
+        qty,
+        avgPrice: held === 0 ? price : (held * (current?.avgPrice ?? price) + intent.qty * price) / qty,
+      };
+      book.cash -= notional;
+    } else {
+      const qty = held - intent.qty;
+      book.realizedPnl += (price - (current?.avgPrice ?? price)) * intent.qty;
+      book.cash += notional;
+      if (qty === 0) delete book.positions[intent.instrumentId];
+      else book.positions[intent.instrumentId] = { qty, avgPrice: current?.avgPrice ?? price };
+    }
+    book.marks[intent.instrumentId] = price;
+    book.seq += 1;
+    return {
+      clientOrderId: intent.clientOrderId,
+      fillId: `${intent.clientOrderId}:${book.seq}`,
+      accountId: intent.accountId,
+      instrumentId: intent.instrumentId,
+      side: intent.side,
+      qty: intent.qty,
+      price,
+      notional,
+      at,
+    };
+  }
+
+  async function snapshotOf(account: TradingAccount, runId: string): Promise<PolymarketSnapshot> {
+    const book = bookOf(account, runId);
+    let unrealized = 0;
+    const positions: HoldingView[] = [];
+    for (const [instrumentId, position] of Object.entries(book.positions)) {
+      const mark = await priceOf({ instrumentId } as OrderIntent, book.marks[instrumentId] ?? position.avgPrice);
+      book.marks[instrumentId] = mark;
+      unrealized += (mark - position.avgPrice) * position.qty;
+      positions.push({
+        instrumentId,
+        qty: position.qty,
+        avgPrice: position.avgPrice,
+        markPrice: mark,
+        notional: Math.abs(position.qty) * mark,
+        leverage: 1,
+      });
+    }
+    return { cash: book.cash, positions, equity: book.cash + unrealized, realizedPnl: book.realizedPnl, fees: book.fees };
+  }
+
+  return {
+    id: options.id,
+    venue: options.venue,
+    market: 'spot',
+    mode: 'paper',
+    modes: ['paper'],
+    orderTypes: ['limit', 'market'],
+    selectable: true,
+
+    async place(intent, account) {
+      const book = bookOf(account, sessionIdOf(intent));
+      const at = now();
+      const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+      const price = await priceOf(intent, reference);
+      if (!Number.isFinite(price) || price <= 0 || price > MAX_PRICE) {
+        throw Object.assign(new Error('price-required'), { code: 'rejected' });
+      }
+      if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
+      return applyFill(book, intent, price, at);
+    },
+
+    async cancel() {
+      return false;
+    },
+
+    probe: async () => ({ state: 'connected' }),
+    reconcile: async () => ({ ok: true }),
+
+    async snapshot(account) {
+      const cash = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0 ? account.balance : 10_000;
+      return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0 };
+    },
+
+    async snapshotRun(account, runId) {
+      return await snapshotOf(account, runId);
+    },
+
+    async snapshotExecutorSession(account, executorSessionId) {
+      return await snapshotOf(account, executorSessionId);
+    },
+
+    readState(runId) {
+      const book = books.get(runId);
+      if (book === undefined) return undefined;
+      let unrealized = 0;
+      const positions = Object.entries(book.positions).map(([instrumentId, position]) => {
+        const markPrice = book.marks[instrumentId] ?? position.avgPrice;
+        unrealized += (markPrice - position.avgPrice) * position.qty;
+        return { instrumentId, ...position, markPrice, notional: Math.abs(position.qty) * markPrice };
+      });
+      return {
+        cash: book.cash,
+        positions,
+        equity: book.cash + unrealized,
+        realizedPnl: book.realizedPnl,
+        fees: book.fees,
+        seq: book.seq,
+        startingEquity: book.startingEquity,
+        openedAt: book.openedAt,
+      };
+    },
+
+    restoreState(runId, state) {
+      const parsed = parseState(state);
+      if (parsed !== undefined) books.set(runId, parsed);
+    },
+  };
+}

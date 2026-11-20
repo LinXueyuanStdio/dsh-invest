@@ -10,11 +10,13 @@
  * @module dsh-invest-provider-polymarket/shared/manifest
  */
 
-import type { VenueManifest } from 'dsh-invest';
+import type { DataKind, ExecutionFacet, LakeFacet, VenueManifest } from 'dsh-invest';
 import { createPolymarketCatalog } from '../host/catalog.ts';
 import { createPolymarketDetail } from '../host/detail.ts';
 import { createPolymarketHistory } from '../host/history.ts';
 import { createPolymarketSnapshot } from '../host/snapshot.ts';
+import { createPolymarketLake } from '../host/lake.ts';
+import { createPolymarketPaperExecutor } from '../host/paper.ts';
 import { acceptsPolymarketTicker } from '../host/symbol.ts';
 import { createTokenResolver } from '../host/tokens.ts';
 import {
@@ -86,6 +88,8 @@ export function polymarketManifests(options: PolymarketManifestOptions = {}): re
         ...(now === undefined ? {} : { now }),
         resolver,
       }),
+      lake: polymarketLake(options, resolver),
+      execution: polymarketExecution(),
       snapshot: createPolymarketSnapshot({
         ...(options.gammaBase === undefined ? {} : { base: options.gammaBase }),
         ...(pages === undefined ? {} : { pages }),
@@ -98,4 +102,60 @@ export function polymarketManifests(options: PolymarketManifestOptions = {}): re
       }),
     },
   }];
+}
+
+/** 湖切面：概率 K 线只回填 1h/4h/1d；目录与历史复用同一份 resolver。 */
+function polymarketLake(options: PolymarketManifestOptions, resolver: ReturnType<typeof createTokenResolver>): LakeFacet {
+  return {
+    caps: { markets: [MARKET_KEY], kinds: ['trade'], weightPerMinute: 30 },
+    map: { venue: VENUE_ID, marketType: MARKET_KEY },
+    create(port) {
+      const bars = createPolymarketLake(port, {
+        catalog: {
+          ...(options.gammaBase === undefined ? {} : { base: options.gammaBase }),
+          ...(options.pages === undefined ? {} : { pages: options.pages }),
+          ...(options.warn === undefined ? {} : { warn: options.warn }),
+          resolver,
+        },
+        history: {
+          ...(options.clobBase === undefined ? {} : { base: options.clobBase }),
+          ...(options.gammaBase === undefined ? {} : { gammaBase: options.gammaBase }),
+          ...(options.now === undefined ? {} : { now: options.now }),
+          resolver,
+        },
+      });
+      const driver: {
+        readonly id: string;
+        readonly marketTypes: readonly string[];
+        readonly kinds: readonly DataKind[];
+        readonly timeframes: typeof bars.timeframes;
+        readonly bars: typeof bars;
+      } = {
+        id: bars.id,
+        marketTypes: bars.marketTypes,
+        kinds: bars.kinds,
+        timeframes: bars.timeframes,
+        bars,
+      };
+      return driver;
+    },
+  };
+}
+
+/** 执行切面：只有本地模拟盘（Polymarket 没有公开下单 API）。 */
+function polymarketExecution(): ExecutionFacet {
+  return {
+    perMarket: true,
+    caps: { modes: ['paper'], markets: [MARKET_KEY], methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'] },
+    credential: [],
+    modesFor: () => ['paper'],
+    executorId: (mode, market) => `${mode}:${VENUE_ID}:${market}`,
+    createIn: (mode, market, scope) => createPolymarketPaperExecutor({
+      scope,
+      id: `${mode}:${VENUE_ID}:${market}`,
+      venue: VENUE_ID,
+      market,
+      now: scope.now,
+    }),
+  };
 }
