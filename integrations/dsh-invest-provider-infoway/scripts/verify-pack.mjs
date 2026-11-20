@@ -31,6 +31,29 @@ check(String(pkg.peerDependencies?.['dsh-invest'] ?? '').startsWith('workspace:'
 check(pkg.dependencies === undefined, '没有运行期 dependencies');
 check(pkg.license === 'MIT', `清单 license 是 MIT(${pkg.license})`);
 
+/*
+ * 插件详情页(`meta.detail`)是一份**要进 tarball 的文档**。宿主按 locale 里的相对
+ * 路径去包里读它;路径写错或忘了放进 `files` 时,装完的详情页是空的,而构建期
+ * 不会报错。所以这里同时核对 locale 的声明、本地文件与打包清单。
+ */
+console.log('插件详情页:');
+const locales = {};
+for (const language of ['zh', 'en']) {
+  locales[language] = JSON.parse(await readFile(new URL(`../locale/${language}.json`, import.meta.url), 'utf8'));
+}
+const detailPaths = {
+  zh: locales.zh?.meta?.detail,
+  en: locales.en?.meta?.detail,
+};
+check(detailPaths.zh === 'docs/DETAIL.zh.md', `中文 meta.detail 指向 docs/DETAIL.zh.md(${String(detailPaths.zh)})`);
+check(detailPaths.en === 'docs/DETAIL.md', `英文 meta.detail 指向 docs/DETAIL.md(${String(detailPaths.en)})`);
+for (const [language, path] of Object.entries(detailPaths)) {
+  if (typeof path !== 'string') continue;
+  const body = await readFile(new URL(`../${path}`, import.meta.url), 'utf8').catch(() => '');
+  check(body.trim() !== '', `${language} 详情文档非空(${path})`);
+  check(/\]\(https?:\/\//.test(body), `${language} 详情文档带可点的外链(${path})`);
+}
+
 console.log('打包内容:');
 let files = null;
 try {
@@ -46,7 +69,7 @@ try {
 }
 
 if (files !== null) {
-  for (const one of ['lib/index.js', 'cordis.patch.yml', 'package.json', 'locale/en.json', 'locale/zh.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) {
+  for (const one of ['lib/index.js', 'cordis.patch.yml', 'package.json', 'locale/en.json', 'locale/zh.json', 'docs/DETAIL.md', 'docs/DETAIL.zh.md', 'README.md', 'CHANGELOG.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) {
     check(files.includes(one), `包里含 ${one}`);
   }
   const leaked = files.filter(
