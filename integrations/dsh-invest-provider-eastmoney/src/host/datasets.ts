@@ -686,11 +686,16 @@ async function getUlist(
  * @param what - 诊断用的动作名。
  * @returns 响应文本。
  */
-async function getText(port: EgressPort, url: string, what: string): Promise<string> {
+async function getText(
+  port: EgressPort,
+  url: string,
+  what: string,
+  referer: string = 'https://finance.eastmoney.com/',
+): Promise<string> {
   let response: { readonly status: number; readonly body: unknown };
   try {
     response = await port.fetchJson(url, {
-      headers: { 'user-agent': UA, referer: 'https://finance.eastmoney.com/' },
+      headers: { 'user-agent': UA, referer },
     });
   } catch (error) {
     throw new FeedError(
