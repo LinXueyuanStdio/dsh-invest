@@ -1,0 +1,224 @@
+/**
+ * 标的搜索的纯逻辑:行类型、场馆作用域、分档排序、去重、页签与首字母兜底。
+ *
+ * 排序档位、场馆作用域语法、分组/首字母规则是**行为移植**:上游是 Vela 0.10.8 的
+ * `src/widget/symbol-picker.ts`、`src/data/symbol-groups.ts`、`src/data/symbol-base.ts`
+ * (Apache-2.0,见包内 THIRD-PARTY-NOTICES.md)。移植时只保留行为,不 import Vela,
+ * 这样这份逻辑在 jsdom 里可以直接单测,也不会把图表库拖进测试路径。
+ *
+ * 与上游的一处**故意不同**:提交形态由调用方决定(核心用 `provider:TICKER`),本文件
+ * 只提供行身份 `symbolKey` / `venueOf`。
+ *
+ * @module dsh-invest/client/chart/symbol-search/model
+ */
+
+/** 搜索弹窗里的一行。字段与 Vela 的 `SymbolDescriptor` 结构兼容,但由核心拥有。 */
+export interface SymbolRow {
+  readonly ticker: string;
+  readonly description?: string;
+  readonly type?: string;
+  /** 上市场馆前缀(`NASDAQ` 这类);我们有它时只用于显示,不用于提交。 */
+  readonly prefix?: string;
+  /** 所属 provider(Vela 聚合标的索引时盖上的注册名)。 */
+  readonly provider?: string;
+  /** 期货 root 分组。 */
+  readonly group?: string;
+  /** 组内被 root 选中时加载的那个成员。 */
+  readonly default?: boolean;
+}
+
+/** 资产类页签。 */
+export type SymbolTab = 'all' | 'stocks' | 'etfs' | 'crypto' | 'futures' | 'forex' | 'commodities';
+
+/** 页签定义;`labelKey` 是字典 key,弹窗按当前语言翻译。 */
+export const SYMBOL_TABS = [
+  { id: 'all', labelKey: 'symbolSearch.tab.all' },
+  { id: 'stocks', labelKey: 'symbolSearch.tab.stocks' },
+  { id: 'etfs', labelKey: 'symbolSearch.tab.etfs' },
+  { id: 'crypto', labelKey: 'symbolSearch.tab.crypto' },
+  { id: 'futures', labelKey: 'symbolSearch.tab.futures' },
+  { id: 'forex', labelKey: 'symbolSearch.tab.forex' },
+  { id: 'commodities', labelKey: 'symbolSearch.tab.commodities' },
+] as const satisfies readonly { readonly id: SymbolTab; readonly labelKey: string }[];
+
+/** 每个页签收的 descriptor `type`。`crypto` 的期货特例在 {@link rowsOfTab} 里。 */
+export const TAB_TYPES: Readonly<Record<Exclude<SymbolTab, 'all'>, readonly string[]>> = {
+  stocks: ['stock'],
+  etfs: ['etf'],
+  crypto: ['crypto'],
+  futures: ['futures', 'root'],
+  forex: ['forex'],
+  commodities: ['commodity'],
+};
+
+/**
+ * 空查询时钉在头部的主流币。
+ *
+ * 只有**没有**注册排序 hook 时才生效(与上游一致);核心总是注册一个,所以生产里
+ * 这个列表实际不参与排序,只给没有排序的宿主用。
+ */
+export const TOP_TICKERS = [
+  'BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT', 'ADAUSDT', 'LINKUSDT',
+] as const;
+
+/** 行的场馆标签:上市前缀优先,否则 provider 名。 */
+export function venueOf(row: Pick<SymbolRow, 'prefix' | 'provider'>): string | undefined {
+  return row.prefix ?? row.provider;
+}
+
+/** 行的稳定身份:场馆(小写)+ ticker(大写)。 */
+export function symbolKey(row: Pick<SymbolRow, 'ticker' | 'prefix' | 'provider'>): string {
+  return `${(row.prefix ?? row.provider ?? '').toLowerCase()}:${row.ticker.toUpperCase()}`;
+}
+
+/**
+ * 按页签过滤。
+ * @param rows - 池。
+ * @param tab - 页签。
+ * @returns 过滤后的行;`all` 原样返回同一个数组。
+ */
+export function rowsOfTab(rows: readonly SymbolRow[], tab: SymbolTab): readonly SymbolRow[] {
+  if (tab === 'all') return rows;
+  const types = TAB_TYPES[tab];
+  return rows.filter((row) => {
+    const type = (row.type ?? '').toLowerCase();
+    // 上游把永续也归进加密货币页签:它们是同一个资产类,只是合约形态不同。
+    return types.includes(type) || (tab === 'crypto' && type === 'futures');
+  });
+}
+
+/**
+ * 唯一命中才算数(歧义前缀不做作用域)。
+ * @param matches - 候选。
+ * @returns 唯一项或 null。
+ */
+function onlyOne<T>(matches: readonly T[]): T | null {
+  return matches.length === 1 ? matches[0]! : null;
+}
+
+/** 查询串:开头的 token 后面跟 `:` 或空白,才算"可能是作用域"。 */
+const QUERY_RE = /^\s*([^\s:]+)\s*[:\s]\s*(.*)$/;
+
+/**
+ * 把查询拆成可选的场馆作用域与搜索词。
+ *
+ * `binance:BTC`、`binance BTC`、`bina BTC`(唯一前缀)都作用域到 Binance;token
+ * 不是场馆时整串都是搜索词(`BTC USD` 里的 `BTC` 是币不是场馆)。
+ * @param raw - 输入框原文。
+ * @param venues - 当前池里出现过的场馆(小写)。
+ * @returns 作用域与词。
+ */
+export function parseQuery(
+  raw: string,
+  venues: readonly string[],
+): { scope: string | null; term: string } {
+  const matched = QUERY_RE.exec(raw);
+  if (matched !== null) {
+    const token = matched[1]!.toLowerCase();
+    const exact = venues.includes(token) ? token : null;
+    const scope = exact ?? onlyOne(venues.filter((venue) => venue.startsWith(token)));
+    if (scope !== null) return { scope, term: matched[2]!.trim() };
+  }
+  return { scope: null, term: raw.trim() };
+}
+
+/**
+ * 过滤 + 排序。
+ *
+ * 档位:ticker 前缀 > ticker 子串 > 描述子串 > 场馆名子串;同档保持池内顺序。
+ * 作用域内不做场馆名那一档(场馆已经固定,那一档会吞掉整个池)。
+ *
+ * @param rows - 池。
+ * @param query - 输入框原文。
+ * @param limit - 最多返回多少行。
+ * @param top - 空查询时钉头的 ticker 表;`false` 表示完全信任池序。
+ * @returns 一页结果(稳定超集:limit 变大只会追加)。
+ */
+export function filterSymbols(
+  rows: readonly SymbolRow[],
+  query: string,
+  limit = 100,
+  top: readonly string[] | false = TOP_TICKERS,
+): readonly SymbolRow[] {
+  // 作用域 token 必须指向池里真的有的场馆,否则它只是一个普通词。
+  const venues = [...new Set(
+    rows
+      .flatMap((row) => [venueOf(row)?.toLowerCase(), row.provider?.toLowerCase()])
+      .filter((venue): venue is string => venue !== undefined && venue !== ''),
+  )];
+  const { scope, term } = parseQuery(query, venues);
+  const pool = scope === null
+    ? rows
+    : rows.filter((row) => venueOf(row)?.toLowerCase() === scope || row.provider?.toLowerCase() === scope);
+  const needle = term.toUpperCase();
+  if (needle === '') {
+    if (scope !== null) return [...pool].sort((left, right) => left.ticker.localeCompare(right.ticker)).slice(0, limit);
+    if (top === false) return pool.slice(0, limit);
+    const byTicker = new Map(pool.map((row) => [row.ticker.toUpperCase(), row]));
+    const pinned = top
+      .map((ticker) => byTicker.get(ticker))
+      .filter((row): row is SymbolRow => row !== undefined);
+    const rest = pool.filter((row) => !top.includes(row.ticker.toUpperCase()));
+    return [...pinned, ...rest].slice(0, limit);
+  }
+  const lower = term.toLowerCase();
+  const prefix: SymbolRow[] = [];
+  const substring: SymbolRow[] = [];
+  const described: SymbolRow[] = [];
+  const venueHit: SymbolRow[] = [];
+  for (const row of pool) {
+    const ticker = row.ticker.toUpperCase();
+    if (ticker.startsWith(needle)) prefix.push(row);
+    else if (ticker.includes(needle)) substring.push(row);
+    else if ((row.description ?? '').toUpperCase().includes(needle)) described.push(row);
+    else if (scope === null && (
+      (venueOf(row)?.toLowerCase().includes(lower) ?? false)
+      || (row.provider?.toLowerCase().includes(lower) ?? false)
+    )) venueHit.push(row);
+    if (prefix.length >= limit) break;
+  }
+  return [...prefix, ...substring, ...described, ...venueHit].slice(0, limit);
+}
+
+/**
+ * 按 `symbolKey` 去重,第一次出现的行保住位置与数据。
+ *
+ * 排序 hook 可以往池里注入一行(与已有行同 key);这里让注入的那行赢。
+ * @param rows - 池。
+ * @returns 去重后的行。
+ */
+export function dedupeSymbols(rows: readonly SymbolRow[]): readonly SymbolRow[] {
+  const seen = new Set<string>();
+  const out: SymbolRow[] = [];
+  for (const row of rows) {
+    const key = symbolKey(row);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(row);
+  }
+  return out;
+}
+
+/**
+ * 首字母头像的确定性颜色。
+ * @param ticker - 标的代码。
+ * @returns `hsl(...)`。
+ */
+export function avatarColor(ticker: string): string {
+  let hue = 0;
+  for (let index = 0; index < ticker.length; index += 1) hue = (hue * 31 + ticker.charCodeAt(index)) % 360;
+  return `hsl(${hue}, 42%, 38%)`;
+}
+
+/**
+ * 基础资产:描述的第一段(去掉 `Perpetual`),否则从 ticker 剥计价后缀。
+ * @param row - 一行标的。
+ * @returns 基础资产代码。
+ */
+export function baseOf(row: Pick<SymbolRow, 'ticker' | 'description'>): string {
+  const fromDescription = row.description?.split('/')[0]?.trim();
+  if (fromDescription !== undefined && fromDescription !== '') {
+    return fromDescription.replace(/\s+Perpetual$/i, '');
+  }
+  return row.ticker.replace(/[-_/]?(USDT|USDC|USD1|USDS|BUSD|USD|EUR|PERP)$/i, '') || row.ticker;
+}
