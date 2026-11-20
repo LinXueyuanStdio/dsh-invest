@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SimulatorPage } from '../../src/client/components/simulator-page.tsx';
 import type { DownloadsApi, InstallationView } from '../../src/client/downloads-api.ts';
 import type { SettingsApi } from '../../src/client/settings-api.ts';
+import type { ExecutorInfo } from '../../src/client/trading-api.ts';
 import type { Translate } from '../../src/client/i18n.ts';
 import { interpolate } from '../../src/client/i18n.ts';
 import { DICT_ZH } from '../../src/client/i18nZh.ts';
@@ -57,9 +58,9 @@ function setSelectValue(select: HTMLSelectElement, value: string): void {
   select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-async function mountPage(installations: readonly InstallationView[], onOpenData = vi.fn()): Promise<{ container: HTMLElement; onOpenData: typeof onOpenData }> {
+async function mountPage(installations: readonly InstallationView[], onOpenData = vi.fn(), executors?: readonly ExecutorInfo[]): Promise<{ container: HTMLElement; onOpenData: typeof onOpenData }> {
   const view = mount(
-    <SimulatorPage t={t} api={fakeApi(installations)} settings={SETTINGS} onBack={vi.fn()} onOpenData={onOpenData} />,
+    <SimulatorPage t={t} api={fakeApi(installations)} settings={SETTINGS} onBack={vi.fn()} onOpenData={onOpenData} executors={executors} />,
   );
   await flush(async () => { await Promise.resolve(); });
   return { container: view.container, onOpenData };
@@ -108,4 +109,24 @@ describe('SimulatorPage', () => {
     expect(container.querySelectorAll('[data-installation]')).toHaveLength(1);
     expect(container.textContent).toContain('paper:binance:spot');
   });
+  it('lists never-downloaded executors and filters them', async () => {
+    const executors: readonly ExecutorInfo[] = [
+      // 已有安装行：不应重复。
+      { id: 'paper:binance:usdm', modes: ['paper'], venue: 'binance', marketType: 'usdm' },
+      // 从没下过数据：补成 state=new 空行。
+      { id: 'paper:binance:coinm', modes: ['paper'], venue: 'binance', marketType: 'coinm' },
+    ] as readonly ExecutorInfo[];
+    const { container } = await mountPage([READY, NEEDS], vi.fn(), executors);
+    const text = container.textContent ?? '';
+    expect(container.querySelectorAll('[data-installation]')).toHaveLength(3);
+    expect(container.querySelectorAll('[data-state="new"]')).toHaveLength(1);
+    expect(text).toContain('从未下载');
+    // 筛选「从未下载」只剩这一行。
+    const select = container.querySelector('select.dsh-invest-simulator-filter') as HTMLSelectElement;
+    setSelectValue(select, 'never');
+    await flush(async () => { await Promise.resolve(); });
+    expect(container.querySelectorAll('[data-installation]')).toHaveLength(1);
+    expect(container.querySelector('[data-installation]')?.getAttribute('data-state')).toBe('new');
+  });
+
 });
