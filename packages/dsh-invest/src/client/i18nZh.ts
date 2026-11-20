@@ -864,6 +864,7 @@ export const DICT_ZH = {
   'prefs.exchange.probeFailedMessage': '这把 Key 的行情与账户端点都不可用，未生成任何卡片。',
   'prefs.exchange.error.positionOpen': '这个连接下的账户还有持仓，先平仓再移除连接。',
   'prefs.exchange.error.runActive': '这个连接下的账户还有运行中的 Run，先停止再移除连接。',
+  'prefs.exchange.error.secretMissing': '这条连接在凭据域里没有可用的密钥（可能创建于旧版本）。移除连接后用同一把 Key 重新添加。',
   'prefs.exchange.error.adapterMissing': '这个连接的交易所适配器没有注册（插件可能未安装或已卸载）；连接与卡片仍保留。',
   'prefs.exchange.probeOk': '探针通过',
   'prefs.exchange.envDefault': '留空则读环境变量 {env}',

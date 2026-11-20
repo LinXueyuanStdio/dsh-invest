@@ -28,14 +28,35 @@ const EXCHANGES = [{
   capabilities: [],
 }] as const;
 
-function fakeApi() {
+/** 一条已连接的记录（刷新按钮在连接卡上）。 */
+const CONNECTION = {
+  id: 'acme-live-abcd1234',
+  exchangeId: 'acme',
+  exchangeLabel: 'Acme',
+  mode: 'live',
+  label: 'Main',
+  createdAt: 1,
+  updatedAt: 1,
+  proxy: { mode: 'global', url: '' },
+  capabilities: [{ id: 'spot-data', available: true, state: 'connected' }],
+  accountIds: [],
+  sourceIds: [],
+} as const;
+
+function fakeApi(options: { readonly refreshFails?: boolean } = {}) {
   const calls: Array<EgressIpQuery | undefined> = [];
   const api = {
     async readState() {
       return { accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, runs: [] };
     },
     async listExchanges() {
-      return { connections: [], exchanges: EXCHANGES };
+      return {
+        connections: options.refreshFails === true ? [CONNECTION] : [],
+        exchanges: EXCHANGES,
+      };
+    },
+    async refreshExchange() {
+      throw Object.assign(new Error('connection credentials are missing'), { code: 'exchange-secret-missing' });
     },
     async egressIp(query?: EgressIpQuery) {
       calls.push(query);
@@ -103,4 +124,19 @@ describe('ExchangeConnections 出口 IP', () => {
     await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(mounted.query('[data-testid="egress-ip"]')).toBeNull();
   });
+
+  it('localizes a missing-credential refresh failure', async () => {
+    const { api } = fakeApi({ refreshFails: true });
+    mounted = mount(<ExchangeConnections t={t} api={api} sources={[]} onCardsChanged={() => {}} />);
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await flush(() => {
+      const refresh = [...mounted!.queryAll('button')].find((button) => button.textContent?.includes(t('prefs.exchange.refresh')));
+      (refresh as HTMLButtonElement).click();
+    });
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    // 不能把宿主的英文诊断直接倒给用户；迁移解决不了时也要说下一步做什么。
+    expect(mounted.text()).toContain(t('prefs.exchange.error.secretMissing'));
+    expect(mounted.text()).not.toContain('connection credentials are missing');
+  });
+
 });

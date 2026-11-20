@@ -958,6 +958,7 @@ export const DICT_EN = {
   'prefs.exchange.probeFailedMessage': 'This key has neither usable market data nor account access; no cards were created.',
   'prefs.exchange.error.positionOpen': 'An account under this connection still has open positions; close them before removing the connection.',
   'prefs.exchange.error.runActive': 'An account under this connection still has a running Run; stop it before removing the connection.',
+  'prefs.exchange.error.secretMissing': 'This connection has no usable key in the credential store (it may predate the current storage). Remove it and add it again with the same API key.',
   'prefs.exchange.error.adapterMissing': 'This connection’s exchange adapter is not registered (the plugin may be missing or uninstalled); the connection and cards are kept.',
   'prefs.exchange.probeOk': 'Probe passed',
   'prefs.exchange.envDefault': 'Leave blank to read environment variable {env}',
