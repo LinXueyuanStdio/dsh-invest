@@ -195,6 +195,8 @@ export interface HotspotRow {
   readonly code: string;
   readonly name: string;
   readonly changePct: number;
+  /** 板块指数点位；行情卡不画，但详情页 header 需要。 */
+  readonly price?: number;
 }
 
 /** 板块热点的两组。 */

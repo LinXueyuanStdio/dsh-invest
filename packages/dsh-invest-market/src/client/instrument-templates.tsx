@@ -43,7 +43,10 @@ function MarketLayout(
   slots.header(),
   createElement('div', { className: 'dsh-invest-instrument-scroll' },
     createElement('div', { className: 'dsh-invest-instrument-quote' },
-      createElement('div', { className: `dsh-invest-instrument-price ${tone}` },
+      createElement('div', {
+        className: `dsh-invest-instrument-price ${tone}`,
+        'data-testid': 'instrument-detail-price',
+      },
         createElement('strong', null, priceText(price, ctx.locale)),
         createElement('span', null, pctText(changePct))),
       slots.facts()),

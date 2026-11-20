@@ -1168,7 +1168,7 @@ function hotspotQuery(fs: string, limit: number): string {
   // `+` 在 query 里是空格；`%2B` 才是板块过滤器要的字面加号（参考插件也走
   // `searchParams.set`，同样会编码）。
   return `pn=1&pz=${limit}&po=1&np=1&fltt=2&invt=2&fid=f3`
-    + `&fs=${encodeURIComponent(fs)}&fields=f3,f12,f14`;
+    + `&fs=${encodeURIComponent(fs)}&fields=f2,f3,f12,f14`;
 }
 
 /** 把 `clist` 的板块行映射成热点；代码/名称/涨跌幅必需。 */
@@ -1179,7 +1179,8 @@ function parseHotspotRows(body: Record<string, unknown>, what: string): HotspotR
     const name = textOf(row['f14']);
     const changePct = numberOf(row['f3']);
     if (code === undefined || name === undefined || changePct === undefined) continue;
-    rows.push({ code, name, changePct });
+    const price = numberOf(row['f2']);
+    rows.push({ code, name, changePct, ...(price === undefined ? {} : { price }) });
   }
   return rows;
 }
