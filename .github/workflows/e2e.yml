@@ -175,6 +175,10 @@ jobs:
     # 不写进 profile 或设置文件。没有凭据的套件在 `plan` 里就被去掉了。
     env:
       FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
+      # TuShare 的 provider 故事在 e2e/providers 里;没有这个 secret 时它自己跳过。
+      # 另外还要 TUSHARE_E2E=1:Token 存在不等于账户有接口权限(2000 积分)。
+      TUSHARE_TOKEN: ${{ secrets.TUSHARE_TOKEN }}
+      TUSHARE_E2E: ${{ vars.TUSHARE_E2E }}
       LONGBRIDGE_OAUTH_TOKEN: ${{ secrets.LONGBRIDGE_OAUTH_TOKEN }}
       LONGBRIDGE_CLIENT_ID: ${{ secrets.LONGBRIDGE_CLIENT_ID }}
       LONGBRIDGE_ACCESS_TOKEN: ${{ secrets.LONGBRIDGE_ACCESS_TOKEN }}

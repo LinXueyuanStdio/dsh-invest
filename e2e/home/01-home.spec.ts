@@ -65,14 +65,25 @@ test.describe('US-1 首页', () => {
     await auth.getByRole('button', { name: /关闭账号面板|Close account panel/ }).click();
     await expect(auth).toBeHidden();
 
-    // 回到默认页,继续后面的手势/滚动故事。
-    await tabs.nth(1).click();
+    // ── 短页(关注,未登录)也铺满:翻页器底边贴滚动容器底边,下方空白仍能横滑 ──
+    const pager = root.locator('.dsh-invest-home-pager-viewport');
+    await page.waitForTimeout(350);
+    const shortGap = await pager.evaluate((element) => {
+      const scroller = element.closest('.dsh-invest-home-root');
+      if (scroller === null) return Number.POSITIVE_INFINITY;
+      return scroller.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom;
+    });
+    expect(shortGap).toBeLessThanOrEqual(1);
+    const shortBox = await pager.boundingBox();
+    expect(shortBox).not.toBeNull();
+    await page.mouse.move(shortBox!.x + shortBox!.width / 2, shortBox!.y + shortBox!.height - 30);
+    await page.mouse.wheel(120, 0);
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
     // 翻页有 220ms 的位移动画;截图/量几何前先让它落定。
     await page.waitForTimeout(350);
 
     // ── 左右滑动切 tab(鼠标拖拽走同一套 pointer 手势)───────────────
     // 量视口,不是 track:track 有 n 页宽,按它算坐标会拖到屏幕外。
-    const pager = root.locator('.dsh-invest-home-pager-viewport');
     const box = await pager.boundingBox();
     expect(box).not.toBeNull();
     await page.mouse.move(box!.x + box!.width * 0.82, box!.y + 60);
@@ -90,20 +101,12 @@ test.describe('US-1 首页', () => {
     await page.waitForTimeout(350);
     await page.screenshot({ path: testInfo.outputPath('home-wheel.png') });
 
-    // ── 短页也铺满:热榜只有几行,翻页器的底边仍应贴着滚动容器底边 ──────
+    // ── 热榜是长页(视口底边在滚动区之外):滚轮落在视口内的任意位置仍能翻页 ──
     await root.evaluate((element) => { element.scrollTop = 0; });
-    const gap = await pager.evaluate((element) => {
-      const scroller = element.closest('.dsh-invest-home-root');
-      if (scroller === null) return Number.POSITIVE_INFINITY;
-      return scroller.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom;
-    });
-    expect(gap).toBeLessThanOrEqual(1);
-
-    // ── 内容下方的空白区也要能横滑(视口铺满才有接收者) ────────────────
     await page.waitForTimeout(400); // 离开上一次手势,否则算同一次
-    const shortBox = await pager.boundingBox();
-    expect(shortBox).not.toBeNull();
-    await page.mouse.move(shortBox!.x + shortBox!.width / 2, shortBox!.y + shortBox!.height - 30);
+    const hotBox = await pager.boundingBox();
+    expect(hotBox).not.toBeNull();
+    await page.mouse.move(hotBox!.x + hotBox!.width / 2, Math.min(hotBox!.y + hotBox!.height - 30, 800));
     await page.mouse.wheel(-120, 0);
     await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
     await page.waitForTimeout(350);
