@@ -416,7 +416,7 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
     }
 
     if (desired.size === 0) {
-      warnOnce('empty-desired', `盯盘有 ${running.length} 条 running Executor Session，但没有解析出任何订阅（检查 venue/allowlist）`);
+      warnOnce('empty-desired', `盯盘有 ${running.length} 个 running Executor Session，但没有解析出任何订阅（检查 venue/allowlist）`);
     }
 
     for (const [key, want] of desired) {

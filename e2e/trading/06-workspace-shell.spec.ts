@@ -212,13 +212,13 @@ test.describe('US-6 策略工作区壳', () => {
     await page.waitForTimeout(250);
 
     await detail.locator('tbody button.dsh-invest-strategy-link').first().click();
-    const runRoot = page.locator('.dsh-invest-trade-root');
-    await expect(runRoot).toBeVisible({ timeout: 15_000 });
+    const sessionRoot = page.locator('.dsh-invest-trade-root');
+    await expect(sessionRoot).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('trading-manual-order')).toBeVisible();
     // Executor Session 页不再画 Risk 卡片(输入 52):风控模式留在身份条里,不要断言已删掉的标题。
     await expect(page.locator('body')).not.toContainText('trading.risk.policies');
-    await expect(runRoot).toContainText(/Full access|完全权限/);
-    await expect(runRoot).not.toContainText(/Active risk policies|生效的风控策略/);
+    await expect(sessionRoot).toContainText(/Full access|完全权限/);
+    await expect(sessionRoot).not.toContainText(/Active risk policies|生效的风控策略/);
     await page.screenshot({ path: testInfo.outputPath('us6-session-status.png'), fullPage: true });
 
     /*
@@ -260,8 +260,8 @@ test.describe('US-6 策略工作区壳', () => {
 
     // 运行启动器由宿主 Modal 承载:它 portal 到 body(所以不受交易页根的容器包含块
     // 限制),Esc 关闭后焦点回到「运行新实例」。
-    const runButton = page.getByTestId('trading-session-strategy');
-    await runButton.click();
+    const sessionButton = page.getByTestId('trading-session-strategy');
+    await sessionButton.click();
     const launcher = page.locator('.dsh-invest-backtest-card');
     await expect(launcher).toBeVisible();
     expect(await launcher.evaluate((element) => element.closest('.dsh-invest-trade-root') === null)).toBe(true);
@@ -277,7 +277,7 @@ test.describe('US-6 策略工作区壳', () => {
     await page.screenshot({ path: testInfo.outputPath('us6-session-launcher-675.png'), fullPage: true });
     await page.keyboard.press('Escape');
     await expect(launcher).toBeHidden({ timeout: 15_000 });
-    await expect(runButton).toBeFocused();
+    await expect(sessionButton).toBeFocused();
 
     await page.setViewportSize({ width: 1440, height: 900 });
   });

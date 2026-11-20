@@ -61,13 +61,13 @@ describe('Polymarket paper 执行器', () => {
     const fill = await ex.place(intent(), account());
     expect(fill).toMatchObject({ qty: 100, price: 0.4, notional: 40 });
     expect(fill.feeNotional).toBeUndefined();
-    let snapshot = await ex.snapshotRun(account(), 'es1');
+    let snapshot = await ex.snapshotExecutorSession(account(), 'es1');
     expect(snapshot.cash).toBeCloseTo(960, 8);
 
     const later = paper({ '0xabc.0': 0.55 });
     later.restoreState('es1', ex.readState('es1'));
     await later.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 40 }), account());
-    snapshot = await later.snapshotRun(account(), 'es1');
+    snapshot = await later.snapshotExecutorSession(account(), 'es1');
     expect(snapshot.realizedPnl).toBeCloseTo(6, 8);
     expect(snapshot.cash).toBeCloseTo(960 + 22, 8);
   });
@@ -85,7 +85,7 @@ describe('Polymarket paper 执行器', () => {
     await buy.place(intent(), account());
     const later = paper({ '0xabc.0': 0.6 });
     later.restoreState('es1', buy.readState('es1'));
-    await later.snapshotRun(account(), 'es1');
+    await later.snapshotExecutorSession(account(), 'es1');
     const state = later.readState('es1') as { cash: number; equity: number };
     expect(state.equity).toBeCloseTo(state.cash + 20, 8);
   });

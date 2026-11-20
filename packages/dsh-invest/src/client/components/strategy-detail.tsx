@@ -155,10 +155,10 @@ export function StrategyDetail({
     () => api?.readStrategySignal === undefined ? { kind: 'unavailable' } : { kind: 'loading' },
   );
   const [signalAttempt, setSignalAttempt] = useState(0);
-  const [runQuery, setExecutorSessionQuery] = useState('');
-  const [runStatus, setExecutorSessionStatus] = useState<'all' | ExecutorSessionStatus>('all');
-  const [runRange, setExecutorSessionRange] = useState<RangeId>('all');
-  const [runSort, setExecutorSessionSort] = useState(false);
+  const [sessionQuery, setExecutorSessionQuery] = useState('');
+  const [sessionStatus, setExecutorSessionStatus] = useState<'all' | ExecutorSessionStatus>('all');
+  const [sessionRange, setExecutorSessionRange] = useState<RangeId>('all');
+  const [sessionSort, setExecutorSessionSort] = useState(false);
   const [hidden, setHidden] = useState<ReadonlySet<ExecutorSessionColumn>>(new Set());
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -259,13 +259,13 @@ export function StrategyDetail({
    * 创建时间范围、按创建时间排序。列开关只动可选列。
    */
   const visibleExecutorSessions = useMemo(() => {
-    const needle = runQuery.trim().toLowerCase();
-    const since = rangeSince(runRange);
-    const rows = executorSessions.filter((executorSession) => (runStatus === 'all' || executorSession.status === runStatus)
+    const needle = sessionQuery.trim().toLowerCase();
+    const since = rangeSince(sessionRange);
+    const rows = executorSessions.filter((executorSession) => (sessionStatus === 'all' || executorSession.status === sessionStatus)
       && (since === 0 || executorSession.createdAt >= since)
       && (needle === '' || executorSession.name.toLowerCase().includes(needle) || executorSession.slug.toLowerCase().includes(needle)));
-    return runSort ? [...rows].sort((left, right) => right.createdAt - left.createdAt) : rows;
-  }, [executorSessions, runQuery, runStatus, runRange, runSort]);
+    return sessionSort ? [...rows].sort((left, right) => right.createdAt - left.createdAt) : rows;
+  }, [executorSessions, sessionQuery, sessionStatus, sessionRange, sessionSort]);
   const columnOn = (id: ExecutorSessionColumn): boolean => !hidden.has(id);
   const shownColumns = RUN_COLUMNS.filter((id) => columnOn(id));
   const columnCount = 2 + shownColumns.length;
@@ -276,11 +276,11 @@ export function StrategyDetail({
    */
   const latestExecutorSession = latestExecutorSessionOf(executorSessions);
   const status: ExecutorSessionStatus = latestExecutorSession?.status ?? 'created';
-  const runModes = [...new Set(executorSessions.map((executorSession) => executorSession.riskRuleId))];
+  const sessionModes = [...new Set(executorSessions.map((executorSession) => executorSession.riskRuleId))];
   const accountModes = [...new Set(strategy.accounts.map((account) => account.defaultRiskRuleId))];
   // 策略自身声明的模式优先于 Executor Session/账户的推导值;没有 Executor Session 时它就是唯一答案。
   const modes = strategy.strategy.riskRuleId === undefined
-    ? (runModes.length === 0 ? accountModes : runModes)
+    ? (sessionModes.length === 0 ? accountModes : sessionModes)
     : [strategy.strategy.riskRuleId];
   const risk = modes.length === 0 ? MISSING : modes.map((mode) => riskLabel(t, mode)).join(' / ');
   const description = strategy.strategy.description;
@@ -328,8 +328,8 @@ export function StrategyDetail({
     ? (files.files.find((entry) => entry.name === 'strategy.md')?.updatedAt ?? 0)
     : strategy.strategy.updatedAt;
   const mark = strategy.name.slice(0, 1).toUpperCase();
-  const statusLabel = runStatus === 'all' ? t('trading.strategies.filter.all') : t(`trading.session.status.${runStatus}`);
-  const rangeLabel = t(`trading.strategies.range.${runRange}`);
+  const statusLabel = sessionStatus === 'all' ? t('trading.strategies.filter.all') : t(`trading.session.status.${sessionStatus}`);
+  const rangeLabel = t(`trading.strategies.range.${sessionRange}`);
 
   /** 把当前可见的 Executor Session 导出成 CSV;内容就是屏幕上这批行。 */
   function exportCsv(): void {
@@ -350,7 +350,7 @@ export function StrategyDetail({
         pnl: summary === undefined ? MISSING : `${formatSignedMoney(summary.pnl)} ${formatPct(summary.pnlPct)}`,
         orders: summary === undefined ? MISSING : String(summary.orders),
         trades: summary === undefined ? MISSING : String(summary.trades),
-        session: executorSession.sessionId === '' ? MISSING : t('trading.session.attached'),
+        session: executorSession.sessionId === '' ? MISSING : t('trading.agent.attached'),
       };
       return [executorSession.name, t(`trading.session.status.${executorSession.status}`), ...shownColumns.map((id) => all[id])];
     });
@@ -371,13 +371,13 @@ export function StrategyDetail({
           <div className="dsh-invest-strategy-list-tools">
             <label className="dsh-invest-strategy-search">
               <Search size={12} aria-hidden="true" />
-              <input data-testid="detail-session-search" aria-label={t('trading.sessions.search')} placeholder={t('trading.sessions.search')} value={runQuery} onChange={(event) => { setExecutorSessionQuery(event.target.value); }} />
+              <input data-testid="detail-session-search" aria-label={t('trading.sessions.search')} placeholder={t('trading.sessions.search')} value={sessionQuery} onChange={(event) => { setExecutorSessionQuery(event.target.value); }} />
             </label>
             <label className="dsh-invest-strategy-select" title={t('trading.strategies.filter')}>
               <SlidersHorizontal size={12} aria-hidden="true" />
               <span className="dsh-invest-strategy-select-value">{statusLabel}</span>
               <ChevronDown size={10} aria-hidden="true" />
-              <select data-testid="detail-session-filter" aria-label={t('trading.strategies.filter')} value={runStatus} onChange={(event) => { setExecutorSessionStatus(event.target.value as 'all' | ExecutorSessionStatus); }}>
+              <select data-testid="detail-session-filter" aria-label={t('trading.strategies.filter')} value={sessionStatus} onChange={(event) => { setExecutorSessionStatus(event.target.value as 'all' | ExecutorSessionStatus); }}>
                 <option value="all">{t('trading.strategies.filter.all')}</option>
                 {STATUSES.map((item) => <option key={item} value={item}>{t(`trading.session.status.${item}`)}</option>)}
               </select>
@@ -387,7 +387,7 @@ export function StrategyDetail({
               className="dsh-invest-strategy-tool is-labeled"
               data-testid="detail-session-sort"
               aria-label={t('trading.sessions.sort')}
-              aria-pressed={runSort}
+              aria-pressed={sessionSort}
               title={t('trading.sessions.sort')}
               onClick={() => { setExecutorSessionSort((current) => !current); }}
             >
@@ -397,7 +397,7 @@ export function StrategyDetail({
               <CalendarDays size={12} aria-hidden="true" />
               <span className="dsh-invest-strategy-select-value">{rangeLabel}</span>
               <ChevronDown size={10} aria-hidden="true" />
-              <select data-testid="detail-session-range" aria-label={t('trading.strategies.range')} value={runRange} onChange={(event) => { setExecutorSessionRange(event.target.value as RangeId); }}>
+              <select data-testid="detail-session-range" aria-label={t('trading.strategies.range')} value={sessionRange} onChange={(event) => { setExecutorSessionRange(event.target.value as RangeId); }}>
                 {RANGES.map((item) => <option key={item.id} value={item.id}>{t(`trading.strategies.range.${item.id}`)}</option>)}
               </select>
             </label>
@@ -533,7 +533,7 @@ export function StrategyDetail({
                     ) : null}
                     {columnOn('orders') ? <td data-col="orders">{summary === undefined ? MISSING : summary.orders}</td> : null}
                     {columnOn('trades') ? <td data-col="trades">{summary === undefined ? MISSING : summary.trades}</td> : null}
-                    {columnOn('session') ? <td data-col="session">{executorSession.sessionId === '' ? MISSING : t('trading.session.attached')}</td> : null}
+                    {columnOn('session') ? <td data-col="session">{executorSession.sessionId === '' ? MISSING : t('trading.agent.attached')}</td> : null}
                   </tr>
                 );
               })}

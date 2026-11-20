@@ -266,7 +266,7 @@ invest_action { "name": "settings.set", "args": { "settings": { "proxy": { "enab
 \`\`\`
 invest_action { "name": "session.create",
   "args": { "strategyId": "strat_btc-breakout", "accountId": "acct_main", "name": "BTC 突破 · 今天" } }
-invest_action { "name": "session.start", "args": { "executorSessionId": "run_7f2a" } }
+invest_action { "name": "session.start", "args": { "executorSessionId": "es_7f2a" } }
 \`\`\`
 
 - 给 \`accountId\` = 在账户上跑（模式取账户的）；不给 = 回测（要 \`initialCash\`）。
@@ -299,14 +299,14 @@ invest_action { "name": "session.start", "args": { "executorSessionId": "run_7f2
 - 或 \`session.journal\` 里已有的成交。
 
 被叫醒时消息形如
-\`[dsh-invest signal] price.cross BTC/USDT ... executorSession=run_7f2a: ...\`。
+\`[dsh-invest signal] price.cross BTC/USDT ... executorSession=es_7f2a: ...\`。
 处理顺序固定：**先看事实**（\`session.status\` / \`session.journal\`）→ 再决定 → 才 \`trade.place\`。
 
 ## 9. 下单
 
 \`\`\`
 invest_action { "name": "trade.place", "args": {
-  "executorSessionId": "run_7f2a", "instrumentId": "BTC/USDT", "side": "buy",
+  "executorSessionId": "es_7f2a", "instrumentId": "BTC/USDT", "side": "buy",
   "type": "limit", "qty": 0.01, "limitPrice": 60000,
   "basis": "4h 收盘站上 82,500、突破前高后追多;止损 80,900",
   "exitPlan": "跌破 4h EMA20 或触及 86,000 离场"

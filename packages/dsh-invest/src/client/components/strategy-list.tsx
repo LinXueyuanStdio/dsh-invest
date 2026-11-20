@@ -70,7 +70,7 @@ function riskLabel(t: Translate, ruleId: string): string {
 }
 
 /** Executor Session 自身名字/别名的命中。 */
-function runMatches(executorSession: StrategyView['executorSessions'][number], needle: string): boolean {
+function sessionMatches(executorSession: StrategyView['executorSessions'][number], needle: string): boolean {
   return executorSession.name.toLowerCase().includes(needle) || executorSession.slug.toLowerCase().includes(needle);
 }
 
@@ -78,7 +78,7 @@ function runMatches(executorSession: StrategyView['executorSessions'][number], n
 function matches(strategy: StrategyView, needle: string): boolean {
   return strategy.name.toLowerCase().includes(needle)
     || strategy.slug.toLowerCase().includes(needle)
-    || strategy.executorSessions.some((executorSession) => runMatches(executorSession, needle));
+    || strategy.executorSessions.some((executorSession) => sessionMatches(executorSession, needle));
 }
 
 /** 策略级风控模式:有 Executor Session 时取 Executor Session 的冻结值,否则取 Strategy 自己声明的模式。 */
@@ -149,7 +149,7 @@ export function StrategyList({
     return [...rows].sort((left, right) => right.lastActivityAt - left.lastActivityAt);
   }, [needle, strategies, sortByActivity, statusFilter, range]);
   const hitExecutorSession = useMemo(
-    () => new Set(needle === '' ? [] : strategies.filter((strategy) => strategy.executorSessions.some((executorSession) => runMatches(executorSession, needle))).map((strategy) => strategy.id)),
+    () => new Set(needle === '' ? [] : strategies.filter((strategy) => strategy.executorSessions.some((executorSession) => sessionMatches(executorSession, needle))).map((strategy) => strategy.id)),
     [needle, strategies],
   );
   const columnOn = (id: ColumnId): boolean => !hidden.has(id);

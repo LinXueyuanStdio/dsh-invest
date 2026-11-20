@@ -38,10 +38,10 @@ test.describe('US-7 策略列表版式', () => {
     // 行尾动作贴右:按钮右边缘与**动作单元格**右边缘的差只应剩单元格内边距。
     const actionCell = list.locator('.dsh-invest-strategy-table [data-col="actions"]').first();
     const cellBox = await actionCell.boundingBox();
-    const runBox = await page.getByTestId(`strategy-session-${strategy}`).boundingBox();
+    const sessionBox = await page.getByTestId(`strategy-session-${strategy}`).boundingBox();
     expect(cellBox).not.toBeNull();
-    expect(runBox).not.toBeNull();
-    const gapToEdge = (cellBox!.x + cellBox!.width) - (runBox!.x + runBox!.width);
+    expect(sessionBox).not.toBeNull();
+    const gapToEdge = (cellBox!.x + cellBox!.width) - (sessionBox!.x + sessionBox!.width);
     expect(gapToEdge).toBeGreaterThan(0);
     expect(gapToEdge).toBeLessThan(24);
 
@@ -97,9 +97,9 @@ test.describe('US-7 策略列表版式', () => {
 
     // 展开 → 点 Executor Session 名 → Executor Session 页。
     await page.locator(`[data-testid="strategy-row-${strategy}"] .dsh-invest-strategy-expand`).click();
-    const runRow = page.locator('[data-testid^="session-row-"]').first();
-    await expect(runRow).toBeVisible();
-    await runRow.locator('button.dsh-invest-strategy-link').click();
+    const sessionRow = page.locator('[data-testid^="session-row-"]').first();
+    await expect(sessionRow).toBeVisible();
+    await sessionRow.locator('button.dsh-invest-strategy-link').click();
     await expect(page.locator('.dsh-invest-session-page')).toBeVisible({ timeout: 15_000 });
   });
 });

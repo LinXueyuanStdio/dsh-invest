@@ -115,7 +115,7 @@ function MenuSearch({ label, value, onChange }: {
 export function TradingHeader({ t, view, strategies, strategy, executorSession, onNavigate, onAction, manualOrderButtonRef, downloadsButtonRef, pendingApprovals = 0 }: TradingHeaderProps): ReactElement {
   const [open, setOpen] = useState<'strategy' | 'session' | undefined>(undefined);
   const strategySegment = useRef<HTMLButtonElement | null>(null);
-  const runSegment = useRef<HTMLButtonElement | null>(null);
+  const sessionSegment = useRef<HTMLButtonElement | null>(null);
   /*
    * portal 模式下弹层的锚点是**触发按钮的矩形**,不是包着它的 span。span 会被
    * 面包屑的 flex 收缩规则改写宽度,量它会把弹层放到按钮左边或下面一截。
@@ -123,9 +123,9 @@ export function TradingHeader({ t, view, strategies, strategy, executorSession, 
    * 弹层在打开期间被反复重新定位。
    */
   const strategyAnchorRect = useCallback((): DOMRect | null => strategySegment.current?.getBoundingClientRect() ?? null, []);
-  const runAnchorRect = useCallback((): DOMRect | null => runSegment.current?.getBoundingClientRect() ?? null, []);
+  const sessionAnchorRect = useCallback((): DOMRect | null => sessionSegment.current?.getBoundingClientRect() ?? null, []);
   const [strategyQuery, setStrategyQuery] = useState('');
-  const [runQuery, setExecutorSessionQuery] = useState('');
+  const [sessionQuery, setExecutorSessionQuery] = useState('');
   const executorSessions = strategy?.executorSessions ?? [];
   const strategiesSearchable = strategies.length > MENU_SEARCH_THRESHOLD;
   const runsSearchable = executorSessions.length > MENU_SEARCH_THRESHOLD;
@@ -142,17 +142,17 @@ export function TradingHeader({ t, view, strategies, strategy, executorSession, 
   };
   const strategyNeedle = strategyQuery.trim().toLowerCase();
   const visibleStrategies = strategies.filter((item) => matchesMenuQuery(strategyNeedle, [item.name, item.slug]));
-  const runNeedle = runQuery.trim().toLowerCase();
-  const visibleExecutorSessions = executorSessions.filter((item) => matchesMenuQuery(runNeedle, [item.name, item.slug, t(`trading.session.status.${item.status}`)]));
-  const runStrategyId = view.kind === 'session' ? view.strategyId : undefined;
+  const sessionNeedle = sessionQuery.trim().toLowerCase();
+  const visibleExecutorSessions = executorSessions.filter((item) => matchesMenuQuery(sessionNeedle, [item.name, item.slug, t(`trading.session.status.${item.status}`)]));
+  const sessionStrategyId = view.kind === 'session' ? view.strategyId : undefined;
   const navigateToStrategy = (id: string): void => {
     closeMenus();
     onNavigate({ kind: 'strategy', strategyId: id });
   };
   const navigateToExecutorSession = (id: string): void => {
-    if (runStrategyId === undefined) return;
+    if (sessionStrategyId === undefined) return;
     closeMenus();
-    onNavigate({ kind: 'session', strategyId: runStrategyId, executorSessionId: id });
+    onNavigate({ kind: 'session', strategyId: sessionStrategyId, executorSessionId: id });
   };
   /**
    * 一行策略的名字/标识。搜索打开时由我们画当前项的对勾 —— `MenuItemButton`
@@ -168,7 +168,7 @@ export function TradingHeader({ t, view, strategies, strategy, executorSession, 
     </span>
   );
   /** 一行 Executor Session 的名字/标识与状态;对勾同上。 */
-  const runOption = (item: ExecutorSession, withCheck: boolean): ReactNode => (
+  const sessionOption = (item: ExecutorSession, withCheck: boolean): ReactNode => (
     <span className="dsh-invest-workspace-option" data-current={item.id === executorSession?.id ? 'true' : undefined}>
       <span className="dsh-invest-workspace-option-copy">
         <strong>{item.name}</strong>
@@ -273,18 +273,18 @@ export function TradingHeader({ t, view, strategies, strategy, executorSession, 
                 selectedId={executorSession.id}
                 align="start"
                 portal
-                getAnchorRect={runAnchorRect}
+                getAnchorRect={sessionAnchorRect}
                 listClassName="dsh-invest-workspace-menu-card"
                 onClose={closeMenus}
                 onSelect={navigateToExecutorSession}
                 items={runsSearchable ? [] : executorSessions.map((item) => ({
                   id: item.id,
                   icon: <span className="dsh-invest-workspace-option-dot" data-status={item.status} aria-hidden="true" />,
-                  label: runOption(item, false),
+                  label: sessionOption(item, false),
                 }))}
                 anchor={(
                   <button
-                    ref={runSegment}
+                    ref={sessionSegment}
                     type="button"
                     className="dsh-invest-workspace-segment-button"
                     data-testid="trading-session-segment"
@@ -303,7 +303,7 @@ export function TradingHeader({ t, view, strategies, strategy, executorSession, 
                   <>
                     <MenuSearch
                       label={t('trading.breadcrumb.searchExecutorSession')}
-                      value={runQuery}
+                      value={sessionQuery}
                       onChange={setExecutorSessionQuery}
                     />
                     {visibleExecutorSessions.map((item) => (
@@ -312,7 +312,7 @@ export function TradingHeader({ t, view, strategies, strategy, executorSession, 
                         icon={<span className="dsh-invest-workspace-option-dot" data-status={item.status} aria-hidden="true" />}
                         onSelect={() => { navigateToExecutorSession(item.id); }}
                       >
-                        {runOption(item, true)}
+                        {sessionOption(item, true)}
                       </MenuItemButton>
                     ))}
                     {visibleExecutorSessions.length === 0 ? (

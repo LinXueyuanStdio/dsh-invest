@@ -201,7 +201,7 @@ const RUN_TONES: Readonly<Record<ExecutorSession['status'], ExecutorSessionTone>
  * @param status - Executor Session 状态。
  * @returns `running` = ok,`paused` = warn,`interrupted` = error,其余 = idle。
  */
-export function runTone(status: ExecutorSession['status']): ExecutorSessionTone {
+export function sessionTone(status: ExecutorSession['status']): ExecutorSessionTone {
   return RUN_TONES[status];
 }
 

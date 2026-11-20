@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, test } from 'vitest';
-import { durationOf, formatDate, formatDateTime, formatMoney, formatPct, formatSignedMoney, pnlTone, runTone, sourceLabel } from '../../src/client/trading-format.ts';
+import { durationOf, formatDate, formatDateTime, formatMoney, formatPct, formatSignedMoney, pnlTone, sessionTone, sourceLabel } from '../../src/client/trading-format.ts';
 
 describe('formatMoney', () => {
   test('金额带千分位、固定两位小数,默认货币符号是 $', () => {
@@ -126,13 +126,13 @@ describe('formatDate / formatDateTime', () => {
   });
 });
 
-describe('runTone', () => {
+describe('sessionTone', () => {
   test('五个 Executor Session 状态各自对应一个 tone', () => {
-    expect(runTone('running')).toBe('ok');
-    expect(runTone('paused')).toBe('warn');
-    expect(runTone('stopped')).toBe('idle');
-    expect(runTone('created')).toBe('idle');
-    expect(runTone('interrupted')).toBe('error');
+    expect(sessionTone('running')).toBe('ok');
+    expect(sessionTone('paused')).toBe('warn');
+    expect(sessionTone('stopped')).toBe('idle');
+    expect(sessionTone('created')).toBe('idle');
+    expect(sessionTone('interrupted')).toBe('error');
   });
 });
 

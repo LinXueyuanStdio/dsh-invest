@@ -60,7 +60,7 @@ async function seedLongLists(page: Page, sessionId: string | undefined): Promise
       revision = Number(body['revision']);
     }
     const targetStrategyId = strategyIds[20]!;
-    const runIds: string[] = [];
+    const executorSessionIds: string[] = [];
     for (let index = 0; index < 21; index += 1) {
       const body = await read(await fetch('/dsh-invest/trading/sessions', {
         method: 'POST',
@@ -75,9 +75,9 @@ async function seedLongLists(page: Page, sessionId: string | undefined): Promise
       }));
       const executorSession = body['executorSession'] as { id?: unknown } | undefined;
       if (typeof executorSession?.id !== 'string') throw new Error(`executorSession id missing: ${JSON.stringify(body)}`);
-      runIds.push(executorSession.id);
+      executorSessionIds.push(executorSession.id);
     }
-    return { strategyId: targetStrategyId, executorSessionId: runIds[20]! };
+    return { strategyId: targetStrategyId, executorSessionId: executorSessionIds[20]! };
   }, { ids, names, prefix, session: sessionId });
 }
 
@@ -184,23 +184,23 @@ test.describe('US-17 面包屑下拉的长列表', () => {
     await page.getByTestId(`detail-session-${seeded.executorSessionId}`).click({ timeout: 20_000 });
     await expect(page.getByTestId('trading-session-segment')).toBeVisible({ timeout: 20_000 });
 
-    const runMenu = await openMenu(page, 'trading-session-segment');
-    const runSearch = page.getByTestId('trading-menu-search');
-    await expect(runSearch).toBeVisible();
-    await expect(runSearch).toBeFocused();
-    await expect(runMenu.getByRole('menuitem')).toHaveCount(21);
+    const sessionMenu = await openMenu(page, 'trading-session-segment');
+    const sessionSearch = page.getByTestId('trading-menu-search');
+    await expect(sessionSearch).toBeVisible();
+    await expect(sessionSearch).toBeFocused();
+    await expect(sessionMenu.getByRole('menuitem')).toHaveCount(21);
     await page.screenshot({ path: testInfo.outputPath('us17-session-menu.png') });
-    await expectCappedAndScrollable(runMenu, runSearch);
-    await runMenu.screenshot({ path: testInfo.outputPath('us17-session-menu-scrolled.png') });
+    await expectCappedAndScrollable(sessionMenu, sessionSearch);
+    await sessionMenu.screenshot({ path: testInfo.outputPath('us17-session-menu-scrolled.png') });
 
-    await runSearch.fill('Executor Session 20');
-    await expect(runMenu.getByRole('menuitem')).toHaveCount(1, { timeout: 8_000 });
-    await expect(runMenu).toContainText('Executor Session 20');
+    await sessionSearch.fill('Executor Session 20');
+    await expect(sessionMenu.getByRole('menuitem')).toHaveCount(1, { timeout: 8_000 });
+    await expect(sessionMenu).toContainText('Executor Session 20');
     await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
     await page.waitForTimeout(150);
-    await runMenu.screenshot({ path: testInfo.outputPath('us17-session-menu-filtered.png') });
-    await runMenu.getByRole('menuitem').click();
-    await expect(runMenu).toBeHidden({ timeout: 8_000 });
+    await sessionMenu.screenshot({ path: testInfo.outputPath('us17-session-menu-filtered.png') });
+    await sessionMenu.getByRole('menuitem').click();
+    await expect(sessionMenu).toBeHidden({ timeout: 8_000 });
     await expect(page.getByTestId('trading-session-segment')).toContainText('Executor Session 20');
   });
 });

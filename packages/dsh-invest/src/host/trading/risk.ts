@@ -130,7 +130,7 @@ function deny(code: string, detail: string): RiskVerdict {
 
 /** 核心硬前置：不是策略，不可注册/移除。 */
 function precondition(input: RiskInput): RiskVerdict | undefined {
-  if (input.executorSession.status !== 'running') return deny('session-not-running', `executorSession is ${input.executorSession.status}`);
+  if (input.executorSession.status !== 'running') return deny('session-not-running', `executor session is ${input.executorSession.status}`);
   if (input.killSwitch) return deny('kill-switch', 'kill switch is latched');
   if (input.account.state !== 'connected') return deny('account-unavailable', `account is ${input.account.state}`);
   return undefined;

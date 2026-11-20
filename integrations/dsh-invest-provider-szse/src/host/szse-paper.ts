@@ -55,7 +55,7 @@ interface PositionState {
   boughtDay: string;
 }
 
-interface RunBook {
+interface ExecutorSessionBook {
   cash: number;
   realizedPnl: number;
   fees: number;
@@ -96,13 +96,12 @@ function localDay(at: number): string {
 }
 
 function sessionIdOf(intent: OrderIntent): string {
-  const raw = intent as unknown as { executorSessionId?: unknown; runId?: unknown };
+  const raw = intent as unknown as { executorSessionId?: unknown };
   if (typeof raw.executorSessionId === 'string' && raw.executorSessionId !== '') return raw.executorSessionId;
-  if (typeof raw.runId === 'string' && raw.runId !== '') return raw.runId;
   return 'default';
 }
 
-function parseState(raw: unknown): RunBook | undefined {
+function parseState(raw: unknown): ExecutorSessionBook | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const value = raw as Record<string, unknown>;
   const cash = value['cash'];
@@ -140,10 +139,10 @@ function parseState(raw: unknown): RunBook | undefined {
 export interface SzsePaperExecutor extends TradingExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
   snapshot(account: TradingAccount): Promise<SzseSnapshot>;
-  snapshotRun(account: TradingAccount, runId: string): Promise<SzseSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<SzseSnapshot>;
-  readState(runId: string): unknown;
-  restoreState(runId: string, state: unknown): void;
+  snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<SzseSnapshot>;
+  readState(executorSessionId: string): unknown;
+  restoreState(executorSessionId: string, state: unknown): void;
 }
 
 /**
@@ -154,7 +153,7 @@ export interface SzsePaperExecutor extends TradingExecutor {
 export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExecutor {
   const now = options.now ?? (() => Date.now());
   const data: PaperMarketData | undefined = options.scope.paper;
-  const books = new Map<string, RunBook>();
+  const books = new Map<string, ExecutorSessionBook>();
   const rules = options.rules;
 
   async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
@@ -168,14 +167,14 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
     return fallback;
   }
 
-  function bookOf(account: TradingAccount, runId: string): RunBook {
-    const existing = books.get(runId);
+  function bookOf(account: TradingAccount, executorSessionId: string): ExecutorSessionBook {
+    const existing = books.get(executorSessionId);
     if (existing !== undefined) return existing;
     const startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
       ? account.balance
       : 100_000;
-    const created: RunBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, marks: {}, seq: 0, startingEquity, openedAt: now() };
-    books.set(runId, created);
+    const created: ExecutorSessionBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, marks: {}, seq: 0, startingEquity, openedAt: now() };
+    books.set(executorSessionId, created);
     return created;
   }
 
@@ -205,7 +204,7 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
     return { qty: roundedQty, price: roundedPrice };
   }
 
-  function applyFill(book: RunBook, intent: OrderIntent, price: number, at: number): OrderFill {
+  function applyFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number): OrderFill {
     const day = localDay(at);
     const current = book.positions[intent.instrumentId];
     const held = current?.qty ?? 0;
@@ -258,8 +257,8 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
     };
   }
 
-  async function snapshotOf(account: TradingAccount, runId: string): Promise<SzseSnapshot> {
-    const book = bookOf(account, runId);
+  async function snapshotOf(account: TradingAccount, executorSessionId: string): Promise<SzseSnapshot> {
+    const book = bookOf(account, executorSessionId);
     let unrealized = 0;
     const positions: HoldingView[] = [];
     for (const [instrumentId, position] of Object.entries(book.positions)) {
@@ -312,17 +311,12 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
       return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0 };
     },
 
-    async snapshotRun(account, runId) {
-      return await snapshotOf(account, runId);
-    },
-
-    // 核心把 `snapshotRun` 改名成 `snapshotExecutorSession`；两版都实现。
     async snapshotExecutorSession(account, executorSessionId) {
       return await snapshotOf(account, executorSessionId);
     },
 
-    readState(runId) {
-      const book = books.get(runId);
+    readState(executorSessionId) {
+      const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
       let unrealized = 0;
       const positions = Object.entries(book.positions).map(([instrumentId, position]) => {
@@ -343,9 +337,9 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
       return state;
     },
 
-    restoreState(runId, state) {
+    restoreState(executorSessionId, state) {
       const parsed = parseState(state);
-      if (parsed !== undefined) books.set(runId, parsed);
+      if (parsed !== undefined) books.set(executorSessionId, parsed);
     },
   };
 }

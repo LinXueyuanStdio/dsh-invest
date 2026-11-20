@@ -228,7 +228,7 @@ describe('Executor Session：总闸 / 文件 / journal / 汇总 / 未知单', ()
     await expect(broker.dispatch('session.journal', { executorSessionId, kind: 'transactions', limit: 5 }, {})).resolves.toMatchObject({ ok: true });
     const files = await broker.dispatch('session.files', { executorSessionId }, {});
     expect(files).toMatchObject({ ok: true });
-    await expect(broker.dispatch('session.summaries', { runIds: [executorSessionId] }, {})).resolves.toMatchObject({ ok: true, result: { [executorSessionId]: { executorSessionId } } });
+    await expect(broker.dispatch('session.summaries', { executorSessionIds: [executorSessionId] }, {})).resolves.toMatchObject({ ok: true, result: { [executorSessionId]: { executorSessionId } } });
   });
 
   it('非操作会话拉不动闸', async () => {

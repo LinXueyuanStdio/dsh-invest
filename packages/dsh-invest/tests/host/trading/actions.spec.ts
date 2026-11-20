@@ -165,10 +165,10 @@ describe('trading actions', () => {
   });
 
   it('creates a backtest executorSession from the action when no account is given', async () => {
-    const runCreate = registry.get('session.create')!;
+    const sessionCreate = registry.get('session.create')!;
     // 没有账户就必须给起始资金:回测的账本不能用「没写」当 0。
-    await expect(runCreate.run({ strategyId: 'pf1', name: 'sim' }, {})).rejects.toThrow('initialCash');
-    const created = await runCreate.run({ strategyId: 'pf1', name: 'sim', initialCash: 500, slug: 'sim' }, {});
+    await expect(sessionCreate.run({ strategyId: 'pf1', name: 'sim' }, {})).rejects.toThrow('initialCash');
+    const created = await sessionCreate.run({ strategyId: 'pf1', name: 'sim', initialCash: 500, slug: 'sim' }, {});
     expect(created).toMatchObject({ execution: { kind: 'backtest', initialCash: 500 } });
     // 回测 Executor Session 不接受下单。
     await expect(broker.dispatch('trade.place', {

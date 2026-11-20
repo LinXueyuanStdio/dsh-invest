@@ -78,7 +78,7 @@ interface PositionState {
 }
 
 /** 一条 Executor Session 的模拟账。 */
-interface RunBook {
+interface ExecutorSessionBook {
   cash: number;
   realizedPnl: number;
   fees: number;
@@ -120,7 +120,7 @@ function localDay(at: number): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-function parseState(raw: unknown): RunBook | undefined {
+function parseState(raw: unknown): ExecutorSessionBook | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const value = raw as Record<string, unknown>;
   const cash = value['cash'];
@@ -171,7 +171,7 @@ export interface TencentPaperExecutor extends TradingExecutor {
 export function createTencentPaperExecutor(options: TencentPaperOptions): TencentPaperExecutor {
   const now = options.now ?? (() => Date.now());
   const data: PaperMarketData | undefined = options.scope.paper;
-  const books = new Map<string, RunBook>();
+  const books = new Map<string, ExecutorSessionBook>();
   const rules = options.rules;
 
   async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
@@ -185,13 +185,13 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     return fallback;
   }
 
-  function bookOf(account: TradingAccount, executorSessionId: string): RunBook {
+  function bookOf(account: TradingAccount, executorSessionId: string): ExecutorSessionBook {
     const existing = books.get(executorSessionId);
     if (existing !== undefined) return existing;
     const startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
       ? account.balance
       : 100_000;
-    const created: RunBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, marks: {}, seq: 0, startingEquity, openedAt: now() };
+    const created: ExecutorSessionBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, marks: {}, seq: 0, startingEquity, openedAt: now() };
     books.set(executorSessionId, created);
     return created;
   }
@@ -244,7 +244,7 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     return { qty: roundedQty, price: roundedPrice };
   }
 
-  function applyFill(book: RunBook, intent: OrderIntent, price: number, at: number): OrderFill {
+  function applyFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number): OrderFill {
     const day = localDay(at);
     const current = book.positions[intent.instrumentId];
     const held = current?.qty ?? 0;
@@ -337,6 +337,13 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     venue: options.venue,
     marketType: options.marketType,
     market: 'spot',
+    settleCurrency: options.currency,
+    accountKind: 'cash',
+    supportsLeverage: false,
+    supportsShort: false,
+    fees: { takerBps: rules.commissionBps },
+    lotSize: rules.lotSize,
+    ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],

@@ -62,7 +62,7 @@ describe('CCXT paper 执行器', () => {
     expect(seen.instrumentId).toBe('BTC%2FUSDT');
     // coinbase 60 bps：50_000 × 0.006 = 300。
     expect(fill.feeNotional).toBeCloseTo(300, 8);
-    const snapshot = await ex.snapshotRun(account(), 'es1');
+    const snapshot = await ex.snapshotExecutorSession(account(), 'es1');
     expect(snapshot.cash).toBeCloseTo(100_000 - 50_000 - 300, 8);
     expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'BTC/USDT', qty: 1, avgPrice: 50_000 });
   });
@@ -74,7 +74,7 @@ describe('CCXT paper 执行器', () => {
     later.restoreState('es1', ex.readState('es1'));
     const sell = await later.place(intent({ clientOrderId: 'c2', side: 'sell' }), account());
     expect(sell.feeNotional).toBeCloseTo(55_000 * 0.006, 8);
-    const snapshot = await later.snapshotRun(account(), 'es1');
+    const snapshot = await later.snapshotExecutorSession(account(), 'es1');
     expect(snapshot.realizedPnl).toBeCloseTo(5_000, 8);
 
     const short = spot({ 'BTC%2FUSDT': 50_000 });
@@ -87,7 +87,7 @@ describe('CCXT paper 执行器', () => {
     const fill = await ex.place(intent({ instrumentId: 'BTC/USDC:USDC', leverage: 10 }), account(10_000));
     // hyperliquid 4.5 bps：100 × 0.00045 = 0.045。
     expect(fill.feeNotional).toBeCloseTo(0.045, 10);
-    const snapshot = await ex.snapshotRun(account(10_000), 'es1');
+    const snapshot = await ex.snapshotExecutorSession(account(10_000), 'es1');
     expect(snapshot.cash).toBeCloseTo(10_000 - 0.045, 8);
     expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'BTC/USDC:USDC', qty: 1, avgPrice: 100, leverage: 10 });
   });

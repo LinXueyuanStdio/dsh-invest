@@ -77,6 +77,9 @@ import { createInvestHub, type InvestHub } from './host/invest/hub/index.ts';
 import { createHubStreamChannel } from './host/invest/hub/stream-channel.ts';
 import { createDatasetHub } from './host/invest/datasets/hub.ts';
 import { createDatasetReader } from './host/invest/datasets/read.ts';
+import { createSceneRuntime } from './host/invest/scenes/runtime.ts';
+import { createSceneStatsStore } from './host/invest/scenes/stats.ts';
+import { handleSceneRoute, type SceneRouteDeps } from './host/invest/scenes/routes.ts';
 import { handleDatasetRoute, type DatasetRouteDeps } from './host/invest/datasets/routes.ts';
 import { createManifestLive } from './host/invest/live.ts';
 import { openProxiedSocket } from './host/feed/proxy-socket.ts';
@@ -398,6 +401,19 @@ export type {
   DatasetSubscribeContext,
   DatasetSubscription,
 } from './shared/invest/dataset.ts';
+/**
+ * 场景契约的类型面，给应用插件（声明场景）与数据源插件（自荐绑定）。
+ *
+ * 只有类型：核心不认识场景语义，运行时校验器由应用提供，核心只负责 join 与记账。
+ */
+export type {
+  SceneBinding,
+  SceneCandidateReport,
+  SceneDeclaration,
+  SceneInfo,
+  SceneReport,
+  SceneSample,
+} from './shared/invest/scene.ts';
 export type { LocalizedText } from './shared/locale.ts';
 
 
@@ -862,6 +878,12 @@ export interface InvestHandlerExtras {
    * `lake`/`catalog` 同一条降级纪律。
    */
   datasetRoutes?: DatasetRouteDeps;
+  /**
+   * 场景诊断与 exclude 写路由（`/scenes*`）。
+   *
+   * 缺席时回 503，与 datasetRoutes 同一条降级纪律。
+   */
+  sceneRoutes?: SceneRouteDeps;
   /**
    * `/health` 的 dataset 段(spec §8.9):注册数、hub 的账本与 reader 的命中计数。
    *
@@ -2219,6 +2241,16 @@ export function createInvestHandler(
       }
       if (await handleDatasetRoute(req, res, route, extras.datasetRoutes)) return;
     }
+    /*
+     * 场景诊断与 exclude。读路由给权重/样本读数，写路由只改排除项；两者都只在本机。
+     */
+    if (route === '/scenes' || route.startsWith('/scenes/')) {
+      if (extras?.sceneRoutes === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接场景选择层。');
+        return;
+      }
+      if (await handleSceneRoute(req, res, route, extras.sceneRoutes)) return;
+    }
     if (route === '/settings/proxy-test') {
       if (method !== 'POST') {
         sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
@@ -2619,6 +2651,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 之后才建好的 hub 上。同样是可后填的钩子，不把 hub 塞进注册面。
    */
   const datasetRemoval: { hook?: (dataset: string) => void } = {};
+  /*
+   * 场景也有一模一样的环：注册表在 runtime 里，停 topic 在之后才建好的 dataset hub
+   * 上。同样用可后填的钩子，不把 hub 塞进注册面。
+   */
+  const sceneRemoval: { hook?: (scene: string) => void } = {};
   const providerConfigs: ProviderConfigRegistry = createProviderConfigRegistry();
   const venueHealth = createVenueHealth();
   investRuntime = createInvestRuntime({
@@ -2633,6 +2670,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     },
     venueReadHooks: venueHealth,
     onDatasetRemoved: (dataset) => datasetRemoval.hook?.(dataset),
+    onSceneRemoved: (scene) => sceneRemoval.hook?.(scene),
     lakeSink: (factory) => {
       if (lakeVenuesForManifests === undefined) throw new Error('lake 注册面尚未就绪');
       return lakeVenuesForManifests(factory);
@@ -2706,8 +2744,29 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     port: datasetPort,
     warn: (message) => log.warn(`${message}`),
   });
+  /*
+   * 场景选择层：注册表在 runtime，样本落全局 `$DSH_HOME/invest/selection.sqlite`，
+   * 热路径只读内存投影。事件走观测层，不另开日志文件。
+   */
+  const sceneStats = createSceneStatsStore({
+    // 测试不落盘：与观测层同一条纪律（VITEST 下 apply 不写用户 home）。
+    file: process.env.VITEST === 'true'
+      ? ':memory:'
+      : join(dshHome(), 'invest', 'selection.sqlite'),
+    warn: (message) => log.warn(`${message}`),
+  });
+  const sceneRuntime = createSceneRuntime({
+    registry: investRuntime.sceneRegistry(),
+    stats: sceneStats,
+    reader: datasetReader,
+    providerOf: (id) => investRuntime.datasetOf(id),
+    excludedOf: (workspace, scene) => sceneStats.excluded(workspace, scene),
+    warn: (message) => log.warn(`${message}`),
+    event: (name, fields) => { observability.event(name, fields); },
+  });
   const datasetHub = createDatasetHub({
     providerOf: (id) => investRuntime.datasetOf(id),
+    scenes: sceneRuntime,
     reader: datasetReader,
     port: datasetPort,
     schedule: (fn, ms) => {
@@ -2717,7 +2776,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     warn: (message) => log.warn(`${message}`),
   });
   datasetRemoval.hook = (dataset) => { datasetHub.drop(dataset); };
+  sceneRemoval.hook = (scene) => { datasetHub.drop(scene); };
   ctx.effect(() => () => { datasetHub.dispose(); datasetReader.dispose(); }, 'invest:dataset-hub');
+  ctx.effect(() => {
+    // 批量落盘：5s 一次，卸载时 dispose 会再 flush 一次。node:sqlite 是同步 API，
+    // 所以不能在每次 record 时写。
+    const timer = setInterval(() => { sceneStats.flush(); }, 5_000);
+    timer.unref?.();
+    return () => {
+      clearInterval(timer);
+      sceneStats.dispose();
+    };
+  }, 'invest:scene-stats');
   const manifestLiveFor = (root: string) => createManifestLive({
     // 盯盘走 Router 的 `open`：与图表/Agent 共用选源、市场身份与错误码，不再自己拼
     // StreamRequest。feed 按工作区懒取，所以 Router 也只能在订阅时建。
@@ -3820,6 +3890,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             datasets: () => investRuntime.datasets(),
             providerOf: (id) => investRuntime.datasetOf(id),
             reader: datasetReader,
+          },
+          sceneRoutes: {
+            reports: (workspace) => sceneRuntime.reports(workspace),
+            setExcluded: (workspace, scene, source, excluded) => {
+              sceneStats.setExcluded(workspace, scene, source, excluded);
+              sceneStats.flush();
+            },
+            workspaceOf: async (req) => resolveWorkspace.resolve(sessionHintOf(req as never)),
           },
           investDirectory,
           hubStats: () => investHub.stats(),
