@@ -356,6 +356,36 @@ export interface SeriesQuery {
   readonly limit?: number;
 }
 
+/** 市场级覆盖聚合（矩阵/缺口/总分母一次算完）。 */
+export interface MarketCoverageCell {
+  readonly kind: DataKind;
+  readonly tf: Timeframe;
+  readonly done: number;
+  readonly total: number;
+  readonly bytes: number;
+}
+
+/** 市场级缺口的单格。 */
+export interface MarketCoverageGap {
+  readonly kind: DataKind;
+  readonly tf: Timeframe;
+  readonly symbols: number;
+  readonly segments: number;
+  readonly bytes: number;
+}
+
+/** `getMarketCoverage` 的返回。 */
+export interface MarketCoverageView {
+  readonly venue: string;
+  readonly marketType: string;
+  readonly symbols: number;
+  readonly kinds: readonly DataKind[];
+  readonly timeframes: readonly Timeframe[];
+  readonly overall: { readonly done: number; readonly total: number; readonly pct: number };
+  readonly cells: readonly MarketCoverageCell[];
+  readonly gaps: readonly MarketCoverageGap[];
+}
+
 /** `listSeries` 的结果。 */
 export interface SeriesList {
   readonly readOnly: boolean;
@@ -477,6 +507,8 @@ export interface DownloadsApi {
   deleteIntent(intentId: string): Promise<RemoveIntentResult>;
   extendIntent(intentId: string, patch: ExtendIntentPatch): Promise<IntentResult>;
   listSeries(query?: SeriesQuery): Promise<SeriesList>;
+  /** 市场级覆盖聚合：一次请求拿矩阵/缺口/总分母，避免翻页 series。 */
+  getMarketCoverage(venue: string, marketType: string): Promise<MarketCoverageView>;
   listMarkets(): Promise<MarketList>;
   listSymbols(query: SymbolsQuery): Promise<SymbolsPage>;
   getCoverage(seriesId: string): Promise<CoverageResult>;
@@ -943,7 +975,39 @@ export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOpti
       }
       return { ...envelope, series: series.map(seriesViewOf), nextCursor };
     },
-
+    async getMarketCoverage(venue, marketType) {
+      const body = await request(`/markets/${encodeURIComponent(venue)}/${encodeURIComponent(marketType)}/coverage`);
+      const record = body as Record<string, unknown>;
+      const overall = typeof record['overall'] === 'object' && record['overall'] !== null ? record['overall'] as Record<string, unknown> : {};
+      const cells = Array.isArray(record['cells']) ? record['cells'] as Array<Record<string, unknown>> : [];
+      const gaps = Array.isArray(record['gaps']) ? record['gaps'] as Array<Record<string, unknown>> : [];
+      return {
+        venue: typeof record['venue'] === 'string' ? record['venue'] : venue,
+        marketType: typeof record['marketType'] === 'string' ? record['marketType'] : marketType,
+        symbols: typeof record['symbols'] === 'number' ? record['symbols'] : 0,
+        kinds: Array.isArray(record['kinds']) ? record['kinds'] as DataKind[] : [],
+        timeframes: Array.isArray(record['timeframes']) ? record['timeframes'] as Timeframe[] : [],
+        overall: {
+          done: typeof overall['done'] === 'number' ? overall['done'] : 0,
+          total: typeof overall['total'] === 'number' ? overall['total'] : 0,
+          pct: typeof overall['pct'] === 'number' ? overall['pct'] : 0,
+        },
+        cells: cells.map((cell) => ({
+          kind: cell['kind'] as DataKind,
+          tf: cell['tf'] as Timeframe,
+          done: typeof cell['done'] === 'number' ? cell['done'] : 0,
+          total: typeof cell['total'] === 'number' ? cell['total'] : 0,
+          bytes: typeof cell['bytes'] === 'number' ? cell['bytes'] : 0,
+        })),
+        gaps: gaps.map((gap) => ({
+          kind: gap['kind'] as DataKind,
+          tf: gap['tf'] as Timeframe,
+          symbols: typeof gap['symbols'] === 'number' ? gap['symbols'] : 0,
+          segments: typeof gap['segments'] === 'number' ? gap['segments'] : 0,
+          bytes: typeof gap['bytes'] === 'number' ? gap['bytes'] : 0,
+        })),
+      };
+    },
     async listMarkets() {
       const body = await request('/markets');
       const envelope = envelopeOf(body, '市场列表');

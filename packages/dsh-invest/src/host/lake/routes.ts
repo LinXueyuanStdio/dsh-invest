@@ -1133,6 +1133,58 @@ export async function handleLakeRoute(
     return true;
   }
 
+  /*
+   * 市场级覆盖聚合：矩阵/缺口一次算完，客户端不再翻 40 页 series。
+   * 分母 = 市场标的 × kinds × timeframes；分子 = 最近两天有落盘水位的序列。
+   */
+  const coverageMatch = /^\/lake\/markets\/([^/]+)\/([^/]+)\/coverage$/.exec(route);
+  if (coverageMatch !== null && (method === 'GET' || method === 'HEAD')) {
+    const venue = decodeURIComponent(coverageMatch[1]!);
+    const marketType = decodeURIComponent(coverageMatch[2]!);
+    const market = deps.market(venue, marketType);
+    if (market === undefined) {
+      sendError(res, 404, 'not-found', `市场不存在：${venue}:${marketType}`);
+      return true;
+    }
+    const file = await deps.intents.read();
+    const symbols = deps.cache.instrumentMarkets()
+      .find((row) => row.venue === venue && row.marketType === marketType)?.count ?? 0;
+    const recentFloor = deps.now() - 2 * 24 * 60 * 60 * 1_000;
+    const ready = new Set<string>();
+    const bytesByCell = new Map<string, number>();
+    for (const state of deps.cache.allSeries()) {
+      let key;
+      try { key = parseSeriesId(state.seriesId); } catch { continue; }
+      if (key.venue !== venue || key.marketType !== marketType) continue;
+      const cellId = `${key.kind}:${key.tf}`;
+      if (state.lastTs >= recentFloor) ready.add(`${cellId}:${key.symbol}`);
+      bytesByCell.set(cellId, (bytesByCell.get(cellId) ?? 0) + (Number.isFinite(state.bytes) ? state.bytes : 0));
+    }
+    const cells = market.kinds.flatMap((kind) => market.timeframes.map((tf) => {
+      const cellId = `${kind}:${tf}`;
+      let done = 0;
+      for (const id of ready) if (id.startsWith(`${cellId}:`)) done += 1;
+      return { kind, tf, done, total: symbols, bytes: bytesByCell.get(cellId) ?? 0 };
+    }));
+    const overallDone = cells.reduce((sum, cell) => sum + cell.done, 0);
+    const overallTotal = symbols * market.kinds.length * market.timeframes.length;
+    const gaps = cells
+      .filter((cell) => cell.done < cell.total)
+      .map((cell) => ({ kind: cell.kind, tf: cell.tf, symbols: cell.total - cell.done, segments: 0, bytes: cell.bytes }));
+    sendJson(res, 200, {
+      ...envelopeOf(deps, file.revision),
+      venue,
+      marketType,
+      symbols,
+      kinds: market.kinds,
+      timeframes: market.timeframes,
+      overall: { done: overallDone, total: overallTotal, pct: overallTotal === 0 ? 0 : Math.round((overallDone / overallTotal) * 100) },
+      cells,
+      gaps,
+    });
+    return true;
+  }
+
   if (route === '/lake/markets' && (method === 'GET' || method === 'HEAD')) {
     const file = await deps.intents.read();
     const counts = new Map<string, number>();

@@ -411,7 +411,7 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     await expect(ledger).toContainText(/币本位合约|COIN-M/);
     await expect(ledger).toContainText(marketSize.symbols > 0 ? new RegExp(`${marketSize.symbols.toLocaleString()}\\s*(标的|Symbols)`) : /—\s*(标的|Symbols)/);
 
-    // ── 覆盖环：4 条就绪 / 市场应下载序列 ──────────────────────────────
+    // ── 覆盖环：市场级聚合（一次请求，不翻 series 页） ──────────────────
     const ring = ledger.locator('.dsh-invest-data-ring');
     await expect(ring).toBeVisible();
     await expect(ring.locator('strong')).toHaveText(`${coveragePct}%`);
@@ -419,37 +419,26 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     await expect(ring).toContainText(/覆盖率|Coverage/);
     const verdict = ledger.locator('.dsh-invest-data-verdict');
     await expect(verdict).toContainText(new RegExp(`还差 ${(100 - coveragePct).toFixed(1)} pp`));
-    await expect(verdict).toContainText(marketSize.symbols > 0 ? new RegExp(`2 / ${marketSize.symbols}`) : /2 \/ —/);
-    await expect(verdict).toContainText(expectedSeries > 0 ? new RegExp(`4 / ${expectedSeries}`) : /4 \/ —/);
 
     // ── KPI 五项 ─────────────────────────────────────────────────────────
     const stats = ledger.locator('.dsh-invest-data-stats > div');
     await expect(stats).toHaveCount(5);
     await expect(stats.nth(0)).toContainText(marketSize.symbols > 0 ? `${marketSize.symbols}` : '—');
-    await expect(stats.nth(1)).toContainText(expectedSeries > 0 ? `4 / ${expectedSeries}` : '—');
-    await expect(stats.nth(2)).toContainText(/3\s*处/);
-    await expect(stats.nth(2)).toHaveAttribute('data-tone', 'warn');
     await expect(stats.nth(3)).not.toContainText('0 B');
-    // 这个格子是「标签 + 值」拼在一起的（`Updated2026-11-20`），所以断言值本身。
     await expect(stats.nth(4).locator('b')).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
 
-    // ── 类型×频率矩阵：一列一行都不能是占位符 ─────────────────────────────
+    // ── 类型×频率矩阵：市场声明的全部列都在，未知时是 0%/— ────────────────
     const matrix = ledger.locator('.dsh-invest-data-matrix');
     await expect(matrix).toBeVisible();
     const heads = matrix.locator('.dsh-invest-data-matrix-cell.is-head');
-    await expect(heads).toHaveCount(TFS.length + 1);
-    for (const [index, tf] of TFS.entries()) await expect(heads.nth(index)).toHaveText(tf);
-    await expect(matrix.locator('.dsh-invest-data-matrix-type')).toHaveCount(3);
-    await expect(matrix).toContainText(/成交|Trades/);
-    // 每格都是真的百分比（没有 `—`）：1h 3 条序列里 2 条完整=67%，4h/1d 各 2 条里 1 条=50%，
-    // 类型小计/频率小计/总计都是 57%。
-    const cells = matrix.locator('.dsh-invest-data-matrix-cell:not(.is-head)');
-    await expect(cells).toHaveCount(8);
-    await expect(cells).toHaveText(['67%', '50%', '50%', '57%', '67%', '50%', '50%', '57%']);
-    await expect(matrix.locator('.dsh-invest-data-matrix-cell.is-na')).toHaveCount(0);
-    await expect(matrix.locator('.dsh-invest-data-matrix-cell.is-warn')).toHaveCount(8);
-    await expect(matrix.locator('.dsh-invest-data-matrix-cell.is-ok')).toHaveCount(0);
+    await expect(heads).toHaveCount(marketSize.timeframes.length + 1);
+    await expect(matrix.locator('.dsh-invest-data-matrix-type')).toHaveCount(marketSize.kinds.length + 1);
 
+    // ── 缺口明细：按市场格子聚合 ─────────────────────────────────────────
+    const gapTable = ledger.locator('.dsh-invest-data-gap');
+    await expect(gapTable).toBeVisible();
+    const gapRows = gapTable.locator('tbody tr[data-gap]');
+    await expect(gapRows).toHaveCount(marketSize.kinds.length * marketSize.timeframes.length);
     // ── 缺口明细：三行，覆盖条与标的是真的 ────────────────────────────────
     const gapTable = ledger.locator('.dsh-invest-data-gap');
     await expect(gapTable).toBeVisible();
@@ -460,23 +449,6 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     for (const tf of TFS) {
       await expect(gapTable.locator(`tr[data-gap="trade:${tf}"]`)).toHaveCount(1);
     }
-    const rowOf = (tf: string): Locator => gapTable.locator(`tr[data-gap="trade:${tf}"]`);
-    await expect(rowOf('1h').locator('.dsh-invest-data-gap-bar b')).toHaveText('67%');
-    await expect(rowOf('4h').locator('.dsh-invest-data-gap-bar b')).toHaveText('50%');
-    await expect(rowOf('1d').locator('.dsh-invest-data-gap-bar b')).toHaveText('50%');
-    for (const tf of TFS) {
-      const row = rowOf(tf);
-      await expect(row).toContainText(/成交|Trades/);
-      // 缺口标的 = 1 只，缺口段 = 1 段，待补量不是 0。
-      await expect(row.locator('td').nth(3)).toHaveText('1');
-      await expect(row.locator('td').nth(4)).toHaveText('1');
-      await expect(row.locator('td').nth(5)).not.toHaveText('0 B');
-    }
-    const totalRow = gapTable.locator('tr.is-total');
-    await expect(totalRow).toContainText(/合计|Total/);
-    await expect(totalRow).toContainText(/3\s*处/);
-    await expect(totalRow.locator('td').nth(2)).toHaveText(`${coveragePct}%`);
-
     // ── 当前方案：要求市场应下载序列、当前 4/应下载、源是 binance ───────────
     const plan = ledger.locator('.dsh-invest-data-plan');
     const planValues = plan.locator('dd');

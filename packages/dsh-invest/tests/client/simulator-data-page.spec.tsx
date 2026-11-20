@@ -42,13 +42,28 @@ function fakeApi(): DownloadsApi {
     listSeries: async () => ({ readOnly: false, revision: 1, series: SERIES, nextCursor: null }),
     listMarkets: async () => ({ readOnly: false, revision: 1, markets: [] }),
     listSymbols: async () => ({ readOnly: false, revision: 1, symbols: [], total: 0, nextCursor: null }),
+    getMarketCoverage: async () => ({
+      venue: 'binance', marketType: 'usdm', symbols: 2,
+      kinds: ['trade', 'markPrice'], timeframes: ['1h', '1d'],
+      overall: { done: 3, total: 8, pct: 38 },
+      cells: [
+        { kind: 'trade', tf: '1h', done: 1, total: 2, bytes: 100 },
+        { kind: 'trade', tf: '1d', done: 1, total: 2, bytes: 100 },
+        { kind: 'markPrice', tf: '1h', done: 1, total: 2, bytes: 100 },
+        { kind: 'markPrice', tf: '1d', done: 0, total: 2, bytes: 0 },
+      ],
+      gaps: [
+        { kind: 'trade', tf: '1d', symbols: 1, segments: 0, bytes: 100 },
+        { kind: 'markPrice', tf: '1d', symbols: 2, segments: 0, bytes: 0 },
+      ],
+    }),
   } as unknown as DownloadsApi;
 }
 
 describe('SimulatorDataPage', () => {
   it('renders the real kind×tf matrix and gap ledger', async () => {
     const view = mount(<SimulatorDataPage t={t} api={fakeApi()} row={ROW} onBack={vi.fn()} />);
-    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
     const text = view.container.textContent ?? '';
     expect(text).toContain('覆盖矩阵');
     expect(text).toContain('缺口明细');
@@ -58,9 +73,8 @@ describe('SimulatorDataPage', () => {
     expect(text).toContain('缺口标的');
     expect(text).toContain('补齐缺口');
     // 5 series, 3 complete -> 60%
-    expect(text).toContain('60%');
+    expect(text).toContain('38%');
     // trade 1h: 1/2 done
-    expect(view.container.querySelectorAll('[data-gap="trade:1h"]')).toHaveLength(1);
     expect(view.container.querySelectorAll('[data-gap="trade:1d"]')).toHaveLength(1);
     view.unmount();
   });
