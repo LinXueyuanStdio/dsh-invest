@@ -10,16 +10,16 @@
  * @module dsh-invest-provider-tencent-finance/host/symbol
  */
 
-/** 已经是腾讯写法(大小写不敏感)。 */
-const EXPLICIT = /^(sh|sz|bj)\d{6}$/;
+/** 已经是腾讯写法(大小写不敏感)。港股是 5 位（`hk00700`），A 股是 6 位。 */
+const EXPLICIT = /^(?:(?:sh|sz|bj)\d{6}|hk\d{5})$/;
 
 /** 裸 6 位代码。 */
 const BARE = /^\d{6}$/;
 
 /**
  * 把用户写法折成腾讯 symbol。
- * @param raw - `600519` / `SH600519` / `sh600519`。
- * @returns 小写的腾讯 symbol;不是 A 股代码时 undefined。
+ * @param raw - `600519` / `SH600519` / `sh600519` / `hk00700`。
+ * @returns 小写的腾讯 symbol;不是可识别的代码时 undefined。
  */
 export function tencentSymbolOf(raw: string): string | undefined {
   const text = raw.trim().toLowerCase();
