@@ -1,0 +1,403 @@
+/**
+ * 核心自己的标的搜索弹窗 —— 与 Vela 内置 `SymbolPicker` 行为对等的一份 DOM 实现。
+ *
+ * 为什么是 DOM 而不是 React:入口在 Vela 的 widget 回调里,而且打开/关闭要碰
+ * `renderer.closeDialogs()` 与 `keymap.pushScope('dialog')` 这些 Vela 侧能力;做成
+ * 页面里的 React 模态,这些能力反而要先穿过控制器端口。DOM 弹窗与既有的
+ * `order-panel.ts` / `extensions.ts` 是同一条路,也能在 jsdom 里直接测。
+ *
+ * 弹窗挂到 `document.body`:图表容器带 `container-type`,会成为 `position: fixed`
+ * 后代的包含块。
+ *
+ * 每次 `open()` 重建、`close()` 即移除:页签/展开/查询状态天然回到初始,文案也在
+ * 打开时重读(与 Vela 的 `relabel()` 同一时机)。
+ *
+ * @module dsh-invest/client/chart/symbol-search/dialog
+ */
+
+import type { Translate } from '../../i18n.ts';
+import {
+  SYMBOL_TABS,
+  TOP_TICKERS,
+  dedupeSymbols,
+  filterSymbols,
+  foldGroups,
+  rowsOfTab,
+  type SymbolRow,
+  type SymbolTab,
+} from './model.ts';
+
+/** 一页多少行:滚动近底再追加一页,13k 标的也不用一次渲染。 */
+const PAGE = 100;
+
+/** 弹窗入参。 */
+export interface SymbolSearchOptions {
+  /** 当前语言下的翻译函数(每次打开/重绘时求值)。 */
+  readonly t: () => Translate;
+  /** 当前目录(Vela 的共享索引)。 */
+  readonly source: () => readonly SymbolRow[];
+  /** 索引落定;目录为空时弹窗显示「正在读取」。 */
+  readonly ready?: () => Promise<void>;
+  /**
+   * 排序 hook(thunk:排名贡献可能在弹窗创建之后才注册)。
+   * 返回 `undefined` 时用 {@link TOP_TICKERS} 钉头。
+   */
+  readonly ranking?: () => ((rows: readonly SymbolRow[]) => readonly SymbolRow[]) | undefined;
+  /** 行图标(按行所属 provider 路由);缺省首字母。 */
+  readonly iconFor?: (row: SymbolRow) => string | undefined;
+  /** 当前标的(`VENUE:TICKER` 形态),用于标记当前行。 */
+  readonly current?: () => string;
+  /** 选中一行(提交形态由调用方决定)。 */
+  readonly onSelect: (symbol: string) => void;
+  /** 打开/关闭(只在真切换时各调一次)。 */
+  readonly onOpenChange?: (open: boolean) => void;
+  /** 挂载点;缺省 `document.body`。 */
+  readonly host?: HTMLElement;
+  /** 诊断出口。 */
+  readonly warn?: (message: string) => void;
+}
+
+/** 弹窗句柄。 */
+export interface SymbolSearchHandle {
+  open(query?: string): void;
+  close(): void;
+  readonly isOpen: boolean;
+  destroy(): void;
+}
+
+/** 类名前缀。 */
+const C = 'dsh-invest-symbol-search';
+
+/**
+ * 建一个带类名的元素。
+ * @param tag - 标签名。
+ * @param className - 类名(带前缀)。
+ * @returns 元素。
+ */
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  node.className = className;
+  return node;
+}
+
+/**
+ * 造一个标的搜索弹窗。
+ * @param options - 见 {@link SymbolSearchOptions}。
+ * @returns 句柄。
+ */
+export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHandle {
+  let layer: HTMLDivElement | null = null;
+  let card: HTMLDivElement | null = null;
+  let input: HTMLInputElement | null = null;
+  let list: HTMLDivElement | null = null;
+  let rows: readonly SymbolRow[] = [];
+  let ranked: { key: string; rows: readonly SymbolRow[] } | undefined;
+  let activeTab: SymbolTab = 'all';
+  let visible = PAGE;
+  let exhausted = false;
+  let highlighted = 0;
+  let pending = false;
+  let readyToken = 0;
+  let opener: HTMLElement | null = null;
+  let onDocumentKeydown: ((event: KeyboardEvent) => void) | null = null;
+  let destroyed = false;
+
+  /** 当前语言下的文案。 */
+  const t = (key: string): string => options.t()(key);
+
+  /**
+   * 目录 + 排序(每次刷新读一次源;排序按池指纹缓存,敲键只重过滤)。
+   * @param hook - 本次刷新取到的排序函数。
+   * @returns 排好序的池。
+   */
+  const rankedPool = (
+    hook: ((rows: readonly SymbolRow[]) => readonly SymbolRow[]) | undefined,
+  ): readonly SymbolRow[] => {
+    const raw = options.source();
+    if (hook === undefined) return raw;
+    const key = `${raw.length}:${raw[0]?.ticker ?? ''}:${raw[raw.length - 1]?.ticker ?? ''}`;
+    if (ranked === undefined || ranked.key !== key) ranked = { key, rows: dedupeSymbols(hook(raw)) };
+    return ranked.rows;
+  };
+
+  /**
+   * 算一页结果。
+   * @param limit - 这一页最多多少行。
+   * @returns 折叠后的行。
+   */
+  const computeRows = (limit: number): readonly SymbolRow[] => {
+    const hook = options.ranking?.();
+    const pool = rankedPool(hook);
+    const filtered = filterSymbols(
+      rowsOfTab(pool, activeTab),
+      input?.value ?? '',
+      limit,
+      hook === undefined ? TOP_TICKERS : false,
+    );
+    exhausted = filtered.length < limit;
+    return foldGroups(filtered);
+  };
+
+  /** 空态文案:目录还没落定 -> 读取中;有查询 -> 没有匹配;否则暂无可用。 */
+  const emptyText = (): string => {
+    if (pending) return t('symbolSearch.loading');
+    return t((input?.value ?? '') === '' ? 'symbolSearch.empty' : 'symbolSearch.noMatch');
+  };
+
+  /** 把高亮落到第 `highlighted` 行并滚进视野。 */
+  const renderHighlight = (): void => {
+    if (list === null) return;
+    [...list.children].forEach((node, index) => {
+      const element = node as HTMLElement;
+      if (index === highlighted) {
+        element.dataset['highlighted'] = '1';
+        element.scrollIntoView({ block: 'nearest' });
+      } else {
+        delete element.dataset['highlighted'];
+      }
+    });
+  };
+
+  /**
+   * 选中一行要提交的形态:provider 优先(核心的 venue id 就是 provider 注册名),
+   * 其次 listing 前缀,都没有就裸 ticker。
+   * @param row - 被选中的行。
+   * @returns 提交串。
+   */
+  const commitOf = (row: SymbolRow): string => {
+    const venue = row.provider ?? row.prefix;
+    return venue === undefined ? row.ticker : `${venue}:${row.ticker}`;
+  };
+
+  /**
+   * 一行的 DOM。
+   * @param row - 行数据。
+   * @param index - 在当前列表里的下标(高亮/事件靠它)。
+   * @returns 行元素。
+   */
+  const rowEl = (row: SymbolRow, index: number): HTMLElement => {
+    const node = el('div', `${C}-row`);
+    node.setAttribute('role', 'option');
+    node.dataset['i'] = String(index);
+    node.dataset['ticker'] = row.ticker;
+    const ticker = el('span', `${C}-ticker`);
+    ticker.textContent = row.ticker;
+    node.append(ticker);
+    node.addEventListener('click', () => {
+      options.onSelect(commitOf(row));
+      closeDialog();
+    });
+    return node;
+  };
+
+  /** 重画整张列表(空态也在这里)。 */
+  const render = (): void => {
+    const node = list;
+    if (node === null) return;
+    node.replaceChildren();
+    if (rows.length === 0) {
+      const empty = el('div', `${C}-empty`);
+      empty.textContent = emptyText();
+      node.append(empty);
+      return;
+    }
+    rows.forEach((row, index) => node.append(rowEl(row, index)));
+    highlighted = 0;
+    renderHighlight();
+  };
+
+  /** 重算一页并整表重画(输入/切页签都走它)。 */
+  const refresh = (): void => {
+    if (list === null) return;
+    visible = PAGE;
+    rows = computeRows(visible);
+    render();
+  };
+
+  /** 索引落定后重画(打开期间目录为空才有意义)。 */
+  const startReady = (): void => {
+    const ready = options.ready;
+    pending = ready !== undefined && options.source().length === 0;
+    if (!pending || ready === undefined) return;
+    const token = (readyToken += 1);
+    const settle = (): void => {
+      if (token !== readyToken || layer === null) return;
+      pending = false;
+      refresh();
+    };
+    void ready().then(settle, settle);
+  };
+
+  /** 把输入框的值换成大写查询词,光标放到末尾。 */
+  const setInput = (value: string): void => {
+    if (input === null) return;
+    input.value = value.toUpperCase();
+    input.setSelectionRange(input.value.length, input.value.length);
+  };
+
+  /** 聚焦输入框并把光标放到末尾。 */
+  const focusInput = (): void => {
+    if (input === null) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  };
+
+  /** 切换页签的选中态。 */
+  const syncTabs = (): void => {
+    if (card === null) return;
+    for (const node of card.querySelectorAll<HTMLElement>(`.${C}-tab`)) {
+      node.setAttribute('aria-selected', String(node.dataset['tab'] === activeTab));
+    }
+  };
+
+  /** 建 DOM(每次打开一次)。 */
+  const build = (): void => {
+    const text = options.t();
+    layer = el('div', `${C}-layer`);
+    card = el('div', `${C}-card`);
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-label', text('symbolSearch.title'));
+
+    const head = el('div', `${C}-head`);
+    const title = el('h2', `${C}-title`);
+    title.textContent = text('symbolSearch.title');
+    const close = el('button', `${C}-close`);
+    close.type = 'button';
+    close.setAttribute('aria-label', text('symbolSearch.close'));
+    close.textContent = '×';
+    close.addEventListener('click', () => { closeDialog(); });
+    head.append(title, close);
+
+    const searchRow = el('div', `${C}-searchrow`);
+    input = el('input', `${C}-input`);
+    input.type = 'text';
+    input.placeholder = text('symbolSearch.search');
+    input.setAttribute('aria-label', text('symbolSearch.search'));
+    input.setAttribute('spellcheck', 'false');
+    input.setAttribute('autocomplete', 'off');
+    input.addEventListener('input', () => {
+      if (input === null) return;
+      const upper = input.value.toUpperCase();
+      if (input.value !== upper) {
+        const start = input.selectionStart;
+        const end = input.selectionEnd;
+        input.value = upper;
+        if (start !== null && end !== null) input.setSelectionRange(start, end);
+      }
+      refresh();
+    });
+    searchRow.append(input);
+
+    const tabs = el('div', `${C}-tabs`);
+    tabs.setAttribute('role', 'tablist');
+    for (const tab of SYMBOL_TABS) {
+      const button = el('button', `${C}-tab`);
+      button.type = 'button';
+      button.setAttribute('role', 'tab');
+      button.dataset['tab'] = tab.id;
+      button.textContent = text(tab.labelKey);
+      button.addEventListener('click', () => {
+        activeTab = tab.id;
+        syncTabs();
+        refresh();
+      });
+      tabs.append(button);
+    }
+
+    list = el('div', `${C}-list`);
+    list.setAttribute('role', 'listbox');
+
+    card.append(head, searchRow, tabs, list);
+    layer.append(card);
+    card.addEventListener('keydown', (event) => {
+      if (event.key !== 'Tab' || card === null) return;
+      const focusable = [...card.querySelectorAll<HTMLElement>('button, input')]
+        .filter((node) => !node.hasAttribute('disabled'));
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      }
+    });
+    layer.addEventListener('mousedown', (event) => {
+      // 只有点在遮罩本身才算外面;点在卡片里(冒泡到这里)不关。
+      if (event.target === layer) closeDialog();
+    });
+    syncTabs();
+  };
+
+  /** 关掉弹窗:摘监听、移除节点、还焦点、通知一次。 */
+  function closeDialog(): void {
+    if (layer === null) return;
+    if (onDocumentKeydown !== null) {
+      document.removeEventListener('keydown', onDocumentKeydown, true);
+      onDocumentKeydown = null;
+    }
+    readyToken += 1;
+    pending = false;
+    const focusBack = opener;
+    opener = null;
+    layer.remove();
+    layer = null;
+    card = null;
+    input = null;
+    list = null;
+    rows = [];
+    highlighted = 0;
+    if (focusBack !== null && focusBack.isConnected) focusBack.focus();
+    options.onOpenChange?.(false);
+  }
+
+  /**
+   * 打开弹窗。
+   * @param query - 预填查询词;已打开时替换当前查询。
+   */
+  function open(query?: string): void {
+    if (destroyed) return;
+    if (layer !== null) {
+      if (query !== undefined) setInput(query);
+      focusInput();
+      refresh();
+      return;
+    }
+    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    build();
+    (options.host ?? document.body).append(layer!);
+    setInput(query ?? '');
+    onDocumentKeydown = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      closeDialog();
+    };
+    document.addEventListener('keydown', onDocumentKeydown, true);
+    startReady();
+    focusInput();
+    refresh();
+    options.onOpenChange?.(true);
+  }
+
+  /** 关闭并释放。 */
+  function destroy(): void {
+    if (destroyed) return;
+    closeDialog();
+    destroyed = true;
+  }
+
+  return {
+    open,
+    close: closeDialog,
+    get isOpen(): boolean {
+      return layer !== null;
+    },
+    destroy,
+  };
+}

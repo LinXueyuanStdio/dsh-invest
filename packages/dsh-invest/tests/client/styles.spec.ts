@@ -72,6 +72,17 @@ describe('STYLE_TEXT', () => {
     );
   });
 
+  test('标的搜索:宽度响应走容器查询,窄容器下卡片铺满', () => {
+    expect(STYLE_TEXT).toMatch(/@container dsh-invest-symbol-search \(max-width: 640px\)/);
+    expect(STYLE_TEXT).toContain('.dsh-invest-symbol-search-layer');
+  });
+
+  test('标的搜索输入框在触屏上不低于 16px', () => {
+    expect(STYLE_TEXT).toMatch(
+      /@media \(pointer: coarse\) \{[\s\S]*?\.dsh-invest-symbol-search-input \{[\s\S]*?font-size: 16px/,
+    );
+  });
+
   test('触屏输入框有 16px 下限(iOS 聚焦时不会放大整页)', () => {
     // 小于 16px 的输入框一聚焦,iOS Safari 就会把整页放大,而且没法用 JS 还原。
     expect(STYLE_TEXT).toMatch(
