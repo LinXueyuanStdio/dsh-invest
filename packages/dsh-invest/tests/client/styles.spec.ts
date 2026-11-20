@@ -83,6 +83,24 @@ describe('STYLE_TEXT', () => {
     );
   });
 
+  test('标的搜索:粗指针覆盖排在基础规则之后(同优先级,靠顺序赢)', () => {
+    // 基础规则在前(第一条就是),粗指针覆盖在样式表末尾。
+    const base = STYLE_TEXT.indexOf('.dsh-invest-symbol-search-input {');
+    const coarse = STYLE_TEXT.lastIndexOf('@media (pointer: coarse)');
+    expect(base).toBeGreaterThan(-1);
+    expect(coarse).toBeGreaterThan(base);
+    const tail = STYLE_TEXT.slice(coarse);
+    expect(tail).toMatch(/\.dsh-invest-symbol-search-input \{[^}]*font-size: 16px/);
+    expect(tail).toMatch(/\.dsh-invest-symbol-search-close \{[^}]*width: 40px/);
+    expect(tail).toMatch(/\.dsh-invest-symbol-search-tab \{[^}]*min-height: 40px/);
+  });
+
+  test('标的搜索:窄容器铺满用容器内的百分比,不用视口单位', () => {
+    const narrow = STYLE_TEXT.slice(STYLE_TEXT.indexOf('@container dsh-invest-symbol-search'));
+    expect(narrow).toMatch(/width: 100%/);
+    expect(narrow).not.toMatch(/100dvw/);
+  });
+
   test('触屏输入框有 16px 下限(iOS 聚焦时不会放大整页)', () => {
     // 小于 16px 的输入框一聚焦,iOS Safari 就会把整页放大,而且没法用 JS 还原。
     expect(STYLE_TEXT).toMatch(

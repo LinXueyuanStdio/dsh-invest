@@ -1539,7 +1539,6 @@ export const DICT_EN = {
   'symbolSearch.empty': 'No symbols available yet.',
   'symbolSearch.loading': 'Loading symbol catalog…',
   'symbolSearch.close': 'Close',
-  'symbolSearch.current': 'Current',
   'symbolSearch.showContracts': 'Show contracts',
   'symbolSearch.tab.all': 'All',
   'symbolSearch.tab.stocks': 'Stocks',

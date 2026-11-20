@@ -1535,7 +1535,6 @@ export const DICT_ZH = {
   'symbolSearch.empty': '暂无可用品种。',
   'symbolSearch.loading': '正在读取标的目录…',
   'symbolSearch.close': '关闭',
-  'symbolSearch.current': '当前',
   'symbolSearch.showContracts': '显示合约',
   'symbolSearch.tab.all': '全部',
   'symbolSearch.tab.stocks': '股票',

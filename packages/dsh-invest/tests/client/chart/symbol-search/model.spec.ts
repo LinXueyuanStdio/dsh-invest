@@ -59,7 +59,7 @@ describe('排序档位', () => {
 
 describe('行身份与去重', () => {
   it('provider 优先、prefix 兜底；key 是场馆+大写 ticker', () => {
-    expect(venueOf({ ticker: 'AAPL', prefix: 'NASDAQ', provider: 'fmp' })).toBe('NASDAQ');
+    expect(venueOf({ prefix: 'NASDAQ', provider: 'fmp' })).toBe('NASDAQ');
     expect(symbolKey({ ticker: 'btc', provider: 'binance' })).toBe('binance:BTC');
   });
   it('去重保留第一次出现（ranking 注入的行保住位置与数据）', () => {

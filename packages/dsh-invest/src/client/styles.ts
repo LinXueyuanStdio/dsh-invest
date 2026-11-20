@@ -5158,12 +5158,6 @@ const CSS = `
     font-size: 16px;
   }
 
-  /* 标的搜索的输入框同理:小于 16px 聚焦会放大整页。 */
-  .dsh-invest-symbol-search-input {
-    min-height: 40px;
-    font-size: 16px;
-  }
-
   /* 触控目标 ≥40px:页签、按钮、开关、行内删除。 */
   .dsh-invest-dialog-tab {
     min-height: 40px;
@@ -9118,7 +9112,6 @@ const CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
   background: rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(3px);
 }
@@ -16580,7 +16573,6 @@ const CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
   background: rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(3px);
   /* 窄容器(手机/窄侧栏)下卡片铺满;容器就是这层遮罩,宽度=视口。 */
@@ -16590,7 +16582,7 @@ const CSS = `
 .dsh-invest-symbol-search-card {
   display: flex;
   flex-direction: column;
-  width: min(560px, 100%);
+  width: min(560px, calc(100% - 40px));
   max-height: calc(100dvh - 40px);
   overflow: hidden;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
@@ -16824,10 +16816,30 @@ const CSS = `
 
 @container dsh-invest-symbol-search (max-width: 640px) {
   .dsh-invest-symbol-search-card {
-    width: 100dvw;
-    height: 100dvh;
+    width: 100%;
+    height: 100%;
     max-height: none;
     border-radius: 0;
+  }
+}
+
+/* 触屏:输入框 16px(iOS 聚焦不放大整页),可点目标 40px。
+   必须排在基础规则**之后** —— 媒体查询不加优先级,同选择器靠顺序决胜。 */
+@media (pointer: coarse) {
+  .dsh-invest-symbol-search-input {
+    min-height: 40px;
+    font-size: 16px;
+  }
+  .dsh-invest-symbol-search-close {
+    width: 40px;
+    height: 40px;
+  }
+  .dsh-invest-symbol-search-tab {
+    min-height: 40px;
+  }
+  .dsh-invest-symbol-search-expander {
+    width: 40px;
+    height: 40px;
   }
 }
 
