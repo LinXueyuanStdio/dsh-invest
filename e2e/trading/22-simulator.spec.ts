@@ -49,15 +49,16 @@ test.describe('US-22 模拟交易入口、管理页与 Run 空态', () => {
 
     /*
      * 真实安装行：e2e profile 装了 Binance 插件，隔离工作区里它还没同步完，
-     * 所以现货那一行是「安装中」。分层由 `data-level` 表达，行本身带 `data-state`。
-     * 插件层显示插件包名的去前缀（`dsh-invest-provider-binance` → `binance`），
-     * 市场层显示 venue 的展示名（`Binance`），所以这两层的大小写不同。
+     * 所以现货那一行是「安装中」。单级折叠：插件行下面直接是品种行，没有市场分组行；
+     * 品种行的小字里带 venue 的展示名（`Binance`）。
      */
     const pluginRow = manager.locator('tr[data-level="plugin"]').filter({ hasText: /binance/i }).first();
     await expect(pluginRow).toBeVisible({ timeout: 20_000 });
-    await expect(manager.locator('tr[data-level="market"]').filter({ hasText: /binance/i }).first()).toBeVisible();
+    await expect(pluginRow).toContainText(/市场|Markets/i);
+    await expect(manager.locator('tr[data-level="market"]')).toHaveCount(0);
     const installing = manager.locator('tr.dsh-invest-simulator-row[data-state="installing"]').filter({ hasText: /binance:spot/i }).first();
     await expect(installing).toBeVisible({ timeout: 20_000 });
+    await expect(installing).toContainText(/Binance/);
     await expect(installing).toContainText(/现货|Spot/);
     await expect(installing).toContainText(/安装中|Installing/);
     await page.screenshot({ path: testInfo.outputPath('us22-simulator-manager.png'), fullPage: true });

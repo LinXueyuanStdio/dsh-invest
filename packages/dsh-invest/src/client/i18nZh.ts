@@ -322,6 +322,8 @@ export const DICT_ZH = {
   'simulator.summary.symbols': '标的',
   'simulator.group.products': '{count} 品种',
   'simulator.group.ready': '{count} 可模拟',
+  'simulator.group.markets': '{count} 市场',
+  'simulator.group.rows': '{count} 行',
   'simulator.table.product': '品种',
   'simulator.table.symbols': '标的',
   'simulator.table.coverage': '覆盖',

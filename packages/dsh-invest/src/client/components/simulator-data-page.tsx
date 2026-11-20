@@ -227,9 +227,10 @@ export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: Sim
   const kinds = useMemo(() => DATA_KINDS.filter((kind) => series.some((item) => item.kind === kind)), [series]);
   const tfs = useMemo(() => TIMEFRAMES.filter((tf) => series.some((item) => item.tf === tf)), [series]);
   const overall = useMemo(() => statOf(series), [series]);
-  const coverage = overall === undefined ? current.coveragePct : overall.pct;
+  // 首屏覆盖率用 host 的「已就绪序列 / 应下载序列」口径；矩阵是明细分布，不能各算一套。
+  const coverage = current.coveragePct;
   const pct = Math.max(0, Math.min(100, Math.round(coverage)));
-  const ready = current.state === 'installed' && (overall === undefined || overall.pct === 100);
+  const ready = current.state === 'installed' && coverage >= 100;
 
   const cell = (kind: DataKind, tf: Timeframe): GroupStat | undefined =>
     statOf(series.filter((item) => item.kind === kind && item.tf === tf));
@@ -256,8 +257,8 @@ export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: Sim
   }), [gaps, series]);
 
   const planRows = useMemo(() => ([
-    { label: t('data.plan.requirement'), value: overall === undefined ? `${current.seriesTotal.toLocaleString()} ${t('data.stat.series')}` : `${overall.total.toLocaleString()} ${t('data.stat.series')}` },
-    { label: t('data.plan.current'), value: overall === undefined ? `${current.seriesDone.toLocaleString()} / ${current.seriesTotal.toLocaleString()}` : `${overall.done.toLocaleString()} / ${overall.total.toLocaleString()}` },
+    { label: t('data.plan.requirement'), value: `${current.seriesTotal.toLocaleString()} ${t('data.stat.series')}` },
+    { label: t('data.plan.current'), value: `${current.seriesDone.toLocaleString()} / ${current.seriesTotal.toLocaleString()}` },
     { label: t('data.plan.source'), value: current.venue },
     { label: t('data.plan.storage'), value: bytesText(current.bytes) },
     { label: t('data.plan.updated'), value: dayText(current.latestAt ?? current.updatedAt) },
@@ -289,14 +290,14 @@ export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: Sim
         </div>
         <div className="dsh-invest-data-verdict-copy">
           <h3>{ready ? t('data.status.ready') : `还差 ${(100 - coverage).toFixed(1)} pp`}</h3>
-          <p>{current.symbolsDone.toLocaleString()} / {current.symbolsTotal.toLocaleString()} {t('data.stat.symbols')} · {overall === undefined ? `${current.seriesDone.toLocaleString()} / ${current.seriesTotal.toLocaleString()}` : `${overall.done.toLocaleString()} / ${overall.total.toLocaleString()}`} {t('data.stat.series')}</p>
+          <p>{current.symbolsDone.toLocaleString()} / {current.symbolsTotal.toLocaleString()} {t('data.stat.symbols')} · {current.seriesDone.toLocaleString()} / {current.seriesTotal.toLocaleString()} {t('data.stat.series')}</p>
         </div>
         <Button size="sm" variant="primary" data-action="install" disabled={readOnly || busy} onClick={() => { setDialog(true); }}>{t('data.install')}</Button>
       </div>
 
       <div className="dsh-invest-data-stats">
         <div><span>{t('data.stat.symbols')}</span><b>{current.symbolsTotal.toLocaleString()}</b></div>
-        <div><span>{t('data.stat.series')}</span><b>{overall === undefined ? current.seriesTotal.toLocaleString() : `${overall.done.toLocaleString()} / ${overall.total.toLocaleString()}`}</b></div>
+        <div><span>{t('data.stat.series')}</span><b>{`${current.seriesDone.toLocaleString()} / ${current.seriesTotal.toLocaleString()}`}</b></div>
         <div data-tone={gapTotal.rows === 0 ? 'ok' : 'warn'}><span>{t('data.stat.gaps')}</span><b>{gaps.length} 处</b></div>
         <div data-tone={gapTotal.bytes === 0 ? 'ok' : 'warn'}><span>{t('data.stat.bytes')}</span><b>{bytesText(current.bytes)}</b></div>
         <div><span>{t('data.stat.updated')}</span><b>{dayText(current.latestAt ?? current.updatedAt)}</b></div>

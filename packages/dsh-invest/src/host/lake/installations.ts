@@ -50,18 +50,25 @@ interface MarketAgg {
  * `done` 的口径只要求该 series 有落盘水位且覆盖到最近 2 天；完整缺口由详情页的
  * `resolveCoverage` 回答。这样首屏不会为了一个百分比读上万个 part。
  *
- * @param deps - 湖读取依赖（只用 cache 与 intents）。
+ * 口径：
+ * - **标的规模** = 市场名录（`cache.instrumentMarkets`）的标的数，不是已经下过盘的标的数；
+ * - **应下载序列** = 标的 × kinds × timeframes（市场能力），覆盖率的分母；
+ * - **已就绪序列** = 最近 2 天内有落盘水位的序列，覆盖率的分子。
+ *
+ * @param deps - 湖读取依赖（cache / market / intents）。
  * @param intents - 当前 Intent 集合。
  * @param now - 当前时间。
  * @returns 按 venue/marketType 聚合的安装状态。
  */
 export function listInstallations(
-  deps: Pick<LakeRouteDeps, 'cache'>,
+  deps: Pick<LakeRouteDeps, 'cache' | 'market'>,
   intents: IntentsFile,
   settledIntentIds: ReadonlySet<string>,
   now: number,
   implementationOf?: (venue: string) => string | undefined,
 ): InstallationView[] {
+  const catalog = new Map<string, number>();
+  for (const row of deps.cache.instrumentMarkets()) catalog.set(`${row.venue}:${row.marketType}`, row.count);
   const markets = new Map<string, MarketAgg>();
   const recentFloor = now - 2 * 24 * 60 * 60 * 1_000;
   for (const state of deps.cache.allSeries()) {
@@ -83,26 +90,44 @@ export function listInstallations(
     }
   }
 
-  const grouped = new Map<string, { readonly venue: string; readonly marketType: string; count: number; settled: boolean }>();
+  const grouped = new Map<string, {
+    readonly venue: string;
+    readonly marketType: string;
+    count: number;
+    settled: boolean;
+    readonly symbols: Set<string>;
+    readonly kinds: Set<string>;
+    readonly tfs: Set<string>;
+  }>();
   for (const intent of intents.intents) {
     const id = `${intent.venue}:${intent.marketType}`;
     let entry = grouped.get(id);
     if (entry === undefined) {
-      entry = { venue: intent.venue, marketType: intent.marketType, count: 0, settled: false };
+      entry = { venue: intent.venue, marketType: intent.marketType, count: 0, settled: false, symbols: new Set(), kinds: new Set(), tfs: new Set() };
       grouped.set(id, entry);
     }
     entry.count += 1;
     if (settledIntentIds.has(intent.id)) entry.settled = true;
+    for (const symbol of intent.selector.symbols) entry.symbols.add(symbol);
+    for (const kind of intent.kinds) entry.kinds.add(kind);
+    for (const tf of intent.tfs) entry.tfs.add(tf);
   }
 
   const result: InstallationView[] = [];
   for (const [id, entry] of grouped) {
     const agg = markets.get(id);
-    const symbolsTotal = agg?.symbols.size ?? 0;
+    const market = deps.market(entry.venue, entry.marketType);
+    // 名录还没建索引时退回 Intent 声明的标的；「标的规模」不能因为索引没跑就成了 0。
+    const catalogSymbols = catalog.get(id) ?? 0;
+    const symbolsTotal = catalogSymbols > 0 ? catalogSymbols : entry.symbols.size;
     const symbolsDone = agg?.doneSymbols.size ?? 0;
-    const seriesTotal = agg?.series.size ?? 0;
+    const kinds = (market?.kinds.length ?? 0) > 0 ? market!.kinds.length : entry.kinds.size;
+    const tfs = (market?.timeframes.length ?? 0) > 0 ? market!.timeframes.length : entry.tfs.size;
+    const expectedSeries = symbolsTotal * kinds * tfs;
+    // 市场能力还读不到时退回已落盘序列，至少不把「未知」写成 0 分母。
+    const seriesTotal = expectedSeries > 0 ? expectedSeries : (agg?.series.size ?? 0);
     const seriesDone = agg?.doneSeries.size ?? 0;
-    const coveragePct = symbolsTotal === 0 ? 0 : Math.min(100, Math.floor((symbolsDone / symbolsTotal) * 100));
+    const coveragePct = seriesTotal === 0 ? 0 : Math.min(100, Math.floor((seriesDone / seriesTotal) * 100));
     const settled = entry.settled;
     result.push({
       id,

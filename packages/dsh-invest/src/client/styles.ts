@@ -16433,9 +16433,12 @@ const CSS = `
   .dsh-invest-simulator-table th{color:var(--dsw-alias-label-tertiary);font-size:9px;font-weight:500}
   .dsh-invest-simulator-table tr:last-child td{border-bottom:0}
   .dsh-invest-simulator-group td{padding:0;background:var(--dsw-alias-bg-layer-2)}
-  .dsh-invest-simulator-group[data-level="market"] td{background:transparent}
-  .dsh-invest-simulator-group td>span{display:block;padding:6px 10px 0;color:var(--dsw-alias-label-primary);font-size:11.5px;font-weight:600}
-  .dsh-invest-simulator-group td>small{display:block;padding:0 10px 6px;color:var(--dsw-alias-label-tertiary);font-size:9px;font-weight:400}
+  .dsh-invest-simulator-group-toggle{display:flex;align-items:center;gap:6px;width:100%;padding:7px 10px;border:0;background:transparent;color:var(--dsw-alias-label-primary);font-size:11.5px;text-align:left;cursor:pointer}
+  .dsh-invest-simulator-group-toggle:hover{background:var(--dsw-alias-interactive-bg-hover)}
+  .dsh-invest-simulator-group-toggle b{font-weight:600}
+  .dsh-invest-simulator-group-toggle small{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;color:var(--dsw-alias-label-tertiary);font-size:9px;font-weight:400;text-overflow:ellipsis;white-space:nowrap}
+  .dsh-invest-simulator-group-rows{flex:none;margin-left:auto;color:var(--dsw-alias-label-tertiary);font-size:9px}
+  .dsh-invest-simulator-row td:first-child{padding-left:22px}
   .dsh-invest-simulator-row:hover td{background:var(--dsw-alias-bg-layer-2)}
   .dsh-invest-simulator-product{display:flex;flex-direction:column;gap:1px;min-width:0}
   .dsh-invest-simulator-product b{font-size:11.5px;font-weight:600}

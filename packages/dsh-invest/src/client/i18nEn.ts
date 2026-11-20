@@ -326,6 +326,8 @@ export const DICT_EN = {
   'simulator.summary.symbols': 'Symbols',
   'simulator.group.products': '{count} products',
   'simulator.group.ready': '{count} ready',
+  'simulator.group.markets': '{count} markets',
+  'simulator.group.rows': '{count} rows',
   'simulator.table.product': 'Product',
   'simulator.table.symbols': 'Symbols',
   'simulator.table.coverage': 'Coverage',

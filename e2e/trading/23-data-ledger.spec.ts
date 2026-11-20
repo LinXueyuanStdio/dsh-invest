@@ -329,14 +329,14 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     for (const row of rows.filter((one) => one.symbol !== GAP_SYMBOL)) {
       expect(row.statuses, `${row.symbol} ${row.tf} 应该是连续覆盖`).not.toContain('missing');
     }
-    // 安装行的口径：3 只标的里 2 只最近两天有新数据（缺口标的最后一段在 3 天前），
-    // 7 条序列里 4 条新鲜 → 66%。页面上那行必须与这里一致。
+    // 安装行口径：标的规模取 Intent 的 3 只（名录索引未建时退回 Intent）；
+    // 应下载序列 = 3 标的 × 1 kind × 市场声明的 11 个周期 = 33；最近两天有数据的 4 条 → 12%。
     expect(installation).toMatchObject({
       state: 'incomplete',
-      coveragePct: 66,
+      coveragePct: 12,
       symbolsTotal: 3,
       symbolsDone: 2,
-      seriesTotal: 7,
+      seriesTotal: 33,
       seriesDone: 4,
     });
     expect(installation.bytes).toBeGreaterThan(0);
@@ -350,11 +350,11 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     await expect(manager).toBeVisible({ timeout: 15_000 });
     await expect(manager).toContainText(/模拟交易|Paper trading/);
 
-    // 插件层是包名去前缀（binance），市场层是源的展示名（Binance）。
+    // 单级折叠：插件行下面直接是品种行，没有市场分组行。
     const pluginRow = manager.locator('tr[data-level="plugin"]').filter({ hasText: /binance/i }).first();
     await expect(pluginRow).toBeVisible({ timeout: 20_000 });
     await expect(pluginRow).toContainText(/市场|Markets/i);
-    await expect(manager.locator('tr[data-level="market"]').filter({ hasText: /binance/i }).first()).toBeVisible();
+    await expect(manager.locator('tr[data-level="market"]')).toHaveCount(0);
 
     const productRow = manager.locator(`tr.dsh-invest-simulator-row[data-installation="${VENUE}:${MARKET_TYPE}"]`);
     await expect(productRow).toBeVisible({ timeout: 20_000 });
@@ -362,9 +362,8 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     await expect(productRow).toHaveAttribute('data-state', 'incomplete');
     await expect(productRow).toContainText(/币本位合约|COIN-M/);
     await expect(productRow).toContainText(/3\s*(标的|Symbols)/);
-    // 安装状态的口径是「标的最近两天有没有新数据」：缺口标的最后一段在 3 天前，
-    // 所以 3 只标的里 2 只算新鲜 → 66%。台账的环用的是序列完整度，两者定义不同。
-    await expect(productRow).toContainText('66%');
+    // 覆盖率口径：应下载 33 条序列（3 标的 × 1 kind × 11 周期），最近两天就绪 4 条 → 12%。
+    await expect(productRow).toContainText('12%');
     await expect(productRow).toContainText(/需准备|Needs data/);
     await page.screenshot({ path: testInfo.outputPath('us23-manager-row.png'), fullPage: true });
 
@@ -381,22 +380,22 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     await expect(ledger).toContainText(/币本位合约|COIN-M/);
     await expect(ledger).toContainText(/3\s*(标的|Symbols)/);
 
-    // ── 覆盖环：4 条完整 / 7 条序列 = 57% ────────────────────────────────
+    // ── 覆盖环：4 条就绪 / 33 条应下载 = 12% ────────────────────────────
     const ring = ledger.locator('.dsh-invest-data-ring');
     await expect(ring).toBeVisible();
-    await expect(ring.locator('strong')).toHaveText('57%');
+    await expect(ring.locator('strong')).toHaveText('12%');
     await expect(ring).toHaveAttribute('data-tone', 'warn');
     await expect(ring).toContainText(/覆盖率|Coverage/);
     const verdict = ledger.locator('.dsh-invest-data-verdict');
-    await expect(verdict).toContainText(/还差 43\.0 pp/);
+    await expect(verdict).toContainText(/还差 88\.0 pp/);
     await expect(verdict).toContainText(/2 \/ 3/);
-    await expect(verdict).toContainText(/4 \/ 7/);
+    await expect(verdict).toContainText(/4 \/ 33/);
 
     // ── KPI 五项 ─────────────────────────────────────────────────────────
     const stats = ledger.locator('.dsh-invest-data-stats > div');
     await expect(stats).toHaveCount(5);
     await expect(stats.nth(0)).toContainText('3');
-    await expect(stats.nth(1)).toContainText('4 / 7');
+    await expect(stats.nth(1)).toContainText('4 / 33');
     await expect(stats.nth(2)).toContainText(/3\s*处/);
     await expect(stats.nth(2)).toHaveAttribute('data-tone', 'warn');
     await expect(stats.nth(3)).not.toContainText('0 B');
@@ -445,14 +444,14 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     const totalRow = gapTable.locator('tr.is-total');
     await expect(totalRow).toContainText(/合计|Total/);
     await expect(totalRow).toContainText(/3\s*处/);
-    await expect(totalRow.locator('td').nth(2)).toHaveText('57%');
+    await expect(totalRow.locator('td').nth(2)).toHaveText('12%');
 
-    // ── 当前方案：要求 7 条序列、当前 4/7、源是 binance ────────────────────
+    // ── 当前方案：要求 33 条序列、当前 4/33、源是 binance ──────────────────
     const plan = ledger.locator('.dsh-invest-data-plan');
     const planValues = plan.locator('dd');
     await expect(planValues).toHaveCount(5);
-    await expect(planValues.nth(0)).toHaveText(/^7 /);
-    await expect(planValues.nth(1)).toHaveText('4 / 7');
+    await expect(planValues.nth(0)).toHaveText(/^33 /);
+    await expect(planValues.nth(1)).toHaveText('4 / 33');
     await expect(planValues.nth(2)).toHaveText('binance');
     await expect(planValues.nth(3)).not.toHaveText('0 B');
     await expect(planValues.nth(4)).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
