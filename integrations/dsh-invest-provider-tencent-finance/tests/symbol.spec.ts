@@ -43,4 +43,10 @@ describe('tencentSymbolOf', () => {
       expect(tencentSymbolOf(raw)).toBeUndefined();
     },
   );
+
+  it('港股 5 位代码（hk00700）按显式前缀透传', () => {
+    expect(tencentSymbolOf('hk00700')).toBe('hk00700');
+    expect(tencentSymbolOf('HK00700')).toBe('hk00700');
+    expect(tencentSymbolOf('hk700')).toBeUndefined();
+  });
 });
