@@ -64,6 +64,20 @@ test.describe('US-25 腾讯的 6 个模拟执行器', () => {
     const hk = manager.locator('tr.dsh-invest-simulator-row[data-installation="tencent.hk:stock"]').first();
     await expect(hk).toContainText(/港股|Hong Kong/i);
 
+    /*
+     * 1d 变体的行 id 是 executor id（full 那行已经占了 tencent:stock）。
+     * 点它的「准备数据」必须落到真实湖市场 tencent/stock 的台账上 —— 这也是
+     * 「市场不存在：tencent-1d:stock:1d」那个 bug 的回归用例。
+     */
+    const daily = manager.locator('tr.dsh-invest-simulator-row[data-installation="paper:tencent:stock:1d"]').first();
+    await expect(daily).toBeVisible({ timeout: 20_000 });
+    await daily.locator('[data-action="open-data"]').click();
+    const ledger = page.getByTestId('simulator-data-page');
+    await expect(ledger).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/市场不存在|market not found/i)).toHaveCount(0);
+    await expect(ledger).toContainText(/tencent|腾讯/i);
+    await page.screenshot({ path: testInfo.outputPath('us25-tencent-daily-ledger.png'), fullPage: true });
+
     await page.screenshot({ path: testInfo.outputPath('us25-tencent-executors.png'), fullPage: true });
   });
 });
