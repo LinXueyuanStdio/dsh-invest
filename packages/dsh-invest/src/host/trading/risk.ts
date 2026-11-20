@@ -1,5 +1,5 @@
 /**
- * 风控链：核心硬前置 + 这条 Run 选中的单个规则。
+ * 风控链：核心硬前置 + 这条 Executor Session 选中的单个规则。
  *
  * 三个安全语义写死在这里：
  *  - 规则返回 allow/deny/ask；`ask` 由规则自己收口；
@@ -17,7 +17,7 @@ import type {
   RiskDecision,
   RiskLimits,
   RiskRuleConfig,
-  RunStatus,
+  ExecutorSessionStatus,
 } from '../../shared/trading/index.ts';
 
 /** 一次判定。 */
@@ -37,12 +37,12 @@ export interface RiskInput {
     /** 人读的账户名;审批卡片用。旧调用方可以不给。 */
     readonly label?: string;
   };
-  readonly run: {
+  readonly executorSession: {
     readonly id: string;
-    readonly status: RunStatus;
-    /** 人读的 Run 名;审批卡片用。旧调用方可以不给。 */
+    readonly status: ExecutorSessionStatus;
+    /** 人读的 Executor Session 名;审批卡片用。旧调用方可以不给。 */
     readonly name?: string;
-    /** 冻结在这条 Run 上的规则 id;审批卡片用。 */
+    /** 冻结在这条 Executor Session 上的规则 id;审批卡片用。 */
     readonly riskRuleId?: string;
     /** 执行模式;审批卡片用。 */
     readonly execution?: string;
@@ -130,7 +130,7 @@ function deny(code: string, detail: string): RiskVerdict {
 
 /** 核心硬前置：不是策略，不可注册/移除。 */
 function precondition(input: RiskInput): RiskVerdict | undefined {
-  if (input.run.status !== 'running') return deny('run-not-running', `run is ${input.run.status}`);
+  if (input.executorSession.status !== 'running') return deny('session-not-running', `executorSession is ${input.executorSession.status}`);
   if (input.killSwitch) return deny('kill-switch', 'kill switch is latched');
   if (input.account.state !== 'connected') return deny('account-unavailable', `account is ${input.account.state}`);
   return undefined;
@@ -247,11 +247,11 @@ export function createHumanApprovalRule(): RiskRule {
       const custom = config.approval;
       const spec: RiskApprovalRequest = {
         kind: 'order',
-        runId: input.run.id,
-        ...(input.run.name === undefined ? {} : { runName: input.run.name }),
+        executorSessionId: input.executorSession.id,
+        ...(input.executorSession.name === undefined ? {} : { executorSessionName: input.executorSession.name }),
         ...(input.account.label === undefined ? {} : { accountLabel: input.account.label }),
-        ...(input.run.riskRuleId === undefined ? {} : { riskRuleId: input.run.riskRuleId }),
-        ...(input.run.execution === undefined ? {} : { execution: input.run.execution }),
+        ...(input.executorSession.riskRuleId === undefined ? {} : { riskRuleId: input.executorSession.riskRuleId }),
+        ...(input.executorSession.execution === undefined ? {} : { execution: input.executorSession.execution }),
         instrumentId: input.intent.instrumentId,
         side: input.intent.side,
         qty: input.intent.qty,

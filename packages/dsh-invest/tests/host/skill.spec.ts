@@ -26,7 +26,7 @@ describe('invest skill', () => {
     expect(content).toContain('auto_open_path');
     expect(content).toContain('account.create');
     expect(content).toContain('strategy.create');
-    expect(content).toContain('run.start');
+    expect(content).toContain('session.start');
     expect(content).toContain('trade.place');
     expect(content).toContain('human-approval');
     // 自审批不在动作面上：正文必须说清楚，否则模型会去猜一个不存在的动作。
@@ -41,11 +41,11 @@ describe('invest skill', () => {
   });
 
   it('开场就把「新建还是接着用」问清楚，恢复走 resume 而不是重开', () => {
-    // 有策略就先问这条：否则 agent 会直接新建一条，用户原来的 Run 就断了。
+    // 有策略就先问这条：否则 agent 会直接新建一条，用户原来的 Executor Session 就断了。
     expect(SKILL_CONTENT).toContain('新建策略，还是接着用');
-    // 读现状那一步必须读 Run，不然它不知道「已有 Run」这回事。
-    expect(SKILL_CONTENT).toContain('"name": "run.list"');
-    expect(SKILL_CONTENT).toContain('run.resume');
+    // 读现状那一步必须读 Executor Session，不然它不知道「已有 Executor Session」这回事。
+    expect(SKILL_CONTENT).toContain('"name": "session.list"');
+    expect(SKILL_CONTENT).toContain('session.resume');
     // strategy-in-use 要落到「问人 → detach → attach → resume」这条链上。
     expect(SKILL_CONTENT).toContain('strategy-in-use');
     expect(SKILL_CONTENT).toContain('strategy.detach');

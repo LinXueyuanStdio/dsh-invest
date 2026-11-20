@@ -79,7 +79,7 @@ describe('strategy.signal.*', () => {
     await broker.dispatch('strategy.signal.set', { strategyId, script: 'plot(close)' });
     const files = resultOf(await broker.dispatch('strategy.files', { strategyId })) as { files: Array<{ name: string }> };
     const names = files.files.map((entry) => entry.name);
-    expect(names).toEqual(['runs/', 'strategy.md', 'signal.pine', 'signal.json']);
+    expect(names).toEqual(['sessions/', 'strategy.md', 'signal.pine', 'signal.json']);
   });
 
   it('remove 删掉脚本；重复删除返回 removed:false', async () => {

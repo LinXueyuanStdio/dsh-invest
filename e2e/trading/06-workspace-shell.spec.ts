@@ -1,24 +1,24 @@
 /**
  * 用户故事 6:策略工作区壳。
  *
- * 行为轨迹:进交易 → 管理工作区建 Strategy/Run（paper 执行器 + 起始资金）
- * → 返回策略列表 → 打开策略详情 → 打开 Run → 用面包屑菜单回到策略详情。
+ * 行为轨迹:进交易 → 管理工作区建 Strategy/Executor Session（paper 执行器 + 起始资金）
+ * → 返回策略列表 → 打开策略详情 → 打开 Executor Session → 用面包屑菜单回到策略详情。
  *
  * 这一条只钉**导航与布局**,不替代 US-2 的下单闭环。
  */
 
 import { expect, test } from '@playwright/test';
 import {
-  attachStrategy, createStrategy, createRun, openTrading, unique,
+  attachStrategy, createStrategy, createExecutorSession, openTrading, unique,
 } from './helpers.ts';
 
 test.describe('US-6 策略工作区壳', () => {
-  test('列表、详情、Run 与面包屑菜单可用', async ({ page }, testInfo) => {
+  test('列表、详情、Executor Session 与面包屑菜单可用', async ({ page }, testInfo) => {
     await openTrading(page);
 
     const strategy = await createStrategy(page, unique('e2e-workspace'), 'Workspace Strategy');
     await attachStrategy(page, strategy);
-    await createRun(page, 'Workspace Run', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
+    await createExecutorSession(page, 'Workspace Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
 
     await page.locator('.dsh-invest-workspace-legacy-bar button').click();
     const list = page.locator('.dsh-invest-strategy-list');
@@ -97,7 +97,7 @@ test.describe('US-6 策略工作区壳', () => {
     const lastHeader = page.locator('.dsh-invest-strategy-table thead [data-col="last"]');
     await expect(lastHeader).toBeVisible();
     await expect(lastHeader).toBeInViewport();
-    await expect(page.getByTestId(`strategy-run-${strategy}`)).toBeInViewport();
+    await expect(page.getByTestId(`strategy-session-${strategy}`)).toBeInViewport();
     // 元素截图:900px 容器即使比侧栏宽,也要把 Last 与动作列完整留在证据里。
     await tradeRoot.screenshot({ path: testInfo.outputPath('us6-wide-900-list.png') });
 
@@ -120,17 +120,17 @@ test.describe('US-6 策略工作区壳', () => {
       }
       // 动作列不在任何降级档里:窄到 500 也必须还在视口内(贴右常驻)。
       expect(await displayOf('actions')).not.toBe('none');
-      await expect(page.getByTestId(`strategy-run-${strategy}`)).toBeInViewport();
+      await expect(page.getByTestId(`strategy-session-${strategy}`)).toBeInViewport();
       await page.screenshot({ path: testInfo.outputPath(`us6-${width}-list.png`), fullPage: true });
     }
 
     // 675px:设计稿的单列断点。策略行动作仍要在视口里,不能靠横向滚动才能用。
     await page.setViewportSize({ width: 675, height: 900 });
     expect(await fitPanel(675)).toBe(675);
-    await expect(page.getByTestId(`strategy-run-${strategy}`)).toBeInViewport();
+    await expect(page.getByTestId(`strategy-session-${strategy}`)).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath('us6-675-list.png'), fullPage: true });
 
-    // 还原容器/视口,后续详情/Run 页按真实侧栏宽度渲染。
+    // 还原容器/视口,后续详情/Executor Session 页按真实侧栏宽度渲染。
     await page.setViewportSize({ width: 1440, height: 900 });
     await tradeRoot.evaluate((root) => {
       const element = root as HTMLElement;
@@ -146,7 +146,7 @@ test.describe('US-6 策略工作区壳', () => {
     await list.locator(`[data-testid="strategy-open-${strategy}"]`).click();
     const detail = page.locator('.dsh-invest-strategy-detail');
     await expect(detail).toBeVisible();
-    await expect(detail).toContainText('Workspace Run');
+    await expect(detail).toContainText('Workspace Executor Session');
     await page.screenshot({ path: testInfo.outputPath('us6-strategy-detail.png'), fullPage: true });
 
     /*
@@ -180,10 +180,10 @@ test.describe('US-6 策略工作区壳', () => {
         orders: await detailDisplay('orders') === 'none',
         trades: await detailDisplay('trades') === 'none',
       };
-      expect(hidden, `detail runs @panel ${width}`).toEqual(width <= 560
+      expect(hidden, `detail executorSessions @panel ${width}`).toEqual(width <= 560
         ? { started: true, duration: true, session: true, pnl: true, orders: true, trades: true }
         : { started: true, duration: true, session: true, pnl: false, orders: false, trades: false });
-      // Run/状态/类型/账户/风险是导航列:任何一档都不能被藏掉。
+      // Executor Session/状态/类型/账户/风险是导航列:任何一档都不能被藏掉。
       for (const col of ['name', 'status', 'type', 'accounts', 'risk']) {
         expect(await detailDisplay(col), `${col} @panel ${width}`).not.toBe('none');
       }
@@ -204,9 +204,9 @@ test.describe('US-6 策略工作区壳', () => {
         expect(pnlBox!.x).toBeGreaterThanOrEqual(wrapBox!.x - 1);
         expect(pnlBox!.x + pnlBox!.width).toBeLessThanOrEqual(wrapBox!.x + wrapBox!.width + 1);
       }
-      await page.screenshot({ path: testInfo.outputPath(`us6-detail-${width}-runs.png`), fullPage: true });
+      await page.screenshot({ path: testInfo.outputPath(`us6-detail-${width}-sessions.png`), fullPage: true });
     }
-    // 还原容器/视口:后面的 Run 页按真实侧栏宽度渲染。
+    // 还原容器/视口:后面的 Executor Session 页按真实侧栏宽度渲染。
     await page.setViewportSize({ width: 1440, height: 900 });
     await resetPanel();
     await page.waitForTimeout(250);
@@ -215,11 +215,11 @@ test.describe('US-6 策略工作区壳', () => {
     const runRoot = page.locator('.dsh-invest-trade-root');
     await expect(runRoot).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('trading-manual-order')).toBeVisible();
-    // Run 页不再画 Risk 卡片(输入 52):风控模式留在身份条里,不要断言已删掉的标题。
+    // Executor Session 页不再画 Risk 卡片(输入 52):风控模式留在身份条里,不要断言已删掉的标题。
     await expect(page.locator('body')).not.toContainText('trading.risk.policies');
     await expect(runRoot).toContainText(/Full access|完全权限/);
     await expect(runRoot).not.toContainText(/Active risk policies|生效的风控策略/);
-    await page.screenshot({ path: testInfo.outputPath('us6-run-status.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('us6-session-status.png'), fullPage: true });
 
     /*
      * 抽屉和启动器都 portal 到 body:遮罩必须盖住**整页**,而不是只盖侧栏。
@@ -260,7 +260,7 @@ test.describe('US-6 策略工作区壳', () => {
 
     // 运行启动器由宿主 Modal 承载:它 portal 到 body(所以不受交易页根的容器包含块
     // 限制),Esc 关闭后焦点回到「运行新实例」。
-    const runButton = page.getByTestId('trading-run-strategy');
+    const runButton = page.getByTestId('trading-session-strategy');
     await runButton.click();
     const launcher = page.locator('.dsh-invest-backtest-card');
     await expect(launcher).toBeVisible();
@@ -274,7 +274,7 @@ test.describe('US-6 策略工作区壳', () => {
     expect(launcherBox!.y + launcherBox!.height).toBeLessThanOrEqual(viewport.height);
     // Modal 有淡入动画:截图前等它落定,否则截到半透明的中间帧。
     await page.waitForTimeout(350);
-    await page.screenshot({ path: testInfo.outputPath('us6-run-launcher-675.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('us6-session-launcher-675.png'), fullPage: true });
     await page.keyboard.press('Escape');
     await expect(launcher).toBeHidden({ timeout: 15_000 });
     await expect(runButton).toBeFocused();

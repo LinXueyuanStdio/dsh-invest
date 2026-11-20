@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createHostApproval } from '../../../src/host/trading/approval.ts';
 import { resetApprovalLocaleForTests, setApprovalLocale } from '../../../src/host/trading/approval-locale.ts';
 
-const request = { kind: 'order' as const, runId: 'r1', runName: 'Run 1', accountLabel: 'Paper', riskRuleId: 'human-approval', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 };
+const request = { kind: 'order' as const, executorSessionId: 'r1', executorSessionName: 'Executor Session 1', accountLabel: 'Paper', riskRuleId: 'human-approval', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 };
 const APPROVE = '批准本次';
 const REJECT = '拒绝';
 
@@ -24,15 +24,15 @@ describe('host approval bridge', () => {
   it('describes a market request without a limit price', async () => {
     const calls: Array<Record<string, unknown>> = [];
     const bridge = createHostApproval({ async request(req: Record<string, unknown>) { calls.push(req); return 'allowed-once'; } }, { get: () => ({}) });
-    await expect(bridge({ kind: 'order' as const, runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, type: 'market', referencePrice: 60000 }, { sessionId: 's1' })).resolves.toBe('allowed-once');
+    await expect(bridge({ kind: 'order' as const, executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, type: 'market', referencePrice: 60000 }, { sessionId: 's1' })).resolves.toBe('allowed-once');
     expect(String(calls[0]?.['reason'])).toContain('market ~60000');
   });
 
-  it('describes a live autonomous run start', async () => {
+  it('describes a live autonomous executorSession start', async () => {
     const calls: Array<Record<string, unknown>> = [];
     const bridge = createHostApproval({ async request(req: Record<string, unknown>) { calls.push(req); return 'allowed-once'; } }, { get: () => ({}) });
-    await expect(bridge({ kind: 'run-start', runId: 'run_1', execution: 'live' }, { sessionId: 's1' })).resolves.toBe('allowed-once');
-    expect(String(calls[0]?.['reason'])).toContain('full-access live run run_1');
+    await expect(bridge({ kind: 'session-start', executorSessionId: 'session_1', execution: 'live' }, { sessionId: 's1' })).resolves.toBe('allowed-once');
+    expect(String(calls[0]?.['reason'])).toContain('full-access live executorSession session_1');
   });
 
   it('fails closed without session, agent or usable service', async () => {
@@ -65,12 +65,12 @@ describe('host approval bridge', () => {
     expect(detail).toContain('**买入 · BTC/USDT**');
     expect(detail).toContain('**数量** 1');
     expect(detail).toContain('$2.00');
-    expect(detail).toContain('Run 1');
+    expect(detail).toContain('Executor Session 1');
     expect(detail).toContain('Paper');
     // 明细是给人读的字段列表,不是内部 id 日志;批准范围写在块引用里。
     expect(detail).toContain('**买入 · BTC/USDT**');
     expect(detail).toContain('**数量** 1');
-    expect(detail).toContain('**Run**');
+    expect(detail).toContain('**Executor Session**');
     expect(detail).toContain('只对这一次操作生效');
     expect((question['options'] as Array<{ label: string }>).map((option) => option.label)).toEqual([APPROVE, REJECT]);
     expect((question['options'] as Array<{ description?: string }>)[0]?.description).toContain('仅这一次');
@@ -107,7 +107,7 @@ describe('host approval bridge', () => {
     expect(asked).toBe(0);
   });
 
-  it('asks a run-start question through userQuestions', async () => {
+  it('asks a session-start question through userQuestions', async () => {
     let askedQuestion = '';
     const questions = { async ask(req: Record<string, unknown>) {
       const question = (req['questions'] as Array<{ question: string }>)[0]!;
@@ -115,7 +115,7 @@ describe('host approval bridge', () => {
       return { answers: [{ id: 'trade-approval', selected: [APPROVE] }] };
     } };
     const bridge = createHostApproval({}, { get: () => ({}) }, questions);
-    await expect(bridge({ kind: 'run-start', runId: 'run_1', execution: 'live' }, { sessionId: 's1' })).resolves.toBe('allowed-once');
+    await expect(bridge({ kind: 'session-start', executorSessionId: 'session_1', execution: 'live' }, { sessionId: 's1' })).resolves.toBe('allowed-once');
     expect(askedQuestion).toContain('启动');
     expect(askedQuestion).toContain('实盘');
   });

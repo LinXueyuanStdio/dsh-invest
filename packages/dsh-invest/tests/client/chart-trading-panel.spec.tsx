@@ -13,14 +13,14 @@ const account = (id: string, label: string) => ({
 }) as never;
 const summary = { cash: 1000, positionsValue: 0, equity: 1000, pnl: 2, dayPnl: 1 };
 const position = { instrumentId: 'BTC/USDT', qty: 0.1, avgPrice: 100, markPrice: 110, notional: 11 };
-const run = { id: 'r1', strategyId: 'p1', name: 'run', slug: 'run', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, status: 'running', riskRuleId: 'full-access', sessionId: '' } as never;
+const executorSession = { id: 'r1', strategyId: 'p1', name: 'session', slug: 'session', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, status: 'running', riskRuleId: 'full-access', sessionId: '' } as never;
 const strategy = { id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1 };
 
-function state(accounts: readonly unknown[], runs: readonly unknown[] = [run]): TradingState {
+function state(accounts: readonly unknown[], executorSessions: readonly unknown[] = [executorSession]): TradingState {
   return {
     accounts: { items: accounts, revision: 1 },
     strategies: { items: [strategy], revision: 1 },
-    runs,
+    executorSessions,
   } as unknown as TradingState;
 }
 
@@ -42,7 +42,7 @@ function fakeApi(options: {
     async syncOrders() { if (options.failSync === true) throw new Error('sync down'); return { synced: 0, failures: [] }; },
     async openOrders() { return options.orders ?? []; },
     async listTriggers() { return options.triggers ?? []; },
-    async readRunJournal() { return { records: options.records ?? [], lastSeq: 0, badTail: false }; },
+    async readExecutorSessionJournal() { return { records: options.records ?? [], lastSeq: 0, badTail: false }; },
   } as unknown as TradingApi;
 }
 
@@ -204,7 +204,7 @@ describe('ChartTradingPanel', () => {
       state: state([account('a1', 'Paper'), account('a2', 'Paper 2')]),
       positions: [position],
       orders: [{ id: 'o1', symbol: 'BTCUSDT', side: 'BUY', status: 'NEW' }, {}],
-      triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }],
+      triggers: [{ id: 't1', executorSessionId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }],
       records,
     });
     const { view } = await render(api);
@@ -265,7 +265,7 @@ describe('ChartTradingPanel', () => {
         { id: 'o1', symbol: 'BTCUSDT', side: 'buy', status: 'NEW' },
         { id: 'o2', symbol: 'BTCUSDT', side: 'sell', status: 'PARTIALLY_FILLED' },
       ],
-      triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'below' }],
+      triggers: [{ id: 't1', executorSessionId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'below' }],
       records: [{ type: 'intent', intent: { clientOrderId: 'c1', instrumentId: 'BTC/USDT' } }],
     });
     const { view } = await render(api);
@@ -287,14 +287,14 @@ describe('ChartTradingPanel', () => {
       state: state([account('a1', 'Paper')]),
       orders: [{ id: 'o1', symbol: 'BTCUSDT', side: 'hedge', status: 'mystery' }],
       triggers: [
-        { id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'pct.change', threshold: 5, direction: 'sideways' },
-        { id: 't2', runId: 'r1', instrumentId: 'ETH/USDT', kind: 'exotic', threshold: 1 },
+        { id: 't1', executorSessionId: 'r1', instrumentId: 'BTC/USDT', kind: 'pct.change', threshold: 5, direction: 'sideways' },
+        { id: 't2', executorSessionId: 'r1', instrumentId: 'ETH/USDT', kind: 'exotic', threshold: 1 },
       ],
       records: [
         { type: 'approval.pending', approval: {} },
         { type: 'risk.limit', signal: {} },
         { type: 'signal', signal: {} },
-        { type: 'run.created' },
+        { type: 'session.created' },
       ],
     });
     const { view } = await render(api);
@@ -311,7 +311,7 @@ describe('ChartTradingPanel', () => {
     await flush(() => { tabs('trades').click(); });
     expect(view.text()).toContain('trading.feed.type.approval');
     expect(view.text()).toContain('trading.feed.type.risk');
-    expect(view.text()).toContain('trading.feed.type.run');
+    expect(view.text()).toContain('trading.feed.type.session');
     view.unmount();
   });
 
@@ -320,7 +320,7 @@ describe('ChartTradingPanel', () => {
       state: state([account('a1', 'Paper')]),
       positions: [position],
       orders: [{ id: 'o1', symbol: 'BTCUSDT', side: 'BUY', status: 'NEW' }],
-      triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }],
+      triggers: [{ id: 't1', executorSessionId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }],
       records: [{ type: 'intent', intent: { clientOrderId: 'c1', instrumentId: 'BTC/USDT' } }],
     });
     const { view } = await render(api);
@@ -335,12 +335,12 @@ describe('ChartTradingPanel', () => {
     view.unmount();
   });
 
-  test('shows the run/empty states when the account has no run or data', async () => {
+  test('shows the executorSession/empty states when the account has no executorSession or data', async () => {
     const api = fakeApi({ state: state([account('a1', 'Paper')], []), positions: [], orders: [], triggers: [], records: [] });
     const { view } = await render(api);
     await flush(() => {});
     const tabs = (id: string) => view.query(`[data-testid="chart-trading-tab-${id}"]`) as HTMLButtonElement;
-    for (const [id, text] of [['positions', 'trading.positions.empty'], ['orders', 'chart.trading.runRequired'], ['algos', 'chart.trading.runRequired'], ['trades', 'chart.trading.noTrades']] as const) {
+    for (const [id, text] of [['positions', 'trading.positions.empty'], ['orders', 'chart.trading.sessionRequired'], ['algos', 'chart.trading.sessionRequired'], ['trades', 'chart.trading.noTrades']] as const) {
       await flush(() => { tabs(id).click(); });
       expect(view.text()).toContain(t(text));
     }
@@ -373,7 +373,7 @@ describe('ChartTradingPanel', () => {
     const emptyStrategies = { ...emptyBase, strategies: { items: [], revision: 1 } } as unknown as TradingState;
     const emptyStrategyApi = fakeApi({
       state: emptyStrategies,
-      triggers: [{ id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100 }],
+      triggers: [{ id: 't1', executorSessionId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100 }],
     });
     const second = await render(emptyStrategyApi);
     await flush(() => {});

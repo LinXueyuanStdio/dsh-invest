@@ -149,7 +149,7 @@ describe('signalTransitions', () => {
 
   it('只在 >0 / <0 / 0 之间切换时产生信号', () => {
     const signals = signalTransitions({
-      runId: 'r1',
+      executorSessionId: 'r1',
       strategyId: 's1',
       instrumentId: 'BTC/USDT',
       timeframe: '1',
@@ -160,7 +160,7 @@ describe('signalTransitions', () => {
     expect(signals.map((signal) => signal.digest.split('转为 ')[1]?.split(',')[0]))
       .toEqual(['long', 'short', 'flat']);
     expect(signals[0]).toMatchObject({
-      runId: 'r1', instrumentId: 'BTC/USDT', kind: 'bar.close', at: 2000,
+      executorSessionId: 'r1', instrumentId: 'BTC/USDT', kind: 'bar.close', at: 2000,
       dedupeKey: 'pine:s1:BTC/USDT:2000', severity: 'attention',
     });
   });

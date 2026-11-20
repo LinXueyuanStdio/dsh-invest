@@ -33,15 +33,15 @@ async function seed(acct = account()): Promise<void> {
 }
 
 async function fillOnce(): Promise<void> {
-  const run = await runtime.createRun({
+  const executorSession = await runtime.createExecutorSession({
     strategyId: 'pf1', name: 'Paper', slug: 'paper-book',
     execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 10_000 }] },
   });
-  await runtime.startRun(run.id);
+  await runtime.startExecutorSession(executorSession.id);
   const placed = await runtime.placeOrder({
-    runId: run.id, approval: 'allowed-once',
+    executorSessionId: executorSession.id, approval: 'allowed-once',
     intent: {
-      clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy', type: 'limit', qty: 0.1, limitPrice: 50_000, basis: '',
     },
   });
@@ -82,7 +82,7 @@ describe('组合视图', () => {
 
   it('回测没有账户，但它的成交进策略切片（调用方声明了标的时）', async () => {
     await seed();
-    await runtime.createBacktestRun({
+    await runtime.createBacktestExecutorSession({
       strategyId: 'pf1', name: 'Backtest', initialCash: 1_000, instrumentId: 'BTC/USDT',
       result: {
         engineId: 'test:engine', initialCash: 1_000, finalEquity: 1_100, pnl: 100, pnlPct: 10,
@@ -118,7 +118,7 @@ describe('组合视图', () => {
   it('形状不对的成交行被跳过，而不是被猜成某个标的', async () => {
     await seed();
     await fillOnce();
-    const journal = join(root, 'strategies', 'main', 'runs', 'paper-book', 'transaction.csv');
+    const journal = join(root, 'strategies', 'main', 'sessions', 'paper-book', 'transaction.csv');
     /*
      * 形状不对的 CSV 行被跳过,不猜成某个标的/某个方向;最后一行只是手续费缺失,
      * 仍是一笔真实成交。
@@ -138,13 +138,13 @@ describe('组合视图', () => {
     expect(strategyView.positions).toMatchObject([{ instrumentId: 'BTC/USDT', qty: 1.1 }]);
   });
 
-  it('Run 的 journal 坏了只丢这一格，并报告 run 级失败', async () => {
+  it('Executor Session 的 journal 坏了只丢这一格，并报告 executorSession 级失败', async () => {
     await seed();
     await fillOnce();
-    const run = runtime.listRuns()[0]!;
-    await writeFile(join(root, 'strategies', 'main', 'runs', 'paper-book', 'transaction.csv'), '{not json}\n');
+    const executorSession = runtime.listExecutorSessions()[0]!;
+    await writeFile(join(root, 'strategies', 'main', 'sessions', 'paper-book', 'transaction.csv'), '{not json}\n');
     const { portfolios, failures } = await runtime.portfolioViews();
-    expect(failures).toMatchObject([{ id: `run:${run.id}` }]);
+    expect(failures).toMatchObject([{ id: `executorSession:${executorSession.id}` }]);
     // 策略切片拿不到这笔成交，但账户切片仍按场所快照给出持仓。
     expect(portfolios.find((view) => view.id === 'strat:pf1')!.positions).toEqual([]);
   });

@@ -142,7 +142,7 @@ import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactor
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
 import { readLegacyCredentials } from './host/trading/legacy-credentials.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
-import type { TradingAccount, TradingRun } from './shared/trading/index.ts';
+import type { TradingAccount, ExecutorSession } from './shared/trading/index.ts';
 import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
 import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
@@ -326,7 +326,7 @@ export type {
   OrderType,
   RestingOrder,
   TradingAccount,
-  TradingRun,
+  ExecutorSession,
 } from './shared/trading/index.ts';
 export type { InvestSourcesRegistry } from './host/sources/contracts.ts';
 export type {
@@ -890,7 +890,7 @@ export interface InvestHandlerExtras {
   /** 详情页图表的 SQLite 状态存储；缺席时 `/detail-chart/*` 回 503。 */
   detailChart?: (hints: WorkspaceHints) => DetailChartStore | Promise<DetailChartStore>;
   /**
-   * 交易运行时。缺席时 `/trading/*` 回 503；接上时账户/Strategy/Run/订单都走它。
+   * 交易运行时。缺席时 `/trading/*` 回 503；接上时账户/Strategy/Executor Session/订单都走它。
    */
   trading?: (hints: WorkspaceHints) => TradingRuntime | Promise<TradingRuntime>;
   /**
@@ -2849,7 +2849,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   });
   /*
    * 交易内核：按工作区根缓存 runtime，根是 `<workspace>/.dsh-invest`。
-   * Run 与 agent session 同进程；没有 ctx.jobs/子进程/IPC。
+   * Executor Session 与 agent session 同进程；没有 ctx.jobs/子进程/IPC。
    */
   const tradingRuntimes = new Map<string, TradingRuntime>();
   /** 工作区根 → 执行器工厂 id → 实例化失败原因。/health 与 executor-missing 都读它。 */
@@ -3049,7 +3049,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     });
   };
   /*
-   * 设置/行情运行时在下面才创建，而价格轮询在拿到 Run 之后才需要它：用 getter
+   * 设置/行情运行时在下面才创建，而价格轮询在拿到 Executor Session 之后才需要它：用 getter
    * 持有，轮询真正 tick 时它一定已经就绪。
    */
   let settingsRuntime: SettingsRuntime | undefined;
@@ -3108,7 +3108,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   };
 
   /*
-   * 共享实时订阅:盯盘(给 Run 喂价、触发保护单)与浏览器推送要的是**同一份**数据,
+   * 共享实时订阅:盯盘(给 Executor Session 喂价、触发保护单)与浏览器推送要的是**同一份**数据,
    * 各自建一条上游等于两条 WS + 两套轮询回退。注册表把 `(root, venue, ticker, tf)`
    * 收成一条,两个消费者都是它的监听者。
    */
@@ -3190,18 +3190,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       // 收窄到 const：下面的闭包在 `if` 之外执行，拿不到 let 的收窄。
       const created = runtime;
       /**
-       * 一条 Run 的行情 venue。
+       * 一条 Executor Session 的行情 venue。
        *
        * 顺序是刻意的:执行器声明的优先 —— 永续账户的代码不在现货源上存在,拿账户
-       * 绑定的现货源去订阅只会得到一串 not-covered。执行器没声明时才用 Run 创建时
+       * 绑定的现货源去订阅只会得到一串 not-covered。执行器没声明时才用 Executor Session 创建时
        * 绑定的数据源(源 id 与 venue id 是同一个字符串:内置源、交易所派生源、插件
        * venue 都遵守这条约定)。都没有就是 undefined,由盯盘循环跳过并告警 ——
        * 不再回退到某个全局默认源。
        */
-      const venueForRun = async (run: TradingRun): Promise<string | undefined> => {
-        const accountId = run.execution.kind === 'backtest'
+      const venueForExecutorSession = async (executorSession: ExecutorSession): Promise<string | undefined> => {
+        const accountId = executorSession.execution.kind === 'backtest'
           ? undefined
-          : run.execution.kind === 'paper' ? run.execution.accounts[0]?.accountId : run.execution.accountId;
+          : executorSession.execution.kind === 'paper' ? executorSession.execution.accounts[0]?.accountId : executorSession.execution.accountId;
         if (accountId !== undefined) {
           const executor = await runtime?.accountExecutor(accountId).catch(() => undefined);
           const declared = executor === undefined
@@ -3209,7 +3209,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             : tradingExecutors.factories().find((factory) => factory.id === executor)?.venue;
           if (declared !== undefined) return declared;
         }
-        const providerId = run.provenance?.providerId;
+        const providerId = executorSession.provenance?.providerId;
         if (providerId === undefined || providerId.trim() === '') return undefined;
         const id = providerId.trim().toLowerCase();
         // 内置源的 id 就是 venue;插件源的 id 与 venue id 可以不同,要经注册表取。
@@ -3230,9 +3230,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * agent。引擎来自子插件注册的 `investIndicatorEngines` —— 没装 Pine 插件时只剩喂价。
        */
       const watch = createMarketWatch({
-        runs: () => created.listRuns(),
+        executorSessions: () => created.listExecutorSessions(),
         positionsOf: (accountId) => created.accountPositions(accountId),
-        venue: (run) => venueForRun(run),
+        venue: (executorSession) => venueForExecutorSession(executorSession),
         bars: async ({ venue, ticker, timeframe, limit }) => {
           const settings = settingsRuntime;
           if (settings === undefined) return [];
@@ -3723,7 +3723,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       }),
       /*
        * 回测引擎的「看」与「估」也在动作面里：界面能选引擎、看费用/滑点估算，
-       * agent 要建回测 Run 时同样得知道谁覆盖这组数据源、这套成本是多少。
+       * agent 要建回测 Executor Session 时同样得知道谁覆盖这组数据源、这套成本是多少。
        */
       hostActions.register({
         name: 'backtest.engines',

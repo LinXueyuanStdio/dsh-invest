@@ -1,21 +1,21 @@
 /**
- * 用户故事 13：Run 详情页在真实右侧栏里的版式与响应式。
+ * 用户故事 13：Executor Session 详情页在真实右侧栏里的版式与响应式。
  *
- * 行为轨迹：进交易 → 建 Strategy/Run（paper 执行器 + 起始资金）→ 启动 →
+ * 行为轨迹：进交易 → 建 Strategy/Executor Session（paper 执行器 + 起始资金）→ 启动 →
  * 手下一笔单 → 看身份条/持仓/日志 → 拖窄右侧栏 → 再看同一页。
  *
  * 这里钉的是**版式与逻辑**，不是组件结构：
  *  · 默认侧栏宽度下两栏放不下，右栏必须落到左栏下方，不能把表格/页签挤坏；
  *  · 窄到 400px 左右时，页签换行、卡片头换行、日志 kind 落到第二行；
  *  · 宽侧栏里恢复「左事实 / 右决策」两栏，右栏从内容区顶部开始；
- *  · 身份条的引擎是账户执行器的人话名字；Run files 的 Updated 是真实 mtime；
+ *  · 身份条的引擎是账户执行器的人话名字；Executor Session files 的 Updated 是真实 mtime；
  *  · 右栏只有决策/日志两档，日志里同时有交易、事件与审计。
  */
 
 import { expect, test, type Page } from '@playwright/test';
 import {
-  attachStrategy, createStrategy, createRun, openRunLogTab, openTrading,
-  placePaperOrder, startRun, unique,
+  attachStrategy, createStrategy, createExecutorSession, openExecutorSessionLogTab, openTrading,
+  placePaperOrder, startExecutorSession, unique,
 } from './helpers.ts';
 
 /**
@@ -38,43 +38,43 @@ async function dragSidebar(page: Page, deltaX: number): Promise<void> {
   await page.waitForTimeout(500);
 }
 
-test.describe('US-13 Run 详情版式与响应式', () => {
+test.describe('US-13 Executor Session 详情版式与响应式', () => {
   test('默认与窄侧栏下都不挤坏，宽侧栏恢复两栏', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openTrading(page);
 
-    const strategy = await createStrategy(page, unique('e2e-run-detail'), 'Run Detail Strategy');
+    const strategy = await createStrategy(page, unique('e2e-session-detail'), 'Executor Session Detail Strategy');
     await attachStrategy(page, strategy);
-    await createRun(page, 'Run Detail', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
-    await startRun(page);
+    await createExecutorSession(page, 'Executor Session Detail', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
+    await startExecutorSession(page);
     await placePaperOrder(page);
 
-    const runPage = page.locator('.dsh-invest-run-page');
+    const runPage = page.locator('.dsh-invest-session-page');
     await expect(runPage).toBeVisible({ timeout: 15_000 });
     // 身份卡右上角只有停止/开始;对账不再常驻(它只在 unknown 订单的告警里出现)。
-    await expect(runPage.getByTestId('run-reconcile')).toHaveCount(0);
-    await expect(runPage.getByTestId('run-stop')).toBeVisible();
+    await expect(runPage.getByTestId('session-reconcile')).toHaveCount(0);
+    await expect(runPage.getByTestId('session-stop')).toBeVisible();
 
     // 账户市值曲线:host 采样 + Vela 渲染;不是一张空白卡片。
-    const equity = runPage.getByTestId('run-equity');
+    const equity = runPage.getByTestId('session-equity');
     await expect(equity).toBeVisible();
-    await expect(equity.getByTestId('run-equity-canvas')).toBeVisible({ timeout: 15_000 });
+    await expect(equity.getByTestId('session-equity-canvas')).toBeVisible({ timeout: 15_000 });
     // 初始资金/回本线以横线 + 图例出现;自适应按钮把视口拉回全部采样点。
-    await expect(equity.getByTestId('run-equity-guides')).toContainText(/初始资金|Initial capital/);
-    await equity.getByTestId('run-equity-fit').click();
+    await expect(equity.getByTestId('session-equity-guides')).toContainText(/初始资金|Initial capital/);
+    await equity.getByTestId('session-equity-fit').click();
 
     // 决策卡聚合成交:手动下单已成交时,决策里应看到「已成交 / Filled」而不是
     // 一条孤立的 fill 日志。fill 百分比与均价同属这张卡。
     const decisions = page.getByTestId('decision-feed');
     await expect(decisions).toContainText(/已成交|Filled/);
     await expect(decisions).toContainText(/%/);
-    await page.screenshot({ path: testInfo.outputPath('us13-run-decisions.png') });
+    await page.screenshot({ path: testInfo.outputPath('us13-session-decisions.png') });
 
     /*
-     * Run 面包屑下拉:锚点是触发按钮本身,弹层在按钮下方、左缘对齐且不超出视口。
+     * Executor Session 面包屑下拉:锚点是触发按钮本身,弹层在按钮下方、左缘对齐且不超出视口。
      * 之前 portal/锚点走错时,弹层会跑到按钮左边或压住面包屑。
      */
-    const runSegment = page.getByTestId('trading-run-segment');
+    const runSegment = page.getByTestId('trading-session-segment');
     const segmentBox = await runSegment.boundingBox();
     await runSegment.click();
     const runMenu = page.locator('[role="menu"]').last();
@@ -86,31 +86,31 @@ test.describe('US-13 Run 详情版式与响应式', () => {
     // align=start:左缘贴触发按钮;portal 的视口夹取只会在贴边时再往左推。
     expect(menuBox!.x).toBeGreaterThanOrEqual(segmentBox!.x - 1);
     expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(1441);
-    await page.screenshot({ path: testInfo.outputPath('us13-run-menu.png') });
+    await page.screenshot({ path: testInfo.outputPath('us13-session-menu.png') });
     await page.keyboard.press('Escape');
     await expect(runMenu).toBeHidden();
 
     // 身份条：实盘引擎是账户执行器，不是 —。
-    const context = runPage.locator('.dsh-invest-run-context');
+    const context = runPage.locator('.dsh-invest-session-context');
     await expect(context).toContainText(/Paper/);
-    await expect(runPage.locator('.dsh-invest-run-meta')).not.toContainText(/Engine\s*—|引擎\s*—/);
+    await expect(runPage.locator('.dsh-invest-session-meta')).not.toContainText(/Engine\s*—|引擎\s*—/);
 
-    // 右栏只有决策/日志两档；日志同时包含交易与 Run 审计。
+    // 右栏只有决策/日志两档；日志同时包含交易与 Executor Session 审计。
     await expect(page.getByTestId('feed-tab-decisions')).toBeVisible();
     await expect(page.getByTestId('feed-tab-log')).toBeVisible();
     await expect(page.getByTestId('feed-tab-activity')).toHaveCount(0);
-    const log = await openRunLogTab(page);
+    const log = await openExecutorSessionLogTab(page);
     await expect(log.locator('.dsh-invest-trade-log-row').first()).toBeVisible({ timeout: 15_000 });
     await expect(log.locator('.dsh-invest-trade-log-row[data-kind="manual"]').first()).toBeVisible({ timeout: 15_000 });
-    await expect(log).toContainText(/run\.created/i);
+    await expect(log).toContainText(/executorSession\.created/i);
 
-    // Run files 的 Updated 是真实 mtime，不是整列 —。
-    const updated = runPage.locator('[data-testid="run-files"] tbody tr').first().locator('td').nth(2);
+    // Executor Session files 的 Updated 是真实 mtime，不是整列 —。
+    const updated = runPage.locator('[data-testid="session-files"] tbody tr').first().locator('td').nth(2);
     await expect(updated).toHaveText(/\d{1,2}:\d{2}/);
 
     // 默认侧栏约 650px：单列，右栏落到左栏下方。
-    const main = runPage.locator('.dsh-invest-run-main');
-    const side = runPage.locator('.dsh-invest-run-side');
+    const main = runPage.locator('.dsh-invest-session-main');
+    const side = runPage.locator('.dsh-invest-session-side');
     const stacked = async (): Promise<boolean> => {
       const mainBox = await main.boundingBox();
       const sideBox = await side.boundingBox();
@@ -118,12 +118,12 @@ test.describe('US-13 Run 详情版式与响应式', () => {
       return Math.abs(sideBox.x - mainBox.x) < 8 && sideBox.y >= mainBox.y + 120;
     };
     await expect.poll(stacked, { timeout: 10_000 }).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath('us13-run-default.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('us13-session-default.png'), fullPage: true });
 
     // 日志在单列布局的下方:截一张滚到决策/日志面板的图,证明日志行真的画出来了。
     await log.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath('us13-run-log.png'), fullPage: true });
-    await runPage.locator('.dsh-invest-run-context').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('us13-session-log.png'), fullPage: true });
+    await runPage.locator('.dsh-invest-session-context').scrollIntoViewIfNeeded();
 
     // 拖窄到约 390px：不出现横向溢出，页签/Header 动作都还在，KPI 降成两列。
     await dragSidebar(page, 300);
@@ -135,13 +135,13 @@ test.describe('US-13 Run 详情版式与响应式', () => {
     // Header 自己也会换行:先把面包屑滚回视口,再确认主要动作没被挤掉。
     await page.getByTestId('trading-breadcrumb-root').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('trading-manual-order')).toBeVisible();
-    for (const id of ['run-tab-orders', 'run-tab-triggers', 'run-tab-history', 'run-tab-trades']) {
+    for (const id of ['session-tab-orders', 'session-tab-triggers', 'session-tab-history', 'session-tab-trades']) {
       await expect(page.getByTestId(id)).toBeVisible();
     }
     // 七列放不下:Avg/Mark 先走,留下 Symbol/Side/Qty/uPnL/Notional。
     await expect(runPage.locator('.dsh-invest-position-table [data-col="avg"]').first()).toBeHidden();
     await expect(runPage.locator('.dsh-invest-position-table [data-col="mark"]').first()).toBeHidden();
-    const cells = runPage.locator('.dsh-invest-run-kpis > div');
+    const cells = runPage.locator('.dsh-invest-session-kpis > div');
     const first = await cells.nth(0).boundingBox();
     const second = await cells.nth(1).boundingBox();
     const third = await cells.nth(2).boundingBox();
@@ -170,15 +170,15 @@ test.describe('US-13 Run 详情版式与响应式', () => {
     await page.mouse.wheel(0, 900);
     await expect.poll(async () => scrollRoot.evaluate((node) => node.scrollTop)).toBeGreaterThan(metrics.top);
     // 截图证明滚轮之后确实看到了页面下半段,而不只是 scrollTop 变了。
-    await page.screenshot({ path: testInfo.outputPath('us13-run-narrow-scrolled.png') });
+    await page.screenshot({ path: testInfo.outputPath('us13-session-narrow-scrolled.png') });
     await scrollRoot.evaluate((node) => { node.scrollTop = 0; });
     await page.waitForTimeout(200);
 
-    await page.screenshot({ path: testInfo.outputPath('us13-run-narrow.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('us13-session-narrow.png'), fullPage: true });
 
     // 窄栏里的日志:kind 落到第二行,正文仍有宽度。
     await log.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath('us13-run-narrow-log.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('us13-session-narrow-log.png'), fullPage: true });
     await page.getByTestId('trading-breadcrumb-root').scrollIntoViewIfNeeded();
 
     /*
@@ -202,7 +202,7 @@ test.describe('US-13 Run 详情版式与响应式', () => {
     // 鼠标还停在全屏按钮上会带出「Exit fullscreen」提示,挪开再截。
     await page.mouse.move(700, 700);
     await page.waitForTimeout(400);
-    await page.screenshot({ path: testInfo.outputPath('us13-run-wide.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('us13-session-wide.png'), fullPage: true });
     // 退出全屏,别把布局留给同一工作区的下一个故事。
     await page.getByRole('button', { name: /Fullscreen|全屏/i }).first().click();
     await page.waitForTimeout(400);
@@ -212,7 +212,7 @@ test.describe('US-13 Run 详情版式与响应式', () => {
      * (data-document-markdown),而不是「右边栏里多了一行字」—— 后者在文件
      * 列表里本来就有,证明不了任何事。
      */
-    await runPage.getByTestId('run-file-README.md').click();
+    await runPage.getByTestId('session-file-README.md').click();
     await expect(page.locator('[data-document-markdown]')).toBeVisible({ timeout: 15_000 });
   });
 });

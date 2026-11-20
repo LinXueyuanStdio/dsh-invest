@@ -6,11 +6,11 @@ import { createPaperRun, openChart, unique } from './helpers.ts';
  * 用户故事 6：Vela 侧栏的下单面板。
  *
  * 行为轨迹：图表 → 顶部面板组的「订单」→ 空态给出连接入口（或已有账户时直接
- * 列出）→ 在交易页把 paper Run（执行器 + 起始资金）建起来并启动 → 回图表刷新
- * 面板 → 选中该 Run 的 paper 账户 → 填限价/数量 → 提交 → 状态行说订单已提交。
+ * 列出）→ 在交易页把 paper Executor Session（执行器 + 起始资金）建起来并启动 → 回图表刷新
+ * 面板 → 选中该 Executor Session 的 paper 账户 → 填限价/数量 → 提交 → 状态行说订单已提交。
  *
- * paper 不再是全局账户：面板列出的是 `state.paperAccounts` 里每条 Run 的隐藏账本，
- * 所以下单前必须先有一条 paper Run。
+ * paper 不再是全局账户：面板列出的是 `state.paperAccounts` 里每条 Executor Session 的隐藏账本，
+ * 所以下单前必须先有一条 paper Executor Session。
  */
 test('Vela 侧栏下单面板:空态、连账户、随手单提交', async ({ page }, testInfo) => {
   await openChart(page);

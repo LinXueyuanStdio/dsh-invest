@@ -46,116 +46,116 @@ describe('trading actions', () => {
     expect(names).toContain('trade.place');
     expect(names).toContain('account.create');
     expect(names).toContain('strategy.create');
-    expect(names).toContain('run.resume');
+    expect(names).toContain('session.resume');
   });
 
   it('runs the paper happy path through the broker', async () => {
-    const created = await broker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout' }, {});
+    const created = await broker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout' }, {});
     expect(created.ok).toBe(true);
     if (!created.ok) return;
-    const run = created.result as { id: string };
-    await expect(broker.dispatch('run.start', { runId: run.id }, {})).resolves.toMatchObject({ ok: true });
+    const executorSession = created.result as { id: string };
+    await expect(broker.dispatch('session.start', { executorSessionId: executorSession.id }, {})).resolves.toMatchObject({ ok: true });
     const placed = await broker.dispatch('trade.place', {
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000, basis: 'sig',
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000, basis: 'sig',
     }, {});
     expect(placed).toMatchObject({ ok: true, result: { ok: true } });
     const reduced = await broker.dispatch('trade.place', {
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.001, limitPrice: 60000, reduceOnly: true,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.001, limitPrice: 60000, reduceOnly: true,
     }, {});
     expect(reduced).toMatchObject({ ok: true, result: { ok: true } });
-    const history = await broker.dispatch('trade.history', { runId: run.id }, {}) as { result: { records: Array<{ type: string; intent?: { reduceOnly?: boolean } }> } };
+    const history = await broker.dispatch('trade.history', { executorSessionId: executorSession.id }, {}) as { result: { records: Array<{ type: string; intent?: { reduceOnly?: boolean } }> } };
     expect(history.result.records.some((record) => record.type === 'intent' && record.intent?.reduceOnly === true)).toBe(true);
-    await expect(broker.dispatch('trade.open_orders', { runId: run.id }, {})).resolves.toMatchObject({ ok: true, result: [] });
-    await expect(broker.dispatch('trade.cancel', { runId: run.id, clientOrderId: 'c1' }, {})).resolves.toMatchObject({ ok: true, result: false });
-    const status = await broker.dispatch('run.status', { runId: run.id }, {});
+    await expect(broker.dispatch('trade.open_orders', { executorSessionId: executorSession.id }, {})).resolves.toMatchObject({ ok: true, result: [] });
+    await expect(broker.dispatch('trade.cancel', { executorSessionId: executorSession.id, clientOrderId: 'c1' }, {})).resolves.toMatchObject({ ok: true, result: false });
+    const status = await broker.dispatch('session.status', { executorSessionId: executorSession.id }, {});
     expect(status).toMatchObject({ ok: true, result: { status: 'running' } });
   });
 
   it('syncs resting orders through the action', async () => {
-    const created = await broker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'Sync', slug: 'sync' }, {});
+    const created = await broker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'Sync', slug: 'sync' }, {});
     expect(created.ok).toBe(true);
     if (!created.ok) return;
-    const run = created.result as { id: string };
-    await broker.dispatch('run.start', { runId: run.id }, {});
-    await expect(broker.dispatch('trade.sync', { runId: run.id }, {})).resolves.toMatchObject({ ok: true, result: { synced: 0, failures: [] } });
+    const executorSession = created.result as { id: string };
+    await broker.dispatch('session.start', { executorSessionId: executorSession.id }, {});
+    await expect(broker.dispatch('trade.sync', { executorSessionId: executorSession.id }, {})).resolves.toMatchObject({ ok: true, result: { synced: 0, failures: [] } });
     expect(broker.manifest().actions.map((action) => action.name)).toContain('trade.sync');
   });
 
   it('rejects a limit without a price and a market without a reference', async () => {
-    await expect(broker.dispatch('trade.place', { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1 }, {})).resolves.toMatchObject({ ok: true, result: { ok: false, code: 'bad-args' } });
-    await expect(broker.dispatch('trade.place', { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 1 }, {})).resolves.toMatchObject({ ok: true, result: { ok: false, code: 'bad-args' } });
+    await expect(broker.dispatch('trade.place', { executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1 }, {})).resolves.toMatchObject({ ok: true, result: { ok: false, code: 'bad-args' } });
+    await expect(broker.dispatch('trade.place', { executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 1 }, {})).resolves.toMatchObject({ ok: true, result: { ok: false, code: 'bad-args' } });
   });
 
   it('places a paper market order through the broker', async () => {
-    const created = await broker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'Market', slug: 'market' }, {});
-    if (!created.ok) throw new Error('run.create failed');
-    const run = created.result as { id: string };
-    await broker.dispatch('run.start', { runId: run.id }, {});
+    const created = await broker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'Market', slug: 'market' }, {});
+    if (!created.ok) throw new Error('session.create failed');
+    const executorSession = created.result as { id: string };
+    await broker.dispatch('session.start', { executorSessionId: executorSession.id }, {});
     const market = await broker.dispatch('trade.place', {
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000,
     }, { sessionId: 's1' });
     expect(market).toMatchObject({ ok: true, result: { ok: true } });
   });
 
   it('only lets the operator session trade', async () => {
-    const created = await broker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'Operator', slug: 'operator' }, { sessionId: 's1' });
-    if (!created.ok) throw new Error('run.create failed');
-    const run = created.result as { id: string };
-    await broker.dispatch('run.start', { runId: run.id }, { sessionId: 's1' });
+    const created = await broker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'Operator', slug: 'operator' }, { sessionId: 's1' });
+    if (!created.ok) throw new Error('session.create failed');
+    const executorSession = created.result as { id: string };
+    await broker.dispatch('session.start', { executorSessionId: executorSession.id }, { sessionId: 's1' });
     await runtime.attachStrategy('pf1', 's1');
-    const denied = await broker.dispatch('trade.place', { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {});
+    const denied = await broker.dispatch('trade.place', { executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {});
     expect(denied).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
-    const startDenied = await broker.dispatch('run.start', { runId: run.id }, {});
+    const startDenied = await broker.dispatch('session.start', { executorSessionId: executorSession.id }, {});
     expect(startDenied).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
-    const allowed = await broker.dispatch('trade.place', { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, { sessionId: 's1' });
+    const allowed = await broker.dispatch('trade.place', { executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, { sessionId: 's1' });
     expect(allowed).toMatchObject({ ok: true, result: { ok: true } });
-    const added = await broker.dispatch('trigger.add', { runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }, { sessionId: 's1' });
+    const added = await broker.dispatch('trigger.add', { executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }, { sessionId: 's1' });
     if (!added.ok) throw new Error('trigger.add failed');
     const triggerId = (added.result as { id: string }).id;
     const removeDenied = await broker.dispatch('trigger.remove', { id: triggerId }, {});
     expect(removeDenied).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
-    const pause = await broker.dispatch('run.pause', { runId: run.id }, {});
+    const pause = await broker.dispatch('session.pause', { executorSessionId: executorSession.id }, {});
     expect(pause).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
-    const cancel = await broker.dispatch('trade.cancel', { runId: run.id, clientOrderId: 'c1' }, {});
+    const cancel = await broker.dispatch('trade.cancel', { executorSessionId: executorSession.id, clientOrderId: 'c1' }, {});
     expect(cancel).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
-    const signal = await broker.dispatch('signal.emit', { runId: run.id, instrumentId: 'BTC/USDT', kind: 'bar.close', digest: 'close', severity: 'info' }, {});
+    const signal = await broker.dispatch('signal.emit', { executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', kind: 'bar.close', digest: 'close', severity: 'info' }, {});
     expect(signal).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
-    const reconcile = await broker.dispatch('run.reconcile', { runId: run.id }, {});
+    const reconcile = await broker.dispatch('session.reconcile', { executorSessionId: executorSession.id }, {});
     expect(reconcile).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
-    await expect(broker.dispatch('run.reconcile', { runId: run.id }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { ok: true } });
+    await expect(broker.dispatch('session.reconcile', { executorSessionId: executorSession.id }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { ok: true } });
   });
 
   it('rejects a new order after pause', async () => {
-    const created = await broker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout' }, {});
-    if (!created.ok) throw new Error('run.create failed');
-    const run = created.result as { id: string };
-    await broker.dispatch('run.start', { runId: run.id }, {});
-    await broker.dispatch('run.pause', { runId: run.id }, {});
-    const placed = await broker.dispatch('trade.place', { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {});
-    expect(placed).toMatchObject({ ok: true, result: { ok: false, code: 'run-not-running' } });
+    const created = await broker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'BTC 突破', slug: 'btc-breakout' }, {});
+    if (!created.ok) throw new Error('session.create failed');
+    const executorSession = created.result as { id: string };
+    await broker.dispatch('session.start', { executorSessionId: executorSession.id }, {});
+    await broker.dispatch('session.pause', { executorSessionId: executorSession.id }, {});
+    const placed = await broker.dispatch('trade.place', { executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {});
+    expect(placed).toMatchObject({ ok: true, result: { ok: false, code: 'session-not-running' } });
   });
 
   it('reads a placed order and resumes through the human action body', async () => {
-    const created = await broker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' }, {});
-    if (!created.ok) throw new Error('run.create failed');
-    const run = created.result as { id: string };
-    await broker.dispatch('run.start', { runId: run.id }, {});
-    const placed = await broker.dispatch('trade.place', { runId: run.id, clientOrderId: 'c1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {});
+    const created = await broker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' }, {});
+    if (!created.ok) throw new Error('session.create failed');
+    const executorSession = created.result as { id: string };
+    await broker.dispatch('session.start', { executorSessionId: executorSession.id }, {});
+    const placed = await broker.dispatch('trade.place', { executorSessionId: executorSession.id, clientOrderId: 'c1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {});
     expect(placed).toMatchObject({ ok: true });
-    await expect(broker.dispatch('trade.status', { runId: run.id, clientOrderId: 'c1' }, {})).resolves.toMatchObject({ ok: true });
-    await broker.dispatch('run.pause', { runId: run.id }, {});
-    const resume = registry.get('run.resume');
-    await expect(resume!.run({ runId: run.id }, {})).resolves.toMatchObject({ status: 'running' });
+    await expect(broker.dispatch('trade.status', { executorSessionId: executorSession.id, clientOrderId: 'c1' }, {})).resolves.toMatchObject({ ok: true });
+    await broker.dispatch('session.pause', { executorSessionId: executorSession.id }, {});
+    const resume = registry.get('session.resume');
+    await expect(resume!.run({ executorSessionId: executorSession.id }, {})).resolves.toMatchObject({ status: 'running' });
   });
 
   it('returns null for missing accounts/strategies and defaults trigger fields', async () => {
     await expect(broker.dispatch('account.status', { accountId: 'missing' }, {})).resolves.toMatchObject({ ok: true, result: null });
     await expect(broker.dispatch('strategy.status', { strategyId: 'missing' }, {})).resolves.toMatchObject({ ok: true, result: null });
-    const created = await broker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' }, { sessionId: 's1' });
+    const created = await broker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' }, { sessionId: 's1' });
     if (!created.ok) throw new Error('create failed');
-    const run = created.result as { id: string; sessionId: string };
-    expect(run.sessionId).toBe('s1');
-    const trigger = await broker.dispatch('trigger.add', { runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }, { sessionId: 's1' });
+    const executorSession = created.result as { id: string; sessionId: string };
+    expect(executorSession.sessionId).toBe('s1');
+    const trigger = await broker.dispatch('trigger.add', { executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' }, { sessionId: 's1' });
     expect(trigger).toMatchObject({ ok: true, result: { id: expect.stringMatching(/^trig_/) } });
   });
 
@@ -164,29 +164,29 @@ describe('trading actions', () => {
     await expect(registry.get('strategy.create')!.run({ id: '' }, {})).rejects.toThrow();
   });
 
-  it('creates a backtest run from the action when no account is given', async () => {
-    const runCreate = registry.get('run.create')!;
+  it('creates a backtest executorSession from the action when no account is given', async () => {
+    const runCreate = registry.get('session.create')!;
     // 没有账户就必须给起始资金:回测的账本不能用「没写」当 0。
     await expect(runCreate.run({ strategyId: 'pf1', name: 'sim' }, {})).rejects.toThrow('initialCash');
     const created = await runCreate.run({ strategyId: 'pf1', name: 'sim', initialCash: 500, slug: 'sim' }, {});
     expect(created).toMatchObject({ execution: { kind: 'backtest', initialCash: 500 } });
-    // 回测 Run 不接受下单。
+    // 回测 Executor Session 不接受下单。
     await expect(broker.dispatch('trade.place', {
-      runId: (created as { id: string }).id, instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100,
-    }, {})).resolves.toMatchObject({ ok: true, result: { ok: false, code: 'run-backtest' } });
+      executorSessionId: (created as { id: string }).id, instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100,
+    }, {})).resolves.toMatchObject({ ok: true, result: { ok: false, code: 'session-backtest' } });
   });
 
   it('covers account/strategy status and human create bodies', async () => {
-    // per-Run 纸面账户不属于可查询的账户面。
+    // per-Executor Session 纸面账户不属于可查询的账户面。
     await expect(registry.get('account.status')!.run({ accountId: 'a1' }, {})).resolves.toBeNull();
     /*
-     * 账户不是策略的字段:strategy.status 只能从它的 Run 反查，而且不列 paper 账户。
-     * 没有 Run 时是空数组，建一条 paper Run 之后仍然是空数组。
+     * 账户不是策略的字段:strategy.status 只能从它的 Executor Session 反查，而且不列 paper 账户。
+     * 没有 Executor Session 时是空数组，建一条 paper Executor Session 之后仍然是空数组。
      */
     await expect(registry.get('strategy.status')!.run({ strategyId: 'pf1' }, {})).resolves.toMatchObject({ id: 'pf1', accounts: [] });
-    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'status', slug: 'status' });
+    await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'status', slug: 'status' });
     await expect(registry.get('strategy.status')!.run({ strategyId: 'pf1' }, {})).resolves.toMatchObject({ id: 'pf1', accounts: [] });
-    // 普通账户能建 testnet/live；paper 只能由 Run 创建时生成。
+    // 普通账户能建 testnet/live；paper 只能由 Executor Session 创建时生成。
     runtime.executors.register({
       id: 'testnet:binance:spot', modes: ['testnet'],
       place: async () => ({}),
@@ -202,25 +202,25 @@ describe('trading actions', () => {
   });
 
   it('emits a signal through the runtime admission gate', async () => {
-    const created = await broker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' }, {});
-    if (!created.ok) throw new Error('run.create failed');
-    const run = created.result as { id: string };
+    const created = await broker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' }, {});
+    if (!created.ok) throw new Error('session.create failed');
+    const executorSession = created.result as { id: string };
     const ack = await broker.dispatch('signal.emit', {
-      runId: run.id, instrumentId: 'BTC/USDT', kind: 'bar.close', digest: 'close', severity: 'info',
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', kind: 'bar.close', digest: 'close', severity: 'info',
     }, {});
     expect(ack).toMatchObject({ ok: true, result: { delivery: 'queued', reason: 'agent_absent' } });
   });
 
   it('adds, observes and removes a trigger', async () => {
-    const created = await broker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' }, {});
-    if (!created.ok) throw new Error('run.create failed');
-    const run = created.result as { id: string };
-    await broker.dispatch('run.start', { runId: run.id }, {});
+    const created = await broker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one' }, {});
+    if (!created.ok) throw new Error('session.create failed');
+    const executorSession = created.result as { id: string };
+    await broker.dispatch('session.start', { executorSessionId: executorSession.id }, {});
     const added = await broker.dispatch('trigger.add', {
-      id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0,
+      id: 't1', executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0,
     }, {});
     expect(added).toMatchObject({ ok: true });
-    await expect(broker.dispatch('trigger.list', { runId: run.id }, {})).resolves.toMatchObject({ ok: true, result: [{ id: 't1' }] });
+    await expect(broker.dispatch('trigger.list', { executorSessionId: executorSession.id }, {})).resolves.toMatchObject({ ok: true, result: [{ id: 't1' }] });
     expect(await broker.dispatch('trigger.observe', { instrumentId: 'BTC/USDT', price: 99 }, {})).toMatchObject({ ok: true });
     expect(await broker.dispatch('trigger.observe', { instrumentId: 'BTC/USDT', price: 101 }, {})).toMatchObject({ ok: true });
     await expect(broker.dispatch('trigger.remove', { id: 't1' }, {})).resolves.toMatchObject({ ok: true, result: true });
@@ -235,18 +235,18 @@ describe('trading actions', () => {
     });
     const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
     try {
-      const created = await localBroker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', riskRuleId: 'human-approval' }, {});
+      const created = await localBroker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'one', slug: 'one', riskRuleId: 'human-approval' }, {});
       if (!created.ok) throw new Error('create failed');
-      const run = created.result as { id: string };
-      await localBroker.dispatch('run.start', { runId: run.id }, {});
-      await expect(localBroker.dispatch('trade.place', { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {})).resolves.toMatchObject({ ok: true, result: { ok: true } });
+      const executorSession = created.result as { id: string };
+      await localBroker.dispatch('session.start', { executorSessionId: executorSession.id }, {});
+      await expect(localBroker.dispatch('trade.place', { executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {})).resolves.toMatchObject({ ok: true, result: { ok: true } });
       expect(requests).toHaveLength(1);
-      await localBroker.dispatch('run.stop', { runId: run.id }, {});
-      const second = await localBroker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'two', slug: 'two', riskRuleId: 'human-approval' }, {});
+      await localBroker.dispatch('session.stop', { executorSessionId: executorSession.id }, {});
+      const second = await localBroker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'two', slug: 'two', riskRuleId: 'human-approval' }, {});
       if (!second.ok) throw new Error('create failed');
       const run2 = second.result as { id: string };
-      await localBroker.dispatch('run.start', { runId: run2.id }, {});
-      await expect(localBroker.dispatch('trade.place', { runId: run2.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {})).resolves.toMatchObject({ ok: true, result: { ok: false, code: 'approval-unavailable' } });
+      await localBroker.dispatch('session.start', { executorSessionId: run2.id }, {});
+      await expect(localBroker.dispatch('trade.place', { executorSessionId: run2.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {})).resolves.toMatchObject({ ok: true, result: { ok: false, code: 'approval-unavailable' } });
       expect(requests).toHaveLength(2);
     } finally {
       off();
@@ -258,7 +258,7 @@ describe('trading actions', () => {
       id: 'ask:test', label: 'Ask test',
       evaluate: () => ({ decision: 'ask', code: 'needs-review', detail: 'review this order' }),
       resolveAsk: async (_input, _config, context) => {
-        const outcome = context.approve === undefined ? 'unavailable' : await context.approve({ kind: 'order', runId: 'r' });
+        const outcome = context.approve === undefined ? 'unavailable' : await context.approve({ kind: 'order', executorSessionId: 'r' });
         return outcome === 'allowed-once'
           ? { decision: 'allow', code: 'ok', detail: 'approved' }
           : { decision: 'deny', code: 'approval-rejected', detail: outcome };
@@ -271,11 +271,11 @@ describe('trading actions', () => {
     });
     const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
     try {
-      const created = await localBroker.dispatch('run.create', { strategyId: 'pf1', accountId: 'a1', name: 'ask-run', slug: 'ask-run', riskRuleId: 'ask:test' }, {});
+      const created = await localBroker.dispatch('session.create', { strategyId: 'pf1', accountId: 'a1', name: 'ask-session', slug: 'ask-session', riskRuleId: 'ask:test' }, {});
       if (!created.ok) throw new Error('create failed');
-      const run = created.result as { id: string };
-      await localBroker.dispatch('run.start', { runId: run.id }, {});
-      await expect(localBroker.dispatch('trade.place', { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {})).resolves.toMatchObject({ ok: true, result: { ok: true } });
+      const executorSession = created.result as { id: string };
+      await localBroker.dispatch('session.start', { executorSessionId: executorSession.id }, {});
+      await expect(localBroker.dispatch('trade.place', { executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, {})).resolves.toMatchObject({ ok: true, result: { ok: true } });
       expect(asked).toBe(1);
     } finally {
       off();
@@ -323,15 +323,15 @@ describe('trading actions', () => {
 
 describe('display 通知:交易动作必须让前端刷新', () => {
   /*
-   * agent 用 invest_action 改了 Run 状态之后，用户眼前那一页要自己重读 ——
-   * 否则会一直停在 `interrupted`，明明已经 run.start 成功。这条链的上游是
+   * agent 用 invest_action 改了 Executor Session 状态之后，用户眼前那一页要自己重读 ——
+   * 否则会一直停在 `interrupted`，明明已经 session.start 成功。这条链的上游是
    * 「动作被标成 display」：broker 只对 `class === 'display'` 的成功动作推通知。
    */
-  it('run 生命周期与下单动作都标了 display', () => {
+  it('executorSession 生命周期与下单动作都标了 display', () => {
     const registry = createActionRegistry();
     registerTradingActions(registry, () => ({} as never));
     const want = [
-      'run.start', 'run.pause', 'run.resume', 'run.stop', 'run.kill_switch', 'run.create',
+      'session.start', 'session.pause', 'session.resume', 'session.stop', 'session.kill_switch', 'session.create',
       'trade.place', 'trade.cancel', 'trade.sync',
       'protective.add', 'protective.cancel',
       'trigger.add', 'trigger.remove', 'trigger.observe',
@@ -351,7 +351,7 @@ describe('display 通知:交易动作必须让前端刷新', () => {
     const infos = registry.list();
     for (const name of [
       'account.summary', 'account.positions', 'account.list', 'trade.open_orders', 'trade.history',
-      'protective.list', 'trigger.list', 'run.status', 'run.list', 'strategy.list', 'strategy.status',
+      'protective.list', 'trigger.list', 'session.status', 'session.list', 'strategy.list', 'strategy.status',
     ]) {
       const info = infos.find((entry) => entry.name === name);
       if (info === undefined) continue;

@@ -1,22 +1,22 @@
 import { describe, expect, test, vi } from 'vitest';
 import { StrategyList } from '../../src/client/components/strategy-list.tsx';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
-import type { RunSummary, TradingRun } from '../../src/shared/trading/index.ts';
+import type { ExecutorSessionSummary, ExecutorSession } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 
-const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${String(params['count'])}:${String(params['runs'])}`;
+const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${String(params['count'])}:${String(params['executorSessions'])}`;
 
 /** 2026-10-19T00:00:00Z:固定到天,断言才不会随运行日漂移。 */
 const DAY = Date.UTC(2026, 9, 19);
 
 const account = { id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 };
-const run = (overrides: Partial<TradingRun> = {}): TradingRun => ({
-  id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 's1',
+const executorSession = (overrides: Partial<ExecutorSession> = {}): ExecutorSession => ({
+  id: 'r1', slug: 'r1', name: 'Executor Session 1', strategyId: 's1',
   execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
   sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 2, ...overrides,
-} as TradingRun);
-const summary = (overrides: Partial<RunSummary> = {}): RunSummary => ({
-  runId: 'r1', pnl: 12, pnlPct: 1.2, orders: 2, trades: 1, fees: 0.1, durationMs: 723_000, ...overrides,
+} as ExecutorSession);
+const summary = (overrides: Partial<ExecutorSessionSummary> = {}): ExecutorSessionSummary => ({
+  executorSessionId: 'r1', pnl: 12, pnlPct: 1.2, orders: 2, trades: 1, fees: 0.1, durationMs: 723_000, ...overrides,
 });
 
 const strategy = {
@@ -25,7 +25,7 @@ const strategy = {
   name: 'Main',
   strategy: { id: 's1', slug: 's1', name: 'Main', createdAt: 1, updatedAt: DAY },
   accounts: [account],
-  runs: [run()],
+  executorSessions: [executorSession()],
   dataProviderIds: ['binance'],
   status: 'running',
   lastActivityAt: DAY,
@@ -38,7 +38,7 @@ const empty = {
   name: 'Empty',
   strategy: { id: 'empty', slug: 'empty', name: 'Empty', createdAt: 1, updatedAt: 0 },
   accounts: [],
-  runs: [],
+  executorSessions: [],
   dataProviderIds: [],
   status: 'created',
   lastActivityAt: 0,
@@ -50,7 +50,7 @@ function props(overrides: Record<string, unknown> = {}) {
     t,
     strategies: [strategy],
     onOpenStrategy: vi.fn(),
-    onOpenRun: vi.fn(),
+    onOpenExecutorSession: vi.fn(),
     onRunStrategy: vi.fn(),
     onNewStrategy: vi.fn(),
     ...overrides,
@@ -66,24 +66,24 @@ async function search(view: ReturnType<typeof mount>, value: string): Promise<vo
 }
 
 describe('StrategyList', () => {
-  test('renders the derived status pill on every parent row and expands runs on demand', async () => {
-    const onOpenRun = vi.fn();
-    const view = mount(<StrategyList {...props({ strategies: [strategy, empty], onOpenRun })} />);
+  test('renders the derived status pill on every parent row and expands executor sessions on demand', async () => {
+    const onOpenExecutorSession = vi.fn();
+    const view = mount(<StrategyList {...props({ strategies: [strategy, empty], onOpenExecutorSession })} />);
     expect(view.queryAll('[data-testid^="strategy-row-"]')).toHaveLength(2);
-    // 状态由 Run 推导:有运行的策略是运行中,没有运行的策略是待启动。
+    // 状态由 Executor Session 推导:有运行的策略是运行中,没有运行的策略是待启动。
     expect(view.query('[data-testid="strategy-row-s1"] .dsh-invest-status')?.getAttribute('data-tone')).toBe('ok');
-    expect(view.query('[data-testid="strategy-row-s1"] .dsh-invest-status')?.textContent).toContain('trading.run.status.running');
+    expect(view.query('[data-testid="strategy-row-s1"] .dsh-invest-status')?.textContent).toContain('trading.session.status.running');
     expect(view.query('[data-testid="strategy-row-empty"] .dsh-invest-status')?.getAttribute('data-tone')).toBe('idle');
-    // 有 Run 时风控来自 Run 的冻结值;没有 Run 也没有策略级模式时写 — 而不是空白。
+    // 有 Executor Session 时风控来自 Executor Session 的冻结值;没有 Executor Session 也没有策略级模式时写 — 而不是空白。
     expect(view.query('[data-testid="strategy-row-s1"] .dsh-invest-strategy-risk-tag')?.textContent).toContain('trading.risk.fullAccess');
     expect(view.query('[data-testid="strategy-row-empty"] [data-col="risk"]')?.textContent).toBe('—');
-    expect(view.query('[data-testid="run-row-r1"]')).toBeNull();
+    expect(view.query('[data-testid="session-row-r1"]')).toBeNull();
     await flush(() => { (view.query('[data-testid="strategy-row-s1"] button') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="run-row-r1"]')).not.toBeNull();
-    await flush(() => { (view.query('[data-testid="run-open-r1"]') as HTMLButtonElement).click(); });
-    expect(onOpenRun).toHaveBeenCalledWith('s1', 'r1');
+    expect(view.query('[data-testid="session-row-r1"]')).not.toBeNull();
+    await flush(() => { (view.query('[data-testid="session-open-r1"]') as HTMLButtonElement).click(); });
+    expect(onOpenExecutorSession).toHaveBeenCalledWith('s1', 'r1');
     await flush(() => { (view.query('[data-testid="strategy-row-s1"] button') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="run-row-r1"]')).toBeNull();
+    expect(view.query('[data-testid="session-row-r1"]')).toBeNull();
     view.unmount();
   });
 
@@ -97,40 +97,40 @@ describe('StrategyList', () => {
     idView.unmount();
   });
 
-  test('run rows carry duration, signed PnL and an open action', async () => {
-    const onOpenRun = vi.fn();
-    const view = mount(<StrategyList {...props({ summaries: { r1: summary() }, onOpenRun })} />);
+  test('executorSession rows carry duration, signed PnL and an open action', async () => {
+    const onOpenExecutorSession = vi.fn();
+    const view = mount(<StrategyList {...props({ summaries: { r1: summary() }, onOpenExecutorSession })} />);
     await flush(() => { (view.query('[data-testid="strategy-row-s1"] button') as HTMLButtonElement).click(); });
-    const row = view.query('[data-testid="run-row-r1"]')!;
+    const row = view.query('[data-testid="session-row-r1"]')!;
     expect(row.textContent).toContain('12m 03s');
     expect(row.textContent).toContain('+$12.00');
     expect(row.querySelector('.dsh-invest-strategy-pnl')?.getAttribute('data-tone')).toBe('up');
-    expect(view.query('[data-testid="run-action-r1"]')?.textContent).toBe('trading.run.open');
-    await flush(() => { (view.query('[data-testid="run-action-r1"]') as HTMLButtonElement).click(); });
-    expect(onOpenRun).toHaveBeenCalledWith('s1', 'r1');
+    expect(view.query('[data-testid="session-action-r1"]')?.textContent).toBe('trading.session.open');
+    await flush(() => { (view.query('[data-testid="session-action-r1"]') as HTMLButtonElement).click(); });
+    expect(onOpenExecutorSession).toHaveBeenCalledWith('s1', 'r1');
     view.unmount();
   });
 
   test('a zero PnL is flat and a missing summary is a dash, not a zero', async () => {
-    const flat = { ...strategy, runs: [run({ id: 'r2' }), run({ id: 'r3', name: 'Run 3' })] } as StrategyView;
-    const view = mount(<StrategyList {...props({ strategies: [flat], summaries: { r2: summary({ runId: 'r2', pnl: 0 }) } })} />);
+    const flat = { ...strategy, executorSessions: [executorSession({ id: 'r2' }), executorSession({ id: 'r3', name: 'Executor Session 3' })] } as StrategyView;
+    const view = mount(<StrategyList {...props({ strategies: [flat], summaries: { r2: summary({ executorSessionId: 'r2', pnl: 0 }) } })} />);
     await flush(() => { (view.query('[data-testid="strategy-row-s1"] button') as HTMLButtonElement).click(); });
-    const zero = view.query('[data-testid="run-row-r2"]')!;
+    const zero = view.query('[data-testid="session-row-r2"]')!;
     expect(zero.textContent).toContain('$0.00');
     expect(zero.querySelector('.dsh-invest-strategy-pnl')?.getAttribute('data-tone')).toBe('flat');
-    const missing = view.query('[data-testid="run-row-r3"]')!;
+    const missing = view.query('[data-testid="session-row-r3"]')!;
     expect(missing.querySelector('[data-col="last"]')?.textContent).toBe('—');
     expect(missing.textContent).not.toContain('$');
     view.unmount();
   });
 
-  test('search auto-expands the parent row whose run matched, and the toggle still collapses it', async () => {
+  test('search auto-expands the parent row whose executorSession matched, and the toggle still collapses it', async () => {
     const view = mount(<StrategyList {...props({ strategies: [strategy, empty] })} />);
     await search(view, 'r1');
     expect(view.queryAll('[data-testid^="strategy-row-"]')).toHaveLength(1);
-    expect(view.query('[data-testid="run-row-r1"]')).not.toBeNull();
+    expect(view.query('[data-testid="session-row-r1"]')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="strategy-row-s1"] button') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="run-row-r1"]')).toBeNull();
+    expect(view.query('[data-testid="session-row-r1"]')).toBeNull();
     view.unmount();
   });
 
@@ -141,7 +141,7 @@ describe('StrategyList', () => {
     await flush(() => { (view.query('[data-testid="strategy-open-s1"]') as HTMLButtonElement).click(); });
     expect(onOpenStrategy).toHaveBeenCalledWith('s1');
     // 行内动作必须传自己那条策略的 id:组件里没有「当前策略」这种东西。
-    await flush(() => { (view.query('[data-testid="strategy-run-s1"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="strategy-session-s1"]') as HTMLButtonElement).click(); });
     expect(onRunStrategy).toHaveBeenCalledWith('s1');
     expect(onRunStrategy).toHaveBeenCalledTimes(1);
     view.unmount();
@@ -196,14 +196,14 @@ describe('StrategyList', () => {
   });
 
   test('renders a plugin rule id verbatim', () => {
-    const plugin = { ...strategy, runs: [run({ riskRuleId: 'plugin:auto', slug: 'r1' })] } as StrategyView;
+    const plugin = { ...strategy, executorSessions: [executorSession({ riskRuleId: 'plugin:auto', slug: 'r1' })] } as StrategyView;
     const view = mount(<StrategyList {...props({ strategies: [plugin] })} />);
     expect(view.text()).toContain('plugin:auto');
     view.unmount();
   });
 
-  test('renders human-approval risk and searches run slugs', async () => {
-    const human = { ...strategy, runs: [run({ riskRuleId: 'human-approval', slug: 'r1' })] } as StrategyView;
+  test('renders human-approval risk and searches executorSession slugs', async () => {
+    const human = { ...strategy, executorSessions: [executorSession({ riskRuleId: 'human-approval', slug: 'r1' })] } as StrategyView;
     const view = mount(<StrategyList {...props({ strategies: [human] })} />);
     expect(view.text()).toContain('trading.risk.human');
     await search(view, 'r1');
@@ -211,7 +211,7 @@ describe('StrategyList', () => {
     view.unmount();
   });
 
-  test('search filters strategies by their own names, slugs and run names', async () => {
+  test('search filters strategies by their own names, slugs and executorSession names', async () => {
     const slugged = {
       ...empty,
       id: 'slugged',
@@ -226,8 +226,8 @@ describe('StrategyList', () => {
     await search(view, 'beta');
     expect(view.queryAll('[data-testid^="strategy-row-"]')).toHaveLength(1);
     expect(view.query('[data-testid="strategy-row-slugged"]')).not.toBeNull();
-    // Run 名(而不是别名)同样要能命中。
-    await search(view, 'run 1');
+    // Executor Session 名(而不是别名)同样要能命中。
+    await search(view, 'Executor Session 1');
     expect(view.query('[data-testid="strategy-row-s1"]')).not.toBeNull();
     view.unmount();
   });
@@ -340,14 +340,14 @@ describe('StrategyList', () => {
     }
   });
 
-  test('hiding a column also removes it from expanded run rows', async () => {
+  test('hiding a column also removes it from expanded executorSession rows', async () => {
     const view = mount(<StrategyList {...props({ summaries: { r1: summary() } })} />);
     await flush(() => { (view.query('[data-testid="strategy-row-s1"] .dsh-invest-strategy-expand') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-columns"]') as HTMLButtonElement).click(); });
     for (const id of ['sources', 'accounts', 'risk', 'last']) {
       await flush(() => { (view.query(`[data-testid="trading-column-${id}"]`) as HTMLInputElement).click(); });
     }
-    const row = view.query('[data-testid="run-row-r1"]')!;
+    const row = view.query('[data-testid="session-row-r1"]')!;
     expect(row.querySelectorAll('td[data-col]')).toHaveLength(1);
     expect(row.querySelector('td[data-col="actions"]')).not.toBeNull();
     view.unmount();

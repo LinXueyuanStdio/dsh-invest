@@ -138,7 +138,7 @@ test.describe('US-导航自定义（宽屏）', () => {
     // 卡片：图标、标题、说明、勾选框、拖拽手柄都在。
     await expect(rows.filter({ hasText: /图表|Chart/ })).toContainText(/K 线图|Candlestick charts/);
     await expect(rows.filter({ hasText: /自选|Watchlist/ })).toContainText(/自选分组|Watchlist groups/);
-    await expect(rows.filter({ hasText: /策略|Strategy/ })).toContainText(/策略、运行|Strategies, runs/);
+    await expect(rows.filter({ hasText: /策略|Strategy/ })).toContainText(/策略、运行|Strategies, sessions/);
     for (let index = 0; index < rowCount; index += 1) {
       await expect(rows.nth(index).locator('.dsh-invest-nav-editor-icon svg')).toHaveCount(1);
       await expect(rows.nth(index).locator('input[type="checkbox"]')).toHaveCount(1);

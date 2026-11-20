@@ -18,9 +18,9 @@ const t = (key: string): string => key;
 /** 一条待审批(limit 单,1 分钟后过期)。 */
 const approval: PendingApproval = {
   id: 'ap1',
-  runId: 'r1',
+  executorSessionId: 'r1',
   summary: 'BTC/USDT Buy 0.001',
-  order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.001, type: 'limit', limitPrice: 10000 },
+  order: { executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.001, type: 'limit', limitPrice: 10000 },
   createdAt: 1,
   status: 'pending',
   expiresAt: Date.now() + 60_000,
@@ -30,7 +30,7 @@ const approval: PendingApproval = {
 const state = {
   accounts: { revision: 0, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
   strategies: { revision: 0, items: [{ id: 'p1', name: 'Main', slug: 'main', createdAt: 1, updatedAt: 1, attachedSessionId: 's1' }] },
-  runs: [{ id: 'r1', slug: 'r1', strategyId: 'p1', name: 'Run 1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 1 }],
+  executorSessions: [{ id: 'r1', slug: 'r1', strategyId: 'p1', name: 'Executor Session 1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 1 }],
 } as unknown as TradingState;
 
 interface Recorder {

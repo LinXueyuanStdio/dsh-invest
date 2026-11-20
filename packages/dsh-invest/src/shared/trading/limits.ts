@@ -1,7 +1,7 @@
 /**
  * 硬上限的合并规则。
  *
- * 现在一个 Run 只有一份规则配置(`riskRuleConfig.limits`);`stricterLimits` 留给
+ * 现在一个 Executor Session 只有一份规则配置(`riskRuleConfig.limits`);`stricterLimits` 留给
  * 需要把多份策略/插件配置叠在一起的调用方。白名单取交集，空数组仍然表示「谁也不许」。
  *
  * @module dsh-invest/shared/trading/limits

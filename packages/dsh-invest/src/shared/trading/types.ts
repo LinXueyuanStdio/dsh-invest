@@ -9,16 +9,16 @@ export type ExecutionMode = 'paper' | 'testnet' | 'live';
 /** 风险判定。 */
 export type RiskDecision = 'allow' | 'deny' | 'ask';
 
-/** Run 状态。 */
-export type RunStatus = 'created' | 'running' | 'paused' | 'stopped' | 'interrupted';
+/** Executor Session 状态。 */
+export type ExecutorSessionStatus = 'created' | 'running' | 'paused' | 'stopped' | 'interrupted';
 
 /**
  * 一次运行的执行目标。
  *
- * 回测**没有账户**：它的账本是 Run 自己的模拟账本，起始资金是 `initialCash`。
+ * 回测**没有账户**：它的账本是 Executor Session 自己的模拟账本，起始资金是 `initialCash`。
  * 只有 paper/testnet/live 才落在一个真实的资金边界上。
  */
-/** 一条 paper Run 里某个市场的内部账户；随 Run 的 checkpoint 持久化。 */
+/** 一条 paper Executor Session 里某个市场的内部账户；随 Executor Session 的 checkpoint 持久化。 */
 export interface PaperAccountSpec {
   readonly accountId: string;
   readonly executorId: string;
@@ -28,10 +28,10 @@ export interface PaperAccountSpec {
   readonly label?: string;
 }
 
-export type RunExecution =
+export type ExecutorSessionExecution =
   | { readonly kind: 'backtest'; readonly initialCash: number; readonly engineId?: string }
   /*
-   * paper 账户不落 accounts.json：一个 Run 可以同时交易多个市场，所以这里是
+   * paper 账户不落 accounts.json：一个 Executor Session 可以同时交易多个市场，所以这里是
    * **列表**；每个元素是一本独立账。
    */
   | {
@@ -41,13 +41,13 @@ export type RunExecution =
   | { readonly kind: 'testnet' | 'live'; readonly accountId: string };
 
 /**
- * 新建 Run 时的执行目标。
+ * 新建 Executor Session 时的执行目标。
  *
- * paper 不再要求一个**全局**账户：每条 Run 自带起始资金与执行器，运行时就地生成
- * 该 Run 自己的隐藏账户（`paper:<runId>`）。testnet/live 仍然绑定既有账户。
+ * paper 不再要求一个**全局**账户：每条 Executor Session 自带起始资金与执行器，运行时就地生成
+ * 该 Executor Session 自己的隐藏账户（`paper:<executorSessionId>`）。testnet/live 仍然绑定既有账户。
  */
-export type CreateRunExecution =
-  | RunExecution
+export type CreateExecutorSessionExecution =
+  | ExecutorSessionExecution
   | {
     readonly kind: 'paper';
     readonly accounts: readonly {
@@ -58,8 +58,8 @@ export type CreateRunExecution =
     }[];
   };
 
-/** 既有账户 → 新建 Run 的执行目标。paper 账户按它自己的一条市场列表生成。 */
-export function executionForAccount(account: TradingAccount): CreateRunExecution {
+/** 既有账户 → 新建 Executor Session 的执行目标。paper 账户按它自己的一条市场列表生成。 */
+export function executionForAccount(account: TradingAccount): CreateExecutorSessionExecution {
   if (account.mode === 'paper') {
     return {
       kind: 'paper',
@@ -161,7 +161,7 @@ export interface CredentialField {
  * 交易账户：资金与权限的边界。
  *
  * 它属于外部世界（券商/交易所）那一侧的事实，所以**不携带数据源**、**不反向引用
- * 策略或 Run**。账户与策略之间没有边：一次 Run 才把两者绑在一起。
+ * 策略或 Executor Session**。账户与策略之间没有边：一次 Executor Session 才把两者绑在一起。
  */
 export interface TradingAccount {
   readonly id: string;
@@ -169,7 +169,7 @@ export interface TradingAccount {
   readonly executorId: string;
   readonly mode: ExecutionMode;
   readonly credentialRef?: CredentialRefs;
-  /** 新 Run 在策略没写 riskRuleId 时用的默认规则 id。 */
+  /** 新 Executor Session 在策略没写 riskRuleId 时用的默认规则 id。 */
   readonly defaultRiskRuleId: string;
   /** 衍生品账户的杠杆倍数；现货账户不用它。 */
   readonly leverage?: number;
@@ -219,14 +219,14 @@ export interface Strategy {
   readonly description?: string;
   /** 自由标签；缺省时详情页不画标签行。 */
   readonly tags?: readonly string[];
-  /** 这个策略消费哪些数据源；缺省时由它的 Run 推导。 */
+  /** 这个策略消费哪些数据源；缺省时由它的 Executor Session 推导。 */
   readonly sourceIds?: readonly string[];
   /**
    * 单选的风控规则 id（`full-access` / `human-approval` / 插件规则）。
-   * 缺省时回落到 Run / 账户的默认规则。
+   * 缺省时回落到 Executor Session / 账户的默认规则。
    */
   readonly riskRuleId?: string;
-  /** 这条规则的配置：硬上限与规则自己的字段。Run 创建时冻结。 */
+  /** 这条规则的配置：硬上限与规则自己的字段。Executor Session 创建时冻结。 */
   readonly riskRuleConfig?: RiskRuleConfig;
   /**
    * 按标的的执行杠杆；键是 instrumentId（`BTC/USDT`）。
@@ -234,56 +234,56 @@ export interface Strategy {
    * 账户上的 `leverage` 只是**建议值**：这条映射优先，它没写的标的才回落到账户。
    */
   readonly symbolLeverage?: Readonly<Record<string, SymbolLeverage>>;
-  /** 挂到哪个 agent 会话；这是工作区绑定，不是账户或 Run 的所有权。 */
+  /** 挂到哪个 agent 会话；这是工作区绑定，不是账户或 Executor Session 的所有权。 */
   readonly attachedSessionId?: string;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
 
-/** Run 的执行方式；回测是 `backtest`。 */
-export function executionModeOf(run: TradingRun): ExecutionMode | 'backtest' {
-  return run.execution.kind;
+/** Executor Session 的执行方式；回测是 `backtest`。 */
+export function executionModeOf(executorSession: ExecutorSession): ExecutionMode | 'backtest' {
+  return executorSession.execution.kind;
 }
 
 /**
- * 一批 Run 涉及哪些账户（回测不占账户）。
+ * 一批 Executor Session 涉及哪些账户（回测不占账户）。
  *
- * 这是「策略用过哪些账户」的唯一答案：账户不是策略的属性，从 Run 反查才是视图。
- * @param runs - 候选 Run。
- * @param strategyId - 只算这个策略的 Run；缺省算全部。
+ * 这是「策略用过哪些账户」的唯一答案：账户不是策略的属性，从 Executor Session 反查才是视图。
+ * @param executorSessions - 候选 Executor Session。
+ * @param strategyId - 只算这个策略的 Executor Session；缺省算全部。
  * @returns 去重并按字典序排列的账户 id。
  */
-export function accountIdsOfRuns(runs: readonly TradingRun[], strategyId?: string): string[] {
+export function accountIdsOfExecutorSessions(executorSessions: readonly ExecutorSession[], strategyId?: string): string[] {
   const ids = new Set<string>();
-  for (const run of runs) {
-    if (strategyId !== undefined && run.strategyId !== strategyId) continue;
-    for (const id of accountIdsOfRun(run)) ids.add(id);
+  for (const executorSession of executorSessions) {
+    if (strategyId !== undefined && executorSession.strategyId !== strategyId) continue;
+    for (const id of accountIdsOfExecutorSession(executorSession)) ids.add(id);
   }
   return [...ids].sort();
 }
 
-/** 一条 Run 的全部账户 id；paper 多市场时是列表，回测为空。 */
-export function accountIdsOfRun(run: TradingRun): readonly string[] {
-  if (run.execution.kind === 'backtest') return [];
-  if (run.execution.kind === 'paper') return run.execution.accounts.map((account) => account.accountId);
-  return [run.execution.accountId];
+/** 一条 Executor Session 的全部账户 id；paper 多市场时是列表，回测为空。 */
+export function accountIdsOfExecutorSession(executorSession: ExecutorSession): readonly string[] {
+  if (executorSession.execution.kind === 'backtest') return [];
+  if (executorSession.execution.kind === 'paper') return executorSession.execution.accounts.map((account) => account.accountId);
+  return [executorSession.execution.accountId];
 }
 
 /** 主账户 id（多市场 paper 取第一个）；回测没有账户。 */
-export function accountIdOfRun(run: TradingRun): string | undefined {
-  return accountIdsOfRun(run)[0];
+export function accountIdOfExecutorSession(executorSession: ExecutorSession): string | undefined {
+  return accountIdsOfExecutorSession(executorSession)[0];
 }
 
 /** 一次交易运行。 */
-export interface TradingRun {
+export interface ExecutorSession {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
   readonly strategyId: string;
-  readonly execution: RunExecution;
+  readonly execution: ExecutorSessionExecution;
   readonly sessionId: string;
-  readonly status: RunStatus;
-  /** 这条 Run 生效的风控规则；规则缺失时启动会被拒绝，除非用户显式降级。 */
+  readonly status: ExecutorSessionStatus;
+  /** 这条 Executor Session 生效的风控规则；规则缺失时启动会被拒绝，除非用户显式降级。 */
   readonly riskRuleId: string;
   readonly riskRuleConfigSnapshot?: RiskRuleConfig;
   /**
@@ -302,13 +302,13 @@ export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'unavailable';
 
 /** 规则请求审批时给宿主的最小描述；宿主只负责呈现与收口。 */
 export interface RiskApprovalRequest {
-  readonly kind: 'order' | 'run-start' | 'protective';
-  readonly runId: string;
-  /** 人读的 Run 名;审批卡片的明细用它,不把内部 id 当标题。 */
-  readonly runName?: string;
+  readonly kind: 'order' | 'session-start' | 'protective';
+  readonly executorSessionId: string;
+  /** 人读的 Executor Session 名;审批卡片的明细用它,不把内部 id 当标题。 */
+  readonly executorSessionName?: string;
   /** 执行目标的人读名字;没有账户(回测)时缺席。 */
   readonly accountLabel?: string;
-  /** 冻结在这条 Run 上的风控规则 id;审批卡片翻成人话。 */
+  /** 冻结在这条 Executor Session 上的风控规则 id;审批卡片翻成人话。 */
   readonly riskRuleId?: string;
   readonly instrumentId?: string;
   readonly side?: string;
@@ -330,13 +330,13 @@ export interface RiskApprovalRequest {
 }
 
 /**
- * 列表/详情页用的 Run 聚合指标。
+ * 列表/详情页用的 Executor Session 聚合指标。
  *
  * 全部是数字而不是可空字段：缺失的数据在 host 侧就是 0（没有推算），界面靠
  * “有没有这一行”区分“0”与“读不到”。
  */
-export interface RunSummary {
-  readonly runId: string;
+export interface ExecutorSessionSummary {
+  readonly executorSessionId: string;
   readonly pnl: number;
   readonly pnlPct: number;
   readonly orders: number;
@@ -354,7 +354,7 @@ export type OrderType = 'limit' | 'market';
 /** 订单意图的公共字段。 */
 export interface OrderIntentBase {
   readonly clientOrderId: string;
-  readonly runId: string;
+  readonly executorSessionId: string;
   readonly accountId: string;
   readonly instrumentId: string;
   readonly side: OrderSide;
@@ -540,9 +540,9 @@ export interface AccountSummary {
   /** 当日盈亏，按 UTC 日切。 */
   readonly dayPnl: number;
   /**
-   * 这次 Run 的初始资金(权益口径)。
+   * 这次 Executor Session 的初始资金(权益口径)。
    *
-   * live/testnet 用 Run 启动时账户里**真实**的权益,paper 用账户上配置的起始现金,
+   * live/testnet 用 Executor Session 启动时账户里**真实**的权益,paper 用账户上配置的起始现金,
    * 回测用 `execution.initialCash`。缺失(旧 host / 读不到)时界面画 `—`,
    * 不拿 10_000 之类的常量冒充。
    */
@@ -550,7 +550,7 @@ export interface AccountSummary {
 }
 
 /**
- * Run 的账户权益曲线上的一个采样点。
+ * Executor Session 的账户权益曲线上的一个采样点。
  *
  * 权益是**账户**的事实,不是成交派生:场外转入/转出、资金费率、手续费都会让它
  * 与「成交重放」对不上。所以点由 host 在读到账户快照时追加,不由客户端用成交算。

@@ -57,16 +57,16 @@ async function strategyOnSession(name = 'BTC 突破', sessionId = 's1'): Promise
   return (created.result as { value: { id: string } }).value.id;
 }
 
-/** 建一个已启动的 paper Run。 */
-async function runningRun(strategyId: string, sessionId = 's1', riskRuleId?: 'full-access' | 'human-approval'): Promise<string> {
-  const created = await broker.dispatch('run.create', {
-    strategyId, accountId: 'a1', name: 'run',
+/** 建一个已启动的 paper Executor Session。 */
+async function runningExecutorSession(strategyId: string, sessionId = 's1', riskRuleId?: 'full-access' | 'human-approval'): Promise<string> {
+  const created = await broker.dispatch('session.create', {
+    strategyId, accountId: 'a1', name: 'session',
     ...(riskRuleId === undefined ? {} : { riskRuleId }),
   }, { sessionId });
   if (!created.ok) throw new Error(created.message);
-  const runId = (created.result as { id: string }).id;
-  await broker.dispatch('run.start', { runId }, { sessionId });
-  return runId;
+  const executorSessionId = (created.result as { id: string }).id;
+  await broker.dispatch('session.start', { executorSessionId }, { sessionId });
+  return executorSessionId;
 }
 
 describe('策略：建 / 改 / 删 / 正文 / 挂载', () => {
@@ -142,13 +142,13 @@ describe('策略：建 / 改 / 删 / 正文 / 挂载', () => {
 });
 
 describe('账户：建 / 改 / 删 / 测', () => {
-  it('paper 账户不再单独创建；Run 创建时自带一个隐藏的纸面账户', async () => {
+  it('paper 账户不再单独创建；Executor Session 创建时自带一个隐藏的纸面账户', async () => {
     await expect(broker.dispatch('account.create', { label: 'Main', mode: 'paper', executorId: 'paper:binance:spot' }, {})).resolves.toMatchObject({
       ok: false, code: 'script-error',
     });
-    const strategyId = await strategyOnSession('paper run');
-    const created = await broker.dispatch('run.create', {
-      strategyId, name: 'paper run', slug: 'paper-run', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }],
+    const strategyId = await strategyOnSession('paper session');
+    const created = await broker.dispatch('session.create', {
+      strategyId, name: 'paper session', slug: 'paper-session', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }],
     }, { sessionId: 's1' });
     expect(created).toMatchObject({
       ok: true,
@@ -211,38 +211,38 @@ describe('账户：建 / 改 / 删 / 测', () => {
     await expect(broker.dispatch('account.positions', { accountId }, {})).resolves.toMatchObject({ ok: true, result: [] });
     await expect(broker.dispatch('account.summary', { accountId }, {})).resolves.toMatchObject({ ok: true });
     await expect(broker.dispatch('account.remove', { accountId }, {})).resolves.toMatchObject({ ok: true });
-    // 只剩 beforeEach 里那条 per-Run 的纸面账户，它不出现在账户列表里。
+    // 只剩 beforeEach 里那条 per-Executor Session 的纸面账户，它不出现在账户列表里。
     const left = await broker.dispatch('account.list', {}, {});
     expect((left as { result: { items: unknown[] } }).result.items).toHaveLength(0);
   });
 });
 
-describe('Run：总闸 / 文件 / journal / 汇总 / 未知单', () => {
+describe('Executor Session：总闸 / 文件 / journal / 汇总 / 未知单', () => {
   it('agent 能自己拉闸与复位，也能读 journal 与文件表', async () => {
     const id = await strategyOnSession();
-    const runId = await runningRun(id);
-    await expect(broker.dispatch('run.kill_switch', { runId, latched: true }, { sessionId: 's1' })).resolves.toMatchObject({
+    const executorSessionId = await runningExecutorSession(id);
+    await expect(broker.dispatch('session.kill_switch', { executorSessionId, latched: true }, { sessionId: 's1' })).resolves.toMatchObject({
       ok: true, result: { killSwitch: true },
     });
-    await expect(broker.dispatch('run.kill_switch', { runId, latched: false }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true });
-    await expect(broker.dispatch('run.journal', { runId, kind: 'transactions', limit: 5 }, {})).resolves.toMatchObject({ ok: true });
-    const files = await broker.dispatch('run.files', { runId }, {});
+    await expect(broker.dispatch('session.kill_switch', { executorSessionId, latched: false }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true });
+    await expect(broker.dispatch('session.journal', { executorSessionId, kind: 'transactions', limit: 5 }, {})).resolves.toMatchObject({ ok: true });
+    const files = await broker.dispatch('session.files', { executorSessionId }, {});
     expect(files).toMatchObject({ ok: true });
-    await expect(broker.dispatch('run.summaries', { runIds: [runId] }, {})).resolves.toMatchObject({ ok: true, result: { [runId]: { runId } } });
+    await expect(broker.dispatch('session.summaries', { runIds: [executorSessionId] }, {})).resolves.toMatchObject({ ok: true, result: { [executorSessionId]: { executorSessionId } } });
   });
 
   it('非操作会话拉不动闸', async () => {
     const id = await strategyOnSession();
-    const runId = await runningRun(id);
-    await expect(broker.dispatch('run.kill_switch', { runId, latched: true }, { sessionId: 'other' })).resolves.toMatchObject({
+    const executorSessionId = await runningExecutorSession(id);
+    await expect(broker.dispatch('session.kill_switch', { executorSessionId, latched: true }, { sessionId: 'other' })).resolves.toMatchObject({
       ok: true, result: { ok: false, code: 'not-operator' },
     });
   });
 
   it('未知单只能标记，不能凭空解出一张不存在的', async () => {
     const id = await strategyOnSession();
-    const runId = await runningRun(id);
-    await expect(broker.dispatch('run.unknown.resolve', { runId, clientOrderId: 'nope' }, { sessionId: 's1' })).resolves.toMatchObject({
+    const executorSessionId = await runningExecutorSession(id);
+    await expect(broker.dispatch('session.unknown.resolve', { executorSessionId, clientOrderId: 'nope' }, { sessionId: 's1' })).resolves.toMatchObject({
       ok: false, code: 'script-error',
     });
   });
@@ -266,14 +266,14 @@ describe('剩下的「只在 HTTP 里」的能力', () => {
 
   it('trigger.states 读得到已触发次数', async () => {
     const id = await strategyOnSession();
-    const runId = await runningRun(id);
+    const executorSessionId = await runningExecutorSession(id);
     const added = await broker.dispatch('trigger.add', {
-      id: 't1', runId, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0,
+      id: 't1', executorSessionId, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0,
     }, { sessionId: 's1' });
     expect(added).toMatchObject({ ok: true });
     await broker.dispatch('trigger.observe', { instrumentId: 'BTC/USDT', price: 99 }, {});
     await broker.dispatch('trigger.observe', { instrumentId: 'BTC/USDT', price: 101 }, {});
-    await expect(broker.dispatch('trigger.states', { runId }, {})).resolves.toMatchObject({
+    await expect(broker.dispatch('trigger.states', { executorSessionId }, {})).resolves.toMatchObject({
       ok: true, result: [{ id: 't1', fireCount: 1 }],
     });
   });
@@ -308,10 +308,10 @@ describe('剩下的「只在 HTTP 里」的能力', () => {
 describe('审批：唯一必须人做的事', () => {
   it('agent 能看见待审批队列，但决定不了它', async () => {
     const id = await strategyOnSession();
-    const runId = await runningRun(id, 's1', 'human-approval');
+    const executorSessionId = await runningExecutorSession(id, 's1', 'human-approval');
     const opened = runtime.approvals.open({
-      runId, summary: 'buy 0.01 BTC/USDT',
-      order: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 },
+      executorSessionId, summary: 'buy 0.01 BTC/USDT',
+      order: { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 },
     });
     await expect(broker.dispatch('approval.list', {}, {})).resolves.toMatchObject({ ok: true, result: [{ id: opened.id }] });
     // 决定权不在动作面上：连名字都没有。撤销是反方向，必须在。
@@ -323,10 +323,10 @@ describe('审批：唯一必须人做的事', () => {
 
   it('撤销是反方向：agent 撤得掉自己的待审批单', async () => {
     const id = await strategyOnSession();
-    const runId = await runningRun(id, 's1', 'human-approval');
+    const executorSessionId = await runningExecutorSession(id, 's1', 'human-approval');
     const opened = runtime.approvals.open({
-      runId, summary: 'buy 0.01 BTC/USDT',
-      order: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 },
+      executorSessionId, summary: 'buy 0.01 BTC/USDT',
+      order: { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 },
     });
     await expect(broker.dispatch('approval.cancel', { approvalId: opened.id }, { sessionId: 'other' })).resolves.toMatchObject({
       ok: true, result: { ok: false, code: 'not-operator' },
@@ -338,40 +338,40 @@ describe('审批：唯一必须人做的事', () => {
 
   it('human-approval 的订单不能靠参数自批，没有人的结论就 fail closed', async () => {
     const id = await strategyOnSession();
-    const runId = await runningRun(id, 's1', 'human-approval');
+    const executorSessionId = await runningExecutorSession(id, 's1', 'human-approval');
     // 就算硬塞 approval，动作也不认（参数里根本没有这个字段）。
     await expect(broker.dispatch('trade.place', {
-      runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000, approval: 'allowed-once',
+      executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000, approval: 'allowed-once',
     }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { ok: false, code: 'approval-unavailable' } });
   });
 
-  it('策略的 riskRuleId 会传给它建出来的 Run（配置写了，门就得接上）', async () => {
+  it('策略的 riskRuleId 会传给它建出来的 Executor Session（配置写了，门就得接上）', async () => {
     const created = await broker.dispatch('strategy.create', { name: 'careful', riskRuleId: 'human-approval', riskRuleConfig: TEST_RULE_CONFIG }, { sessionId: 's1' });
     if (!created.ok) throw new Error(created.message);
     const strategyId = (created.result as { value: { id: string } }).value.id;
-    const run = await broker.dispatch('run.create', { strategyId, accountId: 'a1', name: 'run-one' }, { sessionId: 's1' });
-    expect(run).toMatchObject({ ok: true, result: { riskRuleId: 'human-approval' } });
+    const executorSession = await broker.dispatch('session.create', { strategyId, accountId: 'a1', name: 'session-one' }, { sessionId: 's1' });
+    expect(executorSession).toMatchObject({ ok: true, result: { riskRuleId: 'human-approval' } });
   });
 
-  it('策略的 riskLimits 会收紧到 Run 上', async () => {
+  it('策略的 riskLimits 会收紧到 Executor Session 上', async () => {
     const created = await broker.dispatch('strategy.create', {
       name: 'tight', riskRuleConfig: { limits: { ...TEST_RULE_CONFIG.limits, maxOrderNotional: 10 } },
     }, { sessionId: 's1' });
     if (!created.ok) throw new Error(created.message);
     const strategyId = (created.result as { value: { id: string } }).value.id;
-    const run = await broker.dispatch('run.create', { strategyId, accountId: 'a1', name: 'run-one' }, { sessionId: 's1' });
-    const snapshot = (run as { result: { riskRuleConfigSnapshot: { limits: { maxOrderNotional: number } } } }).result.riskRuleConfigSnapshot.limits;
+    const executorSession = await broker.dispatch('session.create', { strategyId, accountId: 'a1', name: 'session-one' }, { sessionId: 's1' });
+    const snapshot = (executorSession as { result: { riskRuleConfigSnapshot: { limits: { maxOrderNotional: number } } } }).result.riskRuleConfigSnapshot.limits;
     expect(snapshot.maxOrderNotional).toBe(10);
   });
 
-  it('重启后 interrupted 的 Run 可以被新会话领养，并把操作者换成它', async () => {
+  it('重启后 interrupted 的 Executor Session 可以被新会话领养，并把操作者换成它', async () => {
     const strategy = await strategyOnSession();
-    const runId = await runningRun(strategy, 's1');
+    const executorSessionId = await runningExecutorSession(strategy, 's1');
     // 模拟宿主重启：同一个 root 上的新实例 recover 会把 running 标成 interrupted。
     const restarted = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     runtime = restarted;
-    const resumed = await broker.dispatch('run.resume', { runId }, { sessionId: 's2' });
+    const resumed = await broker.dispatch('session.resume', { executorSessionId }, { sessionId: 's2' });
     if (!resumed.ok) throw new Error(resumed.message);
     expect(resumed.result).toMatchObject({ status: 'running', sessionId: 's2' });
   });
@@ -385,14 +385,14 @@ describe('审批：唯一必须人做的事', () => {
     const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
     try {
       const id = await strategyOnSession();
-      const created = await localBroker.dispatch('run.create', {
-        strategyId: id, accountId: 'a1', name: 'run-one', riskRuleId: 'human-approval',
+      const created = await localBroker.dispatch('session.create', {
+        strategyId: id, accountId: 'a1', name: 'session-one', riskRuleId: 'human-approval',
       }, { sessionId: 's1' });
       if (!created.ok) throw new Error(created.message);
-      const runId = (created.result as { id: string }).id;
-      await localBroker.dispatch('run.start', { runId }, { sessionId: 's1' });
+      const executorSessionId = (created.result as { id: string }).id;
+      await localBroker.dispatch('session.start', { executorSessionId }, { sessionId: 's1' });
       await expect(localBroker.dispatch('trade.place', {
-        runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000,
+        executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000,
       }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { ok: true } });
       expect(asked).toBe(1);
     } finally {
@@ -402,7 +402,7 @@ describe('审批：唯一必须人做的事', () => {
 });
 
 describe('live 自主启动：运行级的人类确认', () => {
-  /** 一个不上网的 live 执行器：只要 modes 对，startRun 就不需要 reconcile。 */
+  /** 一个不上网的 live 执行器：只要 modes 对，startExecutorSession 就不需要 reconcile。 */
   function liveAccount(): string {
     runtime.executors.register({
       id: 'fake-live', modes: ['live'], orderTypes: ['limit'],
@@ -417,10 +417,10 @@ describe('live 自主启动：运行级的人类确认', () => {
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.accounts.create(parsed.value, 1);
     const id = await strategyOnSession();
-    const created = await broker.dispatch('run.create', { strategyId: id, accountId: 'a-live', name: 'live run', riskRuleId: 'full-access' }, { sessionId: 's1' });
+    const created = await broker.dispatch('session.create', { strategyId: id, accountId: 'a-live', name: 'live Executor Session', riskRuleId: 'full-access' }, { sessionId: 's1' });
     if (!created.ok) throw new Error(created.message);
-    const runId = (created.result as { id: string }).id;
-    await expect(broker.dispatch('run.start', { runId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: false, code: 'script-error' });
+    const executorSessionId = (created.result as { id: string }).id;
+    await expect(broker.dispatch('session.start', { executorSessionId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: false, code: 'script-error' });
   });
 
   it('人批准后才启动，且请求写明这是运行级确认', async () => {
@@ -429,9 +429,9 @@ describe('live 自主启动：运行级的人类确认', () => {
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.accounts.create(parsed.value, 1);
     const id = await strategyOnSession();
-    const created = await broker.dispatch('run.create', { strategyId: id, accountId: 'a-live', name: 'live run', riskRuleId: 'full-access' }, { sessionId: 's1' });
+    const created = await broker.dispatch('session.create', { strategyId: id, accountId: 'a-live', name: 'live Executor Session', riskRuleId: 'full-access' }, { sessionId: 's1' });
     if (!created.ok) throw new Error(created.message);
-    const runId = (created.result as { id: string }).id;
+    const executorSessionId = (created.result as { id: string }).id;
     const asked: unknown[] = [];
     const local = createActionRegistry();
     const off = registerTradingActions(local, () => runtime, {
@@ -439,8 +439,8 @@ describe('live 自主启动：运行级的人类确认', () => {
     });
     const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
     try {
-      await expect(localBroker.dispatch('run.start', { runId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { status: 'running' } });
-      expect(asked[0]).toMatchObject({ kind: 'run-start', execution: 'live' });
+      await expect(localBroker.dispatch('session.start', { executorSessionId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { status: 'running' } });
+      expect(asked[0]).toMatchObject({ kind: 'session-start', execution: 'live' });
     } finally {
       off();
     }
@@ -459,15 +459,15 @@ describe('resume 与 start 同罪同罚', () => {
       if (!parsed.ok) throw new Error(parsed.message);
       await runtime.accounts.create(parsed.value, 1);
       const id = await strategyOnSession();
-      const created = await broker.dispatch('run.create', { strategyId: id, accountId: 'a-live', name: 'live run', riskRuleId: 'full-access' }, { sessionId: 's1' });
+      const created = await broker.dispatch('session.create', { strategyId: id, accountId: 'a-live', name: 'live Executor Session', riskRuleId: 'full-access' }, { sessionId: 's1' });
       if (!created.ok) throw new Error(created.message);
       return (created.result as { id: string }).id;
     })();
   }
 
   it('live 自主的 resume 也要人确认，参数里没有 approval 可自填', async () => {
-    const runId = await liveRun();
-    await expect(broker.dispatch('run.resume', { runId, approval: 'allowed-once' }, { sessionId: 's1' })).resolves.toMatchObject({
+    const executorSessionId = await liveRun();
+    await expect(broker.dispatch('session.resume', { executorSessionId, approval: 'allowed-once' }, { sessionId: 's1' })).resolves.toMatchObject({
       ok: false, code: 'script-error',
     });
     const asked: unknown[] = [];
@@ -477,8 +477,8 @@ describe('resume 与 start 同罪同罚', () => {
     });
     const localBroker = createBroker({ hostActions: local, clientActions: () => [], indicatorEngines: () => [] });
     try {
-      await expect(localBroker.dispatch('run.resume', { runId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { status: 'running' } });
-      expect(asked[0]).toMatchObject({ kind: 'run-start' });
+      await expect(localBroker.dispatch('session.resume', { executorSessionId }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { status: 'running' } });
+      expect(asked[0]).toMatchObject({ kind: 'session-start' });
     } finally {
       off();
     }
@@ -486,9 +486,9 @@ describe('resume 与 start 同罪同罚', () => {
 });
 
 describe('slug 说不清楚时给可执行的错误', () => {
-  it('run.create 的名字生成不出 slug 时，要求显式传', async () => {
+  it('session.create 的名字生成不出 slug 时，要求显式传', async () => {
     const id = await strategyOnSession();
-    await expect(broker.dispatch('run.create', { strategyId: id, accountId: 'a1', name: '极短' }, { sessionId: 's1' })).resolves.toMatchObject({
+    await expect(broker.dispatch('session.create', { strategyId: id, accountId: 'a1', name: '极短' }, { sessionId: 's1' })).resolves.toMatchObject({
       ok: false, code: 'script-error',
     });
   });
@@ -504,25 +504,25 @@ describe('slug 说不清楚时给可执行的错误', () => {
 describe('保护单：挂 / 列 / 撤', () => {
   it('有持仓才能挂，撤单是幂等的', async () => {
     const id = await strategyOnSession();
-    const runId = await runningRun(id);
+    const executorSessionId = await runningExecutorSession(id);
     await broker.dispatch('trade.place', {
-      runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000,
+      executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000,
     }, { sessionId: 's1' });
     const added = await broker.dispatch('protective.add', {
-      runId, instrumentId: 'BTC/USDT', qty: 0.01, triggerPrice: 50000, direction: 'below',
+      executorSessionId, instrumentId: 'BTC/USDT', qty: 0.01, triggerPrice: 50000, direction: 'below',
     }, { sessionId: 's1' });
     expect(added).toMatchObject({ ok: true, result: { status: 'armed', side: 'sell' } });
     const orderId = (added as { result: { id: string } }).result.id;
-    await expect(broker.dispatch('protective.list', { runId }, {})).resolves.toMatchObject({ ok: true, result: [{ id: orderId }] });
+    await expect(broker.dispatch('protective.list', { executorSessionId }, {})).resolves.toMatchObject({ ok: true, result: [{ id: orderId }] });
     await expect(broker.dispatch('protective.cancel', { id: orderId }, {})).resolves.toMatchObject({ ok: true, result: true });
     await expect(broker.dispatch('protective.cancel', { id: orderId }, {})).resolves.toMatchObject({ ok: true, result: false });
   });
 
   it('没有持仓时挂单会被拒', async () => {
     const id = await strategyOnSession();
-    const runId = await runningRun(id);
+    const executorSessionId = await runningExecutorSession(id);
     await expect(broker.dispatch('protective.add', {
-      runId, instrumentId: 'BTC/USDT', qty: 0.01, triggerPrice: 50000, direction: 'below',
+      executorSessionId, instrumentId: 'BTC/USDT', qty: 0.01, triggerPrice: 50000, direction: 'below',
     }, { sessionId: 's1' })).resolves.toMatchObject({ ok: false, code: 'script-error' });
   });
 });
@@ -549,28 +549,28 @@ describe('组合视图 / 归因 / 审计', () => {
 
   it('审计流水可读', async () => {
     const id = await strategyOnSession();
-    await runningRun(id);
+    await runningExecutorSession(id);
     const audit = await broker.dispatch('audit.list', { limit: 10 }, {});
     expect(audit).toMatchObject({ ok: true });
-    expect((audit as { result: Array<{ type: string }> }).result.some((entry) => entry.type === 'run.started')).toBe(true);
+    expect((audit as { result: Array<{ type: string }> }).result.some((entry) => entry.type === 'session.started')).toBe(true);
   });
 });
 
 describe('挂载自动化', () => {
-  it('run.create 把策略挂到调用方会话，agent 不必先 attach', async () => {
+  it('session.create 把策略挂到调用方会话，agent 不必先 attach', async () => {
     const id = await strategyOnSession('auto', 's1');
     await runtime.detachStrategy(id);
-    const runId = await runningRun(id, 's1');
+    const executorSessionId = await runningExecutorSession(id, 's1');
     expect((await runtime.strategies.read()).items[0]?.attachedSessionId).toBe('s1');
     await expect(broker.dispatch('trade.place', {
-      runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000,
+      executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000,
     }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true, result: { ok: true } });
   });
 
   it('策略被一个已经结束的会话占着：给码，并让 agent 问人要不要接管', async () => {
     const id = await strategyOnSession('busy', 's1');
     alive = () => false;
-    const result = await broker.dispatch('run.create', { strategyId: id, accountId: 'a1', name: 'run-one' }, { sessionId: 's2' });
+    const result = await broker.dispatch('session.create', { strategyId: id, accountId: 'a1', name: 'session-one' }, { sessionId: 's2' });
     expect(result).toMatchObject({ ok: false, code: 'strategy-in-use' });
     const message = (result as { message: string }).message;
     // 事实：谁占着、它还活不活。
@@ -579,7 +579,7 @@ describe('挂载自动化', () => {
     // 指引：先问人，同意后接管（detach → attach → resume），不要新建策略绕开。
     expect(message).toContain('ask_user_question');
     expect(message).toContain('strategy.detach');
-    expect(message).toContain('run.resume');
+    expect(message).toContain('session.resume');
     expect(message).toContain('不要新建');
   });
 
@@ -591,7 +591,7 @@ describe('挂载自动化', () => {
     const message = (result as { message: string }).message;
     expect(message).toContain('还开着');
     expect(message).toContain('不要自己抢');
-    expect(message).not.toContain('run.resume');
+    expect(message).not.toContain('session.resume');
   });
 
   it('拿不到会话服务时如实说「无法确认」，不猜死活', async () => {
@@ -602,30 +602,30 @@ describe('挂载自动化', () => {
     expect((result as { message: string }).message).toContain('无法确认');
   });
 
-  it('操作者会话已经结束的 paused Run：新会话 resume 能领养它', async () => {
+  it('操作者会话已经结束的 paused Executor Session：新会话 resume 能领养它', async () => {
     const id = await strategyOnSession('adopt', 's1');
-    const runId = await runningRun(id, 's1');
-    await broker.dispatch('run.pause', { runId }, { sessionId: 's1' });
+    const executorSessionId = await runningExecutorSession(id, 's1');
+    await broker.dispatch('session.pause', { executorSessionId }, { sessionId: 's1' });
     alive = () => false;
-    await expect(broker.dispatch('run.resume', { runId }, { sessionId: 's2' })).resolves.toMatchObject({
+    await expect(broker.dispatch('session.resume', { executorSessionId }, { sessionId: 's2' })).resolves.toMatchObject({
       ok: true, result: { status: 'running', sessionId: 's2' },
     });
   });
 
   it('操作者会话还开着时别想抢：not-operator，并告诉 agent 先问人', async () => {
-    const id = await strategyOnSession('busy-run', 's1');
-    const runId = await runningRun(id, 's1');
+    const id = await strategyOnSession('busy-session', 's1');
+    const executorSessionId = await runningExecutorSession(id, 's1');
     alive = () => true;
-    const result = await broker.dispatch('run.resume', { runId }, { sessionId: 's2' });
+    const result = await broker.dispatch('session.resume', { executorSessionId }, { sessionId: 's2' });
     expect(result).toMatchObject({ ok: true, result: { ok: false, code: 'not-operator' } });
     expect((result as { result: { message: string } }).result.message).toContain('ask_user_question');
   });
 
-  it('回测 Run 不挂载（回测不发单）', async () => {
+  it('回测 Executor Session 不挂载（回测不发单）', async () => {
     const id = await broker.dispatch('strategy.create', { name: 'backtest', attach: false }, { sessionId: 's1' });
     if (!id.ok) throw new Error(id.message);
     const strategyId = (id.result as { value: { id: string } }).value.id;
-    await expect(broker.dispatch('run.create', { strategyId, name: 'backtest', initialCash: 1000 }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true });
+    await expect(broker.dispatch('session.create', { strategyId, name: 'backtest', initialCash: 1000 }, { sessionId: 's1' })).resolves.toMatchObject({ ok: true });
     expect((await runtime.strategies.read()).items[0]?.attachedSessionId).toBeUndefined();
   });
 });

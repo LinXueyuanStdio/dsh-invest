@@ -268,7 +268,7 @@ function doctorLines(input: DoctorInput): string[] {
   lines.push(
     row(
       'session',
-      sessionId ?? '（没有 DSH_SESSION_ID：Run 没有属主，live 审批无法到位）',
+      sessionId ?? '（没有 DSH_SESSION_ID：Executor Session 没有属主，live 审批无法到位）',
     ),
   );
   lines.push(row('token', tokenSource(connection)));

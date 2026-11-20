@@ -6,7 +6,7 @@
  * 任意含 `apiKey` / `apiSecret` 的本地 JSON（旧的工作区凭据文件也可以）跑：
  *
  *   DSH_E2E_BINANCE_KEY_FILE=$PWD/keys.json \
- *   DSH_E2E_PATH=e2e/trading/17-exchange-key.spec.ts pnpm e2e:run
+ *   DSH_E2E_PATH=e2e/trading/17-exchange-key.spec.ts pnpm e2e:executorSession
  *
  * 行为轨迹：设置 → 交易所 → 填 Key/Secret → 探针并连接 → 看到四项能力、账户卡、
  * 数据源卡；数据源页出现只读卡；交易账户页出现「由交易所 Key 管理」；移除连接后
@@ -180,12 +180,12 @@ test.describe('US-15 交易所 Key 派生卡片', () => {
       if (await alert.count() === 0) { outcome = 'pending'; return outcome; }
       const text = await alert.first().textContent() ?? '';
       outcome = /持仓|positions/i.test(text) ? 'position-open'
-        : /运行|running/i.test(text) ? 'run-active'
+        : /运行|running/i.test(text) ? 'session-active'
           : 'failed';
       return outcome;
     }, { timeout: 120_000 }).not.toBe('pending');
-    if (outcome === 'position-open' || outcome === 'run-active') {
-      // 有仓位/运行中的 Run 时宿主拒绝移除;这是正确行为,不是测试失败。
+    if (outcome === 'position-open' || outcome === 'session-active') {
+      // 有仓位/运行中的 Executor Session 时宿主拒绝移除;这是正确行为,不是测试失败。
       await expect(page.locator('.dsh-invest-trade-error').first())
         .toContainText(/持仓|positions|运行|running/i);
       await page.screenshot({ path: testInfo.outputPath('us15-remove-refused.png'), fullPage: true });

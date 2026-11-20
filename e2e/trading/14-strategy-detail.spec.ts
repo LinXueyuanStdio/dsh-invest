@@ -1,7 +1,7 @@
 /**
  * 用户故事 12:策略详情(P2)的版式、工具条与窄屏降级。
  *
- * 轨迹:进交易 → 管理工作区建 Strategy/Run（paper 执行器 + 起始资金）→ 返回策略
+ * 轨迹:进交易 → 管理工作区建 Strategy/Executor Session（paper 执行器 + 起始资金）→ 返回策略
  * 列表 → 点策略名 → 截图 → 核对规格:第一行是 Runs 表、下面 GitHub 式两栏
  * (窄面板退回单栏)、右栏 About 里有 Configuration 与 Hard limits、文件表列是
  * Name/Size/Updated。
@@ -12,7 +12,7 @@
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
-  attachStrategy, createStrategy, createRun, openTrading, unique,
+  attachStrategy, createStrategy, createExecutorSession, openTrading, unique,
 } from './helpers.ts';
 
 /** 把插件根节点固定成指定宽度;容器查询读的是它,不是视口。 */
@@ -39,7 +39,7 @@ interface Layout {
   readonly aboutTop: number;
   readonly actionLeft: number;
   readonly actionRight: number;
-  readonly visibleRunColumns: readonly (string | null)[];
+  readonly visibleExecutorSessionColumns: readonly (string | null)[];
   readonly labelDisplay: string;
 }
 
@@ -54,10 +54,10 @@ async function layoutOf(page: Page): Promise<Layout> {
     const inbox = rect('.dsh-invest-workspace-inbox');
     const files = rect('.dsh-invest-strategy-files');
     const about = rect('.dsh-invest-strategy-about');
-    const tools = rect('.dsh-invest-strategy-runs-card .dsh-invest-strategy-list-tools');
-    const head = rect('.dsh-invest-strategy-runs-card .dsh-invest-strategy-list-head');
-    const action = rect('[data-testid="trading-run-strategy"]');
-    const labels = document.querySelector('.dsh-invest-strategy-runs-card .dsh-invest-strategy-label');
+    const tools = rect('.dsh-invest-strategy-sessions-card .dsh-invest-strategy-list-tools');
+    const head = rect('.dsh-invest-strategy-sessions-card .dsh-invest-strategy-list-head');
+    const action = rect('[data-testid="trading-session-strategy"]');
+    const labels = document.querySelector('.dsh-invest-strategy-sessions-card .dsh-invest-strategy-label');
     const visible = [...document.querySelectorAll('.dsh-invest-strategy-detail .dsh-invest-strategy-table thead th')]
       .filter((cell) => getComputedStyle(cell).display !== 'none')
       .map((cell) => cell.getAttribute('data-col'));
@@ -73,7 +73,7 @@ async function layoutOf(page: Page): Promise<Layout> {
       aboutTop: about?.top ?? 0,
       actionLeft: (action?.left ?? 0) - rootRect.left,
       actionRight: (action?.right ?? 0) - rootRect.left,
-      visibleRunColumns: visible,
+      visibleExecutorSessionColumns: visible,
       labelDisplay: labels === null ? 'none' : getComputedStyle(labels).display,
     };
   });
@@ -103,7 +103,7 @@ test.describe('US-12 策略详情', () => {
     const name = unique('Detail Strategy');
     const strategy = await createStrategy(page, unique('e2e-detail'), name);
     await attachStrategy(page, strategy);
-    await createRun(page, 'Detail Run', 'human-approval', { executorId: 'paper:binance:spot', cash: '10000' });
+    await createExecutorSession(page, 'Detail Executor Session', 'human-approval', { executorId: 'paper:binance:spot', cash: '10000' });
     await page.locator('.dsh-invest-workspace-legacy-bar button').click();
 
     const list = page.locator('.dsh-invest-strategy-list');
@@ -119,7 +119,7 @@ test.describe('US-12 策略详情', () => {
     // 窄面板里 GitHub 两栏退回单栏:About 落到文件区下方,而不是被挤成 260px 窄条。
     expect(layout.aboutTop).toBeGreaterThanOrEqual(layout.filesBottom - 1);
     // 默认面板 >560,结果列仍在;时间列已在 720 档退场。
-    expect(layout.visibleRunColumns).toEqual(['name', 'status', 'type', 'accounts', 'risk', 'pnl', 'orders', 'trades']);
+    expect(layout.visibleExecutorSessionColumns).toEqual(['name', 'status', 'type', 'accounts', 'risk', 'pnl', 'orders', 'trades']);
     // 工具条文字在 720 档退成图标,但每个按钮仍有 aria-label。
     expect(layout.labelDisplay).toBe('none');
     await page.screenshot({ path: testInfo.outputPath('us12-strategy-detail.png'), fullPage: true });
@@ -127,7 +127,7 @@ test.describe('US-12 策略详情', () => {
     // 第一行必须是 Runs 表,不是策略卡片。
     const firstSection = detail.locator(':scope > section').first();
     await expect(firstSection).toContainText(/Runs/);
-    await expect(firstSection).toContainText('Detail Run');
+    await expect(firstSection).toContainText('Detail Executor Session');
 
     // 文件表头:Name / Size / Updated(中文界面走字典)。
     const fileTable = detail.locator('.dsh-invest-strategy-file-table');
@@ -141,21 +141,21 @@ test.describe('US-12 策略详情', () => {
     await expect(about).toContainText(/配置|Configuration/);
     await expect(about).toContainText(/硬性上限|Hard limits/);
 
-    // ── 工具条:搜索框说的是「搜索 Run」,不是列表页的搜索策略文案 ────────
-    const search = page.getByTestId('detail-run-search');
-    await expect(search).toHaveAttribute('placeholder', /搜索 Run|Search runs/);
+    // ── 工具条:搜索框说的是「搜索 Executor Session」,不是列表页的搜索策略文案 ────────
+    const search = page.getByTestId('detail-session-search');
+    await expect(search).toHaveAttribute('placeholder', /搜索 Executor Session|Search sessions/);
 
     // 排序是有状态的开关。
-    const sort = page.getByTestId('detail-run-sort');
+    const sort = page.getByTestId('detail-session-sort');
     await sort.click();
     await expect(sort).toHaveAttribute('aria-pressed', 'true');
     await sort.click();
     await expect(sort).toHaveAttribute('aria-pressed', 'false');
 
-    // 日期范围可切,当前 Run 仍在。
-    await page.getByTestId('detail-run-range').selectOption('7d');
-    await expect(detail.locator('[data-testid^="detail-run-row-"]')).toHaveCount(1);
-    await page.getByTestId('detail-run-range').selectOption('all');
+    // 日期范围可切,当前 Executor Session 仍在。
+    await page.getByTestId('detail-session-range').selectOption('7d');
+    await expect(detail.locator('[data-testid^="detail-session-row-"]')).toHaveCount(1);
+    await page.getByTestId('detail-session-range').selectOption('all');
 
     // 列设置:取消账户列后表头消失,勾回恢复。
     await page.getByTestId('detail-columns').click();
@@ -165,32 +165,32 @@ test.describe('US-12 策略详情', () => {
     await expect(detail.locator('thead [data-col="accounts"]')).toBeVisible();
     await page.getByTestId('detail-columns').click();
 
-    // 导出真实触发 runs.csv 下载,而不是只改 state。
+    // 导出真实触发 executorSessions.csv 下载,而不是只改 state。
     const downloadPromise = page.waitForEvent('download');
     await page.getByTestId('detail-export').click();
-    expect((await downloadPromise).suggestedFilename()).toBe('runs.csv');
+    expect((await downloadPromise).suggestedFilename()).toBe('executorSessions.csv');
 
     // 刷新重读后行仍在;更多菜单可开可关。
     await page.getByTestId('detail-refresh').click();
-    await expect(detail.locator('[data-testid^="detail-run-row-"]')).toHaveCount(1);
+    await expect(detail.locator('[data-testid^="detail-session-row-"]')).toHaveCount(1);
     await page.getByTestId('detail-more').click();
     await expect(page.getByTestId('detail-manage-workspace')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('detail-manage-workspace')).toBeHidden();
 
-    // 过滤到 Stopped:当前 Run 是 Created,行消失并给出可断言的空态。
-    await page.getByTestId('detail-run-filter').selectOption('stopped');
-    await expect(detail.locator('[data-testid^="detail-run-row-"]')).toHaveCount(0);
-    await expect(detail).toContainText(/没有匹配的 Run|No runs match/);
-    await page.getByTestId('detail-run-filter').selectOption('all');
-    await expect(detail.locator('[data-testid^="detail-run-row-"]')).toHaveCount(1);
+    // 过滤到 Stopped:当前 Executor Session 是 Created,行消失并给出可断言的空态。
+    await page.getByTestId('detail-session-filter').selectOption('stopped');
+    await expect(detail.locator('[data-testid^="detail-session-row-"]')).toHaveCount(0);
+    await expect(detail).toContainText(/没有匹配的 Executor Session|No executorSessions match/);
+    await page.getByTestId('detail-session-filter').selectOption('all');
+    await expect(detail.locator('[data-testid^="detail-session-row-"]')).toHaveCount(1);
 
     // ── 窄屏:390 是验收下限,480/360 是下限两侧的样本 ───────────────────────
     for (const width of [480, 390, 360] as const) {
       await resizePanel(page, width);
       const narrow = await expectFits(page, width);
       expect(narrow.aboutTop).toBeGreaterThanOrEqual(narrow.filesBottom - 1);
-      expect(narrow.visibleRunColumns).toEqual(['name', 'status', 'accounts']);
+      expect(narrow.visibleExecutorSessionColumns).toEqual(['name', 'status', 'accounts']);
       await page.locator('.dsh-invest-trade-root').screenshot({ path: testInfo.outputPath(`us12-strategy-detail-${width}.png`) });
     }
 
@@ -224,11 +224,11 @@ test.describe('US-12 策略详情', () => {
     await page.screenshot({ path: testInfo.outputPath('us12-strategy-detail-scroll.png') });
     await scroller.evaluate((element) => { element.scrollTop = 0; });
 
-    // 恢复默认宽度/视口后,进 Run 页,面包屑变成三段。
+    // 恢复默认宽度/视口后,进 Executor Session 页,面包屑变成三段。
     await page.setViewportSize({ width: 1440, height: 900 });
     await resizePanel(page, 647);
-    await detail.locator('[data-testid^="detail-run-row-"]').first().click();
-    await expect(page.locator('.dsh-invest-run-page')).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('.dsh-invest-workspace-breadcrumb')).toContainText('Detail Run');
+    await detail.locator('[data-testid^="detail-session-row-"]').first().click();
+    await expect(page.locator('.dsh-invest-session-page')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.dsh-invest-workspace-breadcrumb')).toContainText('Detail Executor Session');
   });
 });

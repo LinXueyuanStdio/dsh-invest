@@ -177,7 +177,7 @@ export interface Shell {
   readonly charts: ChartsClient;
   /** 数据源设置与更新检查的 HTTP 客户端。 */
   readonly settings: SettingsApi;
-  /** 交易账户/组合/Run/订单的 HTTP 客户端。 */
+  /** 交易账户/组合/Executor Session/订单的 HTTP 客户端。 */
   readonly trading: TradingApi;
   /** provider 配置（字段 + 后端）的 HTTP 客户端。 */
   readonly providerConfigs: ProviderConfigApi;

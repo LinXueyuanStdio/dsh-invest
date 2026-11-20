@@ -17,7 +17,7 @@ export type ProtectiveStatus = 'armed' | 'triggered' | 'cancelled' | 'failed';
 /** 一条已挂的保护单。 */
 export interface ProtectiveOrder {
   readonly id: string;
-  readonly runId: string;
+  readonly executorSessionId: string;
   readonly accountId: string;
   readonly instrumentId: string;
   /** 触发时发哪边的单：多头的止损是 sell，空头的止损是 buy。 */
@@ -45,7 +45,7 @@ export interface ProtectiveOrder {
 
 /** 挂保护单的入参。 */
 export interface ProtectiveOrderInput {
-  readonly runId: string;
+  readonly executorSessionId: string;
   readonly instrumentId: string;
   /** 触发时发哪边的单：多头的止损是 sell，空头的止损是 buy。 */
   readonly side: 'buy' | 'sell';

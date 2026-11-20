@@ -23,7 +23,8 @@ import type {
   TradingExecutor,
 } from 'dsh-invest';
 import { binanceSymbol } from './binance-rest.ts';
-import { paperInstrumentIdOf, paperMatchBar, paperPriceOf, paperSizeOrder, paperVenueOf } from './binance-paper-shared.ts';
+import { canonicalSymbolOf, LINEAR_MARKET } from '../shared/market.ts';
+import { paperMatchBar, paperPriceOf, paperSizeOrder, paperVenueOf } from './binance-paper-shared.ts';
 import { executionError, paperExecutionError } from './execution-error.ts';
 
 /** 一个永续持仓；`qty` 带符号（负=空）。 */
@@ -33,8 +34,8 @@ interface PerpPositionState {
   leverage: number;
 }
 
-/** 一条 Run 的永续模拟账。 */
-interface PerpRunBook {
+/** 一条 Executor Session 的永续模拟账。 */
+interface PerpExecutorSessionBook {
   cash: number;
   realizedPnl: number;
   fees: number;
@@ -85,7 +86,7 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function parseState(raw: unknown): { book: PerpRunBook; marks: Map<string, number> } {
+function parseState(raw: unknown): { book: PerpExecutorSessionBook; marks: Map<string, number> } {
   const fail = (): never => { throw executionError('venue-error', 'binance-paper-state-corrupt'); };
   if (typeof raw !== 'object' || raw === null) return fail();
   const value = raw as Record<string, unknown>;
@@ -144,9 +145,9 @@ function parseState(raw: unknown): { book: PerpRunBook; marks: Map<string, numbe
 export interface BinanceUsdmPaperExecutor extends TradingExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
   snapshot(account: TradingAccount): Promise<UsdmSnapshot>;
-  snapshotRun(account: TradingAccount, runId: string): Promise<UsdmSnapshot>;
-  readState(runId: string): unknown;
-  restoreState(runId: string, state: unknown): void;
+  snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<UsdmSnapshot>;
+  readState(executorSessionId: string): unknown;
+  restoreState(executorSessionId: string, state: unknown): void;
 }
 
 /** 一次账户快照。 */
@@ -172,7 +173,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     makerBps: options.fees?.makerBps ?? DEFAULT_FEES.makerBps,
     takerBps: options.fees?.takerBps ?? DEFAULT_FEES.takerBps,
   };
-  const books = new Map<string, PerpRunBook>();
+  const books = new Map<string, PerpExecutorSessionBook>();
   const marks = new Map<string, { readonly at: number; readonly price: number }>();
 
   async function markOf(symbol: string, fallback: number): Promise<number> {
@@ -181,7 +182,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     if (cached !== undefined && at - cached.at < MARK_TTL_MS) return cached.price;
     if (data === undefined) return cached?.price ?? fallback;
     try {
-      const bar = await data.bar(options.venue, 'usdm', paperInstrumentIdOf(symbol));
+      const bar = await data.bar(options.venue, 'usdm', symbol);
       if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
       marks.set(symbol, { at, price: bar.close });
       return bar.close;
@@ -190,13 +191,13 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     }
   }
 
-  function bookOf(account: TradingAccount, runId: string): PerpRunBook {
-    const existing = books.get(runId);
+  function bookOf(account: TradingAccount, executorSessionId: string): PerpExecutorSessionBook {
+    const existing = books.get(executorSessionId);
     if (existing !== undefined) return existing;
     const startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
       ? account.balance
       : 10_000;
-    const created: PerpRunBook = {
+    const created: PerpExecutorSessionBook = {
       cash: startingEquity,
       realizedPnl: 0,
       fees: 0,
@@ -208,7 +209,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       startingEquity,
       openedAt: now(),
     };
-    books.set(runId, created);
+    books.set(executorSessionId, created);
     return created;
   }
 
@@ -218,7 +219,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
    * 必须在下单改变持仓**之前**调用：结算用的是当时那个数量。读不到本地资金费
    * 时不推进游标，下次仍会补。
    */
-  async function settleFunding(book: PerpRunBook, at: number): Promise<void> {
+  async function settleFunding(book: PerpExecutorSessionBook, at: number): Promise<void> {
     if (data === undefined) return;
     for (const [symbol, position] of Object.entries(book.positions)) {
       if (position.qty === 0) continue;
@@ -236,7 +237,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       }
       let records: readonly PaperFundingRecord[] | undefined;
       try {
-        records = await data.funding(options.venue, 'usdm', paperInstrumentIdOf(symbol), cursor, at);
+        records = await data.funding(options.venue, 'usdm', symbol, cursor, at);
       } catch {
         continue;
       }
@@ -266,7 +267,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     return Number.isFinite(bps) && bps > 0 ? notional * (bps / 10_000) : 0;
   }
 
-  function applyFill(book: PerpRunBook, intent: OrderIntent, price: number, at: number, fallbackLeverage?: number): OrderFill {
+  function applyFill(book: PerpExecutorSessionBook, intent: OrderIntent, price: number, at: number, fallbackLeverage?: number): OrderFill {
     const notional = intent.qty * price;
     const fee = feeOf(notional);
     const symbol = binanceSymbol(intent.instrumentId);
@@ -335,8 +336,8 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     };
   }
 
-  async function snapshotOf(account: TradingAccount, runId: string): Promise<UsdmSnapshot> {
-    const book = bookOf(account, runId);
+  async function snapshotOf(account: TradingAccount, executorSessionId: string): Promise<UsdmSnapshot> {
+    const book = bookOf(account, executorSessionId);
     await settleFunding(book, now());
     let unrealized = 0;
     let positionsValue = 0;
@@ -349,7 +350,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       unrealized += pnl;
       positionsValue += notional;
       positions.push({
-        instrumentId: paperInstrumentIdOf(symbol),
+        instrumentId: canonicalSymbolOf(LINEAR_MARKET, symbol) ?? symbol,
         qty: position.qty,
         avgPrice: position.avgPrice,
         markPrice: mark,
@@ -381,7 +382,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       if (prefix !== undefined && prefix !== options.venue) {
         throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${options.venue}`);
       }
-      const book = bookOf(account, intent.runId);
+      const book = bookOf(account, intent.executorSessionId);
       const at = now();
       let price: number;
       let adjusted: OrderIntent = intent;
@@ -430,17 +431,17 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0, funding: 0 };
     },
 
-    async snapshotRun(account, runId) {
-      return await snapshotOf(account, runId);
+    async snapshotExecutorSession(account, executorSessionId) {
+      return await snapshotOf(account, executorSessionId);
     },
 
-    readState(runId) {
-      const book = books.get(runId);
+    readState(executorSessionId) {
+      const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
       const positions: PerpStateBlob['positions'] = Object.entries(book.positions).map(([symbol, position]) => {
         const markPrice = marks.get(symbol)?.price ?? position.avgPrice;
         return {
-          instrumentId: paperInstrumentIdOf(symbol),
+          instrumentId: canonicalSymbolOf(LINEAR_MARKET, symbol) ?? symbol,
           qty: position.qty,
           avgPrice: position.avgPrice,
           leverage: position.leverage,
@@ -468,9 +469,9 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
       return state;
     },
 
-    restoreState(runId, state) {
+    restoreState(executorSessionId, state) {
       const parsed = parseState(state);
-      books.set(runId, parsed.book);
+      books.set(executorSessionId, parsed.book);
       for (const [symbol, price] of parsed.marks) marks.set(symbol, { at: now(), price });
     },
 

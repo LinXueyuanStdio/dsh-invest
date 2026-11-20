@@ -1,22 +1,22 @@
 /**
- * Run 聚合指标：把列表/详情页要的三处读取（`result.json`、`transactions`、Run 时间）
+ * Executor Session 聚合指标：把列表/详情页要的三处读取（`result.json`、`transactions`、Executor Session 时间）
  * 压成一次。
  *
  * 数字只来自已落盘的记录：`result.json` 有 metrics 就用它，没有就是 0，不做任何推算
- * （PnL 不能从 paper 余额反推 —— 那会把未记账的成交当成收益）。缺整个 Run 的 key 由
+ * （PnL 不能从 paper 余额反推 —— 那会把未记账的成交当成收益）。缺整个 Executor Session 的 key 由
  * 调用方负责，界面据此显示 `—`；这里只保证“有这一行时，每个数字都有来源”。
  *
- * 单格 Run 的落盘文件损坏/不可读只丢这一格（与未知 id 同语义）；`summarizeRun` 和
- * 分类逻辑本身的程序错误必须照抛，否则聚合会把 bug 伪装成“这个 Run 没数据”。
+ * 单格 Executor Session 的落盘文件损坏/不可读只丢这一格（与未知 id 同语义）；`summarizeExecutorSession` 和
+ * 分类逻辑本身的程序错误必须照抛，否则聚合会把 bug 伪装成“这个 Executor Session 没数据”。
  *
- * @module dsh-invest/host/trading/run-summaries
+ * @module dsh-invest/host/trading/session-summaries
  */
 
-import type { RunSummary, TradingRun } from '../../shared/trading/index.ts';
+import type { ExecutorSessionSummary, ExecutorSession } from '../../shared/trading/index.ts';
 
-/** 聚合一格 Run 所需的原始输入。 */
-export interface RunSummaryInput {
-  readonly run: TradingRun;
+/** 聚合一格 Executor Session 所需的原始输入。 */
+export interface ExecutorSessionSummaryInput {
+  readonly executorSession: ExecutorSession;
   /** `result.json` 原文；文件不存在时 undefined。 */
   readonly result: unknown;
   /** `transaction.csv` 折回的记录（按顺序）。 */
@@ -24,9 +24,9 @@ export interface RunSummaryInput {
   readonly now: number;
 }
 
-/** 读一格 Run 的 IO 端口；runtime 注入 journal，测试可以直接给函数。 */
-export interface RunSummarySource {
-  readonly run: TradingRun;
+/** 读一格 Executor Session 的 IO 端口；runtime 注入 journal，测试可以直接给函数。 */
+export interface ExecutorSessionSummarySource {
+  readonly executorSession: ExecutorSession;
   readonly now: number;
   readResult(): Promise<unknown>;
   readTransactions(): Promise<readonly Record<string, unknown>[]>;
@@ -54,25 +54,25 @@ function codeOf(error: unknown): string | undefined {
 }
 
 /**
- * 单个 Run 的读取失败是否可以只丢这一格。
+ * 单个 Executor Session 的读取失败是否可以只丢这一格。
  *
  * 只认三种证据：`result.json` 的 `JSON.parse`（SyntaxError）、journal 自己判定的中间
  * 坏行、以及带 `code` 的文件系统错误。其余（TypeError 之类）是程序错误，必须抛。
  * @param error - 捕获到的错误。
  * @returns 是单格数据问题返回 true。
  */
-export function isPerRunReadFailure(error: unknown): boolean {
+export function isPerExecutorSessionReadFailure(error: unknown): boolean {
   if (error instanceof SyntaxError) return true;
   if (error instanceof Error && error.message.startsWith('journal corrupt')) return true;
   return codeOf(error) !== undefined;
 }
 
 /**
- * 聚合一格 Run 的指标。
- * @param input - Run、result.json、transactions 与当前时间。
+ * 聚合一格 Executor Session 的指标。
+ * @param input - Executor Session、result.json、transactions 与当前时间。
  * @returns 指标。
  */
-export function summarizeRun(input: RunSummaryInput): RunSummary {
+export function summarizeExecutorSession(input: ExecutorSessionSummaryInput): ExecutorSessionSummary {
   const metrics = metricsOf(input.result);
   let orders = 0;
   let trades = 0;
@@ -82,13 +82,13 @@ export function summarizeRun(input: RunSummaryInput): RunSummary {
   }
   /*
    * duration 是“运行时长”，不是“存在多久”：没 startedAt 就是 0，Task 4/5 才能把它
-   * 当 runtime 展示。已停止的 Run 冻结在 stoppedAt；运行中的用 now。时间倒挂（时钟
+   * 当 runtime 展示。已停止的 Executor Session 冻结在 stoppedAt；运行中的用 now。时间倒挂（时钟
    * 回拨/手改文件）钳到 0，不给出负数。
    */
-  const startedAt = numberOf(input.run.startedAt);
-  const stoppedAt = numberOf(input.run.stoppedAt) ?? input.now;
+  const startedAt = numberOf(input.executorSession.startedAt);
+  const stoppedAt = numberOf(input.executorSession.stoppedAt) ?? input.now;
   return {
-    runId: input.run.id,
+    executorSessionId: input.executorSession.id,
     pnl: numberOf(metrics?.['pnl']) ?? 0,
     pnlPct: numberOf(metrics?.['returnPct']) ?? 0,
     orders,
@@ -99,16 +99,16 @@ export function summarizeRun(input: RunSummaryInput): RunSummary {
 }
 
 /**
- * 读一格 Run 的指标；单格损坏/IO 失败返回 undefined，程序错误照抛。
- * @param source - Run、时间与两处读取。
+ * 读一格 Executor Session 的指标；单格损坏/IO 失败返回 undefined，程序错误照抛。
+ * @param source - Executor Session、时间与两处读取。
  * @returns 指标；该格读不到时 undefined。
  */
-export async function readRunSummary(source: RunSummarySource): Promise<RunSummary | undefined> {
+export async function readExecutorSessionSummary(source: ExecutorSessionSummarySource): Promise<ExecutorSessionSummary | undefined> {
   try {
     const [result, transactions] = await Promise.all([source.readResult(), source.readTransactions()]);
-    return summarizeRun({ run: source.run, result, transactions, now: source.now });
+    return summarizeExecutorSession({ executorSession: source.executorSession, result, transactions, now: source.now });
   } catch (error) {
-    if (!isPerRunReadFailure(error)) throw error;
+    if (!isPerExecutorSessionReadFailure(error)) throw error;
     return undefined;
   }
 }

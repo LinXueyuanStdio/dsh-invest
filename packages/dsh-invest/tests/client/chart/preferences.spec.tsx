@@ -162,7 +162,7 @@ describe('结构与打开', () => {
   it('交易账户 tab 打开账户管理面板', async () => {
     const trading = {
       async readState() {
-        return { accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, runs: [] };
+        return { accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, executorSessions: [] };
       },
       async listExecutors() {
         return [{ id: 'binance', modes: ['testnet'] }];
@@ -171,7 +171,7 @@ describe('结构与打开', () => {
     render({ trading });
     await click(qa('.dsh-invest-dialog-tab').find((tab) => tab.textContent === '交易账户') ?? null);
     await flush(() => {});
-    // paper 是 Run 的后端，账户页只列可连接的 testnet/live 执行器。
+    // paper 是 Executor Session 的后端，账户页只列可连接的 testnet/live 执行器。
     expect(document.querySelector('[data-testid="provider-paper"]')).toBeNull();
     expect(q('[data-testid="provider-binance"]')).not.toBeNull();
     expect(q('[data-testid="provider-binance-connect"]').textContent).toContain('连接');

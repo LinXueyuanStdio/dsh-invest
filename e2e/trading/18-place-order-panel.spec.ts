@@ -8,13 +8,13 @@ test.use({ viewport: { width: 1440, height: 1100 } });
 /**
  * 下单面板的形态回归：对照 `docs/trading/place_order_panel`。
  *
- * 这条故事只做“用户能点到的形态”这一件事：建一条 paper Run 看现货布局，再建一个
+ * 这条故事只做“用户能点到的形态”这一件事：建一条 paper Executor Session 看现货布局，再建一个
  * 永续账户看保证金/杠杆胶囊与「调整杠杆」弹层。截图都是面板元素本身，便于和参考
  * 图逐块对比；深色是 Binance 参考图的底色，所以先把宿主切到深色再截。
  *
  * 永续账户用真实的 `POST /trading/accounts` 建（不带 Key）：这条轨迹在真实界面里
  * 也有（账户可以先建、Key 后补），只是设置页的表单要求 Key，所以测试从 API 建，
- * 之后所有面板操作仍然是真实点击。paper 账户则随 Run 生成，不在设置页。
+ * 之后所有面板操作仍然是真实点击。paper 账户则随 Executor Session 生成，不在设置页。
  */
 
 /** 打开右侧栏里的图表，并把宿主切到深色（Vela 会跟着 setTheme 重建一次）。 */
@@ -97,7 +97,7 @@ async function selectAccount(page: Page, panel: Locator, accountId: string): Pro
 test('下单面板对照参考图:现货、永续与调整杠杆', async ({ page }, testInfo) => {
   await openDarkChart(page);
 
-  // 先在交易页建一条 paper Run（执行器 + 起始资金），回图表后从面板选它的 paper 账户。
+  // 先在交易页建一条 paper Executor Session（执行器 + 起始资金），回图表后从面板选它的 paper 账户。
   const paperId = await createPaperRun(page, unique('E2E Design Paper'));
   await openChart(page);
   await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', 'dark'); });

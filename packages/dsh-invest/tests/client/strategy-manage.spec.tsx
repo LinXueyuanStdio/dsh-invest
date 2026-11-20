@@ -6,31 +6,31 @@ import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string): string => key;
 const strategy = { id: 'p1', name: 'Main', slug: 'main', attachedSessionId: undefined };
-const run = { id: 'r1', name: 'Run 1', slug: 'r1', strategyId: 'p1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, status: 'created', riskRuleId: 'full-access', sessionId: '',  createdAt: 1 };
+const executorSession = { id: 'r1', name: 'Executor Session 1', slug: 'r1', strategyId: 'p1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, status: 'created', riskRuleId: 'full-access', sessionId: '',  createdAt: 1 };
 function api(overrides: Record<string, unknown> = {}): TradingApi {
   return {
-    async readState() { return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: { symbolAllowlist: ['BTC/USDT'] }, defaultRiskRuleId: 'full-access' }] }, strategies: { revision: 1, items: [strategy] }, runs: [run] } as never; },
+    async readState() { return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: { symbolAllowlist: ['BTC/USDT'] }, defaultRiskRuleId: 'full-access' }] }, strategies: { revision: 1, items: [strategy] }, executorSessions: [executorSession] } as never; },
     async createStrategy() { return {}; },
     async attachStrategy() { return {}; },
     async detachStrategy() { return {}; },
-    async createRun() { return run; },
+    async createExecutorSession() { return executorSession; },
     ...overrides,
   } as unknown as TradingApi;
 }
 
 describe('StrategyManage', () => {
-  test('creates a strategy, attaches it, creates and opens a run', async () => {
+  test('creates a strategy, attaches it, creates and opens a executorSession', async () => {
     const createStrategy = vi.fn(async () => ({}));
     const attach = vi.fn(async () => ({}));
-    const createRun = vi.fn(async () => run);
+    const createExecutorSession = vi.fn(async () => executorSession);
     const open = vi.fn();
     setSessionId('s1');
-    const view = mount(<StrategyManage t={t} api={api({ createStrategy, attachStrategy: attach, createRun })} onOpenRun={open} />);
+    const view = mount(<StrategyManage t={t} api={api({ createStrategy, attachStrategy: attach, createExecutorSession })} onOpenExecutorSession={open} />);
     await flush(() => {});
     expect(view.text()).toContain('Main');
-    // Run 名与 slug 都不预填一个与用户无关的常量。
-    expect((view.query('[data-testid="run-name"]') as HTMLInputElement).value).toBe('');
-    expect((view.query('[data-testid="run-slug"]') as HTMLInputElement).value).toBe('');
+    // Executor Session 名与 slug 都不预填一个与用户无关的常量。
+    expect((view.query('[data-testid="session-name"]') as HTMLInputElement).value).toBe('');
+    expect((view.query('[data-testid="session-slug"]') as HTMLInputElement).value).toBe('');
 
     const set = (testid: string, value: string): void => {
       const input = view.query(`[data-testid="${testid}"]`) as HTMLInputElement;
@@ -40,51 +40,51 @@ describe('StrategyManage', () => {
     await flush(() => { set('strategy-id', 'p2'); set('strategy-name', 'Second'); });
     await flush(() => { (view.query('[data-testid="strategy-create"]') as HTMLButtonElement).click(); });
     expect(createStrategy).toHaveBeenCalled();
-    // 管理面不再有「加/移除/设为当前账户」:账户属于 Run 的执行目标,不是策略的成员边。
+    // 管理面不再有「加/移除/设为当前账户」:账户属于 Executor Session 的执行目标,不是策略的成员边。
     expect(view.query('[data-testid="strategy-p1-add"]')).toBeNull();
     expect(view.query('[data-testid="strategy-p1-remove"]')).toBeNull();
     await flush(() => { (view.query('[data-testid="strategy-p1-attach"]') as HTMLButtonElement).click(); });
     expect(attach).toHaveBeenCalled();
     await flush(() => {
-      set('run-name', 'Run 2');
+      set('session-name', 'Executor Session 2');
     });
     // slug 跟随名字生成,用户不必自己想一个。
-    expect((view.query('[data-testid="run-slug"]') as HTMLInputElement).value).toBe('run-2');
+    expect((view.query('[data-testid="session-slug"]') as HTMLInputElement).value).toBe('executor-session-2');
     await flush(() => {
-      set('run-slug', '');
+      set('session-slug', '');
     });
     await flush(() => {
-      const strategy = view.query('[data-testid="run-strategy"]') as HTMLSelectElement;
+      const strategy = view.query('[data-testid="session-strategy"]') as HTMLSelectElement;
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(strategy, 'p1');
       strategy.dispatchEvent(new Event('change', { bubbles: true }));
-      const risk = view.query('[data-testid="run-risk"]') as HTMLSelectElement;
+      const risk = view.query('[data-testid="session-risk"]') as HTMLSelectElement;
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(risk, 'human-approval');
       risk.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await flush(() => {});
-    await flush(() => { (view.query('[data-testid="run-create"]') as HTMLButtonElement).click(); });
-    // Run 的执行目标携带账户:回测没有账户,paper/testnet/live 落在具体账户上。
-    expect(createRun).toHaveBeenCalledWith(expect.objectContaining({
+    await flush(() => { (view.query('[data-testid="session-create"]') as HTMLButtonElement).click(); });
+    // Executor Session 的执行目标携带账户:回测没有账户,paper/testnet/live 落在具体账户上。
+    expect(createExecutorSession).toHaveBeenCalledWith(expect.objectContaining({
       strategyId: 'p1',
-      name: 'Run 2',
+      name: 'Executor Session 2',
       execution: { kind: 'testnet', accountId: 'a1' },
       riskRuleId: 'human-approval',
     }));
-    await flush(() => { (view.query('[data-testid="manage-run-open-r1"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="manage-session-open-r1"]') as HTMLButtonElement).click(); });
     expect(open).toHaveBeenCalledWith('r1', 'p1');
     view.unmount();
     setSessionId(undefined);
   });
 
-  test('creates a paper run from a paper executor without a global paper account', async () => {
-    const createRun = vi.fn(async () => run);
+  test('creates a paper executor session from a paper executor without a global paper account', async () => {
+    const createExecutorSession = vi.fn(async () => executorSession);
     const view = mount(<StrategyManage
       t={t}
       api={api({
-        createRun,
+        createExecutorSession,
         async listExecutors() { return [{ id: 'paper:binance:usdm', modes: ['paper'], mode: 'paper', market: 'perp' }]; },
       })}
-      onOpenRun={vi.fn()}
+      onOpenExecutorSession={vi.fn()}
     />);
     await flush(() => {});
     const set = (testid: string, value: string): void => {
@@ -97,21 +97,21 @@ describe('StrategyManage', () => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(input, value);
       input.dispatchEvent(new Event('change', { bubbles: true }));
     };
-    await flush(() => { set('run-name', 'Paper run'); });
-    await flush(() => { select('run-paper-executor', 'paper:binance:usdm'); });
-    expect(view.query('[data-testid="run-paper-cash"]')).not.toBeNull();
-    await flush(() => { set('run-paper-cash', '2500'); set('run-paper-leverage', '3'); });
-    await flush(() => { (view.query('[data-testid="run-create"]') as HTMLButtonElement).click(); });
-    expect(createRun).toHaveBeenCalledWith(expect.objectContaining({
+    await flush(() => { set('session-name', 'Paper executorSession'); });
+    await flush(() => { select('session-paper-executor', 'paper:binance:usdm'); });
+    expect(view.query('[data-testid="session-paper-cash"]')).not.toBeNull();
+    await flush(() => { set('session-paper-cash', '2500'); set('session-paper-leverage', '3'); });
+    await flush(() => { (view.query('[data-testid="session-create"]') as HTMLButtonElement).click(); });
+    expect(createExecutorSession).toHaveBeenCalledWith(expect.objectContaining({
       strategyId: 'p1',
-      name: 'Paper run',
+      name: 'Paper executorSession',
       execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:usdm', initialCash: 2500, leverage: 3 }] },
     }));
     view.unmount();
   });
 
   test('surfaces a create failure', async () => {
-    const view = mount(<StrategyManage t={t} api={api({ async createStrategy() { throw 'create failed'; } })} onOpenRun={vi.fn()} />);
+    const view = mount(<StrategyManage t={t} api={api({ async createStrategy() { throw 'create failed'; } })} onOpenExecutorSession={vi.fn()} />);
     await flush(() => {});
     const id = view.query('[data-testid="strategy-id"]') as HTMLInputElement;
     const name = view.query('[data-testid="strategy-name"]') as HTMLInputElement;
@@ -130,37 +130,37 @@ describe('StrategyManage', () => {
     const attached = { ...strategy, attachedSessionId: 's1' };
     const detach = vi.fn(async () => ({}));
     setSessionId('s1');
-    const view = mount(<StrategyManage t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: {}, defaultRiskRuleId: 'full-access' }] }, strategies: { revision: 1, items: [attached] }, runs: [] } as never; }, detachStrategy: detach })} onOpenRun={vi.fn()} />);
+    const view = mount(<StrategyManage t={t} api={api({ async readState() { return { accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: {}, defaultRiskRuleId: 'full-access' }] }, strategies: { revision: 1, items: [attached] }, executorSessions: [] } as never; }, detachStrategy: detach })} onOpenExecutorSession={vi.fn()} />);
     await flush(() => {});
     expect(view.text()).toContain('attached');
     await flush(() => { (view.query('[data-testid="strategy-p1-attach"]') as HTMLButtonElement).click(); });
     expect(detach).toHaveBeenCalled();
     view.unmount();
     setSessionId(undefined);
-    const noSession = mount(<StrategyManage t={t} api={api()} onOpenRun={vi.fn()} />);
+    const noSession = mount(<StrategyManage t={t} api={api()} onOpenExecutorSession={vi.fn()} />);
     await flush(() => {});
     await flush(() => { (noSession.query('[data-testid="strategy-p1-attach"]') as HTMLButtonElement).click(); });
     expect(noSession.text()).toContain('trading.noSession');
     noSession.unmount();
-    const stringError = mount(<StrategyManage t={t} api={api({ async readState() { throw 'offline'; } })} onOpenRun={vi.fn()} />);
+    const stringError = mount(<StrategyManage t={t} api={api({ async readState() { throw 'offline'; } })} onOpenExecutorSession={vi.fn()} />);
     await flush(() => {});
     expect(stringError.text()).toContain('offline');
     stringError.unmount();
   });
 
   test('fails open without a client and renders the empty list', async () => {
-    const none = mount(<StrategyManage t={t} onOpenRun={vi.fn()} />);
+    const none = mount(<StrategyManage t={t} onOpenExecutorSession={vi.fn()} />);
     await flush(() => {});
     expect(none.text()).toContain('trading.unavailable');
     none.unmount();
-    const empty = mount(<StrategyManage t={t} api={api({ async readState() { return { accounts: { revision: 0, items: [] }, strategies: { revision: 0, items: [] }, runs: [] } as never; } })} onOpenRun={vi.fn()} />);
+    const empty = mount(<StrategyManage t={t} api={api({ async readState() { return { accounts: { revision: 0, items: [] }, strategies: { revision: 0, items: [] }, executorSessions: [] } as never; } })} onOpenExecutorSession={vi.fn()} />);
     await flush(() => {});
     expect(empty.text()).toContain('trading.empty');
     empty.unmount();
   });
 
   test('surfaces a read error', async () => {
-    const broken = mount(<StrategyManage t={t} api={api({ async readState() { throw new Error('offline'); } })} onOpenRun={vi.fn()} />);
+    const broken = mount(<StrategyManage t={t} api={api({ async readState() { throw new Error('offline'); } })} onOpenExecutorSession={vi.fn()} />);
     await flush(() => {});
     expect(broken.text()).toContain('offline');
     broken.unmount();

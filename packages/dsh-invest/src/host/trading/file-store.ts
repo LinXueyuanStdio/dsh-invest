@@ -1,7 +1,7 @@
 /**
  * 交易文件的唯一落盘面：append 在 resolve 前 fsync，replace 走 tmp → fsync → rename。
  *
- * 这一层只认相对路径，并把所有路径钉在 `root` 内。Run 目录、journal 与快照都从
+ * 这一层只认相对路径，并把所有路径钉在 `root` 内。Executor Session 目录、journal 与快照都从
  * 这里过；没有第二套 `node:fs` 访问，也没有跨进程文件锁（v2 的单写者由「一个
  * 工作区一个运行时」保证）。
  *
@@ -35,7 +35,7 @@ export interface FileStore {
   dirs(rel: string): Promise<string[]>;
   /** 删除一个文件。 */
   remove(rel: string): Promise<void>;
-  /** 递归删除一个目录（不存在也算成功）；只用于回滚半途失败的 Run 目录。 */
+  /** 递归删除一个目录（不存在也算成功）；只用于回滚半途失败的 Executor Session 目录。 */
   removeTree(rel: string): Promise<void>;
 }
 
@@ -149,7 +149,7 @@ export function createFileStore(options: FileStoreOptions): FileStore {
  * 列子目录;目录不存在时返回空,其它错误照抛。
  *
  * 「没有这个目录」和「磁盘读不了」是两件事:前者是一个正常的空集合(新策略还没有
- * runs/),后者必须让调用方看到。三处启动期扫描都要这条判据,所以只写一次。
+ * sessions/),后者必须让调用方看到。三处启动期扫描都要这条判据,所以只写一次。
  * @param store - 文件存储。
  * @param rel - 相对目录。
  * @returns 子目录名;目录不存在时为空数组。

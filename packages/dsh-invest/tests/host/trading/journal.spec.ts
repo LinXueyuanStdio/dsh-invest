@@ -3,26 +3,26 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFileStore } from '../../../src/host/trading/file-store.ts';
-import { createRunJournal, type RunJournal } from '../../../src/host/trading/journal.ts';
+import { createExecutorSessionJournal, type ExecutorSessionJournal } from '../../../src/host/trading/journal.ts';
 
 let root = '';
-let journal: RunJournal;
+let journal: ExecutorSessionJournal;
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-journal-'));
-  journal = createRunJournal({ store: createFileStore({ root }), runId: 'run_1', now: () => 1000 });
+  journal = createExecutorSessionJournal({ store: createFileStore({ root }), executorSessionId: 'session_1', now: () => 1000 });
 });
 
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-describe('RunJournal', () => {
+describe('ExecutorSessionJournal', () => {
   it('folds transaction.csv rows back into intent/fill records with seq', async () => {
     await expect(journal.append('transactions', {
       type: 'intent',
       intent: {
-        clientOrderId: 'c1', runId: 'run_1', accountId: 'a1', instrumentId: 'BTC/USDT',
+        clientOrderId: 'c1', executorSessionId: 'session_1', accountId: 'a1', instrumentId: 'BTC/USDT',
         side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: 'breakout', exitPlan: 'stop 95',
       },
     })).resolves.toBe(2);
@@ -32,14 +32,14 @@ describe('RunJournal', () => {
     })).resolves.toBe(2);
     const read = await journal.read('transactions');
     expect(read.records.map((record) => record.seq)).toEqual([1, 2]);
-    expect(read.records[0]).toMatchObject({ runId: 'run_1', at: 1000, type: 'intent' });
+    expect(read.records[0]).toMatchObject({ executorSessionId: 'session_1', at: 1000, type: 'intent' });
     expect(read.records[1]).toMatchObject({ type: 'fill', fill: { clientOrderId: 'c1', qty: 1, price: 100 } });
   });
 
   it('tolerates one bad tail line and reports it', async () => {
     await journal.append('events', { type: 'bar' });
     const store = createFileStore({ root });
-    await store.append('runs/run_1/events.jsonl', '{"seq":2');
+    await store.append('sessions/session_1/events.jsonl', '{"seq":2');
     const read = await journal.read('events');
     expect(read.records).toHaveLength(1);
     expect(read.badTail).toBe(true);
@@ -47,14 +47,14 @@ describe('RunJournal', () => {
 
   it('treats a non-object tail as a bad tail', async () => {
     const store = createFileStore({ root });
-    await store.append('runs/run_1/events.jsonl', '[]');
+    await store.append('sessions/session_1/events.jsonl', '[]');
     const read = await journal.read('events');
     expect(read.badTail).toBe(true);
     expect(read.records).toEqual([]);
   });
 
   it('rethrows a non-ENOENT read error', async () => {
-    await mkdir(join(root, 'runs', 'run_1', 'events.jsonl'), { recursive: true });
+    await mkdir(join(root, 'sessions', 'session_1', 'events.jsonl'), { recursive: true });
     await expect(journal.read('events')).rejects.toThrow();
   });
 
@@ -66,7 +66,7 @@ describe('RunJournal', () => {
 
   it('rejects a corrupt middle line', async () => {
     const store = createFileStore({ root });
-    await store.append('runs/run_1/events.jsonl', 'not-json\n{"seq":1}\n');
+    await store.append('sessions/session_1/events.jsonl', 'not-json\n{"seq":1}\n');
     await expect(journal.read('events')).rejects.toThrow('journal corrupt at line 1');
   });
 
@@ -81,8 +81,8 @@ describe('RunJournal', () => {
   });
 
   it('writes the human log without a seq', async () => {
-    await journal.log('run.started');
+    await journal.log('session.started');
     const store = createFileStore({ root });
-    await expect(store.readText('runs/run_1/run.log')).resolves.toBe('run.started\n');
+    await expect(store.readText('sessions/session_1/session.log')).resolves.toBe('session.started\n');
   });
 });

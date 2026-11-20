@@ -9,7 +9,7 @@ import type { ProtectiveOrder, ProtectiveStatus } from '../../shared/trading/ind
 /** 保护单存储面。 */
 export interface ProtectiveOrderStore {
   add(order: ProtectiveOrder): ProtectiveOrder;
-  list(runId?: string): readonly ProtectiveOrder[];
+  list(executorSessionId?: string): readonly ProtectiveOrder[];
   get(id: string): ProtectiveOrder | undefined;
   cancel(id: string): boolean;
   mark(id: string, status: ProtectiveStatus, patch?: {
@@ -26,7 +26,7 @@ export interface ProtectiveOrderStore {
 const STATUSES: readonly ProtectiveStatus[] = ['armed', 'triggered', 'cancelled', 'failed'];
 
 function validate(order: ProtectiveOrder): void {
-  for (const field of ['id', 'runId', 'accountId', 'instrumentId', 'clientOrderId'] as const) {
+  for (const field of ['id', 'executorSessionId', 'accountId', 'instrumentId', 'clientOrderId'] as const) {
     if (order[field].trim() === '') throw new Error('protective order is invalid');
   }
   if (!Number.isFinite(order.qty) || order.qty <= 0) throw new Error('protective order is invalid');
@@ -53,8 +53,8 @@ export function createProtectiveOrderStore(): ProtectiveOrderStore {
       return stored;
     },
 
-    list(runId) {
-      return [...entries.values()].filter((order) => runId === undefined || order.runId === runId);
+    list(executorSessionId) {
+      return [...entries.values()].filter((order) => executorSessionId === undefined || order.executorSessionId === executorSessionId);
     },
 
     get(id) {

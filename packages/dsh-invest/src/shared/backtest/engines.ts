@@ -53,7 +53,7 @@ export interface BacktestBar {
 }
 
 /** 一次回测请求。 */
-export interface BacktestRunInput extends BacktestCostInput {
+export interface BacktestExecutorSessionInput extends BacktestCostInput {
   readonly bars: readonly BacktestBar[];
   readonly initialCash: number;
 }
@@ -68,7 +68,7 @@ export interface BacktestTrade {
 }
 
 /** 可序列化的回测结果。 */
-export interface BacktestRunResult {
+export interface BacktestExecutorSessionResult {
   readonly engineId: string;
   readonly initialCash: number;
   readonly finalEquity: number;
@@ -85,7 +85,7 @@ export interface BacktestEngine {
   /** 读取本地数据估算成本;无法估时抛错而不是返回 0。 */
   estimate(input: BacktestCostInput): Promise<BacktestCostEstimate>;
   /** 用调用方提供的 K 线跑一次回测;不自行联网。 */
-  run(input: BacktestRunInput): Promise<BacktestRunResult>;
+  run(input: BacktestExecutorSessionInput): Promise<BacktestExecutorSessionResult>;
 }
 
 /** 覆盖一组数据源的引擎。 */

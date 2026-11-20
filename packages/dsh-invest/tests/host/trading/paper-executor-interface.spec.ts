@@ -6,7 +6,7 @@
  * 「恢复」它。这里用一个最小替身钉住这四条：
  *
  *   · 下单走执行器 `place`；
- *   · 快照按 `snapshotRun` 点名的 Run 读；
+ *   · 快照按 `snapshotExecutorSession` 点名的 Executor Session 读；
  *   · checkpoint 不写核心的 `state`；
  *   · 重启恢复不触发核心的成交重放。
  * @module tests/host/trading/paper-executor-interface
@@ -58,14 +58,14 @@ const account: TradingAccount = (() => {
 /**
  * 一个最小的「自己持有账本」的 paper 执行器。
  *
- * 只实现核心用到的面：place / snapshot / snapshotRun；资金费与保证金属于插件
+ * 只实现核心用到的面：place / snapshot / snapshotExecutorSession；资金费与保证金属于插件
  * 实现细节，这里刻意没有。
  */
 function fakePaperExecutor(): TradingExecutor & { readonly snapshots: string[] } {
   const books = new Map<string, { cash: number; qty: number; avgPrice: number }>();
   const snapshots: string[] = [];
-  const view = (runId: string): { cash: number; positions: readonly HoldingView[]; equity: number } => {
-    const book = books.get(runId) ?? { cash: 1000, qty: 0, avgPrice: 0 };
+  const view = (executorSessionId: string): { cash: number; positions: readonly HoldingView[]; equity: number } => {
+    const book = books.get(executorSessionId) ?? { cash: 1000, qty: 0, avgPrice: 0 };
     const positions: HoldingView[] = book.qty === 0 ? [] : [{
       instrumentId: 'BTC/USDT',
       qty: book.qty,
@@ -85,13 +85,13 @@ function fakePaperExecutor(): TradingExecutor & { readonly snapshots: string[] }
     orderTypes: ['limit', 'market'],
     snapshots,
     async place(intent): Promise<OrderFill> {
-      const book = books.get(intent.runId) ?? { cash: 1000, qty: 0, avgPrice: 0 };
+      const book = books.get(intent.executorSessionId) ?? { cash: 1000, qty: 0, avgPrice: 0 };
       const price = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
       const qty = intent.side === 'buy' ? intent.qty : -intent.qty;
       book.qty += qty;
       book.avgPrice = price;
       book.cash -= price * 0.0005;
-      books.set(intent.runId, book);
+      books.set(intent.executorSessionId, book);
       return {
         clientOrderId: intent.clientOrderId,
         accountId: intent.accountId,
@@ -108,9 +108,9 @@ function fakePaperExecutor(): TradingExecutor & { readonly snapshots: string[] }
       snapshots.push('account');
       return view('current');
     },
-    async snapshotRun(_account, runId) {
-      snapshots.push(runId);
-      return view(runId);
+    async snapshotExecutorSession(_account, executorSessionId) {
+      snapshots.push(executorSessionId);
+      return view(executorSessionId);
     },
     probe: async () => ({ state: 'connected' }),
   } as TradingExecutor & { readonly snapshots: string[] };
@@ -139,41 +139,41 @@ afterEach(async () => {
 
 describe('执行器持有 paper 账本', () => {
   it('下单、快照都走执行器;checkpoint 不写核心纸面账', async () => {
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:usdm', initialCash: 1000 }] }, name: 'Plugin', slug: 'plugin' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:usdm', initialCash: 1000 }] }, name: 'Plugin', slug: 'plugin' });
+    await runtime.startExecutorSession(executorSession.id);
     await expect(runtime.placeOrder({
-      runId: run.id,
+      executorSessionId: executorSession.id,
       approval: 'allowed-once',
       intent: {
-        clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT',
+        clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT',
         side: 'buy', type: 'market', qty: 0.01, referencePrice: 60_000, basis: 'sig',
       },
     })).resolves.toMatchObject({ ok: true });
 
-    const summary = await runtime.accountSummary('a1', run.id);
+    const summary = await runtime.accountSummary('a1', executorSession.id);
     expect(summary).toMatchObject({ cash: 970, equity: 970 });
-    // 账户快照也按「账户当前 Run」问执行器，而不是用它的 `snapshot`（那是另一回事）。
+    // 账户快照也按「账户当前 Executor Session」问执行器，而不是用它的 `snapshot`（那是另一回事）。
     const fake = executors.get('paper:binance:usdm') as unknown as { snapshots: string[] };
     await runtime.accountSummary('a1');
-    expect(fake.snapshots).toContain(run.id);
+    expect(fake.snapshots).toContain(executorSession.id);
     expect(fake.snapshots).not.toContain('account');
 
-    const checkpoint = await runtime.readSnapshot(run.id, 'checkpoint.json') as Record<string, unknown>;
+    const checkpoint = await runtime.readSnapshot(executorSession.id, 'checkpoint.json') as Record<string, unknown>;
     expect(checkpoint).not.toHaveProperty('state');
   });
 
   it('恢复时不再用核心的成交重放去造第二本账', async () => {
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:usdm', initialCash: 1000 }] }, name: 'Resume', slug: 'resume' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:usdm', initialCash: 1000 }] }, name: 'Resume', slug: 'resume' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.placeOrder({
-      runId: run.id,
+      executorSessionId: executorSession.id,
       approval: 'allowed-once',
       intent: {
-        clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT',
+        clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT',
         side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60_000, basis: 'sig',
       },
     });
-    await runtime.stopRun(run.id);
+    await runtime.stopExecutorSession(executorSession.id);
 
     const next = createTestRuntime({
       root,
@@ -182,10 +182,10 @@ describe('执行器持有 paper 账本', () => {
       paperMarkets: () => [{ venue: 'binance', marketType: 'usdm' }],
     });
     await next.recover();
-    const checkpointPath = join(root, 'strategies', 'main', 'runs', 'resume', 'checkpoint.json');
+    const checkpointPath = join(root, 'strategies', 'main', 'sessions', 'resume', 'checkpoint.json');
     const checkpoint = JSON.parse(await readFile(checkpointPath, 'utf8')) as Record<string, unknown>;
     expect(checkpoint).not.toHaveProperty('state');
-    const summary = await next.accountSummary('a1', run.id);
+    const summary = await next.accountSummary('a1', executorSession.id);
     expect(summary).toMatchObject({ cash: 970, equity: 970 });
   });
 });

@@ -9,10 +9,10 @@
  */
 
 import { useEffect } from 'react';
-import type { RunStatus } from '../../shared/trading/index.ts';
+import type { ExecutorSessionStatus } from '../../shared/trading/index.ts';
 
 /** 状态筛选项。 */
-export const STATUSES: readonly RunStatus[] = ['created', 'running', 'paused', 'stopped', 'interrupted'];
+export const STATUSES: readonly ExecutorSessionStatus[] = ['created', 'running', 'paused', 'stopped', 'interrupted'];
 
 /** 日期范围选项(天;0 = 不限)。 */
 export const RANGES = [

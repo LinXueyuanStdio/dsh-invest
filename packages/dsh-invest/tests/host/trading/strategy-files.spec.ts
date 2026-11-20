@@ -46,18 +46,18 @@ function storeStub(overrides: Partial<FileStore>): FileStore {
 }
 
 describe('listStrategyFiles', () => {
-  it('lists runs/ (with a run count and real mtime) and strategy.md bytes', async () => {
+  it('lists sessions/ (with a executorSession count and real mtime) and strategy.md bytes', async () => {
     await seedStrategy();
-    const runs = join(root, 'strategies', 'main', 'runs');
-    await mkdir(join(runs, 'r1'), { recursive: true });
-    await mkdir(join(runs, 'r2'), { recursive: true });
+    const executorSessions = join(root, 'strategies', 'main', 'sessions');
+    await mkdir(join(executorSessions, 'r1'), { recursive: true });
+    await mkdir(join(executorSessions, 'r2'), { recursive: true });
     const when = new Date('2026-10-19T08:02:11Z');
-    await utimes(join(runs, 'r1'), when, when);
-    await utimes(join(runs, 'r2'), when, when);
+    await utimes(join(executorSessions, 'r1'), when, when);
+    await utimes(join(executorSessions, 'r2'), when, when);
 
     const files = await runtime.listStrategyFiles('pf1');
     expect(files.path).toBe('strategies/main');
-    const directory = files.files.find((entry) => entry.name === 'runs/');
+    const directory = files.files.find((entry) => entry.name === 'sessions/');
     expect(directory).toMatchObject({ kind: 'directory', size: 0, entries: 2 });
     // mtime 是真实 stat 出来的:不是 0,也不是创建时的时间。
     expect(directory?.updatedAt).toBe(when.getTime());
@@ -68,17 +68,17 @@ describe('listStrategyFiles', () => {
     expect(document?.updatedAt).toBeGreaterThan(0);
   });
 
-  it('shows an empty runs/ directory and omits a missing strategy.md', async () => {
+  it('shows an empty sessions/ directory and omits a missing strategy.md', async () => {
     await seedStrategy();
-    // 删掉 ensure 写下的正文:目录里就只剩一个空的 runs/。
+    // 删掉 ensure 写下的正文:目录里就只剩一个空的 sessions/。
     await rm(join(root, 'strategies', 'main', 'strategy.md'));
 
     const files = await runtime.listStrategyFiles('pf1');
     expect(files.files).toHaveLength(1);
-    expect(files.files[0]).toMatchObject({ name: 'runs/', kind: 'directory', entries: 0, updatedAt: 0 });
+    expect(files.files[0]).toMatchObject({ name: 'sessions/', kind: 'directory', entries: 0, updatedAt: 0 });
   });
 
-  it('drops a single run whose stat fails but keeps the rest of the listing', async () => {
+  it('drops a single executorSession whose stat fails but keeps the rest of the listing', async () => {
     const gone = Object.assign(new Error('gone'), { code: 'ENOENT' });
     const files = await listStrategyFiles(storeStub({
       async dirs() { return ['gone', 'kept']; },
@@ -88,7 +88,7 @@ describe('listStrategyFiles', () => {
       },
     }), strategy);
     // 计数仍是磁盘上的两个目录(清单没变),Updated 取存活那一项的 mtime。
-    expect(files.files[0]).toMatchObject({ name: 'runs/', entries: 2, updatedAt: 123 });
+    expect(files.files[0]).toMatchObject({ name: 'sessions/', entries: 2, updatedAt: 123 });
   });
 
   it('does not disguise a program error as an empty directory', async () => {
@@ -100,7 +100,7 @@ describe('listStrategyFiles', () => {
     }), strategy)).rejects.toThrow('bug');
     // 目录本身列得出来、某一项 stat 抛的是程序错误(不是 ENOENT):照抛。
     await expect(listStrategyFiles(storeStub({
-      async dirs(rel) { return rel.endsWith('/runs') ? ['r1'] : []; },
+      async dirs(rel) { return rel.endsWith('/sessions') ? ['r1'] : []; },
       async stat() { throw new TypeError('bug'); },
     }), strategy)).rejects.toThrow('bug');
   });
@@ -134,7 +134,7 @@ describe('strategies/:id/files route', () => {
     const result = await call('/trading/strategies/pf1/files');
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({ path: 'strategies/main' });
-    expect(result.body.files.map((entry: { name: string }) => entry.name)).toEqual(['runs/', 'strategy.md']);
+    expect(result.body.files.map((entry: { name: string }) => entry.name)).toEqual(['sessions/', 'strategy.md']);
     const write = await call('/trading/strategies/pf1/files', 'POST');
     expect(write.status).toBe(405);
   });

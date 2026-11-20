@@ -119,7 +119,7 @@ function makeExecutor(
 function limitIntent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
     clientOrderId: 'co-1',
-    runId: 'run-1',
+    executorSessionId: 'session-1',
     accountId: ACCOUNT.id,
     instrumentId: '700.HK',
     side: 'buy',

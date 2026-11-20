@@ -1,21 +1,21 @@
 import { describe, expect, test, vi } from 'vitest';
 import { TradingHeader } from '../../src/client/components/trading-header.tsx';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
-import type { TradingRun } from '../../src/shared/trading/index.ts';
+import type { ExecutorSession } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string): string => key;
 const strategy = {
   id: 'main', slug: 'main', name: 'Main',
   strategy: { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 1 },
-  accounts: [], runs: [
-    { id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main', execution: { kind: 'paper', accounts: [{ accountId: 'paper', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 1 },
+  accounts: [], executorSessions: [
+    { id: 'r1', slug: 'r1', name: 'Executor Session 1', strategyId: 'main', execution: { kind: 'paper', accounts: [{ accountId: 'paper', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 1 },
   ], dataProviderIds: ['binance'],
 } as unknown as StrategyView;
-const run = strategy.runs[0]!;
+const executorSession = strategy.executorSessions[0]!;
 
-/** 造第 index 个策略;runs 用来把 Run 菜单也堆到阈值以上。 */
-function strategyAt(index: number, runs: TradingRun[] = []): StrategyView {
+/** 造第 index 个策略;executorSessions 用来把 Executor Session 菜单也堆到阈值以上。 */
+function strategyAt(index: number, executorSessions: ExecutorSession[] = []): StrategyView {
   const id = `s${index}`;
   const name = `Strategy ${index}`;
   return {
@@ -24,13 +24,13 @@ function strategyAt(index: number, runs: TradingRun[] = []): StrategyView {
     slug: id,
     name,
     strategy: { ...strategy.strategy, id, slug: id, name },
-    runs,
+    executorSessions,
   };
 }
 
-/** 造第 index 条 Run。 */
-function runAt(index: number): TradingRun {
-  return { ...run, id: `r${index}`, slug: `r${index}`, name: `Run ${index}` };
+/** 造第 index 条 Executor Session。 */
+function runAt(index: number): ExecutorSession {
+  return { ...executorSession, id: `r${index}`, slug: `r${index}`, name: `Executor Session ${index}` };
 }
 
 /**
@@ -55,9 +55,9 @@ describe('TradingHeader', () => {
     expect(onAction).toHaveBeenCalledWith('new-strategy');
   });
 
-  test('detail shows the strategy menu and the run action', () => {
+  test('detail shows the strategy menu and the executorSession action', () => {
     const view = mount(<TradingHeader t={t} view={{ kind: 'strategy', strategyId: 'main' }} strategies={[strategy]} strategy={strategy} onNavigate={vi.fn()} onAction={vi.fn()} />);
-    expect(view.query('[data-testid="trading-run-strategy"]')).not.toBeNull();
+    expect(view.query('[data-testid="trading-session-strategy"]')).not.toBeNull();
   });
 
   test('the breadcrumb is a labelled navigation and marks the current crumb', () => {
@@ -74,24 +74,24 @@ describe('TradingHeader', () => {
     expect(segment.getAttribute('aria-haspopup')).toBe('menu');
     detail.unmount();
 
-    const runView = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 'main', runId: 'r1' }} strategies={[strategy]} strategy={strategy} run={run} onNavigate={vi.fn()} onAction={vi.fn()} />);
-    // 两级都在时,当前粒是最后那粒 Run,策略粒不再标当前。
+    const runView = mount(<TradingHeader t={t} view={{ kind: 'session', strategyId: 'main', executorSessionId: 'r1' }} strategies={[strategy]} strategy={strategy} executorSession={executorSession} onNavigate={vi.fn()} onAction={vi.fn()} />);
+    // 两级都在时,当前粒是最后那粒 Executor Session,策略粒不再标当前。
     expect(runView.query('[data-testid="trading-strategy-segment"]')?.getAttribute('aria-current')).toBeNull();
-    expect(runView.query('[data-testid="trading-run-segment"]')?.getAttribute('aria-current')).toBe('page');
-    expect(runView.query('[data-testid="trading-run-segment"]')?.getAttribute('aria-haspopup')).toBe('menu');
+    expect(runView.query('[data-testid="trading-session-segment"]')?.getAttribute('aria-current')).toBe('page');
+    expect(runView.query('[data-testid="trading-session-segment"]')?.getAttribute('aria-haspopup')).toBe('menu');
     runView.unmount();
   });
 
   test('menus portal out of the breadcrumb and keep the overflow-safe list class', async () => {
-    const view = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 'main', runId: 'r1' }} strategies={[strategy]} strategy={strategy} run={run} onNavigate={vi.fn()} onAction={vi.fn()} />);
+    const view = mount(<TradingHeader t={t} view={{ kind: 'session', strategyId: 'main', executorSessionId: 'r1' }} strategies={[strategy]} strategy={strategy} executorSession={executorSession} onNavigate={vi.fn()} onAction={vi.fn()} />);
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
     const strategyMenu = view.query('[role="menu"]')!;
     expect(strategyMenu.className).toBe('dsh-invest-workspace-menu-card');
     // 面包屑在滚动容器里,弹层必须 portal 出去;否则会被 overflow 裁掉。
     expect(strategyMenu.getAttribute('data-portal')).toBe('true');
-    // 两段都从按钮左缘展开(用户要求 Run 菜单也 align=start)。
+    // 两段都从按钮左缘展开(用户要求 Executor Session 菜单也 align=start)。
     expect(strategyMenu.getAttribute('data-align')).toBeNull();
-    await flush(() => { (view.query('[data-testid="trading-run-segment"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="trading-session-segment"]') as HTMLButtonElement).click(); });
     expect(view.query('[role="menu"]')?.getAttribute('data-align')).toBe('start');
     // 当前项有 data-current,宿主在右侧画勾(我们不再自己塞第二个 Check)。
     expect(view.query('.dsh-invest-workspace-option[data-current="true"]')).not.toBeNull();
@@ -144,26 +144,26 @@ describe('TradingHeader', () => {
     view.unmount();
   });
 
-  test('more than 20 runs get the same search and match by slug or status text', async () => {
-    const runs = Array.from({ length: 21 }, (_, index) => runAt(index));
-    const owner = strategyAt(0, runs);
+  test('more than 20 executorSessions get the same search and match by slug or status text', async () => {
+    const executorSessions = Array.from({ length: 21 }, (_, index) => runAt(index));
+    const owner = strategyAt(0, executorSessions);
     const onNavigate = vi.fn();
-    const view = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 's0', runId: 'r0' }} strategies={[owner]} strategy={owner} run={runs[0]} onNavigate={onNavigate} onAction={vi.fn()} />);
-    await flush(() => { (view.query('[data-testid="trading-run-segment"]') as HTMLButtonElement).click(); });
+    const view = mount(<TradingHeader t={t} view={{ kind: 'session', strategyId: 's0', executorSessionId: 'r0' }} strategies={[owner]} strategy={owner} executorSession={executorSessions[0]} onNavigate={onNavigate} onAction={vi.fn()} />);
+    await flush(() => { (view.query('[data-testid="trading-session-segment"]') as HTMLButtonElement).click(); });
     expect(view.query('.dsh-invest-workspace-menu-search-input')).not.toBeNull();
 
     await search(view, 'r20');
     const rows = view.queryAll('[role="menuitem"]');
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.textContent).toContain('Run 20');
+    expect(rows[0]?.textContent).toContain('Executor Session 20');
     await flush(() => { (rows[0] as HTMLButtonElement).click(); });
-    expect(onNavigate).toHaveBeenCalledWith({ kind: 'run', strategyId: 's0', runId: 'r20' });
+    expect(onNavigate).toHaveBeenCalledWith({ kind: 'session', strategyId: 's0', executorSessionId: 'r20' });
     view.unmount();
   });
 
   test('a whole segment opens the strategy menu and an option navigates to detail', async () => {
     const onNavigate = vi.fn();
-    const view = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 'main', runId: 'r1' }} strategies={[strategy]} strategy={strategy} run={run} onNavigate={onNavigate} onAction={vi.fn()} />);
+    const view = mount(<TradingHeader t={t} view={{ kind: 'session', strategyId: 'main', executorSessionId: 'r1' }} strategies={[strategy]} strategy={strategy} executorSession={executorSession} onNavigate={onNavigate} onAction={vi.fn()} />);
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
     expect(view.query('[role="menu"]')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
@@ -171,22 +171,22 @@ describe('TradingHeader', () => {
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
     await flush(() => { ([...view.queryAll('[role="menuitem"]')].find((item) => item.textContent?.includes('Main')) as HTMLButtonElement).click(); });
     expect(onNavigate).toHaveBeenCalledWith({ kind: 'strategy', strategyId: 'main' });
-    await flush(() => { (view.query('[data-testid="trading-run-segment"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="trading-session-segment"]') as HTMLButtonElement).click(); });
     expect(view.query('[role="menu"]')).not.toBeNull();
-    await flush(() => { (view.query('[data-testid="trading-run-segment"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="trading-session-segment"]') as HTMLButtonElement).click(); });
     expect(view.query('[role="menu"]')).toBeNull();
-    await flush(() => { (view.query('[data-testid="trading-run-segment"]') as HTMLButtonElement).click(); });
-    await flush(() => { ([...view.queryAll('[role="menuitem"]')].find((item) => item.textContent?.includes('Run 1')) as HTMLButtonElement).click(); });
-    expect(onNavigate).toHaveBeenCalledWith({ kind: 'run', strategyId: 'main', runId: 'r1' });
+    await flush(() => { (view.query('[data-testid="trading-session-segment"]') as HTMLButtonElement).click(); });
+    await flush(() => { ([...view.queryAll('[role="menuitem"]')].find((item) => item.textContent?.includes('Executor Session 1')) as HTMLButtonElement).click(); });
+    expect(onNavigate).toHaveBeenCalledWith({ kind: 'session', strategyId: 'main', executorSessionId: 'r1' });
     view.unmount();
   });
 
-  test('hides the manual order action on a backtest run', () => {
-    // 回测已经结束:手工下单会去碰一个没有订单门的 Run。
-    const backtest = { ...run, execution: { kind: 'backtest', initialCash: 10_000 } } as typeof run;
-    const view = mount(<TradingHeader t={t} view={{ kind: 'run', strategyId: 'main', runId: 'r1' }} strategies={[strategy]} strategy={strategy} run={backtest} onNavigate={vi.fn()} onAction={vi.fn()} />);
+  test('hides the manual order action on a backtest executorSession', () => {
+    // 回测已经结束:手工下单会去碰一个没有订单门的 Executor Session。
+    const backtest = { ...executorSession, execution: { kind: 'backtest', initialCash: 10_000 } } as typeof executorSession;
+    const view = mount(<TradingHeader t={t} view={{ kind: 'session', strategyId: 'main', executorSessionId: 'r1' }} strategies={[strategy]} strategy={strategy} executorSession={backtest} onNavigate={vi.fn()} onAction={vi.fn()} />);
     expect(view.query('[data-testid="trading-manual-order"]')).toBeNull();
-    // 待审批与审计仍然可达:它属于工作区,不属于这个 Run。
+    // 待审批与审计仍然可达:它属于工作区,不属于这个 Executor Session。
     expect(view.query('[data-testid="trading-inbox"]')).not.toBeNull();
     view.unmount();
   });

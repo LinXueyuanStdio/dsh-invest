@@ -1,36 +1,36 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TradingWorkspacePage, refreshesTradingPage } from '../../src/client/components/trading-workspace-page.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
-import type { RunSummary, TradingRun } from '../../src/shared/trading/index.ts';
+import type { ExecutorSessionSummary, ExecutorSession } from '../../src/shared/trading/index.ts';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts';
 import type { SettingsApi } from '../../src/client/settings-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 import { setRequestWorkspace, setSessionId } from '../../src/client/session.ts';
 
-const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${String(params['count'])}:${String(params['runs'])}`;
+const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${String(params['count'])}:${String(params['executorSessions'])}`;
 const strategy = { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10 };
-const run = (overrides: Partial<TradingRun> = {}): TradingRun => ({
-  id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
+const executorSession = (overrides: Partial<ExecutorSession> = {}): ExecutorSession => ({
+  id: 'r1', slug: 'r1', name: 'Executor Session 1', strategyId: 'main',
   execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
   sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 2, ...overrides,
-} as TradingRun);
-const summary = (overrides: Partial<RunSummary> = {}): RunSummary => ({
-  runId: 'r1', pnl: 12, pnlPct: 1.2, orders: 2, trades: 1, fees: 0.1, durationMs: 723_000, ...overrides,
+} as ExecutorSession);
+const summary = (overrides: Partial<ExecutorSessionSummary> = {}): ExecutorSessionSummary => ({
+  executorSessionId: 'r1', pnl: 12, pnlPct: 1.2, orders: 2, trades: 1, fees: 0.1, durationMs: 723_000, ...overrides,
 });
 
-function api(runs: readonly TradingRun[] = [run(), run({ id: 'r2', slug: 'r2', name: 'Run 2', createdAt: 3 })]): TradingApi {
+function api(executorSessions: readonly ExecutorSession[] = [executorSession(), executorSession({ id: 'r2', slug: 'r2', name: 'Executor Session 2', createdAt: 3 })]): TradingApi {
   const state = {
     accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
     strategies: { revision: 1, items: [strategy] },
-    runs,
+    executorSessions,
   };
   return {
     async readState() { return state as never; },
     async listRiskRules() { return []; },
     async accountPositions() { return []; },
     async accountSummary() { return { cash: 1, positionsValue: 0, equity: 1, pnl: 0, dayPnl: 0 }; },
-    async readRunReport() { return {}; },
-    async readRunJournal() { return { records: [], lastSeq: 0, badTail: false }; },
+    async readExecutorSessionReport() { return {}; },
+    async readExecutorSessionJournal() { return { records: [], lastSeq: 0, badTail: false }; },
     async listTriggers() { return []; },
     async listTriggerStates() { return []; },
     async openOrders() { return []; },
@@ -51,15 +51,15 @@ async function passDisclaimer(): Promise<void> {
   await flush(() => { (document.body.querySelector('[data-testid="disclaimer-confirm"]') as HTMLButtonElement).click(); });
 }
 
-/** 带 `readRunSummaries` 的客户端:列表与详情共用同一次读取。 */
-function apiWithSummaries(options: { summaries?: Record<string, RunSummary>; fail?: unknown; runs?: readonly TradingRun[] } = {}) {
-  const readRunSummaries = vi.fn(async (ids: readonly string[]) => {
+/** 带 `readExecutorSessionSummaries` 的客户端:列表与详情共用同一次读取。 */
+function apiWithSummaries(options: { summaries?: Record<string, ExecutorSessionSummary>; fail?: unknown; executorSessions?: readonly ExecutorSession[] } = {}) {
+  const readExecutorSessionSummaries = vi.fn(async (ids: readonly string[]) => {
     // 原样抛出:用例还要覆盖「拒绝的不是 Error」这条路径。
     if (options.fail !== undefined) throw options.fail;
     if (options.summaries !== undefined) return options.summaries;
-    return Object.fromEntries(ids.map((id) => [id, summary({ runId: id })]));
+    return Object.fromEntries(ids.map((id) => [id, summary({ executorSessionId: id })]));
   });
-  return { ...api(options.runs), readRunSummaries } as TradingApi & { readRunSummaries: typeof readRunSummaries };
+  return { ...api(options.executorSessions), readExecutorSessionSummaries } as TradingApi & { readExecutorSessionSummaries: typeof readExecutorSessionSummaries };
 }
 
 describe('TradingWorkspacePage', () => {
@@ -156,38 +156,38 @@ describe('TradingWorkspacePage', () => {
     setSessionId(undefined);
   });
 
-  test('restores the strategy/run path when the tab remounts', async () => {
+  test('restores the strategy/executorSession path when the tab remounts', async () => {
     setSessionId('session-a');
     const first = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
     await flush(() => { (first.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
-    await flush(() => { (first.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
-    expect(first.query('.dsh-invest-run-page')).not.toBeNull();
+    await flush(() => { (first.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
+    expect(first.query('.dsh-invest-session-page')).not.toBeNull();
     first.unmount();
 
-    // 侧栏 tab 被关掉再打开:同一个会话应回到 Run 详情,而不是列表。
+    // 侧栏 tab 被关掉再打开:同一个会话应回到 Executor Session 详情,而不是列表。
     const second = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
-    expect(second.query('.dsh-invest-run-page')).not.toBeNull();
+    expect(second.query('.dsh-invest-session-page')).not.toBeNull();
     second.unmount();
     setSessionId(undefined);
   });
 
-  test('重启后第一帧投影还没装进这个 Run 时,等它补齐路径仍在', async () => {
+  test('重启后第一帧投影还没装进这个 Executor Session 时,等它补齐路径仍在', async () => {
     /*
-     * 重启后的第一帧策略投影可能还是「有策略、没有 Run」。旧行为是：`resolveView`
-     * 判「这个 Run 不存在」→ 降级成列表 → persist 把列表写回存储 → 用户记住的
+     * 重启后的第一帧策略投影可能还是「有策略、没有 Executor Session」。旧行为是：`resolveView`
+     * 判「这个 Executor Session 不存在」→ 降级成列表 → persist 把列表写回存储 → 用户记住的
      * 路径被永久抹掉，表现就是「记忆没恢复」。
      *
-     * 这里断言的是**它没有被抹掉**：第一帧渲染不出详情页是必然的（Run 不在
-     * state 里），但投影补齐之后必须自己回到 Run 详情，而不是停在列表。
+     * 这里断言的是**它没有被抹掉**：第一帧渲染不出详情页是必然的（Executor Session 不在
+     * state 里），但投影补齐之后必须自己回到 Executor Session 详情，而不是停在列表。
      */
     setSessionId('session-a');
     const first = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
     await flush(() => { (first.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
-    await flush(() => { (first.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
-    expect(first.query('.dsh-invest-run-page')).not.toBeNull();
+    await flush(() => { (first.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
+    expect(first.query('.dsh-invest-session-page')).not.toBeNull();
     first.unmount();
 
     const partial = api();
@@ -195,16 +195,16 @@ describe('TradingWorkspacePage', () => {
     let calls = 0;
     vi.spyOn(partial, 'readState').mockImplementation(async () => {
       calls += 1;
-      return (calls === 1 ? { ...full, runs: [] } : full) as never;
+      return (calls === 1 ? { ...full, executorSessions: [] } : full) as never;
     });
 
     vi.useFakeTimers();
     try {
       const second = mount(<TradingWorkspacePage t={t} api={partial} />);
       await flush(() => {});
-      // 第一帧：Run 不在投影里，画不出详情页；但**路径不能被写死成列表**。
+      // 第一帧：Executor Session 不在投影里，画不出详情页；但**路径不能被写死成列表**。
       await flush(() => { vi.advanceTimersByTime(10_000); });
-      expect(second.query('.dsh-invest-run-page')).not.toBeNull();
+      expect(second.query('.dsh-invest-session-page')).not.toBeNull();
       second.unmount();
     } finally {
       vi.useRealTimers();
@@ -227,14 +227,14 @@ describe('TradingWorkspacePage', () => {
     second.unmount();
   });
 
-  test('starts on the strategy list and opens detail, then run workspace', async () => {
+  test('starts on the strategy list and opens detail, then executorSession workspace', async () => {
     const view = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
     expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
     expect(view.query('.dsh-invest-strategy-detail')).not.toBeNull();
-    await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
-    expect(view.query('.dsh-invest-run-page')).not.toBeNull();
+    await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
+    expect(view.query('.dsh-invest-session-page')).not.toBeNull();
     // 待审批与审计的入口在面包屑末尾(工作区级),不在右侧动作区。
     expect(view.query('[data-testid="trading-inbox"]')).not.toBeNull();
     expect(view.query('[data-testid="trading-manual-order"]')).not.toBeNull();
@@ -252,8 +252,8 @@ describe('TradingWorkspacePage', () => {
      */
     const client = api();
     client.listApprovals = async () => [{
-      id: 'ap1', runId: 'r1', summary: 'BTC/USDT Buy 0.001',
-      order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.001, type: 'limit', limitPrice: 10000 },
+      id: 'ap1', executorSessionId: 'r1', summary: 'BTC/USDT Buy 0.001',
+      order: { executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.001, type: 'limit', limitPrice: 10000 },
       createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
     }];
     client.readAudit = async () => [{ type: 'account.created', accountId: 'a1' }];
@@ -270,29 +270,29 @@ describe('TradingWorkspacePage', () => {
     view.unmount();
   });
 
-  test('reads every visible run summary once and shares it with the detail page', async () => {
+  test('reads every visible executorSession summary once and shares it with the detail page', async () => {
     const client = apiWithSummaries();
     const view = mount(<TradingWorkspacePage t={t} api={client} />);
     await flush(() => {});
     await flush(() => {});
-    // 一次请求覆盖所有可见 Run:表格每行各发一条就是 N+1。
-    expect(client.readRunSummaries).toHaveBeenCalledTimes(1);
-    expect(client.readRunSummaries.mock.calls[0]?.[0]).toEqual(['r1', 'r2']);
+    // 一次请求覆盖所有可见 Executor Session:表格每行各发一条就是 N+1。
+    expect(client.readExecutorSessionSummaries).toHaveBeenCalledTimes(1);
+    expect(client.readExecutorSessionSummaries.mock.calls[0]?.[0]).toEqual(['r1', 'r2']);
     await flush(() => { (view.query('[data-testid="strategy-row-main"] button') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="run-row-r1"]')?.textContent).toContain('+$12.00');
+    expect(view.query('[data-testid="session-row-r1"]')?.textContent).toContain('+$12.00');
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="detail-run-row-r1"]')?.textContent).toContain('+$12.00');
+    expect(view.query('[data-testid="detail-session-row-r1"]')?.textContent).toContain('+$12.00');
     // 详情页复用列表那次读取,不再发第二条请求。
-    expect(client.readRunSummaries).toHaveBeenCalledTimes(1);
+    expect(client.readExecutorSessionSummaries).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 
-  test('asks for no summaries when there is no run to summarize', async () => {
-    const client = apiWithSummaries({ runs: [] });
+  test('asks for no summaries when there is no executor session to summarize', async () => {
+    const client = apiWithSummaries({ executorSessions: [] });
     const view = mount(<TradingWorkspacePage t={t} api={client} />);
     await flush(() => {});
     await flush(() => {});
-    expect(client.readRunSummaries).not.toHaveBeenCalled();
+    expect(client.readExecutorSessionSummaries).not.toHaveBeenCalled();
     expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
     view.unmount();
   });
@@ -314,7 +314,7 @@ describe('TradingWorkspacePage', () => {
     await flush(() => {});
     expect(view.text()).toContain('summaries offline');
     await flush(() => { (view.query('[data-testid="strategy-row-main"] button') as HTMLButtonElement).click(); });
-    const row = view.query('[data-testid="run-row-r1"]')!;
+    const row = view.query('[data-testid="session-row-r1"]')!;
     // 读不到就是读不到:不画 0,也不画上一次的旧数字。
     expect(row.querySelector('[data-col="last"]')?.textContent).toBe('—');
     expect(row.textContent).not.toContain('+$');
@@ -338,41 +338,41 @@ describe('TradingWorkspacePage', () => {
     await flush(() => { (view.query('[data-testid="trading-refresh"]') as HTMLButtonElement).click(); });
     await flush(() => {});
     expect(readState).toHaveBeenCalledTimes(2);
-    expect(client.readRunSummaries).toHaveBeenCalledTimes(2);
+    expect(client.readExecutorSessionSummaries).toHaveBeenCalledTimes(2);
     view.unmount();
   });
 
-  test('the live launcher creates a run and opens it', async () => {
-    const created = run({ id: 'r9', slug: 'r9', name: 'Run 9', createdAt: 9, status: 'created' });
-    let items: readonly TradingRun[] = [run(), run({ id: 'r2', slug: 'r2', name: 'Run 2', createdAt: 3 })];
+  test('the live launcher creates a executorSession and opens it', async () => {
+    const created = executorSession({ id: 'r9', slug: 'r9', name: 'Executor Session 9', createdAt: 9, status: 'created' });
+    let items: readonly ExecutorSession[] = [executorSession(), executorSession({ id: 'r2', slug: 'r2', name: 'Executor Session 2', createdAt: 3 })];
     const client = api(items);
     client.readState = async () => ({
       accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
       strategies: { revision: 1, items: [strategy] },
-      runs: items,
+      executorSessions: items,
     } as never);
-    const createRun = vi.fn(async () => { items = [...items, created]; return created; });
-    client.createRun = createRun;
-    client.startRun = vi.fn(async () => created);
+    const createExecutorSession = vi.fn(async () => { items = [...items, created]; return created; });
+    client.createExecutorSession = createExecutorSession;
+    client.startExecutorSession = vi.fn(async () => created);
     const view = mount(<TradingWorkspacePage t={t} api={client} />);
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="trading-run-strategy"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="trading-session-strategy"]') as HTMLButtonElement).click(); });
     await flush(() => { (document.body.querySelector('[data-mode="live"]') as HTMLButtonElement).click(); });
-    await flush(() => { (document.body.querySelector('.dsh-invest-run-start') as HTMLButtonElement).click(); });
+    await flush(() => { (document.body.querySelector('.dsh-invest-session-start') as HTMLButtonElement).click(); });
     await flush(() => {});
-    expect(createRun).toHaveBeenCalledWith({ strategyId: 'main', execution: { kind: 'testnet', accountId: 'a1' }, name: 'Main · Run 3', riskRuleId: 'full-access' });
-    // 创建并启动成功后页面打开那条 Run,弹窗随之关掉。
-    expect(view.query('.dsh-invest-run-page')).not.toBeNull();
+    expect(createExecutorSession).toHaveBeenCalledWith({ strategyId: 'main', execution: { kind: 'testnet', accountId: 'a1' }, name: 'Main · Executor Session 3', riskRuleId: 'full-access' });
+    // 创建并启动成功后页面打开那条 Executor Session,弹窗随之关掉。
+    expect(view.query('.dsh-invest-session-page')).not.toBeNull();
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
     view.unmount();
   });
 
-  test('the list row run action opens the backtest launcher instead of touching a missing strategy', async () => {
+  test('the list row executorSession action opens the backtest launcher instead of touching a missing strategy', async () => {
     const view = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
     // 回归:列表页没有「当前策略」,旧代码 `setBacktest(strategy!.id)` 会在这里抛错。
-    await flush(() => { (view.query('[data-testid="strategy-run-main"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="strategy-session-main"]') as HTMLButtonElement).click(); });
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     await flush(() => { (document.body.querySelector('.dsh-invest-backtest-card header button') as HTMLButtonElement).click(); });
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
@@ -411,7 +411,7 @@ describe('TradingWorkspacePage', () => {
     client.readState = async () => ({
       accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
       strategies: { revision: items.length, items },
-      runs: [],
+      executorSessions: [],
     }) as never;
     const createStrategy = vi.fn(async (input: { id: string; name: string; slug: string }) => {
       const created = { id: input.id, slug: input.slug, name: input.name, createdAt: 2, updatedAt: 2 };
@@ -472,16 +472,16 @@ describe('TradingWorkspacePage', () => {
     view.unmount();
   });
 
-  test('detail run action opens the legacy creator and run back returns to detail', async () => {
+  test('detail executorSession action opens the legacy creator and executorSession back returns to detail', async () => {
     const view = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="trading-run-strategy"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="trading-session-strategy"]') as HTMLButtonElement).click(); });
     // 弹层 portal 到 body:容器里查不到,而这正是它必须做的事(容器成了包含块)。
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     await flush(() => { (document.body.querySelector('.dsh-invest-backtest-card header button') as HTMLButtonElement).click(); });
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-    await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-strategy-segment"]') as HTMLButtonElement).click(); });
     await flush(() => { ([...view.queryAll('[role="menuitem"]')].find((item) => item.textContent?.includes('Main')) as HTMLButtonElement).click(); });
     expect(view.query('.dsh-invest-strategy-detail')).not.toBeNull();
@@ -495,7 +495,7 @@ describe('TradingWorkspacePage', () => {
       .mockResolvedValue({
         accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
         strategies: { revision: 1, items: [strategy] },
-        runs: [],
+        executorSessions: [],
       });
     client.readState = read as never;
     const view = mount(<TradingWorkspacePage t={t} api={client} />);
@@ -512,11 +512,11 @@ describe('TradingWorkspacePage', () => {
 });
 
 describe('TradingWorkspacePage / 对话框接线', () => {
-  test('the run page inbox closes the manual order gate and opens the activity dialog', async () => {
+  test('the executorSession page inbox closes the manual order gate and opens the activity dialog', async () => {
     const view = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
     // 先打开手动下单(首次是风险门),再从面包屑进收件箱。
     await flush(() => { (view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement).click(); });
     expect(document.body.querySelector('.dsh-invest-manual-risk')).not.toBeNull();
@@ -639,11 +639,11 @@ describe('插件源 label 的双语解析', () => {
   });
 });
 
-describe('display 通知:agent 改了 Run 状态时页面要自动刷新', () => {
+describe('display 通知:agent 改了 Executor Session 状态时页面要自动刷新', () => {
   test('只认交易类动作;图表类由图表页自己订阅', () => {
-    // 本页画了 Run/订单/保护单/触发器/策略/账户/审批徽标 —— 这些动作要重读。
+    // 本页画了 Executor Session/订单/保护单/触发器/策略/账户/审批徽标 —— 这些动作要重读。
     for (const action of [
-      'run.start', 'run.pause', 'run.resume', 'run.kill_switch', 'run.create', 'run.stop',
+      'session.start', 'session.pause', 'session.resume', 'session.kill_switch', 'session.create', 'session.stop',
       'trade.place', 'trade.cancel', 'protective.add', 'protective.cancel',
       'trigger.add', 'trigger.remove', 'strategy.create', 'strategy.update',
       'account.update', 'approval.cancel',

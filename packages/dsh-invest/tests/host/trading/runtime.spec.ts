@@ -35,7 +35,7 @@ function account(id = 'a1', mode: TradingAccount['mode'] = 'paper', balance = 10
 
 async function seedInto(target: TradingRuntime, acct = account(), config: RiskRuleConfig = { limits: TEST_LIMITS }): Promise<void> {
   await target.accounts.create(acct, 0);
-  // 账户不是策略的属性:策略只带自己的决策配置,账户由 Run 的 execution 绑定。
+  // 账户不是策略的属性:策略只带自己的决策配置,账户由 Executor Session 的 execution 绑定。
   const strategy = parseStrategy({ id: 'pf1', name: '主组合', slug: 'main', riskRuleId: 'full-access', riskRuleConfig: config });
   if (!strategy.ok) throw new Error(strategy.message);
   await target.strategies.create(strategy.value, 0);
@@ -53,7 +53,7 @@ async function seed(acct = account(), config: RiskRuleConfig = { limits: TEST_LI
 
 /** 把 checkpoint 的当前状态拿掉，模拟升级前写下的旧 checkpoint。 */
 async function dropCheckpointState(slug: string): Promise<void> {
-  const path = join(root, 'strategies', 'main', 'runs', slug, 'checkpoint.json');
+  const path = join(root, 'strategies', 'main', 'sessions', slug, 'checkpoint.json');
   const checkpoint = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
   delete checkpoint['state'];
   await writeFile(path, `${JSON.stringify(checkpoint)}\n`);
@@ -107,28 +107,28 @@ describe('trading runtime', () => {
         : undefined),
     });
     await seedInto(historical, account(), { limits: { ...TEST_LIMITS, symbolAllowlist: ['BTC/USDT', 'ETH/USDT'] } });
-    const run = await historical.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Historical', slug: 'historical' });
-    await historical.startRun(run.id);
+    const executorSession = await historical.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Historical', slug: 'historical' });
+    await historical.startExecutorSession(executorSession.id);
     await expect(historical.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'h1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 1, referencePrice: 100, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'h1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 1, referencePrice: 100, basis: '' },
     })).resolves.toMatchObject({ ok: true });
-    expect((await historical.readJournal(run.id, 'transactions')).records[0]).toMatchObject({ intent: { referencePrice: 110 } });
+    expect((await historical.readJournal(executorSession.id, 'transactions')).records[0]).toMatchObject({ intent: { referencePrice: 110 } });
     await expect(historical.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'h2', runId: run.id, accountId: 'a1', instrumentId: 'ETH/USDT', side: 'buy', type: 'market', qty: 1, referencePrice: 100, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'h2', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'ETH/USDT', side: 'buy', type: 'market', qty: 1, referencePrice: 100, basis: '' },
     })).resolves.toMatchObject({ ok: false, message: 'history-not-installed' });
   });
 
-  it('creates a paper run with its own files and current state in the checkpoint', async () => {
+  it('creates a paper executor session with its own files and current state in the checkpoint', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'BTC 突破', slug: 'btc-breakout' });
-    expect(run.status).toBe('created');
-    const dir = join(root, 'strategies', 'main', 'runs', 'btc-breakout');
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'BTC 突破', slug: 'btc-breakout' });
+    expect(executorSession.status).toBe('created');
+    const dir = join(root, 'strategies', 'main', 'sessions', 'btc-breakout');
     expect((await readdir(dir)).sort()).toEqual([
-      'README.md', 'audit.jsonl', 'checkpoint.json', 'events.jsonl', 'position.csv', 'result.json', 'run.log', 'transaction.csv',
+      'README.md', 'audit.jsonl', 'checkpoint.json', 'events.jsonl', 'position.csv', 'result.json', 'session.log', 'transaction.csv',
     ]);
-    const checkpoint = await runtime.readSnapshot(run.id, 'checkpoint.json');
+    const checkpoint = await runtime.readSnapshot(executorSession.id, 'checkpoint.json');
     expect(checkpoint).toMatchObject({
       status: 'created',
       riskRuleId: 'full-access',
@@ -138,19 +138,19 @@ describe('trading runtime', () => {
     expect(checkpoint).not.toHaveProperty('orders');
   });
 
-  it('accepts an account without a balance and a run without a slug', async () => {
+  it('accepts an account without a balance and a executorSession without a slug', async () => {
     const parsed = parseAccount({
       id: 'a1', label: 'a1', executorId: 'paper:binance:spot', mode: 'paper',
       limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] },
     });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 10_000 }] }, name: 'No Slug' });
-    expect(run.slug).toBe('no-slug');
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 10_000 }] }, name: 'No Slug' });
+    expect(executorSession.slug).toBe('no-slug');
+    await runtime.startExecutorSession(executorSession.id);
     await expect(runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: true });
     await expect(runtime.accountSummary('a1')).resolves.toMatchObject({ cash: 9400, equity: 10000, pnl: 0 });
     await expect(runtime.accountSummary('missing')).rejects.toThrow('account-not-found');
@@ -164,11 +164,11 @@ describe('trading runtime', () => {
 
   it('enforces position and daily limits with live paper exposure', async () => {
     await seed(account(), { limits: { ...TEST_LIMITS, maxPositionNotional: 600, maxDailyOrders: 10 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'limit', slug: 'limit' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'limit', slug: 'limit' });
+    await runtime.startExecutorSession(executorSession.id);
     const buy = (id: string) => runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: id, runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     await expect(buy('c1')).resolves.toMatchObject({ ok: true });
     await expect(buy('c2')).resolves.toMatchObject({ ok: false, code: 'max-position-notional' });
@@ -176,40 +176,40 @@ describe('trading runtime', () => {
 
   it('enforces the rule config snapshot and refuses an empty allowlist', async () => {
     await seed();
-    const capped = await runtime.createRun({
+    const capped = await runtime.createExecutorSession({
       strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'strategy cap', slug: 'strategy-cap',
       riskRuleConfig: { limits: { ...TEST_LIMITS, maxOrderNotional: 500 } },
     });
-    await runtime.startRun(capped.id);
-    const place = (runId: string, id: string, limitPrice: number, instrumentId = 'BTC/USDT') => runtime.placeOrder({
-      runId, approval: 'allowed-once',
-      intent: { clientOrderId: id, runId, accountId: 'a1', instrumentId, side: 'buy', type: 'limit', qty: 0.01, limitPrice, basis: '' },
+    await runtime.startExecutorSession(capped.id);
+    const place = (executorSessionId: string, id: string, limitPrice: number, instrumentId = 'BTC/USDT') => runtime.placeOrder({
+      executorSessionId, approval: 'allowed-once',
+      intent: { clientOrderId: id, executorSessionId, accountId: 'a1', instrumentId, side: 'buy', type: 'limit', qty: 0.01, limitPrice, basis: '' },
     });
     await expect(place(capped.id, 'cap-1', 60000)).resolves.toMatchObject({ ok: false, code: 'max-order-notional' });
     await expect(place(capped.id, 'cap-2', 40000)).resolves.toMatchObject({ ok: true });
 
-    await runtime.stopRun(capped.id);
-    const open = await runtime.createRun({
+    await runtime.stopExecutorSession(capped.id);
+    const open = await runtime.createExecutorSession({
       strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'empty allowlist', slug: 'empty-allowlist',
       riskRuleConfig: { limits: { ...TEST_LIMITS, symbolAllowlist: [] } },
     });
-    await runtime.startRun(open.id);
+    await runtime.startExecutorSession(open.id);
     await expect(place(open.id, 'open-1', 60000)).resolves.toMatchObject({ ok: false, code: 'symbol-not-allowed' });
   });
 
   it('does not reprice executor-owned paper from runtime marks', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'mark', slug: 'mark' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'mark', slug: 'mark' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
-    const before = await runtime.readSnapshot(run.id, 'result.json') as { metrics: { equity: number; pnl: number } };
+    const before = await runtime.readSnapshot(executorSession.id, 'result.json') as { metrics: { equity: number; pnl: number } };
     expect(before.metrics).toMatchObject({ equity: 1000, pnl: 0 });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 66000, at: 2 });
-    const after = await runtime.readSnapshot(run.id, 'result.json') as { metrics: { equity: number; pnl: number; exposurePct: number } };
+    const after = await runtime.readSnapshot(executorSession.id, 'result.json') as { metrics: { equity: number; pnl: number; exposurePct: number } };
     // 账本归执行器时，定价由执行器（湖的 bar）负责；运行时的 observePrice 不再
     // 直接改它的现金/持仓估值。
     expect(after.metrics.equity).toBe(1000);
@@ -218,29 +218,29 @@ describe('trading runtime', () => {
 
   it('rejects a reduce-only order without a position', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'reduce', slug: 'reduce' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'reduce', slug: 'reduce' });
+    await runtime.startExecutorSession(executorSession.id);
     await expect(runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '', reduceOnly: true },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '', reduceOnly: true },
     })).resolves.toMatchObject({ ok: false, code: 'reduce-only-no-position' });
   });
 
   it('denies new orders after the drawdown limit', async () => {
     await seed(account(), { limits: { ...TEST_LIMITS, maxDrawdownPct: 1, maxDailyLoss: 1000, maxPositionNotional: 100000 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'drawdown', slug: 'drawdown' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'drawdown', slug: 'drawdown' });
+    await runtime.startExecutorSession(executorSession.id);
     const buy = (id: string) => runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: id, runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
     await expect(buy('c1')).resolves.toMatchObject({ ok: true });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 50000, at: 2 });
     await expect(buy('c2')).resolves.toMatchObject({ ok: false, code: 'max-drawdown' });
     await expect(runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c3', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 50000, basis: '', reduceOnly: true },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c3', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 50000, basis: '', reduceOnly: true },
     })).resolves.toMatchObject({ ok: true });
   });
 
@@ -248,64 +248,64 @@ describe('trading runtime', () => {
     let clock = Date.UTC(2026, 0, 1, 12);
     const local = createTestRuntime({ root, now: () => clock, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await seedInto(local, account(), { limits: { ...TEST_LIMITS, maxDailyLoss: 50, maxDrawdownPct: 100, maxDailyOrders: 10, maxPositionNotional: 100000 } });
-    const run = await local.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'daily', slug: 'daily' });
-    await local.startRun(run.id);
+    const executorSession = await local.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'daily', slug: 'daily' });
+    await local.startExecutorSession(executorSession.id);
     await local.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: clock });
     await local.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     clock += 24 * 60 * 60 * 1000;
     await local.observePrice({ instrumentId: 'BTC/USDT', price: 50000, at: clock });
     await expect(local.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 50000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c2', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 50000, basis: '' },
     })).resolves.toMatchObject({ ok: false, code: 'max-daily-loss' });
   });
 
   it('denies new orders after consecutive losing closes', async () => {
     await seed(account(), { limits: { ...TEST_LIMITS, pauseAfterConsecutiveLosses: 1, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'streak', slug: 'streak' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'streak', slug: 'streak' });
+    await runtime.startExecutorSession(executorSession.id);
     const place = (id: string, side: 'buy' | 'sell') => runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: id, runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side, type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side, type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
     await expect(place('c1', 'buy')).resolves.toMatchObject({ ok: true });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 50000, at: 2 });
     await expect(runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 50000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c2', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 50000, basis: '' },
     })).resolves.toMatchObject({ ok: true });
     await expect(place('c3', 'buy')).resolves.toMatchObject({ ok: false, code: 'consecutive-losses' });
   });
 
   it('reports a winning close in the win rate', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'win', slug: 'win' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'win', slug: 'win' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 66000, at: 2 });
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 66000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c2', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 66000, basis: '' },
     });
-    const report = await runtime.readSnapshot(run.id, 'result.json') as { metrics: { winRate: number; trades: number } };
+    const report = await runtime.readSnapshot(executorSession.id, 'result.json') as { metrics: { winRate: number; trades: number } };
     expect(report.metrics).toMatchObject({ winRate: 100, trades: 2 });
   });
   it('keeps a partial position open after a losing close', async () => {
     await seed(account(), { limits: { ...TEST_LIMITS, maxDrawdownPct: 100, maxDailyLoss: 1000 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'partial', slug: 'partial' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'partial', slug: 'partial' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60000, at: 1 });
     const place = (id: string, side: 'buy' | 'sell', qty: number) => runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: id, runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side, type: 'limit', qty, limitPrice: side === 'buy' ? 60000 : 50000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side, type: 'limit', qty, limitPrice: side === 'buy' ? 60000 : 50000, basis: '' },
     });
     await expect(place('c1', 'buy', 0.01)).resolves.toMatchObject({ ok: true });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 50000, at: 2 });
@@ -315,11 +315,11 @@ describe('trading runtime', () => {
 
   it('enforces the daily order count', async () => {
     await seed(account(), { limits: { ...TEST_LIMITS, maxDailyOrders: 1, maxPositionNotional: 100000, maxDailyNotional: 100000 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'orders', slug: 'orders' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'orders', slug: 'orders' });
+    await runtime.startExecutorSession(executorSession.id);
     const buy = (id: string) => runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: id, runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     await expect(buy('c1')).resolves.toMatchObject({ ok: true });
     await expect(buy('c2')).resolves.toMatchObject({ ok: false, code: 'max-daily-orders' });
@@ -327,102 +327,102 @@ describe('trading runtime', () => {
 
   it('enforces the daily notional cap', async () => {
     await seed(account(), { limits: { ...TEST_LIMITS, maxDailyOrders: 10, maxPositionNotional: 100000, maxDailyNotional: 600 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'notional', slug: 'notional' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'notional', slug: 'notional' });
+    await runtime.startExecutorSession(executorSession.id);
     const buy = (id: string) => runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: id, runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     await expect(buy('c1')).resolves.toMatchObject({ ok: true });
     await expect(buy('c2')).resolves.toMatchObject({ ok: false, code: 'max-daily-notional' });
   });
 
-  it('starts a paper run, places an order, pauses and stops', async () => {
+  it('starts a paper executorSession, places an order, pauses and stops', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'BTC 突破', slug: 'btc-breakout' });
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'BTC 突破', slug: 'btc-breakout' });
     await expect(runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'early', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
-    })).resolves.toMatchObject({ ok: false, code: 'run-not-running' });
-    await expect(runtime.reconcileRun(run.id)).resolves.toEqual({ ok: true });
-    expect((await runtime.readAudit()).some((entry) => entry.type === 'run.reconciled')).toBe(true);
-    await expect(runtime.startRun(run.id)).resolves.toMatchObject({ status: 'running' });
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'early', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+    })).resolves.toMatchObject({ ok: false, code: 'session-not-running' });
+    await expect(runtime.reconcileExecutorSession(executorSession.id)).resolves.toEqual({ ok: true });
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'session.reconciled')).toBe(true);
+    await expect(runtime.startExecutorSession(executorSession.id)).resolves.toMatchObject({ status: 'running' });
     const result = await runtime.placeOrder({
-      runId: run.id,
+      executorSessionId: executorSession.id,
       approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig' },
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig' },
     });
     expect(result).toMatchObject({ ok: true });
     expect(runtime.positions('a1')).toHaveLength(1);
-    const journal = await runtime.readJournal(run.id, 'transactions');
+    const journal = await runtime.readJournal(executorSession.id, 'transactions');
     expect(journal.records.map((record) => record.type)).toEqual(['intent', 'fill']);
-    const report = await runtime.readSnapshot(run.id, 'result.json') as { metrics: { trades: number; equity: number; exposurePct: number } };
+    const report = await runtime.readSnapshot(executorSession.id, 'result.json') as { metrics: { trades: number; equity: number; exposurePct: number } };
     expect(report.metrics.trades).toBe(1);
     expect(report.metrics.equity).toBe(1000);
     expect(report.metrics.exposurePct).toBe(60);
-    await expect(runtime.pauseRun(run.id)).resolves.toMatchObject({ status: 'paused' });
+    await expect(runtime.pauseExecutorSession(executorSession.id)).resolves.toMatchObject({ status: 'paused' });
     await expect(runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig' },
-    })).resolves.toMatchObject({ ok: false, code: 'run-not-running' });
-    await expect(runtime.stopRun(run.id)).resolves.toMatchObject({ status: 'stopped' });
-    expect((await runtime.readAudit()).map((entry) => entry.type)).toEqual(expect.arrayContaining(['run.started', 'run.paused', 'run.stopped']));
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c2', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig' },
+    })).resolves.toMatchObject({ ok: false, code: 'session-not-running' });
+    await expect(runtime.stopExecutorSession(executorSession.id)).resolves.toMatchObject({ status: 'stopped' });
+    expect((await runtime.readAudit()).map((entry) => entry.type)).toEqual(expect.arrayContaining(['session.started', 'session.paused', 'session.stopped']));
   });
 
   /*
-   * 启动失败的 Run 停在 `created`,而 createRun 的 run-active 检查按「未 stopped」判:
+   * 启动失败的 Executor Session 停在 `created`,而 createExecutorSession 的 session-active 检查按「未 stopped」判:
    * 没有这条停止通道,一次被拒绝的实盘启动就会把这个账户永久占住。
    */
-  it('stops a created run and frees the account', async () => {
+  it('stops a created executorSession and frees the account', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'stuck', slug: 'stuck' });
-    await expect(runtime.stopRun(run.id)).resolves.toMatchObject({ status: 'stopped' });
-    await expect(runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'next', slug: 'next' })).resolves.toMatchObject({ status: 'created' });
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'stuck', slug: 'stuck' });
+    await expect(runtime.stopExecutorSession(executorSession.id)).resolves.toMatchObject({ status: 'stopped' });
+    await expect(runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'next', slug: 'next' })).resolves.toMatchObject({ status: 'created' });
     // 停掉之后不能再启动。
-    await expect(runtime.startRun(run.id)).rejects.toThrow('run-not-startable');
-    expect((await runtime.readAudit()).map((entry) => entry.type)).toContain('run.stopped');
+    await expect(runtime.startExecutorSession(executorSession.id)).rejects.toThrow('session-not-startable');
+    expect((await runtime.readAudit()).map((entry) => entry.type)).toContain('session.stopped');
   });
 
   it('restores paper positions and cash after a host restart', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'paper', slug: 'paper' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'paper', slug: 'paper' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     expect(runtime.positions('a1')[0]).toMatchObject({ qty: 0.01 });
     const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
     expect(next.positions('a1')[0]).toMatchObject({ qty: 0.01, avgPrice: 60000 });
-    await expect(next.removeAccount('a1')).rejects.toThrow('run-active');
-    await next.startRun(run.id);
+    await expect(next.removeAccount('a1')).rejects.toThrow('session-active');
+    await next.startExecutorSession(executorSession.id);
     const duplicate = await next.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     expect(duplicate).toMatchObject({ ok: true, duplicate: true });
-    expect((await next.readJournal(run.id, 'transactions')).records).toHaveLength(2);
+    expect((await next.readJournal(executorSession.id, 'transactions')).records).toHaveLength(2);
     await next.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c2', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
-    await next.stopRun(run.id);
+    await next.stopExecutorSession(executorSession.id);
     await expect(next.removeAccount('a1')).resolves.toBeDefined();
     expect(next.positions('a1')).toEqual([]);
   });
 
   it('does not replay executor-owned paper state from journals', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'rebuild', slug: 'rebuild' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'rebuild', slug: 'rebuild' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.004, limitPrice: 50000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c2', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.004, limitPrice: 50000, basis: '' },
     });
     await dropCheckpointState('rebuild');
     const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
@@ -433,19 +433,19 @@ describe('trading runtime', () => {
 
   it('replays a flat account from journals when the checkpoint has no state', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'flat', slug: 'flat' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'flat', slug: 'flat' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.005, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.005, limitPrice: 60000, basis: '' },
     });
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.005, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c2', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.005, limitPrice: 60000, basis: '' },
     });
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c3', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c3', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     await dropCheckpointState('flat');
     const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
@@ -455,8 +455,8 @@ describe('trading runtime', () => {
 
   it('rejects a corrupt paper state in the checkpoint', async () => {
     await seed();
-    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'corrupt', slug: 'corrupt' });
-    const path = join(root, 'strategies', 'main', 'runs', 'corrupt', 'checkpoint.json');
+    await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'corrupt', slug: 'corrupt' });
+    const path = join(root, 'strategies', 'main', 'sessions', 'corrupt', 'checkpoint.json');
     const checkpoint = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
     checkpoint['state'] = { accounts: [{ accountId: 'a1', state: { cash: 'bad', positions: [] } }] };
     await writeFile(path, `${JSON.stringify(checkpoint)}\n`);
@@ -464,58 +464,58 @@ describe('trading runtime', () => {
     await expect(next.recover()).rejects.toThrow('paper-corrupt');
   });
 
-  it('recovers runs after a host restart and marks running as interrupted', async () => {
+  it('recovers executorSessions after a host restart and marks running as interrupted', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
+    await runtime.startExecutorSession(executorSession.id);
     const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
-    expect(next.listRuns()).toHaveLength(1);
-    expect(next.status(run.id).status).toBe('interrupted');
-    // 重启后原操作者会话已经不在了:清空它,别把 Run 锁在一个不存在的会话上。
-    expect(next.status(run.id).sessionId).toBe('');
+    expect(next.listExecutorSessions()).toHaveLength(1);
+    expect(next.status(executorSession.id).status).toBe('interrupted');
+    // 重启后原操作者会话已经不在了:清空它,别把 Executor Session 锁在一个不存在的会话上。
+    expect(next.status(executorSession.id).sessionId).toBe('');
     // 谁 resume 谁成为操作者。
-    await expect(next.startRun(run.id, undefined, undefined, 's-new')).resolves.toMatchObject({ status: 'running', sessionId: 's-new' });
-    await next.pauseRun(run.id);
+    await expect(next.startExecutorSession(executorSession.id, undefined, undefined, 's-new')).resolves.toMatchObject({ status: 'running', sessionId: 's-new' });
+    await next.pauseExecutorSession(executorSession.id);
     const third = createTestRuntime({ root, now: () => 3000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await third.recover();
-    expect(third.status(run.id).status).toBe('paused');
+    expect(third.status(executorSession.id).status).toBe('paused');
     await third.recover();
-    expect(third.listRuns()).toHaveLength(1);
+    expect(third.listExecutorSessions()).toHaveLength(1);
   });
 
-  it('stops an interrupted run so the account is usable again', async () => {
+  it('stops an interrupted executorSession so the account is usable again', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
+    await runtime.startExecutorSession(executorSession.id);
     const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
-    expect(next.status(run.id).status).toBe('interrupted');
-    // 未 stopped 的 Run 占着账户:interrupted 若不能 stop,这条账户就再也开不出新 Run。
-    await expect(next.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'two', slug: 'two' })).rejects.toThrow('run-active');
-    await expect(next.stopRun(run.id)).resolves.toMatchObject({ status: 'stopped' });
-    await expect(next.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'two', slug: 'two' })).resolves.toMatchObject({ status: 'created' });
+    expect(next.status(executorSession.id).status).toBe('interrupted');
+    // 未 stopped 的 Executor Session 占着账户:interrupted 若不能 stop,这条账户就再也开不出新 Executor Session。
+    await expect(next.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'two', slug: 'two' })).rejects.toThrow('session-active');
+    await expect(next.stopExecutorSession(executorSession.id)).resolves.toMatchObject({ status: 'stopped' });
+    await expect(next.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'two', slug: 'two' })).resolves.toMatchObject({ status: 'created' });
   });
 
-  it('backfills strategyId for legacy run checkpoints, and skips runs whose strategy is gone', async () => {
+  it('backfills strategyId for legacy executorSession checkpoints, and skips executorSessions whose strategy is gone', async () => {
     await seed();
-    const legacyDir = join(root, 'strategies', 'main', 'runs', 'legacy');
+    const legacyDir = join(root, 'strategies', 'main', 'sessions', 'legacy');
     await mkdir(legacyDir, { recursive: true });
     await writeFile(join(legacyDir, 'checkpoint.json'), JSON.stringify({
-      schemaVersion: 1, runId: 'run_legacy', slug: 'legacy', name: 'legacy',
+      schemaVersion: 1, executorSessionId: 'run_legacy', slug: 'legacy', name: 'legacy',
       execution: { kind: 'backtest', initialCash: 1000 }, sessionId: '',
       status: 'stopped', riskRuleId: 'full-access', createdAt: 1,
     }));
-    const orphanDir = join(root, 'strategies', 'ghost', 'runs', 'orphan');
+    const orphanDir = join(root, 'strategies', 'ghost', 'sessions', 'orphan');
     await mkdir(orphanDir, { recursive: true });
     await writeFile(join(orphanDir, 'checkpoint.json'), JSON.stringify({
-      schemaVersion: 1, runId: 'run_orphan', slug: 'orphan', name: 'orphan',
+      schemaVersion: 1, executorSessionId: 'run_orphan', slug: 'orphan', name: 'orphan',
       execution: { kind: 'backtest', initialCash: 1000 }, sessionId: '',
       status: 'stopped', riskRuleId: 'full-access', createdAt: 1,
     }));
     const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
-    expect(next.listRuns().map((run) => run.id)).toEqual(['run_legacy']);
+    expect(next.listExecutorSessions().map((executorSession) => executorSession.id)).toEqual(['run_legacy']);
     expect(next.status('run_legacy').strategyId).toBe('pf1');
   });
 
@@ -523,30 +523,30 @@ describe('trading runtime', () => {
     await writeFile(join(root, 'strategies'), 'not a directory', 'utf8');
     await expect(createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow();
     const second = join(root, 'second');
-    await mkdir(join(second, 'strategies', 'main', 'runs', 'bad'), { recursive: true });
-    await mkdir(join(second, 'strategies', 'main', 'runs', 'bad', 'checkpoint.json'), { recursive: true });
+    await mkdir(join(second, 'strategies', 'main', 'sessions', 'bad'), { recursive: true });
+    await mkdir(join(second, 'strategies', 'main', 'sessions', 'bad', 'checkpoint.json'), { recursive: true });
     await expect(createTestRuntime({ root: second, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow();
-    // 旧布局 runs/ 下有一个普通文件:它不是策略目录,跳过而不是让启动失败。
+    // 旧布局 sessions/ 下有一个普通文件:它不是策略目录,跳过而不是让启动失败。
     const third = join(root, 'third');
-    await mkdir(join(third, 'runs'), { recursive: true });
-    await writeFile(join(third, 'runs', 'stray.txt'), 'not a directory', 'utf8');
+    await mkdir(join(third, 'sessions'), { recursive: true });
+    await writeFile(join(third, 'sessions', 'stray.txt'), 'not a directory', 'utf8');
     await expect(createTestRuntime({ paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }], root: third }).recover()).resolves.toBeUndefined();
   });
 
   it('falls back to the account limits for a checkpoint without a risk snapshot', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'No snapshot', slug: 'no-snapshot' });
-    const snapshot = await runtime.readSnapshot(run.id, 'checkpoint.json') as Record<string, unknown>;
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'No snapshot', slug: 'no-snapshot' });
+    const snapshot = await runtime.readSnapshot(executorSession.id, 'checkpoint.json') as Record<string, unknown>;
     // 旧版本 checkpoint 没有 riskLimitsSnapshot:那一份的生效上限就是账户自己的上限。
     const { riskLimitsSnapshot: _dropped, ...without } = snapshot;
-    await writeFile(join(root, 'strategies', 'main', 'runs', 'no-snapshot', 'checkpoint.json'), `${JSON.stringify(without)}\n`);
+    await writeFile(join(root, 'strategies', 'main', 'sessions', 'no-snapshot', 'checkpoint.json'), `${JSON.stringify(without)}\n`);
 
     const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
-    await next.startRun(run.id);
+    await next.startExecutorSession(executorSession.id);
     await expect(next.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'legacy-c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'legacy-c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: true });
   });
 
@@ -562,11 +562,11 @@ describe('trading runtime', () => {
       ],
     });
     await seedInto(withMarks);
-    const run = await withMarks.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Nav', slug: 'nav' });
-    await withMarks.startRun(run.id);
+    const executorSession = await withMarks.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Nav', slug: 'nav' });
+    await withMarks.startExecutorSession(executorSession.id);
     await withMarks.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'nav-c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'nav-c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
     });
     const { points } = await withMarks.strategyNav('pf1');
     // 坏 mark(NaN / 非正价)被丢掉,合法那条留下;成交点也还在(时间取真实时钟)。
@@ -574,18 +574,18 @@ describe('trading runtime', () => {
     expect(points[0]).toMatchObject({ at: 5, net: 0, unrealizedPnl: 0 });
   });
 
-  it('skips a run whose journal is corrupt instead of failing the whole series', async () => {
+  it('skips a executorSession whose journal is corrupt instead of failing the whole series', async () => {
     await seed();
-    const good = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Good', slug: 'good' });
-    await runtime.startRun(good.id);
+    const good = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Good', slug: 'good' });
+    await runtime.startExecutorSession(good.id);
     await runtime.placeOrder({
-      runId: good.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'good-c1', runId: good.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
+      executorSessionId: good.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'good-c1', executorSessionId: good.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
     });
-    // 第二个账户上放一条**坏 journal** 的 Run:读取它会抛,序列只该丢这一条。
+    // 第二个账户上放一条**坏 journal** 的 Executor Session:读取它会抛,序列只该丢这一条。
     await runtime.accounts.create(account('a2'), 1);
-    const bad = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a2', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Bad', slug: 'bad' });
-    await writeFile(join(root, 'strategies', 'main', 'runs', 'bad', 'transaction.csv'), '{not a csv header}\n', 'utf8');
+    const bad = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a2', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Bad', slug: 'bad' });
+    await writeFile(join(root, 'strategies', 'main', 'sessions', 'bad', 'transaction.csv'), '{not a csv header}\n', 'utf8');
     const { points } = await runtime.strategyNav('pf1');
     expect(points.map((point) => point.at)).toEqual([1000]);
     expect(bad.id).toBeTruthy();
@@ -600,11 +600,11 @@ describe('trading runtime', () => {
 
   it('degrades to a fill-only NAV series when the mark source throws', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Nav', slug: 'nav' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Nav', slug: 'nav' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'nav-fill', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'nav-fill', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
     });
     const warned: string[] = [];
     const broken = createTestRuntime({
@@ -618,7 +618,7 @@ describe('trading runtime', () => {
     // 读不到 mark:只剩成交点,而不是让整条序列失败、也不是拿假价格补齐。
     expect(points.map((point) => point.at)).toEqual([1000]);
     expect(warned.join('\n')).toContain('cache-down');
-    expect(run.id).toBeTruthy();
+    expect(executorSession.id).toBeTruthy();
   });
 
   it('replaces the allocation table only when ids and shares are valid', async () => {
@@ -649,21 +649,21 @@ describe('trading runtime', () => {
     const parsed = parseStrategy({ id: 'pf1', name: 'NAV', slug: 'main', riskRuleConfig: { limits: TEST_LIMITS } });
     if (!parsed.ok) throw new Error(parsed.message);
     await timed.strategies.create(parsed.value, 0);
-    const run = await timed.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'NAV Run' });
-    await timed.startRun(run.id);
+    const executorSession = await timed.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'NAV Executor Session' });
+    await timed.startExecutorSession(executorSession.id);
 
     clock = 10_000;
     await timed.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'nav-c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'nav-c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100, basis: '' },
     });
     clock = 20_000;
     // mark 由行情缓存提供(这里直接给样本);运行时不再自己采样落盘。
     samples.push({ at: 20_000, price: 110 });
     clock = 30_000;
     await timed.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'nav-c2', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 1, limitPrice: 120, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'nav-c2', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 1, limitPrice: 120, basis: '' },
     });
 
     const { points } = await timed.strategyNav('pf1');
@@ -679,20 +679,20 @@ describe('trading runtime', () => {
     await expect(timed.strategyNav('missing')).rejects.toThrow('strategy-not-found');
   });
 
-  it('recovers an empty workspace and skips runs without a checkpoint', async () => {
+  it('recovers an empty workspace and skips executorSessions without a checkpoint', async () => {
     await expect(createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).resolves.toBeUndefined();
-    await mkdir(join(root, 'strategies', 'main', 'runs', 'empty'), { recursive: true });
+    await mkdir(join(root, 'strategies', 'main', 'sessions', 'empty'), { recursive: true });
     const next = createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await expect(next.recover()).resolves.toBeUndefined();
-    expect(next.listRuns()).toEqual([]);
+    expect(next.listExecutorSessions()).toEqual([]);
   });
 
   it('rejects a corrupt checkpoint and a non-object checkpoint', async () => {
-    await mkdir(join(root, 'strategies', 'main', 'runs', 'bad'), { recursive: true });
-    await writeFile(join(root, 'strategies', 'main', 'runs', 'bad', 'checkpoint.json'), '{ bad', 'utf8');
-    await expect(createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow('run-corrupt');
-    await writeFile(join(root, 'strategies', 'main', 'runs', 'bad', 'checkpoint.json'), 'null', 'utf8');
-    await expect(createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow('run-corrupt');
+    await mkdir(join(root, 'strategies', 'main', 'sessions', 'bad'), { recursive: true });
+    await writeFile(join(root, 'strategies', 'main', 'sessions', 'bad', 'checkpoint.json'), '{ bad', 'utf8');
+    await expect(createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow('session-corrupt');
+    await writeFile(join(root, 'strategies', 'main', 'sessions', 'bad', 'checkpoint.json'), 'null', 'utf8');
+    await expect(createTestRuntime({ root, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow('session-corrupt');
   });
 
   it('emits signals through admission and keeps an audit trail', async () => {
@@ -705,17 +705,17 @@ describe('trading runtime', () => {
         async deliver(_sessionId, _route, signal) { delivered.push(signal.id); return true; },
       }),
     });
-    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
+    const executorSession = await rt.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
     await rt.attachStrategy('pf1', 's1');
-    await rt.startRun(run.id);
+    await rt.startExecutorSession(executorSession.id);
     const signal: Signal = {
-      id: 'sig1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'bar.close', at: 1000,
+      id: 'sig1', executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', kind: 'bar.close', at: 1000,
       pointer: { fromSeq: 1, toSeq: 2 }, digest: 'close', dedupeKey: 'k', cooldownMs: 0, severity: 'attention',
     };
     await expect(rt.emitSignal(signal)).resolves.toMatchObject({ delivery: 'delivered', effectiveRoute: 'followup' });
     expect(delivered).toEqual(['sig1']);
-    expect((await rt.readJournal(run.id, 'events')).records.some((record) => record.type === 'signal')).toBe(true);
-    expect((await rt.readJournal(run.id, 'audit')).records.some((record) => record.type === 'admission')).toBe(true);
+    expect((await rt.readJournal(executorSession.id, 'events')).records.some((record) => record.type === 'signal')).toBe(true);
+    expect((await rt.readJournal(executorSession.id, 'audit')).records.some((record) => record.type === 'admission')).toBe(true);
     const absent = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await expect(absent.emitSignal({ ...signal, id: 'sig2' })).resolves.toMatchObject({ delivery: 'queued', reason: 'agent_absent' });
   });
@@ -727,13 +727,13 @@ describe('trading runtime', () => {
       root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }],
       wakeup: () => ({ status: () => 'idle', async deliver(_s, _r, signal) { kinds.push(signal.kind); return true; } }),
     });
-    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
-    await rt.startRun(run.id);
+    const executorSession = await rt.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
+    await rt.startExecutorSession(executorSession.id);
     await rt.attachStrategy('pf1', 's1');
-    const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
-    await expect(rt.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
-    await expect(rt.placeOrder({ runId: run.id, intent: { ...order, clientOrderId: 'c2', qty: 10 }, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false });
-    await expect(rt.placeOrder({ runId: run.id, intent: { ...order, clientOrderId: 'c3' }, approval: 'allowed-once', dryRun: true })).resolves.toMatchObject({ ok: true });
+    const order = { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
+    await expect(rt.placeOrder({ executorSessionId: executorSession.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
+    await expect(rt.placeOrder({ executorSessionId: executorSession.id, intent: { ...order, clientOrderId: 'c2', qty: 10 }, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false });
+    await expect(rt.placeOrder({ executorSessionId: executorSession.id, intent: { ...order, clientOrderId: 'c3' }, approval: 'allowed-once', dryRun: true })).resolves.toMatchObject({ ok: true });
     expect(kinds).toContain('order.fill');
     expect(kinds).toContain('order.rejected');
   });
@@ -761,12 +761,12 @@ describe('trading runtime', () => {
     const strategy = parseStrategy({ id: 'pf-rest', name: 'rest', slug: 'rest', riskRuleId: 'full-access', riskRuleConfig: { limits: TEST_LIMITS } });
     if (!strategy.ok) throw new Error(strategy.message);
     await rt.strategies.create(strategy.value, 0);
-    const run = await rt.createRun({ strategyId: 'pf-rest', execution: { kind: 'testnet', accountId: 'r1' }, name: 'rest', slug: 'rest-run' });
-    await rt.startRun(run.id);
+    const executorSession = await rt.createExecutorSession({ strategyId: 'pf-rest', execution: { kind: 'testnet', accountId: 'r1' }, name: 'rest', slug: 'rest-session' });
+    await rt.startExecutorSession(executorSession.id);
 
     await expect(rt.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: true, order: { resting: true } });
     expect(delivered).not.toContain('order.fill');
   });
@@ -781,32 +781,32 @@ describe('trading runtime', () => {
         async deliver(_sessionId, _route, signal) { delivered.push(signal.digest); return true; },
       }),
     });
-    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
+    const executorSession = await rt.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
     await rt.attachStrategy('pf1', 's1');
-    await rt.startRun(run.id);
-    const order = { runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 10, limitPrice: 60000, basis: '' };
-    await expect(rt.placeOrder({ runId: run.id, intent: { ...order, clientOrderId: 'c1' }, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false });
-    await expect(rt.placeOrder({ runId: run.id, intent: { ...order, clientOrderId: 'c2' }, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false });
+    await rt.startExecutorSession(executorSession.id);
+    const order = { executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 10, limitPrice: 60000, basis: '' };
+    await expect(rt.placeOrder({ executorSessionId: executorSession.id, intent: { ...order, clientOrderId: 'c1' }, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false });
+    await expect(rt.placeOrder({ executorSessionId: executorSession.id, intent: { ...order, clientOrderId: 'c2' }, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false });
     // 两次都是同一个原因（超额），窗口内只该有一条通知：按 coid 去重会让每条都叫一次。
     expect(delivered.filter((digest) => digest.startsWith('rejected'))).toHaveLength(1);
   });
 
-  it('observes prices through triggers and only fires for running runs', async () => {
+  it('observes prices through triggers and only fires for running executorSessions', async () => {
     await seed();
     const delivered: string[] = [];
     const rt = createTestRuntime({
       root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }],
       wakeup: () => ({ status: () => 'idle', async deliver(_s, _r, signal) { delivered.push(signal.id); return true; } }),
     });
-    const run = await rt.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
+    const executorSession = await rt.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
     await expect(rt.addTrigger({
-      id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross',
+      id: 't1', executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', kind: 'price.cross',
       threshold: 100, direction: 'above', cooldownMs: 0,
     })).resolves.toMatchObject({ id: 't1' });
-    expect(rt.listTriggers(run.id)).toHaveLength(1);
+    expect(rt.listTriggers(executorSession.id)).toHaveLength(1);
     await expect(rt.observePrice({ instrumentId: 'BTC/USDT', price: 99, at: 1 })).resolves.toEqual([]);
     await rt.attachStrategy('pf1', 's1');
-    await rt.startRun(run.id);
+    await rt.startExecutorSession(executorSession.id);
     const acks = await rt.observePrice({ instrumentId: 'BTC/USDT', price: 101, at: 2 });
     expect(acks).toHaveLength(1);
     expect(acks[0]).toMatchObject({ delivery: 'delivered', effectiveRoute: 'steer' });
@@ -818,61 +818,61 @@ describe('trading runtime', () => {
     expect(detachedAcks[0]).not.toMatchObject({ delivery: 'delivered' });
     expect(delivered).toHaveLength(1);
     await expect(rt.removeTrigger('t1')).resolves.toBe(true);
-    await expect(rt.addTrigger({ id: 't2', runId: 'missing', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 1, direction: 'above', cooldownMs: 0 })).rejects.toThrow('run-not-found');
+    await expect(rt.addTrigger({ id: 't2', executorSessionId: 'missing', instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 1, direction: 'above', cooldownMs: 0 })).rejects.toThrow('session-not-found');
   });
 
   it('persists triggers across a restart', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
-    await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
+    await runtime.addTrigger({ id: 't1', executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 99, at: 1 });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 101, at: 2 });
     const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
-    expect(next.listTriggers(run.id)).toMatchObject([{ id: 't1', threshold: 100 }]);
+    expect(next.listTriggers(executorSession.id)).toMatchObject([{ id: 't1', threshold: 100 }]);
     expect((await runtime.readAudit()).some((entry) => entry.type === 'trigger.added')).toBe(true);
-    expect(next.listTriggerStates(run.id)).toMatchObject([{ id: 't1', fireCount: 1, lastFiredAt: 2, recentFires: [2] }]);
+    expect(next.listTriggerStates(executorSession.id)).toMatchObject([{ id: 't1', fireCount: 1, lastFiredAt: 2, recentFires: [2] }]);
     await next.removeTrigger('t1');
     expect((await next.readAudit()).some((entry) => entry.type === 'trigger.removed')).toBe(true);
     const third = createTestRuntime({ root, now: () => 3000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await third.recover();
-    expect(third.listTriggers(run.id)).toEqual([]);
+    expect(third.listTriggers(executorSession.id)).toEqual([]);
     await expect(third.removeTrigger('missing')).resolves.toBe(false);
-    await writeFile(join(root, 'strategies', 'main', 'runs', 'one', 'triggers.json'), '{bad');
+    await writeFile(join(root, 'strategies', 'main', 'sessions', 'one', 'triggers.json'), '{bad');
     await expect(createTestRuntime({ root, now: () => 4000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] }).recover()).rejects.toThrow();
   });
 
   it('recovers a trigger file without state fields', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'legacy', slug: 'legacy' });
-    await writeFile(join(root, 'strategies', 'main', 'runs', 'legacy', 'triggers.json'), JSON.stringify({
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'legacy', slug: 'legacy' });
+    await writeFile(join(root, 'strategies', 'main', 'sessions', 'legacy', 'triggers.json'), JSON.stringify({
       schemaVersion: 1,
-      triggers: [{ id: 't1', runId: run.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 }],
+      triggers: [{ id: 't1', executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 }],
     }));
     const next = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
-    expect(next.listTriggers(run.id)).toHaveLength(1);
-    expect(next.listTriggerStates(run.id)).toEqual([{ id: 't1', fireCount: 0 }]);
+    expect(next.listTriggers(executorSession.id)).toHaveLength(1);
+    expect(next.listTriggerStates(executorSession.id)).toEqual([{ id: 't1', fireCount: 0 }]);
   });
 
   it('persists pending approvals across a restart', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'appr', slug: 'appr' });
-    const pending = runtime.approvals.open({ runId: run.id, summary: 'buy BTC', order: { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 } });
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'appr', slug: 'appr' });
+    const pending = runtime.approvals.open({ executorSessionId: executorSession.id, summary: 'buy BTC', order: { executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 2 } });
     await new Promise((resolve) => { setTimeout(resolve, 50); });
     const restarted = createTestRuntime({ root, now: () => 3000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     expect(restarted.approvals.list()).toEqual([expect.objectContaining({ id: pending.id, status: 'pending' })]);
   });
 
-  it('rejects restarting a running run, lists runs and reads the log', async () => {
+  it('rejects restarting a running executorSession, lists executorSessions and reads the log', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
-    await runtime.startRun(run.id);
-    await expect(runtime.startRun(run.id)).rejects.toThrow('run-not-startable');
-    expect(runtime.listRuns()).toHaveLength(1);
-    await expect(runtime.readLog(run.id)).resolves.toContain('run.started');
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
+    await runtime.startExecutorSession(executorSession.id);
+    await expect(runtime.startExecutorSession(executorSession.id)).rejects.toThrow('session-not-startable');
+    expect(runtime.listExecutorSessions()).toHaveLength(1);
+    await expect(runtime.readLog(executorSession.id)).resolves.toContain('session.started');
   });
 
   it('tests a paper account and records the probe', async () => {
@@ -901,12 +901,12 @@ describe('trading runtime', () => {
 
   it('reports missing strategy and invalid paper execution', async () => {
     await seed();
-    await expect(runtime.createRun({
+    await expect(runtime.createExecutorSession({
       strategyId: 'missing',
       execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
       name: 'x',
     })).rejects.toThrow('strategy-not-found');
-    await expect(runtime.createRun({
+    await expect(runtime.createExecutorSession({
       strategyId: 'pf1',
       execution: { kind: 'paper' } as never,
       name: 'x',
@@ -929,15 +929,15 @@ describe('trading runtime', () => {
     await expect(runtime.removeAccount('a1')).rejects.toThrow('account-not-found');
   });
 
-  it('refuses to remove an account with an active run or open position', async () => {
+  it('refuses to remove an account with an active executorSession or open position', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
-    await expect(runtime.removeAccount('a1')).rejects.toThrow('run-active');
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
+    await expect(runtime.removeAccount('a1')).rejects.toThrow('session-active');
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.attachStrategy('pf1', '');
-    const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
-    await runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' });
-    await runtime.stopRun(run.id);
+    const order = { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
+    await runtime.placeOrder({ executorSessionId: executorSession.id, intent: order, approval: 'allowed-once' });
+    await runtime.stopExecutorSession(executorSession.id);
     await expect(runtime.removeAccount('a1')).rejects.toThrow('position-open');
   });
 
@@ -950,10 +950,10 @@ describe('trading runtime', () => {
     await expect(runtime.removeStrategy('pf1', 2)).rejects.toThrow('strategy-not-found');
   });
 
-  it('removes the strategy document with the strategy and refuses strategies with runs', async () => {
+  it('removes the strategy document with the strategy and refuses strategies with executorSessions', async () => {
     await seed();
-    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
-    await expect(runtime.removeStrategy('pf1', 1)).rejects.toThrow('strategy-has-runs');
+    await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
+    await expect(runtime.removeStrategy('pf1', 1)).rejects.toThrow('strategy-has-sessions');
 
     const temp = parseStrategy({ id: 'pf2', name: 'Temp', slug: 'temp' });
     if (!temp.ok) throw new Error(temp.message);
@@ -1021,28 +1021,28 @@ describe('trading runtime', () => {
   });
 
   /*
-   * 旧的「策略挂账户 / 设活动账户」动作已删除:账户只由 Run 的 execution 绑定。
+   * 旧的「策略挂账户 / 设活动账户」动作已删除:账户只由 Executor Session 的 execution 绑定。
    * 这里钉住替代它们的两条不变量 —— 回测不占账户,同一账户不能有两条未停止的
-   * 实盘类 Run。
+   * 实盘类 Executor Session。
    */
-  it('runs a backtest beside an active run but not two live-class runs on one account', async () => {
+  it('runs a backtest beside an active executor session but not two live-class executor sessions on one account', async () => {
     await seed();
-    const paper = await runtime.createRun({
+    const paper = await runtime.createExecutorSession({
       strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'paper', slug: 'paper',
     });
-    const backtest = await runtime.createBacktestRun({
+    const backtest = await runtime.createBacktestExecutorSession({
       strategyId: 'pf1', name: 'sim', initialCash: 1000, bars: [],
       result: {
         engineId: 'builtin:simple', initialCash: 1000, finalEquity: 1000, pnl: 0, pnlPct: 0,
         maxDrawdownPct: 0, trades: [], cost: { feeBps: 0, slippageBps: 0, fundingBps: 0, asOf: 1000 },
       },
     });
-    expect(backtest.run.execution).toEqual({ kind: 'backtest', initialCash: 1000, engineId: 'builtin:simple' });
-    // 回测没有账户,不参与 run-active 检查。
-    expect(runtime.listRuns().map((item) => item.id)).toEqual([paper.id, backtest.run.id]);
-    await expect(runtime.createRun({
+    expect(backtest.executorSession.execution).toEqual({ kind: 'backtest', initialCash: 1000, engineId: 'builtin:simple' });
+    // 回测没有账户,不参与 session-active 检查。
+    expect(runtime.listExecutorSessions().map((item) => item.id)).toEqual([paper.id, backtest.executorSession.id]);
+    await expect(runtime.createExecutorSession({
       strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'second', slug: 'second',
-    })).rejects.toThrow('run-active');
+    })).rejects.toThrow('session-active');
   });
 
   it('attaches and detaches a strategy session', async () => {
@@ -1058,38 +1058,38 @@ describe('trading runtime', () => {
     await expect(runtime.detachStrategy('missing')).rejects.toThrow('strategy-not-found');
   });
 
-  it('requires the run strategy to be attached to its session before ordering', async () => {
+  it('requires the executorSession strategy to be attached to its session before ordering', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
-    await runtime.startRun(run.id);
-    const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
-    await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'strategy-unattached' });
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one', sessionId: 's1' });
+    await runtime.startExecutorSession(executorSession.id);
+    const order = { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
+    await expect(runtime.placeOrder({ executorSessionId: executorSession.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'strategy-unattached' });
     await runtime.attachStrategy('pf1', 's1');
-    await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
+    await expect(runtime.placeOrder({ executorSessionId: executorSession.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
   });
 
   it('latches and resets the kill switch with an audit trail', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
-    await runtime.startRun(run.id);
-    await runtime.setKillSwitch(run.id, true);
-    const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
-    await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'kill-switch' });
-    expect((await runtime.readJournal(run.id, 'audit')).records.some((record) => record.type === 'run.kill_switch')).toBe(true);
-    expect((await runtime.readAudit()).some((entry) => entry.type === 'run.kill_switch')).toBe(true);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
+    await runtime.startExecutorSession(executorSession.id);
+    await runtime.setKillSwitch(executorSession.id, true);
+    const order = { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
+    await expect(runtime.placeOrder({ executorSessionId: executorSession.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'kill-switch' });
+    expect((await runtime.readJournal(executorSession.id, 'audit')).records.some((record) => record.type === 'session.kill_switch')).toBe(true);
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'session.kill_switch')).toBe(true);
     const restarted = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
-    expect(restarted.status(run.id).killSwitch).toBe(true);
-    await restarted.startRun(run.id);
-    await expect(restarted.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'kill-switch' });
-    await runtime.setKillSwitch(run.id, false);
-    await expect(runtime.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
-    await expect(runtime.setKillSwitch('missing', true)).rejects.toThrow('run-not-found');
+    expect(restarted.status(executorSession.id).killSwitch).toBe(true);
+    await restarted.startExecutorSession(executorSession.id);
+    await expect(restarted.placeOrder({ executorSessionId: executorSession.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'kill-switch' });
+    await runtime.setKillSwitch(executorSession.id, false);
+    await expect(runtime.placeOrder({ executorSessionId: executorSession.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: true });
+    await expect(runtime.setKillSwitch('missing', true)).rejects.toThrow('session-not-found');
   });
 
-  it('refuses to create a paper run whose executor is missing', async () => {
+  it('refuses to create a paper executorSession whose executor is missing', async () => {
     await seed();
-    await expect(runtime.createRun({
+    await expect(runtime.createExecutorSession({
       strategyId: 'pf1',
       execution: { kind: 'paper', accounts: [{ executorId: 'paper:missing', initialCash: 1000 }] },
       name: 'two', slug: 'two',
@@ -1104,26 +1104,26 @@ describe('trading runtime', () => {
     const selected = parseStrategy({ id: 'pf2', name: 'Selected', slug: 'selected', riskRuleId: 'test:deny' });
     if (!selected.ok) throw new Error(selected.message);
     await rt.strategies.create(selected.value, 1);
-    const run = await rt.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
-    await rt.startRun(run.id);
-    const order = { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
-    await expect(rt.placeOrder({ runId: run.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'plugin-deny' });
+    const executorSession = await rt.createExecutorSession({ strategyId: 'pf2', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
+    await rt.startExecutorSession(executorSession.id);
+    const order = { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
+    await expect(rt.placeOrder({ executorSessionId: executorSession.id, intent: order, approval: 'allowed-once' })).resolves.toMatchObject({ ok: false, code: 'plugin-deny' });
   });
 
-  it('rejects a second unfinished run on the same account', async () => {
+  it('rejects a second unfinished executor session on the same account', async () => {
     await seed();
-    await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
-    await expect(runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'two', slug: 'two' })).rejects.toThrow('run-active');
+    await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'one', slug: 'one' });
+    await expect(runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'two', slug: 'two' })).rejects.toThrow('session-active');
   });
 
   it('reports a missing strategy when placing an order', async () => {
     await seed();
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'gone', slug: 'gone' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'gone', slug: 'gone' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.strategies.remove('pf1', 1);
     await expect(runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: false, code: 'strategy-not-found' });
   });
 
@@ -1164,16 +1164,16 @@ describe('trading runtime', () => {
     await seed(external('sim1', 'sim'), { limits: { ...TEST_LIMITS, maxPositionNotional: 150 } });
     await expect(runtime.accountSummary('sim1')).resolves.toMatchObject({ cash: 5000, positionsValue: 100, equity: 5100 });
     await expect(runtime.accountPositions('sim1')).resolves.toMatchObject([{ instrumentId: 'BTC/USDT', notional: 100 }]);
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startExecutorSession(executorSession.id);
     await expect(runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: false, code: 'max-position-notional' });
-    await expect(runtime.openOrders(run.id)).resolves.toEqual([{ clientOrderId: 'o1', filledQty: 0, status: 'venue' }]);
-    await expect(runtime.cancelOrder(run.id, 'o1')).resolves.toBe(true);
-    await expect(runtime.reconcileRun(run.id)).resolves.toEqual({ ok: true });
-    await expect(runtime.openOrders(run.id)).resolves.toEqual([{ clientOrderId: 'o1', filledQty: 0, status: 'venue' }]);
+    await expect(runtime.openOrders(executorSession.id)).resolves.toEqual([{ clientOrderId: 'o1', filledQty: 0, status: 'venue' }]);
+    await expect(runtime.cancelOrder(executorSession.id, 'o1')).resolves.toBe(true);
+    await expect(runtime.reconcileExecutorSession(executorSession.id)).resolves.toEqual({ ok: true });
+    await expect(runtime.openOrders(executorSession.id)).resolves.toEqual([{ clientOrderId: 'o1', filledQty: 0, status: 'venue' }]);
   });
 
   /*
@@ -1202,17 +1202,17 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'testnet' });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     // 本地账本说它挂着，交易所说没有 → 它不该出现在挂单表里。
-    await expect(runtime.openOrders(run.id)).resolves.toEqual([]);
+    await expect(runtime.openOrders(executorSession.id)).resolves.toEqual([]);
     // 交易所也列出来时才出现，且用的是本地那一行（信息更全）。
     venueRows = [{ clientOrderId: 'c1', side: 'buy', origQty: '0.01', price: '60000', executedQty: '0', orderId: 77 }];
-    await expect(runtime.openOrders(run.id)).resolves.toMatchObject([{ clientOrderId: 'c1', instrumentId: 'BTC/USDT', qty: 0.01 }]);
+    await expect(runtime.openOrders(executorSession.id)).resolves.toMatchObject([{ clientOrderId: 'c1', instrumentId: 'BTC/USDT', qty: 0.01 }]);
   });
 
   it('marks local rows stale when the venue cannot be read', async () => {
@@ -1233,14 +1233,14 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'testnet' });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     // 读不到交易所：本地照常给出，但**必须自己说出来**它没核对过。
-    await expect(runtime.openOrders(run.id)).resolves.toMatchObject([{ clientOrderId: 'c1', stale: true }]);
+    await expect(runtime.openOrders(executorSession.id)).resolves.toMatchObject([{ clientOrderId: 'c1', stale: true }]);
   });
 
   it('closes a local order the venue says does not exist', async () => {
@@ -1264,18 +1264,18 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'testnet' });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     // 交易所明确说"不存在" → 本地记录终止，且**不算同步失败**（那是"没问到"，不是"没有"）。
-    await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 0, failures: [] });
+    await expect(runtime.syncExecutorSession(executorSession.id)).resolves.toEqual({ synced: 0, failures: [] });
     // c1 消失，交易所上那张 v2 仍在。
-    await expect(runtime.openOrders(run.id)).resolves.toMatchObject([{ clientOrderId: 'v2', status: 'venue' }]);
+    await expect(runtime.openOrders(executorSession.id)).resolves.toMatchObject([{ clientOrderId: 'v2', status: 'venue' }]);
     // 再同步一次仍然安静：它已经是终态，不会每轮都报一次失败。
-    await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 0, failures: [] });
+    await expect(runtime.syncExecutorSession(executorSession.id)).resolves.toEqual({ synced: 0, failures: [] });
   });
 
   it('keeps a local order open when the venue read merely failed', async () => {
@@ -1299,14 +1299,14 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'testnet' });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
-    await expect(runtime.syncRun(run.id)).resolves.toMatchObject({ synced: 0, failures: [{ clientOrderId: 'c1' }] });
-    expect((await runtime.readJournal(run.id, 'transactions')).records.some(
+    await expect(runtime.syncExecutorSession(executorSession.id)).resolves.toMatchObject({ synced: 0, failures: [{ clientOrderId: 'c1' }] });
+    expect((await runtime.readJournal(executorSession.id, 'transactions')).records.some(
       (record) => record['type'] === 'order-closed',
     )).toBe(false);
   });
@@ -1320,7 +1320,7 @@ describe('trading runtime', () => {
    * 交易所 cash 12.089 / CSV 10.410 / agent 口头 8.400。
    *
    * 浏览器只能订阅宿主的产物，不能反过来当数据的生产者。所以采样改由
-   * runtime 自己的定时器驱动；`reconcileRun` 也顺手采一次。
+   * runtime 自己的定时器驱动；`reconcileExecutorSession` 也顺手采一次。
    */
   it('writes the remote snapshot into position.csv on reconcile, without any browser', async () => {
     let cash = 5000;
@@ -1334,12 +1334,12 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'testnet' });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startExecutorSession(executorSession.id);
     // 交易所那边余额变了（入金、外部成交、他人的仓位……都算），本地一无所知。
     cash = 12.08928997;
-    await runtime.reconcileRun(run.id);
-    const curve = await runtime.runEquity(run.id, { sample: false });
+    await runtime.reconcileExecutorSession(executorSession.id);
+    const curve = await runtime.runEquity(executorSession.id, { sample: false });
     expect(curve.points.length).toBeGreaterThan(0);
     expect(curve.points[curve.points.length - 1]?.cash).toBeCloseTo(12.08928997, 6);
   });
@@ -1357,12 +1357,12 @@ describe('trading runtime', () => {
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
     await local.recover();
-    const run = await local.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim2' }, name: 'sim2', slug: 'sim2' });
-    await local.startRun(run.id);
+    const executorSession = await local.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim2' }, name: 'sim2', slug: 'sim2' });
+    await local.startExecutorSession(executorSession.id);
     // 一次 observePrice 都没调用 —— 完全没有浏览器、没有行情推送。
     cash = 777;
     await new Promise((resolve) => setTimeout(resolve, 120));
-    const curve = await local.runEquity(run.id, { sample: false });
+    const curve = await local.runEquity(executorSession.id, { sample: false });
     expect(curve.points.some((point) => Math.abs(point.cash - 777) < 1e-6)).toBe(true);
     local.dispose();
   });
@@ -1392,15 +1392,15 @@ describe('trading runtime', () => {
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
     await local.recover();
-    const run = await local.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim3' }, name: 'sim3', slug: 'sim3' });
-    await local.startRun(run.id);
+    const executorSession = await local.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim3' }, name: 'sim3', slug: 'sim3' });
+    await local.startExecutorSession(executorSession.id);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(listeners.length).toBeGreaterThan(0);
     // 交易所侧余额变了，随后推送一条 ACCOUNT_UPDATE 的等价物。
     cash = 987.65;
     listeners[0]!({ kind: 'account', at: Date.now() });
     await new Promise((resolve) => setTimeout(resolve, 80));
-    const curve = await local.runEquity(run.id, { sample: false });
+    const curve = await local.runEquity(executorSession.id, { sample: false });
     expect(curve.points.some((point) => Math.abs(point.cash - 987.65) < 1e-6)).toBe(true);
     local.dispose();
   });
@@ -1435,12 +1435,12 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...account(), id: 'sim1', executorId: 'sim', mode: 'live' });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
-    await runtime.startRun(run.id, 'allowed-once');
-    const protective = await runtime.addProtectiveOrder({ runId: run.id, instrumentId: 'SOXL/USDT', side: 'buy', qty: 1, triggerPrice: 88, direction: 'above', approval: 'allowed-once' } as never);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startExecutorSession(executorSession.id, 'allowed-once');
+    const protective = await runtime.addProtectiveOrder({ executorSessionId: executorSession.id, instrumentId: 'SOXL/USDT', side: 'buy', qty: 1, triggerPrice: 88, direction: 'above', approval: 'allowed-once' } as never);
     protectiveOrders.push(protective as unknown as (typeof protectiveOrders)[number]);
-    await runtime.syncOrder(run.id, protective.clientOrderId);
-    const listed = runtime.listProtectiveOrders(run.id);
+    await runtime.syncOrder(executorSession.id, protective.clientOrderId);
+    const listed = runtime.listProtectiveOrders(executorSession.id);
     expect(listed.map((item) => item.status)).toEqual(['triggered']);
   });
 
@@ -1467,16 +1467,16 @@ describe('trading runtime', () => {
     });
     if (!strategy.ok) throw new Error(strategy.message);
     await runtime.strategies.create(strategy.value, 0);
-    const run = await runtime.createRun({ strategyId: 'pf-lev', execution: { kind: 'testnet', accountId: 'lev1' }, name: 'lev', slug: 'lev-run' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf-lev', execution: { kind: 'testnet', accountId: 'lev1' }, name: 'lev', slug: 'lev-session' });
+    await runtime.startExecutorSession(executorSession.id);
 
-    const order = { runId: run.id, accountId: 'lev1', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
+    const order = { executorSessionId: executorSession.id, accountId: 'lev1', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' };
     await expect(runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
+      executorSessionId: executorSession.id, approval: 'allowed-once',
       intent: { ...order, clientOrderId: 'c1', instrumentId: 'BTC/USDT' },
     })).resolves.toMatchObject({ ok: true });
     await expect(runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
+      executorSessionId: executorSession.id, approval: 'allowed-once',
       intent: { ...order, clientOrderId: 'c2', instrumentId: 'ETH/USDT' },
     })).resolves.toMatchObject({ ok: true });
 
@@ -1518,11 +1518,11 @@ describe('trading runtime', () => {
     const strategy = parseStrategy({ id: 'pfflaky', name: 'Flaky', slug: 'flaky', riskRuleConfig: { limits: TEST_LIMITS } });
     if (!strategy.ok) throw new Error(strategy.message);
     await runtime.strategies.create(strategy.value, 0);
-    const run = await runtime.createRun({ strategyId: 'pfflaky', execution: { kind: 'testnet', accountId: 'flaky1' }, name: 'flaky', slug: 'flaky' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pfflaky', execution: { kind: 'testnet', accountId: 'flaky1' }, name: 'flaky', slug: 'flaky' });
+    await runtime.startExecutorSession(executorSession.id);
     const intentInput = {
-      runId: run.id, approval: 'allowed-once' as const,
-      intent: { clientOrderId: 'unknown-1', runId: run.id, accountId: 'flaky1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once' as const,
+      intent: { clientOrderId: 'unknown-1', executorSessionId: executorSession.id, accountId: 'flaky1', instrumentId: 'BTC/USDT', side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000, basis: '' },
     };
     await expect(runtime.placeOrder(intentInput)).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
     expect(calls).toBe(1);
@@ -1530,15 +1530,15 @@ describe('trading runtime', () => {
     const restarted = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     restarted.executors.register({ id: 'flaky', modes: ['testnet'], snapshot: SNAPSHOT, async place() { calls += 1; throw new Error('fetch failed'); } });
-    await restarted.startRun(run.id);
+    await restarted.startExecutorSession(executorSession.id);
     await expect(restarted.placeOrder(intentInput)).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
     expect(calls).toBe(1);
-    await expect(restarted.resolveUnknownOrder(run.id, 'unknown-1')).resolves.toMatchObject({ id: run.id });
+    await expect(restarted.resolveUnknownOrder(executorSession.id, 'unknown-1')).resolves.toMatchObject({ id: executorSession.id });
     await expect(restarted.placeOrder(intentInput)).resolves.toMatchObject({ ok: false, code: 'order-unknown' });
     expect(calls).toBe(2);
   });
 
-  it('writes external account snapshots into the run result', async () => {
+  it('writes external account snapshots into the executorSession result', async () => {
     runtime.executors.register({
       id: 'simx', modes: ['testnet'],
       async place(intent) { return { clientOrderId: intent.clientOrderId, accountId: 'sim2', instrumentId: intent.instrumentId, side: intent.side, qty: intent.qty, price: orderPrice(intent), notional: intent.qty * orderPrice(intent), feeNotional: 1, at: 1 }; },
@@ -1548,22 +1548,22 @@ describe('trading runtime', () => {
     const strategy = parseStrategy({ id: 'pf2', name: 'P2', slug: 'second', riskRuleConfig: { limits: TEST_LIMITS } });
     if (!strategy.ok) throw new Error(strategy.message);
     await runtime.strategies.create(strategy.value, 0);
-    const run = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'testnet', accountId: 'sim2' }, name: 'ext', slug: 'ext' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf2', execution: { kind: 'testnet', accountId: 'sim2' }, name: 'ext', slug: 'ext' });
+    await runtime.startExecutorSession(executorSession.id);
     await expect(runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim2', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'sim2', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: true });
     /*
      * testnet/live 的初始资金是**启动时账户里真实的权益**(500 现金 + 100 持仓)，
      * 不是账户配置的 1000，更不是凭空出现的 10_000。下单后权益仍是 600 → PnL 0。
      */
-    await expect(runtime.readSnapshot(run.id, 'result.json')).resolves.toMatchObject({
+    await expect(runtime.readSnapshot(executorSession.id, 'result.json')).resolves.toMatchObject({
       metrics: { startingEquity: 600, equity: 600, pnl: 0, fees: 1, exposurePct: 100 / 600 * 100 },
     });
   });
 
-  it('records account equity history and uses real funds as the run baseline', async () => {
+  it('records account equity history and uses real funds as the executorSession baseline', async () => {
     let clock = 1000;
     const rt = createTestRuntime({ root, now: () => clock, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     rt.executors.register({
@@ -1577,38 +1577,38 @@ describe('trading runtime', () => {
     const strategy = parseStrategy({ id: 'pfeq', name: 'EQ', slug: 'eqs', riskRuleConfig: { limits: TEST_LIMITS } });
     if (!strategy.ok) throw new Error(strategy.message);
     await rt.strategies.create(strategy.value, 0);
-    const run = await rt.createRun({ strategyId: 'pfeq', execution: { kind: 'testnet', accountId: 'eq1' }, name: 'eq', slug: 'eq-run' });
+    const executorSession = await rt.createExecutorSession({ strategyId: 'pfeq', execution: { kind: 'testnet', accountId: 'eq1' }, name: 'eq', slug: 'eq-session' });
     clock = 2000;
-    await rt.startRun(run.id);
+    await rt.startExecutorSession(executorSession.id);
     clock = 3000;
-    const history = await rt.runEquity(run.id);
+    const history = await rt.runEquity(executorSession.id);
     // 曲线从启动时的真实权益(500 现金 + 100 持仓)开始,不是账户配置的 1000。
     expect(history.points[0]).toMatchObject({ at: 2000, equity: 600 });
     expect(history.points.at(-1)).toMatchObject({ at: 3000, equity: 600, cash: 500, positionsValue: 100 });
     expect(history.points.length).toBeGreaterThanOrEqual(2);
-    await expect(rt.accountSummary('eq1', run.id)).resolves.toMatchObject({
+    await expect(rt.accountSummary('eq1', executorSession.id)).resolves.toMatchObject({
       startingEquity: 600, equity: 600, pnl: 0,
     });
     // 纯读不追加采样点。
     const before = history.points.length;
-    const again = await rt.runEquity(run.id, { sample: false });
+    const again = await rt.runEquity(executorSession.id, { sample: false });
     expect(again.points).toHaveLength(before);
     /*
      * 回填分页:限一页时先拿最近一条,hasMore 告诉页面还有更早的;再用 before
      * 往前读,读完 hasMore 变 false。回填请求不采样(不会多写一个当前点)。
      */
-    const latestPage = await rt.runEquity(run.id, { sample: false, limit: 1 });
+    const latestPage = await rt.runEquity(executorSession.id, { sample: false, limit: 1 });
     expect(latestPage.points).toHaveLength(1);
     expect(latestPage.hasMore).toBe(true);
     expect(latestPage.points[0]!.at).toBe(history.points.at(-1)!.at);
-    const olderPage = await rt.runEquity(run.id, { sample: false, limit: 10, before: latestPage.points[0]!.at });
+    const olderPage = await rt.runEquity(executorSession.id, { sample: false, limit: 10, before: latestPage.points[0]!.at });
     expect(olderPage.points.length).toBeGreaterThan(0);
     expect(olderPage.points.every((point) => point.at < latestPage.points[0]!.at)).toBe(true);
     expect(olderPage.hasMore).toBe(false);
-    const total = await rt.runEquity(run.id, { sample: false });
+    const total = await rt.runEquity(executorSession.id, { sample: false });
     expect(total.hasMore).toBe(false);
     // 回测没有账户权益。
-    const backtest = await rt.createBacktestRun({
+    const backtest = await rt.createBacktestExecutorSession({
       strategyId: 'pfeq', name: 'backtest-eq', initialCash: 1000, bars: [],
       result: {
         engineId: 'builtin:simple', initialCash: 1000, finalEquity: 1000, pnl: 0, pnlPct: 0,
@@ -1616,7 +1616,7 @@ describe('trading runtime', () => {
         cost: { feeBps: 0, slippageBps: 0, fundingBps: 0, asOf: 1 },
       },
     });
-    await expect(rt.runEquity(backtest.run.id)).resolves.toEqual({ runId: backtest.run.id, points: [], hasMore: false });
+    await expect(rt.runEquity(backtest.executorSession.id)).resolves.toEqual({ executorSessionId: backtest.executorSession.id, points: [], hasMore: false });
   });
 
   it('recomputes equity from position snapshots and historical marks', async () => {
@@ -1638,20 +1638,20 @@ describe('trading runtime', () => {
     const strategy = parseStrategy({ id: 'pfmark', name: 'MARK', slug: 'marks', riskRuleConfig: { limits: TEST_LIMITS } });
     if (!strategy.ok) throw new Error(strategy.message);
     await rt.strategies.create(strategy.value, 0);
-    const run = await rt.createRun({ strategyId: 'pfmark', execution: { kind: 'testnet', accountId: 'mark1' }, name: 'mark', slug: 'mark-run' });
+    const executorSession = await rt.createExecutorSession({ strategyId: 'pfmark', execution: { kind: 'testnet', accountId: 'mark1' }, name: 'mark', slug: 'mark-session' });
     clock = 2000;
-    await rt.startRun(run.id);
+    await rt.startExecutorSession(executorSession.id);
     clock = 3000;
-    const history = await rt.runEquity(run.id);
+    const history = await rt.runEquity(executorSession.id);
     // 3000 的持仓 1 个,价格取 2500 的历史 mark 120 → 500 + 120,不是快照里的 110。
     expect(history.points.at(-1)).toMatchObject({ at: 3000, cash: 500, positionsValue: 120, equity: 620 });
     // 持仓没变、台账不再写新行:4000 的当前点仍要用行情 + 最后持仓算出来。
     clock = 4000;
-    const live = await rt.runEquity(run.id, { minIntervalMs: 999_999 });
+    const live = await rt.runEquity(executorSession.id, { minIntervalMs: 999_999 });
     expect(live.points.at(-1)).toMatchObject({ at: 4000, cash: 500, positionsValue: 120, equity: 620 });
   });
 
-  it('refuses to start a testnet run when reconciliation fails', async () => {
+  it('refuses to start a testnet executorSession when reconciliation fails', async () => {
     runtime.executors.register({
       snapshot: SNAPSHOT,
       id: 'badrec', modes: ['testnet'],
@@ -1664,13 +1664,13 @@ describe('trading runtime', () => {
     const strategy = parseStrategy({ id: 'pfbad', name: 'Bad', slug: 'badrec' });
     if (!strategy.ok) throw new Error(strategy.message);
     await runtime.strategies.create(strategy.value, 0);
-    const run = await runtime.createRun({ strategyId: 'pfbad', execution: { kind: 'testnet', accountId: 'bad1' }, name: 'bad', slug: 'bad' });
-    await expect(runtime.startRun(run.id)).rejects.toThrow('reconcile-failed');
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pfbad', execution: { kind: 'testnet', accountId: 'bad1' }, name: 'bad', slug: 'bad' });
+    await expect(runtime.startExecutorSession(executorSession.id)).rejects.toThrow('reconcile-failed');
   });
 
   it('rejects an execution kind that disagrees with the account mode', async () => {
     await seed();
-    await expect(runtime.createRun({
+    await expect(runtime.createExecutorSession({
       strategyId: 'pf1', execution: { kind: 'live', accountId: 'a1' }, name: 'lying', slug: 'lying',
     })).rejects.toThrow('mode-mismatch');
   });
@@ -1679,24 +1679,24 @@ describe('trading runtime', () => {
     const live = parseAccount({ ...account(), id: 'live1', executorId: 'paper:binance:spot', mode: 'live' });
     if (!live.ok) throw new Error(live.message);
     await seed(live.value);
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-paper' });
-    await expect(runtime.startRun(run.id, 'allowed-once')).rejects.toThrow('mode-unsupported');
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-paper' });
+    await expect(runtime.startExecutorSession(executorSession.id, 'allowed-once')).rejects.toThrow('mode-unsupported');
     await expect(runtime.testAccount('live1')).resolves.toMatchObject({ ok: false, code: 'mode-unsupported' });
   });
 
-  it('requires a run-level approval for live autonomous', async () => {
+  it('requires a session-level approval for live autonomous', async () => {
     await seed(account('live1', 'live'));
     runtime.executors.register({ id: 'hyperliquid', modes: ['testnet', 'live'], async place() { return {}; } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-one', riskRuleId: 'full-access' });
-    await expect(runtime.startRun(run.id)).rejects.toThrow('approval-rejected');
-    await expect(runtime.startRun(run.id, 'allowed-once')).resolves.toMatchObject({ status: 'running' });
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-one', riskRuleId: 'full-access' });
+    await expect(runtime.startExecutorSession(executorSession.id)).rejects.toThrow('approval-rejected');
+    await expect(runtime.startExecutorSession(executorSession.id, 'allowed-once')).resolves.toMatchObject({ status: 'running' });
   });
 
-  it('does not require run-level approval for live human-approval', async () => {
+  it('does not require session-level approval for live human-approval', async () => {
     await seed(account('live1', 'live'));
     runtime.executors.register({ id: 'hyperliquid', modes: ['testnet', 'live'], async place() { return {}; } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-two', riskRuleId: 'human-approval' });
-    await expect(runtime.startRun(run.id)).resolves.toMatchObject({ status: 'running' });
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'live', slug: 'live-two', riskRuleId: 'human-approval' });
+    await expect(runtime.startExecutorSession(executorSession.id)).resolves.toMatchObject({ status: 'running' });
   });
 
   it('rejects a strategy that references an unregistered rule', async () => {
@@ -1706,15 +1706,15 @@ describe('trading runtime', () => {
     await expect(runtime.strategies.read()).resolves.toMatchObject({ items: [] });
   });
 
-  it('freezes the selected rule on a run', async () => {
+  it('freezes the selected rule on a executorSession', async () => {
     runtime.riskRules.register({ id: 'deny:test', version: '2', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
     await seed();
     const parsed = parseStrategy({ id: 'pf2', name: 'P2', slug: 'policy', riskRuleId: 'deny:test' });
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.createStrategy(parsed.value, 1);
-    const run = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Policy run' });
-    expect(run.riskRuleId).toBe('deny:test');
-    const backtest = await runtime.createRun({ strategyId: 'pf2', execution: { kind: 'backtest', initialCash: 1000 }, name: 'Backtest' });
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf2', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Policy executorSession' });
+    expect(executorSession.riskRuleId).toBe('deny:test');
+    const backtest = await runtime.createExecutorSession({ strategyId: 'pf2', execution: { kind: 'backtest', initialCash: 1000 }, name: 'Backtest' });
     expect(backtest.riskRuleId).toBe('deny:test');
   });
 
@@ -1724,23 +1724,23 @@ describe('trading runtime', () => {
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.accounts.create(account(), 0);
     await runtime.createStrategy(parsed.value, 0);
-    const run = await runtime.createRun({ strategyId: 'pf4', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Fallback' });
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf4', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Fallback' });
     remove();
     // 一个不存在的 fallback 仍然要拒绝，不能悄悄换成任何规则。
-    await expect(runtime.startRun(run.id, undefined, 'missing:rule')).rejects.toThrow('risk-rule-missing');
-    const started = await runtime.startRun(run.id, undefined, 'full-access');
+    await expect(runtime.startExecutorSession(executorSession.id, undefined, 'missing:rule')).rejects.toThrow('risk-rule-missing');
+    const started = await runtime.startExecutorSession(executorSession.id, undefined, 'full-access');
     expect(started.riskRuleId).toBe('full-access');
-    expect(await runtime.readAudit(10)).toContainEqual(expect.objectContaining({ type: 'run.risk-rule-fallback', runId: run.id, from: 'deny:test', to: 'full-access' }));
+    expect(await runtime.readAudit(10)).toContainEqual(expect.objectContaining({ type: 'session.risk-rule-fallback', executorSessionId: executorSession.id, from: 'deny:test', to: 'full-access' }));
   });
 
-  it('refuses to create an execution run when the selected rule disappeared', async () => {
+  it('refuses to create an execution executorSession when the selected rule disappeared', async () => {
     const remove = runtime.riskRules.register({ id: 'deny:test', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
     const parsed = parseStrategy({ id: 'pf3', name: 'P3', slug: 'policy3', riskRuleId: 'deny:test' });
     if (!parsed.ok) throw new Error(parsed.message);
     await runtime.accounts.create(account(), 0);
     await runtime.createStrategy(parsed.value, 0);
     remove();
-    await expect(runtime.createRun({ strategyId: 'pf3', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Gone' }))
+    await expect(runtime.createExecutorSession({ strategyId: 'pf3', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Gone' }))
       .rejects.toThrow('risk-rule-missing');
   });
 
@@ -1776,39 +1776,39 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...base, id: 'sim1', executorId: 'sim', mode: 'testnet' });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startExecutorSession(executorSession.id);
     const placed = await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     expect(placed).toMatchObject({ ok: true, order: { clientOrderId: 'c1', filledQty: 0.004 } });
-    expect(await runtime.openOrders(run.id)).toMatchObject([{ clientOrderId: 'c1', filledQty: 0.004, status: 'partial' }]);
+    expect(await runtime.openOrders(executorSession.id)).toMatchObject([{ clientOrderId: 'c1', filledQty: 0.004, status: 'partial' }]);
 
     // CSV 一行一单:同步只更新这张单的累计成交量(0.006),不是把 0.006 再叠一次。
-    await expect(runtime.syncOrder(run.id, 'c1')).resolves.toMatchObject({ clientOrderId: 'c1', filledQty: 0.006, status: 'partial' });
-    let fills = (await runtime.readJournal(run.id, 'transactions')).records.filter((record) => record['type'] === 'fill');
+    await expect(runtime.syncOrder(executorSession.id, 'c1')).resolves.toMatchObject({ clientOrderId: 'c1', filledQty: 0.006, status: 'partial' });
+    let fills = (await runtime.readJournal(executorSession.id, 'transactions')).records.filter((record) => record['type'] === 'fill');
     expect(fills.map((record) => (record['fill'] as Record<string, unknown>)['qty'])).toEqual([0.006]);
-    await expect(runtime.syncOrder(run.id, 'c1')).resolves.toMatchObject({ filledQty: 0.006 });
-    fills = (await runtime.readJournal(run.id, 'transactions')).records.filter((record) => record['type'] === 'fill');
+    await expect(runtime.syncOrder(executorSession.id, 'c1')).resolves.toMatchObject({ filledQty: 0.006 });
+    fills = (await runtime.readJournal(executorSession.id, 'transactions')).records.filter((record) => record['type'] === 'fill');
     expect(fills).toHaveLength(1);
 
     status = 'filled';
-    await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 1, failures: [] });
-    expect(await runtime.openOrders(run.id)).toEqual([]);
-    expect((await runtime.readJournal(run.id, 'transactions')).records.some((record) => record['type'] === 'fill')).toBe(true);
+    await expect(runtime.syncExecutorSession(executorSession.id)).resolves.toEqual({ synced: 1, failures: [] });
+    expect(await runtime.openOrders(executorSession.id)).toEqual([]);
+    expect((await runtime.readJournal(executorSession.id, 'transactions')).records.some((record) => record['type'] === 'fill')).toBe(true);
     // 终态之后再同步是空操作：不再问交易所，也不重复写账。
-    await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 0, failures: [] });
-    await expect(runtime.syncOrder(run.id, 'c1')).resolves.toMatchObject({ status: 'filled' });
+    await expect(runtime.syncExecutorSession(executorSession.id)).resolves.toEqual({ synced: 0, failures: [] });
+    await expect(runtime.syncOrder(executorSession.id, 'c1')).resolves.toMatchObject({ status: 'filled' });
 
     // 重启后仍知道这张单：从 journal 重建，不依赖内存。
     const restarted = createTestRuntime({ root, now: () => 1000, executors: runtime.executors, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
-    expect(await restarted.openOrders(run.id)).toEqual([]);
-    await restarted.startRun(run.id);
+    expect(await restarted.openOrders(executorSession.id)).toEqual([]);
+    await restarted.startExecutorSession(executorSession.id);
     await expect(restarted.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: true, duplicate: true });
   });
 
@@ -1825,11 +1825,11 @@ describe('trading runtime', () => {
       async openOrders() { return []; },
     });
     await seed(external('sim1', 'sim'), { limits: { ...TEST_LIMITS, maxDailyNotional: 1000, maxDailyOrders: 10 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startExecutorSession(executorSession.id);
     const place = (id: string) => runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: id, runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: id, executorSessionId: executorSession.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     await expect(place('c1')).resolves.toMatchObject({ ok: true });
     // 第一张 600 在挂；第二张再加 600 就超过 1000 的日上限。
@@ -1848,11 +1848,11 @@ describe('trading runtime', () => {
       },
     });
     await seed(external('sim1', 'sim'), { limits: { ...TEST_LIMITS, maxLeverage: 2, maxPositionNotional: 100000, maxDailyNotional: 100000, maxOrderNotional: 100000 } });
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startExecutorSession(executorSession.id);
     await expect(runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.001, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.001, limitPrice: 60000, basis: '' },
     })).resolves.toMatchObject({ ok: false, code: 'max-leverage' });
   });
 
@@ -1886,31 +1886,31 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...base, id: 'sim1', executorId: 'sim', mode: 'testnet' });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
-    expect(await runtime.openOrders(run.id)).toEqual([
+    expect(await runtime.openOrders(executorSession.id)).toEqual([
       { clientOrderId: 'c1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, price: 60000, filledQty: 0, status: 'open', venueOrderId: 'v1' },
       { clientOrderId: 'v2', side: 'sell', qty: 2, price: 50, filledQty: 0.5, status: 'venue', venueOrderId: '9' },
       { clientOrderId: 'v3', side: 'buy', qty: 3, price: 1.5, filledQty: 1, status: 'venue', venueOrderId: 'abc' },
     ]);
 
     failing = true;
-    await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 0, failures: [{ clientOrderId: 'c1', message: 'exchange offline' }] });
+    await expect(runtime.syncExecutorSession(executorSession.id)).resolves.toEqual({ synced: 0, failures: [{ clientOrderId: 'c1', message: 'exchange offline' }] });
     failing = false;
 
-    await expect(runtime.cancelOrder(run.id, 'c1')).resolves.toBe(true);
+    await expect(runtime.cancelOrder(executorSession.id, 'c1')).resolves.toBe(true);
     // 交易所那边撤掉了：挂单表跟着它走，c1 不再出现。
     canceled = true;
-    expect(await runtime.openOrders(run.id)).toEqual([
+    expect(await runtime.openOrders(executorSession.id)).toEqual([
       { clientOrderId: 'v2', side: 'sell', qty: 2, price: 50, filledQty: 0.5, status: 'venue', venueOrderId: '9' },
       { clientOrderId: 'v3', side: 'buy', qty: 3, price: 1.5, filledQty: 1, status: 'venue', venueOrderId: 'abc' },
     ]);
-    expect((await runtime.readJournal(run.id, 'transactions')).records.some((record) => record['type'] === 'order-closed' && record['resolution'] === 'canceled')).toBe(true);
-    await expect(runtime.syncOrder(run.id, 'missing')).rejects.toThrow('order-not-found');
+    expect((await runtime.readJournal(executorSession.id, 'transactions')).records.some((record) => record['type'] === 'order-closed' && record['resolution'] === 'canceled')).toBe(true);
+    await expect(runtime.syncOrder(executorSession.id, 'missing')).rejects.toThrow('order-not-found');
   });
 
   it('keeps local open orders when the exchange list fails, and skips executors without a status query', async () => {
@@ -1934,17 +1934,17 @@ describe('trading runtime', () => {
     const parsed = parseAccount({ ...base, id: 'sim1', executorId: 'sim', mode: 'testnet' });
     if (!parsed.ok) throw new Error(parsed.message);
     await seed(parsed.value);
-    const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'sim1' }, name: 'sim', slug: 'sim' });
+    await runtime.startExecutorSession(executorSession.id);
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'sim1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: '' },
     });
     listFails = true;
-    expect(await runtime.openOrders(run.id)).toMatchObject([{ clientOrderId: 'c1' }]);
+    expect(await runtime.openOrders(executorSession.id)).toMatchObject([{ clientOrderId: 'c1' }]);
     // 执行器没有 orderStatus：同步是空操作，不报错也不改账。
-    await expect(runtime.syncRun(run.id)).resolves.toEqual({ synced: 0, failures: [] });
-    await expect(runtime.syncOrder(run.id, 'c1')).resolves.toMatchObject({ clientOrderId: 'c1', status: 'open' });
-    await expect(runtime.cancelOrder(run.id, 'c1')).resolves.toBe(false);
+    await expect(runtime.syncExecutorSession(executorSession.id)).resolves.toEqual({ synced: 0, failures: [] });
+    await expect(runtime.syncOrder(executorSession.id, 'c1')).resolves.toMatchObject({ clientOrderId: 'c1', status: 'open' });
+    await expect(runtime.cancelOrder(executorSession.id, 'c1')).resolves.toBe(false);
   });
 });

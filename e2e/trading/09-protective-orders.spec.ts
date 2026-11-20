@@ -7,7 +7,7 @@ import { createPaperRun, openChart, unique } from './helpers.ts';
  *
  * 先通过面板买 0.001 BTC，再以图表最新价为基准挂一对 OCO 保护单；本故事只
  * 验证“挂上”，触发执行由 host 的 protective-order runtime 测试覆盖。paper 账户
- * 属于 Run，所以先在交易页建一条并启动，再回图表从面板选它。
+ * 属于 Executor Session，所以先在交易页建一条并启动，再回图表从面板选它。
  */
 test('paper 持仓可以从 Vela 面板挂止盈止损', async ({ page }, testInfo) => {
   await openChart(page);

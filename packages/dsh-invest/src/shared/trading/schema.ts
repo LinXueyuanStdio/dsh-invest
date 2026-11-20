@@ -10,19 +10,19 @@ import {
   type OrderIntent,
   type Strategy,
   type RiskLimits,
-  type CreateRunExecution,
-  type RunExecution,
-  type RunStatus,
+  type CreateExecutorSessionExecution,
+  type ExecutorSessionExecution,
+  type ExecutorSessionStatus,
   type SymbolLeverage,
   type TradingAccount,
-  type TradingRun,
+  type ExecutorSession,
 } from './types.ts';
 
 /** 解析结果。 */
 export type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string };
 
 const EXECUTION_MODES: readonly ExecutionMode[] = ['paper', 'testnet', 'live'];
-const RUN_STATUSES: readonly RunStatus[] = ['created', 'running', 'paused', 'stopped', 'interrupted'];
+const RUN_STATUSES: readonly ExecutorSessionStatus[] = ['created', 'running', 'paused', 'stopped', 'interrupted'];
 const ACCOUNT_STATES: readonly AccountState[] = ['connected', 'unauthorized', 'unreachable', 'read-only'];
 const MARGIN_MODES: readonly TradingAccount['marginMode'][] = ['cross', 'isolated'];
 const POSITION_MODES: readonly TradingAccount['positionMode'][] = ['one-way', 'hedge'];
@@ -212,66 +212,66 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
  * @param raw - 执行目标原文。
  * @returns 收窄后的执行目标。
  */
-export function parseExecution(raw: unknown): Parsed<RunExecution> {
-  if (typeof raw !== 'object' || raw === null) return { ok: false, message: 'run.execution is required' };
+export function parseExecution(raw: unknown): Parsed<ExecutorSessionExecution> {
+  if (typeof raw !== 'object' || raw === null) return { ok: false, message: 'session.execution is required' };
   const value = raw as Record<string, unknown>;
   if (value.kind === 'backtest') {
     const initialCash = amount(value.initialCash);
-    if (initialCash === undefined || initialCash <= 0) return { ok: false, message: 'run.execution.initialCash must be positive' };
+    if (initialCash === undefined || initialCash <= 0) return { ok: false, message: 'session.execution.initialCash must be positive' };
     const engineId = text(value.engineId);
     return { ok: true, value: { kind: 'backtest', initialCash, ...(engineId === undefined ? {} : { engineId }) } };
   }
   const kind = oneOf(value.kind, EXECUTION_MODES);
   const accountId = text(value.accountId);
-  if (kind === undefined) return { ok: false, message: 'run.execution.kind is invalid' };
+  if (kind === undefined) return { ok: false, message: 'session.execution.kind is invalid' };
   if (kind === 'paper') {
-    if (!Array.isArray(value.accounts)) return { ok: false, message: 'run.execution.accounts is required' };
+    if (!Array.isArray(value.accounts)) return { ok: false, message: 'session.execution.accounts is required' };
     const accounts: Array<{ accountId: string; executorId: string; initialCash: number; leverage?: number; label?: string }> = [];
     for (const rawAccount of value.accounts) {
-      if (typeof rawAccount !== 'object' || rawAccount === null) return { ok: false, message: 'run.execution.accounts item is invalid' };
+      if (typeof rawAccount !== 'object' || rawAccount === null) return { ok: false, message: 'session.execution.accounts item is invalid' };
       const row = rawAccount as Record<string, unknown>;
       const account = text(row.accountId);
       const executorId = text(row.executorId);
       const initialCash = amount(row.initialCash);
       const leverage = amount(row.leverage);
       const label = text(row.label);
-      if (account === undefined) return { ok: false, message: 'run.execution.accounts[].accountId is required' };
-      if (executorId === undefined || !executorId.startsWith('paper:')) return { ok: false, message: 'run.execution.accounts[].executorId must be a paper executor' };
-      if (initialCash === undefined || initialCash <= 0) return { ok: false, message: 'run.execution.accounts[].initialCash must be positive' };
-      if (row.leverage !== undefined && (leverage === undefined || leverage < 1 || leverage > 125)) return { ok: false, message: 'run.execution.accounts[].leverage must be 1..125' };
+      if (account === undefined) return { ok: false, message: 'session.execution.accounts[].accountId is required' };
+      if (executorId === undefined || !executorId.startsWith('paper:')) return { ok: false, message: 'session.execution.accounts[].executorId must be a paper executor' };
+      if (initialCash === undefined || initialCash <= 0) return { ok: false, message: 'session.execution.accounts[].initialCash must be positive' };
+      if (row.leverage !== undefined && (leverage === undefined || leverage < 1 || leverage > 125)) return { ok: false, message: 'session.execution.accounts[].leverage must be 1..125' };
       accounts.push({ accountId: account, executorId, initialCash, ...(leverage === undefined ? {} : { leverage }), ...(label === undefined ? {} : { label }) });
     }
-    if (accounts.length === 0) return { ok: false, message: 'run.execution.accounts must not be empty' };
+    if (accounts.length === 0) return { ok: false, message: 'session.execution.accounts must not be empty' };
     return { ok: true, value: { kind: 'paper', accounts } };
   }
-  if (accountId === undefined) return { ok: false, message: 'run.execution.accountId is required' };
+  if (accountId === undefined) return { ok: false, message: 'session.execution.accountId is required' };
   return { ok: true, value: { kind, accountId } };
 }
 
 /**
- * 解析「新建 Run」的执行目标：paper 允许只带执行器与起始资金，不带账户。
+ * 解析「新建 Executor Session」的执行目标：paper 允许只带执行器与起始资金，不带账户。
  *
- * 落盘的 `RunExecution` 仍然只有 `accountId` 形状；per-Run 纸面账户由 runtime
+ * 落盘的 `ExecutorSessionExecution` 仍然只有 `accountId` 形状；per-Executor Session 纸面账户由 runtime
  * 在创建时生成，这里只是把 API 入参收窄。
  */
-export function parseExecutionInput(raw: unknown): Parsed<CreateRunExecution> {
+export function parseExecutionInput(raw: unknown): Parsed<CreateExecutorSessionExecution> {
   if (typeof raw === 'object' && raw !== null) {
     const value = raw as Record<string, unknown>;
     if (value.kind === 'paper') {
-      if (!Array.isArray(value.accounts)) return { ok: false, message: 'run.execution.accounts is required' };
+      if (!Array.isArray(value.accounts)) return { ok: false, message: 'session.execution.accounts is required' };
       const accounts: Array<{ executorId: string; initialCash: number; leverage?: number }> = [];
       for (const rawAccount of value.accounts) {
-        if (typeof rawAccount !== 'object' || rawAccount === null) return { ok: false, message: 'run.execution.accounts item is invalid' };
+        if (typeof rawAccount !== 'object' || rawAccount === null) return { ok: false, message: 'session.execution.accounts item is invalid' };
         const row = rawAccount as Record<string, unknown>;
         const executorId = text(row.executorId);
-        if (executorId === undefined || !executorId.startsWith('paper:')) return { ok: false, message: 'run.execution.accounts[].executorId must be a paper executor' };
+        if (executorId === undefined || !executorId.startsWith('paper:')) return { ok: false, message: 'session.execution.accounts[].executorId must be a paper executor' };
         const initialCash = amount(row.initialCash);
-        if (initialCash === undefined || initialCash <= 0) return { ok: false, message: 'run.execution.accounts[].initialCash must be positive' };
+        if (initialCash === undefined || initialCash <= 0) return { ok: false, message: 'session.execution.accounts[].initialCash must be positive' };
         const leverage = amount(row.leverage);
-        if (row.leverage !== undefined && (leverage === undefined || leverage < 1 || leverage > 125)) return { ok: false, message: 'run.execution.accounts[].leverage must be 1..125' };
+        if (row.leverage !== undefined && (leverage === undefined || leverage < 1 || leverage > 125)) return { ok: false, message: 'session.execution.accounts[].leverage must be 1..125' };
         accounts.push({ executorId, initialCash, ...(leverage === undefined ? {} : { leverage }) });
       }
-      if (accounts.length === 0) return { ok: false, message: 'run.execution.accounts must not be empty' };
+      if (accounts.length === 0) return { ok: false, message: 'session.execution.accounts must not be empty' };
       return { ok: true, value: { kind: 'paper', accounts } };
     }
   }
@@ -285,9 +285,9 @@ function provenanceOf(raw: unknown): { providerId?: string } | undefined {
   return providerId === undefined ? undefined : { providerId };
 }
 
-/** 规整 Run。 */
-export function parseRun(raw: unknown): Parsed<TradingRun> {
-  if (typeof raw !== 'object' || raw === null) return { ok: false, message: 'run must be an object' };
+/** 规整 Executor Session。 */
+export function parseExecutorSession(raw: unknown): Parsed<ExecutorSession> {
+  if (typeof raw !== 'object' || raw === null) return { ok: false, message: 'executorSession must be an object' };
   const value = raw as Record<string, unknown>;
   const id = text(value.id);
   const slug = text(value.slug);
@@ -295,12 +295,12 @@ export function parseRun(raw: unknown): Parsed<TradingRun> {
   const strategyId = text(value.strategyId);
   const execution = parseExecution(value.execution);
   const riskRuleId = text(value.riskRuleId);
-  if (id === undefined) return { ok: false, message: 'run.id is required' };
-  if (slug === undefined || !/^[a-z0-9][a-z0-9-]{2,48}$/.test(slug)) return { ok: false, message: 'run.slug is invalid' };
-  if (name === undefined) return { ok: false, message: 'run.name is required' };
-  if (strategyId === undefined) return { ok: false, message: 'run.strategyId is required' };
+  if (id === undefined) return { ok: false, message: 'session.id is required' };
+  if (slug === undefined || !/^[a-z0-9][a-z0-9-]{2,48}$/.test(slug)) return { ok: false, message: 'session.slug is invalid' };
+  if (name === undefined) return { ok: false, message: 'session.name is required' };
+  if (strategyId === undefined) return { ok: false, message: 'session.strategyId is required' };
   if (!execution.ok) return { ok: false, message: execution.message };
-  if (riskRuleId === undefined) return { ok: false, message: 'run.riskRuleId is invalid' };
+  if (riskRuleId === undefined) return { ok: false, message: 'session.riskRuleId is invalid' };
   const provenance = provenanceOf(value.provenance);
   return {
     ok: true,
@@ -328,7 +328,7 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   if (typeof raw !== 'object' || raw === null) return { ok: false, message: 'intent must be an object' };
   const value = raw as Record<string, unknown>;
   const clientOrderId = text(value.clientOrderId);
-  const runId = text(value.runId);
+  const executorSessionId = text(value.executorSessionId);
   const accountId = text(value.accountId);
   const instrumentId = text(value.instrumentId);
   const side: 'buy' | 'sell' | undefined = value.side === 'buy' || value.side === 'sell' ? value.side : undefined;
@@ -339,7 +339,7 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   const limitPrice = amount(value.limitPrice);
   const referencePrice = amount(value.referencePrice);
   if (clientOrderId === undefined) return { ok: false, message: 'intent.clientOrderId is required' };
-  if (runId === undefined) return { ok: false, message: 'intent.runId is required' };
+  if (executorSessionId === undefined) return { ok: false, message: 'intent.executorSessionId is required' };
   if (accountId === undefined) return { ok: false, message: 'intent.accountId is required' };
   if (instrumentId === undefined) return { ok: false, message: 'intent.instrumentId is required' };
   if (side === undefined) return { ok: false, message: 'intent.side is invalid' };
@@ -357,7 +357,7 @@ export function parseOrderIntent(raw: unknown): Parsed<OrderIntent> {
   }
   const common = {
     clientOrderId,
-    runId,
+    executorSessionId,
     accountId,
     instrumentId,
     side,

@@ -38,7 +38,7 @@ export type ActionClass =
    * 都不影响执行;执行完也不需要任何前台动作。
    */
   | 'display'
-  /** 仅后台执行:根本没有前端展示面(账户、策略、Run、下单、设置)。 */
+  /** 仅后台执行:根本没有前端展示面(账户、策略、Executor Session、下单、设置)。 */
   | 'headless';
 
 /**
@@ -65,7 +65,7 @@ export type ActionErrorCode =
   /*
    * 策略被另一个会话挂着。它**不是** `script-error`:后者告诉 agent「运行时炸了,
    * 照消息修参数」,而这里要做的是回去问人「要不要接管」。混成 script-error 的
-   * 后果是 agent 新建一条同名策略绕开,用户原来的 Run 与成交历史就断在那里了。
+   * 后果是 agent 新建一条同名策略绕开,用户原来的 Executor Session 与成交历史就断在那里了。
    */
   | 'strategy-in-use'
   | 'stale-revision'

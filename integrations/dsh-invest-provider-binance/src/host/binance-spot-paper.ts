@@ -5,7 +5,7 @@
  * 杠杆、没有资金费；手续费按现货档 10bps，费用从计价币现金扣。共享的只有
  * 「bar 穿越 / tick-step 取整」这些纯函数（见 `binance-paper-shared.ts`）。
  *
- * 账本按 Run 记：`readState` 交给核心写进该 Run 的 `checkpoint.json`，执行器
+ * 账本按 Executor Session 记：`readState` 交给核心写进该 Executor Session 的 `checkpoint.json`，执行器
  * 自己不落文件、也不读线上行情（价格与 instrument 都来自湖）。
  *
  * @module dsh-invest-provider-binance/host/binance-spot-paper
@@ -31,8 +31,8 @@ interface SpotPositionState {
   avgPrice: number;
 }
 
-/** 一条 Run 的现货模拟账。 */
-interface SpotRunBook {
+/** 一条 Executor Session 的现货模拟账。 */
+interface SpotExecutorSessionBook {
   cash: number;
   realizedPnl: number;
   fees: number;
@@ -71,7 +71,7 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function parseState(raw: unknown): { book: SpotRunBook; marks: Map<string, number> } {
+function parseState(raw: unknown): { book: SpotExecutorSessionBook; marks: Map<string, number> } {
   const fail = (): never => { throw executionError('venue-error', 'binance-paper-state-corrupt'); };
   if (typeof raw !== 'object' || raw === null) return fail();
   const value = raw as Record<string, unknown>;
@@ -113,9 +113,9 @@ function parseState(raw: unknown): { book: SpotRunBook; marks: Map<string, numbe
 export interface BinanceSpotPaperExecutor extends TradingExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
   snapshot(account: TradingAccount): Promise<SpotSnapshot>;
-  snapshotRun(account: TradingAccount, runId: string): Promise<SpotSnapshot>;
-  readState(runId: string): unknown;
-  restoreState(runId: string, state: unknown): void;
+  snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<SpotSnapshot>;
+  readState(executorSessionId: string): unknown;
+  restoreState(executorSessionId: string, state: unknown): void;
 }
 
 /** 一次账户快照。 */
@@ -139,7 +139,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     makerBps: options.fees?.makerBps ?? DEFAULT_FEES.makerBps,
     takerBps: options.fees?.takerBps ?? DEFAULT_FEES.takerBps,
   };
-  const books = new Map<string, SpotRunBook>();
+  const books = new Map<string, SpotExecutorSessionBook>();
   const marks = new Map<string, { readonly at: number; readonly price: number }>();
 
   async function markOf(symbol: string, fallback: number): Promise<number> {
@@ -157,14 +157,14 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     }
   }
 
-  function bookOf(account: TradingAccount, runId: string): SpotRunBook {
-    const existing = books.get(runId);
+  function bookOf(account: TradingAccount, executorSessionId: string): SpotExecutorSessionBook {
+    const existing = books.get(executorSessionId);
     if (existing !== undefined) return existing;
     const startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
       ? account.balance
       : 10_000;
-    const created: SpotRunBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, seq: 0, startingEquity };
-    books.set(runId, created);
+    const created: SpotExecutorSessionBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, seq: 0, startingEquity };
+    books.set(executorSessionId, created);
     return created;
   }
 
@@ -174,7 +174,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     return Number.isFinite(bps) && bps > 0 ? notional * (bps / 10_000) : 0;
   }
 
-  function applyFill(book: SpotRunBook, intent: OrderIntent, price: number, at: number): OrderFill {
+  function applyFill(book: SpotExecutorSessionBook, intent: OrderIntent, price: number, at: number): OrderFill {
     const notional = intent.qty * price;
     const fee = feeOf(notional);
     const symbol = binanceSymbol(intent.instrumentId);
@@ -212,8 +212,8 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     };
   }
 
-  async function snapshotOf(account: TradingAccount, runId: string): Promise<SpotSnapshot> {
-    const book = bookOf(account, runId);
+  async function snapshotOf(account: TradingAccount, executorSessionId: string): Promise<SpotSnapshot> {
+    const book = bookOf(account, executorSessionId);
     let positionsValue = 0;
     const positions: HoldingView[] = [];
     for (const [symbol, position] of Object.entries(book.positions)) {
@@ -259,7 +259,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
           // 本地没有这个标的的 bar 时，限价/参考价仍然足以成交；不因为没有湖数据拒单。
           const reference = paperPriceOf(intent);
           if (!Number.isFinite(reference) || reference <= 0) throw executionError('rejected', 'binance-paper-price-required');
-          return applyFill(bookOf(account, intent.runId), intent, reference, now());
+          return applyFill(bookOf(account, intent.executorSessionId), intent, reference, now());
         }
         const matched = paperMatchBar(intent, bar);
         if ('error' in matched) throw paperExecutionError(matched.error);
@@ -270,13 +270,13 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
         const adjusted: OrderIntent = sized.qty === intent.qty && sized.price === price
           ? intent
           : { ...intent, qty: sized.qty, ...(intent.type === 'limit' ? { limitPrice: sized.price } : { referencePrice: sized.price }) };
-        return applyFill(bookOf(account, adjusted.runId), adjusted, sized.price, now());
+        return applyFill(bookOf(account, adjusted.executorSessionId), adjusted, sized.price, now());
       }
       if (!Number.isFinite(paperPriceOf(intent)) || paperPriceOf(intent) <= 0) {
         throw executionError('rejected', 'binance-paper-price-required');
       }
       price = paperPriceOf(intent);
-      const book = bookOf(account, intent.runId);
+      const book = bookOf(account, intent.executorSessionId);
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) throw executionError('rejected', 'binance-paper-qty-invalid');
       return applyFill(book, intent, price, now());
     },
@@ -295,12 +295,12 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
       return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0 };
     },
 
-    async snapshotRun(account, runId) {
-      return await snapshotOf(account, runId);
+    async snapshotExecutorSession(account, executorSessionId) {
+      return await snapshotOf(account, executorSessionId);
     },
 
-    readState(runId) {
-      const book = books.get(runId);
+    readState(executorSessionId) {
+      const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
       const positions: SpotStateBlob['positions'] = Object.entries(book.positions).map(([symbol, position]) => {
         const markPrice = marks.get(symbol)?.price ?? position.avgPrice;
@@ -327,9 +327,9 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
       return state;
     },
 
-    restoreState(runId, state) {
+    restoreState(executorSessionId, state) {
       const parsed = parseState(state);
-      books.set(runId, parsed.book);
+      books.set(executorSessionId, parsed.book);
       for (const [symbol, price] of parsed.marks) marks.set(symbol, { at: now(), price });
     },
   };

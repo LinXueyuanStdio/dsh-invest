@@ -3,7 +3,7 @@
  *
  * 单测 `binance-spot-paper.spec.ts` / `binance-usdm-paper.spec.ts` 只验证执行器自己的账；这里验证**接线**：
  *   · 核心只用 `TradingExecutor` 接口驱动它；
- *   · 账本写进**该 Run 的 checkpoint**（`strategies/<slug>/runs/<run>/`），
+ *   · 账本写进**该 Executor Session 的 checkpoint**（`strategies/<slug>/sessions/<executorSession>/`），
  *     工作区根没有 `paper/` 目录；
  *   · 价格/资金费来自湖（这里是注入的内存数据面），不走网络；
  *   · 重启后核心把 checkpoint 的状态交回执行器，仓位与现金都还在。
@@ -82,19 +82,19 @@ async function makeRuntime(
 async function seed(runtime: ReturnType<typeof createTradingRuntime>, executorId = 'paper:binance:usdm', balance = 1000) {
   const strategy = parseStrategy({
     id: 'pf1', name: '主组合', slug: 'main', riskRuleId: 'full-access',
-    riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100_000, maxDailyNotional: 100_000, maxPositionNotional: 100_000, symbolAllowlist: ['BTC/USDT'] } },
+    riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100_000, maxDailyNotional: 100_000, maxPositionNotional: 100_000, symbolAllowlist: ['BTC/USDT', 'BTC/USDT:USDT'] } },
   });
   if (!strategy.ok) throw new Error(strategy.message);
   await runtime.strategies.create(strategy.value, 0);
-  const run = await runtime.createRun({
+  const executorSession = await runtime.createExecutorSession({
     strategyId: 'pf1',
     execution: { kind: 'paper', accounts: [{ executorId, initialCash: balance, leverage: 5 }] },
     name: 'Perp', slug: 'perp',
   });
-  if (run.execution.kind !== 'paper') throw new Error('not paper');
-  const accountId = run.execution.accounts[0]!.accountId;
-  await runtime.startRun(run.id);
-  return { run, accountId };
+  if (executorSession.execution.kind !== 'paper') throw new Error('not paper');
+  const accountId = executorSession.execution.accounts[0]!.accountId;
+  await runtime.startExecutorSession(executorSession.id);
+  return { executorSession, accountId };
 }
 
 beforeEach(async () => {
@@ -107,85 +107,85 @@ afterEach(async () => {
 });
 
 describe('核心 + provider paper 执行器', () => {
-  it('账本写进 Run 的 checkpoint,工作区根没有 paper 目录', async () => {
+  it('账本写进 Executor Session 的 checkpoint,工作区根没有 paper 目录', async () => {
     const { runtime } = await makeRuntime(workspace, () => []);
-    const { run, accountId } = await seed(runtime);
+    const { executorSession, accountId } = await seed(runtime);
     const placed = await runtime.placeOrder({
-      runId: run.id,
+      executorSessionId: executorSession.id,
       approval: 'allowed-once',
       intent: {
-        clientOrderId: 'c1', runId: run.id, accountId, instrumentId: 'BTC/USDT',
+        clientOrderId: 'c1', executorSessionId: executorSession.id, accountId, instrumentId: 'BTC/USDT:USDT',
         side: 'buy', type: 'market', qty: 0.01, referencePrice: 60_000, basis: 'sig',
       },
     });
     expect(placed).toMatchObject({ ok: true });
 
-    const txs = await runtime.readJournal(run.id, 'transactions');
+    const txs = await runtime.readJournal(executorSession.id, 'transactions');
     const fill = txs.records.find((record) => record['type'] === 'fill')?.['fill'] as Record<string, unknown>;
     expect(fill).toMatchObject({ qty: 0.01, price: 60_000, feeNotional: 0.3 });
 
-    const checkpoint = await runtime.readSnapshot(run.id, 'checkpoint.json') as Record<string, unknown>;
+    const checkpoint = await runtime.readSnapshot(executorSession.id, 'checkpoint.json') as Record<string, unknown>;
     const state = (checkpoint['state'] as { accounts: Array<{ state: Record<string, unknown> }> }).accounts[0]!.state;
     expect(state).toMatchObject({
       cash: 999.7,
-      positions: [{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60_000 }],
+      positions: [{ instrumentId: 'BTC/USDT:USDT', qty: 0.01, avgPrice: 60_000 }],
       kind: 'usdm',
     });
-    // 账本不能在 `strategies/<slug>/runs/<run>/` 之外另起一份。
+    // 账本不能在 `strategies/<slug>/sessions/<executorSession>/` 之外另起一份。
     await expect(access(join(workspace, '.dsh-invest', 'paper'))).rejects.toThrow();
-    await expect(access(join(workspace, '.dsh-invest', 'strategies', 'main', 'runs', 'perp', 'checkpoint.json'))).resolves.toBeUndefined();
+    await expect(access(join(workspace, '.dsh-invest', 'strategies', 'main', 'sessions', 'perp', 'checkpoint.json'))).resolves.toBeUndefined();
   });
 
-  it('spot 走自己的执行器:10bps 费用与 Run checkpoint,不碰资金费', async () => {
+  it('spot 走自己的执行器:10bps 费用与 Executor Session checkpoint,不碰资金费', async () => {
     const { runtime } = await makeRuntime(workspace, () => [], 'spot');
-    const { run, accountId } = await seed(runtime, 'paper:binance:spot', 10_000);
+    const { executorSession, accountId } = await seed(runtime, 'paper:binance:spot', 10_000);
     await runtime.placeOrder({
-      runId: run.id,
+      executorSessionId: executorSession.id,
       approval: 'allowed-once',
       intent: {
-        clientOrderId: 'spot1', runId: run.id, accountId, instrumentId: 'BTC/USDT',
+        clientOrderId: 'spot1', executorSessionId: executorSession.id, accountId, instrumentId: 'BTC/USDT',
         side: 'buy', type: 'market', qty: 0.1, referencePrice: 60_000, basis: 'sig',
       },
     });
-    await expect(runtime.accountSummary(accountId, run.id)).resolves.toMatchObject({ cash: 3_994 });
-    const checkpoint = await runtime.readSnapshot(run.id, 'checkpoint.json') as { state?: { accounts: Array<{ state: Record<string, unknown> }> } };
+    await expect(runtime.accountSummary(accountId, executorSession.id)).resolves.toMatchObject({ cash: 3_994 });
+    const checkpoint = await runtime.readSnapshot(executorSession.id, 'checkpoint.json') as { state?: { accounts: Array<{ state: Record<string, unknown> }> } };
     const state = checkpoint.state!.accounts[0]!.state;
     expect(state).toMatchObject({ cash: 3_994, kind: 'spot', fees: 6 });
     expect(state).not.toHaveProperty('funding');
   });
 
-  it('资金费进 Run 的现金/checkpoint,且重启后从 checkpoint 恢复', async () => {
+  it('资金费进 Executor Session 的现金/checkpoint,且重启后从 checkpoint 恢复', async () => {
     const settlement = T0 + 8 * HOUR;
     const funding = (): readonly PaperFundingRecord[] => [{ at: settlement, rate: 0.0001, markPrice: 60_000 }];
     const first = await makeRuntime(workspace, funding);
-    const { run, accountId } = await seed(first.runtime);
+    const { executorSession, accountId } = await seed(first.runtime);
     await first.runtime.placeOrder({
-      runId: run.id,
+      executorSessionId: executorSession.id,
       approval: 'allowed-once',
       intent: {
-        clientOrderId: 'c1', runId: run.id, accountId, instrumentId: 'BTC/USDT',
+        clientOrderId: 'c1', executorSessionId: executorSession.id, accountId, instrumentId: 'BTC/USDT:USDT',
         side: 'buy', type: 'market', qty: 0.01, referencePrice: 60_000, basis: 'sig',
       },
     });
 
     clock = settlement + HOUR;
     // 行情 tick 会驱动 `refreshResult`，把结算后的状态写回 checkpoint。
-    await first.runtime.observePrice({ instrumentId: 'BTC/USDT', price: 60_000, at: clock });
-    const summary = await first.runtime.accountSummary(accountId, run.id);
+    await first.runtime.observePrice({ instrumentId: 'BTC/USDT:USDT', price: 60_000, at: clock });
+    const summary = await first.runtime.accountSummary(accountId, executorSession.id);
     expect(summary.cash).toBeCloseTo(999.64, 10);
-    const checkpoint = await first.runtime.readSnapshot(run.id, 'checkpoint.json') as { state?: { accounts: Array<{ state: Record<string, unknown> }> } };
+    const checkpoint = await first.runtime.readSnapshot(executorSession.id, 'checkpoint.json') as { state?: { accounts: Array<{ state: Record<string, unknown> }> } };
     expect(checkpoint.state!.accounts[0]!.state['cash']).toBeCloseTo(999.64, 10);
     expect(checkpoint.state!.accounts[0]!.state['funding']).toBeCloseTo(0.06, 10);
 
-    // 重启：新执行器实例 + 新 runtime，只能靠 Run 目录里的 checkpoint 恢复。
+    // 重启：新执行器实例 + 新 runtime，只能靠 Executor Session 目录里的 checkpoint 恢复。
     const second = await makeRuntime(workspace, funding);
     await second.runtime.recover();
-    const restored = await second.runtime.accountSummary(accountId, run.id);
+    const restored = await second.runtime.accountSummary(accountId, executorSession.id);
     expect(restored.cash).toBeCloseTo(999.64, 10);
-    const positions = await second.executor.snapshotRun(
+    const positions = await second.executor.snapshotExecutorSession(
       { id: accountId, label: 'paper', executorId: 'paper:binance:usdm', mode: 'paper', balance: 1000, defaultRiskRuleId: 'full-access', createdAt: 1, updatedAt: 1 } as never,
-      run.id,
+      executorSession.id,
     );
-    expect(positions.positions[0]).toMatchObject({ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60_000 });
+    expect(positions.positions[0]).toMatchObject({ instrumentId: 'BTC/USDT:USDT', qty: 0.01, avgPrice: 60_000 });
   });
 });

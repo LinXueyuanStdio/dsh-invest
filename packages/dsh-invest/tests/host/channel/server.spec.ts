@@ -769,13 +769,13 @@ describe('notifyDisplay(后台做完之后顺手让前端刷新)', () => {
     expect(pageA.frames()).toEqual([{ ch: 'evt', topic: 'display', action: 'chart.set_symbol' }]);
     expect(pageB.frames()).toEqual([]);
     /*
-     * 还没自报 ready 的连接**也要发**。2026-11-01 实测:agent `run.start` 成功、
+     * 还没自报 ready 的连接**也要发**。2026-11-01 实测:agent `session.start` 成功、
      * 页面却一直显示 interrupted,只有手动刷新才变;而当时 `list_actions` 报的是
      * `connected: true, paths: []` —— 连接在、ready 没到,`entry.sessionId` 还是
      * undefined。严格相等把它跳过,通知就打在空处。
      *
      * 「页面挂载时本来就会读到最新数据」这个理由只对图表成立(它挂载即读文档);
-     * 对一条**开着但还没握手完**的 Run 详情页不成立 —— 它已经画完了,不会自己再读。
+     * 对一条**开着但还没握手完**的 Executor Session 详情页不成立 —— 它已经画完了,不会自己再读。
      */
     expect(unbound.frames()).toEqual([{ ch: 'evt', topic: 'display', action: 'chart.set_symbol' }]);
     channel.dispose();

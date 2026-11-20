@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_RISK_LIMITS,
-  accountIdOfRun,
-  accountIdsOfRuns,
+  accountIdOfExecutorSession,
+  accountIdsOfExecutorSessions,
   executionModeOf,
   orderPrice,
   parseAccount,
   parseOrderIntent,
   parseStrategy,
   normalizeRiskLimits,
-  parseRun,
+  parseExecutorSession,
   slugOf,
 } from '../../src/shared/trading/index.ts';
 
@@ -34,18 +34,18 @@ describe('trading contracts', () => {
 
   it('normalizes a strategy slug and rejects empty', () => {
     /*
-     * 账户不是策略的属性:旧文件里残留的 accountIds/activeAccountId/activeRunId
+     * 账户不是策略的属性:旧文件里残留的 accountIds/activeAccountId/activeExecutorSessionId
      * 会被静默丢掉,不会变成第二份「策略挂了哪些账户」的状态。
      */
     const ok = parseStrategy({
       id: 'pf_1', name: '主组合', slug: 'main',
-      accountIds: ['a1'], activeAccountId: 'a1', activeRunId: 'r1',
+      accountIds: ['a1'], activeAccountId: 'a1', activeExecutorSessionId: 'r1',
     });
     expect(ok.ok).toBe(true);
     if (ok.ok) {
       expect(Object.hasOwn(ok.value, 'accountIds')).toBe(false);
       expect(Object.hasOwn(ok.value, 'activeAccountId')).toBe(false);
-      expect(Object.hasOwn(ok.value, 'activeRunId')).toBe(false);
+      expect(Object.hasOwn(ok.value, 'activeExecutorSessionId')).toBe(false);
       // 缺省就是「没写」:不把默认风控补成一份用户没填过的配置。
       expect(ok.value.riskRuleId).toBeUndefined();
       expect(ok.value.riskRuleConfig).toBeUndefined();
@@ -71,9 +71,9 @@ describe('trading contracts', () => {
     expect(() => slugOf('  ')).toThrow();
   });
 
-  it('parses a run and keeps risk fields frozen', () => {
-    const ok = parseRun({
-      id: 'run_1', slug: 'btc-breakout', name: 'BTC 突破', strategyId: 'pf_1',
+  it('parses a executorSession and keeps risk fields frozen', () => {
+    const ok = parseExecutorSession({
+      id: 'session_1', slug: 'btc-breakout', name: 'BTC 突破', strategyId: 'pf_1',
       execution: { kind: 'paper', accounts: [{ accountId: 'acct_1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
       riskRuleId: 'human-approval', 
       riskRuleConfigSnapshot: { limits: { maxOrderNotional: 50 } },
@@ -86,35 +86,35 @@ describe('trading contracts', () => {
       expect(ok.value.riskRuleConfigSnapshot?.limits.maxOrderNotional).toBe(50);
     }
     // 规则 id 是开放的（插件可以注册任意 id），存在性由创建/启动时校验。
-    expect(parseRun({
-      id: 'run_1', slug: 'valid-run', name: 'n', strategyId: 'p',
+    expect(parseExecutorSession({
+      id: 'session_1', slug: 'valid-session', name: 'n', strategyId: 'p',
       execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] }, riskRuleId: 'nope',
     }).ok).toBe(true);
   });
 
   it('parses the two execution shapes and rejects the old parallel fields', () => {
-    const base = { id: 'run_1', slug: 'main-run', name: 'R', strategyId: 'p', riskRuleId: 'full-access' };
-    const backtest = parseRun({ ...base, execution: { kind: 'backtest', initialCash: 10_000, engineId: 'builtin:simple' } });
+    const base = { id: 'session_1', slug: 'main-session', name: 'R', strategyId: 'p', riskRuleId: 'full-access' };
+    const backtest = parseExecutorSession({ ...base, execution: { kind: 'backtest', initialCash: 10_000, engineId: 'builtin:simple' } });
     expect(backtest.ok).toBe(true);
     if (backtest.ok) expect(backtest.value.execution).toEqual({ kind: 'backtest', initialCash: 10_000, engineId: 'builtin:simple' });
     // 回测没有账户:不带 engineId 也成立。
-    const plain = parseRun({ ...base, execution: { kind: 'backtest', initialCash: 1 } });
+    const plain = parseExecutorSession({ ...base, execution: { kind: 'backtest', initialCash: 1 } });
     expect(plain.ok && plain.value.execution).toEqual({ kind: 'backtest', initialCash: 1 });
 
     // 旧的「三平行字段」不再兼容:没有 execution 就是坏数据。
-    expect(parseRun({ ...base, accountId: 'a1', executionMode: 'paper', kind: 'paper' }).ok).toBe(false);
+    expect(parseExecutorSession({ ...base, accountId: 'a1', executionMode: 'paper', kind: 'paper' }).ok).toBe(false);
     // 回测的起始资金必须为正。
-    expect(parseRun({ ...base, execution: { kind: 'backtest', initialCash: 0 } }).ok).toBe(false);
-    expect(parseRun({ ...base, execution: { kind: 'backtest' } }).ok).toBe(false);
+    expect(parseExecutorSession({ ...base, execution: { kind: 'backtest', initialCash: 0 } }).ok).toBe(false);
+    expect(parseExecutorSession({ ...base, execution: { kind: 'backtest' } }).ok).toBe(false);
     // 实盘类必须有账户,且 kind 只能是 paper/testnet/live。
-    expect(parseRun({ ...base, execution: { kind: 'paper' } }).ok).toBe(false);
-    expect(parseRun({ ...base, execution: { kind: 'paperish', accountId: 'a1' } }).ok).toBe(false);
-    expect(parseRun({ ...base, execution: 'paper' }).ok).toBe(false);
+    expect(parseExecutorSession({ ...base, execution: { kind: 'paper' } }).ok).toBe(false);
+    expect(parseExecutorSession({ ...base, execution: { kind: 'paperish', accountId: 'a1' } }).ok).toBe(false);
+    expect(parseExecutorSession({ ...base, execution: 'paper' }).ok).toBe(false);
   });
 
   it('parses a market intent with a reference price', () => {
     const base = {
-      clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy' as const, qty: 0.01, basis: 'sig',
     };
     const parsed = parseOrderIntent({ ...base, type: 'market', referencePrice: 60000 });
@@ -124,34 +124,34 @@ describe('trading contracts', () => {
     expect(orderPrice(parsed.value)).toBe(60000);
   });
 
-  it('derives the account relation from run executions', () => {
+  it('derives the account relation from executorSession executions', () => {
     const base = { name: 'R', strategyId: 'pf-1', riskRuleId: 'full-access' };
     const parse = (id: string, slug: string, execution: Record<string, unknown>) => {
-      const parsed = parseRun({ ...base, id, slug, execution });
+      const parsed = parseExecutorSession({ ...base, id, slug, execution });
       if (!parsed.ok) throw new Error(parsed.message);
       return parsed.value;
     };
-    const paper = parse('r-paper', 'paper-run', { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] });
-    const live = parse('r-live', 'live-run', { kind: 'live', accountId: 'a2' });
-    // 同一账户的第二条 Run 不产生第二个账户 id。
-    const again = parse('r-again', 'again-run', { kind: 'testnet', accountId: 'a1' });
-    const backtest = parse('r-bt', 'bt-run', { kind: 'backtest', initialCash: 1000 });
-    const other = parse('r-other', 'other-run', { kind: 'paper', accounts: [{ accountId: 'a3', executorId: 'paper:binance:spot', initialCash: 1000 }] });
-    const runs = [paper, live, again, backtest, { ...other, strategyId: 'pf-2' }];
+    const paper = parse('r-paper', 'paper-session', { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] });
+    const live = parse('r-live', 'live-session', { kind: 'live', accountId: 'a2' });
+    // 同一账户的第二条 Executor Session 不产生第二个账户 id。
+    const again = parse('r-again', 'again-session', { kind: 'testnet', accountId: 'a1' });
+    const backtest = parse('r-bt', 'bt-session', { kind: 'backtest', initialCash: 1000 });
+    const other = parse('r-other', 'other-session', { kind: 'paper', accounts: [{ accountId: 'a3', executorId: 'paper:binance:spot', initialCash: 1000 }] });
+    const executorSessions = [paper, live, again, backtest, { ...other, strategyId: 'pf-2' }];
 
-    expect(runs.map(executionModeOf)).toEqual(['paper', 'live', 'testnet', 'backtest', 'paper']);
-    expect(accountIdOfRun(paper)).toBe('a1');
-    // 回测没有账户:它不是「一个账户上的 Run」。
-    expect(accountIdOfRun(backtest)).toBeUndefined();
+    expect(executorSessions.map(executionModeOf)).toEqual(['paper', 'live', 'testnet', 'backtest', 'paper']);
+    expect(accountIdOfExecutorSession(paper)).toBe('a1');
+    // 回测没有账户:它不是「一个账户上的 Executor Session」。
+    expect(accountIdOfExecutorSession(backtest)).toBeUndefined();
     // 去重 + 字典序;这是「策略用过哪些账户」的唯一答案。
-    expect(accountIdsOfRuns(runs)).toEqual(['a1', 'a2', 'a3']);
-    expect(accountIdsOfRuns(runs, 'pf-2')).toEqual(['a3']);
-    expect(accountIdsOfRuns(runs, 'missing')).toEqual([]);
+    expect(accountIdsOfExecutorSessions(executorSessions)).toEqual(['a1', 'a2', 'a3']);
+    expect(accountIdsOfExecutorSessions(executorSessions, 'pf-2')).toEqual(['a3']);
+    expect(accountIdsOfExecutorSessions(executorSessions, 'missing')).toEqual([]);
   });
 
   it('rejects a market intent without a positive reference price', () => {
     const base = {
-      clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy' as const, qty: 0.01, basis: 'sig',
     };
     for (const referencePrice of [undefined, 0, -1]) {
@@ -163,7 +163,7 @@ describe('trading contracts', () => {
 
   it('keeps the agent-written reason and exit plan on the intent', () => {
     const base = {
-      clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60000,
       basis: '4h 突破前高后追多', exitPlan: '跌破 4h EMA20 离场',
     };
@@ -180,7 +180,7 @@ describe('trading contracts', () => {
 
   it('treats an omitted type as a limit order', () => {
     const base = {
-      clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy' as const, qty: 0.01, basis: 'sig',
     };
     const parsed = parseOrderIntent({ ...base, limitPrice: 60000 });
@@ -190,12 +190,12 @@ describe('trading contracts', () => {
 
   it('parses a limit order intent', () => {
     const ok = parseOrderIntent({
-      clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy', type: 'limit', qty: 0.1, limitPrice: 60000, basis: 'sig-1',
     });
     expect(ok.ok).toBe(true);
     if (ok.ok) expect(ok.value.reduceOnly).toBeUndefined();
-    expect(parseOrderIntent({ clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'x', side: 'buy', type: 'limit', qty: 0, limitPrice: 1 }).ok).toBe(false);
+    expect(parseOrderIntent({ clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'x', side: 'buy', type: 'limit', qty: 0, limitPrice: 1 }).ok).toBe(false);
   });
 });
 
@@ -221,12 +221,12 @@ describe('risk rule config schema branches', () => {
       expect(kept.value.riskRuleConfig?.limits.maxOrderNotional).toBe(5);
       expect(kept.value.riskRuleConfig?.['reviewer']).toBe('auto');
     }
-    const run = parseRun({
-      id: 'r', slug: 'main-run', name: 'R', strategyId: 'p', riskRuleId: 'full-access',
+    const executorSession = parseExecutorSession({
+      id: 'r', slug: 'main-session', name: 'R', strategyId: 'p', riskRuleId: 'full-access',
       execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] }, riskRuleConfigSnapshot: 'nope',
     });
-    expect(run.ok).toBe(true);
-    if (run.ok) expect(run.value.riskRuleConfigSnapshot).toBeUndefined();
+    expect(executorSession.ok).toBe(true);
+    if (executorSession.ok) expect(executorSession.value.riskRuleConfigSnapshot).toBeUndefined();
   });
 });
 
@@ -284,8 +284,8 @@ describe('trading schema branches', () => {
     expect(bare.ok).toBe(true);
   });
 
-  it('normalizes optional run fields and policies', () => {
-    const parsed = parseRun({
+  it('normalizes optional executorSession fields and policies', () => {
+    const parsed = parseExecutorSession({
       id: 'r', slug: 'main', name: 'R', strategyId: 'p',
       execution: { kind: 'live', accountId: 'a' },
       sessionId: 's', status: 'paused', riskRuleId: 'full-access',
@@ -299,9 +299,9 @@ describe('trading schema branches', () => {
       expect(parsed.value.status).toBe('paused');
       expect(parsed.value.provenance).toEqual({ providerId: 'binance' });
     }
-    expect(parseRun(null).ok).toBe(false);
+    expect(parseExecutorSession(null).ok).toBe(false);
     // 形状不对的 provenance 当作没写。
-    const drifted = parseRun({
+    const drifted = parseExecutorSession({
       id: 'r', slug: 'main', name: 'R', strategyId: 'p',
       execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] }, riskRuleId: 'full-access',
       provenance: 'binance', status: 'nope',
@@ -312,7 +312,7 @@ describe('trading schema branches', () => {
       // 非法 status 降级为 created,与旧行为一致。
       expect(drifted.value.status).toBe('created');
     }
-    const emptyProvider = parseRun({
+    const emptyProvider = parseExecutorSession({
       id: 'r', slug: 'main', name: 'R', strategyId: 'p',
       execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] }, riskRuleId: 'full-access',
       provenance: { providerId: '  ' },
@@ -322,7 +322,7 @@ describe('trading schema branches', () => {
 
   it('parses reduceOnly and rejects invalid intents', () => {
     const parsed = parseOrderIntent({
-      clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'BTC', side: 'sell',
+      clientOrderId: 'c', executorSessionId: 'r', accountId: 'a', instrumentId: 'BTC', side: 'sell',
       type: 'limit', qty: 1, limitPrice: 2, reduceOnly: true,
     });
     expect(parsed.ok).toBe(true);
@@ -332,13 +332,13 @@ describe('trading schema branches', () => {
     }
     expect(parseOrderIntent(null).ok).toBe(false);
     expect(parseOrderIntent({}).ok).toBe(false);
-    expect(parseOrderIntent({ clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'i', side: 'x', type: 'limit', qty: 1, limitPrice: 1 }).ok).toBe(false);
-    expect(parseOrderIntent({ clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'i', side: 'buy', type: 'limit', qty: 1, limitPrice: 1 }).ok).toBe(true);
+    expect(parseOrderIntent({ clientOrderId: 'c', executorSessionId: 'r', accountId: 'a', instrumentId: 'i', side: 'x', type: 'limit', qty: 1, limitPrice: 1 }).ok).toBe(false);
+    expect(parseOrderIntent({ clientOrderId: 'c', executorSessionId: 'r', accountId: 'a', instrumentId: 'i', side: 'buy', type: 'limit', qty: 1, limitPrice: 1 }).ok).toBe(true);
   });
 });
 
 describe('trading schema required-field branches', () => {
-  it('rejects each missing account/strategy/run/intent field', () => {
+  it('rejects each missing account/strategy/executorSession/intent field', () => {
     const baseAccount = { id: 'a', label: 'l', executorId: 'e', mode: 'paper' };
     expect(parseAccount({ ...baseAccount, id: '' }).ok).toBe(false);
     expect(parseAccount({ ...baseAccount, label: '' }).ok).toBe(false);
@@ -348,22 +348,22 @@ describe('trading schema required-field branches', () => {
     expect(parseStrategy({ ...baseStrategy, id: '' }).ok).toBe(false);
     expect(parseStrategy({ ...baseStrategy, name: '' }).ok).toBe(false);
     expect(parseStrategy({ ...baseStrategy, slug: 'x' }).ok).toBe(false);
-    const baseRun = {
+    const baseExecutorSession = {
       id: 'r', slug: 'main', name: 'R', strategyId: 'p',
       execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] }, riskRuleId: 'full-access',
     };
-    expect(parseRun({ ...baseRun, killSwitch: true }).ok && (parseRun({ ...baseRun, killSwitch: true }) as { value: { killSwitch?: boolean } }).value.killSwitch).toBe(true);
-    expect(parseRun({ ...baseRun, id: '' }).ok).toBe(false);
-    expect(parseRun({ ...baseRun, slug: 'x' }).ok).toBe(false);
-    expect(parseRun({ ...baseRun, name: '' }).ok).toBe(false);
-    expect(parseRun({ ...baseRun, strategyId: '' }).ok).toBe(false);
-    expect(parseRun({ ...baseRun, execution: { kind: 'paper', accountId: '' } }).ok).toBe(false);
-    expect(parseRun({ ...baseRun, execution: undefined }).ok).toBe(false);
-    expect(parseRun({ ...baseRun, execution: { kind: 'x', accountId: 'a' } }).ok).toBe(false);
-    expect(parseRun({ ...baseRun, riskRuleId: '' }).ok).toBe(false);
-    const baseIntent = { clientOrderId: 'c', runId: 'r', accountId: 'a', instrumentId: 'i', side: 'buy', type: 'limit', qty: 1, limitPrice: 1 };
+    expect(parseExecutorSession({ ...baseExecutorSession, killSwitch: true }).ok && (parseExecutorSession({ ...baseExecutorSession, killSwitch: true }) as { value: { killSwitch?: boolean } }).value.killSwitch).toBe(true);
+    expect(parseExecutorSession({ ...baseExecutorSession, id: '' }).ok).toBe(false);
+    expect(parseExecutorSession({ ...baseExecutorSession, slug: 'x' }).ok).toBe(false);
+    expect(parseExecutorSession({ ...baseExecutorSession, name: '' }).ok).toBe(false);
+    expect(parseExecutorSession({ ...baseExecutorSession, strategyId: '' }).ok).toBe(false);
+    expect(parseExecutorSession({ ...baseExecutorSession, execution: { kind: 'paper', accountId: '' } }).ok).toBe(false);
+    expect(parseExecutorSession({ ...baseExecutorSession, execution: undefined }).ok).toBe(false);
+    expect(parseExecutorSession({ ...baseExecutorSession, execution: { kind: 'x', accountId: 'a' } }).ok).toBe(false);
+    expect(parseExecutorSession({ ...baseExecutorSession, riskRuleId: '' }).ok).toBe(false);
+    const baseIntent = { clientOrderId: 'c', executorSessionId: 'r', accountId: 'a', instrumentId: 'i', side: 'buy', type: 'limit', qty: 1, limitPrice: 1 };
     expect(parseOrderIntent({ ...baseIntent, clientOrderId: '' }).ok).toBe(false);
-    expect(parseOrderIntent({ ...baseIntent, runId: '' }).ok).toBe(false);
+    expect(parseOrderIntent({ ...baseIntent, executorSessionId: '' }).ok).toBe(false);
     expect(parseOrderIntent({ ...baseIntent, accountId: '' }).ok).toBe(false);
     expect(parseOrderIntent({ ...baseIntent, instrumentId: '' }).ok).toBe(false);
     expect(parseOrderIntent({ ...baseIntent, side: 'x' }).ok).toBe(false);

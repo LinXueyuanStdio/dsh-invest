@@ -13,7 +13,7 @@ function account(mode: TradingAccount['mode'] = 'testnet', credentialRef?: { tes
 }
 
 const intent = {
-  clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+  clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
   side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60_000, basis: 'sig',
 };
 
@@ -71,7 +71,7 @@ describe('Binance Spot executor', () => {
       now: () => 1000,
     });
     const fill = await executor.place({
-      clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
     }, account('testnet'));
     const post = calls.find((entry) => entry.init?.method === 'POST')!;
@@ -94,7 +94,7 @@ describe('Binance Spot executor', () => {
       now: () => 1000,
     });
     await expectExecutionFailure(executor.place({
-      clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
     }, account('testnet')), 'rejected', 'binance-order-not-filled');
     expect(calls.some((entry) => entry.init?.method === 'DELETE')).toBe(false);
@@ -113,7 +113,7 @@ describe('Binance Spot executor', () => {
       now: () => 1000,
     });
     await expect(executor.place({
-      clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 30000, basis: 'sig',
     }, account('testnet'))).resolves.toMatchObject({ qty: 0.01 });
     expect(calls.some((url) => url.includes('/api/v3/order'))).toBe(true);
@@ -128,7 +128,7 @@ describe('Binance Spot executor', () => {
       now: () => 1000,
     });
     await expect(executor.place({
-      clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
     }, account('testnet'))).resolves.toMatchObject({ qty: 0.01, price: 60000 });
   });
@@ -144,7 +144,7 @@ describe('Binance Spot executor', () => {
       now: () => 1000,
     });
     const fill = await executor.place({
-      clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
     }, account('testnet'));
     expect(fill).toMatchObject({ qty: 0.005, price: 60000, notional: 300 });

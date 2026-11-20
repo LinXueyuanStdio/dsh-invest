@@ -1,16 +1,16 @@
 /**
  * 用户故事 1：从交易页回到投资导航组，打开「资产」。
  *
- * 行为轨迹：进交易页 → 建 Strategy → 建一条 paper Run（不启动，不需要行情）
+ * 行为轨迹：进交易页 → 建 Strategy → 建一条 paper Executor Session（不启动，不需要行情）
  * → 点一级导航「资产」→ 账户分类是空态 → 切到「策略」→ 看到策略组合与空持仓。
  *
- * 断言只看「出现/消失/计数」,不绑定某一刻的权益数字:paper 账户是 Run 的内部账,
+ * 断言只看「出现/消失/计数」,不绑定某一刻的权益数字:paper 账户是 Executor Session 的内部账,
  * 不出现在账户切片里;策略切片仍然存在,这正是资产页要展示的东西。
  */
 
 import { expect, test } from '@playwright/test';
 import {
-  createRun,
+  createExecutorSession,
   createStrategy,
   openTrading,
   unique,
@@ -22,7 +22,7 @@ test.describe('US-1 打开资产页', () => {
     const strategyName = 'E2E Assets';
     await openTrading(page);
     await createStrategy(page, unique('e2e-asset'), strategyName);
-    await createRun(page, 'E2E Assets Run', 'full-access', {
+    await createExecutorSession(page, 'E2E Assets Executor Session', 'full-access', {
       executorId: 'paper:binance:spot',
       cash: '10000',
     });

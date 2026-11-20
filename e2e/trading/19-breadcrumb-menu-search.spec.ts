@@ -1,8 +1,8 @@
 /**
  * US-17 面包屑下拉的长列表:限高、内部滚动、超过 20 个时可按文字过滤。
  *
- * 21 个策略/21 条 Run 用 host 路由直接种 —— 这不是本故事要证明的界面行为,
- * 之后的每一步(返回列表、打开策略/Run、点开下拉、输入搜索、选中)都是真实点击。
+ * 21 个策略/21 条 Executor Session 用 host 路由直接种 —— 这不是本故事要证明的界面行为,
+ * 之后的每一步(返回列表、打开策略/Executor Session、点开下拉、输入搜索、选中)都是真实点击。
  *
  * @module e2e/trading/19-breadcrumb-menu-search
  */
@@ -10,18 +10,18 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openTrading, unique } from './helpers.ts';
 
-/** 种完之后要打开的那条策略与 Run。 */
+/** 种完之后要打开的那条策略与 Executor Session。 */
 interface SeededLists {
   readonly strategyId: string;
-  readonly runId: string;
+  readonly executorSessionId: string;
 }
 
 /**
- * 直接走 host 路由造 21 个策略,并给最后一个策略造 21 条回测 Run。
+ * 直接走 host 路由造 21 个策略,并给最后一个策略造 21 条回测 Executor Session。
  *
- * 回测 Run 不占账户,所以不需要先建 21 个 paper 账户;这里要的只是「Run 列表很长」。
+ * 回测 Executor Session 不占账户,所以不需要先建 21 个 paper 账户;这里要的只是「Executor Session 列表很长」。
  * @param page - 已打开 DSH 的页面。
- * @returns 目标策略与目标 Run 的 id。
+ * @returns 目标策略与目标 Executor Session 的 id。
  */
 async function seedLongLists(page: Page, sessionId: string | undefined): Promise<SeededLists> {
   const prefix = unique('e2e-breadcrumb');
@@ -30,7 +30,7 @@ async function seedLongLists(page: Page, sessionId: string | undefined): Promise
   return page.evaluate(async ({ ids: strategyIds, names: strategyNames, prefix: seedPrefix, session }) => {
     /*
      * Host 按会话解析交易运行时:不带这个头时请求会落到另一个运行时实例,
-     * 而 Run 只在内存里 —— 策略(文件)看得见,Run 却是空的。
+     * 而 Executor Session 只在内存里 —— 策略(文件)看得见,Executor Session 却是空的。
      */
     const headers = {
       'content-type': 'application/json',
@@ -62,22 +62,22 @@ async function seedLongLists(page: Page, sessionId: string | undefined): Promise
     const targetStrategyId = strategyIds[20]!;
     const runIds: string[] = [];
     for (let index = 0; index < 21; index += 1) {
-      const body = await read(await fetch('/dsh-invest/trading/runs', {
+      const body = await read(await fetch('/dsh-invest/trading/sessions', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           strategyId: targetStrategyId,
-          name: `Run ${index}`,
-          slug: `${seedPrefix}-run-${index}`,
+          name: `Executor Session ${index}`,
+          slug: `${seedPrefix}-session-${index}`,
           execution: { kind: 'backtest', initialCash: 10_000 },
           riskRuleId: 'full-access',
         }),
       }));
-      const run = body['run'] as { id?: unknown } | undefined;
-      if (typeof run?.id !== 'string') throw new Error(`run id missing: ${JSON.stringify(body)}`);
-      runIds.push(run.id);
+      const executorSession = body['executorSession'] as { id?: unknown } | undefined;
+      if (typeof executorSession?.id !== 'string') throw new Error(`executorSession id missing: ${JSON.stringify(body)}`);
+      runIds.push(executorSession.id);
     }
-    return { strategyId: targetStrategyId, runId: runIds[20]! };
+    return { strategyId: targetStrategyId, executorSessionId: runIds[20]! };
   }, { ids, names, prefix, session: sessionId });
 }
 
@@ -107,7 +107,7 @@ function watchTradingSession(page: Page): Promise<string | undefined> {
  * @param testId - 触发段按钮的 testid。
  * @returns 弹层卡片。
  */
-async function openMenu(page: Page, testId: 'trading-strategy-segment' | 'trading-run-segment'): Promise<Locator> {
+async function openMenu(page: Page, testId: 'trading-strategy-segment' | 'trading-session-segment'): Promise<Locator> {
   await page.getByTestId(testId).click({ timeout: 8_000 });
   const menu = page.locator('.dsh-invest-workspace-menu-card');
   await expect(menu).toBeVisible({ timeout: 8_000 });
@@ -141,8 +141,8 @@ async function expectCappedAndScrollable(menu: Locator, search: Locator): Promis
 }
 
 test.describe('US-17 面包屑下拉的长列表', () => {
-  test('策略/Run 超过 20 个时限高可滚,并能按文字过滤', async ({ page }, testInfo) => {
-    // 21 个策略 + 21 条 Run 的种数据 + 两次真实点开/过滤;默认 90s 对本地足够,
+  test('策略/Executor Session 超过 20 个时限高可滚,并能按文字过滤', async ({ page }, testInfo) => {
+    // 21 个策略 + 21 条 Executor Session 的种数据 + 两次真实点开/过滤;默认 90s 对本地足够,
     // 但慢机器上留一点余量。
     test.setTimeout(180_000);
 
@@ -155,7 +155,7 @@ test.describe('US-17 面包屑下拉的长列表', () => {
     const list = page.locator('.dsh-invest-strategy-list');
     await expect(list).toBeVisible({ timeout: 20_000 });
 
-    // 打开最后一个策略(它的 Run 也有 21 条)。
+    // 打开最后一个策略(它的 Executor Session 也有 21 条)。
     await page.getByTestId(`strategy-open-${seeded.strategyId}`).click({ timeout: 20_000 });
     await expect(page.getByTestId('trading-strategy-segment')).toBeVisible({ timeout: 20_000 });
 
@@ -180,27 +180,27 @@ test.describe('US-17 面包屑下拉的长列表', () => {
     await strategyMenu.getByRole('menuitem').click();
     await expect(strategyMenu).toBeHidden({ timeout: 8_000 });
 
-    // ---- Run 下拉 ----
-    await page.getByTestId(`detail-run-${seeded.runId}`).click({ timeout: 20_000 });
-    await expect(page.getByTestId('trading-run-segment')).toBeVisible({ timeout: 20_000 });
+    // ---- Executor Session 下拉 ----
+    await page.getByTestId(`detail-session-${seeded.executorSessionId}`).click({ timeout: 20_000 });
+    await expect(page.getByTestId('trading-session-segment')).toBeVisible({ timeout: 20_000 });
 
-    const runMenu = await openMenu(page, 'trading-run-segment');
+    const runMenu = await openMenu(page, 'trading-session-segment');
     const runSearch = page.getByTestId('trading-menu-search');
     await expect(runSearch).toBeVisible();
     await expect(runSearch).toBeFocused();
     await expect(runMenu.getByRole('menuitem')).toHaveCount(21);
-    await page.screenshot({ path: testInfo.outputPath('us17-run-menu.png') });
+    await page.screenshot({ path: testInfo.outputPath('us17-session-menu.png') });
     await expectCappedAndScrollable(runMenu, runSearch);
-    await runMenu.screenshot({ path: testInfo.outputPath('us17-run-menu-scrolled.png') });
+    await runMenu.screenshot({ path: testInfo.outputPath('us17-session-menu-scrolled.png') });
 
-    await runSearch.fill('Run 20');
+    await runSearch.fill('Executor Session 20');
     await expect(runMenu.getByRole('menuitem')).toHaveCount(1, { timeout: 8_000 });
-    await expect(runMenu).toContainText('Run 20');
+    await expect(runMenu).toContainText('Executor Session 20');
     await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
     await page.waitForTimeout(150);
-    await runMenu.screenshot({ path: testInfo.outputPath('us17-run-menu-filtered.png') });
+    await runMenu.screenshot({ path: testInfo.outputPath('us17-session-menu-filtered.png') });
     await runMenu.getByRole('menuitem').click();
     await expect(runMenu).toBeHidden({ timeout: 8_000 });
-    await expect(page.getByTestId('trading-run-segment')).toContainText('Run 20');
+    await expect(page.getByTestId('trading-session-segment')).toContainText('Executor Session 20');
   });
 });

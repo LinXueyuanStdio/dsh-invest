@@ -1,14 +1,14 @@
 /**
- * 策略/Strategy 与 Run 的管理面。
+ * 策略/Strategy 与 Executor Session 的管理面。
  *
- * 只做「建策略、挂账户、建 Run」;运行中的下单/审批已经属于 RunWorkspace。
+ * 只做「建策略、挂账户、建 Executor Session」;运行中的下单/审批已经属于 ExecutorSessionWorkspace。
  * testid 与旧页面保持兼容,E2E 可以逐步迁移而不是重写全部轨迹。
  *
  * @module dsh-invest/client/components/strategy-manage
  */
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from 'react';
-import { DEFAULT_RISK_LIMITS, slugOf, executionForAccount, type CreateRunExecution, type TradingRun } from '../../shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, slugOf, executionForAccount, type CreateExecutorSessionExecution, type ExecutorSession } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import type { ExecutorInfo, TradingApi, TradingState } from '../trading-api.ts';
@@ -17,7 +17,7 @@ import type { ExecutorInfo, TradingApi, TradingState } from '../trading-api.ts';
 export interface StrategyManageProps {
   readonly t: Translate;
   readonly api?: TradingApi;
-  readonly onOpenRun: (runId: string, strategyId: string) => void;
+  readonly onOpenExecutorSession: (executorSessionId: string, strategyId: string) => void;
   /** 打开创建向导;缺省时只保留旧的内联表单。 */
   readonly onNewStrategy?: () => void;
 }
@@ -27,7 +27,7 @@ export interface StrategyManageProps {
  * @param props - 见 {@link StrategyManageProps}。
  * @returns 页面。
  */
-export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyManageProps): ReactElement {
+export function StrategyManage({ t, api, onOpenExecutorSession, onNewStrategy }: StrategyManageProps): ReactElement {
   const client = api ?? getShell()?.trading;
   const [state, setState] = useState<TradingState | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -38,19 +38,19 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
   const [strategyMaxOrder, setStrategyMaxOrder] = useState(String(DEFAULT_RISK_LIMITS.maxOrderNotional));
   const [strategyAllowlist, setStrategyAllowlist] = useState('');
   const [accountId, setAccountId] = useState('');
-  const [runStrategy, setRunStrategy] = useState('');
+  const [runStrategy, setExecutorSessionStrategy] = useState('');
   /*
-   * Run 名与 slug 都从空白起算。预填 `BTC breakout` / `btc-breakout` 会让每一次
+   * Executor Session 名与 slug 都从空白起算。预填 `BTC breakout` / `btc-breakout` 会让每一次
    * 新建都得到一个与用户无关的名字,并可能撞上已有的 slug —— 那是拿常量冒充输入。
    * slug 跟随名字自动生成,用户一旦手改就不再覆盖。
    */
-  const [runName, setRunName] = useState('');
-  const [runSlug, setRunSlug] = useState('');
+  const [executorSessionName, setExecutorSessionName] = useState('');
+  const [executorSessionSlug, setExecutorSessionSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
-  const [runRisk, setRunRisk] = useState('full-access');
+  const [runRisk, setExecutorSessionRisk] = useState('full-access');
   /*
-   * paper 没有全局账户：这里的「paper」是给这条 Run 选的执行后端 + 起始资金，
-   * host 创建 Run 时会生成该 Run 自己的隐藏账户。
+   * paper 没有全局账户：这里的「paper」是给这条 Executor Session 选的执行后端 + 起始资金，
+   * host 创建 Executor Session 时会生成该 Executor Session 自己的隐藏账户。
    */
   const [paperExecutors, setPaperExecutors] = useState<readonly ExecutorInfo[]>([]);
   const [paperExecutorIds, setPaperExecutorIds] = useState<readonly string[]>([]);
@@ -59,12 +59,12 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
 
   const suggestedSlug = (() => {
     try {
-      return slugOf(runName);
+      return slugOf(executorSessionName);
     } catch {
       return '';
     }
   })();
-  const effectiveSlug = slugEdited ? runSlug : suggestedSlug;
+  const effectiveSlug = slugEdited ? executorSessionSlug : suggestedSlug;
 
   const load = useCallback(async (): Promise<void> => {
     if (client === undefined) { setError(t('trading.unavailable')); return; }
@@ -76,7 +76,7 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
         setPaperExecutors(executors.filter((item) => (item.mode ?? item.id.split(':')[0]) === 'paper'));
       }
       setAccountId((current) => next.accounts.items.some((account) => account.id === current) ? current : next.accounts.items[0]?.id ?? '');
-      setRunStrategy((current) => next.strategies.items.some((strategy) => strategy.id === current) ? current : next.strategies.items[0]?.id ?? '');
+      setExecutorSessionStrategy((current) => next.strategies.items.some((strategy) => strategy.id === current) ? current : next.strategies.items[0]?.id ?? '');
       setError(undefined);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
@@ -112,15 +112,15 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
           symbolAllowlist: strategyAllowlist.split(',').map((symbol) => symbol.trim()).filter((symbol) => symbol !== ''),
         },
       },
-    }), 'trading.strategy.created').then(() => { setRunStrategy(strategyId); });
+    }), 'trading.strategy.created').then(() => { setExecutorSessionStrategy(strategyId); });
   }
 
-  function onCreateRun(event: FormEvent): void {
+  function onCreateExecutorSession(event: FormEvent): void {
     event.preventDefault();
     const selected = paperExecutors.filter((item) => paperExecutorIds.includes(item.id));
     const target = state?.accounts.items.find((account) => account.id === accountId);
     if (selected.length === 0 && target === undefined) { setError(t('trading.account.select')); return; }
-    const execution: CreateRunExecution = selected.length === 0
+    const execution: CreateExecutorSessionExecution = selected.length === 0
       ? executionForAccount(target!)
       : {
         kind: 'paper',
@@ -130,17 +130,17 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
           ...(item.market === 'perp' && paperLeverage.trim() !== '' ? { leverage: Number(paperLeverage) } : {}),
         })),
       };
-    void perform(() => client!.createRun({
+    void perform(() => client!.createExecutorSession({
       strategyId: runStrategy,
-      name: runName,
+      name: executorSessionName,
       execution,
       riskRuleId: runRisk,
       ...(effectiveSlug === '' ? {} : { slug: effectiveSlug }),
       ...(getSessionId() === undefined ? {} : { sessionId: getSessionId() }),
-    }), 'trading.run.created');
+    }), 'trading.session.created');
   }
 
-  const runs = state?.runs ?? [];
+  const executorSessions = state?.executorSessions ?? [];
   return (
     <div className="dsh-invest-root dsh-invest-trade-root">
       {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
@@ -163,7 +163,7 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
         </form>
         <ul className="dsh-invest-trade-list">
           {state?.strategies.items.map((strategy) => (
-            <li key={strategy.id} className="dsh-invest-trade-run dsh-invest-manage-row">
+            <li key={strategy.id} className="dsh-invest-trade-session dsh-invest-manage-row">
               <span><strong>{strategy.name}</strong> <span className="dsh-invest-trade-muted">{strategy.slug}{strategy.attachedSessionId === undefined ? '' : ' · attached'}</span></span>
               <span className="dsh-invest-manage-actions">
                 <button type="button" data-testid={`strategy-${strategy.id}-attach`} disabled={busy} onClick={() => {
@@ -179,49 +179,49 @@ export function StrategyManage({ t, api, onOpenRun, onNewStrategy }: StrategyMan
       </section>
 
       <section className="dsh-invest-trade-section">
-        <h3>{t('trading.run.create')}</h3>
-        <form className="dsh-invest-manage-form" onSubmit={onCreateRun}>
-          <select data-testid="run-strategy" aria-label={t('trading.run.strategy')} value={runStrategy} onChange={(event) => { setRunStrategy(event.target.value); }}>
+        <h3>{t('trading.session.create')}</h3>
+        <form className="dsh-invest-manage-form" onSubmit={onCreateExecutorSession}>
+          <select data-testid="session-strategy" aria-label={t('trading.session.strategy')} value={runStrategy} onChange={(event) => { setExecutorSessionStrategy(event.target.value); }}>
             {state?.strategies.items.map((strategy) => <option key={strategy.id} value={strategy.id}>{strategy.name}</option>)}
           </select>
-          <select data-testid="run-account" aria-label={t('trading.run.account')} value={accountId} onChange={(event) => { setAccountId(event.target.value); setPaperExecutorIds([]); }}>
+          <select data-testid="session-account" aria-label={t('trading.session.account')} value={accountId} onChange={(event) => { setAccountId(event.target.value); setPaperExecutorIds([]); }}>
             {state?.accounts.items.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
           </select>
           {paperExecutors.length > 0 ? (
-            <select data-testid="run-paper-executor" multiple size={Math.min(4, Math.max(2, paperExecutors.length))} aria-label={t('trading.run.paper')} value={[...paperExecutorIds]} onChange={(event) => { setPaperExecutorIds(Array.from(event.target.selectedOptions).map((option) => option.value)); }}>
+            <select data-testid="session-paper-executor" multiple size={Math.min(4, Math.max(2, paperExecutors.length))} aria-label={t('trading.session.paper')} value={[...paperExecutorIds]} onChange={(event) => { setPaperExecutorIds(Array.from(event.target.selectedOptions).map((option) => option.value)); }}>
               <option value="">—</option>
               {paperExecutors.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
             </select>
           ) : null}
           {paperExecutorIds.length > 0 ? (
             <>
-              <input data-testid="run-paper-cash" aria-label={t('trading.run.paperCash')} value={paperCash} onChange={(event) => { setPaperCash(event.target.value); }} inputMode="decimal" />
+              <input data-testid="session-paper-cash" aria-label={t('trading.session.paperCash')} value={paperCash} onChange={(event) => { setPaperCash(event.target.value); }} inputMode="decimal" />
               {paperExecutors.some((item) => paperExecutorIds.includes(item.id) && item.market === 'perp') ? (
-                <input data-testid="run-paper-leverage" aria-label={t('trading.run.paperLeverage')} value={paperLeverage} onChange={(event) => { setPaperLeverage(event.target.value); }} inputMode="numeric" placeholder="1" />
+                <input data-testid="session-paper-leverage" aria-label={t('trading.session.paperLeverage')} value={paperLeverage} onChange={(event) => { setPaperLeverage(event.target.value); }} inputMode="numeric" placeholder="1" />
               ) : null}
             </>
           ) : null}
-          <input data-testid="run-name" aria-label={t('trading.run.name')} value={runName} onChange={(event) => { setRunName(event.target.value); }} />
-          <input data-testid="run-slug" aria-label={t('trading.run.slug')} value={effectiveSlug} onChange={(event) => { setSlugEdited(true); setRunSlug(event.target.value); }} />
-          <select data-testid="run-risk" aria-label={t('trading.run.riskRuleId')} value={runRisk} onChange={(event) => { setRunRisk(event.target.value); }}>
+          <input data-testid="session-name" aria-label={t('trading.session.name')} value={executorSessionName} onChange={(event) => { setExecutorSessionName(event.target.value); }} />
+          <input data-testid="session-slug" aria-label={t('trading.session.slug')} value={effectiveSlug} onChange={(event) => { setSlugEdited(true); setExecutorSessionSlug(event.target.value); }} />
+          <select data-testid="session-risk" aria-label={t('trading.session.riskRuleId')} value={runRisk} onChange={(event) => { setExecutorSessionRisk(event.target.value); }}>
             <option value="full-access">{t('trading.risk.fullAccess')}</option>
             <option value="human-approval">{t('trading.risk.human')}</option>
           </select>
-          <button type="submit" data-testid="run-create" disabled={busy || runStrategy === '' || runName.trim() === '' || (paperExecutorIds.length === 0 && accountId === '') || (paperExecutorIds.length > 0 && !(Number(paperCash) > 0))}>{t('trading.run.create')}</button>
+          <button type="submit" data-testid="session-create" disabled={busy || runStrategy === '' || executorSessionName.trim() === '' || (paperExecutorIds.length === 0 && accountId === '') || (paperExecutorIds.length > 0 && !(Number(paperCash) > 0))}>{t('trading.session.create')}</button>
         </form>
         <ul className="dsh-invest-trade-list">
-          {runs.map((run) => (
-            <li key={run.id} className="dsh-invest-trade-run dsh-invest-manage-row">
-              <span><strong>{run.name}</strong> <span className="dsh-invest-trade-muted">{run.slug} · {t(`trading.run.status.${run.status}`)}</span></span>
-              <button type="button" data-testid={`manage-run-open-${run.id}`} disabled={busy} onClick={() => { onOpenRun(run.id, run.strategyId); }}>{t('trading.run.open')}</button>
+          {executorSessions.map((executorSession) => (
+            <li key={executorSession.id} className="dsh-invest-trade-session dsh-invest-manage-row">
+              <span><strong>{executorSession.name}</strong> <span className="dsh-invest-trade-muted">{executorSession.slug} · {t(`trading.session.status.${executorSession.status}`)}</span></span>
+              <button type="button" data-testid={`manage-session-open-${executorSession.id}`} disabled={busy} onClick={() => { onOpenExecutorSession(executorSession.id, executorSession.strategyId); }}>{t('trading.session.open')}</button>
             </li>
           ))}
-          {runs.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.runs.empty')}</li> : null}
+          {executorSessions.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.sessions.empty')}</li> : null}
         </ul>
       </section>
     </div>
   );
 }
 
-/** 仅给测试/调用方使用的 Run 类型再导出,避免它们从 shared 深路径猜。 */
-export type { TradingRun };
+/** 仅给测试/调用方使用的 Executor Session 类型再导出,避免它们从 shared 深路径猜。 */
+export type { ExecutorSession };

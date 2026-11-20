@@ -8,7 +8,7 @@
  * 机器侧仍需要 `clientOrderId` 来定位部分成交/撤单/未知单，所以表头在你给的
  * 列之外扩展出「委托编号 / 账户编号 / 交易所订单号 / 只减仓 / 退出计划 / 成交时间」。
  *
- * 读侧把订单行折回 `intent` / `fill` 记录，`run.summaries`、paper 重建与 Run 页
+ * 读侧把订单行折回 `intent` / `fill` 记录，`session.summaries`、paper 重建与 Executor Session 页
  * 的决策流继续消费同一套形状，不必各自认识 CSV。
  *
  * @module dsh-invest/host/trading/order-ledger
@@ -177,24 +177,24 @@ function syntheticCount(row: OrderRow): number {
 
 /**
  * 造一个 transaction.csv 台账。
- * @param options - store、路径、run/account 身份。
+ * @param options - store、路径、executorSession/account 身份。
  * @returns 台账。
  */
 export function createOrderLedger(options: {
   readonly store: FileStore;
   readonly path: string;
-  readonly runId: string;
+  readonly executorSessionId: string;
   /** 回测没有账户;paper/testnet/live 的成交要带回去,paper 重建靠它。 */
   readonly accountId?: string;
 }): OrderLedger {
-  const { store, path, runId, accountId } = options;
+  const { store, path, executorSessionId, accountId } = options;
   let rows: OrderRow[] | undefined;
   let queue: Promise<unknown> = Promise.resolve();
 
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
-    const run = queue.then(task);
-    queue = run.then(() => undefined, () => undefined);
-    return run;
+    const executorSession = queue.then(task);
+    queue = executorSession.then(() => undefined, () => undefined);
+    return executorSession;
   };
 
   async function text(): Promise<string | undefined> {
@@ -443,7 +443,7 @@ export function createOrderLedger(options: {
           const price = row.type === 'market' ? row.filledQty === 0 ? undefined : Math.abs(row.filledNotional / row.filledQty) : row.limitPrice;
           const intent = {
             clientOrderId: row.clientOrderId,
-            runId,
+            executorSessionId,
             ...(rowAccountId === undefined ? {} : { accountId: rowAccountId }),
             ...(row.instrumentId === '' ? {} : { instrumentId: row.instrumentId }),
             side: row.side,
@@ -457,11 +457,11 @@ export function createOrderLedger(options: {
             statusAt: row.updatedAt,
           };
           seq += 1;
-          records.push({ type: 'intent', seq, at: row.placedAt, runId, intent });
+          records.push({ type: 'intent', seq, at: row.placedAt, executorSessionId, intent });
           if (row.filledQty !== 0) {
             seq += 1;
             records.push({
-              type: 'fill', seq, at: filledAt, runId,
+              type: 'fill', seq, at: filledAt, executorSessionId,
               fill: {
                 clientOrderId: row.clientOrderId,
                 ...(rowAccountId === undefined ? {} : { accountId: rowAccountId }),
@@ -480,7 +480,7 @@ export function createOrderLedger(options: {
           if (row.type === 'limit' && (row.status === STATUS.pending || row.status === STATUS.partial)) {
             seq += 1;
             records.push({
-              type: 'order-accepted', seq, at: row.updatedAt, runId,
+              type: 'order-accepted', seq, at: row.updatedAt, executorSessionId,
               intent,
               order: {
                 resting: true,
@@ -501,13 +501,13 @@ export function createOrderLedger(options: {
           }
           if (row.status === STATUS.unknown) {
             seq += 1;
-            records.push({ type: 'order-unknown', seq, at: row.updatedAt, runId, intent });
+            records.push({ type: 'order-unknown', seq, at: row.updatedAt, executorSessionId, intent });
           } else if (row.status === STATUS.canceled) {
             seq += 1;
-            records.push({ type: 'order-closed', seq, at: row.updatedAt, runId, clientOrderId: row.clientOrderId, resolution: 'canceled', intent });
+            records.push({ type: 'order-closed', seq, at: row.updatedAt, executorSessionId, clientOrderId: row.clientOrderId, resolution: 'canceled', intent });
           } else if (row.status === STATUS.resolved) {
             seq += 1;
-            records.push({ type: 'order-resolved', seq, at: row.updatedAt, runId, clientOrderId: row.clientOrderId, resolution: 'not-filled', intent });
+            records.push({ type: 'order-resolved', seq, at: row.updatedAt, executorSessionId, clientOrderId: row.clientOrderId, resolution: 'not-filled', intent });
           }
         }
         return { records, lastSeq: seq };

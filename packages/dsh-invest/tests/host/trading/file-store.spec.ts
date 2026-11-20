@@ -18,9 +18,9 @@ afterEach(async () => {
 
 describe('FileStore', () => {
   it('appends JSONL, creates parents, and reads it back', async () => {
-    await store.append('runs/main/a/events.jsonl', '{"seq":1}\n');
-    await store.append('runs/main/a/events.jsonl', '{"seq":2}\n');
-    await expect(store.readText('runs/main/a/events.jsonl')).resolves.toBe('{"seq":1}\n{"seq":2}\n');
+    await store.append('sessions/main/a/events.jsonl', '{"seq":1}\n');
+    await store.append('sessions/main/a/events.jsonl', '{"seq":2}\n');
+    await expect(store.readText('sessions/main/a/events.jsonl')).resolves.toBe('{"seq":1}\n{"seq":2}\n');
   });
 
   it('replaces a snapshot atomically without leaving temp files', async () => {
@@ -39,9 +39,9 @@ describe('FileStore', () => {
   });
 
   it('lists subdirectories', async () => {
-    await store.append('runs/main/a/events.jsonl', '');
-    await store.append('runs/lab/b/events.jsonl', '');
-    expect((await store.dirs('runs')).sort()).toEqual(['lab', 'main']);
+    await store.append('sessions/main/a/events.jsonl', '');
+    await store.append('sessions/lab/b/events.jsonl', '');
+    expect((await store.dirs('sessions')).sort()).toEqual(['lab', 'main']);
   });
 
   it('rejects traversal and absolute paths', async () => {
@@ -72,10 +72,10 @@ describe('FileStore', () => {
 
 describe('listDirsOrEmpty', () => {
   it('returns the sub-directories and treats a missing directory as empty', async () => {
-    await mkdir(join(root, 'strategies', 'main', 'runs', 'r1'), { recursive: true });
-    await mkdir(join(root, 'strategies', 'main', 'runs', 'r2'), { recursive: true });
-    await store.append('strategies/main/runs/not-a-dir.json', '{}\n');
-    expect(await listDirsOrEmpty(store, 'strategies/main/runs')).toEqual(['r1', 'r2']);
+    await mkdir(join(root, 'strategies', 'main', 'sessions', 'r1'), { recursive: true });
+    await mkdir(join(root, 'strategies', 'main', 'sessions', 'r2'), { recursive: true });
+    await store.append('strategies/main/sessions/not-a-dir.json', '{}\n');
+    expect(await listDirsOrEmpty(store, 'strategies/main/sessions')).toEqual(['r1', 'r2']);
     await expect(listDirsOrEmpty(store, 'nowhere')).resolves.toEqual([]);
   });
 

@@ -82,8 +82,8 @@ const account = {
 /**
  * 直接往集合里种账户。
  *
- * `/accounts` 已经不允许创建 paper 账户（它只由 Run 创建时生成），但这些用例要一个
- * 执行目标来钉 Run 路由本身，所以绕过 HTTP 种一份旧式账户数据。
+ * `/accounts` 已经不允许创建 paper 账户（它只由 Executor Session 创建时生成），但这些用例要一个
+ * 执行目标来钉 Executor Session 路由本身，所以绕过 HTTP 种一份旧式账户数据。
  */
 async function seedAccount(overrides: Record<string, unknown> = {}, credentials?: Record<string, string>): Promise<void> {
   const snapshot = await runtime.accounts.read();
@@ -196,12 +196,12 @@ describe('egress IP', () => {
   });
 
   it('validates unknown-order resolution requests', async () => {
-    await expect(call('/trading/runs/missing/unknown-orders/c1/resolve', { method: 'POST' })).resolves.toMatchObject({ status: 404 });
-    await expect(call('/trading/runs/missing/unknown-orders/c1/resolve')).resolves.toMatchObject({ status: 405 });
+    await expect(call('/trading/sessions/missing/unknown-orders/c1/resolve', { method: 'POST' })).resolves.toMatchObject({ status: 404 });
+    await expect(call('/trading/sessions/missing/unknown-orders/c1/resolve')).resolves.toMatchObject({ status: 405 });
     const stub = { status: () => ({ id: 'r1', sessionId: '' }), resolveUnknownOrder: async () => ({ id: 'r1' }) } as unknown as TradingRuntime;
-    await expect(call('/trading/runs/r1/unknown-orders/c1/resolve', { method: 'POST', runtime: stub })).resolves.toMatchObject({ status: 200, body: { run: { id: 'r1' } } });
+    await expect(call('/trading/sessions/r1/unknown-orders/c1/resolve', { method: 'POST', runtime: stub })).resolves.toMatchObject({ status: 200, body: { executorSession: { id: 'r1' } } });
     const guarded = { status: () => ({ id: 'r1', sessionId: 's1' }), resolveUnknownOrder: async () => ({ id: 'r1' }) } as unknown as TradingRuntime;
-    await expect(call('/trading/runs/r1/unknown-orders/c1/resolve', { method: 'POST', runtime: guarded })).resolves.toMatchObject({ status: 403 });
+    await expect(call('/trading/sessions/r1/unknown-orders/c1/resolve', { method: 'POST', runtime: guarded })).resolves.toMatchObject({ status: 403 });
   });
 });
 
@@ -302,7 +302,7 @@ describe('trading routes', () => {
         assetClasses: ['spot'], capabilities: { fees: false, slippage: false, funding: false },
       },
       async estimate() { throw new Error('estimate-down'); },
-      async run() { throw new Error('run-down'); },
+      async executorSession() { throw new Error('session-down'); },
     });
     await expect(call('/trading/backtest/estimate', { method: 'POST', backtestEngines: registry, body: { sources: ['LOCAL'] } }))
       .resolves.toMatchObject({ status: 500, body: { code: 'estimate-down' } });
@@ -377,7 +377,7 @@ describe('trading routes', () => {
     await expect(call('/trading/strategies/pf1/document', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
   });
 
-  it('persists strategy-level risk config and freezes it into a run', async () => {
+  it('persists strategy-level risk config and freezes it into a executorSession', async () => {
     await seedAccount();
     const created = await call('/trading/strategies', {
       method: 'POST',
@@ -392,17 +392,17 @@ describe('trading routes', () => {
       body: { value: { riskRuleId: 'human-approval', riskRuleConfig: { limits: { maxOrderNotional: 250 } } } },
     });
 
-    const run = await call('/trading/runs', {
+    const executorSession = await call('/trading/sessions', {
       method: 'POST',
       body: {
-        strategyId: 'pf-risk', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Risk run',
+        strategyId: 'pf-risk', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Risk executorSession',
         riskRuleId: 'human-approval',
         riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 250 } },
       },
     });
-    expect(run).toMatchObject({
+    expect(executorSession).toMatchObject({
       status: 200,
-      body: { run: { riskRuleId: 'human-approval', riskRuleConfigSnapshot: { limits: { maxOrderNotional: 250 } } } },
+      body: { executorSession: { riskRuleId: 'human-approval', riskRuleConfigSnapshot: { limits: { maxOrderNotional: 250 } } } },
     });
     // 策略级风控真的落盘:重读 state 仍然在。
     const state = await call('/trading/state');
@@ -436,85 +436,85 @@ describe('trading routes', () => {
     await expect(call('/trading/funding?instrumentId=BTC/USDT')).resolves.toMatchObject({ status: 404 });
   });
 
-  it('creates account, strategy, run, starts and places an order', async () => {
+  it('creates account, strategy, executorSession, starts and places an order', async () => {
     await seedAccount();
     await expect(call('/trading/strategies', { method: 'POST', body: { id: 'pf1', name: '主组合', slug: 'main', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'BTC 突破', slug: 'btc-breakout', sessionId: 's1' } });
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'BTC 突破', slug: 'btc-breakout', sessionId: 's1' } });
     expect(created.status).toBe(200);
-    expect(created.body.run.sessionId).toBe('s1');
-    const runId = created.body.run.id as string;
-    await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 403 });
-    await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
-    await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 409 });
+    expect(created.body.executorSession.sessionId).toBe('s1');
+    const executorSessionId = created.body.executorSession.id as string;
+    await expect(call(`/trading/sessions/${executorSessionId}/start`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 403 });
+    await expect(call(`/trading/sessions/${executorSessionId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/orders', { method: 'POST', body: { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 409 });
     await expect(call('/trading/strategies/pf1/attach', { method: 'POST', body: { sessionId: 's1' } })).resolves.toMatchObject({ status: 200 });
-    await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 403, body: { code: 'not-operator' } });
-    await expect(call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { ok: true } });
-    const triggerBody = { runId, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' };
+    await expect(call('/trading/orders', { method: 'POST', body: { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } })).resolves.toMatchObject({ status: 403, body: { code: 'not-operator' } });
+    await expect(call('/trading/orders', { method: 'POST', body: { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { ok: true } });
+    const triggerBody = { executorSessionId, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' };
     await expect(call('/trading/triggers', { method: 'POST', body: triggerBody })).resolves.toMatchObject({ status: 403 });
     const addedTrigger = await call('/trading/triggers', { method: 'POST', body: triggerBody, headers: { 'x-dsh-invest-session': 's1' } });
     const triggerId = addedTrigger.body.trigger.id as string;
     await expect(call(`/trading/triggers/${triggerId}`, { method: 'DELETE' })).resolves.toMatchObject({ status: 403 });
     await expect(call(`/trading/triggers/${triggerId}`, { method: 'DELETE', headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
-    const paperAccountId = (runtime.status(runId).execution as unknown as { accounts: Array<{ accountId: string }> }).accounts[0]!.accountId;
+    const paperAccountId = (runtime.status(executorSessionId).execution as unknown as { accounts: Array<{ accountId: string }> }).accounts[0]!.accountId;
     const summary = await call(`/trading/accounts/${paperAccountId}/summary`);
     expect(summary).toMatchObject({ status: 200, body: { summary: { cash: 400, equity: 1000, pnl: 0, dayPnl: 0 } } });
     await expect(call(`/trading/accounts/${paperAccountId}/summary`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
-    // 带 runId 的汇总把初始资金一起带回来;paper 账户用配置的 1000 做基线。
-    await expect(call(`/trading/accounts/${paperAccountId}/summary?runId=${runId}`)).resolves.toMatchObject({
+    // 带 executorSessionId 的汇总把初始资金一起带回来;paper 账户用配置的 1000 做基线。
+    await expect(call(`/trading/accounts/${paperAccountId}/summary?executorSessionId=${executorSessionId}`)).resolves.toMatchObject({
       status: 200, body: { summary: { startingEquity: 1000, equity: 1000, pnl: 0 } },
     });
-    // Run 权益曲线:GET 会追加一个采样点;`sample=0` 是纯读。
-    const equity = await call(`/trading/runs/${runId}/equity`);
+    // Executor Session 权益曲线:GET 会追加一个采样点;`sample=0` 是纯读。
+    const equity = await call(`/trading/sessions/${executorSessionId}/equity`);
     expect(equity.status).toBe(200);
-    expect(equity.body.runId).toBe(runId);
+    expect(equity.body.executorSessionId).toBe(executorSessionId);
     expect(equity.body.points.length).toBeGreaterThanOrEqual(1);
     expect(equity.body.points.at(-1)).toMatchObject({ equity: 1000, cash: 400, positionsValue: 600 });
-    await expect(call(`/trading/runs/${runId}/equity?sample=0`)).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/sessions/${executorSessionId}/equity?sample=0`)).resolves.toMatchObject({ status: 200 });
     /*
      * 缺 `before` 必须是「最新页」,不能因为 `Number(null) === 0` 被当成回填游标;
-     * 分页参数才走历史页。这是长 Run 回填的入口判据。
+     * 分页参数才走历史页。这是长 Executor Session 回填的入口判据。
      */
-    const latestPage = await call(`/trading/runs/${runId}/equity?sample=0&limit=1`);
+    const latestPage = await call(`/trading/sessions/${executorSessionId}/equity?sample=0&limit=1`);
     expect(latestPage.status).toBe(200);
     expect(latestPage.body.points).toHaveLength(1);
     expect(latestPage.body.hasMore).toBe(false);
     // 显式 before=0 才是「比 0 更早」:一条都不该有(缺参数不等于 0)。
-    const beforeZero = await call(`/trading/runs/${runId}/equity?sample=0&before=0`);
+    const beforeZero = await call(`/trading/sessions/${executorSessionId}/equity?sample=0&before=0`);
     expect(beforeZero.status).toBe(200);
     expect(beforeZero.body.points).toHaveLength(0);
-    await expect(call(`/trading/runs/${runId}/equity`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/sessions/${executorSessionId}/equity`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
     const positions = await call(`/trading/accounts/${paperAccountId}/positions`);
     expect(positions).toMatchObject({ status: 200, body: { positions: [{ instrumentId: 'BTC/USDT', qty: 0.01 }] } });
     await expect(call(`/trading/accounts/${paperAccountId}/positions`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
-    const report = await call(`/trading/runs/${runId}/report`);
+    const report = await call(`/trading/sessions/${executorSessionId}/report`);
     expect(report).toMatchObject({ status: 200, body: { report: { metrics: { trades: 1 } } } });
-    await expect(call(`/trading/runs/${runId}/report`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
-    await expect(call(`/trading/runs/${runId}/open-orders`)).resolves.toMatchObject({ status: 200, body: { orders: [] } });
-    await expect(call(`/trading/runs/${runId}/sync-orders`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { synced: 0, failures: [] } });
-    await expect(call(`/trading/runs/${runId}/sync-orders`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 403 });
-    await expect(call(`/trading/runs/${runId}/sync-orders`)).resolves.toMatchObject({ status: 405 });
-    await expect(call(`/trading/runs/${runId}/reconcile`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { result: { ok: true } } });
-    await expect(call(`/trading/runs/${runId}/reconcile`)).resolves.toMatchObject({ status: 405 });
-    await expect(call(`/trading/runs/${runId}/orders/c1`, { method: 'DELETE' })).resolves.toMatchObject({ status: 403 });
-    await expect(call(`/trading/runs/${runId}/orders/c1`, { method: 'DELETE', headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { cancelled: false } });
-    await expect(call(`/trading/runs/${runId}/orders/c1`)).resolves.toMatchObject({ status: 405 });
-    await expect(call(`/trading/runs/${runId}/open-orders`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
-    const journal = await call(`/trading/runs/${runId}/journal?kind=transactions&limit=1`);
-    await expect(call(`/trading/runs/${runId}/journal`)).resolves.toMatchObject({ status: 200 });
-    await expect(call(`/trading/runs/${runId}/journal?kind=events&from=1&limit=1`)).resolves.toMatchObject({ status: 200 });
-    await expect(call(`/trading/runs/${runId}/journal`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/sessions/${executorSessionId}/report`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/sessions/${executorSessionId}/open-orders`)).resolves.toMatchObject({ status: 200, body: { orders: [] } });
+    await expect(call(`/trading/sessions/${executorSessionId}/sync-orders`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { synced: 0, failures: [] } });
+    await expect(call(`/trading/sessions/${executorSessionId}/sync-orders`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 403 });
+    await expect(call(`/trading/sessions/${executorSessionId}/sync-orders`)).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/sessions/${executorSessionId}/reconcile`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { result: { ok: true } } });
+    await expect(call(`/trading/sessions/${executorSessionId}/reconcile`)).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/sessions/${executorSessionId}/orders/c1`, { method: 'DELETE' })).resolves.toMatchObject({ status: 403 });
+    await expect(call(`/trading/sessions/${executorSessionId}/orders/c1`, { method: 'DELETE', headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { cancelled: false } });
+    await expect(call(`/trading/sessions/${executorSessionId}/orders/c1`)).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/sessions/${executorSessionId}/open-orders`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+    const journal = await call(`/trading/sessions/${executorSessionId}/journal?kind=transactions&limit=1`);
+    await expect(call(`/trading/sessions/${executorSessionId}/journal`)).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/sessions/${executorSessionId}/journal?kind=events&from=1&limit=1`)).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/sessions/${executorSessionId}/journal`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
     expect(journal).toMatchObject({ status: 200, body: { records: [{ type: 'fill' }] } });
-    await expect(call(`/trading/runs/${runId}/journal?kind=nope`)).resolves.toMatchObject({ status: 400 });
-    await expect(call(`/trading/runs/${runId}/report`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 405 });
-    await expect(call(`/trading/runs/${runId}/kill-switch`, { method: 'POST', body: { latched: true }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { latched: true } });
-    await expect(call(`/trading/runs/${runId}/kill-switch`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 400 });
-    await expect(call(`/trading/runs/${runId}/journal`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/sessions/${executorSessionId}/journal?kind=nope`)).resolves.toMatchObject({ status: 400 });
+    await expect(call(`/trading/sessions/${executorSessionId}/report`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/sessions/${executorSessionId}/kill-switch`, { method: 'POST', body: { latched: true }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { latched: true } });
+    await expect(call(`/trading/sessions/${executorSessionId}/kill-switch`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 400 });
+    await expect(call(`/trading/sessions/${executorSessionId}/journal`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 405 });
     const state = await call('/trading/state');
     expect(state.status).toBe(200);
-    // paper 账户跟着 Run 走，不出现在可管理的账户列表里。
+    // paper 账户跟着 Executor Session 走，不出现在可管理的账户列表里。
     expect(state.body.accounts.items).toHaveLength(0);
-    expect(state.body.runs).toHaveLength(1);
-    expect((await call(`/trading/runs/${runId}`)).body.run.status).toBe('running');
+    expect(state.body.executorSessions).toHaveLength(1);
+    expect((await call(`/trading/sessions/${executorSessionId}`)).body.executorSession.status).toBe('running');
   });
 
   it('rejects a request without a readable body stream', async () => {
@@ -539,7 +539,7 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts', { method: 'POST', body: { id: 'x' } })).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/strategies', { method: 'POST', rawBody: '{' })).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/strategies', { method: 'POST', body: { id: 'x' } })).resolves.toMatchObject({ status: 400 });
-    await expect(call('/trading/runs', { method: 'POST', rawBody: '{' })).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/sessions', { method: 'POST', rawBody: '{' })).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/orders', { method: 'POST', rawBody: '{' })).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/orders', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404 });
     await expect(call('/trading/accounts', { method: 'POST', rawBody: 'x'.repeat(1024 * 1024 + 1) })).resolves.toMatchObject({ status: 400 });
@@ -550,17 +550,17 @@ describe('trading routes', () => {
     await expect(call('/trading/accounts', { method: 'POST', body: 1 })).resolves.toMatchObject({ status: 400 });
     await seedAccount({ id: 'a2' });
     await expect(call('/trading/strategies', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'T', slug: 'trig-one' } });
-    const runId = created.body.run.id as string;
-    const minimal = await call('/trading/triggers', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', kind: 'pct.change', threshold: 5 } });
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'T', slug: 'trig-one' } });
+    const executorSessionId = created.body.executorSession.id as string;
+    const minimal = await call('/trading/triggers', { method: 'POST', body: { executorSessionId, instrumentId: 'BTC/USDT', kind: 'pct.change', threshold: 5 } });
     expect(minimal).toMatchObject({ status: 200 });
     expect(minimal.body.trigger.id).toMatch(/^trig_/);
-    const added = await call('/trading/triggers', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' } });
+    const added = await call('/trading/triggers', { method: 'POST', body: { executorSessionId, instrumentId: 'BTC/USDT', kind: 'price.cross', threshold: 100, direction: 'above' } });
     expect(added).toMatchObject({ status: 200, body: { trigger: { threshold: 100 } } });
     const id = added.body.trigger.id as string;
-    await expect(call(`/trading/triggers?runId=${runId}`)).resolves.toMatchObject({ status: 200, body: { triggers: expect.arrayContaining([expect.objectContaining({ id })]) } });
-    await expect(call(`/trading/trigger-states?runId=${runId}`)).resolves.toMatchObject({ status: 200, body: { states: expect.arrayContaining([expect.objectContaining({ id, fireCount: 0 })]) } });
-    await expect(call('/trading/triggers', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', kind: 'nope', threshold: 1 } })).resolves.toMatchObject({ status: 400 });
+    await expect(call(`/trading/triggers?executorSessionId=${executorSessionId}`)).resolves.toMatchObject({ status: 200, body: { triggers: expect.arrayContaining([expect.objectContaining({ id })]) } });
+    await expect(call(`/trading/trigger-states?executorSessionId=${executorSessionId}`)).resolves.toMatchObject({ status: 200, body: { states: expect.arrayContaining([expect.objectContaining({ id, fireCount: 0 })]) } });
+    await expect(call('/trading/triggers', { method: 'POST', body: { executorSessionId, instrumentId: 'BTC/USDT', kind: 'nope', threshold: 1 } })).resolves.toMatchObject({ status: 400 });
     await expect(call(`/trading/triggers/${id}`, { method: 'DELETE' })).resolves.toMatchObject({ status: 200, body: { removed: true } });
     await expect(call('/trading/triggers', { method: 'PUT' })).resolves.toMatchObject({ status: 405 });
     await expect(call('/trading/triggers', { method: 'POST', rawBody: '{' })).resolves.toMatchObject({ status: 400 });
@@ -571,12 +571,12 @@ describe('trading routes', () => {
   it('parses a reduce-only order without a basis', async () => {
     await seedAccount();
     await call('/trading/strategies', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', baseRevision: 0 } });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'RO', slug: 'reduce-only' } });
-    const runId = created.body.run.id as string;
-    await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} });
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'RO', slug: 'reduce-only' } });
+    const executorSessionId = created.body.executorSession.id as string;
+    await call(`/trading/sessions/${executorSessionId}/start`, { method: 'POST', body: {} });
     const placed = await call('/trading/orders', {
       method: 'POST',
-      body: { runId, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.01, limitPrice: 60000, reduceOnly: true, basis: '' },
+      body: { executorSessionId, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.01, limitPrice: 60000, reduceOnly: true, basis: '' },
     });
     // 没有持仓:只减仓单会被门拒绝,但解析分支已经走到。
     expect(placed.body).toMatchObject({ ok: false, code: 'reduce-only-no-position' });
@@ -608,22 +608,22 @@ describe('trading routes', () => {
     ]));
   });
 
-  it('summarizes runs by id', async () => {
+  it('summarizes executorSessions by id', async () => {
     await seedAccount();
     await call('/trading/strategies', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', baseRevision: 0 } });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'S', slug: 'summaries' } });
-    const runId = created.body.run.id as string;
-    const listed = await call(`/trading/runs/summaries?ids=${runId}`);
-    expect(listed).toMatchObject({ status: 200, body: { summaries: { [runId]: { runId, orders: 0, trades: 0 } } } });
-    await expect(call(`/trading/runs/summaries?ids=${runId}`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
-    await expect(call('/trading/runs/summaries')).resolves.toMatchObject({ status: 400 });
-    await expect(call('/trading/runs/summaries?ids=,')).resolves.toMatchObject({ status: 400 });
-    await expect(call(`/trading/runs/summaries?ids=${runId}`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'S', slug: 'summaries' } });
+    const executorSessionId = created.body.executorSession.id as string;
+    const listed = await call(`/trading/sessions/summaries?ids=${executorSessionId}`);
+    expect(listed).toMatchObject({ status: 200, body: { summaries: { [executorSessionId]: { executorSessionId, orders: 0, trades: 0 } } } });
+    await expect(call(`/trading/sessions/summaries?ids=${executorSessionId}`, { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/sessions/summaries')).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/sessions/summaries?ids=,')).resolves.toMatchObject({ status: 400 });
+    await expect(call(`/trading/sessions/summaries?ids=${executorSessionId}`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
   });
 
-  it('trims run ids and drops empty segments', async () => {
-    const stub = { summarizeRuns: async (ids: readonly string[]) => ({ ids }) } as unknown as TradingRuntime;
-    const listed = await call('/trading/runs/summaries?ids=%20r1%20,%20,r2', { runtime: stub });
+  it('trims executorSession ids and drops empty segments', async () => {
+    const stub = { summarizeExecutorSessions: async (ids: readonly string[]) => ({ ids }) } as unknown as TradingRuntime;
+    const listed = await call('/trading/sessions/summaries?ids=%20r1%20,%20,r2', { runtime: stub });
     expect(listed).toMatchObject({ status: 200, body: { summaries: { ids: ['r1', 'r2'] } } });
   });
 
@@ -647,7 +647,7 @@ describe('trading routes', () => {
           { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
         ],
       }]));
-      // 通用 paper 只为旧账户/旧 Run 保留，不出现在可新建执行器列表里。
+      // 通用 paper 只为旧账户/旧 Executor Session 保留，不出现在可新建执行器列表里。
       expect((listed.body.executors as Array<{ id: string }>).some((executor) => executor.id === 'paper')).toBe(false);
     } finally {
       dispose();
@@ -774,20 +774,20 @@ describe('trading routes', () => {
     runtime.riskRules.register({ id: 'no-human', evaluate: () => ({ decision: 'allow' as const, code: 'ok', detail: '' }) });
     await seedAccount();
     await call('/trading/strategies', { method: 'POST', body: { id: 'pf-undefined', name: 'U', slug: 'undef', baseRevision: 0 } });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf-undefined', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'U', slug: 'u-run', riskRuleId: 'no-human' } });
-    const runId = created.body.run.id as string;
-    await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} });
-    const pending = await call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } });
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf-undefined', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'U', slug: 'u-session', riskRuleId: 'no-human' } });
+    const executorSessionId = created.body.executorSession.id as string;
+    await call(`/trading/sessions/${executorSessionId}/start`, { method: 'POST', body: {} });
+    const pending = await call('/trading/orders', { method: 'POST', body: { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } });
     expect(pending).toMatchObject({ status: 202, body: { approval: { status: 'pending' } } });
   });
 
   it('requires explicit approval for HTTP orders in human-approval mode', async () => {
     await seedAccount();
     await expect(call('/trading/strategies', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'H', slug: 'human-one', riskRuleId: 'human-approval' } });
-    const runId = created.body.run.id as string;
-    await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {} });
-    const order = { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 };
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'H', slug: 'human-one', riskRuleId: 'human-approval' } });
+    const executorSessionId = created.body.executorSession.id as string;
+    await call(`/trading/sessions/${executorSessionId}/start`, { method: 'POST', body: {} });
+    const order = { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 };
     const pending = await call('/trading/orders', { method: 'POST', body: order });
     expect(pending).toMatchObject({ status: 202, body: { approval: { status: 'pending' } } });
     const approvalId = pending.body.approval.id as string;
@@ -816,11 +816,11 @@ describe('trading routes', () => {
   it('restricts approval decisions to the operator session', async () => {
     await seedAccount();
     await expect(call('/trading/strategies', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Session', slug: 'session-run', riskRuleId: 'human-approval', sessionId: 's1' } });
-    const runId = created.body.run.id as string;
-    await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Session', slug: 'session-1', riskRuleId: 'human-approval', sessionId: 's1' } });
+    const executorSessionId = created.body.executorSession.id as string;
+    await expect(call(`/trading/sessions/${executorSessionId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/strategies/pf1/attach', { method: 'POST', body: { sessionId: 's1' } })).resolves.toMatchObject({ status: 200 });
-    const pending = await call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, headers: { 'x-dsh-invest-session': 's1' } });
+    const pending = await call('/trading/orders', { method: 'POST', body: { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 }, headers: { 'x-dsh-invest-session': 's1' } });
     const approvalId = pending.body.approval.id as string;
     await expect(call(`/trading/approvals/${approvalId}/decide`, { method: 'POST', body: { outcome: 'allowed-once' } })).resolves.toMatchObject({ status: 403 });
     await expect(call(`/trading/approvals/${approvalId}`, { method: 'DELETE' })).resolves.toMatchObject({ status: 403 });
@@ -877,12 +877,12 @@ describe('trading routes', () => {
     await expect(call('/trading/strategies/missing', { method: 'DELETE', body: { baseRevision: 4 } })).resolves.toMatchObject({ status: 404 });
   });
 
-  it('refuses to delete a strategy that still owns runs', async () => {
+  it('refuses to delete a strategy that still owns executorSessions', async () => {
     await seedAccount();
     await expect(call('/trading/strategies', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
-    await expect(call('/trading/runs', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Kept', slug: 'kept' } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Kept', slug: 'kept' } })).resolves.toMatchObject({ status: 200 });
     const refused = await call('/trading/strategies/pf1?baseRevision=1', { method: 'DELETE' });
-    expect(refused).toMatchObject({ status: 409, body: { code: 'strategy-has-runs' } });
+    expect(refused).toMatchObject({ status: 409, body: { code: 'strategy-has-sessions' } });
     expect((await call('/trading/state')).body.strategies.items).toHaveLength(1);
   });
 
@@ -912,19 +912,19 @@ describe('trading routes', () => {
     expect((await call('/trading/state')).body.strategies.items[0].attachedSessionId).toBeUndefined();
   });
 
-  it('covers run subroute methods and pause/stop', async () => {
+  it('covers executorSession subroute methods and pause/stop', async () => {
     await seedAccount();
     await expect(call('/trading/strategies', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'R', slug: 'r-one' } });
-    const runId = created.body.run.id as string;
-    await expect(call(`/trading/runs/${runId}`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
-    await expect(call(`/trading/runs/${runId}/start`, { method: 'GET' })).resolves.toMatchObject({ status: 405 });
-    await expect(call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
-    await expect(call(`/trading/runs/${runId}/pause`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
-    await expect(call(`/trading/runs/${runId}/resume`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
-    await expect(call('/trading/orders', { method: 'POST', body: { runId } })).resolves.toMatchObject({ status: 400 });
-    await expect(call(`/trading/runs/${runId}/stop`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
-    await expect(call(`/trading/runs/${runId}/orders`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404 });
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'R', slug: 'r-one' } });
+    const executorSessionId = created.body.executorSession.id as string;
+    await expect(call(`/trading/sessions/${executorSessionId}`, { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/sessions/${executorSessionId}/start`, { method: 'GET' })).resolves.toMatchObject({ status: 405 });
+    await expect(call(`/trading/sessions/${executorSessionId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/sessions/${executorSessionId}/pause`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/sessions/${executorSessionId}/resume`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
+    await expect(call('/trading/orders', { method: 'POST', body: { executorSessionId } })).resolves.toMatchObject({ status: 400 });
+    await expect(call(`/trading/sessions/${executorSessionId}/stop`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200 });
+    await expect(call(`/trading/sessions/${executorSessionId}/orders`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404 });
   });
 
   it('defaults a missing method to GET', async () => {
@@ -945,9 +945,9 @@ describe('trading routes', () => {
   });
 
   it('maps a non-Error throw to 500', async () => {
-    const req = { method: 'GET', url: '/trading/runs/x' };
+    const req = { method: 'GET', url: '/trading/sessions/x' };
     const res = { statusCode: 0, setHeader() {}, end() {} };
-    await handleTradingRoute(req as never, res as never, '/trading/runs/x', { status() { throw 'boom'; } } as never);
+    await handleTradingRoute(req as never, res as never, '/trading/sessions/x', { status() { throw 'boom'; } } as never);
     expect(res.statusCode).toBe(500);
   });
 
@@ -959,11 +959,11 @@ describe('trading routes', () => {
     });
     await seedAccount({ id: 'live1', mode: 'live', executorId: 'sim-live' });
     await expect(call('/trading/strategies', { method: 'POST', body: { id: 'pf1', name: 'P', slug: 'main', baseRevision: 0 } })).resolves.toMatchObject({ status: 200 });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'L', slug: 'live-one', riskRuleId: 'full-access' } });
-    await expect(call(`/trading/runs/${created.body.run.id}/start`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 403 });
-    await expect(call(`/trading/runs/${created.body.run.id}/start`, { method: 'POST', body: { approval: 'unavailable' } })).resolves.toMatchObject({ status: 403 });
-    // 启动被拒后留下的 `created` Run 必须能停:否则这个账户再也建不出新 Run。
-    await expect(call(`/trading/runs/${created.body.run.id}/stop`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200, body: { run: { status: 'stopped' } } });
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf1', execution: { kind: 'live', accountId: 'live1' }, name: 'L', slug: 'live-one', riskRuleId: 'full-access' } });
+    await expect(call(`/trading/sessions/${created.body.executorSession.id}/start`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 403 });
+    await expect(call(`/trading/sessions/${created.body.executorSession.id}/start`, { method: 'POST', body: { approval: 'unavailable' } })).resolves.toMatchObject({ status: 403 });
+    // 启动被拒后留下的 `created` Executor Session 必须能停:否则这个账户再也建不出新 Executor Session。
+    await expect(call(`/trading/sessions/${created.body.executorSession.id}/stop`, { method: 'POST', body: {} })).resolves.toMatchObject({ status: 200, body: { executorSession: { status: 'stopped' } } });
   });
 
   it('maps unknown runtime errors to 500', async () => {
@@ -971,7 +971,7 @@ describe('trading routes', () => {
     await expect(call('/trading/strategies', { method: 'POST', body: { id: 'pf', name: 'P', slug: 'main', baseRevision: 1 } })).resolves.toMatchObject({ status: 500 });
   });
 
-  it('maps bad JSON, stale revision, missing run and unknown route', async () => {
+  it('maps bad JSON, stale revision, missing executorSession and unknown route', async () => {
     const listeners = new Map<string, (...args: unknown[]) => void>();
     const req = { method: 'POST', url: '/trading/accounts', on(event: string, listener: (...args: unknown[]) => void) { listeners.set(event, listener); }, destroy() {} };
     let status = 0;
@@ -983,7 +983,7 @@ describe('trading routes', () => {
     expect(status).toBe(400);
 
     await expect(call('/trading/strategies', { method: 'POST', body: { id: 'pf', name: 'P', slug: 'main', baseRevision: 99 } })).resolves.toMatchObject({ status: 409 });
-    await expect(call('/trading/runs/nope')).resolves.toMatchObject({ status: 404 });
+    await expect(call('/trading/sessions/nope')).resolves.toMatchObject({ status: 404 });
     await expect(call('/trading/nope')).resolves.toMatchObject({ status: 404 });
   });
 
@@ -991,9 +991,9 @@ describe('trading routes', () => {
     const missingRule = {
       status: () => ({ id: 'r-x', sessionId: '', riskRuleId: 'full-access', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] } }),
       riskRules: { list: () => [{ id: 'full-access', requiresHuman: false }] },
-      startRun: async () => { throw new Error('risk-rule-missing'); },
+      startExecutorSession: async () => { throw new Error('risk-rule-missing'); },
     } as unknown as TradingRuntime;
-    await expect(call('/trading/runs/r-x/start', { method: 'POST', body: {}, runtime: missingRule }))
+    await expect(call('/trading/sessions/r-x/start', { method: 'POST', body: {}, runtime: missingRule }))
       .resolves.toMatchObject({ status: 409, body: { code: 'risk-rule-missing' } });
 
     const thrown = {
@@ -1001,41 +1001,41 @@ describe('trading routes', () => {
       riskRules: { list: () => [{ id: 'full-access', requiresHuman: false }] },
       placeOrder: async () => { throw 'boom'; },
     } as unknown as TradingRuntime;
-    await expect(call('/trading/orders', { method: 'POST', runtime: thrown, body: { runId: 'r-x', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } }))
+    await expect(call('/trading/orders', { method: 'POST', runtime: thrown, body: { executorSessionId: 'r-x', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 } }))
       .resolves.toMatchObject({ status: 500, body: { code: 'error' } });
 
-    await expect(call('/trading/runs/summaries?ids=')).resolves.toMatchObject({ status: 400 });
+    await expect(call('/trading/sessions/summaries?ids=')).resolves.toMatchObject({ status: 400 });
     await expect(call('/trading/audit?limit=0')).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/strategies', { method: 'POST', rawBody: 'null' })).resolves.toMatchObject({ status: 400 });
   });
 
   it('returns 405 for wrong methods and 400 for invalid args', async () => {
     await expect(call('/trading/accounts', { method: 'GET' })).resolves.toMatchObject({ status: 405 });
-    await expect(call('/trading/runs', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 400 });
-    // execution 是 Run 唯一的执行目标来源:缺了它不能猜成 paper/live。
-    await expect(call('/trading/runs', { method: 'POST', body: { strategyId: 'pf1', name: 'no execution' } }))
+    await expect(call('/trading/sessions', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 400 });
+    // execution 是 Executor Session 唯一的执行目标来源:缺了它不能猜成 paper/live。
+    await expect(call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf1', name: 'no execution' } }))
       .resolves.toMatchObject({ status: 400, body: { code: 'bad-args' } });
     await expect(call('/trading/orders', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404 });
-    // 回测 Run 不接受下单:路由在解析 intent 之前就拒绝。
+    // 回测 Executor Session 不接受下单:路由在解析 intent 之前就拒绝。
     const backtestRuntime = {
       status: () => ({ id: 'r-bt', sessionId: '', execution: { kind: 'backtest', initialCash: 1000 } }),
     } as unknown as TradingRuntime;
     await expect(call('/trading/orders', {
       method: 'POST', runtime: backtestRuntime,
-      body: { runId: 'r-bt', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
-    })).resolves.toMatchObject({ status: 409, body: { code: 'run-backtest' } });
+      body: { executorSessionId: 'r-bt', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+    })).resolves.toMatchObject({ status: 409, body: { code: 'session-backtest' } });
   });
-  it('accepts a market order for a paper run and rejects it for a live run', async () => {
+  it('accepts a market order for a paper executorSession and rejects it for a live executorSession', async () => {
     await seedAccount();
     await call('/trading/strategies', { method: 'POST', body: { id: 'pf-market', name: '市价', slug: 'market', baseRevision: 0 } });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf-market', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Market', slug: 'market', sessionId: 's1' } });
-    const runId = created.body.run.id as string;
-    await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } });
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf-market', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Market', slug: 'market', sessionId: 's1' } });
+    const executorSessionId = created.body.executorSession.id as string;
+    await call(`/trading/sessions/${executorSessionId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } });
     await call('/trading/strategies/pf-market/attach', { method: 'POST', body: { sessionId: 's1' } });
 
     const paper = await call('/trading/orders', {
       method: 'POST',
-      body: { runId, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000 },
+      body: { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000 },
       headers: { 'x-dsh-invest-session': 's1' },
     });
     expect(paper).toMatchObject({ status: 200, body: { ok: true } });
@@ -1048,13 +1048,13 @@ describe('trading routes', () => {
     const live = await call('/trading/orders', {
       method: 'POST',
       runtime: liveRuntime,
-      body: { runId: 'r-live', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000 },
+      body: { executorSessionId: 'r-live', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000 },
     });
     expect(live).toMatchObject({ status: 400, body: { code: 'market-not-allowed-live' } });
 
     const missing = await call('/trading/orders', {
       method: 'POST',
-      body: { runId, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01 },
+      body: { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01 },
       headers: { 'x-dsh-invest-session': 's1' },
     });
     expect(missing).toMatchObject({ status: 400, body: { code: 'bad-args' } });
@@ -1063,13 +1063,13 @@ describe('trading routes', () => {
   it('opens a market approval with type and reference price', async () => {
     await seedAccount();
     await call('/trading/strategies', { method: 'POST', body: { id: 'pf-mkt-appr', name: '市价审批', slug: 'mkt-appr', baseRevision: 0 } });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf-mkt-appr', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Market approval', slug: 'market-approval', sessionId: 's1', riskRuleId: 'human-approval' } });
-    const runId = created.body.run.id as string;
-    await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } });
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf-mkt-appr', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Market approval', slug: 'market-approval', sessionId: 's1', riskRuleId: 'human-approval' } });
+    const executorSessionId = created.body.executorSession.id as string;
+    await call(`/trading/sessions/${executorSessionId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } });
     await call('/trading/strategies/pf-mkt-appr/attach', { method: 'POST', body: { sessionId: 's1' } });
     const pending = await call('/trading/orders', {
       method: 'POST',
-      body: { runId, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000 },
+      body: { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000 },
       headers: { 'x-dsh-invest-session': 's1' },
     });
     expect(pending).toMatchObject({
@@ -1082,13 +1082,13 @@ describe('trading routes', () => {
   it('rejects replaying an approval as a different order type', async () => {
     await seedAccount();
     await call('/trading/strategies', { method: 'POST', body: { id: 'pf-appr-type', name: '审批类型', slug: 'appr-type', baseRevision: 0 } });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf-appr-type', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Approval type', slug: 'approval-type', sessionId: 's1', riskRuleId: 'human-approval' } });
-    const runId = created.body.run.id as string;
-    await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } });
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf-appr-type', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Approval type', slug: 'approval-type', sessionId: 's1', riskRuleId: 'human-approval' } });
+    const executorSessionId = created.body.executorSession.id as string;
+    await call(`/trading/sessions/${executorSessionId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } });
     await call('/trading/strategies/pf-appr-type/attach', { method: 'POST', body: { sessionId: 's1' } });
     const pending = await call('/trading/orders', {
       method: 'POST',
-      body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+      body: { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
       headers: { 'x-dsh-invest-session': 's1' },
     });
     expect(pending.status).toBe(202);
@@ -1096,37 +1096,37 @@ describe('trading routes', () => {
     await call(`/trading/approvals/${approvalId}/decide`, { method: 'POST', body: { outcome: 'allowed-once' }, headers: { 'x-dsh-invest-session': 's1' } });
     const replayed = await call('/trading/orders', {
       method: 'POST',
-      body: { runId, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 1, referencePrice: 100, approvalId },
+      body: { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 1, referencePrice: 100, approvalId },
       headers: { 'x-dsh-invest-session': 's1' },
     });
     expect(replayed).toMatchObject({ status: 409, body: { code: 'approval-mismatch' } });
   });
 
-  it('rejects a protective order without a run or a required field', async () => {
-    await expect(call('/trading/protective-orders', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404, body: { code: 'run-not-found' } });
+  it('rejects a protective order without a executorSession or a required field', async () => {
+    await expect(call('/trading/protective-orders', { method: 'POST', body: {} })).resolves.toMatchObject({ status: 404, body: { code: 'session-not-found' } });
     await seedAccount();
     await call('/trading/strategies', { method: 'POST', body: { id: 'pf-protect-bad', name: 'P', slug: 'protect-bad', baseRevision: 0 } });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf-protect-bad', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Bad', slug: 'bad' } });
-    const runId = created.body.run.id as string;
-    await expect(call('/trading/protective-orders', { method: 'POST', body: { runId } })).resolves.toMatchObject({ status: 400, body: { code: 'bad-args' } });
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf-protect-bad', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Bad', slug: 'bad' } });
+    const executorSessionId = created.body.executorSession.id as string;
+    await expect(call('/trading/protective-orders', { method: 'POST', body: { executorSessionId } })).resolves.toMatchObject({ status: 400, body: { code: 'bad-args' } });
     await expect(call('/trading/protective-orders', { method: 'POST', rawBody: '{' })).resolves.toMatchObject({ status: 400, body: { code: 'bad-args' } });
   });
 
   it('arms, lists and cancels a protective order', async () => {
     await seedAccount();
     await call('/trading/strategies', { method: 'POST', body: { id: 'pf-protect', name: '保护', slug: 'protect', baseRevision: 0 } });
-    const created = await call('/trading/runs', { method: 'POST', body: { strategyId: 'pf-protect', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Protect', slug: 'protect', sessionId: 's1' } });
-    const runId = created.body.run.id as string;
-    await call(`/trading/runs/${runId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } });
+    const created = await call('/trading/sessions', { method: 'POST', body: { strategyId: 'pf-protect', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, name: 'Protect', slug: 'protect', sessionId: 's1' } });
+    const executorSessionId = created.body.executorSession.id as string;
+    await call(`/trading/sessions/${executorSessionId}/start`, { method: 'POST', body: {}, headers: { 'x-dsh-invest-session': 's1' } });
     await call('/trading/strategies/pf-protect/attach', { method: 'POST', body: { sessionId: 's1' } });
-    await call('/trading/orders', { method: 'POST', body: { runId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.5, limitPrice: 100 }, headers: { 'x-dsh-invest-session': 's1' } });
+    await call('/trading/orders', { method: 'POST', body: { executorSessionId, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.5, limitPrice: 100 }, headers: { 'x-dsh-invest-session': 's1' } });
 
-    const body = { runId, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above', ocoGroup: 'g1' };
+    const body = { executorSessionId, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above', ocoGroup: 'g1' };
     await expect(call('/trading/protective-orders', { method: 'POST', body })).resolves.toMatchObject({ status: 403, body: { code: 'not-operator' } });
     const armed = await call('/trading/protective-orders', { method: 'POST', body, headers: { 'x-dsh-invest-session': 's1' } });
     expect(armed).toMatchObject({ status: 200, body: { order: { status: 'armed', qty: 0.5 } } });
     const id = armed.body.order.id as string;
-    await expect(call(`/trading/protective-orders?runId=${runId}`)).resolves.toMatchObject({ status: 200, body: { orders: [{ id }] } });
+    await expect(call(`/trading/protective-orders?executorSessionId=${executorSessionId}`)).resolves.toMatchObject({ status: 200, body: { orders: [{ id }] } });
     await expect(call(`/trading/protective-orders/${id}`, { method: 'DELETE' })).resolves.toMatchObject({ status: 403 });
     await expect(call(`/trading/protective-orders/${id}`, { method: 'DELETE', headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 200, body: { cancelled: true } });
     await expect(call('/trading/protective-orders', { method: 'POST', body: { ...body, qty: 0.6 }, headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 400, body: { code: 'protective-qty-exceeds-position' } });

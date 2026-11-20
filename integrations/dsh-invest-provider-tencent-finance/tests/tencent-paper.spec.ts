@@ -40,7 +40,7 @@ function account(balance = 100_000): TradingAccount {
 
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
-    clientOrderId: 'c1', runId: 'r1', accountId: 'a1',
+    clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1',
     instrumentId: 'sh600519', side: 'buy', type: 'market', qty: 100, referencePrice: 10,
     basis: 'sig', ...overrides,
   } as OrderIntent;
@@ -66,7 +66,7 @@ describe('Tencent paper 执行器', () => {
     const fill = await ex.place(intent(), account());
     // 1000 × 0.03% = 0.3 → 最低 5；过户费 1000 × 0.001% = 0.01。
     expect(fill.feeNotional).toBeCloseTo(5.01, 8);
-    const snapshot = await ex.snapshotRun(account(), 'r1');
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.cash).toBeCloseTo(100_000 - 1_000 - 5.01, 8);
     expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'sh600519', qty: 100, avgPrice: 10 });
   });
@@ -110,7 +110,7 @@ describe('Tencent paper 执行器', () => {
     await buy.place(intent(), account());
     const later = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 11 }));
     later.restoreState('r1', buy.readState('r1'));
-    await later.snapshotRun(account(), 'r1');
+    await later.snapshotExecutorSession(account(), 'r1');
     const state = later.readState('r1') as { cash: number; equity: number };
     expect(state.equity).toBeCloseTo(state.cash + 100, 8);
   });
@@ -130,7 +130,7 @@ describe('Tencent paper 执行器', () => {
     const sell = await sellEx.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 100, referencePrice: 11 }), account());
     // 成交价来自湖（10），不是 intent 的参考价 11：1000 × 0.03% → 5；印花税 1.0；过户费 0.01。
     expect(sell.feeNotional).toBeCloseTo(5 + 1.0 + 0.01, 8);
-    const snapshot = await sellEx.snapshotRun(account(), 'r1');
+    const snapshot = await sellEx.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.realizedPnl).toBeCloseTo(0, 8);
     void ex; void next;
   });

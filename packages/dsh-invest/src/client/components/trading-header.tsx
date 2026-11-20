@@ -1,7 +1,7 @@
 /**
  * 交易工作区的单行 Header:左边面包屑,右边当前路径动作。
  *
- * 面包屑的 Segment 整块可点开菜单而不是原生 `<select>`:策略和 Run 的切换是
+ * 面包屑的 Segment 整块可点开菜单而不是原生 `<select>`:策略和 Executor Session 的切换是
  * 导航,不是表单输入,原生 select 会把「当前在哪」和「改一个值」混成同一件事。
  *
  * @module dsh-invest/client/components/trading-header
@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 import { Check, ChevronDown, Database, Inbox, Pencil, Play, Plus, Search } from 'lucide-react';
 import { Menu, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives';
-import type { TradingRun } from '../../shared/trading/index.ts';
+import type { ExecutorSession } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
 import type { StrategyView, TradingWorkspaceView } from '../trading-workspace.ts';
 
@@ -33,7 +33,7 @@ function matchesMenuQuery(needle: string, parts: readonly string[]): boolean {
 
 /** Header 向右发出的动作;页面负责解释它。 */
 export type TradingHeaderAction =
-  | 'new-strategy' | 'edit-strategy' | 'run-strategy' | 'manual-order' | 'activity' | 'downloads';
+  | 'new-strategy' | 'edit-strategy' | 'session-strategy' | 'manual-order' | 'activity' | 'downloads';
 
 /** Header 入参。 */
 export interface TradingHeaderProps {
@@ -41,7 +41,7 @@ export interface TradingHeaderProps {
   readonly view: TradingWorkspaceView;
   readonly strategies: readonly StrategyView[];
   readonly strategy?: StrategyView;
-  readonly run?: TradingRun;
+  readonly executorSession?: ExecutorSession;
   readonly onNavigate: (view: TradingWorkspaceView) => void;
   readonly onAction: (action: TradingHeaderAction) => void;
   /** 手动下单按钮的引用:抽屉关闭后由页面把焦点还回来。 */
@@ -49,7 +49,7 @@ export interface TradingHeaderProps {
   /** 下载入口的引用:从下载页返回后由页面把焦点还回来。 */
   readonly downloadsButtonRef?: Ref<HTMLButtonElement>;
   /**
-   * 待处理审批数(工作区级,跨 Run)。
+   * 待处理审批数(工作区级,跨 Executor Session)。
    *
    * 徽标读的是它;没有待办时不画数字,但按钮仍在 —— 审计也在这个入口里。
    */
@@ -112,8 +112,8 @@ function MenuSearch({ label, value, onChange }: {
  * @param props - 见 {@link TradingHeaderProps}。
  * @returns 单行 Header。
  */
-export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, onAction, manualOrderButtonRef, downloadsButtonRef, pendingApprovals = 0 }: TradingHeaderProps): ReactElement {
-  const [open, setOpen] = useState<'strategy' | 'run' | undefined>(undefined);
+export function TradingHeader({ t, view, strategies, strategy, executorSession, onNavigate, onAction, manualOrderButtonRef, downloadsButtonRef, pendingApprovals = 0 }: TradingHeaderProps): ReactElement {
+  const [open, setOpen] = useState<'strategy' | 'session' | undefined>(undefined);
   const strategySegment = useRef<HTMLButtonElement | null>(null);
   const runSegment = useRef<HTMLButtonElement | null>(null);
   /*
@@ -125,34 +125,34 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
   const strategyAnchorRect = useCallback((): DOMRect | null => strategySegment.current?.getBoundingClientRect() ?? null, []);
   const runAnchorRect = useCallback((): DOMRect | null => runSegment.current?.getBoundingClientRect() ?? null, []);
   const [strategyQuery, setStrategyQuery] = useState('');
-  const [runQuery, setRunQuery] = useState('');
-  const runs = strategy?.runs ?? [];
+  const [runQuery, setExecutorSessionQuery] = useState('');
+  const executorSessions = strategy?.executorSessions ?? [];
   const strategiesSearchable = strategies.length > MENU_SEARCH_THRESHOLD;
-  const runsSearchable = runs.length > MENU_SEARCH_THRESHOLD;
+  const runsSearchable = executorSessions.length > MENU_SEARCH_THRESHOLD;
   const closeMenus = useCallback(() => {
     setOpen(undefined);
     setStrategyQuery('');
-    setRunQuery('');
+    setExecutorSessionQuery('');
   }, []);
-  const toggleMenu = (kind: 'strategy' | 'run'): void => {
+  const toggleMenu = (kind: 'strategy' | 'session'): void => {
     // 每次切换都从完整列表开始:两个列表的搜索词互不相干,也不跨打开存活。
     setStrategyQuery('');
-    setRunQuery('');
+    setExecutorSessionQuery('');
     setOpen((current) => current === kind ? undefined : kind);
   };
   const strategyNeedle = strategyQuery.trim().toLowerCase();
   const visibleStrategies = strategies.filter((item) => matchesMenuQuery(strategyNeedle, [item.name, item.slug]));
   const runNeedle = runQuery.trim().toLowerCase();
-  const visibleRuns = runs.filter((item) => matchesMenuQuery(runNeedle, [item.name, item.slug, t(`trading.run.status.${item.status}`)]));
-  const runStrategyId = view.kind === 'run' ? view.strategyId : undefined;
+  const visibleExecutorSessions = executorSessions.filter((item) => matchesMenuQuery(runNeedle, [item.name, item.slug, t(`trading.session.status.${item.status}`)]));
+  const runStrategyId = view.kind === 'session' ? view.strategyId : undefined;
   const navigateToStrategy = (id: string): void => {
     closeMenus();
     onNavigate({ kind: 'strategy', strategyId: id });
   };
-  const navigateToRun = (id: string): void => {
+  const navigateToExecutorSession = (id: string): void => {
     if (runStrategyId === undefined) return;
     closeMenus();
-    onNavigate({ kind: 'run', strategyId: runStrategyId, runId: id });
+    onNavigate({ kind: 'session', strategyId: runStrategyId, executorSessionId: id });
   };
   /**
    * 一行策略的名字/标识。搜索打开时由我们画当前项的对勾 —— `MenuItemButton`
@@ -162,19 +162,19 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
     <span className="dsh-invest-workspace-option" data-current={item.id === strategy?.id ? 'true' : undefined}>
       <span className="dsh-invest-workspace-option-copy">
         <strong>{item.name}</strong>
-        <small>{item.slug} · {t(pluralKey('trading.runs.count', item.runs.length), { count: item.runs.length })}</small>
+        <small>{item.slug} · {t(pluralKey('trading.sessions.count', item.executorSessions.length), { count: item.executorSessions.length })}</small>
       </span>
       {withCheck && item.id === strategy?.id ? <Check size={12} className="dsh-invest-workspace-option-check" aria-hidden="true" /> : null}
     </span>
   );
-  /** 一行 Run 的名字/标识与状态;对勾同上。 */
-  const runOption = (item: TradingRun, withCheck: boolean): ReactNode => (
-    <span className="dsh-invest-workspace-option" data-current={item.id === run?.id ? 'true' : undefined}>
+  /** 一行 Executor Session 的名字/标识与状态;对勾同上。 */
+  const runOption = (item: ExecutorSession, withCheck: boolean): ReactNode => (
+    <span className="dsh-invest-workspace-option" data-current={item.id === executorSession?.id ? 'true' : undefined}>
       <span className="dsh-invest-workspace-option-copy">
         <strong>{item.name}</strong>
-        <small>{item.slug} · {t(`trading.run.status.${item.status}`)}</small>
+        <small>{item.slug} · {t(`trading.session.status.${item.status}`)}</small>
       </span>
-      {withCheck && item.id === run?.id ? <Check size={12} className="dsh-invest-workspace-option-check" aria-hidden="true" /> : null}
+      {withCheck && item.id === executorSession?.id ? <Check size={12} className="dsh-invest-workspace-option-check" aria-hidden="true" /> : null}
     </span>
   );
   const strategyName = strategy?.name ?? '—';
@@ -263,21 +263,21 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
             </span>
           </>
         )}
-        {view.kind === 'run' && run !== undefined ? (
+        {view.kind === 'session' && executorSession !== undefined ? (
           <>
             <span className="dsh-invest-workspace-crumb">
             <span className="dsh-invest-workspace-slash" aria-hidden="true">/</span>
             <div className="dsh-invest-workspace-segment">
               <Menu
-                open={open === 'run'}
-                selectedId={run.id}
+                open={open === 'session'}
+                selectedId={executorSession.id}
                 align="start"
                 portal
                 getAnchorRect={runAnchorRect}
                 listClassName="dsh-invest-workspace-menu-card"
                 onClose={closeMenus}
-                onSelect={navigateToRun}
-                items={runsSearchable ? [] : runs.map((item) => ({
+                onSelect={navigateToExecutorSession}
+                items={runsSearchable ? [] : executorSessions.map((item) => ({
                   id: item.id,
                   icon: <span className="dsh-invest-workspace-option-dot" data-status={item.status} aria-hidden="true" />,
                   label: runOption(item, false),
@@ -287,14 +287,14 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                     ref={runSegment}
                     type="button"
                     className="dsh-invest-workspace-segment-button"
-                    data-testid="trading-run-segment"
-                    title={run.name}
+                    data-testid="trading-session-segment"
+                    title={executorSession.name}
                     aria-haspopup="menu"
-                    aria-expanded={open === 'run'}
+                    aria-expanded={open === 'session'}
                     aria-current="page"
-                    onClick={() => { toggleMenu('run'); }}
+                    onClick={() => { toggleMenu('session'); }}
                   >
-                    <span className="dsh-invest-workspace-segment-label">{run.name}</span>
+                    <span className="dsh-invest-workspace-segment-label">{executorSession.name}</span>
                     <ChevronDown size={10} aria-hidden="true" />
                   </button>
                 )}
@@ -302,20 +302,20 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
                 {runsSearchable ? (
                   <>
                     <MenuSearch
-                      label={t('trading.breadcrumb.searchRun')}
+                      label={t('trading.breadcrumb.searchExecutorSession')}
                       value={runQuery}
-                      onChange={setRunQuery}
+                      onChange={setExecutorSessionQuery}
                     />
-                    {visibleRuns.map((item) => (
+                    {visibleExecutorSessions.map((item) => (
                       <MenuItemButton
                         key={item.id}
                         icon={<span className="dsh-invest-workspace-option-dot" data-status={item.status} aria-hidden="true" />}
-                        onSelect={() => { navigateToRun(item.id); }}
+                        onSelect={() => { navigateToExecutorSession(item.id); }}
                       >
                         {runOption(item, true)}
                       </MenuItemButton>
                     ))}
-                    {visibleRuns.length === 0 ? (
+                    {visibleExecutorSessions.length === 0 ? (
                       <div className="dsh-invest-workspace-menu-empty" data-testid="trading-menu-empty">{t('trading.breadcrumb.noMatch')}</div>
                     ) : null}
                   </>
@@ -327,7 +327,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
         ) : null}
         {/*
           * 待审批与审计是**工作区级**的:入口挂在面包屑末尾,与当前停在哪个
-          * 策略/Run 无关。徽标只在真有等待处理的审批时显示数字。
+          * 策略/Executor Session 无关。徽标只在真有等待处理的审批时显示数字。
           */}
         <button
           type="button"
@@ -344,7 +344,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
       <div className="dsh-invest-workspace-actions">
         {/*
           * 下载入口与当前停在哪个视图无关:它是**工作区级**的另一页(同一 tab 正文里
-          * 的局部视图),不在策略列表/详情/Run 的层级里。
+          * 的局部视图),不在策略列表/详情/Executor Session 的层级里。
           */}
         {view.kind === 'list' ? (
           <button ref={downloadsButtonRef} type="button" className="dsh-invest-workspace-action" data-testid="trading-downloads" data-action="downloads" onClick={() => { onAction('downloads'); }}>
@@ -361,14 +361,14 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
             <button type="button" className="dsh-invest-workspace-action" data-testid="trading-edit-strategy" onClick={() => { onAction('edit-strategy'); }}>
               <Pencil size={12} aria-hidden="true" />{t('trading.workspace.editStrategy')}
             </button>
-            <button type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-run-strategy" onClick={() => { onAction('run-strategy'); }}>
+            <button type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-session-strategy" onClick={() => { onAction('session-strategy'); }}>
               <Play size={12} aria-hidden="true" />{t('trading.workspace.runStrategy')}
             </button>
           </>
         ) : null}
-        {view.kind === 'run' ? (
-          // 回测 Run 没有订单门:手工下单入口留着只会点出一个不该存在的动作。
-          run?.execution.kind === 'backtest' ? null : <button ref={manualOrderButtonRef} type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-manual-order" aria-haspopup="dialog" onClick={() => { onAction('manual-order'); }}>{t('trading.order')}</button>
+        {view.kind === 'session' ? (
+          // 回测 Executor Session 没有订单门:手工下单入口留着只会点出一个不该存在的动作。
+          executorSession?.execution.kind === 'backtest' ? null : <button ref={manualOrderButtonRef} type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-manual-order" aria-haspopup="dialog" onClick={() => { onAction('manual-order'); }}>{t('trading.order')}</button>
         ) : null}
       </div>
     </header>

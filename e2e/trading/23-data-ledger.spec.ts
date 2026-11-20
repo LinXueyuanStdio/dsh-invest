@@ -288,7 +288,7 @@ function createdHint(): string {
   return SEED_TASKS.map((task) => task.label).join(', ');
 }
 
-/** 拖右侧栏的分隔条：负数变宽（与 15-run-detail-responsive 的做法一致）。 */
+/** 拖右侧栏的分隔条：负数变宽（与 15-session-detail-responsive 的做法一致）。 */
 async function dragSidebar(page: Page, deltaX: number): Promise<void> {
   const handle = page.locator('[data-side="rightbar"]').first();
   await expect(handle).toBeVisible({ timeout: 10_000 });
@@ -306,7 +306,7 @@ async function dragSidebar(page: Page, deltaX: number): Promise<void> {
 /**
  * 把交易页拉回「策略列表」视图：模拟交易入口只在列表上渲染。
  *
- * 会话可能恢复 Run 视图/策略详情（新 Header 的面包屑根按钮），也可能落进旧管理
+ * 会话可能恢复 Executor Session 视图/策略详情（新 Header 的面包屑根按钮），也可能落进旧管理
  * 工作区（那里整块没有 Header，只有一条「返回策略」）；两者各自有回列表的控件。
  *
  * @param page - 当前页面。

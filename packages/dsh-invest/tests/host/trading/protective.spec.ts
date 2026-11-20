@@ -6,10 +6,10 @@ import { createProtectiveOrderStore } from '../../../src/host/trading/protective
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createTestRuntime } from './test-runtime.ts';
 import { createExecutorRegistry } from '../../../src/host/trading/executors.ts';
-import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy, protectiveCrossed, protectiveLimitPrice, protectiveOrderType, protectiveSellLimit, type OrderIntent, type TradingAccount, type TradingRun } from '../../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, parseAccount, parseStrategy, protectiveCrossed, protectiveLimitPrice, protectiveOrderType, protectiveSellLimit, type OrderIntent, type TradingAccount, type ExecutorSession } from '../../../src/shared/trading/index.ts';
 
 const order = {
-  id: 'p1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell' as const,
+  id: 'p1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell' as const,
   qty: 1, triggerPrice: 120, direction: 'above' as const, ocoGroup: 'g1',
   clientOrderId: 'c1', createdAt: 1, status: 'armed' as const,
 };
@@ -123,12 +123,12 @@ function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
   return parsed.value;
 }
 
-const buyIntent = (runId: string, qty = 0.5): OrderIntent => ({
-  clientOrderId: `buy-${runId}`, runId, accountId: 'a1', instrumentId: 'BTC/USDT',
+const buyIntent = (executorSessionId: string, qty = 0.5): OrderIntent => ({
+  clientOrderId: `buy-${executorSessionId}`, executorSessionId, accountId: 'a1', instrumentId: 'BTC/USDT',
   side: 'buy', type: 'limit', qty, limitPrice: 100, basis: 'seed',
 });
 
-async function seed(accountOverrides: Partial<TradingAccount> = {}): Promise<TradingRun> {
+async function seed(accountOverrides: Partial<TradingAccount> = {}): Promise<ExecutorSession> {
   const acct = account(accountOverrides);
   await runtime.accounts.create(acct, 0);
   const strategy = parseStrategy({
@@ -137,9 +137,9 @@ async function seed(accountOverrides: Partial<TradingAccount> = {}): Promise<Tra
   });
   if (!strategy.ok) throw new Error(strategy.message);
   await runtime.strategies.create(strategy.value, 0);
-  const run = await runtime.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: acct.id, executorId: acct.executorId, initialCash: acct.balance ?? 10_000 }] }, name: 'Protective', slug: 'protective' });
-  await runtime.startRun(run.id, 'allowed-once');
-  return runtime.status(run.id);
+  const executorSession = await runtime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: acct.id, executorId: acct.executorId, initialCash: acct.balance ?? 10_000 }] }, name: 'Protective', slug: 'protective' });
+  await runtime.startExecutorSession(executorSession.id, 'allowed-once');
+  return runtime.status(executorSession.id);
 }
 
 beforeEach(async () => {
@@ -153,22 +153,22 @@ afterEach(async () => {
 
 describe('runtime protective orders', () => {
   it('arms a protective order for a paper position and rejects too much qty', async () => {
-    const run = await seed();
-    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    const executorSession = await seed();
+    await runtime.placeOrder({ executorSessionId: executorSession.id, intent: buyIntent(executorSession.id), approval: 'allowed-once' });
     const armed = await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 120, direction: 'above', ocoGroup: 'g1',
     });
-    expect(armed).toMatchObject({ runId: run.id, status: 'armed', qty: 0.5 });
+    expect(armed).toMatchObject({ executorSessionId: executorSession.id, status: 'armed', qty: 0.5 });
     await expect(runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 121, direction: 'above', ocoGroup: 'g1',
     })).resolves.toMatchObject({ status: 'armed' });
     await expect(runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.6,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.6,
       triggerPrice: 130, direction: 'above',
     })).rejects.toThrow('protective-qty-exceeds-position');
-    expect(runtime.listProtectiveOrders(run.id)).toHaveLength(2);
+    expect(runtime.listProtectiveOrders(executorSession.id)).toHaveLength(2);
   });
 
   it('空头的保护单是买单；方向写反直接拒（反向会变成开仓）', async () => {
@@ -190,49 +190,49 @@ describe('runtime protective orders', () => {
     });
     if (!strategy.ok) throw new Error(strategy.message);
     await runtime.strategies.create(strategy.value, 0);
-    const run = await runtime.createRun({ strategyId: 'pf-sh', execution: { kind: 'testnet', accountId: 'sh1' }, name: 'sh', slug: 'short-run' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf-sh', execution: { kind: 'testnet', accountId: 'sh1' }, name: 'sh', slug: 'short-session' });
+    await runtime.startExecutorSession(executorSession.id);
 
     await expect(runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 62000, direction: 'above',
     })).rejects.toThrow('protective-side-mismatch');
 
     await expect(runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.5,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.5,
       triggerPrice: 62000, direction: 'above',
     })).resolves.toMatchObject({ side: 'buy', status: 'armed' });
   });
 
   it('cancels armed protective orders once the fill leaves the position flat', async () => {
-    const run = await seed();
-    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id, 0.5), approval: 'allowed-once' });
+    const executorSession = await seed();
+    await runtime.placeOrder({ executorSessionId: executorSession.id, intent: buyIntent(executorSession.id, 0.5), approval: 'allowed-once' });
     const armed = await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 90, direction: 'below',
     });
     expect(armed.status).toBe('armed');
 
     // 还有一半仓位:保护单必须继续挂着(它保护的是剩下的那一半)。
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
+      executorSessionId: executorSession.id, approval: 'allowed-once',
       intent: {
-        clientOrderId: 'sell-part', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT',
+        clientOrderId: 'sell-part', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT',
         side: 'sell', type: 'limit', qty: 0.25, limitPrice: 110, basis: 'exit',
       },
     });
-    expect(runtime.listProtectiveOrders(run.id)[0]?.status).toBe('armed');
+    expect(runtime.listProtectiveOrders(executorSession.id)[0]?.status).toBe('armed');
 
     // 平到 0:没有保护对象了,这张单必须在同一笔成交里被撤掉 —— 否则它会在下一次
     // 开仓后把新仓位平掉(实测踩过一次:reduce-only-no-position)。
     await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
+      executorSessionId: executorSession.id, approval: 'allowed-once',
       intent: {
-        clientOrderId: 'sell-all', runId: run.id, accountId: 'a1', instrumentId: 'BTC/USDT',
+        clientOrderId: 'sell-all', executorSessionId: executorSession.id, accountId: 'a1', instrumentId: 'BTC/USDT',
         side: 'sell', type: 'limit', qty: 0.25, limitPrice: 110, basis: 'exit',
       },
     });
-    expect(runtime.listProtectiveOrders(run.id)).toEqual([
+    expect(runtime.listProtectiveOrders(executorSession.id)).toEqual([
       expect.objectContaining({ id: armed.id, status: 'cancelled' }),
     ]);
   });
@@ -252,10 +252,10 @@ describe('runtime protective orders', () => {
     const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } } });
     if (!strategy.ok) throw new Error(strategy.message);
     await liveRuntime.strategies.create(strategy.value, 0);
-    const run = await liveRuntime.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live' }, name: 'Live', slug: 'live' });
-    await liveRuntime.startRun(run.id, 'allowed-once');
+    const executorSession = await liveRuntime.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'live' }, name: 'Live', slug: 'live' });
+    await liveRuntime.startExecutorSession(executorSession.id, 'allowed-once');
     const armed = await liveRuntime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
     });
     expect(armed.status).toBe('armed');
     await liveRuntime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1000 });
@@ -268,7 +268,7 @@ describe('runtime protective orders', () => {
     const armedIntent = placed[0]!;
     expect(armedIntent).toMatchObject({ type: 'limit', side: 'sell', reduceOnly: true, qty: 1, basis: 'protective', stopPrice: 120 });
     expect(armedIntent.type === 'limit' ? armedIntent.limitPrice : 0).toBeCloseTo(119.4, 6);
-    expect(liveRuntime.listProtectiveOrders(run.id)[0]).toMatchObject({ venueArmed: true });
+    expect(liveRuntime.listProtectiveOrders(executorSession.id)[0]).toMatchObject({ venueArmed: true });
 
     /*
      * 价格穿过之后**不再**本地下一张平仓单：交易所那张条件单会自己撮合，
@@ -277,7 +277,7 @@ describe('runtime protective orders', () => {
     await liveRuntime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1000 });
     await liveRuntime.observePrice({ instrumentId: 'BTC/USDT', price: 130, at: 2000 });
     expect(placed).toHaveLength(1);
-    expect(liveRuntime.listProtectiveOrders(run.id)[0]?.status).toBe('triggered');
+    expect(liveRuntime.listProtectiveOrders(executorSession.id)[0]?.status).toBe('triggered');
   });
 
   it('交易所挂不上时退回纯本地兜底,并把 venueArmed 记成 false', async () => {
@@ -301,14 +301,14 @@ describe('runtime protective orders', () => {
     const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } } });
     if (!strategy.ok) throw new Error(strategy.message);
     await flaky.strategies.create(strategy.value, 0);
-    const run = await flaky.createRun({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'flaky' }, name: 'Flaky', slug: 'flaky' });
-    await flaky.startRun(run.id, 'allowed-once');
+    const executorSession = await flaky.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'live', accountId: 'flaky' }, name: 'Flaky', slug: 'flaky' });
+    await flaky.startExecutorSession(executorSession.id, 'allowed-once');
     const armed = await flaky.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
     });
     // 挂不上交易所**不是**错误：本地兜底仍然 armed，但必须如实记成 false。
     expect(armed.status).toBe('armed');
-    expect(flaky.listProtectiveOrders(run.id)[0]).toMatchObject({ venueArmed: false, failureCode: 'stop-unsupported' });
+    expect(flaky.listProtectiveOrders(executorSession.id)[0]).toMatchObject({ venueArmed: false, failureCode: 'stop-unsupported' });
     // 兜底路径必须照旧工作：穿过时本地下一张平仓单。
     await flaky.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1000 });
     await flaky.observePrice({ instrumentId: 'BTC/USDT', price: 130, at: 2000 });
@@ -317,28 +317,28 @@ describe('runtime protective orders', () => {
   });
 
   it('paper 账户不会去交易所挂条件单', async () => {
-    const run = await seed();
+    const executorSession = await seed();
     // 保护单要求有持仓；`seed()` 本身不建仓。
-    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id, 0.5), approval: 'allowed-once' });
+    await runtime.placeOrder({ executorSessionId: executorSession.id, intent: buyIntent(executorSession.id, 0.5), approval: 'allowed-once' });
     const armed = await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
     });
     // paper 没有真正的交易所侧：`venueArmed` 保持缺省，不假装挂上了。
     expect(armed.venueArmed).toBeUndefined();
   });
 
   it('rejects stopped, flat and limit-only cases', async () => {
-    const run = await seed();
-    await runtime.stopRun(run.id);
+    const executorSession = await seed();
+    await runtime.stopExecutorSession(executorSession.id);
     await expect(runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
-    })).rejects.toThrow('protective-run-not-running');
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
+    })).rejects.toThrow('protective-session-not-running');
   });
 
   it('rejects a flat position and a limit-only executor', async () => {
-    const run = await seed();
+    const executorSession = await seed();
     await expect(runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.1, triggerPrice: 120, direction: 'above',
     })).rejects.toThrow('protective-position-required');
 
     const limited = createTestRuntime({ root: join(root, 'limited'), now: () => 1000 });
@@ -352,31 +352,31 @@ describe('runtime protective orders', () => {
     const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } } });
     if (!strategy.ok) throw new Error(strategy.message);
     await limited.strategies.create(strategy.value, 0);
-    const limitedRun = await limited.createRun({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'limited', executorId: 'paper:sim-limit', initialCash: 1000 }] }, name: 'Limit', slug: 'limit' });
-    await limited.startRun(limitedRun.id, 'allowed-once');
+    const limitedRun = await limited.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ accountId: 'limited', executorId: 'paper:sim-limit', initialCash: 1000 }] }, name: 'Limit', slug: 'limit' });
+    await limited.startExecutorSession(limitedRun.id, 'allowed-once');
     await expect(limited.addProtectiveOrder({
-      runId: limitedRun.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
+      executorSessionId: limitedRun.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
     })).rejects.toThrow('protective-market-unsupported');
   });
 
   it('fires exactly one OCO leg on a crossing and cancels the sibling', async () => {
-    const run = await seed();
-    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    const executorSession = await seed();
+    await runtime.placeOrder({ executorSessionId: executorSession.id, intent: buyIntent(executorSession.id), approval: 'allowed-once' });
     const tp = await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 120, direction: 'above', ocoGroup: 'g1',
     });
     const sl = await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 80, direction: 'below', ocoGroup: 'g1',
     });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 2 });
-    expect(runtime.listProtectiveOrders(run.id).find((o) => o.id === tp.id)?.status).toBe('triggered');
-    expect(runtime.listProtectiveOrders(run.id).find((o) => o.id === sl.id)?.status).toBe('cancelled');
+    expect(runtime.listProtectiveOrders(executorSession.id).find((o) => o.id === tp.id)?.status).toBe('triggered');
+    expect(runtime.listProtectiveOrders(executorSession.id).find((o) => o.id === sl.id)?.status).toBe('cancelled');
     expect((await runtime.accountPositions('a1')).find((p) => p.instrumentId === 'BTC/USDT')).toBeUndefined();
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 122, at: 3 });
-    expect(runtime.listProtectiveOrders(run.id).filter((o) => o.status === 'triggered')).toHaveLength(1);
+    expect(runtime.listProtectiveOrders(executorSession.id).filter((o) => o.status === 'triggered')).toHaveLength(1);
   });
 
   /*
@@ -387,114 +387,114 @@ describe('runtime protective orders', () => {
    * 一次都没触发，仓位一路滑到 74.96 才被我手动平掉。
    */
   it('fires on the very first observation when price is already past the trigger', async () => {
-    const run = await seed();
-    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    const executorSession = await seed();
+    await runtime.placeOrder({ executorSessionId: executorSession.id, intent: buyIntent(executorSession.id), approval: 'allowed-once' });
     await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 120, direction: 'above',
     });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 1 });
-    expect(runtime.listProtectiveOrders(run.id)[0]?.status).toBe('triggered');
+    expect(runtime.listProtectiveOrders(executorSession.id)[0]?.status).toBe('triggered');
   });
 
   it('stays armed while price is still on the safe side', async () => {
-    const run = await seed();
-    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    const executorSession = await seed();
+    await runtime.placeOrder({ executorSessionId: executorSession.id, intent: buyIntent(executorSession.id), approval: 'allowed-once' });
     await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 120, direction: 'above',
     });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 });
-    expect(runtime.listProtectiveOrders(run.id)[0]?.status).toBe('armed');
+    expect(runtime.listProtectiveOrders(executorSession.id)[0]?.status).toBe('armed');
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 2 });
-    expect(runtime.listProtectiveOrders(run.id)[0]?.status).toBe('triggered');
+    expect(runtime.listProtectiveOrders(executorSession.id)[0]?.status).toBe('triggered');
   });
 
   it('marks a failed trigger failed, cancels the sibling, and never retries', async () => {
-    const run = await seed();
-    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    const executorSession = await seed();
+    await runtime.placeOrder({ executorSessionId: executorSession.id, intent: buyIntent(executorSession.id), approval: 'allowed-once' });
     const tp = await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 120, direction: 'above', ocoGroup: 'g-fail',
     });
     const sl = await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 80, direction: 'below', ocoGroup: 'g-fail',
     });
     /*
-     * 让成交**故意失败**:平掉仓位会让这条 Run 的保护单在本模块的「平仓即撤」里
+     * 让成交**故意失败**:平掉仓位会让这条 Executor Session 的保护单在本模块的「平仓即撤」里
      * 一起消失,那样就测不到 failed 这条路径了。kill switch 拒绝的是一次真实的
      * 触发尝试 —— 仓位还在,保护单还在,failed 之后不再重试。
      */
-    await runtime.setKillSwitch(run.id, true);
+    await runtime.setKillSwitch(executorSession.id, true);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 2 });
-    expect(runtime.listProtectiveOrders(run.id).find((o) => o.id === tp.id)).toMatchObject({ status: 'failed' });
-    expect(runtime.listProtectiveOrders(run.id).find((o) => o.id === sl.id)?.status).toBe('cancelled');
+    expect(runtime.listProtectiveOrders(executorSession.id).find((o) => o.id === tp.id)).toMatchObject({ status: 'failed' });
+    expect(runtime.listProtectiveOrders(executorSession.id).find((o) => o.id === sl.id)?.status).toBe('cancelled');
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 122, at: 3 });
-    expect(runtime.listProtectiveOrders(run.id).filter((o) => o.status === 'failed')).toHaveLength(1);
+    expect(runtime.listProtectiveOrders(executorSession.id).filter((o) => o.status === 'failed')).toHaveLength(1);
   });
 
   it('restores armed orders after restart and does not replay the first observation', async () => {
-    const run = await seed();
-    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    const executorSession = await seed();
+    await runtime.placeOrder({ executorSessionId: executorSession.id, intent: buyIntent(executorSession.id), approval: 'allowed-once' });
     await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 120, direction: 'above',
     });
     const next = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
-    await next.startRun(run.id, 'allowed-once');
-    expect(next.listProtectiveOrders(run.id)).toHaveLength(1);
-    expect(next.listProtectiveOrders(run.id)[0]?.status).toBe('armed');
+    await next.startExecutorSession(executorSession.id, 'allowed-once');
+    expect(next.listProtectiveOrders(executorSession.id)).toHaveLength(1);
+    expect(next.listProtectiveOrders(executorSession.id)[0]?.status).toBe('armed');
     await next.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 10 });
-    expect(next.listProtectiveOrders(run.id)[0]?.status).toBe('armed');
+    expect(next.listProtectiveOrders(executorSession.id)[0]?.status).toBe('armed');
     await next.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 11 });
-    expect(next.listProtectiveOrders(run.id)[0]?.status).toBe('triggered');
+    expect(next.listProtectiveOrders(executorSession.id)[0]?.status).toBe('triggered');
     expect((await next.accountPositions('a1')).find((p) => p.instrumentId === 'BTC/USDT')).toBeUndefined();
   });
 
   it('rejects non-positive quantities and triggers', async () => {
-    const run = await seed();
-    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    const executorSession = await seed();
+    await runtime.placeOrder({ executorSessionId: executorSession.id, intent: buyIntent(executorSession.id), approval: 'allowed-once' });
     await expect(runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0, triggerPrice: 120, direction: 'above',
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0, triggerPrice: 120, direction: 'above',
     })).rejects.toThrow('protective-invalid');
     await expect(runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 0, direction: 'above',
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 0, direction: 'above',
     })).rejects.toThrow('protective-invalid');
   });
 
   it('reports a corrupt protective snapshot', async () => {
     await seed();
-    await writeFile(join(root, 'strategies', 'main', 'runs', 'protective', 'protective-orders.json'), '{bad', 'utf8');
+    await writeFile(join(root, 'strategies', 'main', 'sessions', 'protective', 'protective-orders.json'), '{bad', 'utf8');
     const next = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await expect(next.recover()).rejects.toThrow('protective-corrupt');
   });
 
   it('marks failed when placing the protective order throws', async () => {
-    const run = await seed();
-    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    const executorSession = await seed();
+    await runtime.placeOrder({ executorSessionId: executorSession.id, intent: buyIntent(executorSession.id), approval: 'allowed-once' });
     await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above',
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above',
     });
     vi.spyOn(runtime, 'placeOrder').mockRejectedValueOnce(new Error('boom'));
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 2 });
-    expect(runtime.listProtectiveOrders(run.id)[0]).toMatchObject({ status: 'failed', failureCode: 'boom' });
+    expect(runtime.listProtectiveOrders(executorSession.id)[0]).toMatchObject({ status: 'failed', failureCode: 'boom' });
     vi.restoreAllMocks();
   });
 
-  it('does not fire while the run is paused', async () => {
-    const run = await seed();
-    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+  it('does not fire while the executorSession is paused', async () => {
+    const executorSession = await seed();
+    await runtime.placeOrder({ executorSessionId: executorSession.id, intent: buyIntent(executorSession.id), approval: 'allowed-once' });
     await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above',
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above',
     });
-    await runtime.pauseRun(run.id);
+    await runtime.pauseExecutorSession(executorSession.id);
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 100, at: 1 });
     await runtime.observePrice({ instrumentId: 'BTC/USDT', price: 121, at: 2 });
-    expect(runtime.listProtectiveOrders(run.id)[0]?.status).toBe('armed');
+    expect(runtime.listProtectiveOrders(executorSession.id)[0]?.status).toBe('armed');
   });
 
   it('rejects an executor/mode mismatch after the account mode changes', async () => {
@@ -509,25 +509,25 @@ describe('runtime protective orders', () => {
     const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main', riskRuleId: 'full-access', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } } });
     if (!strategy.ok) throw new Error(strategy.message);
     await custom.strategies.create(strategy.value, 0);
-    const run = await custom.createRun({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'a2' }, name: 'Mismatch', slug: 'mismatch' });
-    await custom.startRun(run.id);
+    const executorSession = await custom.createExecutorSession({ strategyId: 'pf1', execution: { kind: 'testnet', accountId: 'a2' }, name: 'Mismatch', slug: 'mismatch' });
+    await custom.startExecutorSession(executorSession.id);
     // 模拟旧数据：账户模式与执行器能力不再一致（正常路径已经不允许改成 paper）。
     await custom.accounts.update('a2', { mode: 'live' }, 1);
     await expect(custom.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 1, triggerPrice: 120, direction: 'above',
     })).rejects.toThrow('protective-mode-unsupported');
   });
 
   it('persists and restores the armed list', async () => {
-    const run = await seed();
-    await runtime.placeOrder({ runId: run.id, intent: buyIntent(run.id), approval: 'allowed-once' });
+    const executorSession = await seed();
+    await runtime.placeOrder({ executorSessionId: executorSession.id, intent: buyIntent(executorSession.id), approval: 'allowed-once' });
     const armed = await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above',
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5, triggerPrice: 120, direction: 'above',
     });
     const next = createTestRuntime({ root, now: () => 1000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await next.recover();
-    expect(next.listProtectiveOrders(run.id)).toEqual([expect.objectContaining({ id: armed.id, status: 'armed' })]);
+    expect(next.listProtectiveOrders(executorSession.id)).toEqual([expect.objectContaining({ id: armed.id, status: 'armed' })]);
     await expect(next.cancelProtectiveOrder(armed.id)).resolves.toBe(true);
-    expect(next.listProtectiveOrders(run.id)[0]?.status).toBe('cancelled');
+    expect(next.listProtectiveOrders(executorSession.id)[0]?.status).toBe('cancelled');
   });
 });

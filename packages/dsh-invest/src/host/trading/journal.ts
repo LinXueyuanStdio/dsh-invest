@@ -1,5 +1,5 @@
 /**
- * Run 目录的 journal profile。
+ * Executor Session 目录的 journal profile。
  *
  * `events` / `audit` 是 append-only JSONL；`transactions` / `positions` 是
  * 人读 CSV(订单行重写、持仓快照追加)。两种写都经过 `FileStore` 的 fsync/原子
@@ -26,8 +26,8 @@ export interface JournalRead {
   readonly badTail: boolean;
 }
 
-/** Run journal。 */
-export interface RunJournal {
+/** Executor Session journal。 */
+export interface ExecutorSessionJournal {
   /** 建齐 journal 文件(events/audit 空文件 + 两张 CSV 表头)。 */
   initialize(): Promise<void>;
   /** 追加一条事实；transactions/positions 走 CSV 台账，其余走 JSONL。 */
@@ -49,10 +49,10 @@ export interface RunJournal {
 }
 
 /** 构造参数。 */
-export interface RunJournalOptions {
+export interface ExecutorSessionJournalOptions {
   readonly store: FileStore;
-  readonly runId: string;
-  /** 相对 store 根目录的 Run 目录；缺省 `runs/<runId>`。 */
+  readonly executorSessionId: string;
+  /** 相对 store 根目录的 Executor Session 目录；缺省 `sessions/<executorSessionId>`。 */
   readonly dir?: string;
   /** 回测没有账户；paper/testnet/live 用来给合成 fill 带 accountId。 */
   readonly accountId?: string;
@@ -84,20 +84,20 @@ function seqOf(record: Record<string, unknown>): number | undefined {
 }
 
 /**
- * 造一个 Run journal。
- * @param options - store/runId/时钟。
+ * 造一个 Executor Session journal。
+ * @param options - store/executorSessionId/时钟。
  * @returns journal。
  */
-export function createRunJournal(options: RunJournalOptions): RunJournal {
-  const { store, runId } = options;
+export function createExecutorSessionJournal(options: ExecutorSessionJournalOptions): ExecutorSessionJournal {
+  const { store, executorSessionId } = options;
   const now = options.now ?? (() => Date.now());
-  const base = options.dir ?? `runs/${runId}`;
+  const base = options.dir ?? `sessions/${executorSessionId}`;
   const seqs = new Map<JournalKind, number>();
   let queue: Promise<unknown> = Promise.resolve();
   const orders: OrderLedger = createOrderLedger({
     store,
     path: `${base}/transaction.csv`,
-    runId,
+    executorSessionId,
     ...(options.accountId === undefined ? {} : { accountId: options.accountId }),
   });
   const positions: PositionLedger = createPositionLedger({
@@ -106,9 +106,9 @@ export function createRunJournal(options: RunJournalOptions): RunJournal {
   });
 
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
-    const run = queue.then(task);
-    queue = run.then(() => undefined, () => undefined);
-    return run;
+    const executorSession = queue.then(task);
+    queue = executorSession.then(() => undefined, () => undefined);
+    return executorSession;
   };
 
   const pathOf = (kind: JournalKind): string => `${base}/${kind}.jsonl`;
@@ -204,7 +204,7 @@ export function createRunJournal(options: RunJournalOptions): RunJournal {
       }
       return enqueue(async () => {
         const seq = (await ensureSeq(kind)) + 1;
-        const line = `${JSON.stringify({ ...record, seq, at: now(), runId })}\n`;
+        const line = `${JSON.stringify({ ...record, seq, at: now(), executorSessionId })}\n`;
         await store.append(pathOf(kind), line);
         seqs.set(kind, seq);
         return seq;
@@ -238,7 +238,7 @@ export function createRunJournal(options: RunJournalOptions): RunJournal {
       if (kind === 'positions') {
         return enqueue(async () => {
           const equity = await positions.readEquity();
-          const records = equity.map((point, index) => ({ ...point, type: 'equity', seq: index + 1, runId }));
+          const records = equity.map((point, index) => ({ ...point, type: 'equity', seq: index + 1, executorSessionId }));
           const filtered = records.filter((record) => (seqOf(record) ?? 0) >= fromSeq);
           return {
             records: limit === undefined ? filtered : filtered.slice(0, limit),
@@ -271,7 +271,7 @@ export function createRunJournal(options: RunJournalOptions): RunJournal {
     },
 
     log(line) {
-      return store.append(`${base}/run.log`, `${line}\n`);
+      return store.append(`${base}/session.log`, `${line}\n`);
     },
 
     async lastSeq(kind) {

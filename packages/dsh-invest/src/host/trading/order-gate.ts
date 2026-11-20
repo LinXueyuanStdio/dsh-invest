@@ -1,5 +1,5 @@
 /**
- * 订单门：Run 前置 → 风控 → 审批 → intent 落盘 → 执行器 → 成交落盘。
+ * 订单门：Executor Session 前置 → 风控 → 审批 → intent 落盘 → 执行器 → 成交落盘。
  *
  * 它不关心执行器是 paper 还是 testnet/live，只认 `place(intent, account)`。
  * 风控/审批拒绝写 audit，不写 transactions；只有批准的 intent 才落盘，随后才
@@ -16,10 +16,10 @@ import type {
   RiskRuleConfig,
   RiskLimits,
   TradingAccount,
-  TradingRun,
+  ExecutorSession,
 } from '../../shared/trading/index.ts';
 import { DEFAULT_RISK_RULE_CONFIG } from '../../shared/trading/index.ts';
-import type { RunJournal } from './journal.ts';
+import type { ExecutorSessionJournal } from './journal.ts';
 import { aggregateFill, restingOrderOf, type OrderRecord } from './order-state.ts';
 import { evaluateRisk, type RiskInput, type RiskRule, type RiskRuleContext, type RiskVerdict } from './risk.ts';
 
@@ -36,8 +36,8 @@ export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'unavailable';
 /** 下单输入。 */
 export interface PlaceOrderInput {
   readonly account: TradingAccount;
-  readonly run: TradingRun;
-  /** 这条 Run 的规则配置（含硬上限）；Rule 自己决定怎么用。 */
+  readonly executorSession: ExecutorSession;
+  /** 这条 Executor Session 的规则配置（含硬上限）；Rule 自己决定怎么用。 */
   readonly config?: RiskRuleConfig;
   readonly intent: OrderIntent;
   /** 规则收口 ask 时可用的宿主能力。 */
@@ -62,10 +62,10 @@ export type OrderResult =
 
 /** 依赖。 */
 export interface OrderGateDeps {
-  /** 这条 Run 选中的规则；订单门只跑它，不再附加隐式规则。 */
+  /** 这条 Executor Session 选中的规则；订单门只跑它，不再附加隐式规则。 */
   readonly rule: RiskRule;
   readonly executor: OrderExecutor;
-  readonly journal: RunJournal;
+  readonly journal: ExecutorSessionJournal;
   readonly timeoutMs?: number;
   readonly now?: () => number;
   /** 从 journal 重建的订单状态；同一 clientOrderId 不会二次下单。 */
@@ -122,7 +122,7 @@ export function createOrderGate(deps: OrderGateDeps) {
         state: input.account.state ?? 'connected',
         label: input.account.label,
       },
-      run: { id: input.run.id, status: input.run.status, name: input.run.name, riskRuleId: input.run.riskRuleId, execution: input.run.execution.kind },
+      executorSession: { id: input.executorSession.id, status: input.executorSession.status, name: input.executorSession.name, riskRuleId: input.executorSession.riskRuleId, execution: input.executorSession.execution.kind },
       intent: input.intent,
       exposure: {
         positions: input.exposure?.positions ?? [],
@@ -148,7 +148,7 @@ export function createOrderGate(deps: OrderGateDeps) {
     await deps.journal.append('audit', {
       type,
       clientOrderId: input.intent.clientOrderId,
-      runId: input.run.id,
+      executorSessionId: input.executorSession.id,
       ...(verdict === undefined ? {} : { verdict }),
     });
   }
@@ -166,11 +166,11 @@ export function createOrderGate(deps: OrderGateDeps) {
     },
 
     async place(input: PlaceOrderInput): Promise<OrderResult> {
-      if (input.run.status !== 'running') {
-        return failure('run-not-running', `run is ${input.run.status}`);
+      if (input.executorSession.status !== 'running') {
+        return failure('session-not-running', `executorSession is ${input.executorSession.status}`);
       }
-      if (input.intent.runId !== input.run.id || input.intent.accountId !== input.account.id) {
-        return failure('bad-args', 'intent does not belong to this run/account');
+      if (input.intent.executorSessionId !== input.executorSession.id || input.intent.accountId !== input.account.id) {
+        return failure('bad-args', 'intent does not belong to this executorSession/account');
       }
       const local = outcomes.get(input.intent.clientOrderId);
       if (local?.fill !== undefined) return { ok: true, fill: local.fill, duplicate: true };
@@ -195,7 +195,7 @@ export function createOrderGate(deps: OrderGateDeps) {
       }
 
       if (input.intent.type === 'market') {
-        if (input.run.execution.kind === 'live' || input.account.mode === 'live') {
+        if (input.executorSession.execution.kind === 'live' || input.account.mode === 'live') {
           return failure('market-not-allowed-live', 'live accounts only accept limit orders');
         }
         if (!(deps.executor.orderTypes ?? ['limit']).includes('market')) {

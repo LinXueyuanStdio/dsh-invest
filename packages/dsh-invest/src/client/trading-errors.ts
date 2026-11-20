@@ -1,8 +1,8 @@
 /**
  * 交易错误码 → 界面文案。
  *
- * host 的动作名是稳定的机器契约(`approval-rejected` / `run-active` / `slug-taken`…),
- * 界面不能把它们原样丢给用户。Run 页与运行弹窗都要用同一张表:两处各译一半,同一个
+ * host 的动作名是稳定的机器契约(`approval-rejected` / `session-active` / `slug-taken`…),
+ * 界面不能把它们原样丢给用户。Executor Session 页与运行弹窗都要用同一张表:两处各译一半,同一个
  * 错误就会在两个入口显示成两种东西。
  *
  * @module dsh-invest/client/trading-errors
@@ -20,13 +20,13 @@ const GENERIC_TEXT: Record<string, LocalizedText> = {
 
 /** host 错误码 → 字典 key。 */
 export const ERROR_KEYS: Record<string, string> = {
-  'run-active': 'trading.error.runActive',
+  'session-active': 'trading.error.sessionActive',
   'position-open': 'trading.error.positionOpen',
   'attach the strategy to this session first': 'trading.error.strategyUnattached',
   'strategy-unattached': 'trading.error.strategyUnattached',
   'kill switch is latched': 'trading.error.killLatched',
-  'run-not-startable': 'trading.error.runTerminal',
-  'run-not-running': 'trading.error.runNotRunning',
+  'session-not-startable': 'trading.error.sessionTerminal',
+  'session-not-running': 'trading.error.sessionNotRunning',
   'insufficient-position': 'trading.error.insufficientPosition',
   'insufficient-funds': 'trading.error.insufficientFunds',
   'instrument-not-tradable': 'trading.error.instrumentNotTradable',
@@ -37,7 +37,7 @@ export const ERROR_KEYS: Record<string, string> = {
   'approval-rejected': 'trading.error.approvalRejected',
   'slug-taken': 'trading.error.slugTaken',
   'account-not-in-strategy': 'trading.error.accountNotInStrategy',
-  'strategy-has-runs': 'trading.error.strategyHasRuns',
+  'strategy-has-sessions': 'trading.error.strategyHasExecutorSessions',
   'max-order-notional': 'trading.error.maxOrder',
   'max-daily-notional': 'trading.error.maxDailyNotional',
   'max-daily-orders': 'trading.error.maxDailyOrders',

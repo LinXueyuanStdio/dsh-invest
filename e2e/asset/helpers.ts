@@ -1,7 +1,7 @@
 /**
  * 资产页用户故事共用的点击动作。
  *
- * 这里只放「人真的会做的那几步」:进交易页建 Strategy/Run、回到投资导航组点「资产」。
+ * 这里只放「人真的会做的那几步」:进交易页建 Strategy/Executor Session、回到投资导航组点「资产」。
  *
  * @module e2e/asset/helpers
  */

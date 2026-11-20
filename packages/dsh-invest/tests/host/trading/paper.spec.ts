@@ -13,7 +13,7 @@ function account(id = 'a1', balance: number | null = 1000): TradingAccount {
 
 function intent(overrides: Partial<Extract<OrderIntent, { type: 'limit' }>> = {}): OrderIntent {
   return {
-    clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+    clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
     side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000, basis: 'sig',
     ...overrides,
   };
@@ -23,7 +23,7 @@ describe('paper executor', () => {
   it('fills a buy deterministically and updates cash/position', async () => {
     const paper = createPaperExecutor({ now: () => 1000 });
     const fill = await paper.place(intent(), account());
-    expect(fill).toMatchObject({ clientOrderId: 'c1', runId: 'r1', qty: 0.01, price: 60000, notional: 600 });
+    expect(fill).toMatchObject({ clientOrderId: 'c1', executorSessionId: 'r1', qty: 0.01, price: 60000, notional: 600 });
     expect(paper.cash('r1')).toBe(400);
     expect(paper.positions('r1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }]);
   });
@@ -31,7 +31,7 @@ describe('paper executor', () => {
   it('fills a market order at the reference price', async () => {
     const paper = createPaperExecutor({ now: () => 1000 });
     const market: OrderIntent = {
-      clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
       side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
     };
     const fill = await paper.place(market, account());
@@ -46,15 +46,15 @@ describe('paper executor', () => {
     expect(paper.cash('missing')).toBe(10000);
   });
 
-  it('keeps two runs apart even when they share an account', async () => {
+  it('keeps two executorSessions apart even when they share an account', async () => {
     const paper = createPaperExecutor();
     await paper.place(intent(), account());
-    await paper.place(intent({ clientOrderId: 'c2', runId: 'r2' }), account());
+    await paper.place(intent({ clientOrderId: 'c2', executorSessionId: 'r2' }), account());
     expect(paper.cash('r1')).toBe(400);
     expect(paper.cash('r2')).toBe(400);
     expect(paper.positions('r1')).toEqual([{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }]);
-    // 同一个 clientOrderId 在另一条 Run 里是另一笔成交，不能被去重掉。
-    await paper.place(intent({ clientOrderId: 'c1', runId: 'r3' }), account());
+    // 同一个 clientOrderId 在另一条 Executor Session 里是另一笔成交，不能被去重掉。
+    await paper.place(intent({ clientOrderId: 'c1', executorSessionId: 'r3' }), account());
     expect(paper.positions('r3')).toHaveLength(1);
   });
 
@@ -94,7 +94,7 @@ describe('paper executor', () => {
     await expect(paper.place(intent({ clientOrderId: 'c4', side: 'sell', qty: 0.01 }), account('a2', null))).rejects.toThrow('insufficient-position');
   });
 
-  it('cancel is false for immediately filled paper orders; reset clears one run', async () => {
+  it('cancel is false for immediately filled paper orders; reset clears one executorSession', async () => {
     const paper = createPaperExecutor();
     await paper.place(intent(), account());
     await expect(paper.cancel('c1')).resolves.toBe(false);
@@ -104,7 +104,7 @@ describe('paper executor', () => {
     expect(paper.positions('r1')).toEqual([]);
   });
 
-  it('restores one run state without touching another run', () => {
+  it('restores one executorSession state without touching another executorSession', () => {
     const paper = createPaperExecutor({ now: () => 1 });
     expect(paper.has('r1')).toBe(false);
     paper.restore('r1', { cash: 400, positions: [{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60000 }] });
@@ -122,7 +122,7 @@ describe('paper executor', () => {
     expect(() => paper.restore('r1', { cash: 1, positions: [{ instrumentId: 'x', qty: Number.NaN, avgPrice: 1 }] })).toThrow('paper state invalid');
   });
 
-  it('forgets a run and can restore it again', () => {
+  it('forgets a executorSession and can restore it again', () => {
     const paper = createPaperExecutor();
     void paper.place(intent(), account());
     paper.forget('r1');

@@ -18,11 +18,11 @@ afterEach(async () => {
 
 describe('transaction.csv', () => {
   it('keeps one row per order, updates fills, and folds back into intent/fill', async () => {
-    const ledger = createOrderLedger({ store: createFileStore({ root }), path: 'transaction.csv', runId: 'r1', accountId: 'a1' });
+    const ledger = createOrderLedger({ store: createFileStore({ root }), path: 'transaction.csv', executorSessionId: 'r1', accountId: 'a1' });
     await ledger.apply({
       type: 'intent',
       intent: {
-        clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+        clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
         side: 'buy', type: 'limit', qty: 0.01, limitPrice: 60000,
         basis: '突破前高', exitPlan: '跌破 59000 退出', reduceOnly: true,
       },
@@ -62,10 +62,10 @@ describe('transaction.csv', () => {
   });
 
   it('folds a canceled order into a status and a dated order-closed record', async () => {
-    const ledger = createOrderLedger({ store: createFileStore({ root }), path: 'transaction.csv', runId: 'r1', accountId: 'a1' });
+    const ledger = createOrderLedger({ store: createFileStore({ root }), path: 'transaction.csv', executorSessionId: 'r1', accountId: 'a1' });
     await ledger.apply({
       type: 'intent',
-      intent: { clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100 },
+      intent: { clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100 },
     }, 1000);
     await ledger.apply({ type: 'order-accepted', intent: { clientOrderId: 'c1' }, order: { clientOrderId: 'c1', venueOrderId: 'v1' } }, 1100);
     await ledger.apply({ type: 'order-closed', clientOrderId: 'c1', resolution: 'canceled' }, 1200);
@@ -78,10 +78,10 @@ describe('transaction.csv', () => {
   });
 
   it('computes closing PnL with FIFO and keeps a partial order open', async () => {
-    const ledger = createOrderLedger({ store: createFileStore({ root }), path: 'transaction.csv', runId: 'r1', accountId: 'a1' });
+    const ledger = createOrderLedger({ store: createFileStore({ root }), path: 'transaction.csv', executorSessionId: 'r1', accountId: 'a1' });
     await ledger.apply({
       type: 'intent',
-      intent: { clientOrderId: 'open', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100 },
+      intent: { clientOrderId: 'open', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100 },
     }, 1000);
     await ledger.apply({
       type: 'fill',
@@ -89,7 +89,7 @@ describe('transaction.csv', () => {
     }, 1100);
     await ledger.apply({
       type: 'intent',
-      intent: { clientOrderId: 'close', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 1, limitPrice: 110, basis: 'signal_exit' },
+      intent: { clientOrderId: 'close', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'sell', type: 'limit', qty: 1, limitPrice: 110, basis: 'signal_exit' },
     }, 1200);
     await ledger.apply({
       type: 'fill',

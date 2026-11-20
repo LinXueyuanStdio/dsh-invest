@@ -15,7 +15,7 @@ describe('messageOf', () => {
   });
 
   test('falls back to the message-as-code table and then to the raw value', () => {
-    expect(messageOf(new Error('run-active'), t)).toBe('trading.error.runActive');
+    expect(messageOf(new Error('session-active'), t)).toBe('trading.error.sessionActive');
     expect(messageOf(new Error('plain failure'), t)).toBe('plain failure');
     expect(messageOf('plain failure', t)).toBe('plain failure');
   });
@@ -27,8 +27,8 @@ describe('messageOf', () => {
   });
 
   test('ignores an empty or non-string code', () => {
-    expect(messageOf(Object.assign(new Error('run-active'), { code: '' }), t)).toBe('trading.error.runActive');
-    expect(messageOf(Object.assign(new Error('run-active'), { code: 7 }), t)).toBe('trading.error.runActive');
+    expect(messageOf(Object.assign(new Error('session-active'), { code: '' }), t)).toBe('trading.error.sessionActive');
+    expect(messageOf(Object.assign(new Error('session-active'), { code: 7 }), t)).toBe('trading.error.sessionActive');
   });
 
   test('封闭码走通用文案，不再有交易所专属分支', () => {

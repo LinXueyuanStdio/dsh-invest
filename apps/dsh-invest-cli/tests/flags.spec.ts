@@ -194,20 +194,20 @@ it('@file 读不到时报错里带路径', () => {
 it('必填缺失时一次列全', () => {
   const spec = action('x.y', {
     type: 'object',
-    required: ['runId', 'mode'],
-    properties: { runId: { type: 'string' }, mode: { type: 'string' }, tail: { type: 'number' } },
+    required: ['executorSessionId', 'mode'],
+    properties: { executorSessionId: { type: 'string' }, mode: { type: 'string' }, tail: { type: 'number' } },
   });
   const error = errorOf(buildActionArgs(spec, ['--tail', '1']));
-  expect(error).toContain('--run-id');
+  expect(error).toContain('--executor-session-id');
   expect(error).toContain('--mode');
   expect(error).not.toContain('--tail');
 });
 
 it('未知开关报错并列出可接受的参数', () => {
-  const spec = action('x.y', { properties: { runId: { type: 'string' } } });
+  const spec = action('x.y', { properties: { executorSessionId: { type: 'string' } } });
   const error = errorOf(buildActionArgs(spec, ['--limit', '5']));
   expect(error).toContain('--limit');
-  expect(error).toContain('--run-id');
+  expect(error).toContain('--executor-session-id');
 });
 
 it('值开关的下一个 token 是另一个开关时，报缺少值而不是吞掉它', () => {
@@ -237,11 +237,11 @@ it('必填参数是保留名时，错误里指明走 --args', () => {
 it('未知开关的可接受参数清单里，保留名标注走 --args', () => {
   const spec = action('x.y', {
     type: 'object',
-    properties: { json: { type: 'boolean' }, runId: { type: 'string' } },
+    properties: { json: { type: 'boolean' }, executorSessionId: { type: 'string' } },
   });
   const error = errorOf(buildActionArgs(spec, ['--nope']));
   expect(error).toContain('--json（请用 --args 传）');
-  expect(error).toContain('--run-id');
+  expect(error).toContain('--executor-session-id');
 });
 
 it('参数名与全局开关同名时报错并指向 --args', () => {
@@ -271,7 +271,7 @@ it('sessionId 永不成为开关，只能走 --args', () => {
 });
 
 it('--args 原样吃下 JSON 对象，不再做逐字段校验', () => {
-  const spec = action('x.y', { required: ['runId'], properties: { runId: { type: 'string' } } });
+  const spec = action('x.y', { required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } });
   expect(buildActionArgs(spec, ['--args', '{"anything":1}'])).toEqual({ args: { anything: 1 } });
 });
 

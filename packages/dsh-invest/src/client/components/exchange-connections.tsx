@@ -71,7 +71,7 @@ function exchangeErrorText(t: Translate, failure: unknown): string {
   const message = describeError(failure);
   if ((failure as { code?: string }).code === 'exchange-secret-missing') return t('prefs.exchange.error.secretMissing');
   if (message.includes('position-open')) return t('prefs.exchange.error.positionOpen');
-  if (message.includes('run-active')) return t('prefs.exchange.error.runActive');
+  if (message.includes('session-active')) return t('prefs.exchange.error.sessionActive');
   if (message.includes('exchange-unavailable')) return t('prefs.exchange.error.adapterMissing');
   return message;
 }
@@ -295,7 +295,7 @@ export function ExchangeConnections({ t, api, sources, onCardsChanged }: Exchang
       setConfirmRemove(undefined);
       await load();
     } catch (failure) {
-      // 有运行中的 Run 或持仓时宿主会拒绝;连接与卡都保留。
+      // 有运行中的 Executor Session 或持仓时宿主会拒绝;连接与卡都保留。
       setError(exchangeErrorText(t, failure));
     } finally {
       setBusy(false);

@@ -9,7 +9,7 @@ import {
 
 const INTENT = {
   clientOrderId: 'coid_1',
-  runId: 'run_1',
+  executorSessionId: 'session_1',
   accountId: 'acct_1',
   instrumentId: 'BTC/USDT',
   side: 'buy',
@@ -159,7 +159,7 @@ describe('reduceOrderState', () => {
       { seq: 1, type: 'intent', intent: INTENT },
       { seq: 2, type: 'intent', intent: { clientOrderId: 'coid_1', qty: 2 } },
     ]).get('coid_1')!;
-    expect(record.runId).toBe('run_1');
+    expect(record.executorSessionId).toBe('session_1');
     expect(record.accountId).toBe('acct_1');
     expect(record.instrumentId).toBe('BTC/USDT');
     expect(record.qty).toBe(2);

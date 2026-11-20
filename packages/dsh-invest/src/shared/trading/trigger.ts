@@ -13,7 +13,7 @@ export type CrossDirection = 'above' | 'below';
 /** 一条触发器。 */
 export interface TriggerSpec {
   readonly id: string;
-  readonly runId: string;
+  readonly executorSessionId: string;
   readonly instrumentId: string;
   readonly kind: TriggerKind;
   /** 价格穿越的阈值；pct.change 时是百分比。 */

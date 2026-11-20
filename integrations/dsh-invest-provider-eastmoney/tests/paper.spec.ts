@@ -19,7 +19,7 @@ import {
   paperCodeOf,
 } from '../src/host/eastmoney-paper.ts';
 
-const RUN = 'run-1';
+const RUN = 'session-1';
 const VENUE = 'eastmoney.sh.etf';
 const MARKET = 'etf';
 const NOW = Date.parse('2026-11-18T10:00:00+08:00');
@@ -28,7 +28,7 @@ const NOW = Date.parse('2026-11-18T10:00:00+08:00');
 const BAR: PaperBar = { at: NOW, open: 9.90, high: 10.2, low: 9.8, close: 10 };
 
 const ACCOUNT: TradingAccount = {
-  id: 'paper:run-1',
+  id: 'paper:session-1',
   label: 'Paper',
   executorId: 'paper:eastmoney.sh.etf:etf',
   mode: 'paper',
@@ -73,7 +73,7 @@ function executorOf(bars: Record<string, PaperBar | undefined>, clock: { at: num
 function marketIntent(side: 'buy' | 'sell', qty: number, instrumentId = `${VENUE}:510050`): OrderIntent {
   return {
     clientOrderId: `${side}-${qty}`,
-    runId: RUN,
+    executorSessionId: RUN,
     accountId: ACCOUNT.id,
     instrumentId,
     side,
@@ -87,7 +87,7 @@ function marketIntent(side: 'buy' | 'sell', qty: number, instrumentId = `${VENUE
 function limitIntent(side: 'buy' | 'sell', qty: number, limitPrice: number): OrderIntent {
   return {
     clientOrderId: `limit-${side}-${qty}-${limitPrice}`,
-    runId: RUN,
+    executorSessionId: RUN,
     accountId: ACCOUNT.id,
     instrumentId: `${VENUE}:510050`,
     side,
@@ -137,7 +137,7 @@ describe('买入与费用', () => {
     expect(commission).toBe(5);
     expect(fill.feeNotional).toBeCloseTo(commission + transfer, 10);
 
-    const snapshot = await executor.snapshotRun(ACCOUNT, RUN);
+    const snapshot = await executor.snapshotExecutorSession(ACCOUNT, RUN);
     expect(snapshot.cash).toBeCloseTo(10_000 - 1000 - (commission + transfer), 10);
     expect(snapshot.fees).toBeCloseTo(commission + transfer, 10);
     expect(snapshot.positions).toEqual([{
@@ -173,7 +173,7 @@ describe('买入与费用', () => {
     const { executor } = executorOf({ '510050': BAR }, { at: NOW });
     const poor: TradingAccount = { ...ACCOUNT, balance: 500 };
     await expect(executor.place(marketIntent('buy', 100), poor)).rejects.toMatchObject({ code: 'rejected', message: 'insufficient-funds' });
-    const snapshot = await executor.snapshotRun(poor, RUN);
+    const snapshot = await executor.snapshotExecutorSession(poor, RUN);
     expect(snapshot.cash).toBe(500);
     expect(snapshot.positions).toEqual([]);
   });
@@ -196,7 +196,7 @@ describe('卖出、印花税与 T+1', () => {
     const stamp = notional * (EASTMONEY_PAPER_FEES.stampBps / 10_000);
     expect(fill.feeNotional).toBeCloseTo(commission + transfer + stamp, 10);
 
-    const snapshot = await executor.snapshotRun(ACCOUNT, RUN);
+    const snapshot = await executor.snapshotExecutorSession(ACCOUNT, RUN);
     expect(snapshot.positions).toEqual([]);
     // 买 5.01 + 卖 6.01；平价进出，realizedPnl 为 0，钱只少了费用。
     expect(snapshot.cash).toBeCloseTo(10_000 - (commission + transfer) - (commission + transfer + stamp), 10);
@@ -237,7 +237,7 @@ describe('撮合：只认湖里的那根 bar', () => {
     const { executor } = executorOf({ '510050': BAR }, { at: NOW });
     const fill = await executor.place(marketIntent('buy', 100, `${VENUE}:etf:510050`), ACCOUNT);
     expect(fill.instrumentId).toBe(`${VENUE}:etf:510050`);
-    const snapshot = await executor.snapshotRun(ACCOUNT, RUN);
+    const snapshot = await executor.snapshotExecutorSession(ACCOUNT, RUN);
     expect(snapshot.positions[0]!.instrumentId).toBe(`${VENUE}:510050`);
   });
 });
@@ -249,7 +249,7 @@ describe('checkpoint 状态', () => {
 
     const restored = executorOf({ '510050': BAR }, clock);
     restored.executor.restoreState(RUN, state);
-    const snapshot = await restored.executor.snapshotRun(ACCOUNT, RUN);
+    const snapshot = await restored.executor.snapshotExecutorSession(ACCOUNT, RUN);
     // 1000 元：佣金 5（最低）+ 过户费 0.1（1bp）。
     expect(snapshot.cash).toBeCloseTo(8994.9, 6);
     expect(snapshot.positions[0]).toMatchObject({ instrumentId: `${VENUE}:510050`, qty: 100, avgPrice: 10 });

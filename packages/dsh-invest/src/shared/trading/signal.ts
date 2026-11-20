@@ -19,7 +19,7 @@ export type AdmissionRoute = 'steer' | 'followup' | 'inject';
 /** 一条信号。 */
 export interface Signal {
   readonly id: string;
-  readonly runId?: string;
+  readonly executorSessionId?: string;
   readonly instrumentId: string;
   readonly kind: SignalKind;
   readonly at: number;

@@ -11,17 +11,17 @@
  *
  * 首次手动下单的风险清单是**抽屉之前**的一道独立确认(`manual-order-risk`),不是
  * 每次下单表单的一部分:抽屉里再放一遍等于让用户第二次读同一份告知。确认只活在
- * 组件实例里,由 `run-workspace` 按 Run 持有。
+ * 组件实例里,由 `session-workspace` 按 Executor Session 持有。
  *
  * ## 为什么提交错误画在抽屉里
  *
- * 失败提示如果落在抽屉背后的 Run 页上,等于没画:遮罩挡着,用户只会看到抽屉没动。
+ * 失败提示如果落在抽屉背后的 Executor Session 页上,等于没画:遮罩挡着,用户只会看到抽屉没动。
  * 所以 `onSubmit` 失败时把可读原因留在抽屉内,页面那边不再重复 setError。
  *
  * ## 不编数字
  *
  * 预估手续费没有本地数据源(引擎的 bps 只属于回测),所以画 `—`;标记价格取持仓
- * 里的真实 mark,没有持仓就没有标记价。风控检查用的就是 Run 的快照限额。
+ * 里的真实 mark,没有持仓就没有标记价。风控检查用的就是 Executor Session 的快照限额。
  *
  * @module dsh-invest/client/components/manual-order-drawer
  */
@@ -29,7 +29,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { Info, X } from 'lucide-react';
-import type { AccountSummary, ExecutionMode, HoldingView, TradingAccount, TradingRun } from '../../shared/trading/index.ts';
+import type { AccountSummary, ExecutionMode, HoldingView, TradingAccount, ExecutorSession } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
 import type { PlaceOrderInput } from '../trading-api.ts';
 import { formatMoney } from '../trading-format.ts';
@@ -60,7 +60,7 @@ export interface ManualOrderDrawerProps {
   readonly open: boolean;
   /** 请求关闭;调用方负责把焦点还给 Header 按钮。 */
   readonly onClose: () => void;
-  readonly run: TradingRun;
+  readonly executorSession: ExecutorSession;
   readonly account: TradingAccount;
   /** 账户聚合;读不到时 Available 画 —。 */
   readonly summary?: AccountSummary;
@@ -75,8 +75,8 @@ export interface ManualOrderDrawerProps {
  * @param props - 见 {@link ManualOrderDrawerProps}。
  * @returns portal 到 body 的对话框;关闭时渲染空。
  */
-export function ManualOrderDrawer({ t, open, onClose, run, account, summary, positions, onSubmit }: ManualOrderDrawerProps): ReactElement | null {
-  const allowlist = run.riskRuleConfigSnapshot?.limits.symbolAllowlist ?? [];
+export function ManualOrderDrawer({ t, open, onClose, executorSession, account, summary, positions, onSubmit }: ManualOrderDrawerProps): ReactElement | null {
+  const allowlist = executorSession.riskRuleConfigSnapshot?.limits.symbolAllowlist ?? [];
   /*
    * 空串是「还没读到/还没选」,不是一个可以提交的值。预填 `BTC/USDT`、`0.01`、
    * `60000` 会让用户把三个编出来的数字当成行情直接下出去 —— 这是在拿假数据下单。
@@ -151,7 +151,7 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
 
   const qtyNumber = Number(qty);
   const priceNumber = Number(price);
-  const riskLimit: number | undefined = run.riskRuleConfigSnapshot?.limits.maxOrderNotional;
+  const riskLimit: number | undefined = executorSession.riskRuleConfigSnapshot?.limits.maxOrderNotional;
   const orderValue = Number.isFinite(qtyNumber) && Number.isFinite(priceNumber) && qtyNumber > 0 && priceNumber > 0
     ? qtyNumber * priceNumber
     : undefined;
@@ -169,7 +169,7 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
     ? (summary !== undefined && priceNumber > 0 ? summary.cash / priceNumber : undefined)
     : (position === undefined ? undefined : Math.abs(position.qty));
   const maxText = maxQty === undefined ? '—' : qtyText(maxQty);
-  const canSubmit = run.status === 'running' && !busy && filled && withinLimit;
+  const canSubmit = executorSession.status === 'running' && !busy && filled && withinLimit;
 
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -177,7 +177,7 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
     setError(undefined);
     try {
       await onSubmit({
-        runId: run.id,
+        executorSessionId: executorSession.id,
         instrumentId,
         side,
         qty: qtyNumber,
@@ -213,8 +213,8 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
         <header className="dsh-invest-order-drawer-head">
           <div>
             <h2>{t('trading.order')}</h2>
-            {/* 设计稿的一行副标题:执行方式 · 账户 · Run。 */}
-            <p>{`${run.execution.kind === 'backtest' ? t('trading.mode.backtest') : t(MODE_KEYS[run.execution.kind])} · ${account.label} · ${run.name}`}</p>
+            {/* 设计稿的一行副标题:执行方式 · 账户 · Executor Session。 */}
+            <p>{`${executorSession.execution.kind === 'backtest' ? t('trading.mode.backtest') : t(MODE_KEYS[executorSession.execution.kind])} · ${account.label} · ${executorSession.name}`}</p>
           </div>
           <button type="button" aria-label={t('trading.order.drawerClose')} disabled={busy} onClick={close}>
             <X size={12} aria-hidden="true" />
@@ -282,7 +282,7 @@ export function ManualOrderDrawer({ t, open, onClose, run, account, summary, pos
           </section>
 
           {error === undefined ? null : <p className="dsh-invest-trade-error" role="alert">{error}</p>}
-          {run.status === 'running' ? null : <p className="dsh-invest-trade-muted">{t('trading.run.notRunning')}</p>}
+          {executorSession.status === 'running' ? null : <p className="dsh-invest-trade-muted">{t('trading.session.notRunning')}</p>}
 
           <p className="dsh-invest-order-drawer-note">
             <Info size={11} aria-hidden="true" />

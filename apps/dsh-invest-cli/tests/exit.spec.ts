@@ -68,9 +68,9 @@ describe('outcomeOf', () => {
   it('结果里的 ok:false 不算成功', () => {
     const out = outcomeOf({
       ok: true,
-      result: { ok: false, code: 'not-operator', message: '别人的 Run' },
+      result: { ok: false, code: 'not-operator', message: '别人的 Executor Session' },
     });
-    expect(out).toEqual({ kind: 'nested', code: 'not-operator', message: '别人的 Run' });
+    expect(out).toEqual({ kind: 'nested', code: 'not-operator', message: '别人的 Executor Session' });
     expect(exitCodeOfOutcome(out)).toBe(3);
   });
 

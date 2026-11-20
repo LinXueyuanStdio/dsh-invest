@@ -4,17 +4,17 @@ import type { FeedBar } from '../../../src/host/feed/index.ts';
 import type { LiveBars, LiveBarEvent, LiveSubscription } from '../../../src/host/feed/live.ts';
 import { createMarketWatch, type MarketWatchDeps } from '../../../src/host/trading/market-watch.ts';
 import type { StrategySignalScript } from '../../../src/host/trading/signal-script.ts';
-import { DEFAULT_RISK_LIMITS, type Signal, type TradingRun } from '../../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, type Signal, type ExecutorSession } from '../../../src/shared/trading/index.ts';
 
 /** 一根 bar。 */
 function bar(time: number, close = 100): FeedBar {
   return { time, open: close, high: close, low: close, close, volume: 1 };
 }
 
-/** 一条最小可用的 running Run。 */
-function run(overrides: Partial<TradingRun> = {}): TradingRun {
+/** 一条最小可用的 running Executor Session。 */
+function executorSession(overrides: Partial<ExecutorSession> = {}): ExecutorSession {
   return {
-    id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 's1',
+    id: 'r1', slug: 'r1', name: 'Executor Session 1', strategyId: 's1',
     execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
     sessionId: 'sess', status: 'running', riskRuleId: 'full-access',
     riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] } },
@@ -55,10 +55,10 @@ async function flush(): Promise<void> {
 
 /** 造一套依赖;`history` 是首次补的历史。 */
 function harness(options: {
-  runs?: readonly TradingRun[];
+  executorSessions?: readonly ExecutorSession[];
   positions?: readonly string[];
   venue?: string | undefined;
-  /** true = 这条 Run 没有绑定数据源(venue 解析为 undefined)。 */
+  /** true = 这条 Executor Session 没有绑定数据源(venue 解析为 undefined)。 */
   noVenue?: boolean;
   history?: readonly FeedBar[];
   /** null = 明确「没有脚本/引擎跑不了」。 */
@@ -74,7 +74,7 @@ function harness(options: {
   const warnings: string[] = [];
   const { live, subscriptions } = fakeLive();
   const deps: MarketWatchDeps = {
-    runs: () => options.runs ?? [run()],
+    executorSessions: () => options.executorSessions ?? [executorSession()],
     positionsOf: async () => (options.positions ?? []).map((instrumentId) => ({ instrumentId })),
     venue: async () => (options.noVenue === true ? undefined : options.venue === undefined ? 'binance' : options.venue),
     bars: async (query) => {
@@ -101,7 +101,7 @@ function harness(options: {
 }
 
 describe('订阅集合', () => {
-  it('为运行中的 Run 的「持仓 ∪ 白名单」建订阅，并补一次历史', async () => {
+  it('为运行中的 Executor Session 的「持仓 ∪ 白名单」建订阅，并补一次历史', async () => {
     const { deps, subscriptions, polled } = harness({ positions: ['BTC/USDT', 'ETH/USDT'] });
     const watch = createMarketWatch(deps);
     await watch.tick();
@@ -113,7 +113,7 @@ describe('订阅集合', () => {
     expect(polled.map((query) => query.limit)).toEqual([200, 200]);
   });
 
-  it('Run 没有绑定数据源:不订阅、不补历史,只告警一次', async () => {
+  it('Executor Session 没有绑定数据源:不订阅、不补历史,只告警一次', async () => {
     const { deps, subscriptions, polled, warnings } = harness({ noVenue: true });
     const watch = createMarketWatch(deps);
     await watch.tick();
@@ -124,12 +124,12 @@ describe('订阅集合', () => {
     expect(warnings.filter((line) => line.includes('没有绑定数据源'))).toHaveLength(1);
   });
 
-  it('回测、已停止的 Run、以及没有数据源时一条订阅都不建', async () => {
-    const stopped = harness({ runs: [run({ status: 'stopped' })] });
+  it('回测、已停止的 Executor Session、以及没有数据源时一条订阅都不建', async () => {
+    const stopped = harness({ executorSessions: [executorSession({ status: 'stopped' })] });
     await createMarketWatch(stopped.deps).tick();
     expect(stopped.subscriptions).toHaveLength(0);
 
-    const backtest = harness({ runs: [run({ execution: { kind: 'backtest', initialCash: 1000 } })] });
+    const backtest = harness({ executorSessions: [executorSession({ execution: { kind: 'backtest', initialCash: 1000 } })] });
     await createMarketWatch(backtest.deps).tick();
     expect(backtest.subscriptions).toHaveLength(0);
 
@@ -138,20 +138,20 @@ describe('订阅集合', () => {
     expect(noVenue.subscriptions).toHaveLength(0);
   });
 
-  it('同一个标的被两条 Run 共用时只订阅一次', async () => {
-    const { deps, subscriptions } = harness({ runs: [run(), run({ id: 'r2' })] });
+  it('同一个标的被两条 Executor Session 共用时只订阅一次', async () => {
+    const { deps, subscriptions } = harness({ executorSessions: [executorSession(), executorSession({ id: 'r2' })] });
     await createMarketWatch(deps).tick();
     expect(subscriptions).toHaveLength(1);
   });
 
-  it('Run 停了之后下一次 tick 撤掉订阅', async () => {
-    let runs: readonly TradingRun[] = [run()];
-    const { deps, subscriptions } = harness({ runs: [] });
-    deps.runs = () => runs;
+  it('Executor Session 停了之后下一次 tick 撤掉订阅', async () => {
+    let executorSessions: readonly ExecutorSession[] = [executorSession()];
+    const { deps, subscriptions } = harness({ executorSessions: [] });
+    deps.executorSessions = () => executorSessions;
     const watch = createMarketWatch(deps);
     await watch.tick();
     expect(subscriptions).toHaveLength(1);
-    runs = [];
+    executorSessions = [];
     await watch.tick();
     expect(subscriptions[0]?.stopped).toBe(true);
   });
@@ -252,7 +252,7 @@ describe('信号脚本', () => {
     expect(scriptCalls[0]?.bars.map((item) => item.time)).toEqual([1000, 2000, 3000, 4000]);
     expect(emitted).toHaveLength(1);
     expect(emitted[0]).toMatchObject({
-      runId: 'r1', instrumentId: 'BTC/USDT', kind: 'bar.close', at: 4000,
+      executorSessionId: 'r1', instrumentId: 'BTC/USDT', kind: 'bar.close', at: 4000,
       dedupeKey: 'pine:s1:BTC/USDT:4000',
     });
   });
@@ -382,7 +382,7 @@ describe('订阅覆盖', () => {
       'KORU', 'SPCX', 'MU', 'XAG', 'BZ', 'SNXX',
     ];
     const { deps, subscriptions } = harness({
-      runs: [run({
+      executorSessions: [executorSession({
         riskRuleConfigSnapshot: {
           limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: tickers.map((ticker) => `${ticker}/USDT`) },
         },

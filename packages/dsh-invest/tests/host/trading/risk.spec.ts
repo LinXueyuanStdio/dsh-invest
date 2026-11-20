@@ -13,7 +13,7 @@ import { DEFAULT_RISK_LIMITS, DEFAULT_RISK_RULE_CONFIG, type RiskLimits, type Ri
 function input(overrides: {
   limits?: Partial<RiskLimits>;
   killSwitch?: boolean;
-  status?: RiskInput['run']['status'];
+  status?: RiskInput['session']['status'];
   state?: RiskInput['account']['state'];
   notional?: number;
   filled?: number;
@@ -37,9 +37,9 @@ function input(overrides: {
   return {
     at: 1000,
     account: { id: 'a1', state: overrides.state ?? 'connected' },
-    run: { id: 'r1', status: overrides.status ?? 'running' },
+    executorSession: { id: 'r1', status: overrides.status ?? 'running' },
     intent: {
-      clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy',
+      clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy',
       type: 'limit', qty, limitPrice: 60000, basis: 'sig',
       ...(overrides.reduceOnly === true ? { reduceOnly: true } : {}),
     },
@@ -78,7 +78,7 @@ const deny: RiskRule = {
   evaluate: () => ({ decision: 'deny', code: 'nope', detail: 'deny' }),
 };
 
-async function run(rules: RiskRule[], value: RiskInput) {
+async function executorSession(rules: RiskRule[], value: RiskInput) {
   return evaluateRisk({ rules, input: value, config: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] } }, timeoutMs: 20 });
 }
 
@@ -90,7 +90,7 @@ async function core(overrides: Parameters<typeof input>[0] = {}) {
 
 describe('risk chain', () => {
   it('allows an order inside core:limits', async () => {
-    const verdict = await run([createFullAccessRule()], input());
+    const verdict = await executorSession([createFullAccessRule()], input());
     expect(verdict.decision).toBe('allow');
   });
 
@@ -129,26 +129,26 @@ describe('risk chain', () => {
   });
 
   it('hard preconditions deny before any policy', async () => {
-    await expect(run([allow], input({ status: 'paused' }))).resolves.toMatchObject({ decision: 'deny', code: 'run-not-running' });
-    await expect(run([allow], input({ killSwitch: true }))).resolves.toMatchObject({ decision: 'deny', code: 'kill-switch' });
-    await expect(run([allow], input({ state: 'unauthorized' }))).resolves.toMatchObject({ decision: 'deny', code: 'account-unavailable' });
+    await expect(executorSession([allow], input({ status: 'paused' }))).resolves.toMatchObject({ decision: 'deny', code: 'session-not-running' });
+    await expect(executorSession([allow], input({ killSwitch: true }))).resolves.toMatchObject({ decision: 'deny', code: 'kill-switch' });
+    await expect(executorSession([allow], input({ state: 'unauthorized' }))).resolves.toMatchObject({ decision: 'deny', code: 'account-unavailable' });
   });
 
   it('passes ask through for the order gate to require human approval', async () => {
-    await expect(run([ask], input())).resolves.toMatchObject({ decision: 'ask', code: 'need-human' });
-    await expect(run([createHumanApprovalRule()], input())).resolves.toMatchObject({ decision: 'ask' });
-    await expect(run([createFullAccessRule()], input())).resolves.toMatchObject({ decision: 'allow' });
+    await expect(executorSession([ask], input())).resolves.toMatchObject({ decision: 'ask', code: 'need-human' });
+    await expect(executorSession([createHumanApprovalRule()], input())).resolves.toMatchObject({ decision: 'ask' });
+    await expect(executorSession([createFullAccessRule()], input())).resolves.toMatchObject({ decision: 'allow' });
   });
 
   it('deny wins over ask and allow', async () => {
-    await expect(run([allow, ask, deny], input())).resolves.toMatchObject({ decision: 'deny', code: 'nope' });
+    await expect(executorSession([allow, ask, deny], input())).resolves.toMatchObject({ decision: 'deny', code: 'nope' });
   });
 
   it('fails closed on throw and timeout', async () => {
     const throwing: RiskRule = { id: 'test:throw', evaluate: () => { throw new Error('boom'); } };
-    await expect(run([throwing], input())).resolves.toMatchObject({ decision: 'deny', code: 'risk-rule-error' });
+    await expect(executorSession([throwing], input())).resolves.toMatchObject({ decision: 'deny', code: 'risk-rule-error' });
     const hanging: RiskRule = { id: 'test:hang', evaluate: () => new Promise(() => {}) };
-    await expect(run([hanging], input())).resolves.toMatchObject({ decision: 'deny', code: 'risk-rule-error' });
+    await expect(executorSession([hanging], input())).resolves.toMatchObject({ decision: 'deny', code: 'risk-rule-error' });
   });
 
   it('lets the human rule resolve ask through approval or its own callback', async () => {
@@ -167,7 +167,7 @@ describe('risk chain', () => {
   it('builds a market approval spec and honors custom labels', async () => {
     const market: RiskInput = {
       ...input(),
-      intent: { clientOrderId: 'm1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: '' },
+      intent: { clientOrderId: 'm1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: '' },
     };
     const config = {
       limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] },
@@ -208,7 +208,7 @@ describe('risk chain', () => {
     const market: RiskInput = {
       ...base,
       intent: {
-        clientOrderId: 'c-market', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+        clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
         side: 'buy', type: 'market', qty: 0.01, referencePrice: 60000, basis: 'sig',
       },
     };

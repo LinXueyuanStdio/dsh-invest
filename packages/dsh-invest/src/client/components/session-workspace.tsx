@@ -1,37 +1,37 @@
 /**
- * Run 状态页:持仓/挂单/决策与手工下单。
+ * Executor Session 状态页:持仓/挂单/决策与手工下单。
  *
  * 只消费 host 已判定的事实;页面不复制风控规则。所有按钮的 disabled 条件都在
  * 这里显式写出,以免「看起来能点、点了报错」——错误仍由 host 兜底。
  *
- * @module dsh-invest/client/components/run-workspace
+ * @module dsh-invest/client/components/session-workspace
  */
 
 import { shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { Menu, MenuItemButton, Toast } from '@deepseek-ai/dsh-client-ui-primitives';
 import { CalendarDays, ChevronDown, Copy, FolderOpen, Gauge, Landmark, Play, Receipt, Square, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
-import { accountIdOfRun, accountIdsOfRun, riskLimitsOf, type AccountSummary, type EquityPoint, type HoldingView, type TradingAccount, type TradingRun, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
+import { accountIdOfExecutorSession, accountIdsOfExecutorSession, riskLimitsOf, type AccountSummary, type EquityPoint, type HoldingView, type TradingAccount, type ExecutorSession, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
 import type { BacktestEngineInfo } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import { getSessionId, getShell } from '../shell.ts';
 import { getOpenSession, openSidebarResource } from '../navigation.ts';
 import { sessionFileAddress } from '../file-address.ts';
 import { fillSummariesOf, type FillSummary } from '../trading-decisions.ts';
-import type { RunAgentLink } from './run-context.tsx';
-import type { PendingApproval, PlaceOrderInput, RunFile, TradingApi, TradingState } from '../trading-api.ts';
+import type { ExecutorSessionAgentLink } from './session-context.tsx';
+import type { PendingApproval, PlaceOrderInput, ExecutorSessionFile, TradingApi, TradingState } from '../trading-api.ts';
 import { messageOf } from '../trading-errors.ts';
 import { formatDateTime, formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
 import { ManualOrderDrawer } from './manual-order-drawer.tsx';
 import { ManualOrderRiskDialog } from './manual-order-risk.tsx';
-import { RunContext } from './run-context.tsx';
-import { RunEquityChart } from './run-equity-chart.tsx';
+import { ExecutorSessionContext } from './session-context.tsx';
+import { ExecutorSessionEquityChart } from './session-equity-chart.tsx';
 
 /** 页面入参。 */
-export interface RunWorkspaceProps {
+export interface ExecutorSessionWorkspaceProps {
   readonly t: Translate;
   readonly api?: TradingApi;
-  readonly runId: string;
+  readonly executorSessionId: string;
   /** 手动下单抽屉是否打开;打开状态由页面持有(Header 按钮是唯一开关)。 */
   readonly manualOrderOpen?: boolean;
   /** 抽屉请求关闭;页面负责把焦点还给 Header 按钮。 */
@@ -53,7 +53,7 @@ const INVEST_DIR = '.dsh-invest';
 
 /**
  * 权益曲线每页点数。回填一页 = 一次 `position.csv` 读取;太大首屏会等文件,
- * 太小长 Run 会翻十几页。500 在「首屏快」与「翻页少」之间。
+ * 太小长 Executor Session 会翻十几页。500 在「首屏快」与「翻页少」之间。
  */
 const EQUITY_PAGE = 500;
 /**
@@ -112,9 +112,9 @@ function manualClientOrderId(at: number): string {
 }
 
 /**
- * 实盘 Run 的「引擎」就是执行器。
+ * 实盘 Executor Session 的「引擎」就是执行器。
  *
- * 身份条第二行要回答「钱在哪条执行链路上」;`TradingRun` 上没有引擎字段,
+ * 身份条第二行要回答「钱在哪条执行链路上」;`ExecutorSession` 上没有引擎字段,
  * 但账户的执行器就是这个答案。注册表 id 不直接画给用户(输入 74):
  * 已知执行器走字典,未知 id 才原样保留,便于诊断新执行器。
  * @param t - 翻译函数。
@@ -130,19 +130,19 @@ function executorEngineLabel(t: Translate, executorId: string | undefined): stri
   return translated === key ? executorId : translated;
 }
 
-/** Run 页的四个明细页签。 */
-type RunTab = 'orders' | 'triggers' | 'history' | 'trades';
+/** Executor Session 页的四个明细页签。 */
+type ExecutorSessionTab = 'orders' | 'triggers' | 'history' | 'trades';
 
 /**
  * 右栏只有两档:决策与日志。
  *
  * 独立的活动页已经并进「日志」—— 输入 39 要的是交易记录，不是第三个页签；
- * 事件与 Run 审计是日志的另一半，不是另一种页面。
+ * 事件与 Executor Session 审计是日志的另一半，不是另一种页面。
  */
 type FeedTab = 'decisions' | 'logs';
 
 /** 页签顺序就是方向键的行走顺序。 */
-const RUN_TABS: readonly RunTab[] = ['orders', 'triggers', 'history', 'trades'];
+const RUN_TABS: readonly ExecutorSessionTab[] = ['orders', 'triggers', 'history', 'trades'];
 const FEED_TABS: readonly FeedTab[] = ['decisions', 'logs'];
 
 /**
@@ -178,13 +178,13 @@ function moveTab<T extends string>(
  * 日志行的类型。
  *
  * 六档都进字典:Journal 里的 `intent`/`order-*` 都读作订单,`signal` 读作风控,
- * 其余 Run 生命周期记录读作 `run`。界面上画的**标签**因此不会出现 journal 的
+ * 其余 Executor Session 生命周期记录读作 `executorSession`。界面上画的**标签**因此不会出现 journal 的
  * 内部类型名(明细在没别的字段时才把原始类型当兜底文本)。
  *
  * `manual` 不是 journal 的自有类型:它是「这一笔是人手动提交的」,由页面按
  * clientOrderId 给对应 intent 打标 —— 日志要能一眼分清人和 Agent。
  */
-type FeedKind = 'order' | 'fill' | 'risk' | 'approval' | 'run' | 'manual';
+type FeedKind = 'order' | 'fill' | 'risk' | 'approval' | 'session' | 'manual';
 
 /** 日志的一行。 */
 interface FeedItem {
@@ -203,7 +203,7 @@ interface LogEntry extends FeedItem {
 type FilesState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'unsupported' }
-  | { readonly kind: 'ready'; readonly files: readonly RunFile[] }
+  | { readonly kind: 'ready'; readonly files: readonly ExecutorSessionFile[] }
   | { readonly kind: 'error'; readonly message: string };
 
 /** JSON 对象收窄。 */
@@ -239,7 +239,7 @@ function feedKindOf(type: unknown): FeedKind {
   // `signal` 是运行时把风控/成交事件写进 events 的样子,和 risk 一样是「发生了什么」。
   if (raw === 'signal' || raw.startsWith('risk')) return 'risk';
   if (raw === 'intent' || raw.startsWith('order')) return 'order';
-  return 'run';
+  return 'session';
 }
 
 /**
@@ -347,7 +347,7 @@ function feedItemOf(record: Record<string, unknown>, t: Translate, manualIds?: R
  * 审计行的明细。
  *
  * 审计记录没有可读摘要:保留协议类型本身(它是「发生了什么」的证据)并补上
- * 记录带的标识。只画标识会让 `run.created` 与 `run.started` 难以区分。
+ * 记录带的标识。只画标识会让 `session.created` 与 `session.started` 难以区分。
  * @param record - 审计记录。
  * @param t - 翻译函数。
  * @returns 明细文本;没有可显示的字段时为空串。
@@ -358,8 +358,8 @@ function auditDetailOf(record: Record<string, unknown>, t: Translate): string {
   const latched = record['latched'];
   /*
    * 审计记录没有可供人读的摘要;协议类型本身就是「发生了什么」的证据,保留它并
-   * 跟上记录带的标识(账户/信号/订单/latch)。只把标识画出来会让 run.created
-   * 与 run.started 长得一样。
+   * 跟上记录带的标识(账户/信号/订单/latch)。只把标识画出来会让 session.created
+   * 与 session.started 长得一样。
    */
   return [
     textOf(record['type']),
@@ -399,7 +399,7 @@ function auditEntryOf(record: Record<string, unknown>, key: string, t: Translate
  * 三行是刻意的:标签(带图标)/ 数值 / 附加信息。附加信息必须和这个指标同源
  * (总收益 ↔ 收益率、敞口 ↔ 持仓市值),不能拿一条无关的数字凑第三行。
  */
-interface RunKpi {
+interface ExecutorSessionKpi {
   readonly key: string;
   readonly label: string;
   readonly value: string;
@@ -583,7 +583,7 @@ function signalPostOf(record: Record<string, unknown>, t: Translate, key: string
   };
 }
 
-/** 非 signal 的事件(风控/Run 生命周期)也进 feed,但不伪装成下单。 */
+/** 非 signal 的事件(风控/Executor Session 生命周期)也进 feed,但不伪装成下单。 */
 function eventPostOf(record: Record<string, unknown>, t: Translate, key: string, index: number): FeedPost {
   const item = feedItemOf(record, t);
   return {
@@ -761,11 +761,11 @@ export function mergeEquityPoints(current: readonly EquityPoint[], next: readonl
 }
 
 /**
- * Run 工作区。
- * @param props - 见 {@link RunWorkspaceProps}。
+ * Executor Session 工作区。
+ * @param props - 见 {@link ExecutorSessionWorkspaceProps}。
  * @returns 右侧栏正文。
  */
-/** 多市场 Run 的持仓：同一标的按数量/名义合并，均价按绝对值加权。 */
+/** 多市场 Executor Session 的持仓：同一标的按数量/名义合并，均价按绝对值加权。 */
 function mergePositions(lists: readonly (readonly HoldingView[])[]): readonly HoldingView[] {
   const merged = new Map<string, HoldingView>();
   for (const list of lists) {
@@ -824,7 +824,7 @@ function sumSummaries(list: readonly AccountSummary[]): AccountSummary {
   };
 }
 
-export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClose, locale, refreshNonce }: RunWorkspaceProps): ReactElement {
+export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrderOpen, onManualOrderClose, locale, refreshNonce }: ExecutorSessionWorkspaceProps): ReactElement {
   const client = api ?? getShell()?.trading;
   /*
    * 页签 id 必须按实例唯一:同一页可能同时挂两个工作区(例如两栏布局),
@@ -832,8 +832,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
    * 去掉以便拼出无转义负担的 id。
    */
   const uid = useId().replace(/:/g, '');
-  const runTabId = (id: RunTab): string => `run-tab-${uid}-${id}`;
-  const runPanelId = (id: RunTab): string => `run-panel-${uid}-${id}`;
+  const runTabId = (id: ExecutorSessionTab): string => `session-tab-${uid}-${id}`;
+  const runPanelId = (id: ExecutorSessionTab): string => `session-panel-${uid}-${id}`;
   const feedTabId = (id: FeedTab): string => `feed-tab-${uid}-${id}`;
   const feedPanelId = (id: FeedTab): string => `feed-panel-${uid}-${id}`;
   const [state, setState] = useState<TradingState | undefined>(undefined);
@@ -864,7 +864,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [equityHasMore, setEquityHasMore] = useState(false);
   const [equityBackfilling, setEquityBackfilling] = useState(false);
   const equityBackfillBusy = useRef(false);
-  /** 这一条 Run 的历史已经读完:之后的「最新页」还会说 hasMore,不能因此重新回填。 */
+  /** 这一条 Executor Session 的历史已经读完:之后的「最新页」还会说 hasMore,不能因此重新回填。 */
   const equityBackfillDone = useRef(false);
   /*
    * 账户事实(权益/持仓)的读取失败单独记:表与 KPI 是同一对请求的产物,失败时
@@ -876,7 +876,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [engines, setEngines] = useState<readonly BacktestEngineInfo[]>([]);
   const [transactions, setTransactions] = useState<readonly Record<string, unknown>[]>([]);
   const [events, setEvents] = useState<readonly Record<string, unknown>[]>([]);
-  const [runAudit, setRunAudit] = useState<readonly Record<string, unknown>[]>([]);
+  const [runAudit, setExecutorSessionAudit] = useState<readonly Record<string, unknown>[]>([]);
   const [openOrders, setOpenOrders] = useState<readonly Record<string, unknown>[]>([]);
   const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
   const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
@@ -884,16 +884,16 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const [triggerThreshold, setTriggerThreshold] = useState('');
   const [triggerKind, setTriggerKind] = useState<'price.cross' | 'pct.change'>('price.cross');
   const [triggerDirection, setTriggerDirection] = useState<'above' | 'below'>('above');
-  const [tab, setTab] = useState<RunTab>('orders');
+  const [tab, setTab] = useState<ExecutorSessionTab>('orders');
   const [feedTab, setFeedTab] = useState<FeedTab>('decisions');
   const [files, setFiles] = useState<FilesState>({ kind: 'loading' });
   const [filesAttempt, setFilesAttempt] = useState(0);
-  /** Run files 的「Go to file」过滤词;只过滤清单,不改请求。 */
+  /** Executor Session files 的「Go to file」过滤词;只过滤清单,不改请求。 */
   const [fileQuery, setFileQuery] = useState('');
   const [pending, setPending] = useState<{ approval: PendingApproval; order: PlaceOrderInput } | undefined>(undefined);
   /*
    * 手动下单成功后的「你」的决策帖。它是**页面状态**而不是 host 记录:host 已经写了
-   * 一条 intent(日志里有),但「谁下的」只有界面知道。换 Run 时清空 —— 截图里的
+   * 一条 intent(日志里有),但「谁下的」只有界面知道。换 Executor Session 时清空 —— 截图里的
    * 帖子属于那一次打开,不是永不消失的历史。
    */
   const [manualPosts, setManualPosts] = useState<readonly FeedPost[]>([]);
@@ -901,10 +901,10 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
    * 人工提交过的 clientOrderId。
    *
    * 日志行本身来自 host 的 intent;「这一笔是人点的」只有页面知道,所以按 id 打标,
-   * 而不是再插一行重复的日志。换 Run 时随 manualPosts 一起清空。
+   * 而不是再插一行重复的日志。换 Executor Session 时随 manualPosts 一起清空。
    */
   const [manualOrderIds, setManualOrderIds] = useState<readonly string[]>([]);
-  /** 本 Run 的首次手动下单是否已经确认过风险(只活在内存里)。 */
+  /** 本 Executor Session 的首次手动下单是否已经确认过风险(只活在内存里)。 */
   const [riskAcknowledged, setRiskAcknowledged] = useState(false);
   const contextRef = useRef<HTMLDivElement | null>(null);
   const [factsNonce, setFactsNonce] = useState(0);
@@ -925,33 +925,33 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     try {
       const next = await client.readState();
       setState(next);
-      setError(next.runs.some((run) => run.id === runId) ? undefined : t('trading.error.runNotFound'));
+      setError(next.executorSessions.some((executorSession) => executorSession.id === executorSessionId) ? undefined : t('trading.error.sessionNotFound'));
     } catch (caught) {
       setError(messageOf(caught, t));
     }
-  }, [client, runId, t]);
+  }, [client, executorSessionId, t]);
 
   /*
    * `refreshNonce` 必须在这里也生效。
    *
-   * 这一份 `state` 才是详情页显示的 `run.status`。只依赖 `load` 的话它**只在挂载
-   * 时读一次** —— 于是 agent `run.start` 之后，徽标会一直停在 `interrupted`，直到
+   * 这一份 `state` 才是详情页显示的 `session.status`。只依赖 `load` 的话它**只在挂载
+   * 时读一次** —— 于是 agent `session.start` 之后，徽标会一直停在 `interrupted`，直到
    * 人手动刷新（2026-11-01 实测，日志已证明通知到达、处理器也跑了）。
    *
-   * 页面里还有一个 5 秒轮询，但它被 `run.status === 'running'` 挡着 —— **正好在
-   * run 是 interrupted 时不会跑**，也就是最需要它的那一刻它不在。
+   * 页面里还有一个 5 秒轮询，但它被 `session.status === 'running'` 挡着 —— **正好在
+   * executorSession 是 interrupted 时不会跑**，也就是最需要它的那一刻它不在。
    */
   useEffect(() => { void load(); }, [load, refreshNonce]);
 
-  const run: TradingRun | undefined = state?.runs.find((item) => item.id === runId);
-  const isBacktest = run?.execution.kind === 'backtest';
+  const executorSession: ExecutorSession | undefined = state?.executorSessions.find((item) => item.id === executorSessionId);
+  const isBacktest = executorSession?.execution.kind === 'backtest';
   /*
-   * 「活动」只有 `running` 一种。非活动 Run 的页面是只读的:交易类按钮(全部平仓…)
+   * 「活动」只有 `running` 一种。非活动 Executor Session 的页面是只读的:交易类按钮(全部平仓…)
    * 不画 —— 那些动作会被订单门拒绝,画出来只会让人点了才收到错误。
    */
-  const isRunning = run?.status === 'running';
+  const isRunning = executorSession?.status === 'running';
   /*
-   * 平仓确认态不能跨过「Run 停下来了」:按钮整组消失后如果状态还留着,恢复运行后
+   * 平仓确认态不能跨过「Executor Session 停下来了」:按钮整组消失后如果状态还留着,恢复运行后
    * 第一次点击就会直接提交,跳过用户本该看到的那次确认。
    */
   useEffect(() => {
@@ -960,7 +960,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const allAccounts = state === undefined
     ? []
     : [...state.accounts.items, ...(state.paperAccounts ?? [])];
-  const runAccountIds = run === undefined ? [] : accountIdsOfRun(run);
+  const runAccountIds = executorSession === undefined ? [] : accountIdsOfExecutorSession(executorSession);
   const runAccounts = allAccounts.filter((item) => runAccountIds.includes(item.id));
   const [accountViewId, setAccountViewId] = useState('all');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -972,13 +972,13 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const viewAccounts = accountViewId === 'all' || selectedAccount === undefined ? runAccounts : [selectedAccount];
   const runAccountKey = runAccounts.map((item) => item.id).join(',');
   const viewAccountKey = viewAccounts.map((item) => item.id).join(',');
-  const strategy = state?.strategies.items.find((item) => item.id === run?.strategyId);
+  const strategy = state?.strategies.items.find((item) => item.id === executorSession?.strategyId);
 
   /*
    * 触发器标的首选项来自**真实配置**:账户白名单第一项,或当前持仓的标的。
-   * 以前预填 `BTC/USDT`/`100`,那是两个与这个账户、这条 Run 都无关的常量。
+   * 以前预填 `BTC/USDT`/`100`,那是两个与这个账户、这条 Executor Session 都无关的常量。
    */
-  const firstTradable = riskLimitsOf(run?.riskRuleConfigSnapshot).symbolAllowlist[0] ?? positions[0]?.instrumentId;
+  const firstTradable = riskLimitsOf(executorSession?.riskRuleConfigSnapshot).symbolAllowlist[0] ?? positions[0]?.instrumentId;
   useEffect(() => {
     if (triggerInstrument !== '' || firstTradable === undefined) return;
     setTriggerInstrument(firstTradable);
@@ -989,22 +989,22 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     setManualOrderIds([]);
     setRiskAcknowledged(false);
     setConfirmingCloseAll(false);
-    // 权益是 Run 级历史:换 Run 时不能把上一条的曲线留在屏幕上。
+    // 权益是 Executor Session 级历史:换 Executor Session 时不能把上一条的曲线留在屏幕上。
     setEquityPoints([]);
     setEquityHasMore(false);
     setEquityBackfilling(false);
     equityBackfillBusy.current = false;
     equityBackfillDone.current = false;
     setAccountViewId('all');
-  }, [runId]);
+  }, [executorSessionId]);
 
   useEffect(() => {
-    if (client === undefined || run === undefined) return undefined;
+    if (client === undefined || executorSession === undefined) return undefined;
     /*
-     * 回测 Run 不描述账户现状:账户权益/持仓属于 live 面,画在回测页上会让人以为
+     * 回测 Executor Session 不描述账户现状:账户权益/持仓属于 live 面,画在回测页上会让人以为
      * 回测动过那个账户。
      */
-    const execution = run.execution;
+    const execution = executorSession.execution;
     if (execution.kind === 'backtest') {
       setPositions([]);
       setSummary(undefined);
@@ -1018,8 +1018,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     void Promise.all(ids.map(async (id) => {
       const [nextPositions, nextSummary] = await Promise.all([
         client.accountPositions(id),
-        // 带 runId:live 的 PnL 基线是这条 Run 启动时账户里真实的权益,不是 10_000。
-        client.accountSummary(id, run.id),
+        // 带 executorSessionId:live 的 PnL 基线是这条 Executor Session 启动时账户里真实的权益,不是 10_000。
+        client.accountSummary(id, executorSession.id),
       ]);
       return { id, positions: nextPositions, summary: nextSummary };
     })).then((facts) => {
@@ -1044,15 +1044,15 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
      * `factsNonce` 是成交/审批/熔断后的重读信号:没有它,下单成功后这一页会一直
      * 显示成交前的权益与持仓。`factsAttempt` 只服务上面那条「重试」。
      */
-  }, [client, run?.execution, runId, runAccountKey, viewAccountKey, factsNonce, factsAttempt, refreshNonce, t]);
+  }, [client, executorSession?.execution, executorSessionId, runAccountKey, viewAccountKey, factsNonce, factsAttempt, refreshNonce, t]);
 
   /*
    * 账户市值曲线:与事实同一轮轮询(事实计数变化即重读)。host 的 GET 会按需追加
    * 一个采样点,所以打开页面后的第一帧就有「启动时 → 现在」两段。
    */
   useEffect(() => {
-    if (client === undefined || run === undefined) return undefined;
-    if (run.execution.kind === 'backtest') {
+    if (client === undefined || executorSession === undefined) return undefined;
+    if (executorSession.execution.kind === 'backtest') {
       // 回测没有账户;引擎账本不是账户权益,不画。
       setEquityPoints([]);
       setEquityUnsupported(false);
@@ -1060,7 +1060,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
       setEquityLoading(false);
       return undefined;
     }
-    const read = client.readRunEquity;
+    const read = client.readExecutorSessionEquity;
     if (read === undefined) {
       setEquityUnsupported(true);
       setEquityLoading(false);
@@ -1068,7 +1068,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     }
     let cancelled = false;
     setEquityLoading(true);
-    void read.call(client, runId, { limit: EQUITY_PAGE }).then((next) => {
+    void read.call(client, executorSessionId, { limit: EQUITY_PAGE }).then((next) => {
       if (cancelled) return;
       setEquityPoints((current) => mergeEquityPoints(current, next.points));
       // 历史读完之后,最新页仍会报 hasMore;不要让 5 秒轮询把它重新点着。
@@ -1081,7 +1081,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
       if (!cancelled) setEquityLoading(false);
     });
     return () => { cancelled = true; };
-  }, [client, run?.execution.kind, runId, factsNonce, refreshNonce, equityAttempt, t]);
+  }, [client, executorSession?.execution.kind, executorSessionId, factsNonce, refreshNonce, equityAttempt, t]);
 
   /*
    * 历史回填:从当前最老的点往前一页页读 position.csv,直到 host 说没有更早的
@@ -1089,15 +1089,15 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
    * 画出来的曲线 —— 过去的点仍然是事实。
    */
   useEffect(() => {
-    if (client === undefined || run === undefined || run.execution.kind === 'backtest') return undefined;
+    if (client === undefined || executorSession === undefined || executorSession.execution.kind === 'backtest') return undefined;
     if (!equityHasMore || equityBackfillBusy.current || equityPoints.length === 0) return undefined;
-    const read = client.readRunEquity;
+    const read = client.readExecutorSessionEquity;
     if (read === undefined) return undefined;
     const before = equityPoints[0]!.at;
     let cancelled = false;
     equityBackfillBusy.current = true;
     setEquityBackfilling(true);
-    void read.call(client, runId, { before, limit: EQUITY_PAGE }).then((next) => {
+    void read.call(client, executorSessionId, { before, limit: EQUITY_PAGE }).then((next) => {
       if (cancelled) return;
       // 空页但 hasMore=true 是 host 侧异常:停,不无限翻同一页。
       if (next.points.length === 0) {
@@ -1121,43 +1121,43 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
       cancelled = true;
       equityBackfillBusy.current = false;
     };
-  }, [client, run?.execution.kind, runId, equityHasMore, equityPoints]);
+  }, [client, executorSession?.execution.kind, executorSessionId, equityHasMore, equityPoints]);
 
   useEffect(() => {
     if (client === undefined) return undefined;
     let cancelled = false;
     void Promise.all([
-      client.readRunReport(runId),
-      client.readRunJournal(runId, 'transactions', 200),
-      client.readRunJournal(runId, 'events', 20),
+      client.readExecutorSessionReport(executorSessionId),
+      client.readExecutorSessionJournal(executorSessionId, 'transactions', 200),
+      client.readExecutorSessionJournal(executorSessionId, 'events', 20),
       /*
-       * Run 审计是**时间线的一半**(run.created / kill_switch / order_resolved)。
+       * Executor Session 审计是**时间线的一半**(session.created / kill_switch / order_resolved)。
        * 旧 host 没有这个 kind 时只该让时间线少一半,不能让整页事实变成错误。
        */
-      client.readRunJournal(runId, 'audit', 20).catch(() => ({ records: [], lastSeq: 0, badTail: false })),
-      Promise.resolve(client.syncOrders?.(runId)).catch(() => undefined).then(() => client.openOrders(runId)),
-      client.listTriggers(runId),
-      client.listTriggerStates(runId),
+      client.readExecutorSessionJournal(executorSessionId, 'audit', 20).catch(() => ({ records: [], lastSeq: 0, badTail: false })),
+      Promise.resolve(client.syncOrders?.(executorSessionId)).catch(() => undefined).then(() => client.openOrders(executorSessionId)),
+      client.listTriggers(executorSessionId),
+      client.listTriggerStates(executorSessionId),
     ]).then(([nextReport, nextTransactions, nextEvents, nextAudit, nextOrders, nextTriggers, nextStates]) => {
       if (cancelled) return;
       setReport(nextReport);
       setTransactions(nextTransactions.records);
       setEvents(nextEvents.records);
-      setRunAudit(nextAudit.records);
+      setExecutorSessionAudit(nextAudit.records);
       setOpenOrders(nextOrders as Array<Record<string, unknown>>);
       setTriggers(nextTriggers);
       setTriggerStates(nextStates);
     }).catch((caught: unknown) => { if (!cancelled) setError(messageOf(caught, t)); });
     return () => { cancelled = true; };
-  }, [client, runId, factsNonce, refreshNonce, t]);
+  }, [client, executorSessionId, factsNonce, refreshNonce, t]);
 
   /*
-   * 运行中的 Run 每 5 秒自己重读一次:价格由宿主的行情轮询喂进 marks,这一页只要把
-   * 「权益 / 盈亏 / 持仓 / 状态」读回来。回测不描述账户现状,停了的 Run 也不再动。
+   * 运行中的 Executor Session 每 5 秒自己重读一次:价格由宿主的行情轮询喂进 marks,这一页只要把
+   * 「权益 / 盈亏 / 持仓 / 状态」读回来。回测不描述账户现状,停了的 Executor Session 也不再动。
    */
   useEffect(() => {
-    if (client === undefined || run === undefined) return undefined;
-    if (run.execution.kind === 'backtest' || run.status !== 'running') return undefined;
+    if (client === undefined || executorSession === undefined) return undefined;
+    if (executorSession.execution.kind === 'backtest' || executorSession.status !== 'running') return undefined;
     const timer = window.setInterval(() => {
       // 页面在后台就跳过这一拍:5 秒一次的账户/挂单读不该为看不见的页面打上游。
       if (!shouldPollNow()) return;
@@ -1165,7 +1165,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
       setFactsNonce((value) => value + 1);
     }, 5_000);
     return () => { window.clearInterval(timer); };
-  }, [client, run?.execution.kind, run?.status, load]);
+  }, [client, executorSession?.execution.kind, executorSession?.status, load]);
 
   /*
    * 文件清单单独一条请求:旧 host 没有 `/files` 路由,它的失败只该让这一张卡说话,
@@ -1173,31 +1173,31 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
    */
   useEffect(() => {
     if (client === undefined) return undefined;
-    const readFiles = client.readRunFiles;
+    const readFiles = client.readExecutorSessionFiles;
     if (readFiles === undefined) {
       setFiles({ kind: 'unsupported' });
       return undefined;
     }
     let cancelled = false;
     setFiles({ kind: 'loading' });
-    void readFiles.call(client, runId).then((next) => {
+    void readFiles.call(client, executorSessionId).then((next) => {
       if (!cancelled) setFiles({ kind: 'ready', files: next });
     }).catch((caught: unknown) => {
       if (!cancelled) setFiles({ kind: 'error', message: messageOf(caught, t) });
     });
     return () => { cancelled = true; };
-  }, [client, runId, filesAttempt, t]);
+  }, [client, executorSessionId, filesAttempt, t]);
 
   /*
-   * 回测 Run 的身份里要写引擎名字。界面不画 `builtin:simple` 这类标识符,所以
+   * 回测 Executor Session 的身份里要写引擎名字。界面不画 `builtin:simple` 这类标识符,所以
    * 从注册表取 label;旧 host 没有这条路由时留空(画 —)。
    */
   useEffect(() => {
-    if (run?.execution.kind !== 'backtest' || client?.listBacktestEngines === undefined) return undefined;
+    if (executorSession?.execution.kind !== 'backtest' || client?.listBacktestEngines === undefined) return undefined;
     let cancelled = false;
     void client.listBacktestEngines().then((next) => { if (!cancelled) setEngines(next); }).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [client, run?.execution.kind]);
+  }, [client, executorSession?.execution.kind]);
 
   useEffect(() => {
     if (pending === undefined) return undefined;
@@ -1237,7 +1237,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
    * 抽屉背后那行错误用户看不见。
    */
   async function submitManualOrder(order: PlaceOrderInput): Promise<void> {
-    /* v8 ignore next -- 抽屉只在 run 存在时渲染,而 run 存在时 client 必在。 */
+    /* v8 ignore next -- 抽屉只在 executorSession 存在时渲染,而 executorSession 存在时 client 必在。 */
     if (client === undefined) return;
     try {
       const placedAt = Date.now();
@@ -1282,7 +1282,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   function addTrigger(event: FormEvent): void {
     event.preventDefault();
     void perform(() => client!.addTrigger({
-      runId, instrumentId: triggerInstrument, kind: triggerKind, threshold: Number(triggerThreshold),
+      executorSessionId, instrumentId: triggerInstrument, kind: triggerKind, threshold: Number(triggerThreshold),
       ...(triggerKind === 'price.cross' ? { direction: triggerDirection } : {}), cooldownMs: 60_000,
     }), 'trading.trigger.added');
   }
@@ -1312,7 +1312,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
         if (!(qty > 0)) continue;
         const clientOrderId = `close_${placedAt.toString(36)}_${index}_${Math.random().toString(36).slice(2, 6)}`;
         const order: PlaceOrderInput = {
-          runId,
+          executorSessionId,
           instrumentId: position.instrumentId,
           // 多头卖出、空头买回;两边都带 reduceOnly。
           side: position.qty > 0 ? 'sell' : 'buy',
@@ -1377,25 +1377,25 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const backtestPnl = metricNumber(metrics, 'pnl');
   const backtestDrawdown = metricNumber(metrics, 'maxDrawdownPct');
   /*
-   * 路径 = `strategies/<strategy.slug>/runs/<run.slug>`。strategy 读不到(slug 为空)
+   * 路径 = `strategies/<strategy.slug>/sessions/<executorSession.slug>`。strategy 读不到(slug 为空)
    * 时整条不画:拿 strategyId 顶替会指向一个不存在的目录。
    */
-  const runPath = run === undefined || strategy === undefined || strategy.slug === '' ? undefined : `strategies/${strategy.slug}/runs/${run.slug}`;
+  const executorSessionPath = executorSession === undefined || strategy === undefined || strategy.slug === '' ? undefined : `strategies/${strategy.slug}/sessions/${executorSession.slug}`;
   const engineId = typeof report?.['engineId'] === 'string' ? report['engineId'] : undefined;
   /*
    * 回测的引擎来自 result.json 的 engineId（映射成注册表里的人类名字）；
-   * 实盘 Run 的「引擎」就是账户的执行器 —— 画 — 等于说「钱不知道走哪条链路」。
+   * 实盘 Executor Session 的「引擎」就是账户的执行器 —— 画 — 等于说「钱不知道走哪条链路」。
    */
   const engineLabel = isBacktest
     ? engines.find((item) => item.id === engineId)?.label
     : executorEngineLabel(t, account?.executorId);
-  const visibleRunFiles = files.kind === 'ready'
+  const visibleExecutorSessionFiles = files.kind === 'ready'
     ? files.files.filter((file) => file.name.toLowerCase().includes(fileQuery.trim().toLowerCase()))
     : [];
   const pendingExpired = pending !== undefined && pending.approval.expiresAt <= clock;
   /*
    * 决策 feed:待审批帖 + 手动帖 + 事件帖 + 订单意图帖,按时间倒序(输入 38)。
-   * 日志:交易记录、事件流与 Run 审计三本 journal 合成一条时间线,同样倒序
+   * 日志:交易记录、事件流与 Executor Session 审计三本 journal 合成一条时间线,同样倒序
    * (输入 39:Activity 就是交易记录,和决策一起构成两档)。
    */
   /*
@@ -1449,9 +1449,9 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
    * 权益配启动资金、盈亏配收益率、今日配手续费、敞口配持仓市值 —— 这样一眼看
    * 的是「这个数字从哪来」,不是七张互不相干的黄页。
    */
-  const startingEquity = run === undefined
+  const startingEquity = executorSession === undefined
     ? undefined
-    : run.execution.kind === 'backtest' ? run.execution.initialCash : summary?.startingEquity;
+    : executorSession.execution.kind === 'backtest' ? executorSession.execution.initialCash : summary?.startingEquity;
   const returnPct = metricNumber(metrics, 'returnPct');
   const fees = metricNumber(metrics, 'fees');
   /*
@@ -1461,7 +1461,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   const equityTone = (equity: number | undefined): 'up' | 'down' | 'flat' =>
     equity === undefined || startingEquity === undefined ? 'flat' : pnlTone(equity - startingEquity);
   const returnTone = pnlTone(returnPct ?? Number.NaN);
-  const kpis: readonly RunKpi[] = run === undefined ? [] : isBacktest ? [
+  const kpis: readonly ExecutorSessionKpi[] = executorSession === undefined ? [] : isBacktest ? [
     {
       key: 'equity',
       label: t('trading.backtest.finalEquity'),
@@ -1547,15 +1547,15 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   }
 
   /**
-   * 把这条 Run 交给当前 Agent:复制连接提示词,由 Agent 读 playbook 后接管并开始交易。
+   * 把这条 Executor Session 交给当前 Agent:复制连接提示词,由 Agent 读 playbook 后接管并开始交易。
    *
-   * 控制组里的「开始交易」不再直接调 `start`/`resume`:操作这条 Run 的永远是会话里的
+   * 控制组里的「开始交易」不再直接调 `start`/`resume`:操作这条 Executor Session 的永远是会话里的
    * Agent,界面只负责把提示词递过去(与「未连接」事实上的点击同一个动作)。
    */
   function copyConnectPrompt(): void {
-    /* v8 ignore next -- 按钮只在 run 存在时渲染。 */
-    if (run === undefined) return;
-    void copyText(t('trading.agent.prompt', { name: run.name, runId: run.id, strategyId: run.strategyId })).then((ok) => {
+    /* v8 ignore next -- 按钮只在 executorSession 存在时渲染。 */
+    if (executorSession === undefined) return;
+    void copyText(t('trading.agent.prompt', { name: executorSession.name, executorSessionId: executorSession.id, strategyId: executorSession.strategyId })).then((ok) => {
       if (ok) notify(t('trading.agent.promptCopied'), 'success');
       else setError(t('trading.agent.copyPromptFailed'));
     });
@@ -1564,15 +1564,15 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   /**
    * Agent 会话事实。
    *
-   * 判据是 **Run 自己的 `sessionId`**,不是策略的 `attachedSessionId`:它记录的是
-   * 「谁在操作这条 Run」,和 host 的 `not-operator` 判定同源。为空就是没连上。
+   * 判据是 **Executor Session 自己的 `sessionId`**,不是策略的 `attachedSessionId`:它记录的是
+   * 「谁在操作这条 Executor Session」,和 host 的 `not-operator` 判定同源。为空就是没连上。
    */
-  const agent: RunAgentLink | undefined = run === undefined ? undefined : run.sessionId === '' ? {
+  const agent: ExecutorSessionAgentLink | undefined = executorSession === undefined ? undefined : executorSession.sessionId === '' ? {
     state: 'none',
     label: t('trading.agent.disconnected'),
     hint: t('trading.agent.disconnectedHint'),
     onActivate: copyConnectPrompt,
-  } : run.sessionId === getSessionId() ? {
+  } : executorSession.sessionId === getSessionId() ? {
     state: 'current',
     label: t('trading.agent.connectedCurrent'),
     hint: t('trading.agent.connectedCurrentHint'),
@@ -1586,7 +1586,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
         notify(t('trading.agent.cannotSwitch'));
         return;
       }
-      open(run.sessionId);
+      open(executorSession.sessionId);
     },
   };
 
@@ -1596,7 +1596,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
    * 文件交给文档预览认领;目录显式给 `files`,否则会被预览当成一个读不出来的
    * 文件。没有会话就没有地址可拼 —— 说「这个宿主打不开」,而不是静默。
    */
-  function openRunResource(relative: string, directory: boolean): void {
+  function openExecutorSessionResource(relative: string, directory: boolean): void {
     const sessionId = getSessionId();
     if (sessionId === undefined) {
       setError(t('trading.files.openUnavailable'));
@@ -1618,19 +1618,19 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
       : t('trading.files.openFailed', { message: result.message ?? '' }));
   }
 
-  function openRunFile(name: string): void {
-    if (runPath === undefined) return;
-    openRunResource(`${runPath}/${name}`, false);
+  function openExecutorSessionFile(name: string): void {
+    if (executorSessionPath === undefined) return;
+    openExecutorSessionResource(`${executorSessionPath}/${name}`, false);
   }
 
-  function openRunFolder(): void {
-    if (runPath === undefined) return;
-    openRunResource(runPath, true);
+  function openExecutorSessionFolder(): void {
+    if (executorSessionPath === undefined) return;
+    openExecutorSessionResource(executorSessionPath, true);
   }
 
-  function copyRunPath(): void {
-    if (runPath === undefined) return;
-    void copyText(runPath).then((ok) => {
+  function copyExecutorSessionPath(): void {
+    if (executorSessionPath === undefined) return;
+    void copyText(executorSessionPath).then((ok) => {
       if (ok) notify(t('trading.files.pathCopied'), 'success');
       else setError(t('trading.files.copyFailed'));
     });
@@ -1642,8 +1642,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   }
 
   const executorOf = (item: TradingAccount): string => (
-    run?.execution.kind === 'paper'
-      ? run.execution.accounts.find((spec) => spec.accountId === item.id)?.executorId
+    executorSession?.execution.kind === 'paper'
+      ? executorSession.execution.accounts.find((spec) => spec.accountId === item.id)?.executorId
       : undefined
   ) ?? item.executorId;
   const overviewFacts = runAccounts
@@ -1653,19 +1653,19 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
     ? sumSummaries(overviewFacts)
     : undefined;
   const currentAccountLabel = accountViewId === 'all' && runAccounts.length > 1
-    ? t('trading.run.accountOverview')
+    ? t('trading.session.accountOverview')
     : account === undefined ? t('trading.mode.paper') : accountVenue(t, executorOf(account)).label;
   const accountOption = (id: string, label: string, icon: ReactNode, summary: AccountSummary | undefined): ReactNode => {
     const pct = dayPctOf(summary);
     const tone = summary === undefined ? 'flat' : pnlTone(summary.dayPnl);
     return (
-      <span className="dsh-invest-run-account-option" data-current={id === accountViewId ? 'true' : undefined}>
-        <span className="dsh-invest-run-account-option-icon" aria-hidden="true">{icon}</span>
-        <span className="dsh-invest-run-account-option-copy">
+      <span className="dsh-invest-session-account-option" data-current={id === accountViewId ? 'true' : undefined}>
+        <span className="dsh-invest-session-account-option-icon" aria-hidden="true">{icon}</span>
+        <span className="dsh-invest-session-account-option-copy">
           <strong>{label}</strong>
-          <small>{t('trading.run.asset')} {summary === undefined ? MISSING : formatMoney(summary.equity)}</small>
+          <small>{t('trading.session.asset')} {summary === undefined ? MISSING : formatMoney(summary.equity)}</small>
         </span>
-        <span className="dsh-invest-run-account-option-pnl" data-tone={tone}>
+        <span className="dsh-invest-session-account-option-pnl" data-tone={tone}>
           <strong>{summary === undefined ? MISSING : formatSignedMoney(summary.dayPnl)}</strong>
           <small>{pct === undefined ? MISSING : formatPct(pct)}</small>
         </span>
@@ -1674,7 +1674,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
   };
 
   return (
-    <div className="dsh-invest-run-page">
+    <div className="dsh-invest-session-page">
       {toast === null ? null : (
         <Toast
           key={toast.seq}
@@ -1688,67 +1688,67 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
         <div className="dsh-invest-trade-unknown" role="alert">
           <span>{t('trading.unknownOrder', { id: unknownOrderId ?? '—' })}</span>
           <span className="dsh-invest-trade-unknown-actions">
-            <button type="button" onClick={() => { void perform(async () => { const result = await client!.reconcileRun(runId); if (!result.ok) throw new Error(result.message ?? t('trading.reconcile.failed')); }, 'trading.reconcile.done'); }}>{t('trading.reconcile')}</button>
+            <button type="button" onClick={() => { void perform(async () => { const result = await client!.reconcileExecutorSession(executorSessionId); if (!result.ok) throw new Error(result.message ?? t('trading.reconcile.failed')); }, 'trading.reconcile.done'); }}>{t('trading.reconcile')}</button>
             {unknownOrderId === undefined ? null : (
               <button type="button" className="is-danger" onClick={() => {
                 if (!confirmingUnknown) { setConfirmingUnknown(true); return; }
-                void perform(() => client!.resolveUnknown(runId, unknownOrderId), 'trading.unknown.resolved').then(() => { setConfirmingUnknown(false); });
+                void perform(() => client!.resolveUnknown(executorSessionId, unknownOrderId), 'trading.unknown.resolved').then(() => { setConfirmingUnknown(false); });
               }}>{t(confirmingUnknown ? 'trading.unknown.confirm' : 'trading.unknown.resolve')}</button>
             )}
           </span>
         </div>
       )}
-      {run === undefined ? (error === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null) : (
+      {executorSession === undefined ? (error === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null) : (
         <>
           {/*
             * 左右两栏:右栏(决策记录)从内容区顶部开始,左侧前两行(身份卡/KPI)
             * 不能横跨过去 —— 输入 47 的「第一行第二行要把右边空间空出来」。
             */}
-          <div className="dsh-invest-run-columns">
-            <div className="dsh-invest-run-main">
+          <div className="dsh-invest-session-columns">
+            <div className="dsh-invest-session-main">
               <div ref={contextRef}>
-                <RunContext
+                <ExecutorSessionContext
                   t={t}
-                  run={run}
+                  executorSession={executorSession}
                   account={currentAccountLabel}
-                  startedAt={run.startedAt}
+                  startedAt={executorSession.startedAt}
                   {...(engineLabel === undefined ? {} : { engine: engineLabel })}
                   {...(agent === undefined ? {} : { agent })}
                 >
                   {/*
-                    * 回测是只读 Run:连禁用的控制组都不画 —— 灰按钮只会让人猜「是不是坏了」。
+                    * 回测是只读 Executor Session:连禁用的控制组都不画 —— 灰按钮只会让人猜「是不是坏了」。
                     * 实盘只剩停止/开始交易;对账不再是一个常驻按钮,只在出现 unknown 订单时
                     * 由页面顶部那条告警给出入口。
                     *
                     * 非运行中的「开始交易」不调 start/resume:它复制一段连接提示词,由当前
-                    * Agent 接管这条 Run。所以它永远可点(已停止也是),不再有禁用态。
+                    * Agent 接管这条 Executor Session。所以它永远可点(已停止也是),不再有禁用态。
                     */}
-                  {isBacktest ? undefined : (run.status === 'running' ? (
-                    <button type="button" data-testid="run-stop" data-action="stop" className="dsh-invest-run-stop" disabled={busy} onClick={() => { void perform(() => client!.stopRun(run.id), 'trading.run.stop'); }}>
-                      <Square size={11} fill="currentColor" aria-hidden="true" />{t('trading.run.stop')}
+                  {isBacktest ? undefined : (executorSession.status === 'running' ? (
+                    <button type="button" data-testid="session-stop" data-action="stop" className="dsh-invest-session-stop" disabled={busy} onClick={() => { void perform(() => client!.stopExecutorSession(executorSession.id), 'trading.session.stop'); }}>
+                      <Square size={11} fill="currentColor" aria-hidden="true" />{t('trading.session.stop')}
                     </button>
                   ) : (
                     <button
                       type="button"
-                      data-testid="run-start"
+                      data-testid="session-start"
                       data-action="copy-prompt"
-                      className="dsh-invest-run-start"
-                      title={t('trading.run.startTradingHint')}
+                      className="dsh-invest-session-start"
+                      title={t('trading.session.startTradingHint')}
                       onClick={copyConnectPrompt}
                     >
-                      <Play size={11} fill="currentColor" aria-hidden="true" />{t('trading.run.startTrading')}
+                      <Play size={11} fill="currentColor" aria-hidden="true" />{t('trading.session.startTrading')}
                     </button>
                   ))}
-                </RunContext>
+                </ExecutorSessionContext>
               </div>
               {runAccounts.length > 1 ? (
-                <div className="dsh-invest-run-account-bar">
+                <div className="dsh-invest-session-account-bar">
                   <Menu
                     open={accountMenuOpen}
                     selectedId={accountViewId}
                     portal
                     getAnchorRect={accountAnchorRect}
-                    listClassName="dsh-invest-run-account-menu"
+                    listClassName="dsh-invest-session-account-menu"
                     onClose={() => { setAccountMenuOpen(false); }}
                     onSelect={(id) => { setAccountViewId(id); setAccountMenuOpen(false); }}
                     items={[]}
@@ -1756,26 +1756,26 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                       <button
                         ref={accountTrigger}
                         type="button"
-                        className="dsh-invest-run-account-trigger"
-                        data-testid="run-account-view"
+                        className="dsh-invest-session-account-trigger"
+                        data-testid="session-account-view"
                         aria-haspopup="menu"
                         aria-expanded={accountMenuOpen}
-                        aria-label={t('trading.run.account')}
+                        aria-label={t('trading.session.account')}
                         onClick={() => { setAccountMenuOpen((current) => !current); }}
                       >
                         <Wallet size={13} aria-hidden="true" />
-                        <span className="dsh-invest-run-account-trigger-label">{currentAccountLabel}</span>
+                        <span className="dsh-invest-session-account-trigger-label">{currentAccountLabel}</span>
                         <ChevronDown size={11} aria-hidden="true" />
                       </button>
                     )}
                   >
-                    <MenuItemButton data-testid="run-account-option-all" key="all" onSelect={() => { setAccountViewId('all'); setAccountMenuOpen(false); }}>
-                      {accountOption('all', t('trading.run.accountOverview'), <Wallet size={13} aria-hidden="true" />, overviewSummary)}
+                    <MenuItemButton data-testid="session-account-option-all" key="all" onSelect={() => { setAccountViewId('all'); setAccountMenuOpen(false); }}>
+                      {accountOption('all', t('trading.session.accountOverview'), <Wallet size={13} aria-hidden="true" />, overviewSummary)}
                     </MenuItemButton>
                     {runAccounts.map((item) => {
                       const meta = accountVenue(t, executorOf(item));
                       return (
-                        <MenuItemButton data-testid={`run-account-option-${item.id}`} key={item.id} onSelect={() => { setAccountViewId(item.id); setAccountMenuOpen(false); }}>
+                        <MenuItemButton data-testid={`session-account-option-${item.id}`} key={item.id} onSelect={() => { setAccountViewId(item.id); setAccountMenuOpen(false); }}>
                           {accountOption(item.id, meta.label, <Landmark size={13} aria-hidden="true" />, accountFacts[item.id])}
                         </MenuItemButton>
                       );
@@ -1784,28 +1784,28 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 </div>
               ) : null}
               {/* 回测已完成:没有控制组,用一句话说明这里为什么不能操作。 */}
-              {isBacktest ? <p className="dsh-invest-trade-muted">{t('trading.run.backtest.finished')}</p> : null}
+              {isBacktest ? <p className="dsh-invest-trade-muted">{t('trading.session.backtest.finished')}</p> : null}
 
-              <section className="dsh-invest-run-kpis" aria-label={t(isBacktest ? 'trading.run.backtest.result' : 'trading.run.accountSummary')}>
+              <section className="dsh-invest-session-kpis" aria-label={t(isBacktest ? 'trading.session.backtest.result' : 'trading.session.accountSummary')}>
                 {kpis.map((kpi) => (
-                  <div key={kpi.key} className="dsh-invest-run-kpi" data-kpi={kpi.key} data-tone={kpi.tone ?? 'flat'}>
-                    <div className="dsh-invest-run-kpi-head">
-                      <span className="dsh-invest-run-kpi-icon" aria-hidden="true">{kpi.icon}</span>
-                      <span className="dsh-invest-run-kpi-label">{kpi.label}</span>
-                      <span className="dsh-invest-run-kpi-dot" data-tone={kpi.tone ?? 'flat'} aria-hidden="true" />
+                  <div key={kpi.key} className="dsh-invest-session-kpi" data-kpi={kpi.key} data-tone={kpi.tone ?? 'flat'}>
+                    <div className="dsh-invest-session-kpi-head">
+                      <span className="dsh-invest-session-kpi-icon" aria-hidden="true">{kpi.icon}</span>
+                      <span className="dsh-invest-session-kpi-label">{kpi.label}</span>
+                      <span className="dsh-invest-session-kpi-dot" data-tone={kpi.tone ?? 'flat'} aria-hidden="true" />
                     </div>
-                    <strong className="dsh-invest-run-kpi-value" data-tone={kpi.tone}>{kpi.value}</strong>
-                    <span className="dsh-invest-run-kpi-sub" data-tone={kpi.subTone ?? 'flat'}>{kpi.sub}</span>
+                    <strong className="dsh-invest-session-kpi-value" data-tone={kpi.tone}>{kpi.value}</strong>
+                    <span className="dsh-invest-session-kpi-sub" data-tone={kpi.subTone ?? 'flat'}>{kpi.sub}</span>
                   </div>
                 ))}
               </section>
 
               {/*
                 * 账户市值曲线:live/testnet/paper 才有账户。回测的账本是引擎模拟的,
-                * 不是账户权益,所以整张卡在回测 Run 上不出现。
+                * 不是账户权益,所以整张卡在回测 Executor Session 上不出现。
                 */}
               {isBacktest ? null : (
-                <RunEquityChart
+                <ExecutorSessionEquityChart
                   t={t}
                   points={equityPoints}
                   loading={equityLoading}
@@ -1820,21 +1820,21 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
 
               {/*
                 * 持仓属于**账户**现状,不属于回测。回测页画一张「Positions 0」的卡
-                * 会让人以为回测动过那个账户 —— 整张卡在回测 Run 上不出现。
+                * 会让人以为回测动过那个账户 —— 整张卡在回测 Executor Session 上不出现。
                 */}
               {isBacktest ? null : (
-              <section className="dsh-invest-run-card">
-                <div className="dsh-invest-card-head dsh-invest-run-card-head">
+              <section className="dsh-invest-session-card">
+                <div className="dsh-invest-card-head dsh-invest-session-card-head">
                   <h3>{t('trading.positions')}</h3>
                   {/* 读失败时计数也是「不知道」,不能画成 0 条持仓。 */}
-                  <span className="dsh-invest-run-card-count" data-testid="positions-count">{factsError === undefined ? positions.length : MISSING}</span>
+                  <span className="dsh-invest-session-card-count" data-testid="positions-count">{factsError === undefined ? positions.length : MISSING}</span>
                   {isRunning && positions.length > 0 ? (
-                    <div className="dsh-invest-run-card-actions">
+                    <div className="dsh-invest-session-card-actions">
                       {/*
                         * 平仓是不可逆动作:第一次点只变成确认态,第二次才提交。
                         *
                         * 只在运行中画:暂停/停止时下单会被订单门拒绝,而这里不再画一个
-                        * 禁用按钮 —— Run 不在活动状态时这一整组动作都不出现。
+                        * 禁用按钮 —— Executor Session 不在活动状态时这一整组动作都不出现。
                         */}
                       <button
                         type="button"
@@ -1861,14 +1861,14 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                   * 或把数字裁掉(设计稿的 table-wrap 是同一个处理)。
                   */}
                 {factsError === undefined ? null : (
-                  <div className="dsh-invest-run-files-error" data-testid="run-facts-error">
+                  <div className="dsh-invest-session-files-error" data-testid="session-facts-error">
                     <p className="dsh-invest-trade-muted" role="alert">{t('trading.account.factsError', { message: factsError })}</p>
-                    <button type="button" data-testid="run-facts-retry" onClick={() => { setFactsAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
+                    <button type="button" data-testid="session-facts-retry" onClick={() => { setFactsAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
                   </div>
                 )}
                 {factsError === undefined ? (
-                  <div className="dsh-invest-run-table-wrap">
-                    <table className="dsh-invest-run-table dsh-invest-position-table">
+                  <div className="dsh-invest-session-table-wrap">
+                    <table className="dsh-invest-session-table dsh-invest-position-table">
                       <thead>
                         <tr>
                           <th data-col="symbol">{t('trading.instrument')}</th>
@@ -1907,19 +1907,19 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
               </section>
               )}
 
-              <section className="dsh-invest-run-card">
+              <section className="dsh-invest-session-card">
                 <div className="dsh-invest-card-head">
-                  <div className="dsh-invest-run-tabs" role="tablist" aria-label={t('trading.run.details')}>
-                    <button type="button" role="tab" id={runTabId('orders')} aria-controls={tab === 'orders' ? runPanelId('orders') : undefined} data-testid="run-tab-orders" aria-selected={tab === 'orders'} tabIndex={tab === 'orders' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('orders'); }}>{t('trading.openOrders')}<span className="dsh-invest-run-tab-count">{openOrders.length}</span></button>
-                    <button type="button" role="tab" id={runTabId('triggers')} aria-controls={tab === 'triggers' ? runPanelId('triggers') : undefined} data-testid="run-tab-triggers" aria-selected={tab === 'triggers'} tabIndex={tab === 'triggers' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('triggers'); }}>{t('trading.triggers')}<span className="dsh-invest-run-tab-count">{triggers.length}</span></button>
-                    <button type="button" role="tab" id={runTabId('history')} aria-controls={tab === 'history' ? runPanelId('history') : undefined} data-testid="run-tab-history" aria-selected={tab === 'history'} tabIndex={tab === 'history' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('history'); }}>{t('trading.run.history')}<span className="dsh-invest-run-tab-count">{orderTotal}</span></button>
-                    <button type="button" role="tab" id={runTabId('trades')} aria-controls={tab === 'trades' ? runPanelId('trades') : undefined} data-testid="run-tab-trades" aria-selected={tab === 'trades'} tabIndex={tab === 'trades' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('trades'); }}>{t('trading.run.trades')}<span className="dsh-invest-run-tab-count">{tradeTotal}</span></button>
+                  <div className="dsh-invest-session-tabs" role="tablist" aria-label={t('trading.session.details')}>
+                    <button type="button" role="tab" id={runTabId('orders')} aria-controls={tab === 'orders' ? runPanelId('orders') : undefined} data-testid="session-tab-orders" aria-selected={tab === 'orders'} tabIndex={tab === 'orders' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('orders'); }}>{t('trading.openOrders')}<span className="dsh-invest-session-tab-count">{openOrders.length}</span></button>
+                    <button type="button" role="tab" id={runTabId('triggers')} aria-controls={tab === 'triggers' ? runPanelId('triggers') : undefined} data-testid="session-tab-triggers" aria-selected={tab === 'triggers'} tabIndex={tab === 'triggers' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('triggers'); }}>{t('trading.triggers')}<span className="dsh-invest-session-tab-count">{triggers.length}</span></button>
+                    <button type="button" role="tab" id={runTabId('history')} aria-controls={tab === 'history' ? runPanelId('history') : undefined} data-testid="session-tab-history" aria-selected={tab === 'history'} tabIndex={tab === 'history' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('history'); }}>{t('trading.session.history')}<span className="dsh-invest-session-tab-count">{orderTotal}</span></button>
+                    <button type="button" role="tab" id={runTabId('trades')} aria-controls={tab === 'trades' ? runPanelId('trades') : undefined} data-testid="session-tab-trades" aria-selected={tab === 'trades'} tabIndex={tab === 'trades' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('trades'); }}>{t('trading.session.trades')}<span className="dsh-invest-session-tab-count">{tradeTotal}</span></button>
                   </div>
                 </div>
 
                 {tab === 'orders' ? (
-                  <div className="dsh-invest-run-panel" role="tabpanel" id={runPanelId('orders')} aria-labelledby={runTabId('orders')} tabIndex={0} data-testid="run-panel-orders">
-                    <ul className="dsh-invest-run-list">
+                  <div className="dsh-invest-session-panel" role="tabpanel" id={runPanelId('orders')} aria-labelledby={runTabId('orders')} tabIndex={0} data-testid="session-panel-orders">
+                    <ul className="dsh-invest-session-list">
                       {openOrders.map((order, index) => {
                         const id = String(order['clientOrderId'] ?? order['id'] ?? 'order');
                         const filledQty = typeof order['filledQty'] === 'number' ? order['filledQty'] : undefined;
@@ -1931,7 +1931,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                             <span>{sideLabel(t, textOf(order['side'])) ?? ''} {String(order['qty'] ?? '')}</span>
                             {partial ? <span>{t('trading.openOrders.partial')}</span> : null}
                             {filledQty === undefined || qty === undefined ? null : <span>{t('trading.openOrders.filled', { filled: filledQty, qty })}</span>}
-                            <button type="button" disabled={busy} onClick={() => { void perform(async () => { if (client !== undefined) await client.cancelOrder(runId, id); }, 'trading.openOrders.cancelled'); }}>{t('trading.openOrders.cancel')}</button>
+                            <button type="button" disabled={busy} onClick={() => { void perform(async () => { if (client !== undefined) await client.cancelOrder(executorSessionId, id); }, 'trading.openOrders.cancelled'); }}>{t('trading.openOrders.cancel')}</button>
                           </li>
                         );
                       })}
@@ -1941,18 +1941,18 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 ) : null}
 
                 {tab === 'triggers' ? (
-                  <div className="dsh-invest-run-panel" role="tabpanel" id={runPanelId('triggers')} aria-labelledby={runTabId('triggers')} tabIndex={0} data-testid="run-panel-triggers">
-                    <form className="dsh-invest-run-trigger-form" onSubmit={addTrigger}>
+                  <div className="dsh-invest-session-panel" role="tabpanel" id={runPanelId('triggers')} aria-labelledby={runTabId('triggers')} tabIndex={0} data-testid="session-panel-triggers">
+                    <form className="dsh-invest-session-trigger-form" onSubmit={addTrigger}>
                       <input aria-label={t('trading.order.instrument')} value={triggerInstrument} onChange={(event) => { setTriggerInstrument(event.target.value); }} />
                       <select aria-label={t('trading.trigger.kind')} value={triggerKind} onChange={(event) => { setTriggerKind(event.target.value as 'price.cross' | 'pct.change'); }}><option value="price.cross">{t('trading.trigger.kind.priceCross')}</option><option value="pct.change">{t('trading.trigger.kind.pctChange')}</option></select>
                       <input aria-label={t('trading.trigger.threshold')} value={triggerThreshold} inputMode="decimal" onChange={(event) => { setTriggerThreshold(event.target.value); }} />
                       {triggerKind === 'price.cross' ? <select aria-label={t('trading.trigger.direction')} value={triggerDirection} onChange={(event) => { setTriggerDirection(event.target.value as 'above' | 'below'); }}><option value="above">{t('trading.trigger.direction.above')}</option><option value="below">{t('trading.trigger.direction.below')}</option></select> : null}
                       <button type="submit" disabled={busy || triggerInstrument.trim() === '' || Number(triggerThreshold) <= 0}>{t('trading.trigger.add')}</button>
                     </form>
-                    <ul className="dsh-invest-run-list">
+                    <ul className="dsh-invest-session-list">
                       {triggers.map((trigger) => {
                         const state = triggerStates.find((item) => item.id === trigger.id);
-                        return <li key={trigger.id}><span>{trigger.instrumentId} · {triggerKindLabel(t, trigger.kind)} {String(trigger.threshold)}</span><span className="dsh-invest-run-trigger-actions">{state === undefined ? null : <span className="dsh-invest-trade-muted">{t('trading.trigger.fired', { count: state.fireCount })}</span>}<button type="button" disabled={busy} onClick={() => { void perform(() => client!.removeTrigger(trigger.id), 'trading.trigger.removed'); }}>{t('trading.trigger.remove')}</button></span></li>;
+                        return <li key={trigger.id}><span>{trigger.instrumentId} · {triggerKindLabel(t, trigger.kind)} {String(trigger.threshold)}</span><span className="dsh-invest-session-trigger-actions">{state === undefined ? null : <span className="dsh-invest-trade-muted">{t('trading.trigger.fired', { count: state.fireCount })}</span>}<button type="button" disabled={busy} onClick={() => { void perform(() => client!.removeTrigger(trigger.id), 'trading.trigger.removed'); }}>{t('trading.trigger.remove')}</button></span></li>;
                       })}
                       {triggers.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.trigger.empty')}</li> : null}
                     </ul>
@@ -1961,54 +1961,54 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
 
                 {/* 历史与成交都来自同一份 transactions journal,不另造 host 路由。 */}
                 {tab === 'history' ? (
-                  <div className="dsh-invest-run-panel" role="tabpanel" id={runPanelId('history')} aria-labelledby={runTabId('history')} tabIndex={0} data-testid="run-panel-history">
-                    {orderTotal > orderRecords.length ? <p className="dsh-invest-trade-muted">{t('trading.run.recent', { shown: orderRecords.length, total: orderTotal })}</p> : null}
-                    <ul className="dsh-invest-run-list">
-                      {orderRecords.map((record, index) => <li key={index}><time className="dsh-invest-run-list-time">{timeOf(feedAtOf(record))}</time><span className="dsh-invest-run-list-main">{feedDetailOf(record, t)}</span></li>)}
-                      {orderRecords.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.run.historyEmpty')}</li> : null}
+                  <div className="dsh-invest-session-panel" role="tabpanel" id={runPanelId('history')} aria-labelledby={runTabId('history')} tabIndex={0} data-testid="session-panel-history">
+                    {orderTotal > orderRecords.length ? <p className="dsh-invest-trade-muted">{t('trading.session.recent', { shown: orderRecords.length, total: orderTotal })}</p> : null}
+                    <ul className="dsh-invest-session-list">
+                      {orderRecords.map((record, index) => <li key={index}><time className="dsh-invest-session-list-time">{timeOf(feedAtOf(record))}</time><span className="dsh-invest-session-list-main">{feedDetailOf(record, t)}</span></li>)}
+                      {orderRecords.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.session.historyEmpty')}</li> : null}
                     </ul>
                   </div>
                 ) : null}
 
                 {tab === 'trades' ? (
-                  <div className="dsh-invest-run-panel" role="tabpanel" id={runPanelId('trades')} aria-labelledby={runTabId('trades')} tabIndex={0} data-testid="run-panel-trades">
-                    {tradeTotal > tradeRecords.length ? <p className="dsh-invest-trade-muted">{t('trading.run.recent', { shown: tradeRecords.length, total: tradeTotal })}</p> : null}
-                    <ul className="dsh-invest-run-list">
+                  <div className="dsh-invest-session-panel" role="tabpanel" id={runPanelId('trades')} aria-labelledby={runTabId('trades')} tabIndex={0} data-testid="session-panel-trades">
+                    {tradeTotal > tradeRecords.length ? <p className="dsh-invest-trade-muted">{t('trading.session.recent', { shown: tradeRecords.length, total: tradeTotal })}</p> : null}
+                    <ul className="dsh-invest-session-list">
                       {tradeRecords.map((record, index) => {
                         const fee = objectOf(record['fill'])?.['feeNotional'];
-                        return <li key={index}><time className="dsh-invest-run-list-time">{timeOf(feedAtOf(record))}</time><span className="dsh-invest-run-list-main">{feedDetailOf(record, t)}</span><span className="dsh-invest-trade-muted">{formatMoney(typeof fee === 'number' ? fee : undefined)}</span></li>;
+                        return <li key={index}><time className="dsh-invest-session-list-time">{timeOf(feedAtOf(record))}</time><span className="dsh-invest-session-list-main">{feedDetailOf(record, t)}</span><span className="dsh-invest-trade-muted">{formatMoney(typeof fee === 'number' ? fee : undefined)}</span></li>;
                       })}
-                      {tradeRecords.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.run.tradesEmpty')}</li> : null}
+                      {tradeRecords.length === 0 ? <li className="dsh-invest-trade-muted">{t('trading.session.tradesEmpty')}</li> : null}
                     </ul>
                   </div>
                 ) : null}
               </section>
 
-              <section className="dsh-invest-run-card" data-testid="run-files">
-                <div className="dsh-invest-card-head dsh-invest-run-card-head">
+              <section className="dsh-invest-session-card" data-testid="session-files">
+                <div className="dsh-invest-card-head dsh-invest-session-card-head">
                   <h3>{t('trading.files.title')}</h3>
-                  {runPath === undefined ? null : (
+                  {executorSessionPath === undefined ? null : (
                     <>
-                      <span className="dsh-invest-run-path">{runPath}</span>
+                      <span className="dsh-invest-session-path">{executorSessionPath}</span>
                       {/* 路径不是可复制的文本块:两个小按钮把「复制」与「打开」做成明确动作。 */}
-                      <span className="dsh-invest-run-path-actions">
+                      <span className="dsh-invest-session-path-actions">
                         <button
                           type="button"
-                          className="dsh-invest-run-icon-button"
-                          data-testid="run-files-copy"
+                          className="dsh-invest-session-icon-button"
+                          data-testid="session-files-copy"
                           title={t('trading.files.copyPath')}
                           aria-label={t('trading.files.copyPath')}
-                          onClick={copyRunPath}
+                          onClick={copyExecutorSessionPath}
                         >
                           <Copy size={12} aria-hidden="true" />
                         </button>
                         <button
                           type="button"
-                          className="dsh-invest-run-icon-button"
-                          data-testid="run-files-open"
+                          className="dsh-invest-session-icon-button"
+                          data-testid="session-files-open"
                           title={t('trading.files.openFolder')}
                           aria-label={t('trading.files.openFolder')}
-                          onClick={openRunFolder}
+                          onClick={openExecutorSessionFolder}
                         >
                           <FolderOpen size={12} aria-hidden="true" />
                         </button>
@@ -2018,8 +2018,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                   {/* GitHub 式的「Go to file」:只过滤这张清单,不重新请求。 */}
                   {files.kind === 'ready' ? (
                     <input
-                      className="dsh-invest-run-files-jump"
-                      data-testid="run-files-jump"
+                      className="dsh-invest-session-files-jump"
+                      data-testid="session-files-jump"
                       aria-label={t('trading.files.goToFile')}
                       placeholder={t('trading.files.goToFile')}
                       value={fileQuery}
@@ -2028,10 +2028,10 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                   ) : null}
                 </div>
                 {files.kind === 'ready' ? (
-                  files.files.length === 0 ? <p className="dsh-invest-trade-muted">{t('trading.run.filesEmpty')}</p>
-                    : visibleRunFiles.length === 0 ? <p className="dsh-invest-trade-muted" data-testid="run-files-no-match">{t('trading.files.noMatch')}</p> : (
-                    <div className="dsh-invest-run-table-wrap">
-                      <table className="dsh-invest-run-table">
+                  files.files.length === 0 ? <p className="dsh-invest-trade-muted">{t('trading.session.filesEmpty')}</p>
+                    : visibleExecutorSessionFiles.length === 0 ? <p className="dsh-invest-trade-muted" data-testid="session-files-no-match">{t('trading.files.noMatch')}</p> : (
+                    <div className="dsh-invest-session-table-wrap">
+                      <table className="dsh-invest-session-table">
                         <thead>
                           <tr>
                             <th data-col="name">{t('trading.files.name')}</th>
@@ -2040,16 +2040,16 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                           </tr>
                         </thead>
                         <tbody>
-                          {visibleRunFiles.map((file) => (
+                          {visibleExecutorSessionFiles.map((file) => (
                             <tr key={file.name}>
                               <td data-col="name">
                                 <button
                                   type="button"
-                                  className="dsh-invest-run-file-link"
-                                  data-testid={`run-file-${file.name}`}
+                                  className="dsh-invest-session-file-link"
+                                  data-testid={`session-file-${file.name}`}
                                   title={t('trading.files.openFile')}
                                   aria-label={`${t('trading.files.openFile')}: ${file.name}`}
-                                  onClick={() => { openRunFile(file.name); }}
+                                  onClick={() => { openExecutorSessionFile(file.name); }}
                                 >
                                   {file.name}
                                 </button>
@@ -2063,45 +2063,45 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                     </div>
                   )
                 ) : files.kind === 'loading' ? <p className="dsh-invest-trade-muted" role="status">{t('trading.files.loading')}</p>
-                  : files.kind === 'unsupported' ? <p className="dsh-invest-trade-muted">{t('trading.run.filesUnavailable')}</p>
+                  : files.kind === 'unsupported' ? <p className="dsh-invest-trade-muted">{t('trading.session.filesUnavailable')}</p>
                     : (
-                      <div className="dsh-invest-run-files-error">
-                        <p className="dsh-invest-trade-muted" role="alert">{t('trading.run.filesError', { message: files.message })}</p>
-                        <button type="button" data-testid="run-files-retry" onClick={() => { setFilesAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
+                      <div className="dsh-invest-session-files-error">
+                        <p className="dsh-invest-trade-muted" role="alert">{t('trading.session.filesError', { message: files.message })}</p>
+                        <button type="button" data-testid="session-files-retry" onClick={() => { setFilesAttempt((value) => value + 1); }}>{t('trading.files.retry')}</button>
                       </div>
                     )}
               </section>
             </div>
 
-            <aside className="dsh-invest-run-side">
+            <aside className="dsh-invest-session-side">
               {/*
                 * 待审批卡在 feed **之上**:它是「要人现在做」的东西,混进 feed 会被
                 * 后面的帖子冲走(输入 38)。过期后按钮禁用并说明,不静默消失。
                 */}
               {pending === undefined ? null : (
-                <section className="dsh-invest-run-card dsh-invest-trade-pending">
+                <section className="dsh-invest-session-card dsh-invest-trade-pending">
                   <h3>{t('trading.order.pending')}</h3>
                   <p>{pending.approval.summary}</p>
                   <p className="dsh-invest-trade-muted">{pendingExpired ? t('trading.order.expired') : t('trading.order.expires', { seconds: Math.max(0, Math.ceil((pending.approval.expiresAt - clock) / 1000)) })}</p>
-                  <div className="dsh-invest-run-order-row">
+                  <div className="dsh-invest-session-order-row">
                     <button type="button" disabled={pendingExpired || busy} onClick={() => { decide('allowed-once'); }}>{t('trading.order.approve')}</button>
                     <button type="button" disabled={pendingExpired || busy} onClick={() => { decide('rejected'); }}>{t('trading.order.reject')}</button>
                   </div>
                 </section>
               )}
 
-              <section className="dsh-invest-run-card">
-                <div className="dsh-invest-card-head dsh-invest-run-feed-head">
-                  <div className="dsh-invest-run-tabs" role="tablist" aria-label={t('trading.run.records')}>
-                    <button type="button" role="tab" id={feedTabId('decisions')} aria-controls={feedTab === 'decisions' ? feedPanelId('decisions') : undefined} data-testid="feed-tab-decisions" aria-selected={feedTab === 'decisions'} tabIndex={feedTab === 'decisions' ? 0 : -1} onKeyDown={(event) => { moveTab(event, FEED_TABS, feedTab, setFeedTab); }} onClick={() => { setFeedTab('decisions'); }}>{t('trading.run.decision')}<span className="dsh-invest-run-tab-count">{decisionPosts.length}</span></button>
-                    <button type="button" role="tab" id={feedTabId('logs')} aria-controls={feedTab === 'logs' ? feedPanelId('logs') : undefined} data-testid="feed-tab-log" aria-selected={feedTab === 'logs'} tabIndex={feedTab === 'logs' ? 0 : -1} onKeyDown={(event) => { moveTab(event, FEED_TABS, feedTab, setFeedTab); }} onClick={() => { setFeedTab('logs'); }}>{t('trading.run.log')}<span className="dsh-invest-run-tab-count">{logItems.length}</span></button>
+              <section className="dsh-invest-session-card">
+                <div className="dsh-invest-card-head dsh-invest-session-feed-head">
+                  <div className="dsh-invest-session-tabs" role="tablist" aria-label={t('trading.session.records')}>
+                    <button type="button" role="tab" id={feedTabId('decisions')} aria-controls={feedTab === 'decisions' ? feedPanelId('decisions') : undefined} data-testid="feed-tab-decisions" aria-selected={feedTab === 'decisions'} tabIndex={feedTab === 'decisions' ? 0 : -1} onKeyDown={(event) => { moveTab(event, FEED_TABS, feedTab, setFeedTab); }} onClick={() => { setFeedTab('decisions'); }}>{t('trading.session.decision')}<span className="dsh-invest-session-tab-count">{decisionPosts.length}</span></button>
+                    <button type="button" role="tab" id={feedTabId('logs')} aria-controls={feedTab === 'logs' ? feedPanelId('logs') : undefined} data-testid="feed-tab-log" aria-selected={feedTab === 'logs'} tabIndex={feedTab === 'logs' ? 0 : -1} onKeyDown={(event) => { moveTab(event, FEED_TABS, feedTab, setFeedTab); }} onClick={() => { setFeedTab('logs'); }}>{t('trading.session.log')}<span className="dsh-invest-session-tab-count">{logItems.length}</span></button>
                   </div>
-                  <span className="dsh-invest-run-feed-tail">
-                    {/* LIVE 只在 Run 真的在跑时出现:停着的 Run 不会再有新决策。 */}
-                    {run.status === 'running' ? <span className="dsh-invest-run-feed-live"><span className="dsh-invest-run-feed-dot" />{t('trading.run.live')}</span> : null}
+                  <span className="dsh-invest-session-feed-tail">
+                    {/* LIVE 只在 Executor Session 真的在跑时出现:停着的 Executor Session 不会再有新决策。 */}
+                    {executorSession.status === 'running' ? <span className="dsh-invest-session-feed-live"><span className="dsh-invest-session-feed-dot" />{t('trading.session.live')}</span> : null}
                   </span>
                 </div>
-                <div className="dsh-invest-run-feed-panel" role="tabpanel" id={feedPanelId(feedTab)} aria-labelledby={feedTabId(feedTab)}>
+                <div className="dsh-invest-session-feed-panel" role="tabpanel" id={feedPanelId(feedTab)} aria-labelledby={feedTabId(feedTab)}>
                   <ul className="dsh-invest-decision-feed" data-testid="decision-feed" tabIndex={0}>
                     {feedTab === 'decisions' ? decisionPosts.map((post) => (
                       <li key={post.key} className="dsh-invest-decision-post" data-author={post.author} data-kind={post.ticket?.kind ?? 'hold'} data-testid={`feed-post-${post.key}`}>
@@ -2160,12 +2160,12 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                             </div>
                           )}
                           <div className="dsh-invest-decision-actions">
-                            <button type="button" className="dsh-invest-decision-action" onClick={() => { contextRef.current?.scrollIntoView({ block: 'start' }); }}>{t('trading.feed.viewRun')}</button>
+                            <button type="button" className="dsh-invest-decision-action" onClick={() => { contextRef.current?.scrollIntoView({ block: 'start' }); }}>{t('trading.feed.viewExecutorSession')}</button>
                             {post.reason === '' ? null : (
                               <button type="button" className="dsh-invest-decision-action" data-testid={`feed-copy-${post.key}`} onClick={() => { copyReason(post.reason); }}>{t('trading.feed.copyReason')}</button>
                             )}
                             {post.author === 'you' ? <span className="dsh-invest-decision-notify">{t('trading.feed.manual.notified')}</span> : null}
-                            {post.author === 'agent' && post.ticket?.kind === 'order' && run.riskRuleId === 'human-approval' ? <span className="dsh-invest-decision-notify">{t('trading.feed.notifiedApproval')}</span> : null}
+                            {post.author === 'agent' && post.ticket?.kind === 'order' && executorSession.riskRuleId === 'human-approval' ? <span className="dsh-invest-decision-notify">{t('trading.feed.notifiedApproval')}</span> : null}
                           </div>
                         </div>
                       </li>
@@ -2177,7 +2177,7 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                         <span className="dsh-invest-trade-log-kind">{item.label}</span>
                       </li>
                     )) : null}
-                    {feedEmptyCount === 0 ? <li className="dsh-invest-trade-muted">{t('trading.run.noEvents')}</li> : null}
+                    {feedEmptyCount === 0 ? <li className="dsh-invest-trade-muted">{t('trading.session.noEvents')}</li> : null}
                   </ul>
                 </div>
               </section>
@@ -2186,8 +2186,8 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
 
           {/*
             * 抽屉由**这里**托管而不是页面:它要的 summary/positions 与下单后的 facts
-            * 刷新都住在本组件;页面只持有 open。key=run.id 让「首次确认」按 Run 归零 ——
-            * 换一个 Run 就是一次新的首次下单。
+            * 刷新都住在本组件;页面只持有 open。key=executorSession.id 让「首次确认」按 Executor Session 归零 ——
+            * 换一个 Executor Session 就是一次新的首次下单。
             */}
           {account === undefined || isBacktest ? null : (
             <>
@@ -2202,11 +2202,11 @@ export function RunWorkspace({ t, api, runId, manualOrderOpen, onManualOrderClos
                 onContinue={() => { setRiskAcknowledged(true); }}
               />
               <ManualOrderDrawer
-                key={run.id}
+                key={executorSession.id}
                 t={t}
                 open={manualOrderOpen === true && riskAcknowledged}
                 onClose={closeManualOrder}
-                run={run}
+                executorSession={executorSession}
                 account={account}
                 summary={summary}
                 positions={positions}

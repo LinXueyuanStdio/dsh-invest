@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { StrategyDetail } from '../../src/client/components/strategy-detail.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
-import type { RunSummary } from '../../src/shared/trading/index.ts';
+import type { ExecutorSessionSummary } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 /** 字典在这里是恒等式:断言看到的是 key,所以「有没有说」比「说得美不美」更清楚。 */
@@ -21,28 +21,28 @@ const limits = {
   pauseAfterConsecutiveLosses: 3,
   maxSlippageBps: 50,
 };
-/* 策略实体本身:账户不是它的属性,账户视图由 Run 反查。 */
+/* 策略实体本身:账户不是它的属性,账户视图由 Executor Session 反查。 */
 const entity = { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10, riskRuleConfig: { limits } };
 const accounts = [{
   id: 'paper', label: 'Paper', executorId: 'paper', mode: 'paper',
   defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1,
 }];
-const run = {
-  id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
+const executorSession = {
+  id: 'r1', slug: 'r1', name: 'Executor Session 1', strategyId: 'main',
   execution: { kind: 'paper', accounts: [{ accountId: 'paper', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: 'sess-1', status: 'running', riskRuleId: 'full-access',
    createdAt: 2, startedAt: 5,
 };
 const strategy = {
-  id: 'main', slug: 'main', name: 'Main', strategy: entity, accounts, runs: [run], dataProviderIds: ['binance'],
+  id: 'main', slug: 'main', name: 'Main', strategy: entity, accounts, executorSessions: [executorSession], dataProviderIds: ['binance'],
 } as unknown as StrategyView;
 
-const summary = { runId: 'r1', pnl: 12, pnlPct: 0.24, orders: 3, trades: 2, fees: 0.1, durationMs: 723000 };
+const summary = { executorSessionId: 'r1', pnl: 12, pnlPct: 0.24, orders: 3, trades: 2, fees: 0.1, durationMs: 723000 };
 
 function detail(overrides: {
   strategy?: StrategyView;
   api?: TradingApi;
-  summaries?: Readonly<Record<string, RunSummary>>;
-  onOpenRun?: (runId: string) => void;
+  summaries?: Readonly<Record<string, ExecutorSessionSummary>>;
+  onOpenExecutorSession?: (executorSessionId: string) => void;
   locale?: string;
   onRefresh?: () => void;
   onManage?: () => void;
@@ -51,7 +51,7 @@ function detail(overrides: {
     <StrategyDetail
       t={t}
       strategy={overrides.strategy ?? strategy}
-      onOpenRun={overrides.onOpenRun ?? vi.fn()}
+      onOpenExecutorSession={overrides.onOpenExecutorSession ?? vi.fn()}
       onRunStrategy={vi.fn()}
       onBack={vi.fn()}
       api={overrides.api}
@@ -66,7 +66,7 @@ function detail(overrides: {
 describe('StrategyDetail / Runs 表', () => {
   test('Runs 卡与策略列表同款:头 + 表拼成一张,不套内嵌圆角表格', () => {
     const view = detail();
-    const runsCard = view.query('.dsh-invest-strategy-runs-card');
+    const runsCard = view.query('.dsh-invest-strategy-sessions-card');
     expect(runsCard).not.toBeNull();
     // 不能再是带 9px 内边距的普通卡:头/表直接拼在同一张卡里。
     expect(runsCard?.classList.contains('dsh-invest-strategy-card')).toBe(false);
@@ -82,9 +82,9 @@ describe('StrategyDetail / Runs 表', () => {
     const view = detail();
     expect(view.queryAll('.dsh-invest-strategy-table thead th').map((cell) => cell.textContent))
       .toEqual([
-        'trading.runs.name', 'trading.run.status', 'trading.runs.type', 'trading.runs.account',
-        'trading.strategies.risk', 'trading.runs.started', 'trading.runs.duration',
-        'trading.metric.pnl', 'trading.runs.orders', 'trading.runs.trades', 'trading.runs.session',
+        'trading.sessions.name', 'trading.session.status', 'trading.sessions.type', 'trading.sessions.account',
+        'trading.strategies.risk', 'trading.sessions.started', 'trading.sessions.duration',
+        'trading.metric.pnl', 'trading.sessions.orders', 'trading.sessions.trades', 'trading.sessions.session',
       ]);
     expect(view.queryAll('.dsh-invest-strategy-table > tbody > tr').map((row) => row.children.length)).toEqual([11]);
     expect(view.queryAll('.dsh-invest-strategy-table thead th').map((cell) => cell.getAttribute('data-col')))
@@ -92,21 +92,21 @@ describe('StrategyDetail / Runs 表', () => {
     view.unmount();
   });
 
-  test('整行可点,行内按钮也能打开 Run;两者都不重复触发', async () => {
-    const onOpenRun = vi.fn();
-    const view = detail({ onOpenRun });
-    await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
-    expect(onOpenRun).toHaveBeenCalledTimes(1);
-    expect(onOpenRun).toHaveBeenCalledWith('r1');
-    onOpenRun.mockClear();
-    await flush(() => { (view.query('[data-testid="detail-run-row-r1"] td[data-col="status"]') as HTMLElement).click(); });
-    expect(onOpenRun).toHaveBeenCalledTimes(1);
-    expect(onOpenRun).toHaveBeenCalledWith('r1');
+  test('整行可点,行内按钮也能打开 Executor Session;两者都不重复触发', async () => {
+    const onOpenExecutorSession = vi.fn();
+    const view = detail({ onOpenExecutorSession });
+    await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
+    expect(onOpenExecutorSession).toHaveBeenCalledTimes(1);
+    expect(onOpenExecutorSession).toHaveBeenCalledWith('r1');
+    onOpenExecutorSession.mockClear();
+    await flush(() => { (view.query('[data-testid="detail-session-row-r1"] td[data-col="status"]') as HTMLElement).click(); });
+    expect(onOpenExecutorSession).toHaveBeenCalledTimes(1);
+    expect(onOpenExecutorSession).toHaveBeenCalledWith('r1');
     view.unmount();
   });
 
   test('renders a plugin rule id verbatim', () => {
-    const plugin = { ...strategy, runs: [{ ...run, riskRuleId: 'plugin:auto' }] } as StrategyView;
+    const plugin = { ...strategy, executorSessions: [{ ...executorSession, riskRuleId: 'plugin:auto' }] } as StrategyView;
     const view = detail({ strategy: plugin });
     expect(view.text()).toContain('plugin:auto');
     view.unmount();
@@ -133,7 +133,7 @@ describe('StrategyDetail / Runs 表', () => {
     const sparse = {
       ...strategy,
       strategy: { ...strategy, updatedAt: 0 },
-      runs: [{ ...run, execution: { kind: 'live', accountId: 'unknown' }, sessionId: '', startedAt: undefined }],
+      executorSessions: [{ ...executorSession, execution: { kind: 'live', accountId: 'unknown' }, sessionId: '', startedAt: undefined }],
     } as unknown as StrategyView;
     const view = detail({ strategy: sparse });
     const row = view.query('.dsh-invest-strategy-table > tbody > tr') as HTMLTableRowElement;
@@ -150,41 +150,41 @@ describe('StrategyDetail / Runs 表', () => {
     view.unmount();
   });
 
-  test('状态胶囊由 runs 推导(运行中/暂停/停止/无 Run)', () => {
+  test('状态胶囊由 executorSessions 推导(运行中/暂停/停止/无 Executor Session)', () => {
     const cases: ReadonlyArray<readonly [string, readonly unknown[]]> = [
-      ['running', [run]],
-      ['paused', [{ ...run, status: 'paused' }]],
-      ['stopped', [{ ...run, status: 'stopped' }]],
+      ['running', [executorSession]],
+      ['paused', [{ ...executorSession, status: 'paused' }]],
+      ['stopped', [{ ...executorSession, status: 'stopped' }]],
       ['created', []],
     ];
-    for (const [expected, runs] of cases) {
-      const view = detail({ strategy: { ...strategy, runs } as unknown as StrategyView });
+    for (const [expected, executorSessions] of cases) {
+      const view = detail({ strategy: { ...strategy, executorSessions } as unknown as StrategyView });
       expect(view.query('.dsh-invest-strategy-about .dsh-invest-status')?.textContent)
-        .toBe(`trading.run.status.${expected}`);
+        .toBe(`trading.session.status.${expected}`);
       view.unmount();
     }
   });
 
-  test('状态取最新的一条 Run,而不是数组里的第一条', () => {
-    // 旧 Run 已停止、随后新建了一条:策略是「待启动」,不是旧 Run 的「已停止」。
-    const stoppedOld = { ...run, id: 'r-old', status: 'stopped', createdAt: 10 };
-    const createdNew = { ...run, id: 'r-new', status: 'created', createdAt: 20 };
-    const created = detail({ strategy: { ...strategy, runs: [stoppedOld, createdNew] } as unknown as StrategyView });
-    expect(created.query('.dsh-invest-strategy-about .dsh-invest-status')?.textContent).toBe('trading.run.status.created');
+  test('状态取最新的一条 Executor Session,而不是数组里的第一条', () => {
+    // 旧 Executor Session 已停止、随后新建了一条:策略是「待启动」,不是旧 Executor Session 的「已停止」。
+    const stoppedOld = { ...executorSession, id: 'r-old', status: 'stopped', createdAt: 10 };
+    const createdNew = { ...executorSession, id: 'r-new', status: 'created', createdAt: 20 };
+    const created = detail({ strategy: { ...strategy, executorSessions: [stoppedOld, createdNew] } as unknown as StrategyView });
+    expect(created.query('.dsh-invest-strategy-about .dsh-invest-status')?.textContent).toBe('trading.session.status.created');
     created.unmount();
 
     // 更早那个还在跑,但最新一条已中断:胶囊必须说中断 —— 数组顺序(新在前)也不影响。
-    const runningOld = { ...run, id: 'r-run', status: 'running', createdAt: 5 };
-    const interruptedNew = { ...run, id: 'r-int', status: 'interrupted', createdAt: 30 };
-    const interrupted = detail({ strategy: { ...strategy, runs: [interruptedNew, runningOld] } as unknown as StrategyView });
-    expect(interrupted.query('.dsh-invest-strategy-about .dsh-invest-status')?.textContent).toBe('trading.run.status.interrupted');
+    const runningOld = { ...executorSession, id: 'r-session', status: 'running', createdAt: 5 };
+    const interruptedNew = { ...executorSession, id: 'r-int', status: 'interrupted', createdAt: 30 };
+    const interrupted = detail({ strategy: { ...strategy, executorSessions: [interruptedNew, runningOld] } as unknown as StrategyView });
+    expect(interrupted.query('.dsh-invest-strategy-about .dsh-invest-status')?.textContent).toBe('trading.session.status.interrupted');
     interrupted.unmount();
   });
 
-  test('没有 Run 时风险模式回退到账户默认值,而不是显示 —', () => {
-    // 设计里 About 永远有一个风险标签;Run 还没建时,账户的 defaultRiskRuleId 才是真话。
-    const view = detail({ strategy: { ...strategy, runs: [] } as unknown as StrategyView });
-    expect(view.query('.dsh-invest-strategy-about .dsh-invest-status')?.textContent).toBe('trading.run.status.created');
+  test('没有 Executor Session 时风险模式回退到账户默认值,而不是显示 —', () => {
+    // 设计里 About 永远有一个风险标签;Executor Session 还没建时,账户的 defaultRiskRuleId 才是真话。
+    const view = detail({ strategy: { ...strategy, executorSessions: [] } as unknown as StrategyView });
+    expect(view.query('.dsh-invest-strategy-about .dsh-invest-status')?.textContent).toBe('trading.session.status.created');
     expect(view.query('.dsh-invest-strategy-about .dsh-invest-strategy-tag')?.textContent).toBe('trading.risk.fullAccess');
     view.unmount();
   });
@@ -203,7 +203,7 @@ describe('StrategyDetail / About', () => {
     const view = detail();
     expect(view.query('.dsh-invest-strategy-mark')?.textContent).toBe('M');
     const pill = view.query('.dsh-invest-strategy-about .dsh-invest-status');
-    expect(pill?.textContent).toBe('trading.run.status.running');
+    expect(pill?.textContent).toBe('trading.session.status.running');
     expect(pill?.getAttribute('data-tone')).toBe('ok');
     expect(view.text()).toContain('strategies/main');
     expect(view.text()).toContain('trading.risk.fullAccess');
@@ -268,10 +268,10 @@ describe('StrategyDetail / About', () => {
 
   test('没有账户时只说没有账户,不画空列表', () => {
     const view = detail({
-      strategy: { ...strategy, accounts: [], runs: [] } as unknown as StrategyView,
+      strategy: { ...strategy, accounts: [], executorSessions: [] } as unknown as StrategyView,
     });
     expect(view.text()).toContain('trading.strategy.noAccounts');
-    expect(view.text()).toContain('trading.runs.empty');
+    expect(view.text()).toContain('trading.sessions.empty');
     expect(view.queryAll('.dsh-invest-strategy-table thead th')).toHaveLength(11);
     view.unmount();
   });
@@ -287,11 +287,11 @@ describe('StrategyDetail / 文件区', () => {
       .toEqual(['trading.files.name', 'trading.files.size', 'trading.files.updated']);
     expect(view.queryAll('.dsh-invest-strategy-file-table thead th').map((cell) => cell.getAttribute('data-col')))
       .toEqual(['name', 'size', 'updated']);
-    expect(view.text()).toContain('runs/');
+    expect(view.text()).toContain('sessions/');
     expect(view.text()).toContain('strategy.md');
-    // 目录行写人话(几条 Run),不写字节数。
+    // 目录行写人话(几条 Executor Session),不写字节数。
     const sizes = view.queryAll('.dsh-invest-strategy-file-table tbody td[data-col="size"]').map((cell) => cell.textContent);
-    expect(sizes[0]).toContain('trading.runs.count');
+    expect(sizes[0]).toContain('trading.sessions.count');
     // 正文还没读到:Size 画 —,不估算一个字节数。
     expect(sizes[1]).toBe('—');
     expect(view.queryAll('.dsh-invest-strategy-file-table tbody td[data-col="updated"]').map((cell) => cell.textContent))
@@ -370,50 +370,50 @@ describe('StrategyDetail / 文件区', () => {
   });
 
   test('Runs 表可按名字搜索、按状态过滤并按创建时间排序', async () => {
-    const older = { ...run, id: 'r0', slug: 'r0', name: 'Older run', createdAt: 1, status: 'stopped' };
-    const view = detail({ strategy: { ...strategy, runs: [run, older] } as unknown as StrategyView });
-    expect(view.queryAll('[data-testid^="detail-run-row-"]')).toHaveLength(2);
+    const older = { ...executorSession, id: 'r0', slug: 'r0', name: 'Older executorSession', createdAt: 1, status: 'stopped' };
+    const view = detail({ strategy: { ...strategy, executorSessions: [executorSession, older] } as unknown as StrategyView });
+    expect(view.queryAll('[data-testid^="detail-session-row-"]')).toHaveLength(2);
 
-    const search = view.query('[data-testid="detail-run-search"]') as HTMLInputElement;
+    const search = view.query('[data-testid="detail-session-search"]') as HTMLInputElement;
     await flush(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'older');
       search.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(view.queryAll('[data-testid^="detail-run-row-"]')).toHaveLength(1);
-    expect(view.query('[data-testid="detail-run-row-r0"]')).not.toBeNull();
+    expect(view.queryAll('[data-testid^="detail-session-row-"]')).toHaveLength(1);
+    expect(view.query('[data-testid="detail-session-row-r0"]')).not.toBeNull();
 
     // 清空搜索,按状态过滤。
     await flush(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '');
       search.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    const filter = view.query('[data-testid="detail-run-filter"]') as HTMLSelectElement;
+    const filter = view.query('[data-testid="detail-session-filter"]') as HTMLSelectElement;
     await flush(() => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(filter, 'running');
       filter.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    expect(view.queryAll('[data-testid^="detail-run-row-"]')).toHaveLength(1);
-    expect(view.query('[data-testid="detail-run-row-r1"]')).not.toBeNull();
+    expect(view.queryAll('[data-testid^="detail-session-row-"]')).toHaveLength(1);
+    expect(view.query('[data-testid="detail-session-row-r1"]')).not.toBeNull();
 
-    // 无命中时用「搜索无结果」而不是「还没有 Run」。
+    // 无命中时用「搜索无结果」而不是「还没有 Executor Session」。
     await flush(() => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(filter, 'all');
       filter.dispatchEvent(new Event('change', { bubbles: true }));
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'zzz');
       search.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(view.text()).toContain('trading.runs.noMatch');
+    expect(view.text()).toContain('trading.sessions.noMatch');
     await flush(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '');
       search.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
     // 排序:按创建时间倒序。
-    expect(view.queryAll('[data-testid^="detail-run-row-"]')[0]!.getAttribute('data-testid')).toBe('detail-run-row-r1');
-    const sort = view.query('[data-testid="detail-run-sort"]') as HTMLButtonElement;
+    expect(view.queryAll('[data-testid^="detail-session-row-"]')[0]!.getAttribute('data-testid')).toBe('detail-session-row-r1');
+    const sort = view.query('[data-testid="detail-session-sort"]') as HTMLButtonElement;
     await flush(() => { sort.click(); });
     expect(sort.getAttribute('aria-pressed')).toBe('true');
-    expect(view.queryAll('[data-testid^="detail-run-row-"]')[0]!.getAttribute('data-testid')).toBe('detail-run-row-r1');
+    expect(view.queryAll('[data-testid^="detail-session-row-"]')[0]!.getAttribute('data-testid')).toBe('detail-session-row-r1');
     await flush(() => { sort.click(); });
     view.unmount();
   });
@@ -422,7 +422,7 @@ describe('StrategyDetail / 文件区', () => {
     const custom = {
       ...strategy,
       strategy: { ...strategy, riskRuleId: 'human-approval', riskRuleConfig: { limits: { ...limits, maxOrderNotional: 777, symbolAllowlist: ['ETH/USDT'] } } },
-      runs: [],
+      executorSessions: [],
     } as unknown as StrategyView;
     const view = detail({ strategy: custom });
     expect(view.text()).toContain('trading.risk.human');
@@ -431,7 +431,7 @@ describe('StrategyDetail / 文件区', () => {
     view.unmount();
 
     // 没有策略级模式时退回账户的默认模式。
-    const fallback = detail({ strategy: { ...strategy, runs: [] } as unknown as StrategyView });
+    const fallback = detail({ strategy: { ...strategy, executorSessions: [] } as unknown as StrategyView });
     expect(fallback.text()).toContain('trading.risk.fullAccess');
     fallback.unmount();
   });
@@ -452,7 +452,7 @@ describe('StrategyDetail / 文件区', () => {
         return {
           path: 'strategies/main',
           files: [
-            { name: 'runs/', kind: 'directory', size: 0, entries: 3, updatedAt: Date.UTC(2026, 9, 19, 8, 2) },
+            { name: 'sessions/', kind: 'directory', size: 0, entries: 3, updatedAt: Date.UTC(2026, 9, 19, 8, 2) },
             { name: 'strategy.md', kind: 'file', size: 2048, updatedAt: Date.UTC(2026, 9, 18, 9, 30) },
           ],
         };
@@ -508,11 +508,11 @@ describe('StrategyDetail / 文件区', () => {
 });
 
 describe('StrategyDetail / 工具条', () => {
-  test('搜索框说的是「搜索 Run」,不是列表页的搜索策略文案', () => {
+  test('搜索框说的是「搜索 Executor Session」,不是列表页的搜索策略文案', () => {
     const view = detail();
-    const input = view.query('[data-testid="detail-run-search"]') as HTMLInputElement;
-    expect(input.getAttribute('placeholder')).toBe('trading.runs.search');
-    expect(input.getAttribute('aria-label')).toBe('trading.runs.search');
+    const input = view.query('[data-testid="detail-session-search"]') as HTMLInputElement;
+    expect(input.getAttribute('placeholder')).toBe('trading.sessions.search');
+    expect(input.getAttribute('aria-label')).toBe('trading.sessions.search');
     view.unmount();
   });
 
@@ -536,17 +536,17 @@ describe('StrategyDetail / 工具条', () => {
     view.unmount();
   });
 
-  test('日期范围筛掉范围外的 Run', async () => {
-    const fresh = { ...run, id: 'r-new', slug: 'r-new', name: 'Fresh run', createdAt: Date.now() };
-    const view = detail({ strategy: { ...strategy, runs: [run, fresh] } as unknown as StrategyView });
-    expect(view.queryAll('[data-testid^="detail-run-row-"]')).toHaveLength(2);
-    const range = view.query('[data-testid="detail-run-range"]') as HTMLSelectElement;
+  test('日期范围筛掉范围外的 Executor Session', async () => {
+    const fresh = { ...executorSession, id: 'r-new', slug: 'r-new', name: 'Fresh executorSession', createdAt: Date.now() };
+    const view = detail({ strategy: { ...strategy, executorSessions: [executorSession, fresh] } as unknown as StrategyView });
+    expect(view.queryAll('[data-testid^="detail-session-row-"]')).toHaveLength(2);
+    const range = view.query('[data-testid="detail-session-range"]') as HTMLSelectElement;
     await flush(() => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(range, '7d');
       range.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    expect(view.queryAll('[data-testid^="detail-run-row-"]')).toHaveLength(1);
-    expect(view.query('[data-testid="detail-run-row-r-new"]')).not.toBeNull();
+    expect(view.queryAll('[data-testid^="detail-session-row-"]')).toHaveLength(1);
+    expect(view.query('[data-testid="detail-session-row-r-new"]')).not.toBeNull();
     view.unmount();
   });
 
@@ -565,7 +565,7 @@ describe('StrategyDetail / 工具条', () => {
   });
 
   test('空态 colspan 跟随隐藏的列数,不留下错位的空格', async () => {
-    const view = detail({ strategy: { ...strategy, runs: [] } as unknown as StrategyView });
+    const view = detail({ strategy: { ...strategy, executorSessions: [] } as unknown as StrategyView });
     await flush(() => { (view.query('[data-testid="detail-columns"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="detail-column-orders"]') as HTMLInputElement).click(); });
     const empty = view.query('.dsh-invest-strategy-table > tbody > tr > td') as HTMLTableCellElement;
@@ -575,18 +575,18 @@ describe('StrategyDetail / 工具条', () => {
 });
 
 describe('StrategyDetail / 导出与菜单焦点', () => {
-  test('export downloads the visible runs as CSV', async () => {
+  test('export downloads the visible executorSessions as CSV', async () => {
     const anchors: HTMLAnchorElement[] = [];
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function capture(this: HTMLAnchorElement) { anchors.push(this); });
     try {
       const view = detail({ locale: 'en', summaries: { r1: summary } });
       await flush(() => { (view.query('[data-testid="detail-export"]') as HTMLButtonElement).click(); });
       expect(anchors).toHaveLength(1);
-      expect(anchors[0]!.download).toBe('runs.csv');
+      expect(anchors[0]!.download).toBe('executorSessions.csv');
       const csv = decodeURIComponent(anchors[0]!.href);
       // 内容就是屏幕上那一行:名字、状态与列值都来自真实投影。
-      expect(csv).toContain('Run 1');
-      expect(csv).toContain('trading.run.status.running');
+      expect(csv).toContain('Executor Session 1');
+      expect(csv).toContain('trading.session.status.running');
       expect(csv).toContain('$12.00');
       view.unmount();
     } finally {

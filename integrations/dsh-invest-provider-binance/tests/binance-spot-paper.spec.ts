@@ -58,7 +58,7 @@ function executor(options: { now?: () => number; data?: DataOptions } = {}) {
 
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
-    clientOrderId: 'c1', runId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
+    clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT',
     side: 'buy', type: 'market', qty: 0.1, referencePrice: 60_000, basis: 'sig',
     ...overrides,
   } as OrderIntent;
@@ -92,12 +92,12 @@ describe('Binance 现货 paper 执行器', () => {
 
     clock.value += HOUR;
     price = 61_000;
-    let snapshot = await ex.snapshotRun(account(), 'r1');
+    let snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.cash).toBeCloseTo(3_994, 10);
     expect(snapshot.equity).toBeCloseTo(10_094, 10);
 
     await ex.place(intent({ clientOrderId: 'sell', side: 'sell', qty: 0.05 }), account());
-    snapshot = await ex.snapshotRun(account(), 'r1');
+    snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.realizedPnl).toBeCloseTo(50, 10);
     expect(snapshot.cash).toBeCloseTo(3_994 + 3_050 - 3.05, 10);
     expect(snapshot.positions[0]).toMatchObject({ qty: 0.05 });
@@ -199,7 +199,7 @@ describe('Binance 现货 paper 执行器', () => {
     const next = executor({ data });
     expect(next.readState('r1')).toBeUndefined();
     next.restoreState('r1', state);
-    const snapshot = await next.snapshotRun(account(), 'r1');
+    const snapshot = await next.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.cash).toBeCloseTo(3_994, 10);
     expect(snapshot.positions[0]).toMatchObject({ qty: 0.1, avgPrice: 60_000 });
   });

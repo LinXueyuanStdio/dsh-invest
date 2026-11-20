@@ -5,11 +5,11 @@
  *
  *   真实模型（有凭据时，与 watchlist 的 US-12 同一条门）：
  *     DSH_E2E_REAL_MODEL=1 DSH_E2E_REUSE_CREDENTIALS=1 \
- *     DSH_E2E_PATH=e2e/trading/16-agent-led-trading.spec.ts pnpm run e2e:run
+ *     DSH_E2E_PATH=e2e/trading/16-agent-led-trading.spec.ts pnpm executorSession e2e:executorSession
  *
  *   脚本化模型（无需凭据；只替换模型那一层，工具与订单门都是真的）：
  *     DSH_E2E_SCRIPTED_MODEL=1 \
- *     DSH_E2E_PATH=e2e/trading/16-agent-led-trading.spec.ts pnpm run e2e:run
+ *     DSH_E2E_PATH=e2e/trading/16-agent-led-trading.spec.ts pnpm executorSession e2e:executorSession
  *
  * 它和 US-2 是同一闭环的两条轨迹：US-2 是人点出来的，这里只有一句话。
  * 断言刻意分成两层 —— 界面证明「侧边栏真的开了」，文件证明「agent 真的做了」；
@@ -67,7 +67,7 @@ interface StrategyRow {
 }
 
 interface Checkpoint {
-  runId?: string;
+  executorSessionId?: string;
   status?: string;
   riskRuleId?: string;
   strategyId?: string;
@@ -228,12 +228,12 @@ async function answerOneQuestion(page: Page): Promise<boolean> {
  *
  * 期间只要出现提问就回答（模型问什么答什么），并在结束时报告「问过几次」，
  * 让真实模型的行为差异留在 annotation 里而不是变成红绿。
- * @returns 本次运行创建（或复用）的账户、策略与 Run 目录。
+ * @returns 本次运行创建（或复用）的账户、策略与 Executor Session 目录。
  */
 async function waitForOutcome(page: Page, token: string): Promise<{
   account: AccountRow;
   strategy: StrategyRow;
-  runDir: string;
+  executorSessionDir: string;
   checkpoint: Checkpoint;
 }> {
   const deadline = Date.now() + FLOW_TIMEOUT_MS;
@@ -249,21 +249,21 @@ async function waitForOutcome(page: Page, token: string): Promise<{
       const strategies = readJson<{ strategies: StrategyRow[] }>(join(investDir(), 'strategies.json'));
       const strategy = strategies?.strategies.find((item) => item.slug === token || item.name.includes(token));
       if (strategy !== undefined) {
-        const runsDir = join(investDir(), 'strategies', strategy.slug, 'runs');
+        const runsDir = join(investDir(), 'strategies', strategy.slug, 'sessions');
         if (existsSync(runsDir)) {
-          for (const runSlug of readdirSync(runsDir)) {
-            const runDir = join(runsDir, runSlug);
-            const checkpoint = readJson<Checkpoint>(join(runDir, 'checkpoint.json'));
+          for (const executorSessionSlug of readdirSync(runsDir)) {
+            const executorSessionDir = join(runsDir, executorSessionSlug);
+            const checkpoint = readJson<Checkpoint>(join(executorSessionDir, 'checkpoint.json'));
             if (checkpoint?.execution?.kind !== 'paper') continue;
             const accountId = checkpoint.execution.accountId;
             if (accountId === undefined) continue;
             const account = accounts?.accounts.find((item) => item.id === accountId);
             if (account === undefined) continue;
-            const ledger = existsSync(join(runDir, 'transaction.csv'))
-              ? readFileSync(join(runDir, 'transaction.csv'), 'utf8')
+            const ledger = existsSync(join(executorSessionDir, 'transaction.csv'))
+              ? readFileSync(join(executorSessionDir, 'transaction.csv'), 'utf8')
               : '';
             // 表头 + 至少一行已成交订单;CSV 没有 JSON 的 `"type":"fill"`。
-            if (ledger.trim().split('\n').length > 1) return { account, strategy, runDir, checkpoint };
+            if (ledger.trim().split('\n').length > 1) return { account, strategy, executorSessionDir, checkpoint };
           }
         }
       }
@@ -272,7 +272,7 @@ async function waitForOutcome(page: Page, token: string): Promise<{
     }
     await page.waitForTimeout(1_000);
   }
-  throw new Error(`agent 没有在 ${FLOW_TIMEOUT_MS / 1000}s 内把策略/Run/成交落盘（已回答 ${String(answered)} 个问题）`);
+  throw new Error(`agent 没有在 ${FLOW_TIMEOUT_MS / 1000}s 内把策略/Executor Session/成交落盘（已回答 ${String(answered)} 个问题）`);
 }
 
 test.describe('US-14 一句话开仓', () => {
@@ -281,7 +281,7 @@ test.describe('US-14 一句话开仓', () => {
     '需要真实模型凭据（DSH_E2E_REAL_MODEL=1），或脚本化模型（DSH_E2E_SCRIPTED_MODEL=1）');
   test.setTimeout(300_000);
 
-  test('agent 自己开面板、建账户与策略、起 paper Run 并下单', async ({ page }, testInfo) => {
+  test('agent 自己开面板、建账户与策略、起 paper Executor Session 并下单', async ({ page }, testInfo) => {
     // 脚本化模型在 `e2e/scripted-model.mjs` 里写死了这组 id；真实模型用 uuid 隔离。
     const token = scripted ? 'us14-scripted' : unique('us14');
     const accountLabel = `${token}-acct`;
@@ -303,7 +303,7 @@ test.describe('US-14 一句话开仓', () => {
       '帮我交易。请全部用 invest_action 自己完成，不要让我去点界面：',
       `1) 新建一个 paper 交易账户，label 用 ${accountLabel}，起始资金 10000；`,
       `2) 新建策略，name 用 ${strategyName}，slug 用 ${token}，交易逻辑写进 strategy.md：只做 BTC/USDT，突破时买入 0.001；风控规则用 full-access（不要逐单审批），riskRuleConfig.limits 设单笔上限 100、白名单 BTC/USDT；`,
-      '3) 建一个 paper Run 并启动；',
+      '3) 建一个 paper Executor Session 并启动；',
       '4) 用市价买入 0.001 BTC/USDT，参考价 60000；',
       '5) 数据源用 binance（必要时 source.configure id=binance）。',
     ].join('\n'));
@@ -328,8 +328,8 @@ test.describe('US-14 一句话开仓', () => {
       { timeout: 20_000 },
     ).toMatch(/BTC\/?USDT/i);
 
-    // R7/R8：paper Run 的 transaction.csv 里有一笔 BTC/USDT 成交。
-    const ledger = readFileSync(join(outcome.runDir, 'transaction.csv'), 'utf8').trim().split('\n');
+    // R7/R8：paper Executor Session 的 transaction.csv 里有一笔 BTC/USDT 成交。
+    const ledger = readFileSync(join(outcome.executorSessionDir, 'transaction.csv'), 'utf8').trim().split('\n');
     const header = ledger[0]!.split(',');
     const instrumentAt = header.indexOf('标的');
     const qtyAt = header.indexOf('成交数量');
@@ -340,7 +340,7 @@ test.describe('US-14 一句话开仓', () => {
     expect(trade).toBeDefined();
     expect(Number(trade?.[qtyAt])).toBeCloseTo(0.001, 6);
 
-    // 这条 Run 绑的是本会话创建的那条策略：决策权在 agent，不在别的页面。
+    // 这条 Executor Session 绑的是本会话创建的那条策略：决策权在 agent，不在别的页面。
     expect(outcome.checkpoint.strategyId).toBe(outcome.strategy.id);
 
     await page.screenshot({ path: testInfo.outputPath('us14-agent-trading.png'), fullPage: true });

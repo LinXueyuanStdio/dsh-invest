@@ -210,7 +210,7 @@ function labelOf(state: -1 | 0 | 1): string {
 
 /** 造一条信号。 */
 function signalOf(input: {
-  readonly runId?: string;
+  readonly executorSessionId?: string;
   readonly strategyId: string;
   readonly instrumentId: string;
   readonly timeframe: string;
@@ -223,7 +223,7 @@ function signalOf(input: {
   const iso = new Date(at).toISOString();
   return {
     id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
-    ...(input.runId === undefined ? {} : { runId: input.runId }),
+    ...(input.executorSessionId === undefined ? {} : { executorSessionId: input.executorSessionId }),
     instrumentId: input.instrumentId,
     kind: 'bar.close',
     at,
@@ -238,7 +238,7 @@ function signalOf(input: {
 
 /** 计算一次信号的数据。 */
 export interface SignalTransitionInput {
-  readonly runId?: string;
+  readonly executorSessionId?: string;
   readonly strategyId: string;
   readonly instrumentId: string;
   readonly timeframe: string;
@@ -274,7 +274,7 @@ export function signalTransitions(input: SignalTransitionInput): Signal[] {
     if (input.after !== undefined && bar.time <= input.after) continue;
     if (input.through !== undefined && bar.time > input.through) continue;
     signals.push(signalOf({
-      ...(input.runId === undefined ? {} : { runId: input.runId }),
+      ...(input.executorSessionId === undefined ? {} : { executorSessionId: input.executorSessionId }),
       strategyId: input.strategyId,
       instrumentId: input.instrumentId,
       timeframe: input.timeframe,

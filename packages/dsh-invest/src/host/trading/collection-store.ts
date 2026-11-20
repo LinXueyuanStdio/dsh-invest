@@ -58,9 +58,9 @@ export function createCollectionStore<T>(options: CollectionStoreOptions<T>): Co
   let queue: Promise<unknown> = Promise.resolve();
 
   const enqueue = <R>(task: () => Promise<R>): Promise<R> => {
-    const run = queue.then(task);
-    queue = run.then(() => undefined, () => undefined);
-    return run;
+    const executorSession = queue.then(task);
+    queue = executorSession.then(() => undefined, () => undefined);
+    return executorSession;
   };
 
   async function read(): Promise<CollectionSnapshot<T>> {

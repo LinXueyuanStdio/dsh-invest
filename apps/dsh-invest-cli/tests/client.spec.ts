@@ -35,8 +35,8 @@ function headerOf(init: RequestInit | undefined, name: string): string | undefin
 }
 
 /** 断言一次调用以 `HostError` 的某个 kind 收场，返回那个错误。 */
-async function failureOf(run: () => Promise<unknown>): Promise<HostError> {
-  const error: unknown = await run().then(
+async function failureOf(executorSession: () => Promise<unknown>): Promise<HostError> {
+  const error: unknown = await executorSession().then(
     () => undefined,
     (reason: unknown) => reason,
   );
@@ -201,7 +201,7 @@ it('dispatch 把 args/cwd/sessionId 原样放进请求体，并回 ActionResult'
   );
 
   await expect(
-    client.dispatch('run.start', { strategyId: 'm' }, { cwd: '/tmp/ws', sessionId: 's1' }),
+    client.dispatch('session.start', { strategyId: 'm' }, { cwd: '/tmp/ws', sessionId: 's1' }),
   ).resolves.toEqual({ ok: true, result: 42 });
   expect(body).toEqual({ args: { strategyId: 'm' }, cwd: '/tmp/ws', sessionId: 's1' });
 });

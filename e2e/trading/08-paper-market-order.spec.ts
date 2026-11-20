@@ -6,8 +6,8 @@ import { createPaperRun, openChart, unique } from './helpers.ts';
  * 用户故事：paper 账户通过 Vela 面板下市价单。
  *
  * 市价的价格来自图表最近一根 bar；面板不要求用户再填限价，提交时把
- * referencePrice 交给 host，由 paper 执行器按参考价成交。paper 账户属于 Run，
- * 所以先在交易页建一条带执行器/起始资金的 paper Run，再回图表从面板选它。
+ * referencePrice 交给 host，由 paper 执行器按参考价成交。paper 账户属于 Executor Session，
+ * 所以先在交易页建一条带执行器/起始资金的 paper Executor Session，再回图表从面板选它。
  */
 test('paper 账户通过 Vela 面板下市价单', async ({ page }, testInfo) => {
   await openChart(page);

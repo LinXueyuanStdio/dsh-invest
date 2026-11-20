@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
-import { RunEquityChart } from '../../src/client/components/run-equity-chart.tsx';
+import { ExecutorSessionEquityChart } from '../../src/client/components/session-equity-chart.tsx';
 import { equityBarsOf } from '../../src/client/chart/equity-chart.ts';
 import type { EquityPoint } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
@@ -97,10 +97,10 @@ describe('equityBarsOf', () => {
   });
 });
 
-describe('RunEquityChart', () => {
+describe('ExecutorSessionEquityChart', () => {
   test('mounts one Vela chart and updates it in place as points arrive', async () => {
     vela.charts.length = 0;
-    const view = mount(<RunEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
+    const view = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
     await flush(() => {});
     await flush(() => {});
     expect(vela.charts).toHaveLength(1);
@@ -114,16 +114,16 @@ describe('RunEquityChart', () => {
       series: { style: 'area' },
     });
     expect((vela.charts[0]!.options['data'] as unknown[])).toHaveLength(2);
-    expect(view.query('[data-testid="run-equity-canvas"]')).not.toBeNull();
+    expect(view.query('[data-testid="session-equity-canvas"]')).not.toBeNull();
     // 标题行有最新值与区间变化。
     expect(view.text()).toContain('$1,010.00');
     expect(view.text()).toContain('+$10.00');
     // 首帧就框住全部采样点;右上角按钮再手动还原一次。
     expect(vela.charts[0]!.preset).toBe('ALL');
-    await flush(() => { (view.query('[data-testid="run-equity-fit"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="session-equity-fit"]') as HTMLButtonElement).click(); });
     expect(vela.charts[0]!.preset).toBe('ALL');
 
-    view.rerender(<RunEquityChart t={t} points={[point(1, 1000), point(2, 1010), point(3, 1020)]} />);
+    view.rerender(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010), point(3, 1020)]} />);
     await flush(() => {});
     // 轮询更新不重建实例,只换数据。
     expect(vela.charts).toHaveLength(1);
@@ -134,20 +134,20 @@ describe('RunEquityChart', () => {
 
   test('follows the latest point only when the viewport is already at the right edge', async () => {
     vela.charts.length = 0;
-    const view = mount(<RunEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
+    const view = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
     await flush(() => {});
     await flush(() => {});
     const chart = vela.charts[0]!;
     // 视口贴着最新点(且不是「看全部」):新点到达后平移同样的宽度。
     chart.range = { from: 1.5, to: 2 };
-    view.rerender(<RunEquityChart t={t} points={[point(1, 1000), point(2, 1010), point(3, 1020)]} />);
+    view.rerender(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010), point(3, 1020)]} />);
     await flush(() => {});
     expect(chart.ranges.at(-1)).toEqual({ from: 2.5, to: 3 });
 
     // 用户拖到中间看历史:新点不能把视口拽走。
     const before = chart.ranges.length;
     chart.range = { from: 0.5, to: 1.2 };
-    view.rerender(<RunEquityChart t={t} points={[point(1, 1000), point(2, 1010), point(3, 1020), point(4, 1030)]} />);
+    view.rerender(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010), point(3, 1020), point(4, 1030)]} />);
     await flush(() => {});
     expect(chart.ranges).toHaveLength(before);
     view.unmount();
@@ -155,7 +155,7 @@ describe('RunEquityChart', () => {
 
   test('refits when backfill adds older points while the viewport covered the old oldest', async () => {
     vela.charts.length = 0;
-    const view = mount(<RunEquityChart t={t} points={[point(10, 1000), point(20, 1010)]} />);
+    const view = mount(<ExecutorSessionEquityChart t={t} points={[point(10, 1000), point(20, 1010)]} />);
     await flush(() => {});
     await flush(() => {});
     const chart = vela.charts[0]!;
@@ -163,7 +163,7 @@ describe('RunEquityChart', () => {
     chart.range = { from: 10, to: 20 };
     chart.preset = undefined;
     // 更早的点 5 到达:视口应从 5 重新框住,而不是留在 10..20。
-    view.rerender(<RunEquityChart t={t} points={[point(5, 990), point(10, 1000), point(20, 1010)]} />);
+    view.rerender(<ExecutorSessionEquityChart t={t} points={[point(5, 990), point(10, 1000), point(20, 1010)]} />);
     await flush(() => {});
     expect(chart.preset).toBe('ALL');
     view.unmount();
@@ -172,7 +172,7 @@ describe('RunEquityChart', () => {
   test('draws initial capital and break-even guides, and updates them in place', async () => {
     vela.charts.length = 0;
     vela.seq = 0;
-    const view = mount(<RunEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} startingEquity={1000} fees={2} />);
+    const view = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} startingEquity={1000} fees={2} />);
     await flush(() => {});
     await flush(() => {});
     const chart = vela.charts[0]!;
@@ -181,54 +181,54 @@ describe('RunEquityChart', () => {
     expect(chart.guides.every((guide) => guide.type === 'hline')).toBe(true);
     // 两条参考线都被锁定:用户不能把「初始资金」拖到别的价格。
     expect(chart.updated).toHaveLength(2);
-    expect(view.text()).toContain('trading.run.equity.startingLine:$1,000.00');
-    expect(view.text()).toContain('trading.run.equity.breakEven:$1,002.00');
+    expect(view.text()).toContain('trading.session.equity.startingLine:$1,000.00');
+    expect(view.text()).toContain('trading.session.equity.breakEven:$1,002.00');
 
     // 手续费变了 → 旧线移除、新线重画,不会越叠越多。
-    view.rerender(<RunEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} startingEquity={1000} fees={5} />);
+    view.rerender(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} startingEquity={1000} fees={5} />);
     await flush(() => {});
     expect(chart.guides).toHaveLength(2);
     expect(chart.guides.map((guide) => (guide.init['anchors'] as Array<{ price: number }>)[0]!.price)).toEqual([1000, 1005]);
 
     // 没有初始资金就不画线,也不编一个 0。
-    view.rerender(<RunEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
+    view.rerender(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
     await flush(() => {});
     expect(chart.guides).toHaveLength(0);
-    expect(view.query('[data-testid="run-equity-guides"]')).toBeNull();
+    expect(view.query('[data-testid="session-equity-guides"]')).toBeNull();
     view.unmount();
   });
 
   test('shows the host-style backfill status while older pages load', async () => {
     vela.charts.length = 0;
-    const view = mount(<RunEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} backfilling />);
+    const view = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} backfilling />);
     await flush(() => {});
-    expect(view.text()).toContain('trading.run.equity.backfilling');
-    view.rerender(<RunEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
+    expect(view.text()).toContain('trading.session.equity.backfilling');
+    view.rerender(<ExecutorSessionEquityChart t={t} points={[point(1, 1000), point(2, 1010)]} />);
     await flush(() => {});
-    expect(view.text()).not.toContain('trading.run.equity.backfilling');
+    expect(view.text()).not.toContain('trading.session.equity.backfilling');
     view.unmount();
   });
 
   test('explains why it cannot draw instead of drawing an empty canvas', async () => {
     vela.charts.length = 0;
-    const empty = mount(<RunEquityChart t={t} points={[point(1, 1000)]} />);
-    expect(empty.text()).toContain('trading.run.equity.empty');
-    expect(empty.query('[data-testid="run-equity-canvas"]')).toBeNull();
+    const empty = mount(<ExecutorSessionEquityChart t={t} points={[point(1, 1000)]} />);
+    expect(empty.text()).toContain('trading.session.equity.empty');
+    expect(empty.query('[data-testid="session-equity-canvas"]')).toBeNull();
     expect(vela.charts).toHaveLength(0);
     empty.unmount();
 
-    const unsupported = mount(<RunEquityChart t={t} points={[]} unsupported />);
-    expect(unsupported.text()).toContain('trading.run.equity.unavailable');
+    const unsupported = mount(<ExecutorSessionEquityChart t={t} points={[]} unsupported />);
+    expect(unsupported.text()).toContain('trading.session.equity.unavailable');
     unsupported.unmount();
 
-    const loading = mount(<RunEquityChart t={t} points={[]} loading />);
-    expect(loading.text()).toContain('trading.run.equity.loading');
+    const loading = mount(<ExecutorSessionEquityChart t={t} points={[]} loading />);
+    expect(loading.text()).toContain('trading.session.equity.loading');
     loading.unmount();
 
     const onRetry = vi.fn();
-    const failed = mount(<RunEquityChart t={t} points={[]} error="offline" onRetry={onRetry} />);
-    expect(failed.text()).toContain('trading.run.equity.error:offline');
-    (failed.query('[data-testid="run-equity-retry"]') as HTMLButtonElement).click();
+    const failed = mount(<ExecutorSessionEquityChart t={t} points={[]} error="offline" onRetry={onRetry} />);
+    expect(failed.text()).toContain('trading.session.equity.error:offline');
+    (failed.query('[data-testid="session-equity-retry"]') as HTMLButtonElement).click();
     expect(onRetry).toHaveBeenCalledTimes(1);
     failed.unmount();
   });
