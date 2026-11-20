@@ -30,7 +30,7 @@ import {
   BOARD_MEMBERS_DATASET,
   BREADTH_DATASET,
   ETF_HOLDINGS_DATASET,
-  RELATED_ETFS_DATASET,
+  ETF_QUOTES_DATASET,
   STOCK_FUND_FLOW_DATASET,
   STOCK_OWNERSHIP_DATASET,
   STOCK_RESEARCH_DATASET,
@@ -60,13 +60,17 @@ import {
   type CalendarRow,
   type CapitalFlowPayload,
   type CapitalFlowRow,
+  type EtfQuoteRow,
+  type EtfQuotesPayload,
+  RELATED_ETFS_DATASET,
+  type RelatedEtfsPayload,
+      RELATED_ETFS_DATASET,
   type IndexTrend,
   type IndexTrendPoint,
   type HotSectorRow,
   type HotSectorsPayload,
   type HotspotGroup,
   type BoardMembersPayload,
-  type RelatedEtfsPayload,
   type HotspotRow,
   type FundFlowPoint,
   type StockFundFlowPayload,
@@ -1737,79 +1741,6 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
-  const relatedEtfs: DatasetProvider = {
-    ...baseOf(
-      RELATED_ETFS_DATASET,
-      { zh: '相关 ETF', en: 'Related ETFs' },
-      { zh: 'Lixinger 指数跟踪基金，过滤出 ETF（需 LIXINGER_TOKEN）', en: 'Lixinger index tracking funds, ETF only (requires LIXINGER_TOKEN)' },
-    ),
-    minIntervalMs: 3_600_000,
-    cacheTtlMs: 21_600_000,
-    params: { index: { type: 'string', description: '6 位指数代码，如 000300' } },
-    async read(ctx) {
-      const index = typeof ctx.params['index'] === 'string' ? ctx.params['index'].trim() : '';
-      if (!/^\d{6}$/.test(index)) {
-        throw new FeedError('bad-args', 'index 必须是 6 位指数代码。');
-      }
-      const token = process.env['LIXINGER_TOKEN']?.trim();
-      if (token === undefined || token === '') {
-        throw new FeedError('upstream-error', '缺少 LIXINGER_TOKEN：在 .env 或启动环境里配置后再试。');
-      }
-      let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
-      try {
-        response = await ctx.port.fetchJson('https://open.lixinger.com/api/cn/index/tracking-fund', {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            'accept-encoding': 'gzip',
-            accept: 'application/json',
-          },
-          body: JSON.stringify({ token, stockCode: index }),
-        });
-      } catch (error) {
-        throw new FeedError(
-          'upstream-error',
-          `Lixinger 相关 ETF 请求失败：${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-      if (response.status === 429) throw new FeedError('rate-limited', 'Lixinger 限速，请稍后重试。');
-      if (response.status < 200 || response.status >= 300) {
-        throw new FeedError('upstream-error', `Lixinger 相关 ETF 返回 HTTP ${response.status}。`);
-      }
-      const body = response.body;
-      if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-        throw new FeedError('upstream-error', 'Lixinger 相关 ETF 返回的不是对象。');
-      }
-      const record = body as Record<string, unknown>;
-      if (numberOf(record['code']) !== 1) {
-        throw new FeedError('upstream-error', `Lixinger 相关 ETF 返回失败：${textOf(record['message']) ?? '未知错误'}`);
-      }
-      const list = record['data'];
-      if (!Array.isArray(list)) {
-        throw new FeedError('upstream-error', 'Lixinger 相关 ETF 缺少 data 数组。');
-      }
-      const rows: Array<{ code: string; name: string; shortName?: string; market?: string }> = [];
-      for (const raw of list) {
-        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
-        const row = raw as Record<string, unknown>;
-        const code = textOf(row['stockCode']);
-        const name = textOf(row['name']) ?? textOf(row['shortName']);
-        const shortName = textOf(row['shortName']);
-        if (code === undefined || name === undefined) continue;
-        // 只要 ETF：名称带 ETF/交易型开放式；代码前缀排除普通开放式基金。
-        const isEtf = /ETF|交易型开放式/i.test(name) && /^(15|16|5[0-9])/.test(code);
-        if (!isEtf) continue;
-        rows.push({
-          code,
-          name,
-          ...(shortName === undefined ? {} : { shortName }),
-          ...(/^15/.test(code) ? { market: 'sz' } : { market: 'sh' }),
-        });
-      }
-      return { index, rows } satisfies RelatedEtfsPayload;
-    },
-  };
-
   const etfHoldings: DatasetProvider = {
     ...baseOf(
       ETF_HOLDINGS_DATASET,
@@ -2185,11 +2116,113 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const relatedEtfs: DatasetProvider = {
+    ...baseOf(
+      RELATED_ETFS_DATASET,
+      { zh: '相关 ETF', en: 'Related ETFs' },
+      { zh: 'Lixinger 指数跟踪基金，过滤出 ETF（需 LIXINGER_TOKEN）', en: 'Lixinger index tracking funds, ETF only (requires LIXINGER_TOKEN)' },
+    ),
+    minIntervalMs: 3_600_000,
+    cacheTtlMs: 21_600_000,
+    params: { index: { type: 'string', description: '6 位指数代码，如 000300' } },
+    async read(ctx) {
+      const index = typeof ctx.params['index'] === 'string' ? ctx.params['index'].trim() : '';
+      if (!/^\d{6}$/.test(index)) {
+        throw new FeedError('bad-args', 'index 必须是 6 位指数代码。');
+      }
+      const token = process.env['LIXINGER_TOKEN']?.trim();
+      if (token === undefined || token === '') {
+        throw new FeedError('upstream-error', '缺少 LIXINGER_TOKEN：在 .env 或启动环境里配置后再试。');
+      }
+      let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
+      try {
+        response = await ctx.port.fetchJson('https://open.lixinger.com/api/cn/index/tracking-fund', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'accept-encoding': 'gzip',
+            accept: 'application/json',
+          },
+          body: JSON.stringify({ token, stockCode: index }),
+        });
+      } catch (error) {
+        throw new FeedError(
+          'upstream-error',
+          `Lixinger 相关 ETF 请求失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      if (response.status === 429) throw new FeedError('rate-limited', 'Lixinger 限速，请稍后重试。');
+      if (response.status < 200 || response.status >= 300) {
+        throw new FeedError('upstream-error', `Lixinger 相关 ETF 返回 HTTP ${response.status}。`);
+      }
+      const body = response.body;
+      if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+        throw new FeedError('upstream-error', 'Lixinger 相关 ETF 返回的不是对象。');
+      }
+      const record = body as Record<string, unknown>;
+      if (numberOf(record['code']) !== 1) {
+        throw new FeedError('upstream-error', `Lixinger 相关 ETF 返回失败：${textOf(record['message']) ?? '未知错误'}`);
+      }
+      const list = record['data'];
+      if (!Array.isArray(list)) {
+        throw new FeedError('upstream-error', 'Lixinger 相关 ETF 缺少 data 数组。');
+      }
+      const rows: Array<{ code: string; name: string; shortName?: string; market?: string }> = [];
+      for (const raw of list) {
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+        const row = raw as Record<string, unknown>;
+        const code = textOf(row['stockCode']);
+        const name = textOf(row['name']) ?? textOf(row['shortName']);
+        const shortName = textOf(row['shortName']);
+        if (code === undefined || name === undefined) continue;
+        // 只要 ETF：名称带 ETF/交易型开放式；代码前缀排除普通开放式基金。
+        const isEtf = /ETF|交易型开放式/i.test(name) && /^(15|16|5[0-9])/.test(code);
+        if (!isEtf) continue;
+        rows.push({
+          code,
+          name,
+          ...(shortName === undefined ? {} : { shortName }),
+          ...(/^15/.test(code) ? { market: 'sz' } : { market: 'sh' }),
+        });
+      }
+      return { index, rows } satisfies RelatedEtfsPayload;
+    },
+  };
+
+  const etfQuotes: DatasetProvider = {
+    ...baseOf(
+      ETF_QUOTES_DATASET,
+      { zh: 'ETF 行情', en: 'ETF quotes' },
+      { zh: '按成交额降序的活跃场内 ETF', en: 'Most active exchange-traded funds by turnover' },
+    ),
+    minIntervalMs: ETF_MIN_INTERVAL_MS,
+    cacheTtlMs: ETF_MIN_INTERVAL_MS,
+    maxBytes: ETF_QUOTES_MAX_BYTES,
+    params: { limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_ETF_LIMIT}` } },
+    async read(ctx) {
+      /*
+       * `limit` 是这里唯一的参数：给了却不是数字，退回缺省会让人以为选的条数生效了，
+       * 所以是 bad-args；数值越界仍按 `limitOf` 夹到 1–100。
+       */
+      const rawLimit = ctx.params['limit'];
+      if (rawLimit !== undefined && (typeof rawLimit !== 'number' || !Number.isFinite(rawLimit))) {
+        throw new FeedError('bad-args', 'limit 必须是 1–100 的数字。');
+      }
+      const limit = limitOf(ctx.params, DEFAULT_ETF_LIMIT);
+      // `fid=f6` + `po=1`：按成交额降序；`f18` 是昨收（算 change），`f4` 是没有昨收时的涨跌额。
+      const query = `pn=1&pz=${limit}&po=1&np=1&fltt=2&invt=2&fid=f6`
+        + `&fs=${FS_ETF}&fields=f2,f3,f4,f5,f6,f12,f13,f14,f15,f16,f17,f18`;
+      const body = await getClist(ctx.port, query, '东财 ETF 榜单');
+      return parseEtfQuotes(body);
+    },
+  };
+
   return [
     hotStocks, hotSectors, limitUp, breadth, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
     relatedEtfs,
+    etfQuotes,
   ];
 }
 

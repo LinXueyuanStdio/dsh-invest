@@ -32,7 +32,15 @@
 | 两市成交额 | `tencent:turnover` | `dsh-invest-provider-tencent-finance` |
 | 指数分时（画进指数卡） | `eastmoney:trends` | `dsh-invest-provider-eastmoney` |
 | 个股排行 | `eastmoney:movers` | `dsh-invest-provider-eastmoney` |
-| 板块热点 | `eastmoney:hotspots` | `dsh-invest-provider-eastmoney` |
+| 板块热点 / 热门板块 | `eastmoney:hotspots` / `hot-sectors` | `dsh-invest-provider-eastmoney` |
+| 主力资金 / 涨停池 | `eastmoney:capital-flow` / `limit-up` | `dsh-invest-provider-eastmoney` |
+| 港股（三指数 + 7 蓝筹） | `sina:hk` | `dsh-invest-provider-sina` |
+| 美股（三指数 + 7 龙头） | `sina:us` | `dsh-invest-provider-sina` |
+| 期货（国内商品主连 + 外盘） | `sina:futures` | `dsh-invest-provider-sina` |
+| 黄金（伦敦/纽约/上海金银） | `sina:metals` | `dsh-invest-provider-sina` |
+| 可转债（成交额前 20） | `sina:convertibles` | `dsh-invest-provider-sina` |
+| 场内 ETF（成交额前 20） | `eastmoney:etf-quotes` | `dsh-invest-provider-eastmoney` |
+| 加密货币（市值前 12） | `coingecko:top-coins` | `dsh-invest-provider-coingecko` |
 | 要闻 / 快讯 | `eastmoney:headlines` / `flash` | `dsh-invest-provider-eastmoney` |
 | 指数成分股（详情页 tab） | `eastmoney:index-constituents` | `dsh-invest-provider-eastmoney` |
 
