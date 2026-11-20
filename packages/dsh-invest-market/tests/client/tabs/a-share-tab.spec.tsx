@@ -57,6 +57,11 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
       concept: [{ code: 'BK1051', name: '昨日连板', changePct: 1.17 }],
       unavailable: [],
     },
+    'eastmoney:hot-sectors': {
+      rows: [
+        { code: 'BK0475', name: '银行', changePct: 2.4, leader: '招商银行', inflow: 1_200_000_000 },
+      ],
+    },
     'eastmoney:capital-flow': {
       rows: [
         { ticker: '300502', name: '新易盛', price: 59.16, changePct: -4.93, mainNet: 1_020_000_000, mainPct: 12.5 },
@@ -111,22 +116,45 @@ function mountAShare(options: {
 }
 
 describe('AShareTab', () => {
-  it('六个分区按指数 / 脉搏 / 资金 / 涨停 / 排行 / 热点排列，分时画进指数卡', async () => {
+  it('默认「大盘」：指数 / 脉搏 / 资金三段，分时画进指数卡', async () => {
     mounted = mountAShare();
     await flush();
+    const segments = mounted.queryAll('.dsh-invest-market-segment');
+    expect(segments.map((one) => one.getAttribute('data-segment'))).toEqual(['market', 'sectors', 'stocks']);
+    expect(segments[0]?.getAttribute('aria-pressed')).toBe('true');
     const sections = mounted.queryAll('section[data-section]');
     expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
-      'indices', 'pulse', 'capital-flow', 'limit-up', 'movers', 'hotspots',
+      'indices', 'pulse', 'capital-flow',
     ]);
     expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);
     expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(1);
     expect(mounted.text()).toContain('3,534.83');
-    // 资金榜与涨停池各有一行数据。
-    const capital = mounted.query('section[data-section="capital-flow"]');
-    expect(capital?.textContent).toContain('新易盛');
-    const limitUp = mounted.query('section[data-section="limit-up"]');
-    expect(limitUp?.textContent).toContain('23 limit-up');
-    expect(limitUp?.textContent).toContain('九阳股份');
+    expect(mounted.query('section[data-section="capital-flow"]')?.textContent).toContain('新易盛');
+  });
+
+  it('切到「板块」：只渲染两组板块榜，且共用同两条 dataset', async () => {
+    mounted = mountAShare();
+    await flush();
+    const button = mounted.query('[data-segment="sectors"]') as HTMLElement;
+    await flush(() => { button.click(); });
+    expect(mounted.query('[data-segment="sectors"]')?.getAttribute('aria-pressed')).toBe('true');
+    const sections = mounted.queryAll('section[data-section]');
+    expect(sections.map((one) => one.getAttribute('data-section'))).toEqual(['hotspots', 'hot-sectors']);
+    expect(mounted.text()).toContain('其他数字媒体');
+    expect(mounted.query('section[data-section="hot-sectors"]')?.textContent).toContain('银行');
+    expect(mounted.query('section[data-section="hot-sectors"]')?.textContent).toContain('招商银行');
+  });
+
+  it('切到「个股」：涨停池 + 四张排行榜', async () => {
+    mounted = mountAShare();
+    await flush();
+    const button = mounted.query('[data-segment="stocks"]') as HTMLElement;
+    await flush(() => { button.click(); });
+    const sections = mounted.queryAll('section[data-section]');
+    expect(sections.map((one) => one.getAttribute('data-section'))).toEqual(['limit-up', 'movers']);
+    expect(mounted.query('section[data-section="limit-up"]')?.textContent).toContain('23 limit-up');
+    expect(mounted.query('section[data-section="limit-up"]')?.textContent).toContain('九阳股份');
+    expect(mounted.queryAll('section[data-section="movers"] .dsh-invest-market-card')).toHaveLength(4);
   });
 
   it('分时失败只少曲线，报价照常，指数区给分时自己的重试', async () => {
@@ -183,7 +211,7 @@ describe('AShareTab', () => {
     }));
   });
 
-  it('六条都空时给整页空卡；休市时空卡换成休市文案', async () => {
+  it('九条都空时给整页空卡；休市时空卡换成休市文案', async () => {
     // 固定到交易时段内，否则「现在」本身就是休市，第一段也会走休市文案。
     mounted = mountAShare({ data: framesData({}).api, now: () => Date.parse('2026-11-20T10:00:00+08:00') });
     await flush();
@@ -204,7 +232,7 @@ describe('AShareTab', () => {
     expect(typeof report.mock.calls.at(-1)?.[0]).toBe('number');
   });
 
-  it('没有帧时每个分区都有可断言的加载文本', () => {
+  it('没有帧时默认段的分区都有可断言的加载文本', () => {
     mounted = mountAShare({ data: silentData() });
     expect(mounted.text()).toContain(DICT_EN['state.loading']);
   });

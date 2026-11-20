@@ -336,6 +336,41 @@ export const MARKET_CSS = `
   line-height: 1.5;
 }
 
+/* ── A 股的二级分段（大盘 / 板块 / 个股） ─────────────────────────────── */
+
+.dsh-invest-market-segments {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  align-self: flex-start;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--market-card);
+}
+
+.dsh-invest-market-segment {
+  padding: 4px 14px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--market-text-soft);
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-market-segment[aria-pressed='true'] {
+  color: var(--market-accent);
+  background: var(--market-accent-bg);
+}
+
+.dsh-invest-market-segment:focus-visible {
+  outline: 2px solid var(--market-accent);
+  outline-offset: 1px;
+}
+
 /* ── 全部分类索引 ─────────────────────────────────────────────────────── */
 
 .dsh-invest-market-categories {
@@ -1884,6 +1919,10 @@ export const MARKET_CSS = `
   .dsh-invest-market-limit-up-row.is-clickable:hover {
     background: var(--market-hover);
   }
+
+  .dsh-invest-market-segment:hover {
+    background: var(--market-hover);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1970,6 +2009,11 @@ export const MARKET_CSS = `
 
   .dsh-invest-market-limit-up-row {
     padding-block: 8px;
+  }
+
+  .dsh-invest-market-segment {
+    min-height: 40px;
+    padding-inline: 16px;
   }
 
   .dsh-invest-market-category-row {

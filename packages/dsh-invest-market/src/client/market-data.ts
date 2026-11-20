@@ -119,6 +119,26 @@ export interface HotspotsPayload {
   readonly unavailable: readonly HotspotGroup[];
 }
 
+// ── eastmoney:hot-sectors ─────────────────────────────────────────────────
+
+/** 热门板块的一行（东财行业板块涨幅榜）。 */
+export interface HotSectorRow {
+  /** 东财板块代码（`BK0475`），不是 6 位股票代码。 */
+  readonly code: string;
+  readonly name: string;
+  /** 涨跌幅（百分数）。 */
+  readonly changePct: number;
+  /** 领涨股名称；板块没有领涨股时不出现。 */
+  readonly leader?: string;
+  /** 主力净流入（元）；上游没有这一格时不出现。 */
+  readonly inflow?: number;
+}
+
+/** `eastmoney:hot-sectors` 的载荷。 */
+export interface HotSectorsPayload {
+  readonly rows: readonly HotSectorRow[];
+}
+
 // ── eastmoney:capital-flow ────────────────────────────────────────────────
 
 /** 主力资金净流入榜的一行。 */

@@ -54,6 +54,7 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
       'eastmoney:limit-up',
       'eastmoney:movers',
       'eastmoney:hotspots',
+      'eastmoney:hot-sectors',
     ],
   },
   {

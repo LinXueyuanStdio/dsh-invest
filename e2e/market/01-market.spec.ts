@@ -33,24 +33,38 @@ test.describe('US-17 行情页的分类版式', () => {
     await panel.evaluate((element) => { element.scrollTop = 0; });
   });
 
-  test('A 股页：六块内容、指数有数字、资金/涨停/排行/热点各自成版式', async ({ page }, testInfo) => {
+  test('A 股页：大盘/板块/个股三段，各自的分区与数据都可断言', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openMarket(page);
     const aShare = await openMarketTab(page, 'a-share');
+    const segments = aShare.locator('.dsh-invest-market-segment');
 
-    await expect(aShare.locator('section[data-section]')).toHaveCount(6, { timeout: 20_000 });
-    await expect(aShare.locator('section[data-section="indices"]')).toBeVisible();
+    await expect(segments).toHaveCount(3, { timeout: 20_000 });
+    // 默认「大盘」：指数 / 脉搏 / 主力资金。
+    await expect(aShare.locator('section[data-section]')).toHaveCount(3, { timeout: 20_000 });
     await expect(aShare.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
     await expect(aShare.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
     await page.screenshot({ path: testInfo.outputPath('market-a-share.png'), fullPage: true });
-
-    // 资金榜与涨停池各一张：同一页里三种榜单形状（名次榜 / 连板池 / 热度带）。
     await aShare.locator('section[data-section="capital-flow"]').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath('market-capital-limit-up.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('market-capital.png'), fullPage: true });
+
+    // 「板块」：板块热点 + 热门板块。
+    await segments.nth(1).click();
+    await expect(segments.nth(1)).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
+    await expect(aShare.locator('section[data-section]')).toHaveCount(2, { timeout: 20_000 });
+    await expect(aShare).toContainText(/板块热点|Sector hotspots/);
+    await expect(aShare).toContainText(/热门板块|Hot sectors/);
+    await page.screenshot({ path: testInfo.outputPath('market-sectors.png'), fullPage: true });
+
+    // 「个股」：涨停池 + 四张排行榜。
+    await segments.nth(2).click();
+    await expect(aShare.locator('section[data-section]')).toHaveCount(2, { timeout: 20_000 });
+    await expect(aShare).toContainText(/涨停池|Limit-up pool/);
+    await expect(aShare).toContainText(/个股排行|Stock movers/);
+    await aShare.locator('section[data-section="limit-up"]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('market-limit-up.png'), fullPage: true });
     await aShare.locator('section[data-section="movers"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('market-movers.png'), fullPage: true });
-    await aShare.locator('section[data-section="hotspots"]').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath('market-hotspots.png'), fullPage: true });
   });
 
   test('滑动手势：拖拽 / 触控板 / 键盘都能翻页', async ({ page }) => {
@@ -82,15 +96,19 @@ test.describe('US-17 行情页的分类版式', () => {
 
   test('滚动后分类条粘在顶部，页头位移并淡出（视差）', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
+    // 用矮视口 + 内容最多的「个股」段，保证一定滚得动：视差/粘滞要的是几何，
+    // 不是某个高度下的版式。涨停池来自 push2ex（与 push2 的横截面数据不同源）。
+    await page.setViewportSize({ width: 1440, height: 520 });
     const panel = await openMarket(page);
-    // 切到 A 股：内容更长，滚得动。
-    await openMarketTab(page, 'a-share');
+    const aShare = await openMarketTab(page, 'a-share');
+    await aShare.locator('[data-segment="stocks"]').click();
+    await expect(aShare.locator('.dsh-invest-market-limit-up-row').first()).toBeVisible({ timeout: 90_000 });
     await expect.poll(
       () => panel.evaluate((element) => element.scrollHeight - element.clientHeight),
       { timeout: 20_000 },
-    ).toBeGreaterThan(120);
+    ).toBeGreaterThan(100);
     await panel.evaluate((element) => {
-      element.scrollTop = Math.min(element.scrollHeight - element.clientHeight, 360);
+      element.scrollTop = Math.min(element.scrollHeight - element.clientHeight, 240);
       element.dispatchEvent(new Event('scroll', { bubbles: true }));
     });
     await page.waitForTimeout(350);
@@ -110,14 +128,14 @@ test.describe('US-17 行情页的分类版式', () => {
       };
     });
     expect(geometry).not.toBeNull();
-    expect(geometry!.scrollTop).toBeGreaterThan(120);
+    expect(geometry!.scrollTop).toBeGreaterThan(100);
     expect(geometry!.scrolled).toBe('true');
     // 分类条粘在顶部（允许 1px 亚像素差）。
     expect(Math.abs(geometry!.offset)).toBeLessThanOrEqual(1);
     // 页头按滚动距离位移，并且已经淡出到看不见。
     expect(geometry!.transform).not.toBe('none');
     expect(geometry!.opacity).toBeLessThan(0.2);
-    await page.screenshot({ path: testInfo.outputPath('market-scrolled.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('market-scrolled.png') });
   });
 });
 

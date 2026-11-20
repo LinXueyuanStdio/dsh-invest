@@ -21,6 +21,10 @@ export const DICT_EN = {
   'status.break': 'Lunch break',
   'status.closed': 'Closed',
 
+  'aShare.segments': 'A-share views',
+  'aShare.segment.market': 'Market',
+  'aShare.segment.sectors': 'Sectors',
+  'aShare.segment.stocks': 'Stocks',
   'tabs.label': 'Market categories',
   'category.global': 'Global',
   'category.a-share': 'A-shares',
@@ -64,6 +68,7 @@ export const DICT_EN = {
   'section.indices': 'A-share indices',
   'section.pulse': 'Market pulse',
   'section.capitalFlow': 'Main funds',
+  'section.hotSectors': 'Hot sectors',
   'section.limitUp': 'Limit-up pool',
   'limitUp.count': '{count} limit-up',
   'limitUp.streak': '{count}-day streak',
