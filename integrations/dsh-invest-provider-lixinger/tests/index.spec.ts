@@ -8,7 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DatasetProvider, ProviderConfigBackend } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 import {
+  COMPANY_ANNOUNCEMENT_DATASET,
   COMPANY_DIVIDEND_DATASET,
+  COMPANY_EQUITY_CHANGE_DATASET,
+  COMPANY_PLEDGE_DATASET,
   COMPANY_FINANCIALS_DATASET,
   COMPANY_FUNDAMENTAL_DATASET,
   COMPANY_PROFILE_DATASET,
@@ -18,6 +21,7 @@ import {
   INDEX_CANDLESTICK_DATASET,
   INDEX_CONSTITUENTS_DATASET,
   INDEX_FUNDAMENTAL_DATASET,
+  INDEX_PROFILE_DATASET,
   TRACKING_FUND_DATASET,
 } from '../src/shared/dataset.ts';
 
@@ -83,10 +87,14 @@ describe('apply', () => {
       TRACKING_FUND_DATASET,
       INDEX_FUNDAMENTAL_DATASET,
       INDEX_CONSTITUENTS_DATASET,
+      INDEX_PROFILE_DATASET,
       COMPANY_FUNDAMENTAL_DATASET,
       COMPANY_FINANCIALS_DATASET,
       COMPANY_PROFILE_DATASET,
       COMPANY_DIVIDEND_DATASET,
+      COMPANY_EQUITY_CHANGE_DATASET,
+      COMPANY_PLEDGE_DATASET,
+      COMPANY_ANNOUNCEMENT_DATASET,
       INDEX_CANDLESTICK_DATASET,
       FUND_PROFILE_DATASET,
       FUND_NET_VALUE_DATASET,
@@ -99,7 +107,7 @@ describe('apply', () => {
   it('撤销后两处注册都撤掉', () => {
     const { ctx, datasets, backends, disposers } = fakeCtx();
     apply(ctx as never);
-    expect(datasets).toHaveLength(11);
+    expect(datasets).toHaveLength(15);
     expect(backends).toHaveLength(1);
 
     for (const dispose of disposers) dispose();
@@ -110,7 +118,7 @@ describe('apply', () => {
   it('宿主没有配置面时只少一张卡片，dataset 照旧注册', () => {
     const { ctx, datasets, backends } = fakeCtx({ providerConfig: false });
     expect(() => apply(ctx as never)).not.toThrow();
-    expect(datasets).toHaveLength(11);
+    expect(datasets).toHaveLength(15);
     expect(backends).toHaveLength(0);
   });
 });

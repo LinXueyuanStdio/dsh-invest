@@ -43,6 +43,9 @@ export const AREA_PATHS: Readonly<Record<LixingerArea, {
   readonly fs: string;
   readonly profile: string;
   readonly dividend: string;
+  readonly equityChange: string;
+  readonly pledge: string;
+  readonly announcement: string;
   readonly index: string;
   readonly indexFundamental: string;
   readonly indexConstituents: string;
@@ -54,6 +57,10 @@ export const AREA_PATHS: Readonly<Record<LixingerArea, {
     fs: '/api/cn/company/fs',
     profile: '/api/cn/company/profile',
     dividend: '/api/cn/company/dividend',
+    equityChange: '/api/cn/company/equity-change',
+    pledge: '/api/cn/company/pledge',
+    // 美股公告上游没实现（调用 500），dataset 会对 us 直接回 not-covered。
+    announcement: '/api/cn/company/announcement',
     index: '/api/cn/index',
     indexFundamental: '/api/cn/index/fundamental',
     indexConstituents: '/api/cn/index/constituents',
@@ -65,6 +72,10 @@ export const AREA_PATHS: Readonly<Record<LixingerArea, {
     fs: '/api/hk/company/fs',
     profile: '/api/hk/company/profile',
     dividend: '/api/hk/company/dividend',
+    equityChange: '/api/hk/company/equity-change',
+    pledge: '/api/hk/company/pledge',
+    // 美股公告上游没实现（调用 500），dataset 会对 us 直接回 not-covered。
+    announcement: '/api/hk/company/announcement',
     index: '/api/hk/index',
     indexFundamental: '/api/hk/index/fundamental',
     indexConstituents: '/api/hk/index/constituents',
@@ -74,9 +85,13 @@ export const AREA_PATHS: Readonly<Record<LixingerArea, {
     info: '/api/us/company',
     fundamental: '/api/us/company/fundamental',
     fs: '/api/us/company/fs',
-    // 上游没有实现美股的公司资料（`CompanyNameChangeDao` 报 not found），调用会 500。
+    // 上游没有实现美股的公司资料与公告（`CompanyNameChangeDao` not found），
+    // 调用会 500；dataset 对 us 直接回 not-covered。
     profile: '',
     dividend: '/api/us/company/dividend',
+    equityChange: '/api/us/company/equity-change',
+    pledge: '/api/us/company/pledge',
+    announcement: '',
     index: '/api/us/index',
     indexFundamental: '/api/us/index/fundamental',
     indexConstituents: '/api/us/index/constituents',
