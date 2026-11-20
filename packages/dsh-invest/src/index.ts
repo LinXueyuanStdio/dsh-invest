@@ -2944,7 +2944,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 是 `history-not-installed` 还是跳过资金费结算。
    */
 
-  async function paperBarOf(venue: string, marketType: string, instrumentId: string): Promise<PaperBar | undefined> {
+  async function paperBarOf(venue: string, marketType: string, instrumentId: string, timeframe?: string): Promise<PaperBar | undefined> {
     const reader = lakeReader;
     if (reader === undefined) return undefined;
     try {
@@ -2952,7 +2952,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const first = listed.find((item) => {
         try {
           const key = parseSeriesId(item.seriesId);
-          return key.marketType === marketType && key.kind === 'trade';
+          return key.marketType === marketType && key.kind === 'trade'
+            && (timeframe === undefined || key.tf === timeframe);
         } catch {
           return false;
         }

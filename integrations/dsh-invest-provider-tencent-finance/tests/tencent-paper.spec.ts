@@ -52,13 +52,34 @@ function paperOf(venue: string, market: string, scopeValue: ExecutorScope) {
 }
 
 describe('Tencent paper 执行器', () => {
-  it('5 个 manifest 投影出 6 个 paper 执行器', () => {
+  it('6 个 manifest 投影出 7 个 paper 执行器', () => {
     const ids = tencentManifests().flatMap((manifest) =>
       (manifest.facets.execution?.caps.markets ?? []).map((market) => manifest.facets.execution!.createIn!('paper', market, scope()).id));
     expect(ids.sort()).toEqual([
       'paper:tencent.bj:stock', 'paper:tencent.hk:stock', 'paper:tencent.sh:stock',
       'paper:tencent.sz:stock', 'paper:tencent:etf', 'paper:tencent:stock',
+      'paper:tencent:stock:1d',
     ]);
+  });
+
+  it('日线变体 paper:tencent:stock:1d 只读 1d 序列', async () => {
+    const seen: { venue?: string; market?: string; tf?: string } = {};
+    const base = scope({ 'stock:sh600519': 10 });
+    const pinned = {
+      ...base,
+      paper: {
+        ...base.paper!,
+        async bar(venue: string, market: string, instrumentId: string, tf?: string) {
+          seen.venue = venue; seen.market = market; seen.tf = tf;
+          return base.paper!.bar(venue, market, instrumentId, tf);
+        },
+      },
+    } as ExecutorScope;
+    const ex = tencentManifests().find((m) => m.id === 'tencent-1d')!
+      .facets.execution!.createIn!('paper', 'stock', pinned);
+    expect(ex.id).toBe('paper:tencent:stock:1d');
+    await ex.place(intent(), account());
+    expect(seen).toEqual({ venue: 'tencent', market: 'stock', tf: '1d' });
   });
 
   it('A 股一手 100 股，佣金最低 5 元并含过户费', async () => {

@@ -62,6 +62,8 @@ export interface TencentPaperOptions {
   readonly dataMarketType: string;
   readonly currency: TencentPaperCurrency;
   readonly rules: TencentMarketRules;
+  /** 只认这个周期的已安装 bar（日线变体传 `1d`）。 */
+  readonly timeframe?: string;
   readonly now?: () => number;
 }
 
@@ -175,7 +177,7 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
   async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
     if (data === undefined) return fallback;
     try {
-      const bar: PaperBar | undefined = await data.bar(options.dataVenue, options.dataMarketType, intent.instrumentId);
+      const bar: PaperBar | undefined = await data.bar(options.dataVenue, options.dataMarketType, intent.instrumentId, options.timeframe);
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
     } catch {
       // 读不到就用参考价；paper 不因为湖缺数据而拒单。

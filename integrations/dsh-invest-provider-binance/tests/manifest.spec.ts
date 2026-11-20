@@ -3,7 +3,7 @@ import type { ConnectionInit, EgressPort, HistoryQuery, StreamSpec, VenueManifes
 import { createHostFeed } from '../../../packages/dsh-invest/src/host/feed/index.ts';
 import { projectVenue } from '../../../packages/dsh-invest/src/host/invest/project.ts';
 import { binanceManifests, binanceVelaOf } from '../src/shared/manifest.ts';
-import { binanceExecutionFacet } from '../src/index.ts';
+import { binanceDailyExecutionFacet, binanceExecutionFacet } from '../src/index.ts';
 import { fakeHttp } from './helpers.ts';
 
 const manifests = binanceManifests();
@@ -369,5 +369,21 @@ describe('图表下单的标的身份（execution.instrumentIdOf）', () => {
   it('测试网也带同一个钩子（同一个身份，不按 manifest 分叉）', () => {
     const testnet = binanceManifests(binanceExecutionFacet())[1]!;
     expect(testnet.facets.execution).toBeUndefined();
+  });
+});
+
+describe('日线变体（binance-1d）', () => {
+  it('只声明现货 + paper；执行器 id 带 -1d 后缀', () => {
+    const daily = binanceManifests(undefined, binanceDailyExecutionFacet())[2]!;
+    expect(daily.id).toBe('binance-1d');
+    expect(daily.markets.map((one) => one.family)).toEqual(['spot']);
+    expect(daily.facets.lake).toBeUndefined();
+    expect(daily.facets.execution!.caps.modes).toEqual(['paper']);
+    expect(daily.facets.execution!.executorId!('paper', 'spot')).toBe('paper:binance:spot:1d');
+  });
+
+  it('默认不注册日线变体（只有传了切面才有第三条 manifest）', () => {
+    expect(binanceManifests()).toHaveLength(2);
+    expect(binanceManifests(undefined, binanceDailyExecutionFacet())).toHaveLength(3);
   });
 });

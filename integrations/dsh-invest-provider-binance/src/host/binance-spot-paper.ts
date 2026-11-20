@@ -59,6 +59,10 @@ export interface BinanceSpotPaperOptions {
   readonly scope: ExecutorScope;
   readonly id: string;
   readonly venue: string;
+  /** 行情湖里的 venue；日线变体用 `binance` 读，身份仍是 `binance-1d`。 */
+  readonly dataVenue?: string;
+  /** 只认这个周期的已安装 bar（日线执行器传 `1d`）。 */
+  readonly timeframe?: string;
   readonly now?: () => number;
   /** 覆盖现货费率（基点）；缺省 Binance VIP0 的 10/10。 */
   readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
@@ -134,6 +138,7 @@ export interface SpotSnapshot {
  */
 export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions): BinanceSpotPaperExecutor {
   const now = options.now ?? (() => Date.now());
+  const dataVenue = options.dataVenue ?? options.venue;
   const data: PaperMarketData | undefined = options.scope.paper;
   const fees = {
     makerBps: options.fees?.makerBps ?? DEFAULT_FEES.makerBps,
@@ -148,7 +153,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     if (cached !== undefined && at - cached.at < MARK_TTL_MS) return cached.price;
     if (data === undefined) return cached?.price ?? fallback;
     try {
-      const bar = await data.bar(options.venue, 'spot', paperInstrumentIdOf(symbol));
+      const bar = await data.bar(dataVenue, 'spot', paperInstrumentIdOf(symbol), options.timeframe);
       if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
       marks.set(symbol, { at, price: bar.close });
       return bar.close;
@@ -249,12 +254,12 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
 
     async place(intent, account) {
       const prefix = paperVenueOf(intent.instrumentId);
-      if (prefix !== undefined && prefix !== options.venue) {
-        throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${options.venue}`);
+      if (prefix !== undefined && prefix !== dataVenue) {
+        throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${dataVenue}`);
       }
       let price: number;
       if (data !== undefined) {
-        const bar: PaperBar | undefined = await data.bar(options.venue, 'spot', intent.instrumentId);
+        const bar: PaperBar | undefined = await data.bar(dataVenue, 'spot', intent.instrumentId, options.timeframe);
         if (bar === undefined) {
           // 本地没有这个标的的 bar 时，限价/参考价仍然足以成交；不因为没有湖数据拒单。
           const reference = paperPriceOf(intent);
@@ -264,7 +269,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
         const matched = paperMatchBar(intent, bar);
         if ('error' in matched) throw paperExecutionError(matched.error);
         price = matched.price;
-        const instrument = await data.instrument(options.venue, 'spot', intent.instrumentId);
+        const instrument = await data.instrument(dataVenue, 'spot', intent.instrumentId);
         const sized = paperSizeOrder(instrument, intent.qty, price);
         if ('error' in sized) throw paperExecutionError(sized.error);
         const adjusted: OrderIntent = sized.qty === intent.qty && sized.price === price

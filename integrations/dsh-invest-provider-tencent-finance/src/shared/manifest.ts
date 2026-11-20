@@ -8,7 +8,7 @@
  */
 
 import type { DataKind, DetailFacet, ExecutionFacet, LakeFacet, MarketKey, Timeframe, VenueManifest } from 'dsh-invest';
-import { tencentCatalogFacet, tencentHistoryFacet, tencentMarkets } from '../host/facets.ts';
+import { tencentAccepts, tencentCatalogFacet, tencentHistoryFacet, tencentMarkets } from '../host/facets.ts';
 import { tencentDetailProvider } from '../host/detail.ts';
 import { createTencentStockDriver, LAKE_CALENDAR } from '../host/lake.ts';
 import { A_SHARE_HOLIDAYS } from '../host/holidays.ts';
@@ -99,22 +99,26 @@ function executionOf(
   dataMarket: string,
   currency: 'CNY' | 'HKD',
   rules: TencentMarketRules,
+  timeframe?: string,
+  executorId?: (mode: 'paper' | 'testnet' | 'live', market: MarketKey) => string,
 ): ExecutionFacet {
+  const idOf = executorId ?? ((mode: 'paper' | 'testnet' | 'live', market: MarketKey) => `${mode}:${venue}:${market}`);
   return {
     perMarket: true,
     caps: { modes: ['paper'], markets, methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'] },
     credential: [],
-    executorId: (mode, market) => `${mode}:${venue}:${market}`,
+    executorId: idOf,
     createIn(mode, market, scope) {
       return createTencentPaperExecutor({
         scope,
-        id: `${mode}:${venue}:${market}`,
+        id: idOf(mode, market),
         venue,
         marketType: market,
         dataVenue: SOURCE_ID,
         dataMarketType: dataMarket,
         currency,
         rules,
+        ...(timeframe === undefined ? {} : { timeframe }),
         now: scope.now,
       });
     },
@@ -196,5 +200,42 @@ export function tencentManifests(): readonly VenueManifest[] {
     subVenue('tencent.sz', { zh: '深市 A 股', en: 'Shenzhen A-shares' }, ['SZSE'], (ticker) => /^sz\d{6}$/i.test(ticker.trim())),
     subVenue('tencent.bj', { zh: '北交所', en: 'Beijing Stock Exchange' }, ['BSE'], (ticker) => /^bj\d{6}$/i.test(ticker.trim())),
     subVenue('tencent.hk', { zh: '港股', en: 'Hong Kong stocks' }, [], (ticker) => /^hk\d{5}$/i.test(ticker.trim()), tencentHkCatalogFacet()),
+    dailyVenue(),
   ];
+}
+
+/**
+ * A 股日线变体：身份是 `tencent-1d`，行情仍读 `tencent/stock` 的 **1d** 序列。
+ *
+ * 为什么单独一个 venue：核心按 `(venue, market, mode)` 投影执行器，同一个
+ * `tencent:stock` 放不下第二个模拟盘；`-1d` 后缀让执行器 id 变成
+ * `paper:tencent-1d:stock`，与全周期执行器并存而不冲突。
+ */
+function dailyVenue(): VenueManifest {
+  return {
+    id: 'tencent-1d',
+    display: { zh: '腾讯日线', en: 'Tencent Daily' },
+    description: SOURCE_DESCRIPTION,
+    assetClass: 'equity',
+    marketType: 'stock',
+    order: 11,
+    aliases: [],
+    markets: [{
+      family: 'stock',
+      display: { zh: 'A 股（日线）', en: 'A-shares (daily)' },
+      symbols: { matches: tencentAccepts },
+      clock: {
+        timezone: 'Asia/Shanghai',
+        sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+        holidays: A_SHARE_HOLIDAYS,
+      },
+    }],
+    facets: {
+      catalog: tencentCatalogFacet(),
+      history: tencentHistoryFacet(),
+      // 不声明 lake：`tencent/stock` 的驱动已由主 venue 注册。
+      execution: executionOf('tencent-1d', ['stock'], 'stock', 'CNY', A_SHARE_RULES, '1d', (mode) => `${mode}:tencent:stock:1d`),
+      detail: detailOf(),
+    },
+  };
 }

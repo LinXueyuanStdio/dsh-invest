@@ -73,6 +73,8 @@ export interface FmpPaperOptions {
   readonly id: string;
   readonly venue: string;
   readonly marketType: string;
+  /** 只认这个周期的已安装 bar（FMP 的湖目前是 EOD，传 `1d`）。 */
+  readonly timeframe?: string;
   readonly now?: () => number;
 }
 
@@ -138,7 +140,7 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
   async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
     if (data === undefined) return fallback;
     try {
-      const bar: PaperBar | undefined = await data.bar(options.venue, options.marketType, intent.instrumentId);
+      const bar: PaperBar | undefined = await data.bar(options.venue, options.marketType, intent.instrumentId, options.timeframe);
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
     } catch {
       // 湖没起来/没安装：回落参考价，paper 不因缺数据拒单。

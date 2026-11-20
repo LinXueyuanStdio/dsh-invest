@@ -189,8 +189,13 @@ export interface PaperFundingRecord {
  * 资金费」。缺省（湖没起来/没安装）时返回 undefined，由执行器决定降级方式。
  */
 export interface PaperMarketData {
-  /** 已安装的最后一根 trade bar；没有数据时 undefined。 */
-  bar(venue: string, marketType: string, instrumentId: string): Promise<PaperBar | undefined>;
+  /**
+   * 已安装的最后一根 trade bar；没有数据时 undefined。
+   *
+   * `timeframe` 给了就只认这个周期（日线执行器必须钉死 1d，不能因为湖里装了
+   * 1m 就悄悄用分钟线撮合）；不给仍是「已安装的任意周期」。
+   */
+  bar(venue: string, marketType: string, instrumentId: string, timeframe?: string): Promise<PaperBar | undefined>;
   /** 标的的 tick/step/minNotional；没有 instrument.json 时 undefined（不做取整）。 */
   instrument(venue: string, marketType: string, instrumentId: string): Promise<PaperInstrument | undefined>;
   /** 本地资金费记录；没有驱动/未回填时 undefined。 */

@@ -32,7 +32,7 @@ function scope(prices: Readonly<Record<string, number>> = {}): ExecutorScope {
 }
 
 function account(balance = 10_000): TradingAccount {
-  return { id: 'a1', label: 'us paper', executorId: 'paper:fmp:stock', mode: 'paper', balance, defaultRiskRuleId: 'full-access', createdAt: 1, updatedAt: 1 };
+  return { id: 'a1', label: 'us paper', executorId: 'paper:fmp:us-stock:1d', mode: 'paper', balance, defaultRiskRuleId: 'full-access', createdAt: 1, updatedAt: 1 };
 }
 
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
@@ -51,14 +51,14 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
 }
 
 function create(prices: Readonly<Record<string, number>> = {}) {
-  return createFmpPaperExecutor({ scope: scope(prices), id: 'paper:fmp:stock', venue: 'fmp', marketType: 'stock', now: () => T0 });
+  return createFmpPaperExecutor({ scope: scope(prices), id: 'paper:fmp:us-stock:1d', venue: 'fmp', marketType: 'stock', now: () => T0 });
 }
 
 describe('FMP paper 执行器', () => {
-  it('manifest 投影出 paper:fmp:stock', () => {
+  it('manifest 投影出 paper:fmp:us-stock:1d', () => {
     const manifest = fmpManifests({ credentials: undefined } as never)[0]!;
     const ex = manifest.facets.execution!.createIn!('paper', 'stock', scope());
-    expect(ex.id).toBe('paper:fmp:stock');
+    expect(ex.id).toBe('paper:fmp:us-stock:1d');
     expect(ex.mode).toBe('paper');
     expect(ex.market).toBe('spot');
   });
