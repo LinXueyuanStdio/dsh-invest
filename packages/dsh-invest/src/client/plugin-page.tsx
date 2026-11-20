@@ -23,6 +23,7 @@ import { NAMESPACE, PANEL_ID, WORKBENCH_BUNDLE } from './constants.ts';
 import { describeError } from '../shared/errors.ts';
 import type { ProviderConfigApi, ProviderConfigList } from './provider-config-api.ts';
 import type { ProviderStatusApi } from './provider-status-api.ts';
+import type { ScenesApi } from './scenes-api.ts';
 import type { ProviderStatusEntry, ProviderStatusList } from '../shared/provider-status.ts';
 import type { ProviderConfigView } from '../shared/provider-config.ts';
 import {
@@ -35,6 +36,7 @@ import {
 } from './provider-catalog.ts';
 import { BADGE_ID, ProviderBadges, ProviderDetailSection, SECTION_ID } from './plugin-detail.tsx';
 import { ProviderConfigEditor } from './components/provider-settings.tsx';
+import { SceneSelection } from './components/scene-selection.tsx';
 import { currentInvestService } from './invest/current.ts';
 import type { InvestSettingsStore } from './settings.ts';
 import type { LocaleSource } from './locale-source.ts';
@@ -72,6 +74,8 @@ export interface PluginPageBindings {
   readonly providerConfigs?: ProviderConfigApi;
   /** 缺省取壳上的状态客户端。 */
   readonly providerStatus?: ProviderStatusApi;
+  /** 场景诊断客户端；缺省组件自己按同源 fetch 建一个。 */
+  readonly scenes?: ScenesApi;
   /** 板式开关；Remote 不可用时 `getSnapshot()` 为 false。 */
   readonly rowToggles?: RowToggleSeat;
   readonly warn?: (message: string) => void;
@@ -285,6 +289,7 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
   const [restart, setRestart] = useState<Record<string, boolean>>({});
   const [dialog, setDialog] = useState<string | undefined>(undefined);
   const [query, setQuery] = useState('');
+  const scenesApi = bindings.scenes ?? getShell()?.scenes;
   if (view !== undefined && view !== 'page') return null;
 
   const status = statuses.read;
@@ -471,6 +476,9 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
           createElement('span', { className: 'dsh-invest-board-row-title' }, kit.t('pluginPage.componentsRowTitle')),
           createElement('span', { className: 'dsh-invest-board-row-desc' }, kit.t('pluginGroup.workbenchDesc'))),
         createElement('span', { className: 'dsh-invest-board-row-meta' }, kit.t('pluginPage.componentsRowMeta')))),
+    query.trim() === '' && scenesApi !== undefined
+      ? createElement(SceneSelection, { localeSource: bindings.localeSource, api: scenesApi })
+      : null,
     status.status === 'failed'
       ? createElement(ReadFailure, { message: status.message, label: 'pluginPage.providersFailed', t: kit.t, onRetry: statuses.reload })
       : null,
