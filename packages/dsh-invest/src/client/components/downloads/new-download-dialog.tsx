@@ -29,8 +29,7 @@
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
-import { createPortal } from 'react-dom';
-import { Button, Input, Pill, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, Input, Modal, Pill } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   TIMEFRAMES,
   type CreateDownloadInput,
@@ -126,8 +125,6 @@ function usableMarket(market: MarketView): boolean {
 export function NewDownloadDialog({
   t, markets, api, readOnly = false, initial, onCancel, onSubmit, now = Date.now,
 }: NewDownloadDialogProps): ReactElement {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  useModalLayer(dialogRef, true, onCancel);
   // 同一个表单可能被挂两次(比如两次打开),固定 id 会让 label 指向另一个实例的 select。
   const marketFieldId = useId();
 
@@ -144,7 +141,7 @@ export function NewDownloadDialog({
   });
   const [fromDays, setFromDays] = useState<number | undefined>(initial?.fromDays ?? DEFAULT_FROM_DAYS);
   const [fromDay, setFromDay] = useState<number | undefined>(undefined);
-  const [toDay, setToDay] = useState<number | undefined>(initial?.to);
+  const [toDay, setToDay] = useState<number | undefined>(initial?.to ?? today);
   const [action, setAction] = useState<CreateDownloadInput['action']>('static');
   const [selectorKind, setSelectorKind] = useState<SelectorInput['kind']>('all');
   const [rankText, setRankText] = useState('100');
@@ -229,17 +226,16 @@ export function NewDownloadDialog({
     });
   }, [action, from, market, now, onSubmit, problem, selector, t, tfs, toEnd]);
 
-  return createPortal(
-    (
-      <div className="dsh-invest-downloads-modal-backdrop">
-        <div
-          ref={dialogRef}
-          className="dsh-invest-downloads-dialog"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('downloads.new.title')}
-          data-testid="downloads-new-dialog"
-        >
+  return (
+    <>
+      <Modal
+        open
+        headless
+        title={t('downloads.new.title')}
+        onClose={onCancel}
+        className="dsh-invest-downloads-dialog"
+      >
+        <div className="dsh-invest-downloads-dialog-inner" data-testid="downloads-new-dialog">
           <div className="dsh-invest-downloads-dialog-head">
             <h3 className="dsh-invest-downloads-dialog-title">{t('downloads.new.title')}</h3>
           </div>
@@ -260,7 +256,7 @@ export function NewDownloadDialog({
                     onChange={(event) => { chooseMarket(event.target.value); }}
                   >
                     {usable.map((one) => (
-                      <option key={marketKeyOf(one)} value={marketKeyOf(one)}>{`${one.label} · ${marketTypeLabelOf(t, one.marketType)}`}</option>
+                      <option key={marketKeyOf(one)} value={marketKeyOf(one)}>{one.label}</option>
                     ))}
                   </select>
                 </div>
@@ -441,8 +437,9 @@ export function NewDownloadDialog({
             </Button>
           </div>
         </div>
+      </Modal>
 
-        {picking === 'from' ? (
+      {picking === 'from' ? (
           <DatePickerDialog
             t={t}
             {...(fromDay === undefined ? {} : { value: fromDay })}
@@ -471,8 +468,6 @@ export function NewDownloadDialog({
             onApply={(next) => { setSymbols(next); setPicking(undefined); setError(undefined); }}
           />
         ) : null}
-      </div>
-    ),
-    document.body,
+    </>
   );
 }
