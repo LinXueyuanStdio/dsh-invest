@@ -38,6 +38,7 @@ export function eastmoneyExecutionFacet(venue: string, market: string): Executio
       venue,
       market: one,
       scope,
+      timeframe: '1d',
     }),
   };
 }

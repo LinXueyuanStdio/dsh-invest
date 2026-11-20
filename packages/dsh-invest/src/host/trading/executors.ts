@@ -67,6 +67,27 @@ export interface TradingExecutor {
    */
   readonly marketType?: string;
   /**
+   * 这个执行器只读的数据周期（例如日线变体是 `1d`）。
+   *
+   * 它同时是「为什么这个执行器 exist」的说明：同一个市场可以有全周期与只吃日线
+   * 的两个执行器，消费方不必从 id 后缀猜。
+   */
+  readonly timeframe?: string;
+  /** 记账币（`USDT` / `BTC` / `CNY` / `HKD` / `USD` …）；现货账户显示余额/费用时不用再猜。 */
+  readonly settleCurrency?: string;
+  /** 账户性质：现金、保证金还是衍生品。缺省按 `market` 推断（spot=cash / perp=derivative）。 */
+  readonly accountKind?: 'cash' | 'margin' | 'derivative';
+  /** 是否支持杠杆。不声明时按 `market === 'perp'` 兜底。 */
+  readonly supportsLeverage?: boolean;
+  /** 最大杠杆；未知时缺省。 */
+  readonly maxLeverage?: number;
+  /** 是否允许做空（现金现货/ETF 不行，永续可以）。 */
+  readonly supportsShort?: boolean;
+  /** 手续费（基点）；给界面估算与 agent 说明用，不参与撮合。 */
+  readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
+  /** 一手多少股/张；给下单数量提示用。 */
+  readonly lotSize?: number;
+  /**
    * 是否出现在 `/executors` 的“可新建”列表里。
    *
    * 插件可以用它把执行器从可新建列表里隐藏，但保留给已有账户/历史 Executor Session ——

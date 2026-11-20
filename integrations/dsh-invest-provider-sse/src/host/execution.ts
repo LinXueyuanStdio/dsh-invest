@@ -41,6 +41,7 @@ export function sseExecutionFacet(venue: string, market: string): ExecutionFacet
       marketType: one,
       scope,
       rules: SSE_ETF_RULES,
+      timeframe: '1d',
       now: scope.now,
     }),
   };
