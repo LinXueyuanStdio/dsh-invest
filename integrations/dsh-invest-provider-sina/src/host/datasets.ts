@@ -21,6 +21,7 @@ import {
   SINA_COMPONENT_URL,
   SINA_GLOBAL_DATASET,
   SINA_INDEX_CONSTITUENTS_DATASET,
+  SINA_OPTION_CHAIN_DATASET,
   SINA_QUOTES_URL,
   SINA_REFERER,
   USER_AGENT,
@@ -29,6 +30,8 @@ import {
   type GlobalPayload,
   type GlobalQuote,
   type SinaConstituentRow,
+  type OptionChainPayload,
+  type OptionContract,
   type SinaIndexConstituentsPayload,
 } from '../shared/datasets.ts';
 
@@ -322,7 +325,7 @@ export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProv
       return payload;
     },
   };
-  return [dataset, indexConstituents()];
+  return [dataset, indexConstituents(), optionChain()];
 }
 
 /** 成分页最大页数；超过就 not-covered（不截断），大指数交给东财/交易所。 */
@@ -469,6 +472,140 @@ function indexConstituents(): DatasetProvider {
         unique.push(row);
       }
       return { index, rows: unique } satisfies SinaIndexConstituentsPayload;
+    },
+  };
+}
+
+
+/** 期权标的 → 新浪 cate。 */
+const OPTION_CATES: Readonly<Record<string, string>> = {
+  '510050': '50ETF',
+  '510300': '300ETF',
+  '588000': '科创50ETF',
+  '510500': '500ETF',
+};
+
+/** 解码新浪 GBK 文本（与成分页同一套）。 */
+function gbkText(bytes: Uint8Array): string {
+  return new TextDecoder('gbk').decode(bytes);
+}
+
+/** 取一个 GBK 文本端点；非 2xx 分类。 */
+async function fetchSinaText(port: EgressPort, url: string, what: string): Promise<string> {
+  let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
+  try {
+    response = await port.fetchJson(url, {
+      binary: true,
+      headers: { 'user-agent': USER_AGENT, referer: 'https://stock.finance.sina.com.cn/' },
+    });
+  } catch (error) {
+    throw new DatasetError('upstream-error', `${what}请求失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (response.status === 429) throw new DatasetError('rate-limited', `${what}被限速（HTTP 429）。`);
+  if (response.status < 200 || response.status >= 300) {
+    throw new DatasetError('upstream-error', `${what}返回 HTTP ${response.status}。`);
+  }
+  if (!(response.bytes instanceof Uint8Array) || response.bytes.byteLength === 0) {
+    throw new DatasetError('upstream-error', `${what}没有返回字节。`);
+  }
+  return gbkText(response.bytes);
+}
+
+/** 解析 `var hq_str_...="a,b,c";` 的字段。 */
+function assignmentFields(text: string): string[] {
+  const inside = /="([^"]*)"/.exec(text)?.[1];
+  return inside === undefined || inside === '' ? [] : inside.split(',');
+}
+
+/** 解析期权 T 报价。 */
+function optionOf(code: string, type: 'call' | 'put', fields: readonly string[]): OptionContract | undefined {
+  if (fields.length < 43) return undefined;
+  const numberAt = (at: number): number | undefined => {
+    const parsed = Number(fields[at]);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  };
+  const strike = numberAt(7);
+  const name = fields[37]?.trim();
+  if (strike === undefined || name === undefined || name === '') return undefined;
+  return {
+    code: code.replace(/^CON_OP_/, ''),
+    name,
+    type,
+    strike,
+    ...(numberAt(2) === undefined ? {} : { last: numberAt(2) }),
+    ...(numberAt(6) === undefined ? {} : { changePct: numberAt(6) }),
+    ...(numberAt(5) === undefined ? {} : { openInterest: numberAt(5) }),
+    ...(numberAt(41) === undefined ? {} : { volume: numberAt(41) }),
+  };
+}
+
+/** 造 `sina:option-chain`（只取近月，每侧最多 5 档）。 */
+function optionChain(): DatasetProvider {
+  return {
+    id: SINA_OPTION_CHAIN_DATASET,
+    title: { zh: 'ETF 期权链', en: 'ETF option chain' },
+    description: { zh: '新浪近月 T 型报价（50/300/500/科创50ETF）', en: 'Sina near-month option quotes' },
+    minIntervalMs: 60_000,
+    cacheTtlMs: 300_000,
+    classifyError: classifyDatasetError,
+    params: { underlying: { type: 'string', description: '510050 / 510300 / 588000 / 510500' } },
+    async read(ctx) {
+      const raw = ctx.params['underlying'];
+      const underlying = typeof raw === 'string' ? raw.trim() : '';
+      const cate = OPTION_CATES[underlying];
+      if (cate === undefined) {
+        throw new DatasetError('bad-args', 'underlying 必须是 510050/510300/588000/510500。');
+      }
+      const monthsUrl = 'https://stock.finance.sina.com.cn/futures/api/openapi.php/'
+        + `StockOptionService.getStockName?exchange=null&cate=${encodeURIComponent(cate)}`;
+      const monthsBody = await (async () => {
+        try {
+          const response = await ctx.port.fetchJson(monthsUrl, {
+            headers: { 'user-agent': USER_AGENT, referer: 'https://stock.finance.sina.com.cn/' },
+          });
+          if (response.status < 200 || response.status >= 300) {
+            throw new DatasetError('upstream-error', `新浪期权月份返回 HTTP ${response.status}。`);
+          }
+          return response.body;
+        } catch (error) {
+          if (error instanceof DatasetError) throw error;
+          throw new DatasetError('upstream-error', `新浪期权月份请求失败：${error instanceof Error ? error.message : String(error)}`);
+        }
+      })();
+      const months = (monthsBody as { result?: { data?: { contractMonth?: unknown } } } | undefined)
+        ?.result?.data?.contractMonth;
+      const first = Array.isArray(months) ? months[0] : undefined;
+      if (typeof first !== 'string') {
+        throw new DatasetError('not-covered', '新浪没有返回这个 ETF 的期权月份。');
+      }
+      const [year, month] = first.split('-');
+      if (year === undefined || month === undefined) {
+        throw new DatasetError('upstream-error', '新浪期权月份格式异常。');
+      }
+      const yymm = `${year.slice(2)}${month}`;
+      const listText = await fetchSinaText(
+        ctx.port,
+        `https://hq.sinajs.cn/list=OP_UP_${underlying}${yymm},OP_DOWN_${underlying}${yymm}`,
+        '新浪期权合约清单',
+      );
+      const lists = listText.split('\n').map(assignmentFields);
+      const callCodes = (lists[0] ?? []).filter((one) => one.startsWith('CON_OP_')).slice(0, 5);
+      const putCodes = (lists[1] ?? []).filter((one) => one.startsWith('CON_OP_')).slice(0, 5);
+      const wanted = [
+        ...callCodes.map((code) => ({ code, type: 'call' as const })),
+        ...putCodes.map((code) => ({ code, type: 'put' as const })),
+      ];
+      const rows: OptionContract[] = [];
+      const quotes = await mapLimited(wanted, 4, async (one) => {
+        const text = await fetchSinaText(
+          ctx.port,
+          `https://hq.sinajs.cn/list=${one.code}`,
+          '新浪期权报价',
+        );
+        return optionOf(one.code, one.type, assignmentFields(text));
+      });
+      for (const quote of quotes) if (quote !== undefined) rows.push(quote);
+      return { underlying, month: first, rows } satisfies OptionChainPayload;
     },
   };
 }

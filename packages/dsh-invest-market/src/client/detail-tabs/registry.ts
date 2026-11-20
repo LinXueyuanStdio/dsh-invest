@@ -17,6 +17,8 @@ import { OwnershipTab } from './ownership.tsx';
 import { EtfHoldingsTab } from './etf-holdings.tsx';
 import { IndexValuationTab } from './index-valuation.tsx';
 import { GlobalQuoteTab } from './global-quote.tsx';
+import { OptionsTab } from './options.tsx';
+import { optionUnderlyingOf } from '../instrument-link.ts';
 import { globalIdOf } from '../instrument-link.ts';
 import { etfHoldingsOf } from '../instrument-link.ts';
 import { eastmoneyStockOf } from '../instrument-link.ts';
@@ -25,6 +27,14 @@ import type { DetailTabDeps, DetailTabSpec } from './types.ts';
 
 /** 目前注册的 tab；Phase 2/3 往这里加。 */
 export const DETAIL_TABS: readonly DetailTabSpec[] = [
+  {
+    id: 'market:options',
+    titleKey: 'detail.options',
+    templates: ['etf'],
+    order: 110,
+    when: (ctx) => optionUnderlyingOf(ctx.target.instrumentId) !== undefined,
+    render: (ctx, deps) => createElement(OptionsTab, { ctx, deps }),
+  },
   {
     id: 'market:global-quote',
     titleKey: 'detail.globalQuote',
