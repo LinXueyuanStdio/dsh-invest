@@ -158,9 +158,9 @@ export function manualStrategySlug(accountId: string): string {
 
 /** 已知失败码的双语说明。 */
 const ERROR_TEXT: Record<string, readonly [string, string]> = {
-  'session-not-running': ['这条 Executor Session 不在运行中,先恢复或新建一条。', 'That executorSession is not running; resume or create one.'],
-  'session-active': ['该账户已经有一个未结束的 Executor Session,先在交易页停止它。', 'This account already has an open executor session; stop it on the trade page first.'],
-  'session-required': ['这笔单需要一个运行中的 Executor Session。', 'This order needs a running executor session.'],
+  'session-not-running': ['这个执行会话不在运行中,先恢复或新建一个。', 'That executor session is not running; resume or create one.'],
+  'session-active': ['该账户已经有一个未结束的执行会话,先在交易页停止它。', 'This account already has an open executor session; stop it on the trade page first.'],
+  'session-required': ['这笔单需要一个运行中的执行会话。', 'This order needs a running executor session.'],
   'insufficient-funds': ['可用资金不足。', 'Not enough available funds.'],
   'insufficient-position': ['持仓不足,不能卖这么多。', 'Not enough position to sell that much.'],
   'symbol-not-allowed': ['这个标的不在账户的允许列表里。', 'This symbol is not in the account allowlist.'],
@@ -1056,13 +1056,13 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     const knownExecutorSession = executorSession;
     try {
       if (knownExecutorSession !== undefined && knownExecutorSession.execution.kind === 'live') {
-        error = text('保护单只支持 paper/testnet 的 Executor Session。', 'Protection only supports paper/testnet executor sessions.');
+        error = text('保护单只支持 paper/testnet 的执行会话。', 'Protection only supports paper/testnet executor sessions.');
         return;
       }
       const executorSession = await ensureExecutorSession();
       /* v8 ignore start -- knownExecutorSession 已挡住 live,这里只是兜底。 */
       if (executorSession.execution.kind === 'live') {
-        error = text('保护单只支持 paper/testnet 的 Executor Session。', 'Protection only supports paper/testnet executor sessions.');
+        error = text('保护单只支持 paper/testnet 的执行会话。', 'Protection only supports paper/testnet executor sessions.');
         return;
       }
       /* v8 ignore stop */
@@ -1697,16 +1697,16 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       : `${venue} · ${perp ? text('永续', 'Perpetual') : text('现货', 'Spot')}`;
     if (executorSession === undefined) {
       sessionNote.textContent = text(
-        '随手单 · 下单时自动创建一个 Manual Executor Session',
+        '随手单 · 下单时自动创建一个 手动执行会话',
         'Casual order · creates a manual executor session on submit',
       );
     } else if (sessionKind === 'session') {
       sessionNote.textContent = text(
-        `当前会话的 Executor Session · ${executorSession.name}${executorSession.status === 'running' ? '' : ` (${executorSession.status})`}`,
+        `当前会话绑定的执行会话 · ${executorSession.name}${executorSession.status === 'running' ? '' : ` (${executorSession.status})`}`,
         `Current session's executor session · ${executorSession.name}${executorSession.status === 'running' ? '' : ` (${executorSession.status})`}`,
       );
     } else {
-      sessionNote.textContent = text(`随手单 · Executor Session「${executorSession.name}」`, `Casual order · executor session "${executorSession.name}"`);
+      sessionNote.textContent = text(`随手单 · 执行会话「${executorSession.name}」`, `Casual order · executor session "${executorSession.name}"`);
     }
     buyButton.textContent = intentLabel('buy');
     sellButton.textContent = intentLabel('sell');

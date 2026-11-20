@@ -261,9 +261,9 @@ describe('复数 key', () => {
     expect(en(pluralKey('trading.strategy.sessionCount', 2), { count: 2 })).toBe('2 executor sessions');
 
     const zh = translate(DICT_ZH);
-    expect(zh(pluralKey('trading.sessions.count', 1), { count: 1 })).toBe('1 个 Executor Session');
-    expect(zh(pluralKey('trading.sessions.count', 2), { count: 2 })).toBe('2 个 Executor Session');
-    expect(zh(pluralKey('trading.strategy.sessionCount', 1), { count: 1 })).toBe('1 个 Executor Session');
-    expect(zh(pluralKey('trading.strategy.sessionCount', 2), { count: 2 })).toBe('2 个 Executor Session');
+    expect(zh(pluralKey('trading.sessions.count', 1), { count: 1 })).toBe('1 个执行会话');
+    expect(zh(pluralKey('trading.sessions.count', 2), { count: 2 })).toBe('2 个执行会话');
+    expect(zh(pluralKey('trading.strategy.sessionCount', 1), { count: 1 })).toBe('1 个执行会话');
+    expect(zh(pluralKey('trading.strategy.sessionCount', 2), { count: 2 })).toBe('2 个执行会话');
   });
 });

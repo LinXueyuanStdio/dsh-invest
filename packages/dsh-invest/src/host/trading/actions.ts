@@ -150,7 +150,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       code: 'not-operator',
       message: `executorSession ${executorSessionId} 属于会话 ${executorSession.sessionId}，那个会话现在还开着。`
         + '不要抢：在那个会话里继续；如果你想在这里接管，先用 ask_user_question 问用户，'
-        + '并说明「接管要先在那个会话里 session.stop 掉这条 Executor Session，再在这里新开一条」。',
+        + '并说明「接管要先在那个会话里 session.stop 掉这个执行会话，再在这里新开一条」。',
     };
   };
 
@@ -182,15 +182,15 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         : `持有它的会话是 ${holder}，但拿不到会话服务，无法确认它是否还在`;
     const ask = alive === true
       ? '用 ask_user_question 告诉用户这条策略正被另一个会话使用，问是在那个会话里继续，还是新建一条策略；不要自己抢。'
-      : '用 ask_user_question 问用户：「要不要把这条策略（和它的 Executor Session）绑到当前会话？」';
+      : '用 ask_user_question 问用户：「要不要把这条策略（和它的执行会话）绑到当前会话？」';
     const takeover = alive === true
       ? '只有用户明确要求接管时，才 strategy.detach → strategy.attach。'
-      : '同意后依次：strategy.detach → strategy.attach；再用 session.list 找出这条策略的 Executor Session，'
+      : '同意后依次：strategy.detach → strategy.attach；再用 session.list 找出这条策略的执行会话，'
         + '对 created/paused/interrupted 的那条调 session.resume（谁 resume 谁成为操作者）。';
     const guided = new Error(
       `strategy-in-use:策略 ${strategyId} 已挂在另一个会话上（${state}）。`
       + `${context?.sessionId === undefined ? '' : `当前会话是 ${context.sessionId}。`}`
-      + `${ask}${takeover}不要新建一条同名策略来绕开：那条 Executor Session 的成交与日志都挂在原策略下。`,
+      + `${ask}${takeover}不要新建一条同名策略来绕开：那个执行会话的成交与日志都挂在原策略下。`,
     );
     guided.name = 'StrategyInUseError';
     return Object.assign(guided, { code: 'strategy-in-use' });
@@ -374,7 +374,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'session.create', side: 'host', title: '创建一个 Executor Session',
+    name: 'session.create', side: 'host', title: '创建一个执行会话',
     idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['strategyId', 'name'],
@@ -405,7 +405,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
        */
       const slug = typeof value.slug === 'string' && value.slug !== '' ? value.slug : safeSlug(value.name);
       if (slug === undefined) {
-        throw new Error(`session.slug is invalid: 名称「${value.name}」生成不出合法 slug（3-48 位小写字母/数字/短横线），请显式传 slug`);
+        throw new Error(`执行会话 slug 不合法:名称「${value.name}」生成不出合法 slug（3-48 位小写字母/数字/短横线），请显式传 slug`);
       }
       const rt = await runtime(context);
       let execution: CreateExecutorSessionExecution;
@@ -417,7 +417,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
           }
           execution = { kind: 'paper', accounts: value.accounts };
         } else {
-          if (value.initialCash === undefined || !(value.initialCash > 0)) throw new Error('initialCash is required for a backtest executorSession');
+          if (value.initialCash === undefined || !(value.initialCash > 0)) throw new Error('initialCash is required for a backtest executor session');
           execution = { kind: 'backtest', initialCash: value.initialCash };
         }
       } else {
@@ -452,7 +452,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'session.start', side: 'host', title: '启动一个 Executor Session', idempotency: 'mutable', class: 'display',
+    name: 'session.start', side: 'host', title: '启动一个执行会话', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['executorSessionId'],
       properties: { executorSessionId: { type: 'string' }, riskRuleId: { type: 'string' } },
@@ -475,7 +475,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'session.pause', side: 'host', title: '暂停一个 Executor Session', idempotency: 'mutable', class: 'display',
+    name: 'session.pause', side: 'host', title: '暂停一个执行会话', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
       const value = args as { executorSessionId: string };
@@ -485,7 +485,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'session.stop', side: 'host', title: '停止一个 Executor Session', idempotency: 'mutable', class: 'display',
+    name: 'session.stop', side: 'host', title: '停止一个执行会话', idempotency: 'mutable', class: 'display',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
       const value = args as { executorSessionId: string };
@@ -495,26 +495,26 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'session.status', side: 'host', title: '读一个 Executor Session', idempotency: 'pure',
+    name: 'session.status', side: 'host', title: '读一个执行会话', idempotency: 'pure',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).status((args as { executorSessionId: string }).executorSessionId),
   });
   add({
-    name: 'session.list', side: 'host', title: '列出 Executor Session', idempotency: 'pure', args: { type: 'object' },
+    name: 'session.list', side: 'host', title: '列出执行会话', idempotency: 'pure', args: { type: 'object' },
     run: async (_args, context) => (await runtime(context)).listExecutorSessions(),
   });
   add({
-    name: 'session.report', side: 'host', title: '读 Executor Session 的 result.json', idempotency: 'pure',
+    name: 'session.report', side: 'host', title: '读执行会话的 result.json', idempotency: 'pure',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).readSnapshot((args as { executorSessionId: string }).executorSessionId, 'result.json'),
   });
   add({
-    name: 'session.logs', side: 'host', title: '读 Executor Session 的 session.log', idempotency: 'pure',
+    name: 'session.logs', side: 'host', title: '读执行会话的 session.log', idempotency: 'pure',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).readLog((args as { executorSessionId: string }).executorSessionId),
   });
   add({
-    name: 'trigger.add', side: 'host', title: '给 Executor Session 加一条价格触发器', idempotency: 'mutable', class: 'display',
+    name: 'trigger.add', side: 'host', title: '给执行会话加一条价格触发器', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['executorSessionId', 'instrumentId', 'kind', 'threshold'],
       properties: {
@@ -652,7 +652,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
           message: alive === false
             ? (executorSession.status === 'running'
               ? `executorSession ${value.executorSessionId} 的操作者会话 ${executorSession.sessionId} 已经结束，但它还标着 running：先 session.pause，再 session.resume 领养（谁 resume 谁是操作者），然后才能下单。`
-              : `executorSession ${value.executorSessionId} 的操作者会话 ${executorSession.sessionId} 已经结束：先 session.resume 领养这条 Executor Session（它会把操作者改成当前会话），再下单。`)
+              : `executorSession ${value.executorSessionId} 的操作者会话 ${executorSession.sessionId} 已经结束：先 session.resume 领养这个执行会话（它会把操作者改成当前会话），再下单。`)
             : `executorSession ${value.executorSessionId} 属于会话 ${executorSession.sessionId}（${alive === true ? '还开着' : '无法确认是否还开着'}）：先在那个会话里下单，或用 ask_user_question 问用户要不要在这里接管。`,
         };
       }
@@ -781,7 +781,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     })),
   });
   add({
-    name: 'session.reconcile', side: 'host', title: '与执行器对账一个 Executor Session', idempotency: 'pure', class: 'display',
+    name: 'session.reconcile', side: 'host', title: '与执行器对账一个执行会话', idempotency: 'pure', class: 'display',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
       const value = args as { executorSessionId: string };
@@ -835,7 +835,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'strategy.remove', side: 'host', title: '删一个还没有 Executor Session 的策略', idempotency: 'mutable', class: 'display',
+    name: 'strategy.remove', side: 'host', title: '删一个还没有执行会话的策略', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['strategyId'],
       properties: { strategyId: { type: 'string' }, baseRevision: { type: 'number' } },
@@ -1009,7 +1009,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
    * 看到失控），所以它必须能拉闸，也必须能读到拉闸后的事实。
    */
   add({
-    name: 'session.kill_switch', side: 'host', title: '拉下 / 复位一个 Executor Session 的总闸', idempotency: 'mutable', class: 'display',
+    name: 'session.kill_switch', side: 'host', title: '拉下 / 复位一个执行会话的总闸', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['executorSessionId', 'latched'],
       properties: { executorSessionId: { type: 'string' }, latched: { type: 'boolean' } },
@@ -1024,7 +1024,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'session.files', side: 'host', title: '列 Executor Session 目录里的文件', idempotency: 'pure',
+    name: 'session.files', side: 'host', title: '列执行会话目录里的文件', idempotency: 'pure',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => (await runtime(context)).listExecutorSessionFiles((args as { executorSessionId: string }).executorSessionId),
   });
@@ -1044,7 +1044,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'session.summaries', side: 'host', title: '一次读多个 Executor Session 的指标', idempotency: 'pure',
+    name: 'session.summaries', side: 'host', title: '一次读多个执行会话的指标', idempotency: 'pure',
     args: {
       type: 'object', required: ['executorSessionIds'],
       properties: { executorSessionIds: { type: 'array', minItems: 1, maxItems: 200, items: { type: 'string' } } },
@@ -1177,7 +1177,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
 
   add({
-    name: 'session.resume', side: 'host', title: '恢复一个 Executor Session', idempotency: 'mutable', class: 'display',
+    name: 'session.resume', side: 'host', title: '恢复一个执行会话', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['executorSessionId'],
       properties: { executorSessionId: { type: 'string' }, riskRuleId: { type: 'string' } },

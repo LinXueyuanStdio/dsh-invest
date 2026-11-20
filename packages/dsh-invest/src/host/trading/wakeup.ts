@@ -36,7 +36,7 @@ function digestOf(signal: Signal): string {
   const executorSession = signal.executorSessionId === undefined ? '' : ` executorSession=${signal.executorSessionId}`;
   return `[dsh-invest signal] ${signal.kind} ${signal.instrumentId} @ ${new Date(signal.at).toISOString()}`
     + ` seq ${signal.pointer.fromSeq}..${signal.pointer.toSeq}${executorSession}: ${text}`
-    + '\n下一步：invest_action list_actions → executorSession.status / executorSession.journal 看事实 → 需要时 trade.place。';
+    + '\n下一步：invest_action list_actions → session.status / session.journal 看事实 → 需要时 trade.place。';
 }
 
 /** 造一个 user message；id 让重放时仍可去重。 */

@@ -152,12 +152,12 @@ function detailOf(request: RiskApprovalRequest, zh: boolean): string {
   const items: string[] = [];
   if (request.kind === 'session-start') {
     if (request.executorSessionName !== undefined && request.executorSessionName !== '') items.push(`**${textOf(request.executorSessionName)}**`);
-    items.push(`**Executor Session** ${inlineCode(request.executorSessionId)}`);
+    items.push(`**${pick(zh, '执行会话', 'Executor session')}** ${inlineCode(request.executorSessionId)}`);
     if (request.execution !== undefined) items.push(`**${pick(zh, '模式', 'Mode')}** ${modeLabel(request.execution, zh)}`);
     if (request.riskRuleId !== undefined) items.push(`**${pick(zh, '风控', 'Risk')}** ${riskLabel(request.riskRuleId, zh)}`);
     if (request.accountLabel !== undefined) items.push(`**${pick(zh, '账户', 'Account')}** ${textOf(request.accountLabel)}`);
     items.push(pick(zh,
-      '批准后这个 Executor Session 会立即开始按策略执行;拒绝不会删除 Executor Session。',
+      '批准后这个执行会话会立即开始按策略执行;拒绝不会删除执行会话。',
       'Approving starts it immediately; rejecting keeps it stopped.'));
     return items.map((item) => `- ${item}`).join('\n');
   }
@@ -171,7 +171,7 @@ function detailOf(request: RiskApprovalRequest, zh: boolean): string {
   items.push(`**${pick(zh, '价格', 'Price')}** ${price}`);
   if (notional !== undefined) items.push(`**${pick(zh, '名义', 'Notional')}** ${moneyOf(notional)}`);
   if (request.execution !== undefined) items.push(`**${pick(zh, '模式', 'Mode')}** ${modeLabel(request.execution, zh)}`);
-  if (request.executorSessionName !== undefined && request.executorSessionName !== '') items.push(`**Executor Session** ${textOf(request.executorSessionName)}`);
+  if (request.executorSessionName !== undefined && request.executorSessionName !== '') items.push(`**${pick(zh, '执行会话', 'Executor session')}** ${textOf(request.executorSessionName)}`);
   if (request.accountLabel !== undefined) items.push(`**${pick(zh, '账户', 'Account')}** ${textOf(request.accountLabel)}`);
   if (request.riskRuleId !== undefined) items.push(`**${pick(zh, '风控', 'Risk')}** ${riskLabel(request.riskRuleId, zh)}`);
   items.push(pick(zh,
@@ -221,12 +221,12 @@ export function createHostApproval(
       })());
     const detail = request.detail ?? detailOf(request, zh);
     const header = request.header ?? (request.kind === 'session-start'
-      ? pick(zh, '实盘 Executor Session 审批', 'Live executor session approval')
+      ? pick(zh, '实盘执行会话审批', 'Live executor session approval')
       : pick(zh, '订单审批', 'Order approval'));
     const question = request.question ?? (request.kind === 'session-start'
       ? request.execution === 'live'
-        ? pick(zh, '启动这个实盘 Executor Session?', 'Start this live executor session?')
-        : pick(zh, '启动这个 Executor Session?', 'Start this executor session?')
+        ? pick(zh, '启动这个实盘执行会话?', 'Start this live executor session?')
+        : pick(zh, '启动这个执行会话?', 'Start this executor session?')
       : request.kind === 'protective'
         ? pick(zh, '批准这笔保护单?', 'Approve this protective order?')
         : pick(zh, '批准这笔订单?', 'Approve this order?'));

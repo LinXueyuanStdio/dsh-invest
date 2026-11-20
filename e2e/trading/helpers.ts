@@ -499,7 +499,7 @@ export async function startExecutorSession(page: Page, options?: { readonly allo
 /** 在手工下单里选中新 Executor Session（故事共享工作区时，默认选中的可能是上一个 Executor Session）。 */
 export async function selectRun(page: Page, name: string): Promise<void> {
   // 旧平铺页有 Executor Session 选择器；新 Executor Session 页已经按 executorSessionId 定域，不需要再选。
-  const picker = page.getByLabel(/Select a executorSession|选择 Executor Session/i).first();
+  const picker = page.getByLabel(/Select an executor session|选择执行会话/i).first();
   if (!(await picker.count() > 0)) return;
   await picker.selectOption({ label: name });
   await page.waitForTimeout(300);
