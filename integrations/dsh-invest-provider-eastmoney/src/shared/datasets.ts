@@ -414,3 +414,24 @@ export interface StockFundFlowPayload {
   readonly summary?: FundFlowPoint;
   readonly points: readonly FundFlowPoint[];
 }
+
+/** 个股研报。 */
+export const STOCK_RESEARCH_DATASET = 'eastmoney:stock-research';
+
+/** 一条研报。 */
+export interface ResearchItem {
+  readonly id: string;
+  readonly title: string;
+  readonly org: string;
+  readonly publishedAt: string;
+  readonly rating?: string;
+  readonly url?: string;
+}
+
+/** `eastmoney:stock-research` 的载荷。 */
+export interface StockResearchPayload {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly hits: number;
+  readonly items: readonly ResearchItem[];
+}

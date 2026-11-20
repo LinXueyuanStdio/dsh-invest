@@ -80,6 +80,10 @@ export const DICT_EN = {
   'state.unavailable': 'Unavailable',
 
   'instrument.open': 'Open {name}',
+  'detail.research': 'Research',
+  'research.emptyHint': 'No research for this stock yet.',
+  'research.errorHint': 'Research is temporarily unavailable.',
+  'research.notStock': 'This instrument has no research.',
   'detail.fundFlow': 'Fund flow',
   'fundFlow.latest': 'Latest',
   'fundFlow.date': 'Date',

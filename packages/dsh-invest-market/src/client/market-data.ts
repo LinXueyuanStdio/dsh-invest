@@ -214,3 +214,20 @@ export interface FundFlowPayload {
   readonly summary?: FundFlowPoint;
   readonly points: readonly FundFlowPoint[];
 }
+
+
+export interface ResearchItem {
+  readonly id: string;
+  readonly title: string;
+  readonly org: string;
+  readonly publishedAt: string;
+  readonly rating?: string;
+  readonly url?: string;
+}
+
+export interface StockResearchPayload {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly hits: number;
+  readonly items: readonly ResearchItem[];
+}

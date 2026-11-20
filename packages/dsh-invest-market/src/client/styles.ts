@@ -770,6 +770,29 @@ export const MARKET_CSS = `
   outline-offset: -1px;
 }
 
+.dsh-invest-market-research-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--dsh-color-border-subtle, rgb(127 127 127 / 16%));
+}
+
+.dsh-invest-market-research-title {
+  color: inherit;
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.dsh-invest-market-research-title:hover {
+  text-decoration: underline;
+}
+
+.dsh-invest-market-research-meta {
+  opacity: 0.66;
+  font-size: 0.92em;
+}
+
 .dsh-invest-market-data-table {
   width: 100%;
   border-collapse: collapse;

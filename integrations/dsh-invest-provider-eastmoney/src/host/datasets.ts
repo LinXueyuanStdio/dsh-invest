@@ -30,6 +30,7 @@ import {
   BOARD_MEMBERS_DATASET,
   BREADTH_DATASET,
   STOCK_FUND_FLOW_DATASET,
+  STOCK_RESEARCH_DATASET,
   STOCK_SECTORS_DATASET,
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
@@ -65,6 +66,7 @@ import {
   type HotspotRow,
   type FundFlowPoint,
   type StockFundFlowPayload,
+  type StockResearchPayload,
   type StockSectorsPayload,
   type IndexConstituent,
   type IndexConstituentsPayload,
@@ -102,6 +104,9 @@ const SLIST_PATH = '/api/qt/slist/get';
 
 /** 涨停池端点（`push2ex`，与 clist 又是不同主机）。 */
 const ZT_BASE = 'https://push2ex.eastmoney.com';
+
+/** 研报端点（`reportapi`，与行情/资讯不同主机）。 */
+const REPORT_BASE = 'https://reportapi.eastmoney.com';
 
 /** 涨停池的公开令牌；缺它接口回 `data: null`。 */
 const ZT_UT = '7eea3edcaed734bea9cbfc24409ed989';
@@ -1530,6 +1535,78 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const stockResearch: DatasetProvider = {
+    ...baseOf(
+      STOCK_RESEARCH_DATASET,
+      { zh: '研报', en: 'Research' },
+      { zh: '东财个股研报（标题/机构/评级/日期）', en: 'Eastmoney stock research (title, broker, rating, date)' },
+    ),
+    minIntervalMs: 60_000,
+    cacheTtlMs: 900_000,
+    params: {
+      venue: { type: 'string', description: 'eastmoney.sh.stock / eastmoney.sz.stock 等' },
+      ticker: { type: 'string', description: '6 位股票代码' },
+      limit: { type: 'number', description: '最多条数，默认 20，上限 50' },
+    },
+    async read(ctx) {
+      const venue = typeof ctx.params['venue'] === 'string' ? ctx.params['venue'].trim().toLowerCase() : '';
+      const ticker = typeof ctx.params['ticker'] === 'string' ? ctx.params['ticker'].trim() : '';
+      if (secidOfStock(venue, ticker) === undefined) {
+        throw new FeedError('bad-args', 'venue/ticker 不是可识别的沪深个股。');
+      }
+      const rawLimit = ctx.params['limit'];
+      const limit = typeof rawLimit === 'number' && Number.isFinite(rawLimit)
+        ? Math.min(50, Math.max(1, Math.round(rawLimit)))
+        : 20;
+      const today = new Date().toISOString().slice(0, 10);
+      const query = new URLSearchParams({
+        qType: '0',
+        code: ticker,
+        pageSize: String(limit),
+        pageNo: '1',
+        beginTime: '2000-01-01',
+        endTime: today,
+      });
+      const body = await getJson(
+        ctx.port,
+        `${REPORT_BASE}/report/list?${query.toString()}`,
+        '东财研报',
+        'https://data.eastmoney.com/',
+      );
+      const data = body['data'];
+      if (data === null || data === undefined) {
+        throw new FeedError('not-covered', '东财没有返回这只股票的研报。');
+      }
+      // 这个端点把数组直接放在 `data` 下（与其它 `data.diff` 的形状不同）。
+      const record = Array.isArray(data) ? undefined : data as Record<string, unknown>;
+      const list = Array.isArray(data) ? data : record?.['data'];
+      if (!Array.isArray(list)) {
+        throw new FeedError('upstream-error', '东财研报缺少 data 数组。');
+      }
+      const items: Array<{ id: string; title: string; org: string; publishedAt: string; rating?: string; url?: string }> = [];
+      for (const raw of list) {
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+        const row = raw as Record<string, unknown>;
+        const id = textOf(row['infoCode']);
+        const title = textOf(row['title']);
+        const org = textOf(row['orgSName']) ?? textOf(row['orgName']);
+        const publishedAt = textOf(row['publishDate'])?.slice(0, 10);
+        if (id === undefined || title === undefined || org === undefined || publishedAt === undefined) continue;
+        const rating = textOf(row['emRatingName']);
+        items.push({
+          id,
+          title,
+          org,
+          publishedAt,
+          ...(rating === undefined ? {} : { rating }),
+          url: `https://data.eastmoney.com/report/zw_stock.jshtml?infocode=${encodeURIComponent(id)}`,
+        });
+      }
+      const hits = numberOf(record?.['hits'] ?? body['hits']) ?? items.length;
+      return { venue, ticker, hits, items } satisfies StockResearchPayload;
+    },
+  };
+
   const stockFundFlow: DatasetProvider = {
     ...baseOf(
       STOCK_FUND_FLOW_DATASET,
@@ -1686,7 +1763,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
   return [
     hotStocks, hotSectors, limitUp, breadth, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, indexConstituents,
-    boardMembers, stockSectors, stockFundFlow,
+    boardMembers, stockSectors, stockFundFlow, stockResearch,
   ];
 }
 

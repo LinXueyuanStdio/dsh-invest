@@ -80,6 +80,10 @@ export const DICT_ZH = {
   'state.unavailable': '暂不可用',
 
   'instrument.open': '打开 {name}',
+  'detail.research': '研报',
+  'research.emptyHint': '这只股票暂时没有研报。',
+  'research.errorHint': '研报暂时取不到。',
+  'research.notStock': '这个标的没有研报。',
   'detail.fundFlow': '资金流',
   'fundFlow.latest': '最新',
   'fundFlow.date': '日期',
