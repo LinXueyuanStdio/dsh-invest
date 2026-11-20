@@ -52,10 +52,12 @@ function makeHost(options: {
 
   const registerTab = vi.fn((_tab: unknown) => () => {});
   const registerTabFilter = vi.fn((_filter: unknown) => () => {});
+  const registerTemplate = vi.fn((_template: unknown) => () => {});
   const detail = options.withDetail === true
     ? {
       open: vi.fn(async () => ({ ok: true, instanceId: 'detail:1', template: 'index' })),
       slots: { registerTab, registerTabFilter },
+      templates: { register: registerTemplate },
     }
     : undefined;
   const invest = options.omitInvest === true ? undefined : {
@@ -103,6 +105,7 @@ function makeHost(options: {
     navRegister,
     registerTab,
     registerTabFilter,
+    registerTemplate,
     runAll() {
       for (const injection of injections) injection.run();
     },
@@ -216,6 +219,10 @@ describe('apply', () => {
     };
     expect(filter.hide({ source: 'core' })).toBe(true);
     expect(filter.hide({ source: 'plugin' })).toBe(false);
+
+    expect(host.registerTemplate).toHaveBeenCalledTimes(2);
+    const templateIds = host.registerTemplate.mock.calls.map((call) => (call[0] as { id: string }).id);
+    expect(templateIds).toEqual(['market:board', 'market:quote']);
   });
 
   it('缺 locale 时仍注册页面（先用默认语言）', () => {

@@ -436,6 +436,7 @@ function GlobalStrip(props: {
   locale: string;
   closed: boolean;
   now: number;
+  onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
   const { value, t, locale, closed, now } = props;
   const quotes = listOf<GlobalQuote>(value.quotes);
@@ -450,11 +451,30 @@ function GlobalStrip(props: {
         const closedQuote = quote !== undefined && quoteFromToday(quote, now) === false;
         const tone = toneOf(quote?.changePct);
         return (
-          <div
+          <button
             key={id}
+            type="button"
             role="listitem"
-            className={`dsh-invest-market-global-item${missing ? ' is-unavailable' : ''}`}
+            className={`dsh-invest-market-global-item${missing ? ' is-unavailable' : ''}${quote === undefined ? '' : ' is-clickable'}`}
             title={missing ? t('state.unavailable') : undefined}
+            onClick={quote === undefined || props.onOpenInstrument === undefined ? undefined : () => {
+              props.onOpenInstrument?.(id === 'sse'
+                ? {
+                  instrumentId: 'eastmoney.index:000001',
+                  template: 'index',
+                  assetClass: 'index',
+                  name: t('global.sse'),
+                  price: quote.price,
+                  changePct: quote.changePct,
+                }
+                : {
+                  instrumentId: `sina-global:${id}`,
+                  template: 'market:quote',
+                  name: t(`global.${id}`),
+                  price: quote.price,
+                  changePct: quote.changePct,
+                });
+            }}
           >
             <span className="dsh-invest-market-global-name">{t(`global.${id}`)}</span>
             <span className={`dsh-invest-market-global-price ${toneClass(tone)}`}>
@@ -468,7 +488,7 @@ function GlobalStrip(props: {
             ) : closedQuote ? (
               <span className="dsh-invest-market-item-state">{t('state.closed')}</span>
             ) : null}
-          </div>
+          </button>
         );
       })}
     </div>
@@ -791,6 +811,7 @@ function HotspotsGrid(props: {
   locale: string;
   retry: () => void;
   closed: boolean;
+  onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
   const { value, t, locale, retry, closed } = props;
   const unavailable = listOf<HotspotGroup>(value.unavailable);
@@ -815,6 +836,20 @@ function HotspotsGrid(props: {
                     code={row.code}
                     tone={toneOf(row.changePct)}
                     primary={formatPct(row.changePct)}
+                    {...(props.onOpenInstrument === undefined || !/^BK\d{4}$/.test(row.code)
+                      ? {}
+                      : {
+                        openLabel: t('instrument.open', { name: row.name }),
+                        onOpen: () => {
+                          props.onOpenInstrument?.({
+                            instrumentId: `eastmoney.board:${row.code}`,
+                            template: 'market:board',
+                            assetClass: 'index',
+                            name: row.name,
+                            changePct: row.changePct,
+                          });
+                        },
+                      })}
                   />
                 ))}
               </ul>
@@ -947,7 +982,16 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
 
       <Section title={t('section.global')} chips={chipsFor(global, false)}>
         <SectionBody state={global} t={t} closed={false} skeleton={<SkeletonRows rows={1} />}>
-          {(value) => <GlobalStrip value={value} t={t} locale={locale} closed={false} now={nowMs} />}
+          {(value) => (
+            <GlobalStrip
+              value={value}
+              t={t}
+              locale={locale}
+              closed={false}
+              now={nowMs}
+              {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
+            />
+          )}
         </SectionBody>
       </Section>
 
@@ -976,8 +1020,9 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
                       ? {}
                       : {
                         onOpen: (quote: IndexQuote) => {
+                          const ticker = quote.ticker === '' ? INDEX_TICKERS[id] : quote.ticker;
                           props.onOpenInstrument?.({
-                            instrumentId: `tencent:${quote.ticker === '' ? INDEX_TICKERS[id] : quote.ticker}`,
+                            instrumentId: `eastmoney.index:${ticker.replace(/^(sh|sz)/, '')}`,
                             template: 'index',
                             assetClass: 'index',
                             name: t(`index.${id}`),
@@ -1062,7 +1107,14 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
       >
         <SectionBody state={hotspots} t={t} closed={quiet} skeleton={<SkeletonRows rows={3} />}>
           {(value) => (
-            <HotspotsGrid value={value} t={t} locale={locale} retry={hotspots.retry} closed={quiet} />
+            <HotspotsGrid
+              value={value}
+              t={t}
+              locale={locale}
+              retry={hotspots.retry}
+              closed={quiet}
+              {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
+            />
           )}
         </SectionBody>
       </Section>
