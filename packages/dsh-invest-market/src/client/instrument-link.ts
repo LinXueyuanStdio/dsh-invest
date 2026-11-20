@@ -139,3 +139,10 @@ export function etfHoldingsOf(instrumentId: string): EtfHoldingsRef | undefined 
   }
   return undefined;
 }
+
+/** 全球资产 target → `sina:global` 的 id。 */
+export function globalIdOf(instrumentId: string): string | undefined {
+  const text = instrumentId.trim();
+  const match = /^sina-global:([a-z0-9-]+)$/i.exec(text);
+  return match?.[1];
+}
