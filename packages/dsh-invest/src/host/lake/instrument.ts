@@ -56,7 +56,7 @@ export function instrumentFileOf(raw: unknown): InstrumentFile | undefined {
   if (name !== undefined && (typeof name !== 'string' || name === '')) return undefined;
 
   const numbers: Record<string, number | undefined> = {};
-  for (const name of ['tickSize', 'stepSize', 'minQty', 'minNotional', 'pricePrecision', 'quantityPrecision', 'listedAt']) {
+  for (const name of ['tickSize', 'stepSize', 'minQty', 'minNotional', 'pricePrecision', 'quantityPrecision', 'contractSize', 'listedAt']) {
     const value = optionalNumber(raw, name);
     if (value === null) return undefined;
     if (value !== undefined) numbers[name] = value;

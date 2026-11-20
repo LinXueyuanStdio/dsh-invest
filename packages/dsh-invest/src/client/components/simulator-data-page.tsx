@@ -23,6 +23,7 @@ import type {
   MarketView,
   Timeframe,
 } from '../downloads-api.ts';
+import type { ExecutorInfo } from '../trading-api.ts';
 import type { Translate } from '../i18n.ts';
 import { NewDownloadDialog } from './downloads/new-download-dialog.tsx';
 

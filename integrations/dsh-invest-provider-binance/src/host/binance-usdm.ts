@@ -31,11 +31,12 @@ export function toBar(row: readonly unknown[]): Bar | undefined {
   return bar(eventTime, open, high, low, close, volume, quoteVolume);
 }
 
-/** `exchangeInfo.symbols[]` 的一条 → `InstrumentFile`。 */
-export function fromExchangeInfo(item: unknown): ReturnType<typeof instrumentFileOf> {
+/** `exchangeInfo.symbols[]` 的一条 → `InstrumentFile`；usdm 以 USDT 计价，coinm 以 USD 计价。 */
+export function fromExchangeInfo(item: unknown, marketType: 'usdm' | 'coinm' = 'usdm'): ReturnType<typeof instrumentFileOf> {
   if (typeof item !== 'object' || item === null) return undefined;
   const record = item as Record<string, unknown>;
-  if (record['contractType'] !== 'PERPETUAL' || record['quoteAsset'] !== 'USDT') return undefined;
+  const expectedQuote = marketType === 'coinm' ? 'USD' : 'USDT';
+  if (record['contractType'] !== 'PERPETUAL' || record['quoteAsset'] !== expectedQuote) return undefined;
   const number = (name: string): number | undefined => {
     const value = Number(record[name]);
     return Number.isFinite(value) ? value : undefined;
@@ -45,9 +46,9 @@ export function fromExchangeInfo(item: unknown): ReturnType<typeof instrumentFil
   const listedAt = number('onboardDate');
   return instrumentFileOf({
     schemaVersion: 1,
-    instrumentId: `binance:usdm:${symbol}`,
+    instrumentId: `binance:${marketType}:${symbol}`,
     venue: 'binance',
-    marketType: 'usdm',
+    marketType,
     symbol,
     status: typeof record['status'] === 'string' ? record['status'] : 'UNKNOWN',
     ...(number('tickSize') === undefined ? {} : { tickSize: number('tickSize') }),
@@ -56,6 +57,8 @@ export function fromExchangeInfo(item: unknown): ReturnType<typeof instrumentFil
     ...(number('minNotional') === undefined ? {} : { minNotional: number('minNotional') }),
     ...(number('pricePrecision') === undefined ? {} : { pricePrecision: number('pricePrecision') }),
     ...(number('quantityPrecision') === undefined ? {} : { quantityPrecision: number('quantityPrecision') }),
+    // 反向合约每张多少 USD；线性永续没有这个字段。
+    ...(marketType === 'coinm' && number('contractSize') !== undefined ? { contractSize: number('contractSize') } : {}),
     ...(listedAt === undefined ? {} : { listedAt }),
     listings: [{ validFrom: listedAt ?? 0 }],
   });
@@ -115,7 +118,7 @@ function createBinanceDerivativeDriver(http: FetchJson, now: () => number, optio
       const symbols = Array.isArray(body?.symbols) ? body!.symbols : [];
       const out = [];
       for (const item of symbols) {
-        const file = fromExchangeInfo(item);
+        const file = fromExchangeInfo(item, options.marketType === 'coinm' ? 'coinm' : 'usdm');
         if (file !== undefined) out.push(file);
       }
       return out;

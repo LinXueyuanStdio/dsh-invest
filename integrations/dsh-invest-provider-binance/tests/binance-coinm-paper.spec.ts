@@ -1,0 +1,196 @@
+/**
+ * Binance **COIN-M 反向永续**模拟盘执行器。
+ *
+ * 这里钉的是反向合约与线性永续**不同**的那几条：
+ *   · 名义 = 张数 × contractSize（USD），不是 `qty × price`；
+ *   · 现金/手续费/资金费都以币计，手续费与资金费都要「USD 金额 / 价格」折成币；
+ *   · 盈亏 = 张数 × contractSize × (1/开仓 − 1/平仓)，多头价格涨才赚、空头价格跌才亏；
+ *   · 账本经 `readState` / `restoreState` 交给核心写 checkpoint，执行器自己不落文件。
+ *
+ * 湖的数据面是内存替身；`contractSize` 从 instrument 面拿（BTCUSD_PERP = 100）。
+ * @module tests/host/trading/binance-coinm-paper
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { ExecutorScope, OrderIntent, PaperBar, PaperFundingRecord, TradingAccount } from 'dsh-invest';
+import { createBinanceCoinmPaperExecutor } from '../src/host/binance-coinm-paper.ts';
+import { binanceSymbol } from '../src/host/binance-rest.ts';
+import { expectExecutionFailure } from './helpers.ts';
+
+const T0 = 1_700_000_000_000;
+const HOUR = 3_600_000;
+const CONTRACT_SIZE = 100;
+
+function account(overrides: Partial<TradingAccount> = {}): TradingAccount {
+  return {
+    id: 'a1',
+    label: 'paper coinm',
+    executorId: 'paper:binance:coinm',
+    mode: 'paper',
+    balance: 1,
+    defaultRiskRuleId: 'full-access',
+    leverage: 5,
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
+interface DataOptions {
+  readonly bars?: Readonly<Record<string, PaperBar>>;
+  readonly funding?: () => readonly PaperFundingRecord[] | undefined;
+}
+
+function scope(data: DataOptions = {}): ExecutorScope {
+  return {
+    root: '/tmp/paper-coinm-test',
+    now: () => T0,
+    egress: async () => { throw new Error('paper executor should not read egress'); },
+    credentialStore: () => { throw new Error('paper executor should not read credentials'); },
+    paper: {
+      async instrument() {
+        return { contractSize: CONTRACT_SIZE };
+      },
+      async bar(_venue, _marketType, instrumentId) {
+        return data.bars?.[binanceSymbol(instrumentId)];
+      },
+      async funding() {
+        return data.funding?.();
+      },
+    },
+  };
+}
+
+function bar(price: number, low = price, high = price): PaperBar {
+  return { at: T0, open: price, high, low, close: price };
+}
+
+function executor(options: { now?: () => number; data?: DataOptions } = {}) {
+  return createBinanceCoinmPaperExecutor({
+    scope: scope(options.data),
+    id: 'paper:binance:coinm',
+    venue: 'binance',
+    now: options.now ?? (() => T0),
+    fundingCheckMs: 0,
+  });
+}
+
+function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
+  return {
+    clientOrderId: 'c1',
+    runId: 'r1',
+    accountId: 'a1',
+    instrumentId: 'BTC/USD',
+    side: 'buy',
+    type: 'market',
+    qty: 1,
+    referencePrice: 50_000,
+    basis: 'sig',
+    ...overrides,
+  } as OrderIntent;
+}
+
+describe('Binance COIN-M paper 执行器', () => {
+  it('与线上执行器同形状：paper 模式、永续市场、两种订单', () => {
+    const ex = executor({ data: { bars: { 'BTCUSD': bar(50_000) } } });
+    expect(ex.id).toBe('paper:binance:coinm');
+    expect(ex.venue).toBe('binance');
+    expect(ex.mode).toBe('paper');
+    expect(ex.modes).toEqual(['paper']);
+    expect(ex.market).toBe('perp');
+    expect(ex.orderTypes).toEqual(['limit', 'market']);
+  });
+
+  it('名义是「张数 × contractSize」，不是「张数 × 价格」', async () => {
+    const ex = executor({ data: { bars: { 'BTCUSD': bar(50_000) } } });
+    const fill = await ex.place(intent(), account());
+    expect(fill).toMatchObject({ qty: 1, price: 50_000, notional: CONTRACT_SIZE });
+    // 手续费按 USD 名义折成币：100 × 5bps / 50000。
+    expect(fill.feeNotional).toBeCloseTo(0.000_001, 12);
+
+    const snapshot = await ex.snapshotRun(account(), 'r1');
+        expect(snapshot.cash).toBeCloseTo(1 - 0.000_001, 12);
+    expect(snapshot.positions).toEqual([{
+      instrumentId: 'BTC/USD',
+      qty: 1,
+      avgPrice: 50_000,
+      markPrice: 50_000,
+      notional: CONTRACT_SIZE,
+      leverage: 5,
+    }]);
+  });
+
+  it('多头：反向盈亏 = 张数 × contractSize × (1/开仓 − 1/平仓)，价格涨才赚', async () => {
+    const ex = executor({ data: { bars: { 'BTCUSD': bar(50_000) } } });
+    await ex.place(intent(), account());
+
+    // 同一个执行器实例里改 mark：先建仓、再用 60k 平仓。
+    const live = executor({ data: { bars: { 'BTCUSD': bar(50_000) } } });
+    await live.place(intent(), account());
+    // 用新的 bar 走平仓：这里借 restoreState 把状态搬到「60k 行情」的实例上。
+    const state = live.readState('r1');
+    const atSixty = executor({ data: { bars: { 'BTCUSD': bar(60_000) } } });
+    atSixty.restoreState('r1', state);
+    const close = await atSixty.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 1 }), account());
+        expect(close.price).toBe(60_000);
+    const snapshot = await atSixty.snapshotRun(account(), 'r1');
+    expect(snapshot.positions).toEqual([]);
+    // 约 100 × (1/50000 − 1/60000) = 0.0003333…
+    expect(snapshot.realizedPnl).toBeCloseTo(100 * (1 / 50_000 - 1 / 60_000), 12);
+    expect(snapshot.cash).toBeGreaterThan(1);
+  });
+
+  it('空头：反向盈亏在价格下跌时为正（空头赚币）', async () => {
+    const live = executor({ data: { bars: { 'BTCUSD': bar(50_000) } } });
+    await live.place(intent({ side: 'sell' }), account());
+    const state = live.readState('r1');
+    const atForty = executor({ data: { bars: { 'BTCUSD': bar(40_000) } } });
+    atForty.restoreState('r1', state);
+    const close = await atForty.place(intent({ clientOrderId: 'c2', side: 'buy', qty: 1 }), account());
+    expect(close.price).toBe(40_000);
+    const snapshot = await atForty.snapshotRun(account(), 'r1');
+    expect(snapshot.realizedPnl).toBeCloseTo(100 * (1 / 50_000 - 1 / 40_000) * -1, 12);
+    expect(snapshot.cash).toBeGreaterThan(1);
+  });
+
+  it('保证金按币计；余额不够一张就拒单', async () => {
+    const ex = executor({ data: { bars: { 'BTCUSD': bar(50_000) } } });
+    // 一张的保证金 = 100 / 50000 / 5 = 0.0004 BTC；给一半。
+    await expectExecutionFailure(
+      ex.place(intent(), account({ balance: 0.000_1 })),
+      'rejected',
+      'insufficient-margin',
+    );
+  });
+
+  it('资金费按「名义 × 费率 / 标记价」折成币，正费率多头付', async () => {
+    let at = T0;
+    const ex = executor({
+      now: () => at,
+      data: {
+        bars: { 'BTCUSD': bar(50_000) },
+        funding: () => [{ at: T0 + 1, rate: 0.0001, markPrice: 50_000 }],
+      },
+    });
+    await ex.place(intent(), account());
+    at = T0 + HOUR;
+    const snapshot = await ex.snapshotRun(account(), 'r1');
+    // 1 × 100 × 0.0001 / 50000 = 0.0000002 BTC。
+    expect(snapshot.funding).toBeCloseTo(0.000_000_2, 12);
+    expect(snapshot.cash).toBeCloseTo(1 - 0.000_001 - 0.000_000_2, 12);
+  });
+
+  it('checkpoint 原样保存 contractSize 与币本位账，restore 后可继续快照', async () => {
+    const ex = executor({ data: { bars: { 'BTCUSD': bar(50_000) } } });
+    await ex.place(intent(), account());
+    const state = ex.readState('r1') as { readonly kind?: string; readonly contractSize?: number; readonly cash?: number };
+    expect(state.kind).toBe('coinm');
+    expect(state.contractSize).toBe(CONTRACT_SIZE);
+
+    const restored = executor({ data: { bars: { 'BTCUSD': bar(50_000) } } });
+    restored.restoreState('r1', state);
+    const snapshot = await restored.snapshotRun(account(), 'r1');
+    expect(snapshot.cash).toBeCloseTo(state.cash ?? Number.NaN, 12);
+    expect(snapshot.positions[0]?.notional).toBe(CONTRACT_SIZE);
+  });
+});
