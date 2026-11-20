@@ -441,3 +441,26 @@ describe('createDetailService 场景选择', () => {
     expect(record).not.toHaveBeenCalled();
   });
 });
+
+describe('createDetailService 载荷校验', () => {
+  test('形状不对的载荷记 malformed、不缓存、不返回成功', async () => {
+    const record = vi.fn();
+    const selection = {
+      order: (_plane: unknown, sources: readonly { source: string }[]) => sources.map((one) => one.source),
+      record,
+      setIncumbent: () => {},
+    } as unknown as DetailSelection;
+    const bad = vi.fn(async (): Promise<DetailResult<NewsFeed>> => ({
+      ok: true, asOf: 1, data: { items: [{ id: 'x' }] } as unknown as NewsFeed,
+    }));
+    const { service } = serviceOf([provider('a:news', bad)], { selection });
+    const result = await service.read('news', query, {});
+    expect(result).toMatchObject({ ok: false, code: 'upstream-error' });
+    expect(result.ok ? '' : result.message).toContain('载荷校验失败');
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0]?.[2]).toMatchObject({ outcome: 'malformed', code: 'malformed' });
+    // 失败不写缓存：第二次仍然问上游。
+    await service.read('news', query, {});
+    expect(bad).toHaveBeenCalledTimes(2);
+  });
+});

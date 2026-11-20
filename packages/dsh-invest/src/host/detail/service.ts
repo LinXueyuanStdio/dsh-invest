@@ -17,6 +17,7 @@ import {
   noteDetailAttempt,
   noteDetailIncumbent,
   orderDetailProviders,
+  validateDetailPayload,
   type DetailSelection,
 } from './selection.ts';
 import type { WorkspaceHints } from '../workspace.ts';
@@ -319,20 +320,34 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         }
 
         const at = now();
+        const verdict = result.ok && section !== 'profile'
+          ? validateDetailPayload(section, result.data)
+          : true;
+        const malformed = result.ok && verdict !== true;
         const sample: SceneSample = {
           at: started,
           ms: Math.max(0, at - started),
-          outcome: result.ok && result.stale !== true ? 'ok' : 'error',
-          ...(result.ok && result.stale === true ? { stale: true as const } : {}),
-          ...(result.ok ? {} : { code: result.code }),
+          outcome: malformed ? 'malformed' : result.ok && result.stale !== true ? 'ok' : 'error',
+          ...(result.ok && result.stale === true && !malformed ? { stale: true as const } : {}),
+          ...(malformed ? { code: 'malformed' } : result.ok ? {} : { code: result.code }),
         };
         noteDetailAttempt(
           section,
           provider.id,
           sample,
           deps.selection,
-          result.ok || result.retryable !== true ? undefined : 1_000,
+          malformed || result.ok || result.retryable !== true ? undefined : 1_000,
         );
+
+        if (malformed) {
+          const message = `详情 ${section} ${provider.id} 载荷校验失败：${verdict}`;
+          warn(message);
+          lastErrorCode = 'malformed';
+          if (remembered === undefined) {
+            remembered = failure('upstream-error', message, true);
+          }
+          continue;
+        }
 
         if (result.ok === true) {
           if (MERGED_SECTIONS.has(section)) {

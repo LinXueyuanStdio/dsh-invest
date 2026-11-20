@@ -43,6 +43,8 @@ export interface ScenePlane {
   readonly budgetMs?: number;
   /** 诊断标题；缺省用 id 占位。 */
   readonly title?: LocalizedText;
+  /** core-owned 平面可选的载荷校验；dataset 用 SceneDeclaration.validate。 */
+  readonly validate?: (data: unknown) => true | string;
 }
 
 /** 一个候选源。 */
