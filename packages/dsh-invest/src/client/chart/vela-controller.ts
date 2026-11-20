@@ -84,6 +84,9 @@ export { readDocumentTheme, type VelaThemeName } from './theme.ts';
 /** 单图模式的单元身份(`layout: false` 时第一个槽位就是 `c1`)。 */
 const CELL_ID = 'c1';
 
+/** 图表容器窄于这个宽度时,标的搜索弹窗走铺满档。 */
+const COMPACT_WIDTH = 640;
+
 /**
  * 每个控制器一份 topbar action id。
  *
@@ -871,6 +874,11 @@ export function createVelaController(
           },
           iconFor: iconOf,
           current: () => cell?.symbol ?? '',
+          // 侧栏宽度不跟视口走:量图表容器。宽度为 0(还没布局)时按宽档处理。
+          compact: () => {
+            const width = root?.clientWidth ?? 0;
+            return width > 0 && width <= COMPACT_WIDTH;
+          },
           onSelect: (symbol) => { void currentCell().setSymbol(symbol); },
           onOpenChange: (open) => {
             // 与 Vela 的 picker 同一条不变量:打开时关掉每个 cell 的图内对话框,

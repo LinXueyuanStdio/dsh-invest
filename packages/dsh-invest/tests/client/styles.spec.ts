@@ -72,9 +72,12 @@ describe('STYLE_TEXT', () => {
     );
   });
 
-  test('标的搜索:宽度响应走容器查询,窄容器下卡片铺满', () => {
-    expect(STYLE_TEXT).toMatch(/@container dsh-invest-symbol-search \(max-width: 640px\)/);
-    expect(STYLE_TEXT).toContain('.dsh-invest-symbol-search-layer');
+  test('标的搜索:窄档由宿主量测的 data-mode 决定(遮罩挂在 body,量的是面板而不是视口)', () => {
+    expect(STYLE_TEXT).toContain(
+      '.dsh-invest-symbol-search-layer[data-mode="compact"] .dsh-invest-symbol-search-card',
+    );
+    // 列表页的宽度不是视口宽度:这里不能有视口宽度的 media query,也不该假装是容器。
+    expect(STYLE_TEXT).not.toContain('@container dsh-invest-symbol-search');
   });
 
   test('标的搜索输入框在触屏上不低于 16px', () => {
@@ -95,8 +98,10 @@ describe('STYLE_TEXT', () => {
     expect(tail).toMatch(/\.dsh-invest-symbol-search-tab \{[^}]*min-height: 40px/);
   });
 
-  test('标的搜索:窄容器铺满用容器内的百分比,不用视口单位', () => {
-    const narrow = STYLE_TEXT.slice(STYLE_TEXT.indexOf('@container dsh-invest-symbol-search'));
+  test('标的搜索:铺满档用百分比,不用视口单位', () => {
+    const at = STYLE_TEXT.indexOf('.dsh-invest-symbol-search-layer[data-mode="compact"]');
+    expect(at).toBeGreaterThan(-1);
+    const narrow = STYLE_TEXT.slice(at, STYLE_TEXT.indexOf('\n}', at));
     expect(narrow).toMatch(/width: 100%/);
     expect(narrow).not.toMatch(/100dvw/);
   });

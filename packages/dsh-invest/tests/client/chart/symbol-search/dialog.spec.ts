@@ -400,3 +400,49 @@ describe('补充覆盖', () => {
     expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(200);
   });
 });
+
+describe('行描述兜底、坏图标缓存与窄档判据', () => {
+  it('没有描述时用 type 兜底（与 Vela 的 rowEl 一致）', () => {
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [{ ticker: 'AAPL', provider: 'fmp', type: 'stock' }],
+      onSelect: () => {},
+    });
+    open.open();
+    expect(document.querySelector('.dsh-invest-symbol-search-desc')!.textContent).toBe('stock');
+  });
+
+  it('同一个坏图标 URL 只失败一次：重开直接用首字母', () => {
+    const iconFor = (): string => 'https://icons/once-broken.png';
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [{ ticker: 'AAA', provider: 'p' }],
+      iconFor,
+      onSelect: () => {},
+    });
+    open.open();
+    const img = document.querySelector('.dsh-invest-symbol-search-avatar img') as HTMLImageElement;
+    img.dispatchEvent(new Event('error'));
+    expect(document.querySelector('.dsh-invest-symbol-search-avatar')!.textContent).toBe('AA');
+    open.close();
+    open.open();
+    expect(document.querySelector('.dsh-invest-symbol-search-avatar img')).toBeNull();
+    expect(document.querySelector('.dsh-invest-symbol-search-avatar')!.textContent).toBe('AA');
+  });
+
+  it('窄档由宿主量测结果决定（data-mode），不看视口', () => {
+    open = createSymbolSearch({ t: () => t, source: () => [row('BTCUSDT')], compact: () => true, onSelect: () => {} });
+    open.open();
+    expect(document.querySelector('.dsh-invest-symbol-search-layer')!.getAttribute('data-mode')).toBe('compact');
+    open.close();
+
+    open = createSymbolSearch({ t: () => t, source: () => [row('BTCUSDT')], compact: () => false, onSelect: () => {} });
+    open.open();
+    expect(document.querySelector('.dsh-invest-symbol-search-layer')!.getAttribute('data-mode')).toBe('wide');
+    open.close();
+
+    open = createSymbolSearch({ t: () => t, source: () => [row('BTCUSDT')], onSelect: () => {} });
+    open.open();
+    expect(document.querySelector('.dsh-invest-symbol-search-layer')!.getAttribute('data-mode')).toBe('wide');
+  });
+});
