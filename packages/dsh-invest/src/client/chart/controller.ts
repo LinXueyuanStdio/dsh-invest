@@ -102,6 +102,11 @@ export interface ChartController {
   /** 换标的。 */
   setSymbol(symbol: string): Promise<void>;
   /**
+   * 打开核心自己的标的搜索弹窗（与贡献面的 `api.openSymbolSearch` 同一入口）。
+   * 可选：测试替身与旧实现没有它。
+   */
+  openSymbolSearch?(query?: string): void;
+  /**
    * 把设置里的数据源登记进图表的 provider 表。
    *
    * 幂等;已销毁时是空操作(设置请求可能比页面卸载晚一拍)。页面打开后设置才到、

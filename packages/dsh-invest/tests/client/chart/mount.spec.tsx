@@ -57,6 +57,15 @@ vi.mock('@luxalgo/vela/workspace', () => {
       registerProvider: (name: string, provider: unknown) => {
         vela.registered.push({ name, provider });
       },
+      /** 共享标的索引:与真 Vela 一样,聚合时会盖上 provider。 */
+      symbols: () => [
+        { ticker: 'BTCUSDT', provider: 'binance', description: 'BTC / USDT' },
+        { ticker: 'BTCUSDT', provider: 'bybit' },
+      ],
+      ready: async () => {},
+      providerInstance: (name: string) => (name === 'binance'
+        ? { resolveSymbolIcon: () => 'https://icons/BTC.png' }
+        : undefined),
     };
 
     drawings = {
@@ -76,6 +85,11 @@ vi.mock('@luxalgo/vela/workspace', () => {
     /** 外观配置端口:记下 applyConfig 收到的东西,并允许用例手动触发变化回调。 */
     renderer = {
       applied: [] as unknown[],
+      /** 图内对话框被关掉的次数(标的搜索打开时会显式关掉每个 cell 的)。 */
+      closedDialogs: 0,
+      closeDialogs(): void {
+        this.closedDialogs += 1;
+      },
       config: {} as Record<string, unknown>,
       changed: undefined as (() => void) | undefined,
       applyConfig(config: unknown): void {
@@ -169,6 +183,14 @@ vi.mock('@luxalgo/vela/workspace', () => {
     readonly setLayout = vi.fn();
     readonly applyState = vi.fn();
     readonly refreshActions = vi.fn();
+    /** `dialog` 键位作用域账本(打开标的搜索时压栈、关闭时弹出)。 */
+    readonly keymapScopes: string[] = [];
+    readonly keymap = {
+      pushScope: (scope: string) => {
+        this.keymapScopes.push(scope);
+        return () => { this.keymapScopes.pop(); };
+      },
+    };
     /** `ctx.topbar.setVisible` 的调用账本(默认收起/切换撤销重做)。 */
     readonly topbarCalls: Array<[string, boolean]> = [];
     cells(): MockCell[] { return [this.cellObject]; }
@@ -261,6 +283,7 @@ import {
 } from '../../../src/client/chart/vela-controller.ts';
 import { isActionErrorCode } from '../../../src/shared/actions.ts';
 import { configureVelaExtensions } from '../../../src/client/chart/extensions.ts';
+import { chartContributionRegistry } from '../../../src/client/chart/contributions/registry.ts';
 import { sidePanels, widgetActions } from '@luxalgo/vela/plugin';
 import { registerClientChartProvider } from '../../../src/client/chart/provider-registry.ts';
 import type { Drawing } from '../../../src/shared/document.ts';
@@ -286,6 +309,8 @@ interface MockWorkspaceLike {
   setLayout(id: string): void;
   applyState(state: unknown): void;
   refreshActions(): void;
+  readonly keymapScopes: string[];
+  readonly keymap: { pushScope(scope: string): () => void };
   cells(): MockWorkspaceLike['cellObject'][];
   context(): unknown;
   readonly topbarCalls: Array<[string, boolean]>;
@@ -302,6 +327,8 @@ interface MockWorkspaceLike {
       market: { symbol: string; timeframe: string; bars: number; offline: boolean };
       renderer: {
         applied: unknown[];
+        closedDialogs: number;
+        closeDialogs(): void;
         config: Record<string, unknown>;
         changed: (() => void) | undefined;
         applyConfig(config: unknown): void;
@@ -1365,5 +1392,57 @@ describe('Vela 语言跟随宿主', () => {
     controller.setLocale?.('en');
     expect(workspace().locales.at(-1)).toBe('en');
     controller.destroy();
+  });
+});
+
+describe('标的搜索弹窗接线', () => {
+  it('openSymbolSearch 走核心自己的弹窗，选中提交该行的 provider', () => {
+    const { controller } = mounted();
+    controller.openSymbolSearch?.('btc');
+    const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
+    expect(input.value).toBe('BTC');
+    const rows = [...document.querySelectorAll('.dsh-invest-symbol-search-row')];
+    expect(rows.map((r) => r.getAttribute('data-venue'))).toEqual(['binance', 'bybit']);
+    (rows[1] as HTMLElement).click();
+    expect(workspace().active.symbol).toBe('bybit:BTCUSDT');
+    expect(document.querySelector('.dsh-invest-symbol-search-layer')).toBeNull();
+  });
+
+  it('打开时关掉每个 cell 的图内对话框并压 dialog 键位作用域，关闭时弹出', () => {
+    const { controller } = mounted();
+    controller.openSymbolSearch?.();
+    expect(workspace().cellObject.chart.renderer.closedDialogs).toBe(1);
+    expect(workspace().keymapScopes).toEqual(['dialog']);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(workspace().keymapScopes).toEqual([]);
+  });
+
+  it('destroy 把弹窗一起拆掉；没有 translate 时用英文回退', () => {
+    const { controller } = mounted();
+    controller.openSymbolSearch?.();
+    expect(document.querySelector('.dsh-invest-symbol-search-title')!.textContent).toBe('Symbol Search');
+    controller.destroy();
+    expect(document.querySelector('.dsh-invest-symbol-search-layer')).toBeNull();
+  });
+
+  it('贡献面的 api.openSymbolSearch 也落到同一个弹窗', () => {
+    let api: { openSymbolSearch(query?: string): void } | undefined;
+    const dispose = chartContributionRegistry.panel({
+      id: 'test:search-seam',
+      title: 'Seam',
+      icon: 'i',
+      mount(_container, panelApi) { api = panelApi; },
+    });
+    try {
+      const { controller } = mounted();
+      void controller;
+      const panel = sidePanels().find((p) => p.id === 'test--search-seam');
+      expect(panel).toBeDefined();
+      panel!.mount(workspace().context() as never, document.createElement('div'), {});
+      api!.openSymbolSearch('eth');
+      expect((document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement).value).toBe('ETH');
+    } finally {
+      dispose();
+    }
   });
 });
