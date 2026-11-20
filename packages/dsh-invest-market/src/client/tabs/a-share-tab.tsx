@@ -10,7 +10,9 @@
 
 import type { ReactNode } from 'react';
 import {
+  CAPITAL_FLOW_PARAMS,
   HOTSPOTS_PARAMS,
+  LIMIT_UP_PARAMS,
   MOVERS_PARAMS,
   TURNOVER_PARAMS,
 } from '../dataset-params.ts';
@@ -18,9 +20,11 @@ import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { INDEX_TICKERS } from '../instrument-link.ts';
 import { isMarketStatus, isQuietPhase, resolveMarketPhase } from '../market-phase.ts';
 import type {
+  CapitalFlowPayload,
   IndexId,
   IndexQuote,
   IndexQuotesPayload,
+  LimitUpPayload,
   MarketBreadth,
   MoversPayload,
   HotspotsPayload,
@@ -29,6 +33,8 @@ import type {
 } from '../market-data.ts';
 import type { MarketTabProps } from '../types.ts';
 import { BreadthBody } from '../components/modules/breadth.tsx';
+import { CapitalFlowList } from '../components/modules/capital-flow.tsx';
+import { LimitUpBoard } from '../components/modules/limit-up.tsx';
 import { HotspotsGrid } from '../components/modules/hotspots.tsx';
 import { IndexBoard } from '../components/modules/index-board.tsx';
 import { MoversGrid } from '../components/modules/movers.tsx';
@@ -63,10 +69,12 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const trends = useDataset<TrendsPayload>(data, 'eastmoney:trends', undefined, nonce, cache);
   const breadth = useDataset<MarketBreadth>(data, 'eastmoney:breadth', undefined, nonce, cache);
   const turnover = useDataset<TurnoverPayload>(data, 'tencent:turnover', TURNOVER_PARAMS, nonce, cache);
+  const capital = useDataset<CapitalFlowPayload>(data, 'eastmoney:capital-flow', CAPITAL_FLOW_PARAMS, nonce, cache);
+  const limitUp = useDataset<LimitUpPayload>(data, 'eastmoney:limit-up', LIMIT_UP_PARAMS, nonce, cache);
   const movers = useDataset<MoversPayload>(data, 'eastmoney:movers', MOVERS_PARAMS, nonce, cache);
   const hotspots = useDataset<HotspotsPayload>(data, 'eastmoney:hotspots', HOTSPOTS_PARAMS, nonce, cache);
 
-  const states = [indices, trends, breadth, turnover, movers, hotspots] as const;
+  const states = [indices, trends, breadth, turnover, capital, limitUp, movers, hotspots] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
   const reported = indices.status === 'ready' ? indices.value.marketStatus : undefined;
@@ -169,6 +177,44 @@ export function AShareTab(props: MarketTabProps): ReactNode {
             </SectionBody>
           </Card>
         </div>
+      </Section>
+
+      <Section
+        kind="capital-flow"
+        title={t('section.capitalFlow')}
+        chips={chipsFor(capital)}
+        retry={retryActionOf(t, capital)}
+      >
+        <SectionBody state={capital} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
+          {(value) => (
+            <CapitalFlowList
+              value={value}
+              t={t}
+              locale={locale}
+              closed={quiet}
+              {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
+            />
+          )}
+        </SectionBody>
+      </Section>
+
+      <Section
+        kind="limit-up"
+        title={t('section.limitUp')}
+        chips={chipsFor(limitUp)}
+        retry={retryActionOf(t, limitUp)}
+      >
+        <SectionBody state={limitUp} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
+          {(value) => (
+            <LimitUpBoard
+              value={value}
+              t={t}
+              locale={locale}
+              closed={quiet}
+              {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
+            />
+          )}
+        </SectionBody>
       </Section>
 
       <Section

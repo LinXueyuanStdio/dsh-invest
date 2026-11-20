@@ -1137,6 +1137,66 @@ export const MARKET_CSS = `
   color: var(--market-down);
 }
 
+/* ── 涨停池 ───────────────────────────────────────────────────────────── */
+
+.dsh-invest-market-limit-up {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dsh-invest-market-limit-up-count {
+  margin: 0;
+  color: var(--market-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-limit-up-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 2px;
+  border-top: 1px solid var(--market-border);
+  border-radius: 5px;
+}
+
+.dsh-invest-market-rows.is-limit-up > .dsh-invest-market-limit-up-row:first-child {
+  border-top-color: transparent;
+}
+
+.dsh-invest-market-limit-up-row.is-clickable {
+  cursor: pointer;
+}
+
+.dsh-invest-market-limit-up-row > .dsh-invest-market-primary {
+  justify-self: end;
+}
+
+.dsh-invest-market-limit-up-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-market-limit-up-streak {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  color: var(--market-up);
+  background: var(--market-up-bg);
+  font-size: 9.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-limit-up-row.is-clickable:focus-visible {
+  outline: 2px solid var(--market-accent);
+  outline-offset: -1px;
+}
+
 /* ── 资讯 ─────────────────────────────────────────────────────────────── */
 
 .dsh-invest-market-news-grid {
@@ -1820,6 +1880,10 @@ export const MARKET_CSS = `
   .dsh-invest-market-category-row:hover {
     background: var(--market-hover);
   }
+
+  .dsh-invest-market-limit-up-row.is-clickable:hover {
+    background: var(--market-hover);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1901,6 +1965,10 @@ export const MARKET_CSS = `
   }
 
   .dsh-invest-market-row {
+    padding-block: 8px;
+  }
+
+  .dsh-invest-market-limit-up-row {
     padding-block: 8px;
   }
 

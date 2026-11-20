@@ -57,6 +57,17 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
       concept: [{ code: 'BK1051', name: '昨日连板', changePct: 1.17 }],
       unavailable: [],
     },
+    'eastmoney:capital-flow': {
+      rows: [
+        { ticker: '300502', name: '新易盛', price: 59.16, changePct: -4.93, mainNet: 1_020_000_000, mainPct: 12.5 },
+      ],
+    },
+    'eastmoney:limit-up': {
+      count: 23,
+      rows: [
+        { ticker: '002242', name: '九阳股份', price: 31.21, changePct: 10.005, streak: 2, time: '09:25:00', reason: '小家电' },
+      ],
+    },
   };
 }
 
@@ -100,16 +111,22 @@ function mountAShare(options: {
 }
 
 describe('AShareTab', () => {
-  it('四个分区按指数 / 脉搏 / 排行 / 热点排列，分时画进指数卡', async () => {
+  it('六个分区按指数 / 脉搏 / 资金 / 涨停 / 排行 / 热点排列，分时画进指数卡', async () => {
     mounted = mountAShare();
     await flush();
     const sections = mounted.queryAll('section[data-section]');
     expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
-      'indices', 'pulse', 'movers', 'hotspots',
+      'indices', 'pulse', 'capital-flow', 'limit-up', 'movers', 'hotspots',
     ]);
     expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);
     expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(1);
     expect(mounted.text()).toContain('3,534.83');
+    // 资金榜与涨停池各有一行数据。
+    const capital = mounted.query('section[data-section="capital-flow"]');
+    expect(capital?.textContent).toContain('新易盛');
+    const limitUp = mounted.query('section[data-section="limit-up"]');
+    expect(limitUp?.textContent).toContain('23 limit-up');
+    expect(limitUp?.textContent).toContain('九阳股份');
   });
 
   it('分时失败只少曲线，报价照常，指数区给分时自己的重试', async () => {
@@ -187,7 +204,7 @@ describe('AShareTab', () => {
     expect(typeof report.mock.calls.at(-1)?.[0]).toBe('number');
   });
 
-  it('没有帧时四个分区都有可断言的加载文本', () => {
+  it('没有帧时每个分区都有可断言的加载文本', () => {
     mounted = mountAShare({ data: silentData() });
     expect(mounted.text()).toContain(DICT_EN['state.loading']);
   });

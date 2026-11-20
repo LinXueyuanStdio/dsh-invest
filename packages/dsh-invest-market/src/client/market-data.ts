@@ -119,6 +119,56 @@ export interface HotspotsPayload {
   readonly unavailable: readonly HotspotGroup[];
 }
 
+// ── eastmoney:capital-flow ────────────────────────────────────────────────
+
+/** 主力资金净流入榜的一行。 */
+export interface CapitalFlowRow {
+  /** 6 位 A 股代码。 */
+  readonly ticker: string;
+  readonly name: string;
+  /** 最新价（元）。 */
+  readonly price: number;
+  /** 涨跌幅（百分数）。 */
+  readonly changePct: number;
+  /** 主力净流入（元；净流出为负）。 */
+  readonly mainNet: number;
+  /** 主力净流入净占比（百分数；净流出为负）。 */
+  readonly mainPct: number;
+}
+
+/** `eastmoney:capital-flow` 的载荷。 */
+export interface CapitalFlowPayload {
+  readonly rows: readonly CapitalFlowRow[];
+}
+
+// ── eastmoney:limit-up ────────────────────────────────────────────────────
+
+/** 涨停池的一行。 */
+export interface LimitUpRow {
+  /** 6 位 A 股代码。 */
+  readonly ticker: string;
+  readonly name: string;
+  /** 最新价（元）。 */
+  readonly price: number;
+  /** 涨跌幅（百分数）。 */
+  readonly changePct: number;
+  /** 连板数；上游缺这个字段时不出现。 */
+  readonly streak?: number;
+  /** 首次封板时间 `HH:MM:SS`；上游给不出时不出现。 */
+  readonly time?: string;
+  /** 涨停原因（东财把行业板块名当原因）。 */
+  readonly reason?: string;
+  /** 所属行业。 */
+  readonly industry?: string;
+}
+
+/** `eastmoney:limit-up` 的载荷。 */
+export interface LimitUpPayload {
+  /** 当日涨停池的总只数（可能大于本次返回的 `rows.length`）。 */
+  readonly count: number;
+  readonly rows: readonly LimitUpRow[];
+}
+
 // ── eastmoney:trends ───────────────────────────────────────────────────────
 
 export interface IndexTrendPoint {
