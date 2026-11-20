@@ -638,3 +638,23 @@ describe('富自选视图宿主', () => {
     off();
   });
 });
+
+describe('自选简表的搜索入口', () => {
+  it('把当前场馆带进作用域', async () => {
+    installVelaExtensions();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ document: { items: [] } }) })));
+    const restore = setWatchlistPanelProvider(undefined);
+    try {
+      const byId = (id: string) => captured.panels.find((p) => p.id === id)!;
+      const search = vi.fn();
+      const body = document.createElement('div');
+      byId(VELA_PANELS.watchlist).mount(fakeContext({ openSymbolSearch: search }).ctx, body, {});
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const button = [...body.querySelectorAll('button')].find((el) => el.textContent === '搜索全部标的')!;
+      button.click();
+      expect(search).toHaveBeenCalledWith('binance:');
+    } finally {
+      restore();
+    }
+  });
+});
