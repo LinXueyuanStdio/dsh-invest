@@ -39,6 +39,7 @@ import {
   type Timeframe,
 } from '../../downloads-api.ts';
 import type { Translate } from '../../i18n.ts';
+import type { ExecutorInfo } from '../../trading-api.ts';
 import { DatePickerDialog, addDays, endOfDay, formatDay, startOfDay } from './date-picker-dialog.tsx';
 import { SymbolPickerDialog } from './symbol-picker-dialog.tsx';
 
@@ -67,6 +68,11 @@ export interface NewDownloadDialogProps {
   readonly t: Translate;
   /** `listMarkets()` 的结果;不可用的市场(未启用或没有标的)不列出来。 */
   readonly markets: readonly MarketView[];
+  /**
+   * 与模拟交易页同一个来源（`/executors`）的 paper 执行器；执行器下拉只列这些，
+   * 不再把「有行情、但没模拟盘执行器」的市场混进来。
+   */
+  readonly executors?: readonly ExecutorInfo[];
   /**
    * 标的目录客户端。
    *
@@ -123,16 +129,28 @@ function usableMarket(market: MarketView): boolean {
  * @returns 弹窗。
  */
 export function NewDownloadDialog({
-  t, markets, api, readOnly = false, initial, onCancel, onSubmit, now = Date.now,
+  t, markets, executors, api, readOnly = false, initial, onCancel, onSubmit, now = Date.now,
 }: NewDownloadDialogProps): ReactElement {
   // 同一个表单可能被挂两次(比如两次打开),固定 id 会让 label 指向另一个实例的 select。
   const marketFieldId = useId();
 
-  const usable = useMemo(() => markets.filter(usableMarket), [markets]);
+  const usable = useMemo(() => {
+    const list: { readonly executor: ExecutorInfo; readonly market: MarketView }[] = [];
+    for (const executor of executors ?? []) {
+      if (!executor.id.startsWith('paper:')) continue;
+      const venue = executor.venue;
+      const marketType = executor.marketType;
+      if (venue === undefined || marketType === undefined) continue;
+      const market = markets.find((one) => one.venue === venue && one.marketType === marketType);
+      if (market === undefined || !usableMarket(market)) continue;
+      list.push({ executor, market });
+    }
+    return list;
+  }, [executors, markets]);
   const today = startOfDay(now());
-  const firstMarket = initial === undefined
+  const firstMarket = (initial === undefined
     ? usable[0]
-    : usable.find((market) => market.venue === initial.venue && market.marketType === initial.marketType) ?? usable[0];
+    : usable.find((one) => one.market.venue === initial.venue && one.market.marketType === initial.marketType) ?? usable[0])?.market;
 
   const [marketKey, setMarketKey] = useState(() => (firstMarket === undefined ? '' : marketKeyOf(firstMarket)));
   const [tfs, setTfs] = useState<readonly Timeframe[]>(() => {
@@ -151,7 +169,7 @@ export function NewDownloadDialog({
 
   // 市场晚到(页面还在读 `listMarkets()`)时,`usable[0]` 会从 undefined 变成真市场;
   // 状态里的 `''` 让它们靠这里的兜底认领第一个可用市场,不需要在渲染里改 state。
-  const market = usable.find((one) => marketKeyOf(one) === marketKey) ?? usable[0];
+  const market = usable.find((one) => marketKeyOf(one.market) === marketKey)?.market ?? usable[0]?.market;
 
   useEffect(() => {
     if (market === undefined) return;
@@ -256,7 +274,9 @@ export function NewDownloadDialog({
                     onChange={(event) => { chooseMarket(event.target.value); }}
                   >
                     {usable.map((one) => (
-                      <option key={marketKeyOf(one)} value={marketKeyOf(one)}>{one.label}</option>
+                      <option key={one.executor.id} value={marketKeyOf(one.market)}>
+                        {`${one.market.label} · ${marketTypeLabelOf(t, one.executor.marketType ?? one.market.marketType)}`}
+                      </option>
                     ))}
                   </select>
                 </div>

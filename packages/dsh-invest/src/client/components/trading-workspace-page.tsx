@@ -698,6 +698,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         ) : (
           <SimulatorDataPage
             t={t}
+            executors={simulatorExecutors}
             api={simulatorApi}
             row={simulatorRow}
             onBack={() => { setSimulatorRow(undefined); }}
