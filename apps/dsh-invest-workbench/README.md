@@ -23,11 +23,14 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 ├─ dsh-invest-provider-sina              新浪全球行情快照 + 指数成分回退 + 期权链(dataset)
 ├─ dsh-invest-provider-cnindex           中证/国证官方指数成分与估值(dataset)
 ├─ dsh-invest-provider-lixinger          理杏仁指数/个股/基金(cn·hk·us)多面 dataset:估值/成分/K 线、财务/分红/股本/质押/公告、净值(需 Token)
+├─ dsh-invest-provider-tushare          TuShare 沪深京三份 venue:目录 + 日/周/月 K 线(前/后复权) + 估值/财务/资金面 dataset(需 Token)
+├─ dsh-invest-provider-infoway          Infoway 全球九市场:美股/港股/A 股/日股/印股/韩股/台股/加密/外汇(目录 + K 线 + 盘口,需 API Key)
 ├─ dsh-invest-provider-cninfo            巨潮资讯公告(详情面板)
 ├─ dsh-invest-provider-coindesk          CoinDesk 通用加密资讯
 ├─ dsh-invest-provider-theblock          The Block 加密资讯
 ├─ dsh-invest-provider-coingecko         CoinGecko 币种资料
-└─ dsh-invest-provider-longbridge        长桥(行情 + 交易执行器)
+├─ dsh-invest-provider-longbridge        长桥(行情 + 交易执行器)
+└─ dsh-invest-provider-viben             Viben 社区(首页关注/推荐/热榜与「今天炒什么」;匿名可读)
 ```
 
 装它**等价于**把上面列出的这些包逐个装上 —— 不是另写一套实现,也不是把它们编译进一个文件。

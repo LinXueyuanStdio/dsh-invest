@@ -76,8 +76,12 @@
     - id: dsh-invest-provider-lixinger
       name: dsh-invest-provider-lixinger
 
+    # ── A 股行情与基本面:TuShare(Token;目录 + 日/周/月 K 线 + 七个 dataset)──
+    - id: dsh-invest-provider-tushare
+      name: dsh-invest-provider-tushare
+
     # ── 全球多市场:Infoway(API Key;九个市场:美股/港股/A 股/日股/印股/韩股/
-    #    台股/加密/外汇/贵金属,目录 + 多周期 K 线 + 盘口)──────────────────
+    #    台股/加密/外汇,目录 + 多周期 K 线 + 盘口)──────────────────────────
     - id: dsh-invest-provider-infoway
       name: dsh-invest-provider-infoway
 

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "TuShare",
+    "description": "TuShare Pro 的 A 股目录与日/周/月 K 线(前复权/后复权),以及估值、财务三表、财务指标、资金流、龙虎榜、股东户数、分红等数据面。Token 在投资设置里配置,也可以写进 .env 的 TUSHARE_TOKEN。"
+  }
+}
