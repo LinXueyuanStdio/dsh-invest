@@ -49,8 +49,6 @@ import {
 import {
   formatAmount,
   formatClock,
-  formatCount,
-  formatDay,
   formatPct,
   formatPrice,
   toneOf,
@@ -94,8 +92,10 @@ import {
   toneClass,
   type ChipSpec,
 } from './modules/shared.tsx';
+import { BreadthBody } from './modules/breadth.tsx';
+import { INDEX_IDS, IndexBoard } from './modules/index-board.tsx';
 import { NewsList } from './modules/news.tsx';
-import { Sparkline } from './sparkline.tsx';
+import { TurnoverBody } from './modules/turnover.tsx';
 
 /** 页面 props。 */
 export interface MarketSurfaceProps {
@@ -156,9 +156,6 @@ function quoteFromToday(quote: GlobalQuote, now: number): boolean | undefined {
   return date === localDate(now, GLOBAL_ZONES[quote.id])
     || date === localDate(now, 'Asia/Shanghai');
 }
-
-/** 四个 A 股指数的展示顺序。 */
-const INDEX_IDS: readonly IndexId[] = ['sse', 'szse', 'chinext', 'star50'];
 
 /** 四张个股榜。 */
 const MOVER_SECTIONS: readonly MoverSection[] = ['gainers', 'losers', 'netInflow', 'netOutflow'];
@@ -298,222 +295,6 @@ function GlobalTape(props: {
           </button>
         );
       })}
-    </div>
-  );
-}
-
-/** 一个指数卡：名字 + 涨跌 / 报价 / 分时面积图。 */
-function IndexTile(props: {
-  id: IndexId;
-  quote: IndexQuote | undefined;
-  trend: { readonly points: readonly number[]; readonly averages: readonly number[]; readonly previousClose: number } | undefined;
-  unavailable: boolean;
-  /** 分时那条 dataset 还没有定论（加载中）：占位而不是断言「不可用」。 */
-  trendPending: boolean;
-  t: Translate;
-  locale: string;
-  /** 有报价且没有声明不可用时才给；点了打开指数详情。 */
-  onOpen?: (quote: IndexQuote) => void;
-}): ReactNode {
-  const { id, quote, trend, unavailable, trendPending, t, locale, onOpen } = props;
-  const missing = quote === undefined || unavailable;
-  const tone = toneOf(quote?.changePct);
-  const open = onOpen === undefined || quote === undefined || missing ? undefined : () => { onOpen(quote); };
-  const className = `dsh-invest-market-index${missing ? ' is-unavailable' : ''}${open === undefined ? '' : ' is-clickable'}`;
-  const content = (
-    <>
-      <span className="dsh-invest-market-index-head">
-        <span className="dsh-invest-market-index-name">{t(`index.${id}`)}</span>
-        <span className={`dsh-invest-market-index-pct ${toneClass(tone)}`}>
-          {quote === undefined ? '—' : formatPct(quote.changePct)}
-        </span>
-      </span>
-      <span className={`dsh-invest-market-index-price ${toneClass(tone)}`}>
-        {quote === undefined ? '—' : formatPrice(quote.price, locale)}
-      </span>
-      <span className="dsh-invest-market-index-spark">
-        {missing ? (
-          <span className="dsh-invest-market-index-spark-empty">{t('state.unavailable')}</span>
-        ) : trend !== undefined ? (
-          <Sparkline
-            points={trend.points}
-            averages={trend.averages}
-            baseline={trend.previousClose}
-            label={t('chart.aria', { name: t(`index.${id}`) })}
-            tone={tone}
-            area
-          />
-        ) : trendPending ? (
-          <span className="dsh-invest-market-index-spark-pending" aria-hidden="true" />
-        ) : (
-          <span className="dsh-invest-market-index-spark-empty">{t('trends.unavailable')}</span>
-        )}
-      </span>
-    </>
-  );
-  if (open === undefined) {
-    return (
-      <div className={className} title={missing ? t('state.unavailable') : undefined}>
-        {content}
-      </div>
-    );
-  }
-  return (
-    <button
-      type="button"
-      className={className}
-      aria-label={t('instrument.open', { name: t(`index.${id}`) })}
-      onClick={open}
-    >
-      {content}
-    </button>
-  );
-}
-
-/** 四个指数（分时数据来自另一条 dataset，缺了只是少一条曲线）。 */
-function IndexBoard(props: {
-  quotes: readonly IndexQuote[];
-  unavailable: readonly IndexId[];
-  trends: TrendsPayload | undefined;
-  trendsLoading: boolean;
-  t: Translate;
-  locale: string;
-  onOpen?: (id: IndexId, quote: IndexQuote) => void;
-}): ReactNode {
-  const { quotes, unavailable, trends, trendsLoading, t, locale } = props;
-  const series = listOf(trends?.series);
-  return (
-    <div className="dsh-invest-market-indices">
-      {INDEX_IDS.map((id) => {
-        const trend = series.find((one) => one.id === id);
-        const points = listOf(trend?.points);
-        return (
-          <IndexTile
-            key={id}
-            id={id}
-            quote={quotes.find((one) => one.id === id)}
-            trend={points.length < 2 || trend === undefined
-              ? undefined
-              : {
-                points: points.map((one) => one.price),
-                averages: points.map((one) => one.averagePrice),
-                previousClose: trend.previousClose,
-              }}
-            unavailable={unavailable.includes(id)}
-            trendPending={trendsLoading}
-            t={t}
-            locale={locale}
-            {...(props.onOpen === undefined
-              ? {}
-              : { onOpen: (quote: IndexQuote) => { props.onOpen?.(id, quote); } })}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * 涨跌家数：红绿对峙的一条。
- *
- * 数字分列两端、比例居中说清「涨的多还是跌的多」，下面的条是同一件事的形状。
- * 不画成两行数字加一条进度条 —— 那样读者得自己做除法。
- */
-function BreadthBody(props: {
-  value: MarketBreadth;
-  t: Translate;
-  locale: string;
-  closed: boolean;
-}): ReactNode {
-  const { value, t, locale, closed } = props;
-  const rising = Number.isFinite(value.rising) ? value.rising : 0;
-  const falling = Number.isFinite(value.falling) ? value.falling : 0;
-  const flat = Number.isFinite(value.flat) ? value.flat : 0;
-  const total = rising + falling + flat;
-  if (total <= 0) return <EmptyState t={t} closed={closed} />;
-  const width = (count: number): string => `${(count / total) * 100}%`;
-  const ratio = falling > 0 ? (rising / falling).toFixed(2) : '—';
-  return (
-    <div
-      className="dsh-invest-market-breadth"
-      role="img"
-      aria-label={`${t('breadth.label')}: ${t('breadth.rising')} ${formatCount(rising, locale)}, ${t('breadth.falling')} ${formatCount(falling, locale)}, ${t('breadth.flat')} ${formatCount(flat, locale)}`}
-    >
-      <div className="dsh-invest-market-breadth-figures">
-        <span className="dsh-invest-market-breadth-figure is-up">
-          <strong>{formatCount(rising, locale)}</strong>
-          <span>{t('breadth.rising')}</span>
-        </span>
-        <span className="dsh-invest-market-breadth-figure is-down">
-          <strong>{formatCount(falling, locale)}</strong>
-          <span>{t('breadth.falling')}</span>
-        </span>
-      </div>
-      <div className="dsh-invest-market-breadth-track" aria-hidden="true">
-        <span className="dsh-invest-market-breadth-seg is-up" style={{ width: width(rising) }} />
-        <span className="dsh-invest-market-breadth-seg is-flat" style={{ width: width(flat) }} />
-        <span className="dsh-invest-market-breadth-seg is-down" style={{ width: width(falling) }} />
-      </div>
-      <div className="dsh-invest-market-breadth-foot">
-        <span>{t('breadth.flat')} {formatCount(flat, locale)}</span>
-        <span>{t('breadth.ratio', { ratio })} · {t('breadth.total', { count: formatCount(total, locale) })}</span>
-      </div>
-    </div>
-  );
-}
-
-/**
- * 两市成交额：日频序列（最新交易日 / 上一交易日）。
- *
- * 载荷是逐日总额，不是盘中累计，所以这里不写“今日累计 / 同一分钟”。盘中最新的
- * 那根日线是本日累计到此刻的部分值，涨跌幅因此偏低 —— 这句口径写在下面，不让
- * 用户把“部分对全天”当成同比。
- */
-function TurnoverBody(props: {
-  value: TurnoverPayload;
-  t: Translate;
-  locale: string;
-  closed: boolean;
-}): ReactNode {
-  const { value, t, locale, closed } = props;
-  // 失败开放：混装的旧 provider 没有 `points`，按空态画，不让整页崩在 `.at()`。
-  const points = listOf(value.points).filter((one) => one !== null && typeof one === 'object');
-  const latest = points.at(-1);
-  if (latest === undefined) return <EmptyState t={t} closed={closed} />;
-  const previous = points.at(-2);
-  const changePct = previous !== undefined && previous.amount > 0
-    ? (latest.amount - previous.amount) / previous.amount * 100
-    : null;
-  const maxSeries = points.reduce((max, one) => Math.max(max, one.amount), 0);
-  return (
-    <div className="dsh-invest-market-turnover">
-      <div className="dsh-invest-market-turnover-main">
-        <span className="dsh-invest-market-turnover-amount">{formatAmount(latest.amount, locale)}</span>
-        {changePct === null ? null : (
-          <span
-            className={`dsh-invest-market-turnover-change ${toneClass(toneOf(changePct))}`}
-            title={t('turnover.change')}
-          >
-            {formatPct(changePct)}
-          </span>
-        )}
-      </div>
-      <div className="dsh-invest-market-turnover-meta">
-        <span>{t('turnover.latestDay', { date: latest.date })}</span>
-        <span>{t('turnover.previousDay')} <strong>{previous === undefined ? '—' : formatAmount(previous.amount, locale)}</strong></span>
-      </div>
-      <div className="dsh-invest-market-turnover-series" aria-hidden="true">
-        {points.map((one, index) => (
-          <span key={one.date} className="dsh-invest-market-turnover-bar-wrap">
-            <span
-              className={`dsh-invest-market-turnover-bar${index === points.length - 1 ? ' is-latest' : ''}`}
-              style={{ height: maxSeries > 0 ? `${Math.max(6, (one.amount / maxSeries) * 100)}%` : '6%' }}
-            />
-            <span className="dsh-invest-market-turnover-bar-label">{formatDay(one.date)}</span>
-          </span>
-        ))}
-      </div>
-      <p className="dsh-invest-market-hint">{t('turnover.caveat')}</p>
     </div>
   );
 }

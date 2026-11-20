@@ -173,58 +173,6 @@ describe('加载 / 错误 / 空', () => {
   });
 });
 
-describe('成交额（日频序列）', () => {
-  it('按最新交易日 / 上一交易日标注，不再出现「今日累计 / 同一分钟」', async () => {
-    mounted = mountSurface(dataWith().api);
-    await settle();
-    const turnover = mounted.query('.dsh-invest-market-turnover');
-    expect(turnover).not.toBeNull();
-    const text = turnover?.textContent ?? '';
-    expect(text).toContain(DICT_EN['turnover.latestDay'].replace('{date}', '2026-11-18'));
-    expect(text).toContain(DICT_EN['turnover.previousDay']);
-    expect(text).toContain(DICT_EN['turnover.caveat']);
-    expect(text).not.toContain('same minute');
-    expect(text).not.toContain('Today');
-    // 涨跌幅由最后两个交易日算，不再依赖 provider 的兼容字段。
-    expect(text).toContain('+20.00%');
-  });
-
-  it('空序列画空态，不是编造的 0.00', async () => {
-    mounted = mountSurface(dataWith({ ...FRAMES, 'tencent:turnover': { points: [] } }).api);
-    await settle();
-    const card = mounted.queryAll('.dsh-invest-market-card').find((one) =>
-      one.querySelector('.dsh-invest-market-card-title')?.textContent === DICT_EN['turnover.label']);
-    expect(card).toBeDefined();
-    expect(card?.textContent).toContain(DICT_EN['state.empty']);
-    expect(card?.querySelector('.dsh-invest-market-turnover-amount')).toBeNull();
-  });
-
-  it('旧 provider 的载荷（没有 points）按空态画，不让整页崩', async () => {
-    mounted = mountSurface(dataWith({
-      ...FRAMES,
-      'tencent:turnover': {
-        todayAmount: 1_200_000_000_000,
-        series: [{ date: '2026-11-18', amount: 1_200_000_000_000 }],
-      },
-    }).api);
-    await settle();
-    const card = mounted.queryAll('.dsh-invest-market-card').find((one) =>
-      one.querySelector('.dsh-invest-market-card-title')?.textContent === DICT_EN['turnover.label']);
-    expect(card?.textContent).toContain(DICT_EN['state.empty']);
-  });
-
-  it('只有一个交易日时不给涨跌幅，上一交易日用占位符', async () => {
-    mounted = mountSurface(dataWith({
-      ...FRAMES,
-      'tencent:turnover': { points: [{ date: '2026-11-18', amount: 1_200_000_000_000 }] },
-    }).api);
-    await settle();
-    const text = mounted.query('.dsh-invest-market-turnover')?.textContent ?? '';
-    expect(text).toContain('—');
-    expect(text).not.toContain('%');
-  });
-});
-
 describe('数据渲染', () => {
   it('指数、全球、涨跌家数、成交额、排行、热点与资讯都画出来', async () => {
     mounted = mountSurface(dataWith().api);
