@@ -24,6 +24,8 @@ import {
   GLOBAL_CARD_ID,
   GLOBAL_DATASET,
   INDEX_QUOTES_DATASET,
+  QUOTES_DATASET,
+  QUOTES_MAX_SYMBOLS,
   TURNOVER_DATASET,
   type IndexQuote,
 } from '../src/shared/datasets.ts';
@@ -162,6 +164,59 @@ describe('tencent:index-quotes', () => {
     const { port } = fakePort(() => ({ body: QUOTE_TEXT }));
     await expect(read(providerOf(INDEX_QUOTES_DATASET), { limit: 1 }, port))
       .rejects.toMatchObject({ code: 'bad-args' });
+  });
+});
+
+describe('tencent:quotes', () => {
+  it('一页代码一次请求，价格/涨跌/成交额原样落到 symbol 上', async () => {
+    const { port, urls } = fakePort(() => ({ body: QUOTE_TEXT }));
+    const provider = providerOf(QUOTES_DATASET);
+    expect(provider.minIntervalMs).toBe(5000);
+    const payload = await read(provider, { symbols: 'sh000001, sz399001' }, port) as {
+      quotes: Array<{ symbol: string; price: number; changePct: number; amount: number }>;
+      unavailable: string[];
+    };
+    expect(urls).toEqual([quoteUrl(['sh000001', 'sz399001'])]);
+    expect(payload.quotes.map((one) => one.symbol)).toEqual(['sh000001', 'sz399001']);
+    expect(payload.quotes[0]).toMatchObject({ price: 3587.83, changePct: 0.09, amount: 650231688071 });
+    expect(payload.unavailable).toEqual([]);
+  });
+
+  it('只有部分代码有行时，缺的进 unavailable，不连坐整批', async () => {
+    const onlyShanghai = QUOTE_TEXT.split('\n').filter((one) => !one.includes('sz399001')).join('\n');
+    const { port } = fakePort(() => ({ body: onlyShanghai }));
+    const payload = await read(providerOf(QUOTES_DATASET), { symbols: 'sh000001,sz399001' }, port) as {
+      quotes: unknown[];
+      unavailable: string[];
+    };
+    expect(payload.quotes).toHaveLength(1);
+    expect(payload.unavailable).toEqual(['sz399001']);
+  });
+
+  it('去重后再看数量上限；重复代码不重复请求', async () => {
+    const { port, urls } = fakePort(() => ({ body: QUOTE_TEXT }));
+    await read(providerOf(QUOTES_DATASET), { symbols: 'sh000001,SH000001, sh000001' }, port);
+    expect(urls[0]).toBe(quoteUrl(['sh000001']));
+  });
+
+  it('空/非法/超量 symbols 都是 bad-args，且不发请求', async () => {
+    const { port, urls } = fakePort(() => ({ body: QUOTE_TEXT }));
+    const provider = providerOf(QUOTES_DATASET);
+    for (const symbols of [
+      '',
+      '600519',
+      'hk00700',
+      Array.from({ length: QUOTES_MAX_SYMBOLS + 1 }, (_, at) => `sh${600000 + at}`).join(','),
+    ]) {
+      await expect(read(provider, { symbols }, port)).rejects.toMatchObject({ code: 'bad-args' });
+    }
+    expect(urls).toEqual([]);
+  });
+
+  it('没有 v_ 行是 upstream-error（接口坏了，不是「这批全停牌」）', async () => {
+    const { port } = fakePort(() => ({ body: '<html></html>' }));
+    await expect(read(providerOf(QUOTES_DATASET), { symbols: 'sh000001' }, port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
   });
 });
 
@@ -336,12 +391,14 @@ describe('combineTurnoverPoints', () => {
 });
 
 describe('声明', () => {
-  it('两个 read-only dataset：指数 5s、成交趋势 60s', () => {
+  it('三个 read-only dataset：指数 5s、成交趋势 60s、批量行情 5s', () => {
     const all = tencentDatasets();
-    expect(all.map((one) => one.id)).toEqual([INDEX_QUOTES_DATASET, TURNOVER_DATASET]);
+    expect(all.map((one) => one.id)).toEqual([INDEX_QUOTES_DATASET, TURNOVER_DATASET, QUOTES_DATASET]);
     expect(all[0]?.minIntervalMs).toBe(5000);
     expect(all[1]?.minIntervalMs).toBe(60_000);
     expect(all[1]?.cacheTtlMs).toBe(60_000);
+    expect(all[2]?.minIntervalMs).toBe(5000);
+    expect(all[2]?.cacheTtlMs).toBe(5000);
     for (const provider of all) {
       expect(provider.subscribe).toBeUndefined();
       expect(provider.control).toBeUndefined();

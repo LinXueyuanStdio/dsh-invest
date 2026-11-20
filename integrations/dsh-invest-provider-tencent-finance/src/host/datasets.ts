@@ -22,6 +22,9 @@ import {
   INDEX_QUOTES_DATASET,
   INDEX_QUOTES_MIN_INTERVAL_MS,
   QUOTE_URL,
+  QUOTES_DATASET,
+  QUOTES_MAX_SYMBOLS,
+  QUOTES_MIN_INTERVAL_MS,
   TURNOVER_CACHE_TTL_MS,
   TURNOVER_CODES,
   TURNOVER_DATASET,
@@ -35,7 +38,9 @@ import {
   type IndexId,
   type IndexQuote,
   type IndexQuotesPayload,
+  type BatchQuote,
   type MarketStatus,
+  type QuotesPayload,
   type TurnoverPayload,
   type TurnoverPoint,
 } from '../shared/datasets.ts';
@@ -401,6 +406,72 @@ function indexQuotesProvider(now: () => number): DatasetProvider {
   };
 }
 
+/**
+ * `tencent:quotes` 的 `symbols`：逗号分隔、去重、最多 100 只。
+ *
+ * 去重要在数量检查之前：一页里重复一只不该被当成「超过 100 只」拒绝。
+ * 大小写统一成小写，腾讯的 `v_` 键也全是小写。
+ * @param ctx - dataset 读上下文。
+ * @returns 去重后的带前缀代码。
+ * @throws DatasetError 参数不合法。
+ */
+function quoteSymbols(ctx: DatasetReadContext): string[] {
+  const raw = ctx.params['symbols'];
+  if (typeof raw !== 'string') {
+    throw new DatasetError('bad-args', 'symbols 必须是逗号分隔的带市场前缀代码（如 sh600519,sz000001）。');
+  }
+  const seen = new Set<string>();
+  for (const piece of raw.split(',')) {
+    const symbol = piece.trim().toLowerCase();
+    if (symbol === '') continue;
+    if (!/^(sh|sz|bj)\d{6}$/.test(symbol)) {
+      throw new DatasetError('bad-args', `symbols 里的 ${symbol || '(空)'} 不是 sh/sz/bj 开头的 6 位代码。`);
+    }
+    seen.add(symbol);
+  }
+  if (seen.size === 0) throw new DatasetError('bad-args', 'symbols 不能为空。');
+  if (seen.size > QUOTES_MAX_SYMBOLS) {
+    throw new DatasetError('bad-args', `symbols 一次最多 ${QUOTES_MAX_SYMBOLS} 只（收到 ${seen.size} 只）。`);
+  }
+  return [...seen];
+}
+
+/** 造 `tencent:quotes`：一页代码一次请求。 */
+function quotesProvider(): DatasetProvider {
+  return {
+    id: QUOTES_DATASET,
+    title: { zh: '批量行情', en: 'Batch quotes' },
+    description: {
+      zh: '一页标的的最新价/涨跌幅/成交额（最多 100 只）',
+      en: 'Latest price, change and turnover for one page of symbols (up to 100)',
+    },
+    minIntervalMs: QUOTES_MIN_INTERVAL_MS,
+    cacheTtlMs: QUOTES_MIN_INTERVAL_MS,
+    params: { symbols: { type: 'string', description: `逗号分隔的 sh/sz/bj 代码，最多 ${QUOTES_MAX_SYMBOLS} 只` } },
+    classifyError: classifyDatasetError,
+    async read(ctx) {
+      const symbols = quoteSymbols(ctx);
+      const text = await getText(ctx.port, quoteUrl(symbols), '腾讯批量行情');
+      const rows = parseAssignments(text);
+      if (rows.size === 0) {
+        throw new DatasetError('upstream-error', '腾讯批量行情响应里没有 v_ 行。');
+      }
+      const quotes: BatchQuote[] = [];
+      const unavailable: string[] = [];
+      for (const symbol of symbols) {
+        const fields = rows.get(symbol);
+        const raw = fields === undefined ? undefined : parseQuoteFields(fields);
+        if (raw === undefined) {
+          unavailable.push(symbol);
+          continue;
+        }
+        quotes.push({ symbol, ...raw });
+      }
+      return { quotes, unavailable } satisfies QuotesPayload;
+    },
+  };
+}
+
 /** 造 `tencent:turnover`。 */
 function turnoverProvider(): DatasetProvider {
   return {
@@ -446,7 +517,7 @@ export interface DatasetOptions {
  */
 export function tencentDatasets(options: DatasetOptions = {}): readonly DatasetProvider[] {
   const now = options.now ?? Date.now;
-  return [indexQuotesProvider(now), turnoverProvider()];
+  return [indexQuotesProvider(now), turnoverProvider(), quotesProvider()];
 }
 
 /**
@@ -487,4 +558,5 @@ export function tencentCardRegistrations(): readonly HomeCardRegistration[] {
 export const DATASET_TITLES: Readonly<Record<string, LocalizedText>> = {
   [INDEX_QUOTES_DATASET]: { zh: '指数快照', en: 'Index quotes' },
   [TURNOVER_DATASET]: { zh: '成交趋势', en: 'Turnover trend' },
+  [QUOTES_DATASET]: { zh: '批量行情', en: 'Batch quotes' },
 };

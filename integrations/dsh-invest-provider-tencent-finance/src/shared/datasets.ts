@@ -168,6 +168,53 @@ export interface IndexQuotesPayload {
   readonly unavailable: readonly IndexId[];
 }
 
+// ── tencent:quotes（一页标的的批量行情） ─────────────────────────────────
+
+/**
+ * 按一页代码批量取报价。
+ *
+ * 成分股/持仓列表翻页时只订阅**当前页**的代码：一次上游请求、一帧载荷，
+ * 不按行各发一次。参数是逗号分隔的带前缀代码（`symbols`），不是数组 ——
+ * 缓存键与 URL 都只需要一个短字符串。
+ */
+export const QUOTES_DATASET = 'tencent:quotes';
+
+/** 批量报价的轮询下限；与指数快照同一档（5s）。 */
+export const QUOTES_MIN_INTERVAL_MS = 5000;
+
+/**
+ * 一次最多多少只。
+ *
+ * 100 是 URL 长度（约 1KB）与 params 上限（2KB）都留足余量后的值；一页
+ * 100 行刚好一请求。更多的行继续翻页，不是把 URL 拉长。
+ */
+export const QUOTES_MAX_SYMBOLS = 100;
+
+/** 批量报价里的一只。 */
+export interface BatchQuote {
+  /** 带市场前缀的代码（`sh600519`）。 */
+  readonly symbol: string;
+  readonly price: number;
+  readonly previousClose: number;
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly change: number;
+  /** 百分数。 */
+  readonly changePct: number;
+  /** 当日成交额（元）。 */
+  readonly amount: number;
+  /** 上游行情时间（`YYYY-MM-DD HH:MM:SS`）。 */
+  readonly marketTime: string;
+}
+
+/** `tencent:quotes` 的载荷。 */
+export interface QuotesPayload {
+  readonly quotes: readonly BatchQuote[];
+  /** 这一批里没有有效报价的代码；上游对停牌/老号段会回空行。 */
+  readonly unavailable: readonly string[];
+}
+
 /** 成交趋势的一个交易日。 */
 export interface TurnoverPoint {
   /** 交易日 `YYYY-MM-DD`。 */
