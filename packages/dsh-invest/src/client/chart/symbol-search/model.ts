@@ -222,3 +222,59 @@ export function baseOf(row: Pick<SymbolRow, 'ticker' | 'description'>): string {
   }
   return row.ticker.replace(/[-_/]?(USDT|USDC|USD1|USDS|BUSD|USD|EUR|PERP)$/i, '') || row.ticker;
 }
+
+/** 这一行是不是分组自己的 root 行(`ticker === group`,root 本身不可加载)。 */
+export function isGroupRow(row: Pick<SymbolRow, 'ticker' | 'group'>): boolean {
+  return row.group != null && row.ticker === row.group;
+}
+
+/** 分组在场馆内的身份:两个场馆可以各有一个 `ES` root。 */
+export function groupKeyOf(row: Pick<SymbolRow, 'group' | 'prefix' | 'provider'>): string {
+  return `${(row.prefix ?? row.provider ?? '').toLowerCase()}:${(row.group ?? '').toUpperCase()}`;
+}
+
+/** 一个分组的成员行(池内顺序;root 自己不算成员)。 */
+export function groupMembers(
+  pool: readonly SymbolRow[],
+  groupRow: SymbolRow,
+): readonly SymbolRow[] {
+  const key = groupKeyOf(groupRow);
+  return pool.filter((row) => row.group != null && !isGroupRow(row) && groupKeyOf(row) === key);
+}
+
+/**
+ * 选中 root 行时真正要加载的成员:唯一的 `default`,否则第一个列出的成员。
+ * @param pool - 整个池(不是当前页)。
+ * @param groupRow - root 行。
+ * @returns 成员行;空分组返回 null。
+ */
+export function defaultMemberOf(
+  pool: readonly SymbolRow[],
+  groupRow: SymbolRow,
+): SymbolRow | null {
+  const members = groupMembers(pool, groupRow);
+  const defaults = members.filter((member) => member.default === true);
+  return (defaults.length === 1 ? defaults[0]! : members[0]) ?? null;
+}
+
+/**
+ * 把成员折到 root 行下面:root 已经出现在它上方时,成员的独立行丢掉。
+ *
+ * 顺序敏感、只向前看:一条成员行的去留不依赖它下面的行,所以分页追加不会重排。
+ * 没有对应 root 的成员保留自己的行(`ES2` 命中但 `ES` 没命中时它得能选)。
+ * @param rows - 过滤后的行。
+ * @returns 折叠后的行。
+ */
+export function foldGroups(rows: readonly SymbolRow[]): readonly SymbolRow[] {
+  const groupsAbove = new Set<string>();
+  const out: SymbolRow[] = [];
+  for (const row of rows) {
+    if (isGroupRow(row)) {
+      groupsAbove.add(groupKeyOf(row));
+      out.push(row);
+    } else if (row.group == null || !groupsAbove.has(groupKeyOf(row))) {
+      out.push(row);
+    }
+  }
+  return out;
+}

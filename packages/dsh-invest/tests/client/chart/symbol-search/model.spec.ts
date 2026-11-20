@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   TOP_TICKERS, avatarColor, baseOf, dedupeSymbols, filterSymbols, parseQuery, rowsOfTab, symbolKey, venueOf,
+  defaultMemberOf, foldGroups, groupKeyOf, groupMembers, isGroupRow,
 } from '../../../../src/client/chart/symbol-search/model.ts';
 
 const crypto = [
@@ -87,5 +88,36 @@ describe('首字母兜底', () => {
     expect(avatarColor('BTCUSDT')).toBe(avatarColor('BTCUSDT'));
     expect(avatarColor('BTCUSDT')).toMatch(/^hsl\(\d+, 42%, 38%\)$/);
     expect(avatarColor('BTCUSDT')).not.toBe(avatarColor('ETHUSDT'));
+  });
+});
+
+describe('分组', () => {
+  const pool = [
+    { ticker: 'ES', group: 'ES', type: 'futures', provider: 'cme' },
+    { ticker: 'ES1!', group: 'ES', provider: 'cme' },
+    { ticker: 'ES2!', group: 'ES', provider: 'cme', default: true },
+    { ticker: 'NQ1!', group: 'NQ', provider: 'cme' },
+  ];
+
+  it('root 行是 ticker === group,成员不是', () => {
+    expect(isGroupRow(pool[0]!)).toBe(true);
+    expect(isGroupRow(pool[1]!)).toBe(false);
+  });
+  it('成员只在 group 行之下出现时被折起；没有 group 行的成员自成一列', () => {
+    expect(foldGroups(pool).map((r) => r.ticker)).toEqual(['ES', 'NQ1!']);
+    expect(foldGroups([pool[1]!, pool[0]!, pool[2]!]).map((r) => r.ticker)).toEqual(['ES1!', 'ES']);
+  });
+  it('成员按池内顺序；唯一 default 优先，多个/没有 default 时取第一个', () => {
+    expect(groupMembers(pool, pool[0]!).map((r) => r.ticker)).toEqual(['ES1!', 'ES2!']);
+    expect(defaultMemberOf(pool, pool[0]!)?.ticker).toBe('ES2!');
+    const many = pool.map((r) => (r.ticker === 'ES1!' ? { ...r, default: true } : r));
+    expect(defaultMemberOf(many, pool[0]!)?.ticker).toBe('ES1!');
+    expect(defaultMemberOf([pool[0]!], pool[0]!)).toBeNull();
+  });
+  it('同名 root 分属两个场馆时互不串成员', () => {
+    const two = [...pool, { ticker: 'ES', group: 'ES', provider: 'other' }, { ticker: 'ESX', group: 'ES', provider: 'other' }];
+    expect(groupKeyOf(two[0]!)).toBe('cme:ES');
+    expect(groupMembers(two, two[0]!).map((r) => r.ticker)).toEqual(['ES1!', 'ES2!']);
+    expect(groupMembers(two, two[4]!).map((r) => r.ticker)).toEqual(['ESX']);
   });
 });
