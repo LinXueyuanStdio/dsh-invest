@@ -27,6 +27,9 @@ const MARKERS = [
   'STOCK_US',
   'CRYPTO',
   'METAL',
+  'paper-limit-not-crossed',
+  'infoway-paper-state-corrupt',
+  'settleCurrency',
 ];
 
 await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });

@@ -6,13 +6,14 @@
  * 外汇少两个周期这件事只体现在 `infoway.fx` 的 caps 上 —— 校验层会先挡掉,
  * 不会出现「菜单里有、点了报错」。
  *
- * 没有 `snapshot` / `stream` / `lake` / `execution` / dataset:
+ * 没有 `snapshot` / `stream` / `lake` / dataset:
  *
  *  · 快照:上游没有横截面快照端点(`batch_trade` 是逐标的的),按标的轮询会立刻
  *    撞上每秒 1 次的免费额度;
  *  · 推送:WebSocket 是另一个协议面,本版没接;图表按 3 秒轮询拿形成中的那根;
  *  · 湖:能回填,但免费档的分钟历史只有约半年,回填的收益不值一个新驱动;
- *  · 执行面:这是数据源,不是券商。
+ *  · 执行面只有 `paper`:Infoway 是数据源,没有下单 API;模拟盘按本包的日线撮合,
+ *    不声明凭据、不挂 adapter(见 `host/execution.ts`)。
  *
  * @module dsh-invest-provider-infoway/shared/manifest
  */
@@ -20,6 +21,7 @@
 import type { MarketDecl, VenueManifest } from 'dsh-invest';
 import { createInfowayCatalog } from '../host/catalog.ts';
 import { createInfowayDetail } from '../host/detail.ts';
+import { infowayExecutionFacet } from '../host/execution.ts';
 import { createInfowayHistory } from '../host/history.ts';
 import { createInfowayClient, type InfowayClient } from '../host/http.ts';
 import type { KeySourceOptions } from '../host/auth.ts';
@@ -60,6 +62,8 @@ function manifestOf(spec: VenueSpec, client: InfowayClient, options: InfowayMani
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.warn === undefined ? {} : { warn: options.warn }),
   };
+  // 执行面复用同一个 history 切面:模拟盘按它最近一根日线撮合。
+  const history = createInfowayHistory(spec, shared);
   return {
     id: spec.id,
     display: { ...spec.display },
@@ -76,8 +80,9 @@ function manifestOf(spec: VenueSpec, client: InfowayClient, options: InfowayMani
     markets: spec.markets.map(marketDeclOf),
     facets: {
       catalog: createInfowayCatalog(spec, shared),
-      history: createInfowayHistory(spec, shared),
+      history,
       detail: createInfowayDetail(spec, shared),
+      execution: infowayExecutionFacet(spec, history),
     },
   };
 }

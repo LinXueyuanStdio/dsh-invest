@@ -23,6 +23,32 @@
 | `catalog` | 整个市场的标的目录(带中文名;指数标成 `index`),内存缓存 6 小时 |
 | `history` | `POST /{business}/v2/batch_kline`,单产品单页最多 500 根,未复权 |
 | `detail` | 盘口 `GET /{business}/batch_depth/{codes}`,买卖各最多五档 |
+| `execution` | **本地模拟盘**(`paper`):按本包的最近一根日线撮合,不接真实下单 |
+
+## 执行面:本地模拟盘
+
+Infoway 是数据源,**没有下单 API**。所以执行面只声明 `paper`:**不声明凭据、不挂
+exchange adapter** —— 没有任何交易所连接可连,注册期校验也允许「投影出的执行器全是
+paper」的切面不带 adapter。
+
+| | |
+|---|---|
+| 执行器 id | `paper:infoway.us:stock`、`paper:infoway.crypto:spot`、`paper:infoway.fx:fx` … |
+| 记账币 | 跟随 venue:`USD` / `HKD` / `CNY` / `JPY` / `INR` / `KRW` / `TWD` / `USDT` |
+| 撮合 | 按**本包 history 的最近一根日线**:市价按收盘价;限价只有最后一根日线的振幅穿过才成交(买:`low ≤ 限价`,卖:`high ≥ 限价`),否则拒绝 `paper-limit-not-crossed` |
+| 挂单 | **不支持**。一个数据源没有交易所侧的挂单簿,模拟盘也不假装有;`cancel` 恒为 `false` |
+| 账户 | 现金、只做多;股票按整股(`1` 股步长),加密按 `1e-6` 步长 |
+| 手续费 | 股票/外汇 `0`;加密 `10 bps`(taker) |
+| 结算 | 股票 `T+1`;外汇/加密 `T+0` |
+| 永续 | `infoway.crypto` 的 `linear-usdt` / `linear-usdc` **不注册执行器** —— 这里没有保证金、资金费与强平模型,挂一个 perp 执行器会假装有 |
+
+**降级**:取不到行情(缺 Key / 限速 / 网络 / 这段没有 bar)时,按委托里的
+`referencePrice`(市价)或 `limitPrice`(限价)成交;连委托价都没有才拒绝
+(`price-required`)。这是降级路径,不是默认路径。
+
+账本按 Executor Session 记(现金 / 持仓 / 已实现盈亏 / 手续费 / seq),通过
+`readState` / `restoreState` 交给核心写进该 Executor Session 的 `checkpoint.json`;
+坏状态会**抛错**,不会静默清空一本可能有仓位的账。
 
 ## 为什么一个市场一个 venue
 
@@ -109,12 +135,13 @@ Infoway 的 HTTP 额度是**按 Key、所有接口共用一个每秒次数**(免
 - **能源/期货未接**:上游的 `ENERGY`(`NGAS` / `UKOIL` / `WTI`)与 `FUTURES`(带月份码,
   如 `CLF2027`)是另外两张列表、另一套身份(期货要到期日),本版不声明;外汇 venue 只合并
   了与它同形的 `METAL` 列表(黄金/白银/铜/铂/钯/锌,都是六到八位字母)。
-- **没有快照 / 推送 / 湖 / 执行面**:
+- **没有真实交易**:执行面只有 `paper`;Infoway 不提供下单、账户或持仓 API。模拟盘也不会
+  变成实盘 —— 要实盘请用券商 provider(Binance / CCXT / 长桥)。
+- **没有快照 / 推送 / 湖**:
   - 快照:上游没有横截面快照端点(`batch_trade` 是逐标的的),按标的轮询会立刻撞上
     每秒 1 次的额度;
   - 推送:WebSocket 是另一个协议面,本版没接;图表按 3 秒轮询拿形成中的那根;
-  - 湖:能回填,但免费档的分钟历史只有约半年,回填的收益不值一个新驱动;
-  - 执行:这是数据源,不是券商。
+  - 湖:能回填,但免费档的分钟历史只有约半年,回填的收益不值一个新驱动。
 - **免费档只开放部分标的**:上游对不在套餐里的标的回 `ret=514 No permission`;超出套餐
   历史范围的分钟线回 `ret=513`。两者都被折成 `not-covered` 并带一句可操作说明,不会
   静默画空图。
@@ -132,8 +159,12 @@ pnpm --filter dsh-invest-provider-infoway run check:all
 - `tests/history.spec.ts`:尾页、两页 tiling、日/周/月时间戳换算、空页、去重、单位;
 - `tests/catalog.spec.ts`:行映射、加密三市场切分、缓存与失败降级;
 - `tests/detail.spec.ts`:盘口解析与失败映射;
+- `tests/execution.spec.ts`:模拟盘撮合(市价/限价/拒单)、账户数学、降级与 checkpoint 往返;
 - `tests/http.spec.ts`:429 退避、业务码映射、串行队列、Key 的位置;
 - `tests/index.spec.ts`:注册与撤销。
+
+真实宿主的注册面另有 e2e 故事 `e2e/trading/26-infoway-executor.spec.ts`:装进 DSH 后
+`/dsh-invest/trading/executors` 里必须有九个 `paper:infoway.*`,且永续不注册。
 
 真实网络的手工冒烟(需要 `INFOWAY_API_KEY`):`.tmp/infoway-smoke.mjs` 是一次性脚本,
 不进版本库。

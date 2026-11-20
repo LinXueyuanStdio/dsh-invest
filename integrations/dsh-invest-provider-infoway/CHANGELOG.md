@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- 新增执行面:每个 venue 一个**本地模拟盘**(`paper:<venue>:<market>`)。
+  - 按本包的最近一根日线撮合:市价按收盘价;限价要最后一根日线的振幅穿过才成交,
+    否则拒绝 `paper-limit-not-crossed`;不挂单、`cancel` 恒为 `false`。
+  - 现金账户、只做多;股票整股、加密 `1e-6` 步长;股票/外汇不计手续费,加密 10 bps。
+  - 记账币跟随 venue;账本按 Executor Session 存取,`restoreState` 对坏状态抛错。
+  - `infoway.crypto` 的永续市场不注册执行器(没有保证金/资金费/强平模型)。
+  - 无凭据、无 adapter:Infoway 没有下单 API,这里不假装有。
+
 ## 0.1.0
 
 - 首个版本:九个 Infoway venue(`infoway.us` / `.hk` / `.cn` / `.jp` / `.in` / `.kr` /

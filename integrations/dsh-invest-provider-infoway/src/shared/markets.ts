@@ -68,6 +68,8 @@ export interface VenueSpec {
   readonly timezone: string;
   /** 打开图表时的默认标的(`VENUE:TICKER`)。 */
   readonly defaultInstrument: string;
+  /** 记账币(`USD` / `CNY` / `USDT` …):模拟盘账户显示余额与费用时不用再猜。 */
+  readonly settleCurrency: string;
   readonly timeframes: readonly Resolution[];
   readonly markets: readonly MarketSpec[];
 }
@@ -168,6 +170,7 @@ function stockVenue(input: {
   readonly timezone: string;
   readonly order: number;
   readonly defaultTicker: string;
+  readonly settleCurrency: string;
 }): VenueSpec {
   return {
     id: input.id,
@@ -182,6 +185,7 @@ function stockVenue(input: {
     business: input.business,
     timezone: input.timezone,
     defaultInstrument: `${input.id}:${input.defaultTicker}`,
+    settleCurrency: input.settleCurrency,
     timeframes: EQUITY_TIMEFRAMES,
     markets: [{
       family: 'stock',
@@ -206,6 +210,7 @@ export const VENUES: readonly VenueSpec[] = Object.freeze([
     timezone: 'America/New_York',
     order: 50,
     defaultTicker: 'AAPL.US',
+    settleCurrency: 'USD',
   }),
   stockVenue({
     id: 'infoway.hk',
@@ -217,6 +222,7 @@ export const VENUES: readonly VenueSpec[] = Object.freeze([
     timezone: 'Asia/Hong_Kong',
     order: 51,
     defaultTicker: '00700.HK',
+    settleCurrency: 'HKD',
   }),
   stockVenue({
     id: 'infoway.cn',
@@ -228,6 +234,7 @@ export const VENUES: readonly VenueSpec[] = Object.freeze([
     timezone: 'Asia/Shanghai',
     order: 52,
     defaultTicker: '600519.SH',
+    settleCurrency: 'CNY',
   }),
   stockVenue({
     id: 'infoway.jp',
@@ -239,6 +246,7 @@ export const VENUES: readonly VenueSpec[] = Object.freeze([
     timezone: 'Asia/Tokyo',
     order: 53,
     defaultTicker: '7203.JP',
+    settleCurrency: 'JPY',
   }),
   stockVenue({
     id: 'infoway.in',
@@ -250,6 +258,7 @@ export const VENUES: readonly VenueSpec[] = Object.freeze([
     timezone: 'Asia/Kolkata',
     order: 54,
     defaultTicker: 'INFY.IN',
+    settleCurrency: 'INR',
   }),
   stockVenue({
     id: 'infoway.kr',
@@ -261,6 +270,7 @@ export const VENUES: readonly VenueSpec[] = Object.freeze([
     timezone: 'Asia/Seoul',
     order: 55,
     defaultTicker: '005930.KS',
+    settleCurrency: 'KRW',
   }),
   stockVenue({
     id: 'infoway.tw',
@@ -272,6 +282,7 @@ export const VENUES: readonly VenueSpec[] = Object.freeze([
     timezone: 'Asia/Taipei',
     order: 56,
     defaultTicker: '2330.TW',
+    settleCurrency: 'TWD',
   }),
   {
     id: 'infoway.crypto',
@@ -286,6 +297,7 @@ export const VENUES: readonly VenueSpec[] = Object.freeze([
     business: BUSINESS.crypto,
     timezone: 'UTC',
     defaultInstrument: 'infoway.crypto:BTCUSDT',
+    settleCurrency: 'USDT',
     timeframes: EQUITY_TIMEFRAMES,
     markets: [
       {
@@ -329,6 +341,7 @@ export const VENUES: readonly VenueSpec[] = Object.freeze([
     business: BUSINESS.common,
     timezone: 'UTC',
     defaultInstrument: 'infoway.fx:EURUSD',
+    settleCurrency: 'USD',
     timeframes: FX_TIMEFRAMES,
     markets: [{
       family: 'fx',

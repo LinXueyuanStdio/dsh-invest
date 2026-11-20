@@ -33,6 +33,11 @@ export { createInfowayHistory } from './host/history.ts';
 export type { HistoryOptions } from './host/history.ts';
 export { createInfowayDetail } from './host/detail.ts';
 export type { DetailOptions } from './host/detail.ts';
+export { infowayExecutionFacet } from './host/execution.ts';
+export { createInfowayPaperExecutor } from './host/paper.ts';
+export type { InfowayPaperExecutor, InfowayPaperOptions, InfowayPaperSnapshot } from './host/paper.ts';
+export { ExecutionError, executionError, paperExecutionError } from './host/execution-error.ts';
+export type { ExecutionErrorCode } from './host/execution-error.ts';
 export { createInfowayClient } from './host/http.ts';
 export type { InfowayCall, InfowayClient, InfowayClientOptions } from './host/http.ts';
 export { resolveKey, resolveKeyForQuery } from './host/auth.ts';
@@ -107,6 +112,6 @@ export function apply(ctx: InvestHostCtx): void {
 
   log.info(
     `数据源 infoway 已注册(${String(VENUES.length)} 个市场:${VENUES.map((spec) => spec.id).join(' / ')};` +
-    '免费档每秒 1 次请求,遇到 429 会自动退避)',
+    '每个市场带一个按日线撮合的本地模拟盘;免费档每秒 1 次请求,遇到 429 会自动退避)',
   );
 }
