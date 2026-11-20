@@ -11,7 +11,7 @@
  */
 
 import { shouldPollNow } from '../panel-visibility.ts';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import type { RunSummary } from '../../shared/trading/index.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId, type LocalizedText } from '../../shared/locale.ts';
@@ -21,7 +21,7 @@ import type { Translate } from '../i18n.ts';
 import { getShell } from '../shell.ts';
 import { reportToHost } from '../diagnostics.ts';
 import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace, withSessionHeader } from '../session.ts';
-import type { DownloadsApi } from '../downloads-api.ts';
+import { createDownloadsApi, type DownloadsApi, type InstallationView } from '../downloads-api.ts';
 import type { PendingApproval, TradingApi, TradingState } from '../trading-api.ts';
 import { findRun, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
 import { ActivityDialog } from './activity-dialog.tsx';
@@ -34,7 +34,8 @@ import { StrategyDisclaimer, disclaimerAcknowledged, rememberDisclaimer } from '
 import { SettingsDialog, type SettingsDialogTab } from './settings-dialog.tsx';
 import { StrategyList } from './strategy-list.tsx';
 import { StrategyWizard } from './strategy-wizard.tsx';
-import { DownloadsPage } from './downloads/downloads-page.tsx';
+import { SimulatorPage } from './simulator-page.tsx';
+import { SimulatorDataPage } from './simulator-data-page.tsx';
 import { TradingHeader, type TradingHeaderAction } from './trading-header.tsx';
 
 /** 本页路径的 sessionStorage 前缀;关掉侧栏 tab 再回来不该退回策略列表。 */
@@ -159,16 +160,23 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const workspace = useSyncExternalStore(subscribeWorkspace, getRequestWorkspace, getRequestWorkspace);
   /* 设置面:图表页与这里共用同一个壳客户端;没有它就不画「去设置添加」按钮。 */
   const settingsApi = injectedSettings ?? getShell()?.settings;
+  /* 行情湖客户端：生产路径自己造；测试/单独挂载可注入。 */
+  const simulatorApi = useMemo(
+    () => downloadsApi ?? createDownloadsApi((input, init) => globalThis.fetch(input, init)),
+    [downloadsApi],
+  );
   const [state, setState] = useState<TradingState | undefined>(undefined);
   const [summaries, setSummaries] = useState<Readonly<Record<string, RunSummary>>>({});
   const [view, setView] = useState<TradingWorkspaceView>(() => restoreView(sessionId) ?? { kind: 'list' });
   const skipPersist = useRef(false);
   const [legacy, setLegacy] = useState(false);
   /*
-   * 下载页是**同一 tab 正文里的局部视图**,不是 shell 路由:投资策略页是固定 page,
-   * 切路由就没有「回到策略」的入口。开关只活在这一页,也不写进 localStorage。
+   * 模拟交易是**同一 tab 正文里的局部视图**,不是 shell 路由:投资策略页是固定 page,
+   * 切路由就没有「回到策略」的入口。manager 与单执行器台账共用这一层开关。
    */
-  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const [simulatorOpen, setSimulatorOpen] = useState(false);
+  const [simulatorRow, setSimulatorRow] = useState<InstallationView | undefined>(undefined);
+  const [availableInstallations, setAvailableInstallations] = useState<readonly InstallationView[] | undefined>(undefined);
   const [wizard, setWizard] = useState(false);
   /*
    * 免责提示是创建流程的**门**:同一会话只问一次(输入 35)。已确认就直接进向导,
@@ -189,6 +197,21 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   /** 每次 +1 重读设置(在设置里加/删数据源之后)。 */
   const [settingsReload, setSettingsReload] = useState(0);
   const [backtest, setBacktest] = useState<string | undefined>(undefined);
+
+  /* 打开运行弹窗时读一次已安装执行器；undefined = 还在读，弹窗不做过滤。 */
+  useEffect(() => {
+    if (backtest === undefined) {
+      setAvailableInstallations(undefined);
+      return undefined;
+    }
+    let cancelled = false;
+    void simulatorApi.listInstallations().then((list) => {
+      if (!cancelled) setAvailableInstallations(list.installations.filter((item) => item.state === 'installed'));
+    }).catch(() => {
+      if (!cancelled) setAvailableInstallations([]);
+    });
+    return () => { cancelled = true; };
+  }, [backtest, simulatorApi]);
   const [editing, setEditing] = useState<string | undefined>(undefined);
   const [documentNonce, setDocumentNonce] = useState(0);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -546,10 +569,10 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const found = state === undefined || view.kind !== 'run' ? undefined : findRun(state, view.runId);
 
   useEffect(() => {
-    if (downloadsOpen || !restoreDownloadsFocus.current) return;
+    if (simulatorOpen || !restoreDownloadsFocus.current) return;
     restoreDownloadsFocus.current = false;
     downloadsButton.current?.focus();
-  }, [downloadsOpen]);
+  }, [simulatorOpen]);
 
   /*
    * Header 的动作集中解释一次:策略列表/详情/Run/下载页共用同一个 Header,动作语义
@@ -558,12 +581,14 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    */
   const onHeaderAction = (action: TradingHeaderAction): void => {
     if (action === 'downloads') {
-      // 下载页没有手动下单抽屉;开着的话先收起,免得退回 Run 页时它凭空出现。
+      // 模拟交易页没有手动下单抽屉;开着的话先收起,免得退回 Run 页时它凭空出现。
       setManualOrderOpen(false);
-      setDownloadsOpen(true);
+      setSimulatorRow(undefined);
+      setSimulatorOpen(true);
       return;
     }
-    setDownloadsOpen(false);
+    setSimulatorOpen(false);
+    setSimulatorRow(undefined);
     if (action === 'run-strategy') setBacktest(strategy?.id);
     if (action === 'edit-strategy') setEditing(strategy?.id);
     if (action === 'new-strategy') openWizard();
@@ -586,7 +611,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       manualOrderButtonRef={manualOrderButton}
       downloadsButtonRef={downloadsButton}
       onNavigate={(next) => {
-        setDownloadsOpen(false);
+        setSimulatorOpen(false);
+        setSimulatorRow(undefined);
         setManualOrderOpen(false);
         if (state !== undefined) setView(resolveView(state, next));
       }}
@@ -634,19 +660,30 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     );
   }
 
-  if (downloadsOpen) {
+  if (simulatorOpen) {
     return (
       <>
       <div className="dsh-invest-workspace-page dsh-invest-trade-root">
-        {/* 下载页有自己的「返回 + 历史数据」Header；不要再套策略面包屑。 */}
-        <DownloadsPage
-          t={t}
-          onBack={() => {
-            restoreDownloadsFocus.current = true;
-            setDownloadsOpen(false);
-          }}
-          {...(downloadsApi === undefined ? {} : { api: downloadsApi })}
-        />
+        {/* 管理页/台账有自己的返回与标题；不要再套策略面包屑。 */}
+        {simulatorRow === undefined ? (
+          <SimulatorPage
+            t={t}
+            api={simulatorApi}
+            {...(settingsApi === undefined ? {} : { settings: settingsApi })}
+            onBack={() => {
+              restoreDownloadsFocus.current = true;
+              setSimulatorOpen(false);
+            }}
+            onOpenData={(row) => { setSimulatorRow(row); }}
+          />
+        ) : (
+          <SimulatorDataPage
+            t={t}
+            api={simulatorApi}
+            row={simulatorRow}
+            onBack={() => { setSimulatorRow(undefined); }}
+          />
+        )}
       </div>
       {activityDialog}
       </>
@@ -758,6 +795,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
             strategy={chosen}
             accounts={state.accounts.items}
             sourceLabels={sourceLabels}
+            availableExecutors={availableInstallations}
+            onOpenSimulator={() => { setBacktest(undefined); setSimulatorRow(undefined); setSimulatorOpen(true); }}
             // 默认停在「实时 / 模拟盘」;回测是用户的显式选择(输入 66)。
             mode="live"
             onClose={() => { setBacktest(undefined); }}

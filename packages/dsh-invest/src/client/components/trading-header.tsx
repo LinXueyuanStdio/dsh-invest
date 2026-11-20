@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
-import { Check, ChevronDown, Download, Inbox, Pencil, Play, Plus, Search } from 'lucide-react';
+import { Check, ChevronDown, Database, Inbox, Pencil, Play, Plus, Search } from 'lucide-react';
 import { Menu, MenuItemButton } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { TradingRun } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
@@ -348,7 +348,7 @@ export function TradingHeader({ t, view, strategies, strategy, run, onNavigate, 
           */}
         {view.kind === 'list' ? (
           <button ref={downloadsButtonRef} type="button" className="dsh-invest-workspace-action" data-testid="trading-downloads" data-action="downloads" onClick={() => { onAction('downloads'); }}>
-            <Download size={12} aria-hidden="true" />{t('downloads.entry')}
+            <Database size={12} aria-hidden="true" />{t('downloads.entry')}
           </button>
         ) : null}
         {view.kind === 'list' ? (

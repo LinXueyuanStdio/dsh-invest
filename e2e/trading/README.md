@@ -36,6 +36,7 @@
 | **US-17 面包屑下拉的长列表** | 用 host 路由种 21 个策略与 21 条 Run → 返回策略列表 → 打开目标策略 → 点策略段 → 看搜索框与滚动 → 过滤并选中 → 打开 Run → 点 Run 段 → 同样的搜索/滚动/过滤 | 超过 20 个才出现搜索框且打开即聚焦；菜单卡片高 ≤420px，列表在卡片内部滚动；滚到底后搜索框仍贴住卡片顶部；过滤 `Long Strategy 20` / `Run 20` 后各只剩 1 行，选中后菜单关闭；`us17-strategy-menu.png`、`us17-strategy-menu-scrolled.png`、`us17-strategy-menu-filtered.png`、`us17-run-menu.png`、`us17-run-menu-scrolled.png`、`us17-run-menu-filtered.png` |
 
 | **US-18 提供商配置写入官方凭据域** | 图表右上角设置 → tab「提供商配置」→ 在选择器里选 `Kraken`（CCXT 几百个交易所都在选择器里）→ 填 API Key/Secret → 保存 | 选择器选项数 > 50；保存后出现已配置卡片、默认折叠但本次自动展开；表单只剩掩码占位（完整值不回显、密码框已清空）；值出现在临时 `DSH_HOME/.credentials.yaml`；工作区里没有 `credentials.json`；同一 tab 下方仍是交易所连接表单；`us18-provider-config.png`、`us18-provider-config-configured.png`、`us18-provider-config-connections.png` |
+| **US-23 单个执行器的数据就绪台账** | 进交易页 → 右上角「模拟交易」→ 管理页的「插件 → 市场 → 品种」行 → 点该行的数据动作（`data-action="open-data"`，本次是 `补齐数据`）→ 停在「准备历史数据」台账 | 数据是湖里真的：先用 `POST /lake/downloads/static` 给 `binance · coinm` 种 10 条 static Intent（三只标的：一只两段窗口中间留 2 天真缺口、一只连续、一只只有 1h），由湖调度器自己去 Binance 公开 K 线接口取数并结算；管理页那行是 3 标的 / 66% / 需准备（最近两天的口径）；台账里覆盖环 57%、KPI `3`/`4 / 7`/`3 处`/`76.2 KB`/日期，矩阵 8 格全是真百分比（1h 67%、4h/1d 50%、小计 57%），缺口表 3 行（4h 50%、1d 50%、1h 67%，各 1 标的 / 1 段），「当前方案」7 条序列 / 4 / 7 / binance；`us23-manager-row.png`、`us23-data-ledger.png`、`us23-data-ledger-wide.png`、`us23-data-ledger-panel.png`、`us23-data-ledger-panel-wide.png` |
 
 **US-14 需要「一个 agent」**（[`16-agent-led-trading.spec.ts`](./16-agent-led-trading.spec.ts)），
 默认跳过。两种跑法：
@@ -64,6 +65,12 @@ US-15 需要一把真实 Binance Key（探针要签名）；没有 `DSH_E2E_BINA
 DSH_E2E_BINANCE_KEY_FILE=$PWD/keys.json \
   DSH_E2E_PATH=e2e/trading/17-exchange-key.spec.ts pnpm run e2e:run
 ```
+
+US-23 故意用 `binance · coinm` 种数据：其它故事会读 binance spot（图表）与
+binance usdm（`e2e/download-historical-data/` 里的下载故事）的行情，而「读即订阅」
+会给湖建 Intent；COIN-M 没有任何故事会写，所以台账上的 7 条序列只可能来自
+US-23 自己。它不依赖前序故事，跑 `DSH_E2E_PATH=e2e/trading/23-data-ledger.spec.ts`
+时也会自己把湖种好（一轮 60s 的调度 tick，超时 150s）。
 
 每个故事用唯一 id（`unique()` 带时间戳后缀），互不依赖执行顺序；Playwright
 `workers: 1` 因为 DSH 是单进程、单工作区，故事顺序共享同一份 profile/布局。

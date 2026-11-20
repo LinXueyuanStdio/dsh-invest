@@ -1981,9 +1981,13 @@ export function createInvestHandler(
       }
       const runtime = await extras.trading(sessionHintOf(req));
       const exchanges = extras.exchanges === undefined ? undefined : await extras.exchanges(sessionHintOf(req));
+      const pluginSources = extras.pluginSources?.();
+      const lakeDeps = extras.lake === undefined ? undefined : await extras.lake(sessionHintOf(req));
       await handleTradingRoute(req, res, route, runtime, {
         backtestEngines: extras?.backtestEngines,
         ...(exchanges === undefined ? {} : { exchanges }),
+        ...(pluginSources === undefined ? {} : { sources: pluginSources }),
+        ...(lakeDeps === undefined ? {} : { lake: lakeDeps }),
       });
       return;
     }

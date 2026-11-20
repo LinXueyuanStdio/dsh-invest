@@ -17,6 +17,9 @@ import { setApprovalLocale } from './approval-locale.ts';
 import { probeEgressIp } from './egress.ts';
 import type { EgressFetch } from '../feed/egress.ts';
 import { ExchangeError, type ExchangeService } from './exchanges.ts';
+import type { LakeRouteDeps } from '../lake/routes.ts';
+import { parseSeriesId } from '../lake/paths.ts';
+import type { PluginSourceInfo } from '../../shared/sources.ts';
 
 /** 请求最小面。 */
 interface TradingRequest {
@@ -149,6 +152,10 @@ export async function handleTradingRoute(
     readonly backtestEngines?: import('../backtest/engines.ts').BacktestEngineRegistry;
     /** 交易所 Key 服务;没有时 `/exchanges*` 回 503,而不是假装成功。 */
     readonly exchanges?: ExchangeService;
+    /** 数据源投影；`/executors` 用它补 label/source/assetClass。 */
+    readonly sources?: readonly PluginSourceInfo[];
+    /** 行情湖；`/executors` 用它补 kinds/timeframes/symbols/coverage。 */
+    readonly lake?: LakeRouteDeps;
   } = {},
 ): Promise<boolean> {
   if (route !== '/trading' && !route.startsWith('/trading/')) return false;
@@ -400,15 +407,53 @@ export async function handleTradingRoute(
       }
       send(res, 200, { executors: runtime.executors.list()
         .filter((executor) => executor.selectable !== false)
-        .map((executor) => ({
-          id: executor.id,
-          modes: executor.modes,
-          orderTypes: executor.orderTypes ?? ['limit'],
-          ...(executor.market === undefined ? {} : { market: executor.market }),
-          ...(executor.venue === undefined ? {} : { venue: executor.venue }),
-          ...((executor.mode ?? modeOfExecutorId(executor.id)) === undefined ? {} : { mode: executor.mode ?? modeOfExecutorId(executor.id) }),
-          ...(executor.credentialFields === undefined ? {} : { credentialFields: executor.credentialFields }),
-        })) });
+        .map((executor) => {
+          const parts = executor.id.split(':');
+          const venue = executor.venue ?? (parts.length >= 2 ? parts[1] : undefined);
+          const marketType = parts.length >= 3 ? parts.slice(2).join(':') : undefined;
+          const source = venue === undefined ? undefined : options.sources?.find((item) => item.venue?.id === venue);
+          const series = options.lake === undefined || venue === undefined || marketType === undefined
+            ? []
+            : options.lake.cache.allSeries().flatMap((state) => {
+              try {
+                const key = parseSeriesId(state.seriesId);
+                return key.venue === venue && key.marketType === marketType ? [state] : [];
+              } catch {
+                return [];
+              }
+            });
+          const dataKinds = [...new Set(series.flatMap((state) => {
+            try { return [parseSeriesId(state.seriesId).kind]; } catch { return []; }
+          }))];
+          const timeframes = [...new Set(series.flatMap((state) => {
+            try { return [parseSeriesId(state.seriesId).tf]; } catch { return []; }
+          }))];
+          const symbols = new Set(series.flatMap((state) => {
+            try { return [parseSeriesId(state.seriesId).symbol]; } catch { return []; }
+          })).size;
+          // 与 installations.ts 同一条「已就绪」判据：最近 2 天内有数据。
+          const recentFloor = Date.now() - 2 * 24 * 60 * 60 * 1_000;
+          const doneSymbols = new Set(series.flatMap((state) => {
+            try { return state.lastTs >= recentFloor ? [parseSeriesId(state.seriesId).symbol] : []; } catch { return []; }
+          })).size;
+          return {
+            id: executor.id,
+            modes: executor.modes,
+            orderTypes: executor.orderTypes ?? ['limit'],
+            ...(executor.market === undefined ? {} : { market: executor.market }),
+            ...(venue === undefined || venue === '' ? {} : { venue }),
+            ...(marketType === undefined || marketType === '' ? {} : { marketType }),
+            ...((executor.mode ?? modeOfExecutorId(executor.id)) === undefined ? {} : { mode: executor.mode ?? modeOfExecutorId(executor.id) }),
+            ...(executor.credentialFields === undefined ? {} : { credentialFields: executor.credentialFields }),
+            ...(source?.label === undefined ? {} : { label: source.label }),
+            ...(source?.plugin === undefined ? {} : { source: source.plugin }),
+            ...(source?.assetClass === undefined ? {} : { assetClass: source.assetClass }),
+            ...(dataKinds.length === 0 ? {} : { dataKinds }),
+            ...(timeframes.length === 0 ? {} : { timeframes }),
+            ...(symbols === 0 ? {} : { symbols }),
+            ...(symbols === 0 ? {} : { coveragePct: Math.round((doneSymbols / symbols) * 100) }),
+          };
+        }) });
       return true;
     }
 

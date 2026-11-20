@@ -1,0 +1,102 @@
+/**
+ * 本地模拟执行器管理页：汇总、插件/市场/品种分组、筛选与进入数据台账。
+ * @module tests/client/simulator-page
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import { SimulatorPage } from '../../src/client/components/simulator-page.tsx';
+import type { DownloadsApi, InstallationView } from '../../src/client/downloads-api.ts';
+import type { SettingsApi } from '../../src/client/settings-api.ts';
+import type { Translate } from '../../src/client/i18n.ts';
+import { interpolate } from '../../src/client/i18n.ts';
+import { DICT_ZH } from '../../src/client/i18nZh.ts';
+import { flush, mount } from './helpers/kit.ts';
+
+const t: Translate = (key, params) => interpolate(DICT_ZH[key as keyof typeof DICT_ZH] ?? key, params);
+
+function row(overrides: Partial<InstallationView>): InstallationView {
+  return {
+    id: 'binance:usdm', venue: 'binance', marketType: 'usdm', state: 'installed', coveragePct: 100,
+    symbolsTotal: 287, symbolsDone: 287, seriesTotal: 6, seriesDone: 6, bytes: 42_600_000_000,
+    intentCount: 1, paperExecutorId: 'paper:binance:usdm', updatedAt: 1, ...overrides,
+  };
+}
+
+const READY = row({});
+const NEEDS = row({
+  id: 'binance:spot', marketType: 'spot', state: 'incomplete', coveragePct: 99.2,
+  symbolsTotal: 412, symbolsDone: 408, seriesTotal: 3, seriesDone: 2,
+  paperExecutorId: 'paper:binance:spot',
+});
+
+function fakeApi(installations: readonly InstallationView[]): DownloadsApi {
+  return { listInstallations: async () => ({ readOnly: false, revision: 1, installations }) } as unknown as DownloadsApi;
+}
+
+const SETTINGS = {
+  listSources: async () => ([{
+    id: 'binance', label: { zh: 'Binance', en: 'Binance' },
+    venue: { id: 'binance', displayName: { zh: 'Binance', en: 'Binance' }, timeframes: ['1h'], maxLimit: 1000 },
+  }]),
+} as unknown as SettingsApi;
+
+function setInputValue(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  setter?.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function setSelectValue(select: HTMLSelectElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+  setter?.call(select, value);
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+async function mountPage(installations: readonly InstallationView[], onOpenData = vi.fn()): Promise<{ container: HTMLElement; onOpenData: typeof onOpenData }> {
+  const view = mount(
+    <SimulatorPage t={t} api={fakeApi(installations)} settings={SETTINGS} onBack={vi.fn()} onOpenData={onOpenData} />,
+  );
+  await flush(async () => { await Promise.resolve(); });
+  return { container: view.container, onOpenData };
+}
+
+describe('SimulatorPage', () => {
+  it('renders summary, plugin/market groups and product rows', async () => {
+    const { container } = await mountPage([READY, NEEDS]);
+    const text = container.textContent ?? '';
+    expect(text).toContain('1 / 2');
+    expect(text).toContain('U 本位合约');
+    expect(text).toContain('现货');
+    expect(text).toContain('paper:binance:usdm');
+    expect(text).toContain('可模拟');
+    expect(text).toContain('需准备');
+    expect(container.querySelectorAll('[data-installation]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-level="plugin"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-level="market"]')).toHaveLength(1);
+  });
+
+  it('opens the data ledger for the clicked executor', async () => {
+    const { container, onOpenData } = await mountPage([READY, NEEDS]);
+    const actions = container.querySelectorAll<HTMLButtonElement>('[data-action="open-data"]');
+    expect(actions).toHaveLength(2);
+    await flush(() => { actions[0]!.click(); });
+    expect(onOpenData).toHaveBeenCalledWith(expect.objectContaining({ paperExecutorId: 'paper:binance:usdm' }));
+  });
+
+  it('filters by search and by state', async () => {
+    const { container } = await mountPage([READY, NEEDS]);
+    const search = container.querySelector('input[type="search"]') as HTMLInputElement;
+    await flush(() => { setInputValue(search, 'spot'); });
+    expect(container.querySelectorAll('[data-installation]')).toHaveLength(1);
+    expect(container.textContent).toContain('paper:binance:spot');
+    await flush(() => { setInputValue(search, ''); });
+
+    const filter = container.querySelector('select') as HTMLSelectElement;
+    await flush(() => { setSelectValue(filter, 'ready'); });
+    expect(container.querySelectorAll('[data-installation]')).toHaveLength(1);
+    expect(container.textContent).toContain('paper:binance:usdm');
+    await flush(() => { setSelectValue(filter, 'needs'); });
+    expect(container.querySelectorAll('[data-installation]')).toHaveLength(1);
+    expect(container.textContent).toContain('paper:binance:spot');
+  });
+});
