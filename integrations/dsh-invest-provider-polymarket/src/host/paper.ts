@@ -201,6 +201,7 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
   return {
     id: options.id,
     venue: options.venue,
+    marketType: options.market,
     market: 'spot',
     mode: 'paper',
     modes: ['paper'],

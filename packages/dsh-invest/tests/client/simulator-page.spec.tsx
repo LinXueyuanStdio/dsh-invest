@@ -109,6 +109,31 @@ describe('SimulatorPage', () => {
     expect(container.querySelectorAll('[data-installation]')).toHaveLength(1);
     expect(container.textContent).toContain('paper:binance:spot');
   });
+  it('1d 变体借用同一市场的安装状态，但保持独立行', async () => {
+    const install = row({
+      id: 'tencent:stock', venue: 'tencent', marketType: 'stock', state: 'installed',
+      coveragePct: 88, symbolsTotal: 10, symbolsDone: 9, paperExecutorId: 'paper:tencent:stock',
+    });
+    const executors: readonly ExecutorInfo[] = [
+      { id: 'paper:tencent:stock', modes: ['paper'], venue: 'tencent', marketType: 'stock' },
+      { id: 'paper:tencent:stock:1d', modes: ['paper'], venue: 'tencent', marketType: 'stock' },
+    ] as readonly ExecutorInfo[];
+    const { container } = await mountPage([install], vi.fn(), executors);
+    const rows = [...container.querySelectorAll('tr.dsh-invest-simulator-row')].map((element) => ({
+      id: element.getAttribute('data-installation'),
+      executor: element.getAttribute('data-executor'),
+      state: element.getAttribute('data-state'),
+    }));
+    /*
+     * 两行都指向同一个湖（tencent:stock），所以状态与覆盖都该是已安装；
+     * 行 id 用 executor id，避免撞键、也避免把借来的 paperExecutorId 当成自己的。
+     */
+    expect(rows).toEqual([
+      { id: 'tencent:stock', executor: 'paper:tencent:stock', state: 'installed' },
+      { id: 'paper:tencent:stock:1d', executor: 'paper:tencent:stock:1d', state: 'installed' },
+    ]);
+  });
+
   it('lists never-downloaded executors and filters them', async () => {
     const executors: readonly ExecutorInfo[] = [
       // 已有安装行：不应重复。

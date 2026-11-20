@@ -191,7 +191,7 @@ export function binanceDailyExecutionFacet(): ExecutionFacet {
     executorId: (mode, one) => `${mode}:binance:${segmentOf(one)}:1d`,
     createIn: (mode, one, scope) => {
       const id = `${mode}:binance:${segmentOf(one)}:1d`;
-      const common = { scope, id, venue: 'binance-1d', dataVenue: 'binance', timeframe: '1d', now: scope.now } as const;
+      const common = { scope, id, venue: 'binance', dataVenue: 'binance', timeframe: '1d', now: scope.now } as const;
       if (one === SPOT_MARKET) return createBinanceSpotPaperExecutor(common);
       if (one === LINEAR_MARKET) return createBinanceUsdmPaperExecutor(common);
       if (one === INVERSE_MARKET) return createBinanceCoinmPaperExecutor(common);

@@ -488,7 +488,7 @@ export async function handleTradingRoute(
         .map((executor) => {
           const parts = executor.id.split(':');
           const venue = executor.venue ?? (parts.length >= 2 ? parts[1] : undefined);
-          const marketType = parts.length >= 3 ? parts.slice(2).join(':') : undefined;
+          const marketType = executor.marketType ?? (parts.length >= 3 ? parts.slice(2).join(':') : undefined);
           const source = venue === undefined ? undefined : options.sources?.find((item) => item.venue?.id === venue);
           const series = options.lake === undefined || venue === undefined || marketType === undefined
             ? []

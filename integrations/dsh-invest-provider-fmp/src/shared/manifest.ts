@@ -275,7 +275,7 @@ function dailyManifest(options: FmpVenueOptions, venue: ReturnType<typeof create
       catalog: catalogOf(venue),
       history: historyOf(venue),
       detail: detailOf(options),
-      execution: fmpExecutionFacet('fmp-1d', 'stock', (mode) => `${mode}:fmp:us-stock:1d`, '1d'),
+      execution: fmpExecutionFacet('fmp', 'stock', (mode) => `${mode}:fmp:us-stock:1d`, '1d'),
     },
   };
 }

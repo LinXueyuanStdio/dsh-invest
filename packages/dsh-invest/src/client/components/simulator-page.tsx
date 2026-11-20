@@ -123,18 +123,32 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData, executors 
     const complete = (executors ?? []).filter((executor) => executor.id.startsWith('paper:'));
     if (complete.length === 0) return rows;
     const byExecutor = new Map(rows.map((row) => [row.paperExecutorId, row]));
+    const byLake = new Map(rows.map((row) => [`${row.venue}:${row.marketType}`, row]));
+    const used = new Set(rows.map((row) => row.id));
     const merged: InstallationView[] = [];
     for (const executor of complete) {
-      const installed = byExecutor.get(executor.id);
-      if (installed !== undefined) {
-        merged.push(installed);
+      const own = byExecutor.get(executor.id);
+      if (own !== undefined) {
+        merged.push(own);
         continue;
       }
       const venue = executor.venue;
       const marketType = executor.marketType;
       if (venue === undefined || marketType === undefined) continue;
+      /*
+       * 同一份湖安装状态可以服务多个执行器（全周期与 1d 变体）：借用它的覆盖面，
+       * 但行 id 用 executor id，避免两行同键、也避免把借来的 paperExecutorId 当成自己的。
+       */
+      const lakeKey = `${venue}:${marketType}`;
+      const borrowed = byLake.get(lakeKey);
+      const id = used.has(lakeKey) ? executor.id : lakeKey;
+      used.add(id);
+      if (borrowed !== undefined) {
+        merged.push({ ...borrowed, id, paperExecutorId: executor.id });
+        continue;
+      }
       merged.push({
-        id: `${venue}:${marketType}`,
+        id,
         venue,
         marketType,
         state: 'new',

@@ -188,6 +188,13 @@ export function tencentManifests(): readonly VenueManifest[] {
       // 只认源声明过的 id/aliases；缺了这段，删掉客户端静态表后这些导入会解析不出来。
       aliases: ['SSE', 'SZSE', 'BSE'],
       markets: tencentMarkets(),
+      /*
+       * 图表/自选存的是 `VENUE:TICKER`，不带市场段；多市场 venue 必须用这个
+       * 默认值补上市场轴，否则 `tencent:000002` 的历史读取会被判成
+       * no-timeframe（图表空白、`/data/tencent/bars` 404）。股票与 ETF 共用
+       * 同一批代码，行情本身也同一条序列，所以缺省取股票。
+       */
+      defaultMarket: 'stock',
       facets: {
         catalog: tencentCatalogFacet(),
         history: tencentHistoryFacet(),
@@ -234,7 +241,7 @@ function dailyVenue(): VenueManifest {
       catalog: tencentCatalogFacet(),
       history: tencentHistoryFacet(),
       // 不声明 lake：`tencent/stock` 的驱动已由主 venue 注册。
-      execution: executionOf('tencent-1d', ['stock'], 'stock', 'CNY', A_SHARE_RULES, '1d', (mode) => `${mode}:tencent:stock:1d`),
+      execution: executionOf('tencent', ['stock'], 'stock', 'CNY', A_SHARE_RULES, '1d', (mode) => `${mode}:tencent:stock:1d`),
       detail: detailOf(),
     },
   };

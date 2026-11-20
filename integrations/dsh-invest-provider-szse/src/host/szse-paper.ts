@@ -274,6 +274,7 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
   return {
     id: options.id,
     venue: options.venue,
+    marketType: options.marketType,
     market: 'spot',
     mode: 'paper',
     modes: ['paper'],

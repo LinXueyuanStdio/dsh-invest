@@ -363,6 +363,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
   return {
     id: options.id,
     venue: options.venue,
+    marketType: options.market,
     market: derivative ? 'perp' : 'spot',
     mode: 'paper',
     modes: ['paper'],
