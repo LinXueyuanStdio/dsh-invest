@@ -140,13 +140,13 @@ describe('exporter 的撤销形状', () => {
 describe('遥测事件', () => {
   it('落进内存环与计数器,属性只留标量', () => {
     const obs = createObservability({ config: DEFAULT_OBSERVABILITY, file: false });
-    obs.event('action.run', { action: 'run.start', ok: true, ignored: { nested: 1 } as never });
+    obs.event('action.run', { action: 'session.start', ok: true, ignored: { nested: 1 } as never });
     obs.event('feed.bars', { venue: 'binance', bytes: 10 });
-    obs.event('action.run', { action: 'run.stop', ok: false }, 'warn');
+    obs.event('action.run', { action: 'session.stop', ok: false }, 'warn');
 
     const snapshot = obs.snapshot();
     expect(snapshot.events.map((one) => one.name)).toEqual(['action.run', 'feed.bars', 'action.run']);
-    expect(snapshot.events[0]?.fields).toEqual({ action: 'run.stop', ok: false });
+    expect(snapshot.events[0]?.fields).toEqual({ action: 'session.stop', ok: false });
     expect(snapshot.counters.byEvent).toEqual({ 'action.run': 2, 'feed.bars': 1 });
     expect(snapshot.counters.byLevel).toMatchObject({ info: 2, warn: 1 });
   });
