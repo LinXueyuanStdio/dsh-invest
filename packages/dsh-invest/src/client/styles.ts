@@ -12558,7 +12558,6 @@ const CSS = `
   color: var(--dsw-alias-label-primary-foreground, #ffffff);
 }
 
-.dsh-invest-downloads-page {
   /* 下载页是自己的具名容器：窄屏布局跟着面板宽度走，不看视口。 */
   container: dsh-invest-downloads / inline-size;
   display: flex;
@@ -12567,7 +12566,6 @@ const CSS = `
   min-width: 0;
 }
 
-.dsh-invest-downloads-head {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -12599,7 +12597,6 @@ const CSS = `
   outline-offset: 1px;
 }
 
-.dsh-invest-downloads-title {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
@@ -12607,7 +12604,6 @@ const CSS = `
 }
 
 /* 只读黄条是写操作的禁用条件,颜色用 warn 令牌而不是写死的黄色。 */
-.dsh-invest-downloads-readonly {
   margin: 0;
   padding: 7px 10px;
   border: 1px solid var(--dsw-alias-state-warn-primary, #e0a020);
@@ -12651,7 +12647,6 @@ const CSS = `
   outline-offset: -2px;
 }
 
-.dsh-invest-downloads-panel {
   min-height: 96px;
   padding: 4px 2px;
 }
@@ -12664,14 +12659,12 @@ const CSS = `
 
 /* ---------- 任务列表(按标的卡片) ---------- */
 
-.dsh-invest-downloads-tasks {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
 }
 
-.dsh-invest-downloads-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -12696,7 +12689,6 @@ const CSS = `
   outline: none;
 }
 
-.dsh-invest-downloads-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -12720,13 +12712,11 @@ const CSS = `
 
 .dsh-invest-downloads-chip[data-state='failed'],
 .dsh-invest-downloads-chip:focus-visible,
-.dsh-invest-downloads-action:focus-visible,
 .dsh-invest-downloads-more:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #3a6ff8));
   outline-offset: 1px;
 }
 
-.dsh-invest-downloads-cards {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -12735,7 +12725,6 @@ const CSS = `
   list-style: none;
 }
 
-.dsh-invest-downloads-venues {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -12744,7 +12733,6 @@ const CSS = `
   list-style: none;
 }
 
-.dsh-invest-downloads-venue {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -12755,7 +12743,6 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
-.dsh-invest-downloads-venue-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -12763,7 +12750,6 @@ const CSS = `
   min-width: 0;
 }
 
-.dsh-invest-downloads-venue-title {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -12777,15 +12763,12 @@ const CSS = `
   text-align: left;
 }
 
-.dsh-invest-downloads-venue-name {
   font-size: 13px;
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
-.dsh-invest-downloads-venue-sub,
-.dsh-invest-downloads-venue-counts,
 .dsh-invest-downloads-venue-more {
   margin: 0;
   font-size: 11px;
@@ -12801,7 +12784,6 @@ const CSS = `
   border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
 }
 
-.dsh-invest-downloads-done-venue {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -12812,7 +12794,6 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
-.dsh-invest-downloads-done-name {
   display: flex;
   flex: 1;
   min-width: 0;
@@ -12820,11 +12801,7 @@ const CSS = `
   gap: 1px;
 }
 
-.dsh-invest-downloads-done-name strong { font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
-.dsh-invest-downloads-done-name span { color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; }
-.dsh-invest-downloads-done-venue .dsh-invest-downloads-progress { width: 110px; flex: none; }
 
-.dsh-invest-downloads-drawer-backdrop {
   position: fixed;
   inset: 0;
   z-index: 30;
@@ -12833,7 +12810,6 @@ const CSS = `
   background: rgba(12, 16, 23, .28);
 }
 
-.dsh-invest-downloads-drawer {
   display: flex;
   flex-direction: column;
   width: min(560px, 94vw);
@@ -12843,7 +12819,6 @@ const CSS = `
   box-shadow: -16px 0 38px rgba(12, 16, 23, .16);
 }
 
-.dsh-invest-downloads-drawer-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -12852,22 +12827,15 @@ const CSS = `
   border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0, 0, 0, .08));
 }
 
-.dsh-invest-downloads-drawer-head h3 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-.dsh-invest-downloads-drawer-head p { margin: 4px 0 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11px; }
-.dsh-invest-downloads-drawer-tools { padding: 10px 18px; }
-.dsh-invest-downloads-drawer-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 0 18px 18px; overflow: auto; }
 
-.dsh-invest-downloads-completed {
   margin-top: 8px;
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-.dsh-invest-downloads-completed > summary {
   font-size: 11px;
   cursor: pointer;
 }
 
-.dsh-invest-downloads-completed .dsh-invest-downloads-cards {
   margin-top: 6px;
 }
 
@@ -12887,7 +12855,6 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-.dsh-invest-downloads-card {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -12898,7 +12865,6 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
-.dsh-invest-downloads-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -12906,7 +12872,6 @@ const CSS = `
   min-width: 0;
 }
 
-.dsh-invest-downloads-symbol {
   overflow: hidden;
   padding: 0;
   border: 0;
@@ -12921,24 +12886,18 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-downloads-symbol:hover {
   text-decoration: underline;
 }
 
-.dsh-invest-downloads-state {
   flex: none;
 }
 
-.dsh-invest-downloads-state[data-state='running'],
-.dsh-invest-downloads-state[data-state='live'] {
   color: var(--dsw-alias-state-success-primary, inherit);
 }
 
-.dsh-invest-downloads-state[data-state='paused'] {
   color: var(--dsw-alias-state-idle-primary, inherit);
 }
 
-.dsh-invest-downloads-card-sub {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -12946,26 +12905,22 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
-.dsh-invest-downloads-reason {
   margin: 0;
   font-size: 11px;
   color: var(--dsw-alias-state-warn-label, inherit);
 }
 
-.dsh-invest-downloads-progress {
   overflow: hidden;
   height: 4px;
   border-radius: 999px;
   background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.2));
 }
 
-.dsh-invest-downloads-progress-fill {
   display: block;
   height: 100%;
   background: var(--dsw-alias-brand-primary, #3a6ff8);
 }
 
-.dsh-invest-downloads-card-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -12974,12 +12929,10 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-.dsh-invest-downloads-pct {
   font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-downloads-series {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -12988,14 +12941,12 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-downloads-elapsed {
   flex: none;
   font-variant-numeric: tabular-nums;
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
 /* 终止原因(settlement detail 或最近一次 attempt 的原文）：长错误要能折行。 */
-.dsh-invest-downloads-card-detail {
   margin: 0;
   font-size: 11px;
   line-height: 1.5;
@@ -13003,13 +12954,11 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-.dsh-invest-downloads-actions {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 4px;
 }
 
-.dsh-invest-downloads-action {
   padding: 3px 8px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 6px;
@@ -13020,22 +12969,18 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-downloads-action:hover:not(:disabled) {
   color: var(--dsw-alias-label-primary, inherit);
   background: var(--dsw-alias-interactive-bg-hover, transparent);
 }
 
-.dsh-invest-downloads-action:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
 
-.dsh-invest-downloads-danger {
   color: var(--dsw-alias-state-error-primary, inherit);
 }
 
 /* 第二段确认:同一颗按钮从「删除」变成危险实心,眼睛能看出这一下真的会删。 */
-.dsh-invest-downloads-danger[data-armed='true'] {
   border-color: var(--dsw-alias-state-error-primary, #b42318);
   color: var(--dsw-alias-label-primary-foreground, #ffffff);
   background: var(--dsw-alias-state-error-primary, #b42318);
@@ -13045,14 +12990,11 @@ const CSS = `
  * 宿主 outline 变体的 hover/active 是 0-3-0 且会换掉背景:只写上面那条,鼠标停在
  * 上膛的按钮上会变成「浅色底 + 白字」。这里用 0-4-0 把同样的危险实心钉住。
  */
-.dsh-invest-downloads-danger[data-armed='true']:hover:not(:disabled),
-.dsh-invest-downloads-danger[data-armed='true']:active:not(:disabled) {
   border-color: var(--dsw-alias-state-error-primary, currentColor);
   background: var(--dsw-alias-state-error-primary, currentColor);
   color: var(--dsw-alias-label-primary-foreground, #fff);
 }
 
-.dsh-invest-downloads-action.is-primary {
   border-color: transparent;
   background: var(--dsw-alias-button-primary-fill, #3a6ff8);
   color: var(--dsw-alias-label-primary-foreground, #ffffff);
@@ -13088,7 +13030,6 @@ const CSS = `
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-downloads-empty-body {
   margin: 0;
   font-size: 11.5px;
   line-height: 1.55;
@@ -13111,7 +13052,6 @@ const CSS = `
   margin: 0;
 }
 
-.dsh-invest-downloads-notice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -13126,14 +13066,12 @@ const CSS = `
   line-height: 1.5;
 }
 
-.dsh-invest-downloads-action-error {
   margin: 0;
   font-size: 11.5px;
   color: var(--dsw-alias-state-error-primary, inherit);
 }
 
 /* 页头的「新建下载」贴右;窄栏里随标题一起换行(见文件末尾的容器查询)。 */
-.dsh-invest-downloads-new {
   margin-left: auto;
   /* 页头按钮和 Back 同高；不再用 is-primary 的深色实心，避免像另一套控件。 */
   height: 28px;
@@ -13266,7 +13204,6 @@ const CSS = `
 }
 
 /* 三选一/预设组里选中的那个:边框与文字都换品牌色,不靠只改背景(深色下看不见)。 */
-.dsh-invest-downloads-action[aria-pressed='true'] {
   border-color: var(--dsw-alias-brand-primary, currentColor);
   color: var(--dsw-alias-brand-text, inherit);
 }
@@ -13502,14 +13439,12 @@ const CSS = `
 
 /* ---------- 覆盖面板 ---------- */
 
-.dsh-invest-downloads-coverage {
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
 }
 
-.dsh-invest-downloads-coverage-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
@@ -13517,7 +13452,6 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
-.dsh-invest-downloads-coverage-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -13527,13 +13461,11 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-.dsh-invest-downloads-legend-item {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
-.dsh-invest-downloads-legend-swatch {
   flex: none;
   width: 8px;
   height: 8px;
@@ -13541,39 +13473,27 @@ const CSS = `
   background: var(--dsw-alias-border-l2, currentColor);
 }
 
-.dsh-invest-downloads-legend-swatch[data-status='covered'],
-.dsh-invest-downloads-seg[data-status='covered'] {
   background: var(--dsw-alias-state-success-primary, #3aa76d);
 }
 
-.dsh-invest-downloads-legend-swatch[data-status='verified-empty'],
-.dsh-invest-downloads-seg[data-status='verified-empty'] {
   background: var(--dsw-alias-state-success-secondary, #d6f1e3);
 }
 
-.dsh-invest-downloads-legend-swatch[data-status='closed'],
-.dsh-invest-downloads-seg[data-status='closed'] {
   background: var(--dsw-alias-state-idle-primary, #b9bcc4);
 }
 
-.dsh-invest-downloads-legend-swatch[data-status='missing'],
-.dsh-invest-downloads-seg[data-status='missing'] {
   background: var(--dsw-alias-state-warn-primary, #e0a020);
 }
 
-.dsh-invest-downloads-legend-swatch[data-status='unknown'],
-.dsh-invest-downloads-seg[data-status='unknown'] {
   background: var(--dsw-alias-border-l2, currentColor);
 }
 
-.dsh-invest-downloads-coverage-group {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
 }
 
-.dsh-invest-downloads-coverage-market {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -13590,21 +13510,17 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-downloads-coverage-market:hover:not(:disabled) {
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-downloads-coverage-market:disabled {
   cursor: default;
 }
 
-.dsh-invest-downloads-coverage-market-count {
   color: var(--dsw-alias-label-tertiary, inherit);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-downloads-filter {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -13617,13 +13533,11 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-.dsh-invest-downloads-intent-links {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 }
 
-.dsh-invest-downloads-coverage-rows {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -13632,7 +13546,6 @@ const CSS = `
   list-style: none;
 }
 
-.dsh-invest-downloads-coverage-row {
   display: grid;
   grid-template-columns: minmax(70px, 140px) 64px minmax(0, 1fr);
   align-items: center;
@@ -13649,30 +13562,25 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-downloads-coverage-row:hover {
   border-color: var(--dsw-alias-border-l1, currentColor);
   background: var(--dsw-alias-interactive-bg-hover, transparent);
 }
 
-.dsh-invest-downloads-coverage-row:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #3a6ff8));
   outline-offset: -1px;
 }
 
-.dsh-invest-downloads-coverage-symbol {
   overflow: hidden;
   color: var(--dsw-alias-label-primary, inherit);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dsh-invest-downloads-coverage-kind {
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-downloads-coverage-empty {
   margin: 0;
   font-size: 11.5px;
   line-height: 1.55;
@@ -13680,7 +13588,6 @@ const CSS = `
 }
 
 /* 覆盖条:段宽按时长,零长段靠 min-width 保住一个可见的标记。 */
-.dsh-invest-downloads-segbar {
   display: flex;
   gap: 1px;
   min-width: 80px;
@@ -13690,14 +13597,12 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-2, transparent);
 }
 
-.dsh-invest-downloads-seg {
   flex-basis: 0;
   flex-grow: 1;
   min-width: 2px;
   border-radius: 1px;
 }
 
-.dsh-invest-downloads-segment-list {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -13708,7 +13613,6 @@ const CSS = `
   list-style: none;
 }
 
-.dsh-invest-downloads-segment-row {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -13717,13 +13621,11 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-.dsh-invest-downloads-segment-range {
   color: var(--dsw-alias-label-primary, inherit);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.dsh-invest-downloads-segment-reason {
   min-width: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary, inherit);
@@ -13733,14 +13635,12 @@ const CSS = `
 
 /* ---------- 市场健康 ---------- */
 
-.dsh-invest-downloads-markets {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
 }
 
-.dsh-invest-downloads-market-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -13749,7 +13649,6 @@ const CSS = `
   list-style: none;
 }
 
-.dsh-invest-downloads-market {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -13766,27 +13665,22 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-downloads-market:hover:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover, transparent);
 }
 
-.dsh-invest-downloads-market:disabled {
   cursor: default;
 }
 
-.dsh-invest-downloads-market-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
 
-.dsh-invest-downloads-market-label {
   font-weight: 600;
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-downloads-market-state {
   padding: 0 6px;
   border-radius: 999px;
   background: var(--dsw-alias-bg-layer-2, transparent);
@@ -13794,46 +13688,37 @@ const CSS = `
   font-size: 10.5px;
 }
 
-.dsh-invest-downloads-market-state[data-state='error'] {
   color: var(--dsw-alias-state-error-primary, inherit);
 }
 
-.dsh-invest-downloads-market-state[data-state='live'] {
   color: var(--dsw-alias-state-success-primary, inherit);
 }
 
-.dsh-invest-downloads-market-state[data-state='paused'] {
   color: var(--dsw-alias-state-warn-label, inherit);
 }
 
-.dsh-invest-downloads-market-disabled {
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 10.5px;
 }
 
-.dsh-invest-downloads-market-sub {
   margin: 0;
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
-.dsh-invest-downloads-market-backoff {
   margin: 0;
   color: var(--dsw-alias-state-warn-label, inherit);
 }
 
-.dsh-invest-downloads-market-error {
   margin: 0;
   color: var(--dsw-alias-state-error-primary, inherit);
   overflow-wrap: anywhere;
 }
 
-.dsh-invest-downloads-market-rate {
   margin: 0;
   color: var(--dsw-alias-label-secondary, inherit);
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-downloads-market-empty {
   margin: 0;
   font-size: 11.5px;
   color: var(--dsw-alias-label-tertiary, inherit);
@@ -13841,25 +13726,21 @@ const CSS = `
 
 /* ---------- 存储 ---------- */
 
-.dsh-invest-downloads-storage {
   min-width: 0;
 }
 
-.dsh-invest-downloads-storage-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
 }
 
-.dsh-invest-downloads-storage-totals {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   margin: 0;
 }
 
-.dsh-invest-downloads-storage-total {
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -13870,45 +13751,38 @@ const CSS = `
   background: var(--dsw-alias-settings-card-fill, transparent);
 }
 
-.dsh-invest-downloads-storage-total-label {
   font-size: 10.5px;
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
-.dsh-invest-downloads-storage-total-value {
   margin: 0;
   color: var(--dsw-alias-label-primary, inherit);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-downloads-storage-series {
   margin: 0;
   font-size: 11px;
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-.dsh-invest-downloads-storage-compaction {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
 }
 
-.dsh-invest-downloads-storage-head {
   margin: 0;
   font-size: 11px;
   font-weight: 600;
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-.dsh-invest-downloads-storage-empty {
   margin: 0;
   font-size: 11px;
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
-.dsh-invest-downloads-storage-candidates {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -13917,7 +13791,6 @@ const CSS = `
   list-style: none;
 }
 
-.dsh-invest-downloads-storage-candidate {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -13934,16 +13807,13 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-downloads-storage-candidate:hover:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover, transparent);
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-downloads-storage-candidate:disabled {
   cursor: default;
 }
 
-.dsh-invest-downloads-storage-candidate-id {
   min-width: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-primary, inherit);
@@ -13951,14 +13821,12 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-downloads-storage-candidate-size {
   margin-left: auto;
   color: var(--dsw-alias-label-tertiary, inherit);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.dsh-invest-downloads-storage-market {
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -13975,30 +13843,24 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-downloads-storage-market:hover:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover, transparent);
 }
 
-.dsh-invest-downloads-storage-market:disabled {
   cursor: default;
 }
 
-.dsh-invest-downloads-storage-market-head {
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-downloads-storage-market-sub {
   color: var(--dsw-alias-label-tertiary, inherit);
   font-variant-numeric: tabular-nums;
 }
 
 /* ---------- 任务详情 ---------- */
 
-.dsh-invest-downloads-detail-body {
   min-width: 0;
 }
 
-.dsh-invest-downloads-detail-series {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
@@ -14007,7 +13869,6 @@ const CSS = `
   list-style: none;
 }
 
-.dsh-invest-downloads-detail-row {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -14024,41 +13885,34 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-downloads-detail-row:hover:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover, transparent);
 }
 
-.dsh-invest-downloads-detail-row:disabled {
   cursor: default;
 }
 
-.dsh-invest-downloads-detail-row-head {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
-.dsh-invest-downloads-detail-kind {
   font-weight: 600;
   color: var(--dsw-alias-label-primary, inherit);
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-downloads-detail-last {
   margin-left: auto;
   color: var(--dsw-alias-label-tertiary, inherit);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.dsh-invest-downloads-detail-facts {
   margin: 0;
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
 /* 作用域说明:一行、次要色,不抢写按钮的注意力。 */
-.dsh-invest-downloads-detail-scope {
   margin: 0;
   font-size: 11px;
   line-height: 1.5;
@@ -14066,19 +13920,16 @@ const CSS = `
 }
 
 /* 删除是破坏性动作:颜色与普通写入口分开,不是靠位置提示。 */
-.dsh-invest-downloads-action.is-danger {
   border-color: var(--dsw-alias-state-error-primary, currentColor);
   color: var(--dsw-alias-state-error-primary, inherit);
 }
 
-.dsh-invest-downloads-action.is-danger:hover:not(:disabled) {
   background: var(--dsw-alias-state-error-secondary, transparent);
 }
 
 
 /* 窄栏里标题与返回允许换行;四个 tab 收窄内边距,不靠横向滚动。 */
 @container dsh-invest-trade (max-width: 560px) {
-  .dsh-invest-downloads-head {
     flex-wrap: wrap;
   }
 
@@ -14091,19 +13942,16 @@ const CSS = `
   }
 
   /* 页头的「新建下载」换行后不要再顶到右边,否则会独占一行并悬在中间。 */
-  .dsh-invest-downloads-new {
     margin-left: 0;
   }
 
   /* 窄栏里六项合计三列会挤成难对齐的碎块,降到两列。 */
-  .dsh-invest-downloads-storage-totals {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 /* 详情的「单列 / 两列」跟着**弹窗**宽度走(弹窗是独立查询容器,见上面的 dialog 规则)。 */
 @container dsh-invest-downloads-dialog (min-width: 560px) {
-  .dsh-invest-downloads-detail-series {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -14818,7 +14666,6 @@ const CSS = `
 }
 
 /* 下载任务页：按市场任务卡重设计后的版式。 */
-.dsh-invest-downloads-summary {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -14828,20 +14675,17 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
-.dsh-invest-downloads-summary-head {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
 }
 
-.dsh-invest-downloads-summary-eyebrow {
   margin: 0 0 2px;
   color: var(--dsw-alias-label-secondary, inherit);
   font-size: 10px;
 }
 
-.dsh-invest-downloads-summary-head h2 {
   margin: 0;
   color: var(--dsw-alias-label-primary, inherit);
   font-size: 18px;
@@ -14849,18 +14693,15 @@ const CSS = `
   letter-spacing: -.01em;
 }
 
-.dsh-invest-downloads-summary-line {
   margin: 4px 0 0;
   color: var(--dsw-alias-label-secondary, inherit);
   font-size: 11px;
 }
 
-.dsh-invest-downloads-summary-pct {
   flex: none;
   text-align: right;
 }
 
-.dsh-invest-downloads-summary-pct strong {
   display: block;
   color: var(--dsw-alias-label-primary, inherit);
   font-size: 26px;
@@ -14869,26 +14710,22 @@ const CSS = `
   letter-spacing: -.04em;
 }
 
-.dsh-invest-downloads-summary-pct span {
   color: var(--dsw-alias-label-secondary, inherit);
   font-size: 10px;
 }
 
-.dsh-invest-downloads-summary-bar {
   height: 6px;
   overflow: hidden;
   border-radius: 99px;
   background: var(--dsw-alias-bg-layer-2, rgba(0, 0, 0, .08));
 }
 
-.dsh-invest-downloads-summary-bar > span {
   display: block;
   height: 100%;
   border-radius: inherit;
   background: var(--dsw-alias-state-business-primary, #3a6ff8);
 }
 
-.dsh-invest-downloads-summary-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
@@ -14898,19 +14735,16 @@ const CSS = `
   background: var(--dsw-alias-border-l1, currentColor);
 }
 
-.dsh-invest-downloads-summary-stats > div {
   min-width: 0;
   padding: 8px 10px;
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
-.dsh-invest-downloads-summary-stats span {
   display: block;
   color: var(--dsw-alias-label-secondary, inherit);
   font-size: 10px;
 }
 
-.dsh-invest-downloads-summary-stats strong {
   display: block;
   margin-top: 2px;
   color: var(--dsw-alias-label-primary, inherit);
@@ -14919,25 +14753,21 @@ const CSS = `
   font-weight: 650;
 }
 
-.dsh-invest-downloads-summary-stats small {
   color: var(--dsw-alias-label-secondary, inherit);
   font-size: 10px;
   font-weight: 500;
 }
 
-.dsh-invest-downloads-venue { /* dup-ok */
   gap: 8px;
   padding: 12px 14px 10px;
   border-radius: 11px;
   box-shadow: var(--dsw-shadow-s, 0 1px 2px rgba(20, 24, 33, .05));
 }
 
-.dsh-invest-downloads-venue-head { /* dup-ok */
   align-items: flex-start;
   gap: 10px;
 }
 
-.dsh-invest-downloads-venue-mark {
   display: grid;
   flex: none;
   place-items: center;
@@ -14950,44 +14780,36 @@ const CSS = `
   font-weight: 700;
 }
 
-.dsh-invest-downloads-venue-identity {
   flex: 1;
   min-width: 0;
 }
 
-.dsh-invest-downloads-venue-title { /* dup-ok */
   flex-direction: row;
   align-items: baseline;
   gap: 5px;
 }
 
-.dsh-invest-downloads-venue-name { /* dup-ok */
   font-size: 14px;
   font-weight: 650;
   letter-spacing: -.01em;
 }
 
-.dsh-invest-downloads-venue-sub {
   font-size: 11px;
 }
 
-.dsh-invest-downloads-venue-counts {
   margin-top: 2px;
   font-size: 10.5px;
 }
 
-.dsh-invest-downloads-venue .dsh-invest-downloads-progress {
   height: 6px;
   margin-top: 2px;
 }
 
-.dsh-invest-downloads-venue .dsh-invest-downloads-card-foot {
   padding: 2px 0 0;
   border-top: 0;
   background: transparent;
 }
 
-.dsh-invest-downloads-pagination {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -14996,13 +14818,11 @@ const CSS = `
   flex-wrap: wrap;
 }
 
-.dsh-invest-downloads-pagination-text {
   color: var(--dsw-alias-label-secondary, inherit);
   font-size: 11px;
   margin: 0 4px;
 }
 
-.dsh-invest-downloads-page-number {
   min-width: 28px;
   height: 28px;
   padding: 0 8px;
@@ -15014,53 +14834,43 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-downloads-page-number[aria-current='page'] {
   border-color: var(--dsw-alias-state-business-primary, #3a6ff8);
   color: var(--dsw-alias-state-business-primary, #3a6ff8);
   background: var(--dsw-alias-bg-layer-2, transparent);
 }
 
-.dsh-invest-downloads-page-number:focus-visible {
   outline: 2px solid var(--dsw-alias-state-business-primary, #3a6ff8);
   outline-offset: 2px;
 }
 
 /* 已完成市场：和进行中卡同一视觉语言，但更紧凑。 */
-.dsh-invest-downloads-done-venue { /* dup-ok */
   padding: 10px 12px;
   border-radius: 10px;
 }
 
-.dsh-invest-downloads-done-name strong { /* dup-ok */
   font-size: 13px;
 }
 
-.dsh-invest-downloads-done-venue .dsh-invest-downloads-pct {
   font-size: 12px;
 }
 
 @container dsh-invest-downloads (max-width: 680px) {
-  .dsh-invest-downloads-summary-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .dsh-invest-downloads-summary-head {
     align-items: flex-start;
   }
 }
 
-.dsh-invest-downloads-venue-progress {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
-.dsh-invest-downloads-venue-progress .dsh-invest-downloads-progress {
   flex: 1;
   margin: 0;
 }
 
-.dsh-invest-downloads-venue-progress .dsh-invest-downloads-pct {
   flex: none;
   min-width: 34px;
   text-align: right;
@@ -15068,7 +14878,6 @@ const CSS = `
   font-weight: 650;
 }
 
-.dsh-invest-downloads-venue-metrics {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
@@ -15076,12 +14885,10 @@ const CSS = `
   font-size: 10.5px;
 }
 
-.dsh-invest-downloads-venue-metrics b {
   color: var(--dsw-alias-label-primary, inherit);
   font-weight: 600;
 }
 
-.dsh-invest-downloads-venue-hint {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -15091,7 +14898,6 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-downloads-drawer-stats {
   display: grid;
   grid-template-columns: 1fr 1fr auto;
   align-items: end;
@@ -15100,83 +14906,25 @@ const CSS = `
   border-bottom: 1px solid var(--dsw-alias-border-l1, currentColor);
 }
 
-.dsh-invest-downloads-drawer-stats > div:not(.dsh-invest-downloads-drawer-links) {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-.dsh-invest-downloads-drawer-stats span {
   color: var(--dsw-alias-label-secondary, inherit);
   font-size: 10px;
 }
 
-.dsh-invest-downloads-drawer-stats strong {
   color: var(--dsw-alias-label-primary, inherit);
   font-size: 16px;
   font-weight: 650;
 }
 
-.dsh-invest-downloads-drawer-links {
   display: flex;
   gap: 6px;
 }
 
 /* 本地模拟盘安装页 */
-.dsh-invest-install-page { display: flex; flex-direction: column; gap: 16px; }
-.dsh-invest-install-head { display: flex; align-items: flex-start; gap: 12px; }
-.dsh-invest-install-head > div:nth-child(2) { flex: 1; min-width: 0; }
-.dsh-invest-install-head h2 { margin: 0; font-size: 21px; font-weight: 680; letter-spacing: -.03em; }
-.dsh-invest-install-head p { margin: 3px 0 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11.5px; }
-.dsh-invest-install-actions { display: flex; gap: 7px; }
-.dsh-invest-install-summary { display: grid; grid-template-columns: auto 1.6fr 1fr 1fr; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--dsw-alias-border-l1, currentColor); border-radius: 13px; background: var(--dsw-alias-bg-layer-1, transparent); }
-.dsh-invest-install-ring { width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--dsw-alias-state-business-primary,#3a6ff8) calc(var(--pct) * 1%), var(--dsw-alias-bg-layer-2,#edf0f5) 0); }
-.dsh-invest-install-ring::after { content: ''; width: 39px; height: 39px; border-radius: 50%; background: var(--dsw-alias-bg-layer-1,#fff); grid-area: 1/1; }
-.dsh-invest-install-ring strong { grid-area: 1/1; position: relative; font-size: 11px; }
-.dsh-invest-install-summary h3 { margin: 0; font-size: 12px; font-weight: 650; }
-.dsh-invest-install-summary p { margin: 2px 0 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; }
-.dsh-invest-install-summary > div:not(.dsh-invest-install-ring) span { display: block; color: var(--dsw-alias-label-secondary, inherit); font-size: 10px; }
-.dsh-invest-install-summary > div:not(.dsh-invest-install-ring) strong { display: block; margin-top: 3px; font-size: 18px; line-height: 1; }
-.dsh-invest-install-summary small { color: var(--dsw-alias-label-secondary, inherit); font-size: 10px; font-weight: 500; }
-.dsh-invest-install-section { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; }
-.dsh-invest-install-section h3 { margin: 0; font-size: 12.5px; font-weight: 650; }
-.dsh-invest-install-section h3 span { margin-left: 6px; padding: 1px 6px; border-radius: 99px; background: var(--dsw-alias-bg-layer-2, #eef0f4); color: var(--dsw-alias-label-secondary, inherit); font-size: 10px; }
-.dsh-invest-install-section p { margin: 0 0 0 auto; color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; }
-.dsh-invest-install-markets { display: grid; gap: 9px; }
-.dsh-invest-install-market { display: flex; flex-direction: column; gap: 9px; padding: 13px 15px 10px; border: 1px solid var(--dsw-alias-border-l1, currentColor); border-radius: 11px; background: var(--dsw-alias-bg-layer-1, transparent); box-shadow: var(--dsw-shadow-s, 0 1px 2px rgba(20,24,33,.05)); }
-.dsh-invest-install-market-head { display: flex; align-items: flex-start; gap: 10px; }
-.dsh-invest-install-mark { width: 33px; height: 33px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--dsw-alias-bg-layer-2, #f1f3f7); font-size: 11px; font-weight: 700; color: var(--dsw-alias-label-secondary, inherit); }
-.dsh-invest-install-identity { flex: 1; min-width: 0; }
-.dsh-invest-install-name { font-size: 13.5px; font-weight: 650; }
-.dsh-invest-install-kind { margin-left: 6px; font-size: 11px; color: var(--dsw-alias-label-secondary, inherit); }
-.dsh-invest-install-identity p { margin: 2px 0 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; }
-.dsh-invest-install-progress { display: flex; align-items: center; gap: 9px; }
-.dsh-invest-install-bar { flex: 1; height: 6px; overflow: hidden; border-radius: 99px; background: var(--dsw-alias-bg-layer-2, #edf0f5); }
-.dsh-invest-install-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--dsw-alias-state-business-primary,#3a6ff8); }
-.dsh-invest-install-market[data-state="incomplete"] .dsh-invest-install-bar > i,
-.dsh-invest-install-market[data-state="paused"] .dsh-invest-install-bar > i { background: #d19a24; }
-.dsh-invest-install-progress > span { min-width: 33px; text-align: right; font-size: 11.5px; font-weight: 650; }
-.dsh-invest-install-metrics { display: flex; flex-wrap: wrap; gap: 3px 14px; color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; }
-.dsh-invest-install-metrics b { color: var(--dsw-alias-label-primary, inherit); font-weight: 600; }
-.dsh-invest-install-foot { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); padding-top: 8px; }
-.dsh-invest-install-hint { flex: 1; min-width: 0; overflow: hidden; color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-invest-install-drawer-backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(17,20,26,.32); display: flex; justify-content: flex-end; }
-.dsh-invest-install-drawer { width: min(410px, 94vw); height: 100%; display: flex; flex-direction: column; background: var(--dsw-alias-bg-layer-1,#fff); border-left: 1px solid var(--dsw-alias-border-l1,currentColor); }
-.dsh-invest-install-drawer-head { display: flex; align-items: flex-start; gap: 10px; padding: 15px 16px 11px; border-bottom: 1px solid var(--dsw-alias-border-l1,currentColor); }
-.dsh-invest-install-drawer-head > div { flex: 1; }
-.dsh-invest-install-drawer-head h3 { margin: 0; font-size: 14px; }
-.dsh-invest-install-drawer-head p { margin: 3px 0 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11px; }
-.dsh-invest-install-drawer-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
-.dsh-invest-install-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.dsh-invest-install-facts > div { padding: 8px 9px; border: 1px solid var(--dsw-alias-border-l1,currentColor); border-radius: 8px; }
-.dsh-invest-install-facts span { display: block; color: var(--dsw-alias-label-secondary, inherit); font-size: 10px; }
-.dsh-invest-install-facts strong { display: block; margin-top: 2px; font-size: 12px; }
-.dsh-invest-install-path { padding: 9px 10px; border: 1px solid var(--dsw-alias-border-l1,currentColor); border-radius: 8px; }
-.dsh-invest-install-path span { display: block; color: var(--dsw-alias-label-secondary, inherit); font-size: 10px; }
-.dsh-invest-install-path code { display: block; margin-top: 4px; font-size: 10px; word-break: break-all; }
-.dsh-invest-install-drawer-note { margin: 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11px; line-height: 1.6; }
-.dsh-invest-install-drawer-foot { margin-top: auto; display: flex; gap: 7px; padding: 11px 16px; border-top: 1px solid var(--dsw-alias-border-l1,currentColor); }
-.dsh-invest-install-drawer-foot > * { flex: 1; justify-content: center; }
 .dsh-invest-provider-config-list { display: flex; flex-direction: column; gap: 12px; }
 .dsh-invest-provider-config-card { display: flex; flex-direction: column; border: 1px solid var(--dsw-alias-border-l1,currentColor); border-radius: 10px; background: var(--dsw-alias-bg-layer-1,#fff); overflow: hidden; }
 .dsh-invest-provider-config-head { display: flex; align-items: center; gap: 8px; }

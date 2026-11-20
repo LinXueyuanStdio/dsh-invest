@@ -13,7 +13,6 @@ Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线�
 | `market` | [`market/`](./market/) | 行情页:分区、真实指数/全球行情、窄栏 | 公网（腾讯/新浪；东财可选） |
 | `charts` | [`charts/`](./charts/) | 图表 tab、布局、标的选择 | 公网 |
 | `trading` | [`trading/`](./trading/) | 交易页、策略/Run、下单与审批 | 公网；agent 那条用脚本化模型 |
-| `downloads` | [`download-historical-data/`](./download-historical-data/) | 历史数据下载：任务、覆盖、暂停/重试、磁盘证据 | 公网（Binance） |
 | `detail` | [`stock-detail/`](./stock-detail/) | 标的详情的资讯/简况/盘口与状态 | 默认 `page.route` 注入；真实源 opt-in |
 | `stream` | [`stream/`](./stream/) | 合并推送：宿主只挂一条上游连接 | 公网；起本地 CONNECT 代理 |
 | `ccxt` | [`ccxt/`](./ccxt/) | CCXT 长尾所：图表、Key、下单、自选 | 默认 mock；真实公网 opt-in |
@@ -40,7 +39,7 @@ CI 的套件清单只有一份，在 [`.github/workflows/e2e.yml`](../.github/wo
 - **顺序**：`ccxt` 是独立的 Playwright project 且**最后**跑——它会留下交易所连接、账户
   与策略；其它套件都在 `main` project 里。
 - **共享入口轨迹**：套件内的动作放 `helpers.ts`，跨套件直接 import（如 `charts` →
-  `trading` 的 `openChart`，`download-historical-data` / `stock-detail` / `providers` 都复用
+  `trading` 的 `openChart`，`stock-detail` / `providers` 都复用
   `charts`）。改这些函数的签名要全仓搜一遍调用方。
 - **公共 fixture**：`fixtures/mock-ccxt.mjs` 与 `scripted-model.mjs` 由
   `scripts/e2e.mjs` 注入，别在 spec 里自己起。
@@ -70,6 +69,6 @@ DSH_E2E_KEEP=1 pnpm run e2e:run                # 保留临时 HOME/工作区
 
 ## 历史名字
 
-`download-historical-data/` 与 `stock-detail/` 原名带下划线（`download_historical_data`、
-`stock_detail`）。`docs/superpowers/` 下的历史计划/规格仍用旧名，命令里的路径需要按上表
-替换；已提交过的旧截图在 git 历史里，工作区不再保留。
+`stock-detail/` 原名带下划线（`stock_detail`）。`docs/superpowers/` 下的历史计划/规格仍用旧名，命令里的路径需要按上表
+替换；已提交过的旧截图在 git 历史里，工作区不再保留。`download-historical-data/` 已随旧下载页一起删除，
+历史数据相关故事改在 `e2e/trading/22-simulator.spec.ts` 与 `23-data-ledger.spec.ts`。
