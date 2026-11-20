@@ -366,7 +366,7 @@ describe('ChartTradingPanel', () => {
     await flush(() => { tabs('trades').click(); });
     expect(view.text()).toContain('trading.feed.type.fill');
     await flush(() => { tabs('strategies').click(); });
-    expect(view.text()).toContain('trading.session.attached');
+    expect(view.text()).toContain('trading.agent.attached');
     view.unmount();
 
     const emptyBase = state([account('a1', 'Paper')]);

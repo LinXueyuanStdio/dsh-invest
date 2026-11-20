@@ -167,10 +167,10 @@ export function createOrderGate(deps: OrderGateDeps) {
 
     async place(input: PlaceOrderInput): Promise<OrderResult> {
       if (input.executorSession.status !== 'running') {
-        return failure('session-not-running', `executorSession is ${input.executorSession.status}`);
+        return failure('session-not-running', `executor session is ${input.executorSession.status}`);
       }
       if (input.intent.executorSessionId !== input.executorSession.id || input.intent.accountId !== input.account.id) {
-        return failure('bad-args', 'intent does not belong to this executorSession/account');
+        return failure('bad-args', 'intent does not belong to this executor session/account');
       }
       const local = outcomes.get(input.intent.clientOrderId);
       if (local?.fill !== undefined) return { ok: true, fill: local.fill, duplicate: true };

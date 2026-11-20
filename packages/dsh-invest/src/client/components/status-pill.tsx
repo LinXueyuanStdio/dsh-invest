@@ -9,7 +9,7 @@
 
 import type { ReactElement } from 'react';
 import type { ExecutorSession } from '../../shared/trading/index.ts';
-import { runTone } from '../trading-format.ts';
+import { sessionTone } from '../trading-format.ts';
 
 /** 状态胶囊入参。 */
 export interface StatusPillProps {
@@ -25,7 +25,7 @@ export interface StatusPillProps {
  */
 export function StatusPill({ status, label }: StatusPillProps): ReactElement {
   return (
-    <span className="dsh-invest-status" data-tone={runTone(status)}>
+    <span className="dsh-invest-status" data-tone={sessionTone(status)}>
       <span className="dsh-invest-status-dot" aria-hidden="true" />
       {label}
     </span>

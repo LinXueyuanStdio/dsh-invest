@@ -25,7 +25,7 @@ describe('agent wakeup', () => {
     expect(message['role']).toBe('user');
     expect(String((message['content'] as Array<{ text?: string }>)[0]?.text)).toContain('BTC/USDT');
     expect((message['source'] as { kind?: string }).kind).toBe('dsh-invest.signal');
-    // 没有 executorSessionId 的消息只能让 agent 去 executorSession.list 里猜是哪一个 Executor Session。
+    // 没有 executorSessionId 的消息只能让 agent 去 session.list 里猜是哪一个 Executor Session。
     expect(String((message['content'] as Array<{ text?: string }>)[0]?.text)).not.toContain('executorSession=');
     await expect(sink.deliver('s', 'followup', { ...signal, executorSessionId: 'run_7f2a' })).resolves.toBe(true);
     const withExecutorSession = String((calls.at(-1)!.input['content'] as Array<{ text?: string }>)[0]?.text);

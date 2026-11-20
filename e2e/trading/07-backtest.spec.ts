@@ -88,14 +88,14 @@ test.describe('US-7 策略回测', () => {
     // 回测取 K 线是历史读取:必须带 observe=0,不能把最后一根收盘价喂给实盘运行时。
     expect(barsUrls).toHaveLength(1);
     expect(new URL(barsUrls[0]!).searchParams.get('observe')).toBe('0');
-    const runPage = page.locator('.dsh-invest-session-page');
-    await expect(runPage).toBeVisible({ timeout: 15_000 });
-    await expect(runPage).toContainText(/Final equity|期末权益/i, { timeout: 15_000 });
+    const sessionPage = page.locator('.dsh-invest-session-page');
+    await expect(sessionPage).toBeVisible({ timeout: 15_000 });
+    await expect(sessionPage).toContainText(/Final equity|期末权益/i, { timeout: 15_000 });
     // 期末权益 = 10,967.05;PnL 967.05 在同一个数字块里。
-    await expect(runPage).toContainText(/10,?967\.05/);
-    await expect(runPage).toContainText(/967\.05/);
+    await expect(sessionPage).toContainText(/10,?967\.05/);
+    await expect(sessionPage).toContainText(/967\.05/);
     // 回测 Executor Session 的身份由「回测已完成」这段说明承担(旧版的身份 tag 已被移除)。
-    await expect(runPage).toContainText(/回测已完成|Backtest finished/i);
+    await expect(sessionPage).toContainText(/回测已完成|Backtest finished/i);
     await page.screenshot({ path: testInfo.outputPath('us7-backtest-session.png'), fullPage: true });
 
     // 回到策略详情,从 Runs 表里打开同一条 Executor Session:结果来自 result.json,不是弹窗里的临时值。

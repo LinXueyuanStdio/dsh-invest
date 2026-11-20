@@ -1339,7 +1339,7 @@ describe('trading runtime', () => {
     // 交易所那边余额变了（入金、外部成交、他人的仓位……都算），本地一无所知。
     cash = 12.08928997;
     await runtime.reconcileExecutorSession(executorSession.id);
-    const curve = await runtime.runEquity(executorSession.id, { sample: false });
+    const curve = await runtime.executorSessionEquity(executorSession.id, { sample: false });
     expect(curve.points.length).toBeGreaterThan(0);
     expect(curve.points[curve.points.length - 1]?.cash).toBeCloseTo(12.08928997, 6);
   });
@@ -1362,7 +1362,7 @@ describe('trading runtime', () => {
     // 一次 observePrice 都没调用 —— 完全没有浏览器、没有行情推送。
     cash = 777;
     await new Promise((resolve) => setTimeout(resolve, 120));
-    const curve = await local.runEquity(executorSession.id, { sample: false });
+    const curve = await local.executorSessionEquity(executorSession.id, { sample: false });
     expect(curve.points.some((point) => Math.abs(point.cash - 777) < 1e-6)).toBe(true);
     local.dispose();
   });
@@ -1400,7 +1400,7 @@ describe('trading runtime', () => {
     cash = 987.65;
     listeners[0]!({ kind: 'account', at: Date.now() });
     await new Promise((resolve) => setTimeout(resolve, 80));
-    const curve = await local.runEquity(executorSession.id, { sample: false });
+    const curve = await local.executorSessionEquity(executorSession.id, { sample: false });
     expect(curve.points.some((point) => Math.abs(point.cash - 987.65) < 1e-6)).toBe(true);
     local.dispose();
   });
@@ -1581,7 +1581,7 @@ describe('trading runtime', () => {
     clock = 2000;
     await rt.startExecutorSession(executorSession.id);
     clock = 3000;
-    const history = await rt.runEquity(executorSession.id);
+    const history = await rt.executorSessionEquity(executorSession.id);
     // 曲线从启动时的真实权益(500 现金 + 100 持仓)开始,不是账户配置的 1000。
     expect(history.points[0]).toMatchObject({ at: 2000, equity: 600 });
     expect(history.points.at(-1)).toMatchObject({ at: 3000, equity: 600, cash: 500, positionsValue: 100 });
@@ -1591,21 +1591,21 @@ describe('trading runtime', () => {
     });
     // 纯读不追加采样点。
     const before = history.points.length;
-    const again = await rt.runEquity(executorSession.id, { sample: false });
+    const again = await rt.executorSessionEquity(executorSession.id, { sample: false });
     expect(again.points).toHaveLength(before);
     /*
      * 回填分页:限一页时先拿最近一条,hasMore 告诉页面还有更早的;再用 before
      * 往前读,读完 hasMore 变 false。回填请求不采样(不会多写一个当前点)。
      */
-    const latestPage = await rt.runEquity(executorSession.id, { sample: false, limit: 1 });
+    const latestPage = await rt.executorSessionEquity(executorSession.id, { sample: false, limit: 1 });
     expect(latestPage.points).toHaveLength(1);
     expect(latestPage.hasMore).toBe(true);
     expect(latestPage.points[0]!.at).toBe(history.points.at(-1)!.at);
-    const olderPage = await rt.runEquity(executorSession.id, { sample: false, limit: 10, before: latestPage.points[0]!.at });
+    const olderPage = await rt.executorSessionEquity(executorSession.id, { sample: false, limit: 10, before: latestPage.points[0]!.at });
     expect(olderPage.points.length).toBeGreaterThan(0);
     expect(olderPage.points.every((point) => point.at < latestPage.points[0]!.at)).toBe(true);
     expect(olderPage.hasMore).toBe(false);
-    const total = await rt.runEquity(executorSession.id, { sample: false });
+    const total = await rt.executorSessionEquity(executorSession.id, { sample: false });
     expect(total.hasMore).toBe(false);
     // 回测没有账户权益。
     const backtest = await rt.createBacktestExecutorSession({
@@ -1616,7 +1616,7 @@ describe('trading runtime', () => {
         cost: { feeBps: 0, slippageBps: 0, fundingBps: 0, asOf: 1 },
       },
     });
-    await expect(rt.runEquity(backtest.executorSession.id)).resolves.toEqual({ executorSessionId: backtest.executorSession.id, points: [], hasMore: false });
+    await expect(rt.executorSessionEquity(backtest.executorSession.id)).resolves.toEqual({ executorSessionId: backtest.executorSession.id, points: [], hasMore: false });
   });
 
   it('recomputes equity from position snapshots and historical marks', async () => {
@@ -1642,12 +1642,12 @@ describe('trading runtime', () => {
     clock = 2000;
     await rt.startExecutorSession(executorSession.id);
     clock = 3000;
-    const history = await rt.runEquity(executorSession.id);
+    const history = await rt.executorSessionEquity(executorSession.id);
     // 3000 的持仓 1 个,价格取 2500 的历史 mark 120 → 500 + 120,不是快照里的 110。
     expect(history.points.at(-1)).toMatchObject({ at: 3000, cash: 500, positionsValue: 120, equity: 620 });
     // 持仓没变、台账不再写新行:4000 的当前点仍要用行情 + 最后持仓算出来。
     clock = 4000;
-    const live = await rt.runEquity(executorSession.id, { minIntervalMs: 999_999 });
+    const live = await rt.executorSessionEquity(executorSession.id, { minIntervalMs: 999_999 });
     expect(live.points.at(-1)).toMatchObject({ at: 4000, cash: 500, positionsValue: 120, equity: 620 });
   });
 

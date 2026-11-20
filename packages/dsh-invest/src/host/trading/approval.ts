@@ -137,7 +137,7 @@ function textOf(value: string): string {
  * 审批卡片的 Markdown 明细。
  *
  * 宿主的问题面板把 `detail` 当 Markdown 渲染,所以这里用**字段列表**而不是一段
- * 内部日志:`start full-access live executorSession run_xxx` 那种句子把人读的上下文(账户、
+ * 内部日志:`start full-access live executor session es_xxx` 那种句子把人读的上下文(账户、
  * 模式、风控)全藏起来了。
  * @param request - 审批意图。
  * @param zh - 是否用中文(由 {@link approvalLocale} 决定,不在这里混排)。
@@ -157,7 +157,7 @@ function detailOf(request: RiskApprovalRequest, zh: boolean): string {
     if (request.riskRuleId !== undefined) items.push(`**${pick(zh, '风控', 'Risk')}** ${riskLabel(request.riskRuleId, zh)}`);
     if (request.accountLabel !== undefined) items.push(`**${pick(zh, '账户', 'Account')}** ${textOf(request.accountLabel)}`);
     items.push(pick(zh,
-      '批准后这条 Executor Session 会立即开始按策略执行;拒绝不会删除 Executor Session。',
+      '批准后这个 Executor Session 会立即开始按策略执行;拒绝不会删除 Executor Session。',
       'Approving starts it immediately; rejecting keeps it stopped.'));
     return items.map((item) => `- ${item}`).join('\n');
   }
@@ -221,12 +221,12 @@ export function createHostApproval(
       })());
     const detail = request.detail ?? detailOf(request, zh);
     const header = request.header ?? (request.kind === 'session-start'
-      ? pick(zh, '实盘 Executor Session 审批', 'Live executorSession approval')
+      ? pick(zh, '实盘 Executor Session 审批', 'Live executor session approval')
       : pick(zh, '订单审批', 'Order approval'));
     const question = request.question ?? (request.kind === 'session-start'
       ? request.execution === 'live'
-        ? pick(zh, '启动这条实盘 Executor Session?', 'Start this live executorSession?')
-        : pick(zh, '启动这条 Executor Session?', 'Start this executorSession?')
+        ? pick(zh, '启动这个实盘 Executor Session?', 'Start this live executor session?')
+        : pick(zh, '启动这个 Executor Session?', 'Start this executor session?')
       : request.kind === 'protective'
         ? pick(zh, '批准这笔保护单?', 'Approve this protective order?')
         : pick(zh, '批准这笔订单?', 'Approve this order?'));
@@ -268,7 +268,7 @@ export function createHostApproval(
             detail,
             options: [
               { label: approveLabel, description: pick(zh, '仅这一次放行,不会记住这个决定。', 'Once only; no standing permission.') },
-              { label: rejectLabel, description: pick(zh, '这次操作不会执行。', 'This action will not executorSession.') },
+              { label: rejectLabel, description: pick(zh, '这次操作不会执行。', 'This action will not run.') },
             ],
           }],
         });

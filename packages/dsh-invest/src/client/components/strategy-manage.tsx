@@ -47,7 +47,7 @@ export function StrategyManage({ t, api, onOpenExecutorSession, onNewStrategy }:
   const [executorSessionName, setExecutorSessionName] = useState('');
   const [executorSessionSlug, setExecutorSessionSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
-  const [runRisk, setExecutorSessionRisk] = useState('full-access');
+  const [sessionRisk, setExecutorSessionRisk] = useState('full-access');
   /*
    * paper 没有全局账户：这里的「paper」是给这条 Executor Session 选的执行后端 + 起始资金，
    * host 创建 Executor Session 时会生成该 Executor Session 自己的隐藏账户。
@@ -134,7 +134,7 @@ export function StrategyManage({ t, api, onOpenExecutorSession, onNewStrategy }:
       strategyId: runStrategy,
       name: executorSessionName,
       execution,
-      riskRuleId: runRisk,
+      riskRuleId: sessionRisk,
       ...(effectiveSlug === '' ? {} : { slug: effectiveSlug }),
       ...(getSessionId() === undefined ? {} : { sessionId: getSessionId() }),
     }), 'trading.session.created');
@@ -203,7 +203,7 @@ export function StrategyManage({ t, api, onOpenExecutorSession, onNewStrategy }:
           ) : null}
           <input data-testid="session-name" aria-label={t('trading.session.name')} value={executorSessionName} onChange={(event) => { setExecutorSessionName(event.target.value); }} />
           <input data-testid="session-slug" aria-label={t('trading.session.slug')} value={effectiveSlug} onChange={(event) => { setSlugEdited(true); setExecutorSessionSlug(event.target.value); }} />
-          <select data-testid="session-risk" aria-label={t('trading.session.riskRuleId')} value={runRisk} onChange={(event) => { setExecutorSessionRisk(event.target.value); }}>
+          <select data-testid="session-risk" aria-label={t('trading.session.riskRuleId')} value={sessionRisk} onChange={(event) => { setExecutorSessionRisk(event.target.value); }}>
             <option value="full-access">{t('trading.risk.fullAccess')}</option>
             <option value="human-approval">{t('trading.risk.human')}</option>
           </select>

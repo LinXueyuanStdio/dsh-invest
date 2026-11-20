@@ -41,7 +41,7 @@ interface PositionState {
   avgPrice: number;
 }
 
-interface RunBook {
+interface ExecutorSessionBook {
   cash: number;
   realizedPnl: number;
   fees: number;
@@ -66,13 +66,12 @@ function finite(value: unknown): value is number {
 }
 
 function sessionIdOf(intent: OrderIntent): string {
-  const raw = intent as unknown as { executorSessionId?: unknown; runId?: unknown };
+  const raw = intent as unknown as { executorSessionId?: unknown };
   if (typeof raw.executorSessionId === 'string' && raw.executorSessionId !== '') return raw.executorSessionId;
-  if (typeof raw.runId === 'string' && raw.runId !== '') return raw.runId;
   return 'default';
 }
 
-function parseState(raw: unknown): RunBook | undefined {
+function parseState(raw: unknown): ExecutorSessionBook | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const value = raw as Record<string, unknown>;
   const cash = value['cash'];
@@ -105,10 +104,10 @@ function parseState(raw: unknown): RunBook | undefined {
 export interface PolymarketPaperExecutor extends TradingExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
   snapshot(account: TradingAccount): Promise<PolymarketSnapshot>;
-  snapshotRun(account: TradingAccount, runId: string): Promise<PolymarketSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<PolymarketSnapshot>;
-  readState(runId: string): unknown;
-  restoreState(runId: string, state: unknown): void;
+  snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<PolymarketSnapshot>;
+  readState(executorSessionId: string): unknown;
+  restoreState(executorSessionId: string, state: unknown): void;
 }
 
 /**
@@ -119,7 +118,7 @@ export interface PolymarketPaperExecutor extends TradingExecutor {
 export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): PolymarketPaperExecutor {
   const now = options.now ?? (() => Date.now());
   const data: PaperMarketData | undefined = options.scope.paper;
-  const books = new Map<string, RunBook>();
+  const books = new Map<string, ExecutorSessionBook>();
 
   async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
     if (data === undefined) return fallback;
@@ -132,18 +131,18 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
     return fallback;
   }
 
-  function bookOf(account: TradingAccount, runId: string): RunBook {
-    const existing = books.get(runId);
+  function bookOf(account: TradingAccount, executorSessionId: string): ExecutorSessionBook {
+    const existing = books.get(executorSessionId);
     if (existing !== undefined) return existing;
     const startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
       ? account.balance
       : 10_000;
-    const created: RunBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, marks: {}, seq: 0, startingEquity, openedAt: now() };
-    books.set(runId, created);
+    const created: ExecutorSessionBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, marks: {}, seq: 0, startingEquity, openedAt: now() };
+    books.set(executorSessionId, created);
     return created;
   }
 
-  function applyFill(book: RunBook, intent: OrderIntent, price: number, at: number): OrderFill {
+  function applyFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number): OrderFill {
     const current = book.positions[intent.instrumentId];
     const held = current?.qty ?? 0;
     const notional = intent.qty * price;
@@ -178,8 +177,8 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
     };
   }
 
-  async function snapshotOf(account: TradingAccount, runId: string): Promise<PolymarketSnapshot> {
-    const book = bookOf(account, runId);
+  async function snapshotOf(account: TradingAccount, executorSessionId: string): Promise<PolymarketSnapshot> {
+    const book = bookOf(account, executorSessionId);
     let unrealized = 0;
     const positions: HoldingView[] = [];
     for (const [instrumentId, position] of Object.entries(book.positions)) {
@@ -203,6 +202,11 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
     venue: options.venue,
     marketType: options.market,
     market: 'spot',
+    settleCurrency: 'USD',
+    accountKind: 'cash',
+    supportsLeverage: false,
+    supportsShort: false,
+    fees: { makerBps: 0, takerBps: 0 },
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],
@@ -232,16 +236,12 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
       return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0 };
     },
 
-    async snapshotRun(account, runId) {
-      return await snapshotOf(account, runId);
-    },
-
     async snapshotExecutorSession(account, executorSessionId) {
       return await snapshotOf(account, executorSessionId);
     },
 
-    readState(runId) {
-      const book = books.get(runId);
+    readState(executorSessionId) {
+      const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
       let unrealized = 0;
       const positions = Object.entries(book.positions).map(([instrumentId, position]) => {
@@ -261,9 +261,9 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
       };
     },
 
-    restoreState(runId, state) {
+    restoreState(executorSessionId, state) {
       const parsed = parseState(state);
-      if (parsed !== undefined) books.set(runId, parsed);
+      if (parsed !== undefined) books.set(executorSessionId, parsed);
     },
   };
 }

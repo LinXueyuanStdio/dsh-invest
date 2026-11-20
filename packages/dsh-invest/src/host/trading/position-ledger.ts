@@ -99,9 +99,9 @@ export function createPositionLedger(options: { readonly store: FileStore; reado
   let cached: readonly PositionSnapshot[] | undefined;
 
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
-    const executorSession = queue.then(task);
-    queue = executorSession.then(() => undefined, () => undefined);
-    return executorSession;
+    const next = queue.then(task);
+    queue = next.then(() => undefined, () => undefined);
+    return next;
   };
 
   async function text(): Promise<string | undefined> {

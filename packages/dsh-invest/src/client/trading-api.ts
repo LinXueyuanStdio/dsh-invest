@@ -173,8 +173,20 @@ export interface ExecutorInfo {
   readonly mode?: ExecutionMode;
   /** 行情 venue（完整 id，例如 `eastmoney.sz.etf`）；旧 host 可能没有。 */
   readonly venue?: string;
-  /** 湖的市场类型（`spot`/`usdm`/…），执行器 id 的最后一段。 */
+  /** 湖的市场键（`spot`/`usdm`/`stock`…）；执行器自带，不是从 id 推的。 */
   readonly marketType?: string;
+  /** 只读的数据周期（日线变体是 `1d`）。 */
+  readonly timeframe?: string;
+  /** 记账币（`USDT` / `BTC` / `CNY` / `HKD` / `USD`…）。 */
+  readonly settleCurrency?: string;
+  /** 账户性质；缺省按 `market` 推断。 */
+  readonly accountKind?: 'cash' | 'margin' | 'derivative';
+  /** 是否支持杠杆；缺省按 `market === 'perp'` 兜底。 */
+  readonly supportsLeverage?: boolean;
+  readonly maxLeverage?: number;
+  readonly supportsShort?: boolean;
+  readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
+  readonly lotSize?: number;
   /** 展示名（双语）；host 能解析时给出。 */
   readonly label?: { readonly zh: string; readonly en: string };
   /** 注册它的插件包名；与 `/sources` 的 `plugin` 对齐。 */
@@ -581,14 +593,14 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     headers: { 'content-type': 'application/json' },
   }, limitMs);
 
-  function runOf(body: Record<string, unknown>): ExecutorSession {
+  function sessionOf(body: Record<string, unknown>): ExecutorSession {
     const executorSession = recordOf(body['executorSession']);
     // 执行目标是 Executor Session 的身份之一:没有它,界面无法说出这条 Executor Session 用的是谁的钱。
     const execution = executorSession === null ? null : recordOf(executorSession['execution']);
     const kinds = ['backtest', 'paper', 'testnet', 'live'];
     if (executorSession === null || typeof executorSession['id'] !== 'string' || typeof executorSession['strategyId'] !== 'string' || execution === null
       || typeof execution['kind'] !== 'string' || !kinds.includes(execution['kind'])) {
-      throw new Error('交易响应缺 executorSession。');
+      throw new Error('交易响应缺 Executor Session。');
     }
     return executorSession as unknown as ExecutorSession;
   }
@@ -722,7 +734,7 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     async runBacktestAsExecutorSession(input) {
       const body = await post('/backtest/sessions', input);
       // 先证 Executor Session:没有 executorSession.id 就没有可打开的页面,结果再全也没用。
-      const executorSession = runOf(body);
+      const executorSession = sessionOf(body);
       const result = recordOf(body['result']);
       if (result === null) throw new Error('回测响应形状不符。');
       return { executorSession, result: result as unknown as BacktestExecutorSessionResult };
@@ -909,7 +921,7 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     },
 
     async createExecutorSession(input) {
-      return runOf(await post('/sessions', input));
+      return sessionOf(await post('/sessions', input));
     },
 
     async readPortfolios() {
@@ -971,22 +983,22 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     },
 
     async startExecutorSession(executorSessionId, approval, riskRuleId) {
-      return runOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/start`, {
+      return sessionOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/start`, {
         ...(approval === undefined ? {} : { approval }),
         ...(riskRuleId === undefined ? {} : { riskRuleId }),
       }));
     },
 
     async pauseExecutorSession(executorSessionId) {
-      return runOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/pause`, {}));
+      return sessionOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/pause`, {}));
     },
 
     async stopExecutorSession(executorSessionId) {
-      return runOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/stop`, {}));
+      return sessionOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/stop`, {}));
     },
 
     async resumeExecutorSession(executorSessionId, approval, riskRuleId) {
-      return runOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/resume`, {
+      return sessionOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/resume`, {
         ...(approval === undefined ? {} : { approval }),
         ...(riskRuleId === undefined ? {} : { riskRuleId }),
       }));

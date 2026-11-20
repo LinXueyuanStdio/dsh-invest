@@ -77,9 +77,9 @@ test.describe('US-22 模拟交易入口、管理页与 Executor Session 空态',
     // 建完的策略要在列表里才能从它的行打开 Executor Session 弹窗；旧管理页的返回条回到列表。
     await legacyBack.click({ timeout: 8_000 });
     await expect(entry).toBeVisible({ timeout: 15_000 });
-    const runButton = page.getByTestId(`strategy-session-${strategyId}`);
-    await expect(runButton).toBeVisible({ timeout: 20_000 });
-    await runButton.click();
+    const sessionButton = page.getByTestId(`strategy-session-${strategyId}`);
+    await expect(sessionButton).toBeVisible({ timeout: 20_000 });
+    await sessionButton.click();
 
     // 执行器列表用 /executors 的全量：即使一个都没安装，也要列出来（不再退回空态）。
     const paper = page.getByTestId('session-paper-executor');

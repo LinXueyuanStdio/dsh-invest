@@ -49,14 +49,14 @@ test.describe('US-13 Executor Session 详情版式与响应式', () => {
     await startExecutorSession(page);
     await placePaperOrder(page);
 
-    const runPage = page.locator('.dsh-invest-session-page');
-    await expect(runPage).toBeVisible({ timeout: 15_000 });
+    const sessionPage = page.locator('.dsh-invest-session-page');
+    await expect(sessionPage).toBeVisible({ timeout: 15_000 });
     // 身份卡右上角只有停止/开始;对账不再常驻(它只在 unknown 订单的告警里出现)。
-    await expect(runPage.getByTestId('session-reconcile')).toHaveCount(0);
-    await expect(runPage.getByTestId('session-stop')).toBeVisible();
+    await expect(sessionPage.getByTestId('session-reconcile')).toHaveCount(0);
+    await expect(sessionPage.getByTestId('session-stop')).toBeVisible();
 
     // 账户市值曲线:host 采样 + Vela 渲染;不是一张空白卡片。
-    const equity = runPage.getByTestId('session-equity');
+    const equity = sessionPage.getByTestId('session-equity');
     await expect(equity).toBeVisible();
     await expect(equity.getByTestId('session-equity-canvas')).toBeVisible({ timeout: 15_000 });
     // 初始资金/回本线以横线 + 图例出现;自适应按钮把视口拉回全部采样点。
@@ -74,12 +74,12 @@ test.describe('US-13 Executor Session 详情版式与响应式', () => {
      * Executor Session 面包屑下拉:锚点是触发按钮本身,弹层在按钮下方、左缘对齐且不超出视口。
      * 之前 portal/锚点走错时,弹层会跑到按钮左边或压住面包屑。
      */
-    const runSegment = page.getByTestId('trading-session-segment');
-    const segmentBox = await runSegment.boundingBox();
-    await runSegment.click();
-    const runMenu = page.locator('[role="menu"]').last();
-    await expect(runMenu).toBeVisible();
-    const menuBox = await runMenu.boundingBox();
+    const sessionSegment = page.getByTestId('trading-session-segment');
+    const segmentBox = await sessionSegment.boundingBox();
+    await sessionSegment.click();
+    const sessionMenu = page.locator('[role="menu"]').last();
+    await expect(sessionMenu).toBeVisible();
+    const menuBox = await sessionMenu.boundingBox();
     expect(segmentBox).not.toBeNull();
     expect(menuBox).not.toBeNull();
     expect(menuBox!.y).toBeGreaterThanOrEqual(segmentBox!.y + segmentBox!.height);
@@ -88,12 +88,12 @@ test.describe('US-13 Executor Session 详情版式与响应式', () => {
     expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(1441);
     await page.screenshot({ path: testInfo.outputPath('us13-session-menu.png') });
     await page.keyboard.press('Escape');
-    await expect(runMenu).toBeHidden();
+    await expect(sessionMenu).toBeHidden();
 
     // 身份条：实盘引擎是账户执行器，不是 —。
-    const context = runPage.locator('.dsh-invest-session-context');
+    const context = sessionPage.locator('.dsh-invest-session-context');
     await expect(context).toContainText(/Paper/);
-    await expect(runPage.locator('.dsh-invest-session-meta')).not.toContainText(/Engine\s*—|引擎\s*—/);
+    await expect(sessionPage.locator('.dsh-invest-session-meta')).not.toContainText(/Engine\s*—|引擎\s*—/);
 
     // 右栏只有决策/日志两档；日志同时包含交易与 Executor Session 审计。
     await expect(page.getByTestId('feed-tab-decisions')).toBeVisible();
@@ -105,12 +105,12 @@ test.describe('US-13 Executor Session 详情版式与响应式', () => {
     await expect(log).toContainText(/executorSession\.created/i);
 
     // Executor Session files 的 Updated 是真实 mtime，不是整列 —。
-    const updated = runPage.locator('[data-testid="session-files"] tbody tr').first().locator('td').nth(2);
+    const updated = sessionPage.locator('[data-testid="session-files"] tbody tr').first().locator('td').nth(2);
     await expect(updated).toHaveText(/\d{1,2}:\d{2}/);
 
     // 默认侧栏约 650px：单列，右栏落到左栏下方。
-    const main = runPage.locator('.dsh-invest-session-main');
-    const side = runPage.locator('.dsh-invest-session-side');
+    const main = sessionPage.locator('.dsh-invest-session-main');
+    const side = sessionPage.locator('.dsh-invest-session-side');
     const stacked = async (): Promise<boolean> => {
       const mainBox = await main.boundingBox();
       const sideBox = await side.boundingBox();
@@ -123,14 +123,14 @@ test.describe('US-13 Executor Session 详情版式与响应式', () => {
     // 日志在单列布局的下方:截一张滚到决策/日志面板的图,证明日志行真的画出来了。
     await log.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('us13-session-log.png'), fullPage: true });
-    await runPage.locator('.dsh-invest-session-context').scrollIntoViewIfNeeded();
+    await sessionPage.locator('.dsh-invest-session-context').scrollIntoViewIfNeeded();
 
     // 拖窄到约 390px：不出现横向溢出，页签/Header 动作都还在，KPI 降成两列。
     await dragSidebar(page, 300);
     await page.mouse.move(700, 700);
-    const overflow = await runPage.evaluate((node) => node.scrollWidth - node.clientWidth);
+    const overflow = await sessionPage.evaluate((node) => node.scrollWidth - node.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
-    const panelWidth = await runPage.evaluate((node) => node.clientWidth);
+    const panelWidth = await sessionPage.evaluate((node) => node.clientWidth);
     expect(panelWidth).toBeLessThanOrEqual(430);
     // Header 自己也会换行:先把面包屑滚回视口,再确认主要动作没被挤掉。
     await page.getByTestId('trading-breadcrumb-root').scrollIntoViewIfNeeded();
@@ -139,9 +139,9 @@ test.describe('US-13 Executor Session 详情版式与响应式', () => {
       await expect(page.getByTestId(id)).toBeVisible();
     }
     // 七列放不下:Avg/Mark 先走,留下 Symbol/Side/Qty/uPnL/Notional。
-    await expect(runPage.locator('.dsh-invest-position-table [data-col="avg"]').first()).toBeHidden();
-    await expect(runPage.locator('.dsh-invest-position-table [data-col="mark"]').first()).toBeHidden();
-    const cells = runPage.locator('.dsh-invest-session-kpis > div');
+    await expect(sessionPage.locator('.dsh-invest-position-table [data-col="avg"]').first()).toBeHidden();
+    await expect(sessionPage.locator('.dsh-invest-position-table [data-col="mark"]').first()).toBeHidden();
+    const cells = sessionPage.locator('.dsh-invest-session-kpis > div');
     const first = await cells.nth(0).boundingBox();
     const second = await cells.nth(1).boundingBox();
     const third = await cells.nth(2).boundingBox();
@@ -197,8 +197,8 @@ test.describe('US-13 Executor Session 详情版式与响应式', () => {
     };
     await expect.poll(wide, { timeout: 10_000 }).toBe(true);
     // 宽面板里七列都回来。
-    await expect(runPage.locator('.dsh-invest-position-table [data-col="avg"]').first()).toBeVisible();
-    await expect(runPage.locator('.dsh-invest-position-table [data-col="mark"]').first()).toBeVisible();
+    await expect(sessionPage.locator('.dsh-invest-position-table [data-col="avg"]').first()).toBeVisible();
+    await expect(sessionPage.locator('.dsh-invest-position-table [data-col="mark"]').first()).toBeVisible();
     // 鼠标还停在全屏按钮上会带出「Exit fullscreen」提示,挪开再截。
     await page.mouse.move(700, 700);
     await page.waitForTimeout(400);
@@ -212,7 +212,7 @@ test.describe('US-13 Executor Session 详情版式与响应式', () => {
      * (data-document-markdown),而不是「右边栏里多了一行字」—— 后者在文件
      * 列表里本来就有,证明不了任何事。
      */
-    await runPage.getByTestId('session-file-README.md').click();
+    await sessionPage.getByTestId('session-file-README.md').click();
     await expect(page.locator('[data-document-markdown]')).toBeVisible({ timeout: 15_000 });
   });
 });

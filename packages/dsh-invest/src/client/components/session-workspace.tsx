@@ -142,7 +142,7 @@ type ExecutorSessionTab = 'orders' | 'triggers' | 'history' | 'trades';
 type FeedTab = 'decisions' | 'logs';
 
 /** 页签顺序就是方向键的行走顺序。 */
-const RUN_TABS: readonly ExecutorSessionTab[] = ['orders', 'triggers', 'history', 'trades'];
+const SESSION_TABS: readonly ExecutorSessionTab[] = ['orders', 'triggers', 'history', 'trades'];
 const FEED_TABS: readonly FeedTab[] = ['decisions', 'logs'];
 
 /**
@@ -832,8 +832,8 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
    * 去掉以便拼出无转义负担的 id。
    */
   const uid = useId().replace(/:/g, '');
-  const runTabId = (id: ExecutorSessionTab): string => `session-tab-${uid}-${id}`;
-  const runPanelId = (id: ExecutorSessionTab): string => `session-panel-${uid}-${id}`;
+  const sessionTabId = (id: ExecutorSessionTab): string => `session-tab-${uid}-${id}`;
+  const sessionPanelId = (id: ExecutorSessionTab): string => `session-panel-${uid}-${id}`;
   const feedTabId = (id: FeedTab): string => `feed-tab-${uid}-${id}`;
   const feedPanelId = (id: FeedTab): string => `feed-panel-${uid}-${id}`;
   const [state, setState] = useState<TradingState | undefined>(undefined);
@@ -876,7 +876,7 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
   const [engines, setEngines] = useState<readonly BacktestEngineInfo[]>([]);
   const [transactions, setTransactions] = useState<readonly Record<string, unknown>[]>([]);
   const [events, setEvents] = useState<readonly Record<string, unknown>[]>([]);
-  const [runAudit, setExecutorSessionAudit] = useState<readonly Record<string, unknown>[]>([]);
+  const [sessionAudit, setExecutorSessionAudit] = useState<readonly Record<string, unknown>[]>([]);
   const [openOrders, setOpenOrders] = useState<readonly Record<string, unknown>[]>([]);
   const [triggers, setTriggers] = useState<readonly TriggerSpec[]>([]);
   const [triggerStates, setTriggerStates] = useState<readonly TriggerState[]>([]);
@@ -960,17 +960,17 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
   const allAccounts = state === undefined
     ? []
     : [...state.accounts.items, ...(state.paperAccounts ?? [])];
-  const runAccountIds = executorSession === undefined ? [] : accountIdsOfExecutorSession(executorSession);
-  const runAccounts = allAccounts.filter((item) => runAccountIds.includes(item.id));
+  const sessionAccountIds = executorSession === undefined ? [] : accountIdsOfExecutorSession(executorSession);
+  const sessionAccounts = allAccounts.filter((item) => sessionAccountIds.includes(item.id));
   const [accountViewId, setAccountViewId] = useState('all');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [accountFacts, setAccountFacts] = useState<Readonly<Record<string, AccountSummary>>>({});
   const accountTrigger = useRef<HTMLButtonElement | null>(null);
   const accountAnchorRect = useCallback((): DOMRect | null => accountTrigger.current?.getBoundingClientRect() ?? null, []);
-  const selectedAccount = runAccounts.find((item) => item.id === accountViewId);
-  const account = selectedAccount ?? runAccounts[0];
-  const viewAccounts = accountViewId === 'all' || selectedAccount === undefined ? runAccounts : [selectedAccount];
-  const runAccountKey = runAccounts.map((item) => item.id).join(',');
+  const selectedAccount = sessionAccounts.find((item) => item.id === accountViewId);
+  const account = selectedAccount ?? sessionAccounts[0];
+  const viewAccounts = accountViewId === 'all' || selectedAccount === undefined ? sessionAccounts : [selectedAccount];
+  const sessionAccountKey = sessionAccounts.map((item) => item.id).join(',');
   const viewAccountKey = viewAccounts.map((item) => item.id).join(',');
   const strategy = state?.strategies.items.find((item) => item.id === executorSession?.strategyId);
 
@@ -1014,7 +1014,7 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
     let cancelled = false;
     // 重试/刷新时先收起上一条错误:否则读成功了还挂着旧失败说明。
     setFactsError(undefined);
-    const ids = runAccounts.map((item) => item.id);
+    const ids = sessionAccounts.map((item) => item.id);
     void Promise.all(ids.map(async (id) => {
       const [nextPositions, nextSummary] = await Promise.all([
         client.accountPositions(id),
@@ -1044,7 +1044,7 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
      * `factsNonce` 是成交/审批/熔断后的重读信号:没有它,下单成功后这一页会一直
      * 显示成交前的权益与持仓。`factsAttempt` 只服务上面那条「重试」。
      */
-  }, [client, executorSession?.execution, executorSessionId, runAccountKey, viewAccountKey, factsNonce, factsAttempt, refreshNonce, t]);
+  }, [client, executorSession?.execution, executorSessionId, sessionAccountKey, viewAccountKey, factsNonce, factsAttempt, refreshNonce, t]);
 
   /*
    * 账户市值曲线:与事实同一轮轮询(事实计数变化即重读)。host 的 GET 会按需追加
@@ -1430,7 +1430,7 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
   const logItems: LogEntry[] = [
     ...transactions.map((record, index): LogEntry => ({ key: `tx-${index}`, ...feedItemOf(record, t, manualIds) })),
     ...events.filter((record) => !derivedFillSignal(record)).map((record, index): LogEntry => ({ key: `event-${index}`, ...feedItemOf(record, t) })),
-    ...runAudit.map((record, index) => auditEntryOf(record, `audit-${index}`, t)),
+    ...sessionAudit.map((record, index) => auditEntryOf(record, `audit-${index}`, t)),
   ].sort((left, right) => right.at - left.at);
   const feedEmptyCount = feedTab === 'decisions' ? decisionPosts.length : logItems.length;
   // 订单历史只收 intent(提交过的单),成交只收 fill;同一笔不在两处各算一次。
@@ -1646,13 +1646,13 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
       ? executorSession.execution.accounts.find((spec) => spec.accountId === item.id)?.executorId
       : undefined
   ) ?? item.executorId;
-  const overviewFacts = runAccounts
+  const overviewFacts = sessionAccounts
     .map((item) => accountFacts[item.id])
     .filter((item): item is AccountSummary => item !== undefined);
-  const overviewSummary = overviewFacts.length === runAccounts.length && runAccounts.length > 0
+  const overviewSummary = overviewFacts.length === sessionAccounts.length && sessionAccounts.length > 0
     ? sumSummaries(overviewFacts)
     : undefined;
-  const currentAccountLabel = accountViewId === 'all' && runAccounts.length > 1
+  const currentAccountLabel = accountViewId === 'all' && sessionAccounts.length > 1
     ? t('trading.session.accountOverview')
     : account === undefined ? t('trading.mode.paper') : accountVenue(t, executorOf(account)).label;
   const accountOption = (id: string, label: string, icon: ReactNode, summary: AccountSummary | undefined): ReactNode => {
@@ -1741,7 +1741,7 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
                   ))}
                 </ExecutorSessionContext>
               </div>
-              {runAccounts.length > 1 ? (
+              {sessionAccounts.length > 1 ? (
                 <div className="dsh-invest-session-account-bar">
                   <Menu
                     open={accountMenuOpen}
@@ -1772,7 +1772,7 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
                     <MenuItemButton data-testid="session-account-option-all" key="all" onSelect={() => { setAccountViewId('all'); setAccountMenuOpen(false); }}>
                       {accountOption('all', t('trading.session.accountOverview'), <Wallet size={13} aria-hidden="true" />, overviewSummary)}
                     </MenuItemButton>
-                    {runAccounts.map((item) => {
+                    {sessionAccounts.map((item) => {
                       const meta = accountVenue(t, executorOf(item));
                       return (
                         <MenuItemButton data-testid={`session-account-option-${item.id}`} key={item.id} onSelect={() => { setAccountViewId(item.id); setAccountMenuOpen(false); }}>
@@ -1910,15 +1910,15 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
               <section className="dsh-invest-session-card">
                 <div className="dsh-invest-card-head">
                   <div className="dsh-invest-session-tabs" role="tablist" aria-label={t('trading.session.details')}>
-                    <button type="button" role="tab" id={runTabId('orders')} aria-controls={tab === 'orders' ? runPanelId('orders') : undefined} data-testid="session-tab-orders" aria-selected={tab === 'orders'} tabIndex={tab === 'orders' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('orders'); }}>{t('trading.openOrders')}<span className="dsh-invest-session-tab-count">{openOrders.length}</span></button>
-                    <button type="button" role="tab" id={runTabId('triggers')} aria-controls={tab === 'triggers' ? runPanelId('triggers') : undefined} data-testid="session-tab-triggers" aria-selected={tab === 'triggers'} tabIndex={tab === 'triggers' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('triggers'); }}>{t('trading.triggers')}<span className="dsh-invest-session-tab-count">{triggers.length}</span></button>
-                    <button type="button" role="tab" id={runTabId('history')} aria-controls={tab === 'history' ? runPanelId('history') : undefined} data-testid="session-tab-history" aria-selected={tab === 'history'} tabIndex={tab === 'history' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('history'); }}>{t('trading.session.history')}<span className="dsh-invest-session-tab-count">{orderTotal}</span></button>
-                    <button type="button" role="tab" id={runTabId('trades')} aria-controls={tab === 'trades' ? runPanelId('trades') : undefined} data-testid="session-tab-trades" aria-selected={tab === 'trades'} tabIndex={tab === 'trades' ? 0 : -1} onKeyDown={(event) => { moveTab(event, RUN_TABS, tab, setTab); }} onClick={() => { setTab('trades'); }}>{t('trading.session.trades')}<span className="dsh-invest-session-tab-count">{tradeTotal}</span></button>
+                    <button type="button" role="tab" id={sessionTabId('orders')} aria-controls={tab === 'orders' ? sessionPanelId('orders') : undefined} data-testid="session-tab-orders" aria-selected={tab === 'orders'} tabIndex={tab === 'orders' ? 0 : -1} onKeyDown={(event) => { moveTab(event, SESSION_TABS, tab, setTab); }} onClick={() => { setTab('orders'); }}>{t('trading.openOrders')}<span className="dsh-invest-session-tab-count">{openOrders.length}</span></button>
+                    <button type="button" role="tab" id={sessionTabId('triggers')} aria-controls={tab === 'triggers' ? sessionPanelId('triggers') : undefined} data-testid="session-tab-triggers" aria-selected={tab === 'triggers'} tabIndex={tab === 'triggers' ? 0 : -1} onKeyDown={(event) => { moveTab(event, SESSION_TABS, tab, setTab); }} onClick={() => { setTab('triggers'); }}>{t('trading.triggers')}<span className="dsh-invest-session-tab-count">{triggers.length}</span></button>
+                    <button type="button" role="tab" id={sessionTabId('history')} aria-controls={tab === 'history' ? sessionPanelId('history') : undefined} data-testid="session-tab-history" aria-selected={tab === 'history'} tabIndex={tab === 'history' ? 0 : -1} onKeyDown={(event) => { moveTab(event, SESSION_TABS, tab, setTab); }} onClick={() => { setTab('history'); }}>{t('trading.session.history')}<span className="dsh-invest-session-tab-count">{orderTotal}</span></button>
+                    <button type="button" role="tab" id={sessionTabId('trades')} aria-controls={tab === 'trades' ? sessionPanelId('trades') : undefined} data-testid="session-tab-trades" aria-selected={tab === 'trades'} tabIndex={tab === 'trades' ? 0 : -1} onKeyDown={(event) => { moveTab(event, SESSION_TABS, tab, setTab); }} onClick={() => { setTab('trades'); }}>{t('trading.session.trades')}<span className="dsh-invest-session-tab-count">{tradeTotal}</span></button>
                   </div>
                 </div>
 
                 {tab === 'orders' ? (
-                  <div className="dsh-invest-session-panel" role="tabpanel" id={runPanelId('orders')} aria-labelledby={runTabId('orders')} tabIndex={0} data-testid="session-panel-orders">
+                  <div className="dsh-invest-session-panel" role="tabpanel" id={sessionPanelId('orders')} aria-labelledby={sessionTabId('orders')} tabIndex={0} data-testid="session-panel-orders">
                     <ul className="dsh-invest-session-list">
                       {openOrders.map((order, index) => {
                         const id = String(order['clientOrderId'] ?? order['id'] ?? 'order');
@@ -1941,7 +1941,7 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
                 ) : null}
 
                 {tab === 'triggers' ? (
-                  <div className="dsh-invest-session-panel" role="tabpanel" id={runPanelId('triggers')} aria-labelledby={runTabId('triggers')} tabIndex={0} data-testid="session-panel-triggers">
+                  <div className="dsh-invest-session-panel" role="tabpanel" id={sessionPanelId('triggers')} aria-labelledby={sessionTabId('triggers')} tabIndex={0} data-testid="session-panel-triggers">
                     <form className="dsh-invest-session-trigger-form" onSubmit={addTrigger}>
                       <input aria-label={t('trading.order.instrument')} value={triggerInstrument} onChange={(event) => { setTriggerInstrument(event.target.value); }} />
                       <select aria-label={t('trading.trigger.kind')} value={triggerKind} onChange={(event) => { setTriggerKind(event.target.value as 'price.cross' | 'pct.change'); }}><option value="price.cross">{t('trading.trigger.kind.priceCross')}</option><option value="pct.change">{t('trading.trigger.kind.pctChange')}</option></select>
@@ -1961,7 +1961,7 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
 
                 {/* 历史与成交都来自同一份 transactions journal,不另造 host 路由。 */}
                 {tab === 'history' ? (
-                  <div className="dsh-invest-session-panel" role="tabpanel" id={runPanelId('history')} aria-labelledby={runTabId('history')} tabIndex={0} data-testid="session-panel-history">
+                  <div className="dsh-invest-session-panel" role="tabpanel" id={sessionPanelId('history')} aria-labelledby={sessionTabId('history')} tabIndex={0} data-testid="session-panel-history">
                     {orderTotal > orderRecords.length ? <p className="dsh-invest-trade-muted">{t('trading.session.recent', { shown: orderRecords.length, total: orderTotal })}</p> : null}
                     <ul className="dsh-invest-session-list">
                       {orderRecords.map((record, index) => <li key={index}><time className="dsh-invest-session-list-time">{timeOf(feedAtOf(record))}</time><span className="dsh-invest-session-list-main">{feedDetailOf(record, t)}</span></li>)}
@@ -1971,7 +1971,7 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
                 ) : null}
 
                 {tab === 'trades' ? (
-                  <div className="dsh-invest-session-panel" role="tabpanel" id={runPanelId('trades')} aria-labelledby={runTabId('trades')} tabIndex={0} data-testid="session-panel-trades">
+                  <div className="dsh-invest-session-panel" role="tabpanel" id={sessionPanelId('trades')} aria-labelledby={sessionTabId('trades')} tabIndex={0} data-testid="session-panel-trades">
                     {tradeTotal > tradeRecords.length ? <p className="dsh-invest-trade-muted">{t('trading.session.recent', { shown: tradeRecords.length, total: tradeTotal })}</p> : null}
                     <ul className="dsh-invest-session-list">
                       {tradeRecords.map((record, index) => {

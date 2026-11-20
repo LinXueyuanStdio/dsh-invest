@@ -159,8 +159,8 @@ export function manualStrategySlug(accountId: string): string {
 /** 已知失败码的双语说明。 */
 const ERROR_TEXT: Record<string, readonly [string, string]> = {
   'session-not-running': ['这条 Executor Session 不在运行中,先恢复或新建一条。', 'That executorSession is not running; resume or create one.'],
-  'session-active': ['该账户已经有一条未结束的 Executor Session,先在交易页停止它。', 'This account already has an open executor session; stop it on the trade page first.'],
-  'session-required': ['这笔单需要一条运行中的 Executor Session。', 'This order needs a running executorSession.'],
+  'session-active': ['该账户已经有一个未结束的 Executor Session,先在交易页停止它。', 'This account already has an open executor session; stop it on the trade page first.'],
+  'session-required': ['这笔单需要一个运行中的 Executor Session。', 'This order needs a running executor session.'],
   'insufficient-funds': ['可用资金不足。', 'Not enough available funds.'],
   'insufficient-position': ['持仓不足,不能卖这么多。', 'Not enough position to sell that much.'],
   'symbol-not-allowed': ['这个标的不在账户的允许列表里。', 'This symbol is not in the account allowlist.'],
@@ -347,7 +347,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   let accountId: string | undefined;
   let accountTouched = false;
   let executorSession: ExecutorSession | undefined;
-  let runKind: 'session' | 'manual' | 'none' = 'none';
+  let sessionKind: 'session' | 'manual' | 'none' = 'none';
   let summary: AccountSummary | undefined;
   let positions: readonly HoldingView[] = [];
   let side: 'buy' | 'sell' = 'buy';
@@ -779,7 +779,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   feeRow.append(feeIcon, el('span', 'dsh-invest-order-fee-label', text('手续费等级', 'Fee tier')), feeValue);
   feeRow.title = text('执行器还没有提供费率。', 'The executor does not expose a fee rate yet.');
 
-  const runNote = el('p', 'dsh-invest-order-session-note');
+  const sessionNote = el('p', 'dsh-invest-order-session-note');
 
   const scroll = el('div', 'dsh-invest-order-scroll');
   scroll.append(
@@ -803,7 +803,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   const bottom = el('div', 'dsh-invest-order-bottom');
   // 参考图的顺序是动作按钮 → 统计 → 手续费。把整块放进滚动区并 sticky 到底部：
   // 内容短时它紧跟在表单后面（和参考图一样），内容长时它固定在底部不滚走。
-  bottom.append(status, approval, warningEl, footer, stats, feeRow, runNote);
+  bottom.append(status, approval, warningEl, footer, stats, feeRow, sessionNote);
   scroll.append(bottom);
 
   /* —— 调整杠杆（参考界面的第二张截图） —— */
@@ -1056,13 +1056,13 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     const knownExecutorSession = executorSession;
     try {
       if (knownExecutorSession !== undefined && knownExecutorSession.execution.kind === 'live') {
-        error = text('保护单只支持 paper/testnet Executor Session。', 'Protection only supports paper/testnet executorSessions.');
+        error = text('保护单只支持 paper/testnet 的 Executor Session。', 'Protection only supports paper/testnet executor sessions.');
         return;
       }
       const executorSession = await ensureExecutorSession();
       /* v8 ignore start -- knownExecutorSession 已挡住 live,这里只是兜底。 */
       if (executorSession.execution.kind === 'live') {
-        error = text('保护单只支持 paper/testnet Executor Session。', 'Protection only supports paper/testnet executorSessions.');
+        error = text('保护单只支持 paper/testnet 的 Executor Session。', 'Protection only supports paper/testnet executor sessions.');
         return;
       }
       /* v8 ignore stop */
@@ -1696,17 +1696,17 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       ? (perp ? text('永续', 'Perpetual') : text('现货', 'Spot'))
       : `${venue} · ${perp ? text('永续', 'Perpetual') : text('现货', 'Spot')}`;
     if (executorSession === undefined) {
-      runNote.textContent = text(
-        '随手单 · 下单时自动创建 Manual Executor Session',
-        'Casual order · creates a Manual Executor Session on submit',
+      sessionNote.textContent = text(
+        '随手单 · 下单时自动创建一个 Manual Executor Session',
+        'Casual order · creates a manual executor session on submit',
       );
-    } else if (runKind === 'session') {
-      runNote.textContent = text(
-        `会话 Executor Session · ${executorSession.name}${executorSession.status === 'running' ? '' : ` (${executorSession.status})`}`,
-        `Session executorSession · ${executorSession.name}${executorSession.status === 'running' ? '' : ` (${executorSession.status})`}`,
+    } else if (sessionKind === 'session') {
+      sessionNote.textContent = text(
+        `当前会话的 Executor Session · ${executorSession.name}${executorSession.status === 'running' ? '' : ` (${executorSession.status})`}`,
+        `Current session's executor session · ${executorSession.name}${executorSession.status === 'running' ? '' : ` (${executorSession.status})`}`,
       );
     } else {
-      runNote.textContent = text(`随手单 · ${executorSession.name} Executor Session`, `Casual order · ${executorSession.name} Executor Session`);
+      sessionNote.textContent = text(`随手单 · Executor Session「${executorSession.name}」`, `Casual order · executor session "${executorSession.name}"`);
     }
     buyButton.textContent = intentLabel('buy');
     sellButton.textContent = intentLabel('sell');
@@ -1772,7 +1772,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   /** 从 state 里挑出这次下单要挂的 Executor Session:会话 Executor Session 优先,其次账户的 Manual Executor Session。 */
   function resolveExecutorSession(): void {
     executorSession = undefined;
-    runKind = 'none';
+    sessionKind = 'none';
     const account = accountOf();
     if (state === undefined || account === undefined) return;
     const sessionExecutorSession = sessionId === undefined
@@ -1780,7 +1780,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       : state.executorSessions.find((item) => item.sessionId === sessionId && accountIdOfExecutorSession(item) === account.id);
     if (sessionExecutorSession !== undefined) {
       executorSession = sessionExecutorSession;
-      runKind = 'session';
+      sessionKind = 'session';
       return;
     }
     const strategy = state.strategies.items.find((item) => item.slug === manualStrategySlug(account.id));
@@ -1789,7 +1789,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       : state.executorSessions.find((item) => item.strategyId === strategy.id && accountIdOfExecutorSession(item) === account.id);
     if (manual !== undefined) {
       executorSession = manual;
-      runKind = 'manual';
+      sessionKind = 'manual';
     }
   }
 

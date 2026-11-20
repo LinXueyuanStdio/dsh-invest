@@ -427,7 +427,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings, scheduler = F
           <thead><tr><th>{t('chart.trading.column.name')}</th><th>{t('chart.trading.column.slug')}</th><th>{t('chart.trading.column.accounts')}</th><th>{t('chart.trading.column.session')}</th></tr></thead>
           <tbody>{strategies.map((strategy) => (
             <tr key={strategy.id}>
-              <td>{strategy.name}</td><td>{strategy.slug}</td><td>{accountIdsOfExecutorSessions(executorSessions, strategy.id).length}</td><td>{strategy.attachedSessionId === undefined ? '—' : t('trading.session.attached')}</td>
+              <td>{strategy.name}</td><td>{strategy.slug}</td><td>{accountIdsOfExecutorSessions(executorSessions, strategy.id).length}</td><td>{strategy.attachedSessionId === undefined ? '—' : t('trading.agent.attached')}</td>
             </tr>
           ))}</tbody>
         </table>

@@ -64,7 +64,7 @@ interface PerpPosition {
   leverage: number;
 }
 
-interface RunBook {
+interface ExecutorSessionBook {
   cash: number;
   realizedPnl: number;
   fees: number;
@@ -118,13 +118,12 @@ function lakeSymbolOf(symbol: string): string {
 }
 
 function sessionIdOf(intent: OrderIntent): string {
-  const raw = intent as unknown as { executorSessionId?: unknown; runId?: unknown };
+  const raw = intent as unknown as { executorSessionId?: unknown };
   if (typeof raw.executorSessionId === 'string' && raw.executorSessionId !== '') return raw.executorSessionId;
-  if (typeof raw.runId === 'string' && raw.runId !== '') return raw.runId;
   return 'default';
 }
 
-function parseState(raw: unknown, derivative: boolean): RunBook | undefined {
+function parseState(raw: unknown, derivative: boolean): ExecutorSessionBook | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const value = raw as Record<string, unknown>;
   const cash = value['cash'];
@@ -160,10 +159,10 @@ function parseState(raw: unknown, derivative: boolean): RunBook | undefined {
 export interface CcxtPaperExecutor extends TradingExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
   snapshot(account: TradingAccount): Promise<CcxtSnapshot>;
-  snapshotRun(account: TradingAccount, runId: string): Promise<CcxtSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<CcxtSnapshot>;
-  readState(runId: string): unknown;
-  restoreState(runId: string, state: unknown): void;
+  snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<CcxtSnapshot>;
+  readState(executorSessionId: string): unknown;
+  restoreState(executorSessionId: string, state: unknown): void;
 }
 
 /**
@@ -174,7 +173,7 @@ export interface CcxtPaperExecutor extends TradingExecutor {
 export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExecutor {
   const now = options.now ?? (() => Date.now());
   const data: PaperMarketData | undefined = options.scope.paper;
-  const books = new Map<string, RunBook>();
+  const books = new Map<string, ExecutorSessionBook>();
   const derivative = options.market !== 'spot';
   const exchangeId = options.venue.includes('.') ? options.venue.split('.').pop() ?? '' : options.venue;
   const feeBps = PAPER_FEE_BPS[exchangeId] ?? DEFAULT_FEE_BPS;
@@ -191,13 +190,13 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     return fallback;
   }
 
-  function bookOf(account: TradingAccount, runId: string): RunBook {
-    const existing = books.get(runId);
+  function bookOf(account: TradingAccount, executorSessionId: string): ExecutorSessionBook {
+    const existing = books.get(executorSessionId);
     if (existing !== undefined) return existing;
     const startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
       ? account.balance
       : 10_000;
-    const created: RunBook = {
+    const created: ExecutorSessionBook = {
       cash: startingEquity,
       realizedPnl: 0,
       fees: 0,
@@ -208,7 +207,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       startingEquity,
       openedAt: now(),
     };
-    books.set(runId, created);
+    books.set(executorSessionId, created);
     return created;
   }
 
@@ -225,7 +224,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     return { qty: sized };
   }
 
-  function applySpotFill(book: RunBook, intent: OrderIntent, price: number, at: number): OrderFill {
+  function applySpotFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number): OrderFill {
     const symbol = symbolOf(intent.instrumentId);
     const current = book.spot[symbol];
     const held = current?.qty ?? 0;
@@ -264,7 +263,7 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     };
   }
 
-  function applyPerpFill(book: RunBook, intent: OrderIntent, price: number, at: number, fallbackLeverage?: number): OrderFill {
+  function applyPerpFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number, fallbackLeverage?: number): OrderFill {
     const symbol = symbolOf(intent.instrumentId);
     const current = book.perp[symbol];
     const held = current?.qty ?? 0;
@@ -324,8 +323,8 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     };
   }
 
-  async function snapshotOf(account: TradingAccount, runId: string): Promise<CcxtSnapshot> {
-    const book = bookOf(account, runId);
+  async function snapshotOf(account: TradingAccount, executorSessionId: string): Promise<CcxtSnapshot> {
+    const book = bookOf(account, executorSessionId);
     let unrealized = 0;
     const positions: HoldingView[] = [];
     if (derivative) {
@@ -365,6 +364,11 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     venue: options.venue,
     marketType: options.market,
     market: derivative ? 'perp' : 'spot',
+    accountKind: derivative ? 'derivative' : 'cash',
+    supportsLeverage: derivative,
+    supportsShort: derivative,
+    fees: { takerBps: feeBps },
+    ...(derivative ? { settleCurrency: options.market.split('-')[1]?.toUpperCase() } : {}),
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],
@@ -401,16 +405,12 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0 };
     },
 
-    async snapshotRun(account, runId) {
-      return await snapshotOf(account, runId);
-    },
-
     async snapshotExecutorSession(account, executorSessionId) {
       return await snapshotOf(account, executorSessionId);
     },
 
-    readState(runId) {
-      const book = books.get(runId);
+    readState(executorSessionId) {
+      const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
       let unrealized = 0;
       const positions: { instrumentId: string; qty: number; avgPrice: number; leverage?: number; markPrice: number; notional: number }[] = [];
@@ -439,9 +439,9 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
       } satisfies StateBlob;
     },
 
-    restoreState(runId, state) {
+    restoreState(executorSessionId, state) {
       const parsed = parseState(state, derivative);
-      if (parsed !== undefined) books.set(runId, parsed);
+      if (parsed !== undefined) books.set(executorSessionId, parsed);
     },
   };
 }

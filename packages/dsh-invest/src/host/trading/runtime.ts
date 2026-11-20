@@ -250,7 +250,7 @@ export interface TradingRuntime {
    * `before` 是**回填游标**:只返回比它更早的一页点数。页面先拿最新一页,再按
    * `hasMore` 一页页往前读 `position.csv`,读完才进入跟随最新点的轮询。
    */
-  runEquity(executorSessionId: string, options?: {
+  executorSessionEquity(executorSessionId: string, options?: {
     readonly sample?: boolean;
     readonly minIntervalMs?: number;
     readonly before?: number;
@@ -591,7 +591,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    * Executor Session 目录在**策略目录之下**(输入 54):`strategies/<slug>/sessions/<executorSession>`。不是与
    * `strategies/` 平级的 `sessions/<strategy>/<executorSession>` —— 页面上的路径字符串都按这一条。
    */
-  function runDirOf(strategySlug: string, executorSessionSlug: string): string {
+  function sessionDirOf(strategySlug: string, executorSessionSlug: string): string {
     return `strategies/${strategySlug}/sessions/${executorSessionSlug}`;
   }
 
@@ -600,7 +600,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
      * strategyId 就是 slug(见 createStrategy 的约定);兜底只在 paths 丢失时用,
      * 例如恢复半途失败。真值仍然优先读 paths。
      */
-    return paths.get(executorSession.id) ?? runDirOf(executorSession.strategyId, executorSession.slug);
+    return paths.get(executorSession.id) ?? sessionDirOf(executorSession.strategyId, executorSession.slug);
   }
 
   function journalOf(executorSession: ExecutorSession): ExecutorSessionJournal {
@@ -735,7 +735,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   }
 
   /** Executor Session 级初始资金：多市场 paper 是所有子账户起始现金之和。 */
-  async function runStartingEquity(executorSession: ExecutorSession, account: TradingAccount): Promise<number> {
+  async function executorSessionStartingEquity(executorSession: ExecutorSession, account: TradingAccount): Promise<number> {
     if (executorSession.execution.kind === 'paper') {
       const specs = paperAccountsOfExecutorSession(executorSession);
       if (specs.length > 0) return specs.reduce((sum, spec) => sum + spec.initialCash, 0);
@@ -753,8 +753,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const fill = record['fill'] as Record<string, unknown> | undefined;
       return sum + (typeof fill?.['feeNotional'] === 'number' ? fill['feeNotional'] : 0);
     }, 0);
-    const runAccounts = executorSession.execution.kind === 'paper' ? await accountsOfExecutorSession(executorSession) : [account];
-    const snapshots = await Promise.all((runAccounts.length > 0 ? runAccounts : [account]).map((current) => snapshotOf(current, executorSession)));
+    const sessionAccounts = executorSession.execution.kind === 'paper' ? await accountsOfExecutorSession(executorSession) : [account];
+    const snapshots = await Promise.all((sessionAccounts.length > 0 ? sessionAccounts : [account]).map((current) => snapshotOf(current, executorSession)));
     const cash = snapshots.reduce((sum, snapshot) => sum + snapshot.cash, 0);
     const cost = snapshots.reduce((sum, snapshot) => sum + snapshot.positions.reduce((inner, position) => inner + Math.abs(position.notional), 0), 0);
     // 期货/永续的仓位是敞口:权益由执行器给,不能拿现货口径相加。
@@ -785,7 +785,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
      * 初始资金在创建/启动时已经定下来。这里重读它而不是每次重算 —— 账户在 Executor Session
      * 期间可能入金/出金,重算会让同一个 PnL 的基线随时间漂移。
      */
-    const startingEquity = await recordedStartingEquity(executorSession) ?? await runStartingEquity(executorSession, account);
+    const startingEquity = await recordedStartingEquity(executorSession) ?? await executorSessionStartingEquity(executorSession, account);
     const pnl = equity - startingEquity;
     await journal.replaceSnapshot('result.json', {
       schemaVersion: 1, executorSessionId: executorSession.id, asOf: now(), lastTransactionSeq: transactions.lastSeq,
@@ -1200,7 +1200,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     return account === undefined ? [] : [account];
   }
 
-  function runOrThrow(executorSessionId: string): ExecutorSession {
+  function executorSessionOrThrow(executorSessionId: string): ExecutorSession {
     const executorSession = executorSessions.get(executorSessionId);
     if (executorSession === undefined) throw new Error('session-not-found');
     return executorSession;
@@ -1405,7 +1405,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       });
       if (!parsed.ok) throw new Error(parsed.message);
       const executorSession = parsed.value;
-      executorSessionDir = runDirOf(strategy.slug, executorSession.slug);
+      executorSessionDir = sessionDirOf(strategy.slug, executorSession.slug);
       paths.set(executorSession.id, executorSessionDir);
       const journal = journalOf(executorSession);
       await journal.initialize();
@@ -1797,7 +1797,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async startExecutorSession(executorSessionId, approval, fallbackRiskRuleId, operator) {
-      const executorSession = runOrThrow(executorSessionId);
+      const executorSession = executorSessionOrThrow(executorSessionId);
       if (executorSession.status !== 'created' && executorSession.status !== 'paused' && executorSession.status !== 'interrupted') {
         throw new Error('session-not-startable');
       }
@@ -1808,10 +1808,10 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
         if (approval === undefined || approval === 'rejected') throw new Error('approval-rejected');
         if (approval === 'unavailable') throw new Error('approval-unavailable');
       }
-      const runAccounts = await accountsOfExecutorSession(executorSession);
-      const account = runAccounts[0];
+      const sessionAccounts = await accountsOfExecutorSession(executorSession);
+      const account = sessionAccounts[0];
       if (account === undefined) throw new Error('account-not-found');
-      for (const current of runAccounts) {
+      for (const current of sessionAccounts) {
         const executor = executors.get(current.executorId);
         if (executor === undefined) throw new Error('executor-missing');
         const idMode = modeOfExecutorId(executor.id);
@@ -1822,7 +1822,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           if (!reconciled.ok) throw new Error(`reconcile-failed: ${reconciled.message ?? 'venue mismatch'}`);
         }
       }
-      const orderTypes = [...new Set(runAccounts.flatMap((current) => {
+      const orderTypes = [...new Set(sessionAccounts.flatMap((current) => {
         const executor = executors.get(current.executorId);
         return executor?.orderTypes ?? (['limit'] as const);
       }))];
@@ -1865,7 +1865,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
        * resume 不动它 —— 中途改基线会让同一段 PnL 前后不可比。
        */
       if (executorSession.status === 'created') {
-        const startingEquity = await runStartingEquity(next, account);
+        const startingEquity = await executorSessionStartingEquity(next, account);
         await journal.replaceSnapshot('result.json', emptyResult(next, startingEquity));
         /*
          * 创建 Executor Session 与真正开始之间账户可能已入金/出金：paper 的内存账本按重新
@@ -1884,7 +1884,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async pauseExecutorSession(executorSessionId) {
-      const executorSession = runOrThrow(executorSessionId);
+      const executorSession = executorSessionOrThrow(executorSessionId);
       if (executorSession.status !== 'running') throw new Error('session-not-running');
       const next = replace(executorSession, 'paused');
       executorSessions.set(next.id, next);
@@ -1895,7 +1895,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async stopExecutorSession(executorSessionId) {
-      const executorSession = runOrThrow(executorSessionId);
+      const executorSession = executorSessionOrThrow(executorSessionId);
       /*
        * `created` 与 `interrupted` 也接受:两条都会一直占着账户(createExecutorSession 的 session-active
        * 检查按「未 stopped」判),不给它们停止入口就等于把账户锁死。`interrupted` 是宿主
@@ -1912,7 +1912,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async resolveUnknownOrder(executorSessionId, clientOrderId) {
-      const executorSession = runOrThrow(executorSessionId);
+      const executorSession = executorSessionOrThrow(executorSessionId);
       const gate = gates.get(executorSession.id);
       if (gate === undefined) throw new Error('session-not-running');
       if (!gate.resolveUnknown(clientOrderId)) throw new Error('unknown-not-found');
@@ -1924,7 +1924,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     status(executorSessionId) {
-      return runOrThrow(executorSessionId);
+      return executorSessionOrThrow(executorSessionId);
     },
 
     listExecutorSessions() {
@@ -1940,7 +1940,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async placeOrder(input) {
-      const executorSession = runOrThrow(input.executorSessionId);
+      const executorSession = executorSessionOrThrow(input.executorSessionId);
       const gate = gates.get(executorSession.id);
       if (gate === undefined) return { ok: false, code: 'session-not-running', message: 'executorSession is not running' };
       const strategySnapshot = await strategies.read();
@@ -2024,19 +2024,19 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     readJournal(executorSessionId, kind, fromSeq, limit) {
-      return journalOf(runOrThrow(executorSessionId)).read(kind, fromSeq, limit);
+      return journalOf(executorSessionOrThrow(executorSessionId)).read(kind, fromSeq, limit);
     },
 
     readSnapshot(executorSessionId, name) {
-      return journalOf(runOrThrow(executorSessionId)).readSnapshot(name);
+      return journalOf(executorSessionOrThrow(executorSessionId)).readSnapshot(name);
     },
 
     async readLog(executorSessionId) {
-      return store.readText(`${pathOf(runOrThrow(executorSessionId))}/session.log`);
+      return store.readText(`${pathOf(executorSessionOrThrow(executorSessionId))}/session.log`);
     },
 
     async listExecutorSessionFiles(executorSessionId) {
-      return listExecutorSessionFilesIn({ store, dir: pathOf(runOrThrow(executorSessionId)) });
+      return listExecutorSessionFilesIn({ store, dir: pathOf(executorSessionOrThrow(executorSessionId)) });
     },
 
     async summarizeExecutorSessions(ids) {
@@ -2057,7 +2057,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async addTrigger(spec) {
-      const executorSession = runOrThrow(spec.executorSessionId);
+      const executorSession = executorSessionOrThrow(spec.executorSessionId);
       const added = triggers.add(spec);
       await saveTriggers(executorSession);
       await auditExecutorSession(executorSession.id, { type: 'trigger.added', triggerId: added.id });
@@ -2068,7 +2068,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const spec = triggers.list().find((item) => item.id === id);
       const removed = triggers.remove(id);
       if (removed && spec !== undefined) {
-        const executorSession = runOrThrow(spec.executorSessionId);
+        const executorSession = executorSessionOrThrow(spec.executorSessionId);
         await saveTriggers(executorSession);
         await auditExecutorSession(executorSession.id, { type: 'trigger.removed', triggerId: id });
       }
@@ -2237,7 +2237,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async setKillSwitch(executorSessionId, latched) {
-      const executorSession = runOrThrow(executorSessionId);
+      const executorSession = executorSessionOrThrow(executorSessionId);
       if (latched) killSwitches.add(executorSession.id);
       else killSwitches.delete(executorSession.id);
       const next = { ...executorSession, killSwitch: latched };
@@ -2365,12 +2365,12 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
        */
       const protectiveOrders: ProtectiveOrder[] = [];
       const approvalEntries: StoredApproval[] = [];
-      const runDirs: { dir: string; strategySlug: string; executorSessionSlug: string }[] = [];
+      const executorSessionDirs: { dir: string; strategySlug: string; executorSessionSlug: string }[] = [];
       for (const strategySlug of await listDirsOrEmpty(store, 'strategies')) {
-        const runSlugs = await listDirsOrEmpty(store, `strategies/${strategySlug}/sessions`);
-        for (const executorSessionSlug of runSlugs) runDirs.push({ dir: runDirOf(strategySlug, executorSessionSlug), strategySlug, executorSessionSlug });
+        const executorSessionSlugs = await listDirsOrEmpty(store, `strategies/${strategySlug}/sessions`);
+        for (const executorSessionSlug of executorSessionSlugs) executorSessionDirs.push({ dir: sessionDirOf(strategySlug, executorSessionSlug), strategySlug, executorSessionSlug });
       }
-      for (const entry of runDirs) {
+      for (const entry of executorSessionDirs) {
         const dir = entry.dir;
         let text: string;
         try {
@@ -2517,7 +2517,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async addProtectiveOrder(input) {
-      const executorSession = runOrThrow(input.executorSessionId);
+      const executorSession = executorSessionOrThrow(input.executorSessionId);
       if (executorSession.status !== 'running') throw new Error('protective-session-not-running');
       const accountId = accountIdOf(executorSession);
       if (accountId === undefined) throw new Error('protective-backtest');
@@ -2656,7 +2656,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async openOrders(executorSessionId) {
-      const executorSession = runOrThrow(executorSessionId);
+      const executorSession = executorSessionOrThrow(executorSessionId);
       const accountId = accountIdOf(executorSession);
       const local: OpenOrderView[] = [];
       for (const record of (await orderStateOf(executorSession)).values()) {
@@ -2718,7 +2718,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async syncOrder(executorSessionId, clientOrderId) {
-      const executorSession = runOrThrow(executorSessionId);
+      const executorSession = executorSessionOrThrow(executorSessionId);
       const record = (await orderStateOf(executorSession)).get(clientOrderId);
       if (record === undefined) throw new Error('order-not-found');
       if (!isOrderOpen(record)) return viewOfRecord(record);
@@ -2726,7 +2726,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async syncExecutorSession(executorSessionId) {
-      const executorSession = runOrThrow(executorSessionId);
+      const executorSession = executorSessionOrThrow(executorSessionId);
       const failures: Array<{ clientOrderId: string; message: string }> = [];
       let synced = 0;
       for (const record of (await orderStateOf(executorSession)).values()) {
@@ -2761,7 +2761,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async cancelOrder(executorSessionId, clientOrderId) {
-      const executorSession = runOrThrow(executorSessionId);
+      const executorSession = executorSessionOrThrow(executorSessionId);
       const accountId = accountIdOf(executorSession);
       if (accountId === undefined) return false;
       const snapshot = await accounts.read();
@@ -2778,7 +2778,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
     async reconcileExecutorSession(executorSessionId) {
-      const executorSession = runOrThrow(executorSessionId);
+      const executorSession = executorSessionOrThrow(executorSessionId);
       const accountId = accountIdOf(executorSession);
       if (accountId === undefined) return { ok: true };
       const snapshot = await accounts.read();
@@ -2942,8 +2942,8 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     },
 
 
-    async runEquity(executorSessionId, options = {}) {
-      const executorSession = runOrThrow(executorSessionId);
+    async executorSessionEquity(executorSessionId, options = {}) {
+      const executorSession = executorSessionOrThrow(executorSessionId);
       // 回测没有账户,也没有「账户市值」这回事;空序列比拿模拟账本冒充账户更诚实。
       if (executorSession.execution.kind === 'backtest') return { executorSessionId, points: [], hasMore: false };
       const accountId = accountIdOf(executorSession);
@@ -3061,7 +3061,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       }
       const startAt = executorSession.startedAt ?? executorSession.createdAt;
       if (points.length === 0 || points[0]!.at > startAt) {
-        const startingEquity = await recordedStartingEquity(executorSession) ?? await runStartingEquity(executorSession, account);
+        const startingEquity = await recordedStartingEquity(executorSession) ?? await executorSessionStartingEquity(executorSession, account);
         points.unshift({ at: startAt, equity: startingEquity, cash: startingEquity, positionsValue: 0 });
       }
       /*

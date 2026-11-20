@@ -29,7 +29,7 @@ function strategyAt(index: number, executorSessions: ExecutorSession[] = []): St
 }
 
 /** 造第 index 条 Executor Session。 */
-function runAt(index: number): ExecutorSession {
+function sessionAt(index: number): ExecutorSession {
   return { ...executorSession, id: `r${index}`, slug: `r${index}`, name: `Executor Session ${index}` };
 }
 
@@ -74,12 +74,12 @@ describe('TradingHeader', () => {
     expect(segment.getAttribute('aria-haspopup')).toBe('menu');
     detail.unmount();
 
-    const runView = mount(<TradingHeader t={t} view={{ kind: 'session', strategyId: 'main', executorSessionId: 'r1' }} strategies={[strategy]} strategy={strategy} executorSession={executorSession} onNavigate={vi.fn()} onAction={vi.fn()} />);
+    const sessionView = mount(<TradingHeader t={t} view={{ kind: 'session', strategyId: 'main', executorSessionId: 'r1' }} strategies={[strategy]} strategy={strategy} executorSession={executorSession} onNavigate={vi.fn()} onAction={vi.fn()} />);
     // 两级都在时,当前粒是最后那粒 Executor Session,策略粒不再标当前。
-    expect(runView.query('[data-testid="trading-strategy-segment"]')?.getAttribute('aria-current')).toBeNull();
-    expect(runView.query('[data-testid="trading-session-segment"]')?.getAttribute('aria-current')).toBe('page');
-    expect(runView.query('[data-testid="trading-session-segment"]')?.getAttribute('aria-haspopup')).toBe('menu');
-    runView.unmount();
+    expect(sessionView.query('[data-testid="trading-strategy-segment"]')?.getAttribute('aria-current')).toBeNull();
+    expect(sessionView.query('[data-testid="trading-session-segment"]')?.getAttribute('aria-current')).toBe('page');
+    expect(sessionView.query('[data-testid="trading-session-segment"]')?.getAttribute('aria-haspopup')).toBe('menu');
+    sessionView.unmount();
   });
 
   test('menus portal out of the breadcrumb and keep the overflow-safe list class', async () => {
@@ -145,7 +145,7 @@ describe('TradingHeader', () => {
   });
 
   test('more than 20 executorSessions get the same search and match by slug or status text', async () => {
-    const executorSessions = Array.from({ length: 21 }, (_, index) => runAt(index));
+    const executorSessions = Array.from({ length: 21 }, (_, index) => sessionAt(index));
     const owner = strategyAt(0, executorSessions);
     const onNavigate = vi.fn();
     const view = mount(<TradingHeader t={t} view={{ kind: 'session', strategyId: 's0', executorSessionId: 'r0' }} strategies={[owner]} strategy={owner} executorSession={executorSessions[0]} onNavigate={onNavigate} onAction={vi.fn()} />);

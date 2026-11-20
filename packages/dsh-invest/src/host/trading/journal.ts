@@ -106,9 +106,9 @@ export function createExecutorSessionJournal(options: ExecutorSessionJournalOpti
   });
 
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
-    const executorSession = queue.then(task);
-    queue = executorSession.then(() => undefined, () => undefined);
-    return executorSession;
+    const next = queue.then(task);
+    queue = next.then(() => undefined, () => undefined);
+    return next;
   };
 
   const pathOf = (kind: JournalKind): string => `${base}/${kind}.jsonl`;

@@ -125,7 +125,7 @@ describe('StrategyDetail / Runs 表', () => {
     expect(cell('accounts')).toBe('Paper');
     expect(cell('risk')).toBe('trading.risk.fullAccess');
     expect(cell('type')).toBe('trading.mode.paper');
-    expect(cell('session')).toBe('trading.session.attached');
+    expect(cell('session')).toBe('trading.agent.attached');
     view.unmount();
   });
 

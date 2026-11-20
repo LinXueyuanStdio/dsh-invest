@@ -751,6 +751,16 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       modes: [...executor.modes],
       orderTypes: [...(executor.orderTypes ?? ['limit'])],
       ...(executor.market === undefined ? {} : { market: executor.market }),
+      ...(executor.venue === undefined ? {} : { venue: executor.venue }),
+      ...(executor.marketType === undefined ? {} : { marketType: executor.marketType }),
+      ...(executor.timeframe === undefined ? {} : { timeframe: executor.timeframe }),
+      ...(executor.settleCurrency === undefined ? {} : { settleCurrency: executor.settleCurrency }),
+      ...(executor.accountKind === undefined ? {} : { accountKind: executor.accountKind }),
+      ...(executor.supportsLeverage === undefined ? {} : { supportsLeverage: executor.supportsLeverage }),
+      ...(executor.maxLeverage === undefined ? {} : { maxLeverage: executor.maxLeverage }),
+      ...(executor.supportsShort === undefined ? {} : { supportsShort: executor.supportsShort }),
+      ...(executor.fees === undefined ? {} : { fees: executor.fees }),
+      ...(executor.lotSize === undefined ? {} : { lotSize: executor.lotSize }),
       ...(executor.credentialFields === undefined ? {} : { credentialFields: executor.credentialFields }),
     })),
   });
@@ -1034,10 +1044,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   add({
     name: 'session.summaries', side: 'host', title: '一次读多个 Executor Session 的指标', idempotency: 'pure',
     args: {
-      type: 'object', required: ['runIds'],
-      properties: { runIds: { type: 'array', minItems: 1, maxItems: 200, items: { type: 'string' } } },
+      type: 'object', required: ['executorSessionIds'],
+      properties: { executorSessionIds: { type: 'array', minItems: 1, maxItems: 200, items: { type: 'string' } } },
     },
-    run: async (args, context) => (await runtime(context)).summarizeExecutorSessions((args as { runIds: string[] }).runIds),
+    run: async (args, context) => (await runtime(context)).summarizeExecutorSessions((args as { executorSessionIds: string[] }).executorSessionIds),
   });
   add({
     name: 'session.unknown.resolve', side: 'host', title: '把一张状态未知的单标记为未成交', idempotency: 'mutable', class: 'display',
