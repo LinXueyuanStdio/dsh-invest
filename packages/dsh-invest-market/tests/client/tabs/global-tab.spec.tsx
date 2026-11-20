@@ -1,5 +1,5 @@
 /**
- * 全球分类页：三区域指数 + 要闻/快讯。
+ * 全球分类页：三区域九格指数 + 股指期货 + 要闻/快讯。
  *
  * @module dsh-invest-market/tests/client/tabs/global-tab
  */
@@ -24,20 +24,50 @@ afterEach(() => {
   cache = undefined;
 });
 
-/** 七个资产全有报价的一帧（时间戳用「当地今天」避免误标休市）。 */
-function globalFrame(options: { readonly sseTime?: string } = {}): Record<string, unknown> {
-  const today = new Date();
-  const stamp = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')} 10:00:00`;
+/** 九格指数的一帧。 */
+function worldFrame(): Record<string, unknown> {
+  const quotes = [
+    ['hsi', 22410.8, 22841.6, -430.8, -1.89],
+    ['hscei', 7554.37, 7690.34, -135.97, -1.77],
+    ['nikkei', 56436.65, 59443.2, -3006.55, -5.06],
+    ['ftse', 9284.83, 9213.98, 70.85, 0.77],
+    ['dax', 24839.06, 25463.81, -624.75, -2.45],
+    ['cac', 7955.54, 8080.74, -125.2, -1.55],
+    ['dji', 48751.41, 49097.06, -345.65, -0.7],
+    ['nasdaq', 23035.49, 23879.2, -843.71, -3.53],
+    ['sp500', 7020.54, 7175.83, -155.29, -2.16],
+  ] as const;
   return {
-    quotes: [
-      { id: 'sse', price: 3534.83, previousClose: 3578, open: 3570, high: 3580, low: 3520, change: -43, changePct: -1.2, marketTime: options.sseTime ?? stamp },
-      { id: 'hangSeng', price: 22372, previousClose: 22800, open: null, high: null, low: null, change: -428, changePct: -1.88, marketTime: stamp },
-      { id: 'nasdaq', price: 22484, previousClose: 22385, open: null, high: null, low: null, change: 99, changePct: 0.44, marketTime: stamp },
-      { id: 'kospi', price: 4869.96, previousClose: 5137, open: null, high: null, low: null, change: -267, changePct: -5.21, marketTime: stamp },
-      { id: 'nikkei', price: 56436.65, previousClose: 59443, open: null, high: null, low: null, change: -3007, changePct: -5.06, marketTime: stamp },
-      { id: 'brent', price: 92.51, previousClose: 92, open: null, high: null, low: null, change: 0.5, changePct: 0.55, marketTime: stamp },
-      { id: 'newYorkGold', price: 3549, previousClose: 3677, open: null, high: null, low: null, change: -128, changePct: -3.48, marketTime: stamp },
-    ],
+    quotes: quotes.map(([id, price, previousClose, change, changePct]) => ({
+      id, price, previousClose, open: null, high: null, low: null, change, changePct,
+    })),
+    unavailable: [],
+  };
+}
+
+/** 股指期货的一帧。 */
+function futuresFrame(): Record<string, unknown> {
+  const ids: Array<[string, number, number]> = [
+    ['a50', 12551.78, 12623],
+    ['hsiF', 22202.4, 22411],
+    ['ym', 48756.69, 49180],
+    ['nkF', 55170.2, 56555],
+    ['if', 3869, 3915.8],
+    ['ic', 5902, 6181],
+    ['ih', 2721.6, 2724.8],
+    ['im', 5545.6, 5877],
+  ];
+  return {
+    quotes: ids.map(([id, price, previousClose]) => ({
+      id,
+      price,
+      previousClose,
+      open: null,
+      high: null,
+      low: null,
+      change: Number((price - previousClose).toFixed(2)),
+      changePct: Number((((price - previousClose) / previousClose) * 100).toFixed(2)),
+    })),
     unavailable: [],
   };
 }
@@ -69,19 +99,18 @@ function mountGlobal(options: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
   readonly onRestartGuide?: () => void;
   readonly onDataTime?: (asOf: number | undefined) => void;
-  readonly nonce?: number;
-  readonly now?: () => number;
 } = {}): Mounted {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const props: MarketTabProps = {
     data: options.data ?? framesData({
-      'sina:global': globalFrame(),
+      'sina:world-indices': worldFrame(),
+      'sina:futures': futuresFrame(),
       'eastmoney:headlines': newsFrame(),
       'eastmoney:flash': newsFrame(),
     }).api,
     localeSource: createLocaleSource(),
     cache,
-    nonce: options.nonce ?? 0,
+    nonce: 0,
     active: true,
     activeId: 'global',
     categories: CATEGORIES,
@@ -89,57 +118,52 @@ function mountGlobal(options: {
     ...(options.onOpenInstrument === undefined ? {} : { onOpenInstrument: options.onOpenInstrument }),
     ...(options.onRestartGuide === undefined ? {} : { onRestartGuide: options.onRestartGuide }),
     ...(options.onDataTime === undefined ? {} : { onDataTime: options.onDataTime }),
-    ...(options.now === undefined ? {} : { now: options.now }),
   };
   return mount(createElement(GlobalTab, props));
 }
 
 describe('GlobalTab', () => {
-  it('三个区域按亚太/欧非中东/美洲分组，七个资产各自落位', async () => {
+  it('三个区域各三格：亚太 / 欧非中东 / 美洲', async () => {
     mounted = mountGlobal();
     await flush();
-    const regions = mounted.queryAll('.dsh-invest-market-global-region');
-    expect(regions.map((one) => one.getAttribute('data-region'))).toEqual([
+    const indices = mounted.query('section[data-section="global-indices"]');
+    const regions = indices?.querySelectorAll('.dsh-invest-market-quote-region') ?? [];
+    expect([...regions].map((one) => one.getAttribute('data-group'))).toEqual([
       'asiaPacific', 'europe', 'americas',
     ]);
-    expect(regions[0]?.querySelectorAll('.dsh-invest-market-global-item')).toHaveLength(4);
-    expect(regions[1]?.querySelectorAll('.dsh-invest-market-global-item')).toHaveLength(1);
-    expect(regions[2]?.querySelectorAll('.dsh-invest-market-global-item')).toHaveLength(2);
+    for (const region of regions) {
+      expect(region.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(3);
+    }
     expect(mounted.text()).toContain('Asia-Pacific');
-    expect(mounted.text()).toContain('3,534.83');
-    expect(mounted.text()).toContain('-1.20%');
+    expect(mounted.text()).toContain('22,410.80');
+    expect(mounted.text()).toContain('FTSE 100');
+    expect(mounted.text()).toContain('S&P 500');
   });
 
-  it('报价不是当地今天时标休市，不是把昨天的价冒充刚取到的', async () => {
-    mounted = mountGlobal({
-      data: framesData({
-        'sina:global': globalFrame({ sseTime: '2020-01-02 10:00:00' }),
-        'eastmoney:headlines': newsFrame(),
-        'eastmoney:flash': newsFrame(),
-      }).api,
-      // 固定「现在」，让判断可重复。
-      now: () => Date.parse('2026-11-20T12:00:00+08:00'),
-    });
+  it('股指期货一段八格（国内四个 + 外盘四个）', async () => {
+    mounted = mountGlobal();
     await flush();
-    const cell = mounted.query('[data-global-id="sse"]');
-    expect(cell?.textContent).toContain('Closed');
+    const section = mounted.query('section[data-section="index-futures"]');
+    expect(section?.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(8);
+    expect(section?.textContent).toContain('FTSE A50 futures');
+    expect(section?.textContent).toContain('CSI 300 futures');
   });
 
-  it('点资产打开详情：上证走指数，其余走 quote-only', async () => {
+  it('点指数打开 quote-only 详情，标的 id 带 dataset 前缀', async () => {
     const open = vi.fn();
     mounted = mountGlobal({ onOpenInstrument: open });
     await flush();
-    const cells = mounted.queryAll('.dsh-invest-market-global-item.is-clickable') as HTMLElement[];
-    expect(cells).toHaveLength(7);
-    await flush(() => { cells[0]?.click(); });
+    const hsi = mounted.query('[data-quote-id="hsi"]') as HTMLElement;
+    await flush(() => { hsi.click(); });
     expect(open).toHaveBeenLastCalledWith(expect.objectContaining({
-      instrumentId: 'eastmoney.index:000001',
-      template: 'index',
-      price: 3534.83,
+      instrumentId: 'sina:world-indices:hsi',
+      template: 'market:quote',
+      name: 'Hang Seng',
     }));
-    await flush(() => { mounted?.query('[data-global-id="nasdaq"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const futures = mounted.query('[data-quote-id="if"]') as HTMLElement;
+    await flush(() => { futures.click(); });
     expect(open).toHaveBeenLastCalledWith(expect.objectContaining({
-      instrumentId: 'sina-global:nasdaq',
+      instrumentId: 'sina:futures:if',
       template: 'market:quote',
     }));
   });
@@ -149,13 +173,25 @@ describe('GlobalTab', () => {
     await flush();
     const cards = mounted.queryAll('.dsh-invest-market-news-card');
     expect(cards.map((one) => one.getAttribute('data-module'))).toEqual(['headlines', 'flash']);
-    const headlines = cards[0];
-    expect(headlines?.textContent).toContain('摘要一');
-    expect(headlines?.textContent).not.toContain('第二条摘要');
+    expect(cards[0]?.textContent).toContain('摘要一');
+    expect(cards[0]?.textContent).not.toContain('第二条摘要');
     expect(cards[1]?.textContent).toContain('日韩股市收跌');
   });
 
-  it('三条都空时给可重试的整页空卡，不是空白', async () => {
+  it('一条 dataset 缺失只坏一个分区，资讯照常', async () => {
+    mounted = mountGlobal({
+      data: framesData({
+        'eastmoney:headlines': newsFrame(),
+        'eastmoney:flash': newsFrame(),
+      }).api,
+    });
+    await flush();
+    const worldSection = mounted.query('section[data-section="global-indices"]');
+    expect(worldSection?.textContent).toContain('No data');
+    expect(mounted.queryAll('.dsh-invest-market-news-card')[0]?.textContent).toContain('日韩股市收跌');
+  });
+
+  it('全空时给可重试的整页空卡', async () => {
     const onRestartGuide = vi.fn();
     mounted = mountGlobal({ data: framesData({}).api, onRestartGuide });
     await flush();
@@ -164,20 +200,6 @@ describe('GlobalTab', () => {
     const action = card?.querySelector('button') as HTMLElement | null;
     await flush(() => { action?.click(); });
     expect(onRestartGuide).toHaveBeenCalledTimes(1);
-  });
-
-  it('one dataset 失败只坏一个分区，其余照常', async () => {
-    mounted = mountGlobal({
-      data: framesData({
-        'eastmoney:headlines': newsFrame(),
-        'eastmoney:flash': newsFrame(),
-      }).api,
-    });
-    await flush();
-    // sina:global 缺帧 → 空态（不是错误）；资讯两张卡有内容。
-    const globalSection = mounted.query('section[data-section="global-indices"]');
-    expect(globalSection?.textContent).toContain('No data');
-    expect(mounted.queryAll('.dsh-invest-market-news-card')[0]?.textContent).toContain('日韩股市收跌');
   });
 
   it('把本页最新一帧的时间报给壳', async () => {

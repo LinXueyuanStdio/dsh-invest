@@ -68,20 +68,26 @@ describe('market:etf-holdings', () => {
       params: { venue: 'eastmoney.sh.etf', ticker: '510050' },
     });
     expect(mounted.text()).toContain('9.12%');
+    expect(mounted.query('.dsh-invest-market-constituent-column-price')).not.toBeNull();
     await flush(() => {
       (mounted!.query('[data-testid="market-constituent"]') as HTMLElement | null)?.click();
     });
     expect(open).toHaveBeenCalledWith('tencent:sh600519');
   });
 
-  it('FMP ETF 用 ticker 参数，且不点美股行', async () => {
+  it('FMP ETF 用 ticker 参数，点美股行走 FMP 详情', async () => {
     const fake = fakeData({ ticker: 'SPY', rows: [{ code: 'AAPL', name: 'Apple', weightPercent: 7.1 }] });
-    mounted = mount(tab(fake.api, 'fmp:SPY'));
+    const open = vi.fn();
+    mounted = mount(tab(fake.api, 'fmp:SPY', open));
     await settle();
     expect(fake.calls[0]).toMatchObject({ id: 'fmp:etf-holdings', params: { ticker: 'SPY' } });
     expect(mounted.text()).toContain('Apple');
     expect(mounted.text()).toContain('7.10%');
-    expect(mounted.query('[data-testid="market-constituent"]')).toBeNull();
+    expect(mounted.query('.dsh-invest-market-constituent-column-price')).toBeNull();
+    await flush(() => {
+      (mounted!.query('[data-testid="market-constituent"]') as HTMLElement | null)?.click();
+    });
+    expect(open).toHaveBeenCalledWith('fmp:AAPL');
   });
 
   it('空持仓显示空态', async () => {

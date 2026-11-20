@@ -236,7 +236,13 @@ export function apply(ctx: ClientCtx): void {
       try {
         detailDisposers.push(registerDetailTabs(
           detail,
-          { data: invest.data, cache: defaultDatasetCache, localeSource },
+          {
+            data: invest.data,
+            cache: defaultDatasetCache,
+            localeSource,
+            // 详情 tab 里点成分股/持仓：压进同一页面栈，返回回到指数/ETF 页。
+            openInstrument: (target) => { openInstrument(target); },
+          },
           { warn: (message) => log.warn?.(message) },
         ));
         if (typeof detail.slots.registerTabFilter === 'function') {

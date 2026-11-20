@@ -14,11 +14,31 @@ import type { DatasetCache } from '../dataset-cache.ts';
 import type { LocaleSource } from '../i18n.ts';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 
+/**
+ * 从详情 tab 打开另一只标的所需的字段。
+ *
+ * 刻意不 import 本包的 `OpenInstrumentTarget`：那个类型是行情页卡片的入口参数，
+ * 含报价 hint；详情 tab 手里没有报价，只有身份。结构相同，但少几个字段。
+ */
+export interface DetailOpenTarget {
+  readonly instrumentId: string;
+  readonly name?: string;
+  readonly template?: string;
+  readonly assetClass?: string;
+}
+
 /** tab 渲染拿到的依赖。 */
 export interface DetailTabDeps {
   readonly data: InvestDataApi;
   readonly cache: DatasetCache;
   readonly localeSource: LocaleSource;
+  /**
+   * 把标的压进页面栈（整页详情里才有）。
+   *
+   * 不给时 tab 退回 `ctx.openSymbol` —— 那是**原地换 target**，浮层/dock 里
+   * 没有栈可压，这是唯一正确的降级。
+   */
+  readonly openInstrument?: (target: DetailOpenTarget) => void;
 }
 
 /** 一条 tab 注册。 */

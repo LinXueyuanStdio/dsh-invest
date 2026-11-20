@@ -16,11 +16,16 @@ test.describe('US-17 行情页的分类版式', () => {
     const tabs = panel.getByRole('tab');
     await expect(tabs).toHaveCount(10, { timeout: 20_000 });
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
-    // 默认是「全球」页：三个区域 + 至少一条真实报价。
-    const regions = panel.locator('.dsh-invest-market-global-region');
+    // 默认是「全球」页：九格指数（三个区域）+ 八格股指期货 + 资讯。
+    const indices = panel.locator('section[data-section="global-indices"]');
+    const regions = indices.locator('.dsh-invest-market-quote-region');
     await expect(regions).toHaveCount(3, { timeout: 20_000 });
     await expect(regions.nth(0)).toContainText(/亚太市场|Asia-Pacific/);
-    await expect(panel.locator('.dsh-invest-market-global-price').first()).toContainText(/\d/, { timeout: 90_000 });
+    await expect(indices.locator('.dsh-invest-market-quote-item')).toHaveCount(9, { timeout: 20_000 });
+    await expect(indices.locator('.dsh-invest-market-quote-price').first()).toContainText(/\d/, { timeout: 90_000 });
+    const futures = panel.locator('section[data-section="index-futures"]');
+    await expect(futures.locator('.dsh-invest-market-quote-item')).toHaveCount(8, { timeout: 20_000 });
+    await expect(futures).toContainText(/股指期货|Index futures/);
     // 已挂载的页都离开 loading（数据 / 空 / 可重试失败之一）；不允许永恒转圈。
     await expect(panel.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
     await expect(panel).toHaveAttribute('data-scrolled', 'false');
@@ -263,8 +268,8 @@ test.describe('US-17d 深色与窄栏', () => {
     test.setTimeout(180_000);
     await page.emulateMedia({ colorScheme: 'dark' });
     const panel = await openMarket(page);
-    await expect(panel.locator('.dsh-invest-market-global-region')).toHaveCount(3, { timeout: 20_000 });
-    await expect(panel.locator('.dsh-invest-market-global-price').first()).toContainText(/\d/, { timeout: 90_000 });
+    await expect(panel.locator('section[data-section="global-indices"] .dsh-invest-market-quote-region')).toHaveCount(3, { timeout: 20_000 });
+    await expect(panel.locator('section[data-section="global-indices"] .dsh-invest-market-quote-price').first()).toContainText(/\d/, { timeout: 90_000 });
     await expect(panel.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
     await page.screenshot({ path: testInfo.outputPath('market-dark-global.png'), fullPage: true });
 

@@ -63,6 +63,7 @@ export const US_QUOTE_CONFIG: QuotePageConfig = {
 export const FUTURES_QUOTE_CONFIG: QuotePageConfig = {
   datasetId: 'sina:futures',
   groups: [
+    { id: 'index', titleKey: 'quotes.group.indexFutures', ids: ['a50', 'hsiF', 'ym', 'nkF', 'if', 'ic', 'ih', 'im'] },
     { id: 'domestic', titleKey: 'quotes.group.futuresDomestic', ids: ['au', 'ag', 'cu', 'rb', 'i', 'sc', 'ru', 'm'] },
     { id: 'overseas', titleKey: 'quotes.group.futuresOverseas', ids: ['gc', 'si', 'cl', 'oil'] },
   ],

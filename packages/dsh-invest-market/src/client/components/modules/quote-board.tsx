@@ -19,7 +19,8 @@ import { EmptyState, listOf } from './shared.tsx';
 /** 一组资产与它的标题。 */
 export interface QuoteBoardGroup {
   readonly id: string;
-  readonly titleKey: DictKey;
+  /** 组标题；单组且外层 Section 已经有标题时省略，避免同一行字出现两次。 */
+  readonly titleKey?: DictKey;
   readonly ids: readonly string[];
 }
 
@@ -54,12 +55,13 @@ function QuoteCell(props: {
     </>
   );
   if (onOpen === undefined) {
-    return <div className="dsh-invest-market-quote-item">{content}</div>;
+    return <div className="dsh-invest-market-quote-item" data-quote-id={id}>{content}</div>;
   }
   return (
     <button
       type="button"
       className="dsh-invest-market-quote-item is-clickable"
+      data-quote-id={id}
       aria-label={props.openLabel}
       onClick={onOpen}
       onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
@@ -89,7 +91,9 @@ export function QuoteBoard(props: {
     <div className="dsh-invest-market-quote-board">
       {groups.map((group) => (
         <section key={group.id} className="dsh-invest-market-quote-region" data-group={group.id}>
-          <h4 className="dsh-invest-market-quote-region-title">{t(group.titleKey)}</h4>
+          {group.titleKey === undefined ? null : (
+            <h4 className="dsh-invest-market-quote-region-title">{t(group.titleKey)}</h4>
+          )}
           <div className="dsh-invest-market-quote-grid">
             {group.ids.map((id) => {
               const quote = byId.get(id);

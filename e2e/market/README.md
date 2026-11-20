@@ -2,12 +2,12 @@
 
 | 故事 | 用户轨迹 | 关键断言 | 截图 |
 |---|---|---|---|
-| US-17 | 打开投资 tab → 点导航「行情」 | 十个分类 tab、默认「全球」；三个区域指数与至少一条真实报价；已挂载页都离开 loading；`data-scrolled=false` | `market-global.png`、`market-news.png` |
+| US-17 | 打开投资 tab → 点导航「行情」 | 十个分类 tab、默认「全球」；九格指数（三区域）+ 八格股指期货，至少一条真实报价；已挂载页都离开 loading；`data-scrolled=false` | `market-global.png`、`market-news.png` |
 | US-17（A 股） | 点「A 股」→ 依次点「大盘/板块/个股」 | 三段各有自己的分区：大盘（指数/脉搏/资金）、板块（热点/热门板块）、个股（涨停池/排行）；指数价有数字；三段各截一张 | `market-a-share.png`、`market-capital.png`、`market-sectors.png`、`market-limit-up.png`、`market-movers.png` |
 | US-17（手势） | 在翻页区拖拽 / 触控板横滑 / 键盘 Home | 三种手势都能切 tab；触控板一次手势只翻一页 | — |
 | US-17（粘滞视差） | 520px 矮视口 → A 股「个股」段滚动 | 分类条贴根顶（≤1px）；`data-scrolled=true`；页头 `transform≠none` 且 `opacity<0.2` | `market-scrolled.png` |
 | US-17b | 点港股 / 美股 / 期货 / 黄金 | 每页自己的分组报价板（指数 + 蓝筹 / 科技龙头 / 国内商品 + 外盘 / 现货 + 期货）；至少一格有真实报价；页脚写明覆盖范围 | `market-hk.png`、`market-us.png`、`market-futures.png`、`market-gold.png` |
-| US-17b | 点 ETF / 可转债 / 加密货币 | 三个榜单都有真实行（成交额前 20 / 成交额前 20 / 市值前 12）；页脚点名数据源与刷新节奏 | `market-etf.png`、`market-convertible.png`、`market-crypto.png` |
+| US-17b | 点 ETF / 可转债 / 加密货币 | 每页三张榜（成交额 / 涨幅 / 跌幅、市值 / 24h 涨跌）都有真实行；页脚点名数据源与刷新节奏 | `market-etf.png`、`market-convertible.png`、`market-crypto.png` |
 | US-17b | 点「全部分类」 | 九行索引、完整 / 部分两档覆盖度徽标；点一行切过去 | `market-all.png` |
 | US-17c | A 股点指数卡 → 详情 → 返回 | 详情是面板内整页（无窗口级 overlay）；返回仍停在 A 股 | `market-index-detail.png` |
 | US-17c | 整页刷新后再开 A 股 | 第一帧先画缓存（无骨架），指数价立刻有数字 | `market-reload.png` |

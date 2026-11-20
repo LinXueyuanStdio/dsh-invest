@@ -2,9 +2,10 @@
 
 把**行情页**挂进核心 `dsh-invest` 的导航组（一级页面）：页头 + 粘滞分类条 + 十个分类
 页（全球 / A 股 / 港股 / 美股 / 加密货币 / ETF / 期货 / 黄金 / 可转债 / 全部分类），
-左右滑动或点分类切换。全球页是分区域的指数板与财经资讯；A 股页内分「大盘 / 板块 /
-个股」三段（指数含分时、脉搏、资金、涨停、排行、热点）；港股/美股/期货/黄金是分组
-报价板；ETF/可转债/加密货币是按成交额或市值的榜单。十个分类都有真实数据源。
+左右滑动或点分类切换。全球页是九格指数（亚太 / 欧非中东 / 美洲）、八格股指期货与
+财经资讯；A 股页内分「大盘 / 板块 / 个股」三段（指数含分时、脉搏、资金、涨停、排行、
+热点）；港股/美股/期货/黄金是分组报价板；ETF/可转债/加密货币各画三张榜单（成交额或
+市值 + 涨跌）。十个分类都有真实数据源。
 
 装上它，投资 tab 的导航组里多一项「行情」；卸掉它，这一项消失，其它页面不受影响。
 
@@ -26,7 +27,8 @@
 
 | 分区 | dataset | provider |
 |---|---|---|
-| 全球市场（7 个资产） | `sina:global` | `dsh-invest-provider-sina` |
+| 全球指数（九格） | `sina:world-indices` | `dsh-invest-provider-sina` |
+| 股指期货（八格） | `sina:futures` | `dsh-invest-provider-sina` |
 | A 股指数（4 个）与交易状态 | `tencent:index-quotes` | `dsh-invest-provider-tencent-finance` |
 | 涨跌家数 | `eastmoney:breadth` | `dsh-invest-provider-eastmoney` |
 | 两市成交额 | `tencent:turnover` | `dsh-invest-provider-tencent-finance` |
@@ -36,11 +38,11 @@
 | 主力资金 / 涨停池 | `eastmoney:capital-flow` / `limit-up` | `dsh-invest-provider-eastmoney` |
 | 港股（三指数 + 7 蓝筹） | `sina:hk` | `dsh-invest-provider-sina` |
 | 美股（三指数 + 7 龙头） | `sina:us` | `dsh-invest-provider-sina` |
-| 期货（国内商品主连 + 外盘） | `sina:futures` | `dsh-invest-provider-sina` |
+| 期货（股指 + 国内商品主连 + 外盘） | `sina:futures` | `dsh-invest-provider-sina` |
 | 黄金（伦敦/纽约/上海金银） | `sina:metals` | `dsh-invest-provider-sina` |
-| 可转债（成交额前 20） | `sina:convertibles` | `dsh-invest-provider-sina` |
+| 可转债（成交额 / 涨幅 / 跌幅） | `sina:convertibles` | `dsh-invest-provider-sina` |
 | 场内 ETF（成交额前 20） | `eastmoney:etf-quotes` | `dsh-invest-provider-eastmoney` |
-| 加密货币（市值前 12） | `coingecko:top-coins` | `dsh-invest-provider-coingecko` |
+| 加密货币（市值 / 24h 涨跌） | `coingecko:top-coins` | `dsh-invest-provider-coingecko` |
 | 要闻 / 快讯 | `eastmoney:headlines` / `flash` | `dsh-invest-provider-eastmoney` |
 | 指数成分股（详情页 tab） | `eastmoney:index-constituents` | `dsh-invest-provider-eastmoney` |
 
@@ -132,7 +134,12 @@
 
 - **指数卡** → `template: 'index'`，带名称与报价 hint；「成分股」tab 由本插件经
   `ctx.invest.instrumentDetail.slots` 挂进去，数据是 `eastmoney:index-constituents`
-  的 dataset 推送；点一行会在同一个详情实例里切到那只股票。
+  的 dataset 推送。名单是自选列表同款的两行版式（名称 + 代码·市场、权重条、
+  30 行以上带搜索、滚动加载）；当前可见块再叠 `tencent:quotes` 的现价/涨跌幅
+  （一块一次请求、5s 轮询；需要 `dsh-invest-provider-tencent-finance`，缺席时价格列只有 `—`）。点一行**压进页面栈**，返回回到指数页；浮层里没有
+  栈可压，退回原地换标的。
+- **ETF 持仓** → A 股持仓用 `tencent:` 打开并叠同一份可见块行情，美股持仓用
+  `fmp:` 打开（FMP 暂无批量报价，只画权重）；与成分股共用同一份名单。
 - **个股榜的行** → `template: 'stock'`，`tencent:<ticker>`。
 - **板块热点** → `template: 'market:board'`（K 线 + 成员），`eastmoney.board:<BKxxxx>`。
 - **全球资产** → 指数走 `template: 'index'`；其余走 `template: 'market:quote'`

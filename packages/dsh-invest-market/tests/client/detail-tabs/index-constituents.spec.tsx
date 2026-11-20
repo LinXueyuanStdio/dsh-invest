@@ -1,5 +1,5 @@
 /**
- * 成分股 tab：多来源回退、权重、板块、分页、点行切标的。
+ * 成分股 tab：多来源回退、权重、板块、滚动加载、点行切标的。
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -44,9 +44,13 @@ type Behavior = { kind: 'ready'; data: unknown } | { kind: 'empty' } | { kind: '
 
 function fakeData(behaviors: Record<string, Behavior>) {
   const calls = new Map<string, number>();
+  const params = new Map<string, unknown[]>();
   const api = {
-    subscribe(id: string, _params: unknown, onData: (frame: unknown) => void, onError?: (error: unknown) => void, onStatus?: (status: string) => void) {
+    subscribe(id: string, nextParams: unknown, onData: (frame: unknown) => void, onError?: (error: unknown) => void, onStatus?: (status: string) => void) {
       calls.set(id, (calls.get(id) ?? 0) + 1);
+      const seen = params.get(id) ?? [];
+      seen.push(nextParams);
+      params.set(id, seen);
       onStatus?.('live');
       const behavior = behaviors[id] ?? { kind: 'error' };
       if (behavior.kind === 'error') onError?.({ code: 'upstream-error', message: id });
@@ -58,7 +62,11 @@ function fakeData(behaviors: Record<string, Behavior>) {
     peek: () => undefined,
     status: () => 'live',
   } as unknown as InvestDataApi;
-  return { api, calls: (id: string) => calls.get(id) ?? 0 };
+  return {
+    api,
+    calls: (id: string) => calls.get(id) ?? 0,
+    paramsOf: (id: string) => params.get(id) ?? [],
+  };
 }
 
 function context(instrumentId: string) {
@@ -117,7 +125,7 @@ describe('market:constituents', () => {
     expect(fake.calls('eastmoney:index-constituents')).toBe(0);
   });
 
-  it('大名单默认只画 200 行，点“更多”再加', async () => {
+  it('大名单滚动加载：每次多放 100 行，直到全部', async () => {
     const rows = Array.from({ length: 250 }, (_, at) => ({
       code: String(600000 + at), name: `股票${at}`, market: 1,
     }));
@@ -126,11 +134,228 @@ describe('market:constituents', () => {
     });
     mounted = mount(tab(fake.api, 'eastmoney.index:000001'));
     await settle();
+    expect(mounted.queryAll('[data-testid="market-constituent"]')).toHaveLength(100);
+    expect(mounted.query('[data-testid="market-constituent-more"]')).not.toBeNull();
+    expect(mounted.query('.dsh-invest-market-constituent-rank')?.textContent).toBe('1');
+
+    await flush(() => { (mounted!.query('[data-testid="market-constituent-more"]') as HTMLElement).click(); });
     expect(mounted.queryAll('[data-testid="market-constituent"]')).toHaveLength(200);
-    await flush(() => {
-      (mounted!.query('.dsh-invest-market-constituent-more') as HTMLElement | null)?.click();
-    });
+    expect(mounted.queryAll('.dsh-invest-market-constituent-rank').at(-1)?.textContent).toBe('200');
+
+    await flush(() => { (mounted!.query('[data-testid="market-constituent-more"]') as HTMLElement).click(); });
     expect(mounted.queryAll('[data-testid="market-constituent"]')).toHaveLength(250);
+    expect(mounted.queryAll('.dsh-invest-market-constituent-rank').at(-1)?.textContent).toBe('250');
+    expect(mounted.query('[data-testid="market-constituent-more"]')).toBeNull();
+  });
+
+  it('哨兵进入底部预取范围时自动加载下一块', async () => {
+    type ObserverRecord = {
+      callback: IntersectionObserverCallback;
+      disconnect(): void;
+    };
+    const observers: ObserverRecord[] = [];
+    class FakeIntersectionObserver {
+      readonly callback: IntersectionObserverCallback;
+
+      constructor(callback: IntersectionObserverCallback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+
+      observe(): void { /* 测试里手动触发 */ }
+
+      disconnect(): void { /* 无资源 */ }
+
+      unobserve(): void { /* 无资源 */ }
+
+      takeRecords(): IntersectionObserverEntry[] { return []; }
+
+      readonly root = null;
+      readonly rootMargin = '';
+      readonly thresholds = [];
+    }
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    try {
+      const rows = Array.from({ length: 250 }, (_, at) => ({
+        code: String(600000 + at), name: `股票${at}`, market: 1,
+      }));
+      const fake = fakeData({
+        'eastmoney:index-constituents': { kind: 'ready', data: { index: '000001', rows } },
+      });
+      mounted = mount(tab(fake.api, 'eastmoney.index:000001'));
+      await settle();
+      expect(mounted.queryAll('[data-testid="market-constituent"]')).toHaveLength(100);
+      const last = observers.at(-1);
+      expect(last).toBeDefined();
+      await flush(() => {
+        last?.callback([{ isIntersecting: true } as IntersectionObserverEntry], last as unknown as IntersectionObserver);
+      });
+      expect(mounted.queryAll('[data-testid="market-constituent"]')).toHaveLength(200);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('滚动到下一块时，行情订阅只换成可见的这 100 只', async () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    vi.stubGlobal('cancelAnimationFrame', () => { /* 同步回调，无资源 */ });
+    try {
+      const rows = Array.from({ length: 250 }, (_, at) => ({
+        code: String(600000 + at), name: `股票${at}`, market: 1,
+      }));
+      const fake = fakeData({
+        'eastmoney:index-constituents': { kind: 'ready', data: { index: '000001', rows } },
+      });
+      mounted = mount(tab(fake.api, 'eastmoney.index:000001'));
+      await settle();
+      // 先放到第二块，否则 quote window 不会越过第一块。
+      await flush(() => { (mounted!.query('[data-testid="market-constituent-more"]') as HTMLElement).click(); });
+      const list = mounted.query('.dsh-invest-market-constituent-list') as HTMLElement;
+      list.getBoundingClientRect = () => ({ top: -2500 } as DOMRect);
+      await flush(() => { window.dispatchEvent(new Event('scroll')); });
+      expect(fake.paramsOf('tencent:quotes').at(-1)).toEqual({
+        symbols: rows.slice(100, 200).map((row) => `sh${row.code}`).join(','),
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('可见块的报价来自 tencent:quotes；一块只订阅一次', async () => {
+    const fake = fakeData({
+      'eastmoney:index-constituents': { kind: 'ready', data: CSI },
+      'tencent:quotes': {
+        kind: 'ready',
+        data: {
+          quotes: [{
+            symbol: 'sh600519',
+            price: 1500,
+            previousClose: 1490,
+            open: 1495,
+            high: 1510,
+            low: 1488,
+            change: 10,
+            changePct: 0.67,
+            amount: 123456789,
+            marketTime: '2026-11-18 10:00:00',
+          }],
+          unavailable: ['sz000001'],
+        },
+      },
+    });
+    mounted = mount(tab(fake.api, 'eastmoney.index:000300'));
+    await settle();
+    expect(mounted.text()).toContain('1,500.00');
+    expect(mounted.text()).toContain('+0.67%');
+    expect(fake.paramsOf('tencent:quotes')).toEqual([{ symbols: 'sh600519,sz000001' }]);
+    expect(fake.calls('tencent:quotes')).toBe(1);
+  });
+
+  it('北交所成员用 bj 前缀打开，不被推成深市', async () => {
+    const fake = fakeData({
+      'eastmoney:index-constituents': {
+        kind: 'ready',
+        data: {
+          index: '899050',
+          rows: [
+            { code: '832000', name: '北交所样本', exchange: '北京证券交易所' },
+            { code: '430047', name: '北交所样本二' },
+          ],
+        },
+      },
+    });
+    const open = vi.fn();
+    mounted = mount(tab(fake.api, 'eastmoney.index:899050', open));
+    await settle();
+    const rows = mounted.queryAll('[data-testid="market-constituent"]');
+    await flush(() => { (rows[0] as HTMLElement | undefined)?.click(); });
+    await flush(() => { (rows[1] as HTMLElement | undefined)?.click(); });
+    expect(open).toHaveBeenNthCalledWith(1, 'tencent:bj832000');
+    expect(open).toHaveBeenNthCalledWith(2, 'tencent:bj430047');
+    expect(mounted.text()).toContain(DICT_EN['constituents.bj']);
+  });
+
+  it('大名单可按名称/代码过滤；过滤后仍显示原始名次', async () => {
+    const rows = Array.from({ length: 250 }, (_, at) => ({
+      code: String(600000 + at), name: `股票${at}`, market: 1,
+    }));
+    const fake = fakeData({
+      'eastmoney:index-constituents': { kind: 'ready', data: { index: '000001', rows } },
+    });
+    mounted = mount(tab(fake.api, 'eastmoney.index:000001'));
+    await settle();
+    const search = mounted.query('[data-testid="market-constituent-search"]') as HTMLInputElement | null;
+    expect(search).not.toBeNull();
+    await flush(() => { typeInto(search as HTMLInputElement, '股票249'); });
+    expect(mounted.queryAll('[data-testid="market-constituent"]')).toHaveLength(1);
+    expect(mounted.text()).toContain('股票249');
+    expect(mounted.query('.dsh-invest-market-constituent-rank')?.textContent).toBe('250');
+    await flush(() => { typeInto(search as HTMLInputElement, '不存在的代码'); });
+    expect(mounted.queryAll('[data-testid="market-constituent"]')).toHaveLength(0);
+    expect(mounted.text()).toContain(DICT_EN['constituents.noMatch']);
+  });
+
+  it('小名单不画搜索框', async () => {
+    const fake = fakeData({
+      'eastmoney:index-constituents': { kind: 'ready', data: CSI },
+    });
+    mounted = mount(tab(fake.api, 'eastmoney.index:000300'));
+    await settle();
+    expect(mounted.query('[data-testid="market-constituent-search"]')).toBeNull();
+  });
+
+  it('整页详情里点行压进页面栈，而不是原地换 target', async () => {
+    const fake = fakeData({
+      'eastmoney:index-constituents': { kind: 'ready', data: CSI },
+    });
+    const open = vi.fn();
+    const openInstrument = vi.fn();
+    cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
+    mounted = mount(createElement(ConstituentsTab, {
+      ctx: {
+        target: { instrumentId: 'eastmoney.index:000300' },
+        variant: 'page',
+        openSymbol: open,
+      } as unknown as DetailContext,
+      deps: { data: fake.api, cache, localeSource: createLocaleSource(), openInstrument },
+    }));
+    await settle();
+    await flush(() => {
+      (mounted!.query('[data-testid="market-constituent"]') as HTMLElement | null)?.click();
+    });
+    expect(openInstrument).toHaveBeenCalledWith({
+      instrumentId: 'tencent:sh600519',
+      name: '贵州茅台',
+      template: 'stock',
+      assetClass: 'stock',
+    });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('浮层里没有页面栈：退回原地换标的', async () => {
+    const fake = fakeData({
+      'eastmoney:index-constituents': { kind: 'ready', data: CSI },
+    });
+    const open = vi.fn();
+    const openInstrument = vi.fn();
+    cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
+    mounted = mount(createElement(ConstituentsTab, {
+      ctx: {
+        target: { instrumentId: 'eastmoney.index:000300' },
+        variant: 'pane',
+        openSymbol: open,
+      } as unknown as DetailContext,
+      deps: { data: fake.api, cache, localeSource: createLocaleSource(), openInstrument },
+    }));
+    await settle();
+    await flush(() => {
+      (mounted!.query('[data-testid="market-constituent"]') as HTMLElement | null)?.click();
+    });
+    expect(open).toHaveBeenCalledWith('tencent:sh600519');
+    expect(openInstrument).not.toHaveBeenCalled();
   });
 
   it('非指数 target 给出可断言说明', () => {
@@ -138,3 +363,10 @@ describe('market:constituents', () => {
     expect(mounted.text()).toContain(DICT_EN['constituents.notIndex']);
   });
 });
+
+/** React 受控输入：绕开 value 追踪，走原生 setter 再派发 input。 */
+function typeInto(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  setter?.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}

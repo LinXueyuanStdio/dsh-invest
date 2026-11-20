@@ -61,7 +61,8 @@ describe('ConvertibleTab', () => {
   it('按成交额榜画，涨跌是主值、成交额是次要值', async () => {
     mounted = mountConvertible();
     await flush();
-    const rows = mounted.queryAll('.dsh-invest-market-row');
+    const card = mounted.query('[data-module="cb-amount"]');
+    const rows = card?.querySelectorAll('.dsh-invest-market-row') ?? [];
     expect(rows).toHaveLength(2);
     expect(rows[0]?.querySelector('.dsh-invest-market-name')?.textContent).toBe('福新转债');
     expect(rows[0]?.querySelector('.dsh-invest-market-primary')?.textContent).toBe('+2.35%');
@@ -72,13 +73,20 @@ describe('ConvertibleTab', () => {
     const open = vi.fn();
     mounted = mountConvertible({ onOpenInstrument: open });
     await flush();
-    const row = mounted.query('.dsh-invest-market-row.is-clickable') as HTMLElement | null;
+    const row = mounted.query('[data-module="cb-amount"] .dsh-invest-market-row.is-clickable') as HTMLElement | null;
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
       instrumentId: 'sina:cb:111012',
       template: 'market:quote',
       name: '福新转债',
     }));
+  });
+
+  it('三张榜单：成交额 / 涨幅 / 跌幅', async () => {
+    mounted = mountConvertible();
+    await flush();
+    const cards = mounted.queryAll('.dsh-invest-market-card');
+    expect(cards.map((one) => one.getAttribute('data-module'))).toEqual(['cb-amount', 'cb-gainers', 'cb-losers']);
   });
 
   it('页脚说明没有 K 线，不让用户点进去看见空图', async () => {

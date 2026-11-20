@@ -49,15 +49,15 @@ main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type
 
 | tab | id | 覆盖 | 页面组件 | 数据源 |
 |---|---|---|---|---|
-| 全球 | `global` | 完整 | `tabs/global-tab.tsx` | `sina:global` + 要闻/快讯 |
+| 全球 | `global` | 完整 | `tabs/global-tab.tsx` | `sina:world-indices` + `sina:futures`（股指期货）+ 要闻/快讯 |
 | A 股 | `a-share` | 完整 | `tabs/a-share-tab.tsx` | 三段：大盘（指数/分时/涨跌家数/成交额/资金流）· 板块（热点/热门板块）· 个股（涨停池/排行） |
 | 港股 | `hk` | 部分 | `tabs/quote-tab.tsx`（`sina:hk`） | 恒生/国企/恒生科技 + 7 只蓝筹 |
 | 美股 | `us` | 部分 | `tabs/quote-tab.tsx`（`sina:us`） | 道指/纳指/标普 500 + 7 只科技龙头 |
-| 加密货币 | `crypto` | 完整 | `tabs/crypto-tab.tsx` | `coingecko:top-coins`，市值前 12 |
-| ETF | `etf` | 部分 | `tabs/etf-tab.tsx` | `eastmoney:etf-quotes`，成交额前 20 |
-| 期货 | `futures` | 部分 | `tabs/quote-tab.tsx`（`sina:futures`） | 国内商品主连 8 + 外盘 4 |
+| 加密货币 | `crypto` | 完整 | `tabs/crypto-tab.tsx` | `coingecko:top-coins` 的 市值 / 24h 涨跌 三榜 |
+| ETF | `etf` | 部分 | `tabs/etf-tab.tsx` | `eastmoney:etf-quotes` 的 成交额 / 涨幅 / 跌幅 三榜 |
+| 期货 | `futures` | 部分 | `tabs/quote-tab.tsx`（`sina:futures`） | 股指 8 + 国内商品主连 8 + 外盘 4 |
 | 黄金 | `gold` | 完整 | `tabs/quote-tab.tsx`（`sina:metals`） | 伦敦金银现货 + 纽约金银期货 + 上海金银主连 |
-| 可转债 | `convertible` | 部分 | `tabs/convertible-tab.tsx` | `sina:convertibles`，成交额前 20 |
+| 可转债 | `convertible` | 部分 | `tabs/convertible-tab.tsx` | `sina:convertibles` 的 成交额 / 涨幅 / 跌幅 三榜 |
 | 全部分类 | `all` | — | `tabs/all-categories-tab.tsx` | 无订阅（索引） |
 
 **覆盖度是诚实度，不是规划**：只有 provider 真的供数才写 `full` / `partial`；
@@ -65,6 +65,10 @@ main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type
 「覆盖到哪、还差什么」—— 港股/美股点名长桥凭据与 FMP Key，期货点名中金所列序，
 ETF/可转债点名榜单口径；这些说明在页脚（`quotes.note.*` / `etf.note` /
 `convertible.note`），不是一句泛泛的「更多数据待接入」。
+
+「多榜」不是多条 dataset：ETF/转债/币都只有一个 dataset id，靠 `sort` 参数订阅三次；
+币的涨跌榜在 provider 里对市值前 100 本地排序（CoinGecko 的 `order` 不认涨跌幅）。
+三张卡各自带数据态与重试，一张失败不影响另外两张。
 
 港股/美股/期货/黄金共用 `quote-tab.tsx`：只有 dataset、分组、标签与页脚说明不同，
 所以是一份带配置的页面（`HK_QUOTE_CONFIG` 等），不是四份复制。报价板本身

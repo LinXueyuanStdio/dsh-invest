@@ -1,9 +1,12 @@
 /**
- * 全球分类页：全球指数（按区域）+ 要闻 + 快讯。
+ * 全球分类页：全球指数（按三个区域）+ 股指期货 + 要闻 + 快讯。
  *
- * 三条 dataset 各自独立：一条失败只坏一个分区。要闻与快讯是通用财经资讯，所以放
- * 在这一页而不是 A 股页 —— A 股页已经有指数/脉搏/排行/热点四块，再塞资讯会把它
- * 挤成一条长滚动。
+ * 参考图的全球页就是这三块：九格指数、九格股指期货、财经资讯。九格指数的资产表
+ * 是 `sina:world-indices`（与首页「全球机会」卡的 `sina:global` 分开：那张卡只画
+ * 七个资产，改它会把首页一起改掉）；股指期货走 `sina:futures`（与期货页同一份，
+ * 只是这里只取指数那八条）。
+ *
+ * 异动外盘股票需要美股全市场榜单（FMP / 长桥），现在没有，页脚说清而不是编一条。
  *
  * @module dsh-invest-market/client/tabs/global-tab
  */
@@ -11,9 +14,10 @@
 import type { ReactNode } from 'react';
 import { FLASH_PARAMS, HEADLINES_PARAMS } from '../dataset-params.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
-import type { GlobalPayload, NewsPayload } from '../market-data.ts';
+import type { DictKey } from '../i18n.ts';
+import type { NewsPayload, OverseasPayload } from '../market-data.ts';
 import type { MarketTabProps } from '../types.ts';
-import { GlobalIndices } from '../components/modules/global-indices.tsx';
+import { QuoteBoard, type QuoteBoardGroup } from '../components/modules/quote-board.tsx';
 import { NewsList } from '../components/modules/news.tsx';
 import {
   Card,
@@ -28,6 +32,18 @@ import {
   useReportDataTime,
 } from '../components/modules/shared.tsx';
 
+/** 三个交易时段的九格指数。 */
+const WORLD_GROUPS: readonly QuoteBoardGroup[] = [
+  { id: 'asiaPacific', titleKey: 'region.asiaPacific', ids: ['hsi', 'hscei', 'nikkei'] },
+  { id: 'europe', titleKey: 'region.europe', ids: ['ftse', 'dax', 'cac'] },
+  { id: 'americas', titleKey: 'region.americas', ids: ['dji', 'nasdaq', 'sp500'] },
+];
+
+/** 股指期货：中金所四个 + 外盘四个。 */
+const INDEX_FUTURES_GROUP: readonly QuoteBoardGroup[] = [
+  { id: 'indexFutures', ids: ['a50', 'hsiF', 'ym', 'nkF', 'if', 'ic', 'ih', 'im'] },
+];
+
 /**
  * 全球页。
  * @param props - 数据面、语言面、刷新 nonce 与打开动作。
@@ -36,16 +52,17 @@ import {
 export function GlobalTab(props: MarketTabProps): ReactNode {
   const { data, cache, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
-  const now = props.now ?? (() => Date.now());
 
-  const global = useDataset<GlobalPayload>(data, 'sina:global', undefined, nonce, cache);
+  const world = useDataset<OverseasPayload>(data, 'sina:world-indices', undefined, nonce, cache);
+  const futures = useDataset<OverseasPayload>(data, 'sina:futures', undefined, nonce, cache);
   const headlines = useDataset<NewsPayload>(data, 'eastmoney:headlines', HEADLINES_PARAMS, nonce, cache);
   const flash = useDataset<NewsPayload>(data, 'eastmoney:flash', FLASH_PARAMS, nonce, cache);
 
-  const states = [global, headlines, flash] as const;
+  const states = [world, futures, headlines, flash] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
   const allEmpty = states.every((one) => one.status === 'empty');
+  const open = props.onOpenInstrument;
 
   return (
     <div className="dsh-invest-market-page">
@@ -61,17 +78,60 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
       <Section
         kind="global-indices"
         title={t('section.globalIndices')}
-        chips={maybeChip(dataChip(t, global, locale))}
-        retry={retryActionOf(t, global)}
+        chips={maybeChip(dataChip(t, world, locale))}
+        retry={retryActionOf(t, world)}
       >
-        <SectionBody state={global} t={t} closed={false} skeleton={<SkeletonRows rows={2} />}>
+        <SectionBody state={world} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
           {(value) => (
-            <GlobalIndices
+            <QuoteBoard
               value={value}
+              groups={WORLD_GROUPS}
               t={t}
               locale={locale}
-              now={now()}
-              {...(props.onOpenInstrument === undefined ? {} : { onOpen: props.onOpenInstrument })}
+              {...(open === undefined
+                ? {}
+                : {
+                  onOpen: (id, quote) => {
+                    open({
+                      instrumentId: `sina:world-indices:${id}`,
+                      template: 'market:quote',
+                      name: t(`quote.${id}` as DictKey),
+                      price: quote.price,
+                      changePct: quote.changePct,
+                    });
+                  },
+                })}
+            />
+          )}
+        </SectionBody>
+      </Section>
+
+      <Section
+        kind="index-futures"
+        title={t('section.indexFutures')}
+        chips={maybeChip(dataChip(t, futures, locale))}
+        retry={retryActionOf(t, futures)}
+      >
+        <SectionBody state={futures} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
+          {(value) => (
+            <QuoteBoard
+              value={value}
+              groups={INDEX_FUTURES_GROUP}
+              t={t}
+              locale={locale}
+              {...(open === undefined
+                ? {}
+                : {
+                  onOpen: (id, quote) => {
+                    open({
+                      instrumentId: `sina:futures:${id}`,
+                      template: 'market:quote',
+                      name: t(`quote.${id}` as DictKey),
+                      price: quote.price,
+                      changePct: quote.changePct,
+                    });
+                  },
+                })}
             />
           )}
         </SectionBody>
@@ -105,6 +165,11 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
           </Card>
         </div>
       </Section>
+
+      <section className="dsh-invest-market-provider-note" aria-label={t('category.provider.title')}>
+        <h3 className="dsh-invest-market-provider-note-title">{t('category.provider.title')}</h3>
+        <p className="dsh-invest-market-provider-note-body">{t('global.note')}</p>
+      </section>
     </div>
   );
 }

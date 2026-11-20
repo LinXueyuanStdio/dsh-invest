@@ -64,7 +64,8 @@ describe('CryptoTab', () => {
     const { view } = mountCrypto();
     mounted = view;
     await flush();
-    const rows = view.queryAll('.dsh-invest-market-row');
+    const card = view.query('[data-module="coin-cap"]');
+    const rows = card?.querySelectorAll('.dsh-invest-market-row') ?? [];
     expect(rows).toHaveLength(3);
     expect(rows[0]?.querySelector('.dsh-invest-market-rank')?.textContent).toBe('1');
     expect(rows[1]?.querySelector('.dsh-invest-market-rank')?.textContent).toBe('2');
@@ -75,7 +76,7 @@ describe('CryptoTab', () => {
     const { view } = mountCrypto();
     mounted = view;
     await flush();
-    const first = view.queryAll('.dsh-invest-market-row')[0]!;
+    const first = view.query('[data-module="coin-cap"] .dsh-invest-market-row')!;
     expect(first.querySelector('.dsh-invest-market-code')?.textContent).toBe('BTC · 1.19T');
     expect(first.querySelector('.dsh-invest-market-primary')?.textContent).toBe('59,404.00');
     expect(first.querySelector('.dsh-invest-market-secondary')?.textContent).toBe('-5.99%');
@@ -87,7 +88,7 @@ describe('CryptoTab', () => {
     const { view } = mountCrypto({ onOpenInstrument: open });
     mounted = view;
     await flush();
-    const row = view.query('.dsh-invest-market-row.is-clickable') as HTMLElement | null;
+    const row = view.query('[data-module="coin-cap"] .dsh-invest-market-row.is-clickable') as HTMLElement | null;
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
       instrumentId: 'binance:BTCUSDT',
@@ -96,6 +97,14 @@ describe('CryptoTab', () => {
       price: 59404,
       changePct: -5.99,
     }));
+  });
+
+  it('三张榜：市值 / 24h 涨幅 / 24h 跌幅', async () => {
+    const { view } = mountCrypto();
+    mounted = view;
+    await flush();
+    const cards = view.queryAll('.dsh-invest-market-card');
+    expect(cards.map((one) => one.getAttribute('data-module'))).toEqual(['coin-cap', 'coin-gainers', 'coin-losers']);
   });
 
   it('页脚点名数据源与刷新节奏', async () => {
