@@ -624,7 +624,7 @@ const PAPER_INSTALL: InstallationView = {
 };
 
 describe('RunLauncher / 本地模拟执行器', () => {
-  test('只列已安装执行器，并在选中后给出交易所/市场/品种/标的', async () => {
+  test('列出全部可模拟执行器，并在选中后给出交易所/市场/品种/标的', async () => {
     const view = mountDialog(
       <RunLauncher
         t={t}
@@ -646,7 +646,8 @@ describe('RunLauncher / 本地模拟执行器', () => {
     await flush(async () => { await Promise.resolve(); });
     const select = view.query('[data-testid="run-paper"] select') as HTMLSelectElement;
     expect(select).not.toBeNull();
-    expect([...select.options].map((option) => option.value).filter((value) => value !== '')).toStrictEqual(['paper:binance:usdm']);
+    // 执行器列表用 /executors 全量：没有安装/湖的执行器也要列出来。
+    expect([...select.options].map((option) => option.value).filter((value) => value !== '')).toStrictEqual(['paper:binance:usdm', 'paper:binance:spot']);
     await flush(() => { setInput(select, 'paper:binance:usdm'); });
     const targets = view.query('[data-testid="run-targets"]');
     expect(targets).not.toBeNull();

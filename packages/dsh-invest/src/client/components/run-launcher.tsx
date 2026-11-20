@@ -179,12 +179,11 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
   }, [api]);
   // 账户是 Run 的执行目标:用户在这里选,默认沿用策略上一次用过的那个。
   const account = accounts.find((item) => item.id === selectedAccountId) ?? accounts[0];
-  const availableIds = availableExecutors === undefined
-    ? undefined
-    : new Set(availableExecutors.map((item) => item.paperExecutorId));
-  const paperExecutors = availableIds === undefined
-    ? allPaperExecutors
-    : allPaperExecutors.filter((item) => availableIds.has(item.id));
+  /*
+   * 执行器列表用 /executors 的全量：安装/湖只决定「详情跳哪、标的是哪个」，
+   * 不该把还没下过数据的执行器从列表里藏掉 —— 用户要看到全部可模拟的执行器。
+   */
+  const paperExecutors = allPaperExecutors;
   const paperSelected = paperExecutors.filter((item) => paperExecutorIds.includes(item.id));
   const paperExecutor = paperSelected[0];
   const selectedInstallation = paperExecutor === undefined

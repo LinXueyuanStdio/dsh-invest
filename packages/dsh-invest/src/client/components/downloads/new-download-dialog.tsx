@@ -89,6 +89,20 @@ function marketKeyOf(market: MarketView): string {
   return `${market.venue}::${market.marketType}`;
 }
 
+/** 品种展示名（执行器列表里用它区分同一 venue 的不同市场）。 */
+function marketTypeLabelOf(t: Translate, marketType: string): string {
+  switch (marketType) {
+    case 'spot': return t('simulator.marketType.spot');
+    case 'usdm': return t('simulator.marketType.usdm');
+    case 'coinm': return t('simulator.marketType.coinm');
+    case 'perp': return t('simulator.marketType.perp');
+    case 'future': return t('simulator.marketType.future');
+    case 'option': return t('simulator.marketType.option');
+    case 'stock': return t('simulator.marketType.stock');
+    default: return marketType;
+  }
+}
+
 /** 一个市场默认选哪个周期:优先日线,否则它的第一个。 */
 function defaultTfs(market: MarketView): readonly Timeframe[] {
   if (market.timeframes.includes(DEFAULT_TF)) return [DEFAULT_TF];
@@ -241,7 +255,7 @@ export function NewDownloadDialog({
                     onChange={(event) => { chooseMarket(event.target.value); }}
                   >
                     {usable.map((one) => (
-                      <option key={marketKeyOf(one)} value={marketKeyOf(one)}>{one.label}</option>
+                      <option key={marketKeyOf(one)} value={marketKeyOf(one)}>{`${one.label} · ${marketTypeLabelOf(t, one.marketType)}`}</option>
                     ))}
                   </select>
                 </div>
