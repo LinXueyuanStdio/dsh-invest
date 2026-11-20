@@ -201,6 +201,41 @@ test.describe('US-17b 其余分类与缺口', () => {
     await page.screenshot({ path: testInfo.outputPath('market-crypto.png'), fullPage: true });
   });
 
+  test('ETF 榜单点行打开行情页自带的 ETF 详情：持仓优先、K 线可用', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
+    await openMarket(page);
+    const etf = await openMarketTab(page, 'etf');
+    if (!await waitForRows(page, etf, 90_000)) test.skip(true, '东财 ETF 榜单上游暂时不可达');
+
+    // 窄栏一次只看一张榜；默认榜没有行时用页面自己的分段控件切到有行的那张。
+    const activeRow = etf.locator('.dsh-invest-market-etf-lane[data-active="true"] .dsh-invest-market-etf-row.is-clickable');
+    const segments = etf.locator('.dsh-invest-market-etf-switch .dsh-invest-market-segment');
+    for (let index = 0; index < await segments.count() && await activeRow.count() === 0; index += 1) {
+      await segments.nth(index).click();
+    }
+    if (await activeRow.count() === 0) test.skip(true, 'ETF 榜单没有可点的行');
+    await activeRow.first().click();
+    const detail = page.getByTestId('instrument-detail-page').last();
+    await expect(detail).toBeVisible({ timeout: 20_000 });
+    // 行情页给 ETF 用自家模板（基金报价带 + 持仓优先），不是核心的通用 etf 模板。
+    await expect(detail).toHaveAttribute('data-template', 'market:etf');
+    await expect(detail.locator('.dsh-invest-market-etf-hero')).toBeVisible();
+
+    // 持仓排第一并默认选中；载荷由东财 F10 提供，成功/空/失败都算接对。
+    const holdings = detail.locator('[data-testid="instrument-detail-tab-market:etf-holdings-view"]');
+    await expect(holdings).toBeVisible({ timeout: 10_000 });
+    await expect(holdings).toHaveAttribute('aria-selected', 'true');
+    await expect(detail.getByTestId('market-etf-holdings')).toContainText(
+      /持仓|Holdings|暂无数据|No data|加载失败|Failed to load|正在加载|Loading/i,
+      { timeout: 30_000 },
+    );
+    await expect(detail.getByTestId('instrument-detail-chart')).toHaveAttribute('data-status', 'ready', { timeout: 60_000 });
+    await page.screenshot({ path: testInfo.outputPath('market-etf-detail.png'), fullPage: true });
+
+    await page.getByTestId('instrument-detail-back').last().click();
+    await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 20_000 });
+  });
+
   test('加密货币点行打开 Binance 详情，K 线能出数', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openMarket(page);
