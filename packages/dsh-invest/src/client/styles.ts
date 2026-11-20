@@ -13384,10 +13384,17 @@ const CSS = `
   gap: 4px;
 }
 
+.dsh-invest-downloads-dialog--sheet [aria-pressed='false'] {
+  border: 0.5px solid var(--dsw-alias-border-l2, currentColor);
+  color: var(--dsw-alias-label-secondary, inherit);
+  background: transparent;
+  box-shadow: none;
+}
+
 .dsh-invest-downloads-dialog--sheet [aria-pressed='true'] {
-  border-color: var(--dsw-alias-brand-primary, currentColor);
+  border: 0.5px solid var(--dsw-alias-brand-primary, currentColor);
   color: var(--dsw-alias-brand-text, inherit);
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary, currentColor) 8%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, currentColor) 10%, transparent);
   box-shadow: none;
 }
 
@@ -13450,9 +13457,8 @@ const CSS = `
 }
 
 .dsh-invest-downloads-dialog--sheet [data-tf][aria-pressed='true'] {
-  border-color: var(--dsw-alias-brand-primary, currentColor);
   color: var(--dsw-alias-brand-text, inherit);
-  background: color-mix(in srgb, var(--dsw-alias-brand-primary, currentColor) 8%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, currentColor) 10%, transparent);
 }
 
 .dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-error {
