@@ -376,6 +376,7 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
   return {
     id: options.id,
     venue: options.venue,
+    marketType: 'usdm',
     market: 'perp',
     mode: 'paper',
     modes: ['paper'],

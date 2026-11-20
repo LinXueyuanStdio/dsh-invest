@@ -335,6 +335,7 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
   return {
     id: options.id,
     venue: options.venue,
+    marketType: options.marketType,
     market: 'spot',
     mode: 'paper',
     modes: ['paper'],

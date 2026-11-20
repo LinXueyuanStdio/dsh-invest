@@ -246,6 +246,7 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
   return {
     id: options.id,
     venue: options.venue,
+    marketType: 'spot',
     market: 'spot',
     mode: 'paper',
     modes: ['paper'],

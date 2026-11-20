@@ -58,6 +58,14 @@ export interface TradingExecutor {
    */
   readonly venue?: string;
   /**
+   * 这个执行器交易的**规范市场键**（湖的身份：`spot` / `usdm` / `stock` / `etf` …）。
+   *
+   * 自定义 id 不一定是 `<mode>:<venue>:<marketType>`：例如日线变体是
+   * `paper:tencent:stock:1d`。缺省时 `/executors` 仍从 id 推导（兼容旧插件），
+   * 但带后缀的 id 必须显式声明，否则会被推导成 `stock:1d` 这类不存在的市场。
+   */
+  readonly marketType?: string;
+  /**
    * 是否出现在 `/executors` 的“可新建”列表里。
    *
    * 插件可以用它把执行器从可新建列表里隐藏，但保留给已有账户/历史 Executor Session ——

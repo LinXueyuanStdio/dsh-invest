@@ -393,6 +393,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
   return {
     id: options.id,
     venue: options.venue,
+    marketType: 'coinm',
     market: 'perp',
     mode: 'paper',
     modes: ['paper'],

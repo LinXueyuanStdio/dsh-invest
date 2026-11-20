@@ -633,6 +633,27 @@ describe('trading routes', () => {
     await expect(call('/trading/executors', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
   });
 
+  it('带后缀的执行器 id 用显式 marketType，不从 id 推导', async () => {
+    const dispose = runtime.executors.register({
+      id: 'paper:tencent:stock:1d',
+      modes: ['paper'],
+      venue: 'tencent',
+      marketType: 'stock',
+      market: 'spot',
+      async place() { return { ok: true }; },
+    });
+    try {
+      const listed = await call('/trading/executors');
+      expect(listed.status).toBe(200);
+      const row = (listed.body.executors as Array<{ id: string; venue?: string; marketType?: string }>)
+        .find((executor) => executor.id === 'paper:tencent:stock:1d');
+      // 不显式声明时 id 会被切成 `stock:1d`，台账会去查一个不存在的市场。
+      expect(row).toMatchObject({ venue: 'tencent', marketType: 'stock' });
+    } finally {
+      dispose();
+    }
+  });
+
   it('lists credential fields declared by a registered executor', async () => {
     const dispose = registerSimcred();
     try {
