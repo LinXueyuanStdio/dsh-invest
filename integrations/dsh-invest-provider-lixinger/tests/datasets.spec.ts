@@ -94,6 +94,8 @@ describe('lixinger:tracking-fund', () => {
           { stockCode: '110020', name: '易方达沪深300ETF联接A', shortName: '易方达300联接A', exchange: 'jj' },
           // 挂在交易所的普通指数基金/LOF：能交易，但不是 ETF。
           { stockCode: '161811', name: '银华沪深300指数A', shortName: '银华300A', exchange: 'sz' },
+          // 联接基金（可上市）：名字里有 ETF，但它是场外复制品，场内名单里没有它。
+          { stockCode: '160615', name: '鹏华沪深300ETF联接(LOF)A', shortName: '鹏华300联接A', exchange: 'sz' },
           { stockCode: '501043', name: '汇添富沪深300指数（LOF）A', shortName: '汇添富300A', exchange: 'sh' },
           // 不认识的 exchange：不退回前缀猜。
           { stockCode: '159999', name: '某跨境ETF', shortName: '跨境ETF', exchange: 'hk' },

@@ -79,6 +79,8 @@ function marketOf(code: string): 'sh' | 'sz' | undefined {
  * 2. **是 ETF**：名称里带 `ETF` / `交易型开放式`。这一条挡的是挂在交易所的
  *    普通指数基金与 LOF（`汇添富沪深300指数（LOF）A`、`银华沪深300指数A`）——
  *    它们能交易，但不是 ETF，`eastmoney.*.etf` 里没有它们。
+ * 3. **不是联接基金**：名称里带 `联接` 的是 ETF 的场外复制品（`鹏华沪深300ETF联接
+ *    (LOF)A` 就挂在深交所），它的代码不在场内 ETF 的名单里。
  *
  * @param value - `data[]` 的一项。
  * @returns 是场内 ETF 时返回行，否则 undefined。
@@ -95,6 +97,8 @@ function etfRowOf(value: unknown): TrackingFundRow | undefined {
     : (exchange === 'sh' || exchange === 'sz' ? exchange : undefined);
   if (market === undefined) return undefined;
   if (!/ETF|交易型开放式/i.test(name)) return undefined;
+  // 联接基金是「买 ETF 的场外基金」，名字里必然有 ETF，只有这一个词能把它摘出来。
+  if (/联接/.test(name)) return undefined;
   const shortName = textOf(value['shortName']);
   return {
     code,
