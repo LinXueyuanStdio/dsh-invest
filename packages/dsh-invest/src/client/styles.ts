@@ -1,3 +1,5 @@
+import reactDayPickerStyle from 'react-day-picker/style.css';
+
 /**
  * 右侧栏界面的样式表 —— 以字符串常量形式随浏览器产物一起发布。
  *
@@ -13142,6 +13144,14 @@ const CSS = `
   width: min(700px, calc(100vw - 32px));
 }
 
+.dsh-invest-downloads-date-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(300px, calc(100vw - 32px));
+  padding: 12px 14px;
+}
+
 .dsh-invest-downloads-dialog.is-date {
   width: min(300px, calc(100vw - 32px));
 }
@@ -16572,7 +16582,7 @@ export function ensureStyles(): void {
   try {
     const style = document.createElement('style');
     style.id = STYLE_ID;
-    style.textContent = CSS;
+    style.textContent = `${CSS}\n${reactDayPickerStyle}`;
     document.head.appendChild(style);
   } catch (error) {
     console.warn(`[dsh-invest] 样式注入失败(界面仍可读):${String(error)}`);
