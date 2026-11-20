@@ -33,8 +33,17 @@ function makeHost(options: {
     };
   });
 
-  /** 只给「点开一张指数卡」够用的一帧；其余 dataset 一律空载荷。 */
+  /** 只给「点开一张卡」够用的一帧；其余 dataset 一律空载荷。 */
   const frames: Record<string, unknown> = {
+    // 默认落在「全球」：点的是全球报价板里的上证。
+    'sina:global': {
+      quotes: [{
+        id: 'sse', price: 3587.83, previousClose: 3584.58,
+        open: null, high: null, low: null, change: 3.25, changePct: 0.09,
+        marketTime: '2026-11-18 15:00:00',
+      }],
+      unavailable: ['hangSeng', 'nasdaq', 'kospi', 'nikkei', 'brent', 'newYorkGold'],
+    },
     'tencent:index-quotes': {
       marketStatus: 'trading',
       quotes: [{
@@ -296,7 +305,7 @@ describe('apply', () => {
     const entry = host.navEntries[0]!;
     const view = mount(createElement(entry.component as never, { t: (key: string) => key, locale: 'en', seat: 'tab' }));
     await flush();
-    const card = view.query('.dsh-invest-market-index.is-clickable') as HTMLElement | null;
+    const card = view.query('[data-global-id="sse"].dsh-invest-market-global-item.is-clickable') as HTMLElement | null;
     expect(card).not.toBeNull();
     await flush(() => { card?.click(); });
 
@@ -322,7 +331,7 @@ describe('apply', () => {
     const entry = host.navEntries[0]!;
     const view = mount(createElement(entry.component as never, { t: (key: string) => key, locale: 'en', seat: 'main' }));
     await flush();
-    const card = view.query('.dsh-invest-market-index.is-clickable') as HTMLElement | null;
+    const card = view.query('[data-global-id="sse"].dsh-invest-market-global-item.is-clickable') as HTMLElement | null;
     await flush(() => { card?.click(); });
 
     expect(host.pagesOpen).not.toHaveBeenCalled();
