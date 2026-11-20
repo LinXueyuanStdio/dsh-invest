@@ -39,8 +39,8 @@ export interface CatalogOptions extends KeySourceOptions {
   readonly client?: InfowayClient;
   /** 时钟;测试注入固定值。 */
   readonly now?: () => number;
-  /** 缓存时长,缺省 6 小时。 */
-  readonly ttlMs?: number;
+  /** 缓存时长,缺省 6 小时。可以是 getter(插件设置在线改下一次就生效)。 */
+  readonly ttlMs?: number | (() => number);
   /** 诊断出口:`/basic/symbols` 只对 `common` 业务段开放。 */
   readonly warn?: (message: string) => void;
 }
@@ -62,13 +62,16 @@ export function createInfowayCatalog(spec: VenueSpec, options: CatalogOptions = 
     options.origin === undefined ? {} : { origin: options.origin },
   );
   const now = options.now ?? (() => Date.now());
-  const ttl = options.ttlMs ?? CATALOG_TTL_MS;
+  const ttlOf = (): number => {
+    const raw = typeof options.ttlMs === 'function' ? options.ttlMs() : options.ttlMs;
+    return Number.isFinite(raw) ? Math.max(0, raw as number) : CATALOG_TTL_MS;
+  };
   const cache = new Map<string, CacheEntry>();
   const pending = new Map<string, Promise<readonly RawRow[]>>();
 
   const load = async (listType: string, port: EgressPort): Promise<readonly RawRow[]> => {
     const cached = cache.get(listType);
-    if (cached !== undefined && now() - cached.at < ttl) return cached.rows;
+    if (cached !== undefined && now() - cached.at < ttlOf()) return cached.rows;
 
     const inFlight = pending.get(listType);
     if (inFlight !== undefined) return inFlight;

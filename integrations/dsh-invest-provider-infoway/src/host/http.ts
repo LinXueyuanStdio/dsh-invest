@@ -53,8 +53,8 @@ export interface InfowayClient {
 export interface InfowayClientOptions {
   /** 源站;测试/镜像可换。 */
   readonly origin?: string;
-  /** 请求之间的基线间隔(毫秒)。 */
-  readonly baseIntervalMs?: number;
+  /** 请求之间的基线间隔(毫秒)。可以是 getter:插件设置在线改了,下一次请求就用新值。 */
+  readonly baseIntervalMs?: number | (() => number);
   /** 429 时最多重试几次(不含首次)。 */
   readonly maxRetries?: number;
   /** 等待函数;测试注入一个立即返回的版本。 */
@@ -100,21 +100,25 @@ function urlOf(origin: string, call: InfowayCall): string {
  */
 export function createInfowayClient(options: InfowayClientOptions = {}): InfowayClient {
   const origin = (options.origin ?? API_ORIGIN).replace(/\/+$/, '');
-  const baseInterval = Math.max(0, options.baseIntervalMs ?? 120);
+  const baseOf = (): number => {
+    const raw = typeof options.baseIntervalMs === 'function' ? options.baseIntervalMs() : options.baseIntervalMs;
+    return Number.isFinite(raw) ? Math.max(0, raw as number) : 120;
+  };
   const maxRetries = Math.max(0, options.maxRetries ?? 3);
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const now = options.now ?? (() => Date.now());
 
-  /** 当前请求间隔:429 之后会抬高,付费档一直停在基线。 */
-  let intervalMs = baseInterval;
+  /** 429 之后抬高出来的**额外**间隔;最终间隔取它与基线的较大者。 */
+  let intervalMs = 0;
   /** 上一次请求的开始时刻。 */
   let lastStartedAt = Number.NEGATIVE_INFINITY;
   /** 队列尾:永远是一个已 settle 的 promise,所以一次失败不会毒化后面的调用。 */
   let tail: Promise<unknown> = Promise.resolve();
 
   const waitForSlot = async (): Promise<void> => {
-    if (intervalMs <= 0) return;
-    const wait = lastStartedAt + intervalMs - now();
+    const interval = Math.max(intervalMs, baseOf());
+    if (interval <= 0) return;
+    const wait = lastStartedAt + interval - now();
     if (wait > 0) await sleep(wait);
   };
 

@@ -40,6 +40,22 @@ describe('http client', () => {
     expect(sleeps[0]).toBeLessThanOrEqual(1_000);
   });
 
+  it('基线间隔可以是 getter:在线改设置,下一次请求就用新值', async () => {
+    let base = 0;
+    const sleeps: number[] = [];
+    const port = portOf(() => ({ status: 200, body: { ret: 200, data: [] } }));
+    const client = createInfowayClient({
+      baseIntervalMs: () => base,
+      sleep: async (ms) => { sleeps.push(ms); },
+      now: () => 1_000,
+    });
+    await client.call(port, CALL);
+    expect(sleeps).toEqual([]);
+    base = 1_100;
+    await client.call(port, CALL);
+    expect(sleeps).toEqual([1_100]);
+  });
+
   it('429 重试耗尽后是 rate-limited', async () => {
     const port = portOf(() => ({ status: 429, body: { code: 429, message: 'Too Many Requests' } }));
     const client = createInfowayClient({ baseIntervalMs: 0, maxRetries: 2, sleep: async () => {} });
