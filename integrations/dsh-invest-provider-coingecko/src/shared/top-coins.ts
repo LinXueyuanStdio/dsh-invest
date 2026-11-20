@@ -32,6 +32,21 @@ export const TOP_COINS_LIMIT_MAX = 50;
 export const TOP_COINS_DEFAULT_LIMIT = 12;
 
 /**
+ * 榜单口径：市值（默认）、24h 涨幅、24h 跌幅。
+ *
+ * CoinGecko 的 markets 端点不按涨跌幅排序（`order` 只认市值/成交额/id），
+ * 涨跌榜是「先取一页市值前 N，再在本地按 24h 涨跌排序」——所以扫描页会比要
+ * 显示的行数大（见 `TOP_COINS_SCAN`）。
+ */
+export type TopCoinSort = 'market_cap' | 'gainers' | 'losers';
+
+/** 三种口径的取值（参数校验与错误消息共用）。 */
+export const TOP_COIN_SORTS: readonly TopCoinSort[] = ['market_cap', 'gainers', 'losers'];
+
+/** 涨跌榜的扫描行数：市值前 100 里挑涨/跌幅最大的 N 个。 */
+export const TOP_COINS_SCAN = 100;
+
+/**
  * 轮询下限。
  *
  * 公共端点按 IP 限速，30s 与免费档的额度同一量级；再快只会换来 429，而不是

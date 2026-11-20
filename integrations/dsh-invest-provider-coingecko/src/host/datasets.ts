@@ -20,16 +20,19 @@
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import { API_BASE, API_KEY_HEADER, REQUEST_HEADERS } from '../shared/descriptor.ts';
 import {
+  TOP_COIN_SORTS,
   TOP_COINS_CACHE_TTL_MS,
   TOP_COINS_DATASET,
   TOP_COINS_DEFAULT_LIMIT,
   TOP_COINS_DESCRIPTION,
   TOP_COINS_LIMIT_MAX,
   TOP_COINS_LIMIT_MIN,
+  TOP_COINS_SCAN,
   TOP_COINS_MAX_BYTES,
   TOP_COINS_MIN_INTERVAL_MS,
   TOP_COINS_TITLE,
   type TopCoinRow,
+  type TopCoinSort,
   type TopCoinsPayload,
 } from '../shared/top-coins.ts';
 import type { CoingeckoAuth } from './auth.ts';
@@ -73,6 +76,7 @@ function describeError(error: unknown): string {
 /** 市值榜的读取参数。 */
 export interface TopCoinsParams {
   readonly limit: number;
+  readonly sort: TopCoinSort;
 }
 
 /**
@@ -86,19 +90,26 @@ export interface TopCoinsParams {
  */
 export function paramsOf(params: Readonly<Record<string, unknown>>): TopCoinsParams {
   const raw = params['limit'];
-  if (raw === undefined) return { limit: TOP_COINS_DEFAULT_LIMIT };
-  if (
-    typeof raw !== 'number'
-    || !Number.isInteger(raw)
-    || raw < TOP_COINS_LIMIT_MIN
-    || raw > TOP_COINS_LIMIT_MAX
-  ) {
-    throw new DatasetError(
-      'bad-args',
-      `limit 必须是 ${TOP_COINS_LIMIT_MIN}–${TOP_COINS_LIMIT_MAX} 的整数。`,
-    );
+  let limit = TOP_COINS_DEFAULT_LIMIT;
+  if (raw !== undefined) {
+    if (
+      typeof raw !== 'number'
+      || !Number.isInteger(raw)
+      || raw < TOP_COINS_LIMIT_MIN
+      || raw > TOP_COINS_LIMIT_MAX
+    ) {
+      throw new DatasetError(
+        'bad-args',
+        `limit 必须是 ${TOP_COINS_LIMIT_MIN}–${TOP_COINS_LIMIT_MAX} 的整数。`,
+      );
+    }
+    limit = raw;
   }
-  return { limit: raw };
+  const rawSort = params['sort'];
+  if (rawSort !== undefined && !TOP_COIN_SORTS.includes(rawSort as never)) {
+    throw new DatasetError('bad-args', 'sort 必须是 market_cap / gainers / losers。');
+  }
+  return { limit, sort: (rawSort ?? 'market_cap') as TopCoinSort };
 }
 
 /**
@@ -210,13 +221,16 @@ export function coingeckoDatasets(
         type: 'number',
         description: `${TOP_COINS_LIMIT_MIN}–${TOP_COINS_LIMIT_MAX} 的整数，缺省 ${TOP_COINS_DEFAULT_LIMIT}`,
       },
+      sort: { type: 'string', description: 'market_cap / gainers / losers，缺省 market_cap' },
     },
     classifyError: classifyDatasetError,
 
     async read(ctx: DatasetReadContext): Promise<TopCoinsPayload> {
-      const { limit } = paramsOf(ctx.params);
+      const { limit, sort } = paramsOf(ctx.params);
+      // 涨跌榜要先看一大页再本地排序：markets 端点不按涨跌幅排序。
+      const scan = sort === 'market_cap' ? limit : TOP_COINS_SCAN;
       const key = await keyOf(options.auth);
-      const url = marketsUrl(limit, base);
+      const url = marketsUrl(scan, base);
       const init = {
         headers: { ...REQUEST_HEADERS, ...(key === undefined ? {} : { [API_KEY_HEADER]: key }) },
       };
@@ -247,7 +261,11 @@ export function coingeckoDatasets(
       if (rows === undefined) {
         throw new DatasetError('upstream-error', 'CoinGecko 市值榜响应不是数组。');
       }
-      return { rows };
+      if (sort === 'market_cap') return { rows };
+      const sorted = [...rows].sort((a, b) => (sort === 'gainers'
+        ? b.changePct24h - a.changePct24h
+        : a.changePct24h - b.changePct24h));
+      return { rows: sorted.slice(0, limit) };
     },
   };
 
