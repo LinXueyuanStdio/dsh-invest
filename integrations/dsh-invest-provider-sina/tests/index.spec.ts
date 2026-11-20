@@ -22,7 +22,7 @@ describe('apply', () => {
     expect(name).toBe('dsh-invest-provider-sina');
     expect(inject).toEqual(['invest']);
     apply(ctx);
-    expect(datasets.map((one) => one.id)).toEqual(['sina:global']);
+    expect(datasets.map((one) => one.id)).toEqual(['sina:global', 'sina:index-constituents']);
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
   });

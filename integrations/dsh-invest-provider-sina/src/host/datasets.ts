@@ -18,7 +18,9 @@ import {
   GLOBAL_CACHE_TTL_MS,
   GLOBAL_MAX_BYTES,
   GLOBAL_MIN_INTERVAL_MS,
+  SINA_COMPONENT_URL,
   SINA_GLOBAL_DATASET,
+  SINA_INDEX_CONSTITUENTS_DATASET,
   SINA_QUOTES_URL,
   SINA_REFERER,
   USER_AGENT,
@@ -26,13 +28,15 @@ import {
   type GlobalAssetId,
   type GlobalPayload,
   type GlobalQuote,
+  type SinaConstituentRow,
+  type SinaIndexConstituentsPayload,
 } from '../shared/datasets.ts';
 
 /** 失败原因；`code` 会被 `datasetErrorOf` 折成客户端错误码。 */
 export class DatasetError extends Error {
-  readonly code: 'bad-args' | 'upstream-error';
+  readonly code: 'bad-args' | 'not-covered' | 'rate-limited' | 'upstream-error';
 
-  constructor(code: 'bad-args' | 'upstream-error', message: string) {
+  constructor(code: 'bad-args' | 'not-covered' | 'rate-limited' | 'upstream-error', message: string) {
     super(message);
     this.name = 'DatasetError';
     this.code = code;
@@ -256,7 +260,7 @@ export function sinaGlobalUrl(assets: readonly GlobalAsset[] = GLOBAL_ASSETS): s
 }
 
 /** classifyError 只交核心认识的三分类；`bad-args` 交给结构化分类。 */
-function classifyDatasetError(error: unknown): 'rate-limited' | 'upstream-error' | undefined {
+function classifyDatasetError(error: unknown): 'not-covered' | 'rate-limited' | 'upstream-error' | undefined {
   if (!(error instanceof DatasetError)) return undefined;
   return error.code === 'bad-args' ? undefined : error.code;
 }
@@ -318,5 +322,153 @@ export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProv
       return payload;
     },
   };
-  return [dataset];
+  return [dataset, indexConstituents()];
+}
+
+/** 成分页最大页数；超过就 not-covered（不截断），大指数交给东财/交易所。 */
+const MAX_COMPONENT_PAGES = 12;
+
+/** 一页 40 行；四路并发足以在 8s 读超时内跑完 12 页。 */
+const COMPONENT_CONCURRENCY = 4;
+
+/** 解码一页 GBK HTML。 */
+function decodeGbk(bytes: Uint8Array): string {
+  return new TextDecoder('gbk').decode(bytes);
+}
+
+/** 解析一页的成分行。 */
+export function parseComponentPage(html: string): {
+  readonly rows: SinaConstituentRow[];
+  readonly pages: number | undefined;
+} {
+  const rows: SinaConstituentRow[] = [];
+  const seen = new Set<string>();
+  const patterns = [
+    /<td><div align="center">(\d{6})<\/div><\/td>\s*<td><div align="center"><a[^>]*>([^<]+)<\/a><\/div><\/td>\s*<td><div align="center">([^<]*)<\/div><\/td>/g,
+    /<td><div align="center">(\d{6})<\/div><\/td>\s*<td><div align="center">([^<]*)<\/td>\s*<td><div align="center">([^<]*)<\/td>/g,
+  ];
+  for (const pattern of patterns) {
+    for (const match of html.matchAll(pattern)) {
+      const code = match[1];
+      const name = match[2]?.trim();
+      const includedAt = match[3]?.trim();
+      if (code === undefined || name === undefined || name === '' || seen.has(code)) continue;
+      seen.add(code);
+      rows.push({
+        code,
+        name,
+        ...(includedAt !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(includedAt) ? { includedAt } : {}),
+      });
+    }
+  }
+  const pages = /共(\d+)页/.exec(html)?.[1];
+  return { rows, pages: pages === undefined ? undefined : Number(pages) };
+}
+
+/** 一页的成分 URL。 */
+function componentUrl(index: string, page: number): string {
+  return `${SINA_COMPONENT_URL}?page=${page}&indexid=${index}`;
+}
+
+/** 取一页的 GBK 字节。 */
+async function fetchComponentPage(
+  port: EgressPort,
+  index: string,
+  page: number,
+): Promise<string> {
+  let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
+  try {
+    response = await port.fetchJson(componentUrl(index, page), {
+      binary: true,
+      headers: { 'user-agent': USER_AGENT, referer: SINA_REFERER },
+    });
+  } catch (error) {
+    throw new DatasetError(
+      'upstream-error',
+      `新浪成分页请求失败：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (response.status === 404 || response.status === 410) {
+    throw new DatasetError('not-covered', '新浪没有这个指数的成分页。');
+  }
+  if (response.status === 429) {
+    throw new DatasetError('rate-limited', '新浪成分页被限速（HTTP 429）。');
+  }
+  if (response.status < 200 || response.status >= 300) {
+    throw new DatasetError('upstream-error', `新浪成分页返回 HTTP ${response.status}。`);
+  }
+  if (!(response.bytes instanceof Uint8Array) || response.bytes.byteLength === 0) {
+    throw new DatasetError('upstream-error', '新浪成分页没有返回字节。');
+  }
+  return decodeGbk(response.bytes);
+}
+
+/** 并发跑一组任务，结果按输入顺序返回；任一失败即抛。 */
+async function mapLimited<T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const output = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const at = next++;
+      output[at] = await run(items[at]!);
+    }
+  });
+  await Promise.all(workers);
+  return output;
+}
+
+/** 造 `sina:index-constituents`。 */
+function indexConstituents(): DatasetProvider {
+  return {
+    id: SINA_INDEX_CONSTITUENTS_DATASET,
+    title: { zh: '指数成分（新浪回退）', en: 'Index constituents (Sina fallback)' },
+    description: {
+      zh: '新浪 GBK 成分页；最多 12 页，大指数返回 not-covered',
+      en: 'Sina GBK constituent pages; max 12 pages, large indices are not-covered',
+    },
+    minIntervalMs: 60_000,
+    cacheTtlMs: 600_000,
+    classifyError: classifyDatasetError,
+    params: { index: { type: 'string', description: '6 位指数代码，如 000300' } },
+    async read(ctx) {
+      const raw = ctx.params['index'];
+      const index = typeof raw === 'string' ? raw.trim() : '';
+      if (!/^\d{6}$/.test(index)) {
+        throw new DatasetError('bad-args', 'index 必须是 6 位指数代码。');
+      }
+      const first = parseComponentPage(await fetchComponentPage(ctx.port, index, 1));
+      if (first.pages === undefined && first.rows.length === 0) {
+        throw new DatasetError('not-covered', '新浪没有这个指数的成分页。');
+      }
+      const pages = first.pages ?? 1;
+      if (pages > MAX_COMPONENT_PAGES) {
+        throw new DatasetError(
+          'not-covered',
+          `新浪成分页共 ${pages} 页，超过 ${MAX_COMPONENT_PAGES} 页上限；这个指数不由此来源覆盖。`,
+        );
+      }
+      const rest = pages <= 1
+        ? []
+        : await mapLimited(
+          Array.from({ length: pages - 1 }, (_, at) => at + 2),
+          COMPONENT_CONCURRENCY,
+          (page) => fetchComponentPage(ctx.port, index, page),
+        );
+      const rows = [...first.rows];
+      for (const html of rest) rows.push(...parseComponentPage(html).rows);
+      // 跨页去重（新浪有重复行会挤掉别的成分）。
+      const seen = new Set<string>();
+      const unique: SinaConstituentRow[] = [];
+      for (const row of rows) {
+        if (seen.has(row.code)) continue;
+        seen.add(row.code);
+        unique.push(row);
+      }
+      return { index, rows: unique } satisfies SinaIndexConstituentsPayload;
+    },
+  };
 }
