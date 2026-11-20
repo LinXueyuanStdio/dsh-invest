@@ -406,7 +406,7 @@ function readmeOf(executorSession: ExecutorSession): string {
   const where = executorSession.execution.kind === 'backtest'
     ? `backtest (sim:${executorSession.id})`
     : `${executorSession.execution.kind === 'paper' ? executorSession.execution.accounts.map((account) => account.accountId).join(', ') : executorSession.execution.accountId} (${executorSession.execution.kind})`;
-  return `# Executor Session: ${executorSession.name}\nslug: ${executorSession.slug}   status: ${executorSession.status}   book: ${where}\nriskRuleId: ${executorSession.riskRuleId}\n\n## 先读什么\n1. checkpoint.json  —— resume 元信息 + paper 的当前状态（现金/持仓/总市值）\n2. result.json      —— 当前绩效快照\n3. position.csv     —— 持仓 + Cash 历史；权益按现货市值 / 期货保证金+浮盈恢复\n4. transaction.csv  —— 订单/成交历史（一行一单，含委托编号），最高权威\n5. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n6. audit.jsonl      —— 这次 Executor Session 的审计流水；与工作区级审计分开\n7. protective-orders.json / approvals.json —— 这个 Executor Session 的止盈止损与待批单\n8. session.log          —— 人读日志；不参与恢复\n\n## 常用查看\ncolumn -s, -t < position.csv | tail -20\ncolumn -s, -t < transaction.csv | tail -20\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- checkpoint.json 是**当前状态**（paper 的现金/持仓/总市值）；position.csv / transaction.csv 是**历史**。\n- position.csv / transaction.csv 用中文表头；transaction.csv 额外带委托编号用于定位。\n- 这个目录里的文件都属于这一次 Executor Session：没有跨 Executor Session 共用的 paper.json / protective-orders.json / approvals.json。\n- 不要手改 checkpoint 或 events；恢复只信 checkpoint 的当前状态 + transaction.csv 的重放 + 交易所对账。\n- 宿主重启后 Executor Session 先 interrupted；先对账，再由人 resume。\n`;
+  return `# 执行会话: ${executorSession.name}\nslug: ${executorSession.slug}   status: ${executorSession.status}   book: ${where}\nriskRuleId: ${executorSession.riskRuleId}\n\n## 先读什么\n1. checkpoint.json  —— resume 元信息 + paper 的当前状态（现金/持仓/总市值）\n2. result.json      —— 当前绩效快照\n3. position.csv     —— 持仓 + Cash 历史；权益按现货市值 / 期货保证金+浮盈恢复\n4. transaction.csv  —— 订单/成交历史（一行一单，含委托编号），最高权威\n5. events.jsonl     —— 行情/信号/准入/订单状态；用于还原“为什么”\n6. audit.jsonl      —— 这次执行会话的审计流水；与工作区级审计分开\n7. protective-orders.json / approvals.json —— 这个执行会话的止盈止损与待批单\n8. session.log          —— 人读日志；不参与恢复\n\n## 常用查看\ncolumn -s, -t < position.csv | tail -20\ncolumn -s, -t < transaction.csv | tail -20\njq -c 'select(.type=="signal")' events.jsonl | tail -5\njq '.metrics' result.json\n\n## 不变量\n- checkpoint.json 是**当前状态**（paper 的现金/持仓/总市值）；position.csv / transaction.csv 是**历史**。\n- position.csv / transaction.csv 用中文表头；transaction.csv 额外带委托编号用于定位。\n- 这个目录里的文件都属于这个执行会话：没有跨执行会话共用的 paper.json / protective-orders.json / approvals.json。\n- 不要手改 checkpoint 或 events；恢复只信 checkpoint 的当前状态 + transaction.csv 的重放 + 交易所对账。\n- 宿主重启后执行会话先 interrupted；先对账，再由人 resume。\n`;
 }
 
 /**
@@ -541,7 +541,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
   const paths = new Map<string, string>();
   /*
    * 已预留、还没落盘的 slug(按 strategyId 分组)。`createExecutorSessionWith` 在第一个 await
-   * 之前就把 slug 订下来:只查 `executorSessions` 的话,两个并发请求会都读到"还没有这条 Executor Session",
+   * 之前就把 slug 订下来:只查 `executorSessions` 的话,两个并发请求会都读到"还没有这个执行会话",
    * 随后用同一个目录互相覆盖。
    */
   const pendingSlugs = new Map<string, Set<string>>();
@@ -1942,7 +1942,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
     async placeOrder(input) {
       const executorSession = executorSessionOrThrow(input.executorSessionId);
       const gate = gates.get(executorSession.id);
-      if (gate === undefined) return { ok: false, code: 'session-not-running', message: 'executorSession is not running' };
+      if (gate === undefined) return { ok: false, code: 'session-not-running', message: 'executor session is not running' };
       const strategySnapshot = await strategies.read();
       const strategy = strategySnapshot.items.find((item) => item.id === executorSession.strategyId);
       if (strategy === undefined) return { ok: false, code: 'strategy-not-found', message: 'strategy missing' };
@@ -1952,7 +1952,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
       const execution = executorSession.execution;
       if (execution.kind === 'backtest') return { ok: false, code: 'session-backtest', message: 'backtest executor session does not trade' };
       if (!accountIdsOf(executorSession).includes(input.intent.accountId)) {
-        return { ok: false, code: 'bad-args', message: 'intent account does not belong to this executorSession' };
+        return { ok: false, code: 'bad-args', message: 'intent account does not belong to this executor session' };
       }
       const account = await accountById(input.intent.accountId);
       if (account === undefined) return { ok: false, code: 'account-not-found', message: 'account missing' };
@@ -2397,7 +2397,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
           const strategyOfSlug = (await strategies.read()).items.find((item) => item.slug === entry.strategySlug);
           const strategyId = typeof declared === 'string' && declared !== '' ? declared : strategyOfSlug?.id;
           if (strategyId === undefined) {
-            warn(`跳过没有策略的 Executor Session:${dir}`);
+            warn(`跳过没有策略的执行会话:${dir}`);
             continue;
           }
           raw = { ...rawRecord, strategyId, id: rawRecord['executorSessionId'] ?? rawRecord['id'] };

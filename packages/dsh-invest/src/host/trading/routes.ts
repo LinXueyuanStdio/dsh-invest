@@ -662,7 +662,7 @@ export async function handleTradingRoute(
         return true;
       }
       if (parsed.value.mode === 'paper' || parsed.value.executorId.startsWith('paper:')) {
-        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一个 Executor Session，不再单独创建。' });
+        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一个执行会话，不再单独创建。' });
         return true;
       }
       const result = await runtime.createAccount(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0, credentialsOf(raw));
@@ -837,13 +837,13 @@ export async function handleTradingRoute(
         patch.positionMode = raw.positionMode;
       }
       if (raw.mode === 'paper') {
-        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一个 Executor Session，不能改成 paper。' });
+        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一个执行会话，不能改成 paper。' });
         return true;
       }
       if (raw.mode === 'testnet' || raw.mode === 'live') patch.mode = raw.mode;
       if (typeof raw.executorId === 'string' && raw.executorId.trim() !== '') {
         if (raw.executorId.startsWith('paper:')) {
-          send(res, 400, { code: 'paper-account-removed', message: 'paper 执行器只服务 Executor Session 自己的纸面账户。' });
+          send(res, 400, { code: 'paper-account-removed', message: 'paper 执行器只服务执行会话自己的纸面账户。' });
           return true;
         }
         patch.executorId = raw.executorId;
@@ -1321,7 +1321,7 @@ export async function handleTradingRoute(
       const executorSessionId = typeof raw.executorSessionId === 'string' ? raw.executorSessionId : '';
       const executorSession = runtime.status(executorSessionId);
       if (executorSession.execution.kind === 'backtest') {
-        send(res, 409, { code: 'session-backtest', message: '回测 Executor Session 不接受下单。' });
+        send(res, 409, { code: 'session-backtest', message: '回测执行会话不接受下单。' });
         return true;
       }
       const parsed = parseOrderIntent({

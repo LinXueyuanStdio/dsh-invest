@@ -295,12 +295,12 @@ export function parseExecutorSession(raw: unknown): Parsed<ExecutorSession> {
   const strategyId = text(value.strategyId);
   const execution = parseExecution(value.execution);
   const riskRuleId = text(value.riskRuleId);
-  if (id === undefined) return { ok: false, message: 'session.id is required' };
-  if (slug === undefined || !/^[a-z0-9][a-z0-9-]{2,48}$/.test(slug)) return { ok: false, message: 'session.slug is invalid' };
-  if (name === undefined) return { ok: false, message: 'session.name is required' };
-  if (strategyId === undefined) return { ok: false, message: 'session.strategyId is required' };
+  if (id === undefined) return { ok: false, message: 'executorSession.id is required' };
+  if (slug === undefined || !/^[a-z0-9][a-z0-9-]{2,48}$/.test(slug)) return { ok: false, message: 'executorSession.slug is invalid' };
+  if (name === undefined) return { ok: false, message: 'executorSession.name is required' };
+  if (strategyId === undefined) return { ok: false, message: 'executorSession.strategyId is required' };
   if (!execution.ok) return { ok: false, message: execution.message };
-  if (riskRuleId === undefined) return { ok: false, message: 'session.riskRuleId is invalid' };
+  if (riskRuleId === undefined) return { ok: false, message: 'executorSession.riskRuleId is invalid' };
   const provenance = provenanceOf(value.provenance);
   return {
     ok: true,

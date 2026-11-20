@@ -70,7 +70,7 @@ describe('host approval bridge', () => {
     // 明细是给人读的字段列表,不是内部 id 日志;批准范围写在块引用里。
     expect(detail).toContain('**买入 · BTC/USDT**');
     expect(detail).toContain('**数量** 1');
-    expect(detail).toContain('**Executor Session**');
+    expect(detail).toContain('**执行会话**');
     expect(detail).toContain('只对这一次操作生效');
     expect((question['options'] as Array<{ label: string }>).map((option) => option.label)).toEqual([APPROVE, REJECT]);
     expect((question['options'] as Array<{ description?: string }>)[0]?.description).toContain('仅这一次');

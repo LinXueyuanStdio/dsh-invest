@@ -92,9 +92,9 @@ describe('trading api', () => {
     expect(calls[0]?.init?.body).toBe(JSON.stringify(input));
     // 缺 result 与缺 executorSession 都不能按成功处理:界面拿到一半会打开一条没有结果的 Executor Session。
     await expect(apiWith({ executorSession: createdRun, result: null }).api.runBacktestAsExecutorSession?.(input)).rejects.toThrow('回测响应形状不符');
-    await expect(apiWith({ executorSession: null, result: {} }).api.runBacktestAsExecutorSession?.(input)).rejects.toThrow('交易响应缺 Executor Session');
+    await expect(apiWith({ executorSession: null, result: {} }).api.runBacktestAsExecutorSession?.(input)).rejects.toThrow('交易响应缺执行会话');
     // 执行目标是 Executor Session 的身份之一:没有它,界面说不出这条 Executor Session 用的是谁的钱。
-    await expect(apiWith({ executorSession: { id: 'r1', strategyId: 'p1' }, result: {} }).api.runBacktestAsExecutorSession?.(input)).rejects.toThrow('交易响应缺 Executor Session');
+    await expect(apiWith({ executorSession: { id: 'r1', strategyId: 'p1' }, result: {} }).api.runBacktestAsExecutorSession?.(input)).rejects.toThrow('交易响应缺执行会话');
   });
 
   it('estimates backtest costs and validates the response shape', async () => {    const { api, calls } = apiWith({ estimate: { feeBps: 10, slippageBps: 5, fundingBps: 0, asOf: 1 } });
@@ -196,7 +196,7 @@ it('posts account/strategy/executorSession and reads the executorSession back', 
 
   it('rejects a executorSession response without a executorSession and falls back on an HTTP message', async () => {
     const missing = apiWith({ ok: true });
-    await expect(missing.api.createExecutorSession({ strategyId: 'p', name: 'R', execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] } })).rejects.toThrow('缺 Executor Session');
+    await expect(missing.api.createExecutorSession({ strategyId: 'p', name: 'R', execution: { kind: 'paper', accounts: [{ accountId: 'a', executorId: 'paper:binance:spot', initialCash: 1000 }] } })).rejects.toThrow('缺执行会话');
     const noMessage = apiWith({ code: 'nope' }, { ok: false, status: 500 });
     await expect(noMessage.api.stopExecutorSession('r1')).rejects.toThrow('HTTP 500');
   });

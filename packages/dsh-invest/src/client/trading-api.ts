@@ -604,7 +604,7 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     const kinds = ['backtest', 'paper', 'testnet', 'live'];
     if (executorSession === null || typeof executorSession['id'] !== 'string' || typeof executorSession['strategyId'] !== 'string' || execution === null
       || typeof execution['kind'] !== 'string' || !kinds.includes(execution['kind'])) {
-      throw new Error('交易响应缺 Executor Session。');
+      throw new Error('交易响应缺执行会话。');
     }
     return executorSession as unknown as ExecutorSession;
   }
@@ -879,7 +879,7 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       if (options.limit !== undefined) query.set('limit', String(options.limit));
       const suffix = query.toString() === '' ? '' : `?${query.toString()}`;
       const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/equity${suffix}`);
-      if (typeof body['executorSessionId'] !== 'string' || !Array.isArray(body['points'])) throw new Error('Executor Session 权益曲线响应形状不符。');
+      if (typeof body['executorSessionId'] !== 'string' || !Array.isArray(body['points'])) throw new Error('执行会话权益曲线响应形状不符。');
       const points = body['points'].filter((entry): entry is EquityPoint => {
         const point = recordOf(entry);
         return point !== null
@@ -1094,7 +1094,7 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/files`);
       const files = body['files'];
       // 缺字段不是空目录:空数组才表示「目录确实为空」,读不到要说读不到。
-      if (!Array.isArray(files)) throw new Error('Executor Session 文件响应缺 files。');
+      if (!Array.isArray(files)) throw new Error('执行会话文件响应缺 files。');
       // 逐行证形状:少 name/size/updatedAt 的一项就不是一个文件行,丢掉而不是猜。
       return files.filter((entry): entry is ExecutorSessionFile => {
         const file = recordOf(entry);
@@ -1110,7 +1110,7 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       const query = ids.map((id) => encodeURIComponent(id)).join(',');
       const body = await request(`/sessions/summaries?ids=${query}`);
       const summaries = recordOf(body['summaries']);
-      if (summaries === null) throw new Error('Executor Session 汇总响应缺 summaries。');
+      if (summaries === null) throw new Error('执行会话汇总响应缺 summaries。');
       return summaries as Record<string, ExecutorSessionSummary>;
     },
 

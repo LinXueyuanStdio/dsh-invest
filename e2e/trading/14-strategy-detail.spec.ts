@@ -181,7 +181,7 @@ test.describe('US-12 策略详情', () => {
     // 过滤到 Stopped:当前 Executor Session 是 Created,行消失并给出可断言的空态。
     await page.getByTestId('detail-session-filter').selectOption('stopped');
     await expect(detail.locator('[data-testid^="detail-session-row-"]')).toHaveCount(0);
-    await expect(detail).toContainText(/没有匹配的 Executor Session|No executorSessions match/);
+    await expect(detail).toContainText(/没有匹配的执行会话|No executor sessions match/);
     await page.getByTestId('detail-session-filter').selectOption('all');
     await expect(detail.locator('[data-testid^="detail-session-row-"]')).toHaveCount(1);
 

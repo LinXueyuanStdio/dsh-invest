@@ -373,7 +373,7 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
         continue;
       }
       if (venue === undefined || venue === '') {
-        warnOnce(`venue-missing:${executorSession.id}`, `Executor Session ${executorSession.id} 没有绑定数据源,行情订阅跳过`);
+        warnOnce(`venue-missing:${executorSession.id}`, `执行会话 ${executorSession.id} 没有绑定数据源,行情订阅跳过`);
         continue;
       }
       /*
@@ -416,7 +416,7 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
     }
 
     if (desired.size === 0) {
-      warnOnce('empty-desired', `盯盘有 ${running.length} 个 running Executor Session，但没有解析出任何订阅（检查 venue/allowlist）`);
+      warnOnce('empty-desired', `盯盘有 ${running.length} 个运行中的执行会话，但没有解析出任何订阅（检查 venue/allowlist）`);
     }
 
     for (const [key, want] of desired) {

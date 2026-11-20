@@ -148,7 +148,7 @@ function autoOpenReminder(target: string | undefined, outcome: EnsurePageOutcome
   const where = target === undefined
     ? '右侧栏的 dsh-invest 面板没有打开'
     : `右侧栏的 dsh-invest 面板没有停在 ${target}`;
-  const available = '宿主动作(账户/策略/Executor Session/图表文档与脚本/下单/设置/行情读取)照常可用;';
+  const available = '宿主动作(账户/策略/执行会话/图表文档与脚本/下单/设置/行情读取)照常可用;';
   const renderOnly = '只有截图这类必须在页面里渲染的动作会失败(client-unavailable),'
     + '其余动作都不要页面、也不要前台。';
   if (outcome.opened === false && outcome.cause === 'foreground-elsewhere') {
