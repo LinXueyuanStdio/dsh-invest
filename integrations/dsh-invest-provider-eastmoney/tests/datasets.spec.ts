@@ -407,7 +407,7 @@ function hotspotsBody(url: string): { body: unknown } {
       rc: 0,
       data: {
         diff: fs === 'm:90+t:2'
-          ? [{ f3: 2.4, f12: 'BK0475', f14: '银行' }]
+          ? [{ f2: 1234.5, f3: 2.4, f12: 'BK0475', f14: '银行' }]
           : [{ f3: 3.1, f12: 'BK0816', f14: '人工智能' }],
       },
     },
@@ -477,12 +477,13 @@ describe('eastmoney:hotspots', () => {
     const { port, urls } = fakePort((url) => hotspotsBody(url));
     const payload = await read(providerOf(HOTSPOTS_DATASET), { limit: 5 }, port);
     expect(payload).toEqual({
-      industry: [{ code: 'BK0475', name: '银行', changePct: 2.4 }],
+      industry: [{ code: 'BK0475', name: '银行', changePct: 2.4, price: 1234.5 }],
       concept: [{ code: 'BK0816', name: '人工智能', changePct: 3.1 }],
       unavailable: [],
     });
     expect(urls.map((one) => new URL(one).searchParams.get('fs')).sort())
       .toEqual(['m:90+t:2', 'm:90+t:3']);
+    expect(urls[0]).toContain('fields=f2,f3,f12,f14');
   });
 
   it('一组失败只记 unavailable；全失败才抛', async () => {

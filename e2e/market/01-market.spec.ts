@@ -115,6 +115,8 @@ test.describe('US-17d 行情卡打开标的详情', () => {
 
     // 指数详情改用 eastmoney.index 的 push2his K 线：图必须是 ready，而不是
     // 腾讯 WAF 留下的 501 错误态。
+    const price = page.getByTestId('instrument-detail-price').last();
+    await expect(price).not.toHaveText('—', { timeout: 20_000 });
     const chart = page.getByTestId('instrument-detail-chart').last();
     await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
 
@@ -126,5 +128,52 @@ test.describe('US-17d 行情卡打开标的详情', () => {
       timeout: 30_000,
     });
     await page.screenshot({ path: testInfo.outputPath('market-index-detail.png'), fullPage: true });
+  });
+});
+
+test.describe('US-17e 全球资产打开 quote-only 详情', () => {
+  test('点全球资产进入无 K 线的详情页', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const panel = await openMarket(page);
+    // `sse` 走真实指数详情（`eastmoney.index`），不属于 quote-only；选其它资产。
+    const item = panel.locator('.dsh-invest-market-global-item.is-clickable:not([data-global-id="sse"])').first();
+    await expect(item).toBeVisible({ timeout: 90_000 });
+    await item.click();
+
+    const detail = page.getByTestId('instrument-detail-page').last();
+    await expect(detail).toHaveAttribute('data-template', 'market:quote', { timeout: 20_000 });
+    const tab = page.locator('[data-testid="instrument-detail-tab-market:global-quote"]').last();
+    await expect(tab).toBeVisible({ timeout: 20_000 });
+    await tab.click();
+    const body = page.getByTestId('market-global-quote').last();
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await expect(body).toContainText(/最新|Last|暂无数据|No data|加载失败|Failed to load/, { timeout: 20_000 });
+    await page.screenshot({ path: testInfo.outputPath('market-global-detail.png'), fullPage: true });
+  });
+});
+
+test.describe('US-17f 板块热点打开板块详情', () => {
+  test('点热点行进入板块页，K 线与成员 tab 都有状态', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const panel = await openMarket(page);
+    const row = panel.locator('.dsh-invest-market-hotspots .dsh-invest-market-row.is-clickable').first();
+    await expect(row).toBeVisible({ timeout: 90_000 });
+    await row.click();
+
+    const detail = page.getByTestId('instrument-detail-page').last();
+    await expect(detail).toHaveAttribute('data-template', 'market:board', { timeout: 20_000 });
+    const price = page.getByTestId('instrument-detail-price').last();
+    await expect(price).not.toHaveText('—', { timeout: 20_000 });
+    const chart = page.getByTestId('instrument-detail-chart').last();
+    await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
+
+    const tab = page.locator('[data-testid="instrument-detail-tab-market:constituents"]').last();
+    await expect(tab).toBeVisible({ timeout: 20_000 });
+    await tab.click();
+    const body = page.getByTestId('market-constituents').last();
+    await expect(body).toContainText(/成分股|constituents|加载失败|Failed to load|暂无数据|No data/, {
+      timeout: 30_000,
+    });
+    await page.screenshot({ path: testInfo.outputPath('market-board-detail.png'), fullPage: true });
   });
 });

@@ -108,6 +108,7 @@ export interface HotspotRow {
   readonly code: string;
   readonly name: string;
   readonly changePct: number;
+  readonly price?: number;
 }
 
 export type HotspotGroup = 'industry' | 'concept';

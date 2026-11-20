@@ -455,6 +455,7 @@ function GlobalStrip(props: {
             key={id}
             type="button"
             role="listitem"
+            data-global-id={id}
             className={`dsh-invest-market-global-item${missing ? ' is-unavailable' : ''}${quote === undefined ? '' : ' is-clickable'}`}
             title={missing ? t('state.unavailable') : undefined}
             onClick={quote === undefined || props.onOpenInstrument === undefined ? undefined : () => {
@@ -846,6 +847,7 @@ function HotspotsGrid(props: {
                             template: 'market:board',
                             assetClass: 'index',
                             name: row.name,
+                            ...(row.price === undefined ? {} : { price: row.price }),
                             changePct: row.changePct,
                           });
                         },
