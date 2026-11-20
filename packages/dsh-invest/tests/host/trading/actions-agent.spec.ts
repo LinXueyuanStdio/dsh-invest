@@ -152,7 +152,7 @@ describe('账户：建 / 改 / 删 / 测', () => {
     }, { sessionId: 's1' });
     expect(created).toMatchObject({
       ok: true,
-      result: { execution: { kind: 'paper', accounts: [{ accountId: expect.stringMatching(/^paper:run_/) }] } },
+      result: { execution: { kind: 'paper', accounts: [{ accountId: expect.stringMatching(/^paper:es_/) }] } },
     });
     const listed = await broker.dispatch('account.list', {}, {});
     expect((listed as { result: { items: Array<{ mode: string }> } }).result.items.some((item) => item.mode === 'paper')).toBe(false);
