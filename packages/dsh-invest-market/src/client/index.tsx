@@ -21,7 +21,9 @@ import { createElement, type ReactElement } from 'react';
 import { Activity } from 'lucide-react';
 import type { InvestNavPageProps } from 'dsh-invest/client/service';
 import { MarketSurface } from './components/market-surface.tsx';
+import { ConstituentsTab } from './components/constituents-tab.tsx';
 import { defaultDatasetCache } from './dataset-cache.ts';
+import { indexCodeOfInstrument } from './instrument-link.ts';
 import {
   boundTranslate,
   createLocaleSource,
@@ -31,7 +33,7 @@ import {
   translateWith,
   type LocaleSource,
 } from './i18n.ts';
-import { investOf, localeFaceOf, loggerOf } from './services.ts';
+import { instrumentDetailOf, investOf, localeFaceOf, loggerOf } from './services.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, MarketInvestService } from './types.ts';
 
@@ -73,6 +75,21 @@ export function apply(ctx: ClientCtx): void {
     let navDispose: (() => void) | undefined;
     let localeFace: unknown;
     let investFace: MarketInvestService | undefined;
+    /**
+     * 详情页插槽的撤销函数。它们与导航页不是同一个生命周期：详情页可以在没有
+     * 导航页时单独存在（旧宿主），所以各存一份，重挂时只撤自己那几条。
+     */
+    let detailDisposers: Array<() => void> = [];
+    const disposeDetail = (): void => {
+      for (const dispose of detailDisposers.reverse()) {
+        try {
+          dispose();
+        } catch {
+          /* 已撤销 */
+        }
+      }
+      detailDisposers = [];
+    };
 
     const offLocale = ctx.inject?.(['locale'], (injected) => {
       const face = localeFaceOf(injected.get('locale'));
@@ -107,6 +124,7 @@ export function apply(ctx: ClientCtx): void {
       investFace = invest;
       navDispose?.();
       navDispose = undefined;
+      disposeDetail();
       ensureStyles();
       try {
         navDispose = invest.nav.register({
@@ -121,6 +139,23 @@ export function apply(ctx: ClientCtx): void {
               data: invest.data,
               localeSource,
               cache: defaultDatasetCache,
+              onOpenInstrument: (target) => {
+                const face = instrumentDetailOf(invest);
+                if (face === undefined) return;
+                try {
+                  void face.open({
+                    instrumentId: target.instrumentId,
+                    ...(target.template === undefined ? {} : { template: target.template }),
+                    ...(target.assetClass === undefined ? {} : { assetClass: target.assetClass as never }),
+                    ...(target.name === undefined ? {} : { name: target.name }),
+                    ...(target.price === undefined && target.changePct === undefined
+                      ? {}
+                      : { quoteHint: { price: target.price, changePct: target.changePct } }),
+                  }).catch(() => undefined);
+                } catch {
+                  /* 没有会话/详情未就绪：卡片仍然是一张可读的行情卡 */
+                }
+              },
               onRestartGuide: () => {
                 const raw = injected.get('invest') as { onboarding?: { request?: () => void } } | undefined;
                 raw?.onboarding?.request?.();
@@ -130,6 +165,43 @@ export function apply(ctx: ClientCtx): void {
         });
       } catch (error) {
         log.warn?.(`行情页注册被拒：${error instanceof Error ? error.message : String(error)}`);
+      }
+
+      /*
+       * 指数详情页的「成分股」tab。它挂在核心的插槽上，不另造详情页；数据仍走
+       * `invest.data` 的 dataset 推送（`eastmoney:index-constituents`）。
+       *
+       * 沪深指数的核心 tab（资讯/简况/公告/盘口）对指数没有意义，而且东财/巨潮
+       * 的 `accepts` 会把 `sh000001` 当成个股 000001 —— 不藏掉就会画成平安银行。
+       * 所以只在「我们确实提供成分股」的标的上替换这一组 tab。
+       */
+      const detail = instrumentDetailOf(invest);
+      if (detail === undefined || !invest.features.includes('instrumentDetailSlots')) return;
+      try {
+        detailDisposers.push(detail.slots.registerTab({
+          id: 'market:constituents',
+          templates: ['index'],
+          order: 15,
+          title: () => translateWith(localeSource, 'detail.constituents'),
+          when: (ctx) => indexCodeOfInstrument(ctx.target.instrumentId) !== undefined,
+          render: (ctx) => createElement(ConstituentsTab, {
+            data: invest.data,
+            cache: defaultDatasetCache,
+            localeSource,
+            instrumentId: ctx.target.instrumentId,
+            onOpenSymbol: (instrumentId) => { ctx.openSymbol(instrumentId); },
+          }),
+        }));
+        if (typeof detail.slots.registerTabFilter === 'function') {
+          detailDisposers.push(detail.slots.registerTabFilter({
+            id: 'market:index-core-hide',
+            templates: ['index'],
+            when: (ctx) => indexCodeOfInstrument(ctx.target.instrumentId) !== undefined,
+            hide: (tab) => tab.source === 'core',
+          }));
+        }
+      } catch (error) {
+        log.warn?.(`成分股 tab 注册被拒：${error instanceof Error ? error.message : String(error)}`);
       }
     });
     if (offInvest !== undefined) injections.push(offInvest);
@@ -145,6 +217,7 @@ export function apply(ctx: ClientCtx): void {
       injections.length = 0;
       navDispose?.();
       navDispose = undefined;
+      disposeDetail();
       localeDispose?.();
       localeDispose = undefined;
       localeFace = undefined;

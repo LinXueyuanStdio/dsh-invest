@@ -5,7 +5,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
-import { MarketSurface } from '../../src/client/components/market-surface.tsx';
+import {
+  MarketSurface,
+  type OpenInstrumentTarget,
+} from '../../src/client/components/market-surface.tsx';
 import { createLocaleSource, DICT_EN, DICT_ZH, type LocaleSource } from '../../src/client/i18n.ts';
 import {
   createDatasetCacheClient,
@@ -34,13 +37,19 @@ function freshCache(): DatasetCache {
 /** 挂载行情页；默认注入一份全新的内存缓存。 */
 function mountSurface(
   data: InvestDataApi,
-  options: { readonly localeSource?: LocaleSource; readonly cache?: DatasetCache; readonly now?: () => number } = {},
+  options: {
+    readonly localeSource?: LocaleSource;
+    readonly cache?: DatasetCache;
+    readonly now?: () => number;
+    readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
+  } = {},
 ): Mounted {
   return mount(createElement(MarketSurface, {
     data,
     localeSource: options.localeSource ?? createLocaleSource(),
     cache: options.cache ?? freshCache(),
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.onOpenInstrument === undefined ? {} : { onOpenInstrument: options.onOpenInstrument }),
   }));
 }
 
@@ -398,5 +407,47 @@ describe('全球资产的当地休市', () => {
     expect(first).toContain('3,587.83');
     expect(first).not.toContain(DICT_EN['state.closed']);
     expect(first).not.toContain(DICT_EN['state.unavailable']);
+  });
+});
+
+
+describe('打开标的详情', () => {
+  it('点指数卡打开指数模板，带名称与报价', async () => {
+    const open = vi.fn();
+    mounted = mountSurface(dataWith().api, { onOpenInstrument: open });
+    await settle();
+    const card = mounted.query('.dsh-invest-market-index.is-clickable') as HTMLElement | null;
+    expect(card).not.toBeNull();
+    await flush(() => { card?.click(); });
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({
+      instrumentId: 'tencent:sh000001',
+      template: 'index',
+      assetClass: 'index',
+      name: 'SSE Composite',
+      price: 3587.83,
+      changePct: 0.09,
+    }));
+  });
+
+  it('点个股榜行打开个股模板；指数行不抢个股的点击', async () => {
+    const open = vi.fn();
+    mounted = mountSurface(dataWith().api, { onOpenInstrument: open });
+    await settle();
+    const rows = mounted.queryAll('.dsh-invest-market-movers .dsh-invest-market-row.is-clickable');
+    expect(rows.length).toBeGreaterThan(0);
+    await flush(() => { (rows[0] as HTMLElement | undefined)?.click(); });
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({
+      instrumentId: 'tencent:600519',
+      template: 'stock',
+      name: '贵州茅台',
+      price: 1500,
+    }));
+  });
+
+  it('没有详情能力时卡片与行不可点', async () => {
+    mounted = mountSurface(dataWith().api);
+    await settle();
+    expect(mounted.query('.dsh-invest-market-index.is-clickable')).toBeNull();
+    expect(mounted.query('.dsh-invest-market-movers .dsh-invest-market-row.is-clickable')).toBeNull();
   });
 });

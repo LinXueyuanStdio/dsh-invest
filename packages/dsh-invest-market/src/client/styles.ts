@@ -747,6 +747,108 @@ export const MARKET_CSS = `
   font-size: 10px;
 }
 
+.dsh-invest-market-index.is-clickable,
+.dsh-invest-market-row.is-clickable {
+  cursor: pointer;
+}
+
+.dsh-invest-market-index.is-clickable {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.dsh-invest-market-index.is-clickable:hover,
+.dsh-invest-market-row.is-clickable:hover {
+  background: var(--market-hover);
+}
+
+.dsh-invest-market-index.is-clickable:focus-visible,
+.dsh-invest-market-row.is-clickable:focus-visible {
+  outline: 2px solid var(--market-accent);
+  outline-offset: -1px;
+}
+
+.dsh-invest-market-constituents {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-market-constituent-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--market-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-constituent-index {
+  letter-spacing: 0.04em;
+}
+
+.dsh-invest-market-constituent-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-market-constituent-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto 22px;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 2px;
+  border: 0;
+  border-top: 1px solid var(--market-border);
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-market-constituent-list li:first-child .dsh-invest-market-constituent-row {
+  border-top: 0;
+}
+
+.dsh-invest-market-constituent-row:hover {
+  background: var(--market-hover);
+}
+
+.dsh-invest-market-constituent-row:focus-visible {
+  outline: 2px solid var(--market-accent);
+  outline-offset: -1px;
+}
+
+.dsh-invest-market-constituent-rank {
+  color: var(--market-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-constituent-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-constituent-code,
+.dsh-invest-market-constituent-market {
+  color: var(--market-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
 .dsh-invest-market-loading {
   min-height: 40px;
 }

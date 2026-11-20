@@ -43,6 +43,7 @@ import {
   HOT_STOCKS_DATASET,
   HOTSPOTS_DATASET,
   HOTSPOT_GROUPS,
+  INDEX_CONSTITUENTS_DATASET,
   LIMIT_UP_DATASET,
   MA_DATASET,
   MOVERS_DATASET,
@@ -58,6 +59,8 @@ import {
   type HotSectorsPayload,
   type HotspotGroup,
   type HotspotRow,
+  type IndexConstituent,
+  type IndexConstituentsPayload,
   type HotspotsPayload,
   type HotStockRow,
   type HotStocksPayload,
@@ -86,6 +89,9 @@ const WSCN_REFERER = 'https://wallstreetcn.com/';
 
 /** 榜单端点（与 K 线的 `push2his` 不是同一个主机）。 */
 const CLIST_PATH = '/api/qt/clist/get';
+
+/** 榜单/成分的另一种端点：`spt=11` 是指数成分。 */
+const SLIST_PATH = '/api/qt/slist/get';
 
 /** 涨停池端点（`push2ex`，与 clist 又是不同主机）。 */
 const ZT_BASE = 'https://push2ex.eastmoney.com';
@@ -1417,9 +1423,77 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  /*
+   * 指数成分股：一份「某一刻的名单」，不是行情序列。它没有自己的轮询节奏 ——
+   * 成分表按季度调整，60s 的下限 + 10min 的缓存已经足够，别把它塞进行情轮询。
+   */
+  const indexConstituents: DatasetProvider = {
+    ...baseOf(
+      INDEX_CONSTITUENTS_DATASET,
+      { zh: '指数成分股', en: 'Index constituents' },
+      { zh: '按 6 位指数代码取最新成分名单', en: 'Latest constituent list for a 6-digit index code' },
+    ),
+    minIntervalMs: 60_000,
+    cacheTtlMs: 600_000,
+    params: {
+      index: { type: 'string', description: '6 位指数代码，如 000300' },
+    },
+    async read(ctx) {
+      const raw = ctx.params['index'];
+      const index = typeof raw === 'string' ? raw.trim() : '';
+      if (!/^\d{6}$/.test(index)) {
+        throw new FeedError('bad-args', 'index 必须是 6 位指数代码（如 000300）。');
+      }
+      /*
+       * `slist` 的 `spt=11` 就是指数成分（`clist` 的 `fs=b:<code>` 在很多网络会被
+       * WAF 直接断连）。`secid` 的第一段是市场：沪深指数 1，深证/国证指数 0。
+       */
+      const secid = `${/^(399|899)/.test(index) ? '0' : '1'}.${index}`;
+      const query = `fltt=2&invt=2&secid=${secid}&spt=11&pi=0&pz=6000&po=1`
+        + `&fields=f12,f13,f14`;
+      let body: Record<string, unknown> | undefined;
+      let lastError: FeedError | undefined;
+      for (const host of CATALOG_HOSTS) {
+        try {
+          body = await getJson(ctx.port, `${host}${SLIST_PATH}?${query}`, '东财指数成分股');
+          break;
+        } catch (error) {
+          if (!isMirrorRetryable(error)) throw error;
+          lastError = error instanceof FeedError
+            ? error
+            : new FeedError('upstream-error', '东财指数成分股请求失败。', { transport: true });
+        }
+      }
+      if (body === undefined) {
+        throw lastError ?? new FeedError('upstream-error', '东财指数成分股没有可用主机。');
+      }
+      const data = body['data'];
+      // `data:null` 是「这个代码没有成分表」，不是故障；空名单交给页面的空态。
+      if (data === null || data === undefined) {
+        return { index, rows: [] } satisfies IndexConstituentsPayload;
+      }
+      if (typeof data !== 'object' || Array.isArray(data)) {
+        throw new FeedError('upstream-error', '东财指数成分股 data 不是对象。');
+      }
+      const rows = rowsOf((data as Record<string, unknown>)['diff']);
+      if (rows === undefined) {
+        throw new FeedError('upstream-error', '东财指数成分股缺少 diff 数组。');
+      }
+      const out: IndexConstituent[] = [];
+      for (const row of rows) {
+        const code = tickerOf(row['f12']);
+        const name = textOf(row['f14']);
+        if (code === undefined || name === undefined) continue;
+        const market = numberOf(row['f13']);
+        out.push({ code, name, ...(market === 0 || market === 1 ? { market } : {}) });
+      }
+      return { index, rows: out } satisfies IndexConstituentsPayload;
+    },
+  };
+
   return [
     hotStocks, hotSectors, limitUp, breadth, movers, hotspots,
-    capitalFlow, calendar, ma, headlines, flash, trends,
+    capitalFlow, calendar, ma, headlines, flash, trends, indexConstituents,
   ];
 }
 

@@ -27,6 +27,7 @@ import {
   HOT_SECTORS_DATASET,
   HOT_STOCKS_DATASET,
   HOTSPOTS_DATASET,
+  INDEX_CONSTITUENTS_DATASET,
   LIMIT_UP_DATASET,
   MA_DATASET,
   MOVERS_DATASET,
@@ -130,12 +131,13 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('十二个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('十三个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
       BREADTH_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
       CALENDAR_DATASET, MA_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
+      INDEX_CONSTITUENTS_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -151,6 +153,8 @@ describe('dataset 声明', () => {
     expect(interval.get(HEADLINES_DATASET)).toBe(60_000);
     expect(interval.get(FLASH_DATASET)).toBe(60_000);
     expect(interval.get(TRENDS_DATASET)).toBe(30_000);
+    expect(interval.get(INDEX_CONSTITUENTS_DATASET)).toBe(60_000);
+    expect(ttl.get(INDEX_CONSTITUENTS_DATASET)).toBe(600_000);
     for (const provider of all) {
       expect(provider.subscribe).toBeUndefined();
       expect(provider.control).toBeUndefined();
@@ -1248,5 +1252,74 @@ describe('宿主卡片元数据', () => {
       dataset: { id: MA_DATASET, params: { limit: 20 } },
       target: { kind: 'detail' },
     });
+  });
+});
+
+
+/** `push2 clist` 的指数成分表；`f13` 是市场（1 沪 / 0 深）。 */
+const INDEX_CONSTITUENTS_FIXTURE = {
+  rc: 0,
+  data: {
+    total: 3,
+    diff: {
+      0: { f12: '600519', f13: 1, f14: '贵州茅台' },
+      1: { f12: '000001', f13: 0, f14: '平安银行' },
+      2: { f12: 'bad', f13: 1, f14: '坏行' },
+    },
+  },
+} as const;
+
+describe('指数成分股', () => {
+  it('按 6 位指数代码取名单；坏行跳过，市场标记保留', async () => {
+    const fake = fakePort(() => ({ body: INDEX_CONSTITUENTS_FIXTURE }));
+    const payload = await read(
+      providerOf(INDEX_CONSTITUENTS_DATASET),
+      { index: '000300' },
+      fake.port,
+    ) as { index: string; rows: Array<{ code: string; name: string; market?: number }> };
+    expect(fake.urls[0]).toContain('spt=11');
+    expect(fake.urls[0]).toContain('secid=1.000300');
+    expect(payload).toEqual({
+      index: '000300',
+      rows: [
+        { code: '600519', name: '贵州茅台', market: 1 },
+        { code: '000001', name: '平安银行', market: 0 },
+      ],
+    });
+  });
+
+  it('399 开头的指数走深市 secid', async () => {
+    const fake = fakePort(() => ({ body: { rc: 0, data: { total: 0, diff: {} } } }));
+    await read(providerOf(INDEX_CONSTITUENTS_DATASET), { index: '399006' }, fake.port);
+    expect(fake.urls[0]).toContain('secid=0.399006');
+  });
+
+  it('没有成分表时给空名单；坏参数是 bad-args', async () => {
+    const empty = fakePort(() => ({ body: { rc: 0, data: null } }));
+    const payload = await read(
+      providerOf(INDEX_CONSTITUENTS_DATASET),
+      { index: '999999' },
+      empty.port,
+    ) as { rows: unknown[] };
+    expect(payload.rows).toEqual([]);
+
+    await expect(read(
+      providerOf(INDEX_CONSTITUENTS_DATASET),
+      { index: 'abc' },
+      fakePort().port,
+    )).rejects.toMatchObject({ code: 'bad-args' });
+  });
+
+  it('429 折成 rate-limited，5xx 折成 upstream-error', async () => {
+    await expect(read(
+      providerOf(INDEX_CONSTITUENTS_DATASET),
+      { index: '000300' },
+      fakePort(() => ({ status: 429 })).port,
+    )).rejects.toMatchObject({ code: 'rate-limited' });
+    await expect(read(
+      providerOf(INDEX_CONSTITUENTS_DATASET),
+      { index: '000300' },
+      fakePort(() => ({ status: 503 })).port,
+    )).rejects.toMatchObject({ code: 'upstream-error' });
   });
 });
