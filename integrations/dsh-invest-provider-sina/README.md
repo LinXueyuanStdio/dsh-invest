@@ -102,3 +102,10 @@ pnpm add dsh-invest-provider-sina
 ## 许可
 
 MIT。上游端点是公开接口，没有 SLA；使用前请自行确认服务条款。
+
+
+## 指数成分
+
+`Market_Center.getHQNodeDataSimple?node=zhishu_<code>&num=5000` 优先（JSON，一次全量；
+上证 2221 行）；空数组/结构不认时回退 `vII_NewestComponent.php` 的 GBK 分页，最多
+12 页，绝不截断。旧 HTML 只作为小指数/异常时的回退。

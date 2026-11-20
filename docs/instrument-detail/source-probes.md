@@ -55,6 +55,9 @@
 
 ## 最终结论（2026-11-20 收尾）
 
+- 新浪新版 JSON 成分接口 `Market_Center.getHQNodeDataSimple?node=zhishu_<code>&num=5000`
+  一次可取上证 2221 / 深成 500 / 创业板 100 / 上证50 50 / 中证500 500 行；000300 等
+  返回空时回退旧 HTML 分页。**上证不再受 12 页上限影响。**
 - 已接：东财 `index-constituents` / `board-members` / `stock-sectors` /
   `stock-fund-flow` / `stock-research` / `stock-ownership` / `etf-holdings`；
   中证/国证官方文件；新浪成分回退 + 期权链；FMP 成分/ETF 持仓。

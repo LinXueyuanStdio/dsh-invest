@@ -61,7 +61,7 @@ describe('sina:index-constituents', () => {
       index: string;
       rows: Array<{ code: string; name: string; includedAt?: string }>;
     };
-    expect(fake.urls).toHaveLength(2);
+    expect(fake.urls.filter((url) => url.includes('vII_NewestComponent'))).toHaveLength(2);
     expect(payload).toEqual({
       index: '000300',
       rows: [
@@ -70,6 +70,34 @@ describe('sina:index-constituents', () => {
         { code: '300750', name: '宁德时代', includedAt: '2026-03-03' },
       ],
     });
+  });
+
+  it('优先走新版 JSON 接口：上证大名单不受 12 页限制', async () => {
+    const urls: string[] = [];
+    const port = {
+      async fetchJson(url: string) {
+        urls.push(url);
+        if (url.includes('getHQNodeDataSimple')) {
+          return {
+            status: 200,
+            body: [
+              { symbol: 'sh600000', code: '600000', name: '浦发银行' },
+              { symbol: 'sz000001', code: '000001', name: '平安银行' },
+            ],
+          };
+        }
+        throw new Error('不应该回退 HTML');
+      },
+    } as EgressPort;
+    const payload = await read({ index: '000001' }, port) as {
+      rows: Array<{ code: string; market?: number }>;
+    };
+    expect(urls[0]).toContain('node=zhishu_000001');
+    expect(urls[0]).toContain('num=5000');
+    expect(payload.rows).toEqual([
+      { code: '600000', name: '浦发银行', market: 1 },
+      { code: '000001', name: '平安银行', market: 0 },
+    ]);
   });
 
   it('超过 12 页是 not-covered，不截断', async () => {

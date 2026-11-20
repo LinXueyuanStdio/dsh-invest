@@ -8,7 +8,7 @@
 
 | tab id | 模板 | dataset | 回退顺序 | 说明 |
 |---|---|---|---|---|
-| `market:constituents` | `index` / `market:board` | `eastmoney:index-constituents` / `board-members` / `cnindex:csi|cni` / `sina:index-constituents` | 东财 → 中证 → 国证 → 新浪 | 默认 200 行 + 更多；有权重列；点行切标的 |
+| `market:constituents` | `index` / `market:board` | `eastmoney:index-constituents` / `board-members` / `cnindex:csi|cni` / `sina:index-constituents` | 东财 → 中证 → 国证 → 新浪（新版 JSON 一次全量，HTML 分页仅回退） | 默认 200 行 + 更多；有权重列；点行切标的 |
 | `market:index-valuation` | `index` | `cnindex:index-valuation` | 单源（中证） | PE1/PE2 + 股息率 |
 | `market:sectors` | `stock` / `etf` | `eastmoney:stock-sectors` | 单源 | 所属行业/概念；点行开板块 |
 | `market:fund-flow` | `stock` / `etf` | `eastmoney:stock-fund-flow` | 单源 | 日频主力/超大/大单 |
