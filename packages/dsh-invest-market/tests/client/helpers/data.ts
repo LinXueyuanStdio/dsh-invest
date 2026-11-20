@@ -24,7 +24,7 @@ export interface FakeData {
  */
 export function framesData(
   frames: Record<string, unknown> = {},
-  options: { readonly failAll?: boolean } = {},
+  options: { readonly failAll?: boolean; readonly silent?: boolean } = {},
 ): FakeData {
   let calls = 0;
   const perId = new Map<string, number>();
@@ -39,6 +39,7 @@ export function framesData(
       calls += 1;
       perId.set(id, (perId.get(id) ?? 0) + 1);
       onStatus?.('live');
+      if (options.silent === true) return () => {};
       if (options.failAll === true) {
         onError?.({ code: 'upstream-error', message: 'boom' });
         return () => {};

@@ -1,3 +1,9 @@
+/** 是合法的交易状态吗（缓存里可能是旧形状）。 */
+export function isMarketStatus(value: unknown): value is MarketStatus {
+  return value === 'preopen' || value === 'auction' || value === 'trading'
+    || value === 'break' || value === 'closed';
+}
+
 /**
  * A 股交易时段：把「现在」折成一个可显示的状态。
  *
