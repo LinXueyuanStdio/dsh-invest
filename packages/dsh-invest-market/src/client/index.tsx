@@ -24,6 +24,7 @@ import { MarketSurface } from './components/market-surface.tsx';
 import { defaultDatasetCache } from './dataset-cache.ts';
 import { indexCodeOfInstrument } from './instrument-link.ts';
 import { registerDetailTabs } from './detail-tabs/registry.ts';
+import { IndexFacts } from './detail-tabs/index-facts.tsx';
 import { registerMarketTemplates } from './instrument-templates.tsx';
 import { createMarketInstrumentPage, MARKET_INSTRUMENT_PAGE } from './pages/market-instrument-page.tsx';
 import {
@@ -228,7 +229,10 @@ export function apply(ctx: ClientCtx): void {
        * `instrumentDetailSlots`，整页详情也要能选中它们。
        */
       try {
-        detailDisposers.push(registerMarketTemplates(detail.templates, localeSource));
+        detailDisposers.push(registerMarketTemplates(detail.templates, localeSource, {
+          data: invest.data,
+          cache: defaultDatasetCache,
+        }));
       } catch (error) {
         log.warn?.(`行情模板注册被拒：${error instanceof Error ? error.message : String(error)}`);
       }
@@ -245,6 +249,18 @@ export function apply(ctx: ClientCtx): void {
           },
           { warn: (message) => log.warn?.(message) },
         ));
+        if (typeof detail.slots.registerFact === 'function') {
+          detailDisposers.push(detail.slots.registerFact({
+            id: 'market:index-facts',
+            order: 20,
+            render: (ctx) => createElement(IndexFacts, {
+              ctx,
+              data: invest.data,
+              cache: defaultDatasetCache,
+              localeSource,
+            }),
+          }));
+        }
         if (typeof detail.slots.registerTabFilter === 'function') {
           detailDisposers.push(detail.slots.registerTabFilter({
             id: 'market:index-core-hide',

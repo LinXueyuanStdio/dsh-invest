@@ -14,6 +14,9 @@
 import type { ReactNode } from 'react';
 import { FLASH_PARAMS, HEADLINES_PARAMS } from '../dataset-params.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
+import { useModulePrefs } from '../module-prefs.ts';
+import { TENCENT_GLOBAL_INDEX } from '../instrument-link.ts';
+import { ModuleSlot } from '../components/module-slot.tsx';
 import type { DictKey } from '../i18n.ts';
 import type { NewsPayload, OverseasPayload } from '../market-data.ts';
 import type { MarketTabProps } from '../types.ts';
@@ -52,11 +55,12 @@ const INDEX_FUTURES_GROUP: readonly QuoteBoardGroup[] = [
 export function GlobalTab(props: MarketTabProps): ReactNode {
   const { data, cache, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
+  const prefs = useModulePrefs('global');
 
-  const world = useDataset<OverseasPayload>(data, 'sina:world-indices', undefined, nonce, cache);
-  const futures = useDataset<OverseasPayload>(data, 'sina:futures', undefined, nonce, cache);
-  const headlines = useDataset<NewsPayload>(data, 'eastmoney:headlines', HEADLINES_PARAMS, nonce, cache);
-  const flash = useDataset<NewsPayload>(data, 'eastmoney:flash', FLASH_PARAMS, nonce, cache);
+  const world = useDataset<OverseasPayload>(data, 'sina:world-indices', undefined, nonce, cache, { enabled: prefs.enabled('g.indices') });
+  const futures = useDataset<OverseasPayload>(data, 'sina:futures', undefined, nonce, cache, { enabled: prefs.enabled('g.futures') });
+  const headlines = useDataset<NewsPayload>(data, 'eastmoney:headlines', HEADLINES_PARAMS, nonce, cache, { enabled: prefs.enabled('g.news') });
+  const flash = useDataset<NewsPayload>(data, 'eastmoney:flash', FLASH_PARAMS, nonce, cache, { enabled: prefs.enabled('g.news') });
 
   const states = [world, futures, headlines, flash] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
@@ -75,6 +79,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
         />
       ) : null}
 
+      <ModuleSlot prefs={prefs} id="g.indices">
       <Section
         kind="global-indices"
         title={t('section.globalIndices')}
@@ -92,9 +97,10 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
                 ? {}
                 : {
                   onOpen: (id, quote) => {
+                    const indexCode = TENCENT_GLOBAL_INDEX[id];
                     open({
-                      instrumentId: `sina:world-indices:${id}`,
-                      template: 'market:quote',
+                      instrumentId: indexCode === undefined ? `sina:world-indices:${id}` : `tencent.index:${indexCode}`,
+                      template: indexCode === undefined ? 'market:quote' : 'market:index',
                       name: t(`quote.${id}` as DictKey),
                       price: quote.price,
                       changePct: quote.changePct,
@@ -105,7 +111,9 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
           )}
         </SectionBody>
       </Section>
+      </ModuleSlot>
 
+      <ModuleSlot prefs={prefs} id="g.futures">
       <Section
         kind="index-futures"
         title={t('section.indexFutures')}
@@ -136,7 +144,9 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
           )}
         </SectionBody>
       </Section>
+      </ModuleSlot>
 
+      <ModuleSlot prefs={prefs} id="g.news">
       <Section kind="news" title={t('section.news')}>
         <div className="dsh-invest-market-news-grid">
           <Card
@@ -165,6 +175,7 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
           </Card>
         </div>
       </Section>
+      </ModuleSlot>
 
       <section className="dsh-invest-market-provider-note" aria-label={t('category.provider.title')}>
         <h3 className="dsh-invest-market-provider-note-title">{t('category.provider.title')}</h3>

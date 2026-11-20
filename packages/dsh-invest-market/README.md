@@ -3,9 +3,22 @@
 把**行情页**挂进核心 `dsh-invest` 的导航组（一级页面）：页头 + 粘滞分类条 + 十个分类
 页（全球 / A 股 / 港股 / 美股 / 加密货币 / ETF / 期货 / 黄金 / 可转债 / 全部分类），
 左右滑动或点分类切换。全球页是九格指数（亚太 / 欧非中东 / 美洲）、八格股指期货与
-财经资讯；A 股页内分「大盘 / 板块 / 个股」三段（指数含分时、脉搏、资金、涨停、排行、
-热点）；港股/美股/期货/黄金是分组报价板；ETF/可转债/加密货币各画三张榜单（成交额或
-市值 + 涨跌）。十个分类都有真实数据源。
+财经资讯；**详情页**：A 股指数用腾讯指数 venue（`tencent.index`，K 线稳定）；港股/美股六个指数
+（恒生/国企/恒生科技/道指/纳指/标普）也有 K 线，日经/富时/DAX/CAC 仍只有报价；ETF 用
+腾讯 venue + `market:etf` 模板（行情页自己的 ETF hero 与持仓 tab；核心 tab 只留
+news/profile）。指数页与个股页共用
+同一套 StandardLayout（header / 价格 / facts / 图表 / tabs），指数 facts 由
+`tencent:index-quotes` 补上今开/最高/最低/昨收/成交额。
+
+页头右上角的齿轮打开**行情设置**：按分类列出模块（A 股按三段分组），可以开关、
+上下排序、恢复默认；隐藏的模块连数据订阅都不发。设置存在浏览器本地
+（`dsh-invest-market:modules:v1`），刷新后仍生效。
+
+A 股页内分「大盘 / 板块 / 个股」三段（指数含分时、脉搏、资金、涨停、排行、
+热点）；港股/美股是分组报价板 + 涨跌榜，期货/黄金是分组报价板；ETF/可转债各画三张
+榜单，加密货币是总览 + 四张榜单，点一行打开 Binance 详情（有 K 线）。配了理杏仁
+Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息率 + 十年分位），ETF 页多
+一段「ETF 概况」（类型 / 成立日 / 最新净值）。十个分类都有真实数据源。
 
 装上它，投资 tab 的导航组里多一项「行情」；卸掉它，这一项消失，其它页面不受影响。
 
@@ -36,15 +49,20 @@
 | 个股排行 | `eastmoney:movers` | `dsh-invest-provider-eastmoney` |
 | 板块热点 / 热门板块 | `eastmoney:hotspots` / `hot-sectors` | `dsh-invest-provider-eastmoney` |
 | 主力资金 / 涨停池 | `eastmoney:capital-flow` / `limit-up` | `dsh-invest-provider-eastmoney` |
-| 港股（三指数 + 7 蓝筹） | `sina:hk` | `dsh-invest-provider-sina` |
-| 美股（三指数 + 7 龙头） | `sina:us` | `dsh-invest-provider-sina` |
-| 期货（股指 + 国内商品主连 + 外盘） | `sina:futures` | `dsh-invest-provider-sina` |
-| 黄金（伦敦/纽约/上海金银） | `sina:metals` | `dsh-invest-provider-sina` |
+| 港股（三指数 + 7 蓝筹 + 5 科技） | `sina:hk` | `dsh-invest-provider-sina` |
+| 美股（三指数 + 7 龙头 + 5 中概） | `sina:us` | `dsh-invest-provider-sina` |
+| 期货（股指 + 国债 + 国内商品主连 + 外盘） | `sina:futures` | `dsh-invest-provider-sina` |
+| 黄金（伦敦/纽约/上海金银 + 黄金/白银 ETF） | `sina:metals` | `dsh-invest-provider-sina` |
 | 可转债（成交额 / 涨幅 / 跌幅） | `sina:convertibles` | `dsh-invest-provider-sina` |
 | 场内 ETF（成交额前 20） | `eastmoney:etf-quotes` | `dsh-invest-provider-eastmoney` |
-| 加密货币（市值 / 24h 涨跌） | `coingecko:top-coins` | `dsh-invest-provider-coingecko` |
+| 加密货币（市值 / 成交额 / 24h 涨跌） | `coingecko:top-coins` | `dsh-invest-provider-coingecko` |
+| 加密市场总览（总市值 / 24h 成交额 / BTC 占比） | `coingecko:global-stats` | `dsh-invest-provider-coingecko` |
 | 要闻 / 快讯 | `eastmoney:headlines` / `flash` | `dsh-invest-provider-eastmoney` |
 | 指数成分股（详情页 tab） | `eastmoney:index-constituents` | `dsh-invest-provider-eastmoney` |
+| 指数估值（A 股 / 港股 / 美股，需 Token） | `lixinger:index-fundamental` | `dsh-invest-provider-lixinger` |
+| ETF 概况（类型 / 成立 / 最新净值，需 Token） | `lixinger:fund-profile` / `fund-net-value` | `dsh-invest-provider-lixinger` |
+| 指数 K 线（A 股 / 港股 / 美股指数） | venue `tencent.index` | `dsh-invest-provider-tencent-finance` |
+| 港股 / 美股涨跌榜 | `eastmoney:hk-movers` / `us-movers` | `dsh-invest-provider-eastmoney` |
 
 没装某个 provider 时，对应分区显示可重试的失败说明（不会永远转圈）；页面其余
 分区照常。重开页面时分区先画上次的缓存帧（标「上次数据」），不先闪骨架。

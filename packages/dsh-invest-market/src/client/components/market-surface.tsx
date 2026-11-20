@@ -26,7 +26,7 @@ import {
   type ReactNode,
   type UIEvent as ReactUIEvent,
 } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Settings } from 'lucide-react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { MARKET_CATEGORIES } from '../categories.tsx';
 import { DEFAULT_CATEGORY_ID } from '../category-meta.ts';
@@ -35,7 +35,10 @@ import { formatClock } from '../format.ts';
 import type { LocaleSource } from '../i18n.ts';
 import type { IndexQuotesPayload } from '../market-data.ts';
 import { isMarketStatus, resolveMarketPhase } from '../market-phase.ts';
+import { SCENE_A_SHARE_INDICES } from '../../shared/scenes.ts';
 import { applyScroll, scrollTopOf } from '../scroll.ts';
+import { SettingsDialog } from './settings-dialog.tsx';
+import { settingsPageKeysOf } from '../module-prefs.ts';
 import type {
   MarketCategory,
   MarketCategoryId,
@@ -95,7 +98,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
    * 壳只订阅一条指数：页头的「交易中 / 已收盘」是 A 股时段，用户最先看的就是它。
    * A 股分类页会再订阅同一条，核心的数据层按 key 去重，不会打两次上游。
    */
-  const indices = useDataset<IndexQuotesPayload>(data, 'tencent:index-quotes', undefined, nonce, cache);
+  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, cache);
   const reported = indices.status === 'ready' ? indices.value.marketStatus : undefined;
   const phase = resolveMarketPhase(isMarketStatus(reported) ? reported : undefined, now());
 
@@ -129,6 +132,8 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
   }, [activeIndex, categories, selectTab]);
 
   const refresh = useCallback((): void => { setNonce((one) => one + 1); }, []);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsPages = settingsPageKeysOf(activeId);
 
   /** 每个分类页的「最新一帧」上报（按 id 落进一张表）。 */
   const reportTime = useCallback((id: MarketCategoryId) => (asOf: number | undefined): void => {
@@ -168,6 +173,18 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
             <span className="dsh-invest-market-updated">
               {updatedAt === undefined ? t('page.never') : t('page.updated', { time: formatClock(updatedAt, locale) })}
             </span>
+            {settingsPages.length === 0 ? null : (
+              <button
+                type="button"
+                className="dsh-invest-market-icon-button"
+                onClick={() => { setSettingsOpen(true); }}
+                aria-label={t('settings.title')}
+                title={t('settings.title')}
+                data-testid="market-settings"
+              >
+                <Settings size={14} aria-hidden="true" />
+              </button>
+            )}
             <button
               type="button"
               className="dsh-invest-market-icon-button"
@@ -229,6 +246,13 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
           );
         })}
       </Pager>
+
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => { setSettingsOpen(false); }}
+        pageKeys={settingsPages}
+        localeSource={localeSource}
+      />
     </main>
   );
 }

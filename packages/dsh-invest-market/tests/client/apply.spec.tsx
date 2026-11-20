@@ -217,11 +217,12 @@ describe('apply', () => {
     apply(host.ctx as never);
     host.runAll();
 
-    expect(host.registerTab).toHaveBeenCalledTimes(11);
+    expect(host.registerTab).toHaveBeenCalledTimes(13);
     type Tab = {
       id: string;
       templates: readonly string[];
       when: (ctx: { target: { instrumentId: string } }) => boolean;
+      order?: number;
       hide?: unknown;
       title: string | (() => string);
     };
@@ -235,14 +236,14 @@ describe('apply', () => {
     expect(typeof tab.title === 'function' ? tab.title() : tab.title).toBe('Constituents');
 
     const sectors = all.find((one) => one.id === 'market:sectors')!;
-    expect(sectors.templates).toEqual(['stock', 'etf']);
+    expect(sectors.templates).toEqual(['stock', 'etf', 'market:etf']);
     expect(sectors.when({ target: { instrumentId: 'tencent:600519' } })).toBe(true);
     expect(sectors.when({ target: { instrumentId: 'eastmoney.sh.etf:510050' } })).toBe(true);
     expect(sectors.when({ target: { instrumentId: 'eastmoney.index:000300' } })).toBe(false);
     expect(typeof sectors.title === 'function' ? sectors.title() : sectors.title).toBe('Sectors');
 
     const flow = all.find((one) => one.id === 'market:fund-flow')!;
-    expect(flow.templates).toEqual(['stock', 'etf']);
+    expect(flow.templates).toEqual(['stock', 'etf', 'market:etf']);
     expect(flow.when({ target: { instrumentId: 'tencent:600519' } })).toBe(true);
     expect(flow.when({ target: { instrumentId: 'eastmoney.index:000300' } })).toBe(false);
 
@@ -260,6 +261,11 @@ describe('apply', () => {
     expect(etf.templates).toEqual(['etf']);
     expect(etf.when({ target: { instrumentId: 'eastmoney.sh.etf:510050' } })).toBe(true);
     expect(etf.when({ target: { instrumentId: 'fmp:SPY' } })).toBe(true);
+
+    // 行情页自己的 ETF 模板把持仓放在第一位（order 11）。
+    const etfView = all.find((one) => one.id === 'market:etf-holdings-view')!;
+    expect(etfView.templates).toEqual(['market:etf']);
+    expect(etfView.order).toBe(11);
 
     const fundamentals = all.find((one) => one.id === 'market:fundamentals')!;
     expect(fundamentals.templates).toEqual(['stock']);
@@ -285,7 +291,7 @@ describe('apply', () => {
     expect(related.when({ target: { instrumentId: 'tencent:600519' } })).toBe(false);
 
     const options = all.find((one) => one.id === 'market:options')!;
-    expect(options.templates).toEqual(['etf']);
+    expect(options.templates).toEqual(['etf', 'market:etf']);
     expect(options.when({ target: { instrumentId: 'eastmoney.sh.etf:510050' } })).toBe(true);
     expect(options.when({ target: { instrumentId: 'eastmoney.sh.etf:159915' } })).toBe(false);
 
@@ -296,9 +302,9 @@ describe('apply', () => {
     expect(filter.hide({ source: 'core' })).toBe(true);
     expect(filter.hide({ source: 'plugin' })).toBe(false);
 
-    expect(host.registerTemplate).toHaveBeenCalledTimes(2);
+    expect(host.registerTemplate).toHaveBeenCalledTimes(4);
     const templateIds = host.registerTemplate.mock.calls.map((call) => (call[0] as { id: string }).id);
-    expect(templateIds).toEqual(['market:board', 'market:quote']);
+    expect(templateIds).toEqual(['market:board', 'market:quote', 'market:index', 'market:etf']);
   });
 
   it('有页面栈时点卡片压进核心页面栈，而不是窗口级浮层', async () => {
@@ -322,8 +328,8 @@ describe('apply', () => {
       kind: 'market:instrument',
       title: 'Hang Seng',
       params: expect.objectContaining({
-        instrumentId: 'sina:world-indices:hsi',
-        template: 'market:quote',
+        instrumentId: 'tencent.index:hkHSI',
+        template: 'market:index',
         price: 22410.8,
       }),
     }));
@@ -344,8 +350,8 @@ describe('apply', () => {
 
     expect(host.pagesOpen).not.toHaveBeenCalled();
     expect(host.detailOpen).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'sina:world-indices:hsi',
-      template: 'market:quote',
+      instrumentId: 'tencent.index:hkHSI',
+      template: 'market:index',
       quoteHint: { price: 22410.8, changePct: -1.89 },
     }));
     view.unmount();

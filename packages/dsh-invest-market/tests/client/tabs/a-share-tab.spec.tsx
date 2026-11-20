@@ -27,7 +27,7 @@ afterEach(() => {
 /** A 股六条 dataset 的一帧。 */
 function frames(options: { readonly marketStatus?: string; readonly trends?: boolean } = {}): Record<string, unknown> {
   return {
-    'tencent:index-quotes': {
+    'market:a-share-indices': {
       marketStatus: options.marketStatus ?? 'trading',
       quotes: [
         { id: 'sse', ticker: 'sh000001', price: 3534.83, previousClose: 3578, open: 3570, high: 3580, low: 3520, change: -43, changePct: -1.2, amount: 650_000_000_000, marketTime: '2026-11-20 15:00:00' },
@@ -43,7 +43,7 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
           unavailable: [],
         },
       }),
-    'eastmoney:breadth': { rising: 315, falling: 4953, flat: 25 },
+    'market:breadth': { rising: 315, falling: 4953, flat: 25 },
     'tencent:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
     'eastmoney:movers': {
       gainers: [{ ticker: '600519', name: '贵州茅台', price: 1500, changePct: 3.5 }],
@@ -56,6 +56,15 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
       industry: [{ code: 'BK1295', name: '其他数字媒体', changePct: 15 }],
       concept: [{ code: 'BK1051', name: '昨日连板', changePct: 1.17 }],
       unavailable: [],
+    },
+    'lixinger:index-fundamental': {
+      market: 'cn',
+      index: '000300',
+      asOf: '2026-11-20',
+      peTtm: 12.34,
+      peTtmPercentile10y: 18,
+      pb: 1.42,
+      dividendYieldPercent: 2.97,
     },
     'eastmoney:hot-sectors': {
       rows: [
@@ -116,7 +125,7 @@ function mountAShare(options: {
 }
 
 describe('AShareTab', () => {
-  it('默认「大盘」：指数 / 脉搏 / 资金三段，分时画进指数卡', async () => {
+  it('默认「大盘」：指数 / 脉搏 / 估值 / 资金四段，分时画进指数卡', async () => {
     mounted = mountAShare();
     await flush();
     const segments = mounted.queryAll('.dsh-invest-market-segment');
@@ -124,7 +133,7 @@ describe('AShareTab', () => {
     expect(segments[0]?.getAttribute('aria-pressed')).toBe('true');
     const sections = mounted.queryAll('section[data-section]');
     expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
-      'indices', 'pulse', 'capital-flow',
+      'indices', 'pulse', 'valuation', 'capital-flow',
     ]);
     expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);
     expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(1);
@@ -179,8 +188,8 @@ describe('AShareTab', () => {
   it('缓存帧上有重试，点了只重订阅这一条 dataset', async () => {
     const shared = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
     shared.save({
-      dataset: 'tencent:index-quotes',
-      data: frames()['tencent:index-quotes'],
+      dataset: 'market:a-share-indices',
+      data: frames()['market:a-share-indices'],
       asOf: Date.now(),
     });
     // 数据面不推新帧：能画出来的只可能来自缓存。
@@ -188,24 +197,24 @@ describe('AShareTab', () => {
     mounted = mountAShare({ data: fake.api, sharedCache: shared });
     await flush();
     expect(mounted.text()).toContain(DICT_EN['state.cached']);
-    const before = fake.callsOf('tencent:index-quotes');
+    const before = fake.callsOf('market:a-share-indices');
     const chip = mounted.queryAll('.dsh-invest-market-chip.is-action')[0] as HTMLElement | undefined;
     expect(chip).toBeDefined();
     await flush(() => { chip?.click(); });
-    expect(fake.callsOf('tencent:index-quotes')).toBe(before + 1);
+    expect(fake.callsOf('market:a-share-indices')).toBe(before + 1);
     // 其它 dataset 没有被这条重试带走。
-    expect(fake.callsOf('eastmoney:breadth')).toBe(1);
+    expect(fake.callsOf('market:breadth')).toBe(1);
     shared.dispose();
   });
 
-  it('点指数卡打开 eastmoney.index 详情', async () => {
+  it('点指数卡打开 tencent.index 详情', async () => {
     const open = vi.fn();
     mounted = mountAShare({ onOpenInstrument: open });
     await flush();
     const card = mounted.query('.dsh-invest-market-index.is-clickable') as HTMLElement | null;
     await flush(() => { card?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'eastmoney.index:000001',
+      instrumentId: 'tencent.index:sh000001',
       template: 'index',
       assetClass: 'index',
     }));

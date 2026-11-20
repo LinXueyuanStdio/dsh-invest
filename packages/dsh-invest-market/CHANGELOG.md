@@ -22,6 +22,59 @@
 - 美股 ETF 持仓（FMP）现在也能点开 `fmp:<ticker>`；北交所成员用 `tencent:bj…`
   打开，不再被推成深市。
 
+## 2026-11-21（指数 / ETF 详情页）
+
+- 指数详情页换了 K 线源：A 股指数走腾讯 `tencent.index`（`fqkline`），不再受东财
+  `push2his` socket hang up 影响；港股/美股六个指数（恒生/国企/恒生科技/道指/纳指/标普）
+  也有 K 线，用新的 `market:index` 模板 + `market:world-quote` tab。
+- 指数详情补 facts：今开 / 最高 / 最低 / 昨收 / 成交额（`tencent:index-quotes`），与个股
+  详情页的报价区对齐。
+- ETF 详情修正：标的 id 从 `eastmoney:<code>`（不存在的 venue）改为 `tencent:sh510300`
+  / `tencent:sz159915`，模板改用行情页自己的 `market:etf`（核心 `etf` 模板的 depth
+  对场内基金不适用）；持仓 tab 仍走东财 ETF dataset，资金流/板块的场内基金市场判定
+  修好（5/6/9 沪，0/1/2/3 深，4/8 与 92 北）。
+- 腾讯 provider 新增只读 `tencent.index` venue（A 股 / 港股 / 美股指数，无目录/执行/详情）。
+
+## 2026-11-21（行情设置）
+
+- 新增**行情设置**：hero 齿轮打开对话框，按分类列出模块，支持开关、上下排序、恢复默认。
+  A 股按「大盘 / 板块 / 个股」三段分组；设置存 localStorage（`dsh-invest-market:modules:v1`），
+  刷新后仍生效。
+- 隐藏模块**不再订阅**：`useDataset` 增加 `enabled` 选项（false 时既不订阅也不读缓存），
+  页面用 `ModuleSlot` 决定挂载；顺序用 flex `order`，不改 JSX。
+- 对话框 portal 到 body（页面根的 container-type 会裁 fixed 后代），主题变量同时声明在
+  面板与遮罩上。
+
+## 2026-11-21（涨跌榜、ETF 概况、加密 K 线）
+
+- **加密货币**点行改为打开 `binance:<SYM>USDT` 的 stock 模板：装了 Binance 就是带 K 线的
+  详情；没装时核心画「未覆盖」，报价与名称仍在。
+- **ETF** 加「ETF 概况」（理杏仁 `lixinger:fund-profile` + `fund-net-value`）：沪深300 /
+  科创50 / 黄金三只 ETF 的类型、成立日、最新净值。理杏仁基金端点没有规模/跟踪指数字段，
+  所以不画规模；没 Token 时整段隐藏。
+- **港股 / 美股** 加东财涨跌榜（`eastmoney:hk-movers` / `us-movers`，市场过滤
+  `m:116` / `m:105,m:106,m:107`）：一张 dataset 并发取涨幅与跌幅，哪张失败只坏哪张。
+
+## 2026-11-21（指数估值）
+
+- A 股「大盘」、港股、美股页新增**指数估值**（理杏仁 `lixinger:index-fundamental`）：
+  PE-TTM / PB / 股息率 + 十年分位细条。A 股三条（沪深300/上证50/中证500），港股两条
+  （恒生/恒生科技），美股两条（标普500/纳指）。
+- 需要理杏仁 Token（「投资设置 → 理杏仁」或 `LIXINGER_TOKEN`）：没配时三条都失败，
+  整段隐藏，报价页不受影响；配了才出现。
+- `market-pages.tsx` 把报价板与估值分成两个独立订阅：估值日频（1h 轮询），报价十秒级，
+  一条错误不拖垮另一条。
+
+## 2026-11-21（每个 tab 再补一块）
+
+- **期货**：加中金所国债期货 T/TF/TS/TL（`sina:futures` 到 24 个合约，四组：股指 / 国债 /
+  国内商品 / 外盘）。
+- **黄金**：加黄金 ETF（518880）与白银基金（161226），页面分现货 / 期货 / ETF 三组；
+  新浪解析新增沪深 `sh`/`sz` 前缀的个股列序。
+- **港股 / 美股**：各加一组（港股科技 5 只、中概股 5 只），两页从 10 格到 15 格。
+- **加密货币**：新增 `coingecko:global-stats` 总览（总市值 / 24h 成交额 / BTC 占比 /
+  24h 变动）与成交额榜（`sort=volume`，上游 `order=volume_desc`），从三榜变四榜 + 总览。
+
 ## 2026-11-21（十个分类补齐内容）
 
 - **全球页**按参考图补齐：九格指数（恒生/国企/日经、富时/DAX/CAC、道指/纳指/标普 500，

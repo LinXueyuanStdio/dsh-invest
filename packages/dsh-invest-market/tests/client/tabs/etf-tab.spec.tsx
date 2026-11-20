@@ -62,39 +62,54 @@ describe('EtfTab', () => {
     const { view, calls } = mountEtf();
     mounted = view;
     await flush();
-    expect(calls()).toBe(3); // 三种排序各订阅一次
+    // 三种排序各一次 + ETF 概况的三只 ×（资料 + 净值）。
+    expect(calls()).toBe(9);
     const card = view.query('[data-module="etf-amount"]');
     expect(card).not.toBeNull();
-    const rows = card?.querySelectorAll('.dsh-invest-market-row') ?? [];
+    const rows = card?.querySelectorAll('.dsh-invest-market-etf-row') ?? [];
     expect(rows).toHaveLength(2);
-    expect(rows[0]?.querySelector('.dsh-invest-market-name')?.textContent).toBe('沪深300ETF华泰柏瑞');
+    expect(rows[0]?.querySelector('.dsh-invest-market-etf-name')?.textContent).toBe('沪深300ETF华泰柏瑞');
     expect(rows[0]?.querySelector('.dsh-invest-market-code')?.textContent).toBe('510300');
-    expect(rows[0]?.querySelector('.dsh-invest-market-primary')?.textContent).toBe('-1.03%');
-    expect(rows[0]?.querySelector('.dsh-invest-market-primary')?.classList.contains('is-down')).toBe(true);
-    expect(rows[0]?.querySelector('.dsh-invest-market-secondary')?.textContent).toBe('1.20B');
+    expect(rows[0]?.querySelector('.dsh-invest-market-etf-price')?.textContent).toBe('4.018');
+    expect(rows[0]?.querySelector('.dsh-invest-market-etf-change')?.textContent).toBe('-1.03%');
+    expect(rows[0]?.querySelector('.dsh-invest-market-etf-change')?.classList.contains('is-down')).toBe(true);
+    expect(rows[0]?.querySelector('.dsh-invest-market-etf-amount')?.textContent).toBe('1.20B');
   });
 
-  it('点一行打开该 ETF 的详情（eastmoney:<code>，stock 模板）', async () => {
+  it('点一行打开该 ETF 的详情（腾讯 ETF venue，market:etf 模板）', async () => {
     const open = vi.fn();
     const { view } = mountEtf({ onOpenInstrument: open });
     mounted = view;
     await flush();
-    const row = view.query('[data-module="etf-amount"] .dsh-invest-market-row.is-clickable') as HTMLElement | null;
+    const row = view.query('[data-module="etf-amount"] .dsh-invest-market-etf-row.is-clickable') as HTMLElement | null;
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'eastmoney:510300',
-      template: 'stock',
+      instrumentId: 'tencent:sh510300',
+      template: 'market:etf',
       name: '沪深300ETF华泰柏瑞',
       price: 4.018,
     }));
   });
 
-  it('三张榜单：成交额 / 涨幅 / 跌幅', async () => {
+  it('三张榜单：成交额 / 涨幅 / 跌幅，窄栏默认只看第一张', async () => {
     const { view } = mountEtf();
     mounted = view;
     await flush();
-    const cards = view.queryAll('.dsh-invest-market-card');
-    expect(cards.map((one) => one.getAttribute('data-module'))).toEqual(['etf-amount', 'etf-gainers', 'etf-losers']);
+    const lanes = view.queryAll('.dsh-invest-market-etf-lane');
+    expect(lanes.map((one) => one.getAttribute('data-module'))).toEqual(['etf-amount', 'etf-gainers', 'etf-losers']);
+    expect(lanes.map((one) => one.getAttribute('data-active'))).toEqual(['true', 'false', 'false']);
+  });
+
+  it('分段控件切换榜单', async () => {
+    const { view } = mountEtf();
+    mounted = view;
+    await flush();
+    const buttons = view.queryAll('.dsh-invest-market-etf-switch .dsh-invest-market-segment');
+    expect(buttons.map((one) => one.textContent)).toEqual(['Turnover', 'Gainers', 'Losers']);
+    await flush(() => { (buttons[1] as HTMLButtonElement | undefined)?.click(); });
+    const lanes = view.queryAll('.dsh-invest-market-etf-lane');
+    expect(lanes.map((one) => one.getAttribute('data-active'))).toEqual(['false', 'true', 'false']);
+    expect(buttons[1]?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('页脚说清榜单口径', async () => {

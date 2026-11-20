@@ -23,6 +23,59 @@ export const GLOBAL_INDEX_TICKER: Partial<Record<GlobalAssetId, string>> = {
 };
 
 /**
+ * 全球指数 → 腾讯指数代码（`tencent.index` venue）。
+ *
+ * 只映射腾讯 fqkline 实测有 K 线的六个指数；日经/富时/DAX/CAC 没有可用的
+ * 指数 K 线，仍走 Sina 的 quote-only 页（宁可没有图，也不画一条空图）。
+ */
+export const TENCENT_GLOBAL_INDEX: Readonly<Record<string, string>> = {
+  hsi: 'hkHSI',
+  hscei: 'hkHSCEI',
+  hstech: 'hkHSTECH',
+  sp500: 'usINX',
+  nasdaq: 'usIXIC',
+  dji: 'usDJI',
+};
+
+/** 腾讯指数代码 → 全球指数 id（TENCENT_GLOBAL_INDEX 的反表）。 */
+const GLOBAL_INDEX_OF_TENCENT: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(TENCENT_GLOBAL_INDEX).map(([id, code]) => [code.toUpperCase(), id]),
+);
+
+/**
+ * 详情 target → 全球指数 id。
+ *
+ * 认两种写法：`sina:world-indices:<id>`（quote-only 页）与
+ * `tencent.index:<CODE>`（有 K 线的指数页）。后者的代码经反表回到 `hsi` 这类 id，
+ * 让报价 tab 继续读 `sina:world-indices` 的同一行。
+ * @param instrumentId - `venue:ticker`。
+ * @returns 全球指数 id；不是全球指数时 undefined。
+ */
+export function worldIndexIdOf(instrumentId: string): string | undefined {
+  const text = instrumentId.trim();
+  const direct = /^sina:world-indices:([a-z0-9-]+)$/i.exec(text);
+  if (direct?.[1] !== undefined) return direct[1];
+  const index = /^tencent\.index:([A-Za-z0-9.]+)$/.exec(text);
+  if (index?.[1] === undefined) return undefined;
+  return GLOBAL_INDEX_OF_TENCENT[index[1].toUpperCase()];
+}
+
+/**
+ * A 股 ETF 代码 → 腾讯 venue 的标的 id（`tencent:sh510300`）。
+ *
+ * 明明有东财 ETF venue，为什么用腾讯：ETF 页的图表走的是 `history` 切面，
+ * 东财 push2his 在部分网络下会 socket hang up（详情页只剩「Loading candles」），
+ * 腾讯的 fqkline 对场内基金稳定可用。ETF 持仓/期权/资金流 tab 仍按代码走
+ * 东财/理杏仁的 dataset，不依赖这个 venue。
+ * @param code - 6 位场内代码。
+ * @returns `tencent:sh510300` 一类；不是 6 位代码时 undefined。
+ */
+export function etfInstrumentOf(code: string): string | undefined {
+  if (!/^\d{6}$/.test(code)) return undefined;
+  return code.startsWith('5') ? `tencent:sh${code}` : `tencent:sz${code}`;
+}
+
+/**
  * 指数 ticker → 6 位指数代码。
  *
  * 只认显式市场前缀：`sh000001` 与 `sz399001` 的前缀是身份的一部分，裸 6 位里
@@ -115,7 +168,7 @@ export function eastmoneyStockOf(instrumentId: string): EastmoneyStockRef | unde
   let ticker = at >= 0 ? text.slice(at + 1) : text;
   if (venue === 'tencent') {
     if (/^\d{6}$/.test(ticker)) {
-      const market = ticker.startsWith('6') ? 'sh' : /^[48]/.test(ticker) ? 'bj' : 'sz';
+      const market = ticker.startsWith('92') ? 'bj' : /^[569]/.test(ticker) ? 'sh' : /^[48]/.test(ticker) ? 'bj' : 'sz';
       return { venue: `eastmoney.${market}.stock`, ticker };
     }
     if (/^(sh|sz|bj)\d{6}$/.test(ticker)) {
@@ -199,6 +252,20 @@ export function etfHoldingsOf(instrumentId: string): EtfHoldingsRef | undefined 
   }
   if ((venue === 'sse' || venue === 'szse') && /^\d{6}$/.test(ticker)) {
     return { id: 'eastmoney:etf-holdings', ticker, venue: `eastmoney.${venue === 'sse' ? 'sh' : 'sz'}.etf` };
+  }
+  /*
+   * 场内基金的详情页用腾讯 venue 画 K 线；持仓仍按东财 ETF 的代码取。
+   * 腾讯的 ETF 标的可以写成 `tencent:510300`，也可以是带市场前缀的
+   * `tencent:sh510300`（`etfInstrumentOf` 给的就是后者）——两种都要认，
+   * 否则详情页的「持仓」tab 永远不出现。
+   */
+  if (venue === 'tencent') {
+    const prefixed = /^(sh|sz)(\d{6})$/i.exec(ticker);
+    const code = prefixed?.[2] ?? ticker;
+    if (/^\d{6}$/.test(code) && /^[15]/.test(code)) {
+      const exchange = prefixed?.[1]?.toLowerCase() ?? (code.startsWith('5') ? 'sh' : 'sz');
+      return { id: 'eastmoney:etf-holdings', ticker: code, venue: `eastmoney.${exchange}.etf` };
+    }
   }
   if (venue === 'fmp' && /^[A-Z0-9.^-]{1,16}$/.test(ticker)) {
     return { id: 'fmp:etf-holdings', ticker };

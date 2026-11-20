@@ -39,12 +39,20 @@ const FRAME = {
   ],
 };
 
+const STATS = {
+  totalMarketCapUsd: 3_000_000_000_000,
+  totalVolumeUsd: 120_000_000_000,
+  btcDominancePct: 56.2,
+  marketCapChangePct24h: -3.5,
+  activeCoins: 21368,
+};
+
 /** 挂加密货币页。 */
 function mountCrypto(options: {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 } = {}): { view: Mounted; calls: ReturnType<typeof framesData>['calls'] } {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
-  const fake = framesData({ 'coingecko:top-coins': FRAME });
+  const fake = framesData({ 'market:crypto-top': FRAME, 'coingecko:global-stats': STATS });
   const props: MarketTabProps = {
     data: fake.api,
     localeSource: createLocaleSource(),
@@ -92,19 +100,32 @@ describe('CryptoTab', () => {
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
       instrumentId: 'binance:BTCUSDT',
-      template: 'market:quote',
+      template: 'stock',
       name: 'Bitcoin',
       price: 59404,
       changePct: -5.99,
     }));
   });
 
-  it('三张榜：市值 / 24h 涨幅 / 24h 跌幅', async () => {
+  it('四张榜：市值 / 成交额 / 24h 涨幅 / 24h 跌幅', async () => {
     const { view } = mountCrypto();
     mounted = view;
     await flush();
     const cards = view.queryAll('.dsh-invest-market-card');
-    expect(cards.map((one) => one.getAttribute('data-module'))).toEqual(['coin-cap', 'coin-gainers', 'coin-losers']);
+    expect(cards.map((one) => one.getAttribute('data-module'))).toEqual(['coin-cap', 'coin-volume', 'coin-gainers', 'coin-losers']);
+  });
+
+  it('总览条画总市值 / 24h 成交额 / BTC 占比 / 24h 变动', async () => {
+    const { view } = mountCrypto();
+    mounted = view;
+    await flush();
+    const stats = view.query('.dsh-invest-market-stats');
+    expect(stats).not.toBeNull();
+    expect(stats?.textContent).toContain('3.00T');
+    expect(stats?.textContent).toContain('120.00B');
+    expect(stats?.textContent).toContain('56.2%');
+    expect(stats?.textContent).toContain('-3.50%');
+    expect(stats?.querySelector('.dsh-invest-market-stat-value.is-down')).not.toBeNull();
   });
 
   it('页脚点名数据源与刷新节奏', async () => {

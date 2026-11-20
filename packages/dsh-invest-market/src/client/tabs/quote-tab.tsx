@@ -43,6 +43,7 @@ export const HK_QUOTE_CONFIG: QuotePageConfig = {
   groups: [
     { id: 'indices', titleKey: 'quotes.group.indices', ids: ['hsi', 'hscei', 'hstech'] },
     { id: 'blueChips', titleKey: 'quotes.group.hkBlue', ids: ['00700', '09988', '03690', '01810', '00939', '02318', '00388'] },
+    { id: 'tech', titleKey: 'quotes.group.hkTech', ids: ['09999', '09618', '00981', '01024', '09868'] },
   ],
   noteKey: 'quotes.note.hk',
   instrumentOf: (id) => `sina:hk:${id}`,
@@ -54,6 +55,7 @@ export const US_QUOTE_CONFIG: QuotePageConfig = {
   groups: [
     { id: 'indices', titleKey: 'quotes.group.indices', ids: ['dji', 'ixic', 'spx'] },
     { id: 'megaCaps', titleKey: 'quotes.group.usMega', ids: ['aapl', 'msft', 'nvda', 'tsla', 'amzn', 'googl', 'meta'] },
+    { id: 'china', titleKey: 'quotes.group.usChina', ids: ['pdd', 'baba', 'jd', 'nio', 'bidu'] },
   ],
   noteKey: 'quotes.note.us',
   instrumentOf: (id) => `sina:us:${id}`,
@@ -64,6 +66,7 @@ export const FUTURES_QUOTE_CONFIG: QuotePageConfig = {
   datasetId: 'sina:futures',
   groups: [
     { id: 'index', titleKey: 'quotes.group.indexFutures', ids: ['a50', 'hsiF', 'ym', 'nkF', 'if', 'ic', 'ih', 'im'] },
+    { id: 'bonds', titleKey: 'quotes.group.futuresBonds', ids: ['t', 'tf', 'ts', 'tl'] },
     { id: 'domestic', titleKey: 'quotes.group.futuresDomestic', ids: ['au', 'ag', 'cu', 'rb', 'i', 'sc', 'ru', 'm'] },
     { id: 'overseas', titleKey: 'quotes.group.futuresOverseas', ids: ['gc', 'si', 'cl', 'oil'] },
   ],
@@ -77,6 +80,7 @@ export const GOLD_QUOTE_CONFIG: QuotePageConfig = {
   groups: [
     { id: 'spot', titleKey: 'quotes.group.metalsSpot', ids: ['xau', 'xag'] },
     { id: 'futures', titleKey: 'quotes.group.metalsFutures', ids: ['gc', 'si', 'au', 'ag'] },
+    { id: 'etf', titleKey: 'quotes.group.metalsEtf', ids: ['518880', '161226'] },
   ],
   noteKey: 'quotes.note.gold',
   instrumentOf: (id) => `sina:metals:${id}`,
@@ -87,10 +91,14 @@ export const GOLD_QUOTE_CONFIG: QuotePageConfig = {
  * @param props - 页面 props + 配置。
  * @returns 页面内容。
  */
-export function QuoteTab(props: MarketTabProps & { readonly config: QuotePageConfig }): ReactNode {
-  const { data, cache, nonce, localeSource, config } = props;
+export function QuoteTab(props: MarketTabProps & {
+  readonly config: QuotePageConfig;
+  /** 模块被设置隐藏时置 false：不订阅。 */
+  readonly enabled?: boolean;
+}): ReactNode {
+  const { data, cache, nonce, localeSource, config, enabled = true } = props;
   const { t, locale } = useLocale(localeSource);
-  const state = useDataset<OverseasPayload>(data, config.datasetId, undefined, nonce, cache);
+  const state = useDataset<OverseasPayload>(data, config.datasetId, undefined, nonce, cache, { enabled });
   useReportDataTime([state], props.onDataTime);
 
   return (

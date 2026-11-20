@@ -49,6 +49,9 @@ describe('etfHoldingsOf', () => {
   it('东财/交易所/ FMP 都能归一', () => {
     expect(etfHoldingsOf('eastmoney.sh.etf:510050')).toMatchObject({ id: 'eastmoney:etf-holdings', ticker: '510050' });
     expect(etfHoldingsOf('sse:510050')).toMatchObject({ id: 'eastmoney:etf-holdings', venue: 'eastmoney.sh.etf' });
+    // 行情页打开 ETF 详情用的是带市场前缀的腾讯 id；不带前缀也要继续认。
+    expect(etfHoldingsOf('tencent:sh510300')).toMatchObject({ id: 'eastmoney:etf-holdings', ticker: '510300', venue: 'eastmoney.sh.etf' });
+    expect(etfHoldingsOf('tencent:159919')).toMatchObject({ id: 'eastmoney:etf-holdings', ticker: '159919', venue: 'eastmoney.sz.etf' });
     expect(etfHoldingsOf('fmp:SPY')).toEqual({ id: 'fmp:etf-holdings', ticker: 'SPY' });
     expect(etfHoldingsOf('eastmoney.sh.stock:600519')).toBeUndefined();
   });

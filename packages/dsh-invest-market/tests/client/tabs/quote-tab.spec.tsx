@@ -75,7 +75,7 @@ describe('QuoteTab', () => {
     expect(fake.calls()).toBe(1);
     expect(fake.callsOf('sina:hk')).toBe(1);
     const groups = mounted.queryAll('.dsh-invest-market-quote-region');
-    expect(groups.map((one) => one.getAttribute('data-group'))).toEqual(['indices', 'blueChips']);
+    expect(groups.map((one) => one.getAttribute('data-group'))).toEqual(['indices', 'blueChips', 'tech']);
     expect(mounted.text()).toContain('Hang Seng');
     expect(mounted.text()).toContain('Tencent');
     // 这一帧没有的资产标成暂不可用。
@@ -103,15 +103,16 @@ describe('QuoteTab', () => {
     expect(mounted.text()).toContain('Longbridge');
   });
 
-  it('期货页：12 个合约分国内 / 外盘两组', async () => {
+  it('期货页：24 个合约分股指 / 国债 / 国内商品 / 外盘四组', async () => {
     mounted = mountQuote('futures', FUTURES_QUOTE_CONFIG);
     await flush();
     const groups = mounted.queryAll('.dsh-invest-market-quote-region');
-    expect(groups.map((one) => one.getAttribute('data-group'))).toEqual(['index', 'domestic', 'overseas']);
+    expect(groups.map((one) => one.getAttribute('data-group'))).toEqual(['index', 'bonds', 'domestic', 'overseas']);
     const grids = mounted.queryAll('.dsh-invest-market-quote-grid');
     expect(grids[0]?.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(8);
-    expect(grids[1]?.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(8);
-    expect(grids[2]?.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(4);
+    expect(grids[1]?.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(4);
+    expect(grids[2]?.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(8);
+    expect(grids[3]?.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(4);
     expect(mounted.text()).toContain('Shanghai gold');
     expect(mounted.text()).toContain('Brent');
     expect(mounted.text()).toContain('CSI 300 futures');

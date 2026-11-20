@@ -18,10 +18,11 @@ import { EtfHoldingsTab } from './etf-holdings.tsx';
 import { IndexValuationTab } from './index-valuation.tsx';
 import { FundamentalsTab } from './fundamentals.tsx';
 import { GlobalQuoteTab } from './global-quote.tsx';
+import { WorldQuoteTab } from './world-quote.tsx';
 import { OptionsTab } from './options.tsx';
 import { RelatedEtfsTab } from './related-etfs.tsx';
 import { optionUnderlyingOf } from '../instrument-link.ts';
-import { globalIdOf } from '../instrument-link.ts';
+import { globalIdOf, worldIndexIdOf } from '../instrument-link.ts';
 import { etfHoldingsOf } from '../instrument-link.ts';
 import { eastmoneyStockOf, lixingerCompanyOf } from '../instrument-link.ts';
 import { boardCodeOfInstrument, indexCodeOfInstrument } from '../instrument-link.ts';
@@ -40,7 +41,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
   {
     id: 'market:options',
     titleKey: 'detail.options',
-    templates: ['etf'],
+    templates: ['etf', 'market:etf'],
     order: 110,
     when: (ctx) => optionUnderlyingOf(ctx.target.instrumentId) !== undefined,
     render: (ctx, deps) => createElement(OptionsTab, { ctx, deps }),
@@ -52,6 +53,14 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     order: 30,
     when: (ctx) => globalIdOf(ctx.target.instrumentId) !== undefined,
     render: (ctx, deps) => createElement(GlobalQuoteTab, { ctx, deps }),
+  },
+  {
+    id: 'market:world-quote',
+    titleKey: 'detail.worldQuote',
+    templates: ['market:quote', 'market:index'],
+    order: 30,
+    when: (ctx) => worldIndexIdOf(ctx.target.instrumentId) !== undefined,
+    render: (ctx, deps) => createElement(WorldQuoteTab, { ctx, deps }),
   },
   {
     id: 'market:fundamentals',
@@ -77,6 +86,19 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     when: (ctx) => etfHoldingsOf(ctx.target.instrumentId) !== undefined,
     render: (ctx, deps) => createElement(EtfHoldingsTab, { ctx, deps }),
   },
+  /*
+   * 详情页的 ETF 模板把「持仓」放在第一项：基金的持仓就是这只 ETF 的正文，
+   * 盘口 tab 反而没有数据（腾讯 detail 只认 0/3/6 开头的 A 股，5/1 开头的
+   * 场内基金不在其内），所以 market:etf 的默认 tab 集合里根本没有 core:depth。
+   */
+  {
+    id: 'market:etf-holdings-view',
+    titleKey: 'detail.etfHoldings',
+    templates: ['market:etf'],
+    order: 11,
+    when: (ctx) => etfHoldingsOf(ctx.target.instrumentId) !== undefined,
+    render: (ctx, deps) => createElement(EtfHoldingsTab, { ctx, deps }),
+  },
   {
     id: 'market:ownership',
     titleKey: 'detail.ownership',
@@ -96,7 +118,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
   {
     id: 'market:fund-flow',
     titleKey: 'detail.fundFlow',
-    templates: ['stock', 'etf'],
+    templates: ['stock', 'etf', 'market:etf'],
     order: 80,
     when: (ctx) => eastmoneyStockOf(ctx.target.instrumentId) !== undefined,
     render: (ctx, deps) => createElement(FundFlowTab, { ctx, deps }),
@@ -104,7 +126,7 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
   {
     id: 'market:sectors',
     titleKey: 'detail.sectors',
-    templates: ['stock', 'etf'],
+    templates: ['stock', 'etf', 'market:etf'],
     order: 70,
     when: (ctx) => eastmoneyStockOf(ctx.target.instrumentId) !== undefined,
     render: (ctx, deps) => createElement(SectorsTab, { ctx, deps }),

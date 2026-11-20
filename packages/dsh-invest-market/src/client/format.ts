@@ -33,6 +33,22 @@ export function formatPrice(value: number, locale: string): string {
 }
 
 /**
+ * ETF 价格：3 位小数。
+ *
+ * 场内基金按 0.001 报价，用股票的两小数会把 4.018 抹成 4.02 —— 在榜单里比较
+ * 几只 1 元附近的 ETF 时，这点差异正是它们在净值附近的全部信息。
+ * @param value - 数值。
+ * @param locale - `zh` / `en`。
+ * @returns 文本。
+ */
+export function formatEtfPrice(value: number, locale: string): string {
+  return new Intl.NumberFormat(locale.startsWith('en') ? 'en-US' : 'zh-CN', {
+    minimumFractionDigits: 3,
+    maximumFractionDigits: 3,
+  }).format(value);
+}
+
+/**
  * 计数（涨跌家数）：千分位、无小数。
  * @param value - 整数。
  * @param locale - `zh` / `en`。

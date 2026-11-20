@@ -50,13 +50,13 @@ main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type
 | tab | id | 覆盖 | 页面组件 | 数据源 |
 |---|---|---|---|---|
 | 全球 | `global` | 完整 | `tabs/global-tab.tsx` | `sina:world-indices` + `sina:futures`（股指期货）+ 要闻/快讯 |
-| A 股 | `a-share` | 完整 | `tabs/a-share-tab.tsx` | 三段：大盘（指数/分时/涨跌家数/成交额/资金流）· 板块（热点/热门板块）· 个股（涨停池/排行） |
-| 港股 | `hk` | 部分 | `tabs/quote-tab.tsx`（`sina:hk`） | 恒生/国企/恒生科技 + 7 只蓝筹 |
-| 美股 | `us` | 部分 | `tabs/quote-tab.tsx`（`sina:us`） | 道指/纳指/标普 500 + 7 只科技龙头 |
-| 加密货币 | `crypto` | 完整 | `tabs/crypto-tab.tsx` | `coingecko:top-coins` 的 市值 / 24h 涨跌 三榜 |
-| ETF | `etf` | 部分 | `tabs/etf-tab.tsx` | `eastmoney:etf-quotes` 的 成交额 / 涨幅 / 跌幅 三榜 |
-| 期货 | `futures` | 部分 | `tabs/quote-tab.tsx`（`sina:futures`） | 股指 8 + 国内商品主连 8 + 外盘 4 |
-| 黄金 | `gold` | 完整 | `tabs/quote-tab.tsx`（`sina:metals`） | 伦敦金银现货 + 纽约金银期货 + 上海金银主连 |
+| A 股 | `a-share` | 完整 | `tabs/a-share-tab.tsx` | 三段：大盘（指数/分时/涨跌家数/成交额/估值/资金流）· 板块（热点/热门板块）· 个股（涨停池/排行） |
+| 港股 | `hk` | 部分 | `tabs/market-pages.tsx`（`sina:hk`） | 恒生/国企/恒生科技 + 7 只蓝筹 + 5 只港股科技 + 东财港股涨跌榜；有 Token 时加恒生/恒生科技估值 |
+| 美股 | `us` | 部分 | `tabs/market-pages.tsx`（`sina:us`） | 道指/纳指/标普 500 + 7 只科技龙头 + 5 只中概股 + 东财美股涨跌榜；有 Token 时加标普/纳指估值 |
+| 加密货币 | `crypto` | 完整 | `tabs/crypto-tab.tsx` | `coingecko:top-coins` 的 市值 / 成交额 / 24h 涨跌 四榜 + `coingecko:global-stats` 总览；点行开 Binance 详情（K 线） |
+| ETF | `etf` | 部分 | `tabs/etf-tab.tsx` | `eastmoney:etf-quotes` 的 成交额 / 涨幅 / 跌幅 三榜；有 Token 时加「ETF 概况」（理杏仁 fund-profile + 最新净值） |
+| 期货 | `futures` | 部分 | `tabs/quote-tab.tsx`（`sina:futures`） | 股指 8 + 国债 4 + 国内商品主连 8 + 外盘 4 |
+| 黄金 | `gold` | 完整 | `tabs/quote-tab.tsx`（`sina:metals`） | 伦敦金银现货 + 纽约金银期货 + 上海金银主连 + 黄金/白银 ETF |
 | 可转债 | `convertible` | 部分 | `tabs/convertible-tab.tsx` | `sina:convertibles` 的 成交额 / 涨幅 / 跌幅 三榜 |
 | 全部分类 | `all` | — | `tabs/all-categories-tab.tsx` | 无订阅（索引） |
 
@@ -66,9 +66,19 @@ main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type
 ETF/可转债点名榜单口径；这些说明在页脚（`quotes.note.*` / `etf.note` /
 `convertible.note`），不是一句泛泛的「更多数据待接入」。
 
-「多榜」不是多条 dataset：ETF/转债/币都只有一个 dataset id，靠 `sort` 参数订阅三次；
-币的涨跌榜在 provider 里对市值前 100 本地排序（CoinGecko 的 `order` 不认涨跌幅）。
+「多榜」不是多条 dataset：ETF/转债/币都只有一个 dataset id，靠 `sort` 参数订阅多次；
+币的涨跌榜在 provider 里对市值前 100 本地排序（CoinGecko 的 `order` 不认涨跌幅），
+成交额榜直接用上游的 `order=volume_desc`。币页另订阅 `coingecko:global-stats` 画一条
+总市值 / 24h 成交额 / BTC 占比 / 24h 变动的总览。
 三张卡各自带数据态与重试，一张失败不影响另外两张。
+
+**ETF 概况也是可选增强**：理杏仁的基金端点按代码逐只查，且**没有规模/跟踪指数字段**
+（只有类型、场内场外、成立日），所以这里固定取沪深300 / 科创50 / 黄金三只 ETF 的
+类型、成立日与最新净值，不编「规模」。没有 Token 时整段隐藏。
+
+**指数估值是可选增强**：`lixinger:index-fundamental` 需要理杏仁 Token。三条（A 股）或
+两条（港股/美股）都失败时整段隐藏，不在页面上摆「数据源暂时不可用」；有 Token 时先进
+loading 再出数。分位点画成 0–100 的细条（≤30 accent、≥70 warn），比写「贵/便宜」客观。
 
 港股/美股/期货/黄金共用 `quote-tab.tsx`：只有 dataset、分组、标签与页脚说明不同，
 所以是一份带配置的页面（`HK_QUOTE_CONFIG` 等），不是四份复制。报价板本身

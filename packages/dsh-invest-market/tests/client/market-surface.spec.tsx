@@ -40,7 +40,7 @@ function globalFrame(): Record<string, unknown> {
 /** 所有页面都会用到的帧（够让 A 股页有内容）。 */
 const FRAMES: Record<string, unknown> = {
   'sina:world-indices': globalFrame(),
-  'tencent:index-quotes': {
+  'market:a-share-indices': {
     marketStatus: 'trading',
     quotes: [{ id: 'sse', ticker: 'sh000001', price: 3534.83, previousClose: 3578, open: 3570, high: 3580, low: 3520, change: -43, changePct: -1.2, amount: 650_000_000_000, marketTime: '2026-11-20 15:00:00' }],
     unavailable: ['szse', 'chinext', 'star50'],
@@ -49,7 +49,7 @@ const FRAMES: Record<string, unknown> = {
     series: [{ id: 'sse', previousClose: 3578, points: [{ time: '09:30', price: 3570, averagePrice: 3571 }, { time: '09:31', price: 3560, averagePrice: 3565 }] }],
     unavailable: [],
   },
-  'eastmoney:breadth': { rising: 315, falling: 4953, flat: 25 },
+  'market:breadth': { rising: 315, falling: 4953, flat: 25 },
   'tencent:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
   'eastmoney:movers': { gainers: [], losers: [], netInflow: [], netOutflow: [], unavailable: [] },
   'eastmoney:hotspots': { industry: [], concept: [], unavailable: [] },
@@ -247,5 +247,37 @@ describe('行情页的壳', () => {
       expect(tab?.getAttribute('aria-controls')).toBe(panel?.getAttribute('id'));
       expect(panel?.getAttribute('aria-labelledby')).toBe(tab?.getAttribute('id'));
     }
+  });
+});
+
+describe('行情设置入口', () => {
+  it('gear 打开设置：隐藏「全球指数」后分区消失，恢复默认后回来', async () => {
+    mounted = mountSurface();
+    await settle();
+    expect(mounted.query('section[data-section="global-indices"]')).not.toBeNull();
+    const gear = mounted.query('[data-testid="market-settings"]') as HTMLElement | null;
+    await flush(() => { gear?.click(); });
+    const toggle = document.querySelector<HTMLButtonElement>('[data-settings-toggle="g.indices"]');
+    expect(toggle).not.toBeNull();
+    await flush(() => { toggle?.click(); });
+    await flush(() => { document.querySelector<HTMLButtonElement>('[data-testid="market-settings-close"]')?.click(); });
+    expect(document.querySelector('[data-testid="market-settings-dialog"]')).toBeNull();
+    expect(mounted.query('section[data-section="global-indices"]')).toBeNull();
+
+    // 恢复默认：再开设置，点「恢复默认」。
+    await flush(() => { (mounted?.query('[data-testid="market-settings"]') as HTMLElement | null)?.click(); });
+    const reset = [...(document.querySelectorAll<HTMLButtonElement>('[data-testid="market-settings-dialog"] button'))]
+      .find((node) => node.textContent === DICT_EN['settings.reset']) as HTMLButtonElement | undefined;
+    await flush(() => { reset?.click(); });
+    await flush(() => { document.querySelector<HTMLButtonElement>('[data-testid="market-settings-close"]')?.click(); });
+    expect(mounted.query('section[data-section="global-indices"]')).not.toBeNull();
+  });
+
+  it('期货页（只有一个模块）没有设置入口', async () => {
+    mounted = mountSurface();
+    await settle();
+    const tab = mounted.query('[role="tab"][data-category="futures"]') as HTMLElement | null;
+    await flush(() => { tab?.click(); });
+    expect(mounted.query('[data-testid="market-settings"]')).toBeNull();
   });
 });
