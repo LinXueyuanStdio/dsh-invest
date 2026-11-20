@@ -898,7 +898,7 @@ describe('apply 的接线', () => {
     const body = json(call(routes[0]!.handler, { url: '/health' }));
     expect(body.stages).toBe(3);
     expect(body.prefs).toEqual(DEFAULT_PREFS);
-    expect(body.scenes).toMatchObject({ registered: 0, rows: 0, pending: 0, writeErrors: 0 });
+    expect(body.scenes).toMatchObject({ registered: 4, app: 0, planes: 4, rows: 0, pending: 0, writeErrors: 0 });
   });
 
   test('webServer 缺席时不抛错(缺服务只是少一条路由)', () => {
