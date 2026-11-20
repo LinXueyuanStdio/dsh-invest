@@ -170,6 +170,8 @@ function bindingsOf(overrides: Partial<PluginPageBindings> = {}): PluginPageBind
     localeSource: localeOf(),
     settings: createInvestSettings(),
     open: seatOf(),
+    // 场景段有自己的用例；这里给一个空替身，避免插件页测试去发真实请求。
+    scenes: { list: async () => [], setExcluded: async () => {} },
     ...overrides,
   };
 }
