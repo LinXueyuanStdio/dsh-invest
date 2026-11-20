@@ -15,7 +15,11 @@ export type ProviderGroupId = 'a-share' | 'global-equity' | 'crypto' | 'predicti
 /** 一行能标的能力；文案在字典里（`chip.*`）。 */
 export type ProviderChip =
   | 'quote' | 'catalog' | 'detail' | 'news' | 'filing'
-  | 'rank' | 'profile' | 'trading' | 'community' | 'snapshot';
+  | 'rank' | 'profile' | 'trading' | 'community' | 'snapshot'
+  /** 指数/成分这类「不是一只票」的标的。 */
+  | 'index'
+  /** 估值、财务三表、财务指标这类基本面数据面。 */
+  | 'fundamental';
 
 /** 一个 provider（或工作台组件）的展示分类。 */
 export interface ProviderCatalogEntry {
@@ -34,6 +38,13 @@ export interface ProviderCatalogEntry {
   readonly docs: string;
   /** 是否注册了 provider 配置后端（决定行页里有没有字段）。 */
   readonly configurable?: boolean;
+  /**
+   * 只在「首页 / 自己的路由」里工作、**不注册 invest 数据面**（venue / dataset / 配置都没有）。
+   *
+   * 行页据此说「首页应用（登录 + tab）」而不是「未注册（可能已停用）」—— 后者对这类包是
+   * 错的：它明明装上了，只是不从投资数据面供货。目前只有 Viben（社区登录 + 三个首页 tab）。
+   */
+  readonly appOnly?: boolean;
 }
 
 /** 分组元数据；标题/说明的文案在字典里。 */
@@ -57,7 +68,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
 
-/** 16 个数据源。 */
+/** 20 个数据源。 */
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-tencent-finance',
@@ -70,13 +81,24 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     docs: `${REPO}/integrations/dsh-invest-provider-tencent-finance`,
   },
   {
+    package: 'dsh-invest-provider-tushare',
+    title: { zh: 'TuShare A 股', en: 'TuShare A-shares' },
+    group: 'a-share',
+    order: 15,
+    chips: ['quote', 'catalog', 'rank', 'fundamental'],
+    summary: { zh: '沪深京 A 股目录与日/周/月 K 线（前/后复权），需 Token；另有估值、财务与资金面数据面。', en: 'Shanghai/Shenzhen/Beijing A-share directory and daily/weekly/monthly bars (qfq/hfq), token required; plus valuation, fundamentals and money-flow datasets.' },
+    coverage: { zh: '沪深京 A 股（沪 / 深 / 北三份 venue）；日线 / 周线 / 月线（前复权、后复权），估值、财务三表、财务指标、资金流、龙虎榜、股东户数、分红', en: 'Shanghai/Shenzhen/Beijing A-shares (three venues); daily/weekly/monthly (qfq and hfq), valuation, three statements, indicators, money flow, top list, holder count and dividends' },
+    docs: `${REPO}/integrations/dsh-invest-provider-tushare`,
+    configurable: true,
+  },
+  {
     package: 'dsh-invest-provider-eastmoney',
     title: { zh: '东方财富 ETF', en: 'Eastmoney ETFs' },
     group: 'a-share',
     order: 20,
     chips: ['quote', 'catalog', 'rank'],
     summary: { zh: '沪深场内 ETF 目录与前复权 K 线；附 A 股新闻与 F10。', en: 'Shanghai/Shenzhen listed ETF directory and adjusted bars; plus A-share news and profiles.' },
-    coverage: { zh: '沪深场内 ETF；前复权日线、A 股新闻与 F10', en: 'Shanghai/Shenzhen listed ETFs; adjusted daily bars, A-share news and company profiles' },
+    coverage: { zh: '沪深场内 ETF；前复权日线、A 股新闻与 F10、板块资金流与市场宽度', en: 'Shanghai/Shenzhen listed ETFs; adjusted daily bars, A-share news and profiles, capital flow and market breadth' },
     docs: `${REPO}/integrations/dsh-invest-provider-eastmoney`,
   },
   {
@@ -106,17 +128,49 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     order: 50,
     chips: ['rank'],
     summary: { zh: 'A 股人气热榜与题材归因；只读榜单。', en: 'A-share popularity rankings and theme attribution; read-only.' },
-    coverage: { zh: 'A 股人气榜、题材归因与涨停揭秘', en: 'A-share popularity ranking, theme attribution and limit-up breakdown' },
+    coverage: { zh: 'A 股人气榜、题材归因、涨停揭秘与北向分钟', en: 'A-share popularity ranking, theme attribution, limit-up breakdown and northbound minutes' },
     docs: `${REPO}/integrations/dsh-invest-provider-ths`,
+  },
+  {
+    package: 'dsh-invest-provider-lixinger',
+    title: { zh: '理杏仁', en: 'Lixinger' },
+    group: 'a-share',
+    order: 55,
+    chips: ['index', 'fundamental', 'filing', 'profile'],
+    summary: { zh: '指数估值/成分/跟踪基金与个股估值、财务、分红、质押、公告、基金净值；需 Token。', en: 'Index valuation/constituents/tracking funds plus company valuation, financials, dividends, pledges, filings and fund NAV; token required.' },
+    coverage: { zh: 'cn / hk / us 的指数与个股；估值与历史分位、成分、K 线、财务三表与指标、分红、股本变动、股权质押、公告，公募基金净值与分红', en: 'CN/HK/US indices and companies; valuation and percentiles, constituents, bars, financial statements and indicators, dividends, share changes, pledges, filings, fund NAV and distributions' },
+    docs: `${REPO}/integrations/dsh-invest-provider-lixinger`,
+    configurable: true,
+  },
+  {
+    package: 'dsh-invest-provider-cnindex',
+    title: { zh: '中证/国证指数', en: 'CSI/CNI indices' },
+    group: 'a-share',
+    order: 60,
+    chips: ['index'],
+    summary: { zh: '中证、国证官方指数成分、权重与估值；只有数据面。', en: 'Official CSI and CNI index constituents, weights and valuation; datasets only.' },
+    coverage: { zh: '中证（CSI）与国证（CNI）指数；成分名单、权重与估值', en: 'CSI and CNI indices; constituent lists, weights and valuation' },
+    docs: `${REPO}/integrations/dsh-invest-provider-cnindex`,
+  },
+  {
+    package: 'dsh-invest-provider-infoway',
+    title: { zh: 'Infoway 全球行情', en: 'Infoway global markets' },
+    group: 'global-equity',
+    order: 5,
+    chips: ['quote', 'catalog', 'detail'],
+    summary: { zh: '九个市场（美/港/A/日/印/韩/台/加密/外汇）的目录、多周期 K 线与盘口；需 API Key。', en: 'Nine markets (US/HK/CN/JP/IN/KR/TW/crypto/FX): directory, multi-timeframe bars and depth; API key required.' },
+    coverage: { zh: '美股 / 港股 / A 股 / 日股 / 印股 / 韩股 / 台股 / 加密货币 / 外汇；标的目录、多周期 K 线与买卖盘', en: 'US / HK / A-share / Japan / India / Korea / Taiwan / crypto / FX; symbol directory, multi-timeframe bars and order book' },
+    docs: `${REPO}/integrations/dsh-invest-provider-infoway`,
+    configurable: true,
   },
   {
     package: 'dsh-invest-provider-fmp',
     title: { zh: 'FMP 美股', en: 'FMP US equities' },
     group: 'global-equity',
     order: 10,
-    chips: ['quote', 'catalog', 'news'],
-    summary: { zh: '美股日线与标的目录；需要 FMP API Key。', en: 'US daily bars and symbol directory; FMP API key required.' },
-    coverage: { zh: '美股 EOD、股票 / ETF 目录；简况与新闻', en: 'US EOD bars, stock/ETF directories, profiles and news' },
+    chips: ['quote', 'catalog', 'profile', 'news'],
+    summary: { zh: '美股日线与标的目录；简况与新闻，需 FMP API Key。', en: 'US daily bars and symbol directory; profiles and news, FMP API key required.' },
+    coverage: { zh: '美股 EOD、股票 / ETF 目录；简况、新闻、指数成分与 ETF 持仓', en: 'US EOD bars, stock/ETF directories; profiles, news, index constituents and ETF holdings' },
     docs: `${REPO}/integrations/dsh-invest-provider-fmp`,
     configurable: true,
   },
@@ -136,9 +190,9 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     title: { zh: 'Binance 行情与交易', en: 'Binance market & trading' },
     group: 'crypto',
     order: 10,
-    chips: ['quote', 'trading'],
-    summary: { zh: '加密现货/永续 K 线；可接实盘或测试网账户下单。', en: 'Crypto spot/perpetual bars; connect a live or testnet account to trade.' },
-    coverage: { zh: '现货、USDⓈ-M 永续、COIN-M；K 线、详情与交易', en: 'Spot, USDⓈ-M perpetuals, COIN-M; bars, detail and trading' },
+    chips: ['quote', 'snapshot', 'detail', 'trading'],
+    summary: { zh: '加密现货/永续 K 线、24h 快照与盘口；可接实盘或测试网账户下单。', en: 'Crypto spot/perpetual bars, 24h snapshots and depth; connect a live or testnet account to trade.' },
+    coverage: { zh: '现货、USDⓈ-M 永续、COIN-M；K 线、24h 快照、详情与交易', en: 'Spot, USDⓈ-M perpetuals, COIN-M; bars, 24h snapshots, detail and trading' },
     docs: `${REPO}/integrations/dsh-invest-provider-binance`,
     configurable: true,
   },
@@ -147,9 +201,9 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     title: { zh: 'CCXT 多交易所', en: 'CCXT exchanges' },
     group: 'crypto',
     order: 20,
-    chips: ['quote', 'trading'],
+    chips: ['quote', 'catalog', 'trading'],
     summary: { zh: 'CCXT 接入的加密交易所；精选 6 家，长尾自动发现。', en: 'Crypto exchanges through CCXT; six curated venues plus long-tail discovery.' },
-    coverage: { zh: '精选 6 家 + 运行时发现的长尾交易所', en: 'Six curated exchanges plus long-tail venues discovered at runtime' },
+    coverage: { zh: '精选 6 家 + 运行时发现的长尾交易所；目录、K 线、盘口与交易', en: 'Six curated exchanges plus long-tail venues discovered at runtime; directory, bars, depth and trading' },
     docs: `${REPO}/integrations/dsh-invest-provider-ccxt`,
     configurable: true,
   },
@@ -169,9 +223,9 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     title: { zh: 'Polymarket 预测市场', en: 'Polymarket' },
     group: 'prediction',
     order: 10,
-    chips: ['quote', 'catalog'],
+    chips: ['quote', 'catalog', 'profile'],
     summary: { zh: '事件合约概率的目录、K 线与简况；只读。', en: 'Event-contract probability directory, bars and profiles; read-only.' },
-    coverage: { zh: '事件合约；概率 K 线、目录与简况（只读）', en: 'Event contracts; probability bars, directory and profiles (read-only)' },
+    coverage: { zh: '事件合约；概率 K 线、目录与简况（只读，不含下单）', en: 'Event contracts; probability bars, directory and profiles (read-only, no orders)' },
     docs: `${REPO}/integrations/dsh-invest-provider-polymarket`,
   },
   {
@@ -210,8 +264,8 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     group: 'discovery',
     order: 10,
     chips: ['snapshot'],
-    summary: { zh: '上证、恒生、纳指、韩综、日经、布伦特、纽约金的实时快照。', en: 'Live snapshots of SSE, Hang Seng, Nasdaq, KOSPI, Nikkei, Brent and NY gold.' },
-    coverage: { zh: '上证、恒生、纳指、韩综、日经、布伦特、纽约金的实时快照', en: 'Live snapshots of SSE, Hang Seng, Nasdaq, KOSPI, Nikkei, Brent and NY gold' },
+    summary: { zh: '全球指数、期货、贵金属与可转债的快照；免 Key。', en: 'Snapshots of global indices, futures, metals and convertibles; no key needed.' },
+    coverage: { zh: '上证、恒生、纳指、韩综、日经、布伦特、纽约金的实时快照；另含港股、期货、贵金属、可转债与指数成分', en: 'Live snapshots of SSE, Hang Seng, Nasdaq, KOSPI, Nikkei, Brent and NY gold; plus HK, futures, metals, convertibles and index constituents' },
     docs: `${REPO}/integrations/dsh-invest-provider-sina`,
   },
   {
@@ -220,9 +274,12 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     group: 'discovery',
     order: 20,
     chips: ['community'],
-    summary: { zh: '社区关注/推荐/热榜与「今天炒什么」；匿名可读。', en: 'Community following/recommendations/hot list and the daily pick; readable anonymously.' },
-    coverage: { zh: '关注 / 推荐 / 热榜与「今天炒什么」；匿名可读', en: 'Following / recommendations / hot list and the daily community pick; readable anonymously' },
+    // 没有 venue、也没有注册 dataset：数据走自己的 `/dsh-invest-viben/*` 路由；账号登录与
+    // 三个首页 tab 都经 `ctx.investHome` 注入。
+    summary: { zh: '社区账号登录（GitHub / Google / 邮箱）与关注 / 推荐 / 热榜三个首页 tab；匿名可读。', en: 'Community sign-in (GitHub / Google / email) and following / recommendations / hot list home tabs; readable anonymously.' },
+    coverage: { zh: '账号登录（OAuth：GitHub / Google，或邮箱）+ 首页的关注 / 推荐 / 热榜；数据走本包自己的路由，不注册 invest 数据面', en: 'Account sign-in (GitHub / Google OAuth or email) plus the following / recommendations / hot list home tabs; served by the package’s own routes, no invest data surface registered' },
     docs: `${REPO}/integrations/dsh-invest-provider-viben`,
+    appOnly: true,
   },
 ];
 

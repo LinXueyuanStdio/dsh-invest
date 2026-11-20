@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "DSH Invest Workbench",
-    "description": "One install for charts, watchlist, portfolio and sixteen sources; turning it off removes them all. Quotes come from each source; keys live under Invest → Settings → Provider configuration.",
+    "description": "One install for charts, watchlist, portfolio and twenty data sources (A-shares, HK/US equities, crypto, prediction markets); turning it off removes them all. Quotes come from each source; keys live under Invest → Settings → Provider configuration.",
     "detail": "docs/DETAIL.md"
   }
 }

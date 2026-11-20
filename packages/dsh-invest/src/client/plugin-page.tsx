@@ -10,7 +10,7 @@
  *  1. **只在该去的时候画**:按钮要求 subject 是含内核行的 bundle、已启用,并且
  *     此刻真的能打开(有 `layout` 能力)—— 不画按下去没反应的按钮;
  *  2. **无卡片**:总览是一行摘要 + 七个分组行;行页是平铺段,没有边框盒子;
- *  3. **每个源都有行页**:16 个 provider 都注册 `plugins.row.config`;有配置的源
+ *  3. **每个源都有行页**:20 个 provider 都注册 `plugins.row.config`;有配置的源
  *     给字段,没有的源给覆盖 / 状态 / 文档 —— 「点标题有东西看」是统一的。
  *
  * @module dsh-invest/client/plugin-page
@@ -19,7 +19,7 @@
 import { createElement, useCallback, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Button, Modal, StateDot, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import { RefreshCw, Search, Settings, TrendingUp } from 'lucide-react';
-import { NAMESPACE, PANEL_ID } from './constants.ts';
+import { NAMESPACE, PANEL_ID, WORKBENCH_BUNDLE } from './constants.ts';
 import { describeError } from '../shared/errors.ts';
 import type { ProviderConfigApi, ProviderConfigList } from './provider-config-api.ts';
 import type { ProviderStatusApi } from './provider-status-api.ts';
@@ -33,6 +33,7 @@ import {
   catalogEntryOf,
   type ProviderChip,
 } from './provider-catalog.ts';
+import { BADGE_ID, ProviderBadges, ProviderDetailSection, SECTION_ID } from './plugin-detail.tsx';
 import { ProviderConfigEditor } from './components/provider-settings.tsx';
 import { currentInvestService } from './invest/current.ts';
 import type { InvestSettingsStore } from './settings.ts';
@@ -51,8 +52,8 @@ const ACTIONS_ID = 'dsh-invest/open-invest';
 const NO_TOGGLE_SUBSCRIBE = (): (() => void) => () => {};
 const NO_TOGGLE_AVAILABLE = (): boolean => false;
 
-/** 开箱装的组合包;它是 workbench 页的 keyed 席位 key。 */
-export const WORKBENCH_BUNDLE = 'dsh-invest-workbench';
+/** 开箱装的组合包;它是 workbench 页的 keyed 席位 key。定义在 `constants.ts`（值循环）。 */
+export { WORKBENCH_BUNDLE };
 
 /** 打开投资页的能力面。 */
 export interface OpenInvestSeat {
@@ -291,12 +292,18 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
   const known = ready !== undefined;
   const byPackage = new Map((ready?.providers ?? []).map((entry) => [entry.package, entry] as const));
   const providers = PROVIDER_CATALOG;
+  /*
+   * 「在跑」= 出现在 /provider-status 里，**或者**是只做首页的包（Viben：有首页 tab，
+   * 不注册 invest 数据面）。后者永远不在状态表里，按状态表算会让它显得「已关闭」。
+   */
+  const activeOf = (entry: { readonly package: string; readonly appOnly?: boolean }): boolean =>
+    byPackage.has(entry.package) || entry.appOnly === true;
   const needsOf = (packageName: string): boolean => {
     const entry = byPackage.get(packageName);
     return entry !== undefined && entry.configs.length > 0 && !entry.configured;
   };
   const failedOf = (packageName: string): boolean => byPackage.get(packageName)?.health?.lastError !== undefined;
-  const running = providers.filter((entry) => byPackage.has(entry.package)).length;
+  const running = providers.filter(activeOf).length;
   const needs = providers.filter((entry) => needsOf(entry.package)).length;
   const failed = providers.filter((entry) => failedOf(entry.package)).length;
   const totalMeta = status.status === 'loading'
@@ -314,7 +321,7 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
 
   const groupMeta = (members: readonly { readonly package: string }[]): string => known
     ? kit.t('pluginPage.groupEnabled', {
-      on: members.filter((entry) => byPackage.has(entry.package)).length,
+      on: members.filter(activeOf).length,
       total: members.length,
     })
     : kit.t('pluginPage.groupCount', { count: members.length });
@@ -326,6 +333,7 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
     const error = errors[packageName];
     if (error !== undefined) return { tone: 'error', text: kit.t('pluginPage.toggleFailed', { message: error }) };
     if (restart[packageName] === true) return { tone: 'warning', text: kit.t('pluginPage.restartRequired') };
+    if (catalogEntryOf(packageName)?.appOnly === true) return { tone: 'done', text: kit.t('pluginPage.stateAppOnly') };
     if (!byPackage.has(packageName)) return { tone: 'idle', text: kit.t('pluginPage.stateOff') };
     if (failedOf(packageName)) return { tone: 'error', text: kit.t('pluginPage.stateFailed') };
     if (needsOf(packageName)) return { tone: 'warning', text: kit.t('pluginPage.stateNeedsConfig') };
@@ -543,6 +551,8 @@ function UsageLine({ usage, kit, onRetry }: {
   const entry = usage.entry;
   const parts = [
     entry.venues.length === 0 ? undefined : kit.t('providerPage.statusVenues', { count: entry.venues.length }),
+    // 只有数据集、没有 venue 的源（榜单 / 快照 / 指数成分）靠这一格才看得出它在跑什么。
+    entry.datasets.length === 0 ? undefined : kit.t('providerPage.statusDatasets', { count: entry.datasets.length }),
     entry.inUse.charts === 0 ? undefined : kit.t('providerPage.statusInUseCharts', { count: entry.inUse.charts }),
     entry.inUse.watchlist === 0 ? undefined : kit.t('providerPage.statusInUseWatchlist', { count: entry.inUse.watchlist }),
     entry.configs.length === 0 ? undefined : entry.configured ? kit.t('providerPage.statusConfigured') : kit.t('providerPage.statusNotConfigured'),
@@ -640,7 +650,9 @@ function ProviderDialog({ packageName, bindings, onClose }: {
     contentClassName: 'dsh-invest-provider-dialog-body',
   },
   createElement('div', { className: 'dsh-invest-provider-dialog-surface' },
-    createElement(UsageLine, { usage: usage.usage, kit, onRetry: usage.reload }),
+    catalog?.appOnly === true
+      ? createElement('p', { className: 'dsh-invest-provider-note', role: 'status' }, kit.t('providerPage.appOnlyNote'))
+      : createElement(UsageLine, { usage: usage.usage, kit, onRetry: usage.reload }),
     catalog === undefined
       ? null
       : createElement('div', { className: 'dsh-invest-provider-coverage' },
@@ -697,7 +709,9 @@ export function ProviderRowPage({ view, packageName, bindings }: { readonly view
   };
 
   return createElement('div', { className: 'dsh-invest-provider-config', 'data-testid': `plugin-provider-${packageName}` },
-    createElement(UsageLine, { usage: usage.usage, kit, onRetry: usage.reload }),
+    catalog?.appOnly === true
+      ? note(kit.t('providerPage.appOnlyNote'))
+      : createElement(UsageLine, { usage: usage.usage, kit, onRetry: usage.reload }),
     catalog === undefined
       ? null
       : createElement('div', { className: 'dsh-invest-provider-coverage' },
@@ -784,6 +798,24 @@ export function installPluginPage(ctx: ClientCtx, deps: InstallPluginPageDeps): 
     );
   }), 'dsh-invest: plugin page action');
 
+  /*
+   * 标题旁的徽章与正文末尾的分区（都是 list 席位：宿主把整页的 subject 递进来，
+   * 由组件自己决定认不认领）。副作用是「每个 provider 的行页都各自显示自己的
+   * 已配置状态、行情源/数据面数量，以及具体注册了哪些 id」。
+   */
+  for (const [name, id, Component] of [
+    ['plugins.detail.badge', BADGE_ID, ProviderBadges],
+    ['plugins.detail.section', SECTION_ID, ProviderDetailSection],
+  ] as const) {
+    ctx.effect(() => slots.inject(name, () => {
+      if (entrySeated(ctx, name, id)) return undefined;
+      return slots.register(
+        { name, id, locale: NAMESPACE },
+        (props?: { subject?: unknown }) => createElement(Component, { subject: props?.subject, bindings }),
+      );
+    }), `dsh-invest: plugin ${name}`);
+  }
+
   /* workbench 的配置区:无卡片总览(摘要 + 七个分组行)。 */
   ctx.effect(() => slots.inject('plugins.bundle.config', () => {
     if (entrySeated(ctx, 'plugins.bundle.config', WORKBENCH_BUNDLE)) return undefined;
@@ -794,7 +826,7 @@ export function installPluginPage(ctx: ClientCtx, deps: InstallPluginPageDeps): 
   }), 'dsh-invest: workbench summary');
 
   /*
-   * 每个 provider 的行页（16 个）。两种宿主组合都要覆盖:
+   * 每个 provider 的行页（20 个）。两种宿主组合都要覆盖:
    *  · 装 workbench(行属于 workbench 的 patch);
    *  · 单独装某个 provider(它的 patch 自己声明同名行)。
    * 有配置后端的源在页内给字段,其余给覆盖 / 状态 / 文档 —— 每行都可点。

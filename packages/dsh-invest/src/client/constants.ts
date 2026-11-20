@@ -20,6 +20,15 @@
  */
 export const NAMESPACE = 'dsh-invest';
 
+/**
+ * 开箱装的组合包。
+ *
+ * 放在这里而不是 `plugin-page.tsx`：插件详情页的徽章/分区也要用它判断「这是不是
+ * workbench 这一包」，而那两个模块反过来被 `plugin-page` 引用 —— 常量留在页面文件里
+ * 会造出一个值循环（ESM 能跑，但求值顺序变成隐式契约）。
+ */
+export const WORKBENCH_BUNDLE = 'dsh-invest-workbench';
+
 /** 右侧栏 tab 类型 id(与 {@link NAMESPACE} 同值,单独导出只为让语义在调用点可读)。 */
 export const TAB_ID = NAMESPACE;
 
