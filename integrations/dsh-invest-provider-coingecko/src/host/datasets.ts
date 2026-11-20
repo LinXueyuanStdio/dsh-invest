@@ -20,6 +20,12 @@
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import { API_BASE, API_KEY_HEADER, REQUEST_HEADERS } from '../shared/descriptor.ts';
 import {
+  GLOBAL_STATS_CACHE_TTL_MS,
+  GLOBAL_STATS_DATASET,
+  GLOBAL_STATS_DESCRIPTION,
+  GLOBAL_STATS_MAX_BYTES,
+  GLOBAL_STATS_MIN_INTERVAL_MS,
+  GLOBAL_STATS_TITLE,
   TOP_COIN_SORTS,
   TOP_COINS_CACHE_TTL_MS,
   TOP_COINS_DATASET,
@@ -32,11 +38,12 @@ import {
   TOP_COINS_MIN_INTERVAL_MS,
   TOP_COINS_TITLE,
   type TopCoinRow,
+  type GlobalStatsPayload,
   type TopCoinSort,
   type TopCoinsPayload,
 } from '../shared/top-coins.ts';
 import type { CoingeckoAuth } from './auth.ts';
-import { marketsUrl } from './url.ts';
+import { globalStatsUrl, marketsUrl } from './url.ts';
 
 /** 失败原因；`code` 会被核心的 `datasetErrorOf` 折成客户端错误码。 */
 export class DatasetError extends Error {
@@ -107,7 +114,7 @@ export function paramsOf(params: Readonly<Record<string, unknown>>): TopCoinsPar
   }
   const rawSort = params['sort'];
   if (rawSort !== undefined && !TOP_COIN_SORTS.includes(rawSort as never)) {
-    throw new DatasetError('bad-args', 'sort 必须是 market_cap / gainers / losers。');
+    throw new DatasetError('bad-args', 'sort 必须是 market_cap / volume / gainers / losers。');
   }
   return { limit, sort: (rawSort ?? 'market_cap') as TopCoinSort };
 }
@@ -228,9 +235,9 @@ export function coingeckoDatasets(
     async read(ctx: DatasetReadContext): Promise<TopCoinsPayload> {
       const { limit, sort } = paramsOf(ctx.params);
       // 涨跌榜要先看一大页再本地排序：markets 端点不按涨跌幅排序。
-      const scan = sort === 'market_cap' ? limit : TOP_COINS_SCAN;
+      const scan = sort === 'gainers' || sort === 'losers' ? TOP_COINS_SCAN : limit;
       const key = await keyOf(options.auth);
-      const url = marketsUrl(scan, base);
+      const url = marketsUrl(scan, base, sort === 'volume' ? 'volume_desc' : 'market_cap_desc');
       const init = {
         headers: { ...REQUEST_HEADERS, ...(key === undefined ? {} : { [API_KEY_HEADER]: key }) },
       };
@@ -261,7 +268,7 @@ export function coingeckoDatasets(
       if (rows === undefined) {
         throw new DatasetError('upstream-error', 'CoinGecko 市值榜响应不是数组。');
       }
-      if (sort === 'market_cap') return { rows };
+      if (sort === 'market_cap' || sort === 'volume') return { rows };
       const sorted = [...rows].sort((a, b) => (sort === 'gainers'
         ? b.changePct24h - a.changePct24h
         : a.changePct24h - b.changePct24h));
@@ -269,5 +276,80 @@ export function coingeckoDatasets(
     },
   };
 
-  return [dataset];
+  return [dataset, globalStats(options)];
+}
+
+/** 数字字段：上游给 number 或数字字符串。 */
+function numberField(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value === 'string') {
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * 解析全球总览。
+ * @param body - 上游 JSON。
+ * @returns 总览；字段缺失/非数时 undefined（调用方折成 upstream-error）。
+ */
+export function parseGlobalStats(body: unknown): GlobalStatsPayload | undefined {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return undefined;
+  const data = (body as { data?: unknown }).data;
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return undefined;
+  const record = data as Record<string, unknown>;
+  const cap = record['total_market_cap'] as Record<string, unknown> | undefined;
+  const volume = record['total_volume'] as Record<string, unknown> | undefined;
+  const dominance = record['market_cap_percentage'] as Record<string, unknown> | undefined;
+  const totalMarketCapUsd = numberField(cap?.['usd']);
+  const totalVolumeUsd = numberField(volume?.['usd']);
+  const btcDominancePct = numberField(dominance?.['btc']);
+  const marketCapChangePct24h = numberField(record['market_cap_change_percentage_24h_usd']);
+  const activeCoins = numberField(record['active_cryptocurrencies']);
+  if (totalMarketCapUsd === undefined || totalVolumeUsd === undefined
+    || btcDominancePct === undefined || marketCapChangePct24h === undefined
+    || activeCoins === undefined) {
+    return undefined;
+  }
+  return { totalMarketCapUsd, totalVolumeUsd, btcDominancePct, marketCapChangePct24h, activeCoins };
+}
+
+/** 造 `coingecko:global-stats`。 */
+function globalStats(options: CoingeckoDatasetOptions): DatasetProvider {
+  const base = options.base ?? API_BASE;
+  return {
+    id: GLOBAL_STATS_DATASET,
+    title: GLOBAL_STATS_TITLE,
+    description: GLOBAL_STATS_DESCRIPTION,
+    minIntervalMs: GLOBAL_STATS_MIN_INTERVAL_MS,
+    cacheTtlMs: GLOBAL_STATS_CACHE_TTL_MS,
+    maxBytes: GLOBAL_STATS_MAX_BYTES,
+    classifyError: classifyDatasetError,
+    async read(ctx): Promise<GlobalStatsPayload> {
+      const key = await keyOf(options.auth);
+      const init = {
+        headers: { ...REQUEST_HEADERS, ...(key === undefined ? {} : { [API_KEY_HEADER]: key }) },
+      };
+      let response: { readonly status: number; readonly body: unknown };
+      try {
+        response = options.fetch === undefined
+          ? await ctx.port.fetchJson(globalStatsUrl(base), init)
+          : await options.fetch(globalStatsUrl(base), init);
+      } catch (error) {
+        throw new DatasetError('upstream-error', `CoinGecko 市场总览请求失败:${describeError(error)}`);
+      }
+      if (response.status === 429) {
+        throw new DatasetError('rate-limited', 'CoinGecko 限速(HTTP 429),请稍后再试。');
+      }
+      if (response.status < 200 || response.status >= 300) {
+        throw new DatasetError('upstream-error', `CoinGecko 市场总览返回 HTTP ${response.status}。`);
+      }
+      const stats = parseGlobalStats(response.body);
+      if (stats === undefined) {
+        throw new DatasetError('upstream-error', 'CoinGecko 市场总览响应缺少字段。');
+      }
+      return stats;
+    },
+  };
 }

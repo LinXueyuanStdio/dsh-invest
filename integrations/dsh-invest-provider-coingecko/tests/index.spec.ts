@@ -99,11 +99,11 @@ describe('apply', () => {
     expect(detail.accepts({ venue: 'tencent', symbol: '600519' })).toBe(false);
   });
 
-  it('注册市值榜 dataset coingecko:top-coins，并带 plugin 归属', () => {
+  it('注册市值榜与总览两个 dataset，并带 plugin 归属', () => {
     const { ctx, datasets } = fakeCtx();
     apply(ctx as never);
 
-    expect(datasets).toHaveLength(1);
+    expect(datasets.map((one) => one.id)).toEqual(['coingecko:top-coins', 'coingecko:global-stats']);
     const dataset = datasets[0]!;
     expect(dataset.id).toBe(TOP_COINS_DATASET);
     expect(dataset.id).toBe('coingecko:top-coins');
@@ -160,7 +160,7 @@ describe('apply', () => {
     const { ctx, manifests, datasets, disposers } = fakeCtx();
     apply(ctx as never);
     expect(manifests).toHaveLength(1);
-    expect(datasets).toHaveLength(1);
+    expect(datasets).toHaveLength(2);
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
     expect(datasets).toEqual([]);

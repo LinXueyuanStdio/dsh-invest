@@ -18,10 +18,11 @@ import {
   coingeckoDatasets,
   DatasetError,
   paramsOf,
+  parseGlobalStats,
   parseTopCoins,
 } from '../src/host/datasets.ts';
 import { API_KEY_HEADER } from '../src/shared/descriptor.ts';
-import { TOP_COINS_DATASET, type TopCoinsPayload } from '../src/shared/top-coins.ts';
+import { GLOBAL_STATS_DATASET, TOP_COINS_DATASET, type TopCoinsPayload } from '../src/shared/top-coins.ts';
 import { fixedAuth } from './helpers.ts';
 
 const KEY = 'cg-demo-key-should-never-leak';
@@ -313,5 +314,69 @@ describe('失败分类', () => {
       code: 'upstream-error',
       message: expect.stringContaining('ECONNRESET'),
     });
+  });
+});
+
+
+describe('全球总览', () => {
+  it('声明：id / 双语标题 / 60s 轮询 / 64KB 上限', () => {
+    const [, stats] = coingeckoDatasets();
+    expect(stats!.id).toBe(GLOBAL_STATS_DATASET);
+    expect(stats!.title.zh).toContain('总览');
+    expect(stats!.minIntervalMs).toBe(60_000);
+    expect(stats!.maxBytes).toBe(64 * 1024);
+  });
+
+  it('解析总市值 / 成交额 / BTC 占比 / 24h 变动 / 活跃币种', () => {
+    const parsed = parseGlobalStats({
+      data: {
+        active_cryptocurrencies: 21368,
+        total_market_cap: { usd: 3_000_000_000_000 },
+        total_volume: { usd: 120_000_000_000 },
+        market_cap_percentage: { btc: 56.2 },
+        market_cap_change_percentage_24h_usd: -3.5,
+      },
+    });
+    expect(parsed).toEqual(expect.objectContaining({
+      totalMarketCapUsd: 3_000_000_000_000,
+      totalVolumeUsd: 120_000_000_000,
+      btcDominancePct: 56.2,
+      marketCapChangePct24h: -3.5,
+      activeCoins: 21368,
+    }));
+    // 缺字段 → undefined，不拿 0 顶替。
+    expect(parseGlobalStats({ data: { total_market_cap: { usd: 1 } } })).toBeUndefined();
+    expect(parseGlobalStats([])).toBeUndefined();
+  });
+
+  it('读取走 /api/v3/global，非 2xx 与结构错误都折成 upstream-error', async () => {
+    const okPort = fakePort(() => ({
+      body: {
+        data: {
+          active_cryptocurrencies: 10,
+          total_market_cap: { usd: 1 },
+          total_volume: { usd: 2 },
+          market_cap_percentage: { btc: 3 },
+          market_cap_change_percentage_24h_usd: 4,
+        },
+      },
+    }));
+    const [, stats] = coingeckoDatasets({ fetch: okPort.port.fetchJson });
+    const payload = await stats!.read(readOf(okPort.port));
+    expect(payload.totalMarketCapUsd).toBe(1);
+    expect(okPort.calls[0]!.url).toContain('/api/v3/global');
+
+    const bad = fakePort(() => ({ status: 500, body: {} }));
+    const [, badStats] = coingeckoDatasets({ fetch: bad.port.fetchJson });
+    await expect(badStats!.read(readOf(bad.port))).rejects.toBeInstanceOf(DatasetError);
+  });
+
+  it('volume 口径按成交额降序，不做本地二次排序', async () => {
+    const port = fakePort(() => ({ body: [{ id: 'a', symbol: 'a', name: 'A', current_price: 1, price_change_percentage_24h: 1 }] }));
+    const [dataset] = coingeckoDatasets({ fetch: port.port.fetchJson });
+    await dataset!.read(readOf(port.port, { limit: 5, sort: 'volume' }));
+    const url = port.calls[0]!.url;
+    expect(url).toContain('order=volume_desc');
+    expect(url).toContain('per_page=5');
   });
 });

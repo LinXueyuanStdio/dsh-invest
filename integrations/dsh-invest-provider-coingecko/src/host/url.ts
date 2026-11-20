@@ -38,13 +38,27 @@ export function coinUrl(id: string, baseUrl: string = API_BASE): string {
  * @param baseUrl - 端点 origin(测试可换)。
  * @returns 完整 URL(不含 Key)。
  */
-export function marketsUrl(limit: number, baseUrl: string = API_BASE): string {
+export function marketsUrl(
+  limit: number,
+  baseUrl: string = API_BASE,
+  order: 'market_cap_desc' | 'volume_desc' = 'market_cap_desc',
+): string {
   const query = new URLSearchParams({
     vs_currency: 'usd',
-    order: 'market_cap_desc',
+    order,
     per_page: String(limit),
     page: '1',
     price_change_percentage: '24h',
   });
   return `${baseUrl}${MARKETS_PATH}?${query.toString()}`;
+}
+
+
+/**
+ * 全球市场总览 URL。
+ * @param baseUrl - 端点 origin（测试可换）。
+ * @returns 完整 URL。
+ */
+export function globalStatsUrl(baseUrl: string = API_BASE): string {
+  return `${baseUrl}/api/v3/global`;
 }
