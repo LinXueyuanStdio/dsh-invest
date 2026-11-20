@@ -32,16 +32,16 @@ export const TOP_COINS_LIMIT_MAX = 50;
 export const TOP_COINS_DEFAULT_LIMIT = 12;
 
 /**
- * 榜单口径：市值（默认）、24h 涨幅、24h 跌幅。
+ * 榜单口径：市值（默认）、成交额、24h 涨幅、24h 跌幅。
  *
  * CoinGecko 的 markets 端点不按涨跌幅排序（`order` 只认市值/成交额/id），
  * 涨跌榜是「先取一页市值前 N，再在本地按 24h 涨跌排序」——所以扫描页会比要
  * 显示的行数大（见 `TOP_COINS_SCAN`）。
  */
-export type TopCoinSort = 'market_cap' | 'gainers' | 'losers';
+export type TopCoinSort = 'market_cap' | 'volume' | 'gainers' | 'losers';
 
-/** 三种口径的取值（参数校验与错误消息共用）。 */
-export const TOP_COIN_SORTS: readonly TopCoinSort[] = ['market_cap', 'gainers', 'losers'];
+/** 四种口径的取值（参数校验与错误消息共用）。 */
+export const TOP_COIN_SORTS: readonly TopCoinSort[] = ['market_cap', 'volume', 'gainers', 'losers'];
 
 /** 涨跌榜的扫描行数：市值前 100 里挑涨/跌幅最大的 N 个。 */
 export const TOP_COINS_SCAN = 100;
@@ -83,4 +83,40 @@ export interface TopCoinRow {
 /** 一次市值榜读取的载荷。空数组是合法结果（客户端画空态）。 */
 export interface TopCoinsPayload {
   readonly rows: readonly TopCoinRow[];
+}
+
+
+/** 全球加密市场总览的 dataset id。 */
+export const GLOBAL_STATS_DATASET = 'coingecko:global-stats';
+
+/** 总览的双语展示名。 */
+export const GLOBAL_STATS_TITLE = { zh: '加密市场总览', en: 'Crypto market overview' } as const;
+
+/** 一句话说明。 */
+export const GLOBAL_STATS_DESCRIPTION = {
+  zh: '总市值、24h 成交额、BTC 占比与 24h 变动（CoinGecko）',
+  en: 'Total market cap, 24h volume, BTC dominance and 24h change (CoinGecko)',
+} as const;
+
+/** 总览的轮询下限；与榜单同一量级。 */
+export const GLOBAL_STATS_MIN_INTERVAL_MS = 60_000;
+
+/** 读缓存 TTL。 */
+export const GLOBAL_STATS_CACHE_TTL_MS = 60_000;
+
+/** 单份载荷上限；总览只有几 KB。 */
+export const GLOBAL_STATS_MAX_BYTES = 64 * 1024;
+
+/** 一次全球总览。 */
+export interface GlobalStatsPayload {
+  /** 总市值（USD）。 */
+  readonly totalMarketCapUsd: number;
+  /** 24h 成交额（USD）。 */
+  readonly totalVolumeUsd: number;
+  /** BTC 市占率（百分数，如 56.2）。 */
+  readonly btcDominancePct: number;
+  /** 总市值 24h 变动（百分数）。 */
+  readonly marketCapChangePct24h: number;
+  /** 活跃币种数。 */
+  readonly activeCoins: number;
 }

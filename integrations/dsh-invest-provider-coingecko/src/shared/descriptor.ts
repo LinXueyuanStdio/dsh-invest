@@ -47,6 +47,9 @@ export const SEARCH_PATH = '/api/v3/search';
 /** 币种资料路径(后面拼 `<id>`)。 */
 export const COINS_PATH = '/api/v3/coins';
 
+/** 全球市场总览路径。 */
+export const GLOBAL_PATH = '/api/v3/global';
+
 /** 市值榜路径(行情页「加密货币」分类的前 N 个币)。 */
 export const MARKETS_PATH = '/api/v3/coins/markets';
 
