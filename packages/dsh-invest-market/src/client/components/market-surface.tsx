@@ -79,6 +79,7 @@ import type {
   TrendsPayload,
   TurnoverPayload,
 } from '../market-data.ts';
+import type { OpenInstrumentTarget } from '../types.ts';
 import { Sparkline } from './sparkline.tsx';
 
 /** 页面 props。 */
@@ -95,19 +96,6 @@ export interface MarketSurfaceProps {
   readonly now?: () => number;
   /** 打开标的详情；缺省时卡片/行不可点（没有详情能力的旧宿主）。 */
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
-}
-
-/** 一次「打开标的详情」的请求。 */
-export interface OpenInstrumentTarget {
-  /** `venue:ticker`。 */
-  readonly instrumentId: string;
-  /** 显式模板：指数页用 `index`，个股用 `stock`。 */
-  readonly template?: string;
-  /** 模板判定用的类别（字符串，避免把核心的 AssetClass 类型带进子插件）。 */
-  readonly assetClass?: string;
-  readonly name?: string;
-  readonly price?: number;
-  readonly changePct?: number;
 }
 
 /** 固定七个全球资产的展示顺序。 */

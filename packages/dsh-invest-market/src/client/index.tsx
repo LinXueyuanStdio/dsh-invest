@@ -20,7 +20,7 @@
 import { createElement, type ReactElement } from 'react';
 import { Activity } from 'lucide-react';
 import type { InvestNavPageProps } from 'dsh-invest/client/service';
-import { MarketSurface, type OpenInstrumentTarget } from './components/market-surface.tsx';
+import { MarketSurface } from './components/market-surface.tsx';
 import { defaultDatasetCache } from './dataset-cache.ts';
 import { indexCodeOfInstrument } from './instrument-link.ts';
 import { registerDetailTabs } from './detail-tabs/registry.ts';
@@ -37,7 +37,7 @@ import {
 } from './i18n.ts';
 import { instrumentDetailOf, investOf, localeFaceOf, loggerOf, pagesOf } from './services.ts';
 import { ensureStyles } from './styles.ts';
-import type { ClientCtx, MarketInvestService } from './types.ts';
+import type { ClientCtx, MarketInvestService, OpenInstrumentTarget } from './types.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
 export const name = 'dsh-invest-market';
