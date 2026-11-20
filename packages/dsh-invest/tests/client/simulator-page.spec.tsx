@@ -72,7 +72,11 @@ describe('SimulatorPage', () => {
     expect(text).toContain('需准备');
     expect(container.querySelectorAll('[data-installation]')).toHaveLength(2);
     expect(container.querySelectorAll('[data-level="plugin"]')).toHaveLength(1);
-    expect(container.querySelectorAll('[data-level="market"]')).toHaveLength(1);
+    // 单级折叠：插件行下面直接是品种行，没有市场分组行。
+    expect(container.querySelectorAll('[data-level="market"]')).toHaveLength(0);
+    expect(text).toContain('1 市场');
+    expect(text).toContain('2 品种');
+    expect(text).toContain('2 行');
   });
 
   it('opens the data ledger for the clicked executor', async () => {

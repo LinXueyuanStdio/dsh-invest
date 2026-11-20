@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { ArrowLeft, Search } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { DownloadsApi, InstallationView } from '../downloads-api.ts';
 import type { SettingsApi } from '../settings-api.ts';
@@ -70,10 +70,10 @@ function marketTypeLabel(t: Translate, marketType: string): string {
   }
 }
 
-/** 一个插件的分组。 */
+/** 一个插件的分组：单级折叠，插件行下面直接是品种行。 */
 interface PluginGroup {
   readonly plugin: string;
-  readonly markets: ReadonlyArray<{ readonly market: string; readonly rows: readonly InstallationView[] }>;
+  readonly rows: readonly InstallationView[];
 }
 
 /** 一个市场的稳定键；venue 与 marketType 的 id 不含 `::`。 */
@@ -161,21 +161,24 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData }: Simulato
   }, [rows, query, filter, pluginLabel, marketLabel, t]);
 
   const groups = useMemo<readonly PluginGroup[]>(() => {
-    const byPlugin = new Map<string, Map<string, InstallationView[]>>();
+    const byPlugin = new Map<string, InstallationView[]>();
     for (const row of visible) {
       const plugin = pluginLabel(row);
-      const market = marketLabel(row);
-      const markets = byPlugin.get(plugin) ?? new Map<string, InstallationView[]>();
-      const list = markets.get(market) ?? [];
+      const list = byPlugin.get(plugin) ?? [];
       list.push(row);
-      markets.set(market, list);
-      byPlugin.set(plugin, markets);
+      byPlugin.set(plugin, list);
     }
-    return [...byPlugin.entries()].map(([plugin, markets]) => ({
-      plugin,
-      markets: [...markets.entries()].map(([market, list]) => ({ market, rows: list })),
-    }));
-  }, [visible, pluginLabel, marketLabel]);
+    return [...byPlugin.entries()].map(([plugin, rows]) => ({ plugin, rows }));
+  }, [visible, pluginLabel]);
+
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (plugin: string): void => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(plugin)) next.delete(plugin); else next.add(plugin);
+      return next;
+    });
+  };
 
   const readyPct = summary.total === 0 ? 0 : Math.round((summary.ready / summary.total) * 100);
 
@@ -240,49 +243,46 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData }: Simulato
                 <tr><td colSpan={5} className="dsh-invest-simulator-nomatch">{t('simulator.noMatch')}</td></tr>
               ) : null}
               {groups.map((group) => {
-                const groupReady = group.markets.reduce((sum, market) => sum + market.rows.filter((row) => row.state === 'installed').length, 0);
+                const expanded = !collapsed.has(group.plugin);
+                const groupReady = group.rows.filter((row) => row.state === 'installed').length;
+                const marketCount = new Set(group.rows.map((row) => marketLabel(row))).size;
                 return [
-                  <tr key={`plugin:${group.plugin}`} className="dsh-invest-simulator-group" data-level="plugin">
+                  <tr key={`plugin:${group.plugin}`} className="dsh-invest-simulator-group" data-level="plugin" data-expanded={expanded}>
                     <td colSpan={5}>
-                      <span>{group.plugin}</span>
-                      <small>{group.markets.length} {t('simulator.summary.markets')} · {group.markets.reduce((sum, market) => sum + market.rows.length, 0)} {t('simulator.summary.products')} · {t('simulator.group.ready', { count: groupReady })}</small>
+                      <button type="button" className="dsh-invest-simulator-group-toggle" aria-expanded={expanded} onClick={() => { toggle(group.plugin); }}>
+                        {expanded ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
+                        <b>{group.plugin}</b>
+                        <small>
+                          {t('simulator.group.markets', { count: marketCount })} · {t('simulator.group.products', { count: group.rows.length })} · {t('simulator.group.ready', { count: groupReady })}
+                          <span className="dsh-invest-simulator-group-rows">{t('simulator.group.rows', { count: group.rows.length })}</span>
+                        </small>
+                      </button>
                     </td>
                   </tr>,
-                  ...group.markets.flatMap((market) => {
-                    const marketReady = market.rows.filter((row) => row.state === 'installed').length;
-                    return [
-                      <tr key={`market:${group.plugin}:${market.market}`} className="dsh-invest-simulator-group" data-level="market">
-                        <td colSpan={5}>
-                          <span>{market.market}</span>
-                          <small>{t('simulator.group.products', { count: market.rows.length })} · {t('simulator.group.ready', { count: marketReady })}</small>
+                  ...(expanded ? group.rows.map((row) => {
+                    const status = statusOf(t, row);
+                    return (
+                      <tr key={row.id} className="dsh-invest-simulator-row" data-installation={row.id} data-state={row.state} data-executor={row.paperExecutorId}>
+                        <td>
+                          <div className="dsh-invest-simulator-product">
+                            <b>{marketTypeLabel(t, row.marketType)}</b>
+                            <small>{marketLabel(row)} · {row.paperExecutorId}</small>
+                          </div>
                         </td>
-                      </tr>,
-                      ...market.rows.map((row) => {
-                        const status = statusOf(t, row);
-                        return (
-                          <tr key={row.id} className="dsh-invest-simulator-row" data-installation={row.id} data-state={row.state} data-executor={row.paperExecutorId}>
-                            <td>
-                              <div className="dsh-invest-simulator-product">
-                                <b>{marketTypeLabel(t, row.marketType)}</b>
-                                <small>{row.paperExecutorId}</small>
-                              </div>
-                            </td>
-                            <td className="dsh-invest-simulator-symbols">{row.symbolsTotal.toLocaleString()} {t('simulator.summary.symbols')}</td>
-                            <td>
-                              <div className="dsh-invest-simulator-coverage">
-                                <span><i style={{ width: `${row.coveragePct}%` }} /></span>
-                                <b>{row.coveragePct}%</b>
-                              </div>
-                            </td>
-                            <td><Tag tone={status.tone}>{status.label}</Tag></td>
-                            <td>
-                              <Button size="sm" variant={status.primary ? 'primary' : 'outline'} data-action="open-data" onClick={() => { onOpenData(row); }}>{status.action}</Button>
-                            </td>
-                          </tr>
-                        );
-                      }),
-                    ];
-                  }),
+                        <td className="dsh-invest-simulator-symbols">{row.symbolsTotal.toLocaleString()} {t('simulator.summary.symbols')}</td>
+                        <td>
+                          <div className="dsh-invest-simulator-coverage">
+                            <span><i style={{ width: `${row.coveragePct}%` }} /></span>
+                            <b>{row.coveragePct}%</b>
+                          </div>
+                        </td>
+                        <td><Tag tone={status.tone}>{status.label}</Tag></td>
+                        <td>
+                          <Button size="sm" variant={status.primary ? 'primary' : 'outline'} data-action="open-data" onClick={() => { onOpenData(row); }}>{status.action}</Button>
+                        </td>
+                      </tr>
+                    );
+                  }) : []),
                 ];
               })}
             </tbody>
