@@ -94,9 +94,11 @@ function CountLine(props: { readonly count: number; readonly t: Translate }): Re
   );
 }
 
-/** 连板数;缺失时占位。 */
+/** 连板数;1 板就是首板(不是「1 连板」),缺失时占位。 */
 function streakText(t: Translate, streak: number | undefined): string {
-  return streak === undefined ? DASH : t('limitUp.streakValue', { count: streak });
+  if (streak === undefined) return DASH;
+  if (streak <= 1) return t('limitUp.firstBoard');
+  return t('limitUp.streakValue', { count: streak });
 }
 
 /** 卡片里的一列(5 行):先给梯队,再给逐只的首封与原因。 */
@@ -157,7 +159,6 @@ function LimitUpDetailTable(props: {
     <div className="dsh-invest-eastmoney-table" data-table="limit-up-detail">
       <div className="dsh-invest-eastmoney-head dsh-invest-eastmoney-row-limit-up-detail">
         <span>{t('limitUp.name')}</span>
-        <span className="dsh-invest-eastmoney-num">{t('stock.code')}</span>
         <span className="dsh-invest-eastmoney-num">{t('limitUp.price')}</span>
         <span className="dsh-invest-eastmoney-num">{t('limitUp.change')}</span>
         <span className="dsh-invest-eastmoney-num">{t('limitUp.streak')}</span>
@@ -174,11 +175,15 @@ function LimitUpDetailTable(props: {
           data-rank={index + 1}
           onClick={() => { props.openInstrument(instrumentIdOf(row.ticker), undefined); }}
         >
-          <span className="dsh-invest-eastmoney-name" title={row.name}>{row.name}</span>
-          <span className="dsh-invest-eastmoney-num">{row.ticker}</span>
+          <span className="dsh-invest-eastmoney-name" title={row.name}>
+            {row.name}
+            <span className="dsh-invest-eastmoney-ticker">{row.ticker}</span>
+          </span>
           <span className="dsh-invest-eastmoney-num">{formatPrice(row.price)}</span>
           <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
-          <span className="dsh-invest-eastmoney-num dsh-invest-eastmoney-streak">{streakText(t, row.streak)}</span>
+          <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-streak${row.streak !== undefined && row.streak > 1 ? '' : ' is-single'}`}>
+            {streakText(t, row.streak)}
+          </span>
           <span className="dsh-invest-eastmoney-num">{row.time ?? DASH}</span>
           <span className="dsh-invest-eastmoney-reason" title={row.reason ?? DASH}>{row.reason ?? DASH}</span>
         </button>

@@ -77,11 +77,19 @@ function eventsOf(value: unknown): readonly EventRow[] | undefined {
   return parsed;
 }
 
+/** `2026-11-20` → `11-20`;卡片与详情的日期列只有 6.6em,全年份会把日期截断。 */
+function shortDateOf(date: string): string {
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(date);
+  return match === null ? date : `${match[1]}-${match[2]}`;
+}
+
 /** 卡片里的一行事件（不是按钮：整卡点击归首页外框）。 */
 function MaLine(props: {
   readonly row: EventRow;
   readonly index: number;
   readonly locale?: string;
+  /** 详情多给一行股票代码:它是事件所属上市公司,不是交易标的。 */
+  readonly detail?: boolean;
 }): ReactElement {
   const t = translator(props.locale);
   const { row } = props;
@@ -91,10 +99,13 @@ function MaLine(props: {
       data-ma-index={props.index}
       data-ma-date={row.date}
     >
-      <span className="dsh-invest-eastmoney-ma-date">{row.date}</span>
+      <span className="dsh-invest-eastmoney-ma-date" title={row.date}>{shortDateOf(row.date)}</span>
       <span className="dsh-invest-eastmoney-ma-main">
         <span className="dsh-invest-eastmoney-ma-name" title={row.name}>{row.name}</span>
         <span className="dsh-invest-eastmoney-ma-meta">
+          {props.detail !== true || row.code === undefined ? null : (
+            <span className="dsh-invest-eastmoney-ma-code">{row.code}</span>
+          )}
           {row.acquirer === undefined ? null : (
             <span className="dsh-invest-eastmoney-ma-acquirer" title={row.acquirer}>
               {t('ma.acquirer')} {row.acquirer}
@@ -148,27 +159,6 @@ export function MaCard(props: HomeCardProps): ReactElement {
   );
 }
 
-/** 详情里的一行（同样不是按钮：并购标的没有可打开的标的页）。 */
-function MaTableRow(props: {
-  readonly row: EventRow;
-  readonly index: number;
-  readonly locale?: string;
-}): ReactElement {
-  const { row } = props;
-  return (
-    <div className="dsh-invest-eastmoney-ma-table-row" data-ma-index={props.index}>
-      <span className="dsh-invest-eastmoney-ma-cell">{row.date}</span>
-      <span className="dsh-invest-eastmoney-ma-name" title={row.name}>{row.name}</span>
-      <span className="dsh-invest-eastmoney-ma-cell">{row.code ?? DASH}</span>
-      <span className="dsh-invest-eastmoney-ma-cell" title={row.acquirer}>{row.acquirer ?? DASH}</span>
-      <span className="dsh-invest-eastmoney-ma-cell">{row.progress}</span>
-      <span className="dsh-invest-eastmoney-ma-cell dsh-invest-eastmoney-num">
-        {row.amount === undefined ? DASH : formatAmount(row.amount, props.locale)}
-      </span>
-    </div>
-  );
-}
-
 /** 详情 body；`DetailStack` 已经画了返回按钮与标题。 */
 export function MaDetail(props: HomeCardDetailProps): ReactElement {
   const t = translator(props.locale);
@@ -184,21 +174,25 @@ export function MaDetail(props: HomeCardDetailProps): ReactElement {
             <>
               <p className="dsh-invest-eastmoney-caption">{t('detail.ma')}</p>
               {staleBlock(t, stale)}
-              <div className="dsh-invest-eastmoney-ma-table">
-                <div className="dsh-invest-eastmoney-ma-table-head">
-                  <span>{t('ma.date')}</span>
+              {/*
+               * 详情复用卡片的日期时间轴:六列桌面表格把「标的/代码/买方」拆成三列,
+               * 标的被挤到省略号、买方也只剩半截。名称 + 代码 + 买方是一件事,该
+               * 读成两行(标的名 + 元信息),不是三列。
+               */}
+              <div className="dsh-invest-eastmoney-ma-list is-detail">
+                <div className="dsh-invest-eastmoney-ma-head">
+                  <span className="dsh-invest-eastmoney-ma-date">{t('ma.date')}</span>
                   <span>{t('ma.name')}</span>
-                  <span>{t('ma.code')}</span>
-                  <span>{t('ma.acquirer')}</span>
                   <span>{t('ma.progress')}</span>
                   <span className="dsh-invest-eastmoney-num">{t('ma.amount')}</span>
                 </div>
                 {rows.slice(0, DETAIL_ROWS).map((row, index) => (
-                  <MaTableRow
+                  <MaLine
                     key={`${row.date}-${row.name}-${index}`}
                     row={row}
                     index={index}
                     locale={props.locale}
+                    detail
                   />
                 ))}
               </div>
