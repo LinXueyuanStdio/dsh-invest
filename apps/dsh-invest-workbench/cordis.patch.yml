@@ -68,6 +68,10 @@
     - id: dsh-invest-provider-sina
       name: dsh-invest-provider-sina
 
+    # ── 指数成分:中证/国证官方文件(详情页成分 tab 的回退来源)────────────
+    - id: dsh-invest-provider-cnindex
+      name: dsh-invest-provider-cnindex
+
     # ── A 股公告:巨潮资讯(详情面板的 `announcements` section)──────────────
     - id: dsh-invest-provider-cninfo
       name: dsh-invest-provider-cninfo

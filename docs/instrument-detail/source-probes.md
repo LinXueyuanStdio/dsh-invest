@@ -51,3 +51,18 @@
 
 - 东财 `push2` 的 `clist` 在当前网络被 WAF 直接断连；`slist` 同一主机可用 —— 本计划的东财成分/板块都走 `slist`。
 - 腾讯 K 线当前网络 501；指数/板块详情改用 `push2his`，这是本计划把 index/board 做成 venue 的直接原因。
+
+
+## 最终结论（2026-11-20 收尾）
+
+- 已接：东财 `index-constituents` / `board-members` / `stock-sectors` /
+  `stock-fund-flow` / `stock-research` / `stock-ownership` / `etf-holdings`；
+  中证/国证官方文件；新浪成分回退 + 期权链；FMP 成分/ETF 持仓。
+- 未接：SSE/SZSE/同花顺官方成分（公开端点未探通）、相关 ETF（无可验证端点）。
+  上证由东财覆盖，深成/创业板由国证/新浪覆盖。
+- 指数/板块 K 线：`eastmoney.index` / `eastmoney.board` 的 `push2his` 已实测并在
+  e2e US-17d 中断言 `data-status=ready`。
+- 天天基金 ETF 持仓：`fundf10.eastmoney.com/FundArchivesDatas.aspx?type=jjcc`，
+  UTF-8 HTML，已验证 510050。
+- 期权：`StockOptionService.getStockName` + `hq.sinajs.cn` 的 `OP_UP/OP_DOWN` 与
+  `CON_OP_*`；GBK；只取近月每侧 5 档。

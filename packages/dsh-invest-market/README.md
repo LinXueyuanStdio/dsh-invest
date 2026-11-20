@@ -123,3 +123,18 @@ pnpm add dsh-invest-market
 ## 许可
 
 MIT。Lucide 图标随客户端产物分发，许可见 `THIRD-PARTY-NOTICES.md`。
+
+
+## 详情 tab
+
+行情页的指数/个股/ETF/板块/全球资产都能打开核心详情页。`market` 独占 tab UI，
+provider 只提供 dataset：
+
+- 指数：成分（东财→中证→国证→新浪）、估值；
+- 个股：所属板块、资金流、研报、资金与股东（龙虎榜/两融/股东户数/分红/大宗）；
+- ETF：持仓（天天基金 F10 / FMP）、期权链（新浪近月）；
+- 板块：成员；
+- 全球资产：`market:quote` 模板 + 只读报价 tab。
+
+每个 tab 共用 `src/client/detail-tabs/frame.tsx` 的四态外壳与
+`use-detail-sources.ts` 的顺序回退。目录见 `docs/instrument-detail/tabs.md`。

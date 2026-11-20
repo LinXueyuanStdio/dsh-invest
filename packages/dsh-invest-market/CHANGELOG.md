@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-20
+
+- 新增：详情页指数成分多来源回退（东财/中证/国证/新浪）、指数估值、个股所属板块、
+  资金流、研报、资金与股东、ETF 持仓、ETF 期权链、全球资产 quote-only。
+- 新增：指数/板块/全球资产可点；板块与全球资产使用 `market:board` / `market:quote`
+  模板；指数卡改开 `eastmoney.index`，图表走 `push2his`。
+- 新增：详情 tab 统一四态外壳与多来源回退原语；大名单默认 200 行。
+
+# Changelog
+
 ## Unreleased
 
 - 行情页可点进标的详情：指数卡走 `index` 模板、个股榜行走 `stock` 模板；详情页新增
