@@ -1,0 +1,294 @@
+/**
+ * 本地模拟执行器管理页：插件 → 市场 → 品种 → 执行器。
+ *
+ * 数据来自行情湖的 `listInstallations()`（venue × marketType 的安装状态），
+ * 执行器 id 就在同一行（`paperExecutorId`）。数据源插件的展示名从
+ * `settings.listSources()` 补：没装插件元数据时退回 venue id，页面仍然可用。
+ *
+ * 这里**不**提供高级维护/安装市场入口：安装只从具体品种的数据台账进入，
+ * 避免在管理页对「装哪个市场」做第二次全局决策。
+ *
+ * @module dsh-invest/client/components/simulator-page
+ */
+
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { ArrowLeft, Search } from 'lucide-react';
+import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
+import type { DownloadsApi, InstallationView } from '../downloads-api.ts';
+import type { SettingsApi } from '../settings-api.ts';
+import type { Translate } from '../i18n.ts';
+import { DEFAULT_LOCALE, resolveText, type LocaleId } from '../../shared/locale.ts';
+import type { PluginSourceInfo } from '../../shared/sources.ts';
+
+/** 管理页入参。 */
+export interface SimulatorPageProps {
+  readonly t: Translate;
+  readonly api: DownloadsApi;
+  /** 数据源插件元数据；缺省时插件/市场展示退回 venue id。 */
+  readonly settings?: SettingsApi;
+  readonly onBack: () => void;
+  /** 进入单个品种的数据台账。 */
+  readonly onOpenData: (row: InstallationView) => void;
+}
+
+/** 状态筛选。 */
+type StatusFilter = 'all' | 'ready' | 'needs';
+
+/** 一个安装行的一句话状态。 */
+function statusOf(t: Translate, row: InstallationView): {
+  readonly label: string;
+  readonly tone: 'success' | 'info' | 'warning' | 'danger' | 'neutral';
+  readonly action: string;
+  readonly primary: boolean;
+} {
+  if (row.state === 'installed') {
+    return { label: t('simulator.state.ready'), tone: 'success', action: t('simulator.action.view'), primary: false };
+  }
+  if (row.state === 'installing') {
+    return { label: t('simulator.state.installing'), tone: 'info', action: t('simulator.action.view'), primary: false };
+  }
+  if (row.state === 'paused') {
+    return { label: t('simulator.state.paused'), tone: 'warning', action: t('simulator.action.continue'), primary: true };
+  }
+  if (row.state === 'failed') {
+    return { label: t('simulator.state.failed'), tone: 'danger', action: t('simulator.action.retry'), primary: true };
+  }
+  return { label: t('simulator.state.needs'), tone: 'warning', action: t('simulator.action.prepare'), primary: true };
+}
+
+/** 品种（交易规则）的展示名。未知市场类型保留原值，不猜。 */
+function marketTypeLabel(t: Translate, marketType: string): string {
+  switch (marketType) {
+    case 'spot': return t('simulator.marketType.spot');
+    case 'usdm': return t('simulator.marketType.usdm');
+    case 'coinm': return t('simulator.marketType.coinm');
+    case 'perp': return t('simulator.marketType.perp');
+    case 'future': return t('simulator.marketType.future');
+    case 'option': return t('simulator.marketType.option');
+    case 'stock': return t('simulator.marketType.stock');
+    default: return marketType;
+  }
+}
+
+/** 一个插件的分组。 */
+interface PluginGroup {
+  readonly plugin: string;
+  readonly markets: ReadonlyArray<{ readonly market: string; readonly rows: readonly InstallationView[] }>;
+}
+
+/** 一个市场的稳定键；venue 与 marketType 的 id 不含 `::`。 */
+function marketKeyOf(row: InstallationView): string {
+  return `${row.venue}::${row.marketType}`;
+}
+
+/**
+ * 本地模拟执行器管理页。
+ * @param props - 见 {@link SimulatorPageProps}。
+ * @returns 页面。
+ */
+export function SimulatorPage({ t, api, settings, onBack, onOpenData }: SimulatorPageProps): ReactElement {
+  const [rows, setRows] = useState<readonly InstallationView[]>([]);
+  const [readOnly, setReadOnly] = useState(false);
+  const [sources, setSources] = useState<readonly PluginSourceInfo[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<StatusFilter>('all');
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    void api.listInstallations().then((list) => {
+      if (cancelled) return;
+      setRows(list.installations);
+      setReadOnly(list.readOnly);
+      setError(undefined);
+    }).catch((caught: unknown) => {
+      if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught));
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [api]);
+
+  useEffect(() => {
+    if (settings === undefined) return undefined;
+    let cancelled = false;
+    void settings.listSources().then((value) => {
+      if (!cancelled) setSources(value);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [settings]);
+
+  const locale: LocaleId = t.locale ?? DEFAULT_LOCALE;
+  const sourceOf = useCallback((row: InstallationView): PluginSourceInfo | undefined =>
+    sources.find((source) => source.venue?.id === row.venue) ?? sources.find((source) => source.id === row.venue), [sources]);
+  const pluginLabel = useCallback((row: InstallationView): string => {
+    const source = sourceOf(row);
+    if (source === undefined) return row.venue;
+    const plugin = source.plugin;
+    if (plugin === undefined || plugin === '') return resolveText(source.label, locale);
+    // `dsh-invest-provider-eastmoney` → eastmoney；插件包名才是「插件」这一层。
+    return plugin.replace(/^dsh-invest-provider-/, '') || resolveText(source.label, locale);
+  }, [locale, sourceOf]);
+  const marketLabel = useCallback((row: InstallationView): string => {
+    const source = sourceOf(row);
+    return source === undefined ? row.venue : resolveText(source.label, locale);
+  }, [locale, sourceOf]);
+
+  const summary = useMemo(() => {
+    const ready = rows.filter((row) => row.state === 'installed').length;
+    return {
+      total: rows.length,
+      ready,
+      needs: rows.length - ready,
+      plugins: new Set(rows.map((row) => pluginLabel(row))).size,
+      markets: new Set(rows.map((row) => `${pluginLabel(row)}::${marketLabel(row)}`)).size,
+      products: rows.length,
+      symbols: rows.reduce((sum, row) => sum + row.symbolsTotal, 0),
+    };
+  }, [rows, pluginLabel, marketLabel]);
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (filter === 'ready' && row.state !== 'installed') return false;
+      if (filter === 'needs' && row.state === 'installed') return false;
+      if (needle === '') return true;
+      return [pluginLabel(row), marketLabel(row), marketTypeLabel(t, row.marketType), row.paperExecutorId]
+        .some((value) => value.toLowerCase().includes(needle));
+    });
+  }, [rows, query, filter, pluginLabel, marketLabel, t]);
+
+  const groups = useMemo<readonly PluginGroup[]>(() => {
+    const byPlugin = new Map<string, Map<string, InstallationView[]>>();
+    for (const row of visible) {
+      const plugin = pluginLabel(row);
+      const market = marketLabel(row);
+      const markets = byPlugin.get(plugin) ?? new Map<string, InstallationView[]>();
+      const list = markets.get(market) ?? [];
+      list.push(row);
+      markets.set(market, list);
+      byPlugin.set(plugin, markets);
+    }
+    return [...byPlugin.entries()].map(([plugin, markets]) => ({
+      plugin,
+      markets: [...markets.entries()].map(([market, list]) => ({ market, rows: list })),
+    }));
+  }, [visible, pluginLabel, marketLabel]);
+
+  const readyPct = summary.total === 0 ? 0 : Math.round((summary.ready / summary.total) * 100);
+
+  return (
+    <section className="dsh-invest-simulator-page" data-testid="simulator-page" aria-label={t('simulator.title')}>
+      <header className="dsh-invest-simulator-head">
+        <Button size="sm" variant="outline" data-action="back" icon={<ArrowLeft size={12} aria-hidden="true" />} onClick={onBack}>{t('simulator.back')}</Button>
+        <h2>{t('simulator.title')}</h2>
+      </header>
+      {readOnly ? <p className="dsh-invest-simulator-readonly" role="status">{t('simulator.readOnly')}</p> : null}
+
+      <div className="dsh-invest-simulator-summary">
+        <div className="dsh-invest-simulator-summary-main">
+          <strong>{summary.ready}<small> / {summary.total}</small></strong>
+          <span>{t('simulator.summary.ready')}</span>
+        </div>
+        <div className="dsh-invest-simulator-bar"><i style={{ width: `${readyPct}%` }} /></div>
+        <div className="dsh-invest-simulator-stats">
+          <div><span>{t('simulator.summary.needs')}</span><b>{summary.needs}</b></div>
+          <div><span>{t('simulator.summary.plugins')}</span><b>{summary.plugins}</b></div>
+          <div><span>{t('simulator.summary.markets')}</span><b>{summary.markets}</b></div>
+          <div><span>{t('simulator.summary.products')}</span><b>{summary.products}</b></div>
+          <div><span>{t('simulator.summary.symbols')}</span><b>{summary.symbols.toLocaleString()}</b></div>
+        </div>
+      </div>
+
+      <div className="dsh-invest-simulator-toolbar">
+        <label className="dsh-invest-simulator-search">
+          <Search size={12} aria-hidden="true" />
+          <input type="search" value={query} placeholder={t('simulator.search')} aria-label={t('simulator.search')} onChange={(event) => { setQuery(event.target.value); }} />
+        </label>
+        <select className="dsh-invest-simulator-filter" aria-label={t('simulator.filter.all')} value={filter} onChange={(event) => { setFilter(event.target.value as StatusFilter); }}>
+          <option value="all">{t('simulator.filter.all')}</option>
+          <option value="ready">{t('simulator.filter.ready')}</option>
+          <option value="needs">{t('simulator.filter.needs')}</option>
+        </select>
+      </div>
+
+      {error === undefined ? null : <div className="dsh-invest-downloads-error" role="alert"><p>{error}</p></div>}
+      {loading ? <p className="dsh-invest-downloads-placeholder">{t('simulator.loading')}</p> : null}
+
+      {!loading && rows.length === 0 && error === undefined ? (
+        <div className="dsh-invest-downloads-empty">
+          <p className="dsh-invest-downloads-empty-title">{t('simulator.empty')}</p>
+        </div>
+      ) : null}
+
+      {!loading && rows.length > 0 ? (
+        <div className="dsh-invest-simulator-table-wrap">
+          <table className="dsh-invest-simulator-table">
+            <thead>
+              <tr>
+                <th>{t('simulator.table.product')}</th>
+                <th>{t('simulator.table.symbols')}</th>
+                <th>{t('simulator.table.coverage')}</th>
+                <th>{t('simulator.table.state')}</th>
+                <th aria-label={t('simulator.table.state')} />
+              </tr>
+            </thead>
+            <tbody>
+              {groups.length === 0 ? (
+                <tr><td colSpan={5} className="dsh-invest-simulator-nomatch">{t('simulator.noMatch')}</td></tr>
+              ) : null}
+              {groups.map((group) => {
+                const groupReady = group.markets.reduce((sum, market) => sum + market.rows.filter((row) => row.state === 'installed').length, 0);
+                return [
+                  <tr key={`plugin:${group.plugin}`} className="dsh-invest-simulator-group" data-level="plugin">
+                    <td colSpan={5}>
+                      <span>{group.plugin}</span>
+                      <small>{group.markets.length} {t('simulator.summary.markets')} · {group.markets.reduce((sum, market) => sum + market.rows.length, 0)} {t('simulator.summary.products')} · {t('simulator.group.ready', { count: groupReady })}</small>
+                    </td>
+                  </tr>,
+                  ...group.markets.flatMap((market) => {
+                    const marketReady = market.rows.filter((row) => row.state === 'installed').length;
+                    return [
+                      <tr key={`market:${group.plugin}:${market.market}`} className="dsh-invest-simulator-group" data-level="market">
+                        <td colSpan={5}>
+                          <span>{market.market}</span>
+                          <small>{t('simulator.group.products', { count: market.rows.length })} · {t('simulator.group.ready', { count: marketReady })}</small>
+                        </td>
+                      </tr>,
+                      ...market.rows.map((row) => {
+                        const status = statusOf(t, row);
+                        return (
+                          <tr key={row.id} className="dsh-invest-simulator-row" data-installation={row.id} data-state={row.state} data-executor={row.paperExecutorId}>
+                            <td>
+                              <div className="dsh-invest-simulator-product">
+                                <b>{marketTypeLabel(t, row.marketType)}</b>
+                                <small>{row.paperExecutorId}</small>
+                              </div>
+                            </td>
+                            <td className="dsh-invest-simulator-symbols">{row.symbolsTotal.toLocaleString()} {t('simulator.summary.symbols')}</td>
+                            <td>
+                              <div className="dsh-invest-simulator-coverage">
+                                <span><i style={{ width: `${row.coveragePct}%` }} /></span>
+                                <b>{row.coveragePct}%</b>
+                              </div>
+                            </td>
+                            <td><Tag tone={status.tone}>{status.label}</Tag></td>
+                            <td>
+                              <Button size="sm" variant={status.primary ? 'primary' : 'outline'} data-action="open-data" onClick={() => { onOpenData(row); }}>{status.action}</Button>
+                            </td>
+                          </tr>
+                        );
+                      }),
+                    ];
+                  }),
+                ];
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </section>
+  );
+}

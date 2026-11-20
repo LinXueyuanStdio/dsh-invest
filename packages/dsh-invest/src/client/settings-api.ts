@@ -336,6 +336,7 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
             ...(value['dynamicScreen'] === true ? { dynamicScreen: true } : {}),
             ...(typeof value['assetClass'] === 'string' ? { assetClass: value['assetClass'] as PluginSourceInfo['assetClass'] } : {}),
             ...(typeof value['marketType'] === 'string' ? { marketType: value['marketType'] as PluginSourceInfo['marketType'] } : {}),
+            ...(typeof value['plugin'] === 'string' ? { plugin: value['plugin'] } : {}),
             ...(typeof value['order'] === 'number' ? { order: value['order'] } : {}),
             ...(venue === undefined ? {} : { venue }),
           };

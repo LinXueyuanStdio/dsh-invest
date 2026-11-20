@@ -255,7 +255,13 @@ export function describeVenue(
       if (execution.caps.methods.length === 0) fail(manifest, 'execution.caps.methods 不能为空');
       if (!Array.isArray(execution.credential)) fail(manifest, 'execution.credential 必须是数组');
       const adapter = execution.adapter;
-      if (adapter === undefined) fail(manifest, 'execution 缺少 adapter（执行器必须带凭据/探针面）');
+      // paper-only 切面没有凭据面/探针/账户卡可挂；与 validation.ts 同一条豁免。
+      const paperOnly = execution.caps.modes.length > 0
+        && execution.caps.modes.every((mode) => mode === 'paper')
+        && execution.caps.markets.length > 0
+        && execution.caps.markets.every((market) => (execution.modesFor?.(market) ?? execution.caps.modes).every((mode) => mode === 'paper'));
+      if (adapter === undefined && !paperOnly) fail(manifest, 'execution 缺少 adapter（执行器必须带凭据/探针面）');
+      if (adapter === undefined) return;
       if (!Array.isArray(adapter.executorIds)) fail(manifest, 'adapter.executorIds 必须是数组');
       // 与 validation/投影同一条判据：非 perMarket 的执行器挂在 caps 的第一个市场。
       const suffix = execution.caps.markets[0]!;

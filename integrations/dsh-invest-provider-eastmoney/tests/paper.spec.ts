@@ -1,0 +1,274 @@
+/**
+ * 东方财富模拟盘：lot 100、A 股费用、T+1、只按湖里的 bar 收盘价成交。
+ *
+ * 数据面用假 scope（`bar` 直接回传表里的那根 bar），因此这里钉的是执行器的账本
+ * 与撮合规则，不是湖的读取；湖本身由 `tests/lake.spec.ts` 覆盖。
+ */
+
+import { describe, expect, it } from 'vitest';
+import type {
+  ExecutorScope,
+  OrderIntent,
+  PaperBar,
+  TradingAccount,
+} from 'dsh-invest';
+import {
+  EASTMONEY_PAPER_FEES,
+  LOT_SIZE,
+  createEastmoneyPaperExecutor,
+  paperCodeOf,
+} from '../src/host/eastmoney-paper.ts';
+
+const RUN = 'run-1';
+const VENUE = 'eastmoney.sh.etf';
+const MARKET = 'etf';
+const NOW = Date.parse('2026-11-18T10:00:00+08:00');
+
+/** 一根日线：收盘 10.00、当日区间 9.80–10.20。 */
+const BAR: PaperBar = { at: NOW, open: 9.90, high: 10.2, low: 9.8, close: 10 };
+
+const ACCOUNT: TradingAccount = {
+  id: 'paper:run-1',
+  label: 'Paper',
+  executorId: 'paper:eastmoney.sh.etf:etf',
+  mode: 'paper',
+  defaultRiskRuleId: 'full-access',
+  balance: 10_000,
+  createdAt: NOW,
+  updatedAt: NOW,
+};
+
+/** 假数据面：记录每次查询的 (venue, market, instrumentId)。 */
+function scopeOf(bars: Record<string, PaperBar | undefined>, clock: { at: number }) {
+  const calls: Array<readonly [string, string, string]> = [];
+  const scope = {
+    root: '/tmp/eastmoney-paper',
+    now: () => clock.at,
+    egress: async () => { throw new Error('egress not used by paper'); },
+    credentialStore: () => { throw new Error('credentials not used by paper'); },
+    paper: {
+      async bar(venue: string, market: string, instrumentId: string) {
+        calls.push([venue, market, instrumentId]);
+        return bars[instrumentId];
+      },
+      async instrument() { return undefined; },
+      async funding() { return []; },
+    },
+  } as unknown as ExecutorScope;
+  return { scope, calls };
+}
+
+function executorOf(bars: Record<string, PaperBar | undefined>, clock: { at: number }) {
+  const { scope, calls } = scopeOf(bars, clock);
+  const executor = createEastmoneyPaperExecutor({
+    id: 'paper:eastmoney.sh.etf:etf',
+    venue: VENUE,
+    market: MARKET,
+    scope,
+    now: () => clock.at,
+  });
+  return { executor, calls };
+}
+
+function marketIntent(side: 'buy' | 'sell', qty: number, instrumentId = `${VENUE}:510050`): OrderIntent {
+  return {
+    clientOrderId: `${side}-${qty}`,
+    runId: RUN,
+    accountId: ACCOUNT.id,
+    instrumentId,
+    side,
+    qty,
+    basis: '测试',
+    type: 'market',
+    referencePrice: BAR.close,
+  };
+}
+
+function limitIntent(side: 'buy' | 'sell', qty: number, limitPrice: number): OrderIntent {
+  return {
+    clientOrderId: `limit-${side}-${qty}-${limitPrice}`,
+    runId: RUN,
+    accountId: ACCOUNT.id,
+    instrumentId: `${VENUE}:510050`,
+    side,
+    qty,
+    basis: '测试',
+    type: 'limit',
+    limitPrice,
+  };
+}
+
+/** 走完一次买入，返回执行器与时钟，方便同一个用例继续操作。 */
+async function afterBuy(bars: Record<string, PaperBar | undefined> = { '510050': BAR }) {
+  const clock = { at: NOW };
+  const { executor, calls } = executorOf(bars, clock);
+  const fill = await executor.place(marketIntent('buy', 100), ACCOUNT);
+  return { executor, clock, calls, fill };
+}
+
+describe('paperCodeOf', () => {
+  it('三种标的写法都折成裸代码；别的东财 venue 拒绝', () => {
+    expect(paperCodeOf(VENUE, '510050')).toBe('510050');
+    expect(paperCodeOf(VENUE, `${VENUE}:510050`)).toBe('510050');
+    expect(paperCodeOf(VENUE, `${VENUE}:etf:510050`)).toBe('510050');
+    expect(paperCodeOf(VENUE, 'EASTMONEY:510050')).toBe('510050');
+    expect(paperCodeOf(VENUE, '510050.SH')).toBeUndefined();
+    expect(paperCodeOf(VENUE, 'eastmoney.sz.etf:510050')).toBeUndefined();
+  });
+});
+
+describe('买入与费用', () => {
+  it('成交价取 bar 收盘价，费用按 A 股规则从现金扣', async () => {
+    const { executor, calls, fill } = await afterBuy();
+
+    expect(calls[0]).toEqual([VENUE, MARKET, '510050']);
+    expect(fill).toMatchObject({
+      clientOrderId: 'buy-100',
+      accountId: ACCOUNT.id,
+      instrumentId: `${VENUE}:510050`,
+      side: 'buy',
+      qty: 100,
+      price: BAR.close,
+      notional: 1000,
+    });
+
+    const commission = Math.max(EASTMONEY_PAPER_FEES.commissionMin, 1000 * (EASTMONEY_PAPER_FEES.commissionBps / 10_000));
+    const transfer = 1000 * (EASTMONEY_PAPER_FEES.transferBps / 10_000);
+    expect(commission).toBe(5);
+    expect(fill.feeNotional).toBeCloseTo(commission + transfer, 10);
+
+    const snapshot = await executor.snapshotRun(ACCOUNT, RUN);
+    expect(snapshot.cash).toBeCloseTo(10_000 - 1000 - (commission + transfer), 10);
+    expect(snapshot.fees).toBeCloseTo(commission + transfer, 10);
+    expect(snapshot.positions).toEqual([{
+      instrumentId: `${VENUE}:510050`,
+      qty: 100,
+      avgPrice: BAR.close,
+      markPrice: BAR.close,
+      notional: 1000,
+    }]);
+    expect(snapshot.equity).toBeCloseTo(snapshot.cash + 1000, 10);
+  });
+
+  it('佣金不是永远 5 元：大额按 2.5bp 收', async () => {
+    const clock = { at: NOW };
+    const bar = { at: NOW, open: 20, high: 20, low: 20, close: 20 };
+    const { executor } = executorOf({ '510050': bar }, clock);
+    const big: TradingAccount = { ...ACCOUNT, balance: 100_000 };
+    const fill = await executor.place(marketIntent('buy', 2000), big);
+    const notional = 2000 * 20;
+    const commission = notional * (EASTMONEY_PAPER_FEES.commissionBps / 10_000);
+    const transfer = notional * (EASTMONEY_PAPER_FEES.transferBps / 10_000);
+    expect(commission).toBe(10);
+    expect(fill.feeNotional).toBeCloseTo(commission + transfer, 10);
+  });
+
+  it('一手 100 股：非整数倍拒单', async () => {
+    const { executor } = executorOf({ '510050': BAR }, { at: NOW });
+    await expect(executor.place(marketIntent('buy', LOT_SIZE - 50), ACCOUNT))
+      .rejects.toMatchObject({ code: 'rejected', message: expect.stringContaining('eastmoney-lot-size') });
+  });
+
+  it('现金不足拒单，且不留下半本账', async () => {
+    const { executor } = executorOf({ '510050': BAR }, { at: NOW });
+    const poor: TradingAccount = { ...ACCOUNT, balance: 500 };
+    await expect(executor.place(marketIntent('buy', 100), poor)).rejects.toMatchObject({ code: 'rejected', message: 'insufficient-funds' });
+    const snapshot = await executor.snapshotRun(poor, RUN);
+    expect(snapshot.cash).toBe(500);
+    expect(snapshot.positions).toEqual([]);
+  });
+});
+
+describe('卖出、印花税与 T+1', () => {
+  it('当天买入当天不能卖', async () => {
+    const { executor } = await afterBuy();
+    await expect(executor.place(marketIntent('sell', 100), ACCOUNT))
+      .rejects.toMatchObject({ code: 'rejected', message: 't1-not-sellable' });
+  });
+
+  it('隔日可卖：卖出多收 10bp 印花税，realizedPnl 记毛利', async () => {
+    const { executor, clock } = await afterBuy();
+    clock.at = Date.parse('2026-11-19T10:00:00+08:00');
+    const fill = await executor.place(marketIntent('sell', 100), ACCOUNT);
+    const notional = 1000;
+    const commission = Math.max(EASTMONEY_PAPER_FEES.commissionMin, notional * (EASTMONEY_PAPER_FEES.commissionBps / 10_000));
+    const transfer = notional * (EASTMONEY_PAPER_FEES.transferBps / 10_000);
+    const stamp = notional * (EASTMONEY_PAPER_FEES.stampBps / 10_000);
+    expect(fill.feeNotional).toBeCloseTo(commission + transfer + stamp, 10);
+
+    const snapshot = await executor.snapshotRun(ACCOUNT, RUN);
+    expect(snapshot.positions).toEqual([]);
+    // 买 5.01 + 卖 6.01；平价进出，realizedPnl 为 0，钱只少了费用。
+    expect(snapshot.cash).toBeCloseTo(10_000 - (commission + transfer) - (commission + transfer + stamp), 10);
+    expect(snapshot.fees).toBeCloseTo(2 * commission + 2 * transfer + stamp, 10);
+    expect(snapshot.realizedPnl).toBe(0);
+  });
+
+  it('卖出数量超过持仓拒单', async () => {
+    const { executor, clock } = await afterBuy();
+    clock.at = Date.parse('2026-11-19T10:00:00+08:00');
+    await expect(executor.place(marketIntent('sell', 200), ACCOUNT)).rejects.toMatchObject({ code: 'rejected', message: 'insufficient-position' });
+  });
+});
+
+describe('撮合：只认湖里的那根 bar', () => {
+  it('市价单按收盘价成交，没有 bar 就报 history-not-installed（绝不编价）', async () => {
+    const { executor } = executorOf({}, { at: NOW });
+    await expect(executor.place(marketIntent('buy', 100), ACCOUNT))
+      .rejects.toMatchObject({ code: 'not-covered', message: 'history-not-installed' });
+  });
+
+  it('限价穿越 low/high 才成交，成交价仍是收盘价', async () => {
+    const { executor, calls } = executorOf({ '510050': BAR }, { at: NOW });
+    const fill = await executor.place(limitIntent('buy', 100, 9.9), ACCOUNT);
+    expect(calls.length).toBe(1);
+    expect(fill.price).toBe(10);
+    await expect(executor.place(limitIntent('buy', 100, 9.7), ACCOUNT))
+      .rejects.toMatchObject({ code: 'rejected', message: 'paper-limit-not-crossed' });
+  });
+
+  it('标的必须属于本执行器的 venue', async () => {
+    const { executor } = executorOf({ '510050': BAR }, { at: NOW });
+    await expect(executor.place(marketIntent('sell', 100, 'eastmoney.sz.etf:510050'), ACCOUNT))
+      .rejects.toMatchObject({ code: 'not-covered', message: expect.stringContaining('eastmoney-paper-instrument-invalid') });
+  });
+
+  it('成交回显订单写法，持仓用 <venue>:<code> 的规范 id', async () => {
+    const { executor } = executorOf({ '510050': BAR }, { at: NOW });
+    const fill = await executor.place(marketIntent('buy', 100, `${VENUE}:etf:510050`), ACCOUNT);
+    expect(fill.instrumentId).toBe(`${VENUE}:etf:510050`);
+    const snapshot = await executor.snapshotRun(ACCOUNT, RUN);
+    expect(snapshot.positions[0]!.instrumentId).toBe(`${VENUE}:510050`);
+  });
+});
+
+describe('checkpoint 状态', () => {
+  it('readState/restoreState 原样往返（含 T+1 锁定）', async () => {
+    const { executor, clock } = await afterBuy();
+    const state = JSON.parse(JSON.stringify(executor.readState(RUN))) as unknown;
+
+    const restored = executorOf({ '510050': BAR }, clock);
+    restored.executor.restoreState(RUN, state);
+    const snapshot = await restored.executor.snapshotRun(ACCOUNT, RUN);
+    // 1000 元：佣金 5（最低）+ 过户费 0.1（1bp）。
+    expect(snapshot.cash).toBeCloseTo(8994.9, 6);
+    expect(snapshot.positions[0]).toMatchObject({ instrumentId: `${VENUE}:510050`, qty: 100, avgPrice: 10 });
+    // 同一天恢复，当天买入的 100 股仍被 T+1 锁着。
+    await expect(restored.executor.place(marketIntent('sell', 100), ACCOUNT))
+      .rejects.toMatchObject({ message: 't1-not-sellable' });
+
+    clock.at = Date.parse('2026-11-19T10:00:00+08:00');
+    await expect(restored.executor.place(marketIntent('sell', 100), ACCOUNT)).resolves.toMatchObject({ side: 'sell', qty: 100 });
+  });
+
+  it('坏 state 抛错，不静默清空可能有仓位的账', async () => {
+    const { executor } = executorOf({ '510050': BAR }, { at: NOW });
+    expect(() => executor.restoreState(RUN, { cash: 'nope' })).toThrow(/state-corrupt/);
+  });
+
+  it('没有账本时 readState 返回 undefined；snapshot 只答账户起始资金', async () => {
+    const { executor } = executorOf({ '510050': BAR }, { at: NOW });
+    expect(executor.readState(RUN)).toBeUndefined();
+    await expect(executor.snapshot(ACCOUNT)).resolves.toEqual({ cash: 10_000, positions: [], equity: 10_000, realizedPnl: 0, fees: 0 });
+  });
+});

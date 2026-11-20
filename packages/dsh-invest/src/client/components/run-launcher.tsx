@@ -26,6 +26,8 @@ import type { ExecutorInfo, TradingApi } from '../trading-api.ts';
 import { riskLimitsOf, executionForAccount, type CreateRunExecution, type TradingAccount } from '../../shared/trading/index.ts';
 import { messageOf } from '../trading-errors.ts';
 import type { StrategyView } from '../trading-workspace.ts';
+import type { InstallationView } from '../downloads-api.ts';
+import { DEFAULT_LOCALE, resolveText, type LocaleId } from '../../shared/locale.ts';
 import { sourceLabel } from '../trading-format.ts';
 import { RiskRuleMissingDialog, isRiskRuleMissing } from './risk-rule-missing.tsx';
 
@@ -59,6 +61,10 @@ export interface RunLauncherProps {
   readonly onStarted: (runId: string) => void;
   /** 源 id → 当前语言的 label（来自 `/sources`）；缺省时显示 id。 */
   readonly sourceLabels?: Readonly<Record<string, string>>;
+  /** 已安装、可用的本地模拟执行器；undefined = 旧调用方，不做过滤。 */
+  readonly availableExecutors?: readonly InstallationView[];
+  /** 全不可用时跳转管理页；缺省不显示按钮。 */
+  readonly onOpenSimulator?: () => void;
 }
 
 /** 一项成本缺失时的占位符(与交易页其它缺失值同一套记号)。 */
@@ -93,12 +99,26 @@ function checkLabelOf(t: Translate, id: RunLauncherCheck['id']): string {
   return t('trading.backtest.instrument');
 }
 
+/** 品种展示名（未识别时保留原值）。 */
+function marketTypeLabel(t: Translate, marketType: string): string {
+  switch (marketType) {
+    case 'spot': return t('simulator.marketType.spot');
+    case 'usdm': return t('simulator.marketType.usdm');
+    case 'coinm': return t('simulator.marketType.coinm');
+    case 'perp': return t('simulator.marketType.perp');
+    case 'future': return t('simulator.marketType.future');
+    case 'option': return t('simulator.marketType.option');
+    case 'stock': return t('simulator.marketType.stock');
+    default: return marketType;
+  }
+}
+
 /**
  * 运行弹窗。
  * @param props - 见 {@link RunLauncherProps}。
  * @returns 对话框。
  */
-export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode: initialMode = 'live', onClose, onStarted, sourceLabels }: RunLauncherProps): ReactElement {
+export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode: initialMode = 'live', onClose, onStarted, sourceLabels, availableExecutors, onOpenSimulator }: RunLauncherProps): ReactElement {
   // 账户列表里没有 paper：paper 的账本属于每条 Run，不在这里选全局账户。
   const accounts = (providedAccounts ?? strategy.accounts).filter((item) => item.mode !== 'paper');
   const [mode, setMode] = useState<RunLauncherMode>(initialMode);
@@ -108,7 +128,7 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
    * paper 的账户属于每条 Run，所以这里选的是**执行后端**与起始资金，而不是一个
    * 全局 paper 账户；选中后由 host 在创建 Run 时生成隐藏的 `paper:<runId>`。
    */
-  const [paperExecutors, setPaperExecutors] = useState<readonly ExecutorInfo[]>([]);
+  const [allPaperExecutors, setAllPaperExecutors] = useState<readonly ExecutorInfo[]>([]);
   const [paperExecutorIds, setPaperExecutorIds] = useState<readonly string[]>([]);
   const [paperCash, setPaperCash] = useState('10000');
   const [paperLeverage, setPaperLeverage] = useState('');
@@ -153,14 +173,23 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
     if (typeof api.listExecutors !== 'function') return undefined;
     let alive = true;
     void api.listExecutors().then((list) => {
-      if (alive) setPaperExecutors(list.filter((item) => (item.mode ?? item.id.split(':')[0]) === 'paper'));
+      if (alive) setAllPaperExecutors(list.filter((item) => (item.mode ?? item.id.split(':')[0]) === 'paper'));
     }).catch(() => undefined);
     return () => { alive = false; };
   }, [api]);
   // 账户是 Run 的执行目标:用户在这里选,默认沿用策略上一次用过的那个。
   const account = accounts.find((item) => item.id === selectedAccountId) ?? accounts[0];
+  const availableIds = availableExecutors === undefined
+    ? undefined
+    : new Set(availableExecutors.map((item) => item.paperExecutorId));
+  const paperExecutors = availableIds === undefined
+    ? allPaperExecutors
+    : allPaperExecutors.filter((item) => availableIds.has(item.id));
   const paperSelected = paperExecutors.filter((item) => paperExecutorIds.includes(item.id));
   const paperExecutor = paperSelected[0];
+  const selectedInstallation = paperExecutor === undefined
+    ? undefined
+    : availableExecutors?.find((item) => item.paperExecutorId === paperExecutor.id);
   const paperHasPerp = paperSelected.some((item) => item.market === 'perp');
   const paperTarget = paperSelected.length > 0;
   const paperCashOk = !paperTarget || Number(paperCash) > 0;
@@ -389,11 +418,26 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
                 </button>
               ))}
             </div>
-            {accounts.length === 0 && paperExecutors.length === 0 ? <p className="dsh-invest-trade-muted">{t('trading.run.empty')}</p> : null}
+            {availableExecutors !== undefined && paperExecutors.length === 0 ? (
+              <div className="dsh-invest-run-empty" data-testid="run-empty-simulator">
+                <strong>{t('trading.run.emptySimulator')}</strong>
+                {onOpenSimulator === undefined ? null : (
+                  <button type="button" className="dsh-invest-run-open-simulator" onClick={() => { onOpenSimulator(); }}>{t('trading.run.openSimulator')}</button>
+                )}
+              </div>
+            ) : accounts.length === 0 && paperExecutors.length === 0 ? <p className="dsh-invest-trade-muted">{t('trading.run.empty')}</p> : null}
+            {paperTarget && selectedInstallation !== undefined ? (
+              <div className="dsh-invest-run-targets" data-testid="run-targets">
+                <div><span>{t('trading.run.fact.exchange')}</span><strong>{sourceLabels?.[selectedInstallation.venue] ?? selectedInstallation.venue}</strong></div>
+                <div><span>{t('trading.run.fact.market')}</span><strong>{sourceLabels?.[selectedInstallation.venue] ?? selectedInstallation.venue}</strong></div>
+                <div><span>{t('trading.run.fact.product')}</span><strong>{marketTypeLabel(t, selectedInstallation.marketType)}</strong></div>
+                <div><span>{t('trading.run.fact.instrument')}</span><strong>{instrument ?? '—'}</strong></div>
+              </div>
+            ) : null}
             {paperExecutors.length > 0 ? (
               <div className="dsh-invest-run-paper" data-testid="run-paper">
                 <label>
-                  <span>{t('trading.run.paper')}</span>
+                  <span>{t('trading.run.paperExecutor')}</span>
                   <select
                     data-testid="run-paper-executor"
                     multiple
@@ -402,7 +446,12 @@ export function RunLauncher({ t, api, strategy, accounts: providedAccounts, mode
                     onChange={(event) => { setPaperExecutorIds(Array.from(event.target.selectedOptions).map((option) => option.value)); }}
                   >
                     <option value="">—</option>
-                    {paperExecutors.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+                    {paperExecutors.map((item) => {
+                      const locale: LocaleId = t.locale ?? DEFAULT_LOCALE;
+                      const venue = item.label === undefined ? item.venue ?? item.id : resolveText(item.label, locale);
+                      const product = marketTypeLabel(t, item.marketType ?? item.market ?? '');
+                      return <option key={item.id} value={item.id}>{product === '' ? venue : `${venue} · ${product}`}</option>;
+                    })}
                   </select>
                 </label>
                 {paperTarget ? (

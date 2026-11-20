@@ -12,6 +12,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { RunLauncher } from '../../src/client/components/run-launcher.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
+import type { InstallationView } from '../../src/client/downloads-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 /**
@@ -609,6 +610,71 @@ describe('RunLauncher', () => {
     const view = mountDialog(<RunLauncher t={t} api={api({ async listBacktestEngines() { throw new Error('offline'); } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     expect(view.text()).toContain('offline');
+    view.unmount();
+  });
+});
+
+const PAPER_EXECUTOR = {
+  id: 'paper:binance:usdm', modes: ['paper'], mode: 'paper', market: 'perp', orderTypes: ['market'],
+};
+const PAPER_INSTALL: InstallationView = {
+  id: 'binance:usdm', venue: 'binance', marketType: 'usdm', state: 'installed', coveragePct: 100,
+  symbolsTotal: 287, symbolsDone: 287, seriesTotal: 6, seriesDone: 6, bytes: 1,
+  intentCount: 1, paperExecutorId: 'paper:binance:usdm', updatedAt: 1,
+};
+
+describe('RunLauncher / 本地模拟执行器', () => {
+  test('只列已安装执行器，并在选中后给出交易所/市场/品种/标的', async () => {
+    const view = mountDialog(
+      <RunLauncher
+        t={t}
+        api={api({
+          async listExecutors() {
+            return [
+              PAPER_EXECUTOR,
+              { id: 'paper:binance:spot', modes: ['paper'], mode: 'paper', market: 'spot' },
+            ];
+          },
+        })}
+        strategy={strategyOf({ accounts: [] })}
+        availableExecutors={[PAPER_INSTALL]}
+        sourceLabels={{ binance: 'Binance' }}
+        onClose={() => {}}
+        onStarted={() => {}}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    const select = view.query('[data-testid="run-paper"] select') as HTMLSelectElement;
+    expect(select).not.toBeNull();
+    expect([...select.options].map((option) => option.value).filter((value) => value !== '')).toStrictEqual(['paper:binance:usdm']);
+    await flush(() => { setInput(select, 'paper:binance:usdm'); });
+    const targets = view.query('[data-testid="run-targets"]');
+    expect(targets).not.toBeNull();
+    expect(targets!.textContent).toContain('Binance');
+    expect(targets!.textContent).toContain('simulator.marketType.usdm');
+    expect(targets!.textContent).toContain('BTC/USDT');
+    view.unmount();
+  });
+
+  test('全不可用时给出空态并跳管理页', async () => {
+    const onOpenSimulator = vi.fn();
+    const view = mountDialog(
+      <RunLauncher
+        t={t}
+        api={api({ async listExecutors() { return []; } })}
+        strategy={strategyOf({ accounts: [] })}
+        availableExecutors={[]}
+        onOpenSimulator={onOpenSimulator}
+        onClose={() => {}}
+        onStarted={() => {}}
+      />,
+    );
+    await flush(async () => { await Promise.resolve(); });
+    expect(view.query('[data-testid="run-empty-simulator"]')).not.toBeNull();
+    const button = view.query('[data-testid="run-empty-simulator"] .dsh-invest-run-open-simulator') as HTMLButtonElement;
+    expect(button.textContent).toBe('trading.run.openSimulator');
+    await flush(() => { button.click(); });
+    expect(onOpenSimulator).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 });

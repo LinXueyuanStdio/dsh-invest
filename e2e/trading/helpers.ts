@@ -42,6 +42,14 @@ export async function passModalGates(page: Page): Promise<void> {
       await page.waitForTimeout(600);
       continue;
     }
+    // 首次打开投资 tab 的欢迎页也是宿主模态，遮罩会拦住导航组。
+    const welcome = page.getByRole('dialog', { name: /Welcome to DSH Invest|欢迎使用 DSH Invest/ });
+    if (await welcome.count()) {
+      const close = welcome.getByRole('button', { name: /^Close$|^关闭$/ }).first();
+      if (await close.count()) await close.click({ timeout: 4000 }).catch(() => {});
+      await page.waitForTimeout(500);
+      continue;
+    }
     const later = page.getByRole('button', { name: /Configure later|稍后配置/ });
     if (await later.count()) {
       await later.first().click({ timeout: 4000 }).catch(() => {});

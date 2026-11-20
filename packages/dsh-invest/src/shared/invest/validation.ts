@@ -292,7 +292,15 @@ export function validateManifest(
      * 投影出的执行器是「能建但没地方连」的空壳。拒绝注册，而不是让它在运行时
      * 静默失效。
      */
-    if (execution.adapter === undefined) {
+    /*
+     * paper-only 切面没有凭据面/探针/账户卡可挂，adapter 只会造出一个假的交易所连接；
+     * 只要投影出的执行器全是 paper，就允许不带 adapter。live/testnet 仍必须带。
+     */
+    const paperOnly = execution.caps.modes.length > 0
+      && execution.caps.modes.every((mode) => mode === 'paper')
+      && execution.caps.markets.length > 0
+      && execution.caps.markets.every((market) => (execution.modesFor?.(market) ?? execution.caps.modes).every((mode) => mode === 'paper'));
+    if (execution.adapter === undefined && !paperOnly) {
       invalid(`venue ${id} 的 execution 缺少 adapter（执行器必须带凭据/探针面）`);
     }
     /*

@@ -86,6 +86,8 @@ export interface PluginSourceInfo {
   readonly description?: LocalizedText;
   /** 核心内置源。设置页的「插件数据源」不重复列它。 */
   readonly builtin?: boolean;
+  /** 注册它的 npm 包名（多 venue 的 provider 靠它归组）；缺省不知道归属。 */
+  readonly plugin?: string;
   /** 是否允许动态分组用它筛股;默认 false。 */
   readonly dynamicScreen?: boolean;
   /** 资产类别(动态分组展示用)。 */

@@ -154,6 +154,24 @@ export interface ExecutorInfo {
   readonly market?: 'spot' | 'perp';
   /** 执行模式；paper 执行器用于给 Run 选后端，不是可新建的账户。 */
   readonly mode?: ExecutionMode;
+  /** 行情 venue（完整 id，例如 `eastmoney.sz.etf`）；旧 host 可能没有。 */
+  readonly venue?: string;
+  /** 湖的市场类型（`spot`/`usdm`/…），执行器 id 的最后一段。 */
+  readonly marketType?: string;
+  /** 展示名（双语）；host 能解析时给出。 */
+  readonly label?: { readonly zh: string; readonly en: string };
+  /** 注册它的插件包名；与 `/sources` 的 `plugin` 对齐。 */
+  readonly source?: string;
+  /** 资产类别（etf/equity/…）。 */
+  readonly assetClass?: string;
+  /** 数据切面能提供的数据类型。 */
+  readonly dataKinds?: readonly string[];
+  /** 数据切面能提供的周期。 */
+  readonly timeframes?: readonly string[];
+  /** 标的规模。 */
+  readonly symbols?: number;
+  /** 数据覆盖率（0-100）。 */
+  readonly coveragePct?: number;
 }
 
 /** 保护单方向。 */
