@@ -18,6 +18,7 @@ import {
 import {
   BOARD_MEMBERS_DATASET,
   STOCK_FUND_FLOW_DATASET,
+  ETF_HOLDINGS_DATASET,
   STOCK_OWNERSHIP_DATASET,
   STOCK_RESEARCH_DATASET,
   STOCK_SECTORS_DATASET,
@@ -136,7 +137,7 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('十八个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('十九个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -144,7 +145,7 @@ describe('dataset 声明', () => {
       CALENDAR_DATASET, MA_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
       INDEX_CONSTITUENTS_DATASET, BOARD_MEMBERS_DATASET,
       STOCK_SECTORS_DATASET, STOCK_FUND_FLOW_DATASET, STOCK_RESEARCH_DATASET,
-      STOCK_OWNERSHIP_DATASET,
+      STOCK_OWNERSHIP_DATASET, ETF_HOLDINGS_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -1578,5 +1579,31 @@ describe('个股资金与股东', () => {
     ) as { sections: Record<string, { status: string }> };
     expect(payload.sections['holders']?.status).toBe('error');
     expect(payload.sections['dragonTiger']?.status).toBe('ready');
+  });
+});
+
+
+/** ETF 持仓：天天基金 F10 的 JS 包 HTML。 */
+const ETF_HOLDINGS_TEXT = 'var apidata={ content:"<div><h4>截止至：<font class=\'px12\'>2026-09-30</font></h4><table><tr><th>序号</th><th>股票代码</th><th>股票名称</th><th>占净值比例</th></tr><tr><td>1</td><td><a href=\'x\'>600519</a></td><td><a href=\'x\'>贵州茅台</a></td><td>9.12%</td></tr><tr><td>2</td><td><a href=\'x\'>000001</a></td><td><a href=\'x\'>平安银行</a></td><td>4.50%</td></tr></table></div>",arryear:[2026]};';
+
+describe('ETF 持仓', () => {
+  it('从 F10 HTML 解析代码/名称/权重/截止日', async () => {
+    const fake = fakePort(() => ({ body: ETF_HOLDINGS_TEXT }));
+    const payload = await read(
+      providerOf(ETF_HOLDINGS_DATASET),
+      { venue: 'eastmoney.sh.etf', ticker: '510050' },
+      fake.port,
+    );
+    expect(fake.urls[0]).toContain('type=jjcc');
+    expect(fake.urls[0]).toContain('code=510050');
+    expect(payload).toEqual({
+      venue: 'eastmoney.sh.etf',
+      ticker: '510050',
+      asOf: '2026-09-30',
+      rows: [
+        { code: '600519', name: '贵州茅台', weightPercent: 9.12 },
+        { code: '000001', name: '平安银行', weightPercent: 4.5 },
+      ],
+    });
   });
 });

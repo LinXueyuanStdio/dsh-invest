@@ -260,3 +260,11 @@ export interface StockOwnershipPayload {
     }>;
   };
 }
+
+
+export interface EtfHoldingsPayload {
+  readonly venue?: string;
+  readonly ticker?: string;
+  readonly asOf?: string;
+  readonly rows: readonly IndexConstituent[];
+}

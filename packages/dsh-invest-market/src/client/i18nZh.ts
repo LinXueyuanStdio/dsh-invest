@@ -80,6 +80,11 @@ export const DICT_ZH = {
   'state.unavailable': '暂不可用',
 
   'instrument.open': '打开 {name}',
+  'detail.etfHoldings': 'ETF 持仓',
+  'etfHoldings.count': '{count} 只持仓',
+  'etfHoldings.emptyHint': '这只 ETF 暂时没有持仓明细。',
+  'etfHoldings.errorHint': 'ETF 持仓暂时取不到。',
+  'etfHoldings.notEtf': '这个标的不是 ETF。',
   'detail.ownership': '资金与股东',
   'ownership.dragon': '龙虎榜',
   'ownership.margin': '两融',

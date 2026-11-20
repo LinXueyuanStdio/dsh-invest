@@ -108,3 +108,34 @@ export function eastmoneyStockOf(instrumentId: string): EastmoneyStockRef | unde
   }
   return undefined;
 }
+
+/** ETF 持仓来源。 */
+export interface EtfHoldingsRef {
+  readonly id: 'eastmoney:etf-holdings' | 'fmp:etf-holdings';
+  readonly ticker: string;
+  readonly venue?: string;
+}
+
+/**
+ * 详情 target → ETF 持仓来源。
+ *
+ * A 股 ETF 走天天基金 F10（`eastmoney.sh.etf` / `sse` 等），美股 ETF 走 FMP。
+ * @param instrumentId - `venue:ticker`。
+ * @returns 来源 + ticker；不是 ETF 时 undefined。
+ */
+export function etfHoldingsOf(instrumentId: string): EtfHoldingsRef | undefined {
+  const text = instrumentId.trim();
+  const at = text.indexOf(':');
+  const venue = (at >= 0 ? text.slice(0, at) : '').toLowerCase();
+  const ticker = (at >= 0 ? text.slice(at + 1) : text).toUpperCase();
+  if (/^eastmoney\.(sh|sz)\.etf$/.test(venue) && /^\d{6}$/.test(ticker)) {
+    return { id: 'eastmoney:etf-holdings', ticker, venue };
+  }
+  if ((venue === 'sse' || venue === 'szse') && /^\d{6}$/.test(ticker)) {
+    return { id: 'eastmoney:etf-holdings', ticker, venue: `eastmoney.${venue === 'sse' ? 'sh' : 'sz'}.etf` };
+  }
+  if (venue === 'fmp' && /^[A-Z0-9.^-]{1,16}$/.test(ticker)) {
+    return { id: 'fmp:etf-holdings', ticker };
+  }
+  return undefined;
+}

@@ -496,3 +496,14 @@ export interface StockOwnershipPayload {
     readonly blockTrades: OwnershipSection<BlockTradeRow>;
   };
 }
+
+/** ETF 持仓（天天基金 F10，覆盖 A 股 ETF）。 */
+export const ETF_HOLDINGS_DATASET = 'eastmoney:etf-holdings';
+
+/** `eastmoney:etf-holdings` 的载荷。 */
+export interface EtfHoldingsPayload {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly asOf?: string;
+  readonly rows: readonly IndexConstituent[];
+}

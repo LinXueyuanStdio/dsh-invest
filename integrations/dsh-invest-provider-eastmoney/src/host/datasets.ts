@@ -29,6 +29,7 @@ import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
   BOARD_MEMBERS_DATASET,
   BREADTH_DATASET,
+  ETF_HOLDINGS_DATASET,
   STOCK_FUND_FLOW_DATASET,
   STOCK_OWNERSHIP_DATASET,
   STOCK_RESEARCH_DATASET,
@@ -68,6 +69,7 @@ import {
   type FundFlowPoint,
   type StockFundFlowPayload,
   type BlockTradeRow,
+  type EtfHoldingsPayload,
   type DividendRow,
   type DragonTigerRow,
   type HolderRow,
@@ -118,6 +120,9 @@ const REPORT_BASE = 'https://reportapi.eastmoney.com';
 
 /** 数据中心（龙虎榜/两融/股东/分红/大宗）。 */
 const DATACENTER_BASE = 'https://datacenter-web.eastmoney.com';
+
+/** 天天基金 F10（ETF 持仓）。 */
+const FUND_BASE = 'https://fundf10.eastmoney.com';
 
 /** 涨停池的公开令牌；缺它接口回 `data: null`。 */
 const ZT_UT = '7eea3edcaed734bea9cbfc24409ed989';
@@ -1623,6 +1628,57 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const etfHoldings: DatasetProvider = {
+    ...baseOf(
+      ETF_HOLDINGS_DATASET,
+      { zh: 'ETF 持仓', en: 'ETF holdings' },
+      { zh: '天天基金 F10 的股票投资明细（A 股 ETF）', en: 'Fund F10 stock holdings (A-share ETFs)' },
+    ),
+    minIntervalMs: 60_000,
+    cacheTtlMs: 21_600_000,
+    params: {
+      venue: { type: 'string', description: 'eastmoney.sh.etf / eastmoney.sz.etf 等' },
+      ticker: { type: 'string', description: '6 位 ETF 代码' },
+    },
+    async read(ctx) {
+      const venue = typeof ctx.params['venue'] === 'string' ? ctx.params['venue'].trim().toLowerCase() : '';
+      const ticker = typeof ctx.params['ticker'] === 'string' ? ctx.params['ticker'].trim() : '';
+      if (!/^\d{6}$/.test(ticker)) {
+        throw new FeedError('bad-args', 'ticker 必须是 6 位 ETF 代码。');
+      }
+      const query = new URLSearchParams({ type: 'jjcc', code: ticker, topline: '10', year: '', month: '' });
+      const text = await getText(
+        ctx.port,
+        `${FUND_BASE}/FundArchivesDatas.aspx?${query.toString()}`,
+        '天天基金持仓',
+        'https://fundf10.eastmoney.com/',
+      );
+      const content = /content:"([\s\S]*?)",arryear:/.exec(text)?.[1];
+      if (content === undefined) {
+        throw new FeedError('upstream-error', '天天基金持仓结构变了（找不到 content）。');
+      }
+      const html = content.replace(/\\"/g, '"').replace(/\\\//g, '/');
+      const rows: IndexConstituent[] = [];
+      for (const row of html.matchAll(/<tr>([\s\S]*?)<\/tr>/g)) {
+        const cells = [...(row[1] ?? '').matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)]
+          .map((one) => (one[1] ?? '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim());
+        const code = cells[1];
+        const name = cells[2];
+        if (code === undefined || name === undefined || !/^\d{6}$/.test(code) || name === '') continue;
+        const weight = [...cells].reverse()
+          .map((one) => /^(\d+(?:\.\d+)?)%$/.exec(one))
+          .find((one) => one !== null);
+        rows.push({
+          code,
+          name,
+          ...(weight === null || weight === undefined ? {} : { weightPercent: Number(weight[1]) }),
+        });
+      }
+      const asOf = /截止至：<font[^>]*>(\d{4}-\d{2}-\d{2})<\/font>/.exec(html)?.[1];
+      return { venue, ticker, ...(asOf === undefined ? {} : { asOf }), rows } satisfies EtfHoldingsPayload;
+    },
+  };
+
   const stockOwnership: DatasetProvider = {
     ...baseOf(
       STOCK_OWNERSHIP_DATASET,
@@ -1950,7 +2006,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
   return [
     hotStocks, hotSectors, limitUp, breadth, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, indexConstituents,
-    boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership,
+    boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
   ];
 }
 
