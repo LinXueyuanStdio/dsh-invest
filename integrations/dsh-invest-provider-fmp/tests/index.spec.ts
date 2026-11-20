@@ -44,7 +44,7 @@ describe('apply', () => {
     expect(manifests[0]!.id).toBe('fmp');
     expect(manifests[0]!.assetClass).toBe('equity');
     expect(manifests[0]!.marketType).toBe('stock');
-    expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'detail', 'history', 'lake']);
+    expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'detail', 'execution', 'history', 'lake']);
     expect(manifests[0]!.facets.detail).toBeDefined();
     expect(manifests[0]!.facets.detail!.caps.sections).toEqual(['profile', 'news']);
     expect(manifests[0]!.facets.lake).toBeDefined();

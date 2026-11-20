@@ -34,6 +34,7 @@ import type {
 import { fmpDetailProvider } from '../host/detail.ts';
 import { fmpError } from '../host/errors.ts';
 import { createFmpDriver, WEIGHT_PER_MINUTE } from '../host/lake.ts';
+import { fmpExecutionFacet } from '../host/execution.ts';
 import { createFmpVenue, type FmpVenueOptions } from '../host/venue.ts';
 import { fmpSymbolOf } from '../host/symbol.ts';
 import {
@@ -239,6 +240,7 @@ export function fmpManifests(options: FmpVenueOptions): readonly VenueManifest[]
       history: historyOf(venue),
       detail: detailOf(options),
       lake: lakeOf(options),
+      execution: fmpExecutionFacet(SOURCE_ID, 'stock'),
     },
   }];
 }
