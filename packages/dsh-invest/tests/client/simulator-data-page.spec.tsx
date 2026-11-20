@@ -42,6 +42,12 @@ function fakeApi(): DownloadsApi {
     listSeries: async () => ({ readOnly: false, revision: 1, series: SERIES, nextCursor: null }),
     listMarkets: async () => ({ readOnly: false, revision: 1, markets: [] }),
     listSymbols: async () => ({ readOnly: false, revision: 1, symbols: [], total: 0, nextCursor: null }),
+    indexMarketCoverage: async () => ({
+      venue: 'binance', marketType: 'usdm', symbols: 2,
+      kinds: ['trade', 'markPrice'], timeframes: ['1h', '1d'],
+      overall: { done: 3, total: 8, pct: 38 },
+      cells: [], gaps: [],
+    }),
     getMarketCoverage: async () => ({
       venue: 'binance', marketType: 'usdm', symbols: 2,
       kinds: ['trade', 'markPrice'], timeframes: ['1h', '1d'],
