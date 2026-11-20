@@ -94,6 +94,13 @@ export const DICT_EN = {
   'trending.empty': 'Nothing here yet',
   'trending.unavailable': 'This source is unavailable',
   'trending.open': 'Open',
+  'trending.more': 'See all',
+  'trending.retry': 'Retry',
+  'trending.back': 'Back',
+  'trending.hotPage.title': 'THS hot list',
+  'trending.hotPage.subtitle': 'Daily popularity ranking',
+  'trending.rank.up': 'Up {count} places',
+  'trending.rank.down': 'Down {count} places',
 
   'error.network': 'Network unreachable — check the Viben base URL',
   'error.session-unreadable': 'Could not read the sign-in state',

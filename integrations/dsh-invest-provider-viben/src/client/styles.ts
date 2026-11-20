@@ -13,7 +13,9 @@ export const VIBEN_CSS = `
 .dsh-invest-viben-hot,
 .dsh-invest-viben-today,
 .dsh-invest-viben-today-detail,
-.dsh-invest-viben-auth {
+.dsh-invest-viben-auth,
+.dsh-invest-viben-trending,
+.dsh-invest-viben-page {
   --viben-muted: var(--dsw-alias-label-tertiary, #8a8f98);
   --viben-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --viben-text: var(--dsw-alias-label-primary, #e6e8eb);
@@ -23,6 +25,9 @@ export const VIBEN_CSS = `
   --viben-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.10));
   --viben-surface: var(--dsw-alias-bg-layer-2, #ffffff);
   --viben-accent: var(--dsw-alias-state-business-primary, #2563eb);
+  /* A 股习惯:涨红跌绿(令牌名沿用宿主的 error/success,只是颜色来源)。 */
+  --viben-up: var(--dsw-alias-state-error-primary, #f6465d);
+  --viben-down: var(--dsw-alias-state-success-primary, #0ecb81);
   color: var(--viben-text);
   font-size: 13px;
   line-height: 1.5;
@@ -740,60 +745,628 @@ export const VIBEN_CSS = `
   }
 }
 
-/* Trending:热榜 + 7×24 两段,数据来自其它 provider。 */
+/* ── Trending:同花顺热榜 + 7×24 快讯 ──────────────────────────────────
+ *
+ * 两段数据形状不同,排版也不同:榜单是「名次 | 名称/归因 | 涨跌幅」的三列网格,
+ * 快讯是「时钟 | 标题/摘要」的时间轴。横向留白交给首页的 tab 面板,这里只补纵向
+ * 节奏 —— 否则内容比发现页多缩进一层。
+ */
 .dsh-invest-viben-trending {
-  --viben-up: var(--dsw-alias-state-error-primary, #f6465d);
-  --viben-down: var(--dsw-alias-state-success-primary, #0ecb81);
-  display: flex; flex-direction: column; gap: 14px; padding: 10px 12px 16px; color: var(--viben-text);
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 2px 0 8px;
+  color: var(--viben-text);
 }
-.dsh-invest-viben-trending-section { display: flex; flex-direction: column; min-width: 0; }
+
+.dsh-invest-viben-trending-section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .dsh-invest-viben-trending-head {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
-  margin: 0 0 5px; padding: 0 0 5px;
-  border-bottom: 1px solid color-mix(in srgb, var(--viben-border) 60%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 4px;
 }
-.dsh-invest-viben-trending-head h3 { margin: 0; color: var(--viben-text); font-size: 12px; font-weight: 600; }
-.dsh-invest-viben-trending-head span { color: var(--viben-muted); font-size: 10px; }
-.dsh-invest-viben-trending-state { margin: 0; padding: 8px 0; color: var(--viben-muted); font-size: 11px; }
-.dsh-invest-viben-trending-hot { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.dsh-invest-viben-trending-hot-row {
-  display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, 0.9fr) 4.6em;
-  align-items: center; gap: 7px; padding: 5px 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--viben-border) 45%, transparent);
+
+.dsh-invest-viben-trending-kicker {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
 }
-.dsh-invest-viben-trending-hot-row:last-child { border-bottom: 0; }
+
+.dsh-invest-viben-trending-title {
+  margin: 0;
+  color: var(--viben-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.dsh-invest-viben-trending-source {
+  overflow: hidden;
+  color: var(--viben-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-viben-trending-more {
+  appearance: none;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  margin: 0;
+  padding: 4px 4px 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--viben-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.dsh-invest-viben-trending-more:focus-visible,
+.dsh-invest-viben-trending-retry:focus-visible,
+.dsh-invest-viben-trending-wire-link:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--viben-accent) 65%, transparent);
+  outline-offset: -1px;
+}
+
+.dsh-invest-viben-trending-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-viben-trending-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  /*
+   * 行顶对齐:带归因的行比别的行多一行,居中对齐会把涨跌幅压到第二行的高度上,
+   * 右列看上去就参差不齐。涨跌幅与名称首行对齐,行高变化只发生在左侧。
+   */
+  align-items: start;
+  column-gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid color-mix(in srgb, var(--viben-border) 45%, transparent);
+}
+
+.dsh-invest-viben-trending-row:first-child {
+  border-top: 0;
+}
+
 .dsh-invest-viben-trending-rank {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 18px; height: 18px; border-radius: 5px;
-  color: var(--viben-muted); background: color-mix(in srgb, var(--viben-text) 5%, transparent);
-  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--viben-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
-.dsh-invest-viben-trending-name { display: flex; flex-direction: column; min-width: 0; }
-.dsh-invest-viben-trending-name strong {
-  overflow: hidden; color: var(--viben-text); font-size: 12px; font-weight: 500;
-  text-overflow: ellipsis; white-space: nowrap;
+
+/* 只有前三名有底色:名次越靠前越重,4 名之后退成普通数字。 */
+.dsh-invest-viben-trending-rank[data-tier='top'] {
+  color: var(--viben-text);
+  background: color-mix(in srgb, var(--viben-text) 8%, transparent);
+  font-weight: 600;
 }
-.dsh-invest-viben-trending-name small { color: var(--viben-muted); font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 9.5px; }
-.dsh-invest-viben-trending-reason { overflow: hidden; color: var(--viben-muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+
+.dsh-invest-viben-trending-rank[data-first='true'] {
+  background: color-mix(in srgb, var(--viben-text) 13%, transparent);
+}
+
+.dsh-invest-viben-trending-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dsh-invest-viben-trending-name-line {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dsh-invest-viben-trending-name {
+  overflow: hidden;
+  color: var(--viben-text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-viben-trending-ticker {
+  flex: none;
+  color: var(--viben-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-viben-trending-reason {
+  overflow: hidden;
+  color: var(--viben-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dsh-invest-viben-trending-pct {
-  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 10.5px;
-  font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap;
+  justify-self: end;
+  min-width: 62px;
+  padding-top: 1px;
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
 }
+
 .dsh-invest-viben-trending-pct.is-up { color: var(--viben-up); }
 .dsh-invest-viben-trending-pct.is-down { color: var(--viben-down); }
-.dsh-invest-viben-trending-wire { display: flex; flex-direction: column; }
+.dsh-invest-viben-trending-pct.is-flat { color: var(--viben-muted); }
+
+.dsh-invest-viben-trending-state {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--viben-muted);
+  font-size: 12px;
+}
+
+.dsh-invest-viben-trending-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+}
+
+.dsh-invest-viben-trending-error-text {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--viben-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-viben-trending-retry {
+  appearance: none;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--viben-border);
+  border-radius: 7px;
+  background: var(--viben-layer);
+  color: var(--viben-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* 骨架与真行同一套网格,数据到达时列表不跳。 */
+.dsh-invest-viben-trending-skeleton-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: 10px 0;
+}
+
+.dsh-invest-viben-trending-wire-skel {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  padding: 10px 0;
+}
+
+.dsh-invest-viben-trending-skel {
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--viben-text) 7%, transparent);
+}
+
+.dsh-invest-viben-trending-skel.is-rank { width: 18px; height: 18px; border-radius: 6px; }
+.dsh-invest-viben-trending-skel.is-name { width: 46%; }
+.dsh-invest-viben-trending-skel.is-pct { width: 46px; justify-self: end; }
+.dsh-invest-viben-trending-skel.is-time { width: 28px; }
+.dsh-invest-viben-trending-skel.is-title { width: 100%; }
+
+/* 快讯:时钟在左,标题即链接;摘要与标题重复时不出第二行。 */
+.dsh-invest-viben-trending-wire {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .dsh-invest-viben-trending-wire-row {
-  display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; padding: 6px 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--viben-border) 45%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--viben-border) 45%, transparent);
 }
-.dsh-invest-viben-trending-wire-row:last-child { border-bottom: 0; }
-.dsh-invest-viben-trending-wire-row time { color: var(--viben-muted); font-family: var(--dsw-alias-font-mono, ui-monospace, monospace); font-size: 10px; }
-.dsh-invest-viben-trending-wire-title { margin: 0; color: var(--viben-text); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+
+.dsh-invest-viben-trending-wire-row:first-child {
+  border-top: 0;
+}
+
+.dsh-invest-viben-trending-wire-link {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 10px;
+  padding: 7px 0;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.dsh-invest-viben-trending-wire-link.is-static {
+  cursor: default;
+}
+
+.dsh-invest-viben-trending-time {
+  padding-top: 1px;
+  color: var(--viben-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+
+.dsh-invest-viben-trending-wire-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-viben-trending-wire-title {
+  color: var(--viben-text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .dsh-invest-viben-trending-wire-summary {
-  margin: 2px 0 0; color: var(--viben-soft); font-size: 11px; line-height: 1.45;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  color: var(--viben-soft);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
-.dsh-invest-viben-trending-wire-row a { display: inline-block; margin-top: 2px; color: var(--viben-accent); font-size: 10.5px; text-decoration: none; }
+
+/* ── 整页榜单(页面栈) ──────────────────────────────────────────────── */
+.dsh-invest-viben-page {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--dsh-color-bg-elevated, var(--viben-surface));
+  color: var(--viben-text);
+  font-size: 13px;
+}
+
+.dsh-invest-viben-page-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--viben-border);
+  background: inherit;
+}
+
+.dsh-invest-viben-page-back {
+  appearance: none;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--viben-text);
+  cursor: pointer;
+}
+
+.dsh-invest-viben-page-back:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--viben-accent) 65%, transparent);
+  outline-offset: -1px;
+}
+
+.dsh-invest-viben-page-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.dsh-invest-viben-page-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--viben-text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-viben-page-sub {
+  margin: 1px 0 0;
+  overflow: hidden;
+  color: var(--viben-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-viben-page-body {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 14px 24px;
+  overflow: auto;
+}
+
+.dsh-invest-viben-page-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-viben-page-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid color-mix(in srgb, var(--viben-border) 45%, transparent);
+}
+
+.dsh-invest-viben-page-row:first-child {
+  border-top: 0;
+}
+
+.dsh-invest-viben-page-rank {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.dsh-invest-viben-page-rank-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--viben-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-viben-page-rank[data-tier='top'] .dsh-invest-viben-page-rank-num {
+  color: var(--viben-text);
+  background: color-mix(in srgb, var(--viben-text) 8%, transparent);
+  font-weight: 600;
+}
+
+.dsh-invest-viben-page-rank[data-first='true'] .dsh-invest-viben-page-rank-num {
+  background: color-mix(in srgb, var(--viben-text) 13%, transparent);
+}
+
+.dsh-invest-viben-page-delta {
+  color: var(--viben-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.dsh-invest-viben-page-identity {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dsh-invest-viben-page-name-line {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.dsh-invest-viben-page-name {
+  overflow: hidden;
+  color: var(--viben-text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-viben-page-ticker {
+  flex: none;
+  color: var(--viben-muted);
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-viben-page-tag {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--viben-border) 80%, transparent);
+  border-radius: 4px;
+  color: var(--viben-soft);
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.dsh-invest-viben-page-reason {
+  overflow: hidden;
+  color: var(--viben-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-viben-page-pct {
+  position: relative;
+  z-index: 1;
+  justify-self: end;
+  min-width: 64px;
+  padding-top: 1px;
+  font-family: var(--dsw-alias-font-mono, ui-monospace, monospace);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-invest-viben-page-pct.is-up { color: var(--viben-up); }
+.dsh-invest-viben-page-pct.is-down { color: var(--viben-down); }
+.dsh-invest-viben-page-pct.is-flat { color: var(--viben-muted); }
+
+.dsh-invest-viben-page-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 28px 0;
+  color: var(--viben-muted);
+  font-size: 12px;
+}
+
+.dsh-invest-viben-page-skel {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: 12px 0;
+}
+
+@media (hover: hover) {
+  .dsh-invest-viben-trending-more:hover,
+  .dsh-invest-viben-trending-retry:hover,
+  .dsh-invest-viben-page-back:hover {
+    background: var(--viben-hover);
+  }
+
+  .dsh-invest-viben-trending-wire-link:not(.is-static):hover .dsh-invest-viben-trending-wire-title {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+
+@media (pointer: coarse) {
+  .dsh-invest-viben-trending-more,
+  .dsh-invest-viben-trending-retry,
+  .dsh-invest-viben-page-back {
+    min-height: 40px;
+  }
+
+  .dsh-invest-viben-trending-wire-link {
+    padding: 10px 0;
+  }
+}
+
+/* 宽档(全局面板):榜单与快讯并排,别让 1000px 的宽度全变成两列之间的空白。 */
+@container (min-width: 900px) {
+  .dsh-invest-viben-trending {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: start;
+    column-gap: 32px;
+    row-gap: 0;
+  }
+}
+
+@container (max-width: 380px) {
+  .dsh-invest-viben-trending-row,
+  .dsh-invest-viben-trending-skeleton-row {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
+
+  .dsh-invest-viben-trending-rank {
+    width: 20px;
+    height: 20px;
+    font-size: 10.5px;
+  }
+
+  .dsh-invest-viben-trending-name {
+    font-size: 12.5px;
+  }
+
+  .dsh-invest-viben-trending-pct {
+    min-width: 56px;
+  }
+
+  .dsh-invest-viben-page-body {
+    padding-inline: 12px;
+  }
+
+  .dsh-invest-viben-page-row,
+  .dsh-invest-viben-page-skel {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
+
+  .dsh-invest-viben-page-pct {
+    min-width: 58px;
+  }
+}
 
 `;
 

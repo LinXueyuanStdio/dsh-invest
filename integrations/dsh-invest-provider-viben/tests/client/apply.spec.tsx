@@ -1,14 +1,21 @@
 /**
- * 浏览器半入口:登录协议注入、两个社交 tab、字典与二次挂载守卫;Trending 依赖 invest 服务,不在这个替身里。
+ * 浏览器半入口:登录协议注入、两个社交 tab、字典与二次挂载守卫;
+ * Trending(热榜)在 invest 服务到位后另测一条:tab 与页面栈里的整页一起注册。
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { createElement, type ComponentType } from 'react';
 import { apply } from '../../src/client/index.tsx';
+import { flush, mount, settle } from './helpers/kit.ts';
 import type { LocaleFace } from '../../src/client/types.ts';
-import type { InvestHomeAccountProtocol, InvestHomeRegistry } from 'dsh-invest-home/client/service';
+import type {
+  InvestHomeAccountProtocol,
+  InvestHomeRegistry,
+  InvestHomeTabProps,
+} from 'dsh-invest-home/client/service';
 
 /** 一个宿主替身。 */
-function makeHost(options: { omit?: readonly string[] } = {}) {
+function makeHost(options: { omit?: readonly string[]; invest?: unknown } = {}) {
   const omit = new Set(options.omit ?? []);
   const services: Record<string, unknown> = {};
   const registrations: Array<{ name: string; spec: Record<string, unknown>; component: unknown }> = [];
@@ -74,6 +81,7 @@ function makeHost(options: { omit?: readonly string[] } = {}) {
 
   if (!omit.has('investHome')) services['investHome'] = registry;
   if (!omit.has('locale')) services['locale'] = locale;
+  if (options.invest !== undefined) services['invest'] = options.invest;
 
   const ctx = {
     slots,
@@ -155,5 +163,42 @@ describe('首页注入', () => {
     expect(() => apply(host.ctx as never)).not.toThrow();
     expect(host.registrations.filter((entry) => entry.name === 'dsh-invest-home.tabs')).toHaveLength(1);
     vi.restoreAllMocks();
+  });
+
+  it('invest 到位时:热榜 tab 与整页一起注册,「查看更多」压进页面栈', async () => {
+    const pages = {
+      register: vi.fn(() => () => undefined),
+      open: vi.fn(() => 'page:1'),
+    };
+    const subscribe = vi.fn((dataset: string, _params: unknown, onData: (frame: { readonly data: unknown }) => void) => {
+      onData({
+        data: dataset === 'ths:hot-list'
+          ? { items: [{ ticker: '002242', name: '九阳股份', rank: 1, changePct: 1.2 }] }
+          : { items: [] },
+      });
+      return () => undefined;
+    });
+    const host = makeHost({
+      invest: {
+        data: { subscribe, refresh: vi.fn(), peek: vi.fn(), status: () => 'live' },
+        pages,
+      },
+    });
+    apply(host.ctx as never);
+
+    const hot = host.registrations.find((entry) => entry.name === 'dsh-invest-home.tabs' && entry.spec['id'] === 'hot');
+    expect(hot).toBeDefined();
+    expect(pages.register).toHaveBeenCalledWith(expect.objectContaining({ kind: 'viben:hot' }));
+
+    const view = mount(createElement(
+      hot?.component as ComponentType<InvestHomeTabProps>,
+      { active: true, search: '', locale: 'en' },
+    ));
+    await settle();
+    const more = view.query('[data-testid="trending-more"]') as HTMLElement | null;
+    expect(more).not.toBeNull();
+    await flush(() => { more?.click(); });
+    expect(pages.open).toHaveBeenCalledWith({ kind: 'viben:hot', params: {}, title: 'THS hot list' });
+    view.unmount();
   });
 });
