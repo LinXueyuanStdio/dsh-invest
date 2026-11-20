@@ -59,19 +59,36 @@ export function tencentAccepts(ticker: string): boolean {
  * @returns 单市场（A 股 / 指数）+ 交易时钟。
  */
 export function tencentMarkets(): readonly MarketDecl[] {
-  return [{
-    family: 'stock',
-    display: { zh: 'A 股', en: 'A-shares' },
-    symbols: { matches: tencentAccepts },
-    clock: {
-      timezone: 'Asia/Shanghai',
-      sessions: [
-        { open: '09:30', close: '11:30' },
-        { open: '13:00', close: '15:00' },
-      ],
-      holidays: A_SHARE_HOLIDAYS,
+  return [
+    {
+      family: 'stock',
+      display: { zh: 'A 股', en: 'A-shares' },
+      symbols: { matches: tencentAccepts },
+      clock: {
+        timezone: 'Asia/Shanghai',
+        sessions: [
+          { open: '09:30', close: '11:30' },
+          { open: '13:00', close: '15:00' },
+        ],
+        holidays: A_SHARE_HOLIDAYS,
+      },
     },
-  }];
+    {
+      // ETF 的代码也是 sh/sz 六位，无法与股票从 ticker 上区分；两个市场都接受同一批标的，
+      // 由执行器（tencent / tencent.etf）决定用哪套账本与费用。
+      family: 'etf',
+      display: { zh: '场内基金', en: 'ETFs' },
+      symbols: { matches: tencentAccepts },
+      clock: {
+        timezone: 'Asia/Shanghai',
+        sessions: [
+          { open: '09:30', close: '11:30' },
+          { open: '13:00', close: '15:00' },
+        ],
+        holidays: A_SHARE_HOLIDAYS,
+      },
+    },
+  ];
 }
 
 /**

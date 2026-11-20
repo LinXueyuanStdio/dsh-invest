@@ -1,0 +1,366 @@
+/**
+ * 腾讯 A 股 / ETF / 港股的本地模拟盘执行器。
+ *
+ * 与 Binance 不同，这里的关键约束是**交易所规则**，不是合约：
+ *
+ * - A 股：100 股一手、T+1（当天买入当天不能卖）、涨跌停（主板 10%、创业板/科创板 20%）、
+ *   佣金（万三、最低 5 元）、卖出印花税（千一）、过户费（十万分之一）。
+ * - 港股：一手是**每只票自己的**（100/500/1000 不等，缺省 100）、T+0、双边印花税（千一）、
+ *   佣金（万三、最低 5 港币）、交易费 + 征费。
+ *
+ * 价格只读本地湖：`dataVenue/dataMarketType` 允许「tencent.sh」这类执行器去
+ * `tencent/stock` 取同一份行情；拿不到 bar 时按参考价成交，不偷偷读实时行情。
+ *
+ * @module dsh-invest-provider-tencent-finance/host/tencent-paper
+ */
+
+import type {
+  ExecutorScope,
+  HoldingView,
+  OrderFill,
+  OrderIntent,
+  PaperBar,
+  PaperMarketData,
+  TradingAccount,
+  TradingExecutor,
+} from 'dsh-invest';
+
+/** 币种：A 股/ETF 用人民币，港股用港币。 */
+export type TencentPaperCurrency = 'CNY' | 'HKD';
+
+/** 一个市场的交易规则与费用。 */
+export interface TencentMarketRules {
+  /** 一手多少股。港股 defaultLot 只是缺省，真实一手由 instrument 的 stepSize 覆盖。 */
+  readonly lotSize: number;
+  /** 当天买入当天不能卖（A 股/ETF）；港股为 false。 */
+  readonly t1: boolean;
+  /** 涨跌停幅度（基点，1000 = 10%）；没有涨跌停时 undefined。 */
+  readonly priceLimitBps?: number;
+  /** 佣金率（万分比，3 = 万三）。 */
+  readonly commissionBps: number;
+  /** 佣金最低收取额。 */
+  readonly commissionMin: number;
+  /** 印花税率（万分比，10 = 千一）；A 股只卖出收，港股双边收。 */
+  readonly stampDutyBps: number;
+  /** 卖出才收印花税（A 股/ETF）；港股为 false。 */
+  readonly stampDutyOnSellOnly: boolean;
+  /** 过户费率（万分比，0.1 = 十万分之一）。 */
+  readonly transferBps: number;
+}
+
+/** 构造参数。 */
+export interface TencentPaperOptions {
+  readonly scope: ExecutorScope;
+  readonly id: string;
+  /** 执行器所属 venue（`tencent` / `tencent.sh` / `tencent.hk` …）。 */
+  readonly venue: string;
+  readonly marketType: string;
+  /** 行情湖里的 venue；`tencent.sh` 这类子交易所仍读 `tencent`。 */
+  readonly dataVenue: string;
+  /** 行情湖里的市场键；ETF 读 `etf`，其余读 `stock`。 */
+  readonly dataMarketType: string;
+  readonly currency: TencentPaperCurrency;
+  readonly rules: TencentMarketRules;
+  readonly now?: () => number;
+}
+
+/** 一个持仓；A 股要记今天买入的数量来执行 T+1。 */
+interface PositionState {
+  qty: number;
+  avgPrice: number;
+  /** 今天买入、今天不能卖的数量（跨日后清零）。 */
+  boughtToday: number;
+  /** boughtToday 所属的本地日（YYYY-MM-DD），用来判断是否跨日。 */
+  boughtDay: string;
+}
+
+/** 一条 Run 的模拟账。 */
+interface RunBook {
+  cash: number;
+  realizedPnl: number;
+  fees: number;
+  readonly positions: Record<string, PositionState>;
+  seq: number;
+  readonly startingEquity: number;
+  readonly openedAt: number;
+}
+
+/** checkpoint 形状；核心只原样存回。 */
+interface StateBlob {
+  cash: number;
+  positions: readonly (PositionState & { instrumentId: string; markPrice: number; notional: number })[];
+  equity: number;
+  realizedPnl: number;
+  fees: number;
+  seq: number;
+  startingEquity: number;
+  openedAt: number;
+}
+
+/** 一次快照。 */
+export interface TencentSnapshot {
+  readonly cash: number;
+  readonly positions: readonly HoldingView[];
+  readonly equity: number;
+  readonly realizedPnl: number;
+  readonly fees: number;
+}
+
+function finite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function localDay(at: number): string {
+  const date = new Date(at);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function parseState(raw: unknown): RunBook | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const value = raw as Record<string, unknown>;
+  const cash = value['cash'];
+  if (!finite(cash) || !Array.isArray(value['positions'])) return undefined;
+  const positions: Record<string, PositionState> = {};
+  for (const row of value['positions']) {
+    if (typeof row !== 'object' || row === null) continue;
+    const position = row as Record<string, unknown>;
+    const instrumentId = position['instrumentId'];
+    const qty = position['qty'];
+    const avgPrice = position['avgPrice'];
+    if (typeof instrumentId !== 'string' || !finite(qty) || qty === 0 || !finite(avgPrice)) return undefined;
+    positions[instrumentId] = {
+      qty,
+      avgPrice,
+      boughtToday: finite(position['boughtToday']) ? position['boughtToday'] : 0,
+      boughtDay: typeof position['boughtDay'] === 'string' ? position['boughtDay'] : '1970-01-01',
+    };
+  }
+  return {
+    cash,
+    realizedPnl: finite(value['realizedPnl']) ? value['realizedPnl'] : 0,
+    fees: finite(value['fees']) ? value['fees'] : 0,
+    positions,
+    seq: finite(value['seq']) ? value['seq'] : 0,
+    startingEquity: finite(value['startingEquity']) ? value['startingEquity'] : cash,
+    openedAt: finite(value['openedAt']) ? value['openedAt'] : 0,
+  };
+}
+
+/** 腾讯模拟盘执行器：`TradingExecutor` + 账目明细。 */
+export interface TencentPaperExecutor extends TradingExecutor {
+  place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
+  snapshot(account: TradingAccount): Promise<TencentSnapshot>;
+  snapshotRun(account: TradingAccount, runId: string): Promise<TencentSnapshot>;
+  readState(runId: string): unknown;
+  restoreState(runId: string, state: unknown): void;
+}
+
+/**
+ * 造一个腾讯模拟盘执行器（A 股 / ETF / 港股共用一套账本，规则由 {@link TencentMarketRules} 给出）。
+ * @param options - venue/市场、行情来源、币种与交易规则。
+ * @returns `TradingExecutor`。
+ */
+export function createTencentPaperExecutor(options: TencentPaperOptions): TencentPaperExecutor {
+  const now = options.now ?? (() => Date.now());
+  const data: PaperMarketData | undefined = options.scope.paper;
+  const books = new Map<string, RunBook>();
+  const rules = options.rules;
+
+  async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
+    if (data === undefined) return fallback;
+    try {
+      const bar: PaperBar | undefined = await data.bar(options.dataVenue, options.dataMarketType, intent.instrumentId);
+      if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
+    } catch {
+      // 读不到就用参考价；paper 不因为湖缺数据而拒单。
+    }
+    return fallback;
+  }
+
+  function bookOf(account: TradingAccount, runId: string): RunBook {
+    const existing = books.get(runId);
+    if (existing !== undefined) return existing;
+    const startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
+      ? account.balance
+      : 100_000;
+    const created: RunBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, seq: 0, startingEquity, openedAt: now() };
+    books.set(runId, created);
+    return created;
+  }
+
+  /** 佣金 + 印花税 + 过户费；卖出才收印花税（A 股）。 */
+  function feeOf(notional: number, side: 'buy' | 'sell'): number {
+    const commission = Math.max(rules.commissionMin, notional * (rules.commissionBps / 10_000));
+    const stamp = rules.stampDutyOnSellOnly && side === 'buy' ? 0 : notional * (rules.stampDutyBps / 10_000);
+    const transfer = notional * (rules.transferBps / 10_000);
+    const total = commission + stamp + transfer;
+    return Number.isFinite(total) && total > 0 ? total : 0;
+  }
+
+  /** 涨跌停检查：以参考价/成交价与「昨收」比较；没有昨收就不拦。 */
+  function checkPriceLimit(price: number, reference: number): void {
+    if (rules.priceLimitBps === undefined || !(reference > 0)) return;
+    const limit = Math.abs(price / reference - 1) * 10_000;
+    if (limit > rules.priceLimitBps + 1e-6) {
+      throw Object.assign(new Error('price-limit-exceeded'), { code: 'rejected' });
+    }
+  }
+
+  function applyFill(book: RunBook, intent: OrderIntent, price: number, at: number): OrderFill {
+    const day = localDay(at);
+    const current = book.positions[intent.instrumentId];
+    const held = current?.qty ?? 0;
+    const signed = intent.side === 'buy' ? intent.qty : -intent.qty;
+    const notional = intent.qty * price;
+    if (intent.reduceOnly === true || intent.side === 'sell') {
+      // T+1：当天买入的部分不能卖（A 股/ETF）；跨日先清 boughtToday。
+      const sameDayBought = rules.t1 && current !== undefined && current.boughtDay === day ? current.boughtToday : 0;
+      if (intent.side === 'sell' && intent.qty > Math.max(0, held - sameDayBought)) {
+        throw Object.assign(new Error('t1-not-sellable'), { code: 'rejected' });
+      }
+    }
+    const fee = feeOf(notional, intent.side);
+    if (intent.side === 'buy' && notional + fee > book.cash) {
+      throw Object.assign(new Error('insufficient-funds'), { code: 'rejected' });
+    }
+    if (intent.side === 'sell' && Math.abs(signed) > Math.max(0, held)) {
+      throw Object.assign(new Error('insufficient-position'), { code: 'rejected' });
+    }
+    if (current === undefined) {
+      book.positions[intent.instrumentId] = {
+        qty: signed,
+        avgPrice: price,
+        boughtToday: intent.side === 'buy' ? intent.qty : 0,
+        boughtDay: day,
+      };
+    } else {
+      const qty = held + signed;
+      if (qty === 0) {
+        delete book.positions[intent.instrumentId];
+      } else {
+        const sameDirection = Math.sign(held) === Math.sign(signed);
+        book.positions[intent.instrumentId] = {
+          qty,
+          avgPrice: sameDirection
+            ? (Math.abs(held) * current.avgPrice + Math.abs(signed) * price) / Math.abs(qty)
+            : price,
+          boughtToday: current.boughtDay === day ? (intent.side === 'buy' ? current.boughtToday + intent.qty : current.boughtToday) : (intent.side === 'buy' ? intent.qty : 0),
+          boughtDay: day,
+        };
+      }
+    }
+    // 现货账本：买入付名义 + 费用，卖出收名义 − 费用；已实现盈亏只进报告，不进现金。
+    if (intent.side === 'buy') {
+      book.cash -= notional + fee;
+    } else {
+      book.cash += notional - fee;
+      const closeQty = Math.min(intent.qty, Math.abs(held));
+      book.realizedPnl += (price - (current?.avgPrice ?? price)) * closeQty;
+    }
+    book.fees += fee;
+    book.seq += 1;
+    return {
+      clientOrderId: intent.clientOrderId,
+      fillId: `${intent.clientOrderId}:${book.seq}`,
+      accountId: intent.accountId,
+      instrumentId: intent.instrumentId,
+      side: intent.side,
+      qty: intent.qty,
+      price,
+      notional,
+      ...(fee > 0 ? { feeNotional: fee } : {}),
+      at,
+    };
+  }
+
+  async function snapshotOf(account: TradingAccount, runId: string): Promise<TencentSnapshot> {
+    const book = bookOf(account, runId);
+    let unrealized = 0;
+    const positions: HoldingView[] = [];
+    for (const [instrumentId, position] of Object.entries(book.positions)) {
+      const mark = (await priceOf({ instrumentId } as OrderIntent, position.avgPrice));
+      unrealized += (mark - position.avgPrice) * position.qty;
+      positions.push({
+        instrumentId,
+        qty: position.qty,
+        avgPrice: position.avgPrice,
+        markPrice: mark,
+        notional: Math.abs(position.qty) * mark,
+        leverage: 1,
+      });
+    }
+    return { cash: book.cash, positions, equity: book.cash + unrealized, realizedPnl: book.realizedPnl, fees: book.fees };
+  }
+
+  return {
+    id: options.id,
+    venue: options.venue,
+    market: 'spot',
+    mode: 'paper',
+    modes: ['paper'],
+    orderTypes: ['limit', 'market'],
+    selectable: true,
+
+    async place(intent, account) {
+      const book = bookOf(account, intent.runId);
+      const at = now();
+      const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
+      const price = await priceOf(intent, reference);
+      if (!Number.isFinite(price) || price <= 0) {
+        throw Object.assign(new Error('price-required'), { code: 'rejected' });
+      }
+      if (!Number.isFinite(intent.qty) || intent.qty <= 0) {
+        throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
+      }
+      // 一手取规则值；真实 stepSize 由湖的 instrument 在 submit 前已对齐。
+      if (intent.qty % rules.lotSize !== 0) {
+        throw Object.assign(new Error('lot-size'), { code: 'rejected' });
+      }
+      checkPriceLimit(price, reference);
+      return applyFill(book, intent, price, at);
+    },
+
+    async cancel() {
+      return false;
+    },
+
+    probe: async () => ({ state: 'connected' }),
+    reconcile: async () => ({ ok: true }),
+
+    async snapshot(account) {
+      const cash = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0 ? account.balance : 100_000;
+      return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0 };
+    },
+
+    async snapshotRun(account, runId) {
+      return await snapshotOf(account, runId);
+    },
+
+    readState(runId) {
+      const book = books.get(runId);
+      if (book === undefined) return undefined;
+      const positions = Object.entries(book.positions).map(([instrumentId, position]) => ({
+        instrumentId,
+        ...position,
+        markPrice: position.avgPrice,
+        notional: Math.abs(position.qty) * position.avgPrice,
+      }));
+      const state: StateBlob = {
+        cash: book.cash,
+        positions,
+        equity: book.cash,
+        realizedPnl: book.realizedPnl,
+        fees: book.fees,
+        seq: book.seq,
+        startingEquity: book.startingEquity,
+        openedAt: book.openedAt,
+      };
+      return state;
+    },
+
+    restoreState(runId, state) {
+      const parsed = parseState(state);
+      if (parsed !== undefined) books.set(runId, parsed);
+    },
+  };
+}

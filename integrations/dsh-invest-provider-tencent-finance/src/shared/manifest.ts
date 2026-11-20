@@ -7,10 +7,12 @@
  * @module dsh-invest-provider-tencent-finance/shared/manifest
  */
 
-import type { DataKind, DetailFacet, LakeFacet, Timeframe, VenueManifest } from 'dsh-invest';
+import type { DataKind, DetailFacet, ExecutionFacet, LakeFacet, MarketKey, Timeframe, VenueManifest } from 'dsh-invest';
 import { tencentCatalogFacet, tencentHistoryFacet, tencentMarkets } from '../host/facets.ts';
 import { tencentDetailProvider } from '../host/detail.ts';
 import { createTencentStockDriver, LAKE_CALENDAR } from '../host/lake.ts';
+import { A_SHARE_HOLIDAYS } from '../host/holidays.ts';
+import { createTencentPaperExecutor, type TencentMarketRules } from '../host/tencent-paper.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
 /** 盘口 detail 切面：复用旧 provider 的解析。 */
@@ -55,27 +57,133 @@ function tencentLakeFacet(): LakeFacet {
   };
 }
 
+/** A 股/ETF 的费用与涨跌停规则。 */
+const A_SHARE_RULES: TencentMarketRules = {
+  lotSize: 100,
+  t1: true,
+  priceLimitBps: 1_000,
+  commissionBps: 3,
+  commissionMin: 5,
+  stampDutyBps: 10,
+  stampDutyOnSellOnly: true,
+  transferBps: 0.1,
+};
+
+/** 港股规则：T+0、双边印花税、一手由标的自己定（缺省 100）。 */
+const HK_RULES: TencentMarketRules = {
+  lotSize: 100,
+  t1: false,
+  commissionBps: 3,
+  commissionMin: 5,
+  stampDutyBps: 10,
+  stampDutyOnSellOnly: false,
+  transferBps: 0,
+};
+
 /**
- * 腾讯的注册项。
- * @returns 单元素数组（一个 venue 一份 manifest）。
+ * 一个交易所子 venue 的执行切面。
+ *
+ * 子 venue（`tencent.sh` 等）只是执行/账户的名字，行情仍从 `tencent/stock` 读；
+ * 这样同一个市场可以有「统一一个」和「按交易所拆开」两套执行器，而不必复制行情。
+ * @param venue - 执行器所属 venue。
+ * @param markets - 该 venue 暴露的市场键。
+ * @param dataMarket - 行情湖里的市场键。
+ * @param currency - 记账币种。
+ * @param rules - 交易规则与费用。
+ * @returns 只含 paper 的执行切面。
  */
-export function tencentManifests(): readonly VenueManifest[] {
-  return [{
-    id: SOURCE_ID,
-    display: SOURCE_LABEL,
+function executionOf(
+  venue: string,
+  markets: readonly MarketKey[],
+  dataMarket: string,
+  currency: 'CNY' | 'HKD',
+  rules: TencentMarketRules,
+): ExecutionFacet {
+  return {
+    perMarket: true,
+    caps: { modes: ['paper'], markets, methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'] },
+    credential: [],
+    executorId: (mode, market) => `${mode}:${venue}:${market}`,
+    createIn(mode, market, scope) {
+      return createTencentPaperExecutor({
+        scope,
+        id: `${mode}:${venue}:${market}`,
+        venue,
+        marketType: market,
+        dataVenue: SOURCE_ID,
+        dataMarketType: dataMarket,
+        currency,
+        rules,
+        now: scope.now,
+      });
+    },
+  };
+}
+
+/** 一个腾讯子 venue 的 manifest 骨架（只有 stock 的 4 个）。 */
+function subVenue(id: string, display: { zh: string; en: string }, aliases: readonly string[], matches: (ticker: string) => boolean): VenueManifest {
+  return {
+    id,
+    display,
     description: SOURCE_DESCRIPTION,
     assetClass: 'equity',
     marketType: 'stock',
     order: 10,
-    // 自选/TradingView 导入的交易所前缀（`SSE:600519` / `SZSE:000001` / `BSE:430047`）
-    // 只认源声明过的 id/aliases；缺了这段，删掉客户端静态表后这些导入会解析不出来。
-    aliases: ['SSE', 'SZSE', 'BSE'],
-    markets: tencentMarkets(),
+    aliases: [...aliases],
+    markets: [{
+      family: 'stock',
+      display,
+      symbols: { matches },
+      clock: {
+        timezone: id.endsWith('.hk') ? 'Asia/Hong_Kong' : 'Asia/Shanghai',
+        sessions: id.endsWith('.hk')
+          ? [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }]
+          : [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+        holidays: A_SHARE_HOLIDAYS,
+      },
+    }],
     facets: {
       catalog: tencentCatalogFacet(),
       history: tencentHistoryFacet(),
       lake: tencentLakeFacet(),
+      execution: executionOf(id, ['stock'], 'stock', id.endsWith('.hk') ? 'HKD' : 'CNY', id.endsWith('.hk') ? HK_RULES : A_SHARE_RULES),
       detail: detailOf(),
     },
-  }];
+  };
+}
+
+/**
+ * 腾讯的注册项。
+ *
+ * 行情/目录在 `tencent` 一个 venue 上；执行器按用户要求拆成：
+ * `tencent`（A 股统一 + ETF）、`tencent.sh` / `tencent.sz` / `tencent.bj`（按交易所）
+ * 与 `tencent.hk`（港股）。子 venue 只多出执行面，行情仍读 `tencent`。
+ * @returns 5 个 manifest（共 6 个 paper 执行器）。
+ */
+export function tencentManifests(): readonly VenueManifest[] {
+  return [
+    {
+      id: SOURCE_ID,
+      display: SOURCE_LABEL,
+      description: SOURCE_DESCRIPTION,
+      assetClass: 'equity',
+      marketType: 'stock',
+      order: 10,
+      // 自选/TradingView 导入的交易所前缀（`SSE:600519` / `SZSE:000001` / `BSE:430047`）
+      // 只认源声明过的 id/aliases；缺了这段，删掉客户端静态表后这些导入会解析不出来。
+      aliases: ['SSE', 'SZSE', 'BSE'],
+      markets: tencentMarkets(),
+      facets: {
+        catalog: tencentCatalogFacet(),
+        history: tencentHistoryFacet(),
+        lake: tencentLakeFacet(),
+        execution: executionOf(SOURCE_ID, ['stock', 'etf'], 'stock', 'CNY', A_SHARE_RULES),
+        detail: detailOf(),
+      },
+    },
+    subVenue('tencent.sh', { zh: '沪市 A 股', en: 'Shanghai A-shares' }, ['SSE'], (ticker) => /^sh\d{6}$/i.test(ticker.trim())),
+    subVenue('tencent.sz', { zh: '深市 A 股', en: 'Shenzhen A-shares' }, ['SZSE'], (ticker) => /^sz\d{6}$/i.test(ticker.trim())),
+    subVenue('tencent.bj', { zh: '北交所', en: 'Beijing Stock Exchange' }, ['BSE'], (ticker) => /^bj\d{6}$/i.test(ticker.trim())),
+    subVenue('tencent.hk', { zh: '港股', en: 'Hong Kong stocks' }, [], (ticker) => /^hk\d{5}$/i.test(ticker.trim())),
+  ];
 }
