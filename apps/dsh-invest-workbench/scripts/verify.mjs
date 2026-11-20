@@ -211,6 +211,36 @@ check(
   `漏了:${notPacked.join(', ')} —— 如果它不该进开箱装,请在这里显式说明理由`,
 );
 
+// 插件页的分类表:每个数据源都要有一行,否则它在插件页里没有分组、没有覆盖说明、
+// 也没有行页(核心按这张表自动注册 `plugins.row.config`)。这条和上面「漏装一个源」
+// 是同一类错误 —— 装了、但用户看不出它是干什么的。判据是文本匹配 `package: '<name>'`,
+// 因为那张表是手写的字面量清单(没有运行期 API 可问)。
+console.log('插件页分类表:');
+try {
+  const catalogText = await readFile(
+    new URL('../../../packages/dsh-invest/src/client/provider-catalog.ts', import.meta.url),
+    'utf8',
+  );
+  const listed = new Set(
+    [...catalogText.matchAll(/^\s*package: '([^']+)'/gmu)].map((match) => match[1]),
+  );
+  const providerDeps = deps.filter((name) => name.startsWith('dsh-invest-provider-'));
+  const unlisted = providerDeps.filter((name) => !listed.has(name));
+  check(
+    unlisted.length === 0,
+    '每个数据源都在 provider-catalog 里登记',
+    `漏了:${unlisted.join(', ')} —— 没登记就没有插件页分组/覆盖说明/行页`,
+  );
+  const unknown = [...listed].filter((name) => !deps.includes(name));
+  check(
+    unknown.length === 0,
+    'provider-catalog 里的包都在开箱装里',
+    `多出:${unknown.join(', ')}`,
+  );
+} catch (error) {
+  check(false, '能读到 provider-catalog.ts', String(error).slice(0, 200));
+}
+
 console.log('展示元数据:');
 for (const locale of ['en', 'zh']) {
   let meta = {};

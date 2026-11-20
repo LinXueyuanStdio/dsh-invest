@@ -1,0 +1,115 @@
+/**
+ * 宿主半入口：把 TuShare Pro 的 A 股行情与基本面注册进核心的微内核。
+ *
+ * 三件事，各自独立注册（一块坏了不该拖垮另外两块）：
+ *
+ *  · `ctx.invest` —— **按交易所三份** A 股 venue（`tushare.sh.stock` / `tushare.sz.stock` /
+ *    `tushare.bj.stock`），每份是「目录 + 日/周/月 K 线，前复权/后复权」；
+ *  · `ctx.invest.provideDatasets` —— 七个只读数据面（估值、财务三表、财务指标、
+ *    个股资金流、龙虎榜、股东户数、分红送股）；
+ *  · `ctx.invest.provideProviderConfig` —— 一行 secret 字段的配置卡片，写进官方凭据域。
+ *
+ * 本模块**不** value-import 核心，也不被核心 import —— 两侧只共享类型契约。
+ * 缺了这个包，图表里就没有那三份 `tushare.*` venue，也没有那七个 dataset。
+ *
+ * Token 的解析顺序（越具体越优先）：`q.credentials`（宿主按工作区注入，只有
+ * `history.fetch` 收得到）→ 官方凭据域（含 `.env`）→ 启动环境。
+ *
+ * @module dsh-invest-provider-tushare
+ */
+
+import type { InvestHostCtx } from 'dsh-invest';
+import { tushareDatasets } from './host/datasets.ts';
+import { registerProviderConfig } from './host/provider-config.ts';
+import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
+import { tushareManifests } from './shared/manifest.ts';
+
+export { tushareManifests } from './shared/manifest.ts';
+export type { TushareManifestOptions } from './shared/manifest.ts';
+export { tushareDatasets } from './host/datasets.ts';
+export type { DatasetOptions } from './host/datasets.ts';
+
+/** 本次 apply 的 logger；宿主没提供时退回 console 后备。 */
+function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
+  const source = (ctx as { logger?: unknown } | undefined)?.logger;
+  let named: { warn?(message: string): void; info?(message: string): void } | undefined;
+  if (typeof source === 'function') {
+    try {
+      named = (source as (n?: string) => { warn?(message: string): void; info?(message: string): void })(name);
+    } catch {
+      named = undefined;
+    }
+  }
+  return {
+    warn: (message) => { if (named?.warn) named.warn(message); else console.warn(`${LOG_PREFIX} ${message}`); },
+    info: (message) => { if (named?.info) named.info(message); else console.info(`${LOG_PREFIX} ${message}`); },
+  };
+}
+
+/** 插件名（宿主 loader 诊断用）。 */
+export const name = PLUGIN_NAME;
+
+/** 静态注入注册面；核心不在时保持 pending，而不是降级成一个空插件。 */
+export const inject = ['invest'];
+
+/**
+ * 在 `ctx.effect` 里注册；effect 在回调之后抛错时显式撤销，避免注册活过插件生命周期。
+ * @param ctx - 宿主 context（只需要 effect）。
+ * @param label - effect 的诊断名。
+ * @param register - 真正的注册；返回值就是它的 disposer。
+ */
+function registerEffect(
+  ctx: { effect(callback: () => (() => void) | void, label: string): unknown },
+  label: string,
+  register: () => (() => void) | undefined,
+): void {
+  let dispose: (() => void) | undefined;
+  try {
+    ctx.effect(() => {
+      dispose = register();
+      return dispose;
+    }, label);
+  } catch (error) {
+    if (typeof dispose === 'function') dispose();
+    throw error;
+  }
+}
+
+/**
+ * 插件入口。
+ * @param ctx - 宿主插件 context。
+ */
+export function apply(ctx: InvestHostCtx): void {
+  const log = logOf(ctx, PLUGIN_NAME);
+
+  // venue 与服务面之外的依赖都按「缺席就少一块」处理：核心旧版本没有
+  // `provideDatasets` 时，行情照旧可用。
+  const options = () => ({
+    credentials: () => ctx.invest.credentials,
+    environment: () => process.env,
+    warn: (message: string) => log.warn(message),
+  });
+
+  registerEffect(ctx, 'tushare:venues', () => ctx.invest.provideVenues(
+    tushareManifests(options()).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })),
+  ));
+
+  ctx.effect(() => {
+    if (typeof ctx.invest.provideDatasets !== 'function') {
+      log.warn('invest 没有 provideDatasets，TuShare 的估值/财务/资金面 dataset 未注册（行情不受影响）。');
+      return undefined;
+    }
+    try {
+      return ctx.invest.provideDatasets(
+        tushareDatasets(options()).map((provider) => ({ ...provider, plugin: PLUGIN_NAME })),
+      );
+    } catch (error) {
+      log.warn(`TuShare dataset 注册失败：${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
+  }, 'tushare:datasets');
+
+  registerProviderConfig(ctx, (message) => log.warn(message));
+
+  log.info('数据源 tushare 已注册（沪/深/北三份 venue：目录 + 日/周/月 K 线，前复权/后复权；七个基本面 dataset）');
+}
