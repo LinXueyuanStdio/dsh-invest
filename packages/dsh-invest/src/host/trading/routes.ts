@@ -531,6 +531,8 @@ export async function handleTradingRoute(
             ...(executor.supportsShort === undefined ? {} : { supportsShort: executor.supportsShort }),
             ...(executor.fees === undefined ? {} : { fees: executor.fees }),
             ...(executor.lotSize === undefined ? {} : { lotSize: executor.lotSize }),
+            ...(executor.settlementDays === undefined ? {} : { settlementDays: executor.settlementDays }),
+            ...(executor.description === undefined ? {} : { description: executor.description }),
             ...(venue === undefined || venue === '' ? {} : { venue }),
             ...(marketType === undefined || marketType === '' ? {} : { marketType }),
             ...((executor.mode ?? modeOfExecutorId(executor.id)) === undefined ? {} : { mode: executor.mode ?? modeOfExecutorId(executor.id) }),

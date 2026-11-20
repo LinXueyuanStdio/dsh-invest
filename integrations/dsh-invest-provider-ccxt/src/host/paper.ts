@@ -369,6 +369,11 @@ export function createCcxtPaperExecutor(options: CcxtPaperOptions): CcxtPaperExe
     supportsShort: derivative,
     fees: { takerBps: feeBps },
     ...(derivative ? { settleCurrency: options.market.split('-')[1]?.toUpperCase() } : {}),
+    settlementDays: 0,
+    description: {
+      zh: `${exchangeId} 模拟盘：${derivative ? '永续、可做空' : '现货、只做多'}，按 taker 费率 ${feeBps} bps`,
+      en: `${exchangeId} paper: ${derivative ? 'perpetual, can short' : 'spot, long-only'}, taker ${feeBps} bps`,
+    },
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],

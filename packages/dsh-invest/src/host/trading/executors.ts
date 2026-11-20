@@ -8,6 +8,7 @@
  * @module dsh-invest/host/trading/executors
  */
 
+import type { LocalizedText } from '../../shared/locale.ts';
 import type { AccountState, CredentialField, ExecutionMode, OrderIntent, OrderStatusView, OrderType, HoldingView, RestingOrder, TradingAccount } from '../../shared/trading/index.ts';
 import type { LiveSocket } from '../feed/live.ts';
 import type { CredentialStoreOptions, ProviderCredentials } from './credentials.ts';
@@ -87,6 +88,10 @@ export interface TradingExecutor {
   readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
   /** 一手多少股/张；给下单数量提示用。 */
   readonly lotSize?: number;
+  /** 结算周期：成交后几个交易日可用（`0` = T+0，`1` = T+1，`2` = T+2）。 */
+  readonly settlementDays?: number;
+  /** 人读说明（双语）；执行器 id 不好看的地方用它。 */
+  readonly description?: LocalizedText;
   /**
    * 是否出现在 `/executors` 的“可新建”列表里。
    *

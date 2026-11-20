@@ -385,6 +385,11 @@ export function createBinanceUsdmPaperExecutor(options: BinanceUsdmPaperOptions)
     supportsShort: true,
     fees: { makerBps: fees.makerBps, takerBps: fees.takerBps },
     ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
+    settlementDays: 0,
+    description: {
+      zh: `Binance USDⓈ-M 永续模拟盘：保证金、可做空${options.timeframe === undefined ? '' : `、只吃 ${options.timeframe}`}`,
+      en: `Binance USDⓈ-M perpetual paper: margin, can short${options.timeframe === undefined ? '' : `, ${options.timeframe} only`}`,
+    },
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],

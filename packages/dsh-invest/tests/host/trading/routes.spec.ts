@@ -647,6 +647,8 @@ describe('trading routes', () => {
       supportsShort: false,
       fees: { takerBps: 3 },
       lotSize: 100,
+      settlementDays: 1,
+      description: { zh: 'A 股日线模拟盘', en: 'A-share daily paper' },
       async place() { return { ok: true }; },
     });
     try {
@@ -665,6 +667,8 @@ describe('trading routes', () => {
         supportsShort: false,
         fees: { takerBps: 3 },
         lotSize: 100,
+        settlementDays: 1,
+        description: { zh: 'A 股日线模拟盘', en: 'A-share daily paper' },
       });
     } finally {
       dispose();
