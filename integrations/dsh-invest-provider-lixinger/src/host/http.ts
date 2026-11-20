@@ -69,7 +69,15 @@ export async function callLixinger(ctx: DatasetReadContext, options: CallOptions
     throw new LixingerError('rate-limited', '理杏仁限速，请稍后重试。');
   }
   if (response.status < 200 || response.status >= 300) {
-    throw new LixingerError('upstream-error', `${options.what}返回 HTTP ${response.status}。`);
+    // 4xx 的 body 常常就写着原因（比如哪个指标名在这个口径/地区不合法），
+    // 不带上它，排查只能靠猜。上游不会在错误体里回显 token。
+    const reason = isRecord(response.body) ? failureMessageOf(response.body) : undefined;
+    throw new LixingerError(
+      'upstream-error',
+      reason === undefined || reason === '未知错误'
+        ? `${options.what}返回 HTTP ${response.status}。`
+        : `${options.what}返回 HTTP ${response.status}：${reason}`,
+    );
   }
   const body = response.body;
   if (!isRecord(body)) throw new LixingerError('upstream-error', `${options.what}返回的不是对象。`);

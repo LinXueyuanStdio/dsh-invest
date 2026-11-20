@@ -11,7 +11,7 @@
  */
 
 import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
-import { COMPANY_FS_PATH, PLUGIN_NAME } from '../shared/descriptor.ts';
+import { AREA_PATHS, PLUGIN_NAME } from '../shared/descriptor.ts';
 import {
   COMPANY_FINANCIALS_DATASET,
   type CompanyFinancialsPayload,
@@ -19,31 +19,33 @@ import {
 } from '../shared/dataset.ts';
 import { latestWindow } from './clock.ts';
 import { fetchCompanyInfo, fsSegmentOf } from './company-info.ts';
+import { areaOf, tickerHintOf, tickerOf } from './ticker.ts';
 import { LixingerError, classifyLixingerError } from './errors.ts';
 import { callLixinger } from './http.ts';
 import { dateOf, isRecord, numberOf, percentOf, textOf } from './parse.ts';
-
-/** A 股代码：6 位数字。 */
-const STOCK_CODE = /^\d{6}$/;
 
 /** 要几期年报。 */
 const PERIODS = 5;
 
 /**
- * 所有口径都支持的指标。
+ * 所有口径、所有地区都支持的指标。
  *
  * 四段式 `[granularity].[tableName].[fieldName].[calc]`：这里只要年报（`y`）的
  * 当期值（`t`）。
  */
-const COMMON_METRICS = [
+const BASE_METRICS = [
   'y.ps.toi.t',
   'y.ps.npatoshopc.t',
-  'y.ps.npadnrpatoshaopc.t',
-  'y.ps.wroe.t',
   'y.bs.tl_ta_r.t',
   'y.ps.beps.t',
   'y.cfs.ncffoa.t',
 ] as const;
+
+/** 加权 ROE 只有 A 股口径有；港股/美股带上它整批 400。 */
+const ROE_METRIC = 'y.ps.wroe.t';
+
+/** 扣非净利润也只有 A 股口径有；港股/美股同样整批 400。 */
+const DEDUCTED_METRIC = 'y.ps.npadnrpatoshaopc.t';
 
 /** 只有非金融口径有毛利率。 */
 const GROSS_MARGIN_METRIC = 'y.ps.gp_m.t';
@@ -72,7 +74,9 @@ function metricOf(row: Record<string, unknown>, table: string, field: string): n
  * @returns 行；缺报告期时 undefined。
  */
 function periodRowOf(row: Record<string, unknown>, withGrossMargin: boolean): FinancialPeriodRow | undefined {
-  const period = dateOf(row['standardDate']) ?? dateOf(row['date']);
+  // 报告期优先用 `date`（真实财年结束日）：美股的 `standardDate` 是理杏仁的日历归一口径
+  // （苹果 FY2026 会写成 2026-12-31），拿它当期间会让表里出现一个不存在的财报期。
+  const period = dateOf(row['date']) ?? dateOf(row['standardDate']);
   if (period === undefined) return undefined;
   const reportType = textOf(row['reportType']);
   const grossMargin = withGrossMargin ? percentOf(metricOf(row, 'ps', 'gp_m')) : undefined;
@@ -115,19 +119,23 @@ export function companyFinancialsDataset(token: () => Promise<string>, now: () =
       zh: '理杏仁年报财务指标：营收/归母净利/扣非/毛利率/ROE/资产负债率/经营现金流（需 Token）',
       en: 'Lixinger annual financials: revenue, net profit, deducted profit, gross margin, ROE, debt ratio, operating cash flow (token required)',
     },
-    params: { ticker: { type: 'string', description: '6 位 A 股代码，如 600519' } },
+    params: {
+      ticker: { type: 'string', description: '代码：A 股 6 位 / 港股 5 位 / 美股大写' },
+      market: { type: 'string', description: '市场：cn（默认）/ hk / us' },
+    },
     // 年报按季披露，1h 地板 + 6h 缓存足够。
     minIntervalMs: 3_600_000,
     cacheTtlMs: 21_600_000,
     classifyError: classifyLixingerError,
     async read(ctx: DatasetReadContext): Promise<CompanyFinancialsPayload> {
-      const raw = ctx.params['ticker'];
-      const ticker = typeof raw === 'string' ? raw.trim() : '';
-      if (!STOCK_CODE.test(ticker)) {
-        throw new LixingerError('bad-args', 'ticker 必须是 6 位 A 股代码（如 600519）。');
+      const area = areaOf(ctx.params['market']);
+      if (area === undefined) {
+        throw new LixingerError('bad-args', 'market 只能是 cn / hk / us。');
       }
+      const ticker = tickerOf(area, ctx.params['ticker']);
+      if (ticker === undefined) throw new LixingerError('bad-args', tickerHintOf(area));
       const accessToken = await token();
-      const info = await fetchCompanyInfo(ctx, ticker, accessToken);
+      const info = await fetchCompanyInfo(ctx, area, ticker, accessToken);
       const segment = fsSegmentOf(info.fsTableType);
       if (segment === undefined) {
         throw new LixingerError(
@@ -138,11 +146,12 @@ export function companyFinancialsDataset(token: () => Promise<string>, now: () =
       // 只有非金融口径有毛利率；带上它会让银行/证券/保险整批 400。
       const withGrossMargin = info.fsTableType === 'non_financial';
       const metricsList = [
-        ...COMMON_METRICS,
+        ...BASE_METRICS,
+        ...(area === 'cn' ? [ROE_METRIC, DEDUCTED_METRIC] : []),
         ...(withGrossMargin ? [GROSS_MARGIN_METRIC] : []),
       ];
       const data = await callLixinger(ctx, {
-        path: `${COMPANY_FS_PATH}/${segment}`,
+        path: `${AREA_PATHS[area].fs}/${segment}`,
         body: {
           stockCodes: [ticker],
           // 窗口给宽一点，取回后再切最近 5 期。
@@ -165,6 +174,7 @@ export function companyFinancialsDataset(token: () => Promise<string>, now: () =
         .sort((a, b) => b.period.localeCompare(a.period))
         .slice(0, PERIODS);
       return {
+        market: area,
         ticker,
         ...(info.name === undefined ? {} : { name: info.name }),
         fsTableType: info.fsTableType,
