@@ -2976,6 +2976,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         ...(file.minNotional === undefined ? {} : { minNotional: file.minNotional }),
         ...(file.pricePrecision === undefined ? {} : { pricePrecision: file.pricePrecision }),
         ...(file.quantityPrecision === undefined ? {} : { quantityPrecision: file.quantityPrecision }),
+        ...(file.contractSize === undefined ? {} : { contractSize: file.contractSize }),
       };
     } catch {
       return undefined;

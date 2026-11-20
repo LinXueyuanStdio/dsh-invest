@@ -113,15 +113,27 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData, executors 
    * 合并「从未下载过的执行器」：/executors 里声明为 paper、但安装行里还没有执行器 id 的，
    * 补成 state='new' 的空行（0 标的、0 覆盖），让用户能看到并点进补齐。
    */
+  /*
+   * 执行器完整列表（/executors 的 paper 部分）是主表；安装行只是其中「有湖数据」的
+   * 那部分的状态。没有安装行的执行器补成 state='new' 空行；反过来，有安装行但
+   * /executors 里没有对应执行器的市场（如 Binance COIN-M）不在这里出现 —— 它没有
+   * 下载能力，不该冒充一个可模拟执行器。
+   */
   const allRows = useMemo<readonly InstallationView[]>(() => {
-    const existing = new Set(rows.map((row) => row.paperExecutorId));
-    const synthetic: InstallationView[] = [];
-    for (const executor of executors ?? []) {
-      if (!executor.id.startsWith('paper:') || existing.has(executor.id)) continue;
+    const complete = (executors ?? []).filter((executor) => executor.id.startsWith('paper:'));
+    if (complete.length === 0) return rows;
+    const byExecutor = new Map(rows.map((row) => [row.paperExecutorId, row]));
+    const merged: InstallationView[] = [];
+    for (const executor of complete) {
+      const installed = byExecutor.get(executor.id);
+      if (installed !== undefined) {
+        merged.push(installed);
+        continue;
+      }
       const venue = executor.venue;
       const marketType = executor.marketType;
       if (venue === undefined || marketType === undefined) continue;
-      synthetic.push({
+      merged.push({
         id: `${venue}:${marketType}`,
         venue,
         marketType,
@@ -137,7 +149,7 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData, executors 
         updatedAt: 0,
       });
     }
-    return synthetic.length === 0 ? rows : [...rows, ...synthetic];
+    return merged;
   }, [rows, executors]);
 
   useEffect(() => {

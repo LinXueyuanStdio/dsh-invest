@@ -26,6 +26,7 @@ import { createBinanceExecutor } from './host/binance-spot.ts';
 import { createBinanceFuturesExecutor } from './host/binance-futures.ts';
 import { createBinanceCoinmExecutor } from './host/binance-coinm.ts';
 import { createBinanceSpotPaperExecutor } from './host/binance-spot-paper.ts';
+import { createBinanceCoinmPaperExecutor } from './host/binance-coinm-paper.ts';
 import { createBinanceUsdmPaperExecutor } from './host/binance-usdm-paper.ts';
 import { BINANCE_CREDENTIAL_FIELDS, createBinanceExchange } from './host/binance-exchange.ts';
 import { binanceCredentials } from './host/binance-credentials.ts';
@@ -142,9 +143,11 @@ function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
   };
 }
 
-/** COIN-M 执行器：没有本地模拟盘，paper 由 `modesFor` 挡在投影之外。 */
+/** COIN-M 反向永续执行器（paper 走本地账本，币本位记账）。 */
 function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: import('dsh-invest').ProviderCredentials) {
-  if (mode === 'paper') throw new Error('binance: COIN-M 没有本地模拟盘（paper）执行器。');
+  if (mode === 'paper') {
+    return createBinanceCoinmPaperExecutor({ scope, id: 'paper:binance:coinm', venue: 'binance', now: scope.now });
+  }
   return {
     ...createBinanceCoinmExecutor({
       fetchOf: fetchOf(scope),
