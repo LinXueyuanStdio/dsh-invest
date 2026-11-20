@@ -37,7 +37,10 @@ export function apply(ctx: InvestHostCtx): void {
   const warn = warnOf(ctx);
   ctx.effect(() => {
     try {
-      return ctx.invest.provideDatasets(cnindexDatasetProviders());
+      // 带 `plugin`：`/provider-status` 与插件页按它把这个包归到那几份官方文件上。
+      return ctx.invest.provideDatasets(
+        cnindexDatasetProviders().map((provider) => ({ ...provider, plugin: name })),
+      );
     } catch (error) {
       warn(`注册官方指数 dataset 失败，源将缺席：${error instanceof Error ? error.message : String(error)}`);
       return undefined;
