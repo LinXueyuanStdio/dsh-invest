@@ -103,6 +103,8 @@ export const SINA_COMPONENT_URL =
 export interface SinaConstituentRow {
   readonly code: string;
   readonly name: string;
+  /** 1 = 沪，0 = 深；JSON 接口给 symbol 前缀。 */
+  readonly market?: number;
   /** 纳入日期 `YYYY-MM-DD`；页面没给时不出现。 */
   readonly includedAt?: string;
 }

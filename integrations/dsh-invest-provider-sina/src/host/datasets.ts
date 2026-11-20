@@ -368,6 +368,50 @@ export function parseComponentPage(html: string): {
   return { rows, pages: pages === undefined ? undefined : Number(pages) };
 }
 
+/** 新版 JSON 成分接口：`getHQNodeDataSimple`（比 HTML 分页稳）。 */
+async function fetchJsonConstituents(
+  port: EgressPort,
+  index: string,
+): Promise<SinaConstituentRow[] | undefined> {
+  const params = new URLSearchParams({
+    page: '1',
+    num: '5000',
+    sort: 'symbol',
+    asc: '1',
+    node: `zhishu_${index}`,
+    _s_r_a: 'setlen',
+  });
+  let response: Awaited<ReturnType<EgressPort['fetchJson']>>;
+  try {
+    response = await port.fetchJson(
+      `https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeDataSimple?${params.toString()}`,
+      { headers: { 'user-agent': USER_AGENT, referer: SINA_REFERER } },
+    );
+  } catch {
+    return undefined;
+  }
+  if (response.status < 200 || response.status >= 300 || !Array.isArray(response.body)) {
+    return undefined;
+  }
+  const rows: SinaConstituentRow[] = [];
+  const seen = new Set<string>();
+  for (const raw of response.body) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+    const row = raw as Record<string, unknown>;
+    const code = typeof row['code'] === 'string' ? row['code'].trim() : '';
+    const name = typeof row['name'] === 'string' ? row['name'].trim() : '';
+    const symbol = typeof row['symbol'] === 'string' ? row['symbol'].toLowerCase() : '';
+    if (!/^\d{6}$/.test(code) || name === '' || seen.has(code)) continue;
+    seen.add(code);
+    rows.push({
+      code,
+      name,
+      ...(symbol.startsWith('sh') ? { market: 1 } : symbol.startsWith('sz') ? { market: 0 } : {}),
+    });
+  }
+  return rows;
+}
+
 /** 一页的成分 URL。 */
 function componentUrl(index: string, page: number): string {
   return `${SINA_COMPONENT_URL}?page=${page}&indexid=${index}`;
@@ -442,6 +486,11 @@ function indexConstituents(): DatasetProvider {
       const index = typeof raw === 'string' ? raw.trim() : '';
       if (!/^\d{6}$/.test(index)) {
         throw new DatasetError('bad-args', 'index 必须是 6 位指数代码。');
+      }
+      // 先用 JSON 接口：它一次给全量（上证 2221 行），且没有 12 页上限。
+      const jsonRows = await fetchJsonConstituents(ctx.port, index);
+      if (jsonRows !== undefined && jsonRows.length > 0) {
+        return { index, rows: jsonRows } satisfies SinaIndexConstituentsPayload;
       }
       const first = parseComponentPage(await fetchComponentPage(ctx.port, index, 1));
       if (first.pages === undefined && first.rows.length === 0) {
