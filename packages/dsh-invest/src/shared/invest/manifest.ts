@@ -95,8 +95,20 @@ export interface EgressPort {
       readonly method?: string;
       readonly headers?: Readonly<Record<string, string>>;
       readonly body?: string;
+      /**
+       * 只要原始字节，不解析 JSON。
+       *
+       * 官方文件（xls/xlsx/GBK HTML）不是 JSON，`body` 会按 UTF-8 解码而丢字节；
+       * 需要二进制解析的 provider 显式打开它，拿到 `bytes` 后自己解码。
+       */
+      readonly binary?: true;
     },
-  ) => Promise<{ readonly status: number; readonly body: unknown }>;
+  ) => Promise<{
+    readonly status: number;
+    readonly body: unknown;
+    /** `binary: true` 时的原始字节；其它情况不出现。 */
+    readonly bytes?: Uint8Array;
+  }>;
 }
 
 /** 标的目录的能力。 */
