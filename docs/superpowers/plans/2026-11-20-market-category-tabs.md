@@ -8,6 +8,11 @@
 
 **Tech Stack:** TypeScript、React 18、Vitest + jsdom、Playwright（真实 DSH e2e）、esbuild。
 
+> **执行状态（2026-11-20）**：Task 1–15 全部落地。十个分类 tab、全球/A 股两页、部分覆盖页
+> 与缺口页、全部分类索引、懒挂载/惰性焦点、粘滞/视差/手势与样式不变量都在；
+> `pnpm --filter dsh-invest-market run check:all`（用仓库钉住的 pnpm 11）与
+> `DSH_E2E_PATH=e2e/market pnpm run e2e:run`（11 passed / 1 skipped）通过。
+
 **Spec:** 用户需求（2026-11-20）+ `docs/market/行情-全球*.jpg`、`docs/market/行情-A 股.jpg`、`docs/market/行情设置*.jpg`；既有契约见 `docs/instrument-detail/plugin-guide.md`、`docs/architecture/06-plugin-contract.md`、上一轮计划 `docs/superpowers/plans/2026-11-20-instrument-detail-data-tabs.md`。
 
 ## Global Constraints
