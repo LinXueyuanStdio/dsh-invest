@@ -31,6 +31,8 @@ export interface SimulatorDataPageProps {
   readonly t: Translate;
   readonly api: DownloadsApi;
   readonly row: InstallationView;
+  /** 与模拟交易页同一个 `/executors` 结果；补齐弹窗的执行器下拉只列它。 */
+  readonly executors?: readonly ExecutorInfo[];
   readonly onBack: () => void;
   /** 只读实例：禁用补齐。 */
   readonly readOnly?: boolean;
@@ -132,7 +134,7 @@ function statOfCells(cells: readonly MarketCoverageView['cells'][number][]): Gro
  * @param props - 见 {@link SimulatorDataPageProps}。
  * @returns 页面。
  */
-export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: SimulatorDataPageProps): ReactElement {
+export function SimulatorDataPage({ t, api, row, onBack, readOnly = false, executors }: SimulatorDataPageProps): ReactElement {
   const [current, setCurrent] = useState<InstallationView>(row);
   const [coverage, setCoverage] = useState<MarketCoverageView | undefined>(undefined);
   const [loading, setLoading] = useState(true);
@@ -357,6 +359,7 @@ export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: Sim
           t={t}
           api={api}
           markets={markets}
+          executors={executors}
           readOnly={readOnly || busy}
           initial={{
             venue: current.venue,
