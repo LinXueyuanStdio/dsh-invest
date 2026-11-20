@@ -1,7 +1,7 @@
 {
   "name": "dsh-invest-provider-lixinger",
-  "description": "DSH 应用插件:理杏仁开放 API 的指数跟踪基金(相关 ETF)数据集与 Token 配置 | DSH application plugin: Lixinger open API index tracking funds (related ETFs) as a dsh-invest dataset, with token configuration.",
-  "version": "0.1.0",
+  "description": "DSH 应用插件:理杏仁开放 API 的指数估值/成分/跟踪基金与个股估值，注册成 dsh-invest 的 dataset | DSH application plugin: Lixinger index valuation, constituents, tracking funds and company valuation as dsh-invest datasets.",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
@@ -36,9 +36,12 @@
     "invest",
     "provider",
     "lixinger",
+    "valuation",
     "etf",
     "tracking-fund",
-    "index"
+    "index",
+    "constituents",
+    "fundamental"
   ],
   "repository": {
     "type": "git",

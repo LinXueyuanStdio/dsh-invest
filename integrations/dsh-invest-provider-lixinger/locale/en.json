@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Lixinger",
-    "description": "Index tracking funds (related ETFs) from the Lixinger open API; the token is configured in investment settings."
+    "description": "Index valuation, constituents, tracking funds and company valuation from the Lixinger open API; the token is configured in investment settings."
   }
 }

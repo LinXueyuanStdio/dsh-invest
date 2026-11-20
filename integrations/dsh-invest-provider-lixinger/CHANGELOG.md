@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- 新增三份 dataset：`lixinger:index-fundamental`（指数估值 + 10/5 年分位）、
+  `lixinger:index-constituents`（指数样本，无权重）、`lixinger:company-fundamental`
+  （A 股个股估值 + 10 年分位，按 `fsTableType` 选财报口径）。
+- 分位点/股息率统一折成百分数出口；空窗口回显身份而不是报错。
+- 接口调用收进 `host/http.ts`：429 → `rate-limited`、`code !== 1` 带上游 message、
+  Token 不进 URL 与错误消息。
+
 ## 0.1.0
 
 - 新建包：把理杏仁的指数跟踪基金从 `dsh-invest-provider-eastmoney` 里搬出来，

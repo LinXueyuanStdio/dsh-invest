@@ -21,6 +21,23 @@ export const API_ORIGIN = 'https://open.lixinger.com';
 /** 指数 → 跟踪基金的反向表。 */
 export const TRACKING_FUND_PATH = '/api/cn/index/tracking-fund';
 
+/** 指数估值与历史分位。 */
+export const INDEX_FUNDAMENTAL_PATH = '/api/cn/index/fundamental';
+
+/** 指数成分名单（`date: latest`）。 */
+export const INDEX_CONSTITUENTS_PATH = '/api/cn/index/constituents';
+
+/** 个股基础信息；只用来查 `fsTableType`，决定下面那个端点走哪一支。 */
+export const COMPANY_INFO_PATH = '/api/cn/company';
+
+/**
+ * 个股估值；后面还要拼 `/<fsTableType>`（`non_financial` / `bank` / …）。
+ *
+ * 上游按财报类型拆成多个端点，指标名相同但分母的会计口径不同 —— 用错一支不会报错，
+ * 只会把银行股的 PE 算成非金融口径。
+ */
+export const COMPANY_FUNDAMENTAL_PATH = '/api/cn/company/fundamental';
+
 /**
  * 凭据引用名。
  *
