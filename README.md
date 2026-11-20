@@ -45,25 +45,25 @@
 
 ## ⚡ 交易：从一句话到成交
 
-**一句话自动交易。** 新开一个会话说「帮我交易」。它会问清缺的配置，然后把账户、策略、Run、第一笔单一次建好 ——
+**一句话自动交易。** 新开一个会话说「帮我交易」。它会问清缺的配置，然后把账户、策略、Executor Session、第一笔单一次建好 ——
 设置、新建策略向导、下单抽屉，你一个都不用点。
 
 **它提议，你点头。** 风控模式设成 `human-approval`，下单先停在待确认队列 —— 「批准」这一下永远由你来点。也可以设成 `full-access`，让它完全自动执行 —— 你仍然可以随时插话、打断、撤销。
 
 <p align="center">
   <img src="./assets/readme/approval-strip.png" width="320"
-       alt="Run 页的待审批卡片（等待确认：buy 0.001 BTC/USDT @ 10000，批准 / 拒绝），下面是日志里同一笔单的「等待批准」记录">
+       alt="Executor Session 页的待审批卡片（等待确认：buy 0.001 BTC/USDT @ 10000，批准 / 拒绝），下面是日志里同一笔单的「等待批准」记录">
 </p>
 
-**每次运行都留得下。** 一个 Run 就是 `runs/<slug>/` 一个目录：检查点、逐笔成交、结果报告都在里面，随时可查、可备份、可重跑。
+**每次运行都留得下。** 一个 Executor Session 就是 `sessions/<slug>/` 一个目录：检查点、逐笔成交、结果报告都在里面，随时可查、可备份、可重跑。
 回测跑历史数据，模拟盘跑实时行情配虚拟账本，实盘接真实交易所 —— 同一份策略、同一套契约，区别只在撮合与账本。
 
 <p align="center">
   <img src="./assets/readme/strategy.png" width="100%"
-       alt="投资策略页：BTC 动量策略的两个模拟盘 Run（已中断、已停止），状态、盈亏 +$17.42 与 +$23.89、订单与成交数；下面是 strategy.md 正文与「关于」里的硬性上限">
+       alt="投资策略页：BTC 动量策略的两个模拟盘 Executor Session（已中断、已停止），状态、盈亏 +$17.42 与 +$23.89、订单与成交数；下面是 strategy.md 正文与「关于」里的硬性上限">
 </p>
 
-**盯盘。** 给 Run 加价格触发器（穿越某个价、涨跌幅超过多少），到点它会自己醒来干活 —— 页面关着也不耽误。
+**盯盘。** 给 Executor Session 加价格触发器（穿越某个价、涨跌幅超过多少），到点它会自己醒来干活 —— 页面关着也不耽误。
 
 **你也可以自己点。** 设置里建账户 → 向导建策略 → 下单抽屉，走的是同一批动作。
 
@@ -80,11 +80,11 @@
 | 自选股 | 实时价 / 成交额 / 走势 / 详情；批量、排序、列、万行 |
 | 一句话画图 | 说一句，指标脚本写好并挂到图上 |
 | 一句话选股 | 描述条件 → 动态分组 → 周期自动刷新 |
-| 一句话自动交易 | 建账户 / 策略 / Run / 下单，全由 `invest_action` 完成 |
-| 人机协同 | 策略挂到会话上，它提议、你批准；`熔断开关` 随时停掉 Run |
+| 一句话自动交易 | 建账户 / 策略 / Executor Session / 下单，全由 `invest_action` 完成 |
+| 人机协同 | 策略挂到会话上，它提议、你批准；`熔断开关` 随时停掉 Executor Session |
 | 回测 | 同一策略跑历史，结果写 `result.json`；外部回测引擎可注册 |
-| 盯盘 | 价格 / 涨跌幅触发器叫醒 Run |
-| 多市场 · 多账户 · 多策略 | 一个工作区里并存；一个 Run 绑多个市场、多个账户 |
+| 盯盘 | 价格 / 涨跌幅触发器叫醒 Executor Session |
+| 多市场 · 多账户 · 多策略 | 一个工作区里并存；一个 Executor Session 绑多个市场、多个账户 |
 | 第三方数据源 / 交易所 / 执行器 | 七个注册面，腾讯 A 股是现成示例 |
 
 
@@ -375,21 +375,21 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
 │  │  ├─ strategy.md              ← 人读的策略说明
 │  │  ├─ signal.pine              ← 信号脚本（Pine）
 │  │  ├─ signal.json              ← 信号脚本（JSON）
-│  │  └─ runs/<runSlug>/          ← 一次 Run 一个目录；这次 Run 的状态全在这里
+│  │  └─ sessions/<slug>/          ← 一次 Executor Session 一个目录；这次 Executor Session 的状态全在这里
 │  │     ├─ checkpoint.json       ← 断点 + 当前状态（paper 的现金/持仓/总市值）
 │  │     ├─ result.json           ← 期末权益与汇总
 │  │     ├─ events.jsonl          ← 事件流水（只追加）
-│  │     ├─ audit.jsonl           ← 这次 Run 的审计流水（只追加）
+│  │     ├─ audit.jsonl           ← 这次 Executor Session 的审计流水（只追加）
 │  │     ├─ transaction.csv       ← 成交
 │  │     ├─ position.csv          ← 持仓
 │  │     ├─ protective-orders.json  ← 止盈止损
 │  │     ├─ approvals.json        ← 等你批准的单
-│  │     └─ run.log
+│  │     └─ session.log
 │  ├─ charts/                     ← 一张图一个目录
 │  │  ├─ index.json               ← 开着哪些 tab、当前是哪张
 │  │  └─ <slug>/chart.json        ← 图文档（旁边是 chart.json.bak）
 │  ├─ watchlist.json              ← 这个工作区的自选（旁边是 .bak）
-│  ├─ audit.jsonl                 ← 工作区级审计（账户/策略/密钥；Run 的审计在上面的 Run 目录里）
+│  ├─ audit.jsonl                 ← 工作区级审计（账户/策略/密钥；Executor Session 的审计在上面的 Executor Session 目录里）
 │  ├─ cache/                      ← 行情落盘缓存（可随手删，上游重拉）
 │  │  ├─ <source>/<SYMBOL>/<SYMBOL>_<tf>.parquet
 │  │  ├─ <source>/<SYMBOL>/<SYMBOL>_info.json
@@ -408,12 +408,12 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
 └─ ...                            ← 你的代码，原样不动
 ```
 
-**一次 Run 的状态跟着 Run 走。** paper 的**当前**现金/持仓/总市值在
+**一次 Executor Session 的状态跟着 Executor Session 走。** paper 的**当前**现金/持仓/总市值在
 `checkpoint.json`，订单与持仓的**历史**在 `transaction.csv` / `position.csv`；
-保护单、待审批、审计也都在 `runs/<runSlug>/` 里。paper 账户跟着 Run 走：
-一个 Run 一个纸面账户（创建 Run 时生成），所以每条 Run 的现金/持仓都独立，互不继承。
-`audit.jsonl` 因此有两级：账户/策略/密钥这类不属于任何 Run 的事件在工作区根，
-Run 自己的事件在该 Run 目录；界面上的 inbox 读取时合并两级。
+保护单、待审批、审计也都在 `sessions/<slug>/` 里。paper 账户跟着 Executor Session 走：
+一个 Executor Session 一个纸面账户（创建 Executor Session 时生成），所以每条 Executor Session 的现金/持仓都独立，互不继承。
+`audit.jsonl` 因此有两级：账户/策略/密钥这类不属于任何 Executor Session 的事件在工作区根，
+Executor Session 自己的事件在该 Executor Session 目录；界面上的 inbox 读取时合并两级。
 
 **跨工作区共用的在 home 下：**
 
@@ -473,7 +473,7 @@ curl http://127.0.0.1:<port>/dsh-invest/health | jq .observability
   `telemetry`（默认 `local`；`otlp` 才会出站）、`otlpEndpoint`。OTLP 默认关，
   宿主没有 `ctx.otel` 时自动降级为本地。
 - 结构化事件只放低基数事实（动作、venue、耗时、字节数），不放标的代码、账户 id 或金额；
-  交易事实仍只在 `run.log` / `events.jsonl` / `audit.jsonl`。
+  交易事实仍只在 `session.log` / `events.jsonl` / `audit.jsonl`。
 
 ## ❓ 常见问题
 
@@ -490,7 +490,7 @@ curl http://127.0.0.1:<port>/dsh-invest/health | jq .observability
 
 <details>
 <summary>3. 我的钱会被动吗？</summary>
-paper 不需要账户：创建 Run 时选 paper 执行器与起始资金，host 会生成这条 Run 专用的纸面账户（虚拟账本，不出现在账户页）。实盘要你自己在设置里连交易所 Key；风控设成 `human-approval` 时每笔单都要你点「批准」，
+paper 不需要账户：创建 Executor Session 时选 paper 执行器与起始资金，host 会生成这条 Executor Session 专用的纸面账户（虚拟账本，不出现在账户页）。实盘要你自己在设置里连交易所 Key；风控设成 `human-approval` 时每笔单都要你点「批准」，
 再叠上单笔 / 单日 / 白名单的硬上限。
 </details>
 

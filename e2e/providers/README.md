@@ -22,7 +22,7 @@
 
 第 3 段刻意分三种结局:200 → 通过;有请求但非 200 → **skip** 并写明状态码(这个源在当前网络下取不到数,与界面无关);压根没请求 → **失败**(点中了却没切过去,是我们的 bug)。
 
-截图落在 `artifacts/e2e/results-<runId>/providers-*/`:`01-open-*.png`(刚打开)、`02-search-*.png`(输入检索词)、`03-hit-*.png`(结果行)、`04-chart-*.png`(K 线出来)。
+截图落在 `artifacts/e2e/results-<executorSessionId>/providers-*/`:`01-open-*.png`(刚打开)、`02-search-*.png`(输入检索词)、`03-hit-*.png`(结果行)、`04-chart-*.png`(K 线出来)。
 
 ## 跑
 

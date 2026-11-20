@@ -29,10 +29,20 @@ node packages/dsh-invest/scripts/migrate-binance-identity.mjs <workspace> --writ
 | `execution` | `paper`（现货 / USDⓈ-M / COIN-M）/ `testnet` / `live` 执行器 + Binance 交易所适配器；`instrumentIdOf` 提供图表下单的标的身份 |
 | `detail` | 盘口 + 币种资料 + Binance 公告 |
 
-市场写在 ticker 里：`BINANCE:BTCUSDT`（现货）、`BINANCE:linear-usdt:BTCUSDT`
-（USDⓈ-M）、`BINANCE:BTCUSD_PERP`（COIN-M —— `_PERP` 自证市场，**不加**市场键
-前缀）。上游 API 前会摘掉 `linear-usdt:` 前缀；不再接受 `BINANCEFUTURES:` 这类
-旧 venue 名。
+市场写在 ticker 里，标的用**规范写法**（`BASE/QUOTE[:SETTLE]`），两者一起构成
+行情面身份：
+
+| 市场 | ticker | 交易面 instrumentId |
+| --- | --- | --- |
+| 现货 | `BINANCE:spot:BTC/USDT` | `BTC/USDT` |
+| USDⓈ-M | `BINANCE:linear-usdt:BTC/USDT:USDT` | `BTC/USDT:USDT` |
+| COIN-M | `BINANCE:inverse-btc:BTC/USD:BTC` | `BTC/USD:BTC` |
+
+上游 API 前会把市场键与结算段摘掉（`BTCUSD_PERP` / `BTCUSDT`）；不再接受
+`BINANCEFUTURES:` 这类旧 venue 名。旧 ticker（`BINANCE:BTCUSDT`、
+`BINANCE:BTCUSD_PERP`、`BINANCE:linear-usdt:BTCUSDT`）只在**读取**时兼容，
+跑一次 `node packages/dsh-invest/scripts/migrate-binance-identity.mjs <workspace> --write`
+就会全部改写成新写法。
 
 ### COIN-M 的单位（与现货 / USDⓈ-M 不同）
 
@@ -84,8 +94,8 @@ USDⓈ-M），图表下单不再自己拼字符串。
 
 - **本地成交**：市价按 `referencePrice`、限价按 `limitPrice`；限价单要等标记价已经
   穿过才成交(`paper-limit-not-crossed`)，不拿没到过的价格成交。
-- **账本按 Run 记，落在 Run 目录**：执行器只持有内存账本，`readState` 交给核心写进
-  `strategies/<slug>/runs/<run>/checkpoint.json` 的 `state`；重启时核心把 state 交回
+- **账本按 Executor Session 记，落在 Executor Session 目录**：执行器只持有内存账本，`readState` 交给核心写进
+  `strategies/<slug>/sessions/<slug>/checkpoint.json` 的 `state`；重启时核心把 state 交回
   `restoreState`。执行器自己不落任何文件，工作区根没有 `paper/` 目录。
 - **价格/资金费来自湖**：成交用最后一根已安装 bar 的收盘价，限价要等 bar 的
   high/low 穿过；资金费按湖的 funding 序列逐条入账。没有数据时明确报

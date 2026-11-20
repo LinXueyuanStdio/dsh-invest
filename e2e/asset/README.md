@@ -6,9 +6,9 @@
 
 ## 前置数据
 
-故事自己用真实点击建一条 Strategy 与一条 paper Run（**不启动**，所以不依赖公网行情）。
-paper 账户是 Run 的内部账，不出现在账户切片里；资产页因此显示「账户空态 + 策略切片」。
-想看到真实持仓，需要在交易页启动 Run 并下 paper 单。
+故事自己用真实点击建一条 Strategy 与一条 paper Executor Session（**不启动**，所以不依赖公网行情）。
+paper 账户是 Executor Session 的内部账，不出现在账户切片里；资产页因此显示「账户空态 + 策略切片」。
+想看到真实持仓，需要在交易页启动 Executor Session 并下 paper 单。
 
 ## 跑
 

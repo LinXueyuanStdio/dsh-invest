@@ -102,7 +102,7 @@ provider:数据一律走宿主的 `/data/:venue/*`(前端不取数、不直连�
 
 单元测试注入假 ccxt 客户端，钉住 accepts / 映射 / 空盘口 / 429 / 5xx；e2e 用
 `e2e/fixtures/mock-ccxt.mjs` 在真实 DSH 页面点出 `盘口` tab（截图 `s14-ccxt-depth.png`，
-由 `e2e/stock-detail` 的故事写进 `artifacts/e2e/results-<runId>/`，不进仓库）。
+由 `e2e/stock-detail` 的故事写进 `artifacts/e2e/results-<executorSessionId>/`，不进仓库）。
 
 ## 安装与 ccxt
 

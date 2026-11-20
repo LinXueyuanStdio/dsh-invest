@@ -7,7 +7,7 @@
 
 | 故事 | 用户行为轨迹 | 关键断言 / 证据 |
 |---|---|---|
-| **一只工作区一条上游连接** | 起一个只统计 CONNECT 的本地代理并写进工作区 `settings.json` → 设置里建 paper 账户 → 进交易 → 建策略（白名单 `BTC/USDT, ETH/USDT`）→ 建 Run（`sourceId: binance`，与 agent 建 Run 同一个路由）并启动 → 等盯盘订阅 → 回图表 | `data-stream.binance.vision:443` 的 CONNECT 隧道**任何时刻都只有 1 条**：等它出现 → 采样 15 秒峰值 ≤ 1 → 图表起来后仍是 1 |
+| **一只工作区一条上游连接** | 起一个只统计 CONNECT 的本地代理并写进工作区 `settings.json` → 设置里建 paper 账户 → 进交易 → 建策略（白名单 `BTC/USDT, ETH/USDT`）→ 建 Executor Session（`sourceId: binance`，与 agent 建 Executor Session 同一个路由）并启动 → 等盯盘订阅 → 回图表 | `data-stream.binance.vision:443` 的 CONNECT 隧道**任何时刻都只有 1 条**：等它出现 → 采样 15 秒峰值 ≤ 1 → 图表起来后仍是 1 |
 
 ## 为什么用代理数，而不是 `lsof`
 
@@ -20,12 +20,12 @@
 TLS ClientHello 粘在同一个包里**，所以必须按 `\r\n\r\n` 切开、把剩下的字节原样转给
 上游 —— 多转一个字节就是 `tls_get_more_records: packet length too long`。
 
-## 为什么 Run 走 HTTP 而不是表单
+## 为什么 Executor Session 走 HTTP 而不是表单
 
-盯盘订阅的前提是 `run.provenance.providerId`（“这条 Run 盯哪个数据源”），而
-**建 Run 的表单里没有这个字段** —— 只有 agent 走 `POST /dsh-invest/trading/runs`
-时会带 `sourceId`。用工单建出来的 Run 在宿主日志里是「没有绑定数据源,行情订阅跳过」。
-所以账户与策略仍然走界面，Run 走同一个 HTTP 路由。
+盯盘订阅的前提是 `session.provenance.providerId`（“这条 Executor Session 盯哪个数据源”），而
+**建 Executor Session 的表单里没有这个字段** —— 只有 agent 走 `POST /dsh-invest/trading/sessions`
+时会带 `sourceId`。用工单建出来的 Executor Session 在宿主日志里是「没有绑定数据源,行情订阅跳过」。
+所以账户与策略仍然走界面，Executor Session 走同一个 HTTP 路由。
 
 ## 本地运行
 

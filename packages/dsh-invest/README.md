@@ -362,7 +362,7 @@ A 会话的页面不会收到 B 会话的动作。宿主侧动作反过来**不�
 |---|---|---|
 | `render` | `chart.screenshot` | 失败（`client-unavailable`）：结果只存在于渲染里，后台无法复现 |
 | `display` | `chart.set_symbol` / `set_timeframe` / `apply_script` | 照常执行并落盘；前端只是展示面，用户打开图表页就能看到 |
-| `headless` | 账户/策略/Run/交易/设置、`chart.get_state` / `list` / `run_script` | 照常执行，没有前端展示面 |
+| `headless` | 账户/策略/Executor Session/交易/设置、`chart.get_state` / `list` / `run_script` | 照常执行，没有前端展示面 |
 
 于是**后台会话不需要切到前台**：除截图外，`invest_action` 的调用都不要求面板开着，
 也不要求窗口停在发起调用的那个会话上。`list_actions` 仍会**顺手**把面板摆出来，但
@@ -477,9 +477,9 @@ curl -s http://127.0.0.1:<port>/dsh-invest/health | jq .traffic
 
 | 场景 | 目标 |
 |---|---|
-| 投资面板关闭、没有 Run | ≈0 |
+| 投资面板关闭、没有 Executor Session | ≈0 |
 | 打开一张图 | ≤2 MB/min |
-| 一个 Run 在跑(26 标的) | ≤5 MB/min |
+| 一个 Executor Session 在跑(26 标的) | ≤5 MB/min |
 
 ### 为什么会失控(2026-11 实测的三条)
 

@@ -47,7 +47,7 @@ agent 从任意地方获取信息，然后在市场进行交易。
 自动化任务会监听日志文件，将数据和指标推送给 agent，由 agent 往引擎中发布交易动作。
 
 
-可选的 chart.json 允许在策略详情页（strategies/<slug>/chart.json）和 run 详情页（strategies/<slug>/runs/<slug>/chart.json）渲染图表。
+可选的 chart.json 允许在策略详情页（strategies/<slug>/chart.json）和 run 详情页（strategies/<slug>/sessions/<slug>/chart.json）渲染图表。
 
 
 case 1：回测

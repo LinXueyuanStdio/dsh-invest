@@ -42,23 +42,23 @@ We hope 大烧货投资 helps you keep iterating on your own trading strategy, s
 
 ## ⚡ Trading: from one sentence to a fill
 
-**Auto-trading in one sentence.** Open a new session and say "trade for me". It asks for whatever configuration is missing, then creates the account, the strategy, the Run and the first order in one go — settings, the strategy wizard and the order drawer are all untouched by you.
+**Auto-trading in one sentence.** Open a new session and say "trade for me". It asks for whatever configuration is missing, then creates the account, the strategy, the Executor Session and the first order in one go — settings, the strategy wizard and the order drawer are all untouched by you.
 
 **It proposes, you approve.** With the risk mode set to `human-approval`, an order stops in the pending queue first — the "approve" click is always yours. Set it to `full-access` and it executes on its own — you can still cut in, interrupt or cancel at any point.
 
 <p align="center">
   <img src="./assets/readme/approval-strip.png" width="320"
-       alt="A Run page's approval card (waiting for approval: buy 0.001 BTC/USDT @ 10000, approve / reject), with the same order marked 'awaiting approval' in the log below">
+       alt="An Executor Session page's approval card (waiting for approval: buy 0.001 BTC/USDT @ 10000, approve / reject), with the same order marked 'awaiting approval' in the log below">
 </p>
 
-**Every run is kept.** A Run is a directory under `runs/<slug>/`: checkpoint, fills and the result report all live there, ready to inspect, back up or re-run. Backtest replays history, paper trades live quotes against a virtual ledger, live hits a real exchange — one strategy, one contract, the only difference is matching and bookkeeping.
+**Every executor session is kept.** An Executor Session is a directory under `sessions/<slug>/`: checkpoint, fills and the result report all live there, ready to inspect, back up or re-run. Backtest replays history, paper trades live quotes against a virtual ledger, live hits a real exchange — one strategy, one contract, the only difference is matching and bookkeeping.
 
 <p align="center">
   <img src="./assets/readme/strategy.png" width="100%"
-       alt="Strategy page: two paper Runs of the BTC momentum strategy (interrupted, stopped) with status, P&L of +$17.42 and +$23.89, order and fill counts; below it the strategy.md body and the hard limits in About">
+       alt="Strategy page: two paper Executor Sessions of the BTC momentum strategy (interrupted, stopped) with status, P&L of +$17.42 and +$23.89, order and fill counts; below it the strategy.md body and the hard limits in About">
 </p>
 
-**Watching.** Add a price trigger to a Run (crossing a level, a percentage move) and it wakes up on time — the page does not need to be open.
+**Watching.** Add a price trigger to an Executor Session (crossing a level, a percentage move) and it wakes up on time — the page does not need to be open.
 
 **You can also click it yourself.** Create an account in settings → build a strategy with the wizard → use the order drawer; it is the same set of actions.
 
@@ -75,11 +75,11 @@ We hope 大烧货投资 helps you keep iterating on your own trading strategy, s
 | Watchlist | Live price / turnover / sparkline / details; batch add, sorting, columns, 10k rows |
 | Charting in one sentence | Say it, and the indicator script is written and mounted for you |
 | Screening in one sentence | Describe a condition → dynamic group → refresh on a schedule |
-| Auto-trading in one sentence | Account / strategy / Run / order, all driven by `invest_action` |
-| Human-in-the-loop | Strategy attached to the session; it proposes, you approve; the `kill switch` stops a Run at any time |
+| Auto-trading in one sentence | Account / strategy / Executor Session / order, all driven by `invest_action` |
+| Human-in-the-loop | Strategy attached to the session; it proposes, you approve; the `kill switch` stops an Executor Session at any time |
 | Backtest | The same strategy over history, results written to `result.json`; external backtest engines can be registered |
-| Watching | Price / percentage triggers wake the Run |
-| Multi-market · multi-account · multi-strategy | They coexist in one workspace; a Run binds several markets and accounts |
+| Watching | Price / percentage triggers wake the Executor Session |
+| Multi-market · multi-account · multi-strategy | They coexist in one workspace; an Executor Session binds several markets and accounts |
 | Third-party data sources / exchanges / executors | Seven registries; Tencent A-shares ships as a working example |
 
 ## 🔌 Integrations
@@ -228,21 +228,21 @@ losing them only resets a default, never loses data.)
 │  │  ├─ strategy.md              ← human-readable strategy notes
 │  │  ├─ signal.pine              ← signal script (Pine)
 │  │  ├─ signal.json              ← signal script (JSON)
-│  │  └─ runs/<runSlug>/          ← one directory per Run; everything this Run owns lives here
+│  │  └─ sessions/<slug>/          ← one directory per Executor Session; everything this Executor Session owns lives here
 │  │     ├─ checkpoint.json       ← checkpoint + current state (paper cash/positions/value)
 │  │     ├─ result.json           ← ending equity and summary
 │  │     ├─ events.jsonl          ← event log (append-only)
-│  │     ├─ audit.jsonl           ← this Run's audit trail (append-only)
+│  │     ├─ audit.jsonl           ← this Executor Session's audit trail (append-only)
 │  │     ├─ transaction.csv       ← fills
 │  │     ├─ position.csv          ← positions
 │  │     ├─ protective-orders.json  ← take-profit / stop-loss
 │  │     ├─ approvals.json        ← orders waiting for your approval
-│  │     └─ run.log
+│  │     └─ session.log
 │  ├─ charts/                     ← one directory per chart
 │  │  ├─ index.json               ← open tabs and the active one
 │  │  └─ <slug>/chart.json        ← chart document (next to chart.json.bak)
 │  ├─ watchlist.json              ← this workspace's watchlist (next to .bak)
-│  ├─ audit.jsonl                 ← workspace-level audit (accounts/strategies/secrets; Run audits live in the Run directories above)
+│  ├─ audit.jsonl                 ← workspace-level audit (accounts/strategies/secrets; Executor Session audits live in the Executor Session directories above)
 │  ├─ cache/                      ← on-disk market cache (delete freely; refetched upstream)
 │  │  ├─ <source>/<SYMBOL>/<SYMBOL>_<tf>.parquet
 │  │  ├─ <source>/<SYMBOL>/<SYMBOL>_info.json
@@ -261,15 +261,15 @@ losing them only resets a default, never loses data.)
 └─ ...                            ← your code, untouched
 ```
 
-**A Run's state travels with the Run.** Paper's **current** cash/positions/value live in
+**An Executor Session's state travels with the Executor Session.** Paper's **current** cash/positions/value live in
 `checkpoint.json`; order and position **history** live in `transaction.csv` /
 `position.csv`. Protective orders, pending approvals and the audit trail also stay under
-`runs/<runSlug>/`, not at the workspace root. A paper account belongs to its Run: one
-account per Run, created with the Run, so cash/positions never leak across Runs. There is no
+`sessions/<slug>/`, not at the workspace root. A paper account belongs to its Executor Session: one
+account per Executor Session, created with the Executor Session, so cash/positions never leak across Executor Sessions. There is no
 `paper.json` and no `portfolios.json` at all — a portfolio is the **derived view**
 returned by `GET /trading/portfolios`, with no file and no CRUD. `audit.jsonl` has two
-levels for the same reason: account/strategy/secret events (which belong to no Run) stay
-at the workspace root, while a Run's events live in that Run's directory; the inbox
+levels for the same reason: account/strategy/secret events (which belong to no Executor Session) stay
+at the workspace root, while an Executor Session's events live in that Executor Session's directory; the inbox
 merges both when it reads.
 
 **Shared across workspaces, under your home directory:**
@@ -337,7 +337,7 @@ curl http://127.0.0.1:<port>/dsh-invest/health | jq .observability
   `telemetry` (default `local`; only `otlp` leaves the machine), and `otlpEndpoint`. OTLP is off
   by default and degrades to local when the host has no `ctx.otel`.
 - Structured events carry low-cardinality facts only (action, venue, duration, bytes) — never
-  instrument codes, account ids, or amounts. Trading facts remain in `run.log` /
+  instrument codes, account ids, or amounts. Trading facts remain in `session.log` /
   `events.jsonl` / `audit.jsonl`.
 
 ## 🏗️ Architecture: a small core, everything else registers in
@@ -390,7 +390,7 @@ Yes. Creating accounts, building strategies, drawing charts and placing orders a
 
 <details>
 <summary>3. Can it move my money?</summary>
-Paper needs no account: when creating a Run, pick a paper executor and starting cash, and the host creates a paper account for that Run only (a virtual ledger, hidden from the account page). Live trading requires you to connect an exchange key in settings; with the risk mode set to `human-approval`, every order waits for your "approve", on top of per-order / per-day / allowlist hard limits.
+Paper needs no account: when creating an Executor Session, pick a paper executor and starting cash, and the host creates a paper account for that Executor Session only (a virtual ledger, hidden from the account page). Live trading requires you to connect an exchange key in settings; with the risk mode set to `human-approval`, every order waits for your "approve", on top of per-order / per-day / allowlist hard limits.
 </details>
 
 <details>

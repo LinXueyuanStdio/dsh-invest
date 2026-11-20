@@ -15,7 +15,7 @@
 | 谁 | 怎么用 |
 |---|---|
 | **人**在终端 | `dsh-invest list` / `dsh-invest bars BTCUSDT 1m --limit 120` / `dsh-invest doctor` |
-| **Agent** 在会话里通过 shell | 环境里已有 `DSH_SESSION_ID`，Run 归属与 live 审批跟着会话走 |
+| **Agent** 在会话里通过 shell | 环境里已有 `DSH_SESSION_ID`，Executor Session 归属与 live 审批跟着会话走 |
 | **没有 DSH 在跑的机器**上的定时脚本与 CI | 第一条命令自己起宿主（`--keep` 可留着），用完退出码分类 |
 
 ## 发现顺序

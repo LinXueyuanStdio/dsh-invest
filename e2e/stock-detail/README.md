@@ -19,7 +19,7 @@ DSH_E2E_REAL_DETAIL=1 DSH_E2E_PATH=e2e/stock-detail/08-real-provider.spec.ts nod
 ```
 
 e2e runner 已经把核心 + 腾讯 + 东财 + 其余 provider 装进临时 web profile，项目里
-不需要再注册。截图经 `testInfo.outputPath` 写进本次运行的 `artifacts/e2e/results-<runId>/`，
+不需要再注册。截图经 `testInfo.outputPath` 写进本次运行的 `artifacts/e2e/results-<executorSessionId>/`，
 **不进仓库**。
 
 ## 用户故事
