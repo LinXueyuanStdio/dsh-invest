@@ -3,6 +3,7 @@ import { barsReports } from '../../../src/host/invest/bars-reports.ts';
 import type { InvestDirectory } from '../../../src/host/invest/directory.ts';
 import type { Venue } from '../../../src/host/feed/index.ts';
 import type { SceneReport } from '../../../src/shared/invest/scene.ts';
+import type { ScenePlane, SceneSourceInput } from '../../../src/host/invest/scenes/arbiter.ts';
 
 function venue(id: string, history: boolean): Venue {
   return {
@@ -20,7 +21,7 @@ describe('barsReports', () => {
     const directory = {
       venues: () => [venue('a', true), venue('b', false), venue('c', true)],
     } as unknown as Pick<InvestDirectory, 'venues'>;
-    const report = vi.fn((plane, sources, workspace): SceneReport => ({
+    const report = vi.fn((plane: ScenePlane, sources: readonly SceneSourceInput[], workspace?: string): SceneReport => ({
       id: plane.id,
       version: plane.version,
       title: plane.title!,

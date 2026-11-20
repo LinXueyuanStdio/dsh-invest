@@ -2,6 +2,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { detailReports } from '../../../src/host/detail/reports.ts';
 import type { InvestDetailsCatalog } from '../../../src/shared/detail.ts';
 import type { SceneReport } from '../../../src/shared/invest/scene.ts';
+import type { ScenePlane, SceneSourceInput } from '../../../src/host/invest/scenes/arbiter.ts';
 
 const catalog: Pick<InvestDetailsCatalog, 'list'> = {
   list: () => [
@@ -13,7 +14,7 @@ const catalog: Pick<InvestDetailsCatalog, 'list'> = {
 
 describe('detailReports', () => {
   test('三个 section 各一份；候选按 priority；profile 不在里面', () => {
-    const report = vi.fn((plane, sources, _workspace): SceneReport => ({
+    const report = vi.fn((plane: ScenePlane, sources: readonly SceneSourceInput[], _workspace?: string): SceneReport => ({
       id: plane.id,
       version: plane.version,
       title: plane.title!,
