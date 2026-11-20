@@ -140,15 +140,24 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | 腾讯财经 | [dsh-invest-provider-tencent-finance](./integrations/dsh-invest-provider-tencent-finance) |||
 | 东方财富 | [dsh-invest-provider-eastmoney](./integrations/dsh-invest-provider-eastmoney) |||
 | [理杏仁](https://open.lixinger.com) | [dsh-invest-provider-lixinger](./integrations/dsh-invest-provider-lixinger) | 指数相关 ETF(需 Token) |
-<!-- | AkShare | ◻ | ◻ | ◻ |
-| Tushare | ◻ | ◻ | ◻ | -->
+| [TuShare](https://tushare.pro) | [dsh-invest-provider-tushare](./integrations/dsh-invest-provider-tushare) | 沪/深/北三份 venue:目录 + 日/周/月 K 线(前/后复权) + 估值/财务/资金面 dataset(需 Token,2000 积分) |
+| 同花顺 | [dsh-invest-provider-ths](./integrations/dsh-invest-provider-ths) | 人气热榜 / 北向分钟 / 涨停揭秘(dataset) |
+<!-- | AkShare | ◻ | ◻ | ◻ | -->
+
+### 📈 场内 ETF 与指数
+
+| 名称  | 供应商插件包 | 功能支持 |
+| ---- | ------------ | --- |
+| 上交所 | [dsh-invest-provider-sse](./integrations/dsh-invest-provider-sse) | 沪市 ETF 目录 + 日线(周/月由日线聚合) |
+| 深交所 | [dsh-invest-provider-szse](./integrations/dsh-invest-provider-szse) | 深市 ETF 目录 + 日线(周/月由日线聚合) |
+| [中证 / 国证](https://www.csindex.com.cn) | [dsh-invest-provider-cnindex](./integrations/dsh-invest-provider-cnindex) | 官方指数成分、权重与估值(dataset) |
 
 ### 🇭🇰 港股
 
 | 名称  | 供应商插件包 | 功能支持 |
 | ---- | ------------ | --- |
-| [长桥](longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | - |
-| 东方财富 | [dsh-invest-provider-eastmoney](./integrations/dsh-invest-provider-eastmoney) |||
+| [长桥](https://longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | 行情 + 账户 + 交易(需凭据) |
+| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | 目录 + 多周期 K 线 + 盘口(需 API Key) |
 <!-- | Futu | ◻ | ◻ | ◻ |
 | Tiger Brokers | ◻ | ◻ | ◻ |
 | AkShare | ◻ | ◻ | ◻ | -->
@@ -157,7 +166,9 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 
 | 名称  | 供应商插件包 | 功能支持 |
 | ---- | ------------ | --- |
-| [FMP]() | [dsh-invest-provider-fmp](./integrations/dsh-invest-provider-fmp) | - |
+| [FMP](https://site.financialmodelingprep.com) | [dsh-invest-provider-fmp](./integrations/dsh-invest-provider-fmp) | EOD 日线 + 目录 + 简况/资讯(需 API Key) |
+| [长桥](https://longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | 行情 + 账户 + 交易(需凭据) |
+| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | 目录 + 多周期 K 线 + 盘口(需 API Key) |
 <!-- | Polygon | ◻ | — | — |
 | Yahoo Finance | ◻ | — | — |
 | Finnhub | ◻ | — | — |
@@ -169,7 +180,8 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 
 | 名称  | 供应商插件包 | 功能支持 |
 | ---- | ------------ | --- |
-| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | 美股 / 港股 / A 股 / 日股 / 印股 / 韩股 / 台股 / 加密 / 外汇 / 贵金属:目录 + 多周期 K 线 + 盘口(需 API Key) |
+| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | 美股 / 港股 / A 股 / 日股 / 印股 / 韩股 / 台股 / 加密 / 外汇:目录 + 多周期 K 线 + 盘口(需 API Key) |
+| [新浪财经](https://finance.sina.com.cn) | [dsh-invest-provider-sina](./integrations/dsh-invest-provider-sina) | 全球指数 / 期货 / 贵金属 / 可转债快照(dataset,免 Key) |
 
 Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp` / `.in` /
 `.kr` / `.tw` / `.crypto` / `.fx`),ticker 用上游原生写法(带交易所后缀,如 `AAPL.US`、
@@ -197,12 +209,22 @@ Polymarket 的**永续**站是另一个产品:它由 ccxt provider 以 venue `cc
 > §5「非目标」),所以表里的 `id` 不是可用的图表 venue;当前可用的预测市场只有上面
 > 那个独立 provider 的 Polymarket。
 
+### 📰 资讯 · 公告 · 社区
+
+| 名称  | 供应商插件包 | 功能支持 |
+| ---- | ------------ | --- |
+| 巨潮资讯 | [dsh-invest-provider-cninfo](./integrations/dsh-invest-provider-cninfo) | 沪深京上市公司公告(详情面板 `公告` tab,按标的检索) |
+| [CoinDesk](https://www.coindesk.com) | [dsh-invest-provider-coindesk](./integrations/dsh-invest-provider-coindesk) | 加密资讯 RSS(详情面板 `资讯` tab,免 Key) |
+| [The Block](https://www.theblock.co) | [dsh-invest-provider-theblock](./integrations/dsh-invest-provider-theblock) | 加密资讯 RSS(详情面板 `资讯` tab,免 Key) |
+| [CoinGecko](https://www.coingecko.com) | [dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko) | 币种资料/市场数据/相关链接(详情面板 `简况` tab) |
+| [Viben](https://viben.com) | [dsh-invest-provider-viben](./integrations/dsh-invest-provider-viben) | 社区账号登录(GitHub / Google / 邮箱)+ 首页关注 / 推荐 / 热榜三个 tab;匿名可读(数据走本包自己的路由,不注册 invest 数据面) |
+
 ### 🪙 加密货币
 <!--- init list -->
 
 `dsh-invest-workbench` 目前支持以下 104 个加密货币市场和交易所。ccxt provider 注册的
 图表 venue 一律是 `ccxt.<上游 id>`(如 `CCXT.BINANCE`、`CCXT.POLYMARKET`);下表 `id` 列
-写的是上游 ccxt id。A 股个股的详情面板另有**公告** tab（[dsh-invest-provider-cninfo](./integrations/dsh-invest-provider-cninfo)，巨潮资讯）。标的详情另有通用资讯/资料源：[CoinDesk](https://www.coindesk.com)（[dsh-invest-provider-coindesk](./integrations/dsh-invest-provider-coindesk)）、[The Block](https://www.theblock.co)（[dsh-invest-provider-theblock](./integrations/dsh-invest-provider-theblock)）、[CoinGecko](https://www.coingecko.com)（[dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko)）——它们不改变交易所列表，只补 `资讯/简况` tab。
+写的是上游 ccxt id。交易所之外还有两个加密数据源:行情与交易由 [Binance](https://www.binance.com)（[dsh-invest-provider-binance](./integrations/dsh-invest-provider-binance)，现货 / 永续 / 执行器）提供，币种资料由 [CoinGecko](https://www.coingecko.com)（[dsh-invest-provider-coingecko](./integrations/dsh-invest-provider-coingecko)）提供。资讯、公告与社区源见下面的「资讯 · 公告 · 社区」一节。
 
 | 名称                                                                                        | logo                                                                                                                                                                                                | id                    | 供应商插件包                                                          | API 版本                                                                                |
 | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | --------------------------------------------------------------------- | :-------------------------------------------------------------------------------------- |
@@ -340,7 +362,9 @@ CCXT 声明支持的 9 家预测市场(尚未接入本仓库,仅作参考):
 | 名称 | 供应商插件包 | API 版本 |
 | ---- | ---- | --- |
 | [长桥](longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | - |
-| [FMP]() | [dsh-invest-provider-fmp](./integrations/dsh-invest-provider-fmp) | - |
+| [FMP](https://site.financialmodelingprep.com) | [dsh-invest-provider-fmp](./integrations/dsh-invest-provider-fmp) | EOD 日线 + 目录 + 简况/资讯(需 API Key) |
+| [长桥](https://longbridge.com) | [dsh-invest-provider-longbridge](./integrations/dsh-invest-provider-longbridge) | 行情 + 账户 + 交易(需凭据) |
+| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | 目录 + 多周期 K 线 + 盘口(需 API Key) |
 
 ## 🏗️ 架构：核心很小，能力都是注册进来的
 

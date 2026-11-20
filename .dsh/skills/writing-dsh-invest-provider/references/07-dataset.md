@@ -28,6 +28,12 @@ export const hotList: DatasetProvider = {
 
 核心在返回后盖 `asOf`，**你不用自己塞**（`packages/dsh-invest/src/shared/invest/dataset.ts:89`）。
 
+**参数名用用户/agent 会写的词，不要用上游字段名**：标的叫 `ticker`（先例
+`integrations/dsh-invest-provider-lixinger/src/host/company-dividend.ts:38`、
+`dsh-invest-provider-fmp/src/host/datasets.ts:130`、`dsh-invest-provider-eastmoney/src/host/datasets.ts:1956`），
+日期叫 `date` / `startDate`，行数叫 `limit`。上游的 `ts_code` 这类可以当**别名**收，
+但主名必须是前者 —— 参数名是调用方（agent、CLI、卡片）唯一看得见的接口。
+
 ## 2 · 注册与身份
 
 ```ts
@@ -47,11 +53,11 @@ ctx.effect(() => ctx.invest.provideDatasets([hotList]), 'acme:datasets');
 
 | 规则 | 数值 / 行为 | 出处 |
 |---|---|---|
-| 轮询地板 | `max(5000, minIntervalMs ?? 5000)` ms | `dataset.ts:17,101-103` |
-| 控制数据 | `control: true` → 地板 0、不读缓存（布局这类） | `dataset.ts:99` |
-| 参数上限 | 规范化后 2 KB；**超限是拒绝，不是截断** | `dataset.ts:20` |
-| 载荷上限 | 512 KB（可用 `maxBytes` 调）；超限失败，不静默丢字段 | `dataset.ts:23` |
-| 读缓存 | `max(5000, cacheTtlMs ?? 5000)` | `dataset.ts:102-103` |
+| 轮询地板 | `max(5000, minIntervalMs ?? 5000)` ms | `packages/dsh-invest/src/shared/invest/dataset.ts:17,101-103` |
+| 控制数据 | `control: true` → 地板 0、不读缓存（布局这类） | `packages/dsh-invest/src/shared/invest/dataset.ts:99` |
+| 参数上限 | 规范化后 2 KB；**超限是拒绝，不是截断** | `packages/dsh-invest/src/shared/invest/dataset.ts:20` |
+| 载荷上限 | 512 KB（可用 `maxBytes` 调）；超限失败，不静默丢字段 | `packages/dsh-invest/src/shared/invest/dataset.ts:23` |
+| 读缓存 | `max(5000, cacheTtlMs ?? 5000)` | `packages/dsh-invest/src/shared/invest/dataset.ts:102-103` |
 
 另外两条来自真实实现：
 

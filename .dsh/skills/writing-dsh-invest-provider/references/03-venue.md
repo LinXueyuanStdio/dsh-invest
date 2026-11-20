@@ -39,7 +39,7 @@ export const acme: VenueManifest = {
 | `description` | | 双语 | `shared/invest/manifest.ts:351` |
 | `icon` / `links` | | **source 级**（不是 venue 级）；icon 会 sanitize（8 KB、允许的 SVG 标签），失败开放 | `shared/sources.ts:99,164-179` |
 | `assetClass` | | `crypto\|equity\|etf\|fund\|index\|bond\|convertible\|future\|option\|fx\|macro\|prediction`；**缺省会被客户端当 crypto**，于是不进图表选择器 | `shared/invest/manifest.ts:357-358`；`client/components/chart-page.tsx:309-315` |
-| `marketType` | | `spot\|perp\|future\|option\|stock\|fx`；Hub 选市场族用 | `shared/invest/manifest.ts:359` |
+| `marketType` | | `spot\|perp\|future\|option\|stock\|fx`；Hub 选市场族用 | `shared/invest/manifest.ts:386-391` |
 | `order` | | 选择器排序 | `shared/invest/manifest.ts:360` |
 | `dynamicScreen` | | 允许「动态选股」入口 | `shared/invest/manifest.ts:361` |
 | `defaultInstrument` | | 打开图表时的默认标的（`VENUE:TICKER`） | `shared/invest/manifest.ts:362` |
@@ -47,7 +47,7 @@ export const acme: VenueManifest = {
 | `defaultMarket` | | 多市场时 `VENUE:TICKER` 落到哪个市场；缺省 = 「唯一匹配，多个则报错」 | `shared/invest/manifest.ts:364-365`；`host/invest/project.ts:244-253` |
 | `markets` | ✅ | 允许为空（**仅** detail-only 源） | `shared/invest/manifest.ts:367-374` |
 | `facets` | ✅ | 至少一个 | `validation.ts:167-169` |
-| `requiresApiKey` | | 宿主才会按工作区把凭据放进 `history.fetch` 的 `q.credentials` | `shared/invest/manifest.ts:354-355`；`host/feed/index.ts:1418-1427` |
+| `requiresApiKey` | | 宿主才会按工作区把凭据放进 `history.fetch` 的 `q.credentials` | `shared/invest/manifest.ts:354-355`；`host/feed/index.ts:1446-1456` |
 | `plugin` | | 提供它的 npm 包名（`dsh-invest-provider-acme`）。插件页的行页与 `/provider-status` 按它把 venue 归到包；**不带就没有归属**（不报错，但状态表与「被几张图使用」看不到这个源） | `shared/invest/manifest.ts:349-357`；`host/invest/provider-status.ts` |
 
 ## 3 · markets[]
@@ -145,7 +145,19 @@ export const coindesk: VenueManifest = {
   - 不同市场模式不同时，用 `execution.modesFor(market)` 而不是拆包。
 - 今天的 binance 是**两个** manifest（`binance` + `binance-testnet`），
   三个市场在**一个** manifest 里（`integrations/dsh-invest-provider-binance/src/shared/descriptor.ts:31-34`）。
-  拆分的判据是**数据来源是否同一个 origin**，不是「市场数」。
+- **拆分有两条理由，不是一条**（2026-11-21 更正）：
+  1. **不同的上游 origin**（binance / binance-testnet 就是这条）；
+  2. **交易所/交易场所本身是身份的一轴**，而且拆开能让上游代码变成**确定值** ——
+     东财 5 个 venue 全打同一个 origin
+     （`integrations/dsh-invest-provider-eastmoney/src/shared/descriptor.ts:38-77`：
+     `eastmoney.sh.etf` / `eastmoney.sh.stock` / `eastmoney.sz.etf` /
+     `eastmoney.sz.stock` / `eastmoney.bj.stock`），TuShare 3 个 venue 也是
+     （`tushare.sh.stock` / `tushare.sz.stock` / `tushare.bj.stock`，全打
+     `api.tushare.pro`）。判据不是「origin 不同才拆」，而是
+     **拆开之后有没有买到确定的东西**：东财按 `fs` 板块参数分家，TuShare 靠 venue
+     直接拼出 `600519.SH` —— 不拆就得靠号段猜，猜错不报错。
+- 反向的判据同样成立：**同一个上游、同一个交易所、只是周期/资产类别不同的派生身份**
+  不要再拆（`fmp` 与 `fmp-1d` 是执行器的需要，不是数据的需要）。
 
 ## 8 · 预测市场
 
@@ -173,7 +185,43 @@ export function apply(ctx: InvestHostCtx): void {
 - **批量注册是事务**：整批校验 → 投影 → 提交，坏一个不留半批；返回的 disposer 撤整批。
 - **单条注册**返回 `VenueHandle`：它**可调用**（撤销），也可 `.replace(m)`。
   `replace` 拒绝改 id；重新挂 sink 失败时会回滚并可能摘掉该 venue
-  （`host/invest/runtime.ts:588-641`）—— 只在 caps 真变了时用。
+  （`host/invest/runtime.ts:612-655`）—— 只在 caps 真变了时用。
 - **manifest 会被快照**（display/markets/caps 数组），facet 函数按引用保留。
   注册后再改自己的数组不会生效；运行时可变的 base URL / token / 开关**在 facet 内部读**。
 - 注册失败只该让这个源缺席，不该炸宿主启动链；但**形状错误**应该响亮地失败在加载期。
+
+## 10 · ticker 约定（跨 provider 同码怎么办）
+
+**ticker 是"用户会敲的那个字符串"，不是上游的身份。** 现有 A 股源全都用裸 6 位代码：
+
+| 源 | ticker | 出处 |
+|---|---|---|
+| 腾讯 | 股票去前缀（`600519`），**指数**保留前缀（`sh000001`） | `integrations/dsh-invest-provider-tencent-finance/src/host/catalog.ts:108` |
+| 东财 / 上交所 / 深交所 | `instrument.code`（裸 6 位） | `integrations/dsh-invest-provider-eastmoney/src/host/catalog.ts:215`、`dsh-invest-provider-sse/src/host/catalog.ts:208`、`dsh-invest-provider-szse/src/host/catalog.ts:394` |
+| FMP | 美股裸代码（`AAPL`） | `integrations/dsh-invest-provider-fmp/src/host/catalog.ts:81` |
+
+四条规则：
+
+1. **股票用裸代码；只有在本 venue 内裸码真的歧义时才加前缀**（腾讯的股票与指数共用
+   `000001`，所以指数必须写 `sh000001`）。只提供股票的市场没有这个歧义 —— 不要为了
+   "看起来严谨"把上游的 `ts_code` / `sh600519` 塞进 ticker。
+2. **上游身份与 ticker 分开**：`600519.SH` / `sh600519` 这类只出现在**发请求**的那一层，
+   由 ticker 折出来；`accepts` 可以宽容地认这些写法，但**目录只产出裸码**。
+   把上游身份当 ticker 的代价是双向的：同一只票在两家出现两个 ticker，跨 provider 的功能
+   （相关 ETF、成分、按代码匹配的详情）全都对不上。
+3. **交易所（或其它"票属于哪个场所"的轴）进 venue id，不进 ticker**。上游代码带
+   交易所后缀时（`600519.SH`、`sh600519`），拆成 `<provider>.<exchange>.<kind>` 的
+   venue 能让后缀变成**确定值**：号段规则只剩「拒绝不属于这个 venue 的票」一个用途
+   （`tushare.sz.stock:600519` → `not-covered`），而不是靠猜。规范写法因此是
+   `tushare.sh.stock:600519` —— venue 段用**点**、venue 与 ticker 之间用**冒号**
+   （`venueId` 的字符集不含冒号；`parseInstrument` 按**第一个**冒号切分，
+   `shared/invest/identity.ts:175-186`）。
+4. **同一只票在多家各有一行，是设计而不是冲突** —— 选择器里看不到它属于哪一家
+   （`e2e/providers/helpers.ts:39-47` 逐字写了这条），点哪一行由登记顺序决定。
+   要消歧只能靠 e2e 的 `acceptBarsFrom`，**不要**给 ticker 造一套自己的写法，
+   也不要把搜索框的 `VENUE:TICKER` 作用域当成使用路径：那是进阶语法
+   （`packages/dsh-invest/src/client/chart/symbol-search/model.ts:111`），
+   写进 README 会让用户以为必须先学会它才能用你的源。
+
+顺带一条：核心的搜索排序是「ticker 前缀 > ticker 子串 > 描述子串 > 场馆名」
+（`chart/symbol-search/model.ts:171-179`），所以裸码不只"更好看"，它落在**最高档**命中。

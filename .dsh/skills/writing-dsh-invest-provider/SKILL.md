@@ -37,6 +37,8 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin in thi
 | 让用户填 API Key 或配置；自己读写凭据 | [`08-config-credentials.md`](./references/08-config-credentials.md) |
 | 给 agent / CLI 一个动作 | [`09-actions.md`](./references/09-actions.md) |
 | 在界面里加东西：窗口/面板/图表接缝/自选列/一级页面/详情页插槽 | [`10-client.md`](./references/10-client.md) |
+| 在投资面板里打开一整页（带返回键、Esc 可退） | [`10-client.md`](./references/10-client.md) §10 页面栈 |
+| 在宿主插件页里出一行 / 一段（provider 详情页、bundle 配置区） | [`10-client.md`](./references/10-client.md) §11 + `client/provider-catalog.ts` |
 | 指标引擎、回测引擎、风控规则 | [`11-engines.md`](./references/11-engines.md) |
 | 测试、一致性套件、e2e、发布顺序 | [`12-testing.md`](./references/12-testing.md) |
 | 「装了没反应 / 只有一根 K 线 / 搜不到」 | [`13-triage.md`](./references/13-triage.md) |

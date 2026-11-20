@@ -282,7 +282,7 @@ readonly credentials: 'none' | 'user-provided';
 | 形态 | 例子 | 核心能统一注入吗 |
 |---|---|---|
 | 静态 header / query | finnhub、polygon、stock-sdk 类 | 能 |
-| **POST body 带 token** | Tushare Pro（HTTP + token） | 不能（`getJson(url)` 连 POST 都没有，[`types.ts:42`](../../packages/dsh-invest/src/host/providers/types.ts)） |
+| **POST body 带 token** | Tushare Pro（HTTP + token） | 旧端口不能（`getJson(url)` 连 POST 都没有，[`types.ts:42`](../../packages/dsh-invest/src/host/providers/types.ts)）；**manifest 的 `EgressPort.fetchJson` 可以**（`method` / `headers` / `body` / `binary`），`dsh-invest-provider-tushare` 就是这么接的 |
 | **HMAC 签名**（时间戳 + nonce + secret） | ccxt 的私有接口 | 不能 |
 | **socket / protobuf** | @stoqey/ib（TWS）、老虎（protobuf）、长桥 | 不能 |
 
@@ -333,7 +333,7 @@ readonly credentials: 'none' | 'user-provided';
 |---|---|---|---|
 | 1 | `apply` 不 import `host/providers/**` / `host/service/**` | 库已写好、无接线 | 无待裁 |
 | 2 | **出站端口的实现**（超时 / 并发 / 响应体上限 / 重定向 / 仅 http(s) / UA） | **空** | 无待裁（**不是** [U-07](./08-engineering.md#u-07)） |
-| 3 | **出站端口的能力面**：`getJson(url)` **只有 GET**，没有 POST / header 注入 / 流 / WS | 未做 | ★ **[U-37](#u-37)**（挡着 Tushare 类与全部签名/推送类源） |
+| 3 | **出站端口的能力面**：旧 `getJson(url)` **只有 GET**，没有 POST / header 注入 / 流 / WS | **manifest 的 `EgressPort` 已解决那一半**：`fetchJson(url, { method, headers, body, binary })` 支持 POST（TuShare 走这条）。流 / WS 仍走 `stream` 切面的 `ConnectionDriver`，不经过出站端口 | 签名类仍待裁（[U-37](#u-37)） |
 | 4 | 端口是否按用途分裂（provider 只读 / 文件存储读写） | 待裁 | [U-28](./15-cache-and-architecture.md#u-28) |
 | 5 | HTTP 面的承载（`connection.fetch` + 前缀变更） | 待裁 | [U-07](./08-engineering.md#u-07) |
 | 6 | 第一个真实源 | **已落地两个**：`dsh-invest-provider-tencent-finance`（A 股/指数公开 K 线，`credentials: none`）与 `dsh-invest-provider-fmp`（美股 EOD，**需 API Key** —— 值走 §5.3 的 `credential-ref` + 每次操作解析） | [U-02](./01-scope.md#u-02) / [U-34](#u-34) |

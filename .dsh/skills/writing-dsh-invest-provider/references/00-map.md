@@ -81,7 +81,7 @@ ctx.inject(['investActions'], (injected) => {
 
 | 成员 | 注册什么 | 契约 |
 |---|---|---|
-| `registerWindowType` / `registerWidget` / `registerDataView` | 工作台窗口 / 磁贴 / 数据视图 | `client/invest/types.ts:288-293`；描述符 `client/invest/types.ts:200-236` |
+| `registerWindowType` / `registerWidget` / `registerDataView` | 工作台窗口 / 磁贴 / 数据视图 | `client/invest/types.ts:288-293`；描述符 `client/invest/types.ts:202-236` |
 | `openWindow` / `closeWindow` / `focusWindow` / `updateWindow` | 窗口几何与显隐 | `client/invest/service.ts:331-406` |
 | `setActiveInstrument` / `getSnapshot` / `subscribe` | 联动标的面 | `client/invest/service.ts:407-420` |
 | `watchlist` | 列 / 行动作 / 详情页 / 面板视图 / 事件 | `client/invest/watchlist.ts:141-167` |
@@ -90,6 +90,7 @@ ctx.inject(['investActions'], (injected) => {
 | `providerConfigPanels` | 自定义配置面板（优先于通用表单） | `shared/provider-config.ts:96-108` |
 | `data` | dataset 的**推送**订阅面（没有 `read`） | `client/data-api.ts:41-54` |
 | `onboarding` | 请求重开首次引导 | `client/onboarding-request.ts:14-22` |
+| `pages` | **页面栈**：注册整页 + 按 kind 压栈 / 退栈（见 [`10-client.md`](./10-client.md) §10） | `client/invest/types.ts:272-276`；实现 `client/invest/pages.ts:57-73` |
 | `charts` | 浏览器直连图表 provider + 周期表 | `client/chart/provider-registry.ts:31-42` |
 | `chart` | 14 个图表接缝（见 [`10-client.md`](./10-client.md)） | `shared/chart-contributions/types.ts:313-328` |
 | `registrations()` | 诊断快照（窗口/磁贴/数据视图三类注册表） | `client/invest/service.ts:383-387` |
@@ -99,13 +100,13 @@ ctx.inject(['investActions'], (injected) => {
 - **host**（`host/invest/runtime.ts:369-381`，11 个）：
   `manifest` `provideVenue` `provideVenues` `catalog` `history` `snapshot` `stream` `detail`
   `lake` `execution` `datasets`
-- **client**（`client/invest/service.ts:58-121`，32 个）：
+- **client**（`client/invest/service.ts:58-121`，33 个）：
   `windowType` `widget` `dataView` `windowGeometry` `linkInstrument` `global` `scopeGlobal`
   `watchlist` `nav` `instrumentDetail` `instrumentDetailFactory` `instrumentDetailTemplate`
   `instrumentDetailSlots` `instrumentDetailGlobal` `chartProvider` `chartPanel` `chartAction`
   `chartIcon` `symbolRanking` `chartState` `chartType` `nativeIndicator` `rendererLayer`
   `layout` `legendAction` `legendCallout` `defaultEngine` `attachment` `keybinding` `marks`
-  `onboarding` `datasets`
+  `onboarding` `datasets` `pages`
 
 两条必读：
 
@@ -128,7 +129,7 @@ venue 级的是 `symbolIcon`（图标 URL 模板 `{ticker}` / `{base}`）。
 `maxLimit = pageSize ?? 5000`；`timeframes` 是 Vela 拼法（`1/5/…/D/W/M`）；
 `clock` 只在**所有**声明市场时钟逐字一致时才投影到 venue 行（`host/invest/project.ts:121-126`）。
 
-## 7 · 六处非对称（代码就是这样，没人写下来）
+## 7 · 八处非对称（代码就是这样，没人写下来）
 
 1. **`provideProviderConfig` 会抛**：没装配注册表时抛错，其余 seam 成员是降级告警
    （`host/invest/runtime.ts:733-739` 对比 `host/invest/index.ts:73-75`）。注册它要 try/catch。
@@ -142,6 +143,13 @@ venue 级的是 `symbolIcon`（图标 URL 模板 `{ticker}` / `{base}`）。
    （`shared/chart-contributions/types.ts:210-213`）。要按钮请用 `action`。
 6. **`watchlist.registerDetailTab` 会桥接进详情页**，且桥接对象是合成数据
    （`client/invest/watchlist.ts:313-327`）。它不是「只加一个自选页 tab」。
+7. **页面栈只画在右栏 tab 席位**：`PageSeat` 有 `'tab' | 'main'`，但核心只在 tab 挂
+   `PageStackView`。从左栏全局面板压栈 = 压进一个没在渲染的栈，症状是「点了没反应」
+   （`packages/dsh-invest-market/src/client/index.tsx:152-154`）。
+8. **插件详情页靠 `PROVIDER_CATALOG` 接线，不是靠 provider 自己注册**：漏登记的包不报错，
+   只是没有分组行 / coverage / 文档链接（行页由核心按那张表自动注册，
+   `client/plugin-page.tsx:810-821`）。有配置后端的包还要置 `configurable: true`，
+   否则插件页里永远没有字段区（`client/plugin-page.tsx:670-673,684`）。
 
 ## 8 · 不要照着这几处文档写（已与代码相反）
 

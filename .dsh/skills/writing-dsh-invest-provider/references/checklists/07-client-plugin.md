@@ -26,6 +26,21 @@
 - [ ] **P1** `requires: [...]` 是 `features` 之外的第二道闸，但别拿它代替 `features`。
 - [ ] **P1** 同类窗口只该有一个时用 `singleton`。
 - [ ] **P1** `instrumentAware: false` 给日历/任务栏这类不跟标的的窗口。
+- [ ] **P0** 要「在投资面板里打开一整页」就用 `ctx.invest.pages`（[`../10-client.md`](../10-client.md) §10）：
+  `register` 在 `ctx.effect` 里，`open` 的 kind 必须先注册；页面自己画 `PageHeader`，
+  Esc / 焦点 / 滚动交给栈。**不要**自己造全屏覆盖层。
+- [ ] **P0** 不要从左栏全局面板压栈：栈只画在右栏 tab 席位，压进去就是「点了没反应」。
+- [ ] **P1** 要往宿主插件页加「标签 / 分区」用 `plugins.detail.badge` / `plugins.detail.section`
+  （**list** 席位）：按 `subject.kind` 自己认领（bundle / row / item），不认领就返回 `null`；
+  去重用 `entrySeated(ctx, name, id)`。先例：`client/plugin-detail.tsx`。
+- [ ] **P0** 老宿主没有 `pages`（或 `register` 不是函数）时**降级**到窗口/浮层，不抛。
+- [ ] **P0** 注册 dataset 时带 `plugin: <包名>`（venue 的 manifest 同理）：`/provider-status`
+  按它归属，插件页那一行才数得出「N 个数据面」。不带不是报错，是那一行说「未注册」。
+- [ ] **P0** provider 包必须在 `packages/dsh-invest/src/client/provider-catalog.ts` 登记
+  （[`../10-client.md`](../10-client.md) §11）：没登记就没有分组行 / coverage / 文档链接；
+  有 `provideProviderConfig` 的包还要 `configurable: true`，否则插件页里没有字段区。
+- [ ] **P1** 新增 provider 会撞那张表的计数断言（总数 / `CONFIGURABLE_PROVIDERS` / 组内数 /
+  总览 `Sources: N`），一起改，并且只跑 `tests/client/plugin-page.spec.tsx`。
 
 ## 3 · 运行时行为
 
@@ -71,3 +86,6 @@
 | 窗口最小化还在打请求 | `visible === false` 没停轮询 |
 | 图表图标点了没反应 | `icon` 不可点击 |
 | 换语言标题不跟着变 | `title` 写成了字符串而不是 thunk |
+| 插件页里没有这一行 / 没有字段 | 没登记 `provider-catalog.ts`，或有配置后端但没置 `configurable: true` |
+| 点「详情」没反应 | 从左栏全局面板压栈（栈只画在右栏 tab），或 `open` 的 kind 没注册 |
+| 整页没有返回键 / Esc 不退出 | 页面没画 `PageHeader`，或自己截了 Esc |

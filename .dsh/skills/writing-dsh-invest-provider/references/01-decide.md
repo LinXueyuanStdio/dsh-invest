@@ -66,6 +66,7 @@ providerConfig + credentialStore；eastmoney = venue + dataset + 首页卡片；
 | 聚合器 | 用**点**命名空间，不要冒号（`ccxt.coinbase`）—— 冒号已被 `VENUE:TICKER` 用掉 | `shared/invest/identity.ts:24-30` |
 | dataset id | `<plugin>:<local>`，两段都小写 | `packages/dsh-invest/src/shared/invest/dataset.ts:34` |
 | 贡献 id（图表/列/页面/动作） | `<plugin>:<local>` | 各注册表校验 |
+| catalog `ticker` | **用户会敲的那个字符串**：股票裸 6 位（`600519`），美股裸代码（`AAPL`）；上游身份（`600519.SH`）只在发请求时用 | [`03`](./03-venue.md) §10 |
 | patch 行 | `id` === `name` === 包名（两者不同会让「同 id 后写赢」的去重失效） | `apps/dsh-invest-workbench/scripts/verify.mjs:139` |
 
 manifest 的完整字段与校验在 [`03-venue.md`](./03-venue.md)。

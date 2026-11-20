@@ -54,7 +54,7 @@ Vela
 - 分不清时，空图好过一个 502 —— 502 会杀掉回填。
 
 ⚠️ `/router/query` 是另一个面：它把空页折成 `not-covered`（404）。
-`/router/history` 才是 200（`host/invest/router.ts:608-634` 对比 `:531-545`）。
+`/router/history` 才是 200（`host/invest/router.ts:748-771` 对比 `:674-686`）。
 
 ## 5 · 时间戳（P0）
 

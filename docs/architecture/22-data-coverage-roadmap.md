@@ -180,6 +180,7 @@ Viben 1 张（`viben:today`，社区动态流，卡片与详情都在 Viben 包�
 | **P2** | `provider-chinabond` / `stats` | `dataset`(曲线/PMI) | 社融 xls 卡在 C 档 1；PMI 是 HTML 文本可做 |
 | **P2** | `provider-yahoo` | catalog + history（全球股票/指数/汇率） | 零 key、零依赖，直接打 `v8/finance/chart` |
 | **P2** | `provider-kalshi` | 照抄 polymarket 六个面 | 预测市场第二家 |
+| **已落** | `provider-tushare`（✅ 目录 / 日周月 K 线 / 七个 dataset） | catalog + history(`1d`/`1w`/`1M`，`qfq`/`hfq`) + dataset（估值/三表/财务指标/资金流/龙虎榜/股东户数/分红） | POST + token 走 manifest 的 `EgressPort`；**门槛是积分**：目录/复权/周月线/基本面 2000 积分（日线 120 起）。实测没有权限时上游回 `code 40203` + 「没有接口访问权限」 |
 | — | 北交所 | **不用加包** | 先修 §7.1 |
 
 ## 6 · 负清单（先别加，附理由）

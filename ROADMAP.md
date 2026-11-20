@@ -26,15 +26,21 @@
 | 场所 | 行情 | 账户 | 交易 |
 | :--- | :-: | :-: | :-: |
 | 腾讯自选股 | ✅ | ◻ | ◻ |
-| 东方财富 | ◻ | ◻ | ◻ |
-| 同花顺 | ◻ | ◻ | ◻ |
+| 东方财富（沪深 ETF / 股票） | ✅ | ◻ | ◻ |
+| 同花顺（热榜 / 北向 / 涨停） | ✅ | ◻ | ◻ |
+| TuShare（沪 / 深 / 北三份 venue） | ✅ | ◻ | ◻ |
 | AkShare | ◻ | ◻ | ◻ |
-| Tushare | ◻ | ◻ | ◻ |
+| 上交所（ETF 官方目录与日线） | ✅ | ◻ | ◻ |
+| 深交所（ETF 官方目录与日线） | ✅ | ◻ | ◻ |
+| 中证 / 国证（指数成分与估值） | ✅ | — | — |
+| 新浪财经（A 股 / 全球指数快照） | ✅ | — | — |
 
 ### 港股
 
 | 场所 | 行情 | 账户 | 交易 |
 | :--- | :-: | :-: | :-: |
+| 长桥 | ✅ | ✅ | ✅ |
+| Infoway | ✅ | ◻ | ◻ |
 | 东方财富 | ◻ | ◻ | ◻ |
 | 富途 | ◻ | ◻ | ◻ |
 | 老虎证券 | ◻ | ◻ | ◻ |
@@ -44,6 +50,9 @@
 
 | 场所 | 行情 | 账户 | 交易 |
 | :--- | :-: | :-: | :-: |
+| FMP（EOD） | ✅ | — | — |
+| 长桥 | ✅ | ✅ | ✅ |
+| Infoway | ✅ | ◻ | ◻ |
 | Polygon | ◻ | — | — |
 | Yahoo Finance | ◻ | — | — |
 | Finnhub | ◻ | — | — |
@@ -54,6 +63,8 @@
 
 | 场所 | 覆盖 | 行情 | 账户 | 交易 |
 | :--- | :--- | :-: | :-: | :-: |
+| 长桥 | 港股 / 美股 | ✅ | ✅ | ✅ |
+| Infoway | 美 / 港 / A / 日 / 印 / 韩 / 台 / 加密 / 外汇 | ✅ | ◻ | ◻ |
 | Interactive Brokers | A 股 / 港股 / 美股 / 期货 | ◻ | ◻ | ◻ |
 
 ### 期货 · 期权 · 外汇 · 债券 · 指数
@@ -72,7 +83,7 @@
 
 | 场所 | 品种 | 行情 | 账户 | 交易 |
 | :--- | :--- | :-: | :-: | :-: |
-| Polymarket | 预测市场 | ◻ | ◻ | ◻ |
+| Polymarket | 预测市场 | ✅ | ◻ | ◻ |
 | Kalshi | 预测市场 | ◻ | ◻ | ◻ |
 | Betfair | 体育博彩 | ◻ | ◻ | ◻ |
 
@@ -80,6 +91,12 @@
 
 | 场所 | 覆盖 | 行情 | 账户 | 交易 |
 | :--- | :--- | :-: | :-: | :-: |
+| 理杏仁（Lixinger） | 指数 / 个股 / 基金的估值、成分、财务、公告 | ✅ | — | — |
+| 巨潮资讯（CNINFO） | A 股公告 | ✅ | — | — |
+| CoinDesk | 加密资讯 | ✅ | — | — |
+| The Block | 加密资讯 | ✅ | — | — |
+| CoinGecko | 币种资料 | ✅ | — | — |
+| Viben | 社区账号登录（OAuth / 邮箱）+ 关注 / 推荐 / 热榜（首页应用；invest 数据面未注册） | ◻ | — | — |
 | Databento | 美股 / 期货 | ◻ | — | — |
 | Tardis | 加密 | ◻ | — | — |
 | CoinAPI | 加密 | ◻ | — | — |
@@ -101,5 +118,8 @@
 [`dsh-invest-provider-binance`](./integrations/dsh-invest-provider-binance) 提供，腾讯 A 股由
 [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance) 提供，
 CCXT 多交易所由 [`dsh-invest-provider-ccxt`](./integrations/dsh-invest-provider-ccxt) 提供。
+其余 17 个包的清单见 [README「整合包支持的数据源和交易所」](./README.md#整合包支持的数据源和交易所)：
+东财、上交所、深交所、TuShare、理杏仁、中证国证、巨潮、同花顺、新浪、CoinDesk、The Block、
+CoinGecko、Polymarket、FMP、长桥、Infoway、Viben。
 图表标的 `BINANCE:BTCUSDT` 的 provider 段来自 venue id（`binance` / `binancefutures` /
 `binance-testnet` 来自 Binance 插件；`coinbase` / `hyperliquid` / `okx` / `bybit` / `kraken` 来自 CCXT 插件。核心自带的公开源为空）。

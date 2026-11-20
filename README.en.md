@@ -110,16 +110,22 @@ The goal is **every market**. Split by asset class below; for each venue we answ
 
 | Venue | Data | Account | Trading |
 | :--- | :-: | :-: | :-: |
-| Tencent | ✅ | ◻ | ◻ |
-| Eastmoney | ◻ | ◻ | ◻ |
-| THS (10jqka) | ◻ | ◻ | ◻ |
+| Tencent (A-shares / indices) | ✅ | ◻ | ◻ |
+| Eastmoney (SH/SZ ETFs and stocks) | ✅ | ◻ | ◻ |
+| THS (rankings / northbound / limit-up) | ✅ | ◻ | ◻ |
+| [TuShare](https://tushare.pro) (SH / SZ / BJ) | ✅ | ◻ | ◻ |
+| SSE (official ETF directory) | ✅ | ◻ | ◻ |
+| SZSE (official ETF directory) | ✅ | ◻ | ◻ |
+| CSI / CNI (index constituents and valuation) | ✅ | — | — |
+| Sina (A-share / global index snapshots) | ✅ | — | — |
 | AkShare | ◻ | ◻ | ◻ |
-| Tushare | ◻ | ◻ | ◻ |
 
 ### 🇭🇰 Hong Kong
 
 | Venue | Data | Account | Trading |
 | :--- | :-: | :-: | :-: |
+| Longbridge | ✅ | ✅ | ✅ |
+| Infoway | ✅ | ◻ | ◻ |
 | Eastmoney | ◻ | ◻ | ◻ |
 | Futu | ◻ | ◻ | ◻ |
 | Tiger Brokers | ◻ | ◻ | ◻ |
@@ -129,6 +135,9 @@ The goal is **every market**. Split by asset class below; for each venue we answ
 
 | Venue | Data | Account | Trading |
 | :--- | :-: | :-: | :-: |
+| FMP (EOD) | ✅ | — | — |
+| Longbridge | ✅ | ✅ | ✅ |
+| Infoway | ✅ | ◻ | ◻ |
 | Polygon | ◻ | — | — |
 | Yahoo Finance | ◻ | — | — |
 | Finnhub | ◻ | — | — |
@@ -139,6 +148,8 @@ The goal is **every market**. Split by asset class below; for each venue we answ
 
 | Venue | Coverage | Data | Account | Trading |
 | :--- | :--- | :-: | :-: | :-: |
+| Longbridge | HK / US | ✅ | ✅ | ✅ |
+| Infoway | US / HK / CN / JP / IN / KR / TW / crypto / FX | ✅ | ◻ | ◻ |
 | Interactive Brokers | A-shares / HK / US / futures | ◻ | ◻ | ◻ |
 
 ### 📊 Futures · options · FX · bonds · indices
@@ -157,7 +168,7 @@ The goal is **every market**. Split by asset class below; for each venue we answ
 
 | Venue | Instrument | Data | Account | Trading |
 | :--- | :--- | :-: | :-: | :-: |
-| Polymarket | Prediction market | ◻ | ◻ | ◻ |
+| Polymarket | Prediction market | ✅ | ◻ | ◻ |
 | Kalshi | Prediction market | ◻ | ◻ | ◻ |
 | Betfair | Sports betting | ◻ | ◻ | ◻ |
 
@@ -165,6 +176,12 @@ The goal is **every market**. Split by asset class below; for each venue we answ
 
 | Venue | Coverage | Data | Account | Trading |
 | :--- | :--- | :-: | :-: | :-: |
+| Lixinger | Index/company valuation, constituents, financials, filings, fund NAV | ✅ | — | — |
+| CNINFO | A-share filings | ✅ | — | — |
+| CoinDesk | Crypto news | ✅ | — | — |
+| The Block | Crypto news | ✅ | — | — |
+| CoinGecko | Coin profiles | ✅ | — | — |
+| Viben | Community sign-in (GitHub / Google / email) and following / recommendations / hot list home tabs (own routes; no invest data surface) | ◻ | — | — |
 | Databento | US equities / futures | ◻ | — | — |
 | Tardis | Crypto | ◻ | — | — |
 | CoinAPI | Crypto | ◻ | — | — |
@@ -185,7 +202,7 @@ Engines and rules that already work (they live on the same registries):
 **Venue** is the exchange, broker or data vendor; **instrument** is the `AssetClass`
 (`crypto` / `equity` / `future` / `option` / `fx` / `bond` / `index` / `etf` / `fund`), which decides the normalisation rules
 (adjustments, settlement, price limits, contract multipliers) — that is why it is a closed enum, not free text.
-Tencent A-shares comes from [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance); Longbridge HK/US quotes, account and trading from [`dsh-invest-provider-longbridge`](./integrations/dsh-invest-provider-longbridge); the provider segment of a chart symbol
+Tencent A-shares comes from [`dsh-invest-provider-tencent-finance`](./integrations/dsh-invest-provider-tencent-finance); Longbridge HK/US quotes, account and trading from [`dsh-invest-provider-longbridge`](./integrations/dsh-invest-provider-longbridge). Every provider is its own package under [`integrations/`](./integrations) — the full list (20 packages) is in the Chinese README's [「整合包支持的数据源和交易所」](./README.md#整合包支持的数据源和交易所); the provider segment of a chart symbol
 such as `BINANCE:BTCUSDT` comes from the venue id (from the Binance plugin: `binance` / `binancefutures` / `binance-testnet`; from the CCXT plugin: `coinbase` / `hyperliquid` / `okx` / `bybit` / `kraken`; `tencent` for A-shares). The core ships no exchange implementation of its own.
 
 ## 📦 Install

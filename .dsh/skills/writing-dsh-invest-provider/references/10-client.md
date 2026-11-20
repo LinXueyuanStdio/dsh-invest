@@ -31,7 +31,7 @@ export function apply(ctx: ClientCtx): void {
 
 ## 2 · 工作台三件套
 
-契约：`packages/dsh-invest/src/client/invest/types.ts:200-236`。
+契约：`packages/dsh-invest/src/client/invest/types.ts:202-236`。
 
 | 注册 | 何时用 | 你要给什么 |
 |---|---|---|
@@ -39,7 +39,7 @@ export function apply(ctx: ClientCtx): void {
 | `registerWidget` | 不取数、或自己管数据的块 | `component(props)`，`props` 里有 `visible` |
 | `registerWindowType` | 一种可以多开的窗口 | `component` + 可选 `singleton`/`geometry`/`caps`/`instrumentAware` |
 
-`DataViewProps`（`client/invest/types.ts:184-198`）的三态是 **`loading | ready | unavailable`**，
+`DataViewProps`（`client/invest/types.ts:186-199`）的三态是 **`loading | ready | unavailable`**，
 外加 `error` / `retry()` / `refresh()` / `stale`。**用 DataView 就别自己再写一套 loading** ——
 自己实现三态的结局一定是有个人漏了某一支，而漏掉的那一支会变成「永恒转圈」。
 
@@ -140,8 +140,11 @@ invest.nav.register({
 });
 ```
 
-`InvestNavEntry`：`packages/dsh-invest/src/client/invest/nav.ts:49-70`；`list()` 按 `order` 稳定排序。
+`InvestNavEntry`：`packages/dsh-invest/src/client/invest/nav.ts:57-70`；`list()` 按 `order` 稳定排序。
 `nav.show(id)` 可用代码切页（没有宿主时返回 false）。
+
+这是**一级导航**（换整个页面）。「在投资面板里打开一整页、带返回键」是另一条路 ——
+页面栈，见 §10。
 
 ## 7 · instrumentDetail（详情页）
 
@@ -171,7 +174,150 @@ invest.nav.register({
 | 数据态 | 三态 + 可重试 + 每个状态都有**可断言的文本**（转圈和空白在测试里长得一样） | `AGENTS.md`「数据态约定」 |
 | 快捷键 | **不声明默认键位**（`defaults: {}`）：宿主默认值重叠时直接抛错，会炸掉整页启动 | `AGENTS.md`「快捷键」 |
 
-## 10 · 有客户端半的包要多做四件事
+## 10 · 页面栈（`ctx.invest.pages`）
+
+「在投资面板里打开一整页」的唯一正路：核心负责整页层、返回、焦点与 Esc，插件只做两件事
+——**注册一种页面**、**按 kind 压栈**。
+
+契约 `InvestPagesApi`：`packages/dsh-invest/src/client/invest/pages.ts:57-73`。
+它是 seam 上的**可选**成员（`packages/dsh-invest/src/client/invest/types.ts:272-276`），
+能力位 `pages` 同时在 `features` 里（`client/invest/service.ts:124`）。
+
+| 方法 | 用途 |
+|---|---|
+| `register({ kind, title?, component, actions?, sharedId? })` | 注册一种页面，返回 disposer；**同 kind 再注册抛错**（复用 `shared/registry.ts`） |
+| `open({ kind, params, title?, sharedId? })` | 压栈，返回 entry id；**未知 kind 抛错**，不静默失败 |
+| `back()` / `closeAll()` / `top()` / `stack()` / `subscribe()` | 退栈与观察面 |
+| `registration(kind)` | 渲染期取注册；被撤后 undefined（渲染器据此不画） |
+| `setSeat()` / `seat()` | 由核心的 `InvestPage` 调：这个栈画在哪个席位 |
+
+三条硬规则：
+
+1. **栈只画在右栏 tab 里。** `PageSeat` 是 `'tab' | 'main'`（`shared/pages.ts:11-12`），但核心
+   只在 tab 席位挂 `PageStackView`。从左栏全局面板压栈 = 压进一个没在渲染的栈，
+   表现是「点了没反应」。market 插件的取舍逐字写了这条
+   （`packages/dsh-invest-market/src/client/index.tsx:152-154`）：全局面板里改用窗口级浮层。
+2. **老宿主没有 `pages` 时降级，不抛。** 形状再证（`typeof pages?.register === 'function'`），
+   没有就退回窗口级/浮层。现成写法：`dsh-invest-market/src/client/services.ts:51` 的 `pagesOf`。
+3. **注册在 `ctx.effect` 里，并且 catch。** 同 kind 冲突是抛错（和窗口注册表同一条规则）；
+   一个页面注册不上，不该让同一个 `apply` 里的其它面也挂掉。
+
+页面**自己画 header**：`PageHeader` 由 `dsh-invest/client` 导出
+（`packages/dsh-invest/src/client/pages/page-header.tsx:16-51`），返回键的无障碍文案走字典
+`pageStack.back`。`PageRenderProps` 给 `params / back / t / locale / sessionId / workspace / sharedId`。
+
+`kind` 用 `<plugin>:<local>`：核心是 `instrument`、首页是 `home-card`
+（`packages/dsh-invest-home/src/client/pages/card-page.tsx:38`）、market 是 `market:instrument`
+（`dsh-invest-market/src/client/pages/market-instrument-page.tsx:27`）。`sharedId` 是入口卡片标题 ↔ 页面标题的
+Motion `layoutId`，不做共享元素就留空。
+
+最小写法（首页卡片页是完整先例：`packages/dsh-invest-home/src/client/index.tsx:500-508`）：
+
+```ts
+const pages = (invest as { pages?: InvestPagesApi }).pages;
+if (pages?.register === undefined) return;            // 老宿主：降级到窗口/浮层
+ctx.effect(() => pages.register({
+  kind: 'acme:record',
+  title: (p: { id: string }) => p.id,
+  component: ({ params, back, t }) => <MyRecordPage id={params.id} back={back} t={t} />,
+}), 'acme:page');
+// 打开：pages.open({ kind: 'acme:record', params: { id } })
+```
+
+Esc、焦点归还、滚动都在栈里（`client/pages/page-stack-view.tsx:61-84`），页面里**不要**再写一份。
+
+## 11 · 插件详情页（`plugins.*` 席位 + `PROVIDER_CATALOG`）
+
+宿主插件页里「一个 bundle / 一行 provider」的详情内容由**席位**贡献，一共三个：
+
+| 宿主席位 | 什么时候用 | 注册形状 |
+|---|---|---|
+| `plugins.detail.actions` | 详情页 header 的动作（核心的「打开投资面板」在这里） | `register({ name, id, locale })` |
+| `plugins.detail.badge` | 标题旁的短标签（**list** 席位，按 subject 自己认领） | `register({ name, id, locale })` |
+| `plugins.bundle.config` | 一个 bundle 的配置区（核心在这画 workbench 总览） | `register({ name, key: bundle, locale })` |
+| `plugins.row.config` | 每个 provider 的行页（key 是 `bundle#package`） | `register({ name, key, locale })` |
+| `plugins.detail.section` | 正文末尾的分区（**list** 席位，按 subject 自己认领） | `register({ name, id, locale })` |
+
+⚠️ **`detail.*` 是 list 席位、`bundle/row.config` 是 keyed 席位**，两者的去重判断也不同：
+list 用 `entrySeated(ctx, name, id)`；keyed 用 `entrySeated(ctx, name, key)`（key 必须与
+宿主算出来的 key 一致：`<bundle 包名>#<row id>`，而本仓库的 patch 行 `id === name === 包名`）。
+
+**subject 分派**（list 席位的核心）：宿主把整页的 subject 递进来，只有三种
+（`references/deepseek-harness/packages/client/ui-plugin-manager/src/client/slot-contract.ts:62-66`）：
+
+| `subject.kind` | 什么时候 | 你该做什么 |
+|---|---|---|
+| `'bundle'` | 某个 bundle 的详情页 | 认领自己的包名（`subject.pkg.name`），否则 `null` |
+| `'row'` | 某个 bundle 里一行（provider 行页） | `subject.row.rowId` 就是 patch 行 id（= 包名）；不在你的清单里就 `null` |
+| `'item'` | 宿主官方插件页 | 一般不认领，`null` |
+
+**认不领就返回 `null`**（不是空 div、不是占位）：宿主会把 null 当「没东西」处理。
+参考实现：`packages/dsh-invest/src/client/plugin-detail.tsx`（徽章给
+「已配置 + N 个行情源 + N 个数据面」，分区给「注册内容：venue/dataset id + 最近成败」）。
+
+**同一份读数还有第二个消费面**：投资面板「设置 → 数据源」的管理板
+（`packages/dsh-invest/src/client/components/provider-board.tsx`）—— 摘要行 + 搜索/筛选 +
+按 `PROVIDER_CATALOG` 的七个分组折叠 + 每源一行（chips/说明/状态/在用/齿轮）+ 展开详情 +
+配置弹窗（`Modal` + `ProviderConfigEditor`）。两条面共用
+`packages/dsh-invest/src/client/provider-status-hook.ts`（3 秒、按 api 实例的缓存），
+所以不会各打一次 `/provider-status`。
+
+**接管理面时的三条判据**：
+
+1. **不要加开关**（除非你在做 M3）：启停要宿主 `remote.pluginManager`，且要先算影响面；
+   画一个按下去没反应的控件比不画更糟（doc 24 §12）。
+2. **配置字段按需读**：板子挂载时只读 `/provider-status`；某个源的配置视图在**打开弹窗时**
+   才 `providerConfigs.list()` 过滤出来，别在列表里把全部配置拉一遍。
+3. **状态词表是封闭的**（doc 24 §5.3）：`running` / `closed` / `needs-config` /
+   `failed` / `app-only` / `unknown`，文案进字典、颜色只做辅助（颜色不是唯一信号）。
+
+出入：`packages/dsh-invest/src/client/plugin-page.tsx:779-821`。宿主的席位声明可以对着看：
+`references/deepseek-harness/packages/experimental/client-ui-cot-translation/src/client/mount.ts:105`
+（同一个 `plugins.bundle.config`，一份「bundle 给自己加表单」的完整先例）。
+
+**provider 插件通常不写这段代码**：核心的 `installPluginPage` 按 `PROVIDER_CATALOG` 自动给
+每个包注册行页（`plugin-page.tsx:810-821`）。你要做的是**把包登记进那张表** ——
+`packages/dsh-invest/src/client/provider-catalog.ts`（`ProviderCatalogEntry`，`:21-34`）：
+
+- `package` / `title`（双语）/ `group`（`a-share` … `workbench` 七个之一）/ `order`（组内顺序）
+- `chips`：行里标的能力（`quote` `catalog` `detail` `news` `filing` `rank` `profile`
+  `trading` `community` `snapshot`）
+- `summary`（一句话）/ `coverage`（覆盖说明）/ `docs`（GitHub 包目录）
+- `configurable: true`：**只有它为 true，行页才去读 `providerConfigs` 并画字段**
+  （`plugin-page.tsx:670-673,684`）。注册了 `provideProviderConfig` 的包**必须**置 true，
+  否则 Token 只出现在「投资设置」里，插件页永远是 `providerPage.noFields`。
+- `chips` 的词表是**封闭的**（`quote` `catalog` `detail` `news` `filing` `rank` `profile`
+  `trading` `community` `snapshot` `index` `fundamental`）。加一个新词要同时改
+  `ProviderChip` 类型与两本字典的 `chip.*`（英文那份是 `satisfies DictKey`，少一条是编译错误）。
+
+宿主的徽章/分区里也能数这两类东西（`plugin-detail.tsx`），但**数据源仍只有一处**：
+`/provider-status`。
+
+状态行同时数**两类东西**（`plugin-page.tsx:551-559`）：
+
+| 状态 | 来源 | 谁需要 |
+|---|---|---|
+| `{count} 个行情源` | `ProviderStatusEntry.venues` | 有 venue 的包 |
+| `{count} 个数据面` | `ProviderStatusEntry.datasets` | 榜单 / 快照 / 指数成分这类**只有 dataset** 的包 |
+
+⚠️ 所以注册 dataset 时**必须带 `plugin: <包名>`**（venue 的 manifest 同理，
+`shared/invest/manifest.ts` 的 `plugin` 字段）。不带的表现不是报错，而是插件页那一行
+「未注册（可能已停用）」—— 数据面明明在跑，页面上却什么都没有。`/provider-status` 就是按
+这三处 `plugin` 归属建表的（`shared/provider-status.ts:25-31`）。
+
+漏登记的后果**不是报错**：包落到「其它数据源」，没有 coverage / chips / 文档链接，
+行页只剩覆盖与状态 —— 用户看不到「这个源能干什么、去哪配」。`ALL_PROVIDER_PACKAGES`
+由这张表派生（`provider-catalog.ts:240`），登记一处就同时得到分组行与行页。
+
+开箱装的自检会**双向对账**：`apps/dsh-invest-workbench/scripts/verify.mjs` 拿着
+`dependencies` 里的每个 `dsh-invest-provider-*` 去这张表里找，漏一个就红
+（`插件页分类表` 那两行 ✓）。所以「新加 provider 忘了登记」现在会在 CI 上被抓住。
+
+⚠️ 这张表有**计数断言**（`packages/dsh-invest/tests/client/plugin-page.spec.tsx:423,626-632`）：
+provider 总数、`CONFIGURABLE_PROVIDERS`、A 股组总数、总览摘要的 `Sources: N`。
+新增一个 provider 要一起改，并且只跑那一个 spec 文件（别跑全量）。
+
+## 12 · 有客户端半的包要多做四件事
 
 1. `src/client/index.ts` + 构建双入口（`lib/index.js` + `lib/client.js`），客户端产物还要加
    加载器 banner/footer（抄 `integrations/dsh-invest-provider-ccxt/scripts/build.mjs:37-48`，

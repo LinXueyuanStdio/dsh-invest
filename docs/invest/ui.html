@@ -79,12 +79,12 @@
   .main-composer .send { margin-left: auto; width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel-2); display: grid; place-items: center; color: var(--muted); }
 
   .invest { min-width: 0; display: flex; flex-direction: column; background: var(--panel); height: 100vh; position: relative; }
-  .invest-head { flex: 0 0 auto; padding: 14px 16px 0; border-bottom: 1px solid var(--line); }
-  .title-line { display: flex; align-items: flex-start; gap: 10px; }
+  .invest-head { flex: 0 0 auto; padding: 10px 16px 0; border-bottom: 1px solid var(--line); }
+  .title-line { display: flex; align-items: center; gap: 8px; min-height: 30px; }
   .title-copy { min-width: 0; flex: 0 1 auto; }
   .title-copy .eyebrow { color: var(--dim); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; display: flex; gap: 7px; align-items: center; }
   .title-copy .eyebrow .session-state { color: var(--green); letter-spacing: 0; text-transform: none; display: inline-flex; gap: 4px; align-items: center; }
-  .title-copy h1 { margin: 3px 0 4px; color: var(--text); font-size: 17px; line-height: 1.3; font-weight: 650; letter-spacing: -.015em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .title-copy h1 { margin: 0; color: var(--text); font-size: 15px; line-height: 20px; font-weight: 560; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .status { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 999px; background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--green); font-size: 10.5px; font-weight: 600; border: 1px solid color-mix(in srgb, var(--green) 26%, transparent); }
   .status::before { content: ""; width: 5px; height: 5px; border-radius: 999px; background: currentColor; }
   .title-copy .sub { color: var(--muted); font-size: 11.5px; line-height: 1.55; display: flex; flex-wrap: wrap; gap: 4px 7px; align-items: center; }
@@ -111,23 +111,23 @@
   .pop-row .venue-icon { width: 17px; height: 17px; font-size: 8px; }
   .pop-row .right { margin-left: auto; font-family: var(--mono); font-size: 9.5px; color: var(--dim); }
   .title-copy .sub .mono { font-family: var(--mono); font-size: 10.5px; color: var(--dim); }
-  .head-actions { display: flex; gap: 5px; align-items: center; padding-top: 2px; margin-left: auto; }
-  .icon-btn { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--muted); }
+  .head-actions { display: flex; gap: 5px; align-items: center; margin-left: auto; }
+  .icon-btn { width: 26px; height: 26px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--muted); }
   .icon-btn:hover { background: var(--panel-3); color: var(--text); }
   .icon-btn.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 26%, var(--line)); background: color-mix(in srgb, var(--red) 7%, var(--panel-2)); }
   .icon-btn svg { width: 15px; height: 15px; }
 
-  .tabs { display: flex; align-items: center; gap: 4px; margin-top: 13px; }
-  .tab { height: 34px; padding: 0 11px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 520; display: inline-flex; align-items: center; gap: 6px; }
+  .tabs { display: flex; align-items: center; gap: 24px; margin: 10px 0 0 -10px; }
+  .tab { position: relative; height: 32px; padding: 0 10px; border: 0; background: transparent; color: var(--muted); font-size: 13px; line-height: 16px; font-weight: 500; display: inline-flex; align-items: center; white-space: nowrap; }
   .tab:hover { color: var(--text); }
-  .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--green); }
-  .tab .count { min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; background: var(--panel-2); color: var(--dim); font-size: 10px; font-weight: 650; }
-  .tab[aria-selected="true"] .count { background: color-mix(in srgb, var(--green) 14%, transparent); color: var(--green); }
+  .tab::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: transparent; }
+  .tab[aria-selected="true"] { color: var(--text); }
+  .tab[aria-selected="true"]::after { background: var(--green); }
   .tabs-meta { margin-left: auto; color: var(--dim); font-size: 10.5px; font-family: var(--mono); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
   .tabs-meta .live { width: 5px; height: 5px; border-radius: 999px; background: var(--green); }
 
   .body { flex: 1; min-height: 0; overflow: hidden; background: var(--panel); position: relative; }
-  .body::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 18px; pointer-events: none; background: linear-gradient(transparent, var(--panel)); z-index: 1; }
+  .body::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 26px; pointer-events: none; background: linear-gradient(transparent, var(--panel)); z-index: 1; }
   .pane { height: 100%; overflow: auto; padding: 14px 16px 18px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
   .pane::-webkit-scrollbar { width: 9px; }
   .pane::-webkit-scrollbar-thumb { background: var(--line-2); border: 3px solid var(--panel); border-radius: 999px; }
@@ -237,6 +237,22 @@
   .trade-label--session { color: var(--green); border-color: color-mix(in srgb, var(--green) 28%, var(--line)); background: color-mix(in srgb, var(--green) 8%, var(--panel-2)); }
   .trade-label--session .dot { background: var(--green); }
   .trade-actions { display: flex; gap: 5px; margin-left: auto; padding-top: 2px; flex: 0 0 auto; }
+  .trade-head-main { min-width: 0; flex: 1; }
+  .trade-head-actions { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+  .account-filter { position: relative; }
+  .account-filter-btn { height: 26px; display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); color: var(--muted); font-size: 10px; }
+  .account-filter-btn:hover { color: var(--text); border-color: var(--line-2); }
+  .account-filter-btn .af-count { color: var(--text); font-family: var(--mono); font-size: 9.5px; }
+  .account-filter-btn svg { color: var(--dim); }
+  .account-menu { position: fixed; z-index: 60; width: 248px; padding: 6px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); box-shadow: 0 16px 40px rgba(0,0,0,.34); }
+  .account-menu .am-title { padding: 3px 5px 5px; color: var(--dim); font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; }
+  .account-option { display: flex; align-items: center; gap: 8px; padding: 6px 5px; border-radius: 7px; color: var(--muted); font-size: 11px; cursor: pointer; }
+  .account-option:hover { background: var(--panel-2); color: var(--text); }
+  .account-option input { width: 14px; height: 14px; margin: 0; accent-color: var(--green); }
+  .account-option .ao-main { display: flex; flex-direction: column; gap: 1px; }
+  .account-option .ao-sub { color: var(--dim); font-family: var(--mono); font-size: 9px; }
+  .account-option .ao-balance { margin-left: auto; color: var(--muted); font-family: var(--mono); font-size: 9.5px; }
+
   .trade-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 9px; }
   .trade-kpi { border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); padding: 8px 9px; min-width: 0; }
   .trade-kpi .l { color: var(--dim); font-size: 9.5px; }
@@ -276,103 +292,61 @@
     .trade-table-wrap { max-height: 240px; }
   }
 
-  /* ticket */
-  .ticket { flex: 0 0 auto; border-top: 1px solid var(--line); background: var(--panel); max-height: 55vh; display: flex; flex-direction: column; min-height: 0; }
-  .ticket-head { display: flex; align-items: center; gap: 6px; padding: 8px 14px 6px; position: sticky; top: 0; z-index: 3; background: var(--panel); flex-wrap: nowrap; }
-  .fold-btn { width: 26px; height: 26px; flex: 0 0 auto; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); color: var(--muted); }
-  .fold-btn:hover { color: var(--text); border-color: var(--line-2); }
-  .fold-btn svg { width: 14px; height: 14px; transition: transform .15s; }
-  .ticket.collapsed .fold-btn svg { transform: rotate(180deg); }
-  .ticket-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  .ticket-tabs::-webkit-scrollbar { display: none; }
-  .ticket-tab { height: 26px; padding: 0 7px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--dim); font-size: 11px; font-weight: 550; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-  .ticket-tab:hover { color: var(--text); }
-  .ticket-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--green); }
-  .ticket-tab .count { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; display: inline-grid; place-items: center; background: var(--panel-3); color: var(--dim); font-size: 9px; font-weight: 650; }
-  .ticket-tab[aria-selected="true"] .count { color: var(--green); background: color-mix(in srgb, var(--green) 12%, var(--panel-3)); }
-  .venue-picker { margin-left: auto; flex: 0 0 auto; position: relative; display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); }
-  .venue-picker .vdot { width: 6px; height: 6px; border-radius: 999px; background: var(--amber); flex: 0 0 auto; }
-  .venue-picker .vdot.b { background: #e8b44a; }
-  .venue-picker select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: var(--text); font-size: 10.5px; padding: 0 14px 0 0; outline: 0; cursor: pointer; max-width: 112px; }
-  .venue-picker select option { background: var(--panel); color: var(--text); }
-  .venue-picker .chev { position: absolute; right: 6px; pointer-events: none; color: var(--dim); }
-  .ticket.collapsed { max-height: none; }
-  .ticket.collapsed .ticket-body, .ticket.collapsed .ticket-submit { display: none; }
-  .ticket.collapsed .ticket-head { border-bottom: 0; }
+  /* executor dock */
+  .venue-icon { width: 18px; height: 18px; flex: 0 0 auto; border-radius: 5px; display: grid; place-items: center; background: color-mix(in srgb, #e8b44a 12%, var(--panel-3)); color: #e8b44a; font: 700 9px/1 var(--sans); }
+  .dock { flex: 0 0 auto; margin: 8px 12px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-2); box-shadow: var(--shadow); overflow: hidden; min-height: 0; display: flex; flex-direction: column; }
+  .dock-body { max-height: min(268px, 44vh); overflow: auto; opacity: 1; border-bottom: 1px solid var(--line); transition: max-height .24s cubic-bezier(.2,.7,.2,1), opacity .16s ease, border-color .16s ease; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+  .dock-body::-webkit-scrollbar { width: 9px; }
+  .dock-body::-webkit-scrollbar-thumb { background: var(--line-2); border: 3px solid var(--panel-2); border-radius: 999px; }
+  .dock.collapsed .dock-body { max-height: 0; opacity: 0; border-bottom-width: 0; }
+  .dock-inner { padding: 9px 10px 10px; }
+  .dock-approval { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; padding: 8px 9px; border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--line)); border-radius: 9px; background: color-mix(in srgb, var(--amber) 6%, var(--panel)); }
+  .dock-approval .warning-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 999px; background: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 16%, transparent); }
+  .dock-approval .da-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .dock-approval b { color: var(--text); font-size: 11.5px; font-weight: 600; }
+  .dock-approval span { color: var(--muted); font-size: 10px; }
+  .dock-approval .da-actions { display: flex; gap: 5px; flex: 0 0 auto; }
+  .dock-pane[hidden] { display: none; }
+  .dock-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+  .dock-kpi { border: 1px solid var(--line); border-radius: 9px; background: var(--panel); padding: 8px 9px; min-width: 0; }
+  .dock-kpi .l { color: var(--dim); font-size: 9.5px; }
+  .dock-kpi .v { margin-top: 3px; color: var(--text); font-family: var(--mono); font-size: 15px; letter-spacing: -.02em; }
+  .dock-kpi .s { margin-top: 2px; color: var(--dim); font-size: 9.5px; }
+  .dock-list { display: flex; flex-direction: column; gap: 6px; }
+  .dock-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .dock-row .dr-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .dock-row .dr-main b { color: var(--text); font-size: 11px; font-weight: 600; }
+  .dock-row .dr-main span { color: var(--dim); font-family: var(--mono); font-size: 9.5px; }
+  .dock-row .dr-pnl { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+  .dock-row .dr-pnl.up { color: var(--green); }
+  .dock-row .dr-actions { display: flex; gap: 4px; margin-left: auto; }
+  .dock-row .pill { margin-left: auto; }
+  .dock-empty { padding: 18px; text-align: center; color: var(--dim); font-size: 10.5px; }
+  .dock-bar { display: flex; align-items: center; gap: 7px; min-height: 42px; padding: 4px 7px; background: var(--panel-2); }
+  .dock-fold { width: 26px; height: 26px; flex: 0 0 auto; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--muted); }
+  .dock-fold:hover { color: var(--text); border-color: var(--line-2); }
+  .dock-fold svg { width: 14px; height: 14px; transition: transform .2s ease; }
+  .dock.collapsed .dock-fold svg { transform: rotate(90deg); }
+  .dock-tabs { display: flex; align-items: center; gap: 14px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .dock-tabs::-webkit-scrollbar { display: none; }
+  .dock-tab { position: relative; height: 32px; padding: 0 1px; flex: 0 0 auto; border: 0; background: transparent; color: var(--dim); font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .dock-tab:hover { color: var(--text); }
+  .dock-tab[aria-selected="true"] { color: var(--text); }
+  .dock-tab::after { content: ""; position: absolute; left: 1px; right: 1px; bottom: 0; height: 2px; border-radius: 2px; background: transparent; }
+  .dock-tab .dock-dot { display: inline-block; width: 5px; height: 5px; margin: 0 0 0 3px; border-radius: 999px; background: var(--amber); vertical-align: 1px; }
+  .dock-tab[aria-selected="true"]::after { background: var(--green); }
+  .executor-picker { position: relative; margin-left: auto; flex: 0 0 auto; }
+  .executor-trigger { height: 28px; display: inline-flex; align-items: center; gap: 4px; padding: 0 4px 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font-size: 12px; line-height: 20px; }
+  .executor-trigger:hover { background: var(--panel-3); }
+  .executor-trigger .exec-market { color: var(--dim); }
+  .executor-trigger svg { color: var(--dim); transition: transform .15s ease; }
+  .executor-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .executor-menu { position: fixed; z-index: 60; width: 212px; padding: 5px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); box-shadow: 0 16px 40px rgba(0,0,0,.34); }
+  .executor-option { width: 100%; height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; text-align: left; }
+  .executor-option:hover { background: var(--panel-2); color: var(--text); }
+  .executor-option .exec-market { color: var(--dim); }
+  .executor-option .exec-check { margin-left: auto; color: var(--green); }
   [hidden] { display: none !important; }
-  .ticket-body { padding: 0 14px 8px; overflow: auto; min-height: 0; scrollbar-width: thin; }
-  .ticket-submit { flex: 0 0 auto; padding: 7px 14px 10px; background: var(--panel); border-top: 1px solid var(--line); }
-  .type-seg { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 0 0 7px; }
-  .type-seg button { height: 28px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--dim); font-size: 11.5px; }
-  .type-seg button.on { color: var(--text); border-bottom-color: var(--text); }
-  .type-seg .adv { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; color: var(--dim); font-size: 10.5px; }
-
-  .side-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; padding: 3px; margin-bottom: 6px; }
-  .side-seg button { height: 29px; border: 0; border-radius: 7px; background: transparent; color: var(--dim); font-size: 11.5px; font-weight: 600; }
-  .side-seg button.buy.on { background: color-mix(in srgb, var(--green) 16%, var(--panel-3)); color: var(--green); }
-  .side-seg button.sell.on { background: color-mix(in srgb, var(--red) 16%, var(--panel-3)); color: var(--red); }
-
-  .field { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: 6px 9px; margin-bottom: 6px; }
-  .field .fl { color: var(--dim); font-size: 10px; flex: 0 0 auto; }
-  .field input { flex: 1; min-width: 0; text-align: right; border: 0; outline: 0; background: transparent; color: var(--text); font-family: var(--mono); font-size: 13.5px; font-weight: 560; }
-  .field .unit { color: var(--dim); font-size: 10px; flex: 0 0 auto; }
-  .field .chev { color: var(--dim); flex: 0 0 auto; }
-
-  .size-box { border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); padding: 6px 9px 5px; margin-bottom: 6px; }
-  .size-top { display: flex; align-items: center; gap: 7px; }
-  .size-top .sl { color: var(--dim); font-size: 10px; }
-  .size-top .toggle { margin-left: auto; height: 22px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel-3); color: var(--muted); font-size: 10px; display: inline-flex; align-items: center; gap: 4px; }
-  .size-input { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; }
-  .size-input input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-family: var(--mono); font-size: 25px; font-weight: 500; letter-spacing: -.03em; padding: 1px 0; }
-  .size-input .u { color: var(--dim); font-size: 10px; }
-  .size-sub { color: var(--dim); font-size: 9.5px; font-family: var(--mono); margin-top: 1px; }
-  .quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 5px; }
-  .quick button { height: 22px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--muted); font-size: 10px; }
-  .quick button:hover { border-color: var(--line-2); color: var(--text); }
-  .slider { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
-  .slider .track { flex: 1; height: 3px; border-radius: 999px; background: var(--line-2); position: relative; }
-  .slider .track::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 18%; border-radius: 999px; background: var(--muted); }
-  .slider .knob { position: absolute; left: 18%; top: 50%; width: 11px; height: 11px; border-radius: 999px; background: var(--text); transform: translate(-50%, -50%); box-shadow: 0 1px 4px rgba(0,0,0,.35); }
-  .slider .pct { width: 30px; text-align: right; color: var(--dim); font-family: var(--mono); font-size: 10px; }
-
-  .opt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 4px; }
-  .opt-row { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: 5px 8px; color: var(--muted); font-size: 10px; min-width: 0; }
-  .opt-row .opt-l { display: flex; align-items: center; gap: 6px; }
-  .opt-row .opt-l svg { color: var(--dim); }
-  .opt-row .right { margin-left: auto; color: var(--dim); font-size: 10px; display: inline-flex; align-items: center; gap: 4px; }
-  .switch { width: 28px; height: 16px; border-radius: 999px; background: var(--line-2); position: relative; border: 0; padding: 0; }
-  .switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 999px; background: var(--panel); transition: left .15s; }
-  .switch.on { background: color-mix(in srgb, var(--green) 50%, var(--line-2)); }
-  .switch.on::after { left: 14px; background: var(--green); }
-
-  .summary { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; font-size: 10px; margin-bottom: 7px; }
-  .summary .k { color: var(--dim); }
-  .summary .v { color: var(--muted); text-align: right; font-family: var(--mono); }
-  .summary .v.strong { color: var(--text); }
-  .submit-row { display: flex; gap: 8px; align-items: center; margin-top: 9px; }
-  .submit { flex: 1; height: 40px; border: 0; border-radius: 9px; background: var(--green); color: #04130d; font-size: 13px; font-weight: 720; letter-spacing: .01em; }
-  .submit:hover { filter: brightness(1.05); }
-  .approval-panel { display: none; flex-direction: column; border-top: 1px solid color-mix(in srgb, var(--amber) 28%, var(--line)); background: var(--panel); padding: 10px 14px 12px; }
-  .ticket.approval .approval-panel { display: flex; }
-  .ticket.approval .ticket-body, .ticket.approval .ticket-submit { display: none; }
-  .ticket.approval .ticket-head { display: none; }
-  .ticket.collapsed .approval-panel { display: none; }
-  .approval-strip { display: flex; align-items: center; gap: 7px; color: var(--amber); font-size: 10.5px; font-weight: 650; letter-spacing: .02em; }
-  .approval-strip .warning-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 16%, transparent); }
-  .approval-body { margin-top: 7px; border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--line)); border-radius: 9px; background: color-mix(in srgb, var(--amber) 6%, var(--panel-2)); padding: 9px 10px; }
-  .approval-title { color: var(--text); font-size: 12.5px; font-weight: 650; }
-  .approval-desc { color: var(--muted); font-size: 11px; line-height: 1.6; margin-top: 4px; }
-  .approval-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; color: var(--dim); font-family: var(--mono); font-size: 9.5px; }
-  .approval-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
-  .ticket-pane { min-height: 0; }
-  .ticket-list { display: flex; flex-direction: column; gap: 6px; padding-top: 2px; }
-  .ticket-row { border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: 8px 9px; }
-  .tr-main { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 11.5px; }
-  .tr-main b { font-weight: 600; }
-  .tr-main .venue-icon { width: 17px; height: 17px; font-size: 8px; }
-  .tr-main .pill { margin-left: auto; }
-  .tr-meta { color: var(--dim); font-family: var(--mono); font-size: 9.5px; margin-top: 3px; line-height: 1.5; }
-  .tr-actions { display: flex; gap: 5px; margin-top: 6px; }
 
   .empty { height: 100%; display: grid; place-items: center; text-align: center; color: var(--dim); padding: 30px; }
   .empty h3 { margin: 0 0 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
@@ -383,7 +357,7 @@
     .acct-grid { grid-template-columns: 1fr 1fr; }
   }
   @media (max-width: 1100px) {
-    .title-copy h1 { font-size: 15.5px; }
+    .title-copy h1 { font-size: 14.5px; }
     .header-chip { padding: 0 5px; font-size: 9.5px; }
     .header-meta { gap: 3px; }
     .head-actions .icon-btn { width: 28px; height: 28px; }
@@ -392,7 +366,6 @@
     .app { grid-template-columns: 1fr; }
     .main { display: none; }
     .invest { border-left: 0; }
-    .ticket { max-height: 55vh; }
   }
   @media (max-width: 560px) {
     .invest-head { padding: 10px 12px 0; }
@@ -407,24 +380,32 @@
     .title-copy .sub { font-size: 10.5px; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; scrollbar-width: none; padding-bottom: 2px; }
     .title-copy .sub::-webkit-scrollbar { display: none; }
     .head-actions .icon-btn { width: 28px; height: 28px; }
-    .tabs { margin-top: 10px; overflow-x: auto; }
-    .tabs-meta { display: flex; font-size: 9px; letter-spacing: -.01em; }
+    .invest-head { padding: 10px 12px 0; }
+    .tabs { margin: 9px 0 0 -8px; gap: 16px; overflow-x: auto; }
+    .tab { padding: 0 8px; font-size: 12.5px; }
+    .tab::after { left: 8px; right: 8px; }
     .pane { padding: 12px 12px 16px; }
-    .ticket { max-height: 60vh; }
-    .ticket-head { padding: 8px 12px 6px; flex-wrap: nowrap; gap: 4px; }
-    .ticket-tab { padding: 0 5px; font-size: 10.5px; }
-    .ticket-tab .count { display: none; }
-    .venue-picker select { max-width: 92px; }
-    .ticket-body { padding: 0 12px 10px; }
+    .dock { margin: 8px 8px 8px; border-radius: 12px; }
+    .dock-body { max-height: min(240px, 42vh); }
+    .dock-bar { min-height: 40px; padding: 3px 6px; gap: 5px; }
+    .dock-tabs { gap: 10px; }
+    .dock-tab { font-size: 11.5px; }
+    .executor-trigger { font-size: 11.5px; padding-left: 6px; }
+    .executor-trigger .exec-market { display: none; }
+    .executor-menu { width: min(210px, calc(100vw - 36px)); }
+    .dock-approval { flex-wrap: wrap; }
+    .dock-approval .da-actions { margin-left: 15px; }
+    .dock-kpis { grid-template-columns: 1fr; }
+    .account-menu { width: min(248px, calc(100vw - 40px)); }
+    .trade-head-actions { width: 100%; justify-content: flex-end; }
     .acct-grid, .two-col { grid-template-columns: 1fr; }
     .size-input input { font-size: 25px; }
-    .tab { padding: 0 9px; font-size: 12px; }
-    .tabs .tab .count { display: none; }
   }
   @media (pointer: coarse) {
     input, .field input, .size-input input { font-size: 16px; }
     .size-input input { font-size: 28px; }
-    .icon-btn, .mini, .quick button, .tab { min-height: 36px; }
+    .icon-btn, .mini, .tab, .dock-tab, .executor-trigger { min-height: 36px; }
+    .dock-fold { width: 34px; height: 34px; }
   }
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; }
@@ -507,9 +488,9 @@
       </div>
 
       <div class="tabs" role="tablist" aria-label="Executor Session 视图">
-        <button class="tab" type="button" role="tab" id="tab-chat" aria-selected="true" aria-controls="pane-chat" data-tab="chat">对话 <span class="count">24</span></button>
+        <button class="tab" type="button" role="tab" id="tab-chat" aria-selected="true" aria-controls="pane-chat" data-tab="chat">对话</button>
         <button class="tab" type="button" role="tab" id="tab-traj" aria-selected="false" aria-controls="pane-traj" data-tab="traj">轨迹</button>
-        <button class="tab" type="button" role="tab" id="tab-trade" aria-selected="false" aria-controls="pane-trade" data-tab="trade">交易详情 <span class="count">2</span></button>
+        <button class="tab" type="button" role="tab" id="tab-trade" aria-selected="false" aria-controls="pane-trade" data-tab="trade">交易详情</button>
       </div>
     </header>
 
@@ -639,35 +620,62 @@
 
       <section class="pane" id="pane-trade" role="tabpanel" aria-labelledby="tab-trade" data-panel="trade" hidden>
         <div class="trade-head">
-          <div>
-            <div class="trade-labels"><span class="trade-label"><span class="dot"></span>Binance acc-01</span><span class="trade-label"><span class="dot"></span>Longbridge HK-01</span><span class="trade-label">Paper</span><span class="trade-label">Human approval</span><span class="trade-label trade-label--session"><span class="dot"></span>Agent Session #A12 · 已连接到当前会话</span><span class="trade-label">Started 09:31</span></div>
+          <div class="trade-head-main">
+            <div class="trade-labels" data-trade-labels>
+              <span class="trade-label" data-account-label="binance"><span class="dot" style="background:#e8b44a"></span>Binance acc-01</span>
+              <span class="trade-label" data-account-label="longbridge"><span class="dot" style="background:#e08a3c"></span>Longbridge HK-01</span>
+              <span class="trade-label">Paper</span>
+              <span class="trade-label">Human approval</span>
+              <span class="trade-label trade-label--session"><span class="dot"></span>Agent Session #A12 · 已连接到当前会话</span>
+              <span class="trade-label">Started 09:31</span>
+            </div>
           </div>
-          <div class="trade-actions"><button class="mini" type="button">暂停</button><button class="mini danger" type="button">停止</button></div>
+          <div class="trade-head-actions">
+            <div class="account-filter">
+              <button class="account-filter-btn" type="button" data-account-filter aria-expanded="false" aria-haspopup="dialog">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg>
+                <span>账户</span><span class="af-count" data-account-count>2/2</span>
+                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div class="account-menu" data-account-menu hidden>
+                <div class="am-title">显示账户</div>
+                <label class="account-option"><input type="checkbox" checked data-account-toggle="binance"><span class="venue-icon">B</span><span class="ao-main"><span>Binance Perp</span><span class="ao-sub">acc-01</span></span><span class="ao-balance">$10,842.20</span></label>
+                <label class="account-option"><input type="checkbox" checked data-account-toggle="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><span class="ao-main"><span>Longbridge</span><span class="ao-sub">HK-01</span></span><span class="ao-balance">HK$42,500</span></label>
+              </div>
+            </div>
+            <button class="mini" type="button">暂停</button><button class="mini danger" type="button">停止</button>
+          </div>
+        </div>
+
+        <div class="dock-approval" data-approval-panel data-account-label="longbridge" role="region" aria-label="审批请求">
+          <span class="warning-dot" aria-hidden="true"></span>
+          <div class="da-main"><b>批准 0700.HK 买单？</b><span>Longbridge · HK$38,020 · 超过本会话单笔上限 HK$30,000</span></div>
+          <div class="da-actions"><button class="mini danger" type="button" data-approval-action="reject">拒绝</button><button class="mini primary" type="button" data-approval-action="allow">批准本次</button></div>
         </div>
 
         <div class="trade-kpis">
-          <div class="trade-kpi"><div class="l">组合权益</div><div class="v">$10,842.20</div><div class="s">HK$42,500 · 2 venues</div></div>
-          <div class="trade-kpi"><div class="l">未实现盈亏</div><div class="v up">+$42.10</div><div class="s up">+HK$130 · 2 positions</div></div>
-          <div class="trade-kpi"><div class="l">敞口</div><div class="v">$3,421</div><div class="s">HK$38,020 · notional</div></div>
-          <div class="trade-kpi"><div class="l">挂单 / 审批</div><div class="v" data-open-orders>2 open</div><div class="s" data-open-sub>1 queued · 1 approval</div></div>
+          <div class="trade-kpi"><div class="l" data-kpi-label="equity">组合权益</div><div class="v" data-kpi="equity">$10,842.20</div><div class="s" data-kpi-sub="equity">HK$42,500 · 2 venues</div></div>
+          <div class="trade-kpi"><div class="l">未实现盈亏</div><div class="v up" data-kpi="pnl">+$42.10</div><div class="s up" data-kpi-sub="pnl">+HK$130 · 2 positions</div></div>
+          <div class="trade-kpi"><div class="l">敞口</div><div class="v" data-kpi="exposure">$3,421</div><div class="s" data-kpi-sub="exposure">HK$38,020 · notional</div></div>
+          <div class="trade-kpi"><div class="l">挂单 / 审批</div><div class="v" data-kpi="open" data-open-orders>2 open</div><div class="s" data-kpi-sub="open" data-open-sub>1 queued · 1 approval</div></div>
         </div>
 
         <div class="trade-card">
-          <div class="trade-card-head"><h3>组合权益曲线</h3><span class="hint">base 100 · 2 venues</span><div class="range"><button class="on" type="button">1D</button><button type="button">1W</button><button type="button">1M</button><button type="button">ALL</button></div></div>
+          <div class="trade-card-head"><h3 data-eq-title>组合权益曲线</h3><span class="hint" data-eq-hint>base 100 · 2 venues</span><div class="range"><button class="on" type="button">1D</button><button type="button">1W</button><button type="button">1M</button><button type="button">ALL</button></div></div>
           <div class="trade-chart-body">
             <svg viewBox="0 0 560 140" role="img" aria-label="组合权益曲线，归一化到 100">
               <defs><linearGradient id="eqfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--green)" stop-opacity=".24"/><stop offset="100%" stop-color="var(--green)" stop-opacity="0"/></linearGradient></defs>
               <line x1="30" y1="20" x2="548" y2="20" stroke="var(--line)" stroke-width=".7"/>
               <line x1="30" y1="60" x2="548" y2="60" stroke="var(--line)" stroke-width=".7"/>
               <line x1="30" y1="100" x2="548" y2="100" stroke="var(--line)" stroke-width=".7" stroke-dasharray="4 3"/>
-              <path d="M30,82 C60,80 78,70 104,74 S146,66 174,62 S214,54 244,58 S286,46 316,50 S356,42 386,44 S428,34 458,38 S516,28 548,30 L548,100 L30,100 Z" fill="url(#eqfill)"/>
-              <path d="M30,82 C60,80 78,70 104,74 S146,66 174,62 S214,54 244,58 S286,46 316,50 S356,42 386,44 S428,34 458,38 S516,28 548,30" fill="none" stroke="var(--green)" stroke-width="1.6"/>
-              <circle cx="548" cy="30" r="3" fill="var(--green)"/>
+              <path data-eq-area d="M30,82 C60,80 78,70 104,74 S146,66 174,62 S214,54 244,58 S286,46 316,50 S356,42 386,44 S428,34 458,38 S516,28 548,30 L548,100 L30,100 Z" fill="url(#eqfill)"/>
+              <path data-eq-line d="M30,82 C60,80 78,70 104,74 S146,66 174,62 S214,54 244,58 S286,46 316,50 S356,42 386,44 S428,34 458,38 S516,28 548,30" fill="none" stroke="var(--green)" stroke-width="1.6"/>
+              <circle data-eq-dot cx="548" cy="30" r="3" fill="var(--green)"/>
               <text x="6" y="24" fill="var(--dim)" font-size="8">110</text><text x="6" y="64" fill="var(--dim)" font-size="8">105</text><text x="6" y="104" fill="var(--dim)" font-size="8">100</text>
               <text x="30" y="134" fill="var(--dim)" font-size="8">09:30</text><text x="260" y="134" fill="var(--dim)" font-size="8">10:00</text><text x="520" y="134" fill="var(--dim)" font-size="8">10:30</text>
             </svg>
           </div>
-          <div class="chart-foot"><span>起始 100.0</span><span>当前 108.4</span><span>最大回撤 -2.1%</span></div>
+          <div class="chart-foot"><span>起始 100.0</span><span data-eq-now>当前 108.4</span><span data-eq-dd>最大回撤 -2.1%</span></div>
         </div>
 
         <div class="trade-card">
@@ -676,8 +684,8 @@
             <table class="trade-table" aria-label="持仓">
               <thead><tr><th scope="col">venue</th><th scope="col">symbol</th><th scope="col">side</th><th scope="col">qty</th><th scope="col">avg</th><th scope="col">mark</th><th scope="col">uPnL</th><th scope="col">action</th></tr></thead>
               <tbody>
-                <tr><td>Binance</td><td class="mono">BTCUSDT</td><td><span class="pill ok">LONG</span></td><td class="mono">0.05</td><td class="mono">68,418.0</td><td class="mono">68,420.5</td><td class="mono up">+$0.13</td><td><div class="actions"><button type="button">平仓</button><button type="button">保护</button></div></td></tr>
-                <tr><td>Longbridge</td><td class="mono">0700.HK</td><td><span class="pill ok">LONG</span></td><td class="mono">100</td><td class="mono">378.90</td><td class="mono">380.20</td><td class="mono up">+HK$130</td><td><div class="actions"><button type="button">平仓</button><button type="button">保护</button></div></td></tr>
+                <tr data-account="binance"><td>Binance</td><td class="mono">BTCUSDT</td><td><span class="pill ok">LONG</span></td><td class="mono">0.05</td><td class="mono">68,418.0</td><td class="mono">68,420.5</td><td class="mono up">+$0.13</td><td><div class="actions"><button type="button">平仓</button><button type="button">保护</button></div></td></tr>
+                <tr data-account="longbridge"><td>Longbridge</td><td class="mono">0700.HK</td><td><span class="pill ok">LONG</span></td><td class="mono">100</td><td class="mono">378.90</td><td class="mono">380.20</td><td class="mono up">+HK$130</td><td><div class="actions"><button type="button">平仓</button><button type="button">保护</button></div></td></tr>
               </tbody>
             </table>
           </div>
@@ -685,28 +693,28 @@
 
         <div class="trade-card">
           <div class="trade-card-head"><h3>订单</h3><div class="trade-tabs" role="tablist" aria-label="订单视图">
-            <button class="trade-tab" type="button" role="tab" aria-selected="true" data-trade-tab="orders">挂单 <span class="count" data-open-count>2</span></button>
-            <button class="trade-tab" type="button" role="tab" aria-selected="false" data-trade-tab="history">历史 <span class="count">6</span></button>
-            <button class="trade-tab" type="button" role="tab" aria-selected="false" data-trade-tab="trades">成交 <span class="count">4</span></button>
+            <button class="trade-tab" type="button" role="tab" aria-selected="true" data-trade-tab="orders">挂单 <span class="count" data-order-count="orders">2</span></button>
+            <button class="trade-tab" type="button" role="tab" aria-selected="false" data-trade-tab="history">历史 <span class="count" data-order-count="history">3</span></button>
+            <button class="trade-tab" type="button" role="tab" aria-selected="false" data-trade-tab="trades">成交 <span class="count" data-order-count="trades">3</span></button>
           </div></div>
           <div class="trade-table-wrap" data-trade-pane="orders">
             <table class="trade-table" aria-label="挂单"><thead><tr><th scope="col">venue</th><th scope="col">symbol</th><th scope="col">side</th><th scope="col">qty</th><th scope="col">price</th><th scope="col">filled</th><th scope="col">status</th><th scope="col">action</th></tr></thead><tbody>
-              <tr><td>Binance</td><td class="mono">BTCUSDT</td><td><span class="pill ok">BUY</span></td><td class="mono">0.02</td><td class="mono">68,420.0</td><td class="mono">0.03 / 0.05</td><td><span class="pill warn">NEW</span></td><td><div class="actions"><button type="button">撤单</button></div></td></tr>
-              <tr data-approval-order-row><td>Longbridge</td><td class="mono">0700.HK</td><td><span class="pill ok">BUY</span></td><td class="mono">100</td><td class="mono">380.20</td><td class="mono">0 / 100</td><td><span class="pill warn" data-approval-order-status>QUEUED</span></td><td><div class="actions"><button type="button">撤单</button></div></td></tr>
+              <tr data-account="binance"><td>Binance</td><td class="mono">BTCUSDT</td><td><span class="pill ok">BUY</span></td><td class="mono">0.02</td><td class="mono">68,420.0</td><td class="mono">0.03 / 0.05</td><td><span class="pill warn">NEW</span></td><td><div class="actions"><button type="button">撤单</button></div></td></tr>
+              <tr data-account="longbridge" data-approval-order-row><td>Longbridge</td><td class="mono">0700.HK</td><td><span class="pill ok">BUY</span></td><td class="mono">100</td><td class="mono">380.20</td><td class="mono">0 / 100</td><td><span class="pill warn" data-approval-order-status>QUEUED</span></td><td><div class="actions"><button type="button">撤单</button></div></td></tr>
             </tbody></table>
           </div>
           <div class="trade-table-wrap" data-trade-pane="history" hidden>
             <table class="trade-table" aria-label="历史订单"><thead><tr><th scope="col">time</th><th scope="col">venue</th><th scope="col">symbol</th><th scope="col">side</th><th scope="col">qty</th><th scope="col">price</th><th scope="col">status</th></tr></thead><tbody>
-              <tr><td>10:03</td><td>Binance</td><td class="mono">BTCUSDT</td><td>BUY</td><td class="mono">0.05</td><td class="mono">68,418</td><td><span class="pill ok">FILLED</span></td></tr>
-              <tr><td>09:58</td><td>Binance</td><td class="mono">BTCUSDT</td><td>SELL</td><td class="mono">0.02</td><td class="mono">68,100</td><td><span class="pill ok">FILLED</span></td></tr>
-              <tr><td>09:31</td><td>Longbridge</td><td class="mono">0700.HK</td><td>BUY</td><td class="mono">100</td><td class="mono">378.90</td><td><span class="pill ok">FILLED</span></td></tr>
+              <tr data-account="binance"><td>10:03</td><td>Binance</td><td class="mono">BTCUSDT</td><td>BUY</td><td class="mono">0.05</td><td class="mono">68,418</td><td><span class="pill ok">FILLED</span></td></tr>
+              <tr data-account="binance"><td>09:58</td><td>Binance</td><td class="mono">BTCUSDT</td><td>SELL</td><td class="mono">0.02</td><td class="mono">68,100</td><td><span class="pill ok">FILLED</span></td></tr>
+              <tr data-account="longbridge"><td>09:31</td><td>Longbridge</td><td class="mono">0700.HK</td><td>BUY</td><td class="mono">100</td><td class="mono">378.90</td><td><span class="pill ok">FILLED</span></td></tr>
             </tbody></table>
           </div>
           <div class="trade-table-wrap" data-trade-pane="trades" hidden>
             <table class="trade-table" aria-label="成交"><thead><tr><th scope="col">time</th><th scope="col">venue</th><th scope="col">symbol</th><th scope="col">side</th><th scope="col">qty</th><th scope="col">price</th><th scope="col">fee</th></tr></thead><tbody>
-              <tr><td>10:03</td><td>Binance</td><td class="mono">BTCUSDT</td><td>BUY</td><td class="mono">0.05</td><td class="mono">68,418</td><td class="mono">$1.71</td></tr>
-              <tr><td>09:58</td><td>Binance</td><td class="mono">BTCUSDT</td><td>SELL</td><td class="mono">0.02</td><td class="mono">68,100</td><td class="mono">$0.68</td></tr>
-              <tr><td>09:31</td><td>Longbridge</td><td class="mono">0700.HK</td><td>BUY</td><td class="mono">100</td><td class="mono">378.90</td><td class="mono">HK$5</td></tr>
+              <tr data-account="binance"><td>10:03</td><td>Binance</td><td class="mono">BTCUSDT</td><td>BUY</td><td class="mono">0.05</td><td class="mono">68,418</td><td class="mono">$1.71</td></tr>
+              <tr data-account="binance"><td>09:58</td><td>Binance</td><td class="mono">BTCUSDT</td><td>SELL</td><td class="mono">0.02</td><td class="mono">68,100</td><td class="mono">$0.68</td></tr>
+              <tr data-account="longbridge"><td>09:31</td><td>Longbridge</td><td class="mono">0700.HK</td><td>BUY</td><td class="mono">100</td><td class="mono">378.90</td><td class="mono">HK$5</td></tr>
             </tbody></table>
           </div>
         </div>
@@ -714,145 +722,265 @@
       </section>
     </div>
 
-    <form class="ticket approval" data-testid="ticket" onsubmit="return false">
-      <div class="ticket-head">
-        <button class="fold-btn" type="button" data-ticket-fold aria-expanded="true" aria-controls="ticket-body" aria-label="折叠下单面板" title="折叠下单面板">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+    <section class="dock" data-dock data-testid="executor-dock" aria-label="交易面板">
+      <div class="dock-body" id="dock-body">
+        <div class="dock-inner">
+
+          <div class="dock-pane" id="dock-pane-balance" data-dock-pane="balance" role="tabpanel" aria-labelledby="dock-tab-balance">
+            <div class="dock-kpis">
+              <div class="dock-kpi" data-dock-exec="binance"><div class="l">Binance Perp · acc-01</div><div class="v">$10,842.20</div><div class="s">可用 $9,912.40 · 未实现 +$42.10</div></div>
+              <div class="dock-kpi" data-dock-exec="longbridge"><div class="l">Longbridge · HK-01</div><div class="v">HK$42,500</div><div class="s">可用 HK$38,020 · 未实现 +HK$130</div></div>
+            </div>
+          </div>
+
+          <div class="dock-pane" id="dock-pane-positions" data-dock-pane="positions" role="tabpanel" aria-labelledby="dock-tab-positions" hidden>
+            <div class="dock-list">
+              <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>BTCUSDT · LONG</b><span>qty 0.05 · avg 68,418.0 · mark 68,420.5</span></div><span class="dr-pnl up">+$0.13</span><div class="dr-actions"><button class="mini" type="button">平仓</button><button class="mini" type="button">保护单</button></div></div>
+              <div class="dock-row" data-dock-exec="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="dr-main"><b>0700.HK · LONG</b><span>qty 100 · avg 378.90 · mark 380.20</span></div><span class="dr-pnl up">+HK$130</span><div class="dr-actions"><button class="mini" type="button">平仓</button><button class="mini" type="button">保护单</button></div></div>
+            </div>
+            <div class="dock-empty" data-dock-empty hidden>这个执行器在这里没有记录。</div>
+          </div>
+
+          <div class="dock-pane" id="dock-pane-orders" data-dock-pane="orders" role="tabpanel" aria-labelledby="dock-tab-orders" hidden>
+            <div class="dock-list">
+              <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>BUY 0.02 BTCUSDT</b><span>limit 68,420.0 · remaining 0.02 · dsh-842-7f3a</span></div><span class="pill warn">NEW</span><div class="dr-actions"><button class="mini" type="button">改价</button><button class="mini danger" type="button">撤单</button></div></div>
+              <div class="dock-row" data-dock-exec="longbridge" data-approval-order-row><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="dr-main"><b>BUY 100 0700.HK</b><span>limit 380.20 · TIF DAY · approval asked</span></div><span class="pill warn" data-approval-order-status>QUEUED</span><div class="dr-actions"><button class="mini" type="button">改价</button><button class="mini danger" type="button">撤单</button></div></div>
+            </div>
+            <div class="dock-empty" data-dock-empty hidden>这个执行器在这里没有记录。</div>
+          </div>
+
+          <div class="dock-pane" id="dock-pane-algos" data-dock-pane="algos" role="tabpanel" aria-labelledby="dock-tab-algos" hidden>
+            <div class="dock-list">
+              <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>保护单 · BTCUSDT</b><span>止损 67,800 · 触发后市价</span></div><span class="pill ok">ARMED</span><div class="dr-actions"><button class="mini" type="button">取消</button></div></div>
+              <div class="dock-row" data-dock-exec="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="dr-main"><b>T+0 队列 · 0700.HK</b><span>limit 380.20 · TIF DAY</span></div><span class="pill warn">QUEUED</span><div class="dr-actions"><button class="mini" type="button">取消</button></div></div>
+            </div>
+            <div class="dock-empty" data-dock-empty hidden>这个执行器在这里没有记录。</div>
+          </div>
+
+          <div class="dock-pane" id="dock-pane-trades" data-dock-pane="trades" role="tabpanel" aria-labelledby="dock-tab-trades" hidden>
+            <div class="dock-list">
+              <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>BUY 0.05 BTCUSDT</b><span>10:03 · 68,418.0 · fee $1.71</span></div><span class="dr-pnl">$3,420.90</span></div>
+              <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>SELL 0.02 BTCUSDT</b><span>09:58 · 68,100.0 · fee $0.68</span></div><span class="dr-pnl">$1,362.00</span></div>
+              <div class="dock-row" data-dock-exec="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="dr-main"><b>BUY 100 0700.HK</b><span>09:31 · 378.90 · fee HK$5</span></div><span class="dr-pnl">HK$37,890</span></div>
+            </div>
+            <div class="dock-empty" data-dock-empty hidden>这个执行器在这里没有记录。</div>
+          </div>
+
+          <div class="dock-pane" id="dock-pane-history" data-dock-pane="history" role="tabpanel" aria-labelledby="dock-tab-history" hidden>
+            <div class="dock-list">
+              <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>BUY 0.05 BTCUSDT</b><span>10:03 · limit 68,418.0</span></div><span class="pill ok">FILLED</span></div>
+              <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>SELL 0.02 BTCUSDT</b><span>09:58 · limit 68,100.0</span></div><span class="pill ok">FILLED</span></div>
+              <div class="dock-row" data-dock-exec="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="dr-main"><b>BUY 100 0700.HK</b><span>09:31 · limit 378.90</span></div><span class="pill ok">FILLED</span></div>
+            </div>
+            <div class="dock-empty" data-dock-empty hidden>这个执行器在这里没有记录。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dock-bar" data-dock-bar>
+        <button class="dock-fold" type="button" data-dock-fold aria-expanded="true" aria-controls="dock-body" aria-label="折叠交易面板" title="折叠交易面板">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
         </button>
-        <div class="ticket-tabs" role="tablist" aria-label="交易面板">
-          <button class="ticket-tab" type="button" role="tab" id="ttab-order" aria-selected="true" aria-controls="tpane-order" data-ticket-tab="order">下单</button>
-          <button class="ticket-tab" type="button" role="tab" id="ttab-orders" aria-selected="false" aria-controls="tpane-orders" data-ticket-tab="orders">挂单 <span class="count" data-open-count>2</span></button>
-          <button class="ticket-tab" type="button" role="tab" id="ttab-positions" aria-selected="false" aria-controls="tpane-positions" data-ticket-tab="positions">持仓 <span class="count">2</span></button>
+        <div class="dock-tabs" role="tablist" aria-label="交易面板视图">
+          <button class="dock-tab" type="button" role="tab" id="dock-tab-balance" aria-selected="true" aria-controls="dock-pane-balance" data-dock-tab="balance">余额</button>
+          <button class="dock-tab" type="button" role="tab" id="dock-tab-positions" aria-selected="false" aria-controls="dock-pane-positions" data-dock-tab="positions">持仓</button>
+          <button class="dock-tab" type="button" role="tab" id="dock-tab-orders" aria-selected="false" aria-controls="dock-pane-orders" data-dock-tab="orders">挂单<span class="dock-dot" data-dock-alert aria-hidden="true"></span></button>
+          <button class="dock-tab" type="button" role="tab" id="dock-tab-algos" aria-selected="false" aria-controls="dock-pane-algos" data-dock-tab="algos">算法</button>
+          <button class="dock-tab" type="button" role="tab" id="dock-tab-trades" aria-selected="false" aria-controls="dock-pane-trades" data-dock-tab="trades">成交</button>
+          <button class="dock-tab" type="button" role="tab" id="dock-tab-history" aria-selected="false" aria-controls="dock-pane-history" data-dock-tab="history">订单历史</button>
         </div>
-        <label class="venue-picker">
-          <span class="vdot b" aria-hidden="true"></span>
-          <select class="venue-select" aria-label="选择 venue">
-            <option>Binance Perp</option>
-            <option>Longbridge</option>
-          </select>
-          <svg class="chev" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
-        </label>
-      </div>
-      <div class="approval-panel" data-approval-panel role="region" aria-label="审批请求">
-        <div class="approval-strip"><span class="warning-dot"></span>等待审批</div>
-        <div class="approval-body">
-          <div class="approval-title">批准 0700.HK 买单？</div>
-          <div class="approval-desc">Longbridge · HK$38,020 · 超过本会话单笔上限 HK$30,000。</div>
-          <div class="approval-meta"><span>order.place</span><span>BUY 100</span><span>limit 380.20</span><span>expires 01:42</span></div>
-          <div class="approval-actions"><button class="mini danger" type="button" data-approval-action="reject">拒绝</button><button class="mini primary" type="button" data-approval-action="allow">批准本次</button></div>
-        </div>
-      </div>
-      <div class="ticket-body" id="ticket-body">
-        <div class="ticket-pane" id="tpane-order" role="tabpanel" aria-labelledby="ttab-order" data-ticket-pane="order">
-        <div class="type-seg" role="tablist" aria-label="订单类型">
-          <button type="button" role="tab">市价</button>
-          <button class="on" type="button" role="tab">限价</button>
-          <button class="adv" type="button">高级 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button>
-        </div>
-
-        <div class="side-seg" role="group" aria-label="方向">
-          <button class="buy on" type="button">做多</button>
-          <button class="sell" type="button">做空</button>
-        </div>
-
-        <label class="field"><span class="fl">限价</span><input value="68,420.5" inputmode="decimal" aria-label="限价"><span class="unit">USDT</span></label>
-
-        <div class="size-box">
-          <div class="size-top"><span class="sl">订单数量</span><button class="toggle" type="button">USDT <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 7 5-4 5 4M7 17l5 4 5-4M12 3v18"/></svg></button></div>
-          <div class="size-input"><input value="0.05" inputmode="decimal" aria-label="订单数量"><span class="u">BTC</span></div>
-          <div class="size-sub">≈ $3,421.03 · 可用 0.1204 BTC</div>
-          <div class="quick"><button type="button">$25</button><button type="button">$50</button><button type="button">$100</button><button type="button">$250</button></div>
-          <div class="slider"><div class="track"><span class="knob"></span></div><span class="pct">18%</span></div>
-        </div>
-
-        <div class="opt-grid">
-          <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h16M12 4v16"/></svg>止盈/止损</span><span class="right">关闭 <button class="switch" type="button" aria-label="止盈止损"></button></span></div>
-          <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h16"/></svg>订单选项</span><span class="right">reduceOnly</span></div>
-        </div>
-
-        </div>
-
-        <div class="ticket-pane" id="tpane-orders" role="tabpanel" aria-labelledby="ttab-orders" data-ticket-pane="orders" hidden>
-          <div class="ticket-list">
-            <div class="ticket-row">
-              <div class="tr-main"><span class="venue-icon">B</span><b>BUY 0.02 BTCUSDT</b><span class="pill warn">NEW</span></div>
-              <div class="tr-meta">limit 68,420.0 · remaining 0.02 · dsh-842-7f3a</div>
-              <div class="tr-actions"><button class="mini" type="button">改价</button><button class="mini danger" type="button">撤单</button></div>
-            </div>
-            <div class="ticket-row">
-              <div class="tr-main"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><b>BUY 100 0700.HK</b><span class="pill warn">QUEUED</span></div>
-              <div class="tr-meta">limit 380.20 · TIF DAY · approval asked</div>
-              <div class="tr-actions"><button class="mini" type="button">改价</button><button class="mini danger" type="button">撤单</button></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="ticket-pane" id="tpane-positions" role="tabpanel" aria-labelledby="ttab-positions" data-ticket-pane="positions" hidden>
-          <div class="ticket-list">
-            <div class="ticket-row">
-              <div class="tr-main"><span class="venue-icon">B</span><b>BTCUSDT · LONG</b><span class="pill ok">+$0.13</span></div>
-              <div class="tr-meta">qty 0.05 · avg 68,418.0 · mark 68,420.5 · uPnL +$0.13</div>
-              <div class="tr-actions"><button class="mini" type="button">平仓</button><button class="mini" type="button">保护单</button></div>
-            </div>
-            <div class="ticket-row">
-              <div class="tr-main"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><b>0700.HK · LONG</b><span class="pill ok">+HK$130</span></div>
-              <div class="tr-meta">qty 100 · avg 378.90 · mark 380.20 · uPnL +HK$130</div>
-              <div class="tr-actions"><button class="mini" type="button">平仓</button><button class="mini" type="button">保护单</button></div>
-            </div>
+        <div class="executor-picker">
+          <button class="executor-trigger" type="button" data-executor-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="选择执行器：Binance Perp">
+            <span class="exec-name" data-executor-name>Binance</span><span class="exec-market" data-executor-market>Perp</span>
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div class="executor-menu" data-executor-menu role="listbox" aria-label="执行器" hidden>
+            <button class="executor-option" type="button" role="option" data-executor="binance" aria-selected="true"><span class="exec-name">Binance</span><span class="exec-market">Perp</span><span class="exec-check">✓</span></button>
+            <button class="executor-option" type="button" role="option" data-executor="longbridge" aria-selected="false"><span class="exec-name">Longbridge</span><span class="exec-market">Stock</span><span class="exec-check"></span></button>
           </div>
         </div>
       </div>
-      <div class="ticket-submit" data-ticket-footer="order">
-        <div class="summary">
-          <span class="k">订单价值</span><span class="v strong">$3,421.03</span>
-          <span class="k">保证金</span><span class="v">$342.10</span>
-          <span class="k">预估强平价</span><span class="v">$61,208.4</span>
-          <span class="k">当前仓位</span><span class="v">0.05 BTC · LONG</span>
-        </div>
-        <div class="submit-row"><button class="submit" type="submit" data-testid="ticket-submit">买入 / 做多 BTCUSDT</button></div>
-      </div>
-    </form>
+    </section>
   </aside>
 </div>
 <script>
   (() => {
     const root = document.documentElement;
+
+    // ── 顶部视图（对话 / 轨迹 / 交易详情）──────────────────────────────
     const tabs = Array.from(document.querySelectorAll('[data-tab]'));
     const panes = Array.from(document.querySelectorAll('[data-panel]'));
     const activate = (name) => {
-      tabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
-      panes.forEach((p) => { p.hidden = p.dataset.panel !== name; });
-      const ticket = document.querySelector('.ticket');
-      const fold = ticket?.querySelector('[data-ticket-fold]');
-      if (ticket && !ticket.classList.contains('approval')) {
-        const collapsed = name === 'trade';
-        ticket.classList.toggle('collapsed', collapsed);
-        fold?.setAttribute('aria-expanded', String(!collapsed));
-      }
+      tabs.forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.tab === name)));
+      panes.forEach((pane) => { pane.hidden = pane.dataset.panel !== name; });
     };
-    tabs.forEach((t) => t.addEventListener('click', () => activate(t.dataset.tab)));
+    tabs.forEach((tab) => tab.addEventListener('click', () => activate(tab.dataset.tab)));
 
+    // ── 交易详情里的订单视图 ───────────────────────────────────────────
     const tradeTabs = Array.from(document.querySelectorAll('[data-trade-tab]'));
     const tradePanes = Array.from(document.querySelectorAll('[data-trade-pane]'));
     const activateTrade = (name) => {
-      tradeTabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tradeTab === name)));
-      tradePanes.forEach((p) => { p.hidden = p.dataset.tradePane !== name; });
+      tradeTabs.forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.tradeTab === name)));
+      tradePanes.forEach((pane) => { pane.hidden = pane.dataset.tradePane !== name; });
     };
-    tradeTabs.forEach((t) => t.addEventListener('click', () => activateTrade(t.dataset.tradeTab)));
+    tradeTabs.forEach((tab) => tab.addEventListener('click', () => activateTrade(tab.dataset.tradeTab)));
 
-    const ticketTabs = Array.from(document.querySelectorAll('[data-ticket-tab]'));
-    const ticketPanes = Array.from(document.querySelectorAll('[data-ticket-pane]'));
-    const ticketFooter = document.querySelector('[data-ticket-footer]');
-    const activateTicket = (name) => {
-      ticketTabs.forEach((t) => t.setAttribute('aria-selected', String(t.dataset.ticketTab === name)));
-      ticketPanes.forEach((p) => { p.hidden = p.dataset.ticketPane !== name; });
-      if (ticketFooter) ticketFooter.hidden = name !== 'order';
+    // ── 多账户筛选（交易详情）────────────────────────────────────────
+    const accounts = ['binance', 'longbridge'];
+    const selectedAccounts = new Set(accounts);
+    const accountButton = document.querySelector('[data-account-filter]');
+    const accountMenu = document.querySelector('[data-account-menu]');
+    const accountCount = document.querySelector('[data-account-count]');
+    const accountToggles = Array.from(document.querySelectorAll('[data-account-toggle]'));
+
+    const KPI = {
+      all: {
+        equity: ['$10,842.20', 'HK$42,500 · 2 venues'],
+        pnl: ['+$42.10', '+HK$130 · 2 positions'],
+        exposure: ['$3,421', 'HK$38,020 · notional'],
+      },
+      binance: {
+        equity: ['$10,842.20', 'BTCUSDT · Perp'],
+        pnl: ['+$42.10', 'BTC LONG 0.05'],
+        exposure: ['$3,421', '0.05 BTC · notional'],
+      },
+      longbridge: {
+        equity: ['HK$42,500', '0700.HK · Stock'],
+        pnl: ['+HK$130', '0700.HK LONG'],
+        exposure: ['HK$38,020', '100 股 · notional'],
+      },
     };
-    ticketTabs.forEach((t) => t.addEventListener('click', () => activateTicket(t.dataset.ticketTab)));
 
+    const EQUITY = {
+      all: {
+        line: 'M30,82 C60,80 78,70 104,74 S146,66 174,62 S214,54 244,58 S286,46 316,50 S356,42 386,44 S428,34 458,38 S516,28 548,30',
+        dotY: 30, title: '组合权益曲线', hint: 'base 100 · 2 venues', now: '当前 108.4', dd: '最大回撤 -2.1%',
+      },
+      binance: {
+        line: 'M30,84 C62,82 82,78 108,80 S150,70 178,66 S220,60 250,62 S292,52 322,54 S362,44 392,47 S434,38 464,40 S520,32 548,34',
+        dotY: 34, title: 'Binance 权益曲线', hint: 'base 100 · Binance Perp', now: '当前 106.2', dd: '最大回撤 -1.6%',
+      },
+      longbridge: {
+        line: 'M30,88 C64,86 86,84 112,85 S156,78 184,76 S226,72 256,73 S300,68 330,68 S370,63 400,64 S442,58 472,59 S524,54 548,55',
+        dotY: 55, title: 'Longbridge 权益曲线', hint: 'base 100 · Longbridge', now: '当前 104.1', dd: '最大回撤 -0.9%',
+      },
+    };
+
+    let pendingApproval = true;
+
+    const visibleRows = (name) => {
+      const pane = document.querySelector(`[data-trade-pane="${name}"]`);
+      return pane === null ? 0 : Array.from(pane.querySelectorAll('tbody tr')).filter((row) => !row.hidden).length;
+    };
+
+    const updateCounts = () => {
+      ['orders', 'history', 'trades'].forEach((name) => {
+        const el = document.querySelector(`[data-order-count="${name}"]`);
+        if (el !== null) el.textContent = String(visibleRows(name));
+      });
+    };
+
+    const updateOpenKpi = () => {
+      let open = 0;
+      let queued = 0;
+      if (selectedAccounts.has('binance')) open += 1;
+      if (selectedAccounts.has('longbridge') && pendingApproval) { open += 1; queued += 1; }
+      const value = document.querySelector('[data-kpi="open"]');
+      const sub = document.querySelector('[data-kpi-sub="open"]');
+      if (value !== null) value.textContent = `${open} open`;
+      if (sub !== null) {
+        if (queued > 0) sub.textContent = `${queued} queued · 1 approval`;
+        else if (selectedAccounts.has('binance') && selectedAccounts.has('longbridge')) sub.textContent = '1 NEW · 1 filled';
+        else if (selectedAccounts.has('binance')) sub.textContent = '1 NEW';
+        else sub.textContent = '无挂单';
+      }
+    };
+
+    const updateEquity = (key) => {
+      const data = EQUITY[key];
+      const line = document.querySelector('[data-eq-line]');
+      const area = document.querySelector('[data-eq-area]');
+      const dot = document.querySelector('[data-eq-dot]');
+      if (line !== null) line.setAttribute('d', data.line);
+      if (area !== null) area.setAttribute('d', `${data.line} L548,100 L30,100 Z`);
+      if (dot !== null) dot.setAttribute('cy', String(data.dotY));
+      const title = document.querySelector('[data-eq-title]');
+      if (title !== null) title.textContent = data.title;
+      const hint = document.querySelector('[data-eq-hint]');
+      if (hint !== null) hint.textContent = data.hint;
+      const now = document.querySelector('[data-eq-now]');
+      if (now !== null) now.textContent = data.now;
+      const dd = document.querySelector('[data-eq-dd]');
+      if (dd !== null) dd.textContent = data.dd;
+    };
+
+    const accountKey = () => (selectedAccounts.size === accounts.length ? 'all' : (selectedAccounts.has('binance') ? 'binance' : 'longbridge'));
+
+    const applyAccounts = () => {
+      const key = accountKey();
+      document.querySelectorAll('[data-account]').forEach((row) => {
+        const visible = selectedAccounts.has(row.dataset.account);
+        const approvalRow = row.hasAttribute('data-approval-order-row');
+        row.hidden = !visible || (approvalRow && !pendingApproval);
+      });
+      document.querySelectorAll('[data-account-label]').forEach((label) => {
+        const approval = label.hasAttribute('data-approval-panel');
+        label.hidden = !selectedAccounts.has(label.dataset.accountLabel) || (approval && !pendingApproval);
+      });
+      if (accountCount !== null) accountCount.textContent = `${selectedAccounts.size}/${accounts.length}`;
+      Object.entries(KPI[key]).forEach(([name, [value, sub]]) => {
+        const valueEl = document.querySelector(`[data-kpi="${name}"]`);
+        const subEl = document.querySelector(`[data-kpi-sub="${name}"]`);
+        if (valueEl !== null) valueEl.textContent = value;
+        if (subEl !== null) subEl.textContent = sub;
+      });
+      const equityLabel = document.querySelector('[data-kpi-label="equity"]');
+      if (equityLabel !== null) equityLabel.textContent = key === 'all' ? '组合权益' : '账户权益';
+      updateOpenKpi();
+      updateEquity(key);
+      updateCounts();
+    };
+
+    const closeAccountMenu = () => {
+      if (accountMenu === null) return;
+      accountMenu.hidden = true;
+      accountButton?.setAttribute('aria-expanded', 'false');
+    };
+
+    const openAccountMenu = () => {
+      if (accountMenu === null || accountButton === null) return;
+      const rect = accountButton.getBoundingClientRect();
+      accountMenu.hidden = false;
+      const width = accountMenu.offsetWidth;
+      const left = Math.min(Math.max(8, rect.right - width), window.innerWidth - width - 8);
+      const top = Math.min(rect.bottom + 6, window.innerHeight - accountMenu.offsetHeight - 8);
+      accountMenu.style.left = `${left}px`;
+      accountMenu.style.top = `${Math.max(8, top)}px`;
+      accountButton.setAttribute('aria-expanded', 'true');
+    };
+
+    accountButton?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (accountMenu === null) return;
+      if (accountMenu.hidden) openAccountMenu();
+      else closeAccountMenu();
+    });
+
+    accountToggles.forEach((toggle) => {
+      toggle.addEventListener('change', () => {
+        const id = toggle.dataset.accountToggle;
+        if (toggle.checked) selectedAccounts.add(id);
+        else {
+          if (selectedAccounts.size === 1) { toggle.checked = true; return; }
+          selectedAccounts.delete(id);
+        }
+        applyAccounts();
+      });
+    });
+
+    // ── 审批 ─────────────────────────────────────────────────────────
     const approvalPanel = document.querySelector('[data-approval-panel]');
     const approvalCard = document.querySelector('[data-approval-action-card]');
-    const approvalState = document.querySelector('[data-approval-state]');
     const appendDecision = (outcome) => {
       const approved = outcome === 'allow';
       const bubble = document.createElement('article');
@@ -866,43 +994,134 @@
       approvalCard?.insertAdjacentElement('afterend', bubble);
       bubble.scrollIntoView({ block: 'nearest' });
     };
+
     const settleApproval = (outcome) => {
-      ticket.classList.remove('approval');
-      if (approvalPanel) approvalPanel.hidden = true;
-      if (approvalCard) {
+      const approved = outcome === 'allow';
+      pendingApproval = false;
+      if (approvalPanel !== null) approvalPanel.hidden = true;
+      if (approvalCard !== null) {
         const pill = approvalCard.querySelector('.pill');
-        if (pill) {
-          pill.textContent = outcome === 'allow' ? 'filled' : 'rejected';
-          pill.className = outcome === 'allow' ? 'pill ok' : 'pill bad';
+        if (pill !== null) {
+          pill.textContent = approved ? 'filled' : 'rejected';
+          pill.className = approved ? 'pill ok' : 'pill bad';
         }
       }
-      if (approvalState) approvalState.textContent = outcome === 'allow' ? '已批准' : '已拒绝';
+      document.querySelectorAll('[data-approval-state]').forEach((el) => { el.textContent = approved ? '已批准' : '已拒绝'; });
       document.querySelectorAll('[data-approval-order-row]').forEach((row) => { row.hidden = true; });
-      document.querySelectorAll('[data-open-count]').forEach((el) => { el.textContent = '1'; });
-      const openOrders = document.querySelector('[data-open-orders]');
-      if (openOrders) openOrders.textContent = '1 open';
-      const openSub = document.querySelector('[data-open-sub]');
-      if (openSub) openSub.textContent = '1 open · 0 approval';
+      document.querySelectorAll('[data-dock-alert]').forEach((dot) => { dot.hidden = true; });
+      document.querySelectorAll('[data-approval-order-status]').forEach((el) => { el.textContent = approved ? 'FILLED' : 'REJECTED'; });
       appendDecision(outcome);
-      if (document.querySelector('#tab-trade')?.getAttribute('aria-selected') === 'true') {
-        document.querySelector('.ticket')?.classList.add('collapsed');
-        document.querySelector('[data-ticket-fold]')?.setAttribute('aria-expanded', 'false');
-      }
+      applyAccounts();
+      applyExecutor();
     };
+
     document.querySelectorAll('[data-approval-action]').forEach((button) => {
       button.addEventListener('click', () => settleApproval(button.dataset.approvalAction));
     });
 
-    const ticket = document.querySelector('.ticket');
-    const fold = document.querySelector('[data-ticket-fold]');
-    fold?.addEventListener('click', () => {
-      const collapsed = ticket.classList.toggle('collapsed');
-      fold.setAttribute('aria-expanded', String(!collapsed));
-      const label = collapsed ? '展开下单面板' : '折叠下单面板';
-      fold.setAttribute('aria-label', label);
-      fold.setAttribute('title', label);
+    // ── 底部执行器面板 ────────────────────────────────────────────────
+    const dock = document.querySelector('[data-dock]');
+    const dockBody = document.querySelector('#dock-body');
+    const dockTabs = Array.from(document.querySelectorAll('[data-dock-tab]'));
+    const dockPanes = Array.from(document.querySelectorAll('[data-dock-pane]'));
+    const dockBar = document.querySelector('[data-dock-bar]');
+    const foldButton = document.querySelector('[data-dock-fold]');
+    const dockRows = Array.from(document.querySelectorAll('[data-dock-exec]'));
+
+    const activateDock = (name) => {
+      dockTabs.forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.dockTab === name)));
+      dockPanes.forEach((pane) => { pane.hidden = pane.dataset.dockPane !== name; });
+    };
+    dockTabs.forEach((tab) => tab.addEventListener('click', () => activateDock(tab.dataset.dockTab)));
+
+    const setCollapsed = (collapsed) => {
+      if (dock === null) return;
+      dock.classList.toggle('collapsed', collapsed);
+      const label = collapsed ? '展开交易面板' : '折叠交易面板';
+      foldButton?.setAttribute('aria-expanded', String(!collapsed));
+      foldButton?.setAttribute('aria-label', label);
+      foldButton?.setAttribute('title', label);
+      if (dockBody !== null) dockBody.setAttribute('aria-hidden', String(collapsed));
+    };
+
+    foldButton?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      setCollapsed(!dock?.classList.contains('collapsed'));
     });
 
+    dockBar?.addEventListener('click', (event) => {
+      if (event.target.closest('button, .executor-picker')) return;
+      setCollapsed(!dock?.classList.contains('collapsed'));
+    });
+
+    const executorTrigger = document.querySelector('[data-executor-trigger]');
+    const executorMenu = document.querySelector('[data-executor-menu]');
+    const executorName = document.querySelector('[data-executor-name]');
+    const executorMarket = document.querySelector('[data-executor-market]');
+    const executorOptions = Array.from(document.querySelectorAll('[data-executor]'));
+    const EXECUTORS = {
+      binance: { name: 'Binance', market: 'Perp' },
+      longbridge: { name: 'Longbridge', market: 'Stock' },
+    };
+    let activeExecutor = 'binance';
+
+    const applyExecutor = () => {
+      dockRows.forEach((row) => {
+        const visible = row.dataset.dockExec === activeExecutor;
+        const approvalRow = row.hasAttribute('data-approval-order-row');
+        row.hidden = !visible || (approvalRow && !pendingApproval);
+      });
+      document.querySelectorAll('[data-dock-pane]').forEach((pane) => {
+        const empty = pane.querySelector('[data-dock-empty]');
+        if (empty === null) return;
+        empty.hidden = Array.from(pane.querySelectorAll('.dock-row')).some((row) => !row.hidden);
+      });
+    };
+
+    const closeExecutorMenu = () => {
+      if (executorMenu !== null) executorMenu.hidden = true;
+      executorTrigger?.setAttribute('aria-expanded', 'false');
+    };
+
+    const openExecutorMenu = () => {
+      if (executorMenu === null || executorTrigger === null) return;
+      const rect = executorTrigger.getBoundingClientRect();
+      executorMenu.hidden = false;
+      const width = executorMenu.offsetWidth;
+      const left = Math.min(Math.max(8, rect.right - width), window.innerWidth - width - 8);
+      const top = Math.max(8, rect.top - executorMenu.offsetHeight - 6);
+      executorMenu.style.left = `${left}px`;
+      executorMenu.style.top = `${top}px`;
+      executorTrigger.setAttribute('aria-expanded', 'true');
+    };
+
+    const setExecutor = (id) => {
+      activeExecutor = id;
+      const target = EXECUTORS[id];
+      if (executorName !== null) executorName.textContent = target.name;
+      if (executorMarket !== null) executorMarket.textContent = target.market;
+      executorTrigger?.setAttribute('aria-label', `选择执行器：${target.name} ${target.market}`);
+      executorOptions.forEach((option) => {
+        const on = option.dataset.executor === id;
+        option.setAttribute('aria-selected', String(on));
+        const check = option.querySelector('.exec-check');
+        if (check !== null) check.textContent = on ? '✓' : '';
+      });
+      applyExecutor();
+      closeExecutorMenu();
+    };
+
+    executorTrigger?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (executorMenu === null) return;
+      if (executorMenu.hidden) openExecutorMenu();
+      else closeExecutorMenu();
+    });
+    executorOptions.forEach((option) => {
+      option.addEventListener('click', () => setExecutor(option.dataset.executor));
+    });
+
+    // ── 头部菜单 / 复制 / 主题 ───────────────────────────────────────
     const headerButtons = Array.from(document.querySelectorAll('[data-header-menu]'));
     const headerPopovers = Array.from(document.querySelectorAll('[data-header-popover]'));
     const closeHeaderMenus = () => {
@@ -922,10 +1141,22 @@
         }
       });
     });
+
     document.addEventListener('click', (event) => {
-      if (!(event.target instanceof Element) || (event.target.closest('.header-meta') === null && event.target.closest('.head-actions') === null)) closeHeaderMenus();
+      if (!(event.target instanceof Element)) return;
+      if (event.target.closest('.header-meta') === null && event.target.closest('.head-actions') === null) closeHeaderMenus();
+      if (event.target.closest('.account-filter') === null) closeAccountMenu();
+      if (event.target.closest('.executor-picker') === null) closeExecutorMenu();
     });
-    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeHeaderMenus(); });
+    window.addEventListener('resize', () => { closeAccountMenu(); closeExecutorMenu(); });
+    window.addEventListener('scroll', () => { closeAccountMenu(); closeExecutorMenu(); }, true);
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      closeHeaderMenus();
+      closeAccountMenu();
+      closeExecutorMenu();
+    });
 
     document.querySelector('[data-copy]')?.addEventListener('click', (event) => {
       const button = event.currentTarget;
@@ -938,6 +1169,9 @@
         button.setAttribute('title', '复制会话为 Markdown');
       }, 1200);
     });
+
+    applyAccounts();
+    applyExecutor();
     if (new URLSearchParams(location.search).get('theme') === 'light') root.dataset.theme = 'light';
   })();
 </script>

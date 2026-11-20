@@ -102,7 +102,13 @@ helper 会：开图表面板 → 探测 `/data/<venue>/symbols` 非空 → 在�
 
 故事字段：`ProviderStory`（`e2e/providers/helpers.ts:18-45`）—— `discover: 'first'`
 给目录会变的源（预测市场）、`acceptBarsFrom` 给多个源共用代码的源（东财/上交所/深交所
-都能供 510050）。
+都能供 510050；腾讯/东财/TuShare 都能供 600519）。
+
+⚠️ **`query` 写用户会敲的那个字符串**（裸代码），**不要**写成 `venue:TICKER` 作用域：
+那种写法能让 `.first()` 稳定落到你这一行，但它是搜索框的进阶语法，不是使用路径 ——
+写进故事就等于把一个只有测试需要的东西当成产品设计。同码的消歧靠 `acceptBarsFrom`，
+"本源取得到数" 由 helper 最后那段 `${acceptBarsFrom[0] ?? id}:${ticker}` 的日线探测钉住
+（`e2e/providers/helpers.ts:218`）。
 
 **新增套件要三处同时改**：建 `e2e/<kebab-name>/`（`NN-*.spec.ts` + `helpers.ts` + `README.md`）、
 在 `scripts/e2e.mjs` 里加目录常量、把目录登记进 `.github/workflows/e2e.yml` 的 `SUITES`。

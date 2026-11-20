@@ -449,9 +449,13 @@ provider 没登记就落到「其它数据源」，不猜。
 | M1 插件页无卡片总览 | ✅ 2026-11-19 | `provider-catalog.ts`（七组、20 源排序、8 个 `configurable`）、`PluginSummary`（标题/说明 + 数据源分组行 + 头部与行内按钮）、20 × 2 个行页、文案改写；核心偏好板改成同一套「标题 + 发丝线行 + 右侧控件」的板式 |
 | M1.6 20 源对齐 + 仅首页应用 | ✅ 2026-11-21 | `provider-catalog.ts` 补到 20 源（TuShare / 理杏仁 / 中证国证 / Infoway）与新 chips（指数 / 基本面）；`appOnly`（Viben）在总览与徽章里算「在跑」、行页给一句「只做首页」而不是「未注册」；workbench 的 locale / DETAIL 计数 16→20。单测 33 个 |
 | M1.5 徽章与注册内容分区 | ✅ 2026-11-21 | `client/plugin-detail.tsx`：`plugins.detail.badge`（bundle 页「源数/运行数/需配置」，行页「已配置 + 行情源 N + 数据面 N」）与 `plugins.detail.section`（行页的 venue/dataset id + 最近成败）；`/provider-status` 的 `datasets` 也进了状态行。单测在 `tests/client/plugin-page.spec.tsx` |
-| M2 管理面 | 🟡 部分 | 插件页板已具备分组源行、状态、齿轮配置弹窗与开关；投资页管理面的搜索/筛选/批量仍待做 |
+| M2 管理面 | ✅ 2026-11-21 | `client/components/provider-board.tsx`：摘要行（总数/运行中/需配置/失败）+ 搜索 + 筛选（全部/需要处理/已关闭）+ 七组折叠（`dsh-invest:plugin-groups:v1`）+ 行（chips/说明/状态/在用/齿轮）+ 展开（覆盖、行情源/数据面数、最近成败、文档）+ 配置弹窗（宿主 `Modal` + `ProviderConfigEditor`）+ 加载骨架/失败重试/搜索空态；接在「设置 → 数据源」tab，状态读 `/provider-status`（`client/provider-status-hook.ts`） |
 | M3 开关 | ⏳ | 宿主 `remote.pluginManager.setPluginEnabled` + 关闭确认 / 重启态 |
 | M4 并入插件页 | ⏳ | 依赖宿主提供 `plugins.rows` 级能力 |
+
+⚠️ **开关不在 M2 里**：管理板的行只画「配置」齿轮，不画启停开关 —— 开关要宿主
+`remote.pluginManager`，还要算「关掉一个正在用的源」的影响面，那是 M3。画一个按下去
+没反应的控件比不画更糟。
 
 M1 的视觉证据：临时 e2e 截过核心偏好板（`07-settings-board`）与 sse/fmp 两张行页
 （跑完即删）；workbench 总览没有可安装的 e2e 宿主（组合包），由

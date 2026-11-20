@@ -62,8 +62,8 @@ ctx.effect(() => ctx.invest.provideProviderConfig({
 ### 3.1 `q.credentials`
 
 首个参数优先级最高的一条路：manifest 声明 `requiresApiKey: true` 后，宿主按**工作区**把凭据
-解出来塞进 `HistoryQuery.credentials`（`shared/invest/manifest.ts:144-148`；
-`host/feed/index.ts:1418-1427`）。字段名由**你**决定 —— 宿主只做「查一次」。
+解出来塞进 `HistoryQuery.credentials`（`shared/invest/manifest.ts:156-161`；
+`host/feed/index.ts:1446-1456`）。字段名由**你**决定 —— 宿主只做「查一次」。
 
 ⚠️ **只有 `history.fetch` 收得到它**。`catalog` 与湖驱动（`listInstruments`/`fetchBars`）的
 契约没有凭据参数，它们只能走 §3.2 / §3.3 或启动环境。这个限制要**写进 README**，
