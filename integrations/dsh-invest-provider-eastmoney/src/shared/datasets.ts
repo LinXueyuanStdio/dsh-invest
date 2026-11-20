@@ -435,3 +435,64 @@ export interface StockResearchPayload {
   readonly hits: number;
   readonly items: readonly ResearchItem[];
 }
+
+/** 个股资金与股东（龙虎榜/两融/股东户数/分红/大宗）。 */
+export const STOCK_OWNERSHIP_DATASET = 'eastmoney:stock-ownership';
+
+/** 一段数据的状态；单段失败不影响其它段。 */
+export interface OwnershipSection<T> {
+  readonly status: 'ready' | 'empty' | 'error';
+  readonly rows: readonly T[];
+  readonly message?: string;
+}
+
+export interface DragonTigerRow {
+  readonly date: string;
+  readonly reason: string;
+  readonly netBuy: number;
+  readonly turnover?: number;
+}
+
+export interface MarginRow {
+  readonly date: string;
+  readonly financingBalance?: number;
+  readonly securitiesBalance?: number;
+  readonly totalBalance?: number;
+}
+
+export interface HolderRow {
+  readonly date: string;
+  readonly holderNum: number;
+  readonly changeRatio?: number;
+  readonly avgShares?: number;
+}
+
+export interface DividendRow {
+  readonly date: string;
+  readonly bonusRmb?: number;
+  readonly transferRatio?: number;
+  readonly bonusRatio?: number;
+  readonly plan?: string;
+}
+
+export interface BlockTradeRow {
+  readonly date: string;
+  readonly price?: number;
+  readonly premiumPct?: number;
+  readonly volume?: number;
+  readonly amount?: number;
+  readonly buyer?: string;
+  readonly seller?: string;
+}
+
+export interface StockOwnershipPayload {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly sections: {
+    readonly dragonTiger: OwnershipSection<DragonTigerRow>;
+    readonly margin: OwnershipSection<MarginRow>;
+    readonly holders: OwnershipSection<HolderRow>;
+    readonly dividends: OwnershipSection<DividendRow>;
+    readonly blockTrades: OwnershipSection<BlockTradeRow>;
+  };
+}
