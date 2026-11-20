@@ -16,13 +16,14 @@ import { ResearchTab } from './research.tsx';
 import { OwnershipTab } from './ownership.tsx';
 import { EtfHoldingsTab } from './etf-holdings.tsx';
 import { IndexValuationTab } from './index-valuation.tsx';
+import { FundamentalsTab } from './fundamentals.tsx';
 import { GlobalQuoteTab } from './global-quote.tsx';
 import { OptionsTab } from './options.tsx';
 import { RelatedEtfsTab } from './related-etfs.tsx';
 import { optionUnderlyingOf } from '../instrument-link.ts';
 import { globalIdOf } from '../instrument-link.ts';
 import { etfHoldingsOf } from '../instrument-link.ts';
-import { eastmoneyStockOf } from '../instrument-link.ts';
+import { eastmoneyStockOf, lixingerCompanyOf } from '../instrument-link.ts';
 import { boardCodeOfInstrument, indexCodeOfInstrument } from '../instrument-link.ts';
 import type { DetailTabDeps, DetailTabSpec } from './types.ts';
 
@@ -51,6 +52,14 @@ export const DETAIL_TABS: readonly DetailTabSpec[] = [
     order: 30,
     when: (ctx) => globalIdOf(ctx.target.instrumentId) !== undefined,
     render: (ctx, deps) => createElement(GlobalQuoteTab, { ctx, deps }),
+  },
+  {
+    id: 'market:fundamentals',
+    titleKey: 'detail.fundamentals',
+    templates: ['stock'],
+    order: 22,
+    when: (ctx) => lixingerCompanyOf(ctx.target.instrumentId) !== undefined,
+    render: (ctx, deps) => createElement(FundamentalsTab, { ctx, deps }),
   },
   {
     id: 'market:index-valuation',

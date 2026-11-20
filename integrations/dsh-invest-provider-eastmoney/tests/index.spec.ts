@@ -95,7 +95,7 @@ describe('apply', () => {
       'eastmoney:index-constituents', 'eastmoney:board-members',
       'eastmoney:stock-sectors', 'eastmoney:stock-fund-flow',
       'eastmoney:stock-research', 'eastmoney:stock-ownership',
-      'eastmoney:etf-holdings', 'eastmoney:related-etfs',
+      'eastmoney:etf-holdings', 'eastmoney:etf-quotes',
     ]);
     expect(host.cards.map((one) => one.id)).toEqual([
       'eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',

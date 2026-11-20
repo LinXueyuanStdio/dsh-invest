@@ -218,7 +218,7 @@ describe('apply', () => {
     apply(host.ctx as never);
     host.runAll();
 
-    expect(host.registerTab).toHaveBeenCalledTimes(10);
+    expect(host.registerTab).toHaveBeenCalledTimes(11);
     type Tab = {
       id: string;
       templates: readonly string[];
@@ -261,6 +261,15 @@ describe('apply', () => {
     expect(etf.templates).toEqual(['etf']);
     expect(etf.when({ target: { instrumentId: 'eastmoney.sh.etf:510050' } })).toBe(true);
     expect(etf.when({ target: { instrumentId: 'fmp:SPY' } })).toBe(true);
+
+    const fundamentals = all.find((one) => one.id === 'market:fundamentals')!;
+    expect(fundamentals.templates).toEqual(['stock']);
+    expect(fundamentals.when({ target: { instrumentId: 'tencent:600519' } })).toBe(true);
+    expect(fundamentals.when({ target: { instrumentId: 'longbridge:700.HK' } })).toBe(true);
+    expect(fundamentals.when({ target: { instrumentId: 'fmp:stock:AAPL' } })).toBe(true);
+    expect(fundamentals.when({ target: { instrumentId: 'eastmoney.index:000300' } })).toBe(false);
+    expect(typeof fundamentals.title === 'function' ? fundamentals.title() : fundamentals.title)
+      .toBe('Fundamentals');
 
     const valuation = all.find((one) => one.id === 'market:index-valuation')!;
     expect(valuation.templates).toEqual(['index']);

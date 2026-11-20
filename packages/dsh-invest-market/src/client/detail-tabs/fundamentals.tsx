@@ -1,0 +1,143 @@
+/**
+ * 个股「基本面」tab：理杏仁的估值与 10 年分位。
+ *
+ * 东财 F10 只给「主要财务指标」的绝对值；这个 tab 补的是「贵不贵」——PE-TTM/PB/PS-TTM
+ * 在近 10 年里的位置。它只对 A 股个股出现（ETF/指数由各自的 tab 回答）。
+ *
+ * @module dsh-invest-market/client/detail-tabs/fundamentals
+ */
+
+import type { ReactNode } from 'react';
+import type { DetailContext } from 'dsh-invest/client/service';
+import { DetailTabFrame } from './frame.tsx';
+import { useDetailLocale } from './locale.ts';
+import { useDetailDataset } from './use-detail-dataset.ts';
+import type { DetailTabDeps } from './types.ts';
+import { lixingerCompanyOf } from '../instrument-link.ts';
+import { formatAmount } from '../format.ts';
+import type {
+  CompanyFinancialsPayload,
+  FinancialPeriodRow,
+  LixingerCompanyFundamentalPayload,
+} from '../market-data.ts';
+import type { Translate } from '../i18n.ts';
+
+/** 百分数；缺值就是「—」，不补 0。 */
+function pct(value: number | undefined): string {
+  return value === undefined ? '—' : `${value.toFixed(2)}%`;
+}
+
+/**
+ * 年报指标表：最近 5 期。
+ *
+ * 与上面的估值分开订阅：估值是「贵不贵」（日频），这里是「赚不赚」（年报）。
+ * 财务面失败不该把估值那一块也变成错误态，所以两段各自持有自己的状态。
+ */
+function FinancialsSection(props: {
+  deps: DetailTabDeps;
+  market: 'cn' | 'hk' | 'us';
+  ticker: string;
+  t: Translate;
+  locale: string;
+}): ReactNode {
+  const { t, market, ticker, locale } = props;
+  const state = useDetailDataset<CompanyFinancialsPayload>(
+    props.deps.data,
+    props.deps.cache,
+    { id: 'lixinger:company-financials', params: { market, ticker } },
+  );
+  const rows: readonly FinancialPeriodRow[] = state.status === 'ready' && Array.isArray(state.value.rows)
+    ? state.value.rows
+    : [];
+  if (rows.length === 0) return null;
+  return (
+    <section className="dsh-invest-market-fundamentals-financials">
+      <h4 className="dsh-invest-market-section-title">{t('fundamentals.financials')}</h4>
+      <table className="dsh-invest-market-data-table">
+        <thead>
+          <tr>
+            <th scope="col">{t('fundamentals.period')}</th>
+            <th scope="col">{t('fundamentals.revenue')}</th>
+            <th scope="col">{t('fundamentals.netProfit')}</th>
+            <th scope="col">{t('fundamentals.roe')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.period}>
+              <td>{row.period}</td>
+              <td>{row.revenue === undefined ? '—' : formatAmount(row.revenue, locale)}</td>
+              <td>{row.netProfit === undefined ? '—' : formatAmount(row.netProfit, locale)}</td>
+              <td>{pct(row.roePercent)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/** 有代码后的主体。 */
+function FundamentalsBody(props: {
+  deps: DetailTabDeps;
+  market: 'cn' | 'hk' | 'us';
+  ticker: string;
+  t: Translate;
+  locale: string;
+}): ReactNode {
+  const { t, market, ticker, locale } = props;
+  const state = useDetailDataset<LixingerCompanyFundamentalPayload>(
+    props.deps.data,
+    props.deps.cache,
+    { id: 'lixinger:company-fundamental', params: { market, ticker } },
+  );
+  return (
+    <DetailTabFrame
+      state={state}
+      t={t}
+      testId="market-fundamentals"
+      emptyHint={t('fundamentals.emptyHint')}
+      errorHint={t('fundamentals.errorHint')}
+    >
+      {state.status === 'ready' ? (
+        <dl className="dsh-invest-market-facts">
+          <div><dt>{t('fundamentals.peTtm')}</dt><dd>{state.value.peTtm?.toFixed(2) ?? '—'}</dd></div>
+          <div><dt>{t('fundamentals.pePercentile')}</dt><dd>{pct(state.value.peTtmPercentile10y)}</dd></div>
+          <div><dt>{t('fundamentals.pb')}</dt><dd>{state.value.pb?.toFixed(2) ?? '—'}</dd></div>
+          <div><dt>{t('fundamentals.pbPercentile')}</dt><dd>{pct(state.value.pbPercentile10y)}</dd></div>
+          <div><dt>{t('fundamentals.ps')}</dt><dd>{state.value.psTtm?.toFixed(2) ?? '—'}</dd></div>
+          <div><dt>{t('fundamentals.dividend')}</dt><dd>{pct(state.value.dividendYieldPercent)}</dd></div>
+          {state.value.marketCap === undefined
+            ? null
+            : <div><dt>{t('fundamentals.marketCap')}</dt><dd>{formatAmount(state.value.marketCap, locale)}</dd></div>}
+          {state.value.asOf === undefined
+            ? null
+            : <div><dt>{t('fundamentals.asOf')}</dt><dd>{state.value.asOf}</dd></div>}
+        </dl>
+      ) : null}
+      <FinancialsSection deps={props.deps} market={market} ticker={ticker} t={t} locale={locale} />
+    </DetailTabFrame>
+  );
+}
+
+/**
+ * 渲染 tab。
+ * @param props - 详情 context 与数据依赖。
+ * @returns React 节点。
+ */
+export function FundamentalsTab(props: { ctx: DetailContext; deps: DetailTabDeps }): ReactNode {
+  const { t, locale } = useDetailLocale(props.deps.localeSource);
+  const ref = lixingerCompanyOf(props.ctx.target.instrumentId);
+  if (ref === undefined) {
+    return <p className="dsh-invest-market-empty">{t('fundamentals.notStock')}</p>;
+  }
+  return (
+    <FundamentalsBody
+      deps={props.deps}
+      market={ref.market}
+      ticker={ref.ticker}
+      t={t}
+      locale={locale}
+    />
+  );
+}

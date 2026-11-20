@@ -444,6 +444,45 @@ export interface IndexValuationPayload {
   readonly dividendYieldCalculationPercent?: number;
 }
 
+/**
+ * `lixinger:index-fundamental` 的载荷。
+ *
+ * 分位点与股息率都是**百分数**（`67.34` 表示 67.34%），由 host 半从上游的
+ * 0–1 比率换算过；界面不再乘 100。
+ */
+export interface LixingerIndexValuationPayload {
+  readonly index: string;
+  readonly asOf?: string;
+  readonly peTtm?: number;
+  readonly peTtmPercentile10y?: number;
+  readonly peTtmPercentile5y?: number;
+  readonly pb?: number;
+  readonly pbPercentile10y?: number;
+  readonly psTtm?: number;
+  readonly dividendYieldPercent?: number;
+  readonly dividendYieldPercentile10y?: number;
+  readonly marketCap?: number;
+  readonly close?: number;
+  readonly changePercent?: number;
+}
+
+/** `lixinger:company-fundamental` 的载荷（同样是百分数口径）。 */
+export interface LixingerCompanyFundamentalPayload {
+  readonly ticker: string;
+  readonly name?: string;
+  readonly fsTableType?: string;
+  readonly asOf?: string;
+  readonly peTtm?: number;
+  readonly peTtmPercentile10y?: number;
+  readonly pb?: number;
+  readonly pbPercentile10y?: number;
+  readonly psTtm?: number;
+  readonly dividendYieldPercent?: number;
+  readonly dividendYieldPercentile10y?: number;
+  readonly marketCap?: number;
+  readonly price?: number;
+}
+
 
 
 
@@ -475,4 +514,26 @@ export interface RelatedEtfRow {
 export interface RelatedEtfsPayload {
   readonly index: string;
   readonly rows: readonly RelatedEtfRow[];
+}
+
+/** `lixinger:company-financials` 的一个报告期。 */
+export interface FinancialPeriodRow {
+  readonly period: string;
+  readonly reportType?: string;
+  readonly revenue?: number;
+  readonly netProfit?: number;
+  readonly netProfitDeducted?: number;
+  readonly grossMarginPercent?: number;
+  readonly roePercent?: number;
+  readonly debtRatioPercent?: number;
+  readonly eps?: number;
+  readonly operatingCashFlow?: number;
+}
+
+/** `lixinger:company-financials` 的载荷（按报告期从新到旧）。 */
+export interface CompanyFinancialsPayload {
+  readonly ticker: string;
+  readonly name?: string;
+  readonly fsTableType?: string;
+  readonly rows: readonly FinancialPeriodRow[];
 }
