@@ -72,8 +72,6 @@ function SectorsTable(props: {
   readonly locale?: string;
 }): ReactElement {
   const t = translator(props.locale);
-  // 行内条形只做相对强弱的视觉提示;涨跌幅本身仍是唯一的数值来源。
-  const maxAbs = props.rows.reduce((top, row) => Math.max(top, Math.abs(row.changePct)), 0);
   return (
     <div className="dsh-invest-eastmoney-table" data-table="sectors">
       <div className="dsh-invest-eastmoney-head dsh-invest-eastmoney-row-sectors">
@@ -85,15 +83,10 @@ function SectorsTable(props: {
       {props.rows.map((row, index) => (
         <div
           key={row.code}
-          className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-sectors dsh-invest-eastmoney-row-bar"
+          className="dsh-invest-eastmoney-row dsh-invest-eastmoney-row-sectors"
           data-sector-code={row.code}
           data-rank={index + 1}
         >
-          <span
-            className={`dsh-invest-eastmoney-bar dsh-invest-eastmoney-bar-${row.changePct < 0 ? 'down' : 'up'}`}
-            aria-hidden="true"
-            style={{ width: `${maxAbs > 0 ? Math.max(4, Math.abs(row.changePct) / maxAbs * 100) : 0}%` }}
-          />
           <span className="dsh-invest-eastmoney-name" title={row.name}>
             {row.name}
             <span className="dsh-invest-eastmoney-ticker">{row.code}</span>

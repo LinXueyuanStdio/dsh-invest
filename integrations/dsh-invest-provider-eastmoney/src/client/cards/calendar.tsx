@@ -16,7 +16,6 @@ import type { ReactElement } from 'react';
 import type { HomeCardDetailProps, HomeCardProps } from 'dsh-invest-home/client/service';
 import {
   CardBody,
-  DASH,
   numberOf,
   rowsOf,
   staleBlock,
@@ -210,29 +209,6 @@ export function CalendarCard(props: HomeCardProps): ReactElement {
   );
 }
 
-/** 详情里的一行（同样不是按钮：日历没有标的可打开）。 */
-function CalendarTableRow(props: {
-  readonly row: EventRow;
-  readonly index: number;
-  readonly locale?: string;
-}): ReactElement {
-  const t = translator(props.locale);
-  const { row } = props;
-  const importance = importanceLabel(t, row.importance);
-  return (
-    <div className="dsh-invest-eastmoney-calendar-table-row" data-calendar-index={props.index}>
-      <span className="dsh-invest-eastmoney-calendar-cell">{row.date}</span>
-      <span className="dsh-invest-eastmoney-calendar-cell">{row.time ?? DASH}</span>
-      <span className="dsh-invest-eastmoney-calendar-event" title={row.event}>{row.event}</span>
-      <span className="dsh-invest-eastmoney-calendar-cell">{importance ?? DASH}</span>
-      <span className="dsh-invest-eastmoney-calendar-cell">{row.country ?? DASH}</span>
-      <span className="dsh-invest-eastmoney-calendar-cell dsh-invest-eastmoney-num">{row.previous ?? DASH}</span>
-      <span className="dsh-invest-eastmoney-calendar-cell dsh-invest-eastmoney-num">{row.forecast ?? DASH}</span>
-      <span className="dsh-invest-eastmoney-calendar-cell dsh-invest-eastmoney-num">{row.actual ?? DASH}</span>
-    </div>
-  );
-}
-
 /** 详情 body；`DetailStack` 已经画了返回按钮与标题。 */
 export function CalendarDetail(props: HomeCardDetailProps): ReactElement {
   const t = translator(props.locale);
@@ -248,19 +224,14 @@ export function CalendarDetail(props: HomeCardDetailProps): ReactElement {
             <>
               <p className="dsh-invest-eastmoney-caption">{t('detail.calendar')}</p>
               {staleBlock(t, stale)}
-              <div className="dsh-invest-eastmoney-calendar-table">
-                <div className="dsh-invest-eastmoney-calendar-table-head">
-                  <span>{t('calendar.date')}</span>
-                  <span>{t('calendar.time')}</span>
-                  <span>{t('calendar.event')}</span>
-                  <span>{t('calendar.importance')}</span>
-                  <span>{t('calendar.country')}</span>
-                  <span className="dsh-invest-eastmoney-num">{t('calendar.previous')}</span>
-                  <span className="dsh-invest-eastmoney-num">{t('calendar.forecast')}</span>
-                  <span className="dsh-invest-eastmoney-num">{t('calendar.actual')}</span>
-                </div>
+              {/*
+               * 详情与卡片用同一行:日期块 + 事件 + 地区/重要度/值。八列桌面表格
+               * 在 619px 里会把「日期」和「时间」挤成一串、表头互相压住;日历的
+               * 阅读单位本来就是「某天某时发生什么」,不是逐列比较。
+               */}
+              <div className="dsh-invest-eastmoney-calendar-list is-detail">
                 {rows.slice(0, DETAIL_ROWS).map((row, index) => (
-                  <CalendarTableRow
+                  <CalendarLine
                     key={`${row.date}-${row.time ?? ''}-${row.event}-${index}`}
                     row={row}
                     index={index}

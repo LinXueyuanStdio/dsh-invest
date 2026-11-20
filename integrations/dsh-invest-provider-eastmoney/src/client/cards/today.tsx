@@ -43,6 +43,29 @@ function clockOf(time: string): string {
   return match?.[1] ?? time;
 }
 
+/** 详情的时间列:`11-20` + `22:40` 两行;不认的形状整体放第一行。 */
+function dayOf(time: string): { readonly date: string; readonly clock: string } {
+  const match = /^\d{4}-(\d{2}-\d{2}) (\d{2}:\d{2})/.exec(time);
+  return match === null ? { date: time, clock: '' } : { date: match[1] ?? '', clock: match[2] ?? '' };
+}
+
+/** 去掉摘要开头与标题重复的【…】段;整段就是标题时返回空串。 */
+function summaryOf(title: string, summary: string): string {
+  const trimmed = summary.trim();
+  if (trimmed === '') return '';
+  const normalize = (text: string): string =>
+    text.replace(/[\s，。、；：！？,.;:!?「」『』【】()（）"'“”‘’]/g, '');
+  const bracket = /^【([^】]+)】/.exec(trimmed);
+  if (bracket !== null) {
+    const head = normalize(bracket[1] ?? '');
+    const normalizedTitle = normalize(title);
+    if (head !== '' && (normalizedTitle.startsWith(head.slice(0, 16)) || head.startsWith(normalizedTitle.slice(0, 16)))) {
+      return trimmed.slice(bracket[0].length).trim();
+    }
+  }
+  return normalize(trimmed) === normalize(title) ? '' : trimmed;
+}
+
 /** 一条要闻;导语显示摘要,其余只留标题。 */
 function NewsRow(props: {
   readonly item: NewsItem;
@@ -116,20 +139,32 @@ export function TodayDetail(props: HomeCardDetailProps): ReactElement {
               <p className="dsh-invest-eastmoney-caption">{t('detail.today')}</p>
               {staleBlock(t, stale)}
               <div className="dsh-invest-eastmoney-today-detail-list">
-                {items.slice(0, DETAIL_ROWS).map((item, index) => (
-                  <article className="dsh-invest-eastmoney-today-detail-row" key={item.id} data-today-index={index}>
-                    <span className="dsh-invest-eastmoney-today-detail-time">{item.time}</span>
-                    <div className="dsh-invest-eastmoney-today-detail-main">
-                      <h3 className="dsh-invest-eastmoney-today-title">{item.title}</h3>
-                      {item.summary === '' ? null : <p className="dsh-invest-eastmoney-today-summary">{item.summary}</p>}
-                      {item.url === undefined ? null : (
-                        <a className="dsh-invest-eastmoney-today-link" href={item.url} target="_blank" rel="noreferrer noopener" data-card-interactive="true">
-                          {t('today.open')}
-                        </a>
-                      )}
-                    </div>
-                  </article>
-                ))}
+                {items.slice(0, DETAIL_ROWS).map((item, index) => {
+                  const when = dayOf(item.time);
+                  const summary = summaryOf(item.title, item.summary);
+                  return (
+                    <article className="dsh-invest-eastmoney-today-detail-row" key={item.id} data-today-index={index}>
+                      <span className="dsh-invest-eastmoney-today-detail-time" title={item.time}>
+                        <span className="dsh-invest-eastmoney-today-detail-date">{when.date}</span>
+                        {when.clock === '' ? null : (
+                          <span className="dsh-invest-eastmoney-today-detail-clock">{when.clock}</span>
+                        )}
+                      </span>
+                      <div className="dsh-invest-eastmoney-today-detail-main">
+                        <h3 className="dsh-invest-eastmoney-today-title">
+                          {item.url === undefined
+                            ? item.title
+                            : (
+                              <a href={item.url} target="_blank" rel="noreferrer noopener">
+                                {item.title}
+                              </a>
+                            )}
+                        </h3>
+                        {summary === '' ? null : <p className="dsh-invest-eastmoney-today-summary">{summary}</p>}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             </>
           );

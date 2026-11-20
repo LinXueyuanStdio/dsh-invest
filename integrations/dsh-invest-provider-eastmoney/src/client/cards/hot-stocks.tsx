@@ -3,7 +3,8 @@
  *
  * 卡片画 8–10 行(排名 / 名称+代码 / 价格 / 涨跌幅 / 成交额),行点击进标的详情,
  * 整卡点击交给首页外框(本组件不为整卡挂 onClick)。详情是同一份 dataset 的完整
- * 列表,多一列代码。
+ * 列表;代码在详情里也压在名称下面 —— 它和名称是同一件事,单占一列只会在宽面板里
+ * 留下一段空白,还让「名称 → 代码 → 价格」的扫读多拐一次弯。
  *
  * 载荷来自 `eastmoney:hot-stocks`,解析规则只在 `stocksOf` 一处:缺任一必需数值
  * 字段的行丢掉,而不是用 0 顶替 —— 那会把「没有这一格」画成「价格是 0」。
@@ -80,7 +81,6 @@ function StocksTable(props: {
       <div className={`dsh-invest-eastmoney-head ${detail ? 'dsh-invest-eastmoney-row-stocks-detail' : 'dsh-invest-eastmoney-row-stocks'}`}>
         <span className="dsh-invest-eastmoney-rank">{t('stock.rank')}</span>
         <span>{t('stock.name')}</span>
-        {detail ? <span className="dsh-invest-eastmoney-num">{t('stock.code')}</span> : null}
         <span className="dsh-invest-eastmoney-num">{t('stock.price')}</span>
         <span className="dsh-invest-eastmoney-num">{t('stock.change')}</span>
         <span className={`dsh-invest-eastmoney-num ${detail ? '' : 'dsh-invest-eastmoney-hide-narrow'}`}>{t('stock.turnover')}</span>
@@ -98,9 +98,8 @@ function StocksTable(props: {
           <span className="dsh-invest-eastmoney-rank">{index + 1}</span>
           <span className="dsh-invest-eastmoney-name" title={row.name}>
             {row.name}
-            {detail ? null : <span className="dsh-invest-eastmoney-ticker">{row.ticker}</span>}
+            <span className="dsh-invest-eastmoney-ticker">{row.ticker}</span>
           </span>
-          {detail ? <span className="dsh-invest-eastmoney-num">{row.ticker}</span> : null}
           <span className="dsh-invest-eastmoney-num">{formatPrice(row.price)}</span>
           <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
           <span className={`dsh-invest-eastmoney-num ${detail ? '' : 'dsh-invest-eastmoney-hide-narrow'}`}>

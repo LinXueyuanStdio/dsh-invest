@@ -3,7 +3,7 @@
  *
  * 卡片画 6 行主力净流入榜（名称+代码 / 涨跌幅 / 主力净流入 / 主力净占比），行点击
  * 进标的详情，整卡点击交给首页外框（本组件不为整卡挂 onClick）。详情是同一份
- * dataset 的完整列表，多出排名、代码与价格三列。
+ * dataset 的完整列表，多出排名与价格；代码仍压在名称下面，不单占一列。
  *
  * 载荷来自 `eastmoney:capital-flow`，解析规则只在 `flowsOf` 一处：缺任一必需数值
  * 字段的行丢掉，而不是用 0 顶替 —— 那会把「没有这一格」画成「净流入是 0」。
@@ -85,7 +85,6 @@ function FlowTable(props: {
       <div className={`dsh-invest-eastmoney-head ${rowClass}`}>
         {detail ? <span className="dsh-invest-eastmoney-rank">{t('stock.rank')}</span> : null}
         <span>{t('stock.name')}</span>
-        {detail ? <span className="dsh-invest-eastmoney-num">{t('stock.code')}</span> : null}
         {detail ? <span className="dsh-invest-eastmoney-num">{t('stock.price')}</span> : null}
         <span className="dsh-invest-eastmoney-num">{t('stock.change')}</span>
         <span className="dsh-invest-eastmoney-num">{t('flow.mainNet')}</span>
@@ -104,9 +103,8 @@ function FlowTable(props: {
           {detail ? <span className="dsh-invest-eastmoney-rank">{index + 1}</span> : null}
           <span className="dsh-invest-eastmoney-name" title={row.name}>
             {row.name}
-            {detail ? null : <span className="dsh-invest-eastmoney-ticker">{row.ticker}</span>}
+            <span className="dsh-invest-eastmoney-ticker">{row.ticker}</span>
           </span>
-          {detail ? <span className="dsh-invest-eastmoney-num">{row.ticker}</span> : null}
           {detail ? <span className="dsh-invest-eastmoney-num">{formatPrice(row.price)}</span> : null}
           <span className={`dsh-invest-eastmoney-num dsh-invest-eastmoney-pct ${toneClass(row.changePct)}`}>{formatPct(row.changePct)}</span>
           <span className={`dsh-invest-eastmoney-num ${toneClass(row.mainNet)}`}>
