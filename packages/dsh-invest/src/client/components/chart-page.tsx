@@ -433,6 +433,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   /** 数据源设置;未读到(加载中/失败)时 undefined —— 界面 fail open 到文档里的标的。 */
   const localeRef = useRef(pageLocale);
   localeRef.current = pageLocale;
+  /** 实时翻译:标的搜索弹窗在打开时求值,语言变了立刻生效(不重建图)。 */
+  const tRef = useRef(t);
+  tRef.current = t;
   const [settings, setSettings] = useState<InvestSettings | undefined>(undefined);
   /** 设置读取失败的原因;对话框据此画一行可重试的说明。 */
   const [settingsError, setSettingsError] = useState<string | undefined>(undefined);
@@ -967,6 +970,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         created = vela.createVelaController(canvas, {
           theme: vela.readDocumentTheme(),
           locale: resolvedLocaleOf(pageLocale),
+          translate: () => tRef.current,
           // 自定义数据源也要进 provider 表,否则保存之后图上的 `<id>` 无人认领。
           providers: vela.createVelaProviders(providerIdsOf(
             settingsRef.current,

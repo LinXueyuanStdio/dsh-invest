@@ -1409,3 +1409,15 @@ describe('多图：slug 与 flush 句柄', () => {
     expect(seen.at(-1)).toBeUndefined();
   });
 });
+
+describe('标的搜索文案', () => {
+  it('把实时翻译交给控制器（切语言不重建图）', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+    const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
+    await settle();
+    const controller = lastController();
+    const translate = controller.options['translate'] as () => (key: string) => string;
+    expect(translate()('symbolSearch.title')).toBe('品种搜索');
+    view.unmount();
+  });
+});
