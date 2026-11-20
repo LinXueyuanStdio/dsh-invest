@@ -92,6 +92,7 @@ export function SettingsDialog({ t, initialTab, trading, api, onSaved, onClose }
       loadSources={() => client.listSources()}
       {...(trading === undefined ? {} : { trading })}
       {...(getShell()?.providerConfigs === undefined ? {} : { providerConfigs: getShell()!.providerConfigs })}
+          {...(getShell()?.providerStatus === undefined ? {} : { providerStatus: getShell()!.providerStatus })}
       {...(currentInvestService()?.providerConfigPanels.list() === undefined
         ? {}
         : { providerPanels: currentInvestService()!.providerConfigPanels.list() })}

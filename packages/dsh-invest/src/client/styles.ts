@@ -13237,7 +13237,8 @@ const CSS = `
   padding-top: 2px;
 }
 
-/* 三选一/预设组里选中的那个:边框与文字都换品牌色,不靠只改背景(深色下看不见)。 */
+/* 选中:边框与文字都换品牌色,不靠只改背景(深色下看不见)。 */
+.dsh-invest-downloads-dialog [aria-pressed='true'] {
   border-color: var(--dsw-alias-brand-primary, currentColor);
   color: var(--dsw-alias-brand-text, inherit);
 }
@@ -13284,7 +13285,228 @@ const CSS = `
   font-size: 11px;
 }
 
+
+/* ---------- 下载弹窗:参数清单 ---------- */
+
+/*
+ * 不是卡片堆:左标签、右控件、行间一根发丝线，像一张参数清单。
+ * 底部「本次下载」摘要是唯一强调元素 —— 点开始前一眼复核将要发生什么。
+ */
+.dsh-invest-downloads-dialog--sheet {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(88vh, 700px);
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+  max-height: inherit;
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-head {
+  justify-content: space-between;
+  padding: 13px 16px 11px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-title {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.dsh-invest-downloads-dialog-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  cursor: pointer;
+}
+
+.dsh-invest-downloads-dialog-close:hover {
+  background: var(--dsw-alias-bg-layer-2, rgba(127, 127, 127, 0.12));
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-downloads-dialog-close:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, currentColor);
+  outline-offset: 1px;
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-body {
+  flex: 1;
+  padding: 2px 16px 6px;
+  gap: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-field {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  padding: 9px 0;
+  border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-field:first-child {
+  padding-top: 8px;
+  border-top: 0;
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-label {
+  padding-top: 5px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-row {
+  gap: 4px;
+}
+
+.dsh-invest-downloads-dialog--sheet [aria-pressed='true'] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-brand-text, inherit);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, currentColor) 8%, transparent);
+  box-shadow: none;
+}
+
+.dsh-invest-downloads-select-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-select-wrap > svg {
+  position: absolute;
+  right: 9px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+  pointer-events: none;
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-select {
+  width: 100%;
+  height: 30px;
+  padding: 0 28px 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  appearance: none;
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-select:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, currentColor);
+  outline-offset: 1px;
+}
+
+.dsh-invest-downloads-tf-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-tf-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-tfs {
+  gap: 5px;
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-number {
+  height: 26px;
+  font-size: 12px;
+}
+
+/* Pill 的未选中态在上面和正文同一层底色，单看像一个词；给周期 chip 一圈边界。 */
+.dsh-invest-downloads-dialog--sheet [data-tf] {
+  border: 1px solid var(--dsw-alias-border-l1, currentColor);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+
+.dsh-invest-downloads-dialog--sheet [data-tf][aria-pressed='true'] {
+  border-color: var(--dsw-alias-brand-primary, currentColor);
+  color: var(--dsw-alias-brand-text, inherit);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary, currentColor) 8%, transparent);
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-error {
+  margin: 8px 0;
+}
+
+.dsh-invest-downloads-dialog-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 16px 13px;
+  border-top: 1px solid var(--dsw-alias-border-l1, currentColor);
+  background: var(--dsw-alias-bg-layer-2, transparent);
+}
+
+.dsh-invest-downloads-dialog-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-downloads-dialog-summary-label {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-downloads-dialog-summary-value {
+  min-width: 0;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-foot {
+  padding: 0;
+}
+
+/* 窄容器:标签回到上方，值占满整行。 */
+@container dsh-invest-downloads-dialog (max-width: 440px) {
+  .dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .dsh-invest-downloads-dialog--sheet .dsh-invest-downloads-dialog-label {
+    padding-top: 0;
+  }
+}
+
 /* ---------- 月历 ---------- */
+
 
 .dsh-invest-downloads-calendar-head {
   display: flex;
@@ -15031,6 +15253,79 @@ const CSS = `
 .dsh-invest-provider-section-title { margin: 0; color: var(--dsw-alias-label-primary, inherit); font-size: 12.5px; font-weight: 500; }
 .dsh-invest-provider-section { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 2px; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); }
 .dsh-invest-provider-note { margin: 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11.5px; }
+/*
+ * 插件详情页的徽章与「注册内容」分区。
+ * 徽章贴在宿主标题旁：圆点/文字式，不用彩色块；分区按 §4.3「无卡片」只给发丝线。
+ */
+.dsh-invest-plugin-badges { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: 8px; }
+.dsh-invest-plugin-badge { padding: 1px 7px; border-radius: 999px; background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.1)); color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; line-height: 1.6; white-space: nowrap; }
+.dsh-invest-plugin-badge[data-tone="warn"] { color: var(--dsw-alias-state-warn-primary, inherit); }
+.dsh-invest-plugin-badge[data-tone="muted"] { color: var(--dsw-alias-label-tertiary, inherit); }
+.dsh-invest-plugin-section { display: flex; flex-direction: column; gap: 7px; padding: 11px 0 2px; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); }
+.dsh-invest-plugin-section-title { margin: 0; color: var(--dsw-alias-label-primary, inherit); font-size: 12.5px; font-weight: 500; }
+.dsh-invest-plugin-section-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.dsh-invest-plugin-section-label { flex: none; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11px; }
+.dsh-invest-plugin-ids { display: flex; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
+.dsh-invest-plugin-id { padding: 0 5px; border-radius: 4px; background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.08)); color: var(--dsw-alias-label-secondary, inherit); font-size: 10.5px; line-height: 1.7; }
+.dsh-invest-plugin-section-note { margin: 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11px; line-height: 1.6; }
+.dsh-invest-plugin-section-error { color: var(--dsw-alias-state-error-primary, inherit); }
+/*
+ * 「设置 → 数据源」管理板（doc 24 §5）：摘要 → 搜索/筛选 → 分组 → 行。
+ * 无卡片：分组靠标题 + 发丝线；行是「标题 + chips + 一句说明 | 状态 | 在用 | 齿轮」。
+ * 响应式走容器查询（面板宽度随侧栏变，视口不动）。
+ */
+.dsh-invest-board { container: dsh-invest-board / inline-size; display: flex; flex-direction: column; gap: 10px; }
+.dsh-invest-board-summary { margin: 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11.5px; }
+.dsh-invest-board-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dsh-invest-board-search { flex: 1; min-width: 160px; padding: 6px 9px; border: 1px solid var(--dsw-alias-border-l2, currentColor); border-radius: 8px; background: transparent; color: inherit; font-size: 12px; }
+.dsh-invest-board-filters { display: inline-flex; gap: 2px; }
+.dsh-invest-board-filter { padding: 4px 9px; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11.5px; cursor: pointer; }
+.dsh-invest-board-filter[aria-pressed="true"] { background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.1)); color: var(--dsw-alias-label-primary, inherit); }
+.dsh-invest-board-note { margin: 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11.5px; line-height: 1.6; }
+.dsh-invest-board-error { color: var(--dsw-alias-state-error-primary, inherit); }
+.dsh-invest-board-skeleton { display: flex; flex-direction: column; gap: 6px; }
+.dsh-invest-board-skeleton-row { height: 26px; border-radius: 6px; background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.08)); }
+.dsh-invest-board-components { padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); }
+.dsh-invest-board-group { display: flex; flex-direction: column; }
+.dsh-invest-board-group-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 0 5px; border: 0; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); background: transparent; color: var(--dsw-alias-label-tertiary, inherit); text-align: left; cursor: pointer; }
+.dsh-invest-board-group-title { font-size: 12px; font-weight: 500; }
+.dsh-invest-board-group-meta { margin-left: auto; color: var(--dsw-alias-label-tertiary, inherit); font-size: 10.5px; }
+.dsh-invest-board-chevron { color: var(--dsw-alias-label-tertiary, inherit); font-size: 10px; }
+.dsh-invest-board-row { border-top: 1px solid var(--dsw-alias-border-l1, currentColor); }
+.dsh-invest-board-row:first-of-type { border-top: 0; }
+.dsh-invest-board-row-line { display: flex; align-items: flex-start; gap: 4px; }
+.dsh-invest-board-row-main { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "title state usage" "meta state usage"; align-items: center; gap: 2px 10px; flex: 1; min-width: 0; padding: 8px 4px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.dsh-invest-board-row-main:hover { background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.06)); }
+.dsh-invest-board-row-title { grid-area: title; font-size: 13px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-board-row-chips { grid-area: meta; display: flex; flex-wrap: wrap; gap: 2px 6px; color: var(--dsw-alias-label-tertiary, inherit); font-size: 10.5px; }
+.dsh-invest-board-row-desc { display: none; grid-area: desc; margin: 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11.5px; }
+.dsh-invest-board-row-status { grid-area: state; display: inline-flex; align-items: center; gap: 5px; color: var(--dsw-alias-label-secondary, inherit); font-size: 11px; white-space: nowrap; }
+.dsh-invest-board-row-status[data-tone="error"] { color: var(--dsw-alias-state-error-primary, inherit); }
+.dsh-invest-board-row-status[data-tone="warning"] { color: var(--dsw-alias-state-warn-primary, inherit); }
+.dsh-invest-board-row-usage { grid-area: usage; color: var(--dsw-alias-label-tertiary, inherit); font-size: 10.5px; white-space: nowrap; }
+.dsh-invest-board-row-gear { flex: none; width: 28px; height: 28px; margin-top: 5px; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-tertiary, inherit); font-size: 13px; cursor: pointer; }
+.dsh-invest-board-row-gear:hover { background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.1)); color: var(--dsw-alias-label-primary, inherit); }
+.dsh-invest-board-row-body { display: flex; flex-direction: column; gap: 4px; padding: 2px 4px 10px 16px; }
+.dsh-invest-board-row-coverage { margin: 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11.5px; line-height: 1.6; }
+.dsh-invest-board-row-label { margin-right: 6px; color: var(--dsw-alias-label-tertiary, inherit); }
+.dsh-invest-board-row-counts { margin: 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11px; }
+.dsh-invest-board-row-error { margin: 0; color: var(--dsw-alias-state-error-primary, inherit); font-size: 11px; }
+.dsh-invest-board-row-note { margin: 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11px; }
+.dsh-invest-board-row-docs { align-self: flex-start; color: var(--dsw-alias-brand-primary, var(--dsw-alias-label-primary, inherit)); font-size: 11.5px; text-decoration: none; }
+.dsh-invest-board-row-docs:hover { text-decoration: underline; }
+.dsh-invest-board-dialog { width: min(640px, calc(100vw - 48px)); }
+.dsh-invest-board-dialog-body { display: flex; flex-direction: column; gap: 10px; }
+.dsh-invest-board-dialog-fields { display: flex; flex-direction: column; gap: 12px; }
+@container dsh-invest-board (min-width: 560px) {
+  /* 宽容器才显示一句说明，并把它排成第二行的整行。 */
+  .dsh-invest-board-row-main { grid-template-areas: "title state usage" "desc desc desc"; }
+  .dsh-invest-board-row-desc { display: block; }
+}
+@container dsh-invest-board (max-width: 420px) {
+  .dsh-invest-board-row-chips { display: none; }
+  .dsh-invest-board-row-usage { display: none; }
+}
+
 .dsh-invest-provider-config-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--dsw-alias-border-l1,currentColor); border-radius: 10px; background: var(--dsw-alias-bg-layer-1,#fff); }
 .dsh-invest-provider-config-form-head { display: flex; align-items: flex-start; gap: 9px; }
 .dsh-invest-provider-config-form-head > span:nth-child(2) { flex: 1; min-width: 0; }
@@ -16844,6 +17139,8 @@ const CSS = `
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */
 const STYLE_ID = 'dsh-invest-styles';
+/** 第三方（react-day-picker）样式单独一个标签：主标签的 textContent 必须等于 CSS。 */
+const PICKER_STYLE_ID = 'dsh-invest-react-day-picker';
 
 /**
  * 幂等注入样式表。
@@ -16866,8 +17163,14 @@ export function ensureStyles(): void {
   try {
     const style = document.createElement('style');
     style.id = STYLE_ID;
-    style.textContent = `${CSS}\n${reactDayPickerStyle}`;
+    style.textContent = CSS;
     document.head.appendChild(style);
+    if (document.getElementById(PICKER_STYLE_ID) === null) {
+      const picker = document.createElement('style');
+      picker.id = PICKER_STYLE_ID;
+      picker.textContent = reactDayPickerStyle;
+      document.head.appendChild(picker);
+    }
   } catch (error) {
     console.warn(`[dsh-invest] 样式注入失败(界面仍可读):${String(error)}`);
   }

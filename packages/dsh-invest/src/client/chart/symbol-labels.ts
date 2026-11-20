@@ -13,6 +13,8 @@
  * @module dsh-invest/client/chart/symbol-labels
  */
 
+import { bareTickerOf } from './venue-market.ts';
+
 /** Vela 里显示 ticker 的两个节点(顶栏与状态栏)。 */
 const TARGETS = '.vela-widget-symbol, .vela-sl-symbol';
 
@@ -34,10 +36,9 @@ export interface SymbolLabels {
   dispose(): void;
 }
 
-/** 标的 → ticker(Vela 只显示冒号后的部分)。 */
+/** 标的 → ticker(Vela 只显示冒号后的部分,市场段不算 ticker)。 */
 function tickerOf(symbol: string): string {
-  const colon = symbol.indexOf(':');
-  return colon < 0 ? symbol : symbol.slice(colon + 1);
+  return bareTickerOf(symbol);
 }
 
 /**

@@ -128,6 +128,45 @@ export interface ChartOrigin {
 }
 
 /**
+ * 新图默认铺的三条原生指标。
+ *
+ * 用原生类型而不是 Pine:新工作区还没有指标引擎时也该立刻有东西看,而这三条
+ * 是 Vela 自带实现(不需要脚本引擎)。只在图表页**第一次打开一张没有 workspace、
+ * 也没有指标**的图时铺一次;之后以文档/workspace 为准,用户删掉就不再回来。
+ */
+export const DEFAULT_CHART_STUDIES: readonly Study[] = [
+  {
+    id: 'default-bollinger-bands',
+    language: 'native',
+    visible: true,
+    title: 'Bollinger Bands',
+    nativeType: 'bollinger-bands',
+  },
+  {
+    id: 'default-macd',
+    language: 'native',
+    visible: true,
+    title: 'MACD',
+    nativeType: 'macd',
+  },
+  {
+    id: 'default-rsi',
+    language: 'native',
+    visible: true,
+    title: 'Relative Strength Index',
+    nativeType: 'rsi',
+  },
+];
+
+/**
+ * 新图默认 pin 到顶栏周期条（Vela 的 favorite chips）的周期。
+ *
+ * 只是「常用档位」的界面偏好，不改变图当前的周期；用户可以在周期下拉里随时
+ * 取消/追加。取值用 Vela 写法（`60` / `240` / `D`）。
+ */
+export const DEFAULT_TIMEFRAME_FAVORITES: readonly string[] = ['15', '60', '240', 'D', 'W'];
+
+/**
  * 新工作区的默认文档。
  *
  * symbol 选 `BINANCE:BTCUSDT` / `60` 是刻意的:它是设计里的默认视图,也是
