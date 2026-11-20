@@ -152,7 +152,11 @@ function subVenue(
     facets: {
       catalog,
       history: tencentHistoryFacet(),
-      lake: tencentLakeFacet(),
+      /*
+       * 湖驱动按 `venue:marketType` 去重；4 个子 venue 与 `tencent` 读同一份
+       * `tencent/stock`，都声明 lake 会重复注册同一个 driver。湖只由主 venue
+       * 拥有，子 venue 只多出执行面。
+       */
       execution: executionOf(id, ['stock'], 'stock', id.endsWith('.hk') ? 'HKD' : 'CNY', id.endsWith('.hk') ? HK_RULES : A_SHARE_RULES),
       detail: detailOf(),
     },
