@@ -31,6 +31,7 @@ import {
   BREADTH_DATASET,
   ETF_HOLDINGS_DATASET,
   ETF_QUOTES_DATASET,
+  ETF_SORTS,
   STOCK_FUND_FLOW_DATASET,
   STOCK_OWNERSHIP_DATASET,
   STOCK_RESEARCH_DATASET,
@@ -2117,24 +2118,34 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     ...baseOf(
       ETF_QUOTES_DATASET,
       { zh: 'ETF 行情', en: 'ETF quotes' },
-      { zh: '按成交额降序的活跃场内 ETF', en: 'Most active exchange-traded funds by turnover' },
+      { zh: '活跃场内 ETF（成交额 / 涨幅 / 跌幅三种榜单）', en: 'Active exchange-traded funds by turnover, gainers or losers' },
     ),
     minIntervalMs: ETF_MIN_INTERVAL_MS,
     cacheTtlMs: ETF_MIN_INTERVAL_MS,
     maxBytes: ETF_QUOTES_MAX_BYTES,
-    params: { limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_ETF_LIMIT}` } },
+    params: {
+      limit: { type: 'number', description: `1–${DATASET_LIMIT_MAX}，缺省 ${DEFAULT_ETF_LIMIT}` },
+      sort: { type: 'string', description: 'amount / gainers / losers，缺省 amount' },
+    },
     async read(ctx) {
       /*
-       * `limit` 是这里唯一的参数：给了却不是数字，退回缺省会让人以为选的条数生效了，
+       * `limit` 是这里唯一的数字参数：给了却不是数字，退回缺省会让人以为选的条数生效了，
        * 所以是 bad-args；数值越界仍按 `limitOf` 夹到 1–100。
        */
       const rawLimit = ctx.params['limit'];
       if (rawLimit !== undefined && (typeof rawLimit !== 'number' || !Number.isFinite(rawLimit))) {
         throw new FeedError('bad-args', 'limit 必须是 1–100 的数字。');
       }
+      const rawSort = ctx.params['sort'];
+      if (rawSort !== undefined && !ETF_SORTS.includes(rawSort as never)) {
+        throw new FeedError('bad-args', 'sort 必须是 amount / gainers / losers。');
+      }
       const limit = limitOf(ctx.params, DEFAULT_ETF_LIMIT);
-      // `fid=f6` + `po=1`：按成交额降序；`f18` 是昨收（算 change），`f4` 是没有昨收时的涨跌额。
-      const query = `pn=1&pz=${limit}&po=1&np=1&fltt=2&invt=2&fid=f6`
+      const sort = (rawSort ?? 'amount') as string;
+      // 成交额用 f6 降序；涨跌用 f3，跌幅把 po 反过来；f18 是昨收、f4 是没有昨收时的涨跌额。
+      const fid = sort === 'amount' ? 'f6' : 'f3';
+      const po = sort === 'losers' ? '0' : '1';
+      const query = `pn=1&pz=${limit}&po=${po}&np=1&fltt=2&invt=2&fid=${fid}`
         + `&fs=${FS_ETF}&fields=f2,f3,f4,f5,f6,f12,f13,f14,f15,f16,f17,f18`;
       const body = await getClist(ctx.port, query, '东财 ETF 榜单');
       return parseEtfQuotes(body);

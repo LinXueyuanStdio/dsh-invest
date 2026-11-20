@@ -514,6 +514,16 @@ export interface EtfHoldingsPayload {
 export const ETF_QUOTES_DATASET = 'eastmoney:etf-quotes';
 
 /**
+ * ETF 榜单口径：成交额（默认）、涨幅、跌幅。
+ *
+ * 同一张 `clist` 换 `fid`/`po`：成交额用 `f6`、涨跌用 `f3`，跌幅把 `po` 反过来。
+ */
+export type EtfSort = 'amount' | 'gainers' | 'losers';
+
+/** 三种口径的取值（参数校验共用）。 */
+export const ETF_SORTS: readonly EtfSort[] = ['amount', 'gainers', 'losers'];
+
+/**
  * 场内 ETF 的一行。
  *
  * `change` 是**可选的**：它的两个来源都会缺席 —— 昨收（`f18`）缺失时退到涨跌额
