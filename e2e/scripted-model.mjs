@@ -60,17 +60,17 @@ function issuedCalls(messages) {
 }
 
 /**
- * 从工具结果里找 run.create 给的 runId。
+ * 从工具结果里找 session.create 给的 executorSessionId。
  * @param {unknown} messages - 请求体的 messages。
- * @returns {string | undefined} `run_…`，没找到时 undefined。
+ * @returns {string | undefined} `es_…`，没找到时 undefined。
  */
-function findRunId(messages) {
+function findExecutorSessionId(messages) {
   if (!Array.isArray(messages)) return undefined;
   for (const message of messages) {
     for (const block of blocksOf(message)) {
       if (block['type'] !== 'tool_result') continue;
       const text = JSON.stringify(block['content'] ?? '');
-      const match = /run_[0-9a-z]{6,}/.exec(text);
+      const match = /es_[0-9a-z]{6,}/.exec(text);
       if (match !== null) return match[0];
     }
   }
@@ -143,22 +143,22 @@ function callFor(messages) {
   }
   if (last.includes(`"id":"${STRATEGY_ID}"`)) {
     return {
-      action: 'run.create',
+      action: 'session.create',
       args: {
         strategyId: STRATEGY_ID,
         accountId: ACCOUNT_ID,
-        name: `${SCRIPTED_TOKEN} run`,
-        slug: `${SCRIPTED_TOKEN}-run`,
+        name: `${SCRIPTED_TOKEN} session`,
+        slug: `${SCRIPTED_TOKEN}-session`,
       },
     };
   }
-  const runId = findRunId(messages);
-  // run.start 的结果同样带 run id；先认「已经 running」，否则会重复 start。
+  const executorSessionId = findExecutorSessionId(messages);
+  // session.start 的结果同样带 executor session id；先认「已经 running」，否则会重复 start。
   if (last.includes('"status":"running"')) {
     return {
       action: 'trade.place',
       args: {
-        runId: runId ?? 'pending',
+        executorSessionId: executorSessionId ?? 'pending',
         instrumentId: 'BTC/USDT',
         side: 'buy',
         type: 'market',
@@ -168,8 +168,8 @@ function callFor(messages) {
       },
     };
   }
-  if (runId !== undefined && last.includes(`"id":"${runId}"`)) {
-    return { action: 'run.start', args: { runId } };
+  if (executorSessionId !== undefined && last.includes(`"id":"${executorSessionId}"`)) {
+    return { action: 'session.start', args: { executorSessionId } };
   }
   return undefined;
 }
@@ -198,7 +198,7 @@ function streamFor(call, ids) {
     return [
       start,
       { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '已按要求建好 paper 账户、策略与 Run，并成交 0.001 BTC/USDT。' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '已按要求建好 paper 账户、策略与 Executor Session，并成交 0.001 BTC/USDT。' } },
       { type: 'content_block_stop', index: 0 },
       ...finish,
     ].map(sse).join('');

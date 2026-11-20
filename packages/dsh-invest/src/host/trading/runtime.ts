@@ -1287,7 +1287,7 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
    */
   async function createExecutorSessionWith(input: CreateExecutorSessionInput, seed: ExecutorSessionSeed): Promise<ExecutorSession> {
     const requested = input.execution;
-    const executorSessionId = `run_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+    const executorSessionId = `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
     /*
      * slug 必须在第一个 await 之前订下来：先读 accounts/strategies 再查重，两个并发
      * 请求会同时通过检查，然后写同一个目录。预留失败要释放，否则一次校验失败会
