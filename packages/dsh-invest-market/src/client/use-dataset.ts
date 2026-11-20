@@ -173,10 +173,22 @@ export function useDataset<T>(
   cache?: DatasetCache,
 ): DatasetState<T> {
   const key = paramsKey(params);
+  const identity = `${id}\u0000${key}`;
   const [state, setState] = useState<InnerState<T>>(() =>
     seedOf<T>(data, cache, id, params) ?? { status: 'loading' });
   /** 回调里要判断「现在到底有没有数据」，不能读渲染期闭包里的旧 state。 */
   const stateRef = useRef(state);
+  /*
+   * dataset id / 参数换了就是另一份数据。详情 tab 的多来源回退会换 id；如果
+   * 不在这里重置，上一份数据的 error/ready 会先多活一帧，让回退逻辑误判。
+   */
+  const [renderedIdentity, setRenderedIdentity] = useState(identity);
+  if (renderedIdentity !== identity) {
+    setRenderedIdentity(identity);
+    const next = seedOf<T>(data, cache, id, params) ?? { status: 'loading' };
+    stateRef.current = next;
+    setState(next);
+  }
   const [generation, setGeneration] = useState(0);
 
   const retry = useCallback(() => {
@@ -279,7 +291,7 @@ export function useDataset<T>(
       off();
     };
     // `key` 覆盖 params 的内容；params 对象本身不参与依赖，避免每次渲染重订阅。
-  }, [data, id, key, nonce, generation, retry, cache]);
+  }, [data, identity, nonce, generation, retry, cache]);
 
   // `retry` 每次渲染都是同一个 callback；把它挂到每个状态上，分区就能在任何
   // 非实时态（cached / stale）给出重试入口，而不只是 error。
