@@ -118,7 +118,8 @@ describe('SimulatorPage', () => {
     ] as readonly ExecutorInfo[];
     const { container } = await mountPage([READY, NEEDS], vi.fn(), executors);
     const text = container.textContent ?? '';
-    expect(container.querySelectorAll('[data-installation]')).toHaveLength(3);
+    // /executors 是主表：NEEDS 的现货没有对应 paper 执行器，不再出现；usdm 有安装行、coinm 补空行。
+    expect(container.querySelectorAll('[data-installation]')).toHaveLength(2);
     expect(container.querySelectorAll('[data-state="new"]')).toHaveLength(1);
     expect(text).toContain('从未下载');
     // 筛选「从未下载」只剩这一行。
