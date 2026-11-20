@@ -256,22 +256,23 @@
   .trade-chart-body { padding: 7px 9px 5px; }
   .trade-chart-body svg { display: block; width: 100%; height: auto; }
   .chart-foot { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--dim); font-family: var(--mono); font-size: 9px; padding: 0 10px 8px; }
+  .record-list { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 10px; }
+  .record-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); padding: 9px 10px; }
+  .record-head { display: flex; align-items: center; gap: 7px; }
+  .record-title { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .record-title b { color: var(--text); font-size: 11.5px; font-weight: 600; }
+  .record-title span { color: var(--dim); font-family: var(--mono); font-size: 9.5px; }
+  .record-head .pill { margin-left: auto; }
+  .record-kv { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; color: var(--muted); font-family: var(--mono); font-size: 10px; }
+  .record-kv b { margin-right: 3px; color: var(--dim); font-weight: 500; }
+  .record-note { margin-top: 5px; color: var(--dim); font-size: 9.5px; line-height: 1.5; }
   .range { display: flex; gap: 2px; margin-left: auto; }
   .range button { height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--dim); font-size: 9px; }
   .range button.on { color: var(--text); background: var(--panel-3); border-color: var(--line-2); }
-  .trade-table-wrap { overflow: auto; max-height: 220px; }
-  .trade-table { width: 100%; border-collapse: collapse; font-size: 10px; }
-  .trade-table th { position: sticky; top: 0; z-index: 2; background: var(--panel-3); color: var(--dim); text-align: left; font-weight: 600; font-size: 9px; letter-spacing: .03em; text-transform: uppercase; padding: 6px 7px; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
-  .trade-table td { padding: 6px 7px; border-bottom: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
-  .trade-table tr:last-child td { border-bottom: 0; }
-  .trade-table .mono { font-family: var(--mono); color: var(--text); }
-  .trade-table .actions { display: flex; gap: 4px; }
-  .trade-table .actions button { height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--muted); font-size: 9px; }
   @media (max-width: 560px) {
     .trade-head { flex-wrap: wrap; }
     .trade-kpis { grid-template-columns: 1fr 1fr; }
     .trade-card-head { flex-wrap: wrap; }
-    .trade-table-wrap { max-height: 240px; }
   }
 
   /* executor dock */
@@ -304,7 +305,30 @@
   .dock-row .dr-actions { display: flex; gap: 4px; margin-left: auto; }
   .dock-row .pill { margin-left: auto; }
   .dock-empty { padding: 18px; text-align: center; color: var(--dim); font-size: 10.5px; }
-  .order-form { display: block; }
+  .dock-group-label { margin: 3px 1px -2px; color: var(--dim); font-size: 9px; letter-spacing: .08em; }
+  .order-form { display: grid; grid-template-columns: minmax(0, 1fr) 190px; column-gap: 12px; align-items: start; }
+  .order-form > .type-seg, .order-form > .side-seg, .order-form > .field, .order-form > .size-box, .order-form > .opt-grid { grid-column: 1; }
+  .order-form > .order-book { grid-column: 2; grid-row: 1 / span 5; align-self: stretch; }
+  .order-form > .order-submit { grid-column: 1 / -1; }
+  .order-prompt { border: 1px dashed var(--line-2); border-radius: 9px; padding: 22px 16px; text-align: center; color: var(--dim); font-size: 10.5px; line-height: 1.6; }
+  .order-prompt b { display: block; margin-bottom: 3px; color: var(--muted); font-size: 11.5px; }
+  .order-book { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); overflow: hidden; }
+  .ob-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); color: var(--dim); font-size: 9px; }
+  .ob-head b { color: var(--muted); font-size: 9.5px; font-weight: 600; }
+  .ob-head span { font-family: var(--mono); font-size: 8.5px; }
+  .ob-cols { display: flex; justify-content: space-between; padding: 3px 8px 1px; color: var(--dim); font-size: 8px; }
+  .ob-asks, .ob-bids { display: flex; flex-direction: column; justify-content: space-evenly; flex: 1; padding: 2px 0; }
+  .ob-row { position: relative; z-index: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 17px; padding: 0 8px; font-family: var(--mono); font-size: 9px; }
+  .ob-row > * { position: relative; z-index: 1; }
+  .ob-depth { position: absolute; top: 1px; right: 0; bottom: 1px; left: auto; z-index: 0; border-radius: 2px; }
+  .ob-depth.ask { background: color-mix(in srgb, var(--red) 13%, transparent); }
+  .ob-depth.bid { background: color-mix(in srgb, var(--green) 12%, transparent); }
+  .ob-price.ask { color: var(--red); }
+  .ob-price.bid { color: var(--green); }
+  .ob-size { color: var(--muted); }
+  .ob-mid { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--panel); font-family: var(--mono); font-size: 10px; color: var(--text); }
+  .ob-mid span { color: var(--dim); font-size: 8px; }
+  .ob-foot { display: flex; justify-content: space-between; padding: 4px 8px 5px; color: var(--dim); font-family: var(--mono); font-size: 8px; }
   .type-seg { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 0 0 7px; }
   .type-seg button { height: 28px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--dim); font-size: 11.5px; }
   .type-seg button.on { color: var(--text); border-bottom-color: var(--text); }
@@ -377,13 +401,10 @@
   .executor-trigger { height: 28px; display: inline-flex; align-items: center; gap: 4px; padding: 0 4px 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font-size: 13px; line-height: 20px; font-weight: 400; }
   .executor-trigger:hover { background: var(--panel-3); }
   .executor-trigger .exec-market { color: var(--dim); }
+  .executor-trigger .exec-market:empty { display: none; }
   .executor-trigger svg { color: var(--dim); transition: transform .15s ease; }
   .executor-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
   .executor-menu { position: fixed; z-index: 60; width: 240px; padding: 5px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); box-shadow: 0 16px 40px rgba(0,0,0,.34); }
-  .executor-option { width: 100%; height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 13px; text-align: left; }
-  .executor-option:hover { background: var(--panel-2); color: var(--text); }
-  .executor-option .exec-market { color: var(--dim); }
-  .executor-option .exec-check { margin-left: auto; color: var(--green); }
   [hidden] { display: none !important; }
 
   .empty { height: 100%; display: grid; place-items: center; text-align: center; color: var(--dim); padding: 30px; }
@@ -398,6 +419,9 @@
     .title-copy h1 { font-size: 14.5px; }
     .tabs { gap: 18px; }
     .head-actions .icon-btn { width: 28px; height: 28px; }
+  }
+  @media (min-width: 1001px) and (max-width: 1100px) {
+    .opt-grid { grid-template-columns: 1fr; }
   }
   @media (max-width: 1000px) {
     .app { grid-template-columns: 1fr; }
@@ -429,10 +453,12 @@
     .dock-approval { flex-wrap: wrap; }
     .dock-approval .da-actions { margin-left: 15px; }
     .dock-kpis { grid-template-columns: 1fr; }
+    .order-form { grid-template-columns: 1fr; }
+    .order-form > .order-book { grid-column: 1; grid-row: auto; min-height: 200px; }
+    .order-submit { position: static; }
     .account-menu { width: min(222px, calc(100vw - 24px)); }
     .acct-grid, .two-col { grid-template-columns: 1fr; }
   }
-  .trade-table-wrap.trade-table-wrap--page { max-height: none; }
   .page-card { margin-bottom: 0; }
 
   @media (pointer: coarse) {
@@ -532,7 +558,7 @@
 
     <div class="body">
       <section class="pane" id="pane-chat" role="tabpanel" aria-labelledby="tab-chat" data-panel="chat">
-        <div class="turn-sep"><span class="tag">Turn 12</span> <b>10:03</b> bar close · BTCUSDT 1m <span class="tag">Binance</span></div>
+        <div class="turn-sep" data-account="binance"><span class="tag">Turn 12</span> <b>10:03</b> bar close · BTCUSDT 1m <span class="tag">Binance</span></div>
 
         <article class="card card--session">
           <div class="card-head">
@@ -542,7 +568,7 @@
           </div>
         </article>
 
-        <article class="card card--action">
+        <article class="card card--action" data-account="binance">
           <div class="card-head">
             <span class="actor you">YOU</span>
             <div class="card-title"><div class="name">order.place <span class="pill ok">accepted</span></div><div class="meta">Binance Perp <span>·</span> admission=next-step <span>·</span> action a-7f3a</div></div>
@@ -555,7 +581,7 @@
           <div class="card-foot"><button class="mini" type="button">查看 action</button><button class="mini" type="button">复制 rationale</button></div>
         </article>
 
-        <article class="card card--obs">
+        <article class="card card--obs" data-account="binance">
           <div class="card-head">
             <span class="actor">OBS</span>
             <div class="card-title"><div class="name">market/observation</div><div class="meta">BTCUSDT · 1m close <span>·</span> 68,420.5 <span>·</span> volume 2.4×</div></div>
@@ -564,7 +590,7 @@
           <div class="card-body"><div class="kv"><span><b>source</b> binance-ws</span><span><b>bar</b> 10:02:00Z</span><span><b>gap</b> no</span><span><b>tick</b> 68,418.2</span></div></div>
         </article>
 
-        <article class="card card--venue">
+        <article class="card card--venue" data-account="binance">
           <div class="card-head">
             <span class="actor">VENUE</span>
             <div class="card-title"><div class="name">venue/call · Binance Perp <span class="pill ok">ack</span></div><div class="meta">POST /fapi/v1/order <span>·</span> 38 ms <span>·</span> orderId 123456789</div></div>
@@ -573,7 +599,7 @@
           <div class="card-body"><div class="kv"><span><b>clientOrderId</b> dsh-842-7f3a</span><span><b>status</b> NEW</span><span><b>fills</b> 0</span></div></div>
         </article>
 
-        <article class="card card--agent">
+        <article class="card card--agent" data-account="binance">
           <div class="card-head">
             <span class="actor agent">AGENT</span>
             <div class="card-title"><div class="name">order.place <span class="pill ok">filled</span></div><div class="meta">Binance Perp <span>·</span> admission=next-turn <span>·</span> action a-7f3b</div></div>
@@ -586,7 +612,7 @@
           </div>
         </article>
 
-        <article class="card card--stock" data-approval-action-card>
+        <article class="card card--stock" data-approval-action-card data-account="longbridge">
           <div class="card-head">
             <span class="actor auto">AUTO</span>
             <div class="card-title"><div class="name">order.place · Longbridge <span class="pill warn">queued</span></div><div class="meta">0700.HK <span>·</span> BUY 100 <span>·</span> limit 380.20</div></div>
@@ -597,7 +623,7 @@
 
 
 
-        <article class="card card--reconcile">
+        <article class="card card--reconcile" data-account="binance">
           <div class="card-head">
             <span class="actor">SYS</span>
             <div class="card-title"><div class="name">reconcile · Binance Perp <span class="pill ok">no diff</span></div><div class="meta">open orders 2 · positions 1 · balances 1</div></div>
@@ -612,7 +638,7 @@
           <span class="chev">›</span>
         </button>
 
-        <article class="card card--error">
+        <article class="card card--error" data-account="longbridge">
           <div class="card-head">
             <span class="actor">ERR</span>
             <div class="card-title"><div class="name">venue/call · Longbridge <span class="pill bad">timeout</span></div><div class="meta">submit 0700.HK · 15s · retry 1/3</div></div>
@@ -688,39 +714,27 @@
           <div class="chart-foot"><span>起始 100.0</span><span data-eq-now>当前 108.4</span><span data-eq-dd>最大回撤 -2.1%</span></div>
         </div>
 
-        <div class="trade-card">
-          <div class="trade-card-head"><h3>持仓</h3><div class="right"><button class="mini" type="button">Close all</button></div></div>
-          <div class="trade-table-wrap">
-            <table class="trade-table" aria-label="持仓">
-              <thead><tr><th scope="col">venue</th><th scope="col">symbol</th><th scope="col">side</th><th scope="col">qty</th><th scope="col">avg</th><th scope="col">mark</th><th scope="col">uPnL</th><th scope="col">action</th></tr></thead>
-              <tbody>
-                <tr data-account="binance"><td>Binance</td><td class="mono">BTCUSDT</td><td><span class="pill ok">LONG</span></td><td class="mono">0.05</td><td class="mono">68,418.0</td><td class="mono">68,420.5</td><td class="mono up">+$0.13</td><td><div class="actions"><button type="button">平仓</button><button type="button">保护</button></div></td></tr>
-                <tr data-account="longbridge"><td>Longbridge</td><td class="mono">0700.HK</td><td><span class="pill ok">LONG</span></td><td class="mono">100</td><td class="mono">378.90</td><td class="mono">380.20</td><td class="mono up">+HK$130</td><td><div class="actions"><button type="button">平仓</button><button type="button">保护</button></div></td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="trade-card">
-          <div class="trade-card-head"><h3>挂单</h3><span class="hint" data-open-orders-hint>2 open</span></div>
-          <div class="trade-table-wrap">
-            <table class="trade-table" aria-label="挂单" data-open-orders-table><thead><tr><th scope="col">venue</th><th scope="col">symbol</th><th scope="col">side</th><th scope="col">qty</th><th scope="col">price</th><th scope="col">filled</th><th scope="col">status</th><th scope="col">action</th></tr></thead><tbody>
-              <tr data-account="binance"><td>Binance</td><td class="mono">BTCUSDT</td><td><span class="pill ok">BUY</span></td><td class="mono">0.02</td><td class="mono">68,420.0</td><td class="mono">0.03 / 0.05</td><td><span class="pill warn">NEW</span></td><td><div class="actions"><button type="button">撤单</button></div></td></tr>
-              <tr data-account="longbridge" data-approval-order-row><td>Longbridge</td><td class="mono">0700.HK</td><td><span class="pill ok">BUY</span></td><td class="mono">100</td><td class="mono">380.20</td><td class="mono">0 / 100</td><td><span class="pill warn" data-approval-order-status>QUEUED</span></td><td><div class="actions"><button type="button">撤单</button></div></td></tr>
-            </tbody></table>
-          </div>
-        </div>
 
       </section>
       <section class="pane" id="pane-history" role="tabpanel" aria-labelledby="tab-history" data-panel="history" hidden>
         <div class="trade-card page-card">
           <div class="trade-card-head"><h3>订单历史</h3><span class="hint" data-history-count>3 笔</span></div>
-          <div class="trade-table-wrap trade-table-wrap--page">
-            <table class="trade-table" aria-label="历史订单" data-history-table><thead><tr><th scope="col">time</th><th scope="col">venue</th><th scope="col">symbol</th><th scope="col">side</th><th scope="col">qty</th><th scope="col">price</th><th scope="col">status</th></tr></thead><tbody>
-              <tr data-account="binance"><td>10:03</td><td>Binance</td><td class="mono">BTCUSDT</td><td>BUY</td><td class="mono">0.05</td><td class="mono">68,418</td><td><span class="pill ok">FILLED</span></td></tr>
-              <tr data-account="binance"><td>09:58</td><td>Binance</td><td class="mono">BTCUSDT</td><td>SELL</td><td class="mono">0.02</td><td class="mono">68,100</td><td><span class="pill ok">FILLED</span></td></tr>
-              <tr data-account="longbridge"><td>09:31</td><td>Longbridge</td><td class="mono">0700.HK</td><td>BUY</td><td class="mono">100</td><td class="mono">378.90</td><td><span class="pill ok">FILLED</span></td></tr>
-            </tbody></table>
+                    <div class="record-list" data-history-list>
+            <article class="record-card" data-account="binance">
+              <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · BUY</b><span>Binance Perp · 10:03:04 · orderId 123456789</span></div><span class="pill ok">FILLED</span></div>
+              <div class="record-kv"><span><b>qty</b>0.05 BTC</span><span><b>price</b>68,418.0</span><span><b>type</b>limit</span><span><b>fee</b>$1.71</span></div>
+              <div class="record-note">reduceOnly false · 100% filled · USDT 结算</div>
+            </article>
+            <article class="record-card" data-account="binance">
+              <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · SELL</b><span>Binance Perp · 09:58 · orderId 123455901</span></div><span class="pill ok">FILLED</span></div>
+              <div class="record-kv"><span><b>qty</b>0.02 BTC</span><span><b>price</b>68,100.0</span><span><b>type</b>limit</span><span><b>fee</b>$0.68</span></div>
+              <div class="record-note">reduceOnly true · 100% filled · USDT 结算</div>
+            </article>
+            <article class="record-card" data-account="longbridge">
+              <div class="record-head"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="record-title"><b>0700.HK · BUY</b><span>Longbridge · 09:31 · TIF DAY</span></div><span class="pill ok">FILLED</span></div>
+              <div class="record-kv"><span><b>qty</b>100 股</span><span><b>price</b>378.90 HKD</span><span><b>lot</b>100</span><span><b>fee</b>HK$5.00</span></div>
+              <div class="record-note">港股 T+0 · 整手成交 · HKD 结算</div>
+            </article>
           </div>
         </div>
       </section>
@@ -728,12 +742,22 @@
       <section class="pane" id="pane-fills" role="tabpanel" aria-labelledby="tab-fills" data-panel="fills" hidden>
         <div class="trade-card page-card">
           <div class="trade-card-head"><h3>成交历史</h3><span class="hint" data-fills-count>3 笔</span></div>
-          <div class="trade-table-wrap trade-table-wrap--page">
-            <table class="trade-table" aria-label="成交" data-fills-table><thead><tr><th scope="col">time</th><th scope="col">venue</th><th scope="col">symbol</th><th scope="col">side</th><th scope="col">qty</th><th scope="col">price</th><th scope="col">fee</th></tr></thead><tbody>
-              <tr data-account="binance"><td>10:03</td><td>Binance</td><td class="mono">BTCUSDT</td><td>BUY</td><td class="mono">0.05</td><td class="mono">68,418</td><td class="mono">$1.71</td></tr>
-              <tr data-account="binance"><td>09:58</td><td>Binance</td><td class="mono">BTCUSDT</td><td>SELL</td><td class="mono">0.02</td><td class="mono">68,100</td><td class="mono">$0.68</td></tr>
-              <tr data-account="longbridge"><td>09:31</td><td>Longbridge</td><td class="mono">0700.HK</td><td>BUY</td><td class="mono">100</td><td class="mono">378.90</td><td class="mono">HK$5</td></tr>
-            </tbody></table>
+                    <div class="record-list" data-fills-list>
+            <article class="record-card" data-account="binance">
+              <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · BUY</b><span>Binance Perp · 10:03:04 · trade 842-1</span></div><span class="pill ok">FILLED</span></div>
+              <div class="record-kv"><span><b>qty</b>0.05 BTC</span><span><b>price</b>68,418.0</span><span><b>notional</b>$3,420.90</span><span><b>fee</b>$1.71</span></div>
+              <div class="record-note">taker · order 123456789 · USDT 结算</div>
+            </article>
+            <article class="record-card" data-account="binance">
+              <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · SELL</b><span>Binance Perp · 09:58 · trade 842-0</span></div><span class="pill ok">FILLED</span></div>
+              <div class="record-kv"><span><b>qty</b>0.02 BTC</span><span><b>price</b>68,100.0</span><span><b>notional</b>$1,362.00</span><span><b>fee</b>$0.68</span></div>
+              <div class="record-note">maker · order 123455901 · USDT 结算</div>
+            </article>
+            <article class="record-card" data-account="longbridge">
+              <div class="record-head"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="record-title"><b>0700.HK · BUY</b><span>Longbridge · 09:31 · trade 842-9</span></div><span class="pill ok">FILLED</span></div>
+              <div class="record-kv"><span><b>qty</b>100 股</span><span><b>price</b>378.90 HKD</span><span><b>notional</b>HK$37,890</span><span><b>fee</b>HK$5.00</span></div>
+              <div class="record-note">港股 T+0 · 整手 100 股 · HKD 结算</div>
+            </article>
           </div>
         </div>
       </section>
@@ -762,17 +786,13 @@
             <div class="dock-list">
               <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>BUY 0.02 BTCUSDT</b><span>limit 68,420.0 · remaining 0.02 · dsh-842-7f3a</span></div><span class="pill warn">NEW</span><div class="dr-actions"><button class="mini" type="button">改价</button><button class="mini danger" type="button">撤单</button></div></div>
               <div class="dock-row" data-dock-exec="longbridge" data-approval-order-row><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="dr-main"><b>BUY 100 0700.HK</b><span>limit 380.20 · TIF DAY · approval asked</span></div><span class="pill warn" data-approval-order-status>QUEUED</span><div class="dr-actions"><button class="mini" type="button">改价</button><button class="mini danger" type="button">撤单</button></div></div>
-            </div>
-            <div class="dock-empty" data-dock-empty hidden>这个执行器在这里没有记录。</div>
-          </div>
-
-          <div class="dock-pane" id="dock-pane-algos" data-dock-pane="algos" role="tabpanel" aria-labelledby="dock-tab-algos" hidden>
-            <div class="dock-list">
+              <div class="dock-group-label">算法单</div>
               <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>保护单 · BTCUSDT</b><span>止损 67,800 · 触发后市价</span></div><span class="pill ok">ARMED</span><div class="dr-actions"><button class="mini" type="button">取消</button></div></div>
               <div class="dock-row" data-dock-exec="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="dr-main"><b>T+0 队列 · 0700.HK</b><span>limit 380.20 · TIF DAY</span></div><span class="pill warn">QUEUED</span><div class="dr-actions"><button class="mini" type="button">取消</button></div></div>
             </div>
             <div class="dock-empty" data-dock-empty hidden>这个执行器在这里没有记录。</div>
           </div>
+
 
 
 
@@ -786,6 +806,11 @@
               </div>
               <div class="ap-reason">超过本会话单笔上限 HK$30,000；批准只对这一次生效，拒绝不会下单。</div>
               <div class="ap-actions"><button class="mini danger" type="button" data-approval-action="reject">拒绝</button><button class="mini primary" type="button" data-approval-action="allow">批准本次</button></div>
+            </div>
+
+            <div class="order-prompt" data-order-prompt hidden>
+              <b>下单一次只针对一个执行器</b>
+              <span>在右下角只勾选一个账户，下单表单和盘口会显示在这里。</span>
             </div>
 
             <form class="order-form" data-order-form data-dock-exec="binance" onsubmit="return false" hidden>
@@ -810,6 +835,27 @@
                 <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>止盈/止损</span><span class="right">关闭 <button class="switch" type="button" aria-label="止盈止损"></button></span></div>
                 <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>订单选项</span><span class="right">reduceOnly</span></div>
               </div>
+
+              <aside class="order-book" aria-label="盘口">
+                <div class="ob-head"><b>盘口</b><span>BTCUSDT · USDT</span></div>
+                <div class="ob-cols"><span>价格</span><span>数量</span></div>
+                <div class="ob-asks">
+                  <div class="ob-row"><i class="ob-depth ask" style="width:28%"></i><span class="ob-price ask">68,425.0</span><span class="ob-size">0.120</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:56%"></i><span class="ob-price ask">68,424.0</span><span class="ob-size">0.340</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:18%"></i><span class="ob-price ask">68,423.0</span><span class="ob-size">0.080</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:72%"></i><span class="ob-price ask">68,422.0</span><span class="ob-size">0.510</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:36%"></i><span class="ob-price ask">68,421.0</span><span class="ob-size">0.190</span></div>
+                </div>
+                <div class="ob-mid"><b>68,420.5</b><span>价差 1.0 · 0.001%</span></div>
+                <div class="ob-bids">
+                  <div class="ob-row"><i class="ob-depth bid" style="width:44%"></i><span class="ob-price bid">68,420.0</span><span class="ob-size">0.260</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:24%"></i><span class="ob-price bid">68,419.0</span><span class="ob-size">0.150</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:68%"></i><span class="ob-price bid">68,418.0</span><span class="ob-size">0.420</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:16%"></i><span class="ob-price bid">68,417.0</span><span class="ob-size">0.090</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:52%"></i><span class="ob-price bid">68,416.0</span><span class="ob-size">0.330</span></div>
+                </div>
+                <div class="ob-foot"><span>买 61%</span><span>卖 39%</span></div>
+              </aside>
               <div class="order-submit">
                 <div class="summary">
                   <span class="k">订单价值</span><span class="v strong">$3,421.03</span>
@@ -843,6 +889,27 @@
                 <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>止盈/止损</span><span class="right">关闭 <button class="switch" type="button" aria-label="止盈止损"></button></span></div>
                 <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>订单选项</span><span class="right">TIF DAY</span></div>
               </div>
+
+              <aside class="order-book" aria-label="盘口">
+                <div class="ob-head"><b>盘口</b><span>0700.HK · HKD</span></div>
+                <div class="ob-cols"><span>价格</span><span>数量(手)</span></div>
+                <div class="ob-asks">
+                  <div class="ob-row"><i class="ob-depth ask" style="width:30%"></i><span class="ob-price ask">380.80</span><span class="ob-size">12 手</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:20%"></i><span class="ob-price ask">380.70</span><span class="ob-size">8 手</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:62%"></i><span class="ob-price ask">380.60</span><span class="ob-size">20 手</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:44%"></i><span class="ob-price ask">380.50</span><span class="ob-size">15 手</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:16%"></i><span class="ob-price ask">380.40</span><span class="ob-size">6 手</span></div>
+                </div>
+                <div class="ob-mid"><b>380.20</b><span>价差 0.20 · 0.053%</span></div>
+                <div class="ob-bids">
+                  <div class="ob-row"><i class="ob-depth bid" style="width:54%"></i><span class="ob-price bid">380.20</span><span class="ob-size">18 手</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:26%"></i><span class="ob-price bid">380.10</span><span class="ob-size">9 手</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:70%"></i><span class="ob-price bid">380.00</span><span class="ob-size">25 手</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:30%"></i><span class="ob-price bid">379.90</span><span class="ob-size">11 手</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:18%"></i><span class="ob-price bid">379.80</span><span class="ob-size">7 手</span></div>
+                </div>
+                <div class="ob-foot"><span>买 61%</span><span>卖 39%</span></div>
+              </aside>
               <div class="order-submit">
                 <div class="summary">
                   <span class="k">订单价值</span><span class="v strong">HK$38,020.00</span>
@@ -867,17 +934,18 @@
           <button class="dock-tab" type="button" role="tab" id="dock-tab-balance" aria-selected="false" aria-controls="dock-pane-balance" data-dock-tab="balance">余额</button>
           <button class="dock-tab" type="button" role="tab" id="dock-tab-positions" aria-selected="false" aria-controls="dock-pane-positions" data-dock-tab="positions">持仓</button>
           <button class="dock-tab" type="button" role="tab" id="dock-tab-orders" aria-selected="false" aria-controls="dock-pane-orders" data-dock-tab="orders">挂单</button>
-          <button class="dock-tab" type="button" role="tab" id="dock-tab-algos" aria-selected="false" aria-controls="dock-pane-algos" data-dock-tab="algos">算法</button>
         </div>
         <div class="executor-picker">
-          <button class="executor-trigger" type="button" data-executor-trigger aria-haspopup="listbox" aria-expanded="false" aria-label="选择执行器：Binance Perp">
+          <button class="executor-trigger" type="button" data-executor-trigger aria-haspopup="dialog" aria-expanded="false" aria-label="选择执行器：Binance Perp">
             <span class="exec-name" data-executor-name>Binance</span><span class="exec-market" data-executor-market>Perp</span>
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </button>
-          <div class="executor-menu" data-executor-menu role="listbox" aria-label="执行器" hidden>
-            <button class="executor-option" type="button" role="option" data-executor="binance" aria-selected="true"><span class="exec-name">Binance</span><span class="exec-market">Perp</span><span class="exec-check">✓</span></button>
-            <button class="executor-option" type="button" role="option" data-executor="longbridge" aria-selected="false"><span class="exec-name">Longbridge</span><span class="exec-market">Stock</span><span class="exec-check"></span></button>
+          <div class="executor-menu" data-executor-menu role="group" aria-label="选择执行器" hidden>
+            <div class="am-title">执行器</div>
+            <label class="account-option"><input type="checkbox" checked data-executor-toggle="binance"><span class="venue-icon">B</span><span class="ao-main"><span>Binance</span><span class="ao-sub">Perp · acc-01</span></span><span class="ao-balance">$10,842.20</span></label>
+            <label class="account-option"><input type="checkbox" data-executor-toggle="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><span class="ao-main"><span>Longbridge</span><span class="ao-sub">Stock · HK-01</span></span><span class="ao-balance">HK$42,500</span></label>
           </div>
+        </div>
         </div>
       </div>
     </section>
@@ -939,9 +1007,9 @@
 
     let pendingApproval = true;
 
-    const visibleTableRows = (selector) => {
-      const table = document.querySelector(selector);
-      return table === null ? 0 : Array.from(table.querySelectorAll('tbody tr')).filter((row) => !row.hidden).length;
+    const visibleRecords = (selector) => {
+      const list = document.querySelector(selector);
+      return list === null ? 0 : Array.from(list.querySelectorAll('.record-card')).filter((card) => !card.hidden).length;
     };
 
     const updateCounts = () => {
@@ -949,9 +1017,8 @@
         const el = document.querySelector(selector);
         if (el !== null) el.textContent = text;
       };
-      setText('[data-history-count]', `${visibleTableRows('[data-history-table]')} 笔`);
-      setText('[data-fills-count]', `${visibleTableRows('[data-fills-table]')} 笔`);
-      setText('[data-open-orders-hint]', `${visibleTableRows('[data-open-orders-table]')} open`);
+      setText('[data-history-count]', `${visibleRecords('[data-history-list]')} 笔`);
+      setText('[data-fills-count]', `${visibleRecords('[data-fills-list]')} 笔`);
     };
 
     const updateOpenKpi = () => {
@@ -1058,6 +1125,7 @@
       const approved = outcome === 'allow';
       const bubble = document.createElement('article');
       bubble.className = approved ? 'card card--decision' : 'card card--decision is-rejected';
+      bubble.dataset.account = 'longbridge';
       bubble.innerHTML = `<div class="card-head">
         <span class="actor you">YOU</span>
         <div class="card-title"><div class="name">${approved ? '批准本次' : '拒绝'} <span class="pill ${approved ? 'ok' : 'bad'}">${approved ? '已批准' : '已拒绝'}</span></div><div class="meta">Longbridge 0700.HK <span>·</span> action a-7f3c</div></div>
@@ -1085,7 +1153,7 @@
       document.querySelectorAll('[data-dock-alert]').forEach((dot) => { dot.hidden = true; });
       appendDecision(outcome);
       applyAccounts();
-      applyExecutor();
+      applyExecutors();
     };
 
     document.querySelectorAll('[data-approval-action]').forEach((button) => {
@@ -1131,25 +1199,47 @@
     const executorMenu = document.querySelector('[data-executor-menu]');
     const executorName = document.querySelector('[data-executor-name]');
     const executorMarket = document.querySelector('[data-executor-market]');
-    const executorOptions = Array.from(document.querySelectorAll('[data-executor]'));
+    const executorToggles = Array.from(document.querySelectorAll('[data-executor-toggle]'));
     const EXECUTORS = {
       binance: { name: 'Binance', market: 'Perp' },
       longbridge: { name: 'Longbridge', market: 'Stock' },
     };
-    let activeExecutor = 'binance';
+    const selectedExecutors = new Set(['binance']);
 
-    const applyExecutor = () => {
+    const updateExecutorTrigger = () => {
+      if (executorTrigger === null) return;
+      if (selectedExecutors.size === 1) {
+        const id = [...selectedExecutors][0];
+        const info = EXECUTORS[id];
+        if (executorName !== null) executorName.textContent = info.name;
+        if (executorMarket !== null) executorMarket.textContent = info.market;
+        executorTrigger.setAttribute('aria-label', `选择执行器：${info.name} ${info.market}`);
+      } else {
+        if (executorName !== null) executorName.textContent = `${selectedExecutors.size} 个账户`;
+        if (executorMarket !== null) executorMarket.textContent = '';
+        executorTrigger.setAttribute('aria-label', `选择执行器：已选 ${selectedExecutors.size} 个账户`);
+      }
+    };
+
+    const applyExecutors = () => {
+      const single = selectedExecutors.size === 1;
+      const active = single ? [...selectedExecutors][0] : null;
       dockRows.forEach((row) => {
-        const visible = row.dataset.dockExec === activeExecutor;
+        const selected = selectedExecutors.has(row.dataset.dockExec);
         const approvalRow = row.hasAttribute('data-approval-order-row');
         const orderForm = row.hasAttribute('data-order-form');
-        row.hidden = !visible || (approvalRow && !pendingApproval) || (orderForm && pendingApproval);
+        row.hidden = !selected
+          || (approvalRow && !pendingApproval)
+          || (orderForm && (pendingApproval || !single || row.dataset.dockExec !== active));
       });
+      const prompt = document.querySelector('[data-order-prompt]');
+      if (prompt !== null) prompt.hidden = pendingApproval || single;
       document.querySelectorAll('[data-dock-pane]').forEach((pane) => {
         const empty = pane.querySelector('[data-dock-empty]');
         if (empty === null) return;
         empty.hidden = Array.from(pane.querySelectorAll('.dock-row')).some((row) => !row.hidden);
       });
+      updateExecutorTrigger();
     };
 
     const closeExecutorMenu = () => {
@@ -1169,30 +1259,23 @@
       executorTrigger.setAttribute('aria-expanded', 'true');
     };
 
-    const setExecutor = (id) => {
-      activeExecutor = id;
-      const target = EXECUTORS[id];
-      if (executorName !== null) executorName.textContent = target.name;
-      if (executorMarket !== null) executorMarket.textContent = target.market;
-      executorTrigger?.setAttribute('aria-label', `选择执行器：${target.name} ${target.market}`);
-      executorOptions.forEach((option) => {
-        const on = option.dataset.executor === id;
-        option.setAttribute('aria-selected', String(on));
-        const check = option.querySelector('.exec-check');
-        if (check !== null) check.textContent = on ? '✓' : '';
-      });
-      applyExecutor();
-      closeExecutorMenu();
-    };
-
     executorTrigger?.addEventListener('click', (event) => {
       event.stopPropagation();
       if (executorMenu === null) return;
       if (executorMenu.hidden) openExecutorMenu();
       else closeExecutorMenu();
     });
-    executorOptions.forEach((option) => {
-      option.addEventListener('click', () => setExecutor(option.dataset.executor));
+
+    executorToggles.forEach((toggle) => {
+      toggle.addEventListener('change', () => {
+        const id = toggle.dataset.executorToggle;
+        if (toggle.checked) selectedExecutors.add(id);
+        else {
+          if (selectedExecutors.size === 1) { toggle.checked = true; return; }
+          selectedExecutors.delete(id);
+        }
+        applyExecutors();
+      });
     });
 
     // ── 头部菜单 / 复制 / 主题 ───────────────────────────────────────
@@ -1245,7 +1328,7 @@
     });
 
     applyAccounts();
-    applyExecutor();
+    applyExecutors();
     if (new URLSearchParams(location.search).get('theme') === 'light') root.dataset.theme = 'light';
   })();
 </script>
