@@ -465,7 +465,24 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     const prepareDialog = page.getByTestId('downloads-new-dialog');
     await expect(prepareDialog).toBeVisible({ timeout: 10_000 });
     await expect(prepareDialog.locator('select').first()).not.toHaveValue('');
+    const dialogBox = await page.evaluate(() => {
+      const backdrop = document.querySelector('.dsh-invest-downloads-modal-backdrop');
+      const dialog = document.querySelector('[data-testid="downloads-new-dialog"]');
+      const rect = backdrop?.getBoundingClientRect();
+      const style = backdrop === null ? null : getComputedStyle(backdrop);
+      return {
+        backdrop: rect === undefined ? null : { x: rect.x, y: rect.y, w: rect.width, h: rect.height },
+        dialog: dialog === null ? null : { x: dialog.getBoundingClientRect().x, y: dialog.getBoundingClientRect().y },
+        position: style?.position,
+        display: style?.display,
+        parent: backdrop?.parentElement?.tagName,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+      };
+    });
+    console.info(`[us23] dialog-box ${JSON.stringify(dialogBox)}`);
     await prepareDialog.screenshot({ path: testInfo.outputPath('us23-prepare-dialog.png') });
+    await page.screenshot({ path: testInfo.outputPath('us23-prepare-dialog-page.png') });
     await page.keyboard.press('Escape');
     await expect(prepareDialog).toHaveCount(0);
 

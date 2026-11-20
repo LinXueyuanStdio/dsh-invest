@@ -13087,8 +13087,17 @@ const CSS = `
  * 它确实跟着视口走;而面板内部的布局仍由容器查询管。
  */
 .dsh-invest-downloads-modal-backdrop {
+  /*
+   * 用 100vw/100vh 而不是 inset:0：弹窗虽然 portal 到 body，但宿主 shell 里可能有
+   * container-type 的祖先（.dsh-invest-trade 就是 inline-size 容器），layout containment
+   * 会把 position:fixed 的包含块缩成那个祖先 —— 实测弹窗被挤到左下角。
+   */
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
   z-index: 60;
   display: flex;
   align-items: center;
@@ -13120,6 +13129,13 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-1, #1b1b1f);
   color: var(--dsw-alias-label-primary, inherit);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+
+.dsh-invest-downloads-dialog-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
 }
 
 .dsh-invest-downloads-dialog.is-wide {
