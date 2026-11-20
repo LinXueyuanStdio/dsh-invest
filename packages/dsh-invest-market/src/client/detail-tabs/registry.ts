@@ -16,6 +16,8 @@ import { ResearchTab } from './research.tsx';
 import { OwnershipTab } from './ownership.tsx';
 import { EtfHoldingsTab } from './etf-holdings.tsx';
 import { IndexValuationTab } from './index-valuation.tsx';
+import { GlobalQuoteTab } from './global-quote.tsx';
+import { globalIdOf } from '../instrument-link.ts';
 import { etfHoldingsOf } from '../instrument-link.ts';
 import { eastmoneyStockOf } from '../instrument-link.ts';
 import { boardCodeOfInstrument, indexCodeOfInstrument } from '../instrument-link.ts';
@@ -23,6 +25,14 @@ import type { DetailTabDeps, DetailTabSpec } from './types.ts';
 
 /** 目前注册的 tab；Phase 2/3 往这里加。 */
 export const DETAIL_TABS: readonly DetailTabSpec[] = [
+  {
+    id: 'market:global-quote',
+    titleKey: 'detail.globalQuote',
+    templates: ['market:quote'],
+    order: 30,
+    when: (ctx) => globalIdOf(ctx.target.instrumentId) !== undefined,
+    render: (ctx, deps) => createElement(GlobalQuoteTab, { ctx, deps }),
+  },
   {
     id: 'market:index-valuation',
     titleKey: 'detail.valuation',
