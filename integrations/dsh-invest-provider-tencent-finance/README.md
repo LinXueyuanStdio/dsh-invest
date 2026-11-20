@@ -30,14 +30,15 @@
 
 ## dataset（行情侧栏）
 
-两个只读 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有
-标的与周期轴）。注意二者形状不同：`tencent:index-quotes` 是横截面快照，
+三个只读 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有
+标的与周期轴）。形状不同：`tencent:index-quotes` / `tencent:quotes` 是横截面快照，
 `tencent:turnover` 是按交易日的**时间序列**：
 
 | id | 载荷 | 取数 |
 |---|---|---|
 | `tencent:index-quotes` | `{ marketStatus, quotes: [{ id, ticker, price, previousClose, open, high, low, change, changePct, amount, marketTime }], unavailable }` | `qt.gtimg.cn` 一次取四个指数（上证/深成/创业板/科创综指）；5s |
 | `tencent:turnover` | `{ points: [{ date, amount }] }`（元；升序） | 近 N 个交易日两市成交额：沪 `sh000001` + 深 `sz399001` 的**日成交额**相加；60s |
+| `tencent:quotes` | `{ quotes: [{ symbol, price, previousClose, open, high, low, change, changePct, amount, marketTime }], unavailable }` | `qt.gtimg.cn` 一次取 `symbols` 里的最多 100 只（`sh/sz/bj` + 6 位，逗号分隔）；5s |
 
 - `marketStatus` 是 `preopen | auction | trading | break | closed`，按上海墙钟与
   「行情日期是不是今天」判；节假日不在这里维护日历，直接折 `closed`。
@@ -58,6 +59,10 @@
   不要把它当成同比（引用方也不要自己补 0 或拿全天额冒充）。
 - 上游是 GBK；本包只读数值与 ASCII 时间，**载荷不带中文名**，标签由界面自己写。
 - 空/部分：一个指数坏行只进 `unavailable`；四个全坏才折 `upstream-error`。
+- **批量行情**（`tencent:quotes`）给成分股/持仓的**当前可见块**用：`symbols` 去重后
+  最多 100 只，空/非法/超量都是 `bad-args` 且不发请求；一行坏只进 `unavailable`，
+  整个响应没有 `v_` 行才折 `upstream-error`。载荷只带代码与数值，不带中文名
+  （名字由成分/持仓 dataset 给）。
 
 ## 首页发现页「成交趋势」卡
 

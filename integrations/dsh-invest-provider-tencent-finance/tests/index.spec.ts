@@ -48,7 +48,7 @@ describe('apply', () => {
     apply(ctx);
 
     expect(manifests).toHaveLength(6); // tencent + .sh/.sz/.bj/.hk + tencent-1d
-    expect(datasets.map((one) => one.id)).toEqual(['tencent:index-quotes', 'tencent:turnover']);
+    expect(datasets.map((one) => one.id)).toEqual(['tencent:index-quotes', 'tencent:turnover', 'tencent:quotes']);
     expect(manifests[0]!.id).toBe('tencent');
     // 客户端的前缀解析只认 /sources 的 id/aliases；`SSE:600519` 这类导入靠这段别名。
     expect(manifests[0]!.aliases).toEqual(['SSE', 'SZSE', 'BSE']);
