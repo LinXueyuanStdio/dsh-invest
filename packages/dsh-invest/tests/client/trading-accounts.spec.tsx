@@ -146,6 +146,17 @@ describe('TradingAccounts', () => {
     view.unmount();
   });
 
+  test('shows the host egress IP in the connect dialog', async () => {
+    const { api } = fakeApi();
+    api.egressIp = async () => ({ ip: '203.0.113.7' });
+    const view = mount(<TradingAccounts t={t} api={api} />);
+    await flush(() => {});
+    await openProvider(view, 'binance');
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(view.text()).toContain('203.0.113.7');
+    view.unmount();
+  });
+
   test('testnet/live keep the safe defaults and never send a starting balance', async () => {
     const { api, calls } = fakeApi();
     const view = mount(<TradingAccounts t={t} api={api} />);

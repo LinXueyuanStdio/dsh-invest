@@ -15,7 +15,9 @@ import type { TradingRuntime } from './runtime.ts';
 import { LOCALE_HEADER, SESSION_HEADER } from '../../shared/session.ts';
 import { setApprovalLocale } from './approval-locale.ts';
 import { probeEgressIp } from './egress.ts';
-import type { EgressFetch } from '../feed/egress.ts';
+import { createEgressFetch, type EgressFetch, type EgressResponse } from '../feed/egress.ts';
+import { parseProxyUrl } from '../feed/proxy.ts';
+import type { ProxySettings } from '../../shared/settings.ts';
 import { ExchangeError, type ExchangeService } from './exchanges.ts';
 import type { LakeRouteDeps } from '../lake/routes.ts';
 import { parseSeriesId } from '../lake/paths.ts';
@@ -385,13 +387,50 @@ export async function handleTradingRoute(
     }
 
     if (path === '/egress-ip') {
-      if (method !== 'GET' && method !== 'HEAD') {
+      if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      const found = options.fetch === undefined
-        ? await runtime.egressIp()
-        : await probeEgressIp(options.fetch as unknown as EgressFetch);
+      /*
+       * 白名单要填的是**这把 Key 真正会用的**出口 IP，而它不仅取决于全局代理：
+       * 交易所连接还能选「不使用代理」或专用代理。GET 保持旧语义（全局代理），
+       * POST 带上这次选择。探测目标仍然写死（见 egress.ts），入参只影响从哪出去。
+       */
+      const direct: EgressFetch = options.fetch === undefined
+        ? (url, init) => fetch(url, init) as unknown as Promise<EgressResponse>
+        : options.fetch as unknown as EgressFetch;
+      let proxy: ProxySettings | undefined;
+      if (method === 'POST') {
+        const body = await readJson(req);
+        if (!body.ok) {
+          send(res, 400, { code: 'bad-args', message: body.message });
+          return true;
+        }
+        const raw = typeof body.value === 'object' && body.value !== null && !Array.isArray(body.value)
+          ? body.value as Record<string, unknown>
+          : {};
+        const spec = typeof raw['proxy'] === 'object' && raw['proxy'] !== null && !Array.isArray(raw['proxy'])
+          ? raw['proxy'] as Record<string, unknown>
+          : {};
+        const mode = spec['mode'];
+        if (mode === 'none') {
+          proxy = { enabled: false, url: '' };
+        } else if (mode === 'custom') {
+          const url = typeof spec['url'] === 'string' ? spec['url'].trim() : '';
+          // 地址不可用时不能静默回退直连：那会把一个「直连 IP」当成专用代理的出口报上去。
+          if (parseProxyUrl(url) === undefined) {
+            send(res, 400, { code: 'bad-args', message: '专用代理地址不可用(只支持 http://)。' });
+            return true;
+          }
+          proxy = { enabled: true, url };
+        } else if (mode !== 'global') {
+          send(res, 400, { code: 'bad-args', message: 'proxy.mode 必须是 global / none / custom。' });
+          return true;
+        }
+      }
+      const found = proxy === undefined
+        ? (options.fetch === undefined ? await runtime.egressIp() : await probeEgressIp(direct))
+        : await probeEgressIp(createEgressFetch(proxy, { fetchImpl: direct }));
       if (found === undefined) {
         send(res, 502, { code: 'egress-ip-unavailable', message: '无法探测当前出口 IP。' });
         return true;

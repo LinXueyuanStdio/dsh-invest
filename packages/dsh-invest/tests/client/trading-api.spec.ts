@@ -24,6 +24,26 @@ describe('trading api', () => {
     await expect(array.readState()).rejects.toThrow('形状不符');
   });
 
+  it('probes the egress IP on the path the form selected', async () => {
+    const global = apiWith({ ip: '203.0.113.7', source: 'ifconfig.me', at: 1 });
+    await expect(global.api.egressIp?.()).resolves.toEqual({ ip: '203.0.113.7', source: 'ifconfig.me', at: 1 });
+    expect(global.calls[0]?.url).toBe('/dsh-invest/trading/egress-ip');
+    expect(global.calls[0]?.init?.method).toBeUndefined();
+
+    const direct = apiWith({ ip: '198.51.100.4' });
+    await expect(direct.api.egressIp?.({ mode: 'none' })).resolves.toEqual({ ip: '198.51.100.4' });
+    expect(direct.calls[0]?.init?.method).toBe('POST');
+    expect(direct.calls[0]?.init?.body).toBe(JSON.stringify({ proxy: { mode: 'none' } }));
+
+    const custom = apiWith({ ip: '198.51.100.8' });
+    await expect(custom.api.egressIp?.({ mode: 'custom', url: 'http://127.0.0.1:7890' })).resolves.toMatchObject({ ip: '198.51.100.8' });
+    // 代理地址可能带凭据,走 body 而不是 query string。
+    expect(custom.calls[0]?.init?.body).toBe(JSON.stringify({ proxy: { mode: 'custom', url: 'http://127.0.0.1:7890' } }));
+
+    // 空 IP 不是成功:白名单里填一个空值只会让 Key 全部被拒。
+    await expect(apiWith({ ip: '  ' }).api.egressIp?.()).rejects.toThrow('出口 IP 响应不完整');
+  });
+
   it('lists backtest engines and validates the response shape', async () => {
     const { api, calls } = apiWith({ engines: [{ id: 'builtin:simple' }] });
     await expect(api.listBacktestEngines?.()).resolves.toEqual([{ id: 'builtin:simple' }]);

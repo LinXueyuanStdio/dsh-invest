@@ -56,6 +56,20 @@ export interface ExchangeList {
   readonly exchanges: readonly ExchangeDescriptor[];
 }
 
+/** 宿主当前出口 IP 的探测结果。 */
+export interface EgressIp {
+  readonly ip: string;
+  readonly source?: string;
+  readonly at?: number;
+}
+
+/** 探测出口 IP 时按哪条出站路径；缺省跟随全局代理。 */
+export interface EgressIpQuery {
+  readonly mode: 'global' | 'none' | 'custom';
+  /** 仅 `mode === 'custom'`：这次连接会走的专用代理地址。 */
+  readonly url?: string;
+}
+
 /** 创建账户的入参（与 host 的 parseAccount 对齐）。 */
 export interface CreateAccountInput {
   readonly id: string;
@@ -305,6 +319,13 @@ export interface TradingApi {
   readStrategySignal?(strategyId: string): Promise<StrategySignalView>;
   /** 交易所 Key 连接(旧 host 没有这组方法;界面按 undefined 降级)。 */
   listExchanges?(): Promise<ExchangeList>;
+  /**
+   * 宿主当前出口 IP；申请交易所 API Key 时要填进 IP 白名单。
+   *
+   * 带上 `query` 就按这次连接的出站路径探测（不使用代理 / 专用代理），不带就是
+   * 全局代理。旧 host 没有这条方法；消费方必须按 undefined 降级。
+   */
+  egressIp?(query?: EgressIpQuery): Promise<EgressIp>;
   /** 探针并建连接;失败时 Error 上带 `details.capabilities`。 */
   createExchange?(input: CreateExchangeInput): Promise<{ readonly connection: ExchangeConnectionSettings; readonly settings: InvestSettings; readonly exchanges: readonly ExchangeDescriptor[] }>;
   refreshExchange?(connectionId: string): Promise<{ readonly connection: ExchangeConnectionSettings; readonly settings: InvestSettings; readonly exchanges: readonly ExchangeDescriptor[] }>;
@@ -586,6 +607,24 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
         exchanges: body['exchanges']
           .map(exchangeDescriptorOf)
           .filter((descriptor): descriptor is ExchangeDescriptor => descriptor !== undefined),
+      };
+    },
+
+    async egressIp(query) {
+      /*
+       * 全局代理走 GET（旧 host 也有这条），只有「不使用 / 专用代理」才需要 POST。
+       * 专用代理地址可能带凭据，所以走 body 而不是 query string。
+       */
+      const body = query === undefined || query.mode === 'global'
+        ? await request('/egress-ip')
+        : await post('/egress-ip', { proxy: query.mode === 'custom' ? { mode: query.mode, url: query.url ?? '' } : { mode: query.mode } }, 20_000);
+      const ip = typeof body['ip'] === 'string' ? body['ip'].trim() : '';
+      // 空 IP 不能当成成功:白名单填进去的是交易所永远不放行的地址。
+      if (ip === '') throw new Error('出口 IP 响应不完整。');
+      return {
+        ip,
+        ...(typeof body['source'] === 'string' ? { source: body['source'] } : {}),
+        ...(typeof body['at'] === 'number' ? { at: body['at'] } : {}),
       };
     },
 

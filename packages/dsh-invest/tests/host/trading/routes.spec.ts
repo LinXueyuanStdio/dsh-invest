@@ -133,8 +133,31 @@ describe('egress IP', () => {
     expect(failed).toMatchObject({ status: 502, body: { code: 'egress-ip-unavailable' } });
   });
 
-  it('rejects non-GET', async () => {
-    await expect(call('/trading/egress-ip', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+  it('probes through the egress path this key will use', async () => {
+    // 不使用代理:与全局代理的出口 IP 不是同一个,不能拿 GET 那一份顶替。
+    const direct = await call('/trading/egress-ip', {
+      method: 'POST',
+      body: { proxy: { mode: 'none' } },
+      fetch: async () => ({ ok: true, text: async () => '198.51.100.7' }) as never,
+    });
+    expect(direct).toMatchObject({ status: 200, body: { ip: '198.51.100.7' } });
+  });
+
+  it('refuses an unusable custom proxy instead of reporting the direct IP', async () => {
+    const bad = await call('/trading/egress-ip', {
+      method: 'POST',
+      body: { proxy: { mode: 'custom', url: 'socks5://127.0.0.1:7890' } },
+    });
+    expect(bad).toMatchObject({ status: 400, body: { code: 'bad-args' } });
+    const unknown = await call('/trading/egress-ip', {
+      method: 'POST',
+      body: { proxy: { mode: 'magic' } },
+    });
+    expect(unknown).toMatchObject({ status: 400, body: { code: 'bad-args' } });
+  });
+
+  it('rejects unsupported methods', async () => {
+    await expect(call('/trading/egress-ip', { method: 'PUT' })).resolves.toMatchObject({ status: 405 });
   });
 
   it('validates unknown-order resolution requests', async () => {

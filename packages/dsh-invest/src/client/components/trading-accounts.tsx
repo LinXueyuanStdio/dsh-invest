@@ -21,6 +21,7 @@ import type { Translate } from '../i18n.ts';
 import type { PluginLink, PluginSourceInfo } from '../../shared/sources.ts';
 import type { CreateAccountInput, ExecutorInfo, TradingApi } from '../trading-api.ts';
 import { formatMoney } from '../trading-format.ts';
+import { EgressIpRow } from './egress-ip.tsx';
 
 /** 入参。 */
 export interface TradingAccountsProps {
@@ -214,9 +215,10 @@ function CredentialInputs({ t, fields, values, onChange, editing, showHint = tru
 }
 
 /** 一个已有账户：连接状态、测试、编辑、移除。 */
-function AccountRow({ account, t, error, busy, testing, testResult, executors, sources, onTest, onRemove, onSave }: {
+function AccountRow({ account, t, api, error, busy, testing, testResult, executors, sources, onTest, onRemove, onSave }: {
   account: TradingAccount;
   t: Translate;
+  api?: TradingApi;
   error?: string;
   busy: boolean;
   /** 这一行的「测试连接」正在进行。 */
@@ -381,6 +383,7 @@ function AccountRow({ account, t, error, busy, testing, testResult, executors, s
                   </>
                 ) : null}
                 <CredentialInputs t={t} fields={fieldsOf(executor)} values={credentials} editing onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
+                {fieldsOf(executor).length === 0 ? null : <EgressIpRow t={t} api={api} />}
               </div>
             </div>
             <footer className="dsh-invest-account-dialog-foot">
@@ -624,6 +627,7 @@ export function TradingAccounts({ t, api, onChanged, onOpenExchange, sources }: 
                       key={account.id}
                       account={account}
                       t={t}
+                      api={api}
                       error={error}
                       busy={busy}
                       testing={testingId === account.id}
@@ -716,6 +720,7 @@ export function TradingAccounts({ t, api, onChanged, onOpenExchange, sources }: 
                 </div>
                 <CredentialInputs t={t} fields={fieldsOf(connect)} values={credentials} editing={false} showHint={false} onChange={(key, value) => { setCredentials((current) => ({ ...current, [key]: value })); }} />
                 <p className="dsh-invest-connect-scope">{t('trading.connect.scope')}</p>
+                <EgressIpRow t={t} api={api} />
               </>
             )}
             <p className="dsh-invest-connect-warning"><ShieldAlert className="dsh-invest-connect-warning-icon" size={14} aria-hidden="true" /> {t('trading.connect.warning')}</p>
