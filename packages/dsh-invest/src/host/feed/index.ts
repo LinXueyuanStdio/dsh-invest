@@ -172,6 +172,8 @@ export interface FetchJsonInit {
   method?: string;
   headers?: Record<string, string>;
   body?: string;
+  /** 只要原始字节；不解析 JSON/文本。 */
+  binary?: true;
 }
 
 /** `fetch` 的可注入面(比 {@link FetchJson} 多一个 signal)。 */
@@ -186,6 +188,8 @@ export type FetchImpl = (
    * 缺它时计量按 `JSON.stringify(body)` 估算字节,读语义不变。
    */
   text?(): Promise<string>;
+  /** 原始字节；`binary: true` 时优先用它。 */
+  arrayBuffer?(): Promise<ArrayBuffer>;
 }>;
 
 /**
@@ -197,7 +201,7 @@ export type FetchImpl = (
 export type FetchJson = (
   url: string,
   init?: FetchJsonInit,
-) => Promise<{ status: number; body: unknown }>;
+) => Promise<{ status: number; body: unknown; bytes?: Uint8Array }>;
 
 /** 缺省的上游超时:挂住的 socket 不能让路由/单飞永远 pending。 */
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -251,6 +255,7 @@ export function createFetchJson(
     let status = 0;
     let raw: string | undefined;
     let body: unknown;
+    let bytes: Uint8Array | undefined;
     try {
       /*
        * 超时**从真正拨号那一刻**开始算,不是从排队那一刻。
@@ -265,7 +270,27 @@ export function createFetchJson(
       };
       const response = await (semaphore === undefined ? dial() : semaphore.run(dial));
       status = response.status;
-      if (typeof response.text === 'function') {
+      if (init?.binary === true) {
+        /*
+         * 官方文件（xls/xlsx/GBK HTML）不是 JSON：`text()` 会按 UTF-8 解码，
+         * 中文字节与二进制都会丢。这里只要原始字节，body 保持 undefined。
+         */
+        if (typeof response.arrayBuffer === 'function') {
+          try {
+            bytes = new Uint8Array(await response.arrayBuffer());
+          } catch (error) {
+            if (isAbortError(error)) throw error;
+            bytes = undefined;
+          }
+        } else if (typeof response.text === 'function') {
+          try {
+            bytes = new TextEncoder().encode(await response.text());
+          } catch (error) {
+            if (isAbortError(error)) throw error;
+            bytes = undefined;
+          }
+        }
+      } else if (typeof response.text === 'function') {
         try {
           raw = await response.text();
         } catch (error) {
@@ -297,10 +322,12 @@ export function createFetchJson(
       throw error;
     } finally {
       const route = routeOf(url, init?.method);
-      const responseBytes = raw === undefined
-        // 替身没有 `text()`:只能按序列化后的长度估,量级对了就够诊断。
-        ? (body === undefined ? 0 : Buffer.byteLength(JSON.stringify(body), 'utf8'))
-        : Buffer.byteLength(raw, 'utf8');
+      const responseBytes = bytes !== undefined
+        ? bytes.byteLength
+        : raw === undefined
+          // 替身没有 `text()`:只能按序列化后的长度估,量级对了就够诊断。
+          ? (body === undefined ? 0 : Buffer.byteLength(JSON.stringify(body), 'utf8'))
+          : Buffer.byteLength(raw, 'utf8');
       meter?.record({
         host: hostOf(url),
         route,
@@ -321,7 +348,7 @@ export function createFetchJson(
      */
     if (status >= 200 && status < 300) guard?.succeed(url);
     else if (status === 429 || status >= 500) guard?.fail(url);
-    return { status, body };
+    return bytes === undefined ? { status, body } : { status, body, bytes };
   };
 }
 
