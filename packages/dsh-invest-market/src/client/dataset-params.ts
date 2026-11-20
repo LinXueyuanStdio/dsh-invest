@@ -18,6 +18,9 @@ export const MOVERS_PARAMS = Object.freeze({ limit: 5 });
 /** 两组板块热点：每组 5 行。 */
 export const HOTSPOTS_PARAMS = Object.freeze({ limit: 5 });
 
+/** 热门板块：10 行。 */
+export const HOT_SECTORS_PARAMS = Object.freeze({ limit: 10 });
+
 /** 主力资金净流入榜：10 行。 */
 export const CAPITAL_FLOW_PARAMS = Object.freeze({ limit: 10 });
 

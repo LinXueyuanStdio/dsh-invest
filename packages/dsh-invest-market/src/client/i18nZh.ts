@@ -21,6 +21,10 @@ export const DICT_ZH = {
   'status.break': '午间休市',
   'status.closed': '已收盘',
 
+  'aShare.segments': 'A 股视图',
+  'aShare.segment.market': '大盘',
+  'aShare.segment.sectors': '板块',
+  'aShare.segment.stocks': '个股',
   'tabs.label': '行情分类',
   'category.global': '全球',
   'category.a-share': 'A 股',
@@ -64,6 +68,7 @@ export const DICT_ZH = {
   'section.indices': 'A 股指数',
   'section.pulse': '市场脉搏',
   'section.capitalFlow': '主力资金',
+  'section.hotSectors': '热门板块',
   'section.limitUp': '涨停池',
   'limitUp.count': '{count} 只涨停',
   'limitUp.streak': '{count} 连板',

@@ -50,7 +50,7 @@ main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type
 | tab | id | 覆盖 | 页面组件 | 数据源 |
 |---|---|---|---|---|
 | 全球 | `global` | 完整 | `tabs/global-tab.tsx` | `sina:global` + 要闻/快讯 |
-| A 股 | `a-share` | 完整 | `tabs/a-share-tab.tsx` | 指数/分时/涨跌家数/成交额/资金流/涨停池/排行/热点 |
+| A 股 | `a-share` | 完整 | `tabs/a-share-tab.tsx` | 三段：大盘（指数/分时/涨跌家数/成交额/资金流）· 板块（热点/热门板块）· 个股（涨停池/排行） |
 | 港股 | `hk` | 部分 | `tabs/category-tab.tsx` | `sina:global` 的 `hangSeng` |
 | 美股 | `us` | 部分 | `tabs/category-tab.tsx` | `sina:global` 的 `nasdaq` |
 | 加密货币 | `crypto` | 无 | `tabs/placeholder-tab.tsx` | — |
@@ -78,7 +78,10 @@ main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type
 | unavailable | 单个标的这一帧不在载荷里；已有报价不抹掉，只标灰 + 「暂不可用」 |
 | error | 「加载失败」+ 原因 + 重试；只在该页还没有任何数据时出现 |
 
-A 股页的分区顺序刻意与参考截图一致：指数 → 脉搏 → 主力资金 → 涨停池 → 排行 → 热点。
+A 股页按参考截图分成**三段**（大盘 / 板块 / 个股），段内顺序也与截图一致：大盘是
+指数 → 脉搏 → 主力资金；板块是板块热点 → 热门板块；个股是涨停池 → 排行。三段**只切
+内容、不改外层分类**，同一时刻只渲染一段的分区（页面不会被九块内容拉成长条）；但数据
+仍在本页的 hooks 里一次全订阅 —— 段与段之间只差渲染，切回来不用等网络。
 两块新数据的口径要注意：`eastmoney:capital-flow` 是**个股级**的净流入榜（不是「大盘资金
 净流入」那一个数），所以只写「主力净流入」，不拿榜单合计冒充全市场；`eastmoney:limit-up`
 的 `count` 是当日涨停总只数（可能大于本次返回的行数），行里带连板数、封板时间与原因。
@@ -94,7 +97,7 @@ pnpm --filter dsh-invest-market exec vitest run          # 单测（layouts / ta
 DSH_E2E_PATH=e2e/market pnpm run e2e:run                 # 真实 DSH 页面 + 截图
 ```
 
-e2e 覆盖：十个 tab 与默认落点、全球三区域、A 股六块、拖拽/触控板/键盘翻页、粘滞与
+e2e 覆盖：十个 tab 与默认落点、全球三区域、A 股三段、拖拽/触控板/键盘翻页、粘滞与
 视差几何、部分覆盖页的缺口说明、缺口页不转圈、全部分类索引与切换、详情返回停在
 A 股、深色主题、720px/390px 窄栏。截图逐张人工看一遍，不只看断言通过。
 
