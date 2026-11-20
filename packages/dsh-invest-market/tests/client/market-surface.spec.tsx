@@ -412,6 +412,34 @@ describe('全球资产的当地休市', () => {
 
 
 describe('打开标的详情', () => {
+  it('点全球资产打开 quote-only 详情', async () => {
+    const open = vi.fn();
+    mounted = mountSurface(dataWith().api, { onOpenInstrument: open });
+    await settle();
+    const item = mounted.query('.dsh-invest-market-global-item.is-clickable') as HTMLElement | null;
+    expect(item).not.toBeNull();
+    await flush(() => { item?.click(); });
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({
+      instrumentId: 'sina-global:hangSeng',
+      template: 'market:quote',
+      name: 'Hang Seng',
+    }));
+  });
+
+  it('点板块热点打开 board 模板', async () => {
+    const open = vi.fn();
+    mounted = mountSurface(dataWith().api, { onOpenInstrument: open });
+    await settle();
+    const row = mounted.query('.dsh-invest-market-hotspots .dsh-invest-market-row.is-clickable') as HTMLElement | null;
+    expect(row).not.toBeNull();
+    await flush(() => { row?.click(); });
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({
+      instrumentId: 'eastmoney.board:BK0475',
+      template: 'market:board',
+      assetClass: 'index',
+    }));
+  });
+
   it('点指数卡打开指数模板，带名称与报价', async () => {
     const open = vi.fn();
     mounted = mountSurface(dataWith().api, { onOpenInstrument: open });
@@ -420,7 +448,7 @@ describe('打开标的详情', () => {
     expect(card).not.toBeNull();
     await flush(() => { card?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'tencent:sh000001',
+      instrumentId: 'eastmoney.index:000001',
       template: 'index',
       assetClass: 'index',
       name: 'SSE Composite',

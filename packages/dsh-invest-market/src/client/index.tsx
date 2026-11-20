@@ -24,6 +24,7 @@ import { MarketSurface } from './components/market-surface.tsx';
 import { defaultDatasetCache } from './dataset-cache.ts';
 import { indexCodeOfInstrument } from './instrument-link.ts';
 import { registerDetailTabs } from './detail-tabs/registry.ts';
+import { registerMarketTemplates } from './instrument-templates.tsx';
 import {
   boundTranslate,
   createLocaleSource,
@@ -183,6 +184,7 @@ export function apply(ctx: ClientCtx): void {
           { data: invest.data, cache: defaultDatasetCache, localeSource },
           { warn: (message) => log.warn?.(message) },
         ));
+        detailDisposers.push(registerMarketTemplates(detail.templates, localeSource));
         if (typeof detail.slots.registerTabFilter === 'function') {
           detailDisposers.push(detail.slots.registerTabFilter({
             id: 'market:index-core-hide',

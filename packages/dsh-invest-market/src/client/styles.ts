@@ -292,6 +292,21 @@ export const MARKET_CSS = `
   background: var(--market-layer);
 }
 
+.dsh-invest-market-global-item.is-clickable {
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.dsh-invest-market-global-item.is-clickable:hover {
+  border-color: var(--market-accent, var(--market-border));
+}
+
+.dsh-invest-market-global-item:disabled {
+  cursor: default;
+}
+
 .dsh-invest-market-global-name {
   color: var(--market-muted);
   font-size: 10px;
