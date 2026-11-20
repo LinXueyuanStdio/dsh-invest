@@ -43,7 +43,7 @@ describe('createFmpDriver', () => {
     expect(driver.limits.cost(request)).toBe(1);
   });
 
-  it('只接受 trade + 1d', async () => {
+  it('只接受 trade；没开 intraday 时拒绝分钟周期', async () => {
     const driver = createFmpDriver(fakeHttp(() => ({ status: 200, body: [] })).http, {
       auth: fixedAuth(),
       now: () => NOW,
@@ -51,7 +51,26 @@ describe('createFmpDriver', () => {
     await expect(driver.fetchBars({ ...request, kind: 'markPrice' }))
       .rejects.toThrow(/只支持 trade/);
     await expect(driver.fetchBars({ ...request, tf: '1h' }))
-      .rejects.toThrow(/只支持日线/);
+      .rejects.toThrow(/intraday 未打开/);
+  });
+
+  it('intraday 打开时回填分钟线，并裁掉未收线的那根', async () => {
+    const rows = [
+      { date: '2026-10-02 09:30:00', open: 100, high: 101, low: 99, close: 100.5, volume: 1_000 },
+    ];
+    const fake = fakeHttp((url) => ({ status: 200, body: url.includes('/historical-chart/1hour') ? rows : [] }));
+    const driver = createFmpDriver(fake.http, { auth: fixedAuth(), now: () => NOW, intraday: true });
+    expect(driver.timeframes).toContain('1h');
+    expect(driver.timeframes).toContain('1d');
+    expect(driver.timeframes).not.toContain('2h');
+
+    const from = Date.parse('2026-10-02T13:00:00Z');
+    const to = Date.parse('2026-10-02T20:00:00Z');
+    const page = await driver.fetchBars({ ...request, tf: '1h', from, to, limit: 10 });
+    expect(page.records).toHaveLength(1);
+    expect(page.records[0]?.close).toBeCloseTo(100.5, 6);
+    expect(page.nextFrom).toBe(Date.parse('2026-10-02T14:30:00Z'));
+    expect(fake.calls[0]?.url).toContain('/historical-chart/1hour');
   });
 
   it('cost 按上游分块数计费(限速器要看见真实请求数)', () => {

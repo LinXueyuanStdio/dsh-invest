@@ -33,15 +33,20 @@ describe('fmpManifests', () => {
     }
   });
 
-  it('lake 驱动只声明 1d，并把周末显式列为休市', () => {
-    const [manifest] = fmpManifests({ auth, intraday: true });
-    const lake = manifest!.facets.lake!;
-    const driver = lake.create({ fetchJson: async () => ({ status: 200, body: [] }) });
-    const one = Array.isArray(driver) ? driver[0]! : driver;
-    const meta = one as { readonly timeframes?: readonly string[]; readonly calendar?: { holidays?: readonly string[] } };
-    expect(meta.timeframes).toEqual(['1d']);
-    expect(meta.calendar?.holidays).toContain('2026-11-14');
-    expect(meta.calendar?.holidays).toContain('2026-11-15');
+  it('lake 周期跟随 intraday 开关，并把周末显式列为休市', () => {
+    const lakeOf = (intraday: boolean) => {
+      const [manifest] = fmpManifests({ auth, intraday });
+      const driver = manifest!.facets.lake!.create({ fetchJson: async () => ({ status: 200, body: [] }) });
+      const one = Array.isArray(driver) ? driver[0]! : driver;
+      return one as { readonly timeframes?: readonly string[]; readonly calendar?: { holidays?: readonly string[] } };
+    };
+    const daily = lakeOf(false);
+    expect(daily.timeframes).toEqual(['1d']);
+    expect(daily.calendar?.holidays).toContain('2026-11-14');
+    expect(daily.calendar?.holidays).toContain('2026-11-15');
+
+    const intraday = lakeOf(true);
+    expect(intraday.timeframes).toEqual(['1m', '5m', '15m', '30m', '1h', '4h', '1d']);
   });
 
   it('adjust 只有 none，pageSize 是上游上限', () => {
