@@ -392,3 +392,25 @@ export interface StockSectorsPayload {
   readonly ticker: string;
   readonly sectors: readonly StockSector[];
 }
+
+/** 个股资金流（日频）。 */
+export const STOCK_FUND_FLOW_DATASET = 'eastmoney:stock-fund-flow';
+
+/** 一天的资金流。金额单位：元。 */
+export interface FundFlowPoint {
+  readonly date: string;
+  readonly mainNet: number;
+  readonly mainPct: number;
+  readonly smallNet?: number;
+  readonly mediumNet?: number;
+  readonly largeNet?: number;
+  readonly superLargeNet?: number;
+}
+
+/** `eastmoney:stock-fund-flow` 的载荷。 */
+export interface StockFundFlowPayload {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly summary?: FundFlowPoint;
+  readonly points: readonly FundFlowPoint[];
+}

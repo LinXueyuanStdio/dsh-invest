@@ -196,3 +196,21 @@ export interface StockSectorsPayload {
   readonly ticker: string;
   readonly sectors: readonly StockSectorRow[];
 }
+
+
+export interface FundFlowPoint {
+  readonly date: string;
+  readonly mainNet: number;
+  readonly mainPct: number;
+  readonly smallNet?: number;
+  readonly mediumNet?: number;
+  readonly largeNet?: number;
+  readonly superLargeNet?: number;
+}
+
+export interface FundFlowPayload {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly summary?: FundFlowPoint;
+  readonly points: readonly FundFlowPoint[];
+}

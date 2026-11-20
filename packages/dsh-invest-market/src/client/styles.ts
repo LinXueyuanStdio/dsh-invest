@@ -770,6 +770,40 @@ export const MARKET_CSS = `
   outline-offset: -1px;
 }
 
+.dsh-invest-market-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-data-table th,
+.dsh-invest-market-data-table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--dsh-color-border-subtle, rgb(127 127 127 / 16%));
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-data-table th:first-child,
+.dsh-invest-market-data-table td:first-child {
+  text-align: left;
+}
+
+.dsh-invest-market-fund-flow-summary {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 6px 4px;
+}
+
+.dsh-invest-market-data-table .is-up {
+  color: var(--dsh-color-danger, #d33);
+}
+
+.dsh-invest-market-data-table .is-down {
+  color: var(--dsh-color-success, #080);
+}
+
 .dsh-invest-market-detail-list {
   display: flex;
   flex-direction: column;
