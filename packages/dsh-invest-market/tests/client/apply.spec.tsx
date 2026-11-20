@@ -161,7 +161,7 @@ describe('apply', () => {
     apply(host.ctx as never);
     host.runAll();
 
-    expect(host.registerTab).toHaveBeenCalledTimes(4);
+    expect(host.registerTab).toHaveBeenCalledTimes(5);
     type Tab = {
       id: string;
       templates: readonly string[];
@@ -195,6 +195,10 @@ describe('apply', () => {
     expect(research.when({ target: { instrumentId: 'tencent:600519' } })).toBe(true);
     // ETF 由 templates 挡掉；when 只回答「是不是可识别的股票」。
     expect(research.when({ target: { instrumentId: 'eastmoney.sh.etf:510050' } })).toBe(true);
+
+    const ownership = all.find((one) => one.id === 'market:ownership')!;
+    expect(ownership.templates).toEqual(['stock']);
+    expect(ownership.when({ target: { instrumentId: 'tencent:600519' } })).toBe(true);
 
     expect(host.registerTabFilter).toHaveBeenCalledTimes(1);
     const filter = host.registerTabFilter.mock.calls[0]?.[0] as {

@@ -231,3 +231,32 @@ export interface StockResearchPayload {
   readonly hits: number;
   readonly items: readonly ResearchItem[];
 }
+
+
+export interface OwnershipSection<T> {
+  readonly status: 'ready' | 'empty' | 'error';
+  readonly rows: readonly T[];
+  readonly message?: string;
+}
+
+export interface StockOwnershipPayload {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly sections: {
+    readonly dragonTiger: OwnershipSection<{
+      date: string; reason: string; netBuy: number; turnover?: number;
+    }>;
+    readonly margin: OwnershipSection<{
+      date: string; financingBalance?: number; securitiesBalance?: number; totalBalance?: number;
+    }>;
+    readonly holders: OwnershipSection<{
+      date: string; holderNum: number; changeRatio?: number; avgShares?: number;
+    }>;
+    readonly dividends: OwnershipSection<{
+      date: string; bonusRmb?: number; transferRatio?: number; bonusRatio?: number; plan?: string;
+    }>;
+    readonly blockTrades: OwnershipSection<{
+      date: string; price?: number; premiumPct?: number; volume?: number; amount?: number; buyer?: string; seller?: string;
+    }>;
+  };
+}

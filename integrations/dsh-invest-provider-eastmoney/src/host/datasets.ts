@@ -30,6 +30,7 @@ import {
   BOARD_MEMBERS_DATASET,
   BREADTH_DATASET,
   STOCK_FUND_FLOW_DATASET,
+  STOCK_OWNERSHIP_DATASET,
   STOCK_RESEARCH_DATASET,
   STOCK_SECTORS_DATASET,
   CALENDAR_DATASET,
@@ -66,6 +67,13 @@ import {
   type HotspotRow,
   type FundFlowPoint,
   type StockFundFlowPayload,
+  type BlockTradeRow,
+  type DividendRow,
+  type DragonTigerRow,
+  type HolderRow,
+  type MarginRow,
+  type OwnershipSection,
+  type StockOwnershipPayload,
   type StockResearchPayload,
   type StockSectorsPayload,
   type IndexConstituent,
@@ -107,6 +115,9 @@ const ZT_BASE = 'https://push2ex.eastmoney.com';
 
 /** 研报端点（`reportapi`，与行情/资讯不同主机）。 */
 const REPORT_BASE = 'https://reportapi.eastmoney.com';
+
+/** 数据中心（龙虎榜/两融/股东/分红/大宗）。 */
+const DATACENTER_BASE = 'https://datacenter-web.eastmoney.com';
 
 /** 涨停池的公开令牌；缺它接口回 `data: null`。 */
 const ZT_UT = '7eea3edcaed734bea9cbfc24409ed989';
@@ -330,6 +341,83 @@ async function getSlist(
     }
   }
   throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
+}
+
+/**
+ * 一段数据的抓取结果。
+ *
+ * `datacenter` 的失败只折成这一段的 error；调用方用 `Promise.all` 并行，单段
+ * 失败不会让整个 tab 变成错误页。
+ */
+async function sectionOf<T>(
+  request: Promise<Record<string, unknown>[]>,
+  map: (row: Record<string, unknown>) => T | undefined,
+): Promise<OwnershipSection<T>> {
+  try {
+    const raw = await request;
+    const rows: T[] = [];
+    for (const row of raw) {
+      const one = map(row);
+      if (one !== undefined) rows.push(one);
+    }
+    return rows.length === 0
+      ? { status: 'empty', rows: [] }
+      : { status: 'ready', rows };
+  } catch (error) {
+    return {
+      status: 'error',
+      rows: [],
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+/** 东财数据中心查询；空结果返回 []，结构坏抛。 */
+async function datacenter(
+  port: EgressPort,
+  reportName: string,
+  filter: string,
+  pageSize: number,
+  sortColumns: string,
+): Promise<Record<string, unknown>[]> {
+  const query = new URLSearchParams({
+    reportName,
+    columns: 'ALL',
+    filter,
+    pageNumber: '1',
+    pageSize: String(pageSize),
+    sortColumns,
+    sortTypes: '-1',
+    source: 'WEB',
+    client: 'WEB',
+  });
+  const body = await getJson(
+    port,
+    `${DATACENTER_BASE}/api/data/v1/get?${query.toString()}`,
+    `东财 ${reportName}`,
+    'https://data.eastmoney.com/',
+  );
+  if (body['success'] === false) {
+    throw new FeedError('upstream-error', `东财 ${reportName} 返回失败。`);
+  }
+  const result = body['result'];
+  if (result === null || result === undefined) return [];
+  if (typeof result !== 'object' || Array.isArray(result)) {
+    throw new FeedError('upstream-error', `东财 ${reportName} result 不是对象。`);
+  }
+  const data = (result as Record<string, unknown>)['data'];
+  if (data === null || data === undefined) return [];
+  if (!Array.isArray(data)) {
+    throw new FeedError('upstream-error', `东财 ${reportName} data 不是数组。`);
+  }
+  return data.filter((one): one is Record<string, unknown> =>
+    typeof one === 'object' && one !== null && !Array.isArray(one));
+}
+
+/** 日期：`YYYY-MM-DD 00:00:00` / `YYYY-MM-DD`。 */
+function dateTextOf(value: unknown): string | undefined {
+  const text = textOf(value);
+  return text === undefined ? undefined : text.slice(0, 10);
 }
 
 /** 个股 `venue` + 6 位代码 → 东财 secid；只认沪深京股票。 */
@@ -1535,6 +1623,105 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const stockOwnership: DatasetProvider = {
+    ...baseOf(
+      STOCK_OWNERSHIP_DATASET,
+      { zh: '资金与股东', en: 'Ownership & flows' },
+      { zh: '龙虎榜/两融/股东户数/分红/大宗（单段失败不影响其它段）', en: 'Dragon-tiger, margin, holders, dividends, block trades' },
+    ),
+    minIntervalMs: 60_000,
+    cacheTtlMs: 900_000,
+    params: {
+      venue: { type: 'string', description: 'eastmoney.sh.stock / eastmoney.sz.stock 等' },
+      ticker: { type: 'string', description: '6 位股票代码' },
+    },
+    async read(ctx) {
+      const venue = typeof ctx.params['venue'] === 'string' ? ctx.params['venue'].trim().toLowerCase() : '';
+      const ticker = typeof ctx.params['ticker'] === 'string' ? ctx.params['ticker'].trim() : '';
+      if (secidOfStock(venue, ticker) === undefined) {
+        throw new FeedError('bad-args', 'venue/ticker 不是可识别的沪深个股。');
+      }
+      const [dragonTiger, margin, holders, dividends, blockTrades] = await Promise.all([
+        sectionOf<DragonTigerRow>(
+          datacenter(ctx.port, 'RPT_DAILYBILLBOARD_DETAILSNEW', `(SECURITY_CODE="${ticker}")`, 20, 'TRADE_DATE'),
+          (row) => {
+            const date = dateTextOf(row['TRADE_DATE']);
+            const netBuy = numberOf(row['BILLBOARD_NET_AMT']);
+            if (date === undefined || netBuy === undefined) return undefined;
+            return {
+              date,
+              reason: textOf(row['EXPLANATION']) ?? '',
+              netBuy,
+              ...(numberOf(row['TURNOVERRATE']) === undefined ? {} : { turnover: numberOf(row['TURNOVERRATE']) }),
+            };
+          },
+        ),
+        sectionOf<MarginRow>(
+          datacenter(ctx.port, 'RPTA_WEB_RZRQ_GGMX', `(SCODE="${ticker}")`, 20, 'DATE'),
+          (row) => {
+            const date = dateTextOf(row['DATE']);
+            if (date === undefined) return undefined;
+            return {
+              date,
+              ...(numberOf(row['RZYE']) === undefined ? {} : { financingBalance: numberOf(row['RZYE']) }),
+              ...(numberOf(row['RQYE']) === undefined ? {} : { securitiesBalance: numberOf(row['RQYE']) }),
+              ...(numberOf(row['RZRQYE']) === undefined ? {} : { totalBalance: numberOf(row['RZRQYE']) }),
+            };
+          },
+        ),
+        sectionOf<HolderRow>(
+          datacenter(ctx.port, 'RPT_HOLDERNUMLATEST', `(SECURITY_CODE="${ticker}")`, 10, 'END_DATE'),
+          (row) => {
+            const date = dateTextOf(row['END_DATE']);
+            const holderNum = numberOf(row['HOLDER_NUM']);
+            if (date === undefined || holderNum === undefined) return undefined;
+            return {
+              date,
+              holderNum,
+              ...(numberOf(row['HOLDER_NUM_RATIO']) === undefined ? {} : { changeRatio: numberOf(row['HOLDER_NUM_RATIO']) }),
+              ...(numberOf(row['AVG_FREE_SHARES']) === undefined ? {} : { avgShares: numberOf(row['AVG_FREE_SHARES']) }),
+            };
+          },
+        ),
+        sectionOf<DividendRow>(
+          datacenter(ctx.port, 'RPT_SHAREBONUS_DET', `(SECURITY_CODE="${ticker}")`, 10, 'EX_DIVIDEND_DATE'),
+          (row) => {
+            const date = dateTextOf(row['EX_DIVIDEND_DATE']);
+            if (date === undefined) return undefined;
+            return {
+              date,
+              ...(numberOf(row['PRETAX_BONUS_RMB']) === undefined ? {} : { bonusRmb: numberOf(row['PRETAX_BONUS_RMB']) }),
+              ...(numberOf(row['TRANSFER_RATIO']) === undefined ? {} : { transferRatio: numberOf(row['TRANSFER_RATIO']) }),
+              ...(numberOf(row['BONUS_RATIO']) === undefined ? {} : { bonusRatio: numberOf(row['BONUS_RATIO']) }),
+              ...(textOf(row['ASSIGN_PROGRESS']) === undefined ? {} : { plan: textOf(row['ASSIGN_PROGRESS']) }),
+            };
+          },
+        ),
+        sectionOf<BlockTradeRow>(
+          datacenter(ctx.port, 'RPT_DATA_BLOCKTRADE', `(SECURITY_CODE="${ticker}")`, 10, 'TRADE_DATE'),
+          (row) => {
+            const date = dateTextOf(row['TRADE_DATE']);
+            if (date === undefined) return undefined;
+            const price = numberOf(row['DEAL_PRICE']);
+            const close = numberOf(row['CLOSE_PRICE']);
+            return {
+              date,
+              ...(price === undefined ? {} : { price }),
+              ...(price === undefined || close === undefined || close === 0
+                ? {}
+                : { premiumPct: Number((((price / close) - 1) * 100).toFixed(2)) }),
+              ...(numberOf(row['DEAL_VOLUME']) === undefined ? {} : { volume: numberOf(row['DEAL_VOLUME']) }),
+              ...(numberOf(row['DEAL_AMT']) === undefined ? {} : { amount: numberOf(row['DEAL_AMT']) }),
+              ...(textOf(row['BUYER_NAME']) === undefined ? {} : { buyer: textOf(row['BUYER_NAME']) }),
+              ...(textOf(row['SELLER_NAME']) === undefined ? {} : { seller: textOf(row['SELLER_NAME']) }),
+            };
+          },
+        ),
+      ]);
+      return { venue, ticker, sections: { dragonTiger, margin, holders, dividends, blockTrades } } satisfies StockOwnershipPayload;
+    },
+  };
+
   const stockResearch: DatasetProvider = {
     ...baseOf(
       STOCK_RESEARCH_DATASET,
@@ -1763,7 +1950,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
   return [
     hotStocks, hotSectors, limitUp, breadth, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, indexConstituents,
-    boardMembers, stockSectors, stockFundFlow, stockResearch,
+    boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership,
   ];
 }
 

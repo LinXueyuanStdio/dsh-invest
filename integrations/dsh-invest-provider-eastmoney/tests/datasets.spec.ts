@@ -18,6 +18,7 @@ import {
 import {
   BOARD_MEMBERS_DATASET,
   STOCK_FUND_FLOW_DATASET,
+  STOCK_OWNERSHIP_DATASET,
   STOCK_RESEARCH_DATASET,
   STOCK_SECTORS_DATASET,
   BREADTH_DATASET,
@@ -135,7 +136,7 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('十七个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('十八个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
@@ -143,6 +144,7 @@ describe('dataset 声明', () => {
       CALENDAR_DATASET, MA_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
       INDEX_CONSTITUENTS_DATASET, BOARD_MEMBERS_DATASET,
       STOCK_SECTORS_DATASET, STOCK_FUND_FLOW_DATASET, STOCK_RESEARCH_DATASET,
+      STOCK_OWNERSHIP_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -1518,5 +1520,63 @@ describe('个股研报', () => {
       { venue: 'eastmoney.sh.stock', ticker: '600519' },
       fakePort(() => ({ body: { data: null } })).port,
     )).rejects.toMatchObject({ code: 'not-covered' });
+  });
+});
+
+
+/** 资金与股东：五段各一条。 */
+const OWNERSHIP_ROWS: Record<string, unknown[]> = {
+  RPT_DAILYBILLBOARD_DETAILSNEW: [
+    { TRADE_DATE: '2026-11-18 00:00:00', EXPLANATION: '日涨幅偏离值达7%', BILLBOARD_NET_AMT: 12345678, TURNOVERRATE: 4.5 },
+  ],
+  RPTA_WEB_RZRQ_GGMX: [
+    { DATE: '2026-11-19 00:00:00', RZYE: 1000000, RQYE: 200000, RZRQYE: 1200000 },
+  ],
+  RPT_HOLDERNUMLATEST: [
+    { END_DATE: '2026-09-30 00:00:00', HOLDER_NUM: 120000, HOLDER_NUM_RATIO: -3.2, AVG_FREE_SHARES: 8000 },
+  ],
+  RPT_SHAREBONUS_DET: [
+    { EX_DIVIDEND_DATE: '2026-06-20 00:00:00', PRETAX_BONUS_RMB: 23.8, TRANSFER_RATIO: 0, BONUS_RATIO: 0, ASSIGN_PROGRESS: '实施' },
+  ],
+  RPT_DATA_BLOCKTRADE: [
+    { TRADE_DATE: '2026-11-15 00:00:00', DEAL_PRICE: 1400, CLOSE_PRICE: 1380, DEAL_VOLUME: 1000, DEAL_AMT: 1400000, BUYER_NAME: '机构专用', SELLER_NAME: '营业部' },
+  ],
+};
+
+function ownershipPort(failReport?: string): EgressPort {
+  return {
+    async fetchJson(url: string) {
+      const report = Object.keys(OWNERSHIP_ROWS).find((one) => url.includes(one));
+      if (report === undefined) return { status: 200, body: { success: true, result: { data: [] } } };
+      if (failReport === report) return { status: 500, body: undefined };
+      return { status: 200, body: { success: true, result: { data: OWNERSHIP_ROWS[report] } } };
+    },
+  };
+}
+
+describe('个股资金与股东', () => {
+  it('五段并行，各自归一化', async () => {
+    const payload = await read(
+      providerOf(STOCK_OWNERSHIP_DATASET),
+      { venue: 'eastmoney.sh.stock', ticker: '600519' },
+      ownershipPort(),
+    ) as {
+      sections: Record<string, { status: string; rows: Array<Record<string, unknown>> }>;
+    };
+    expect(payload.sections['dragonTiger']?.rows[0]).toMatchObject({ date: '2026-11-18', netBuy: 12345678 });
+    expect(payload.sections['margin']?.rows[0]).toMatchObject({ date: '2026-11-19', totalBalance: 1200000 });
+    expect(payload.sections['holders']?.rows[0]).toMatchObject({ holderNum: 120000, changeRatio: -3.2 });
+    expect(payload.sections['dividends']?.rows[0]).toMatchObject({ bonusRmb: 23.8, plan: '实施' });
+    expect(payload.sections['blockTrades']?.rows[0]).toMatchObject({ price: 1400, premiumPct: 1.45 });
+  });
+
+  it('单段 5xx 只让该段 error，其它段仍 ready', async () => {
+    const payload = await read(
+      providerOf(STOCK_OWNERSHIP_DATASET),
+      { venue: 'eastmoney.sh.stock', ticker: '600519' },
+      ownershipPort('RPT_HOLDERNUMLATEST'),
+    ) as { sections: Record<string, { status: string }> };
+    expect(payload.sections['holders']?.status).toBe('error');
+    expect(payload.sections['dragonTiger']?.status).toBe('ready');
   });
 });

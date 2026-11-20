@@ -13,12 +13,21 @@ import { ConstituentsTab } from './index-constituents.tsx';
 import { SectorsTab } from './sectors.tsx';
 import { FundFlowTab } from './fund-flow.tsx';
 import { ResearchTab } from './research.tsx';
+import { OwnershipTab } from './ownership.tsx';
 import { eastmoneyStockOf } from '../instrument-link.ts';
 import { boardCodeOfInstrument, indexCodeOfInstrument } from '../instrument-link.ts';
 import type { DetailTabDeps, DetailTabSpec } from './types.ts';
 
 /** 目前注册的 tab；Phase 2/3 往这里加。 */
 export const DETAIL_TABS: readonly DetailTabSpec[] = [
+  {
+    id: 'market:ownership',
+    titleKey: 'detail.ownership',
+    templates: ['stock'],
+    order: 100,
+    when: (ctx) => eastmoneyStockOf(ctx.target.instrumentId) !== undefined,
+    render: (ctx, deps) => createElement(OwnershipTab, { ctx, deps }),
+  },
   {
     id: 'market:research',
     titleKey: 'detail.research',

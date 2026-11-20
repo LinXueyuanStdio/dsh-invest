@@ -770,6 +770,24 @@ export const MARKET_CSS = `
   outline-offset: -1px;
 }
 
+.dsh-invest-market-ownership {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dsh-invest-market-ownership-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dsh-invest-market-ownership-title {
+  margin: 0;
+  font-size: 0.95em;
+  opacity: 0.76;
+}
+
 .dsh-invest-market-research-row {
   display: flex;
   flex-direction: column;
