@@ -20,9 +20,11 @@ import type {
   InvestHomeRegistry,
   InvestHomeTabProps,
 } from 'dsh-invest-home/client/service';
+import type { PageRenderProps } from 'dsh-invest/client/service';
 import { createVibenAccount } from './account.tsx';
 import { createVibenApi } from './api.ts';
 import { makeFeedPanel } from './feed-panel.tsx';
+import { makeHotPage, type HotPageParams } from './hot-page.tsx';
 import { makeTrendingPanel } from './trending-panel.tsx';
 import { createLocaleSource, DICT_EN, DICT_ZH, translateWith, type LocaleSource } from './i18n.ts';
 import { ensureStyles } from './styles.ts';
@@ -95,6 +97,30 @@ function isSeated(slots: SlotsLike, name: string, id: string): boolean {
     if (options?.['id'] === id || options?.['key'] === id) return true;
   }
   return false;
+}
+
+/**
+ * 整页榜单的页面 kind。
+ *
+ * 页面栈的注册表按 kind 全局唯一;带插件前缀,避免和别的插件撞名。
+ */
+const HOT_PAGE_KIND = 'viben:hot';
+
+/** 页面栈里用得上的两个方法(形状再证后收窄)。 */
+interface PagesFace {
+  register(reg: {
+    readonly kind: string;
+    readonly component: (props: PageRenderProps<HotPageParams>) => ReactElement;
+  }): () => void;
+  open(args: { readonly kind: string; readonly params: unknown; readonly title?: string }): string;
+}
+
+/** 取页面栈面(`ctx.invest.pages`)。 */
+function pagesOf(value: unknown): PagesFace | undefined {
+  const face = asRecord(value);
+  if (face === null) return undefined;
+  if (typeof face['register'] !== 'function' || typeof face['open'] !== 'function') return undefined;
+  return face as unknown as PagesFace;
 }
 
 /** 三个 tab 的静态描述(发现页由 home 内建,不在这里注册)。 */
@@ -235,22 +261,58 @@ export function apply(ctx: ClientCtx): void {
   /*
   * Trending 的数据不归 Viben:热榜走 `ths:hot-list`,快讯走 `eastmoney:flash`。
   * 面板在 `ctx.invest.data` 到位后才注册,缺席时只是少一个 tab。
+  *
+  * 同一份数据在「查看更多」后面还有一整页:页面栈到位时先注册页 kind,再把打开
+  * 动作交给面板。缺页面栈(老核心)时只是少这个入口,不挡住 tab。
   */
   ctx.inject(['invest'], (injected) => {
     const face = asRecord(injected.get('invest'));
     const data = asRecord(face?.['data']);
     if (data === null || typeof data['subscribe'] !== 'function') return;
-    return ctx.effect(() => slots.inject(HOME_TABS_SLOT, () => {
-      if (isSeated(slots, HOME_TABS_SLOT, 'hot')) return () => {};
-      const label = (): string => translateWith(localeSource, 'tab.hot');
-      const component = makeTrendingPanel({ data: data as unknown as InvestDataApi, localeSource });
+    const dataApi = data as unknown as InvestDataApi;
+    const pages = pagesOf(face?.['pages']);
+    let openMore: (() => void) | undefined;
+    let disposePage: () => void = () => { /* 没有页面栈时无事可撤 */ };
+    if (pages !== undefined) {
       try {
-        return slots.register({ name: HOME_TABS_SLOT, id: 'hot', order: 40, label }, component);
+        disposePage = pages.register({ kind: HOT_PAGE_KIND, component: makeHotPage({ data: dataApi, localeSource }) });
+        openMore = () => {
+          try {
+            pages.open({
+              kind: HOT_PAGE_KIND,
+              params: {},
+              title: translateWith(localeSource, 'trending.hotPage.title'),
+            });
+          } catch (error) {
+            warn(`热榜整页打不开:${error instanceof Error ? error.message : String(error)}`);
+          }
+        };
       } catch (error) {
-        warn(`tab 'hot' 注册失败:${error instanceof Error ? error.message : String(error)}`);
-        return () => {};
+        warn(`热榜整页注册被拒(不出现「查看更多」):${error instanceof Error ? error.message : String(error)}`);
+        disposePage = () => { /* 注册失败时没有东西可撤 */ };
       }
-    }), 'dsh-invest-provider-viben: trending tab');
+    }
+    ctx.effect(() => {
+      const disposeTab = slots.inject(HOME_TABS_SLOT, () => {
+        if (isSeated(slots, HOME_TABS_SLOT, 'hot')) return () => {};
+        const label = (): string => translateWith(localeSource, 'tab.hot');
+        const component = makeTrendingPanel({
+          data: dataApi,
+          localeSource,
+          ...(openMore === undefined ? {} : { openMore }),
+        });
+        try {
+          return slots.register({ name: HOME_TABS_SLOT, id: 'hot', order: 40, label }, component);
+        } catch (error) {
+          warn(`tab 'hot' 注册失败:${error instanceof Error ? error.message : String(error)}`);
+          return () => {};
+        }
+      });
+      return () => {
+        disposeTab();
+        disposePage();
+      };
+    }, 'dsh-invest-provider-viben: trending tab');
   });
 
   /*

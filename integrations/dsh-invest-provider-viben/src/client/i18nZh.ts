@@ -92,6 +92,13 @@ export const DICT_ZH = {
   'trending.empty': '暂无内容',
   'trending.unavailable': '这条数据源暂时不可用',
   'trending.open': '原文',
+  'trending.more': '查看更多',
+  'trending.retry': '重试',
+  'trending.back': '返回',
+  'trending.hotPage.title': '同花顺热榜',
+  'trending.hotPage.subtitle': '按人气排名的日榜',
+  'trending.rank.up': '排名上升 {count} 位',
+  'trending.rank.down': '排名下降 {count} 位',
 
   'error.network': '网络不可达,检查 Viben 部署的地址',
   'error.session-unreadable': '登录状态读不出来',
