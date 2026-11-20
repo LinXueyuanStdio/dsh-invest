@@ -3848,7 +3848,7 @@ function EtfProfiles(props) {
   const n518 = useDataset(data, "lixinger:fund-net-value", { ticker: "518880", days: 1 }, nonce, cache);
   const { t, locale } = useLocale(localeSource2);
   const states = [p300, n300, p588, n588, p518, n518];
-  const visible = states.some((one) => one.status === "loading" || one.status === "ready");
+  const visible = states.some((one) => one.status === "ready");
   if (!visible) return null;
   const read = (state) => state.status === "ready" ? state.value : void 0;
   const rows = [

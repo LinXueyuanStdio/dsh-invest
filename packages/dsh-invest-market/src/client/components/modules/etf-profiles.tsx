@@ -96,7 +96,11 @@ export function EtfProfiles(props: {
   const { t, locale } = useLocale(localeSource);
 
   const states = [p300, n300, p588, n588, p518, n518] as const;
-  const visible = states.some((one) => one.status === 'loading' || one.status === 'ready');
+  /*
+   * 只有真的拿到一条资料才画。加载中画三行 `—` 会在没 Token 的部署里先闪出一段
+   * 「ETF 概况」再整段消失 —— 那段时间里用户看到的是一张假表。
+   */
+  const visible = states.some((one) => one.status === 'ready');
   if (!visible) return null;
 
   const read = <T,>(state: { status: string; value?: T }): T | undefined =>
