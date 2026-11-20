@@ -207,6 +207,11 @@ export function createPolymarketPaperExecutor(options: PolymarketPaperOptions): 
     supportsLeverage: false,
     supportsShort: false,
     fees: { makerBps: 0, takerBps: 0 },
+    settlementDays: 0,
+    description: {
+      zh: 'Polymarket 事件合约模拟盘：按概率价买卖，不模拟结算',
+      en: 'Polymarket prediction paper: trade at probability prices, no resolution settlement',
+    },
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],

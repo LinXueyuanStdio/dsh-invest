@@ -250,6 +250,11 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
     supportsShort: false,
     fees: { makerBps: 0, takerBps: 0 },
     ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
+    settlementDays: 1,
+    description: {
+      zh: `美股现金账户模拟盘：T+1 结算、整数股、零佣金${options.timeframe === undefined ? '' : `、只吃 ${options.timeframe}`}`,
+      en: `US equities cash-account paper: T+1 settlement, whole shares, zero commission${options.timeframe === undefined ? '' : `, ${options.timeframe} only`}`,
+    },
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],

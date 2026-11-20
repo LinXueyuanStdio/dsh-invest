@@ -344,6 +344,11 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     fees: { takerBps: rules.commissionBps },
     lotSize: rules.lotSize,
     ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
+    settlementDays: rules.t1 ? 1 : 0,
+    description: {
+      zh: `${options.currency === 'HKD' ? '港股' : options.marketType === 'etf' ? '场内基金' : 'A 股'}模拟盘：${rules.t1 ? 'T+1' : 'T+0'}、${rules.lotSize} 股一手${options.timeframe === undefined ? '' : `、只吃 ${options.timeframe}`}`,
+      en: `${options.currency === 'HKD' ? 'Hong Kong stocks' : options.marketType === 'etf' ? 'ETFs' : 'A-shares'} paper: ${rules.t1 ? 'T+1' : 'T+0'}, ${rules.lotSize}-share lots${options.timeframe === undefined ? '' : `, ${options.timeframe} only`}`,
+    },
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],

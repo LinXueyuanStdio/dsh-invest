@@ -415,6 +415,11 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
     fees: { takerBps: 2.5 },
     lotSize: 100,
     ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
+    settlementDays: 1,
+    description: {
+      zh: '场内基金/股票模拟盘：T+1、100 股一手',
+      en: 'CN ETF/stock paper: T+1, 100-share lots',
+    },
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],

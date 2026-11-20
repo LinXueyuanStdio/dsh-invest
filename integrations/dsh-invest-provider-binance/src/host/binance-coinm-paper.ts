@@ -402,6 +402,11 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     supportsShort: true,
     fees: { makerBps: fees.makerBps, takerBps: fees.takerBps },
     ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
+    settlementDays: 0,
+    description: {
+      zh: `Binance COIN-M 反向永续模拟盘：币本位记账${options.timeframe === undefined ? '' : `、只吃 ${options.timeframe}`}`,
+      en: `Binance COIN-M inverse perpetual paper: coin-denominated${options.timeframe === undefined ? '' : `, ${options.timeframe} only`}`,
+    },
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],

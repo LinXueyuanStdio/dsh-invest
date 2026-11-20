@@ -254,6 +254,11 @@ export function createBinanceSpotPaperExecutor(options: BinanceSpotPaperOptions)
     supportsShort: false,
     fees: { makerBps: fees.makerBps, takerBps: fees.takerBps },
     ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
+    settlementDays: 0,
+    description: {
+      zh: `Binance 现货模拟盘：T+0、只做多${options.timeframe === undefined ? '' : `、只吃 ${options.timeframe}`}`,
+      en: `Binance spot paper: T+0, long-only${options.timeframe === undefined ? '' : `, ${options.timeframe} only`}`,
+    },
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],

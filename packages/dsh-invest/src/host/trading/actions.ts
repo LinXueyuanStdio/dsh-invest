@@ -761,6 +761,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       ...(executor.supportsShort === undefined ? {} : { supportsShort: executor.supportsShort }),
       ...(executor.fees === undefined ? {} : { fees: executor.fees }),
       ...(executor.lotSize === undefined ? {} : { lotSize: executor.lotSize }),
+      ...(executor.settlementDays === undefined ? {} : { settlementDays: executor.settlementDays }),
+      ...(executor.description === undefined ? {} : { description: executor.description }),
       ...(executor.credentialFields === undefined ? {} : { credentialFields: executor.credentialFields }),
     })),
   });

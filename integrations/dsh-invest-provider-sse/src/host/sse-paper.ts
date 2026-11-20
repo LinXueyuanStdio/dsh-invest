@@ -284,6 +284,11 @@ export function createSsePaperExecutor(options: SsePaperOptions): SsePaperExecut
     fees: { takerBps: rules.commissionBps },
     lotSize: rules.lotSize,
     ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
+    settlementDays: 1,
+    description: {
+      zh: '沪市 ETF模拟盘：T+1、100 份一手、免印花税',
+      en: 'SSE ETFs paper: T+1, 100-unit lots, no stamp duty',
+    },
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],

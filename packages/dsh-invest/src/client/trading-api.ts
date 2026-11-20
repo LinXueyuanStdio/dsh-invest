@@ -187,6 +187,10 @@ export interface ExecutorInfo {
   readonly supportsShort?: boolean;
   readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
   readonly lotSize?: number;
+  /** 结算周期（`0`=T+0 / `1`=T+1 / `2`=T+2）。 */
+  readonly settlementDays?: number;
+  /** 人读说明（双语）。 */
+  readonly description?: { readonly zh: string; readonly en: string };
   /** 展示名（双语）；host 能解析时给出。 */
   readonly label?: { readonly zh: string; readonly en: string };
   /** 注册它的插件包名；与 `/sources` 的 `plugin` 对齐。 */
