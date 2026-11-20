@@ -163,6 +163,8 @@ export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: Sim
         : input.action === 'follow'
           ? api.subscribe(input)
           : api.createStatic(input));
+      // 补齐之后按市场范围补索引，缺口/矩阵从「最近两天水位」的初始值换成真实段。
+      await api.indexMarketCoverage(current.venue, current.marketType).catch(() => undefined);
       setDialog(false);
       await refresh();
     } catch (caught) {

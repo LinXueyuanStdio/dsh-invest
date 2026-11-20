@@ -374,6 +374,41 @@ export interface MarketCoverageGap {
   readonly bytes: number;
 }
 
+
+/** `/coverage` / `/index` 共用的返回映射。 */
+function marketCoverageViewOf(body: unknown, venue: string, marketType: string): MarketCoverageView {
+  const record = body as Record<string, unknown>;
+  const overall = typeof record['overall'] === 'object' && record['overall'] !== null ? record['overall'] as Record<string, unknown> : {};
+  const cells = Array.isArray(record['cells']) ? record['cells'] as Array<Record<string, unknown>> : [];
+  const gaps = Array.isArray(record['gaps']) ? record['gaps'] as Array<Record<string, unknown>> : [];
+  return {
+    venue: typeof record['venue'] === 'string' ? record['venue'] : venue,
+    marketType: typeof record['marketType'] === 'string' ? record['marketType'] : marketType,
+    symbols: typeof record['symbols'] === 'number' ? record['symbols'] : 0,
+    kinds: Array.isArray(record['kinds']) ? record['kinds'] as DataKind[] : [],
+    timeframes: Array.isArray(record['timeframes']) ? record['timeframes'] as Timeframe[] : [],
+    overall: {
+      done: typeof overall['done'] === 'number' ? overall['done'] : 0,
+      total: typeof overall['total'] === 'number' ? overall['total'] : 0,
+      pct: typeof overall['pct'] === 'number' ? overall['pct'] : 0,
+    },
+    cells: cells.map((cell) => ({
+      kind: cell['kind'] as DataKind,
+      tf: cell['tf'] as Timeframe,
+      done: typeof cell['done'] === 'number' ? cell['done'] : 0,
+      total: typeof cell['total'] === 'number' ? cell['total'] : 0,
+      bytes: typeof cell['bytes'] === 'number' ? cell['bytes'] : 0,
+    })),
+    gaps: gaps.map((gap) => ({
+      kind: gap['kind'] as DataKind,
+      tf: gap['tf'] as Timeframe,
+      symbols: typeof gap['symbols'] === 'number' ? gap['symbols'] : 0,
+      segments: typeof gap['segments'] === 'number' ? gap['segments'] : 0,
+      bytes: typeof gap['bytes'] === 'number' ? gap['bytes'] : 0,
+    })),
+  };
+}
+
 /** `getMarketCoverage` 的返回。 */
 export interface MarketCoverageView {
   readonly venue: string;
@@ -509,6 +544,8 @@ export interface DownloadsApi {
   listSeries(query?: SeriesQuery): Promise<SeriesList>;
   /** 市场级覆盖聚合：一次请求拿矩阵/缺口/总分母，避免翻页 series。 */
   getMarketCoverage(venue: string, marketType: string): Promise<MarketCoverageView>;
+  /** 按市场范围补索引：用户点「补齐数据」后调用，返回逐段缺口算实的覆盖。 */
+  indexMarketCoverage(venue: string, marketType: string): Promise<MarketCoverageView>;
   listMarkets(): Promise<MarketList>;
   listSymbols(query: SymbolsQuery): Promise<SymbolsPage>;
   getCoverage(seriesId: string): Promise<CoverageResult>;
@@ -977,36 +1014,11 @@ export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOpti
     },
     async getMarketCoverage(venue, marketType) {
       const body = await request(`/markets/${encodeURIComponent(venue)}/${encodeURIComponent(marketType)}/coverage`);
-      const record = body as Record<string, unknown>;
-      const overall = typeof record['overall'] === 'object' && record['overall'] !== null ? record['overall'] as Record<string, unknown> : {};
-      const cells = Array.isArray(record['cells']) ? record['cells'] as Array<Record<string, unknown>> : [];
-      const gaps = Array.isArray(record['gaps']) ? record['gaps'] as Array<Record<string, unknown>> : [];
-      return {
-        venue: typeof record['venue'] === 'string' ? record['venue'] : venue,
-        marketType: typeof record['marketType'] === 'string' ? record['marketType'] : marketType,
-        symbols: typeof record['symbols'] === 'number' ? record['symbols'] : 0,
-        kinds: Array.isArray(record['kinds']) ? record['kinds'] as DataKind[] : [],
-        timeframes: Array.isArray(record['timeframes']) ? record['timeframes'] as Timeframe[] : [],
-        overall: {
-          done: typeof overall['done'] === 'number' ? overall['done'] : 0,
-          total: typeof overall['total'] === 'number' ? overall['total'] : 0,
-          pct: typeof overall['pct'] === 'number' ? overall['pct'] : 0,
-        },
-        cells: cells.map((cell) => ({
-          kind: cell['kind'] as DataKind,
-          tf: cell['tf'] as Timeframe,
-          done: typeof cell['done'] === 'number' ? cell['done'] : 0,
-          total: typeof cell['total'] === 'number' ? cell['total'] : 0,
-          bytes: typeof cell['bytes'] === 'number' ? cell['bytes'] : 0,
-        })),
-        gaps: gaps.map((gap) => ({
-          kind: gap['kind'] as DataKind,
-          tf: gap['tf'] as Timeframe,
-          symbols: typeof gap['symbols'] === 'number' ? gap['symbols'] : 0,
-          segments: typeof gap['segments'] === 'number' ? gap['segments'] : 0,
-          bytes: typeof gap['bytes'] === 'number' ? gap['bytes'] : 0,
-        })),
-      };
+      return marketCoverageViewOf(body, venue, marketType);
+    },
+    async indexMarketCoverage(venue, marketType) {
+      const body = await request(`/markets/${encodeURIComponent(venue)}/${encodeURIComponent(marketType)}/index`, { method: 'POST' });
+      return marketCoverageViewOf(body, venue, marketType);
     },
     async listMarkets() {
       const body = await request('/markets');

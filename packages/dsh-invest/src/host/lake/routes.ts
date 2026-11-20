@@ -44,6 +44,7 @@ import type { Market } from './market.ts';
 import { marketTypeMatches } from './market-type.ts';
 import { projectIntent, type AttemptSummary, type IntentView, type SeriesView } from './projections.ts';
 import { isPortableSegment, listParts, parseSeriesId, seriesDir, seriesIdOf, listSeriesDirs, tailPath } from './paths.ts';
+import { resolveCoverageWithSummary } from './coverage.ts';
 import { clipSegments, subtractSegments } from './segments.ts';
 import {
   listSeriesPage,
@@ -1150,9 +1151,31 @@ export async function handleLakeRoute(
     const symbols = deps.cache.instrumentMarkets()
       .find((row) => row.venue === venue && row.marketType === marketType)?.count ?? 0;
     const recentFloor = deps.now() - 2 * 24 * 60 * 60 * 1_000;
+    /*
+     * 聚合结果放 `_cache/lake.sqlite` 的 meta（可删可重建），key 带水位签名。
+     * 水位 = series 数 + 最大 lastTs + 名录刷新时刻：任何一个变了都重算，
+     * 没变就直接回缓存的那份，避免每次打开台账都扫一遍 series_state。
+     */
+    const allSeries = deps.cache.allSeries();
+    let maxLastTs = 0;
+    for (const state of allSeries) if (state.lastTs > maxLastTs) maxLastTs = state.lastTs;
+    const watermark = `${allSeries.length}:${maxLastTs}:${deps.cache.instrumentFetchedAt()}:${symbols}:${market.kinds.length}:${market.timeframes.length}`;
+    const cacheKey = `coverage:${venue}:${marketType}`;
+    const cached = deps.cache.meta(cacheKey);
+    if (cached !== undefined) {
+      try {
+        const parsed = JSON.parse(cached) as { watermark?: string; payload?: Record<string, unknown> };
+        if (parsed.watermark === watermark && parsed.payload !== undefined) {
+          sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...parsed.payload });
+          return true;
+        }
+      } catch {
+        // 坏缓存当没有；下面重算并覆盖。
+      }
+    }
     const ready = new Set<string>();
     const bytesByCell = new Map<string, number>();
-    for (const state of deps.cache.allSeries()) {
+    for (const state of allSeries) {
       let key;
       try { key = parseSeriesId(state.seriesId); } catch { continue; }
       if (key.venue !== venue || key.marketType !== marketType) continue;
@@ -1171,8 +1194,7 @@ export async function handleLakeRoute(
     const gaps = cells
       .filter((cell) => cell.done < cell.total)
       .map((cell) => ({ kind: cell.kind, tf: cell.tf, symbols: cell.total - cell.done, segments: 0, bytes: cell.bytes }));
-    sendJson(res, 200, {
-      ...envelopeOf(deps, file.revision),
+    const payload = {
       venue,
       marketType,
       symbols,
@@ -1181,7 +1203,85 @@ export async function handleLakeRoute(
       overall: { done: overallDone, total: overallTotal, pct: overallTotal === 0 ? 0 : Math.round((overallDone / overallTotal) * 100) },
       cells,
       gaps,
-    });
+    };
+    deps.cache.setMeta(cacheKey, JSON.stringify({ watermark, payload }));
+    sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...payload });
+    return true;
+  }
+
+  /*
+   * 补索引：用户在台账点「补齐数据」时按市场范围重扫索引，把逐段缺口算实。
+   * 之前 `/coverage` 只给「最近两天有没有水位」的初始值；这里才读 part/tail 索引。
+   */
+  if (coverageMatch !== null && method === 'POST') {
+    if (deps.readOnly()) {
+      sendError(res, 409, 'read-only', '只读实例不能补索引。');
+      return true;
+    }
+    const venue = decodeURIComponent(coverageMatch[1]!);
+    const marketType = decodeURIComponent(coverageMatch[2]!);
+    const market = deps.market(venue, marketType);
+    if (market === undefined) {
+      sendError(res, 404, 'not-found', `市场不存在：${venue}:${marketType}`);
+      return true;
+    }
+    const file = await deps.intents.read();
+    const symbols = deps.cache.instrumentMarkets()
+      .find((row) => row.venue === venue && row.marketType === marketType)?.count ?? 0;
+    const keys: SeriesKey[] = [];
+    for (const state of deps.cache.allSeries()) {
+      try {
+        const key = parseSeriesId(state.seriesId);
+        if (key.venue === venue && key.marketType === marketType) keys.push(key);
+      } catch {
+        // 坏 id 跳过：索引补的是市场范围，不是修文件名。
+      }
+    }
+    const ready = new Set<string>();
+    const segmentsByCell = new Map<string, number>();
+    const bytesByCell = new Map<string, number>();
+    const resolver = resolverDepsOf(deps);
+    for (const key of keys) {
+      const resolution = await resolveCoverageWithSummary(resolver, key, { from: 0, to: deps.now() });
+      const cellId = `${key.kind}:${key.tf}`;
+      const complete = resolution.segments.length > 0
+        && resolution.segments.every((segment) => segment.status !== 'missing' && segment.status !== 'unknown');
+      if (complete) ready.add(`${cellId}:${key.symbol}`);
+      segmentsByCell.set(cellId, (segmentsByCell.get(cellId) ?? 0) + resolution.segments.filter((segment) => segment.status === 'missing').length);
+      if (resolution.summary !== undefined) bytesByCell.set(cellId, (bytesByCell.get(cellId) ?? 0) + resolution.summary.bytes);
+    }
+    const cells = market.kinds.flatMap((kind) => market.timeframes.map((tf) => {
+      const cellId = `${kind}:${tf}`;
+      let done = 0;
+      for (const id of ready) if (id.startsWith(`${cellId}:`)) done += 1;
+      return { kind, tf, done, total: symbols, bytes: bytesByCell.get(cellId) ?? 0 };
+    }));
+    const overallDone = cells.reduce((sum, cell) => sum + cell.done, 0);
+    const overallTotal = symbols * market.kinds.length * market.timeframes.length;
+    const gaps = cells
+      .filter((cell) => cell.done < cell.total)
+      .map((cell) => ({
+        kind: cell.kind,
+        tf: cell.tf,
+        symbols: cell.total - cell.done,
+        segments: segmentsByCell.get(`${cell.kind}:${cell.tf}`) ?? 0,
+        bytes: cell.bytes,
+      }));
+    const payload = {
+      venue,
+      marketType,
+      symbols,
+      kinds: market.kinds,
+      timeframes: market.timeframes,
+      overall: { done: overallDone, total: overallTotal, pct: overallTotal === 0 ? 0 : Math.round((overallDone / overallTotal) * 100) },
+      cells,
+      gaps,
+    };
+    let maxLastTs = 0;
+    for (const state of deps.cache.allSeries()) if (state.lastTs > maxLastTs) maxLastTs = state.lastTs;
+    const watermark = `${keys.length}:${maxLastTs}:${deps.cache.instrumentFetchedAt()}:${symbols}:${market.kinds.length}:${market.timeframes.length}`;
+    deps.cache.setMeta(`coverage:${venue}:${marketType}`, JSON.stringify({ watermark, payload }));
+    sendJson(res, 200, { ...envelopeOf(deps, file.revision), ...payload });
     return true;
   }
 
