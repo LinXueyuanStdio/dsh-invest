@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript、React 18、Vitest + jsdom、Playwright（真实 DSH e2e）、`node:sqlite`（不新增）、可选 SheetJS `xlsx`（需用户批准）。
 
-> **执行状态（2026-11-20）**：Task 0–16、18–22 已落地；Task 23/24/25/26 已做（大列表 200 行、e2e US-17c/17d、workbench 注册、文档）。Task 17「相关 ETF」未实现：没有找到稳定、可验证的公开「指数 → 相关 ETF」端点（`fundsuggest` 按代码命中的是同名基金，不是关联产品），已在 `docs/instrument-detail/tabs.md` 的「未实现」里写明。Task 8 的 SSE/SZSE/同花顺官方成分也未接：公开端点未探通，深成/创业板由国证/新浪覆盖、上证由东财覆盖。
+> **执行状态（2026-11-20）**：Task 0–22 已落地（Task 17 相关 ETF 用 Lixinger `index/tracking-fund`，需 `LIXINGER_TOKEN`；用户 `.env` 已配置）。Task 23/24/25/26 已做（大列表 200 行、e2e US-17c/d/e/f、workbench 注册、文档）。唯一未接的是 Task 8 的 SSE/SZSE/同花顺官方成分：公开端点未探通，当前上证由东财/新浪覆盖、深成/创业板由国证/新浪覆盖；已在 `docs/instrument-detail/tabs.md` 写明。
 
 **Spec:** 本计划 §「背景与决策」是这一轮需求的定义；既有契约见 `docs/instrument-detail/plugin-guide.md`、`docs/architecture/06-plugin-contract.md`、`docs/architecture/11-layering.md`。
 

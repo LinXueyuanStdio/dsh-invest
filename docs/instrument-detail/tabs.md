@@ -10,6 +10,7 @@
 |---|---|---|---|---|
 | `market:constituents` | `index` / `market:board` | `eastmoney:index-constituents` / `board-members` / `cnindex:csi|cni` / `sina:index-constituents` | 东财 → 中证 → 国证 → 新浪（新版 JSON 一次全量，HTML 分页仅回退） | 默认 200 行 + 更多；有权重列；点行切标的 |
 | `market:index-valuation` | `index` | `cnindex:index-valuation` | 单源（中证） | PE1/PE2 + 股息率 |
+| `market:related-etfs` | `index` | `eastmoney:related-etfs` | 单源（Lixinger tracking-fund） | 只保留 ETF；需要 `LIXINGER_TOKEN`；点行开 ETF |
 | `market:sectors` | `stock` / `etf` | `eastmoney:stock-sectors` | 单源 | 所属行业/概念；点行开板块 |
 | `market:fund-flow` | `stock` / `etf` | `eastmoney:stock-fund-flow` | 单源 | 日频主力/超大/大单 |
 | `market:research` | `stock` | `eastmoney:stock-research` | 单源 | 标题外链 + 机构/评级/日期 |
@@ -22,7 +23,6 @@
 
 | 项 | 原因 |
 |---|---|
-| `market:related-etfs` | 没有找到稳定、可验证的「指数 → 相关 ETF」公开端点；`fundsuggest` 按代码搜到的是同名基金，不是关联产品。 |
 | SSE / SZSE / 同花顺官方成分 | 公开端点未探通；深成/创业板已由国证/新浪覆盖，上证由东财覆盖。 |
 | 期权全月份 / 希腊字母 | 当前只取近月 T 型报价；希腊字母端点存在，但每合约一次请求，未纳入首版。 |
 

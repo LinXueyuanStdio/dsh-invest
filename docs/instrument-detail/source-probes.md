@@ -58,6 +58,9 @@
 - 新浪新版 JSON 成分接口 `Market_Center.getHQNodeDataSimple?node=zhishu_<code>&num=5000`
   一次可取上证 2221 / 深成 500 / 创业板 100 / 上证50 50 / 中证500 500 行；000300 等
   返回空时回退旧 HTML 分页。**上证不再受 12 页上限影响。**
+- 相关 ETF：Lixinger `POST /api/cn/index/tracking-fund`（`token` + `stockCode`）
+  实测 000300 返回跟踪基金；按名称含 `ETF`/`交易型开放式` 且代码前缀 `15/16/5x`
+  过滤，得到场内 ETF。需要 `LIXINGER_TOKEN`（用户 `.env` 已配置）。
 - 已接：东财 `index-constituents` / `board-members` / `stock-sectors` /
   `stock-fund-flow` / `stock-research` / `stock-ownership` / `etf-holdings`；
   中证/国证官方文件；新浪成分回退 + 期权链；FMP 成分/ETF 持仓。

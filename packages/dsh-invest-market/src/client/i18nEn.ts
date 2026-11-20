@@ -80,6 +80,11 @@ export const DICT_EN = {
   'state.unavailable': 'Unavailable',
 
   'instrument.open': 'Open {name}',
+  'detail.relatedEtfs': 'Related ETFs',
+  'relatedEtfs.emptyHint': 'No related ETF for this index yet.',
+  'relatedEtfs.errorHint': 'Related ETFs are unavailable (LIXINGER_TOKEN required).',
+  'relatedEtfs.notIndex': 'This instrument is not an index.',
+  'relatedEtfs.open': 'Open {name}',
   'detail.options': 'Options',
   'options.name': 'Contract',
   'options.type': 'Type',

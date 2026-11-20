@@ -299,3 +299,16 @@ export interface OptionChainPayload {
   readonly month: string;
   readonly rows: readonly OptionContract[];
 }
+
+
+export interface RelatedEtfRow {
+  readonly code: string;
+  readonly name: string;
+  readonly shortName?: string;
+  readonly market?: string;
+}
+
+export interface RelatedEtfsPayload {
+  readonly index: string;
+  readonly rows: readonly RelatedEtfRow[];
+}
