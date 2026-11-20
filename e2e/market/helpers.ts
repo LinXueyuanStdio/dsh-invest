@@ -73,7 +73,7 @@ export async function openMarketTab(page: Page, id: string): Promise<Locator> {
  * @returns 是否拿到至少一行。
  */
 export async function waitForRows(page: Page, panel: Locator, timeoutMs = 75_000): Promise<boolean> {
-  const rows = panel.locator('.dsh-invest-market-row, .dsh-invest-market-quote-item');
+  const rows = panel.locator('.dsh-invest-market-row, .dsh-invest-market-etf-row, .dsh-invest-market-quote-item');
   const deadline = Date.now() + timeoutMs;
   let attempts = 0;
   while (Date.now() < deadline) {

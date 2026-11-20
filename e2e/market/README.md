@@ -7,9 +7,9 @@
 | US-17（手势） | 在翻页区拖拽 / 触控板横滑 / 键盘 Home | 三种手势都能切 tab；触控板一次手势只翻一页 | — |
 | US-17（粘滞视差） | 520px 矮视口 → A 股「个股」段滚动 | 分类条贴根顶（≤1px）；`data-scrolled=true`；页头 `transform≠none` 且 `opacity<0.2` | `market-scrolled.png` |
 | US-17b | 点港股 / 美股 / 期货 / 黄金 | 每页自己的分组报价板（指数 + 蓝筹 / 科技龙头 / 国内商品 + 外盘 / 现货 + 期货）；至少一格有真实报价；页脚写明覆盖范围 | `market-hk.png`、`market-us.png`、`market-futures.png`、`market-gold.png` |
-| US-17b | 点 ETF / 可转债 / 加密货币 | 每页三张榜（成交额 / 涨幅 / 跌幅、市值 / 24h 涨跌）都有真实行；币页有总览条；页脚点名数据源与刷新节奏 | `market-etf.png`、`market-convertible.png`、`market-crypto.png` |
+| US-17b | 点 ETF / 可转债 / 加密货币 | ETF 页是一张行情板（读数带 + 成交额/涨幅/跌幅切换，宽栏三列并排），可转债/币页仍是三张榜与总览条；都有真实行，页脚点名数据源与刷新节奏 | `market-etf.png`、`market-convertible.png`、`market-crypto.png` |
 | US-17b | 点加密货币的一行 | 打开 Binance 标的详情（stock 模板），K 线 `data-status=ready`；返回后页面栈关掉 | `market-crypto-detail.png` |
-| US-17b | 点 ETF 榜单的一行 | ETF 详情（`market:etf` 模板）：腾讯 venue 的 K 线 ready、东财持仓 tab 在；返回后页面栈关掉（ETF 版式探针另见 `91/92-etf-*.spec.ts`，不进 CI） | `market-etf-detail.png` |
+| US-17b | 点 ETF 榜单的一行 | ETF 详情用 `market:etf` 模板：基金报价带、持仓 tab 默认选中、K 线 ready；返回后页面栈关掉 | `market-etf-detail.png` |
 | US-17b | 点全球指数的恒生 / 日经 | 恒生有 K 线 + 报价 tab（新浪快照、腾讯 K 线）；日经 quote-only、明确写没有可用 K 线 | `market-global-index-detail.png`、`market-global-index-quote-only.png` |
 | US-17b | 点 A 股指数卡 | 详情页 K 线 ready、facts 行（今开/最高/最低/昨收/成交额）可见 | `market-index-detail.png` |
 | US-17b | 打开行情设置，关掉「全球指数」 | 分区消失；刷新后仍生效；恢复默认后回来 | `market-settings.png` |

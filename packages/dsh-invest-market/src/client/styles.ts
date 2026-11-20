@@ -1419,6 +1419,10 @@ export const MARKET_CSS = `
   border-top: 1px solid var(--market-border);
 }
 
+.dsh-invest-market-etf-summary-cell:not(.is-movers) + .dsh-invest-market-etf-summary-cell:not(.is-movers) {
+  border-left: 1px solid var(--market-border);
+}
+
 .dsh-invest-market-etf-summary-label {
   color: var(--market-muted);
   font-size: 10px;
@@ -1465,8 +1469,8 @@ export const MARKET_CSS = `
   display: flex;
   gap: 2px;
   width: 100%;
-  height: 4px;
-  margin-top: 4px;
+  height: 3px;
+  margin-top: 5px;
   overflow: hidden;
   border-radius: 2px;
   background: var(--market-skeleton);

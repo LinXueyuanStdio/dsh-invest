@@ -6840,7 +6840,7 @@ function MarketLayout(props, options) {
     )
   );
 }
-function EtfTemplate(props, deps) {
+function EtfTemplate(props, deps, localeSource2) {
   const { ctx, slots } = props;
   return (0, import_react20.createElement)(
     "section",
@@ -6859,7 +6859,7 @@ function EtfTemplate(props, deps) {
         facts: slots.facts(),
         data: deps.data,
         cache: deps.cache,
-        localeSource: deps.localeSource
+        localeSource: localeSource2
       }),
       (0, import_react20.createElement)(
         "div",
@@ -6919,11 +6919,7 @@ function registerMarketTemplates(templates, localeSource2, deps) {
         tabs: ["core:news", "core:profile"],
         chart: { timeframe: "D" }
       },
-      render: (props) => EtfTemplate(props, {
-        data: deps.data,
-        cache: deps.cache,
-        localeSource: localeSource2
-      })
+      render: (props) => EtfTemplate(props, deps, localeSource2)
     })
   ];
   return () => {
@@ -8419,6 +8415,10 @@ var MARKET_CSS = `
   border-top: 1px solid var(--market-border);
 }
 
+.dsh-invest-market-etf-summary-cell:not(.is-movers) + .dsh-invest-market-etf-summary-cell:not(.is-movers) {
+  border-left: 1px solid var(--market-border);
+}
+
 .dsh-invest-market-etf-summary-label {
   color: var(--market-muted);
   font-size: 10px;
@@ -8465,8 +8465,8 @@ var MARKET_CSS = `
   display: flex;
   gap: 2px;
   width: 100%;
-  height: 4px;
-  margin-top: 4px;
+  height: 3px;
+  margin-top: 5px;
   overflow: hidden;
   border-radius: 2px;
   background: var(--market-skeleton);
@@ -10074,7 +10074,7 @@ var MARKET_CSS = `
 
 /* 行情板：读数带在 820px 以上三格，榜单在 940px 以上并排。 */
 @container (min-width: 820px) {
-  .dsh-invest-market-etf-summary {
+  .dsh-invest-market-etf-summary[data-cells='3'] {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 

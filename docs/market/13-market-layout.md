@@ -54,7 +54,7 @@ main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type
 | 港股 | `hk` | 部分 | `tabs/market-pages.tsx`（`sina:hk`） | 恒生/国企/恒生科技 + 7 只蓝筹 + 5 只港股科技 + 东财港股涨跌榜；有 Token 时加恒生/恒生科技估值 |
 | 美股 | `us` | 部分 | `tabs/market-pages.tsx`（`sina:us`） | 道指/纳指/标普 500 + 7 只科技龙头 + 5 只中概股 + 东财美股涨跌榜；有 Token 时加标普/纳指估值 |
 | 加密货币 | `crypto` | 完整 | `tabs/crypto-tab.tsx` | `coingecko:top-coins` 的 市值 / 成交额 / 24h 涨跌 四榜 + `coingecko:global-stats` 总览；点行开 Binance 详情（K 线） |
-| ETF | `etf` | 部分 | `tabs/etf-tab.tsx` | `eastmoney:etf-quotes` 的 成交额 / 涨幅 / 跌幅 三榜；有 Token 时加「ETF 概况」（理杏仁 fund-profile + 最新净值） |
+| ETF | `etf` | 部分 | `tabs/etf-tab.tsx` | `eastmoney:etf-quotes` 的 成交额 / 涨幅 / 跌幅 三榜，排成一张行情板（窄栏分段切换、宽栏三列并排）；有 Token 时加「ETF 概况」（理杏仁 fund-profile + 最新净值） |
 | 期货 | `futures` | 部分 | `tabs/quote-tab.tsx`（`sina:futures`） | 股指 8 + 国债 4 + 国内商品主连 8 + 外盘 4 |
 | 黄金 | `gold` | 完整 | `tabs/quote-tab.tsx`（`sina:metals`） | 伦敦金银现货 + 纽约金银期货 + 上海金银主连 + 黄金/白银 ETF |
 | 可转债 | `convertible` | 部分 | `tabs/convertible-tab.tsx` | `sina:convertibles` 的 成交额 / 涨幅 / 跌幅 三榜 |
@@ -70,7 +70,9 @@ ETF/可转债点名榜单口径；这些说明在页脚（`quotes.note.*` / `etf
 币的涨跌榜在 provider 里对市值前 100 本地排序（CoinGecko 的 `order` 不认涨跌幅），
 成交额榜直接用上游的 `order=volume_desc`。币页另订阅 `coingecko:global-stats` 画一条
 总市值 / 24h 成交额 / BTC 占比 / 24h 变动的总览。
-三张卡各自带数据态与重试，一张失败不影响另外两张。
+ETF 的三张榜共用一张行情板：每条榜各自带数据态与重试，一条失败不影响另外两条；
+转债/币仍是三张卡。ETF 的价格按场内基金口径保留 3 位小数，四列网格（名次 /
+基金 / 涨跌 / 成交额）让金额与涨跌幅在各行之间对齐。
 
 **ETF 概况也是可选增强**：理杏仁的基金端点按代码逐只查，且**没有规模/跟踪指数字段**
 （只有类型、场内场外、成立日），所以这里固定取沪深300 / 科创50 / 黄金三只 ETF 的
