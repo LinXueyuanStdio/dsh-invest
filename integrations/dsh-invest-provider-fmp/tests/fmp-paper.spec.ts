@@ -68,7 +68,7 @@ describe('FMP paper 执行器', () => {
     const fill = await ex.place(intent(), account());
     expect(fill).toMatchObject({ qty: 10, price: 100, notional: 1_000 });
     expect(fill.feeNotional).toBeUndefined();
-    const snapshot = await ex.snapshotRun(account(), 'es1');
+    const snapshot = await ex.snapshotExecutorSession(account(), 'es1');
     expect(snapshot.cash).toBeCloseTo(9_000, 8);
     expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'AAPL', qty: 10, avgPrice: 100 });
   });
@@ -104,7 +104,7 @@ describe('FMP paper 执行器', () => {
     await buy.place(intent(), account());
     const later = create({ AAPL: 110 });
     later.restoreState('es1', buy.readState('es1'));
-    await later.snapshotRun(account(), 'es1');
+    await later.snapshotExecutorSession(account(), 'es1');
     const state = later.readState('es1') as { cash: number; equity: number };
     expect(state.equity).toBeCloseTo(state.cash + 100, 8);
   });
