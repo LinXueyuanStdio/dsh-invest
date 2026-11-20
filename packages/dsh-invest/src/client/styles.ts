@@ -3562,7 +3562,7 @@ const CSS = `
   font-size: 10.5px;
 }
 
-.dsh-invest-order-run-note {
+.dsh-invest-order-session-note {
   margin: 0;
   overflow: hidden;
   color: var(--dsh-order-muted);
@@ -4107,7 +4107,7 @@ const CSS = `
     font-size: 12px;
   }
 
-  .dsh-invest-order-run-note {
+  .dsh-invest-order-session-note {
     font-size: 11px;
   }
 
@@ -5435,14 +5435,14 @@ const CSS = `
 
 
 
-.dsh-invest-run-trigger-form {
+.dsh-invest-session-trigger-form {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 }
 
-.dsh-invest-run-trigger-form input,
-.dsh-invest-run-trigger-form select {
+.dsh-invest-session-trigger-form input,
+.dsh-invest-session-trigger-form select {
   min-width: 0;
   flex: 1;
   height: 24px;
@@ -5454,13 +5454,13 @@ const CSS = `
   font-size: 10px;
 }
 
-.dsh-invest-run-trigger-actions {
+.dsh-invest-session-trigger-actions {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
-.dsh-invest-run-page {
+.dsh-invest-session-page {
   display: grid;
   gap: 8px;
   min-width: 0;
@@ -5472,7 +5472,7 @@ const CSS = `
  * 状态色只染左侧的 mark:data-status 是这一块的唯一状态入口,
  * 胶囊自己已经有 tone(见 .dsh-invest-status)。
  */
-.dsh-invest-run-context {
+.dsh-invest-session-context {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -5482,14 +5482,14 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
-.dsh-invest-run-ident-body {
+.dsh-invest-session-ident-body {
   display: grid;
   flex: 1 1 0;
   gap: 4px;
   min-width: 0;
 }
 
-.dsh-invest-run-name {
+.dsh-invest-session-name {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -5497,7 +5497,7 @@ const CSS = `
   min-width: 0;
 }
 
-.dsh-invest-run-name strong {
+.dsh-invest-session-name strong {
   overflow: hidden;
   font-size: 14px;
   font-weight: 600;
@@ -5505,7 +5505,7 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-run-tag {
+.dsh-invest-session-tag {
   display: inline-flex;
   align-items: center;
   padding: 2px 6px;
@@ -5516,7 +5516,7 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-run-meta {
+.dsh-invest-session-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 10px;
@@ -5524,7 +5524,7 @@ const CSS = `
   font-size: 10px;
 }
 
-.dsh-invest-run-facts {
+.dsh-invest-session-facts {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 6px;
@@ -5535,7 +5535,7 @@ const CSS = `
  * 一张「事实」= 图标 + 一个已经翻译好的短词。账户/引擎/风控/Agent 都是这个形状,
  * 所以它们用同一套边距,读起来是一排而不是四段不同风格的文本。
  */
-.dsh-invest-run-fact {
+.dsh-invest-session-fact {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -5551,45 +5551,45 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-run-fact > span {
+.dsh-invest-session-fact > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.dsh-invest-run-fact-agent {
+.dsh-invest-session-fact-agent {
   background: transparent;
   font: inherit;
   font-size: 9.5px;
   cursor: pointer;
 }
 
-.dsh-invest-run-fact-agent:hover {
+.dsh-invest-session-fact-agent:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
 }
 
-.dsh-invest-run-fact-agent[data-state='current'] {
+.dsh-invest-session-fact-agent[data-state='current'] {
   border-color: var(--dsw-alias-state-success-secondary, currentColor);
   color: var(--dsw-alias-state-success-primary, #067647);
 }
 
-.dsh-invest-run-fact-agent[data-state='other'] {
+.dsh-invest-session-fact-agent[data-state='other'] {
   border-color: var(--dsw-alias-brand-text, var(--dsw-alias-border-l2, currentColor));
   color: var(--dsw-alias-brand-text, var(--dsw-alias-label-secondary, inherit));
 }
 
-.dsh-invest-run-fact-agent[data-state='none'] {
+.dsh-invest-session-fact-agent[data-state='none'] {
   border-style: dashed;
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
-.dsh-invest-run-path {
+.dsh-invest-session-path {
   color: var(--dsw-alias-label-secondary, inherit);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 9.5px;
   overflow-wrap: anywhere;
 }
 
-.dsh-invest-run-path-actions {
+.dsh-invest-session-path-actions {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -5597,7 +5597,7 @@ const CSS = `
 }
 
 /* 卡片里的小图标按钮:方形、无底色,和文本路径同一行。 */
-.dsh-invest-run-card .dsh-invest-run-icon-button {
+.dsh-invest-session-card .dsh-invest-session-icon-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -5612,7 +5612,7 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-run-card .dsh-invest-run-icon-button:hover {
+.dsh-invest-session-card .dsh-invest-session-icon-button:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
 }
 
@@ -5620,7 +5620,7 @@ const CSS = `
  * 文件名是一个动作,不是一行标签:用按钮拿焦点与键盘回车,样式上仍像文本。
  * 覆盖卡片按钮的通用内边距/边框,否则它会变成一个表单按钮。
  */
-.dsh-invest-run-card .dsh-invest-run-file-link {
+.dsh-invest-session-card .dsh-invest-session-file-link {
   display: inline;
   min-height: 0;
   padding: 0;
@@ -5633,13 +5633,13 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-run-card .dsh-invest-run-file-link:hover {
+.dsh-invest-session-card .dsh-invest-session-file-link:hover {
   background: none;
   color: var(--dsw-alias-brand-text, var(--dsw-alias-label-secondary, inherit));
   text-decoration: underline;
 }
 
-.dsh-invest-run-files-jump {
+.dsh-invest-session-files-jump {
   margin-left: auto;
   min-width: 0;
   width: 120px;
@@ -5654,7 +5654,7 @@ const CSS = `
   font-size: 9.5px;
 }
 
-.dsh-invest-run-controls {
+.dsh-invest-session-controls {
   display: flex;
   flex: none;
   flex-wrap: wrap;
@@ -5664,8 +5664,8 @@ const CSS = `
   margin-left: auto;
 }
 
-.dsh-invest-run-controls button,
-.dsh-invest-run-card button {
+.dsh-invest-session-controls button,
+.dsh-invest-session-card button {
   min-height: 25px;
   padding: 0 9px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
@@ -5677,13 +5677,13 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-run-controls button:hover,
-.dsh-invest-run-card button:hover {
+.dsh-invest-session-controls button:hover,
+.dsh-invest-session-card button:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
 }
 
-.dsh-invest-run-controls button:disabled,
-.dsh-invest-run-card button:disabled {
+.dsh-invest-session-controls button:disabled,
+.dsh-invest-session-card button:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -5692,49 +5692,49 @@ const CSS = `
  * 停止/开始是这张卡里**唯一**的动作:它比普通按钮大一号,并且常驻主题色 ——
  * 红色不是「已经出事了」,它本身就是那个动作。
  */
-.dsh-invest-run-controls .dsh-invest-run-stop,
-.dsh-invest-run-controls .dsh-invest-run-start {
+.dsh-invest-session-controls .dsh-invest-session-stop,
+.dsh-invest-session-controls .dsh-invest-session-start {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   min-height: 30px;
   padding: 0 14px;
   border-radius: 6px;
-  /* 成功色背景必须写在这里（0,2,0）：裸 .dsh-invest-run-start 会被
-     .dsh-invest-run-controls button 的白色背景覆盖，白字白底看起来是个空盒子。 */
+  /* 成功色背景必须写在这里（0,2,0）：裸 .dsh-invest-session-start 会被
+     .dsh-invest-session-controls button 的白色背景覆盖，白字白底看起来是个空盒子。 */
   background: var(--dsw-alias-state-success-primary, #067647);
   color: #fff;
   font-size: 11px;
   font-weight: 600;
 }
 
-.dsh-invest-run-controls .dsh-invest-run-stop {
+.dsh-invest-session-controls .dsh-invest-session-stop {
   border-color: var(--dsw-alias-state-error-primary, #b42318);
   background: var(--dsw-alias-state-error-primary, #b42318);
 }
 
-.dsh-invest-run-start { /* dup-ok: 只补主题色,尺寸在上一组共享 */
+.dsh-invest-session-start { /* dup-ok: 只补主题色,尺寸在上一组共享 */
   border-color: var(--dsw-alias-state-success-primary, #067647);
   background: var(--dsw-alias-state-success-primary, #067647);
 }
 
-.dsh-invest-run-controls .dsh-invest-run-stop:hover {
+.dsh-invest-session-controls .dsh-invest-session-stop:hover {
   background: var(--dsw-alias-state-error-primary, #b42318);
   filter: brightness(1.08);
 }
 
-.dsh-invest-run-controls .dsh-invest-run-start:hover {
+.dsh-invest-session-controls .dsh-invest-session-start:hover {
   background: var(--dsw-alias-state-success-primary, #067647);
   filter: brightness(1.08);
 }
 
-.dsh-invest-run-controls button.is-danger {
+.dsh-invest-session-controls button.is-danger {
   border-color: var(--dsw-alias-state-error-primary, #b42318);
   color: var(--dsw-alias-state-error-primary, #b42318);
 }
 
 /* 四张 KPI:标签(带图标)/ 数值 / 同源附加信息。 */
-.dsh-invest-run-account-bar {
+.dsh-invest-session-account-bar {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -5744,7 +5744,7 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
-.dsh-invest-run-account-trigger {
+.dsh-invest-session-account-trigger {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -5762,26 +5762,26 @@ const CSS = `
   text-align: left;
 }
 
-.dsh-invest-run-account-trigger:hover {
+.dsh-invest-session-account-trigger:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
 }
 
-.dsh-invest-run-account-trigger:focus-visible {
+.dsh-invest-session-account-trigger:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary, #2962ff);
   outline-offset: 1px;
 }
 
-.dsh-invest-run-account-trigger > svg:first-child {
+.dsh-invest-session-account-trigger > svg:first-child {
   flex: none;
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-.dsh-invest-run-account-trigger > svg:last-child {
+.dsh-invest-session-account-trigger > svg:last-child {
   flex: none;
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-.dsh-invest-run-account-trigger-label {
+.dsh-invest-session-account-trigger-label {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -5789,13 +5789,13 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-run-account-menu {
+.dsh-invest-session-account-menu {
   min-width: 292px;
   max-width: min(360px, calc(100vw - 24px));
   padding: 4px;
 }
 
-.dsh-invest-run-account-option {
+.dsh-invest-session-account-option {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) auto;
   align-items: center;
@@ -5804,7 +5804,7 @@ const CSS = `
   min-width: 0;
 }
 
-.dsh-invest-run-account-option-icon {
+.dsh-invest-session-account-option-icon {
   display: grid;
   width: 24px;
   height: 24px;
@@ -5815,13 +5815,13 @@ const CSS = `
   color: var(--dsw-alias-brand-text, var(--dsw-alias-label-secondary, inherit));
 }
 
-.dsh-invest-run-account-option-copy {
+.dsh-invest-session-account-option-copy {
   display: grid;
   gap: 1px;
   min-width: 0;
 }
 
-.dsh-invest-run-account-option-copy strong {
+.dsh-invest-session-account-option-copy strong {
   overflow: hidden;
   color: var(--dsw-alias-label-primary, inherit);
   font-size: 11.5px;
@@ -5830,13 +5830,13 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-run-account-option-copy small {
+.dsh-invest-session-account-option-copy small {
   color: var(--dsw-alias-label-secondary, inherit);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-run-account-option-pnl {
+.dsh-invest-session-account-option-pnl {
   display: grid;
   gap: 1px;
   justify-items: end;
@@ -5846,34 +5846,34 @@ const CSS = `
   text-align: right;
 }
 
-.dsh-invest-run-account-option-pnl strong {
+.dsh-invest-session-account-option-pnl strong {
   font-size: 11px;
   font-weight: 500;
 }
 
-.dsh-invest-run-account-option-pnl small {
+.dsh-invest-session-account-option-pnl small {
   font-size: 10px;
 }
 
-.dsh-invest-run-account-option-pnl[data-tone='up'] {
+.dsh-invest-session-account-option-pnl[data-tone='up'] {
   color: var(--dsw-alias-state-success-primary, #067647);
 }
 
-.dsh-invest-run-account-option-pnl[data-tone='down'] {
+.dsh-invest-session-account-option-pnl[data-tone='down'] {
   color: var(--dsw-alias-state-error-primary, #b42318);
 }
 
-.dsh-invest-run-account-option[data-current='true'] .dsh-invest-run-account-option-copy strong {
+.dsh-invest-session-account-option[data-current='true'] .dsh-invest-session-account-option-copy strong {
   color: var(--dsw-alias-brand-text, var(--dsw-alias-label-primary, inherit));
 }
 
-.dsh-invest-run-kpis {
+.dsh-invest-session-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
 }
 
-.dsh-invest-run-kpi {
+.dsh-invest-session-kpi {
   display: grid;
   grid-template-rows: auto auto auto;
   gap: 3px;
@@ -5884,7 +5884,7 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
-.dsh-invest-run-kpi-head {
+.dsh-invest-session-kpi-head {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -5892,12 +5892,12 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
-.dsh-invest-run-kpi-icon {
+.dsh-invest-session-kpi-icon {
   display: inline-flex;
   flex: none;
 }
 
-.dsh-invest-run-kpi-label {
+.dsh-invest-session-kpi-label {
   min-width: 0;
   overflow: hidden;
   font-size: 9px;
@@ -5907,7 +5907,7 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-run-kpi-dot {
+.dsh-invest-session-kpi-dot {
   width: 5px;
   height: 5px;
   flex: none;
@@ -5916,15 +5916,15 @@ const CSS = `
   background: var(--dsw-alias-label-tertiary, currentColor);
 }
 
-.dsh-invest-run-kpi-dot[data-tone='up'] {
+.dsh-invest-session-kpi-dot[data-tone='up'] {
   background: var(--dsw-alias-state-success-primary, #067647);
 }
 
-.dsh-invest-run-kpi-dot[data-tone='down'] {
+.dsh-invest-session-kpi-dot[data-tone='down'] {
   background: var(--dsw-alias-state-error-primary, #b42318);
 }
 
-.dsh-invest-run-kpi-value {
+.dsh-invest-session-kpi-value {
   overflow: hidden;
   font-size: 17px;
   font-weight: 600;
@@ -5933,7 +5933,7 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-run-kpi-sub {
+.dsh-invest-session-kpi-sub {
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 9.5px;
@@ -5941,13 +5941,13 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-run-kpi-value[data-tone='up'],
-.dsh-invest-run-table [data-tone='up'] {
+.dsh-invest-session-kpi-value[data-tone='up'],
+.dsh-invest-session-table [data-tone='up'] {
   color: var(--dsw-alias-state-success-primary, #067647);
 }
 
-.dsh-invest-run-kpi-value[data-tone='down'],
-.dsh-invest-run-table [data-tone='down'] {
+.dsh-invest-session-kpi-value[data-tone='down'],
+.dsh-invest-session-table [data-tone='down'] {
   color: var(--dsw-alias-state-error-primary, #b42318);
 }
 
@@ -5955,19 +5955,19 @@ const CSS = `
  * 颜色跟数字走,不只跟数值走:图标与第三行和数值同色,标签保持灰色 —— 一片
  * 全绿的标签会让「哪一行是数字」消失。
  */
-.dsh-invest-run-kpi[data-tone='up'] .dsh-invest-run-kpi-icon {
+.dsh-invest-session-kpi[data-tone='up'] .dsh-invest-session-kpi-icon {
   color: var(--dsw-alias-state-success-primary, #067647);
 }
 
-.dsh-invest-run-kpi[data-tone='down'] .dsh-invest-run-kpi-icon {
+.dsh-invest-session-kpi[data-tone='down'] .dsh-invest-session-kpi-icon {
   color: var(--dsw-alias-state-error-primary, #b42318);
 }
 
-.dsh-invest-run-kpi-sub[data-tone='up'] {
+.dsh-invest-session-kpi-sub[data-tone='up'] {
   color: var(--dsw-alias-state-success-primary, #067647);
 }
 
-.dsh-invest-run-kpi-sub[data-tone='down'] {
+.dsh-invest-session-kpi-sub[data-tone='down'] {
   color: var(--dsw-alias-state-error-primary, #b42318);
 }
 
@@ -5975,12 +5975,12 @@ const CSS = `
  * 账户市值曲线:标题行右侧是「最新值 + 区间变化」,下面是 Vela 的 canvas。
  * 曲线用面积线,高度固定 —— Vela 需要容器有确定高度,否则第一帧量到 0。
  */
-.dsh-invest-run-equity {
+.dsh-invest-session-equity {
   display: grid;
   gap: 8px;
 }
 
-.dsh-invest-run-equity-latest {
+.dsh-invest-session-equity-latest {
   margin-left: auto;
   color: var(--dsw-alias-label-primary, inherit);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -5989,7 +5989,7 @@ const CSS = `
   font-weight: 600;
 }
 
-.dsh-invest-run-equity-delta {
+.dsh-invest-session-equity-delta {
   display: inline-flex;
   align-items: baseline;
   gap: 4px;
@@ -5999,21 +5999,21 @@ const CSS = `
   font-variant-numeric: tabular-nums;
 }
 
-.dsh-invest-run-equity-delta small {
+.dsh-invest-session-equity-delta small {
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 9.5px;
 }
 
-.dsh-invest-run-equity-delta[data-tone='up'] {
+.dsh-invest-session-equity-delta[data-tone='up'] {
   color: var(--dsw-alias-state-success-primary, #067647);
 }
 
-.dsh-invest-run-equity-delta[data-tone='down'] {
+.dsh-invest-session-equity-delta[data-tone='down'] {
   color: var(--dsw-alias-state-error-primary, #b42318);
 }
 
 /* 右上角的自适应按钮:只做一件事,把视口拉回第一个点到最新点。 */
-.dsh-invest-run-equity-backfill {
+.dsh-invest-session-equity-backfill {
   flex: none;
   margin-left: 6px;
   color: var(--dsw-alias-label-tertiary, inherit);
@@ -6021,7 +6021,7 @@ const CSS = `
   white-space: nowrap;
 }
 
-.dsh-invest-run-equity-fit {
+.dsh-invest-session-equity-fit {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -6037,12 +6037,12 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-run-equity-fit:hover {
+.dsh-invest-session-equity-fit:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
 }
 
 /* 图例:横线画在 canvas 里,含义写在这里;renderer 不支持画线时仍能读。 */
-.dsh-invest-run-equity-guides {
+.dsh-invest-session-equity-guides {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 10px;
@@ -6051,21 +6051,21 @@ const CSS = `
   font-size: 9px;
 }
 
-.dsh-invest-run-equity-guide {
+.dsh-invest-session-equity-guide {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
 }
 
-.dsh-invest-run-equity-guide-dot {
+.dsh-invest-session-equity-guide-dot {
   width: 7px;
   height: 2px;
   flex: none;
   border-radius: 1px;
 }
 
-.dsh-invest-run-equity-canvas {
+.dsh-invest-session-equity-canvas {
   width: 100%;
   height: 210px;
   min-width: 0;
@@ -6074,21 +6074,21 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-2, transparent);
 }
 
-.dsh-invest-run-columns {
+.dsh-invest-session-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(240px, 0.85fr);
   gap: 8px;
   align-items: start;
 }
 
-.dsh-invest-run-main,
-.dsh-invest-run-side {
+.dsh-invest-session-main,
+.dsh-invest-session-side {
   display: grid;
   gap: 7px;
   min-width: 0;
 }
 
-.dsh-invest-run-card {
+.dsh-invest-session-card {
   display: grid;
   gap: 6px;
   min-width: 0;
@@ -6099,47 +6099,47 @@ const CSS = `
   background: var(--dsw-alias-bg-layer-1, transparent);
 }
 
-.dsh-invest-run-card h3 {
+.dsh-invest-session-card h3 {
   margin: 0;
   font-size: 11px;
   font-weight: 600;
 }
 
-.dsh-invest-run-card-head {
+.dsh-invest-session-card-head {
   display: flex;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
 }
 
-.dsh-invest-run-card-count {
+.dsh-invest-session-card-count {
   color: var(--dsw-alias-label-tertiary, inherit);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 9.5px;
 }
 
 /* 卡头右侧的动作组:计数留在标题旁,动作贴右,与列表页工具条同一套读法。 */
-.dsh-invest-run-card-actions {
+.dsh-invest-session-card-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-left: auto;
 }
 
-.dsh-invest-run-card-actions button.is-danger {
+.dsh-invest-session-card-actions button.is-danger {
   border-color: var(--dsw-alias-state-error-primary, #b42318);
   color: var(--dsw-alias-state-error-primary, #b42318);
 }
 
-.dsh-invest-run-card label {
+.dsh-invest-session-card label {
   display: grid;
   gap: 2px;
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 9px;
 }
 
-.dsh-invest-run-card input,
-.dsh-invest-run-card select {
+.dsh-invest-session-card input,
+.dsh-invest-session-card select {
   min-width: 0;
   height: 24px;
   box-sizing: border-box;
@@ -6151,32 +6151,32 @@ const CSS = `
   font-size: 10px;
 }
 
-.dsh-invest-run-order-row {
+.dsh-invest-session-order-row {
   display: flex;
   gap: 5px;
   min-width: 0;
 }
 
-.dsh-invest-run-order-row label {
+.dsh-invest-session-order-row label {
   flex: 1;
   min-width: 0;
 }
 
-.dsh-invest-run-table {
+.dsh-invest-session-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 10px;
 }
 
-.dsh-invest-run-table th {
+.dsh-invest-session-table th {
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 9px;
   font-weight: 500;
   text-align: left;
 }
 
-.dsh-invest-run-table th,
-.dsh-invest-run-table td {
+.dsh-invest-session-table th,
+.dsh-invest-session-table td {
   padding: 4px 5px;
   border-bottom: 1px solid var(--dsw-alias-border-l2, currentColor);
 }
@@ -6186,7 +6186,7 @@ const CSS = `
  * 没有它,窄侧栏下表格要么撑破卡片,要么把 Notional 挤到看不见 ——
  * 而这一列的数值是用户在平仓前要核对的。
  */
-.dsh-invest-run-table-wrap {
+.dsh-invest-session-table-wrap {
   min-width: 0;
   overflow-x: auto;
 }
@@ -6217,7 +6217,7 @@ const CSS = `
   color: var(--dsw-alias-state-error-primary, #b42318);
 }
 
-.dsh-invest-run-list {
+.dsh-invest-session-list {
   display: grid;
   gap: 3px;
   margin: 0;
@@ -6225,34 +6225,34 @@ const CSS = `
   list-style: none;
 }
 
-.dsh-invest-run-list li {
+.dsh-invest-session-list li {
   display: flex;
   justify-content: space-between;
   gap: 8px;
   font-size: 10px;
 }
 
-.dsh-invest-run-tabs {
+.dsh-invest-session-tabs {
   display: flex;
   gap: 3px;
 }
 
-.dsh-invest-run-feed-panel {
+.dsh-invest-session-feed-panel {
   min-width: 0;
 }
 
-.dsh-invest-run-tabs button {
+.dsh-invest-session-tabs button {
   border: 0;
   background: transparent;
   color: var(--dsw-alias-label-tertiary, inherit);
 }
 
-.dsh-invest-run-tabs button[aria-selected='true'] {
+.dsh-invest-session-tabs button[aria-selected='true'] {
   background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.16));
   color: var(--dsw-alias-label-primary, inherit);
 }
 
-.dsh-invest-run-tab-count {
+.dsh-invest-session-tab-count {
   margin-left: 4px;
   color: var(--dsw-alias-label-tertiary, inherit);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -6260,34 +6260,34 @@ const CSS = `
 }
 
 /* 四个页签的面板:同一位置换内容,卡片本身不重画。 */
-.dsh-invest-run-panel {
+.dsh-invest-session-panel {
   display: grid;
   gap: 6px;
   min-width: 0;
 }
 
-.dsh-invest-run-list-time {
+.dsh-invest-session-list-time {
   flex: none;
   color: var(--dsw-alias-label-tertiary, inherit);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 9.5px;
 }
 
-.dsh-invest-run-list-main {
+.dsh-invest-session-list-main {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 /* 记录流:页签与 LIVE 同排,LIVE 贴右。 */
-.dsh-invest-run-feed-head {
+.dsh-invest-session-feed-head {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 
-.dsh-invest-run-feed-live {
+.dsh-invest-session-feed-live {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -6297,7 +6297,7 @@ const CSS = `
   letter-spacing: 0.04em;
 }
 
-.dsh-invest-run-feed-dot {
+.dsh-invest-session-feed-dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
@@ -6611,14 +6611,14 @@ const CSS = `
 }
 
 /* 记录流右上角:刷新(仅活动页签)与 LIVE 共处一端。 */
-.dsh-invest-run-feed-tail {
+.dsh-invest-session-feed-tail {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   margin-left: auto;
 }
 
-.dsh-invest-run-feed-refresh {
+.dsh-invest-session-feed-refresh {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6632,13 +6632,13 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-run-feed-refresh:hover {
+.dsh-invest-session-feed-refresh:hover {
   background: var(--dsw-alias-bg-layer-3, rgba(127, 127, 127, 0.16));
   color: var(--dsw-alias-label-primary, inherit);
 }
 
 /* 活动页签:时间 / 类型(#seq) / 明细,三列一行。 */
-.dsh-invest-run-activity-row {
+.dsh-invest-session-activity-row {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr);
   align-items: baseline;
@@ -6649,31 +6649,31 @@ const CSS = `
   font-size: 10px;
 }
 
-.dsh-invest-run-activity-row:last-child {
+.dsh-invest-session-activity-row:last-child {
   border-bottom: 0;
 }
 
-.dsh-invest-run-activity-time {
+.dsh-invest-session-activity-time {
   color: var(--dsw-alias-label-tertiary, inherit);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 8.5px;
   white-space: nowrap;
 }
 
-.dsh-invest-run-activity-type {
+.dsh-invest-session-activity-type {
   color: var(--dsw-alias-label-secondary, inherit);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 8.5px;
   white-space: nowrap;
 }
 
-.dsh-invest-run-activity-main {
+.dsh-invest-session-activity-main {
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-.dsh-invest-run-files-error {
+.dsh-invest-session-files-error {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -6689,7 +6689,7 @@ const CSS = `
  * 断点用容器查询而不是视口宽度:侧栏拖拽时视口不动,容器动。
  */
 @container dsh-invest-trade (max-width: 1080px) {
-  .dsh-invest-run-columns {
+  .dsh-invest-session-columns {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -6707,12 +6707,12 @@ const CSS = `
 
 /* 四格在窄面板先保持一行,再降到 2 列;不是把数字挤没。 */
 @container dsh-invest-trade (max-width: 700px) {
-  .dsh-invest-run-kpis {
+  .dsh-invest-session-kpis {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   /* 四个明细页签在窄栏里换行,而不是让最后一个「成交」被裁掉。 */
-  .dsh-invest-run-tabs {
+  .dsh-invest-session-tabs {
     flex-wrap: wrap;
   }
 }
@@ -6722,27 +6722,27 @@ const CSS = `
  * 这些地方的内容宽度由文案决定,英文比中文更长 —— 不换行就会顶出卡片。
  */
 @container dsh-invest-trade (max-width: 540px) {
-  .dsh-invest-run-card-head {
+  .dsh-invest-session-card-head {
     flex-wrap: wrap;
     align-items: center;
   }
 
   /* 窄侧栏放不下「大图标 + 三行事实 + 两个按钮」:按钮整行落到下面,仍贴右。 */
-  .dsh-invest-run-context {
+  .dsh-invest-session-context {
     flex-wrap: wrap;
   }
 
-  .dsh-invest-run-controls {
+  .dsh-invest-session-controls {
     width: 100%;
     margin-left: 0;
   }
 
-  .dsh-invest-run-files-jump {
+  .dsh-invest-session-files-jump {
     width: 100%;
     margin-left: 0;
   }
 
-  .dsh-invest-run-controls button {
+  .dsh-invest-session-controls button {
     flex: 1 1 auto;
   }
 
@@ -6752,21 +6752,21 @@ const CSS = `
 }
 
 @container dsh-invest-trade (max-width: 460px) {
-  .dsh-invest-run-equity-canvas {
+  .dsh-invest-session-equity-canvas {
     height: 170px;
   }
 
-  .dsh-invest-run-kpis {
+  .dsh-invest-session-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   /* 长 Run 名换行,不靠省略号把「这条 Run 叫什么」变成猜谜。 */
-  .dsh-invest-run-name strong {
+  .dsh-invest-session-name strong {
     white-space: normal;
     overflow-wrap: anywhere;
   }
 
-  .dsh-invest-run-feed-head,
+  .dsh-invest-session-feed-head,
   .dsh-invest-decision-ticket-head {
     flex-wrap: wrap;
   }
@@ -6891,7 +6891,7 @@ const CSS = `
 }
 
 .dsh-invest-backtest-result,
-.dsh-invest-run-metrics {
+.dsh-invest-session-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
@@ -6899,20 +6899,20 @@ const CSS = `
 }
 
 .dsh-invest-backtest-result div,
-.dsh-invest-run-metrics div {
+.dsh-invest-session-metrics div {
   padding: 6px 8px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 6px;
 }
 
 .dsh-invest-backtest-result dt,
-.dsh-invest-run-metrics dt {
+.dsh-invest-session-metrics dt {
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 9px;
 }
 
 .dsh-invest-backtest-result dd,
-.dsh-invest-run-metrics dd {
+.dsh-invest-session-metrics dd {
   margin: 0;
   font-size: 11px;
   font-weight: 600;
@@ -6968,13 +6968,13 @@ const CSS = `
   color: var(--dsw-alias-state-error-primary, #b42318);
 }
 
-.dsh-invest-run-modes {
+.dsh-invest-session-modes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 
-.dsh-invest-run-mode {
+.dsh-invest-session-mode {
   display: grid;
   gap: 2px;
   padding: 7px 8px;
@@ -6988,29 +6988,29 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-run-mode[aria-pressed='true'] {
+.dsh-invest-session-mode[aria-pressed='true'] {
   border-color: var(--dsw-alias-brand-primary, currentColor);
   background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 10%, transparent);
 }
 
-.dsh-invest-run-mode small {
+.dsh-invest-session-mode small {
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 9px;
 }
 
-.dsh-invest-run-live,
-.dsh-invest-run-backtest {
+.dsh-invest-session-live,
+.dsh-invest-session-backtest {
   display: grid;
   gap: 8px;
 }
 
-.dsh-invest-run-accounts {
+.dsh-invest-session-accounts {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
 }
 
-.dsh-invest-run-account {
+.dsh-invest-session-account {
   padding: 4px 9px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 999px;
@@ -7023,13 +7023,13 @@ const CSS = `
   font: inherit;
 }
 
-.dsh-invest-run-account[data-active='true'] {
+.dsh-invest-session-account[data-active='true'] {
   border-color: var(--dsw-alias-brand-primary, currentColor);
   color: var(--dsw-alias-label-primary, inherit);
   background: color-mix(in srgb, var(--dsw-alias-brand-primary, #2563eb) 10%, transparent);
 }
 
-.dsh-invest-run-paper {
+.dsh-invest-session-paper {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
@@ -7038,15 +7038,15 @@ const CSS = `
   border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
 }
 
-.dsh-invest-run-paper label {
+.dsh-invest-session-paper label {
   display: grid;
   gap: 3px;
   font-size: 10px;
   color: var(--dsw-alias-label-secondary, inherit);
 }
 
-.dsh-invest-run-paper select,
-.dsh-invest-run-paper input {
+.dsh-invest-session-paper select,
+.dsh-invest-session-paper input {
   min-height: 24px;
   padding: 0 6px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
@@ -7057,7 +7057,7 @@ const CSS = `
   font-size: 10px;
 }
 
-.dsh-invest-run-start {
+.dsh-invest-session-start {
   justify-self: start;
   min-height: 26px;
   padding: 0 12px;
@@ -7070,14 +7070,14 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-run-subject {
+.dsh-invest-session-subject {
   margin: 0;
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 10px;
   overflow-wrap: anywhere;
 }
 
-.dsh-invest-run-note {
+.dsh-invest-session-note {
   margin: 0;
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 9.5px;
@@ -7085,18 +7085,18 @@ const CSS = `
 }
 
 /* 费用/滑点只读:右侧只有一个「重算」按钮,没有可填的输入框。 */
-.dsh-invest-run-costs {
+.dsh-invest-session-costs {
   display: flex;
   align-items: stretch;
   gap: 5px;
 }
 
-.dsh-invest-run-costs .dsh-invest-run-metrics {
+.dsh-invest-session-costs .dsh-invest-session-metrics {
   flex: 1;
   min-width: 0;
 }
 
-.dsh-invest-run-refresh {
+.dsh-invest-session-refresh {
   display: grid;
   place-items: center;
   width: 26px;
@@ -7107,12 +7107,12 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-run-refresh:hover {
+.dsh-invest-session-refresh:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.12));
 }
 
 /* footer:禁用原因在左,取消/开始运行在右。 */
-.dsh-invest-run-footer {
+.dsh-invest-session-footer {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -7121,7 +7121,7 @@ const CSS = `
   border-top: 1px solid var(--dsw-alias-border-l2, currentColor);
 }
 
-.dsh-invest-run-reason {
+.dsh-invest-session-reason {
   flex: 1;
   min-width: 0;
   color: var(--dsw-alias-state-warn-primary, inherit);
@@ -7129,7 +7129,7 @@ const CSS = `
   line-height: 1.45;
 }
 
-.dsh-invest-run-footer > button {
+.dsh-invest-session-footer > button {
   min-height: 26px;
   padding: 0 12px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
@@ -7141,20 +7141,20 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-run-footer > button:disabled {
+.dsh-invest-session-footer > button:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
-.dsh-invest-run-footer > .dsh-invest-run-start,
-.dsh-invest-run-footer > .dsh-invest-run-open {
+.dsh-invest-session-footer > .dsh-invest-session-start,
+.dsh-invest-session-footer > .dsh-invest-session-open {
   border: 0;
   background: var(--dsw-alias-button-primary-fill, #111);
   color: var(--dsw-alias-label-primary-foreground, #fff);
 }
 
 /* 实盘确认是危险动作的闸门:描边用告警色,免得它看起来像一条普通说明。 */
-.dsh-invest-run-approval {
+.dsh-invest-session-approval {
   display: flex;
   gap: 6px;
   align-items: flex-start;
@@ -7167,17 +7167,17 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-run-approval input {
+.dsh-invest-session-approval input {
   margin: 1px 0 0;
   accent-color: var(--dsw-alias-state-warn-primary, #b54708);
 }
 
-.dsh-invest-run-start:disabled {
+.dsh-invest-session-start:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
-.dsh-invest-run-open {
+.dsh-invest-session-open {
   justify-self: start;
   min-height: 26px;
   padding: 0 12px;
@@ -7191,12 +7191,12 @@ const CSS = `
   cursor: pointer;
 }
 
-.dsh-invest-run-checks {
+.dsh-invest-session-checks {
   display: grid;
   gap: 4px;
 }
 
-.dsh-invest-run-check {
+.dsh-invest-session-check {
   display: grid;
   grid-template-columns: 12px minmax(0, 1fr) auto;
   gap: 5px;
@@ -7208,17 +7208,17 @@ const CSS = `
   font-size: 9px;
 }
 
-.dsh-invest-run-check[data-ok='false'] {
+.dsh-invest-session-check[data-ok='false'] {
   border-color: var(--dsw-alias-state-error-primary, #b42318);
   color: var(--dsw-alias-state-error-primary, #b42318);
 }
 
-.dsh-invest-run-check small {
+.dsh-invest-session-check small {
   color: var(--dsw-alias-label-tertiary, inherit);
   font-size: 9px;
 }
 
-.dsh-invest-run-check select {
+.dsh-invest-session-check select {
   height: 22px;
   border: 1px solid var(--dsw-alias-border-l2, currentColor);
   border-radius: 4px;
@@ -7833,7 +7833,7 @@ const CSS = `
 
 .dsh-invest-strategy-tool,
 .dsh-invest-strategy-primary,
-.dsh-invest-strategy-run {
+.dsh-invest-strategy-session {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -7852,7 +7852,7 @@ const CSS = `
 }
 
 .dsh-invest-strategy-tool:hover,
-.dsh-invest-strategy-run:hover {
+.dsh-invest-strategy-session:hover {
   border-color: var(--dsw-alias-brand-primary, currentColor);
   color: var(--dsw-alias-label-primary, inherit);
 }
@@ -7948,7 +7948,7 @@ const CSS = `
 }
 
 .dsh-invest-strategy-tool:focus-visible,
-.dsh-invest-strategy-run:focus-visible,
+.dsh-invest-strategy-session:focus-visible,
 .dsh-invest-strategy-expand:focus-visible,
 .dsh-invest-strategy-link:focus-visible,
 .dsh-invest-strategy-more-item:focus-visible {
@@ -8008,7 +8008,7 @@ const CSS = `
   transition: background-color 120ms ease;
 }
 
-.dsh-invest-strategy-row.is-run td {
+.dsh-invest-strategy-row.is-session td {
   background: color-mix(in srgb, var(--dsw-alias-bg-layer-1, transparent) 88%, currentColor);
 }
 
@@ -8152,7 +8152,7 @@ const CSS = `
   display: inline;
 }
 
-.dsh-invest-strategy-table .dsh-invest-strategy-run {
+.dsh-invest-strategy-table .dsh-invest-strategy-session {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -8288,14 +8288,14 @@ const CSS = `
  * 带边框/圆角的小卡。Runs 头部用的是同一套 .dsh-invest-strategy-list-head,
  * 所以标题与工具条的对齐、<=600px 的上下排都跟列表页一致。
  */
-.dsh-invest-strategy-runs-card {
+.dsh-invest-strategy-sessions-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
   min-width: 0;
 }
 
-.dsh-invest-strategy-runs-card .dsh-invest-strategy-table-wrap {
+.dsh-invest-strategy-sessions-card .dsh-invest-strategy-table-wrap {
   border-radius: 0 0 13px 13px;
 }
 
@@ -8310,7 +8310,7 @@ const CSS = `
   font-size: 10px;
 }
 
-.dsh-invest-strategy-card-run {
+.dsh-invest-strategy-card-session {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -8846,7 +8846,7 @@ const CSS = `
   font-size: 12px;
 }
 
-.dsh-invest-trade-run {
+.dsh-invest-trade-session {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -11323,7 +11323,7 @@ const CSS = `
   margin: 0;
 }
 
-.dsh-invest-charts-import-runs {
+.dsh-invest-charts-import-sessions {
   margin: 0;
   color: var(--dsw-alias-state-warn-primary, #f0a020);
 }
@@ -16553,16 +16553,16 @@ const CSS = `
   @container dsh-invest (max-width: 600px){
     .dsh-invest-data-grid{grid-template-columns:minmax(0,1fr)}
   }
-  .dsh-invest-run-targets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-top:8px}
-  .dsh-invest-run-targets>div{min-width:0;padding:6px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1)}
-  .dsh-invest-run-targets span{display:block;color:var(--dsw-alias-label-tertiary);font-size:9px}
-  .dsh-invest-run-targets strong{display:block;overflow:hidden;margin-top:1px;font-size:11.5px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
-  .dsh-invest-run-empty{display:flex;flex-direction:column;gap:7px;align-items:flex-start;padding:10px 12px;border:1px dashed var(--dsw-alias-border-l2);border-radius:9px}
-  .dsh-invest-run-empty strong{font-size:11.5px;font-weight:600}
-  .dsh-invest-run-open-simulator{height:26px;padding:0 10px;border:0;border-radius:6px;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-on-color);font-size:10px;cursor:pointer}
-  .dsh-invest-run-open-simulator:hover{opacity:.9}
+  .dsh-invest-session-targets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-top:8px}
+  .dsh-invest-session-targets>div{min-width:0;padding:6px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-layer-1)}
+  .dsh-invest-session-targets span{display:block;color:var(--dsw-alias-label-tertiary);font-size:9px}
+  .dsh-invest-session-targets strong{display:block;overflow:hidden;margin-top:1px;font-size:11.5px;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+  .dsh-invest-session-empty{display:flex;flex-direction:column;gap:7px;align-items:flex-start;padding:10px 12px;border:1px dashed var(--dsw-alias-border-l2);border-radius:9px}
+  .dsh-invest-session-empty strong{font-size:11.5px;font-weight:600}
+  .dsh-invest-session-open-simulator{height:26px;padding:0 10px;border:0;border-radius:6px;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-on-color);font-size:10px;cursor:pointer}
+  .dsh-invest-session-open-simulator:hover{opacity:.9}
   @container dsh-invest (max-width: 600px){
-    .dsh-invest-run-targets{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .dsh-invest-session-targets{grid-template-columns:repeat(2,minmax(0,1fr))}
   }
 /* ── 标的搜索(核心自有弹窗;行为与 Vela 的 SymbolPicker 对等) ───────── */
 
@@ -16575,8 +16575,6 @@ const CSS = `
   justify-content: center;
   background: rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(3px);
-  /* 窄容器(手机/窄侧栏)下卡片铺满;容器就是这层遮罩,宽度=视口。 */
-  container: dsh-invest-symbol-search / inline-size;
 }
 
 .dsh-invest-symbol-search-card {
@@ -16814,13 +16812,12 @@ const CSS = `
   text-align: center;
 }
 
-@container dsh-invest-symbol-search (max-width: 640px) {
-  .dsh-invest-symbol-search-card {
-    width: 100%;
-    height: 100%;
-    max-height: none;
-    border-radius: 0;
-  }
+/* 窄档:由宿主量测的面板宽度决定(遮罩挂在 body 上,容器查询量不到侧栏宽度)。 */
+.dsh-invest-symbol-search-layer[data-mode="compact"] .dsh-invest-symbol-search-card {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
 }
 
 /* 触屏:输入框 16px(iOS 聚焦不放大整页),可点目标 40px。

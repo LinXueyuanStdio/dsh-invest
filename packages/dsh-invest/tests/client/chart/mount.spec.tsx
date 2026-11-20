@@ -1431,6 +1431,13 @@ describe('标的搜索弹窗接线', () => {
     expect(document.querySelector('.dsh-invest-symbol-search-layer')).toBeNull();
   });
 
+  it('窄面板走 compact 档（量的是图表容器，不是视口）', () => {
+    const { controller, el } = mounted();
+    Object.defineProperty(el, 'clientWidth', { configurable: true, value: 420 });
+    controller.openSymbolSearch?.();
+    expect(document.querySelector('.dsh-invest-symbol-search-layer')!.getAttribute('data-mode')).toBe('compact');
+  });
+
   it('关闭后焦点回到打开它的元素', () => {
     const { controller } = mounted();
     const opener = document.createElement('button');

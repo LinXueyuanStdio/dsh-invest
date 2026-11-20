@@ -55,6 +55,11 @@ export interface SymbolSearchOptions {
   readonly iconFor?: (row: SymbolRow) => string | undefined;
   /** 当前标的(`VENUE:TICKER` 形态),用于标记当前行。 */
   readonly current?: () => string;
+  /**
+   * 是否用窄档(卡片铺满)。判据来自宿主**量测的面板/图表宽度**,不是视口 ——
+   * 遮罩挂在 body 上,而侧栏宽度变化时视口宽度一动不动。
+   */
+  readonly compact?: () => boolean;
   /** 选中一行(提交形态由调用方决定)。 */
   readonly onSelect: (symbol: string) => void;
   /** 打开/关闭(只在真切换时各调一次)。 */
@@ -78,6 +83,14 @@ const C = 'dsh-invest-symbol-search';
 
 /** 同一页面里可能有多个弹窗实例(多张图),id 必须互不冲突。 */
 let instanceSequence = 0;
+
+/**
+ * 建不出图的 URL。
+ *
+ * 按 URL 记(不按行):同一个坏 CDN 不该在每次打开、每一行上重新发一次注定失败的
+ * 请求。与 Vela 的 `symbol-icon.ts` 同一取舍,缓存跨弹窗实例共享。
+ */
+const failedIcons = new Set<string>();
 
 /**
  * 建一个带类名的元素(用宿主文档建,iframe 里也能用)。
@@ -305,13 +318,17 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     node.dataset['ticker'] = row.ticker;
     const avatar = el(doc, 'span', `${C}-avatar`);
     const icon = options.iconFor?.(row);
-    if (icon !== undefined && icon !== '') {
+    if (icon !== undefined && icon !== '' && !failedIcons.has(icon)) {
       const img = doc.createElement('img');
       img.alt = '';
       // 与 Vela 一样带 CORS:不带的话这张图会把整张画布标脏,PNG 导出就带不上它。
       img.crossOrigin = 'anonymous';
       img.src = icon;
-      img.addEventListener('error', () => { img.remove(); paintInitials(avatar, row); }, { once: true });
+      img.addEventListener('error', () => {
+        failedIcons.add(icon);
+        img.remove();
+        paintInitials(avatar, row);
+      }, { once: true });
       avatar.append(img);
     } else {
       paintInitials(avatar, row);
@@ -320,9 +337,10 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     const ticker = el(doc, 'span', `${C}-ticker`);
     ticker.textContent = row.ticker;
     main.append(ticker);
-    if (row.description !== undefined && row.description !== '') {
+    const secondary = row.description ?? row.type;
+    if (secondary !== undefined && secondary !== '') {
       const desc = el(doc, 'span', `${C}-desc`);
-      desc.textContent = row.description;
+      desc.textContent = secondary;
       main.append(desc);
     }
     node.append(avatar, main);
@@ -448,6 +466,8 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   const build = (): void => {
     const text = options.t();
     layer = el(doc, 'div', `${C}-layer`);
+    // 窄档由宿主的量测结果决定;拿不到量测(测试替身/隐藏面板)时保持宽档。
+    layer.dataset['mode'] = options.compact?.() === true ? 'compact' : 'wide';
     card = el(doc, 'div', `${C}-card`);
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
