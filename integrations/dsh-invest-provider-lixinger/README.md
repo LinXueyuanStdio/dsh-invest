@@ -8,10 +8,14 @@
 | `lixinger:index-fundamental` | 指数估值（PE-TTM/PB/PS-TTM/股息率）与 10 年/5 年分位，**A 股 / 港股 / 美股** | `index` + `market`（`cn` 默认 / `hk` / `us`） |
 | `lixinger:index-constituents` | 指数样本名单（**无权重**），A 股 / 港股 / 美股 | `index` + `market` |
 | `lixinger:index-candlestick` | 指数日 K（`normal` 不复权 / `total_return` 全收益），最近 N 根 | `index` + `market`、`type?`、`days?` |
+| `lixinger:index-profile` | 指数信息（编制方/类型/发布时间/调样频率/计算方式） | `index` + `market` |
 | `lixinger:company-fundamental` | 个股估值（PE-TTM/PB/PS-TTM/股息率）与 10 年分位，**A 股 / 港股 / 美股** | `ticker` + `market`（`cn` 默认 / `hk` / `us`） |
 | `lixinger:company-financials` | 最近 5 期年报指标（营收/归母净利/扣非/毛利率/ROE/资产负债率/EPS/经营现金流），A 股 / 港股 / 美股 | `ticker` + `market` |
 | `lixinger:company-profile` | 公司资料（省市/实控人 或 上市日/主席/注册地/摘要） | `ticker` + `market`（**cn / hk**；美股不覆盖） |
 | `lixinger:company-dividend` | 公司分红历史（每股股息/总额/除息日/送转/说明），A 股 / 港股 / 美股 | `ticker` + `market`、`years?` |
+| `lixinger:company-equity-change` | 股本变动（总股本/流通/限售/H 股 + 原因） | `ticker` + `market`、`years?` |
+| `lixinger:company-pledge` | 股权质押与解押（出质人/质权人/占比/解押） | `ticker` + `market`、`years?` |
+| `lixinger:company-announcement` | 公告标题 + 原文链接（A 股与港股；美股不覆盖） | `ticker` + `market`、`days?` |
 | `lixinger:fund-profile` | 公募基金/ETF 资料：类型、场内场外、成立日、退市日 | `ticker`：6 位基金代码 |
 | `lixinger:fund-net-value` | 基金净值序列（最近 N 个交易日，默认 30、上限 250） | `ticker`、`days?` |
 | `lixinger:fund-dividend` | 基金分红历史（每份分红 + 除息日） | `ticker`、`years?` |
@@ -94,8 +98,9 @@
 - 个股面覆盖 A 股 / 港股 / 美股；港股/美股的财报指标比 A 股少（没有加权 ROE 与扣非净利）。
 - **公司资料没有美股**：上游该端点对美股直接 500（`CompanyNameChangeDao` not found），
   本包对 `market: us` 先回 `not-covered`，不去撞它。
-- **员工构成没接**：`/api/cn/company/employee` 在试用 Token 下稳定回 TypeError（上游 bug），
-  等它修好再上。
+- **员工构成与回购没接**：`/api/cn/company/employee` 在试用 Token 下稳定回 TypeError，
+  `/api/cn/company/repurchase` 直接 500（`CompanyRepurchaseDao` not found）—— 都是上游没实现完。
+- **美股的公司资料与公告不覆盖**：上游对这两个面报 not found，本包提前回 `not-covered`。
 - 指数成分没有权重（上游不给）；要权重走 `cnindex:*` 或东财。
 - 个股估值分位用的是近 10 年；5 年口径没接（同一次请求里加指标要 ×2 的载荷，界面也放不下）。
 - 三表全文（利润表/资产负债表/现金流量表的每个科目）没接 —— 见上面的「财报指标」。

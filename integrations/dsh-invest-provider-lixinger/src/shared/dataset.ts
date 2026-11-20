@@ -42,6 +42,18 @@ export const COMPANY_DIVIDEND_DATASET = 'lixinger:company-dividend';
 /** 基金分红历史。 */
 export const FUND_DIVIDEND_DATASET = 'lixinger:fund-dividend';
 
+/** 指数基础信息（名称/编制方/类型/调样频率/计算方式）。 */
+export const INDEX_PROFILE_DATASET = 'lixinger:index-profile';
+
+/** 公司股本变动。 */
+export const COMPANY_EQUITY_CHANGE_DATASET = 'lixinger:company-equity-change';
+
+/** 公司股权质押/解除质押。 */
+export const COMPANY_PLEDGE_DATASET = 'lixinger:company-pledge';
+
+/** 公司公告。 */
+export const COMPANY_ANNOUNCEMENT_DATASET = 'lixinger:company-announcement';
+
 /** 公募基金/ETF 的净值序列。 */
 export const FUND_NET_VALUE_DATASET = 'lixinger:fund-net-value';
 
@@ -282,4 +294,94 @@ export interface CompanyDividendPayload {
 export interface FundDividendPayload {
   readonly ticker: string;
   readonly rows: readonly DividendRow[];
+}
+
+// ── index-profile ──────────────────────────────────────────────────────────
+
+/** `lixinger:index-profile` 的载荷。 */
+export interface IndexProfilePayload {
+  readonly market: 'cn' | 'hk' | 'us';
+  readonly index: string;
+  readonly name?: string;
+  /** 编制方：`csi` / `cni` / `lxri` / `hsi` / `usi`。 */
+  readonly source?: string;
+  /** 类型：`size` / `composite` / `sector` / `style` / `thematic` / `strategy`。 */
+  readonly series?: string;
+  readonly launchDate?: string;
+  readonly rebalancingFrequency?: string;
+  readonly calculationMethod?: string;
+  readonly fsTableType?: string;
+  readonly currency?: string;
+}
+
+// ── company-equity-change ──────────────────────────────────────────────────
+
+/** 一期股本变动；三个市场给的字段不同（A 股有流通/限售拆分，港股有 H 股）。 */
+export interface EquityChangeRow {
+  readonly date: string;
+  readonly declarationDate?: string;
+  readonly changeReason?: string;
+  /** 总股本。 */
+  readonly totalShares?: number;
+  /** A 股流通股本。 */
+  readonly floatSharesA?: number;
+  /** A 股限售股本。 */
+  readonly restrictedSharesA?: number;
+  /** 港股 H 股股本。 */
+  readonly hShares?: number;
+}
+
+/** `lixinger:company-equity-change` 的载荷（按日期从新到旧）。 */
+export interface CompanyEquityChangePayload {
+  readonly market: 'cn' | 'hk' | 'us';
+  readonly ticker: string;
+  readonly rows: readonly EquityChangeRow[];
+}
+
+// ── company-pledge ─────────────────────────────────────────────────────────
+
+/** 一笔质押/解押。 */
+export interface PledgeRow {
+  readonly date: string;
+  readonly pledgor?: string;
+  readonly pledgee?: string;
+  /** 上游原文说明（「将质押给…的 4000 万股解除质押」）。 */
+  readonly matters?: string;
+  /** 本次质押占总股本（百分数）。 */
+  readonly percentOfTotalEquity?: number;
+  readonly startDate?: string;
+  readonly endDate?: string;
+  readonly dischargeDate?: string;
+  /** 解除质押数量（股）。 */
+  readonly dischargeAmount?: number;
+  /** 累计质押占总股本（百分数）。 */
+  readonly accumulatedPercentOfTotalEquity?: number;
+}
+
+/** `lixinger:company-pledge` 的载荷（按日期从新到旧）。 */
+export interface CompanyPledgePayload {
+  readonly market: 'cn' | 'hk' | 'us';
+  readonly ticker: string;
+  readonly rows: readonly PledgeRow[];
+}
+
+// ── company-announcement ───────────────────────────────────────────────────
+
+/** 一条公告。 */
+export interface AnnouncementRow {
+  readonly date: string;
+  readonly title: string;
+  /** PDF 等原文链接。 */
+  readonly url?: string;
+  /** `pdf` / `html` 等。 */
+  readonly kind?: string;
+  /** 上游的分类标签（`fs` / `fs_full` / `other` …）。 */
+  readonly types?: readonly string[];
+}
+
+/** `lixinger:company-announcement` 的载荷（按日期从新到旧）。 */
+export interface CompanyAnnouncementPayload {
+  readonly market: 'cn' | 'hk' | 'us';
+  readonly ticker: string;
+  readonly rows: readonly AnnouncementRow[];
 }

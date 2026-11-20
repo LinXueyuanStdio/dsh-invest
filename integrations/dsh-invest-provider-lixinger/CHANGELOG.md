@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- 新增 `index-profile`：指数身份（编制方/类型/发布时间/调样频率/计算方式），cn/hk/us。
+- 新增 `company-equity-change`：股本变动，cn/hk/us（字段按市场不同：A 股拆流通/限售，
+  港股给 H 股，美股只有总股本）。
+- 新增 `company-pledge`：股权质押与解押，比例折成百分数；没有记录是空表。
+- 新增 `company-announcement`：公告标题 + 原文链接（cn/hk；美股上游没实现 → `not-covered`）。
+- 没接：`company/employee`（上游 TypeError）、`company/repurchase`（上游 500）。
+
 ## 0.5.0
 
 - `index-fundamental` / `index-constituents` 增加 `market`（`cn` 默认 / `hk` / `us`）。
