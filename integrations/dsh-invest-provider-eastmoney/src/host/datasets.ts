@@ -29,6 +29,7 @@ import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
   BOARD_MEMBERS_DATASET,
   BREADTH_DATASET,
+  STOCK_SECTORS_DATASET,
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
   DATASET_CACHE_TTL_MS,
@@ -61,6 +62,7 @@ import {
   type HotspotGroup,
   type BoardMembersPayload,
   type HotspotRow,
+  type StockSectorsPayload,
   type IndexConstituent,
   type IndexConstituentsPayload,
   type HotspotsPayload,
@@ -320,6 +322,14 @@ async function getSlist(
     }
   }
   throw lastError ?? new FeedError('upstream-error', `${what}没有可用主机。`);
+}
+
+/** 个股 `venue` + 6 位代码 → 东财 secid；只认沪深京股票。 */
+function secidOfStock(venue: string, ticker: string): string | undefined {
+  if (!/^\d{6}$/.test(ticker)) return undefined;
+  if (venue.includes('.sh.')) return `1.${ticker}`;
+  if (venue.includes('.sz.') || venue.includes('.bj.')) return `0.${ticker}`;
+  return undefined;
 }
 
 /**
@@ -1517,6 +1527,58 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const stockSectors: DatasetProvider = {
+    ...baseOf(
+      STOCK_SECTORS_DATASET,
+      { zh: '所属板块', en: 'Sectors' },
+      { zh: '个股所属行业/概念板块', en: 'Industry/concept sectors of a stock' },
+    ),
+    minIntervalMs: 60_000,
+    cacheTtlMs: 300_000,
+    params: {
+      venue: { type: 'string', description: 'eastmoney.sh.stock / eastmoney.sz.stock 等' },
+      ticker: { type: 'string', description: '6 位股票代码' },
+    },
+    async read(ctx) {
+      const venue = typeof ctx.params['venue'] === 'string' ? ctx.params['venue'].trim().toLowerCase() : '';
+      const ticker = typeof ctx.params['ticker'] === 'string' ? ctx.params['ticker'].trim() : '';
+      const secid = secidOfStock(venue, ticker);
+      if (secid === undefined) {
+        throw new FeedError('bad-args', 'venue/ticker 不是可识别的沪深个股。');
+      }
+      // spt=3 是「所属板块」；板块行同样在 diff 里，板块代码是 BK 开头。
+      const query = `fltt=2&invt=2&secid=${secid}&spt=3&pi=0&pz=100&po=1`
+        + `&fields=f12,f14,f2,f3`;
+      const body = await getSlist(ctx.port, query, '东财所属板块');
+      const data = body['data'];
+      if (data === null || data === undefined) {
+        throw new FeedError('not-covered', '东财没有返回这只股票的所属板块。');
+      }
+      if (typeof data !== 'object' || Array.isArray(data)) {
+        throw new FeedError('upstream-error', '东财所属板块 data 不是对象。');
+      }
+      const rows = rowsOf((data as Record<string, unknown>)['diff']);
+      if (rows === undefined) {
+        throw new FeedError('upstream-error', '东财所属板块缺少 diff 数组。');
+      }
+      const sectors: Array<{ code: string; name: string; price?: number; changePct?: number }> = [];
+      for (const row of rows) {
+        const code = textOf(row['f12'])?.toUpperCase();
+        const name = textOf(row['f14']);
+        if (code === undefined || name === undefined || !/^BK\d{4}$/.test(code)) continue;
+        const price = numberOf(row['f2']);
+        const changePct = numberOf(row['f3']);
+        sectors.push({
+          code,
+          name,
+          ...(price === undefined ? {} : { price }),
+          ...(changePct === undefined ? {} : { changePct }),
+        });
+      }
+      return { venue, ticker, sectors } satisfies StockSectorsPayload;
+    },
+  };
+
   const boardMembers: DatasetProvider = {
     ...baseOf(
       BOARD_MEMBERS_DATASET,
@@ -1548,7 +1610,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
   return [
     hotStocks, hotSectors, limitUp, breadth, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, indexConstituents,
-    boardMembers,
+    boardMembers, stockSectors,
   ];
 }
 

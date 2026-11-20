@@ -66,3 +66,45 @@ export function tencentTickerOfConstituent(code: string, market: number | undefi
   if (market === 0) return `sz${code}`;
   return code.startsWith('6') ? `sh${code}` : `sz${code}`;
 }
+
+/** 个股/ETF 的东财 venue + 6 位代码。 */
+export interface EastmoneyStockRef {
+  readonly venue: string;
+  readonly ticker: string;
+}
+
+/**
+ * 把详情 target 归一到东财股票 secid 需要的 venue/ticker。
+ *
+ * `tencent:sh600519` 与 `tencent:600519` 都要能推；`eastmoney.sh.etf` 复用沪市
+ * secid（`1.<code>`），所以统一折成 `eastmoney.sh.stock` / `eastmoney.sz.stock`。
+ * @param instrumentId - `venue:ticker`。
+ * @returns venue + 6 位代码；不是沪深京股票/ETF 时 undefined。
+ */
+export function eastmoneyStockOf(instrumentId: string): EastmoneyStockRef | undefined {
+  const text = instrumentId.trim().toLowerCase();
+  const at = text.indexOf(':');
+  const venue = at >= 0 ? text.slice(0, at) : '';
+  let ticker = at >= 0 ? text.slice(at + 1) : text;
+  if (venue === 'tencent') {
+    if (/^\d{6}$/.test(ticker)) {
+      const market = ticker.startsWith('6') ? 'sh' : /^[48]/.test(ticker) ? 'bj' : 'sz';
+      return { venue: `eastmoney.${market}.stock`, ticker };
+    }
+    if (/^(sh|sz|bj)\d{6}$/.test(ticker)) {
+      const prefix = ticker.slice(0, 2);
+      ticker = ticker.slice(2);
+      if (prefix === 'sh') return { venue: 'eastmoney.sh.stock', ticker };
+      if (prefix === 'sz') return { venue: 'eastmoney.sz.stock', ticker };
+      return { venue: 'eastmoney.bj.stock', ticker };
+    }
+  }
+  if (/^eastmoney\.(sh|sz|bj)\.(stock|etf)$/.test(venue) && /^\d{6}$/.test(ticker)) {
+    const market = /^eastmoney\.(sh|sz|bj)\./.exec(venue)?.[1] ?? 'sh';
+    return { venue: `eastmoney.${market}.stock`, ticker };
+  }
+  if (venue === 'eastmoney' && /^\d{6}$/.test(ticker)) {
+    return { venue: ticker.startsWith('6') ? 'eastmoney.sh.stock' : 'eastmoney.sz.stock', ticker };
+  }
+  return undefined;
+}

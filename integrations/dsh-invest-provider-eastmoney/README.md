@@ -86,11 +86,11 @@ pnpm add dsh-invest-provider-eastmoney
 | 周期 | `1 / 5 / 15 / 30 / 60 / D / W / M`（上游 `klt` 1/5/15/30/60/101/102/103） |
 | 复权 | 前复权（`fqt=1`），与腾讯源同一口径 |
 | 目录 | `clist` 的四个 `MK` 板块（沪/深 ETF、沪/深 LOF），按 `type: etf` 上报 |
-| dataset | `eastmoney:hot-stocks` / `hot-sectors` / `limit-up` / `breadth` / `movers` / `hotspots` / `capital-flow` / `calendar` / `headlines` / `flash` / `trends` / `index-constituents` / `board-members` |
+| dataset | `eastmoney:hot-stocks` / `hot-sectors` / `limit-up` / `breadth` / `movers` / `hotspots` / `capital-flow` / `calendar` / `headlines` / `flash` / `trends` / `index-constituents` / `board-members` / `stock-sectors` |
 
 ### dataset（发现页卡片 + 行情侧栏的数据源）
 
-十三个横截面 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
+十四个横截面 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
 **读取节奏**：首页四个榜单 5s、财经日历 60s、涨跌家数/个股排行 30s、板块热点/资讯 60s；
 核心按 `(dataset, params)` 单飞，经同一条 WS 推给页面。provider **不**在 dataset 之间做
 串行闸：东财的风控由每源轮询下限与 `limit` 上限共同约束；一个 provider 内部的多张榜
@@ -112,6 +112,7 @@ pnpm add dsh-invest-provider-eastmoney
 | `trends` | `{ series: [{ id, previousClose, points: [{ time, price, averagePrice }] }], unavailable }` | 四个 A 股指数的分时与均价（`trends2` 的 `f58`，30s；缺一个指数进 `unavailable`） |
 | `index-constituents` | `{ index, rows: [{ code, name, market? }] }` | 指定 6 位指数的最新成分（`slist` 的 `spt=11`，`secid` 沪深 1/深市 0；`market` 是 `f13`：1 沪 / 0 深；60s 下限、10min 缓存；成分按季度调整，不参与行情轮询） |
 | `board-members` | `{ board, rows: [{ code, name, market? }] }` | 指定 BK 板块的成员（`slist` 的 `spt=11`，`secid=90.<BK>`；与指数同一套解析；60s 下限、10min 缓存） |
+| `stock-sectors` | `{ venue, ticker, sectors: [{ code, name, price?, changePct? }] }` | 个股所属板块（`slist` 的 `spt=3`，`secid` 由 venue 推：沪 1/深京 0；只保留 BK 行；60s 下限、5min 缓存） |
 
 - `count` 是当日涨停池的总只数（`data.tc`，可能大于本次返回的 `rows.length`）；`streak`
   是连板数，`time` 是首次封板时间 `HH:MM:SS`（缺 `fbt` 时退到 `lbt`），`reason` / `industry`

@@ -80,6 +80,11 @@ export const DICT_ZH = {
   'state.unavailable': '暂不可用',
 
   'instrument.open': '打开 {name}',
+  'detail.sectors': '所属板块',
+  'sectors.notStock': '这个标的没有所属板块。',
+  'sectors.emptyHint': '东财没有返回所属板块。',
+  'sectors.errorHint': '所属板块暂时取不到。',
+  'sectors.open': '打开板块 {name}',
   'detail.constituents': '成分股',
   'constituents.count': '{count} 只成分股',
   'constituents.open': '打开 {name}',

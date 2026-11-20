@@ -371,3 +371,24 @@ export interface BoardMembersPayload {
   readonly board: string;
   readonly rows: readonly IndexConstituent[];
 }
+
+/** 个股所属板块/概念。 */
+export const STOCK_SECTORS_DATASET = 'eastmoney:stock-sectors';
+
+/** 一条所属板块。 */
+export interface StockSector {
+  /** `BK` 开头的板块代码。 */
+  readonly code: string;
+  readonly name: string;
+  /** 最新价（板块指数）。 */
+  readonly price?: number;
+  /** 涨跌幅（%）。 */
+  readonly changePct?: number;
+}
+
+/** `eastmoney:stock-sectors` 的载荷。 */
+export interface StockSectorsPayload {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly sectors: readonly StockSector[];
+}
