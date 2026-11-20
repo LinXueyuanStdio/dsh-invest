@@ -90,42 +90,32 @@ export function listInstallations(
     }
   }
 
-  const grouped = new Map<string, {
-    readonly venue: string;
-    readonly marketType: string;
-    count: number;
-    settled: boolean;
-    readonly symbols: Set<string>;
-    readonly kinds: Set<string>;
-    readonly tfs: Set<string>;
-  }>();
+  const grouped = new Map<string, { readonly venue: string; readonly marketType: string; count: number; settled: boolean }>();
   for (const intent of intents.intents) {
     const id = `${intent.venue}:${intent.marketType}`;
     let entry = grouped.get(id);
     if (entry === undefined) {
-      entry = { venue: intent.venue, marketType: intent.marketType, count: 0, settled: false, symbols: new Set(), kinds: new Set(), tfs: new Set() };
+      entry = { venue: intent.venue, marketType: intent.marketType, count: 0, settled: false };
       grouped.set(id, entry);
     }
     entry.count += 1;
     if (settledIntentIds.has(intent.id)) entry.settled = true;
-    for (const symbol of intent.selector.symbols) entry.symbols.add(symbol);
-    for (const kind of intent.kinds) entry.kinds.add(kind);
-    for (const tf of intent.tfs) entry.tfs.add(tf);
   }
 
   const result: InstallationView[] = [];
   for (const [id, entry] of grouped) {
     const agg = markets.get(id);
     const market = deps.market(entry.venue, entry.marketType);
-    // 名录还没建索引时退回 Intent 声明的标的；「标的规模」不能因为索引没跑就成了 0。
-    const catalogSymbols = catalog.get(id) ?? 0;
-    const symbolsTotal = catalogSymbols > 0 ? catalogSymbols : entry.symbols.size;
+    /*
+     * 标的规模只认市场名录；Intent 的 selector 是「这次打算下哪些」，不是「市场有多大」。
+     * 名录索引没建时这里的 0 表示未知，由客户端用实时目录补；绝不用下载计划冒充市场。
+     */
+    const symbolsTotal = catalog.get(id) ?? 0;
     const symbolsDone = agg?.doneSymbols.size ?? 0;
-    const kinds = (market?.kinds.length ?? 0) > 0 ? market!.kinds.length : entry.kinds.size;
-    const tfs = (market?.timeframes.length ?? 0) > 0 ? market!.timeframes.length : entry.tfs.size;
-    const expectedSeries = symbolsTotal * kinds * tfs;
-    // 市场能力还读不到时退回已落盘序列，至少不把「未知」写成 0 分母。
-    const seriesTotal = expectedSeries > 0 ? expectedSeries : (agg?.series.size ?? 0);
+    const kinds = market?.kinds.length ?? 0;
+    const tfs = market?.timeframes.length ?? 0;
+    // 分母只认市场应下载序列；未知就是 0（未知），不拿已落盘条数冒充「应下载」。
+    const seriesTotal = symbolsTotal * kinds * tfs;
     const seriesDone = agg?.doneSeries.size ?? 0;
     const coveragePct = seriesTotal === 0 ? 0 : Math.min(100, Math.floor((seriesDone / seriesTotal) * 100));
     const settled = entry.settled;

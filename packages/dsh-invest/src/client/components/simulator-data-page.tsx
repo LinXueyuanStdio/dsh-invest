@@ -142,6 +142,7 @@ function gapOf(list: readonly SeriesView[]): Omit<GapRow, 'kind' | 'tf'> | undef
 export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: SimulatorDataPageProps): ReactElement {
   const [current, setCurrent] = useState<InstallationView>(row);
   const [markets, setMarkets] = useState<readonly MarketView[]>([]);
+  const [liveSymbols, setLiveSymbols] = useState<number | undefined>(undefined);
   const [dialog, setDialog] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -228,8 +229,22 @@ export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: Sim
   const tfs = useMemo(() => TIMEFRAMES.filter((tf) => series.some((item) => item.tf === tf)), [series]);
   const overall = useMemo(() => statOf(series), [series]);
   // 首屏覆盖率用 host 的「已就绪序列 / 应下载序列」口径；矩阵是明细分布，不能各算一套。
-  const coverage = current.coveragePct;
+  // 标的规模 / kinds × timeframes 只认市场名录；名录未建索引时问实时目录。
+  const market = markets.find((one) => one.venue === current.venue && one.marketType === current.marketType);
+  const symbolsTotal = market === undefined ? undefined : (market.symbols > 0 ? market.symbols : (liveSymbols !== undefined && liveSymbols > 0 ? liveSymbols : undefined));
+  const expectedSeries = symbolsTotal === undefined || market === undefined
+    ? 0
+    : symbolsTotal * market.kinds.length * market.timeframes.length;
+  const coverage = expectedSeries > 0 ? (current.seriesDone / expectedSeries) * 100 : current.coveragePct;
   const pct = Math.max(0, Math.min(100, Math.round(coverage)));
+  useEffect(() => {
+    if (market === undefined || market.symbolsIndexed === true || market.symbols > 0) return undefined;
+    let cancelled = false;
+    void api.listSymbols({ venue: current.venue, marketType: current.marketType, limit: 1 }).then((page) => {
+      if (!cancelled && page.total > 0) setLiveSymbols(page.total);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [api, current.venue, current.marketType, market]);
   const ready = current.state === 'installed' && coverage >= 100;
 
   const cell = (kind: DataKind, tf: Timeframe): GroupStat | undefined =>
@@ -257,12 +272,12 @@ export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: Sim
   }), [gaps, series]);
 
   const planRows = useMemo(() => ([
-    { label: t('data.plan.requirement'), value: `${current.seriesTotal.toLocaleString()} ${t('data.stat.series')}` },
-    { label: t('data.plan.current'), value: `${current.seriesDone.toLocaleString()} / ${current.seriesTotal.toLocaleString()}` },
+    { label: t('data.plan.requirement'), value: expectedSeries > 0 ? `${expectedSeries.toLocaleString()} ${t('data.stat.series')}` : '—' },
+    { label: t('data.plan.current'), value: expectedSeries > 0 ? `${current.seriesDone.toLocaleString()} / ${expectedSeries.toLocaleString()}` : '—' },
     { label: t('data.plan.source'), value: current.venue },
     { label: t('data.plan.storage'), value: bytesText(current.bytes) },
     { label: t('data.plan.updated'), value: dayText(current.latestAt ?? current.updatedAt) },
-  ]), [current, overall, t]);
+  ]), [current, expectedSeries, t]);
 
   return (
     <section className="dsh-invest-data-page" data-testid="simulator-data-page" aria-label={t('data.title')}>
@@ -274,7 +289,7 @@ export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: Sim
             <span>{current.venue}</span>
             <span>{marketTypeLabel(t, current.marketType)}</span>
             <code>{current.paperExecutorId}</code>
-            <span>{current.symbolsTotal.toLocaleString()} {t('data.stat.symbols')}</span>
+            <span>{symbolsTotal === undefined ? '—' : symbolsTotal.toLocaleString()} {t('data.stat.symbols')}</span>
           </p>
         </div>
         <Tag tone={status.tone}>{status.label}</Tag>
@@ -290,14 +305,14 @@ export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: Sim
         </div>
         <div className="dsh-invest-data-verdict-copy">
           <h3>{ready ? t('data.status.ready') : `还差 ${(100 - coverage).toFixed(1)} pp`}</h3>
-          <p>{current.symbolsDone.toLocaleString()} / {current.symbolsTotal.toLocaleString()} {t('data.stat.symbols')} · {current.seriesDone.toLocaleString()} / {current.seriesTotal.toLocaleString()} {t('data.stat.series')}</p>
+          <p>{current.symbolsDone.toLocaleString()} / {symbolsTotal === undefined ? '—' : symbolsTotal.toLocaleString()} {t('data.stat.symbols')} · {current.seriesDone.toLocaleString()} / {expectedSeries > 0 ? expectedSeries.toLocaleString() : '—'} {t('data.stat.series')}</p>
         </div>
         <Button size="sm" variant="primary" data-action="install" disabled={readOnly || busy} onClick={() => { setDialog(true); }}>{t('data.install')}</Button>
       </div>
 
       <div className="dsh-invest-data-stats">
-        <div><span>{t('data.stat.symbols')}</span><b>{current.symbolsTotal.toLocaleString()}</b></div>
-        <div><span>{t('data.stat.series')}</span><b>{`${current.seriesDone.toLocaleString()} / ${current.seriesTotal.toLocaleString()}`}</b></div>
+        <div><span>{t('data.stat.symbols')}</span><b>{symbolsTotal === undefined ? '—' : symbolsTotal.toLocaleString()}</b></div>
+        <div><span>{t('data.stat.series')}</span><b>{expectedSeries > 0 ? `${current.seriesDone.toLocaleString()} / ${expectedSeries.toLocaleString()}` : '—'}</b></div>
         <div data-tone={gapTotal.rows === 0 ? 'ok' : 'warn'}><span>{t('data.stat.gaps')}</span><b>{gaps.length} 处</b></div>
         <div data-tone={gapTotal.bytes === 0 ? 'ok' : 'warn'}><span>{t('data.stat.bytes')}</span><b>{bytesText(current.bytes)}</b></div>
         <div><span>{t('data.stat.updated')}</span><b>{dayText(current.latestAt ?? current.updatedAt)}</b></div>
