@@ -22,8 +22,12 @@ import {
   avatarColor,
   baseOf,
   dedupeSymbols,
+  defaultMemberOf,
   filterSymbols,
   foldGroups,
+  groupKeyOf,
+  groupMembers,
+  isGroupRow,
   rowsOfTab,
   symbolKey,
   venueOf,
@@ -107,6 +111,8 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   let input: HTMLInputElement | null = null;
   let list: HTMLDivElement | null = null;
   let rows: readonly SymbolRow[] = [];
+  let catalogPool: readonly SymbolRow[] = [];
+  let expanded = new Set<string>();
   let ranked: { key: string; rows: readonly SymbolRow[] } | undefined;
   let activeTab: SymbolTab = 'all';
   let visible = PAGE;
@@ -137,6 +143,35 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   };
 
   /**
+   * 把已展开分组的成员插到它的 root 行下面。
+   *
+   * 成员从**整个池**取(当前页/查询没匹配到的成员也要列出来),已经单独出现在
+   * 列表里的行跳过,避免同一行出现两次。
+   * @param folded - 折叠后的行。
+   * @param pool - 整个池。
+   * @returns 可以渲染的行。
+   */
+  const expandRows = (
+    folded: readonly SymbolRow[],
+    pool: readonly SymbolRow[],
+  ): readonly SymbolRow[] => {
+    if (expanded.size === 0) return folded;
+    const present = new Set(folded.map((row) => symbolKey(row)));
+    const out: SymbolRow[] = [];
+    for (const row of folded) {
+      out.push(row);
+      if (!isGroupRow(row) || !expanded.has(groupKeyOf(row))) continue;
+      for (const member of groupMembers(pool, row)) {
+        const key = symbolKey(member);
+        if (present.has(key)) continue;
+        present.add(key);
+        out.push(member);
+      }
+    }
+    return out;
+  };
+
+  /**
    * 算一页结果。
    * @param limit - 这一页最多多少行。
    * @returns 折叠后的行。
@@ -144,6 +179,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   const computeRows = (limit: number): readonly SymbolRow[] => {
     const hook = options.ranking?.();
     const pool = rankedPool(hook);
+    catalogPool = pool;
     const filtered = filterSymbols(
       rowsOfTab(pool, activeTab),
       input?.value ?? '',
@@ -151,7 +187,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       hook === undefined ? TOP_TICKERS : false,
     );
     exhausted = filtered.length < limit;
-    return foldGroups(filtered);
+    return expandRows(foldGroups(filtered), pool);
   };
 
   /** 空态文案:目录还没落定 -> 读取中;有查询 -> 没有匹配;否则暂无可用。 */
@@ -183,6 +219,44 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   const commitOf = (row: SymbolRow): string => {
     const venue = row.provider ?? row.prefix;
     return venue === undefined ? row.ticker : `${venue}:${row.ticker}`;
+  };
+
+  /**
+   * 选中一行:分组 root 加载它标记的默认成员,其它行就是自己。
+   * @param row - 被点/被回车选中的行。
+   */
+  const chooseRow = (row: SymbolRow): void => {
+    const target = isGroupRow(row) ? defaultMemberOf(catalogPool, row) ?? row : row;
+    options.onSelect(commitOf(target));
+    closeDialog();
+  };
+
+  /**
+   * 移动高亮(夹在列表边界内)。
+   * @param delta - +1 下移,-1 上移。
+   */
+  const moveHighlight = (delta: number): void => {
+    if (rows.length === 0) return;
+    highlighted = Math.min(rows.length - 1, Math.max(0, highlighted + delta));
+    renderHighlight();
+  };
+
+  /**
+   * 原地展开/收起一个分组:滚动位置与高亮行都保持原处。
+   * @param row - root 行。
+   */
+  const toggleExpand = (row: SymbolRow): void => {
+    const node = list;
+    if (node === null) return;
+    const key = groupKeyOf(row);
+    if (!expanded.delete(key)) expanded.add(key);
+    const scrollTop = node.scrollTop;
+    const previous = rows[highlighted];
+    rows = computeRows(visible);
+    const at = previous === undefined ? -1 : rows.indexOf(previous);
+    highlighted = at >= 0 ? at : Math.min(highlighted, Math.max(0, rows.length - 1));
+    render();
+    node.scrollTop = scrollTop;
   };
 
   /** 当前标的的 `symbolKey` 形态(大写场馆比较);空串表示没有当前项。 */
@@ -238,6 +312,21 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       main.append(desc);
     }
     node.append(avatar, main);
+    if (isGroupRow(row)) {
+      node.dataset['group'] = '1';
+      const expander = el('button', `${C}-expander`);
+      expander.type = 'button';
+      expander.setAttribute('aria-label', t('symbolSearch.showContracts'));
+      expander.textContent = expanded.has(groupKeyOf(row)) ? '▾' : '▸';
+      expander.addEventListener('click', (event) => {
+        // 展开不等于选中:chevron 的点击不能再冒泡到行上。
+        event.stopPropagation();
+        toggleExpand(row);
+      });
+      node.append(expander);
+    } else if (row.group != null && expanded.has(groupKeyOf(row))) {
+      node.dataset['member'] = '1';
+    }
     const venue = venueOf(row);
     if (venue !== undefined && venue !== '') {
       node.dataset['venue'] = venue;
@@ -251,8 +340,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       node.setAttribute('aria-current', 'true');
     }
     node.addEventListener('click', () => {
-      options.onSelect(commitOf(row));
-      closeDialog();
+      chooseRow(row);
     });
     return node;
   };
@@ -269,7 +357,6 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       return;
     }
     rows.forEach((row, index) => node.append(rowEl(row, index)));
-    highlighted = 0;
     renderHighlight();
   };
 
@@ -277,6 +364,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   const refresh = (): void => {
     if (list === null) return;
     visible = PAGE;
+    highlighted = 0;
     rows = computeRows(visible);
     render();
   };
@@ -367,6 +455,17 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       }
       refresh();
     });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown') moveHighlight(1);
+      else if (event.key === 'ArrowUp') moveHighlight(-1);
+      else if (event.key === 'Enter') {
+        const pick = rows[highlighted];
+        if (pick !== undefined) chooseRow(pick);
+        return;
+      } else return;
+      // ←→ 留给输入框的光标移动;分组靠 chevron 展开。
+      event.preventDefault();
+    });
     searchRow.append(input);
 
     const tabs = el('div', `${C}-tabs`);
@@ -455,6 +554,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       return;
     }
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    expanded = new Set<string>();
     build();
     (options.host ?? document.body).append(layer!);
     setInput(query ?? '');

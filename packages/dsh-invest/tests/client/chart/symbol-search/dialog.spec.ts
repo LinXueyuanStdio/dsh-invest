@@ -164,3 +164,84 @@ describe('行', () => {
     expect(document.querySelector('.dsh-invest-symbol-search-row')!.getAttribute('data-current')).toBe('1');
   });
 });
+
+describe('分组交互', () => {
+  const rows = [
+    { ticker: 'ES', group: 'ES', provider: 'cme', type: 'futures' },
+    { ticker: 'ES1!', group: 'ES', provider: 'cme' },
+    { ticker: 'ES2!', group: 'ES', provider: 'cme', default: true },
+  ];
+  it('chevron 原地展开/收起成员，不改变滚动位置，也不触发选中', () => {
+    const picked = vi.fn();
+    open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: picked });
+    open.open();
+    const list = document.querySelector('.dsh-invest-symbol-search-list') as HTMLElement;
+    list.scrollTop = 40;
+    (document.querySelector('.dsh-invest-symbol-search-expander') as HTMLButtonElement).click();
+    expect([...document.querySelectorAll('.dsh-invest-symbol-search-row')].map((r) => r.getAttribute('data-ticker')))
+      .toEqual(['ES', 'ES1!', 'ES2!']);
+    expect(document.querySelector('[data-member="1"]')).not.toBeNull();
+    expect(list.scrollTop).toBe(40);
+    expect(picked).not.toHaveBeenCalled();
+    (document.querySelector('.dsh-invest-symbol-search-expander') as HTMLButtonElement).click();
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(1);
+  });
+  it('点 root 行加载 default 成员', () => {
+    const picked: string[] = [];
+    open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: (s) => { picked.push(s); } });
+    open.open();
+    (document.querySelector('.dsh-invest-symbol-search-row') as HTMLElement).click();
+    expect(picked).toEqual(['cme:ES2!']);
+  });
+  it('折叠让页变短不算耗尽：滚动仍能继续长', () => {
+    // 60 个 root,各带 2 个成员:原始顺序是 root,a,b,root,a,b…;首屏 100 原始行折叠后约 34 行。
+    const many = Array.from({ length: 60 }, (_, i) => [
+      { ticker: `R${i}`, group: `R${i}`, provider: 'cme' },
+      { ticker: `R${i}a`, group: `R${i}`, provider: 'cme' },
+      { ticker: `R${i}b`, group: `R${i}`, provider: 'cme' },
+    ]).flat();
+    open = createSymbolSearch({ t: () => t, source: () => many, onSelect: () => {} });
+    open.open();
+    const list = document.querySelector('.dsh-invest-symbol-search-list') as HTMLElement;
+    const firstPage = document.querySelectorAll('.dsh-invest-symbol-search-row').length;
+    expect(firstPage).toBeLessThan(100);
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 });
+    list.scrollTop = 900;
+    list.dispatchEvent(new Event('scroll'));
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row').length).toBeGreaterThan(firstPage);
+  });
+});
+
+describe('键盘', () => {
+  it('↑↓ 移动高亮并滚进视野，Enter 选中，←→ 留给光标', () => {
+    const picked: string[] = [];
+    const scrollSpy = vi.spyOn(Element.prototype, 'scrollIntoView');
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [{ ticker: 'AAA', provider: 'p' }, { ticker: 'BBB', provider: 'p' }],
+      onSelect: (s) => { picked.push(s); },
+    });
+    open.open();
+    const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(document.querySelector('[data-highlighted="1"]')!.getAttribute('data-ticker')).toBe('BBB');
+    expect(scrollSpy).toHaveBeenCalled();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(picked).toEqual(['p:BBB']);
+  });
+
+  it('←→ 不被拦（留给光标），↑↓ 不越界', () => {
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [{ ticker: 'AAA', provider: 'p' }, { ticker: 'BBB', provider: 'p' }],
+      onSelect: () => {},
+    });
+    open.open();
+    const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
+    const left = input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    expect(left).toBe(true);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    expect(document.querySelector('[data-highlighted="1"]')!.getAttribute('data-ticker')).toBe('AAA');
+  });
+});
