@@ -124,9 +124,12 @@ const configFields = host.Config?.dict ?? {};
 const PREF_FIELDS = ['panelSwitch', 'pinToSidebar'];
 /** 部署方观测开关:刻意非 volatile,不出现在 Plugins 表单里。 */
 const OBSERVABILITY_FIELDS = ['logLevel', 'telemetry', 'otlpEndpoint'];
+/** 部署方场景选择保险丝:与观测开关同类,非 volatile。 */
+const SCENE_SELECTION_FIELDS = ['sceneSelection'];
 check(
-  JSON.stringify(Object.keys(configFields)) === JSON.stringify([...PREF_FIELDS, ...OBSERVABILITY_FIELDS]),
-  'Config 字段 = 客户端偏好 + 部署方观测开关',
+  JSON.stringify(Object.keys(configFields))
+    === JSON.stringify([...PREF_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]),
+  'Config 字段 = 客户端偏好 + 部署方观测开关 + 场景选择',
   JSON.stringify(Object.keys(configFields)),
 );
 check(
@@ -134,8 +137,9 @@ check(
   '偏好字段都标了 volatile(可在线上改而不重挂 entry)',
 );
 check(
-  OBSERVABILITY_FIELDS.every((field) => configFields[field]?.meta?.volatile !== true),
-  '观测字段刻意非 volatile(不出现在 Plugins 表单里)',
+  [...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]
+    .every((field) => configFields[field]?.meta?.volatile !== true),
+  '观测/场景字段刻意非 volatile(不出现在 Plugins 表单里)',
 );
 check(
   Object.values(configFields).every((one) => one?.meta?.loose === true),
@@ -408,7 +412,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   const investSeam = provided.get('invest');
   check(Object.isFrozen(investSeam), 'ctx.invest 是冻结的窄面');
   check(
-    JSON.stringify(Object.keys(investSeam ?? {}).sort()) === JSON.stringify(['credentialStore', 'credentials', 'datasets', 'features', 'homeDir', 'provideDataset', 'provideDatasets', 'provideProviderConfig', 'provideVenue', 'provideVenues', 'providerConfigs', 'venues']),
+    JSON.stringify(Object.keys(investSeam ?? {}).sort()) === JSON.stringify(['credentialStore', 'credentials', 'datasets', 'features', 'homeDir', 'provideDataset', 'provideDatasets', 'provideProviderConfig', 'provideScene', 'provideSceneBinding', 'provideVenue', 'provideVenues', 'providerConfigs', 'scenes', 'venues']),
     'ctx.invest 只暴露文档窄面',
     JSON.stringify(Object.keys(investSeam ?? {})),
   );
@@ -469,9 +473,9 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   );
   // storageDomain 缺席:不该有半条存储 effect 被登记(失败要互不牵连),
   // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
-  // 十条 effect:交易动作、详情动作、设置动作、图表文档动作、回测动作、invest 运行时、
-  // provider 配置注册表、invest Hub、dataset hub/reader、最后那条清理链。
-  check(cleanups.length === 11 && typeof cleanups[0] === 'function',
+  // 十二条 effect:交易动作、详情动作、设置动作、图表文档动作、回测动作、invest 运行时、
+  // provider 配置注册表、invest Hub、dataset hub/reader、scene 账本、最后那条清理链。
+  check(cleanups.length === 12 && typeof cleanups[0] === 'function',
     'apply 登记了清理函数(交易/详情/设置/图表/回测动作 + invest 运行时 + 路由内部 + 最后那条)', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
@@ -582,8 +586,8 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
       return { dispose() {} };
     },
   });
-  // Hub + dataset hub/reader + provider 配置 + 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + 存储 + 最后那条清理链。
-  check(cleanups.length === 11, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
+  // Hub + dataset hub/reader + scene 账本 + provider 配置 + 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + 存储 + 最后那条清理链。
+  check(cleanups.length === 12, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
   // 打开是异步的:等一个宏任务,让 open 落定。
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   const health = json(call(registered[0].handler, { url: '/health' }));

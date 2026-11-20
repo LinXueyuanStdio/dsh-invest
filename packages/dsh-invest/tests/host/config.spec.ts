@@ -9,12 +9,16 @@
 
 import { describe, expect, test } from 'vitest';
 import z from '@deepseek-ai/schemastery';
-import { Config, resolvePrefs, volatileField } from '../../src/config.ts';
+import { Config, resolvePrefs, resolveSceneSelection, volatileField } from '../../src/config.ts';
 import { DEFAULT_PREFS, PANEL_SWITCH, PREF_FIELDS } from '../../src/shared/prefs.ts';
 import {
   DEFAULT_OBSERVABILITY,
   OBSERVABILITY_FIELDS,
 } from '../../src/shared/observability.ts';
+import {
+  DEFAULT_SCENE_SELECTION,
+  SCENE_SELECTION_FIELDS,
+} from '../../src/shared/invest/scene.ts';
 
 /** schema 实例是**可调用**的,所以 typeof 是 'function' 而不是 'object'。 */
 const fields = (): Record<string, { meta?: Record<string, unknown> }> =>
@@ -27,7 +31,7 @@ describe('Config schema 的形态', () => {
 
   test('字段名与顺序 = 用户偏好 + 部署方观测开关', () => {
     // 前两个字段是客户端会按名写的偏好;后三个只从 cordis.yml 配置。
-    expect(Object.keys(fields())).toEqual([...PREF_FIELDS, ...OBSERVABILITY_FIELDS]);
+    expect(Object.keys(fields())).toEqual([...PREF_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]);
   });
 
   test('偏好字段都标了 volatile(可在线改而不重挂 entry)', () => {
@@ -37,13 +41,13 @@ describe('Config schema 的形态', () => {
   });
 
   test('观测字段刻意非 volatile(不出现在 Plugins 表单里)', () => {
-    for (const field of OBSERVABILITY_FIELDS) {
+    for (const field of [...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]) {
       expect(fields()[field]?.meta?.volatile, field).not.toBe(true);
     }
   });
 
   test('每个字段都标了 loose(过期值降级为默认,而不是让 entry 加载失败)', () => {
-    for (const field of [...PREF_FIELDS, ...OBSERVABILITY_FIELDS]) {
+    for (const field of [...PREF_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]) {
       expect(fields()[field]?.meta?.loose, field).toBe(true);
     }
   });
@@ -58,6 +62,14 @@ describe('Config schema 的形态', () => {
     for (const field of OBSERVABILITY_FIELDS) {
       expect(fields()[field]?.meta?.default, field).toBe(DEFAULT_OBSERVABILITY[field]);
     }
+  });
+
+  test('场景选择开关默认 auto，且只认 auto/declared', () => {
+    expect(fields()['sceneSelection']?.meta?.default).toBe(DEFAULT_SCENE_SELECTION);
+    expect(resolveSceneSelection({ sceneSelection: 'declared' })).toBe('declared');
+    expect(resolveSceneSelection({ sceneSelection: 'auto' })).toBe('auto');
+    expect(resolveSceneSelection({ sceneSelection: 'nope' })).toBe('auto');
+    expect(resolveSceneSelection(undefined)).toBe('auto');
   });
 
   test('取值集合就是共享的 PANEL_SWITCH', () => {
@@ -79,7 +91,7 @@ describe('schema 过一遍序列化再重建(harness 就是这么取表单的)',
     const rebuilt = new z(Config.toJSON() as never) as unknown as {
       dict: Record<string, { meta?: Record<string, unknown> }>;
     };
-    expect(Object.keys(rebuilt.dict)).toEqual([...PREF_FIELDS, ...OBSERVABILITY_FIELDS]);
+    expect(Object.keys(rebuilt.dict)).toEqual([...PREF_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]);
     for (const field of PREF_FIELDS) {
       expect(rebuilt.dict[field]?.meta?.volatile, field).toBe(true);
       expect(rebuilt.dict[field]?.meta?.loose, field).toBe(true);

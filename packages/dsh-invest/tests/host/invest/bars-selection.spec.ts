@@ -1,0 +1,125 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createInvestRouter } from '../../../src/host/invest/router.ts';
+import type { InvestDirectory } from '../../../src/host/invest/directory.ts';
+import { FeedError } from '../../../src/host/feed/index.ts';
+import type { HostFeed, Venue } from '../../../src/host/feed/index.ts';
+import type { BarSelection } from '../../../src/host/invest/bars-selection.ts';
+
+const BAR = { time: 1, open: 1, high: 2, low: 0.5, close: 1.5, volume: 7 };
+const text = (zh: string, en = zh) => ({ zh, en });
+
+function venue(id: string): Venue {
+  return {
+    id,
+    provider: id,
+    timeframes: ['D'],
+    maxLimit: 100,
+    notCoveredStatus: [],
+    accepts: () => true,
+  } as unknown as Venue;
+}
+
+function directoryOf(venues: readonly Venue[]): InvestDirectory {
+  return {
+    list: () => [],
+    venues: () => venues,
+    revision: () => '',
+    resolveHistory: () => ({ kind: 'ok', venue: venues[0]! }),
+    resolveHistoryCandidates: () => venues,
+    resolveCatalog: () => venues,
+    resolveQuote: () => ({ kind: 'no-venue' }),
+    resolveInstrument: () => ({ venue: venues[0]!, ticker: 'X' }),
+  } as unknown as InvestDirectory;
+}
+
+function selectionOf(order: string[] = ['a', 'b']): {
+  selection: BarSelection;
+  record: ReturnType<typeof vi.fn>;
+  setIncumbent: ReturnType<typeof vi.fn>;
+} {
+  const record = vi.fn();
+  const setIncumbent = vi.fn();
+  return {
+    record,
+    setIncumbent,
+    selection: {
+      order: (_plane, sources) => {
+        const byId = new Map(sources.map((source) => [source.source, source.source]));
+        return order.map((id) => byId.get(id)).filter((id): id is string => id !== undefined);
+      },
+      record,
+      setIncumbent,
+    },
+  };
+}
+
+describe('router bars 场景选择', () => {
+  it('首选上游失败，回退到第二个 venue 并记两条样本', async () => {
+    const a = venue('a');
+    const b = venue('b');
+    const bars = vi.fn(async ({ venue: id }: { venue: string }) => {
+      if (id === 'a') throw new FeedError('upstream-error', 'a down');
+      return { bars: [BAR], asOf: 1, sources: { lake: 0, cache: 0, upstream: 1 } };
+    });
+    const { selection, record, setIncumbent } = selectionOf();
+    const router = createInvestRouter({
+      directory: directoryOf([a, b]),
+      feed: { bars, symbols: async () => [] } as unknown as HostFeed,
+      selection,
+      workspace: '/ws/a',
+    });
+    const result = await router.history({ instrument: 'X', timeframe: '1d' });
+    expect(result).toMatchObject({ ok: true, data: { venue: 'b', bars: [BAR] } });
+    expect(record.mock.calls.map((call) => [call[1], (call[2] as { outcome: string }).outcome]))
+      .toEqual([['a', 'error'], ['b', 'ok']]);
+    expect(setIncumbent).toHaveBeenCalledWith(expect.stringContaining('/ws/a'), 'b');
+  });
+
+  it('湖/缓存命中不记样本，也不试第二个', async () => {
+    const a = venue('a');
+    const b = venue('b');
+    const bars = vi.fn(async () => ({
+      bars: [BAR], asOf: 1, sources: { lake: 1, cache: 0, upstream: 0 },
+    }));
+    const { selection, record } = selectionOf();
+    const router = createInvestRouter({
+      directory: directoryOf([a, b]),
+      feed: { bars, symbols: async () => [] } as unknown as HostFeed,
+      selection,
+    });
+    const result = await router.history({ instrument: 'X', timeframe: '1d' });
+    expect(result).toMatchObject({ ok: true, data: { venue: 'a' } });
+    expect(bars).toHaveBeenCalledTimes(1);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('空 bar 页是合法页：回退没有意义，记一次成功', async () => {
+    const a = venue('a');
+    const b = venue('b');
+    const bars = vi.fn(async () => ({ bars: [], asOf: 1, sources: { lake: 0, cache: 0, upstream: 1 } }));
+    const { selection, record } = selectionOf();
+    const router = createInvestRouter({
+      directory: directoryOf([a, b]),
+      feed: { bars, symbols: async () => [] } as unknown as HostFeed,
+      selection,
+    });
+    const result = await router.history({ instrument: 'X', timeframe: '1d' });
+    expect(result).toMatchObject({ ok: true, data: { venue: 'a', bars: [] } });
+    expect(bars).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0]?.[2]).toMatchObject({ outcome: 'ok' });
+  });
+
+  it('没有仲裁器时保持旧行为：只看目录第一个', async () => {
+    const a = venue('a');
+    const b = venue('b');
+    const bars = vi.fn(async () => { throw new FeedError('upstream-error', 'a down'); });
+    const router = createInvestRouter({
+      directory: directoryOf([a, b]),
+      feed: { bars, symbols: async () => [] } as unknown as HostFeed,
+    });
+    const result = await router.history({ instrument: 'X', timeframe: '1d' });
+    expect(result).toMatchObject({ ok: false, code: 'upstream-error' });
+    expect(bars).toHaveBeenCalledTimes(1);
+  });
+});

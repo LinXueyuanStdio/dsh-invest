@@ -47,6 +47,17 @@ import {
 import type { TopicSink } from './hub/topics.ts';
 import type { InvestHub } from './hub/index.ts';
 import { velaTimeframe, type Timeframe } from '../../shared/invest/timeframe.ts';
+import {
+  barSample,
+  BARS_SCENE,
+  noteBarAttempt,
+  noteBarIncumbent,
+  orderBarCandidates,
+  retryableBarError,
+  attemptedUpstream,
+  type BarSelection,
+} from './bars-selection.ts';
+import { SCENE_MIN_ATTEMPT_MS } from './scenes/arbiter.ts';
 
 /** 数据面封闭码表；`stale` 不在其中。 */
 export type DataErrorCode =
@@ -92,6 +103,69 @@ export interface HistoryData {
  * 而 `query()` 的调用方（回测、Agent 动作、未来的 Remote 流）需要的恰是那两个
  * 额外的答案。
  */
+/**
+ * 为一个具体 venue 建 `ResolvedSeries`（候选选择用）。
+ * @param directory - 目录（身份别名）。
+ * @param venue - 候选。
+ * @param instrument - 原始 instrument。
+ * @param timeframe - 契约周期。
+ * @param vela - Vela 周期。
+ * @returns 解析后的序列；ticker 为空时 undefined。
+ */
+function resolvedForVenue(
+  directory: InvestDirectory,
+  venue: Venue,
+  instrument: string,
+  timeframe: string,
+  vela: string,
+): ResolvedSeries | undefined {
+  const identity = directory.resolveInstrument?.(instrument);
+  const ticker = identity?.ticker ?? parseInstrument(instrument)?.symbol ?? instrument.trim();
+  if (ticker === '') return undefined;
+  const split = splitMarketPrefix(venue, ticker);
+  const market = split.market ?? identity?.market;
+  return {
+    venue,
+    ticker: split.ticker,
+    ...(market === undefined ? {} : { market }),
+    timeframe: timeframe as Timeframe,
+    vela,
+  };
+}
+
+/**
+ * 所有覆盖 `instrument + 周期` 的候选；没有候选表时退回单候选 `resolveSeriesOf`，
+ * 让旧测试替身与旧行为不变。
+ * @param directory - 目录。
+ * @param feed - 行情面（执行源回退）。
+ * @param instrument - 原始 instrument。
+ * @param timeframe - 契约周期。
+ * @returns 候选或一个失败信封。
+ */
+function resolveSeriesCandidates(
+  directory: InvestDirectory,
+  feed: HostFeed,
+  instrument: string,
+  timeframe: string,
+): { ok: true; value: readonly ResolvedSeries[] } | { ok: false; result: DataResult<never> } {
+  const vela = velaTimeframe(timeframe as Timeframe);
+  if (vela === undefined) {
+    return {
+      ok: false,
+      result: fail('bad-args', `周期 ${timeframe} 没有 Vela 写法（tick / 1q / 1y 不在 M2 范围）`),
+    };
+  }
+  const venues = directory.resolveHistoryCandidates?.(instrument, vela) ?? [];
+  const resolved: ResolvedSeries[] = [];
+  for (const venue of venues) {
+    const one = resolvedForVenue(directory, venue, instrument, timeframe, vela);
+    if (one !== undefined) resolved.push(one);
+  }
+  if (resolved.length > 0) return { ok: true, value: resolved };
+  const single = resolveSeriesOf(directory, feed, instrument, timeframe);
+  return single.ok ? { ok: true, value: [single.value] } : single;
+}
+
 export interface SeriesQuery {
   /** `VENUE:TICKER`。 */
   readonly instrument: string;
@@ -252,6 +326,10 @@ export interface InvestRouterOptions {
   readonly now?: () => number;
   /** 装配侧共享的计数对象；不给时 Router 自己维护一份。 */
   readonly stats?: RouterStats;
+  /** bars:history 场景仲裁器；缺省时不改旧行为（目录第一个候选）。 */
+  readonly selection?: BarSelection;
+  /** 按工作区读 bars 的排除项；缺省不排除。 */
+  readonly workspace?: string;
 }
 
 /** 目录/快照/元数据/日历的读请求；都是 Router 的 unary 面。 */
@@ -528,15 +606,77 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       session: q.session ?? 'regular',
     });
 
-  const read = async (resolved: ResolvedSeries, q: SeriesQuery): Promise<DataResult<DataFrame>> => {
-    try {
-      const result = await barsOf(resolved, q);
-      const sources = result.sources;
-      if (sources !== undefined) {
-        if (sources.lake > 0) stats.hitLake += 1;
-        if (sources.cache > 0) stats.hitCache += 1;
-        if (sources.upstream > 0) stats.upstream += 1;
+  /** bars 的订阅/粘滞主题：同一标的同一周期共享一个现任，按工作区分开。 */
+  const barsTopicOf = (q: SeriesQuery): string =>
+    ['bars:history', q.instrument, q.timeframe, options.workspace ?? ''].join('\u0000');
+
+  /** 尝试候选；湖/缓存命中不记账，只有上游尝试才记。失败返回错误给调用方折信封。 */
+  const tryBars = async (
+    candidates: readonly ResolvedSeries[],
+    q: SeriesQuery,
+  ): Promise<
+    | { readonly ok: true; readonly resolved: ResolvedSeries; readonly result: FeedResult }
+    | { readonly ok: false; readonly error: unknown }
+  > => {
+    const ordered = orderBarCandidates(candidates, options.selection, {
+      topic: barsTopicOf(q),
+      ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+    });
+    const budget = BARS_SCENE.budgetMs ?? 5_000;
+    const overall = now();
+    // 没有仲裁器 = 旧行为：只问目录第一个，不回退。
+    const limit = options.selection === undefined ? 1 : 2;
+    let lastError: unknown;
+    for (let index = 0; index < ordered.length && index < limit; index += 1) {
+      const resolved = ordered[index]!;
+      const started = now();
+      try {
+        const result = await barsOf(resolved, q);
+        const at = now();
+        const sources = result.sources;
+        if (sources !== undefined) {
+          if (sources.lake > 0) stats.hitLake += 1;
+          if (sources.cache > 0) stats.hitCache += 1;
+          if (sources.upstream > 0) stats.upstream += 1;
+        }
+        if (attemptedUpstream(result)) {
+          noteBarAttempt(
+            resolved.venue.id,
+            barSample(started, at, 'ok', undefined, result.stale === true),
+            options.selection,
+          );
+        }
+        noteBarIncumbent(barsTopicOf(q), resolved.venue.id, options.selection);
+        if (index > 0) {
+          const from = ordered[0]!.venue.id;
+          const code = lastError instanceof FeedError ? lastError.code : 'upstream-error';
+          options.selection?.failover?.('bars:history', from, resolved.venue.id, code);
+        }
+        return { ok: true, resolved, result };
+      } catch (error) {
+        const at = now();
+        const code = error instanceof FeedError ? error.code : 'upstream-error';
+        if (code !== 'cancelled' && code !== 'not-covered' && code !== 'bad-args') {
+          noteBarAttempt(resolved.venue.id, barSample(started, at, 'error', code), options.selection);
+        }
+        lastError = error;
+        const elapsed = at - overall;
+        if (
+          index >= ordered.length - 1
+          || !retryableBarError(code)
+          || elapsed + SCENE_MIN_ATTEMPT_MS > budget
+        ) break;
       }
+    }
+    return { ok: false, error: lastError };
+  };
+
+  const read = async (candidates: readonly ResolvedSeries[], q: SeriesQuery): Promise<DataResult<DataFrame>> => {
+    try {
+      const attempt = await tryBars(candidates, q);
+      if (!attempt.ok) return errorOf(attempt.error, q.instrument);
+      const { resolved, result } = attempt;
+      const sources = result.sources;
       if (result.bars.length === 0) {
         return fail(
           'not-covered',
@@ -564,7 +704,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
         ...(stale ? { stale: true as const } : {}),
       };
     } catch (error) {
-      return errorOf(error, resolved.ticker);
+      return errorOf(error, q.instrument);
     }
   };
 
@@ -581,18 +721,18 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
   ].join('\u0000');
 
   const queryOf = async (q: SeriesQuery): Promise<DataResult<DataFrame>> => {
-    const checked = resolveSeriesOf(directory, feed, q.instrument, q.timeframe);
+    const checked = resolveSeriesCandidates(directory, feed, q.instrument, q.timeframe);
     if (!checked.ok) return checked.result;
     const problem = argsProblem(q);
     if (problem !== undefined) return fail('bad-args', problem);
-    const resolved = checked.value;
-    const key = flightKeyOf(resolved, q);
+    const candidates = checked.value;
+    const key = flightKeyOf(candidates[0]!, q);
     /*
      * 单飞并进 HostFeed 的账本：同一窗口可能在 Router、盯盘、自选里各被读一次，
      * 各记一本就等于没去重。`joined` 才是「这次搭了车」的唯一判据。
      */
-    const flight = feed.fly?.(`router\u0000${key}`, () => read(resolved, q))
-      ?? fallbackFlights.run(`router\u0000${key}`, () => read(resolved, q));
+    const flight = feed.fly?.(`router\u0000${key}`, () => read(candidates, q))
+      ?? fallbackFlights.run(`router\u0000${key}`, () => read(candidates, q));
     if (flight.joined) stats.singleFlight += 1;
     return flight.promise;
   };
@@ -606,17 +746,13 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
    * 命中计数与 query 同口径：`/health` 的命中率不能被「哪条路径读的」左右。
    */
   const readHistory = async (
-    resolved: ResolvedSeries,
+    candidates: readonly ResolvedSeries[],
     q: HistoryRequest,
   ): Promise<DataResult<HistoryData>> => {
     try {
-      const result = await barsOf(resolved, q);
-      const sources = result.sources;
-      if (sources !== undefined) {
-        if (sources.lake > 0) stats.hitLake += 1;
-        if (sources.cache > 0) stats.hitCache += 1;
-        if (sources.upstream > 0) stats.upstream += 1;
-      }
+      const attempt = await tryBars(candidates, q);
+      if (!attempt.ok) return errorOf(attempt.error, q.instrument);
+      const { resolved, result } = attempt;
       const truncated = truncatedByLimit(resolved, q, now());
       return {
         ok: true,
@@ -634,7 +770,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
   };
 
   const historyOf = async (q: HistoryRequest): Promise<DataResult<HistoryData>> => {
-    const checked = resolveSeriesOf(directory, feed, q.instrument, q.timeframe);
+    const checked = resolveSeriesCandidates(directory, feed, q.instrument, q.timeframe);
     if (!checked.ok) return checked.result;
     /*
      * 与 query 同一份参数校验：`from > to`、`limit < 1` 在 `/router/query` 是 400，
@@ -642,14 +778,14 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
      */
     const problem = argsProblem(q);
     if (problem !== undefined) return fail('bad-args', problem);
-    const resolved = checked.value;
+    const candidates = checked.value;
     /*
      * 独立命名空间：history 的载荷（没有 source/gaps、空数组也是成功）与 query
      * 不同，两者不能搭同一架飞机。并发调用相同的 history 参数仍然只打一次上游。
      */
-    const key = `router:history\u0000${flightKeyOf(resolved, q)}`;
-    const flight = feed.fly?.(key, () => readHistory(resolved, q))
-      ?? fallbackFlights.run(key, () => readHistory(resolved, q));
+    const key = `router:history\u0000${flightKeyOf(candidates[0]!, q)}`;
+    const flight = feed.fly?.(key, () => readHistory(candidates, q))
+      ?? fallbackFlights.run(key, () => readHistory(candidates, q));
     if (flight.joined) stats.singleFlight += 1;
     return flight.promise;
   };

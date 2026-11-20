@@ -34,6 +34,19 @@ export const HOST_BUILD = {
   charset: 'utf8',
 };
 
+/** 场景契约面：只有常量、id 与校验函数，没有 React/宿主依赖。 */
+export const SCENES_BUILD = {
+  entryPoints: ['src/shared/scenes.ts'],
+  outfile: 'lib/shared/scenes.js',
+  bundle: true,
+  format: 'esm',
+  platform: 'neutral',
+  target: 'es2022',
+  sourcemap: false,
+  external: ['dsh-invest', '@deepseek-ai/*'],
+  charset: 'utf8',
+};
+
 /** 浏览器半:CJS factory。 */
 export const CLIENT_BUILD = {
   entryPoints: ['src/client/index.tsx'],

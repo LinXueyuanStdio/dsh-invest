@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { createTestDetails } from '../helpers/detail-catalog.ts';
 import { createDetailService } from '../../src/host/detail/service.ts';
+import type { DetailSelection } from '../../src/host/detail/selection.ts';
 import type {
   DetailPorts,
   DetailProvider,
@@ -37,6 +38,7 @@ function serviceOf(providers: readonly DetailProvider[], options: {
   fetchJsonFor?: (hints: WorkspaceHints) => Promise<(url: string) => Promise<{ status: number; body: unknown }>>;
   credentialsFor?: (venue: string, hints: WorkspaceHints, providerId: string)
     => Promise<Readonly<Record<string, string>> | undefined>;
+  selection?: DetailSelection;
 } = {}) {
   const registry = createTestDetails();
   for (const item of providers) registry.register(item);
@@ -49,6 +51,7 @@ function serviceOf(providers: readonly DetailProvider[], options: {
       registry,
       fetchJsonFor: options.fetchJsonFor ?? (async () => async () => ({ status: 200, body: {} })),
       ...(options.credentialsFor === undefined ? {} : { credentialsFor: options.credentialsFor }),
+      ...(options.selection === undefined ? {} : { selection: options.selection }),
       now,
       warn: () => {},
     }),
@@ -377,5 +380,64 @@ describe('profile 合并（同一 section 的多个 provider 拼接）', () => {
     expect(result.ok).toBe(true);
     expect(first).toHaveBeenCalledTimes(1);
     expect(second).not.toHaveBeenCalled();
+  });
+});
+
+describe('createDetailService 场景选择', () => {
+  test('按仲裁器顺序尝试，两条尝试都记账，成功源设现任', async () => {
+    const order = vi.fn(() => ['b:news', 'a:news']);
+    const record = vi.fn();
+    const setIncumbent = vi.fn();
+    const selection: DetailSelection = { order, record, setIncumbent };
+    const first = vi.fn(async () => ok(1));
+    const second = vi.fn(async (): Promise<DetailResult<NewsFeed>> => ({
+      ok: false, code: 'upstream-error', message: 'boom', retryable: true,
+    }));
+    const { service } = serviceOf(
+      [provider('a:news', first), provider('b:news', second)],
+      { selection },
+    );
+    const result = await service.read('news', query, { workspace: '/ws/a' });
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.source.id).toBe('a:news');
+    expect(order).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'detail:news', version: 1 }),
+      [{ source: 'a:news', order: 0 }, { source: 'b:news', order: 1 }],
+      expect.objectContaining({ topic: expect.stringContaining('/ws/a') }),
+    );
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(record.mock.calls[0]?.[2]).toMatchObject({ outcome: 'error', code: 'upstream-error' });
+    expect(record.mock.calls[1]?.[2]).toMatchObject({ outcome: 'ok' });
+    expect(setIncumbent).toHaveBeenCalledWith(expect.stringContaining('detail:news'), 'a:news');
+  });
+
+  test('缓存命中不记账', async () => {
+    const record = vi.fn();
+    const selection: DetailSelection = {
+      order: (_plane, sources) => sources.map((one) => one.source),
+      record,
+      setIncumbent: () => {},
+    };
+    const news = vi.fn(async () => ok(1));
+    const { service } = serviceOf([provider('a:news', news)], { selection });
+    await service.read('news', query, {});
+    const afterFirst = record.mock.calls.length;
+    await service.read('news', query, {});
+    expect(record.mock.calls.length).toBe(afterFirst);
+    expect(news).toHaveBeenCalledTimes(1);
+  });
+
+  test('profile 合并式不进入场景选择', async () => {
+    const order = vi.fn(() => []);
+    const record = vi.fn();
+    const selection: DetailSelection = { order, record, setIncumbent: () => {} };
+    const profile: DetailProvider['profile'] = async () => ({
+      ok: true, asOf: 1, data: { title: 't', sections: [] },
+    });
+    const { service } = serviceOf([{ ...provider('a:p', undefined), profile }], { selection });
+    const result = await service.read('profile', query, {});
+    expect(result.ok).toBe(true);
+    expect(order).not.toHaveBeenCalled();
+    expect(record).not.toHaveBeenCalled();
   });
 });

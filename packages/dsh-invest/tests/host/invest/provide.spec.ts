@@ -63,7 +63,7 @@ describe('provideInvest', () => {
     expect(ctx.services.has('investMarket')).toBe(false);
     const seam = ctx.services.get('invest') as object;
     expect(Object.isFrozen(seam)).toBe(true);
-    expect(Object.keys(seam).sort()).toEqual(['credentialStore', 'credentials', 'datasets', 'features', 'homeDir', 'provideDataset', 'provideDatasets', 'provideProviderConfig', 'provideVenue', 'provideVenues', 'providerConfigs', 'venues']);
+    expect(Object.keys(seam).sort()).toEqual(['credentialStore', 'credentials', 'datasets', 'features', 'homeDir', 'provideDataset', 'provideDatasets', 'provideProviderConfig', 'provideScene', 'provideSceneBinding', 'provideVenue', 'provideVenues', 'providerConfigs', 'scenes', 'venues']);
     expect(ctx.cleanups).toHaveLength(1);
   });
 

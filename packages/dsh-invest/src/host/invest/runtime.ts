@@ -37,6 +37,8 @@ import { cloneVenueInfo, projectVenueInfo, type VenueInfo } from '../../shared/i
 import { validateManifest, type ExistingVenue, type ValidatedManifest } from '../../shared/invest/validation.ts';
 import { dshHome } from '../paths.ts';
 import { createDatasetRegistry } from './datasets/registry.ts';
+import { createSceneRegistry, type SceneRegistry } from './scenes/registry.ts';
+import type { SceneBinding, SceneDeclaration, SceneInfo } from '../../shared/invest/scene.ts';
 import { projectDetail } from './detail.ts';
 import { projectExecution } from './execution.ts';
 import { projectLake, type ManifestLakeFactory } from './lake.ts';
@@ -134,6 +136,18 @@ export interface InvestRuntime {
   /** 按 id 取 provider；撤销后返回 undefined。 */
   datasetOf(id: string): DatasetProvider | undefined;
   /**
+   * 注册一个场景（应用插件声明）。
+   * @param declaration - 场景 id、版本、校验与先验。
+   * @returns 撤销函数；同 id 重复注册抛错。
+   */
+  provideScene(declaration: SceneDeclaration): () => void;
+  /** 注册一个 provider 自荐；同 `(scene, version, source)` 重复注册抛错。 */
+  provideSceneBinding(binding: SceneBinding): () => void;
+  /** 当前场景的出站投影（含可枚举的候选）。 */
+  scenes(): readonly SceneInfo[];
+  /** 场景注册表本体；装配侧用它建选择 runtime 与诊断路由。 */
+  sceneRegistry(): SceneRegistry;
+  /**
    * 本机 DSH home（`$DSH_HOME` 或 `~/.dsh`）。
    *
    * 首页这类插件把全局文件放在这个根下（`home.sqlite`）；它们不该自己再解析一遍
@@ -156,6 +170,7 @@ export type InvestSeam = Pick<
   'provideVenue' | 'provideVenues' | 'venues' | 'features' | 'credentialStore'
   | 'provideProviderConfig' | 'providerConfigs' | 'credentials'
   | 'provideDataset' | 'provideDatasets' | 'datasets' | 'homeDir'
+  | 'provideScene' | 'provideSceneBinding' | 'scenes'
 >;
 
 /** provider 的上下文切面（静态 `inject = ['invest']`）。 */
@@ -212,6 +227,10 @@ export interface InvestRuntimeOptions {
    * 上游。与 `onVenueRemoved` 同一条纪律：条目从表里消失就必须说一声。
    */
   readonly onDatasetRemoved?: (dataset: string) => void;
+  /** 场景被撤销/释放时通知宿主（Hub 用它停掉该场景的 topic）。 */
+  readonly onSceneRemoved?: (scene: string) => void;
+  /** 诊断出口（场景注册表的订阅者抛错走它）。 */
+  readonly warn?: (message: string) => void;
 }
 
 /** 一条已注册的条目。 */
@@ -391,6 +410,7 @@ const FEATURES = Object.freeze([
   'lake',
   'execution',
   'datasets',
+  'scenes',
 ] as const);
 
 /**
@@ -405,9 +425,12 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
   const credentialStore = (storeOptions: CredentialStoreOptions): ProviderCredentials =>
     createSeamCredentialStore({ ...storeOptions, seam: () => seam });
   const datasets = createDatasetRegistry();
+  const sceneRegistry = createSceneRegistry({ warn: options.warn ?? (() => {}) });
   const homeDir = options.homeDir ?? dshHome();
   let disposed = false;
   let revision = 0;
+  // 场景/绑定的任何变化都要让依赖 revision 的缓存（provider 状态、诊断）失效。
+  sceneRegistry.subscribe(() => { revision += 1; });
 
   /**
    * 撤销一批 dataset，并在**真的撤掉了**时通知宿主。
@@ -780,6 +803,33 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
 
     datasetOf: (id) => datasets.get(id),
 
+    provideScene(declaration) {
+      assertActive();
+      const dispose = sceneRegistry.provideScene(declaration);
+      let active = true;
+      return () => {
+        if (!active) return;
+        active = false;
+        const present = sceneRegistry.scene(declaration.id) === declaration;
+        dispose();
+        if (present) options.onSceneRemoved?.(declaration.id);
+      };
+    },
+
+    provideSceneBinding(binding) {
+      assertActive();
+      return sceneRegistry.provideBinding(binding);
+    },
+
+    scenes: () => sceneRegistry.list().map((declaration) => ({
+      id: declaration.id,
+      version: declaration.version,
+      title: declaration.title,
+      candidates: sceneRegistry.candidatesOf(declaration.id).map((candidate) => candidate.source),
+    })),
+
+    sceneRegistry: () => sceneRegistry,
+
     homeDir,
 
     dispose() {
@@ -795,6 +845,9 @@ export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestR
       const remainingDatasets = datasets.list().map((provider) => provider.id);
       datasets.dispose();
       for (const dataset of remainingDatasets) options.onDatasetRemoved?.(dataset);
+      const remainingScenes = sceneRegistry.list().map((declaration) => declaration.id);
+      sceneRegistry.dispose();
+      for (const scene of remainingScenes) options.onSceneRemoved?.(scene);
       revision += 1;
     },
   };

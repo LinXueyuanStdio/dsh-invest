@@ -45,6 +45,11 @@ import {
   TELEMETRY_MODES,
   type ObservabilityField,
 } from './shared/observability.ts';
+import {
+  DEFAULT_SCENE_SELECTION,
+  SCENE_SELECTION_MODES,
+  type SceneSelectionMode,
+} from './shared/invest/scene.ts';
 
 export type { InvestPrefs, PanelSwitch, SettingsField } from './shared/prefs.ts';
 export type { ObservabilityField } from './shared/observability.ts';
@@ -86,6 +91,11 @@ export const Config = z.object({
   logLevel: z.union(LOG_LEVELS).default(DEFAULT_OBSERVABILITY.logLevel).loose(),
   telemetry: z.union(TELEMETRY_MODES).default(DEFAULT_OBSERVABILITY.telemetry).loose(),
   otlpEndpoint: z.string().default(DEFAULT_OBSERVABILITY.otlpEndpoint).loose(),
+  /*
+   * 场景选择保险丝。与观测开关同类：**刻意非 volatile**，只从 cordis.yml 配置。
+   * `declared` = 只按应用声明的先验顺序取第一个，不探测/不熔断/不回退。
+   */
+  sceneSelection: z.union(SCENE_SELECTION_MODES).default(DEFAULT_SCENE_SELECTION).loose(),
 });
 
 /**
@@ -94,7 +104,7 @@ export const Config = z.object({
  * 字段声明为 `unknown` 而不是 `PanelSwitch`:`.volatile()` 字段解析出来是
  * `Volatile` 引用,不是字符串 —— 由 {@link currentValue} 统一取当前值。
  */
-export type ConfigInput = Partial<Record<keyof InvestPrefs | ObservabilityField, unknown>>;
+export type ConfigInput = Partial<Record<keyof InvestPrefs | ObservabilityField | 'sceneSelection', unknown>>;
 
 /**
  * 从 host 侧配置里读出一项偏好的**当前值**。
@@ -119,6 +129,16 @@ function currentValue(field: unknown): unknown {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * 场景选择保险丝：`declared` = 只按先验顺序取第一个（旧行为）。
+ * @param config - 入口配置（可能为空）。
+ * @returns `auto` 或 `declared`；不认识的值退回默认。
+ */
+export function resolveSceneSelection(config: ConfigInput | undefined): SceneSelectionMode {
+  const value = currentValue(config?.sceneSelection);
+  return value === 'declared' ? 'declared' : DEFAULT_SCENE_SELECTION;
 }
 
 /**

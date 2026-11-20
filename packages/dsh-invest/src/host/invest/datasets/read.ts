@@ -60,8 +60,18 @@ export type DatasetReadResult =
       readonly asOf: number;
       /** 上游这次没刷新成功，给的是 last-good。 */
       readonly stale?: true;
+      /** 这次没有打上游（正缓存/负缓存/单飞）。场景层据此不记样本。 */
+      readonly cached?: true;
+      /** 与 stale 同时出现：这次尝试的真实失败原因。 */
+      readonly error?: DataError;
+      /** 实际供数的 dataset id（场景选择层写入）。 */
+      readonly source?: string;
+      /** 发生了现场回退（场景选择层写入）。 */
+      readonly degraded?: true;
+      /** 这次供数的候选的轮询下限（场景选择层写入）。 */
+      readonly floorMs?: number;
     }
-  | { readonly ok: false; readonly error: DataError };
+  | { readonly ok: false; readonly error: DataError; readonly cached?: true };
 
 /** reader 构造参数。 */
 export interface DatasetReaderOptions {
@@ -81,6 +91,13 @@ export interface DatasetReadOptions {
   readonly workspace?: string;
   /** 退订/卸载时 abort。 */
   readonly signal?: AbortSignal;
+  /**
+   * 载荷校验。返回字符串表示这次不算成功（不写正缓存），由场景层记 `malformed`。
+   * 抛错也折成一次失败，绝不让校验器把读路径打穿。
+   */
+  readonly accept?: (data: unknown) => string | true;
+  /** 用户刷新：绕过正/负缓存，重新打上游。 */
+  readonly force?: boolean;
 }
 
 /** reader 的当前状态（诊断/测试用）。 */
@@ -219,14 +236,28 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
    * @param error - 这次的失败说明。
    * @returns 读取结果。
    */
-  const fallback = (key: string, ttl: number, error: DataError): DatasetReadResult => {
+  const fallback = (
+    key: string,
+    ttl: number,
+    error: DataError,
+    cached = false,
+  ): DatasetReadResult => {
     if (ttl > 0) {
       const lastGood = entries.get(key);
       if (lastGood !== undefined) {
-        return { ok: true, data: lastGood.data, asOf: lastGood.asOf, stale: true };
+        return {
+          ok: true,
+          data: lastGood.data,
+          asOf: lastGood.asOf,
+          stale: true,
+          error,
+          ...(cached ? { cached: true as const } : {}),
+        };
       }
     }
-    return { ok: false, error };
+    return cached
+      ? { ok: false, error, cached: true } as DatasetReadResult
+      : { ok: false, error };
   };
 
   const failWith = (
@@ -348,6 +379,23 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
       if ('problem' in measured) {
         return settleFailure('upstream-error', `${provider.id}: ${measured.problem}`);
       }
+      if (options.accept !== undefined) {
+        let verdict: string | true;
+        try {
+          verdict = options.accept(data);
+        } catch (error) {
+          return settleFailure(
+            'upstream-error',
+            `${provider.id}: 载荷校验器抛错(${describeError(error)})`,
+          );
+        }
+        if (verdict !== true) {
+          return settleFailure(
+            'upstream-error',
+            `${provider.id}: 载荷不符合场景(${verdict})`,
+          );
+        }
+      }
       const asOf = nowOf();
       if (!disposed && generationOf(provider.id) === generation) {
         failures.delete(key);
@@ -411,25 +459,27 @@ export function createDatasetReader(options: DatasetReaderOptions): DatasetReade
     const at = nowOf();
     const ttl = datasetCacheTtlMs(provider);
 
-    if (ttl > 0) {
+    if (ttl > 0 && readOptions.force !== true) {
       const cached = entries.get(key);
       if (cached !== undefined && at < cached.freshUntil) {
         cacheHits += 1;
-        return { ok: true, data: cached.data, asOf: cached.asOf };
+        return { ok: true, data: cached.data, asOf: cached.asOf, cached: true };
       }
     }
 
-    const cachedFailure = failures.get(key);
-    if (cachedFailure !== undefined) {
-      if (at < cachedFailure.until) return fallback(key, ttl, cachedFailure.error);
-      failures.delete(key);
+    if (readOptions.force !== true) {
+      const cachedFailure = failures.get(key);
+      if (cachedFailure !== undefined) {
+        if (at < cachedFailure.until) return fallback(key, ttl, cachedFailure.error, true);
+        failures.delete(key);
+      }
     }
 
     const pending = inFlight.get(key);
     if (pending !== undefined) {
-      // 同一份身份已经在读：这次等它的结果，不另开上游。
+      // 同一份身份已经在读：这次等它的结果，不另开上游。结果对这次调用算“缓存”。
       cacheHits += 1;
-      return pending;
+      return pending.then((result) => ({ ...result, cached: true as const }));
     }
 
     if (readOptions.signal?.aborted === true) {

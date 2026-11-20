@@ -66,6 +66,9 @@ export function provideInvest(ctx: HostCtxLike, runtime: InvestRuntime, log?: In
     provideDataset: (provider) => runtime.provideDataset(provider),
     provideDatasets: (providers) => runtime.provideDatasets(providers),
     datasets: () => runtime.datasets(),
+    provideScene: (declaration) => runtime.provideScene(declaration),
+    provideSceneBinding: (binding) => runtime.provideSceneBinding(binding),
+    scenes: () => runtime.scenes(),
     homeDir: runtime.homeDir,
   });
   try {

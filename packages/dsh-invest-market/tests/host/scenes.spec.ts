@@ -1,0 +1,45 @@
+/**
+ * 行情页场景的载荷校验：形状不对必须被挡在记账之前。
+ *
+ * @module tests/host/scenes
+ */
+
+import { describe, expect, it } from 'vitest';
+import {
+  MARKET_SCENES,
+  validateBreadth,
+  validateIndexQuotes,
+  validateTopCoins,
+} from '../../src/shared/scenes.ts';
+
+describe('行情场景校验', () => {
+  it('场景 id 唯一且版本一致', () => {
+    const ids = MARKET_SCENES.map((scene) => scene.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(MARKET_SCENES.every((scene) => scene.version === 1)).toBe(true);
+  });
+
+  it('A 股指数场景把腾讯列为先验主源、东财为第二源', () => {
+    const aShare = MARKET_SCENES.find((scene) => scene.id === 'market:a-share-indices');
+    expect(aShare?.order).toEqual(['tencent:index-quotes', 'eastmoney:index-quotes']);
+  });
+
+  it('index quotes 要求 marketStatus 与 ticker', () => {
+    const quote = { id: 'sse', ticker: 'sh000001', price: 1, changePct: 0.5 };
+    expect(validateIndexQuotes({ marketStatus: 'trading', quotes: [quote] })).toBe(true);
+    expect(validateIndexQuotes({ quotes: [quote] })).toMatch(/marketStatus/u);
+    expect(validateIndexQuotes({ marketStatus: 'trading', quotes: [{ ...quote, ticker: '' }] }))
+      .toMatch(/ticker/u);
+  });
+
+  it('breadth 要求三个有限数', () => {
+    expect(validateBreadth({ rising: 1, falling: 2, flat: 0 })).toBe(true);
+    expect(validateBreadth({ rising: 1, falling: 2, flat: '0' })).toMatch(/flat/u);
+  });
+
+  it('top coins 要求 rows 的必需字段', () => {
+    const row = { id: 'bitcoin', symbol: 'btc', name: 'Bitcoin', rank: 1, price: 1, changePct24h: 0.1 };
+    expect(validateTopCoins({ rows: [row] })).toBe(true);
+    expect(validateTopCoins({ rows: [{ ...row, rank: '1' }] })).toMatch(/rank/u);
+  });
+});

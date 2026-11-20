@@ -130,6 +130,10 @@ export interface DatasetEvent {
   readonly asOf: number;
   /** 上游这次没刷新成功、给的是旧数据 —— 不许把「旧」说成「新」。 */
   readonly stale?: true;
+  /** 实际供数的 dataset id（场景选择层写入；直连 dataset 时可省略）。 */
+  readonly source?: string;
+  /** 发生了现场回退（场景选择层写入）。 */
+  readonly degraded?: true;
 }
 
 /**

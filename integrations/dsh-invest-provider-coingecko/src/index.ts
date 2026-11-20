@@ -137,6 +137,20 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
     log.warn(`市值榜 dataset 注册失败:${error instanceof Error ? error.message : String(error)}`);
   }
 
+  // 自荐行情页的加密市值榜场景；旧核心没有这个面时只少一个候选。
+  try {
+    if (typeof ctx.invest.provideSceneBinding === 'function') {
+      registerVenueEffect(ctx, 'coingecko:scene', () => ctx.invest.provideSceneBinding({
+        scene: 'market:crypto-top',
+        sceneVersion: 1,
+        source: TOP_COINS_DATASET,
+        plugin: PLUGIN_NAME,
+      }));
+    }
+  } catch (error) {
+    log.warn(`场景绑定注册失败:${error instanceof Error ? error.message : String(error)}`);
+  }
+
   /*
    * 可选的 Key:没有它也能用(公共端点)。把它摆到界面上,用户才不用为了一个
    * 「可选的加速项」去改 cordis.yml;明文 `apiKey` 在时后端拒绝写入。

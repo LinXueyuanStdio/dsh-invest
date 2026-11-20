@@ -11,6 +11,8 @@
  * @module dsh-invest-provider-eastmoney/shared/datasets
  */
 
+import type { IndexQuote, IndexQuotesPayload } from 'dsh-invest-market/scenes';
+
 /** 今天炒什么：要闻头条（卡片 id 与 dataset 不同名）。 */
 export const TODAY_CARD = 'eastmoney:today';
 
@@ -69,6 +71,32 @@ export interface HotSectorRow {
 /** `eastmoney:hot-sectors` 的载荷。 */
 export interface HotSectorsPayload {
   readonly rows: readonly HotSectorRow[];
+}
+
+/** 港股涨跌榜的 dataset id。 */
+export const HK_MOVERS_DATASET = 'eastmoney:hk-movers';
+
+/** 美股涨跌榜的 dataset id。 */
+export const US_MOVERS_DATASET = 'eastmoney:us-movers';
+
+/** 海外个股榜单的一行（港股 5 位代码 / 美股 ticker）。 */
+export interface OverseasMoverRow {
+  /** 港股 5 位代码或美股 ticker。 */
+  readonly code: string;
+  readonly name: string;
+  readonly price: number;
+  /** 涨跌幅（百分数）。 */
+  readonly changePct: number;
+  /** 东财 `f13` 的市场号；不合法时不出现。 */
+  readonly market?: number;
+}
+
+/** `eastmoney:hk-movers` / `eastmoney:us-movers` 的载荷。 */
+export interface OverseasMoversPayload {
+  readonly gainers: readonly OverseasMoverRow[];
+  readonly losers: readonly OverseasMoverRow[];
+  /** 这次没取到的榜单（另一张照常返回）。 */
+  readonly unavailable: readonly ('gainers' | 'losers')[];
 }
 
 /** 涨停池的一行。 */
@@ -159,6 +187,34 @@ export interface MarketBreadth {
   readonly falling: number;
   readonly flat: number;
 }
+
+/** A 股指数快照（与腾讯 `tencent:index-quotes` 同义，供场景换源）。 */
+export const INDEX_QUOTES_DATASET = 'eastmoney:index-quotes';
+
+/** 四个 A 股指数的稳定 id。 */
+export type IndexQuoteId = 'sse' | 'szse' | 'chinext' | 'star50';
+
+/** 交易状态；与腾讯快照的取值一致。 */
+export type IndexMarketStatus = 'preopen' | 'auction' | 'trading' | 'break' | 'closed';
+
+/*
+ * 指数快照的载荷类型由**应用**（行情页的场景契约）拥有：
+ * `import type { IndexQuotesPayload } from 'dsh-invest-market/scenes'`。
+ * 这里只保留东财自己的 `secid` 表；类型不再复制一份，避免两边漂移。
+ */
+export type { IndexQuote, IndexQuotesPayload } from 'dsh-invest-market/scenes';
+
+/** 四个指数在 `ulist` 里的 `secid` 与代码。 */
+export const INDEX_QUOTE_SPECS: readonly {
+  readonly id: IndexQuoteId;
+  readonly secid: string;
+  readonly ticker: string;
+}[] = [
+  { id: 'sse', secid: '1.000001', ticker: '000001' },
+  { id: 'szse', secid: '0.399001', ticker: '399001' },
+  { id: 'chinext', secid: '0.399006', ticker: '399006' },
+  { id: 'star50', secid: '1.000680', ticker: '000680' },
+];
 
 /** 个股排行/资金榜的一行。 */
 export interface MoverRow {

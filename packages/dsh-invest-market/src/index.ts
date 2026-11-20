@@ -17,7 +17,9 @@
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import type { SceneDeclaration } from 'dsh-invest';
 import { createMarketCacheDb } from './host/dataset-cache.ts';
+import { MARKET_SCENES } from './shared/scenes.ts';
 import {
   handleMarketRoute,
   MARKET_ROUTE_PREFIX,
@@ -43,9 +45,11 @@ export interface HostCtx {
   get?(name: string): unknown;
 }
 
-/** `ctx.invest` 里本插件只用到 `homeDir`（结构类型，不 import 核心的运行期）。 */
+/** `ctx.invest` 里本插件用到的结构切面（不 import 核心的运行期）。 */
 interface InvestSeamLike {
   readonly homeDir?: string;
+  readonly features?: readonly string[];
+  provideScene?(declaration: SceneDeclaration): (() => void) | void;
 }
 
 /** 宿主 webServer 的最小面（`kind: 'prefix'` 一条就够）。 */
@@ -60,6 +64,7 @@ interface WebServerLike {
 /** 日志端口：宿主给什么用什么，拿不到就退回 console。 */
 interface MarketLogger {
   warn(message: string): void;
+  error(message: string): void;
   info(message: string): void;
 }
 
@@ -70,22 +75,26 @@ function describeError(error: unknown): string {
 
 /** 探测宿主 logger 的形状；结构探测，不假定它是函数还是对象。 */
 function loggerOf(ctx: HostCtx): MarketLogger {
-  let named: { warn?(message: string): void; info?(message: string): void } | undefined;
+  let named: { warn?(message: string): void; error?(message: string): void; info?(message: string): void } | undefined;
   if (typeof ctx.logger === 'function') {
     try {
-      named = (ctx.logger as (name?: string) => { warn?(message: string): void; info?(message: string): void })(
+      named = (ctx.logger as (name?: string) => { warn?(message: string): void; error?(message: string): void; info?(message: string): void })(
         name,
       );
     } catch {
       named = undefined;
     }
   } else if (typeof ctx.logger === 'object' && ctx.logger !== null) {
-    named = ctx.logger as { warn?(message: string): void; info?(message: string): void };
+    named = ctx.logger as { warn?(message: string): void; error?(message: string): void; info?(message: string): void };
   }
   return {
     warn: (message) => {
       if (typeof named?.warn === 'function') named.warn(message);
       else console.warn(`[${name}] ${message}`);
+    },
+    error: (message) => {
+      if (typeof named?.error === 'function') named.error(message);
+      else console.error(`[${name}] ${message}`);
     },
     info: (message) => {
       if (typeof named?.info === 'function') named.info(message);
@@ -139,6 +148,35 @@ export function apply(ctx: HostCtx): void {
     log.warn('ctx.inject 不可用:行情快照缓存路由未注册(页面仍可用,只是重开要等首帧)。');
     return;
   }
+
+  /*
+   * 场景声明：与 webServer 分开注入。核心没有场景面时只 warn，旧 dataset id 的
+   * 页面仍然可以工作（本版本客户端已改发场景 id，所以这条 warn 意味着版本不匹配，
+   * 而不是“可以继续用”）。
+   */
+  ctx.inject(['invest'], (injected) => {
+    const seam = injected.get('invest') as InvestSeamLike | undefined;
+    if (seam === undefined || typeof seam.provideScene !== 'function') {
+      log.error('invest 没有 provideScene：行情场景未注册（核心版本不匹配）。');
+      return;
+    }
+    if (seam.features !== undefined && !seam.features.includes('scenes')) {
+      log.error('invest.features 不含 scenes：行情场景未注册（核心版本不匹配）。');
+      return;
+    }
+    const disposers: Array<() => void> = [];
+    for (const scene of MARKET_SCENES) {
+      try {
+        const dispose = seam.provideScene(scene);
+        if (typeof dispose === 'function') disposers.push(dispose);
+      } catch (error) {
+        log.warn(`场景 ${scene.id} 注册失败：${describeError(error)}`);
+      }
+    }
+    return () => {
+      for (const dispose of disposers) dispose();
+    };
+  });
 
   ctx.inject(['webServer'], (injected) => {
     const webServer = injected.get('webServer') as WebServerLike | undefined;

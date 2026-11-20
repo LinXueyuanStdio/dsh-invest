@@ -13,7 +13,7 @@
  * @module dsh-invest-provider-eastmoney
  */
 
-import type { DatasetProvider, VenueManifest } from 'dsh-invest';
+import type { DatasetProvider, SceneBinding, VenueManifest } from 'dsh-invest';
 import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
   eastmoneyCardRegistrations,
@@ -50,6 +50,7 @@ interface LoggerLike {
 interface InvestLike {
   provideVenues(batch: readonly VenueManifest[]): (() => void) | void;
   provideDatasets(batch: readonly DatasetProvider[]): (() => void) | void;
+  readonly provideSceneBinding?: (binding: SceneBinding) => (() => void) | void;
 }
 
 /** `ctx.investHomeCards` 的最小面。 */
@@ -195,6 +196,27 @@ export function apply(ctx: HostCtx): void {
         );
         return typeof dispose === 'function' ? dispose : () => {};
       });
+      // 自荐行情页的涨跌家数场景；旧核心没有这个面时只少一个候选。
+      if (typeof invest.provideSceneBinding === 'function') {
+        registerEffect(ctx, log, 'eastmoney:scene', () => {
+          const breadthDispose = invest.provideSceneBinding!({
+            scene: 'market:breadth',
+            sceneVersion: 1,
+            source: 'eastmoney:breadth',
+            plugin: name,
+          });
+          const indexDispose = invest.provideSceneBinding!({
+            scene: 'market:a-share-indices',
+            sceneVersion: 1,
+            source: 'eastmoney:index-quotes',
+            plugin: name,
+          });
+          return () => {
+            if (typeof breadthDispose === 'function') breadthDispose();
+            if (typeof indexDispose === 'function') indexDispose();
+          };
+        });
+      }
     });
   } catch (error) {
     log.warn?.(`invest 接线失败（行情与榜单不注册）：${describeError(error)}`);

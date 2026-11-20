@@ -1,0 +1,348 @@
+/**
+ * 场景 runtime：选择 → 尝试 → 记账 → 回退。这是“数据驱动”真正落地的一层。
+ *
+ * 用真 reader（缓存/超时/校验）+ 真统计（`:memory:`）+ 假 provider，验的是完整
+ * 路径，而不是又一层 mock。
+ *
+ * @module tests/host/scenes/runtime
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import { createSceneRegistry } from '../../../src/host/invest/scenes/registry.ts';
+import { createSceneRuntime } from '../../../src/host/invest/scenes/runtime.ts';
+import { createSceneStatsStore } from '../../../src/host/invest/scenes/stats.ts';
+import { createDatasetReader } from '../../../src/host/invest/datasets/read.ts';
+import type { DatasetProvider } from '../../../src/shared/invest/dataset.ts';
+import type { SceneBinding, SceneDeclaration } from '../../../src/shared/invest/scene.ts';
+
+/** 一个 provider。 */
+function provider(id: string, read: () => Promise<unknown>): DatasetProvider {
+  return { id, title: { zh: id, en: id }, read };
+}
+
+/** 一个场景。 */
+function scene(extra: Partial<SceneDeclaration> = {}): SceneDeclaration {
+  return {
+    id: 'market:global',
+    version: 1,
+    title: { zh: '全球', en: 'global' },
+    validate: (data) => (data as { ok?: boolean }).ok === true ? true : '形状不对',
+    ...extra,
+  };
+}
+
+/** 一个绑定。 */
+function binding(source: string): SceneBinding {
+  return { scene: 'market:global', sceneVersion: 1, source };
+}
+
+/** 搭一套：真注册表 + 真账本 + 真 reader + 假 provider。 */
+function makeRuntime(options: {
+  providers: readonly DatasetProvider[];
+  bindings?: readonly SceneBinding[];
+  scene?: SceneDeclaration;
+  now?: () => number;
+  excluded?: readonly string[];
+  mode?: 'auto' | 'declared';
+}) {
+  let now = 0;
+  const clock = options.now ?? (() => now);
+  const registry = createSceneRegistry();
+  registry.provideScene(options.scene ?? scene());
+  for (const bind of options.bindings ?? options.providers.map((one) => binding(one.id))) {
+    registry.provideBinding(bind);
+  }
+  const stats = createSceneStatsStore({ file: ':memory:', now: clock });
+  const byId = new Map(options.providers.map((one) => [one.id, one]));
+  const reader = createDatasetReader({
+    port: { fetchJson: async () => ({ status: 200, body: {} }) },
+    now: clock,
+  });
+  const runtime = createSceneRuntime({
+    registry,
+    stats,
+    reader,
+    providerOf: (id) => byId.get(id),
+    now: clock,
+    ...(options.excluded === undefined
+      ? {}
+      : { excludedOf: () => options.excluded ?? [] }),
+    ...(options.mode === undefined ? {} : { mode: options.mode }),
+    warn: () => {},
+  });
+  return {
+    runtime,
+    stats,
+    registry,
+    reader,
+    /** 让测试推进假时钟。 */
+    advance(ms: number) { now += ms; },
+    setNow(value: number) { now = value; },
+  };
+}
+
+describe('SceneRuntime', () => {
+  it('单候选成功：返回数据、source，并记一条 ok 样本', async () => {
+    const harness = makeRuntime({
+      providers: [provider('sina:global', async () => ({ ok: true, v: 1 }))],
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result).toMatchObject({
+      ok: true,
+      source: 'sina:global',
+      data: { ok: true, v: 1 },
+    });
+    expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0))
+      .toEqual([{ at: 0, ms: 0, outcome: 'ok' }]);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('首选失败时顺序回退第二个候选，两次尝试各记一条样本', async () => {
+    const harness = makeRuntime({
+      providers: [
+        provider('sina:global', async () => { throw new Error('boom'); }),
+        provider('tencent:global', async () => ({ ok: true, from: 'b' })),
+      ],
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result).toMatchObject({
+      ok: true,
+      source: 'tencent:global',
+      degraded: true,
+      data: { ok: true, from: 'b' },
+    });
+    expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0))
+      .toEqual([{ at: 0, ms: 0, outcome: 'error', code: 'upstream-error' }]);
+    expect(harness.stats.window('market:global', 1, 'tencent:global', 10, 0))
+      .toEqual([{ at: 0, ms: 0, outcome: 'ok' }]);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('有 last-good 时不现场回退：返回 stale，并记一条失败样本', async () => {
+    let fail = false;
+    const harness = makeRuntime({
+      providers: [provider('sina:global', async () => {
+        if (fail) throw new Error('boom');
+        return { ok: true, v: 1 };
+      })],
+    });
+    await harness.runtime.read('market:global', {}, { topic: 't1' });
+    harness.advance(6_000);
+    fail = true;
+    const second = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(second).toMatchObject({ ok: true, stale: true, source: 'sina:global' });
+    const samples = harness.stats.window('market:global', 1, 'sina:global', 10, 0);
+    expect(samples.at(-1)).toMatchObject({ outcome: 'error', stale: true });
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('载荷被 validate 拒绝时记 malformed，并回退到下一个候选', async () => {
+    const harness = makeRuntime({
+      providers: [
+        provider('sina:global', async () => ({ ok: false, bad: true })),
+        provider('tencent:global', async () => ({ ok: true })),
+      ],
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+    expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0)[0])
+      .toMatchObject({ outcome: 'malformed' });
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('一次尝试已经花掉预算时不回退', async () => {
+    let now = 0;
+    const harness = makeRuntime({
+      providers: [
+        provider('sina:global', async () => {
+          now += 2_500;
+          throw new Error('slow failure');
+        }),
+        provider('tencent:global', async () => ({ ok: true })),
+      ],
+      now: () => now,
+      scene: scene({ budgetMs: 2_000 }),
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result.ok).toBe(false);
+    expect(harness.stats.window('market:global', 1, 'tencent:global', 10, 0)).toEqual([]);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('排除的候选不参与选择', async () => {
+    const harness = makeRuntime({
+      providers: [
+        provider('sina:global', async () => ({ ok: true, fast: true })),
+        provider('tencent:global', async () => ({ ok: true, slow: true })),
+      ],
+      excluded: ['sina:global'],
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result).toMatchObject({ ok: true, source: 'tencent:global' });
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('没有候选时返回 not-covered', async () => {
+    const harness = makeRuntime({ providers: [], bindings: [] });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result).toMatchObject({ ok: false });
+    expect(result.ok === false && result.error.code).toBe('not-covered');
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('provider 缺席时记一次失败并回退，而不是抛错', async () => {
+    const harness = makeRuntime({
+      providers: [
+        // 绑定里有 a，但 providerOf 没有它。
+        provider('tencent:global', async () => ({ ok: true })),
+      ],
+      bindings: [binding('sina:global'), binding('tencent:global')],
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+    expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0)[0])
+      .toMatchObject({ outcome: 'error', code: 'not-covered' });
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+});
+
+describe('SceneRuntime.report', () => {
+  it('给出 next、权重与样本读数，排除项照实标出', async () => {
+    const harness = makeRuntime({
+      providers: [
+        provider('sina:global', async () => ({ ok: true, v: 1 })),
+        provider('tencent:global', async () => ({ ok: true, v: 2 })),
+      ],
+    });
+    await harness.runtime.read('market:global', {}, { topic: 't1' });
+    const report = harness.runtime.report('market:global');
+    expect(report?.next).not.toBeNull();
+    expect(report?.candidates).toHaveLength(2);
+    const weights = report?.candidates.map((one) => one.weight) ?? [];
+    expect(weights.reduce((sum, value) => sum + value, 0)).toBeCloseTo(1, 6);
+    expect(report?.candidates[0]?.okRate).not.toBeNull();
+
+    const excluded = makeRuntime({
+      providers: [provider('sina:global', async () => ({ ok: true }))],
+      excluded: ['sina:global'],
+    });
+    const excludedReport = excluded.runtime.report('market:global');
+    expect(excludedReport?.candidates[0]?.excluded).toBe(true);
+    excluded.reader.dispose();
+    excluded.stats.dispose();
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+});
+
+describe('SceneRuntime 取消', () => {
+  it('调用方已取消的读取不记样本、不降级候选', async () => {
+    const harness = makeRuntime({
+      providers: [provider('sina:global', async () => ({ ok: true }))],
+    });
+    const controller = new AbortController();
+    controller.abort();
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1', signal: controller.signal });
+    expect(result.ok).toBe(false);
+    expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0)).toEqual([]);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+});
+
+describe('SceneRuntime 校验器抛错', () => {
+  it('validate 自己抛错也记 malformed，并回退', async () => {
+    const harness = makeRuntime({
+      providers: [
+        provider('sina:global', async () => ({ ok: false })),
+        provider('tencent:global', async () => ({ ok: true })),
+      ],
+      scene: scene({
+        validate: (data) => {
+          if ((data as { ok?: boolean }).ok === true) return true;
+          throw new Error('validator boom');
+        },
+      }),
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+    expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0)[0])
+      .toMatchObject({ outcome: 'malformed' });
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+});
+
+
+describe('SceneRuntime declared 模式', () => {
+  it('只按先验顺序取第一个，不探测、不回退、不记账', async () => {
+    const harness = makeRuntime({
+      providers: [
+        provider('sina:global', async () => { throw new Error('first fails'); }),
+        provider('tencent:global', async () => ({ ok: true })),
+      ],
+      mode: 'declared',
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result.ok).toBe(false);
+    expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0)).toEqual([]);
+    expect(harness.stats.window('market:global', 1, 'tencent:global', 10, 0)).toEqual([]);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('第一个成功时直接用，哪怕第二个历史更好', async () => {
+    const harness = makeRuntime({
+      providers: [
+        provider('sina:global', async () => ({ ok: true, from: 'first' })),
+        provider('tencent:global', async () => ({ ok: true, from: 'second' })),
+      ],
+      mode: 'declared',
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result).toMatchObject({ ok: true, source: 'sina:global', data: { ok: true, from: 'first' } });
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+});
+
+describe('SceneRuntime 熔断', () => {
+  it('连续两次失败后硬熔断 60s；冷却结束以半开探测，失败则冷却翻倍', async () => {
+    const harness = makeRuntime({
+      providers: [
+        provider('sina:global', async () => { throw new Error('a fails'); }),
+        provider('tencent:global', async () => ({ ok: true })),
+      ],
+    });
+    const first = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(first).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+
+    harness.advance(31_000);
+    const second = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(second).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+    const opened = harness.runtime.report('market:global');
+    const aOpen = opened?.candidates.find((one) => one.source === 'sina:global');
+    expect(aOpen?.blocked).toBe(true);
+    expect((aOpen?.breakerUntil ?? 0) > 31_000).toBe(true);
+
+    const third = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(third).toMatchObject({ ok: true, source: 'tencent:global' });
+
+    harness.advance(61_000);
+    const fourth = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(fourth).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+    const reopened = harness.runtime.report('market:global');
+    const aReopened = reopened?.candidates.find((one) => one.source === 'sina:global');
+    expect((aReopened?.breakerUntil ?? 0) > 92_000).toBe(true);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+});

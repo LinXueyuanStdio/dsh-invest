@@ -35,7 +35,8 @@
       "dsh-invest": ["../../packages/dsh-invest/src/index.ts"],
       "dsh-invest/testing": ["../../packages/dsh-invest/src/testing.ts"],
       "dsh-invest-home": ["../../packages/dsh-invest-home/src/index.ts"],
-      "dsh-invest-home/client/service": ["../../packages/dsh-invest-home/src/client/service.ts"]
+      "dsh-invest-home/client/service": ["../../packages/dsh-invest-home/src/client/service.ts"],
+      "dsh-invest-market/scenes": ["../../packages/dsh-invest-market/src/shared/scenes.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]

@@ -172,6 +172,17 @@ export function apply(ctx: HostCtx): void {
     ), log);
   }
 
+  // 自荐行情页的 A 股指数场景；场景 id/版本属于应用契约，这里只是字符串。
+  const provideSceneBinding = ctx.invest.provideSceneBinding;
+  if (typeof provideSceneBinding === 'function') {
+    registerVenueEffect(ctx, 'tencent:scene', () => provideSceneBinding.call(ctx.invest, {
+      scene: 'market:a-share-indices',
+      sceneVersion: 1,
+      source: 'tencent:index-quotes',
+      plugin: name,
+    }), log);
+  }
+
   // 首页发现页的两张卡（成交趋势 / 全球机会）：卡片服务由首页提供，比核心晚到也照样接上；
   // 缺席只少卡，不影响 K 线/目录/湖。
   if (typeof ctx.inject !== 'function') {

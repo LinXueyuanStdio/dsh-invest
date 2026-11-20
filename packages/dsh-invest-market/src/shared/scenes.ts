@@ -1,0 +1,120 @@
+/**
+ * 行情页的场景声明。
+ *
+ * 场景是**应用拥有**的契约：id、载荷版本与校验都在这里；provider 只自荐“我能以
+ * 版本 1 供这个场景”。核心不认识“全球行情/涨跌家数”的含义，只按 id join。
+ *
+ * 第一版迁三个场景（A 股指数、涨跌家数、加密市值榜）。其余 dataset 仍按
+ * 旧 id 直连，页面行为不变；等第二个源出现再迁，避免为了迁移而迁移。
+ *
+ * ⚠️ provider 侧的绑定（`integrations/dsh-invest-provider-*`）把
+ * `sceneVersion: 1` 写死在自己的源码里。改载荷形状必须同时升这里的 `version`
+ * 与 provider 的绑定版本，否则旧绑定自动退出候选（页面会显示 not-covered）。
+ *
+ * @module dsh-invest-market/shared/scenes
+ */
+
+import type { SceneDeclaration } from 'dsh-invest';
+
+/*
+ * 载荷类型的公开面：provider 作者用 `import type { IndexQuotesPayload } from
+ * 'dsh-invest-market/scenes'` 对齐契约，而不是照抄一份。客户端仍从
+ * `client/market-data` 读同一批类型（这里只是转发，不产生第二份定义）。
+ */
+export type {
+  IndexId,
+  IndexQuote,
+  IndexQuotesPayload,
+  MarketBreadth,
+  MarketStatus,
+  TopCoinRow,
+  TopCoinsPayload,
+} from '../client/market-data.ts';
+
+/** 场景版本；形状变化时 +1。 */
+export const MARKET_SCENE_VERSION = 1;
+
+export const SCENE_A_SHARE_INDICES = 'market:a-share-indices';
+export const SCENE_BREADTH = 'market:breadth';
+export const SCENE_CRYPTO_TOP = 'market:crypto-top';
+
+/** 校验结果。 */
+type Verdict = true | string;
+
+/** 普通对象。 */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** 有限数。 */
+function isNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+/** 非空字符串。 */
+function isText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+/** `tencent:index-quotes` 的载荷。 */
+export function validateIndexQuotes(data: unknown): Verdict {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!isText(data['marketStatus'])) return 'marketStatus 不是字符串';
+  if (!Array.isArray(data['quotes'])) return 'quotes 不是数组';
+  for (const quote of data['quotes']) {
+    if (!isRecord(quote)) return 'quotes 的元素不是对象';
+    if (!isText(quote['id'])) return 'quote.id 不是字符串';
+    if (!isText(quote['ticker'])) return 'quote.ticker 不是字符串';
+    if (!isNumber(quote['price'])) return 'quote.price 不是有限数';
+    if (!isNumber(quote['changePct'])) return 'quote.changePct 不是有限数';
+  }
+  return true;
+}
+
+/** `coingecko:top-coins` 的载荷。 */
+export function validateTopCoins(data: unknown): Verdict {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!Array.isArray(data['rows'])) return 'rows 不是数组';
+  for (const row of data['rows']) {
+    if (!isRecord(row)) return 'rows 的元素不是对象';
+    if (!isText(row['id'])) return 'row.id 不是字符串';
+    if (!isText(row['symbol'])) return 'row.symbol 不是字符串';
+    if (!isNumber(row['rank'])) return 'row.rank 不是有限数';
+    if (!isNumber(row['price'])) return 'row.price 不是有限数';
+    if (!isNumber(row['changePct24h'])) return 'row.changePct24h 不是有限数';
+  }
+  return true;
+}
+
+/** `eastmoney:breadth` 的载荷。 */
+export function validateBreadth(data: unknown): Verdict {
+  if (!isRecord(data)) return '载荷不是对象';
+  for (const field of ['rising', 'falling', 'flat'] as const) {
+    if (!isNumber(data[field])) return `${field} 不是有限数`;
+  }
+  return true;
+}
+
+/** 行情页第一版接的场景。 */
+export const MARKET_SCENES: readonly SceneDeclaration[] = [
+  {
+    id: SCENE_A_SHARE_INDICES,
+    version: MARKET_SCENE_VERSION,
+    title: { zh: 'A 股指数快照', en: 'A-share index snapshot' },
+    validate: validateIndexQuotes,
+    // 腾讯是原有主源；东财是本轮补的第二源，失败时自动接。
+    order: ['tencent:index-quotes', 'eastmoney:index-quotes'],
+  },
+  {
+    id: SCENE_BREADTH,
+    version: MARKET_SCENE_VERSION,
+    title: { zh: '涨跌家数', en: 'Market breadth' },
+    validate: validateBreadth,
+  },
+  {
+    id: SCENE_CRYPTO_TOP,
+    version: MARKET_SCENE_VERSION,
+    title: { zh: '加密市值榜', en: 'Crypto market-cap ranking' },
+    validate: validateTopCoins,
+  },
+];

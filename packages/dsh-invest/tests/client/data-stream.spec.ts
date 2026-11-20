@@ -193,10 +193,15 @@ describe('createDataStream：一条 socket 两种订阅', () => {
     socket.receive({ op: 'frame', id, payload: { rows: [1] }, asOf: 111 });
     socket.receive({ op: 'frame', id, payload: { rows: [2] }, asOf: 222, stale: true });
     socket.receive({ op: 'frame', id, payload: { rows: [3] }, asOf: 333, stale: false });
+    // 场景选择层会带 source / degraded；旧帧没有这两个字段时保持原形状。
+    socket.receive({ op: 'frame', id, payload: { rows: [4] }, asOf: 444, source: 'sina:global' });
+    socket.receive({ op: 'frame', id, payload: { rows: [5] }, asOf: 555, source: 'tencent:global', degraded: true });
     expect(seen).toEqual([
       { data: { rows: [1] }, asOf: 111 },
       { data: { rows: [2] }, asOf: 222, stale: true },
       { data: { rows: [3] }, asOf: 333 },
+      { data: { rows: [4] }, asOf: 444, source: 'sina:global' },
+      { data: { rows: [5] }, asOf: 555, source: 'tencent:global', degraded: true },
     ]);
     stream.dispose();
   });
