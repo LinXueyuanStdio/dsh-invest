@@ -770,6 +770,30 @@ export const MARKET_CSS = `
   outline-offset: -1px;
 }
 
+.dsh-invest-market-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.dsh-invest-market-facts > div {
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--dsh-color-fill-secondary, rgb(127 127 127 / 8%));
+}
+
+.dsh-invest-market-facts dt {
+  opacity: 0.62;
+  font-size: 0.86em;
+}
+
+.dsh-invest-market-facts dd {
+  margin: 3px 0 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
 .dsh-invest-market-ownership {
   display: flex;
   flex-direction: column;
