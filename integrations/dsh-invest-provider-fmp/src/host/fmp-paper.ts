@@ -33,8 +33,8 @@ const SEC_FEE_RATE = 0.0000278;
 const TAF_PER_SHARE = 0.000166;
 const TAF_MAX = 8.3;
 
-/** 一条 Run 的模拟账。 */
-interface RunBook {
+/** 一条 Executor Session 的模拟账。 */
+interface ExecutorSessionBook {
   cash: number;
   realizedPnl: number;
   fees: number;
@@ -80,20 +80,14 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-/**
- * 一次执行归属的会话 id。
- *
- * 核心正在把 `runId` 迁移成 `executorSessionId`；两侧字段都认，避免 provider
- * 在两版之间编译不过或把两个会话记进同一本账。
- */
+/** 一次执行归属的 Executor Session id。 */
 function sessionIdOf(intent: OrderIntent): string {
-  const raw = intent as unknown as { executorSessionId?: unknown; runId?: unknown };
+  const raw = intent as unknown as { executorSessionId?: unknown };
   if (typeof raw.executorSessionId === 'string' && raw.executorSessionId !== '') return raw.executorSessionId;
-  if (typeof raw.runId === 'string' && raw.runId !== '') return raw.runId;
   return 'default';
 }
 
-function parseState(raw: unknown): RunBook | undefined {
+function parseState(raw: unknown): ExecutorSessionBook | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;
   const value = raw as Record<string, unknown>;
   const cash = value['cash'];
@@ -126,9 +120,9 @@ function parseState(raw: unknown): RunBook | undefined {
 export interface FmpPaperExecutor extends TradingExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
   snapshot(account: TradingAccount): Promise<FmpSnapshot>;
-  snapshotRun(account: TradingAccount, runId: string): Promise<FmpSnapshot>;
-  readState(runId: string): unknown;
-  restoreState(runId: string, state: unknown): void;
+  snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<FmpSnapshot>;
+  readState(executorSessionId: string): unknown;
+  restoreState(executorSessionId: string, state: unknown): void;
 }
 
 /**
@@ -139,7 +133,7 @@ export interface FmpPaperExecutor extends TradingExecutor {
 export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecutor {
   const now = options.now ?? (() => Date.now());
   const data: PaperMarketData | undefined = options.scope.paper;
-  const books = new Map<string, RunBook>();
+  const books = new Map<string, ExecutorSessionBook>();
 
   async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
     if (data === undefined) return fallback;
@@ -152,14 +146,14 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
     return fallback;
   }
 
-  function bookOf(account: TradingAccount, runId: string): RunBook {
-    const existing = books.get(runId);
+  function bookOf(account: TradingAccount, executorSessionId: string): ExecutorSessionBook {
+    const existing = books.get(executorSessionId);
     if (existing !== undefined) return existing;
     const startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
       ? account.balance
       : 100_000;
-    const created: RunBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, marks: {}, seq: 0, startingEquity, openedAt: now() };
-    books.set(runId, created);
+    const created: ExecutorSessionBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, marks: {}, seq: 0, startingEquity, openedAt: now() };
+    books.set(executorSessionId, created);
     return created;
   }
 
@@ -181,7 +175,7 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
     return { qty: sized };
   }
 
-  function applyFill(book: RunBook, intent: OrderIntent, price: number, at: number): OrderFill {
+  function applyFill(book: ExecutorSessionBook, intent: OrderIntent, price: number, at: number): OrderFill {
     const current = book.positions[intent.instrumentId];
     const held = current?.qty ?? 0;
     const notional = intent.qty * price;
@@ -223,8 +217,8 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
     };
   }
 
-  async function snapshotOf(account: TradingAccount, runId: string): Promise<FmpSnapshot> {
-    const book = bookOf(account, runId);
+  async function snapshotOf(account: TradingAccount, executorSessionId: string): Promise<FmpSnapshot> {
+    const book = bookOf(account, executorSessionId);
     let unrealized = 0;
     const positions: HoldingView[] = [];
     for (const [instrumentId, position] of Object.entries(book.positions)) {
@@ -282,17 +276,13 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
       return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0 };
     },
 
-    async snapshotRun(account, runId) {
-      return await snapshotOf(account, runId);
-    },
-
-    // 核心把 `snapshotRun` 改名成 `snapshotExecutorSession`；两版都实现。
     async snapshotExecutorSession(account, executorSessionId) {
       return await snapshotOf(account, executorSessionId);
     },
 
-    readState(runId) {
-      const book = books.get(runId);
+
+    readState(executorSessionId) {
+      const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
       let unrealized = 0;
       const positions = Object.entries(book.positions).map(([instrumentId, position]) => {
@@ -319,9 +309,9 @@ export function createFmpPaperExecutor(options: FmpPaperOptions): FmpPaperExecut
       return state;
     },
 
-    restoreState(runId, state) {
+    restoreState(executorSessionId, state) {
       const parsed = parseState(state);
-      if (parsed !== undefined) books.set(runId, parsed);
+      if (parsed !== undefined) books.set(executorSessionId, parsed);
     },
   };
 }
