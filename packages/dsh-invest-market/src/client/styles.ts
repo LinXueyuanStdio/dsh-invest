@@ -770,6 +770,13 @@ export const MARKET_CSS = `
   outline-offset: -1px;
 }
 
+.dsh-invest-market-detail-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
 .dsh-invest-market-constituents {
   display: flex;
   flex-direction: column;
