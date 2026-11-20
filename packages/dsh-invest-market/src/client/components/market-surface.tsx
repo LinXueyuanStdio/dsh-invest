@@ -54,7 +54,7 @@ import {
   TURNOVER_PARAMS,
 } from '../dataset-params.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
-import { isQuietPhase, resolveMarketPhase } from '../market-phase.ts';
+import { isMarketStatus, isQuietPhase, resolveMarketPhase } from '../market-phase.ts';
 import { INDEX_TICKERS } from '../instrument-link.ts';
 import type {
   GlobalAssetId,
@@ -84,6 +84,7 @@ import {
   latestAsOf,
   listOf,
   maybeChip,
+  phaseChip,
   toneClass,
   useLocale,
   type ChipSpec,
@@ -112,12 +113,6 @@ export interface MarketSurfaceProps {
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }
 
-/** 是合法的交易状态吗（缓存里可能是旧形状）。 */
-function isMarketStatus(value: unknown): value is MarketStatus {
-  return value === 'preopen' || value === 'auction' || value === 'trading'
-    || value === 'break' || value === 'closed';
-}
-
 /** 有没有分区自报「旧数据」（缓存帧也算旧）。 */
 function anyStale(states: readonly DatasetState<unknown>[]): boolean {
   return states.some((state) => state.status === 'ready' && state.stale);
@@ -127,15 +122,6 @@ function anyStale(states: readonly DatasetState<unknown>[]): boolean {
 function allCached(states: readonly DatasetState<unknown>[]): boolean {
   const ready = states.filter((state) => state.status === 'ready');
   return ready.length > 0 && ready.every((state) => state.status === 'ready' && state.cached);
-}
-
-/** 非交易时段的阶段条；交易中/集合竞价不占位置。 */
-function phaseChip(t: Translate, phase: MarketStatus): ChipSpec | undefined {
-  if (!isQuietPhase(phase)) return undefined;
-  if (phase === 'closed') return { tone: 'closed', label: t('state.closed') };
-  if (phase === 'break') return { tone: 'closed', label: t('status.break') };
-  if (phase === 'preopen') return { tone: 'closed', label: t('status.preopen') };
-  return undefined;
 }
 
 /**

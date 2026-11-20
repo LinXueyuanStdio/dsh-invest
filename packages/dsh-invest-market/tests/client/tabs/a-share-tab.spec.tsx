@@ -1,0 +1,194 @@
+/**
+ * A 股分类页：四块内容、休市只说一次、分时失败不坏报价。
+ *
+ * @module dsh-invest-market/tests/client/tabs/a-share-tab
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { AShareTab } from '../../../src/client/tabs/a-share-tab.tsx';
+import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
+import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
+import { MARKET_CATEGORY_IDS } from '../../../src/client/category-meta.ts';
+import type { MarketCategory, MarketTabProps, OpenInstrumentTarget } from '../../../src/client/types.ts';
+import { flush, mount, type Mounted } from '../helpers/kit.ts';
+import { framesData, silentData, type FakeData } from '../helpers/data.ts';
+
+let mounted: Mounted | undefined;
+let cache: DatasetCache | undefined;
+
+afterEach(() => {
+  mounted?.unmount();
+  mounted = undefined;
+  cache?.dispose();
+  cache = undefined;
+});
+
+/** A 股六条 dataset 的一帧。 */
+function frames(options: { readonly marketStatus?: string; readonly trends?: boolean } = {}): Record<string, unknown> {
+  return {
+    'tencent:index-quotes': {
+      marketStatus: options.marketStatus ?? 'trading',
+      quotes: [
+        { id: 'sse', ticker: 'sh000001', price: 3534.83, previousClose: 3578, open: 3570, high: 3580, low: 3520, change: -43, changePct: -1.2, amount: 650_000_000_000, marketTime: '2026-11-20 15:00:00' },
+        { id: 'szse', ticker: 'sz399001', price: 10280.7, previousClose: 10607, open: 10600, high: 10620, low: 10200, change: -326, changePct: -3.09, amount: 613_000_000_000, marketTime: '2026-11-20 15:00:00' },
+      ],
+      unavailable: ['chinext', 'star50'],
+    },
+    ...(options.trends === false
+      ? {}
+      : {
+        'eastmoney:trends': {
+          series: [{ id: 'sse', previousClose: 3578, points: [{ time: '09:30', price: 3570, averagePrice: 3571 }, { time: '09:31', price: 3560, averagePrice: 3565 }] }],
+          unavailable: [],
+        },
+      }),
+    'eastmoney:breadth': { rising: 315, falling: 4953, flat: 25 },
+    'tencent:turnover': { points: [{ date: '2026-11-19', amount: 1_300_000_000_000 }, { date: '2026-11-20', amount: 1_290_000_000_000 }] },
+    'eastmoney:movers': {
+      gainers: [{ ticker: '600519', name: '贵州茅台', price: 1500, changePct: 3.5 }],
+      losers: [{ ticker: '600000', name: '浦发银行', price: 9.9, changePct: -2.5 }],
+      netInflow: [{ ticker: '300502', name: '新易盛', price: 59.16, changePct: -4.93, netInflow: 1_020_000_000 }],
+      netOutflow: [{ ticker: '688825', name: '长鑫科技', price: 30, changePct: -3.2, netInflow: -1_680_000_000 }],
+      unavailable: [],
+    },
+    'eastmoney:hotspots': {
+      industry: [{ code: 'BK1295', name: '其他数字媒体', changePct: 15 }],
+      concept: [{ code: 'BK1051', name: '昨日连板', changePct: 1.17 }],
+      unavailable: [],
+    },
+  };
+}
+
+/** 十个分类的占位（A 股页不读）。 */
+const CATEGORIES: readonly MarketCategory[] = MARKET_CATEGORY_IDS.map((id) => ({
+  id,
+  titleKey: 'category.global',
+  summaryKey: 'category.global.summary',
+  coverage: 'full',
+  datasets: [],
+  icon: () => null,
+  component: () => null,
+}) as unknown as MarketCategory);
+
+/** 挂 A 股页。 */
+function mountAShare(options: {
+  readonly fake?: FakeData;
+  readonly data?: MarketTabProps['data'];
+  readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
+  readonly onRestartGuide?: () => void;
+  readonly onDataTime?: (asOf: number | undefined) => void;
+  readonly now?: () => number;
+  readonly sharedCache?: DatasetCache;
+} = {}): Mounted {
+  cache = options.sharedCache ?? createDatasetCacheClient({ storage: null, flushMs: 60_000 });
+  const props: MarketTabProps = {
+    data: options.data ?? options.fake?.api ?? framesData(frames()).api,
+    localeSource: createLocaleSource(),
+    cache,
+    nonce: 0,
+    active: true,
+    activeId: 'a-share',
+    categories: CATEGORIES,
+    selectTab: () => undefined,
+    ...(options.onOpenInstrument === undefined ? {} : { onOpenInstrument: options.onOpenInstrument }),
+    ...(options.onRestartGuide === undefined ? {} : { onRestartGuide: options.onRestartGuide }),
+    ...(options.onDataTime === undefined ? {} : { onDataTime: options.onDataTime }),
+    ...(options.now === undefined ? {} : { now: options.now }),
+  };
+  return mount(createElement(AShareTab, props));
+}
+
+describe('AShareTab', () => {
+  it('四个分区按指数 / 脉搏 / 排行 / 热点排列，分时画进指数卡', async () => {
+    mounted = mountAShare();
+    await flush();
+    const sections = mounted.queryAll('section[data-section]');
+    expect(sections.map((one) => one.getAttribute('data-section'))).toEqual([
+      'indices', 'pulse', 'movers', 'hotspots',
+    ]);
+    expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);
+    expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(1);
+    expect(mounted.text()).toContain('3,534.83');
+  });
+
+  it('分时失败只少曲线，报价照常，指数区给分时自己的重试', async () => {
+    mounted = mountAShare({ data: framesData(frames({ trends: false })).api });
+    await flush();
+    expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(0);
+    expect(mounted.text()).toContain(DICT_EN['trends.unavailable']);
+    expect(mounted.text()).toContain('3,534.83');
+  });
+
+  it('休市只在一处说明，四个分区不再各挂一条', async () => {
+    mounted = mountAShare({ data: framesData(frames({ marketStatus: 'closed' })).api });
+    await flush();
+    const text = mounted.text();
+    expect(text).toContain(DICT_EN['state.closed']);
+    expect(text).toContain(DICT_EN['state.closedHint']);
+    // 只有页内那一条（分区标题里不再重复「Closed」chip）。
+    expect(mounted.queryAll('.dsh-invest-market-phase-note')).toHaveLength(1);
+    expect(mounted.queryAll('.dsh-invest-market-section-head .dsh-invest-market-chip.is-closed')).toHaveLength(0);
+  });
+
+  it('缓存帧上有重试，点了只重订阅这一条 dataset', async () => {
+    const shared = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
+    shared.save({
+      dataset: 'tencent:index-quotes',
+      data: frames()['tencent:index-quotes'],
+      asOf: Date.now(),
+    });
+    // 数据面不推新帧：能画出来的只可能来自缓存。
+    const fake = framesData({}, { silent: true });
+    mounted = mountAShare({ data: fake.api, sharedCache: shared });
+    await flush();
+    expect(mounted.text()).toContain(DICT_EN['state.cached']);
+    const before = fake.callsOf('tencent:index-quotes');
+    const chip = mounted.queryAll('.dsh-invest-market-chip.is-action')[0] as HTMLElement | undefined;
+    expect(chip).toBeDefined();
+    await flush(() => { chip?.click(); });
+    expect(fake.callsOf('tencent:index-quotes')).toBe(before + 1);
+    // 其它 dataset 没有被这条重试带走。
+    expect(fake.callsOf('eastmoney:breadth')).toBe(1);
+    shared.dispose();
+  });
+
+  it('点指数卡打开 eastmoney.index 详情', async () => {
+    const open = vi.fn();
+    mounted = mountAShare({ onOpenInstrument: open });
+    await flush();
+    const card = mounted.query('.dsh-invest-market-index.is-clickable') as HTMLElement | null;
+    await flush(() => { card?.click(); });
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({
+      instrumentId: 'eastmoney.index:000001',
+      template: 'index',
+      assetClass: 'index',
+    }));
+  });
+
+  it('六条都空时给整页空卡；休市时空卡换成休市文案', async () => {
+    // 固定到交易时段内，否则「现在」本身就是休市，第一段也会走休市文案。
+    mounted = mountAShare({ data: framesData({}).api, now: () => Date.parse('2026-11-20T10:00:00+08:00') });
+    await flush();
+    expect(mounted.query('.dsh-invest-market-empty-card')).not.toBeNull();
+    expect(mounted.text()).toContain(DICT_EN['emptyCard.title']);
+
+    mounted.unmount();
+    // 同样的空载荷，把「现在」挪到收盘后：空卡换成休市文案。
+    mounted = mountAShare({ data: framesData({}).api, now: () => Date.parse('2026-11-20T16:20:00+08:00') });
+    await flush();
+    expect(mounted.text()).toContain(DICT_EN['emptyCard.closedTitle']);
+  });
+
+  it('把本页最新一帧的时间报给壳', async () => {
+    const report = vi.fn();
+    mounted = mountAShare({ onDataTime: report });
+    await flush();
+    expect(typeof report.mock.calls.at(-1)?.[0]).toBe('number');
+  });
+
+  it('没有帧时四个分区都有可断言的加载文本', () => {
+    mounted = mountAShare({ data: silentData() });
+    expect(mounted.text()).toContain(DICT_EN['state.loading']);
+  });
+});

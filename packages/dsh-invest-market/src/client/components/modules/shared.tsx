@@ -26,7 +26,9 @@ import {
   type LocaleSource,
   type Translate,
 } from '../../i18n.ts';
+import { isQuietPhase } from '../../market-phase.ts';
 import type { DatasetState } from '../../use-dataset.ts';
+import type { MarketStatus } from '../../market-data.ts';
 
 /** 当前语言 + 翻译函数（语言面晚到时页面自己重渲染）。 */
 export function useLocale(source: LocaleSource): { t: Translate; locale: string } {
@@ -104,6 +106,15 @@ export function dataChip<T>(
       if (state.stale) return { tone: 'stale', label: t('state.staleChip'), title: t('state.stale') };
       return undefined;
   }
+}
+
+/** 非交易时段的阶段条；交易中/集合竞价不占位置。 */
+export function phaseChip(t: Translate, phase: MarketStatus): ChipSpec | undefined {
+  if (!isQuietPhase(phase)) return undefined;
+  if (phase === 'closed') return { tone: 'closed', label: t('state.closed') };
+  if (phase === 'break') return { tone: 'closed', label: t('status.break') };
+  if (phase === 'preopen') return { tone: 'closed', label: t('status.preopen') };
+  return undefined;
 }
 
 /** 把可选的数据态条折成数组（Card / Section 都接受空数组）。 */
