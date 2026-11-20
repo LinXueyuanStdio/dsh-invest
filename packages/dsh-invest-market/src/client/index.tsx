@@ -24,6 +24,7 @@ import { MarketSurface } from './components/market-surface.tsx';
 import { ConstituentsTab } from './components/constituents-tab.tsx';
 import { defaultDatasetCache } from './dataset-cache.ts';
 import { indexCodeOfInstrument } from './instrument-link.ts';
+import { registerDetailTabs } from './detail-tabs/registry.ts';
 import {
   boundTranslate,
   createLocaleSource,
@@ -178,6 +179,11 @@ export function apply(ctx: ClientCtx): void {
       const detail = instrumentDetailOf(invest);
       if (detail === undefined || !invest.features.includes('instrumentDetailSlots')) return;
       try {
+        detailDisposers.push(registerDetailTabs(
+          detail,
+          { data: invest.data, cache: defaultDatasetCache, localeSource },
+          { warn: (message) => log.warn?.(message) },
+        ));
         detailDisposers.push(detail.slots.registerTab({
           id: 'market:constituents',
           templates: ['index'],

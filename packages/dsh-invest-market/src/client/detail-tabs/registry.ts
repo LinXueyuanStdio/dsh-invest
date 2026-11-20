@@ -1,0 +1,65 @@
+/**
+ * 把一组 `DetailTabSpec` 注册进核心的详情插槽。
+ *
+ * 一条 tab 抛错只让它自己缺席；不阻断导航页，也不阻断其它 tab。
+ *
+ * @module dsh-invest-market/client/detail-tabs/registry
+ */
+
+import type { InstrumentDetailFace } from 'dsh-invest/client/service';
+import { translateWith } from '../i18n.ts';
+import type { DetailTabDeps, DetailTabSpec } from './types.ts';
+
+/** 目前注册的 tab；Phase 2/3 往这里加。 */
+export const DETAIL_TABS: readonly DetailTabSpec[] = [];
+
+/** 诊断出口。 */
+export interface DetailTabRegistryOptions {
+  readonly warn?: (message: string) => void;
+}
+
+/**
+ * 注册所有详情 tab。
+ * @param detail - 核心的详情面。
+ * @param deps - 数据/缓存/语言面。
+ * @param options - 诊断出口。
+ * @returns 撤销函数（幂等）。
+ */
+export function registerDetailTabs(
+  detail: InstrumentDetailFace,
+  deps: DetailTabDeps,
+  options: DetailTabRegistryOptions = {},
+): () => void {
+  const warn = options.warn ?? (() => { /* 没诊断出口时静默 */ });
+  const disposers: Array<() => void> = [];
+  for (const spec of DETAIL_TABS) {
+    try {
+      disposers.push(detail.slots.registerTab({
+        id: spec.id,
+        templates: spec.templates,
+        ...(spec.order === undefined ? {} : { order: spec.order }),
+        title: () => translateWith(deps.localeSource, spec.titleKey),
+        when: (ctx) => {
+          try {
+            return spec.when === undefined ? true : spec.when(ctx);
+          } catch {
+            return false;
+          }
+        },
+        render: (ctx) => spec.render(ctx, deps),
+      }));
+    } catch (error) {
+      warn(`详情 tab ${spec.id} 注册被拒：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return () => {
+    for (const dispose of disposers.reverse()) {
+      try {
+        dispose();
+      } catch {
+        /* 已撤销 */
+      }
+    }
+    disposers.length = 0;
+  };
+}
