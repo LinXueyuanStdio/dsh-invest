@@ -40,6 +40,8 @@ const CCXT_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ccxt');
 const POLYMARKET_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-polymarket');
 const FMP_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-fmp');
 const LONGBRIDGE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-longbridge');
+// A 股行情与基本面:TuShare(需要 TUSHARE_TOKEN;没配时 e2e/providers 那条故事自己跳过)。
+const TUSHARE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tushare');
 // 全球多市场:Infoway(需要 INFOWAY_API_KEY;免费档即可,没配时那条故事自己跳过)。
 const INFOWAY_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-infoway');
 // 通用加密资讯/资料：和后端 provider 一起装，e2e 才能点到真实回退链。
@@ -54,6 +56,8 @@ const PLUGIN_DIR = join(ROOT, 'packages', 'dsh-invest-watchlist');
 const ASSET_DIR = join(ROOT, 'packages', 'dsh-invest-asset');
 const MARKET_DIR = join(ROOT, 'packages', 'dsh-invest-market');
 const SINA_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-sina');
+// A 股人气热榜:首页「热榜」tab 的同花顺 dataset(`ths:hot-list`)。
+const THS_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-ths');
 // 中证/国证官方成分：行情页成分 tab 的回退来源。
 const CNINDEX_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-cnindex');
 // 指数相关 ETF 的 tracking-fund 反向表（需要 LIXINGER_TOKEN；没配时那条故事自己跳过）。
@@ -356,7 +360,9 @@ async function main() {
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-sse'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-szse'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-sina'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-ths'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-lixinger'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tushare'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-infoway'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest'], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', CORE_DIR], { env });
@@ -375,6 +381,8 @@ async function main() {
     run(DSH, ['plugin', '--profile', 'web', 'add', FMP_DIR], { env });
     // 长桥:OAuth token 或 Legacy API Key 只经启动环境传给宿主,不写进 profile/设置文件。
     run(DSH, ['plugin', '--profile', 'web', 'add', LONGBRIDGE_DIR], { env });
+    // TuShare:Token 只经启动环境传给宿主,不写进 profile/设置文件。
+    run(DSH, ['plugin', '--profile', 'web', 'add', TUSHARE_DIR], { env });
     // Infoway:API Key 只经启动环境传给宿主(INFOWAY_API_KEY),不写进 profile/设置文件。
     run(DSH, ['plugin', '--profile', 'web', 'add', INFOWAY_DIR], { env });
     // 通用加密资讯/资料:CoinDesk/The Block 走 RSS，CoinGecko 走公共 API；无需 Key。
@@ -394,6 +402,8 @@ async function main() {
     run(DSH, ['plugin', '--profile', 'web', 'add', LIXINGER_DIR], { env });
     // 新浪全球行情:行情页与首页「全球机会」卡都消费 `sina:global`。
     run(DSH, ['plugin', '--profile', 'web', 'add', SINA_DIR], { env });
+    // 同花顺热榜:首页「热榜」tab 的 `ths:hot-list`;不装的话那一块只有「不可用」。
+    run(DSH, ['plugin', '--profile', 'web', 'add', THS_DIR], { env });
     // 行情页:消费 sina/tencent/eastmoney 的 dataset;注册它自己。
     run(DSH, ['plugin', '--profile', 'web', 'add', MARKET_DIR], { env });
     // 首页:默认落点;本身没有数据,内容是下游注入的 tab。

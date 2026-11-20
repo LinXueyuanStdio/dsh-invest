@@ -45,8 +45,12 @@ test.describe('US-17 行情页的分类版式', () => {
     const segments = aShare.locator('.dsh-invest-market-segment');
 
     await expect(segments).toHaveCount(3, { timeout: 20_000 });
-    // 默认「大盘」：指数 / 脉搏 / 主力资金。
-    await expect(aShare.locator('section[data-section]')).toHaveCount(3, { timeout: 20_000 });
+    // 默认「大盘」：指数 / 脉搏 /（配了理杏仁 Token 才有估值）/ 主力资金。
+    const sectionIds = await aShare.locator('section[data-section]').evaluateAll(
+      (nodes) => nodes.map((node) => node.getAttribute('data-section')),
+    );
+    expect(sectionIds).toEqual(expect.arrayContaining(['indices', 'pulse', 'capital-flow']));
+    expect(sectionIds.length).toBeGreaterThanOrEqual(3);
     await expect(aShare.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
     await expect(aShare.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
     await page.screenshot({ path: testInfo.outputPath('market-a-share.png'), fullPage: true });
@@ -150,19 +154,29 @@ test.describe('US-17b 其余分类与缺口', () => {
     await openMarket(page);
 
     const cases = [
-      ['hk', /恒生|Hang Seng/, /蓝筹|Blue chips/, 'market-hk.png'],
-      ['us', /道琼斯|Dow Jones/, /科技龙头|Mega caps/, 'market-us.png'],
-      ['futures', /沪金|Shanghai gold/, /外盘|Overseas futures/, 'market-futures.png'],
-      ['gold', /伦敦金|London gold/, /现货|Spot/, 'market-gold.png'],
+      ['hk', /恒生|Hang Seng/, /蓝筹|Blue chips/, /港股科技|HK tech/, 'market-hk.png'],
+      ['us', /道琼斯|Dow Jones/, /科技龙头|Mega caps/, /中概股|China ADRs/, 'market-us.png'],
+      ['futures', /沪金|Shanghai gold/, /外盘|Overseas futures/, /国债期货|Treasury futures/, 'market-futures.png'],
+      ['gold', /伦敦金|London gold/, /现货|Spot/, /黄金 ETF|Gold ETFs/, 'market-gold.png'],
     ] as const;
-    for (const [id, text, group, shot] of cases) {
+    let checked = 0;
+    for (const [id, text, group, extra, shot] of cases) {
       const tab = await openMarketTab(page, id);
+      // 新浪 hq 会限速：先等（并点页面自己的重试），拿不到就截图后跳过这一页，
+      // 不把整条故事判死 —— 上游限速不是界面的缺陷。
+      if (!await waitForRows(page, tab)) {
+        console.log(`SKIP ${id}: 上游暂时不可达`);
+        await page.screenshot({ path: testInfo.outputPath(`${shot}-unavailable.png`), fullPage: true });
+        continue;
+      }
       await expect(tab).toContainText(text, { timeout: 60_000 });
       await expect(tab).toContainText(group, { timeout: 20_000 });
-      if (!await waitForRows(page, tab)) test.skip(true, `${id} 的上游暂时不可达`);
+      await expect(tab).toContainText(extra, { timeout: 20_000 });
       await expect(tab.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
       await page.screenshot({ path: testInfo.outputPath(shot), fullPage: true });
+      checked += 1;
     }
+    if (checked === 0) test.skip(true, '四个报价页的上游都暂时不可达');
   });
 
   test('ETF / 可转债 / 加密货币：榜单各有真实行与数据源说明', async ({ page }, testInfo) => {
@@ -182,8 +196,79 @@ test.describe('US-17b 其余分类与缺口', () => {
     const crypto = await openMarketTab(page, 'crypto');
     if (!await waitForRows(page, crypto)) test.skip(true, 'CoinGecko 市值榜上游暂时不可达');
     await expect(crypto).toContainText(/CoinGecko/, { timeout: 20_000 });
+    await expect(crypto).toContainText(/BTC 占比|BTC dominance/, { timeout: 20_000 });
     await expect(crypto.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 60_000 });
     await page.screenshot({ path: testInfo.outputPath('market-crypto.png'), fullPage: true });
+  });
+
+  test('加密货币点行打开 Binance 详情，K 线能出数', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await openMarket(page);
+    const crypto = await openMarketTab(page, 'crypto');
+    if (!await waitForRows(page, crypto, 120_000)) test.skip(true, 'CoinGecko 上游暂时不可达');
+
+    await crypto.locator('[data-module="coin-cap"] .dsh-invest-market-row.is-clickable').first().click();
+    await expect(page.locator('.dsh-invest-page-stack')).toBeVisible({ timeout: 20_000 });
+    // 装 Binance 时 stock 模板会画 K 线；chart 的 ready 是这条故事的核心断言。
+    await expect(page.getByTestId('instrument-detail-chart')).toHaveAttribute('data-status', 'ready', { timeout: 60_000 });
+    await page.screenshot({ path: testInfo.outputPath('market-crypto-detail.png'), fullPage: true });
+    await page.getByTestId('instrument-detail-back').last().click();
+    await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 20_000 });
+  });
+
+  test('行情设置：隐藏模块后不画，刷新后仍生效，恢复默认可逆', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await openMarket(page);
+    const global = await openMarketTab(page, 'global');
+    await expect(global.locator('section[data-section="global-indices"]')).toHaveCount(1);
+
+    await page.getByTestId('market-settings').click();
+    const dialog = page.getByTestId('market-settings-dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.locator('[data-settings-toggle="g.indices"]').click();
+    await page.getByTestId('market-settings-close').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(global.locator('section[data-section="global-indices"]')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('market-settings.png'), fullPage: true });
+
+    // 设置存 localStorage：刷新后仍然生效。
+    await page.reload();
+    await openMarket(page);
+    const again = await openMarketTab(page, 'global');
+    await expect(again.locator('section[data-section="global-indices"]')).toHaveCount(0);
+
+    // 恢复默认。
+    await page.getByTestId('market-settings').click();
+    await dialog.getByRole('button', { name: /恢复默认|Reset/ }).click();
+    await page.getByTestId('market-settings-close').click();
+    await expect(again.locator('section[data-section="global-indices"]')).toHaveCount(1);
+  });
+
+  test('全球指数详情：恒生有 K 线，日经只有报价', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await openMarket(page);
+    const global = await openMarketTab(page, 'global');
+    if (!await waitForRows(page, global, 90_000)) test.skip(true, '新浪全球指数上游暂时不可达');
+
+    await global.locator('[data-quote-id="hsi"]').click();
+    await expect(page.locator('.dsh-invest-page-stack')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('instrument-detail-chart').last())
+      .toHaveAttribute('data-status', 'ready', { timeout: 60_000 });
+    await expect(page.locator('[data-testid="instrument-detail-tab-market:world-quote"]')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('market-world-quote').last()).toContainText(/新浪|Sina/, { timeout: 20_000 });
+    await page.screenshot({ path: testInfo.outputPath('market-global-index-detail.png'), fullPage: true });
+    await page.getByTestId('instrument-detail-back').last().click();
+    await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 20_000 });
+
+    // 日经：腾讯没有可用 K 线，走 quote-only 模板，但仍有报价 tab。
+    await global.locator('[data-quote-id="nikkei"]').click();
+    await expect(page.locator('.dsh-invest-page-stack')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('instrument-detail-chart')).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.locator('[data-testid="instrument-detail-tab-market:world-quote"]')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('market-world-quote').last()).toContainText(/没有可用的 K 线|No candles/, { timeout: 20_000 });
+    await page.screenshot({ path: testInfo.outputPath('market-global-index-quote-only.png'), fullPage: true });
+    await page.getByTestId('instrument-detail-back').last().click();
+    await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 20_000 });
   });
 
   test('全部分类：九行索引、覆盖度徽标，点一行切过去', async ({ page }, testInfo) => {
@@ -218,6 +303,10 @@ test.describe('US-17c 详情与重开', () => {
     await expect(page.locator('.dsh-invest-instrument-overlay')).toHaveCount(0);
     const price = page.getByTestId('instrument-detail-price').last();
     await expect(price).not.toHaveText('—', { timeout: 20_000 });
+    // 指数 K 线由腾讯 venue 提供；这里钉住「不是永远 Loading candles」。
+    await expect(page.getByTestId('instrument-detail-chart').last())
+      .toHaveAttribute('data-status', 'ready', { timeout: 60_000 });
+    await expect(page.locator('.dsh-invest-instrument-fact').first()).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('market-index-detail.png'), fullPage: true });
 
     // 返回：页面栈弹出，回到 A 股 tab（不是被重置回全球）。
@@ -233,9 +322,11 @@ test.describe('US-17c 详情与重开', () => {
     await openMarketTab(page, 'a-share');
     await expect(panel.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
     // 同步镜像真的落了盘（浏览器层），宿主 SQLite 那一层由更早的用例覆盖。
+    // 镜像上限 32 条：先访问过的分类多，最早的那条可能被 LRU 挤掉；断言「A 股自己的
+    // 数据集确实在镜像里」，而不是钉死某一条。
     await expect.poll(async () => page.evaluate(
       () => localStorage.getItem('dsh-invest-market:datasets:v1') ?? '',
-    ), { timeout: 20_000 }).toContain('tencent:index-quotes');
+    ), { timeout: 20_000 }).toContain('market:a-share-indices');
 
     await page.reload();
     await openMarket(page);

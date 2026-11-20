@@ -1,6 +1,6 @@
 # e2e/providers —— 每个 provider 一条「点得开」的故事
 
-九条故事,一条一个源（`11` 与 `01` 同一个源的两个市场）:**搜到它的一只标的 → 点中 → 图上画出 K 线**,每一步留一张截图。
+十三条故事,一条一个源（`11` 与 `01` 同一个源的两个市场）:**搜到它的一只标的 → 点中 → 图上画出 K 线**,每一步留一张截图。
 
 | 文件 | 源 | 检索词 | 需要什么 |
 |---|---|---|---|
@@ -13,6 +13,10 @@
 | `06-szse.spec.ts` | 深交所 ETF | `159915` | 公网 |
 | `07-fmp.spec.ts` | FMP 美股 | `AAPL` | `FMP_API_KEY` |
 | `08-longbridge.spec.ts` | 长桥 | `700.HK` | `LONGBRIDGE_OAUTH_TOKEN` 或 Legacy token |
+| `09-polymarket.spec.ts` | Polymarket 预测市场 | 目录第一行 | 公网 |
+| `10-ccxt-polymarket.spec.ts` | CCXT × Polymarket 永续 | 目录第一行 | 公网(默认走 mock) |
+| `12-tushare.spec.ts` | TuShare A 股（沪市） | `600519` | `TUSHARE_TOKEN` + `TUSHARE_E2E=1`(2000 积分) |
+| `13-infoway.spec.ts` | Infoway 美股 | `infoway.us:AAPL.US` | `INFOWAY_API_KEY` |
 
 判据分三段,断在哪一段由截图和日志说明:
 
@@ -37,4 +41,6 @@ CI 里它是矩阵的一个套件(`gh workflow run E2E -f suites=providers`)。
 
 - `eastmoney` / `szse` 的目录端点偶尔直接 502(交易所/东财的公开端点对这台机器/这个网络不友好);
 - `sse` 的目录能取到,但 K 线取数是 404 —— 目前按「这个源在这里取不到数」跳过,**这条值得单独查**;
-- `fmp` / `longbridge` 没有凭据就不排进矩阵。
+- `fmp` / `longbridge` 没有凭据就不排进矩阵;
+- `tushare` 没有 `TUSHARE_TOKEN` 或没设 `TUSHARE_E2E=1` 时自己 skip(它挂在 `providers` 套件里,不能让整个套件红);
+- `infoway` 没有 `INFOWAY_API_KEY` 时自己 skip;免费档每秒 1 次请求,目录+日线会各自退避约 1 秒。

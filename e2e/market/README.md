@@ -7,7 +7,12 @@
 | US-17（手势） | 在翻页区拖拽 / 触控板横滑 / 键盘 Home | 三种手势都能切 tab；触控板一次手势只翻一页 | — |
 | US-17（粘滞视差） | 520px 矮视口 → A 股「个股」段滚动 | 分类条贴根顶（≤1px）；`data-scrolled=true`；页头 `transform≠none` 且 `opacity<0.2` | `market-scrolled.png` |
 | US-17b | 点港股 / 美股 / 期货 / 黄金 | 每页自己的分组报价板（指数 + 蓝筹 / 科技龙头 / 国内商品 + 外盘 / 现货 + 期货）；至少一格有真实报价；页脚写明覆盖范围 | `market-hk.png`、`market-us.png`、`market-futures.png`、`market-gold.png` |
-| US-17b | 点 ETF / 可转债 / 加密货币 | 每页三张榜（成交额 / 涨幅 / 跌幅、市值 / 24h 涨跌）都有真实行；页脚点名数据源与刷新节奏 | `market-etf.png`、`market-convertible.png`、`market-crypto.png` |
+| US-17b | 点 ETF / 可转债 / 加密货币 | 每页三张榜（成交额 / 涨幅 / 跌幅、市值 / 24h 涨跌）都有真实行；币页有总览条；页脚点名数据源与刷新节奏 | `market-etf.png`、`market-convertible.png`、`market-crypto.png` |
+| US-17b | 点加密货币的一行 | 打开 Binance 标的详情（stock 模板），K 线 `data-status=ready`；返回后页面栈关掉 | `market-crypto-detail.png` |
+| US-17b | 点 ETF 榜单的一行 | ETF 详情（`market:etf` 模板）：腾讯 venue 的 K 线 ready、东财持仓 tab 在；返回后页面栈关掉（ETF 版式探针另见 `91/92-etf-*.spec.ts`，不进 CI） | `market-etf-detail.png` |
+| US-17b | 点全球指数的恒生 / 日经 | 恒生有 K 线 + 报价 tab（新浪快照、腾讯 K 线）；日经 quote-only、明确写没有可用 K 线 | `market-global-index-detail.png`、`market-global-index-quote-only.png` |
+| US-17b | 点 A 股指数卡 | 详情页 K 线 ready、facts 行（今开/最高/最低/昨收/成交额）可见 | `market-index-detail.png` |
+| US-17b | 打开行情设置，关掉「全球指数」 | 分区消失；刷新后仍生效；恢复默认后回来 | `market-settings.png` |
 | US-17b | 点「全部分类」 | 九行索引、完整 / 部分两档覆盖度徽标；点一行切过去 | `market-all.png` |
 | US-17c | A 股点指数卡 → 详情 → 返回 | 详情是面板内整页（无窗口级 overlay）；返回仍停在 A 股 | `market-index-detail.png` |
 | US-17c | 整页刷新后再开 A 股 | 第一帧先画缓存（无骨架），指数价立刻有数字 | `market-reload.png` |
@@ -16,7 +21,8 @@
 | US-17d | 720px / 390px | 分类条横滑（390 时 `scrollWidth>clientWidth`）；页面不被撑宽；刷新按钮在视口内 | `market-narrow.png`、`market-phone.png` |
 
 真实数据来自腾讯（A 股指数/成交额）、新浪（全球七资产、港股、美股、期货、黄金、
-可转债）、东财（A 股横截面、资讯、ETF 榜单）与 CoinGecko（币种市值榜）。东财 `push2`
+可转债）、东财（A 股横截面、资讯、ETF 榜单、港美股涨跌榜）、CoinGecko（币种市值榜）
+与 Binance（点币种开的 K 线）。东财 `push2`
 在部分网络下会失败，所以榜单故事会先点页面自己的「重试」，仍拿不到数据时**跳过**
 （`test.skip`）而不是判红；失败分区显示可重试说明，这是正常降级。
 

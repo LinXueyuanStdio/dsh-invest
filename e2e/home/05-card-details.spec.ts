@@ -1,0 +1,103 @@
+/**
+ * 用户故事:首页**每一张卡**都点开、每一页详情都留一张图。
+ *
+ * 02-discover 只深入了四张卡的详情;其余卡片的详情页没有故事经过,改版时最容易
+ * 「卡片好看、详情没人看」。这里按发现页的真实顺序逐张点开,每页截首屏;页面
+ * 自身可滚时再补一张滚到底的图。数据中心是没有详情组件的静态入口,点开的是
+ * 行情页,同样截一张后从导航回首页。
+ *
+ * 断言只证明「点得开、画出了详情、退得回来」;具体内容归各 provider 的 vitest
+ * 与 02-discover。
+ */
+
+import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { openDiscover } from './helpers.ts';
+
+/** 截图并 attach 到报告(通过后 output 目录会被清,只留报告里的图)。 */
+async function shot(page: Page, testInfo: TestInfo, name: string): Promise<void> {
+  const path = testInfo.outputPath(`${name}.png`);
+  await page.screenshot({ path, fullPage: false });
+  await testInfo.attach(name, { path, contentType: 'image/png' });
+}
+
+/** 当前渲染出来的卡片 id 顺序。 */
+function visibleOrder(page: Page): Promise<string[]> {
+  return page.locator('.dsh-invest-home-masonry-item').evaluateAll((items) =>
+    items.map((item) => item.getAttribute('data-card-id') ?? ''));
+}
+
+/** 一张卡的卡槽。 */
+function slot(page: Page, id: string): Locator {
+  return page.locator(`.dsh-invest-home-masonry-item[data-card-id="${id}"]`);
+}
+
+/** 详情页里可滚的正文容器(core 页面栈的 body)。 */
+function stackBody(page: Page): Locator {
+  return page.locator('.dsh-invest-page-stack-body');
+}
+
+/**
+ * 截一张详情:首屏 + (可滚时)滚到底再截一张。
+ * @param page - Playwright 页面。
+ * @param testInfo - 测试信息。
+ * @param name - ASCII 文件名。
+ * @param scrollRoot - 详情正文的滚动容器。
+ */
+async function shotDetail(page: Page, testInfo: TestInfo, name: string, scrollRoot: Locator): Promise<void> {
+  await page.waitForTimeout(2_000);
+  await shot(page, testInfo, name);
+  const scrollable = await scrollRoot.evaluate(
+    (element) => element.scrollHeight - element.clientHeight > 8,
+    undefined,
+    { timeout: 5_000 },
+  ).catch(() => false);
+  if (!scrollable) return;
+  await scrollRoot.evaluate((element) => { element.scrollTop = element.scrollHeight; }, undefined, { timeout: 5_000 }).catch(() => undefined);
+  await page.waitForTimeout(400);
+  await shot(page, testInfo, `${name}-end`);
+}
+
+test.describe('US-5 每张卡的详情', () => {
+  test('按发现页顺序点开全部卡片,每页详情截图', async ({ page }, testInfo) => {
+    test.setTimeout(600_000);
+    const root = await openDiscover(page);
+    const ids = (await visibleOrder(page)).filter((id) => id !== '');
+    expect(ids.length).toBeGreaterThanOrEqual(10);
+
+    for (const [index, id] of ids.entries()) {
+      const card = slot(page, id);
+      await card.scrollIntoViewIfNeeded();
+      await expect(card.locator('.dsh-invest-home-card')).toHaveAttribute('data-available', 'true');
+      /*
+       * 等卡自己的数据落定再点:详情的 useCardData 会复用同一份 dataset 的首帧,
+       * 卡片还在 loading 时点开,截到的详情也只是骨架 —— 那证明不了详情画得对不对。
+       */
+      await expect.poll(async () => card.getAttribute('data-card-state'), { timeout: 30_000 })
+        .not.toBe('loading');
+      await card.locator('.dsh-invest-home-card-title').click();
+
+      if (id === 'eastmoney:data-center') {
+        // 没有详情组件的静态入口:点开的是行情页。
+        await expect(page.locator('.dsh-invest-market-root')).toBeVisible({ timeout: 20_000 });
+        await shot(page, testInfo, `card-${index + 1}-data-center`);
+        await page.locator('.dsh-invest-nav-item[data-nav-id="home"]').click();
+        await expect(root).toBeVisible({ timeout: 20_000 });
+        continue;
+      }
+
+      const detail = page.locator(`.dsh-invest-home-detail[data-card-id="${id}"]`);
+      await expect(page.locator('[data-dsh-invest-page-stack]')).toBeVisible({ timeout: 20_000 });
+      await expect(detail).toBeVisible({ timeout: 20_000 });
+      // 详情正文里必须真的画了东西(标题之外至少一行),而不是空壳。
+      await expect.poll(async () => (await detail.innerText()).trim().length, { timeout: 20_000 })
+        .toBeGreaterThan(0);
+      const name = id.replace(/[^a-z0-9]+/gi, '-');
+      await shotDetail(page, testInfo, `card-${index + 1}-${name}`, stackBody(page));
+
+      // 用页面 header 的返回键退栈;焦点回到刚点过的标题。
+      await page.getByRole('button', { name: /返回|Back/ }).click();
+      await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
+      await expect(root).toBeVisible();
+    }
+  });
+});
