@@ -92,7 +92,7 @@ function providerDescription(t: Translate, executor: ExecutorInfo | undefined, n
    * 永续优先于按 id 的文案:同一个执行器 id 的现货卡与永续卡不能共用一条「现货」。
    * 按 id 的文案只在该执行器没有声明市场时兜底。
    */
-  if (executor?.market === 'perp') return t('trading.provider.market.perp.desc', { provider: name });
+  if (executor?.supportsLeverage ?? executor?.market === 'perp') return t('trading.provider.market.perp.desc', { provider: name });
   const key = `trading.provider.${executorId}.desc`;
   const template = t(key);
   if (template !== key) return t(key, { provider: name });
@@ -259,8 +259,8 @@ function AccountRow({ account, t, api, error, busy, testing, testResult, executo
   // 交易所 Key 派生的账户卡是**派生视图**:改它等于让卡与 Key 的能力脱节。
   const managed = account.connectionId !== undefined;
   const executor = executors.find((item) => item.id === executorId);
-  const perp = executor?.market === 'perp';
-  const leverageOk = !perp || leverage.trim() === '' || (Number(leverage) >= 1 && Number(leverage) <= 125);
+  const perp = executor?.supportsLeverage ?? executor?.market === 'perp';
+  const leverageOk = !perp || leverage.trim() === '' || (Number(leverage) >= 1 && Number(leverage) <= (executor?.maxLeverage ?? 125));
 
   function changeMode(next: TradingAccount['mode']): void {
     setMode(next);

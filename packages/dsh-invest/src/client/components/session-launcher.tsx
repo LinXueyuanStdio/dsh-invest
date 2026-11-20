@@ -189,7 +189,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const selectedInstallation = paperExecutor === undefined
     ? undefined
     : availableExecutors?.find((item) => item.paperExecutorId === paperExecutor.id);
-  const paperHasPerp = paperSelected.some((item) => item.market === 'perp');
+  const paperHasPerp = paperSelected.some((item) => item.supportsLeverage ?? item.market === 'perp');
   const paperTarget = paperSelected.length > 0;
   const paperCashOk = !paperTarget || Number(paperCash) > 0;
   const paperLeverageOk = !paperTarget || !paperHasPerp
@@ -294,7 +294,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
           accounts: paperSelected.map((target) => ({
             executorId: target.id,
             initialCash: Number(paperCash),
-            ...(target.market === 'perp' && paperLeverage.trim() !== '' ? { leverage: Number(paperLeverage) } : {}),
+            ...((target.supportsLeverage ?? target.market === 'perp') && paperLeverage.trim() !== '' ? { leverage: Number(paperLeverage) } : {}),
           })),
         }
         : executionForAccount(account!);

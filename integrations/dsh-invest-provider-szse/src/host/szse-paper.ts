@@ -45,6 +45,8 @@ export interface SzsePaperOptions {
   readonly venue: string;
   readonly marketType: string;
   readonly rules: SzseMarketRules;
+  /** 只认这个周期的已安装 bar（ETF 湖目前是日线）。 */
+  readonly timeframe?: string;
   readonly now?: () => number;
 }
 
@@ -159,7 +161,7 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
   async function priceOf(intent: OrderIntent, fallback: number): Promise<number> {
     if (data === undefined) return fallback;
     try {
-      const bar: PaperBar | undefined = await data.bar(options.venue, options.marketType, intent.instrumentId);
+      const bar: PaperBar | undefined = await data.bar(options.venue, options.marketType, intent.instrumentId, options.timeframe);
       if (bar !== undefined && Number.isFinite(bar.close) && bar.close > 0) return bar.close;
     } catch {
       // 湖没起来/没安装：回落参考价。
@@ -275,6 +277,13 @@ export function createSzsePaperExecutor(options: SzsePaperOptions): SzsePaperExe
     venue: options.venue,
     marketType: options.marketType,
     market: 'spot',
+    settleCurrency: 'CNY',
+    accountKind: 'cash',
+    supportsLeverage: false,
+    supportsShort: false,
+    fees: { takerBps: rules.commissionBps },
+    lotSize: rules.lotSize,
+    ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],

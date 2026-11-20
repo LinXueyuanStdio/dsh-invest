@@ -127,7 +127,7 @@ export function StrategyManage({ t, api, onOpenExecutorSession, onNewStrategy }:
         accounts: selected.map((item) => ({
           executorId: item.id,
           initialCash: Number(paperCash),
-          ...(item.market === 'perp' && paperLeverage.trim() !== '' ? { leverage: Number(paperLeverage) } : {}),
+          ...((item.supportsLeverage ?? item.market === 'perp') && paperLeverage.trim() !== '' ? { leverage: Number(paperLeverage) } : {}),
         })),
       };
     void perform(() => client!.createExecutorSession({
@@ -196,7 +196,7 @@ export function StrategyManage({ t, api, onOpenExecutorSession, onNewStrategy }:
           {paperExecutorIds.length > 0 ? (
             <>
               <input data-testid="session-paper-cash" aria-label={t('trading.session.paperCash')} value={paperCash} onChange={(event) => { setPaperCash(event.target.value); }} inputMode="decimal" />
-              {paperExecutors.some((item) => paperExecutorIds.includes(item.id) && item.market === 'perp') ? (
+              {paperExecutors.some((item) => paperExecutorIds.includes(item.id) && (item.supportsLeverage ?? item.market === 'perp')) ? (
                 <input data-testid="session-paper-leverage" aria-label={t('trading.session.paperLeverage')} value={paperLeverage} onChange={(event) => { setPaperLeverage(event.target.value); }} inputMode="numeric" placeholder="1" />
               ) : null}
             </>

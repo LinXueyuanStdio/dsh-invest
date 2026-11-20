@@ -640,6 +640,13 @@ describe('trading routes', () => {
       venue: 'tencent',
       marketType: 'stock',
       market: 'spot',
+      timeframe: '1d',
+      settleCurrency: 'CNY',
+      accountKind: 'cash',
+      supportsLeverage: false,
+      supportsShort: false,
+      fees: { takerBps: 3 },
+      lotSize: 100,
       async place() { return { ok: true }; },
     });
     try {
@@ -648,7 +655,17 @@ describe('trading routes', () => {
       const row = (listed.body.executors as Array<{ id: string; venue?: string; marketType?: string }>)
         .find((executor) => executor.id === 'paper:tencent:stock:1d');
       // 不显式声明时 id 会被切成 `stock:1d`，台账会去查一个不存在的市场。
-      expect(row).toMatchObject({ venue: 'tencent', marketType: 'stock' });
+      expect(row).toMatchObject({
+        venue: 'tencent',
+        marketType: 'stock',
+        timeframe: '1d',
+        settleCurrency: 'CNY',
+        accountKind: 'cash',
+        supportsLeverage: false,
+        supportsShort: false,
+        fees: { takerBps: 3 },
+        lotSize: 100,
+      });
     } finally {
       dispose();
     }

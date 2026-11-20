@@ -41,6 +41,7 @@ export function szseExecutionFacet(venue: string, market: string): ExecutionFace
       marketType: one,
       scope,
       rules: SZSE_ETF_RULES,
+      timeframe: '1d',
       now: scope.now,
     }),
   };

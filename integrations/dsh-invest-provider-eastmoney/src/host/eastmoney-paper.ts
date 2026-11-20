@@ -134,6 +134,8 @@ export interface EastmoneyPaperOptions {
   readonly venue: string;
   /** 湖的市场键（`etf` / `stock`），与 `lakeMarketTypeOf(venue)` 同一取值。 */
   readonly market: string;
+  /** 只认这个周期的已安装 bar（东财湖目前是日线）。 */
+  readonly timeframe?: string;
   readonly scope: ExecutorScope;
   /** 时钟（测试注入）。 */
   readonly now?: () => number;
@@ -250,7 +252,7 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
   async function barOf(code: string): Promise<PaperBar | undefined> {
     if (data === undefined) return undefined;
     try {
-      return await data.bar(options.venue, options.market, code);
+      return await data.bar(options.venue, options.market, code, options.timeframe);
     } catch {
       // 湖没起来/读失败：对模拟盘就是「没有已安装数据」，不回退实时行情。
       return undefined;
@@ -406,6 +408,13 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
     // `market` 是核心的「现货/衍生品」轴；湖的市场键是 `options.market`（etf/stock）。
     market: 'spot',
     marketType: options.market,
+    settleCurrency: 'CNY',
+    accountKind: 'cash',
+    supportsLeverage: false,
+    supportsShort: false,
+    fees: { takerBps: 2.5 },
+    lotSize: 100,
+    ...(options.timeframe === undefined ? {} : { timeframe: options.timeframe }),
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],
