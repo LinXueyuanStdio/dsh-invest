@@ -5,10 +5,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
-import {
-  MarketSurface,
-  type OpenInstrumentTarget,
-} from '../../src/client/components/market-surface.tsx';
+import { MarketSurface } from '../../src/client/components/market-surface.tsx';
+import type { OpenInstrumentTarget } from '../../src/client/types.ts';
 import { createLocaleSource, DICT_EN, DICT_ZH, type LocaleSource } from '../../src/client/i18n.ts';
 import {
   createDatasetCacheClient,
