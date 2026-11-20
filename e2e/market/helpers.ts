@@ -61,6 +61,33 @@ export async function openMarketTab(page: Page, id: string): Promise<Locator> {
   return marketPanel(page, id);
 }
 
+/**
+ * 等一个榜单出数；上游偶发失败时点页面自己的重试（最多 3 次）再等。
+ *
+ * 东财 `push2` 在部分网络下会间歇性回 200 + 空 body（镜像主机也可能一起不可达），
+ * 所以故事不能把「这次上游抽风」当成页面坏了：它用的是产品自己的恢复入口，并在
+ * 仍拿不到数据时**跳过**而不是判红（与 Lixinger/FMP 无凭据时跳过的口径一致）。
+ * @param page - 页面。
+ * @param panel - 该分类的面板。
+ * @param timeoutMs - 总预算。
+ * @returns 是否拿到至少一行。
+ */
+export async function waitForRows(page: Page, panel: Locator, timeoutMs = 75_000): Promise<boolean> {
+  const rows = panel.locator('.dsh-invest-market-row, .dsh-invest-market-quote-item');
+  const deadline = Date.now() + timeoutMs;
+  let attempts = 0;
+  while (Date.now() < deadline) {
+    if (await rows.count() > 0) return true;
+    const retry = panel.locator('.dsh-invest-market-notice .dsh-invest-market-text-button').first();
+    if (await retry.count() > 0) {
+      attempts += 1;
+      await retry.click({ timeout: 3_000 }).catch(() => {});
+    }
+    await page.waitForTimeout(attempts === 0 ? 10_000 : 4_000);
+  }
+  return (await rows.count()) > 0;
+}
+
 export async function openMarket(page: Page): Promise<Locator> {
   await openChart(page);
   // 干净 profile 的首启模态（登录/预览）会盖在导航上；openChart 在图表已可见时

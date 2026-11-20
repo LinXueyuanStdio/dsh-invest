@@ -1,0 +1,134 @@
+/**
+ * 海外分类页：港股 / 美股 / 期货 / 黄金共用的一页。
+ *
+ * 四页的差别只有「订阅哪条 dataset、按什么分组、缺什么要说明」，所以是一个带配置
+ * 的页面，不是四份复制。分组标题与资产标签都走字典（载荷里没有名字，见
+ * `quote-board` 的注释）。
+ *
+ * @module dsh-invest-market/client/tabs/quote-tab
+ */
+
+import type { ReactNode } from 'react';
+import { useDataset } from '../use-dataset.ts';
+import type { DictKey } from '../i18n.ts';
+import type { OverseasPayload } from '../market-data.ts';
+import type { MarketTabProps } from '../types.ts';
+import { QuoteBoard, type QuoteBoardGroup } from '../components/modules/quote-board.tsx';
+import {
+  Section,
+  SectionBody,
+  SkeletonRows,
+  dataChip,
+  maybeChip,
+  retryActionOf,
+  useLocale,
+  useReportDataTime,
+} from '../components/modules/shared.tsx';
+
+/** 一个海外分类页的配置。 */
+export interface QuotePageConfig {
+  /** dataset id（`sina:hk` / `sina:us` / `sina:futures` / `sina:metals`）。 */
+  readonly datasetId: string;
+  /** 分级组：组标题 + 资产 id。 */
+  readonly groups: readonly QuoteBoardGroup[];
+  /** 页脚说清覆盖到哪、还差什么。 */
+  readonly noteKey: DictKey;
+  /** 点一格时打开的标的 id。 */
+  readonly instrumentOf: (id: string) => string;
+}
+
+/** 港股：三大指数 + 蓝筹。 */
+export const HK_QUOTE_CONFIG: QuotePageConfig = {
+  datasetId: 'sina:hk',
+  groups: [
+    { id: 'indices', titleKey: 'quotes.group.indices', ids: ['hsi', 'hscei', 'hstech'] },
+    { id: 'blueChips', titleKey: 'quotes.group.hkBlue', ids: ['00700', '09988', '03690', '01810', '00939', '02318', '00388'] },
+  ],
+  noteKey: 'quotes.note.hk',
+  instrumentOf: (id) => `sina:hk:${id}`,
+};
+
+/** 美股：三大指数 + 科技龙头。 */
+export const US_QUOTE_CONFIG: QuotePageConfig = {
+  datasetId: 'sina:us',
+  groups: [
+    { id: 'indices', titleKey: 'quotes.group.indices', ids: ['dji', 'ixic', 'spx'] },
+    { id: 'megaCaps', titleKey: 'quotes.group.usMega', ids: ['aapl', 'msft', 'nvda', 'tsla', 'amzn', 'googl', 'meta'] },
+  ],
+  noteKey: 'quotes.note.us',
+  instrumentOf: (id) => `sina:us:${id}`,
+};
+
+/** 期货：国内商品主连 + 外盘。 */
+export const FUTURES_QUOTE_CONFIG: QuotePageConfig = {
+  datasetId: 'sina:futures',
+  groups: [
+    { id: 'domestic', titleKey: 'quotes.group.futuresDomestic', ids: ['au', 'ag', 'cu', 'rb', 'i', 'sc', 'ru', 'm'] },
+    { id: 'overseas', titleKey: 'quotes.group.futuresOverseas', ids: ['gc', 'si', 'cl', 'oil'] },
+  ],
+  noteKey: 'quotes.note.futures',
+  instrumentOf: (id) => `sina:futures:${id}`,
+};
+
+/** 黄金：伦敦金银现货 + 纽约/上海期货。 */
+export const GOLD_QUOTE_CONFIG: QuotePageConfig = {
+  datasetId: 'sina:metals',
+  groups: [
+    { id: 'spot', titleKey: 'quotes.group.metalsSpot', ids: ['xau', 'xag'] },
+    { id: 'futures', titleKey: 'quotes.group.metalsFutures', ids: ['gc', 'si', 'au', 'ag'] },
+  ],
+  noteKey: 'quotes.note.gold',
+  instrumentOf: (id) => `sina:metals:${id}`,
+};
+
+/**
+ * 一个海外分类页。
+ * @param props - 页面 props + 配置。
+ * @returns 页面内容。
+ */
+export function QuoteTab(props: MarketTabProps & { readonly config: QuotePageConfig }): ReactNode {
+  const { data, cache, nonce, localeSource, config } = props;
+  const { t, locale } = useLocale(localeSource);
+  const state = useDataset<OverseasPayload>(data, config.datasetId, undefined, nonce, cache);
+  useReportDataTime([state], props.onDataTime);
+
+  return (
+    <div className="dsh-invest-market-page">
+      <Section
+        kind="quotes"
+        title={t('section.quotes')}
+        chips={maybeChip(dataChip(t, state, locale))}
+        retry={retryActionOf(t, state)}
+      >
+        <SectionBody state={state} t={t} closed={false} skeleton={<SkeletonRows rows={3} />}>
+          {(value) => (
+            <QuoteBoard
+              value={value}
+              groups={config.groups}
+              t={t}
+              locale={locale}
+              {...(props.onOpenInstrument === undefined
+                ? {}
+                : {
+                  onOpen: (id, quote) => {
+                    props.onOpenInstrument?.({
+                      instrumentId: config.instrumentOf(id),
+                      template: 'market:quote',
+                      name: t(`quote.${id}` as DictKey),
+                      price: quote.price,
+                      changePct: quote.changePct,
+                    });
+                  },
+                })}
+            />
+          )}
+        </SectionBody>
+      </Section>
+
+      <section className="dsh-invest-market-provider-note" aria-label={t('category.provider.title')}>
+        <h3 className="dsh-invest-market-provider-note-title">{t('category.provider.title')}</h3>
+        <p className="dsh-invest-market-provider-note-body">{t(config.noteKey)}</p>
+      </section>
+    </div>
+  );
+}

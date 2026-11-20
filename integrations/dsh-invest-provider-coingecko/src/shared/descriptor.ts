@@ -47,6 +47,9 @@ export const SEARCH_PATH = '/api/v3/search';
 /** 币种资料路径(后面拼 `<id>`)。 */
 export const COINS_PATH = '/api/v3/coins';
 
+/** 市值榜路径(行情页「加密货币」分类的前 N 个币)。 */
+export const MARKETS_PATH = '/api/v3/coins/markets';
+
 /**
  * 币种资料的查询串。
  *
@@ -62,6 +65,17 @@ export const DEFAULT_API_KEY_ENV = 'COINGECKO_API_KEY';
 
 /** Key 在请求头里的名字:CoinGecko 的 demo 端点认这一个。 */
 export const API_KEY_HEADER = 'x-cg-demo-api-key';
+
+/**
+ * 公共端点要求带一个像样的 UA。
+ *
+ * 不带时会拿到 Cloudflare 的 **403**（不是 429）：本机实测 Node 默认 UA 能过，但
+ * 宿主出站口（走本机代理）不带 UA 就被挡。所以显式声明，两个面共用。
+ */
+export const REQUEST_HEADERS = {
+  'user-agent': 'dsh-invest-provider-coingecko/0.1 (+https://github.com/LinXueyuanStdio/dsh-invest)',
+  accept: 'application/json',
+} as const;
 
 /**
  * 搜索/资料缓存的有效期。

@@ -18,6 +18,15 @@ export const MOVERS_PARAMS = Object.freeze({ limit: 5 });
 /** 两组板块热点：每组 5 行。 */
 export const HOTSPOTS_PARAMS = Object.freeze({ limit: 5 });
 
+/** 场内 ETF：20 行（东财按成交额降序）。 */
+export const ETF_QUOTES_PARAMS = Object.freeze({ limit: 20 });
+
+/** 可转债：20 行（新浪按成交额降序）。 */
+export const CONVERTIBLES_PARAMS = Object.freeze({ limit: 20 });
+
+/** 加密货币：12 个（CoinGecko 按市值降序）。 */
+export const TOP_COINS_PARAMS = Object.freeze({ limit: 12 });
+
 /** 热门板块：10 行。 */
 export const HOT_SECTORS_PARAMS = Object.freeze({ limit: 10 });
 

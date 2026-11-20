@@ -7,7 +7,7 @@
  * @module dsh-invest-provider-coingecko/host/url
  */
 
-import { API_BASE, COINS_PATH, COIN_QUERY, SEARCH_PATH } from '../shared/descriptor.ts';
+import { API_BASE, COINS_PATH, COIN_QUERY, MARKETS_PATH, SEARCH_PATH } from '../shared/descriptor.ts';
 
 /**
  * 币种搜索 URL。
@@ -27,4 +27,24 @@ export function searchUrl(base: string, baseUrl: string = API_BASE): string {
  */
 export function coinUrl(id: string, baseUrl: string = API_BASE): string {
   return `${baseUrl}${COINS_PATH}/${encodeURIComponent(id)}?${COIN_QUERY}`;
+}
+
+/**
+ * 市值榜 URL。
+ *
+ * 排序与涨幅字段都写在查询串里，客户端不用再算一遍；`page=1` 是显式的 ——
+ * 参数变了就是另一份 dataset 身份，不做分页。
+ * @param limit - 行数（已经过 1–50 校验）。
+ * @param baseUrl - 端点 origin(测试可换)。
+ * @returns 完整 URL(不含 Key)。
+ */
+export function marketsUrl(limit: number, baseUrl: string = API_BASE): string {
+  const query = new URLSearchParams({
+    vs_currency: 'usd',
+    order: 'market_cap_desc',
+    per_page: String(limit),
+    page: '1',
+    price_change_percentage: '24h',
+  });
+  return `${baseUrl}${MARKETS_PATH}?${query.toString()}`;
 }

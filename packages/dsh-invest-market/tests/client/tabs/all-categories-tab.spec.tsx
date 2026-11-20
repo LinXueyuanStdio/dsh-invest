@@ -65,7 +65,7 @@ describe('AllCategoriesTab', () => {
     expect(view.text()).toContain('A-shares');
   });
 
-  it('覆盖度徽标三态：完整 / 部分 / 暂无', async () => {
+  it('覆盖度徽标：每行都有，完整与部分各归各位', async () => {
     const { view } = mountAll();
     mounted = view;
     await flush();
@@ -75,8 +75,12 @@ describe('AllCategoriesTab', () => {
       return row?.querySelector('.dsh-invest-market-category-badge')?.textContent ?? '';
     };
     expect(badge('global')).toBe('Full');
+    expect(badge('crypto')).toBe('Full');
     expect(badge('hk')).toBe('Partial');
-    expect(badge('crypto')).toBe('None');
+    expect(badge('etf')).toBe('Partial');
+    // 十个分类都有界面后不再有 none；每行都仍必须带一个徽标。
+    const badges = view.queryAll('.dsh-invest-market-category-badge');
+    expect(badges).toHaveLength(9);
     const row = view.queryAll('.dsh-invest-market-category-row')
       .find((one) => one.getAttribute('data-category') === 'futures');
     expect(row?.querySelector('.dsh-invest-market-category-badge')?.className).toContain('is-partial');

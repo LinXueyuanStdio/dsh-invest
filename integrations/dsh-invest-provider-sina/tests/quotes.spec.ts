@@ -1,0 +1,399 @@
+/// <reference types="node" />
+import { describe, expect, it } from 'vitest';
+import type { EgressPort } from 'dsh-invest';
+import {
+  convertiblesLimitOf,
+  DatasetError,
+  parseAssignments,
+  parseConvertiblesPayload,
+  parseQuotesPayload,
+  parseSinaQuote,
+  sinaConvertiblesUrl,
+  sinaDatasets,
+  sinaQuotesUrl,
+} from '../src/host/datasets.ts';
+import {
+  CONVERTIBLES_DEFAULT_LIMIT,
+  SINA_CONVERTIBLES_DATASET,
+  SINA_CONVERTIBLES_URL,
+  SINA_FUTURES_ASSETS,
+  SINA_FUTURES_DATASET,
+  SINA_HK_ASSETS,
+  SINA_HK_DATASET,
+  SINA_METALS_ASSETS,
+  SINA_METALS_DATASET,
+  SINA_REFERER,
+  SINA_US_ASSETS,
+  SINA_US_DATASET,
+  type SinaConvertiblesPayload,
+  type SinaQuotesPayload,
+} from '../src/shared/datasets.ts';
+
+/**
+ * 真实响应（2026-11-21 抓取）。上游是 GBK，但本包只读 ASCII 的数值列，fixture 用
+ * UTF-8 写不影响解析；中文名本来就不进载荷。`gb_$dji` / `gb_$inx` 的 `$` 是上游
+ * 代码的一部分。
+ */
+const HK_HSI = 'var hq_str_rt_hkHSI="HSI,恒生指数,22482.390,22841.619,22593.510,22307.420,22410.801,-430.820,-1.890,0.000,0.000,270299646.695,14567129867,0.000,0.000,28056.100,22518.000,2026/11/20,16:09:27,,,,,,";';
+const HK_00700 = 'var hq_str_rt_hk00700="TENCENT,腾讯控股,341.000,348.400,349.600,339.600,344.000,-4.400,-1.263,343.800,344.000,14089992865.680,41094469,12.500,0.000,631.641,339.600,2026/11/20,16:08:36,100|0,N|Y|Y,343.600|326.600|360.600,0|||0.000|0.000|0.000, |0,Y";';
+const US_DJI = 'var hq_str_gb_$dji="道琼斯,48917.9883,-0.36,2026-11-21 00:42:24,-179.0700,49071.8203,49594.8984,48914.7383,54744.3281,45057.2812,380119908,710393235,0,0.00,--,0.00,0.00,0.00,0.00,0,0,0.0000,0.00,0.0000,,Nov 20 11:42AM EST,49097.0586,0,1,2026";';
+const US_AAPL = 'var hq_str_gb_aapl="苹果,346.2700,-0.84,2026-11-21 00:42:38,-2.9400,352.8650,354.3400,346.2600,360.8300,242.3500,22036526,39238490,5032058660793,8.30,41.720000,0.00,0.00,0.00,0.00,14532181999,63,0.0000,0.00,0.00,,Nov 20 11:42AM EST,349.2100,0,1,2026,7709978649.0000,0.0000,0.0000,0.0000,0.0000,349.2100,0,0";';
+const HF_GC = 'var hq_str_hf_GC="3542.890,,3546.200,3546.400,3638.100,3514.900,00:42:43,3685.500,3633.800,0,1,11,2026-11-21,纽约黄金,0";';
+const HF_XAU = 'var hq_str_hf_XAU="3544.96,3625.010,3544.96,3545.31,3636.63,3514.62,00:42:00,3625.01,3628.88,0,0,0,2026-11-21,伦敦金（现货黄金）";';
+const NF_AU0 = 'var hq_str_nf_AU0="黄金连续,004244,771.000,773.660,760.360,0.000,764.780,764.860,764.840,0.000,778.640,2,1,154037.000,114382,沪,黄金,2026-11-21,1,,,,,,,,,768.010,764.760,2,764.700,1,764.660,1,764.540,3,764.880,2,765.000,1,765.100,2,765.120,2";';
+const NF_IF0 = 'var hq_str_nf_IF0="3889.800,3889.800,3836.000,3869.000,103707,400258664.200,188038.000,3869.000,0.000,4307.200,3524.400,0.000,0.000,3925.800,3915.800,185046.000,3868.600,1,0.000,0,0.000,0,0.000,0,0.000,0,3869.000,2,0.000,0,0.000,0,0.000,0,0.000,0,2026-11-20,15:00:00,400,1,,,,,,,,,3859.514,沪深300指数期货连续";';
+
+const SAMPLE = [
+  HK_HSI, HK_00700, US_DJI, US_AAPL, HF_GC, HF_XAU, NF_AU0, NF_IF0,
+].join('\n');
+
+/** 可转债 JSON（截断但字段完整）。 */
+const CONVERTIBLE = {
+  symbol: 'sh111012',
+  code: '111012',
+  name: '福新转债',
+  trade: '736.697',
+  pricechange: 16.922,
+  changepercent: 2.351,
+  buy: '735.960',
+  sell: '736.000',
+  settlement: '719.775',
+  open: '726.000',
+  high: '794.766',
+  low: '723.000',
+  volume: 12465540,
+  amount: 9428647043,
+  ticktime: '15:00:00',
+};
+
+function port(handler: (url: string, init?: unknown) => { status?: number; body: unknown }): {
+  port: EgressPort;
+  calls: Array<{ url: string; init?: unknown }>;
+} {
+  const calls: Array<{ url: string; init?: unknown }> = [];
+  return {
+    calls,
+    port: {
+      async fetchJson(url: string, init?: unknown) {
+        calls.push(init === undefined ? { url } : { url, init });
+        const { status = 200, body } = handler(url, init);
+        return { status, body };
+      },
+    },
+  };
+}
+
+function readContext(egress: EgressPort, params: Record<string, unknown> = {}) {
+  return { params, port: egress, signal: new AbortController().signal };
+}
+
+describe('parseSinaQuote', () => {
+  const rows = parseAssignments(SAMPLE);
+
+  it('认得上游带 $ 的美股代码', () => {
+    expect([...rows.keys()]).toContain('gb_$dji');
+  });
+
+  it('港股指数：开/昨收/高低/最新 + 上游涨跌与日期时间', () => {
+    expect(parseSinaQuote('hsi', 'rt_hkHSI', rows.get('rt_hkHSI')!)).toEqual({
+      id: 'hsi',
+      price: 22410.801,
+      previousClose: 22841.619,
+      open: 22482.39,
+      high: 22593.51,
+      low: 22307.42,
+      change: -430.82,
+      changePct: -1.89,
+      marketTime: '2026/11/20 16:09:27',
+    });
+  });
+
+  it('港股个股：同一套列位', () => {
+    expect(parseSinaQuote('00700', 'rt_hk00700', rows.get('rt_hk00700')!)).toEqual({
+      id: '00700',
+      price: 344,
+      previousClose: 348.4,
+      open: 341,
+      high: 349.6,
+      low: 339.6,
+      change: -4.4,
+      changePct: -1.263,
+      marketTime: '2026/11/20 16:08:36',
+    });
+  });
+
+  it('美股指数：昨收在第 25 列，行情时间已是完整时间戳', () => {
+    expect(parseSinaQuote('dji', 'gb_$dji', rows.get('gb_$dji')!)).toEqual({
+      id: 'dji',
+      price: 48917.9883,
+      previousClose: 49097.0586,
+      open: 49071.8203,
+      high: 49594.8984,
+      low: 48914.7383,
+      change: -179.07,
+      changePct: -0.36,
+      marketTime: '2026-11-21 00:42:24',
+    });
+  });
+
+  it('美股个股：列位同上', () => {
+    expect(parseSinaQuote('aapl', 'gb_aapl', rows.get('gb_aapl')!)).toEqual({
+      id: 'aapl',
+      price: 346.27,
+      previousClose: 349.21,
+      open: 352.865,
+      high: 354.34,
+      low: 346.26,
+      change: -2.94,
+      changePct: -0.84,
+      marketTime: '2026-11-21 00:42:38',
+    });
+  });
+
+  it('外盘：价格在第 0 列、昨收在第 7 列，涨跌自己算', () => {
+    expect(parseSinaQuote('gc', 'hf_GC', rows.get('hf_GC')!)).toEqual({
+      id: 'gc',
+      price: 3542.89,
+      previousClose: 3685.5,
+      open: 3633.8,
+      high: 3638.1,
+      low: 3514.9,
+      change: -142.61,
+      changePct: -3.869489,
+      marketTime: '2026-11-21 00:42:43',
+    });
+  });
+
+  it('外盘现货金：同一套列位', () => {
+    expect(parseSinaQuote('xau', 'hf_XAU', rows.get('hf_XAU')!)).toEqual({
+      id: 'xau',
+      price: 3544.96,
+      previousClose: 3625.01,
+      open: 3628.88,
+      high: 3636.63,
+      low: 3514.62,
+      change: -80.05,
+      changePct: -2.20827,
+      marketTime: '2026-11-21 00:42:00',
+    });
+  });
+
+  it('国内商品：开高低/最新/昨结算按上游列位，涨跌自己算', () => {
+    expect(parseSinaQuote('au', 'nf_AU0', rows.get('nf_AU0')!)).toEqual({
+      id: 'au',
+      price: 764.84,
+      previousClose: 778.64,
+      open: 771,
+      high: 773.66,
+      low: 760.36,
+      change: -13.8,
+      changePct: -1.772321,
+      marketTime: '2026-11-21',
+    });
+  });
+
+  it('中金所 nf_ 行（字段 0 是纯数字）不解析，交给调用方记 unavailable', () => {
+    expect(parseSinaQuote('if', 'nf_IF0', rows.get('nf_IF0')!)).toBeUndefined();
+  });
+
+  it('关键字段缺失/非数时 undefined', () => {
+    expect(parseSinaQuote('hsi', 'rt_hkHSI', ['HSI', '恒生指数', '', '', '', '', '', '', '']))
+      .toBeUndefined();
+    expect(parseSinaQuote('dji', 'gb_$dji', ['道琼斯', '', '', ''])).toBeUndefined();
+    expect(parseSinaQuote('gc', 'hf_GC', [])).toBeUndefined();
+    expect(parseSinaQuote('au', 'nf_AU0', [])).toBeUndefined();
+  });
+});
+
+describe('parseQuotesPayload', () => {
+  it('按资产表顺序返回，unavailable 为空', () => {
+    const assets = [
+      { id: 'hsi', symbol: 'rt_hkHSI' },
+      { id: '00700', symbol: 'rt_hk00700' },
+      { id: 'gc', symbol: 'hf_GC' },
+    ];
+    const payload = parseQuotesPayload(SAMPLE, assets);
+    expect(payload.quotes.map((one) => one.id)).toEqual(['hsi', '00700', 'gc']);
+    expect(payload.unavailable).toEqual([]);
+  });
+
+  it('坏行只进 unavailable，不影响好行；缺代码也算坏行', () => {
+    const body = [
+      HK_HSI,
+      'var hq_str_rt_hk00700="TENCENT,腾讯控股,341.000";',
+      HF_GC,
+    ].join('\n');
+    const assets = [
+      { id: 'hsi', symbol: 'rt_hkHSI' },
+      { id: '00700', symbol: 'rt_hk00700' },
+      { id: 'gc', symbol: 'hf_GC' },
+      { id: 'tsla', symbol: 'gb_tsla' },
+    ];
+    const payload = parseQuotesPayload(body, assets);
+    expect(payload.quotes.map((one) => one.id)).toEqual(['hsi', 'gc']);
+    expect(payload.unavailable).toEqual(['00700', 'tsla']);
+  });
+
+  it('没有可识别行 / 全部解析失败 / 非文本 → upstream-error', () => {
+    expect(() => parseQuotesPayload('<html>blocked</html>', SINA_HK_ASSETS))
+      .toThrowError(DatasetError);
+    expect(() => parseQuotesPayload('var hq_str_rt_hk00700="TENCENT,腾讯控股,341.000";', [
+      { id: '00700', symbol: 'rt_hk00700' },
+    ])).toThrowError(DatasetError);
+    expect(() => parseQuotesPayload({ quotes: [] }, SINA_HK_ASSETS))
+      .toThrowError(DatasetError);
+  });
+});
+
+describe('convertibles', () => {
+  it('limit：缺省 20、显式值原样进 URL', () => {
+    expect(convertiblesLimitOf({})).toBe(CONVERTIBLES_DEFAULT_LIMIT);
+    expect(convertiblesLimitOf({ limit: 37 })).toBe(37);
+    expect(sinaConvertiblesUrl(37)).toBe(
+      `${SINA_CONVERTIBLES_URL}?page=1&num=37&sort=amount&asc=0&node=hskzz_z`,
+    );
+  });
+
+  it('limit 越界/非整数/未知参数 → bad-args', () => {
+    for (const params of [{ limit: 0 }, { limit: 101 }, { limit: 1.5 }, { limit: '20' }, { page: 1 }]) {
+      expect(() => convertiblesLimitOf(params)).toThrowError(DatasetError);
+    }
+  });
+
+  it('字段映射：数值字段照上游，ticktime 进 marketTime', () => {
+    const payload = parseConvertiblesPayload([CONVERTIBLE]);
+    expect(payload.rows).toEqual([{
+      code: '111012',
+      name: '福新转债',
+      price: 736.697,
+      change: 16.922,
+      changePct: 2.351,
+      open: 726,
+      high: 794.766,
+      low: 723,
+      amount: 9428647043,
+      volume: 12465540,
+      marketTime: '15:00:00',
+    }]);
+  });
+
+  it('空数组 / 不是数组 → upstream-error', () => {
+    expect(() => parseConvertiblesPayload([])).toThrowError(DatasetError);
+    expect(() => parseConvertiblesPayload({ rows: [] })).toThrowError(DatasetError);
+  });
+});
+
+describe('dataset', () => {
+  it('sinaDatasets() 含五个新 id，顺序与轮询下限固定', () => {
+    const datasets = sinaDatasets();
+    expect(datasets.map((one) => one.id)).toEqual([
+      'sina:global',
+      SINA_HK_DATASET,
+      SINA_US_DATASET,
+      SINA_FUTURES_DATASET,
+      SINA_METALS_DATASET,
+      SINA_CONVERTIBLES_DATASET,
+      'sina:index-constituents',
+      'sina:option-chain',
+    ]);
+    for (const id of [
+      SINA_HK_DATASET, SINA_US_DATASET, SINA_FUTURES_DATASET, SINA_METALS_DATASET,
+    ]) {
+      const one = datasets.find((dataset) => dataset.id === id)!;
+      expect(one.minIntervalMs).toBe(10_000);
+      expect(one.cacheTtlMs).toBe(10_000);
+      expect(one.maxBytes).toBe(64 * 1024);
+    }
+    const list = datasets.find((one) => one.id === SINA_CONVERTIBLES_DATASET)!;
+    expect(list.minIntervalMs).toBe(30_000);
+    expect(list.cacheTtlMs).toBe(30_000);
+  });
+
+  it('四个快照各只请求一次、带上游全部代码并带 Referer', async () => {
+    const cases: Array<[string, string]> = [
+      [SINA_HK_DATASET, 'https://hq.sinajs.cn/list=rt_hkHSI,rt_hkHSCEI,rt_hkHSTECH,rt_hk00700,rt_hk09988,rt_hk03690,rt_hk01810,rt_hk00939,rt_hk02318,rt_hk00388'],
+      [SINA_US_DATASET, 'https://hq.sinajs.cn/list=gb_$dji,gb_ixic,gb_$inx,gb_aapl,gb_msft,gb_nvda,gb_tsla,gb_amzn,gb_googl,gb_meta'],
+      [SINA_FUTURES_DATASET, 'https://hq.sinajs.cn/list=nf_AU0,nf_AG0,nf_CU0,nf_RB0,nf_I0,nf_SC0,nf_RU0,nf_M0,hf_GC,hf_SI,hf_CL,hf_OIL'],
+      [SINA_METALS_DATASET, 'https://hq.sinajs.cn/list=hf_XAU,hf_XAG,hf_GC,hf_SI,nf_AU0,nf_AG0'],
+    ];
+    for (const [id, expected] of cases) {
+      const { port: egress, calls } = port(() => ({ body: SAMPLE }));
+      const dataset = sinaDatasets({ fetch: egress.fetchJson })
+        .find((one) => one.id === id)!;
+      const payload = await dataset.read(readContext(egress)) as SinaQuotesPayload;
+      expect(payload.quotes.length).toBeGreaterThan(0);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.url).toBe(expected);
+      expect(calls[0]!.init).toMatchObject({
+        headers: { referer: SINA_REFERER },
+      });
+    }
+  });
+
+  it('快照 URL 由资产表拼出（同一份表驱动请求）', () => {
+    expect(sinaQuotesUrl(SINA_HK_ASSETS)).toContain('rt_hk00388');
+    expect(sinaQuotesUrl(SINA_FUTURES_ASSETS)).toContain('hf_OIL');
+    expect(sinaQuotesUrl(SINA_METALS_ASSETS)).toBe(
+      'https://hq.sinajs.cn/list=hf_XAU,hf_XAG,hf_GC,hf_SI,nf_AU0,nf_AG0',
+    );
+  });
+
+  it('快照带参数 → bad-args；HTTP 失败 / 空文本 → upstream-error', async () => {
+    const { port: egress } = port(() => ({ body: SAMPLE }));
+    const dataset = sinaDatasets({ fetch: egress.fetchJson })
+      .find((one) => one.id === SINA_HK_DATASET)!;
+    await expect(dataset.read(readContext(egress, { limit: 1 })))
+      .rejects.toMatchObject({ code: 'bad-args' });
+
+    const failed = sinaDatasets({ fetch: port(() => ({ status: 500, body: null })).port.fetchJson })
+      .find((one) => one.id === SINA_HK_DATASET)!;
+    await expect(failed.read(readContext(port(() => ({ status: 500, body: null })).port)))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+
+    const blank = sinaDatasets({ fetch: port(() => ({ body: '' })).port.fetchJson })
+      .find((one) => one.id === SINA_US_DATASET)!;
+    await expect(blank.read(readContext(port(() => ({ body: '' })).port)))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it('可转债：默认请求 num=20、带 Referer，载荷是映射后的行', async () => {
+    const { port: egress, calls } = port(() => ({ body: [CONVERTIBLE] }));
+    const dataset = sinaDatasets({ fetch: egress.fetchJson })
+      .find((one) => one.id === SINA_CONVERTIBLES_DATASET)!;
+    const payload = await dataset.read(readContext(egress)) as SinaConvertiblesPayload;
+    expect(payload.rows).toHaveLength(1);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe(sinaConvertiblesUrl(20));
+    expect(calls[0]!.url).toContain('num=20');
+    expect(calls[0]!.url).toContain('node=hskzz_z');
+    expect(calls[0]!.init).toMatchObject({
+      headers: { referer: SINA_REFERER },
+    });
+  });
+
+  it('可转债：limit 进 num=，非法 limit 不发出请求', async () => {
+    const { port: egress, calls } = port(() => ({ body: [CONVERTIBLE] }));
+    const dataset = sinaDatasets({ fetch: egress.fetchJson })
+      .find((one) => one.id === SINA_CONVERTIBLES_DATASET)!;
+
+    await dataset.read(readContext(egress, { limit: 37 }));
+    expect(calls[0]!.url).toContain('num=37');
+
+    const before = calls.length;
+    await expect(dataset.read(readContext(egress, { limit: 101 })))
+      .rejects.toMatchObject({ code: 'bad-args' });
+    expect(calls).toHaveLength(before);
+  });
+
+  it('可转债：空列表 / HTTP 失败 → upstream-error', async () => {
+    const empty = sinaDatasets({ fetch: port(() => ({ body: [] })).port.fetchJson })
+      .find((one) => one.id === SINA_CONVERTIBLES_DATASET)!;
+    await expect(empty.read(readContext(port(() => ({ body: [] })).port)))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+
+    const failed = sinaDatasets({ fetch: port(() => ({ status: 503, body: null })).port.fetchJson })
+      .find((one) => one.id === SINA_CONVERTIBLES_DATASET)!;
+    await expect(failed.read(readContext(port(() => ({ status: 503, body: null })).port)))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+});

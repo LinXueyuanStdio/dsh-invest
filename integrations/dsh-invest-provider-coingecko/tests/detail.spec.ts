@@ -118,8 +118,10 @@ describe('成功路径', () => {
     ]) {
       expect(coin?.url).toContain(parameter);
     }
-    expect(search?.headers).toEqual({});
-    expect(coin?.headers).toEqual({});
+    // 公共端点也带 UA/accept（不带会被 Cloudflare 403），但没有 Key。
+    expect(search?.headers).toEqual(expect.objectContaining({ accept: 'application/json' }));
+    expect(coin?.headers).toEqual(expect.objectContaining({ accept: 'application/json' }));
+    expect(JSON.stringify(coin?.headers)).not.toContain('x-cg-demo-api-key');
   });
 
   test('配了 Key:两跳都带 x-cg-demo-api-key,URL 里没有 Key', async () => {
@@ -129,7 +131,7 @@ describe('成功路径', () => {
     expect(result.ok).toBe(true);
     expect(calls).toHaveLength(2);
     for (const call of calls) {
-      expect(call.headers).toEqual({ 'x-cg-demo-api-key': KEY });
+      expect(call.headers).toEqual(expect.objectContaining({ 'x-cg-demo-api-key': KEY }));
       expect(call.url).not.toContain(KEY);
     }
   });
@@ -141,7 +143,7 @@ describe('成功路径', () => {
       const result = await provider(fixedAuth(KEY)).profile!(QUERY, portOf(http));
       expect(result.ok).toBe(true);
       for (const call of calls) {
-        expect(call.headers).toEqual({ 'x-cg-demo-api-key': KEY });
+        expect(call.headers).toEqual(expect.objectContaining({ 'x-cg-demo-api-key': KEY }));
         expect(JSON.stringify(call.headers)).not.toContain('env-key-should-lose');
       }
     } finally {
@@ -156,7 +158,7 @@ describe('成功路径', () => {
       const { http, calls } = router();
       const result = await provider(fixedAuth(undefined)).profile!(QUERY, portOf(http));
       expect(result.ok).toBe(true);
-      expect(calls[0]?.headers).toEqual({});
+      expect(calls[0]?.headers).not.toHaveProperty('x-cg-demo-api-key');
     } finally {
       vi.unstubAllEnvs();
     }
@@ -172,7 +174,7 @@ describe('成功路径', () => {
     });
     expect(result.ok).toBe(true);
     for (const call of calls) {
-      expect(call.headers).toEqual({});
+      expect(call.headers).not.toHaveProperty('x-cg-demo-api-key');
       expect(JSON.stringify(call.headers)).not.toContain('BINANCE');
     }
   });
@@ -185,7 +187,7 @@ describe('成功路径', () => {
     });
     expect(result.ok).toBe(true);
     for (const call of calls) {
-      expect(call.headers).toEqual({ 'x-cg-demo-api-key': 'cg-from-credentials' });
+      expect(call.headers).toEqual(expect.objectContaining({ 'x-cg-demo-api-key': 'cg-from-credentials' }));
     }
   });
 

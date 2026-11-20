@@ -1,0 +1,71 @@
+/**
+ * 市值榜 dataset 的载荷与出厂参数。
+ *
+ * 这是**横截面数据**（前 N 个币），没有标的与周期轴，所以走 dataset 而不是
+ * venue：塞进 venue 会把「一张榜」写成「一条序列」。
+ *
+ * 数值口径全部用 USD（端点写死 `vs_currency=usd`）；缺字段的行由解析层丢弃，
+ * 可选字段缺席时不补 0 —— 卡片能区分「上游没给」与「真的是 0」。
+ *
+ * @module dsh-invest-provider-coingecko/shared/top-coins
+ */
+
+/** dataset id：`<plugin>:<local>`，两段都小写。 */
+export const TOP_COINS_DATASET = 'coingecko:top-coins';
+
+/** 数据集的双语展示名（`/datasets` 目录与插件页状态表读它）。 */
+export const TOP_COINS_TITLE = { zh: '加密市值榜', en: 'Crypto market cap ranking' } as const;
+
+/** 一句话说明。 */
+export const TOP_COINS_DESCRIPTION = {
+  zh: '按市值排序的前 N 个币种（CoinGecko）',
+  en: 'Top N coins by market cap (CoinGecko)',
+} as const;
+
+/** 请求行数的下界。 */
+export const TOP_COINS_LIMIT_MIN = 1;
+
+/** 请求行数的上界；CoinGecko 单页最多 250，这里按界面需要收窄到 50。 */
+export const TOP_COINS_LIMIT_MAX = 50;
+
+/** 不传 `limit` 时取几行。 */
+export const TOP_COINS_DEFAULT_LIMIT = 12;
+
+/**
+ * 轮询下限。
+ *
+ * 公共端点按 IP 限速，30s 与免费档的额度同一量级；再快只会换来 429，而不是
+ * 更及时的数字。
+ */
+export const TOP_COINS_MIN_INTERVAL_MS = 30_000;
+
+/** 读缓存 TTL；与轮询同一量级，避免同时打开两张卡各拉一次上游。 */
+export const TOP_COINS_CACHE_TTL_MS = 30_000;
+
+/** 单份载荷上限；50 行 JSON 只有几十 KB，512KB 留给上游加字段的余量。 */
+export const TOP_COINS_MAX_BYTES = 512 * 1024;
+
+/** 榜单里的一行（字段缺失的可选项不出现，而不是补 0）。 */
+export interface TopCoinRow {
+  /** CoinGecko 的币种 id，如 `bitcoin`。 */
+  readonly id: string;
+  /** 小写币种代码，如 `btc`。 */
+  readonly symbol: string;
+  /** 展示名，如 `Bitcoin`。 */
+  readonly name: string;
+  /** `market_cap_rank`；上游缺失时用本次响应里的序号。 */
+  readonly rank: number;
+  /** 当前价（USD）。 */
+  readonly price: number;
+  /** 24 小时涨跌幅（百分数，`-1.2` 表示 −1.2%）。 */
+  readonly changePct24h: number;
+  /** 市值（USD）；上游没给时不出现。 */
+  readonly marketCap?: number;
+  /** 24 小时成交额（USD）；上游没给时不出现。 */
+  readonly volume24h?: number;
+}
+
+/** 一次市值榜读取的载荷。空数组是合法结果（客户端画空态）。 */
+export interface TopCoinsPayload {
+  readonly rows: readonly TopCoinRow[];
+}

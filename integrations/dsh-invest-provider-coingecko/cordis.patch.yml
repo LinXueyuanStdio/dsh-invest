@@ -1,8 +1,11 @@
-# dsh-invest-provider-coingecko:把 CoinGecko 的币种资料接进「标的详情」。
+# dsh-invest-provider-coingecko:把 CoinGecko 的币种资料与市值榜接进核心。
 #
-# 本包只有 host 半(没有浏览器半),只向 `ctx.invest.provideVenue` 注册一份
-# detail-only manifest(`markets` 为空):`detail` 切面提供 `profile`,给加密标的的
-# 「简况」tab 提供币种资料。
+# 本包只有 host 半(没有浏览器半),向核心注册两个面:
+#
+#  · `ctx.invest.provideVenue` —— 一份 detail-only manifest(`markets` 为空):
+#    `detail` 切面提供 `profile`,给加密标的的「简况」tab 提供币种资料。
+#  · `ctx.invest.provideDatasets` —— `coingecko:top-coins`,行情页「加密货币」
+#    分类的市值榜(前 N 个币,按市值降序)。
 #
 # 不注册行情源、不做盘口、不做资讯:CoinGecko 的 News 端点要 PRO,本包不抓页面
 # 也不伪造新闻;盘口是交易所的事,币种资料里没有五档。

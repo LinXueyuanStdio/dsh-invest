@@ -1,11 +1,12 @@
 /**
- * `sina:global` 的身份、参数与载荷契约（纯常量与类型）。
+ * `sina:*` 的身份、参数与载荷契约（纯常量与类型）。
  *
  * 载荷形状是**卡片与 provider 之间的稳定契约**：不直接透传上游按逗号分隔的
  * 位置字段，上游改列序时只该坏这一层。
  *
- * 这个 dataset 刻意**不认识中文名**：`hq.sinajs.cn` 是 GBK，而宿主出站口按
- * UTF-8 解码，中文名必然乱码。标签由界面按 `id` 自己写，本包只回数值与行情时间。
+ * 行情类 dataset（`global` / `hk` / `us` / `futures` / `metals`）刻意**不认识中文名**：
+ * `hq.sinajs.cn` 是 GBK，而宿主出站口按 UTF-8 解码，中文名必然乱码。标签由界面按
+ * `id` 自己写，本包只回数值与行情时间。`convertibles` 走的是 UTF-8 JSON，中文名可用。
  *
  * @module dsh-invest-provider-sina/shared/datasets
  */
@@ -90,6 +91,160 @@ export interface GlobalPayload {
   readonly quotes: readonly GlobalQuote[];
   /** 这次没解析出有效行情的资产；不是故障，界面照样画其余行。 */
   readonly unavailable: readonly GlobalAssetId[];
+}
+
+/** 港股快照。 */
+export const SINA_HK_DATASET = 'sina:hk';
+
+/** 美股快照。 */
+export const SINA_US_DATASET = 'sina:us';
+
+/** 期货快照（国内商品 + 外盘）。 */
+export const SINA_FUTURES_DATASET = 'sina:futures';
+
+/** 黄金 / 白银快照。 */
+export const SINA_METALS_DATASET = 'sina:metals';
+
+/** 可转债列表。 */
+export const SINA_CONVERTIBLES_DATASET = 'sina:convertibles';
+
+/** 快照轮的轮询下限；与 `sina:global` 同一节奏。 */
+export const QUOTE_MIN_INTERVAL_MS = 10_000;
+
+/** 快照读缓存 TTL；与轮询同一量级，不让两张卡各拉一次。 */
+export const QUOTE_CACHE_TTL_MS = 10_000;
+
+/** 可转债列表变化慢：30s 一次足够，也避开列表接口的风控。 */
+export const LIST_MIN_INTERVAL_MS = 30_000;
+
+/** 列表读缓存 TTL；跟着轮询走。 */
+export const LIST_CACHE_TTL_MS = 30_000;
+
+/** 单份载荷上限；这些响应都是几十 KB 以内，给 64KB 足够并留出上游加字段的余量。 */
+export const SNAPSHOT_MAX_BYTES = 64 * 1024;
+
+/**
+ * 一个快照标的：载荷里的稳定 id + 上游代码。
+ *
+ * id 只在自己的表内唯一；界面按 id 写标签，所以同一张表里不能重名。
+ */
+export interface SinaQuoteAsset {
+  readonly id: string;
+  /** 上游 `list=` 里的写法；前缀决定字段列序。 */
+  readonly symbol: string;
+}
+
+/** 港股：三个指数在前，然后是个股。 */
+export const SINA_HK_ASSETS: readonly SinaQuoteAsset[] = [
+  { id: 'hsi', symbol: 'rt_hkHSI' },
+  { id: 'hscei', symbol: 'rt_hkHSCEI' },
+  { id: 'hstech', symbol: 'rt_hkHSTECH' },
+  { id: '00700', symbol: 'rt_hk00700' },
+  { id: '09988', symbol: 'rt_hk09988' },
+  { id: '03690', symbol: 'rt_hk03690' },
+  { id: '01810', symbol: 'rt_hk01810' },
+  { id: '00939', symbol: 'rt_hk00939' },
+  { id: '02318', symbol: 'rt_hk02318' },
+  { id: '00388', symbol: 'rt_hk00388' },
+];
+
+/** 美股：三个指数在前，然后是个股。 */
+export const SINA_US_ASSETS: readonly SinaQuoteAsset[] = [
+  { id: 'dji', symbol: 'gb_$dji' },
+  { id: 'ixic', symbol: 'gb_ixic' },
+  { id: 'spx', symbol: 'gb_$inx' },
+  { id: 'aapl', symbol: 'gb_aapl' },
+  { id: 'msft', symbol: 'gb_msft' },
+  { id: 'nvda', symbol: 'gb_nvda' },
+  { id: 'tsla', symbol: 'gb_tsla' },
+  { id: 'amzn', symbol: 'gb_amzn' },
+  { id: 'googl', symbol: 'gb_googl' },
+  { id: 'meta', symbol: 'gb_meta' },
+];
+
+/** 期货：国内商品在前（`nf_`），外盘在后（`hf_`）。 */
+export const SINA_FUTURES_ASSETS: readonly SinaQuoteAsset[] = [
+  { id: 'au', symbol: 'nf_AU0' },
+  { id: 'ag', symbol: 'nf_AG0' },
+  { id: 'cu', symbol: 'nf_CU0' },
+  { id: 'rb', symbol: 'nf_RB0' },
+  { id: 'i', symbol: 'nf_I0' },
+  { id: 'sc', symbol: 'nf_SC0' },
+  { id: 'ru', symbol: 'nf_RU0' },
+  { id: 'm', symbol: 'nf_M0' },
+  { id: 'gc', symbol: 'hf_GC' },
+  { id: 'si', symbol: 'hf_SI' },
+  { id: 'cl', symbol: 'hf_CL' },
+  { id: 'oil', symbol: 'hf_OIL' },
+];
+
+/** 黄金 / 白银：伦敦现货在前，纽约期货与沪金沪银在后。 */
+export const SINA_METALS_ASSETS: readonly SinaQuoteAsset[] = [
+  { id: 'xau', symbol: 'hf_XAU' },
+  { id: 'xag', symbol: 'hf_XAG' },
+  { id: 'gc', symbol: 'hf_GC' },
+  { id: 'si', symbol: 'hf_SI' },
+  { id: 'au', symbol: 'nf_AU0' },
+  { id: 'ag', symbol: 'nf_AG0' },
+];
+
+/** 港股 / 美股 / 期货 / 黄金的一段行情。数值缺失时显式 `null`，不是省略键。 */
+export interface SinaQuote {
+  readonly id: string;
+  readonly price: number;
+  /** 昨收；解析要求它有值，否则这行进 `unavailable`。 */
+  readonly previousClose: number | null;
+  readonly open: number | null;
+  readonly high: number | null;
+  readonly low: number | null;
+  readonly change: number;
+  /** 百分数：`-1.89` 表示 −1.89%。 */
+  readonly changePct: number;
+  /** 上游的行情时间（原样拼接，可能为空）。 */
+  readonly marketTime?: string;
+}
+
+/** 一次快照。 */
+export interface SinaQuotesPayload {
+  readonly quotes: readonly SinaQuote[];
+  /** 这次没解析出有效行的 id；不是故障，界面照样画其余行。 */
+  readonly unavailable: readonly string[];
+}
+
+/** 可转债列表端点（UTF-8 JSON）。 */
+export const SINA_CONVERTIBLES_URL =
+  'https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData';
+
+/** 可转债缺省条数。 */
+export const CONVERTIBLES_DEFAULT_LIMIT = 20;
+
+/** 可转债单次条数上限；上游列表一页给得动，再大也没人看。 */
+export const CONVERTIBLES_MAX_LIMIT = 100;
+
+/** 可转债的一行（JSON 接口给的是 UTF-8，中文名可用）。 */
+export interface SinaConvertibleRow {
+  /** 6 位代码。 */
+  readonly code: string;
+  readonly name: string;
+  readonly price: number;
+  /** 价格差。 */
+  readonly change: number;
+  /** 百分数：`2.351` 表示 +2.351%。 */
+  readonly changePct: number;
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
+  /** 成交额（元）。 */
+  readonly amount?: number;
+  /** 成交量（张）。 */
+  readonly volume?: number;
+  /** 上游 `ticktime`，如 `15:00:00`。 */
+  readonly marketTime?: string;
+}
+
+/** `sina:convertibles` 的载荷。 */
+export interface SinaConvertiblesPayload {
+  readonly rows: readonly SinaConvertibleRow[];
 }
 
 /** 指数成分（GBK HTML 回退源）。 */

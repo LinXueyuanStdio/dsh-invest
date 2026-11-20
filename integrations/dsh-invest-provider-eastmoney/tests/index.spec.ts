@@ -68,7 +68,7 @@ function start(services: Record<string, unknown> = {}) {
 }
 
 describe('apply', () => {
-  it('用两个动态注入注册行情、十二个榜单与七张卡片', () => {
+  it('用两个动态注入注册行情、二十一个榜单与七张卡片', () => {
     const host = start();
     expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investHomeCards']]);
 

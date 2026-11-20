@@ -45,16 +45,16 @@ describe('分类注册表', () => {
     }
   });
 
-  it('覆盖度与数据源自洽：none 不订阅任何 dataset，且必须说明缺什么', () => {
+  it('覆盖度与数据源自洽：每个分类都订阅 dataset，部分覆盖必须点名缺什么', () => {
     for (const meta of CATEGORY_META) {
+      if (meta.id === 'all') continue; // 索引页不订阅数据
       if (meta.coverage === 'none') {
         expect(meta.datasets, `${meta.id} 没有数据源却声明了 dataset`).toEqual([]);
-        expect(meta.providerKey, `${meta.id} 缺 provider 说明`).toBeTypeOf('string');
+      } else {
+        expect(meta.datasets.length, `${meta.id} 没有订阅任何 dataset`).toBeGreaterThan(0);
       }
-      if (meta.coverage === 'partial') {
-        expect(meta.datasets.length, `${meta.id} 部分覆盖却没有数据源`).toBeGreaterThan(0);
-        expect(meta.assets?.length ?? 0, `${meta.id} 部分覆盖却没有资产`).toBeGreaterThan(0);
-        expect(meta.providerKey, `${meta.id} 部分覆盖却没有缺口说明`).toBeTypeOf('string');
+      if (meta.coverage === 'partial' || meta.coverage === 'none') {
+        expect(meta.providerKey, `${meta.id} 缺 provider 说明`).toBeTypeOf('string');
       }
       // 声明了 dataset 的分类，dataset id 必须是 `<plugin>:<local>`。
       for (const id of meta.datasets) expect(id).toMatch(/^[a-z-]+:[a-z0-9-]+$/);
@@ -63,27 +63,24 @@ describe('分类注册表', () => {
 
   it('覆盖分工与现有 provider 一致', () => {
     const byId = new Map(CATEGORY_META.map((one) => [one.id, one]));
-    expect(byId.get('global')?.coverage).toBe('full');
-    expect(byId.get('a-share')?.coverage).toBe('full');
-    for (const id of ['hk', 'us', 'futures', 'gold'] as const) {
-      expect(byId.get(id)?.coverage).toBe('partial');
+    for (const id of ['global', 'a-share', 'crypto', 'gold'] as const) {
+      expect(byId.get(id)?.coverage, id).toBe('full');
     }
-    for (const id of ['crypto', 'etf', 'convertible'] as const) {
-      expect(byId.get(id)?.coverage).toBe('none');
+    for (const id of ['hk', 'us', 'etf', 'futures', 'convertible'] as const) {
+      expect(byId.get(id)?.coverage, id).toBe('partial');
     }
+    // 十个分类都有界面与数据源：不再有缺口页。
+    expect(CATEGORY_META.filter((one) => one.coverage === 'none')).toEqual([]);
   });
 
-  it('部分覆盖的分类都从 sina:global 取数，并点名自己那几条资产', () => {
-    const partial = CATEGORY_META.filter((one) => one.coverage === 'partial');
-    expect(partial.length).toBe(4);
-    for (const meta of partial) {
-      expect(meta.datasets).toContain('sina:global');
-      expect(meta.assets?.length).toBeGreaterThan(0);
-    }
-    // 期货是布伦特 + 纽约金；黄金只有纽约金。
-    const futures = partial.find((one) => one.id === 'futures');
-    expect(futures?.assets).toEqual(['brent', 'newYorkGold']);
-    const gold = partial.find((one) => one.id === 'gold');
-    expect(gold?.assets).toEqual(['newYorkGold']);
+  it('每个分类指向自己的 dataset，不再共用 sina:global', () => {
+    const byId = new Map(CATEGORY_META.map((one) => [one.id, one]));
+    expect(byId.get('hk')?.datasets).toEqual(['sina:hk']);
+    expect(byId.get('us')?.datasets).toEqual(['sina:us']);
+    expect(byId.get('futures')?.datasets).toEqual(['sina:futures']);
+    expect(byId.get('gold')?.datasets).toEqual(['sina:metals']);
+    expect(byId.get('convertible')?.datasets).toEqual(['sina:convertibles']);
+    expect(byId.get('etf')?.datasets).toEqual(['eastmoney:etf-quotes']);
+    expect(byId.get('crypto')?.datasets).toEqual(['coingecko:top-coins']);
   });
 });

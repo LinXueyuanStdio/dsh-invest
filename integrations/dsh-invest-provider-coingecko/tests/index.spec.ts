@@ -4,9 +4,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DetailFacet, VenueManifest } from 'dsh-invest';
+import type { DatasetProvider, DetailFacet, VenueManifest } from 'dsh-invest';
 import { apply, name } from '../src/index.ts';
 import { credentialSourceLabel } from '../src/shared/descriptor.ts';
+import { TOP_COINS_DATASET } from '../src/shared/top-coins.ts';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -17,13 +18,15 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => { /* 降级路径本来就会告警 */ });
 });
 
-/** 造一个只记录 `provideVenue` 的 ctx(连同它的撤销器)。 */
+/** 造一个只记录 `provideVenue` / `provideDatasets` 的 ctx(连同它们的撤销器)。 */
 function fakeCtx(): {
   ctx: unknown;
   manifests: VenueManifest[];
+  datasets: DatasetProvider[];
   disposers: Array<() => void>;
 } {
   const manifests: VenueManifest[] = [];
+  const datasets: DatasetProvider[] = [];
   const disposers: Array<() => void> = [];
   const ctx = {
     get: () => undefined,
@@ -36,13 +39,23 @@ function fakeCtx(): {
         };
         return dispose;
       },
+      provideDatasets: (providers: readonly DatasetProvider[]) => {
+        datasets.push(...providers);
+        const dispose = () => {
+          for (const provider of providers) {
+            const index = datasets.indexOf(provider);
+            if (index >= 0) datasets.splice(index, 1);
+          }
+        };
+        return dispose;
+      },
     },
     effect: (fn: () => (() => void) | void) => {
       const dispose = fn();
       if (typeof dispose === 'function') disposers.push(dispose);
     },
   };
-  return { ctx, manifests, disposers };
+  return { ctx, manifests, datasets, disposers };
 }
 
 /** 取出唯一那份 manifest 的详情切面。 */
@@ -86,6 +99,20 @@ describe('apply', () => {
     expect(detail.accepts({ venue: 'tencent', symbol: '600519' })).toBe(false);
   });
 
+  it('注册市值榜 dataset coingecko:top-coins，并带 plugin 归属', () => {
+    const { ctx, datasets } = fakeCtx();
+    apply(ctx as never);
+
+    expect(datasets).toHaveLength(1);
+    const dataset = datasets[0]!;
+    expect(dataset.id).toBe(TOP_COINS_DATASET);
+    expect(dataset.id).toBe('coingecko:top-coins');
+    expect(dataset.plugin).toBe('dsh-invest-provider-coingecko');
+    expect(dataset.minIntervalMs).toBe(30_000);
+    expect(dataset.cacheTtlMs).toBe(30_000);
+    expect(dataset.maxBytes).toBe(512 * 1024);
+  });
+
   it('凭据来源的日志文本不回显 Key 值', () => {
     const literal = credentialSourceLabel({ literalApiKey: 'super-secret-value', credentialRef: 'CG_KEY' });
     expect(literal).not.toContain('super-secret-value');
@@ -101,12 +128,42 @@ describe('apply', () => {
     expect(() => apply(ctx as never)).not.toThrow();
   });
 
+  it('dataset 注册失败时不抛', () => {
+    const ctx = {
+      get: () => undefined,
+      invest: {
+        provideVenue: () => () => { /* 详情面正常 */ },
+        provideDatasets: () => { throw new Error('duplicate dataset'); },
+      },
+      effect: (fn: () => (() => void) | void) => { fn(); },
+    };
+    expect(() => apply(ctx as never)).not.toThrow();
+  });
+
+  it('宿主没有 provideDatasets 时只告警，详情面照常注册', () => {
+    const manifests: VenueManifest[] = [];
+    const ctx = {
+      get: () => undefined,
+      invest: {
+        provideVenue: (manifest: VenueManifest) => {
+          manifests.push(manifest);
+          return () => { manifests.length = 0; };
+        },
+      },
+      effect: (fn: () => (() => void) | void) => { fn(); },
+    };
+    expect(() => apply(ctx as never)).not.toThrow();
+    expect(manifests).toHaveLength(1);
+  });
+
   it('卸载时撤销注册', () => {
-    const { ctx, manifests, disposers } = fakeCtx();
+    const { ctx, manifests, datasets, disposers } = fakeCtx();
     apply(ctx as never);
     expect(manifests).toHaveLength(1);
+    expect(datasets).toHaveLength(1);
     for (const dispose of disposers) dispose();
     expect(manifests).toEqual([]);
+    expect(datasets).toEqual([]);
   });
 });
 

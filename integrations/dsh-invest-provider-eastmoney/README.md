@@ -129,7 +129,8 @@ pnpm add dsh-invest-provider-eastmoney
 - 空就是空：`data:null` / 空 `diff` / 空 `pool` 返回 `{ rows: [] }`（涨停池是
   `{ count: 0, rows: [] }`），不是错误；日历的 `items:null` 也按空表，**缺** `items` 键才是
   结构错误。429 折成 `rate-limited` 交给核心按限速处理；
-  网络失败与 5xx 会换下一台主机（榜单按 `CATALOG_HOSTS`，日历按 `CALENDAR_HOSTS`；429 不换）。
+  网络失败、5xx 与「HTTP 200 但 body 不是 JSON 对象」的响应结构错误会换下一台主机
+  （榜单按 `CATALOG_HOSTS`，日历按 `CALENDAR_HOSTS`；429 与 4xx 不换 —— 换一台也一样）。
   日历上游目前只有一个公开主机，生产没有第二台可退；`calendarHosts` 只是把「网络/5xx
   才换主机」的降级接缝留给以后加镜像（测试用注入的镜像钉住这条纪律）。并购重组的
   `datacenter-web.eastmoney.com` 与旧域名 `datacenter.eastmoney.com` 也都在东财的 WAF
@@ -210,7 +211,8 @@ dataset，所以它恒为 `static`，不画五态。日历不是东财的
 - 日线时间戳固定为该交易日的 `00:00 UTC`；分钟线按上海时区换算。
 - **财经日历是第三方数据**：华尔街见闻的公开 `macrodatas`，不是东财端点、没有 SLA 与配额
   承诺；卡片/详情标注来源，轮询降到 60s，使用前请自行确认它的服务条款。上游只有一个
-  公开主机，网络/5xx 的镜像重试是留给以后加镜像的接缝，不是当前的双活保证。
+  公开主机，可重试失败（网络/5xx/响应结构错误）的镜像重试是留给以后加镜像的接缝，不是
+  当前的双活保证。
 
 ## 许可
 

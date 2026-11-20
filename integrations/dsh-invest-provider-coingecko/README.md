@@ -1,6 +1,6 @@
 # dsh-invest-provider-coingecko
 
-把 **CoinGecko** 的币种资料注册进核心 `dsh-invest` 的「标的详情」面板。
+把 **CoinGecko** 的币种资料与市值榜注册进核心 `dsh-invest`。
 
 装上它,加密标的（`BINANCE:BTCUSDT` / `BINANCE:BTC/USDT` / `OKX:ETHUSDT` …）的
 **简况** tab 会多出:
@@ -11,6 +11,9 @@
 市场行情    最新价 USD / 24h涨跌 / 市值 / 24h成交额 / 流通量 / 总量
 相关链接    官网 / 区块链浏览器(只保留 http(s))
 ```
+
+行情页「加密货币」分类还会多一张 **市值榜 dataset `coingecko:top-coins`**
+(按市值降序的前 N 个币)。
 
 provider 的 id 是 **`coingecko:detail`**(核心按 `<manifest.id>:detail` 投影),
 `priority` 40,只实现 `profile`。
@@ -41,6 +44,22 @@ pnpm add dsh-invest-provider-coingecko
 | `depth` | ❌ | 盘口是交易所的事,币种资料里没有五档。加密盘口由 Binance / CCXT provider 提供 |
 
 这些 tab 对加密标的显示空态是**正确结果**,不是故障。
+
+## 市值榜 dataset
+
+`coingecko:top-coins` 是**数据集**(不是 venue),没有标的与周期轴:
+
+| 项 | 值 |
+|---|---|
+| 参数 | `{ limit }`,1–50 的整数,缺省 12 |
+| 载荷 | `{ rows: TopCoinRow[] }`:id / symbol / name / rank / price / changePct24h,可选 marketCap / volume24h |
+| 轮询间隔 / 读缓存 | 30s / 30s |
+| 载荷上限 | 512 KiB |
+| 上游 | `GET /api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=<limit>&page=1&price_change_percentage=24h` |
+
+行级容错:缺 `id` / `symbol` / `name`,或价格 / 24h 涨跌幅不是有限数的行会被丢弃;
+`market_cap_rank` 缺失时用**本次响应里的序号**。响应不是数组是 `upstream-error`,
+空数组是合法空态。Key 仍然可选,有则进 `x-cg-demo-api-key` 请求头,URL 里没有。
 
 ## 接受的标的
 
@@ -127,6 +146,14 @@ interface DetailProvider {
   accepts({ venue, ticker }): boolean;
   profile(query, ports): Promise<DetailResult<ProfileDocument>>;
   // 没有 news、没有 depth
+}
+
+interface DatasetProvider {
+  id: 'coingecko:top-coins';
+  minIntervalMs: 30_000;
+  cacheTtlMs: 30_000;
+  maxBytes: 512 * 1024;
+  read(ctx): Promise<{ rows: readonly TopCoinRow[] }>;
 }
 ```
 

@@ -119,6 +119,100 @@ export interface HotspotsPayload {
   readonly unavailable: readonly HotspotGroup[];
 }
 
+// ── 海外快照（sina:hk / sina:us / sina:futures / sina:metals） ────────────
+
+/**
+ * 一段海外行情。
+ *
+ * 载荷**不带名称**：新浪的行情端点是 GBK，名字解码必然乱码；界面按 id 自己写
+ * 标签（与 `sina:global` 同一约定）。
+ */
+export interface OverseasQuote {
+  readonly id: string;
+  readonly price: number;
+  readonly previousClose: number | null;
+  readonly open: number | null;
+  readonly high: number | null;
+  readonly low: number | null;
+  readonly change: number;
+  /** 百分数：`-1.89` 表示 −1.89%。 */
+  readonly changePct: number;
+  readonly marketTime?: string;
+}
+
+/** `sina:hk` / `sina:us` / `sina:futures` / `sina:metals` 的载荷。 */
+export interface OverseasPayload {
+  readonly quotes: readonly OverseasQuote[];
+  readonly unavailable: readonly string[];
+}
+
+// ── sina:convertibles ────────────────────────────────────────────────────
+
+/** 可转债的一行（新浪 JSON 列表，中文名可用）。 */
+export interface ConvertibleRow {
+  readonly code: string;
+  readonly name: string;
+  readonly price: number;
+  readonly change: number;
+  readonly changePct: number;
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
+  /** 成交额（元）。 */
+  readonly amount?: number;
+  readonly volume?: number;
+  readonly marketTime?: string;
+}
+
+/** `sina:convertibles` 的载荷。 */
+export interface ConvertiblesPayload {
+  readonly rows: readonly ConvertibleRow[];
+}
+
+// ── eastmoney:etf-quotes ─────────────────────────────────────────────────
+
+/** 场内 ETF 的一行。 */
+export interface EtfQuoteRow {
+  readonly code: string;
+  readonly name: string;
+  readonly price: number;
+  /** 涨跌额；上游缺省时省略。 */
+  readonly change?: number;
+  readonly changePct: number;
+  /** 成交额（元）。 */
+  readonly amount?: number;
+  readonly volume?: number;
+  /** 1 = 沪，0 = 深。 */
+  readonly market?: number;
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
+}
+
+/** `eastmoney:etf-quotes` 的载荷。 */
+export interface EtfQuotesPayload {
+  readonly rows: readonly EtfQuoteRow[];
+}
+
+// ── coingecko:top-coins ──────────────────────────────────────────────────
+
+/** 市值榜的一行。 */
+export interface TopCoinRow {
+  readonly id: string;
+  readonly symbol: string;
+  readonly name: string;
+  readonly rank: number;
+  readonly price: number;
+  readonly changePct24h: number;
+  readonly marketCap?: number;
+  readonly volume24h?: number;
+}
+
+/** `coingecko:top-coins` 的载荷。 */
+export interface TopCoinsPayload {
+  readonly rows: readonly TopCoinRow[];
+}
+
 // ── eastmoney:hot-sectors ─────────────────────────────────────────────────
 
 /** 热门板块的一行（东财行业板块涨幅榜）。 */

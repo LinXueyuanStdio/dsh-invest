@@ -527,3 +527,44 @@ export interface RelatedEtfsPayload {
   readonly index: string;
   readonly rows: readonly RelatedEtf[];
 }
+
+/** 场内 ETF 行情榜（按成交额降序；行情页「ETF」分类的榜单）。 */
+export const ETF_QUOTES_DATASET = 'eastmoney:etf-quotes';
+
+/**
+ * 场内 ETF 的一行。
+ *
+ * `change` 是**可选的**：它的两个来源都会缺席 —— 昨收（`f18`）缺失时退到涨跌额
+ * （`f4`），两者都没有就不输出。用 0 顶替会把「不知道」画成「没涨没跌」，比缺一格
+ * 更糟；客户端这一行的次要值用成交额，不依赖它。
+ *
+ * `changePct` 是上游 `f3` 的快照，不是由 `change` 算出来的，两者精度可以不同。
+ */
+export interface EtfQuoteRow {
+  /** 6 位场内 ETF 代码。 */
+  readonly code: string;
+  readonly name: string;
+  /** 最新价（元）。 */
+  readonly price: number;
+  /** 涨跌额（元）；`f18` 或 `f4` 都给不出时不出现（见上）。 */
+  readonly change?: number;
+  /** 涨跌幅（百分数，`1.2` 即 +1.2%）。 */
+  readonly changePct: number;
+  /** 成交额（元，上游 `f6`）；上游没有这一格时不出现。 */
+  readonly amount?: number;
+  /** 成交量（手，上游 `f5`）；上游没有这一格时不出现。 */
+  readonly volume?: number;
+  /** 东财的 `f13`：1 = 沪，0 = 深；不合法时不出现。 */
+  readonly market?: number;
+  /** 今开（元，上游 `f17`）；上游没有这一格时不出现。 */
+  readonly open?: number;
+  /** 最高价（元，上游 `f15`）；上游没有这一格时不出现。 */
+  readonly high?: number;
+  /** 最低价（元，上游 `f16`）；上游没有这一格时不出现。 */
+  readonly low?: number;
+}
+
+/** `eastmoney:etf-quotes` 的载荷。 */
+export interface EtfQuotesPayload {
+  readonly rows: readonly EtfQuoteRow[];
+}

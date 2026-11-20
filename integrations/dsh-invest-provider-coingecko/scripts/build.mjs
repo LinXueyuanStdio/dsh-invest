@@ -56,11 +56,14 @@ if (!/from\s*["']@deepseek-ai\/schemastery["']/.test(indexJs)) {
   problems.push('lib/index.js 没有把 @deepseek-ai/schemastery 留成外部 import —— Config 会拿到另一份 schema 库。');
 }
 
-// 入口必须真的带上了搜索与资料两跳、Key 头与默认引用名;否则构建成功、装上没数据。
+// 入口必须真的带上了搜索/资料两跳、市值榜、Key 头与默认引用名;否则构建成功、装上没数据。
 for (const marker of [
   'api.coingecko.com',
   '/api/v3/search',
   '/api/v3/coins',
+  '/api/v3/coins/markets',
+  'market_cap_desc',
+  'market_cap_rank',
   'localization=false',
   'x-cg-demo-api-key',
   'COINGECKO_API_KEY',

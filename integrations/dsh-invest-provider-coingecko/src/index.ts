@@ -1,13 +1,16 @@
 /**
- * 宿主半入口:把 CoinGecko 的币种资料注册进核心的「标的详情」。
+ * 宿主半入口:把 CoinGecko 的币种资料与市值榜注册进核心。
  *
- * 只有一个面:
+ * 两个面,彼此独立:
  *  · `detail 切面` —— detail-only manifest `coingecko`(投影成
  *    `coingecko:detail`),给加密标的的「简况」tab 提供币种概况 / 简介 /
  *    市场行情 / 相关链接。它没有市场轴,所以 `markets` 为空。
+ *  · `dataset coingecko:top-coins` —— 行情页「加密货币」分类的市值榜(前 N 个币)。
+ *    这是横截面数据,不是 venue,所以走 `provideDatasets`。
  *
  * 本模块**不** value-import 核心,也不被核心 import —— 两侧只共享类型契约。
- * 核心不认识 CoinGecko;缺了这个包,加密标的的简况 tab 只会显示 `not-covered`。
+ * 核心不认识 CoinGecko;缺了这个包,加密标的的简况 tab 只会显示 `not-covered`,
+ * 行情页的加密货币榜也不会有数据。
  *
  * 与其它 provider 的差别是 **Key 可选**:不配就走公共端点(受免费额度限制),
  * 配了则作为 `x-cg-demo-api-key` 请求头发送。解析发生在每次请求,所以在线改
@@ -18,9 +21,11 @@
 
 import { readConfig, type ConfigInput } from './config.ts';
 import { createCoingeckoAuth } from './host/auth.ts';
+import { coingeckoDatasets } from './host/datasets.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { credentialSourceLabel, LOG_PREFIX, PLUGIN_NAME, VENUE_ID } from './shared/descriptor.ts';
 import { coingeckoManifest } from './shared/manifest.ts';
+import { TOP_COINS_DATASET } from './shared/top-coins.ts';
 import type { InvestHostCtx } from 'dsh-invest';
 
 /** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
@@ -44,7 +49,8 @@ export { Config, readConfig } from './config.ts';
 export type { CoingeckoConfig, ConfigInput } from './config.ts';
 
 /**
- * 在 `ctx.effect` 里注册；effect 在回调之后抛错时显式撤销，避免注册活过插件生命周期。
+ * 在 `ctx.effect` 里注册一个面（venue / dataset）；effect 在回调之后抛错时显式
+ * 撤销，避免注册活过插件生命周期。
  * @param ctx - 宿主 context（只需要 effect）。
  * @param label - effect 的诊断名。
  * @param register - 真正的注册；返回值就是它的 disposer。
@@ -84,7 +90,8 @@ function credentialsOf(ctx: { get?(name: string): unknown }): unknown {
 /**
  * 插件入口。
  *
- * 只注册 `detail 切面` 一个面;服务缺席/形状不符只告警,不拖住宿主启动链。
+ * 注册 `detail 切面` 与 `coingecko:top-coins` 两个面;服务缺席/形状不符只告警,
+ * 不拖住宿主启动链。
  * @param ctx - 宿主插件 context。
  * @param config - loader 行 `config:`(两个字段都是 volatile)。
  */
@@ -112,6 +119,22 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
     registerVenueEffect(ctx, 'coingecko:detail', () => ctx.invest.provideVenue({ ...manifest, plugin: PLUGIN_NAME }));
   } catch (error) {
     log.warn(`详情切面注册失败:${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  /*
+   * 市值榜与详情面分开注册:一块坏了另一块还在。老宿主没有 `provideDatasets`
+   * 时只少这张榜,简况 tab 不受影响。
+   */
+  try {
+    if (typeof ctx.invest.provideDatasets !== 'function') {
+      log.warn(`invest 没有 provideDatasets,${TOP_COINS_DATASET} 未注册(详情不受影响)。`);
+    } else {
+      registerVenueEffect(ctx, 'coingecko:dataset', () => ctx.invest.provideDatasets(
+        coingeckoDatasets({ auth }).map((dataset) => ({ ...dataset, plugin: PLUGIN_NAME })),
+      ));
+    }
+  } catch (error) {
+    log.warn(`市值榜 dataset 注册失败:${error instanceof Error ? error.message : String(error)}`);
   }
 
   /*

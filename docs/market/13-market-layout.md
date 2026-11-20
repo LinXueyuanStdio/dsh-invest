@@ -51,19 +51,25 @@ main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type
 |---|---|---|---|---|
 | 全球 | `global` | 完整 | `tabs/global-tab.tsx` | `sina:global` + 要闻/快讯 |
 | A 股 | `a-share` | 完整 | `tabs/a-share-tab.tsx` | 三段：大盘（指数/分时/涨跌家数/成交额/资金流）· 板块（热点/热门板块）· 个股（涨停池/排行） |
-| 港股 | `hk` | 部分 | `tabs/category-tab.tsx` | `sina:global` 的 `hangSeng` |
-| 美股 | `us` | 部分 | `tabs/category-tab.tsx` | `sina:global` 的 `nasdaq` |
-| 加密货币 | `crypto` | 无 | `tabs/placeholder-tab.tsx` | — |
-| ETF | `etf` | 无 | `tabs/placeholder-tab.tsx` | — |
-| 期货 | `futures` | 部分 | `tabs/category-tab.tsx` | `sina:global` 的 `brent` / `newYorkGold` |
-| 黄金 | `gold` | 部分 | `tabs/category-tab.tsx` | `sina:global` 的 `newYorkGold` |
-| 可转债 | `convertible` | 无 | `tabs/placeholder-tab.tsx` | — |
+| 港股 | `hk` | 部分 | `tabs/quote-tab.tsx`（`sina:hk`） | 恒生/国企/恒生科技 + 7 只蓝筹 |
+| 美股 | `us` | 部分 | `tabs/quote-tab.tsx`（`sina:us`） | 道指/纳指/标普 500 + 7 只科技龙头 |
+| 加密货币 | `crypto` | 完整 | `tabs/crypto-tab.tsx` | `coingecko:top-coins`，市值前 12 |
+| ETF | `etf` | 部分 | `tabs/etf-tab.tsx` | `eastmoney:etf-quotes`，成交额前 20 |
+| 期货 | `futures` | 部分 | `tabs/quote-tab.tsx`（`sina:futures`） | 国内商品主连 8 + 外盘 4 |
+| 黄金 | `gold` | 完整 | `tabs/quote-tab.tsx`（`sina:metals`） | 伦敦金银现货 + 纽约金银期货 + 上海金银主连 |
+| 可转债 | `convertible` | 部分 | `tabs/convertible-tab.tsx` | `sina:convertibles`，成交额前 20 |
 | 全部分类 | `all` | — | `tabs/all-categories-tab.tsx` | 无订阅（索引） |
 
-**覆盖度是诚实度，不是规划**：只有 provider 真的供数才写 `full` / `partial`，否则
-写 `none` 并给 `providerKey`。缺口页必须回答三件事：这是什么分类、为什么现在是空的、
-装哪个插件会出现；它**不订阅任何 dataset**（订阅只会拿到空帧或错误，把「这里本来
-就没有」伪装成「这次取失败了」）。
+**覆盖度是诚实度，不是规划**：只有 provider 真的供数才写 `full` / `partial`；
+十个分类现在都有真实数据，`none` 只留给将来的新分类。部分覆盖的页面必须回答
+「覆盖到哪、还差什么」—— 港股/美股点名长桥凭据与 FMP Key，期货点名中金所列序，
+ETF/可转债点名榜单口径；这些说明在页脚（`quotes.note.*` / `etf.note` /
+`convertible.note`），不是一句泛泛的「更多数据待接入」。
+
+港股/美股/期货/黄金共用 `quote-tab.tsx`：只有 dataset、分组、标签与页脚说明不同，
+所以是一份带配置的页面（`HK_QUOTE_CONFIG` 等），不是四份复制。报价板本身
+（`modules/quote-board.tsx`）与全球指数同一种格：名字 / 价格 / 涨跌药丸，缺格画
+「暂不可用」而不是 0。
 
 ## 4. 数据态
 
@@ -97,7 +103,8 @@ pnpm --filter dsh-invest-market exec vitest run          # 单测（layouts / ta
 DSH_E2E_PATH=e2e/market pnpm run e2e:run                 # 真实 DSH 页面 + 截图
 ```
 
-e2e 覆盖：十个 tab 与默认落点、全球三区域、A 股三段、拖拽/触控板/键盘翻页、粘滞与
+e2e 覆盖：十个 tab 与默认落点、全球三区域、A 股三段、港股/美股/期货/黄金四个报价板、
+ETF/可转债/加密货币三个榜单、拖拽/触控板/键盘翻页、粘滞与
 视差几何、部分覆盖页的缺口说明、缺口页不转圈、全部分类索引与切换、详情返回停在
 A 股、深色主题、720px/390px 窄栏。截图逐张人工看一遍，不只看断言通过。
 
