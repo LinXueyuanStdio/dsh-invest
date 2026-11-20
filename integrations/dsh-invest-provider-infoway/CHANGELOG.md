@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0
+
+- 新增**插件设置页**(浏览器半):「设置 → 插件 → Infoway」的详情页直接可改
+  - API Key(密码框,写官方凭据域,与「投资 → 设置 → 数据源」同一后端),
+  - 凭据引用名(`apiKeyEnv`,默认 `INFOWAY_API_KEY`),
+  - 请求间隔(毫秒,默认 120;免费档 1100 可完全避开 429),
+  - 目录缓存(分钟,默认 360;0 表示每次打开都重拉)。
+  所有设置每次请求重新读,在线改下一次生效。host 半新增 `Config` schema;
+  API Key 刻意不进 profile 明文。
+- 客户端产物 `lib/client.js`(宿主的 CJS factory)、`dsh.client.platform = web`、
+  `exports["./client"]`;React / `@deepseek-ai/*` 由宿主解析,不打进产物。
+- 构建自检覆盖双入口;`verify-pack` 与单测覆盖设置页链路。
+
 ## 0.2.1
 
 - 补上「设置 → 插件 → Infoway」的**插件详情页**:`locale/*.json` 的 `meta.detail`

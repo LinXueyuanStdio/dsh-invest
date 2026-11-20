@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 详情页表格补行分隔与内边距（全球机会 / 成交趋势）：长列表不再挤成一片，数值列与
+  表头保持同一条右对齐线。
+
 - 新增 dataset **`tencent:quotes`**（批量行情）：`symbols` 逗号分隔、最多 100 只，
   一次请求取一块成分股/持仓的现价、涨跌幅与成交额，5s 一轮；空/非法/超量是
   `bad-args`，单只坏行进 `unavailable`。给 `dsh-invest-market` 的成分股名单用。

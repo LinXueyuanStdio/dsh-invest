@@ -30,6 +30,8 @@ export interface KeySourceOptions {
   readonly credentials?: () => CredentialSeamLike | undefined;
   /** 启动环境;缺省 `process.env`。 */
   readonly environment?: () => Record<string, string | undefined>;
+  /** 凭据引用名(默认 `INFOWAY_API_KEY`);插件设置里可改,每次解析重新读。 */
+  readonly credentialRef?: () => string;
 }
 
 /** 非空字符串才算配了。 */
@@ -55,16 +57,17 @@ function valueOf(resolved: unknown): string | undefined {
  */
 export async function resolveKey(options: KeySourceOptions = {}): Promise<string | undefined> {
   const environment = options.environment ?? (() => process.env);
+  const ref = textOf(options.credentialRef?.()) ?? KEY_REF;
   const host = options.credentials?.();
   if (host !== undefined) {
     try {
-      const resolved = valueOf(await host.resolve(KEY_REF));
+      const resolved = valueOf(await host.resolve(ref));
       if (resolved !== undefined) return resolved;
     } catch {
       // 凭据域自己坏了(文件不可读、权限不对)按「这一层没有」处理,继续退到启动环境。
     }
   }
-  return textOf(environment()[KEY_REF]);
+  return textOf(environment()[ref]);
 }
 
 /**

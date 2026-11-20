@@ -50,6 +50,21 @@ paper」的切面不带 adapter。
 `readState` / `restoreState` 交给核心写进该 Executor Session 的 `checkpoint.json`;
 坏状态会**抛错**,不会静默清空一本可能有仓位的账。
 
+## 插件设置
+
+「设置 → 插件 → Infoway」的详情页直接给设置(浏览器半 `plugins.bundle.config`):
+
+| 设置 | 默认 | 说明 |
+|---|---|---|
+| API Key | 未配置 | 密码框,写官方凭据域(与「投资 → 设置 → 数据源」同一后端);留空保存表示不改 |
+| 凭据引用名 | `INFOWAY_API_KEY` | 值仍由凭据域 / `.env` / 启动环境持有 |
+| 请求间隔(毫秒) | `120` | 免费档设 `1100` 可完全避开 429;付费档保持 120 |
+| 目录缓存(分钟) | `360` | `0` 表示每次打开都重新拉目录 |
+
+后三项同时也是 host 半的 `Config` schema(`cordis.patch.yml` 的 `config:` 可设同样三个字段)。
+**API Key 不进 Config**(明文进 profile 不合适),只进凭据域。读设置发生在每次请求,
+所以改完不用重启;只有 `Config` 的字段名/类型改动才需要重新加载插件。
+
 ## 为什么一个市场一个 venue
 
 身份里的市场键 `marketKey('stock')` 在同一个 manifest 里只能出现一次,而七个股票市场

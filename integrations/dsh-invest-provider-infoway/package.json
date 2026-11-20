@@ -1,22 +1,30 @@
 {
   "name": "dsh-invest-provider-infoway",
   "description": "DSH 应用插件:把 Infoway 的全球多市场行情注册进 dsh-invest(美股/港股/A股/日股/印股/韩股/台股/加密/外汇的目录、K 线与盘口) | DSH application plugin: registers Infoway global multi-market quotes (catalog, K-lines and depth for US/HK/CN/JP/IN/KR/TW equities, crypto and FX) into dsh-invest.",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.js",
   "exports": {
     ".": "./lib/index.js",
     "./locale/*.json": "./locale/*.json",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./client": "./lib/client.js"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
     }
   },
   "files": [
     "lib/index.js",
+    "lib/client.js",
     "cordis.patch.yml",
     "icon.svg",
     "locale/*.json",
@@ -68,14 +76,25 @@
     "prepublishOnly": "pnpm run check:all"
   },
   "peerDependencies": {
-    "dsh-invest": "workspace:^"
+    "dsh-invest": "workspace:^",
+    "@deepseek-ai/schemastery": "^3.18.2",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.0-rc.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
     "dsh-invest": "workspace:*",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "@deepseek-ai/schemastery": "^3.18.4",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.0-rc.2",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "jsdom": "^26.1.0"
   },
   "icon": "icon.svg"
 }

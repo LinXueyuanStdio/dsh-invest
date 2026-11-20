@@ -43,6 +43,12 @@ export const SOURCE_LINKS = [
 /** 页宽 = 上游单产品单次真实上限。请求更大时上游回 `ret=503`。 */
 export const PAGE_SIZE = 500;
 
+/** 请求之间的基线间隔(毫秒)。免费档实测 1 次/秒;1100 可以完全避开 429。 */
+export const DEFAULT_REQUEST_INTERVAL_MS = 120;
+
+/** 目录缓存时长(分钟)。目录一天只变一次。 */
+export const DEFAULT_CATALOG_TTL_MINUTES = 360;
+
 /** 缺省根数(与宿主给纯 REST 源的默认一致)。 */
 export const DEFAULT_LIMIT = 300;
 

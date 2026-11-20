@@ -12,17 +12,31 @@
 import { expect, test } from '@playwright/test';
 import { appUrl, passModalGates } from '../trading/helpers.ts';
 
-test('Infoway 的插件详情页展示接入说明与外链', async ({ page }, testInfo) => {
-  test.setTimeout(120_000);
+/** 从当前页打开 Plugins → Infoway 详情页。 */
+async function openInfoway(page: import('@playwright/test').Page): Promise<void> {
+  /*
+   * 预览说明/首跑欢迎层是宿主模态,出现时机不固定(有时在 `passModalGates` 之后
+   * 才挂上),遮罩会吃掉导航点击。每次点之前再过一遍门,点不动就重试。
+   */
+  const plugins = page.getByRole('button', { name: /^Plugins$|^插件$/ }).first();
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    await passModalGates(page);
+    if (await plugins.click({ timeout: 3_000 }).then(() => true, () => false)) break;
+    await page.waitForTimeout(500);
+  }
+  const title = page.getByText(/Infoway Global Markets|Infoway 全球行情/).first();
+  await expect(title).toBeVisible({ timeout: 20_000 });
+  await title.click({ timeout: 10_000 });
+}
+
+test('Infoway 的插件详情页展示接入说明、外链与设置', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
   await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2_000);
   // 干净的 DSH_HOME 会先弹预览说明；它不关掉，左侧导航点不动。
   await passModalGates(page);
 
-  await page.getByRole('button', { name: /^Plugins$|^插件$/ }).first().click({ timeout: 10_000 });
-  const title = page.getByText(/Infoway Global Markets|Infoway 全球行情/).first();
-  await expect(title).toBeVisible({ timeout: 20_000 });
-  await title.click({ timeout: 10_000 });
+  await openInfoway(page);
 
   // 包名与版本：证明打开的是我们这个插件，而不是同名的别家。
   await expect(page.getByText('dsh-invest-provider-infoway').first()).toBeVisible({ timeout: 20_000 });
@@ -34,5 +48,29 @@ test('Infoway 的插件详情页展示接入说明与外链', async ({ page }, t
   await expect(page.getByText(/API docs|API 文档/).first()).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText(/Get an API key|申请 API Key/).first()).toBeVisible({ timeout: 10_000 });
 
-  await page.screenshot({ path: testInfo.outputPath('infoway-plugin-detail.png'), fullPage: true });
+  // 设置页(浏览器半 `plugins.bundle.config`):四个控件都在,Key 已配置。
+  const apiKey = page.locator('#dsh-invest-infoway-api-key');
+  const interval = page.locator('#dsh-invest-infoway-requestIntervalMs');
+  await expect(apiKey).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('#dsh-invest-infoway-apiKeyEnv')).toHaveValue('INFOWAY_API_KEY');
+  await expect(interval).toHaveValue('120');
+  await expect(page.locator('#dsh-invest-infoway-catalogTtlMinutes')).toHaveValue('360');
+  // e2e 把 INFOWAY_API_KEY 放进启动环境,所以凭据域应当报「已配置」。
+  await expect(page.getByText(/^(Configured|已配置)$/).first()).toBeVisible({ timeout: 10_000 });
+
+  await page.screenshot({ path: testInfo.outputPath('infoway-plugin-settings.png'), fullPage: true });
+
+  // 保存 → 刷新 → 重开:值真的写进了 profile 的 config(不是只改在内存里)。
+  await interval.fill('1100');
+  const save = page.getByRole('button', { name: /^(Save|保存)$/ }).first();
+  await expect(save).toBeEnabled({ timeout: 10_000 });
+  await save.click();
+  await expect(save).toBeDisabled({ timeout: 15_000 });
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(2_000);
+  await passModalGates(page);
+  await openInfoway(page);
+  await expect(interval).toHaveValue('1100', { timeout: 20_000 });
+  await page.screenshot({ path: testInfo.outputPath('infoway-plugin-settings-saved.png'), fullPage: true });
 });

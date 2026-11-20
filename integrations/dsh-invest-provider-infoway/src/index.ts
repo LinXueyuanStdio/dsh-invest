@@ -18,11 +18,14 @@
  */
 
 import type { InvestHostCtx } from 'dsh-invest';
+import { readConfig, type ConfigInput } from './config.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { infowayManifests } from './shared/manifest.ts';
 import { VENUES } from './shared/markets.ts';
 
+export { Config, readConfig } from './config.ts';
+export type { ConfigInput, InfowaySettings } from './config.ts';
 export { infowayManifests } from './shared/manifest.ts';
 export type { InfowayManifestOptions } from './shared/manifest.ts';
 export { VENUES, venueSpecOf } from './shared/markets.ts';
@@ -97,21 +100,27 @@ function registerEffect(
  * 插件入口。
  * @param ctx - 宿主插件 context。
  */
-export function apply(ctx: InvestHostCtx): void {
+export function apply(ctx: InvestHostCtx, config?: ConfigInput): void {
   const log = logOf(ctx, PLUGIN_NAME);
+  /** 每次请求重新读:请求间隔 / 目录缓存 / 凭据引用名都可以在线改。 */
+  const settings = () => readConfig(config);
 
   registerEffect(ctx, 'infoway:venues', () => ctx.invest.provideVenues(
     infowayManifests({
       credentials: () => ctx.invest.credentials,
       environment: () => process.env,
+      settings,
       warn: (message) => log.warn(message),
     }),
   ));
 
-  registerProviderConfig(ctx, (message) => log.warn(message));
+  registerProviderConfig(ctx, (message) => log.warn(message), settings);
 
+  const current = settings();
   log.info(
     `数据源 infoway 已注册(${String(VENUES.length)} 个市场:${VENUES.map((spec) => spec.id).join(' / ')};` +
-    '每个市场带一个按日线撮合的本地模拟盘;免费档每秒 1 次请求,遇到 429 会自动退避)',
+    '每个市场带一个按日线撮合的本地模拟盘;' +
+    `请求基线 ${String(current.requestIntervalMs)}ms、目录缓存 ${String(current.catalogTtlMinutes)} 分钟、` +
+    `凭据引用 ${current.credentialRef};免费档每秒 1 次请求,遇到 429 会自动退避)`,
   );
 }

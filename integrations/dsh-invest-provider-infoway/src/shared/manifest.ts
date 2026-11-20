@@ -19,6 +19,7 @@
  */
 
 import type { MarketDecl, VenueManifest } from 'dsh-invest';
+import { readConfig, type InfowaySettings } from '../config.ts';
 import { createInfowayCatalog } from '../host/catalog.ts';
 import { createInfowayDetail } from '../host/detail.ts';
 import { infowayExecutionFacet } from '../host/execution.ts';
@@ -40,6 +41,8 @@ export interface InfowayManifestOptions extends KeySourceOptions {
   readonly warn?: (message: string) => void;
   /** 只装配哪几个 venue(测试用);缺省全部。 */
   readonly ids?: readonly string[];
+  /** 插件设置(volatile);每次请求重新读。缺省用 schema 默认值。 */
+  readonly settings?: () => InfowaySettings;
 }
 
 /** 一个市场声明:纯数据,caps 与它一一对应。 */
@@ -54,9 +57,15 @@ function marketDeclOf(market: MarketSpec): MarketDecl {
 }
 
 /** 一个 venue 的 manifest。 */
-function manifestOf(spec: VenueSpec, client: InfowayClient, options: InfowayManifestOptions): VenueManifest {
+function manifestOf(
+  spec: VenueSpec,
+  client: InfowayClient,
+  options: InfowayManifestOptions,
+  settingsOf: () => InfowaySettings,
+): VenueManifest {
   const shared = {
     client,
+    credentialRef: () => settingsOf().credentialRef,
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
     ...(options.environment === undefined ? {} : { environment: options.environment }),
     ...(options.now === undefined ? {} : { now: options.now }),
@@ -79,7 +88,11 @@ function manifestOf(spec: VenueSpec, client: InfowayClient, options: InfowayMani
     plugin: PLUGIN_NAME,
     markets: spec.markets.map(marketDeclOf),
     facets: {
-      catalog: createInfowayCatalog(spec, shared),
+      catalog: createInfowayCatalog(spec, {
+        ...shared,
+        // 目录缓存时长由设置决定(分钟);getter 让它在线改动下一次就生效。
+        ttlMs: () => settingsOf().catalogTtlMinutes * 60_000,
+      }),
       history,
       detail: createInfowayDetail(spec, shared),
       execution: infowayExecutionFacet(spec, history),
@@ -93,14 +106,18 @@ function manifestOf(spec: VenueSpec, client: InfowayClient, options: InfowayMani
  * @returns manifest 数组(一个市场一个 venue)。
  */
 export function infowayManifests(options: InfowayManifestOptions = {}): readonly VenueManifest[] {
-  const client = options.client ?? createInfowayClient(
-    options.origin === undefined ? {} : { origin: options.origin },
-  );
+  const fallbackSettings = readConfig(undefined);
+  const settingsOf = options.settings ?? (() => fallbackSettings);
+  const client = options.client ?? createInfowayClient({
+    ...(options.origin === undefined ? {} : { origin: options.origin }),
+    // 基线间隔每次请求重新读:免费档把设置改成 1100ms 就能完全避开 429。
+    baseIntervalMs: () => settingsOf().requestIntervalMs,
+  });
   const ids = options.ids;
   const wanted = ids === undefined
     ? VENUES
     : VENUES.filter((spec) => ids.includes(spec.id));
-  return wanted.map((spec) => manifestOf(spec, client, options));
+  return wanted.map((spec) => manifestOf(spec, client, options, settingsOf));
 }
 
 /** 导出给测试:venue 声明表。 */

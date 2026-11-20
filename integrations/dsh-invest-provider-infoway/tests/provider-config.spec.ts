@@ -39,6 +39,25 @@ describe('provider config', () => {
     expect(written).toEqual([['INFOWAY_API_KEY', 'new-key']]);
   });
 
+  it('凭据引用名可以改:读写都走设置里的那一个', async () => {
+    const refs: string[] = [];
+    const written: Array<[string, string]> = [];
+    const seam = {
+      resolve: async (ref: string) => { refs.push(ref); return undefined; },
+      set: async (ref: string, value: string) => { written.push([ref, value]); return undefined; },
+    };
+    const backend = createProviderConfig(
+      () => seam,
+      () => ({}),
+      () => ({ credentialRef: 'MY_INFOWAY_KEY', requestIntervalMs: 1_100, catalogTtlMinutes: 360 }),
+    );
+    await backend.read();
+    await backend.write({ apiKey: 'new-key' });
+    expect(refs.length).toBeGreaterThan(0);
+    expect(refs.every((ref) => ref === 'MY_INFOWAY_KEY')).toBe(true);
+    expect(written).toEqual([['MY_INFOWAY_KEY', 'new-key']]);
+  });
+
   it('空值写入表示不改', async () => {
     const { seam, written } = seamOf('existing');
     const backend = createProviderConfig(() => seam, () => ({}));

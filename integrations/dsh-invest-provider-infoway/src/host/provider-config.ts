@@ -13,6 +13,7 @@
 import type { InvestHostCtx, ProviderConfigBackend, ProviderConfigField } from 'dsh-invest';
 import { KEY_REF, PLUGIN_NAME } from '../shared/descriptor.ts';
 import { resolveKey, type CredentialSeamLike } from './auth.ts';
+import type { InfowaySettings } from '../config.ts';
 
 /**
  * 造一份配置后端(不注册;测试可直接用)。
@@ -23,7 +24,10 @@ import { resolveKey, type CredentialSeamLike } from './auth.ts';
 export function createProviderConfig(
   credentials: () => CredentialSeamLike | undefined,
   environment: () => Record<string, string | undefined> = () => process.env,
+  settings: () => InfowaySettings = () => ({ credentialRef: KEY_REF, requestIntervalMs: 120, catalogTtlMinutes: 360 }),
 ): ProviderConfigBackend {
+  /** 当前生效的引用名(插件设置里可改)。 */
+  const ref = (): string => settings().credentialRef;
   const fields: ProviderConfigField[] = [
     {
       key: 'apiKey',
@@ -50,16 +54,16 @@ export function createProviderConfig(
     fields,
     async read() {
       // 只写了 `.env` 的部署也要显示「已配置」:resolveKey 的第二级来源就是它。
-      return { apiKey: (await resolveKey({ credentials, environment })) ?? '' };
+      return { apiKey: (await resolveKey({ credentials, environment, credentialRef: ref })) ?? '' };
     },
     async write(values) {
       const value = typeof values['apiKey'] === 'string' ? values['apiKey'].trim() : '';
       if (value !== '') {
         const host = credentials();
         if (host === undefined || typeof host.set !== 'function') {
-          throw new Error(`当前部署没有可写的凭据域，无法保存 Key（可以改用 .env 的 ${KEY_REF}）。`);
+          throw new Error(`当前部署没有可写的凭据域，无法保存 Key（可以改用 .env 的 ${ref()}）。`);
         }
-        await host.set(KEY_REF, value);
+        await host.set(ref(), value);
       }
       return await backend.read();
     },
@@ -76,12 +80,20 @@ export function createProviderConfig(
  * @param warn - 诊断出口。
  * @returns 撤销函数(缺席时是空函数)。
  */
-export function registerProviderConfig(ctx: InvestHostCtx, warn: (message: string) => void): () => void {
+export function registerProviderConfig(
+  ctx: InvestHostCtx,
+  warn: (message: string) => void,
+  settings?: () => InfowaySettings,
+): () => void {
   if (typeof ctx.invest.provideProviderConfig !== 'function') {
     warn('宿主没有 provider 配置面:Infoway 的 Key 只能从凭据域或 .env 读。');
     return () => { /* 旧核心没有这个面 —— 没有可撤的 */ };
   }
-  const backend = createProviderConfig(() => ctx.invest.credentials, () => process.env);
+  const backend = createProviderConfig(
+    () => ctx.invest.credentials,
+    () => process.env,
+    settings ?? (() => ({ credentialRef: KEY_REF, requestIntervalMs: 120, catalogTtlMinutes: 360 })),
+  );
   try {
     let dispose: (() => void) | undefined;
     ctx.effect(() => {
