@@ -24,6 +24,7 @@ import type {
   HistoryFacet,
   DetailFacet,
   ExecutionFacet,
+  ExecutionMode,
   LakeFacet,
   MarketDecl,
   Resolution,
@@ -38,6 +39,7 @@ import { createCcxtExecutorFactory } from '../host/executors.ts';
 import { ccxtCredentials, type CredentialStoreFactory } from '../host/exchange.ts';
 import { ccxtExecutorModes, createCcxtExchangeAdapter, credentialFieldsOf, executorIdFor } from '../host/exchange.ts';
 import { createCcxtBarSource, encodeLakeSymbol, weightPerMinuteOf } from '../host/lake.ts';
+import { createCcxtPaperExecutor } from '../host/paper.ts';
 import { hyperliquidStream } from '../host/stream.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
 import { ccxtVenue, classifyCcxtError } from '../host/venue.ts';
@@ -329,7 +331,9 @@ function manifestOf(
       ...(streamOf(source) === undefined ? {} : { stream: streamOf(source)! }),
       lake: lakeOfSource(source),
       detail: detailOf(source.id),
-      ...(info === undefined ? {} : { execution: executionOf(info, markets, credentialStore) }),
+      execution: info === undefined
+        ? paperExecutionOf(markets, source.id)
+        : executionOf(info, markets, credentialStore),
     },
   };
 }
@@ -388,13 +392,43 @@ function marketKeyOf(market: MarketDecl): string {
   return marketKey(market.family, market.contract);
 }
 
+/**
+ * 只含 paper 的执行切面。
+ *
+ * 模拟盘不需要 ccxt 客户端/凭据/发现结果，所以 curated 源在发现之前就能拿到
+ * `paper:ccxt.<exchange>:<market>`；发现完成后再与 live/testnet 合并成同一份切面。
+ */
+function paperExecutionOf(markets: readonly MarketDecl[], venueId: string): ExecutionFacet {
+  return {
+    perMarket: true,
+    caps: {
+      modes: ['paper'],
+      markets: markets.map(marketKeyOf),
+      methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'],
+    },
+    credential: [],
+    modesFor: () => ['paper'],
+    executorId: (mode, one) => `${mode}:${venueId}:${one}`,
+    createIn: (mode, one, scope) => createCcxtPaperExecutor({
+      scope,
+      id: `${mode}:${venueId}:${one}`,
+      venue: venueId,
+      market: one,
+      now: scope.now,
+    }),
+  };
+}
+
 /** 长尾 manifest 的 execution 切面：一个 venue × 每个市场身份一个工厂。 */
 function executionOf(
   info: CcxtExchangeInfo,
   markets: readonly MarketDecl[],
   credentialStore?: CredentialStoreFactory,
 ): ExecutionFacet | undefined {
-  const modes = ccxtExecutorModes(info);
+  /*
+   * paper 不需要凭据/客户端，永远可用；live/testnet 仍按发现结果收窄。
+   */
+  const modes: readonly ExecutionMode[] = ['paper', ...ccxtExecutorModes(info)];
   if (modes.length === 0) return undefined;
   const methods = executionMethodsOf(info);
   /*
@@ -430,14 +464,22 @@ function executionOf(
     credential: Array.isArray(info.requiredCredentials) ? credentialFieldsOf(info, 'live') : [],
     perMarket: true,
     executorId: (mode, market) => executorIdFor(info.id, market, mode as never),
-    createIn: (mode, market, scope) => createCcxtExecutorFactory(
-      info,
-      market,
-      mode as never,
-      credentialStore === undefined
-        ? {}
-        : { credentials: ccxtCredentials(info, credentialStore) },
-    ).create(scope),
+    createIn: (mode, market, scope) => mode === 'paper'
+      ? createCcxtPaperExecutor({
+        scope,
+        id: `${mode}:${venueIdOfExchange(info.id)}:${market}`,
+        venue: venueIdOfExchange(info.id),
+        market,
+        now: scope.now,
+      })
+      : createCcxtExecutorFactory(
+        info,
+        market,
+        mode as never,
+        credentialStore === undefined
+          ? {}
+          : { credentials: ccxtCredentials(info, credentialStore) },
+      ).create(scope),
   };
 }
 

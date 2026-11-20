@@ -142,7 +142,7 @@ describe('ccxtManifests', () => {
     const manifest = ccxtManifests([source], new Map([['okx', okxInfo as never]]))[0]!;
     const execution = manifest.facets.execution!;
     expect(execution.caps.markets).toEqual(['spot']);
-    expect(execution.adapter!.executorIds).toEqual([`live:${venue('okx')}:spot`]);
+    expect(execution.adapter!.executorIds).toEqual([`paper:${venue('okx')}:spot`, `live:${venue('okx')}:spot`]);
 
     const cards = execution.adapter!.cards({
       connectionId: 'conn', label: 'OKX', mode: 'live',

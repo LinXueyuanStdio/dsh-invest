@@ -255,6 +255,12 @@ export function createCcxtExchangeAdapter(
   const label = info.id.charAt(0).toUpperCase() + info.id.slice(1);
 
   const modes = ccxtExecutorModes(info);
+  /*
+   * 适配器要声明它那一组市场里的**全部**执行器 id，paper 也算：manifest 的
+   * execution facet 把 paper 与 live/testnet 放进同一份切面，校验会逐条核对
+   * 「facet 会创建的 id 都在 adapter.executorIds 里」。
+   */
+  const declaredModes: readonly string[] = ['paper', ...modes];
   return {
     id: info.id,
     label,
@@ -266,7 +272,9 @@ export function createCcxtExchangeAdapter(
      */
     executorIds: info.marketTypes.flatMap((marketType) => {
       const marketKey = canonicalMarketKeyOf(marketType);
-      return marketKey === undefined ? [] : modes.map((mode) => executorIdFor(info.id, marketKey, mode));
+      return marketKey === undefined
+        ? []
+        : declaredModes.map((mode) => executorIdFor(info.id, marketKey, mode as never));
     }),
     credentialFields: credentialFieldsOf(info, 'live'),
     ...(options.credentialStore === undefined
