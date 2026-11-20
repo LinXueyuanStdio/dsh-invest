@@ -1,0 +1,60 @@
+/**
+ * 指数/板块 K 线：secid 映射、窗口与 Bar 转换。
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { EgressPort, HistoryQuery } from 'dsh-invest';
+import { eastmoneyIndexHistoryFacet } from '../src/host/index-history.ts';
+
+function fakePort(body: unknown) {
+  const urls: string[] = [];
+  return {
+    urls,
+    port: {
+      async fetchJson(url: string) {
+        urls.push(url);
+        return { status: 200, body };
+      },
+    } as EgressPort,
+  };
+}
+
+function query(symbol: string): HistoryQuery {
+  return {
+    series: { venue: symbol.startsWith('BK') ? 'eastmoney.board' : 'eastmoney.index', symbol, timeframe: '1d' },
+    from: Date.parse('2026-11-01T00:00:00Z'),
+    to: Date.parse('2026-11-20T00:00:00Z'),
+    limit: 10,
+  };
+}
+
+const BODY = {
+  rc: 0,
+  data: { klines: ['2026-11-18,100,110,111,99,1000,2000', '2026-11-19,110,120,121,109,1200,2400'] },
+};
+
+describe('eastmoney index/board history', () => {
+  it('指数走 1.<code>，解析成契约 Bar', async () => {
+    const fake = fakePort(BODY);
+    const page = await eastmoneyIndexHistoryFacet('index').fetch(query('000300'), fake.port);
+    expect(fake.urls[0]).toContain('secid=1.000300');
+    expect(page.bars).toHaveLength(2);
+    expect(page.bars[1]).toMatchObject({ open: 110, high: 121, low: 109, close: 120, volume: 1200, amount: 2400 });
+  });
+
+  it('板块走 90.<BK>', async () => {
+    const fake = fakePort(BODY);
+    await eastmoneyIndexHistoryFacet('board').fetch(query('BK0475'), fake.port);
+    expect(fake.urls[0]).toContain('secid=90.BK0475');
+  });
+
+  it('坏代码抛错，429 分类 rate-limited', async () => {
+    await expect(eastmoneyIndexHistoryFacet('index').fetch(query('ABC'), fakePort(BODY).port))
+      .rejects.toThrow();
+    const port = { async fetchJson() { return { status: 429, body: undefined }; } } as EgressPort;
+    const facet = eastmoneyIndexHistoryFacet('index');
+    await expect(facet.fetch(query('000300'), port)).rejects.toThrow();
+    // classifyError 只看消息，不依赖 HTTP 响应对象。
+    expect(facet.classifyError!(new Error('东方财富 K 线返回 HTTP 429。'))).toBe('rate-limited');
+  });
+});

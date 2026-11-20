@@ -13,6 +13,7 @@ import { eastmoneyDetailProvider } from '../host/detail.ts';
 import { eastmoneyCatalogFacet, eastmoneyHistoryFacet, eastmoneyMarkets } from '../host/facets.ts';
 import { createEastmoneyEtfDriver, LAKE_CALENDAR, lakeMarketTypeOf } from '../host/lake.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL, VENUES } from './descriptor.ts';
+import { eastmoneyIndexManifests } from './index-manifest.ts';
 
 /**
  * 造东方财富的详情切面。
@@ -61,7 +62,7 @@ export function eastmoneyLakeFacet(venue: string): LakeFacet {
  * @returns 单元素数组（一个 venue 一份 manifest）。
  */
 export function eastmoneyManifests(): readonly VenueManifest[] {
-  return VENUES.map((venue, index) => ({
+  const listed: VenueManifest[] = VENUES.map((venue, index) => ({
     id: venue.id,
     display: venue.display,
     description: venue.description,
@@ -77,4 +78,5 @@ export function eastmoneyManifests(): readonly VenueManifest[] {
       lake: eastmoneyLakeFacet(venue.id),
     },
   }));
+  return [...listed, ...eastmoneyIndexManifests()];
 }
