@@ -3,14 +3,14 @@
  *
  * 它是图表页的常驻区域：标签页跟随图表宽度滚动，右侧是账户选择与设置入口。
  * 没有账户时只显示空态和「连接交易账户」；有账户时读取该账户的余额/持仓，
- * 以及该账户第一条 Run 的当前订单、算法、交易历史。
+ * 以及该账户第一条 Executor Session 的当前订单、算法、交易历史。
  *
  * @module dsh-invest/client/components/chart-trading-panel
  */
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react';
 import { Bitcoin, ChevronDown, ChevronUp, RefreshCw, SettingsIcon } from 'lucide-react';
-import { accountIdsOfRuns, accountIdOfRun, type AccountSummary, type Strategy, type HoldingView, type TradingAccount, type TradingRun, type TriggerSpec } from '../../shared/trading/index.ts';
+import { accountIdsOfExecutorSessions, accountIdOfExecutorSession, type AccountSummary, type Strategy, type HoldingView, type TradingAccount, type ExecutorSession, type TriggerSpec } from '../../shared/trading/index.ts';
 import { createFrameBatcher, type FrameScheduler } from '../frame-batch.ts';
 import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
@@ -122,7 +122,7 @@ function quantity(value: number): string {
 
 /** 订单方向 → 字典;未知值原样保留。 */
 function sideLabel(t: Translate, side: string): string {
-  // 交易所回的是大写(BUY/SELL),Run 的 journal 是小写:两边都要读成同一个词。
+  // 交易所回的是大写(BUY/SELL),Executor Session 的 journal 是小写:两边都要读成同一个词。
   const value = side.toLowerCase();
   if (value === 'buy') return t('trading.order.buy');
   if (value === 'sell') return t('trading.order.sell');
@@ -167,13 +167,13 @@ function triggerKindLabel(t: Translate, kind: string): string {
   return kind;
 }
 
-/** journal 记录类型 → 日志的六档(与 Run 页同一套字典)。 */
+/** journal 记录类型 → 日志的六档(与 Executor Session 页同一套字典)。 */
 function recordKindLabel(t: Translate, type: string): string {
   if (type === 'fill' || type === 'order.fill') return t('trading.feed.type.fill');
   if (type.startsWith('approval')) return t('trading.feed.type.approval');
   if (type === 'signal' || type.startsWith('risk')) return t('trading.feed.type.risk');
   if (type === 'intent' || type.startsWith('order')) return t('trading.feed.type.order');
-  return t('trading.feed.type.run');
+  return t('trading.feed.type.session');
 }
 
 /** 一行空的提示。 */
@@ -198,7 +198,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings, scheduler = F
   const [tab, setTab] = useState<PanelTab>('balance');
   const [accounts, setAccounts] = useState<readonly TradingAccount[]>([]);
   const [strategies, setStrategys] = useState<readonly Strategy[]>([]);
-  const [runs, setRuns] = useState<readonly TradingRun[]>([]);
+  const [executorSessions, setExecutorSessions] = useState<readonly ExecutorSession[]>([]);
   const [accountId, setAccountId] = useState<string | undefined>(undefined);
   const [summary, setSummary] = useState<AccountSummary | undefined>(undefined);
   const [positions, setPositions] = useState<readonly HoldingView[]>([]);
@@ -215,7 +215,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings, scheduler = F
       const state = await api.readState();
       setAccounts(state.accounts.items);
       setStrategys(state.strategies.items);
-      setRuns(state.runs);
+      setExecutorSessions(state.executorSessions);
       setAccountId((current) => state.accounts.items.some((account) => account.id === current)
         ? current
         : state.accounts.items[0]?.id);
@@ -230,8 +230,8 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings, scheduler = F
   useEffect(() => { void load(); }, [load]);
 
   const account = accounts.find((item) => item.id === accountId);
-  // 只读**这个账户**的 Run:退回到别的账户的 Run 会把别人的订单画在这个账户下。
-  const run = runs.find((item) => accountIdOfRun(item) === accountId);
+  // 只读**这个账户**的 Executor Session:退回到别的账户的 Executor Session 会把别人的订单画在这个账户下。
+  const executorSession = executorSessions.find((item) => accountIdOfExecutorSession(item) === accountId);
 
   const loadAccount = useCallback(async (): Promise<void> => {
     if (api === undefined || account === undefined) {
@@ -239,15 +239,15 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings, scheduler = F
       return;
     }
     try {
-      if (run !== undefined) {
-        try { await api.syncOrders?.(run.id); } catch { /* 同步失败不该把挂单表也变成错误 */ }
+      if (executorSession !== undefined) {
+        try { await api.syncOrders?.(executorSession.id); } catch { /* 同步失败不该把挂单表也变成错误 */ }
       }
       const [nextSummary, nextPositions, nextOrders, nextTriggers, nextJournal] = await Promise.all([
         api.accountSummary(account.id),
         api.accountPositions(account.id),
-        run === undefined ? Promise.resolve<readonly unknown[]>([]) : api.openOrders(run.id),
-        run === undefined ? Promise.resolve<readonly TriggerSpec[]>([]) : api.listTriggers(run.id),
-        run === undefined ? Promise.resolve({ records: [], lastSeq: 0, badTail: false }) : api.readRunJournal(run.id, 'transactions', 50),
+        executorSession === undefined ? Promise.resolve<readonly unknown[]>([]) : api.openOrders(executorSession.id),
+        executorSession === undefined ? Promise.resolve<readonly TriggerSpec[]>([]) : api.listTriggers(executorSession.id),
+        executorSession === undefined ? Promise.resolve({ records: [], lastSeq: 0, badTail: false }) : api.readExecutorSessionJournal(executorSession.id, 'transactions', 50),
       ]);
       setSummary(nextSummary);
       setPositions(nextPositions);
@@ -257,7 +257,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings, scheduler = F
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     }
-  }, [api, account, run]);
+  }, [api, account, executorSession]);
 
   useEffect(() => { void loadAccount(); }, [loadAccount]);
 
@@ -397,11 +397,11 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings, scheduler = F
       );
     }
     if (tab === 'orders') {
-      if (run === undefined) return <Empty>{t('chart.trading.runRequired')}</Empty>;
+      if (executorSession === undefined) return <Empty>{t('chart.trading.sessionRequired')}</Empty>;
       if (orders.length === 0) return <Empty>{t('chart.trading.noOrders')}</Empty>;
       return (
         <table className="dsh-invest-chart-trading-table">
-          <thead><tr><th>{t('chart.trading.column.id')}</th><th>{t('trading.instrument')}</th><th>{t('trading.side')}</th><th>{t('trading.run.status')}</th></tr></thead>
+          <thead><tr><th>{t('chart.trading.column.id')}</th><th>{t('trading.instrument')}</th><th>{t('trading.side')}</th><th>{t('trading.session.status')}</th></tr></thead>
           <tbody>{orders.map((order, index) => (
             <tr key={`${field(order, 'id') || field(order, 'clientOrderId') || index}`}><td>{field(order, 'id') || field(order, 'clientOrderId') || '—'}</td><td>{field(order, 'symbol') || field(order, 'instrumentId') || '—'}</td><td>{sideLabel(t, field(order, 'side'))}</td><td>{orderStatusLabel(t, field(order, 'status'))}</td></tr>
           ))}</tbody>
@@ -409,7 +409,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings, scheduler = F
       );
     }
     if (tab === 'algos') {
-      if (run === undefined) return <Empty>{t('chart.trading.runRequired')}</Empty>;
+      if (executorSession === undefined) return <Empty>{t('chart.trading.sessionRequired')}</Empty>;
       if (triggers.length === 0) return <Empty>{t('trading.trigger.empty')}</Empty>;
       return (
         <table className="dsh-invest-chart-trading-table">
@@ -427,7 +427,7 @@ export function ChartTradingPanel({ t, api, onConnect, onSettings, scheduler = F
           <thead><tr><th>{t('chart.trading.column.name')}</th><th>{t('chart.trading.column.slug')}</th><th>{t('chart.trading.column.accounts')}</th><th>{t('chart.trading.column.session')}</th></tr></thead>
           <tbody>{strategies.map((strategy) => (
             <tr key={strategy.id}>
-              <td>{strategy.name}</td><td>{strategy.slug}</td><td>{accountIdsOfRuns(runs, strategy.id).length}</td><td>{strategy.attachedSessionId === undefined ? '—' : t('trading.session.attached')}</td>
+              <td>{strategy.name}</td><td>{strategy.slug}</td><td>{accountIdsOfExecutorSessions(executorSessions, strategy.id).length}</td><td>{strategy.attachedSessionId === undefined ? '—' : t('trading.session.attached')}</td>
             </tr>
           ))}</tbody>
         </table>

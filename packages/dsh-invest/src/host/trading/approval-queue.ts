@@ -16,7 +16,7 @@ export type ApprovalDecision = 'allowed-once' | 'rejected';
 /** 待审批条目。 */
 /** 审批队列保存的原始订单公共字段。 */
 export interface ApprovalOrderBase {
-  readonly runId: string;
+  readonly executorSessionId: string;
   readonly instrumentId: string;
   readonly side: 'buy' | 'sell';
   readonly qty: number;
@@ -36,7 +36,7 @@ export type StoredApproval = PendingApproval;
 /** 待审批公开形态。 */
 export interface PendingApproval {
   readonly id: string;
-  readonly runId: string;
+  readonly executorSessionId: string;
   readonly summary: string;
   readonly order: ApprovalOrder;
   readonly createdAt: number;
@@ -47,7 +47,7 @@ export interface PendingApproval {
 
 /** 队列。 */
 export interface ApprovalQueue {
-  open(input: { runId: string; summary: string; order: ApprovalOrder }): PendingApproval;
+  open(input: { executorSessionId: string; summary: string; order: ApprovalOrder }): PendingApproval;
   list(): readonly PendingApproval[];
   decide(id: string, decision: ApprovalDecision): PendingApproval | undefined;
   consume(id: string): PendingApproval | undefined;
@@ -62,7 +62,7 @@ export interface ApprovalQueueOptions {
   readonly ttlMs?: number;
   readonly limit?: number;
   /** 审计出口；抛错不影响队列。 */
-  readonly onEvent?: (event: { type: 'approval.opened' | 'approval.decided' | 'approval.expired' | 'approval.cancelled'; id: string; runId: string; status: string }) => void;
+  readonly onEvent?: (event: { type: 'approval.opened' | 'approval.decided' | 'approval.expired' | 'approval.cancelled'; id: string; executorSessionId: string; status: string }) => void;
 }
 
 /**
@@ -81,7 +81,7 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
     for (const [id, entry] of entries) {
       if (entry.expiresAt <= at) {
         entries.delete(id);
-        try { options.onEvent?.({ type: 'approval.expired', id: entry.id, runId: entry.runId, status: 'expired' }); } catch { /* 审计失败不影响清理 */ }
+        try { options.onEvent?.({ type: 'approval.expired', id: entry.id, executorSessionId: entry.executorSessionId, status: 'expired' }); } catch { /* 审计失败不影响清理 */ }
       }
     }
   }
@@ -94,7 +94,7 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
       const at = now();
       const entry = {
         id: `appr_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
-        runId: input.runId,
+        executorSessionId: input.executorSessionId,
         summary: input.summary.slice(0, 500),
         order: input.order,
         createdAt: at,
@@ -102,8 +102,8 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
         status: 'pending' as const,
       };
       entries.set(entry.id, entry);
-      try { options.onEvent?.({ type: 'approval.opened', id: entry.id, runId: entry.runId, status: entry.status }); } catch { /* 审计失败不影响队列 */ }
-      return { id: entry.id, runId: entry.runId, summary: entry.summary, order: entry.order, createdAt: entry.createdAt, status: entry.status, expiresAt: entry.expiresAt };
+      try { options.onEvent?.({ type: 'approval.opened', id: entry.id, executorSessionId: entry.executorSessionId, status: entry.status }); } catch { /* 审计失败不影响队列 */ }
+      return { id: entry.id, executorSessionId: entry.executorSessionId, summary: entry.summary, order: entry.order, createdAt: entry.createdAt, status: entry.status, expiresAt: entry.expiresAt };
     },
     list() {
       prune();
@@ -115,15 +115,15 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
       if (entry === undefined || entry.status !== 'pending') return undefined;
       const next = { ...entry, status: decision === 'allowed-once' ? 'approved' as const : 'rejected' as const };
       entries.set(id, next);
-      try { options.onEvent?.({ type: 'approval.decided', id: next.id, runId: next.runId, status: next.status }); } catch { /* 审计失败不影响队列 */ }
-      return { id: next.id, runId: next.runId, summary: next.summary, order: next.order, createdAt: next.createdAt, status: next.status, expiresAt: next.expiresAt };
+      try { options.onEvent?.({ type: 'approval.decided', id: next.id, executorSessionId: next.executorSessionId, status: next.status }); } catch { /* 审计失败不影响队列 */ }
+      return { id: next.id, executorSessionId: next.executorSessionId, summary: next.summary, order: next.order, createdAt: next.createdAt, status: next.status, expiresAt: next.expiresAt };
     },
     consume(id) {
       prune();
       const entry = entries.get(id);
       if (entry === undefined) return undefined;
       if (entry.status !== 'pending') entries.delete(id);
-      return { id: entry.id, runId: entry.runId, summary: entry.summary, order: entry.order, createdAt: entry.createdAt, status: entry.status, expiresAt: entry.expiresAt };
+      return { id: entry.id, executorSessionId: entry.executorSessionId, summary: entry.summary, order: entry.order, createdAt: entry.createdAt, status: entry.status, expiresAt: entry.expiresAt };
     },
 
     snapshot() {
@@ -136,7 +136,7 @@ export function createApprovalQueue(options: ApprovalQueueOptions = {}): Approva
       const entry = entries.get(id);
       if (entry === undefined || entry.status !== 'pending') return false;
       entries.delete(id);
-      try { options.onEvent?.({ type: 'approval.cancelled', id: entry.id, runId: entry.runId, status: 'cancelled' }); } catch { /* 审计失败不影响取消 */ }
+      try { options.onEvent?.({ type: 'approval.cancelled', id: entry.id, executorSessionId: entry.executorSessionId, status: 'cancelled' }); } catch { /* 审计失败不影响取消 */ }
       return true;
     },
 

@@ -1,5 +1,5 @@
 /**
- * 交易 HTTP 面：人类页面用的账户/Strategy/Run/订单入口。
+ * 交易 HTTP 面：人类页面用的账户/Strategy/Executor Session/订单入口。
  *
  * 只接受 loopback（路由器最前面已经判过一次），不接受凭据值，不返回 journal
  * 全量。动作名保持与 host 动作一致，UI 与 agent 看到的是同一套运行时。
@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { accountIdOfRun, normalizeRiskLimits, parseAccount, parseAllocation, parseExecutionInput, parseStrategy, parseOrderIntent, type Allocation, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
+import { accountIdOfExecutorSession, normalizeRiskLimits, parseAccount, parseAllocation, parseExecutionInput, parseStrategy, parseOrderIntent, type Allocation, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
 import type { ApprovalOrder } from './approval-queue.ts';
 import { modeOfExecutorId } from './executors.ts';
 import type { TradingRuntime } from './runtime.ts';
@@ -108,11 +108,11 @@ function readJson(req: TradingRequest): Promise<Body> {
 
 /** 错误状态码。 */
 /** 审批重放必须和人类批准的那张单完全一致。 */
-export function approvalMatches(approved: ApprovalOrder, intent: OrderIntent, runId: string): boolean {
+export function approvalMatches(approved: ApprovalOrder, intent: OrderIntent, executorSessionId: string): boolean {
   const approvedType = approved.type ?? 'limit';
   const approvedPrice = approvedType === 'market' ? approved.referencePrice : approved.limitPrice;
   const requestedPrice = intent.type === 'market' ? intent.referencePrice : intent.limitPrice;
-  return approved.runId === runId
+  return approved.executorSessionId === executorSessionId
     && approved.instrumentId === intent.instrumentId
     && approved.side === intent.side
     && approved.qty === intent.qty
@@ -121,9 +121,9 @@ export function approvalMatches(approved: ApprovalOrder, intent: OrderIntent, ru
 }
 
 function statusOf(code: string): number {
-  if (code === 'run-not-found' || code === 'account-not-found' || code === 'strategy-not-found' || code === 'unknown-not-found') return 404;
-  if (code === 'stale-revision' || code === 'run-active' || code === 'slug-taken' || code === 'run-not-running' || code === 'strategy-unattached'
-    || code === 'position-open' || code === 'account-in-use' || code === 'strategy-in-use' || code === 'strategy-has-runs') return 409;
+  if (code === 'session-not-found' || code === 'account-not-found' || code === 'strategy-not-found' || code === 'unknown-not-found') return 404;
+  if (code === 'stale-revision' || code === 'session-active' || code === 'slug-taken' || code === 'session-not-running' || code === 'strategy-unattached'
+    || code === 'position-open' || code === 'account-in-use' || code === 'strategy-in-use' || code === 'strategy-has-sessions') return 409;
   if (code === 'approval-rejected' || code === 'approval-unavailable') return 403;
   if (code === 'bad-args' || code === 'body is not valid JSON' || code === 'payload too large'
     || code === 'mode-mismatch'
@@ -251,7 +251,7 @@ export async function handleTradingRoute(
       return true;
     }
 
-    if (path === '/backtest/runs') {
+    if (path === '/backtest/sessions') {
       if (method !== 'POST') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
@@ -286,10 +286,10 @@ export async function handleTradingRoute(
         send(res, 404, { code: 'engine-not-found', message: '没有引擎覆盖这组数据源。' });
         return true;
       }
-      // 引擎先跑完再建 Run:计算失败时不会留下一条没有绩效的空 Run。
+      // 引擎先跑完再建 Executor Session:计算失败时不会留下一条没有绩效的空 Executor Session。
       const result = await engine.run({ sources, bars: bars as never, initialCash });
       const slug = textOf(raw['slug']);
-      const created = await runtime.createBacktestRun({
+      const created = await runtime.createBacktestExecutorSession({
         strategyId,
         name,
         ...(slug === '' ? {} : { slug }),
@@ -553,8 +553,8 @@ export async function handleTradingRoute(
       const cancelId = decodeURIComponent(cancelApprovalMatch[1]!);
       const cancelEntry = runtime.approvals.list().find((item) => item.id === cancelId);
       if (cancelEntry !== undefined) {
-        const approvalRun = runtime.status(cancelEntry.runId);
-        if (approvalRun.sessionId !== '' && sessionOf(req) !== approvalRun.sessionId) {
+        const approvalExecutorSession = runtime.status(cancelEntry.executorSessionId);
+        if (approvalExecutorSession.sessionId !== '' && sessionOf(req) !== approvalExecutorSession.sessionId) {
           send(res, 403, { code: 'not-operator', message: 'only the operator session can cancel this approval' });
           return true;
         }
@@ -578,8 +578,8 @@ export async function handleTradingRoute(
       const decideId = decodeURIComponent(approvalMatch[1]!);
       const decideEntry = runtime.approvals.list().find((item) => item.id === decideId);
       if (decideEntry !== undefined) {
-        const approvalRun = runtime.status(decideEntry.runId);
-        if (approvalRun.sessionId !== '' && sessionOf(req) !== approvalRun.sessionId) {
+        const approvalExecutorSession = runtime.status(decideEntry.executorSessionId);
+        if (approvalExecutorSession.sessionId !== '' && sessionOf(req) !== approvalExecutorSession.sessionId) {
           send(res, 403, { code: 'not-operator', message: 'only the operator session can decide this approval' });
           return true;
         }
@@ -609,14 +609,14 @@ export async function handleTradingRoute(
         return true;
       }
       const [accounts, strategies] = await Promise.all([runtime.accounts.read(), runtime.strategies.read()]);
-      // paper 账户是每条 Run 的内部账，不属于用户可管理的账户列表；Run 页面
+      // paper 账户是每条 Executor Session 的内部账，不属于用户可管理的账户列表；Executor Session 页面
       // 通过单独的 `paperAccounts` 按 accountId 找到它。
       const visibleAccounts = { ...accounts, items: accounts.items.filter((account) => account.mode !== 'paper') };
       const synthesized = runtime.paperAccounts();
       const known = new Set(synthesized.map((account) => account.id));
-      // 旧数据的 paper 账户可能还在 accounts.json；新数据只从 Run 的 execution 合成。
+      // 旧数据的 paper 账户可能还在 accounts.json；新数据只从 Executor Session 的 execution 合成。
       const paperAccounts = [...synthesized, ...accounts.items.filter((account) => account.mode === 'paper' && !known.has(account.id))];
-      send(res, 200, { accounts: visibleAccounts, ...(paperAccounts.length === 0 ? {} : { paperAccounts }), strategies, runs: runtime.listRuns() });
+      send(res, 200, { accounts: visibleAccounts, ...(paperAccounts.length === 0 ? {} : { paperAccounts }), strategies, executorSessions: runtime.listExecutorSessions() });
       return true;
     }
 
@@ -630,7 +630,7 @@ export async function handleTradingRoute(
       return true;
     }
 
-    if ((path === '/accounts' || path === '/strategies' || path === '/runs' || path === '/orders') && method !== 'POST') {
+    if ((path === '/accounts' || path === '/strategies' || path === '/sessions' || path === '/orders') && method !== 'POST') {
       send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
       return true;
     }
@@ -648,7 +648,7 @@ export async function handleTradingRoute(
         return true;
       }
       if (parsed.value.mode === 'paper' || parsed.value.executorId.startsWith('paper:')) {
-        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一条 Run，不再单独创建。' });
+        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一条 Executor Session，不再单独创建。' });
         return true;
       }
       const result = await runtime.createAccount(parsed.value, typeof raw.baseRevision === 'number' ? raw.baseRevision : 0, credentialsOf(raw));
@@ -707,7 +707,7 @@ export async function handleTradingRoute(
       return true;
     }
 
-    if (path === '/runs' && method === 'POST') {
+    if (path === '/sessions' && method === 'POST') {
       const body = await readJson(req);
       if (!body.ok) {
         send(res, 400, { code: 'bad-args', message: body.message });
@@ -723,7 +723,7 @@ export async function handleTradingRoute(
         send(res, 400, { code: 'bad-args', message: execution.message });
         return true;
       }
-      const run = await runtime.createRun({
+      const executorSession = await runtime.createExecutorSession({
         strategyId: raw.strategyId,
         name: raw.name,
         execution: execution.value,
@@ -733,7 +733,7 @@ export async function handleTradingRoute(
         ...(typeof raw.sourceId === 'string' ? { sourceId: raw.sourceId } : {}),
         ...(typeof raw.sessionId === 'string' ? { sessionId: raw.sessionId } : {}),
       });
-      send(res, 200, { run });
+      send(res, 200, { executorSession });
       return true;
     }
 
@@ -754,9 +754,9 @@ export async function handleTradingRoute(
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      // runId 是可选的 PnL 基线:同一账户在不同 Run 里的初始资金可以不同。
-      const runId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('runId') ?? undefined;
-      send(res, 200, { summary: await runtime.accountSummary(decodeURIComponent(accountSummaryMatch[1]!), runId) });
+      // executorSessionId 是可选的 PnL 基线:同一账户在不同 Executor Session 里的初始资金可以不同。
+      const executorSessionId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('executorSessionId') ?? undefined;
+      send(res, 200, { summary: await runtime.accountSummary(decodeURIComponent(accountSummaryMatch[1]!), executorSessionId) });
       return true;
     }
 
@@ -823,13 +823,13 @@ export async function handleTradingRoute(
         patch.positionMode = raw.positionMode;
       }
       if (raw.mode === 'paper') {
-        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一条 Run，不能改成 paper。' });
+        send(res, 400, { code: 'paper-account-removed', message: 'paper 账户属于每一条 Executor Session，不能改成 paper。' });
         return true;
       }
       if (raw.mode === 'testnet' || raw.mode === 'live') patch.mode = raw.mode;
       if (typeof raw.executorId === 'string' && raw.executorId.trim() !== '') {
         if (raw.executorId.startsWith('paper:')) {
-          send(res, 400, { code: 'paper-account-removed', message: 'paper 执行器只服务 Run 自己的纸面账户。' });
+          send(res, 400, { code: 'paper-account-removed', message: 'paper 执行器只服务 Executor Session 自己的纸面账户。' });
           return true;
         }
         patch.executorId = raw.executorId;
@@ -974,45 +974,45 @@ export async function handleTradingRoute(
       return true;
     }
 
-    const cancelOrderMatch = /^\/runs\/([^/]+)\/orders\/([^/]+)$/.exec(path);
+    const cancelOrderMatch = /^\/sessions\/([^/]+)\/orders\/([^/]+)$/.exec(path);
     if (cancelOrderMatch !== null) {
       if (method !== 'DELETE') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      const cancelRun = runtime.status(decodeURIComponent(cancelOrderMatch[1]!));
-      if (cancelRun.sessionId !== '' && sessionOf(req) !== cancelRun.sessionId) {
+      const cancelExecutorSession = runtime.status(decodeURIComponent(cancelOrderMatch[1]!));
+      if (cancelExecutorSession.sessionId !== '' && sessionOf(req) !== cancelExecutorSession.sessionId) {
         send(res, 403, { code: 'not-operator', message: 'only the operator session can cancel this order' });
         return true;
       }
-      send(res, 200, { cancelled: await runtime.cancelOrder(cancelRun.id, decodeURIComponent(cancelOrderMatch[2]!)) });
+      send(res, 200, { cancelled: await runtime.cancelOrder(cancelExecutorSession.id, decodeURIComponent(cancelOrderMatch[2]!)) });
       return true;
     }
 
-    const unknownMatch = /^\/runs\/([^/]+)\/unknown-orders\/([^/]+)\/resolve$/.exec(path);
+    const unknownMatch = /^\/sessions\/([^/]+)\/unknown-orders\/([^/]+)\/resolve$/.exec(path);
     if (unknownMatch !== null) {
       if (method !== 'POST') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
-      const runId = decodeURIComponent(unknownMatch[1]!);
+      const executorSessionId = decodeURIComponent(unknownMatch[1]!);
       const clientOrderId = decodeURIComponent(unknownMatch[2]!);
-      const run = runtime.status(runId);
-      if (run.sessionId !== '' && sessionOf(req) !== run.sessionId) {
+      const executorSession = runtime.status(executorSessionId);
+      if (executorSession.sessionId !== '' && sessionOf(req) !== executorSession.sessionId) {
         send(res, 403, { code: 'not-operator', message: 'only the operator session can resolve an unknown order' });
         return true;
       }
-      const next = await runtime.resolveUnknownOrder(runId, clientOrderId);
-      send(res, 200, { run: next });
+      const next = await runtime.resolveUnknownOrder(executorSessionId, clientOrderId);
+      send(res, 200, { executorSession: next });
       return true;
     }
 
     /*
-     * Run 的账户权益曲线。GET 会按需追加一个采样点(`?sample=0` 可关闭):曲线是
+     * Executor Session 的账户权益曲线。GET 会按需追加一个采样点(`?sample=0` 可关闭):曲线是
      * 「读到账户快照的时刻」的事实,客户端不该拿成交自己重算 —— 入金/出金/资金
      * 费率都会让两者对不上。
      */
-    const runEquityMatch = /^\/runs\/([^/]+)\/equity$/.exec(path);
+    const runEquityMatch = /^\/sessions\/([^/]+)\/equity$/.exec(path);
     if (runEquityMatch !== null) {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
@@ -1034,10 +1034,10 @@ export async function handleTradingRoute(
     }
 
     /*
-     * 必须排在 `/runs/:id` 之前：否则 `summaries` 会被当成一个 runId 去查。
+     * 必须排在 `/sessions/:id` 之前：否则 `summaries` 会被当成一个 executorSessionId 去查。
      * 逗号分隔、允许空格；空段丢掉，全空按缺参数处理。
      */
-    if (path === '/runs/summaries') {
+    if (path === '/sessions/summaries') {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
@@ -1048,26 +1048,26 @@ export async function handleTradingRoute(
         send(res, 400, { code: 'bad-args', message: 'ids 必填，用逗号分隔。' });
         return true;
       }
-      send(res, 200, { summaries: await runtime.summarizeRuns(ids) });
+      send(res, 200, { summaries: await runtime.summarizeExecutorSessions(ids) });
       return true;
     }
 
-    const runMatch = /^\/runs\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch|open-orders|sync-orders|reconcile|files))?$/.exec(path);
+    const runMatch = /^\/sessions\/([^/]+)(?:\/(start|pause|stop|resume|report|journal|kill-switch|open-orders|sync-orders|reconcile|files))?$/.exec(path);
     if (runMatch !== null) {
-      const runId = decodeURIComponent(runMatch[1]!);
+      const executorSessionId = decodeURIComponent(runMatch[1]!);
       const action = runMatch[2];
       if (action === undefined) {
         if (method !== 'GET' && method !== 'HEAD') {
           send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
           return true;
         }
-        send(res, 200, { run: runtime.status(runId) });
+        send(res, 200, { executorSession: runtime.status(executorSessionId) });
         return true;
       }
-      const run = runtime.status(runId);
+      const executorSession = runtime.status(executorSessionId);
       const mutating = action === 'start' || action === 'pause' || action === 'stop' || action === 'resume' || action === 'kill-switch' || action === 'reconcile' || action === 'sync-orders';
-      if (mutating && method === 'POST' && run.sessionId !== '' && sessionOf(req) !== run.sessionId) {
-        send(res, 403, { code: 'not-operator', message: 'only the operator session can change this run' });
+      if (mutating && method === 'POST' && executorSession.sessionId !== '' && sessionOf(req) !== executorSession.sessionId) {
+        send(res, 403, { code: 'not-operator', message: 'only the operator session can change this executorSession' });
         return true;
       }
 
@@ -1080,7 +1080,7 @@ export async function handleTradingRoute(
           send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
           return true;
         }
-        send(res, 200, { files: await runtime.listRunFiles(runId) });
+        send(res, 200, { files: await runtime.listExecutorSessionFiles(executorSessionId) });
         return true;
       }
       if (action === 'report') {
@@ -1088,7 +1088,7 @@ export async function handleTradingRoute(
           send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
           return true;
         }
-        send(res, 200, { report: await runtime.readSnapshot(runId, 'result.json') });
+        send(res, 200, { report: await runtime.readSnapshot(executorSessionId, 'result.json') });
         return true;
       }
       if (action === 'open-orders') {
@@ -1096,11 +1096,11 @@ export async function handleTradingRoute(
           send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
           return true;
         }
-        send(res, 200, { orders: await runtime.openOrders(runId) });
+        send(res, 200, { orders: await runtime.openOrders(executorSessionId) });
         return true;
       }
       if (action === 'sync-orders') {
-        send(res, 200, await runtime.syncRun(runId));
+        send(res, 200, await runtime.syncExecutorSession(executorSessionId));
         return true;
       }
       if (action === 'journal') {
@@ -1116,12 +1116,12 @@ export async function handleTradingRoute(
         }
         const limit = Math.min(Math.max(Number(query.get('limit') ?? 50), 1), 200);
         const fromSeq = Math.max(Number(query.get('from') ?? 0) || 0, 0);
-        const journal = await runtime.readJournal(runId, kind, fromSeq, fromSeq === 0 ? undefined : limit);
+        const journal = await runtime.readJournal(executorSessionId, kind, fromSeq, fromSeq === 0 ? undefined : limit);
         send(res, 200, { ...journal, records: fromSeq === 0 ? journal.records.slice(-limit) : journal.records });
         return true;
       }
       if (action === 'reconcile') {
-        send(res, 200, { result: await runtime.reconcileRun(runId) });
+        send(res, 200, { result: await runtime.reconcileExecutorSession(executorSessionId) });
         return true;
       }
       if (action === 'kill-switch') {
@@ -1131,7 +1131,7 @@ export async function handleTradingRoute(
           send(res, 400, { code: 'bad-args', message: 'latched is required' });
           return true;
         }
-        await runtime.setKillSwitch(runId, raw.latched);
+        await runtime.setKillSwitch(executorSessionId, raw.latched);
         send(res, 200, { latched: raw.latched });
         return true;
       }
@@ -1139,22 +1139,22 @@ export async function handleTradingRoute(
         const body = await readJson(req);
         const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
         const approval = raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable' ? raw.approval : undefined;
-        send(res, 200, { run: await runtime.startRun(runId, approval, undefined, sessionOf(req)) });
+        send(res, 200, { executorSession: await runtime.startExecutorSession(executorSessionId, approval, undefined, sessionOf(req)) });
         return true;
       }
       if (action === 'pause') {
-        send(res, 200, { run: await runtime.pauseRun(runId) });
+        send(res, 200, { executorSession: await runtime.pauseExecutorSession(executorSessionId) });
         return true;
       }
       if (action === 'stop') {
-        send(res, 200, { run: await runtime.stopRun(runId) });
+        send(res, 200, { executorSession: await runtime.stopExecutorSession(executorSessionId) });
         return true;
       }
       const body = await readJson(req);
       const raw = body.ok && typeof body.value === 'object' && body.value !== null ? body.value as Record<string, unknown> : {};
       const approval = raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable' ? raw.approval : undefined;
       const riskRuleId = typeof raw.riskRuleId === 'string' && raw.riskRuleId !== '' ? raw.riskRuleId : undefined;
-      send(res, 200, { run: await runtime.startRun(runId, approval, riskRuleId, sessionOf(req)) });
+      send(res, 200, { executorSession: await runtime.startExecutorSession(executorSessionId, approval, riskRuleId, sessionOf(req)) });
       return true;
     }
 
@@ -1176,15 +1176,15 @@ export async function handleTradingRoute(
     }
 
     if (path === '/trigger-states') {
-      const runId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('runId') ?? undefined;
-      send(res, 200, { states: runtime.listTriggerStates(runId) });
+      const executorSessionId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('executorSessionId') ?? undefined;
+      send(res, 200, { states: runtime.listTriggerStates(executorSessionId) });
       return true;
     }
 
     if (path === '/triggers') {
       if (method === 'GET' || method === 'HEAD') {
-        const runId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('runId') ?? undefined;
-        send(res, 200, { triggers: runtime.listTriggers(runId) });
+        const executorSessionId = new URL(req.url ?? '/', 'http://localhost').searchParams.get('executorSessionId') ?? undefined;
+        send(res, 200, { triggers: runtime.listTriggers(executorSessionId) });
         return true;
       }
       if (method !== 'POST') {
@@ -1197,22 +1197,22 @@ export async function handleTradingRoute(
         return true;
       }
       const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
-      if (typeof raw.runId !== 'string' || typeof raw.instrumentId !== 'string' || typeof raw.threshold !== 'number') {
-        send(res, 400, { code: 'bad-args', message: 'runId/instrumentId/threshold are required' });
+      if (typeof raw.executorSessionId !== 'string' || typeof raw.instrumentId !== 'string' || typeof raw.threshold !== 'number') {
+        send(res, 400, { code: 'bad-args', message: 'executorSessionId/instrumentId/threshold are required' });
         return true;
       }
       if (raw.kind !== 'price.cross' && raw.kind !== 'pct.change') {
         send(res, 400, { code: 'bad-args', message: 'kind must be price.cross/pct.change' });
         return true;
       }
-      const triggerRun = runtime.status(raw.runId);
-      if (triggerRun.sessionId !== '' && sessionOf(req) !== triggerRun.sessionId) {
+      const triggerExecutorSession = runtime.status(raw.executorSessionId);
+      if (triggerExecutorSession.sessionId !== '' && sessionOf(req) !== triggerExecutorSession.sessionId) {
         send(res, 403, { code: 'not-operator', message: 'only the operator session can add triggers' });
         return true;
       }
       const spec = await runtime.addTrigger({
         id: typeof raw.id === 'string' ? raw.id : `trig_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
-        runId: raw.runId, instrumentId: raw.instrumentId, kind: raw.kind, threshold: raw.threshold,
+        executorSessionId: raw.executorSessionId, instrumentId: raw.instrumentId, kind: raw.kind, threshold: raw.threshold,
         ...(raw.direction === 'above' || raw.direction === 'below' ? { direction: raw.direction } : {}),
         ...(typeof raw.referencePrice === 'number' ? { referencePrice: raw.referencePrice } : {}),
         cooldownMs: typeof raw.cooldownMs === 'number' ? raw.cooldownMs : 60_000,
@@ -1230,8 +1230,8 @@ export async function handleTradingRoute(
       const triggerId = decodeURIComponent(triggerMatch[1]!);
       const trigger = runtime.listTriggers().find((item) => item.id === triggerId);
       if (trigger !== undefined) {
-        const triggerRun = runtime.status(trigger.runId);
-        if (triggerRun.sessionId !== '' && sessionOf(req) !== triggerRun.sessionId) {
+        const triggerExecutorSession = runtime.status(trigger.executorSessionId);
+        if (triggerExecutorSession.sessionId !== '' && sessionOf(req) !== triggerExecutorSession.sessionId) {
           send(res, 403, { code: 'not-operator', message: 'only the operator session can remove triggers' });
           return true;
         }
@@ -1247,13 +1247,13 @@ export async function handleTradingRoute(
         return true;
       }
       const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
-      const runId = typeof raw.runId === 'string' ? raw.runId : '';
-      const run = runId === '' ? undefined : runtime.status(runId);
-      if (run === undefined) {
-        send(res, 404, { code: 'run-not-found', message: 'run not found' });
+      const executorSessionId = typeof raw.executorSessionId === 'string' ? raw.executorSessionId : '';
+      const executorSession = executorSessionId === '' ? undefined : runtime.status(executorSessionId);
+      if (executorSession === undefined) {
+        send(res, 404, { code: 'session-not-found', message: 'executorSession not found' });
         return true;
       }
-      if (run.sessionId !== '' && sessionOf(req) !== run.sessionId) {
+      if (executorSession.sessionId !== '' && sessionOf(req) !== executorSession.sessionId) {
         send(res, 403, { code: 'not-operator', message: 'only the operator session can arm protection' });
         return true;
       }
@@ -1264,7 +1264,7 @@ export async function handleTradingRoute(
         return true;
       }
       const order = await runtime.addProtectiveOrder({
-        runId, instrumentId: raw.instrumentId,
+        executorSessionId, instrumentId: raw.instrumentId,
         side: raw.side, qty: raw.qty,
         triggerPrice: raw.triggerPrice, direction: raw.direction,
         ...(typeof raw.ocoGroup === 'string' ? { ocoGroup: raw.ocoGroup } : {}),
@@ -1276,8 +1276,8 @@ export async function handleTradingRoute(
 
     if (path === '/protective-orders' && (method === 'GET' || method === 'HEAD')) {
       const url = new URL(`http://localhost${req.url ?? '/'}`);
-      const runId = url.searchParams.get('runId') ?? undefined;
-      send(res, 200, { orders: runtime.listProtectiveOrders(runId ?? undefined) });
+      const executorSessionId = url.searchParams.get('executorSessionId') ?? undefined;
+      send(res, 200, { orders: runtime.listProtectiveOrders(executorSessionId ?? undefined) });
       return true;
     }
 
@@ -1288,8 +1288,8 @@ export async function handleTradingRoute(
         send(res, 404, { code: 'protective-not-found', message: 'protective order not found' });
         return true;
       }
-      const run = runtime.status(order.runId);
-      if (run.sessionId !== '' && sessionOf(req) !== run.sessionId) {
+      const executorSession = runtime.status(order.executorSessionId);
+      if (executorSession.sessionId !== '' && sessionOf(req) !== executorSession.sessionId) {
         send(res, 403, { code: 'not-operator', message: 'only the operator session can cancel protection' });
         return true;
       }
@@ -1304,16 +1304,16 @@ export async function handleTradingRoute(
         return true;
       }
       const raw = (typeof body.value === 'object' && body.value !== null ? body.value : {}) as Record<string, unknown>;
-      const runId = typeof raw.runId === 'string' ? raw.runId : '';
-      const run = runtime.status(runId);
-      if (run.execution.kind === 'backtest') {
-        send(res, 409, { code: 'run-backtest', message: '回测 Run 不接受下单。' });
+      const executorSessionId = typeof raw.executorSessionId === 'string' ? raw.executorSessionId : '';
+      const executorSession = runtime.status(executorSessionId);
+      if (executorSession.execution.kind === 'backtest') {
+        send(res, 409, { code: 'session-backtest', message: '回测 Executor Session 不接受下单。' });
         return true;
       }
       const parsed = parseOrderIntent({
         clientOrderId: typeof raw.clientOrderId === 'string' ? raw.clientOrderId : `coid_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
-        runId,
-        accountId: accountIdOfRun(run) ?? '',
+        executorSessionId,
+        accountId: accountIdOfExecutorSession(executorSession) ?? '',
         instrumentId: raw.instrumentId,
         side: raw.side,
         type: raw.type === 'market' ? 'market' : 'limit',
@@ -1329,12 +1329,12 @@ export async function handleTradingRoute(
         return true;
       }
       const caller = sessionOf(req);
-      if (run.sessionId !== '' && caller !== run.sessionId) {
-        send(res, 403, { code: 'not-operator', message: 'only the operator session can trade this run' });
+      if (executorSession.sessionId !== '' && caller !== executorSession.sessionId) {
+        send(res, 403, { code: 'not-operator', message: 'only the operator session can trade this executorSession' });
         return true;
       }
       let approval: 'allowed-once' | 'rejected' | 'unavailable' | undefined;
-      const orderRule = runtime.riskRules?.list().find((rule) => rule.id === run.riskRuleId);
+      const orderRule = runtime.riskRules?.list().find((rule) => rule.id === executorSession.riskRuleId);
       if (orderRule?.requiresHuman !== false) {
         if (typeof raw.approvalId === 'string') {
           const pending = runtime.approvals.consume(raw.approvalId);
@@ -1350,7 +1350,7 @@ export async function handleTradingRoute(
             send(res, 409, { code: 'approval-pending', message: 'approval has not been decided' });
             return true;
           }
-          if (!approvalMatches(pending.order, parsed.value, runId)) {
+          if (!approvalMatches(pending.order, parsed.value, executorSessionId)) {
             send(res, 409, { code: 'approval-mismatch', message: 'approval does not match the order being replayed' });
             return true;
           }
@@ -1362,10 +1362,10 @@ export async function handleTradingRoute(
             ? `market ~${parsed.value.referencePrice}`
             : `@ ${parsed.value.limitPrice}`;
           const pending = runtime.approvals.open({
-            runId,
+            executorSessionId,
             summary: `${parsed.value.side} ${parsed.value.qty} ${parsed.value.instrumentId} ${priceText}`,
             order: {
-              runId, instrumentId: parsed.value.instrumentId, side: parsed.value.side,
+              executorSessionId, instrumentId: parsed.value.instrumentId, side: parsed.value.side,
               qty: parsed.value.qty, clientOrderId: parsed.value.clientOrderId,
               ...(parsed.value.basis === '' ? {} : { basis: parsed.value.basis }),
               ...(parsed.value.reduceOnly === true ? { reduceOnly: true } : {}),
@@ -1379,7 +1379,7 @@ export async function handleTradingRoute(
         }
       }
       const result = await runtime.placeOrder({
-        runId,
+        executorSessionId,
         intent: parsed.value,
         approval: approval ?? 'unavailable',
       });

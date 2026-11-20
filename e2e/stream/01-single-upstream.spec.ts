@@ -2,7 +2,7 @@
  * 用户故事：一个工作区对同一个 venue 只挂**一条**上游 WebSocket。
  *
  * 行为轨迹：在临时工作区里起一个只统计 CONNECT 的本地 HTTP 代理 → 把它写进
- * `settings.json` → 界面上建 paper 账户、建策略（白名单两只）、建并启动 Run →
+ * `settings.json` → 界面上建 paper 账户、建策略（白名单两只）、建并启动 Executor Session →
  * 回到图表。
  *
  * 为什么用代理来数：合并推送的收益是**宿主侧的连接数**，浏览器里看不见，而
@@ -21,7 +21,7 @@ import net from 'node:net';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { dismissStartupGates, openChartTabs } from '../charts/helpers.ts';
-import { attachStrategy, createRun, enterTrading, startRun, unique } from '../trading/helpers.ts';
+import { attachStrategy, createExecutorSession, enterTrading, startExecutorSession, unique } from '../trading/helpers.ts';
 
 /** 只做 CONNECT 隧道、并把目标 host 记下来的本地代理。 */
 async function startProxy(): Promise<{
@@ -94,7 +94,7 @@ test.describe('US 合并推送', () => {
     expect(workspace).not.toBe('');
 
     /*
-     * 前面的故事可能留下仍在运行的 Run；盯盘订阅会一直占着 binance 的 Hub slot，
+     * 前面的故事可能留下仍在运行的 Executor Session；盯盘订阅会一直占着 binance 的 Hub slot，
      * 而 slot 会按 workspace 复用旧连接（旧代理）。先停掉它们并等宽限期过去，
      * 否则本故事拿到的不是自己新建的代理连接。
      */
@@ -102,10 +102,10 @@ test.describe('US 合并推送', () => {
     const api = (path: string): string => new URL(path, base).toString();
     const headers = { 'x-dsh-invest-workspace': workspace };
     const stateResponse = await page.request.get(api('/dsh-invest/trading/state'), { headers });
-    const state = await stateResponse.json() as { runs?: Array<{ id?: string; status?: string }> };
-    for (const run of state.runs ?? []) {
-      if (run.id === undefined || run.status !== 'running') continue;
-      await page.request.post(api(`/dsh-invest/trading/runs/${encodeURIComponent(run.id)}/stop`), { headers });
+    const state = await stateResponse.json() as { executorSessions?: Array<{ id?: string; status?: string }> };
+    for (const executorSession of state.executorSessions ?? []) {
+      if (executorSession.id === undefined || executorSession.status !== 'running') continue;
+      await page.request.post(api(`/dsh-invest/trading/sessions/${encodeURIComponent(executorSession.id)}/stop`), { headers });
     }
     await page.waitForTimeout(31_000);
 
@@ -132,7 +132,7 @@ test.describe('US 合并推送', () => {
     expect(settingsResponse.status()).toBe(200);
     const upstream = (): string[] => proxy.openTunnels().filter((host) => host === 'data-stream.binance.vision');
     try {
-      // 2) 策略与 Run 都走界面。paper Run 自带 per-Run 账户。
+      // 2) 策略与 Executor Session 都走界面。paper Executor Session 自带 per-Executor Session 账户。
       await enterTrading(page);
 
       const strategyId = unique('e2e-stream');
@@ -142,10 +142,10 @@ test.describe('US 合并推送', () => {
       await page.getByTestId('strategy-create').click();
       await expect(page.getByTestId(`strategy-${strategyId}-attach`)).toBeVisible({ timeout: 20_000 });
 
-      // Run 走界面：HTTP 建 Run 没有 sessionId，盯盘会按默认工作区解析代理。
+      // Executor Session 走界面：HTTP 建 Executor Session 没有 sessionId，盯盘会按默认工作区解析代理。
       await attachStrategy(page, strategyId);
-      await createRun(page, 'E2E Stream Run', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
-      await startRun(page);
+      await createExecutorSession(page, 'E2E Stream Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
+      await startExecutorSession(page);
 
       // 3) 等盯盘订阅生效：上游隧道必须出现，而且**只能**有一条。
       const deadline = Date.now() + 90_000;

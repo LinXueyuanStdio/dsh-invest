@@ -3,7 +3,7 @@
  *
  * 面板本身是纯 DOM(与 `chart/extensions.ts` 的其余贡献一致):Vela 的
  * `registerSidePanel` 只给一个 body 元素,这里负责把 Binance 风格的表单画进去、
- * 读账户/持仓、并在没有会话 Run 时维护一条不绑会话的 Manual Run。
+ * 读账户/持仓、并在没有会话 Executor Session 时维护一条不绑会话的 Manual Executor Session。
  *
  * 纯映射与文案函数单独导出,便于在没有 DOM 的用例里钉住「标的怎么写、账户选谁、
  * 失败码怎么说」。
@@ -12,17 +12,18 @@
  */
 
 import {
-  accountIdOfRun,
+  accountIdOfExecutorSession,
   DEFAULT_RISK_LIMITS,
   executionForAccount,
   protectiveOrderType,
   type AccountSummary,
   type HoldingView,
   type TradingAccount,
-  type TradingRun,
+  type ExecutorSession,
 } from '../../shared/trading/index.ts';
 import { ArrowLeftRight, ChevronDown, Gem, Info, Minus, Percent, Plus, RefreshCw, Settings, X, createElement as lucideElement } from 'lucide';
 import { sharedBarStore } from '@luxalgo/vela';
+import { marketOfKey } from '../../shared/invest/identity.ts';
 import type { ExecutorInfo, PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
 import { clientChartProviders } from './provider-registry.ts';
 import { hostVenueIds } from './host-provider.ts';
@@ -57,7 +58,17 @@ export function venueOfSymbol(symbol: string): string {
  */
 export function instrumentOfSymbol(symbol: string): string {
   const at = symbol.indexOf(':');
-  const raw = (at < 0 ? symbol : symbol.slice(at + 1)).trim().toUpperCase();
+  let raw = (at < 0 ? symbol : symbol.slice(at + 1)).trim().toUpperCase();
+  if (raw === '') return '';
+  /*
+   * 迁移后的行情面 ticker 以市场键开头（`inverse-btc:BTC/USD:BTC`）。市场键是核心
+   * 自己的语法（`marketOfKey`），所以这一刀不需要交易所知识；`BTC/USD:BTC` 的冒号
+   * 前是交易对，`marketOfKey` 认不出，原样保留。
+   */
+  const keyColon = raw.indexOf(':');
+  if (keyColon > 0 && marketOfKey(raw.slice(0, keyColon).toLowerCase()) !== undefined) {
+    raw = raw.slice(keyColon + 1).trim();
+  }
   if (raw === '') return '';
   if (raw.includes('/')) return raw;
   if (raw.includes('-')) return raw.replaceAll('-', '/');
@@ -122,9 +133,9 @@ export function defaultAccountFor(
 }
 
 /**
- * 面板可选的账户：真实账户 + 每条 Run 的 paper 账户。
+ * 面板可选的账户：真实账户 + 每条 Executor Session 的 paper 账户。
  *
- * paper 不再是全局账户：它随 Run 生成，只出现在 `/trading/state.paperAccounts`，
+ * paper 不再是全局账户：它随 Executor Session 生成，只出现在 `/trading/state.paperAccounts`，
  * 而图表随手单仍要能把它选成执行目标。
  * @param snapshot - 交易状态快照。
  * @returns 账户列表（真实在前，paper 在后）。
@@ -134,9 +145,9 @@ export function accountItemsOf(snapshot: TradingState): readonly TradingAccount[
 }
 
 /**
- * Manual Run 所属 strategy 的 slug。
+ * Manual Executor Session 所属 strategy 的 slug。
  *
- * 用账户 id 派生,一个账户一条;它同时也是恢复时找回 Manual Run 的键。
+ * 用账户 id 派生,一个账户一条;它同时也是恢复时找回 Manual Executor Session 的键。
  * @param accountId - 账户 id。
  * @returns 合法 slug。
  */
@@ -147,9 +158,9 @@ export function manualStrategySlug(accountId: string): string {
 
 /** 已知失败码的双语说明。 */
 const ERROR_TEXT: Record<string, readonly [string, string]> = {
-  'run-not-running': ['这条 Run 不在运行中,先恢复或新建一条。', 'That run is not running; resume or create one.'],
-  'run-active': ['该账户已经有一条未结束的 Run,先在交易页停止它。', 'This account already has an open run; stop it on the trade page first.'],
-  'run-required': ['这笔单需要一条运行中的 Run。', 'This order needs a running run.'],
+  'session-not-running': ['这条 Executor Session 不在运行中,先恢复或新建一条。', 'That executorSession is not running; resume or create one.'],
+  'session-active': ['该账户已经有一条未结束的 Executor Session,先在交易页停止它。', 'This account already has an open executor session; stop it on the trade page first.'],
+  'session-required': ['这笔单需要一条运行中的 Executor Session。', 'This order needs a running executorSession.'],
   'insufficient-funds': ['可用资金不足。', 'Not enough available funds.'],
   'insufficient-position': ['持仓不足,不能卖这么多。', 'Not enough position to sell that much.'],
   'symbol-not-allowed': ['这个标的不在账户的允许列表里。', 'This symbol is not in the account allowlist.'],
@@ -228,7 +239,7 @@ export interface OrderPanelOptions {
 export interface OrderPanelHandle {
   /** 活动 cell 变了(或 Vela 重建了 widget)。 */
   onChart(chart?: unknown): void;
-  /** 面板重新打开:重新读账户/Run。 */
+  /** 面板重新打开:重新读账户/Executor Session。 */
   onOpen(): void;
   destroy(): void;
 }
@@ -335,7 +346,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   let accounts: readonly TradingAccount[] = [];
   let accountId: string | undefined;
   let accountTouched = false;
-  let run: TradingRun | undefined;
+  let executorSession: ExecutorSession | undefined;
   let runKind: 'session' | 'manual' | 'none' = 'none';
   let summary: AccountSummary | undefined;
   let positions: readonly HoldingView[] = [];
@@ -768,7 +779,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   feeRow.append(feeIcon, el('span', 'dsh-invest-order-fee-label', text('手续费等级', 'Fee tier')), feeValue);
   feeRow.title = text('执行器还没有提供费率。', 'The executor does not expose a fee rate yet.');
 
-  const runNote = el('p', 'dsh-invest-order-run-note');
+  const runNote = el('p', 'dsh-invest-order-session-note');
 
   const scroll = el('div', 'dsh-invest-order-scroll');
   scroll.append(
@@ -1042,26 +1053,26 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     error = undefined;
     notice = undefined;
     paint();
-    const knownRun = run;
+    const knownExecutorSession = executorSession;
     try {
-      if (knownRun !== undefined && knownRun.execution.kind === 'live') {
-        error = text('保护单只支持 paper/testnet Run。', 'Protection only supports paper/testnet runs.');
+      if (knownExecutorSession !== undefined && knownExecutorSession.execution.kind === 'live') {
+        error = text('保护单只支持 paper/testnet Executor Session。', 'Protection only supports paper/testnet executorSessions.');
         return;
       }
-      const run = await ensureRun();
-      /* v8 ignore start -- knownRun 已挡住 live,这里只是兜底。 */
-      if (run.execution.kind === 'live') {
-        error = text('保护单只支持 paper/testnet Run。', 'Protection only supports paper/testnet runs.');
+      const executorSession = await ensureExecutorSession();
+      /* v8 ignore start -- knownExecutorSession 已挡住 live,这里只是兜底。 */
+      if (executorSession.execution.kind === 'live') {
+        error = text('保护单只支持 paper/testnet Executor Session。', 'Protection only supports paper/testnet executorSessions.');
         return;
       }
       /* v8 ignore stop */
       const qty = positionQtyOf();
       if (qty <= 0) throw new Error('protective-position-required');
-      const group = `oco_${run.id}_${Date.now().toString(36)}`;
+      const group = `oco_${executorSession.id}_${Date.now().toString(36)}`;
       let firstId: string | undefined;
       if (hasTp) {
         const order = await api.addProtectiveOrder({
-          runId: run.id, instrumentId, side: 'sell', qty, triggerPrice: tp,
+          executorSessionId: executorSession.id, instrumentId, side: 'sell', qty, triggerPrice: tp,
           direction: 'above', ocoGroup: group,
         });
         firstId = order.id;
@@ -1069,7 +1080,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       if (hasSl) {
         try {
           await api.addProtectiveOrder({
-            runId: run.id, instrumentId, side: 'sell', qty, triggerPrice: sl,
+            executorSessionId: executorSession.id, instrumentId, side: 'sell', qty, triggerPrice: sl,
             direction: 'below', ocoGroup: group,
           });
         } catch (caught) {
@@ -1452,10 +1463,10 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       return text('持仓不足。', 'Not enough position.');
     }
     /*
-     * 硬上限只存在于 Run 的规则配置里。没有 Run（还没选账户/还没建 Manual Run）
+     * 硬上限只存在于 Executor Session 的规则配置里。没有 Executor Session（还没选账户/还没建 Manual Executor Session）
      * 时这里没有可依据的上限：资金检查仍然做，限额/白名单提示留给 host 的规则。
      */
-    const limits = run?.riskRuleConfigSnapshot?.limits;
+    const limits = executorSession?.riskRuleConfigSnapshot?.limits;
     if (limits === undefined) return undefined;
     if (!limits.symbolAllowlist.includes(instrumentId)) {
       return text('标的不在规则允许列表里。', 'Symbol is not in the rule allowlist.');
@@ -1684,18 +1695,18 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     venueEl.textContent = venue === ''
       ? (perp ? text('永续', 'Perpetual') : text('现货', 'Spot'))
       : `${venue} · ${perp ? text('永续', 'Perpetual') : text('现货', 'Spot')}`;
-    if (run === undefined) {
+    if (executorSession === undefined) {
       runNote.textContent = text(
-        '随手单 · 下单时自动创建 Manual Run',
-        'Casual order · creates a Manual Run on submit',
+        '随手单 · 下单时自动创建 Manual Executor Session',
+        'Casual order · creates a Manual Executor Session on submit',
       );
     } else if (runKind === 'session') {
       runNote.textContent = text(
-        `会话 Run · ${run.name}${run.status === 'running' ? '' : ` (${run.status})`}`,
-        `Session run · ${run.name}${run.status === 'running' ? '' : ` (${run.status})`}`,
+        `会话 Executor Session · ${executorSession.name}${executorSession.status === 'running' ? '' : ` (${executorSession.status})`}`,
+        `Session executorSession · ${executorSession.name}${executorSession.status === 'running' ? '' : ` (${executorSession.status})`}`,
       );
     } else {
-      runNote.textContent = text(`随手单 · ${run.name} Run`, `Casual order · ${run.name} Run`);
+      runNote.textContent = text(`随手单 · ${executorSession.name} Executor Session`, `Casual order · ${executorSession.name} Executor Session`);
     }
     buyButton.textContent = intentLabel('buy');
     sellButton.textContent = intentLabel('sell');
@@ -1750,34 +1761,34 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     }
   }
 
-  /** 账户切换后重读汇总/持仓,并重新挑 Run。 */
+  /** 账户切换后重读汇总/持仓,并重新挑 Executor Session。 */
   async function refreshAccount(): Promise<void> {
     await loadAccount();
     if (destroyed) return;
-    resolveRun();
+    resolveExecutorSession();
     paint();
   }
 
-  /** 从 state 里挑出这次下单要挂的 Run:会话 Run 优先,其次账户的 Manual Run。 */
-  function resolveRun(): void {
-    run = undefined;
+  /** 从 state 里挑出这次下单要挂的 Executor Session:会话 Executor Session 优先,其次账户的 Manual Executor Session。 */
+  function resolveExecutorSession(): void {
+    executorSession = undefined;
     runKind = 'none';
     const account = accountOf();
     if (state === undefined || account === undefined) return;
-    const sessionRun = sessionId === undefined
+    const sessionExecutorSession = sessionId === undefined
       ? undefined
-      : state.runs.find((item) => item.sessionId === sessionId && accountIdOfRun(item) === account.id);
-    if (sessionRun !== undefined) {
-      run = sessionRun;
+      : state.executorSessions.find((item) => item.sessionId === sessionId && accountIdOfExecutorSession(item) === account.id);
+    if (sessionExecutorSession !== undefined) {
+      executorSession = sessionExecutorSession;
       runKind = 'session';
       return;
     }
     const strategy = state.strategies.items.find((item) => item.slug === manualStrategySlug(account.id));
     const manual = strategy === undefined
       ? undefined
-      : state.runs.find((item) => item.strategyId === strategy.id && accountIdOfRun(item) === account.id);
+      : state.executorSessions.find((item) => item.strategyId === strategy.id && accountIdOfExecutorSession(item) === account.id);
     if (manual !== undefined) {
-      run = manual;
+      executorSession = manual;
       runKind = 'manual';
     }
   }
@@ -1809,29 +1820,29 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       await loadAccount();
       /* v8 ignore next -- 卸载后落地的一次读取不再画。 */
       if (destroyed) return;
-      resolveRun();
+      resolveExecutorSession();
     } catch (caught) {
       if (!destroyed) error = describeError(caught, locale);
     }
     paint();
   }
 
-  /** 把一条 Run 拉起来。 */
-  async function activate(target: TradingRun): Promise<TradingRun> {
+  /** 把一条 Executor Session 拉起来。 */
+  async function activate(target: ExecutorSession): Promise<ExecutorSession> {
     /* v8 ignore next -- 调用方已经确认客户端存在。 */
     if (api === undefined) throw new Error('trading-unavailable');
     if (target.status === 'running') return target;
-    if (target.status === 'created') return await api.startRun(target.id);
-    if (target.status === 'paused' || target.status === 'interrupted') return await api.resumeRun(target.id);
-    /* v8 ignore next -- 调用方只把非 stopped 的 Run 交给它。 */
-    throw new Error('run-not-running');
+    if (target.status === 'created') return await api.startExecutorSession(target.id);
+    if (target.status === 'paused' || target.status === 'interrupted') return await api.resumeExecutorSession(target.id);
+    /* v8 ignore next -- 调用方只把非 stopped 的 Executor Session 交给它。 */
+    throw new Error('session-not-running');
   }
 
   /**
-   * 确保有一笔单能挂的 Run:会话 Run 不在时才维护 Manual strategy/run。
-   * 这里**只在下单时**调用,打开面板本身不会留下任何 Run。
+   * 确保有一笔单能挂的 Executor Session:会话 Executor Session 不在时才维护 Manual strategy/executorSession。
+   * 这里**只在下单时**调用,打开面板本身不会留下任何 Executor Session。
    */
-  async function ensureRun(): Promise<TradingRun> {
+  async function ensureExecutorSession(): Promise<ExecutorSession> {
     /* v8 ignore next -- submitOrder 已经确认客户端存在。 */
     if (api === undefined) throw new Error('trading-unavailable');
     const account = accountOf();
@@ -1840,10 +1851,10 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     let next = await api.readState();
     state = next;
     accounts = accountItemsOf(next);
-    const sessionRun = sessionId === undefined
+    const sessionExecutorSession = sessionId === undefined
       ? undefined
-      : next.runs.find((item) => item.sessionId === sessionId && accountIdOfRun(item) === account.id);
-    if (sessionRun !== undefined && sessionRun.status !== 'stopped') return await activate(sessionRun);
+      : next.executorSessions.find((item) => item.sessionId === sessionId && accountIdOfExecutorSession(item) === account.id);
+    if (sessionExecutorSession !== undefined && sessionExecutorSession.status !== 'stopped') return await activate(sessionExecutorSession);
 
     const slug = manualStrategySlug(account.id);
     let strategy = next.strategies.items.find((item) => item.slug === slug);
@@ -1878,27 +1889,27 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       if (strategy === undefined) throw new Error('strategy-not-found');
     }
 
-    const existing = next.runs.find((item) => item.strategyId === strategy!.id && accountIdOfRun(item) === account.id);
+    const existing = next.executorSessions.find((item) => item.strategyId === strategy!.id && accountIdOfExecutorSession(item) === account.id);
     if (existing !== undefined && existing.status !== 'stopped') return await activate(existing);
 
-    const taken = new Set(next.runs.filter((item) => item.strategyId === strategy!.id).map((item) => item.slug));
-    let runSlug = 'manual';
+    const taken = new Set(next.executorSessions.filter((item) => item.strategyId === strategy!.id).map((item) => item.slug));
+    let executorSessionSlug = 'manual';
     let index = 2;
-    while (taken.has(runSlug)) {
-      runSlug = `manual-${index}`;
+    while (taken.has(executorSessionSlug)) {
+      executorSessionSlug = `manual-${index}`;
       index += 1;
     }
-    const created = await api.createRun({
+    const created = await api.createExecutorSession({
       strategyId: strategy.id,
       name: 'Manual',
-      slug: runSlug,
+      slug: executorSessionSlug,
       execution: executionForAccount(account),
       riskRuleId: account.mode === 'live' ? 'human-approval' : account.defaultRiskRuleId,
     });
     next = await api.readState();
     state = next;
     accounts = accountItemsOf(next);
-    return await api.startRun(created.id);
+    return await api.startExecutorSession(created.id);
   }
 
   /** 下单。 */
@@ -1940,9 +1951,9 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     notice = undefined;
     paint();
     try {
-      const target = await ensureRun();
+      const target = await ensureExecutorSession();
       const common = {
-        runId: target.id,
+        executorSessionId: target.id,
         instrumentId,
         side,
         qty: qtyValue,

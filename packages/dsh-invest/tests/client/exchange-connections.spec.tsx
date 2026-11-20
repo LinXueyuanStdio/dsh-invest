@@ -47,7 +47,7 @@ function fakeApi(options: { readonly refreshFails?: boolean } = {}) {
   const calls: Array<EgressIpQuery | undefined> = [];
   const api = {
     async readState() {
-      return { accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, runs: [] };
+      return { accounts: { items: [], revision: 0 }, strategies: { items: [], revision: 0 }, executorSessions: [] };
     },
     async listExchanges() {
       return {

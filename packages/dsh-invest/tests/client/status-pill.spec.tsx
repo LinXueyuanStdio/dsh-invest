@@ -1,5 +1,5 @@
 /**
- * 状态胶囊:列表、详情、Run 页共用同一种结构。
+ * 状态胶囊:列表、详情、Executor Session 页共用同一种结构。
  *
  * 文案由调用方传**已翻译**的 label,所以这里只需要钉住结构(tone + dot + 文本):
  * 组件自己不知道语言,也不会把原始 i18n key 画到界面上。
@@ -19,7 +19,7 @@ describe('StatusPill', () => {
     view.unmount();
   });
 
-  test('每个 Run 状态都有对应的 tone(0 个状态漏成空胶囊)', () => {
+  test('每个 Executor Session 状态都有对应的 tone(0 个状态漏成空胶囊)', () => {
     const cases = [
       ['created', 'idle'],
       ['running', 'ok'],

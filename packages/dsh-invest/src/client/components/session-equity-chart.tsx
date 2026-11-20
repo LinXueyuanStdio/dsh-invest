@@ -1,13 +1,13 @@
 /**
- * Run 页的账户市值曲线卡。
+ * Executor Session 页的账户市值曲线卡。
  *
- * 数据由 host 采样(`GET /runs/:id/equity`),组件只负责「把这个序列交给 Vela」。
+ * 数据由 host 采样(`GET /sessions/:id/equity`),组件只负责「把这个序列交给 Vela」。
  * 不拿成交重算权益:入金/出金、资金费率与手续费都会让成交重放和真实权益对不上。
  *
  * 曲线实例**不随每次轮询重建**:点变了走 `setMarket({ data })`,用户拖过的缩放
  * 与十字光标留在原处;只有从「不够两个点」变成「够画线」时才新建。
  *
- * @module dsh-invest/client/components/run-equity-chart
+ * @module dsh-invest/client/components/session-equity-chart
  */
 
 import { useEffect, useRef, useState, type ReactElement } from 'react';
@@ -18,7 +18,7 @@ import type { EquityChartHandle, EquityGuide } from '../chart/equity-chart.ts';
 import { formatMoney, formatPct, formatSignedMoney, pnlTone } from '../trading-format.ts';
 
 /** 卡片入参。 */
-export interface RunEquityChartProps {
+export interface ExecutorSessionEquityChartProps {
   readonly t: Translate;
   readonly points: readonly EquityPoint[];
   /** 宿主没有这条路由(旧版本)。 */
@@ -40,10 +40,10 @@ export interface RunEquityChartProps {
 
 /**
  * 账户市值曲线。
- * @param props - 见 {@link RunEquityChartProps}。
+ * @param props - 见 {@link ExecutorSessionEquityChartProps}。
  * @returns 一张卡片;数据不足/不可用时画可断言的说明。
  */
-export function RunEquityChart({ t, points, unsupported, loading, backfilling, error, onRetry, startingEquity, fees }: RunEquityChartProps): ReactElement {
+export function ExecutorSessionEquityChart({ t, points, unsupported, loading, backfilling, error, onRetry, startingEquity, fees }: ExecutorSessionEquityChartProps): ReactElement {
   const canvas = useRef<HTMLDivElement | null>(null);
   const chart = useRef<EquityChartHandle | undefined>(undefined);
   const [mountError, setMountError] = useState<string | undefined>(undefined);
@@ -71,13 +71,13 @@ export function RunEquityChart({ t, points, unsupported, loading, backfilling, e
     if (startingEquity === undefined || !Number.isFinite(startingEquity)) return [];
     const items: EquityGuide[] = [{
       price: startingEquity,
-      label: t('trading.run.equity.startingLine', { value: formatMoney(startingEquity) }),
+      label: t('trading.session.equity.startingLine', { value: formatMoney(startingEquity) }),
       color: '#8b949e',
     }];
     if (fees !== undefined && Number.isFinite(fees) && fees > 0) {
       items.push({
         price: startingEquity + fees,
-        label: t('trading.run.equity.breakEven', { value: formatMoney(startingEquity + fees) }),
+        label: t('trading.session.equity.breakEven', { value: formatMoney(startingEquity + fees) }),
         color: '#2da44e',
       });
     }
@@ -153,59 +153,59 @@ export function RunEquityChart({ t, points, unsupported, loading, backfilling, e
   };
 
   return (
-    <section className="dsh-invest-run-card dsh-invest-run-equity" data-testid="run-equity">
-      <div className="dsh-invest-card-head dsh-invest-run-card-head">
-        <h3>{t('trading.run.equity.title')}</h3>
+    <section className="dsh-invest-session-card dsh-invest-session-equity" data-testid="session-equity">
+      <div className="dsh-invest-card-head dsh-invest-session-card-head">
+        <h3>{t('trading.session.equity.title')}</h3>
         {latest === undefined ? null : (
-          <span className="dsh-invest-run-equity-latest">{formatMoney(latest.equity)}</span>
+          <span className="dsh-invest-session-equity-latest">{formatMoney(latest.equity)}</span>
         )}
         {delta === undefined ? null : (
-          <span className="dsh-invest-run-equity-delta" data-tone={pnlTone(delta)}>
+          <span className="dsh-invest-session-equity-delta" data-tone={pnlTone(delta)}>
             {formatSignedMoney(delta)}
             <small>{formatPct(deltaPct)}</small>
           </span>
         )}
         {backfilling === true ? (
-          <span className="dsh-invest-run-equity-backfill" role="status">{t('trading.run.equity.backfilling')}</span>
+          <span className="dsh-invest-session-equity-backfill" role="status">{t('trading.session.equity.backfilling')}</span>
         ) : null}
         <button
           type="button"
-          className="dsh-invest-run-equity-fit"
-          data-testid="run-equity-fit"
-          title={t('trading.run.equity.fit')}
-          aria-label={t('trading.run.equity.fit')}
+          className="dsh-invest-session-equity-fit"
+          data-testid="session-equity-fit"
+          title={t('trading.session.equity.fit')}
+          aria-label={t('trading.session.equity.fit')}
           onClick={fitToAll}
         >
           <Maximize2 size={16} aria-hidden="true" />
         </button>
       </div>
       {guides.length === 0 ? null : (
-        <div className="dsh-invest-run-equity-guides" data-testid="run-equity-guides">
+        <div className="dsh-invest-session-equity-guides" data-testid="session-equity-guides">
           {guides.map((guide) => (
-            <span key={guide.label} className="dsh-invest-run-equity-guide">
-              <span className="dsh-invest-run-equity-guide-dot" style={{ background: guide.color }} aria-hidden="true" />
+            <span key={guide.label} className="dsh-invest-session-equity-guide">
+              <span className="dsh-invest-session-equity-guide-dot" style={{ background: guide.color }} aria-hidden="true" />
               {guide.label}
             </span>
           ))}
         </div>
       )}
       {unsupported === true ? (
-        <p className="dsh-invest-trade-muted">{t('trading.run.equity.unavailable')}</p>
+        <p className="dsh-invest-trade-muted">{t('trading.session.equity.unavailable')}</p>
       ) : error !== undefined ? (
-        <div className="dsh-invest-run-files-error">
-          <p className="dsh-invest-trade-muted" role="alert">{t('trading.run.equity.error', { message: error })}</p>
-          {onRetry === undefined ? null : <button type="button" data-testid="run-equity-retry" onClick={onRetry}>{t('trading.files.retry')}</button>}
+        <div className="dsh-invest-session-files-error">
+          <p className="dsh-invest-trade-muted" role="alert">{t('trading.session.equity.error', { message: error })}</p>
+          {onRetry === undefined ? null : <button type="button" data-testid="session-equity-retry" onClick={onRetry}>{t('trading.files.retry')}</button>}
         </div>
       ) : loading === true && points.length === 0 ? (
-        <p className="dsh-invest-trade-muted" role="status">{t('trading.run.equity.loading')}</p>
+        <p className="dsh-invest-trade-muted" role="status">{t('trading.session.equity.loading')}</p>
       ) : !drawable ? (
-        <p className="dsh-invest-trade-muted">{t('trading.run.equity.empty')}</p>
+        <p className="dsh-invest-trade-muted">{t('trading.session.equity.empty')}</p>
       ) : (
         <>
           {mountError === undefined ? null : (
-            <p className="dsh-invest-trade-muted" role="alert">{t('trading.run.equity.mountError', { message: mountError })}</p>
+            <p className="dsh-invest-trade-muted" role="alert">{t('trading.session.equity.mountError', { message: mountError })}</p>
           )}
-          {visible ? <div ref={canvas} className="dsh-invest-run-equity-canvas" data-testid="run-equity-canvas" /> : null}
+          {visible ? <div ref={canvas} className="dsh-invest-session-equity-canvas" data-testid="session-equity-canvas" /> : null}
         </>
       )}
     </section>

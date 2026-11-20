@@ -280,7 +280,7 @@ it('wire 失败在 --json 下把失败信封写 stderr，stdout 为空', async (
 });
 
 it('结果里的业务拒绝：--json 原样打印那个对象（spec §8），退出码非零', async () => {
-  const rejection = { ok: false, code: 'not-operator', message: '别人的 Run' };
+  const rejection = { ok: false, code: 'not-operator', message: '别人的 Executor Session' };
   const { io, out, err } = capture({
     fetchImpl: async (url, init) => {
       if (init?.method === 'POST') {

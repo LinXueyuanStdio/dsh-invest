@@ -1,7 +1,7 @@
 /**
  * 用户故事 7:策略列表的版式。
  *
- * 行为轨迹:进交易 → 管理工作区建 Strategy/Run（paper 执行器 + 起始资金）→
+ * 行为轨迹:进交易 → 管理工作区建 Strategy/Executor Session（paper 执行器 + 起始资金）→
  * 返回策略列表 → 截图默认宽度下的卡片头/表格 → 打开「更多」→ Esc 关闭。
  *
  * 这里断言的是**看得见的版式**:标题与工具条同一行、动作按钮贴右、更多菜单
@@ -10,7 +10,7 @@
 
 import { expect, test } from '@playwright/test';
 import {
-  attachStrategy, createStrategy, createRun, openTrading, unique,
+  attachStrategy, createStrategy, createExecutorSession, openTrading, unique,
 } from './helpers.ts';
 
 test.describe('US-7 策略列表版式', () => {
@@ -19,7 +19,7 @@ test.describe('US-7 策略列表版式', () => {
 
     const strategy = await createStrategy(page, unique('e2e-list-ui'), 'List Layout Strategy');
     await attachStrategy(page, strategy);
-    await createRun(page, 'Layout Run', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
+    await createExecutorSession(page, 'Layout Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
     await page.locator('.dsh-invest-workspace-legacy-bar button').click();
 
     const list = page.locator('.dsh-invest-strategy-list');
@@ -38,7 +38,7 @@ test.describe('US-7 策略列表版式', () => {
     // 行尾动作贴右:按钮右边缘与**动作单元格**右边缘的差只应剩单元格内边距。
     const actionCell = list.locator('.dsh-invest-strategy-table [data-col="actions"]').first();
     const cellBox = await actionCell.boundingBox();
-    const runBox = await page.getByTestId(`strategy-run-${strategy}`).boundingBox();
+    const runBox = await page.getByTestId(`strategy-session-${strategy}`).boundingBox();
     expect(cellBox).not.toBeNull();
     expect(runBox).not.toBeNull();
     const gapToEdge = (cellBox!.x + cellBox!.width) - (runBox!.x + runBox!.width);
@@ -67,7 +67,7 @@ test.describe('US-7 策略列表版式', () => {
     // 空态用一条唯一的搜索词验证:别的故事可能留下同样处于 Stopped 的策略。
     const search = list.locator('.dsh-invest-strategy-search input');
     await search.fill('zzz-no-such-strategy');
-    await expect(list).toContainText(/No strategies or runs match|没有匹配/);
+    await expect(list).toContainText(/No strategies or executorSessions match|没有匹配/);
     await search.fill('');
     await expect(page.getByTestId(`strategy-row-${strategy}`)).toBeVisible();
 
@@ -89,17 +89,17 @@ test.describe('US-7 策略列表版式', () => {
     await page.getByTestId('trading-refresh').click();
     await expect(page.getByTestId(`strategy-row-${strategy}`)).toBeVisible();
 
-    // Run 打开运行新实例弹窗;Esc 关闭。
-    await page.getByTestId(`strategy-run-${strategy}`).click();
+    // Executor Session 打开运行新实例弹窗;Esc 关闭。
+    await page.getByTestId(`strategy-session-${strategy}`).click();
     await expect(page.locator('[role="dialog"]')).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press('Escape');
     await expect(page.locator('[role="dialog"]')).toBeHidden({ timeout: 15_000 });
 
-    // 展开 → 点 Run 名 → Run 页。
+    // 展开 → 点 Executor Session 名 → Executor Session 页。
     await page.locator(`[data-testid="strategy-row-${strategy}"] .dsh-invest-strategy-expand`).click();
-    const runRow = page.locator('[data-testid^="run-row-"]').first();
+    const runRow = page.locator('[data-testid^="session-row-"]').first();
     await expect(runRow).toBeVisible();
     await runRow.locator('button.dsh-invest-strategy-link').click();
-    await expect(page.locator('.dsh-invest-run-page')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.dsh-invest-session-page')).toBeVisible({ timeout: 15_000 });
   });
 });

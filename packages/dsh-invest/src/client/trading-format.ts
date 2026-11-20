@@ -1,7 +1,7 @@
 /**
  * 交易页共用的数值格式化与 tone 判定。
  *
- * 为什么固定两位小数:同一个数字会同时出现在列表、详情、Run 页与订单摘要里,
+ * 为什么固定两位小数:同一个数字会同时出现在列表、详情、Executor Session 页与订单摘要里,
  * 而 `Intl` 的默认写法是「有多少写多少」——`$200.00` 变成 `$200`、`$0.00` 变成
  * `$0`,同一个权益在两张表里长得不一样。设计稿的金额一律两位小数,这里照办。
  *
@@ -12,7 +12,7 @@
  */
 
 import type { Translate } from './i18n.ts';
-import type { TradingRun } from '../shared/trading/index.ts';
+import type { ExecutorSession } from '../shared/trading/index.ts';
 
 /** 缺失指标的占位符(设计稿用破折号,不用 0)。 */
 const MISSING = '—';
@@ -85,10 +85,10 @@ export function formatPct(value: number | undefined, digits = 2): string {
 /**
  * 时长:按设计的粗粒度展示(`12m 03s` / `4h 12m` / `3d 04h`)。
  *
- * 不足一秒写成 `0s` 而不是 `—`:Run 存在就有时长,0 是「不到一秒」这个真实值,
+ * 不足一秒写成 `0s` 而不是 `—`:Executor Session 存在就有时长,0 是「不到一秒」这个真实值,
  * 而 `—` 是「没有这条数据」。
  *
- * 有 day 这一档是因为回测/长跑 Run 会跨天;画成 `76h` 要用户自己换算。
+ * 有 day 这一档是因为回测/长跑 Executor Session 会跨天;画成 `76h` 要用户自己换算。
  * 分钟精度在跨天之后不再有意义,所以 day 档只保留小时。
  *
  * @param ms - 毫秒;缺失或非法时给 `—`。
@@ -178,16 +178,16 @@ export function pnlTone(value: number): PnlTone {
   return 'flat';
 }
 
-/** Run 状态的配色档。 */
-export type RunTone = 'ok' | 'warn' | 'idle' | 'error';
+/** Executor Session 状态的配色档。 */
+export type ExecutorSessionTone = 'ok' | 'warn' | 'idle' | 'error';
 
 /**
- * Run 状态与 tone 的对应表。
+ * Executor Session 状态与 tone 的对应表。
  *
- * 用穷尽表而不是 `switch` + `default`:新增 Run 状态时 TypeScript 会在这里报错,
+ * 用穷尽表而不是 `switch` + `default`:新增 Executor Session 状态时 TypeScript 会在这里报错,
  * 而不是让新状态悄悄落到某个默认色上。
  */
-const RUN_TONES: Readonly<Record<TradingRun['status'], RunTone>> = {
+const RUN_TONES: Readonly<Record<ExecutorSession['status'], ExecutorSessionTone>> = {
   created: 'idle',
   running: 'ok',
   paused: 'warn',
@@ -196,12 +196,12 @@ const RUN_TONES: Readonly<Record<TradingRun['status'], RunTone>> = {
 };
 
 /**
- * Run 状态对应的 tone。
+ * Executor Session 状态对应的 tone。
  *
- * @param status - Run 状态。
+ * @param status - Executor Session 状态。
  * @returns `running` = ok,`paused` = warn,`interrupted` = error,其余 = idle。
  */
-export function runTone(status: TradingRun['status']): RunTone {
+export function runTone(status: ExecutorSession['status']): ExecutorSessionTone {
   return RUN_TONES[status];
 }
 

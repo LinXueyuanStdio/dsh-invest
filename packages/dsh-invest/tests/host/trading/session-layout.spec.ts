@@ -1,8 +1,8 @@
 /**
- * Run 目录的归属：paper 账本、保护单、待审批、审计都跟着 Run 走。
+ * Executor Session 目录的归属：paper 账本、保护单、待审批、审计都跟着 Executor Session 走。
  *
  * 这条用例盯的是**文件位置**，不是记账算法：这些状态曾经全部落在工作区根，
- * 于是「一次 Run 的账本」和「这个工作区的账本」被混成了同一份。
+ * 于是「一次 Executor Session 的账本」和「这个工作区的账本」被混成了同一份。
  */
 
 import { existsSync } from 'node:fs';
@@ -17,8 +17,8 @@ import { DEFAULT_RISK_LIMITS, parseStrategy } from '../../../src/shared/trading/
 let root = '';
 let runtime: TradingRuntime;
 
-function dirOf(runSlug: string): string {
-  return join(root, 'strategies', 'main', 'runs', runSlug);
+function dirOf(executorSessionSlug: string): string {
+  return join(root, 'strategies', 'main', 'sessions', executorSessionSlug);
 }
 
 async function jsonOf(path: string): Promise<Record<string, unknown>> {
@@ -39,9 +39,9 @@ async function seed(): Promise<void> {
   await runtime.strategies.create(strategy.value, 0);
 }
 
-function accountIdOf(run: { execution: { kind: string; accountId?: string; accounts?: readonly { accountId: string }[] } }): string {
-  const id = run.execution.accounts?.[0]?.accountId ?? run.execution.accountId;
-  if (id === undefined) throw new Error('paper run has no account');
+function accountIdOf(executorSession: { execution: { kind: string; accountId?: string; accounts?: readonly { accountId: string }[] } }): string {
+  const id = executorSession.execution.accounts?.[0]?.accountId ?? executorSession.execution.accountId;
+  if (id === undefined) throw new Error('paper executorSession has no account');
   return id;
 }
 
@@ -54,12 +54,12 @@ function paperStateOf(raw: Record<string, unknown>): Record<string, unknown> {
   return state ?? {};
 }
 
-async function buy(runId: string, accountId: string, qty = 0.5): Promise<void> {
+async function buy(executorSessionId: string, accountId: string, qty = 0.5): Promise<void> {
   const result = await runtime.placeOrder({
-    runId,
+    executorSessionId,
     approval: 'allowed-once',
     intent: {
-      clientOrderId: `buy-${runId}`, runId, accountId, instrumentId: 'BTC/USDT',
+      clientOrderId: `buy-${executorSessionId}`, executorSessionId, accountId, instrumentId: 'BTC/USDT',
       side: 'buy', type: 'limit', qty, limitPrice: 100, basis: 'test',
     },
   });
@@ -70,7 +70,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-layout-'));
   runtime = createTestRuntime({
     root, now: () => 1000,
-    // 每种执行器都自带一张纸面账；Run 创建时由 host 生成本 Run 的账户。
+    // 每种执行器都自带一张纸面账；Executor Session 创建时由 host 生成本 Executor Session 的账户。
     paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }],
   });
 });
@@ -79,15 +79,15 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-describe('run-owned files', () => {
-  it('keeps current paper state in each run checkpoint instead of a paper.json', async () => {
+describe('session-owned files', () => {
+  it('keeps current paper state in each executorSession checkpoint instead of a paper.json', async () => {
     await seed();
-    const one = await runtime.createRun({
+    const one = await runtime.createExecutorSession({
       strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
       name: 'One', slug: 'one',
     });
     const oneAccount = accountIdOf(one);
-    await runtime.startRun(one.id);
+    await runtime.startExecutorSession(one.id);
     await buy(one.id, oneAccount);
 
     const first = await jsonOf(join(dirOf('one'), 'checkpoint.json'));
@@ -108,63 +108,63 @@ describe('run-owned files', () => {
       equity: 1000,
     });
 
-    await runtime.stopRun(one.id);
-    const two = await runtime.createRun({
+    await runtime.stopExecutorSession(one.id);
+    const two = await runtime.createExecutorSession({
       strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
       name: 'Two', slug: 'two',
     });
     const twoAccount = accountIdOf(two);
-    // 每条 Run 有自己的账户：第二条从自己的起始资金开始，不继承第一条的现金/持仓。
+    // 每条 Executor Session 有自己的账户：第二条从自己的起始资金开始，不继承第一条的现金/持仓。
     expect(twoAccount).not.toBe(oneAccount);
     expect(paperStateOf(await jsonOf(join(dirOf('two'), 'checkpoint.json')))).toMatchObject({ cash: 1000, positions: [], equity: 1000 });
-    await runtime.startRun(two.id);
+    await runtime.startExecutorSession(two.id);
     expect(runtime.positions(twoAccount)).toEqual([]);
 
     // 重启后当前状态直接从 checkpoint 读回；不需要再重放成交。
     const restarted = createTestRuntime({ root, now: () => 2000, paperMarkets: () => [{ venue: 'binance', marketType: 'spot' }] });
     await restarted.recover();
     expect(restarted.positions(twoAccount)).toEqual([]);
-    // one 已停止，带 runId 读它自己的账本（markPrice 也从 checkpoint 接回来了）。
+    // one 已停止，带 executorSessionId 读它自己的账本（markPrice 也从 checkpoint 接回来了）。
     await expect(restarted.accountSummary(oneAccount, one.id)).resolves.toMatchObject({ cash: 950, positionsValue: 50 });
 
     expect(existsSync(join(root, 'paper.json'))).toBe(false);
   });
 
-  it('keeps protective orders, approvals and the audit trail with the run', async () => {
+  it('keeps protective orders, approvals and the audit trail with the executorSession', async () => {
     await seed();
-    const run = await runtime.createRun({
+    const executorSession = await runtime.createExecutorSession({
       strategyId: 'pf1', execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
       name: 'One', slug: 'one',
     });
-    await runtime.startRun(run.id);
-    await buy(run.id, accountIdOf(run));
+    await runtime.startExecutorSession(executorSession.id);
+    await buy(executorSession.id, accountIdOf(executorSession));
     await runtime.addProtectiveOrder({
-      runId: run.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
+      executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'sell', qty: 0.5,
       triggerPrice: 120, direction: 'above',
     });
     runtime.approvals.open({
-      runId: run.id,
+      executorSessionId: executorSession.id,
       summary: 'wait for a human',
-      order: { runId: run.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.1, limitPrice: 100 },
+      order: { executorSessionId: executorSession.id, instrumentId: 'BTC/USDT', side: 'buy', qty: 0.1, limitPrice: 100 },
     });
     // 审批落盘是事件回调里的旁路写，等它落地。
     await new Promise((resolve) => { setTimeout(resolve, 50); });
 
     expect(await jsonOf(join(dirOf('one'), 'protective-orders.json'))).toMatchObject({
       schemaVersion: 1,
-      orders: [expect.objectContaining({ runId: run.id })],
+      orders: [expect.objectContaining({ executorSessionId: executorSession.id })],
     });
     expect(await jsonOf(join(dirOf('one'), 'approvals.json'))).toMatchObject({
       schemaVersion: 1,
-      entries: [expect.objectContaining({ runId: run.id })],
+      entries: [expect.objectContaining({ executorSessionId: executorSession.id })],
     });
 
-    // 审计按 Run 落：Run 自己的流水在 Run 目录里，工作区那一份只有账户/策略事件。
-    expect(await readFile(join(dirOf('one'), 'audit.jsonl'), 'utf8')).toContain('"type":"run.started"');
+    // 审计按 Executor Session 落：Executor Session 自己的流水在 Executor Session 目录里，工作区那一份只有账户/策略事件。
+    expect(await readFile(join(dirOf('one'), 'audit.jsonl'), 'utf8')).toContain('"type":"session.started"');
     const workspaceAudit = await readFile(join(root, 'audit.jsonl'), 'utf8').catch(() => '');
-    expect(workspaceAudit).not.toContain('run.started');
+    expect(workspaceAudit).not.toContain('session.started');
     // inbox 仍然是一份完整轨迹。
-    expect((await runtime.readAudit()).some((entry) => entry.type === 'run.started')).toBe(true);
+    expect((await runtime.readAudit()).some((entry) => entry.type === 'session.started')).toBe(true);
 
     for (const name of ['paper.json', 'protective-orders.json', 'approvals.json', 'portfolios.json']) {
       expect(existsSync(join(root, name))).toBe(false);

@@ -9,18 +9,18 @@ import { sessionFileAddress } from '../../src/client/file-address.ts';
 
 describe('sessionFileAddress', () => {
   test('encodes each segment and keeps slashes', () => {
-    expect(sessionFileAddress('s1', 'strategies/btc breakout/runs/r1/run.log'))
-      .toBe('dsh-resource://file/session/s1/strategies/btc%20breakout/runs/r1/run.log');
+    expect(sessionFileAddress('s1', 'strategies/btc breakout/sessions/r1/session.log'))
+      .toBe('dsh-resource://file/session/s1/strategies/btc%20breakout/sessions/r1/session.log');
   });
 
   test('normalizes backslashes and leading ./', () => {
-    expect(sessionFileAddress('s1', '.\\strategies\\main\\runs\\r1'))
-      .toBe('dsh-resource://file/session/s1/strategies/main/runs/r1');
+    expect(sessionFileAddress('s1', '.\\strategies\\main\\sessions\\r1'))
+      .toBe('dsh-resource://file/session/s1/strategies/main/sessions/r1');
     expect(sessionFileAddress('s1', './strategies/main')).toBe('dsh-resource://file/session/s1/strategies/main');
   });
 
   test('keeps Windows drive colons literal and encodes the session id', () => {
-    expect(sessionFileAddress('a b', 'C:/work/run.log'))
-      .toBe('dsh-resource://file/session/a%20b/C:/work/run.log');
+    expect(sessionFileAddress('a b', 'C:/work/session.log'))
+      .toBe('dsh-resource://file/session/a%20b/C:/work/session.log');
   });
 });

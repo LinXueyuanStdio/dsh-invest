@@ -53,9 +53,9 @@ function testPaperExecutor(
   const startingCash = (account: TradingAccount): number => (
     account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0 ? account.balance : 10_000
   );
-  const stateOf = (runId: string, initial = 0) => {
-    const cash = book.cash(runId, initial);
-    const positions = book.positions(runId).map((position) => ({
+  const stateOf = (executorSessionId: string, initial = 0) => {
+    const cash = book.cash(executorSessionId, initial);
+    const positions = book.positions(executorSessionId).map((position) => ({
       instrumentId: position.instrumentId,
       qty: position.qty,
       avgPrice: position.avgPrice,
@@ -95,14 +95,14 @@ function testPaperExecutor(
       const cash = startingCash(account);
       return { cash, positions: [], equity: cash };
     },
-    async snapshotRun(account, runId) {
-      return stateOf(runId, startingCash(account));
+    async snapshotExecutorSession(account, executorSessionId) {
+      return stateOf(executorSessionId, startingCash(account));
     },
-    readState(runId) {
-      if (!book.has(runId)) return undefined;
-      return { ...stateOf(runId, 0), kind: 'spot', fees: 0 };
+    readState(executorSessionId) {
+      if (!book.has(executorSessionId)) return undefined;
+      return { ...stateOf(executorSessionId, 0), kind: 'spot', fees: 0 };
     },
-    restoreState(runId, state) {
+    restoreState(executorSessionId, state) {
       const value = state as { cash?: unknown; positions?: unknown };
       if (typeof value.cash !== 'number' || !Number.isFinite(value.cash)) throw new Error('paper state invalid');
       const positions = Array.isArray(value.positions)
@@ -116,7 +116,7 @@ function testPaperExecutor(
           return [{ instrumentId: row['instrumentId'], qty: row['qty'], avgPrice: row['avgPrice'] }];
         })
         : [];
-      book.restore(runId, { cash: value.cash, positions });
+      book.restore(executorSessionId, { cash: value.cash, positions });
     },
   };
 }

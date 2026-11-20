@@ -10,15 +10,15 @@ import { ManualOrderDrawer, type ManualOrderDrawerProps } from '../../src/client
 import { ManualOrderRiskDialog } from '../../src/client/components/manual-order-risk.tsx';
 import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
 import type { PlaceOrderInput, TradingApi } from '../../src/client/trading-api.ts';
-import { DEFAULT_RISK_LIMITS, type AccountSummary, type HoldingView, type TradingAccount, type TradingRun } from '../../src/shared/trading/index.ts';
+import { DEFAULT_RISK_LIMITS, type AccountSummary, type HoldingView, type TradingAccount, type ExecutorSession } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 
 const t = (key: string, params?: Record<string, string | number>): string => (
   params === undefined ? key : `${key} ${Object.values(params).join(' ')}`
 );
 
-const run: TradingRun = {
-  id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
+const executorSession: ExecutorSession = {
+  id: 'r1', slug: 'r1', name: 'Executor Session 1', strategyId: 'main',
   execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
   sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 2,
 };
@@ -26,7 +26,7 @@ const run: TradingRun = {
 const account: TradingAccount = {
   id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper',
   // 默认 100 的单笔限额装不下 60000 的 0.01 手:测试要的是「能下单」的常态。
-  // 硬上限在 Run 的规则配置里，账户不再携带。
+  // 硬上限在 Executor Session 的规则配置里，账户不再携带。
   defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1,
 };
 
@@ -55,7 +55,7 @@ function render(overrides: Partial<ManualOrderDrawerProps> = {}) {
       t={t}
       open
       onClose={onClose}
-      run={run}
+      executorSession={executorSession}
       account={account}
       summary={summary}
       positions={positions}
@@ -125,7 +125,7 @@ describe('ManualOrderDrawer', () => {
     expect(inBody('.dsh-invest-order-risk')).toBeNull();
     expect(view.query('[role="dialog"]')).toBeNull();
 
-    await flush(() => { view.rerender(<ManualOrderDrawer t={t} open={false} onClose={vi.fn()} run={run} account={account} onSubmit={vi.fn(async () => {})} />); });
+    await flush(() => { view.rerender(<ManualOrderDrawer t={t} open={false} onClose={vi.fn()} executorSession={executorSession} account={account} onSubmit={vi.fn(async () => {})} />); });
     expect(inBody('[role="dialog"]')).toBeNull();
     view.unmount();
   });
@@ -186,9 +186,9 @@ describe('ManualOrderDrawer', () => {
     expect(inBody('[data-testid="order-fee"]')?.textContent).toBe('—');
     expect(inBody('[data-testid="order-risk"]')?.getAttribute('data-ok')).toBe('true');
 
-    // 超出 Run 冻结的单笔限额:文案变、提交禁用。
+    // 超出 Executor Session 冻结的单笔限额:文案变、提交禁用。
     await flush(() => {
-      view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} run={{ ...run, riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 250 } } }} account={account} summary={summary} positions={positions} onSubmit={vi.fn(async () => {})} />);
+      view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} executorSession={{ ...executorSession, riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 250 } } }} account={account} summary={summary} positions={positions} onSubmit={vi.fn(async () => {})} />);
     });
     await flush(() => { change('order-qty', '3'); change('order-price', '100'); });
     expect(inBody('[data-testid="order-risk"]')?.getAttribute('data-ok')).toBe('false');
@@ -200,7 +200,7 @@ describe('ManualOrderDrawer', () => {
     expect(inBody('[data-testid="order-value"]')?.textContent).toBe('—');
 
     // 没有账户摘要时 Available 与 Max 只能画 —。
-    await flush(() => { view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} run={run} account={account} onSubmit={vi.fn(async () => {})} />); });
+    await flush(() => { view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} executorSession={executorSession} account={account} onSubmit={vi.fn(async () => {})} />); });
     expect(inBody('[data-testid="order-available"]')?.textContent).toBe('—');
     expect((inBody('[data-testid="order-qty-25"]') as HTMLButtonElement).disabled).toBe(true);
     view.unmount();
@@ -210,7 +210,7 @@ describe('ManualOrderDrawer', () => {
     const { view, onSubmit } = render();
     expect((inBody('[data-testid="order-instrument"]') as HTMLElement).tagName).toBe('INPUT');
     await flush(() => {
-      view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} run={{ ...run, riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT', 'ETH/USDT'] } } }} account={account} summary={summary} onSubmit={onSubmit} />);
+      view.rerender(<ManualOrderDrawer t={t} open onClose={vi.fn()} executorSession={{ ...executorSession, riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT', 'ETH/USDT'] } } }} account={account} summary={summary} onSubmit={onSubmit} />);
     });
     const select = inBody('[data-testid="order-instrument"]') as HTMLSelectElement;
     expect(select.tagName).toBe('SELECT');
@@ -248,7 +248,7 @@ describe('ManualOrderDrawer', () => {
   test('locks body scrolling while open and restores it afterwards', async () => {
     const { view } = render();
     expect(document.body.style.overflow).toBe('hidden');
-    await flush(() => { view.rerender(<ManualOrderDrawer t={t} open={false} onClose={vi.fn()} run={run} account={account} onSubmit={vi.fn(async () => {})} />); });
+    await flush(() => { view.rerender(<ManualOrderDrawer t={t} open={false} onClose={vi.fn()} executorSession={executorSession} account={account} onSubmit={vi.fn(async () => {})} />); });
     expect(document.body.style.overflow).toBe('');
     view.unmount();
     expect(document.body.style.overflow).toBe('');
@@ -273,10 +273,10 @@ describe('ManualOrderDrawer', () => {
     other.view.unmount();
   });
 
-  test('keeps submit disabled while the run is not running and while a submit is in flight', async () => {
-    const paused = render({ run: { ...run, status: 'paused' } });
+  test('keeps submit disabled while the executorSession is not running and while a submit is in flight', async () => {
+    const paused = render({ executorSession: { ...executorSession, status: 'paused' } });
     expect((inBody('[data-testid="order-place"]') as HTMLButtonElement).disabled).toBe(true);
-    expect(inBody('.dsh-invest-order-drawer')?.textContent).toContain('trading.run.notRunning');
+    expect(inBody('.dsh-invest-order-drawer')?.textContent).toContain('trading.session.notRunning');
     paused.view.unmount();
 
     let resolve: (() => void) | undefined;
@@ -291,34 +291,34 @@ describe('ManualOrderDrawer', () => {
   });
 });
 
-/** 页面最小客户端:一个 running Run,足以进入 Run 页。 */
-function api(overrides: Record<string, unknown> = {}): TradingApi & { readRunJournal: ReturnType<typeof vi.fn>; readState: ReturnType<typeof vi.fn> } {
-  const readRunJournal = vi.fn(async () => ({ records: [], lastSeq: 0, badTail: false }));
+/** 页面最小客户端:一个 running Executor Session,足以进入 Executor Session 页。 */
+function api(overrides: Record<string, unknown> = {}): TradingApi & { readExecutorSessionJournal: ReturnType<typeof vi.fn>; readState: ReturnType<typeof vi.fn> } {
+  const readExecutorSessionJournal = vi.fn(async () => ({ records: [], lastSeq: 0, badTail: false }));
   const readState = vi.fn(async () => ({
     accounts: { revision: 1, items: [account] },
     strategies: { revision: 1, items: [{ id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 1 }] },
-    runs: [run],
+    executorSessions: [executorSession],
   }));
   const client = {
     readState,
     async listRiskRules() { return []; },
     async accountPositions() { return positions; },
     async accountSummary() { return summary; },
-    async readRunReport() { return {}; },
-    readRunJournal,
+    async readExecutorSessionReport() { return {}; },
+    readExecutorSessionJournal,
     async listTriggers() { return []; },
     async listTriggerStates() { return []; },
     async openOrders() { return []; },
     async placeOrder() { return {}; },
     ...overrides,
-  } as unknown as TradingApi & { readRunJournal: ReturnType<typeof vi.fn>; readState: ReturnType<typeof vi.fn> };
+  } as unknown as TradingApi & { readExecutorSessionJournal: ReturnType<typeof vi.fn>; readState: ReturnType<typeof vi.fn> };
   return client;
 }
 
-/** 从列表进 Run 页。 */
+/** 从列表进 Executor Session 页。 */
 async function openRun(view: ReturnType<typeof mount>): Promise<void> {
   await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
-  await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
+  await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
 }
 
 describe('TradingWorkspacePage + ManualOrderDrawer', () => {
@@ -343,7 +343,7 @@ describe('TradingWorkspacePage + ManualOrderDrawer', () => {
     expect(inBody('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(header);
 
-    // 同一个 Run 第二次点直接进抽屉,不再弹风险模态。
+    // 同一个 Executor Session 第二次点直接进抽屉,不再弹风险模态。
     await flush(() => { header.click(); });
     expect(inBody('.dsh-invest-manual-risk')).toBeNull();
     expect(inBody('[role="dialog"]')?.getAttribute('aria-label')).toBe('trading.order');
@@ -356,7 +356,7 @@ describe('TradingWorkspacePage + ManualOrderDrawer', () => {
     const view = mount(<TradingWorkspacePage t={t} api={client} />);
     await flush(() => {});
     await openRun(view);
-    const before = client.readRunJournal.mock.calls.length;
+    const before = client.readExecutorSessionJournal.mock.calls.length;
 
     await flush(() => { (view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement).click(); });
     await flush(() => { (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click(); });
@@ -369,13 +369,13 @@ describe('TradingWorkspacePage + ManualOrderDrawer', () => {
 
     // 页面先给这笔单订一个 clientOrderId:日志要按它把 intent 标成「手动」。
     expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({
-      runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 2, limitPrice: 100,
+      executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 2, limitPrice: 100,
     }));
     const placedInput = placeOrder.mock.calls[0]?.[0] as { clientOrderId?: string } | undefined;
     expect(placedInput?.clientOrderId).toMatch(/^manual_/);
     expect(inBody('[role="dialog"]')).toBeNull();
     // 成功提交后 facts 重新读一次(不是只改界面上的数字):transactions / events / audit 三份。
-    expect(client.readRunJournal.mock.calls.length).toBe(before + 3);
+    expect(client.readExecutorSessionJournal.mock.calls.length).toBe(before + 3);
     // 成功提示走宿主 Toast(portal 到 body):页面内的 notice 出现/消失会把下面的卡片推上推下。
     expect(document.body.textContent).toContain('trading.order.placed');
     // feed 顶部多一条「你」的决策,并计入决策数。
@@ -383,7 +383,7 @@ describe('TradingWorkspacePage + ManualOrderDrawer', () => {
     expect(you).not.toBeNull();
     expect(you!.textContent).toContain('trading.feed.manual.reason');
     expect(you!.textContent).toContain('trading.feed.manual.notified');
-    expect(view.query('[data-testid="feed-tab-decisions"] .dsh-invest-run-tab-count')?.textContent).toBe('1');
+    expect(view.query('[data-testid="feed-tab-decisions"] .dsh-invest-session-tab-count')?.textContent).toBe('1');
     view.unmount();
   });
 

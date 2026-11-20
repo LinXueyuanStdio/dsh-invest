@@ -53,7 +53,7 @@ test.describe('US-4 只看行情的 Key', () => {
     await dialog.getByRole('tab', { name: /交易账户|Trading accounts/i }).first().click();
     await expect(page.locator('.dsh-invest-trading-accounts .dsh-invest-account-managed')).toHaveCount(0);
 
-    // 没有账户 = 移除不会被持仓/运行中的 Run 拦住。
+    // 没有账户 = 移除不会被持仓/运行中的 Executor Session 拦住。
     await dialog.getByRole('tab', { name: /提供商配置|Provider settings|Providers/i }).first().click();
     const cardAgain = page.locator('.dsh-invest-exchange-card').first();
     await cardAgain.getByRole('button', { name: /移除连接|Remove connection/i }).click();

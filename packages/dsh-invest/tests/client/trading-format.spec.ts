@@ -1,7 +1,7 @@
 /**
  * 交易页共用的数值格式化与 tone 判定。
  *
- * 金额与百分比都**固定**小数位:同一个数字在列表、详情、Run 页必须长得一样,
+ * 金额与百分比都**固定**小数位:同一个数字在列表、详情、Executor Session 页必须长得一样,
  * 而 `Intl` 的默认写法会把 `$200.00` 写成 `$200`、把零写成 `-$0.00`。
  * tone 的判据是符号而不是真值 —— 0 必须落在 flat(中性色),不能被当成 up。
  * @module tests/client/trading-format
@@ -127,7 +127,7 @@ describe('formatDate / formatDateTime', () => {
 });
 
 describe('runTone', () => {
-  test('五个 Run 状态各自对应一个 tone', () => {
+  test('五个 Executor Session 状态各自对应一个 tone', () => {
     expect(runTone('running')).toBe('ok');
     expect(runTone('paused')).toBe('warn');
     expect(runTone('stopped')).toBe('idle');

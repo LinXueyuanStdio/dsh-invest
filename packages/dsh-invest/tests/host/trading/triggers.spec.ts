@@ -3,7 +3,7 @@ import { createTriggerEngine } from '../../../src/host/trading/triggers.ts';
 import type { TriggerSpec } from '../../../src/shared/trading/index.ts';
 
 const spec = (overrides: Partial<TriggerSpec> = {}): TriggerSpec => ({
-  id: 't1', runId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross',
+  id: 't1', executorSessionId: 'r1', instrumentId: 'BTC/USDT', kind: 'price.cross',
   threshold: 100, direction: 'above', cooldownMs: 0, ...overrides,
 });
 
@@ -23,7 +23,7 @@ describe('trigger engine', () => {
   it('rejects empty ids and negative cooldown', () => {
     const triggers = createTriggerEngine();
     expect(() => triggers.add(spec({ id: '' }))).toThrow('id is required');
-    expect(() => triggers.add(spec({ id: 'b', runId: '' }))).toThrow('runId is required');
+    expect(() => triggers.add(spec({ id: 'b', executorSessionId: '' }))).toThrow('executorSessionId is required');
     expect(() => triggers.add(spec({ id: 'c', instrumentId: '' }))).toThrow('instrumentId is required');
     expect(() => triggers.add(spec({ id: 'd', cooldownMs: -1 }))).toThrow('cooldownMs');
   });

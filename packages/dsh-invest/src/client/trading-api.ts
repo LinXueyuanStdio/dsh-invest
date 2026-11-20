@@ -2,14 +2,14 @@
  * 交易页面的浏览器侧 HTTP 客户端。
  *
  * 与设置/文档客户端同一条纪律：会话头在调用时读，响应先证形状再使用，失败折成
- * 一句可读的 Error。这里不复制宿主的校验规则——账户/组合/Run 的合法性由 host
- * 的 `parseAccount`/`parseStrategy`/`parseRun` 决定，客户端只负责把结果带回来。
+ * 一句可读的 Error。这里不复制宿主的校验规则——账户/组合/Executor Session 的合法性由 host
+ * 的 `parseAccount`/`parseStrategy`/`parseExecutorSession` 决定，客户端只负责把结果带回来。
  *
  * @module dsh-invest/client/trading-api
  */
 
-import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestRunInput, BacktestRunResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, EquityPoint, ExecutionMode, OrderType, PortfolioView, RunExecution, CreateRunExecution, Strategy, HoldingView, RiskLimits, RiskRuleConfig, RunSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, TradingRun, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestExecutorSessionInput, BacktestExecutorSessionResult } from '../shared/backtest/engines.ts';
+import type { AccountSummary, CredentialField, EquityPoint, ExecutionMode, OrderType, PortfolioView, ExecutorSessionExecution, CreateExecutorSessionExecution, Strategy, HoldingView, RiskLimits, RiskRuleConfig, ExecutorSessionSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, ExecutorSession, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { normalizeSettings, type ExchangeCapabilitySettings, type ExchangeConnectionSettings, type InvestSettings, type ProviderProxySettings } from '../shared/settings.ts';
 import type { ExchangeDescriptor } from '../shared/exchanges.ts';
 import { parseAllocation as parseAllocationRecord } from '../shared/trading/allocation.ts';
@@ -20,12 +20,12 @@ import type { FetchInitLike, FetchLike, FetchResponseLike } from './shell.ts';
 export interface TradingState {
   readonly accounts: { readonly items: readonly TradingAccount[]; readonly revision: number };
   /**
-   * per-Run paper 账户（内部账）。它们不进入 `accounts`（账户列表），但 Run 页面
+   * per-Executor Session paper 账户（内部账）。它们不进入 `accounts`（账户列表），但 Executor Session 页面
    * 需要按 `execution.accountId` 找到它们来显示执行器/打开手动下单。
    */
   readonly paperAccounts?: readonly TradingAccount[];
   readonly strategies: { readonly items: readonly Strategy[]; readonly revision: number };
-  readonly runs: readonly TradingRun[];
+  readonly executorSessions: readonly ExecutorSession[];
 }
 
 /** 交易所 Key 探针失败时附带的四项能力(界面逐项显示)。 */
@@ -129,11 +129,11 @@ export interface CreateStrategyInput {
   readonly baseRevision?: number;
 }
 
-/** 创建 Run 的入参：执行目标是 tagged union，回测没有账户。 */
-export interface CreateRunInput {
+/** 创建 Executor Session 的入参：执行目标是 tagged union，回测没有账户。 */
+export interface CreateExecutorSessionInput {
   readonly strategyId: string;
   readonly name: string;
-  readonly execution: CreateRunExecution;
+  readonly execution: CreateExecutorSessionExecution;
   readonly slug?: string;
   readonly riskRuleId?: string;
   /** 策略级硬上限;缺省时读策略声明。 */
@@ -142,8 +142,8 @@ export interface CreateRunInput {
   readonly sessionId?: string;
 }
 
-/** 把一次回测落成 Run 的入参(`POST /trading/backtest/runs`)。 */
-export interface BacktestRunAsRunInput {
+/** 把一次回测落成 Executor Session 的入参(`POST /trading/backtest/sessions`)。 */
+export interface BacktestAsExecutorSessionInput {
   readonly strategyId: string;
   readonly name: string;
   readonly slug?: string;
@@ -154,10 +154,10 @@ export interface BacktestRunAsRunInput {
   readonly initialCash: number;
 }
 
-/** 回测 Run 的创建结果:Run 与这一次计算的引擎结果一起返回。 */
-export interface BacktestRunAsRun {
-  readonly run: TradingRun;
-  readonly result: BacktestRunResult;
+/** 回测 Executor Session 的创建结果:Executor Session 与这一次计算的引擎结果一起返回。 */
+export interface BacktestAsExecutorSession {
+  readonly executorSession: ExecutorSession;
+  readonly result: BacktestExecutorSessionResult;
 }
 
 /** 执行器与它支持的模式。 */
@@ -169,7 +169,7 @@ export interface ExecutorInfo {
   readonly credentialFields?: readonly CredentialField[];
   /** 现货还是衍生品；旧 host 没有这个字段时按现货处理。 */
   readonly market?: 'spot' | 'perp';
-  /** 执行模式；paper 执行器用于给 Run 选后端，不是可新建的账户。 */
+  /** 执行模式；paper 执行器用于给 Executor Session 选后端，不是可新建的账户。 */
   readonly mode?: ExecutionMode;
   /** 行情 venue（完整 id，例如 `eastmoney.sz.etf`）；旧 host 可能没有。 */
   readonly venue?: string;
@@ -196,7 +196,7 @@ export type ProtectiveDirection = 'above' | 'below';
 
 /** 挂保护单入参。 */
 export interface ProtectiveOrderInput {
-  readonly runId: string;
+  readonly executorSessionId: string;
   readonly instrumentId: string;
   readonly side: 'sell';
   readonly qty: number;
@@ -209,7 +209,7 @@ export interface ProtectiveOrderInput {
 /** 保护单视图。 */
 export interface ProtectiveOrderView {
   readonly id: string;
-  readonly runId: string;
+  readonly executorSessionId: string;
   readonly accountId: string;
   readonly instrumentId: string;
   readonly side: 'sell';
@@ -226,7 +226,7 @@ export interface ProtectiveOrderView {
 
 /** 加触发器入参。 */
 export interface AddTriggerInput {
-  readonly runId: string;
+  readonly executorSessionId: string;
   readonly instrumentId: string;
   readonly kind: 'price.cross' | 'pct.change';
   readonly threshold: number;
@@ -237,7 +237,7 @@ export interface AddTriggerInput {
 
 /** 下单入参的公共字段。 */
 export interface PlaceOrderInputBase {
-  readonly runId: string;
+  readonly executorSessionId: string;
   readonly instrumentId: string;
   readonly side: 'buy' | 'sell';
   readonly qty: number;
@@ -259,10 +259,10 @@ export type PlaceOrderInput = PlaceOrderInputBase & (
 /** 待审批条目。 */
 export interface PendingApproval {
   readonly id: string;
-  readonly runId: string;
+  readonly executorSessionId: string;
   readonly summary: string;
   readonly order: {
-    readonly runId: string;
+    readonly executorSessionId: string;
     readonly instrumentId: string;
     readonly side: 'buy' | 'sell';
     readonly qty: number;
@@ -287,8 +287,8 @@ export type StrategySignalView =
     readonly config: { readonly timeframe: string; readonly plot: string };
   };
 
-/** Run 目录里的一个文件(host 侧契约的结构重述)。 */
-export interface RunFile {
+/** Executor Session 目录里的一个文件(host 侧契约的结构重述)。 */
+export interface ExecutorSessionFile {
   readonly name: string;
   readonly size: number;
   /** 0 = host 没有 mtime 可报;界面画 `—`,不要当成 1970。 */
@@ -309,10 +309,10 @@ export interface TradingApi {
   listBacktestEngines?(): Promise<readonly BacktestEngineInfo[]>;
   /** 旧 host 没有这条估算路由;消费方要判 undefined(界面画 `—`,不要填 0)。 */
   estimateBacktest?(input: { sources: string[] }): Promise<BacktestCostEstimate>;
-  runBacktest?(input: BacktestRunInput): Promise<BacktestRunResult>;
-  /** 回测并落成 Run;旧 host 没有这条路由时消费方退回 `runBacktest` 的临时结果。 */
-  runBacktestAsRun?(input: BacktestRunAsRunInput): Promise<BacktestRunAsRun>;
-  readBars?(input: { venue: string; ticker: string; timeframe: string; limit: number; from?: number; to?: number }): Promise<BacktestRunInput['bars']>;
+  runBacktest?(input: BacktestExecutorSessionInput): Promise<BacktestExecutorSessionResult>;
+  /** 回测并落成 Executor Session;旧 host 没有这条路由时消费方退回 `runBacktest` 的临时结果。 */
+  runBacktestAsExecutorSession?(input: BacktestAsExecutorSessionInput): Promise<BacktestAsExecutorSession>;
+  readBars?(input: { venue: string; ticker: string; timeframe: string; limit: number; from?: number; to?: number }): Promise<BacktestExecutorSessionInput['bars']>;
   readStrategyDocument?(strategyId: string): Promise<{ path: string; markdown: string }>;
   writeStrategyDocument?(strategyId: string, markdown: string): Promise<{ path: string; markdown: string }>;
   /**
@@ -346,26 +346,26 @@ export interface TradingApi {
   removeAccount(accountId: string): Promise<unknown>;
   testAccount(accountId: string): Promise<{ ok: boolean; state?: string; code?: string; message?: string }>;
   accountPositions(accountId: string): Promise<readonly HoldingView[]>;
-  /** 账户聚合;`runId` 让 PnL 以那条 Run 的初始资金为基线。 */
-  accountSummary(accountId: string, runId?: string): Promise<AccountSummary>;
+  /** 账户聚合;`executorSessionId` 让 PnL 以那条 Executor Session 的初始资金为基线。 */
+  accountSummary(accountId: string, executorSessionId?: string): Promise<AccountSummary>;
   addProtectiveOrder(input: ProtectiveOrderInput): Promise<ProtectiveOrderView>;
-  listProtectiveOrders(runId?: string): Promise<readonly ProtectiveOrderView[]>;
+  listProtectiveOrders(executorSessionId?: string): Promise<readonly ProtectiveOrderView[]>;
   cancelProtectiveOrder(id: string): Promise<boolean>;
-  openOrders(runId: string): Promise<readonly unknown[]>;
+  openOrders(executorSessionId: string): Promise<readonly unknown[]>;
   /** 与交易所同步挂单的成交；旧 host 没有这个接口时调用方跳过即可。 */
-  syncOrders?(runId: string): Promise<{ readonly synced: number; readonly failures: readonly string[] }>;
+  syncOrders?(executorSessionId: string): Promise<{ readonly synced: number; readonly failures: readonly string[] }>;
   /** 资金费率；只有衍生品账户有。旧 host 没有这个接口时调用方跳过。 */
-  cancelOrder(runId: string, clientOrderId: string): Promise<boolean>;
-  reconcileRun(runId: string): Promise<{ ok: boolean; message?: string }>;
-  resolveUnknown(runId: string, clientOrderId: string): Promise<void>;
+  cancelOrder(executorSessionId: string, clientOrderId: string): Promise<boolean>;
+  reconcileExecutorSession(executorSessionId: string): Promise<{ ok: boolean; message?: string }>;
+  resolveUnknown(executorSessionId: string, clientOrderId: string): Promise<void>;
   listRiskRules(): Promise<readonly RiskRuleInfo[]>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   createStrategy(input: CreateStrategyInput): Promise<unknown>;
-  /** 删除一个还没有 Run 的 Strategy;创建向导的回滚入口。旧 host 没有这条路由。 */
+  /** 删除一个还没有 Executor Session 的 Strategy;创建向导的回滚入口。旧 host 没有这条路由。 */
   deleteStrategy?(strategyId: string, baseRevision: number): Promise<unknown>;
   attachStrategy(strategyId: string, sessionId: string): Promise<unknown>;
   detachStrategy(strategyId: string): Promise<unknown>;
-  createRun(input: CreateRunInput): Promise<TradingRun>;
+  createExecutorSession(input: CreateExecutorSessionInput): Promise<ExecutorSession>;
   /** 投资组合（只读派生视图）：account 切片 + strategy 切片。 */
   readPortfolios?(): Promise<{ readonly portfolios: readonly PortfolioView[]; readonly failures: readonly { readonly id: string; readonly message: string }[] }>;
   /** 归因表（M—N）；旧 host 没有这条路由。 */
@@ -373,32 +373,32 @@ export interface TradingApi {
   writeAllocations?(allocations: readonly Allocation[], baseRevision: number): Promise<{ readonly allocations: readonly Allocation[]; readonly revision: number }>;
   /** 策略切片的 NAV/PnL 序列；旧 host 没有这条路由。 */
   readStrategyNav?(strategyId: string, options?: { readonly from?: number; readonly to?: number; readonly maxPoints?: number }): Promise<{ readonly strategyId: string; readonly points: readonly NavPoint[] }>;
-  /** Run 的账户权益曲线(读时按需采样);旧 host 没有这条路由。 */
-  readRunEquity?(runId: string, options?: { readonly before?: number; readonly limit?: number }): Promise<{
-    readonly runId: string;
+  /** Executor Session 的账户权益曲线(读时按需采样);旧 host 没有这条路由。 */
+  readExecutorSessionEquity?(executorSessionId: string, options?: { readonly before?: number; readonly limit?: number }): Promise<{
+    readonly executorSessionId: string;
     readonly points: readonly EquityPoint[];
     readonly hasMore: boolean;
   }>;
-  startRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable', riskRuleId?: string): Promise<TradingRun>;
-  pauseRun(runId: string): Promise<TradingRun>;
-  stopRun(runId: string): Promise<TradingRun>;
-  resumeRun(runId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable', riskRuleId?: string): Promise<TradingRun>;
+  startExecutorSession(executorSessionId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable', riskRuleId?: string): Promise<ExecutorSession>;
+  pauseExecutorSession(executorSessionId: string): Promise<ExecutorSession>;
+  stopExecutorSession(executorSessionId: string): Promise<ExecutorSession>;
+  resumeExecutorSession(executorSessionId: string, approval?: 'allowed-once' | 'rejected' | 'unavailable', riskRuleId?: string): Promise<ExecutorSession>;
   placeOrder(input: PlaceOrderInput): Promise<unknown>;
-  setKillSwitch(runId: string, latched: boolean): Promise<void>;
-  readRunReport(runId: string): Promise<Record<string, unknown>>;
-  /** 旧 host 没有这条路由，消费方要判 undefined（Run 页的「找不到文件列表」不是错误）。 */
-  readRunFiles?(runId: string): Promise<readonly RunFile[]>;
+  setKillSwitch(executorSessionId: string, latched: boolean): Promise<void>;
+  readExecutorSessionReport(executorSessionId: string): Promise<Record<string, unknown>>;
+  /** 旧 host 没有这条路由，消费方要判 undefined（Executor Session 页的「找不到文件列表」不是错误）。 */
+  readExecutorSessionFiles?(executorSessionId: string): Promise<readonly ExecutorSessionFile[]>;
   /** 旧 host 没有这条聚合路由，消费方要判 undefined。 */
-  readRunSummaries?(ids: readonly string[]): Promise<Record<string, RunSummary>>;
+  readExecutorSessionSummaries?(ids: readonly string[]): Promise<Record<string, ExecutorSessionSummary>>;
   listApprovals(): Promise<readonly PendingApproval[]>;
   listExecutors(): Promise<readonly ExecutorInfo[]>;
-  listTriggers(runId?: string): Promise<readonly TriggerSpec[]>;
-  listTriggerStates(runId?: string): Promise<readonly TriggerState[]>;
+  listTriggers(executorSessionId?: string): Promise<readonly TriggerSpec[]>;
+  listTriggerStates(executorSessionId?: string): Promise<readonly TriggerState[]>;
   addTrigger(input: AddTriggerInput): Promise<TriggerSpec>;
   removeTrigger(id: string): Promise<boolean>;
   decideApproval(id: string, outcome: 'allowed-once' | 'rejected'): Promise<PendingApproval>;
   cancelApproval(id: string): Promise<boolean>;
-  readRunJournal(runId: string, kind?: 'transactions' | 'events' | 'positions' | 'audit', limit?: number, fromSeq?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
+  readExecutorSessionJournal(executorSessionId: string, kind?: 'transactions' | 'events' | 'positions' | 'audit', limit?: number, fromSeq?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
 }
 
 /** 构造参数。 */
@@ -441,7 +441,7 @@ function settingsOf(body: Record<string, unknown>): InvestSettings {
 function protectiveOrderOf(value: unknown): ProtectiveOrderView {
   const entry = recordOf(value);
   if (entry === null
-    || typeof entry['id'] !== 'string' || typeof entry['runId'] !== 'string'
+    || typeof entry['id'] !== 'string' || typeof entry['executorSessionId'] !== 'string'
     || typeof entry['accountId'] !== 'string' || typeof entry['instrumentId'] !== 'string'
     || entry['side'] !== 'sell' || typeof entry['qty'] !== 'number'
     || typeof entry['triggerPrice'] !== 'number' || (entry['direction'] !== 'above' && entry['direction'] !== 'below')
@@ -581,16 +581,16 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     headers: { 'content-type': 'application/json' },
   }, limitMs);
 
-  function runOf(body: Record<string, unknown>): TradingRun {
-    const run = recordOf(body['run']);
-    // 执行目标是 Run 的身份之一:没有它,界面无法说出这条 Run 用的是谁的钱。
-    const execution = run === null ? null : recordOf(run['execution']);
+  function runOf(body: Record<string, unknown>): ExecutorSession {
+    const executorSession = recordOf(body['executorSession']);
+    // 执行目标是 Executor Session 的身份之一:没有它,界面无法说出这条 Executor Session 用的是谁的钱。
+    const execution = executorSession === null ? null : recordOf(executorSession['execution']);
     const kinds = ['backtest', 'paper', 'testnet', 'live'];
-    if (run === null || typeof run['id'] !== 'string' || typeof run['strategyId'] !== 'string' || execution === null
+    if (executorSession === null || typeof executorSession['id'] !== 'string' || typeof executorSession['strategyId'] !== 'string' || execution === null
       || typeof execution['kind'] !== 'string' || !kinds.includes(execution['kind'])) {
-      throw new Error('交易响应缺 run。');
+      throw new Error('交易响应缺 executorSession。');
     }
-    return run as unknown as TradingRun;
+    return executorSession as unknown as ExecutorSession;
   }
 
   return {
@@ -598,7 +598,7 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       const body = await request('/state');
       const accounts = recordOf(body['accounts']);
       const strategies = recordOf(body['strategies']);
-      if (accounts === null || strategies === null || !Array.isArray(body['runs'])) {
+      if (accounts === null || strategies === null || !Array.isArray(body['executorSessions'])) {
         throw new Error('交易状态响应形状不符。');
       }
       return body as unknown as TradingState;
@@ -716,16 +716,16 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
         method: 'POST', body: JSON.stringify(input), headers: { 'content-type': 'application/json' },
       });
       if (typeof body['result'] !== 'object' || body['result'] === null) throw new Error('回测响应形状不符。');
-      return body['result'] as BacktestRunResult;
+      return body['result'] as BacktestExecutorSessionResult;
     },
 
-    async runBacktestAsRun(input) {
-      const body = await post('/backtest/runs', input);
-      // 先证 Run:没有 run.id 就没有可打开的页面,结果再全也没用。
-      const run = runOf(body);
+    async runBacktestAsExecutorSession(input) {
+      const body = await post('/backtest/sessions', input);
+      // 先证 Executor Session:没有 executorSession.id 就没有可打开的页面,结果再全也没用。
+      const executorSession = runOf(body);
       const result = recordOf(body['result']);
       if (result === null) throw new Error('回测响应形状不符。');
-      return { run, result: result as unknown as BacktestRunResult };
+      return { executorSession, result: result as unknown as BacktestExecutorSessionResult };
     },
 
     async readBars(input) {
@@ -741,7 +741,7 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       const body = await jsonOf(response);
       if (!response.ok) throw new Error(messageOf(body) ?? `行情请求失败(HTTP ${response.status})`);
       if (body === null || !Array.isArray(body['bars'])) throw new Error('行情响应形状不符。');
-      return body['bars'] as BacktestRunInput['bars'];
+      return body['bars'] as BacktestExecutorSessionInput['bars'];
     },
 
     async readStrategyDocument(strategyId) {
@@ -807,8 +807,8 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return protectiveOrderOf(body['order']);
     },
 
-    async listProtectiveOrders(runId) {
-      const body = await request(`/protective-orders${runId === undefined ? '' : `?runId=${encodeURIComponent(runId)}`}`);
+    async listProtectiveOrders(executorSessionId) {
+      const body = await request(`/protective-orders${executorSessionId === undefined ? '' : `?executorSessionId=${encodeURIComponent(executorSessionId)}`}`);
       const entries = Array.isArray(body['orders']) ? body['orders'] : [];
       return entries.map((entry) => protectiveOrderOf(entry));
     },
@@ -819,14 +819,14 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return body['cancelled'];
     },
 
-    async openOrders(runId) {
-      const body = await request(`/runs/${encodeURIComponent(runId)}/open-orders`);
+    async openOrders(executorSessionId) {
+      const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/open-orders`);
       return Array.isArray(body['orders']) ? body['orders'] : [];
     },
 
 
-    async syncOrders(runId) {
-      const body = await post(`/runs/${encodeURIComponent(runId)}/sync-orders`, {});
+    async syncOrders(executorSessionId) {
+      const body = await post(`/sessions/${encodeURIComponent(executorSessionId)}/sync-orders`, {});
       const failures = Array.isArray(body['failures'])
         ? body['failures']
           .filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null)
@@ -835,35 +835,35 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return { synced: typeof body['synced'] === 'number' ? body['synced'] : 0, failures };
     },
 
-    async resolveUnknown(runId, clientOrderId) {
-      await request(`/runs/${encodeURIComponent(runId)}/unknown-orders/${encodeURIComponent(clientOrderId)}/resolve`, { method: 'POST' });
+    async resolveUnknown(executorSessionId, clientOrderId) {
+      await request(`/sessions/${encodeURIComponent(executorSessionId)}/unknown-orders/${encodeURIComponent(clientOrderId)}/resolve`, { method: 'POST' });
     },
 
-    async reconcileRun(runId) {
-      const body = await post(`/runs/${encodeURIComponent(runId)}/reconcile`, {});
+    async reconcileExecutorSession(executorSessionId) {
+      const body = await post(`/sessions/${encodeURIComponent(executorSessionId)}/reconcile`, {});
       return (body['result'] ?? { ok: false }) as { ok: boolean; message?: string };
     },
 
-    async cancelOrder(runId, clientOrderId) {
-      const body = await request(`/runs/${encodeURIComponent(runId)}/orders/${encodeURIComponent(clientOrderId)}`, { method: 'DELETE' });
+    async cancelOrder(executorSessionId, clientOrderId) {
+      const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/orders/${encodeURIComponent(clientOrderId)}`, { method: 'DELETE' });
       return body['cancelled'] === true;
     },
 
-    async accountSummary(accountId, runId) {
-      const query = runId === undefined ? '' : `?runId=${encodeURIComponent(runId)}`;
+    async accountSummary(accountId, executorSessionId) {
+      const query = executorSessionId === undefined ? '' : `?executorSessionId=${encodeURIComponent(executorSessionId)}`;
       const body = await request(`/accounts/${encodeURIComponent(accountId)}/summary${query}`);
       const summary = recordOf(body['summary']);
       if (summary === null) throw new Error('账户汇总响应缺 summary。');
       return summary as unknown as AccountSummary;
     },
 
-    async readRunEquity(runId, options = {}) {
+    async readExecutorSessionEquity(executorSessionId, options = {}) {
       const query = new URLSearchParams();
       if (options.before !== undefined) query.set('before', String(options.before));
       if (options.limit !== undefined) query.set('limit', String(options.limit));
       const suffix = query.toString() === '' ? '' : `?${query.toString()}`;
-      const body = await request(`/runs/${encodeURIComponent(runId)}/equity${suffix}`);
-      if (typeof body['runId'] !== 'string' || !Array.isArray(body['points'])) throw new Error('Run 权益曲线响应形状不符。');
+      const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/equity${suffix}`);
+      if (typeof body['executorSessionId'] !== 'string' || !Array.isArray(body['points'])) throw new Error('Executor Session 权益曲线响应形状不符。');
       const points = body['points'].filter((entry): entry is EquityPoint => {
         const point = recordOf(entry);
         return point !== null
@@ -872,7 +872,7 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
           && typeof point['cash'] === 'number'
           && typeof point['positionsValue'] === 'number';
       });
-      return { runId: body['runId'], points, hasMore: body['hasMore'] === true };
+      return { executorSessionId: body['executorSessionId'], points, hasMore: body['hasMore'] === true };
     },
 
     async accountPositions(accountId) {
@@ -908,8 +908,8 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return post(`/strategies/${encodeURIComponent(strategyId)}/detach`, {});
     },
 
-    async createRun(input) {
-      return runOf(await post('/runs', input));
+    async createExecutorSession(input) {
+      return runOf(await post('/sessions', input));
     },
 
     async readPortfolios() {
@@ -970,23 +970,23 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return { strategyId: body['strategyId'], points };
     },
 
-    async startRun(runId, approval, riskRuleId) {
-      return runOf(await post(`/runs/${encodeURIComponent(runId)}/start`, {
+    async startExecutorSession(executorSessionId, approval, riskRuleId) {
+      return runOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/start`, {
         ...(approval === undefined ? {} : { approval }),
         ...(riskRuleId === undefined ? {} : { riskRuleId }),
       }));
     },
 
-    async pauseRun(runId) {
-      return runOf(await post(`/runs/${encodeURIComponent(runId)}/pause`, {}));
+    async pauseExecutorSession(executorSessionId) {
+      return runOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/pause`, {}));
     },
 
-    async stopRun(runId) {
-      return runOf(await post(`/runs/${encodeURIComponent(runId)}/stop`, {}));
+    async stopExecutorSession(executorSessionId) {
+      return runOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/stop`, {}));
     },
 
-    async resumeRun(runId, approval, riskRuleId) {
-      return runOf(await post(`/runs/${encodeURIComponent(runId)}/resume`, {
+    async resumeExecutorSession(executorSessionId, approval, riskRuleId) {
+      return runOf(await post(`/sessions/${encodeURIComponent(executorSessionId)}/resume`, {
         ...(approval === undefined ? {} : { approval }),
         ...(riskRuleId === undefined ? {} : { riskRuleId }),
       }));
@@ -997,8 +997,8 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return body;
     },
 
-    async setKillSwitch(runId, latched) {
-      await post(`/runs/${encodeURIComponent(runId)}/kill-switch`, { latched });
+    async setKillSwitch(executorSessionId, latched) {
+      await post(`/sessions/${encodeURIComponent(executorSessionId)}/kill-switch`, { latched });
     },
 
     async listRiskRules() {
@@ -1025,14 +1025,14 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
         && typeof (entry as { id?: unknown }).id === 'string' && Array.isArray((entry as { modes?: unknown }).modes));
     },
 
-    async listTriggers(runId) {
-      const body = await request(`/triggers${runId === undefined ? '' : `?runId=${encodeURIComponent(runId)}`}`);
+    async listTriggers(executorSessionId) {
+      const body = await request(`/triggers${executorSessionId === undefined ? '' : `?executorSessionId=${encodeURIComponent(executorSessionId)}`}`);
       const triggers = Array.isArray(body['triggers']) ? body['triggers'] : [];
       return triggers.filter((trigger): trigger is TriggerSpec => typeof trigger === 'object' && trigger !== null) as TriggerSpec[];
     },
 
-    async listTriggerStates(runId) {
-      const body = await request(`/trigger-states${runId === undefined ? '' : `?runId=${encodeURIComponent(runId)}`}`);
+    async listTriggerStates(executorSessionId) {
+      const body = await request(`/trigger-states${executorSessionId === undefined ? '' : `?executorSessionId=${encodeURIComponent(executorSessionId)}`}`);
       const states = Array.isArray(body['states']) ? body['states'] : [];
       return states.filter((state): state is TriggerState => typeof state === 'object' && state !== null) as TriggerState[];
     },
@@ -1067,20 +1067,20 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       return body['cancelled'] === true;
     },
 
-    async readRunReport(runId) {
-      const body = await request(`/runs/${encodeURIComponent(runId)}/report`);
+    async readExecutorSessionReport(executorSessionId) {
+      const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/report`);
       const report = recordOf(body['report']);
       if (report === null) throw new Error('交易报告响应缺 report。');
       return report;
     },
 
-    async readRunFiles(runId) {
-      const body = await request(`/runs/${encodeURIComponent(runId)}/files`);
+    async readExecutorSessionFiles(executorSessionId) {
+      const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/files`);
       const files = body['files'];
       // 缺字段不是空目录:空数组才表示「目录确实为空」,读不到要说读不到。
-      if (!Array.isArray(files)) throw new Error('Run 文件响应缺 files。');
+      if (!Array.isArray(files)) throw new Error('Executor Session 文件响应缺 files。');
       // 逐行证形状:少 name/size/updatedAt 的一项就不是一个文件行,丢掉而不是猜。
-      return files.filter((entry): entry is RunFile => {
+      return files.filter((entry): entry is ExecutorSessionFile => {
         const file = recordOf(entry);
         return file !== null
           && typeof file['name'] === 'string'
@@ -1089,17 +1089,17 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       });
     },
 
-    async readRunSummaries(ids) {
+    async readExecutorSessionSummaries(ids) {
       // 手动拼而不是 URLSearchParams：逗号保持可读（宿主的 test/日志按 ids=a,b 找）。
       const query = ids.map((id) => encodeURIComponent(id)).join(',');
-      const body = await request(`/runs/summaries?ids=${query}`);
+      const body = await request(`/sessions/summaries?ids=${query}`);
       const summaries = recordOf(body['summaries']);
-      if (summaries === null) throw new Error('Run 汇总响应缺 summaries。');
-      return summaries as Record<string, RunSummary>;
+      if (summaries === null) throw new Error('Executor Session 汇总响应缺 summaries。');
+      return summaries as Record<string, ExecutorSessionSummary>;
     },
 
-    async readRunJournal(runId, kind = 'transactions', limit = 20, fromSeq) {
-      const body = await request(`/runs/${encodeURIComponent(runId)}/journal?kind=${kind}&limit=${limit}${fromSeq === undefined ? '' : `&from=${fromSeq}`}`);
+    async readExecutorSessionJournal(executorSessionId, kind = 'transactions', limit = 20, fromSeq) {
+      const body = await request(`/sessions/${encodeURIComponent(executorSessionId)}/journal?kind=${kind}&limit=${limit}${fromSeq === undefined ? '' : `&from=${fromSeq}`}`);
       const records = Array.isArray(body['records']) ? body['records'] : [];
       return {
         records: records.filter((record): record is Record<string, unknown> => typeof record === 'object' && record !== null && !Array.isArray(record)),

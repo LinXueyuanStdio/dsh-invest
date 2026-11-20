@@ -1,11 +1,11 @@
 /**
  * Binance **USDⓈ-M 永续**模拟盘执行器。
  *
- * 这里钉的是「模拟盘与线上同接口，但账本在 Run、计算在执行器」：
+ * 这里钉的是「模拟盘与线上同接口，但账本在 Executor Session、计算在执行器」：
  *   · 成交价来自湖里最后一根已安装 bar，限价要等 bar 穿过；
  *   · 永续开仓只动保证金与手续费，平仓才把已实现盈亏记进现金；
  *   · 资金费按湖的结算记录逐条收/付，正费率多头付、空头收；
- *   · 账本用 `readState` / `restoreState` 交给核心写进 Run 的 checkpoint，
+ *   · 账本用 `readState` / `restoreState` 交给核心写进 Executor Session 的 checkpoint，
  *     执行器自己不落任何文件。
  *
  * 湖的数据面替换成内存替身，不碰网络、不碰磁盘。
@@ -82,9 +82,9 @@ function executor(
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
     clientOrderId: 'c1',
-    runId: 'r1',
+    executorSessionId: 'r1',
     accountId: 'a1',
-    instrumentId: 'BTC/USDT',
+    instrumentId: 'BTC/USDT:USDT',
     side: 'buy',
     type: 'market',
     qty: 0.01,
@@ -111,8 +111,8 @@ describe('Binance paper 执行器', () => {
     const ex = executor({ data });
     const fill = await ex.place(intent({ instrumentId: 'BINANCE:linear-usdt:BTCUSDT' }), account()) as { price: number };
     expect(fill.price).toBe(60_000);
-    const snapshot = await ex.snapshotRun(account(), 'r1');
-    expect(snapshot.positions[0]?.instrumentId).toBe('BTC/USDT');
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
+    expect(snapshot.positions[0]?.instrumentId).toBe('BTC/USDT:USDT');
   });
 
   it('永续开仓只付手续费与保证金,名义本金不进现金', async () => {
@@ -122,11 +122,11 @@ describe('Binance paper 执行器', () => {
     expect(fill).toMatchObject({
       clientOrderId: 'c1', qty: 0.01, price: 60_000, notional: 600, feeNotional: 0.3,
     });
-    const snapshot = await ex.snapshotRun(account(), 'r1');
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.cash).toBeCloseTo(999.7, 10);
     expect(snapshot.equity).toBeCloseTo(999.7, 10);
     expect(snapshot.positions).toEqual([{
-      instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60_000, markPrice: 60_000, notional: 600, leverage: 5,
+      instrumentId: 'BTC/USDT:USDT', qty: 0.01, avgPrice: 60_000, markPrice: 60_000, notional: 600, leverage: 5,
     }]);
   });
 
@@ -179,18 +179,18 @@ describe('Binance paper 执行器', () => {
     });
 
     await ex.place(intent({ clientOrderId: 's1', side: 'sell', qty: 0.01 }), account());
-    let snapshot = await ex.snapshotRun(account(), 'r1');
+    let snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.positions[0]).toMatchObject({ qty: -0.01, notional: 600 });
     expect(snapshot.cash).toBeCloseTo(999.7, 10);
 
     clock.value += HOUR;
     price = 59_000;
-    snapshot = await ex.snapshotRun(account(), 'r1');
+    snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.equity).toBeCloseTo(1_009.7, 10);
 
     // 空头回补:毛利 10,再减一次 taker 费 0.295。
     await ex.place(intent({ clientOrderId: 's2', side: 'buy', qty: 0.01 }), account());
-    snapshot = await ex.snapshotRun(account(), 'r1');
+    snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.positions).toEqual([]);
     expect(snapshot.cash).toBeCloseTo(1_009.405, 10);
   });
@@ -203,7 +203,7 @@ describe('Binance paper 执行器', () => {
       'insufficient-margin',
     );
     await ex.place(intent({ clientOrderId: 'ok' }), account());
-    const snapshot = await ex.snapshotRun(account(), 'r1');
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.fees).toBeCloseTo(0.3, 10);
     expect(snapshot.cash).toBeCloseTo(999.7, 10);
   });
@@ -215,7 +215,7 @@ describe('Binance paper 执行器', () => {
       'rejected',
       'insufficient-margin',
     );
-    const snapshot = await ex.snapshotRun(account(), 'r1');
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.positions).toEqual([]);
     expect(snapshot.cash).toBe(1000);
   });
@@ -229,7 +229,7 @@ describe('Binance paper 执行器', () => {
       'rejected',
       'insufficient-margin',
     );
-    const snapshot = await ex.snapshotRun(account(), 'r1');
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.positions[0]).toMatchObject({ qty: 0.01 });
   });
 
@@ -250,7 +250,7 @@ describe('Binance paper 执行器', () => {
     await ex.place(intent({ qty: 0.01 }), account());
     price = 61_000;
     await ex.place(intent({ clientOrderId: 'flip', side: 'sell', qty: 0.02 }), account());
-    const snapshot = await ex.snapshotRun(account(), 'r1');
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.positions[0]).toMatchObject({ qty: -0.01, avgPrice: 61_000 });
     expect(snapshot.realizedPnl).toBeCloseTo(10, 10);
     expect(snapshot.cash).toBeCloseTo(999.7 + 10 - 0.61, 10);
@@ -270,20 +270,20 @@ describe('Binance paper 执行器', () => {
     });
     await ex.place(intent(), account());
     clock.value = settlement + HOUR;
-    const long = await ex.snapshotRun(account(), 'r1');
+    const long = await ex.snapshotExecutorSession(account(), 'r1');
     // 0.01 * 60000 * 0.0001 = 0.06;开仓手续费 0.3。
     expect(long.cash).toBeCloseTo(999.64, 10);
     expect(long.funding).toBeCloseTo(0.06, 10);
 
     // 同一个结算时刻只入账一次。
-    await ex.snapshotRun(account(), 'r1');
-    expect((await ex.snapshotRun(account(), 'r1')).cash).toBeCloseTo(999.64, 10);
+    await ex.snapshotExecutorSession(account(), 'r1');
+    expect((await ex.snapshotExecutorSession(account(), 'r1')).cash).toBeCloseTo(999.64, 10);
 
     // 空头收这笔钱：在第二个结算时刻前开空。
     clock.value = nextSettlement - HOUR;
-    await ex.place(intent({ clientOrderId: 'short', runId: 'r2', side: 'sell', qty: 0.01 }), account());
+    await ex.place(intent({ clientOrderId: 'short', executorSessionId: 'r2', side: 'sell', qty: 0.01 }), account());
     clock.value = nextSettlement + HOUR;
-    const short = await ex.snapshotRun(account(), 'r2');
+    const short = await ex.snapshotExecutorSession(account(), 'r2');
     expect(short.cash).toBeCloseTo(999.7 + 0.06, 10);
     expect(short.funding).toBeCloseTo(-0.06, 10);
   });
@@ -299,10 +299,10 @@ describe('Binance paper 执行器', () => {
     const ex = executor({ data, now: () => clock.value });
     await ex.place(intent(), account());
     clock.value = settlement + HOUR;
-    expect((await ex.snapshotRun(account(), 'r1')).cash).toBeCloseTo(999.7, 10);
+    expect((await ex.snapshotExecutorSession(account(), 'r1')).cash).toBeCloseTo(999.7, 10);
 
     available = true;
-    const funded = await ex.snapshotRun(account(), 'r1');
+    const funded = await ex.snapshotExecutorSession(account(), 'r1');
     expect(funded.cash).toBeCloseTo(999.64, 10);
   });
 
@@ -344,7 +344,7 @@ describe('Binance paper 执行器', () => {
     const state = first.readState('r1');
     expect(state).toMatchObject({
       cash: 999.7,
-      positions: [{ instrumentId: 'BTC/USDT', qty: 0.01, avgPrice: 60_000 }],
+      positions: [{ instrumentId: 'BTC/USDT:USDT', qty: 0.01, avgPrice: 60_000 }],
       funding: 0,
       kind: 'usdm',
     });
@@ -352,18 +352,18 @@ describe('Binance paper 执行器', () => {
     const next = executor({ data });
     expect(next.readState('r1')).toBeUndefined();
     next.restoreState('r1', state);
-    const snapshot = await next.snapshotRun(account(), 'r1');
+    const snapshot = await next.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.cash).toBeCloseTo(999.7, 10);
     expect(snapshot.positions[0]).toMatchObject({ qty: 0.01, avgPrice: 60_000 });
   });
 
-  it('snapshotRun 只看点名的 Run,不串账', async () => {
+  it('snapshotExecutorSession 只看点名的 Executor Session,不串账', async () => {
     const ex = executor({ data: { bars: { BTCUSDT: bar(60_000) } } });
     await ex.place(intent(), account());
-    await ex.place(intent({ clientOrderId: 'c2', runId: 'r2', qty: 0.02 }), account());
-    const first = await ex.snapshotRun(account(), 'r1');
+    await ex.place(intent({ clientOrderId: 'c2', executorSessionId: 'r2', qty: 0.02 }), account());
+    const first = await ex.snapshotExecutorSession(account(), 'r1');
     expect(first.positions[0]).toMatchObject({ qty: 0.01 });
-    const second = await ex.snapshotRun(account(), 'r2');
+    const second = await ex.snapshotExecutorSession(account(), 'r2');
     expect(second.positions[0]).toMatchObject({ qty: 0.02 });
   });
 
@@ -372,7 +372,7 @@ describe('Binance paper 执行器', () => {
     const ex = executor();
     expectSyncExecutionFailure(() => ex.restoreState('r1', { cash: 'bad' }), 'venue-error', 'binance-paper-state-corrupt');
     expectSyncExecutionFailure(
-      () => ex.restoreState('r1', { cash: 1, positions: [{ instrumentId: 'BTC/USDT', qty: 'bad', avgPrice: 1 }] }),
+      () => ex.restoreState('r1', { cash: 1, positions: [{ instrumentId: 'BTC/USDT:USDT', qty: 'bad', avgPrice: 1 }] }),
       'venue-error',
       'binance-paper-state-corrupt',
     );

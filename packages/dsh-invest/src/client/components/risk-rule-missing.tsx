@@ -1,5 +1,5 @@
 /**
- * 启动 Run 时引用的规则已不在注册表:让人显式选择降级,而不是静默换规则。
+ * 启动 Executor Session 时引用的规则已不在注册表:让人显式选择降级,而不是静默换规则。
  *
  * @module dsh-invest/client/components/risk-rule-missing
  */
@@ -27,12 +27,12 @@ export interface RiskRuleMissingDialogProps {
  */
 export function RiskRuleMissingDialog({ t, ruleId, onConfirm, onCancel }: RiskRuleMissingDialogProps): ReactElement {
   return (
-    <div className="dsh-invest-risk-rule-missing" role="alertdialog" aria-modal="true" aria-label={t('trading.run.riskRuleMissing.title')}>
+    <div className="dsh-invest-risk-rule-missing" role="alertdialog" aria-modal="true" aria-label={t('trading.session.riskRuleMissing.title')}>
       <div className="dsh-invest-risk-rule-missing-card">
-        <p>{t('trading.run.riskRuleMissing.body', { rule: ruleId })}</p>
+        <p>{t('trading.session.riskRuleMissing.body', { rule: ruleId })}</p>
         <div className="dsh-invest-risk-rule-missing-actions">
-          <button type="button" data-testid="risk-rule-fallback" onClick={onConfirm}>{t('trading.run.riskRuleMissing.confirm')}</button>
-          <button type="button" data-testid="risk-rule-cancel" onClick={onCancel}>{t('trading.run.riskRuleMissing.cancel')}</button>
+          <button type="button" data-testid="risk-rule-fallback" onClick={onConfirm}>{t('trading.session.riskRuleMissing.confirm')}</button>
+          <button type="button" data-testid="risk-rule-cancel" onClick={onCancel}>{t('trading.session.riskRuleMissing.cancel')}</button>
         </div>
       </div>
     </div>

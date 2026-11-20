@@ -18,7 +18,7 @@ describe('成交重放', () => {
   /*
    * 合约里开仓不是现金流出, 卖出开空也不是白拿现金。旧实现只认多头, 空头的
    * pnl 与 consecutiveLosses 同时错: 2026-10-29 实盘里 dayPnl 高估 45%,
-   * 真实连亏 2 笔被算成 3 笔并触发 pauseAfterConsecutiveLosses 锁死 Run。
+   * 真实连亏 2 笔被算成 3 笔并触发 pauseAfterConsecutiveLosses 锁死 Executor Session。
    */
   it('空头亏损按 (均价 − 买入价) 计, 不是按现金流', () => {
     const result = replayFills([
@@ -106,9 +106,9 @@ describe('成交重放', () => {
   });
 
   /*
-   * 连亏计数是跳闸，不是永久判决。它是账户级的（对账户下所有 Run 的成交重放），
-   * 若按全历史累积并且只在盈利平仓时归零，一旦触发就再也解不开：换 Run 也不行，
-   * 因为计数器跨 Run 聚合；而被锁住又无法开仓去盈利。当日口径让它能重新开始。
+   * 连亏计数是跳闸，不是永久判决。它是账户级的（对账户下所有 Executor Session 的成交重放），
+   * 若按全历史累积并且只在盈利平仓时归零，一旦触发就再也解不开：换 Executor Session 也不行，
+   * 因为计数器跨 Executor Session 聚合；而被锁住又无法开仓去盈利。当日口径让它能重新开始。
    */
   it('连亏计数按日归零，昨天的亏损不算进今天', () => {
     const yesterday = 1_000;

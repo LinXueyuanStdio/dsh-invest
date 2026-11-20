@@ -11,7 +11,7 @@
  *    建一份默认 strategy.md),只把错误画出来会让用户以为什么都没发生。没有删除
  *    接口或删除失败时,提示里必须保留「这个策略还在」,不能声称已回滚。
  * 3. **向导不绑账户。** 账户是执行层的资金边界,不是策略的属性(18 §2.3);
- *    策略级上限只是「最多允许做多大」,它的外包络在创建 Run 时按账户合成。
+ *    策略级上限只是「最多允许做多大」,它的外包络在创建 Executor Session 时按账户合成。
  *
  * @module dsh-invest/client/components/strategy-wizard
  */
@@ -362,7 +362,7 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
 
     /*
      * 第 ④ 步只收三项;其余字段(持仓、频率、回撤……)取默认值。
-     * 账户的外包络不在这里合成:策略不绑账户,合成发生在创建 Run 时
+     * 账户的外包络不在这里合成:策略不绑账户,合成发生在创建 Executor Session 时
      * (规则配置)，用户设的「单笔 1000」不会因为某个账户的默认值
      * 在向导里就被静默改掉。
      */
@@ -379,7 +379,7 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
         ...(tagsOf(tags).length === 0 ? {} : { tags: tagsOf(tags) }),
         sourceIds,
         riskRuleId,
-        // 第 ④ 步收集的硬上限属于规则配置;Run 启动时冻结整份配置。
+        // 第 ④ 步收集的硬上限属于规则配置;Executor Session 启动时冻结整份配置。
         riskRuleConfig: {
           limits: {
             ...baseLimits,
@@ -470,7 +470,7 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
                     {(templates ?? []).map((item) => (
                       <button key={item.id} type="button" className="dsh-invest-wizard-template" data-testid={`wizard-template-${item.id}`} aria-pressed={templateId === item.id} onClick={() => { pickTemplate(item); }}>
                         <strong>{item.name}</strong>
-                        <small>{t('trading.wizard.template.copyHint', { slug: item.slug, runs: item.runs.length })}</small>
+                        <small>{t('trading.wizard.template.copyHint', { slug: item.slug, executorSessions: item.executorSessions.length })}</small>
                       </button>
                     ))}
                   </div>

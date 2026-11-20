@@ -1,19 +1,19 @@
 /**
- * 状态胶囊:列表、详情、Run 页共用。
+ * 状态胶囊:列表、详情、Executor Session 页共用。
  *
  * 只画结构,不碰语言:label 由调用方传**已翻译**的文本(字典 key 是
- * `trading.run.status.*`)。这样组件不需要 `Translate`,也不会把原始 key 泄漏到界面上。
+ * `trading.session.status.*`)。这样组件不需要 `Translate`,也不会把原始 key 泄漏到界面上。
  *
  * @module dsh-invest/client/components/status-pill
  */
 
 import type { ReactElement } from 'react';
-import type { TradingRun } from '../../shared/trading/index.ts';
+import type { ExecutorSession } from '../../shared/trading/index.ts';
 import { runTone } from '../trading-format.ts';
 
 /** 状态胶囊入参。 */
 export interface StatusPillProps {
-  readonly status: TradingRun['status'];
+  readonly status: ExecutorSession['status'];
   /** 已翻译的状态文案。 */
   readonly label: string;
 }

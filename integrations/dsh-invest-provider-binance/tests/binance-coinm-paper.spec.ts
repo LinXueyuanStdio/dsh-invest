@@ -78,7 +78,7 @@ function executor(options: { now?: () => number; data?: DataOptions } = {}) {
 function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   return {
     clientOrderId: 'c1',
-    runId: 'r1',
+    executorSessionId: 'r1',
     accountId: 'a1',
     instrumentId: 'BTC/USD:BTC',
     side: 'buy',
@@ -108,7 +108,7 @@ describe('Binance COIN-M paper 执行器', () => {
     // 手续费按 USD 名义折成币：100 × 5bps / 50000。
     expect(fill.feeNotional).toBeCloseTo(0.000_001, 12);
 
-    const snapshot = await ex.snapshotRun(account(), 'r1');
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
         expect(snapshot.cash).toBeCloseTo(1 - 0.000_001, 12);
     expect(snapshot.positions).toEqual([{
       instrumentId: 'BTC/USD:BTC',
@@ -133,7 +133,7 @@ describe('Binance COIN-M paper 执行器', () => {
     atSixty.restoreState('r1', state);
     const close = await atSixty.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 1 }), account());
         expect(close.price).toBe(60_000);
-    const snapshot = await atSixty.snapshotRun(account(), 'r1');
+    const snapshot = await atSixty.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.positions).toEqual([]);
     // 约 100 × (1/50000 − 1/60000) = 0.0003333…
     expect(snapshot.realizedPnl).toBeCloseTo(100 * (1 / 50_000 - 1 / 60_000), 12);
@@ -148,7 +148,7 @@ describe('Binance COIN-M paper 执行器', () => {
     atForty.restoreState('r1', state);
     const close = await atForty.place(intent({ clientOrderId: 'c2', side: 'buy', qty: 1 }), account());
     expect(close.price).toBe(40_000);
-    const snapshot = await atForty.snapshotRun(account(), 'r1');
+    const snapshot = await atForty.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.realizedPnl).toBeCloseTo(100 * (1 / 50_000 - 1 / 40_000) * -1, 12);
     expect(snapshot.cash).toBeGreaterThan(1);
   });
@@ -174,7 +174,7 @@ describe('Binance COIN-M paper 执行器', () => {
     });
     await ex.place(intent(), account());
     at = T0 + HOUR;
-    const snapshot = await ex.snapshotRun(account(), 'r1');
+    const snapshot = await ex.snapshotExecutorSession(account(), 'r1');
     // 1 × 100 × 0.0001 / 50000 = 0.0000002 BTC。
     expect(snapshot.funding).toBeCloseTo(0.000_000_2, 12);
     expect(snapshot.cash).toBeCloseTo(1 - 0.000_001 - 0.000_000_2, 12);
@@ -189,7 +189,7 @@ describe('Binance COIN-M paper 执行器', () => {
 
     const restored = executor({ data: { bars: { 'BTCUSD_PERP': bar(50_000) } } });
     restored.restoreState('r1', state);
-    const snapshot = await restored.snapshotRun(account(), 'r1');
+    const snapshot = await restored.snapshotExecutorSession(account(), 'r1');
     expect(snapshot.cash).toBeCloseTo(state.cash ?? Number.NaN, 12);
     expect(snapshot.positions[0]?.notional).toBe(CONTRACT_SIZE);
   });

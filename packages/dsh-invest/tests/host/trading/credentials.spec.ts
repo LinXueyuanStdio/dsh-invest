@@ -184,16 +184,16 @@ describe('account credentials via the provider', () => {
     const strategy = parseStrategy({ id: 'pf', name: 'P', slug: 'secure', riskRuleConfig: { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } } });
     if (!strategy.ok) throw new Error(strategy.message);
     await runtime.strategies.create(strategy.value, 0);
-    const run = await runtime.createRun({ strategyId: 'pf', execution: { kind: 'testnet', accountId: 'secure' }, name: 'Secure', slug: 'secure' });
-    await runtime.startRun(run.id);
+    const executorSession = await runtime.createExecutorSession({ strategyId: 'pf', execution: { kind: 'testnet', accountId: 'secure' }, name: 'Secure', slug: 'secure' });
+    await runtime.startExecutorSession(executorSession.id);
     const placed = await runtime.placeOrder({
-      runId: run.id, approval: 'allowed-once',
-      intent: { clientOrderId: 'c1', runId: run.id, accountId: 'secure', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 100, basis: '' },
+      executorSessionId: executorSession.id, approval: 'allowed-once',
+      intent: { clientOrderId: 'c1', executorSessionId: executorSession.id, accountId: 'secure', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 0.01, limitPrice: 100, basis: '' },
     });
     expect(placed).toMatchObject({ ok: true });
     expect(seen.at(-1)).toEqual({ apiKey: 'key-value', apiSecret: 'super-secret' });
 
-    await runtime.stopRun(run.id);
+    await runtime.stopExecutorSession(executorSession.id);
     await runtime.removeAccount('secure');
     expect(fake.records.size).toBe(0);
   });

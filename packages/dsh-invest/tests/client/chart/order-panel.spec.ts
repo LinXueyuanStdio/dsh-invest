@@ -86,6 +86,14 @@ describe('instrumentOfSymbol', () => {
     expect(instrumentOfSymbol('BINANCE:1000SHIBUSDT')).toBe('1000SHIB/USDT');
   });
 
+  it('行情面 ticker 带市场键时先摘市场键（迁移后的形状）', () => {
+    expect(instrumentOfSymbol('BINANCE:inverse-btc:BTC/USD:BTC')).toBe('BTC/USD:BTC');
+    expect(instrumentOfSymbol('BINANCE:linear-usdt:BTC/USDT:USDT')).toBe('BTC/USDT:USDT');
+    expect(instrumentOfSymbol('BINANCE:spot:BTC/USDT')).toBe('BTC/USDT');
+    // 没有市场键的规范标的原样保留（`BTC/USD:BTC` 的冒号前是交易对）。
+    expect(instrumentOfSymbol('BINANCE:BTC/USD:BTC')).toBe('BTC/USD:BTC');
+  });
+
   it('已经是 BASE/QUOTE 或带连字符时只做规整', () => {
     expect(instrumentOfSymbol('binance:BTC/USDT')).toBe('BTC/USDT');
     expect(instrumentOfSymbol('COINBASE:BTC-USD')).toBe('BTC/USD');
@@ -176,7 +184,7 @@ describe('tradingErrorText', () => {
     expect(tradingErrorText('max-order-notional', 'zh')).toContain('单笔');
     expect(tradingErrorText('max-order-notional', 'en')).toContain('order');
     expect(tradingErrorText('insufficient-funds', 'zh')).toContain('资金');
-    expect(tradingErrorText('run-active', 'en')).toContain('run');
+    expect(tradingErrorText('session-active', 'en')).toContain('session');
   });
 
   it('未知失败码原样返回', () => {
@@ -226,23 +234,23 @@ describe('mountOrderPanel', () => {
 });
 
 import type { TradingApi, TradingState, PendingApproval, PlaceOrderInput, ProtectiveOrderInput, ProtectiveOrderView } from '../../../src/client/trading-api.ts';
-import type { AccountSummary, Strategy, HoldingView, TradingRun } from '../../../src/shared/trading/index.ts';
+import type { AccountSummary, Strategy, HoldingView, ExecutorSession } from '../../../src/shared/trading/index.ts';
 
 /** 空的交易状态。 */
 function stateOf(overrides: Partial<TradingState> = {}): TradingState {
   return {
     accounts: { items: [], revision: 1 },
     strategies: { items: [], revision: 1 },
-    runs: [],
+    executorSessions: [],
     ...overrides,
   };
 }
 
-/** 一个测试 Run。 */
-function runOf(overrides: Partial<TradingRun> = {}): TradingRun {
+/** 一个测试 Executor Session。 */
+function sessionOf(overrides: Partial<ExecutorSession> = {}): ExecutorSession {
   return {
     id: 'r1', slug: 'btc', name: 'BTC', strategyId: 'p1',
-    // 执行目标是 Run 的一部分:回测没有账户,paper/testnet/live 落在具体账户上。
+    // 执行目标是 Executor Session 的一部分:回测没有账户,paper/testnet/live 落在具体账户上。
     execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
     sessionId: '', status: 'running', riskRuleId: 'full-access',
      riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'] } },
@@ -252,7 +260,7 @@ function runOf(overrides: Partial<TradingRun> = {}): TradingRun {
 
 /** 一个测试 Strategy。 */
 function strategyOf(overrides: Partial<Strategy> = {}): Strategy {
-  // 策略不绑账户:账户由它的 Run 反查(18 §2.3)。
+  // 策略不绑账户:账户由它的 Executor Session 反查(18 §2.3)。
   return { id: 'p1', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 1, ...overrides };
 }
 
@@ -298,7 +306,7 @@ function fakeApi(options: {
       const protectiveCount = calls.filter((call) => call.startsWith('protective:')).length;
       if (options.protectiveError !== undefined && (options.protectiveErrorOn === undefined || options.protectiveErrorOn === (protectiveCount === 1 ? 'first' : 'second'))) throw options.protectiveError;
       const order: ProtectiveOrderView = {
-        id: `prot-${(options.protective?.length ?? 0) + 1}`, runId: input.runId, accountId: 'a1',
+        id: `prot-${(options.protective?.length ?? 0) + 1}`, executorSessionId: input.executorSessionId, accountId: 'a1',
         instrumentId: input.instrumentId, side: 'sell', qty: input.qty, triggerPrice: input.triggerPrice,
         direction: input.direction, ...(input.ocoGroup === undefined ? {} : { ocoGroup: input.ocoGroup }),
         clientOrderId: input.clientOrderId ?? `c-${input.direction}`, createdAt: 1, status: 'armed',
@@ -327,7 +335,7 @@ function fakeApi(options: {
       return { ok: true };
     },
     async cancelProtectiveOrder() { calls.push('cancelProtective'); return true; },
-    async placeOrder(input: PlaceOrderInput) { calls.push(`placeOrder:${input.runId}:${input.side}:${input.qty}:${input.limitPrice ?? input.referencePrice}`); return place(input); },
+    async placeOrder(input: PlaceOrderInput) { calls.push(`placeOrder:${input.executorSessionId}:${input.side}:${input.qty}:${input.limitPrice ?? input.referencePrice}`); return place(input); },
     async createStrategy(input: { id: string; name: string; slug: string; baseRevision?: number }) {
       calls.push(`createStrategy:${input.slug}`);
       const created = strategyOf({ id: input.id, slug: input.slug, name: input.name });
@@ -337,34 +345,34 @@ function fakeApi(options: {
       if (options.staleStrategy === true) throw Object.assign(new Error('stale'), { code: 'stale-revision' });
       return { value: created, revision: current.strategies.revision };
     },
-    async createRun(input: { strategyId: string; name: string; execution: { kind: 'paper' | 'testnet' | 'live'; accountId?: string; accounts?: readonly { accountId?: string }[] }; slug?: string; riskRuleId?: 'full-access' | 'human-approval'; sessionId?: string }) {
+    async createExecutorSession(input: { strategyId: string; name: string; execution: { kind: 'paper' | 'testnet' | 'live'; accountId?: string; accounts?: readonly { accountId?: string }[] }; slug?: string; riskRuleId?: 'full-access' | 'human-approval'; sessionId?: string }) {
       const book = input.execution.accountId ?? input.execution.accounts?.[0]?.accountId ?? '';
-      calls.push(`createRun:${book}:${input.riskRuleId ?? ''}`);
-      const created = runOf({
-        id: `run_manual_${current.runs.length + 1}`, slug: input.slug ?? 'manual', name: input.name,
+      calls.push(`createExecutorSession:${book}:${input.riskRuleId ?? ''}`);
+      const created = sessionOf({
+        id: `run_manual_${current.executorSessions.length + 1}`, slug: input.slug ?? 'manual', name: input.name,
         strategyId: input.strategyId,
         execution: input.execution.kind === 'paper'
           ? { ...input.execution, accounts: input.execution.accounts?.map((item) => ({ ...item, accountId: item.accountId ?? 'a1' })) ?? [] } as never
           : input.execution as never,
         sessionId: input.sessionId ?? '', status: 'created', riskRuleId: input.riskRuleId ?? 'full-access',
       });
-      current = { ...current, runs: [...current.runs, created] };
+      current = { ...current, executorSessions: [...current.executorSessions, created] };
       return created;
     },
-    async startRun(runId: string) {
-      calls.push(`startRun:${runId}`);
-      const found = current.runs.find((item) => item.id === runId);
-      if (found === undefined) throw new Error('run-not-found');
+    async startExecutorSession(executorSessionId: string) {
+      calls.push(`startExecutorSession:${executorSessionId}`);
+      const found = current.executorSessions.find((item) => item.id === executorSessionId);
+      if (found === undefined) throw new Error('session-not-found');
       const next = { ...found, status: 'running' as const };
-      current = { ...current, runs: current.runs.map((item) => item.id === runId ? next : item) };
+      current = { ...current, executorSessions: current.executorSessions.map((item) => item.id === executorSessionId ? next : item) };
       return next;
     },
-    async resumeRun(runId: string) {
-      calls.push(`resumeRun:${runId}`);
-      const found = current.runs.find((item) => item.id === runId);
-      if (found === undefined) throw new Error('run-not-found');
+    async resumeExecutorSession(executorSessionId: string) {
+      calls.push(`resumeExecutorSession:${executorSessionId}`);
+      const found = current.executorSessions.find((item) => item.id === executorSessionId);
+      if (found === undefined) throw new Error('session-not-found');
       const next = { ...found, status: 'running' as const };
-      current = { ...current, runs: current.runs.map((item) => item.id === runId ? next : item) };
+      current = { ...current, executorSessions: current.executorSessions.map((item) => item.id === executorSessionId ? next : item) };
       return next;
     },
     async decideApproval(id: string, outcome: 'allowed-once' | 'rejected') {
@@ -426,14 +434,14 @@ function fakeApi(options: {
     expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('把 per-Run 的 paper 账户也列进账户下拉', async () => {
-    const paper = account({ id: 'paper:r-paper:spot', label: 'Paper Run', executorId: 'paper:binance:spot' });
+  it('把 per-Executor Session 的 paper 账户也列进账户下拉', async () => {
+    const paper = account({ id: 'paper:r-paper:spot', label: 'Paper Executor Session', executorId: 'paper:binance:spot' });
     const { api } = fakeApi({
       state: stateOf({
         paperAccounts: [paper],
-        runs: [runOf({
+        executorSessions: [sessionOf({
           id: 'r-paper',
-          name: 'Paper Run',
+          name: 'Paper Executor Session',
           status: 'running',
           execution: { kind: 'paper', accounts: [{ accountId: paper.id, executorId: 'paper:binance:spot', initialCash: 10_000 }] },
         })],
@@ -447,7 +455,7 @@ function fakeApi(options: {
     expect([...select.options].map((option) => option.value)).toContain(paper.id);
   });
 
-  it('默认选 provider 对应账户,并自动选中当前会话的 Run', async () => {
+  it('默认选 provider 对应账户,并自动选中当前会话的 Executor Session', async () => {
     const { api } = fakeApi({
       state: stateOf({
         accounts: { revision: 1, items: [
@@ -455,7 +463,7 @@ function fakeApi(options: {
           account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' }),
           account({ id: 'binance-live', label: 'Binance Live', executorId: 'binance', mode: 'live' }),
         ] },
-        runs: [runOf({ id: 'session-run', execution: { kind: 'testnet', accountId: 'binance-test' }, sessionId: 's1', name: 'Agent Run' })],
+        executorSessions: [sessionOf({ id: 'session-1', execution: { kind: 'testnet', accountId: 'binance-test' }, sessionId: 's1', name: 'Agent Executor Session' })],
       }),
     });
     const body = document.createElement('div');
@@ -464,17 +472,17 @@ function fakeApi(options: {
     await settle();
     const select = body.querySelector('[data-testid="order-panel-account"]') as HTMLSelectElement;
     expect(select.value).toBe('binance-test');
-    expect(body.textContent).toContain('Agent Run');
+    expect(body.textContent).toContain('Agent Executor Session');
     expect((body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('当前会话有 Run 时直接用它下单,不创建 Manual Run', async () => {
+  it('当前会话有 Executor Session 时直接用它下单,不创建 Manual Executor Session', async () => {
     const captured: PlaceOrderInput[] = [];
     const { api, calls } = fakeApi({
       state: stateOf({
         accounts: { revision: 1, items: [account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' })] },
         strategies: { revision: 1, items: [strategyOf({ id: 'p-session', slug: 'agent', name: 'Agent' })] },
-        runs: [runOf({ id: 'session-run', execution: { kind: 'testnet', accountId: 'binance-test' }, strategyId: 'p-session', sessionId: 's1', name: 'Agent Run' })],
+        executorSessions: [sessionOf({ id: 'session-1', execution: { kind: 'testnet', accountId: 'binance-test' }, strategyId: 'p-session', sessionId: 's1', name: 'Agent Executor Session' })],
       }),
       place: async (input) => { captured.push(input); return { ok: true }; },
     });
@@ -487,19 +495,19 @@ function fakeApi(options: {
     (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
     await settle();
     expect(calls.some((call) => call.startsWith('createStrategy'))).toBe(false);
-    expect(captured[0]).toMatchObject({ runId: 'session-run', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 });
+    expect(captured[0]).toMatchObject({ executorSessionId: 'session-1', instrumentId: 'BTC/USDT', side: 'buy', qty: 0.01, limitPrice: 60000 });
   });
 
   it('审批通过后成交给出成交提示', async () => {
     const approval: PendingApproval = {
-      id: 'ap-filled', runId: 'session-run', summary: 'buy 1 BTC/USDT @ 100', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
-      order: { runId: 'session-run', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+      id: 'ap-filled', executorSessionId: 'session-1', summary: 'buy 1 BTC/USDT @ 100', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
+      order: { executorSessionId: 'session-1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
     };
     let calls = 0;
     const { api } = fakeApi({
       state: stateOf({
         accounts: { revision: 1, items: [account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' })] },
-        runs: [runOf({ id: 'session-run', execution: { kind: 'testnet', accountId: 'binance-test' }, sessionId: 's1', name: 'Agent Run', riskRuleId: 'human-approval' })],
+        executorSessions: [sessionOf({ id: 'session-1', execution: { kind: 'testnet', accountId: 'binance-test' }, sessionId: 's1', name: 'Agent Executor Session', riskRuleId: 'human-approval' })],
       }),
       place: async () => { calls += 1; return calls === 1 ? { approval } : { ok: true }; },
     });
@@ -516,7 +524,7 @@ function fakeApi(options: {
     expect(body.textContent).toContain('订单已成交');
   });
 
-  it('没有会话 Run 时提交会建 Manual strategy/run 并复用', async () => {
+  it('没有会话 Executor Session 时提交会建 Manual strategy/executorSession 并复用', async () => {
     const captured: PlaceOrderInput[] = [];
     const { api, calls } = fakeApi({
       state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
@@ -532,9 +540,9 @@ function fakeApi(options: {
     await settle();
     expect(body.textContent).toContain('订单已挂出');
     expect(calls).toContain('createStrategy:dsh-manual-a1');
-    expect(calls.some((call) => call.startsWith('createRun:'))).toBe(true);
-    expect(calls.some((call) => call.startsWith('startRun:'))).toBe(true);
-    expect(captured[0]?.runId).toMatch(/^run_manual_/);
+    expect(calls.some((call) => call.startsWith('createExecutorSession:'))).toBe(true);
+    expect(calls.some((call) => call.startsWith('startExecutorSession:'))).toBe(true);
+    expect(captured[0]?.executorSessionId).toMatch(/^run_manual_/);
     expect(body.textContent).toContain('Manual');
 
     captured.length = 0;
@@ -542,16 +550,16 @@ function fakeApi(options: {
     (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
     await settle();
     expect(calls.filter((call) => call === 'createStrategy:dsh-manual-a1')).toHaveLength(1);
-    expect(captured[0]?.runId).toBe('run_manual_1');
+    expect(captured[0]?.executorSessionId).toBe('run_manual_1');
   });
 
-  it('已有 Manual Run 时直接复用,不重复建 strategy', async () => {
+  it('已有 Manual Executor Session 时直接复用,不重复建 strategy', async () => {
     const captured: PlaceOrderInput[] = [];
     const { api, calls } = fakeApi({
       state: stateOf({
         accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
         strategies: { revision: 1, items: [strategyOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual' })] },
-        runs: [runOf({ id: 'manual-run', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual' })],
+        executorSessions: [sessionOf({ id: 'manual-session', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual' })],
       }),
       place: async (input) => { captured.push(input); return { ok: true }; },
     });
@@ -564,13 +572,13 @@ function fakeApi(options: {
     (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
     await settle();
     expect(calls.some((call) => call.startsWith('createStrategy'))).toBe(false);
-    expect(calls.some((call) => call.startsWith('createRun'))).toBe(false);
-    expect(captured[0]?.runId).toBe('manual-run');
+    expect(calls.some((call) => call.startsWith('createExecutorSession'))).toBe(false);
+    expect(captured[0]?.executorSessionId).toBe('manual-session');
   });
 
   it('百分比按钮按可用资金/持仓算数量', async () => {
     const { api } = fakeApi({
-      state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] }, runs: [runOf({ riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000, maxPositionNotional: 150 } } })] }),
+      state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] }, executorSessions: [sessionOf({ riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000, maxPositionNotional: 150 } } })] }),
       summary: { cash: 1000, positionsValue: 50, equity: 1050, pnl: 50, dayPnl: 0 },
       positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
     });
@@ -589,13 +597,13 @@ function fakeApi(options: {
   it('审批单在面板里批准后再提交', async () => {
     const captured: PlaceOrderInput[] = [];
     const approval: PendingApproval = {
-      id: 'ap1', runId: 'session-run', summary: 'buy 1 BTC/USDT @ 100', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
-      order: { runId: 'session-run', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+      id: 'ap1', executorSessionId: 'session-1', summary: 'buy 1 BTC/USDT @ 100', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
+      order: { executorSessionId: 'session-1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
     };
     const { api, calls } = fakeApi({
       state: stateOf({
         accounts: { revision: 1, items: [account({ id: 'binance-test', label: 'Binance Testnet', executorId: 'binance', mode: 'testnet' })] },
-        runs: [runOf({ id: 'session-run', execution: { kind: 'testnet', accountId: 'binance-test' }, sessionId: 's1', name: 'Agent Run', riskRuleId: 'human-approval' })],
+        executorSessions: [sessionOf({ id: 'session-1', execution: { kind: 'testnet', accountId: 'binance-test' }, sessionId: 's1', name: 'Agent Executor Session', riskRuleId: 'human-approval' })],
       }),
       place: async (input) => { captured.push(input); return captured.length === 1 ? { approval } : { ok: true, order: { id: 'o1' } }; },
     });
@@ -638,7 +646,7 @@ function fakeApi(options: {
     const { api } = fakeApi({
       state: stateOf({
         accounts: { revision: 1, items: [account({ id: 'binance-live', label: 'Binance Live', executorId: 'binance', mode: 'live' })] },
-        runs: [runOf({ id: 'session-run', execution: { kind: 'live', accountId: 'binance-live' }, sessionId: 's1', name: 'Live Run', riskRuleId: 'human-approval' })],
+        executorSessions: [sessionOf({ id: 'session-1', execution: { kind: 'live', accountId: 'binance-live' }, sessionId: 's1', name: 'Live Executor Session', riskRuleId: 'human-approval' })],
       }),
       place: async (input) => { captured.push(input); return { ok: true }; },
     });
@@ -735,8 +743,8 @@ it('没填价格时百分比按钮给出说明', async () => {
 
 it('审批过期后禁用批准并给出重新下单的说明', async () => {
   const approval: PendingApproval = {
-    id: 'ap-old', runId: 'r1', summary: 'old', createdAt: 1, status: 'pending', expiresAt: Date.now() - 1000,
-    order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+    id: 'ap-old', executorSessionId: 'r1', summary: 'old', createdAt: 1, status: 'pending', expiresAt: Date.now() - 1000,
+    order: { executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
   };
   const { api } = fakeApi({
     state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
@@ -758,8 +766,8 @@ it('审批过期后禁用批准并给出重新下单的说明', async () => {
 
 it('审批倒计时每秒刷新', async () => {
   const approval: PendingApproval = {
-    id: 'ap-tick', runId: 'r1', summary: 'tick', createdAt: 1, status: 'pending', expiresAt: Date.now() + 5000,
-    order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+    id: 'ap-tick', executorSessionId: 'r1', summary: 'tick', createdAt: 1, status: 'pending', expiresAt: Date.now() + 5000,
+    order: { executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
   };
   const { api } = fakeApi({
     state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
@@ -799,11 +807,11 @@ it('状态读取失败与账户汇总失败都有可读说明', async () => {
   expect(second.textContent).toContain('summary-failed');
 });
 
-it('会话 Run 处于 created 时先启动再下单', async () => {
+it('会话 Executor Session 处于 created 时先启动再下单', async () => {
   const { api, calls } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
-      runs: [runOf({ id: 'session-run', sessionId: 's1', status: 'created' })],
+      executorSessions: [sessionOf({ id: 'session-1', sessionId: 's1', status: 'created' })],
     }),
   });
   const body = document.createElement('div');
@@ -814,17 +822,17 @@ it('会话 Run 处于 created 时先启动再下单', async () => {
   typeInto(body, 'order-panel-qty', '1');
   (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
   await settle();
-  expect(calls).toContain('startRun:session-run');
+  expect(calls).toContain('startExecutorSession:session-1');
 });
 
-it('Manual Run 停止后新建;slug 被占用时顺延', async () => {
+it('Manual Executor Session 停止后新建;slug 被占用时顺延', async () => {
   const { api, calls } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
       strategies: { revision: 1, items: [strategyOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual' })] },
-      runs: [
-        runOf({ id: 'old-run', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual', slug: 'manual', status: 'stopped' }),
-        runOf({ id: 'other-run', execution: { kind: 'paper', accounts: [{ accountId: 'a2', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual', status: 'stopped', slug: 'manual-2' }),
+      executorSessions: [
+        sessionOf({ id: 'old-session', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual', slug: 'manual', status: 'stopped' }),
+        sessionOf({ id: 'other-session', execution: { kind: 'paper', accounts: [{ accountId: 'a2', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual', status: 'stopped', slug: 'manual-2' }),
       ],
     }),
   });
@@ -836,13 +844,13 @@ it('Manual Run 停止后新建;slug 被占用时顺延', async () => {
   typeInto(body, 'order-panel-qty', '1');
   (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
   await settle();
-  expect(calls.some((call) => call.startsWith('createRun:'))).toBe(true);
+  expect(calls.some((call) => call.startsWith('createExecutorSession:'))).toBe(true);
   const state = (api as unknown as { readState(): Promise<TradingState> });
-  const runs = (await state.readState()).runs;
-  expect(runs.some((item) => item.slug === 'manual-3')).toBe(true);
+  const executorSessions = (await state.readState()).executorSessions;
+  expect(executorSessions.some((item) => item.slug === 'manual-3')).toBe(true);
 });
 
-it('Manual strategy 存在但没有账户记录时,账户只落在新建 Run 的执行目标上', async () => {
+it('Manual strategy 存在但没有账户记录时,账户只落在新建 Executor Session 的执行目标上', async () => {
   const { api, calls } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
@@ -857,11 +865,11 @@ it('Manual strategy 存在但没有账户记录时,账户只落在新建 Run 的
   typeInto(body, 'order-panel-qty', '1');
   (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
   await settle();
-  expect(calls.some((call) => call.startsWith('createRun:'))).toBe(true);
-  // 策略不再持有账户:账户是 Run 的执行目标,「策略用过哪些账户」由 Run 反查。
+  expect(calls.some((call) => call.startsWith('createExecutorSession:'))).toBe(true);
+  // 策略不再持有账户:账户是 Executor Session 的执行目标,「策略用过哪些账户」由 Executor Session 反查。
   const state = (api as unknown as { readState(): Promise<TradingState> });
-  const runs = (await state.readState()).runs.filter((item) => item.strategyId === 'manual-a1');
-  expect(runs.map((item) => item.execution)).toContainEqual(expect.objectContaining({ kind: 'paper' }));
+  const executorSessions = (await state.readState()).executorSessions.filter((item) => item.strategyId === 'manual-a1');
+  expect(executorSessions.map((item) => item.execution)).toContainEqual(expect.objectContaining({ kind: 'paper' }));
 });
 
 it('Manual strategy 创建遇到 stale-revision 时重读', async () => {
@@ -878,7 +886,7 @@ it('Manual strategy 创建遇到 stale-revision 时重读', async () => {
   (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
   await settle();
   expect(calls.some((call) => call.startsWith('createStrategy'))).toBe(true);
-  expect(calls.some((call) => call.startsWith('createRun'))).toBe(true);
+  expect(calls.some((call) => call.startsWith('createExecutorSession'))).toBe(true);
 });
 
 it('createStrategy 后仍找不到 strategy 时报错', async () => {
@@ -930,8 +938,8 @@ it('下单返回 ok:false 时把码翻成可操作提示', async () => {
 
 it('拒绝审批与审批失败都有说明', async () => {
   const approval: PendingApproval = {
-    id: 'ap1', runId: 'r1', summary: 'x', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
-    order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+    id: 'ap1', executorSessionId: 'r1', summary: 'x', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
+    order: { executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
   };
   const reject = fakeApi({
     state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
@@ -972,8 +980,8 @@ it('拒绝审批与审批失败都有说明', async () => {
 
 it('批准后二次下单失败也显示出来', async () => {
   const approval: PendingApproval = {
-    id: 'ap1', runId: 'r1', summary: 'x', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
-    order: { runId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
+    id: 'ap1', executorSessionId: 'r1', summary: 'x', createdAt: 1, status: 'pending', expiresAt: Date.now() + 60_000,
+    order: { executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 1, limitPrice: 100 },
   };
   let calls = 0;
   const { api } = fakeApi({
@@ -1021,7 +1029,7 @@ it('切标的后重置价格与标的,onChart 重订事件,destroy 清干净', a
   expect(body.querySelector('.dsh-invest-order')).toBeNull();
 });
 
-it('没有 sessionId 时仍然按随手单创建 Manual Run', async () => {
+it('没有 sessionId 时仍然按随手单创建 Manual Executor Session', async () => {
   const { api, calls } = fakeApi({
     state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] } }),
   });
@@ -1033,10 +1041,10 @@ it('没有 sessionId 时仍然按随手单创建 Manual Run', async () => {
   typeInto(body, 'order-panel-qty', '1');
   (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
   await settle();
-  expect(calls.some((call) => call.startsWith('createRun'))).toBe(true);
+  expect(calls.some((call) => call.startsWith('createExecutorSession'))).toBe(true);
 });
 
-it('实盘账户没有会话 Run 时 Manual Run 用 human-approval', async () => {
+it('实盘账户没有会话 Executor Session 时 Manual Executor Session 用 human-approval', async () => {
   const { api, calls } = fakeApi({
     state: stateOf({ accounts: { revision: 1, items: [account({ id: 'binance-live', label: 'Live', executorId: 'binance', mode: 'live' })] } }),
   });
@@ -1051,7 +1059,7 @@ it('实盘账户没有会话 Run 时 Manual Run 用 human-approval', async () =>
   await settle();
   submit.click();
   await settle();
-  expect(calls).toContain('createRun:binance-live:human-approval');
+  expect(calls).toContain('createExecutorSession:binance-live:human-approval');
 });
 
 it('英文界面与没有 provider 段的标的也能画出来', async () => {
@@ -1096,12 +1104,12 @@ it('卖出百分比在没有持仓时给 0', async () => {
   expect((body.querySelector('[data-testid="order-panel-qty"]') as HTMLInputElement).value).toBe('0');
 });
 
-it('Manual Run 暂停时恢复', async () => {
+it('Manual Executor Session 暂停时恢复', async () => {
   const { api, calls } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
       strategies: { revision: 1, items: [strategyOf({ id: 'manual-a1', slug: 'dsh-manual-a1', name: 'Manual' })] },
-      runs: [runOf({ id: 'manual-run', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual', status: 'paused' })],
+      executorSessions: [sessionOf({ id: 'manual-session', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'manual-a1', name: 'Manual', status: 'paused' })],
     }),
   });
   const body = document.createElement('div');
@@ -1112,7 +1120,7 @@ it('Manual Run 暂停时恢复', async () => {
   typeInto(body, 'order-panel-qty', '1');
   (body.querySelector('[data-testid="order-panel-submit"]') as HTMLButtonElement).click();
   await settle();
-  expect(calls).toContain('resumeRun:manual-run');
+  expect(calls).toContain('resumeExecutorSession:manual-session');
 });
 
 it('汇总还没到时百分比按钮不会炸', async () => {
@@ -1180,7 +1188,7 @@ it('实盘卖出确认按钮写卖出', async () => {
   const { api } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'binance-live', label: 'Live', executorId: 'binance', mode: 'live' })] },
-      runs: [runOf({ id: 'session-run', execution: { kind: 'live', accountId: 'binance-live' }, sessionId: 's1', name: 'Live Run', riskRuleId: 'human-approval' })],
+      executorSessions: [sessionOf({ id: 'session-1', execution: { kind: 'live', accountId: 'binance-live' }, sessionId: 's1', name: 'Live Executor Session', riskRuleId: 'human-approval' })],
     }),
   });
   const body = document.createElement('div');
@@ -1512,7 +1520,7 @@ it('超过账户单笔上限时只提示,不替 host 拒单', async () => {
   const { api } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
-      runs: [runOf({ sessionId: 's1', riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 50, maxPositionNotional: 1000 } } })],
+      executorSessions: [sessionOf({ sessionId: 's1', riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 50, maxPositionNotional: 1000 } } })],
     }),
   });
   const body = document.createElement('div');
@@ -1551,7 +1559,7 @@ it('标的不在规则白名单里时给出提示', async () => {
   const { api } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
-      runs: [runOf({ sessionId: 's1', riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 } } })],
+      executorSessions: [sessionOf({ sessionId: 's1', riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 } } })],
     }),
   });
   const body = document.createElement('div');
@@ -1579,7 +1587,7 @@ it('可用资金不足时给出提示', async () => {
 
 it('预计超过持仓上限时给出提示', async () => {
   const { api } = fakeApi({
-    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] }, runs: [runOf({ sessionId: 's1', riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000, maxPositionNotional: 150 } } })] }),
+    state: stateOf({ accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] }, executorSessions: [sessionOf({ sessionId: 's1', riskRuleConfigSnapshot: { limits: { ...DEFAULT_RISK_LIMITS, symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000, maxPositionNotional: 150 } } })] }),
     summary: { cash: 10_000, positionsValue: 0, equity: 10_000, pnl: 0, dayPnl: 0 },
   });
   const body = document.createElement('div');
@@ -1902,12 +1910,12 @@ it('allows TP/SL on a live account and explains the limit fill', async () => {
   expect(row.title).toContain('限价保护单');
 });
 
-it('rejects protection on a live run', async () => {
+it('rejects protection on a live executorSession', async () => {
   const { api } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Live', mode: 'live', executorId: 'binance' })] },
       strategies: { revision: 1, items: [strategyOf({ id: 'p1', slug: 'agent', name: 'Agent' })] },
-      runs: [runOf({ id: 'live', execution: { kind: 'live', accountId: 'a1' }, strategyId: 'p1', sessionId: 's1' })],
+      executorSessions: [sessionOf({ id: 'live', execution: { kind: 'live', accountId: 'a1' }, strategyId: 'p1', sessionId: 's1' })],
     }),
     listExecutors: async () => [{ id: 'binance', modes: ['live'], orderTypes: ['limit'] }],
     positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
@@ -1926,12 +1934,12 @@ it('rejects protection on a live run', async () => {
   expect(body.textContent).toContain('只支持 paper/testnet');
 });
 
-it('allows protection on a human-approval run (the trigger still goes through the rule)', async () => {
+it('allows protection on a human-approval executorSession (the trigger still goes through the rule)', async () => {
   const { api } = fakeApi({
     state: stateOf({
       accounts: { revision: 1, items: [account({ id: 'a1', label: 'Paper' })] },
       strategies: { revision: 1, items: [strategyOf({ id: 'p1', slug: 'agent', name: 'Agent' })] },
-      runs: [runOf({ id: 'session', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'p1', sessionId: 's1', riskRuleId: 'human-approval' })],
+      executorSessions: [sessionOf({ id: 'session', execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, strategyId: 'p1', sessionId: 's1', riskRuleId: 'human-approval' })],
     }),
     positions: [{ instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 100, markPrice: 100, notional: 50 }],
   });

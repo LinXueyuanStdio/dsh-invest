@@ -1,7 +1,7 @@
 /**
  * 宿主明暗主题的读取 —— 纯 DOM 判断,不 import Vela。
  *
- * 单独成模块的原因:图表控制器与 Run 页的市值曲线都要读同一份主题,但后者不能
+ * 单独成模块的原因:图表控制器与 Executor Session 页的市值曲线都要读同一份主题,但后者不能
  * 顶层 import `vela-controller.ts`(那会把 ~2MB 的 Vela 带进不必打开图表的模块图)。
  *
  * @module dsh-invest/client/chart/theme

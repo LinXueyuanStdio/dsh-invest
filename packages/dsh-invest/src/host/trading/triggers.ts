@@ -19,9 +19,9 @@ import type {
 export interface TriggerEngine {
   add(spec: TriggerSpec): TriggerSpec;
   remove(id: string): boolean;
-  list(runId?: string): readonly TriggerSpec[];
+  list(executorSessionId?: string): readonly TriggerSpec[];
   observe(input: PriceObservation): readonly Signal[];
-  states(runId?: string): readonly TriggerState[];
+  states(executorSessionId?: string): readonly TriggerState[];
   restoreStates(states: readonly TriggerState[]): void;
 }
 
@@ -39,7 +39,7 @@ function instrumentKey(id: string): string {
 /** 校验。 */
 function validate(spec: TriggerSpec): void {
   if (spec.id.trim() === '') throw new Error('trigger id is required');
-  if (spec.runId.trim() === '') throw new Error('trigger runId is required');
+  if (spec.executorSessionId.trim() === '') throw new Error('trigger executorSessionId is required');
   if (spec.instrumentId.trim() === '') throw new Error('trigger instrumentId is required');
   if (!Number.isFinite(spec.threshold) || spec.threshold <= 0) throw new Error('trigger threshold must be positive');
   if (spec.kind === 'price.cross' && spec.direction !== 'above' && spec.direction !== 'below') {
@@ -83,8 +83,8 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
       return removed;
     },
 
-    list(runId) {
-      return [...specs.values()].filter((spec) => runId === undefined || spec.runId === runId);
+    list(executorSessionId) {
+      return [...specs.values()].filter((spec) => executorSessionId === undefined || spec.executorSessionId === executorSessionId);
     },
 
     restoreStates(states) {
@@ -101,9 +101,9 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
       }
     },
 
-    states(runId) {
+    states(executorSessionId) {
       return [...specs.values()]
-        .filter((spec) => runId === undefined || spec.runId === runId)
+        .filter((spec) => executorSessionId === undefined || spec.executorSessionId === executorSessionId)
         .map((spec) => ({
           id: spec.id,
           fireCount: fireCount.get(spec.id) ?? 0,
@@ -144,7 +144,7 @@ export function createTriggerEngine(options: TriggerEngineOptions = {}): Trigger
           : `${spec.instrumentId} moved ${spec.threshold}% from ${reference.get(key) ?? input.price} to ${input.price}`;
         signals.push({
           id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
-          runId: spec.runId,
+          executorSessionId: spec.executorSessionId,
           instrumentId: spec.instrumentId,
           kind: spec.kind === 'price.cross' ? 'price.cross' : 'pct.change',
           at: input.at,

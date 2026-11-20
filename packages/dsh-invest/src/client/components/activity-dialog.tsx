@@ -3,13 +3,13 @@
  *
  * ## 为什么是对话框,而不是一页
  *
- * 待审批的存储属于某个 Run(文件在那个 Run 的目录里),审计则是各 Run 自己的
- * `audit.jsonl` 加工作区级事件拼起来的一份。但「有哪些等待处理」是跨 Run 的
- * 问题;把它们放进某个 Run 的页面,会让「换个 Run 就看不到另一条待审批」这件事
+ * 待审批的存储属于某个 Executor Session(文件在那个 Executor Session 的目录里),审计则是各 Executor Session 自己的
+ * `audit.jsonl` 加工作区级事件拼起来的一份。但「有哪些等待处理」是跨 Executor Session 的
+ * 问题;把它们放进某个 Executor Session 的页面,会让「换个 Executor Session 就看不到另一条待审批」这件事
  * 变成缺陷。所以入口在面包屑末尾(inbox 图标 + 待处理计数),内容在这个对话框里,
- * 与当前停在哪个策略/Run 无关 —— 跨 Run 的聚合由 host 的读取接口完成。
+ * 与当前停在哪个策略/Executor Session 无关 —— 跨 Executor Session 的聚合由 host 的读取接口完成。
  *
- * Run 自己的时间线不在这里 —— 那是 Run 右侧 panel 的「活动」页签。
+ * Executor Session 自己的时间线不在这里 —— 那是 Executor Session 右侧 panel 的「活动」页签。
  *
  * ## 数据
  *
@@ -35,7 +35,7 @@ export interface ActivityDialogProps {
   readonly open: boolean;
   /** 关闭(遮罩、Esc、关闭按钮三条路都走它)。 */
   readonly onClose: () => void;
-  /** 审批结果改变后通知页面:徽标与 Run 事实都要跟着刷新。 */
+  /** 审批结果改变后通知页面:徽标与 Executor Session 事实都要跟着刷新。 */
   readonly onChanged?: () => void;
   /** 测试注入;缺省读页面壳里的客户端。 */
   readonly api?: TradingApi;
@@ -48,15 +48,15 @@ const AUDIT_PAGE = 100;
  * 审批只能由挂载会话的操作者处理。
  *
  * 不把按钮画成「有但点了报错」:挂到别的会话的 Strategy,这里直接禁用。
- * @param runId - 审批所属的 Run。
- * @param state - 工作区状态(Run → Strategy → attachedSessionId)。
+ * @param executorSessionId - 审批所属的 Executor Session。
+ * @param state - 工作区状态(Executor Session → Strategy → attachedSessionId)。
  * @param sessionId - 本页会话。
  * @returns 是否允许处理。
  */
-function isOperator(runId: string, state: TradingState | undefined, sessionId: string | undefined): boolean {
-  const run = state?.runs.find((item) => item.id === runId);
-  if (run === undefined) return true;
-  const strategy: Strategy | undefined = state?.strategies.items.find((item) => item.id === run.strategyId);
+function isOperator(executorSessionId: string, state: TradingState | undefined, sessionId: string | undefined): boolean {
+  const executorSession = state?.executorSessions.find((item) => item.id === executorSessionId);
+  if (executorSession === undefined) return true;
+  const strategy: Strategy | undefined = state?.strategies.items.find((item) => item.id === executorSession.strategyId);
   return strategy?.attachedSessionId === undefined || strategy.attachedSessionId === sessionId;
 }
 
@@ -124,7 +124,7 @@ export function ActivityDialog({ t, open, onClose, onChanged, api }: ActivityDia
     return () => { clearInterval(timer); };
   }, [open, approvals.length]);
 
-  /** 批准/拒绝/关闭一条审批;批准会顺带把订单提交出去(与 Run 页的内联卡同一条路)。 */
+  /** 批准/拒绝/关闭一条审批;批准会顺带把订单提交出去(与 Executor Session 页的内联卡同一条路)。 */
   const decide = (approval: PendingApproval, outcome: 'allowed-once' | 'rejected'): void => {
     if (client === undefined) return;
     void (async () => {
@@ -203,7 +203,7 @@ export function ActivityDialog({ t, open, onClose, onChanged, api }: ActivityDia
           <ul className="dsh-invest-activity-list">
             {approvals.map((approval) => {
               const expired = approval.expiresAt <= clock;
-              const allowed = isOperator(approval.runId, state, sessionId) && !expired && !busy;
+              const allowed = isOperator(approval.executorSessionId, state, sessionId) && !expired && !busy;
               return (
                 <li key={approval.id} className="dsh-invest-activity-row" data-approval={approval.id}>
                   <div className="dsh-invest-activity-row-main">

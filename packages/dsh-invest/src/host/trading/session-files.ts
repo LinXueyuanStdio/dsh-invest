@@ -1,5 +1,5 @@
 /**
- * Run 目录的文件清单。
+ * Executor Session 目录的文件清单。
  *
  * 大小与 mtime 都走 `FileStore.stat()`：文件表同时要 Name / Size / Updated，
  * 而逐文件 `read()` 既拿不到 mtime，也会把大 journal 整个读进内存。stat 的
@@ -9,13 +9,13 @@
  * 列目录之后、stat 之前被删掉的文件直接丢掉:清单不能声称一个已经不存在的文件。
  * 其余 IO 错误照抛 —— 读不到不是「这个文件不存在」,把它藏起来会让界面撒谎。
  *
- * @module dsh-invest/host/trading/run-files
+ * @module dsh-invest/host/trading/session-files
  */
 
 import type { FileStore } from './file-store.ts';
 
-/** Run 目录里的一个文件。 */
-export interface RunFile {
+/** Executor Session 目录里的一个文件。 */
+export interface ExecutorSessionFile {
   readonly name: string;
   readonly size: number;
   /** 文件系统 mtime（epoch 毫秒）；0 表示「宿主读不到」。 */
@@ -23,9 +23,9 @@ export interface RunFile {
 }
 
 /** 读取入参。 */
-export interface RunFilesInput {
+export interface ExecutorSessionFilesInput {
   readonly store: FileStore;
-  /** 相对 store 根目录的 Run 目录。 */
+  /** 相对 store 根目录的 Executor Session 目录。 */
   readonly dir: string;
 }
 
@@ -52,16 +52,16 @@ async function infoOf(store: FileStore, rel: string): Promise<{ size: number; mt
 }
 
 /**
- * 列一个 Run 目录。
+ * 列一个 Executor Session 目录。
  *
  * 名字按字典序排序(文件系统的目录顺序不保证稳定),这样同一份目录每次画出来
  * 的行序一致。
- * @param input - store 与 Run 目录。
+ * @param input - store 与 Executor Session 目录。
  * @returns 文件清单;目录为空时是空数组。
  */
-export async function listRunFiles(input: RunFilesInput): Promise<readonly RunFile[]> {
+export async function listExecutorSessionFiles(input: ExecutorSessionFilesInput): Promise<readonly ExecutorSessionFile[]> {
   const names = (await input.store.list(input.dir)).sort();
-  const files: RunFile[] = [];
+  const files: ExecutorSessionFile[] = [];
   for (const name of names) {
     const info = await infoOf(input.store, `${input.dir}/${name}`);
     if (info === undefined) continue;

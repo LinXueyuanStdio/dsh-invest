@@ -1,12 +1,12 @@
 /**
  * 用户故事：从策略页右上角「模拟交易」进入本地模拟执行器管理页；管理页按
  * 插件 → 市场 → 品种分层，e2e profile 装的 Binance 现货安装行在「安装中」。
- * 返回策略列表后新建一条策略，它的 Run 弹窗给出「没有可用的本地模拟执行器」
+ * 返回策略列表后新建一条策略，它的 Executor Session 弹窗给出「没有可用的本地模拟执行器」
  * 空态，并可一键跳回管理页。
  *
  * 数据台账的类型×频率矩阵需要真实 series，隔离工作区里没有湖数据，因此矩阵由
  * `tests/client/simulator-data-page.spec.tsx` 覆盖；这条故事钉的是入口、管理页与
- * Run 空态在真实页面上的呈现。
+ * Executor Session 空态在真实页面上的呈现。
  *
  * @module e2e/trading/22-simulator
  */
@@ -14,8 +14,8 @@
 import { expect, test } from '@playwright/test';
 import { createStrategy, enterTrading, openChart, passModalGates, unique } from './helpers.ts';
 
-test.describe('US-22 模拟交易入口、管理页与 Run 空态', () => {
-  test('入口打开管理页；Run 列出全部可模拟执行器', async ({ page }, testInfo) => {
+test.describe('US-22 模拟交易入口、管理页与 Executor Session 空态', () => {
+  test('入口打开管理页；Executor Session 列出全部可模拟执行器', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openChart(page);
     await passModalGates(page);
@@ -23,7 +23,7 @@ test.describe('US-22 模拟交易入口、管理页与 Run 空态', () => {
 
     const entry = page.getByTestId('trading-downloads');
     /*
-     * 模拟交易入口只在**策略列表**视图渲染：会话可能恢复 Run 视图或策略详情
+     * 模拟交易入口只在**策略列表**视图渲染：会话可能恢复 Executor Session 视图或策略详情
      * （新 Header 的面包屑根按钮）;`enterTrading` 也可能落进旧管理工作区
      * （那里整块没有 Header，只有一条「返回策略」）。两者各自有回列表的控件，
      * 一直点到入口出现为止 —— 入口本身就是「我在列表上」的判据。
@@ -68,29 +68,29 @@ test.describe('US-22 模拟交易入口、管理页与 Run 空态', () => {
     await expect(manager).toHaveCount(0);
     await expect(entry).toBeVisible({ timeout: 15_000 });
 
-    const name = `E2E Sim ${unique('run')}`;
+    const name = `E2E Sim ${unique('session')}`;
     const strategyId = unique('e2e-sim');
     // 列表已可见，`enterTrading` 会走「更多 → 管理工作区」落到内联创建表单。
     await enterTrading(page);
     await createStrategy(page, strategyId, name);
 
-    // 建完的策略要在列表里才能从它的行打开 Run 弹窗；旧管理页的返回条回到列表。
+    // 建完的策略要在列表里才能从它的行打开 Executor Session 弹窗；旧管理页的返回条回到列表。
     await legacyBack.click({ timeout: 8_000 });
     await expect(entry).toBeVisible({ timeout: 15_000 });
-    const runButton = page.getByTestId(`strategy-run-${strategyId}`);
+    const runButton = page.getByTestId(`strategy-session-${strategyId}`);
     await expect(runButton).toBeVisible({ timeout: 20_000 });
     await runButton.click();
 
     // 执行器列表用 /executors 的全量：即使一个都没安装，也要列出来（不再退回空态）。
-    const paper = page.getByTestId('run-paper-executor');
+    const paper = page.getByTestId('session-paper-executor');
     await expect(paper).toBeVisible({ timeout: 30_000 });
     const options = paper.locator('option');
     await expect(options).toHaveCount(await options.count());
     expect(await options.count()).toBeGreaterThan(1);
-    await page.screenshot({ path: testInfo.outputPath('us22-run-executors.png'), fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath('us22-session-executors.png'), fullPage: true });
 
     await paper.selectOption({ index: 1 });
-    await expect(page.getByTestId('run-targets')).toBeVisible({ timeout: 15_000 });
-    await page.screenshot({ path: testInfo.outputPath('us22-run-executor-targets.png'), fullPage: true });
+    await expect(page.getByTestId('session-targets')).toBeVisible({ timeout: 15_000 });
+    await page.screenshot({ path: testInfo.outputPath('us22-session-executor-targets.png'), fullPage: true });
   });
 });

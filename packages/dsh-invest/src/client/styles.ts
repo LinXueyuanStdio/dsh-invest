@@ -5468,7 +5468,7 @@ const CSS = `
 }
 
 /*
- * Run 身份条:名称/状态/标签一行,路径与 Started/账户/引擎一行。
+ * Executor Session 身份条:名称/状态/标签一行,路径与 Started/账户/引擎一行。
  * 状态色只染左侧的 mark:data-status 是这一块的唯一状态入口,
  * 胶囊自己已经有 tone(见 .dsh-invest-status)。
  */
@@ -6681,7 +6681,7 @@ const CSS = `
 }
 
 /*
- * Run 页的两栏只在**真正宽**的面板里出现。
+ * Executor Session 页的两栏只在**真正宽**的面板里出现。
  *
  * 默认右侧栏约 650px 宽:按「330 左栏 + 250 右栏」切两栏时,持仓表、四个明细
  * 页签和决策卡会一起被挤坏(表格要横向滚动、页签文字竖排、身份条标签换行)。
@@ -6695,7 +6695,7 @@ const CSS = `
 
   /*
    * 单列时不再让决策/日志面板自己滚:否则滚到面板末尾,滚轮事件会被
-   * overscroll-behavior 吞掉,用户以为整页到底了,其实下面的 Run files 还没看到。
+   * overscroll-behavior 吞掉,用户以为整页到底了,其实下面的 Executor Session files 还没看到。
    * 宽面板的两栏里保留内部滚动,右栏才不会跟着左栏无限变高。
    */
   .dsh-invest-decision-feed {
@@ -6760,7 +6760,7 @@ const CSS = `
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  /* 长 Run 名换行,不靠省略号把「这条 Run 叫什么」变成猜谜。 */
+  /* 长 Executor Session 名换行,不靠省略号把「这条 Executor Session 叫什么」变成猜谜。 */
   .dsh-invest-session-name strong {
     white-space: normal;
     overflow-wrap: anywhere;
@@ -7018,7 +7018,7 @@ const CSS = `
   color: var(--dsw-alias-label-secondary, inherit);
   font: inherit;
   font-size: 10px;
-  /* 账户是这次 Run 的执行目标:可点选,创建/编辑仍在设置里。 */
+  /* 账户是这次 Executor Session 的执行目标:可点选,创建/编辑仍在设置里。 */
   cursor: pointer;
   font: inherit;
 }
@@ -7263,7 +7263,7 @@ const CSS = `
   align-items: center;
 }
 
-/* ── 状态胶囊(列表 / 详情 / Run 页共用) ───────────────────────────────────
+/* ── 状态胶囊(列表 / 详情 / Executor Session 页共用) ───────────────────────────────────
    tone 由 data-tone 决定,结构与颜色分开:组件只说「这是什么状态」,
    颜色跟着宿主主题走。 */
 .dsh-invest-status {
@@ -7498,7 +7498,7 @@ const CSS = `
   width: min(320px, calc(100vw - 24px));
   max-width: 320px;
   /*
-   * 策略/Run 一多,菜单不能顶满整屏:420px 之后在卡片内部滚动。
+   * 策略/Executor Session 一多,菜单不能顶满整屏:420px 之后在卡片内部滚动。
    * 宿主 Menu 的 .scrollable 已经给 viewport 开了 overflow-y,这里只收窄上限;
    * 搜索框由下面的 sticky 规则贴在滚动区顶部。
    */
@@ -7608,7 +7608,7 @@ const CSS = `
   line-height: 1.35;
 }
 
-/* 当前项:文字用品牌色 + 右侧的对勾,两处都指向同一条 Run/策略。 */
+/* 当前项:文字用品牌色 + 右侧的对勾,两处都指向同一条 Executor Session/策略。 */
 .dsh-invest-workspace-option[data-current='true'] strong {
   color: var(--dsw-alias-brand-primary, inherit);
 }
@@ -7635,7 +7635,7 @@ const CSS = `
   line-height: 1;
 }
 
-/* Run 项的状态点:颜色只是辅助,状态文字已经在第二行。 */
+/* Executor Session 项的状态点:颜色只是辅助,状态文字已经在第二行。 */
 .dsh-invest-workspace-option-dot {
   display: inline-block;
   width: 7px;
@@ -8239,7 +8239,7 @@ const CSS = `
 }
 
 /*
- * 文件卡头是页签栏:[strategy.md] [signal.pine]。与 Run 页签同一套视觉 ——
+ * 文件卡头是页签栏:[strategy.md] [signal.pine]。与 Executor Session 页签同一套视觉 ——
  * 选中态用底色,不用下划线,窄面板里也不会多出一条会换行的线。
  */
 .dsh-invest-strategy-doc-tabs {
@@ -8363,7 +8363,7 @@ const CSS = `
 
 /*
  * 文件区与 Runs 表是两张表:文件表的列是 Name/Description/Last change,行高更小。
- * 不复用 .dsh-invest-strategy-table —— 那份的列降级档位讲的是 Run 的字段。
+ * 不复用 .dsh-invest-strategy-table —— 那份的列降级档位讲的是 Executor Session 的字段。
  */
 .dsh-invest-strategy-file-table {
   width: 100%;
@@ -8573,7 +8573,7 @@ const CSS = `
   color: var(--dsw-alias-label-tertiary, currentColor);
 }
 
-/* 整行可点:指针与 hover 都只在整行打开 Run 的行上出现。 */
+/* 整行可点:指针与 hover 都只在整行打开 Executor Session 的行上出现。 */
 .dsh-invest-strategy-row.is-clickable {
   cursor: pointer;
 }
@@ -8659,7 +8659,7 @@ const CSS = `
 
 /*
  * 交易页是「固定页面」,直接挂在宿主的 tab body 下,而 tab body 自己 overflow:hidden。
- * 不在这里开纵向滚动,内容一旦超过视口就既不能滚也看不到底 —— 列表、详情、Run 页
+ * 不在这里开纵向滚动,内容一旦超过视口就既不能滚也看不到底 —— 列表、详情、Executor Session 页
  * 都靠这一层。legacy 管理页用的是 .dsh-invest-root.dsh-invest-trade-root,由外层
  * .dsh-invest-root 滚,不套 workspace-page 类,不会被这条命中。
  */
@@ -8706,7 +8706,7 @@ const CSS = `
 
   /*
    * 详情 Runs:启动时间/时长/会话先走。启动时间已由身份条回答、时长与会话是
-   * 追查用的,不是「这条 Run 怎么样」的结论;PnL 与订单/成交数留到下一档。
+   * 追查用的,不是「这条 Executor Session 怎么样」的结论;PnL 与订单/成交数留到下一档。
    */
   .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='started'],
   .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='duration'],
@@ -8755,7 +8755,7 @@ const CSS = `
     display: none;
   }
 
-  /* 再窄一档才丢结果列;Run/状态/类型/账户/风险这五列是导航,任何宽度都在。 */
+  /* 再窄一档才丢结果列;Executor Session/状态/类型/账户/风险这五列是导航,任何宽度都在。 */
   .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='pnl'],
   .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='orders'],
   .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='trades'] {
@@ -8764,8 +8764,8 @@ const CSS = `
 }
 
 /*
- * 手机宽度(侧栏被拖到最窄、或宿主嵌在小窗里):详情表只保留 Run / 状态 / 账户。
- * 类型与风险仍能在 About 与 Run 页读到,留在表里只会让整张表横向滚动。
+ * 手机宽度(侧栏被拖到最窄、或宿主嵌在小窗里):详情表只保留 Executor Session / 状态 / 账户。
+ * 类型与风险仍能在 About 与 Executor Session 页读到,留在表里只会让整张表横向滚动。
  */
 @container dsh-invest-trade (max-width: 480px) {
   .dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='type'],
@@ -8794,7 +8794,7 @@ const CSS = `
   min-width: 0;
 }
 
-/* 动作列贴右:表格横向滚动时,Run 按钮不能被滚出可视区(要有背景才盖得住滚过去的内容)。 */
+/* 动作列贴右:表格横向滚动时,Executor Session 按钮不能被滚出可视区(要有背景才盖得住滚过去的内容)。 */
 .dsh-invest-strategy-table [data-col='actions'] {
   position: sticky;
   right: 0;
@@ -11323,7 +11323,7 @@ const CSS = `
   margin: 0;
 }
 
-.dsh-invest-charts-import-sessions {
+.dsh-invest-charts-import-runs {
   margin: 0;
   color: var(--dsw-alias-state-warn-primary, #f0a020);
 }

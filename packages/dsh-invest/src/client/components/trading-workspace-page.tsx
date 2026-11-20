@@ -1,11 +1,11 @@
 /**
- * /strategy 的工作区壳:策略列表 → 策略详情 → Run 状态。
+ * /strategy 的工作区壳:策略列表 → 策略详情 → Executor Session 状态。
  *
- * 列表/详情/Run 各自是独立组件;Run 页拥有下单、审批、触发器和 journal 行为。
- * 管理工作区负责创建 Strategy/Run,不再复用旧的平铺页。
+ * 列表/详情/Executor Session 各自是独立组件;Executor Session 页拥有下单、审批、触发器和 journal 行为。
+ * 管理工作区负责创建 Strategy/Executor Session,不再复用旧的平铺页。
  *
- * Run 的聚合指标(`RunSummary`)由**这一层**统一读一次:列表与详情要的是同一批数字,
- * 让每个组件各自去读就会变成 N+1,而且同一个 Run 在两个页面上可能显示不同的值。
+ * Executor Session 的聚合指标(`ExecutorSessionSummary`)由**这一层**统一读一次:列表与详情要的是同一批数字,
+ * 让每个组件各自去读就会变成 N+1,而且同一个 Executor Session 在两个页面上可能显示不同的值。
  *
  * @module dsh-invest/client/components/trading-workspace-page
  */
@@ -13,7 +13,7 @@
 import { shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import type { RunSummary } from '../../shared/trading/index.ts';
+import type { ExecutorSessionSummary } from '../../shared/trading/index.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId, type LocalizedText } from '../../shared/locale.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { SettingsApi } from '../settings-api.ts';
@@ -23,11 +23,11 @@ import { reportToHost } from '../diagnostics.ts';
 import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace, withSessionHeader } from '../session.ts';
 import { createDownloadsApi, type DownloadsApi, type InstallationView } from '../downloads-api.ts';
 import type { ExecutorInfo, PendingApproval, TradingApi, TradingState } from '../trading-api.ts';
-import { findRun, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
+import { findExecutorSession, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
 import { ActivityDialog } from './activity-dialog.tsx';
-import { RunLauncher } from './run-launcher.tsx';
+import { ExecutorSessionLauncher } from './session-launcher.tsx';
 import { StrategyManage } from './strategy-manage.tsx';
-import { RunWorkspace } from './run-workspace.tsx';
+import { ExecutorSessionWorkspace } from './session-workspace.tsx';
 import { StrategyDetail } from './strategy-detail.tsx';
 import { StrategyEditor } from './strategy-editor.tsx';
 import { StrategyDisclaimer, disclaimerAcknowledged, rememberDisclaimer } from './strategy-disclaimer.tsx';
@@ -79,8 +79,8 @@ function restoreView(sessionId: string | undefined): TradingWorkspaceView | unde
     const value = JSON.parse(raw) as Partial<TradingWorkspaceView>;
     if (value.kind === 'list') return { kind: 'list' };
     if (value.kind === 'strategy' && typeof value.strategyId === 'string') return { kind: 'strategy', strategyId: value.strategyId };
-    if (value.kind === 'run' && typeof value.strategyId === 'string' && typeof value.runId === 'string') {
-      return { kind: 'run', strategyId: value.strategyId, runId: value.runId };
+    if (value.kind === 'session' && typeof value.strategyId === 'string' && typeof value.executorSessionId === 'string') {
+      return { kind: 'session', strategyId: value.strategyId, executorSessionId: value.executorSessionId };
     }
     return undefined;
   } catch {
@@ -88,7 +88,7 @@ function restoreView(sessionId: string | undefined): TradingWorkspaceView | unde
   }
 }
 
-/** 记住本页停在哪个策略/Run;按 agent session 隔离。 */
+/** 记住本页停在哪个策略/Executor Session;按 agent session 隔离。 */
 function persistView(sessionId: string | undefined, view: TradingWorkspaceView): void {
   if (sessionId === undefined) return;
   try {
@@ -131,19 +131,19 @@ export interface TradingWorkspacePageProps {
  * 这条 `display` 通知是否该让本页重读。
  *
  * 名单按**这一页实际画了什么**来定,而不是按「动作改没改状态」:
- * - `run.` / `trade.` / `protective.` / `trigger.` —— Run 详情里的事实
+ * - `session.` / `trade.` / `protective.` / `trigger.` —— Executor Session 详情里的事实
  * - `strategy.` —— 左侧策略列表与目录
  * - `account.` —— 账户段
  * - `approval.` —— 面包屑上的待处理徽标
  *
  * 刻意**不含** `chart.`(图表页自己订阅同一个事件)、`allocation.`(本页不画)、
  * `signal.`(本页不画)。多认一个前缀的代价是每次动作白读一遍本页状态。
- * @param action - 动作名,例如 `run.start`。
+ * @param action - 动作名,例如 `session.start`。
  * @returns 是否属于本页关心的一类。
  */
 export function refreshesTradingPage(action: string): boolean {
   return [
-    'run.', 'trade.', 'protective.', 'trigger.', 'strategy.', 'account.', 'approval.',
+    'session.', 'trade.', 'protective.', 'trigger.', 'strategy.', 'account.', 'approval.',
   ].some((prefix) => action.startsWith(prefix));
 }
 
@@ -166,7 +166,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     [downloadsApi],
   );
   const [state, setState] = useState<TradingState | undefined>(undefined);
-  const [summaries, setSummaries] = useState<Readonly<Record<string, RunSummary>>>({});
+  const [summaries, setSummaries] = useState<Readonly<Record<string, ExecutorSessionSummary>>>({});
   const [view, setView] = useState<TradingWorkspaceView>(() => restoreView(sessionId) ?? { kind: 'list' });
   const skipPersist = useRef(false);
   const [legacy, setLegacy] = useState(false);
@@ -234,7 +234,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const [documentNonce, setDocumentNonce] = useState(0);
   const [error, setError] = useState<string | undefined>(undefined);
   /*
-   * 手动下单抽屉的开关是**页面**的显式状态:Header 按钮只发一个动作,抽屉由 Run 页
+   * 手动下单抽屉的开关是**页面**的显式状态:Header 按钮只发一个动作,抽屉由 Executor Session 页
    * (它拿着 summary 与 facts 刷新)托管。用 querySelector 去找一块 DOM 会在抽屉
    * portal 出去之后指向一个不存在的位置。
    */
@@ -248,16 +248,16 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   /** 从下载页返回时，等 Header 重新挂载后再还焦点。 */
   const restoreDownloadsFocus = useRef(false);
   /*
-   * 待审批与审计是**工作区级**的:它们不属于某个 Run,所以入口是 Header 面包屑
+   * 待审批与审计是**工作区级**的:它们不属于某个 Executor Session,所以入口是 Header 面包屑
    * 末尾的 inbox(带待处理计数),内容在对话框里。这里只持开关与计数。
    */
   const [activityOpen, setActivityOpen] = useState(false);
   const [pendingApprovals, setPendingApprovals] = useState(0);
-  /* 对话框里处理完审批后,Run 页的事实要跟着重读 —— 这个计数就是信号。 */
+  /* 对话框里处理完审批后,Executor Session 页的事实要跟着重读 —— 这个计数就是信号。 */
   const [refreshNonce, setRefreshNonce] = useState(0);
   /*
-   * 是否已经有过一次「可信」的加载。重启之后 host 的策略投影可能还没把 Run
-   * 装进 strategies，此时用 `resolveView` 判「这个 Run 不存在」会把它降级成
+   * 是否已经有过一次「可信」的加载。重启之后 host 的策略投影可能还没把 Executor Session
+   * 装进 strategies，此时用 `resolveView` 判「这个 Executor Session 不存在」会把它降级成
    * 列表 —— 而紧接着的 persist 会把列表写回 localStorage，用户记住的路径就
    * 被永久抹掉了。首次加载不据此降级，之后的加载才按事实纠正。
    */
@@ -265,7 +265,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
 
   /*
    * 会话 id 晚到时恢复该会话的路径;换会话则退回列表,不能把上一个会话的
-   * Run 详情带过来。恢复这一帧的 setView 不应再写回存储。
+   * Executor Session 详情带过来。恢复这一帧的 setView 不应再写回存储。
    */
   useEffect(() => {
     const saved = restoreView(sessionId);
@@ -309,7 +309,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     /*
      * 合并在途请求是对的:两处同时要同一份状态时只该打一枪。
      *
-     * 但**推送通知不能合并**。agent 刚 `run.start`，若此刻正好有一轮 10 秒轮询在飞，
+     * 但**推送通知不能合并**。agent 刚 `session.start`，若此刻正好有一轮 10 秒轮询在飞，
      * 直接复用它的 promise 拿到的是**动作之前**的状态 —— 界面于是原地不动，看上去
      * 和「通知没送到」一模一样（2026-11-01 实测：日志证明处理器跑了，页面却没变）。
      * 所以通知走 `force`：新开一轮，靠 `loadSeq` 让那一轮旧的自然作废。
@@ -374,19 +374,19 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           setView((current) => resolveView(next, saved ?? current));
         } else {
           resolvedOnce.current = true;
-          // 首次：只把「因空投影而暂存的路径」放回来，不因为没找到 Run 就降级。
+          // 首次：只把「因空投影而暂存的路径」放回来，不因为没找到 Executor Session 就降级。
           if (saved !== undefined) setView(saved);
         }
         setPendingApprovals(approvals.filter((entry) => entry.status === 'pending').length);
         setError(undefined);
-        const readSummaries = client.readRunSummaries;
+        const readSummaries = client.readExecutorSessionSummaries;
         if (readSummaries === undefined) {
           setSummaries({});
           return next;
         }
         const known = new Set(next.strategies.items.map((strategy) => strategy.id));
-        // 孤儿 Run 不进列表,也就不该进这次请求。
-        const ids = next.runs.filter((run) => known.has(run.strategyId)).map((run) => run.id);
+        // 孤儿 Executor Session 不进列表,也就不该进这次请求。
+        const ids = next.executorSessions.filter((executorSession) => known.has(executorSession.strategyId)).map((executorSession) => executorSession.id);
         if (ids.length === 0) {
           setSummaries({});
           return next;
@@ -417,9 +417,9 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   }, [client, loadKey, t]);
 
   /*
-   * agent 通过 `invest_action` 改了 Run 的状态(启动/暂停/总闸/恢复/下单)时,
+   * agent 通过 `invest_action` 改了 Executor Session 的状态(启动/暂停/总闸/恢复/下单)时,
    * host 会向本会话的页面推一条 `display` 通知。不接住它,用户眼前这一页就会
-   * 一直停在「interrupted」:agent 已经 run.start 成功,屏幕上却还是旧的,
+   * 一直停在「interrupted」:agent 已经 session.start 成功,屏幕上却还是旧的,
    * 要等下一次 10 秒轮询,而页面在后台时那一轮还会被跳过。
    *
    * 只认交易类的动作前缀:图表类动作由图表页自己订阅同一个事件,不该让这里
@@ -499,9 +499,9 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
 
   /*
    * 投资策略页每 10 秒自己重读一次。状态与审批计数是外部世界的事实(agent 可能在
-   * 另一个会话里启动/停止 Run),没有轮询时列表会一直停在打开那一刻。
+   * 另一个会话里启动/停止 Executor Session),没有轮询时列表会一直停在打开那一刻。
    *
-   * 只在这一页做:Run 页自己还有 5 秒一轮的账户事实刷新,两边叠在一起也只是
+   * 只在这一页做:Executor Session 页自己还有 5 秒一轮的账户事实刷新,两边叠在一起也只是
    * 一次读状态 + 一次读账户快照。页面在后台时跳过,不为一个看不见的 tab 拉请求。
    */
   useEffect(() => {
@@ -584,7 +584,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     ...configuredSourceLabels,
   };
   const strategy = state === undefined || view.kind === 'list' ? undefined : findStrategy(state, view.strategyId);
-  const found = state === undefined || view.kind !== 'run' ? undefined : findRun(state, view.runId);
+  const found = state === undefined || view.kind !== 'session' ? undefined : findExecutorSession(state, view.executorSessionId);
 
   useEffect(() => {
     if (simulatorOpen || !restoreDownloadsFocus.current) return;
@@ -593,13 +593,13 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   }, [simulatorOpen]);
 
   /*
-   * Header 的动作集中解释一次:策略列表/详情/Run/下载页共用同一个 Header,动作语义
+   * Header 的动作集中解释一次:策略列表/详情/Executor Session/下载页共用同一个 Header,动作语义
    * 只有一份。从下载页点「新建策略」这类动作先退回策略页 —— 否则按钮只改一个看不见
    * 的状态;反过来从任何一页点下载,都先让下载页在。
    */
   const onHeaderAction = (action: TradingHeaderAction): void => {
     if (action === 'downloads') {
-      // 模拟交易页没有手动下单抽屉;开着的话先收起,免得退回 Run 页时它凭空出现。
+      // 模拟交易页没有手动下单抽屉;开着的话先收起,免得退回 Executor Session 页时它凭空出现。
       setManualOrderOpen(false);
       setSimulatorRow(undefined);
       setSimulatorOpen(true);
@@ -607,7 +607,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     }
     setSimulatorOpen(false);
     setSimulatorRow(undefined);
-    if (action === 'run-strategy') setBacktest(strategy?.id);
+    if (action === 'session-strategy') setBacktest(strategy?.id);
     if (action === 'edit-strategy') setEditing(strategy?.id);
     if (action === 'new-strategy') openWizard();
     if (action === 'activity') {
@@ -624,7 +624,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       view={view}
       strategies={strategies}
       {...(strategy === undefined ? {} : { strategy })}
-      {...(found === undefined ? {} : { run: found.run })}
+      {...(found === undefined ? {} : { executorSession: found.executorSession })}
       pendingApprovals={pendingApprovals}
       manualOrderButtonRef={manualOrderButton}
       downloadsButtonRef={downloadsButton}
@@ -640,7 +640,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
 
   /*
    * 三个分支共用同一份对话框 jsx(宿主 `Modal` 会 portal 到 body,挂在哪个根下都不影响落点)。
-   * 审批一旦处理,重读本页状态(徽标)并让 Run 页重读事实(refreshNonce)。
+   * 审批一旦处理,重读本页状态(徽标)并让 Executor Session 页重读事实(refreshNonce)。
    */
   const activityDialog = (
     <ActivityDialog
@@ -669,7 +669,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         <StrategyManage
           t={t}
           api={client}
-          onOpenRun={(runId, strategyId) => { void load().then((next) => { if (next !== undefined) { setLegacy(false); setView({ kind: 'run', strategyId: strategyId, runId }); } }); }}
+          onOpenExecutorSession={(executorSessionId, strategyId) => { void load().then((next) => { if (next !== undefined) { setLegacy(false); setView({ kind: 'session', strategyId: strategyId, executorSessionId }); } }); }}
           {...(client === undefined ? {} : { onNewStrategy: () => { setLegacy(false); openWizard(); } })}
         />
       </div>
@@ -710,15 +710,15 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     );
   }
 
-  if (view.kind === 'run' && found !== undefined && strategy !== undefined) {
+  if (view.kind === 'session' && found !== undefined && strategy !== undefined) {
     return (
       <>
       <div className="dsh-invest-workspace-page dsh-invest-trade-root">
         {header}
-        <RunWorkspace
+        <ExecutorSessionWorkspace
           t={t}
           api={client}
-          runId={view.runId}
+          executorSessionId={view.executorSessionId}
           manualOrderOpen={manualOrderOpen}
           onManualOrderClose={closeManualOrder}
           refreshNonce={refreshNonce}
@@ -749,7 +749,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           sourceLabels={sourceLabels}
           {...(locale === undefined ? {} : { locale })}
           onOpenStrategy={(strategyId) => { setView({ kind: 'strategy', strategyId }); }}
-          onOpenRun={(strategyId, runId) => { setView({ kind: 'run', strategyId, runId }); }}
+          onOpenExecutorSession={(strategyId, executorSessionId) => { setView({ kind: 'session', strategyId, executorSessionId }); }}
           // 列表页没有「当前策略」:必须用行自己的 id,不能碰 strategy!。
           onRunStrategy={(strategyId) => { setBacktest(strategyId); }}
           onNewStrategy={openWizard}
@@ -765,7 +765,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           sourceLabels={sourceLabels}
           {...(locale === undefined ? {} : { locale })}
           {...(client === undefined ? {} : { api: client })}
-          onOpenRun={(runId) => { setView({ kind: 'run', strategyId: strategy!.id, runId }); }}
+          onOpenExecutorSession={(executorSessionId) => { setView({ kind: 'session', strategyId: strategy!.id, executorSessionId }); }}
           onRunStrategy={() => { setBacktest(strategy!.id); }}
           onBack={() => { setView({ kind: 'list' }); }}
           onRefresh={() => { void load(); }}
@@ -809,7 +809,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       {backtest === undefined || client === undefined || state === undefined ? null : (() => {
         const chosen = findStrategy(state, backtest);
         return chosen === undefined ? null : (
-          <RunLauncher
+          <ExecutorSessionLauncher
             t={t}
             api={client}
             strategy={chosen}
@@ -820,10 +820,10 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
             // 默认停在「实时 / 模拟盘」;回测是用户的显式选择(输入 66)。
             mode="live"
             onClose={() => { setBacktest(undefined); }}
-            onStarted={(runId) => {
+            onStarted={(executorSessionId) => {
               setBacktest(undefined);
-              // 新建的 Run 还不在这一帧的 state 里:先重读一次,再打开它。
-              void load().then(() => { setView({ kind: 'run', strategyId: chosen.id, runId }); });
+              // 新建的 Executor Session 还不在这一帧的 state 里:先重读一次,再打开它。
+              void load().then(() => { setView({ kind: 'session', strategyId: chosen.id, executorSessionId }); });
             }}
           />
         );

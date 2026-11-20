@@ -17,7 +17,7 @@
  */
 
 import type { IndicatorBar } from '../../shared/indicator/engine.ts';
-import { accountIdOfRun, type Signal, type TradingRun } from '../../shared/trading/index.ts';
+import { accountIdOfExecutorSession, type Signal, type ExecutorSession } from '../../shared/trading/index.ts';
 import type { FeedBar } from '../feed/index.ts';
 import { createLiveBars, tickerOf, type LiveBars, type LiveBarEvent, type LiveSocket } from '../feed/live.ts';
 import { signalTransitions, type StrategySignalScript } from './signal-script.ts';
@@ -29,9 +29,9 @@ interface WatchQuery {
   readonly timeframe: string;
 }
 
-/** 一个 Run 在这个 watch 里的身份。 */
-interface WatchRun {
-  readonly runId: string;
+/** 一个 Executor Session 在这个 watch 里的身份。 */
+interface WatchExecutorSession {
+  readonly executorSessionId: string;
   readonly strategyId: string;
   readonly instrumentId: string;
 }
@@ -40,7 +40,7 @@ interface WatchRun {
 interface Watch {
   readonly key: string;
   readonly query: WatchQuery;
-  readonly runs: Map<string, WatchRun>;
+  readonly executorSessions: Map<string, WatchExecutorSession>;
   /** 按 bar 开盘时间索引;同一根被推送多次时留最后一份。 */
   readonly buffer: Map<number, FeedBar>;
   /** 已经看到过的最新 bar 时间。 */
@@ -50,11 +50,11 @@ interface Watch {
   lastPersistAt: number;
   /** 上一次补历史的时刻(`0` = 还没补过);与 SEED_MIN_INTERVAL_MS 一起做节流。 */
   lastSeedAt: number;
-  /** 每个 Run 已经评估到哪个 bar 时间(只报它之后的切换)。 */
+  /** 每个 Executor Session 已经评估到哪个 bar 时间(只报它之后的切换)。 */
   readonly evaluated: Map<string, number>;
   /** 串行化评估:同一根 bar 的两次推送不能各算一遍并各发一条信号。 */
   queue: Promise<void>;
-  /** 同一 watch 上不同 Run 的标的写法可能不同。 */
+  /** 同一 watch 上不同 Executor Session 的标的写法可能不同。 */
   readonly instruments: Set<string>;
   readonly subscription: { stop(): void; transport(): string };
   /** 上一次看到这条订阅的传输方式;从轮询回到推送时补一次历史。 */
@@ -63,12 +63,12 @@ interface Watch {
 
 /** 构造参数。 */
 export interface MarketWatchDeps {
-  /** 当前全部 Run;只有 running 且非回测的会被盯。 */
-  runs(): readonly TradingRun[];
+  /** 当前全部 Executor Session;只有 running 且非回测的会被盯。 */
+  executorSessions(): readonly ExecutorSession[];
   /** 某个账户的持仓。 */
   positionsOf(accountId: string): Promise<readonly { readonly instrumentId: string }[]>;
-  /** 这条 Run 应该订阅的行情 venue;undefined 表示它没有绑定数据源。 */
-  venue(run: TradingRun): Promise<string | undefined>;
+  /** 这条 Executor Session 应该订阅的行情 venue;undefined 表示它没有绑定数据源。 */
+  venue(executorSession: ExecutorSession): Promise<string | undefined>;
   /** 取一段行情:首次补历史与轮询回退都走它。 */
   bars(input: {
     readonly venue: string;
@@ -78,7 +78,7 @@ export interface MarketWatchDeps {
   }): Promise<readonly FeedBar[]>;
   /** 把价格交给交易运行时(marks / 保护单 / 触发器 / 结果重算)。 */
   observe(input: { readonly instrumentId: string; readonly price: number; readonly at: number }): Promise<unknown>;
-  /** 读策略的信号脚本;没有脚本时 undefined(这条 Run 只喂价)。 */
+  /** 读策略的信号脚本;没有脚本时 undefined(这条 Executor Session 只喂价)。 */
   signalScript(strategyId: string): Promise<StrategySignalScript | undefined>;
   /**
    * 用宿主指标引擎跑脚本并选出配置的那条线。
@@ -207,24 +207,24 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
     }
   };
 
-  /** 把一个 Run 的信号算出来并投递。 */
-  const evaluate = async (watch: Watch, entry: WatchRun, through: number): Promise<void> => {
+  /** 把一个 Executor Session 的信号算出来并投递。 */
+  const evaluate = async (watch: Watch, entry: WatchExecutorSession, through: number): Promise<void> => {
     /*
      * 没有游标（首次补历史失败、或推送先于历史到达）时**只报最近这一根**：
      * 用 `through - 1` 当起点，历史切换不会被补发成一批迟到的叫醒。
      */
-    const last = watch.evaluated.get(entry.runId) ?? Math.max(0, through - 1);
+    const last = watch.evaluated.get(entry.executorSessionId) ?? Math.max(0, through - 1);
     if (through <= last) return;
     let script: StrategySignalScript | undefined;
     try {
       script = await deps.signalScript(entry.strategyId);
     } catch (error) {
-      warnOnce(`script:${entry.runId}`, `读取策略信号脚本失败(${entry.strategyId}):${String(error)}`);
+      warnOnce(`script:${entry.executorSessionId}`, `读取策略信号脚本失败(${entry.strategyId}):${String(error)}`);
       return;
     }
     if (script === undefined) {
       // 没有脚本也要推进游标:否则之后补上脚本时会把整段历史当成新信号。
-      watch.evaluated.set(entry.runId, through);
+      watch.evaluated.set(entry.executorSessionId, through);
       return;
     }
     const bars = sortedBars(watch, through);
@@ -233,12 +233,12 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
     try {
       values = await deps.runScript(script.script, bars, script.config.plot);
     } catch (error) {
-      warnOnce(`run:${entry.runId}`, `信号脚本执行失败(${entry.strategyId}):${String(error)}`);
+      warnOnce(`executorSession:${entry.executorSessionId}`, `信号脚本执行失败(${entry.strategyId}):${String(error)}`);
       return;
     }
     if (values === undefined) return;
     const signals = signalTransitions({
-      runId: entry.runId,
+      executorSessionId: entry.executorSessionId,
       strategyId: entry.strategyId,
       instrumentId: entry.instrumentId,
       timeframe: watch.query.timeframe,
@@ -248,12 +248,12 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
       after: last,
       through,
     });
-    watch.evaluated.set(entry.runId, through);
+    watch.evaluated.set(entry.executorSessionId, through);
     for (const signal of signals) {
       try {
         await deps.emit(signal);
       } catch (error) {
-        warnOnce(`emit:${entry.runId}`, `投递信号失败(${entry.runId}):${String(error)}`);
+        warnOnce(`emit:${entry.executorSessionId}`, `投递信号失败(${entry.executorSessionId}):${String(error)}`);
       }
     }
   };
@@ -291,12 +291,12 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
       }
     }
     const through = event.closed ? bar.time : bar.time - 1;
-    for (const entry of [...watch.runs.values()]) {
+    for (const entry of [...watch.executorSessions.values()]) {
       // 串行:评估里有 await(读脚本、跑引擎),并发会让同一段窗口被算两遍。
       watch.queue = watch.queue
         .then(() => evaluate(watch, entry, through))
         .catch((error: unknown) => {
-          warnOnce(`evaluate:${entry.runId}`, `信号评估失败(${entry.runId}):${String(error)}`);
+          warnOnce(`evaluate:${entry.executorSessionId}`, `信号评估失败(${entry.executorSessionId}):${String(error)}`);
         });
     }
   };
@@ -310,15 +310,15 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
       const rows = await deps.bars({ ...watch.query, limit: historyLimit });
       for (const bar of rows) upsert(watch, bar);
       // 历史只用于 warmup:游标停在这里,所以补历史本身不会产生信号。
-      for (const entry of watch.runs.values()) {
-        if (!watch.evaluated.has(entry.runId)) watch.evaluated.set(entry.runId, watch.latest);
+      for (const entry of watch.executorSessions.values()) {
+        if (!watch.evaluated.has(entry.executorSessionId)) watch.evaluated.set(entry.executorSessionId, watch.latest);
       }
     } catch (error) {
       warnOnce(`seed:${watch.key}`, `补历史失败(${watch.key}):${String(error)}`);
     }
   };
 
-  const addWatch = (key: string, query: WatchQuery, entries: readonly WatchRun[]): Watch => {
+  const addWatch = (key: string, query: WatchQuery, entries: readonly WatchExecutorSession[]): Watch => {
     // 订阅可能在 subscribe 内部同步产生第一帧(轮询的立即首拉);那时 watch 还没建好。
     let watch: Watch | undefined;
     const subscription = live.subscribe(query, (event) => {
@@ -327,7 +327,7 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
     watch = {
       key,
       query,
-      runs: new Map(entries.map((entry) => [entry.runId, entry])),
+      executorSessions: new Map(entries.map((entry) => [entry.executorSessionId, entry])),
       buffer: new Map(),
       latest: 0,
       lastObserveAt: 0,
@@ -350,30 +350,30 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
   };
 
   const tick = async (): Promise<void> => {
-    const running = deps.runs().filter((run) => run.status === 'running' && run.execution.kind !== 'backtest');
+    const running = deps.executorSessions().filter((executorSession) => executorSession.status === 'running' && executorSession.execution.kind !== 'backtest');
     if (running.length === 0) {
       for (const watch of [...watches.values()]) removeWatch(watch);
       return;
     }
     /** key → 这次 tick 期望的订阅。 */
-    const desired = new Map<string, { query: WatchQuery; entries: WatchRun[] }>();
-    for (const run of running) {
-      const execution = run.execution;
+    const desired = new Map<string, { query: WatchQuery; entries: WatchExecutorSession[] }>();
+    for (const executorSession of running) {
+      const execution = executorSession.execution;
       if (execution.kind === 'backtest') continue;
       let venue: string | undefined;
       try {
         /*
-         * 行情 venue 是**这条 Run 的绑定**:账户执行器声明了就用它(永续账户不在
-         * 现货源上取数),否则用 Run 创建时绑定的数据源。没有绑定就跳过:一个全局
+         * 行情 venue 是**这条 Executor Session 的绑定**:账户执行器声明了就用它(永续账户不在
+         * 现货源上取数),否则用 Executor Session 创建时绑定的数据源。没有绑定就跳过:一个全局
          * 默认源会让 `BTCUSDT` 因为用户改了别处的设置而指向另一个交易所。
          */
-        venue = await deps.venue(run);
+        venue = await deps.venue(executorSession);
       } catch (error) {
-        warnOnce(`venue:${run.id}`, `读取行情源失败(${run.id}):${String(error)}`);
+        warnOnce(`venue:${executorSession.id}`, `读取行情源失败(${executorSession.id}):${String(error)}`);
         continue;
       }
       if (venue === undefined || venue === '') {
-        warnOnce(`venue-missing:${run.id}`, `Run ${run.id} 没有绑定数据源,行情订阅跳过`);
+        warnOnce(`venue-missing:${executorSession.id}`, `Executor Session ${executorSession.id} 没有绑定数据源,行情订阅跳过`);
         continue;
       }
       /*
@@ -383,22 +383,22 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
        * 下面的订阅合并逻辑不会 removeWatch 已经存在的 key(只要它在 desired 里),
        * 所以真正的保底是 allowlist 全量都在上限内 —— 见 DEFAULT_MAX_INSTRUMENTS 的注释。
        */
-      let positions = await deps.positionsOf(accountIdOfRun(run) ?? '').catch(() => undefined);
+      let positions = await deps.positionsOf(accountIdOfExecutorSession(executorSession) ?? '').catch(() => undefined);
       if (positions === undefined) {
-        positions = await deps.positionsOf(accountIdOfRun(run) ?? '').catch((error: unknown) => {
-          const id = accountIdOfRun(run) ?? '';
+        positions = await deps.positionsOf(accountIdOfExecutorSession(executorSession) ?? '').catch((error: unknown) => {
+          const id = accountIdOfExecutorSession(executorSession) ?? '';
           warnOnce(`positions:${id}`, `读取持仓失败(${id}):${String(error)}`);
           return [] as const;
         });
       }
       let timeframe = '1';
       try {
-        const script = await deps.signalScript(run.strategyId);
+        const script = await deps.signalScript(executorSession.strategyId);
         if (script !== undefined) timeframe = script.config.timeframe;
       } catch (error) {
-        warnOnce(`script:${run.strategyId}`, `读取策略信号脚本失败(${run.strategyId}):${String(error)}`);
+        warnOnce(`script:${executorSession.strategyId}`, `读取策略信号脚本失败(${executorSession.strategyId}):${String(error)}`);
       }
-      const allowlist = run.riskRuleConfigSnapshot?.limits.symbolAllowlist ?? [];
+      const allowlist = executorSession.riskRuleConfigSnapshot?.limits.symbolAllowlist ?? [];
       const seen = new Set<string>();
       for (const instrumentId of [...positions.map((position) => position.instrumentId), ...allowlist]) {
         if (instrumentId === '') continue;
@@ -409,14 +409,14 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
         const key = `${venue}|${ticker}|${timeframe}`;
         const query: WatchQuery = { venue, ticker, timeframe };
         const slice = desired.get(key);
-        const entry: WatchRun = { runId: run.id, strategyId: run.strategyId, instrumentId };
+        const entry: WatchExecutorSession = { executorSessionId: executorSession.id, strategyId: executorSession.strategyId, instrumentId };
         if (slice === undefined) desired.set(key, { query, entries: [entry] });
         else slice.entries.push(entry);
       }
     }
 
     if (desired.size === 0) {
-      warnOnce('empty-desired', `盯盘有 ${running.length} 条 running Run，但没有解析出任何订阅（检查 venue/allowlist）`);
+      warnOnce('empty-desired', `盯盘有 ${running.length} 条 running Executor Session，但没有解析出任何订阅（检查 venue/allowlist）`);
     }
 
     for (const [key, want] of desired) {
@@ -425,22 +425,22 @@ export function createMarketWatch(deps: MarketWatchDeps): MarketWatch {
         addWatch(key, want.query, want.entries);
         continue;
       }
-      // 复用订阅,只更新它替谁看:新来的 Run 从当前 bar 开始,不补历史信号。
+      // 复用订阅,只更新它替谁看:新来的 Executor Session 从当前 bar 开始,不补历史信号。
       for (const entry of want.entries) {
-        if (existing.runs.has(entry.runId)) continue;
-        existing.runs.set(entry.runId, entry);
+        if (existing.executorSessions.has(entry.executorSessionId)) continue;
+        existing.executorSessions.set(entry.executorSessionId, entry);
         existing.instruments.add(entry.instrumentId);
-        existing.evaluated.set(entry.runId, existing.latest);
+        existing.evaluated.set(entry.executorSessionId, existing.latest);
       }
-      const keep = new Set(want.entries.map((entry) => entry.runId));
-      for (const runId of [...existing.runs.keys()]) {
-        if (!keep.has(runId)) {
-          existing.runs.delete(runId);
-          existing.evaluated.delete(runId);
+      const keep = new Set(want.entries.map((entry) => entry.executorSessionId));
+      for (const executorSessionId of [...existing.executorSessions.keys()]) {
+        if (!keep.has(executorSessionId)) {
+          existing.executorSessions.delete(executorSessionId);
+          existing.evaluated.delete(executorSessionId);
         }
       }
       existing.instruments.clear();
-      for (const entry of existing.runs.values()) existing.instruments.add(entry.instrumentId);
+      for (const entry of existing.executorSessions.values()) existing.instruments.add(entry.instrumentId);
     }
     for (const [key, watch] of [...watches]) {
       if (!desired.has(key)) {

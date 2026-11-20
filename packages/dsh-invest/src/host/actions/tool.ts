@@ -134,7 +134,7 @@ const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
  * 这次调用没有失败,写成失败会让 agent 去修一个并不存在的错误。
  *
  * 从「动作分三类」之后,这句话的重心变了:面板没开**不等于**动作做不了。宿主动作
- * (账户/策略/Run/图表文档/设置)完全不需要页面,而 `chart.*` 的文档与脚本动作也
+ * (账户/策略/Executor Session/图表文档/设置)完全不需要页面,而 `chart.*` 的文档与脚本动作也
  * 已经在宿主侧。只有截图这类 `render` 动作真的需要一张画着本会话的页面。所以这里
  * 绝不叫人为了「能调动作」去切窗口 —— 那会把一个可选的前端展示说成前置条件。
  *
@@ -148,7 +148,7 @@ function autoOpenReminder(target: string | undefined, outcome: EnsurePageOutcome
   const where = target === undefined
     ? '右侧栏的 dsh-invest 面板没有打开'
     : `右侧栏的 dsh-invest 面板没有停在 ${target}`;
-  const available = '宿主动作(账户/策略/Run/图表文档与脚本/下单/设置/行情读取)照常可用;';
+  const available = '宿主动作(账户/策略/Executor Session/图表文档与脚本/下单/设置/行情读取)照常可用;';
   const renderOnly = '只有截图这类必须在页面里渲染的动作会失败(client-unavailable),'
     + '其余动作都不要页面、也不要前台。';
   if (outcome.opened === false && outcome.cause === 'foreground-elsewhere') {
@@ -208,7 +208,7 @@ export async function invoke(
      * 这不是「顺手打开一个页面」:面板没开时客户端动作**根本不在清单里**
      * (清单来自页面 ready 的 self-report),agent 会据此以为这台机器没有图表能力。
      *
-     * 打开**失败**也不能让发现失败 —— 侧栏开不出来时账户/策略/Run/下单全都照常,
+     * 打开**失败**也不能让发现失败 —— 侧栏开不出来时账户/策略/Executor Session/下单全都照常,
      * 而一次失败会把 agent 逼到「交易做不了」的错误结论上。所以把失败写成
      * `reminder`:清单还是那份清单,只是多了一句「面板没开」。
      * 打开成功时不写 `reminder` —— 没有提醒本身就是「一切正常」。

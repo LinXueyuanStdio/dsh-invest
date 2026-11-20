@@ -75,7 +75,7 @@ interface PositionState {
   boughtDay: string;
 }
 
-/** 一条 Run 的模拟账。 */
+/** 一条 Executor Session 的模拟账。 */
 interface RunBook {
   cash: number;
   realizedPnl: number;
@@ -156,9 +156,9 @@ function parseState(raw: unknown): RunBook | undefined {
 export interface TencentPaperExecutor extends TradingExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
   snapshot(account: TradingAccount): Promise<TencentSnapshot>;
-  snapshotRun(account: TradingAccount, runId: string): Promise<TencentSnapshot>;
-  readState(runId: string): unknown;
-  restoreState(runId: string, state: unknown): void;
+  snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<TencentSnapshot>;
+  readState(executorSessionId: string): unknown;
+  restoreState(executorSessionId: string, state: unknown): void;
 }
 
 /**
@@ -183,14 +183,14 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     return fallback;
   }
 
-  function bookOf(account: TradingAccount, runId: string): RunBook {
-    const existing = books.get(runId);
+  function bookOf(account: TradingAccount, executorSessionId: string): RunBook {
+    const existing = books.get(executorSessionId);
     if (existing !== undefined) return existing;
     const startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
       ? account.balance
       : 100_000;
     const created: RunBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, marks: {}, seq: 0, startingEquity, openedAt: now() };
-    books.set(runId, created);
+    books.set(executorSessionId, created);
     return created;
   }
 
@@ -310,8 +310,8 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     };
   }
 
-  async function snapshotOf(account: TradingAccount, runId: string): Promise<TencentSnapshot> {
-    const book = bookOf(account, runId);
+  async function snapshotOf(account: TradingAccount, executorSessionId: string): Promise<TencentSnapshot> {
+    const book = bookOf(account, executorSessionId);
     let unrealized = 0;
     const positions: HoldingView[] = [];
     for (const [instrumentId, position] of Object.entries(book.positions)) {
@@ -340,7 +340,7 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     selectable: true,
 
     async place(intent, account) {
-      const book = bookOf(account, intent.runId);
+      const book = bookOf(account, intent.executorSessionId);
       const at = now();
       const reference = intent.type === 'limit' ? intent.limitPrice : intent.referencePrice;
       const price = await priceOf(intent, reference);
@@ -376,12 +376,12 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
       return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0 };
     },
 
-    async snapshotRun(account, runId) {
-      return await snapshotOf(account, runId);
+    async snapshotExecutorSession(account, executorSessionId) {
+      return await snapshotOf(account, executorSessionId);
     },
 
-    readState(runId) {
-      const book = books.get(runId);
+    readState(executorSessionId) {
+      const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
       let unrealized = 0;
       const positions = Object.entries(book.positions).map(([instrumentId, position]) => {
@@ -407,9 +407,9 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
       return state;
     },
 
-    restoreState(runId, state) {
+    restoreState(executorSessionId, state) {
       const parsed = parseState(state);
-      if (parsed !== undefined) books.set(runId, parsed);
+      if (parsed !== undefined) books.set(executorSessionId, parsed);
     },
   };
 }

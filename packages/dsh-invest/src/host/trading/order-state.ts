@@ -6,7 +6,7 @@
  * 走的是同一份代码。
  *
  * 不认识的记录、字段缺失的记录一律跳过 —— 它们可能来自更老的版本，而一张读不懂
- * 的单不该让整个 Run 起不来。
+ * 的单不该让整个 Executor Session 起不来。
  *
  * @module dsh-invest/host/trading/order-state
  */
@@ -34,7 +34,7 @@ export type OrderStatus =
 /** 重建结果。 */
 export interface OrderRecord {
   readonly clientOrderId: string;
-  readonly runId?: string;
+  readonly executorSessionId?: string;
   readonly accountId?: string;
   readonly instrumentId?: string;
   readonly side?: 'buy' | 'sell';
@@ -53,7 +53,7 @@ export interface OrderRecord {
 
 interface MutableRecord {
   clientOrderId: string;
-  runId?: string;
+  executorSessionId?: string;
   accountId?: string;
   instrumentId?: string;
   side?: 'buy' | 'sell';
@@ -180,7 +180,7 @@ function blank(clientOrderId: string, seq: number): MutableRecord {
 /**
  * 把一段 `transactions` 记录折成订单表。
  *
- * 同一张单的记录必须按 seq 升序传入（`RunJournal.read` 已经保证）；乱序输入按
+ * 同一张单的记录必须按 seq 升序传入（`ExecutorSessionJournal.read` 已经保证）；乱序输入按
  * 出现顺序处理，不做重排，因为排序键在坏记录上可能不存在。
  * @param records - journal 的 transactions 记录。
  * @returns clientOrderId → 订单状态。
@@ -197,7 +197,7 @@ export function reduceOrderState(records: readonly Record<string, unknown>[]): M
       const intent = objectOf(record['intent']);
       if (intent !== undefined) {
         current.intent = intent as unknown as OrderIntent;
-        current.runId = textOf(intent['runId']) ?? current.runId;
+        current.executorSessionId = textOf(intent['executorSessionId']) ?? current.executorSessionId;
         current.accountId = textOf(intent['accountId']) ?? current.accountId;
         current.instrumentId = textOf(intent['instrumentId']) ?? current.instrumentId;
         current.side = intent['side'] === 'buy' || intent['side'] === 'sell' ? intent['side'] : current.side;

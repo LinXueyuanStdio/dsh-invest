@@ -72,7 +72,7 @@ function stub(options: {
   const readState = vi.fn(options.readState ?? (async () => ({
     accounts: { items: [], revision: 0 },
     strategies: { items: [], revision: options.revision ?? 4 },
-    runs: [],
+    executorSessions: [],
   }) as unknown as TradingState));
   const createStrategy = vi.fn(options.create ?? (async () => options.created ?? { value: {}, revision: (options.revision ?? 4) + 1 }));
   const writeStrategyDocument = vi.fn(options.write ?? (async (id: string, markdown: string) => ({ path: `strategies/${id}/strategy.md`, markdown })));
@@ -262,7 +262,7 @@ describe('StrategyWizard', () => {
         riskRuleId: 'full-access',
         riskRuleConfig: { limits: { ...DEFAULT_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] } },
       },
-      accounts: [account('a1', 'Paper')], runs: [], dataProviderIds: ['binance'],
+      accounts: [account('a1', 'Paper')], executorSessions: [], dataProviderIds: ['binance'],
       status: 'created', lastActivityAt: 1,
     } as unknown as StrategyView;
     const view = mountWizard(
@@ -392,7 +392,7 @@ describe('StrategyWizard', () => {
       readState: async () => ({
         accounts: { items: [], revision: 0 },
         strategies: { items: [{ id: 'taken', slug: 'taken', name: 'Taken', createdAt: 1, updatedAt: 1 }], revision: 3 },
-        runs: [],
+        executorSessions: [],
       }) as never,
     });
     const view = await reachRiskStep(client.api, { name: 'Taken', onCreated });
@@ -553,7 +553,7 @@ describe('StrategyWizard', () => {
     const source = {
       id: 'base', slug: 'base', name: 'Base Strategy',
       strategy: { id: 'base', slug: 'base', name: 'Base Strategy', createdAt: 1, updatedAt: 1 },
-      accounts: [account('a1', 'Paper')], runs: [], dataProviderIds: ['binance'],
+      accounts: [account('a1', 'Paper')], executorSessions: [], dataProviderIds: ['binance'],
       status: 'created', lastActivityAt: 1,
     } as unknown as StrategyView;
 
@@ -591,7 +591,7 @@ describe('StrategyWizard', () => {
         riskRuleId: 'full-access',
         riskRuleConfig: { limits: { ...DEFAULT_LIMITS, maxOrderNotional: 250, maxDailyNotional: 500, symbolAllowlist: ['ETH/USDT'] } },
       },
-      accounts: [account('a1', 'Paper')], runs: [], dataProviderIds: ['binance'],
+      accounts: [account('a1', 'Paper')], executorSessions: [], dataProviderIds: ['binance'],
       status: 'created', lastActivityAt: 1,
     } as unknown as StrategyView;
     const view = mountWizard(
@@ -665,7 +665,7 @@ describe('StrategyWizard', () => {
 
   test('falls back to the plugin id when the registry has no label', async () => {
     const template = {
-      id: 'tpl3', name: 'Template', slug: 'template', dataProviderIds: [], runs: [],
+      id: 'tpl3', name: 'Template', slug: 'template', dataProviderIds: [], executorSessions: [],
       strategy: { id: 'tpl3', slug: 'template', name: 'Template', riskRuleId: 'plugin:bare', createdAt: 1, updatedAt: 1 },
     } as unknown as StrategyView;
     await reachRiskStep(stub({ listRiskRules: async () => [{ id: 'plugin:bare' }] }).api, {
@@ -676,7 +676,7 @@ describe('StrategyWizard', () => {
 
   test('shows a plugin rule label from the registry', async () => {
     const template = {
-      id: 'tpl2', name: 'Template', slug: 'template', dataProviderIds: [], runs: [],
+      id: 'tpl2', name: 'Template', slug: 'template', dataProviderIds: [], executorSessions: [],
       strategy: { id: 'tpl2', slug: 'template', name: 'Template', riskRuleId: 'plugin:auto', createdAt: 1, updatedAt: 1 },
     } as unknown as StrategyView;
     await reachRiskStep(stub({ listRiskRules: async () => [{ id: 'plugin:auto', label: '自动审查' }] }).api, {
@@ -687,7 +687,7 @@ describe('StrategyWizard', () => {
 
   test('falls back to human approval when a template rule is gone', async () => {
     const template = {
-      id: 'tpl1', name: 'Template', slug: 'template', dataProviderIds: [], runs: [],
+      id: 'tpl1', name: 'Template', slug: 'template', dataProviderIds: [], executorSessions: [],
       strategy: { id: 'tpl1', slug: 'template', name: 'Template', riskRuleId: 'gone:test', createdAt: 1, updatedAt: 1 },
     } as unknown as StrategyView;
     await reachRiskStep(stub({ listRiskRules: async () => [{ id: 'human-approval', builtin: true }] }).api, {

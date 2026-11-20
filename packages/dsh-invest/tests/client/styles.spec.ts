@@ -61,14 +61,14 @@ describe('STYLE_TEXT', () => {
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-chart-root \{[^}]*gap: 0;/);
   });
 
-  test('Run 头部的开始按钮有自己的成功色背景(不会被 controls button 的白色背景吞掉)', () => {
+  test('Executor Session 头部的开始按钮有自己的成功色背景(不会被 controls button 的白色背景吞掉)', () => {
     /*
-     * `.dsh-invest-run-controls button` 的背景规则（0,1,1）比裸
-     * `.dsh-invest-run-start`（0,1,0）更具体；只在裸类上写背景，开始按钮会得到
+     * `.dsh-invest-session-controls button` 的背景规则（0,1,1）比裸
+     * `.dsh-invest-session-start`（0,1,0）更具体；只在裸类上写背景，开始按钮会得到
      * 白底 + 白字，看起来是一个空盒子。背景必须写在 0,2,0 的 controls 选择器里。
      */
     expect(STYLE_TEXT).toMatch(
-      /\.dsh-invest-run-controls \.dsh-invest-run-stop,\s*\n\.dsh-invest-run-controls \.dsh-invest-run-start \{[^}]*background: var\(--dsw-alias-state-success-primary/,
+      /\.dsh-invest-session-controls \.dsh-invest-session-stop,\s*\n\.dsh-invest-session-controls \.dsh-invest-session-start \{[^}]*background: var\(--dsw-alias-state-success-primary/,
     );
   });
 
@@ -321,7 +321,7 @@ describe('交易页容器与列优先级', () => {
     for (const col of ['pnl', 'orders', 'trades']) {
       expect(narrow, col).toContain(`.dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='${col}']`);
     }
-    // 反向夹具:Run/状态/类型/账户/风险是导航列,任何一档都不藏。
+    // 反向夹具:Executor Session/状态/类型/账户/风险是导航列,任何一档都不藏。
     for (const col of ['name', 'status', 'type', 'accounts', 'risk']) {
       expect(wide + narrow, col).not.toContain(`.dsh-invest-strategy-detail .dsh-invest-strategy-table [data-col='${col}']`);
     }
@@ -347,14 +347,14 @@ describe('交易页容器与列优先级', () => {
 
   test('持仓表七列 nowrap,所以卡片里留了一层可横向滚动的容器', () => {
     // 七列都 nowrap 时没有这层容器,表格要么撑破卡片、要么把 Notional 裁掉。
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-run-table-wrap\s*\{[^}]*min-width:\s*0;[^}]*overflow-x:\s*auto/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-session-table-wrap\s*\{[^}]*min-width:\s*0;[^}]*overflow-x:\s*auto/);
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-position-table td\s*\{[^}]*white-space:\s*nowrap/);
   });
 
-  test('Run 页在默认窄侧栏下单列,再窄时页签/日志行继续降级', () => {
+  test('Executor Session 页在默认窄侧栏下单列,再窄时页签/日志行继续降级', () => {
     // 650px 左右的两栏会把持仓表与决策卡一起挤坏:1080 以下先并成一列。
     const stack = containerBlock('@container dsh-invest-trade (max-width: 1080px)');
-    expect(stack).toContain('.dsh-invest-run-columns');
+    expect(stack).toContain('.dsh-invest-session-columns');
     expect(stack).toContain('grid-template-columns: minmax(0, 1fr)');
     // 单列时面板不再自己滚,否则滚轮会被内层吞掉、整页看起来滚不动。
     expect(stack).toContain('.dsh-invest-decision-feed');
@@ -376,7 +376,7 @@ describe('交易页容器与列优先级', () => {
 describe('交易页视觉与可访问性样式', () => {
   test('卡片统一 13px 圆角,列表头与表格仍是同一张卡', () => {
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-card\s*\{[^}]*border-radius:\s*13px/);
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-run-card\s*\{[^}]*border-radius:\s*13px/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-session-card\s*\{[^}]*border-radius:\s*13px/);
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-list-head\s*\{[^}]*border-radius:\s*13px 13px 0 0/);
     // 列表头不画底边:分隔线由表格自己的上边框提供,贴在一起才不会双线。
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-list-head\s*\{[^}]*border-bottom:\s*0/);
@@ -412,7 +412,7 @@ describe('交易页视觉与可访问性样式', () => {
   });
 
   test('长菜单有高度上限、内部滚动,搜索框贴在滚动区顶部', () => {
-    // 策略/Run 再多也不能把 popover 拉满整屏;溢出交给宿主的 viewport 滚动。
+    // 策略/Executor Session 再多也不能把 popover 拉满整屏;溢出交给宿主的 viewport 滚动。
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-workspace-menu-card\s*\{[^}]*max-height:\s*min\(420px, calc\(100vh - 24px\)\)/);
     expect(STYLE_TEXT).toMatch(/\.dsh-invest-workspace-menu-search\s*\{[^}]*position:\s*sticky/);
   });

@@ -1,5 +1,5 @@
 /**
- * Run 页的账户市值曲线 —— 一个**只画线**的 Vela 实例。
+ * Executor Session 页的账户市值曲线 —— 一个**只画线**的 Vela 实例。
  *
  * 这里不复用 `vela-controller.ts`(K 线工作区):它要符号解析、行情 provider、
  * 指标与画线,而权益序列是 host 已经算好的离线点。用 `Vela` 的 offline `data`
@@ -85,7 +85,7 @@ export function equityBarsOf(points: readonly EquityPoint[]): EquityBar[] {
 /**
  * 在容器里挂一张 Vela 权益曲线。
  *
- * 动态 import:只有 Run 页真的画出曲线时才加载 Vela;空的/加载中的状态不付这
+ * 动态 import:只有 Executor Session 页真的画出曲线时才加载 Vela;空的/加载中的状态不付这
  * 份代价。Vela 构造失败(WebGL/Canvas 不可用)由调用方的 error boundary 接住。
  * @param container - 已布局的容器。
  * @param options - 权益点与主题。

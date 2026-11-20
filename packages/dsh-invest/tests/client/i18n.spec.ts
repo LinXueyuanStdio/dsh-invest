@@ -27,14 +27,14 @@ function translate(dict: Record<string, string>) {
 }
 
 /**
- * 一个能走完「列表 → 详情 → Run」的假客户端。
+ * 一个能走完「列表 → 详情 → Executor Session」的假客户端。
  *
  * 只喂真字典渲染需要的最小数据:文字里出现原始 key 才是这条用例的判据,
  * 数字与业务正确性由各自的组件用例负责。
  */
 function tradingApi(): TradingApi {
-  const run = {
-    id: 'r1', slug: 'r1', name: 'Run 1', strategyId: 'main',
+  const executorSession = {
+    id: 'r1', slug: 'r1', name: 'Executor Session 1', strategyId: 'main',
     execution: { kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] },
     sessionId: '', status: 'running', riskRuleId: 'full-access',  createdAt: 2,
     startedAt: Date.UTC(2026, 9, 19, 8, 2),
@@ -44,16 +44,16 @@ function tradingApi(): TradingApi {
       return {
         accounts: { revision: 1, items: [{ id: 'a1', label: 'Paper', executorId: 'paper', mode: 'paper', limits: { symbolAllowlist: ['BTC/USDT'] }, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
         strategies: { revision: 1, items: [{ id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: Date.UTC(2026, 9, 19) }] },
-        runs: [run],
+        executorSessions: [executorSession],
       } as never;
     },
-    async readRunSummaries() {
-      return { r1: { runId: 'r1', pnl: 12, pnlPct: 1.2, orders: 1, trades: 1, fees: 0.1, durationMs: 723_000 } };
+    async readExecutorSessionSummaries() {
+      return { r1: { executorSessionId: 'r1', pnl: 12, pnlPct: 1.2, orders: 1, trades: 1, fees: 0.1, durationMs: 723_000 } };
     },
     async accountPositions() { return []; },
     async accountSummary() { return { cash: 1000, positionsValue: 0, equity: 1000, pnl: 0, dayPnl: 0 }; },
-    async readRunReport() { return { metrics: { trades: 1 } }; },
-    async readRunJournal() { return { records: [{ type: 'decision', signal: { digest: 'signal one' } }], lastSeq: 1, badTail: false }; },
+    async readExecutorSessionReport() { return { metrics: { trades: 1 } }; },
+    async readExecutorSessionJournal() { return { records: [{ type: 'decision', signal: { digest: 'signal one' } }], lastSeq: 1, badTail: false }; },
     async listTriggers() { return []; },
     async listTriggerStates() { return []; },
     async openOrders() { return []; },
@@ -151,7 +151,7 @@ describe('本地回退与 harness 的 translate 给出同样的结果', () => {
 });
 
 describe('交易页用真字典渲染', () => {
-  test('DICT_EN:列表、详情与 Run 页正文都不出现原始 key', async () => {
+  test('DICT_EN:列表、详情与 Executor Session 页正文都不出现原始 key', async () => {
     const view = mount(createElement(TradingWorkspacePage, { t: translate(DICT_EN), api: tradingApi(), locale: 'en' }));
     await flush(() => {});
     expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
@@ -161,7 +161,7 @@ describe('交易页用真字典渲染', () => {
 
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
     expect(view.text()).not.toMatch(RAW_KEY);
-    expect(view.text()).toContain(DICT_EN['trading.runs.duration']);
+    expect(view.text()).toContain(DICT_EN['trading.sessions.duration']);
 
     /*
      * 编辑器也走真字典:它曾经整片引用不存在的 `trading.strategy.editTitle` 之类,
@@ -174,11 +174,11 @@ describe('交易页用真字典渲染', () => {
     await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     expect(document.body.querySelector('.dsh-invest-editor-card')).toBeNull();
 
-    await flush(() => { (view.query('[data-testid="detail-run-r1"]') as HTMLButtonElement).click(); });
+    await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
     await flush(() => {});
-    expect(view.query('.dsh-invest-run-page')).not.toBeNull();
+    expect(view.query('.dsh-invest-session-page')).not.toBeNull();
     expect(view.text()).not.toMatch(RAW_KEY);
-    // Run 页不再画 Risk 卡(输入 52),但风控模式仍用真实 key 渲染。
+    // Executor Session 页不再画 Risk 卡(输入 52),但风控模式仍用真实 key 渲染。
     expect(view.text()).toContain(DICT_EN['trading.risk.fullAccess']);
     expect(view.text()).not.toContain('trading.risk.policies');
 
@@ -207,17 +207,17 @@ describe('交易页字典的 key 契约', () => {
   test('Task 12 的 key 两份字典都有', () => {
     const required = [
       'trading.breadcrumb',
-      'trading.runs.count.one',
-      'trading.runs.count.other',
-      'trading.strategy.runCount.one',
-      'trading.strategy.runCount.other',
+      'trading.sessions.count.one',
+      'trading.sessions.count.other',
+      'trading.strategy.sessionCount.one',
+      'trading.strategy.sessionCount.other',
       'trading.strategies.risk',
-      'trading.runs.type',
-      'trading.runs.account',
-      'trading.runs.duration',
-      'trading.runs.orders',
-      'trading.runs.trades',
-      'trading.runs.session',
+      'trading.sessions.type',
+      'trading.sessions.account',
+      'trading.sessions.duration',
+      'trading.sessions.orders',
+      'trading.sessions.trades',
+      'trading.sessions.session',
       'trading.files.loading',
       'trading.files.lastChange',
       'trading.files.description',
@@ -240,7 +240,7 @@ describe('交易页字典的 key 契约', () => {
     expect(DICT_ZH['trading.risk.none']).toBeTruthy();
   });
 
-  test('风险文案不声称暂停的 Run 还能下单', () => {
+  test('风险文案不声称暂停的 Executor Session 还能下单', () => {
     expect(DICT_EN['trading.order.risk.paused']).toContain('cannot place manual orders');
     expect(DICT_ZH['trading.order.risk.paused']).toContain('不能手动下单');
     expect(DICT_EN['trading.order.risk.paused']).not.toMatch(/paused[^.]*can place/i);
@@ -250,20 +250,20 @@ describe('交易页字典的 key 契约', () => {
 
 describe('复数 key', () => {
   test('en/zh 的 1 与 2 各自走 one/other', () => {
-    expect(pluralKey('trading.runs.count', 1)).toBe('trading.runs.count.one');
-    expect(pluralKey('trading.runs.count', 0)).toBe('trading.runs.count.other');
-    expect(pluralKey('trading.runs.count', 2)).toBe('trading.runs.count.other');
+    expect(pluralKey('trading.sessions.count', 1)).toBe('trading.sessions.count.one');
+    expect(pluralKey('trading.sessions.count', 0)).toBe('trading.sessions.count.other');
+    expect(pluralKey('trading.sessions.count', 2)).toBe('trading.sessions.count.other');
 
     const en = translate(DICT_EN);
-    expect(en(pluralKey('trading.runs.count', 1), { count: 1 })).toBe('1 run');
-    expect(en(pluralKey('trading.runs.count', 2), { count: 2 })).toBe('2 runs');
-    expect(en(pluralKey('trading.strategy.runCount', 1), { count: 1 })).toBe('1 run');
-    expect(en(pluralKey('trading.strategy.runCount', 2), { count: 2 })).toBe('2 runs');
+    expect(en(pluralKey('trading.sessions.count', 1), { count: 1 })).toBe('1 executor session');
+    expect(en(pluralKey('trading.sessions.count', 2), { count: 2 })).toBe('2 executor sessions');
+    expect(en(pluralKey('trading.strategy.sessionCount', 1), { count: 1 })).toBe('1 executor session');
+    expect(en(pluralKey('trading.strategy.sessionCount', 2), { count: 2 })).toBe('2 executor sessions');
 
     const zh = translate(DICT_ZH);
-    expect(zh(pluralKey('trading.runs.count', 1), { count: 1 })).toBe('1 条 Run');
-    expect(zh(pluralKey('trading.runs.count', 2), { count: 2 })).toBe('2 条 Run');
-    expect(zh(pluralKey('trading.strategy.runCount', 1), { count: 1 })).toBe('1 个 Run');
-    expect(zh(pluralKey('trading.strategy.runCount', 2), { count: 2 })).toBe('2 个 Run');
+    expect(zh(pluralKey('trading.sessions.count', 1), { count: 1 })).toBe('1 条 Executor Session');
+    expect(zh(pluralKey('trading.sessions.count', 2), { count: 2 })).toBe('2 条 Executor Session');
+    expect(zh(pluralKey('trading.strategy.sessionCount', 1), { count: 1 })).toBe('1 个 Executor Session');
+    expect(zh(pluralKey('trading.strategy.sessionCount', 2), { count: 2 })).toBe('2 个 Executor Session');
   });
 });

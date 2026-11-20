@@ -1,11 +1,11 @@
 /**
  * 内置 paper 执行器：确定性、无 IO、立即成交。
  *
- * 状态按 **Run** 记账，不按账户：一次 paper Run 就是一次独立的模拟，账户也是
- * 创建 Run 时生成的那一个。账本**不落单独的 paper.json** —— 当前现金/持仓写在 `checkpoint.json` 的 `state` 里，
+ * 状态按 **Executor Session** 记账，不按账户：一次 paper Executor Session 就是一次独立的模拟，账户也是
+ * 创建 Executor Session 时生成的那一个。账本**不落单独的 paper.json** —— 当前现金/持仓写在 `checkpoint.json` 的 `state` 里，
  * 历史成交在 `transaction.csv`；旧 checkpoint 没有 `state` 时才由 runtime 重放
- * 成交补齐。同一个 paper 账户上的两次 Run 因此互不继承现金/持仓 —— 账户只是
- * 起始资金与限额的配置，不是一本跨 Run 的模拟账。
+ * 成交补齐。同一个 paper 账户上的两次 Executor Session 因此互不继承现金/持仓 —— 账户只是
+ * 起始资金与限额的配置，不是一本跨 Executor Session 的模拟账。
  *
  * 它只做“本地撮合”这一件事：限价单按 `limitPrice` 成交，买卖更新现金与持仓。
  * 重复的 `clientOrderId` 返回第一次的成交，不产生第二笔。
@@ -19,7 +19,7 @@ import type { OrderIntent, TradingAccount } from '../../../src/shared/trading/in
 /** 一笔成交。 */
 export interface PaperFill {
   readonly clientOrderId: string;
-  readonly runId: string;
+  readonly executorSessionId: string;
   readonly accountId: string;
   readonly instrumentId: string;
   readonly side: 'buy' | 'sell';
@@ -41,7 +41,7 @@ export interface PaperPosition {
  *
  * 只有现金与持仓：成交本身就是 journal 里的记录，执行器不再保留第二份。
  */
-export interface PaperRunState {
+export interface PaperExecutorSessionState {
   readonly cash: number;
   readonly positions: readonly PaperPosition[];
 }
@@ -50,14 +50,14 @@ export interface PaperRunState {
 export interface PaperExecutor {
   place(intent: OrderIntent, account: TradingAccount, fillPrice?: number): Promise<PaperFill>;
   cancel(clientOrderId: string): Promise<boolean>;
-  positions(runId: string): readonly PaperPosition[];
-  cash(runId: string, initial?: number): number;
-  reset(runId: string, cash: number): void;
-  forget(runId: string): void;
-  /** 这条 Run 是否已经有内存账本（新建但还没装载过时为 false）。 */
-  has(runId: string): boolean;
-  /** 装载重放结果；覆盖该 Run 之前的内存状态，其它 Run 不受影响。 */
-  restore(runId: string, state: PaperRunState): void;
+  positions(executorSessionId: string): readonly PaperPosition[];
+  cash(executorSessionId: string, initial?: number): number;
+  reset(executorSessionId: string, cash: number): void;
+  forget(executorSessionId: string): void;
+  /** 这条 Executor Session 是否已经有内存账本（新建但还没装载过时为 false）。 */
+  has(executorSessionId: string): boolean;
+  /** 装载重放结果；覆盖该 Executor Session 之前的内存状态，其它 Executor Session 不受影响。 */
+  restore(executorSessionId: string, state: PaperExecutorSessionState): void;
 }
 
 /** 构造参数。 */
@@ -71,8 +71,8 @@ interface RunState {
   readonly fills: Map<string, PaperFill>;
 }
 
-function assertState(runId: string, state: PaperRunState): PaperRunState {
-  if (runId.trim() === '') throw new Error('paper state invalid');
+function assertState(executorSessionId: string, state: PaperExecutorSessionState): PaperExecutorSessionState {
+  if (executorSessionId.trim() === '') throw new Error('paper state invalid');
   if (!Number.isFinite(state.cash)) throw new Error('paper state invalid');
   const positions: PaperPosition[] = [];
   for (const position of state.positions) {
@@ -90,26 +90,26 @@ function assertState(runId: string, state: PaperRunState): PaperRunState {
  */
 export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperExecutor {
   const now = options.now ?? (() => Date.now());
-  const runs = new Map<string, RunState>();
+  const executorSessions = new Map<string, RunState>();
   const fills = new Map<string, PaperFill>();
 
-  const stateOf = (runId: string): RunState => {
-    let state = runs.get(runId);
+  const stateOf = (executorSessionId: string): RunState => {
+    let state = executorSessions.get(executorSessionId);
     if (state === undefined) {
       state = { cash: 0, positions: new Map(), fills: new Map() };
-      runs.set(runId, state);
+      executorSessions.set(executorSessionId, state);
     }
     return state;
   };
 
   return {
     async place(intent, account, fillPrice) {
-      // 去重按 (Run, clientOrderId)：同一个 id 在两条 Run 里是两笔互不相干的成交。
-      const key = `${intent.runId}:${intent.clientOrderId}`;
+      // 去重按 (Executor Session, clientOrderId)：同一个 id 在两条 Executor Session 里是两笔互不相干的成交。
+      const key = `${intent.executorSessionId}:${intent.clientOrderId}`;
       const existing = fills.get(key);
       if (existing !== undefined) return existing;
-      const state = stateOf(intent.runId);
-      // 第一笔成交前还没有现金概念：账户的起始资金就是这条 Run 的本金。
+      const state = stateOf(intent.executorSessionId);
+      // 第一笔成交前还没有现金概念：账户的起始资金就是这条 Executor Session 的本金。
       if (state.fills.size === 0 && state.positions.size === 0 && state.cash === 0) {
         state.cash = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
           ? account.balance
@@ -125,7 +125,7 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
       }
       const fill: PaperFill = {
         clientOrderId: intent.clientOrderId,
-        runId: intent.runId,
+        executorSessionId: intent.executorSessionId,
         accountId: account.id,
         instrumentId: intent.instrumentId,
         side: intent.side,
@@ -156,50 +156,50 @@ export function createPaperExecutor(options: PaperExecutorOptions = {}): PaperEx
       return false;
     },
 
-    positions(runId) {
-      return [...(runs.get(runId)?.positions.values() ?? [])];
+    positions(executorSessionId) {
+      return [...(executorSessions.get(executorSessionId)?.positions.values() ?? [])];
     },
 
-    cash(runId, initial = 10_000) {
-      const state = stateOf(runId);
+    cash(executorSessionId, initial = 10_000) {
+      const state = stateOf(executorSessionId);
       /*
-       * 还没有任何成交的 Run 第一次取现金时落初始资金，重放/首次下单前都有正确
-       * 的本金。已经成交过的 Run 即使现金恰好为 0 也不再重置。
+       * 还没有任何成交的 Executor Session 第一次取现金时落初始资金，重放/首次下单前都有正确
+       * 的本金。已经成交过的 Executor Session 即使现金恰好为 0 也不再重置。
        */
       if (state.fills.size === 0 && state.positions.size === 0 && state.cash === 0) state.cash = initial;
       return state.cash;
     },
 
-    forget(runId) {
-      runs.delete(runId);
+    forget(executorSessionId) {
+      executorSessions.delete(executorSessionId);
       for (const [id, fill] of fills) {
-        if (fill.runId === runId) fills.delete(id);
+        if (fill.executorSessionId === executorSessionId) fills.delete(id);
       }
     },
 
-    has(runId) {
-      return runs.has(runId);
+    has(executorSessionId) {
+      return executorSessions.has(executorSessionId);
     },
 
-    restore(runId, value) {
-      const next = assertState(runId, value);
-      // 重放覆盖这条 Run 的内存状态；它的成交去重键也一起清掉（journal 才是权威）。
+    restore(executorSessionId, value) {
+      const next = assertState(executorSessionId, value);
+      // 重放覆盖这条 Executor Session 的内存状态；它的成交去重键也一起清掉（journal 才是权威）。
       for (const [key, fill] of fills) {
-        if (fill.runId === runId) fills.delete(key);
+        if (fill.executorSessionId === executorSessionId) fills.delete(key);
       }
-      runs.set(runId, {
+      executorSessions.set(executorSessionId, {
         cash: next.cash,
         positions: new Map(next.positions.map((position) => [position.instrumentId, position])),
         fills: new Map(),
       });
     },
 
-    reset(runId, amount) {
-      const existing = runs.get(runId);
+    reset(executorSessionId, amount) {
+      const existing = executorSessions.get(executorSessionId);
       if (existing !== undefined) {
-        for (const clientOrderId of existing.fills.keys()) fills.delete(`${runId}:${clientOrderId}`);
+        for (const clientOrderId of existing.fills.keys()) fills.delete(`${executorSessionId}:${clientOrderId}`);
       }
-      runs.set(runId, { cash: amount, positions: new Map(), fills: new Map() });
+      executorSessions.set(executorSessionId, { cash: amount, positions: new Map(), fills: new Map() });
     },
   };
 }

@@ -2,7 +2,7 @@
  * 用户故事 1：账户管理搬进设置后，第一次从投资进入交易。
  *
  * 行为轨迹：打开 DSH → 新会话 → 右侧栏「投资」→ 图表右上角设置 → 交易账户
- * → 看到 Binance 提供商卡（paper 已随 Run 走，不在账户页）→ 点 Binance 跳到
+ * → 看到 Binance 提供商卡（paper 已随 Executor Session 走，不在账户页）→ 点 Binance 跳到
  * 「交易所」页，看到 API Key/API Secret 与探针按钮 → 关闭设置 → 图表右上角钱包
  * → 交易页，确认交易页只剩只读账户入口。
  */
@@ -50,7 +50,7 @@ test.describe('US-1 从投资进入交易并选择执行器', () => {
     await expect(root.getByTestId('account-create')).toHaveCount(0);
     await expect(root.getByTestId('account-id')).toHaveCount(0);
     await expect(root).toContainText(/创建 Strategy|Create strategy/i);
-    await expect(root).toContainText(/创建 Run|Create run/i);
+    await expect(root).toContainText(/创建 Executor Session|Create executorSession/i);
 
     await page.screenshot({ path: testInfo.outputPath('us1-trading.png'), fullPage: true });
   });

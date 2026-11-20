@@ -27,7 +27,7 @@ function account(mode: TradingAccount['mode'] = 'testnet'): TradingAccount {
 }
 
 const intent = {
-  clientOrderId: 'cm-limit', runId: 'r1', accountId: 'cm1', instrumentId: 'BTC/USD:BTC',
+  clientOrderId: 'cm-limit', executorSessionId: 'r1', accountId: 'cm1', instrumentId: 'BTC/USD:BTC',
   side: 'buy' as const, type: 'limit' as const, qty: 2, limitPrice: 60_000, basis: 'sig',
 };
 
@@ -134,7 +134,7 @@ describe('Binance COIN-M 永续执行器', () => {
     });
     const executor = createBinanceCoinmExecutor({ env: testnetCreds, fetch, now: () => 1 });
     await expect(executor.place({
-      clientOrderId: 'cm-market', runId: 'r1', accountId: 'cm1', instrumentId: 'BTC/USD:BTC',
+      clientOrderId: 'cm-market', executorSessionId: 'r1', accountId: 'cm1', instrumentId: 'BTC/USD:BTC',
       side: 'sell', type: 'market', qty: 3, referencePrice: 60_000, basis: 'sig',
     }, account('testnet'))).resolves.toMatchObject({ qty: 3, price: 60000, notional: 300 });
 

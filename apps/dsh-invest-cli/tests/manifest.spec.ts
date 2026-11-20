@@ -18,7 +18,7 @@ it('只投影宿主动作:客户端动作不在这台机器上执行', () => {
 });
 
 it('多点号动作投影成「组 + 剩下的原样」', () => {
-  expect(commandOf(action('run.unknown.resolve'))).toEqual({ group: 'run', verb: 'unknown.resolve' });
+  expect(commandOf(action('session.unknown.resolve'))).toEqual({ group: 'session', verb: 'unknown.resolve' });
   expect(commandOf(action('account.list'))).toEqual({ group: 'account', verb: 'list' });
   expect(commandOf(action('strategy.signal.remove'))).toEqual({ group: 'strategy', verb: 'signal.remove' });
 });
@@ -28,22 +28,22 @@ it('无点号动作没有命令投影（只能走 call，免得撞内置命令�
 });
 
 it('findAction 按投影匹配，不按动作原名', () => {
-  const actions = [action('run.unknown.resolve'), action('account.list'), action('pause')];
-  expect(findAction(actions, 'run', 'unknown.resolve')?.name).toBe('run.unknown.resolve');
+  const actions = [action('session.unknown.resolve'), action('account.list'), action('pause')];
+  expect(findAction(actions, 'session', 'unknown.resolve')?.name).toBe('session.unknown.resolve');
   expect(findAction(actions, 'account', 'list')?.name).toBe('account.list');
-  expect(findAction(actions, 'run', 'unknown')).toBeUndefined();
+  expect(findAction(actions, 'session', 'unknown')).toBeUndefined();
 });
 
-it('--symbols 与 --run-id 从 schema 生成，必填可查', () => {
+it('--symbols 与 --executor-session-id 从 schema 生成，必填可查', () => {
   const specs = flagSpecsOf(
     action('x.y', {
       type: 'object',
-      required: ['runId'],
-      properties: { runId: { type: 'string' }, symbols: { type: 'array' } },
+      required: ['executorSessionId'],
+      properties: { executorSessionId: { type: 'string' }, symbols: { type: 'array' } },
     }),
   );
   expect(specs).toEqual([
-    { arg: 'runId', flag: 'run-id', required: true, type: 'string' },
+    { arg: 'executorSessionId', flag: 'executor-session-id', required: true, type: 'string' },
     { arg: 'symbols', flag: 'symbols', required: false, type: 'array' },
   ]);
 });

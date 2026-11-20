@@ -137,7 +137,7 @@ function textOf(value: string): string {
  * 审批卡片的 Markdown 明细。
  *
  * 宿主的问题面板把 `detail` 当 Markdown 渲染,所以这里用**字段列表**而不是一段
- * 内部日志:`start full-access live run run_xxx` 那种句子把人读的上下文(账户、
+ * 内部日志:`start full-access live executorSession run_xxx` 那种句子把人读的上下文(账户、
  * 模式、风控)全藏起来了。
  * @param request - 审批意图。
  * @param zh - 是否用中文(由 {@link approvalLocale} 决定,不在这里混排)。
@@ -150,14 +150,14 @@ function detailOf(request: RiskApprovalRequest, zh: boolean): string {
    * 唯一能拿到的、稳定的左侧留白。
    */
   const items: string[] = [];
-  if (request.kind === 'run-start') {
-    if (request.runName !== undefined && request.runName !== '') items.push(`**${textOf(request.runName)}**`);
-    items.push(`**Run** ${inlineCode(request.runId)}`);
+  if (request.kind === 'session-start') {
+    if (request.executorSessionName !== undefined && request.executorSessionName !== '') items.push(`**${textOf(request.executorSessionName)}**`);
+    items.push(`**Executor Session** ${inlineCode(request.executorSessionId)}`);
     if (request.execution !== undefined) items.push(`**${pick(zh, '模式', 'Mode')}** ${modeLabel(request.execution, zh)}`);
     if (request.riskRuleId !== undefined) items.push(`**${pick(zh, '风控', 'Risk')}** ${riskLabel(request.riskRuleId, zh)}`);
     if (request.accountLabel !== undefined) items.push(`**${pick(zh, '账户', 'Account')}** ${textOf(request.accountLabel)}`);
     items.push(pick(zh,
-      '批准后这条 Run 会立即开始按策略执行;拒绝不会删除 Run。',
+      '批准后这条 Executor Session 会立即开始按策略执行;拒绝不会删除 Executor Session。',
       'Approving starts it immediately; rejecting keeps it stopped.'));
     return items.map((item) => `- ${item}`).join('\n');
   }
@@ -171,7 +171,7 @@ function detailOf(request: RiskApprovalRequest, zh: boolean): string {
   items.push(`**${pick(zh, '价格', 'Price')}** ${price}`);
   if (notional !== undefined) items.push(`**${pick(zh, '名义', 'Notional')}** ${moneyOf(notional)}`);
   if (request.execution !== undefined) items.push(`**${pick(zh, '模式', 'Mode')}** ${modeLabel(request.execution, zh)}`);
-  if (request.runName !== undefined && request.runName !== '') items.push(`**Run** ${textOf(request.runName)}`);
+  if (request.executorSessionName !== undefined && request.executorSessionName !== '') items.push(`**Executor Session** ${textOf(request.executorSessionName)}`);
   if (request.accountLabel !== undefined) items.push(`**${pick(zh, '账户', 'Account')}** ${textOf(request.accountLabel)}`);
   if (request.riskRuleId !== undefined) items.push(`**${pick(zh, '风控', 'Risk')}** ${riskLabel(request.riskRuleId, zh)}`);
   items.push(pick(zh,
@@ -211,22 +211,22 @@ export function createHostApproval(
      * reason 给 `ctx.approval`(权限审批面,纯文本);detail 给问题面板(Markdown,
      * 有人读的字段列表)。两者不再共用一句内部日志。
      */
-    const reason = request.detail ?? (request.kind === 'run-start'
-      ? `start ${request.riskRuleId ?? 'full-access'} ${request.execution ?? 'live'} run ${request.runId}`
+    const reason = request.detail ?? (request.kind === 'session-start'
+      ? `start ${request.riskRuleId ?? 'full-access'} ${request.execution ?? 'live'} executorSession ${request.executorSessionId}`
       : (() => {
         const priceText = request.type === 'market'
           ? `market ~${request.referencePrice ?? '?'}`
           : `@ ${request.limitPrice ?? '?'}`;
-        return `place ${request.side ?? ''} ${request.qty ?? ''} ${request.instrumentId ?? ''} ${priceText} on run ${request.runId}`;
+        return `place ${request.side ?? ''} ${request.qty ?? ''} ${request.instrumentId ?? ''} ${priceText} on executorSession ${request.executorSessionId}`;
       })());
     const detail = request.detail ?? detailOf(request, zh);
-    const header = request.header ?? (request.kind === 'run-start'
-      ? pick(zh, '实盘 Run 审批', 'Live run approval')
+    const header = request.header ?? (request.kind === 'session-start'
+      ? pick(zh, '实盘 Executor Session 审批', 'Live executorSession approval')
       : pick(zh, '订单审批', 'Order approval'));
-    const question = request.question ?? (request.kind === 'run-start'
+    const question = request.question ?? (request.kind === 'session-start'
       ? request.execution === 'live'
-        ? pick(zh, '启动这条实盘 Run?', 'Start this live run?')
-        : pick(zh, '启动这条 Run?', 'Start this run?')
+        ? pick(zh, '启动这条实盘 Executor Session?', 'Start this live executorSession?')
+        : pick(zh, '启动这条 Executor Session?', 'Start this executorSession?')
       : request.kind === 'protective'
         ? pick(zh, '批准这笔保护单?', 'Approve this protective order?')
         : pick(zh, '批准这笔订单?', 'Approve this order?'));
@@ -268,7 +268,7 @@ export function createHostApproval(
             detail,
             options: [
               { label: approveLabel, description: pick(zh, '仅这一次放行,不会记住这个决定。', 'Once only; no standing permission.') },
-              { label: rejectLabel, description: pick(zh, '这次操作不会执行。', 'This action will not run.') },
+              { label: rejectLabel, description: pick(zh, '这次操作不会执行。', 'This action will not executorSession.') },
             ],
           }],
         });

@@ -540,8 +540,8 @@ export function TradingAccounts({ t, api, onChanged, onOpenExchange, sources }: 
   }
 
   /*
-   * paper 没有全局账户：paper 执行器只作为 Run 的后端，不出现在账户连接/新建里。
-   * 每条 Run 的纸面账户由 host 在创建 Run 时生成，账户列表里看不到。
+   * paper 没有全局账户：paper 执行器只作为 Executor Session 的后端，不出现在账户连接/新建里。
+   * 每条 Executor Session 的纸面账户由 host 在创建 Executor Session 时生成，账户列表里看不到。
    */
   const accountExecutors = executors.filter((item) =>
     item.mode !== 'paper' && item.id !== 'paper' && !item.id.startsWith('paper:'));

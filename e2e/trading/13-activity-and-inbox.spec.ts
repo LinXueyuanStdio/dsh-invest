@@ -1,18 +1,18 @@
 /**
- * 用户故事：活动属于 Run，待审批与审计属于工作区。
+ * 用户故事：活动属于 Executor Session，待审批与审计属于工作区。
  *
- * 行为轨迹：进交易 → 建 Strategy/Run（paper 执行器 + 起始资金）→ 打开 Run →
+ * 行为轨迹：进交易 → 建 Strategy/Executor Session（paper 执行器 + 起始资金）→ 打开 Executor Session →
  * 右侧 panel 切到「日志」看时间线 → 点面包屑末尾的 inbox 看「待审批与审计」。
  *
- * 这条钉的是**归属**：时间线是 Run 级证据（交易 + 事件 + Run 审计），入口是 Run
+ * 这条钉的是**归属**：时间线是 Executor Session 级证据（交易 + 事件 + Executor Session 审计），入口是 Executor Session
  * 右侧 panel 的「日志」页签（右栏只有决策/日志两档，输入 39）；待审批与审计是
- * 工作区级（跨 Run），入口在面包屑末尾，带待处理计数。
+ * 工作区级（跨 Executor Session），入口在面包屑末尾，带待处理计数。
  * 「投资」tab 全程只是图表，没有被这两处入口切走。
  */
 
 import { expect, test } from '@playwright/test';
 import {
-  attachStrategy, closeInbox, createStrategy, createRun, openInbox, openRunLogTab, openTrading, unique,
+  attachStrategy, closeInbox, createStrategy, createExecutorSession, openInbox, openExecutorSessionLogTab, openTrading, unique,
 } from './helpers.ts';
 
 /** 右侧栏的 tab 条：chip 由 dockkit 画，role=tab。 */
@@ -21,16 +21,16 @@ function stripOf(page: import('@playwright/test').Page) {
 }
 
 test.describe('US-10 活动与待审批各自的归属', () => {
-  test('Run 的活动在右侧 panel，工作区的 inbox 在面包屑末尾', async ({ page }, testInfo) => {
+  test('Executor Session 的活动在右侧 panel，工作区的 inbox 在面包屑末尾', async ({ page }, testInfo) => {
     await openTrading(page);
 
     const strategy = await createStrategy(page, unique('e2e-activity'), 'Activity Strategy');
     await attachStrategy(page, strategy);
-    await createRun(page, 'Activity Run', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
+    await createExecutorSession(page, 'Activity Executor Session', 'full-access', { executorId: 'paper:binance:spot', cash: '10000' });
 
-    // 管理工作区的列表里直接打开刚建的 Run。
-    await page.locator('[data-testid^="manage-run-open-"]').last().click();
-    await expect(page.locator('.dsh-invest-run-page')).toBeVisible({ timeout: 15_000 });
+    // 管理工作区的列表里直接打开刚建的 Executor Session。
+    await page.locator('[data-testid^="manage-session-open-"]').last().click();
+    await expect(page.locator('.dsh-invest-session-page')).toBeVisible({ timeout: 15_000 });
 
     const strip = stripOf(page);
     const chip = (label: string) => strip.getByRole('tab', {
@@ -45,12 +45,12 @@ test.describe('US-10 活动与待审批各自的归属', () => {
       await expect(page.getByTestId(id)).toBeVisible({ timeout: 15_000 });
     }
     await expect(page.getByTestId('feed-tab-activity')).toHaveCount(0);
-    const timeline = await openRunLogTab(page);
+    const timeline = await openExecutorSessionLogTab(page);
     await expect(page.getByTestId('feed-tab-log')).toHaveAttribute('aria-selected', 'true');
     await expect(timeline.locator('.dsh-invest-trade-log-row').first()).toBeVisible({ timeout: 15_000 });
-    // 新 Run 的第一条活动就是 run.created（Run 审计）—— 日志读的是本 Run 的 journal。
-    await expect(timeline).toContainText(/run\.created/i);
-    await page.screenshot({ path: testInfo.outputPath('us10-run-activity.png'), fullPage: true });
+    // 新 Executor Session 的第一条活动就是 session.created（Executor Session 审计）—— 日志读的是本 Executor Session 的 journal。
+    await expect(timeline).toContainText(/executorSession\.created/i);
+    await page.screenshot({ path: testInfo.outputPath('us10-session-activity.png'), fullPage: true });
 
     // 工作区级 inbox:入口在面包屑末尾,不在右侧动作区。
     const inboxButton = page.locator('.dsh-invest-workspace-breadcrumb [data-testid="trading-inbox"]');
@@ -60,8 +60,8 @@ test.describe('US-10 活动与待审批各自的归属', () => {
     await expect(inbox).toContainText(/审计|Audit/i);
     // 空态要说话,而不是一张空白表。
     await expect(inbox).toContainText(/没有待审批订单|No pending approvals/i);
-    // 审计读到的是工作区的账:刚才建的策略与 Run 都留了痕（paper 账户不写 accounts.json）。
-    await expect(inbox).toContainText(/strategy\.created|run\.created/i);
+    // 审计读到的是工作区的账:刚才建的策略与 Executor Session 都留了痕（paper 账户不写 accounts.json）。
+    await expect(inbox).toContainText(/strategy\.created|executorSession\.created/i);
     // Modal 有淡入动画:截图前等它落定,否则截到的是半透明的中间帧。
     await page.waitForTimeout(350);
     await page.screenshot({ path: testInfo.outputPath('us10-inbox.png'), fullPage: true });

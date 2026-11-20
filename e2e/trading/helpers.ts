@@ -364,15 +364,15 @@ export async function createStrategy(page: Page, id = unique('e2e-pf'), name = '
   await page.getByTestId('strategy-max-order').fill('100000');
   await page.getByTestId('strategy-allowlist').fill('BTC/USDT');
   await page.getByTestId('strategy-create').click();
-  await expect(page.locator('li.dsh-invest-trade-run').filter({ hasText: name }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('li.dsh-invest-trade-session').filter({ hasText: name }).first()).toBeVisible({ timeout: 15_000 });
   return id;
 }
 
 /**
  * 把策略挂到当前会话。
  *
- * 账户**不属于**策略（策略不绑账户）：paper 是 Run 的执行后端与起始资金，在
- * {@link createRun} 的 `paper` 参数里选；真实账户在 Run 表单的 `run-account` 里选。
+ * 账户**不属于**策略（策略不绑账户）：paper 是 Executor Session 的执行后端与起始资金，在
+ * {@link createExecutorSession} 的 `paper` 参数里选；真实账户在 Executor Session 表单的 `session-account` 里选。
  */
 export async function attachStrategy(page: Page, strategyId: string): Promise<void> {
   const attach = page.getByTestId(`strategy-${strategyId}-attach`);
@@ -395,12 +395,12 @@ export async function attachStrategy(page: Page, strategyId: string): Promise<vo
 }
 
 /**
- * 建一条 paper Run 并启动，返回它的隐藏 paper 账户 id。
+ * 建一条 paper Executor Session 并启动，返回它的隐藏 paper 账户 id。
  *
- * paper 账本随 Run 生成（`paper:<runId>:…`），Vela 下单面板按这个 id 选执行目标；
- * 所以要先在交易页用真实点击建 Strategy/Run，再回图表用它下单。
+ * paper 账本随 Executor Session 生成（`paper:<executorSessionId>:…`），Vela 下单面板按这个 id 选执行目标；
+ * 所以要先在交易页用真实点击建 Strategy/Executor Session，再回图表用它下单。
  * @param page - Playwright 页面。
- * @param name - Run 显示名（同时作为 Strategy 名）。
+ * @param name - Executor Session 显示名（同时作为 Strategy 名）。
  * @param executorId - paper 执行器 id。
  * @param cash - 起始资金。
  * @returns paper 账户 id。
@@ -414,64 +414,64 @@ export async function createPaperRun(
   await openTrading(page);
   const strategy = await createStrategy(page, unique('e2e-paper'), name);
   await attachStrategy(page, strategy);
-  await createRun(page, name, 'full-access', { executorId, cash });
-  await startRun(page);
+  await createExecutorSession(page, name, 'full-access', { executorId, cash });
+  await startExecutorSession(page);
   const workspacePath = process.env['DSH_E2E_WORKSPACE'];
-  const accountId = await page.evaluate(async ({ runName, workspace }) => {
+  const accountId = await page.evaluate(async ({ executorSessionName, workspace }) => {
     const response = await fetch('/dsh-invest/trading/state', {
       headers: workspace === undefined || workspace === '' ? {} : { 'x-dsh-invest-workspace': workspace },
     });
     const state = await response.json() as {
-      runs?: Array<{ name?: string; execution?: { accounts?: Array<{ accountId?: string }> } }>;
+      executorSessions?: Array<{ name?: string; execution?: { accounts?: Array<{ accountId?: string }> } }>;
     };
-    return state.runs?.find((run) => run.name === runName)?.execution?.accounts?.[0]?.accountId ?? '';
-  }, { runName: name, workspace: workspacePath });
-  if (accountId === '') throw new Error(`paper run ${name} has no account`);
+    return state.executorSessions?.find((executorSession) => executorSession.name === executorSessionName)?.execution?.accounts?.[0]?.accountId ?? '';
+  }, { executorSessionName: name, workspace: workspacePath });
+  if (accountId === '') throw new Error(`paper executorSession ${name} has no account`);
   return accountId;
 }
 
 /**
- * 创建一个 Run。
+ * 创建一个 Executor Session。
  *
  * `paper` 给出执行后端与起始资金（如 `{ executorId: 'paper:binance:spot', cash: '10000' }`）：
- * paper 账本属于 Run，host 在创建时生成隐藏账户，所以这里不选全局账户。
+ * paper 账本属于 Executor Session，host 在创建时生成隐藏账户，所以这里不选全局账户。
  */
-export async function createRun(
+export async function createExecutorSession(
   page: Page,
-  name = 'E2E Run',
+  name = 'E2E Executor Session',
   riskRuleId: 'full-access' | 'human-approval' = 'full-access',
   paper?: { readonly executorId: string; readonly cash?: string },
 ): Promise<string> {
-  const slug = unique('e2e-run');
+  const slug = unique('e2e-session');
   if (paper !== undefined) {
-    await page.getByTestId('run-paper-executor').selectOption(paper.executorId);
-    await page.getByTestId('run-paper-cash').fill(paper.cash ?? '10000');
+    await page.getByTestId('session-paper-executor').selectOption(paper.executorId);
+    await page.getByTestId('session-paper-cash').fill(paper.cash ?? '10000');
   }
-  await page.getByTestId('run-name').fill(name);
-  await page.getByTestId('run-slug').fill(slug);
-  await page.getByTestId('run-risk').selectOption(riskRuleId);
-  await page.getByTestId('run-create').click();
-  await expect(page.locator('li.dsh-invest-trade-run').filter({ hasText: name }).first()).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('session-name').fill(name);
+  await page.getByTestId('session-slug').fill(slug);
+  await page.getByTestId('session-risk').selectOption(riskRuleId);
+  await page.getByTestId('session-create').click();
+  await expect(page.locator('li.dsh-invest-trade-session').filter({ hasText: name }).first()).toBeVisible({ timeout: 15_000 });
   return slug;
 }
 
 /**
- * 启动最新创建的 Run，并打开它的详情页。
+ * 启动最新创建的 Executor Session，并打开它的详情页。
  *
- * Run 页的「开始交易」只复制一条连接提示词（由会话里的 Agent 接管），不再由界面
- * 直接发 start/resume —— 所以故事自己走同一条 host 路由把 Run 拉起来。`session`
- * 头必须带上：`startRun` 会把发起者记成运营会话，盯盘据此解析工作区与代理。
+ * Executor Session 页的「开始交易」只复制一条连接提示词（由会话里的 Agent 接管），不再由界面
+ * 直接发 start/resume —— 所以故事自己走同一条 host 路由把 Executor Session 拉起来。`session`
+ * 头必须带上：`startExecutorSession` 会把发起者记成运营会话，盯盘据此解析工作区与代理。
  * @param page - Playwright 页面。
  * @param options.allowedOnce - live + 自动风控下 host 要求的一次人类确认。
  */
-export async function startRun(page: Page, options?: { readonly allowedOnce?: boolean }): Promise<void> {
+export async function startExecutorSession(page: Page, options?: { readonly allowedOnce?: boolean }): Promise<void> {
   await page.waitForTimeout(600);
-  // 新建的 Run 在管理工作区列表里；列表项的 testid 就带着 run id。
-  const open = page.locator('[data-testid^="manage-run-open-"]').last();
+  // 新建的 Executor Session 在管理工作区列表里；列表项的 testid 就带着 executorSession id。
+  const open = page.locator('[data-testid^="manage-session-open-"]').last();
   await expect(open).toBeVisible({ timeout: 15_000 });
   const testId = await open.getAttribute('data-testid') ?? '';
-  const runId = testId.slice('manage-run-open-'.length);
-  const started = await page.evaluate(async ({ runId, allowedOnce }) => {
+  const executorSessionId = testId.slice('manage-session-open-'.length);
+  const started = await page.evaluate(async ({ executorSessionId, allowedOnce }) => {
     const keys = Object.keys(localStorage);
     const sessionPrefix = 'dsh-invest:session-workspace:';
     const viewPrefix = 'dsh-invest:workspace-view:';
@@ -480,7 +480,7 @@ export async function startRun(page: Page, options?: { readonly allowedOnce?: bo
     const sessionId = sessionKey !== undefined
       ? sessionKey.slice(sessionPrefix.length)
       : viewKey === undefined ? '' : viewKey.slice(viewPrefix.length);
-    const response = await fetch(`/dsh-invest/trading/runs/${encodeURIComponent(runId)}/start`, {
+    const response = await fetch(`/dsh-invest/trading/sessions/${encodeURIComponent(executorSessionId)}/start`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -488,18 +488,18 @@ export async function startRun(page: Page, options?: { readonly allowedOnce?: bo
       },
       body: JSON.stringify(allowedOnce ? { approval: 'allowed-once' } : {}),
     });
-    return { runId, status: response.status, body: await response.text() };
-  }, { runId, allowedOnce: options?.allowedOnce === true });
+    return { executorSessionId, status: response.status, body: await response.text() };
+  }, { executorSessionId, allowedOnce: options?.allowedOnce === true });
   expect(started.status, JSON.stringify(started)).toBe(200);
   await open.click();
   // running 的唯一可靠标志是 Stop 出现:非运行时控制组换成「开始交易」。
   await expect(page.locator('[data-testid$="-stop"]').first()).toBeVisible({ timeout: 15_000 });
 }
 
-/** 在手工下单里选中新 Run（故事共享工作区时，默认选中的可能是上一个 Run）。 */
+/** 在手工下单里选中新 Executor Session（故事共享工作区时，默认选中的可能是上一个 Executor Session）。 */
 export async function selectRun(page: Page, name: string): Promise<void> {
-  // 旧平铺页有 Run 选择器；新 Run 页已经按 runId 定域，不需要再选。
-  const picker = page.getByLabel(/Select a run|选择 Run/i).first();
+  // 旧平铺页有 Executor Session 选择器；新 Executor Session 页已经按 executorSessionId 定域，不需要再选。
+  const picker = page.getByLabel(/Select a executorSession|选择 Executor Session/i).first();
   if (!(await picker.count() > 0)) return;
   await picker.selectOption({ label: name });
   await page.waitForTimeout(300);
@@ -508,7 +508,7 @@ export async function selectRun(page: Page, name: string): Promise<void> {
 /**
  * 打开手动下单抽屉(Header 的「手动下单」按钮)。
  *
- * 下单表单从 Run 页内联搬进了 portal 到 body 的抽屉,所以「填数量」之前必须先把
+ * 下单表单从 Executor Session 页内联搬进了 portal 到 body 的抽屉,所以「填数量」之前必须先把
  * 抽屉打开 —— 这是真实用户多出来的一步,不是测试的绕路。
  * @param page - Playwright 页面。
  * @returns 抽屉根节点。
@@ -525,7 +525,7 @@ export async function openManualOrder(page: Page): Promise<Locator> {
 }
 
 /**
- * 过「首次手动下单」的风险门:只有这个 Run 的第一次下单会出现清单与勾选框。
+ * 过「首次手动下单」的风险门:只有这个 Executor Session 的第一次下单会出现清单与勾选框。
  *
  * 已经确认过(或已经勾选)时什么也不做,所以同一个故事里连续下两单不需要分支。
  * @param page - Playwright 页面。
@@ -549,15 +549,15 @@ export async function placePaperOrder(page: Page, qty = '0.001', price = '10000'
 }
 
 /**
- * 切到 Run 右侧 panel 的「日志」页签,返回它的列表。
+ * 切到 Executor Session 右侧 panel 的「日志」页签,返回它的列表。
  *
- * 日志是 **Run 级** 的证据面:交易记录 + 事件 + Run 审计,按时间倒序。它和决策
+ * 日志是 **Executor Session 级** 的证据面:交易记录 + 事件 + Executor Session 审计,按时间倒序。它和决策
  * 构成右栏仅有的两档(输入 39),没有独立的「活动」页签。要求调用方已经停在某个
- * Run 的详情页(只有那里有这个 panel)。
+ * Executor Session 的详情页(只有那里有这个 panel)。
  * @param page - Playwright 页面。
  * @returns 日志列表(`decision-feed` 那个 ul)。
  */
-export async function openRunLogTab(page: Page): Promise<Locator> {
+export async function openExecutorSessionLogTab(page: Page): Promise<Locator> {
   await page.getByTestId('feed-tab-log').click({ timeout: 8000 });
   const feed = page.getByTestId('decision-feed');
   await expect(feed).toBeVisible({ timeout: 8_000 });

@@ -2,7 +2,7 @@
  * 执行器注册表。
  *
  * 核心只内置 paper；testnet/live 由插件注册。这张表是「谁能真正 place」的唯一
- * 入口 —— Run 的账户 `executorId` 决定它用哪一个，缺失时启动 Run 直接失败，
+ * 入口 —— Executor Session 的账户 `executorId` 决定它用哪一个，缺失时启动 Executor Session 直接失败，
  * 不会静默退回 paper。
  *
  * @module dsh-invest/host/trading/executors
@@ -60,7 +60,7 @@ export interface TradingExecutor {
   /**
    * 是否出现在 `/executors` 的“可新建”列表里。
    *
-   * 插件可以用它把执行器从可新建列表里隐藏，但保留给已有账户/历史 Run ——
+   * 插件可以用它把执行器从可新建列表里隐藏，但保留给已有账户/历史 Executor Session ——
    * runtime 仍然要能找到它，所以不能从注册表删掉，只能由路由过滤。
    */
   readonly selectable?: boolean;
@@ -88,32 +88,32 @@ export interface TradingExecutor {
    */
   snapshot?(account: TradingAccount): Promise<{ cash: number; positions: readonly HoldingView[]; equity?: number }>;
   /**
-   * 可选：**某一条 Run** 的账户快照。
+   * 可选：**某一条 Executor Session** 的账户快照。
    *
-   * 有些执行器的账本按 Run 存（例如 paper），而 `snapshot` 只答「账户当前状态」。
-   * 当宿主明确点名一条 Run（Run 详情页、`result.json` 采样）时优先用它。
-   * testnet/live 不需要实现：交易所的账户状态不分 Run。
+   * 有些执行器的账本按 Executor Session 存（例如 paper），而 `snapshot` 只答「账户当前状态」。
+   * 当宿主明确点名一条 Executor Session（Executor Session 详情页、`result.json` 采样）时优先用它。
+   * testnet/live 不需要实现：交易所的账户状态不分 Executor Session。
    */
-  snapshotRun?(account: TradingAccount, runId: string): Promise<{ cash: number; positions: readonly HoldingView[]; equity?: number }>;
+  snapshotExecutorSession?(account: TradingAccount, executorSessionId: string): Promise<{ cash: number; positions: readonly HoldingView[]; equity?: number }>;
   /**
-   * 可选：账本由执行器持有时，返回一条 Run 的**当前状态**（可 JSON 序列化）。
+   * 可选：账本由执行器持有时，返回一条 Executor Session 的**当前状态**（可 JSON 序列化）。
    *
-   * 核心不解释这个 blob，只把它写进该 Run 的 `checkpoint.json` 的 `state`；
-   * 恢复时原样交回 {@link restoreState}。这就是「账本在 Run 目录、计算在执行器」
+   * 核心不解释这个 blob，只把它写进该 Executor Session 的 `checkpoint.json` 的 `state`；
+   * 恢复时原样交回 {@link restoreState}。这就是「账本在 Executor Session 目录、计算在执行器」
    * 的接缝：paper 的现金/持仓/资金费游标都归执行器，落盘归核心。
    *
-   * 只给按 Run 记账的执行器（paper）实现；live/testnet 的状态在交易所。
-   * @param runId - 要读的 Run。
+   * 只给按 Executor Session 记账的执行器（paper）实现；live/testnet 的状态在交易所。
+   * @param executorSessionId - 要读的 Executor Session。
    * @returns 可序列化状态；还没有账本时 `undefined`。
    */
-  readState?(runId: string): unknown;
+  readState?(executorSessionId: string): unknown;
   /**
    * 可选：恢复 {@link readState} 写下的状态。
    *
-   * 宿主重启后、Run 处于 `interrupted` 时调用；实现方应当只接受自己写过的形状，
+   * 宿主重启后、Executor Session 处于 `interrupted` 时调用；实现方应当只接受自己写过的形状，
    * 坏数据必须抛错，不能静默清空一本可能有仓位的账。
    */
-  restoreState?(runId: string, state: unknown): void;
+  restoreState?(executorSessionId: string, state: unknown): void;
   /** 可选：真实账户的未成交订单。 */
   openOrders?(account: TradingAccount): Promise<readonly unknown[]>;
   /** 可选：撤单；paper 立即成交，没有可撤订单。 */

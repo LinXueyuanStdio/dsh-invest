@@ -29,7 +29,7 @@ function account(
 }
 
 const intent = {
-  clientOrderId: 'c1', runId: 'r1', accountId: 'fut1', instrumentId: 'BTC/USDT',
+  clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT',
   side: 'buy' as const, type: 'limit' as const, qty: 0.01, limitPrice: 60_000, basis: 'sig',
 };
 
@@ -83,7 +83,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
   });
 
   it('复用 Binance 的符号写法,但凭据前缀是永续自己的', () => {
-    expect(binanceSymbol('BTC/USDT')).toBe('BTCUSDT');
+    expect(binanceSymbol('BTC/USDT:USDT')).toBe('BTCUSDT');
     expect(binanceSymbol('BINANCEFUTURES:BTCUSDT')).toBe('BTCUSDT');
     expect(binanceFuturesCredentialPrefix(account('testnet'))).toBe('BINANCE_FUTURES_TESTNET');
     expect(binanceFuturesCredentialPrefix(account('live'))).toBe('BINANCE_FUTURES');
@@ -100,7 +100,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     });
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1000 });
     await expect(executor.place({ ...intent, qty: 0.0123, limitPrice: 60000.05 }, account('testnet'))).resolves.toMatchObject({
-      clientOrderId: 'c1', accountId: 'fut1', instrumentId: 'BTC/USDT', side: 'buy',
+      clientOrderId: 'c1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT', side: 'buy',
       qty: 0.012, notional: 720.001, feeNotional: 0, at: 1000, venueOrderId: '11',
     });
 
@@ -141,7 +141,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     });
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
     await expect(executor.place({
-      clientOrderId: 'c-market', runId: 'r1', accountId: 'fut1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT',
       side: 'sell', type: 'market', qty: 1.9, referencePrice: 60000, basis: 'sig',
     }, account('testnet'))).resolves.toMatchObject({ qty: 1, notional: 60000 });
 
@@ -205,7 +205,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       },
     });
     await expect(executor.place({
-      clientOrderId: 'c-market', runId: 'r1', accountId: 'fut1', instrumentId: 'BTC/USDT',
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT',
       side: 'buy', type: 'market', qty: 1, referencePrice: 60000, basis: 'sig',
     }, account('testnet'))).resolves.toMatchObject({ qty: 1, notional: 60000 });
   });
@@ -323,7 +323,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       },
     });
     await expect(executor.place({
-      clientOrderId: 'c-market', runId: 'r1', accountId: 'fut1', instrumentId: 'BTC/USDC',
+      clientOrderId: 'c-market', executorSessionId: 'r1', accountId: 'fut1', instrumentId: 'BTC/USDC',
       side: 'buy', type: 'market', qty: 1.239, referencePrice: 60000, basis: 'sig',
     }, account('testnet'))).resolves.toMatchObject({ qty: 1.23 });
     const post = urls.find((url) => url.includes('/fapi/v1/order?'))!;
@@ -358,8 +358,8 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       cash: 1000,
       equity: 1015,
       positions: [
-        { instrumentId: 'BTC/USDT', qty: 0.5, avgPrice: 60000, markPrice: 61000, notional: 30500 },
-        { instrumentId: 'ETH/USDT', qty: -2, avgPrice: 3000, markPrice: 2900, notional: 5800 },
+        { instrumentId: 'BTC/USDT:USDT', qty: 0.5, avgPrice: 60000, markPrice: 61000, notional: 30500 },
+        { instrumentId: 'ETH/USDT:USDT', qty: -2, avgPrice: 3000, markPrice: 2900, notional: 5800 },
       ],
     });
   });
@@ -379,7 +379,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     await expect(executor.snapshot?.(account('testnet'))).resolves.toEqual({
       cash: 100,
       equity: 95,
-      positions: [{ instrumentId: 'BTC/USDT', qty: 0.001, avgPrice: 60000, markPrice: 60000, notional: 60 }],
+      positions: [{ instrumentId: 'BTC/USDT:USDT', qty: 0.001, avgPrice: 60000, markPrice: 60000, notional: 60 }],
     });
   });
 
@@ -398,11 +398,11 @@ describe('Binance USDⓈ-M 永续执行器', () => {
       fetch: async () => reply(responses),
     });
     await expect(make(1).snapshot?.(account('testnet'))).resolves.toMatchObject({
-      positions: [{ instrumentId: 'BTC/USDT' }],
+      positions: [{ instrumentId: 'BTC/USDT:USDT' }],
     });
     await expect(make().snapshot?.(account('testnet'))).resolves.toMatchObject({
       positions: [
-        { instrumentId: 'BTC/USDT' },
+        { instrumentId: 'BTC/USDT:USDT' },
         { instrumentId: 'WEIRD', qty: 2, notional: 12 },
       ],
     });
@@ -475,7 +475,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
 
   it('查条件单状态:普通订单报 -2013 时回落到条件单账', async () => {
     const order = {
-      resting: true as const, clientOrderId: 'stop1', accountId: 'fut1', instrumentId: 'BTC/USDT',
+      resting: true as const, clientOrderId: 'stop1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT',
       side: 'sell' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
     };
     const armed = createBinanceFuturesExecutor({
@@ -610,7 +610,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
 
   it('查询挂单:状态映射、手续费与失败降级', async () => {
     const order = {
-      resting: true as const, clientOrderId: 'c1', accountId: 'fut1', instrumentId: 'BTC/USDT',
+      resting: true as const, clientOrderId: 'c1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT',
       side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
     };
     const partial = createBinanceFuturesExecutor({
@@ -651,7 +651,7 @@ describe('Binance USDⓈ-M 永续执行器', () => {
 
   it('查询挂单需要凭据,并把交易所错误原样抛出', async () => {
     const order = {
-      resting: true as const, clientOrderId: 'c1', accountId: 'fut1', instrumentId: 'BTC/USDT',
+      resting: true as const, clientOrderId: 'c1', accountId: 'fut1', instrumentId: 'BTC/USDT:USDT',
       side: 'buy' as const, type: 'limit' as const, qty: 0.01, price: 60000, filledQty: 0, createdAt: 1,
     };
     const missing = createBinanceFuturesExecutor({ env: {}, fetch: async () => reply({}) });
@@ -795,8 +795,8 @@ describe('Binance USDⓈ-M 永续执行器', () => {
     const executor = createBinanceFuturesExecutor({ env: creds, fetch, now: () => 1 });
     await expect(executor.snapshot?.(account('testnet'))).resolves.toMatchObject({
       positions: [
-        { instrumentId: 'BTC/USDT', liquidationPrice: 55000, leverage: 5, marginMode: 'isolated' },
-        { instrumentId: 'ETH/USDT', leverage: 3, marginMode: 'cross' },
+        { instrumentId: 'BTC/USDT:USDT', liquidationPrice: 55000, leverage: 5, marginMode: 'isolated' },
+        { instrumentId: 'ETH/USDT:USDT', leverage: 3, marginMode: 'cross' },
       ],
     });
     const snapshot = await executor.snapshot?.(account('testnet')) as unknown as { positions: Array<Record<string, unknown>> };

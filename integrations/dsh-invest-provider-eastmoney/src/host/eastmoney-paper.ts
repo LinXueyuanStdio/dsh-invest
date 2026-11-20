@@ -2,8 +2,8 @@
  * 东方财富 A 股/场内基金模拟盘执行器（`paper:<venue>:<etf|stock>`）。
  *
  * 接缝与 Binance 现货模拟盘同形：价格与 instrument 只来自宿主注入的本地湖
- * （`ExecutorScope.paper`，只读、不出网），账本按 Run 记，`readState` /
- * `restoreState` 交给核心写进该 Run 的 `checkpoint.json`，执行器自己不落文件。
+ * （`ExecutorScope.paper`，只读、不出网），账本按 Executor Session 记，`readState` /
+ * `restoreState` 交给核心写进该 Executor Session 的 `checkpoint.json`，执行器自己不落文件。
  *
  * 与币圈模拟盘的差别全部来自 A 股规则：
  *  · **一手 100 股**：买入数量必须是 100 的整数倍；卖出只在「整笔清仓」时允许
@@ -82,7 +82,7 @@ interface PositionState {
   boughtOn: string;
 }
 
-/** 一条 Run 的模拟账。 */
+/** 一条 Executor Session 的模拟账。 */
 interface RunBook {
   cash: number;
   realizedPnl: number;
@@ -143,9 +143,9 @@ export interface EastmoneyPaperOptions {
 export interface EastmoneyPaperExecutor extends TradingExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
   snapshot(account: TradingAccount): Promise<EastmoneyPaperSnapshot>;
-  snapshotRun(account: TradingAccount, runId: string): Promise<EastmoneyPaperSnapshot>;
-  readState(runId: string): unknown;
-  restoreState(runId: string, state: unknown): void;
+  snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<EastmoneyPaperSnapshot>;
+  readState(executorSessionId: string): unknown;
+  restoreState(executorSessionId: string, state: unknown): void;
 }
 
 /** 报价缓存时间：一个 bar 的收盘价在一次快照里不该被重复读多次。 */
@@ -267,12 +267,12 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
     return bar.close;
   }
 
-  function bookOf(account: TradingAccount, runId: string): RunBook {
-    const existing = books.get(runId);
+  function bookOf(account: TradingAccount, executorSessionId: string): RunBook {
+    const existing = books.get(executorSessionId);
     if (existing !== undefined) return existing;
     const startingEquity = finite(account.balance) && account.balance >= 0 ? account.balance : 10_000;
     const created: RunBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, seq: 0, startingEquity };
-    books.set(runId, created);
+    books.set(executorSessionId, created);
     return created;
   }
 
@@ -373,8 +373,8 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
     };
   }
 
-  async function snapshotOf(account: TradingAccount, runId: string): Promise<EastmoneyPaperSnapshot> {
-    const book = bookOf(account, runId);
+  async function snapshotOf(account: TradingAccount, executorSessionId: string): Promise<EastmoneyPaperSnapshot> {
+    const book = bookOf(account, executorSessionId);
     settle(book, now());
     let positionsValue = 0;
     const positions: HoldingView[] = [];
@@ -419,7 +419,7 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
         throw executionError('not-covered', `eastmoney-paper-instrument-invalid: ${intent.instrumentId}`);
       }
       const price = await fillPriceOf(intent);
-      return applyFill(bookOf(account, intent.runId), intent, code, price, now());
+      return applyFill(bookOf(account, intent.executorSessionId), intent, code, price, now());
     },
 
     async cancel() {
@@ -435,12 +435,12 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
       return { cash, positions: [], equity: cash, realizedPnl: 0, fees: 0 };
     },
 
-    async snapshotRun(account, runId) {
-      return await snapshotOf(account, runId);
+    async snapshotExecutorSession(account, executorSessionId) {
+      return await snapshotOf(account, executorSessionId);
     },
 
-    readState(runId) {
-      const book = books.get(runId);
+    readState(executorSessionId) {
+      const book = books.get(executorSessionId);
       if (book === undefined) return undefined;
       settle(book, now());
       const positions: PositionBlob[] = Object.entries(book.positions).map(([code, position]) => {
@@ -471,9 +471,9 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
       return state;
     },
 
-    restoreState(runId, state) {
+    restoreState(executorSessionId, state) {
       const parsed = parseState(state);
-      books.set(runId, parsed.book);
+      books.set(executorSessionId, parsed.book);
       const at = now();
       for (const [code, price] of parsed.marks) marks.set(code, { at, price });
     },

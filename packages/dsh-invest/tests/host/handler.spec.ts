@@ -1204,7 +1204,7 @@ describe('交易路由接线', () => {
         method: 'GET', url: '/trading/state', socket: { remoteAddress: '127.0.0.1' },
       }, response);
       expect(status).toBe(200);
-      expect(JSON.parse(body).runs).toEqual([]);
+      expect(JSON.parse(body).executorSessions).toEqual([]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -1224,13 +1224,13 @@ describe('行情到触发器的接线', () => {
       const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
       if (!strategy.ok) throw new Error(strategy.message);
       await runtime.strategies.create(strategy.value, 0);
-      const run = await runtime.createRun({
+      const executorSession = await runtime.createExecutorSession({
         strategyId: 'pf1',
         execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
         name: 'one', slug: 'one',
       });
-      await runtime.startRun(run.id);
-      await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
+      await runtime.startExecutorSession(executorSession.id);
+      await runtime.addTrigger({ id: 't1', executorSessionId: executorSession.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
       let price = 99;
       const feed = {
         async bars() { return { bars: [{ time: 1, open: price, high: price, low: price, close: price }], asOf: 1 }; },
@@ -1245,16 +1245,16 @@ describe('行情到触发器的接线', () => {
       await send();
       price = 101;
       await send();
-      const events = await runtime.readJournal(run.id, 'events');
+      const events = await runtime.readJournal(executorSession.id, 'events');
       expect(events.records.some((record) => record.type === 'signal')).toBe(true);
 
-      await runtime.addTrigger({ id: 't2', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 200, direction: 'above', cooldownMs: 0 });
-      const before = (await runtime.readJournal(run.id, 'events')).records.length;
+      await runtime.addTrigger({ id: 't2', executorSessionId: executorSession.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 200, direction: 'above', cooldownMs: 0 });
+      const before = (await runtime.readJournal(executorSession.id, 'events')).records.length;
       price = 201;
       await (handler as unknown as (req: unknown, res: unknown) => Promise<void>)({
         method: 'GET', url: '/data/binance/bars?ticker=BTCUSDT&timeframe=60&from=1&to=2', socket: { remoteAddress: '127.0.0.1' },
       }, { statusCode: 0, setHeader() {}, end() {} });
-      expect((await runtime.readJournal(run.id, 'events')).records.length).toBe(before);
+      expect((await runtime.readJournal(executorSession.id, 'events')).records.length).toBe(before);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -1271,13 +1271,13 @@ describe('行情到触发器的接线', () => {
       const strategy = parseStrategy({ id: 'pf1', name: 'P', slug: 'main' });
       if (!strategy.ok) throw new Error(strategy.message);
       await runtime.strategies.create(strategy.value, 0);
-      const run = await runtime.createRun({
+      const executorSession = await runtime.createExecutorSession({
         strategyId: 'pf1',
         execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
         name: 'one', slug: 'one',
       });
-      await runtime.startRun(run.id);
-      await runtime.addTrigger({ id: 't1', runId: run.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
+      await runtime.startExecutorSession(executorSession.id);
+      await runtime.addTrigger({ id: 't1', executorSessionId: executorSession.id, instrumentId: 'binance:BTCUSDT', kind: 'price.cross', threshold: 100, direction: 'above', cooldownMs: 0 });
       let price = 99;
       const feed = {
         async bars() { return { bars: [{ time: 1, open: price, high: price, low: price, close: price }], asOf: 1 }; },
@@ -1298,7 +1298,7 @@ describe('行情到触发器的接线', () => {
         }, { statusCode: 0, setHeader() {}, end() {} });
       };
       const signalsOf = async (): Promise<number> =>
-        (await runtime.readJournal(run.id, 'events')).records.filter((record) => record.type === 'signal').length;
+        (await runtime.readJournal(executorSession.id, 'events')).records.filter((record) => record.type === 'signal').length;
 
       await send('');
       expect(observed).toEqual([99]);

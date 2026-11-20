@@ -43,7 +43,7 @@ function fakeApi(options: { accounts?: TradingAccount[]; fail?: boolean; executo
       return {
         accounts: { items: options.accounts ?? [], revision: 3 },
         strategies: { items: [], revision: 0 },
-        runs: [],
+        executorSessions: [],
       } as unknown as TradingState;
     },
     async listExecutors() { return options.executors ?? EXECUTORS; },
@@ -59,19 +59,19 @@ function fakeApi(options: { accounts?: TradingAccount[]; fail?: boolean; executo
     async listTriggerStates() { return []; },
     async openOrders() { return []; },
     async cancelOrder() { return true; },
-    async reconcileRun() { return { ok: true }; },
+    async reconcileExecutorSession() { return { ok: true }; },
     async addTrigger() { return {}; },
     async removeTrigger() { return true; },
     async attachStrategy() { return {}; },
     async detachStrategy() { return {}; },
     async createStrategy() { return {}; },
-    async createRun() { return {}; },
-    async startRun() { return {}; },
-    async pauseRun() { return {}; },
-    async stopRun() { return {}; },
-    async resumeRun() { return {}; },
-    async readRunReport() { return {}; },
-    async readRunJournal() { return { records: [], lastSeq: 0, badTail: false }; },
+    async createExecutorSession() { return {}; },
+    async startExecutorSession() { return {}; },
+    async pauseExecutorSession() { return {}; },
+    async stopExecutorSession() { return {}; },
+    async resumeExecutorSession() { return {}; },
+    async readExecutorSessionReport() { return {}; },
+    async readExecutorSessionJournal() { return { records: [], lastSeq: 0, badTail: false }; },
     async placeOrder() { return {}; },
     async decideApproval() { return {}; },
     async cancelApproval() { return true; },
@@ -140,7 +140,7 @@ describe('TradingAccounts', () => {
     ] });
     const view = mount(<TradingAccounts t={t} api={api} />);
     await flush(() => {});
-    // paper 是 Run 的后端，不是用户可管理的账户提供商。
+    // paper 是 Executor Session 的后端，不是用户可管理的账户提供商。
     expect(view.query('[data-testid="provider-paper-connect"]')).toBeNull();
     expect(view.query('[data-testid="provider-binance-connect"]')).not.toBeNull();
     view.unmount();

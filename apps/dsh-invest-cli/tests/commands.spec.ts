@@ -23,9 +23,9 @@ const ACTIONS: readonly InvestActionInfo[] = [
     idempotency: 'pure',
   },
   {
-    name: 'run.start',
+    name: 'session.start',
     side: 'host',
-    title: '启动 Run',
+    title: '启动 Executor Session',
     args: {
       type: 'object',
       required: ['strategyId'],
@@ -40,7 +40,7 @@ const ACTIONS: readonly InvestActionInfo[] = [
     timeoutMs: 30000,
   },
   {
-    name: 'run.unknown.resolve',
+    name: 'session.unknown.resolve',
     side: 'host',
     title: '解析未知订单',
     args: { type: 'object' },
@@ -152,8 +152,8 @@ it('list：按组输出「组标题 + 一行一个动作」', async () => {
   expect(out.join('')).toBe(
     'account\n' +
       '  list  列出账户\n' +
-      'run\n' +
-      '  start  启动 Run\n' +
+      'session\n' +
+      '  start  启动 Executor Session\n' +
       '  unknown.resolve  解析未知订单\n' +
       'trade\n' +
       '  place  下单\n',
@@ -163,9 +163,9 @@ it('list：按组输出「组标题 + 一行一个动作」', async () => {
 it('list --group 只留那一组', async () => {
   const { io, out } = capture();
 
-  expect(await main(['list', '--group', 'run'], io)).toBe(0);
+  expect(await main(['list', '--group', 'session'], io)).toBe(0);
 
-  expect(out.join('')).toBe('run\n  start  启动 Run\n  unknown.resolve  解析未知订单\n');
+  expect(out.join('')).toBe('session\n  start  启动 Executor Session\n  unknown.resolve  解析未知订单\n');
 });
 
 it('list --group 不认识的组 → 用法错误 2，并列出可用的组', async () => {
@@ -203,7 +203,7 @@ it('list --json：原始 manifest；--group 时 actions 被筛过、宿主字段
 it('list 不接受位置参数', async () => {
   const { io, out, err } = capture();
 
-  expect(await main(['list', 'run'], io)).toBe(2);
+  expect(await main(['list', 'session'], io)).toBe(2);
 
   expect(out).toEqual([]);
   expect(err.join('')).toContain('--group');
@@ -257,11 +257,11 @@ it('help <组> <动作>：title、idempotency、timeoutMs、必填、每个参�
     },
   });
 
-  expect(await main(['help', 'run', 'start'], io)).toBe(0);
+  expect(await main(['help', 'session', 'start'], io)).toBe(0);
 
   expect(err).toEqual([]);
   const text = out.join('');
-  expect(text).toContain('run.start  启动 Run');
+  expect(text).toContain('session.start  启动 Executor Session');
   expect(text).toContain('side         host');
   expect(text).toContain('idempotency  mutable');
   expect(text).toContain('timeoutMs    30000');
@@ -277,9 +277,9 @@ it('help <组> <动作>：title、idempotency、timeoutMs、必填、每个参�
 it('help 只给组：只列这一组的动作', async () => {
   const { io, out } = capture();
 
-  expect(await main(['help', 'run'], io)).toBe(0);
+  expect(await main(['help', 'session'], io)).toBe(0);
 
-  expect(out.join('')).toBe('run\n  start  启动 Run\n  unknown.resolve  解析未知订单\n');
+  expect(out.join('')).toBe('session\n  start  启动 Executor Session\n  unknown.resolve  解析未知订单\n');
 });
 
 it('help 不认识的组 → 2；组认识但动作不认识 → 8', async () => {
@@ -288,8 +288,8 @@ it('help 不认识的组 → 2；组认识但动作不认识 → 8', async () =>
   expect(missingGroup.err.join('')).toContain('nope');
 
   const missingAction = capture();
-  expect(await main(['help', 'run', 'nope'], missingAction.io)).toBe(8);
-  expect(missingAction.err.join('')).toContain('run nope');
+  expect(await main(['help', 'session', 'nope'], missingAction.io)).toBe(8);
+  expect(missingAction.err.join('')).toContain('session nope');
 });
 
 it('help 没有宿主：一行提示先跑 list，退出 5，一个进程都不起', async () => {
@@ -302,7 +302,7 @@ it('help 没有宿主：一行提示先跑 list，退出 5，一个进程都不�
     },
   });
 
-  expect(await main(['help', 'run', 'start'], io)).toBe(5);
+  expect(await main(['help', 'session', 'start'], io)).toBe(5);
 
   expect(out).toEqual([]);
   expect(err.join('')).toContain('dsh-invest list');
@@ -314,7 +314,7 @@ it('--json + help 没有宿主：stderr 是失败信封，而不是一行人话'
     env: { DSH_HOME: join(home, 'missing-home'), DSH_WEB_URL: '' },
   });
 
-  expect(await main(['--json', 'help', 'run', 'start'], io)).toBe(5);
+  expect(await main(['--json', 'help', 'session', 'start'], io)).toBe(5);
 
   expect(out).toEqual([]);
   const envelope = JSON.parse(err.join('')) as {
@@ -336,7 +336,7 @@ it('动作命令加 --help 等价于 help <组> <动作>（不 spawn）', async 
     },
   });
 
-  expect(await main(['run', 'start', '--help'], io)).toBe(0);
+  expect(await main(['session', 'start', '--help'], io)).toBe(0);
   expect(out.join('')).toContain('idempotency');
   expect(spawned).toBe(0);
 });
@@ -352,7 +352,7 @@ it('doctor 打印 mode/origin/workspace/lake/actions/plugins/session/token 八�
   expect(text).toMatch(new RegExp(`^origin\\s+http://127\\.0\\.0\\.1:43120 \\(pid ${process.pid}, 0\\.2\\.0/test, apiVersion 1\\)$`, 'm'));
   expect(text).toContain(`workspace  ${workspace}`);
   expect(text).toContain('lake       /tmp/lake (readOnly: true, writerPid: 4321)');
-  expect(text).toContain('4 host (3 groups: account 1、run 2、trade 1)');
+  expect(text).toContain('4 host (3 groups: account 1、session 2、trade 1)');
   expect(text).toContain('plugins    source 3、executor 1');
   expect(text).toContain('session    session-1');
   expect(text).toContain('token      端点记录');
@@ -437,13 +437,13 @@ it('内置命令撞上动作名时，错误指向 dsh-invest call <name>', async
   expect(err.join('')).toContain('dsh-invest call list.foo');
 
   const doctor = capture();
-  expect(await main(['doctor', 'run'], doctor.io)).toBe(2);
-  expect(doctor.err.join('')).toContain('dsh-invest call doctor.run');
+  expect(await main(['doctor', 'session'], doctor.io)).toBe(2);
+  expect(doctor.err.join('')).toContain('dsh-invest call doctor.session');
 });
 
-it('doctor 拒绝多余的开关（exit 2），--group run 不会再静默成功', async () => {
+it('doctor 拒绝多余的开关（exit 2），--group session 不会再静默成功', async () => {
   const group = capture();
-  expect(await main(['doctor', '--group', 'run'], group.io)).toBe(2);
+  expect(await main(['doctor', '--group', 'session'], group.io)).toBe(2);
   expect(group.out).toEqual([]);
   expect(group.err.join('')).toContain('--group');
 });

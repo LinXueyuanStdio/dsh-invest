@@ -7,7 +7,7 @@
  * @module dsh-invest/host/backtest/engines
  */
 
-import { engineCovers, type BacktestBar, type BacktestCostInput, type BacktestEngine, type BacktestEngineInfo, type BacktestRunInput, type BacktestRunResult } from '../../shared/backtest/engines.ts';
+import { engineCovers, type BacktestBar, type BacktestCostInput, type BacktestEngine, type BacktestEngineInfo, type BacktestExecutorSessionInput, type BacktestExecutorSessionResult } from '../../shared/backtest/engines.ts';
 import { createRegistry, type Registry } from '../../shared/registry.ts';
 
 /** 回测引擎注册表。 */
@@ -87,7 +87,7 @@ export function createBuiltinBacktestEngine(options: BuiltinBacktestEngineOption
       if (!engineCovers(this.info, input.sources)) throw new Error('builtin:simple does not cover these sources');
       return { feeBps: 10, slippageBps: 5, fundingBps: 0, asOf: Date.now() };
     },
-    async run(input: BacktestRunInput): Promise<BacktestRunResult> {
+    async run(input: BacktestExecutorSessionInput): Promise<BacktestExecutorSessionResult> {
       const info = this.info;
       if (!engineCovers(info, input.sources)) throw new Error('builtin:simple does not cover these sources');
       if (!Number.isFinite(input.initialCash) || input.initialCash <= 0) throw new Error('initialCash must be positive');

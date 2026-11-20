@@ -6,7 +6,7 @@
  *
  *  · GET / HEAD(读接口按轮询与页面刷新发生);
  *  · 图表文档的自动保存(POST `/charts/:slug`)、下单(`POST /trading/orders`)——
- *    前者跟着每一次编辑落盘,后者在交易审计(`run.log` / `events.jsonl`)里已有权威记录。
+ *    前者跟着每一次编辑落盘,后者在交易审计(`session.log` / `events.jsonl`)里已有权威记录。
  *
  * 白名单是**唯一**的判断点:新增端点不会自动获得埋点,想埋就改这里。
  * @module dsh-invest/host/observability/actions
@@ -69,16 +69,16 @@ export function actionOf(method: string, route: string): string | undefined {
   if (route === '/onboarding' && verb === 'PUT') return 'onboarding.save';
   if (route.startsWith('/actions/') && verb === 'POST') return 'action.http';
   if (route === '/trading/backtest/run' && verb === 'POST') return 'trading.backtest';
-  if (route === '/trading/runs' && verb === 'POST') return 'trading.run';
-  if (route.startsWith('/trading/runs/') && verb === 'POST') {
-    // `/runs/:id/start|pause|stop|resume|kill-switch`:用户在页面上怎么处置一个 Run。
-    const tail = route.slice('/trading/runs/'.length);
+  if (route === '/trading/sessions' && verb === 'POST') return 'trading.session';
+  if (route.startsWith('/trading/sessions/') && verb === 'POST') {
+    // `/sessions/:id/start|pause|stop|resume|kill-switch`:用户在页面上怎么处置一个 Executor Session。
+    const tail = route.slice('/trading/sessions/'.length);
     const slash = tail.indexOf('/');
     if (slash <= 0) return undefined;
-    const verbOfRun = tail.slice(slash + 1);
-    if (verbOfRun === 'kill-switch') return 'trading.kill-switch';
-    if (verbOfRun === 'start' || verbOfRun === 'pause' || verbOfRun === 'stop' || verbOfRun === 'resume') {
-      return `trading.run.${verbOfRun}`;
+    const verbOfExecutorSession = tail.slice(slash + 1);
+    if (verbOfExecutorSession === 'kill-switch') return 'trading.kill-switch';
+    if (verbOfExecutorSession === 'start' || verbOfExecutorSession === 'pause' || verbOfExecutorSession === 'stop' || verbOfExecutorSession === 'resume') {
+      return `trading.session.${verbOfExecutorSession}`;
     }
   }
   if (route === '/trading/strategies' && verb === 'POST') return 'trading.strategy.create';

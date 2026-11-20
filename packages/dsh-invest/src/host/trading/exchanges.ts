@@ -408,7 +408,7 @@ export function createExchangeService(options: ExchangeServiceOptions): Exchange
       const accounts = await options.runtime.accounts.read();
       for (const accountId of connection.accountIds) {
         if (!accounts.items.some((account) => account.id === accountId)) continue;
-        // 有运行中的 Run/持仓时 removeAccount 会抛;连接与卡都不动,用户先处理仓位。
+        // 有运行中的 Executor Session/持仓时 removeAccount 会抛;连接与卡都不动,用户先处理仓位。
         await options.runtime.removeAccount(accountId);
       }
       const adapter = options.exchanges.get(connection.exchangeId);

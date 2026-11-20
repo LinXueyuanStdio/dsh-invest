@@ -1,8 +1,8 @@
 /**
- * 交易动作：`account.*` / `strategy.*` / `run.*` / `trade.*` / `risk.*`。
+ * 交易动作：`account.*` / `strategy.*` / `session.*` / `trade.*` / `risk.*`。
  *
  * 全部动作进同一个 `invest_action` 工具，**没有人类专属动作**：界面能做的，agent
- * 都能做。唯一保留的边界是「谁的所有物」——会话只对自己创建的 Run 有写权限
+ * 都能做。唯一保留的边界是「谁的所有物」——会话只对自己创建的 Executor Session 有写权限
  * （`operatorFailure`），那是防跨会话串扰，不是防 agent。
  *
  * @module dsh-invest/host/trading/actions
@@ -20,12 +20,12 @@ import {
   type OrderIntent,
   type RiskApprovalRequest,
   type ApprovalOutcome,
-  type RunExecution,
-  type CreateRunExecution,
+  type ExecutorSessionExecution,
+  type CreateExecutorSessionExecution,
   type SignalKind,
   type SignalSeverity,
   type Strategy,
-  accountIdOfRun, accountIdsOfRun, type TradingRun, executionForAccount} from '../../shared/trading/index.ts';
+  accountIdOfExecutorSession, accountIdsOfExecutorSession, type ExecutorSession, executionForAccount} from '../../shared/trading/index.ts';
 import { probeEgressIp } from './egress.ts';
 import { StrategyInUseError, type TradingRuntime } from './runtime.ts';
 import type { CredentialValues } from './credentials.ts';
@@ -75,25 +75,25 @@ export type RuntimeFor = (context?: ActionRunContext) => TradingRuntime | Promis
 export type ApprovalRequest = RiskApprovalRequest;
 
 /**
- * 造一条「启动 Run」的审批请求。
+ * 造一条「启动 Executor Session」的审批请求。
  *
- * 审批卡片要回答「哪条 Run、哪种模式、哪个账户、什么风控」，所以这里把账户名
- * 一并读出来；读不到账户只少一行，不阻止审批（Run 本身仍然存在）。
+ * 审批卡片要回答「哪条 Executor Session、哪种模式、哪个账户、什么风控」，所以这里把账户名
+ * 一并读出来；读不到账户只少一行，不阻止审批（Executor Session 本身仍然存在）。
  * @param rt - 当前工作区运行时。
- * @param run - 要启动的 Run。
+ * @param executorSession - 要启动的 Executor Session。
  * @returns 带人读字段的审批请求。
  */
-async function startApprovalRequest(rt: TradingRuntime, run: TradingRun): Promise<RiskApprovalRequest> {
-  const execution = run.execution;
-  const accountId = execution.kind === 'backtest' ? undefined : accountIdOfRun(run);
+async function startApprovalRequest(rt: TradingRuntime, executorSession: ExecutorSession): Promise<RiskApprovalRequest> {
+  const execution = executorSession.execution;
+  const accountId = execution.kind === 'backtest' ? undefined : accountIdOfExecutorSession(executorSession);
   const account = accountId === undefined
     ? undefined
     : (await rt.accounts.read()).items.find((item) => item.id === accountId);
   return {
-    kind: 'run-start',
-    runId: run.id,
-    runName: run.name,
-    riskRuleId: run.riskRuleId,
+    kind: 'session-start',
+    executorSessionId: executorSession.id,
+    executorSessionName: executorSession.name,
+    riskRuleId: executorSession.riskRuleId,
     execution: execution.kind,
     ...(account === undefined ? {} : { accountLabel: account.label }),
   };
@@ -128,29 +128,29 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   };
   const runtime = (context?: ActionRunContext): Promise<TradingRuntime> => Promise.resolve(runtimeFor(context));
   /**
-   * 这条 Run 归谁：不属于调用方会话时给出 `not-operator`，并说清下一步。
+   * 这条 Executor Session 归谁：不属于调用方会话时给出 `not-operator`，并说清下一步。
    *
    * 两种「不属于」必须分开：操作者的会话**已经消失**（宿主重启、窗口关掉、会话被删）
-   * 时放行，让下一个会话领养 —— 否则这条 Run 永远停在「只有那个已消失的会话能操作」，
+   * 时放行，让下一个会话领养 —— 否则这条 Executor Session 永远停在「只有那个已消失的会话能操作」，
    * 连停都停不了；会话**还开着**时才拒绝，并在消息里给出该问什么。
    * 拿不到会话服务时按「还开着」处理（fail closed）：宁可让 agent 去问人，也不
-   * 悄悄把一个活会话正在用的 Run 交出去。
+   * 悄悄把一个活会话正在用的 Executor Session 交出去。
    * @param rt - 运行时。
-   * @param runId - Run id。
+   * @param executorSessionId - Executor Session id。
    * @param context - 本次调用。
    * @returns 业务拒绝；可以操作时 undefined。
    */
-  const operatorFailure = (rt: TradingRuntime, runId: string, context?: ActionRunContext): { ok: false; code: string; message: string } | undefined => {
-    const run = rt.status(runId);
-    if (run.status === 'interrupted') return undefined;
-    if (run.sessionId === '' || context?.sessionId === run.sessionId) return undefined;
-    if (options.sessionAlive?.(run.sessionId) === false) return undefined;
+  const operatorFailure = (rt: TradingRuntime, executorSessionId: string, context?: ActionRunContext): { ok: false; code: string; message: string } | undefined => {
+    const executorSession = rt.status(executorSessionId);
+    if (executorSession.status === 'interrupted') return undefined;
+    if (executorSession.sessionId === '' || context?.sessionId === executorSession.sessionId) return undefined;
+    if (options.sessionAlive?.(executorSession.sessionId) === false) return undefined;
     return {
       ok: false,
       code: 'not-operator',
-      message: `run ${runId} 属于会话 ${run.sessionId}，那个会话现在还开着。`
+      message: `executorSession ${executorSessionId} 属于会话 ${executorSession.sessionId}，那个会话现在还开着。`
         + '不要抢：在那个会话里继续；如果你想在这里接管，先用 ask_user_question 问用户，'
-        + '并说明「接管要先在那个会话里 run.stop 掉这条 Run，再在这里新开一条」。',
+        + '并说明「接管要先在那个会话里 session.stop 掉这条 Executor Session，再在这里新开一条」。',
     };
   };
 
@@ -158,7 +158,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
    * 把「策略被别人占着」翻译成 agent 能照着做的一条说明。
    *
    * 三种情况必须分开说，含糊成一句 `strategy-in-use` 的后果是 agent 去新建一条
-   * 策略绕开 —— 用户原来的 Run 与成交历史就断在那里了：
+   * 策略绕开 —— 用户原来的 Executor Session 与成交历史就断在那里了：
    *  · 占着它的会话已经结束（宿主重启/进程退出）→ 问人要不要接管；
    *  · 那个会话还开着 → 不要抢，回那个会话继续，或新建；
    *  · 拿不到会话服务 → 只说不知道，让 agent 去问人。
@@ -182,15 +182,15 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         : `持有它的会话是 ${holder}，但拿不到会话服务，无法确认它是否还在`;
     const ask = alive === true
       ? '用 ask_user_question 告诉用户这条策略正被另一个会话使用，问是在那个会话里继续，还是新建一条策略；不要自己抢。'
-      : '用 ask_user_question 问用户：「要不要把这条策略（和它的 Run）绑到当前会话？」';
+      : '用 ask_user_question 问用户：「要不要把这条策略（和它的 Executor Session）绑到当前会话？」';
     const takeover = alive === true
       ? '只有用户明确要求接管时，才 strategy.detach → strategy.attach。'
-      : '同意后依次：strategy.detach → strategy.attach；再用 run.list 找出这条策略的 Run，'
-        + '对 created/paused/interrupted 的那条调 run.resume（谁 resume 谁成为操作者）。';
+      : '同意后依次：strategy.detach → strategy.attach；再用 session.list 找出这条策略的 Executor Session，'
+        + '对 created/paused/interrupted 的那条调 session.resume（谁 resume 谁成为操作者）。';
     const guided = new Error(
       `strategy-in-use:策略 ${strategyId} 已挂在另一个会话上（${state}）。`
       + `${context?.sessionId === undefined ? '' : `当前会话是 ${context.sessionId}。`}`
-      + `${ask}${takeover}不要新建一条同名策略来绕开：那条 Run 的成交与日志都挂在原策略下。`,
+      + `${ask}${takeover}不要新建一条同名策略来绕开：那条 Executor Session 的成交与日志都挂在原策略下。`,
     );
     guided.name = 'StrategyInUseError';
     return Object.assign(guided, { code: 'strategy-in-use' });
@@ -199,7 +199,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   /**
    * 挂载策略，并在「被占用」时给出上面那段指引。
    *
-   * 三个调用点（`strategy.create` 的自动挂载、`run.create` 的自动挂载、
+   * 三个调用点（`strategy.create` 的自动挂载、`session.create` 的自动挂载、
    * `strategy.attach`）都走这里：一个地方漏了，agent 就会在其中一条路径上重新
    * 看到不带指引的 `strategy-in-use`。
    * @param rt - 运行时。
@@ -226,7 +226,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     idempotency: 'pure',
     run: async (_args, context) => {
       const snapshot = await (await runtime(context)).accounts.read();
-      // paper 是每条 Run 的内部账，不出现在账户列表/动作里。
+      // paper 是每条 Executor Session 的内部账，不出现在账户列表/动作里。
       return { ...snapshot, items: snapshot.items.filter((account) => account.mode !== 'paper') };
     },
   });
@@ -237,7 +237,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const rt = await runtime(context);
       const snapshot = await rt.accounts.read();
       const account = snapshot.items.find((item) => item.id === (args as { accountId: string }).accountId);
-      // per-Run 纸面账户不属于可查询的账户面；Run 自己的视图走 accountSummary(accountId, runId)。
+      // per-Executor Session 纸面账户不属于可查询的账户面；Executor Session 自己的视图走 accountSummary(accountId, executorSessionId)。
       if (account === undefined || account.mode === 'paper') return null;
       return { ...account, summary: await rt.accountSummary(account.id), positions: await rt.accountPositions(account.id) };
     },
@@ -268,14 +268,14 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const label = typeof value.label === 'string' ? value.label.trim() : '';
       if (label === '') throw new Error('account.label is required');
       const mode = value.mode;
-      // 全局 paper 账户已移除：paper 只在 Run 创建时生成。
+      // 全局 paper 账户已移除：paper 只在 Executor Session 创建时生成。
       if (mode === 'paper') throw new Error('paper-account-removed');
       const executorId = typeof value.executorId === 'string' && value.executorId !== ''
         ? value.executorId
         : undefined;
       // paper 已按 venue 拆分；不再有通用的 paper 可回落（用 executor.list 查）。
       if (executorId === undefined) throw new Error('account.executorId is required (paper uses paper:<venue>)');
-      // paper 执行器只服务 Run 自己的纸面账户，不能挂在用户账户上。
+      // paper 执行器只服务 Executor Session 自己的纸面账户，不能挂在用户账户上。
       if (executorId.startsWith('paper:')) throw new Error('paper-account-removed');
       /*
        * 中文/emoji 名字转写不出 slug（`slugOf` 会抛），但账户 id 只是文件名与
@@ -305,12 +305,12 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const strategy = snapshot.items.find((item) => item.id === (args as { strategyId: string }).strategyId);
       if (strategy === undefined) return null;
       /*
-       * 账户不是策略的属性：从它的 Run 里反查（回测没有账户）。
+       * 账户不是策略的属性：从它的 Executor Session 里反查（回测没有账户）。
        * 这是视图，不是第二份权威状态。
        */
-      const accountIds = new Set(rt.listRuns()
-        .filter((run) => run.strategyId === strategy.id)
-        .flatMap((run) => accountIdsOfRun(run)));
+      const accountIds = new Set(rt.listExecutorSessions()
+        .filter((executorSession) => executorSession.strategyId === strategy.id)
+        .flatMap((executorSession) => accountIdsOfExecutorSession(executorSession)));
       const accounts = await rt.accounts.read();
       return { ...strategy, accounts: accounts.items.filter((account) => accountIds.has(account.id) && account.mode !== 'paper') };
     },
@@ -364,8 +364,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       }
       /*
        * 默认挂到调用方会话。这不是「顺手帮你做一步」：`placeOrder` 与 `emitSignal`
-       * 都用 `attachedSessionId === run.sessionId` 判断操作权，不挂载的话 agent
-       * 建出来的 Run 既下不了单也收不到叫醒。
+       * 都用 `attachedSessionId === executorSession.sessionId` 判断操作权，不挂载的话 agent
+       * 建出来的 Executor Session 既下不了单也收不到叫醒。
        */
       if (value.attach !== false && context?.sessionId !== undefined && context.sessionId !== '') {
         await attachStrategy(rt, created.value.id, context.sessionId, context);
@@ -374,7 +374,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'run.create', side: 'host', title: '创建一个 Run',
+    name: 'session.create', side: 'host', title: '创建一个 Executor Session',
     idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['strategyId', 'name'],
@@ -382,7 +382,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         strategyId: { type: 'string' }, name: { type: 'string' },
         /**
          * 给了账户就是 testnet/live（模式取账户的）；没给时：
-         * - 给了 `executorId: paper:*` → 这条 Run 自带的纸面账户；
+         * - 给了 `executorId: paper:*` → 这条 Executor Session 自带的纸面账户；
          * - 否则按回测（`initialCash` 必需）。
          */
         accountId: { type: 'string' }, initialCash: { type: 'number' },
@@ -400,15 +400,15 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     run: async (args, context) => {
       const value = args as { strategyId: string; name: string; accountId?: string; initialCash?: number; executorId?: string; leverage?: number; accounts?: Array<{ executorId: string; initialCash: number; leverage?: number }>; slug?: string; riskRuleId?: string };
       /*
-       * Run 的 slug 是它自己的目录名：中文名或过短的名字转写不出合法 slug，
+       * Executor Session 的 slug 是它自己的目录名：中文名或过短的名字转写不出合法 slug，
        * 与策略同一个判据 —— 说清楚要一个 slug，而不是替调用方猜一个。
        */
       const slug = typeof value.slug === 'string' && value.slug !== '' ? value.slug : safeSlug(value.name);
       if (slug === undefined) {
-        throw new Error(`run.slug is invalid: 名称「${value.name}」生成不出合法 slug（3-48 位小写字母/数字/短横线），请显式传 slug`);
+        throw new Error(`session.slug is invalid: 名称「${value.name}」生成不出合法 slug（3-48 位小写字母/数字/短横线），请显式传 slug`);
       }
       const rt = await runtime(context);
-      let execution: CreateRunExecution;
+      let execution: CreateExecutorSessionExecution;
       if (value.accountId === undefined) {
         if (value.accounts !== undefined && value.accounts.length > 0) {
           for (const account of value.accounts) {
@@ -417,7 +417,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
           }
           execution = { kind: 'paper', accounts: value.accounts };
         } else {
-          if (value.initialCash === undefined || !(value.initialCash > 0)) throw new Error('initialCash is required for a backtest run');
+          if (value.initialCash === undefined || !(value.initialCash > 0)) throw new Error('initialCash is required for a backtest executorSession');
           execution = { kind: 'backtest', initialCash: value.initialCash };
         }
       } else {
@@ -428,9 +428,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       }
       const sessionId = context?.sessionId;
       /*
-       * 实盘类 Run 在建时就挂载它的策略：`trade.place` 与 `emitSignal` 都以
+       * 实盘类 Executor Session 在建时就挂载它的策略：`trade.place` 与 `emitSignal` 都以
        * 「策略挂在这个会话上」为操作权判据。放在 create 而不是 start，是因为
-       * 用户可能在建完 Run 之后、启动之前就让 agent 先下一张 dry-run 单。
+       * 用户可能在建完 Executor Session 之后、启动之前就让 agent 先下一张 dry-session 单。
        * 已经被别的会话挂走的策略不抢（`strategy-in-use`）—— 那条失败会带上「问人
        * 要不要接管」的指引，agent 不必自己想该不该新建一条策略。
        */
@@ -441,7 +441,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
           await attachStrategy(rt, value.strategyId, sessionId, context);
         }
       }
-      return rt.createRun({
+      return rt.createExecutorSession({
         strategyId: value.strategyId,
         name: value.name,
         slug,
@@ -452,86 +452,86 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'run.start', side: 'host', title: '启动一个 Run', idempotency: 'mutable', class: 'display',
+    name: 'session.start', side: 'host', title: '启动一个 Executor Session', idempotency: 'mutable', class: 'display',
     args: {
-      type: 'object', required: ['runId'],
-      properties: { runId: { type: 'string' }, riskRuleId: { type: 'string' } },
+      type: 'object', required: ['executorSessionId'],
+      properties: { executorSessionId: { type: 'string' }, riskRuleId: { type: 'string' } },
     },
     run: async (args, context) => {
-      const value = args as { runId: string; riskRuleId?: string };
+      const value = args as { executorSessionId: string; riskRuleId?: string };
       const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.runId, context);
+      const denied = operatorFailure(rt, value.executorSessionId, context);
       if (denied !== undefined) return denied;
-      const run = rt.status(value.runId);
+      const executorSession = rt.status(value.executorSessionId);
       /*
        * live + 不需要人批的规则的一次运行级确认：同样只能由人给。别的组合直接启动。
        */
-      const startRule = rt.riskRules.list().find((rule) => rule.id === run.riskRuleId);
-      if (run.execution.kind === 'live' && startRule?.requiresHuman === false) {
-        const approval = await options.approve?.(await startApprovalRequest(rt, run), context) ?? 'unavailable';
-        return rt.startRun(value.runId, approval, value.riskRuleId, context?.sessionId);
+      const startRule = rt.riskRules.list().find((rule) => rule.id === executorSession.riskRuleId);
+      if (executorSession.execution.kind === 'live' && startRule?.requiresHuman === false) {
+        const approval = await options.approve?.(await startApprovalRequest(rt, executorSession), context) ?? 'unavailable';
+        return rt.startExecutorSession(value.executorSessionId, approval, value.riskRuleId, context?.sessionId);
       }
-      return rt.startRun(value.runId, undefined, value.riskRuleId, context?.sessionId);
+      return rt.startExecutorSession(value.executorSessionId, undefined, value.riskRuleId, context?.sessionId);
     },
   });
   add({
-    name: 'run.pause', side: 'host', title: '暂停一个 Run', idempotency: 'mutable', class: 'display',
-    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    name: 'session.pause', side: 'host', title: '暂停一个 Executor Session', idempotency: 'mutable', class: 'display',
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
-      const value = args as { runId: string };
+      const value = args as { executorSessionId: string };
       const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.runId, context);
-      return denied ?? rt.pauseRun(value.runId);
+      const denied = operatorFailure(rt, value.executorSessionId, context);
+      return denied ?? rt.pauseExecutorSession(value.executorSessionId);
     },
   });
   add({
-    name: 'run.stop', side: 'host', title: '停止一个 Run', idempotency: 'mutable', class: 'display',
-    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    name: 'session.stop', side: 'host', title: '停止一个 Executor Session', idempotency: 'mutable', class: 'display',
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
-      const value = args as { runId: string };
+      const value = args as { executorSessionId: string };
       const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.runId, context);
-      return denied ?? rt.stopRun(value.runId);
+      const denied = operatorFailure(rt, value.executorSessionId, context);
+      return denied ?? rt.stopExecutorSession(value.executorSessionId);
     },
   });
   add({
-    name: 'run.status', side: 'host', title: '读一个 Run', idempotency: 'pure',
-    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).status((args as { runId: string }).runId),
+    name: 'session.status', side: 'host', title: '读一个 Executor Session', idempotency: 'pure',
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).status((args as { executorSessionId: string }).executorSessionId),
   });
   add({
-    name: 'run.list', side: 'host', title: '列出 Run', idempotency: 'pure', args: { type: 'object' },
-    run: async (_args, context) => (await runtime(context)).listRuns(),
+    name: 'session.list', side: 'host', title: '列出 Executor Session', idempotency: 'pure', args: { type: 'object' },
+    run: async (_args, context) => (await runtime(context)).listExecutorSessions(),
   });
   add({
-    name: 'run.report', side: 'host', title: '读 Run 的 result.json', idempotency: 'pure',
-    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).readSnapshot((args as { runId: string }).runId, 'result.json'),
+    name: 'session.report', side: 'host', title: '读 Executor Session 的 result.json', idempotency: 'pure',
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).readSnapshot((args as { executorSessionId: string }).executorSessionId, 'result.json'),
   });
   add({
-    name: 'run.logs', side: 'host', title: '读 Run 的 run.log', idempotency: 'pure',
-    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).readLog((args as { runId: string }).runId),
+    name: 'session.logs', side: 'host', title: '读 Executor Session 的 session.log', idempotency: 'pure',
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).readLog((args as { executorSessionId: string }).executorSessionId),
   });
   add({
-    name: 'trigger.add', side: 'host', title: '给 Run 加一条价格触发器', idempotency: 'mutable', class: 'display',
+    name: 'trigger.add', side: 'host', title: '给 Executor Session 加一条价格触发器', idempotency: 'mutable', class: 'display',
     args: {
-      type: 'object', required: ['runId', 'instrumentId', 'kind', 'threshold'],
+      type: 'object', required: ['executorSessionId', 'instrumentId', 'kind', 'threshold'],
       properties: {
-        runId: { type: 'string' }, id: { type: 'string' }, instrumentId: { type: 'string' },
+        executorSessionId: { type: 'string' }, id: { type: 'string' }, instrumentId: { type: 'string' },
         kind: { type: 'string', enum: ['price.cross', 'pct.change'] },
         threshold: { type: 'number' }, direction: { type: 'string', enum: ['above', 'below'] },
         referencePrice: { type: 'number' }, cooldownMs: { type: 'number' },
       },
     },
     run: async (args, context) => {
-      const value = args as { runId: string; id?: string; instrumentId: string; kind: 'price.cross' | 'pct.change'; threshold: number; direction?: 'above' | 'below'; referencePrice?: number; cooldownMs?: number };
+      const value = args as { executorSessionId: string; id?: string; instrumentId: string; kind: 'price.cross' | 'pct.change'; threshold: number; direction?: 'above' | 'below'; referencePrice?: number; cooldownMs?: number };
       const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.runId, context);
+      const denied = operatorFailure(rt, value.executorSessionId, context);
       if (denied !== undefined) return denied;
       return await rt.addTrigger({
         id: value.id ?? `trig_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
-        runId: value.runId, instrumentId: value.instrumentId, kind: value.kind,
+        executorSessionId: value.executorSessionId, instrumentId: value.instrumentId, kind: value.kind,
         threshold: value.threshold, ...(value.direction === undefined ? {} : { direction: value.direction }),
         ...(value.referencePrice === undefined ? {} : { referencePrice: value.referencePrice }),
         cooldownMs: value.cooldownMs ?? 60_000,
@@ -546,7 +546,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const rt = await runtime(context);
       const spec = rt.listTriggers().find((item) => item.id === id);
       if (spec !== undefined) {
-        const denied = operatorFailure(rt, spec.runId, context);
+        const denied = operatorFailure(rt, spec.executorSessionId, context);
         if (denied !== undefined) return denied;
       }
       return await rt.removeTrigger(id);
@@ -554,13 +554,13 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
   add({
     name: 'trigger.list', side: 'host', title: '列出触发器', idempotency: 'pure',
-    args: { type: 'object', properties: { runId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).listTriggers((args as { runId?: string }).runId),
+    args: { type: 'object', properties: { executorSessionId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).listTriggers((args as { executorSessionId?: string }).executorSessionId),
   });
   add({
     name: 'trigger.states', side: 'host', title: '读触发器的已触发状态', idempotency: 'pure',
-    args: { type: 'object', properties: { runId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).listTriggerStates((args as { runId?: string }).runId),
+    args: { type: 'object', properties: { executorSessionId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).listTriggerStates((args as { executorSessionId?: string }).executorSessionId),
   });
   add({
     name: 'network.egress_ip', side: 'host', title: '探测宿主出口 IP（填交易所白名单用）', idempotency: 'pure',
@@ -589,24 +589,24 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   add({
     name: 'signal.emit', side: 'host', title: '发一条信号给准入门', idempotency: 'mutable', class: 'display',
     args: {
-      type: 'object', required: ['runId', 'instrumentId', 'kind', 'digest', 'severity'],
+      type: 'object', required: ['executorSessionId', 'instrumentId', 'kind', 'digest', 'severity'],
       properties: {
-        runId: { type: 'string' }, instrumentId: { type: 'string' },
+        executorSessionId: { type: 'string' }, instrumentId: { type: 'string' },
         kind: { type: 'string', enum: ['price.cross', 'pct.change', 'bar.close', 'account.risk', 'order.fill', 'order.rejected'] },
         digest: { type: 'string' }, severity: { type: 'string', enum: ['info', 'attention', 'risk'] },
         dedupeKey: { type: 'string' }, cooldownMs: { type: 'number' },
       },
     },
     run: async (args, context) => {
-      const value = args as { runId: string; instrumentId: string; kind: SignalKind; digest: string; severity: SignalSeverity; dedupeKey?: string; cooldownMs?: number };
+      const value = args as { executorSessionId: string; instrumentId: string; kind: SignalKind; digest: string; severity: SignalSeverity; dedupeKey?: string; cooldownMs?: number };
       const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.runId, context);
+      const denied = operatorFailure(rt, value.executorSessionId, context);
       if (denied !== undefined) return denied;
       return rt.emitSignal({
-        id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`, runId: value.runId,
+        id: `sig_${randomUUID().replaceAll('-', '').slice(0, 12)}`, executorSessionId: value.executorSessionId,
         instrumentId: value.instrumentId, kind: value.kind, at: Date.now(),
         pointer: { fromSeq: 0, toSeq: 0 }, digest: value.digest,
-        dedupeKey: value.dedupeKey ?? `${value.runId}:${value.instrumentId}:${value.kind}`,
+        dedupeKey: value.dedupeKey ?? `${value.executorSessionId}:${value.instrumentId}:${value.kind}`,
         cooldownMs: value.cooldownMs ?? 60_000, severity: value.severity,
       });
     },
@@ -614,9 +614,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   add({
     name: 'trade.place', side: 'host', title: '下一张订单', idempotency: 'mutable', class: 'display',
     args: {
-      type: 'object', required: ['runId', 'instrumentId', 'side', 'qty'],
+      type: 'object', required: ['executorSessionId', 'instrumentId', 'side', 'qty'],
       properties: {
-        runId: { type: 'string' }, accountId: { type: 'string' }, instrumentId: { type: 'string' }, side: { type: 'string', enum: ['buy', 'sell'] },
+        executorSessionId: { type: 'string' }, accountId: { type: 'string' }, instrumentId: { type: 'string' }, side: { type: 'string', enum: ['buy', 'sell'] },
         type: { type: 'string', enum: ['limit', 'market'] },
         qty: { type: 'number' }, limitPrice: { type: 'number' }, referencePrice: { type: 'number' }, basis: { type: 'string' },
         stopPrice: { type: 'number' },
@@ -627,7 +627,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
     run: async (args, context) => {
       const value = args as {
-        runId: string; accountId?: string; instrumentId: string; side: 'buy' | 'sell'; qty: number;
+        executorSessionId: string; accountId?: string; instrumentId: string; side: 'buy' | 'sell'; qty: number;
         type?: 'limit' | 'market'; limitPrice?: number; referencePrice?: number; stopPrice?: number;
         basis?: string; exitPlan?: string; clientOrderId?: string; dryRun?: boolean; reduceOnly?: boolean;
       };
@@ -639,30 +639,30 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         return { ok: false, code: 'bad-args', message: 'referencePrice must be positive' };
       }
       const rt = await runtime(context);
-      const run = rt.status(value.runId);
-      if (run.sessionId !== '' && context?.sessionId !== run.sessionId) {
+      const executorSession = rt.status(value.executorSessionId);
+      if (executorSession.sessionId !== '' && context?.sessionId !== executorSession.sessionId) {
         /*
-         * 操作者的会话没了也能下单？不行 —— 但要说清怎么把这条 Run 交回自己：
-         * `run.resume` 会把 `sessionId` 改成调用方（谁 resume 谁是操作者）。
+         * 操作者的会话没了也能下单？不行 —— 但要说清怎么把这条 Executor Session 交回自己：
+         * `session.resume` 会把 `sessionId` 改成调用方（谁 resume 谁是操作者）。
          */
-        const alive = options.sessionAlive?.(run.sessionId);
+        const alive = options.sessionAlive?.(executorSession.sessionId);
         return {
           ok: false,
           code: 'not-operator',
           message: alive === false
-            ? (run.status === 'running'
-              ? `run ${value.runId} 的操作者会话 ${run.sessionId} 已经结束，但它还标着 running：先 run.pause，再 run.resume 领养（谁 resume 谁是操作者），然后才能下单。`
-              : `run ${value.runId} 的操作者会话 ${run.sessionId} 已经结束：先 run.resume 领养这条 Run（它会把操作者改成当前会话），再下单。`)
-            : `run ${value.runId} 属于会话 ${run.sessionId}（${alive === true ? '还开着' : '无法确认是否还开着'}）：先在那个会话里下单，或用 ask_user_question 问用户要不要在这里接管。`,
+            ? (executorSession.status === 'running'
+              ? `executorSession ${value.executorSessionId} 的操作者会话 ${executorSession.sessionId} 已经结束，但它还标着 running：先 session.pause，再 session.resume 领养（谁 resume 谁是操作者），然后才能下单。`
+              : `executorSession ${value.executorSessionId} 的操作者会话 ${executorSession.sessionId} 已经结束：先 session.resume 领养这条 Executor Session（它会把操作者改成当前会话），再下单。`)
+            : `executorSession ${value.executorSessionId} 属于会话 ${executorSession.sessionId}（${alive === true ? '还开着' : '无法确认是否还开着'}）：先在那个会话里下单，或用 ask_user_question 问用户要不要在这里接管。`,
         };
       }
-      if (run.execution.kind === 'backtest') {
-        return { ok: false, code: 'run-backtest', message: 'backtest run does not trade' };
+      if (executorSession.execution.kind === 'backtest') {
+        return { ok: false, code: 'session-backtest', message: 'backtest executor session does not trade' };
       }
       const common = {
         clientOrderId: value.clientOrderId ?? `coid_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
-        runId: value.runId,
-        accountId: value.accountId ?? accountIdOfRun(run)!,
+        executorSessionId: value.executorSessionId,
+        accountId: value.accountId ?? accountIdOfExecutorSession(executorSession)!,
         instrumentId: value.instrumentId,
         side: value.side,
         qty: value.qty,
@@ -690,7 +690,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
        * 没有桥（子 agent、无人页面、无会话）时订单门拿 `unavailable`，fail closed。
        */
       return rt.placeOrder({
-        runId: value.runId,
+        executorSessionId: value.executorSessionId,
         intent,
         approve: async (request) => await options.approve?.(request, context) ?? 'unavailable',
         ...(value.dryRun === undefined ? {} : { dryRun: value.dryRun }),
@@ -699,10 +699,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
   add({
     name: 'trade.status', side: 'host', title: '按 clientOrderId 查订单', idempotency: 'pure',
-    args: { type: 'object', required: ['runId', 'clientOrderId'], properties: { runId: { type: 'string' }, clientOrderId: { type: 'string' } } },
+    args: { type: 'object', required: ['executorSessionId', 'clientOrderId'], properties: { executorSessionId: { type: 'string' }, clientOrderId: { type: 'string' } } },
     run: async (args, context) => {
-      const value = args as { runId: string; clientOrderId: string };
-      const journal = await (await runtime(context)).readJournal(value.runId, 'transactions');
+      const value = args as { executorSessionId: string; clientOrderId: string };
+      const journal = await (await runtime(context)).readJournal(value.executorSessionId, 'transactions');
       return journal.records.filter((record) => {
         const intent = record.intent as { clientOrderId?: unknown } | undefined;
         const fill = record.fill as { clientOrderId?: unknown } | undefined;
@@ -712,32 +712,32 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
   add({
     name: 'trade.open_orders', side: 'host', title: '列出挂单', idempotency: 'pure',
-    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).openOrders((args as { runId: string }).runId),
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).openOrders((args as { executorSessionId: string }).executorSessionId),
   });
   add({
     name: 'trade.sync', side: 'host', title: '与交易所同步挂单成交', idempotency: 'mutable', class: 'display',
-    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
-      const value = args as { runId: string };
+      const value = args as { executorSessionId: string };
       const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.runId, context);
-      return denied ?? rt.syncRun(value.runId);
+      const denied = operatorFailure(rt, value.executorSessionId, context);
+      return denied ?? rt.syncExecutorSession(value.executorSessionId);
     },
   });
   add({
     name: 'trade.history', side: 'host', title: '列出成交', idempotency: 'pure',
-    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).readJournal((args as { runId: string }).runId, 'transactions'),
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).readJournal((args as { executorSessionId: string }).executorSessionId, 'transactions'),
   });
   add({
     name: 'trade.cancel', side: 'host', title: '撤单', idempotency: 'mutable', class: 'display',
-    args: { type: 'object', required: ['runId', 'clientOrderId'], properties: { runId: { type: 'string' }, clientOrderId: { type: 'string' } } },
+    args: { type: 'object', required: ['executorSessionId', 'clientOrderId'], properties: { executorSessionId: { type: 'string' }, clientOrderId: { type: 'string' } } },
     run: async (args, context) => {
-      const value = args as { runId: string; clientOrderId: string };
+      const value = args as { executorSessionId: string; clientOrderId: string };
       const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.runId, context);
-      return denied ?? rt.cancelOrder(value.runId, value.clientOrderId);
+      const denied = operatorFailure(rt, value.executorSessionId, context);
+      return denied ?? rt.cancelOrder(value.executorSessionId, value.clientOrderId);
     },
   });
   add({
@@ -769,13 +769,13 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     })),
   });
   add({
-    name: 'run.reconcile', side: 'host', title: '与执行器对账一个 Run', idempotency: 'pure', class: 'display',
-    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
+    name: 'session.reconcile', side: 'host', title: '与执行器对账一个 Executor Session', idempotency: 'pure', class: 'display',
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
-      const value = args as { runId: string };
+      const value = args as { executorSessionId: string };
       const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.runId, context);
-      return denied ?? rt.reconcileRun(value.runId);
+      const denied = operatorFailure(rt, value.executorSessionId, context);
+      return denied ?? rt.reconcileExecutorSession(value.executorSessionId);
     },
   });
   /*
@@ -823,7 +823,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
   });
   add({
-    name: 'strategy.remove', side: 'host', title: '删一个还没有 Run 的策略', idempotency: 'mutable', class: 'display',
+    name: 'strategy.remove', side: 'host', title: '删一个还没有 Executor Session 的策略', idempotency: 'mutable', class: 'display',
     args: {
       type: 'object', required: ['strategyId'],
       properties: { strategyId: { type: 'string' }, baseRevision: { type: 'number' } },
@@ -992,65 +992,65 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
 
   /*
-   * ── Run 的「总闸 / 文件 / journal / 汇总 / 未知单」────────────────────
+   * ── Executor Session 的「总闸 / 文件 / journal / 汇总 / 未知单」────────────────────
    * 总闸以前只有界面上那个开关。agent 是最需要能自己停手的一方（它比人更早
    * 看到失控），所以它必须能拉闸，也必须能读到拉闸后的事实。
    */
   add({
-    name: 'run.kill_switch', side: 'host', title: '拉下 / 复位一个 Run 的总闸', idempotency: 'mutable', class: 'display',
+    name: 'session.kill_switch', side: 'host', title: '拉下 / 复位一个 Executor Session 的总闸', idempotency: 'mutable', class: 'display',
     args: {
-      type: 'object', required: ['runId', 'latched'],
-      properties: { runId: { type: 'string' }, latched: { type: 'boolean' } },
+      type: 'object', required: ['executorSessionId', 'latched'],
+      properties: { executorSessionId: { type: 'string' }, latched: { type: 'boolean' } },
     },
     run: async (args, context) => {
-      const value = args as { runId: string; latched: boolean };
+      const value = args as { executorSessionId: string; latched: boolean };
       const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.runId, context);
+      const denied = operatorFailure(rt, value.executorSessionId, context);
       if (denied !== undefined) return denied;
-      await rt.setKillSwitch(value.runId, value.latched);
-      return rt.status(value.runId);
+      await rt.setKillSwitch(value.executorSessionId, value.latched);
+      return rt.status(value.executorSessionId);
     },
   });
   add({
-    name: 'run.files', side: 'host', title: '列 Run 目录里的文件', idempotency: 'pure',
-    args: { type: 'object', required: ['runId'], properties: { runId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).listRunFiles((args as { runId: string }).runId),
+    name: 'session.files', side: 'host', title: '列 Executor Session 目录里的文件', idempotency: 'pure',
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).listExecutorSessionFiles((args as { executorSessionId: string }).executorSessionId),
   });
   add({
-    name: 'run.journal', side: 'host', title: '读一类 journal', idempotency: 'pure',
+    name: 'session.journal', side: 'host', title: '读一类 journal', idempotency: 'pure',
     args: {
-      type: 'object', required: ['runId', 'kind'],
+      type: 'object', required: ['executorSessionId', 'kind'],
       properties: {
-        runId: { type: 'string' },
+        executorSessionId: { type: 'string' },
         kind: { type: 'string', enum: ['events', 'transactions', 'positions', 'audit'] },
         fromSeq: { type: 'number' }, limit: { type: 'number', minimum: 1, maximum: 500 },
       },
     },
     run: async (args, context) => {
-      const value = args as { runId: string; kind: 'events' | 'transactions' | 'positions' | 'audit'; fromSeq?: number; limit?: number };
-      return (await runtime(context)).readJournal(value.runId, value.kind, value.fromSeq, value.limit);
+      const value = args as { executorSessionId: string; kind: 'events' | 'transactions' | 'positions' | 'audit'; fromSeq?: number; limit?: number };
+      return (await runtime(context)).readJournal(value.executorSessionId, value.kind, value.fromSeq, value.limit);
     },
   });
   add({
-    name: 'run.summaries', side: 'host', title: '一次读多个 Run 的指标', idempotency: 'pure',
+    name: 'session.summaries', side: 'host', title: '一次读多个 Executor Session 的指标', idempotency: 'pure',
     args: {
       type: 'object', required: ['runIds'],
       properties: { runIds: { type: 'array', minItems: 1, maxItems: 200, items: { type: 'string' } } },
     },
-    run: async (args, context) => (await runtime(context)).summarizeRuns((args as { runIds: string[] }).runIds),
+    run: async (args, context) => (await runtime(context)).summarizeExecutorSessions((args as { runIds: string[] }).runIds),
   });
   add({
-    name: 'run.unknown.resolve', side: 'host', title: '把一张状态未知的单标记为未成交', idempotency: 'mutable', class: 'display',
+    name: 'session.unknown.resolve', side: 'host', title: '把一张状态未知的单标记为未成交', idempotency: 'mutable', class: 'display',
     args: {
-      type: 'object', required: ['runId', 'clientOrderId'],
-      properties: { runId: { type: 'string' }, clientOrderId: { type: 'string' } },
+      type: 'object', required: ['executorSessionId', 'clientOrderId'],
+      properties: { executorSessionId: { type: 'string' }, clientOrderId: { type: 'string' } },
     },
     run: async (args, context) => {
-      const value = args as { runId: string; clientOrderId: string };
+      const value = args as { executorSessionId: string; clientOrderId: string };
       const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.runId, context);
+      const denied = operatorFailure(rt, value.executorSessionId, context);
       if (denied !== undefined) return denied;
-      return rt.resolveUnknownOrder(value.runId, value.clientOrderId);
+      return rt.resolveUnknownOrder(value.executorSessionId, value.clientOrderId);
     },
   });
 
@@ -1073,7 +1073,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const rt = await runtime(context);
       const entry = rt.approvals.list().find((item) => item.id === approvalId);
       if (entry === undefined) return false;
-      const denied = operatorFailure(rt, entry.runId, context);
+      const denied = operatorFailure(rt, entry.executorSessionId, context);
       if (denied !== undefined) return denied;
       return rt.approvals.cancel(approvalId);
     },
@@ -1083,9 +1083,9 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   add({
     name: 'protective.add', side: 'host', title: '给持仓挂一张保护单（止损）', idempotency: 'mutable', class: 'display',
     args: {
-      type: 'object', required: ['runId', 'instrumentId', 'qty', 'triggerPrice', 'direction'],
+      type: 'object', required: ['executorSessionId', 'instrumentId', 'qty', 'triggerPrice', 'direction'],
       properties: {
-        runId: { type: 'string' }, instrumentId: { type: 'string' }, qty: { type: 'number', minimum: 0 },
+        executorSessionId: { type: 'string' }, instrumentId: { type: 'string' }, qty: { type: 'number', minimum: 0 },
         triggerPrice: { type: 'number', minimum: 0 },
         /** 保护多头的止损是 sell（缺省）；保护空头是 buy。 */
         side: { type: 'string', enum: ['buy', 'sell'] },
@@ -1095,14 +1095,14 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
     run: async (args, context) => {
       const value = args as {
-        runId: string; instrumentId: string; qty: number; triggerPrice: number;
+        executorSessionId: string; instrumentId: string; qty: number; triggerPrice: number;
         side?: 'buy' | 'sell'; direction: 'above' | 'below'; ocoGroup?: string; clientOrderId?: string;
       };
       const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.runId, context);
+      const denied = operatorFailure(rt, value.executorSessionId, context);
       if (denied !== undefined) return denied;
       return rt.addProtectiveOrder({
-        runId: value.runId, instrumentId: value.instrumentId, side: value.side ?? 'sell',
+        executorSessionId: value.executorSessionId, instrumentId: value.instrumentId, side: value.side ?? 'sell',
         qty: value.qty, triggerPrice: value.triggerPrice, direction: value.direction,
         ...(value.ocoGroup === undefined ? {} : { ocoGroup: value.ocoGroup }),
         ...(value.clientOrderId === undefined ? {} : { clientOrderId: value.clientOrderId }),
@@ -1111,8 +1111,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
   add({
     name: 'protective.list', side: 'host', title: '列出保护单', idempotency: 'pure',
-    args: { type: 'object', properties: { runId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).listProtectiveOrders((args as { runId?: string }).runId),
+    args: { type: 'object', properties: { executorSessionId: { type: 'string' } } },
+    run: async (args, context) => (await runtime(context)).listProtectiveOrders((args as { executorSessionId?: string }).executorSessionId),
   });
   add({
     name: 'protective.cancel', side: 'host', title: '取消一张保护单', idempotency: 'mutable', class: 'display',
@@ -1165,39 +1165,39 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   });
 
   add({
-    name: 'run.resume', side: 'host', title: '恢复一个 Run', idempotency: 'mutable', class: 'display',
+    name: 'session.resume', side: 'host', title: '恢复一个 Executor Session', idempotency: 'mutable', class: 'display',
     args: {
-      type: 'object', required: ['runId'],
-      properties: { runId: { type: 'string' }, riskRuleId: { type: 'string' } },
+      type: 'object', required: ['executorSessionId'],
+      properties: { executorSessionId: { type: 'string' }, riskRuleId: { type: 'string' } },
     },
     run: async (args, context) => {
-      const value = args as { runId: string; riskRuleId?: string };
+      const value = args as { executorSessionId: string; riskRuleId?: string };
       const rt = await runtime(context);
-      const denied = operatorFailure(rt, value.runId, context);
+      const denied = operatorFailure(rt, value.executorSessionId, context);
       if (denied !== undefined) return denied;
-      const run = rt.status(value.runId);
+      const executorSession = rt.status(value.executorSessionId);
       /*
-       * 已经在跑的 Run 没有「恢复」可言，而 `startRun` 只会回一句 run-not-startable。
+       * 已经在跑的 Executor Session 没有「恢复」可言，而 `startExecutorSession` 只会回一句 session-not-startable。
        * 唯一要恢复的其实是**操作者**（换了会话/宿主重启），那条路是 pause → resume：
        * 说清楚它，比让 agent 对着一个裸码重试有用。
        */
-      if (run.status === 'running') {
+      if (executorSession.status === 'running') {
         return {
           ok: false,
-          code: 'run-not-startable',
-          message: `run ${value.runId} 已经在运行，不需要 resume；要换操作者就先 run.pause，再 run.resume（谁 resume 谁是操作者）。`,
+          code: 'session-not-startable',
+          message: `executorSession ${value.executorSessionId} 已经在运行，不需要 resume；要换操作者就先 session.pause，再 session.resume（谁 resume 谁是操作者）。`,
         };
       }
       /*
-       * resume 一个 live + 不需要人批的 Run 与 start 同义（都会重新承担风险），
+       * resume 一个 live + 不需要人批的 Executor Session 与 start 同义（都会重新承担风险），
        * 所以也必须过同一道人机确认。参数里没有 approval —— 同上，别让它可自填。
        */
-      const resumeRule = rt.riskRules.list().find((rule) => rule.id === run.riskRuleId);
-      if (run.execution.kind === 'live' && resumeRule?.requiresHuman === false) {
-        const approval = await options.approve?.(await startApprovalRequest(rt, run), context) ?? 'unavailable';
-        return rt.startRun(value.runId, approval, value.riskRuleId, context?.sessionId);
+      const resumeRule = rt.riskRules.list().find((rule) => rule.id === executorSession.riskRuleId);
+      if (executorSession.execution.kind === 'live' && resumeRule?.requiresHuman === false) {
+        const approval = await options.approve?.(await startApprovalRequest(rt, executorSession), context) ?? 'unavailable';
+        return rt.startExecutorSession(value.executorSessionId, approval, value.riskRuleId, context?.sessionId);
       }
-      return rt.startRun(value.runId, undefined, value.riskRuleId, context?.sessionId);
+      return rt.startExecutorSession(value.executorSessionId, undefined, value.riskRuleId, context?.sessionId);
     },
   });
 
