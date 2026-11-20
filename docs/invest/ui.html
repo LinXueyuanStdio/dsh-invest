@@ -123,8 +123,6 @@
   .tab::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: transparent; }
   .tab[aria-selected="true"] { color: var(--text); }
   .tab[aria-selected="true"]::after { background: var(--green); }
-  .tabs-meta { margin-left: auto; color: var(--dim); font-size: 10.5px; font-family: var(--mono); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-  .tabs-meta .live { width: 5px; height: 5px; border-radius: 999px; background: var(--green); }
 
   .body { flex: 1; min-height: 0; overflow: hidden; background: var(--panel); position: relative; }
   .body::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 26px; pointer-events: none; background: linear-gradient(transparent, var(--panel)); z-index: 1; }
@@ -189,10 +187,6 @@
   .heartbeat[aria-expanded="true"] .chev { transform: rotate(90deg); }
   .heartbeat b { color: var(--muted); font-weight: 560; }
 
-  .approval-box { border: 1px solid color-mix(in srgb, var(--amber) 32%, var(--line)); background: color-mix(in srgb, var(--amber) 6%, var(--panel-2)); border-radius: 10px; padding: 9px 11px; margin-bottom: 9px; }
-  .approval-box .approval-top { display: flex; align-items: center; gap: 7px; color: var(--amber); font-size: 10.5px; font-weight: 650; }
-  .approval-box .approval-text { color: var(--muted); font-size: 11px; line-height: 1.6; margin: 5px 0 8px; }
-  .approval-box .approval-actions { display: flex; gap: 6px; }
 
   /* trajectory */
   .traj-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; flex-wrap: wrap; }
@@ -236,7 +230,6 @@
   .trade-label .dot { width: 5px; height: 5px; border-radius: 999px; background: var(--dim); flex: 0 0 auto; }
   .trade-label--session { color: var(--green); border-color: color-mix(in srgb, var(--green) 28%, var(--line)); background: color-mix(in srgb, var(--green) 8%, var(--panel-2)); }
   .trade-label--session .dot { background: var(--green); }
-  .trade-actions { display: flex; gap: 5px; margin-left: auto; padding-top: 2px; flex: 0 0 auto; }
   .trade-head-main { min-width: 0; flex: 1; }
   .trade-head-actions { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
   .account-filter { position: relative; }
@@ -285,7 +278,6 @@
   .trade-table .actions button { height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--muted); font-size: 9px; }
   @media (max-width: 560px) {
     .trade-head { flex-wrap: wrap; }
-    .trade-actions { margin-left: 0; }
     .trade-kpis { grid-template-columns: 1fr 1fr; }
     .trade-card-head { flex-wrap: wrap; }
     .trade-tabs { width: 100%; margin-left: 0; }
@@ -333,7 +325,6 @@
   .dock-tab:hover { color: var(--text); }
   .dock-tab[aria-selected="true"] { color: var(--text); }
   .dock-tab::after { content: ""; position: absolute; left: 1px; right: 1px; bottom: 0; height: 2px; border-radius: 2px; background: transparent; }
-  .dock-tab .dock-dot { display: inline-block; width: 5px; height: 5px; margin: 0 0 0 3px; border-radius: 999px; background: var(--amber); vertical-align: 1px; }
   .dock-tab[aria-selected="true"]::after { background: var(--green); }
   .executor-picker { position: relative; margin-left: auto; flex: 0 0 auto; }
   .executor-trigger { height: 28px; display: inline-flex; align-items: center; gap: 4px; padding: 0 4px 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font-size: 12px; line-height: 20px; }
@@ -372,7 +363,6 @@
     .title-line { flex-wrap: wrap; }
     .head-actions { margin-left: auto; }
     .title-copy h1 { font-size: 15px; }
-    .kicker-label { display: none; }
     .header-meta { order: 3; width: 100%; margin-top: 4px; }
     .header-chip { height: 24px; font-size: 9.5px; }
     .header-popover { left: 0; right: auto; width: min(238px, calc(100vw - 28px)); }
@@ -380,7 +370,6 @@
     .title-copy .sub { font-size: 10.5px; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; scrollbar-width: none; padding-bottom: 2px; }
     .title-copy .sub::-webkit-scrollbar { display: none; }
     .head-actions .icon-btn { width: 28px; height: 28px; }
-    .invest-head { padding: 10px 12px 0; }
     .tabs { margin: 9px 0 0 -8px; gap: 16px; overflow-x: auto; }
     .tab { padding: 0 8px; font-size: 12.5px; }
     .tab::after { left: 8px; right: 8px; }
@@ -399,11 +388,9 @@
     .account-menu { width: min(248px, calc(100vw - 40px)); }
     .trade-head-actions { width: 100%; justify-content: flex-end; }
     .acct-grid, .two-col { grid-template-columns: 1fr; }
-    .size-input input { font-size: 25px; }
   }
   @media (pointer: coarse) {
-    input, .field input, .size-input input { font-size: 16px; }
-    .size-input input { font-size: 28px; }
+    input { font-size: 16px; }
     .icon-btn, .mini, .tab, .dock-tab, .executor-trigger { min-height: 36px; }
     .dock-fold { width: 34px; height: 34px; }
   }
@@ -637,7 +624,7 @@
                 <span>账户</span><span class="af-count" data-account-count>2/2</span>
                 <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
               </button>
-              <div class="account-menu" data-account-menu hidden>
+              <div class="account-menu" data-account-menu role="group" aria-label="选择要显示的账户" hidden>
                 <div class="am-title">显示账户</div>
                 <label class="account-option"><input type="checkbox" checked data-account-toggle="binance"><span class="venue-icon">B</span><span class="ao-main"><span>Binance Perp</span><span class="ao-sub">acc-01</span></span><span class="ao-balance">$10,842.20</span></label>
                 <label class="account-option"><input type="checkbox" checked data-account-toggle="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><span class="ao-main"><span>Longbridge</span><span class="ao-sub">HK-01</span></span><span class="ao-balance">HK$42,500</span></label>
@@ -657,7 +644,7 @@
           <div class="trade-kpi"><div class="l" data-kpi-label="equity">组合权益</div><div class="v" data-kpi="equity">$10,842.20</div><div class="s" data-kpi-sub="equity">HK$42,500 · 2 venues</div></div>
           <div class="trade-kpi"><div class="l">未实现盈亏</div><div class="v up" data-kpi="pnl">+$42.10</div><div class="s up" data-kpi-sub="pnl">+HK$130 · 2 positions</div></div>
           <div class="trade-kpi"><div class="l">敞口</div><div class="v" data-kpi="exposure">$3,421</div><div class="s" data-kpi-sub="exposure">HK$38,020 · notional</div></div>
-          <div class="trade-kpi"><div class="l">挂单 / 审批</div><div class="v" data-kpi="open" data-open-orders>2 open</div><div class="s" data-kpi-sub="open" data-open-sub>1 queued · 1 approval</div></div>
+          <div class="trade-kpi"><div class="l">挂单 / 审批</div><div class="v" data-kpi="open">2 open</div><div class="s" data-kpi-sub="open">1 queued · 1 approval</div></div>
         </div>
 
         <div class="trade-card">
@@ -784,7 +771,7 @@
         <div class="dock-tabs" role="tablist" aria-label="交易面板视图">
           <button class="dock-tab" type="button" role="tab" id="dock-tab-balance" aria-selected="true" aria-controls="dock-pane-balance" data-dock-tab="balance">余额</button>
           <button class="dock-tab" type="button" role="tab" id="dock-tab-positions" aria-selected="false" aria-controls="dock-pane-positions" data-dock-tab="positions">持仓</button>
-          <button class="dock-tab" type="button" role="tab" id="dock-tab-orders" aria-selected="false" aria-controls="dock-pane-orders" data-dock-tab="orders">挂单<span class="dock-dot" data-dock-alert aria-hidden="true"></span></button>
+          <button class="dock-tab" type="button" role="tab" id="dock-tab-orders" aria-selected="false" aria-controls="dock-pane-orders" data-dock-tab="orders">挂单</button>
           <button class="dock-tab" type="button" role="tab" id="dock-tab-algos" aria-selected="false" aria-controls="dock-pane-algos" data-dock-tab="algos">算法</button>
           <button class="dock-tab" type="button" role="tab" id="dock-tab-trades" aria-selected="false" aria-controls="dock-pane-trades" data-dock-tab="trades">成交</button>
           <button class="dock-tab" type="button" role="tab" id="dock-tab-history" aria-selected="false" aria-controls="dock-pane-history" data-dock-tab="history">订单历史</button>
@@ -1008,7 +995,6 @@
       }
       document.querySelectorAll('[data-approval-state]').forEach((el) => { el.textContent = approved ? '已批准' : '已拒绝'; });
       document.querySelectorAll('[data-approval-order-row]').forEach((row) => { row.hidden = true; });
-      document.querySelectorAll('[data-dock-alert]').forEach((dot) => { dot.hidden = true; });
       document.querySelectorAll('[data-approval-order-status]').forEach((el) => { el.textContent = approved ? 'FILLED' : 'REJECTED'; });
       appendDecision(outcome);
       applyAccounts();
