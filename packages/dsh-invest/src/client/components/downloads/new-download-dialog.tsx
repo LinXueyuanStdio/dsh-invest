@@ -486,10 +486,13 @@ export function NewDownloadDialog({
           </div>
 
           <div className="dsh-invest-downloads-dialog-footer">
-            <div className="dsh-invest-downloads-dialog-summary" data-testid="downloads-new-summary">
-              <span className="dsh-invest-downloads-dialog-summary-label">{t('downloads.new.summary')}</span>
-              <span className="dsh-invest-downloads-dialog-summary-value">{summaryParts.join(' · ')}</span>
-            </div>
+            {/* 没有可用市场时摘要全是占位符，不如不画。 */}
+            {usable.length === 0 ? null : (
+              <div className="dsh-invest-downloads-dialog-summary" data-testid="downloads-new-summary">
+                <span className="dsh-invest-downloads-dialog-summary-label">{t('downloads.new.summary')}</span>
+                <span className="dsh-invest-downloads-dialog-summary-value">{summaryParts.join(' · ')}</span>
+              </div>
+            )}
             <div className="dsh-invest-downloads-dialog-foot">
               <Button size="sm" variant="outline" data-action="cancel-new" onClick={onCancel}>
                 {t('downloads.new.cancel')}
