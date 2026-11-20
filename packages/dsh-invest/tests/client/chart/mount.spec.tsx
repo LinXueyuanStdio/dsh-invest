@@ -1396,6 +1396,10 @@ describe('Vela 语言跟随宿主', () => {
 });
 
 describe('标的搜索弹窗接线', () => {
+  afterEach(() => {
+    document.querySelector('.dsh-invest-symbol-search-layer')?.remove();
+  });
+
   it('openSymbolSearch 走核心自己的弹窗，选中提交该行的 provider', () => {
     const { controller } = mounted();
     controller.openSymbolSearch?.('btc');
@@ -1438,7 +1442,14 @@ describe('标的搜索弹窗接线', () => {
       void controller;
       const panel = sidePanels().find((p) => p.id === 'test--search-seam');
       expect(panel).toBeDefined();
-      panel!.mount(workspace().context() as never, document.createElement('div'), {});
+      const header = {
+        slot: document.createElement('span'),
+        setTitle: () => {},
+        maximized: false,
+        setMaximized: () => {},
+        close: () => {},
+      };
+      panel!.mount(workspace().context() as never, document.createElement('div'), header);
       api!.openSymbolSearch('eth');
       expect((document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement).value).toBe('ETH');
     } finally {

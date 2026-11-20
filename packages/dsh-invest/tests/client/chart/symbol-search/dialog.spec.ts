@@ -245,3 +245,73 @@ describe('键盘', () => {
     expect(document.querySelector('[data-highlighted="1"]')!.getAttribute('data-ticker')).toBe('AAA');
   });
 });
+
+describe('目录落定与跨打开状态', () => {
+  it('目录已有一半、ready 后到：落定后自动补上剩余', async () => {
+    let settle: () => void = () => {};
+    const rows = [{ ticker: 'AAA', provider: 'p' }];
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => rows,
+      ready: () => new Promise<void>((resolve) => { settle = resolve; }),
+      onSelect: () => {},
+    });
+    open.open();
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(1);
+    rows.push({ ticker: 'BBB', provider: 'p' });
+    settle();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(2);
+  });
+
+  it('ready 失败也算落定，并通过 warn 报一次', async () => {
+    const warn = vi.fn();
+    const rows = [{ ticker: 'AAA', provider: 'p' }];
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => rows,
+      ready: () => Promise.reject(new Error('boom')),
+      warn,
+      onSelect: () => {},
+    });
+    open.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(warn).toHaveBeenCalled();
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(1);
+  });
+
+  it('页签与展开状态跨打开保留（与 Vela 的 picker 一致）', () => {
+    const rows = [
+      { ticker: 'ES', group: 'ES', provider: 'cme', type: 'futures' },
+      { ticker: 'ES1!', group: 'ES', provider: 'cme' },
+      { ticker: 'BTCUSDT', provider: 'binance', type: 'crypto' },
+    ];
+    open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: () => {} });
+    open.open();
+    (document.querySelector('.dsh-invest-symbol-search-expander') as HTMLButtonElement).click();
+    [...document.querySelectorAll('.dsh-invest-symbol-search-tab')][3]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    open.close();
+    open.open();
+    const tabs = [...document.querySelectorAll('.dsh-invest-symbol-search-tab')];
+    expect(tabs[3]!.getAttribute('aria-selected')).toBe('true');
+    // crypto 页签也收 futures：ES root + 它的成员 + BTC。展开状态保留时成员行带 data-member。
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(3);
+    expect(document.querySelector('[data-member="1"]')).not.toBeNull();
+  });
+});
+
+describe('输入法合成', () => {
+  it('合成期间不劫持方向键与 Escape', () => {
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [{ ticker: 'AAA', provider: 'p' }, { ticker: 'BBB', provider: 'p' }],
+      onSelect: () => {},
+    });
+    open.open();
+    const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', isComposing: true, bubbles: true }));
+    expect(document.querySelector('[data-highlighted="1"]')!.getAttribute('data-ticker')).toBe('AAA');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true }));
+    expect(open.isOpen).toBe(true);
+  });
+});

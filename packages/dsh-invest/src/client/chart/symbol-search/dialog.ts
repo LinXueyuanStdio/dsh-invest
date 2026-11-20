@@ -382,18 +382,27 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     rows.slice(already).forEach((row, offset) => node.append(rowEl(row, already + offset)));
   };
 
-  /** 索引落定后重画(打开期间目录为空才有意义)。 */
+  /**
+   * 等索引落定后重画。
+   *
+   * **总是**订阅,而不是只在目录为空时:多个源里只要有一个先落了,`source()` 就
+   * 非空,但其余源还在建 —— 不订阅的话首屏会冻在半份目录上,而且短于 PAGE 的
+   * 半份目录会让 `exhausted` 提前为真,滚动再也长不出来。
+   */
   const startReady = (): void => {
     const ready = options.ready;
     pending = ready !== undefined && options.source().length === 0;
-    if (!pending || ready === undefined) return;
+    if (ready === undefined) return;
     const token = (readyToken += 1);
     const settle = (): void => {
       if (token !== readyToken || layer === null) return;
       pending = false;
       refresh();
     };
-    void ready().then(settle, settle);
+    void ready().then(settle, (error: unknown) => {
+      options.warn?.(`标的目录读取失败: ${error instanceof Error ? error.message : String(error)}`);
+      settle();
+    });
   };
 
   /** 把输入框的值换成大写查询词,光标放到末尾。 */
@@ -456,6 +465,8 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       refresh();
     });
     input.addEventListener('keydown', (event) => {
+      // 输入法合成期间方向键/回车属于候选词窗口,不是列表导航。
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'ArrowDown') moveHighlight(1);
       else if (event.key === 'ArrowUp') moveHighlight(-1);
       else if (event.key === 'Enter') {
@@ -554,11 +565,12 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       return;
     }
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    expanded = new Set<string>();
     build();
     (options.host ?? document.body).append(layer!);
     setInput(query ?? '');
     onDocumentKeydown = (event) => {
+      // 合成中的 Escape 是在关候选词,不是在关弹窗。
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key !== 'Escape') return;
       event.preventDefault();
       closeDialog();
