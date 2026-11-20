@@ -3214,6 +3214,11 @@ export const MARKET_CSS = `
     padding-block: 8px;
   }
 
+  .dsh-invest-market-etf-lane-tools .dsh-invest-market-chip.is-action {
+    min-height: 40px;
+    padding-inline: 10px;
+  }
+
   .dsh-invest-market-limit-up-row {
     padding-block: 8px;
   }
