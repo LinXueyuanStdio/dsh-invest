@@ -9,9 +9,9 @@
 
 import type { BarPage, BarRequest, BarSource, DataKind, FetchJson, VenueErrorKind } from 'dsh-invest';
 import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
+import { COINM_BASE } from '../shared/descriptor.ts';
 
 const BASE = 'https://fapi.binance.com';
-const COINM_BASE = 'https://dapi.binance.com';
 const MAX_LIMIT = 1500;
 
 /** K 线 URL。 */
@@ -20,15 +20,27 @@ export function klinesUrl(symbol: string, tf: Timeframe, startTime: number, limi
   return `${base}/${prefix}/v1/klines?symbol=${encodeURIComponent(symbol)}&interval=${tf}&startTime=${Math.floor(startTime)}&limit=${capped}`;
 }
 
-/** 12 列 K 线 → `Bar`；列数或数值不对返回 `undefined`。 */
-export function toBar(row: readonly unknown[]): Bar | undefined {
+/**
+ * 12 列 K 线 → `Bar`；列数或数值不对返回 `undefined`。
+ *
+ * 两种市场的**列含义不同**：USDⓈ-M 的第 6 列是基础币量、第 8 列是计价成交额；
+ * COIN-M 的第 6 列是**张数**、第 8 列是**币量**（USD 成交额上游不给）。所以
+ * coinm 的量取第 8 列、成交额省略 —— 把张数或币量当成交额会让同一个字段在
+ * 两个市场里意思不同。
+ * @param row - 上游 12 列数组。
+ * @param marketType - 这个驱动服务的市场。
+ * @returns 湖的 `Bar`；形状不对时 undefined。
+ */
+export function toBar(row: readonly unknown[], marketType: 'usdm' | 'coinm' = 'usdm'): Bar | undefined {
   if (row.length !== 12) return undefined;
   const nums = row.map((value) => Number(value));
   if (nums.some((value, index) => index !== 6 && !Number.isFinite(value))) return undefined;
   const [eventTime, open, high, low, close, volume, , quoteVolume] = nums as [
     number, number, number, number, number, number, number, number, number, number, number, number,
   ];
-  return bar(eventTime, open, high, low, close, volume, quoteVolume);
+  return marketType === 'coinm'
+    ? bar(eventTime, open, high, low, close, quoteVolume)
+    : bar(eventTime, open, high, low, close, volume, quoteVolume);
 }
 
 /** `exchangeInfo.symbols[]` 的一条 → `InstrumentFile`；usdm 以 USDT 计价，coinm 以 USD 计价。 */
@@ -133,7 +145,7 @@ function createBinanceDerivativeDriver(http: FetchJson, now: () => number, optio
       const records: Bar[] = [];
       for (const row of rows) {
         if (!Array.isArray(row)) continue;
-        const value = toBar(row);
+        const value = toBar(row, options.marketType === 'coinm' ? 'coinm' : 'usdm');
         if (value === undefined) continue;
         if (value.eventTime + tfMs > now()) continue;
         if (value.eventTime < request.from || value.eventTime > request.to) continue;

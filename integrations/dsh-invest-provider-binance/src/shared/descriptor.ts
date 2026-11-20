@@ -24,6 +24,9 @@ export const SPOT_TESTNET_BASE = 'https://testnet.binance.vision';
 /** USDⓈ-M 永续 origin。 */
 export const FUTURES_BASE = 'https://fapi.binance.com';
 
+/** COIN-M 反向永续 origin（`dapi`）。 */
+export const COINM_BASE = 'https://dapi.binance.com';
+
 /** 交易所适配器 id。 */
 export const EXCHANGE_ID = 'binance';
 

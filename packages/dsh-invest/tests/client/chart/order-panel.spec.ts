@@ -272,11 +272,13 @@ function fakeApi(options: {
   readonly protectiveError?: Error;
   readonly protectiveErrorOn?: 'first' | 'second';
   readonly updateError?: boolean;
+  readonly instrumentIdOf?: (input: { instrument: string }) => Promise<string | undefined>;
 } = {}) {
   const calls: string[] = [];
   let current = options.state ?? stateOf();
   const place = options.place ?? (async () => ({ ok: true, fill: { clientOrderId: 'c1' } }));
   const api = {
+    ...(options.instrumentIdOf === undefined ? {} : { instrumentIdOf: options.instrumentIdOf }),
     async readState() { calls.push('readState'); if (options.failState === true) throw new Error('offline'); return current; },
     async accountSummary() {
       calls.push('accountSummary');
@@ -373,6 +375,42 @@ function fakeApi(options: {
   };
   return { api: api as unknown as TradingApi, calls, state: () => current };
 }
+
+  it('用宿主给的交易面身份，不把行情面 ticker 当标的（BINANCE:BTCUSD_PERP → BTC/USD:BTC）', async () => {
+    const seen: string[] = [];
+    const { api } = fakeApi({
+      instrumentIdOf: async ({ instrument }) => {
+        seen.push(instrument);
+        return instrument === 'BINANCE:BTCUSD_PERP' ? 'BTC/USD:BTC' : undefined;
+      },
+    });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext('BINANCE:BTCUSD_PERP'), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    expect(seen).toContain('BINANCE:BTCUSD_PERP');
+    expect(body.querySelector('.dsh-invest-order-symbol')?.textContent).toBe('BTC/USD:BTC');
+  });
+
+  it('宿主没有映射（旧 host / 认不出）时保留启发式，不把面板拖进错误态', async () => {
+    const { api } = fakeApi({ instrumentIdOf: async () => undefined });
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext('BINANCE:BTCUSD_PERP'), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    expect(body.querySelector('.dsh-invest-order-symbol')?.textContent).toBe('BTCUSD_PERP');
+    // 失败不影响表单：下单按钮仍然按账户状态渲染，而不是停在加载态。
+    expect(body.querySelector('[data-testid="order-panel-submit"]')).not.toBeNull();
+  });
+
+  it('旧 host 没有 instrumentIdOf 方法时根本不发解析请求', async () => {
+    const { api } = fakeApi();
+    const body = document.createElement('div');
+    mountOrderPanel({ ctx: fakeContext('BINANCE:BTCUSD_PERP'), body, locale: 'zh', api, sessionId: 's1' });
+    document.body.append(body);
+    await settle();
+    expect(body.querySelector('.dsh-invest-order-symbol')?.textContent).toBe('BTCUSD_PERP');
+  });
 
   it('没有账户时只给连接入口,点击打开交易设置', async () => {
     const { api } = fakeApi();

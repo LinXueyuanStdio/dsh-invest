@@ -63,12 +63,24 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/** `BTC/USDT` / `BINANCE:BTCUSDT` → `BTCUSDT`(频道名只认这种写法)。 */
+/**
+ * `BTC/USDT` / `BINANCE:BTCUSDT` → `BTCUSDT`（现货与 USDⓈ-M 的频道名只认这种写法）。
+ *
+ * COIN-M **不能**用它：`BTCUSD_PERP` 的下划线是频道名的一部分，删掉就会订到
+ * 一个不存在的流（上游不回帧，图上却只表现为「最新价不动」）。
+ * @param ticker - 行情面 ticker。
+ * @returns 频道名里的 symbol 段。
+ */
 function tickerOf(ticker: string): string {
   return ticker
     .replace(/^[^:]*:/, '')
     .replace(/[^A-Za-z0-9]/gu, '')
     .toUpperCase();
+}
+
+/** COIN-M 的频道名：去 venue 段、保留 `_`、小写（`btcusd_perp`）。 */
+function coinmTickerOf(ticker: string): string {
+  return ticker.replace(/^[^:]*:/, '').trim().toLowerCase();
 }
 
 /**
@@ -104,12 +116,17 @@ export function parseBinanceFrame(payload: unknown): StreamBar[] {
  * @param origin - WebSocket origin(不含 `/ws`)。
  * @param path - 频道路径前缀;现货与永续都是 `/ws`。
  */
-export function binanceStream(id: string, origin: string, path = '/ws'): BinanceStream {
+export function binanceStream(
+  id: string,
+  origin: string,
+  path = '/ws',
+  channelTicker: (ticker: string) => string = (ticker) => tickerOf(ticker).toLowerCase(),
+): BinanceStream {
   /** 一条 kline 频道的名字(不含 URL);周期不支持时 undefined。 */
   const klineChannel = (query: { readonly ticker: string; readonly timeframe: string }): string | undefined => {
     const interval = BINANCE_STREAM_INTERVALS[query.timeframe];
     if (interval === undefined) return undefined;
-    return `${tickerOf(query.ticker).toLowerCase()}@kline_${interval}`;
+    return `${channelTicker(query.ticker)}@kline_${interval}`;
   };
   return {
     id,
@@ -164,11 +181,13 @@ function nextControlId(): number {
 export function binanceStreams(): {
   readonly spot: BinanceStream;
   readonly futures: BinanceStream;
+  readonly coinm: BinanceStream;
   readonly testnet: BinanceStream;
 } {
   return {
     spot: binanceStream('binance', 'wss://data-stream.binance.vision'),
     futures: binanceStream('binance-usdm', 'wss://fstream.binance.com'),
+    coinm: binanceStream('binance-coinm', 'wss://dstream.binance.com', '/ws', coinmTickerOf),
     testnet: binanceStream('binance-testnet', 'wss://stream.testnet.binance.vision'),
   };
 }

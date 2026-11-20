@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  classifyBinanceError, createBinanceUsdmDriver, fromExchangeInfo, klinesUrl, toBar,
+  classifyBinanceError, createBinanceCoinmDriver, createBinanceUsdmDriver, fromExchangeInfo, klinesUrl, toBar,
 } from '../src/host/binance-usdm.ts';
 import type { FetchJson } from 'dsh-invest';
 import type { BarRequest } from 'dsh-invest';
@@ -77,5 +77,53 @@ describe('binance usdm driver', () => {
   it('TF 类型完整，供 timeframes 断言用', () => {
     const tf: Timeframe = '1h';
     expect(klinesUrl('X', tf, 1, 1)).toContain('interval=1h');
+  });
+});
+
+
+describe('coinm 湖驱动', () => {
+  const coinmRow = (openTime: number, close: number): unknown[] => [
+    openTime, '1', '2', '0', String(close), '7318999', openTime + 86_399_999,
+    '11655.39461613', 220_766, '3486547', '5549.68363826', '0',
+  ];
+  const coinmRequest: BarRequest = {
+    venue: 'binance', marketType: 'coinm', symbol: 'BTCUSD_PERP', kind: 'trade', tf: '1d',
+    from: T0, to: T0 + 86_400_000 * 2, limit: 2,
+  };
+
+  it('名录能列出 USD 计价的永续（回归：曾经恒为空）', async () => {
+    const exchangeInfo = {
+      symbols: [{
+        symbol: 'BTCUSD_PERP', contractType: 'PERPETUAL', contractStatus: 'TRADING',
+        quoteAsset: 'USD', onboardDate: 1, contractSize: 100,
+        filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.1' }, { filterType: 'LOT_SIZE', stepSize: '1' }],
+      }],
+    };
+    const driver = createBinanceCoinmDriver(httpOf(exchangeInfo));
+    const listed = await driver.listInstruments();
+    expect(listed.map((file) => file.symbol)).toEqual(['BTCUSD_PERP']);
+    // `contractSize` 是币本位记账要用的（每张 = 100 USD）。
+    expect(listed[0]?.contractSize).toBe(100);
+    // 同一份目录给 usdm 驱动是空的（不误收 USD 计价的行）。
+    expect(await createBinanceUsdmDriver(httpOf(exchangeInfo)).listInstruments()).toEqual([]);
+  });
+
+  it('币本位 K 线的量取第 8 列（币），成交额省略；usdm 不变', async () => {
+    const coinm = await createBinanceCoinmDriver(
+      httpOf([coinmRow(T0, 59_000)]),
+      () => T0 + 2 * 86_400_000,
+    ).fetchBars(coinmRequest);
+    expect(coinm.records[0]).toMatchObject({ volume: 11655.39461613 });
+    expect(coinm.records[0]!.amount).toBeUndefined();
+
+    const usdm = await createBinanceUsdmDriver(httpOf([row(T0, 59_000)]), () => T0 + 3_600_000)
+      .fetchBars({ ...request, from: T0, to: T0 + 3_600_000, limit: 2 });
+    expect(usdm.records[0]).toMatchObject({ volume: 10, amount: 20 });
+  });
+
+  it('toBar 的列含义按市场切换', () => {
+    expect(toBar(coinmRow(T0, 1), 'coinm')).toMatchObject({ volume: 11655.39461613 });
+    expect(toBar(coinmRow(T0, 1), 'coinm')!.amount).toBeUndefined();
+    expect(toBar(row(T0, 1), 'usdm')).toMatchObject({ volume: 10, amount: 20 });
   });
 });

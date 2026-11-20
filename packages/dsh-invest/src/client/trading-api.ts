@@ -298,6 +298,14 @@ export interface RunFile {
 /** 交易客户端。 */
 export interface TradingApi {
   readState(): Promise<TradingState>;
+  /**
+   * 行情面 ticker → 交易面 instrumentId（`BINANCE:BTCUSD_PERP` → `BTC/USD:BTC`）。
+   *
+   * 这是 provider 才知道的映射（哪个市场、quote/settle 是什么）。旧 host 没有
+   * 这条路由时返回 undefined；消费方**必须**保留自己的回退 —— 它只是让持仓与
+   * 风控白名单对齐，不是下单的前置条件。
+   */
+  instrumentIdOf?(input: { instrument: string }): Promise<string | undefined>;
   listBacktestEngines?(): Promise<readonly BacktestEngineInfo[]>;
   /** 旧 host 没有这条估算路由;消费方要判 undefined(界面画 `—`,不要填 0)。 */
   estimateBacktest?(input: { sources: string[] }): Promise<BacktestCostEstimate>;
@@ -671,6 +679,18 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
           ? body['exchanges'].map(exchangeDescriptorOf).filter((descriptor): descriptor is ExchangeDescriptor => descriptor !== undefined)
           : [],
       };
+    },
+
+    async instrumentIdOf(input) {
+      try {
+        const body = await request(`/instrument?instrument=${encodeURIComponent(input.instrument)}`, {}, 3_000);
+        const value = body['instrumentId'];
+        return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+      } catch {
+        // 404（宿主没这条能力）/超时/形状不符都归「没有映射」：调用方回退，
+        // 这条请求不该让面板进入错误态。
+        return undefined;
+      }
     },
 
     async listBacktestEngines() {

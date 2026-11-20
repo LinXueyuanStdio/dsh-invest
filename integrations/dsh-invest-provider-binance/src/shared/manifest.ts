@@ -36,8 +36,9 @@ import { createBinanceCoinmDriver, createBinanceUsdmDriver } from '../host/binan
 import { createBinanceSpotLakeDriver } from '../host/binance-spot-lake.ts';
 import { createBinanceUsdmFunding } from '../host/binance-usdm-funding.ts';
 import { assertHttpOk } from '../host/binance-usdm.ts';
-import { binanceFuturesVenue, binanceTestnetVenue, binanceVenue } from '../host/venue.ts';
+import { binanceCoinmVenue, binanceFuturesVenue, binanceTestnetVenue, binanceVenue } from '../host/venue.ts';
 import {
+  COINM_BASE,
   FUTURES_BASE,
   SOURCE_IDS,
   SPOT_DATA_BASE,
@@ -58,11 +59,12 @@ import {
 /** 三个上游 venue；只在切面内部出现，不构成第二份身份。 */
 const SPOT_VENUE = binanceVenue(SPOT_DATA_BASE);
 const FUTURES_VENUE = binanceFuturesVenue(FUTURES_BASE);
+const COINM_VENUE = binanceCoinmVenue(COINM_BASE);
 const TESTNET_VENUE = binanceTestnetVenue(SPOT_TESTNET_BASE);
 const STREAMS = binanceStreams();
 
-/** 有 catalog / history / snapshot 的市场（COIN-M 未接入 history）。 */
-const READABLE_MARKETS = [SPOT_MARKET, LINEAR_MARKET] as const;
+/** 有 catalog / history / snapshot 的市场：三个都可读。 */
+const READABLE_MARKETS = [SPOT_MARKET, LINEAR_MARKET, INVERSE_MARKET] as const;
 
 /** 执行 / 湖覆盖的市场。 */
 const ALL_MARKETS = [SPOT_MARKET, LINEAR_MARKET, INVERSE_MARKET] as const;
@@ -124,13 +126,14 @@ function toBar(bar: {
   } as never;
 }
 
-/** 市场 → 上游 venue。COIN-M 未接入 history，走到这里说明调用方越过了 caps。 */
+/** 市场 → 上游 venue。三个市场各有一个 origin，身份仍是同一个 `binance`。 */
 function venueOfMarket(market: MarketKey): Venue {
   if (market === LINEAR_MARKET) return FUTURES_VENUE;
+  if (market === INVERSE_MARKET) return COINM_VENUE;
   if (market === SPOT_MARKET) return SPOT_VENUE;
   // 旧 `Venue.bars` 不看 history.caps.markets；把失败码挂在错误上，HostFeed 的
   // `classifyError` 才能把它折成 not-covered，而不是 upstream-error。
-  throw Object.assign(new Error(`binance: ${market} 未接入 history。`), { code: 'not-covered' });
+  throw Object.assign(new Error(`binance: 不认识的市场 ${market}。`), { code: 'not-covered' });
 }
 
 /** 行情面 ticker → 该市场的上游 symbol（只有线性永续需要摘市场键前缀）。 */
@@ -200,7 +203,7 @@ function historyCapsOf(venues: readonly Venue[], markets: readonly MarketKey[]):
 /** 市场 → 市场键分派的 history 切面（`binance`）。 */
 function mergedHistory(): HistoryFacet {
   return {
-    caps: historyCapsOf([SPOT_VENUE, FUTURES_VENUE], READABLE_MARKETS),
+    caps: historyCapsOf([SPOT_VENUE, FUTURES_VENUE, COINM_VENUE], READABLE_MARKETS),
     async fetch(q, port) {
       const market = marketOfSeries(q.series);
       return readBars(venueOfMarket(market), symbolOfMarket(market, q.series.symbol), q, port);
@@ -271,14 +274,21 @@ function mergedSnapshot(): SnapshotFacet {
   return {
     caps: { markets: [...READABLE_MARKETS] },
     async read(port) {
-      const [spot, usdm] = await Promise.all([
+      /*
+       * 三个 origin 一起读：任一个不可达就整份失败，与「fapi 挂了现货快照也失败」
+       * 同一条纪律。不静默返回半份 —— 缺一个市场的 tickers 会被读成「它没有标的」。
+       */
+      const [spot, usdm, coinm] = await Promise.all([
         snapshotOfVenue(SPOT_VENUE, port),
         snapshotOfVenue(FUTURES_VENUE, port),
+        snapshotOfVenue(COINM_VENUE, port),
       ]);
       return {
         tickers: [
           ...spot,
           ...usdm.map((ticker) => ({ ...ticker, ticker: `${LINEAR_PREFIX}${ticker.ticker}` })),
+          // COIN-M 的 ticker（`BTCUSD_PERP`）已经自证市场，不加前缀。
+          ...coinm,
         ],
         asOf: Date.now(),
       };
@@ -304,14 +314,14 @@ function mergedStream(): StreamFacet {
       markets: [...READABLE_MARKETS],
       // driver 只映射这 9 档；不声明的话 Hub 会接受 `2h`/`6h` 这类订阅，
       // 但 connect 映射不出频道，订阅者只能永远等下一帧。
-      timeframes: sharedResolutions([SPOT_VENUE, FUTURES_VENUE]),
+      timeframes: sharedResolutions([SPOT_VENUE, FUTURES_VENUE, COINM_VENUE]),
       unwatch: true,
       // 按 ticker 而不是 family:客户端订阅只带 venue 级 marketType，市场键前缀是它
       // 唯一能表达「USDⓈ-M」的信号。同一市场的 spec 才共享一条物理连接。
       connKey: (spec) => `${SOURCE_IDS.main}:${marketOfSeries(spec.series)}#public`,
     },
     connect: connectBinanceMarkets(
-      { [SPOT_MARKET]: STREAMS.spot, [LINEAR_MARKET]: STREAMS.futures },
+      { [SPOT_MARKET]: STREAMS.spot, [LINEAR_MARKET]: STREAMS.futures, [INVERSE_MARKET]: STREAMS.coinm },
       velaOf,
     ),
   };
@@ -367,18 +377,15 @@ function mergedLake(): LakeFacet {
       // 三个驱动各自的预算不同（现货 1200、两个衍生品 2400）；切面只声明最保守的
       // 那个，避免把「一个驱动能打多少」误读成「整个切面能打多少」。
       weightPerMinute: 1200,
-      // COIN-M 只有采集驱动、未接入 history：只豁免这一个市场，现货与 USDⓈ-M
-      // 仍然必须能在 history 里读到。
-      backfillOnlyMarkets: [INVERSE_MARKET],
     },
     /*
-     * 只声明能热读的两个市场。COIN-M 没有 history 切面，回填进去的数据没有出口；
-     * 给它一个 maps 条目会让 `projectVenue` 以为它可读，与 `backfillOnlyMarkets`
-     * 自相矛盾。采集仍由 `create()` 返回的 coinm 驱动负责。
+     * 三个市场都能热读：历史切面覆盖它们，回填进湖的数据有出口。
+     * （`backfillOnlyMarkets` 是「只采集不读」的豁免，现在一个都不需要。）
      */
     maps: {
       [SPOT_MARKET]: lakeMap('spot', (ticker) => ticker.trim().toUpperCase()),
       [LINEAR_MARKET]: lakeMap('usdm', (ticker) => stripPerpPrefix(ticker).toUpperCase()),
+      [INVERSE_MARKET]: lakeMap('coinm', (ticker) => ticker.trim().toUpperCase()),
     },
     create(port) {
       const http = port.fetchJson as never;

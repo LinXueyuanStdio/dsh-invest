@@ -1674,6 +1674,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   /** 整块重画。 */
   function paint(): void {
     refreshSymbol();
+    // 首帧就要解析一次：`refreshSymbol()` 在同一条标的上会提前返回。
+    resolveInstrument(currentSymbol);
     if (lastPrice === undefined) lastPrice = readChartLastPrice();
     if (lastPrice === undefined) void ensureLastPrice();
     symbolEl.textContent = instrumentId === '' ? currentSymbol : instrumentId;
@@ -2058,6 +2060,32 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   }
 
   /**
+   * 图表 ticker → 交易面 instrumentId 的宿主解析（按 ticker 缓存、按 ticker 去重）。
+   *
+   * 行情面与交易面是两个命名空间（`BTCUSD_PERP` vs `BTC/USD:BTC`），这条映射是
+   * **交易所知识**，只能由 provider 回答。宿主没有这条路由、或答不出来时保持
+   * `instrumentOfSymbol()` 的启发式 —— 一次映射失败绝不能挡住下单面板。
+   */
+  const instrumentLookups = new Map<string, Promise<string | undefined>>();
+
+  function resolveInstrument(symbol: string): void {
+    if (symbol === '' || api?.instrumentIdOf === undefined) return;
+    const lookup = instrumentLookups.get(symbol)
+      ?? Promise.resolve()
+        .then(() => api!.instrumentIdOf!({ instrument: symbol }))
+        .catch(() => undefined);
+    instrumentLookups.set(symbol, lookup);
+    void lookup.then((resolved) => {
+      // 异步回来时用户可能已经换了标的：只认「还是同一条」的那一次。
+      if (destroyed || currentSymbol !== symbol) return;
+      const next = resolved ?? instrumentOfSymbol(symbol);
+      if (next === instrumentId) return;
+      instrumentId = next;
+      paint();
+    });
+  }
+
+  /**
    * 把标的同步到最新的上下文。
    *
    * Vela 在面板 mount 时可能还没有活动 cell,`ctx.symbol` 是空串;等真正的图表
@@ -2078,6 +2106,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
     const sameInstrument = nextInstrument === instrumentId;
     currentSymbol = next;
     instrumentId = nextInstrument;
+    resolveInstrument(next);
     price = '';
     amount = '';
     priceDirty = false;
@@ -2115,6 +2144,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       const sameInstrument = nextInstrument === instrumentId;
       currentSymbol = marketSymbol;
       instrumentId = nextInstrument;
+      resolveInstrument(marketSymbol);
       price = '';
       amount = '';
       priceDirty = false;
@@ -2138,6 +2168,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       const sameInstrument = nextInstrument === instrumentId;
       currentSymbol = symbol;
       instrumentId = nextInstrument;
+      resolveInstrument(symbol);
       price = '';
       amount = '';
       priceDirty = false;

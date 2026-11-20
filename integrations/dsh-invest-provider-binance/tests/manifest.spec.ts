@@ -3,6 +3,7 @@ import type { ConnectionInit, EgressPort, HistoryQuery, StreamSpec, VenueManifes
 import { createHostFeed } from '../../../packages/dsh-invest/src/host/feed/index.ts';
 import { projectVenue } from '../../../packages/dsh-invest/src/host/invest/project.ts';
 import { binanceManifests, binanceVelaOf } from '../src/shared/manifest.ts';
+import { binanceExecutionFacet } from '../src/index.ts';
 import { fakeHttp } from './helpers.ts';
 
 const manifests = binanceManifests();
@@ -15,9 +16,14 @@ function port(routes: Readonly<Record<string, unknown>>): { port: EgressPort; ur
   return { port: { fetchJson: http }, urls: http.urls };
 }
 
-/** 一行 6 列 K 线（现货形状；永续的 12 列也认）。 */
+/** 一行 6 列 K 线（现货形状；USDⓈ-M 的 12 列也认）。 */
 function kline(time: number, close = '1.5'): unknown[] {
   return [time, '1', '2', '0.5', close, '100'];
+}
+
+/** 一行 12 列 K 线（COIN-M 的 dapi 形状：第 6 列是张数、第 8 列是币量）。 */
+function coinmKline(time: number, close = '1.5'): unknown[] {
+  return [time, '1', '2', '0.5', close, '1000', time + 59_999, '3', '7', '400', '1', '0'];
 }
 
 /** 市场声明里的谓词语法。 */
@@ -125,18 +131,18 @@ describe('binanceManifests', () => {
     expect(matcherOf(testnet, 0)('linear-usdt:BTCUSDT')).toBe(false);
   });
 
-  it('caps 只声明真正覆盖的市场；周期是两边的交集', () => {
-    expect(main.facets.catalog!.caps.markets).toEqual(['spot', 'linear-usdt']);
+  it('caps 只声明真正覆盖的市场（三个都覆盖）；周期是三边的交集', () => {
+    expect(main.facets.catalog!.caps.markets).toEqual(['spot', 'linear-usdt', 'inverse-btc']);
     expect(main.facets.history!.caps).toMatchObject({
-      markets: ['spot', 'linear-usdt'],
+      markets: ['spot', 'linear-usdt', 'inverse-btc'],
       adjust: ['none'],
       pageSize: 1000,
     });
     expect(main.facets.history!.caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
-    expect(main.facets.snapshot!.caps.markets).toEqual(['spot', 'linear-usdt']);
+    expect(main.facets.snapshot!.caps.markets).toEqual(['spot', 'linear-usdt', 'inverse-btc']);
     expect(main.facets.stream!.caps).toMatchObject({
       channels: ['bars'],
-      markets: ['spot', 'linear-usdt'],
+      markets: ['spot', 'linear-usdt', 'inverse-btc'],
       timeframes: ['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M'],
       unwatch: true,
     });
@@ -152,6 +158,13 @@ describe('binanceManifests', () => {
       '/fapi/v1/exchangeInfo': {
         symbols: [{ symbol: 'BTCUSDT', contractType: 'PERPETUAL', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' }],
       },
+      '/dapi/v1/exchangeInfo': {
+        symbols: [{
+          symbol: 'BTCUSD_PERP', contractType: 'PERPETUAL', contractStatus: 'TRADING',
+          baseAsset: 'BTC', quoteAsset: 'USD',
+          filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.1' }],
+        }],
+      },
     });
     const spot = await main.facets.catalog!.list('spot', egress);
     expect(spot.map((row) => row.ticker)).toEqual(['BTCUSDT']);
@@ -159,13 +172,17 @@ describe('binanceManifests', () => {
     expect(linear.map((row) => row.ticker)).toEqual(['linear-usdt:BTCUSDT']);
     expect(linear[0]!.description).toBe('BTC / USDT Perpetual');
     expect(urls.some((url) => url.includes('/fapi/v1/exchangeInfo'))).toBe(true);
-    await expect(main.facets.catalog!.list('inverse-btc', egress)).rejects.toThrow();
+    // COIN-M 的目录行用原生写法，**不加**市场键前缀（`_PERP` 已经自证市场）。
+    const inverse = await main.facets.catalog!.list('inverse-btc', egress);
+    expect(inverse.map((row) => row.ticker)).toEqual(['BTCUSD_PERP']);
+    expect(inverse[0]!.description).toBe('BTC / USD Perpetual');
   });
 
   it('history 按 series 分派；线性永续调用上游前摘掉市场键前缀', async () => {
     const { port: egress, urls } = port({
       '/api/v3/klines': [kline(1_600_000_000_000)],
       '/fapi/v1/klines': [kline(1_600_000_000_000)],
+      '/dapi/v1/klines': [coinmKline(1_600_000_000_000)],
     });
     const spot = await main.facets.history!.fetch(historyQuery('BTCUSDT', 'spot'), egress);
     expect(spot.bars).toHaveLength(1);
@@ -181,25 +198,29 @@ describe('binanceManifests', () => {
     const spotUrl = new URL(urls.find((url) => url.includes('/api/v3/klines'))!);
     expect(spotUrl.searchParams.get('symbol')).toBe('BTCUSDT');
 
-    await expect(main.facets.history!.fetch(
+    const inverse = await main.facets.history!.fetch(
       { series: { venue: 'binance', family: 'perp', contract: { margin: 'inverse', settle: 'BTC' }, symbol: 'BTCUSD_PERP', timeframe: '1m' } },
       egress,
-    )).rejects.toThrow(/未接入 history/);
+    );
+    expect(inverse.bars).toHaveLength(1);
+    const dapi = new URL(urls.find((url) => url.includes('/dapi/v1/klines'))!);
+    expect(dapi.searchParams.get('symbol')).toBe('BTCUSD_PERP');
   });
 
-  it('COIN-M 查询在旧 Venue.bars 上折成 not-covered，而不是 upstream-error', async () => {
+  it('COIN-M 查询在旧 Venue.bars 上也能读（空页合法，不是错误）', async () => {
     const venue = projectVenue(main);
     expect(venue).toBeDefined();
     const feed = createHostFeed({
       venues: [venue!],
       fetchJson: async () => ({ status: 200, body: [] }),
     });
-    await expect(feed.bars({
+    const page = await feed.bars({
       venue: 'binance',
       market: 'inverse-btc',
       ticker: 'BTCUSD_PERP',
-      timeframe: '1m',
-    })).rejects.toMatchObject({ code: 'not-covered' });
+      timeframe: '1',
+    });
+    expect(page.bars).toEqual([]);
   });
 
   it('notCoveredStatus 同时认 400 与 404', () => {
@@ -215,10 +236,11 @@ describe('binanceManifests', () => {
     expect(testnet.facets.detail!.accepts(target('binance'))).toBe(false);
   });
 
-  it('COIN-M 只回填：有 backfillOnlyMarkets，但没有热读 maps', () => {
+  it('湖三个市场都可热读：不需要 backfillOnly 豁免', () => {
     const lake = main.facets.lake!;
-    expect(lake.caps.backfillOnlyMarkets).toEqual(['inverse-btc']);
-    expect(Object.keys(lake.maps ?? {})).toEqual(['spot', 'linear-usdt']);
+    expect(lake.caps.backfillOnlyMarkets).toBeUndefined();
+    expect(Object.keys(lake.maps ?? {})).toEqual(['spot', 'linear-usdt', 'inverse-btc']);
+    expect(lake.maps!['inverse-btc' as keyof typeof lake.maps]).toMatchObject({ venue: 'binance', marketType: 'coinm' });
   });
 
   it('snapshot 合并现货与 USDⓈ-M 两份 ticker，永续行加市场键前缀', async () => {
@@ -228,10 +250,19 @@ describe('binanceManifests', () => {
         { symbol: 'BTCUSDT', lastPrice: '101', priceChangePercent: '2', quoteVolume: '10' },
         { symbol: 'ETHUSDT', lastPrice: '20' },
       ],
+      '/dapi/v1/ticker/24hr': [
+        {
+          symbol: 'BTCUSD_PERP', lastPrice: '99', priceChangePercent: '-1',
+          baseVolume: '10', weightedAvgPrice: '100',
+        },
+      ],
     });
     const page = await main.facets.snapshot!.read(egress);
-    expect(page.tickers.map((ticker) => ticker.ticker)).toEqual(['BTCUSDT', 'linear-usdt:BTCUSDT', 'linear-usdt:ETHUSDT']);
+    expect(page.tickers.map((ticker) => ticker.ticker))
+      .toEqual(['BTCUSDT', 'linear-usdt:BTCUSDT', 'linear-usdt:ETHUSDT', 'BTCUSD_PERP']);
     expect(page.tickers[1]).toMatchObject({ price: 101, changePct: 2, quoteVolume: 10 });
+    // COIN-M 行原样（无前缀），成交额 = baseVolume × weightedAvgPrice。
+    expect(page.tickers[3]).toMatchObject({ ticker: 'BTCUSD_PERP', price: 99, changePct: -1, quoteVolume: 1000 });
     expect(page.asOf).toBeGreaterThan(0);
     expect(urls.some((url) => url.includes('/fapi/v1/ticker/24hr'))).toBe(true);
   });
@@ -243,6 +274,9 @@ describe('binanceManifests', () => {
       .toBe('binance:linear-usdt#public');
     // 客户端订阅只带 venue 级 marketType：family=spot 但 ticker 带市场键前缀时仍按 USDⓈ-M 分组。
     expect(connKey(spec('linear-usdt:BTCUSDT', 'spot'))).toBe('binance:linear-usdt#public');
+    // COIN-M 的 ticker 不带市场键前缀，`_PERP` 是唯一信号。
+    expect(connKey(spec('BTCUSD_PERP', 'perp', { margin: 'inverse', settle: 'BTC' })))
+      .toBe('binance:inverse-btc#public');
     expect(testnet.facets.stream!.caps.connKey(spec('BTCUSDT', 'spot'))).toBe('binance-testnet#public');
   });
 
@@ -263,6 +297,11 @@ describe('binanceManifests', () => {
       spec('BTCUSDT', 'spot'),
       spec('linear-usdt:ETHUSDT', 'perp', { margin: 'linear', settle: 'USDT' }),
     ]))).rejects.toThrow(/一个市场/);
+
+    // COIN-M：dstream + 频道名保留下划线。
+    urls.length = 0;
+    await main.facets.stream!.connect(connection(openSocket, [spec('BTCUSD_PERP', 'perp', { margin: 'inverse', settle: 'BTC' })]));
+    expect(urls[0]).toBe('wss://dstream.binance.com/stream?streams=btcusd_perp@kline_1m');
 
     urls.length = 0;
     await testnet.facets.stream!.connect(connection(openSocket, [spec('BTCUSDT', 'spot')]));
@@ -287,21 +326,23 @@ describe('binanceManifests', () => {
     expect(urls.every((url) => url.startsWith('https://testnet.binance.vision'))).toBe(true);
   });
 
-  it('lake 三个市场：两份热读 maps、三个驱动，inverse 只回填', () => {
+  it('lake 三个市场：三份热读 maps、三个驱动，没有只回填的市场', () => {
     const lake = main.facets.lake!;
     expect(lake.caps).toMatchObject({
       markets: ['spot', 'linear-usdt', 'inverse-btc'],
       kinds: ['trade'],
-      backfillOnlyMarkets: ['inverse-btc'],
     });
+    expect(lake.caps.backfillOnlyMarkets).toBeUndefined();
     expect(lake.caps.weightPerMinute).toBeGreaterThan(0);
     const maps = lake.maps!;
-    expect(Object.keys(maps)).toEqual(['spot', 'linear-usdt']);
+    expect(Object.keys(maps)).toEqual(['spot', 'linear-usdt', 'inverse-btc']);
     expect(maps['spot']).toMatchObject({ venue: 'binance', marketType: 'spot' });
     expect(maps['linear-usdt']).toMatchObject({ venue: 'binance', marketType: 'usdm' });
+    expect(maps['inverse-btc']).toMatchObject({ venue: 'binance', marketType: 'coinm' });
     expect(maps['spot']!.ticker!('btcusdt')).toBe('BTCUSDT');
     expect(maps['linear-usdt']!.ticker!('linear-usdt:BTCUSDT')).toBe('BTCUSDT');
     expect(maps['linear-usdt']!.ticker!('linear-usdt:ETHUSDT')).toBe('ETHUSDT');
+    expect(maps['inverse-btc']!.ticker!('btcusd_perp')).toBe('BTCUSD_PERP');
 
     const created = lake.create({ fetchJson: async () => ({ status: 200, body: { symbols: [] } }) });
     const drivers = Array.isArray(created) ? created : [created];
@@ -309,5 +350,24 @@ describe('binanceManifests', () => {
     expect(drivers.every((driver) => driver.id === 'binance')).toBe(true);
     expect(drivers[1]!.funding).toBeDefined();
     expect(drivers[2]!.funding).toBeUndefined();
+  });
+});
+
+
+describe('图表下单的标的身份（execution.instrumentIdOf）', () => {
+  const execution = binanceManifests(binanceExecutionFacet())[0]!.facets.execution!;
+
+  it('三个市场都折成交易面形式；认不出的返回 undefined', () => {
+    expect(execution.instrumentIdOf).toBeTypeOf('function');
+    expect(execution.instrumentIdOf!('BTCUSDT')).toBe('BTC/USDT');
+    expect(execution.instrumentIdOf!('linear-usdt:BTCUSDT')).toBe('BTC/USDT');
+    // 反向永续的结算币与计价币不同：形式必须自证。
+    expect(execution.instrumentIdOf!('BTCUSD_PERP')).toBe('BTC/USD:BTC');
+    expect(execution.instrumentIdOf!('NOPE')).toBeUndefined();
+  });
+
+  it('测试网也带同一个钩子（同一个身份，不按 manifest 分叉）', () => {
+    const testnet = binanceManifests(binanceExecutionFacet())[1]!;
+    expect(testnet.facets.execution).toBeUndefined();
   });
 });

@@ -133,6 +133,7 @@ import { createLiveRegistry } from './host/feed/live-registry.ts';
 import { DETAIL_STREAM_PATH } from './shared/detail-stream.ts';
 import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
+import { paperLakeSymbolOf } from './host/trading/paper-symbol.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
 import { createAgentWakeup } from './host/trading/wakeup.ts';
 import { createHostApproval } from './host/trading/approval.ts';
@@ -768,6 +769,13 @@ export interface InvestHandlerExtras {
   lake?: (hints: WorkspaceHints) => LakeRouteDeps | undefined | Promise<LakeRouteDeps | undefined>;
   /** 回测引擎注册表;缺席时回测路由回 503。 */
   backtestEngines?: import('./host/backtest/engines.ts').BacktestEngineRegistry;
+  /**
+   * 行情面 ticker → 交易面 instrumentId（读 provider 的 `execution.instrumentIdOf`）。
+   *
+   * 缺席时 `/trading/instrument` 回 404，图表下单回退到「按 ticker 猜」的旧行为 ——
+   * 这就是没接这条能力的部署该有的样子，而不是假装解析成功。
+   */
+  instrumentIdOf?: (venue: string, ticker: string) => string | undefined;
   /**
    * 执行器工厂实例化失败（按工作区）。`/health` 用它回答「为什么 executor-missing」——
    * 否则只有一行 console.warn，而部署里没人看得到。
@@ -1986,6 +1994,7 @@ export function createInvestHandler(
       const lakeDeps = extras.lake === undefined ? undefined : await extras.lake(sessionHintOf(req));
       await handleTradingRoute(req, res, route, runtime, {
         backtestEngines: extras?.backtestEngines,
+        ...(extras?.instrumentIdOf === undefined ? {} : { instrumentIdOf: extras.instrumentIdOf }),
         ...(exchanges === undefined ? {} : { exchanges }),
         ...(pluginSources === undefined ? {} : { sources: pluginSources }),
         ...(lakeDeps === undefined ? {} : { lake: lakeDeps }),
@@ -2934,17 +2943,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 每次取数时现读；湖还没起来/标的不存在时返回 undefined，由 paper 执行器决定
    * 是 `history-not-installed` 还是跳过资金费结算。
    */
-  function paperSymbolOf(instrumentId: string): string {
-    // `BINANCE:BTCUSDT` / `CCXT.COINBASE:BTC/USDT` / `BTC/USDT` 都要折成湖里的
-    // `BTCUSDT`。venue 段可以带 `.`(聚合器命名空间),所以不能只认 `[A-Za-z0-9_-]`。
-    return instrumentId.replace(/^[A-Za-z0-9_.-]+:/, '').replace(/[/_-]/g, '').toUpperCase();
-  }
 
   async function paperBarOf(venue: string, marketType: string, instrumentId: string): Promise<PaperBar | undefined> {
     const reader = lakeReader;
     if (reader === undefined) return undefined;
     try {
-      const listed = await reader.listSeries({ venue, symbol: paperSymbolOf(instrumentId) });
+      const listed = await reader.listSeries({ venue, symbol: paperLakeSymbolOf(instrumentId) });
       const first = listed.find((item) => {
         try {
           const key = parseSeriesId(item.seriesId);
@@ -2968,7 +2972,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const reader = lakeReader;
     if (reader === undefined) return undefined;
     try {
-      const file = await reader.readInstrument({ venue, marketType, symbol: paperSymbolOf(instrumentId) });
+      const file = await reader.readInstrument({ venue, marketType, symbol: paperLakeSymbolOf(instrumentId) });
       if (file === undefined) return undefined;
       return {
         ...(file.tickSize === undefined ? {} : { tickSize: file.tickSize }),
@@ -2995,7 +2999,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (reader === undefined) return undefined;
     try {
       const records = await reader.readFunding(
-        { venue, marketType, symbol: paperSymbolOf(instrumentId) },
+        { venue, marketType, symbol: paperLakeSymbolOf(instrumentId) },
         { from, to },
       );
       return records.map((record) => ({
@@ -3803,6 +3807,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           skillAvailable: () => skillsAvailable,
           trading: tradingFor,
           exchanges: exchangesFor,
+          instrumentIdOf: (venue, ticker) => investRuntime.instrumentIdOf(venue, ticker),
           updateCheck: (hints) => runtime.updateCheck(hints),
           pluginSources: () => sourceRegistry.list(),
           providerConfigs,

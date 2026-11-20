@@ -33,8 +33,8 @@ import type {
   ProfileFact,
   ProfileSection,
 } from 'dsh-invest';
-import { FUTURES_BASE, SPOT_DATA_BASE, SPOT_TESTNET_BASE } from '../shared/descriptor.ts';
-import { isPerpTicker, stripPerpPrefix } from '../shared/market.ts';
+import { COINM_BASE, FUTURES_BASE, SPOT_DATA_BASE, SPOT_TESTNET_BASE } from '../shared/descriptor.ts';
+import { binanceCoinmInstrument, isInverseTicker, isPerpTicker, stripPerpPrefix } from '../shared/market.ts';
 
 /** 注册表 id（`<plugin>:<local>`）。 */
 export const BINANCE_DETAIL_ID = 'binance:market';
@@ -74,6 +74,14 @@ const FUTURES_ENDPOINTS: Endpoints = {
   ws: 'wss://fstream.binance.com',
 };
 
+/** COIN-M 端点：ticker 自带 `_PERP`，不需要市场键前缀。 */
+const COINM_ENDPOINTS: Endpoints = {
+  base: COINM_BASE,
+  depth: '/dapi/v1/depth',
+  ticker: '/dapi/v1/ticker/24hr',
+  ws: 'wss://dstream.binance.com',
+};
+
 /**
  * 这次详情请求打哪一侧的端点。
  *
@@ -83,16 +91,24 @@ const FUTURES_ENDPOINTS: Endpoints = {
  * @param rawTicker - 行情面 ticker。
  * @returns 端点与上游 symbol；认不出时 undefined。
  */
-function endpointsOf(venue: string, rawTicker: string): { endpoints: Endpoints; symbol: string } | undefined {
+function endpointsOf(
+  venue: string,
+  rawTicker: string,
+): { endpoints: Endpoints; symbol: string; market: 'spot' | 'coinm' } | undefined {
   const ticker = rawTicker.trim();
+  // COIN-M 先判：`BTCUSD_PERP` 不是现货交易对（`binanceSymbolOf` 会把它判成非法），
+  // 而它的 `_PERP` 后缀已经自证市场。
+  if (isInverseTicker(ticker) && venue === 'binance') {
+    return { endpoints: COINM_ENDPOINTS, symbol: ticker.toUpperCase(), market: 'coinm' };
+  }
   const perp = isPerpTicker(ticker);
   // USDⓈ-M 前缀只属于线上 `binance`；测试网没有永续行情，别把前缀当成现货符号。
   if (perp && venue !== 'binance') return undefined;
   const symbol = binanceSymbolOf(perp ? stripPerpPrefix(ticker) : ticker);
   if (symbol === undefined) return undefined;
-  if (perp) return { endpoints: FUTURES_ENDPOINTS, symbol };
+  if (perp) return { endpoints: FUTURES_ENDPOINTS, symbol, market: 'spot' };
   const endpoints = ENDPOINTS.get(venue);
-  return endpoints === undefined ? undefined : { endpoints, symbol };
+  return endpoints === undefined ? undefined : { endpoints, symbol, market: 'spot' };
 }
 
 /**
@@ -210,10 +226,20 @@ export interface BinanceTickerFields {
  * @param body - 上游 JSON。
  * @returns 快照字段。
  */
-export function parseBinanceTicker(body: unknown): BinanceTickerFields | undefined {
+export function parseBinanceTicker(
+  body: unknown,
+  market: 'spot' | 'coinm' = 'spot',
+): BinanceTickerFields | undefined {
   const record = recordOf(body);
   if (record === undefined) return undefined;
   const closeTime = numberOf(record['closeTime']);
+  /*
+   * 币本位的字段是另一套：没有 `quoteVolume`，`volume` 是**张数**，币量在
+   * `baseVolume`，USD 名义额要 `baseVolume × weightedAvgPrice`。把张数当成交量
+   * 会让面板显示一个差不多大、却完全不是一个东西的数。
+   */
+  const baseVolume = market === 'coinm' ? numberOf(record['baseVolume']) : undefined;
+  const avgPrice = market === 'coinm' ? numberOf(record['weightedAvgPrice']) : undefined;
   const fields: BinanceTickerFields = {
     last: numberOf(record['lastPrice']),
     prevClose: numberOf(record['prevClosePrice']),
@@ -222,8 +248,10 @@ export function parseBinanceTicker(body: unknown): BinanceTickerFields | undefin
     low: numberOf(record['lowPrice']),
     change: numberOf(record['priceChange']),
     changePct: numberOf(record['priceChangePercent']),
-    volume: numberOf(record['volume']),
-    turnover: numberOf(record['quoteVolume']),
+    volume: market === 'coinm' ? baseVolume : numberOf(record['volume']),
+    turnover: market === 'coinm'
+      ? (baseVolume !== undefined && avgPrice !== undefined ? baseVolume * avgPrice : undefined)
+      : numberOf(record['quoteVolume']),
     ...(closeTime === undefined || closeTime <= 0 ? {} : { asOf: closeTime }),
   };
   if (fields.last === undefined && fields.prevClose === undefined) return undefined;
@@ -522,13 +550,77 @@ export function parseBinanceNews(
   };
 }
 
+/** 标的的基础资产：现货看报价后缀，币本位看 ccxt 形式的 base。 */
+function assetBaseOf(symbol: string, market: 'spot' | 'coinm'): string {
+  if (market === 'coinm') return binanceCoinmInstrument(symbol).split('/')[0] ?? symbol;
+  return baseAssetOf(symbol);
+}
+
+/** 币本位档位要 `contractSize` 才能把「张」折成「币」；按 origin 缓存 10 分钟。 */
+const COINM_CONTRACTS_TTL_MS = 10 * 60_000;
+const coinmContracts = new Map<string, { readonly at: number; readonly sizes: ReadonlyMap<string, number> }>();
+
+/** 清掉面值缓存（只给测试用；生产路径按 TTL 失效）。 */
+export function clearCoinmContractSizeCache(): void {
+  coinmContracts.clear();
+}
+
+/**
+ * 读一个币本位合约的每张 USD 面值。
+ *
+ * 面值只在 `dapi/exchangeInfo` 里；档位本身不带它。读不到就抛 —— 调用方据此
+ * 给出可重试的失败，而不是把「张」当「币」画出来。
+ * @param ports - 详情出站面。
+ * @param base - dapi origin。
+ * @param symbol - DAPI 合约符号。
+ * @returns 每张面值（USD）。
+ */
+async function coinmContractSizeOf(ports: DetailPorts, base: string, symbol: string): Promise<number> {
+  const now = ports.now();
+  const cached = coinmContracts.get(base);
+  if (cached !== undefined && now - cached.at < COINM_CONTRACTS_TTL_MS) {
+    const hit = cached.sizes.get(symbol.toUpperCase());
+    if (hit !== undefined) return hit;
+  }
+  const response = await ports.fetchJson(`${base}/dapi/v1/exchangeInfo`);
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`Binance COIN-M exchangeInfo HTTP ${response.status}`);
+  }
+  const sizes = new Map<string, number>();
+  const body = recordOf(response.body);
+  const rows = body !== undefined && Array.isArray(body['symbols']) ? body['symbols'] : [];
+  for (const raw of rows) {
+    const row = recordOf(raw);
+    if (row === undefined || typeof row['symbol'] !== 'string') continue;
+    const size = numberOf(row['contractSize']);
+    if (size !== undefined && size > 0) sizes.set(row['symbol'].toUpperCase(), size);
+  }
+  coinmContracts.set(base, { at: now, sizes });
+  const found = sizes.get(symbol.toUpperCase());
+  if (found === undefined) throw new Error(`Binance COIN-M 没有 ${symbol} 的合约面值。`);
+  return found;
+}
+
+/** 张 → 币：`张数 × 每张 USD / 价格`。价格非正时丢掉这一档（坏档不补 0）。 */
+function coinmDepthOf(
+  book: { readonly bids: DepthLevel[]; readonly asks: DepthLevel[] },
+  contractSize: number,
+): { readonly bids: DepthLevel[]; readonly asks: DepthLevel[] } {
+  const convert = (levels: readonly DepthLevel[]): DepthLevel[] => levels.flatMap((level) => {
+    const volume = (level.volume * contractSize) / level.price;
+    return Number.isFinite(volume) && volume > 0 ? [{ price: level.price, volume }] : [];
+  });
+  return { bids: convert(book.bids), asks: convert(book.asks) };
+}
+
 /** 把五档 + 可选快照折成面板契约。 */
 function depthDataOf(
   book: { readonly bids: DepthLevel[]; readonly asks: DepthLevel[] },
   ticker: BinanceTickerFields | undefined,
   symbol: string,
+  currencyOverride?: string,
 ): DepthSnapshot {
-  const currency = currencyOf(symbol);
+  const currency = currencyOverride ?? currencyOf(symbol);
   return {
     ...(ticker?.last === undefined ? {} : { last: ticker.last }),
     ...(ticker?.prevClose === undefined ? {} : { prevClose: ticker.prevClose }),
@@ -574,24 +666,24 @@ export function binanceDetailProvider(): DetailProvider {
     accepts: ({ venue, ticker }) => endpointsOf(venue, ticker) !== undefined,
     async profile(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<ProfileDocument>> {
       const resolved = endpointsOf(query.venue, query.ticker);
-      const endpoints = resolved?.endpoints;
-      const symbol = resolved?.symbol;
-      if (endpoints === undefined || symbol === undefined) {
+      if (resolved === undefined) {
         return { ok: false, code: 'not-covered', message: say(query.locale, 'Binance 不认这个交易对。', 'Binance does not know this pair.') };
       }
+      const { endpoints, symbol, market } = resolved;
       const assets = await readAssets(ports, query.locale);
       if (!assets.ok) return assets.failure;
       if (assets.rows.length === 0) {
         return { ok: false, code: 'upstream-error', message: say(query.locale, 'Binance 币种目录为空，可能被风控。', 'Binance returned an empty asset catalog.'), retryable: true };
       }
       const tickerRead = await read(ports, `${endpoints.base}${endpoints.ticker}?symbol=${symbol}`, query.locale);
-      const ticker = tickerRead.ok ? parseBinanceTicker(tickerRead.body) : undefined;
-      const asset = assetOf(assets.rows, baseAssetOf(symbol));
+      const ticker = tickerRead.ok ? parseBinanceTicker(tickerRead.body, market) : undefined;
+      const base = assetBaseOf(symbol, market);
+      const asset = assetOf(assets.rows, base);
       if (asset === undefined && ticker === undefined) {
         return { ok: false, code: 'not-covered', message: say(query.locale, 'Binance 没有这个币种的资料。', 'Binance has no profile for this asset.') };
       }
       const warnings = tickerRead.ok ? [] : [say(query.locale, '24h 行情暂时读取失败。', 'The 24h market snapshot is temporarily unavailable.')];
-      const title = textOf(asset?.['assetName']) ?? baseAssetOf(symbol);
+      const title = textOf(asset?.['assetName']) ?? base;
       return {
         ok: true,
         asOf: ticker?.asOf ?? ports.now(),
@@ -604,13 +696,13 @@ export function binanceDetailProvider(): DetailProvider {
       };
     },
     async news(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<NewsFeed>> {
-      const symbol = binanceSymbolOf(query.ticker);
-      if (symbol === undefined) {
+      const resolved = endpointsOf(query.venue, query.ticker);
+      if (resolved === undefined) {
         return { ok: false, code: 'not-covered', message: say(query.locale, 'Binance 不认这个交易对。', 'Binance does not know this pair.') };
       }
       const page = Math.max(1, Number(query.cursor ?? '1') || 1);
       const pageSize = Math.max(1, Math.min(20, Math.floor(query.limit ?? 20)));
-      const base = baseAssetOf(symbol);
+      const base = assetBaseOf(resolved.symbol, resolved.market);
       // 公告标题常写全名（Bitcoin）而不是代码（BTC）；有目录时带上全名，
       // 目录失败也不影响只按代码过滤。
       const assets = await readAssets(ports, query.locale);
@@ -642,16 +734,23 @@ export function binanceDetailProvider(): DetailProvider {
     ): Promise<DetailLive | undefined> {
       if (section !== 'depth') return undefined;
       const resolved = endpointsOf(query.venue, query.ticker);
-      const endpoints = resolved?.endpoints;
-      const symbol = resolved?.symbol;
-      if (endpoints === undefined || symbol === undefined) return undefined;
+      if (resolved === undefined) return undefined;
+      const { endpoints, symbol, market } = resolved;
+      // 币本位的档位是「张」：先拿面值，拿不到就交给 REST（那边会给可重试的失败）。
+      let contractSize: number | undefined;
+      if (market === 'coinm') {
+        contractSize = await coinmContractSizeOf(ports, endpoints.base, symbol).catch(() => undefined);
+        if (contractSize === undefined) return undefined;
+      }
       let ticker: BinanceTickerFields | undefined;
       // 先补一次 24h 快照：WS 只给档位，没有最新价/涨跌。读失败不阻断推送。
       void read(ports, `${endpoints.base}${endpoints.ticker}?symbol=${symbol}`, query.locale).then((snapshotRead) => {
-        if (snapshotRead.ok) ticker = parseBinanceTicker(snapshotRead.body);
+        if (snapshotRead.ok) ticker = parseBinanceTicker(snapshotRead.body, market);
       }).catch(() => { /* 推送不依赖它 */ });
 
-      const socket = await ports.connect(`${endpoints.ws}/ws/${symbol.toLowerCase()}@depth5@1000ms`);
+      // dapi 的档位更新速度与 fapi 不同：只认 250ms/500ms，不拼 1000ms。
+      const speed = market === 'coinm' ? '' : '@1000ms';
+      const socket = await ports.connect(`${endpoints.ws}/ws/${symbol.toLowerCase()}@depth5${speed}`);
       let closed = false;
       const fail = (message: string): void => {
         if (closed) return;
@@ -662,9 +761,15 @@ export function binanceDetailProvider(): DetailProvider {
         const book = depthMessageOf(message);
         if (book === undefined) return;
         const eventTime = numberOf(recordOf(message)?.['E']);
+        const shaped = contractSize === undefined ? book : coinmDepthOf(book, contractSize);
         onResult({
           ok: true,
-          data: depthDataOf(book, ticker, symbol),
+          data: depthDataOf(
+            shaped,
+            ticker,
+            symbol,
+            market === 'coinm' ? 'USD' : undefined,
+          ),
           asOf: eventTime !== undefined && eventTime > 0 ? eventTime : ports.now(),
         });
       });
@@ -679,13 +784,28 @@ export function binanceDetailProvider(): DetailProvider {
     },
     async depth(query: DetailQuery, ports: DetailPorts): Promise<DetailResult<DepthSnapshot>> {
       const resolved = endpointsOf(query.venue, query.ticker);
-      const endpoints = resolved?.endpoints;
-      const symbol = resolved?.symbol;
-      if (endpoints === undefined || symbol === undefined) {
+      if (resolved === undefined) {
         return {
           ok: false,
           code: 'not-covered',
           message: say(query.locale, 'Binance 不认这个交易对。', 'Binance does not know this pair.'),
+        };
+      }
+      const { endpoints, symbol, market } = resolved;
+      // 币本位的档位是「张」，换成「币」需要 per-symbol 面值；读不到就不画半份。
+      const contractSize = market === 'coinm'
+        ? await coinmContractSizeOf(ports, endpoints.base, symbol).catch(() => undefined)
+        : undefined;
+      if (market === 'coinm' && contractSize === undefined) {
+        return {
+          ok: false,
+          code: 'upstream-error',
+          message: say(
+            query.locale,
+            '读不到这个合约的每张面值，暂时无法换算盘口数量。',
+            'Could not read this contract’s size, so the book quantities cannot be converted.',
+          ),
+          retryable: true,
         };
       }
       // 先读盘口：它是这个 section 的主体。盘口失败就不再打第二个请求。
@@ -711,7 +831,7 @@ export function binanceDetailProvider(): DetailProvider {
         `${endpoints.base}${endpoints.ticker}?symbol=${symbol}`,
         query.locale,
       );
-      const ticker = tickerRead.ok ? parseBinanceTicker(tickerRead.body) : undefined;
+      const ticker = tickerRead.ok ? parseBinanceTicker(tickerRead.body, market) : undefined;
 
       // 两侧都空且没有任何快照 = 没有可展示的东西；这是空态，不是一份假盘口。
       if (book.bids.length === 0 && book.asks.length === 0 && ticker?.last === undefined) {
@@ -722,7 +842,17 @@ export function binanceDetailProvider(): DetailProvider {
         };
       }
 
-      return { ok: true, data: depthDataOf(book, ticker, symbol), asOf: ticker?.asOf ?? ports.now() };
+      const shaped = contractSize === undefined ? book : coinmDepthOf(book, contractSize);
+      return {
+        ok: true,
+        data: depthDataOf(
+          shaped,
+          ticker,
+          symbol,
+          market === 'coinm' ? 'USD' : undefined,
+        ),
+        asOf: ticker?.asOf ?? ports.now(),
+      };
     },
   };
 }

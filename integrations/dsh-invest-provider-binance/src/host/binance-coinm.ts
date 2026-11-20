@@ -43,6 +43,7 @@ import {
   type SymbolFilters,
 } from './binance-rest.ts';
 import { executionError } from './execution-error.ts';
+import { binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
 const orderPrice = (intent: OrderIntent): number =>
@@ -70,40 +71,12 @@ export function binanceCoinmCredentialPrefix(account: TradingAccount): string {
   return credentialPrefixOf(account, COINM_PREFIXES);
 }
 
-/** DAPI 的原生合约符号(已经带 `_PERP` / `_YYMMDD` 时原样保留)。 */
-const DAPI_SYMBOL = /^[A-Z0-9]+_(?:PERP|\d{6})$/;
-
-/**
- * 把核心/ccxt 的标折成 DAPI 合约符号。
- *
- * ccxt 的 binancecoinm 用 `BTC/USD:BTC`(永续)与 `BTC/USD:BTC-250328`(交割);
- * DAPI 用 `BTCUSD_PERP` / `BTCUSD_250328`。这里也接受已经写好的 DAPI 符号,
- * 避免调用方还得判断当前是哪一种。
+/*
+ * 合约符号的两个方向与「行情面 ticker → 交易面标的」的推导都在
+ * `shared/market.ts`：它们是纯字符串函数，paper 执行器也要用同一份，放在这里
+ * 会让 paper 反过来 import 执行器。
  */
-export function binanceCoinmSymbol(instrumentId: string): string {
-  const stripped = instrumentId.replace(/^[A-Za-z0-9_-]+:/, '').trim().toUpperCase();
-  if (stripped === '') return '';
-  if (DAPI_SYMBOL.test(stripped)) return stripped;
-  const [pair = '', settle = ''] = stripped.split(':');
-  const compact = pair.replace(/[/_-]/g, '');
-  if (compact === '') return stripped;
-  const [, expiry] = settle.split('-');
-  return expiry === undefined || expiry === '' ? `${compact}_PERP` : `${compact}_${expiry}`;
-}
-
-/**
- * DAPI 合约符号折回 venue 用的标的:`BTCUSD_PERP` → `BTC/USD:BTC`。
- *
- * 与 ccxt 的 binancecoinm 约定一致(结算币是基础币);认不出的符号原样返回,
- * 不编一个看似合理的 base/quote。
- */
-export function binanceCoinmInstrument(symbol: string): string {
-  const match = /^(.*)USD(?:_(PERP|\d{6}))?$/.exec(symbol.toUpperCase());
-  const base = match?.[1] ?? '';
-  if (base === '') return symbol;
-  const expiry = match?.[2];
-  return `${base}/USD:${base}${expiry === undefined || expiry === 'PERP' ? '' : `-${expiry}`}`;
-}
+export { binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
 
 /** 从一个标的拆出基础币/计价币/结算币,给手续费折算用。 */
 function coinmAssetsOf(instrumentId: string): { base: string; quote: string; settle: string } {

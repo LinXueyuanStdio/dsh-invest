@@ -79,3 +79,83 @@ export function marketOfSeries(series: {
   if (byTicker !== SPOT_MARKET) return byTicker;
   return series.family === 'perp' ? LINEAR_MARKET : SPOT_MARKET;
 }
+
+/** DAPI 的原生合约符号（已经带 `_PERP` / `_YYMMDD` 时原样保留）。 */
+const DAPI_SYMBOL = /^[A-Z0-9]+_(?:PERP|\d{6})$/;
+
+/**
+ * 交易面的标的 → DAPI 合约符号。
+ *
+ * ccxt 的 binancecoinm 用 `BTC/USD:BTC`（永续）与 `BTC/USD:BTC-250328`（交割）；
+ * DAPI 用 `BTCUSD_PERP` / `BTCUSD_250328`。已经写好的 DAPI 符号原样返回，
+ * 调用方不必判断当前是哪一种。
+ * @param instrumentId - 交易面标的（ccxt 形式）或 DAPI 符号。
+ * @returns 上游 `dapi` 认的符号；认不出时尽力拼一个（可能是空串）。
+ */
+export function binanceCoinmSymbol(instrumentId: string): string {
+  const stripped = instrumentId.replace(/^[A-Za-z0-9_-]+:/, '').trim().toUpperCase();
+  if (stripped === '') return '';
+  if (DAPI_SYMBOL.test(stripped)) return stripped;
+  const [pair = '', settle = ''] = stripped.split(':');
+  const compact = pair.replace(/[/_-]/g, '');
+  if (compact === '') return stripped;
+  const [, expiry] = settle.split('-');
+  return expiry === undefined || expiry === '' ? `${compact}_PERP` : `${compact}_${expiry}`;
+}
+
+/**
+ * DAPI 合约符号 → 交易面的标的。
+ *
+ * 与 ccxt 的 binancecoinm 约定一致（结算币是基础币）：`BTCUSD_PERP` → `BTC/USD:BTC`。
+ * 认不出的符号原样返回，不编一个看似合理的 base/quote。
+ * @param symbol - `dapi` 的合约符号。
+ * @returns 交易面标的。
+ */
+export function binanceCoinmInstrument(symbol: string): string {
+  const match = /^(.*)USD(?:_(PERP|\d{6}))?$/.exec(symbol.toUpperCase());
+  const base = match?.[1] ?? '';
+  if (base === '') return symbol;
+  const expiry = match?.[2];
+  return `${base}/USD:${base}${expiry === undefined || expiry === 'PERP' ? '' : `-${expiry}`}`;
+}
+
+/**
+ * 报价资产。长的在前：`FDUSD` 必须先于 `USD`，否则会切错币种。
+ *
+ * 只用于把连写 ticker（`BTCUSDT`）拆成 `BASE/QUOTE`；拆不出来就返回 undefined，
+ * 不猜一个默认计价币。
+ */
+const QUOTE_ASSETS = [
+  'FDUSD', 'USDT', 'USDC', 'TUSD', 'BUSD', 'DAI',
+  'BTC', 'ETH', 'BNB',
+  'EUR', 'TRY', 'BRL', 'ARS', 'ZAR', 'GBP', 'AUD', 'JPY', 'RUB', 'UAH', 'NGN',
+  'PLN', 'RON', 'MXN', 'CZK', 'IDRT', 'BIDR', 'USD',
+] as const;
+
+const QUOTES_BY_LENGTH = [...QUOTE_ASSETS].sort((left, right) => right.length - left.length);
+
+/**
+ * 行情面 ticker → **交易面**的 instrumentId。
+ *
+ * 这是两个不同的命名空间：行情面用 Binance 原生写法（`BTCUSDT`、
+ * `linear-usdt:BTCUSDT`、`BTCUSD_PERP`），交易面用 `BASE/QUOTE`（现货与 USDⓈ-M）
+ * 或 ccxt 的 `BASE/QUOTE:SETTLE`（反向永续 —— 结算币与计价币不同，形式必须能
+ * 自证）。执行器的 `binanceSymbol()` / `binanceCoinmSymbol()` 两端都认，所以图表
+ * 可以直接把它交给下单。
+ * @param ticker - 行情面 ticker（可带 venue 段或 `linear-usdt:` 市场键前缀）。
+ * @returns 交易面 instrumentId；拆不出 base/quote 时 undefined。
+ */
+export function tradingInstrumentOf(ticker: string): string | undefined {
+  const raw = ticker.trim();
+  if (raw === '') return undefined;
+  const upper = raw.toUpperCase();
+  if (isInverseTicker(upper)) return binanceCoinmInstrument(upper);
+  const symbol = (isPerpTicker(upper) ? stripPerpPrefix(raw) : raw.replace(/^[A-Za-z0-9_.-]+:/, ''))
+    .trim()
+    .toUpperCase();
+  if (symbol === '') return undefined;
+  if (symbol.includes('/')) return symbol;
+  const quote = QUOTES_BY_LENGTH.find((one) => symbol.length > one.length && symbol.endsWith(one));
+  if (quote === undefined) return undefined;
+  return `${symbol.slice(0, symbol.length - quote.length)}/${quote}`;
+}
