@@ -18,6 +18,12 @@ export const MOVERS_PARAMS = Object.freeze({ limit: 5 });
 /** 两组板块热点：每组 5 行。 */
 export const HOTSPOTS_PARAMS = Object.freeze({ limit: 5 });
 
+/** 主力资金净流入榜：10 行。 */
+export const CAPITAL_FLOW_PARAMS = Object.freeze({ limit: 10 });
+
+/** 涨停池：12 行（总只数仍由载荷的 `count` 给）。 */
+export const LIMIT_UP_PARAMS = Object.freeze({ limit: 12 });
+
 /** 要闻：10 条（第一条做导语，其余单行）。 */
 export const HEADLINES_PARAMS = Object.freeze({ limit: 10 });
 

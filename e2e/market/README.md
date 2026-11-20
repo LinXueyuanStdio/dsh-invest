@@ -3,7 +3,7 @@
 | 故事 | 用户轨迹 | 关键断言 | 截图 |
 |---|---|---|---|
 | US-17 | 打开投资 tab → 点导航「行情」 | 十个分类 tab、默认「全球」；三个区域指数与至少一条真实报价；已挂载页都离开 loading；`data-scrolled=false` | `market-global.png`、`market-news.png` |
-| US-17（A 股） | 点「A 股」 | 四个分区（指数/脉搏/排行/热点）；指数价有数字；排行与热点各成版式 | `market-a-share.png`、`market-movers.png`、`market-hotspots.png` |
+| US-17（A 股） | 点「A 股」 | 六个分区（指数/脉搏/主力资金/涨停池/排行/热点）；指数价有数字；资金/涨停/排行/热点各成版式 | `market-a-share.png`、`market-capital-limit-up.png`、`market-movers.png`、`market-hotspots.png` |
 | US-17（手势） | 在翻页区拖拽 / 触控板横滑 / 键盘 Home | 三种手势都能切 tab；触控板一次手势只翻一页 | — |
 | US-17（粘滞视差） | A 股页滚动 360px | 分类条贴根顶（≤1px）；`data-scrolled=true`；页头 `transform≠none` 且 `opacity<0.2` | `market-scrolled.png` |
 | US-17b | 点港股 / 期货 / 黄金 | 只画现有资产（1/2/1 条）；缺口说明可见（长桥凭据 / 内盘期货 / 贵金属） | `market-hk.png`、`market-futures.png`、`market-gold.png` |

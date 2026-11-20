@@ -50,7 +50,7 @@ main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type
 | tab | id | 覆盖 | 页面组件 | 数据源 |
 |---|---|---|---|---|
 | 全球 | `global` | 完整 | `tabs/global-tab.tsx` | `sina:global` + 要闻/快讯 |
-| A 股 | `a-share` | 完整 | `tabs/a-share-tab.tsx` | 指数/分时/涨跌家数/成交额/排行/热点 |
+| A 股 | `a-share` | 完整 | `tabs/a-share-tab.tsx` | 指数/分时/涨跌家数/成交额/资金流/涨停池/排行/热点 |
 | 港股 | `hk` | 部分 | `tabs/category-tab.tsx` | `sina:global` 的 `hangSeng` |
 | 美股 | `us` | 部分 | `tabs/category-tab.tsx` | `sina:global` 的 `nasdaq` |
 | 加密货币 | `crypto` | 无 | `tabs/placeholder-tab.tsx` | — |
@@ -78,6 +78,11 @@ main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type
 | unavailable | 单个标的这一帧不在载荷里；已有报价不抹掉，只标灰 + 「暂不可用」 |
 | error | 「加载失败」+ 原因 + 重试；只在该页还没有任何数据时出现 |
 
+A 股页的分区顺序刻意与参考截图一致：指数 → 脉搏 → 主力资金 → 涨停池 → 排行 → 热点。
+两块新数据的口径要注意：`eastmoney:capital-flow` 是**个股级**的净流入榜（不是「大盘资金
+净流入」那一个数），所以只写「主力净流入」，不拿榜单合计冒充全市场；`eastmoney:limit-up`
+的 `count` 是当日涨停总只数（可能大于本次返回的行数），行里带连板数、封板时间与原因。
+
 「全球指数」是按**区域**读的：亚太（上证/恒生/韩国/日经）、欧非中东（布伦特）、
 美洲（纳斯达克/纽约金）。某格标「休市」是**它那个市场**的收盘（按报价日期与该市场
 时区判断），不是数据源坏了。
@@ -89,7 +94,7 @@ pnpm --filter dsh-invest-market exec vitest run          # 单测（layouts / ta
 DSH_E2E_PATH=e2e/market pnpm run e2e:run                 # 真实 DSH 页面 + 截图
 ```
 
-e2e 覆盖：十个 tab 与默认落点、全球三区域、A 股四块、拖拽/触控板/键盘翻页、粘滞与
+e2e 覆盖：十个 tab 与默认落点、全球三区域、A 股六块、拖拽/触控板/键盘翻页、粘滞与
 视差几何、部分覆盖页的缺口说明、缺口页不转圈、全部分类索引与切换、详情返回停在
 A 股、深色主题、720px/390px 窄栏。截图逐张人工看一遍，不只看断言通过。
 

@@ -50,6 +50,8 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
       'eastmoney:trends',
       'eastmoney:breadth',
       'tencent:turnover',
+      'eastmoney:capital-flow',
+      'eastmoney:limit-up',
       'eastmoney:movers',
       'eastmoney:hotspots',
     ],

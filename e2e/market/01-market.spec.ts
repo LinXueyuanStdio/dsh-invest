@@ -33,18 +33,20 @@ test.describe('US-17 行情页的分类版式', () => {
     await panel.evaluate((element) => { element.scrollTop = 0; });
   });
 
-  test('A 股页：四块内容、指数有数字、排行与热点各自成版式', async ({ page }, testInfo) => {
+  test('A 股页：六块内容、指数有数字、资金/涨停/排行/热点各自成版式', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openMarket(page);
     const aShare = await openMarketTab(page, 'a-share');
 
-    await expect(aShare.locator('section[data-section]')).toHaveCount(4, { timeout: 20_000 });
+    await expect(aShare.locator('section[data-section]')).toHaveCount(6, { timeout: 20_000 });
     await expect(aShare.locator('section[data-section="indices"]')).toBeVisible();
     await expect(aShare.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
     await expect(aShare.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
     await page.screenshot({ path: testInfo.outputPath('market-a-share.png'), fullPage: true });
 
-    // 排行是名次榜，热点是热度带：两种版式各留一张。
+    // 资金榜与涨停池各一张：同一页里三种榜单形状（名次榜 / 连板池 / 热度带）。
+    await aShare.locator('section[data-section="capital-flow"]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('market-capital-limit-up.png'), fullPage: true });
     await aShare.locator('section[data-section="movers"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('market-movers.png'), fullPage: true });
     await aShare.locator('section[data-section="hotspots"]').scrollIntoViewIfNeeded();
