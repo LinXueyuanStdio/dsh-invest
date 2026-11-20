@@ -3,6 +3,14 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- `InvestNavPageProps.seat`：导航页拿得到自己画在哪个席位（`'tab'` / `'main'`）。
+  页面栈（D-18）只画在右侧栏 tab 里，子插件据此决定离开本页时走整页还是走窗口级
+  浮层；缺席按 `tab` 看待。
+
 ## [0.4.0] - 2026-11-18
 
 ### Added
