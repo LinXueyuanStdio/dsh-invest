@@ -4706,6 +4706,20 @@ var HOME_CSS = `
   min-height: 0;
 }
 
+/*
+ * 核心页面栈用 dsh-color-bg-elevated 画底,但这版宿主没有声明 dsh-color-* 系列 ——
+ * 深色主题下页面栈仍是白底,而文字令牌已经翻成浅色,详情页就变成白底浅字。
+ * 详情包装层用宿主确实声明过的 dsw-alias 令牌兜住,页面 header 也一起换底。
+ */
+.dsh-invest-home-detail {
+  background: var(--dsw-alias-bg-base, #fff);
+}
+
+.dsh-invest-home-detail .dsh-invest-page-header {
+  background: var(--dsw-alias-bg-base, #fff);
+  border-bottom-color: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.2));
+}
+
 .dsh-invest-home-detail-body {
   flex: 1;
   min-width: 0;

@@ -23,9 +23,9 @@
  * @module dsh-invest-home/host/registry
  */
 import type { DatasetInfo } from 'dsh-invest';
-import type { HomeCardRegistration, HomeCardView, LayoutRow } from '../shared/cards.ts';
-import type { HomeCardRegistry } from './catalog.ts';
-import { type LayoutDb } from './layout-db.ts';
+import type { HomeCardRegistration, HomeCardView, LayoutRow } from '../shared/cards.js';
+import type { HomeCardRegistry } from './catalog.js';
+import { type LayoutDb } from './layout-db.js';
 /** 一次布局读/写的结果:行是权威顺序,视图是 join 出来的渲染数据。 */
 export interface HomeLayoutSnapshot {
     readonly revision: number;

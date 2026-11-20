@@ -7,29 +7,29 @@
  *
  * @module dsh-invest-home/client/service
  */
-import type { HOME_CARD_DETAILS_SLOT, HOME_CARDS_SLOT, HOME_DISCOVER_SLOT, HOME_TABS_SLOT } from './constants.ts';
-export type { Translate } from './i18n.ts';
-export type { SlotsLike, LocaleFace } from './types.ts';
-export type { InvestHomeAccountProps, InvestHomeAccountProtocol, InvestHomeAccountSnapshot, InvestHomeAccountStatus, InvestHomeUser, } from './account.ts';
-export type { InvestHomeTabProps } from './tab.ts';
-export type { HomeSurface, HomeTab } from './slots.ts';
-export type { CardFrameProps } from './discover/card-frame.ts';
+import type { HOME_CARD_DETAILS_SLOT, HOME_CARDS_SLOT, HOME_DISCOVER_SLOT, HOME_TABS_SLOT } from './constants.js';
+export type { Translate } from './i18n.js';
+export type { SlotsLike, LocaleFace } from './types.js';
+export type { InvestHomeAccountProps, InvestHomeAccountProtocol, InvestHomeAccountSnapshot, InvestHomeAccountStatus, InvestHomeUser, } from './account.js';
+export type { InvestHomeTabProps } from './tab.js';
+export type { HomeSurface, HomeTab } from './slots.js';
+export type { CardFrameProps } from './discover/card-frame.js';
 /**
  * 卡片详情组件的契约。
  *
  * Task 20 的东财详情按它实现并注册到 `dsh-invest-home.card-details`(id = 卡 id);
  * 与 `HomeCardProps` 一样,下游只 `import type`,不 value-import 本包。
  */
-export type { HomeCardDetailProps } from './discover/detail-props.ts';
-export type { DiscoverShellProps, DiscoverSurfaceProps } from './discover/shell.tsx';
-export type { HomeLayoutController, HomeLayoutState } from './discover/use-layout.ts';
+export type { HomeCardDetailProps } from './discover/detail-props.js';
+export type { DiscoverShellProps, DiscoverSurfaceProps } from './discover/shell.js';
+export type { HomeLayoutController, HomeLayoutState } from './discover/use-layout.js';
 /**
  * 搜索协议(下游 provider 实现 `InvestHomeSearchProvider`,结果用 `HomeSearchResult`)。
  *
  * 浮层把 `code === 'warming'` 的错误画成「标的库正在准备」:社区源要表达「索引还
  * 没建好」时抛一个带该字段的错误即可,不必 value-import 本包(本文件没有值导出)。
  */
-export type { HomeSearchResult, InvestHomeRegistry, InvestHomeSearchHub, InvestHomeSearchProvider, InvestHomeService, SearchUnavailableCode, } from './types.ts';
+export type { HomeSearchResult, InvestHomeRegistry, InvestHomeSearchHub, InvestHomeSearchProvider, InvestHomeService, SearchUnavailableCode, } from './types.js';
 /**
  * 发现页卡片与展示面的共享形状。
  *
@@ -37,14 +37,14 @@ export type { HomeSearchResult, InvestHomeRegistry, InvestHomeSearchHub, InvestH
  * props(`HomeCardProps` / `HomeCardData` / `HomeCardView`)是同一份:数据源插件
  * 一半注册元数据、一半画组件,按 `id` 对齐,不能各自长出一个近似类型。
  */
-export type { HomeCardData, HomeCardProps, HomeCardRegistration, HomeCardTarget, HomeCardView, LayoutRow, } from '../shared/cards.ts';
+export type { HomeCardData, HomeCardProps, HomeCardRegistration, HomeCardTarget, HomeCardView, LayoutRow, } from '../shared/cards.js';
 /**
  * 布局快照/补丁。
  *
  * **只取类型**:宿主服务文件同时含有运行期实现,子插件 value-import 它会把宿主半
  * 打进浏览器产物。`export type` 在产物里一行都不剩(本文件没有任何值导出)。
  */
-export type { HomeLayoutPatch, HomeLayoutSnapshot } from '../host/registry.ts';
+export type { HomeLayoutPatch, HomeLayoutSnapshot } from '../host/registry.js';
 /**
  * 席位名的**字面量类型**。
  *

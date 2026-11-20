@@ -14,7 +14,7 @@
  * @module dsh-invest-home/client/slots
  */
 import type { ComponentType } from 'react';
-import type { InvestHomeTabProps } from './tab.ts';
+import type { InvestHomeTabProps } from './tab.js';
 /** 首页渲染一个 tab 需要的最小形状(都从席位条目的 options 里读)。 */
 export interface HomeTab {
     readonly id: string;

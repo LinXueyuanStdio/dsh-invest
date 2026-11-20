@@ -6,9 +6,9 @@
  *
  * @module dsh-invest-home/client/i18n
  */
-import type { LocaleFace } from './types.ts';
-import { DICT_EN } from './i18nEn.ts';
-import { DICT_ZH, type DictKey } from './i18nZh.ts';
+import type { LocaleFace } from './types.js';
+import { DICT_EN } from './i18nEn.js';
+import { DICT_ZH, type DictKey } from './i18nZh.js';
 export { DICT_EN, DICT_ZH, type DictKey };
 /** 本插件的字典命名空间。 */
 export declare const NAMESPACE = "dsh-invest-home";

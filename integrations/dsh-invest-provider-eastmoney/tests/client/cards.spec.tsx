@@ -589,7 +589,9 @@ describe('财经日历卡', () => {
     const rows = container.querySelectorAll('[data-calendar-index]');
     expect(rows.length).toBe(6);
     const first = rows[0] as HTMLElement;
-    expect(first.textContent).toContain('2026-11-19');
+    // 列里画 MM-DD(全年份会把日期截断),完整日期留在 title 里。
+    expect(first.textContent).toContain('11-19');
+    expect(first.querySelector('.dsh-invest-eastmoney-calendar-tile')?.getAttribute('aria-label')).toBe('2026-11-19');
     expect(first.textContent).toContain('09:30');
     expect(first.textContent).toContain('中国11月LPR报价');
     expect(first.textContent).toContain('高');
@@ -725,7 +727,9 @@ describe('并购重组卡', () => {
     const rows = container.querySelectorAll('[data-ma-index]');
     expect(rows.length).toBe(6);
     const first = rows[0] as HTMLElement;
-    expect(first.textContent).toContain('2026-11-19');
+    // 列里画 MM-DD(全年份会把日期截断),完整日期留在 title 里。
+    expect(first.textContent).toContain('11-19');
+    expect(first.querySelector('.dsh-invest-eastmoney-ma-date')?.getAttribute('title')).toBe('2026-11-19');
     expect(first.textContent).toContain('上海大智慧股份有限公司');
     expect(first.textContent).toContain('湘财股份有限公司');
     expect(first.textContent).toContain('交易所中止审核');
@@ -801,7 +805,9 @@ describe('并购重组卡', () => {
       locale: 'en',
       data: ready(MA),
     })));
-    expect(detail.textContent).toContain('Stock code');
+    // 详情把代码放进标的的元信息行,不再单占一列。
+    expect(detail.textContent).toContain('600095');
+    expect(detail.textContent).not.toContain('Stock code');
   });
 
   it('stale 数据有提示，但不挡住旧值', () => {
@@ -824,7 +830,6 @@ describe('并购重组详情', () => {
     const rows = container.querySelectorAll('[data-ma-index]');
     expect(rows.length).toBe(8);
     expect(container.textContent).toContain('交易标的');
-    expect(container.textContent).toContain('股票代码');
     expect(container.textContent).toContain('买方');
     expect(container.textContent).toContain('进展');
     expect(container.textContent).toContain('金额');
@@ -1122,8 +1127,9 @@ describe('今天炒什么卡', () => {
   it('详情画更多条目并给原文链接', () => {
     const container = mount(createElement(TodayDetail, detailProps({ data: ready(NEWS) })));
     expect(container.querySelectorAll('[data-today-index]')).toHaveLength(8);
+    // 标题本身就是原文链接;不再每行挂一条「查看原文」。
     expect(container.querySelector('a')?.getAttribute('href')).toBe('https://example.com/a');
-    expect(container.textContent).toContain('查看原文');
+    expect(container.querySelector('a')?.textContent).toContain('要闻标题 1');
   });
 
   it('空载荷与坏行是空态,不编造标题', () => {

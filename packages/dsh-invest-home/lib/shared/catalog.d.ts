@@ -10,6 +10,6 @@
  *
  * @module dsh-invest-home/shared/catalog
  */
-import type { HomeCardSeed } from './cards.ts';
+import type { HomeCardSeed } from './cards.js';
 /** 内置的 10 张期望卡片,顺序即默认布局顺序。 */
 export declare const HOME_CARD_SEED: readonly HomeCardSeed[];

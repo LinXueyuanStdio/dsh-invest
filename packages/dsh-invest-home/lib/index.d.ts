@@ -16,9 +16,9 @@
  *
  * @module dsh-invest-home
  */
-export type { HomeCardRegistration, HomeCardSeed, HomeCardTarget, HomeCardView, LayoutRow, } from './shared/cards.ts';
-export type { CreateHomeCardRegistryOptions, HomeCardRegistry } from './host/catalog.ts';
-export type { CreateHomeCardsServiceOptions, HomeLayoutPatch, HomeLayoutSnapshot, InvestHomeCardsService, } from './host/registry.ts';
+export type { HomeCardRegistration, HomeCardSeed, HomeCardTarget, HomeCardView, LayoutRow, } from './shared/cards.js';
+export type { CreateHomeCardRegistryOptions, HomeCardRegistry } from './host/catalog.js';
+export type { CreateHomeCardsServiceOptions, HomeLayoutPatch, HomeLayoutSnapshot, InvestHomeCardsService, } from './host/registry.js';
 /** 插件名(宿主 loader 诊断用;健康面与路由前缀都以它为准)。 */
 export declare const name = "dsh-invest-home";
 /** 注入回调拿到的窄面:cordis 的 `ctx.inject(deps, cb)` 只给 `get`。 */

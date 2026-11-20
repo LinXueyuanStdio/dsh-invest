@@ -17,7 +17,7 @@
  * @module dsh-invest-home/host/layout-dataset
  */
 import type { DatasetProvider } from 'dsh-invest';
-import type { InvestHomeCardsService } from './registry.ts';
+import type { InvestHomeCardsService } from './registry.js';
 /** 控制 dataset 的 id:插件名下唯一,页面与 agent 都按它订阅。 */
 export declare const LAYOUT_DATASET_ID = "dsh-invest-home:layout";
 /**

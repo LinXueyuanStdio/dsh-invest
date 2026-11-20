@@ -20,8 +20,8 @@
  * @module dsh-invest-home/host/actions
  */
 import type { ActionRegistry } from 'dsh-invest';
-import type { HomeCardView } from '../shared/cards.ts';
-import type { HomeLayoutPatch, InvestHomeCardsService } from './registry.ts';
+import type { HomeCardView } from '../shared/cards.js';
+import type { HomeLayoutPatch, InvestHomeCardsService } from './registry.js';
 /** 一次读/写之后交给 agent 的清单。`surface` 永远是 `unknown`:宿主不知道客户端选了哪个发现面。 */
 export interface HomeCardsActionView {
     readonly revision: number;

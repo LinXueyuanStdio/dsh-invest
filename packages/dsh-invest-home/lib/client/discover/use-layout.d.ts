@@ -16,7 +16,7 @@
  * @module dsh-invest-home/client/discover/use-layout
  */
 import type { InvestDataApi } from 'dsh-invest/client/service';
-import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
+import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.js';
 /** 布局控制 dataset 的 id(宿主 `createLayoutDataset` 注册的那一条)。 */
 export declare const LAYOUT_DATASET_ID = "dsh-invest-home:layout";
 /** 排序/启停/跨度的写入口(宿主 routes.ts 的 `PUT /layout`)。 */

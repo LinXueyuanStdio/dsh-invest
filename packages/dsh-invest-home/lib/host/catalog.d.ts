@@ -14,7 +14,7 @@
  * @module dsh-invest-home/host/catalog
  */
 import type { DatasetInfo } from 'dsh-invest';
-import type { HomeCardRegistration, HomeCardSeed, HomeCardView, LayoutRow } from '../shared/cards.ts';
+import type { HomeCardRegistration, HomeCardSeed, HomeCardView, LayoutRow } from '../shared/cards.js';
 /** 造注册表的选项。 */
 export interface CreateHomeCardRegistryOptions {
     /** 期望目录;缺省 {@link HOME_CARD_SEED}。测试与将来的多套目录可覆盖。 */

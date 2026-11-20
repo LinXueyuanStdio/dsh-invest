@@ -2,7 +2,7 @@
 
 首页是投资 tab 的默认落点（`home`，`order: 0`）。这套故事覆盖「首页壳 + 内建发现页 + 下游注入的 tab」：
 头像/搜索/消息、可注入 tablist、滑页/粘滞/视差、发现页卡片网格与详情栈、自定义布局、
-热榜(同花顺人气榜 + 东财 7×24)与它的「查看更多」整页。
+热榜(同花顺人气榜 + 东财 7×24)与它的「查看更多」整页、以及**每张卡片的详情页**。
 
 上游是 `e2e/fixtures/mock-viben.mjs`（真实 HTTP，固定演示数据；`scripts/e2e.mjs` 把
 Viben 的 `baseUrl` 指过去）与东财、腾讯、新浪、同花顺的公开端点。所以断言可以落到可读文案
@@ -13,6 +13,8 @@ Viben 的 `baseUrl` 指过去）与东财、腾讯、新浪、同花顺的公开
 | `01-home` | 打开首页 → 切关注看登录 → 滑动切 tab → 滚动看粘滞/视差 → 搜索 → 消息 → 浏览器 OAuth 登录/退出 | 4 个 tab；匿名首屏先给内容；tab 条粘在顶部且头部淡出；搜索结果与登录态；深色/320 仍可读 | `home-top.png`、`home-scrolled.png`、`home-search.png`、`home-messages.png`、`home-login.png`、`home-signed-in.png`、`home-login-dark.png`、`home-login-320.png`、`home-dark.png`、`home-narrow.png` |
 | `02-discover` | 进入「发现」→ 看 10 张真卡（今天炒什么来自本地 mock Viben；日历数据来源华尔街见闻；成交趋势来自腾讯公开日线；全球机会来自新浪全球快照）与 0 个非真卡位置 → 点卡片进详情 → Esc 返回 → 数据中心卡的入口/标题切到行情页 → 自定义首页关一张卡/下移 → 保存 → 刷新 → 恢复默认 → 搜索浮层 → 全部关掉看空态 → 深色/390 窄屏 | 10 张真卡 `data-available="true"` 且至少一张真的取到数据；0 个占位；今天炒什么的 6 行来自 mock；成交趋势卡挂上且有截图；全球机会卡挂上，就绪时七个资产 + 「数据来源：新浪财经」，详情七行；数据中心是静态入口（4 个入口、0 个标的行），入口与标题都落到行情页；masonry 是 grid 且末尾是「自定义首页」；保存后网格立刻变、刷新后仍在；搜索落到 ready/empty/warming 之一；空态有出路；窄屏单列不横向溢出 | `us2-discover.png`、`us2-viben-today.png`、`us2-viben-detail.png`、`us2-turnover.png`、`us2-global.png`、`us2-global-detail.png`、`us2-calendar.png`、`us2-ma.png`、`us2-ma-detail.png`、`us2-detail.png`、`us2-data-center.png`、`us2-data-center-card.png`、`us2-data-center-page.png`、`us2-customize.png`、`us2-search.png`、`us2-empty.png`、`us2-dark.png`、`us2-narrow.png` |
 | `04-trending` | 进「热榜」→ 看同花顺前 10 名与 7×24 快讯 → 点「查看更多」进整页榜单 → 返回 → 深色/窄屏 | 两段各有真实行；涨跌幅是形状而不是具体数字；整页 50 行且覆盖整个投资面板；返回后回到热榜；深色可读、窄屏不横向溢出 | `hot-tab.png`、`hot-page.png`、`hot-page-end.png`、`hot-dark.png`、`hot-narrow.png` |
+| `05-card-details` | 发现页按顺序点开全部 10 张卡 → 每页详情首屏（页面自身可滚时再滚到底补一张）→ 数据中心卡进行情页后从导航回首页 | 10 张卡都点得开；详情都画出了内容；返回键退栈后回到网格；每页留图（含长页的 `-end`） | `card-<序号>-<card-id>.png`，如 `card-1-eastmoney-today.png`、`card-9-eastmoney-calendar.png`、`card-10-data-center.png`（长页另有 `-end`；结尾补一张 `card-9-eastmoney-calendar-dark.png` 守住深色底） |
+
 
 ## 跑
 

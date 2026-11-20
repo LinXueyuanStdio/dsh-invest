@@ -6,7 +6,7 @@
  *
  * @module dsh-invest-home/client/services
  */
-import type { ClientCtx, InvestNavFace, LocaleFace, SlotsLike } from './types.ts';
+import type { ClientCtx, InvestNavFace, LocaleFace, SlotsLike } from './types.js';
 /** 把未知值收窄成普通对象(数组不算)。 */
 export declare function asRecord(value: unknown): Record<string, unknown> | null;
 /** 取出席位系统并再证形状(走静态 inject 里的 `slots`,所以是合法属性访问)。 */

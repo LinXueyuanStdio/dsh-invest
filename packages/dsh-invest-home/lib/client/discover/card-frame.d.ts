@@ -21,7 +21,7 @@
  * @module dsh-invest-home/client/discover/card-frame
  */
 import { type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
-import type { HomeCardData, HomeCardView } from '../../shared/cards.ts';
+import type { HomeCardData, HomeCardView } from '../../shared/cards.js';
 /** 卡片外框 props。 */
 export interface CardFrameProps {
     /** 布局视图(标题/可用性/跨度)。 */

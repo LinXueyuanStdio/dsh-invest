@@ -31,10 +31,10 @@
  */
 import { type ComponentType, type ReactElement } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
-import type { HomeCardProps } from '../../shared/cards.ts';
+import type { HomeCardProps } from '../../shared/cards.js';
 import type { InvestPagesApi } from 'dsh-invest/client/service';
-import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.ts';
-import type { SlotsLike } from '../types.ts';
+import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../../host/registry.js';
+import type { SlotsLike } from '../types.js';
 /**
  * 默认发现面的兜底优先级,同时是**默认面的身份标记**。
  *

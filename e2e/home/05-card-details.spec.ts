@@ -99,5 +99,21 @@ test.describe('US-5 每张卡的详情', () => {
       await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
       await expect(root).toBeVisible();
     }
+
+    /*
+     * 深色下再看一页:核心页面栈自己用 dsh-color-bg-elevated 画底,这个宿主没有
+     * 声明它 —— 曾出现「白底浅字」。日历时间轴最吃文字对比,拿它守住这条。
+     */
+    await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', ''); });
+    const calendar = slot(page, 'eastmoney:calendar');
+    await calendar.scrollIntoViewIfNeeded();
+    await calendar.locator('.dsh-invest-home-card-title').click();
+    const darkDetail = page.locator('.dsh-invest-home-detail[data-card-id="eastmoney:calendar"]');
+    await expect(darkDetail).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(800);
+    await shot(page, testInfo, 'card-9-eastmoney-calendar-dark');
+    await page.getByRole('button', { name: /返回|Back/ }).click();
+    await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(0);
+    await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme'); });
   });
 });

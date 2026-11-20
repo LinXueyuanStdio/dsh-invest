@@ -10,9 +10,9 @@
  * @module dsh-invest-home/client/types
  */
 import type { InvestNavRegistry } from 'dsh-invest/client/service';
-import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../host/registry.ts';
-import type { InvestHomeRegistry as InvestHomeAccountRegistry } from './account.ts';
-import type { InvestHomeSearchProvider } from './discover/search.ts';
+import type { HomeLayoutPatch, HomeLayoutSnapshot } from '../host/registry.js';
+import type { InvestHomeRegistry as InvestHomeAccountRegistry } from './account.js';
+import type { InvestHomeSearchProvider } from './discover/search.js';
 export type { InvestNavEntry, InvestNavPageProps, InvestNavRegistry, InvestScope, InvestWorkbenchServiceLike, } from 'dsh-invest/client/service';
 /**
  * 首页真正用到的核心面:**导航组**。
@@ -82,7 +82,7 @@ export interface ClientCtx {
  * 形状的真源在 `discover/search.ts`(与运行时注册表同住);这里只把它接进
  * `ctx.investHome` 的类型面,避免再抄一份接近的结果模型。
  */
-export type { HomeSearchResult, InvestHomeSearchHub, InvestHomeSearchProvider, SearchUnavailableCode, } from './discover/search.ts';
+export type { HomeSearchResult, InvestHomeSearchHub, InvestHomeSearchProvider, SearchUnavailableCode, } from './discover/search.js';
 /**
  * `ctx.investHome` 的完整服务面。
  *

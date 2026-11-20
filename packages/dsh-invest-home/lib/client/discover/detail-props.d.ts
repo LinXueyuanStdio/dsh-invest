@@ -7,7 +7,7 @@
  *
  * @module dsh-invest-home/client/discover/detail-props
  */
-import type { HomeCardData, HomeCardView } from '../../shared/cards.ts';
+import type { HomeCardData, HomeCardView } from '../../shared/cards.js';
 /** 卡片详情组件收到的 props。 */
 export interface HomeCardDetailProps {
     /** 这张卡在布局里的视图(name / description / dataset)。 */

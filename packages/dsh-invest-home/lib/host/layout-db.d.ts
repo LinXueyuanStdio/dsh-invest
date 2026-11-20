@@ -17,7 +17,7 @@
  *
  * @module dsh-invest-home/host/layout-db
  */
-import type { LayoutRow } from '../shared/cards.ts';
+import type { LayoutRow } from '../shared/cards.js';
 /** 一次布局快照。`persisted` 只在 DB 里真有那一行时为真。 */
 export interface LayoutDbSnapshot {
     readonly revision: number;

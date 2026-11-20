@@ -26,8 +26,8 @@
  *
  * @module dsh-invest-home/host/routes
  */
-import type { CardCacheDb } from './card-cache.ts';
-import type { InvestHomeCardsService } from './registry.ts';
+import type { CardCacheDb } from './card-cache.js';
+import type { InvestHomeCardsService } from './registry.js';
 /** 本插件在宿主路由表里的前缀(与 `src/index.ts` 的 `name` 一致,改它等于换接口)。 */
 export declare const HOME_ROUTE_PREFIX = "/dsh-invest-home";
 /** 请求体硬上限。布局是几十个 id,64 KiB 已经远超真实需要。 */

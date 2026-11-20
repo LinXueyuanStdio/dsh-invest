@@ -15,7 +15,7 @@
  *
  * @module dsh-invest-home/host/card-cache
  */
-import { type CardCacheSnapshot, type CardCacheWrite } from '../shared/card-cache.ts';
+import { type CardCacheSnapshot, type CardCacheWrite } from '../shared/card-cache.js';
 /** 宿主缓存面。写失败一律抛出,由路由折成 503。 */
 export interface CardCacheDb {
     /** 读整表;缺表给空表,坏库给 `unavailable` + 空表。 */
