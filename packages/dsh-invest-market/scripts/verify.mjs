@@ -34,6 +34,11 @@ check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(indexJs), 'ho
 check(clientJs.includes('dsh-invest-market'), '产物里带命名空间');
 check(clientJs.includes('market'), '产物里带导航页 id');
 check(clientJs.includes('sina:global') && clientJs.includes('tencent:index-quotes'), '产物里带 dataset id');
+check(indexJs.includes('/dsh-invest-market/cache'), 'host 产物里带缓存路由');
+check(clientJs.includes('/dsh-invest-market/cache'), 'client 产物里带缓存路由');
+check(indexJs.includes('dataset_cache'), 'host 产物里带 SQLite 表名');
+check(clientJs.includes('dsh-invest-market:datasets:v1'), 'client 产物里带同步镜像键');
+check(clientJs.includes('state.closed') || clientJs.includes('休市'), 'client 产物里带休市文案');
 check(!/https?:\/\/[^"'\s]+\.(?:js|css)/.test(clientJs), '运行时零 CDN');
 
 console.log('清单:');

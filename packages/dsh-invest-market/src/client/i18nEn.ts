@@ -70,6 +70,13 @@ export const DICT_EN = {
   'state.error': 'Failed to load',
   'state.retry': 'Retry',
   'state.stale': 'Data may be stale',
+  'state.staleChip': 'Stale',
+  'state.cached': 'Last seen',
+  'state.cachedHint': 'Data from the last time this page was open ({time}); waiting for a new frame',
+  'state.closed': 'Closed',
+  'state.closedHint': 'Outside A-share trading hours; showing the last data received. Updates resume when trading opens.',
+  'state.emptyHint': 'The data source returned nothing this time.',
+  'state.emptyClosed': 'No new data while the market is closed; it resumes when trading opens.',
   'state.unavailable': 'Unavailable',
 
   'error.rate-limited': 'Data source is rate-limited; try again shortly',
@@ -83,5 +90,7 @@ export const DICT_EN = {
   'chart.aria': '{name} intraday',
   'emptyCard.title': 'No data on this page yet',
   'emptyCard.body': 'Quotes come from data-source plugins. CN/ETF, crypto and prediction markets work out of the box; US needs an FMP key, HK needs Longbridge credentials.',
+  'emptyCard.closedTitle': 'Market is closed',
+  'emptyCard.closedBody': 'Outside A-share trading hours, and there is no cached data to show. It updates automatically when trading opens.',
   'emptyCard.action': 'Let the guide check data sources',
 } as const satisfies Record<DictKey, string>;

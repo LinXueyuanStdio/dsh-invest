@@ -4,6 +4,7 @@
 |---|---|---|---|
 | US-17a | 打开投资 tab → 点导航「行情」 | 页头 + 全球/指数/脉搏/排行/资讯五个分区；至少一条真实行情（腾讯或新浪）；九个分区都离开 loading；滚到底再看资讯 | `market-overview.png`、`market-lower.png` |
 | US-17b | 720px 窄栏重复上述轨迹 | 分区仍可见；刷新按钮可见且在视口内 | `market-narrow.png` |
+| US-17c | 打开行情 → 切到首页再回来 → 整页刷新再打开 | 指数分区第一次渲染就有数据、不出现骨架；宿主 SQLite（`/dsh-invest-market/cache`）与 localStorage 镜像都真的有这次的数据；重开后仍在 | `market-reopen.png`、`market-reload.png` |
 
 数据来自真实 provider（腾讯指数、新浪全球、东财横截面）。东财的 `push2` 在部分
 网络下会失败，所以本套件**不要求九个分区全绿**：它断言页面与至少一条行情；

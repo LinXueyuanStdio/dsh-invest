@@ -6,6 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import { useDataset } from '../../src/client/use-dataset.ts';
+import {
+  createDatasetCacheClient,
+  emptyCacheMarker,
+  errorCacheMarker,
+  type DatasetCache,
+} from '../../src/client/dataset-cache.ts';
 import { flush, mount, settle, type Mounted } from './helpers/kit.ts';
 
 let mounted: Mounted | undefined;
@@ -59,13 +65,21 @@ function fakeData(seed?: Frame) {
   };
 }
 
-/** 探针：把 hook 的四态与重试按钮画出来。 */
-function Probe(props: { data: InvestDataApi; nonce?: number }) {
-  const state = useDataset<{ n: number }>(props.data, 'demo:one', undefined, props.nonce ?? 0);
+/** 内存缓存（不碰网络/存储），用来钉缓存路径。 */
+function memoryCache(): DatasetCache {
+  return createDatasetCacheClient({ storage: null, flushMs: 60_000 });
+}
+
+/** 探针：把 hook 的四态、缓存/旧值标记与重试按钮画出来。 */
+function Probe(props: { data: InvestDataApi; nonce?: number; cache?: DatasetCache }) {
+  const state = useDataset<{ n: number }>(props.data, 'demo:one', undefined, props.nonce ?? 0, props.cache);
   return createElement('div', null,
     createElement('span', { 'data-testid': 'status' }, state.status),
     state.status === 'ready'
       ? createElement('span', { 'data-testid': 'value' }, String(state.value.n))
+      : null,
+    state.status === 'ready'
+      ? createElement('span', { 'data-testid': 'flags' }, `${state.cached ? 'cached' : 'live'}:${state.stale ? 'stale' : 'fresh'}`)
       : null,
     state.status === 'error'
       ? createElement('button', {
@@ -121,6 +135,56 @@ describe('useDataset', () => {
     mounted.unmount();
     mounted = undefined;
     expect(fake.closed()).toBe(1);
+  });
+
+  it('缓存里有帧时首次渲染就是 ready，不是 loading', () => {
+    const cache = memoryCache();
+    cache.save({ dataset: 'demo:one', data: { n: 11 }, asOf: 88 });
+    mounted = mount(createElement(Probe, { data: fakeData().api, cache }));
+    expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
+    expect(mounted.query('[data-testid="value"]')?.textContent).toBe('11');
+    expect(mounted.query('[data-testid="flags"]')?.textContent).toBe('cached:stale');
+    cache.dispose();
+  });
+
+  it('收到帧后写进缓存；断线只把画面标旧，不换成错误', async () => {
+    const cache = memoryCache();
+    const fake = fakeData();
+    mounted = mount(createElement(Probe, { data: fake.api, cache }));
+    await flush(() => { fake.emit({ data: { n: 5 }, asOf: 50 }); });
+    expect(cache.read('demo:one', {})).toMatchObject({ data: { n: 5 }, asOf: 50 });
+
+    await flush(() => { fake.status('down'); });
+    expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
+    expect(mounted.query('[data-testid="flags"]')?.textContent).toBe('live:stale');
+    cache.dispose();
+  });
+
+  it('新帧到达后缓存帧被覆盖为实时帧', async () => {
+    const cache = memoryCache();
+    cache.save({ dataset: 'demo:one', data: { n: 1 }, asOf: 1 });
+    const fake = fakeData();
+    mounted = mount(createElement(Probe, { data: fake.api, cache }));
+    expect(mounted.query('[data-testid="flags"]')?.textContent).toBe('cached:stale');
+    await flush(() => { fake.emit({ data: { n: 2 }, asOf: 2 }); });
+    expect(mounted.query('[data-testid="value"]')?.textContent).toBe('2');
+    expect(mounted.query('[data-testid="flags"]')?.textContent).toBe('live:fresh');
+    cache.dispose();
+  });
+
+  it('缓存里的失败 / 空态标记也在首帧画出来，不重新空等', () => {
+    const failed = memoryCache();
+    failed.save({ dataset: 'demo:one', data: errorCacheMarker('upstream-error', 'boom'), asOf: 1 });
+    mounted = mount(createElement(Probe, { data: fakeData().api, cache: failed }));
+    expect(mounted.query('[data-testid="status"]')?.textContent).toBe('error');
+    failed.dispose();
+    mounted.unmount();
+
+    const empty = memoryCache();
+    empty.save({ dataset: 'demo:one', data: emptyCacheMarker(), asOf: 1 });
+    mounted = mount(createElement(Probe, { data: fakeData().api, cache: empty }));
+    expect(mounted.query('[data-testid="status"]')?.textContent).toBe('empty');
+    empty.dispose();
   });
 
   it('nonce 变化时重新订阅', async () => {

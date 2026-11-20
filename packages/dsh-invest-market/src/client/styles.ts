@@ -190,12 +190,69 @@ export const MARKET_CSS = `
   min-width: 0;
 }
 
+.dsh-invest-market-section-head,
+.dsh-invest-market-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
 .dsh-invest-market-section-title {
   margin: 0;
   color: var(--market-muted);
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.06em;
+}
+
+.dsh-invest-market-chips {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.dsh-invest-market-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--market-muted);
+  background: transparent;
+  font-family: inherit;
+  font-size: 9px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-chip.is-cached {
+  color: var(--market-accent);
+}
+
+.dsh-invest-market-chip.is-stale,
+.dsh-invest-market-chip.is-error {
+  color: var(--market-warn);
+}
+
+.dsh-invest-market-chip.is-action {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .dsh-invest-market-chip.is-action:hover {
+    background: var(--market-hover);
+  }
+}
+
+.dsh-invest-market-item-state {
+  color: var(--market-muted);
+  font-size: 9px;
+  line-height: 1.4;
 }
 
 .dsh-invest-market-card {
@@ -479,9 +536,13 @@ export const MARKET_CSS = `
 }
 
 .dsh-invest-market-chart-empty {
+  display: grid;
+  place-items: center;
   height: 56px;
   border-radius: 6px;
+  color: var(--market-muted);
   background: var(--market-layer);
+  font-size: 10px;
 }
 
 .dsh-invest-market-movers {
@@ -661,14 +722,28 @@ export const MARKET_CSS = `
   }
 }
 
-.dsh-invest-market-empty,
-.dsh-invest-market-hint {
+.dsh-invest-market-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin: 0;
   color: var(--market-muted);
   font-size: 11px;
 }
 
+.dsh-invest-market-empty-title {
+  color: var(--market-text-soft);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.dsh-invest-market-empty-detail {
+  font-size: 10px;
+}
+
 .dsh-invest-market-hint {
+  margin: 0;
+  color: var(--market-muted);
   font-size: 10px;
 }
 

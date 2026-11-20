@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **重开页面不再空白/加载中**：九个分区的每一帧都落进宿主 SQLite
+  （`$DSH_HOME/invest/market/datasets.sqlite`，`GET/PUT /dsh-invest-market/cache`），
+  并用 `localStorage` 同步镜像在第一次渲染就画出来；WS 新帧到了就地更新。
+- 空态与失败也作为终态缓存：重开时直接画「暂无数据 / 可重试的失败」，不重新空等 12 秒。
+- **补齐每个分区的状态面**：`cached`（上次数据）/ `stale`（旧数据，保留画面 + 重试）/
+  `empty`（暂无数据 + 解释）/ `closed`（休市、午间休市、未开盘）/ `unavailable`
+  （单个标的缺失；全球资产按当地日期判断休市）/ `loading` / `error`。
+- 分区标题旁的状态条与重试入口；休市时数据照常显示并说明「最近一次数据」。
+- 分组渲染对缓存里的旧形状失败开放：缺 `quotes`/`series`/`points` 等字段按空态画。
+
 ## 0.1.0 - 2026-11-18
 
 0.1.0 从未发布到 registry；这里合并了原 `Unreleased` 的成交额口径迁移，发布任务按
