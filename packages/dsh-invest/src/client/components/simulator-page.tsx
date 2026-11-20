@@ -167,7 +167,8 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData }: Simulato
   }, [locale, sourceOf]);
 
   const summary = useMemo(() => {
-    const ready = rows.filter((row) => row.state === 'installed').length;
+    // 「可模拟执行器」= 有本地模拟执行器的行；安装状态只决定数据是否就绪，不该把执行器藏掉。
+    const ready = rows.filter((row) => row.paperExecutorId !== '').length;
     return {
       total: rows.length,
       ready,
@@ -274,7 +275,7 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData }: Simulato
               ) : null}
               {groups.map((group) => {
                 const expanded = !collapsed.has(group.plugin);
-                const groupReady = group.rows.filter((row) => row.state === 'installed').length;
+                const groupReady = group.rows.filter((row) => row.paperExecutorId !== '').length;
                 const marketCount = new Set(group.rows.map((row) => marketLabel(row))).size;
                 return [
                   <tr key={`plugin:${group.plugin}`} className="dsh-invest-simulator-group" data-level="plugin" data-expanded={expanded}>
