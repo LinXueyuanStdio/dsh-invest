@@ -86,6 +86,8 @@ export const DICT_EN = {
   'constituents.emptyHint': 'This index returned no constituent list this time.',
   'constituents.errorHint': 'The constituent list is temporarily unavailable.',
   'constituents.notIndex': 'This instrument is not a mainland index.',
+  'constituents.official': 'official',
+  'constituents.more': 'Show {count} more',
   'constituents.sh': 'SH',
   'constituents.sz': 'SZ',
 

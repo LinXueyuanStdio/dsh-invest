@@ -86,6 +86,8 @@ export const DICT_ZH = {
   'constituents.emptyHint': '这个指数这次没有返回成分名单。',
   'constituents.errorHint': '成分名单暂时取不到。',
   'constituents.notIndex': '这个标的不是 A 股指数。',
+  'constituents.official': '官方',
+  'constituents.more': '再显示 {count} 只',
   'constituents.sh': '沪',
   'constituents.sz': '深',
 

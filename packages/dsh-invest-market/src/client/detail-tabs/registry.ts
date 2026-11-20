@@ -7,11 +7,24 @@
  */
 
 import type { InstrumentDetailFace } from 'dsh-invest/client/service';
+import { createElement } from 'react';
 import { translateWith } from '../i18n.ts';
+import { ConstituentsTab } from './index-constituents.tsx';
+import { boardCodeOfInstrument, indexCodeOfInstrument } from '../instrument-link.ts';
 import type { DetailTabDeps, DetailTabSpec } from './types.ts';
 
 /** 目前注册的 tab；Phase 2/3 往这里加。 */
-export const DETAIL_TABS: readonly DetailTabSpec[] = [];
+export const DETAIL_TABS: readonly DetailTabSpec[] = [
+  {
+    id: 'market:constituents',
+    titleKey: 'detail.constituents',
+    templates: ['index', 'market:board'],
+    order: 15,
+    when: (ctx) => indexCodeOfInstrument(ctx.target.instrumentId) !== undefined
+      || boardCodeOfInstrument(ctx.target.instrumentId) !== undefined,
+    render: (ctx, deps) => createElement(ConstituentsTab, { ctx, deps }),
+  },
+];
 
 /** 诊断出口。 */
 export interface DetailTabRegistryOptions {

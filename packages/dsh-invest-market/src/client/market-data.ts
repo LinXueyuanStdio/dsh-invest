@@ -158,12 +158,26 @@ export interface IndexConstituent {
   /** 6 位证券代码。 */
   readonly code: string;
   readonly name: string;
-  /** 1 = 沪，0 = 深/北；旧 provider 可能没有。 */
+  /** 1 = 沪，0 = 深/北；官方来源可能只给交易所名。 */
   readonly market?: number;
+  /** 交易所原文（官方来源）。 */
+  readonly exchange?: string;
+  /** 权重百分数（0.498 = 0.498%）。 */
+  readonly weightPercent?: number;
+  /** 纳入日期。 */
+  readonly includedAt?: string;
+}
+
+/** `eastmoney:board-members` 的载荷。 */
+export interface BoardMembersPayload {
+  readonly board: string;
+  readonly rows: readonly IndexConstituent[];
 }
 
 /** `eastmoney:index-constituents` 的载荷。 */
 export interface IndexConstituentsPayload {
   readonly index: string;
+  readonly asOf?: string;
+  readonly source?: string;
   readonly rows: readonly IndexConstituent[];
 }
