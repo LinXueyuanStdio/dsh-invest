@@ -168,6 +168,35 @@ function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: 
  * `describeVenue` 再手搓一份空 execution（空构造会放过投影缺陷）。
  * @returns 执行切面。
  */
+/**
+ * 日线变体：`paper:binance-1d:spot`，只读 `binance/spot` 的 1d 序列。
+ *
+ * 与 `binanceExecutionFacet` 分开：它只声明 paper、只覆盖现货，执行器的身份
+ * 是 `binance-1d`，行情仍从 `binance` 读。
+ * @returns 只含 paper 的执行切面。
+ */
+export function binanceDailyExecutionFacet(): ExecutionFacet {
+  return {
+    perMarket: true,
+    caps: {
+      modes: ['paper'],
+      markets: ['spot'],
+      methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'],
+    },
+    credential: [],
+    modesFor: () => ['paper'],
+    executorId: (mode) => `${mode}:binance:spot:1d`,
+    createIn: (mode, one, scope) => createBinanceSpotPaperExecutor({
+      scope,
+      id: `${mode}:binance:spot:1d`,
+      venue: 'binance-1d',
+      dataVenue: 'binance',
+      timeframe: '1d',
+      now: scope.now,
+    }),
+  };
+}
+
 export function binanceExecutionFacet(
   credentialStore?: CredentialStoreFactory,
 ): ExecutionFacet {

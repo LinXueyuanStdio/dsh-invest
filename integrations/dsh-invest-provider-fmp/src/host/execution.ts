@@ -16,7 +16,12 @@ import { createFmpPaperExecutor } from './fmp-paper.ts';
  * @param market - 湖的市场键（`stock`）。
  * @returns 只含 `paper` 的执行切面。
  */
-export function fmpExecutionFacet(venue: string, market: string): ExecutionFacet {
+export function fmpExecutionFacet(
+  venue: string,
+  market: string,
+  executorId?: (mode: 'paper' | 'testnet' | 'live', market: string) => string,
+): ExecutionFacet {
+  const idOf = executorId ?? ((mode: string, one: string) => `${mode}:${venue}:${one}`);
   return {
     perMarket: true,
     caps: {
@@ -26,12 +31,14 @@ export function fmpExecutionFacet(venue: string, market: string): ExecutionFacet
     },
     credential: [],
     modesFor: () => ['paper'],
-    executorId: (mode, one) => `${mode}:${venue}:${one}`,
+    executorId: (mode, one) => idOf(mode, one),
     createIn: (mode, one, scope) => createFmpPaperExecutor({
-      id: `${mode}:${venue}:${one}`,
+      id: idOf(mode, one),
       venue,
       marketType: one,
       scope,
+      timeframe: '1d',
+      now: scope.now,
     }),
   };
 }

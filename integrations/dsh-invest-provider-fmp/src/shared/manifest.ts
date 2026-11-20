@@ -240,7 +240,8 @@ export function fmpManifests(options: FmpVenueOptions): readonly VenueManifest[]
       history: historyOf(venue),
       detail: detailOf(options),
       lake: lakeOf(options),
-      execution: fmpExecutionFacet(SOURCE_ID, 'stock'),
+      // FMP 的湖只有 EOD；1d 是变种，id 固定成 `paper:fmp:us-stock:1d`。
+      execution: fmpExecutionFacet(SOURCE_ID, 'stock', (mode) => `${mode}:fmp:us-stock:1d`),
     },
   }];
 }

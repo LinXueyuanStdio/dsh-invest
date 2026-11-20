@@ -273,4 +273,30 @@ describe('执行面封闭码', () => {
       'binance-paper-qty-invalid',
     );
   });
+
+  it('日线变体：身份 binance-1d，行情读 binance/spot 的 1d', async () => {
+    const seen: { venue?: string; market?: string; tf?: string } = {};
+    const base = scope({ bars: { BTCUSDT: bar(60_000) } });
+    const pinned = {
+      ...base,
+      paper: {
+        ...base.paper!,
+        async bar(venue: string, market: string, instrumentId: string, tf?: string) {
+          seen.venue = venue; seen.market = market; seen.tf = tf;
+          return base.paper!.bar(venue, market, instrumentId, tf);
+        },
+      },
+    } as ExecutorScope;
+    const ex = createBinanceSpotPaperExecutor({
+      scope: pinned,
+      id: 'paper:binance:spot:1d',
+      venue: 'binance-1d',
+      dataVenue: 'binance',
+      timeframe: '1d',
+      now: () => T0,
+    });
+    expect(ex.id).toBe('paper:binance:spot:1d');
+    await ex.place(intent(), account());
+    expect(seen).toEqual({ venue: 'binance', market: 'spot', tf: '1d' });
+  });
 });

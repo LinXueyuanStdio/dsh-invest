@@ -483,8 +483,38 @@ function testnetManifest(): VenueManifest {
  * @param execution - 合并后的单份执行切面；测试网不参与。
  * @returns 顺序稳定：主身份在前。
  */
-export function binanceManifests(execution?: ExecutionFacet): readonly VenueManifest[] {
-  return [mainManifest(execution), testnetManifest()];
+export function binanceManifests(execution?: ExecutionFacet, daily?: ExecutionFacet): readonly VenueManifest[] {
+  const manifests = [mainManifest(execution), testnetManifest()];
+  if (daily !== undefined) manifests.push(dailyManifest(daily));
+  return manifests;
+}
+
+/**
+ * 日线变体：身份是 `binance-1d`，行情仍读 `binance/spot` 的 **1d** 序列。
+ *
+ * 核心按 `(venue, market, mode)` 投影执行器，同一个 `binance:spot` 放不下第二个
+ * 模拟盘；`-1d` 后缀让执行器 id 变成 `paper:binance:spot:1d`，与全周期执行器
+ * 并存而不冲突。它只声明执行面：读行情走共享的湖，不重复注册驱动。
+ */
+function dailyManifest(execution: ExecutionFacet): VenueManifest {
+  return {
+    id: 'binance-1d',
+    display: { zh: 'Binance 日线', en: 'Binance Daily' },
+    description: {
+      zh: '只用日线的 Binance 现货模拟执行器',
+      en: 'Binance spot paper executor on daily bars',
+    },
+    assetClass: 'crypto',
+    marketType: 'spot',
+    order: 1,
+    defaultMarket: SPOT_MARKET,
+    markets: [{
+      family: 'spot',
+      display: { zh: '现货（日线）', en: 'Spot (daily)' },
+      symbols: { matches: isSpotTicker },
+    }],
+    facets: { execution },
+  };
 }
 
 /** 契约周期 → Vela（测试/诊断用）。 */
