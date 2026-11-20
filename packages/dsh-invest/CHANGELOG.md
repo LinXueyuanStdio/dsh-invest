@@ -20,6 +20,10 @@
 
 ### Fixed
 
+- 升级后交易所连接「重新探测」报 `connection credentials are missing`、重试无效：
+  0.4.0 之前密钥在工作区 `.dsh-invest/credentials.json` 里，迁移只删了读路径、
+  没有搬数据。现在新凭据域**为空**时，刷新按 `exchange:<连接 id>` 把旧文件里的
+  字段一次性写进 provider 的凭据存储；新存储已有值时绝不覆盖。错误文案也本地化了。
 - 构建预检 `scripts/build.mjs` 的 `cssTemplateBody` 用 `lastIndexOf` 找 CSS 模板
   结尾；文件尾部新增的 `` `${CSS}\n${...}` `` 注入模板也会以 `` `; `` 结尾，于是
   后半段代码被算进 CSS，误报 4 个游离反引号。改成从模板起点找第一个 `` `; ``。

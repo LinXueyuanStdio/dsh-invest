@@ -69,6 +69,7 @@ const CAPABILITY_KEY: Record<string, string> = {
 /** 把宿主的失败码折成一句界面语言的话。 */
 function exchangeErrorText(t: Translate, failure: unknown): string {
   const message = describeError(failure);
+  if ((failure as { code?: string }).code === 'exchange-secret-missing') return t('prefs.exchange.error.secretMissing');
   if (message.includes('position-open')) return t('prefs.exchange.error.positionOpen');
   if (message.includes('run-active')) return t('prefs.exchange.error.runActive');
   if (message.includes('exchange-unavailable')) return t('prefs.exchange.error.adapterMissing');

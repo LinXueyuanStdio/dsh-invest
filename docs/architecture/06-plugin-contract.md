@@ -385,6 +385,10 @@ const off = ctx.invest.nav.register({
 核心**不再有** `.dsh-invest/credentials.json`。凭据与配置都走 provider 自己的实现，
 宿主只提供三样东西：
 
+升级兼容：旧版工作区的 `credentials.json` 只在新凭据域**没有**这条连接记录时被读一次
+（`ExchangeService` 的 `legacyCredentials` 接缝），把字段一次性写进 provider 的存储；
+它不是新的读路径 —— 值不进 HTTP、日志或界面，新存储已有值时也不会读旧文件。
+
 | 面 | 形状 | 谁实现 |
 |---|---|---|
 | 凭据存储 | `ctx.invest.credentialStore({ scope, fields, idOf })` → `ProviderCredentials` | 默认实现（官方凭据域 + env 兜底）由宿主注入；provider 也可以完全自己实现 |

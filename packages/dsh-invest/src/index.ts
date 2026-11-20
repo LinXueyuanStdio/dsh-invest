@@ -139,6 +139,7 @@ import { createHostApproval } from './host/trading/approval.ts';
 import type { ApprovalBroker } from './host/trading/actions.ts';
 import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperFundingRecord, type PaperInstrument } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
+import { readLegacyCredentials } from './host/trading/legacy-credentials.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
 import type { TradingAccount, TradingRun } from './shared/trading/index.ts';
 import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
@@ -3281,6 +3282,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         runtime: tradingRuntimeFor(root),
         settings: () => runtime.settings({ cwd: root }),
         exchanges: exchangeRegistry,
+        // 升级迁移:0.4.0 之前交易所 Key 在工作区 credentials.json 里。
+        legacyCredentials: (connectionId, mode) =>
+          readLegacyCredentials(join(root, '.dsh-invest', 'credentials.json'), `exchange:${connectionId}`, mode),
         warn: (message) => log.warn(message),
       });
       exchangeServices.set(key, service);
