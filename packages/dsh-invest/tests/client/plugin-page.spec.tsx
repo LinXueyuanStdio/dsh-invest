@@ -28,6 +28,7 @@ import {
   PROVIDER_CATALOG,
   WORKBENCH_COMPONENTS,
 } from '../../src/client/provider-catalog.ts';
+import { ProviderBadges, ProviderDetailSection } from '../../src/client/plugin-detail.tsx';
 import type { RowToggleSeat } from '../../src/client/row-toggle.ts';
 import { createLocaleSource, type LocaleSource } from '../../src/client/locale-source.ts';
 import { createInvestSettings, type InvestSettingsStore } from '../../src/client/settings.ts';
@@ -132,6 +133,7 @@ function entryOf(
     configured?: boolean;
     configs?: readonly string[];
     venues?: readonly string[];
+    datasets?: readonly string[];
     charts?: number;
     watchlist?: number;
     health?: ProviderStatusList['providers'][number]['health'];
@@ -141,7 +143,7 @@ function entryOf(
     package: packageName,
     venues: [...(options.venues ?? ['binance'])],
     configs: [...(options.configs ?? ['binance'])],
-    datasets: [],
+    datasets: [...(options.datasets ?? [])],
     configured: options.configured ?? true,
     writable: true,
     inUse: { charts: options.charts ?? 0, watchlist: options.watchlist ?? 0 },
@@ -153,7 +155,7 @@ function entryOf(
 function statusWith(
   packageName: string,
   venues: readonly string[],
-  options: { configured?: boolean; configs?: readonly string[]; charts?: number; watchlist?: number; health?: ProviderStatusList['providers'][number]['health'] } = {},
+  options: { configured?: boolean; configs?: readonly string[]; datasets?: readonly string[]; charts?: number; watchlist?: number; health?: ProviderStatusList['providers'][number]['health'] } = {},
 ): ProviderStatusList {
   return {
     revision: 1,
@@ -282,8 +284,151 @@ describe('打开投资按钮', () => {
   });
 });
 
+describe('插件详情页：徽章与注册内容', () => {
+  /** 一个 provider 行的 subject（row id === 包名）。 */
+  const rowOf = (packageName: string): unknown => ({
+    kind: 'row',
+    pkg: { name: WORKBENCH_BUNDLE, enabled: true, rows: [{ rowId: packageName, moduleName: packageName }] },
+    row: { rowId: packageName, moduleName: packageName, enabled: true },
+  });
+
+  test('bundle 页：源数 / 运行数 / 需配置数', async () => {
+    const bindings = bindingsOf({
+      providerStatus: statusOf({
+        revision: 1,
+        providers: [
+          entryOf('dsh-invest-provider-fmp', { configured: false, configs: ['fmp'] }),
+          entryOf('dsh-invest-provider-sse', { configs: [], venues: ['sse'] }),
+          entryOf('dsh-invest-provider-tushare', { configured: true, configs: ['tushare'], datasets: ['tushare:daily-basic'] }),
+        ],
+        errors: [],
+      }),
+    });
+    await withView(createElement(ProviderBadges, { subject: subjectOf(), bindings }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      expect(view.text()).toContain(copy('pluginBadge.sources', { count: 20 }));
+      // 3 个在状态表里 + Viben（只做首页，永远不在状态表里，但它是装好且在用的）。
+      expect(view.text()).toContain(copy('pluginBadge.running', { count: 4 }));
+      expect(view.text()).toContain(copy('pluginBadge.needConfig', { count: 1 }));
+    });
+  });
+
+  test('provider 行页：已配置 + 行情源数 + 数据面数', async () => {
+    const bindings = bindingsOf({
+      providerStatus: statusOf({
+        revision: 1,
+        providers: [
+          entryOf('dsh-invest-provider-tushare', {
+            configured: true,
+            configs: ['tushare'],
+            venues: ['tushare.sh.stock', 'tushare.sz.stock', 'tushare.bj.stock'],
+            datasets: ['tushare:daily-basic', 'tushare:financials'],
+          }),
+        ],
+        errors: [],
+      }),
+    });
+    await withView(createElement(ProviderBadges, { subject: rowOf('dsh-invest-provider-tushare'), bindings }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      expect(view.text()).toContain(copy('providerPage.statusConfigured'));
+      expect(view.text()).toContain(copy('providerPage.statusVenues', { count: 3 }));
+      expect(view.text()).toContain(copy('providerPage.statusDatasets', { count: 2 }));
+    });
+  });
+
+  test('只有数据面的源：只数数据面，不画一行 0 个行情源', async () => {
+    const bindings = bindingsOf({
+      providerStatus: statusOf({
+        revision: 1,
+        providers: [
+          entryOf('dsh-invest-provider-cnindex', { configs: [], venues: [], datasets: ['cnindex:csi-constituents', 'cnindex:cni-constituents', 'cnindex:index-valuation'] }),
+        ],
+        errors: [],
+      }),
+    });
+    await withView(createElement(ProviderBadges, { subject: rowOf('dsh-invest-provider-cnindex'), bindings }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      expect(view.text()).toContain(copy('providerPage.statusDatasets', { count: 3 }));
+      expect(view.text()).not.toContain(copy('providerPage.statusVenues', { count: 0 }));
+      // 没有配置项就不该说「已配置/未配置」。
+      expect(view.text()).not.toContain(copy('providerPage.statusNotConfigured'));
+    });
+  });
+
+  test('状态表里没有这个包：说「未注册」，不画 0 个源', async () => {
+    const bindings = bindingsOf({ providerStatus: statusOf({ revision: 1, providers: [], errors: [] }) });
+    await withView(createElement(ProviderBadges, { subject: rowOf('dsh-invest-provider-fmp'), bindings }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      expect(view.text()).toContain(copy('pluginBadge.unregistered'));
+      expect(view.text()).not.toContain(copy('pluginBadge.sources', { count: 20 }));
+    });
+  });
+
+  test('只做首页的包（Viben）：说「首页应用」，不说「未注册」', async () => {
+    // Viben 有账号登录与三个首页 tab，但**不注册** invest 数据面 —— 那是设计，不是「停了」。
+    const bindings = bindingsOf({ providerStatus: statusOf({ revision: 1, providers: [], errors: [] }) });
+    await withView(createElement(ProviderBadges, { subject: rowOf('dsh-invest-provider-viben'), bindings }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      expect(view.text()).toContain(copy('pluginBadge.appOnly'));
+      expect(view.text()).not.toContain(copy('pluginBadge.unregistered'));
+    });
+  });
+
+  test('不认领别人的 subject：官方插件页 / 别的 bundle / 非 provider 行', async () => {
+    const bindings = bindingsOf();
+    const strangers: unknown[] = [
+      { kind: 'item', id: 'someone-else' },
+      { kind: 'bundle', pkg: { name: 'dsh-invest-home' } },
+      { kind: 'row', pkg: { name: 'dsh-invest-home' }, row: { rowId: 'dsh-invest-home', moduleName: 'x' } },
+      undefined,
+      {},
+    ];
+    for (const subject of strangers) {
+      await withView(createElement(ProviderBadges, { subject, bindings }), (view) => {
+        expect(view.text()).toBe('');
+        expect(view.query('*')).toBeNull();
+      });
+      await withView(createElement(ProviderDetailSection, { subject, bindings }), (view) => {
+        expect(view.text()).toBe('');
+        expect(view.query('*')).toBeNull();
+      });
+    }
+  });
+
+  test('分区：把注册的 venue / dataset id 摊出来，并带最近失败', async () => {
+    const bindings = bindingsOf({
+      providerStatus: statusOf({
+        revision: 1,
+        providers: [
+          entryOf('dsh-invest-provider-tushare', {
+            venues: ['tushare.sh.stock'],
+            datasets: ['tushare:daily-basic'],
+            health: { lastError: { at: 1, venue: 'tushare.sh.stock', message: 'rate limited' } },
+          }),
+        ],
+        errors: [],
+      }),
+    });
+    await withView(createElement(ProviderDetailSection, { subject: rowOf('dsh-invest-provider-tushare'), bindings }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      expect(view.text()).toContain(copy('pluginSection.title'));
+      expect(view.text()).toContain('tushare.sh.stock');
+      expect(view.text()).toContain('tushare:daily-basic');
+      expect(view.text()).toContain('rate limited');
+    });
+  });
+
+  test('分区：bundle 页不重复总览（返回空）', async () => {
+    const bindings = bindingsOf();
+    await withView(createElement(ProviderDetailSection, { subject: subjectOf(), bindings }), (view) => {
+      expect(view.text()).toBe('');
+      expect(view.query('*')).toBeNull();
+    });
+  });
+});
+
 describe('安装', () => {
-  test('登记头部动作、workbench 总览与 16 个 provider × 2 种组合的行页', () => {
+  test('登记头部动作、workbench 总览与 20 个 provider × 2 种组合的行页', () => {
     const ctx = new TestCtx();
     installPluginPage(ctx as unknown as ClientCtx, {
       localeSource: localeOf(),
@@ -291,6 +436,9 @@ describe('安装', () => {
       warn: () => { /* 诊断在这一层不断言 */ },
     });
     expect(ctx.slots.optionsOf('plugins.detail.actions')?.id).toBe('dsh-invest/open-invest');
+    // 详情页的另外两个 list 席位：徽章与「注册内容」分区（每个源各按自己的情况画）。
+    expect(ctx.slots.optionsOf('plugins.detail.badge')?.id).toBe('dsh-invest/provider-badges');
+    expect(ctx.slots.optionsOf('plugins.detail.section')?.id).toBe('dsh-invest/provider-section');
     expect(ctx.slots.optionsOfKey('plugins.bundle.config', WORKBENCH_BUNDLE)?.key).toBe(WORKBENCH_BUNDLE);
     expect(ctx.slots.keysOf('plugins.row.config').sort()).toEqual(
       ALL_PROVIDER_PACKAGES.flatMap((name) => [`${WORKBENCH_BUNDLE}#${name}`, `${name}#${name}`]).sort(),
@@ -373,17 +521,17 @@ describe('workbench 总览', () => {
       expect(view.text()).toContain(copy('pluginPage.openInvest'));
       // 无卡片:不再出现设置卡片的容器类。
       expect(view.query('.dsh-invest-settings-group')).toBeNull();
-      // 摘要:16 个源,4 个已注册,1 个需配置,1 个失败。
-      expect(view.text()).toContain(copy('pluginPage.summarySources', { count: 16 }));
-      expect(view.text()).toContain(copy('pluginPage.summaryRunning', { count: 4 }));
+      // 摘要:20 个源,4 个已注册 + Viben(只做首页),1 个需配置,1 个失败。
+      expect(view.text()).toContain(copy('pluginPage.summarySources', { count: 20 }));
+      expect(view.text()).toContain(copy('pluginPage.summaryRunning', { count: 5 }));
       expect(view.text()).toContain(copy('pluginPage.summaryNeedsConfig', { count: 1 }));
       expect(view.text()).toContain(copy('pluginPage.summaryFailed', { count: 1 }));
-      // 七组都有标题;A 股组 5 个,加密组 3 个。
+      // 七组都有标题;A 股组 8 个,加密组 3 个。
       for (const key of ['pluginGroup.aShare', 'pluginGroup.globalEquity', 'pluginGroup.crypto', 'pluginGroup.prediction', 'pluginGroup.news', 'pluginGroup.discovery', 'pluginGroup.workbench'] as const) {
         expect(view.text()).toContain(copy(key));
       }
       const shares = view.query('[data-group="a-share"]');
-      expect(shares?.textContent).toContain(copy('pluginPage.groupEnabled', { on: 1, total: 5 }));
+      expect(shares?.textContent).toContain(copy('pluginPage.groupEnabled', { on: 1, total: 8 }));
       const crypto = view.query('[data-group="crypto"]');
       expect(crypto?.textContent).toContain(copy('pluginPage.groupEnabled', { on: 2, total: 3 }));
       // 组件组只有总数（状态表不覆盖组件），且不列逐个组件。
@@ -391,6 +539,22 @@ describe('workbench 总览', () => {
       expect(view.text()).toContain(copy('pluginPage.componentsRowTitle'));
       expect(view.text()).toContain(copy('pluginPage.groupCount', { count: 6 }));
       expect(view.text()).toContain(copy('pluginPage.sourcesHint'));
+    });
+  });
+
+  test('只做首页的包（Viben）在总览里是「首页应用」，不是「已关闭」', async () => {
+    const bindings = bindingsOf({
+      providerStatus: statusOf({ revision: 1, providers: [entryOf('dsh-invest-provider-fmp')], errors: [] }),
+    });
+    await withView(createElement(PluginSummary, { view: 'page', bindings }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      const viben = view.query('[data-source="dsh-invest-provider-viben"]');
+      expect(viben).not.toBeNull();
+      expect(viben?.textContent).toContain(copy('pluginPage.stateAppOnly'));
+      expect(viben?.textContent).not.toContain(copy('pluginPage.stateOff'));
+      // 「发现 · 社区」组把它算作已启用（1/2），而不是 0/2。
+      expect(view.query('[data-group="discovery"]')?.textContent)
+        .toContain(copy('pluginPage.groupEnabled', { on: 1, total: 2 }));
     });
   });
 
@@ -417,8 +581,8 @@ describe('workbench 总览', () => {
     });
     await withView(createElement(PluginSummary, { view: 'page', bindings }), async (view) => {
       await flush(async () => { await Promise.resolve(); });
-      // 16 个源都画成行。
-      expect(view.queryAll('[data-source]')).toHaveLength(16);
+      // 20 个源都画成行。
+      expect(view.queryAll('[data-source]')).toHaveLength(20);
       expect(view.text()).toContain('FMP US equities');
       expect(view.text()).toContain(copy('pluginPage.stateNeedsConfig'));
       expect(view.text()).toContain(copy('pluginPage.stateRunning'));
@@ -459,7 +623,8 @@ describe('workbench 总览', () => {
       const retries = view.queryAll('button').filter((one) => one.textContent === copy('pluginPage.retry'));
       expect(retries.length).toBe(1);
       await flush(() => { (retries[0] as HTMLButtonElement).click(); });
-      expect(view.text()).toContain(copy('pluginPage.summaryRunning', { count: 1 }));
+      // 1 个在状态表里 + Viben（只做首页，不计状态表但算在跑）。
+      expect(view.text()).toContain(copy('pluginPage.summaryRunning', { count: 2 }));
     });
   });
 
@@ -530,6 +695,44 @@ describe('provider 行页', () => {
       expect(view.text()).toContain(copy('chip.catalog'));
       // 没有字段就没有保存按钮。
       expect(view.queryAll('button').some((one) => one.textContent === copy('prefs.providers.save'))).toBe(false);
+    });
+  });
+
+  test('只做首页的包（Viben）行页:给一句说明，不说「未注册」', async () => {
+    const bindings = bindingsOf({
+      providerStatus: statusOf({ revision: 1, providers: [], errors: [] }),
+    });
+    await withView(createElement(ProviderRowPage, { view: 'page', packageName: 'dsh-invest-provider-viben', bindings }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      expect(view.text()).toContain(copy('providerPage.appOnlyNote'));
+      expect(view.text()).not.toContain(copy('providerPage.statusMissing'));
+      // 覆盖与文档照旧在（这一页仍然回答「它是什么」）。
+      expect(view.text()).toContain(copy('providerPage.coverage'));
+      expect(view.text()).toContain(copy('providerPage.docs'));
+    });
+  });
+
+  test('只有数据面的源:状态行说「N 个数据面」,不是一条空行', async () => {
+    /*
+     * 榜单 / 快照 / 指数成分这类源没有 venue（目录与 K 线都不在它这），只注册 dataset。
+     * 状态行如果只数 venue，这些源在插件页里就是一句空白 —— 「装了但它到底在跑什么」
+     * 答不出来。所以 datasets 也要计入。
+     */
+    const bindings = bindingsOf({
+      providerStatus: statusOf({
+        revision: 1,
+        providers: [entryOf('dsh-invest-provider-cnindex', { venues: [], configs: [], datasets: ['cnindex:csi-constituents'] })],
+        errors: [],
+      }),
+    });
+    await withView(createElement(ProviderRowPage, { view: 'page', packageName: 'dsh-invest-provider-cnindex', bindings }), async (view) => {
+      await flush(async () => { await Promise.resolve(); });
+      expect(view.text()).toContain(copy('providerPage.statusDatasets', { count: 1 }));
+      expect(view.text()).not.toContain(copy('providerPage.statusVenues', { count: 0 }));
+      // 数据面源也有自己的分类行与覆盖说明。
+      expect(view.text()).toContain(copy('chip.index'));
+      const catalog = PROVIDER_CATALOG.find((entry) => entry.package === 'dsh-invest-provider-cnindex')!;
+      expect(view.text()).toContain(catalog.coverage.en);
     });
   });
 
@@ -620,13 +823,13 @@ describe('provider 行页', () => {
     });
   });
 
-  test('分类表覆盖全部 16 个 provider,并给每个组至少一个成员', () => {
-    expect(ALL_PROVIDER_PACKAGES).toHaveLength(16);
-    expect(new Set(ALL_PROVIDER_PACKAGES).size).toBe(16);
+  test('分类表覆盖全部 20 个 provider,并给每个组至少一个成员', () => {
+    expect(ALL_PROVIDER_PACKAGES).toHaveLength(20);
+    expect(new Set(ALL_PROVIDER_PACKAGES).size).toBe(20);
     expect(new Set(PROVIDER_CATALOG.map((entry) => entry.group))).toEqual(
       new Set(['a-share', 'global-equity', 'crypto', 'prediction', 'news', 'discovery']),
     );
     expect(WORKBENCH_COMPONENTS).toHaveLength(6);
-    expect(CONFIGURABLE_PROVIDERS).toHaveLength(5);
+    expect(CONFIGURABLE_PROVIDERS).toHaveLength(8);
   });
 });
