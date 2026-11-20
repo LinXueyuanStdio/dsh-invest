@@ -18,6 +18,10 @@ export const MOVERS_PARAMS = Object.freeze({ limit: 5 });
 /** 两组板块热点：每组 5 行。 */
 export const HOTSPOTS_PARAMS = Object.freeze({ limit: 5 });
 
+/** 港股 / 美股涨跌榜：各 10 行。 */
+export const HK_MOVERS_PARAMS = Object.freeze({ limit: 10 });
+export const US_MOVERS_PARAMS = Object.freeze({ limit: 10 });
+
 /** 场内 ETF：三种榜单各 10 行（成交额 / 涨幅 / 跌幅）。 */
 export const ETF_AMOUNT_PARAMS = Object.freeze({ limit: 10, sort: 'amount' });
 export const ETF_GAINERS_PARAMS = Object.freeze({ limit: 10, sort: 'gainers' });
@@ -30,6 +34,7 @@ export const CONVERTIBLE_LOSERS_PARAMS = Object.freeze({ limit: 10, sort: 'loser
 
 /** 加密货币：市值 / 24h 涨幅 / 24h 跌幅各 10 个。 */
 export const COIN_MARKET_CAP_PARAMS = Object.freeze({ limit: 10, sort: 'market_cap' });
+export const COIN_VOLUME_PARAMS = Object.freeze({ limit: 10, sort: 'volume' });
 export const COIN_GAINERS_PARAMS = Object.freeze({ limit: 10, sort: 'gainers' });
 export const COIN_LOSERS_PARAMS = Object.freeze({ limit: 10, sort: 'losers' });
 

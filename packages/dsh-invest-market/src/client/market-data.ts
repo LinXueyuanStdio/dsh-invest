@@ -213,6 +213,79 @@ export interface TopCoinsPayload {
   readonly rows: readonly TopCoinRow[];
 }
 
+// ── coingecko:global-stats ───────────────────────────────────────────────
+
+/** 全球加密市场总览。 */
+export interface GlobalStatsPayload {
+  readonly totalMarketCapUsd: number;
+  readonly totalVolumeUsd: number;
+  readonly btcDominancePct: number;
+  readonly marketCapChangePct24h: number;
+  readonly activeCoins: number;
+}
+
+// ── lixinger:index-fundamental ────────────────────────────────────────────
+
+/** 指数估值与历史分位（理杏仁；需要 Token）。 */
+export interface IndexFundamentalPayload {
+  readonly market: 'cn' | 'hk' | 'us';
+  readonly index: string;
+  readonly asOf?: string;
+  readonly peTtm?: number;
+  readonly peTtmPercentile10y?: number;
+  readonly pb?: number;
+  readonly pbPercentile10y?: number;
+  readonly psTtm?: number;
+  readonly dividendYieldPercent?: number;
+  readonly dividendYieldPercentile10y?: number;
+  readonly marketCap?: number;
+  readonly close?: number;
+  readonly changePercent?: number;
+}
+
+// ── lixinger:fund-profile / fund-net-value ───────────────────────────────
+
+/** 公募基金/ETF 的基础资料（理杏仁；需要 Token）。 */
+export interface FundProfilePayload {
+  readonly ticker: string;
+  readonly name?: string;
+  readonly shortName?: string;
+  readonly fundType?: string;
+  readonly exchange?: string;
+  readonly inceptionDate?: string;
+  readonly delistedDate?: string;
+}
+
+/** 一个交易日的净值。 */
+export interface FundNetValuePoint {
+  readonly date: string;
+  readonly netValue: number;
+}
+
+/** `lixinger:fund-net-value` 的载荷。 */
+export interface FundNetValuePayload {
+  readonly ticker: string;
+  readonly rows: readonly FundNetValuePoint[];
+}
+
+// ── eastmoney:hk-movers / us-movers ──────────────────────────────────────
+
+/** 海外个股榜单的一行。 */
+export interface OverseasMoverRow {
+  readonly code: string;
+  readonly name: string;
+  readonly price: number;
+  readonly changePct: number;
+  readonly market?: number;
+}
+
+/** `eastmoney:hk-movers` / `eastmoney:us-movers` 的载荷。 */
+export interface OverseasMoversPayload {
+  readonly gainers: readonly OverseasMoverRow[];
+  readonly losers: readonly OverseasMoverRow[];
+  readonly unavailable: readonly ('gainers' | 'losers')[];
+}
+
 // ── eastmoney:hot-sectors ─────────────────────────────────────────────────
 
 /** 热门板块的一行（东财行业板块涨幅榜）。 */

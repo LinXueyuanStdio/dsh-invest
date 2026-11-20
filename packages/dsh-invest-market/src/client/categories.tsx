@@ -32,17 +32,16 @@ import { GlobalTab } from './tabs/global-tab.tsx';
 import {
   FUTURES_QUOTE_CONFIG,
   GOLD_QUOTE_CONFIG,
-  HK_QUOTE_CONFIG,
   QuoteTab,
-  US_QUOTE_CONFIG,
 } from './tabs/quote-tab.tsx';
+import { HkTab, UsTab } from './tabs/market-pages.tsx';
 
 /** 每个分类的页面组件。 */
 const COMPONENTS: Readonly<Record<MarketCategoryId, (props: MarketTabProps) => ReactNode>> = {
   global: GlobalTab,
   'a-share': AShareTab,
-  hk: (props) => createElement(QuoteTab, { ...props, config: HK_QUOTE_CONFIG }),
-  us: (props) => createElement(QuoteTab, { ...props, config: US_QUOTE_CONFIG }),
+  hk: HkTab,
+  us: UsTab,
   crypto: CryptoTab,
   etf: EtfTab,
   futures: (props) => createElement(QuoteTab, { ...props, config: FUTURES_QUOTE_CONFIG }),

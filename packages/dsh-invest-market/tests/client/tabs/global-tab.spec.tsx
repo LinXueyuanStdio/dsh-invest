@@ -149,17 +149,24 @@ describe('GlobalTab', () => {
     expect(section?.textContent).toContain('CSI 300 futures');
   });
 
-  it('点指数打开 quote-only 详情，标的 id 带 dataset 前缀', async () => {
+  it('点指数打开详情：腾讯能画 K 线的走指数模板，其余仍 quote-only', async () => {
     const open = vi.fn();
     mounted = mountGlobal({ onOpenInstrument: open });
     await flush();
     const hsi = mounted.query('[data-quote-id="hsi"]') as HTMLElement;
     await flush(() => { hsi.click(); });
     expect(open).toHaveBeenLastCalledWith(expect.objectContaining({
-      instrumentId: 'sina:world-indices:hsi',
-      template: 'market:quote',
+      instrumentId: 'tencent.index:hkHSI',
+      template: 'market:index',
       name: 'Hang Seng',
     }));
+    const nikkei = mounted.query('[data-quote-id="nikkei"]') as HTMLElement;
+    await flush(() => { nikkei.click(); });
+    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({
+      instrumentId: 'sina:world-indices:nikkei',
+      template: 'market:quote',
+    }));
+
     const futures = mounted.query('[data-quote-id="if"]') as HTMLElement;
     await flush(() => { futures.click(); });
     expect(open).toHaveBeenLastCalledWith(expect.objectContaining({

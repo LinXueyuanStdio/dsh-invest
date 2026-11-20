@@ -21,11 +21,15 @@ import {
   TURNOVER_PARAMS,
 } from '../dataset-params.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
+import { useModulePrefs } from '../module-prefs.ts';
+import { ModuleSlot } from '../components/module-slot.tsx';
+import { SCENE_A_SHARE_INDICES, SCENE_BREADTH } from '../../shared/scenes.ts';
 import { INDEX_TICKERS } from '../instrument-link.ts';
 import { isMarketStatus, isQuietPhase, resolveMarketPhase } from '../market-phase.ts';
 import type { DictKey } from '../i18n.ts';
 import type {
   CapitalFlowPayload,
+  IndexFundamentalPayload,
   HotSectorsPayload,
   IndexId,
   IndexQuote,
@@ -61,9 +65,17 @@ import {
   type ChipSpec,
 } from '../components/modules/shared.tsx';
 import { TurnoverBody } from '../components/modules/turnover.tsx';
+import { ValuationSection, type ValuationSpec } from '../components/modules/valuation.tsx';
 
 /** 二级页签：大盘 / 板块 / 个股。 */
 export type AShareSegment = 'market' | 'sectors' | 'stocks';
+
+/** 大盘段里的三个估值指数（理杏仁日频数据，需要 Token）。 */
+const VALUATIONS: readonly ValuationSpec[] = [
+  { id: 'csi300', labelKey: 'valuation.csi300', market: 'cn', index: '000300' },
+  { id: 'sse50', labelKey: 'valuation.sse50', market: 'cn', index: '000016' },
+  { id: 'csi500', labelKey: 'valuation.csi500', market: 'cn', index: '000905' },
+];
 
 /** 三段的顺序与标题。 */
 const SEGMENTS: readonly { readonly id: AShareSegment; readonly titleKey: DictKey }[] = [
@@ -82,19 +94,33 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const { t, locale } = useLocale(localeSource);
   const now = props.now ?? (() => Date.now());
   const [segment, setSegment] = useState<AShareSegment>('market');
+  const marketPrefs = useModulePrefs('a-share/market');
+  const sectorPrefs = useModulePrefs('a-share/sectors');
+  const stockPrefs = useModulePrefs('a-share/stocks');
 
-  const indices = useDataset<IndexQuotesPayload>(data, 'tencent:index-quotes', undefined, nonce, cache);
-  const trends = useDataset<TrendsPayload>(data, 'eastmoney:trends', undefined, nonce, cache);
-  const breadth = useDataset<MarketBreadth>(data, 'eastmoney:breadth', undefined, nonce, cache);
-  const turnover = useDataset<TurnoverPayload>(data, 'tencent:turnover', TURNOVER_PARAMS, nonce, cache);
-  const capital = useDataset<CapitalFlowPayload>(data, 'eastmoney:capital-flow', CAPITAL_FLOW_PARAMS, nonce, cache);
-  const limitUp = useDataset<LimitUpPayload>(data, 'eastmoney:limit-up', LIMIT_UP_PARAMS, nonce, cache);
-  const movers = useDataset<MoversPayload>(data, 'eastmoney:movers', MOVERS_PARAMS, nonce, cache);
-  const hotspots = useDataset<HotspotsPayload>(data, 'eastmoney:hotspots', HOTSPOTS_PARAMS, nonce, cache);
-  const hotSectors = useDataset<HotSectorsPayload>(data, 'eastmoney:hot-sectors', HOT_SECTORS_PARAMS, nonce, cache);
+  const indices = useDataset<IndexQuotesPayload>(data, SCENE_A_SHARE_INDICES, undefined, nonce, cache, { enabled: marketPrefs.enabled('a.indices') });
+  const trends = useDataset<TrendsPayload>(data, 'eastmoney:trends', undefined, nonce, cache, { enabled: marketPrefs.enabled('a.indices') });
+  const breadth = useDataset<MarketBreadth>(data, SCENE_BREADTH, undefined, nonce, cache, { enabled: marketPrefs.enabled('a.pulse') });
+  const turnover = useDataset<TurnoverPayload>(data, 'tencent:turnover', TURNOVER_PARAMS, nonce, cache, { enabled: marketPrefs.enabled('a.pulse') });
+  const capital = useDataset<CapitalFlowPayload>(data, 'eastmoney:capital-flow', CAPITAL_FLOW_PARAMS, nonce, cache, { enabled: marketPrefs.enabled('a.capital') });
+  const limitUp = useDataset<LimitUpPayload>(data, 'eastmoney:limit-up', LIMIT_UP_PARAMS, nonce, cache, { enabled: stockPrefs.enabled('a.limit-up') });
+  const movers = useDataset<MoversPayload>(data, 'eastmoney:movers', MOVERS_PARAMS, nonce, cache, { enabled: stockPrefs.enabled('a.movers') });
+  const hotspots = useDataset<HotspotsPayload>(data, 'eastmoney:hotspots', HOTSPOTS_PARAMS, nonce, cache, { enabled: sectorPrefs.enabled('a.hotspots') });
+  const hotSectors = useDataset<HotSectorsPayload>(data, 'eastmoney:hot-sectors', HOT_SECTORS_PARAMS, nonce, cache, { enabled: sectorPrefs.enabled('a.hot-sectors') });
+  const valuationEnabled = marketPrefs.enabled('a.valuation');
+  const valuation300 = useDataset<IndexFundamentalPayload>(
+    data, 'lixinger:index-fundamental', { market: 'cn', index: '000300' }, nonce, cache, { enabled: valuationEnabled },
+  );
+  const valuation50 = useDataset<IndexFundamentalPayload>(
+    data, 'lixinger:index-fundamental', { market: 'cn', index: '000016' }, nonce, cache, { enabled: valuationEnabled },
+  );
+  const valuation500 = useDataset<IndexFundamentalPayload>(
+    data, 'lixinger:index-fundamental', { market: 'cn', index: '000905' }, nonce, cache, { enabled: valuationEnabled },
+  );
 
   const states = [
     indices, trends, breadth, turnover, capital, limitUp, movers, hotspots, hotSectors,
+    valuation300, valuation50, valuation500,
   ] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
@@ -103,6 +129,12 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const quiet = isQuietPhase(phase);
   const quietChip = phaseChip(t, phase);
   const allEmpty = states.every((one) => one.status === 'empty');
+  /*
+   * 估值是可选增强：没配理杏仁 Token 时三条都会失败，这时整段隐藏，而不是在 A 股页
+   * 上摆三张「数据源暂时不可用」。有 Token 时先进 loading（骨架），再出数。
+   */
+  const valuationVisible = [valuation300, valuation50, valuation500]
+    .some((one) => one.status === 'loading' || one.status === 'ready');
 
   /** 一个分区的数据态条。 */
   const chipsFor = <T,>(state: DatasetState<T>): readonly ChipSpec[] => maybeChip(dataChip(t, state, locale));
@@ -154,6 +186,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
 
       {segment === 'market' ? (
         <>
+          <ModuleSlot prefs={marketPrefs} id="a.indices">
           <Section
             kind="indices"
             title={t('section.indices')}
@@ -179,7 +212,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
                         onOpen: (id: IndexId, quote: IndexQuote) => {
                           const ticker = quote.ticker === '' ? INDEX_TICKERS[id] : quote.ticker;
                           props.onOpenInstrument?.({
-                            instrumentId: `eastmoney.index:${ticker.replace(/^(sh|sz)/, '')}`,
+                            // 腾讯的指数 K 线（fqkline）对 sh000001 / sz399001 都可用；
+                            // 东财 push2his 在部分网络下会 socket hang up，指数页就没图。
+                            instrumentId: `tencent.index:${ticker}`,
                             template: 'index',
                             assetClass: 'index',
                             name: t(`index.${id}`),
@@ -193,7 +228,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               }}
             </SectionBody>
           </Section>
+          </ModuleSlot>
 
+          <ModuleSlot prefs={marketPrefs} id="a.pulse">
           <Section kind="pulse" title={t('section.pulse')}>
             <div className="dsh-invest-market-pulse">
               <Card
@@ -220,7 +257,27 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               </Card>
             </div>
           </Section>
+          </ModuleSlot>
 
+          <ModuleSlot prefs={marketPrefs} id="a.valuation">
+          {valuationVisible ? <Section
+            kind="valuation"
+            title={t('section.valuation')}
+          >
+            <ValuationSection
+              title={t('section.valuation')}
+              cards={[
+                { spec: VALUATIONS[0]!, state: valuation300 },
+                { spec: VALUATIONS[1]!, state: valuation50 },
+                { spec: VALUATIONS[2]!, state: valuation500 },
+              ]}
+              t={t}
+              locale={locale}
+            />
+          </Section> : null}
+          </ModuleSlot>
+
+          <ModuleSlot prefs={marketPrefs} id="a.capital">
           <Section
             kind="capital-flow"
             title={t('section.capitalFlow')}
@@ -233,11 +290,13 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
+          </ModuleSlot>
         </>
       ) : null}
 
       {segment === 'sectors' ? (
         <>
+          <ModuleSlot prefs={sectorPrefs} id="a.hotspots">
           <Section
             kind="hotspots"
             title={t('section.hotspots')}
@@ -248,7 +307,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               {(value) => <HotspotsGrid value={value} t={t} retry={hotspots.retry} closed={quiet} {...openStock} />}
             </SectionBody>
           </Section>
+          </ModuleSlot>
 
+          <ModuleSlot prefs={sectorPrefs} id="a.hot-sectors">
           <Section
             kind="hot-sectors"
             title={t('section.hotSectors')}
@@ -261,11 +322,13 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
+          </ModuleSlot>
         </>
       ) : null}
 
       {segment === 'stocks' ? (
         <>
+          <ModuleSlot prefs={stockPrefs} id="a.limit-up">
           <Section
             kind="limit-up"
             title={t('section.limitUp')}
@@ -278,7 +341,9 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
+          </ModuleSlot>
 
+          <ModuleSlot prefs={stockPrefs} id="a.movers">
           <Section
             kind="movers"
             title={t('section.movers')}
@@ -291,6 +356,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
               )}
             </SectionBody>
           </Section>
+          </ModuleSlot>
         </>
       ) : null}
     </div>

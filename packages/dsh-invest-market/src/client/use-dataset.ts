@@ -163,6 +163,7 @@ function seedOf<T>(
  * @param params - 参数；缺省 `{}`。
  * @param nonce - 外部刷新信号；变化时重新订阅。
  * @param cache - 缓存面；缺省不读写缓存（测试/没有宿主缓存时）。
+ * @param options - `enabled: false` 时**不订阅、不读缓存**（模块被设置隐藏）。
  * @returns 数据态 + `retry`。
  */
 export function useDataset<T>(
@@ -171,11 +172,14 @@ export function useDataset<T>(
   params?: Readonly<Record<string, unknown>>,
   nonce = 0,
   cache?: DatasetCache,
+  options: { readonly enabled?: boolean } = {},
 ): DatasetState<T> {
+  const enabled = options.enabled !== false;
   const key = paramsKey(params);
   const identity = `${id}\u0000${key}`;
+  const loadingState: InnerState<T> = { status: 'loading' };
   const [state, setState] = useState<InnerState<T>>(() =>
-    seedOf<T>(data, cache, id, params) ?? { status: 'loading' });
+    enabled ? seedOf<T>(data, cache, id, params) ?? loadingState : loadingState);
   /** 回调里要判断「现在到底有没有数据」，不能读渲染期闭包里的旧 state。 */
   const stateRef = useRef(state);
   /*
@@ -185,7 +189,7 @@ export function useDataset<T>(
   const [renderedIdentity, setRenderedIdentity] = useState(identity);
   if (renderedIdentity !== identity) {
     setRenderedIdentity(identity);
-    const next = seedOf<T>(data, cache, id, params) ?? { status: 'loading' };
+    const next = enabled ? seedOf<T>(data, cache, id, params) ?? loadingState : loadingState;
     stateRef.current = next;
     setState(next);
   }
@@ -196,6 +200,12 @@ export function useDataset<T>(
   }, []);
 
   useEffect(() => {
+    // 模块被设置隐藏：不订阅、不读缓存、不种种子。
+    if (!enabled) {
+      stateRef.current = loadingState;
+      setState(loadingState);
+      return () => {};
+    }
     let closed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -291,7 +301,7 @@ export function useDataset<T>(
       off();
     };
     // `key` 覆盖 params 的内容；params 对象本身不参与依赖，避免每次渲染重订阅。
-  }, [data, identity, nonce, generation, retry, cache]);
+  }, [data, identity, nonce, generation, retry, cache, enabled]);
 
   // `retry` 每次渲染都是同一个 callback；把它挂到每个状态上，分区就能在任何
   // 非实时态（cached / stale）给出重试入口，而不只是 error。

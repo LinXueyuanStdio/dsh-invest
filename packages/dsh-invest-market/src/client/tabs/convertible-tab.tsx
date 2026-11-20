@@ -10,6 +10,8 @@
 
 import type { ReactNode } from 'react';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
+import { useModulePrefs } from '../module-prefs.ts';
+import { ModuleSlot } from '../components/module-slot.tsx';
 import {
   CONVERTIBLE_AMOUNT_PARAMS,
   CONVERTIBLE_GAINERS_PARAMS,
@@ -82,9 +84,10 @@ function ConvertibleRows(props: {
 export function ConvertibleTab(props: MarketTabProps): ReactNode {
   const { data, cache, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
-  const amount = useDataset<ConvertiblesPayload>(data, 'sina:convertibles', CONVERTIBLE_AMOUNT_PARAMS, nonce, cache);
-  const gainers = useDataset<ConvertiblesPayload>(data, 'sina:convertibles', CONVERTIBLE_GAINERS_PARAMS, nonce, cache);
-  const losers = useDataset<ConvertiblesPayload>(data, 'sina:convertibles', CONVERTIBLE_LOSERS_PARAMS, nonce, cache);
+  const prefs = useModulePrefs('convertible');
+  const amount = useDataset<ConvertiblesPayload>(data, 'sina:convertibles', CONVERTIBLE_AMOUNT_PARAMS, nonce, cache, { enabled: prefs.enabled('cb.amount') });
+  const gainers = useDataset<ConvertiblesPayload>(data, 'sina:convertibles', CONVERTIBLE_GAINERS_PARAMS, nonce, cache, { enabled: prefs.enabled('cb.gainers') });
+  const losers = useDataset<ConvertiblesPayload>(data, 'sina:convertibles', CONVERTIBLE_LOSERS_PARAMS, nonce, cache, { enabled: prefs.enabled('cb.losers') });
   const states = [amount, gainers, losers] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
@@ -109,9 +112,9 @@ export function ConvertibleTab(props: MarketTabProps): ReactNode {
     <div className="dsh-invest-market-page">
       <Section kind="convertibles" title={t('section.convertibles')}>
         <div className="dsh-invest-market-lists">
-          {board(t('convertible.byAmount'), 'cb-amount', amount)}
-          {board(t('convertible.gainers'), 'cb-gainers', gainers)}
-          {board(t('convertible.losers'), 'cb-losers', losers)}
+          <ModuleSlot prefs={prefs} id="cb.amount">{board(t('convertible.byAmount'), 'cb-amount', amount)}</ModuleSlot>
+          <ModuleSlot prefs={prefs} id="cb.gainers">{board(t('convertible.gainers'), 'cb-gainers', gainers)}</ModuleSlot>
+          <ModuleSlot prefs={prefs} id="cb.losers">{board(t('convertible.losers'), 'cb-losers', losers)}</ModuleSlot>
         </div>
       </Section>
 

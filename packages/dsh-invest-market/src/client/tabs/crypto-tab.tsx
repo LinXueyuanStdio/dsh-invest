@@ -1,23 +1,27 @@
 /**
- * 加密货币分类页：市值 / 24h 涨幅 / 24h 跌幅三张榜。
+ * 加密货币分类页：市场总览 + 市值 / 成交额 / 24h 涨幅 / 24h 跌幅 四张榜。
  *
  * CoinGecko 的 markets 端点不按涨跌幅排序，所以涨跌榜是「先扫市值前 100，再在
- * provider 里按 24h 涨跌排序后取前 N」—— 三张榜是同一 dataset 的三种 `sort`。
- * 名次仍取上游的 `market_cap_rank`，不是扫描页里的位置。
+ * provider 里按 24h 涨跌排序后取前 N」；成交额榜走上游的 `order=volume_desc`。
+ * 四张榜是同一场景的四种 `sort`，总览是另一条 dataset（`coingecko:global-stats`）。
  *
  * @module dsh-invest-market/client/tabs/crypto-tab
  */
 
 import type { ReactNode } from 'react';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
+import { useModulePrefs } from '../module-prefs.ts';
+import { ModuleSlot } from '../components/module-slot.tsx';
+import { SCENE_CRYPTO_TOP } from '../../shared/scenes.ts';
 import {
   COIN_GAINERS_PARAMS,
   COIN_LOSERS_PARAMS,
   COIN_MARKET_CAP_PARAMS,
+  COIN_VOLUME_PARAMS,
 } from '../dataset-params.ts';
 import { formatAmount, formatPct, formatPrice, toneOf } from '../format.ts';
+import type { GlobalStatsPayload, TopCoinRow, TopCoinsPayload } from '../market-data.ts';
 import type { Translate } from '../i18n.ts';
-import type { TopCoinRow, TopCoinsPayload } from '../market-data.ts';
 import type { MarketTabProps, OpenInstrumentTarget } from '../types.ts';
 import {
   Card,
@@ -64,7 +68,9 @@ function CoinRows(props: {
                 onOpen: () => {
                   onOpenInstrument({
                     instrumentId: `binance:${symbol}USDT`,
-                    template: 'market:quote',
+                    // 装 Binance 时这里是带 K 线的个股模板；没装时核心会画「未覆盖」，
+                    // 报价与名称仍来自 quoteHint，不会因为缺一个 venue 整页空白。
+                    template: 'stock',
                     name: row.name,
                     price: row.price,
                     changePct: row.changePct24h,
@@ -78,6 +84,40 @@ function CoinRows(props: {
   );
 }
 
+/** 一格总览数字。 */
+function StatTile(props: {
+  readonly label: string;
+  readonly value: string;
+  readonly tone?: 'up' | 'down';
+}): ReactNode {
+  return (
+    <div className="dsh-invest-market-stat">
+      <span className="dsh-invest-market-stat-label">{props.label}</span>
+      <span className={`dsh-invest-market-stat-value${props.tone === undefined ? '' : ` is-${props.tone}`}`}>
+        {props.value}
+      </span>
+    </div>
+  );
+}
+
+/** 总览条。 */
+function StatsStrip(props: {
+  readonly value: GlobalStatsPayload;
+  readonly t: Translate;
+  readonly locale: string;
+}): ReactNode {
+  const { value, t, locale } = props;
+  const tone = value.marketCapChangePct24h >= 0 ? 'up' : 'down';
+  return (
+    <div className="dsh-invest-market-stats">
+      <StatTile label={t('crypto.stats.cap')} value={formatAmount(value.totalMarketCapUsd, locale)} />
+      <StatTile label={t('crypto.stats.volume')} value={formatAmount(value.totalVolumeUsd, locale)} />
+      <StatTile label={t('crypto.stats.dominance')} value={`${value.btcDominancePct.toFixed(1)}%`} />
+      <StatTile label={t('crypto.stats.change')} value={formatPct(value.marketCapChangePct24h)} tone={tone} />
+    </div>
+  );
+}
+
 /**
  * 加密货币页。
  * @param props - 页面 props。
@@ -86,10 +126,13 @@ function CoinRows(props: {
 export function CryptoTab(props: MarketTabProps): ReactNode {
   const { data, cache, nonce, localeSource } = props;
   const { t, locale } = useLocale(localeSource);
-  const cap = useDataset<TopCoinsPayload>(data, 'coingecko:top-coins', COIN_MARKET_CAP_PARAMS, nonce, cache);
-  const gainers = useDataset<TopCoinsPayload>(data, 'coingecko:top-coins', COIN_GAINERS_PARAMS, nonce, cache);
-  const losers = useDataset<TopCoinsPayload>(data, 'coingecko:top-coins', COIN_LOSERS_PARAMS, nonce, cache);
-  const states = [cap, gainers, losers] as const;
+  const prefs = useModulePrefs('crypto');
+  const stats = useDataset<GlobalStatsPayload>(data, 'coingecko:global-stats', undefined, nonce, cache, { enabled: prefs.enabled('c.stats') });
+  const cap = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_MARKET_CAP_PARAMS, nonce, cache, { enabled: prefs.enabled('c.cap') });
+  const volume = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_VOLUME_PARAMS, nonce, cache, { enabled: prefs.enabled('c.volume') });
+  const gainers = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_GAINERS_PARAMS, nonce, cache, { enabled: prefs.enabled('c.gainers') });
+  const losers = useDataset<TopCoinsPayload>(data, SCENE_CRYPTO_TOP, COIN_LOSERS_PARAMS, nonce, cache, { enabled: prefs.enabled('c.losers') });
+  const states = [stats, cap, volume, gainers, losers] as const;
   useReportDataTime(states as readonly DatasetState<unknown>[], props.onDataTime);
 
   const open = props.onOpenInstrument;
@@ -111,11 +154,22 @@ export function CryptoTab(props: MarketTabProps): ReactNode {
 
   return (
     <div className="dsh-invest-market-page">
-      <Section kind="crypto" title={t('section.crypto')}>
-        <div className="dsh-invest-market-lists">
-          {board(t('crypto.byMarketCap'), 'coin-cap', cap)}
-          {board(t('crypto.gainers'), 'coin-gainers', gainers)}
-          {board(t('crypto.losers'), 'coin-losers', losers)}
+      <Section
+        kind="crypto"
+        title={t('section.crypto')}
+        chips={maybeChip(dataChip(t, stats, locale))}
+        retry={retryActionOf(t, stats)}
+      >
+        <ModuleSlot prefs={prefs} id="c.stats">
+          <SectionBody state={stats} t={t} closed={false} skeleton={<SkeletonRows rows={1} />}>
+            {(value) => <StatsStrip value={value} t={t} locale={locale} />}
+          </SectionBody>
+        </ModuleSlot>
+        <div className="dsh-invest-market-lists is-four">
+          <ModuleSlot prefs={prefs} id="c.cap">{board(t('crypto.byMarketCap'), 'coin-cap', cap)}</ModuleSlot>
+          <ModuleSlot prefs={prefs} id="c.volume">{board(t('crypto.byVolume'), 'coin-volume', volume)}</ModuleSlot>
+          <ModuleSlot prefs={prefs} id="c.gainers">{board(t('crypto.gainers'), 'coin-gainers', gainers)}</ModuleSlot>
+          <ModuleSlot prefs={prefs} id="c.losers">{board(t('crypto.losers'), 'coin-losers', losers)}</ModuleSlot>
         </div>
       </Section>
 

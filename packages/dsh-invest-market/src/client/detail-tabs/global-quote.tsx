@@ -25,9 +25,9 @@ function value(value: number | null | undefined, digits = 2): string {
 }
 
 /** 日内区间条：低点在左、高点在右，最新价处画一条竖线。 */
-function DayRange(props: {
-  quote: GlobalQuote;
-  t: ReturnType<typeof useDetailLocale>['t'];
+export function DayRange(props: {
+  quote: Pick<GlobalQuote, 'low' | 'high' | 'price' | 'previousClose'>;
+  t: (key: string) => string;
 }): ReactNode | null {
   const { quote, t } = props;
   const low = quote.low;

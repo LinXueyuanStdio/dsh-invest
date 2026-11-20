@@ -1,0 +1,65 @@
+/**
+ * 行情页 → 标的详情的身份映射：全球指数与 ETF 的 venue 选择。
+ *
+ * @module dsh-invest-market/tests/client/instrument-link
+ */
+
+import { describe, expect, it } from 'vitest';
+import { eastmoneyStockOf, etfInstrumentOf, worldIndexIdOf } from '../../src/client/instrument-link.ts';
+import { DETAIL_TABS } from '../../src/client/detail-tabs/registry.ts';
+
+describe('worldIndexIdOf', () => {
+  it('sina:world-indices:<id> 原样取 id', () => {
+    expect(worldIndexIdOf('sina:world-indices:hsi')).toBe('hsi');
+    expect(worldIndexIdOf('sina:world-indices:nikkei')).toBe('nikkei');
+  });
+
+  it('tencent.index:<CODE> 经反表回到全球指数 id', () => {
+    expect(worldIndexIdOf('tencent.index:hkHSI')).toBe('hsi');
+    expect(worldIndexIdOf('tencent.index:hkHSCEI')).toBe('hscei');
+    expect(worldIndexIdOf('tencent.index:usINX')).toBe('sp500');
+    expect(worldIndexIdOf('tencent.index:usIXIC')).toBe('nasdaq');
+    expect(worldIndexIdOf('tencent.index:usDJI')).toBe('dji');
+  });
+
+  it('其它 venue 不是全球指数', () => {
+    expect(worldIndexIdOf('sina:hk:00700')).toBeUndefined();
+    expect(worldIndexIdOf('eastmoney.index:000001')).toBeUndefined();
+    expect(worldIndexIdOf('tencent.index:jpN225')).toBeUndefined();
+  });
+});
+
+describe('etfInstrumentOf', () => {
+  it('沪市 ETF 走 tencent:sh，深市走 tencent:sz（图表用腾讯）', () => {
+    expect(etfInstrumentOf('510300')).toBe('tencent:sh510300');
+    expect(etfInstrumentOf('588000')).toBe('tencent:sh588000');
+    expect(etfInstrumentOf('159915')).toBe('tencent:sz159915');
+    expect(etfInstrumentOf('161226')).toBe('tencent:sz161226');
+  });
+
+  it('不是 6 位代码时 undefined', () => {
+    expect(etfInstrumentOf('51030')).toBeUndefined();
+    expect(etfInstrumentOf('sh510300')).toBeUndefined();
+  });
+});
+
+describe('eastmoneyStockOf 的场内基金市场判定', () => {
+  it('5/6/9 沪、0/1/2/3 深、4/8 北', () => {
+    expect(eastmoneyStockOf('tencent:510300')).toEqual({ venue: 'eastmoney.sh.stock', ticker: '510300' });
+    expect(eastmoneyStockOf('tencent:159915')).toEqual({ venue: 'eastmoney.sz.stock', ticker: '159915' });
+    expect(eastmoneyStockOf('tencent:600519')).toEqual({ venue: 'eastmoney.sh.stock', ticker: '600519' });
+    expect(eastmoneyStockOf('tencent:000001')).toEqual({ venue: 'eastmoney.sz.stock', ticker: '000001' });
+    expect(eastmoneyStockOf('tencent:920982')).toEqual({ venue: 'eastmoney.bj.stock', ticker: '920982' });
+  });
+});
+
+describe('详情 tab 的归属', () => {
+  it('world-quote 同时挂在 quote-only 与 market:index 模板上', () => {
+    const tab = DETAIL_TABS.find((one) => one.id === 'market:world-quote');
+    expect(tab?.templates).toEqual(['market:quote', 'market:index']);
+    const when = tab!.when as (ctx: unknown) => boolean;
+    expect(when({ target: { instrumentId: 'sina:world-indices:nikkei' } })).toBe(true);
+    expect(when({ target: { instrumentId: 'tencent.index:hkHSI' } })).toBe(true);
+    expect(when({ target: { instrumentId: 'sina:hk:00700' } })).toBe(false);
+  });
+});

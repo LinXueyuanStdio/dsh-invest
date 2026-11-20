@@ -1,0 +1,81 @@
+/**
+ * 指数详情页的 facts：今开 / 最高 / 最低 / 昨收 / 成交额。
+ *
+ * @module dsh-invest-market/tests/client/detail-tabs/index-facts
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import type { DetailContext, InvestDataApi } from 'dsh-invest/client/service';
+import { IndexFacts } from '../../../src/client/detail-tabs/index-facts.tsx';
+import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
+import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
+import { flush, mount, type Mounted } from '../helpers/kit.ts';
+
+let mounted: Mounted | undefined;
+let cache: DatasetCache | undefined;
+
+afterEach(() => {
+  mounted?.unmount();
+  mounted = undefined;
+  cache?.dispose();
+  cache = undefined;
+});
+
+const PAYLOAD = {
+  marketStatus: 'closed',
+  quotes: [{
+    id: 'sse', ticker: 'sh000001', price: 3533.79, previousClose: 3578,
+    open: 3570, high: 3580, low: 3520, change: -44.21, changePct: -1.23,
+    amount: 650_000_000_000, marketTime: '2026-11-20 15:00:00',
+  }],
+  unavailable: [],
+};
+
+/** 挂 facts。 */
+function facts(instrumentId: string, template = 'index'): { view: Mounted; calls: string[] } {
+  const calls: string[] = [];
+  const api = {
+    subscribe(id: string, _params: unknown, onData: (frame: unknown) => void, _onError?: unknown, onStatus?: (status: string) => void) {
+      calls.push(id);
+      onStatus?.('live');
+      onData({ data: PAYLOAD, asOf: 1 });
+      return () => {};
+    },
+    refresh: vi.fn(),
+    peek: () => undefined,
+    status: () => 'live',
+  } as unknown as InvestDataApi;
+  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
+  const view = mount(createElement(IndexFacts, {
+    ctx: { target: { instrumentId }, template } as unknown as DetailContext,
+    data: api,
+    cache,
+    localeSource: createLocaleSource(),
+  }));
+  return { view, calls };
+}
+
+describe('IndexFacts', () => {
+  it('指数页补上五格：今开 / 最高 / 最低 / 昨收 / 成交额', async () => {
+    const { view, calls } = facts('tencent.index:sh000001');
+    mounted = view;
+    await flush();
+    expect(calls).toEqual(['tencent:index-quotes']);
+    expect(view.text()).toContain(DICT_EN['globalQuote.open']);
+    expect(view.text()).toContain('3,570.00');
+    expect(view.text()).toContain('3,580.00');
+    expect(view.text()).toContain('3,520.00');
+    expect(view.text()).toContain('3,578.00');
+    expect(view.text()).toContain(DICT_EN['globalQuote.amount']);
+    expect(view.text()).toContain('650.00B');
+  });
+
+  it('非指数或非 index 模板不订阅、不画', async () => {
+    const { view, calls } = facts('eastmoney.sh.etf:510300', 'etf');
+    mounted = view;
+    await flush();
+    expect(calls).toEqual([]);
+    expect(view.text()).toBe('');
+  });
+});
