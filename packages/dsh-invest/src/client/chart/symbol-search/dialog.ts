@@ -76,17 +76,22 @@ export interface SymbolSearchHandle {
 /** 类名前缀。 */
 const C = 'dsh-invest-symbol-search';
 
+/** 同一页面里可能有多个弹窗实例(多张图),id 必须互不冲突。 */
+let instanceSequence = 0;
+
 /**
- * 建一个带类名的元素。
+ * 建一个带类名的元素(用宿主文档建,iframe 里也能用)。
+ * @param doc - 元素所属文档。
  * @param tag - 标签名。
  * @param className - 类名(带前缀)。
  * @returns 元素。
  */
 function el<K extends keyof HTMLElementTagNameMap>(
+  doc: Document,
   tag: K,
   className: string,
 ): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
+  const node = doc.createElement(tag);
   node.className = className;
   return node;
 }
@@ -123,6 +128,9 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   let opener: HTMLElement | null = null;
   let onDocumentKeydown: ((event: KeyboardEvent) => void) | null = null;
   let destroyed = false;
+  /** 元素、监听与焦点都用宿主文档 —— `host` 在 iframe 里时不能碰上层 document。 */
+  const doc = (options.host ?? document.body).ownerDocument;
+  const idBase = `${C}-${(instanceSequence += 1)}`;
 
   /** 当前语言下的文案。 */
   const t = (key: string): string => options.t()(key);
@@ -201,11 +209,15 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     if (list === null) return;
     [...list.children].forEach((node, index) => {
       const element = node as HTMLElement;
+      if (element.getAttribute('role') !== 'option') return;
       if (index === highlighted) {
         element.dataset['highlighted'] = '1';
+        element.setAttribute('aria-selected', 'true');
+        input?.setAttribute('aria-activedescendant', element.id);
         element.scrollIntoView({ block: 'nearest' });
       } else {
         delete element.dataset['highlighted'];
+        element.setAttribute('aria-selected', 'false');
       }
     });
   };
@@ -285,14 +297,16 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
    * @returns 行元素。
    */
   const rowEl = (row: SymbolRow, index: number): HTMLElement => {
-    const node = el('div', `${C}-row`);
+    const node = el(doc, 'div', `${C}-row`);
+    node.id = `${idBase}-opt-${index}`;
     node.setAttribute('role', 'option');
+    node.setAttribute('aria-selected', 'false');
     node.dataset['i'] = String(index);
     node.dataset['ticker'] = row.ticker;
-    const avatar = el('span', `${C}-avatar`);
+    const avatar = el(doc, 'span', `${C}-avatar`);
     const icon = options.iconFor?.(row);
     if (icon !== undefined && icon !== '') {
-      const img = document.createElement('img');
+      const img = doc.createElement('img');
       img.alt = '';
       // 与 Vela 一样带 CORS:不带的话这张图会把整张画布标脏,PNG 导出就带不上它。
       img.crossOrigin = 'anonymous';
@@ -302,21 +316,22 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     } else {
       paintInitials(avatar, row);
     }
-    const main = el('span', `${C}-main`);
-    const ticker = el('span', `${C}-ticker`);
+    const main = el(doc, 'span', `${C}-main`);
+    const ticker = el(doc, 'span', `${C}-ticker`);
     ticker.textContent = row.ticker;
     main.append(ticker);
     if (row.description !== undefined && row.description !== '') {
-      const desc = el('span', `${C}-desc`);
+      const desc = el(doc, 'span', `${C}-desc`);
       desc.textContent = row.description;
       main.append(desc);
     }
     node.append(avatar, main);
     if (isGroupRow(row)) {
       node.dataset['group'] = '1';
-      const expander = el('button', `${C}-expander`);
+      const expander = el(doc, 'button', `${C}-expander`);
       expander.type = 'button';
       expander.setAttribute('aria-label', t('symbolSearch.showContracts'));
+      expander.setAttribute('aria-expanded', String(expanded.has(groupKeyOf(row))));
       expander.textContent = expanded.has(groupKeyOf(row)) ? '▾' : '▸';
       expander.addEventListener('click', (event) => {
         // 展开不等于选中:chevron 的点击不能再冒泡到行上。
@@ -330,7 +345,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     const venue = venueOf(row);
     if (venue !== undefined && venue !== '') {
       node.dataset['venue'] = venue;
-      const badge = el('span', `${C}-badge`);
+      const badge = el(doc, 'span', `${C}-badge`);
       badge.dataset['p'] = row.provider ?? venue;
       badge.textContent = venue;
       node.append(badge);
@@ -351,7 +366,9 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     if (node === null) return;
     node.replaceChildren();
     if (rows.length === 0) {
-      const empty = el('div', `${C}-empty`);
+      const empty = el(doc, 'div', `${C}-empty`);
+      empty.setAttribute('role', 'status');
+      empty.setAttribute('aria-live', 'polite');
       empty.textContent = emptyText();
       node.append(empty);
       return;
@@ -430,24 +447,24 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   /** 建 DOM(每次打开一次)。 */
   const build = (): void => {
     const text = options.t();
-    layer = el('div', `${C}-layer`);
-    card = el('div', `${C}-card`);
+    layer = el(doc, 'div', `${C}-layer`);
+    card = el(doc, 'div', `${C}-card`);
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
     card.setAttribute('aria-label', text('symbolSearch.title'));
 
-    const head = el('div', `${C}-head`);
-    const title = el('h2', `${C}-title`);
+    const head = el(doc, 'div', `${C}-head`);
+    const title = el(doc, 'h2', `${C}-title`);
     title.textContent = text('symbolSearch.title');
-    const close = el('button', `${C}-close`);
+    const close = el(doc, 'button', `${C}-close`);
     close.type = 'button';
     close.setAttribute('aria-label', text('symbolSearch.close'));
     close.textContent = '×';
     close.addEventListener('click', () => { closeDialog(); });
     head.append(title, close);
 
-    const searchRow = el('div', `${C}-searchrow`);
-    input = el('input', `${C}-input`);
+    const searchRow = el(doc, 'div', `${C}-searchrow`);
+    input = el(doc, 'input', `${C}-input`);
     input.type = 'text';
     input.placeholder = text('symbolSearch.search');
     input.setAttribute('aria-label', text('symbolSearch.search'));
@@ -479,10 +496,10 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
     });
     searchRow.append(input);
 
-    const tabs = el('div', `${C}-tabs`);
+    const tabs = el(doc, 'div', `${C}-tabs`);
     tabs.setAttribute('role', 'tablist');
     for (const tab of SYMBOL_TABS) {
-      const button = el('button', `${C}-tab`);
+      const button = el(doc, 'button', `${C}-tab`);
       button.type = 'button';
       button.setAttribute('role', 'tab');
       button.dataset['tab'] = tab.id;
@@ -495,8 +512,13 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       tabs.append(button);
     }
 
-    list = el('div', `${C}-list`);
+    list = el(doc, 'div', `${C}-list`);
+    list.id = `${idBase}-list`;
     list.setAttribute('role', 'listbox');
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-expanded', 'true');
+    input.setAttribute('aria-controls', list.id);
     list.addEventListener('scroll', () => {
       const node = list;
       if (node === null || exhausted) return;
@@ -515,10 +537,10 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       if (focusable.length === 0) return;
       const first = focusable[0]!;
       const last = focusable[focusable.length - 1]!;
-      if (!event.shiftKey && document.activeElement === last) {
+      if (!event.shiftKey && doc.activeElement === last) {
         event.preventDefault();
         first.focus();
-      } else if (event.shiftKey && document.activeElement === first) {
+      } else if (event.shiftKey && doc.activeElement === first) {
         event.preventDefault();
         last.focus();
       }
@@ -534,7 +556,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
   function closeDialog(): void {
     if (layer === null) return;
     if (onDocumentKeydown !== null) {
-      document.removeEventListener('keydown', onDocumentKeydown, true);
+      doc.removeEventListener('keydown', onDocumentKeydown, true);
       onDocumentKeydown = null;
     }
     readyToken += 1;
@@ -564,9 +586,10 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       refresh();
       return;
     }
-    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const active = doc.activeElement;
+    opener = active !== null && typeof (active as HTMLElement).focus === 'function' ? active as HTMLElement : null;
     build();
-    (options.host ?? document.body).append(layer!);
+    (options.host ?? doc.body).append(layer!);
     setInput(query ?? '');
     onDocumentKeydown = (event) => {
       // 合成中的 Escape 是在关候选词,不是在关弹窗。
@@ -575,7 +598,7 @@ export function createSymbolSearch(options: SymbolSearchOptions): SymbolSearchHa
       event.preventDefault();
       closeDialog();
     };
-    document.addEventListener('keydown', onDocumentKeydown, true);
+    doc.addEventListener('keydown', onDocumentKeydown, true);
     startReady();
     focusInput();
     refresh();

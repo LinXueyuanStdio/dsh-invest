@@ -315,3 +315,88 @@ describe('输入法合成', () => {
     expect(open.isOpen).toBe(true);
   });
 });
+
+describe('无障碍与宿主文档', () => {
+  it('combobox 指向列表，高亮同步 aria-selected / aria-activedescendant', () => {
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [{ ticker: 'AAA', provider: 'p' }, { ticker: 'BBB', provider: 'p' }],
+      onSelect: () => {},
+    });
+    open.open();
+    const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
+    const list = document.querySelector('.dsh-invest-symbol-search-list') as HTMLElement;
+    const rows = [...document.querySelectorAll('.dsh-invest-symbol-search-row')];
+    expect(input.getAttribute('role')).toBe('combobox');
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    expect(input.getAttribute('aria-controls')).toBe(list.id);
+    expect(input.getAttribute('aria-activedescendant')).toBe(rows[0]!.id);
+    expect(rows[0]!.getAttribute('aria-selected')).toBe('true');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(rows[0]!.getAttribute('aria-selected')).toBe('false');
+    expect(rows[1]!.getAttribute('aria-selected')).toBe('true');
+    expect(input.getAttribute('aria-activedescendant')).toBe(rows[1]!.id);
+  });
+
+  it('展开器的 aria-expanded 跟随状态；空态是 live region', () => {
+    const rows = [
+      { ticker: 'ES', group: 'ES', provider: 'cme' },
+      { ticker: 'ES1!', group: 'ES', provider: 'cme' },
+    ];
+    open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: () => {} });
+    open.open();
+    const expander = document.querySelector('.dsh-invest-symbol-search-expander') as HTMLButtonElement;
+    expect(expander.getAttribute('aria-expanded')).toBe('false');
+    expander.click();
+    // 展开会整表重画,旧引用已脱离文档 —— 重新取一次。
+    expect((document.querySelector('.dsh-invest-symbol-search-expander') as HTMLButtonElement).getAttribute('aria-expanded')).toBe('true');
+
+    open.close();
+    open = createSymbolSearch({ t: () => t, source: () => [], onSelect: () => {} });
+    open.open();
+    const empty = document.querySelector('.dsh-invest-symbol-search-empty')!;
+    expect(empty.getAttribute('role')).toBe('status');
+    expect(empty.getAttribute('aria-live')).toBe('polite');
+  });
+
+  it('host 的 ownerDocument 用来建元素与挂 keydown（iframe 场景）', () => {
+    const other = document.implementation.createHTMLDocument('embed');
+    const host = other.createElement('div');
+    other.body.append(host);
+    open = createSymbolSearch({ t: () => t, source: () => [row('BTCUSDT')], host, onSelect: () => {} });
+    open.open();
+    expect(host.querySelector('.dsh-invest-symbol-search-layer')).not.toBeNull();
+    expect(document.querySelector('.dsh-invest-symbol-search-layer')).toBeNull();
+    other.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(open.isOpen).toBe(false);
+  });
+});
+
+describe('补充覆盖', () => {
+  it('图标加载失败退回首字母', () => {
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [{ ticker: 'AAPL', provider: 'fmp' }],
+      iconFor: () => 'https://icons/broken.png',
+      onSelect: () => {},
+    });
+    open.open();
+    const img = document.querySelector('.dsh-invest-symbol-search-avatar img') as HTMLImageElement;
+    img.dispatchEvent(new Event('error'));
+    expect(document.querySelector('.dsh-invest-symbol-search-avatar')!.textContent).toBe('AA');
+  });
+
+  it('重开后滚动仍能继续长', () => {
+    const rows = Array.from({ length: 250 }, (_, i) => ({ ticker: `T${String(i).padStart(3, '0')}`, provider: 'p' }));
+    open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: () => {} });
+    open.open();
+    open.close();
+    open.open();
+    const list = document.querySelector('.dsh-invest-symbol-search-list') as HTMLElement;
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 });
+    list.scrollTop = 900;
+    list.dispatchEvent(new Event('scroll'));
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(200);
+  });
+});

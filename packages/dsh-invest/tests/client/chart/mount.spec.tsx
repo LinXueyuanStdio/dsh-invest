@@ -1407,6 +1407,8 @@ describe('标的搜索弹窗接线', () => {
     expect(input.value).toBe('BTC');
     const rows = [...document.querySelectorAll('.dsh-invest-symbol-search-row')];
     expect(rows.map((r) => r.getAttribute('data-venue'))).toEqual(['binance', 'bybit']);
+    // 当前 cell 是 BINANCE:BTCUSDT,归一化后正好命中 binance 那一行。
+    expect(rows[0]!.getAttribute('data-current')).toBe('1');
     (rows[1] as HTMLElement).click();
     expect(workspace().active.symbol).toBe('bybit:BTCUSDT');
     expect(document.querySelector('.dsh-invest-symbol-search-layer')).toBeNull();
@@ -1427,6 +1429,16 @@ describe('标的搜索弹窗接线', () => {
     expect(document.querySelector('.dsh-invest-symbol-search-title')!.textContent).toBe('Symbol Search');
     controller.destroy();
     expect(document.querySelector('.dsh-invest-symbol-search-layer')).toBeNull();
+  });
+
+  it('关闭后焦点回到打开它的元素', () => {
+    const { controller } = mounted();
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    controller.openSymbolSearch?.();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(document.activeElement).toBe(opener);
   });
 
   it('贡献面的 api.openSymbolSearch 也落到同一个弹窗', () => {
