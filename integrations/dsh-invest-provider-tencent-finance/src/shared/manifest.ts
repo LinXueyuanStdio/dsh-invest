@@ -12,6 +12,7 @@ import { tencentCatalogFacet, tencentHistoryFacet, tencentMarkets } from '../hos
 import { tencentDetailProvider } from '../host/detail.ts';
 import { createTencentStockDriver, LAKE_CALENDAR } from '../host/lake.ts';
 import { A_SHARE_HOLIDAYS } from '../host/holidays.ts';
+import { tencentHkCatalogFacet } from '../host/hk-catalog.ts';
 import { createTencentPaperExecutor, type TencentMarketRules } from '../host/tencent-paper.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
 
@@ -121,7 +122,13 @@ function executionOf(
 }
 
 /** 一个腾讯子 venue 的 manifest 骨架（只有 stock 的 4 个）。 */
-function subVenue(id: string, display: { zh: string; en: string }, aliases: readonly string[], matches: (ticker: string) => boolean): VenueManifest {
+function subVenue(
+  id: string,
+  display: { zh: string; en: string },
+  aliases: readonly string[],
+  matches: (ticker: string) => boolean,
+  catalog = tencentCatalogFacet(),
+): VenueManifest {
   return {
     id,
     display,
@@ -143,7 +150,7 @@ function subVenue(id: string, display: { zh: string; en: string }, aliases: read
       },
     }],
     facets: {
-      catalog: tencentCatalogFacet(),
+      catalog,
       history: tencentHistoryFacet(),
       lake: tencentLakeFacet(),
       execution: executionOf(id, ['stock'], 'stock', id.endsWith('.hk') ? 'HKD' : 'CNY', id.endsWith('.hk') ? HK_RULES : A_SHARE_RULES),
@@ -184,6 +191,6 @@ export function tencentManifests(): readonly VenueManifest[] {
     subVenue('tencent.sh', { zh: '沪市 A 股', en: 'Shanghai A-shares' }, ['SSE'], (ticker) => /^sh\d{6}$/i.test(ticker.trim())),
     subVenue('tencent.sz', { zh: '深市 A 股', en: 'Shenzhen A-shares' }, ['SZSE'], (ticker) => /^sz\d{6}$/i.test(ticker.trim())),
     subVenue('tencent.bj', { zh: '北交所', en: 'Beijing Stock Exchange' }, ['BSE'], (ticker) => /^bj\d{6}$/i.test(ticker.trim())),
-    subVenue('tencent.hk', { zh: '港股', en: 'Hong Kong stocks' }, [], (ticker) => /^hk\d{5}$/i.test(ticker.trim())),
+    subVenue('tencent.hk', { zh: '港股', en: 'Hong Kong stocks' }, [], (ticker) => /^hk\d{5}$/i.test(ticker.trim()), tencentHkCatalogFacet()),
   ];
 }

@@ -14,14 +14,17 @@ function bar(price: number): PaperBar {
   return { at: T0, open: price, high: price, low: price, close: price };
 }
 
-function scope(prices: Readonly<Record<string, number>> = {}): ExecutorScope {
+function scope(
+  prices: Readonly<Record<string, number>> = {},
+  instrument?: { stepSize?: number; minQty?: number; minNotional?: number; name?: string },
+): ExecutorScope {
   return {
     root: '/tmp/tencent-paper',
     now: () => T0,
     egress: async () => { throw new Error('paper must not read egress'); },
     credentialStore: () => { throw new Error('paper must not read credentials'); },
     paper: {
-      async instrument() { return undefined; },
+      async instrument() { return instrument; },
       async bar(_venue, marketType, instrumentId) {
         const price = prices[`${marketType}:${instrumentId}`];
         return price === undefined ? undefined : bar(price);
@@ -75,9 +78,41 @@ describe('Tencent paper 执行器', () => {
       .rejects.toMatchObject({ message: 't1-not-sellable' });
   });
 
-  it('非一手整数倍拒单', async () => {
+  it('按 stepSize 向下取整；不足一手时 order-too-small', async () => {
     const ex = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }));
-    await expect(ex.place(intent({ qty: 50 }), account())).rejects.toMatchObject({ message: 'lot-size' });
+    await expect(ex.place(intent({ qty: 50 }), account())).rejects.toMatchObject({ message: 'order-too-small' });
+
+    const withStep = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }, { stepSize: 100, minQty: 100 }));
+    const fill = await withStep.place(intent({ qty: 150 }), account());
+    expect(fill.qty).toBe(100);
+  });
+
+  it('涨跌停按板块：创业板 20% 放行、25% 拒单', async () => {
+    const ok = paperOf('tencent', 'stock', scope({ 'stock:sz300750': 12 }));
+    await expect(ok.place(intent({ instrumentId: 'sz300750', referencePrice: 10 }), account())).resolves.toBeDefined();
+
+    const bad = paperOf('tencent', 'stock', scope({ 'stock:sz300750': 12.5 }));
+    await expect(bad.place(intent({ instrumentId: 'sz300750', referencePrice: 10 }), account()))
+      .rejects.toMatchObject({ message: 'price-limit-exceeded' });
+  });
+
+  it('涨跌停按板块：北交所 30%、ST 5%', async () => {
+    const bj = paperOf('tencent', 'stock', scope({ 'stock:bj430047': 13 }));
+    await expect(bj.place(intent({ instrumentId: 'bj430047', referencePrice: 10 }), account())).resolves.toBeDefined();
+
+    const st = paperOf('tencent', 'stock', scope({ 'stock:sh600001': 10.6 }, { name: 'ST某某' }));
+    await expect(st.place(intent({ instrumentId: 'sh600001', referencePrice: 10 }), account()))
+      .rejects.toMatchObject({ message: 'price-limit-exceeded' });
+  });
+
+  it('checkpoint 的 equity 用最新 mark，不是 avgPrice', async () => {
+    const buy = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }));
+    await buy.place(intent(), account());
+    const later = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 11 }));
+    later.restoreState('r1', buy.readState('r1'));
+    await later.snapshotRun(account(), 'r1');
+    const state = later.readState('r1') as { cash: number; equity: number };
+    expect(state.equity).toBeCloseTo(state.cash + 100, 8);
   });
 
   it('卖出手续费含印花税；跨日后可卖', async () => {

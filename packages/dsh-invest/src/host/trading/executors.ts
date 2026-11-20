@@ -162,6 +162,8 @@ export interface PaperBar {
 
 /** 一个标的的交易精度/最小下单约束（湖的 `instrument.json`）。 */
 export interface PaperInstrument {
+  /** 展示名（湖里的中文简称）；ST 判定等交易所规则会用到。 */
+  readonly name?: string;
   readonly tickSize?: number;
   readonly stepSize?: number;
   readonly minQty?: number;

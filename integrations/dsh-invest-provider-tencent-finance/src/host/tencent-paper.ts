@@ -20,6 +20,7 @@ import type {
   OrderFill,
   OrderIntent,
   PaperBar,
+  PaperInstrument,
   PaperMarketData,
   TradingAccount,
   TradingExecutor,
@@ -80,6 +81,8 @@ interface RunBook {
   realizedPnl: number;
   fees: number;
   readonly positions: Record<string, PositionState>;
+  /** 每个标的最新 mark（成交价/湖的收盘价）；checkpoint 的 equity 用它。 */
+  readonly marks: Record<string, number>;
   seq: number;
   readonly startingEquity: number;
   readonly openedAt: number;
@@ -121,6 +124,7 @@ function parseState(raw: unknown): RunBook | undefined {
   const cash = value['cash'];
   if (!finite(cash) || !Array.isArray(value['positions'])) return undefined;
   const positions: Record<string, PositionState> = {};
+  const marks: Record<string, number> = {};
   for (const row of value['positions']) {
     if (typeof row !== 'object' || row === null) continue;
     const position = row as Record<string, unknown>;
@@ -134,12 +138,14 @@ function parseState(raw: unknown): RunBook | undefined {
       boughtToday: finite(position['boughtToday']) ? position['boughtToday'] : 0,
       boughtDay: typeof position['boughtDay'] === 'string' ? position['boughtDay'] : '1970-01-01',
     };
+    if (finite(position['markPrice']) && position['markPrice'] > 0) marks[instrumentId] = position['markPrice'];
   }
   return {
     cash,
     realizedPnl: finite(value['realizedPnl']) ? value['realizedPnl'] : 0,
     fees: finite(value['fees']) ? value['fees'] : 0,
     positions,
+    marks,
     seq: finite(value['seq']) ? value['seq'] : 0,
     startingEquity: finite(value['startingEquity']) ? value['startingEquity'] : cash,
     openedAt: finite(value['openedAt']) ? value['openedAt'] : 0,
@@ -183,7 +189,7 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     const startingEquity = account.balance !== undefined && Number.isFinite(account.balance) && account.balance >= 0
       ? account.balance
       : 100_000;
-    const created: RunBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, seq: 0, startingEquity, openedAt: now() };
+    const created: RunBook = { cash: startingEquity, realizedPnl: 0, fees: 0, positions: {}, marks: {}, seq: 0, startingEquity, openedAt: now() };
     books.set(runId, created);
     return created;
   }
@@ -197,13 +203,43 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     return Number.isFinite(total) && total > 0 ? total : 0;
   }
 
+  /**
+   * 涨跌停幅度按板块取：主板 10%、创业板（sz30）/科创板（sh68）20%、北交所 30%、ST 5%。
+   *
+   * ST 只能从标的名称判（ticker 里没有），所以没有 name 时按板块给。
+   */
+  function limitBpsOf(instrumentId: string, name: string | undefined): number | undefined {
+    if (rules.priceLimitBps === undefined) return undefined;
+    if (name !== undefined && /^\*?ST/i.test(name.replace(/\s/g, ''))) return 500;
+    const id = instrumentId.toLowerCase();
+    if (id.startsWith('bj')) return 3_000;
+    if (id.startsWith('sh68') || id.startsWith('sz30')) return 2_000;
+    return rules.priceLimitBps;
+  }
+
   /** 涨跌停检查：以参考价/成交价与「昨收」比较；没有昨收就不拦。 */
-  function checkPriceLimit(price: number, reference: number): void {
-    if (rules.priceLimitBps === undefined || !(reference > 0)) return;
+  function checkPriceLimit(price: number, reference: number, limitBps: number | undefined): void {
+    if (limitBps === undefined || !(reference > 0)) return;
     const limit = Math.abs(price / reference - 1) * 10_000;
-    if (limit > rules.priceLimitBps + 1e-6) {
+    if (limit > limitBps + 1e-6) {
       throw Object.assign(new Error('price-limit-exceeded'), { code: 'rejected' });
     }
+  }
+
+  /** 数量/价格收敛到湖里 instrument 的约束；小于最小下单量时报 `order-too-small`。 */
+  function sizeOf(
+    instrument: PaperInstrument | undefined,
+    qty: number,
+    price: number,
+  ): { readonly qty: number; readonly price: number } | { readonly error: string } {
+    const step = instrument?.stepSize ?? rules.lotSize;
+    const tick = instrument?.tickSize;
+    const roundedPrice = tick !== undefined && tick > 0 ? Number((Math.round(price / tick) * tick).toFixed(12)) : price;
+    const roundedQty = step > 0 ? Number((Math.floor(qty / step + 1e-9) * step).toFixed(12)) : qty;
+    if (!Number.isFinite(roundedQty) || roundedQty <= 0) return { error: 'order-too-small' };
+    if (instrument?.minQty !== undefined && roundedQty < instrument.minQty) return { error: 'order-too-small' };
+    if (instrument?.minNotional !== undefined && roundedQty * roundedPrice < instrument.minNotional) return { error: 'order-too-small' };
+    return { qty: roundedQty, price: roundedPrice };
   }
 
   function applyFill(book: RunBook, intent: OrderIntent, price: number, at: number): OrderFill {
@@ -257,6 +293,7 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
       const closeQty = Math.min(intent.qty, Math.abs(held));
       book.realizedPnl += (price - (current?.avgPrice ?? price)) * closeQty;
     }
+    book.marks[intent.instrumentId] = price;
     book.fees += fee;
     book.seq += 1;
     return {
@@ -278,7 +315,8 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     let unrealized = 0;
     const positions: HoldingView[] = [];
     for (const [instrumentId, position] of Object.entries(book.positions)) {
-      const mark = (await priceOf({ instrumentId } as OrderIntent, position.avgPrice));
+      const mark = await priceOf({ instrumentId } as OrderIntent, book.marks[instrumentId] ?? position.avgPrice);
+      book.marks[instrumentId] = mark;
       unrealized += (mark - position.avgPrice) * position.qty;
       positions.push({
         instrumentId,
@@ -312,12 +350,18 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
       if (!Number.isFinite(intent.qty) || intent.qty <= 0) {
         throw Object.assign(new Error('qty-invalid'), { code: 'rejected' });
       }
-      // 一手取规则值；真实 stepSize 由湖的 instrument 在 submit 前已对齐。
-      if (intent.qty % rules.lotSize !== 0) {
-        throw Object.assign(new Error('lot-size'), { code: 'rejected' });
+      let instrument: PaperInstrument | undefined;
+      try {
+        instrument = await data?.instrument(options.dataVenue, options.dataMarketType, intent.instrumentId);
+      } catch {
+        instrument = undefined;
       }
-      checkPriceLimit(price, reference);
-      return applyFill(book, intent, price, at);
+      const sized = sizeOf(instrument, intent.qty, price);
+      if ('error' in sized) {
+        throw Object.assign(new Error(sized.error), { code: 'rejected' });
+      }
+      checkPriceLimit(sized.price, reference, limitBpsOf(intent.instrumentId, instrument?.name));
+      return applyFill(book, { ...intent, qty: sized.qty }, sized.price, at);
     },
 
     async cancel() {
@@ -339,16 +383,21 @@ export function createTencentPaperExecutor(options: TencentPaperOptions): Tencen
     readState(runId) {
       const book = books.get(runId);
       if (book === undefined) return undefined;
-      const positions = Object.entries(book.positions).map(([instrumentId, position]) => ({
-        instrumentId,
-        ...position,
-        markPrice: position.avgPrice,
-        notional: Math.abs(position.qty) * position.avgPrice,
-      }));
+      let unrealized = 0;
+      const positions = Object.entries(book.positions).map(([instrumentId, position]) => {
+        const markPrice = book.marks[instrumentId] ?? position.avgPrice;
+        unrealized += (markPrice - position.avgPrice) * position.qty;
+        return {
+          instrumentId,
+          ...position,
+          markPrice,
+          notional: Math.abs(position.qty) * markPrice,
+        };
+      });
       const state: StateBlob = {
         cash: book.cash,
         positions,
-        equity: book.cash,
+        equity: book.cash + unrealized,
         realizedPnl: book.realizedPnl,
         fees: book.fees,
         seq: book.seq,
