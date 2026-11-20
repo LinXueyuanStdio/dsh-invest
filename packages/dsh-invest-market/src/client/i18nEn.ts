@@ -80,6 +80,11 @@ export const DICT_EN = {
   'state.unavailable': 'Unavailable',
 
   'instrument.open': 'Open {name}',
+  'detail.etfHoldings': 'ETF holdings',
+  'etfHoldings.count': '{count} holdings',
+  'etfHoldings.emptyHint': 'No holdings for this ETF yet.',
+  'etfHoldings.errorHint': 'ETF holdings are temporarily unavailable.',
+  'etfHoldings.notEtf': 'This instrument is not an ETF.',
   'detail.ownership': 'Ownership & flows',
   'ownership.dragon': 'Dragon-tiger',
   'ownership.margin': 'Margin',
