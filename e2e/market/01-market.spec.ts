@@ -113,6 +113,11 @@ test.describe('US-17d 行情卡打开标的详情', () => {
     await expect(tab).toContainText(/成分股|Constituents/);
     await tab.click();
 
+    // 指数详情改用 eastmoney.index 的 push2his K 线：图必须是 ready，而不是
+    // 腾讯 WAF 留下的 501 错误态。
+    const chart = page.getByTestId('instrument-detail-chart').last();
+    await expect(chart).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
+
     const body = page.locator('[data-testid="market-constituents"]').last();
     await expect(body).toBeVisible({ timeout: 20_000 });
     // 东财 push2 在部分网络不可达时这里是可重试的失败说明；可达时是名单。
