@@ -49,7 +49,7 @@
 | `dsh-invest --help` / `-h` | **否** | 否 | 静态用法 |
 
 命令面就是投影规则：动作名在**第一个** `.` 处切开，左边是组，右边原样是子命令。
-`run.unknown.resolve` 的命令就是 `dsh-invest run unknown.resolve`；没有 `.` 的动作只能走 `call`。
+`session.unknown.resolve` 的命令就是 `dsh-invest session unknown.resolve`；没有 `.` 的动作只能走 `call`。
 
 `help` **从不 spawn**：打印帮助不该拿一把湖写锁。没有宿主时它只回一句「先跑 `list`」并退出 5。
 带 `--help` 的动作命令（`dsh-invest run start --help`）走同一条「不 spawn」的路。

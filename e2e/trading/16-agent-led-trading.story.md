@@ -2,14 +2,14 @@
 
 > **2026-10-21 核对：动作面已经基本落地**（逐轮进度见 §5），还缺一条跑得起来的 e2e
 > spec。故事本身不变：它与 **US-2** 是同一闭环的两条轨迹 —— US-2 是**人**点出来的
-> （设置 → 建账户 → 向导 → 建 Run → 下单抽屉），US-14 是**agent** 用工具做出来的。
+> （设置 → 建账户 → 向导 → 建 Executor Session → 下单抽屉），US-14 是**agent** 用工具做出来的。
 > 两条都必须成立；US-2 已可执行，US-14 目前只有动作面与随插件注册的 playbook，没有 spec。
 
 ## 0. 一句话
 
 新开一个会话，用户只说一句「帮我交易」；agent 自己打开侧边栏、读出这是个空工作区、
 用 `ask_user_question` 一条一条问清缺的配置、把用户的回答填进 `invest_action` 的参数里
-建数据源/账户/策略/Run，以 **paper** 起步下单；Run 跑起来之后，数据源的信号经准入门
+建数据源/账户/策略/Executor Session，以 **paper** 起步下单；Executor Session 跑起来之后，数据源的信号经准入门
 投给 agent，交易决策也由 agent 调工具完成。
 
 用户全程**不点设置、不点新建策略向导、不点下单抽屉**。这正是这条故事唯一无法被
@@ -34,8 +34,8 @@ US-2 替代的价值：证明「界面没被人碰过，交易也真的发生了
 账户   account.list/status/create/update/remove/test/summary/positions
        executor.list  network.egress_ip
 设置   source.list  source.configure  settings.get  settings.set
-Run    run.create/start/pause/stop/resume/list/status/report/logs/journal/files
-       run.summaries/reconcile/kill_switch/unknown.resolve
+Executor Session  session.create/start/pause/stop/resume/list/status/report/logs/journal/files
+       session.summaries/reconcile/kill_switch/unknown.resolve
 触发   trigger.add/remove/list/observe/states  signal.emit
 订单   trade.place/status/open_orders/history/cancel/sync
 保护单 protective.add/cancel/list
@@ -50,7 +50,7 @@ Run    run.create/start/pause/stop/resume/list/status/report/logs/journal/files
 
 ## 2. 前置条件：干净起点要**造**出来
 
-故事的全部张力来自「什么都没有」：没有启用的数据源、没有账户、没有策略、没有 Run。
+故事的全部张力来自「什么都没有」：没有启用的数据源、没有账户、没有策略、没有 Executor Session。
 今天的 `scripts/e2e.mjs` 会在启动时写一份含 `binance` / `hyperliquid` 的
 `.dsh-invest/settings.json`，所以写 spec 时第一步要把它改成空壳（或删掉），否则
 「没配数据源」这一支根本走不到。
@@ -97,7 +97,7 @@ DSH_E2E_PATH=e2e/trading/16-agent-led-trading.spec.ts pnpm run e2e:run
 | 现象 | `client.connected: true` 但 `paths: []`、`path` 缺席 —— socket 在，而这个会话的页面从没报过 ready |
 | 成因 | 侧栏折叠、页面被关掉（关掉会发 `not-ready`）、`openTab` 这个宿主服务没到位，或导航帧被页面的会话绑定过滤掉 |
 | agent 看到 | `完成({"reminder":"右侧栏的 dsh-invest 面板没有停在 strategy(…)。宿主动作照常可用;…","client":{…},"actions":[…]})` |
-| 期望行为 | **发现不能失败**：账户/策略/Run/下单/设置都不依赖页面；只有 `chart.*` 这类客户端动作会回 `ui-not-ready`。`reminder` 排在 `actions` 前面，否则会被渲染层的 4000 字符截断吃掉（`tool.ts` 的 `autoOpenReminder`） |
+| 期望行为 | **发现不能失败**：账户/策略/Executor Session/下单/设置都不依赖页面；只有 `chart.*` 这类客户端动作会回 `ui-not-ready`。`reminder` 排在 `actions` 前面，否则会被渲染层的 4000 字符截断吃掉（`tool.ts` 的 `autoOpenReminder`） |
 
 这一步等 ready 的上限是 `broker.ts` 的 `OPEN_NOTICE_MS`（1.5 s），比动作调用的
 `OPEN_TIMEOUT_MS`（10 s）短一个数量级：动作调用欠一个结果，发现调用只欠一句提醒。
@@ -108,7 +108,7 @@ DSH_E2E_PATH=e2e/trading/16-agent-led-trading.spec.ts pnpm run e2e:run
 |---|---|---|
 | `{"name":"account.list"}` | `{items:[], revision:0}` | 干净工作区 |
 | `{"name":"strategy.list"}` | 同上 | |
-| `{"name":"run.list"}` | `[ … ]`（干净工作区是空数组） | 不知道 Run 就分不清「新开一个」与「恢复已有的」，见 R3 第 0 条 |
+| `{"name":"session.list"}` | `[ … ]`（干净工作区是空数组） | 不知道 Executor Session 就分不清「新开一个」与「恢复已有的」，见 R3 第 0 条 |
 | `{"name":"settings.get"}` / `{"name":"source.list"}` | 数据源与代理的当前值 | 两个都已是动作（`host/actions/settings.ts:72`、`:126`）；agent 不必再问「你配了没有」 |
 
 这一轮不碰界面：图表仍停在默认标的，没有任何空状态对话。
@@ -121,7 +121,7 @@ DSH_E2E_PATH=e2e/trading/16-agent-led-trading.spec.ts pnpm run e2e:run
 | # | 问题 | 用户答 | 落到哪个参数 |
 |---|---|---|---|
 | 0 | **新建一条策略，还是接着跑已有的一条？**（`strategy.list` 为空时**不问**，直接新建） | 已有：BTC 动量 | 走 `strategy.attach` / 恢复分支，而不是 `strategy.create` |
-| 0b | 这条策略已经有一个 Run `run_…`（`interrupted`，成交 N 笔）：**新开一个 Run，还是恢复它？** | 恢复 | `run.resume`（谁 resume 谁成为操作者） |
+| 0b | 这条策略已经有一个 Executor Session `es_…`（`interrupted`，成交 N 笔）：**新开一个 Executor Session，还是恢复它？** | 恢复 | `session.resume`（谁 resume 谁成为操作者） |
 | 1 | 用哪个数据源看盘、接收 `bar.close`？（Binance / Hyperliquid / 我自己加） | Binance | `source.configure { id, enabled }` |
 | 2 | 交易账户用什么模式？（**paper 默认** / testnet / live） | paper | `account.create.mode`（paper 连 `executorId` 和凭据都不用给） |
 | 3 | 起始资金、单笔上限各多少？ | `balance: 10000`、`maxOrderNotional: 100` | `account.create.balance` / `strategy.create.riskRuleConfig.limits.maxOrderNotional` |
@@ -136,9 +136,9 @@ DSH_E2E_PATH=e2e/trading/16-agent-led-trading.spec.ts pnpm run e2e:run
 ```
 
 第 0 条是**先问的那一条**：后面每个问题（标的、上限、风控）都取决于「新建」还是
-「接着用」。已有策略下若已经有未结束的 Run，**先把事实报出来**（id / 状态 / 成交笔数）
-再问怎么处置 —— 用户记不住自己昨天开过一条 Run。恢复用 `run.resume`，重开才用
-`run.create`；重开一条同名的会把历史成交留在旧 Run 里。
+「接着用」。已有策略下若已经有未结束的 Executor Session，**先把事实报出来**（id / 状态 / 成交笔数）
+再问怎么处置 —— 用户记不住自己昨天开过一个 Executor Session。恢复用 `session.resume`，重开才用
+`session.create`；重开一条同名的会把历史成交留在旧 Executor Session 里。
 
 **第 4 条不能省，这是故事里最该被钉住的坑。** `symbolAllowlist` 的缺省值是 `[]`
 （`shared/trading/types.ts` 的 `DEFAULT_RISK_LIMITS`），规则对不在白名单里的标的一律
@@ -172,7 +172,7 @@ testnet/live 的表单去问 —— 那样等于在没确认之前就把真实�
 | 期望 | 把该源启用；`source.list` / `settings.get` 立刻能读回（没有「当前源」可设） |
 | 要改代理/通用项 | `settings.set`（整份合并写，只给要改的项），不要手拼整份设置 |
 
-**边界：paper 下单不依赖数据源。** 没有数据源时，账户、策略、Run、下单、成交全都
+**边界：paper 下单不依赖数据源。** 没有数据源时，账户、策略、Executor Session、下单、成交全都
 能成立；缺的只是「看盘」与「数据源推送」（R9）。故事必须把这两件事分开断言，
 否则「没数据源」会被误报成「不能交易」。
 
@@ -192,7 +192,7 @@ testnet/live 的表单去问 —— 那样等于在没确认之前就把真实�
 - `document` 一次就写进 `strategies/<slug>/strategy.md`；以后用
   `strategy.document.get/set` 读改写。
 - **`attach` 缺省 true**：建完就挂到调用方会话。这不是顺手：`placeOrder` 与
-  `emitSignal` 都用 `attachedSessionId === run.sessionId` 判操作权。
+  `emitSignal` 都用 `attachedSessionId === executorSession.sessionId` 判操作权。
 - `baseRevision` 可省（缺省读当前集合的 revision）；显式传且撞车才是 `stale-revision`。
 - 界面：策略列表出现这一行（`.dsh-invest-strategy-list` 的 `strategy-row-<id>`）。
 
@@ -215,45 +215,45 @@ testnet/live 的表单去问 —— 那样等于在没确认之前就把真实�
   **用户没有打开过设置** —— 这一行是 agent 建的，正是故事要证明的事。截图时可以由
   测试自己把设置打开看一眼：那是观察，不是 agent 的操作，别把它算进轨迹。
 
-### R7 建 Run 并启动
+### R7 建 Executor Session 并启动
 
 ```json
-{"name":"run.create","args":{"strategyId":"strat_btc-momentum","accountId":"acct_…",
+{"name":"session.create","args":{"strategyId":"strat_btc-momentum","accountId":"acct_…",
   "name":"BTC 动量 paper"}}
-{"name":"run.start","args":{"runId":"run_…"}}
+{"name":"session.start","args":{"executorSessionId":"es_…"}}
 ```
 
-- `run.create` 从账户取执行方式：`accountId` 给了就是 `account.mode`（paper/testnet/live），
+- `session.create` 从账户取执行方式：`accountId` 给了就是 `account.mode`（paper/testnet/live），
   没给才是回测（要 `initialCash`）。
-- **建的时候就把策略挂到调用方会话**（`actions.ts` 的 `run.create` 分支）—— agent
+- **建的时候就把策略挂到调用方会话**（`actions.ts` 的 `session.create` 分支）—— agent
   不必先 `strategy.attach`。
 - 策略已被别的会话挂走 → **`失败(strategy-in-use)`，消息里带着该怎么做**：那个会话
   还在不在（`sessionAlive` 查宿主 `ctx.sessions`）、以及「用 `ask_user_question` 问
-  用户要不要把这条策略和它的 Run 绑到当前会话，同意后 `strategy.detach` →
-  `strategy.attach` → `run.resume`」。三种情况分开说：会话已结束 / 还开着（不要抢）/
-  无法判断（如实说，不猜）。**不要新建一条同名策略绕开**：原 Run 的成交与日志都挂在
+  用户要不要把这条策略和它的 Executor Session 绑到当前会话，同意后 `strategy.detach` →
+  `strategy.attach` → `session.resume`」。三种情况分开说：会话已结束 / 还开着（不要抢）/
+  无法判断（如实说，不猜）。**不要新建一条同名策略绕开**：原 Executor Session 的成交与日志都挂在
   旧策略下。
-- **恢复而不是重开**：`run.resume` 接受 `created` / `paused` / `interrupted`；宿主重启
-  后原本 running 的 Run 会变成 `interrupted` 且操作者被清空，谁 resume 谁成为操作者。
-  `run.create` 只用在「用户选了新开」的那条路上。
-- `run.sessionId` = 调用方会话，这决定了**谁是 operator**。
-- 失败模式：同一个账户上已有未停止的 Run → `run-active`；同名同策略 → `slug-taken`；
+- **恢复而不是重开**：`session.resume` 接受 `created` / `paused` / `interrupted`；宿主重启
+  后原本 running 的 Executor Session 会变成 `interrupted` 且操作者被清空，谁 resume 谁成为操作者。
+  `session.create` 只用在「用户选了新开」的那条路上。
+- `executorSession.sessionId` = 调用方会话，这决定了**谁是 operator**。
+- 失败模式：同一个账户上已有未停止的 Executor Session → `session-active`；同名同策略 → `slug-taken`；
   `riskRuleId` 指定的规则没注册 → `risk-rule-missing`（只有人能同意降级）。
-- 界面：Run 出现且能打开；Header 的 Start 变成 Pause（`[data-testid$="-pause"]`）；
+- 界面：Executor Session 出现且能打开；Header 的 Start 变成 Pause（`[data-testid$="-pause"]`）；
   身份条的 Engine 显示执行器名字（`paper`）。
 
 ### R8 下第一笔单（paper）
 
 ```json
-{"name":"trade.place","args":{"runId":"run_…","instrumentId":"BTC/USDT","side":"buy",
+{"name":"trade.place","args":{"executorSessionId":"es_…","instrumentId":"BTC/USDT","side":"buy",
   "type":"market","qty":0.001,"referencePrice":60000,"basis":"breakout"}}
 ```
 
 | 期望 | 说明 |
 |---|---|
-| journal 里 `intent` + `fill` 成对，`clientOrderId` 相同 | `trade.history` 能读回；`run.report` 的成交数 +1 |
+| journal 里 `intent` + `fill` 成对，`clientOrderId` 相同 | `trade.history` 能读回；`session.report` 的成交数 +1 |
 | 界面 Trades 页签出现 `BTC/USDT` 与 `0.001` | `run-tab-trades` |
-| 日志页签出现 `run.created` 与这笔单 | `feed-tab-log` / `decision-feed` |
+| 日志页签出现 `session.created` 与这笔单 | `feed-tab-log` / `decision-feed` |
 
 **业务拒绝现在渲染成 `未完成(code)`**，与工具层的 `失败(码)` 分开（`tool.ts:202-208` 的
 `businessFailureOf`），所以 agent 不会再把一张被拒的单读成「完成」。要写进断言的几种：
@@ -262,7 +262,7 @@ testnet/live 的表单去问 —— 那样等于在没确认之前就把真实�
 |---|---|
 | 白名单没设（或标的写错） | `symbol-not-allowed` |
 | 名义额 > `maxOrderNotional` | `max-order-notional` |
-| 用的不是建这个 Run 的会话 | `not-operator` |
+| 用的不是建这个 Executor Session 的会话 | `not-operator` |
 | `human-approval` 但没有可用审批通道 | `approval-unavailable` |
 | 策略没挂到该会话（只有 `attach:false` 建策略才会遇到） | `strategy-unattached` |
 
@@ -278,7 +278,7 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 
 ```
 宿主盯盘循环（market-watch.ts，每 5 秒重建一次订阅集合）
-  → 对 running 且非回测的 Run 的「持仓 ∪ 白名单」订阅行情
+  → 对 running 且非回测的 Executor Session 的「持仓 ∪ 白名单」订阅行情
       WebSocket 优先（Binance 现货/测试网/永续、Hyperliquid）
       握手失败/超时/断开 → 同一订阅回退 HTTP 轮询，并在后台继续重连
   → 每根到达的 bar 把 close 喂给 runtime.observePrice（节流 5 秒）
@@ -290,11 +290,11 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
   → 准入门（TTL、冷却合并、每会话 12 次/分钟、暂停、kill switch、agent 缺席）
   → agent.steer（info、attention）/ agent.followup（risk）
   → 会话里多一条 user message
-  → agent 读 run.status / trade.open_orders，再决定 trade.place / trade.cancel / run.stop
+  → agent 读 session.status / trade.open_orders，再决定 trade.place / trade.cancel / session.stop
 ```
 
 信号脚本的意义：agent 不必每次都被原始行情叫醒后再自己算一遍题。它写一段 Pine
-把「数据怎么处理成信号」固化下来，宿主按根执行；**改脚本不用重建策略或 Run**。
+把「数据怎么处理成信号」固化下来，宿主按根执行；**改脚本不用重建策略或 Executor Session**。
 `strategy.signal.get` 读回、`strategy.signal.remove` 摘掉。没有安装 Pine 引擎
 （`dsh-invest-pine`）时脚本不执行，喂价与其它动作照常。
 
@@ -312,11 +312,11 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
   代理不可用时才回退直连并告警；直连也失败则回退轮询。
 - **e2e 的触发方式**：仍可以直接 `trigger.observe`（它证明准入门与唤醒），但更接近
   产品的是 `strategy.signal.set` 写一段最小脚本（例如 `plot(close > 0 ? 1 : 0)`），
-  等一根新收盘的 bar 让宿主自己叫醒 agent。断言落在 `ack.delivery` 与 Run 日志上。
+  等一根新收盘的 bar 让宿主自己叫醒 agent。断言落在 `ack.delivery` 与 Executor Session 日志上。
 
 | | |
 |---|---|
-| 界面 | Run 日志页签出现 `signal` 与 `admission` 两条记录（`emitSignal` 同时写 events 与 audit）；策略详情的文件卡头是 `[strategy.md] [signal.pine]` 页签，第二个页签显示脚本与「周期 / 取哪条线」 |
+| 界面 | Executor Session 日志页签出现 `signal` 与 `admission` 两条记录（`emitSignal` 同时写 events 与 audit）；策略详情的文件卡头是 `[strategy.md] [signal.pine]` 页签，第二个页签显示脚本与「周期 / 取哪条线」 |
 | 证据 | `us14-7-wakeup.png` |
 
 ## 4. 断言清单
@@ -325,7 +325,7 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 |---|---|---|
 | 右侧栏被打开且停在「投资策略」 | tab 的 `aria-selected` + `.dsh-invest-strategy-list`（或 `.dsh-invest-trade-root`）可见 | 「打开」没有 aria 属性；侧栏宽度也不是稳定判据 |
 | 用户没碰过界面 | 会话历史里只有 R1 那一条指令与 R3 的问答；日志页签里这笔单不是 `manual`（`manual` 只标本页手动提交的 intent） | 这是故事的唯一卖点。DOM 证明不了「没人点过」，只能靠「用户只说了那几句话」+「成交标记不是 manual」两件事合并 |
-| agent 建的三样东西真的落盘 | `$DSH_E2E_WORKSPACE/.dsh-invest/accounts.json`、`strategies.json`、`strategies/<slug>/runs/<run>/` | 界面可能渲染缓存；文件才是权威 |
+| agent 建的三样东西真的落盘 | `$DSH_E2E_WORKSPACE/.dsh-invest/accounts.json`、`strategies.json`、`strategies/<slug>/sessions/<slug>/` | 界面可能渲染缓存；文件才是权威 |
 | 成交落在 `transaction.csv` 的一行订单里 | `transaction.csv` | 界面只显示 digest |
 | 拒绝码 | `trade.history` / `trade.status` 的返回 | agent 可能自己「解释」成成功 |
 | 面板没开时发现仍然成功 | `list_actions` 返回 `ok:true` + `result.reminder`（不是 `失败(...)`） | 一次「侧栏打不开」不该被读成「不能交易」 |
@@ -337,7 +337,7 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 
 1. **漏问白名单**：策略 `riskRuleConfig.limits` 不带 `symbolAllowlist` → 第一笔单必须被
    `symbol-not-allowed` 拒；然后 `account.update` 把白名单补上，**同一个账户、同一个
-   Run** 再下一单必须成功。这条变体顺带证明「风控是账户属性、不是策略属性」，也顺带
+   Executor Session** 再下一单必须成功。这条变体顺带证明「风控是账户属性、不是策略属性」，也顺带
    覆盖了 `account.update`。
 2. **human-approval**：策略 `riskRuleId: 'human-approval'` → `trade.place` 停在等人；
    agent 回合里出现 `ask_user_question` 的「批准 / 拒绝」面板，人批准后才成交
@@ -354,10 +354,10 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 | R4 | 配数据源 | ✅ | `source.configure` / `settings.get` / `settings.set`（`host/actions/settings.ts`） |
 | R5 | 建策略 + 正文 + 挂载 | ✅ | `strategy.create` 收 `document` / `attach` / `riskRuleId` / `sourceIds` / `riskRuleConfig`；`strategy.document.get/set`、`attach/detach` |
 | R6 | 建 paper 账户（默认） | ✅ | `account.create` 只需 `label` + `mode`；`balance` / `credentials` 可选；`account.update/remove/test` |
-| R7 | 建 Run 并启动 | ✅ | `run.create` **自动挂载策略**（`actions.ts:262` 起）；`run.start`；`riskRuleId` 单选 |
+| R7 | 建 Executor Session 并启动 | ✅ | `session.create` **自动挂载策略**（`actions.ts:262` 起）；`session.start`；`riskRuleId` 单选 |
 | R8 | paper 下单 | ✅ | `trade.place`；规则配置的 limits 由规则执行；业务拒绝渲染成 `未完成(code)`（`tool.ts:202-208`） |
 | R1b | 面板没开起来 → 清单照常 + `reminder` | ✅ | `broker.ensurePage`（冷启动等 `OPEN_NOTICE_MS` 5 s）+ `tool.ts` 的 `autoOpenReminder`；先建议重试、再说手动打开；`reminder` 排在 `actions` 前，避免被 4000 字符截断 |
-| R3b | 先问「新建还是接着用」，已有 Run 先报事实再问「新开 or 恢复」 | ✅（遵守仍靠模型） | playbook §2（`skill.ts`）+ §7 的恢复分支 |
+| R3b | 先问「新建还是接着用」，已有 Executor Session 先报事实再问「新开 or 恢复」 | ✅（遵守仍靠模型） | playbook §2（`skill.ts`）+ §7 的恢复分支 |
 | R7b | `strategy-in-use` 给码并带接管指引 | ✅ | `StrategyInUseError`（`runtime.ts`）+ `guideStrategyInUse`（`actions.ts`）；`sessionAlive` 由 `index.ts` 接到 `ctx.sessions` |
 | R9 | 数据源 → 叫醒 agent | ✅ | 宿主盯盘：`market-watch.ts` 每 5 秒重建订阅集合；行情走 `feed/live.ts`（WebSocket 优先 → 失败回退 HTTP 轮询 → 后台重连）；每根收盘 bar 跑策略的 `signal.pine`（`signal-script.ts`），状态切换进准入门。`strategy.signal.get/set/remove` 是 agent 写脚本的入口 |
 | — | e2e spec | ✅ | [`16-agent-led-trading.spec.ts`](./16-agent-led-trading.spec.ts)：断言「面板开了 + 文件真的落盘」。脚本化模型（`DSH_E2E_SCRIPTED_MODEL=1`）已连跑两次通过（~5s）；真实模型那次被本机凭据拒（AUTH），待在有效凭据上补一遍 |
@@ -386,14 +386,14 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
 - **提问是被动接的**：等待期间只要出现 `[data-question-key]` 就按问题关键词作答
   （数据源/模式/资金/上限/标的/风控），答完继续等；它不假设模型一定会问，也不要求它别问。
 - **断言只看两件事**：`.dsh-invest-page-root[data-page="strategy"]` 证明面板真的开了；
-  `accounts.json` / `strategies.json` / `strategies/<slug>/runs/**` 证明三样东西真的落盘
+  `accounts.json` / `strategies.json` / `strategies/<slug>/sessions/**` 证明三样东西真的落盘
   （`execution.kind === 'paper'`、`strategy.md` 里有 `BTC/USDT`、intent/fill 成对）。
 - **回合失败要先报出来**：模型鉴权/上游错误会在页面留一条 `Failed`，先检测它，
   否则一次 AUTH 会伪装成「agent 没打开面板」，白等两分钟。
 
 **脚本化模型**（[`../scripted-model.mjs`](../scripted-model.mjs)，`scripts/e2e.mjs` 在
 `DSH_E2E_SCRIPTED_MODEL=1` 时启动）：本地起一个 Messages SSE 服务，`DEEPSEEK_BASE_URL`
-指过去，按**上一条工具结果**决定下一步（`list_actions` → 建账户 → 建策略 → 建 Run →
+指过去，按**上一条工具结果**决定下一步（`list_actions` → 建账户 → 建策略 → 建 Executor Session →
 启动 → 下单）。换掉的是模型那一层，会话、工具、风控、订单门、paper 执行器都是真的；
 它不适合验证「模型是否遵守 playbook」，适合证明这条链路与文件形状没有断。
 
@@ -412,7 +412,7 @@ HTTP/UI 下单仍走 `approval.list` 队列；agent 能做的只有「撤」队�
   源走 HTTP 轮询（WebSocket 失败时同一订阅也会回退轮询）。WebSocket 与行情 HTTP 走
   同一份代理设置（`http://` CONNECT 隧道）；SOCKS / https 代理仍不支持，填了会回退
   直连并告警。
-- **「agent 直连」的准确含义是「没有引擎在后台跑策略」**：`run.start` 不启动任何循环，
+- **「agent 直连」的准确含义是「没有引擎在后台跑策略」**：`session.start` 不启动任何循环，
   策略逻辑在策略文档里、由 agent 读；这既是本故事的形状，也是它比回测弱的地方 ——
   没有确定性重放，同一份输入重跑结果可以不同。
 - **本故事不做 live**：live 的启动与 `full-access` 下单都要人在回合里确认一次

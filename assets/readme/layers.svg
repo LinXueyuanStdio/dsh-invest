@@ -76,7 +76,7 @@
     <g fill="#33415c" font-size="20">
       <circle cx="630" cy="296" r="3" fill="#0b8a5f"/><text x="646" y="302">窗口管理器 · 容器查询</text>
       <circle cx="630" cy="332" r="3" fill="#0b8a5f"/><text x="646" y="338">Vela 图表 + Pine 指标</text>
-      <circle cx="630" cy="368" r="3" fill="#0b8a5f"/><text x="646" y="374">自选 / 策略 / Run 页</text>
+      <circle cx="630" cy="368" r="3" fill="#0b8a5f"/><text x="646" y="374">自选 / 策略 / Executor Session 页</text>
       <circle cx="886" cy="296" r="3" fill="#0b8a5f"/><text x="902" y="302">插件宿主 ctx.invest</text>
       <circle cx="886" cy="332" r="3" fill="#0b8a5f"/><text x="902" y="338">动作面板 · 展示面</text>
       <circle cx="886" cy="368" r="3" fill="#0b8a5f"/><text x="902" y="374">断点跟随侧栏宽度</text>
