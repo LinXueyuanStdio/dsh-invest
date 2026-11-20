@@ -11,7 +11,7 @@
 | **遥测事件** | 结构化、低基数的运行事实(`action.run` / `feed.request` / `client.ws.*`) | 机器读、`/telemetry` |
 | **读取面** | `GET /dsh-invest/telemetry` + `$DSH_HOME/invest/logs/*.jsonl` | 用户、CLI、agent |
 
-**不是**交易审计。`run.log` / `events.jsonl` / `audit.jsonl` 仍是领域记录的权威,
+**不是**交易审计。`session.log` / `events.jsonl` / `audit.jsonl` 仍是领域记录的权威,
 观测层不替换它们,也不从它们派生。
 
 ## 2 · 复用参照实现(版本 `0.2.2-rc.3`)
@@ -99,7 +99,7 @@ interface InvestTelemetryFace {
 
 | 信号 | 谁产生 | 谁送到云 |
 |---|---|---|
-| `user.action`(白名单写操作:建图/改名/删图/切图、存自选、存设置、跑回测/策略、Run 启停/暂停/恢复/急停) | 核心(`host/observability/actions.ts`) | provider 把事件流映射成 span |
+| `user.action`(白名单写操作:建图/改名/删图/切图、存自选、存设置、跑回测/策略、Executor Session 启停/暂停/恢复/急停) | 核心(`host/observability/actions.ts`) | provider 把事件流映射成 span |
 | `action.run` / `feed.request` | 核心 | 同上;`feed.request` 只送失败 |
 | `client.*` | 浏览器桥接 → 核心 | 同上,只送 `client.ws.*` / `client.chart.*` / `client.ui.*` / `client.error` |
 | `client.ui.*`(导航切换 / 首页 tab 切换 / 标的详情打开、详情内 tab、前后翻标的 / 图表换标的、指标新增（名称+原生或脚本）/ 自选逐只增删、点选、换组 / 设置打开与逐字段变更 / 子插件 `ctx.invest.report`) | 浏览器 → 核心 | 同上;只报点击，不报滚动/悬停 |
@@ -113,7 +113,7 @@ Vela 的 UI;**恢复文档期间只更新基线、不报新增**,否则每次打
 
 **为什么不是每个端点都埋**:`user.action` 的白名单**只覆盖有产品含义的写操作**。
 GET 跟着轮询/刷新发生,图表文档的自动保存跟着每一次编辑发生,下单在
-`run.log` / `events.jsonl` 里已有权威记录 —— 这三类埋进去只会让日志量涨一个量级,
+`session.log` / `events.jsonl` 里已有权威记录 —— 这三类埋进去只会让日志量涨一个量级,
 信息量却不增。新增端点不会自动获得埋点,想埋就改白名单。
 
 provider 侧还有第二道闸:白名单事件每分钟最多 **120** 条,超出丢弃并在下个窗口

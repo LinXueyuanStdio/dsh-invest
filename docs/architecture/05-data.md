@@ -184,7 +184,7 @@ interface ProviderDescriptor {
   `http://`）。
 - `host/feed/streams.ts`：只有描述过的 venue 才建 WebSocket（Binance 现货/测试网/
   永续、Hyperliquid）。没有描述的源、或周期拼不出频道，直接轮询 —— 不猜频道。
-- `host/trading/market-watch.ts`：每 5 秒按 running Run 的「持仓 ∪ 白名单」重建
+- `host/trading/market-watch.ts`：每 5 秒按 running Executor Session 的「持仓 ∪ 白名单」重建
   订阅集合；每根到达的 bar 喂 `observePrice`（节流 5 秒），每根**新收盘**的 bar
   跑策略自己的 Pine 信号脚本（`strategies/<slug>/signal.pine`）。
 

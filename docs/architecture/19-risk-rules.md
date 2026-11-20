@@ -3,7 +3,7 @@
 > 2026-10-21 修订：**规则拥有硬上限与审批收口**。不再有恒在链上的 `core:limits`，
 > 也不再把「谁回答 ask」写死成订单门的行为。规则 id 选中的那一个规则就是全部策略。
 >
-> 与 [18](./18-domain-relations.md) 的关系：18 定义 Strategy / Run / Account 的含义；
+> 与 [18](./18-domain-relations.md) 的关系：18 定义 Strategy / Executor Session / Account 的含义；
 > 本篇只定义下单风险。冲突时实体含义以 18 为准，风险语义以本篇为准。
 
 ---
@@ -13,7 +13,7 @@
 ```
 Strategy.riskRuleId        → 选中的规则
 Strategy.riskRuleConfig    → { limits, ...规则自己的字段 }
-Run.riskRuleConfigSnapshot → 创建时冻结的整份配置
+Executor Session.riskRuleConfigSnapshot → 创建时冻结的整份配置
 ```
 
 - **账户不再携带 `limits`**。账户是资金/权限边界（外部世界），不是风险策略。
@@ -55,7 +55,7 @@ rejectLabel / fallback`，宿主审批桥负责：
 
 ## 3 · 订单门只做三件事
 
-1. 前置：Run 状态 / kill switch / 账户可用性；
+1. 前置：Executor Session 状态 / kill switch / 账户可用性；
 2. 调 `rule.evaluate(input, config)`；`deny` 短路；
 3. `ask` 时调 `rule.resolveAsk(...)`；`allow` 才写 intent、发单、落账。
 
@@ -65,9 +65,9 @@ rejectLabel / fallback`，宿主审批桥负责：
 
 - 向导第 ④ 步：选规则 + 填 `limits`，写进 `Strategy.riskRuleConfig`。
 - 管理面的快速建策略：同样写 `riskRuleConfig`（硬上限与白名单）。
-- Run 创建时冻结整份 config；启动时只校验规则是否还在注册表。
-- 运行中插件卸载规则：已有 Run 继续用冻结的规则实例（版本问题记录在案）；
-  新 Run 找不到 → `risk-rule-missing`，由用户显式决定是否降级。
+- Executor Session 创建时冻结整份 config；启动时只校验规则是否还在注册表。
+- 运行中插件卸载规则：已有 Executor Session 继续用冻结的规则实例（版本问题记录在案）；
+  新 Executor Session 找不到 → `risk-rule-missing`，由用户显式决定是否降级。
 
 ## 5 · 插件与自动审查
 

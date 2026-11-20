@@ -51,7 +51,7 @@ export const BUILTIN_PROVIDERS = [
 
 设置里**没有**「当前数据源」字段，也没有「设为当前」操作。取数端点是标的自带的
 （`BINANCE:BTCUSDT` / `binance:BTCUSDT`）：自选在**写入**时就绑定 venue（目录行、
-手输、TradingView 导入三条路径都如此）；盯盘用**账户执行器**声明的 venue，或 **Run
+手输、TradingView 导入三条路径都如此）；盯盘用**账户执行器**声明的 venue，或 **Executor Session
 绑定的数据源**（`provenance.providerId`），两者都没有就跳过并告警。
 
 为什么不是「保留一个默认值更省事」：

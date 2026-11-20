@@ -1,6 +1,6 @@
 # 18 · 领域关系：策略、运行、账户、组合与数据源
 
-> 这一篇回答一个问题：**在量化金融里，`strategy` / `run` / `account` / `portfolio` /
+> 这一篇回答一个问题：**在量化金融里，`strategy` / `Executor Session` / `account` / `portfolio` /
 > `data source` / `provider` / `engine` 这七个词分别是什么，谁引用谁，谁派生自谁。**
 >
 > 它推翻的是实现里的一处混用（2026-10）：`Portfolio` 曾同时是**策略容器**、**账户集合**、
@@ -21,7 +21,7 @@
                           │
 决策层（纯函数）     strategy：decide(as-of 数据, 当前持仓) → 订单意图
                           │
-实例层（有状态）     run：把「一个 strategy + 一个执行目标 + 一段数据 + 一份风控快照」
+实例层（有状态）     Executor Session：把「一个 strategy + 一个执行目标 + 一段数据 + 一份风控快照」
                           │           绑成一次不可变尝试，产出 journal
 账本层               order → fill → position（按 book 归属）
                           │
@@ -31,11 +31,11 @@
 四句话：
 
 1. **`portfolio` 是投资组合，是组合/账本视图** —— 它由 `fill`/`holding`/价格**算出来**，
-   不拥有账户、不拥有 run、不可写、不产生订单。它是「我现在持有什么、风险多大」。
+   不拥有账户、不拥有 Executor Session、不可写、不产生订单。它是「我现在持有什么、风险多大」。
 2. **`strategy` 是决策者** —— 纯的、可版本化的、不知道自己会在回测还是实盘里跑。
 3. **`account` 是执行层的资金与权限边界** —— 它属于券商/交易所那一侧的事实，
    不属于策略，也不携带数据源。
-4. **`run` 是唯一把上面几者绑在一起的记录** —— 它是「一次尝试」，不是配置容器。
+4. **`Executor Session` 是唯一把上面几者绑在一起的记录** —— 它是「一次尝试」，不是配置容器。
 
 `engine` **不是实体**，它是「这次运行由谁执行」的实现名词，且有三种互不相干的东西
 （见 §5）。把它放进实体关系里，是这个词今天最大的混乱来源。
@@ -49,42 +49,42 @@
 | 是什么 | 一个**可版本化**的决策规则：给定截至 `t` 的数据与当前持仓，产出订单意图（或目标持仓） |
 | 不是什么 | 不是资金账户、不是持仓账本、不是回测实例、不是数据源 |
 | 存什么 | `id` / `slug` / `name` / 说明 / 标签 / 声明的数据源 / **策略级约束** / agent 会话绑定 |
-| 不存什么 | 账户列表、Run 列表、当前 Run、账户余额、持仓 |
+| 不存什么 | 账户列表、Executor Session 列表、当前 Executor Session、账户余额、持仓 |
 | 文档 | `strategies/<slug>/strategy.md`（人/AI 可编辑的正文，不是可执行代码） |
 | 硬约束 | 策略代码里**不能**出现「现在是不是回测」这种分支（[11 §2](./11-layering.md)） |
 
 「策略级约束」是**只能收紧、不能放宽**的那一层：账户限额是外包络，策略限额是内层。
 两者的合成规则见 §4.4。
 
-### 2.2 Run（运行）：一次尝试
+### 2.2 Executor Session（运行）：一次尝试
 
 | 项 | 内容 |
 |---|---|
 | 是什么 | 策略在一个**执行目标**上的一次运行；有开始/结束，有 journal，有结果 |
 | 引用谁 | `strategyId`（必需）、执行目标（必需）、`sessionId`、风控快照 |
-| 产出 | `events` / `transactions` / `positions` / `audit` 四本 journal + `result.json`；**当前**状态（paper 的现金/持仓/总市值）在 `checkpoint.json`，历史在两张 CSV；`protective-orders.json`、`approvals.json` 也在该 Run 目录里 |
-| 目录 | `strategies/<strategySlug>/runs/<runSlug>/` —— 一次 Run 的账本、保护单、待审批、审计全部在这个目录里，工作区根没有它们 |
-| 不可变 | 已停止的 Run 不再改；重跑 = 新建一个 Run，而不是改旧的 |
+| 产出 | `events` / `transactions` / `positions` / `audit` 四本 journal + `result.json`；**当前**状态（paper 的现金/持仓/总市值）在 `checkpoint.json`，历史在两张 CSV；`protective-orders.json`、`approvals.json` 也在该 Executor Session 目录里 |
+| 目录 | `strategies/<strategySlug>/sessions/<executorSessionSlug>/` —— 一次 Executor Session 的账本、保护单、待审批、审计全部在这个目录里，工作区根没有它们 |
+| 不可变 | 已停止的 Executor Session 不再改；重跑 = 新建一个 Executor Session，而不是改旧的 |
 
 执行目标是 **tagged union**，不是「账户 + 模式 + 种类」三个平行字段：
 
 ```ts
-// 落盘形状：Run 只记执行目标
-type RunExecution =
+// 落盘形状：Executor Session 只记执行目标
+type ExecutorSessionExecution =
   | { kind: 'backtest'; initialCash: number; engineId?: string }
   | { kind: 'paper' | 'testnet' | 'live'; accountId: string };
 
-// 新建 Run 的输入：paper 不带账户，带执行器与起始资金
-type CreateRunExecution =
-  | RunExecution
+// 新建 Executor Session 的输入：paper 不带账户，带执行器与起始资金
+type CreateExecutorSessionExecution =
+  | ExecutorSessionExecution
   | { kind: 'paper'; executorId: string; initialCash: number; leverage?: number };
 ```
 
-**回测没有账户。** 回测的账本是 run 自己的模拟账本（`book = "sim:<runId>"`），
+**回测没有账户。** 回测的账本是 Executor Session 自己的模拟账本（`book = "sim:<executorSessionId>"`），
 起始资金是 `initialCash`，不由任何真实账户的余额决定。
 
-**paper 的账户属于 Run。** 新建 paper Run 时调用方只给执行器与起始资金；
-host 在同一步生成该 Run 专用的纸面账户（id `paper:<runId>`），落盘的
+**paper 的账户属于 Executor Session。** 新建 paper Executor Session 时调用方只给执行器与起始资金；
+host 在同一步生成该 Executor Session 专用的纸面账户（id `paper:<executorSessionId>`），落盘的
 `execution` 仍然是 `{ kind: 'paper', accountId }`。这个账户是内部执行件：
 不出现在 `/trading/state` 的账户列表、账户页或 `account.create` 动作里。
 `testnet/live` 才绑定用户长期管理的账户。
@@ -93,14 +93,14 @@ host 在同一步生成该 Run 专用的纸面账户（id `paper:<runId>`），�
 
 | 项 | 内容 |
 |---|---|
-| 是什么 | 一个**资金与权限的边界**：testnet/live 是外部世界的事实；paper 是 Run 自带的本地账本容器（创建 Run 时生成） |
+| 是什么 | 一个**资金与权限的边界**：testnet/live 是外部世界的事实；paper 是 Executor Session 自带的本地账本容器（创建 Executor Session 时生成） |
 | 存什么 | `executorId` / `mode` / 凭据引用 / 硬限额 / 默认风控模式 / 余额快照 |
-| 不存什么 | **数据源**、策略、Run 列表、组合 |
-| 生命周期 | testnet/live 长期存在；paper 账户由创建 Run 时生成，随 Run 存在（隐藏，不进账户页）。删 testnet/live 账户不删策略，删策略不删账户 |
+| 不存什么 | **数据源**、策略、Executor Session 列表、组合 |
+| 生命周期 | testnet/live 长期存在；paper 账户由创建 Executor Session 时生成，随 Executor Session 存在（隐藏，不进账户页）。删 testnet/live 账户不删策略，删策略不删账户 |
 
-账户**不拥有** Run。Run 引用账户，账户不反向引用 Run（否则「账户里有什么」就是第二份
+账户**不拥有** Executor Session。Executor Session 引用账户，账户不反向引用 Executor Session（否则「账户里有什么」就是第二份
 权威状态，正是 [08 §5](./08-engineering.md) 那条反模式）。唯一的例外是 paper：
-它的账户是 Run 的**执行件**，由 host 在创建 Run 时生成、id 从 runId 派生；用户不管理它，
+它的账户是 Executor Session 的**执行件**，由 host 在创建 Executor Session 时生成、id 从 executorSessionId 派生；用户不管理它，
 也不改变 testnet/live 的长期账户模型。
 
 <a id="d-19"></a>
@@ -170,7 +170,7 @@ host 在同一步生成该 Run 专用的纸面账户（id `paper:<runId>`），�
 
 三者合一属于 [17](./17-data-source-plugins.md) 与 [05](./05-data.md) 的范围。本篇只钉死一条
 **归位规则**：**数据源只属于数据平面**。账户不写数据源，策略只声明自己消费哪些源，
-Run 只把「这次实际用了哪个源」记进 `provenance`（快照，不参与任何账本计算）。
+Executor Session 只把「这次实际用了哪个源」记进 `provenance`（快照，不参与任何账本计算）。
 
 ### 2.6 Order / Fill / Position：账本
 
@@ -181,16 +181,16 @@ Run 只把「这次实际用了哪个源」记进 `provenance`（快照，不参
 | `position` | 派生 | 随时可从 fill 重算 |
 
 每条 fill 都属于一个 **book**：`book = accountId`（paper/testnet/live）或
-`sim:<runId>`（backtest）。回测成交因此**永远不会**落进真实账户的账本。
+`sim:<executorSessionId>`（backtest）。回测成交因此**永远不会**落进真实账户的账本。
 
 ## 3 · 关系（基数与依赖方向）
 
 ```
-Strategy 1 ──── N Run
-Run      N ──── 1 执行目标
+Strategy 1 ──── N Executor Session
+Executor Session      N ──── 1 执行目标
   ├─ testnet/live：N ──── 1 用户账户（长期）
-  └─ paper：        1 ──── 1 Run 专用纸面账户（创建 Run 时生成，隐藏）
-Run      1 ──── 1 book（accountId 或 sim:<runId>）
+  └─ paper：        1 ──── 1 Executor Session 专用纸面账户（创建 Executor Session 时生成，隐藏）
+Executor Session      1 ──── 1 book（accountId 或 sim:<executorSessionId>）
 book     1 ──── N fill ──── N:1 position（按 instrument 派生）
 Portfolio  =  f(fill, holding, price)，按 {account | strategy} 切片
 Account  ──X──  Strategy        （没有边：账户不知道策略）
@@ -202,7 +202,7 @@ Strategy ──1 ── N DataSource    （只声明消费，不拥有）
 
 ```
 strategy ─→（看不见）execution / account / portfolio
-run      ─→ strategy（by id）、account（by id，仅实盘类）、provider（provenance 快照）
+Executor Session ─→ strategy（by id）、account（by id，仅实盘类）、provider（provenance 快照）
 portfolio─→ fill / holding / price（只读）
 ```
 
@@ -212,7 +212,7 @@ portfolio─→ fill / holding / price（只读）
 
 ### 4.1 策略不知道自己在哪种执行里
 
-策略的输入里没有「模式」，也没有账户。回测与实盘的差别**全部**在 run 的执行目标与
+策略的输入里没有「模式」，也没有账户。回测与实盘的差别**全部**在 Executor Session 的执行目标与
 executor 上。（原样继承 [11 §2](./11-layering.md) 的判据。）
 
 ### 4.2 账户不含数据源，组合不含账户
@@ -223,8 +223,8 @@ executor 上。（原样继承 [11 §2](./11-layering.md) 的判据。）
 ### 4.3 回测无账户、无真实账本
 
 `execution.kind === 'backtest'` 时：不需要 `accountId`，不读账户余额，成交进
-`sim:<runId>` 账本。`testnet/live` 必须有用户账户的 `accountId`；`paper` 的
-`accountId` 只能指向该 Run 创建时生成的纸面账户（`paper:<runId>`），不能是用户账户。
+`sim:<executorSessionId>` 账本。`testnet/live` 必须有用户账户的 `accountId`；`paper` 的
+`accountId` 只能指向该 Executor Session 创建时生成的纸面账户（`paper:<executorSessionId>`），不能是用户账户。
 这三种实盘类执行的账户 `executorId` 都必须支持对应模式。
 
 ### 4.4 限额只能收紧，不能放宽
@@ -234,7 +234,7 @@ effective = tighten(account.limits, strategy.riskLimits)
 ```
 
 - 数值上限（单笔/单日/持仓/杠杆/滑点）：取 **min**；
-- `symbolAllowlist`：策略为空 ⇒ 用账户的；两者都非空 ⇒ **取交集**；交集为空 ⇒ 拒绝创建 Run；
+- `symbolAllowlist`：策略为空 ⇒ 用账户的；两者都非空 ⇒ **取交集**；交集为空 ⇒ 拒绝创建 Executor Session；
 - `reduceOnlyWhenStale`：任一为 true 即 true（更保守）。
 
 旧实现有一处**展示与生效不一致**：`riskLimitsSnapshot` 存的是策略声明的原值
@@ -248,8 +248,8 @@ effective = tighten(account.limits, strategy.riskLimits)
 插件可以通过 `ctx.investRiskRules` 注册自定义规则（例如应用层的自动审查）；规则返回
 allow / ask / deny，ask 由规则自己的 `resolveAsk` 收口。
 
-创建 Run 时冻结 `riskRuleId`，启动时对当前注册表再解析一次；规则不在册 →
-`risk-rule-missing`，Run 停在 `created`/`paused`。界面弹窗让用户**显式选择**是否降级为
+创建 Executor Session 时冻结 `riskRuleId`，启动时对当前注册表再解析一次；规则不在册 →
+`risk-rule-missing`，Executor Session 停在 `created`/`paused`。界面弹窗让用户**显式选择**是否降级为
 `human-approval`，绝不静默换规则。回测不下单，只冻结规则 id，不需要规则实例。
 
 人批只在订单门真的返回 `ask` 时请求：agent 回合内优先用 `ctx.userQuestions`
@@ -295,7 +295,7 @@ account 切片同时给出两样东西：场所快照的持仓，和我方 `fill
 
 | 通道 | 形状 |
 |---|---|
-| HTTP | `GET /trading/state` → `{ accounts, strategies, runs }`；`/trading/strategies[...]`；`GET /trading/portfolios`（只读） |
+| HTTP | `GET /trading/state` → `{ accounts, strategies, executorSessions }`；`/trading/strategies[...]`；`GET /trading/portfolios`（只读） |
 | HTTP | 策略切片 NAV `GET /trading/strategies/:id/nav?from&to&maxPoints` |
 | HTTP | 归因表 `GET / PUT /trading/allocations`（整表 CAS 替换） |
 | HTTP | `GET /trading/risk-rules` 只读列出 `{id, version?, label?, description?, builtin?}`；策略创建/修改只收一个 `riskRuleId` |
@@ -303,8 +303,8 @@ account 切片同时给出两样东西：场所快照的持仓，和我方 `fill
 | HTTP | 挂载 `POST /trading/strategies/:id/attach|detach` |
 | 文件 | `strategies.json`（策略集合，CAS）；`accounts.json`（账户集合）；`allocations.json`（归因表） |
 | 文件 | 行情缓存 `cache/bars.sqlite`（单文件 SQLite 行存，主键 `(symbol, source, tf, t)`，每条序列滚动保留最近 20 000 根；NAV 的 mark 从这里的收盘价推导）+ `cache/symbols/<venue>.json`（标的目录的落盘副本，不是 K 线） |
-| 文件 | `strategies/<slug>/strategy.md`、`strategies/<slug>/runs/<run>/…` |
-| 动作 | `strategy.*`、`account.*`、`run.*`、`trade.*`、`trigger.*`、`protective.*`、`approval.list`（只读）、`portfolio.list|status`（只读）、`allocation.*`、`audit.list`、`settings.*`、`source.list|configure`、`network.egress_ip`、`backtest.engines|estimate`。**没有人类专属动作**；唯一不由 agent 决定的是风控要求的那次审批结论（见 mvp2 §10.4） |
+| 文件 | `strategies/<slug>/strategy.md`、`strategies/<slug>/sessions/<slug>/…` |
+| 动作 | `strategy.*`、`account.*`、`session.*`、`trade.*`、`trigger.*`、`protective.*`、`approval.list`（只读）、`portfolio.list|status`（只读）、`allocation.*`、`audit.list`、`settings.*`、`source.list|configure`、`network.egress_ip`、`backtest.engines|estimate`。**没有人类专属动作**；唯一不由 agent 决定的是风控要求的那次审批结论（见 mvp2 §10.4） |
 
 `GET /trading/portfolios` 的每一项：
 
@@ -340,18 +340,18 @@ interface PortfolioPosition {
 | 旧 | 新 | 说明 |
 |---|---|---|
 | `Portfolio` 类型 | `Strategy` | 类型、解析器、API、界面文案一起改；文件 `portfolios.json` → `strategies.json` |
-| `Portfolio.accountIds` | 删除 | 账户来自 Run：`runs.map(run => run.execution.accountId)` |
-| `Portfolio.activeAccountId` | 删除 | 没有「当前账户」：每个 Run 自己带账户 |
-| `Portfolio.activeRunId` | 删除 | 从 runs 派生（最近一个未停止的） |
+| `Portfolio.accountIds` | 删除 | 账户来自 Executor Session：`executorSessions.map(s => s.execution.accountId)` |
+| `Portfolio.activeAccountId` | 删除 | 没有「当前账户」：每个 Executor Session 自己带账户 |
+| `Portfolio.activeExecutorSessionId` | 删除 | 从 executorSessions 派生（最近一个未停止的） |
 | `Portfolio.sourceIds` | `Strategy.sourceIds` | 语义不变：策略消费哪些源 |
 | `TradingAccount.dataProviderId` | 删除 | 数据源归数据平面 |
 | `TradingAccount.portfolioId` | 删除 | 账户不反向引用策略 |
-| `TradingRun.portfolioId` | `TradingRun.strategyId` | |
-| `TradingRun.accountId` | `execution.accountId`（仅实盘类） | 回测没有该字段 |
-| `TradingRun.executionMode` | `execution.kind` | `backtest` 也是一个 kind |
-| `TradingRun.kind` | 删除 | 由 `execution.kind` 派生 |
-| `TradingRun.dataProviderId` | `provenance.providerId` | 只是快照，不参与账本 |
-| `run.riskLimitsSnapshot` | 合成后的限额 | §4.4，不再是「策略值覆盖账户值」 |
+| `ExecutorSession.portfolioId` | `ExecutorSession.strategyId` | |
+| `ExecutorSession.accountId` | `execution.accountId`（仅实盘类） | 回测没有该字段 |
+| `ExecutorSession.executionMode` | `execution.kind` | `backtest` 也是一个 kind |
+| `ExecutorSession.kind` | 删除 | 由 `execution.kind` 派生 |
+| `ExecutorSession.dataProviderId` | `provenance.providerId` | 只是快照，不参与账本 |
+| `executorSession.riskLimitsSnapshot` | 合成后的限额 | §4.4，不再是「策略值覆盖账户值」 |
 | `POST /portfolios` | `POST /strategies` | |
 | `PUT /portfolios/:id/strategy` | `PUT /strategies/:id/document` | |
 | `GET /portfolios/:id/files` | `GET /strategies/:id/files` | |
@@ -365,8 +365,8 @@ interface PortfolioPosition {
 | 组合的创建/编辑/删除 | 组合是视图；可写的组合是第二个账本 |
 | 组合的 UI 页面 | 属于 [02 §2.5](./02-repo.md) 规划的 `dsh-invest-portfolio` 插件；本篇只给只读服务面 |
 | 组合构建（signal → 目标权重 → 订单） | 量化里这是一层独立能力；现在决策是「agent/人直接给订单意图」，先留位不实现 |
-| 多个 Run 并发共用一个账户 | 当前是单账本（每账户一本），并发会让两笔 run 各自以为拥有全部限额；这是**已知限制**，不是领域规则，等 allocation/sub-account 落地再放开 |
-| **account 切片的 NAV 序列** | strategy 切片的 NAV 已落地：行情缓存里的收盘价 + 该策略各 Run 的成交 → `navSeries()`（`GET /strategies/:id/nav`），每个点都是「填到 t 的成交 + t 之前的 mark」重算出来的。account 切片仍缺**场地权益**的历史快照，拿我方成交冒充账户净值会把外部活动算丢，所以先不做 |
+| 多个 Executor Session 并发共用一个账户 | 当前是单账本（每账户一本），并发会让两笔 Executor Session 各自以为拥有全部限额；这是**已知限制**，不是领域规则，等 allocation/sub-account 落地再放开 |
+| **account 切片的 NAV 序列** | strategy 切片的 NAV 已落地：行情缓存里的收盘价 + 该策略各 Executor Session 的成交 → `navSeries()`（`GET /strategies/:id/nav`），每个点都是「填到 t 的成交 + t 之前的 mark」重算出来的。account 切片仍缺**场地权益**的历史快照，拿我方成交冒充账户净值会把外部活动算丢，所以先不做 |
 | **NAV 的抽样频率** | 取决于缓存里最小的周期（盯盘按 1m 落盘），曲线分辨率就是分钟级；更细需要行情侧配合，未做 |
 | **多币种 / FX** | 见 §4.8：没有汇率来源就不合并，宁可 `equity` 留空 |
 | **allocation 接进 UI / portfolioViews** | 归因表本身已落地：`allocations.json` + 校验（份额 (0,1]、同标的份额和 ≤1、id 必须存在）+ `GET / PUT /allocations` + 纯函数 `buildAllocatedPortfolio()`。它**不进** `portfolioViews`（组合仍只有 account/strategy 两种切片），也没有编辑界面；消费方是将来的组合插件 |
@@ -375,9 +375,9 @@ interface PortfolioPosition {
 ## 9 · 验收
 
 - 类型层：`Strategy` 没有 `accountIds`；`TradingAccount` 没有 `dataProviderId`/`portfolioId`；
-  `TradingRun` 没有 `accountId`/`executionMode`/`kind`/`dataProviderId`。
-- 行为层：回测 Run 不传账户也能创建；限额合成取 min/交集；`/trading/portfolios` 的
-  account 切片与账户持仓一致、strategy 切片等于该策略各 Run 成交的合并。
+  `ExecutorSession` 没有 `accountId`/`executionMode`/`kind`/`dataProviderId`。
+- 行为层：回测 Executor Session 不传账户也能创建；限额合成取 min/交集；`/trading/portfolios` 的
+  account 切片与账户持仓一致、strategy 切片等于该策略各 Executor Session 成交的合并。
 - 反例层：策略限额大于账户限额时，生效值等于账户限额（不是策略限额）。
 - 组合层：`exposure.net/gross` 等于持仓行的有符号求和；account 切片给出 venue 快照与
   我方派生两份持仓的差额（`reconciliation`）；权重分母为 0 时不产生 NaN。
@@ -389,6 +389,6 @@ interface PortfolioPosition {
   按成本估值；坏 journal / 坏 mark 行只丢那一段，不把整条序列变空。
 - 归因层：`allocations` 的份额和为 100% 以内、id 必须存在；`buildAllocatedPortfolio`
   只切持仓与未实现盈亏，不复制 cash/equity/realizedPnl。
-- 风控规则层：策略只存一个 `riskRuleId` 和一份 `riskRuleConfig`；Run 启动时规则缺失 → `risk-rule-missing`
-  且 Run 仍为 `created`/`paused`，界面只能经用户确认降级为 `human-approval`；规则自己执行
+- 风控规则层：策略只存一个 `riskRuleId` 和一份 `riskRuleConfig`；Executor Session 启动时规则缺失 → `risk-rule-missing`
+  且 Executor Session 仍为 `created`/`paused`，界面只能经用户确认降级为 `human-approval`；规则自己执行
   `riskRuleConfig.limits`，不再有隐式核心层。

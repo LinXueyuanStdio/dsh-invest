@@ -442,7 +442,7 @@ export interface FileStore {
   /** 追加若干条记录。**resolve 时必须已经落盘**（这是"先写日志再发单"的落点）。 */
   append(rel: RelPath, records: readonly string[]): Promise<void>;
 
-  /** 整份原子替换一个文件（小文件：`watchlist` / `providerConfig` / run 索引）。 */
+  /** 整份原子替换一个文件（小文件：`watchlist` / `providerConfig` / Executor Session 索引）。 */
   replace(rel: RelPath, content: string): Promise<void>;
 
   /** 按**行号**范围读。`skip` 省略 = 从头；`limit` 省略 = 到结尾。 */
@@ -583,8 +583,8 @@ export interface Workspace {
    ├─ state/
    │  ├─ holdings.json                  ← holding 快照（小 → replace，见 A.9 ①）
    │  └─ providers.json                 ← providerConfig（小 → replace）
-   └─ runs/
-      └─ <runId>/                       ← 一次回测 = 一个目录
+   └─ sessions/
+      └─ <executorSessionId>/                       ← 一次回测 = 一个目录
          ├─ index.json                  ← 小索引（指标摘要 + 输入哈希）→ replace
          └─ records.jsonl               ← 大产物（净值曲线/成交明细/逐 bar 诊断）→ append
 ```
@@ -600,7 +600,7 @@ export interface Workspace {
 
 1. **一个命名空间子目录**：工作区是**用户的目录**（可能是一个 git 仓库），不该把文件散在根上。
    ⚠️ 但**它会进入用户的仓库** —— 这是"放项目目录"的**代价与好处**，见 [A.11 Q1/Q4](#a11-待用户确认四条)。
-2. **`runs/<runId>/` 而不是一个大文件**：一次回测的产物是**一组**同生命周期的东西，
+2. **`sessions/<executorSessionId>/` 而不是一个大文件**：一次回测的产物是**一组**同生命周期的东西，
    一个目录让"删掉这次运行"变成一次目录删除（介质上的事实，不是约定）。
 3. **`index.json` 与 `records.jsonl` 分开**：这是 [14 §16.1](./14-backtest.md) 那张两层表
    （**索引**小而结构化 / **产物**大而会演进）的**文件版**：让"列出我跑过的回测"不需要读大文件。
@@ -814,8 +814,8 @@ harness 已经有一个现成的、**逐字写明协议**的实现：
 
 | 形状 | 协议 | 用在哪 | 为什么不能换 |
 |---|---|---|---|
-| **`replace`** | tmp + fsync + `rename` + 目录 fsync | `watchlist.json` / `holdings.json` / `providers.json` / `runs/<id>/index.json` | "整份换掉且**不能读到半份**"。这不是 append 能表达的 |
-| **`append`** | 追加 + fsync（**必须自己定**：一次 fsync / 一批 fsync / 只在屏障点 fsync） | `journal/orders-*.jsonl` / `runs/<id>/records.jsonl` | "追加且**不丢**"。而 `rename` 语义在这里是**错的**（它会把旧日志整份换掉） |
+| **`replace`** | tmp + fsync + `rename` + 目录 fsync | `watchlist.json` / `holdings.json` / `providers.json` / `sessions/<id>/index.json` | "整份换掉且**不能读到半份**"。这不是 append 能表达的 |
+| **`append`** | 追加 + fsync（**必须自己定**：一次 fsync / 一批 fsync / 只在屏障点 fsync） | `journal/orders-*.jsonl` / `sessions/<id>/records.jsonl` | "追加且**不丢**"。而 `rename` 语义在这里是**错的**（它会把旧日志整份换掉） |
 
 ⚠️ **两个"未找到"**：① harness **没有**现成的 append+fsync 函数（`atomic.ts` 只有 `writeAtomic`）
 ⇒ 这段要我们自己写；② "什么时候 fsync"（每条 / 每批 / 只在"先写日志再发单"的调用点）**未找到**依据，
@@ -905,7 +905,7 @@ export interface StorageStatus {
 *"TS 接口加了字段、zod schema 忘了加 → **写盘成功、下次 open 被 strip 丢数据**"*。
 
 ⇒ **保留思路，换对象**：
-- 每一类文件记录（`WatchlistFile` / `HoldingsFile` / `ProviderConfigFile` / journal 行 / run 索引）
+- 每一类文件记录（`WatchlistFile` / `HoldingsFile` / `ProviderConfigFile` / journal 行 / Executor Session 索引）
   都声明 zod schema + **全字段非默认值的 probe**；
 - 在**模块加载期**对它跑一次往返自检（照 `assertDomainSpec` 的位置：`domains.ts:165`）；
 - ★ **并且要新增一条 domain 时代不需要的检查**：**文件层的"未知字段"必须拒绝**
@@ -1434,7 +1434,7 @@ function atomicWriteJson(file: string, data: unknown): boolean {
 > | 档 | 判据 | 我们的对应物（**建议的落点**） |
 > |---|---|---|
 > | **缓存失败静默降级** | **能重算/重取** | 行情与指标的派生缓存（若将来有）；`quantCache` 那种按条 TTL 缓存 |
-> | **台账失败不阻断** | **是资产、不是数据源**，缺一条不影响本次结论 | 回测的**产物**（`runs/<id>/records.jsonl` 落不下来 ⇒ 回测本身已经跑完，说一句"结果没能存下来"就够 —— 这正是 [14 §12](./14-backtest.md) 第 19 条已定的 *"`succeeded` 必须意味着结果已落盘"* 的反面用法） |
+> | **台账失败不阻断** | **是资产、不是数据源**，缺一条不影响本次结论 | 回测的**产物**（`sessions/<id>/records.jsonl` 落不下来 ⇒ 回测本身已经跑完，说一句"结果没能存下来"就够 —— 这正是 [14 §12](./14-backtest.md) 第 19 条已定的 *"`succeeded` 必须意味着结果已落盘"* 的反面用法） |
 > | **配置失败必须报** | **是承诺**，内存生效而盘上没有就是**假保留** | `watchlist`（用户的意图）+ `providerConfig` + **journal 的 append**（★ 见下） |
 >
 > ⚠️ **journal 的 append 落在哪一档，是我们必须先定的**（**推断**，需要你点头）：
@@ -1802,7 +1802,7 @@ function atomicWriteJson(file: string, data: unknown): boolean {
 | 3 | [05 §10.2](./05-data.md):284-300（缺失的槽位 `global`） | 逐字 *"我们的 `INVEST_DOMAIN` **没有声明这个槽位**，所以要补 —— 它要装的是**注册表级**状态"* | ★ **已作废（不删，写明为什么不再需要）**：① 主要候选 `watchlist` 去**全局文件**（§0.2 裁定）；② "哪些工作区有数据"**可从目录树派生**，给它槽位等于给它一份**会撒谎的权威**（[A.8.2](#a82-两个留用候选的逐条评估都不建议) 候选 A）；③ "上次打开的工作区"逐字命中 [12 §6](./12-user-data.md):153-157 的**宿主偏好面**（候选 B）；④ 那个槽位还带**两条硬限制**（schema 必须拒绝 `null`；永远 reject，[A.12.1](#a121-它是什么逐字)）⇒ 为没有消费者的槽位满足它们是纯亏 |
 | 4 | [05 §3.4](./05-data.md):93-129（"用户数据的具体落法"） | 四条**已落地**的决定，尤其第 1 条 *"一个 domain、四张表、`layout: 'per-record'`"* 与第 2 条 *"`holdings` 是 `fills` 的物化缓存"* | ⚠️ **要重写。** 第 1 条的**机制**仍正确（一个 domain 共享一条写链、全序是它能给的最强保证），但**"四张表"不再是事实**（四张表全部移出）。第 2 条 ★ **论证前提塌了**：它说"因为**没有跨表事务**，所以把持仓降级成可重算的派生物" —— 而现在 `fill` 与 `holding` **都在同一个工作区目录里**，我们**自己可以设计**原子性（持仓从 journal 重算），所以"降级成缓存"不再是唯一手法。**但结论反而更强**：[12 §3](./12-user-data.md):81-97 那条理由（外部世界的说法 vs 已发生的事实）**与事务无关** ⇒ **持仓仍应从流水重算**，只是理由要换。第 3 条（记录键单射编码）只对留在 domain 的表有意义；第 4 条（domain 里没有 `global`）**已被 A.8.3 的退役结论取代** |
 | 5 | [14 §5.1](./14-backtest.md):528-530 | *"……实现上都是 `createRegistry`，**不需要第三个原语**"* | ⚠️ **对 adapter 模式的行不成立。** `createRegistry`（`src/shared/registry.ts:52-92`）按**单个 `id`** 注册、没有多 route 的 all-or-nothing、**没有 `.replace()`**、没有 disposed 守卫；而 `llm.registerAdapter` 这三样**都有**（harness `packages/llm/llm/src/index.ts:300-311`、`:381-410`）。[14 §5.2](./14-backtest.md) 有 **8 行**是 adapter 模式，本次裁定的 **`FileStore` 注册面也是**（[A.6](#a6-注册语义--adapter-模板)）⇒ **需要第二个原语**。见 [§4 U-22](#4--待用户裁决) |
-| 6 | [14 §16](./14-backtest.md)（"结果存储改为**插件化**"） | §16.1 两层分工 / §16.2 三条理由 / §16.3 *"服务面 = **回测插件的公开面之一**"* | ✅ **结论完全正确，而且现在更强** —— [A.5.2](#a52-目录布局) 的 `runs/<runId>/{index.json,records.jsonl}` **就是** §16.1 那张两层表的文件版。⚠️ **只有一处措辞要对齐**：那个注册面应写在**核心的服务面**上（端口归核心，回测引擎只是消费者）。§16.2 的三条理由**逐字继续成立** |
+| 6 | [14 §16](./14-backtest.md)（"结果存储改为**插件化**"） | §16.1 两层分工 / §16.2 三条理由 / §16.3 *"服务面 = **回测插件的公开面之一**"* | ✅ **结论完全正确，而且现在更强** —— [A.5.2](#a52-目录布局) 的 `sessions/<executorSessionId>/{index.json,records.jsonl}` **就是** §16.1 那张两层表的文件版。⚠️ **只有一处措辞要对齐**：那个注册面应写在**核心的服务面**上（端口归核心，回测引擎只是消费者）。§16.2 的三条理由**逐字继续成立** |
 | 7 | [05 §8](./05-data.md):223-232（"落盘位置与容量"） | 表格逐字：`~/.dsh/storages/dsh_invest.json`（或 sqlite）装 *"自选、持仓、成交、策略、布局、provider 配置"*，标 ❌（用户数据） | ⚠️ **要重写。** 按本次裁定：**自选、持仓、成交、provider 配置都不在那里**（在工作区目录或全局文件夹）；**布局也不在那里**（[D-13](./05-data.md#d-13) 已划给 `localStorage`，这一行在写下来时就已不准）。`~/.dsh/cache/dsh-invest/`（原始响应缓存）与 `~/.dsh/invest/blocks/`（行情段文件）两行**不受影响**，而且它们正是 [A.11 Q3](#a11-待用户确认四条) "全局文件夹"的**先例** |
 | 8 | [11 §2.1](./11-layering.md):82 | *"它的两条日志路径都只是**入队** —— Cache 写入是 `tx.send(op)` 到**无界 channel**"* | **结论成立，依据要补精度**：无界通道对（`redis/cache.rs:344` / `sql/cache.rs:262`），但默认 `buffer_interval_ms = None` 时写会在 writer 任务里被真 `await`（`redis:676`+`:759-763`；`sql:299`+`:522-526`）；真正的无界风险只在**显式设了 `buffer_interval_ms`** 时出现。**`tx.send` 返回 `Ok` 时没有落盘**不变（`database.rs:400-401`；唯一 drain 屏障是 `close()`，`sql/cache.rs:568`）。⚠️ 本次裁定让这节的结论**第一次有了落点**：屏障落在 **journal 文件的 append** 上（[A.2.4](#a24--一条必须写清的边界文件即权威使屏障可做不自动使屏障成立)） |
 | 9 | [11 §2.1](./11-layering.md):82 的行号 | `infrastructure/src/redis/cache.rs:1237-1248`、`sql/cache.rs:1068-1073` | **落在正确区域、不用改**（前者恰是 `send_command`、后者恰是 `add_order`）。但"无界"的证据行应补 `redis:344` / `sql:262` |
@@ -1869,7 +1869,7 @@ function atomicWriteJson(file: string, data: unknown): boolean {
 
 逐条给理由。
 
-1. **工作区目录里 `journal/` / `state/` / `runs/<runId>/` 的具体布局与命名** —— 推断（[A.5.2](#a52-目录布局)）。理由：`Workspace.path` 是**给定的**（`types.ts:63-72`），但"我们该在里面怎么摆"没有依据 ⇒ 按 [14 §16.1](./14-backtest.md) 的两层分工（索引/产物）+"删一次运行 = 删一个目录"设计。
+1. **工作区目录里 `journal/` / `state/` / `sessions/<executorSessionId>/` 的具体布局与命名** —— 推断（[A.5.2](#a52-目录布局)）。理由：`Workspace.path` 是**给定的**（`types.ts:63-72`），但"我们该在里面怎么摆"没有依据 ⇒ 按 [14 §16.1](./14-backtest.md) 的两层分工（索引/产物）+"删一次运行 = 删一个目录"设计。
 2. **"重读文件即恢复"要求"容忍尾部截断"** —— 推断（[A.2.3 ②](#a23-三条后果)）。理由：nautilus 有 `Verifier` / `verify` 独立二进制（`event_store/README.md:44-45`）说明"文件自洽"是需要独立工具的事；我们从它该学的**不是 replay** 而是这一条。
 3. **"不做 cache" 的可判定定义 = 不做"参与写路径的第二读源"** —— 推断（[A.7.1](#a71-不需要-cache的确切含义三种机制只有一种要避免)）。理由：你的原话给了两个动作，但它们需要一条判据才能被后续审查复用；我提的判据（"写失败时它需要被回滚/记账吗"）是从 `store.ts` 那两个失败面（`storageError` / `lastWriteError`，`store.ts:9-12`）反推的。
 4. **端口的"一行一条"（JSONL）应当是端口契约** —— 推断（[A.4.4](#a44-一个待确认的形状决定)）。理由：不这样，"按范围读"的语义会随后端变；代价是钉死编码。
@@ -1906,7 +1906,7 @@ function atomicWriteJson(file: string, data: unknown): boolean {
 14. **"最近打开的 N 个工作区"能不能做 volatile 数组** —— 见 [§6 第 13 条](#6--推断清单)。
 15. **`stock-research-system` 的 store 文件到底是几个** —— 我的 grep 给出 **47 个不同的 `.json` 词**，但其中大量是**测试夹具**（`a.json` / `b.json` / `s4.json` / `kline_600519.json` / `corrupt.json` …）与 **Express 内部**（`res.json` 77 次 / `express.json` 4 次）；**明确可指的真实 store 只有 13 个**（[A.13.1](#a131-先把事实纠正过来它不是-sqlite它走的正是文件) 已列名）。「15 个」这个数字**我未能核实**，所以本文只写 13 个可指名的 + `DATA_CACHE_DIR` 下的缓存目录。
 16. **`stock-research-system` 的 `.env.example:355-356` 是否真有那条 `source` 语义** —— **未复核**（该文件不在我读过的范围）⇒ [A.13.2 ②](#②-配置的来源标记-source-default--stored--区分读失败回落与真的生效了这份) 里已标为"未逐字复核"。
-17. **我们自己的 store 上限的具体数值** —— 第 11 条已说"行 / 文件 / 目录三个维度都未找到依据"，这里补**具体是哪三处**：`journal/orders-*.jsonl` 的行数上限、`runs/<runId>/records.jsonl` 的行数上限、`.dsh-invest/` 目录的**磁盘占用上限**。三者都无可参照的数值 ⇒ 落地前必须定（它的做法是"每个 store 一个 `MAX_*` 常量 + 淘汰规则 + 超限如实披露"，[A.14 ③](#a143-上限必须存在有明确出处超限时如实披露而非静默截断)）。
+17. **我们自己的 store 上限的具体数值** —— 第 11 条已说"行 / 文件 / 目录三个维度都未找到依据"，这里补**具体是哪三处**：`journal/orders-*.jsonl` 的行数上限、`sessions/<executorSessionId>/records.jsonl` 的行数上限、`.dsh-invest/` 目录的**磁盘占用上限**。三者都无可参照的数值 ⇒ 落地前必须定（它的做法是"每个 store 一个 `MAX_*` 常量 + 淘汰规则 + 超限如实披露"，[A.14 ③](#a143-上限必须存在有明确出处超限时如实披露而非静默截断)）。
 
 ---
 

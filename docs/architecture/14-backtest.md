@@ -75,7 +75,7 @@ deepseek-harness 的行号取自本机 checkout。**不写版本的引用半年�
 
 | 术语 | 含义 |
 |---|---|
-| **run（一次回测）** | 一次"策略 × 数据 × 场地配置"的执行，产出**一条可序列化记录** |
+| **Executor Session（一次回测）** | 一次"策略 × 数据 × 场地配置"的执行，产出**一条可序列化记录** |
 | **executor（执行器）** | 订单意图 → 成交的组件；`backtest` / `paper` / `live` 三个实现（[11 §2](./11-layering.md)） |
 | **as-of** | 读取的时间基准，`{kind:'latest'}` 或 `{kind:'at',t}`（`time.ts:108-110`） |
 | **knowledgeTime** | "我们何时知道"；as-of 裁剪按它取版本（[05 §3.1](./05-data.md)） |
@@ -119,8 +119,8 @@ packages/dsh-invest-backtest/
 
 | 半 | 服务名 | 内容 |
 |---|---|---|
-| host | `ctx.backtest` | 策略注册（`StrategyDescriptor`）、模型注册（§5）、**跑一次**（`run(spec) → RunHandle`）、结果查询、指标清单 |
-| client | `ctx.backtest` | 结果视图注册（净值曲线 / 指标卡 / 成交明细）、"在画布上开一个回测窗口"、`openRun(runId)` |
+| host | `ctx.backtest` | 策略注册（`StrategyDescriptor`）、模型注册（§5）、**跑一次**（`run(spec) → ExecutorSessionHandle`）、结果查询、指标清单 |
+| client | `ctx.backtest` | 结果视图注册（净值曲线 / 指标卡 / 成交明细）、"在画布上开一个回测窗口"、`openRun(executorSessionId)` |
 
 **两侧同名是 [D-06](./03-core-plugin.md#d-06) 的推广**（[11 §3](./11-layering.md) 规则 1）：
 一个插件既是消费者也是提供者，`ctx.invest` 如此，`ctx.backtest` 也如此。
@@ -407,7 +407,7 @@ export type AsOf =
 **论证：把「固定 as-of」当成回测的*唯一*取数方式，前视就从"纪律"变成"契约的性质"。**
 
 ```
-一个回测 run 的取数形状：
+一个回测 Executor Session 的取数形状：
     for each cursor step t_i:
         request = { instrumentIds, resolution, range, asOf: asOfAt(t_i) }   ← as-of 是**参数**
         panel   = marketData.query(request)                                  ← 唯一入口，已裁剪
@@ -438,7 +438,7 @@ export type AsOf =
 > 缓存键**必须**含它:不含 as-of 的缓存会让一次回测拿到另一代数据 ——
 > 这是最隐蔽的一类错误,因为它只在数据被修订之后才显形。
 
-⇒ **同一个 run 的每一次取数都带同一个 as-of**，所以"这次回测用了哪一代数据"是
+⇒ **同一个 Executor Session 的每一次取数都带同一个 as-of**，所以"这次回测用了哪一代数据"是
 **可以从缓存键里读出来的**。nautilus 那边需要用 `CanonicalBacktestResult` 的 blake3 摘要来证明
 （§8.3），我们能**从键上证明**。
 
@@ -452,7 +452,7 @@ export type AsOf =
 ```ts
 // dsh-invest-backtest/src/shared/cursor.ts
 /**
- * 回测的数据游标。**它是本次 run 唯一的取数入口**：
+ * 回测的数据游标。**它是本次 Executor Session 唯一的取数入口**：
  * 每一步都携带一个固定的 asOf，所以"截至 t 我知道什么"这句话有唯一答案。
  */
 export interface SeriesCursor {
@@ -486,7 +486,7 @@ export interface SeriesCursor {
 | **代价 ①：多一次 as-of 的传递** | 无（时钟是环境） | **每个取数点都要传 asOf**。这正是 `time.ts` 刻意做的："把它做成一个**必填参数**，而不是一个全局开关 —— 全局开关的表现是'忘了传就默认读最新'，而那个默认值在回测里恰好是最坏的一个"（`time.ts:13-14` 逐字，**它已经为这条代价买了单**） |
 | **代价 ②：策略不能问"现在几点"** | 能（`clock.timestamp_ns()`） | **不能**。这看似是限制，其实是 [11 §2](./11-layering.md) 那条判断的一个实例：*"策略代码里能不能找到「现在是不是在回测」这种分支？能找到就说明做错了"* —— 一个能问时钟的策略**必然**会开始写 `if (clock.isVirtual)`。所以**这条代价是我们想要的** |
 | **代价 ③：定时器** | `VirtualClock` 有 `timer_queue: BinaryHeap<ScheduledTimeEvent>`（`nt/virtual-clock.rs:51`），定时器在时钟推进时按序触发 | **v1 不做定时器**：策略只能按游标步进被调用（`decide` 每步一次）。这砍掉了"策略在两根 bar 之间自己醒来"的能力 —— 代价明确，收益是**没有第二个时间源**。将来要做，形态是"游标在 `advance()` 时把到期的定时器事件一并交给策略"，**而不是**引入一个独立的 Clock |
-| **代价 ④：一次 run 的取数次数** | 数据已经在内存里（`add_data`），取数是数组访问 | 我们每次 `query` 要过服务层（缓存/单飞/覆盖判定）。**冷启动的第一遍会慢**。对策：run 开始时把 `(instrumentIds, resolution, range, asOf=t_0)` 的**整段**预取一次（`range` 是区间，不是 `last: N`），于是 as-of 裁剪发生在**内存里的同一份数据**上 —— 缓存键仍然含 as-of，但只打一次上游 |
+| **代价 ④：一次 Executor Session 的取数次数** | 数据已经在内存里（`add_data`），取数是数组访问 | 我们每次 `query` 要过服务层（缓存/单飞/覆盖判定）。**冷启动的第一遍会慢**。对策：Executor Session 开始时把 `(instrumentIds, resolution, range, asOf=t_0)` 的**整段**预取一次（`range` 是区间，不是 `last: N`），于是 as-of 裁剪发生在**内存里的同一份数据**上 —— 缓存键仍然含 as-of，但只打一次上游 |
 
 ### 4.6 这一节的可证伪判据
 
@@ -496,7 +496,7 @@ export interface SeriesCursor {
 
 ```
 把 asOf = t_5 那次 query 的**上游数据**改掉（例如把 t_5 之后的复权因子从 1.0 改成 2.0），
-再跑同一个 run。
+再跑同一个 Executor Session。
 断言：t_0..t_5 的所有历史点**逐位不变**。
 ```
 
@@ -535,7 +535,7 @@ export interface SeriesCursor {
 
 | # | 可注册物 | 模式 | 服务面 | 注册项 | 冲突语义 | disposer | 为什么这个模式 |
 |---|---|---|---|---|---|---|---|
-| 1 | **成交/撮合模型** | **adapter** | `ctx.backtest.matching` | `(models: string[], impl: MatchingModel)`，route 例 `'cn-equity:T+1'` | 任一 route 已占 ⇒ `DUPLICATE_MATCHING_MODEL`（**all-or-nothing**） | 可调用 disposer **+ `.replace(models)`** | **一次 run 只能有一个撮合**。两个实现同时生效在语义上无意义（谁决定成交？） |
+| 1 | **成交/撮合模型** | **adapter** | `ctx.backtest.matching` | `(models: string[], impl: MatchingModel)`，route 例 `'cn-equity:T+1'` | 任一 route 已占 ⇒ `DUPLICATE_MATCHING_MODEL`（**all-or-nothing**） | 可调用 disposer **+ `.replace(models)`** | **一次 Executor Session 只能有一个撮合**。两个实现同时生效在语义上无意义（谁决定成交？） |
 | 2 | **成本模型（费率）** | **adapter** | `ctx.backtest.fees` | `(routes: string[], impl: FeeModel)`，route 例 `'SSE:equity'` | 同上 | 同上 | 同上；且 **费率必须显式**（nautilus 的构建期强制，`nt/backtest-config.rs:531-535` 逐字 *"including an explicit zero-fee model"*） |
 | 3 | **滑点/冲击模型** | **adapter** | `ctx.backtest.slippage` | `(routes: string[], impl: SlippageModel)` | 同上 | 同上 | 它是"一个价格变换函数"，同一条 route 上两个实现必然打架 |
 | 4 | **延迟模型** | **adapter** | `ctx.backtest.latency` | `(routes: string[], impl: LatencyModel)` | 同上 | 同上 | 同上。⚠️ **抄 nautilus 的一条形状约束**：`LatencyModel` 的方法全是 `&self`（`nt/latency.rs:27-41` 一带，`LatencyModelHandle(Rc<dyn LatencyModel>)` `:43`）⇒ **实现不能持有 RNG**。这是对的：延迟抽随机数会让"同输入同结果"失效（§8） |
@@ -544,7 +544,7 @@ export interface SeriesCursor {
 | 7 | **报告/图表渲染** | **section** | client 半 `ctx.backtest.views` | `{name, order, component}` | 同层同名抛 | exact effect disposer | 同 6；且它是 client 侧，**必须能在 `visible === false` 时停**（[06 §2.3](./06-plugin-contract.md)） |
 | 8 | **策略载体** | **section** | `ctx.backtest.strategies` | `{name, order, descriptor}` | 同层同名抛 | exact effect disposer | 策略是**开放集**（[11 §8.3](./11-layering.md) 的 `U-19`：代码形态是数据形态的超集），且结果页要按名列出 ⇒ 需要顺序 |
 | 9 | **fidelity 档（仿真档位）** | **section**（**闭集**） | `ctx.backtest.fidelities` | `{name, order, capabilities}` | 同层同名抛 | exact effect disposer | 它是**闭集**（bar / tick / L2），但因为"档位能不能吃流动性"这类能力要**声明**（§3.4 坑 1），所以做成带中央顺序表的条目而不是枚举 |
-| 10 | **净值/权益曲线口径** | **adapter** | `ctx.backtest.equity` | `(routes: string[], impl: EquityModel)` | 同上 | 同上 | "净值怎么算"一次 run 只能有一个答案（复权口径、分红再投、币种折算） |
+| 10 | **净值/权益曲线口径** | **adapter** | `ctx.backtest.equity` | `(routes: string[], impl: EquityModel)` | 同上 | 同上 | "净值怎么算"一次 Executor Session 只能有一个答案（复权口径、分红再投、币种折算） |
 | 11 | **交易日历** | **adapter** | `ctx.backtest.calendars` | `(venues: string[], impl: TradingCalendar)` | 同上 | 同上 | 一个 venue 只能有一份日历；两份会让"半日市"变成两个答案 |
 | 12 | **`Universe` 规则** | **section** | `ctx.backtest.universes` | `{name, order, resolve(asOf)}` | 同层同名抛 | exact effect disposer | 成分股规则是开放集（沪深300 / 自定义）；**`resolve` 必须带 asOf**（[05 §2](./05-data.md)：*"universe 必须带 as-of 语义"*） |
 
@@ -621,7 +621,7 @@ log_portfolio_performance(&self.kernel.portfolio.borrow().analyzer());
 ```
 client 半：用户点「跑一次」
    ↓  ctx.invest / ctx.backtest 的一条 RPC（走 U-07 的 HTTP 面，或 client→host 的服务调用）
-host 半：ctx.backtest.run(spec) → { runId, jobId }
+host 半：ctx.backtest.run(spec) → { executorSessionId, jobId }
 ```
 
 **排队与并发上限是宿主给的，不是我们写的**：
@@ -760,7 +760,7 @@ cancel: (reason?: string) => {
 done 之前：写 BacktestRecord（§9）
 done 之后：client 半的 roster 流已经知道这个 job 结算了
             ↓ 用户点「查看」
-           ctx.backtest.getRun(runId) → BacktestRecord → 结果视图（§10）
+           ctx.backtest.getRun(executorSessionId) → BacktestRecord → 结果视图（§10）
 ```
 
 **为什么详情页不走 job 的 output ring**：ring 是**环形 + 会被裁剪**的
@@ -798,7 +798,7 @@ ctx.jobs.start({kind:'backtest', owner: sessionId, run})
  │
  ▼
 详情页
-    ctx.backtest.getRun(runId) → 净值曲线 / 指标 / 成交明细
+    ctx.backtest.getRun(executorSessionId) → 净值曲线 / 指标 / 成交明细
 ```
 
 ---
@@ -951,7 +951,7 @@ nautilus 的 tie-break 是**三层**，逐层给证据：
 
 | # | 不确定源 | nautilus 的事实（证据） | 我们的处置 |
 |---|---|---|---|
-| 1 | **`UUID4` 用 OS 熵** | `crates/core/src/uuid.rs:60-87`：`pub fn new()` → `new_bytes()` → `rand::rng().fill_bytes(&mut bytes)` | **`runId` 由我们在结果记录里显式存**，并且它**不参与**任何语义；结果比对时**排除**它（§8.4） |
+| 1 | **`UUID4` 用 OS 熵** | `crates/core/src/uuid.rs:60-87`：`pub fn new()` → `new_bytes()` → `rand::rng().fill_bytes(&mut bytes)` | **`executorSessionId` 由我们在结果记录里显式存**，并且它**不参与**任何语义；结果比对时**排除**它（§8.4） |
 | 2 | **`use_random_ids`** | `nt/backtest-config.rs` 的场地字段（凡 `use_random_ids` 为真则订单/持仓 id 随机） | **默认 false，且我们不做这个开关**（订单 id 必须可按位置复现） |
 | 3 | **`run_id`** | `nt/backtest-engine.rs:807` 的 `self.run_id = Some(UUID4::new())` | 同 1 |
 | 4 | **`machine_id` / `trader_id`** | `BacktestResult` 的字段（`nt/backtest-result.rs:95-96`） | **不进结果记录**（它们是部署属性，不是回测输入） |
@@ -963,7 +963,7 @@ nautilus 的 tie-break 是**三层**，逐层给证据：
 | 10 | **并发线程数** | 单线程（`Rc`/`!Send` 贯穿） | **v1 单 run 单线程**；真并发时"结果按 run 隔离"，同一 run 内部不许并行（否则归约顺序不确定） |
 | 11 | **浮点归约顺序** | 未找到它对此的保证 | **契约**：所有跨标的/跨时间的归约必须**按 §8.2 的顺序**，且**禁止** `Promise.all` 式的乱序归约 |
 | 12 | **`dispose_on_completion`** | `nt/backtest-config.rs:1118-1119` 的字段（默认 true） | 不抄；它是内存管理，不是语义 |
-| 13 | **`CanonicalBacktestResult` 的"噪声排除"** | `nt/backtest-engine.rs:1373-1376` 的 doc 逐字：*"This projection excludes host, process, random identity, wall-clock, and elapsed-time noise."* | **照抄这个思路**：我们的 `BacktestRecord` 分两段 —— `inputs` / `results`（**参与逐位比对**）与 `provenance`（**不参与**：runId、机器、时间、耗时） |
+| 13 | **`CanonicalBacktestResult` 的"噪声排除"** | `nt/backtest-engine.rs:1373-1376` 的 doc 逐字：*"This projection excludes host, process, random identity, wall-clock, and elapsed-time noise."* | **照抄这个思路**：我们的 `BacktestRecord` 分两段 —— `inputs` / `results`（**参与逐位比对**）与 `provenance`（**不参与**：executorSessionId、机器、时间、耗时） |
 
 ### 8.4 ★ "同一份输入跑两次结果逐位相同"怎么落地
 
@@ -1058,7 +1058,7 @@ export interface BacktestRecord {
     /** 时间区间。**半开** `[from, to)`，避免"两天都算"这类差一错误。 */
     readonly range: { readonly from: EpochMs; readonly to: EpochMs }
     /**
-     * ★ 本次 run 的**唯一** as-of 基准（§4）。
+     * ★ 本次 Executor Session 的**唯一** as-of 基准（§4）。
      * 取数时每一步用 `asOfAt(cursor.t)`，而 `cursor.t` 的起点与步长由它决定。
      */
     readonly asOf: AsOf
@@ -1088,7 +1088,7 @@ export interface BacktestRecord {
     readonly metrics: readonly { readonly name: string; readonly value: number | null }[]
     /** 成交明细。**按 (t, 标的序, 序号) 排序**。 */
     readonly fills: readonly BacktestFill[]
-    /** 本次 run 实际用到的指标集（回答"为什么没有最大回撤"，[§3.3]）。 */
+    /** 本次 Executor Session 实际用到的指标集（回答"为什么没有最大回撤"，[§3.3]）。 */
     readonly metricSet: string
     /** 引擎的语义版本。digest 的语义只在同一版本内（[§8.5]）。 */
     readonly engineVersion: string
@@ -1098,7 +1098,7 @@ export interface BacktestRecord {
 
   // ── ③ 出处：**不**参与逐位比对 ─────────────────────────────
   readonly provenance: {
-    readonly runId: string
+    readonly executorSessionId: string
     readonly startedAt: number
     readonly finishedAt: number | null
     /** 结算状态。与 `ctx.jobs` 的终态同形。 */
@@ -1137,10 +1137,10 @@ export interface BacktestRecord {
  * 回测记录的键。**workspaceId 是第一个 part**，因为 [05 §10.1④] 要求
  * "删一个工作区 = 按前缀删记录"，而前缀只能是第一个 part。
  */
-export function backtestRunKey(workspaceId: string, runId: string): string {
+export function backtestRunKey(workspaceId: string, executorSessionId: string): string {
   // keyOf(...parts) 与四个既有键走同一入口（domains.ts:95-98）：
   //   JSON.stringify(parts) → UTF-8 → 十六进制，再 recordKey() 校验字符集（shape.ts:61-66）
-  return keyOf('backtestRun', workspaceId, runId)
+  return keyOf('backtestRun', workspaceId, executorSessionId)
 }
 ```
 
@@ -1309,10 +1309,10 @@ export function backtestRunKey(workspaceId: string, runId: string): string {
 | **(b) 把回测页面留在会话作用域：`sidebar.right.pane.tab`** | 席位契约逐字是 `scope: 'session'`（`H/packages/client/ui-sidebar-right/src/client/contract/slots.ts:59-64`）⇒ 组件自动拿到 `sessionId`（`SessionStandardProps.sessionId`，`H/packages/client/ui-session/src/client/index.ts:163-170`） | ⚠️ **右侧栏窄**（净值曲线 / 成交明细要横向空间）；而且 [11 §6](./11-layering.md) 的"回测页应当长得和模拟盘/实盘一样"要求一个**整页**；右侧栏里做不出"三栏并排" |
 | **(c) owner 另择** | 例如 `owner: undefined`（**未拥有**的 job，任何调用方都能看；`jobs-types.ts` 的注释逐字 *"Omitting the owner creates an unowned job, open to any caller until service disposal"*） | ⚠️ **这不是"绕过一个参数"，是放弃一层围栏**：owner 同时是**访问栅栏**（`JobSpec.owner` 的 doc 逐字 *"Access is fenced by it"*）与**生命周期绑定点**（*"its disposal cancels and awaits the job"*）。无主 job 在会话销毁时**不会被取消** ⇒ 用户关掉会话，回测还在跑，而**没有任何界面能停它**（roster 是按会话订阅的：`watchRows(sessionId)`，`service.ts:56-60`） |
 
-**第四条路（本文补的，标（推断））**：**让 host 半决定 owner，client 只提交 runId。**
+**第四条路（本文补的，标（推断））**：**让 host 半决定 owner，client 只提交 executorSessionId。**
 `ctx.backtest.run(spec)` 是 **host 半**的服务（§1.3），而 host 半的调用上下文里**有** sessionId
 （它来自一次 RPC / 一次会话内的 agent 调用）。⇒ client 半不需要知道 owner，
-它只需要 `(runId) → 订阅进度`。**推断理由**：`ui-jobs` 的 `kill` 也是"client 只传 sessionId + jobId"
+它只需要 `(executorSessionId) → 订阅进度`。**推断理由**：`ui-jobs` 的 `kill` 也是"client 只传 sessionId + jobId"
 （`service.ts:73-76`：`kill(sessionId, id)`），**owner 的解析发生在 host 侧**（`jobs-local.ts:206`
 的 `this.resolveOwner(spec.owner)`）。所以"client 不必知道 owner"这个形状**在宿主里已经存在**。
 ⚠️ 但它需要一次**设计确认**：`ctx.backtest.run` 的调用方到底是谁（agent？界面？HTTP？），
