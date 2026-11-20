@@ -1031,7 +1031,13 @@ export function installVelaExtensions(): void {
       search.placeholder = copy('筛选自选', 'Filter watchlist');
       search.setAttribute('aria-label', copy('筛选自选', 'Filter watchlist'));
       const refresh = button(copy('刷新', 'Refresh'), () => { void load(); });
-      const picker = button(copy('搜索全部标的', 'Search all symbols'), () => { api.openSymbolSearch(); });
+      const picker = button(copy('搜索全部标的', 'Search all symbols'), () => {
+        // 作用域 token 不区分大小写(搜索侧两侧都转小写);带上它,弹窗打开就是
+        // 当前场馆的字母序列表,而不是所有源混在一起。
+        const colon = api.symbol.indexOf(':');
+        const venue = colon > 0 ? api.symbol.slice(0, colon) : '';
+        api.openSymbolSearch(venue === '' ? undefined : `${venue}:`);
+      });
       const list = el('div', 'dsh-invest-ext-list');
       const current = el('p', 'dsh-invest-ext-caption');
       const status = statusLine();

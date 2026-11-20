@@ -169,6 +169,10 @@ SOFTWARE.
 - 仓库:<https://github.com/luxalgo/vela>
 - 用途:图表渲染、画线模型、数据源路由与脚本引擎适配。本包只通过
   `src/client/chart/vela-controller.ts` 这一个文件接触它。
+- **派生代码**:`src/client/chart/symbol-search/model.ts` 的排序档位、场馆作用域、
+  期货 root 折叠与首字母兜底移植自 Vela 0.10.8 的 `src/widget/symbol-picker.ts`、
+  `src/data/symbol-groups.ts`、`src/data/symbol-base.ts`(Apache-2.0;本包自己的代码
+  仍是 `LICENSE` 里的 MIT)。移植的是行为与数据结构,不 import Vela 的运行期模块。
 
 ## Vela NOTICE(逐字)
 
