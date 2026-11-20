@@ -115,7 +115,7 @@ describe('binance depth provider', () => {
     expect(provider.accepts({ venue: 'binance-testnet', ticker: 'linear-usdt:BTCUSDT' })).toBe(false);
     expect(provider.accepts({ venue: 'binance', ticker: 'AAPL' })).toBe(false);
     expect(provider.accepts({ venue: 'binance', ticker: '600519' })).toBe(false);
-    expect(provider.accepts({ venue: 'binance', ticker: 'BTC/USDT' })).toBe(false);
+    expect(provider.accepts({ venue: 'binance', ticker: 'BTC/USDT' })).toBe(true);
     expect(provider.accepts({ venue: 'tencent', ticker: 'BTCUSDT' })).toBe(false);
     expect(provider.accepts({ venue: 'binance', ticker: 'USDT' })).toBe(false);
   });

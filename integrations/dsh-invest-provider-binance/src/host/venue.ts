@@ -10,6 +10,14 @@
 
 import type { FeedBar, Venue, VenueTicker } from 'dsh-invest';
 import {
+  canonicalSymbolOf,
+  INVERSE_MARKET,
+  LINEAR_MARKET,
+  SPOT_MARKET,
+  tickerOf,
+  upstreamSymbolOf,
+} from '../shared/market.ts';
+import {
   exchangeEntriesOf,
   normalizeBars,
   numberOf,
@@ -147,7 +155,7 @@ export function binanceVenue(baseUrl: string): Venue {
 
     request(query) {
       const params = new URLSearchParams({
-        symbol: query.ticker,
+        symbol: upstreamSymbolOf(query.ticker),
         interval: BINANCE_INTERVALS[query.timeframe] ?? query.timeframe,
         limit: String(query.limit),
         startTime: String(query.from),
@@ -166,7 +174,10 @@ export function binanceVenue(baseUrl: string): Venue {
     },
 
     parseSymbols(payload) {
-      return binanceSymbols(payload, false);
+      return binanceSymbols(payload, false).map((row) => ({
+        ...row,
+        ticker: tickerOf(SPOT_MARKET, canonicalSymbolOf(SPOT_MARKET, row.ticker) ?? row.ticker),
+      }));
     },
 
     /*
@@ -175,7 +186,10 @@ export function binanceVenue(baseUrl: string): Venue {
      */
     tickers: {
       request: () => ({ url: `${baseUrl}/api/v3/ticker/24hr` }),
-      parse: (payload) => binanceTickers(payload),
+      parse: (payload) => binanceTickers(payload).map((row) => ({
+        ...row,
+        ticker: canonicalSymbolOf(SPOT_MARKET, row.ticker) ?? row.ticker,
+      })),
     },
 
     parse(payload) {
@@ -218,7 +232,7 @@ export function binanceFuturesVenue(baseUrl: string): Venue {
 
     request(query) {
       const params = new URLSearchParams({
-        symbol: query.ticker,
+        symbol: upstreamSymbolOf(query.ticker),
         interval: BINANCE_INTERVALS[query.timeframe] ?? query.timeframe,
         limit: String(query.limit),
         startTime: String(query.from),
@@ -233,11 +247,17 @@ export function binanceFuturesVenue(baseUrl: string): Venue {
 
     tickers: {
       request: () => ({ url: `${baseUrl}/fapi/v1/ticker/24hr` }),
-      parse: (payload) => binanceTickers(payload),
+      parse: (payload) => binanceTickers(payload).map((row) => ({
+        ...row,
+        ticker: canonicalSymbolOf(LINEAR_MARKET, row.ticker) ?? row.ticker,
+      })),
     },
 
     parseSymbols(payload) {
-      return binanceSymbols(payload, true);
+      return binanceSymbols(payload, true).map((row) => ({
+        ...row,
+        ticker: tickerOf(LINEAR_MARKET, canonicalSymbolOf(LINEAR_MARKET, row.ticker) ?? row.ticker),
+      }));
     },
   };
 }
@@ -333,7 +353,7 @@ export function binanceCoinmVenue(baseUrl: string): Venue {
 
     request(query) {
       const params = new URLSearchParams({
-        symbol: query.ticker,
+        symbol: upstreamSymbolOf(query.ticker),
         interval: BINANCE_INTERVALS[query.timeframe] ?? query.timeframe,
         limit: String(query.limit),
         startTime: String(query.from),
@@ -346,11 +366,19 @@ export function binanceCoinmVenue(baseUrl: string): Venue {
       return { url: `${baseUrl}/dapi/v1/exchangeInfo` };
     },
 
-    parseSymbols: binanceCoinmSymbols,
+    parseSymbols(payload) {
+      return binanceCoinmSymbols(payload).map((row) => ({
+        ...row,
+        ticker: tickerOf(INVERSE_MARKET, canonicalSymbolOf(INVERSE_MARKET, row.ticker) ?? row.ticker),
+      }));
+    },
 
     tickers: {
       request: () => ({ url: `${baseUrl}/dapi/v1/ticker/24hr` }),
-      parse: binanceCoinmTickers,
+      parse: (payload) => binanceCoinmTickers(payload).map((row) => ({
+        ...row,
+        ticker: canonicalSymbolOf(INVERSE_MARKET, row.ticker) ?? row.ticker,
+      })),
     },
 
     parse: binanceCoinmBars,

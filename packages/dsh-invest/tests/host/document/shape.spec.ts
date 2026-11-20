@@ -58,10 +58,10 @@ function populated(): Record<string, unknown> {
 }
 
 describe('默认文档', () => {
-  test('形状自洽:BINANCE:BTCUSDT / 60 / view 0-0 / 空数组 / revision 0', () => {
+  test('形状自洽:BINANCE:spot:BTC/USDT / 60 / view 0-0 / 空数组 / revision 0', () => {
     expect(DEFAULT_CHART_DOCUMENT.schemaVersion).toBe(1);
     expect(DEFAULT_CHART_DOCUMENT.revision).toBe(0);
-    expect(DEFAULT_CHART_DOCUMENT.symbol).toBe('BINANCE:BTCUSDT');
+    expect(DEFAULT_CHART_DOCUMENT.symbol).toBe('BINANCE:spot:BTC/USDT');
     expect(DEFAULT_CHART_DOCUMENT.timeframe).toBe('60');
     expect(DEFAULT_CHART_DOCUMENT.view).toEqual({ from: 0, to: 0 });
     expect(DEFAULT_CHART_DOCUMENT.studies).toEqual([]);

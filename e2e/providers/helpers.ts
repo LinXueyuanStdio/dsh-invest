@@ -144,7 +144,9 @@ export async function runProviderStory(page: Page, testInfo: TestInfo, story: Pr
     await newTab.click();
     await page.waitForTimeout(1_500);
   }
-  const symbolButton = page.getByRole('button', { name: 'BTCUSDT', exact: true }).first();
+  // 顶栏标的按钮的文案随「默认标的」变（现在是 `spot:BTC/USDT`）：按 Vela 的
+  // 类名定位，不写死某个 ticker 的字面量。
+  const symbolButton = page.locator('.vela-widget-symbol').first();
   await expect(symbolButton).toBeVisible({ timeout: 20_000 });
   await symbolButton.click();
 

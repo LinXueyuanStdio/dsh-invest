@@ -7,6 +7,10 @@
   `ticker/24hr` 没有 `quoteVolume`、K 线第 8 列是**币量**——三处都按币本位口径处理：
   K 线量=币、成交额省略、24h 额=`baseVolume × weightedAvgPrice`、盘口由张换算成币；
   推送帧取 `q`（币量）而不是 `v`（张数）。
+- **行情面 ticker 迁移**：ticker 改成「市场键 + 规范标的」——
+  `BINANCE:spot:BTC/USDT` / `BINANCE:linear-usdt:BTC/USDT:USDT` /
+  `BINANCE:inverse-btc:BTC/USD:BTC`。旧写法只在读取期兼容；
+  `scripts/migrate-binance-identity.mjs` 负责把图库/自选里的旧值改写成新值。
 - **交易面标的身份**：行情面 ticker 经 `execution.instrumentIdOf` 折成
   `BTC/USD:BTC`（COIN-M）/ `BTC/USDT`（现货与 USDⓈ-M）。`paper:binance:coinm`
   的账本键改用 DAPI 符号、持仓与成交报统一形式；旧的 `BTCUSDPERP` 形式不再产生。

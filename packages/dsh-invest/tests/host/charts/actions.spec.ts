@@ -274,7 +274,7 @@ describe('chart.run_script', () => {
     });
     expect(feed.calls[0]).toMatchObject({
       venue: 'binance',
-      ticker: 'BTCUSDT',
+      ticker: 'spot:BTC/USDT',
       timeframe: DEFAULT_CHART_DOCUMENT.timeframe,
       limit: 500,
     });
@@ -441,7 +441,7 @@ describe('后台执行不需要页面', () => {
 
 describe('symbolParts', () => {
   it('拆出 venue 与 ticker，保留 venue 里的点', () => {
-    expect(symbolParts('BINANCE:BTCUSDT')).toEqual({ venue: 'binance', ticker: 'BTCUSDT' });
+    expect(symbolParts('BINANCE:spot:BTC/USDT')).toEqual({ venue: 'binance', ticker: 'spot:BTC/USDT' });
     expect(symbolParts('binance:btcusdt')).toEqual({ venue: 'binance', ticker: 'btcusdt' });
     expect(symbolParts('ccxt.coinbase:BTC/USDT')).toEqual({ venue: 'ccxt.coinbase', ticker: 'BTC/USDT' });
   });

@@ -34,6 +34,7 @@ import {
   type BinanceFetch,
   type CredentialPrefixDefaults,
 } from './binance-rest.ts';
+import { baseQuoteOf } from '../shared/market.ts';
 import { executionError } from './execution-error.ts';
 
 /** 订单的参考价(与核心 `shared/trading` 的同类函数同义)。 */
@@ -131,7 +132,9 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       if (filters.minQty !== undefined && Number(quantity) < filters.minQty) throw executionError('rejected', 'binance-order-too-small');
       if (filters.minNotional !== undefined && Number(quantity) * Number(price) < filters.minNotional) throw executionError('rejected', 'binance-order-too-small');
       if (intent.type === 'market') {
-        const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
+        const assets = baseQuoteOf(intent.instrumentId);
+      const baseAsset = assets?.base ?? '';
+      const quoteAsset = assets?.quote ?? '';
         if (quoteAsset === 'USDT') {
           const ticker = await tickerPrice(account, baseAsset);
         }
@@ -159,7 +162,9 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       const qty = rest.numberField(record, 'executedQty') ?? 0;
       const state = orderStatusOf(record['status']);
       const quote = rest.numberField(record, 'cummulativeQuoteQty') ?? qty * referencePrice;
-      const [baseAsset = '', quoteAsset = ''] = intent.instrumentId.split('/');
+      const assets = baseQuoteOf(intent.instrumentId);
+      const baseAsset = assets?.base ?? '';
+      const quoteAsset = assets?.quote ?? '';
       const fillPrice = qty > 0 ? quote / qty : orderPrice(intent);
       const fills = Array.isArray(record['fills']) ? record['fills'] : [];
       const feeNotional = feesFromTrades(
@@ -217,7 +222,9 @@ export function createBinanceExecutor(options: BinanceExecutorOptions = {}): Tra
       const filledQty = rest.numberField(record, 'executedQty') ?? 0;
       const filledNotional = rest.numberField(record, 'cummulativeQuoteQty') ?? filledQty * order.price;
       const venueOrderId = typeof record['orderId'] === 'number' ? String(record['orderId']) : order.venueOrderId;
-      const [baseAsset = '', quoteAsset = ''] = order.instrumentId.split('/');
+      const assets = baseQuoteOf(order.instrumentId);
+          const baseAsset = assets?.base ?? '';
+          const quoteAsset = assets?.quote ?? '';
       let feeNotional: number | undefined;
       if (filledQty > 0 && venueOrderId !== undefined) {
         try {

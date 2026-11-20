@@ -136,7 +136,7 @@ export interface ChartOrigin {
 export const DEFAULT_CHART_DOCUMENT: ChartDocument = {
   schemaVersion: 1,
   revision: 0,
-  symbol: 'BINANCE:BTCUSDT',
+  symbol: 'BINANCE:spot:BTC/USDT',
   timeframe: '60',
   view: { from: 0, to: 0 },
   studies: [],

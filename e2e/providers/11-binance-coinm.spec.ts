@@ -11,8 +11,8 @@ import { runProviderStory, type ProviderStory } from './helpers.ts';
 const story: ProviderStory = {
   id: 'binance',
   name: 'Binance COIN-M',
-  query: 'BTCUSD_PERP',
-  ticker: 'BTCUSD_PERP',
+  query: 'inverse-btc',
+  ticker: 'inverse-btc:BTC/USD:BTC',
 };
 
 test.describe('provider / binance-coinm', () => {

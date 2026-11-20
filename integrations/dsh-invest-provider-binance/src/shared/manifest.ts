@@ -47,13 +47,12 @@ import {
 import {
   INVERSE_MARKET,
   LINEAR_MARKET,
-  LINEAR_PREFIX,
   SPOT_MARKET,
   isInverseTicker,
   isPerpTicker,
   isSpotTicker,
   marketOfSeries,
-  stripPerpPrefix,
+  upstreamSymbolOf,
 } from './market.ts';
 
 /** 三个上游 venue；只在切面内部出现，不构成第二份身份。 */
@@ -136,9 +135,9 @@ function venueOfMarket(market: MarketKey): Venue {
   throw Object.assign(new Error(`binance: 不认识的市场 ${market}。`), { code: 'not-covered' });
 }
 
-/** 行情面 ticker → 该市场的上游 symbol（只有线性永续需要摘市场键前缀）。 */
-function symbolOfMarket(market: MarketKey, ticker: string): string {
-  return market === LINEAR_MARKET ? stripPerpPrefix(ticker) : ticker.trim();
+/** 行情面 ticker → 上游 symbol：市场键/规范标的都在这里折成交易所写法。 */
+function symbolOfMarket(_market: MarketKey, ticker: string): string {
+  return upstreamSymbolOf(ticker);
 }
 
 /**
@@ -223,10 +222,9 @@ function venueHistory(venue: Venue): HistoryFacet {
   };
 }
 
-/** 目录行：线性永续在 ticker 前加市场键（`linear-usdt:BTCUSDT`），其余原样。 */
-function catalogRowsOf(rows: readonly SymbolRow[], market: MarketKey): readonly SymbolRow[] {
-  if (market !== LINEAR_MARKET) return rows;
-  return rows.map((row) => ({ ...row, ticker: `${LINEAR_PREFIX}${row.ticker}` }));
+/** 目录行：三个市场的 ticker 形状由各自的 `parseSymbols` 决定（都带市场键）。 */
+function catalogRowsOf(rows: readonly SymbolRow[], _market: MarketKey): readonly SymbolRow[] {
+  return rows;
 }
 
 /** 上游目录：`Venue` 的公开枚举面是 request/parse 两个函数（`symbols` 是可选捷径）。 */
@@ -286,7 +284,8 @@ function mergedSnapshot(): SnapshotFacet {
       return {
         tickers: [
           ...spot,
-          ...usdm.map((ticker) => ({ ...ticker, ticker: `${LINEAR_PREFIX}${ticker.ticker}` })),
+          // 快照行用**规范标的**（不带市场键）：Router 会先剥掉 instrument 的市场键再比对。
+          ...usdm,
           // COIN-M 的 ticker（`BTCUSD_PERP`）已经自证市场，不加前缀。
           ...coinm,
         ],
@@ -383,9 +382,9 @@ function mergedLake(): LakeFacet {
      * （`backfillOnlyMarkets` 是「只采集不读」的豁免，现在一个都不需要。）
      */
     maps: {
-      [SPOT_MARKET]: lakeMap('spot', (ticker) => ticker.trim().toUpperCase()),
-      [LINEAR_MARKET]: lakeMap('usdm', (ticker) => stripPerpPrefix(ticker).toUpperCase()),
-      [INVERSE_MARKET]: lakeMap('coinm', (ticker) => ticker.trim().toUpperCase()),
+      [SPOT_MARKET]: lakeMap('spot', (ticker) => upstreamSymbolOf(ticker).toUpperCase()),
+      [LINEAR_MARKET]: lakeMap('usdm', (ticker) => upstreamSymbolOf(ticker).toUpperCase()),
+      [INVERSE_MARKET]: lakeMap('coinm', (ticker) => upstreamSymbolOf(ticker).toUpperCase()),
     },
     create(port) {
       const http = port.fetchJson as never;
@@ -421,7 +420,7 @@ function mainManifest(execution: ExecutionFacet | undefined): VenueManifest {
     marketType: 'spot',
     order: 0,
     defaultMarket: SPOT_MARKET,
-    defaultInstrument: 'BINANCE:BTCUSDT',
+    defaultInstrument: 'BINANCE:spot:BTC/USDT',
     markets: [
       {
         family: 'spot',

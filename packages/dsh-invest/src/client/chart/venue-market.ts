@@ -81,3 +81,18 @@ export function venueMarketOf(
   const key = selectedMarketOf(info, market);
   return key === undefined ? undefined : marketIdentityOfKey(key);
 }
+
+
+/**
+ * 行情面 ticker 自带的市场键（`inverse-btc:BTC/USD:BTC`）→ 市场身份。
+ *
+ * 迁移后的 ticker 把市场写在最前面，订阅不再需要猜「venue 的默认市场」。
+ * 冒号前不是已知市场键时 undefined（`BTC/USD:BTC` 的前缀是交易对）。
+ * @param ticker - 行情面 ticker（可带市场键）。
+ * @returns 市场身份；没有市场键或认不出时 undefined。
+ */
+export function marketIdentityOfTicker(ticker: string): VenueMarketIdentity | undefined {
+  const colon = ticker.indexOf(':');
+  if (colon <= 0) return undefined;
+  return marketIdentityOfKey(ticker.slice(0, colon).trim().toLowerCase());
+}
