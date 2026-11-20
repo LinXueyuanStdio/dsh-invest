@@ -17,6 +17,7 @@ import {
 } from '../src/host/datasets.ts';
 import {
   BOARD_MEMBERS_DATASET,
+  STOCK_FUND_FLOW_DATASET,
   STOCK_SECTORS_DATASET,
   BREADTH_DATASET,
   CALENDAR_DATASET,
@@ -133,14 +134,14 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('十五个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('十六个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
       BREADTH_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
       CALENDAR_DATASET, MA_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
       INDEX_CONSTITUENTS_DATASET, BOARD_MEMBERS_DATASET,
-      STOCK_SECTORS_DATASET,
+      STOCK_SECTORS_DATASET, STOCK_FUND_FLOW_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -1424,5 +1425,48 @@ describe('个股所属板块', () => {
       { venue: 'tencent', ticker: '600519' },
       fake.port,
     )).rejects.toMatchObject({ code: 'bad-args' });
+  });
+});
+
+
+/** 资金流日线。 */
+const FUND_FLOW_FIXTURE = {
+  rc: 0,
+  data: {
+    code: '600519',
+    market: 1,
+    name: '贵州茅台',
+    klines: [
+      '2026-11-18,-251864592.0,-342723.0,252207312.0,-43678304.0,-208186288.0,-5.84,-0.01,5.84,-1.01,-4.82,1442.66,-1.03,0.00,0.00',
+      '2026-11-19,26182688.0,-718320.0,-25464352.0,3193104.0,22989584.0,0.42,-0.01,-0.41,0.05,0.37,1460.21,1.22,0.00,0.00',
+    ],
+  },
+} as const;
+
+describe('个股资金流', () => {
+  it('解析日线，summary 取最后一天', async () => {
+    const fake = fakePort(() => ({ body: FUND_FLOW_FIXTURE }));
+    const payload = await read(
+      providerOf(STOCK_FUND_FLOW_DATASET),
+      { venue: 'eastmoney.sh.stock', ticker: '600519', days: 30 },
+      fake.port,
+    );
+    expect(fake.urls[0]).toContain('/api/qt/stock/fflow/daykline/get');
+    expect(fake.urls[0]).toContain('secid=1.600519');
+    expect(fake.urls[0]).toContain('lmt=30');
+    expect(payload).toMatchObject({
+      venue: 'eastmoney.sh.stock',
+      ticker: '600519',
+      summary: { date: '2026-11-19', mainNet: 26182688, mainPct: 0.42 },
+    });
+    expect((payload as { points: unknown[] }).points).toHaveLength(2);
+  });
+
+  it('data:null 是 not-covered', async () => {
+    await expect(read(
+      providerOf(STOCK_FUND_FLOW_DATASET),
+      { venue: 'eastmoney.sh.stock', ticker: '600519' },
+      fakePort(() => ({ body: { rc: 0, data: null } })).port,
+    )).rejects.toMatchObject({ code: 'not-covered' });
   });
 });

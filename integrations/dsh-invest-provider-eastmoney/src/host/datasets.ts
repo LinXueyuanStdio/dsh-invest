@@ -29,6 +29,7 @@ import type { HomeCardRegistration } from 'dsh-invest-home';
 import {
   BOARD_MEMBERS_DATASET,
   BREADTH_DATASET,
+  STOCK_FUND_FLOW_DATASET,
   STOCK_SECTORS_DATASET,
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
@@ -62,6 +63,8 @@ import {
   type HotspotGroup,
   type BoardMembersPayload,
   type HotspotRow,
+  type FundFlowPoint,
+  type StockFundFlowPayload,
   type StockSectorsPayload,
   type IndexConstituent,
   type IndexConstituentsPayload,
@@ -1527,6 +1530,79 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const stockFundFlow: DatasetProvider = {
+    ...baseOf(
+      STOCK_FUND_FLOW_DATASET,
+      { zh: '资金流', en: 'Fund flow' },
+      { zh: '个股日频主力/超大单/大单/中单/小单净流入', en: 'Daily main/super/large/medium/small net flow' },
+    ),
+    minIntervalMs: 60_000,
+    cacheTtlMs: 300_000,
+    params: {
+      venue: { type: 'string', description: 'eastmoney.sh.stock / eastmoney.sz.stock 等' },
+      ticker: { type: 'string', description: '6 位股票代码' },
+      days: { type: 'number', description: '最近 N 个交易日，默认 20，上限 120' },
+    },
+    async read(ctx) {
+      const venue = typeof ctx.params['venue'] === 'string' ? ctx.params['venue'].trim().toLowerCase() : '';
+      const ticker = typeof ctx.params['ticker'] === 'string' ? ctx.params['ticker'].trim() : '';
+      const secid = secidOfStock(venue, ticker);
+      if (secid === undefined) {
+        throw new FeedError('bad-args', 'venue/ticker 不是可识别的沪深个股。');
+      }
+      const rawDays = ctx.params['days'];
+      const days = typeof rawDays === 'number' && Number.isFinite(rawDays)
+        ? Math.min(120, Math.max(5, Math.round(rawDays)))
+        : 20;
+      const query = `lmt=${days}&klt=101&secid=${secid}`
+        + '&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63';
+      const body = await getJson(
+        ctx.port,
+        `${KLINE_BASE}/api/qt/stock/fflow/daykline/get?${query}`,
+        '东财资金流',
+      );
+      const data = body['data'];
+      if (data === null || data === undefined) {
+        throw new FeedError('not-covered', '东财没有返回这只股票的资金流。');
+      }
+      if (typeof data !== 'object' || Array.isArray(data)) {
+        throw new FeedError('upstream-error', '东财资金流 data 不是对象。');
+      }
+      const klines = (data as Record<string, unknown>)['klines'];
+      if (!Array.isArray(klines)) {
+        throw new FeedError('upstream-error', '东财资金流缺少 klines 数组。');
+      }
+      const points: FundFlowPoint[] = [];
+      for (const raw of klines) {
+        if (typeof raw !== 'string') continue;
+        const parts = raw.split(',');
+        const date = textOf(parts[0]);
+        const mainNet = numberOf(parts[1]);
+        const mainPct = numberOf(parts[6]);
+        if (date === undefined || mainNet === undefined || mainPct === undefined) continue;
+        const smallNet = numberOf(parts[2]);
+        const mediumNet = numberOf(parts[3]);
+        const largeNet = numberOf(parts[4]);
+        const superLargeNet = numberOf(parts[5]);
+        points.push({
+          date,
+          mainNet,
+          mainPct,
+          ...(smallNet === undefined ? {} : { smallNet }),
+          ...(mediumNet === undefined ? {} : { mediumNet }),
+          ...(largeNet === undefined ? {} : { largeNet }),
+          ...(superLargeNet === undefined ? {} : { superLargeNet }),
+        });
+      }
+      return {
+        venue,
+        ticker,
+        ...(points.length === 0 ? {} : { summary: points[points.length - 1]! }),
+        points,
+      } satisfies StockFundFlowPayload;
+    },
+  };
+
   const stockSectors: DatasetProvider = {
     ...baseOf(
       STOCK_SECTORS_DATASET,
@@ -1610,7 +1686,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
   return [
     hotStocks, hotSectors, limitUp, breadth, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, indexConstituents,
-    boardMembers, stockSectors,
+    boardMembers, stockSectors, stockFundFlow,
   ];
 }
 

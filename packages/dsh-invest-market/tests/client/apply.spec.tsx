@@ -161,7 +161,7 @@ describe('apply', () => {
     apply(host.ctx as never);
     host.runAll();
 
-    expect(host.registerTab).toHaveBeenCalledTimes(2);
+    expect(host.registerTab).toHaveBeenCalledTimes(3);
     type Tab = {
       id: string;
       templates: readonly string[];
@@ -184,6 +184,11 @@ describe('apply', () => {
     expect(sectors.when({ target: { instrumentId: 'eastmoney.sh.etf:510050' } })).toBe(true);
     expect(sectors.when({ target: { instrumentId: 'eastmoney.index:000300' } })).toBe(false);
     expect(typeof sectors.title === 'function' ? sectors.title() : sectors.title).toBe('Sectors');
+
+    const flow = all.find((one) => one.id === 'market:fund-flow')!;
+    expect(flow.templates).toEqual(['stock', 'etf']);
+    expect(flow.when({ target: { instrumentId: 'tencent:600519' } })).toBe(true);
+    expect(flow.when({ target: { instrumentId: 'eastmoney.index:000300' } })).toBe(false);
 
     expect(host.registerTabFilter).toHaveBeenCalledTimes(1);
     const filter = host.registerTabFilter.mock.calls[0]?.[0] as {
