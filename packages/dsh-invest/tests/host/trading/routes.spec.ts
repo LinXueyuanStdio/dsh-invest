@@ -654,6 +654,24 @@ describe('trading routes', () => {
     }
   });
 
+  it('带后缀但不自带市场键的执行器不会被 id 推导出假市场', async () => {
+    const dispose = runtime.executors.register({
+      id: 'paper:acme:stock:1d',
+      modes: ['paper'],
+      venue: 'acme',
+      async place() { return { ok: true }; },
+    });
+    try {
+      const listed = await call('/trading/executors');
+      const row = (listed.body.executors as Array<{ id: string; marketType?: string }>)
+        .find((executor) => executor.id === 'paper:acme:stock:1d');
+      expect(row).toBeDefined();
+      expect(row!.marketType).toBeUndefined();
+    } finally {
+      dispose();
+    }
+  });
+
   it('lists credential fields declared by a registered executor', async () => {
     const dispose = registerSimcred();
     try {

@@ -405,6 +405,7 @@ export function createEastmoneyPaperExecutor(options: EastmoneyPaperOptions): Ea
     venue: options.venue,
     // `market` 是核心的「现货/衍生品」轴；湖的市场键是 `options.market`（etf/stock）。
     market: 'spot',
+    marketType: options.market,
     mode: 'paper',
     modes: ['paper'],
     orderTypes: ['limit', 'market'],

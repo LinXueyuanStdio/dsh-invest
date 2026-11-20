@@ -61,8 +61,9 @@ export interface TradingExecutor {
    * 这个执行器交易的**规范市场键**（湖的身份：`spot` / `usdm` / `stock` / `etf` …）。
    *
    * 自定义 id 不一定是 `<mode>:<venue>:<marketType>`：例如日线变体是
-   * `paper:tencent:stock:1d`。缺省时 `/executors` 仍从 id 推导（兼容旧插件），
-   * 但带后缀的 id 必须显式声明，否则会被推导成 `stock:1d` 这类不存在的市场。
+   * `paper:tencent:stock:1d`。**执行器应当自带它**；只有旧插件（id 恰好三段）
+   * 才允许 `/executors` 回退到 id 推导。四段以上的 id 不推导 —— 否则会得到
+   * `stock:1d` 这类不存在的市场。
    */
   readonly marketType?: string;
   /**
