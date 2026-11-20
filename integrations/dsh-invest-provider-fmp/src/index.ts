@@ -20,6 +20,7 @@
 import type { InvestHostCtx } from 'dsh-invest';
 import { readConfig, type ConfigInput } from './config.ts';
 import { createFmpAuth, type FmpCredentialOptions } from './host/auth.ts';
+import { fmpDatasets } from './host/datasets.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 import { credentialSourceLabel, LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { fmpManifests } from './shared/manifest.ts';
@@ -126,4 +127,23 @@ export function apply(ctx: InvestHostCtx & { get?(name: string): unknown }, conf
    * 在时后端会拒绝写入(它优先级更高,存了也不生效)。
    */
   registerProviderConfig(ctx, options, (message) => log.warn(message));
+
+  /*
+   * 指数成分 / ETF 持仓：两条只读 dataset。Key 仍然每次请求经 `auth` 解析，
+   * 缺 Key 时是 `upstream-error`（可去设置里补），不会把整个 provider 拖垮。
+   */
+  ctx.effect(() => {
+    if (typeof ctx.invest.provideDatasets !== 'function') {
+      log.warn('invest 没有 provideDatasets，FMP 成分/持仓 dataset 未注册（行情与详情不受影响）。');
+      return undefined;
+    }
+    try {
+      return ctx.invest.provideDatasets(
+        fmpDatasets({ auth }).map((provider) => ({ ...provider, plugin: PLUGIN_NAME })),
+      );
+    } catch (error) {
+      log.warn(`FMP 成分/持仓 dataset 注册失败：${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
+  }, 'fmp:datasets');
 }
