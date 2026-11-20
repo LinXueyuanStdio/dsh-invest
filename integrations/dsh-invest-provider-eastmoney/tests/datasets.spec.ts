@@ -18,6 +18,7 @@ import {
 import {
   BOARD_MEMBERS_DATASET,
   STOCK_FUND_FLOW_DATASET,
+  STOCK_RESEARCH_DATASET,
   STOCK_SECTORS_DATASET,
   BREADTH_DATASET,
   CALENDAR_DATASET,
@@ -134,14 +135,14 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('十六个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('十七个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
       BREADTH_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
       CALENDAR_DATASET, MA_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
       INDEX_CONSTITUENTS_DATASET, BOARD_MEMBERS_DATASET,
-      STOCK_SECTORS_DATASET, STOCK_FUND_FLOW_DATASET,
+      STOCK_SECTORS_DATASET, STOCK_FUND_FLOW_DATASET, STOCK_RESEARCH_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -1467,6 +1468,55 @@ describe('个股资金流', () => {
       providerOf(STOCK_FUND_FLOW_DATASET),
       { venue: 'eastmoney.sh.stock', ticker: '600519' },
       fakePort(() => ({ body: { rc: 0, data: null } })).port,
+    )).rejects.toMatchObject({ code: 'not-covered' });
+  });
+});
+
+
+/** 研报。 */
+const RESEARCH_FIXTURE = {
+  hits: 2,
+  data: [
+    { infoCode: 'AP1', title: '利润略超预期', orgSName: '中邮证券', publishDate: '2026-11-19 00:00:00.000', emRatingName: '买入' },
+    { infoCode: 'AP2', title: '渠道改革继续', orgSName: '招商证券', publishDate: '2026-11-10 00:00:00.000', emRatingName: '增持' },
+  ],
+} as const;
+
+describe('个股研报', () => {
+  it('按代码取标题/机构/评级/日期，并给站内链接', async () => {
+    const fake = fakePort(() => ({ body: RESEARCH_FIXTURE }));
+    const payload = await read(
+      providerOf(STOCK_RESEARCH_DATASET),
+      { venue: 'eastmoney.sh.stock', ticker: '600519', limit: 5 },
+      fake.port,
+    );
+    expect(fake.urls[0]).toContain('/report/list?');
+    expect(fake.urls[0]).toContain('qType=0');
+    expect(fake.urls[0]).toContain('code=600519');
+    expect(fake.urls[0]).toContain('pageSize=5');
+    expect(payload).toMatchObject({ venue: 'eastmoney.sh.stock', ticker: '600519', hits: 2 });
+    expect((payload as { items: unknown[] }).items).toEqual([
+      {
+        id: 'AP1', title: '利润略超预期', org: '中邮证券', publishedAt: '2026-11-19', rating: '买入',
+        url: 'https://data.eastmoney.com/report/zw_stock.jshtml?infocode=AP1',
+      },
+      {
+        id: 'AP2', title: '渠道改革继续', org: '招商证券', publishedAt: '2026-11-10', rating: '增持',
+        url: 'https://data.eastmoney.com/report/zw_stock.jshtml?infocode=AP2',
+      },
+    ]);
+  });
+
+  it('空数组是空表；data:null 是 not-covered', async () => {
+    expect(await read(
+      providerOf(STOCK_RESEARCH_DATASET),
+      { venue: 'eastmoney.sh.stock', ticker: '600519' },
+      fakePort(() => ({ body: { hits: 0, data: [] } })).port,
+    )).toMatchObject({ items: [] });
+    await expect(read(
+      providerOf(STOCK_RESEARCH_DATASET),
+      { venue: 'eastmoney.sh.stock', ticker: '600519' },
+      fakePort(() => ({ body: { data: null } })).port,
     )).rejects.toMatchObject({ code: 'not-covered' });
   });
 });
