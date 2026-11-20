@@ -1,0 +1,46 @@
+/**
+ * host 半入口：注册中证/国证官方指数 dataset。
+ *
+ * 没有 venue、没有路由、没有凭据；只把两份官方文件翻译成 dataset。注册失败只
+ * 让这个源缺席，不阻断宿主启动（结构错误记一条可检索日志）。
+ *
+ * @module dsh-invest-provider-cnindex
+ */
+
+import type { InvestHostCtx, InvestLogger } from 'dsh-invest';
+import { cnindexDatasetProviders } from './host/datasets.ts';
+
+/** 插件名（宿主 loader 诊断用）。 */
+export const name = 'dsh-invest-provider-cnindex';
+
+/** 静态 inject：`invest` 是唯一必需的注册面。 */
+export const inject = ['invest'];
+
+/** 取宿主 logger；没有就退回 console（子插件不 value-import 核心 logger）。 */
+function warnOf(ctx: InvestHostCtx): (message: string) => void {
+  const holder = ctx as unknown as {
+    logger?: (ns: string) => Partial<InvestLogger> & { warn?: (m: string) => void };
+  };
+  const logger = holder.logger?.(name);
+  const warn = logger?.warn;
+  return (message) => {
+    if (typeof warn === 'function') warn.call(logger, message);
+    else console.warn(`[${name}] ${message}`);
+  };
+}
+
+/**
+ * 插件入口。
+ * @param ctx - 宿主上下文。
+ */
+export function apply(ctx: InvestHostCtx): void {
+  const warn = warnOf(ctx);
+  ctx.effect(() => {
+    try {
+      return ctx.invest.provideDatasets(cnindexDatasetProviders());
+    } catch (error) {
+      warn(`注册官方指数 dataset 失败，源将缺席：${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
+  }, 'dsh-invest-provider-cnindex:datasets');
+}
