@@ -18,7 +18,7 @@ import { formatPct, formatPrice, toneOf } from '../../format.ts';
 import type { DictKey, Translate } from '../../i18n.ts';
 import type { GlobalAssetId, GlobalPayload, GlobalQuote } from '../../market-data.ts';
 import type { OpenInstrumentTarget } from '../../types.ts';
-import { listOf, toneClass } from './shared.tsx';
+import { EmptyState, listOf, toneClass } from './shared.tsx';
 
 /** 一个区域的资产与标题。 */
 export interface GlobalRegion {
@@ -101,7 +101,7 @@ export function targetOfGlobal(
 }
 
 /** 一格报价：名字 / 价格 / 涨跌药丸，休市与不可用在行内小字标。 */
-function QuoteCell(props: {
+export function GlobalQuoteCell(props: {
   id: GlobalAssetId;
   quote: GlobalQuote | undefined;
   missing: boolean;
@@ -167,6 +167,8 @@ export function GlobalIndices(props: {
   const { value, t, locale, now } = props;
   const quotes = listOf<GlobalQuote>(value.quotes);
   const unavailable = listOf<GlobalAssetId>(value.unavailable);
+  // 整份载荷一条报价都没有：是空态，不是七格「—」（那会让人以为七个市场都不可用）。
+  if (quotes.length === 0) return <EmptyState t={t} closed={false} />;
   return (
     <div className="dsh-invest-market-global" role="group" aria-label={t('section.globalIndices')}>
       {GLOBAL_REGIONS.map((region) => (
@@ -182,7 +184,7 @@ export function GlobalIndices(props: {
               const quote = quotes.find((one) => one.id === id);
               const missing = quote === undefined || unavailable.includes(id);
               return (
-                <QuoteCell
+                <GlobalQuoteCell
                   key={id}
                   id={id}
                   quote={quote}

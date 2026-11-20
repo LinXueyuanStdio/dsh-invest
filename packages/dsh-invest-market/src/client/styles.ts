@@ -193,6 +193,64 @@ export const MARKET_CSS = `
   line-height: 1.5;
 }
 
+/* ── 部分覆盖页与缺口页 ───────────────────────────────────────────────── */
+
+.dsh-invest-market-global-grid.is-flat {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dsh-invest-market-provider-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--market-card);
+}
+
+.dsh-invest-market-provider-note-title {
+  margin: 0;
+  color: var(--market-text-soft);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.dsh-invest-market-provider-note-body {
+  margin: 0;
+  color: var(--market-muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.dsh-invest-market-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px 16px;
+  border-radius: 10px;
+  background: var(--market-card);
+}
+
+.dsh-invest-market-placeholder-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.dsh-invest-market-placeholder-body {
+  margin: 0;
+  color: var(--market-text-soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* 缺口卡里已经有底色，里面的「还差什么」不再叠一层。 */
+.dsh-invest-market-placeholder .dsh-invest-market-provider-note {
+  padding: 0;
+  background: transparent;
+}
+
 /* ── 分类页容器 ───────────────────────────────────────────────────────── */
 
 .dsh-invest-market-page {
