@@ -47,6 +47,17 @@ export function investOf(value: unknown): MarketInvestService | undefined {
   return value as MarketInvestService;
 }
 
+/**
+ * `ctx.invest.pages`：核心的页面栈（D-18）。缺 `register`/`open` 就当旧宿主 ——
+ * 详情退回窗口级浮层，页面照常可用。
+ */
+export function pagesOf(value: unknown): MarketInvestService['pages'] {
+  const face = asRecord(asRecord(value)?.['pages']);
+  if (face === null) return undefined;
+  if (typeof face['register'] !== 'function' || typeof face['open'] !== 'function') return undefined;
+  return face as unknown as MarketInvestService['pages'];
+}
+
 /** 诊断出口（只用到 warn；没有 logger 时静默）。 */
 export interface LoggerLike {
   warn?(message: string): void;

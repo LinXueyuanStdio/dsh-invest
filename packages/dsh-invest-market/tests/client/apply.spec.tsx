@@ -3,9 +3,11 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
 import type { InvestDataApi, InvestNavEntry } from 'dsh-invest/client/service';
 import { apply, MARKET_NAV_ID, name } from '../../src/client/index.tsx';
 import type { LocaleFace } from '../../src/client/types.ts';
+import { flush, mount } from './helpers/kit.ts';
 
 afterEach(() => {
   document.head.innerHTML = '';
@@ -17,6 +19,7 @@ function makeHost(options: {
   omitDatasets?: boolean;
   omitLocale?: boolean;
   withDetail?: boolean;
+  withPages?: boolean;
 } = {}) {
   const navEntries: InvestNavEntry[] = [];
   const localeRegistrations: Array<{ namespace: string; dicts: Record<string, Record<string, string>> }> = [];
@@ -30,8 +33,40 @@ function makeHost(options: {
     };
   });
 
+  /** 只给「点开一张指数卡」够用的一帧；其余 dataset 一律空载荷。 */
+  const frames: Record<string, unknown> = {
+    'tencent:index-quotes': {
+      marketStatus: 'trading',
+      quotes: [{
+        id: 'sse', ticker: 'sh000001', price: 3587.83, previousClose: 3584.58,
+        open: 3590, high: 3600, low: 3560, change: 3.25, changePct: 0.09,
+        amount: 650231688071, marketTime: '2026-11-18 15:00:00',
+      }],
+      unavailable: ['szse', 'chinext', 'star50'],
+    },
+    'eastmoney:trends': {
+      series: [{
+        id: 'sse', previousClose: 3584.58,
+        points: [
+          { time: '2026-11-18 09:30', price: 3596.55, averagePrice: 3596.49 },
+          { time: '2026-11-18 09:31', price: 3582.44, averagePrice: 3587.468 },
+        ],
+      }],
+      unavailable: [],
+    },
+  };
   const data = {
-    subscribe: () => () => {},
+    subscribe(
+      id: string,
+      _params: unknown,
+      onData: (frame: unknown) => void,
+      _onError?: unknown,
+      onStatus?: (status: string) => void,
+    ) {
+      onStatus?.('live');
+      onData({ data: frames[id] ?? null, asOf: Date.now() });
+      return () => {};
+    },
     refresh: vi.fn(),
     peek: () => undefined,
     status: () => 'live',
@@ -53,12 +88,18 @@ function makeHost(options: {
   const registerTab = vi.fn((_tab: unknown) => () => {});
   const registerTabFilter = vi.fn((_filter: unknown) => () => {});
   const registerTemplate = vi.fn((_template: unknown) => () => {});
+  const detailOpen = vi.fn(async () => ({ ok: true, instanceId: 'detail:1', template: 'index' }));
   const detail = options.withDetail === true
     ? {
-      open: vi.fn(async () => ({ ok: true, instanceId: 'detail:1', template: 'index' })),
+      open: detailOpen,
       slots: { registerTab, registerTabFilter },
       templates: { register: registerTemplate },
     }
+    : undefined;
+  const pagesRegister = vi.fn((_page: unknown) => () => {});
+  const pagesOpen = vi.fn((_args: unknown) => 'page:1');
+  const pages = options.withPages === true
+    ? { register: pagesRegister, open: pagesOpen }
     : undefined;
   const invest = options.omitInvest === true ? undefined : {
     features: [
@@ -68,6 +109,7 @@ function makeHost(options: {
     data,
     nav: { register: navRegister },
     ...(detail === undefined ? {} : { instrumentDetail: detail }),
+    ...(pages === undefined ? {} : { pages }),
   };
 
   const services: Record<string, unknown> = {};
@@ -106,6 +148,9 @@ function makeHost(options: {
     registerTab,
     registerTabFilter,
     registerTemplate,
+    detailOpen,
+    pagesRegister,
+    pagesOpen,
     runAll() {
       for (const injection of injections) injection.run();
     },
@@ -237,6 +282,56 @@ describe('apply', () => {
     expect(host.registerTemplate).toHaveBeenCalledTimes(2);
     const templateIds = host.registerTemplate.mock.calls.map((call) => (call[0] as { id: string }).id);
     expect(templateIds).toEqual(['market:board', 'market:quote']);
+  });
+
+  it('有页面栈时点卡片压进核心页面栈，而不是窗口级浮层', async () => {
+    const host = makeHost({ withDetail: true, withPages: true });
+    apply(host.ctx as never);
+    host.runAll();
+
+    expect(host.pagesRegister).toHaveBeenCalledTimes(1);
+    const page = host.pagesRegister.mock.calls[0]?.[0] as { kind: string };
+    expect(page.kind).toBe('market:instrument');
+
+    const entry = host.navEntries[0]!;
+    const view = mount(createElement(entry.component as never, { t: (key: string) => key, locale: 'en', seat: 'tab' }));
+    await flush();
+    const card = view.query('.dsh-invest-market-index.is-clickable') as HTMLElement | null;
+    expect(card).not.toBeNull();
+    await flush(() => { card?.click(); });
+
+    expect(host.pagesOpen).toHaveBeenCalledTimes(1);
+    expect(host.pagesOpen.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
+      kind: 'market:instrument',
+      title: 'SSE Composite',
+      params: expect.objectContaining({
+        instrumentId: 'eastmoney.index:000001',
+        template: 'index',
+        price: 3587.83,
+      }),
+    }));
+    expect(host.detailOpen).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('全局面板席位退回窗口级浮层（页面栈只画在 tab 里）', async () => {
+    const host = makeHost({ withDetail: true, withPages: true });
+    apply(host.ctx as never);
+    host.runAll();
+
+    const entry = host.navEntries[0]!;
+    const view = mount(createElement(entry.component as never, { t: (key: string) => key, locale: 'en', seat: 'main' }));
+    await flush();
+    const card = view.query('.dsh-invest-market-index.is-clickable') as HTMLElement | null;
+    await flush(() => { card?.click(); });
+
+    expect(host.pagesOpen).not.toHaveBeenCalled();
+    expect(host.detailOpen).toHaveBeenCalledWith(expect.objectContaining({
+      instrumentId: 'eastmoney.index:000001',
+      template: 'index',
+      quoteHint: { price: 3587.83, changePct: 0.09 },
+    }));
+    view.unmount();
   });
 
   it('缺 locale 时仍注册页面（先用默认语言）', () => {

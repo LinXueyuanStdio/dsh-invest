@@ -22,13 +22,21 @@ test.describe('US-17 行情页', () => {
     // 不绑定具体价格：只要求出现一个带两位小数的数字。
     await expect(panel.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 60_000 });
 
-    // 九个分区都必须离开 loading（数据 / 空 / 可重试失败之一）；不允许永恒转圈。
+    // 六个分区（全球/指数/脉搏/排行/热点/资讯）都必须离开 loading
+    // （数据 / 空 / 可重试失败之一）；不允许永恒转圈。
+    await expect(panel.locator('section[data-section]')).toHaveCount(6, { timeout: 20_000 });
     await expect(panel.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
 
     // 断言之后再截图；名字用 ASCII。
     await page.screenshot({ path: testInfo.outputPath('market-overview.png'), fullPage: true });
 
-    // 页面根自己是滚动容器；fullPage 不会展开它，所以再滚到底拍一张下半屏。
+    // 页面根自己是滚动容器；fullPage 不会展开它，所以按分区逐个滚到位再拍。
+    // 排行与热点是两种不同版式（名次榜 vs 热度条），各留一张证据。
+    await panel.locator('section[data-section="movers"]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('market-movers.png'), fullPage: true });
+    await panel.locator('section[data-section="hotspots"]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('market-hotspots.png'), fullPage: true });
+
     await panel.evaluate((element) => {
       element.scrollTop = element.scrollHeight;
     });
@@ -106,6 +114,13 @@ test.describe('US-17d 行情卡打开标的详情', () => {
     await expect(card).toBeVisible({ timeout: 20_000 });
     await card.click();
 
+    /*
+     * 详情是**面板里的整页**（核心页面栈），不是盖住整个应用的浮层：对话区与
+     * 侧栏都还在，并且没有多出核心的窗口级 overlay。这条钉住 US-17 的版式约定。
+     */
+    await expect(page.locator('.dsh-invest-page-stack')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.dsh-invest-instrument-overlay')).toHaveCount(0);
+
     const tabs = page.getByTestId('instrument-detail-tabs').last();
     await expect(tabs).toBeVisible({ timeout: 20_000 });
     const tab = page.locator('[data-testid="instrument-detail-tab-market:constituents"]').last();
@@ -128,6 +143,11 @@ test.describe('US-17d 行情卡打开标的详情', () => {
       timeout: 30_000,
     });
     await page.screenshot({ path: testInfo.outputPath('market-index-detail.png'), fullPage: true });
+
+    // 返回键退回行情页（页面栈弹出），不是把整页关掉。
+    await page.getByTestId('instrument-detail-back').last().click();
+    await expect(page.locator('.dsh-invest-page-stack')).toHaveCount(0, { timeout: 20_000 });
+    await expect(panel.locator('section[data-section="indices"]')).toBeVisible({ timeout: 20_000 });
   });
 });
 
@@ -193,5 +213,23 @@ test.describe('US-17g 指数相关 ETF', () => {
     await expect(body).toBeVisible({ timeout: 20_000 });
     await expect(body).toContainText(/ETF|暂无数据|No data|加载失败|Failed to load/, { timeout: 30_000 });
     await page.screenshot({ path: testInfo.outputPath('market-related-etfs.png'), fullPage: true });
+  });
+});
+
+test.describe('US-17h 深色主题', () => {
+  test('深色主题下分区、涨跌色与卡片材质都还分得清', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const panel = await openMarket(page);
+
+    await expect(panel.locator('section[data-section]')).toHaveCount(6, { timeout: 20_000 });
+    await expect(panel.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
+    await expect(panel.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
+    await page.screenshot({ path: testInfo.outputPath('market-dark.png'), fullPage: true });
+
+    await panel.locator('section[data-section="pulse"]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('market-dark-pulse.png'), fullPage: true });
+    await panel.locator('section[data-section="hotspots"]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath('market-dark-hotspots.png'), fullPage: true });
   });
 });

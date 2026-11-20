@@ -1,7 +1,7 @@
 # dsh-invest-market
 
-把**行情页**挂进核心 `dsh-invest` 的导航组（一级页面）：全球资产、A 股指数、
-涨跌家数、两市成交额、指数分时、个股排行、板块热点与财经资讯。
+把**行情页**挂进核心 `dsh-invest` 的导航组（一级页面）：全球资产、A 股指数与分时、
+涨跌家数、两市成交额、个股排行、板块热点与财经资讯。
 
 装上它，投资 tab 的导航组里多一项「行情」；卸掉它，这一项消失，其它页面不受影响。
 
@@ -27,7 +27,7 @@
 | A 股指数（4 个）与交易状态 | `tencent:index-quotes` | `dsh-invest-provider-tencent-finance` |
 | 涨跌家数 | `eastmoney:breadth` | `dsh-invest-provider-eastmoney` |
 | 两市成交额 | `tencent:turnover` | `dsh-invest-provider-tencent-finance` |
-| 指数分时 | `eastmoney:trends` | `dsh-invest-provider-eastmoney` |
+| 指数分时（画进指数卡） | `eastmoney:trends` | `dsh-invest-provider-eastmoney` |
 | 个股排行 | `eastmoney:movers` | `dsh-invest-provider-eastmoney` |
 | 板块热点 | `eastmoney:hotspots` | `dsh-invest-provider-eastmoney` |
 | 要闻 / 快讯 | `eastmoney:headlines` / `flash` | `dsh-invest-provider-eastmoney` |
@@ -41,9 +41,25 @@
 累计到此刻的部分成交额，所以「较上一交易日」会偏低。空序列画「暂无数据」，
 不画 `0.00`。
 
+## 版式
+
+一屏由六个分区组成，**每个分区按自己的内容排版**，不共用一张「标题 + 灰盒子」：
+
+| 分区 | 版式 | 为什么 |
+|---|---|---|
+| 全球市场 | 七格横向报价带（名字 / 价格 / 涨跌药丸） | 七行同构、横向扫读；休市与「这一帧没有它」在行内小字标出 |
+| A 股指数 | 四张指数卡：名字 + 涨跌 + 大号价格 + 分时面积图 | 分时与报价本来就是同一件事，不再单独占一个分区 |
+| 市场脉搏 | 左：涨跌家数两端对峙 + 红绿比例条；右：成交额大数 + 日频柱 | 一个是比例，一个是时间序列，形状不同 |
+| 个股排行 | 四张名次榜（涨幅/跌幅/净流入/净流出），名次徽标标方向 | 同一结构里的四种榜单，靠方向色区分 |
+| 板块热点 | 两列热度带（行背景宽度 = 幅度，开方压缩） | 一眼看出「哪个板块最热」，不必逐行比百分比 |
+| 财经资讯 | 头条第 1 条导语化（带摘要），其余单行；快讯是时间轴 | 同一条载荷的两种读法 |
+
+分时失败只让指数卡少一条曲线（卡片上写「分时不可用」，标题行给重试），
+指数报价照常显示 —— 两条 dataset 各自独立。
+
 ## 数据态
 
-九个分区各自独立，且每个分区都有**可断言的完整状态面**：
+六个分区各自独立，且每个分区都有**可断言的完整状态面**：
 
 | 状态 | 界面 |
 |---|---|
@@ -56,7 +72,8 @@
 | unavailable | 某个标的这一帧不在载荷里（全球资产还会按当地日期判断「那个市场休市」） |
 | error | 「加载失败」+ 可重试按钮；只在该分区还没有任何数据时出现 |
 
-页面头部的一键刷新会重新订阅全部 9 条 dataset；分区自己的重试只重订阅对应的那一条。
+页面头部的一键刷新会重新订阅全部 9 条 dataset（六个分区，指数区用了两条）；
+分区自己的重试只重订阅对应的那一条。
 
 ## 缓存（重开不闪加载）
 
@@ -81,26 +98,36 @@
 
 ## 点击与详情
 
-- **指数卡** → 核心的标的详情（`template: 'index'`），带名称与报价 hint；详情页的
-  「成分股」tab 由本插件经 `ctx.invest.instrumentDetail.slots` 挂进去，数据是
-  `eastmoney:index-constituents` 的 dataset 推送；点一行会在同一个详情实例里切到那只股票。
-- **个股榜的行** → 详情（`template: 'stock'`，`tencent:<ticker>`）。
+点任何一张卡/一行都会进**整页详情**，走核心的页面栈（D-18，与首页的卡片详情同一条路）：
+详情留在投资面板里、带返回键、Esc 可退，对话区与侧栏都还在。旧宿主没有
+`pages` 时退回窗口级浮层（`instrumentDetail.open`）—— 宁可整窗，也不要「点了没反应」。
+左栏全局面板（`pinToSidebar`）也走浮层：页面栈只画在右侧栏 tab 里（核心 D-18 的席位
+约定），导航页从 `InvestNavPageProps.seat` 知道自己在哪个席位。
+
+- **指数卡** → `template: 'index'`，带名称与报价 hint；「成分股」tab 由本插件经
+  `ctx.invest.instrumentDetail.slots` 挂进去，数据是 `eastmoney:index-constituents`
+  的 dataset 推送；点一行会在同一个详情实例里切到那只股票。
+- **个股榜的行** → `template: 'stock'`，`tencent:<ticker>`。
+- **板块热点** → `template: 'market:board'`（K 线 + 成员），`eastmoney.board:<BKxxxx>`。
+- **全球资产** → 指数走 `template: 'index'`；其余走 `template: 'market:quote'`
+  （只有报价，没有 K 线；报价 tab 画关键数字 + 日内区间）。
 - 沪深指数的核心 tab（资讯/简况/公告/盘口）在**这个插件提供成分股时**被 tab filter 藏掉：
   东财/巨潮的 `accepts` 会把 `sh000001` 当成个股 `000001`，不藏会画成平安银行。
-- **不点的**：全球资产条（同一张卡里混着七个市场，没有统一的 venue/ticker；只有
-  `sse` 与指数卡重复）、板块热点（`BKxxxx` 是板块不是标的）、资讯（外链）。
+- **不点的**：资讯标题（外链，新窗口）。
 
 ## 交互
 
 - 一键刷新：重新订阅全部 dataset（换 nonce，不在旧句柄上反复 refresh）。
 - 新闻标题有 URL 时是外链（`target="_blank"` + `rel="noreferrer noopener"`）。
-- 没有行点击 / 下单 / 设置：这是只读行情页。
+- 没有下单 / 设置：这是只读行情页（详情里的交易入口属于核心/执行器插件）。
 
 ## 样式与可达性
 
 - 作用域 `.dsh-invest-market-*`；主题令牌都带 fallback；涨红跌绿与自选/K 线一致。
-- 响应式走容器查询：4 列排行在窄栏收成 2 列/1 列，资讯两列收成一列；不用视口
-  media query。
+- 响应式走容器查询：报价带 7 → 4 → 3 格，指数卡 4 → 2 → 1 列，排行 4 → 2 → 1 列，
+  资讯两列收成一列；不用视口 media query。
+- 涨跌色与卡片材质都从页根的一小组变量派生；页面之外（核心渲染的详情 tab）由同一组
+  变量声明覆盖，换主题不需要逐个模块改。
 - 触屏下按钮至少 40×40；所有按钮有 `aria-label`，状态与空态都有可断言文本。
 - 时间/数字用 `Intl`，跟随宿主语言。
 

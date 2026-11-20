@@ -21,6 +21,8 @@ export interface SparklineProps {
   readonly label: string;
   /** 价格线方向（最后价 vs 昨收）。 */
   readonly tone: 'up' | 'down' | 'flat';
+  /** 线下补一块同色面积：指数卡里当面积图用，纯文字列表里保持细线。 */
+  readonly area?: boolean;
 }
 
 /** 画布尺寸（viewBox；实际宽度由 CSS 决定）。 */
@@ -29,20 +31,38 @@ const HEIGHT = 56;
 const PAD = 4;
 
 /**
- * 把数值映射成 `x,y` 折线点。
+ * 把数值映射成坐标。
  * @param values - 数值。
  * @param min - 下界。
  * @param max - 上界。
- * @returns SVG `points` 属性值。
+ * @returns 每个点的 `[x, y]`。
  */
-function pathOf(values: readonly number[], min: number, max: number): string {
+function pointsOf(values: readonly number[], min: number, max: number): Array<[number, number]> {
   const span = max - min;
   return values.map((value, index) => {
     const x = values.length <= 1 ? WIDTH / 2 : PAD + (index / (values.length - 1)) * (WIDTH - PAD * 2);
     const ratio = span <= 0 ? 0.5 : (value - min) / span;
     const y = HEIGHT - PAD - ratio * (HEIGHT - PAD * 2);
-    return `${x.toFixed(2)},${y.toFixed(2)}`;
-  }).join(' ');
+    return [x, y];
+  });
+}
+
+/** `polyline` 的点串。 */
+function pathOf(points: ReadonlyArray<readonly [number, number]>): string {
+  return points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+}
+
+/**
+ * 折线下方的面积路径：首尾各自落到画布底边再闭合。
+ * @param points - 折线点。
+ * @returns `d` 属性；没有点时为空串。
+ */
+function areaOf(points: ReadonlyArray<readonly [number, number]>): string {
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (first === undefined || last === undefined) return '';
+  const line = points.map(([x, y]) => `L ${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
+  return `M ${first[0].toFixed(2)},${HEIGHT} ${line} L ${last[0].toFixed(2)},${HEIGHT} Z`;
 }
 
 /**
@@ -51,7 +71,7 @@ function pathOf(values: readonly number[], min: number, max: number): string {
  * @returns SVG。
  */
 export function Sparkline(props: SparklineProps): ReactElement {
-  const { points, averages, baseline, label, tone } = props;
+  const { points, averages, baseline, label, tone, area } = props;
   if (points.length < 2) {
     return <div className="dsh-invest-market-chart-empty" aria-hidden="true" />;
   }
@@ -72,15 +92,19 @@ export function Sparkline(props: SparklineProps): ReactElement {
   const baselineY = baseline === undefined || !Number.isFinite(baseline)
     ? undefined
     : HEIGHT - PAD - ((baseline - min) / (max - min)) * (HEIGHT - PAD * 2);
+  const pricePoints = pointsOf(points, min, max);
 
   return (
     <svg
-      className={`dsh-invest-market-chart is-${tone}`}
+      className={`dsh-invest-market-chart is-${tone}${area === true ? ' is-area' : ''}`}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       preserveAspectRatio="none"
       role="img"
       aria-label={label}
     >
+      {area === true ? (
+        <path className="dsh-invest-market-chart-area" d={areaOf(pricePoints)} />
+      ) : null}
       {baselineY === undefined ? null : (
         <line
           className="dsh-invest-market-chart-baseline"
@@ -94,14 +118,14 @@ export function Sparkline(props: SparklineProps): ReactElement {
       {averages !== undefined && averages.length >= 2 ? (
         <polyline
           className="dsh-invest-market-chart-average"
-          points={pathOf(averages, min, max)}
+          points={pathOf(pointsOf(averages, min, max))}
           fill="none"
           vectorEffect="non-scaling-stroke"
         />
       ) : null}
       <polyline
         className="dsh-invest-market-chart-price"
-        points={pathOf(points, min, max)}
+        points={pathOf(pricePoints)}
         fill="none"
         vectorEffect="non-scaling-stroke"
       />

@@ -411,6 +411,70 @@ describe('全球资产的当地休市', () => {
 });
 
 
+describe('按内容编排的版式', () => {
+  it('六个分区：指数卡自己带分时，不再单独占一个分区', async () => {
+    mounted = mountSurface(dataWith().api);
+    await settle();
+    const sections = mounted.queryAll('.dsh-invest-market-section');
+    expect(sections).toHaveLength(6);
+    expect(sections.map((one) => one.getAttribute('data-section')))
+      .toEqual(['global', 'indices', 'pulse', 'movers', 'hotspots', 'news']);
+    // 四张指数卡都在；只有拿到分时的那一张画出曲线。
+    expect(mounted.queryAll('.dsh-invest-market-index')).toHaveLength(4);
+    expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(1);
+  });
+
+  it('板块热点的行带宽高色带（幅度），榜单的行不带', async () => {
+    mounted = mountSurface(dataWith().api);
+    await settle();
+    expect(mounted.queryAll('.dsh-invest-market-hotspots .dsh-invest-market-heat-bar').length).toBeGreaterThan(0);
+    expect(mounted.queryAll('.dsh-invest-market-movers .dsh-invest-market-heat-bar')).toHaveLength(0);
+  });
+
+  it('资金榜的主值跟着资金方向走色，不当成当天涨跌', async () => {
+    const movers = {
+      ...(FRAMES['eastmoney:movers'] as Record<string, unknown>),
+      netInflow: [{ ticker: '600000', name: '浦发银行', price: 9.9, changePct: -3.2, netInflow: 320_000_000 }],
+    };
+    mounted = mountSurface(dataWith({ ...FRAMES, 'eastmoney:movers': movers }).api);
+    await settle();
+    const card = mounted.queryAll('.dsh-invest-market-card')
+      .find((one) => one.getAttribute('data-module') === 'netInflow');
+    const primary = card?.querySelector('.dsh-invest-market-primary');
+    expect(primary?.textContent).toContain('320.00M');
+    // 净流入 → 涨色（红），即便这只股票当天下跌。
+    expect(primary?.classList.contains('is-up')).toBe(true);
+    // 当天涨跌落在次要值上，自己带跌色。
+    const secondary = card?.querySelector('.dsh-invest-market-secondary');
+    expect(secondary?.textContent).toContain('-3.20%');
+    expect(secondary?.classList.contains('is-down')).toBe(true);
+  });
+
+  it('要闻第一条带摘要，其余与快讯都收成单行', async () => {
+    mounted = mountSurface(dataWith({
+      ...FRAMES,
+      'eastmoney:headlines': {
+        items: [
+          { id: '1', title: '头条一', time: '2026-11-18 19:00:00', summary: '头条摘要' },
+          { id: '2', title: '头条二', time: '2026-11-18 18:59:00', summary: '第二条摘要' },
+        ],
+      },
+      'eastmoney:flash': {
+        items: [{ id: '3', title: '快讯一', time: '2026-11-18 19:01:00', summary: '快讯摘要' }],
+      },
+    }).api);
+    await settle();
+    const headlines = mounted.queryAll('.dsh-invest-market-news-card')
+      .find((one) => one.getAttribute('data-module') === 'headlines');
+    expect(headlines?.textContent).toContain('头条摘要');
+    expect(headlines?.textContent).not.toContain('第二条摘要');
+    const flash = mounted.queryAll('.dsh-invest-market-news-card')
+      .find((one) => one.getAttribute('data-module') === 'flash');
+    expect(flash?.textContent).toContain('快讯一');
+    expect(flash?.textContent).not.toContain('快讯摘要');
+  });
+});
+
 describe('打开标的详情', () => {
   it('点全球资产打开 quote-only 详情', async () => {
     const open = vi.fn();
