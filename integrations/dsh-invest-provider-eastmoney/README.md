@@ -86,11 +86,11 @@ pnpm add dsh-invest-provider-eastmoney
 | 周期 | `1 / 5 / 15 / 30 / 60 / D / W / M`（上游 `klt` 1/5/15/30/60/101/102/103） |
 | 复权 | 前复权（`fqt=1`），与腾讯源同一口径 |
 | 目录 | `clist` 的四个 `MK` 板块（沪/深 ETF、沪/深 LOF），按 `type: etf` 上报 |
-| dataset | `eastmoney:hot-stocks` / `hot-sectors` / `limit-up` / `breadth` / `movers` / `hotspots` / `capital-flow` / `calendar` / `headlines` / `flash` / `trends` / `index-constituents` |
+| dataset | `eastmoney:hot-stocks` / `hot-sectors` / `limit-up` / `breadth` / `movers` / `hotspots` / `capital-flow` / `calendar` / `headlines` / `flash` / `trends` / `index-constituents` / `board-members` |
 
 ### dataset（发现页卡片 + 行情侧栏的数据源）
 
-十二个横截面 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
+十三个横截面 dataset，走 `ctx.invest.provideDatasets`（不是 venue 切面 —— 它们没有标的与周期）。
 **读取节奏**：首页四个榜单 5s、财经日历 60s、涨跌家数/个股排行 30s、板块热点/资讯 60s；
 核心按 `(dataset, params)` 单飞，经同一条 WS 推给页面。provider **不**在 dataset 之间做
 串行闸：东财的风控由每源轮询下限与 `limit` 上限共同约束；一个 provider 内部的多张榜
@@ -111,12 +111,13 @@ pnpm add dsh-invest-provider-eastmoney
 | `flash` | 同上 | 7×24 快讯（column 102，60s） |
 | `trends` | `{ series: [{ id, previousClose, points: [{ time, price, averagePrice }] }], unavailable }` | 四个 A 股指数的分时与均价（`trends2` 的 `f58`，30s；缺一个指数进 `unavailable`） |
 | `index-constituents` | `{ index, rows: [{ code, name, market? }] }` | 指定 6 位指数的最新成分（`slist` 的 `spt=11`，`secid` 沪深 1/深市 0；`market` 是 `f13`：1 沪 / 0 深；60s 下限、10min 缓存；成分按季度调整，不参与行情轮询） |
+| `board-members` | `{ board, rows: [{ code, name, market? }] }` | 指定 BK 板块的成员（`slist` 的 `spt=11`，`secid=90.<BK>`；与指数同一套解析；60s 下限、10min 缓存） |
 
 - `count` 是当日涨停池的总只数（`data.tc`，可能大于本次返回的 `rows.length`）；`streak`
   是连板数，`time` 是首次封板时间 `HH:MM:SS`（缺 `fbt` 时退到 `lbt`），`reason` / `industry`
   都来自 `hybk`（东财把行业板块名当涨停原因）。
 - `params` 只有 `limit`（1–100 或更小的上限，按 dataset 不同，越界夹住）；`limit-up` 另有 `date`
-  （`YYYY-MM-DD`）；`index-constituents` 要一个 `index`（6 位指数代码，如 `000300`）；`calendar` 的上游窗口固定为北京时间今天 00:00 起 7 天（全天事件用当天
+  （`YYYY-MM-DD`）；`index-constituents` 要一个 `index`（6 位指数代码，如 `000300`），`board-members` 要一个 `board`（`BK` 开头，如 `BK0475`）；`calendar` 的上游窗口固定为北京时间今天 00:00 起 7 天（全天事件用当天
   00:00 表示，必须从零点取），返回前只留**未发布**的条目并升序，所以卡片/详情不会画昨天
   已经公布完的数据。`breadth` 没有参数。
 - 空就是空：`data:null` / 空 `diff` / 空 `pool` 返回 `{ rows: [] }`（涨停池是
