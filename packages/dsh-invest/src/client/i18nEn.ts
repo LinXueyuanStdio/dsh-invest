@@ -374,6 +374,7 @@ export const DICT_EN = {
   'data.plan.storage': 'Storage',
   'data.plan.updated': 'Updated',
   'data.install': 'Close gaps',
+  'data.installing': 'Preparing…',
   'data.loading': 'Loading data…',
   'data.loadError': 'Could not read data.',
   'data.kind.trade': 'Trades',

@@ -59,6 +59,8 @@ export interface NewDownloadPrefill {
   /** 预选市场;缺省取第一个可用市场。 */
   readonly venue?: string;
   readonly marketType?: string;
+  /** 预选周期；缺省按市场默认（日线）。补齐缺口时传「有缺口的周期」。 */
+  readonly tfs?: readonly Timeframe[];
 }
 
 /** 新建下载入参。 */
@@ -136,7 +138,10 @@ export function NewDownloadDialog({
     : usable.find((market) => market.venue === initial.venue && market.marketType === initial.marketType) ?? usable[0];
 
   const [marketKey, setMarketKey] = useState(() => (firstMarket === undefined ? '' : marketKeyOf(firstMarket)));
-  const [tfs, setTfs] = useState<readonly Timeframe[]>(() => (firstMarket === undefined ? [] : defaultTfs(firstMarket)));
+  const [tfs, setTfs] = useState<readonly Timeframe[]>(() => {
+    if (initial?.tfs !== undefined && initial.tfs.length > 0) return initial.tfs;
+    return firstMarket === undefined ? [] : defaultTfs(firstMarket);
+  });
   const [fromDays, setFromDays] = useState<number | undefined>(initial?.fromDays ?? DEFAULT_FROM_DAYS);
   const [fromDay, setFromDay] = useState<number | undefined>(undefined);
   const [toDay, setToDay] = useState<number | undefined>(initial?.to);

@@ -370,6 +370,7 @@ export const DICT_ZH = {
   'data.plan.storage': '存储',
   'data.plan.updated': '更新',
   'data.install': '补齐缺口',
+  'data.installing': '补齐中…',
   'data.loading': '正在读取数据…',
   'data.loadError': '读不到数据。',
   'data.kind.trade': '成交',

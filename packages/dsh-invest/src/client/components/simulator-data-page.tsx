@@ -17,6 +17,7 @@ import type {
   CreateDownloadInput,
   DataKind,
   DownloadsApi,
+  IntentState,
   InstallationView,
   MarketCoverageView,
   MarketView,
@@ -47,6 +48,31 @@ function bytesText(bytes: number): string {
 function dayText(ms: number | undefined): string {
   if (ms === undefined) return '—';
   return new Date(ms).toISOString().slice(0, 10);
+}
+
+/** 已经落定的 Intent 状态；`live`（follow）不在这里，因为它本来就长期跑。 */
+const SETTLED_INTENT_STATES: ReadonlySet<IntentState> = new Set(['done', 'failed', 'blocked', 'paused']);
+
+/**
+ * 等这次下载落盘再返回。
+ *
+ * 「补齐缺口」必须先等 Intent 结束，再让 host 按市场补索引；否则索引读到的还是下载前的湖，
+ * 页面刷新后数字不会变。超时/读不到就放弃等待，让索引与刷新尽量回答。
+ */
+async function waitForIntent(api: DownloadsApi, intentId: string): Promise<void> {
+  const deadline = Date.now() + 180_000;
+  for (;;) {
+    let state: IntentState | undefined;
+    try {
+      const list = await api.listIntents();
+      state = list.intents.find((item) => item.id === intentId)?.state;
+    } catch {
+      return;
+    }
+    if (state === undefined || SETTLED_INTENT_STATES.has(state) || state === 'live') return;
+    if (Date.now() >= deadline) return;
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
 }
 
 /** 安装状态 → 标签。 */
@@ -158,14 +184,15 @@ export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: Sim
     setBusy(true);
     setError(undefined);
     try {
-      await (input.action === 'latest'
+      const created = await (input.action === 'latest'
         ? api.createLatest(input)
         : input.action === 'follow'
           ? api.subscribe(input)
           : api.createStatic(input));
-      // 补齐之后按市场范围补索引，缺口/矩阵从「最近两天水位」的初始值换成真实段。
-      await api.indexMarketCoverage(current.venue, current.marketType).catch(() => undefined);
+      // 先关弹窗，页面进入「补齐中」；下载是调度器异步跑的，等它落定再补索引。
       setDialog(false);
+      await waitForIntent(api, created.intentId);
+      await api.indexMarketCoverage(current.venue, current.marketType).catch(() => undefined);
       await refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
@@ -229,7 +256,7 @@ export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: Sim
           <h3>{readyState ? t('data.status.ready') : `还差 ${(100 - coveragePct).toFixed(1)} pp`}</h3>
           <p>{current.symbolsDone.toLocaleString()} / {symbols > 0 ? symbols.toLocaleString() : '—'} {t('data.stat.symbols')} · {ready.toLocaleString()} / {expected > 0 ? expected.toLocaleString() : '—'} {t('data.stat.series')}</p>
         </div>
-        <Button size="sm" variant="primary" data-action="install" disabled={readOnly || busy} onClick={() => { setDialog(true); }}>{t('data.install')}</Button>
+        <Button size="sm" variant="primary" data-action="install" disabled={readOnly || busy} onClick={() => { setDialog(true); }}>{busy ? t('data.installing') : t('data.install')}</Button>
       </div>
 
       <div className="dsh-invest-data-stats">
@@ -331,7 +358,12 @@ export function SimulatorDataPage({ t, api, row, onBack, readOnly = false }: Sim
           api={api}
           markets={markets}
           readOnly={readOnly || busy}
-          initial={{ venue: current.venue, marketType: current.marketType }}
+          initial={{
+            venue: current.venue,
+            marketType: current.marketType,
+            // 缺口在哪些周期就预选哪些周期；一个都没有时交给弹窗按市场默认。
+            ...(gaps.length === 0 ? {} : { tfs: [...new Set(gaps.map((gap) => gap.tf))] }),
+          }}
           onCancel={() => { setDialog(false); }}
           onSubmit={(input) => { void submit(input); }}
         />
