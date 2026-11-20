@@ -266,7 +266,7 @@ describe('applyWith', () => {
     const gate = manifests.find((manifest) => manifest.id === venue('gate'))!.facets.execution!;
     expect(gate.adapter?.id).toBe('gate');
     expect(gate.adapter?.modes).toEqual(['live', 'testnet']);
-    expect(gate.adapter?.executorIds).toEqual([`live:${venue('gate')}:spot`, `testnet:${venue('gate')}:spot`]);
+    expect(gate.adapter?.executorIds).toEqual([`paper:${venue('gate')}:spot`, `live:${venue('gate')}:spot`, `testnet:${venue('gate')}:spot`]);
     expect(gate.adapter?.credentialFields.map((field) => field.key)).toEqual(['apiKey', 'secret']);
     // methods 是「执行器实现」∩「ccxt has」,不再写死 8 个。
     expect(gate.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions']);
@@ -397,13 +397,20 @@ describe('applyWith', () => {
 });
 
 describe('curated 的执行切面', () => {
-  it('发现前不投影 execution：不拿 .ccxt.invalid / 手写凭据冒充真实元数据', async () => {
+  it('发现前只投影 paper：不拿 .ccxt.invalid / 手写凭据冒充 live', async () => {
     const { ctx, manifests } = host();
     applyWith(ctx, { loadExchanges: async () => { throw new Error('ccxt 未安装'); } });
     await flush();
     const okx = manifests.find((manifest) => manifest.id === venue('okx'))!;
     expect(okx.facets.history).toBeDefined();
-    expect(okx.facets.execution).toBeUndefined();
+    // 模拟盘不需要 ccxt 客户端：发现前就该有 paper，但没有 live/testnet 与 adapter。
+    expect(okx.facets.execution).toBeDefined();
+    expect(okx.facets.execution!.caps.modes).toEqual(['paper']);
+    expect(okx.facets.execution!.adapter).toBeUndefined();
+    expect(okx.facets.execution!.createIn!('paper', 'spot', {
+      root: '/tmp', now: () => 0, egress: async () => { throw new Error('x'); },
+      credentialStore: () => { throw new Error('x'); },
+    } as never).id).toBe(`paper:${venue('okx')}:spot`);
   });
 });
 
@@ -431,8 +438,8 @@ describe('curated 发现结果', () => {
     expect(manifests.filter((manifest) => manifest.id === venue('okx'))).toHaveLength(1);
     const okx = manifests.find((manifest) => manifest.id === venue('okx'))!.facets.execution!;
     expect(okx.adapter?.id).toBe('okx');
-    expect(okx.adapter?.executorIds).toEqual([`live:${venue('okx')}:spot`, `testnet:${venue('okx')}:spot`]);
-    expect(okx.caps.modes).toEqual(['live', 'testnet']);
+    expect(okx.adapter?.executorIds).toEqual([`paper:${venue('okx')}:spot`, `live:${venue('okx')}:spot`, `testnet:${venue('okx')}:spot`]);
+    expect(okx.caps.modes).toEqual(['paper', 'live', 'testnet']);
     expect(okx.caps.methods).toEqual(['createOrder', 'cancelOrder', 'fetchBalance']);
   });
 });

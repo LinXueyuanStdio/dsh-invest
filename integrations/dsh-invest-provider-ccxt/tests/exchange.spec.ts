@@ -84,10 +84,13 @@ describe('适配器目录', () => {
     expect(adapter.label).toBe('Gate');
     expect(adapter.modes).toEqual(['live', 'testnet']);
     expect(adapter.executorIds).toEqual([
+      'paper:ccxt.gate:inverse-usdt',
       'live:ccxt.gate:inverse-usdt',
       'testnet:ccxt.gate:inverse-usdt',
+      'paper:ccxt.gate:linear-usdt',
       'live:ccxt.gate:linear-usdt',
       'testnet:ccxt.gate:linear-usdt',
+      'paper:ccxt.gate:spot',
       'live:ccxt.gate:spot',
       'testnet:ccxt.gate:spot',
     ]);

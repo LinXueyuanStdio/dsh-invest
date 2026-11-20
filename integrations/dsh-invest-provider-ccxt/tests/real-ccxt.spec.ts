@@ -115,7 +115,9 @@ describe('真实 ccxt 104 所矩阵', () => {
       expect(adapter.executorIds).toEqual(
         info.marketTypes.flatMap((marketType) => {
           const market = canonicalMarketKeyOf(marketType);
-          return market === undefined ? [] : modes.map((mode) => `${mode}:${venueId}:${market}`);
+          return market === undefined
+            ? []
+            : ['paper', ...modes].map((mode) => `${mode}:${venueId}:${market}`);
         }),
       );
       adapters += 1;
