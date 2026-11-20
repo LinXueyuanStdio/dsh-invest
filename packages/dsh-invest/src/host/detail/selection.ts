@@ -18,6 +18,40 @@ import type { ScenePlane, SceneSourceInput } from '../invest/scenes/arbiter.ts';
 /** core-owned 详情场景的版本；section 载荷形状变化时 +1。 */
 export const DETAIL_SCENE_VERSION = 1;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * 详情载荷的基本形状校验。
+ *
+ * 详情 provider 的返回值是 `unknown`；没有这一层，`{ok:true,data:{}}` 也会被当成功
+ * 并缓存。只查**渲染必需**的字段，不复制 provider 的完整模型：字段更细的错误由面板
+ * 的渲染兜底，这里只拦「整份不像 NewsFeed/DepthSnapshot」的载荷。
+ * @param section - 详情 section。
+ * @param data - provider 返回的 data。
+ * @returns `true` 或一句话说明。
+ */
+export function validateDetailPayload(section: DetailSection, data: unknown): true | string {
+  if (section === 'profile') return true;
+  if (!isRecord(data)) return '载荷不是对象';
+  if (section === 'news' || section === 'announcements') {
+    if (!Array.isArray(data['items'])) return 'items 不是数组';
+    for (const item of data['items']) {
+      if (!isRecord(item)) return 'items 的元素不是对象';
+      if (typeof item['id'] !== 'string' || item['id'].trim() === '') return 'item.id 不是非空字符串';
+      if (typeof item['title'] !== 'string' || item['title'].trim() === '') return 'item.title 不是非空字符串';
+      if (typeof item['source'] !== 'string' || item['source'].trim() === '') return 'item.source 不是非空字符串';
+      if (typeof item['publishedAt'] !== 'number' || !Number.isFinite(item['publishedAt'])) {
+        return 'item.publishedAt 不是有限数';
+      }
+    }
+    return true;
+  }
+  // depth：所有字段都可选，只要求是一份对象（不是 null/数组/字符串）。
+  return true;
+}
+
 /** 三个「选一个」的 section；profile 返回 undefined。 */
 export function detailSceneOf(section: DetailSection): ScenePlane | undefined {
   if (section === 'profile') return undefined;
@@ -26,7 +60,12 @@ export function detailSceneOf(section: DetailSection): ScenePlane | undefined {
     : section === 'announcements'
       ? { zh: '公告', en: 'Announcements' }
       : { zh: '盘口', en: 'Order book' };
-  return { id: `detail:${section}`, version: DETAIL_SCENE_VERSION, title };
+  return {
+    id: `detail:${section}`,
+    version: DETAIL_SCENE_VERSION,
+    title,
+    validate: (data) => validateDetailPayload(section, data),
+  };
 }
 
 /** 服务只需要仲裁器的这三件事；测试可以只给这三件。 */
