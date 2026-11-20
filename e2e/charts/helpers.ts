@@ -27,6 +27,18 @@ export async function dismissStartupGates(page: Page): Promise<void> {
       await page.waitForTimeout(600);
       continue;
     }
+    /*
+     * 投资插件的首启欢迎页是**独立于宿主首启门**的另一个模态：干净 DSH_HOME 上
+     * 打开图表之后才出现，遮罩会拦下标签条/顶栏的每一次点击。
+     */
+    const welcome = page.getByRole('dialog', { name: /Welcome to DSH Invest|欢迎使用 DSH Invest/ });
+    if (await welcome.count()) {
+      const close = welcome.getByRole('button', { name: /^Close$|^关闭$/ }).first();
+      if (await close.count()) await close.click({ timeout: 4_000 }).catch(() => {});
+      else await page.keyboard.press('Escape');
+      await page.waitForTimeout(500);
+      continue;
+    }
     const later = page.getByRole('button', { name: /Configure later|稍后配置/ });
     if (await later.count()) {
       await later.first().click({ timeout: 4_000 }).catch(() => {});

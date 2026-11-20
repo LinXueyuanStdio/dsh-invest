@@ -29,6 +29,19 @@ describe('Binance 推送', () => {
       .toBe('wss://fstream.binance.com/ws/ethusdt@kline_1d');
   });
 
+  it('COIN-M 走 dstream，频道名保留下划线', () => {
+    const streams = binanceStreams();
+    expect(streams.coinm.url({ ticker: 'BTCUSD_PERP', timeframe: '1' }))
+      .toBe('wss://dstream.binance.com/ws/btcusd_perp@kline_1m');
+    expect(streams.coinm.batch?.channel({ ticker: 'BTCUSD_PERP', timeframe: '240' }))
+      .toBe('btcusd_perp@kline_4h');
+    // 回归：现货/永续的归一仍在（`BTC/USDT` → `btcusdt`）。
+    expect(streams.spot.batch?.channel({ ticker: 'BTC/USDT', timeframe: '1' })).toBe('btcusdt@kline_1m');
+    // 带 venue 段时去掉它，但保留 `_`。
+    expect(streams.coinm.batch?.channel({ ticker: 'BINANCE:BTCUSD_PERP', timeframe: '1' }))
+      .toBe('btcusd_perp@kline_1m');
+  });
+
   it('不支持的周期拼不出 URL（调用方回退轮询）', () => {
     expect(binanceStream('binance', 'wss://example').url({ ticker: 'BTCUSDT', timeframe: '2' }))
       .toBeUndefined();

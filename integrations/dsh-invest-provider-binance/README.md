@@ -23,15 +23,30 @@ node packages/dsh-invest/scripts/migrate-binance-identity.mjs <workspace> --writ
 
 | manifest facet | 内容 |
 | --- | --- |
-| `catalog` / `history` / `snapshot` | 现货与 USDⓈ-M 的公开行情；COIN-M 三个切面都不可读，只回填湖 |
-| `stream` | 现货 / USDⓈ-M 的 K 线推送；一条连接只装一个市场 |
-| `lake` | 三个驱动（spot / usdm / coinm）；COIN-M 只回填，不声明热读 `maps` |
-| `execution` | `paper`（仅现货与 USDⓈ-M）/ `testnet` / `live` 执行器 + Binance 交易所适配器 |
+| `catalog` / `history` / `snapshot` | 现货、USDⓈ-M 与 COIN-M 的公开行情（三个市场都可读） |
+| `stream` | 现货 / USDⓈ-M / COIN-M 的 K 线推送；一条连接只装一个市场（三个 origin） |
+| `lake` | 三个驱动（spot / usdm / coinm），三个市场都可热读 |
+| `execution` | `paper`（现货 / USDⓈ-M / COIN-M）/ `testnet` / `live` 执行器 + Binance 交易所适配器；`instrumentIdOf` 提供图表下单的标的身份 |
 | `detail` | 盘口 + 币种资料 + Binance 公告 |
 
 市场写在 ticker 里：`BINANCE:BTCUSDT`（现货）、`BINANCE:linear-usdt:BTCUSDT`
-（USDⓈ-M）、`BINANCE:inverse-btc:BTCUSD_PERP`（COIN-M）。上游 API 前会摘掉
-`linear-usdt:` 前缀；不再接受 `BINANCEFUTURES:` 这类旧 venue 名。
+（USDⓈ-M）、`BINANCE:BTCUSD_PERP`（COIN-M —— `_PERP` 自证市场，**不加**市场键
+前缀）。上游 API 前会摘掉 `linear-usdt:` 前缀；不再接受 `BINANCEFUTURES:` 这类
+旧 venue 名。
+
+### COIN-M 的单位（与现货 / USDⓈ-M 不同）
+
+| 位置 | 单位 | 说明 |
+| --- | --- | --- |
+| K 线 `volume` | **币**（BTC） | dapi 第 8 列就是币量；第 6 列是张数，不用 |
+| K 线成交额 | 省略 | 上游不给 USD 额；拿币量或张数冒充会让同一个字段变意思 |
+| 24h 快照 `quoteVolume` | USD | `baseVolume × weightedAvgPrice` |
+| 24h 量 / 额（详情） | 币 / USD | 同上两个字段 |
+| 盘口数量 | **币**（已换算） | dapi 给的是张；按 `张 × contractSize / price` 折算，面值读不到就报可重试的失败 |
+
+交易面（下单 / 持仓 / 风控白名单）用另一套写法：行情面 ticker 由
+`execution.instrumentIdOf` 折成 `BTC/USD:BTC`（反向永续）或 `BTC/USDT`（现货与
+USDⓈ-M），图表下单不再自己拼字符串。
 
 ### 标的详情：盘口 + 币种资料 + Binance 公告
 

@@ -136,8 +136,8 @@ describe('apply', () => {
     expect(lake.caps).toMatchObject({
       markets: ['spot', 'linear-usdt', 'inverse-btc'],
       kinds: ['trade'],
-      backfillOnlyMarkets: ['inverse-btc'],
     });
+    expect(lake.caps.backfillOnlyMarkets).toBeUndefined();
     const created = lake.create({ fetchJson: async () => ({ status: 200, body: { symbols: [] } }) });
     const drivers = Array.isArray(created) ? created : [created];
     expect(drivers.map((driver) => driver.marketTypes)).toEqual([['spot'], ['usdm'], ['coinm']]);

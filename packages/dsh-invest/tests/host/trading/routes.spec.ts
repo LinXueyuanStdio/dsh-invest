@@ -19,7 +19,7 @@ interface CallResult {
 
 const TEST_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
 
-async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry } = {}): Promise<CallResult> {
+async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; instrumentIdOf?: (venue: string, ticker: string) => string | undefined } = {}): Promise<CallResult> {
   const req = {
     method: options.method ?? 'GET',
     url: route,
@@ -41,6 +41,7 @@ async function call(route: string, options: { method?: string; body?: unknown; r
   const promise = handleTradingRoute(req as never, res as never, route, options.runtime ?? runtime, {
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.backtestEngines === undefined ? {} : { backtestEngines: options.backtestEngines }),
+    ...(options.instrumentIdOf === undefined ? {} : { instrumentIdOf: options.instrumentIdOf }),
   });
   if (options.rawBody !== undefined || options.body !== undefined) {
     let body = options.body;
@@ -1132,4 +1133,29 @@ describe('trading routes', () => {
     await expect(call('/trading/protective-orders/missing', { method: 'DELETE', headers: { 'x-dsh-invest-session': 's1' } })).resolves.toMatchObject({ status: 404 });
   });
 
+});
+
+
+describe('/trading/instrument', () => {
+  const resolver = (venue: string, ticker: string): string | undefined =>
+    venue === 'binance' && ticker === 'BTCUSD_PERP' ? 'BTC/USD:BTC' : undefined;
+
+  it('把行情面 ticker 折成交易面 instrumentId（venue 段大小写不敏感）', async () => {
+    const result = await call('/trading/instrument?instrument=BINANCE:BTCUSD_PERP', { instrumentIdOf: resolver });
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ ok: true, instrumentId: 'BTC/USD:BTC' });
+  });
+
+  it('认不出的标的 / 缺参数 / 没接能力都是 404，不编一个 id', async () => {
+    expect((await call('/trading/instrument?instrument=BINANCE:NOPE', { instrumentIdOf: resolver })).status).toBe(404);
+    expect((await call('/trading/instrument', { instrumentIdOf: resolver })).status).toBe(404);
+    const unsupported = await call('/trading/instrument?instrument=BINANCE:BTCUSD_PERP');
+    expect(unsupported.status).toBe(404);
+    expect(unsupported.body.code).toBe('unknown-instrument');
+  });
+
+  it('只接受 GET/HEAD', async () => {
+    const result = await call('/trading/instrument?instrument=BINANCE:BTCUSD_PERP', { method: 'POST', instrumentIdOf: resolver });
+    expect(result.status).toBe(405);
+  });
 });

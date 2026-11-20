@@ -25,8 +25,8 @@ import type {
   TradingAccount,
   TradingExecutor,
 } from 'dsh-invest';
-import { binanceSymbol } from './binance-rest.ts';
-import { paperInstrumentIdOf, paperMatchBar, paperPriceOf, paperSizeOrder, paperVenueOf } from './binance-paper-shared.ts';
+import { binanceCoinmInstrument, binanceCoinmSymbol } from '../shared/market.ts';
+import { paperMatchBar, paperPriceOf, paperSizeOrder, paperVenueOf } from './binance-paper-shared.ts';
 import { executionError, paperExecutionError } from './execution-error.ts';
 
 /** 一张反向合约缺省多少 USD；BTCUSD_PERP 就是 100。 */
@@ -112,7 +112,7 @@ function parseState(raw: unknown): { book: CoinmRunBook; marks: Map<string, numb
     const qty = position['qty'];
     const avgPrice = position['avgPrice'];
     if (typeof instrumentId !== 'string' || !finite(qty) || qty === 0 || !finite(avgPrice)) return fail();
-    const symbol = binanceSymbol(instrumentId);
+    const symbol = binanceCoinmSymbol(instrumentId);
     positions[symbol] = {
       qty,
       avgPrice,
@@ -193,7 +193,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     if (cached !== undefined && at - cached.at < MARK_TTL_MS) return cached.price;
     if (data === undefined) return cached?.price ?? fallback;
     try {
-      const bar = await data.bar(options.venue, 'coinm', paperInstrumentIdOf(symbol));
+      const bar = await data.bar(options.venue, 'coinm', symbol);
       if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
       marks.set(symbol, { at, price: bar.close });
       return bar.close;
@@ -248,7 +248,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       }
       let records: readonly PaperFundingRecord[] | undefined;
       try {
-        records = await data.funding(options.venue, 'coinm', paperInstrumentIdOf(symbol), cursor, at);
+        records = await data.funding(options.venue, 'coinm', symbol, cursor, at);
       } catch {
         continue;
       }
@@ -286,7 +286,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
 
   function applyFill(book: CoinmRunBook, intent: OrderIntent, price: number, at: number, fallbackLeverage?: number): OrderFill {
     const size = book.contractSize;
-    const symbol = binanceSymbol(intent.instrumentId);
+    const symbol = binanceCoinmSymbol(intent.instrumentId);
     const current = book.positions[symbol];
     const held = current?.qty ?? 0;
     const signed = intent.side === 'buy' ? intent.qty : -intent.qty;
@@ -366,7 +366,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       const mark = await markOf(symbol, position.avgPrice);
       unrealized += pnlOf(position.qty, position.avgPrice, mark, book.contractSize);
       positions.push({
-        instrumentId: paperInstrumentIdOf(symbol),
+        instrumentId: binanceCoinmInstrument(symbol),
         qty: position.qty,
         avgPrice: position.avgPrice,
         markPrice: mark,
@@ -404,7 +404,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       let price: number;
       let adjusted: OrderIntent = intent;
       if (data !== undefined) {
-        const bar: PaperBar | undefined = await data.bar(options.venue, 'coinm', intent.instrumentId);
+        const bar: PaperBar | undefined = await data.bar(options.venue, 'coinm', binanceCoinmSymbol(intent.instrumentId));
         if (bar === undefined) {
           const reference = paperPriceOf(intent);
           if (!Number.isFinite(reference) || reference <= 0) throw executionError('rejected', 'binance-paper-price-required');
@@ -413,7 +413,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         const matched = paperMatchBar(intent, bar);
         if ('error' in matched) throw paperExecutionError(matched.error);
         price = matched.price;
-        const instrument = await data.instrument(options.venue, 'coinm', intent.instrumentId);
+        const instrument = await data.instrument(options.venue, 'coinm', binanceCoinmSymbol(intent.instrumentId));
         if (instrument?.contractSize !== undefined && instrument.contractSize > 0) {
           book.contractSize = instrument.contractSize;
         }
@@ -460,7 +460,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       const positions: CoinmStateBlob['positions'] = Object.entries(book.positions).map(([symbol, position]) => {
         const markPrice = marks.get(symbol)?.price ?? position.avgPrice;
         return {
-          instrumentId: paperInstrumentIdOf(symbol),
+          instrumentId: binanceCoinmInstrument(symbol),
           qty: position.qty,
           avgPrice: position.avgPrice,
           leverage: position.leverage,

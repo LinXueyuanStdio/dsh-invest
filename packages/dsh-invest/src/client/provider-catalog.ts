@@ -138,7 +138,7 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     order: 10,
     chips: ['quote', 'trading'],
     summary: { zh: '加密现货/永续 K 线；可接实盘或测试网账户下单。', en: 'Crypto spot/perpetual bars; connect a live or testnet account to trade.' },
-    coverage: { zh: '现货、USDⓈ-M 永续、COIN-M；K 线与交易', en: 'Spot, USDⓈ-M perpetuals, COIN-M; bars and trading' },
+    coverage: { zh: '现货、USDⓈ-M 永续、COIN-M；K 线、详情与交易', en: 'Spot, USDⓈ-M perpetuals, COIN-M; bars, detail and trading' },
     docs: `${REPO}/integrations/dsh-invest-provider-binance`,
     configurable: true,
   },

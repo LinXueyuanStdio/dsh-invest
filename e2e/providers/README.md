@@ -1,10 +1,11 @@
 # e2e/providers —— 每个 provider 一条「点得开」的故事
 
-八条故事,一条一个源:**搜到它的一只标的 → 点中 → 图上画出 K 线**,每一步留一张截图。
+九条故事,一条一个源（`11` 与 `01` 同一个源的两个市场）:**搜到它的一只标的 → 点中 → 图上画出 K 线**,每一步留一张截图。
 
 | 文件 | 源 | 检索词 | 需要什么 |
 |---|---|---|---|
 | `01-binance.spec.ts` | Binance | `ETHUSDT` | 公网 |
+| `11-binance-coinm.spec.ts` | Binance COIN-M（dapi） | `BTCUSD_PERP` | 公网 |
 | `02-ccxt.spec.ts` | CCXT(coinbase) | `BTC/USDT` | 公网(默认走 mock) |
 | `03-tencent.spec.ts` | 腾讯 A 股 | `600519` | 公网 |
 | `04-eastmoney.spec.ts` | 东方财富 ETF | `510050` | 公网 |

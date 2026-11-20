@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **COIN-M 接入行情面**：`catalog` / `history` / `snapshot` / `stream` / `lake` 与
+  详情都覆盖三个市场。dapi 的 `exchangeInfo` 用 `contractStatus`（没有 `status`）、
+  `ticker/24hr` 没有 `quoteVolume`、K 线第 8 列是**币量**——三处都按币本位口径处理：
+  K 线量=币、成交额省略、24h 额=`baseVolume × weightedAvgPrice`、盘口由张换算成币。
+- **交易面标的身份**：行情面 ticker 经 `execution.instrumentIdOf` 折成
+  `BTC/USD:BTC`（COIN-M）/ `BTC/USDT`（现货与 USDⓈ-M）。`paper:binance:coinm`
+  的账本键改用 DAPI 符号、持仓与成交报统一形式；旧的 `BTCUSDPERP` 形式不再产生。
+  图表下单通过 `/trading/instrument` 取这个映射，宿主没有这条路由时回退原启发式。
+- 湖的币本位驱动按市场区分 `quoteAsset`（`USD`），名录不再恒为空。
+
 - 诊断改走宿主 context 的 `ctx.logger`（缺席时 console 后备）；不再直接写 console。
 
 - **凭据交给 provider**：三个执行器与交易所适配器改用 `ctx.invest.credentialStore`，记录按连接共享，环境变量前缀（`BINANCE*` / `BINANCE_FUTURES*` / `BINANCE_COINM*`）只作默认值；核心不再保存 `credentials.json`。

@@ -8,7 +8,7 @@
  * @module dsh-invest-provider-binance/host/venue
  */
 
-import type { Venue, VenueTicker } from 'dsh-invest';
+import type { FeedBar, Venue, VenueTicker } from 'dsh-invest';
 import {
   exchangeEntriesOf,
   normalizeBars,
@@ -239,5 +239,120 @@ export function binanceFuturesVenue(baseUrl: string): Venue {
     parseSymbols(payload) {
       return binanceSymbols(payload, true);
     },
+  };
+}
+
+/*
+ * COIN-M（反向永续）与现货 / USDⓈ-M 的差别全在**单位和字段名**上，不另立身份：
+ *  · dapi 的 `exchangeInfo` 用 `contractStatus`，**没有** `status` 字段；
+ *  · `ticker/24hr` 没有 `quoteVolume`，只有 `baseVolume`（币）与 `weightedAvgPrice`；
+ *  · K 线的第 8 列是**币**成交量（BTC），不是计价货币成交额 —— 拿它当 `quoteVolume`
+ *    会把「11,655 BTC」说成「11,655 USD」。
+ * ticker 用 Binance 原生写法（`BTCUSD_PERP`），已经能自证市场，不需要市场键前缀。
+ */
+
+/** dapi 的 `exchangeInfo`：只留 `TRADING` 的 PERPETUAL（交割合约不进选择器）。 */
+export function binanceCoinmSymbols(payload: unknown): VenueSymbol[] {
+  return exchangeEntriesOf(payload)
+    .filter((entry) => entry['contractStatus'] === 'TRADING' && entry['contractType'] === 'PERPETUAL')
+    .map((entry) => {
+      const ticker = symbolText(entry['symbol'], 'symbol');
+      const pair = pairOf(entry['baseAsset'], entry['quoteAsset'], ticker);
+      const mintick = binanceTickOf(entry);
+      const base = { ticker, description: `${pair} Perpetual`, type: 'crypto' };
+      return mintick === undefined ? base : { ...base, mintick };
+    });
+}
+
+/**
+ * dapi 的 `ticker/24hr` → 宿主快照行。
+ *
+ * 成交额要自己折：`baseVolume`（币）× `weightedAvgPrice`（USD/币）= USD 名义额。
+ * 两者缺一个就省略 —— 不把「张数」或「币数」塞进 `quoteVolume`。
+ * @param payload - 上游 JSON。
+ * @returns 快照行；坏行丢掉。
+ */
+export function binanceCoinmTickers(payload: unknown): VenueTicker[] {
+  if (!Array.isArray(payload)) return [];
+  return payload.flatMap((row): VenueTicker[] => {
+    if (typeof row !== 'object' || row === null) return [];
+    const item = row as Record<string, unknown>;
+    const ticker = typeof item['symbol'] === 'string' ? item['symbol'] : '';
+    const price = Number(item['lastPrice']);
+    if (ticker === '' || !Number.isFinite(price)) return [];
+    const pct = Number(item['priceChangePercent']);
+    const baseVolume = Number(item['baseVolume']);
+    const avgPrice = Number(item['weightedAvgPrice']);
+    const turnover = Number.isFinite(baseVolume) && Number.isFinite(avgPrice) && baseVolume > 0 && avgPrice > 0
+      ? baseVolume * avgPrice
+      : undefined;
+    return [{
+      ticker,
+      price,
+      ...(Number.isFinite(pct) ? { changePct: pct } : {}),
+      ...(turnover === undefined ? {} : { quoteVolume: turnover }),
+    }];
+  });
+}
+
+/**
+ * dapi 的 K 线 → 宿主 `FeedBar`。
+ *
+ * `volume` 取第 8 列（**币**），这样 `BTCUSD_PERP` 与 `BTCUSDT` 的量都按 BTC 计、
+ * 可比；拿张数会让两者差三个数量级。计价成交额上游不直接给（第 8 列是币量），
+ * 所以不写 `quoteVolume` —— 缺省 = 源不提供，与「0 成交」不是一回事。
+ * @param payload - 上游 JSON。
+ * @returns 升序去重的 K 线。
+ */
+export function binanceCoinmBars(payload: unknown): FeedBar[] {
+  return normalizeBars(rowsOf(payload).map((row, index) => {
+    const where = `Binance COIN-M 第 ${index} 行`;
+    return {
+      time: numberOf(row[0], `${where}的 openTime`),
+      open: numberOf(row[1], `${where}的 open`),
+      high: numberOf(row[2], `${where}的 high`),
+      low: numberOf(row[3], `${where}的 low`),
+      close: numberOf(row[4], `${where}的 close`),
+      volume: numberOf(row[7], `${where}的 quoteVolume(币量)`),
+    };
+  }));
+}
+
+/**
+ * Binance COIN-M 反向永续的公开 K 线。
+ * @param baseUrl - dapi origin（设置页可改）。
+ */
+export function binanceCoinmVenue(baseUrl: string): Venue {
+  return {
+    id: 'binance',
+    provider: 'binance',
+    timeframes: Object.keys(BINANCE_INTERVALS),
+    maxLimit: 1500,
+    symbolIcon: 'https://crypto-icons.ledger.com/{base}.png',
+    notCoveredStatus: [400, 404],
+
+    request(query) {
+      const params = new URLSearchParams({
+        symbol: query.ticker,
+        interval: BINANCE_INTERVALS[query.timeframe] ?? query.timeframe,
+        limit: String(query.limit),
+        startTime: String(query.from),
+        endTime: String(query.to),
+      });
+      return { url: `${baseUrl}/dapi/v1/klines?${params.toString()}` };
+    },
+
+    symbolsRequest() {
+      return { url: `${baseUrl}/dapi/v1/exchangeInfo` };
+    },
+
+    parseSymbols: binanceCoinmSymbols,
+
+    tickers: {
+      request: () => ({ url: `${baseUrl}/dapi/v1/ticker/24hr` }),
+      parse: binanceCoinmTickers,
+    },
+
+    parse: binanceCoinmBars,
   };
 }

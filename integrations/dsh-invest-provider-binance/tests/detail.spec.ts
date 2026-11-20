@@ -1,8 +1,9 @@
-import { describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DetailLivePorts, DetailPorts, DetailProvider, DetailQuery } from 'dsh-invest';
 import {
   BINANCE_DETAIL_ID,
   binanceDetailProvider,
+  clearCoinmContractSizeCache,
   parseBinanceDepth,
   parseBinanceTicker,
 } from '../src/host/detail.ts';
@@ -108,8 +109,9 @@ describe('binance depth provider', () => {
     expect(provider.accepts({ venue: 'binance-testnet', ticker: 'BTCUSDT' })).toBe(true);
     expect(provider.accepts({ venue: 'binance', ticker: 'ETHBTC' })).toBe(true);
     expect(provider.accepts({ venue: 'binancefutures', ticker: 'ETHUSDT' })).toBe(false);
-    // COIN-M 的详情面（dapi depth）本 provider 没有实现。
-    expect(provider.accepts({ venue: 'binance', ticker: 'BTCUSD_PERP' })).toBe(false);
+    // COIN-M 走 dapi：`_PERP` 后缀自证市场，不需要市场键前缀。
+    expect(provider.accepts({ venue: 'binance', ticker: 'BTCUSD_PERP' })).toBe(true);
+    expect(provider.accepts({ venue: 'binance-testnet', ticker: 'BTCUSD_PERP' })).toBe(false);
     expect(provider.accepts({ venue: 'binance-testnet', ticker: 'linear-usdt:BTCUSDT' })).toBe(false);
     expect(provider.accepts({ venue: 'binance', ticker: 'AAPL' })).toBe(false);
     expect(provider.accepts({ venue: 'binance', ticker: '600519' })).toBe(false);
@@ -407,5 +409,80 @@ describe('binance depth live', () => {
     }));
     handle?.close();
     expect(socket.close).toHaveBeenCalled();
+  });
+});
+
+
+describe('Binance COIN-M 详情（dapi）', () => {
+  const coinmDepth = {
+    lastUpdateId: 1,
+    bids: [['59073.6', '1646']],
+    asks: [['59073.7', '2688']],
+  };
+  const coinmTicker = {
+    symbol: 'BTCUSD_PERP',
+    lastPrice: '59099.7',
+    priceChangePercent: '-6.173',
+    priceChange: '-3888.0',
+    openPrice: '62987.7',
+    highPrice: '63324.2',
+    lowPrice: '58662.3',
+    baseVolume: '20706.9',
+    weightedAvgPrice: '61270.42007260',
+    volume: '12687218',
+    closeTime: CLOSE_TIME,
+  };
+  const exchangeInfo = {
+    symbols: [
+      { symbol: 'BTCUSD_PERP', contractSize: 100 },
+      { symbol: 'AAVEUSD_PERP', contractSize: 10 },
+    ],
+  };
+
+  function coinmReply(url: string): Reply {
+    if (url.includes('/exchangeInfo')) return { status: 200, body: exchangeInfo };
+    if (url.includes('/depth')) return { status: 200, body: coinmDepth };
+    return { status: 200, body: coinmTicker };
+  }
+
+  beforeEach(() => {
+    clearCoinmContractSizeCache();
+  });
+
+  test('端点走 dapi，档位从「张」折成「币」，量额按 baseVolume / weightedAvgPrice', async () => {
+    const provider = binanceDetailProvider();
+    const { ports, calls } = fakePorts(coinmReply);
+    const result = await depthOf(provider)(query({ venue: 'binance', ticker: 'BTCUSD_PERP' }), ports);
+    expect(result.ok).toBe(true);
+    expect(calls.some((url) => url.includes('/dapi/v1/depth?symbol=BTCUSD_PERP&limit=5'))).toBe(true);
+    expect(calls.some((url) => url.includes('/dapi/v1/ticker/24hr?symbol=BTCUSD_PERP'))).toBe(true);
+    expect(calls.some((url) => url.includes('/dapi/v1/exchangeInfo'))).toBe(true);
+    if (!result.ok) return;
+    const data = result.data;
+    // 1646 张 × 100 USD / 59073.6 = 2.786 币
+    expect(data.bids[0]?.price).toBe(59073.6);
+    expect(data.bids[0]?.volume).toBeCloseTo(2.7864, 3);
+    expect(data.volume).toBe(20706.9);
+    expect(Math.round((data.turnover ?? 0) / 1e6)).toBe(1269);
+    expect(data.currency).toBe('USD');
+  });
+
+  test('面值读不到时给可重试的失败，不把张数当币画出来', async () => {
+    const provider = binanceDetailProvider();
+    const { ports } = fakePorts((url) => (url.includes('/exchangeInfo')
+      ? { status: 500, body: {} }
+      : coinmReply(url)));
+    const result = await depthOf(provider)(query({ venue: 'binance', ticker: 'BTCUSD_PERP' }), ports);
+    expect(result).toMatchObject({ ok: false, code: 'upstream-error', retryable: true });
+  });
+
+  test('ticker 解析按市场切换字段：币本位量取 baseVolume', () => {
+    const coinm = parseBinanceTicker(coinmTicker, 'coinm');
+    expect(coinm).toMatchObject({ last: 59099.7, changePct: -6.173, volume: 20706.9 });
+    expect(Math.round((coinm?.turnover ?? 0) / 1e6)).toBe(1269);
+    // 同一份响应按现货解析时，`quoteVolume` 不存在 → 成交额省略，量取 `volume`（张）。
+    const spot = parseBinanceTicker(coinmTicker);
+    expect(spot?.turnover).toBeUndefined();
+    expect(spot?.volume).toBe(12_687_218);
   });
 });

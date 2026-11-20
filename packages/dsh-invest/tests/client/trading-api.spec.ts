@@ -24,6 +24,18 @@ describe('trading api', () => {
     await expect(array.readState()).rejects.toThrow('形状不符');
   });
 
+  it('resolves the trading-side instrument id, and treats every failure as “no mapping”', async () => {
+    const ok = apiWith({ ok: true, instrumentId: 'BTC/USD:BTC' });
+    await expect(ok.api.instrumentIdOf?.({ instrument: 'BINANCE:BTCUSD_PERP' })).resolves.toBe('BTC/USD:BTC');
+    expect(ok.calls[0]?.url).toBe('/dsh-invest/trading/instrument?instrument=BINANCE%3ABTCUSD_PERP');
+
+    // 404 / 空白 / 形状不符都归 undefined：调用方有回退，这条请求不该进错误态。
+    const missing = apiWith({ code: 'unknown-instrument' }, { ok: false, status: 404 });
+    await expect(missing.api.instrumentIdOf?.({ instrument: 'BINANCE:NOPE' })).resolves.toBeUndefined();
+    await expect(apiWith({ ok: true, instrumentId: '  ' }).api.instrumentIdOf?.({ instrument: 'X:Y' })).resolves.toBeUndefined();
+    await expect(apiWith({ ok: true }).api.instrumentIdOf?.({ instrument: 'X:Y' })).resolves.toBeUndefined();
+  });
+
   it('probes the egress IP on the path the form selected', async () => {
     const global = apiWith({ ip: '203.0.113.7', ipv4: '203.0.113.7', ipv6: '2001:db8::1', source: 'ipify', at: 1 });
     await expect(global.api.egressIp?.()).resolves.toEqual({

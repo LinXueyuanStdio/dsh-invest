@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BINANCE_INTERVALS,
+  binanceCoinmBars,
+  binanceCoinmSymbols,
+  binanceCoinmTickers,
+  binanceCoinmVenue,
   binanceFuturesVenue,
   binanceTestnetVenue,
   binanceVenue,
@@ -180,5 +185,84 @@ describe('24 小时快照', () => {
     expect(venue.tickers?.request().url).toBe('https://testnet.binance.vision/api/v3/ticker/24hr');
     // 湖是线上行情:测试网必须摘掉,快照则用自己那个 base。
     expect(venue.lake).toBeUndefined();
+  });
+});
+
+
+describe('Binance COIN-M venue', () => {
+  const COINM = binanceCoinmVenue('https://dapi.binance.com');
+
+  it('请求打 /dapi/v1/klines，symbol 保留下划线', () => {
+    const request = COINM.request!({
+      ticker: 'BTCUSD_PERP',
+      timeframe: '240',
+      from: 1_600_000_000_000,
+      to: 1_600_100_000_000,
+      limit: 200,
+    });
+    const url = new URL(request.url);
+    expect(url.origin).toBe('https://dapi.binance.com');
+    expect(url.pathname).toBe('/dapi/v1/klines');
+    expect(url.searchParams.get('symbol')).toBe('BTCUSD_PERP');
+    expect(url.searchParams.get('interval')).toBe('4h');
+    expect(COINM.maxLimit).toBe(1500);
+    // 与现货同一张周期表：合并后的 timeframe 交集不会因为多一个市场缩水。
+    expect(COINM.timeframes).toEqual(Object.keys(BINANCE_INTERVALS));
+  });
+
+  it('目录只留 contractStatus=TRADING 的 PERPETUAL，交割合约不进选择器', () => {
+    const rows = binanceCoinmSymbols({
+      symbols: [
+        {
+          symbol: 'BTCUSD_PERP', pair: 'BTCUSD', contractType: 'PERPETUAL', contractStatus: 'TRADING',
+          baseAsset: 'BTC', quoteAsset: 'USD', contractSize: 100,
+          filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.1' }],
+        },
+        {
+          symbol: 'AAVEUSD_PERP', pair: 'AAVEUSD', contractType: 'PERPETUAL', contractStatus: 'TRADING',
+          baseAsset: 'AAVE', quoteAsset: 'USD', contractSize: 10,
+          filters: [{ filterType: 'PRICE_FILTER', tickSize: '0.01' }],
+        },
+        {
+          symbol: 'BNBUSD_261225', pair: 'BNBUSD', contractType: 'CURRENT_QUARTER', contractStatus: 'TRADING',
+          baseAsset: 'BNB', quoteAsset: 'USD', filters: [],
+        },
+        {
+          symbol: 'XRPUSD_PERP', pair: 'XRPUSD', contractType: 'PERPETUAL', contractStatus: 'SETTLING',
+          baseAsset: 'XRP', quoteAsset: 'USD', filters: [],
+        },
+      ],
+    });
+    expect(rows.map((row) => row.ticker)).toEqual(['BTCUSD_PERP', 'AAVEUSD_PERP']);
+    expect(rows[0]).toMatchObject({ description: 'BTC / USD Perpetual', type: 'crypto', mintick: 0.1 });
+  });
+
+  it('K 线的量取第 8 列（币），不把币量当计价成交额', () => {
+    const bars = binanceCoinmBars([[
+      1795046400000, '62953.7', '63980.7', '61312.2', '61881.5',
+      '7318999', 1795132799999, '11655.39461613', '220766', '3486547', '5549.68363826', '0',
+    ]]);
+    expect(bars[0]).toEqual({
+      time: 1795046400000,
+      open: 62953.7,
+      high: 63980.7,
+      low: 61312.2,
+      close: 61881.5,
+      volume: 11655.39461613,
+    });
+    expect(bars[0]!.quoteVolume).toBeUndefined();
+  });
+
+  it('快照的成交额 = baseVolume × weightedAvgPrice（USD）；缺字段时省略', () => {
+    const [row, missing] = binanceCoinmTickers([
+      {
+        symbol: 'BTCUSD_PERP', lastPrice: '59099.7', priceChangePercent: '-6.173',
+        baseVolume: '20706.9', weightedAvgPrice: '61270.42007260', volume: '12687218',
+      },
+      { symbol: 'ETHUSD_PERP', lastPrice: '2000', priceChangePercent: '1' },
+    ]);
+    expect(row).toMatchObject({ ticker: 'BTCUSD_PERP', price: 59099.7, changePct: -6.173 });
+    expect(Math.round(row!.quoteVolume! / 1e6)).toBe(1269);
+    expect(missing?.quoteVolume).toBeUndefined();
   });
 });

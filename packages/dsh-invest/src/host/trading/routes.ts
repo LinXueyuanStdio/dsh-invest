@@ -158,6 +158,11 @@ export async function handleTradingRoute(
     readonly sources?: readonly PluginSourceInfo[];
     /** 行情湖；`/executors` 用它补 kinds/timeframes/symbols/coverage。 */
     readonly lake?: LakeRouteDeps;
+    /**
+     * 行情面 ticker → 交易面 instrumentId（`GET /trading/instrument`）。
+     * 缺席时这条路由回 404，界面回退，而不是假装解析成功。
+     */
+    readonly instrumentIdOf?: (venue: string, ticker: string) => string | undefined;
   } = {},
 ): Promise<boolean> {
   if (route !== '/trading' && !route.startsWith('/trading/')) return false;
@@ -171,6 +176,34 @@ export async function handleTradingRoute(
   const path = (route.split('?')[0] ?? route).slice('/trading'.length) || '/';
 
   try {
+    /*
+     * 图表下单要的是**交易面** instrumentId，而图表只给出行情面 ticker
+     * （`BINANCE:BTCUSD_PERP`）。这个映射是交易所知识，只能在 provider 里；
+     * 这条路由把它转出去，端点数据（图表 → 下单 → 风控白名单 → 持仓匹配）
+     * 因此不会再各写一份字符串拼接。
+     */
+    if (path === '/instrument') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      if (options.instrumentIdOf === undefined) {
+        send(res, 404, { code: 'unknown-instrument', message: '这个部署没有提供标的身份映射。' });
+        return true;
+      }
+      const raw = new URL(req.url ?? '/', 'http://localhost').searchParams.get('instrument') ?? '';
+      const colon = raw.indexOf(':');
+      const venue = colon < 0 ? '' : raw.slice(0, colon).trim().toLowerCase();
+      const ticker = colon < 0 ? '' : raw.slice(colon + 1).trim();
+      const instrumentId = venue === '' || ticker === '' ? undefined : options.instrumentIdOf(venue, ticker);
+      if (instrumentId === undefined) {
+        send(res, 404, { code: 'unknown-instrument', message: `${raw.trim() || '(空)'} 没有交易面的标的身份。` });
+        return true;
+      }
+      send(res, 200, { ok: true, instrumentId });
+      return true;
+    }
+
     if (path === '/backtest-engines') {
       if (method !== 'GET' && method !== 'HEAD') {
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
