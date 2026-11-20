@@ -168,6 +168,8 @@ export interface PaperInstrument {
   readonly minNotional?: number;
   readonly pricePrecision?: number;
   readonly quantityPrecision?: number;
+  /** 反向合约每张多少 USD（COIN-M）；缺省时由执行器按 100 兜底。 */
+  readonly contractSize?: number;
 }
 
 /** 一条本地资金费结算记录（湖的 funding 序列）。 */

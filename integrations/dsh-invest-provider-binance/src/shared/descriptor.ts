@@ -51,9 +51,10 @@ export const EXECUTOR_SEGMENT: Readonly<Record<MarketKey, string>> = {
   [INVERSE_MARKET]: 'coinm',
 };
 
-/** 某个市场真正支持的模式：COIN-M 没有本地模拟盘。 */
+/** 某个市场真正支持的模式：现货、USDⓈ-M 与 COIN-M 都有本地模拟盘。 */
 export function binanceModesFor(market: MarketKey): readonly ExecutionMode[] {
-  return market === INVERSE_MARKET ? ['testnet', 'live'] : EXECUTION_MODES;
+  void market;
+  return EXECUTION_MODES;
 }
 
 /** 模式 × 市场 → 执行器 id（manifest 投影与 adapter.executorIds 的唯一来源）。 */

@@ -67,13 +67,13 @@ describe('apply', () => {
     expect(execution.executorId!('live', 'inverse-btc')).toBe('live:binance:coinm');
     expect(execution.modesFor!('spot')).toEqual(['paper', 'testnet', 'live']);
     expect(execution.modesFor!('linear-usdt')).toEqual(['paper', 'testnet', 'live']);
-    expect(execution.modesFor!('inverse-btc')).toEqual(['testnet', 'live']);
+    expect(execution.modesFor!('inverse-btc')).toEqual(['paper', 'testnet', 'live']);
 
     const adapter = execution.adapter!;
     expect(adapter.id).toBe('binance');
     expect(execution.credential).toEqual(adapter.credentialFields);
     expect(adapter.executorIds).toEqual([
-      'paper:binance:spot', 'paper:binance:usdm',
+      'paper:binance:spot', 'paper:binance:usdm', 'paper:binance:coinm',
       'testnet:binance:spot', 'testnet:binance:usdm', 'testnet:binance:coinm',
       'live:binance:spot', 'live:binance:usdm', 'live:binance:coinm',
     ]);
@@ -84,10 +84,11 @@ describe('apply', () => {
         expect(adapter.executorIds).toContain(execution.executorId!(mode, market));
       }
     }
-    expect(adapter.executorIds).not.toContain('paper:binance:coinm');
+    // COIN-M 现在也有本地模拟盘，adapter 必须声明它。
+    expect(adapter.executorIds).toContain('paper:binance:coinm');
   });
 
-  it('createIn 分派到现货 / USDⓈ-M / COIN-M；coinm 没有 paper', () => {
+  it('createIn 分派到现货 / USDⓈ-M / COIN-M；三个市场都有 paper', () => {
     const { ctx, manifests } = host();
     apply(ctx);
     const execution = manifests.find((one) => one.id === 'binance')!.facets.execution!;
@@ -120,7 +121,12 @@ describe('apply', () => {
     expect(liveCoinm.id).toBe('live:binance:coinm');
     expect(liveCoinm.mode).toBe('live');
 
-    expect(() => execution.createIn!('paper', 'inverse-btc', scope)).toThrow(/COIN-M/);
+    const paperCoinm = execution.createIn!('paper', 'inverse-btc', scope);
+    expect(paperCoinm.id).toBe('paper:binance:coinm');
+    expect(paperCoinm.mode).toBe('paper');
+    expect(paperCoinm.market).toBe('perp');
+    expect(paperCoinm.venue).toBe('binance');
+    expect(paperCoinm.snapshot).toBeTypeOf('function');
   });
 
   it('湖切面一个 create 返回 spot / usdm / coinm 三个驱动', () => {

@@ -292,8 +292,8 @@ export function createBinanceExchange(options: { readonly credentialStore?: Cred
     label: 'Binance',
     modes: ['live', 'testnet'],
     // 与 manifest 的执行器投影逐条对齐（含 paper）；交易账户页靠它隐藏「手工连接」。
-    // 从 `binanceModesFor` / `EXECUTOR_SEGMENT` 派生：COIN-M 没有本地模拟盘，
-    // 所以这里不会出现 `paper:binance:coinm`。
+    // 从 `binanceModesFor` / `EXECUTOR_SEGMENT` 派生；三个市场都有 paper，
+    // 所以这里会出现 `paper:binance:coinm`。
     executorIds: binanceExecutorIds(),
     credentialFields: BINANCE_CREDENTIAL_FIELDS,
     ...(options.credentialStore === undefined

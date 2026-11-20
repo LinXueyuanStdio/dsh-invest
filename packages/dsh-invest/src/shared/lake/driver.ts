@@ -167,6 +167,8 @@ export interface InstrumentFile {
   readonly minNotional?: number;
   readonly pricePrecision?: number;
   readonly quantityPrecision?: number;
+  /** 反向合约每张多少 USD（COIN-M）；没有它时模拟盘按 100 兜底。 */
+  readonly contractSize?: number;
   readonly listedAt?: number;
   readonly listings: readonly InstrumentListing[];
   readonly adjustments?: readonly Record<string, unknown>[];
