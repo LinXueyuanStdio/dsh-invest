@@ -138,9 +138,9 @@ describe('dataset 声明', () => {
 
 describe('paramsOf', () => {
   it('缺省 12；1 与 50 是边界', () => {
-    expect(paramsOf({})).toEqual({ limit: 12 });
-    expect(paramsOf({ limit: 1 })).toEqual({ limit: 1 });
-    expect(paramsOf({ limit: 50 })).toEqual({ limit: 50 });
+    expect(paramsOf({})).toEqual({ limit: 12, sort: 'market_cap' });
+    expect(paramsOf({ limit: 1 })).toEqual({ limit: 1, sort: 'market_cap' });
+    expect(paramsOf({ limit: 50 })).toEqual({ limit: 50, sort: 'market_cap' });
   });
 
   it('越界 / 非整数 / 字符串 / null → bad-args', () => {
