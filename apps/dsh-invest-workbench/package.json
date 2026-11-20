@@ -65,6 +65,7 @@
     "dsh-invest-provider-ccxt": "workspace:^",
     "dsh-invest-provider-cnindex": "workspace:^",
     "dsh-invest-provider-lixinger": "workspace:^",
+    "dsh-invest-provider-infoway": "workspace:^",
     "dsh-invest-provider-cninfo": "workspace:^",
     "dsh-invest-provider-coindesk": "workspace:^",
     "dsh-invest-provider-coingecko": "workspace:^",

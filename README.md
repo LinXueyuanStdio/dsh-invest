@@ -165,6 +165,17 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | AkShare | ◻ | ◻ | ◻ | -->
 
 
+### 🌍 全球多市场
+
+| 名称  | 供应商插件包 | 功能支持 |
+| ---- | ------------ | --- |
+| [Infoway](https://docs.infoway.io) | [dsh-invest-provider-infoway](./integrations/dsh-invest-provider-infoway) | 美股 / 港股 / A 股 / 日股 / 印股 / 韩股 / 台股 / 加密 / 外汇 / 贵金属:目录 + 多周期 K 线 + 盘口(需 API Key) |
+
+Infoway 的九个市场是九个独立 venue(`infoway.us` / `.hk` / `.cn` / `.jp` / `.in` /
+`.kr` / `.tw` / `.crypto` / `.fx`),ticker 用上游原生写法(带交易所后缀,如 `AAPL.US`、
+`00700.HK`、`600519.SH`)。免费档每秒 1 次请求、分钟历史约半年、只开放部分标的;本包遇到
+`429` 会自动退避。外汇没有周/月线(上游在周/月边界会给两根重叠的 bar,采信哪根要靠猜)。
+
 ### 🔮 预测市场
 
 当前开箱可用的是 **Polymarket 预测市场**,由独立 provider 提供:
