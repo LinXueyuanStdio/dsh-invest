@@ -20,11 +20,12 @@
 import { createElement, type ReactElement } from 'react';
 import { Activity } from 'lucide-react';
 import type { InvestNavPageProps } from 'dsh-invest/client/service';
-import { MarketSurface } from './components/market-surface.tsx';
+import { MarketSurface, type OpenInstrumentTarget } from './components/market-surface.tsx';
 import { defaultDatasetCache } from './dataset-cache.ts';
 import { indexCodeOfInstrument } from './instrument-link.ts';
 import { registerDetailTabs } from './detail-tabs/registry.ts';
 import { registerMarketTemplates } from './instrument-templates.tsx';
+import { createMarketInstrumentPage, MARKET_INSTRUMENT_PAGE } from './pages/market-instrument-page.tsx';
 import {
   boundTranslate,
   createLocaleSource,
@@ -34,7 +35,7 @@ import {
   translateWith,
   type LocaleSource,
 } from './i18n.ts';
-import { instrumentDetailOf, investOf, localeFaceOf, loggerOf } from './services.ts';
+import { instrumentDetailOf, investOf, localeFaceOf, loggerOf, pagesOf } from './services.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, MarketInvestService } from './types.ts';
 
@@ -127,6 +128,67 @@ export function apply(ctx: ClientCtx): void {
       navDispose = undefined;
       disposeDetail();
       ensureStyles();
+
+      /*
+       * 详情页归核心的页面栈（D-18），与首页的卡片详情同一条路：留在投资面板里、
+       * 带返回键、Esc 可退。旧宿主没有 `pages` 时退回窗口级浮层 —— 宁可整窗，
+       * 也不要「点了没反应」。
+       */
+      const detail = instrumentDetailOf(invest);
+      const pages = pagesOf(invest);
+      let pageOpenable = false;
+      if (detail !== undefined && pages !== undefined) {
+        try {
+          detailDisposers.push(pages.register({
+            kind: MARKET_INSTRUMENT_PAGE,
+            component: createMarketInstrumentPage(detail),
+          }));
+          pageOpenable = true;
+        } catch (error) {
+          log.warn?.(`详情页注册被拒：${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      /*
+       * 页面栈画在**右侧栏 tab** 里（核心 D-18 的席位约定：左栏全局面板不承载整页）。
+       * 所以从全局面板点卡片时走窗口级浮层 —— 反过来做的话，页面会被压进一个没在
+       * 渲染的栈里，表现是「点了没反应」。
+       */
+      const openInstrument = (target: OpenInstrumentTarget, seat?: 'tab' | 'main'): void => {
+        if (pageOpenable && pages !== undefined && seat !== 'main') {
+          try {
+            pages.open({
+              kind: MARKET_INSTRUMENT_PAGE,
+              params: {
+                instrumentId: target.instrumentId,
+                ...(target.template === undefined ? {} : { template: target.template }),
+                ...(target.name === undefined ? {} : { name: target.name }),
+                ...(target.assetClass === undefined ? {} : { assetClass: target.assetClass }),
+                ...(target.price === undefined ? {} : { price: target.price }),
+                ...(target.changePct === undefined ? {} : { changePct: target.changePct }),
+              },
+              title: target.name ?? target.instrumentId,
+            });
+            return;
+          } catch {
+            /* 注册被撤/栈不可用：落回浮层 */
+          }
+        }
+        if (detail === undefined) return;
+        try {
+          void detail.open({
+            instrumentId: target.instrumentId,
+            ...(target.template === undefined ? {} : { template: target.template }),
+            ...(target.assetClass === undefined ? {} : { assetClass: target.assetClass as never }),
+            ...(target.name === undefined ? {} : { name: target.name }),
+            ...(target.price === undefined && target.changePct === undefined
+              ? {}
+              : { quoteHint: { price: target.price, changePct: target.changePct } }),
+          }).catch(() => undefined);
+        } catch {
+          /* 没有会话/详情未就绪：卡片仍然是一张可读的行情卡 */
+        }
+      };
+
       try {
         navDispose = invest.nav.register({
           id: MARKET_NAV_ID,
@@ -134,29 +196,13 @@ export function apply(ctx: ClientCtx): void {
           title: () => translateWith(localeSource, 'nav.title'),
           description: () => translateWith(localeSource, 'nav.description'),
           icon: (size, selected) => marketIcon(size, selected),
-          component: (_props: InvestNavPageProps) => {
+          component: (navProps: InvestNavPageProps) => {
             ensureStyles();
             return createElement(MarketSurface, {
               data: invest.data,
               localeSource,
               cache: defaultDatasetCache,
-              onOpenInstrument: (target) => {
-                const face = instrumentDetailOf(invest);
-                if (face === undefined) return;
-                try {
-                  void face.open({
-                    instrumentId: target.instrumentId,
-                    ...(target.template === undefined ? {} : { template: target.template }),
-                    ...(target.assetClass === undefined ? {} : { assetClass: target.assetClass as never }),
-                    ...(target.name === undefined ? {} : { name: target.name }),
-                    ...(target.price === undefined && target.changePct === undefined
-                      ? {}
-                      : { quoteHint: { price: target.price, changePct: target.changePct } }),
-                  }).catch(() => undefined);
-                } catch {
-                  /* 没有会话/详情未就绪：卡片仍然是一张可读的行情卡 */
-                }
-              },
+              onOpenInstrument: (target) => { openInstrument(target, navProps.seat); },
               onRestartGuide: () => {
                 const raw = injected.get('invest') as { onboarding?: { request?: () => void } } | undefined;
                 raw?.onboarding?.request?.();
@@ -176,15 +222,23 @@ export function apply(ctx: ClientCtx): void {
        * 的 `accepts` 会把 `sh000001` 当成个股 000001 —— 不藏掉就会画成平安银行。
        * 所以只在「我们确实提供成分股」的标的上替换这一组 tab。
        */
-      const detail = instrumentDetailOf(invest);
-      if (detail === undefined || !invest.features.includes('instrumentDetailSlots')) return;
+      if (detail === undefined) return;
+      /*
+       * 两个模板（板块 / 全球资产）只属于本插件，与 tab 插槽能力无关：即使宿主没有
+       * `instrumentDetailSlots`，整页详情也要能选中它们。
+       */
+      try {
+        detailDisposers.push(registerMarketTemplates(detail.templates, localeSource));
+      } catch (error) {
+        log.warn?.(`行情模板注册被拒：${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (!invest.features.includes('instrumentDetailSlots')) return;
       try {
         detailDisposers.push(registerDetailTabs(
           detail,
           { data: invest.data, cache: defaultDatasetCache, localeSource },
           { warn: (message) => log.warn?.(message) },
         ));
-        detailDisposers.push(registerMarketTemplates(detail.templates, localeSource));
         if (typeof detail.slots.registerTabFilter === 'function') {
           detailDisposers.push(detail.slots.registerTabFilter({
             id: 'market:index-core-hide',

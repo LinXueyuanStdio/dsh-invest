@@ -343,6 +343,7 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
         key: snapshot.path,
         t,
         locale,
+        seat,
         ...(sessionId === undefined ? {} : { sessionId }),
         ...(workspace === undefined ? {} : { workspace }),
       });

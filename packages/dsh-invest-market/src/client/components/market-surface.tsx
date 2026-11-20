@@ -1,9 +1,19 @@
 /**
- * 行情页：全球资产、A 股指数、市场脉搏、分时、排行、板块热点与资讯。
+ * 行情页：全球资产、A 股指数、市场脉搏、排行、板块热点与资讯。
  *
  * 页面**不取数**：每个分区订阅一条 dataset，数据由已安装的 provider 经核心的
  * WS Hub 推来。所以这里没有 `fetch`、没有轮询、没有第二份缓存（缓存由
  * `dataset-cache` 负责，只在重开时先把上一帧画出来）。
+ *
+ * ## 每个分区按自己的内容排版，不共用一张卡
+ *
+ * 行情页最容易变成「标题 + 灰盒子 × N」：九条 dataset 各自一块同款卡片，读者
+ * 只能靠标题分辨它们。这里的做法是让**版式本身携带信息**：
+ *  · 全球市场是一条横向报价带（七格同构，扫读世界）；
+ *  · 指数是带分时面积图的卡片（形状 + 报价在同一格里，分时不再单独占一节）；
+ *  · 脉搏的左半是红绿对峙的涨跌家数条，右半是日频成交额柱；
+ *  · 排行是带名次徽标的榜单，板块热点用行内热度条表示幅度；
+ *  · 资讯把头条做成导语式（第一条带摘要），快讯做成带时间轴的一列。
  *
  * 九条订阅各自独立：一条失败只坏一个分区，页面其余部分照常；重试也只重订阅
  * 那一条（头部的一键刷新会重订阅全部）。
@@ -150,6 +160,14 @@ const INDEX_IDS: readonly IndexId[] = ['sse', 'szse', 'chinext', 'star50'];
 /** 四张个股榜。 */
 const MOVER_SECTIONS: readonly MoverSection[] = ['gainers', 'losers', 'netInflow', 'netOutflow'];
 
+/** 榜单的方向色：涨幅与净流入用涨色，跌幅与净流出用跌色。 */
+const MOVER_TONE: Readonly<Record<MoverSection, Tone>> = {
+  gainers: 'up',
+  losers: 'down',
+  netInflow: 'up',
+  netOutflow: 'down',
+};
+
 /** 两组板块热点。 */
 const HOTSPOT_GROUPS: readonly HotspotGroup[] = ['industry', 'concept'];
 
@@ -246,7 +264,8 @@ function phaseChip(t: Translate, phase: MarketStatus): ChipSpec | undefined {
  * 数据态条：loading / cached / stale / empty / error。
  *
  * 实时（live）不挂条 —— 页面头部已经写着「交易中」，每个分区再挂一个「实时」
- * 只会把真正需要被看见的旧数据/休市挤掉。
+ * 只会把真正需要被看见的旧数据/休市挤掉。休市同理：它是整个市场的一件事，
+ * 只在页头说一次，不在每个分区重复。
  */
 function dataChip<T>(
   t: Translate,
@@ -276,28 +295,6 @@ function dataChip<T>(
 /** 把可选的数据态条折成数组（Card / Section 都接受空数组）。 */
 function maybeChip(spec: ChipSpec | undefined): readonly ChipSpec[] {
   return spec === undefined ? [] : [spec];
-}
-
-/** 一组分区状态条（阶段在前，数据态在后）。 */
-function sectionChips<T>(
-  t: Translate,
-  state: DatasetState<T>,
-  locale: string,
-  phase: MarketStatus | undefined,
-): readonly ChipSpec[] {
-  const chips: ChipSpec[] = [];
-  if (phase !== undefined) {
-    const quiet = phaseChip(t, phase);
-    if (quiet !== undefined) chips.push(quiet);
-  }
-  const data = dataChip(t, state, locale);
-  if (data !== undefined) chips.push(data);
-  return chips;
-}
-
-/** 分区标题下的一句状态。 */
-function sectionHint(t: Translate, phase: MarketStatus | undefined): string | undefined {
-  return phase !== undefined && isQuietPhase(phase) ? t('state.closedHint') : undefined;
 }
 
 /** 一段可重试的失败说明。 */
@@ -369,25 +366,32 @@ function SectionBody<T>(props: {
   return <>{children(state.value)}</>;
 }
 
-/** 一个带标题的分区。 */
+/**
+ * 一个顶层分区。
+ *
+ * 标题后面拖一条细线到状态条：它把「这一节叫什么」和「这一节的状态」拉成一行，
+ * 代替原来每节一张带边框的卡片 —— 分区之间的分隔靠留白与细线，不靠叠盒子。
+ */
 function Section(props: {
+  readonly kind: string;
   readonly title: string;
-  readonly className?: string;
   readonly chips?: readonly ChipSpec[];
   readonly retry?: { readonly label: string; readonly onClick: () => void };
-  readonly hint?: string;
   readonly children: ReactNode;
 }): ReactNode {
+  const chips = props.chips ?? [];
   return (
     <section
-      className={`dsh-invest-market-section${props.className === undefined ? '' : ` ${props.className}`}`}
+      className="dsh-invest-market-section"
+      data-section={props.kind}
       aria-label={props.title}
     >
       <div className="dsh-invest-market-section-head">
         <h3 className="dsh-invest-market-section-title">{props.title}</h3>
-        {(props.chips === undefined || props.chips.length === 0) && props.retry === undefined ? null : (
+        <span className="dsh-invest-market-section-rule" aria-hidden="true" />
+        {chips.length === 0 && props.retry === undefined ? null : (
           <span className="dsh-invest-market-chips">
-            {props.chips?.map((chip) => <Chip key={`${chip.tone}:${chip.label}`} spec={chip} />)}
+            {chips.map((chip) => <Chip key={`${chip.tone}:${chip.label}`} spec={chip} />)}
             {props.retry === undefined ? null : (
               <button type="button" className="dsh-invest-market-chip is-action" onClick={props.retry.onClick}>
                 {props.retry.label}
@@ -396,15 +400,20 @@ function Section(props: {
           </span>
         )}
       </div>
-      {props.hint === undefined ? null : <p className="dsh-invest-market-hint">{props.hint}</p>}
       {props.children}
     </section>
   );
 }
 
-/** 一张小卡（分区内部的标题 + 内容）。 */
+/**
+ * 分区里的一个模块（带标题的一格）。
+ *
+ * 它比 Section 低一级：Section 是「这一节在说什么」，Card 是这一节里并列的一块。
+ */
 function Card(props: {
   readonly title: string;
+  readonly module: string;
+  readonly tone?: Tone;
   readonly className?: string;
   readonly chips?: readonly ChipSpec[];
   readonly retry?: () => void;
@@ -412,9 +421,17 @@ function Card(props: {
   readonly children: ReactNode;
 }): ReactNode {
   return (
-    <div className={`dsh-invest-market-card${props.className === undefined ? '' : ` ${props.className}`}`}>
+    <div
+      className={`dsh-invest-market-card${props.className === undefined ? '' : ` ${props.className}`}`}
+      data-module={props.module}
+    >
       <div className="dsh-invest-market-card-head">
-        <h4 className="dsh-invest-market-card-title">{props.title}</h4>
+        <h4 className="dsh-invest-market-card-title">
+          {props.tone === undefined ? null : (
+            <span className={`dsh-invest-market-card-dot ${toneClass(props.tone)}`} aria-hidden="true" />
+          )}
+          {props.title}
+        </h4>
         <span className="dsh-invest-market-chips">
           {props.chips?.map((chip) => <Chip key={`${chip.tone}:${chip.label}`} spec={chip} />)}
           {props.retry === undefined ? null : (
@@ -429,8 +446,13 @@ function Card(props: {
   );
 }
 
-/** 七个全球资产。 */
-function GlobalStrip(props: {
+/**
+ * 七个全球资产：一条横向报价带。
+ *
+ * 七行同构、横向扫读，用分隔线而不是七张卡片 —— 它们本来就是并列的同一个问题
+ * 「世界今天怎么样」，拆成七张卡只会让每一张都读不出分量。
+ */
+function GlobalTape(props: {
   value: GlobalPayload;
   t: Translate;
   locale: string;
@@ -443,52 +465,68 @@ function GlobalStrip(props: {
   const unavailable = listOf<GlobalAssetId>(value.unavailable);
   if (quotes.length === 0) return <EmptyState t={t} closed={closed} />;
   return (
-    <div className="dsh-invest-market-global" role="list" aria-label={t('section.global')}>
+    <div className="dsh-invest-market-global" role="group" aria-label={t('section.global')}>
       {GLOBAL_IDS.map((id) => {
         const quote = quotes.find((one) => one.id === id);
         const missing = quote === undefined || unavailable.includes(id);
         // 有报价但当地日期不是今天：那个市场休市。和「这一帧里没有它」是两回事。
         const closedQuote = quote !== undefined && quoteFromToday(quote, now) === false;
         const tone = toneOf(quote?.changePct);
-        return (
-          <button
-            key={id}
-            type="button"
-            role="listitem"
-            data-global-id={id}
-            className={`dsh-invest-market-global-item${missing ? ' is-unavailable' : ''}${quote === undefined ? '' : ' is-clickable'}`}
-            title={missing ? t('state.unavailable') : undefined}
-            onClick={quote === undefined || props.onOpenInstrument === undefined ? undefined : () => {
-              props.onOpenInstrument?.(id === 'sse'
-                ? {
-                  instrumentId: 'eastmoney.index:000001',
-                  template: 'index',
-                  assetClass: 'index',
-                  name: t('global.sse'),
-                  price: quote.price,
-                  changePct: quote.changePct,
-                }
-                : {
-                  instrumentId: `sina-global:${id}`,
-                  template: 'market:quote',
-                  name: t(`global.${id}`),
-                  price: quote.price,
-                  changePct: quote.changePct,
-                });
-            }}
-          >
+        const stateLabel = missing ? t('state.unavailable') : closedQuote ? t('state.closed') : undefined;
+        const open = quote === undefined || props.onOpenInstrument === undefined
+          ? undefined
+          : () => {
+            props.onOpenInstrument?.(id === 'sse'
+              ? {
+                instrumentId: 'eastmoney.index:000001',
+                template: 'index',
+                assetClass: 'index',
+                name: t('global.sse'),
+                price: quote.price,
+                changePct: quote.changePct,
+              }
+              : {
+                instrumentId: `sina-global:${id}`,
+                template: 'market:quote',
+                name: t(`global.${id}`),
+                price: quote.price,
+                changePct: quote.changePct,
+              });
+          };
+        const content = (
+          <>
             <span className="dsh-invest-market-global-name">{t(`global.${id}`)}</span>
             <span className={`dsh-invest-market-global-price ${toneClass(tone)}`}>
               {quote === undefined ? '—' : formatPrice(quote.price, locale)}
             </span>
-            <span className={`dsh-invest-market-global-pct ${toneClass(tone)}`}>
-              {quote === undefined ? '—' : formatPct(quote.changePct)}
+            <span className="dsh-invest-market-global-meta">
+              <span className={`dsh-invest-market-global-pct ${toneClass(tone)}`}>
+                {quote === undefined ? '—' : formatPct(quote.changePct)}
+              </span>
+              {stateLabel === undefined ? null : (
+                <span className="dsh-invest-market-item-state">{stateLabel}</span>
+              )}
             </span>
-            {missing ? (
-              <span className="dsh-invest-market-item-state">{t('state.unavailable')}</span>
-            ) : closedQuote ? (
-              <span className="dsh-invest-market-item-state">{t('state.closed')}</span>
-            ) : null}
+          </>
+        );
+        const className = `dsh-invest-market-global-item${missing ? ' is-unavailable' : ''}`;
+        if (open === undefined) {
+          return (
+            <div key={id} className={className} data-global-id={id} title={stateLabel}>
+              {content}
+            </div>
+          );
+        }
+        return (
+          <button
+            key={id}
+            type="button"
+            data-global-id={id}
+            className={`${className} is-clickable`}
+            aria-label={t('instrument.open', { name: t(`global.${id}`) })}
+            onClick={open}
+          >
+            {content}
           </button>
         );
       })}
@@ -496,55 +534,123 @@ function GlobalStrip(props: {
   );
 }
 
-/** 一个指数卡。 */
-function IndexCard(props: {
+/** 一个指数卡：名字 + 涨跌 / 报价 / 分时面积图。 */
+function IndexTile(props: {
   id: IndexId;
   quote: IndexQuote | undefined;
+  trend: { readonly points: readonly number[]; readonly averages: readonly number[]; readonly previousClose: number } | undefined;
   unavailable: boolean;
+  /** 分时那条 dataset 还没有定论（加载中）：占位而不是断言「不可用」。 */
+  trendPending: boolean;
   t: Translate;
   locale: string;
   /** 有报价且没有声明不可用时才给；点了打开指数详情。 */
   onOpen?: (quote: IndexQuote) => void;
 }): ReactNode {
-  const { id, quote, unavailable, t, locale, onOpen } = props;
+  const { id, quote, trend, unavailable, trendPending, t, locale, onOpen } = props;
   const missing = quote === undefined || unavailable;
   const tone = toneOf(quote?.changePct);
+  const open = onOpen === undefined || quote === undefined || missing ? undefined : () => { onOpen(quote); };
+  const className = `dsh-invest-market-index${missing ? ' is-unavailable' : ''}${open === undefined ? '' : ' is-clickable'}`;
   const content = (
     <>
-      <span className="dsh-invest-market-index-name">{t(`index.${id}`)}</span>
+      <span className="dsh-invest-market-index-head">
+        <span className="dsh-invest-market-index-name">{t(`index.${id}`)}</span>
+        <span className={`dsh-invest-market-index-pct ${toneClass(tone)}`}>
+          {quote === undefined ? '—' : formatPct(quote.changePct)}
+        </span>
+      </span>
       <span className={`dsh-invest-market-index-price ${toneClass(tone)}`}>
         {quote === undefined ? '—' : formatPrice(quote.price, locale)}
       </span>
-      <span className={`dsh-invest-market-index-pct ${toneClass(tone)}`}>
-        {quote === undefined ? '—' : formatPct(quote.changePct)}
+      <span className="dsh-invest-market-index-spark">
+        {missing ? (
+          <span className="dsh-invest-market-index-spark-empty">{t('state.unavailable')}</span>
+        ) : trend !== undefined ? (
+          <Sparkline
+            points={trend.points}
+            averages={trend.averages}
+            baseline={trend.previousClose}
+            label={t('chart.aria', { name: t(`index.${id}`) })}
+            tone={tone}
+            area
+          />
+        ) : trendPending ? (
+          <span className="dsh-invest-market-index-spark-pending" aria-hidden="true" />
+        ) : (
+          <span className="dsh-invest-market-index-spark-empty">{t('trends.unavailable')}</span>
+        )}
       </span>
-      <span className="dsh-invest-market-index-amount">
-        {quote === undefined ? '—' : formatAmount(quote.amount, locale)}
-      </span>
-      {missing ? <span className="dsh-invest-market-item-state">{t('state.unavailable')}</span> : null}
     </>
   );
-  const className = `dsh-invest-market-index${missing ? ' is-unavailable' : ''}`;
-  if (onOpen !== undefined && quote !== undefined && !missing) {
+  if (open === undefined) {
     return (
-      <button
-        type="button"
-        className={`${className} is-clickable`}
-        aria-label={t('instrument.open', { name: t(`index.${id}`) })}
-        onClick={() => { onOpen(quote); }}
-      >
+      <div className={className} title={missing ? t('state.unavailable') : undefined}>
         {content}
-      </button>
+      </div>
     );
   }
   return (
-    <div className={className} title={missing ? t('state.unavailable') : undefined}>
+    <button
+      type="button"
+      className={className}
+      aria-label={t('instrument.open', { name: t(`index.${id}`) })}
+      onClick={open}
+    >
       {content}
+    </button>
+  );
+}
+
+/** 四个指数（分时数据来自另一条 dataset，缺了只是少一条曲线）。 */
+function IndexBoard(props: {
+  quotes: readonly IndexQuote[];
+  unavailable: readonly IndexId[];
+  trends: TrendsPayload | undefined;
+  trendsLoading: boolean;
+  t: Translate;
+  locale: string;
+  onOpen?: (id: IndexId, quote: IndexQuote) => void;
+}): ReactNode {
+  const { quotes, unavailable, trends, trendsLoading, t, locale } = props;
+  const series = listOf(trends?.series);
+  return (
+    <div className="dsh-invest-market-indices">
+      {INDEX_IDS.map((id) => {
+        const trend = series.find((one) => one.id === id);
+        const points = listOf(trend?.points);
+        return (
+          <IndexTile
+            key={id}
+            id={id}
+            quote={quotes.find((one) => one.id === id)}
+            trend={points.length < 2 || trend === undefined
+              ? undefined
+              : {
+                points: points.map((one) => one.price),
+                averages: points.map((one) => one.averagePrice),
+                previousClose: trend.previousClose,
+              }}
+            unavailable={unavailable.includes(id)}
+            trendPending={trendsLoading}
+            t={t}
+            locale={locale}
+            {...(props.onOpen === undefined
+              ? {}
+              : { onOpen: (quote: IndexQuote) => { props.onOpen?.(id, quote); } })}
+          />
+        );
+      })}
     </div>
   );
 }
 
-/** 涨跌家数。 */
+/**
+ * 涨跌家数：红绿对峙的一条。
+ *
+ * 数字分列两端、比例居中说清「涨的多还是跌的多」，下面的条是同一件事的形状。
+ * 不画成两行数字加一条进度条 —— 那样读者得自己做除法。
+ */
 function BreadthBody(props: {
   value: MarketBreadth;
   t: Translate;
@@ -558,21 +664,31 @@ function BreadthBody(props: {
   const total = rising + falling + flat;
   if (total <= 0) return <EmptyState t={t} closed={closed} />;
   const width = (count: number): string => `${(count / total) * 100}%`;
+  const ratio = falling > 0 ? (rising / falling).toFixed(2) : '—';
   return (
     <div
       className="dsh-invest-market-breadth"
       role="img"
       aria-label={`${t('breadth.label')}: ${t('breadth.rising')} ${formatCount(rising, locale)}, ${t('breadth.falling')} ${formatCount(falling, locale)}, ${t('breadth.flat')} ${formatCount(flat, locale)}`}
     >
-      <div className="dsh-invest-market-breadth-labels">
-        <span className="is-down">{t('breadth.falling')} <strong>{formatCount(falling, locale)}</strong></span>
-        <span className="is-flat">{t('breadth.flat')} <strong>{formatCount(flat, locale)}</strong></span>
-        <span className="is-up">{t('breadth.rising')} <strong>{formatCount(rising, locale)}</strong></span>
+      <div className="dsh-invest-market-breadth-figures">
+        <span className="dsh-invest-market-breadth-figure is-up">
+          <strong>{formatCount(rising, locale)}</strong>
+          <span>{t('breadth.rising')}</span>
+        </span>
+        <span className="dsh-invest-market-breadth-figure is-down">
+          <strong>{formatCount(falling, locale)}</strong>
+          <span>{t('breadth.falling')}</span>
+        </span>
       </div>
       <div className="dsh-invest-market-breadth-track" aria-hidden="true">
-        <span className="dsh-invest-market-breadth-seg is-down" style={{ width: width(falling) }} />
-        <span className="dsh-invest-market-breadth-seg is-flat" style={{ width: width(flat) }} />
         <span className="dsh-invest-market-breadth-seg is-up" style={{ width: width(rising) }} />
+        <span className="dsh-invest-market-breadth-seg is-flat" style={{ width: width(flat) }} />
+        <span className="dsh-invest-market-breadth-seg is-down" style={{ width: width(falling) }} />
+      </div>
+      <div className="dsh-invest-market-breadth-foot">
+        <span>{t('breadth.flat')} {formatCount(flat, locale)}</span>
+        <span>{t('breadth.ratio', { ratio })} · {t('breadth.total', { count: formatCount(total, locale) })}</span>
       </div>
     </div>
   );
@@ -616,72 +732,31 @@ function TurnoverBody(props: {
       </div>
       <div className="dsh-invest-market-turnover-meta">
         <span>{t('turnover.latestDay', { date: latest.date })}</span>
-        <strong>{formatAmount(latest.amount, locale)}</strong>
-        <span>{t('turnover.previousDay')}</span>
-        <strong>{previous === undefined ? '—' : formatAmount(previous.amount, locale)}</strong>
+        <span>{t('turnover.previousDay')} <strong>{previous === undefined ? '—' : formatAmount(previous.amount, locale)}</strong></span>
       </div>
-      <p className="dsh-invest-market-hint">{t('turnover.caveat')}</p>
       <div className="dsh-invest-market-turnover-series" aria-hidden="true">
-        {points.map((one) => (
+        {points.map((one, index) => (
           <span key={one.date} className="dsh-invest-market-turnover-bar-wrap">
             <span
-              className="dsh-invest-market-turnover-bar"
+              className={`dsh-invest-market-turnover-bar${index === points.length - 1 ? ' is-latest' : ''}`}
               style={{ height: maxSeries > 0 ? `${Math.max(6, (one.amount / maxSeries) * 100)}%` : '6%' }}
             />
             <span className="dsh-invest-market-turnover-bar-label">{formatDay(one.date)}</span>
           </span>
         ))}
       </div>
+      <p className="dsh-invest-market-hint">{t('turnover.caveat')}</p>
     </div>
   );
 }
 
-/** 四个指数的分时。 */
-function TrendsGrid(props: { value: TrendsPayload; t: Translate; closed: boolean }): ReactNode {
-  const { value, t, closed } = props;
-  const series = listOf(value.series);
-  const unavailable = listOf<string>(value.unavailable);
-  if (series.length === 0) return <EmptyState t={t} closed={closed} />;
-  return (
-    <div className="dsh-invest-market-trends">
-      {INDEX_IDS.map((id) => {
-        const trend = series.find((one) => one.id === id);
-        const missing = trend === undefined;
-        const points = listOf(trend?.points);
-        const last = points.at(-1)?.price;
-        const change = trend !== undefined && last !== undefined ? last - trend.previousClose : 0;
-        const pct = trend !== undefined && last !== undefined && trend.previousClose > 0
-          ? (change / trend.previousClose) * 100
-          : undefined;
-        return (
-          <div key={id} className={`dsh-invest-market-trend${missing ? ' is-unavailable' : ''}`}>
-            <div className="dsh-invest-market-trend-head">
-              <span className="dsh-invest-market-trend-name">{t(`index.${id}`)}</span>
-              {pct === undefined ? null : (
-                <span className={`dsh-invest-market-trend-pct ${toneClass(toneOf(pct))}`}>{formatPct(pct)}</span>
-              )}
-            </div>
-            {trend === undefined ? (
-              <div className="dsh-invest-market-chart-empty">
-                <span>{unavailable.includes(id) ? t('state.unavailable') : t('state.empty')}</span>
-              </div>
-            ) : (
-              <Sparkline
-                points={points.map((one) => one.price)}
-                averages={points.map((one) => one.averagePrice)}
-                baseline={trend.previousClose}
-                label={t('chart.aria', { name: t(`index.${id}`) })}
-                tone={toneOf(change)}
-              />
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/** 一行个股/板块。 */
+/**
+ * 一行标的/板块。
+ *
+ * `heat`（0..1）只在板块热点里给：它把行背景染成一条按幅度伸缩的色带，让「哪个
+ * 板块最热」在一眼之内可读，而不必逐行比较百分比。榜单不给色带 —— 名次徽标
+ * 已经承担了同一件事。
+ */
 function Row(props: {
   rank: number;
   name: string;
@@ -689,10 +764,13 @@ function Row(props: {
   tone: Tone;
   primary: string;
   secondary?: string;
+  /** 次要值的涨跌色：资金榜里「金额的方向」和「当天涨跌」不是一回事。 */
+  secondaryTone?: Tone;
+  heat?: number;
   onOpen?: () => void;
   openLabel?: string;
 }): ReactNode {
-  const { onOpen } = props;
+  const { onOpen, heat } = props;
   return (
     <li
       className={`dsh-invest-market-row${onOpen === undefined ? '' : ' is-clickable'}`}
@@ -710,7 +788,16 @@ function Row(props: {
           },
         })}
     >
-      <span className="dsh-invest-market-rank">{props.rank}</span>
+      {heat === undefined ? null : (
+        <span
+          className={`dsh-invest-market-heat-bar ${toneClass(props.tone)}`}
+          style={{ width: `${Math.max(0, Math.min(1, heat)) * 100}%` }}
+          aria-hidden="true"
+        />
+      )}
+      <span className={`dsh-invest-market-rank${props.rank === 1 ? ` ${toneClass(props.tone)}` : ''}`}>
+        {props.rank}
+      </span>
       <span className="dsh-invest-market-identity">
         <span className="dsh-invest-market-name">{props.name}</span>
         <span className="dsh-invest-market-code">{props.code}</span>
@@ -718,7 +805,9 @@ function Row(props: {
       <span className="dsh-invest-market-value">
         <span className={`dsh-invest-market-primary ${toneClass(props.tone)}`}>{props.primary}</span>
         {props.secondary === undefined ? null : (
-          <span className="dsh-invest-market-secondary">{props.secondary}</span>
+          <span className={`dsh-invest-market-secondary${props.secondaryTone === undefined ? '' : ` ${toneClass(props.secondaryTone)}`}`}>
+            {props.secondary}
+          </span>
         )}
       </span>
     </li>
@@ -746,9 +835,11 @@ function MoverList(props: {
           rank={index + 1}
           name={row.name}
           code={row.ticker}
-          tone={toneOf(row.changePct)}
+          // 资金榜的主值是金额，它的红绿跟着**资金方向**走；当天涨跌另给次要值上色。
+          tone={flow ? MOVER_TONE[section] : toneOf(row.changePct)}
           primary={flow ? (row.netInflow === undefined ? '—' : formatAmount(row.netInflow, locale)) : formatPct(row.changePct)}
           secondary={flow ? formatPct(row.changePct) : formatPrice(row.price, locale)}
+          {...(flow ? { secondaryTone: toneOf(row.changePct) } : {})}
           {...(onOpenInstrument === undefined || !/^\d{6}$/.test(row.ticker)
             ? {}
             : {
@@ -785,7 +876,13 @@ function MoversGrid(props: {
       {MOVER_SECTIONS.map((section) => {
         const missing = unavailable.includes(section);
         return (
-          <Card key={section} title={t(`movers.${section}`)} t={t}>
+          <Card
+            key={section}
+            module={section}
+            title={t(`movers.${section}`)}
+            tone={MOVER_TONE[section]}
+            t={t}
+          >
             {missing
               ? <RetryNotice t={t} retry={retry} />
               : (
@@ -805,30 +902,30 @@ function MoversGrid(props: {
   );
 }
 
-/** 两组板块热点。 */
+/** 两组板块热点：行内色带按该组最大涨跌幅归一（开方压缩，免得一个 15% 的异常值把其余压成细线）。 */
 function HotspotsGrid(props: {
   value: HotspotsPayload;
   t: Translate;
-  locale: string;
   retry: () => void;
   closed: boolean;
   onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
-  const { value, t, locale, retry, closed } = props;
+  const { value, t, retry, closed } = props;
   const unavailable = listOf<HotspotGroup>(value.unavailable);
   return (
     <div className="dsh-invest-market-hotspots">
       {HOTSPOT_GROUPS.map((group) => {
         const missing = unavailable.includes(group);
         const rows = listOf(value[group]);
+        const peak = rows.reduce((max, row) => Math.max(max, Math.abs(row.changePct)), 0);
         return (
-          <Card key={group} title={t(`hotspots.${group}`)} t={t}>
+          <Card key={group} module={group} title={t(`hotspots.${group}`)} t={t}>
             {missing ? (
               <RetryNotice t={t} retry={retry} />
             ) : rows.length === 0 ? (
               <EmptyState t={t} closed={closed} />
             ) : (
-              <ul className="dsh-invest-market-rows">
+              <ul className="dsh-invest-market-rows is-heat">
                 {rows.map((row, index) => (
                   <Row
                     key={row.code}
@@ -837,6 +934,7 @@ function HotspotsGrid(props: {
                     code={row.code}
                     tone={toneOf(row.changePct)}
                     primary={formatPct(row.changePct)}
+                    heat={peak > 0 ? Math.sqrt(Math.abs(row.changePct) / peak) : 0}
                     {...(props.onOpenInstrument === undefined || !/^BK\d{4}$/.test(row.code)
                       ? {}
                       : {
@@ -863,33 +961,49 @@ function HotspotsGrid(props: {
   );
 }
 
-/** 一个资讯列表（外框由分区里的 Card 提供）。 */
-function NewsList(props: { value: NewsPayload; t: Translate; closed: boolean }): ReactNode {
-  const { value, t, closed } = props;
+/**
+ * 一个资讯列表。
+ *
+ * `lead`（要闻）第一条给整行导语 + 摘要，其余收成单行标题；`wire`（快讯）是带
+ * 时间轴的流水。同一条载荷的两种读法，所以不共用一套行样式。
+ */
+function NewsList(props: {
+  value: NewsPayload;
+  t: Translate;
+  closed: boolean;
+  variant: 'lead' | 'wire';
+}): ReactNode {
+  const { value, t, closed, variant } = props;
   const items = listOf(value.items);
   if (items.length === 0) return <EmptyState t={t} closed={closed} />;
   return (
-    <ul className="dsh-invest-market-news">
-      {items.map((item) => (
-        <li key={item.id} className="dsh-invest-market-news-item">
-          <span className="dsh-invest-market-news-time">{formatMarketTime(item.time)}</span>
-          {item.url === undefined ? (
-            <span className="dsh-invest-market-news-title">{item.title}</span>
-          ) : (
-            <a
-              className="dsh-invest-market-news-title"
-              href={item.url}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              {item.title}
-            </a>
-          )}
-          {item.summary === '' ? null : (
-            <p className="dsh-invest-market-news-summary">{item.summary}</p>
-          )}
-        </li>
-      ))}
+    <ul className={`dsh-invest-market-news is-${variant}`}>
+      {items.map((item, index) => {
+        const lead = variant === 'lead' && index === 0;
+        return (
+          <li
+            key={item.id}
+            className={`dsh-invest-market-news-item${lead ? ' is-lead' : ''}`}
+          >
+            <span className="dsh-invest-market-news-time">{formatMarketTime(item.time)}</span>
+            {item.url === undefined ? (
+              <span className="dsh-invest-market-news-title">{item.title}</span>
+            ) : (
+              <a
+                className="dsh-invest-market-news-title"
+                href={item.url}
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                {item.title}
+              </a>
+            )}
+            {item.summary !== '' && lead ? (
+              <p className="dsh-invest-market-news-summary">{item.summary}</p>
+            ) : null}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -925,12 +1039,11 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
   const nowMs = now();
   const phase = resolveMarketPhase(isMarketStatus(reported) ? reported : undefined, nowMs);
   const quiet = isQuietPhase(phase);
-  const phaseOnly = phaseChip(t, phase);
+  const quietChip = phaseChip(t, phase);
   const allEmpty = states.every((one) => one.status === 'empty');
 
-  /** 一个分区的状态条（阶段 + 数据态）。 */
-  const chipsFor = <T,>(state: DatasetState<T>, marketScoped = true): readonly ChipSpec[] =>
-    sectionChips(t, state, locale, marketScoped ? phase : undefined);
+  /** 一个分区的数据态条（休市贴在页头，不在每个分区重复）。 */
+  const chipsFor = <T,>(state: DatasetState<T>): readonly ChipSpec[] => maybeChip(dataChip(t, state, locale));
 
   /** 只有缓存/旧数据时才给分区级重试；实时分区不需要它占位置。 */
   const retryOf = <T,>(state: DatasetState<T>): (() => void) | undefined =>
@@ -944,15 +1057,25 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
     return retry === undefined ? undefined : { label: t('state.retry'), onClick: retry };
   };
 
+  /** 分时失败时指数区仍要能重试它自己那一条：两条 dataset 各自独立。 */
+  const trendRetry = trends.status === 'error'
+    ? { label: t('state.retry'), onClick: trends.retry }
+    : undefined;
+  const indexChips: readonly ChipSpec[] = trends.status === 'error'
+    ? [...chipsFor(indices), { tone: 'error', label: t('trends.unavailable') }]
+    : chipsFor(indices);
+
   return (
     <main className="dsh-invest-market-root" aria-label={t('page.title')} data-testid="market-root">
       <header className="dsh-invest-market-header">
         <div className="dsh-invest-market-heading">
           <h2 className="dsh-invest-market-title">{t('page.title')}</h2>
-          <p className="dsh-invest-market-subtitle">{t('page.subtitle')}</p>
+          <span className={`dsh-invest-market-status is-${phase}`}>
+            <span className="dsh-invest-market-status-dot" aria-hidden="true" />
+            {t(`status.${phase}`)}
+          </span>
         </div>
         <div className="dsh-invest-market-actions">
-          <span className={`dsh-invest-market-status is-${phase}`}>{t(`status.${phase}`)}</span>
           {cached ? <span className="dsh-invest-market-stale">{t('state.cached')}</span> : null}
           {!cached && stale ? <span className="dsh-invest-market-stale">{t('state.stale')}</span> : null}
           <span className="dsh-invest-market-updated">
@@ -970,6 +1093,13 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
         </div>
       </header>
 
+      {quietChip === undefined ? null : (
+        <p className="dsh-invest-market-phase-note" role="status">
+          <span className={`dsh-invest-market-chip is-${quietChip.tone}`}>{quietChip.label}</span>
+          {t('state.closedHint')}
+        </p>
+      )}
+
       {allEmpty ? (
         <div className="dsh-invest-market-empty-card" role="status">
           <strong>{quiet ? t('emptyCard.closedTitle') : t('emptyCard.title')}</strong>
@@ -982,10 +1112,10 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
         </div>
       ) : null}
 
-      <Section title={t('section.global')} chips={chipsFor(global, false)}>
+      <Section kind="global" title={t('section.global')} chips={chipsFor(global)}>
         <SectionBody state={global} t={t} closed={false} skeleton={<SkeletonRows rows={1} />}>
           {(value) => (
-            <GlobalStrip
+            <GlobalTape
               value={value}
               t={t}
               locale={locale}
@@ -998,10 +1128,10 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
       </Section>
 
       <Section
+        kind="indices"
         title={t('section.indices')}
-        chips={chipsFor(indices)}
-        retry={retryAction(indices)}
-        hint={sectionHint(t, phase)}
+        chips={indexChips}
+        retry={retryAction(indices) ?? trendRetry}
       >
         <SectionBody state={indices} t={t} closed={quiet} skeleton={<SkeletonRows rows={2} />}>
           {(value) => {
@@ -1009,45 +1139,38 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
             // 整份载荷没有一条指数时是空态；四个「不可用」卡片只会让人以为缺了四行。
             if (quotes.length === 0) return <EmptyState t={t} closed={quiet} />;
             return (
-              <div className="dsh-invest-market-indices">
-                {INDEX_IDS.map((id) => (
-                  <IndexCard
-                    key={id}
-                    id={id}
-                    quote={quotes.find((one) => one.id === id)}
-                    unavailable={listOf<IndexId>(value.unavailable).includes(id)}
-                    t={t}
-                    locale={locale}
-                    {...(props.onOpenInstrument === undefined
-                      ? {}
-                      : {
-                        onOpen: (quote: IndexQuote) => {
-                          const ticker = quote.ticker === '' ? INDEX_TICKERS[id] : quote.ticker;
-                          props.onOpenInstrument?.({
-                            instrumentId: `eastmoney.index:${ticker.replace(/^(sh|sz)/, '')}`,
-                            template: 'index',
-                            assetClass: 'index',
-                            name: t(`index.${id}`),
-                            price: quote.price,
-                            changePct: quote.changePct,
-                          });
-                        },
-                      })}
-                  />
-                ))}
-              </div>
+              <IndexBoard
+                quotes={quotes}
+                unavailable={listOf<IndexId>(value.unavailable)}
+                trends={trends.status === 'ready' ? trends.value : undefined}
+                trendsLoading={trends.status === 'loading'}
+                t={t}
+                locale={locale}
+                {...(props.onOpenInstrument === undefined
+                  ? {}
+                  : {
+                    onOpen: (id: IndexId, quote: IndexQuote) => {
+                      const ticker = quote.ticker === '' ? INDEX_TICKERS[id] : quote.ticker;
+                      props.onOpenInstrument?.({
+                        instrumentId: `eastmoney.index:${ticker.replace(/^(sh|sz)/, '')}`,
+                        template: 'index',
+                        assetClass: 'index',
+                        name: t(`index.${id}`),
+                        price: quote.price,
+                        changePct: quote.changePct,
+                      });
+                    },
+                  })}
+              />
             );
           }}
         </SectionBody>
       </Section>
 
-      <Section
-        title={t('section.pulse')}
-        chips={phaseOnly === undefined ? [] : [phaseOnly]}
-        hint={sectionHint(t, phase)}
-      >
+      <Section kind="pulse" title={t('section.pulse')}>
         <div className="dsh-invest-market-pulse">
           <Card
+            module="breadth"
             title={t('breadth.label')}
             t={t}
             chips={maybeChip(dataChip(t, breadth, locale))}
@@ -1058,6 +1181,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
             </SectionBody>
           </Card>
           <Card
+            module="turnover"
             title={t('turnover.label')}
             t={t}
             chips={maybeChip(dataChip(t, turnover, locale))}
@@ -1071,21 +1195,10 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
       </Section>
 
       <Section
-        title={t('section.trends')}
-        chips={chipsFor(trends)}
-        retry={retryAction(trends)}
-        hint={sectionHint(t, phase)}
-      >
-        <SectionBody state={trends} t={t} closed={quiet} skeleton={<SkeletonRows rows={2} />}>
-          {(value) => <TrendsGrid value={value} t={t} closed={quiet} />}
-        </SectionBody>
-      </Section>
-
-      <Section
+        kind="movers"
         title={t('section.movers')}
         chips={chipsFor(movers)}
         retry={retryAction(movers)}
-        hint={sectionHint(t, phase)}
       >
         <SectionBody state={movers} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
           {(value) => (
@@ -1102,17 +1215,16 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
       </Section>
 
       <Section
+        kind="hotspots"
         title={t('section.hotspots')}
         chips={chipsFor(hotspots)}
         retry={retryAction(hotspots)}
-        hint={sectionHint(t, phase)}
       >
         <SectionBody state={hotspots} t={t} closed={quiet} skeleton={<SkeletonRows rows={3} />}>
           {(value) => (
             <HotspotsGrid
               value={value}
               t={t}
-              locale={locale}
               retry={hotspots.retry}
               closed={quiet}
               {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
@@ -1121,9 +1233,10 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
         </SectionBody>
       </Section>
 
-      <Section title={t('section.news')}>
+      <Section kind="news" title={t('section.news')}>
         <div className="dsh-invest-market-news-grid">
           <Card
+            module="headlines"
             title={t('news.headlines')}
             className="dsh-invest-market-news-card"
             t={t}
@@ -1131,10 +1244,11 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
             retry={retryOf(headlines)}
           >
             <SectionBody state={headlines} t={t} closed={false}>
-              {(value) => <NewsList value={value} t={t} closed={false} />}
+              {(value) => <NewsList value={value} t={t} closed={false} variant="lead" />}
             </SectionBody>
           </Card>
           <Card
+            module="flash"
             title={t('news.flash')}
             className="dsh-invest-market-news-card"
             t={t}
@@ -1142,7 +1256,7 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
             retry={retryOf(flash)}
           >
             <SectionBody state={flash} t={t} closed={false}>
-              {(value) => <NewsList value={value} t={t} closed={false} />}
+              {(value) => <NewsList value={value} t={t} closed={false} variant="wire" />}
             </SectionBody>
           </Card>
         </div>

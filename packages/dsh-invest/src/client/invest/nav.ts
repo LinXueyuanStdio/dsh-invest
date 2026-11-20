@@ -23,6 +23,7 @@
 
 import type { ReactNode } from 'react';
 import type { LocaleId } from '../../shared/locale.ts';
+import type { PageSeat } from '../../shared/pages.ts';
 import { describeError } from '../../shared/errors.ts';
 import { createRegistry } from '../../shared/registry.ts';
 import type { Translate } from '../i18n.ts';
@@ -37,6 +38,13 @@ export interface InvestNavPageProps {
   readonly sessionId?: string;
   /** 本页所属工作区的绝对路径（宿主没给时缺席）。 */
   readonly workspace?: string;
+  /**
+   * 本页画在哪个席位：右侧栏 tab 还是左栏全局面板。
+   *
+   * 页面栈（D-18）只画在 tab 里，所以需要「离开本页去做别的事」的插件要靠这个
+   * 值决定走页面栈还是走窗口级浮层；缺席按 `tab` 看待（旧宿主没有这个概念）。
+   */
+  readonly seat?: PageSeat;
 }
 
 /**

@@ -11,6 +11,7 @@ import type {
   InstrumentDetailFace,
   InvestDataApi,
   InvestNavEntry,
+  InvestPagesApi,
 } from 'dsh-invest/client/service';
 
 /** 语言快照。 */
@@ -39,6 +40,8 @@ export interface MarketInvestService {
   readonly nav: MarketNav;
   /** 标的详情面；旧宿主可能没有，缺了只让卡片不可点/没有成分股 tab。 */
   readonly instrumentDetail?: InstrumentDetailFace;
+  /** 核心的页面栈（D-18）；旧宿主可能没有，缺了详情退回窗口级浮层。 */
+  readonly pages?: InvestPagesApi;
 }
 
 /** 浏览器半的 ctx 最小切面。 */
