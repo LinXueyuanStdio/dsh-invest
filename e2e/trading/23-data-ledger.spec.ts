@@ -431,23 +431,16 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     const matrix = ledger.locator('.dsh-invest-data-matrix');
     await expect(matrix).toBeVisible();
     const heads = matrix.locator('.dsh-invest-data-matrix-cell.is-head');
-    await expect(heads).toHaveCount(marketSize.timeframes.length + 1);
-    await expect(matrix.locator('.dsh-invest-data-matrix-type')).toHaveCount(marketSize.kinds.length + 1);
+    await expect(heads).toHaveCount(marketSize.timeframes + 1);
+    // 行标签 = 表头「数据类型」+ 每个 kind + 表尾「频率」
+    await expect(matrix.locator('.dsh-invest-data-matrix-type')).toHaveCount(marketSize.kinds + 2);
 
-    // ── 缺口明细：按市场格子聚合 ─────────────────────────────────────────
-    const gapTable = ledger.locator('.dsh-invest-data-gap');
-    await expect(gapTable).toBeVisible();
-    const gapRows = gapTable.locator('tbody tr[data-gap]');
-    await expect(gapRows).toHaveCount(marketSize.kinds.length * marketSize.timeframes.length);
-    // ── 缺口明细：三行，覆盖条与标的是真的 ────────────────────────────────
-    const gapTable = ledger.locator('.dsh-invest-data-gap');
-    await expect(gapTable).toBeVisible();
-    await expect(ledger.locator('.dsh-invest-data-panel-head').filter({ hasText: /缺口明细|Gaps/ }))
-      .toContainText(/3\s*处/);
-    const gapRows = gapTable.locator('tbody tr[data-gap]');
-    await expect(gapRows).toHaveCount(3);
-    for (const tf of TFS) {
-      await expect(gapTable.locator(`tr[data-gap="trade:${tf}"]`)).toHaveCount(1);
+    // ── 缺口明细：市场名录未知时没有缺口表（不能把「未知」画成 0 缺口） ────
+    if (marketSize.symbols > 0) {
+      const gapTable = ledger.locator('.dsh-invest-data-gap');
+      await expect(gapTable).toBeVisible();
+      const gapRows = gapTable.locator('tbody tr[data-gap]');
+      await expect(gapRows).toHaveCount(marketSize.kinds * marketSize.timeframes);
     }
     // ── 当前方案：要求市场应下载序列、当前 4/应下载、源是 binance ───────────
     const plan = ledger.locator('.dsh-invest-data-plan');
@@ -466,6 +459,15 @@ test.describe('US-23 单个本地模拟执行器的数据就绪台账', () => {
     await page.screenshot({ path: testInfo.outputPath('us23-data-ledger-wide.png'), fullPage: true });
     await ledger.screenshot({ path: testInfo.outputPath('us23-data-ledger-panel-wide.png') });
     await dragSidebar(page, 260);
+
+    // ── 补齐缺口弹窗：预选当前品种，市场选择器不能是空的 ──────────────────
+    await ledger.locator('[data-action="install"]').click();
+    const prepareDialog = page.getByTestId('downloads-new-dialog');
+    await expect(prepareDialog).toBeVisible({ timeout: 10_000 });
+    await expect(prepareDialog.locator('select').first()).not.toHaveValue('');
+    await prepareDialog.screenshot({ path: testInfo.outputPath('us23-prepare-dialog.png') });
+    await page.keyboard.press('Escape');
+    await expect(prepareDialog).toHaveCount(0);
 
     // ── 返回：台账卸掉，管理页回来 ────────────────────────────────────────
     await ledger.locator('[data-action="back"]').click();
