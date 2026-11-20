@@ -22,6 +22,15 @@ describe('manifests', () => {
       expect(manifest.facets.history).toBeDefined();
       expect(manifest.facets.catalog).toBeUndefined();
     }
+    // 指数/板块复用 stock 市场轴，但代码形态不同：不能用股票 matcher，
+    // 否则上证 000001 / 板块 BK0475 都会被判成「不属于该 venue」。
+    const index = extra.find((m) => m.id === 'eastmoney.index')!;
+    const board = extra.find((m) => m.id === 'eastmoney.board')!;
+    expect(index.markets[0]?.symbols?.matches('000001')).toBe(true);
+    expect(index.markets[0]?.symbols?.matches('600519')).toBe(true);
+    expect(index.markets[0]?.symbols?.matches('BK0475')).toBe(false);
+    expect(board.markets[0]?.symbols?.matches('BK0475')).toBe(true);
+    expect(board.markets[0]?.symbols?.matches('000001')).toBe(false);
   });
 
   it('detail 只挂一份（股票侧），避免合并式 profile 读三遍', () => {

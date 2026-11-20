@@ -13,15 +13,21 @@ import { eastmoneyMarkets } from '../host/facets.ts';
 
 /** 两个只读 venue。 */
 export function eastmoneyIndexManifests(): readonly VenueManifest[] {
-  const markets = eastmoneyMarkets('eastmoney.sh.stock');
+  const stockMarket = eastmoneyMarkets('eastmoney.sh.stock')[0]!;
+  const markets = (matches: (ticker: string) => boolean) => [{
+    ...stockMarket,
+    symbols: { matches },
+  }];
   return [
     {
       id: 'eastmoney.index',
       display: { zh: '东财指数', en: 'Eastmoney index' },
       description: { zh: '指数 K 线（push2his），用于详情页图表', en: 'Index candles from push2his' },
       assetClass: 'index',
+      marketType: 'stock',
+      defaultMarket: 'stock',
       order: 80,
-      markets,
+      markets: markets((ticker) => /^\d{6}$/.test(ticker)),
       facets: { history: eastmoneyIndexHistoryFacet('index') },
     },
     {
@@ -30,8 +36,10 @@ export function eastmoneyIndexManifests(): readonly VenueManifest[] {
       description: { zh: '板块 K 线与成员（push2his / slist）', en: 'Board candles and members' },
       // 板块是成分集合，不是个股；用 index 类避免被个股详情模板误匹配。
       assetClass: 'index',
+      marketType: 'stock',
+      defaultMarket: 'stock',
       order: 81,
-      markets,
+      markets: markets((ticker) => /^BK\d{4}$/.test(ticker)),
       facets: { history: eastmoneyIndexHistoryFacet('board') },
     },
   ];
