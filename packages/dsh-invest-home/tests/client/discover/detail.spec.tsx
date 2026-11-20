@@ -303,7 +303,15 @@ describe('DiscoverShell + DiscoverContainer:详情集成', () => {
     const title = buttonNamed(mounted, '热门股票');
     expect(title).toBeDefined();
     await flush(() => { title?.click(); });
-    expect(pages.opened).toEqual([{ kind: 'home-card', params: { cardId: CARD_ID }, title: '热门股票', sharedId: `card-${CARD_ID}-title` }]);
+    expect(pages.opened).toHaveLength(1);
+    expect(pages.opened[0]).toMatchObject({
+      kind: 'home-card',
+      params: { cardId: CARD_ID },
+      title: '热门股票',
+      sharedId: `card-${CARD_ID}-title`,
+    });
+    // 外壳把手里那份卡片视图一起带进页面,页面不必再等一次布局快照。
+    expect((pages.opened[0] as { params: { card?: HomeCardView } }).params.card).toMatchObject({ id: CARD_ID });
   });
 
   it('renders a non-clickable title when a detail target has no detail component', async () => {
