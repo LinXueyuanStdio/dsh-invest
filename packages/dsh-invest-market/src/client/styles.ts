@@ -1183,6 +1183,14 @@ export const MARKET_CSS = `
   color: var(--market-down);
 }
 
+/* ── 三张榜单并排（ETF / 可转债 / 加密货币） ─────────────────────────── */
+
+.dsh-invest-market-lists {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
 /* ── 涨停池 ───────────────────────────────────────────────────────────── */
 
 .dsh-invest-market-limit-up {
@@ -1781,14 +1789,47 @@ export const MARKET_CSS = `
 .dsh-invest-market-constituents {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
-.dsh-invest-market-constituent-weight {
-  min-width: 64px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
+/* 名单自己的搜索：只在行数过阈值时出现（见 constituent-list.tsx）。 */
+.dsh-invest-market-constituent-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 28px;
+  margin: 2px 0 3px;
+  padding: 0 8px;
+  border: 1px solid var(--market-border);
+  border-radius: 6px;
+  background: var(--market-card);
+}
+
+.dsh-invest-market-constituent-search:focus-within {
+  border-color: color-mix(in srgb, var(--market-accent) 60%, transparent);
+}
+
+.dsh-invest-market-constituent-search-icon {
+  flex: none;
+  color: var(--market-muted);
+}
+
+.dsh-invest-market-constituent-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: var(--market-text);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+}
+
+.dsh-invest-market-constituent-search-input::placeholder {
+  color: var(--market-muted);
 }
 
 .dsh-invest-market-constituent-row.is-static {
@@ -1797,6 +1838,8 @@ export const MARKET_CSS = `
 
 .dsh-invest-market-constituent-more {
   align-self: center;
+  /* 共用 text-button 的 margin-left:auto 会把它推到右边；这里两个方向都 auto 才是居中。 */
+  margin-inline: auto;
   margin-top: 8px;
 }
 
@@ -1814,6 +1857,31 @@ export const MARKET_CSS = `
   letter-spacing: 0.04em;
 }
 
+/*
+ * 表头与行共用同一套网格：名次、身份（两行）、权重、箭头。数字列右对齐，
+ * 名称列吃掉剩余宽度 —— 窄栏里先裁名称，不许把权重挤出可视区。
+ */
+.dsh-invest-market-constituent-columns {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto 14px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 2px;
+  color: var(--market-muted);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+}
+
+.dsh-invest-market-constituent-column-name {
+  grid-column: 2;
+}
+
+.dsh-invest-market-constituent-column-weight {
+  grid-column: 3;
+  min-width: 64px;
+  text-align: right;
+}
+
 .dsh-invest-market-constituent-list {
   display: flex;
   flex-direction: column;
@@ -1824,10 +1892,11 @@ export const MARKET_CSS = `
 
 .dsh-invest-market-constituent-row {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto 22px;
+  grid-template-columns: 22px minmax(0, 1fr) auto 14px;
   align-items: center;
   gap: 6px;
   width: 100%;
+  min-height: 40px;
   padding: 4px 2px;
   border: 0;
   border-top: 1px solid var(--market-border);
@@ -1843,29 +1912,151 @@ export const MARKET_CSS = `
   border-top: 0;
 }
 
+.dsh-invest-market-constituent-columns.is-quoted.is-weighted,
+.dsh-invest-market-constituent-row.is-quoted.is-weighted {
+  grid-template-columns: 22px minmax(0, 1fr) auto auto 14px;
+}
+
 .dsh-invest-market-constituent-row:focus-visible {
   outline: 2px solid var(--market-accent);
   outline-offset: -1px;
 }
 
 .dsh-invest-market-constituent-rank {
+  padding-right: 2px;
   color: var(--market-muted);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dsh-invest-market-constituent-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 
 .dsh-invest-market-constituent-name {
   min-width: 0;
   overflow: hidden;
+  color: var(--market-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dsh-invest-market-constituent-code,
-.dsh-invest-market-constituent-market {
+.dsh-invest-market-constituent-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
   color: var(--market-muted);
   font-size: 10px;
+  line-height: 1.2;
+}
+
+.dsh-invest-market-constituent-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+}
+
+.dsh-invest-market-constituent-dot {
+  opacity: 0.65;
+}
+
+.dsh-invest-market-constituent-market {
+  letter-spacing: 0.04em;
+}
+
+.dsh-invest-market-constituent-weight-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 64px;
+}
+
+.dsh-invest-market-constituent-weight {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.dsh-invest-market-constituent-weight-track {
+  width: 64px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--market-border);
+}
+
+.dsh-invest-market-constituent-weight-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--market-accent);
+  opacity: 0.7;
+}
+
+.dsh-invest-market-constituent-quote {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  min-width: 62px;
+}
+
+.dsh-invest-market-constituent-price {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.dsh-invest-market-constituent-pct {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.dsh-invest-market-constituent-price.is-up,
+.dsh-invest-market-constituent-pct.is-up {
+  color: var(--market-up);
+}
+
+.dsh-invest-market-constituent-price.is-down,
+.dsh-invest-market-constituent-pct.is-down {
+  color: var(--market-down);
+}
+
+.dsh-invest-market-constituent-price.is-flat,
+.dsh-invest-market-constituent-pct.is-flat {
+  color: var(--market-text-soft);
+}
+
+.dsh-invest-market-constituent-price.is-empty,
+.dsh-invest-market-constituent-pct.is-empty {
+  color: var(--market-muted);
+}
+
+.dsh-invest-market-constituent-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--market-muted);
+  opacity: 0.5;
+}
+
+.dsh-invest-market-constituent-nomatch {
+  margin: 8px 0;
+  color: var(--market-muted);
+  font-size: 11px;
 }
 
 /* ── 交互态 ───────────────────────────────────────────────────────────── */
@@ -1925,6 +2116,16 @@ export const MARKET_CSS = `
     background: var(--market-hover);
   }
 
+  .dsh-invest-market-constituent-row.is-static:hover {
+    background: transparent;
+  }
+
+  .dsh-invest-market-constituent-row:hover .dsh-invest-market-constituent-chevron {
+    color: var(--market-accent);
+    opacity: 1;
+  }
+
+
   .dsh-invest-market-category-row:hover {
     background: var(--market-hover);
   }
@@ -1952,12 +2153,17 @@ export const MARKET_CSS = `
 /* ── 宽度分档（容器查询） ─────────────────────────────────────────────── */
 
 @container (max-width: 1000px) {
-  .dsh-invest-market-movers {
+  .dsh-invest-market-movers,
+  .dsh-invest-market-lists {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @container (max-width: 680px) {
+  .dsh-invest-market-lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .dsh-invest-market-global-grid,
   .dsh-invest-market-quote-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2001,6 +2207,24 @@ export const MARKET_CSS = `
   }
 }
 
+/*
+ * 262–320px 的 dock / 分栏：权重列先让位，保住名称与当前页行情。
+ * 只挂在详情页的命名容器上，避免和行情页自己的宽度分档互相影响。
+ */
+@container dsh-invest-instrument (max-width: 320px) {
+  .dsh-invest-market-constituent-columns,
+  .dsh-invest-market-constituent-row,
+  .dsh-invest-market-constituent-columns.is-quoted.is-weighted,
+  .dsh-invest-market-constituent-row.is-quoted.is-weighted {
+    grid-template-columns: 22px minmax(0, 1fr) auto 14px;
+  }
+
+  .dsh-invest-market-constituent-weight-cell,
+  .dsh-invest-market-constituent-column-weight {
+    display: none;
+  }
+}
+
 @media (pointer: coarse) {
   .dsh-invest-market-icon-button {
     width: 40px;
@@ -2033,6 +2257,23 @@ export const MARKET_CSS = `
 
   .dsh-invest-market-category-row {
     min-height: 44px;
+  }
+
+  .dsh-invest-market-constituent-row {
+    min-height: 44px;
+  }
+
+  .dsh-invest-market-constituent-search {
+    height: 36px;
+  }
+
+
+  /*
+   * iOS Safari 在输入框字号小于 16px 时会自动放大整页；缩回去要用户手动捏合，
+   * 而这一下会连带把详情页的滚动位置弄丢。
+   */
+  .dsh-invest-market-constituent-search-input {
+    font-size: 16px;
   }
 }
 `;

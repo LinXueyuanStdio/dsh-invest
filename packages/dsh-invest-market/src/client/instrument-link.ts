@@ -67,6 +67,33 @@ export function tencentTickerOfConstituent(code: string, market: number | undefi
   return code.startsWith('6') ? `sh${code}` : `sz${code}`;
 }
 
+/**
+ * 成分股/持仓行 → 腾讯 ticker（沪深京）。
+ *
+ * 比 {@link tencentTickerOfConstituent} 多认两件事：官方来源给的交易所原名
+ * （`上海证券交易所`），以及 4/8 开头的北交所代码。ETF 持仓行没有 market 字段，
+ * 只能靠代码前缀推 —— 用旧函数会把北交所写成深市。
+ * @param row - 至少要 code；有 market/exchange 时优先用它们。
+ * @returns `sh600519` 一类；不是 6 位 A 股代码时 undefined。
+ */
+export function tickerOfConstituent(row: {
+  readonly code: string;
+  readonly market?: number;
+  readonly exchange?: string;
+}): string | undefined {
+  if (!/^\d{6}$/.test(row.code)) return undefined;
+  const exchange = row.exchange ?? '';
+  if (exchange.includes('上海')) return `sh${row.code}`;
+  if (exchange.includes('深圳')) return `sz${row.code}`;
+  if (exchange.includes('北京')) return `bj${row.code}`;
+  if (row.market === 1) return `sh${row.code}`;
+  if (row.market === 0) return `sz${row.code}`;
+  if (/^[48]/.test(row.code)) return `bj${row.code}`;
+  if (/^[69]/.test(row.code)) return `sh${row.code}`;
+  if (/^[023]/.test(row.code)) return `sz${row.code}`;
+  return undefined;
+}
+
 /** 个股/ETF 的东财 venue + 6 位代码。 */
 export interface EastmoneyStockRef {
   readonly venue: string;

@@ -107,12 +107,14 @@ describe('QuoteTab', () => {
     mounted = mountQuote('futures', FUTURES_QUOTE_CONFIG);
     await flush();
     const groups = mounted.queryAll('.dsh-invest-market-quote-region');
-    expect(groups.map((one) => one.getAttribute('data-group'))).toEqual(['domestic', 'overseas']);
-    expect(mounted.queryAll('.dsh-invest-market-quote-grid')[0]?.querySelectorAll('.dsh-invest-market-quote-item'))
-      .toHaveLength(8);
+    expect(groups.map((one) => one.getAttribute('data-group'))).toEqual(['index', 'domestic', 'overseas']);
+    const grids = mounted.queryAll('.dsh-invest-market-quote-grid');
+    expect(grids[0]?.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(8);
+    expect(grids[1]?.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(8);
+    expect(grids[2]?.querySelectorAll('.dsh-invest-market-quote-item')).toHaveLength(4);
     expect(mounted.text()).toContain('Shanghai gold');
     expect(mounted.text()).toContain('Brent');
-    expect(mounted.text()).toContain('CFFEX');
+    expect(mounted.text()).toContain('CSI 300 futures');
   });
 
   it('数据面失败时给可重试的失败说明', async () => {

@@ -62,8 +62,10 @@ describe('EtfTab', () => {
     const { view, calls } = mountEtf();
     mounted = view;
     await flush();
-    expect(calls()).toBe(1);
-    const rows = view.queryAll('.dsh-invest-market-row');
+    expect(calls()).toBe(3); // 三种排序各订阅一次
+    const card = view.query('[data-module="etf-amount"]');
+    expect(card).not.toBeNull();
+    const rows = card?.querySelectorAll('.dsh-invest-market-row') ?? [];
     expect(rows).toHaveLength(2);
     expect(rows[0]?.querySelector('.dsh-invest-market-name')?.textContent).toBe('沪深300ETF华泰柏瑞');
     expect(rows[0]?.querySelector('.dsh-invest-market-code')?.textContent).toBe('510300');
@@ -77,7 +79,7 @@ describe('EtfTab', () => {
     const { view } = mountEtf({ onOpenInstrument: open });
     mounted = view;
     await flush();
-    const row = view.query('.dsh-invest-market-row.is-clickable') as HTMLElement | null;
+    const row = view.query('[data-module="etf-amount"] .dsh-invest-market-row.is-clickable') as HTMLElement | null;
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
       instrumentId: 'eastmoney:510300',
@@ -85,6 +87,14 @@ describe('EtfTab', () => {
       name: '沪深300ETF华泰柏瑞',
       price: 4.018,
     }));
+  });
+
+  it('三张榜单：成交额 / 涨幅 / 跌幅', async () => {
+    const { view } = mountEtf();
+    mounted = view;
+    await flush();
+    const cards = view.queryAll('.dsh-invest-market-card');
+    expect(cards.map((one) => one.getAttribute('data-module'))).toEqual(['etf-amount', 'etf-gainers', 'etf-losers']);
   });
 
   it('页脚说清榜单口径', async () => {

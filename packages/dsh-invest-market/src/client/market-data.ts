@@ -347,6 +347,33 @@ export interface IndexConstituentsPayload {
   readonly rows: readonly IndexConstituent[];
 }
 
+// ── tencent:quotes（一页成分股的批量行情） ────────────────────────────────
+
+/** 一条带市场前缀的批量行情（`tencent:quotes`）。 */
+export interface BatchQuote {
+  /** `sh600519` / `sz000001` / `bj430047`。 */
+  readonly symbol: string;
+  readonly price: number;
+  readonly previousClose: number;
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly change: number;
+  /** 百分数：`1.2` 表示 +1.2%。 */
+  readonly changePct: number;
+  /** 当日成交额（元）。 */
+  readonly amount: number;
+  /** 上游行情时间（`YYYY-MM-DD HH:MM:SS`）。 */
+  readonly marketTime: string;
+}
+
+/** `tencent:quotes` 的载荷。 */
+export interface BatchQuotesPayload {
+  readonly quotes: readonly BatchQuote[];
+  /** 这一批里腾讯没给出有效报价的代码。 */
+  readonly unavailable: readonly string[];
+}
+
 
 /** `eastmoney:stock-sectors` 的载荷。 */
 export interface StockSectorRow {

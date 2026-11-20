@@ -35,14 +35,13 @@ function makeHost(options: {
 
   /** 只给「点开一张卡」够用的一帧；其余 dataset 一律空载荷。 */
   const frames: Record<string, unknown> = {
-    // 默认落在「全球」：点的是全球报价板里的上证。
-    'sina:global': {
+    // 默认落在「全球」：点的是九格指数里的恒生。
+    'sina:world-indices': {
       quotes: [{
-        id: 'sse', price: 3587.83, previousClose: 3584.58,
-        open: null, high: null, low: null, change: 3.25, changePct: 0.09,
-        marketTime: '2026-11-18 15:00:00',
+        id: 'hsi', price: 22410.8, previousClose: 22841.6,
+        open: null, high: null, low: null, change: -430.8, changePct: -1.89,
       }],
-      unavailable: ['hangSeng', 'nasdaq', 'kospi', 'nikkei', 'brent', 'newYorkGold'],
+      unavailable: [],
     },
     'tencent:index-quotes': {
       marketStatus: 'trading',
@@ -314,18 +313,18 @@ describe('apply', () => {
     const entry = host.navEntries[0]!;
     const view = mount(createElement(entry.component as never, { t: (key: string) => key, locale: 'en', seat: 'tab' }));
     await flush();
-    const card = view.query('[data-global-id="sse"].dsh-invest-market-global-item.is-clickable') as HTMLElement | null;
+    const card = view.query('[data-quote-id="hsi"].dsh-invest-market-quote-item.is-clickable') as HTMLElement | null;
     expect(card).not.toBeNull();
     await flush(() => { card?.click(); });
 
     expect(host.pagesOpen).toHaveBeenCalledTimes(1);
     expect(host.pagesOpen.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
       kind: 'market:instrument',
-      title: 'SSE Composite',
+      title: 'Hang Seng',
       params: expect.objectContaining({
-        instrumentId: 'eastmoney.index:000001',
-        template: 'index',
-        price: 3587.83,
+        instrumentId: 'sina:world-indices:hsi',
+        template: 'market:quote',
+        price: 22410.8,
       }),
     }));
     expect(host.detailOpen).not.toHaveBeenCalled();
@@ -340,14 +339,14 @@ describe('apply', () => {
     const entry = host.navEntries[0]!;
     const view = mount(createElement(entry.component as never, { t: (key: string) => key, locale: 'en', seat: 'main' }));
     await flush();
-    const card = view.query('[data-global-id="sse"].dsh-invest-market-global-item.is-clickable') as HTMLElement | null;
+    const card = view.query('[data-quote-id="hsi"].dsh-invest-market-quote-item.is-clickable') as HTMLElement | null;
     await flush(() => { card?.click(); });
 
     expect(host.pagesOpen).not.toHaveBeenCalled();
     expect(host.detailOpen).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'eastmoney.index:000001',
-      template: 'index',
-      quoteHint: { price: 3587.83, changePct: 0.09 },
+      instrumentId: 'sina:world-indices:hsi',
+      template: 'market:quote',
+      quoteHint: { price: 22410.8, changePct: -1.89 },
     }));
     view.unmount();
   });

@@ -18,14 +18,20 @@ export const MOVERS_PARAMS = Object.freeze({ limit: 5 });
 /** 两组板块热点：每组 5 行。 */
 export const HOTSPOTS_PARAMS = Object.freeze({ limit: 5 });
 
-/** 场内 ETF：20 行（东财按成交额降序）。 */
-export const ETF_QUOTES_PARAMS = Object.freeze({ limit: 20 });
+/** 场内 ETF：三种榜单各 10 行（成交额 / 涨幅 / 跌幅）。 */
+export const ETF_AMOUNT_PARAMS = Object.freeze({ limit: 10, sort: 'amount' });
+export const ETF_GAINERS_PARAMS = Object.freeze({ limit: 10, sort: 'gainers' });
+export const ETF_LOSERS_PARAMS = Object.freeze({ limit: 10, sort: 'losers' });
 
-/** 可转债：20 行（新浪按成交额降序）。 */
-export const CONVERTIBLES_PARAMS = Object.freeze({ limit: 20 });
+/** 可转债：三种榜单各 10 行。 */
+export const CONVERTIBLE_AMOUNT_PARAMS = Object.freeze({ limit: 10, sort: 'amount' });
+export const CONVERTIBLE_GAINERS_PARAMS = Object.freeze({ limit: 10, sort: 'gainers' });
+export const CONVERTIBLE_LOSERS_PARAMS = Object.freeze({ limit: 10, sort: 'losers' });
 
-/** 加密货币：12 个（CoinGecko 按市值降序）。 */
-export const TOP_COINS_PARAMS = Object.freeze({ limit: 12 });
+/** 加密货币：市值 / 24h 涨幅 / 24h 跌幅各 10 个。 */
+export const COIN_MARKET_CAP_PARAMS = Object.freeze({ limit: 10, sort: 'market_cap' });
+export const COIN_GAINERS_PARAMS = Object.freeze({ limit: 10, sort: 'gainers' });
+export const COIN_LOSERS_PARAMS = Object.freeze({ limit: 10, sort: 'losers' });
 
 /** 热门板块：10 行。 */
 export const HOT_SECTORS_PARAMS = Object.freeze({ limit: 10 });

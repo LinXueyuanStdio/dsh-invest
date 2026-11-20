@@ -26,21 +26,20 @@ afterEach(() => {
   cache = undefined;
 });
 
-/** 一帧全球报价（含上证，供「全球页有数据」用）。 */
+/** 一帧全球指数（九格里至少恒生有值，供「全球页有数据」用）。 */
 function globalFrame(): Record<string, unknown> {
-  const stamp = '2026-11-20 10:00:00';
   return {
     quotes: [
-      { id: 'sse', price: 3534.83, previousClose: 3578, open: null, high: null, low: null, change: -43, changePct: -1.2, marketTime: stamp },
-      { id: 'hangSeng', price: 22372, previousClose: 22800, open: null, high: null, low: null, change: -428, changePct: -1.88, marketTime: stamp },
+      { id: 'hsi', price: 22410.8, previousClose: 22841.6, open: null, high: null, low: null, change: -430.8, changePct: -1.89 },
+      { id: 'nasdaq', price: 22484.07, previousClose: 22385, open: null, high: null, low: null, change: 99.07, changePct: 0.44 },
     ],
-    unavailable: ['nasdaq', 'kospi', 'nikkei', 'brent', 'newYorkGold'],
+    unavailable: [],
   };
 }
 
 /** 所有页面都会用到的帧（够让 A 股页有内容）。 */
 const FRAMES: Record<string, unknown> = {
-  'sina:global': globalFrame(),
+  'sina:world-indices': globalFrame(),
   'tencent:index-quotes': {
     marketStatus: 'trading',
     quotes: [{ id: 'sse', ticker: 'sh000001', price: 3534.83, previousClose: 3578, open: 3570, high: 3580, low: 3520, change: -43, changePct: -1.2, amount: 650_000_000_000, marketTime: '2026-11-20 15:00:00' }],
@@ -110,7 +109,7 @@ describe('行情页的壳', () => {
     // 当前面板不是 aria-hidden，且能看到全球指数。
     const panel = mounted.query('[role="tabpanel"][data-category="global"]');
     expect(panel?.getAttribute('aria-hidden')).toBeNull();
-    expect(panel?.textContent).toContain('3,534.83');
+    expect(panel?.textContent).toContain('22,410.80');
     expect(mounted.text()).toContain(DICT_EN['section.globalIndices']);
   });
 
@@ -209,11 +208,11 @@ describe('行情页的壳', () => {
     const fake = framesData(FRAMES);
     mounted = mountSurface({ fake });
     await settle();
-    const before = fake.callsOf('sina:global');
+    const before = fake.callsOf('sina:world-indices');
     expect(before).toBe(1);
     const refresh = mounted.query(`button[aria-label="${DICT_EN['page.refresh']}"]`) as HTMLElement;
     await flush(() => { refresh.click(); });
-    expect(fake.callsOf('sina:global')).toBe(before + 1);
+    expect(fake.callsOf('sina:world-indices')).toBe(before + 1);
   });
 
   it('页头的「更新于」跟着当前页走；没有数据的分类显示等待', async () => {
