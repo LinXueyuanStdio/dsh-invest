@@ -29,6 +29,7 @@
  */
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
+import { ChevronDown, X } from 'lucide-react';
 import { Button, Input, Modal, Pill } from '@deepseek-ai/dsh-client-ui-primitives';
 import {
   TIMEFRAMES,
@@ -110,6 +111,12 @@ function marketTypeLabelOf(t: Translate, marketType: string): string {
   }
 }
 
+/** 市场展示名：驱动给了自己的 label 就用它，否则用 venue + 本地化市场键（默认 label 是 `venue · marketType`）。 */
+function marketLabelOf(t: Translate, market: MarketView): string {
+  if (market.label !== `${market.venue} · ${market.marketType}`) return market.label;
+  return `${market.venue} · ${marketTypeLabelOf(t, market.marketType)}`;
+}
+
 /** 一个市场默认选哪个周期:优先日线,否则它的第一个。 */
 function defaultTfs(market: MarketView): readonly Timeframe[] {
   if (market.timeframes.includes(DEFAULT_TF)) return [DEFAULT_TF];
@@ -178,6 +185,8 @@ export function NewDownloadDialog({
      * 「10 个里只有 1 个不支持」处理成「回到默认的 1d」会悄悄改掉用户的选择。
      */
     setTfs((current) => {
+      // 市场晚到：表单先渲染时还没有市场，空选择要认领它的默认周期。
+      if (current.length === 0) return defaultTfs(market);
       const keep = current.filter((tf) => market.timeframes.includes(tf));
       if (keep.length === current.length) return current;
       return keep.length === 0 ? defaultTfs(market) : keep;
@@ -244,6 +253,23 @@ export function NewDownloadDialog({
     });
   }, [action, from, market, now, onSubmit, problem, selector, t, tfs, toEnd]);
 
+  const summaryParts = [
+    market === undefined ? '—' : marketLabelOf(t, market),
+    tfs.length === 0 ? '—' : tfs.join(' · '),
+    from === undefined
+      ? '—'
+      : action === 'static'
+        ? `${formatDay(from)} → ${toDay === undefined ? '—' : formatDay(toDay)}`
+        : `${formatDay(from)} → ${t(`downloads.new.action.${action}`)}`,
+    selectorKind === 'all'
+      ? t('downloads.new.selector.all')
+      : selectorKind === 'rank'
+        ? `${t('downloads.new.selector.rank')} · ${rankText}`
+        : symbols.length === 0
+          ? t('downloads.new.selector.empty')
+          : t('downloads.new.selector.selected', { count: symbols.length }),
+  ];
+
   return (
     <>
       <Modal
@@ -251,12 +277,22 @@ export function NewDownloadDialog({
         headless
         title={t('downloads.new.title')}
         onClose={onCancel}
-        className="dsh-invest-downloads-dialog"
+        className="dsh-invest-downloads-dialog dsh-invest-downloads-dialog--sheet"
       >
         <div className="dsh-invest-downloads-dialog-inner" data-testid="downloads-new-dialog">
           <div className="dsh-invest-downloads-dialog-head">
             <h3 className="dsh-invest-downloads-dialog-title">{t('downloads.new.title')}</h3>
+            <button
+              type="button"
+              className="dsh-invest-downloads-dialog-close"
+              data-action="close-new"
+              aria-label={t('downloads.new.cancel')}
+              onClick={onCancel}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
           </div>
+
           <div className="dsh-invest-downloads-dialog-body">
             {usable.length === 0 ? (
               <p className="dsh-invest-downloads-placeholder">{t('downloads.empty.noMarket')}</p>
@@ -266,85 +302,86 @@ export function NewDownloadDialog({
                   <label className="dsh-invest-downloads-dialog-label" htmlFor={marketFieldId}>
                     {t('downloads.new.market')}
                   </label>
-                  <select
-                    id={marketFieldId}
-                    className="dsh-invest-downloads-select"
-                    data-testid="downloads-new-market"
-                    value={market === undefined ? '' : marketKeyOf(market)}
-                    onChange={(event) => { chooseMarket(event.target.value); }}
-                  >
-                    {usable.map((one) => (
-                      <option key={one.executor.id} value={marketKeyOf(one.market)}>
-                        {`${one.market.label} · ${marketTypeLabelOf(t, one.executor.marketType ?? one.market.marketType)}`}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="dsh-invest-downloads-dialog-control">
+                    <div className="dsh-invest-downloads-select-wrap">
+                      <select
+                        id={marketFieldId}
+                        className="dsh-invest-downloads-select"
+                        data-testid="downloads-new-market"
+                        value={market === undefined ? '' : marketKeyOf(market)}
+                        onChange={(event) => { chooseMarket(event.target.value); }}
+                      >
+                        {usable.map((one) => (
+                          <option key={one.executor.id} value={marketKeyOf(one.market)}>
+                            {marketLabelOf(t, one.market)}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={12} aria-hidden="true" />
+                    </div>
+                  </div>
                 </div>
 
                 <div className="dsh-invest-downloads-dialog-field">
                   <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.timeframes')}</span>
-                  <div className="dsh-invest-downloads-dialog-row">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      data-action="tf-all"
-                      onClick={() => { setTfs(market?.timeframes ?? []); }}
-                    >
-                      {t('downloads.new.tfAll')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      data-action="tf-none"
-                      onClick={() => { setTfs([]); }}
-                    >
-                      {t('downloads.new.tfNone')}
-                    </Button>
-                  </div>
-                  <div className="dsh-invest-downloads-tfs">
-                    {TIMEFRAMES.filter((tf) => market?.timeframes.includes(tf) ?? false).map((tf) => (
-                      <Pill
-                        key={tf}
-                        active={tfs.includes(tf)}
-                        data-tf={tf}
-                        aria-pressed={tfs.includes(tf)}
-                        onClick={() => {
-                          setTfs((current) => (current.includes(tf)
-                            ? current.filter((one) => one !== tf)
-                            : [...current, tf]));
-                          setError(undefined);
-                        }}
-                      >
-                        {tf}
-                      </Pill>
-                    ))}
+                  <div className="dsh-invest-downloads-dialog-control">
+                    <div className="dsh-invest-downloads-tf-line">
+                      <div className="dsh-invest-downloads-tfs">
+                        {TIMEFRAMES.filter((tf) => market?.timeframes.includes(tf) ?? false).map((tf) => (
+                          <Pill
+                            key={tf}
+                            active={tfs.includes(tf)}
+                            data-tf={tf}
+                            aria-pressed={tfs.includes(tf)}
+                            onClick={() => {
+                              setTfs((current) => (current.includes(tf)
+                                ? current.filter((one) => one !== tf)
+                                : [...current, tf]));
+                              setError(undefined);
+                            }}
+                          >
+                            {tf}
+                          </Pill>
+                        ))}
+                      </div>
+                      <div className="dsh-invest-downloads-tf-actions">
+                        <Button size="sm" variant="outline" data-action="tf-all" onClick={() => { setTfs(market?.timeframes ?? []); }}>
+                          {t('downloads.new.tfAll')}
+                        </Button>
+                        <Button size="sm" variant="outline" data-action="tf-none" onClick={() => { setTfs([]); }}>
+                          {t('downloads.new.tfNone')}
+                        </Button>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
                 <div className="dsh-invest-downloads-dialog-field">
                   <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.from')}</span>
-                  <div className="dsh-invest-downloads-dialog-row">
-                    {PRESET_DAYS.map((days) => (
+                  <div className="dsh-invest-downloads-dialog-control">
+                    <div className="dsh-invest-downloads-dialog-row">
+                      {PRESET_DAYS.map((days) => (
+                        <Button
+                          key={days}
+                          size="sm"
+                          variant="outline"
+                          data-action={`from-${days}d`}
+                          aria-pressed={fromDays === days}
+                          onClick={() => { setFromDays(days); setFromDay(undefined); setError(undefined); }}
+                        >
+                          {t(`downloads.new.from.${days}d`)}
+                        </Button>
+                      ))}
                       <Button
-                        key={days}
                         size="sm"
                         variant="outline"
-                        data-action={`from-${days}d`}
-                        aria-pressed={fromDays === days}
-                        onClick={() => { setFromDays(days); setFromDay(undefined); setError(undefined); }}
+                        data-action="from-custom"
+                        aria-pressed={fromDay !== undefined}
+                        onClick={() => { setPicking('from'); }}
                       >
-                        {t(`downloads.new.from.${days}d`)}
+                        {fromDay === undefined ? t('downloads.new.from.custom') : formatDay(fromDay)}
                       </Button>
-                    ))}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      data-action="from-custom"
-                      aria-pressed={fromDay !== undefined}
-                      onClick={() => { setPicking('from'); }}
-                    >
-                      {fromDay === undefined ? t('downloads.new.from.custom') : formatDay(fromDay)}
-                    </Button>
+                    </div>
                   </div>
                 </div>
 
@@ -352,87 +389,93 @@ export function NewDownloadDialog({
                 {action === 'static' ? (
                   <div className="dsh-invest-downloads-dialog-field">
                     <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.to')}</span>
-                    <div className="dsh-invest-downloads-dialog-row">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        data-action="pick-to"
-                        onClick={() => { setPicking('to'); }}
-                      >
-                        {toDay === undefined ? t('downloads.new.to.pick') : formatDay(toDay)}
-                      </Button>
+                    <div className="dsh-invest-downloads-dialog-control">
+                      <div className="dsh-invest-downloads-dialog-row">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          data-action="pick-to"
+                          onClick={() => { setPicking('to'); }}
+                        >
+                          {toDay === undefined ? t('downloads.new.to.pick') : formatDay(toDay)}
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 ) : null}
 
                 <div className="dsh-invest-downloads-dialog-field">
                   <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.selector')}</span>
-                  <div className="dsh-invest-downloads-dialog-row" role="group" aria-label={t('downloads.new.selector')}>
-                    {(['all', 'rank', 'list'] as const).map((kind) => (
-                      <Button
-                        key={kind}
-                        size="sm"
-                        variant="outline"
-                        data-action={`selector-${kind}`}
-                        aria-pressed={selectorKind === kind}
-                        onClick={() => { setSelectorKind(kind); setError(undefined); }}
-                      >
-                        {t(`downloads.new.selector.${kind}`)}
-                      </Button>
-                    ))}
+                  <div className="dsh-invest-downloads-dialog-control">
+                    <div className="dsh-invest-downloads-dialog-row" role="group" aria-label={t('downloads.new.selector')}>
+                      {(['all', 'rank', 'list'] as const).map((kind) => (
+                        <Button
+                          key={kind}
+                          size="sm"
+                          variant="outline"
+                          data-action={`selector-${kind}`}
+                          aria-pressed={selectorKind === kind}
+                          onClick={() => { setSelectorKind(kind); setError(undefined); }}
+                        >
+                          {t(`downloads.new.selector.${kind}`)}
+                        </Button>
+                      ))}
+                    </div>
+                    {selectorKind === 'rank' ? (
+                      <div className="dsh-invest-downloads-dialog-row">
+                        <label className="dsh-invest-downloads-tf">
+                          {t('downloads.new.selector.rankLabel')}
+                          <Input
+                            type="number"
+                            className="dsh-invest-downloads-number"
+                            data-testid="downloads-new-rank"
+                            min={1}
+                            step={1}
+                            value={rankText}
+                            onChange={(event) => { setRankText(event.target.value); setError(undefined); }}
+                          />
+                        </label>
+                      </div>
+                    ) : null}
+                    {selectorKind === 'list' ? (
+                      <div className="dsh-invest-downloads-dialog-row">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          data-action="pick-symbols"
+                          onClick={() => { setPicking('symbols'); }}
+                        >
+                          {t('downloads.new.selector.pick')}
+                        </Button>
+                        <span className="dsh-invest-downloads-dialog-hint" data-testid="downloads-new-selected-count">
+                          {symbols.length === 0
+                            ? t('downloads.new.selector.empty')
+                            : t('downloads.new.selector.selected', { count: symbols.length })}
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
-                  {selectorKind === 'rank' ? (
-                    <div className="dsh-invest-downloads-dialog-row">
-                      <label className="dsh-invest-downloads-tf">
-                        {t('downloads.new.selector.rankLabel')}
-                        <Input
-                          type="number"
-                          className="dsh-invest-downloads-number"
-                          data-testid="downloads-new-rank"
-                          min={1}
-                          step={1}
-                          value={rankText}
-                          onChange={(event) => { setRankText(event.target.value); setError(undefined); }}
-                        />
-                      </label>
-                    </div>
-                  ) : null}
-                  {selectorKind === 'list' ? (
-                    <div className="dsh-invest-downloads-dialog-row">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        data-action="pick-symbols"
-                        onClick={() => { setPicking('symbols'); }}
-                      >
-                        {t('downloads.new.selector.pick')}
-                      </Button>
-                      <span className="dsh-invest-downloads-dialog-hint" data-testid="downloads-new-selected-count">
-                        {symbols.length === 0
-                          ? t('downloads.new.selector.empty')
-                          : t('downloads.new.selector.selected', { count: symbols.length })}
-                      </span>
-                    </div>
-                  ) : null}
                 </div>
 
                 <div className="dsh-invest-downloads-dialog-field">
                   <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.action')}</span>
-                  <div className="dsh-invest-downloads-dialog-row" role="group" aria-label={t('downloads.new.action')}>
-                    {(['static', 'latest', 'follow'] as const).map((kind) => (
-                      <Button
-                        key={kind}
-                        size="sm"
-                        variant="outline"
-                        data-action={`action-${kind}`}
-                        aria-pressed={action === kind}
-                        onClick={() => { setAction(kind); setError(undefined); }}
-                      >
-                        {t(`downloads.new.action.${kind}`)}
-                      </Button>
-                    ))}
+                  <div className="dsh-invest-downloads-dialog-control">
+                    <div className="dsh-invest-downloads-dialog-row" role="group" aria-label={t('downloads.new.action')}>
+                      {(['static', 'latest', 'follow'] as const).map((kind) => (
+                        <Button
+                          key={kind}
+                          size="sm"
+                          variant="outline"
+                          data-action={`action-${kind}`}
+                          aria-pressed={action === kind}
+                          onClick={() => { setAction(kind); setError(undefined); }}
+                        >
+                          {t(`downloads.new.action.${kind}`)}
+                        </Button>
+                      ))}
+                    </div>
+                    <p className="dsh-invest-downloads-dialog-hint">{t(`downloads.new.action.${action}.hint`)}</p>
                   </div>
-                  <p className="dsh-invest-downloads-dialog-hint">{t(`downloads.new.action.${action}.hint`)}</p>
                 </div>
               </>
             )}
@@ -441,20 +484,27 @@ export function NewDownloadDialog({
               <p className="dsh-invest-downloads-dialog-error" data-testid="downloads-new-error" role="alert">{error}</p>
             )}
           </div>
-          <div className="dsh-invest-downloads-dialog-foot">
-            <Button size="sm" variant="outline" data-action="cancel-new" onClick={onCancel}>
-              {t('downloads.new.cancel')}
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              data-action="submit-new"
-              data-testid="downloads-new-submit"
-              disabled={readOnly}
-              onClick={submit}
-            >
-              {t('downloads.new.submit')}
-            </Button>
+
+          <div className="dsh-invest-downloads-dialog-footer">
+            <div className="dsh-invest-downloads-dialog-summary" data-testid="downloads-new-summary">
+              <span className="dsh-invest-downloads-dialog-summary-label">{t('downloads.new.summary')}</span>
+              <span className="dsh-invest-downloads-dialog-summary-value">{summaryParts.join(' · ')}</span>
+            </div>
+            <div className="dsh-invest-downloads-dialog-foot">
+              <Button size="sm" variant="outline" data-action="cancel-new" onClick={onCancel}>
+                {t('downloads.new.cancel')}
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                data-action="submit-new"
+                data-testid="downloads-new-submit"
+                disabled={readOnly}
+                onClick={submit}
+              >
+                {t('downloads.new.submit')}
+              </Button>
+            </div>
           </div>
         </div>
       </Modal>

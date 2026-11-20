@@ -96,3 +96,21 @@ export function marketIdentityOfTicker(ticker: string): VenueMarketIdentity | un
   if (colon <= 0) return undefined;
   return marketIdentityOfKey(ticker.slice(0, colon).trim().toLowerCase());
 }
+
+/**
+ * 文档里的标的（`VENUE[:MARKET]:TICKER`）→ 显示/查名用的裸 ticker。
+ *
+ * 市场段只在它真是市场键时剥掉：图表文档保存规范写法
+ * （`BINANCE:spot:BTC/USDT`、`tencent:stock:000002`），顶栏与详情源只认 ticker。
+ * ccxt 的 `BTC/USDT:USDT` 自带冒号，前缀不是市场键，所以原样保留。
+ * @param symbol - 文档里的标的。
+ * @returns 去掉 venue 与市场段的 ticker。
+ */
+export function bareTickerOf(symbol: string): string {
+  const at = symbol.indexOf(':');
+  if (at < 0) return symbol;
+  const ticker = symbol.slice(at + 1);
+  return marketIdentityOfTicker(ticker) === undefined
+    ? ticker
+    : ticker.slice(ticker.indexOf(':') + 1);
+}

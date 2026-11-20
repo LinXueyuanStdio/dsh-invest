@@ -39,7 +39,13 @@ import {
   type DshInvestExtensions,
 } from '../chart/extensions.ts';
 import type { ScriptingEngine } from '@luxalgo/vela';
-import { DEFAULT_CHART_DOCUMENT, type ChartDocument, type Study } from '../../shared/document.ts';
+import {
+  DEFAULT_CHART_DOCUMENT,
+  DEFAULT_CHART_STUDIES,
+  DEFAULT_TIMEFRAME_FAVORITES,
+  type ChartDocument,
+  type Study,
+} from '../../shared/document.ts';
 import { describeError } from '../../shared/errors.ts';
 import { registerChartActions } from '../chart/actions.ts';
 import { reportToHost } from '../diagnostics.ts';
@@ -48,6 +54,7 @@ import type { ChartController, ChartStatus, WorkspaceInfo } from '../chart/contr
 import { createDrawingSync, type DrawingSync } from '../chart/drawings.ts';
 import { registerHostVenue } from '../chart/host-provider.ts';
 import { clientChartProviderOf } from '../chart/provider-registry.ts';
+import { bareTickerOf } from '../chart/venue-market.ts';
 import { createDetailApi } from '../detail-api.ts';
 import { fallbackTranslate, type Translate } from '../i18n.ts';
 import type { LocaleId } from '../../shared/locale.ts';
@@ -777,7 +784,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
     async function restore(
       target: ChartController,
       drawings: ChartDocument['drawings'],
-      studies: ChartDocument['studies'],
+      studies: readonly Study[],
     ): Promise<void> {
       restoringStudiesRef.current = true;
       try {
@@ -983,7 +990,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             const colon = symbol.indexOf(':');
             if (colon <= 0) return undefined;
             const venue = symbol.slice(0, colon).toLowerCase();
-            const ticker = symbol.slice(colon + 1);
+            // 详情源只认裸 ticker：规范标的里的市场段（`tencent:stock:000002`）先剥掉。
+            const ticker = bareTickerOf(symbol);
             try {
               const result = await detailApi.depth({ venue, ticker, locale: resolvedLocaleOf(pageLocale) });
               if (!result.ok) return undefined;
@@ -1163,7 +1171,32 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         // Vela 的 workspace 文档。之后 root 只作为兼容摘要,不再参与恢复。
         void (async () => {
           try {
-            await restore(created, document.drawings, document.studies);
+            /*
+             * 新图（还没有 workspace，也没有任何指标）第一次打开时铺默认指标：
+             * BOLL / MACD / RSI。只铺这一次 —— 之后以文档/workspace 为准，用户
+             * 删掉或换成别的都不会再被"复活"。
+             *
+             * 降级启动（文档读失败）用的是临时默认文档，不铺：那份图没有真实的
+             * 落盘位置，重试写回时不该把默认指标带进别人的图。
+             */
+            const initialStudies = !degraded && document.studies.length === 0
+              ? DEFAULT_CHART_STUDIES
+              : document.studies;
+            await restore(created, document.drawings, initialStudies);
+            /*
+             * 新图默认把常用周期 pin 到顶栏（chips）。只是界面偏好，不改当前周期；
+             * Vela 只在持久化状态里认这个字段，所以套一份当前 state 再用 applyState。
+             * 现有图（有 workspace）不走这里，用户自己 pin 的那组不会被覆盖。
+             */
+            if (!degraded) {
+              const workspaceState = created?.getWorkspaceState();
+              if (workspaceState !== null && typeof workspaceState === 'object') {
+                created?.applyWorkspaceState({
+                  ...(workspaceState as Record<string, unknown>),
+                  timeframeFavorites: [...DEFAULT_TIMEFRAME_FAVORITES],
+                });
+              }
+            }
             const state = created?.getWorkspaceState();
             if (state !== undefined) {
               /*
@@ -1428,6 +1461,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           loadSources={() => settingsApiRef.current!.listSources()}
           {...(getShell()?.trading === undefined ? {} : { trading: getShell()!.trading })}
           {...(getShell()?.providerConfigs === undefined ? {} : { providerConfigs: getShell()!.providerConfigs })}
+          {...(getShell()?.providerStatus === undefined ? {} : { providerStatus: getShell()!.providerStatus })}
           {...(currentInvestService()?.providerConfigPanels.list() === undefined
             ? {}
             : { providerPanels: currentInvestService()!.providerConfigPanels.list() })}

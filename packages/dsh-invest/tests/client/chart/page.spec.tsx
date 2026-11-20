@@ -301,6 +301,71 @@ describe('首帧:框架先出来', () => {
     view.unmount();
   });
 
+  it('新图没有 workspace、也没有指标时，默认铺 BOLL / MACD / RSI', async () => {
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+
+    const view = mount(createElement(ChartPage, { slug: 'fresh', t }));
+    await settle();
+
+    expect(controller().calls.addStudy.map((study) => study.nativeType)).toEqual([
+      'bollinger-bands',
+      'macd',
+      'rsi',
+    ]);
+
+    view.unmount();
+  });
+
+  it('画面上已经有指标时不再追加默认指标', async () => {
+    mountTestShell([okDocument({
+      ...DEFAULT_CHART_DOCUMENT,
+      studies: [{ id: 's1', language: 'pine', visible: true, title: 'EMA', source: 'plot(1)' }],
+    })]);
+
+    const view = mount(createElement(ChartPage, { slug: 'existing', t }));
+    await settle();
+
+    expect(controller().calls.addStudy.map((study) => study.id)).toEqual(['s1']);
+
+    view.unmount();
+  });
+
+  it('新图默认把常用周期 pin 到顶栏（15/60/240/D/W）', async () => {
+    fake.workspaceState = { version: 1, layout: '1', timezone: 'Etc/UTC', sync: {}, charts: [] };
+    mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
+
+    const view = mount(createElement(ChartPage, { slug: 'fresh-tf', t }));
+    await settle();
+
+    expect(controller().calls.applied).toContainEqual(expect.objectContaining({
+      timeframeFavorites: ['15', '60', '240', 'D', 'W'],
+    }));
+
+    view.unmount();
+  });
+
+  it('已有 workspace 的图不改动用户自己的周期 pin', async () => {
+    const document: ChartDocument = {
+      ...DEFAULT_CHART_DOCUMENT,
+      workspace: {
+        version: 1,
+        layout: '1',
+        timezone: 'Etc/UTC',
+        sync: {},
+        charts: [],
+        timeframeFavorites: ['D', 'M'],
+      },
+    };
+    mountTestShell([okDocument(document)]);
+
+    const view = mount(createElement(ChartPage, { slug: 'has-tf', t }));
+    await settle();
+
+    expect(controller().calls.applied).toHaveLength(0);
+
+    view.unmount();
+  });
+
   it('把注册表里的 vela 引擎交给控制器(没有 velaEngine 的引擎不进去)', async () => {
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const shell = getShell()!;
@@ -348,6 +413,8 @@ describe('文档来源与降级', () => {
     // 仍然有画布:文档坏了不该把整页压成空白。
     expect(view.query('.dsh-invest-chart-canvas')).not.toBeNull();
     expect(controller().options['symbol']).toBe(DEFAULT_CHART_DOCUMENT.symbol);
+    // 降级用的是临时默认文档，不铺默认指标：那份图还没有真实落盘位置。
+    expect(controller().calls.addStudy).toHaveLength(0);
     view.unmount();
   });
 

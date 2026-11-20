@@ -56,6 +56,7 @@ import {
 } from './provider-registry.ts';
 import type { ChartController, ChartState, ChartStatus } from './controller.ts';
 import { createHostProvider, type HostProvider } from './host-provider.ts';
+import { defaultChartTimezone } from './timezone.ts';
 import { installVelaDrawToolsAction, installVelaExtensions, currentVelaExtensionsBridge } from './extensions.ts';
 import { startChartContributions } from './contributions/install.ts';
 import { velaSeams } from './contributions/seams.ts';
@@ -800,6 +801,11 @@ export function createVelaController(
           : { persist: 'dsh-invest-workspace', storage }),
         symbol: options.symbol,
         timeframe: options.timeframe,
+        /*
+         * 新图的默认时区跟随用户宿主/系统；已有 workspace 时 Vela 用持久化的
+         * `boot.timezone` 覆盖这一项，所以不会改掉用户存过的选择。
+         */
+        timezone: defaultChartTimezone(),
         theme: options.theme,
         // 界面文案/数字/日期/交易日历都按这个标签走;不传就是 Vela 的英文缺省。
         locale: velaLocaleOf(currentLocale),

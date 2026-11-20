@@ -10,14 +10,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
   chart: undefined as unknown,
   created: 0,
+  options: undefined as unknown,
 }));
 
 vi.mock('@luxalgo/vela/workspace', () => {
   class Workspace {
     private readonly cellValue: unknown;
     readonly replay: unknown;
-    constructor() {
+    constructor(_element?: unknown, opts?: unknown) {
       state.created += 1;
+      state.options = opts;
       this.cellValue = { chart: state.chart, setReplayWatermarkVisible: vi.fn() };
       const replayState = {
         active: false, playing: false, cursorTime: null as number | null,
@@ -58,6 +60,7 @@ vi.mock('@luxalgo/vela/providers/coinbase', () => ({ CoinbaseProvider: class {} 
 vi.mock('@luxalgo/vela/providers/hyperliquid', () => ({ HyperliquidProvider: class {} }));
 
 import { createVelaController } from '../../../src/client/chart/vela-controller.ts';
+import { defaultChartTimezone } from '../../../src/client/chart/timezone.ts';
 import type { Study } from '../../../src/shared/document.ts';
 
 /** 一条指标句柄。 */
@@ -124,7 +127,7 @@ function fakeChart() {
   };
 }
 
-beforeEach(() => { state.created = 0; });
+beforeEach(() => { state.created = 0; state.options = undefined; });
 
 describe('指标与图表类型事件', () => {
   it('脚本/原生指标走不同入口,事件上报完整清单与 priceStyle', async () => {
@@ -194,5 +197,21 @@ describe('指标与图表类型事件', () => {
 
     controller.destroy();
     expect(state.created).toBe(1);
+  });
+});
+
+describe('默认时区', () => {
+  it('建 workspace 时把运行环境的时区交给 Vela（有持久化状态时它仍优先）', () => {
+    state.chart = fakeChart().chart;
+    const controller = createVelaController(document.createElement('div'), {
+      theme: 'light',
+      providers: {},
+      engines: {},
+      symbol: 'BINANCE:BTCUSDT',
+      timeframe: '60',
+    });
+    controller.mount(document.createElement('div'));
+    expect(state.options).toMatchObject({ timezone: defaultChartTimezone() });
+    controller.destroy();
   });
 });

@@ -75,8 +75,9 @@ import type { Translate } from '../i18n.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { TradingAccounts } from './trading-accounts.tsx';
 import { ExchangeConnections } from './exchange-connections.tsx';
-import { ProviderSettings } from './provider-settings.tsx';
+import { ProviderBoard } from './provider-board.tsx';
 import type { ProviderConfigApi } from '../provider-config-api.ts';
+import type { ProviderStatusApi } from '../provider-status-api.ts';
 import type { ProviderConfigPanel } from '../../shared/provider-config.ts';
 
 /** 分区页签;顺序即渲染顺序。 */
@@ -143,6 +144,8 @@ export interface PreferencesDialogProps {
   readonly trading?: TradingApi;
   /** provider 配置客户端；缺省取壳上的那个。 */
   readonly providerConfigs?: ProviderConfigApi;
+  /** 运行状态客户端（N 个源/M 运行中/需配置/失败）；缺省不画状态只画清单。 */
+  readonly providerStatus?: ProviderStatusApi;
   /** provider 注册的自定义配置面板。 */
   readonly providerPanels?: readonly ProviderConfigPanel[];
   /** 打开时选中的 tab;缺省通用。 */
@@ -175,6 +178,7 @@ export function PreferencesDialog({
   loadSources,
   trading,
   providerConfigs,
+  providerStatus,
   providerPanels,
   initialTab,
   version,
@@ -806,9 +810,10 @@ export function PreferencesDialog({
   const providersPanel = (current: InvestSettings): ReactElement => (
     <div className="dsh-invest-dialog-panel">
       {sectionHead(t('prefs.tab.providers'), t('prefs.providers.desc'))}
-      <ProviderSettings
+      <ProviderBoard
         t={t}
-        {...(providerConfigs === undefined ? {} : { api: providerConfigs })}
+        {...(providerConfigs === undefined ? {} : { providerConfigs })}
+        {...(providerStatus === undefined ? {} : { providerStatus })}
         {...(providerPanels === undefined ? {} : { panels: providerPanels })}
       />
       <h4 className="dsh-invest-provider-config-connections-title">{t('prefs.exchange.connections')}</h4>

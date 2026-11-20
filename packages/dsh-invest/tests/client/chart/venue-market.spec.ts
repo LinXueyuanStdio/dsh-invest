@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  bareTickerOf,
   marketIdentityOfKey,
   marketKeysOf,
   selectedMarketOf,
@@ -73,5 +74,16 @@ describe('selectedMarketOf / venueMarketOf', () => {
   it('市场键去空去重保序', () => {
     expect(marketKeysOf({ markets: [' spot ', '', 'spot', 'linear-usdt'] }))
       .toEqual(['spot', 'linear-usdt']);
+  });
+});
+
+describe('bareTickerOf', () => {
+  it('剥掉 venue 与市场段，市场段只在它是市场键时才剥', () => {
+    expect(bareTickerOf('tencent:stock:000002')).toBe('000002');
+    expect(bareTickerOf('tencent:000002')).toBe('000002');
+    expect(bareTickerOf('BINANCE:spot:BTC/USDT')).toBe('BTC/USDT');
+    // ccxt 的 ticker 自带冒号：前缀是交易对，不是市场键。
+    expect(bareTickerOf('ccxt.bybit:BTC/USDT:USDT')).toBe('BTC/USDT:USDT');
+    expect(bareTickerOf('BTCUSDT')).toBe('BTCUSDT');
   });
 });

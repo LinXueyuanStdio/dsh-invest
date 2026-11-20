@@ -17,10 +17,8 @@
  * @module dsh-invest/client/plugin-detail
  */
 
-import { createElement, useEffect, useState, type ReactElement } from 'react';
-import type { ProviderStatusApi } from './provider-status-api.ts';
-import type { ProviderStatusEntry, ProviderStatusList } from '../shared/provider-status.ts';
-import { describeError } from '../shared/errors.ts';
+import { createElement, type ReactElement } from 'react';
+import { statusEntryOf, useProviderStatus } from './provider-status-hook.ts';
 import { ALL_PROVIDER_PACKAGES, PROVIDER_CATALOG, catalogEntryOf } from './provider-catalog.ts';
 import type { PluginPageBindings } from './plugin-page.tsx';
 import { NAMESPACE, WORKBENCH_BUNDLE } from './constants.ts';
@@ -66,65 +64,7 @@ export function isWorkbenchSubject(subject: unknown): boolean {
   return like.kind === 'bundle' && like.pkg?.name === WORKBENCH_BUNDLE;
 }
 
-/**
- * 共享的状态读数。
- *
- * 徽章与分区在同一页各渲染一次，各发一次 `/provider-status` 是白白的重复；这里用
- * 3 秒的进程内缓存把它们并成一次（页面切走再回来时自然重读）。
- */
-const CACHE_TTL_MS = 3_000;
-/** 缓存**按 api 实例**分开：生产里壳只有一个，测试里每个用例各建一份。 */
-let cached: { at: number; api: ProviderStatusApi; list: ProviderStatusList } | undefined;
-
-/** 一次状态读取（带上面那个短缓存）。 */
-function readStatus(api: ProviderStatusApi): Promise<ProviderStatusList> {
-  const at = Date.now();
-  if (cached !== undefined && cached.api === api && at - cached.at < CACHE_TTL_MS) {
-    return Promise.resolve(cached.list);
-  }
-  return api.list().then((list) => {
-    cached = { at: Date.now(), api, list };
-    return list;
-  });
-}
-
-/** 状态读数的三态。 */
-type StatusState =
-  | { readonly state: 'unavailable' }
-  | { readonly state: 'loading' }
-  | { readonly state: 'ready'; readonly list: ProviderStatusList }
-  | { readonly state: 'failed'; readonly message: string };
-
-/**
- * 读 `/provider-status`（徽章与分区共用同一份缓存）。
- * @param bindings - 席位绑定的能力面。
- * @returns 三态读数。
- */
-function useStatusList(bindings: PluginPageBindings): StatusState {
-  const api = bindings.providerStatus ?? getShell()?.providerStatus;
-  const [status, setStatus] = useState<StatusState>(api === undefined ? { state: 'unavailable' } : { state: 'loading' });
-  useEffect(() => {
-    if (api === undefined) {
-      setStatus({ state: 'unavailable' });
-      return undefined;
-    }
-    let live = true;
-    setStatus({ state: 'loading' });
-    void readStatus(api).then(
-      (list) => { if (live) setStatus({ state: 'ready', list }); },
-      (error: unknown) => { if (live) setStatus({ state: 'failed', message: describeError(error) }); },
-    );
-    return () => { live = false; };
-  }, [api]);
-  return status;
-}
-
-/** 从读数里取某个包的条目。 */
-function entryOf(status: StatusState, packageName: string): ProviderStatusEntry | undefined {
-  return status.state === 'ready'
-    ? status.list.providers.find((one) => one.package === packageName)
-    : undefined;
-}
+/** 行页分区的正文在同一个文件里写着（见下），状态读取统一走 hook。 */
 
 /** 一个标签。 */
 function badge(text: string, tone: 'plain' | 'warn' | 'muted' = 'plain', key?: string): ReactElement {
@@ -146,7 +86,7 @@ export function ProviderBadges({ subject, bindings }: {
   readonly bindings: PluginPageBindings;
 }): ReactElement | null {
   const kit = useInvestKit(bindings.localeSource, NAMESPACE);
-  const status = useStatusList(bindings);
+  const { status } = useProviderStatus(bindings.providerStatus ?? getShell()?.providerStatus);
 
   if (isWorkbenchSubject(subject)) {
     if (status.state !== 'ready') return null;
@@ -167,12 +107,12 @@ export function ProviderBadges({ subject, bindings }: {
   if (status.state !== 'ready') return null;
   // 只做首页/路由的包（Viben）：它确实不注册数据面，但那是设计，不是「停了」。
   if (catalogEntryOf(packageName)?.appOnly === true) {
-    const entry = entryOf(status, packageName);
+    const entry = statusEntryOf(status, packageName);
     return createElement('span', { className: 'dsh-invest-plugin-badges' },
       badge(kit.t('pluginBadge.appOnly')),
       entry === undefined || entry.datasets.length === 0 ? null : badge(kit.t('providerPage.statusDatasets', { count: entry.datasets.length })));
   }
-  const entry = entryOf(status, packageName);
+  const entry = statusEntryOf(status, packageName);
   if (entry === undefined) {
     // 没在状态表里 = 这个包没注册任何 venue/dataset/配置（或已被停用）。
     return createElement('span', { className: 'dsh-invest-plugin-badges' },
@@ -224,9 +164,9 @@ function ProviderSectionBody({ packageName, bindings }: {
   readonly bindings: PluginPageBindings;
 }): ReactElement | null {
   const kit = useInvestKit(bindings.localeSource, NAMESPACE);
-  const status = useStatusList(bindings);
+  const { status } = useProviderStatus(bindings.providerStatus ?? getShell()?.providerStatus);
   if (status.state !== 'ready') return null;
-  const entry = entryOf(status, packageName);
+  const entry = statusEntryOf(status, packageName);
   if (entry === undefined) return null;
   const empty = entry.venues.length === 0 && entry.datasets.length === 0;
   const clock = entry.health?.lastSuccess === undefined
