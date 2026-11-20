@@ -507,11 +507,25 @@ function dailyManifest(execution: ExecutionFacet): VenueManifest {
     marketType: 'spot',
     order: 1,
     defaultMarket: SPOT_MARKET,
-    markets: [{
-      family: 'spot',
-      display: { zh: '现货（日线）', en: 'Spot (daily)' },
-      symbols: { matches: isSpotTicker },
-    }],
+    markets: [
+      {
+        family: 'spot',
+        display: { zh: '现货（日线）', en: 'Spot (daily)' },
+        symbols: { matches: isSpotTicker },
+      },
+      {
+        family: 'perp',
+        contract: { margin: 'linear', settle: 'USDT' },
+        display: { zh: 'USDⓈ-M 永续（日线）', en: 'USDⓈ-M perpetual (daily)' },
+        symbols: { matches: isPerpTicker },
+      },
+      {
+        family: 'perp',
+        contract: { margin: 'inverse', settle: 'BTC' },
+        display: { zh: 'COIN-M 永续（日线）', en: 'COIN-M perpetual (daily)' },
+        symbols: { matches: isInverseTicker },
+      },
+    ],
     facets: { execution },
   };
 }

@@ -82,6 +82,10 @@ export interface BinanceCoinmPaperOptions {
   readonly scope: ExecutorScope;
   readonly id: string;
   readonly venue: string;
+  /** 行情湖里的 venue；日线变体用 `binance` 读，身份仍是 `binance-1d`。 */
+  readonly dataVenue?: string;
+  /** 只认这个周期的已安装 bar（日线执行器传 `1d`）。 */
+  readonly timeframe?: string;
   readonly now?: () => number;
   /** 覆盖反向合约费率（基点）；缺省 VIP0 固定档 2/5。 */
   readonly fees?: { readonly makerBps?: number; readonly takerBps?: number };
@@ -178,6 +182,7 @@ export interface CoinmSnapshot {
  */
 export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOptions): BinanceCoinmPaperExecutor {
   const now = options.now ?? (() => Date.now());
+  const dataVenue = options.dataVenue ?? options.venue;
   const data: PaperMarketData | undefined = options.scope.paper;
   const fundingCheckMs = options.fundingCheckMs ?? 60_000;
   const fees = {
@@ -193,7 +198,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
     if (cached !== undefined && at - cached.at < MARK_TTL_MS) return cached.price;
     if (data === undefined) return cached?.price ?? fallback;
     try {
-      const bar = await data.bar(options.venue, 'coinm', symbol);
+      const bar = await data.bar(dataVenue, 'coinm', symbol, options.timeframe);
       if (bar === undefined || !Number.isFinite(bar.close) || bar.close <= 0) return cached?.price ?? fallback;
       marks.set(symbol, { at, price: bar.close });
       return bar.close;
@@ -248,7 +253,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
       }
       let records: readonly PaperFundingRecord[] | undefined;
       try {
-        records = await data.funding(options.venue, 'coinm', symbol, cursor, at);
+        records = await data.funding(dataVenue, 'coinm', symbol, cursor, at);
       } catch {
         continue;
       }
@@ -396,15 +401,15 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
 
     async place(intent, account) {
       const prefix = paperVenueOf(intent.instrumentId);
-      if (prefix !== undefined && prefix !== options.venue) {
-        throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${options.venue}`);
+      if (prefix !== undefined && prefix !== dataVenue) {
+        throw executionError('not-covered', `history-venue-mismatch: ${intent.instrumentId} 不属于 ${dataVenue}`);
       }
       const book = bookOf(account, intent.executorSessionId);
       const at = now();
       let price: number;
       let adjusted: OrderIntent = intent;
       if (data !== undefined) {
-        const bar: PaperBar | undefined = await data.bar(options.venue, 'coinm', binanceCoinmSymbol(intent.instrumentId));
+        const bar: PaperBar | undefined = await data.bar(dataVenue, 'coinm', binanceCoinmSymbol(intent.instrumentId), options.timeframe);
         if (bar === undefined) {
           const reference = paperPriceOf(intent);
           if (!Number.isFinite(reference) || reference <= 0) throw executionError('rejected', 'binance-paper-price-required');
@@ -413,7 +418,7 @@ export function createBinanceCoinmPaperExecutor(options: BinanceCoinmPaperOption
         const matched = paperMatchBar(intent, bar);
         if ('error' in matched) throw paperExecutionError(matched.error);
         price = matched.price;
-        const instrument = await data.instrument(options.venue, 'coinm', binanceCoinmSymbol(intent.instrumentId));
+        const instrument = await data.instrument(dataVenue, 'coinm', binanceCoinmSymbol(intent.instrumentId));
         if (instrument?.contractSize !== undefined && instrument.contractSize > 0) {
           book.contractSize = instrument.contractSize;
         }

@@ -381,13 +381,16 @@ describe('图表下单的标的身份（execution.instrumentIdOf）', () => {
 });
 
 describe('日线变体（binance-1d）', () => {
-  it('只声明现货 + paper；执行器 id 带 -1d 后缀', () => {
+  it('三个市场都是 paper；执行器 id 带 :1d 后缀', () => {
     const daily = binanceManifests(undefined, binanceDailyExecutionFacet())[2]!;
     expect(daily.id).toBe('binance-1d');
-    expect(daily.markets.map((one) => one.family)).toEqual(['spot']);
+    expect(daily.markets.map((one) => one.family)).toEqual(['spot', 'perp', 'perp']);
     expect(daily.facets.lake).toBeUndefined();
-    expect(daily.facets.execution!.caps.modes).toEqual(['paper']);
-    expect(daily.facets.execution!.executorId!('paper', 'spot')).toBe('paper:binance:spot:1d');
+    const execution = daily.facets.execution!;
+    expect(execution.caps.modes).toEqual(['paper']);
+    expect(execution.executorId!('paper', 'spot')).toBe('paper:binance:spot:1d');
+    expect(execution.executorId!('paper', 'linear-usdt')).toBe('paper:binance:usdm:1d');
+    expect(execution.executorId!('paper', 'inverse-btc')).toBe('paper:binance:coinm:1d');
   });
 
   it('默认不注册日线变体（只有传了切面才有第三条 manifest）', () => {

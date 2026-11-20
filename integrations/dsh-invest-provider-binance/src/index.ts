@@ -20,6 +20,7 @@ import type {
   ExecutorScope,
   InvestHostCtx,
   TradingAccount,
+  MarketKey,
 } from 'dsh-invest';
 import type { BinanceFetch } from './host/binance-rest.ts';
 import { createBinanceExecutor } from './host/binance-spot.ts';
@@ -176,24 +177,26 @@ function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: 
  * @returns 只含 paper 的执行切面。
  */
 export function binanceDailyExecutionFacet(): ExecutionFacet {
+  /** 市场键 → 旧 id 段（spot/usdm/coinm）。 */
+  const segmentOf = (market: MarketKey): string => market === SPOT_MARKET ? 'spot' : market === LINEAR_MARKET ? 'usdm' : 'coinm';
   return {
     perMarket: true,
     caps: {
       modes: ['paper'],
-      markets: ['spot'],
+      markets: [SPOT_MARKET, LINEAR_MARKET, INVERSE_MARKET],
       methods: ['createOrder', 'cancelOrder', 'fetchBalance', 'fetchPositions'],
     },
     credential: [],
     modesFor: () => ['paper'],
-    executorId: (mode) => `${mode}:binance:spot:1d`,
-    createIn: (mode, one, scope) => createBinanceSpotPaperExecutor({
-      scope,
-      id: `${mode}:binance:spot:1d`,
-      venue: 'binance-1d',
-      dataVenue: 'binance',
-      timeframe: '1d',
-      now: scope.now,
-    }),
+    executorId: (mode, one) => `${mode}:binance:${segmentOf(one)}:1d`,
+    createIn: (mode, one, scope) => {
+      const id = `${mode}:binance:${segmentOf(one)}:1d`;
+      const common = { scope, id, venue: 'binance-1d', dataVenue: 'binance', timeframe: '1d', now: scope.now } as const;
+      if (one === SPOT_MARKET) return createBinanceSpotPaperExecutor(common);
+      if (one === LINEAR_MARKET) return createBinanceUsdmPaperExecutor(common);
+      if (one === INVERSE_MARKET) return createBinanceCoinmPaperExecutor(common);
+      throw new Error(`binance-1d: 不认识的市场 ${one}`);
+    },
   };
 }
 
