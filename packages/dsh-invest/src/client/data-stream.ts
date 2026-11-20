@@ -346,6 +346,8 @@ export function createDataStream(options: DataStreamOptions): DataStream {
       data: frame['payload'],
       asOf,
       ...(frame['stale'] === true ? { stale: true } : {}),
+      ...(typeof frame['source'] === 'string' ? { source: frame['source'] } : {}),
+      ...(frame['degraded'] === true ? { degraded: true as const } : {}),
     };
     sub.onData(event);
   };

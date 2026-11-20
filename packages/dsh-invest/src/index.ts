@@ -37,7 +37,7 @@ import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
-import { type ConfigInput, resolvePrefs, type InvestPrefs } from './config.ts';
+import { type ConfigInput, resolvePrefs, resolveSceneSelection, type InvestPrefs } from './config.ts';
 import { createLogger, type InvestLogger } from './shared/log.ts';
 import { resolveObservability, type ObservabilityStatus, type TelemetrySnapshot } from './shared/observability.ts';
 import {
@@ -78,6 +78,10 @@ import { createHubStreamChannel } from './host/invest/hub/stream-channel.ts';
 import { createDatasetHub } from './host/invest/datasets/hub.ts';
 import { createDatasetReader } from './host/invest/datasets/read.ts';
 import { createSceneRuntime } from './host/invest/scenes/runtime.ts';
+import { createSceneArbiter } from './host/invest/scenes/arbiter.ts';
+import { detailReports } from './host/detail/reports.ts';
+import { barsReports } from './host/invest/bars-reports.ts';
+import type { BarSelection } from './host/invest/bars-selection.ts';
 import { createSceneStatsStore } from './host/invest/scenes/stats.ts';
 import { handleSceneRoute, type SceneRouteDeps } from './host/invest/scenes/routes.ts';
 import { handleDatasetRoute, type DatasetRouteDeps } from './host/invest/datasets/routes.ts';
@@ -869,6 +873,8 @@ export interface InvestHandlerExtras {
    * 让计数跟着实例走会让 `/health` 只看到最后一次请求的那一份。
    */
   routerStats?: () => RouterStats;
+  /** bars:history 的仲裁器；缺口时 Router 保持旧行为。 */
+  barSelection?: BarSelection;
   /** 注册面的统计（venues / facets / detailProviders）。 */
   investStats?: () => InvestStats;
   /**
@@ -884,6 +890,17 @@ export interface InvestHandlerExtras {
    * 缺席时回 503，与 datasetRoutes 同一条降级纪律。
    */
   sceneRoutes?: SceneRouteDeps;
+  /**
+   * `/health` 的场景段：注册数、样本行数、待写与落盘错误。
+   * 与 `sceneRoutes` 分开：诊断读数不需要读能力。
+   */
+  scenes?: () => {
+    readonly registered: number;
+    readonly rows: number;
+    readonly pending: number;
+    readonly writeErrors: number;
+    readonly mode: 'sqlite' | 'memory';
+  };
   /**
    * `/health` 的 dataset 段(spec §8.9):注册数、hub 的账本与 reader 的命中计数。
    *
@@ -1843,6 +1860,10 @@ export function createInvestHandler(
         feed: routerFeed,
         ...(extras?.hub === undefined ? {} : { hub: extras.hub }),
         ...(extras?.routerStats === undefined ? {} : { stats: extras.routerStats() }),
+        ...(extras?.barSelection === undefined ? {} : { selection: extras.barSelection }),
+        ...(typeof sessionHintOf(req).workspace === 'string'
+          ? { workspace: sessionHintOf(req).workspace as string }
+          : {}),
       });
       if (await handleRouterRoute({ ...req, url: relative }, res, router)) return;
     }
@@ -1883,6 +1904,10 @@ export function createInvestHandler(
           feed,
           ...(extras.hub === undefined ? {} : { hub: extras.hub }),
           ...(extras.routerStats === undefined ? {} : { stats: extras.routerStats() }),
+          ...(extras.barSelection === undefined ? {} : { selection: extras.barSelection }),
+          ...(typeof sessionHintOf(req).workspace === 'string'
+            ? { workspace: sessionHintOf(req).workspace as string }
+            : {}),
         }), feed);
       // 路由层挡下的失败（缺 ticker/坏 limit）也进 `/health.errors`，与 `/router/*` 同口径。
       const noteRouteError = (code: FeedErrorCode): void => {
@@ -2348,6 +2373,7 @@ export function createInvestHandler(
          * topic/sink/上游。缺了它，「首页卡片一直不刷新」只能靠抓包回答。
          */
         ...(extras?.datasets === undefined ? {} : { datasets: extras.datasets() }),
+        ...(extras?.scenes === undefined ? {} : { scenes: extras.scenes() }),
         /*
          * mvp3 §13.2 的三段投影：venues 是注册面，stream 是 Hub 的账本，
          * router 是读路径的命中计数。`invest`/`hub` 保留一个版本周期，避免
@@ -2571,6 +2597,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * —— 与湖的做法一致,单测不该往真实的 `~/.dsh` 写东西。
    */
   const observabilityConfig = resolveObservability(config as Record<string, unknown> | undefined);
+  const sceneSelection = resolveSceneSelection(config as ConfigInput | undefined);
   const observability = createObservability({
     config: observabilityConfig,
     file: process.env.VITEST !== 'true',
@@ -2761,9 +2788,26 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     reader: datasetReader,
     providerOf: (id) => investRuntime.datasetOf(id),
     excludedOf: (workspace, scene) => sceneStats.excluded(workspace, scene),
+    mode: sceneSelection,
     warn: (message) => log.warn(`${message}`),
     event: (name, fields) => { observability.event(name, fields); },
   });
+  /*
+   * 详情/bars 是 core-owned 平面：候选来自现有注册表（detail 切面 / venue），
+   * 不新增 binding。它们与 dataset 共用同一本账，但各自持有熔断/现任状态。
+   */
+  const planeArbiter = createSceneArbiter({
+    stats: sceneStats,
+    mode: sceneSelection,
+    warn: (message) => log.warn(`${message}`),
+    event: (name, fields) => { observability.event(name, fields); },
+    excludedOf: (workspace, scene) => sceneStats.excluded(workspace, scene),
+  });
+  /*
+   * `declared` 是部署保险丝：详情/bars 保持旧行为（详情按 priority 链、bars 只看
+   * 目录第一个），不探测、不记样本、不回退；诊断仍用同一个 arbiter 读历史账本。
+   */
+  const planeSelection = sceneSelection === 'declared' ? undefined : planeArbiter;
   const datasetHub = createDatasetHub({
     providerOf: (id) => investRuntime.datasetOf(id),
     scenes: sceneRuntime,
@@ -3560,6 +3604,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       feed,
       hub: investHub,
       stats: routerStats,
+      ...(planeSelection === undefined ? {} : { selection: planeSelection }),
+      ...(typeof hints.workspace === 'string' ? { workspace: hints.workspace } : {}),
     }), feed);
   };
   /*
@@ -3675,6 +3721,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   };
   const detailService = createDetailService({
     registry: detailRegistry,
+    ...(planeSelection === undefined ? {} : { selection: planeSelection }),
     fetchJsonFor: (hints) => runtime.fetchJson(hints),
     // provider id 形如 `<manifest>:detail`；按它取源，而不是无条件用目标 venue，
     // 否则目标交易所的 Key 会跟着 query.venue 漏给同标的的其它详情源。
@@ -3891,19 +3938,39 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             providerOf: (id) => investRuntime.datasetOf(id),
             reader: datasetReader,
           },
+          scenes: () => {
+            const stats = sceneStats.stats();
+            return {
+              registered: investRuntime.scenes().length,
+              rows: stats.rows,
+              pending: stats.pending,
+              writeErrors: stats.writeErrors,
+              mode: stats.mode,
+            };
+          },
           sceneRoutes: {
-            reports: (workspace) => sceneRuntime.reports(workspace),
+            reports: (workspace) => [
+              ...sceneRuntime.reports(workspace),
+              ...detailReports(detailRegistry, planeArbiter, workspace),
+              ...barsReports(investDirectory, planeArbiter, workspace),
+            ],
             setExcluded: (workspace, scene, source, excluded) => {
               sceneStats.setExcluded(workspace, scene, source, excluded);
               sceneStats.flush();
             },
-            workspaceOf: async (req) => resolveWorkspace.resolve(sessionHintOf(req as never)),
+            workspaceOf: async (req) => {
+              // 文档里的 CLI/诊断写法是 `?workspace=<绝对路径>`；页面走会话头。
+              const query = new URL(req.url ?? '', 'http://localhost').searchParams.get('workspace')?.trim();
+              if (query !== undefined && query !== '') return query;
+              return resolveWorkspace.resolve(sessionHintOf(req as never));
+            },
           },
           investDirectory,
           hubStats: () => investHub.stats(),
           streamClients: () => hubStream.stats(),
           hub: investHub,
           routerStats: () => routerStats,
+          ...(planeSelection === undefined ? {} : { barSelection: planeSelection }),
           investStats: () => investRuntime.stats(),
           datasets: () => {
             const infos = investRuntime.datasets();

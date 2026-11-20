@@ -1,0 +1,140 @@
+/**
+ * `/scenes` 诊断与 exclude 写路由：本机门、HTTP 形状、参数校验。
+ *
+ * @module tests/host/scenes/routes
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import { handleSceneRoute } from '../../../src/host/invest/scenes/routes.ts';
+import type { SceneReport } from '../../../src/shared/invest/scene.ts';
+
+const loopback = { remoteAddress: '127.0.0.1' };
+
+/** 一个最小的响应记录器。 */
+function recorder() {
+  const state = { status: 0, body: '', headers: {} as Record<string, string> };
+  return {
+    state,
+    res: {
+      get statusCode() { return state.status; },
+      set statusCode(value: number) { state.status = value; },
+      setHeader(name: string, value: string) { state.headers[name] = value; },
+      end(body?: string) { state.body = body ?? ''; },
+    },
+  };
+}
+
+/** 一个把 body 一次性推给 handler 的请求。 */
+function request(overrides: {
+  method?: string;
+  url?: string;
+  socket?: { remoteAddress?: string };
+  body?: unknown;
+} = {}) {
+  const body = overrides.body === undefined ? undefined : JSON.stringify(overrides.body);
+  return {
+    method: overrides.method ?? 'GET',
+    url: overrides.url ?? 'http://x/scenes',
+    socket: overrides.socket ?? loopback,
+    on(event: string, fn: (chunk?: unknown) => void) {
+      queueMicrotask(() => {
+        if (event === 'data' && body !== undefined) fn(Buffer.from(body));
+        if (event === 'end') fn();
+      });
+    },
+  };
+}
+
+/** 一个场景读数。 */
+function report(): SceneReport {
+  return {
+    id: 'market:global',
+    version: 1,
+    title: { zh: '全球', en: 'global' },
+    next: 'sina:global',
+    reason: 'max-utility',
+    candidates: [{
+      source: 'sina:global',
+      weight: 1,
+      n: 1,
+      okRate: 1,
+      p50Ms: 100,
+      excluded: false,
+      blocked: false,
+      lastError: null,
+      lastSampleAt: 1,
+    }],
+  };
+}
+
+/** 依赖。 */
+function deps() {
+  const setExcluded = vi.fn();
+  return {
+    setExcluded,
+    deps: {
+      reports: () => [report()],
+      setExcluded,
+      workspaceOf: async () => '/ws/a',
+    },
+  };
+}
+
+describe('handleSceneRoute', () => {
+  it('GET /scenes 返回读数', async () => {
+    const { deps: d } = deps();
+    const { res, state } = recorder();
+    const handled = await handleSceneRoute(request(), res, '/scenes', d);
+    expect(handled).toBe(true);
+    expect(state.status).toBe(200);
+    expect(JSON.parse(state.body)).toMatchObject({
+      ok: true,
+      data: { scenes: [{ id: 'market:global', next: 'sina:global' }] },
+    });
+  });
+
+  it('非本机请求拒绝', async () => {
+    const { deps: d } = deps();
+    const { res, state } = recorder();
+    await handleSceneRoute(request({ socket: { remoteAddress: '10.0.0.2' } }), res, '/scenes', d);
+    expect(state.status).toBe(403);
+  });
+
+  it('PUT exclude 调 setExcluded，workspace 来自解析结果', async () => {
+    const { deps: d, setExcluded } = deps();
+    const { res, state } = recorder();
+    const handled = await handleSceneRoute(
+      request({
+        method: 'PUT',
+        url: 'http://x/scenes/market%3Aglobal/exclude',
+        body: { source: 'sina:global', excluded: true },
+      }),
+      res,
+      '/scenes/market%3Aglobal/exclude',
+      d,
+    );
+    expect(handled).toBe(true);
+    expect(state.status).toBe(200);
+    expect(setExcluded).toHaveBeenCalledWith('/ws/a', 'market:global', 'sina:global', true);
+  });
+
+  it('PUT 的 body 不合法时 400，不写', async () => {
+    const { deps: d, setExcluded } = deps();
+    const { res, state } = recorder();
+    await handleSceneRoute(
+      request({ method: 'PUT', url: 'http://x/scenes/market%3Aglobal/exclude', body: { source: 'sina' } }),
+      res,
+      '/scenes/market%3Aglobal/exclude',
+      d,
+    );
+    expect(state.status).toBe(400);
+    expect(setExcluded).not.toHaveBeenCalled();
+  });
+
+  it('未知路径不接管', async () => {
+    const { deps: d } = deps();
+    const { res } = recorder();
+    const handled = await handleSceneRoute(request(), res, '/scenes/other', d);
+    expect(handled).toBe(false);
+  });
+});

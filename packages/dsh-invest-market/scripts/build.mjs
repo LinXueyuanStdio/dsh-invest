@@ -10,6 +10,7 @@ import {
   CLIENT_BANNER,
   CLIENT_BUILD,
   CLIENT_FOOTER,
+  SCENES_BUILD,
   HOST_BUILD,
   pkg,
 } from './build-config.mjs';
@@ -19,13 +20,17 @@ await mkdir('lib', { recursive: true });
 
 await build(HOST_BUILD);
 await build(CLIENT_BUILD);
+await build(SCENES_BUILD);
 
 const problems = [];
 const indexJs = await readFile('lib/index.js', 'utf8');
 const clientJs = await readFile('lib/client.js', 'utf8');
+const scenesJs = await readFile('lib/shared/scenes.js', 'utf8');
 
 if (indexJs.trim() === '') problems.push('lib/index.js 为空');
 if (clientJs.trim() === '') problems.push('lib/client.js 为空');
+if (scenesJs.trim() === '') problems.push('lib/shared/scenes.js 为空');
+if (scenesJs.includes('react')) problems.push('lib/shared/scenes.js 引用了 React(场景契约应无 UI 依赖)');
 
 if (!clientJs.startsWith(CLIENT_BANNER)) {
   problems.push(`lib/client.js 的 banner id 与包名(${pkg.name})不一致 —— Desktop 会拒绝加载。`);

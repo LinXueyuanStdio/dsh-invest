@@ -311,6 +311,50 @@ ctx.inject(['invest'], (injected) => {
 `Kind: 'dataset'` 的帧与市场帧共用一条连接与重连逻辑，所以「页面只挂一条上游连接」
 这条约束在加了一整类数据之后仍然成立。
 
+### 场景化选择（unreleased）
+
+一个**场景**是应用插件声明的语义槽位：稳定 id、载荷版本与运行时 `validate`。
+provider 自荐「我能以这个版本供这个场景」；核心按场景记账（耗时/成功率/失败码），
+用确定性打分 + 探测配额选下一个源，并支持一次顺序回退。核心不认识“全球快照”这类
+应用语义 —— 它只维护场景表、绑定表、样本与选择器。
+
+```ts
+// 应用侧（host 半）：声明场景；validate 是载荷契约的唯一运行时判据。
+const dispose = ctx.invest.provideScene({
+  id: 'market:global',
+  version: 1,
+  title: { zh: '全球行情', en: 'Global quotes' },
+  validate: (data) => (isGlobalPayload(data) ? true : '形状不对'),
+  // accept / order 可选：只能收紧自荐，不能凭空增加候选。
+});
+
+// provider 侧：自荐绑定（旧核心没有这个方法时跳过，dataset 仍可直连）。
+ctx.invest.provideSceneBinding({
+  scene: 'market:global', sceneVersion: 1,
+  source: 'sina:global', plugin: 'dsh-invest-provider-sina',
+});
+```
+
+- **选择在宿主**：客户端订阅场景 id（与 dataset 同形）；hub 在每次 poll 时选源，
+  帧里带 `source` 与可选的 `degraded`。同一场景的多个参数各自一个 topic。
+- **样本落全局库** `$DSH_HOME/invest/selection.sqlite`：每 `(scene, version, source)`
+  最近 200 条、总 2 万行、14 天；热路径只读内存投影，5s 批量落盘。坏库改名 `.bad`
+  后重建，打不开就降级为内存。
+- **失败开**：场景未注册按 dataset id 解析；零候选回 `not-covered`；候选被排除光了
+  忽略排除；全熔断仍选最不坏的；有 last-good 时不现场回退。
+- **诊断**：`GET /dsh-invest/scenes` 给出权重、样本数、成功率、p50、熔断与理由；
+  `PUT /dsh-invest/scenes/:scene/exclude`（按工作区）设置/取消排除。插件页的
+  「场景选择」段用的就是这两条。
+- **部署保险丝**：`sceneSelection: 'auto' | 'declared'`（默认 `auto`）。`declared`
+  只按 `order`/自荐顺序取第一个，不探测、不熔断、不回退。
+- **不做旧宿主兼容**：场景 id 只发给带 `scenes` 能力的核心；应用包的
+  `peerDependencies` 要钉住首个带 `provideScene` 的版本。
+- **详情与 bars（M6）**：详情 `news` / `announcements` / `depth` 与
+  `bars:history` 也走同一套账本，但它们是 **core-owned** 场景：候选来自 manifest
+  的 `detail` 切面与目录的 venue 表，不新增 `provideSceneBinding`。详情仍按
+  `priority` 链回退（`profile` 合并式不参与）；bars 每个上游失败最多换一个 venue，
+  湖/缓存命中不记样本、空 bar 页不回退。`/scenes` 会多出这些平面的读数。
+
 ### provider 一致性套件（`dsh-invest/testing`）
 
 数据源/交易所插件可以用同一份纯数据检查验收 manifest，不需要先接宿主：

@@ -10,7 +10,12 @@
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
     "./locale/*.json": "./locale/*.json",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./scenes": {
+      "types": "./lib/shared/scenes.d.ts",
+      "import": "./lib/shared/scenes.js",
+      "default": "./lib/shared/scenes.js"
+    }
   },
   "dsh": {
     "bundle": {
@@ -26,6 +31,8 @@
   "files": [
     "lib/index.js",
     "lib/client.js",
+    "lib/shared/scenes.js",
+    "lib/**/*.d.ts",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -64,7 +71,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/build.mjs && node scripts/build-types.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.tests.json",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -72,7 +79,8 @@
     "verify:plugin": "node scripts/verify-plugin.mjs",
     "check": "node --check lib/index.js && node --check lib/client.js",
     "check:all": "pnpm run build && pnpm run typecheck && pnpm run check && pnpm run verify && pnpm run verify:plugin && pnpm run test",
-    "prepublishOnly": "pnpm run check:all"
+    "prepublishOnly": "pnpm run check:all",
+    "build:types": "node scripts/build-types.mjs"
   },
   "peerDependencies": {
     "dsh-invest": "workspace:^",

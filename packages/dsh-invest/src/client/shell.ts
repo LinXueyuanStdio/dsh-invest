@@ -72,6 +72,7 @@ import { createChartsApi, type ChartsClient } from './charts-api.ts';
 import { createSettingsApi, type SettingsApi } from './settings-api.ts';
 import { createProviderConfigApi, type ProviderConfigApi } from './provider-config-api.ts';
 import { createProviderStatusApi, type ProviderStatusApi } from './provider-status-api.ts';
+import { createScenesApi, type ScenesApi } from './scenes-api.ts';
 import { createTradingApi, type TradingApi } from './trading-api.ts';
 import { withSessionHeader } from './session.ts';
 import { wsUrlOf } from './ws-url.ts';
@@ -183,6 +184,8 @@ export interface Shell {
   readonly providerConfigs: ProviderConfigApi;
   /** provider 运行归属与配置状态的只读客户端。 */
   readonly providerStatus: ProviderStatusApi;
+  /** 场景选择诊断与排除项。 */
+  readonly scenes: ScenesApi;
   /** 路径路由表。 */
   readonly router: Router;
   /**
@@ -1079,6 +1082,10 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
     timeoutMs: options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS,
   });
+  const scenes = createScenesApi({
+    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    timeoutMs: options.timeoutMs ?? DEFAULT_DOCUMENT_TIMEOUT_MS,
+  });
 
   const shell: Shell = {
     actions,
@@ -1086,6 +1093,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
     documentsFor,
     providerConfigs,
     providerStatus,
+    scenes,
     charts: createChartsApi({
       ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
       epoch,

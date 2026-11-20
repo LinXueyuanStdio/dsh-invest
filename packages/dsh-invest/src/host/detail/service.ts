@@ -11,7 +11,14 @@
  */
 
 import { describeError } from '../../shared/errors.ts';
+import type { SceneSample } from '../../shared/invest/scene.ts';
 import { createLru, type Lru } from '../feed/lru.ts';
+import {
+  noteDetailAttempt,
+  noteDetailIncumbent,
+  orderDetailProviders,
+  type DetailSelection,
+} from './selection.ts';
 import type { WorkspaceHints } from '../workspace.ts';
 import type {
   DetailErrorCode,
@@ -59,6 +66,11 @@ export interface DetailServiceDeps {
     => Promise<Readonly<Record<string, string>> | undefined>;
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
+  /**
+   * 详情场景的仲裁器；缺省时保持旧行为（按 priority 顺序回退、不记账）。
+   * 只在 `news` / `announcements` / `depth` 上生效；`profile` 是合并式，不参与。
+   */
+  readonly selection?: DetailSelection;
 }
 
 /** 读取编排面。 */
@@ -260,33 +272,76 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
       const candidates = deps.registry
         .providers({ venue: query.venue, ticker: query.ticker })
         .filter((provider) => typeof provider[section] === 'function');
+      /*
+       * 详情场景是 core-owned：候选来自 manifest 的 detail 切面，不新增 binding。
+       * `profile` 是合并式，顺序仍按 priority；其余 section 交给仲裁器重排并记账。
+       */
+      const topic = `detail:${section}:${query.venue}:${query.ticker}:${workspaceKeyOf(hints)}`;
+      const ordered = MERGED_SECTIONS.has(section)
+        ? candidates
+        : orderDetailProviders(section, candidates, deps.selection, {
+            topic,
+            ...(typeof hints.workspace === 'string' ? { workspace: hints.workspace } : {}),
+          });
       let remembered: DetailResponse<never> | undefined;
       let lastNotCovered: DetailResponse<never> | undefined;
       const merged: MergedProfile[] = [];
+      let firstAttempted: string | undefined;
+      let lastErrorCode: string | undefined;
 
-      for (const provider of candidates) {
+      for (const provider of ordered) {
         const method = provider[section] as (
           q: DetailQuery,
           p: DetailPorts,
         ) => Promise<DetailResult<unknown>>;
         const effective = await queryFor(provider);
+        const started = now();
         let result: DetailResult<unknown>;
+        firstAttempted ??= provider.id;
         try {
           result = await method.call(provider, effective, {
             fetchJson, now, warn,
             ...(effective.credentials === undefined ? {} : { credentials: effective.credentials }),
           });
         } catch (error) {
+          const at = now();
+          noteDetailAttempt(section, provider.id, {
+            at: started,
+            ms: Math.max(0, at - started),
+            outcome: 'error',
+            code: 'upstream-error',
+          }, deps.selection);
           const thrown = failure('upstream-error', describeError(error));
+          lastErrorCode = 'upstream-error';
           warn(`详情 ${section} ${provider.id}: ${thrown.ok === false ? thrown.message : ''}`);
           if (remembered === undefined) remembered = thrown;
           continue;
         }
 
+        const at = now();
+        const sample: SceneSample = {
+          at: started,
+          ms: Math.max(0, at - started),
+          outcome: result.ok && result.stale !== true ? 'ok' : 'error',
+          ...(result.ok && result.stale === true ? { stale: true as const } : {}),
+          ...(result.ok ? {} : { code: result.code }),
+        };
+        noteDetailAttempt(
+          section,
+          provider.id,
+          sample,
+          deps.selection,
+          result.ok || result.retryable !== true ? undefined : 1_000,
+        );
+
         if (result.ok === true) {
           if (MERGED_SECTIONS.has(section)) {
             merged.push({ provider, doc: result.data as ProfileDocument, asOf: result.asOf });
             continue;
+          }
+          noteDetailIncumbent(topic, provider.id, deps.selection);
+          if (firstAttempted !== undefined && firstAttempted !== provider.id) {
+            deps.selection?.failover?.(`detail:${section}`, firstAttempted, provider.id, lastErrorCode ?? 'error');
           }
           const response: DetailResponse<unknown> = {
             ok: true,
@@ -302,6 +357,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         }
 
         const code: DetailErrorCode = result.code;
+        lastErrorCode = code;
         const message = result.message.trim() !== '' ? result.message : `详情 ${section} ${provider.id} 读取失败。`;
         const failed = failure(code, message, result.retryable ?? retryableOf(code));
         warn(`详情 ${section} ${provider.id}: ${message}`);

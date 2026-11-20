@@ -35,10 +35,13 @@ import {
   HOT_STOCKS_DATASET,
   HOTSPOTS_DATASET,
   INDEX_CONSTITUENTS_DATASET,
+  HK_MOVERS_DATASET,
+  INDEX_QUOTES_DATASET,
   LIMIT_UP_DATASET,
   MA_DATASET,
   MOVERS_DATASET,
   TRENDS_DATASET,
+  US_MOVERS_DATASET,
 } from '../src/shared/datasets.ts';
 
 /** `push2 clist` 的涨幅榜响应（字段名是上游的压缩名）。 */
@@ -138,16 +141,17 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('二十个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('二十三个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
-      BREADTH_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
+      BREADTH_DATASET, INDEX_QUOTES_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
       CALENDAR_DATASET, MA_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
       INDEX_CONSTITUENTS_DATASET, BOARD_MEMBERS_DATASET,
       STOCK_SECTORS_DATASET, STOCK_FUND_FLOW_DATASET, STOCK_RESEARCH_DATASET,
       STOCK_OWNERSHIP_DATASET, ETF_HOLDINGS_DATASET,
       ETF_QUOTES_DATASET,
+      HK_MOVERS_DATASET, US_MOVERS_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -1746,5 +1750,130 @@ describe('ETF 持仓', () => {
         { code: '000001', name: '平安银行', weightPercent: 4.5 },
       ],
     });
+  });
+});
+
+
+describe('eastmoney:index-quotes', () => {
+  const NOW = Date.UTC(2026, 10, 20, 2, 0, 0); // 2026-11-20 10:00 北京时间
+  const FIXTURE = {
+    rc: 0,
+    data: {
+      total: 4,
+      diff: [
+        { f2: 3534.83, f3: -1.2, f4: -43, f6: 6.5e11, f12: '000001', f15: 3580, f16: 3520, f17: 3570, f18: 3578, f124: NOW / 1000 },
+        { f2: 10800.5, f3: 0.4, f4: 43, f6: 8.1e11, f12: '399001', f15: 10850, f16: 10720, f17: 10760, f18: 10757, f124: NOW / 1000 },
+        { f2: 2200.1, f3: 0.8, f4: 17.5, f6: 3.2e11, f12: '399006', f15: 2210, f16: 2180, f17: 2190, f18: 2182.6, f124: NOW / 1000 },
+        { f2: 900.2, f3: -0.3, f4: -2.7, f6: 1.1e11, f12: '000680', f15: 905, f16: 895, f17: 902, f18: 902.9, f124: NOW / 1000 },
+      ],
+    },
+  };
+
+  it('四个指数一次 ulist；载荷与腾讯场景契约同义', async () => {
+    const { port, urls } = fakePort(() => ({ body: FIXTURE }));
+    const payload = await read(providerOf(INDEX_QUOTES_DATASET, { now: () => NOW }), {}, port) as {
+      marketStatus: string;
+      quotes: Array<Record<string, unknown>>;
+      unavailable: string[];
+    };
+    expect(payload.marketStatus).toBe('trading');
+    expect(payload.unavailable).toEqual([]);
+    expect(payload.quotes).toHaveLength(4);
+    expect(payload.quotes[0]).toMatchObject({
+      id: 'sse', ticker: '000001', price: 3534.83, previousClose: 3578,
+      open: 3570, high: 3580, low: 3520, change: -43, changePct: -1.2,
+      marketTime: '2026-11-20 10:00:00',
+    });
+    const url = new URL(urls[0]!);
+    expect(url.pathname).toBe('/api/qt/ulist.np/get');
+    expect(url.searchParams.get('secids')).toBe('1.000001,0.399001,0.399006,1.000680');
+    expect(url.searchParams.get('fields')).toBe('f2,f3,f4,f6,f12,f15,f16,f17,f18,f124');
+  });
+
+  it('缺行只记 unavailable；全缺才抛', async () => {
+    const partial = fakePort(() => ({ body: { rc: 0, data: { diff: [FIXTURE.data.diff[0]] } } }));
+    const payload = await read(providerOf(INDEX_QUOTES_DATASET, { now: () => NOW }), {}, partial.port) as {
+      quotes: unknown[]; unavailable: string[];
+    };
+    expect(payload.quotes).toHaveLength(1);
+    expect(payload.unavailable).toEqual(['szse', 'chinext', 'star50']);
+
+    const empty = fakePort(() => ({ body: { rc: 0, data: { diff: [] } } }));
+    await expect(read(providerOf(INDEX_QUOTES_DATASET, { now: () => NOW }), {}, empty.port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+  });
+
+  it('行情时间不是今天时状态为 closed', async () => {
+    const old = { ...FIXTURE, data: { ...FIXTURE.data, diff: FIXTURE.data.diff.map((row) => ({ ...row, f124: NOW / 1000 - 86400 })) } };
+    const { port } = fakePort(() => ({ body: old }));
+    const payload = await read(
+      providerOf(INDEX_QUOTES_DATASET, { now: () => NOW }),
+      {},
+      port,
+    ) as { marketStatus: string };
+    expect(payload.marketStatus).toBe('closed');
+  });
+});
+
+
+describe('eastmoney:hk-movers / us-movers', () => {
+  const OVERSEAS = {
+    rc: 0,
+    data: {
+      diff: [
+        { f2: 344, f3: -1.26, f12: '00700', f13: 116, f14: '腾讯控股' },
+        { f2: 0.42, f3: 12.5, f12: '02800', f13: 116, f14: '盈富基金' },
+        { f2: 1, f3: 1, f12: '--', f14: '坏代码' },
+        { f2: null, f3: 1, f12: '09988', f14: '没有价格' },
+      ],
+    },
+  } as const;
+
+  it('港股：两次 clist（涨幅 / 跌幅），市场过滤是 m:116，坏行丢掉', async () => {
+    const { port, urls } = fakePort(() => ({ body: OVERSEAS }));
+    const payload = await read(providerOf(HK_MOVERS_DATASET), { limit: 5 }, port) as {
+      gainers: Array<{ code: string; name: string; price: number; changePct: number; market?: number }>;
+      losers: unknown[];
+      unavailable: string[];
+    };
+    expect(payload.unavailable).toEqual([]);
+    expect(payload.gainers).toEqual([
+      { code: '00700', name: '腾讯控股', price: 344, changePct: -1.26, market: 116 },
+      { code: '02800', name: '盈富基金', price: 0.42, changePct: 12.5, market: 116 },
+    ]);
+    expect(payload.losers).toHaveLength(2);
+    expect(urls).toHaveLength(2);
+    for (const raw of urls) {
+      const url = new URL(raw);
+      expect(url.searchParams.get('fs')).toBe('m:116');
+      expect(url.searchParams.get('fid')).toBe('f3');
+      expect(url.searchParams.get('fields')?.split(',')).toEqual(['f2', 'f3', 'f12', 'f13', 'f14']);
+    }
+    expect(urls.map((raw) => new URL(raw).searchParams.get('po'))).toEqual(['1', '0']);
+  });
+
+  it('美股：市场过滤是三个交易所；limit 夹到 1–50、缺省 10', async () => {
+    const { port, urls } = fakePort(() => ({ body: OVERSEAS }));
+    await read(providerOf(US_MOVERS_DATASET), { limit: 999 }, port);
+    const url = new URL(urls[0]!);
+    expect(url.searchParams.get('fs')).toBe('m:105,m:106,m:107');
+    expect(url.searchParams.get('pz')).toBe('50');
+    await read(providerOf(US_MOVERS_DATASET), {}, port);
+    expect(new URL(urls[2]!).searchParams.get('pz')).toBe('10');
+  });
+
+  it('两张榜都失败才抛错；只失败一张时另一张照常返回并记 unavailable', async () => {
+    let n = 0;
+    const { port } = fakePort(() => {
+      n += 1;
+      // 400 不触发镜像重试，正好只坏第一张榜。
+      return n === 1 ? { status: 400, body: {} } : { body: OVERSEAS };
+    });
+    const payload = await read(providerOf(HK_MOVERS_DATASET), {}, port) as {
+      gainers: unknown[]; losers: unknown[]; unavailable: string[];
+    };
+    expect(payload.unavailable).toEqual(['gainers']);
+    expect(payload.gainers).toEqual([]);
+    expect(payload.losers).toHaveLength(2);
   });
 });

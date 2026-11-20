@@ -86,7 +86,7 @@ pnpm add dsh-invest-provider-eastmoney
 | 周期 | `1 / 5 / 15 / 30 / 60 / D / W / M`（上游 `klt` 1/5/15/30/60/101/102/103） |
 | 复权 | 前复权（`fqt=1`），与腾讯源同一口径 |
 | 目录 | `clist` 的四个 `MK` 板块（沪/深 ETF、沪/深 LOF），按 `type: etf` 上报 |
-| dataset | `eastmoney:hot-stocks` / `hot-sectors` / `limit-up` / `breadth` / `movers` / `hotspots` / `capital-flow` / `calendar` / `headlines` / `flash` / `trends` / `index-constituents` / `board-members` / `stock-sectors` / `stock-fund-flow` / `stock-research` / `stock-ownership` / `etf-holdings` / `etf-quotes` |
+| dataset | `eastmoney:hot-stocks` / `hot-sectors` / `limit-up` / `breadth` / `index-quotes` / `movers` / `hotspots` / `capital-flow` / `calendar` / `headlines` / `flash` / `trends` / `index-constituents` / `board-members` / `stock-sectors` / `stock-fund-flow` / `stock-research` / `stock-ownership` / `etf-holdings` / `etf-quotes` |
 
 ### dataset（发现页卡片 + 行情侧栏的数据源）
 
@@ -102,6 +102,7 @@ pnpm add dsh-invest-provider-eastmoney
 | `hot-sectors` | `{ rows: [{ code, name, changePct, leader?, inflow? }] }` | 行业板块（`m:90+t:2`，一次 `clist`；`inflow` 是 `f62` 主力净流入，元） |
 | `limit-up` | `{ count, rows: [{ ticker, name, price, changePct, streak?, time?, reason?, industry? }] }` | 当日涨停池（`push2ex`，一次请求；`date` 缺省北京时间今天） |
 | `breadth` | `{ rising, falling, flat }` | 沪深两市涨/跌/平家数（`ulist` 的 `f104/f105/f106`，一次请求） |
+| `index-quotes` | `{ marketStatus, quotes: [{ id, ticker, price, previousClose, open, high, low, change, changePct, amount, marketTime }], unavailable }` | 上证/深证/创业板/科创 50 的最新快照（`ulist` 的四个 `secid`，一次请求；与腾讯 `tencent:index-quotes` 同义，供 `market:a-share-indices` 场景换源） |
 | `movers` | `{ gainers, losers, netInflow, netOutflow, unavailable }` | 四张个股榜（`clist` 的 `fid=f3/f62` 与 `po`，最多 20 行/张） |
 | `hotspots` | `{ industry, concept, unavailable }` | 行业/概念板块涨幅榜（`fs=m:90+t:2` / `t:3`，最多 20 行/组） |
 | `capital-flow` | `{ rows: [{ ticker, name, price, changePct, mainNet, mainPct }] }` | 主力净流入榜（`fid=f62` + `po=1`，一次 `clist`；`mainNet` 是 `f62` 元、`mainPct` 是 `f184` 百分数，首页「主力资金」卡） |
@@ -125,7 +126,7 @@ pnpm add dsh-invest-provider-eastmoney
 - `params` 只有 `limit`（1–100 或更小的上限，按 dataset 不同，越界夹住）；`limit-up` 另有 `date`
   （`YYYY-MM-DD`）；`index-constituents` 要一个 `index`（6 位指数代码，如 `000300`），`board-members` 要一个 `board`（`BK` 开头，如 `BK0475`）；`calendar` 的上游窗口固定为北京时间今天 00:00 起 7 天（全天事件用当天
   00:00 表示，必须从零点取），返回前只留**未发布**的条目并升序，所以卡片/详情不会画昨天
-  已经公布完的数据。`breadth` 没有参数。
+  已经公布完的数据。`breadth` 与 `index-quotes` 没有参数。
 - 空就是空：`data:null` / 空 `diff` / 空 `pool` 返回 `{ rows: [] }`（涨停池是
   `{ count: 0, rows: [] }`），不是错误；日历的 `items:null` 也按空表，**缺** `items` 键才是
   结构错误。429 折成 `rate-limited` 交给核心按限速处理；

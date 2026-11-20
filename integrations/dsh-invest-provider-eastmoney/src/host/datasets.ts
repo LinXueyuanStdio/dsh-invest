@@ -47,17 +47,25 @@ import {
   FLASH_DATASET,
   HEADLINES_DATASET,
   TODAY_CARD,
+  HK_MOVERS_DATASET,
+  US_MOVERS_DATASET,
   HOT_SECTORS_DATASET,
   HOT_STOCKS_DATASET,
   HOTSPOTS_DATASET,
   HOTSPOT_GROUPS,
   INDEX_CONSTITUENTS_DATASET,
+  INDEX_QUOTES_DATASET,
+  INDEX_QUOTE_SPECS,
   LIMIT_UP_DATASET,
   MA_DATASET,
   MOVERS_DATASET,
   MOVER_SECTIONS,
   TRENDS_DATASET,
   type CalendarPayload,
+  type IndexMarketStatus,
+  type IndexQuote,
+  type IndexQuotesPayload,
+  type IndexQuoteId,
   type CalendarRow,
   type CapitalFlowPayload,
   type CapitalFlowRow,
@@ -67,6 +75,8 @@ import {
   type IndexTrendPoint,
   type HotSectorRow,
   type HotSectorsPayload,
+  type OverseasMoverRow,
+  type OverseasMoversPayload,
   type HotspotGroup,
   type BoardMembersPayload,
   type HotspotRow,
@@ -1141,6 +1151,112 @@ function parseBreadth(body: Record<string, unknown>): MarketBreadth {
   return { rising, falling, flat };
 }
 
+/** 上海墙钟：日期（YYYY-MM-DD）、当日分钟数、星期缩写。 */
+function shanghaiClock(now: number): { date: string; minutes: number; weekday: string } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    weekday: 'short',
+  }).formatToParts(new Date(now));
+  const get = (type: string): string => parts.find((part) => part.type === type)?.value ?? '';
+  return {
+    date: `${get('year')}-${get('month')}-${get('day')}`,
+    minutes: Number(get('hour')) * 60 + Number(get('minute')),
+    weekday: get('weekday'),
+  };
+}
+
+/**
+ * 交易状态：用**行情时间的交易日**与上海墙钟判断。
+ *
+ * 与腾讯快照同一个口径：只认工作日与 09:15/09:30/11:30/13:00/15:00 五条边界，
+ * 节假日靠「最新交易日期不是今天」折成 closed。它是换源后的兜底，不维护日历。
+ */
+function indexMarketStatus(now: number, quotes: readonly IndexQuote[]): IndexMarketStatus {
+  const latest = quotes
+    .map((quote) => quote.marketTime)
+    .filter((time) => time !== '')
+    .sort()
+    .at(-1);
+  const clock = shanghaiClock(now);
+  if (latest === undefined || !latest.startsWith(clock.date)) return 'closed';
+  if (clock.weekday === 'Sat' || clock.weekday === 'Sun') return 'closed';
+  const minutes = clock.minutes;
+  if (minutes >= 555 && minutes < 570) return 'auction';
+  if (minutes >= 570 && minutes < 690) return 'trading';
+  if (minutes >= 690 && minutes < 780) return 'break';
+  if (minutes >= 780 && minutes < 900) return 'trading';
+  if (minutes < 555) return 'preopen';
+  return 'closed';
+}
+
+/** `f124`（epoch 秒）→ 北京时间 `YYYY-MM-DD HH:MM:SS`；缺失时给空串。 */
+function indexMarketTime(value: unknown): string {
+  const seconds = numberOf(value);
+  if (seconds === undefined || seconds <= 0) return '';
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(seconds * 1_000)).replace('T', ' ');
+}
+
+/** `ulist` 的四个指数行 → 场景契约载荷；缺行只记 unavailable。 */
+function parseIndexQuotes(body: Record<string, unknown>, now: number): IndexQuotesPayload {
+  const rows = rankRowsOf(dataOf(body, '东财指数快照'), 'diff', '东财指数快照');
+  const byCode = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    const code = textOf(row['f12']);
+    if (code !== undefined && !byCode.has(code)) byCode.set(code, row);
+  }
+  const quotes: IndexQuote[] = [];
+  const unavailable: IndexQuoteId[] = [];
+  for (const spec of INDEX_QUOTE_SPECS) {
+    const row = byCode.get(spec.ticker);
+    const price = numberOf(row?.['f2']);
+    const changePct = numberOf(row?.['f3']);
+    const change = numberOf(row?.['f4']);
+    const previousClose = numberOf(row?.['f18']);
+    const open = numberOf(row?.['f17']);
+    const high = numberOf(row?.['f15']);
+    const low = numberOf(row?.['f16']);
+    if (
+      price === undefined || changePct === undefined || change === undefined
+      || previousClose === undefined || open === undefined || high === undefined || low === undefined
+    ) {
+      unavailable.push(spec.id);
+      continue;
+    }
+    quotes.push({
+      id: spec.id,
+      ticker: spec.ticker,
+      price,
+      previousClose,
+      open,
+      high,
+      low,
+      change,
+      changePct,
+      amount: numberOf(row?.['f6']) ?? 0,
+      marketTime: indexMarketTime(row?.['f124']),
+    });
+  }
+  if (quotes.length === 0) {
+    throw new FeedError('upstream-error', '东财指数快照没有一行能解析，接口可能已变。');
+  }
+  return { marketStatus: indexMarketStatus(now, quotes), quotes, unavailable };
+}
+
 /** 把 `clist` 的行映射成个股排行；名称/价格/涨跌幅必需，净流入可缺。 */
 function parseMoverRows(body: Record<string, unknown>, what: string): MoverRow[] {
   const rows: MoverRow[] = [];
@@ -1266,6 +1382,80 @@ function parseEtfQuotes(body: Record<string, unknown>): EtfQuotesPayload {
 function moverQuery(sort: string, order: 'asc' | 'desc', limit: number): string {
   return `pn=1&pz=${limit}&po=${order === 'desc' ? 1 : 0}&np=1&fltt=2&invt=2&fid=${sort}`
     + `&fs=${FS_A_SHARES}&fields=f2,f3,f12,f14,f62`;
+}
+
+/** 港股涨跌榜的市场过滤。 */
+const FS_HK = 'm:116';
+
+/** 美股涨跌榜的市场过滤（纳斯达克 / 纽交所 / 美交所）。 */
+const FS_US = 'm:105,m:106,m:107';
+
+/** 涨跌榜的缺省行数。 */
+const DEFAULT_OVERSEAS_MOVERS_LIMIT = 10;
+const OVERSEAS_MOVERS_LIMIT_MAX = 50;
+
+/** 海外市场代码：港股 5 位数字、美股字母（可带点）。 */
+const OVERSEAS_CODE = /^(\d{5}|[A-Z][A-Z.]{0,7})$/;
+
+/** 解析一张海外涨跌榜。 */
+function parseOverseasMoverRows(body: Record<string, unknown>, what: string): OverseasMoverRow[] {
+  const rows: OverseasMoverRow[] = [];
+  for (const row of rankRowsOf(dataOf(body, what), 'diff', what)) {
+    const rawCode = textOf(row['f12']);
+    const code = rawCode === undefined ? undefined : rawCode.trim().toUpperCase();
+    const name = textOf(row['f14']);
+    const price = numberOf(row['f2']);
+    const changePct = numberOf(row['f3']);
+    const market = numberOf(row['f13']);
+    if (code === undefined || !OVERSEAS_CODE.test(code)) continue;
+    if (name === undefined || price === undefined || changePct === undefined) continue;
+    rows.push({
+      code,
+      name,
+      price,
+      changePct,
+      ...(market === undefined ? {} : { market }),
+    });
+  }
+  return rows;
+}
+
+/** 一张海外涨跌榜的查询串。 */
+function overseasMoverQuery(fs: string, order: 'asc' | 'desc', limit: number): string {
+  return `pn=1&pz=${limit}&po=${order === 'desc' ? 1 : 0}&np=1&fltt=2&invt=2&fid=f3`
+    + `&fs=${fs}&fields=f2,f3,f12,f13,f14`;
+}
+
+/** 造一个海外涨跌榜 dataset（港股 / 美股共用同一套请求与解析）。 */
+function overseasMovers(
+  id: string,
+  fs: string,
+  title: { readonly zh: string; readonly en: string },
+  description: { readonly zh: string; readonly en: string },
+): DatasetProvider {
+  return {
+    ...baseOf(id, title, description),
+    minIntervalMs: MOVERS_MIN_INTERVAL_MS,
+    cacheTtlMs: MOVERS_MIN_INTERVAL_MS,
+    params: { limit: { type: 'number', description: `1–${OVERSEAS_MOVERS_LIMIT_MAX}，缺省 ${DEFAULT_OVERSEAS_MOVERS_LIMIT}` } },
+    async read(ctx) {
+      const limit = Math.min(OVERSEAS_MOVERS_LIMIT_MAX, limitOf(ctx.params, DEFAULT_OVERSEAS_MOVERS_LIMIT));
+      const settled = await Promise.allSettled([
+        getClist(ctx.port, overseasMoverQuery(fs, 'desc', limit), `${title.zh}涨幅`),
+        getClist(ctx.port, overseasMoverQuery(fs, 'asc', limit), `${title.zh}跌幅`),
+      ]);
+      const gainers = settled[0].status === 'fulfilled' ? parseOverseasMoverRows(settled[0].value, title.zh) : [];
+      const losers = settled[1].status === 'fulfilled' ? parseOverseasMoverRows(settled[1].value, title.zh) : [];
+      const unavailable: Array<'gainers' | 'losers'> = [];
+      if (settled[0].status === 'rejected') unavailable.push('gainers');
+      if (settled[1].status === 'rejected') unavailable.push('losers');
+      if (unavailable.length === 2) {
+        const first = settled.find((one) => one.status === 'rejected');
+        throw first?.status === 'rejected' ? first.reason : new FeedError('upstream-error', `${title.zh}全部失败。`);
+      }
+      return { gainers, losers, unavailable } satisfies OverseasMoversPayload;
+    },
+  };
 }
 
 /** 板块热点的查询串。 */
@@ -1442,7 +1632,7 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
 
   const hotSectors: DatasetProvider = {
     ...baseOf(
-      HOT_SECTORS_DATASET,
+  HOT_SECTORS_DATASET,
       { zh: '热门板块', en: 'Hot sectors' },
       { zh: '行业板块涨跌与领涨股', en: 'Industry sector moves and their leaders' },
     ),
@@ -1489,6 +1679,20 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
       const query = 'fltt=2&invt=2&secids=1.000001,0.399001&fields=f12,f104,f105,f106';
       const body = await getUlist(ctx.port, query, '东财涨跌家数');
       return parseBreadth(body);
+    },
+  };
+
+  const indexQuotes: DatasetProvider = {
+    ...baseOf(
+      INDEX_QUOTES_DATASET,
+      { zh: 'A 股指数快照', en: 'A-share index snapshot' },
+      { zh: '上证/深证/创业板/科创 50 最新快照', en: 'Latest snapshots for the four main A-share indices' },
+    ),
+    async read(ctx) {
+      const query = `fltt=2&invt=2&secids=${INDEX_QUOTE_SPECS.map((spec) => spec.secid).join(',')}`
+        + '&fields=f2,f3,f4,f6,f12,f15,f16,f17,f18,f124';
+      const body = await getUlist(ctx.port, query, '东财指数快照');
+      return parseIndexQuotes(body, now());
     },
   };
 
@@ -2152,11 +2356,24 @@ export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonl
     },
   };
 
+  const hkMovers = overseasMovers(
+    HK_MOVERS_DATASET,
+    FS_HK,
+    { zh: '港股涨跌榜', en: 'HK movers' },
+    { zh: '港股的涨幅 / 跌幅榜（东财）', en: 'Hong Kong gainers and losers (Eastmoney)' },
+  );
+  const usMovers = overseasMovers(
+    US_MOVERS_DATASET,
+    FS_US,
+    { zh: '美股涨跌榜', en: 'US movers' },
+    { zh: '美股的涨幅 / 跌幅榜（东财）', en: 'US gainers and losers (Eastmoney)' },
+  );
+
   return [
-    hotStocks, hotSectors, limitUp, breadth, movers, hotspots,
+    hotStocks, hotSectors, limitUp, breadth, indexQuotes, movers, hotspots,
     capitalFlow, calendar, ma, headlines, flash, trends, indexConstituents,
     boardMembers, stockSectors, stockFundFlow, stockResearch, stockOwnership, etfHoldings,
-    etfQuotes,
+    etfQuotes, hkMovers, usMovers,
   ];
 }
 

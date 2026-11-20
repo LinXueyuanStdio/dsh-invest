@@ -1,0 +1,150 @@
+/**
+ * 场景契约（双半共享）。
+ *
+ * 场景由**消费方**（应用插件）声明：一个语义槽位 + 载荷版本 + 校验函数。核心不
+ * 解释 `market:global` 的字段含义，只维护“谁能供它”和“谁供得怎么样”。这条边界
+ * 是微内核判据的直接落点：核心里出现“全球快照/涨跌家数”就是缺陷。
+ *
+ * 绑定（provider 自荐）与场景分两张表：插件加载顺序不定，绑定可以先于场景到达，
+ * join 在读时做。候选身份是 `source`（dataset id），不是 npm 包名 —— 同一个包里
+ * 可以有两个 dataset，它们的表现必须分开记。
+ *
+ * @module dsh-invest/shared/invest/scene
+ */
+
+import type { LocalizedText } from '../locale.ts';
+import { isDatasetId } from './dataset.ts';
+
+/** 场景 id 与 dataset id 同形：`<app>:<local>`，两段都小写。 */
+export function isSceneId(value: unknown): value is string {
+  return isDatasetId(value);
+}
+
+/** 部署方的场景选择开关。 */
+export const SCENE_SELECTION_MODES = ['auto', 'declared'] as const;
+
+/** 场景选择模式：`declared` = 只按先验顺序取第一个（旧行为）。 */
+export type SceneSelectionMode = (typeof SCENE_SELECTION_MODES)[number];
+
+/** 默认模式。 */
+export const DEFAULT_SCENE_SELECTION: SceneSelectionMode = 'auto';
+
+/** 部署方字段名（与 `Config` 逐项比对）。 */
+export const SCENE_SELECTION_FIELDS = ['sceneSelection'] as const;
+
+/** 默认预算；场景可覆盖。 */
+export const DEFAULT_SCENE_BUDGET_MS = 2_000;
+
+/** 默认场景轮询下限（与 dataset 地板同值）。 */
+export const DEFAULT_SCENE_MIN_INTERVAL_MS = 5_000;
+
+/**
+ * 一个场景的声明。
+ *
+ * `validate` 是载荷契约的唯一运行时判据：返回 `true` 才算成功，返回字符串（或
+ * 抛错）都记 `malformed`。它必须纯、快、不碰 IO —— 每次读过都要跑。
+ */
+export interface SceneDeclaration {
+  /** 稳定 id，例如 `market:global`。 */
+  readonly id: string;
+  /** 载荷版本；形状变了就 +1，旧绑定自动退出候选。 */
+  readonly version: number;
+  /** 诊断用展示名。 */
+  readonly title: LocalizedText;
+  /** 载荷校验；`true` 通过，字符串是失败原因。 */
+  readonly validate: (data: unknown) => true | string;
+  /**
+   * 允许的 source 名单；缺席 = 不限制，空数组 = 这个场景没有候选。
+   *
+   * 应用只能**收紧**：名单里出现没有自荐的 source 不会凭空产生候选。
+   */
+  readonly accept?: readonly string[];
+  /** 先验顺序；缺席 = 按自荐顺序。 */
+  readonly order?: readonly string[];
+  /** 一次逻辑读取的预算，默认 {@link DEFAULT_SCENE_BUDGET_MS}。 */
+  readonly budgetMs?: number;
+  /** 轮询下限，默认 {@link DEFAULT_SCENE_MIN_INTERVAL_MS}。 */
+  readonly minIntervalMs?: number;
+}
+
+/**
+ * provider 的一次自荐：我能以这个版本供这个场景。
+ *
+ * 同一个 `source` 可以同时供多个场景；同一个场景可以有多个 source。版本必须与
+ * 场景声明的 `version` 相等才成为候选。
+ */
+export interface SceneBinding {
+  /** 场景 id。 */
+  readonly scene: string;
+  /** 我实现的载荷版本。 */
+  readonly sceneVersion: number;
+  /** 我的 dataset id，例如 `sina:global`。 */
+  readonly source: string;
+  /** 提供它的 npm 包名，只用于诊断。 */
+  readonly plugin?: string;
+}
+
+/**
+ * 一条尝试样本。
+ *
+ * `outcome` 只有三种：成功、失败、载荷不合格。超时是 `error`；用户取消不记账
+ * （不产生样本）。`stale` 表示这次返回的是 last-good —— 它仍然是失败，只是数据
+ * 还能用。
+ */
+export interface SceneSample {
+  /** 发起时刻（epoch ms）。 */
+  readonly at: number;
+  /** 从发起上游到载荷通过校验的耗时。 */
+  readonly ms: number;
+  /** 结果。 */
+  readonly outcome: 'ok' | 'error' | 'malformed';
+  /** 这次返回的是 last-good。 */
+  readonly stale?: true;
+  /** 失败原因（诊断用）；成功时省略。 */
+  readonly code?: string;
+}
+
+/** 诊断里的一个候选读数。 */
+export interface SceneCandidateReport {
+  /** 候选身份（dataset id）。 */
+  readonly source: string;
+  /** 展示用份额（`utility / Σutility`），只用于诊断。 */
+  readonly weight: number;
+  /** 窗口内样本数。 */
+  readonly n: number;
+  /** 窗口内成功率；没有样本时为 null。 */
+  readonly okRate: number | null;
+  /** 成功样本的耗时中位数；没有成功样本时为 null。 */
+  readonly p50Ms: number | null;
+  /** 被这个工作区排除。 */
+  readonly excluded: boolean;
+  /** 熔断/软降级中。 */
+  readonly blocked: boolean;
+  /** 硬熔断截止时刻；没有熔断时省略或为 null。 */
+  readonly breakerUntil?: number | null;
+  /** 最近一次非成功尝试。 */
+  readonly lastError: { readonly code: string; readonly at: number } | null;
+  /** 最近一次尝试时刻。 */
+  readonly lastSampleAt: number | null;
+}
+
+/** 诊断里的一个场景读数。 */
+export interface SceneReport {
+  readonly id: string;
+  readonly version: number;
+  readonly title: LocalizedText;
+  /** 一个新订阅会选谁；没有候选时为 null。 */
+  readonly next: string | null;
+  /** 选择理由（max-utility / probe-cold / …）。 */
+  readonly reason: string | null;
+  readonly candidates: readonly SceneCandidateReport[];
+}
+
+/** 诊断用的场景投影。 */
+export interface SceneInfo {
+  readonly id: string;
+  readonly version: number;
+  readonly title: LocalizedText;
+  /** 当前版本的候选 source，按先验顺序。 */
+  readonly candidates: readonly string[];
+}

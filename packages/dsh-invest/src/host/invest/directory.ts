@@ -56,6 +56,11 @@ export interface InvestDirectory {
    */
   resolveHistory(instrument: string, vela: string): HistoryResolution;
   /**
+   * 所有覆盖 `instrument + 周期` 的 venue，按注册顺序；场景选择在 Router 里做。
+   * 可选：旧测试替身没有它时 Router 退回 `resolveHistory`。
+   */
+  resolveHistoryCandidates?(instrument: string, vela: string): readonly Venue[];
+  /**
    * 能枚举标的的 venue；`venueId` 给了就只留那一个（不存在时返回空）。
    * @param venueId - 可选的 venue id。
    */
@@ -169,6 +174,27 @@ export function createInvestDirectory(
       });
       if (exact !== undefined) return { kind: 'ok', venue: exact };
       return { kind: 'no-timeframe', venue: accepting[0]! };
+    },
+
+    resolveHistoryCandidates(instrument, vela) {
+      const parsed = parseInstrument(instrument);
+      const ticker = parsed?.symbol ?? instrument.trim();
+      const candidates = parsed === undefined
+        ? allVenues()
+        : allVenues().filter((venue) => venue.id === parsed.venue);
+      const accepting = candidates.filter((venue) => {
+        const split = splitDeclaredMarket(venue, ticker);
+        return venue.accepts?.(split.ticker) ?? true;
+      });
+      if (accepting.length === 0) return [];
+      const resolution = timeframeOfVela(vela);
+      return accepting.filter((venue) => {
+        const caps = venue.caps as VenueCaps | undefined;
+        if (caps?.history === undefined) return venue.timeframes.includes(vela);
+        const market = marketOfRead(venue, ticker);
+        if (market === undefined || resolution === undefined) return false;
+        return supports(caps, { kind: 'history', market, timeframe: resolution });
+      });
     },
 
     resolveQuote(instrument) {

@@ -1,0 +1,296 @@
+/**
+ * 场景 runtime：选择 → 尝试 → 记账 → 回退。
+ *
+ * 它把注册表（谁能供）、账本（供得怎么样）与仲裁器（这次选谁）接起来，自己只做
+ * impure 的部分：打上游、折样本、按预算决定是否回退。熔断/粘滞/诊断在
+ * {@link createSceneArbiter}，dataset / 详情 / bars 共用同一份。
+ *
+ * 三条边界：
+ *
+ * 1. **失败是返回值**，永不 reject；一次坏 provider 不该把轮询链打断。
+ * 2. **有 last-good 就不现场回退**：旧值已经能显示，再花一次上游时间不划算。
+ * 3. **预算约束回退，不约束第一次尝试**：第一次的 8s 超时由 reader 管，这里只在
+ *    剩余预算不够一次尝试时放弃第二个候选。
+ *
+ * @module dsh-invest/host/invest/scenes/runtime
+ */
+
+import { describeError } from '../../../shared/errors.ts';
+import { dataError } from '../../../shared/market/result.ts';
+import {
+  DEFAULT_SCENE_BUDGET_MS,
+  DEFAULT_SCENE_MIN_INTERVAL_MS,
+  type SceneDeclaration,
+  type SceneReport,
+  type SceneSample,
+  type SceneSelectionMode,
+} from '../../../shared/invest/scene.ts';
+import { datasetMinIntervalMs } from '../datasets/registry.ts';
+import type { DatasetReadResult, DatasetReader } from '../datasets/read.ts';
+import type { DatasetProvider } from '../../../shared/invest/dataset.ts';
+import {
+  createSceneArbiter,
+  SCENE_MIN_ATTEMPT_MS,
+  type SceneArbiter,
+  type ScenePlane,
+  type SceneSourceInput,
+} from './arbiter.ts';
+import type { CandidateInput } from './select.ts';
+import type { SceneStatsStore } from './stats.ts';
+import type { SceneRegistry } from './registry.ts';
+import type { SceneReadOptions, SceneReadPort } from './port.ts';
+
+export {
+  SCENE_BREAKER_BASE_MS,
+  SCENE_BREAKER_FAILS,
+  SCENE_BREAKER_MAX_MS,
+  SCENE_MIN_ATTEMPT_MS,
+  SCENE_SOFT_DEMOTE_MS,
+} from './arbiter.ts';
+
+/** runtime 构造参数。 */
+export interface SceneRuntimeOptions {
+  readonly registry: SceneRegistry;
+  readonly stats: SceneStatsStore;
+  readonly reader: Pick<DatasetReader, 'read'>;
+  /** 按 candidate source 取 provider；撤销后返回 undefined。 */
+  providerOf(source: string): DatasetProvider | undefined;
+  readonly now?: () => number;
+  readonly warn?: (message: string) => void;
+  /** 按工作区读排除项。 */
+  excludedOf?(workspace: string | undefined, scene: string): readonly string[];
+  /** 低基数遥测出口。 */
+  event?(name: string, fields: Readonly<Record<string, string | number | boolean | null>>): void;
+  /** `declared` = 只按先验顺序取第一个（部署保险丝）；默认 `auto`。 */
+  readonly mode?: SceneSelectionMode;
+}
+
+/** 场景 runtime 面（同时就是 hub 要的场景端口）。 */
+export interface SceneRuntime extends SceneReadPort {
+  /** 诊断：当前这个场景的候选与得分视图（不含粘滞）。 */
+  candidates(sceneId: string): readonly CandidateInput[];
+  /** 诊断：一个场景的完整读数。 */
+  report(sceneId: string, workspace?: string): SceneReport | undefined;
+  /** 诊断：全部场景。 */
+  reports(workspace?: string): readonly SceneReport[];
+}
+
+/**
+ * 造一个场景 runtime。
+ * @param options - 注册表、账本、reader 与诊断。
+ * @returns runtime。
+ */
+export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
+  const { registry, stats, reader } = options;
+  const nowOf = options.now ?? ((): number => Date.now());
+  const mode = options.mode ?? 'auto';
+  const arbiter: SceneArbiter = createSceneArbiter({
+    stats,
+    registry,
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.warn === undefined ? {} : { warn: options.warn }),
+    ...(options.event === undefined ? {} : { event: options.event }),
+    ...(options.excludedOf === undefined ? {} : { excludedOf: options.excludedOf }),
+    mode,
+  });
+
+  /** 一个已注册场景 → 平面。 */
+  const planeOf = (scene: SceneDeclaration): ScenePlane => ({
+    id: scene.id,
+    version: scene.version,
+    ...(scene.budgetMs === undefined ? {} : { budgetMs: scene.budgetMs }),
+    title: scene.title,
+  });
+
+  /** 一个场景的候选（注册顺序 / 先验顺序）。 */
+  const sourcesOf = (sceneId: string): readonly SceneSourceInput[] =>
+    registry.candidatesOf(sceneId).map((candidate) => ({
+      source: candidate.source,
+      order: candidate.order,
+    }));
+
+  /** 记一次 attempt 并返回带 source/floorMs 的结果。 */
+  const attempt = async (
+    scene: SceneDeclaration,
+    source: string,
+    params: unknown,
+    readOptions: SceneReadOptions,
+    degraded: boolean,
+  ): Promise<DatasetReadResult> => {
+    const provider = options.providerOf(source);
+    const started = nowOf();
+    if (provider === undefined) {
+      const sample: SceneSample = {
+        at: started,
+        ms: 0,
+        outcome: 'error',
+        code: 'not-covered',
+      };
+      arbiter.record(planeOf(scene), source, sample);
+      return {
+        ok: false,
+        error: dataError('not-covered', `场景 '${scene.id}' 的候选 '${source}' 没有注册 provider`, {
+          providerId: source,
+        }),
+      };
+    }
+
+    let verdict: string | undefined;
+    const result = await reader.read(provider, params, {
+      ...(readOptions.workspace === undefined ? {} : { workspace: readOptions.workspace }),
+      ...(readOptions.signal === undefined ? {} : { signal: readOptions.signal }),
+      ...(readOptions.force === true ? { force: true } : {}),
+      accept: (data) => {
+        try {
+          const checked = scene.validate(data);
+          if (checked !== true) verdict = checked;
+          return checked;
+        } catch (error) {
+          verdict = describeError(error);
+          throw error;
+        }
+      },
+    });
+    // 调用方取消（退订/卸载/切页）不是上游失败：不记账、不降级。
+    if (readOptions.signal?.aborted === true) return result;
+    const floorMs = datasetMinIntervalMs(provider);
+    if (result.cached === true) {
+      return result.ok
+        ? { ...result, source, floorMs, ...(degraded ? { degraded: true as const } : {}) }
+        : result;
+    }
+    const at = nowOf();
+    const outcome: SceneSample['outcome'] = verdict !== undefined
+      ? 'malformed'
+      : result.ok && result.stale !== true ? 'ok' : 'error';
+    const sample: SceneSample = {
+      at: started,
+      ms: Math.max(0, at - started),
+      outcome,
+      ...(result.ok && result.stale === true ? { stale: true as const } : {}),
+      ...(result.error?.code === undefined ? {} : { code: result.error.code }),
+    };
+    arbiter.record(planeOf(scene), source, sample, result.error?.retryAfterMs);
+    return result.ok
+      ? { ...result, source, floorMs, ...(degraded ? { degraded: true as const } : {}) }
+      : result;
+  };
+
+  return {
+    has: (sceneId) => registry.scene(sceneId) !== undefined,
+
+    floorMs(sceneId) {
+      const scene = registry.scene(sceneId);
+      const base = Math.max(
+        1_000,
+        scene?.minIntervalMs ?? DEFAULT_SCENE_MIN_INTERVAL_MS,
+      );
+      let floor = base;
+      for (const candidate of registry.candidatesOf(sceneId)) {
+        const provider = options.providerOf(candidate.source);
+        if (provider !== undefined) {
+          floor = Math.max(floor, datasetMinIntervalMs(provider));
+        }
+      }
+      return floor;
+    },
+
+    candidates(sceneId) {
+      const scene = registry.scene(sceneId);
+      return scene === undefined ? [] : arbiter.inputs(planeOf(scene), sourcesOf(sceneId));
+    },
+
+    report(sceneId, workspace) {
+      const scene = registry.scene(sceneId);
+      return scene === undefined
+        ? undefined
+        : arbiter.report(planeOf(scene), sourcesOf(sceneId), workspace);
+    },
+
+    reports: (workspace) => registry.list().map((scene) =>
+      arbiter.report(planeOf(scene), sourcesOf(scene.id), workspace)),
+
+    async read(sceneId, params, readOptions) {
+      const scene = registry.scene(sceneId);
+      if (scene === undefined) {
+        return {
+          ok: false,
+          error: dataError('not-covered', `没有注册场景 '${sceneId}'`),
+        };
+      }
+      const sources = sourcesOf(sceneId);
+      if (sources.length === 0) {
+        return {
+          ok: false,
+          error: dataError('not-covered', `场景 '${sceneId}' 没有候选`),
+        };
+      }
+
+      if (mode === 'declared') {
+        // 旧行为：只按先验顺序取第一个，不探测、不熔断、不回退、不记账。
+        const first = sources[0]!;
+        const provider = options.providerOf(first.source);
+        if (provider === undefined) {
+          return {
+            ok: false,
+            error: dataError('not-covered', `场景 '${sceneId}' 的首选 '${first.source}' 没有注册 provider`, {
+              providerId: first.source,
+            }),
+          };
+        }
+        const result = await reader.read(provider, params, {
+          ...(readOptions.workspace === undefined ? {} : { workspace: readOptions.workspace }),
+          ...(readOptions.signal === undefined ? {} : { signal: readOptions.signal }),
+          ...(readOptions.force === true ? { force: true } : {}),
+          accept: (data) => scene.validate(data),
+        });
+        if (readOptions.signal?.aborted === true) return result;
+        return result.ok
+          ? { ...result, source: first.source, floorMs: datasetMinIntervalMs(provider) }
+          : result;
+      }
+
+      const plane = planeOf(scene);
+      const decision = arbiter.choose(plane, sources, {
+        topic: readOptions.topic,
+        ...(readOptions.workspace === undefined ? {} : { workspace: readOptions.workspace }),
+      });
+      if (decision === undefined) {
+        return {
+          ok: false,
+          error: dataError('not-covered', `场景 '${sceneId}' 没有可用候选`),
+        };
+      }
+
+      const budgetMs = scene.budgetMs ?? DEFAULT_SCENE_BUDGET_MS;
+      const started = nowOf();
+      const first = await attempt(scene, decision.source, params, readOptions, false);
+      if (first.ok) {
+        arbiter.setIncumbent(readOptions.topic, first.source ?? decision.source, nowOf());
+        return first;
+      }
+
+      if (nowOf() - started + SCENE_MIN_ATTEMPT_MS > budgetMs) return first;
+
+      const second = arbiter.choose(plane, sources, {
+        topic: readOptions.topic,
+        ...(readOptions.workspace === undefined ? {} : { workspace: readOptions.workspace }),
+        forwardOnly: true,
+        fallback: true,
+        exclude: [decision.source],
+      });
+      if (second === undefined) return first;
+      const retried = await attempt(scene, second.source, params, readOptions, true);
+      if (retried.ok) {
+        arbiter.setIncumbent(readOptions.topic, retried.source ?? second.source, nowOf());
+        options.event?.('scene.failover', {
+          scene: scene.id,
+          from: decision.source,
+          to: retried.source ?? second.source,
+          code: first.error?.code ?? '',
+        });
+      }
+      return retried;
+    },
+  };
+}

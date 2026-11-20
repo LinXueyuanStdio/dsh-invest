@@ -7,6 +7,28 @@
 
 ### Added
 
+- **场景化 provider 选择（v1）**：应用插件声明场景（id / 载荷版本 / `validate` /
+  可选 `accept`·`order`·`budgetMs`），provider 自荐绑定；核心按
+  `(scene, version, source)` 记样本到全局 `$DSH_HOME/invest/selection.sqlite`
+  （每对 200 条、总 2 万、14 天，批量落盘，坏库重建，打不开降级内存），用
+  `reliability × speed × freshness` + 冷启动/再探测配额选择源，支持一次顺序回退、
+  软降级（30s）、硬熔断（2 次/60s）、半开探测与 60s 粘滞。`ctx.invest` 新增
+  `provideScene` / `provideSceneBinding` / `scenes()`，`features` 新增 `scenes`；
+  `DatasetEvent` 新增 `source` / `degraded`。
+- **`/scenes` 诊断与排除**：`GET /dsh-invest/scenes` 返回每个场景的候选权重、样本数、
+  成功率、p50、熔断与选择理由；`PUT /dsh-invest/scenes/:scene/exclude` 按工作区
+  设置/取消排除。插件页新增「场景选择」段（权重、读数与逐候选参与开关）。
+- **部署开关 `sceneSelection`**：`auto`（默认，完整算法）或 `declared`（只按先验
+  顺序取第一个，不探测/不熔断/不回退）。非 volatile，只从 `cordis.yml` 配置。
+- **详情 / bars 场景选择（M6）**：`detail:news` / `detail:announcements` /
+  `detail:depth` 与 `bars:history` 复用同一套 `select` + 账本；详情候选来自 manifest
+  的 detail 切面（profile 合并式与 live 推送不变），bars 候选来自目录 venue 表。
+  bars 只在上游尝试后记账（湖/缓存命中不算），失败最多换一个 venue（预算 5s），
+  空 bar 页不回退；`declared` 下两者保持旧行为。
+- **首个真实双源场景**：`market:a-share-indices` 同时接受腾讯
+  `tencent:index-quotes` 与东财 `eastmoney:index-quotes`（新 dataset），腾讯为
+  先验主源；`market:breadth`、`market:crypto-top` 亦已接入场景。
+
 - `InvestNavPageProps.seat`：导航页拿得到自己画在哪个席位（`'tab'` / `'main'`）。
   页面栈（D-18）只画在右侧栏 tab 里，子插件据此决定离开本页时走整页还是走窗口级
   浮层；缺席按 `tab` 看待。

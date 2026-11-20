@@ -40,6 +40,7 @@ import {
 } from '../hub/topics.ts';
 import { datasetMinIntervalMs } from './registry.ts';
 import type { DatasetReadResult, DatasetReader } from './read.ts';
+import type { SceneReadPort } from '../scenes/port.ts';
 
 /** 1→0 后的宽限；与市场 hub 的 slot 宽限同值。 */
 const DEFAULT_GRACE_MS = 5_000;
@@ -69,6 +70,11 @@ const NO_PORT: EgressPort = {
 export interface DatasetHubOptions {
   /** 按 dataset id 取 provider；provider 被撤销后返回 undefined。 */
   providerOf(id: string): DatasetProvider | undefined;
+  /**
+   * 场景读端口。给了它就**先**判断 id 是不是场景：是则整条 source 由场景层供数
+   * （选择/回退/记账），不再查 provider；不是则走原来的 provider 路径。
+   */
+  readonly scenes?: SceneReadPort;
   /** 宿主读路径（缓存/单飞/超时/载荷上限都在它里面）。 */
   reader: DatasetReader;
   /** 定时器。宽限、地板与 refresh 去抖都只用它，测试才能注入假钟。 */
@@ -150,13 +156,16 @@ export interface DatasetHub {
 }
 
 /** source 的驱动方式：control 与 push 都走 provider.subscribe，poll 走 reader。 */
-type SourceMode = 'poll' | 'push' | 'control';
+type SourceMode = 'poll' | 'push' | 'control' | 'scene';
 
 /** 一个 topic 的上游账本。 */
 interface Source {
   readonly key: string;
   readonly dataset: string;
-  readonly provider: DatasetProvider;
+  /** 直连 dataset 的 provider；scene 模式下为 undefined。 */
+  readonly provider?: DatasetProvider;
+  /** scene 模式下的选择层；直连 dataset 时为 undefined。 */
+  readonly scene?: SceneReadPort;
   readonly params: Readonly<Record<string, unknown>>;
   readonly workspace: string | undefined;
   /**
@@ -168,8 +177,8 @@ interface Source {
    */
   readonly controller: AbortController;
   readonly mode: SourceMode;
-  /** 已取过下限的间隔（control 恒为 0）。 */
-  readonly floorMs: number;
+  /** 已取过下限的间隔（control 恒为 0；场景模式会按选中的候选更新）。 */
+  floorMs: number;
   closed: boolean;
   /** 最后一次 publish 的时刻；数据 emit 的地板从它算起。 */
   lastPublishAt: number;
@@ -382,9 +391,17 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       return;
     }
     source.failureReported = false;
-    const event: DatasetEvent = result.stale === true
-      ? { data: result.data, asOf: result.asOf, stale: true }
-      : { data: result.data, asOf: result.asOf };
+    const event: DatasetEvent = {
+      data: result.data,
+      asOf: result.asOf,
+      ...(result.stale === true ? { stale: true as const } : {}),
+      ...(result.source === undefined ? {} : { source: result.source }),
+      ...(result.degraded === true ? { degraded: true as const } : {}),
+    };
+    // 场景层可能按选中的候选给出更长的下限（例如 30s 的快照源）。
+    if (source.mode === 'scene' && result.floorMs !== undefined && result.floorMs > 0) {
+      source.floorMs = Math.max(1_000, result.floorMs);
+    }
     publish(source, event);
   };
 
@@ -396,7 +413,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
    * @param source - poll 模式的 source。
    */
   const schedulePoll = (source: Source): void => {
-    if (source.closed || disposed || source.mode !== 'poll') return;
+    if (source.closed || disposed || (source.mode !== 'poll' && source.mode !== 'scene')) return;
     source.cancelPoll?.();
     source.cancelPoll = options.schedule(() => {
       source.cancelPoll = undefined;
@@ -416,10 +433,16 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
     source.lastReadAt = nowOf();
     let result: DatasetReadResult;
     try {
-      result = await options.reader.read(source.provider, source.params, {
-        signal: source.controller.signal,
-        ...(source.workspace === undefined ? {} : { workspace: source.workspace }),
-      });
+      result = source.scene !== undefined
+        ? await source.scene.read(source.dataset, source.params, {
+            signal: source.controller.signal,
+            topic: source.key,
+            ...(source.workspace === undefined ? {} : { workspace: source.workspace }),
+          })
+        : await options.reader.read(source.provider!, source.params, {
+            signal: source.controller.signal,
+            ...(source.workspace === undefined ? {} : { workspace: source.workspace }),
+          });
     } catch (error) {
       // reader 的契约是「失败是返回值」；一个坏实现抛了也不能让轮询链断掉。
       if (!source.closed && !disposed) {
@@ -443,13 +466,17 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
    * @param source - source。
    */
   const startSource = (source: Source): void => {
-    if (source.mode === 'poll') {
+    if (source.mode === 'poll' || source.mode === 'scene') {
       source.polling = true;
       pollers += 1;
       void poll(source);
       return;
     }
-    const subscribe = source.provider.subscribe;
+    const provider = source.provider;
+    if (provider === undefined) {
+      throw new FeedError('not-covered', `dataset '${source.dataset}' 没有 provider`);
+    }
+    const subscribe = provider.subscribe;
     if (subscribe === undefined) {
       // 只有 control 会走到这里：control 没有推送能力就没有意义，fail fast。
       throw new FeedError('not-covered', `dataset '${source.dataset}' 是 control，但没有 subscribe`);
@@ -463,7 +490,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
     };
     let subscription: DatasetSubscription;
     try {
-      subscription = subscribe.call(source.provider, ctx, (data) => emit(source, data));
+      subscription = subscribe.call(provider, ctx, (data) => emit(source, data));
     } catch (error) {
       throw error instanceof FeedError
         ? error
@@ -587,7 +614,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
   /** 给轮询额度腾位置：只停已经没人的 poll source（只剩 last 的 key 不占额度）。 */
   const evictIdlePoller = (): boolean => {
     for (const source of sources.values()) {
-      if (source.mode !== 'poll' || liveSinks(source.key) > 0) continue;
+      if ((source.mode !== 'poll' && source.mode !== 'scene') || liveSinks(source.key) > 0) continue;
       stopSource(source);
       pool.drop([source.key]);
       forgetKey(source.key);
@@ -622,14 +649,21 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
      * 而用户点刷新要的正是重打一次上游。invalidate 按 dataset 清，所以同 dataset
      * 其它参数的缓存也会被丢掉 —— 代价是那几张卡片下一拍重读一次，可以接受。
      */
-    options.reader.invalidate(source.dataset);
+    if (source.scene === undefined) options.reader.invalidate(source.dataset);
     void (async () => {
       let result: DatasetReadResult;
       try {
-        result = await options.reader.read(source.provider, source.params, {
-          signal: source.controller.signal,
-          ...(source.workspace === undefined ? {} : { workspace: source.workspace }),
-        });
+        result = source.scene !== undefined
+          ? await source.scene.read(source.dataset, source.params, {
+              signal: source.controller.signal,
+              topic: source.key,
+              force: true,
+              ...(source.workspace === undefined ? {} : { workspace: source.workspace }),
+            })
+          : await options.reader.read(source.provider!, source.params, {
+              signal: source.controller.signal,
+              ...(source.workspace === undefined ? {} : { workspace: source.workspace }),
+            });
       } catch (error) {
         if (!source.closed && !disposed) {
           warn(`dataset: '${source.dataset}' 的刷新读取抛错(${describeError(error)})`);
@@ -655,7 +689,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
    * @param source - poll 模式的 source。
    */
   const queueRefresh = (source: Source): void => {
-    if (source.closed || disposed || source.mode !== 'poll') return;
+    if (source.closed || disposed || (source.mode !== 'poll' && source.mode !== 'scene')) return;
     if (source.cancelRefresh !== undefined) return; // 已经排了，连点不再叠加
     source.cancelPoll?.();
     source.cancelPoll = undefined;
@@ -679,8 +713,9 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
   return {
     async subscribe(dataset, params, workspace, sink) {
       if (disposed) throw new FeedError('cancelled', 'dataset hub 已释放');
-      const provider = options.providerOf(dataset);
-      if (provider === undefined) {
+      const scene = options.scenes?.has(dataset) === true ? options.scenes : undefined;
+      const provider = scene === undefined ? options.providerOf(dataset) : undefined;
+      if (scene === undefined && provider === undefined) {
         throw new FeedError('not-covered', `没有注册 dataset '${dataset}'`);
       }
       // R7：缺省/null 与 `{}` 是同一份身份；非法参数是 bad-args，不能落成 sentinel 键。
@@ -702,10 +737,14 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
         return handleOf(existing, topicSub);
       }
 
-      const floorMs = datasetMinIntervalMs(provider);
-      const mode: SourceMode = provider.control === true
-        ? 'control'
-        : typeof provider.subscribe === 'function' ? 'push' : 'poll';
+      const floorMs = scene !== undefined
+        ? Math.max(1_000, scene.floorMs(dataset))
+        : datasetMinIntervalMs(provider!);
+      const mode: SourceMode = scene !== undefined
+        ? 'scene'
+        : provider!.control === true
+          ? 'control'
+          : typeof provider!.subscribe === 'function' ? 'push' : 'poll';
       const record = known.get(key);
       if (record === undefined) {
         /*
@@ -719,7 +758,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
           throw new FeedError('rate-limited', `dataset hub 的 topic 已达上限 ${maxTopics}`);
         }
       }
-      if (mode === 'poll' && pollers >= maxPollers && !evictIdlePoller()) {
+      if ((mode === 'poll' || mode === 'scene') && pollers >= maxPollers && !evictIdlePoller()) {
         throw new FeedError('rate-limited', `dataset hub 的轮询上游已达上限 ${maxPollers}`);
       }
       // 新登记，或把「只剩 last」的 key 复活（取消它的到期清理）。
@@ -728,7 +767,8 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       const source: Source = {
         key,
         dataset,
-        provider,
+        ...(provider === undefined ? {} : { provider }),
+        ...(scene === undefined ? {} : { scene }),
         params: checked,
         workspace,
         controller: new AbortController(),
@@ -765,7 +805,7 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
        * control 的快照由它自己的 emit 驱动；push 源的数据本来就是活的 —— 拿一次
        * stub `read` 覆盖它只会让数据倒退。只有轮询源需要（也该）强制重读。
        */
-      if (source.mode !== 'poll') return;
+      if (source.mode !== 'poll' && source.mode !== 'scene') return;
       queueRefresh(source);
     },
 

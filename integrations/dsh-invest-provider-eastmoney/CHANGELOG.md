@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- 新增 `eastmoney:index-quotes`：上证/深证/创业板/科创 50 的指数快照（`ulist` 一次请求），
+  载荷与腾讯 `tencent:index-quotes` 同义，并通过 `provideSceneBinding` 自荐
+  `market:a-share-indices@1` —— 行情页的 A 股指数场景由此有了真实第二源。
+
 - 承接首页「今天炒什么」卡：数据用 `eastmoney:headlines` 要闻头条（卡片 id `eastmoney:today`），Viben 只保留登录；`eastmoney:capital-flow` 的展示名从「暗盘资金」改为「主力资金」，与取数口径一致。
 
 - 首页七张卡的视觉重做：表头/行分隔、前三名序号牌、涨跌幅胶囊、板块相对强弱条、
