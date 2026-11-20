@@ -88,19 +88,19 @@ describe('apply', () => {
     expect(typeof detail.depth).toBe('function');
 
     expect(host.datasets.map((one) => one.id)).toEqual([
-      'eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
+      'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
       'eastmoney:breadth', 'eastmoney:movers', 'eastmoney:hotspots',
       'eastmoney:capital-flow', 'eastmoney:calendar', 'eastmoney:ma',
       'eastmoney:headlines', 'eastmoney:flash', 'eastmoney:trends',
     ]);
     expect(host.cards.map((one) => one.id)).toEqual([
-      'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
+      'eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',
       'eastmoney:capital-flow', 'eastmoney:calendar', 'eastmoney:ma',
       'eastmoney:data-center',
     ]);
     // 静态入口没有 dataset:它不订阅数据,所以不会因缺 dataset 不可用。
-    expect(host.cards[6]?.dataset).toBeUndefined();
-    expect(host.cards[6]?.target).toEqual({ kind: 'page', pageId: 'market' });
+    expect(host.cards[7]?.dataset).toBeUndefined();
+    expect(host.cards[7]?.target).toEqual({ kind: 'page', pageId: 'market' });
   });
 
   it('effect 撤销后行情、榜单与卡片都摘掉', () => {
