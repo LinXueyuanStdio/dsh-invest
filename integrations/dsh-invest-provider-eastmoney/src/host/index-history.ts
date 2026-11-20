@@ -48,6 +48,7 @@ export function eastmoneyIndexHistoryFacet(
 ): HistoryFacet {
   return {
     caps: {
+      markets: ['stock'],
       timeframes: ['1d', '1w', '1M'],
       pageSize: 1000,
       adjust: ['none'],

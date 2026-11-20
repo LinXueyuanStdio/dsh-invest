@@ -52,6 +52,8 @@ const PLUGIN_DIR = join(ROOT, 'packages', 'dsh-invest-watchlist');
 const ASSET_DIR = join(ROOT, 'packages', 'dsh-invest-asset');
 const MARKET_DIR = join(ROOT, 'packages', 'dsh-invest-market');
 const SINA_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-sina');
+// 中证/国证官方成分：行情页成分 tab 的回退来源。
+const CNINDEX_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-cnindex');
 // 首页与 Viben:首页默认进开箱装,但它的内容全部来自 provider;e2e 两个都装,
 // 上游用 `e2e/fixtures/mock-viben.mjs`(登录 / 动态 / 榜单都是真的 HTTP)。
 const HOME_DIR = join(ROOT, 'packages', 'dsh-invest-home');
@@ -378,6 +380,8 @@ async function main() {
     run(DSH, ['plugin', '--profile', 'web', 'add', PLUGIN_DIR], { env });
     // 资产页:只读核心的组合派生视图,不依赖任何数据源/凭据。
     run(DSH, ['plugin', '--profile', 'web', 'add', ASSET_DIR], { env });
+    // 中证/国证官方成分：详情页成分 tab 的回退来源。
+    run(DSH, ['plugin', '--profile', 'web', 'add', CNINDEX_DIR], { env });
     // 新浪全球行情:行情页与首页「全球机会」卡都消费 `sina:global`。
     run(DSH, ['plugin', '--profile', 'web', 'add', SINA_DIR], { env });
     // 行情页:消费 sina/tencent/eastmoney 的 dataset;注册它自己。
