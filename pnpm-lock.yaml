@@ -53,6 +53,9 @@ importers:
       dsh-invest-provider-ccxt:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-ccxt
+      dsh-invest-provider-cnindex:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-cnindex
       dsh-invest-provider-cninfo:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-cninfo

@@ -63,6 +63,7 @@
     "dsh-invest-pine": "workspace:^",
     "dsh-invest-provider-binance": "workspace:^",
     "dsh-invest-provider-ccxt": "workspace:^",
+    "dsh-invest-provider-cnindex": "workspace:^",
     "dsh-invest-provider-cninfo": "workspace:^",
     "dsh-invest-provider-coindesk": "workspace:^",
     "dsh-invest-provider-coingecko": "workspace:^",
