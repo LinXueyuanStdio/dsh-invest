@@ -121,6 +121,8 @@ function spotExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
     id: `${mode}:binance:spot`,
     venue: 'binance',
     marketType: 'spot',
+    settlementDays: 0,
+    description: { zh: 'Binance 现货（testnet/live）', en: 'Binance spot (testnet/live)' },
     mode,
     modes: [mode],
   };
@@ -141,6 +143,8 @@ function usdmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: i
     id: `${mode}:binance:usdm`,
     venue: 'binance',
     marketType: 'usdm',
+    settlementDays: 0,
+    description: { zh: 'Binance USDⓈ-M 永续（testnet/live）', en: 'Binance USDⓈ-M perpetual (testnet/live)' },
     mode,
     modes: [mode],
   };
@@ -160,6 +164,8 @@ function coinmExecutor(mode: ExecutionMode, scope: ExecutorScope, credentials?: 
     id: `${mode}:binance:coinm`,
     venue: 'binance',
     marketType: 'coinm',
+    settlementDays: 0,
+    description: { zh: 'Binance COIN-M 反向永续（testnet/live）', en: 'Binance COIN-M inverse perpetual (testnet/live)' },
     mode,
     modes: [mode],
   };

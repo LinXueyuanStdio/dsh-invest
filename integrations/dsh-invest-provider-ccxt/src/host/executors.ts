@@ -187,6 +187,11 @@ export function createCcxtExecutor(options: CcxtExecutorOptions): TradingExecuto
     // 核心的 `market` 只有 spot/perp 两档；真实身份是自带的市场键。
     market: derivative ? 'perp' : 'spot',
     marketType: market,
+    settlementDays: 0,
+    description: {
+      zh: `${info.id} ${derivative ? '永续' : '现货'}（${mode === 'testnet' ? '沙箱' : '实盘'}）`,
+      en: `${info.id} ${derivative ? 'perpetual' : 'spot'} (${mode === 'testnet' ? 'sandbox' : 'live'})`,
+    },
     orderTypes: ['limit', 'market'],
     credentialFields: credentialFieldsOf(info, mode),
 
