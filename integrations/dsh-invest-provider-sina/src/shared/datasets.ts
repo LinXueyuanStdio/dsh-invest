@@ -149,6 +149,11 @@ export const SINA_HK_ASSETS: readonly SinaQuoteAsset[] = [
   { id: '00939', symbol: 'rt_hk00939' },
   { id: '02318', symbol: 'rt_hk02318' },
   { id: '00388', symbol: 'rt_hk00388' },
+  { id: '09999', symbol: 'rt_hk09999' },
+  { id: '09618', symbol: 'rt_hk09618' },
+  { id: '00981', symbol: 'rt_hk00981' },
+  { id: '01024', symbol: 'rt_hk01024' },
+  { id: '09868', symbol: 'rt_hk09868' },
 ];
 
 /** 美股：三个指数在前，然后是个股。 */
@@ -163,6 +168,11 @@ export const SINA_US_ASSETS: readonly SinaQuoteAsset[] = [
   { id: 'amzn', symbol: 'gb_amzn' },
   { id: 'googl', symbol: 'gb_googl' },
   { id: 'meta', symbol: 'gb_meta' },
+  { id: 'pdd', symbol: 'gb_pdd' },
+  { id: 'baba', symbol: 'gb_baba' },
+  { id: 'jd', symbol: 'gb_jd' },
+  { id: 'nio', symbol: 'gb_nio' },
+  { id: 'bidu', symbol: 'gb_bidu' },
 ];
 
 /**
@@ -197,6 +207,10 @@ export const SINA_FUTURES_ASSETS: readonly SinaQuoteAsset[] = [
   { id: 'ic', symbol: 'nf_IC0' },
   { id: 'ih', symbol: 'nf_IH0' },
   { id: 'im', symbol: 'nf_IM0' },
+  { id: 't', symbol: 'nf_T0' },
+  { id: 'tf', symbol: 'nf_TF0' },
+  { id: 'ts', symbol: 'nf_TS0' },
+  { id: 'tl', symbol: 'nf_TL0' },
   { id: 'au', symbol: 'nf_AU0' },
   { id: 'ag', symbol: 'nf_AG0' },
   { id: 'cu', symbol: 'nf_CU0' },
@@ -219,6 +233,8 @@ export const SINA_METALS_ASSETS: readonly SinaQuoteAsset[] = [
   { id: 'si', symbol: 'hf_SI' },
   { id: 'au', symbol: 'nf_AU0' },
   { id: 'ag', symbol: 'nf_AG0' },
+  { id: '518880', symbol: 'sh518880' },
+  { id: '161226', symbol: 'sz161226' },
 ];
 
 /** 港股 / 美股 / 期货 / 黄金的一段行情。数值缺失时显式 `null`，不是省略键。 */

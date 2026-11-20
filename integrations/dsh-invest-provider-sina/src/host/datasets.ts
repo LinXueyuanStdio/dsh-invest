@@ -802,6 +802,19 @@ function nfQuote(id: string, fields: readonly string[]): SinaQuote | undefined {
   });
 }
 
+/** 沪深个股 / 场内基金（`sh*` / `sz*`）：与上证指数同列序，日期时间在第 30/31 列。 */
+function cnStockQuote(id: string, fields: readonly string[]): SinaQuote | undefined {
+  const price = positiveOf(fields[3]);
+  const previousClose = positiveOf(fields[2]);
+  if (price === undefined || previousClose === undefined) return undefined;
+  return quoteOf(id, price, previousClose, {
+    open: positiveOf(fields[1]),
+    high: positiveOf(fields[4]),
+    low: positiveOf(fields[5]),
+    marketTime: marketTimeOf(fields[30], fields[31]),
+  });
+}
+
 /** 指数（`int_*` 与 `b_*`）：名字之后的四列就是 价格 / 涨跌 / 涨跌幅。 */
 function simpleIndexQuote(id: string, fields: readonly string[]): SinaQuote | undefined {
   const price = positiveOf(fields[1]);
@@ -861,6 +874,7 @@ export function parseSinaQuote(
     return numberOf(fields[0]) === undefined ? nfQuote(id, fields) : nfIndexQuote(id, fields);
   }
   if (symbol.startsWith('int_') || symbol.startsWith('b_')) return simpleIndexQuote(id, fields);
+  if (symbol.startsWith('sh') || symbol.startsWith('sz')) return cnStockQuote(id, fields);
   return undefined;
 }
 

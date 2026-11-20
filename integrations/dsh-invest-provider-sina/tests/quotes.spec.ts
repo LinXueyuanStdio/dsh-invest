@@ -223,6 +223,23 @@ describe('parseSinaQuote', () => {
     expect(quote?.marketTime).toBe('2026-11-20 15:00:00');
   });
 
+  it('沪深 ETF（sh/sz 前缀）按个股列序解析，日期时间在第 30/31 列', () => {
+    const fields = new Array(32).fill('');
+    fields[0] = '黄金ETF华安';
+    fields[1] = '7.324';
+    fields[2] = '7.612';
+    fields[3] = '7.282';
+    fields[4] = '7.339';
+    fields[5] = '7.183';
+    fields[30] = '2026-11-20';
+    fields[31] = '15:00:00';
+    const quote = parseSinaQuote('518880', 'sh518880', fields);
+    expect(quote?.price).toBe(7.282);
+    expect(quote?.previousClose).toBe(7.612);
+    expect(quote?.change).toBeCloseTo(-0.33, 4);
+    expect(quote?.marketTime).toBe('2026-11-20 15:00:00');
+  });
+
   it('指数 int_ / b_ 行按「价格 / 涨跌 / 涨跌幅」解析', () => {
     const ftse = parseSinaQuote('ftse', 'int_ftse', ['伦敦指数', '9284.83', '70.85', '0.77']);
     expect(ftse?.price).toBe(9284.83);
@@ -348,11 +365,11 @@ describe('dataset', () => {
 
   it('四个快照各只请求一次、带上游全部代码并带 Referer', async () => {
     const cases: Array<[string, string]> = [
-      [SINA_HK_DATASET, 'https://hq.sinajs.cn/list=rt_hkHSI,rt_hkHSCEI,rt_hkHSTECH,rt_hk00700,rt_hk09988,rt_hk03690,rt_hk01810,rt_hk00939,rt_hk02318,rt_hk00388'],
-      [SINA_US_DATASET, 'https://hq.sinajs.cn/list=gb_$dji,gb_ixic,gb_$inx,gb_aapl,gb_msft,gb_nvda,gb_tsla,gb_amzn,gb_googl,gb_meta'],
-      [SINA_FUTURES_DATASET, 'https://hq.sinajs.cn/list=hf_CHA50CFD,hf_HSI,hf_YM,hf_NK,nf_IF0,nf_IC0,nf_IH0,nf_IM0,nf_AU0,nf_AG0,nf_CU0,nf_RB0,nf_I0,nf_SC0,nf_RU0,nf_M0,hf_GC,hf_SI,hf_CL,hf_OIL'],
+      [SINA_HK_DATASET, 'https://hq.sinajs.cn/list=rt_hkHSI,rt_hkHSCEI,rt_hkHSTECH,rt_hk00700,rt_hk09988,rt_hk03690,rt_hk01810,rt_hk00939,rt_hk02318,rt_hk00388,rt_hk09999,rt_hk09618,rt_hk00981,rt_hk01024,rt_hk09868'],
+      [SINA_US_DATASET, 'https://hq.sinajs.cn/list=gb_$dji,gb_ixic,gb_$inx,gb_aapl,gb_msft,gb_nvda,gb_tsla,gb_amzn,gb_googl,gb_meta,gb_pdd,gb_baba,gb_jd,gb_nio,gb_bidu'],
+      [SINA_FUTURES_DATASET, 'https://hq.sinajs.cn/list=hf_CHA50CFD,hf_HSI,hf_YM,hf_NK,nf_IF0,nf_IC0,nf_IH0,nf_IM0,nf_T0,nf_TF0,nf_TS0,nf_TL0,nf_AU0,nf_AG0,nf_CU0,nf_RB0,nf_I0,nf_SC0,nf_RU0,nf_M0,hf_GC,hf_SI,hf_CL,hf_OIL'],
       [SINA_WORLD_INDICES_DATASET, 'https://hq.sinajs.cn/list=int_hangseng,rt_hkHSCEI,int_nikkei,int_ftse,b_DAX,b_CAC,int_dji,int_nasdaq,int_sp500'],
-      [SINA_METALS_DATASET, 'https://hq.sinajs.cn/list=hf_XAU,hf_XAG,hf_GC,hf_SI,nf_AU0,nf_AG0'],
+      [SINA_METALS_DATASET, 'https://hq.sinajs.cn/list=hf_XAU,hf_XAG,hf_GC,hf_SI,nf_AU0,nf_AG0,sh518880,sz161226'],
     ];
     for (const [id, expected] of cases) {
       const { port: egress, calls } = port(() => ({ body: SAMPLE }));
@@ -372,7 +389,7 @@ describe('dataset', () => {
     expect(sinaQuotesUrl(SINA_HK_ASSETS)).toContain('rt_hk00388');
     expect(sinaQuotesUrl(SINA_FUTURES_ASSETS)).toContain('hf_OIL');
     expect(sinaQuotesUrl(SINA_METALS_ASSETS)).toBe(
-      'https://hq.sinajs.cn/list=hf_XAU,hf_XAG,hf_GC,hf_SI,nf_AU0,nf_AG0',
+      'https://hq.sinajs.cn/list=hf_XAU,hf_XAG,hf_GC,hf_SI,nf_AU0,nf_AG0,sh518880,sz161226',
     );
   });
 
