@@ -11,7 +11,7 @@
  * @module dsh-invest-market/client/components/modules/shared
  */
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { formatClock, type Tone } from '../../format.ts';
 import type { Translate } from '../../i18n.ts';
 import type { DatasetState } from '../../use-dataset.ts';
@@ -287,4 +287,68 @@ export function useReportDataTime(
   const ref = useRef(report);
   ref.current = report;
   useEffect(() => { ref.current?.(latest); }, [latest]);
+}
+
+/**
+ * 一行标的/板块。
+ *
+ * `heat`（0..1）只在板块热点里给：它把行背景染成一条按幅度伸缩的色带，让「哪个
+ * 板块最热」在一眼之内可读，而不必逐行比较百分比。榜单不给色带 —— 名次徽标
+ * 已经承担了同一件事。
+ */
+export function Row(props: {
+  rank: number;
+  name: string;
+  code: string;
+  tone: Tone;
+  primary: string;
+  secondary?: string;
+  /** 次要值的涨跌色：资金榜里「金额的方向」和「当天涨跌」不是一回事。 */
+  secondaryTone?: Tone;
+  heat?: number;
+  onOpen?: () => void;
+  openLabel?: string;
+}): ReactNode {
+  const { onOpen, heat } = props;
+  return (
+    <li
+      className={`dsh-invest-market-row${onOpen === undefined ? '' : ' is-clickable'}`}
+      {...(onOpen === undefined
+        ? {}
+        : {
+          role: 'button',
+          tabIndex: 0,
+          'aria-label': props.openLabel,
+          onClick: onOpen,
+          onKeyDown: (event: KeyboardEvent<HTMLLIElement>) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            onOpen();
+          },
+        })}
+    >
+      {heat === undefined ? null : (
+        <span
+          className={`dsh-invest-market-heat-bar ${toneClass(props.tone)}`}
+          style={{ width: `${Math.max(0, Math.min(1, heat)) * 100}%` }}
+          aria-hidden="true"
+        />
+      )}
+      <span className={`dsh-invest-market-rank${props.rank === 1 ? ` ${toneClass(props.tone)}` : ''}`}>
+        {props.rank}
+      </span>
+      <span className="dsh-invest-market-identity">
+        <span className="dsh-invest-market-name">{props.name}</span>
+        <span className="dsh-invest-market-code">{props.code}</span>
+      </span>
+      <span className="dsh-invest-market-value">
+        <span className={`dsh-invest-market-primary ${toneClass(props.tone)}`}>{props.primary}</span>
+        {props.secondary === undefined ? null : (
+          <span className={`dsh-invest-market-secondary${props.secondaryTone === undefined ? '' : ` ${toneClass(props.secondaryTone)}`}`}>
+            {props.secondary}
+          </span>
+        )}
+      </span>
+    </li>
+  );
 }

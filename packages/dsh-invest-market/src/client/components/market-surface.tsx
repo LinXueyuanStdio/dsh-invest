@@ -34,7 +34,6 @@ import {
   useCallback,
   useState,
   useSyncExternalStore,
-  type KeyboardEvent,
   type ReactNode,
 } from 'react';
 import { RefreshCw } from 'lucide-react';
@@ -47,12 +46,10 @@ import {
   type Translate,
 } from '../i18n.ts';
 import {
-  formatAmount,
   formatClock,
   formatPct,
   formatPrice,
   toneOf,
-  type Tone,
 } from '../format.ts';
 import { defaultDatasetCache, type DatasetCache } from '../dataset-cache.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
@@ -62,15 +59,12 @@ import type {
   GlobalAssetId,
   GlobalPayload,
   GlobalQuote,
-  HotspotGroup,
   HotspotsPayload,
   IndexId,
   IndexQuotesPayload,
   IndexQuote,
   MarketBreadth,
   MarketStatus,
-  MoverRow,
-  MoverSection,
   MoversPayload,
   NewsPayload,
   TrendsPayload,
@@ -93,7 +87,9 @@ import {
   type ChipSpec,
 } from './modules/shared.tsx';
 import { BreadthBody } from './modules/breadth.tsx';
+import { HotspotsGrid } from './modules/hotspots.tsx';
 import { INDEX_IDS, IndexBoard } from './modules/index-board.tsx';
+import { MoversGrid } from './modules/movers.tsx';
 import { NewsList } from './modules/news.tsx';
 import { TurnoverBody } from './modules/turnover.tsx';
 
@@ -156,20 +152,6 @@ function quoteFromToday(quote: GlobalQuote, now: number): boolean | undefined {
   return date === localDate(now, GLOBAL_ZONES[quote.id])
     || date === localDate(now, 'Asia/Shanghai');
 }
-
-/** 四张个股榜。 */
-const MOVER_SECTIONS: readonly MoverSection[] = ['gainers', 'losers', 'netInflow', 'netOutflow'];
-
-/** 榜单的方向色：涨幅与净流入用涨色，跌幅与净流出用跌色。 */
-const MOVER_TONE: Readonly<Record<MoverSection, Tone>> = {
-  gainers: 'up',
-  losers: 'down',
-  netInflow: 'up',
-  netOutflow: 'down',
-};
-
-/** 两组板块热点。 */
-const HOTSPOT_GROUPS: readonly HotspotGroup[] = ['industry', 'concept'];
 
 /** 每张 dataset 的参数（对象在模块级固定，避免每次渲染重订阅）。 */
 const TURNOVER_PARAMS = Object.freeze({ limit: 5 });
@@ -293,217 +275,6 @@ function GlobalTape(props: {
           >
             {content}
           </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * 一行标的/板块。
- *
- * `heat`（0..1）只在板块热点里给：它把行背景染成一条按幅度伸缩的色带，让「哪个
- * 板块最热」在一眼之内可读，而不必逐行比较百分比。榜单不给色带 —— 名次徽标
- * 已经承担了同一件事。
- */
-function Row(props: {
-  rank: number;
-  name: string;
-  code: string;
-  tone: Tone;
-  primary: string;
-  secondary?: string;
-  /** 次要值的涨跌色：资金榜里「金额的方向」和「当天涨跌」不是一回事。 */
-  secondaryTone?: Tone;
-  heat?: number;
-  onOpen?: () => void;
-  openLabel?: string;
-}): ReactNode {
-  const { onOpen, heat } = props;
-  return (
-    <li
-      className={`dsh-invest-market-row${onOpen === undefined ? '' : ' is-clickable'}`}
-      {...(onOpen === undefined
-        ? {}
-        : {
-          role: 'button',
-          tabIndex: 0,
-          'aria-label': props.openLabel,
-          onClick: onOpen,
-          onKeyDown: (event: KeyboardEvent<HTMLLIElement>) => {
-            if (event.key !== 'Enter' && event.key !== ' ') return;
-            event.preventDefault();
-            onOpen();
-          },
-        })}
-    >
-      {heat === undefined ? null : (
-        <span
-          className={`dsh-invest-market-heat-bar ${toneClass(props.tone)}`}
-          style={{ width: `${Math.max(0, Math.min(1, heat)) * 100}%` }}
-          aria-hidden="true"
-        />
-      )}
-      <span className={`dsh-invest-market-rank${props.rank === 1 ? ` ${toneClass(props.tone)}` : ''}`}>
-        {props.rank}
-      </span>
-      <span className="dsh-invest-market-identity">
-        <span className="dsh-invest-market-name">{props.name}</span>
-        <span className="dsh-invest-market-code">{props.code}</span>
-      </span>
-      <span className="dsh-invest-market-value">
-        <span className={`dsh-invest-market-primary ${toneClass(props.tone)}`}>{props.primary}</span>
-        {props.secondary === undefined ? null : (
-          <span className={`dsh-invest-market-secondary${props.secondaryTone === undefined ? '' : ` ${toneClass(props.secondaryTone)}`}`}>
-            {props.secondary}
-          </span>
-        )}
-      </span>
-    </li>
-  );
-}
-
-/** 一张个股榜。 */
-function MoverList(props: {
-  rows: readonly MoverRow[] | undefined;
-  section: MoverSection;
-  t: Translate;
-  locale: string;
-  closed: boolean;
-  onOpenInstrument?: (target: OpenInstrumentTarget) => void;
-}): ReactNode {
-  const { rows, section, t, locale, closed, onOpenInstrument } = props;
-  const safeRows = listOf(rows);
-  if (safeRows.length === 0) return <EmptyState t={t} closed={closed} />;
-  const flow = section === 'netInflow' || section === 'netOutflow';
-  return (
-    <ul className="dsh-invest-market-rows">
-      {safeRows.map((row, index) => (
-        <Row
-          key={row.ticker}
-          rank={index + 1}
-          name={row.name}
-          code={row.ticker}
-          // 资金榜的主值是金额，它的红绿跟着**资金方向**走；当天涨跌另给次要值上色。
-          tone={flow ? MOVER_TONE[section] : toneOf(row.changePct)}
-          primary={flow ? (row.netInflow === undefined ? '—' : formatAmount(row.netInflow, locale)) : formatPct(row.changePct)}
-          secondary={flow ? formatPct(row.changePct) : formatPrice(row.price, locale)}
-          {...(flow ? { secondaryTone: toneOf(row.changePct) } : {})}
-          {...(onOpenInstrument === undefined || !/^\d{6}$/.test(row.ticker)
-            ? {}
-            : {
-              openLabel: t('instrument.open', { name: row.name }),
-              onOpen: () => {
-                onOpenInstrument({
-                  instrumentId: `tencent:${row.ticker}`,
-                  template: 'stock',
-                  name: row.name,
-                  price: row.price,
-                  changePct: row.changePct,
-                });
-              },
-            })}
-        />
-      ))}
-    </ul>
-  );
-}
-
-/** 四张个股榜。 */
-function MoversGrid(props: {
-  value: MoversPayload;
-  t: Translate;
-  locale: string;
-  retry: () => void;
-  closed: boolean;
-  onOpenInstrument?: (target: OpenInstrumentTarget) => void;
-}): ReactNode {
-  const { value, t, locale, retry, closed, onOpenInstrument } = props;
-  const unavailable = listOf<MoverSection>(value.unavailable);
-  return (
-    <div className="dsh-invest-market-movers">
-      {MOVER_SECTIONS.map((section) => {
-        const missing = unavailable.includes(section);
-        return (
-          <Card
-            key={section}
-            module={section}
-            title={t(`movers.${section}`)}
-            tone={MOVER_TONE[section]}
-            t={t}
-          >
-            {missing
-              ? <RetryNotice t={t} retry={retry} />
-              : (
-                <MoverList
-                  rows={value[section]}
-                  section={section}
-                  t={t}
-                  locale={locale}
-                  closed={closed}
-                  {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
-                />
-              )}
-          </Card>
-        );
-      })}
-    </div>
-  );
-}
-
-/** 两组板块热点：行内色带按该组最大涨跌幅归一（开方压缩，免得一个 15% 的异常值把其余压成细线）。 */
-function HotspotsGrid(props: {
-  value: HotspotsPayload;
-  t: Translate;
-  retry: () => void;
-  closed: boolean;
-  onOpenInstrument?: (target: OpenInstrumentTarget) => void;
-}): ReactNode {
-  const { value, t, retry, closed } = props;
-  const unavailable = listOf<HotspotGroup>(value.unavailable);
-  return (
-    <div className="dsh-invest-market-hotspots">
-      {HOTSPOT_GROUPS.map((group) => {
-        const missing = unavailable.includes(group);
-        const rows = listOf(value[group]);
-        const peak = rows.reduce((max, row) => Math.max(max, Math.abs(row.changePct)), 0);
-        return (
-          <Card key={group} module={group} title={t(`hotspots.${group}`)} t={t}>
-            {missing ? (
-              <RetryNotice t={t} retry={retry} />
-            ) : rows.length === 0 ? (
-              <EmptyState t={t} closed={closed} />
-            ) : (
-              <ul className="dsh-invest-market-rows is-heat">
-                {rows.map((row, index) => (
-                  <Row
-                    key={row.code}
-                    rank={index + 1}
-                    name={row.name}
-                    code={row.code}
-                    tone={toneOf(row.changePct)}
-                    primary={formatPct(row.changePct)}
-                    heat={peak > 0 ? Math.sqrt(Math.abs(row.changePct) / peak) : 0}
-                    {...(props.onOpenInstrument === undefined || !/^BK\d{4}$/.test(row.code)
-                      ? {}
-                      : {
-                        openLabel: t('instrument.open', { name: row.name }),
-                        onOpen: () => {
-                          props.onOpenInstrument?.({
-                            instrumentId: `eastmoney.board:${row.code}`,
-                            template: 'market:board',
-                            assetClass: 'index',
-                            name: row.name,
-                            ...(row.price === undefined ? {} : { price: row.price }),
-                            changePct: row.changePct,
-                          });
-                        },
-                      })}
-                  />
-                ))}
-              </ul>
-            )}
-          </Card>
         );
       })}
     </div>
