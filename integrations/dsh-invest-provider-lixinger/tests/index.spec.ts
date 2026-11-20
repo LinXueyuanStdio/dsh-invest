@@ -8,7 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DatasetProvider, ProviderConfigBackend } from 'dsh-invest';
 import { apply, inject, name } from '../src/index.ts';
 import {
+  COMPANY_FINANCIALS_DATASET,
   COMPANY_FUNDAMENTAL_DATASET,
+  FUND_NET_VALUE_DATASET,
+  FUND_PROFILE_DATASET,
   INDEX_CONSTITUENTS_DATASET,
   INDEX_FUNDAMENTAL_DATASET,
   TRACKING_FUND_DATASET,
@@ -77,6 +80,9 @@ describe('apply', () => {
       INDEX_FUNDAMENTAL_DATASET,
       INDEX_CONSTITUENTS_DATASET,
       COMPANY_FUNDAMENTAL_DATASET,
+      COMPANY_FINANCIALS_DATASET,
+      FUND_PROFILE_DATASET,
+      FUND_NET_VALUE_DATASET,
     ]);
     expect(datasets[0]?.plugin).toBe('dsh-invest-provider-lixinger');
     expect(backends.map((one) => one.id)).toEqual(['lixinger']);
@@ -85,7 +91,7 @@ describe('apply', () => {
   it('撤销后两处注册都撤掉', () => {
     const { ctx, datasets, backends, disposers } = fakeCtx();
     apply(ctx as never);
-    expect(datasets).toHaveLength(4);
+    expect(datasets).toHaveLength(7);
     expect(backends).toHaveLength(1);
 
     for (const dispose of disposers) dispose();
@@ -96,7 +102,7 @@ describe('apply', () => {
   it('宿主没有配置面时只少一张卡片，dataset 照旧注册', () => {
     const { ctx, datasets, backends } = fakeCtx({ providerConfig: false });
     expect(() => apply(ctx as never)).not.toThrow();
-    expect(datasets).toHaveLength(4);
+    expect(datasets).toHaveLength(7);
     expect(backends).toHaveLength(0);
   });
 });

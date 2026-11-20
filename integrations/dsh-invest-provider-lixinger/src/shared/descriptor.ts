@@ -38,6 +38,15 @@ export const COMPANY_INFO_PATH = '/api/cn/company';
  */
 export const COMPANY_FUNDAMENTAL_PATH = '/api/cn/company/fundamental';
 
+/** 财务报表；同样要拼 `/<fsTableType>`，而且不同口径支持的指标不同。 */
+export const COMPANY_FS_PATH = '/api/cn/company/fs';
+
+/** 公募基金基础信息。 */
+export const FUND_PATH = '/api/cn/fund';
+
+/** 公募基金净值。 */
+export const FUND_NET_VALUE_PATH = '/api/cn/fund/net-value';
+
 /**
  * 凭据引用名。
  *
