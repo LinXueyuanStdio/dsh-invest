@@ -1,0 +1,255 @@
+/**
+ * 市值榜 dataset:`coingecko:top-coins`。
+ *
+ * 行情页「加密货币」分类要的是**前 N 个币**的横截面，不是某一只币的 K 线 ——
+ * 所以走 `provideDatasets`,与 venue 平级但不共用身份。
+ *
+ * 三条纪律与详情 provider 一致:
+ *
+ *  1. 出站只走 `DatasetReadContext.port.fetchJson`(代理/并发闸/退避/计量都在宿主里);
+ *  2. Key 是**可选**的,只在请求头,不进 URL、不进日志;每次读取现解析一次;
+ *  3. 失败是结构化异常:429 → `rate-limited`,其余非 2xx / 网络 / 形状不符 →
+ *     `upstream-error`。`bad-args` 只来自参数校验,由核心折成 `bad-request`。
+ *
+ * 行级容错:上游偶尔会给 `null` 价格或空 id。坏行丢弃,不整份失败 —— 前 50 名里
+ * 少一行不该让整张榜变空。响应根本不是数组才是上游错误；空数组是合法的空态。
+ *
+ * @module dsh-invest-provider-coingecko/host/datasets
+ */
+
+import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
+import { API_BASE, API_KEY_HEADER, REQUEST_HEADERS } from '../shared/descriptor.ts';
+import {
+  TOP_COINS_CACHE_TTL_MS,
+  TOP_COINS_DATASET,
+  TOP_COINS_DEFAULT_LIMIT,
+  TOP_COINS_DESCRIPTION,
+  TOP_COINS_LIMIT_MAX,
+  TOP_COINS_LIMIT_MIN,
+  TOP_COINS_MAX_BYTES,
+  TOP_COINS_MIN_INTERVAL_MS,
+  TOP_COINS_TITLE,
+  type TopCoinRow,
+  type TopCoinsPayload,
+} from '../shared/top-coins.ts';
+import type { CoingeckoAuth } from './auth.ts';
+import { marketsUrl } from './url.ts';
+
+/** 失败原因；`code` 会被核心的 `datasetErrorOf` 折成客户端错误码。 */
+export class DatasetError extends Error {
+  readonly code: 'bad-args' | 'not-covered' | 'rate-limited' | 'upstream-error';
+
+  constructor(code: 'bad-args' | 'not-covered' | 'rate-limited' | 'upstream-error', message: string) {
+    super(message);
+    this.name = 'DatasetError';
+    this.code = code;
+  }
+}
+
+/** 对象但不是数组。 */
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+/** 非空字符串；上游的 `null` / `''` 都按缺字段处理。 */
+function textOf(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  return text === '' ? undefined : text;
+}
+
+/** 有限数；`null`、布尔、数字字符串都不算(行情字段本来就该是数字)。 */
+function numberOf(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/** 诊断里只放一行人类可读的消息。 */
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** 市值榜的读取参数。 */
+export interface TopCoinsParams {
+  readonly limit: number;
+}
+
+/**
+ * 校验参数。
+ *
+ * 只认 `{ limit }`:1–50 的整数,缺省 12。字符串 `'12'` 也拒绝 —— 参数身份是
+ * 类型的一部分,`limit: 12` 与 `limit: '12'` 不该落成同一个 topic 键。
+ * @param params - 调用方参数(已过 `canonicalParams`)。
+ * @returns 规范化后的参数。
+ * @throws DatasetError `bad-args`。
+ */
+export function paramsOf(params: Readonly<Record<string, unknown>>): TopCoinsParams {
+  const raw = params['limit'];
+  if (raw === undefined) return { limit: TOP_COINS_DEFAULT_LIMIT };
+  if (
+    typeof raw !== 'number'
+    || !Number.isInteger(raw)
+    || raw < TOP_COINS_LIMIT_MIN
+    || raw > TOP_COINS_LIMIT_MAX
+  ) {
+    throw new DatasetError(
+      'bad-args',
+      `limit 必须是 ${TOP_COINS_LIMIT_MIN}–${TOP_COINS_LIMIT_MAX} 的整数。`,
+    );
+  }
+  return { limit: raw };
+}
+
+/**
+ * 解析一行。
+ *
+ * `id` / `symbol` / `name` 必须是非空字符串,`current_price` 与
+ * `price_change_percentage_24h` 必须是有限数;任一不满足就丢弃整行。
+ * `market_cap_rank` 缺失(上游给 `null`)时用**本次响应里的序号**,不是过滤后的
+ * 行号 —— 第 3 名坏掉不该把第 4 名顶成第 3 名。
+ * @param item - 上游数组里的一项。
+ * @param position - 这一项在响应里的序号(从 1 开始)。
+ * @returns 行；坏行返回 undefined。
+ */
+export function topCoinOf(item: unknown, position: number): TopCoinRow | undefined {
+  const record = recordOf(item);
+  if (record === undefined) return undefined;
+
+  const id = textOf(record['id']);
+  const symbol = textOf(record['symbol']);
+  const name = textOf(record['name']);
+  const price = numberOf(record['current_price']);
+  const changePct24h = numberOf(record['price_change_percentage_24h']);
+  if (id === undefined || symbol === undefined || name === undefined
+    || price === undefined || changePct24h === undefined) {
+    return undefined;
+  }
+
+  const marketCap = numberOf(record['market_cap']);
+  const volume24h = numberOf(record['total_volume']);
+  return {
+    id,
+    symbol: symbol.toLowerCase(),
+    name,
+    rank: numberOf(record['market_cap_rank']) ?? position,
+    price,
+    changePct24h,
+    ...(marketCap === undefined ? {} : { marketCap }),
+    ...(volume24h === undefined ? {} : { volume24h }),
+  };
+}
+
+/**
+ * 解析市值榜载荷。
+ * @param body - 上游 JSON。
+ * @returns 行；响应不是数组时 undefined(由 read 折成 upstream-error)。
+ */
+export function parseTopCoins(body: unknown): TopCoinRow[] | undefined {
+  if (!Array.isArray(body)) return undefined;
+  const rows: TopCoinRow[] = [];
+  for (const [index, item] of body.entries()) {
+    const row = topCoinOf(item, index + 1);
+    if (row !== undefined) rows.push(row);
+  }
+  return rows;
+}
+
+/** 结构化错误 → 数据面码；`bad-args` 不交给核心(`datasetErrorOf` 折成 bad-request)。 */
+function classifyDatasetError(
+  error: unknown,
+): 'rate-limited' | 'not-covered' | 'upstream-error' | undefined {
+  if (!(error instanceof DatasetError)) return undefined;
+  return error.code === 'bad-args' ? undefined : error.code;
+}
+
+/** 造 dataset 的入参。 */
+export interface CoingeckoDatasetOptions {
+  /** 凭据解析器；测试注入固定 Key，生产传 apply 里的真实解析器。缺省 = 公共端点。 */
+  readonly auth?: CoingeckoAuth;
+  /** 出站可注入(测试)；缺省用 `ctx.port.fetchJson`。 */
+  readonly fetch?: EgressPort['fetchJson'];
+  /** 端点 origin(测试/代理镜像可换)。 */
+  readonly base?: string;
+}
+
+/**
+ * 解析一次 Key；解析器按契约不抛，这里兜底成公共端点。
+ * @param auth - 解析器；缺省时没有 Key。
+ * @returns 非空 Key 或 undefined。
+ */
+async function keyOf(auth: CoingeckoAuth | undefined): Promise<string | undefined> {
+  if (auth === undefined) return undefined;
+  try {
+    return await auth.resolve();
+  } catch {
+    // 一次凭据故障不该让整张榜变成不可用：退回公共端点，只是额度更低。
+    return undefined;
+  }
+}
+
+/**
+ * 造 `coingecko:top-coins`。
+ * @param options - 凭据、出站与端点覆盖(测试用；生产只传 auth)。
+ * @returns 单元素 dataset 列表。
+ */
+export function coingeckoDatasets(
+  options: CoingeckoDatasetOptions = {},
+): readonly DatasetProvider[] {
+  const base = options.base ?? API_BASE;
+
+  const dataset: DatasetProvider = {
+    id: TOP_COINS_DATASET,
+    title: TOP_COINS_TITLE,
+    description: TOP_COINS_DESCRIPTION,
+    minIntervalMs: TOP_COINS_MIN_INTERVAL_MS,
+    cacheTtlMs: TOP_COINS_CACHE_TTL_MS,
+    maxBytes: TOP_COINS_MAX_BYTES,
+    params: {
+      limit: {
+        type: 'number',
+        description: `${TOP_COINS_LIMIT_MIN}–${TOP_COINS_LIMIT_MAX} 的整数，缺省 ${TOP_COINS_DEFAULT_LIMIT}`,
+      },
+    },
+    classifyError: classifyDatasetError,
+
+    async read(ctx: DatasetReadContext): Promise<TopCoinsPayload> {
+      const { limit } = paramsOf(ctx.params);
+      const key = await keyOf(options.auth);
+      const url = marketsUrl(limit, base);
+      const init = {
+        headers: { ...REQUEST_HEADERS, ...(key === undefined ? {} : { [API_KEY_HEADER]: key }) },
+      };
+
+      let response: { readonly status: number; readonly body: unknown };
+      try {
+        response = options.fetch === undefined
+          ? await ctx.port.fetchJson(url, init)
+          : await options.fetch(url, init);
+      } catch (error) {
+        throw new DatasetError(
+          'upstream-error',
+          `CoinGecko 市值榜请求失败:${describeError(error)}`,
+        );
+      }
+
+      if (response.status === 429) {
+        throw new DatasetError('rate-limited', 'CoinGecko 限速(HTTP 429),请稍后再试。');
+      }
+      if (response.status < 200 || response.status >= 300) {
+        throw new DatasetError(
+          'upstream-error',
+          `CoinGecko 市值榜返回 HTTP ${response.status}。`,
+        );
+      }
+
+      const rows = parseTopCoins(response.body);
+      if (rows === undefined) {
+        throw new DatasetError('upstream-error', 'CoinGecko 市值榜响应不是数组。');
+      }
+      return { rows };
+    },
+  };
+
+  return [dataset];
+}

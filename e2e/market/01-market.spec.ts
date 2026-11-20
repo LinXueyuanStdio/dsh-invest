@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { marketPanel, marketSurface, marketTab, openMarket, openMarketTab } from './helpers.ts';
+import { marketPanel, marketTab, openMarket, openMarketTab, waitForRows } from './helpers.ts';
 
 test.describe('US-17 行情页的分类版式', () => {
   test('十个分类 tab，默认落在全球，三区域指数有真实报价', async ({ page }, testInfo) => {
@@ -140,44 +140,45 @@ test.describe('US-17 行情页的分类版式', () => {
 });
 
 test.describe('US-17b 其余分类与缺口', () => {
-  test('港股 / 期货 / 黄金：只画现有资产并说清还差什么', async ({ page }, testInfo) => {
+  test('港股 / 美股 / 期货 / 黄金：每条分类都有自己的报价板', async ({ page }, testInfo) => {
     test.setTimeout(240_000);
     await openMarket(page);
 
-    const hk = await openMarketTab(page, 'hk');
-    await expect(hk.locator('.dsh-invest-market-global-item')).toHaveCount(1, { timeout: 20_000 });
-    await expect(hk).toContainText(/Longbridge|长桥/);
-    await expect(hk.locator('.dsh-invest-market-provider-note')).toBeVisible();
-    await expect(hk.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
-    await page.screenshot({ path: testInfo.outputPath('market-hk.png'), fullPage: true });
-
-    const futures = await openMarketTab(page, 'futures');
-    await expect(futures.locator('.dsh-invest-market-global-item')).toHaveCount(2, { timeout: 20_000 });
-    await page.screenshot({ path: testInfo.outputPath('market-futures.png'), fullPage: true });
-
-    const gold = await openMarketTab(page, 'gold');
-    await expect(gold.locator('.dsh-invest-market-global-item')).toHaveCount(1, { timeout: 20_000 });
-    await page.screenshot({ path: testInfo.outputPath('market-gold.png'), fullPage: true });
+    const cases = [
+      ['hk', /恒生|Hang Seng/, /蓝筹|Blue chips/, 'market-hk.png'],
+      ['us', /道琼斯|Dow Jones/, /科技龙头|Mega caps/, 'market-us.png'],
+      ['futures', /沪金|Shanghai gold/, /外盘|Overseas futures/, 'market-futures.png'],
+      ['gold', /伦敦金|London gold/, /现货|Spot/, 'market-gold.png'],
+    ] as const;
+    for (const [id, text, group, shot] of cases) {
+      const tab = await openMarketTab(page, id);
+      await expect(tab).toContainText(text, { timeout: 60_000 });
+      await expect(tab).toContainText(group, { timeout: 20_000 });
+      if (!await waitForRows(page, tab)) test.skip(true, `${id} 的上游暂时不可达`);
+      await expect(tab.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
+      await page.screenshot({ path: testInfo.outputPath(shot), fullPage: true });
+    }
   });
 
-  test('加密货币 / ETF / 可转债：没有数据源就说清楚，不转圈也不报错', async ({ page }, testInfo) => {
-    test.setTimeout(180_000);
+  test('ETF / 可转债 / 加密货币：榜单各有真实行与数据源说明', async ({ page }, testInfo) => {
+    test.setTimeout(240_000);
     await openMarket(page);
 
-    for (const [id, provider] of [
-      ['crypto', /binance|ccxt/i],
-      ['etf', /eastmoney|sse|szse/i],
-      ['convertible', /convertible|可转债/i],
-    ] as const) {
-      const pagePanel = await openMarketTab(page, id);
-      await expect(pagePanel.locator('.dsh-invest-market-placeholder')).toBeVisible({ timeout: 20_000 });
-      await expect(pagePanel.locator('.dsh-invest-market-provider-note')).toBeVisible();
-      await expect(pagePanel).toContainText(provider);
-      // 没有订阅：既不会转圈，也不会变成「加载失败」。
-      await expect(pagePanel.locator('.dsh-invest-market-loading')).toHaveCount(0);
-      await expect(pagePanel).not.toContainText(/加载失败|Failed to load/);
-      await page.screenshot({ path: testInfo.outputPath(`market-${id}.png`), fullPage: true });
-    }
+    const etf = await openMarketTab(page, 'etf');
+    if (!await waitForRows(page, etf)) test.skip(true, '东财 ETF 榜单上游暂时不可达');
+    await expect(etf).toContainText(/成交额|turnover/, { timeout: 20_000 });
+    await page.screenshot({ path: testInfo.outputPath('market-etf.png'), fullPage: true });
+
+    const convertible = await openMarketTab(page, 'convertible');
+    if (!await waitForRows(page, convertible)) test.skip(true, '新浪可转债榜单上游暂时不可达');
+    await expect(convertible).toContainText(/可转债|Convertible bonds/, { timeout: 20_000 });
+    await page.screenshot({ path: testInfo.outputPath('market-convertible.png'), fullPage: true });
+
+    const crypto = await openMarketTab(page, 'crypto');
+    if (!await waitForRows(page, crypto)) test.skip(true, 'CoinGecko 市值榜上游暂时不可达');
+    await expect(crypto).toContainText(/CoinGecko/, { timeout: 20_000 });
+    await expect(crypto.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 60_000 });
+    await page.screenshot({ path: testInfo.outputPath('market-crypto.png'), fullPage: true });
   });
 
   test('全部分类：九行索引、覆盖度徽标，点一行切过去', async ({ page }, testInfo) => {
@@ -188,7 +189,6 @@ test.describe('US-17b 其余分类与缺口', () => {
     await expect(all.locator('.dsh-invest-market-category-row')).toHaveCount(9, { timeout: 20_000 });
     await expect(all.locator('.dsh-invest-market-category-badge.is-full').first()).toBeVisible();
     await expect(all.locator('.dsh-invest-market-category-badge.is-partial').first()).toBeVisible();
-    await expect(all.locator('.dsh-invest-market-category-badge.is-none').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('market-all.png'), fullPage: true });
 
     await all.locator('.dsh-invest-market-category-row[data-category="a-share"]').click();

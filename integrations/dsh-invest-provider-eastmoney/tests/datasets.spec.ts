@@ -167,6 +167,9 @@ describe('dataset 声明', () => {
     expect(ttl.get(INDEX_CONSTITUENTS_DATASET)).toBe(600_000);
     expect(interval.get(BOARD_MEMBERS_DATASET)).toBe(60_000);
     expect(ttl.get(BOARD_MEMBERS_DATASET)).toBe(600_000);
+    expect(interval.get(ETF_QUOTES_DATASET)).toBe(20_000);
+    expect(ttl.get(ETF_QUOTES_DATASET)).toBe(20_000);
+    expect(all.find((one) => one.id === ETF_QUOTES_DATASET)?.maxBytes).toBe(256 * 1024);
     for (const provider of all) {
       expect(provider.subscribe).toBeUndefined();
       expect(provider.control).toBeUndefined();
@@ -368,6 +371,33 @@ describe('失败语义', () => {
     });
     await expect(read(providerOf(HOT_STOCKS_DATASET), {}, serverError.port)).resolves.toMatchObject({ rows: expect.any(Array) });
     expect(serverError.urls).toHaveLength(2);
+  });
+
+  it('200 + 非 JSON body 换镜像主机（线上故障：主站经代理回 200 垃圾）', async () => {
+    // 主站回 200 + HTML，或 200 + 空 body：两次都该退到第二台，并取第二台的数据。
+    for (const garbage of ['<html>blocked</html>', undefined]) {
+      let calls = 0;
+      const { port, urls } = fakePort(() => {
+        calls += 1;
+        return calls === 1 ? { status: 200, body: garbage } : { body: HOT_STOCKS_FIXTURE };
+      });
+      const payload = await read(providerOf(HOT_STOCKS_DATASET), {}, port) as { rows: Array<{ ticker: string }> };
+      expect(payload.rows.map((one) => one.ticker)).toEqual(['600519', '000001']);
+      expect(urls).toHaveLength(2);
+      expect(new URL(urls[0]!).host).not.toBe(new URL(urls[1]!).host);
+    }
+  });
+
+  it('429 与 4xx 不换镜像主机（换一台也一样）', async () => {
+    const limited = fakePort(() => ({ status: 429, body: null }));
+    await expect(read(providerOf(HOT_STOCKS_DATASET), {}, limited.port))
+      .rejects.toMatchObject({ code: 'rate-limited' });
+    expect(limited.urls).toHaveLength(1);
+
+    const notFound = fakePort(() => ({ status: 404, body: null }));
+    await expect(read(providerOf(HOT_STOCKS_DATASET), {}, notFound.port))
+      .rejects.toMatchObject({ code: 'upstream-error' });
+    expect(notFound.urls).toHaveLength(1);
   });
 });
 
@@ -612,6 +642,114 @@ describe('eastmoney:capital-flow', () => {
       .rejects.toMatchObject({ code: 'upstream-error' });
   });
 });
+
+/** `push2 clist` 的 ETF 行情榜响应：`f6` 成交额、`f18` 昨收、`f4` 涨跌额。 */
+const ETF_QUOTES_FIXTURE = {
+  rc: 0,
+  data: {
+    total: 3,
+    diff: [
+      // 有昨收：change 由 price - f18 算。
+      { f2: 4.123, f3: 3.23, f4: 0.129, f5: 123456, f6: 5.6e8, f12: '510300', f13: 1, f14: '沪深300ETF', f15: 4.15, f16: 3.98, f17: 4.0, f18: 3.994 },
+      // 没有昨收：change 退到 f4。
+      { f2: 1.234, f3: -1.2, f4: -0.015, f5: 80000, f6: 9.8e7, f12: '159915', f13: 0, f14: '创业板ETF', f15: 1.25, f16: 1.22, f17: 1.24 },
+      // 两个都没有：change 不出现；市场/开高低也缺。
+      { f2: 0.876, f3: 0.5, f5: 1, f6: 1e6, f12: '510500', f14: '中证500ETF' },
+    ],
+  },
+} as const;
+
+describe('eastmoney:etf-quotes', () => {
+  it('按成交额榜的字段映射成稳定载荷；change 优先昨收、退到涨跌额、都没有就不出现', async () => {
+    const { port, urls } = fakePort(() => ({ body: ETF_QUOTES_FIXTURE }));
+    const payload = await read(providerOf(ETF_QUOTES_DATASET), { limit: 3 }, port);
+    expect(payload).toEqual({
+      rows: [
+        {
+          code: '510300', name: '沪深300ETF', price: 4.123, change: 0.129, changePct: 3.23,
+          amount: 5.6e8, volume: 123456, market: 1, open: 4.0, high: 4.15, low: 3.98,
+        },
+        {
+          code: '159915', name: '创业板ETF', price: 1.234, change: -0.015, changePct: -1.2,
+          amount: 9.8e7, volume: 80000, market: 0, open: 1.24, high: 1.25, low: 1.22,
+        },
+        {
+          code: '510500', name: '中证500ETF', price: 0.876, changePct: 0.5,
+          amount: 1e6, volume: 1,
+        },
+      ],
+    });
+    const url = new URL(urls[0]!);
+    expect(url.pathname).toBe('/api/qt/clist/get');
+    expect(url.searchParams.get('fid')).toBe('f6');
+    expect(url.searchParams.get('po')).toBe('1');
+    expect(url.searchParams.get('fltt')).toBe('2');
+    expect(url.searchParams.get('invt')).toBe('2');
+    expect(url.searchParams.get('fs')).toBe('b:MK0021,b:MK0023');
+    expect(url.searchParams.get('pz')).toBe('3');
+    const fields = url.searchParams.get('fields') ?? '';
+    for (const one of ['f2', 'f3', 'f4', 'f5', 'f6', 'f12', 'f13', 'f14', 'f15', 'f16', 'f17', 'f18']) {
+      expect(fields.split(',')).toContain(one);
+    }
+  });
+
+  it('代码不是 6 位、价格/涨跌幅不是有限数、没有名称的行丢掉；其余保持上游顺序', async () => {
+    const body = {
+      rc: 0,
+      data: {
+        diff: [
+          { f2: 1, f3: 1, f12: '510300', f14: '沪深300ETF' },
+          { f2: 1, f3: 1, f12: '--', f14: '坏代码' },
+          { f2: 1, f3: 1, f12: '5103000', f14: '七位代码' },
+          { f2: null, f3: 1, f12: '510500', f14: '没有价格' },
+          { f2: 1, f3: '-', f12: '159915', f14: '没有涨跌幅' },
+          { f2: 1, f3: 1, f12: '512880', f14: '' },
+          { f2: 2, f3: -2, f12: '512480', f14: '半导体ETF' },
+        ],
+      },
+    };
+    const { port } = fakePort(() => ({ body }));
+    const payload = await read(providerOf(ETF_QUOTES_DATASET), {}, port) as { rows: Array<{ code: string }> };
+    expect(payload.rows.map((one) => one.code)).toEqual(['510300', '512480']);
+  });
+
+  it('limit 夹到 1–100、缺省 20；不是数字是 bad-args，不发请求', async () => {
+    const { port, urls } = fakePort(() => ({ body: { rc: 0, data: { diff: [] } } }));
+    await read(providerOf(ETF_QUOTES_DATASET), { limit: 0 }, port);
+    await read(providerOf(ETF_QUOTES_DATASET), { limit: 500 }, port);
+    await read(providerOf(ETF_QUOTES_DATASET), {}, port);
+    expect(urls.map((one) => new URL(one).searchParams.get('pz'))).toEqual(['1', '100', '20']);
+
+    const after = urls.length;
+    for (const limit of ['x', null, Number.NaN]) {
+      await expect(read(providerOf(ETF_QUOTES_DATASET), { limit }, port))
+        .rejects.toMatchObject({ name: 'FeedError', code: 'bad-args' });
+    }
+    expect(urls).toHaveLength(after);
+  });
+
+  it('空 diff / 上游没有 data 是空载荷；rc!=0、diff 不是数组、自报有行却缺行都是 upstream-error', async () => {
+    for (const body of [
+      { rc: 0, data: { total: 0, diff: [] } },
+      { rc: 0, data: null },
+    ]) {
+      const { port } = fakePort(() => ({ body }));
+      await expect(read(providerOf(ETF_QUOTES_DATASET), {}, port)).resolves.toEqual({ rows: [] });
+    }
+
+    for (const body of [
+      { rc: 1, data: { diff: [] } },
+      { rc: 0, data: { diff: 42 } },
+      { rc: 0, data: { diff: { 0: { f2: 1, f3: 1, f12: '510300', f14: '沪深300ETF' } } } },
+      { rc: 0, data: { total: 3 } },
+    ]) {
+      const { port } = fakePort(() => ({ body }));
+      await expect(read(providerOf(ETF_QUOTES_DATASET), {}, port))
+        .rejects.toMatchObject({ code: 'upstream-error' });
+    }
+  });
+});
+
 
 /** 宏观日历的「今天」：2026-11-19 10:00 北京时间（周四）。 */
 const CALENDAR_NOW = Date.parse('2026-11-19T10:00:00+08:00');

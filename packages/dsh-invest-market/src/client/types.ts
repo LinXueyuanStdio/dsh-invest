@@ -16,7 +16,6 @@ import type {
 } from 'dsh-invest/client/service';
 import type { DatasetCache } from './dataset-cache.ts';
 import type { DictKey, LocaleSource } from './i18n.ts';
-import type { GlobalAssetId } from './market-data.ts';
 
 /** 语言快照。 */
 export interface LocaleSnapshot {
@@ -103,8 +102,6 @@ export interface CategoryMeta {
   readonly coverage: CategoryCoverage;
   /** 这一页实际订阅的 dataset id；空 = 不订阅任何数据。 */
   readonly datasets: readonly string[];
-  /** `sina:global` 里属于这一类的资产（部分覆盖的分类才有）。 */
-  readonly assets?: readonly GlobalAssetId[];
 }
 
 /** 一个分类页收到的环境。 */

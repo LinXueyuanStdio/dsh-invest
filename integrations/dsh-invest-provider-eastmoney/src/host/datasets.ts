@@ -135,10 +135,18 @@ const FS_A_SHARES = 'm:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048';
 /** 行业板块。 */
 const FS_INDUSTRY = 'm:90+t:2';
 
+/**
+ * 场内 ETF：`CATALOG_FS` 里的沪市/深市 ETF 两段。
+ *
+ * 另外两段（`MK0022` / `MK0024`）是 LOF，不是 ETF；混进来会让「ETF 榜」出现 LOF。
+ */
+const FS_ETF = 'b:MK0021,b:MK0023';
+
 /** 各 dataset 的缺省行数（与首页 seed 里写的参数一致）。 */
 const DEFAULT_STOCKS_LIMIT = 20;
 const DEFAULT_SECTORS_LIMIT = 12;
 const DEFAULT_LIMIT_UP_LIMIT = 20;
+const DEFAULT_ETF_LIMIT = 20;
 
 /** 本包认识的失败码；与核心 `FeedError` 的码同名同义。 */
 export type DatasetFailureCode = 'rate-limited' | 'upstream-error' | 'bad-args' | 'not-covered';
@@ -291,23 +299,34 @@ async function getJson(
 }
 
 /**
- * 只有网络层失败与 5xx 值得换镜像主机重试。
+ * 哪些失败值得换镜像主机重试。
  *
- * 429 必须原样保留 `rate-limited`（换一台主机也还是被限速）；4xx 与结构错误是
- * 参数/接口问题，换主机拿到的还是同一份坏结果。
+ * 判据只有一条：**换一台主机拿到的还是不是同一份答案**。
+ *
+ * - 网络层失败与 5xx：换一台是唯一的办法，也是镜像存在的理由；
+ * - 响应结构错误（`getJson` 的「返回的不是 JSON 对象」，没有 `status`；或 2xx 下的
+ *   同类错误）：主站经本机代理时会回 **200 + 空/非 JSON body**，这正是线上 A 股的
+ *   breadth/movers/capital-flow/hotspots 全红、而 `84.push2` 明明可用的原因。
+ *   镜像回的是同一份数据，主站回 200 垃圾时换一台是安全的；
+ * - 429 与 4xx：换主机也一样 —— 限速按主机算，参数/接口错误不会因主机而变，
+ *   所以这两类必须原样上抛（429 还要保留 `rate-limited` 语义）。
+ *
+ * 每个镜像仍然最多试一次（调用方按 `CATALOG_HOSTS` 循环）。
  * @param error - `getJson` 抛出的错误。
  * @returns 该不该试下一台主机。
  */
 function isMirrorRetryable(error: unknown): boolean {
-  return error instanceof FeedError
-    && error.code === 'upstream-error'
-    && (error.transport || (error.status !== undefined && error.status >= 500));
+  if (!(error instanceof FeedError) || error.code !== 'upstream-error') return false;
+  if (error.transport) return true;
+  // 结构错误没有 status：主站回 200 却不是 JSON 时就是这一支。
+  if (error.status === undefined) return true;
+  return error.status >= 500 || (error.status >= 200 && error.status < 300);
 }
 
 /**
  * 按主机顺序试 `clist`：主站在部分网络下会连接失败，编号镜像回的是同一份数据。
  *
- * 每次读仍然只发一次成功请求；重试只发生在网络层/5xx，且 429 不重试。
+ * 每次读仍然只发一次成功请求；重试只发生在网络层/5xx/响应结构错误，429 与 4xx 不重试。
  * @param port - 出站面。
  * @param query - 不含 `ut` 的查询串。
  * @param what - 诊断用的动作名。
@@ -753,7 +772,8 @@ function parseAjaxResult(text: string, what: string): Record<string, unknown> {
  *
  * 这是一个**第三方公开接口**：没有 SLA、没有配额承诺，使用前请自行确认服务条款；
  * 卡片与详情底部都标注数据来源（不是东财）。上游目前也只有一个公开主机，
- * `calendarHosts` 只是把「网络/5xx 才换下一台」的降级接缝留给以后加镜像。
+ * `calendarHosts` 只是把「可重试的失败（网络/5xx/响应结构错误）才换下一台」的降级接缝
+ * 留给以后加镜像。
  */
 const CALENDAR_BASE = 'https://api-one-wscn.awtmt.com';
 
@@ -940,7 +960,7 @@ function parseCalendar(
  *
  * 它与 `clist` 榜单不同：这是**事件流**，按披露日期降序，一页就是「最近的 N 条」。
  * `datacenter-web.eastmoney.com` 是页面用的主机，`datacenter.eastmoney.com` 是同一套
- * API 的旧域名 —— 只当镜像用，网络/5xx 才换，429 不换（换主机也还是被限速）。
+ * API 的旧域名 —— 只当镜像用，网络/5xx/响应结构错误才换，429 与 4xx 不换（换主机也一样）。
  */
 const DATACENTER_PATH = '/api/data/v1/get';
 
@@ -1159,6 +1179,87 @@ function parseCapitalFlow(body: Record<string, unknown>): CapitalFlowPayload {
   return { rows };
 }
 
+/**
+ * ETF 榜单的轮询节奏：榜单不是逐笔，20s 已经够新，也离东财的风控更远。
+ * 缓存与轮询同档，同一秒里多张卡只打一次上游。
+ */
+const ETF_MIN_INTERVAL_MS = 20_000;
+
+/** 载荷上限：100 行 × 十来个数值字段，256 KiB 有富余；超了说明上游换了形状。 */
+const ETF_QUOTES_MAX_BYTES = 256 * 1024;
+
+/**
+ * 把 `clist` 的 ETF 行映射成行情榜载荷。
+ *
+ * 行过滤按「这一行画得出来」定：6 位代码、名称、有限的价格与涨跌幅。可选格
+ * （成交额/成交量/市场/开高低）缺就不出现，不用 0 顶替。
+ *
+ * `change` 有两个来源：优先用昨收（`f18`）算 `price - prevClose`（浮点减法会留下
+ * `0.049999…`，按 4 位小数收一下）；没有昨收才退到上游的涨跌额（`f4`）。两者都没有
+ * 就**不输出** —— 载荷里它是可选的（见 `EtfQuoteRow.change`）。
+ *
+ * 与别的榜单不同，这里要求 `diff` 是**数组**：`clist` 的 ETF 榜没出现过按键序对象，
+ * 把对象也收下会让「结构变了」变成一张看起来正常的表。
+ * @param body - 响应根对象。
+ * @returns 稳定载荷。
+ */
+function parseEtfQuotes(body: Record<string, unknown>): EtfQuotesPayload {
+  const rc = numberOf(body['rc']);
+  if (rc !== 0) {
+    throw new FeedError('upstream-error', `东财 ETF 榜单返回 rc=${String(body['rc'])}，接口可能已变。`);
+  }
+  const data = dataOf(body, '东财 ETF 榜单');
+  const raw = data?.['diff'];
+  if (raw === undefined || raw === null) {
+    // 上游自报还有行却给不出行集合：结构变了，不是「今天没有」。
+    const claimed = countOf(data, 0);
+    if (claimed > 0) {
+      throw new FeedError('upstream-error', `东财 ETF 榜单声称有 ${claimed} 行，但没有 diff，接口可能已变。`);
+    }
+    return { rows: [] };
+  }
+  if (!Array.isArray(raw)) {
+    throw new FeedError('upstream-error', '东财 ETF 榜单的 diff 不是数组，接口可能已变。');
+  }
+
+  const rows: EtfQuoteRow[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+    const row = item as Record<string, unknown>;
+    const code = tickerOf(row['f12']);
+    const name = textOf(row['f14']);
+    const price = numberOf(row['f2']);
+    const changePct = numberOf(row['f3']);
+    if (code === undefined || name === undefined) continue;
+    if (price === undefined || changePct === undefined) continue;
+    const previousClose = numberOf(row['f18']);
+    const quotedChange = numberOf(row['f4']);
+    const change = previousClose !== undefined && previousClose > 0
+      ? Number((price - previousClose).toFixed(4))
+      : quotedChange;
+    const amount = numberOf(row['f6']);
+    const volume = numberOf(row['f5']);
+    const market = numberOf(row['f13']);
+    const open = numberOf(row['f17']);
+    const high = numberOf(row['f15']);
+    const low = numberOf(row['f16']);
+    rows.push({
+      code,
+      name,
+      price,
+      changePct,
+      ...(change === undefined ? {} : { change }),
+      ...(amount === undefined ? {} : { amount }),
+      ...(volume === undefined ? {} : { volume }),
+      ...(market === 0 || market === 1 ? { market } : {}),
+      ...(open === undefined ? {} : { open }),
+      ...(high === undefined ? {} : { high }),
+      ...(low === undefined ? {} : { low }),
+    });
+  }
+  return { rows };
+}
+
 /** 个股排行的查询串。 */
 function moverQuery(sort: string, order: 'asc' | 'desc', limit: number): string {
   return `pn=1&pz=${limit}&po=${order === 'desc' ? 1 : 0}&np=1&fltt=2&invt=2&fid=${sort}`
@@ -1296,7 +1397,7 @@ export interface DatasetOptions {
   /**
    * 宏观日历的主机候选（主站在前、镜像在后）。
    *
-   * 上游今天只有一个公开主机；保留这个注入口是为了让「网络/5xx 才换主机、429 不换」
+   * 上游今天只有一个公开主机；保留这个注入口是为了让「可重试的失败才换主机、429/4xx 不换」
    * 这条纪律可测，而不是为测试在产物里留一条假镜像。
    */
   readonly calendarHosts?: readonly string[];
@@ -1304,7 +1405,7 @@ export interface DatasetOptions {
    * 并购重组的主机候选（主站在前、镜像在后）。
    *
    * 生产有 `datacenter-web` 与旧域名 `datacenter` 两台；注入口让测试用假主机钉住
-   * 「网络/5xx 才换、429 不换」这条纪律，不必真的打上游。
+   * 「可重试的失败才换、429/4xx 不换」这条纪律，不必真的打上游。
    */
   readonly maHosts?: readonly string[];
 }
@@ -1312,11 +1413,11 @@ export interface DatasetOptions {
 /**
  * 东财的横截面 dataset：首页六张数据卡（另有一张无 dataset 的数据中心入口卡；
  * 财经日历数据来源华尔街见闻）+ 行情侧栏/9 工具用的
- * 涨跌家数、个股排行、板块热点、主力资金与资讯。
+ * 涨跌家数、个股排行、板块热点、主力资金与资讯，以及行情页 ETF 分类的 ETF 行情榜。
  *
  * 载荷形状见 `shared/datasets.ts`：卡片只认那几种形状，核心不认识字段。
  * @param options - 时钟与主机（测试注入）。
- * @returns 十二个 read-only provider（注册顺序无含义）。
+ * @returns 二十一个 read-only provider（注册顺序无含义）。
  */
 export function eastmoneyDatasetProviders(options: DatasetOptions = {}): readonly DatasetProvider[] {
   const now = options.now ?? Date.now;

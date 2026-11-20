@@ -1,0 +1,125 @@
+/**
+ * 海外分类页（港股 / 期货）：订阅、分组、点击与覆盖说明。
+ *
+ * @module dsh-invest-market/tests/client/tabs/quote-tab
+ */
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { QuoteTab, FUTURES_QUOTE_CONFIG, HK_QUOTE_CONFIG } from '../../../src/client/tabs/quote-tab.tsx';
+import { createLocaleSource, DICT_EN } from '../../../src/client/i18n.ts';
+import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
+import { CATEGORY_META } from '../../../src/client/category-meta.ts';
+import type { MarketCategory, MarketCategoryId, MarketTabProps, OpenInstrumentTarget } from '../../../src/client/types.ts';
+import { flush, mount, type Mounted } from '../helpers/kit.ts';
+import { framesData, type FakeData } from '../helpers/data.ts';
+
+let mounted: Mounted | undefined;
+let cache: DatasetCache | undefined;
+
+afterEach(() => {
+  mounted?.unmount();
+  mounted = undefined;
+  cache?.dispose();
+  cache = undefined;
+});
+
+/** 真实注册表（本页只读 meta）。 */
+const CATEGORIES: readonly MarketCategory[] = CATEGORY_META.map((meta) => ({
+  ...meta,
+  icon: () => null,
+  component: () => null,
+}) as unknown as MarketCategory);
+
+const HK_FRAME = {
+  quotes: [
+    { id: 'hsi', price: 22410.8, previousClose: 22841.6, open: 22482.3, high: 22593.5, low: 22307.4, change: -430.8, changePct: -1.89, marketTime: '2026/11/20 16:09:27' },
+    { id: '00700', price: 344, previousClose: 348.4, open: 341, high: 349.6, low: 339.6, change: -4.4, changePct: -1.26 },
+  ],
+  unavailable: ['09988'],
+};
+
+const FUTURES_FRAME = {
+  quotes: [
+    { id: 'au', price: 764.84, previousClose: 778.64, open: 771, high: 773.66, low: 760.36, change: -13.8, changePct: -1.77 },
+    { id: 'gc', price: 3542.89, previousClose: 3685.5, open: 3633.8, high: 3638.1, low: 3514.9, change: -142.61, changePct: -3.87 },
+  ],
+  unavailable: [],
+};
+
+/** 挂一个海外分类页。 */
+function mountQuote(activeId: MarketCategoryId, config: typeof HK_QUOTE_CONFIG, options: {
+  readonly fake?: FakeData;
+  readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
+} = {}): Mounted {
+  cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
+  const props: MarketTabProps = {
+    data: (options.fake ?? framesData({ 'sina:hk': HK_FRAME, 'sina:futures': FUTURES_FRAME })).api,
+    localeSource: createLocaleSource(),
+    cache,
+    nonce: 0,
+    active: true,
+    activeId,
+    categories: CATEGORIES,
+    selectTab: () => undefined,
+    ...(options.onOpenInstrument === undefined ? {} : { onOpenInstrument: options.onOpenInstrument }),
+  };
+  return mount(createElement(QuoteTab, { ...props, config }));
+}
+
+describe('QuoteTab', () => {
+  it('港股只订阅 sina:hk，并按指数 / 蓝筹分组', async () => {
+    const fake = framesData({ 'sina:hk': HK_FRAME });
+    mounted = mountQuote('hk', HK_QUOTE_CONFIG, { fake });
+    await flush();
+    expect(fake.calls()).toBe(1);
+    expect(fake.callsOf('sina:hk')).toBe(1);
+    const groups = mounted.queryAll('.dsh-invest-market-quote-region');
+    expect(groups.map((one) => one.getAttribute('data-group'))).toEqual(['indices', 'blueChips']);
+    expect(mounted.text()).toContain('Hang Seng');
+    expect(mounted.text()).toContain('Tencent');
+    // 这一帧没有的资产标成暂不可用。
+    expect(mounted.text()).toContain(DICT_EN['state.unavailable']);
+  });
+
+  it('点一格打开 quote-only 详情（sina:hk:<id>）', async () => {
+    const open = vi.fn();
+    mounted = mountQuote('hk', HK_QUOTE_CONFIG, { onOpenInstrument: open });
+    await flush();
+    const cell = mounted.queryAll('.dsh-invest-market-quote-item.is-clickable')
+      .find((one) => one.textContent?.includes('Tencent')) as HTMLElement;
+    await flush(() => { cell.click(); });
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({
+      instrumentId: 'sina:hk:00700',
+      template: 'market:quote',
+      name: 'Tencent',
+      price: 344,
+    }));
+  });
+
+  it('页脚说清覆盖范围与还差什么', async () => {
+    mounted = mountQuote('hk', HK_QUOTE_CONFIG);
+    await flush();
+    expect(mounted.text()).toContain('Longbridge');
+  });
+
+  it('期货页：12 个合约分国内 / 外盘两组', async () => {
+    mounted = mountQuote('futures', FUTURES_QUOTE_CONFIG);
+    await flush();
+    const groups = mounted.queryAll('.dsh-invest-market-quote-region');
+    expect(groups.map((one) => one.getAttribute('data-group'))).toEqual(['domestic', 'overseas']);
+    expect(mounted.queryAll('.dsh-invest-market-quote-grid')[0]?.querySelectorAll('.dsh-invest-market-quote-item'))
+      .toHaveLength(8);
+    expect(mounted.text()).toContain('Shanghai gold');
+    expect(mounted.text()).toContain('Brent');
+    expect(mounted.text()).toContain('CFFEX');
+  });
+
+  it('数据面失败时给可重试的失败说明', async () => {
+    const fake = framesData({ 'sina:hk': HK_FRAME }, { failAll: true });
+    mounted = mountQuote('hk', HK_QUOTE_CONFIG, { fake });
+    await flush();
+    expect(mounted.query('.dsh-invest-market-notice')).not.toBeNull();
+    expect(mounted.text()).toContain(DICT_EN['state.retry']);
+  });
+});

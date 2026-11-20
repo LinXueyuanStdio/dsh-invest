@@ -33,6 +33,7 @@ import type {
 import {
   API_BASE,
   API_KEY_HEADER,
+  REQUEST_HEADERS,
   DETAIL_LABEL,
   DETAIL_PRIORITY,
   VENUE_ID,
@@ -153,13 +154,13 @@ export function coingeckoDetailProvider(options: CoingeckoDetailOptions): Detail
    */
   async function headersOf(credentials?: Readonly<Record<string, string>>): Promise<Record<string, string> | undefined> {
     const supplied = credentials?.['COINGECKO_API_KEY']?.trim();
-    if (supplied !== undefined && supplied !== '') return { [API_KEY_HEADER]: supplied };
+    if (supplied !== undefined && supplied !== '') return { ...REQUEST_HEADERS, [API_KEY_HEADER]: supplied };
     try {
       const key = await auth.resolve();
-      return key === undefined ? undefined : { [API_KEY_HEADER]: key };
+      return key === undefined ? { ...REQUEST_HEADERS } : { ...REQUEST_HEADERS, [API_KEY_HEADER]: key };
     } catch {
       // 解析器按契约不抛;这里兜底成公共端点,不让一次凭据故障变成整块不可用。
-      return undefined;
+      return { ...REQUEST_HEADERS };
     }
   }
 

@@ -25,21 +25,29 @@ import { CATEGORY_META } from './category-meta.ts';
 import type { MarketCategory, MarketCategoryId, MarketTabProps } from './types.ts';
 import { AShareTab } from './tabs/a-share-tab.tsx';
 import { AllCategoriesTab } from './tabs/all-categories-tab.tsx';
-import { CategoryTab } from './tabs/category-tab.tsx';
+import { ConvertibleTab } from './tabs/convertible-tab.tsx';
+import { CryptoTab } from './tabs/crypto-tab.tsx';
+import { EtfTab } from './tabs/etf-tab.tsx';
 import { GlobalTab } from './tabs/global-tab.tsx';
-import { PlaceholderTab } from './tabs/placeholder-tab.tsx';
+import {
+  FUTURES_QUOTE_CONFIG,
+  GOLD_QUOTE_CONFIG,
+  HK_QUOTE_CONFIG,
+  QuoteTab,
+  US_QUOTE_CONFIG,
+} from './tabs/quote-tab.tsx';
 
 /** 每个分类的页面组件。 */
 const COMPONENTS: Readonly<Record<MarketCategoryId, (props: MarketTabProps) => ReactNode>> = {
   global: GlobalTab,
   'a-share': AShareTab,
-  hk: CategoryTab,
-  us: CategoryTab,
-  crypto: PlaceholderTab,
-  etf: PlaceholderTab,
-  futures: CategoryTab,
-  gold: CategoryTab,
-  convertible: PlaceholderTab,
+  hk: (props) => createElement(QuoteTab, { ...props, config: HK_QUOTE_CONFIG }),
+  us: (props) => createElement(QuoteTab, { ...props, config: US_QUOTE_CONFIG }),
+  crypto: CryptoTab,
+  etf: EtfTab,
+  futures: (props) => createElement(QuoteTab, { ...props, config: FUTURES_QUOTE_CONFIG }),
+  gold: (props) => createElement(QuoteTab, { ...props, config: GOLD_QUOTE_CONFIG }),
+  convertible: ConvertibleTab,
   all: AllCategoriesTab,
 };
 

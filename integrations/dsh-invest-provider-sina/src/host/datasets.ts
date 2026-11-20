@@ -14,22 +14,44 @@
 
 import type { DatasetProvider, DatasetReadContext, EgressPort } from 'dsh-invest';
 import {
+  CONVERTIBLES_DEFAULT_LIMIT,
+  CONVERTIBLES_MAX_LIMIT,
   GLOBAL_ASSETS,
   GLOBAL_CACHE_TTL_MS,
   GLOBAL_MAX_BYTES,
   GLOBAL_MIN_INTERVAL_MS,
+  LIST_CACHE_TTL_MS,
+  LIST_MIN_INTERVAL_MS,
+  QUOTE_CACHE_TTL_MS,
+  QUOTE_MIN_INTERVAL_MS,
   SINA_COMPONENT_URL,
+  SINA_CONVERTIBLES_DATASET,
+  SINA_CONVERTIBLES_URL,
+  SINA_FUTURES_ASSETS,
+  SINA_FUTURES_DATASET,
   SINA_GLOBAL_DATASET,
+  SINA_HK_ASSETS,
+  SINA_HK_DATASET,
   SINA_INDEX_CONSTITUENTS_DATASET,
+  SINA_METALS_ASSETS,
+  SINA_METALS_DATASET,
   SINA_OPTION_CHAIN_DATASET,
   SINA_QUOTES_URL,
   SINA_REFERER,
+  SINA_US_ASSETS,
+  SINA_US_DATASET,
+  SNAPSHOT_MAX_BYTES,
   USER_AGENT,
   type GlobalAsset,
   type GlobalAssetId,
   type GlobalPayload,
   type GlobalQuote,
   type SinaConstituentRow,
+  type SinaConvertibleRow,
+  type SinaConvertiblesPayload,
+  type SinaQuote,
+  type SinaQuoteAsset,
+  type SinaQuotesPayload,
   type OptionChainPayload,
   type OptionContract,
   type SinaIndexConstituentsPayload,
@@ -81,8 +103,8 @@ function decodeJavascriptString(value: string): string {
   }
 }
 
-/** 一行 `var hq_str_x="…";`。 */
-const ASSIGNMENT = /var\s+hq_str_([A-Za-z0-9_]+)="((?:\\.|[^"])*)";?/g;
+/** 一行 `var hq_str_x="…";`。上游有 `gb_$dji` 这种带 `$` 的代码，所以字符集包含它。 */
+const ASSIGNMENT = /var\s+hq_str_([A-Za-z0-9_$]+)="((?:\\.|[^"])*)";?/g;
 
 /**
  * 把响应文本拆成 `symbol → 字段数组`。
@@ -246,14 +268,18 @@ export function parseGlobalPayload(
 }
 
 /**
- * 校验参数：这个 dataset 没有参数。
+ * 校验参数：这些快照 dataset 没有参数。
  * @param params - 调用方参数（已过 `canonicalParams`）。
+ * @param dataset - 报错文案里的 dataset id。
  * @throws DatasetError `bad-args`。
  */
-export function paramsOf(params: Readonly<Record<string, unknown>>): void {
+export function paramsOf(
+  params: Readonly<Record<string, unknown>>,
+  dataset: string = SINA_GLOBAL_DATASET,
+): void {
   const keys = Object.keys(params);
   if (keys.length > 0) {
-    throw new DatasetError('bad-args', `sina:global 不接受参数（收到 ${keys.join(', ')}）。`);
+    throw new DatasetError('bad-args', `${dataset} 不接受参数（收到 ${keys.join(', ')}）。`);
   }
 }
 
@@ -275,12 +301,13 @@ export interface DatasetOptions {
 }
 
 /**
- * 造 `sina:global`。
+ * 造本包的全部 dataset。
  *
- * `minIntervalMs` 取 10s：参考插件的全球行情卡就是这个节奏；核心地板是 5s，
- * 这里显式声明是为了让 `/datasets` 的投影可读，而不是靠默认值。
+ * 全球、港股、美股、期货、黄金五个快照的轮询下限都显式声明 10s（参考插件的行情卡
+ * 就是这个节奏；核心地板是 5s），可转债列表 30s —— 让 `/datasets` 的投影可读，
+ * 而不是靠默认值。
  * @param options - 出站注入（测试）。
- * @returns 单元素 dataset 列表。
+ * @returns dataset 列表；顺序即界面上的顺序。
  */
 export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProvider[] {
   const dataset: DatasetProvider = {
@@ -325,7 +352,16 @@ export function sinaDatasets(options: DatasetOptions = {}): readonly DatasetProv
       return payload;
     },
   };
-  return [dataset, indexConstituents(), optionChain()];
+  return [
+    dataset,
+    hkQuotes(options),
+    usQuotes(options),
+    futuresQuotes(options),
+    metalsQuotes(options),
+    convertibles(options),
+    indexConstituents(),
+    optionChain(),
+  ];
 }
 
 /** 成分页最大页数；超过就 not-covered（不截断），大指数交给东财/交易所。 */
@@ -655,6 +691,437 @@ function optionChain(): DatasetProvider {
       });
       for (const quote of quotes) if (quote !== undefined) rows.push(quote);
       return { underlying, month: first, rows } satisfies OptionChainPayload;
+    },
+  };
+}
+
+/**
+ * 组装一行快照。
+ *
+ * 涨跌额/涨跌幅优先用上游字段（同一份响应里上游自己的口径），缺了才按
+ * price - previousClose 推。
+ * @param id - 载荷里的稳定 id。
+ * @param price - 最新价。
+ * @param previousClose - 昨收。
+ * @param extra - 开高低、涨跌与行情时间；缺省落成 `null` 或不出现。
+ * @returns 一行行情。
+ */
+function quoteOf(
+  id: string,
+  price: number,
+  previousClose: number,
+  extra: {
+    readonly open?: number | undefined;
+    readonly high?: number | undefined;
+    readonly low?: number | undefined;
+    readonly change?: number | undefined;
+    readonly changePct?: number | undefined;
+    readonly marketTime?: string | undefined;
+  },
+): SinaQuote {
+  const change = rounded(extra.change ?? price - previousClose);
+  const changePct = rounded(extra.changePct ?? change / previousClose * 100);
+  return {
+    id,
+    price,
+    previousClose,
+    open: extra.open ?? null,
+    high: extra.high ?? null,
+    low: extra.low ?? null,
+    change,
+    changePct,
+    ...(extra.marketTime === undefined ? {} : { marketTime: extra.marketTime }),
+  };
+}
+
+/** 港股（`rt_hk*`）：字段 0 英文名、1 中文名。 */
+function hkQuote(id: string, fields: readonly string[]): SinaQuote | undefined {
+  const price = positiveOf(fields[6]);
+  const previousClose = positiveOf(fields[3]);
+  if (price === undefined || previousClose === undefined) return undefined;
+  return quoteOf(id, price, previousClose, {
+    open: positiveOf(fields[2]),
+    high: positiveOf(fields[4]),
+    low: positiveOf(fields[5]),
+    change: numberOf(fields[7]),
+    changePct: numberOf(fields[8]),
+    marketTime: marketTimeOf(fields[17], fields[18]),
+  });
+}
+
+/** 美股（`gb_*`）：行情时间已经是 `YYYY-MM-DD HH:MM:SS`。 */
+function usQuote(id: string, fields: readonly string[]): SinaQuote | undefined {
+  const price = positiveOf(fields[1]);
+  // 昨收在美东时间文本（`Nov 20 11:42AM EST`，第 25 列）之后；第 25 列不是数字。
+  const previousClose = positiveOf(fields[26]);
+  if (price === undefined || previousClose === undefined) return undefined;
+  const marketTime = fields[3]?.trim();
+  return quoteOf(id, price, previousClose, {
+    open: positiveOf(fields[5]),
+    high: positiveOf(fields[6]),
+    low: positiveOf(fields[7]),
+    change: numberOf(fields[4]),
+    changePct: numberOf(fields[2]),
+    marketTime: marketTime === '' ? undefined : marketTime,
+  });
+}
+
+/** 外盘（`hf_*`）：价格在第 0 列，昨收在第 7 列。 */
+function hfQuote(id: string, fields: readonly string[]): SinaQuote | undefined {
+  const price = positiveOf(fields[0]);
+  const previousClose = positiveOf(fields[7]);
+  if (price === undefined || previousClose === undefined) return undefined;
+  return quoteOf(id, price, previousClose, {
+    open: positiveOf(fields[8]),
+    high: positiveOf(fields[4]),
+    low: positiveOf(fields[5]),
+    marketTime: marketTimeOf(fields[12], fields[6]),
+  });
+}
+
+/** 国内商品（`nf_*`）。 */
+function nfQuote(id: string, fields: readonly string[]): SinaQuote | undefined {
+  /*
+   * 中金所 nf_ 的列序与商品不同（字段 0 就是最新价），本包暂不接股指期货；
+   * 按「字段 0 是纯数字」把它们挡在外面，而不是把价格读成名字。
+   */
+  if (numberOf(fields[0]) !== undefined) return undefined;
+  const price = positiveOf(fields[8]);
+  const previousClose = positiveOf(fields[10]);
+  if (price === undefined || previousClose === undefined) return undefined;
+  return quoteOf(id, price, previousClose, {
+    open: positiveOf(fields[2]),
+    high: positiveOf(fields[3]),
+    low: positiveOf(fields[4]),
+    marketTime: marketTimeOf(fields[17], undefined),
+  });
+}
+
+/**
+ * 解析一行快照。
+ *
+ * 列序按 symbol 前缀分派，不按「第几列是收盘」猜（2026-11-21 抓取核实）：
+ *  · 港股 `rt_hk*`：open=2, prevClose=3, high=4, low=5, price=6, change=7, changePct=8,
+ *    date=17, time=18；
+ *  · 美股 `gb_*`：price=1, changePct=2, marketTime=3, change=4, open=5, high=6, low=7,
+ *    prevClose=26；
+ *  · 外盘 `hf_*`：price=0, high=4, low=5, time=6, prevClose=7, open=8, date=12；
+ *  · 国内商品 `nf_*`：open=2, high=3, low=4, price=8, prevClose=10, date=17。
+ * @param id - 载荷里的稳定 id。
+ * @param symbol - 上游代码（`parseAssignments` 的 key），前缀决定格式。
+ * @param fields - 逗号分隔字段。
+ * @returns 行情；关键字段缺失/非数时 undefined（由调用方记为 unavailable）。
+ */
+export function parseSinaQuote(
+  id: string,
+  symbol: string,
+  fields: readonly string[],
+): SinaQuote | undefined {
+  if (symbol.startsWith('rt_hk')) return hkQuote(id, fields);
+  if (symbol.startsWith('gb_')) return usQuote(id, fields);
+  if (symbol.startsWith('hf_')) return hfQuote(id, fields);
+  if (symbol.startsWith('nf_')) return nfQuote(id, fields);
+  return undefined;
+}
+
+/**
+ * 解析整份快照。
+ *
+ * 与 `parseGlobalPayload` 同义：一个 id 解析失败只记进 `unavailable`，不拖垮其余行；
+ * **全部**失败才当上游结构变了（抛 `upstream-error`）。
+ * @param body - 上游响应体。
+ * @param assets - id ↔ 上游代码表（测试可换）。
+ * @returns 行情 + 不可用 id。
+ * @throws DatasetError 响应不是文本、没有可识别行、或所有 id 都解析失败。
+ */
+export function parseQuotesPayload(
+  body: unknown,
+  assets: readonly SinaQuoteAsset[],
+): SinaQuotesPayload {
+  if (typeof body !== 'string') {
+    throw new DatasetError('upstream-error', '新浪行情响应不是文本。');
+  }
+  const rows = parseAssignments(body);
+  if (rows.size === 0) {
+    throw new DatasetError('upstream-error', '新浪行情响应里没有 hq_str 行。');
+  }
+  const quotes: SinaQuote[] = [];
+  const unavailable: string[] = [];
+  for (const asset of assets) {
+    const fields = rows.get(asset.symbol);
+    const quote = fields === undefined
+      ? undefined
+      : parseSinaQuote(asset.id, asset.symbol, fields);
+    if (quote === undefined) {
+      unavailable.push(asset.id);
+    } else {
+      quotes.push(quote);
+    }
+  }
+  if (quotes.length === 0) {
+    throw new DatasetError('upstream-error', '新浪行情没有一行能解析，接口可能已变。');
+  }
+  return { quotes, unavailable };
+}
+
+/** 快照的出站 URL；一次请求拿全部代码。 */
+export function sinaQuotesUrl(assets: readonly SinaQuoteAsset[]): string {
+  return `${SINA_QUOTES_URL}${assets.map((one) => one.symbol).join(',')}`;
+}
+
+/**
+ * 一次带 Referer/UA 的 GET。
+ *
+ * 上游对行情端点要 Referer，缺了会回空/风控；列表端点同一套。
+ * @param ctx - 读取上下文。
+ * @param url - 出站 URL。
+ * @param what - 错误文案里的名字。
+ * @param options - 出站注入（测试）。
+ * @returns 响应体。
+ * @throws DatasetError 网络失败或非 2xx。
+ */
+async function readSinaBody(
+  ctx: DatasetReadContext,
+  url: string,
+  what: string,
+  options: DatasetOptions,
+): Promise<unknown> {
+  const init = {
+    headers: {
+      referer: SINA_REFERER,
+      'user-agent': USER_AGENT,
+    },
+  };
+  let response: { readonly status: number; readonly body: unknown };
+  try {
+    response = options.fetch === undefined
+      ? await ctx.port.fetchJson(url, init)
+      : await options.fetch(url, init);
+  } catch (error) {
+    throw new DatasetError(
+      'upstream-error',
+      `新浪${what}请求失败：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (response.status < 200 || response.status >= 300) {
+    throw new DatasetError('upstream-error', `新浪${what}返回 HTTP ${response.status}。`);
+  }
+  return response.body;
+}
+
+/**
+ * 造一个「一次读多个上游代码」的快照 dataset（港股/美股/期货/黄金共用）。
+ * @param id - dataset id。
+ * @param title - 双语标题；中文也用作错误文案里的名字。
+ * @param description - 双语描述。
+ * @param assets - id ↔ 上游代码表。
+ * @param options - 出站注入（测试）。
+ * @returns 一个 dataset。
+ */
+function quoteDataset(
+  id: string,
+  title: { readonly zh: string; readonly en: string },
+  description: { readonly zh: string; readonly en: string },
+  assets: readonly SinaQuoteAsset[],
+  options: DatasetOptions,
+): DatasetProvider {
+  return {
+    id,
+    title,
+    description,
+    minIntervalMs: QUOTE_MIN_INTERVAL_MS,
+    cacheTtlMs: QUOTE_CACHE_TTL_MS,
+    maxBytes: SNAPSHOT_MAX_BYTES,
+    classifyError: classifyDatasetError,
+    async read(ctx: DatasetReadContext): Promise<SinaQuotesPayload> {
+      paramsOf(ctx.params, id);
+      const body = await readSinaBody(ctx, sinaQuotesUrl(assets), title.zh, options);
+      return parseQuotesPayload(body, assets);
+    },
+  };
+}
+
+/** 造 `sina:hk`。 */
+function hkQuotes(options: DatasetOptions): DatasetProvider {
+  return quoteDataset(
+    SINA_HK_DATASET,
+    { zh: '港股行情', en: 'Hong Kong quotes' },
+    {
+      zh: '恒生指数 / 国企指数 / 恒生科技 / 腾讯 / 阿里 / 美团 / 小米 / 建行 / 中国平安 / 港交所（新浪财经）',
+      en: 'Hang Seng, HSCEI, Hang Seng Tech, Tencent, Alibaba, Meituan, Xiaomi, CCB, Ping An and HKEX (Sina Finance)',
+    },
+    SINA_HK_ASSETS,
+    options,
+  );
+}
+
+/** 造 `sina:us`。 */
+function usQuotes(options: DatasetOptions): DatasetProvider {
+  return quoteDataset(
+    SINA_US_DATASET,
+    { zh: '美股行情', en: 'US quotes' },
+    {
+      zh: '道指 / 纳指 / 标普 500 / 苹果 / 微软 / 英伟达 / 特斯拉 / 亚马逊 / 谷歌 / Meta（新浪财经）',
+      en: 'Dow, Nasdaq, S&P 500, Apple, Microsoft, Nvidia, Tesla, Amazon, Google and Meta (Sina Finance)',
+    },
+    SINA_US_ASSETS,
+    options,
+  );
+}
+
+/** 造 `sina:futures`。 */
+function futuresQuotes(options: DatasetOptions): DatasetProvider {
+  return quoteDataset(
+    SINA_FUTURES_DATASET,
+    { zh: '期货行情', en: 'Futures quotes' },
+    {
+      zh: '国内商品（金/银/铜/螺纹/铁矿/原油/橡胶/豆粕）+ 外盘（黄金/白银/原油/WTI）（新浪财经）',
+      en: 'Chinese commodity futures (gold, silver, copper, rebar, iron ore, crude, rubber, soybean meal) and overseas contracts (Sina Finance)',
+    },
+    SINA_FUTURES_ASSETS,
+    options,
+  );
+}
+
+/** 造 `sina:metals`。 */
+function metalsQuotes(options: DatasetOptions): DatasetProvider {
+  return quoteDataset(
+    SINA_METALS_DATASET,
+    { zh: '黄金白银', en: 'Gold and silver' },
+    {
+      zh: '伦敦金 / 伦敦银 / 纽约金 / 纽约银 / 沪金 / 沪银（新浪财经）',
+      en: 'London spot gold and silver, New York gold and silver, Shanghai gold and silver (Sina Finance)',
+    },
+    SINA_METALS_ASSETS,
+    options,
+  );
+}
+
+/**
+ * 校验可转债的 `limit`。
+ *
+ * 越界是拒绝而不是夹取：夹取会让调用方以为自己拿到了请求的条数。
+ * @param params - 调用方参数（已过 `canonicalParams`）。
+ * @returns 1–100 之间的条数；缺省 20。
+ * @throws DatasetError `bad-args`（未知参数、非整数、越界）。
+ */
+export function convertiblesLimitOf(params: DatasetReadContext['params']): number {
+  for (const key of Object.keys(params)) {
+    if (key !== 'limit') {
+      throw new DatasetError('bad-args', `sina:convertibles 只接受 limit 参数（收到 ${key}）。`);
+    }
+  }
+  const raw = params['limit'];
+  if (raw === undefined) return CONVERTIBLES_DEFAULT_LIMIT;
+  if (typeof raw !== 'number' || !Number.isInteger(raw)
+    || raw < 1 || raw > CONVERTIBLES_MAX_LIMIT) {
+    throw new DatasetError('bad-args', `limit 必须是 1–${CONVERTIBLES_MAX_LIMIT} 的整数。`);
+  }
+  return raw;
+}
+
+/** 可转债列表 URL。 */
+export function sinaConvertiblesUrl(limit: number): string {
+  return `${SINA_CONVERTIBLES_URL}?page=1&num=${limit}&sort=amount&asc=0&node=hskzz_z`;
+}
+
+/** JSON 里的数字；上游两张表类型不一致（`trade` 是字符串、`pricechange` 是数字）。 */
+function numberValueOf(value: unknown): number | undefined {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (typeof value === 'string') return numberOf(value);
+  return undefined;
+}
+
+/** JSON 里的正数；价格类字段不可能是 0 或负数。 */
+function positiveValueOf(value: unknown): number | undefined {
+  const parsed = numberValueOf(value);
+  return parsed !== undefined && parsed > 0 ? parsed : undefined;
+}
+
+/** 解析可转债的一行；关键字段缺失时 undefined（整行丢弃）。 */
+function convertibleOf(raw: Record<string, unknown>): SinaConvertibleRow | undefined {
+  const code = typeof raw['code'] === 'string' ? raw['code'].trim() : '';
+  const name = typeof raw['name'] === 'string' ? raw['name'].trim() : '';
+  const price = positiveValueOf(raw['trade']);
+  const change = numberValueOf(raw['pricechange']);
+  const changePct = numberValueOf(raw['changepercent']);
+  if (!/^\d{6}$/.test(code) || name === ''
+    || price === undefined || change === undefined || changePct === undefined) {
+    return undefined;
+  }
+  const open = positiveValueOf(raw['open']);
+  const high = positiveValueOf(raw['high']);
+  const low = positiveValueOf(raw['low']);
+  const amount = numberValueOf(raw['amount']);
+  const volume = numberValueOf(raw['volume']);
+  const ticktime = typeof raw['ticktime'] === 'string' ? raw['ticktime'].trim() : '';
+  return {
+    code,
+    name,
+    price: rounded(price),
+    change: rounded(change),
+    changePct: rounded(changePct),
+    ...(open === undefined ? {} : { open: rounded(open) }),
+    ...(high === undefined ? {} : { high: rounded(high) }),
+    ...(low === undefined ? {} : { low: rounded(low) }),
+    ...(amount === undefined ? {} : { amount }),
+    ...(volume === undefined ? {} : { volume }),
+    ...(ticktime === '' ? {} : { marketTime: ticktime }),
+  };
+}
+
+/**
+ * 解析可转债列表。
+ *
+ * 上游偶尔把整表的数值给成 `null` / `-`；那几行丢掉，全部丢光才是结构变了。
+ * @param body - 上游响应体（JSON 数组）。
+ * @returns 可转债行，顺序即上游的成交额序。
+ * @throws DatasetError 不是数组，或没有一行能解析。
+ */
+export function parseConvertiblesPayload(body: unknown): SinaConvertiblesPayload {
+  if (!Array.isArray(body)) {
+    throw new DatasetError('upstream-error', '新浪可转债响应不是 JSON 数组。');
+  }
+  const rows: SinaConvertibleRow[] = [];
+  for (const raw of body) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+    const row = convertibleOf(raw as Record<string, unknown>);
+    if (row !== undefined) rows.push(row);
+  }
+  if (rows.length === 0) {
+    throw new DatasetError('upstream-error', '新浪可转债没有一行能解析，接口可能已变。');
+  }
+  return { rows };
+}
+
+/** 造 `sina:convertibles`。 */
+function convertibles(options: DatasetOptions): DatasetProvider {
+  return {
+    id: SINA_CONVERTIBLES_DATASET,
+    title: { zh: '可转债', en: 'Convertible bonds' },
+    description: {
+      zh: '按成交额排序的可转债列表（新浪财经）',
+      en: 'Convertible bonds ranked by turnover (Sina Finance)',
+    },
+    minIntervalMs: LIST_MIN_INTERVAL_MS,
+    cacheTtlMs: LIST_CACHE_TTL_MS,
+    maxBytes: SNAPSHOT_MAX_BYTES,
+    classifyError: classifyDatasetError,
+    params: {
+      limit: {
+        type: 'number',
+        description: `1–${CONVERTIBLES_MAX_LIMIT}，缺省 ${CONVERTIBLES_DEFAULT_LIMIT}`,
+      },
+    },
+    async read(ctx: DatasetReadContext): Promise<SinaConvertiblesPayload> {
+      const limit = convertiblesLimitOf(ctx.params);
+      const body = await readSinaBody(
+        ctx,
+        sinaConvertiblesUrl(limit),
+        '可转债',
+        options,
+      );
+      return parseConvertiblesPayload(body);
     },
   };
 }

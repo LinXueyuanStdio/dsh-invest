@@ -23,7 +23,14 @@ describe('apply', () => {
     expect(inject).toEqual(['invest']);
     apply(ctx);
     expect(datasets.map((one) => one.id)).toEqual([
-      'sina:global', 'sina:index-constituents', 'sina:option-chain',
+      'sina:global',
+      'sina:hk',
+      'sina:us',
+      'sina:futures',
+      'sina:metals',
+      'sina:convertibles',
+      'sina:index-constituents',
+      'sina:option-chain',
     ]);
     for (const dispose of disposers) dispose();
     expect(datasets).toEqual([]);
