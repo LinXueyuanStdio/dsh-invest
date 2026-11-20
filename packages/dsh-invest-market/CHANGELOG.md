@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- 行情页可点进标的详情：指数卡走 `index` 模板、个股榜行走 `stock` 模板；详情页新增
+  「成分股」tab（`ctx.invest.instrumentDetail.slots` + `eastmoney:index-constituents`），
+  点成分股在同一个详情实例里切标的。沪深指数会藏掉核心的资讯/简况/盘口 tab，避免
+  把 `sh000001` 当成个股 000001；全球资产/板块热点/资讯仍不可点。
 - **重开页面不再空白/加载中**：九个分区的每一帧都落进宿主 SQLite
   （`$DSH_HOME/invest/market/datasets.sqlite`，`GET/PUT /dsh-invest-market/cache`），
   并用 `localStorage` 同步镜像在第一次渲染就画出来；WS 新帧到了就地更新。

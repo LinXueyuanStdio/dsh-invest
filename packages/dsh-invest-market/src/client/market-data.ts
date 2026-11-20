@@ -150,3 +150,20 @@ export interface NewsItem {
 export interface NewsPayload {
   readonly items: readonly NewsItem[];
 }
+
+// ── eastmoney:index-constituents ───────────────────────────────────────────
+
+/** 一只指数成分股。 */
+export interface IndexConstituent {
+  /** 6 位证券代码。 */
+  readonly code: string;
+  readonly name: string;
+  /** 1 = 沪，0 = 深/北；旧 provider 可能没有。 */
+  readonly market?: number;
+}
+
+/** `eastmoney:index-constituents` 的载荷。 */
+export interface IndexConstituentsPayload {
+  readonly index: string;
+  readonly rows: readonly IndexConstituent[];
+}

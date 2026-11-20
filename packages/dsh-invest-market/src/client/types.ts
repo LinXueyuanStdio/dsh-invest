@@ -7,7 +7,11 @@
  * @module dsh-invest-market/client/types
  */
 
-import type { InvestDataApi, InvestNavEntry } from 'dsh-invest/client/service';
+import type {
+  InstrumentDetailFace,
+  InvestDataApi,
+  InvestNavEntry,
+} from 'dsh-invest/client/service';
 
 /** 语言快照。 */
 export interface LocaleSnapshot {
@@ -33,6 +37,8 @@ export interface MarketInvestService {
   readonly features: readonly string[];
   readonly data: InvestDataApi;
   readonly nav: MarketNav;
+  /** 标的详情面；旧宿主可能没有，缺了只让卡片不可点/没有成分股 tab。 */
+  readonly instrumentDetail?: InstrumentDetailFace;
 }
 
 /** 浏览器半的 ctx 最小切面。 */

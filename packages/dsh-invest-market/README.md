@@ -31,6 +31,7 @@
 | 个股排行 | `eastmoney:movers` | `dsh-invest-provider-eastmoney` |
 | 板块热点 | `eastmoney:hotspots` | `dsh-invest-provider-eastmoney` |
 | 要闻 / 快讯 | `eastmoney:headlines` / `flash` | `dsh-invest-provider-eastmoney` |
+| 指数成分股（详情页 tab） | `eastmoney:index-constituents` | `dsh-invest-provider-eastmoney` |
 
 没装某个 provider 时，对应分区显示可重试的失败说明（不会永远转圈）；页面其余
 分区照常。重开页面时分区先画上次的缓存帧（标「上次数据」），不先闪骨架。
@@ -77,6 +78,17 @@
 
 没有宿主缓存路由（旧宿主）时，浏览器镜像仍然工作；没有 `localStorage` 时退回
 「等推送」，页面其余行为不变。
+
+## 点击与详情
+
+- **指数卡** → 核心的标的详情（`template: 'index'`），带名称与报价 hint；详情页的
+  「成分股」tab 由本插件经 `ctx.invest.instrumentDetail.slots` 挂进去，数据是
+  `eastmoney:index-constituents` 的 dataset 推送；点一行会在同一个详情实例里切到那只股票。
+- **个股榜的行** → 详情（`template: 'stock'`，`tencent:<ticker>`）。
+- 沪深指数的核心 tab（资讯/简况/公告/盘口）在**这个插件提供成分股时**被 tab filter 藏掉：
+  东财/巨潮的 `accepts` 会把 `sh000001` 当成个股 `000001`，不藏会画成平安银行。
+- **不点的**：全球资产条（同一张卡里混着七个市场，没有统一的 venue/ticker；只有
+  `sse` 与指数卡重复）、板块热点（`BKxxxx` 是板块不是标的）、资讯（外链）。
 
 ## 交互
 

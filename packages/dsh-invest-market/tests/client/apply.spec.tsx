@@ -12,7 +12,12 @@ afterEach(() => {
 });
 
 /** 一个可手动执行注入回调的宿主替身。 */
-function makeHost(options: { omitInvest?: boolean; omitDatasets?: boolean; omitLocale?: boolean } = {}) {
+function makeHost(options: {
+  omitInvest?: boolean;
+  omitDatasets?: boolean;
+  omitLocale?: boolean;
+  withDetail?: boolean;
+} = {}) {
   const navEntries: InvestNavEntry[] = [];
   const localeRegistrations: Array<{ namespace: string; dicts: Record<string, Record<string, string>> }> = [];
   const injections: Array<{ deps: readonly string[]; run: () => void; disposed: boolean }> = [];
@@ -45,10 +50,22 @@ function makeHost(options: { omitInvest?: boolean; omitDatasets?: boolean; omitL
     subscribe: () => () => undefined,
   };
 
+  const registerTab = vi.fn((_tab: unknown) => () => {});
+  const registerTabFilter = vi.fn((_filter: unknown) => () => {});
+  const detail = options.withDetail === true
+    ? {
+      open: vi.fn(async () => ({ ok: true, instanceId: 'detail:1', template: 'index' })),
+      slots: { registerTab, registerTabFilter },
+    }
+    : undefined;
   const invest = options.omitInvest === true ? undefined : {
-    features: options.omitDatasets === true ? ['nav'] : ['nav', 'datasets'],
+    features: [
+      ...(options.omitDatasets === true ? ['nav'] : ['nav', 'datasets']),
+      ...(detail === undefined ? [] : ['instrumentDetail', 'instrumentDetailSlots']),
+    ],
     data,
     nav: { register: navRegister },
+    ...(detail === undefined ? {} : { instrumentDetail: detail }),
   };
 
   const services: Record<string, unknown> = {};
@@ -84,6 +101,8 @@ function makeHost(options: { omitInvest?: boolean; omitDatasets?: boolean; omitL
     localeRegistrations,
     injections,
     navRegister,
+    registerTab,
+    registerTabFilter,
     runAll() {
       for (const injection of injections) injection.run();
     },
@@ -135,6 +154,33 @@ describe('apply', () => {
       host.runAll();
       expect(host.navEntries).toHaveLength(0);
     }
+  });
+
+  it('有详情插槽时注册成分股 tab，并藏掉指数模板的核心 tab', () => {
+    const host = makeHost({ withDetail: true });
+    apply(host.ctx as never);
+    host.runAll();
+
+    expect(host.registerTab).toHaveBeenCalledTimes(1);
+    const tab = host.registerTab.mock.calls[0]?.[0] as {
+      id: string;
+      templates: readonly string[];
+      when: (ctx: { target: { instrumentId: string } }) => boolean;
+      hide?: unknown;
+      title: string | (() => string);
+    };
+    expect(tab.id).toBe('market:constituents');
+    expect(tab.templates).toEqual(['index']);
+    expect(tab.when({ target: { instrumentId: 'tencent:sh000001' } })).toBe(true);
+    expect(tab.when({ target: { instrumentId: 'tencent:600519' } })).toBe(false);
+    expect(typeof tab.title === 'function' ? tab.title() : tab.title).toBe('Constituents');
+
+    expect(host.registerTabFilter).toHaveBeenCalledTimes(1);
+    const filter = host.registerTabFilter.mock.calls[0]?.[0] as {
+      hide: (tab: { source: string }) => boolean;
+    };
+    expect(filter.hide({ source: 'core' })).toBe(true);
+    expect(filter.hide({ source: 'plugin' })).toBe(false);
   });
 
   it('缺 locale 时仍注册页面（先用默认语言）', () => {

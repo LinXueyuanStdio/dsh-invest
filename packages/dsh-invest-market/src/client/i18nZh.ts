@@ -79,6 +79,16 @@ export const DICT_ZH = {
   'state.emptyClosed': '休市期间没有新数据，开盘后会恢复。',
   'state.unavailable': '暂不可用',
 
+  'instrument.open': '打开 {name}',
+  'detail.constituents': '成分股',
+  'constituents.count': '{count} 只成分股',
+  'constituents.open': '打开 {name}',
+  'constituents.emptyHint': '这个指数这次没有返回成分名单。',
+  'constituents.errorHint': '成分名单暂时取不到。',
+  'constituents.notIndex': '这个标的不是 A 股指数。',
+  'constituents.sh': '沪',
+  'constituents.sz': '深',
+
   'error.rate-limited': '数据源限速，稍后重试',
   'error.not-covered': '这个数据源没有这项数据',
   'error.upstream-error': '数据源暂时不可用',

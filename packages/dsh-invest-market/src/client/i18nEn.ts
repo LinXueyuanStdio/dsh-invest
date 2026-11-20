@@ -79,6 +79,16 @@ export const DICT_EN = {
   'state.emptyClosed': 'No new data while the market is closed; it resumes when trading opens.',
   'state.unavailable': 'Unavailable',
 
+  'instrument.open': 'Open {name}',
+  'detail.constituents': 'Constituents',
+  'constituents.count': '{count} constituents',
+  'constituents.open': 'Open {name}',
+  'constituents.emptyHint': 'This index returned no constituent list this time.',
+  'constituents.errorHint': 'The constituent list is temporarily unavailable.',
+  'constituents.notIndex': 'This instrument is not a mainland index.',
+  'constituents.sh': 'SH',
+  'constituents.sz': 'SZ',
+
   'error.rate-limited': 'Data source is rate-limited; try again shortly',
   'error.not-covered': 'This source does not cover it',
   'error.upstream-error': 'Data source temporarily unavailable',

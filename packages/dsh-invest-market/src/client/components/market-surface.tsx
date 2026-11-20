@@ -20,7 +20,13 @@
  * @module dsh-invest-market/client/components/market-surface
  */
 
-import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  useCallback,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { InvestDataApi } from 'dsh-invest/client/service';
 import {
@@ -44,6 +50,7 @@ import {
 import { defaultDatasetCache, type DatasetCache } from '../dataset-cache.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { isQuietPhase, resolveMarketPhase } from '../market-phase.ts';
+import { INDEX_TICKERS } from '../instrument-link.ts';
 import type {
   GlobalAssetId,
   GlobalPayload,
@@ -76,6 +83,21 @@ export interface MarketSurfaceProps {
   readonly cache?: DatasetCache;
   /** 时钟（测试注入）；缺省 `Date.now`。 */
   readonly now?: () => number;
+  /** 打开标的详情；缺省时卡片/行不可点（没有详情能力的旧宿主）。 */
+  readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
+}
+
+/** 一次「打开标的详情」的请求。 */
+export interface OpenInstrumentTarget {
+  /** `venue:ticker`。 */
+  readonly instrumentId: string;
+  /** 显式模板：指数页用 `index`，个股用 `stock`。 */
+  readonly template?: string;
+  /** 模板判定用的类别（字符串，避免把核心的 AssetClass 类型带进子插件）。 */
+  readonly assetClass?: string;
+  readonly name?: string;
+  readonly price?: number;
+  readonly changePct?: number;
 }
 
 /** 固定七个全球资产的展示顺序。 */
@@ -460,15 +482,14 @@ function IndexCard(props: {
   unavailable: boolean;
   t: Translate;
   locale: string;
+  /** 有报价且没有声明不可用时才给；点了打开指数详情。 */
+  onOpen?: (quote: IndexQuote) => void;
 }): ReactNode {
-  const { id, quote, unavailable, t, locale } = props;
+  const { id, quote, unavailable, t, locale, onOpen } = props;
   const missing = quote === undefined || unavailable;
   const tone = toneOf(quote?.changePct);
-  return (
-    <div
-      className={`dsh-invest-market-index${missing ? ' is-unavailable' : ''}`}
-      title={missing ? t('state.unavailable') : undefined}
-    >
+  const content = (
+    <>
       <span className="dsh-invest-market-index-name">{t(`index.${id}`)}</span>
       <span className={`dsh-invest-market-index-price ${toneClass(tone)}`}>
         {quote === undefined ? '—' : formatPrice(quote.price, locale)}
@@ -480,6 +501,24 @@ function IndexCard(props: {
         {quote === undefined ? '—' : formatAmount(quote.amount, locale)}
       </span>
       {missing ? <span className="dsh-invest-market-item-state">{t('state.unavailable')}</span> : null}
+    </>
+  );
+  const className = `dsh-invest-market-index${missing ? ' is-unavailable' : ''}`;
+  if (onOpen !== undefined && quote !== undefined && !missing) {
+    return (
+      <button
+        type="button"
+        className={`${className} is-clickable`}
+        aria-label={t('instrument.open', { name: t(`index.${id}`) })}
+        onClick={() => { onOpen(quote); }}
+      >
+        {content}
+      </button>
+    );
+  }
+  return (
+    <div className={className} title={missing ? t('state.unavailable') : undefined}>
+      {content}
     </div>
   );
 }
@@ -629,9 +668,27 @@ function Row(props: {
   tone: Tone;
   primary: string;
   secondary?: string;
+  onOpen?: () => void;
+  openLabel?: string;
 }): ReactNode {
+  const { onOpen } = props;
   return (
-    <li className="dsh-invest-market-row">
+    <li
+      className={`dsh-invest-market-row${onOpen === undefined ? '' : ' is-clickable'}`}
+      {...(onOpen === undefined
+        ? {}
+        : {
+          role: 'button',
+          tabIndex: 0,
+          'aria-label': props.openLabel,
+          onClick: onOpen,
+          onKeyDown: (event: KeyboardEvent<HTMLLIElement>) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            onOpen();
+          },
+        })}
+    >
       <span className="dsh-invest-market-rank">{props.rank}</span>
       <span className="dsh-invest-market-identity">
         <span className="dsh-invest-market-name">{props.name}</span>
@@ -654,8 +711,9 @@ function MoverList(props: {
   t: Translate;
   locale: string;
   closed: boolean;
+  onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
-  const { rows, section, t, locale, closed } = props;
+  const { rows, section, t, locale, closed, onOpenInstrument } = props;
   const safeRows = listOf(rows);
   if (safeRows.length === 0) return <EmptyState t={t} closed={closed} />;
   const flow = section === 'netInflow' || section === 'netOutflow';
@@ -670,6 +728,20 @@ function MoverList(props: {
           tone={toneOf(row.changePct)}
           primary={flow ? (row.netInflow === undefined ? '—' : formatAmount(row.netInflow, locale)) : formatPct(row.changePct)}
           secondary={flow ? formatPct(row.changePct) : formatPrice(row.price, locale)}
+          {...(onOpenInstrument === undefined || !/^\d{6}$/.test(row.ticker)
+            ? {}
+            : {
+              openLabel: t('instrument.open', { name: row.name }),
+              onOpen: () => {
+                onOpenInstrument({
+                  instrumentId: `tencent:${row.ticker}`,
+                  template: 'stock',
+                  name: row.name,
+                  price: row.price,
+                  changePct: row.changePct,
+                });
+              },
+            })}
         />
       ))}
     </ul>
@@ -683,8 +755,9 @@ function MoversGrid(props: {
   locale: string;
   retry: () => void;
   closed: boolean;
+  onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 }): ReactNode {
-  const { value, t, locale, retry, closed } = props;
+  const { value, t, locale, retry, closed, onOpenInstrument } = props;
   const unavailable = listOf<MoverSection>(value.unavailable);
   return (
     <div className="dsh-invest-market-movers">
@@ -694,7 +767,16 @@ function MoversGrid(props: {
           <Card key={section} title={t(`movers.${section}`)} t={t}>
             {missing
               ? <RetryNotice t={t} retry={retry} />
-              : <MoverList rows={value[section]} section={section} t={t} locale={locale} closed={closed} />}
+              : (
+                <MoverList
+                  rows={value[section]}
+                  section={section}
+                  t={t}
+                  locale={locale}
+                  closed={closed}
+                  {...(onOpenInstrument === undefined ? {} : { onOpenInstrument })}
+                />
+              )}
           </Card>
         );
       })}
@@ -890,6 +972,20 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
                     unavailable={listOf<IndexId>(value.unavailable).includes(id)}
                     t={t}
                     locale={locale}
+                    {...(props.onOpenInstrument === undefined
+                      ? {}
+                      : {
+                        onOpen: (quote: IndexQuote) => {
+                          props.onOpenInstrument?.({
+                            instrumentId: `tencent:${quote.ticker === '' ? INDEX_TICKERS[id] : quote.ticker}`,
+                            template: 'index',
+                            assetClass: 'index',
+                            name: t(`index.${id}`),
+                            price: quote.price,
+                            changePct: quote.changePct,
+                          });
+                        },
+                      })}
                   />
                 ))}
               </div>
@@ -946,7 +1042,14 @@ export function MarketSurface(props: MarketSurfaceProps): ReactNode {
       >
         <SectionBody state={movers} t={t} closed={quiet} skeleton={<SkeletonRows rows={4} />}>
           {(value) => (
-            <MoversGrid value={value} t={t} locale={locale} retry={movers.retry} closed={quiet} />
+            <MoversGrid
+              value={value}
+              t={t}
+              locale={locale}
+              retry={movers.retry}
+              closed={quiet}
+              {...(props.onOpenInstrument === undefined ? {} : { onOpenInstrument: props.onOpenInstrument })}
+            />
           )}
         </SectionBody>
       </Section>

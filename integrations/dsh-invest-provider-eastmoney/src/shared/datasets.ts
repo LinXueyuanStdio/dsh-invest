@@ -342,3 +342,22 @@ export interface TrendsPayload {
   readonly series: readonly IndexTrend[];
   readonly unavailable: readonly string[];
 }
+
+/** 指数成分股（按 6 位指数代码查）。 */
+export const INDEX_CONSTITUENTS_DATASET = 'eastmoney:index-constituents';
+
+/** 一只成分股。 */
+export interface IndexConstituent {
+  /** 6 位证券代码。 */
+  readonly code: string;
+  readonly name: string;
+  /** 东财的 `f13`：1 = 沪，0 = 深/北；不合法时不出现。 */
+  readonly market?: number;
+}
+
+/** `eastmoney:index-constituents` 的载荷。 */
+export interface IndexConstituentsPayload {
+  /** 6 位指数代码。 */
+  readonly index: string;
+  readonly rows: readonly IndexConstituent[];
+}

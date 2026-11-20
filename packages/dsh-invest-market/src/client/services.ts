@@ -6,6 +6,15 @@
 
 import type { MarketInvestService, LocaleFace } from './types.ts';
 
+/** 结构探测核心的标的详情面；缺 `open` 或 `slots.registerTab` 就当没有。 */
+export function instrumentDetailOf(value: unknown): MarketInvestService['instrumentDetail'] {
+  const face = asRecord(asRecord(value)?.['instrumentDetail']);
+  if (face === null || typeof face['open'] !== 'function') return undefined;
+  const slots = asRecord(face['slots']);
+  if (slots === null || typeof slots['registerTab'] !== 'function') return undefined;
+  return face as unknown as MarketInvestService['instrumentDetail'];
+}
+
 /** 把未知值收窄成普通对象（数组不算）。 */
 export function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

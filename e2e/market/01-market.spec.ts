@@ -95,3 +95,31 @@ test.describe('US-17c 重开行情页', () => {
     await page.screenshot({ path: testInfo.outputPath('market-reload.png'), fullPage: true });
   });
 });
+
+test.describe('US-17d 行情卡打开标的详情', () => {
+  test('点指数卡进入指数详情，成分股 tab 有可断言的状态', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const panel = await openMarket(page);
+    // 等指数真的出数，卡片才是可点的按钮。
+    await expect(panel.locator('.dsh-invest-market-index-price').first()).toContainText(/\d/, { timeout: 90_000 });
+    const card = panel.locator('.dsh-invest-market-index.is-clickable').first();
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await card.click();
+
+    const tabs = page.getByTestId('instrument-detail-tabs').last();
+    await expect(tabs).toBeVisible({ timeout: 20_000 });
+    const tab = page.locator('[data-testid="instrument-detail-tab-market:constituents"]').last();
+    await expect(tab).toBeVisible({ timeout: 20_000 });
+    await expect(tab).toContainText(/成分股|Constituents/);
+    await tab.click();
+
+    const body = page.locator('[data-testid="market-constituents"]').last();
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    // 东财 push2 在部分网络不可达时这里是可重试的失败说明；可达时是名单。
+    // 两种都是页面的正常状态，故事只断言「不是空白」。
+    await expect(body).toContainText(/成分股|constituents|加载失败|Failed to load|暂无数据|No data/, {
+      timeout: 30_000,
+    });
+    await page.screenshot({ path: testInfo.outputPath('market-index-detail.png'), fullPage: true });
+  });
+});
