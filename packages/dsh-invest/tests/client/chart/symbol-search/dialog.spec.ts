@@ -71,3 +71,96 @@ describe('弹窗骨架', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   });
 });
+
+describe('页签', () => {
+  it('七个资产类页签，crypto 收 futures，切换立即重算', () => {
+    const rows = [
+      { ticker: 'BTCUSDT', provider: 'binance', type: 'crypto' },
+      { ticker: 'AAPL', provider: 'fmp', type: 'stock' },
+      { ticker: 'ES1!', provider: 'cme', type: 'futures' },
+    ];
+    open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: () => {} });
+    open.open();
+    const tabs = [...document.querySelectorAll('.dsh-invest-symbol-search-tab')];
+    expect(tabs.map((el) => el.textContent)).toEqual([
+      'symbolSearch.tab.all', 'symbolSearch.tab.stocks', 'symbolSearch.tab.etfs',
+      'symbolSearch.tab.crypto', 'symbolSearch.tab.futures', 'symbolSearch.tab.forex',
+      'symbolSearch.tab.commodities',
+    ]);
+    (tabs[3] as HTMLButtonElement).click();
+    expect([...document.querySelectorAll('.dsh-invest-symbol-search-ticker')].map((el) => el.textContent))
+      .toEqual(['BTCUSDT', 'ES1!']);
+  });
+});
+
+describe('分页', () => {
+  it('首屏 100 行，滚动近底追加 100，不重排已上屏的行', () => {
+    const rows = Array.from({ length: 250 }, (_, i) => ({ ticker: `T${String(i).padStart(3, '0')}`, provider: 'p' }));
+    open = createSymbolSearch({ t: () => t, source: () => rows, onSelect: () => {} });
+    open.open();
+    const list = document.querySelector('.dsh-invest-symbol-search-list') as HTMLElement;
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(100);
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, value: 1000 });
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 200 });
+    list.scrollTop = 900;
+    list.dispatchEvent(new Event('scroll'));
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')).toHaveLength(200);
+    expect(document.querySelectorAll('.dsh-invest-symbol-search-row')[0]!.getAttribute('data-ticker')).toBe('T000');
+  });
+});
+
+describe('排序只跑一次', () => {
+  it('每次打开只跑一次排序，敲键只重过滤', () => {
+    const ranking = vi.fn((rows: readonly { ticker: string }[]) => rows);
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [{ ticker: 'AAA' }, { ticker: 'AAB' }],
+      ranking: () => ranking,
+      onSelect: () => {},
+    });
+    open.open();
+    const input = document.querySelector('.dsh-invest-symbol-search-input') as HTMLInputElement;
+    for (const value of ['A', 'AA', 'AAB']) {
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    expect(ranking).toHaveBeenCalledTimes(1);
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    // 有 ranking 时空查询由池序决定（`top=false`），不再钉主流币。
+    expect(document.querySelector('.dsh-invest-symbol-search-row')!.getAttribute('data-ticker')).toBe('AAA');
+  });
+});
+
+describe('行', () => {
+  it('ticker/描述/场馆徽标；有图标用 img，没有用首字母', () => {
+    const rows = [
+      { ticker: 'BTCUSDT', provider: 'binance', description: 'BTC / USDT' },
+      { ticker: 'AAPL', prefix: 'NASDAQ', provider: 'fmp' },
+    ];
+    open = createSymbolSearch({
+      t: () => t, source: () => rows, onSelect: () => {},
+      iconFor: (r) => (r.ticker === 'BTCUSDT' ? 'https://icons/BTC.png' : undefined),
+    });
+    open.open();
+    const [first, second] = [...document.querySelectorAll('.dsh-invest-symbol-search-row')];
+    expect(first!.querySelector('.dsh-invest-symbol-search-ticker')!.textContent).toBe('BTCUSDT');
+    expect(first!.querySelector('.dsh-invest-symbol-search-desc')!.textContent).toBe('BTC / USDT');
+    expect(first!.querySelector('.dsh-invest-symbol-search-badge')!.textContent).toBe('binance');
+    const img = first!.querySelector('.dsh-invest-symbol-search-avatar img') as HTMLImageElement;
+    expect(img.getAttribute('src')).toBe('https://icons/BTC.png');
+    expect(img.crossOrigin).toBe('anonymous');
+    expect(second!.querySelector('.dsh-invest-symbol-search-avatar')!.textContent).toBe('AA');
+    expect(second!.querySelector('.dsh-invest-symbol-search-badge')!.textContent).toBe('NASDAQ');
+  });
+  it('当前标的行被标出来', () => {
+    open = createSymbolSearch({
+      t: () => t,
+      source: () => [{ ticker: 'BTCUSDT', provider: 'binance' }],
+      current: () => 'binance:BTCUSDT',
+      onSelect: () => {},
+    });
+    open.open();
+    expect(document.querySelector('.dsh-invest-symbol-search-row')!.getAttribute('data-current')).toBe('1');
+  });
+});
