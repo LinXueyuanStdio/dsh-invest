@@ -22,6 +22,7 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 ├─ dsh-invest-provider-ths               同花顺人气热榜(发现页 dataset)
 ├─ dsh-invest-provider-sina              新浪全球行情快照 + 指数成分回退 + 期权链(dataset)
 ├─ dsh-invest-provider-cnindex           中证/国证官方指数成分与估值(dataset)
+├─ dsh-invest-provider-lixinger          理杏仁指数跟踪基金/相关 ETF(dataset,需 Token)
 ├─ dsh-invest-provider-cninfo            巨潮资讯公告(详情面板)
 ├─ dsh-invest-provider-coindesk          CoinDesk 通用加密资讯
 ├─ dsh-invest-provider-theblock          The Block 加密资讯

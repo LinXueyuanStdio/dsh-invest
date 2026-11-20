@@ -139,6 +139,7 @@ dsh plugin --profile web add /path/to/dsh-invest/integrations/dsh-invest-provide
 | ---- | ------------ | --- |
 | 腾讯财经 | [dsh-invest-provider-tencent-finance](./integrations/dsh-invest-provider-tencent-finance) |||
 | 东方财富 | [dsh-invest-provider-eastmoney](./integrations/dsh-invest-provider-eastmoney) |||
+| [理杏仁](https://open.lixinger.com) | [dsh-invest-provider-lixinger](./integrations/dsh-invest-provider-lixinger) | 指数相关 ETF(需 Token) |
 <!-- | AkShare | ◻ | ◻ | ◻ |
 | Tushare | ◻ | ◻ | ◻ | -->
 

@@ -81,9 +81,10 @@ integrations/              ★ 应用插件:外部数据源 / 交易所接入,�
   ├─ dsh-invest-provider-coindesk/         CoinDesk 通用加密资讯(RSS)
   ├─ dsh-invest-provider-theblock/         The Block 加密资讯(RSS)
   ├─ dsh-invest-provider-coingecko/        CoinGecko 币种资料(公共 API)
+  ├─ dsh-invest-provider-lixinger/         理杏仁指数跟踪基金/相关 ETF(dataset;Token 走 providerConfig)
   └─ dsh-invest-provider-viben/            Viben 社区接入(首页关注/发现/推荐/热榜;默认连线上部署,匿名可读)
 apps/                      ★ 应用:开箱即用的组合包与命令行
-  ├─ dsh-invest-workbench/ 开箱装:内核 + 首页 + 行情 + 自选 + 资产 + Pine 指标引擎 + 十六个 provider。
+  ├─ dsh-invest-workbench/ 开箱装:内核 + 首页 + 行情 + 自选 + 资产 + Pine 指标引擎 + 十七个 provider。
   │                        **没有运行期代码**,
   │                        全部内容是 cordis.patch.yml 与 dependencies;
   │                        改法(行 ↔ 依赖双向一致、发布顺序)见该包 README
