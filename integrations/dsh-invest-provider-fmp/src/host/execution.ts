@@ -20,6 +20,7 @@ export function fmpExecutionFacet(
   venue: string,
   market: string,
   executorId?: (mode: 'paper' | 'testnet' | 'live', market: string) => string,
+  timeframe?: string,
 ): ExecutionFacet {
   const idOf = executorId ?? ((mode: string, one: string) => `${mode}:${venue}:${one}`);
   return {
@@ -37,7 +38,7 @@ export function fmpExecutionFacet(
       venue,
       marketType: one,
       scope,
-      timeframe: '1d',
+      ...(timeframe === undefined ? {} : { timeframe }),
       now: scope.now,
     }),
   };

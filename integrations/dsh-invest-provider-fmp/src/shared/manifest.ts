@@ -187,6 +187,7 @@ function lakeOf(options: FmpVenueOptions): LakeFacet {
       const bars = createFmpDriver(port.fetchJson as never, {
         auth: options.auth,
         ...(options.base === undefined ? {} : { base: options.base }),
+        intraday: options.intraday,
       });
       // 核心从 `create()` 返回的对象读市场元数据；只放 bars 会丢掉 timeframes
       // 与 calendar，/markets 就会按核心默认的 11 档显示。
@@ -240,8 +241,41 @@ export function fmpManifests(options: FmpVenueOptions): readonly VenueManifest[]
       history: historyOf(venue),
       detail: detailOf(options),
       lake: lakeOf(options),
-      // FMP 的湖只有 EOD；1d 是变种，id 固定成 `paper:fmp:us-stock:1d`。
-      execution: fmpExecutionFacet(SOURCE_ID, 'stock', (mode) => `${mode}:fmp:us-stock:1d`),
+      // 全周期执行器：湖里有什么周期就用什么（开了 intraday 就是分钟线）。
+      execution: fmpExecutionFacet(SOURCE_ID, 'stock', (mode) => `${mode}:fmp:us-stock`),
     },
-  }];
+  }, dailyManifest(options, venue)];
+}
+
+/**
+ * 日线变体：身份是 `fmp-1d`，行情仍读 `fmp/stock` 的 **1d** 序列。
+ *
+ * 核心按 `(venue, market, mode)` 投影执行器，同一个 `fmp:stock` 放不下第二个
+ * 模拟盘；`-1d` 后缀让执行器 id 变成 `paper:fmp:us-stock:1d`，与全周期执行器
+ * 并存。它不声明 lake：`fmp/stock` 的驱动已由主 venue 注册。
+ */
+function dailyManifest(options: FmpVenueOptions, venue: ReturnType<typeof createFmpVenue>): VenueManifest {
+  const market: MarketDecl = {
+    family: 'stock',
+    display: { zh: '美股（日线）', en: 'US equities (daily)' },
+    symbols: { matches: (ticker) => fmpSymbolOf(ticker) !== undefined },
+    ...(venue.clock === undefined ? {} : { clock: venue.clock }),
+  };
+  return {
+    id: 'fmp-1d',
+    display: { zh: 'FMP 美股日线', en: 'FMP US Daily' },
+    description: SOURCE_DESCRIPTION,
+    links: [...SOURCE_LINKS],
+    requiresApiKey: true,
+    assetClass: 'equity',
+    marketType: 'stock',
+    order: 15,
+    markets: [market],
+    facets: {
+      catalog: catalogOf(venue),
+      history: historyOf(venue),
+      detail: detailOf(options),
+      execution: fmpExecutionFacet('fmp-1d', 'stock', (mode) => `${mode}:fmp:us-stock:1d`, '1d'),
+    },
+  };
 }

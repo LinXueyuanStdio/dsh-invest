@@ -40,7 +40,7 @@ describe('apply', () => {
   it('注册一份 fmp manifest（含详情与湖切面）', () => {
     const { ctx, manifests } = harness();
     apply(ctx);
-    expect(manifests).toHaveLength(1);
+    expect(manifests).toHaveLength(2);
     expect(manifests[0]!.id).toBe('fmp');
     expect(manifests[0]!.assetClass).toBe('equity');
     expect(manifests[0]!.marketType).toBe('stock');

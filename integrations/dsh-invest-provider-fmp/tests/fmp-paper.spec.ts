@@ -55,12 +55,15 @@ function create(prices: Readonly<Record<string, number>> = {}) {
 }
 
 describe('FMP paper 执行器', () => {
-  it('manifest 投影出 paper:fmp:us-stock:1d', () => {
-    const manifest = fmpManifests({ credentials: undefined } as never)[0]!;
-    const ex = manifest.facets.execution!.createIn!('paper', 'stock', scope());
-    expect(ex.id).toBe('paper:fmp:us-stock:1d');
-    expect(ex.mode).toBe('paper');
-    expect(ex.market).toBe('spot');
+  it('全周期与日线两个执行器：paper:fmp:us-stock / paper:fmp:us-stock:1d', () => {
+    const manifests = fmpManifests({ credentials: undefined } as never);
+    expect(manifests.map((one) => one.id)).toEqual(['fmp', 'fmp-1d']);
+    const full = manifests[0]!.facets.execution!.createIn!('paper', 'stock', scope());
+    const daily = manifests[1]!.facets.execution!.createIn!('paper', 'stock', scope());
+    expect(full.id).toBe('paper:fmp:us-stock');
+    expect(daily.id).toBe('paper:fmp:us-stock:1d');
+    expect(daily.mode).toBe('paper');
+    expect(daily.market).toBe('spot');
   });
 
   it('按日线收盘价成交；买入零佣金', async () => {
