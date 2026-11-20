@@ -56,6 +56,7 @@ export const DICT_EN = {
   'region.europe': 'Europe, Africa & Middle East',
   'region.americas': 'Americas',
   'section.global': 'Global markets',
+  'section.globalIndices': 'Global indices',
   'section.indices': 'A-share indices',
   'section.pulse': 'Market pulse',
   'section.movers': 'Stock movers',

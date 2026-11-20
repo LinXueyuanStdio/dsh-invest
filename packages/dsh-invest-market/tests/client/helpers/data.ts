@@ -1,0 +1,68 @@
+/**
+ * 分类页测试用的数据面替身：按 id 同步推一帧、可注入全局失败。
+ *
+ * @module dsh-invest-market/tests/client/helpers/data
+ */
+
+import type { InvestDataApi } from 'dsh-invest/client/service';
+import { vi } from 'vitest';
+
+/** 一个按 id 同步推一帧的数据面 + 订阅计数。 */
+export interface FakeData {
+  readonly api: InvestDataApi;
+  /** 到目前为止 `subscribe` 被调用了几次。 */
+  calls(): number;
+  /** 每个 dataset 各被订阅了几次。 */
+  callsOf(id: string): number;
+}
+
+/**
+ * 造一个数据面。
+ * @param frames - 每个 dataset 推的载荷（缺省推 null，即空态）。
+ * @param options - `failAll` 让每次订阅都报错。
+ * @returns 数据面与计数。
+ */
+export function framesData(
+  frames: Record<string, unknown> = {},
+  options: { readonly failAll?: boolean } = {},
+): FakeData {
+  let calls = 0;
+  const perId = new Map<string, number>();
+  const api = {
+    subscribe(
+      id: string,
+      _params: unknown,
+      onData: (frame: unknown) => void,
+      onError?: (error: unknown) => void,
+      onStatus?: (status: string) => void,
+    ) {
+      calls += 1;
+      perId.set(id, (perId.get(id) ?? 0) + 1);
+      onStatus?.('live');
+      if (options.failAll === true) {
+        onError?.({ code: 'upstream-error', message: 'boom' });
+        return () => {};
+      }
+      onData({ data: frames[id] ?? null, asOf: Date.now() });
+      return () => {};
+    },
+    refresh: vi.fn(),
+    peek: () => undefined,
+    status: () => 'live',
+  } as unknown as InvestDataApi;
+  return {
+    api,
+    calls: () => calls,
+    callsOf: (id) => perId.get(id) ?? 0,
+  };
+}
+
+/** 一个永不推帧的数据面（加载态）。 */
+export function silentData(): InvestDataApi {
+  return {
+    subscribe: () => () => {},
+    refresh: vi.fn(),
+    peek: () => undefined,
+    status: () => 'live',
+  } as unknown as InvestDataApi;
+}

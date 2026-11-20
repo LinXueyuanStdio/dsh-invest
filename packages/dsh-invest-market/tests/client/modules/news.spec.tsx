@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { NewsList } from '../../../src/client/components/modules/news.tsx';
-import { DICT_EN } from '../../../src/client/i18n.ts';
+import { DICT_EN, interpolate } from '../../../src/client/i18n.ts';
 import type { NewsPayload } from '../../../src/client/market-data.ts';
 import { mount, type Mounted } from '../helpers/kit.ts';
 
@@ -18,11 +18,15 @@ afterEach(() => {
   mounted = undefined;
 });
 
+/** 英文文案：按字典 key 取并插值（与真实 Translate 同形）。 */
+const translate = (key: string, params?: Record<string, string | number>): string =>
+  interpolate((DICT_EN as Record<string, string>)[key] ?? key, params);
+
 /** 挂一张资讯列表。 */
 function mountNews(payload: NewsPayload, variant: 'lead' | 'wire'): Mounted {
   return mount(createElement(NewsList, {
     value: payload,
-    t: (key) => DICT_EN[key],
+    t: translate,
     closed: false,
     variant,
   }));

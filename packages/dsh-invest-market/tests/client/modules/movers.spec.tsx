@@ -42,7 +42,7 @@ function mountMovers(options: {
 } = {}): Mounted {
   return mount(createElement(MoversGrid, {
     value: options.value ?? PAYLOAD,
-    t: (key: string) => DICT_EN[key] ?? key,
+    t: (key: string) => (DICT_EN as Record<string, string>)[key] ?? key,
     locale: 'en',
     retry: () => undefined,
     closed: false,

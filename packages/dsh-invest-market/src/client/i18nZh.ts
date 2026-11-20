@@ -56,6 +56,7 @@ export const DICT_ZH = {
   'region.europe': '欧非中东',
   'region.americas': '美洲市场',
   'section.global': '全球市场',
+  'section.globalIndices': '全球指数',
   'section.indices': 'A 股指数',
   'section.pulse': '市场脉搏',
   'section.movers': '个股排行',

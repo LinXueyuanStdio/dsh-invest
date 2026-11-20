@@ -193,6 +193,15 @@ export const MARKET_CSS = `
   line-height: 1.5;
 }
 
+/* ── 分类页容器 ───────────────────────────────────────────────────────── */
+
+.dsh-invest-market-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
 /* ── 分区骨架 ─────────────────────────────────────────────────────────── */
 
 .dsh-invest-market-section {
@@ -327,14 +336,34 @@ export const MARKET_CSS = `
   background: var(--market-down);
 }
 
-/* ── 全球市场：横向报价带 ─────────────────────────────────────────────── */
+/* ── 全球市场：按区域分组的报价板 ─────────────────────────────────────── */
 
 .dsh-invest-market-global {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 2px 0;
+}
+
+.dsh-invest-market-global-region {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dsh-invest-market-global-region-title {
+  margin: 0;
+  color: var(--market-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.dsh-invest-market-global-grid {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  padding: 8px 2px;
-  border-block: 1px solid var(--market-border);
 }
 
 .dsh-invest-market-global-item {
@@ -1518,9 +1547,8 @@ export const MARKET_CSS = `
 }
 
 @container (max-width: 680px) {
-  .dsh-invest-market-global {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    row-gap: 10px;
+  .dsh-invest-market-global-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -1547,10 +1575,13 @@ export const MARKET_CSS = `
   }
 }
 
-@container (max-width: 360px) {
-  .dsh-invest-market-global {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+@container (max-width: 420px) {
+  .dsh-invest-market-global-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+@container (max-width: 360px) {
 
   .dsh-invest-market-indices {
     grid-template-columns: minmax(0, 1fr);
