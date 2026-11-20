@@ -5,6 +5,9 @@
  * （`host/trading/egress.ts`），这里只决定「从哪出去」。同一个表单里换了出站代理，
  * 这个地址就会变，所以探测跟着 `egress` 走，而不是一次算完一直显示。
  *
+ * 双栈主机（尤其挂本地代理之后）的 IPv4 与 IPv6 出口是两个地址，而交易所的白名单
+ * 通常只收其中一族：**分开列出、分开复制**，不用一个「当前 IP」替用户猜。
+ *
  * 失败不编 IP：只给一句可重试的说明。IP 探测依赖外部回显服务，失败是常态之一。
  *
  * @module dsh-invest/client/components/egress-ip
@@ -13,7 +16,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { Check, Copy, RefreshCw } from 'lucide-react';
 import { describeError } from '../../shared/errors.ts';
-import type { EgressIpQuery, TradingApi } from '../trading-api.ts';
+import type { EgressIp, EgressIpQuery, TradingApi } from '../trading-api.ts';
 import type { Translate } from '../i18n.ts';
 
 /** 入参。 */
@@ -25,18 +28,38 @@ export interface EgressIpRowProps {
   readonly egress?: EgressIpQuery;
 }
 
-/** 一块自己的状态机：探测中 / 有 IP / 失败 / 等专用代理地址。 */
+/** 一个出口地址及其族。 */
+interface Address {
+  readonly family: 'ipv4' | 'ipv6';
+  readonly ip: string;
+}
+
+/** 一块自己的状态机：探测中 / 有地址 / 失败 / 等专用代理地址。 */
 type EgressState =
   | { readonly kind: 'probing' }
-  | { readonly kind: 'done'; readonly ip: string }
+  | { readonly kind: 'done'; readonly addresses: readonly Address[] }
   | { readonly kind: 'failed'; readonly message: string }
   | { readonly kind: 'pending' };
 
-/** 复制按钮的短暂反馈。 */
-type CopyState = 'idle' | 'copied' | 'failed';
+/** 复制按钮的短暂反馈；记住复制的是哪个地址，双栈时两行互不串。 */
+type CopyState = { readonly ip: string; readonly ok: boolean } | undefined;
 
 /** 专用代理地址是逐字输入的：停手后再探，免得每敲一个字符就出一次网。 */
 const CUSTOM_PROXY_SETTLE_MS = 400;
+
+/**
+ * 把探测结果折成要显示的行。
+ *
+ * 新 host 会同时给 `ipv4` / `ipv6`；只有旧 host 才只剩一个 `ip`，那时按值的形状
+ * 判族 —— 不按端点猜。
+ */
+function addressesOf(result: EgressIp): readonly Address[] {
+  const addresses: Address[] = [];
+  if (result.ipv4 !== undefined && result.ipv4 !== '') addresses.push({ family: 'ipv4', ip: result.ipv4 });
+  if (result.ipv6 !== undefined && result.ipv6 !== '') addresses.push({ family: 'ipv6', ip: result.ipv6 });
+  if (addresses.length > 0) return addresses;
+  return [{ family: result.ip.includes(':') ? 'ipv6' : 'ipv4', ip: result.ip }];
+}
 
 /**
  * 当前出口 IP。
@@ -48,7 +71,7 @@ export function EgressIpRow({ t, api, egress }: EgressIpRowProps): ReactElement 
   const url = (egress?.url ?? '').trim();
   const probe = api?.egressIp;
   const [state, setState] = useState<EgressState>({ kind: 'probing' });
-  const [copyState, setCopyState] = useState<CopyState>('idle');
+  const [copyState, setCopyState] = useState<CopyState>(undefined);
   const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
@@ -59,11 +82,11 @@ export function EgressIpRow({ t, api, egress }: EgressIpRowProps): ReactElement 
     }
     let cancelled = false;
     setState({ kind: 'probing' });
-    setCopyState('idle');
+    setCopyState(undefined);
     const run = async (): Promise<void> => {
       try {
         const result = await probe(mode === 'custom' ? { mode, url } : { mode });
-        if (!cancelled) setState({ kind: 'done', ip: result.ip });
+        if (!cancelled) setState({ kind: 'done', addresses: addressesOf(result) });
       } catch (failure) {
         if (!cancelled) setState({ kind: 'failed', message: describeError(failure) });
       }
@@ -77,8 +100,8 @@ export function EgressIpRow({ t, api, egress }: EgressIpRowProps): ReactElement 
   }, [probe, mode, url, nonce]);
 
   useEffect(() => {
-    if (copyState === 'idle') return undefined;
-    const timer = setTimeout(() => { setCopyState('idle'); }, 2000);
+    if (copyState === undefined) return undefined;
+    const timer = setTimeout(() => { setCopyState(undefined); }, 2000);
     return () => { clearTimeout(timer); };
   }, [copyState]);
 
@@ -86,8 +109,11 @@ export function EgressIpRow({ t, api, egress }: EgressIpRowProps): ReactElement 
 
   function copy(ip: string): void {
     const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-    if (clipboard === undefined) { setCopyState('failed'); return; }
-    void clipboard.writeText(ip).then(() => { setCopyState('copied'); }, () => { setCopyState('failed'); });
+    if (clipboard === undefined) { setCopyState({ ip, ok: false }); return; }
+    void clipboard.writeText(ip).then(
+      () => { setCopyState({ ip, ok: true }); },
+      () => { setCopyState({ ip, ok: false }); },
+    );
   }
 
   function retry(): void {
@@ -118,20 +144,28 @@ export function EgressIpRow({ t, api, egress }: EgressIpRowProps): ReactElement 
       ) : null}
       {state.kind !== 'done' ? null : (
         <>
-          <div className="dsh-invest-connect-ip-row">
-            <code data-testid="egress-ip-value">{state.ip}</code>
-            <button
-              type="button"
-              className="dsh-invest-connect-copy"
-              aria-label={t('trading.connect.copyIp')}
-              onClick={() => { copy(state.ip); }}
-            >
-              {copyState === 'copied' ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
-              {copyState === 'copied'
-                ? t('trading.connect.copied')
-                : copyState === 'failed' ? t('trading.connect.copyFailed') : t('trading.connect.copyIp')}
-            </button>
-          </div>
+          {state.addresses.map((address) => {
+            const family = address.family === 'ipv4' ? 'IPv4' : 'IPv6';
+            const copied = copyState?.ip === address.ip && copyState.ok;
+            const failed = copyState?.ip === address.ip && !copyState.ok;
+            return (
+              <div className="dsh-invest-connect-ip-row" key={address.family} data-family={address.family}>
+                <span className="dsh-invest-connect-ip-family">{family}</span>
+                <code data-testid={`egress-ip-${address.family}`}>{address.ip}</code>
+                <button
+                  type="button"
+                  className="dsh-invest-connect-copy"
+                  aria-label={t('trading.connect.copyAddress', { family })}
+                  onClick={() => { copy(address.ip); }}
+                >
+                  {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                  {copied
+                    ? t('trading.connect.copied')
+                    : failed ? t('trading.connect.copyFailed') : t('trading.connect.copyAddress', { family })}
+                </button>
+              </div>
+            );
+          })}
           <p className="dsh-invest-connect-ip-hint">{t('trading.connect.ipHint')}</p>
         </>
       )}

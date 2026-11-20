@@ -435,7 +435,13 @@ export async function handleTradingRoute(
         send(res, 502, { code: 'egress-ip-unavailable', message: '无法探测当前出口 IP。' });
         return true;
       }
-      send(res, 200, { ip: found.ip, source: found.source, at: Date.now() });
+      send(res, 200, {
+        ip: found.ip,
+        ...(found.ipv4 === undefined ? {} : { ipv4: found.ipv4 }),
+        ...(found.ipv6 === undefined ? {} : { ipv6: found.ipv6 }),
+        source: found.source,
+        at: Date.now(),
+      });
       return true;
     }
 

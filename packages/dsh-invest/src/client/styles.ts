@@ -9539,6 +9539,15 @@ const CSS = `
   gap: 8px;
 }
 
+.dsh-invest-connect-ip-family {
+  flex: none;
+  min-width: 30px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
 .dsh-invest-connect-ip-row code {
   flex: 1;
   min-width: 0;

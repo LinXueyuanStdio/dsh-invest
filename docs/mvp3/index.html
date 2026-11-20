@@ -1284,7 +1284,7 @@ GET /dsh-invest/router/quote?instrument=BINANCE:BTCUSDT
             <tr><td><code>packages/dsh-invest-watchlist/src/client/crypto-icons.ts</code></td><td>常见币种的静态 SVG 图标；查不到时用首字母占位</td><td>只影响图标，不影响解析/取数</td></tr>
             <tr><td><code>client/i18n</code> 的 <code>trading.provider.name.*</code></td><td>账户卡标题的交易所品牌名；优先用 <code>/sources</code> 的源 label，缺条目回退执行器 id 的首字母大写</td><td>只影响展示；新增 provider 不需要加字典，回退 id 仍可读</td></tr>
             <tr><td>执行面错误码</td><td>只认封闭码：<code>unauthorized / rejected / venue-error / not-covered</code>（另有本地面板码）；<code>describeError</code> 对<strong>任何</strong>未列入封闭表的 code 显示通用 <code>venue-error</code></td><td>不再按 <code>binance/ccxt/longbridge</code> 前缀硬编码；新 provider 的私有码不会上屏</td></tr>
-            <tr><td>宿主的出口 IP</td><td><code>/egress-ip</code> 路由、<code>runtime.egressIp()</code> 与 <code>network.egress_ip</code> 动作仍在</td><td>客户端 <code>TradingApi.egressIp</code> 用 GET（全局代理）/POST（<code>none</code> / <code>custom</code>）探测，供「添加交易所 API Key」卡片显示与复制；宿主的 <code>network.egress_ip</code> 动作仍供 agent 与诊断</td></tr>
+            <tr><td>宿主的出口 IP</td><td><code>/egress-ip</code> 路由、<code>runtime.egressIp()</code> 与 <code>network.egress_ip</code> 动作仍在</td><td>客户端 <code>TradingApi.egressIp</code> 用 GET（全局代理）/POST（<code>none</code> / <code>custom</code>）探测，返回 <code>ipv4</code> / <code>ipv6</code> 两族地址供「添加交易所 API Key」卡片分行显示与复制；宿主的 <code>network.egress_ip</code> 动作仍供 agent 与诊断</td></tr>
           </tbody>
         </table>
       </div>
