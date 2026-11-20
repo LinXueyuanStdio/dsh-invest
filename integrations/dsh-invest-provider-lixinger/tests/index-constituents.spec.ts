@@ -47,6 +47,7 @@ describe('lixinger:index-constituents', () => {
     expect(calls[0]?.init?.method).toBe('POST');
     expect(bodyOf(calls[0])).toMatchObject({ stockCodes: ['000300'], date: 'latest' });
     expect(payload).toEqual({
+      market: 'cn',
       index: '000300',
       rows: [
         { code: '600519', name: '贵州茅台' },
@@ -56,10 +57,31 @@ describe('lixinger:index-constituents', () => {
     });
   });
 
+  it('港股：走 /api/hk/index/constituents，代码大写', async () => {
+    const { port, calls } = fakePort(() => ({
+      status: 200,
+      body: {
+        code: 1,
+        data: [{
+          stockCode: 'HSI',
+          constituents: [{ stockCode: '00001', stockName: { cmn_hans_cn: '长和', en: 'CKH' } }],
+        }],
+      },
+    }));
+    const payload = await read(
+      providerOf(INDEX_CONSTITUENTS_DATASET),
+      { market: 'hk', index: 'hsi' },
+      port,
+    );
+    expect(calls[0]?.url).toBe('https://open.lixinger.com/api/hk/index/constituents');
+    expect(bodyOf(calls[0])['stockCodes']).toEqual(['HSI']);
+    expect(payload).toEqual({ market: 'hk', index: 'HSI', rows: [{ code: '00001', name: '长和' }] });
+  });
+
   it('下游自己回 data: [] 时是空表（让上层回退下一个源）', async () => {
     const { port } = fakePort(() => ({ status: 200, body: { code: 1, data: [] } }));
     await expect(read(providerOf(INDEX_CONSTITUENTS_DATASET), { index: '000688' }, port))
-      .resolves.toEqual({ index: '000688', rows: [] });
+      .resolves.toEqual({ market: 'cn', index: '000688', rows: [] });
   });
 
   it('缺少 constituents 是 upstream-error；坏代码是 bad-args', async () => {

@@ -30,6 +30,18 @@ export const COMPANY_FINANCIALS_DATASET = 'lixinger:company-financials';
 /** 公募基金/ETF 的基础信息。 */
 export const FUND_PROFILE_DATASET = 'lixinger:fund-profile';
 
+/** 指数 K 线（日频，不复权/全收益两种）。 */
+export const INDEX_CANDLESTICK_DATASET = 'lixinger:index-candlestick';
+
+/** 公司资料（A 股 / 港股）。 */
+export const COMPANY_PROFILE_DATASET = 'lixinger:company-profile';
+
+/** 公司分红历史（A 股 / 港股 / 美股）。 */
+export const COMPANY_DIVIDEND_DATASET = 'lixinger:company-dividend';
+
+/** 基金分红历史。 */
+export const FUND_DIVIDEND_DATASET = 'lixinger:fund-dividend';
+
 /** 公募基金/ETF 的净值序列。 */
 export const FUND_NET_VALUE_DATASET = 'lixinger:fund-net-value';
 
@@ -59,6 +71,8 @@ export interface TrackingFundPayload {
 
 /** `lixinger:index-fundamental`：一个指数最近一个交易日的估值与分位。 */
 export interface IndexFundamentalPayload {
+  readonly market: 'cn' | 'hk' | 'us';
+  /** 归一后的指数代码（A 股 6 位 / 港股大写 / 美股可带前导点）。 */
   readonly index: string;
   /** 数据日期 YYYY-MM-DD（北京时间）；上游没有当日数据时缺席。 */
   readonly asOf?: string;
@@ -93,6 +107,7 @@ export interface ConstituentRow {
 
 /** `lixinger:index-constituents` 的载荷。 */
 export interface IndexConstituentsPayload {
+  readonly market: 'cn' | 'hk' | 'us';
   readonly index: string;
   /** 上游 `date: latest` 的返回没有日期字段，所以没有 `asOf`。 */
   readonly rows: readonly ConstituentRow[];
@@ -185,4 +200,86 @@ export interface FundNetValuePoint {
 export interface FundNetValuePayload {
   readonly ticker: string;
   readonly rows: readonly FundNetValuePoint[];
+}
+
+// ── index-candlestick ──────────────────────────────────────────────────────
+
+/** 一根日 K；`change` 上游口径不稳（百分数还是小数要看接口），所以不带。 */
+export interface CandlestickRow {
+  readonly date: string;
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly close: number;
+  /** 成交量（股/份，上游原值）。 */
+  readonly volume?: number;
+  /** 成交金额（元，上游原值）。 */
+  readonly amount?: number;
+}
+
+/** `lixinger:index-candlestick` 的载荷（按日期从新到旧）。 */
+export interface IndexCandlestickPayload {
+  readonly market: 'cn' | 'hk' | 'us';
+  readonly index: string;
+  /** `normal` 不复权 / `total_return` 全收益。 */
+  readonly type: 'normal' | 'total_return';
+  readonly rows: readonly CandlestickRow[];
+}
+
+// ── company-profile ────────────────────────────────────────────────────────
+
+/**
+ * `lixinger:company-profile`：公司资料。
+ *
+ * A 股与港股给的是**不同字段子集**（A 股有省市与实控人，港股有上市日、主席、
+ * 注册地、摘要），所以这里全是可选字段；没有的就不出现。
+ */
+export interface CompanyProfilePayload {
+  readonly market: 'cn' | 'hk';
+  readonly ticker: string;
+  readonly companyName?: string;
+  readonly city?: string;
+  readonly province?: string;
+  readonly actualControllerName?: string;
+  readonly listingDate?: string;
+  readonly fiscalYearEnd?: string;
+  readonly chairman?: string;
+  readonly listingCategory?: string;
+  readonly registeredAddress?: string;
+  readonly officeAddress?: string;
+  readonly summary?: string;
+}
+
+// ── company-dividend / fund-dividend ───────────────────────────────────────
+
+/** 一次分红。不同市场给不同字段：A 股送转齐全，港股只有一条文字说明与每股股息。 */
+export interface DividendRow {
+  /** 公告/方案日期。 */
+  readonly date: string;
+  readonly fsEndDate?: string;
+  readonly registerDate?: string;
+  readonly exDate?: string;
+  readonly paymentDate?: string;
+  readonly currency?: string;
+  /** 每股股息（元/港元/美元；港股有些条是 0，看 `content`）。 */
+  readonly dividendPerShare?: number;
+  /** 分红总额。 */
+  readonly dividendAmount?: number;
+  readonly bonusSharesFromProfit?: number;
+  readonly bonusSharesFromCapitalReserve?: number;
+  /** 港股/部分 A 股的原始说明（如「末期息HKD 5.30」）。 */
+  readonly content?: string;
+}
+
+/** `lixinger:company-dividend` 的载荷（按日期从新到旧）。 */
+export interface CompanyDividendPayload {
+  readonly market: 'cn' | 'hk' | 'us';
+  readonly ticker: string;
+  readonly rows: readonly DividendRow[];
+}
+
+/** `lixinger:fund-dividend` 的载荷（按日期从新到旧）。 */
+export interface FundDividendPayload {
+  readonly ticker: string;
+  readonly rows: readonly DividendRow[];
 }

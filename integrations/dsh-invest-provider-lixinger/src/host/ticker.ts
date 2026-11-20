@@ -42,6 +42,36 @@ export function tickerOf(area: LixingerArea, raw: unknown): string | undefined {
 }
 
 /**
+ * 归一一支**指数**的写法。
+ *
+ * 与个股不同：A 股指数是 6 位数字；港股指数是大写字母（`HSI` / `HSCEI`）；
+ * 美股指数允许前导点（理杏仁的标普 500 就是 `.INX`）。
+ * @param area - 市场。
+ * @param raw - 代码。
+ * @returns 归一后的代码；形状不合法时 undefined。
+ */
+export function indexTickerOf(area: LixingerArea, raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const text = raw.trim();
+  if (text === '') return undefined;
+  if (area === 'cn') return /^\d{6}$/.test(text) ? text : undefined;
+  const upper = text.toUpperCase();
+  if (area === 'hk') return /^[A-Z][A-Z0-9]{1,9}$/.test(upper) ? upper : undefined;
+  return /^\.?[A-Z][A-Z0-9.]{0,9}$/.test(upper) ? upper : undefined;
+}
+
+/**
+ * 指数代码参数错误的可读说明。
+ * @param area - 市场。
+ * @returns 一句话。
+ */
+export function indexHintOf(area: LixingerArea): string {
+  if (area === 'hk') return 'ticker 必须是港股指数代码（如 HSI / HSCEI）。';
+  if (area === 'us') return 'ticker 必须是美股指数代码（如 .INX）。';
+  return 'ticker 必须是 6 位 A 股指数代码（如 000300）。';
+}
+
+/**
  * 参数错误的可读说明。
  * @param area - 市场。
  * @returns 一句话。

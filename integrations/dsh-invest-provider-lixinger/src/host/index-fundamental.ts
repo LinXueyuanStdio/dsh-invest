@@ -11,7 +11,7 @@
  */
 
 import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
-import { INDEX_FUNDAMENTAL_PATH, PLUGIN_NAME } from '../shared/descriptor.ts';
+import { AREA_PATHS, PLUGIN_NAME } from '../shared/descriptor.ts';
 import {
   INDEX_FUNDAMENTAL_DATASET,
   type IndexFundamentalPayload,
@@ -20,9 +20,7 @@ import { latestWindow } from './clock.ts';
 import { LixingerError, classifyLixingerError } from './errors.ts';
 import { callLixinger } from './http.ts';
 import { dateOf, isRecord, numberOf, percentOf, textOf } from './parse.ts';
-
-/** 指数是 6 位数字。 */
-const INDEX_CODE = /^\d{6}$/;
+import { areaOf, indexHintOf, indexTickerOf } from './ticker.ts';
 
 /**
  * 要哪些指标。
@@ -51,9 +49,14 @@ const METRICS = [
  * @param row - 上游 `data[0]`。
  * @returns 载荷。
  */
-function payloadOf(index: string, row: Record<string, unknown>): IndexFundamentalPayload {
+function payloadOf(
+  area: 'cn' | 'hk' | 'us',
+  index: string,
+  row: Record<string, unknown>,
+): IndexFundamentalPayload {
   const asOf = dateOf(row['date']);
   return {
+    market: area,
     index,
     ...(asOf === undefined ? {} : { asOf }),
     ...(numberOf(row['pe_ttm.mcw']) === undefined ? {} : { peTtm: numberOf(row['pe_ttm.mcw']) }),
@@ -95,19 +98,23 @@ export function indexFundamentalDataset(token: () => Promise<string>, now: () =>
       zh: '理杏仁指数估值：PE-TTM / PB / PS-TTM / 股息率与 10 年分位（需 Token）',
       en: 'Lixinger index valuation: PE-TTM / PB / PS-TTM / dividend yield with 10-year percentiles (token required)',
     },
-    params: { index: { type: 'string', description: '6 位指数代码，如 000300' } },
+    params: {
+      index: { type: 'string', description: '指数代码：A 股 6 位 / 港股大写 / 美股可带前导点' },
+      market: { type: 'string', description: '市场：cn（默认）/ hk / us' },
+    },
     // 日频数据：1h 地板 + 6h 缓存，别按行情节奏轮询。
     minIntervalMs: 3_600_000,
     cacheTtlMs: 21_600_000,
     classifyError: classifyLixingerError,
     async read(ctx: DatasetReadContext): Promise<IndexFundamentalPayload> {
-      const raw = ctx.params['index'];
-      const index = typeof raw === 'string' ? raw.trim() : '';
-      if (!INDEX_CODE.test(index)) {
-        throw new LixingerError('bad-args', 'index 必须是 6 位指数代码（如 000300）。');
+      const area = areaOf(ctx.params['market']);
+      if (area === undefined) {
+        throw new LixingerError('bad-args', 'market 只能是 cn / hk / us。');
       }
+      const index = indexTickerOf(area, ctx.params['index']);
+      if (index === undefined) throw new LixingerError('bad-args', indexHintOf(area));
       const data = await callLixinger(ctx, {
-        path: INDEX_FUNDAMENTAL_PATH,
+        path: AREA_PATHS[area].indexFundamental,
         body: {
           stockCodes: [index],
           ...latestWindow(now()),
@@ -122,7 +129,7 @@ export function indexFundamentalDataset(token: () => Promise<string>, now: () =>
       }
       const latest = data[0];
       // 窗口里没有交易日 = 这个指数这段时间没有数据，是空表不是故障。
-      if (latest === undefined) return { index };
+      if (latest === undefined) return { market: area, index };
       if (!isRecord(latest)) {
         throw new LixingerError('upstream-error', '理杏仁指数估值返回了非对象行。');
       }
@@ -130,7 +137,7 @@ export function indexFundamentalDataset(token: () => Promise<string>, now: () =>
       if (code !== undefined && code !== index) {
         throw new LixingerError('upstream-error', `理杏仁指数估值返回了不同指数（${code}）。`);
       }
-      return payloadOf(index, latest);
+      return payloadOf(area, index, latest);
     },
   };
 }

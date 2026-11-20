@@ -48,6 +48,7 @@ describe('lixinger:index-fundamental', () => {
     expect(body['metricsList']).not.toContain('pe_ttm.mcw.cvpos');
 
     expect(payload).toEqual({
+      market: 'cn',
       index: '000300',
       asOf: '2026-11-20',
       peTtm: ROW['pe_ttm.mcw'],
@@ -67,7 +68,7 @@ describe('lixinger:index-fundamental', () => {
   it('窗口里没有交易日 → 只回显身份，不算错误', async () => {
     const { port } = fakePort(() => ({ status: 200, body: { code: 1, data: [] } }));
     await expect(read(providerOf(INDEX_FUNDAMENTAL_DATASET), { index: '000688' }, port))
-      .resolves.toEqual({ index: '000688' });
+      .resolves.toEqual({ market: 'cn', index: '000688' });
   });
 
   it('缺字段不补 0；返回了别的指数是 upstream-error', async () => {
@@ -76,7 +77,7 @@ describe('lixinger:index-fundamental', () => {
       body: { code: 1, data: [{ date: '2026-11-20T00:00:00+08:00', 'pe_ttm.mcw': 12.1, stockCode: '000300' }] },
     }));
     await expect(read(providerOf(INDEX_FUNDAMENTAL_DATASET), { index: '000300' }, partial.port))
-      .resolves.toEqual({ index: '000300', asOf: '2026-11-20', peTtm: 12.1 });
+      .resolves.toEqual({ market: 'cn', index: '000300', asOf: '2026-11-20', peTtm: 12.1 });
 
     const wrong = fakePort(() => ({ status: 200, body: { code: 1, data: [{ ...ROW, stockCode: '000905' }] } }));
     await expect(read(providerOf(INDEX_FUNDAMENTAL_DATASET), { index: '000300' }, wrong.port))
@@ -89,6 +90,28 @@ describe('lixinger:index-fundamental', () => {
       .rejects.toMatchObject({ code: 'bad-args' });
     await expect(read(providerOf(INDEX_FUNDAMENTAL_DATASET), { index: '000300' }, port))
       .rejects.toMatchObject({ code: 'rate-limited' });
+  });
+
+  it('港股/美股走各自的 /index/fundamental 端点，指标仍是 mcw 口径', async () => {
+    for (const [market, code, api] of [
+      ['hk', 'hsi', 'hk'],
+      ['us', '.inx', 'us'],
+    ] as const) {
+      const { port, calls } = fakePort(() => ({
+        status: 200,
+        body: { code: 1, data: [{ ...ROW, stockCode: code.toUpperCase() }] },
+      }));
+      const payload = await read(
+        providerOf(INDEX_FUNDAMENTAL_DATASET),
+        { market, index: code },
+        port,
+      );
+      expect(calls[0]?.url).toBe(`https://open.lixinger.com/api/${api}/index/fundamental`);
+      const body = bodyOf(calls[0]);
+      expect(body['stockCodes']).toEqual([code.toUpperCase()]);
+      expect(body['metricsList']).toContain('pe_ttm.y10.mcw.cvpos');
+      expect(payload).toMatchObject({ market, index: code.toUpperCase(), peTtm: ROW['pe_ttm.mcw'] });
+    }
   });
 
   it('分位点用固定时钟算窗口（不是进程本地时区）', async () => {

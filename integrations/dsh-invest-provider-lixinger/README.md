@@ -5,12 +5,16 @@
 | dataset | 内容 | 参数 |
 |---|---|---|
 | `lixinger:tracking-fund` | 某个指数的跟踪基金，过滤出场内 ETF | `index`：6 位指数代码，如 `000300` |
-| `lixinger:index-fundamental` | 指数估值（PE-TTM/PB/PS-TTM/股息率）与 10 年/5 年分位 | `index` |
-| `lixinger:index-constituents` | 指数样本名单（**无权重**） | `index` |
+| `lixinger:index-fundamental` | 指数估值（PE-TTM/PB/PS-TTM/股息率）与 10 年/5 年分位，**A 股 / 港股 / 美股** | `index` + `market`（`cn` 默认 / `hk` / `us`） |
+| `lixinger:index-constituents` | 指数样本名单（**无权重**），A 股 / 港股 / 美股 | `index` + `market` |
+| `lixinger:index-candlestick` | 指数日 K（`normal` 不复权 / `total_return` 全收益），最近 N 根 | `index` + `market`、`type?`、`days?` |
 | `lixinger:company-fundamental` | 个股估值（PE-TTM/PB/PS-TTM/股息率）与 10 年分位，**A 股 / 港股 / 美股** | `ticker` + `market`（`cn` 默认 / `hk` / `us`） |
 | `lixinger:company-financials` | 最近 5 期年报指标（营收/归母净利/扣非/毛利率/ROE/资产负债率/EPS/经营现金流），A 股 / 港股 / 美股 | `ticker` + `market` |
+| `lixinger:company-profile` | 公司资料（省市/实控人 或 上市日/主席/注册地/摘要） | `ticker` + `market`（**cn / hk**；美股不覆盖） |
+| `lixinger:company-dividend` | 公司分红历史（每股股息/总额/除息日/送转/说明），A 股 / 港股 / 美股 | `ticker` + `market`、`years?` |
 | `lixinger:fund-profile` | 公募基金/ETF 资料：类型、场内场外、成立日、退市日 | `ticker`：6 位基金代码 |
 | `lixinger:fund-net-value` | 基金净值序列（最近 N 个交易日，默认 30、上限 250） | `ticker`、`days?` |
+| `lixinger:fund-dividend` | 基金分红历史（每份分红 + 除息日） | `ticker`、`years?` |
 
 界面上的三处落点（都在 `dsh-invest-market`）：
 
@@ -85,8 +89,13 @@
 
 ## 已知限制
 
-- 指数面只接 **A 股指数**（港股/美股指数端点存在，但界面没有对应指数页，暂不接）。
-- 个股面覆盖 A 股 / 港股 / 美股；港股/美股的财报指标比 A 股少（没有加权 ROE）。
+- 指数面覆盖 A 股 / 港股 / 美股（上游的美股指数只有标普 500，代码 `.INX`）；界面暂时只
+  有 A 股指数页，港股/美股指数目前是给 agent/CLI 用的 dataset。
+- 个股面覆盖 A 股 / 港股 / 美股；港股/美股的财报指标比 A 股少（没有加权 ROE 与扣非净利）。
+- **公司资料没有美股**：上游该端点对美股直接 500（`CompanyNameChangeDao` not found），
+  本包对 `market: us` 先回 `not-covered`，不去撞它。
+- **员工构成没接**：`/api/cn/company/employee` 在试用 Token 下稳定回 TypeError（上游 bug），
+  等它修好再上。
 - 指数成分没有权重（上游不给）；要权重走 `cnindex:*` 或东财。
 - 个股估值分位用的是近 10 年；5 年口径没接（同一次请求里加指标要 ×2 的载荷，界面也放不下）。
 - 三表全文（利润表/资产负债表/现金流量表的每个科目）没接 —— 见上面的「财报指标」。

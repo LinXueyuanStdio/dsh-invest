@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+- `index-fundamental` / `index-constituents` 增加 `market`（`cn` 默认 / `hk` / `us`）。
+  港股指数代码是大写（`HSI`），美股允许前导点（`.INX`）。
+- 新增 `index-candlestick`：指数日 K，`normal` 不复权 / `total_return` 全收益，
+  默认 120 根、上限 500（上游没有 `limit`，按自然日窗口取回再切）。
+- 新增 `company-profile`（cn / hk；美股上游未实现 → `not-covered`）与
+  `company-dividend`（cn / hk / us；港股「无股息」记录保留原文）。
+- 新增 `fund-dividend`：基金每份分红 + 除息日，默认回溯 5 年、上限 10 年。
+- 指数载荷开始回显 `market`。
+
 ## 0.4.0
 
 - `company-fundamental` / `company-financials` 增加 `market` 参数（`cn` 默认 / `hk` / `us`），

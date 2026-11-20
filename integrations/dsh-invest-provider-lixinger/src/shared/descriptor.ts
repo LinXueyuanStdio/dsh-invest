@@ -31,31 +31,56 @@ export const INDEX_CONSTITUENTS_PATH = '/api/cn/index/constituents';
 export type LixingerArea = 'cn' | 'hk' | 'us';
 
 /**
- * 一个市场的三个公司端点。
+ * 一个市场下的公司端点与指数端点。
  *
- * 上游按地区把同一套面拆成 `/api/cn/...`、`/api/hk/...`、`/api/us/...`；
- * 财报类型（`fsTableType`）的取值与端点拼法在三个地区一致，但**支持的具体指标
- * 不完全一致**（境外没有 `y.ps.wroe.t`），所以指标集合按地区拼。
+ * 上游按地区把同一套面拆成 `/api/cn/...`、`/api/hk/...`、`/api/us/...`。
+ * 公司面三个地区都有估值/财报（指标集合略有差异）；指数面三个地区都有信息/估值/
+ * 成分/K 线。公司资料只有 A 股与港股（美股上游没实现），分红三个地区都有。
  */
 export const AREA_PATHS: Readonly<Record<LixingerArea, {
   readonly info: string;
   readonly fundamental: string;
   readonly fs: string;
+  readonly profile: string;
+  readonly dividend: string;
+  readonly index: string;
+  readonly indexFundamental: string;
+  readonly indexConstituents: string;
+  readonly indexCandlestick: string;
 }>> = {
   cn: {
     info: '/api/cn/company',
     fundamental: '/api/cn/company/fundamental',
     fs: '/api/cn/company/fs',
+    profile: '/api/cn/company/profile',
+    dividend: '/api/cn/company/dividend',
+    index: '/api/cn/index',
+    indexFundamental: '/api/cn/index/fundamental',
+    indexConstituents: '/api/cn/index/constituents',
+    indexCandlestick: '/api/cn/index/candlestick',
   },
   hk: {
     info: '/api/hk/company',
     fundamental: '/api/hk/company/fundamental',
     fs: '/api/hk/company/fs',
+    profile: '/api/hk/company/profile',
+    dividend: '/api/hk/company/dividend',
+    index: '/api/hk/index',
+    indexFundamental: '/api/hk/index/fundamental',
+    indexConstituents: '/api/hk/index/constituents',
+    indexCandlestick: '/api/hk/index/candlestick',
   },
   us: {
     info: '/api/us/company',
     fundamental: '/api/us/company/fundamental',
     fs: '/api/us/company/fs',
+    // 上游没有实现美股的公司资料（`CompanyNameChangeDao` 报 not found），调用会 500。
+    profile: '',
+    dividend: '/api/us/company/dividend',
+    index: '/api/us/index',
+    indexFundamental: '/api/us/index/fundamental',
+    indexConstituents: '/api/us/index/constituents',
+    indexCandlestick: '/api/us/index/candlestick',
   },
 };
 
@@ -64,6 +89,9 @@ export const FUND_PATH = '/api/cn/fund';
 
 /** 公募基金净值。 */
 export const FUND_NET_VALUE_PATH = '/api/cn/fund/net-value';
+
+/** 公募基金分红。 */
+export const FUND_DIVIDEND_PATH = '/api/cn/fund/dividend';
 
 /**
  * 凭据引用名。
