@@ -832,10 +832,10 @@ describe('apply 的接线', () => {
     expect(new Set(names).size).toBe(names.length);
     expect(names).toEqual(expect.arrayContaining([
       'account.list', 'account.status', 'account.create', 'strategy.list', 'strategy.status',
-      'strategy.create', 'run.create', 'run.start', 'run.pause', 'run.stop', 'run.resume',
-      'run.status', 'run.list', 'run.report', 'run.logs', 'trigger.add', 'trigger.remove',
+      'strategy.create', 'session.create', 'session.start', 'session.pause', 'session.stop', 'session.resume',
+      'session.status', 'session.list', 'session.report', 'session.logs', 'trigger.add', 'trigger.remove',
       'trigger.list', 'trigger.observe', 'signal.emit', 'trade.place', 'trade.status',
-      'trade.open_orders', 'trade.history', 'trade.cancel', 'executor.list', 'risk.list', 'run.reconcile', 'backtest.run',
+      'trade.open_orders', 'trade.history', 'trade.cancel', 'executor.list', 'risk.list', 'session.reconcile', 'backtest.run',
       'detail.read', 'detail.providers',
     ]));
     expect(manifest.client).toEqual({ connected: false, paths: [] });

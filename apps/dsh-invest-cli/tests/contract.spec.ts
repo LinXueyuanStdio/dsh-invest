@@ -24,12 +24,12 @@ it('核心真实形状的一条动作能被 CLI 原样投影（多点号）', ()
   // 字段名逐个来自核心的 InvestActionInfo；类型由 `satisfies` 钉住，不是复制一份。
   // 这条测的是运行期投影不吃形状差异（多点号不被二次切分）。
   const sample = {
-    name: 'run.unknown.resolve',
+    name: 'session.unknown.resolve',
     side: 'host',
     title: 't',
     args: { type: 'object' },
     idempotency: 'mutable',
   } satisfies InvestActionInfo;
 
-  expect(commandOf(sample)).toEqual({ group: 'run', verb: 'unknown.resolve' });
+  expect(commandOf(sample)).toEqual({ group: 'session', verb: 'unknown.resolve' });
 });

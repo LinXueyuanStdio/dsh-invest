@@ -577,7 +577,7 @@ export function createChannel(options: ChannelOptions = {}): Channel {
       /*
        * 用 `candidateEntries` 而不是严格的 key 相等：**还没自报 ready 的连接也要算**。
        *
-       * 这是 2026-11-01 实测出来的：agent 已经 `run.start` 成功，页面却是旧状态，
+       * 这是 2026-11-01 实测出来的：agent 已经 `session.start` 成功，页面却是旧状态，
        * 只有手动刷新才变。原因就是那条连接 `connected: true` 但 `paths: []` ——
        * 页面开着、ready 还没到，`entry.sessionId` 仍是 undefined，严格相等直接把它
        * 跳过，通知打在空处。而同一个函数族的 `navigate` 早就用了宽松匹配，两者的
