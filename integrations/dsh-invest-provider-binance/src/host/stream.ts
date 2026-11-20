@@ -89,7 +89,7 @@ function coinmTickerOf(ticker: string): string {
  * 单个流是 `{e:'kline',k:{…}}`;组合流多包一层 `{stream,data}`。`x` 是上游
  * 自己的「这根已收盘」,比按时间猜可靠。
  */
-export function parseBinanceFrame(payload: unknown): StreamBar[] {
+export function parseBinanceFrame(payload: unknown, volumeField: 'v' | 'q' = 'v'): StreamBar[] {
   const outer = recordOf(payload);
   if (outer === undefined) return [];
   const frame = recordOf(outer['data']) ?? outer;
@@ -103,7 +103,7 @@ export function parseBinanceFrame(payload: unknown): StreamBar[] {
   if (time === undefined || open === undefined || high === undefined || low === undefined || close === undefined) {
     return [];
   }
-  const volume = numberOf(k['v']);
+  const volume = numberOf(k[volumeField]);
   return [{
     bar: { time, open, high, low, close, ...(volume === undefined ? {} : { volume }) },
     closed: k['x'] === true,
@@ -121,6 +121,7 @@ export function binanceStream(
   origin: string,
   path = '/ws',
   channelTicker: (ticker: string) => string = (ticker) => tickerOf(ticker).toLowerCase(),
+  volumeField: 'v' | 'q' = 'v',
 ): BinanceStream {
   /** 一条 kline 频道的名字(不含 URL);周期不支持时 undefined。 */
   const klineChannel = (query: { readonly ticker: string; readonly timeframe: string }): string | undefined => {
@@ -135,7 +136,7 @@ export function binanceStream(
       if (channel === undefined) return undefined;
       return `${origin}${path}/${channel}`;
     },
-    parse: parseBinanceFrame,
+    parse: (payload) => parseBinanceFrame(payload, volumeField),
     /*
      * 合并流:一条连接装多条频道。即使只有一条频道也走 `/stream?streams=`,
      * 否则第二条频道进来就只能重连,而重连会把第一条也断掉。
@@ -187,7 +188,11 @@ export function binanceStreams(): {
   return {
     spot: binanceStream('binance', 'wss://data-stream.binance.vision'),
     futures: binanceStream('binance-usdm', 'wss://fstream.binance.com'),
-    coinm: binanceStream('binance-coinm', 'wss://dstream.binance.com', '/ws', coinmTickerOf),
+    /*
+     * COIN-M 的 kline 帧里 `v` 是**张数**、`q` 才是币量（与 REST 的第 6/8 列同义）。
+     * 用 `v` 会让最新一根的 volume 比历史大三个数量级，而界面只表现为「成交量跳变」。
+     */
+    coinm: binanceStream('binance-coinm', 'wss://dstream.binance.com', '/ws', coinmTickerOf, 'q'),
     testnet: binanceStream('binance-testnet', 'wss://stream.testnet.binance.vision'),
   };
 }

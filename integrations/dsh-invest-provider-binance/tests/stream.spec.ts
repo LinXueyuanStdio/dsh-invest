@@ -42,6 +42,14 @@ describe('Binance 推送', () => {
       .toBe('btcusd_perp@kline_1m');
   });
 
+  it('COIN-M 的推送帧取 q（币量），不是 v（张数）', () => {
+    const frame = { e: 'kline', k: { t: 1, o: '1', h: '2', l: '0.5', c: '1.5', v: '206305', q: '348.19', x: false } };
+    // 上游实测：v=张数、q=币量（与 REST 第 6/8 列同义）
+    expect(binanceStreams().coinm.parse(frame)[0]).toMatchObject({ bar: { volume: 348.19 } });
+    // 现货/永续仍取 v（基础币量）。
+    expect(binanceStreams().spot.parse(frame)[0]).toMatchObject({ bar: { volume: 206305 } });
+  });
+
   it('不支持的周期拼不出 URL（调用方回退轮询）', () => {
     expect(binanceStream('binance', 'wss://example').url({ ticker: 'BTCUSDT', timeframe: '2' }))
       .toBeUndefined();

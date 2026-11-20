@@ -43,6 +43,7 @@ node packages/dsh-invest/scripts/migrate-binance-identity.mjs <workspace> --writ
 | 24h 快照 `quoteVolume` | USD | `baseVolume × weightedAvgPrice` |
 | 24h 量 / 额（详情） | 币 / USD | 同上两个字段 |
 | 盘口数量 | **币**（已换算） | dapi 给的是张；按 `张 × contractSize / price` 折算，面值读不到就报可重试的失败 |
+| 推送帧 `volume` | **币** | kline 帧里 `v` 是张数、`q` 才是币量（与 REST 第 6/8 列同义）；取错会让最新一根跳三个数量级 |
 
 交易面（下单 / 持仓 / 风控白名单）用另一套写法：行情面 ticker 由
 `execution.instrumentIdOf` 折成 `BTC/USD:BTC`（反向永续）或 `BTC/USDT`（现货与
