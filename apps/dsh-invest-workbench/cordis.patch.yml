@@ -72,6 +72,10 @@
     - id: dsh-invest-provider-cnindex
       name: dsh-invest-provider-cnindex
 
+    # ── 指数相关 ETF:理杏仁跟踪基金(dataset `lixinger:tracking-fund`)──────
+    - id: dsh-invest-provider-lixinger
+      name: dsh-invest-provider-lixinger
+
     # ── A 股公告:巨潮资讯(详情面板的 `announcements` section)──────────────
     - id: dsh-invest-provider-cninfo
       name: dsh-invest-provider-cninfo

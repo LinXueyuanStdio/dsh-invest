@@ -1,5 +1,6 @@
 /**
- * 指数「相关 ETF」tab：Lixinger 的 tracking-fund 反向表，过滤出 ETF。
+ * 指数「相关 ETF」tab：订阅 `lixinger:tracking-fund`（理杏仁的跟踪基金反向表，
+ * 上游已过滤出场内 ETF）。这里只认 dataset id，不认识理杏仁的协议。
  *
  * @module dsh-invest-market/client/detail-tabs/related-etfs
  */
@@ -24,7 +25,7 @@ function RelatedBody(props: {
   const state = useDetailDataset<RelatedEtfsPayload>(
     props.deps.data,
     props.deps.cache,
-    { id: 'eastmoney:related-etfs', params: { index } },
+    { id: 'lixinger:tracking-fund', params: { index } },
   );
   const rows = state.status === 'ready' ? state.value.rows : [];
   return (

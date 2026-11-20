@@ -56,7 +56,7 @@ describe('market:related-etfs', () => {
     const open = vi.fn();
     mounted = mount(tab(fake.api, open));
     await settle();
-    expect(fake.calls[0]).toEqual({ id: 'eastmoney:related-etfs', params: { index: '000300' } });
+    expect(fake.calls[0]).toEqual({ id: 'lixinger:tracking-fund', params: { index: '000300' } });
     expect(mounted.text()).toContain('沪深300ETF');
     await flush(() => {
       (mounted!.queryAll('.dsh-invest-market-board-row')[1] as HTMLElement | undefined)?.click();
