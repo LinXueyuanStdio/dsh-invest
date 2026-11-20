@@ -10,33 +10,19 @@
  */
 
 import type { DatasetProvider, DatasetReadContext } from 'dsh-invest';
-import { COMPANY_FUNDAMENTAL_PATH, COMPANY_INFO_PATH, PLUGIN_NAME } from '../shared/descriptor.ts';
+import { COMPANY_FUNDAMENTAL_PATH, PLUGIN_NAME } from '../shared/descriptor.ts';
 import {
   COMPANY_FUNDAMENTAL_DATASET,
   type CompanyFundamentalPayload,
 } from '../shared/dataset.ts';
 import { latestWindow } from './clock.ts';
+import { fetchCompanyInfo, fsSegmentOf, type CompanyInfo } from './company-info.ts';
 import { LixingerError, classifyLixingerError } from './errors.ts';
 import { callLixinger } from './http.ts';
 import { dateOf, isRecord, numberOf, percentOf, textOf } from './parse.ts';
 
 /** A 股代码：6 位数字。 */
 const STOCK_CODE = /^\d{6}$/;
-
-/**
- * 财报类型 → 端点后缀。
- *
- * 与上游文档的取值一致；`hybrid` 只出现在指数上，公司侧没有对应的端点，
- * 所以不在这张表里。
- */
-const FS_SEGMENTS: Readonly<Record<string, string>> = {
-  non_financial: 'non_financial',
-  bank: 'bank',
-  security: 'security',
-  insurance: 'insurance',
-  reit: 'reit',
-  other_financial: 'other_financial',
-};
 
 /**
  * 要哪些指标。
@@ -55,48 +41,6 @@ const METRICS = [
   'mc',
   'sp',
 ] as const;
-
-/** 查财报类型时真正用到的那几个字段。 */
-interface CompanyInfo {
-  readonly name?: string;
-  readonly fsTableType: string;
-}
-
-/**
- * 查一次基础信息，拿 `fsTableType`。
- * @param ctx - dataset 读取上下文。
- * @param ticker - 6 位代码。
- * @param token - 已解析的 Token。
- * @returns 名称与财报类型。
- */
-async function infoOf(
-  ctx: DatasetReadContext,
-  ticker: string,
-  token: string,
-): Promise<CompanyInfo> {
-  const data = await callLixinger(ctx, {
-    path: COMPANY_INFO_PATH,
-    body: { stockCodes: [ticker] },
-    token,
-    what: '理杏仁公司信息',
-  });
-  if (!Array.isArray(data)) {
-    throw new LixingerError('upstream-error', '理杏仁公司信息缺少 data 数组。');
-  }
-  const first = data[0];
-  if (first === undefined) {
-    throw new LixingerError('not-covered', `理杏仁没有 ${ticker} 这只股票的基础信息。`);
-  }
-  if (!isRecord(first)) {
-    throw new LixingerError('upstream-error', '理杏仁公司信息返回了非对象行。');
-  }
-  const fsTableType = textOf(first['fsTableType']);
-  if (fsTableType === undefined) {
-    throw new LixingerError('not-covered', `理杏仁没有 ${ticker} 的财报类型，无法选估值口径。`);
-  }
-  const name = textOf(first['name']);
-  return { ...(name === undefined ? {} : { name }), fsTableType };
-}
 
 /**
  * 最新一行 → 载荷。
@@ -163,8 +107,8 @@ export function companyFundamentalDataset(token: () => Promise<string>, now: () 
       }
       // 一次读取只解一次 Token：两次调用之间用户改设置，不该出现半新半旧。
       const accessToken = await token();
-      const info = await infoOf(ctx, ticker, accessToken);
-      const segment = FS_SEGMENTS[info.fsTableType];
+      const info = await fetchCompanyInfo(ctx, ticker, accessToken);
+      const segment = fsSegmentOf(info.fsTableType);
       if (segment === undefined) {
         throw new LixingerError(
           'not-covered',

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- 新增 `lixinger:company-financials`：最近 5 期年报指标（营收/归母净利/扣非/毛利率/
+  ROE/资产负债率/EPS/经营现金流）。指标按财报口径拼——银行/证券/保险没有毛利率。
+- 新增 `lixinger:fund-profile`（基金类型/场内场外/成立退市日）与
+  `lixinger:fund-net-value`（最近 N 个交易日净值）。
+- 个股「基本面」tab 增加年报指标表。
+
 ## 0.2.0
 
 - 新增三份 dataset：`lixinger:index-fundamental`（指数估值 + 10/5 年分位）、

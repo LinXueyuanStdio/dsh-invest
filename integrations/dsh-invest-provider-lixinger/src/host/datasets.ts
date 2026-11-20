@@ -1,5 +1,6 @@
 /**
- * 理杏仁的 dataset 面：指数跟踪基金、指数估值、指数成分、个股估值。
+ * 理杏仁的 dataset 面：指数跟踪基金、指数估值、指数成分、个股估值与年报财务、
+ * 基金资料与净值。
  *
  * 它们都**不是 venue**：没有 symbol / timeframe 轴，只是「某一刻的一张表」，
  * 正好是 `DatasetProvider` 的形状（`(id, params) → JSON`）。
@@ -17,10 +18,13 @@
 
 import type { DatasetProvider } from 'dsh-invest';
 import { resolveToken, type CredentialSeamLike } from './auth.ts';
+import { companyFinancialsDataset } from './company-financials.ts';
 import { companyFundamentalDataset } from './company-fundamental.ts';
 import { missingTokenError } from './errors.ts';
 import { indexConstituentsDataset } from './index-constituents.ts';
 import { indexFundamentalDataset } from './index-fundamental.ts';
+import { fundNetValueDataset } from './fund-net-value.ts';
+import { fundProfileDataset } from './fund-profile.ts';
 import { trackingFundDataset } from './tracking-fund.ts';
 
 /** 造 dataset 的可注入面（测试用；生产用缺省值）。 */
@@ -57,5 +61,8 @@ export function lixingerDatasetProviders(options: DatasetOptions = {}): DatasetP
     indexFundamentalDataset(token, now),
     indexConstituentsDataset(token),
     companyFundamentalDataset(token, now),
+    companyFinancialsDataset(token, now),
+    fundProfileDataset(token),
+    fundNetValueDataset(token, now),
   ];
 }

@@ -24,6 +24,15 @@ export const INDEX_CONSTITUENTS_DATASET = 'lixinger:index-constituents';
 /** A 股个股估值与历史分位。 */
 export const COMPANY_FUNDAMENTAL_DATASET = 'lixinger:company-fundamental';
 
+/** A 股个股的年报财务指标（多期）。 */
+export const COMPANY_FINANCIALS_DATASET = 'lixinger:company-financials';
+
+/** 公募基金/ETF 的基础信息。 */
+export const FUND_PROFILE_DATASET = 'lixinger:fund-profile';
+
+/** 公募基金/ETF 的净值序列。 */
+export const FUND_NET_VALUE_DATASET = 'lixinger:fund-net-value';
+
 // ── tracking-fund ──────────────────────────────────────────────────────────
 
 /** 一只跟踪该指数的 ETF。 */
@@ -110,4 +119,67 @@ export interface CompanyFundamentalPayload {
   readonly marketCap?: number;
   /** 股价（元）。 */
   readonly price?: number;
+}
+
+// ── company-financials ─────────────────────────────────────────────────────
+
+/** 一个报告期的财务指标；金额是元，比率是百分数。 */
+export interface FinancialPeriodRow {
+  /** 报告期 `YYYY-MM-DD`（如 `2025-12-31`）。 */
+  readonly period: string;
+  /** 上游的报告类型（`annual_report` 等）。 */
+  readonly reportType?: string;
+  /** 营业总收入。 */
+  readonly revenue?: number;
+  /** 归属于母公司普通股股东的净利润。 */
+  readonly netProfit?: number;
+  /** 扣非归母净利润。 */
+  readonly netProfitDeducted?: number;
+  /** 毛利率（百分数；银行/证券/保险没有这一项）。 */
+  readonly grossMarginPercent?: number;
+  /** 加权 ROE（百分数）。 */
+  readonly roePercent?: number;
+  /** 资产负债率（百分数）。 */
+  readonly debtRatioPercent?: number;
+  /** 基本每股收益（元）。 */
+  readonly eps?: number;
+  /** 经营活动产生的现金流量净额。 */
+  readonly operatingCashFlow?: number;
+}
+
+/** `lixinger:company-financials` 的载荷（按报告期从新到旧）。 */
+export interface CompanyFinancialsPayload {
+  readonly ticker: string;
+  readonly name?: string;
+  readonly fsTableType?: string;
+  readonly rows: readonly FinancialPeriodRow[];
+}
+
+// ── fund-profile / fund-net-value ──────────────────────────────────────────
+
+/** `lixinger:fund-profile` 的载荷。 */
+export interface FundProfilePayload {
+  readonly ticker: string;
+  readonly name?: string;
+  readonly shortName?: string;
+  /** 上游 `fundSecondLevel`：`company` / `hybrid` / `bond` / `QDII` / `reit` / `fof` / `commodity`。 */
+  readonly fundType?: string;
+  /** `sh` / `sz` 是场内，`jj` 是场外。 */
+  readonly exchange?: string;
+  /** 合同生效日 `YYYY-MM-DD`。 */
+  readonly inceptionDate?: string;
+  /** 退市日 `YYYY-MM-DD`。 */
+  readonly delistedDate?: string;
+}
+
+/** 一个交易日的净值。 */
+export interface FundNetValuePoint {
+  readonly date: string;
+  readonly netValue: number;
+}
+
+/** `lixinger:fund-net-value` 的载荷（按日期从新到旧）。 */
+export interface FundNetValuePayload {
+  readonly ticker: string;
+  readonly rows: readonly FundNetValuePoint[];
 }
