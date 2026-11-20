@@ -193,6 +193,91 @@ export const MARKET_CSS = `
   line-height: 1.5;
 }
 
+/* ── 全部分类索引 ─────────────────────────────────────────────────────── */
+
+.dsh-invest-market-categories {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-market-category-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-market-category-row[aria-current='page'] {
+  background: var(--market-card);
+}
+
+.dsh-invest-market-category-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--market-text-soft);
+  background: var(--market-card);
+}
+
+.dsh-invest-market-category-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.dsh-invest-market-category-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.dsh-invest-market-category-summary {
+  color: var(--market-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-category-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--market-muted);
+  background: var(--market-skeleton);
+  font-size: 9.5px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-category-badge.is-full {
+  color: var(--market-accent);
+  background: var(--market-accent-bg);
+}
+
+.dsh-invest-market-category-badge.is-partial {
+  color: var(--market-warn);
+  background: var(--market-warn-bg);
+}
+
 /* ── 部分覆盖页与缺口页 ───────────────────────────────────────────────── */
 
 .dsh-invest-market-global-grid.is-flat {
@@ -1588,6 +1673,10 @@ export const MARKET_CSS = `
   .dsh-invest-market-constituent-row:hover {
     background: var(--market-hover);
   }
+
+  .dsh-invest-market-category-row:hover {
+    background: var(--market-hover);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1660,6 +1749,10 @@ export const MARKET_CSS = `
 
   .dsh-invest-market-row {
     padding-block: 8px;
+  }
+
+  .dsh-invest-market-category-row {
+    min-height: 44px;
   }
 }
 `;
