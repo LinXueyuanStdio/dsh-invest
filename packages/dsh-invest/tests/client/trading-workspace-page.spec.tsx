@@ -36,6 +36,8 @@ function api(runs: readonly TradingRun[] = [run(), run({ id: 'r2', slug: 'r2', n
     async openOrders() { return []; },
     // 面包屑的 inbox 徽标每次读状态都跟着读一次审批。
     async listApprovals() { return []; },
+    // 管理页用它补「从未下载过」的执行器行。
+    async listExecutors() { return []; },
     async readAudit() { return []; },
   } as unknown as TradingApi;
 }

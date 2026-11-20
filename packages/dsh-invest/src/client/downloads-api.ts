@@ -309,7 +309,7 @@ export interface InstallationView {
   readonly id: string;
   readonly venue: string;
   readonly marketType: string;
-  readonly state: 'installing' | 'installed' | 'incomplete' | 'failed' | 'paused';
+  readonly state: 'installing' | 'installed' | 'incomplete' | 'failed' | 'paused' | 'new';
   readonly coveragePct: number;
   readonly symbolsTotal: number;
   readonly symbolsDone: number;

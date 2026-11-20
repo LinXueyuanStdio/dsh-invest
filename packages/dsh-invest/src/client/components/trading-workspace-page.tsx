@@ -22,7 +22,7 @@ import { getShell } from '../shell.ts';
 import { reportToHost } from '../diagnostics.ts';
 import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace, withSessionHeader } from '../session.ts';
 import { createDownloadsApi, type DownloadsApi, type InstallationView } from '../downloads-api.ts';
-import type { PendingApproval, TradingApi, TradingState } from '../trading-api.ts';
+import type { ExecutorInfo, PendingApproval, TradingApi, TradingState } from '../trading-api.ts';
 import { findRun, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
 import { ActivityDialog } from './activity-dialog.tsx';
 import { RunLauncher } from './run-launcher.tsx';
@@ -177,6 +177,8 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const [simulatorOpen, setSimulatorOpen] = useState(false);
   const [simulatorRow, setSimulatorRow] = useState<InstallationView | undefined>(undefined);
   const [availableInstallations, setAvailableInstallations] = useState<readonly InstallationView[] | undefined>(undefined);
+  /** 插件声明的全部本地模拟执行器；管理页用它补「从未下载过」的空行。 */
+  const [simulatorExecutors, setSimulatorExecutors] = useState<readonly ExecutorInfo[] | undefined>(undefined);
   const [wizard, setWizard] = useState(false);
   /*
    * 免责提示是创建流程的**门**:同一会话只问一次(输入 35)。已确认就直接进向导,
@@ -197,6 +199,22 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   /** 每次 +1 重读设置(在设置里加/删数据源之后)。 */
   const [settingsReload, setSettingsReload] = useState(0);
   const [backtest, setBacktest] = useState<string | undefined>(undefined);
+
+  /* 管理页要列出从未下载过的执行器：打开时读一次 /executors。 */
+  useEffect(() => {
+    if (client === undefined || typeof client.listExecutors !== 'function') {
+      // 旧宿主/测试替身没有 /executors：管理页只显示安装行，不构造「从未下载」空行。
+      setSimulatorExecutors([]);
+      return undefined;
+    }
+    let cancelled = false;
+    void client.listExecutors().then((list) => {
+      if (!cancelled) setSimulatorExecutors(list);
+    }).catch(() => {
+      if (!cancelled) setSimulatorExecutors([]);
+    });
+    return () => { cancelled = true; };
+  }, [client]);
 
   /* 打开运行弹窗时读一次已安装执行器；undefined = 还在读，弹窗不做过滤。 */
   useEffect(() => {
@@ -669,6 +687,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           <SimulatorPage
             t={t}
             api={simulatorApi}
+            executors={simulatorExecutors}
             {...(settingsApi === undefined ? {} : { settings: settingsApi })}
             onBack={() => {
               restoreDownloadsFocus.current = true;

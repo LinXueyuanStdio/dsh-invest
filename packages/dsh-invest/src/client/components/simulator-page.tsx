@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import { ArrowLeft, ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { DownloadsApi, InstallationView, MarketView } from '../downloads-api.ts';
+import type { ExecutorInfo } from '../trading-api.ts';
 import type { SettingsApi } from '../settings-api.ts';
 import type { Translate } from '../i18n.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId } from '../../shared/locale.ts';
@@ -29,10 +30,17 @@ export interface SimulatorPageProps {
   readonly onBack: () => void;
   /** 进入单个品种的数据台账。 */
   readonly onOpenData: (row: InstallationView) => void;
+  /**
+   * 插件声明的本地模拟执行器（`/executors`）。
+   *
+   * 安装行只覆盖「下过数据/建过意图」的市场；从没下过数据的执行器要从这里补成
+   * `state: 'new'` 的空行，否则用户看不到它们。
+   */
+  readonly executors?: readonly ExecutorInfo[];
 }
 
 /** 状态筛选。 */
-type StatusFilter = 'all' | 'ready' | 'needs';
+type StatusFilter = 'all' | 'ready' | 'needs' | 'never';
 
 /** 一个安装行的一句话状态。 */
 function statusOf(t: Translate, row: InstallationView): {
@@ -52,6 +60,9 @@ function statusOf(t: Translate, row: InstallationView): {
   }
   if (row.state === 'failed') {
     return { label: t('simulator.state.failed'), tone: 'danger', action: t('simulator.action.retry'), primary: true };
+  }
+  if (row.state === 'new') {
+    return { label: t('simulator.state.new'), tone: 'neutral', action: t('simulator.action.prepare'), primary: true };
   }
   return { label: t('simulator.state.needs'), tone: 'warning', action: t('simulator.action.prepare'), primary: true };
 }
@@ -86,7 +97,7 @@ function marketKeyOf(row: InstallationView): string {
  * @param props - 见 {@link SimulatorPageProps}。
  * @returns 页面。
  */
-export function SimulatorPage({ t, api, settings, onBack, onOpenData }: SimulatorPageProps): ReactElement {
+export function SimulatorPage({ t, api, settings, onBack, onOpenData, executors }: SimulatorPageProps): ReactElement {
   const [rows, setRows] = useState<readonly InstallationView[]>([]);
   const [readOnly, setReadOnly] = useState(false);
   const [sources, setSources] = useState<readonly PluginSourceInfo[]>([]);
@@ -97,6 +108,37 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData }: Simulato
   // 市场名录（标的规模 / kinds / timeframes 的唯一来源）与未建索引时的实时标的数。
   const [marketInfo, setMarketInfo] = useState<ReadonlyMap<string, MarketView>>(new Map());
   const [liveSymbols, setLiveSymbols] = useState<ReadonlyMap<string, number>>(new Map());
+
+  /*
+   * 合并「从未下载过的执行器」：/executors 里声明为 paper、但安装行里还没有执行器 id 的，
+   * 补成 state='new' 的空行（0 标的、0 覆盖），让用户能看到并点进补齐。
+   */
+  const allRows = useMemo<readonly InstallationView[]>(() => {
+    const existing = new Set(rows.map((row) => row.paperExecutorId));
+    const synthetic: InstallationView[] = [];
+    for (const executor of executors ?? []) {
+      if (!executor.id.startsWith('paper:') || existing.has(executor.id)) continue;
+      const venue = executor.venue;
+      const marketType = executor.marketType;
+      if (venue === undefined || marketType === undefined) continue;
+      synthetic.push({
+        id: `${venue}:${marketType}`,
+        venue,
+        marketType,
+        state: 'new',
+        coveragePct: 0,
+        symbolsTotal: 0,
+        symbolsDone: 0,
+        seriesTotal: 0,
+        seriesDone: 0,
+        bytes: 0,
+        intentCount: 0,
+        paperExecutorId: executor.id,
+        updatedAt: 0,
+      });
+    }
+    return synthetic.length === 0 ? rows : [...rows, ...synthetic];
+  }, [rows, executors]);
 
   useEffect(() => {
     let cancelled = false;
@@ -132,7 +174,7 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData }: Simulato
   }, [api]);
 
   useEffect(() => {
-    const missing = rows
+    const missing = allRows
       .map((row) => ({ key: `${row.venue}:${row.marketType}`, venue: row.venue, marketType: row.marketType }))
       .filter(({ key }) => {
         const market = marketInfo.get(key);
@@ -148,7 +190,7 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData }: Simulato
       }).catch(() => undefined);
     }
     return () => { cancelled = true; };
-  }, [rows, marketInfo, api]);
+  }, [allRows, marketInfo, api]);
 
   const locale: LocaleId = t.locale ?? DEFAULT_LOCALE;
   const sourceOf = useCallback((row: InstallationView): PluginSourceInfo | undefined =>
@@ -168,28 +210,29 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData }: Simulato
 
   const summary = useMemo(() => {
     // 「可模拟执行器」= 有本地模拟执行器的行；安装状态只决定数据是否就绪，不该把执行器藏掉。
-    const ready = rows.filter((row) => row.paperExecutorId !== '').length;
+    const ready = allRows.filter((row) => row.paperExecutorId !== '').length;
     return {
-      total: rows.length,
+      total: allRows.length,
       ready,
-      needs: rows.length - ready,
-      plugins: new Set(rows.map((row) => pluginLabel(row))).size,
-      markets: new Set(rows.map((row) => `${pluginLabel(row)}::${marketLabel(row)}`)).size,
-      products: rows.length,
-      symbols: rows.reduce((sum, row) => sum + row.symbolsTotal, 0),
+      needs: allRows.length - ready,
+      plugins: new Set(allRows.map((row) => pluginLabel(row))).size,
+      markets: new Set(allRows.map((row) => `${pluginLabel(row)}::${marketLabel(row)}`)).size,
+      products: allRows.length,
+      symbols: allRows.reduce((sum, row) => sum + row.symbolsTotal, 0),
     };
-  }, [rows, pluginLabel, marketLabel]);
+  }, [allRows, pluginLabel, marketLabel]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return rows.filter((row) => {
+    return allRows.filter((row) => {
       if (filter === 'ready' && row.state !== 'installed') return false;
       if (filter === 'needs' && row.state === 'installed') return false;
+      if (filter === 'never' && row.state !== 'new') return false;
       if (needle === '') return true;
       return [pluginLabel(row), marketLabel(row), marketTypeLabel(t, row.marketType), row.paperExecutorId]
         .some((value) => value.toLowerCase().includes(needle));
     });
-  }, [rows, query, filter, pluginLabel, marketLabel, t]);
+  }, [allRows, query, filter, pluginLabel, marketLabel, t]);
 
   const groups = useMemo<readonly PluginGroup[]>(() => {
     const byPlugin = new Map<string, InstallationView[]>();
@@ -245,6 +288,7 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData }: Simulato
           <option value="all">{t('simulator.filter.all')}</option>
           <option value="ready">{t('simulator.filter.ready')}</option>
           <option value="needs">{t('simulator.filter.needs')}</option>
+          <option value="never">{t('simulator.filter.never')}</option>
         </select>
       </div>
 

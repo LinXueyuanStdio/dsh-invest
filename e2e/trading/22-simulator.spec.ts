@@ -15,7 +15,7 @@ import { expect, test } from '@playwright/test';
 import { createStrategy, enterTrading, openChart, passModalGates, unique } from './helpers.ts';
 
 test.describe('US-22 模拟交易入口、管理页与 Run 空态', () => {
-  test('入口打开管理页；全不可用时 Run 空态跳回管理页', async ({ page }, testInfo) => {
+  test('入口打开管理页；Run 列出全部可模拟执行器', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openChart(page);
     await passModalGates(page);
@@ -81,17 +81,16 @@ test.describe('US-22 模拟交易入口、管理页与 Run 空态', () => {
     await expect(runButton).toBeVisible({ timeout: 20_000 });
     await runButton.click();
 
-    const empty = page.getByTestId('run-empty-simulator');
-    await expect(empty).toBeVisible({ timeout: 30_000 });
-    await expect(empty).toContainText(/没有可用的本地模拟执行器|No local paper executor/);
-    const cta = empty.getByRole('button', { name: /打开模拟交易|Open paper trading/ });
-    await expect(cta).toBeVisible();
-    await page.screenshot({ path: testInfo.outputPath('us22-run-empty.png'), fullPage: true });
+    // 执行器列表用 /executors 的全量：即使一个都没安装，也要列出来（不再退回空态）。
+    const paper = page.getByTestId('run-paper-executor');
+    await expect(paper).toBeVisible({ timeout: 30_000 });
+    const options = paper.locator('option');
+    await expect(options).toHaveCount(await options.count());
+    expect(await options.count()).toBeGreaterThan(1);
+    await page.screenshot({ path: testInfo.outputPath('us22-run-executors.png'), fullPage: true });
 
-    await cta.click();
-    const reopened = page.getByTestId('simulator-page');
-    await expect(reopened).toBeVisible({ timeout: 15_000 });
-    await expect(reopened.locator('tr.dsh-invest-simulator-row[data-state="installing"]').first()).toBeVisible({ timeout: 20_000 });
-    await page.screenshot({ path: testInfo.outputPath('us22-simulator-after-cta.png'), fullPage: true });
+    await paper.selectOption({ index: 1 });
+    await expect(page.getByTestId('run-targets')).toBeVisible({ timeout: 15_000 });
+    await page.screenshot({ path: testInfo.outputPath('us22-run-executor-targets.png'), fullPage: true });
   });
 });
