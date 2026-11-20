@@ -1,0 +1,120 @@
+/**
+ * 腾讯 A 股 / ETF / 港股模拟盘：6 个执行器与 A 股规则。
+ * @module tests/host/trading/tencent-paper
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { ExecutorScope, OrderIntent, PaperBar, TradingAccount } from 'dsh-invest';
+import { tencentManifests } from '../src/shared/manifest.ts';
+
+const T0 = 1_700_000_000_000;
+const DAY = 86_400_000;
+
+function bar(price: number): PaperBar {
+  return { at: T0, open: price, high: price, low: price, close: price };
+}
+
+function scope(prices: Readonly<Record<string, number>> = {}): ExecutorScope {
+  return {
+    root: '/tmp/tencent-paper',
+    now: () => T0,
+    egress: async () => { throw new Error('paper must not read egress'); },
+    credentialStore: () => { throw new Error('paper must not read credentials'); },
+    paper: {
+      async instrument() { return undefined; },
+      async bar(_venue, marketType, instrumentId) {
+        const price = prices[`${marketType}:${instrumentId}`];
+        return price === undefined ? undefined : bar(price);
+      },
+      async funding() { return []; },
+    },
+  };
+}
+
+function account(balance = 100_000): TradingAccount {
+  return { id: 'a1', label: 'paper', executorId: 'paper:tencent:stock', mode: 'paper', balance, defaultRiskRuleId: 'full-access', createdAt: 1, updatedAt: 1 };
+}
+
+function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
+  return {
+    clientOrderId: 'c1', runId: 'r1', accountId: 'a1',
+    instrumentId: 'sh600519', side: 'buy', type: 'market', qty: 100, referencePrice: 10,
+    basis: 'sig', ...overrides,
+  } as OrderIntent;
+}
+
+function paperOf(venue: string, market: string, scopeValue: ExecutorScope) {
+  const manifest = tencentManifests().find((one) => one.id === venue);
+  return manifest!.facets.execution!.createIn!('paper', market, scopeValue);
+}
+
+describe('Tencent paper 执行器', () => {
+  it('5 个 manifest 投影出 6 个 paper 执行器', () => {
+    const ids = tencentManifests().flatMap((manifest) =>
+      (manifest.facets.execution?.caps.markets ?? []).map((market) => manifest.facets.execution!.createIn!('paper', market, scope()).id));
+    expect(ids.sort()).toEqual([
+      'paper:tencent.bj:stock', 'paper:tencent.hk:stock', 'paper:tencent.sh:stock',
+      'paper:tencent.sz:stock', 'paper:tencent:etf', 'paper:tencent:stock',
+    ]);
+  });
+
+  it('A 股一手 100 股，佣金最低 5 元并含过户费', async () => {
+    const ex = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }));
+    const fill = await ex.place(intent(), account());
+    // 1000 × 0.03% = 0.3 → 最低 5；过户费 1000 × 0.001% = 0.01。
+    expect(fill.feeNotional).toBeCloseTo(5.01, 8);
+    const snapshot = await ex.snapshotRun(account(), 'r1');
+    expect(snapshot.cash).toBeCloseTo(100_000 - 1_000 - 5.01, 8);
+    expect(snapshot.positions[0]).toMatchObject({ instrumentId: 'sh600519', qty: 100, avgPrice: 10 });
+  });
+
+  it('A 股 T+1：当天买入当天不能卖', async () => {
+    const ex = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }));
+    await ex.place(intent(), account());
+    await expect(ex.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 100 }), account()))
+      .rejects.toMatchObject({ message: 't1-not-sellable' });
+  });
+
+  it('非一手整数倍拒单', async () => {
+    const ex = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }));
+    await expect(ex.place(intent({ qty: 50 }), account())).rejects.toMatchObject({ message: 'lot-size' });
+  });
+
+  it('卖出手续费含印花税；跨日后可卖', async () => {
+    const ex = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 10 }));
+    const buyScope = scope({ 'stock:sh600519': 10 });
+    const buy = paperOf('tencent', 'stock', buyScope);
+    await buy.place(intent(), account());
+    // 用一个「第二天」的实例接管账本。
+    const next = paperOf('tencent', 'stock', scope({ 'stock:sh600519': 11 }));
+    next.restoreState('r1', { ...(buy.readState('r1') as object), openedAt: T0 - DAY });
+    // restore 的 boughtDay 仍是当天；这里用第二天的时钟重建执行器。
+    const atNextDay = { ...buyScope, now: () => T0 + DAY } as ExecutorScope;
+    const sellEx = paperOf('tencent', 'stock', atNextDay);
+    sellEx.restoreState('r1', buy.readState('r1'));
+    const sell = await sellEx.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 100, referencePrice: 11 }), account());
+    // 成交价来自湖（10），不是 intent 的参考价 11：1000 × 0.03% → 5；印花税 1.0；过户费 0.01。
+    expect(sell.feeNotional).toBeCloseTo(5 + 1.0 + 0.01, 8);
+    const snapshot = await sellEx.snapshotRun(account(), 'r1');
+    expect(snapshot.realizedPnl).toBeCloseTo(0, 8);
+    void ex; void next;
+  });
+
+  it('ETF 与 A 股共用股票行情，但有独立执行器', async () => {
+    const ex = paperOf('tencent', 'etf', scope({ 'stock:sh510050': 3 }));
+    const fill = await ex.place(intent({ instrumentId: 'sh510050', referencePrice: 3 }), account());
+    expect(fill.id).toBeUndefined();
+    expect(fill.price).toBe(3);
+    expect(ex.id).toBe('paper:tencent:etf');
+  });
+
+  it('港股 T+0、双边印花税', async () => {
+    const hk = scope();
+    const ex = paperOf('tencent.hk', 'stock', hk);
+    expect(ex.id).toBe('paper:tencent.hk:stock');
+    await ex.place(intent({ instrumentId: 'hk00700', qty: 100, referencePrice: 300 }), account());
+    const sell = await ex.place(intent({ clientOrderId: 'c2', side: 'sell', instrumentId: 'hk00700', qty: 100, referencePrice: 300 }), account());
+    // 30000 × 0.03% = 9；印花税 30；过户费 0。
+    expect(sell.feeNotional).toBeCloseTo(9 + 30, 8);
+  });
+});

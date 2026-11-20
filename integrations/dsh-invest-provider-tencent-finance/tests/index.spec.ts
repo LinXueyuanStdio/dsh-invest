@@ -47,12 +47,12 @@ describe('apply', () => {
     const { ctx, manifests, datasets, disposers } = host();
     apply(ctx);
 
-    expect(manifests).toHaveLength(1);
+    expect(manifests).toHaveLength(5); // tencent + tencent.sh/.sz/.bj/.hk
     expect(datasets.map((one) => one.id)).toEqual(['tencent:index-quotes', 'tencent:turnover']);
     expect(manifests[0]!.id).toBe('tencent');
     // 客户端的前缀解析只认 /sources 的 id/aliases；`SSE:600519` 这类导入靠这段别名。
     expect(manifests[0]!.aliases).toEqual(['SSE', 'SZSE', 'BSE']);
-    expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'detail', 'history', 'lake']);
+    expect(Object.keys(manifests[0]!.facets).sort()).toEqual(['catalog', 'detail', 'execution', 'history', 'lake']);
     expect(manifests[0]!.facets.lake).toBeDefined();
 
     for (const dispose of disposers) dispose();
@@ -88,7 +88,7 @@ describe('apply', () => {
       },
     } as unknown as InvestHostCtx;
     expect(() => apply(ctx)).not.toThrow();
-    expect(manifests).toHaveLength(1);
+    expect(manifests).toHaveLength(5); // tencent + tencent.sh/.sz/.bj/.hk
     expect(manifests[0]!.facets.detail).toBeDefined();
   });
 });
