@@ -17,6 +17,7 @@ import {
 } from '../src/host/datasets.ts';
 import {
   BOARD_MEMBERS_DATASET,
+  STOCK_SECTORS_DATASET,
   BREADTH_DATASET,
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
@@ -132,13 +133,14 @@ function providerOf(
 }
 
 describe('dataset 声明', () => {
-  it('十四个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
+  it('十五个 read-only provider；首页榜单 5s，排行/资讯/并购按参考插件的节奏', () => {
     const all = eastmoneyDatasetProviders();
     expect(all.map((one) => one.id)).toEqual([
       HOT_STOCKS_DATASET, HOT_SECTORS_DATASET, LIMIT_UP_DATASET,
       BREADTH_DATASET, MOVERS_DATASET, HOTSPOTS_DATASET, CAPITAL_FLOW_DATASET,
       CALENDAR_DATASET, MA_DATASET, HEADLINES_DATASET, FLASH_DATASET, TRENDS_DATASET,
       INDEX_CONSTITUENTS_DATASET, BOARD_MEMBERS_DATASET,
+      STOCK_SECTORS_DATASET,
     ]);
     const interval = new Map(all.map((one) => [one.id, one.minIntervalMs]));
     const ttl = new Map(all.map((one) => [one.id, one.cacheTtlMs]));
@@ -1376,5 +1378,51 @@ describe('板块成员', () => {
       { board: 'BK9999' },
       fakePort(() => ({ body: { rc: 0, data: null } })).port,
     )).rejects.toMatchObject({ code: 'not-covered' });
+  });
+});
+
+
+/** 个股所属板块：`slist spt=3`。 */
+const STOCK_SECTORS_FIXTURE = {
+  rc: 0,
+  data: {
+    total: 2,
+    diff: {
+      0: { f12: 'BK0475', f14: '银行Ⅱ', f2: 1234.5, f3: 1.23 },
+      1: { f12: 'BK0896', f14: '白酒', f2: 2345.6, f3: -0.45 },
+      2: { f12: '600519', f14: '不是板块', f2: 1, f3: 2 },
+    },
+  },
+} as const;
+
+describe('个股所属板块', () => {
+  it('按 venue 推 secid，只保留 BK 行，带价格/涨跌幅', async () => {
+    const fake = fakePort(() => ({ body: STOCK_SECTORS_FIXTURE }));
+    const payload = await read(
+      providerOf(STOCK_SECTORS_DATASET),
+      { venue: 'eastmoney.sh.stock', ticker: '600519' },
+      fake.port,
+    );
+    expect(fake.urls[0]).toContain('secid=1.600519');
+    expect(fake.urls[0]).toContain('spt=3');
+    expect(payload).toEqual({
+      venue: 'eastmoney.sh.stock',
+      ticker: '600519',
+      sectors: [
+        { code: 'BK0475', name: '银行Ⅱ', price: 1234.5, changePct: 1.23 },
+        { code: 'BK0896', name: '白酒', price: 2345.6, changePct: -0.45 },
+      ],
+    });
+  });
+
+  it('深市走 0. 前缀；未知 venue 是 bad-args', async () => {
+    const fake = fakePort(() => ({ body: { rc: 0, data: { total: 0, diff: {} } } }));
+    await read(providerOf(STOCK_SECTORS_DATASET), { venue: 'eastmoney.sz.stock', ticker: '000001' }, fake.port);
+    expect(fake.urls[0]).toContain('secid=0.000001');
+    await expect(read(
+      providerOf(STOCK_SECTORS_DATASET),
+      { venue: 'tencent', ticker: '600519' },
+      fake.port,
+    )).rejects.toMatchObject({ code: 'bad-args' });
   });
 });

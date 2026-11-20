@@ -770,6 +770,58 @@ export const MARKET_CSS = `
   outline-offset: -1px;
 }
 
+.dsh-invest-market-detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dsh-invest-market-board-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dsh-invest-market-board-row:hover {
+  background: var(--dsh-color-fill-secondary, rgb(127 127 127 / 10%));
+}
+
+.dsh-invest-market-board-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-invest-market-board-code {
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-change {
+  font-variant-numeric: tabular-nums;
+}
+
+.dsh-invest-market-change.is-up {
+  color: var(--dsh-color-danger, #d33);
+}
+
+.dsh-invest-market-change.is-down {
+  color: var(--dsh-color-success, #080);
+}
+
 .dsh-invest-market-detail-tab {
   display: flex;
   flex-direction: column;

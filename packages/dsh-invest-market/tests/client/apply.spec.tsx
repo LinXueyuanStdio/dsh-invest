@@ -161,21 +161,29 @@ describe('apply', () => {
     apply(host.ctx as never);
     host.runAll();
 
-    expect(host.registerTab).toHaveBeenCalledTimes(1);
-    const tab = host.registerTab.mock.calls[0]?.[0] as {
+    expect(host.registerTab).toHaveBeenCalledTimes(2);
+    type Tab = {
       id: string;
       templates: readonly string[];
       when: (ctx: { target: { instrumentId: string } }) => boolean;
       hide?: unknown;
       title: string | (() => string);
     };
-    expect(tab.id).toBe('market:constituents');
+    const all = host.registerTab.mock.calls.map((call) => call[0] as Tab);
+    const tab = all.find((one) => one.id === 'market:constituents')!;
     expect(tab.templates).toEqual(['index', 'market:board']);
     expect(tab.when({ target: { instrumentId: 'tencent:sh000001' } })).toBe(true);
     expect(tab.when({ target: { instrumentId: 'eastmoney.index:000300' } })).toBe(true);
     expect(tab.when({ target: { instrumentId: 'eastmoney.board:BK0475' } })).toBe(true);
     expect(tab.when({ target: { instrumentId: 'tencent:600519' } })).toBe(false);
     expect(typeof tab.title === 'function' ? tab.title() : tab.title).toBe('Constituents');
+
+    const sectors = all.find((one) => one.id === 'market:sectors')!;
+    expect(sectors.templates).toEqual(['stock', 'etf']);
+    expect(sectors.when({ target: { instrumentId: 'tencent:600519' } })).toBe(true);
+    expect(sectors.when({ target: { instrumentId: 'eastmoney.sh.etf:510050' } })).toBe(true);
+    expect(sectors.when({ target: { instrumentId: 'eastmoney.index:000300' } })).toBe(false);
+    expect(typeof sectors.title === 'function' ? sectors.title() : sectors.title).toBe('Sectors');
 
     expect(host.registerTabFilter).toHaveBeenCalledTimes(1);
     const filter = host.registerTabFilter.mock.calls[0]?.[0] as {

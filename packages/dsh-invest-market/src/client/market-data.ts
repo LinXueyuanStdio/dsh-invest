@@ -181,3 +181,18 @@ export interface IndexConstituentsPayload {
   readonly source?: string;
   readonly rows: readonly IndexConstituent[];
 }
+
+
+/** `eastmoney:stock-sectors` 的载荷。 */
+export interface StockSectorRow {
+  readonly code: string;
+  readonly name: string;
+  readonly price?: number;
+  readonly changePct?: number;
+}
+
+export interface StockSectorsPayload {
+  readonly venue: string;
+  readonly ticker: string;
+  readonly sectors: readonly StockSectorRow[];
+}

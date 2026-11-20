@@ -93,6 +93,7 @@ describe('apply', () => {
       'eastmoney:capital-flow', 'eastmoney:calendar', 'eastmoney:ma',
       'eastmoney:headlines', 'eastmoney:flash', 'eastmoney:trends',
       'eastmoney:index-constituents', 'eastmoney:board-members',
+      'eastmoney:stock-sectors',
     ]);
     expect(host.cards.map((one) => one.id)).toEqual([
       'eastmoney:today', 'eastmoney:hot-stocks', 'eastmoney:hot-sectors', 'eastmoney:limit-up',

@@ -80,6 +80,11 @@ export const DICT_EN = {
   'state.unavailable': 'Unavailable',
 
   'instrument.open': 'Open {name}',
+  'detail.sectors': 'Sectors',
+  'sectors.notStock': 'This instrument has no sectors.',
+  'sectors.emptyHint': 'Eastmoney returned no sectors.',
+  'sectors.errorHint': 'Sectors are temporarily unavailable.',
+  'sectors.open': 'Open sector {name}',
   'detail.constituents': 'Constituents',
   'constituents.count': '{count} constituents',
   'constituents.open': 'Open {name}',
