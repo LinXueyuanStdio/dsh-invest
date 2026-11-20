@@ -895,7 +895,10 @@ export interface InvestHandlerExtras {
    * 与 `sceneRoutes` 分开：诊断读数不需要读能力。
    */
   scenes?: () => {
+    /** 应用注册 + core-owned（详情/bars）总数；与 `/scenes` 的条数一致。 */
     readonly registered: number;
+    readonly app?: number;
+    readonly planes?: number;
     readonly rows: number;
     readonly pending: number;
     readonly writeErrors: number;
@@ -3940,8 +3943,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           },
           scenes: () => {
             const stats = sceneStats.stats();
+            const app = investRuntime.scenes().length;
+            // 详情/bars 是 core-owned 场景：不在 investRuntime.scenes() 里，但 `/scenes`
+            // 会返回它们，`/health` 的 registered 必须与那个条数一致。
+            const planes = detailReports(detailRegistry, planeArbiter).length
+              + barsReports(investDirectory, planeArbiter).length;
             return {
-              registered: investRuntime.scenes().length,
+              registered: app + planes,
+              app,
+              planes,
               rows: stats.rows,
               pending: stats.pending,
               writeErrors: stats.writeErrors,
