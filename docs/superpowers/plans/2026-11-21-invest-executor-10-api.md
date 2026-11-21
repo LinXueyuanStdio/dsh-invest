@@ -14,6 +14,7 @@
 
 ## Global Constraints
 
+- 示例 executorId 必须沿用现有 `<mode>:<venue>:<marketType>[:<timeframe>]` 范式：`paper:binance:usdm`、`paper:binance:spot`、`live:longbridge:stock`、`paper:huatai:stock`；不要用 `e1` / `exec-*` / `executor-*` 这类合成 id。
 - The client receives view models + deltas, never raw `session.v1.jsonl` envelopes. No `events`/`log`/`raw` field may appear on the wire, no route may return a persisted event, and no `clock/*` string may appear in a serialized view.
 - `ExecutorSessionView` carries `asOfSeq`; every SSE frame's `asOfSeq` is strictly increasing. A duplicate or late `seq` is skipped, never applied backwards.
 - A missing session is a typed `not-found`, never an empty snapshot.

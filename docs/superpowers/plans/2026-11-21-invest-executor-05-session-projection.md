@@ -14,6 +14,7 @@
 
 ## Global Constraints
 
+- 示例 executorId 必须沿用现有 `<mode>:<venue>:<marketType>[:<timeframe>]` 范式：`paper:binance:usdm`、`paper:binance:spot`、`live:longbridge:stock`、`paper:huatai:stock`；不要用 `e1` / `exec-*` / `executor-*` 这类合成 id。
 - `compose.actions()` is a capability catalog, not a projection; never derive it here.
 - Inbox is derived from `action/call` + `action/result` + `action/rejected`; claim is not an event. A cold fold therefore emits only `pending`/`settled`; `claimed` exists only as the ComposeExecutor runtime overlay.
 - Orders are keyed by `clientOrderId`; fills by `fillId`. A duplicate key never creates a second row.
@@ -237,8 +238,8 @@ export const HEADER: ExecutorSessionHeader = {
   clock: { schedule: EVERY_MINUTE },
   compose: {
     executors: [
-      { executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', accountRef: 'vault:paper' },
-      { executorId: 'e2', pluginId: 'longbridge', kind: 'hk', mode: 'live', accountId: 'a2', venue: 'longbridge', accountRef: 'vault:live' },
+      { executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', accountRef: 'vault:paper' },
+      { executorId: 'live:longbridge:stock', pluginId: 'longbridge', kind: 'hk', mode: 'live', accountId: 'a2', venue: 'longbridge', accountRef: 'vault:live' },
     ],
   },
   risk: { mode: 'human-approval', limits: {} },
@@ -294,8 +295,8 @@ import { projectInbox } from '../src/inbox.ts';
 import { ProjectionError } from '../src/projection.ts';
 import { actionCall, ev } from './helpers/events.ts';
 
-const E1 = { kind: 'executor', executorId: 'e1', accountId: 'a1' } as const;
-const E2 = { kind: 'executor', executorId: 'e2', accountId: 'a2' } as const;
+const E1 = { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' } as const;
+const E2 = { kind: 'executor', executorId: 'live:longbridge:stock', accountId: 'a2' } as const;
 
 it('groups inbox by target and never invents a claim event', () => {
   const state = projectInbox([
@@ -381,13 +382,13 @@ import { expect, it } from 'vitest';
 import { projectTrades } from '../src/trades.ts';
 import { ev } from './helpers/events.ts';
 
-const ORDER = { clientOrderId: 'c1', executorId: 'e1', accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT', qty: 1, price: 100 } as const;
+const ORDER = { clientOrderId: 'c1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT', qty: 1, price: 100 } as const;
 
 function fill(seq: number, fillId: string, overrides: { mode?: 'paper' | 'live'; accountId?: string; qty?: number; side?: 'buy' | 'sell' } = {}) {
   return ev(seq, 'fill/fill', {
     fillId,
     clientOrderId: 'c1',
-    executorId: 'e1',
+    executorId: 'paper:binance:usdm',
     accountId: overrides.accountId ?? 'a1',
     mode: overrides.mode ?? 'paper',
     instrument: 'BTCUSDT',
@@ -424,7 +425,7 @@ it('keeps paper and live positions separate', () => {
 it('lets a position snapshot replace a fill-derived position, then accumulates later fills', () => {
   const state = projectTrades([
     fill(1, 'f1', { qty: 0.4 }),
-    ev(2, 'position/snapshot', { executorId: 'e1', accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT', qty: 2, avg: 110 }),
+    ev(2, 'position/snapshot', { executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT', qty: 2, avg: 110 }),
     fill(3, 'f2', { qty: 0.5 }),
   ]);
   expect(state.positions['e1|a1|paper|BTCUSDT']).toMatchObject({ qty: 2.5, avg: 110, source: 'snapshot' });
@@ -480,9 +481,9 @@ import { buildPortfolio, projectAccounts } from '../src/accounts.ts';
 import { ProjectionError } from '../src/projection.ts';
 import { ev } from './helpers/events.ts';
 
-const PAPER = { executorId: 'e1', accountId: 'a1', mode: 'paper', venue: 'binance', currency: 'USDT', equity: 1000, cash: 800, balances: { BTC: 0.1 } } as const;
-const LIVE = { executorId: 'e1', accountId: 'a2', mode: 'live', venue: 'binance', currency: 'USDT', equity: 500, cash: 500, balances: {} } as const;
-const HK = { executorId: 'e2', accountId: 'a3', mode: 'live', venue: 'longbridge', currency: 'HKD', equity: 700, cash: 700, balances: {} } as const;
+const PAPER = { executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', venue: 'binance', currency: 'USDT', equity: 1000, cash: 800, balances: { BTC: 0.1 } } as const;
+const LIVE = { executorId: 'paper:binance:usdm', accountId: 'a2', mode: 'live', venue: 'binance', currency: 'USDT', equity: 500, cash: 500, balances: {} } as const;
+const HK = { executorId: 'live:longbridge:stock', accountId: 'a3', mode: 'live', venue: 'longbridge', currency: 'HKD', equity: 700, cash: 700, balances: {} } as const;
 
 it('keeps paper and live accounts separate and adds only inside one currency', () => {
   const { accounts } = projectAccounts([ev(1, 'account/snapshot', PAPER), ev(2, 'account/snapshot', LIVE), ev(3, 'account/snapshot', HK)]);
@@ -501,16 +502,16 @@ it('counts open orders and pending approvals without merging accounts', () => {
   const portfolio = buildPortfolio({
     accounts,
     orders: {
-      c1: { clientOrderId: 'c1', executorId: 'e1', accountId: 'a1', mode: 'paper', status: 'ack', qty: 1, price: 100, filledQty: 0, diff: [], asOfSeq: 2 },
-      c2: { clientOrderId: 'c2', executorId: 'e1', accountId: 'a1', mode: 'paper', status: 'filled', qty: 1, price: 100, filledQty: 1, diff: [], asOfSeq: 3 },
+      c1: { clientOrderId: 'c1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', status: 'ack', qty: 1, price: 100, filledQty: 0, diff: [], asOfSeq: 2 },
+      c2: { clientOrderId: 'c2', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', status: 'filled', qty: 1, price: 100, filledQty: 1, diff: [], asOfSeq: 3 },
     },
-    approvals: [{ actionId: 'a', target: { kind: 'executor', executorId: 'e1', accountId: 'a1' }, name: 'order.place', actor: 'human', admission: 'next-step', policy: 'human-approval', deadline: 1, status: 'pending', seq: 4 }],
+    approvals: [{ actionId: 'a', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' }, name: 'order.place', actor: 'human', admission: 'next-step', policy: 'human-approval', deadline: 1, status: 'pending', seq: 4 }],
   });
   expect(portfolio.slices[0]).toMatchObject({ openOrders: 1, pendingApprovals: 1, equity: 1000 });
 });
 
 it('rejects an account snapshot without a mode', () => {
-  expect(() => projectAccounts([ev(1, 'account/snapshot', { executorId: 'e1', accountId: 'a1', venue: 'binance', currency: 'USDT', equity: 1 })])).toThrow(ProjectionError);
+  expect(() => projectAccounts([ev(1, 'account/snapshot', { executorId: 'paper:binance:usdm', accountId: 'a1', venue: 'binance', currency: 'USDT', equity: 1 })])).toThrow(ProjectionError);
 });
 ```
 
@@ -569,7 +570,7 @@ import { projectApprovals } from '../src/approvals.ts';
 import { projectReconcile } from '../src/reconcile.ts';
 import { actionCall, ev } from './helpers/events.ts';
 
-const E1 = { kind: 'executor', executorId: 'e1', accountId: 'a1' } as const;
+const E1 = { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' } as const;
 const ASK = { actionId: 'a', verdict: 'ask', policy: 'human-approval', deadline: 1000 } as const;
 
 it('leaves a pending approval alone when a result has no approval field', () => {
@@ -597,7 +598,7 @@ it('never invents an approval from a bare result', () => {
 
 it('keeps the original reconcile diff through assigned and resolved', () => {
   const drift = ev(1, 'reconcile/drift', {
-    executorId: 'e1', accountId: 'a1', instrument: 'BTCUSDT', trigger: 'periodic', source: 'external', severity: 'high', requiresAgent: true,
+    executorId: 'paper:binance:usdm', accountId: 'a1', instrument: 'BTCUSDT', trigger: 'periodic', source: 'external', severity: 'high', requiresAgent: true,
     diff: [{ field: 'qty', local: '1', external: '2' }],
   });
   const assigned = ev(2, 'reconcile/assigned', { taskId: 't1', sessionId: 's1', sourceSeq: 1, slaMs: 2000 });
@@ -832,14 +833,14 @@ import { ProjectionError } from '../src/projection.ts';
 import { projectExecutorSession } from '../src/snapshot.ts';
 import { actionCall, clockStarted, clockTick, ev } from './helpers/events.ts';
 
-const E1 = { kind: 'executor', executorId: 'e1', accountId: 'a1' } as const;
+const E1 = { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' } as const;
 
 const EVENTS = [
   actionCall(1, 'a', E1),
   ev(2, 'risk/assess', { actionId: 'a', verdict: 'ask', policy: 'human-approval', deadline: 1000 }),
   ev(3, 'action/result', { actionId: 'a', status: 'rejected', approval: { outcome: 'rejected', decidedBy: 'u', decidedAt: 3, decisionSource: 'human', policy: 'human-approval', deadline: 1000 } }),
-  ev(4, 'order/intent', { clientOrderId: 'c1', executorId: 'e1', accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT', qty: 1, price: 100, status: 'unknown' }),
-  ev(5, 'account/snapshot', { executorId: 'e1', accountId: 'a1', mode: 'paper', venue: 'binance', currency: 'USDT', equity: 1000, cash: 1000, balances: {} }),
+  ev(4, 'order/intent', { clientOrderId: 'c1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT', qty: 1, price: 100, status: 'unknown' }),
+  ev(5, 'account/snapshot', { executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', venue: 'binance', currency: 'USDT', equity: 1000, cash: 1000, balances: {} }),
   clockStarted(6, 60_000),
   clockTick(7, 60_000, { cause: 'schedule', coalescedCount: 0, barCount: 1 }),
 ];

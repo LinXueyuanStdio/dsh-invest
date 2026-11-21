@@ -12,6 +12,7 @@
 
 ## Global Constraints
 
+- 示例 executorId 必须沿用现有 `<mode>:<venue>:<marketType>[:<timeframe>]` 范式：`paper:binance:usdm`、`paper:binance:spot`、`live:longbridge:stock`、`paper:huatai:stock`；不要用 `e1` / `exec-*` / `executor-*` 这类合成 id。
 - Title is a `title/title` event; there is no per-session title file and no header field.
 - No LLM, no network, no model selection, no wall-clock input to the derivation.
 - The header fixture includes the required `clock` field (`ExecutorSessionClock`, plan 01); the derivation deliberately ignores it and reads only `compose.executors`.
@@ -104,7 +105,7 @@ it('defaults to the fixed label and keeps non-ASCII unchanged', () => {
 });
 
 it('deduplicates identical labels without reordering', () => {
-  expect(deriveExecutorSessionTitle(headerWith([PAPER_PERP, { ...PAPER_PERP, executorId: 'e2', accountId: 'a2' }]), { strategyName: '组合' }))
+  expect(deriveExecutorSessionTitle(headerWith([PAPER_PERP, { ...PAPER_PERP, executorId: 'live:longbridge:stock', accountId: 'a2' }]), { strategyName: '组合' }))
     .toBe('组合 · binance/perp · paper');
 });
 
@@ -130,11 +131,11 @@ it('fails closed when the header has no executors', () => {
 import type { ComposedExecutorRef, ExecutorEvent, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 
 export const PAPER_PERP: ComposedExecutorRef = {
-  executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', accountRef: 'vault:paper',
+  executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', accountRef: 'vault:paper',
 };
 
 export const LIVE_HK: ComposedExecutorRef = {
-  executorId: 'e2', pluginId: 'longbridge', kind: 'hk', mode: 'live', accountId: 'a2', venue: 'longbridge', accountRef: 'vault:live',
+  executorId: 'live:longbridge:stock', pluginId: 'longbridge', kind: 'hk', mode: 'live', accountId: 'a2', venue: 'longbridge', accountRef: 'vault:live',
 };
 
 export function headerWith(executors: readonly ComposedExecutorRef[]): ExecutorSessionHeader {

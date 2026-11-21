@@ -14,6 +14,7 @@
 
 ## Global Constraints
 
+- 示例 executorId 必须沿用现有 `<mode>:<venue>:<marketType>[:<timeframe>]` 范式：`paper:binance:usdm`、`paper:binance:spot`、`live:longbridge:stock`、`paper:huatai:stock`；不要用 `e1` / `exec-*` / `executor-*` 这类合成 id。
 - Exactly 16 event groups: `session`, `link`, `turn`, `step`, `clock`, `market`, `action`, `risk`, `venue`, `order`, `fill`, `position`, `account`, `reconcile`, `error`, `title`.
 - Exactly 52 first-class event types; `clock` contributes exactly four: `clock/started`, `clock/tick`, `clock/coalesced`, `clock/stopped`.
 - Clock payloads are fixed: `clock/started { schedule, nextAt }`, `clock/tick { at, scheduledAt, cause: 'schedule'|'bar'|'restart'|'manual', coalescedCount, barCount }`, `clock/coalesced { at, scheduledAt, cause: 'schedule'|'bar', pendingCount }`, `clock/stopped { reason }`.
@@ -208,7 +209,7 @@ const valid = () => ({
   clock: { schedule: { kind: 'every', everyMs: 60_000 } },
   compose: {
     executors: [{
-      executorId: 'exec-perp',
+      executorId: 'paper:binance:usdm',
       pluginId: 'binance',
       kind: 'perp',
       mode: 'paper',
@@ -317,7 +318,7 @@ test('rejects duplicate executor and account ids', () => {
   const duplicateAccount = structuredClone(valid());
   duplicateAccount.compose.executors.push({
     ...duplicateAccount.compose.executors[0]!,
-    executorId: 'exec-spot',
+    executorId: 'paper:binance:spot',
   });
   expect(() => parseExecutorSessionHeader(duplicateAccount)).toThrow('invalid-header');
 });
@@ -992,7 +993,7 @@ const header = {
   origin: 'human',
   clock: { schedule: { kind: 'every', everyMs: 60_000 } },
   compose: { executors: [{
-    executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper',
+    executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper',
     accountId: 'a1', venue: 'binance', accountRef: 'vault:binance-paper-01',
   }] },
   risk: { mode: 'human-approval', limits: {} },
@@ -1009,13 +1010,13 @@ const rawEvents = [
   { seq: 4, time: 4, type: 'link/agent', data: { sessionId: 'agent-1', linkId: 'l1' } },
   { seq: 5, time: 5, type: 'action/call', data: {
     actionId: 'a', name: 'order.place', actor: 'human', admission: 'next-step',
-    target: { kind: 'executor', executorId: 'e1', accountId: 'a1' }, args: {},
+    target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' }, args: {},
   } },
   { seq: 6, time: 6, type: 'order/ack', data: {
-    executorId: 'e1', accountId: 'a1', mode: 'paper', clientOrderId: 'c1', status: 'ack',
+    executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', clientOrderId: 'c1', status: 'ack',
   } },
   { seq: 7, time: 7, type: 'fill/fill', data: {
-    fillId: 'f1', orderId: 'o1', executorId: 'e1', accountId: 'a1', mode: 'paper',
+    fillId: 'f1', orderId: 'o1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper',
     qty: 1, price: 2, fee: 0, source: 'session',
   } },
   { seq: 8, time: 8, type: 'clock/coalesced', data: {

@@ -261,7 +261,7 @@ export function sampleHeader(executorSessionId = 'es_1', createdAt = 17625961800
     origin: 'human',
     clock: { schedule: { kind: 'every', everyMs: 60_000 } },
     compose: { executors: [{
-      executorId: 'exec-1',
+      executorId: 'paper:binance:spot',
       pluginId: 'binance',
       kind: 'perp',
       mode: 'paper',
@@ -459,7 +459,7 @@ export function sampleHeader(executorSessionId = 'es_1', createdAt = 17625961800
     origin: 'human',
     clock: { schedule: { kind: 'every', everyMs: 60_000 } },
     compose: { executors: [{
-      executorId: 'exec-1',
+      executorId: 'paper:binance:spot',
       pluginId: 'binance',
       kind: 'perp',
       mode: 'paper',

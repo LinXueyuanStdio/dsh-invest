@@ -14,6 +14,7 @@
 
 ## Global Constraints
 
+- 示例 executorId 必须沿用现有 `<mode>:<venue>:<marketType>[:<timeframe>]` 范式：`paper:binance:usdm`、`paper:binance:spot`、`live:longbridge:stock`、`paper:huatai:stock`；不要用 `e1` / `exec-*` / `executor-*` 这类合成 id。
 - A turn starts **only** from a clock tick. `onBar` never opens a turn; it only aggregates and calls `clock.requestTick('bar')`. There is no bar-close listener, no `onBarClose`, and no timeframe dedupe.
 - One tick is one turn. Before `turn/start` the loop writes `clock/tick` with the tick payload unchanged: `{ at, scheduledAt, cause, coalescedCount, barCount }`. `turn/start` carries only `{ turn, trigger: { kind: 'clock', tickSeq } }` — never `cause`, `bars`, or the counts.
 - Every turn opens exactly one observe step (step 1) before any action: drain the `BarInbox`, read `MarketObservationPort.observe(series)` even on an empty tick, and write one aggregated `market/observation` per series that has bars or a snapshot. Never write `market/bar`.
@@ -166,7 +167,7 @@ export function loopCompose(options: { executors?: readonly ExecutorSpec[]; ownA
   const append = async (event: PendingExecutorEvent): Promise<void> => {
     appended.push({ ...event, seq: appended.length + 1, time: appended.length + 1 });
   };
-  const specs = options.executors ?? [{ executorId: 'e1', accountId: 'a1' }];
+  const specs = options.executors ?? [{ executorId: 'paper:binance:usdm', accountId: 'a1' }];
   const executors: Record<string, LoopExecutor> = {};
   const list: Executor[] = specs.map((spec) => {
     const state: { calls: ActionCall[]; respond?: (call: ActionCall) => Promise<ExecutorReceipt> } = { calls: [] };
@@ -824,7 +825,7 @@ it('runs the compose own action first, then executors in header order', async ()
       descriptor: { name: 'compose.pause', owner: 'compose', inputSchema: {}, riskClass: 'write' },
       execute: () => { ran.push('pause'); return { status: 'accepted' as const }; },
     }],
-    executors: [{ executorId: 'e1', accountId: 'a1' }, { executorId: 'e2', accountId: 'a2' }],
+    executors: [{ executorId: 'paper:binance:usdm', accountId: 'a1' }, { executorId: 'paper:binance:spot', accountId: 'a2' }],
   });
   const clock = fakeClock();
   const loop = createExecutorLoop({ compose, clock, now: () => 1_000 });
@@ -885,7 +886,7 @@ it('keeps pumping one item per step until the executor inbox is empty', async ()
 
 it('defers a next-turn item submitted during a turn to the following turn', async () => {
   const { compose, executors } = loopCompose({
-    executors: [{ executorId: 'e1', accountId: 'a1' }, { executorId: 'e2', accountId: 'a2' }],
+    executors: [{ executorId: 'paper:binance:usdm', accountId: 'a1' }, { executorId: 'paper:binance:spot', accountId: 'a2' }],
   });
   const e1 = executors.e1!;
   const e2 = executors.e2!;

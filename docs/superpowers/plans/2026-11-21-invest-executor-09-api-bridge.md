@@ -14,6 +14,7 @@
 
 ## Global Constraints
 
+- 示例 executorId 必须沿用现有 `<mode>:<venue>:<marketType>[:<timeframe>]` 范式：`paper:binance:usdm`、`paper:binance:spot`、`live:longbridge:stock`、`paper:huatai:stock`；不要用 `e1` / `exec-*` / `executor-*` 这类合成 id。
 - Bridge is the only external adapter; it calls only `compose.actions()`, `compose.submit()`, and `compose.inbox()`.
 - Bridge holds no action registry, knows no provider, appends no log, and does not auto-select an executor/account.
 - Bridge never reads an executor inbox behind Compose's back and never merges inboxes itself: `compose.inbox()` is already the owner/target aggregate (compose first, then executors in header order, each in `seq` order). The Bridge only copies and freezes that list.
@@ -120,8 +121,8 @@ it('preserves two order.place variants instead of flattening them', () => {
   expect(actions).toHaveLength(2);
   expect(actions.map((action) => action.actionId)).toEqual(['executor:order.place:e1:a1', 'executor:order.place:e2:a2']);
   expect(actions.map((action) => action.target)).toEqual([
-    { kind: 'executor', executorId: 'e1', accountId: 'a1' },
-    { kind: 'executor', executorId: 'e2', accountId: 'a2' },
+    { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
+    { kind: 'executor', executorId: 'paper:binance:spot', accountId: 'a2' },
   ]);
   expect(actions.map((action) => action.kind)).toEqual(['perp', 'spot']);
 });
@@ -160,14 +161,14 @@ export function call(overrides: Partial<ActionCall> = {}): ActionCall {
     name: 'order.place',
     actor: 'human',
     admission: 'next-step',
-    target: { kind: 'executor', executorId: 'e1', accountId: 'a1' },
+    target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
     args: {},
     ...overrides,
   };
 }
 
 export function inboxItem(actionId: string, overrides: Partial<InboxItem> = {}): InboxItem {
-  const target = overrides.target ?? { kind: 'executor', executorId: 'e1', accountId: 'a1' };
+  const target = overrides.target ?? { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' };
   return {
     actionId,
     name: 'order.place',
@@ -333,7 +334,7 @@ it('rejects an incomplete executor target without calling compose.submit', async
   const compose = fakeCompose();
   const bridge = createExecutorBridge(compose);
   expect(await bridge.submit(call({ target: { kind: 'executor', executorId: '', accountId: 'a1' } as never }))).toMatchObject({ ok: false, code: 'missing-target' });
-  expect(await bridge.submit(call({ target: { kind: 'executor', executorId: 'e1', accountId: '' } as never }))).toMatchObject({ ok: false, code: 'missing-target' });
+  expect(await bridge.submit(call({ target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: '' } as never }))).toMatchObject({ ok: false, code: 'missing-target' });
   expect(compose.submits).toHaveLength(0);
 });
 
@@ -345,7 +346,7 @@ it('rejects an unknown target kind without calling compose.submit', async () => 
 });
 
 it('passes a valid call through unchanged and returns the queued result', async () => {
-  const compose = fakeCompose({ executors: [{ executorId: 'e1', accountId: 'a1' }] });
+  const compose = fakeCompose({ executors: [{ executorId: 'paper:binance:usdm', accountId: 'a1' }] });
   const bridge = createExecutorBridge(compose);
   const action = call();
   const before = structuredClone(action);
@@ -355,19 +356,19 @@ it('passes a valid call through unchanged and returns the queued result', async 
 });
 
 it('grows only the executor inbox for an executor target', async () => {
-  const compose = fakeCompose({ executors: [{ executorId: 'e1', accountId: 'a1' }] });
+  const compose = fakeCompose({ executors: [{ executorId: 'paper:binance:usdm', accountId: 'a1' }] });
   const bridge = createExecutorBridge(compose);
   await bridge.submit(call({ actionId: 'a' }));
   expect(compose.executorInboxes.e1).toHaveLength(1);
   expect(compose.executorInboxes.e1![0]).toMatchObject({
-    actionId: 'a', owner: 'executor', target: { kind: 'executor', executorId: 'e1', accountId: 'a1' },
+    actionId: 'a', owner: 'executor', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
   });
   expect(compose.ownInbox).toEqual([]);
   expect(bridge.inbox().map((entry) => [entry.actionId, entry.owner])).toEqual([['a', 'executor']]);
 });
 
 it('grows only the compose inbox for a compose target', async () => {
-  const compose = fakeCompose({ executors: [{ executorId: 'e1', accountId: 'a1' }] });
+  const compose = fakeCompose({ executors: [{ executorId: 'paper:binance:usdm', accountId: 'a1' }] });
   const bridge = createExecutorBridge(compose);
   await bridge.submit(call({ actionId: 'p', name: 'compose.pause', target: { kind: 'compose' } }));
   expect(compose.ownInbox).toHaveLength(1);
@@ -388,7 +389,7 @@ it('maps compose rejection codes to stable bridge codes', async () => {
   ] as const;
   for (const [composeCode, bridgeCode] of cases) {
     const compose = fakeCompose({
-      executors: [{ executorId: 'e1', accountId: 'a1' }],
+      executors: [{ executorId: 'paper:binance:usdm', accountId: 'a1' }],
       submitError: Object.assign(new Error('internal detail'), { code: composeCode }),
     });
     const bridge = createExecutorBridge(compose);
@@ -446,7 +447,7 @@ import { inboxItem } from './helpers/fixtures.ts';
 
 it('returns a frozen snapshot with pending and claimed items across owners', () => {
   const compose = fakeCompose({
-    executors: [{ executorId: 'e1', accountId: 'a1' }],
+    executors: [{ executorId: 'paper:binance:usdm', accountId: 'a1' }],
     ownInbox: [inboxItem('a', { owner: 'compose', target: { kind: 'compose' }, name: 'compose.pause' })],
     executorInboxes: { e1: [inboxItem('b', { status: 'claimed' })] },
   });
@@ -471,7 +472,7 @@ it('does not follow later mutations of the compose inbox', () => {
 
 it('keeps the owner, target, and admission untouched across owners', () => {
   const bridge = createExecutorBridge(fakeCompose({
-    executors: [{ executorId: 'e1', accountId: 'a1' }],
+    executors: [{ executorId: 'paper:binance:usdm', accountId: 'a1' }],
     ownInbox: [inboxItem('p', { owner: 'compose', target: { kind: 'compose' }, name: 'compose.pause', admission: 'next-turn' })],
     executorInboxes: { e1: [inboxItem('a')] },
   }));

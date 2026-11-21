@@ -12,6 +12,7 @@
 
 ## Global Constraints
 
+- 示例 executorId 必须沿用现有 `<mode>:<venue>:<marketType>[:<timeframe>]` 范式：`paper:binance:usdm`、`paper:binance:spot`、`live:longbridge:stock`、`paper:huatai:stock`；不要用 `e1` / `exec-*` / `executor-*` 这类合成 id。
 - Five view tabs, in order: 对话 / 轨迹 / 交易详情 / 订单历史 / 成交历史. No numeric counts, no live/seq/venue metadata in the tab strip; only a label and a 2px active underline.
 - The account filter sits immediately after the title, multi-selects, filters 对话 / 交易详情 / 订单历史 / 成交历史, and **never** changes the executor selection.
 - Chat has three modes: `detailed` / `balanced` / `compact`; default `balanced`. The 对话 text switches the tab; the separate chevron opens the mode menu. Neither triggers the other.
@@ -194,11 +195,11 @@ export function sessionView(): ExecutorSessionView {
   ]
   const accounts = [account('a1', 'e1'), account('a2', 'e2'), account('a3', 'e3', 'HKD', '42500')]
   const inbox: InboxView[] = [
-    { actionId: 'act-1', name: 'order.place', status: 'settled', result: 'accepted', actor: 'human', admission: 'next-step', target: { kind: 'executor', executorId: 'e1', accountId: 'a1' }, executorId: 'e1', accountId: 'a1', mode: 'paper', kind: 'perp', pluginId: 'binance', time: 1 },
-    { actionId: 'act-2', name: 'order.place', status: 'pending', actor: 'agent', admission: 'next-step', target: { kind: 'executor', executorId: 'e3', accountId: 'a3' }, executorId: 'e3', accountId: 'a3', mode: 'live', kind: 'hk', pluginId: 'longbridge', time: 2 },
+    { actionId: 'act-1', name: 'order.place', status: 'settled', result: 'accepted', actor: 'human', admission: 'next-step', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' }, executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', kind: 'perp', pluginId: 'binance', time: 1 },
+    { actionId: 'act-2', name: 'order.place', status: 'pending', actor: 'agent', admission: 'next-step', target: { kind: 'executor', executorId: 'live:longbridge:stock', accountId: 'a3' }, executorId: 'live:longbridge:stock', accountId: 'a3', mode: 'live', kind: 'hk', pluginId: 'longbridge', time: 2 },
   ]
   const approvals: ApprovalView[] = [
-    { actionId: 'act-2', target: { kind: 'executor', executorId: 'e3', accountId: 'a3' }, order: 'BUY 100 0700.HK · limit 380.20', notional: 'HK$38,020', reason: '超过本会话单笔上限 HK$30,000', remainingMs: 300_000, policy: 'human-approval', deadline: 300_002 },
+    { actionId: 'act-2', target: { kind: 'executor', executorId: 'live:longbridge:stock', accountId: 'a3' }, order: 'BUY 100 0700.HK · limit 380.20', notional: 'HK$38,020', reason: '超过本会话单笔上限 HK$30,000', remainingMs: 300_000, policy: 'human-approval', deadline: 300_002 },
   ]
   return {
     executorSessionId: 'es_1', asOfSeq: 2, status: 'running', title: '多市场组合',
@@ -216,23 +217,23 @@ export function sessionView(): ExecutorSessionView {
     ],
     inbox,
     orders: [
-      { clientOrderId: 'c1', executorId: 'e1', accountId: 'a1', mode: 'paper', status: 'ack', qty: '0.05', price: '68420', instrument: 'BTCUSDT', time: 1 },
-      { clientOrderId: 'c2', executorId: 'e2', accountId: 'a2', mode: 'live', status: 'partial', qty: '0.08', price: '67900', instrument: 'BTCUSDT', time: 2 },
-      { clientOrderId: 'c3', executorId: 'e3', accountId: 'a3', mode: 'live', status: 'filled', qty: '100', price: '380.20', instrument: '0700.HK', time: 2 },
+      { clientOrderId: 'c1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', status: 'ack', qty: '0.05', price: '68420', instrument: 'BTCUSDT', time: 1 },
+      { clientOrderId: 'c2', executorId: 'live:binance:spot', accountId: 'a2', mode: 'live', status: 'partial', qty: '0.08', price: '67900', instrument: 'BTCUSDT', time: 2 },
+      { clientOrderId: 'c3', executorId: 'live:longbridge:stock', accountId: 'a3', mode: 'live', status: 'filled', qty: '100', price: '380.20', instrument: '0700.HK', time: 2 },
     ],
     fills: [
-      { fillId: 'f1', orderId: 'c3', executorId: 'e3', accountId: 'a3', mode: 'live', qty: '100', price: '380.20', fee: '5', source: 'session', time: 2 },
+      { fillId: 'f1', orderId: 'c3', executorId: 'live:longbridge:stock', accountId: 'a3', mode: 'live', qty: '100', price: '380.20', fee: '5', source: 'session', time: 2 },
     ],
     positions: [
-      { executorId: 'e3', accountId: 'a3', instrument: '0700.HK', mode: 'live', qty: '100', avg: '380.20', mark: '381', unrealizedPnl: '80', notional: '38100' },
+      { executorId: 'live:longbridge:stock', accountId: 'a3', instrument: '0700.HK', mode: 'live', qty: '100', avg: '380.20', mark: '381', unrealizedPnl: '80', notional: '38100' },
     ],
     portfolio: {
       asOfSeq: 2, currency: 'mixed', equity: '233292', unrealizedPnl: '104.56', exposure: '3421',
       openOrders: 2, pendingApprovals: 1,
       byAccount: [
-        { executorId: 'e1', accountId: 'a1', currency: 'USDT', equity: '10842.20', unrealizedPnl: '12', exposure: '3421' },
-        { executorId: 'e2', accountId: 'a2', currency: 'USDT', equity: '12450', unrealizedPnl: '0', exposure: '0' },
-        { executorId: 'e3', accountId: 'a3', currency: 'HKD', equity: '42500', unrealizedPnl: '92.56', exposure: '38100' },
+        { executorId: 'paper:binance:usdm', accountId: 'a1', currency: 'USDT', equity: '10842.20', unrealizedPnl: '12', exposure: '3421' },
+        { executorId: 'live:binance:spot', accountId: 'a2', currency: 'USDT', equity: '12450', unrealizedPnl: '0', exposure: '0' },
+        { executorId: 'live:longbridge:stock', accountId: 'a3', currency: 'HKD', equity: '42500', unrealizedPnl: '92.56', exposure: '38100' },
       ],
     },
     approvals,
@@ -245,7 +246,7 @@ export function sessionView(): ExecutorSessionView {
 /** 确保有且只有一条待决审批；已决定的那条被替换回 pending。 */
 export function withPendingApproval(view: ExecutorSessionView): ExecutorSessionView {
   const pending: ApprovalView = {
-    actionId: 'act-2', target: { kind: 'executor', executorId: 'e3', accountId: 'a3' },
+    actionId: 'act-2', target: { kind: 'executor', executorId: 'live:longbridge:stock', accountId: 'a3' },
     order: 'BUY 100 0700.HK · limit 380.20', notional: 'HK$38,020',
     reason: '超过本会话单笔上限 HK$30,000', remainingMs: 300_000, policy: 'human-approval', deadline: 300_002,
   }
@@ -257,8 +258,8 @@ export function withManyActions(count: number, view: ExecutorSessionView): Execu
   const inbox: InboxView[] = Array.from({ length: count }, (_, i) => ({
     actionId: `act-${i}`, name: 'order.place', status: 'settled', result: 'accepted',
     actor: 'human', admission: 'next-step',
-    target: { kind: 'executor', executorId: 'e1', accountId: 'a1' },
-    executorId: 'e1', accountId: 'a1', mode: 'paper', kind: 'perp', pluginId: 'binance', time: i,
+    target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
+    executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', kind: 'perp', pluginId: 'binance', time: i,
   }))
   return { ...view, inbox, approvals: [], fills: [], reconcile: [] }
 }
@@ -295,9 +296,9 @@ import { createSessionUiState, executorPickerState, reduceSessionUi, visibleAcco
 import type { ExecutorView } from 'dsh-invest-executor-api'
 
 const executors: ExecutorView[] = [
-  { executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok' },
-  { executorId: 'e2', pluginId: 'binance', kind: 'spot', mode: 'live', accountId: 'a2', venue: 'binance', health: 'ok' },
-  { executorId: 'e3', pluginId: 'longbridge', kind: 'hk', mode: 'live', accountId: 'a3', venue: 'longbridge', health: 'ok' },
+  { executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok' },
+  { executorId: 'live:binance:spot', pluginId: 'binance', kind: 'spot', mode: 'live', accountId: 'a2', venue: 'binance', health: 'ok' },
+  { executorId: 'live:longbridge:stock', pluginId: 'longbridge', kind: 'hk', mode: 'live', accountId: 'a3', venue: 'longbridge', health: 'ok' },
 ]
 
 it('starts with one executor, all accounts, expanded, order tab, chat, balanced', () => {

@@ -229,7 +229,7 @@ test('rejects foreign executor and account targets', async () => {
   const handle = await createExecutorSession({ header: sampleHeader('es_1'), persistence });
   await expect(handle.append([call(1, { kind: 'executor', executorId: 'missing', accountId: 'acc-1' })])).rejects
     .toMatchObject({ code: 'foreign-target' });
-  await expect(handle.append([call(1, { kind: 'executor', executorId: 'exec-1', accountId: 'other' })])).rejects
+  await expect(handle.append([call(1, { kind: 'executor', executorId: 'paper:binance:spot', accountId: 'other' })])).rejects
     .toMatchObject({ code: 'foreign-target' });
   await expect(handle.append([order(1, 'exec-1', 'other')])).rejects.toMatchObject({
     code: 'foreign-target',
@@ -242,7 +242,7 @@ test('accepts compose targets and matching executor/account targets', async () =
   const persistence = createMemoryExecutorSessionPersistence();
   const handle = await createExecutorSession({ header: sampleHeader('es_1'), persistence });
   await handle.append([call(1, { kind: 'compose' })]);
-  await handle.append([call(2, { kind: 'executor', executorId: 'exec-1', accountId: 'acc-1' })]);
+  await handle.append([call(2, { kind: 'executor', executorId: 'paper:binance:spot', accountId: 'acc-1' })]);
   await handle.append([order(3, 'exec-1', 'acc-1')]);
   expect(handle.lastSeq).toBe(3);
   await handle.close();
@@ -251,7 +251,7 @@ test('accepts compose targets and matching executor/account targets', async () =
 test('rejects a malformed executor target as invalid-target', async () => {
   const persistence = createMemoryExecutorSessionPersistence();
   const handle = await createExecutorSession({ header: sampleHeader('es_1'), persistence });
-  const target = { kind: 'executor', executorId: 'exec-1' } as unknown as ActionTarget;
+  const target = { kind: 'executor', executorId: 'paper:binance:spot' } as unknown as ActionTarget;
   await expect(handle.append([call(1, target)])).rejects.toMatchObject({ code: 'invalid-target' });
   expect(await persistence.read('es_1')).toEqual([]);
   await handle.close();

@@ -14,6 +14,7 @@
 
 ## Global Constraints
 
+- 示例 executorId 必须沿用现有 `<mode>:<venue>:<marketType>[:<timeframe>]` 范式：`paper:binance:usdm`、`paper:binance:spot`、`live:longbridge:stock`、`paper:huatai:stock`；不要用 `e1` / `exec-*` / `executor-*` 这类合成 id。
 - Each Executor holds exactly one inbox; ComposeExecutor holds its own compose-level inbox. There is no third inbox and no sidecar file.
 - `compose.inbox()` is the only aggregate read. It merges the compose inbox and every executor inbox by owner, then header order, then `seq`. Bridge/UI/API read this one list; nobody reads an executor inbox behind Compose's back.
 - `Executor.submit(call)` only queues into its own inbox and returns `status:'queued'`. It never executes. `Executor.pumpOne(authorize?)` is the only execution path: it claims one admissible item, calls `authorize`, and executes only on `allow`.
@@ -139,15 +140,15 @@ import { ComposeError, executorActionKey } from '../src/contract.ts';
 import type { ExecutorReceipt, InboxItem } from '../src/contract.ts';
 
 it('keys a variant by owner, name, and target', () => {
-  expect(executorActionKey({ owner: 'executor', name: 'order.place', target: { kind: 'executor', executorId: 'e1', accountId: 'a1' } }))
+  expect(executorActionKey({ owner: 'executor', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' } }))
     .toBe('executor:order.place:e1:a1');
   expect(executorActionKey({ owner: 'compose', name: 'compose.pause', target: { kind: 'compose' } }))
     .toBe('compose:compose.pause:');
 });
 
 it('keeps two executor variants distinct', () => {
-  const perp = executorActionKey({ owner: 'executor', name: 'order.place', target: { kind: 'executor', executorId: 'e1', accountId: 'a1' } });
-  const spot = executorActionKey({ owner: 'executor', name: 'order.place', target: { kind: 'executor', executorId: 'e2', accountId: 'a2' } });
+  const perp = executorActionKey({ owner: 'executor', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' } });
+  const spot = executorActionKey({ owner: 'executor', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:spot', accountId: 'a2' } });
   expect(perp).not.toBe(spot);
 });
 
@@ -225,8 +226,8 @@ it('keeps perp and spot variants and dedupes exact keys', () => {
   ]);
   expect(merged).toHaveLength(2);
   expect(merged.map((item) => item.target)).toEqual([
-    { kind: 'executor', executorId: 'e1', accountId: 'a1' },
-    { kind: 'executor', executorId: 'e2', accountId: 'a2' },
+    { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
+    { kind: 'executor', executorId: 'paper:binance:spot', accountId: 'a2' },
   ]);
   expect(merged.map((item) => item.actionId)).toEqual(['executor:order.place:e1:a1', 'executor:order.place:e2:a2']);
   expect(merged.map((item) => item.kind)).toEqual(['perp', 'spot']);
@@ -252,9 +253,9 @@ it('rejects a duplicate variant key', () => {
 it('rejects a call without a complete target but never fills one', () => {
   expect(() => assertActionCallTarget({ target: undefined as never })).toThrow('missing-target');
   expect(() => assertActionCallTarget({ target: { kind: 'executor', executorId: '', accountId: 'a1' } })).toThrow('missing-target');
-  expect(() => assertActionCallTarget({ target: { kind: 'executor', executorId: 'e1', accountId: '' } })).toThrow('missing-target');
+  expect(() => assertActionCallTarget({ target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: '' } })).toThrow('missing-target');
   expect(() => assertActionCallTarget({ target: { kind: 'host' } as never })).toThrow('foreign-target');
-  expect(() => assertActionCallTarget(call('order.place', { kind: 'executor', executorId: 'e1', accountId: 'a1' }))).not.toThrow();
+  expect(() => assertActionCallTarget(call('order.place', { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' }))).not.toThrow();
   expect(() => assertActionCallTarget(call('compose.pause', { kind: 'compose' }))).not.toThrow();
 });
 ```
@@ -363,8 +364,8 @@ import type { PendingExecutorEvent } from '../src/contract.ts';
 import { nextInboxItem, ownerOf, restoreInboxItems } from '../src/executor-inbox.ts';
 import { account, call, fakeExecutor, item, projected } from './helpers/fixtures.ts';
 
-const E1 = { kind: 'executor', executorId: 'e1', accountId: 'a1' } as const;
-const E2 = { kind: 'executor', executorId: 'e2', accountId: 'a2' } as const;
+const E1 = { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' } as const;
+const E2 = { kind: 'executor', executorId: 'paper:binance:spot', accountId: 'a2' } as const;
 
 it('keeps an executor-owned inbox and queues a submit without executing', async () => {
   const executor = fakeExecutor('e1', account('a1'));
@@ -426,7 +427,7 @@ it('writes venue events around an allowed call and keeps a fault in the receipt'
   await ok.submit(call('order.place', E1, { actionId: 'a' }));
   await ok.pumpOne(() => ({ outcome: 'allow' }));
   expect(appended.map((event) => event.type)).toEqual(['venue/call', 'venue/result']);
-  expect(appended[0]?.data).toMatchObject({ requestId: 'req-e1-a', executorId: 'e1', accountId: 'a1', mode: 'paper', actionId: 'a' });
+  expect(appended[0]?.data).toMatchObject({ requestId: 'req-e1-a', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', actionId: 'a' });
   expect(appended[1]?.data).toMatchObject({ requestId: 'req-e1-a', status: 'accepted', latencyMs: 0 });
 
   const failing = fakeExecutor('e1', account('a1'), { fail: Object.assign(new Error('venue down'), { retryable: true }) });
@@ -583,8 +584,8 @@ import { createComposeExecutor, type OwnAction } from '../src/compose.ts';
 import type { ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
 import { account, fakeExecutor, ownDesc, projected } from './helpers/fixtures.ts';
 
-const E1 = { kind: 'executor', executorId: 'e1', accountId: 'a1' } as const;
-const E2 = { kind: 'executor', executorId: 'e2', accountId: 'a2' } as const;
+const E1 = { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' } as const;
+const E2 = { kind: 'executor', executorId: 'paper:binance:spot', accountId: 'a2' } as const;
 
 const PAUSE: OwnAction = {
   descriptor: ownDesc('compose.pause'),
@@ -608,7 +609,7 @@ it('exposes own actions plus every executor variant with owner and target', () =
     'executor:order.cancel:e1:a1',
   ]);
   expect(compose.actions().find((item) => item.name === 'order.place')).toMatchObject({
-    owner: 'executor', executorId: 'e1', accountId: 'a1', kind: 'perp', mode: 'paper',
+    owner: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1', kind: 'perp', mode: 'paper',
   });
 });
 
@@ -617,11 +618,11 @@ it('summarizes executors in header order and resolves a target only with a match
   const e2 = fakeExecutor('e2', account('a2', 'live'), { pluginId: 'longbridge', kind: 'hk' });
   const { compose } = build([e1, e2]);
   expect(compose.executors()).toEqual([
-    { executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok' },
-    { executorId: 'e2', pluginId: 'longbridge', kind: 'hk', mode: 'live', accountId: 'a2', venue: 'longbridge', health: 'ok' },
+    { executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok' },
+    { executorId: 'paper:binance:spot', pluginId: 'longbridge', kind: 'hk', mode: 'live', accountId: 'a2', venue: 'longbridge', health: 'ok' },
   ]);
   expect(compose.executorOf(E1)).toBe(e1);
-  expect(compose.executorOf({ kind: 'executor', executorId: 'e1', accountId: 'a2' })).toBeUndefined();
+  expect(compose.executorOf({ kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a2' })).toBeUndefined();
   expect(compose.executorOf({ kind: 'compose' })).toBeUndefined();
 });
 
@@ -728,7 +729,7 @@ import { actionCallOf, createComposeExecutor, type OwnAction } from '../src/comp
 import type { ApprovalStamp, PendingExecutorEvent } from '../src/contract.ts';
 import { account, call, fakeExecutor, ownDesc } from './helpers/fixtures.ts';
 
-const E1 = { kind: 'executor', executorId: 'e1', accountId: 'a1' } as const;
+const E1 = { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' } as const;
 const APPROVAL: ApprovalStamp = { outcome: 'approved', decidedBy: 'u', decidedAt: 2, decisionSource: 'human', policy: 'human-approval', deadline: 1000 };
 
 function build(execute: OwnAction['execute'] = async () => ({ status: 'accepted', data: { paused: true } })) {
@@ -768,7 +769,7 @@ it('rejects a missing target, a foreign executor, an unknown action, a bad admis
   const { compose, appended, executor } = build();
   await expect(compose.submit({ ...call('order.place', E1), target: undefined as never })).rejects.toMatchObject({ code: 'missing-target' });
   await expect(compose.submit(call('order.place', { kind: 'executor', executorId: 'missing', accountId: 'a1' }))).rejects.toMatchObject({ code: 'foreign-target' });
-  await expect(compose.submit(call('order.place', { kind: 'executor', executorId: 'e1', accountId: 'a2' }))).rejects.toMatchObject({ code: 'foreign-target' });
+  await expect(compose.submit(call('order.place', { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a2' }))).rejects.toMatchObject({ code: 'foreign-target' });
   await expect(compose.submit(call('order.unknown', E1))).rejects.toMatchObject({ code: 'unknown-action' });
   await expect(compose.submit(call('compose.unknown', { kind: 'compose' }))).rejects.toMatchObject({ code: 'unknown-action' });
   await expect(compose.submit({ ...call('order.place', E1, { actionId: 'a' }), admission: 'later' as never })).rejects.toMatchObject({ code: 'bad-admission' });
@@ -894,7 +895,7 @@ import { ExecutorRegistry } from '../src/registry.ts';
 import type { ExecutorFactory, InboxItem } from '../src/contract.ts';
 import { account, fakeExecutor, item } from './helpers/fixtures.ts';
 
-const E1 = { kind: 'executor', executorId: 'e1', accountId: 'a1' } as const;
+const E1 = { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' } as const;
 
 function factory(pluginId = 'binance', kind = 'perp'): ExecutorFactory {
   return {

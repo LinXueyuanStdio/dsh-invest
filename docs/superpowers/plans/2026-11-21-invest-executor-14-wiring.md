@@ -14,6 +14,7 @@
 
 ## Global Constraints
 
+- 示例 executorId 必须沿用现有 `<mode>:<venue>:<marketType>[:<timeframe>]` 范式：`paper:binance:usdm`、`paper:binance:spot`、`live:longbridge:stock`、`paper:huatai:stock`；不要用 `e1` / `exec-*` / `executor-*` 这类合成 id。
 - `packages/dsh-invest` stays at `packages/dsh-invest`; no move, no rename, npm name `dsh-invest` unchanged.
 - `ExecutionFacet` remains the **only** provider seam. Providers import `dsh-invest-executor/contract` only; they never import the executor runtime, loop, clock, session, projection, API, or client packages.
 - No `integrations/dsh-invest-executor-*` package. Binance Perp/Spot and Longbridge HK stay inside their existing provider packages; `provider-huatai` remains conditional and out of scope.
@@ -344,7 +345,7 @@ const account: TradingAccount = {
   defaultRiskRuleId: 'full-access', createdAt: 0, updatedAt: 0,
 }
 const executorAccount = { accountId: 'acc-1', mode: 'paper' as const, venue: 'binance', accountRef: 'vault:binance-paper' }
-const TARGET = { kind: 'executor' as const, executorId: 'exec-binance-perp', accountId: 'acc-1' }
+const TARGET = { kind: 'executor' as const, executorId: 'paper:binance:usdm', accountId: 'acc-1' }
 
 function legacy(overrides: Partial<TradingExecutor> = {}): TradingExecutor {
   return { id: 'paper:binance:usdm', modes: ['paper'], place: async () => ({ orderId: 'o-1' }), ...overrides } as TradingExecutor
@@ -354,7 +355,7 @@ function call(name: string, args: unknown, target = TARGET): ActionCall {
 }
 function adapt(trading: TradingExecutor, options: { mode?: 'paper' | 'live'; append?: (event: PendingExecutorEvent) => Promise<void>; onClose?: () => void } = {}) {
   return adaptTradingExecutor({
-    executorId: 'exec-binance-perp', executorSessionId: 'es_1', pluginId: 'binance', kind: 'perp',
+    executorId: 'paper:binance:usdm', executorSessionId: 'es_1', pluginId: 'binance', kind: 'perp',
     mode: options.mode ?? 'paper', account: executorAccount, tradingAccount: account, trading,
     ...(options.append === undefined ? {} : { append: options.append }),
     ...(options.onClose === undefined ? {} : { onClose: options.onClose }),
@@ -450,7 +451,7 @@ it('writes venue events through the injected writer only when pumped', async () 
   expect(appended).toEqual([])
   await executor.pumpOne()
   expect(appended.map((event) => event.type)).toEqual(['venue/call', 'venue/result'])
-  expect(appended[0]?.data).toMatchObject({ requestId: 'req-exec-binance-perp-act-1', executorId: 'exec-binance-perp', accountId: 'acc-1', mode: 'paper', actionId: 'act-1' })
+  expect(appended[0]?.data).toMatchObject({ requestId: 'req-paper:binance:usdm-act-1', executorId: 'paper:binance:usdm', accountId: 'acc-1', mode: 'paper', actionId: 'act-1' })
 })
 
 it('rejects testnet and closes once', async () => {
@@ -641,17 +642,17 @@ it('creates a worker-backed executor only after the session writer is bound', as
   const place = vi.fn(async () => ({ orderId: 'o-9' }))
   const written: PendingExecutorEvent[] = []
   const host = registerExecutionFactories({ registry, factories: [legacyFactory('paper:binance:usdm')], rules })
-  host.bind('exec-binance-perp', {
+  host.bind('paper:binance:usdm', {
     append: async (event) => { written.push(event) },
     executorSessionId: 'es_1',
     opened: { trading: { id: 'paper:binance:usdm', modes: ['paper'], place } as unknown as TradingExecutor, tradingAccount: account },
   })
-  const executor = registry.create('exec-binance-perp', 'binance', 'perp', 'paper', {
+  const executor = registry.create('paper:binance:usdm', 'binance', 'perp', 'paper', {
     accountId: 'acc-1', mode: 'paper', venue: 'binance', accountRef: 'vault:binance-paper',
   })
   await executor.submit({
     actionId: 'act-1', name: 'order.place', actor: 'human', admission: 'next-step',
-    target: { kind: 'executor', executorId: 'exec-binance-perp', accountId: 'acc-1' },
+    target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'acc-1' },
     args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
   })
   expect(place).not.toHaveBeenCalled()
@@ -834,7 +835,7 @@ export function event(seq: number, type: string, data: unknown): ExecutorEvent {
 export function projected(actionId: string, target: ActionCall['target'], overrides: Partial<ProjectedInboxItem> = {}): ProjectedInboxItem {
   return { actionId, name: 'order.place', target, actor: 'human', admission: 'next-step', args: {}, status: 'pending', seq: 1, time: 1, ...overrides } as ProjectedInboxItem
 }
-export function headerOf(executors = [{ executorId: 'e1', accountId: 'a1' }]): ExecutorSessionHeader {
+export function headerOf(executors = [{ executorId: 'paper:binance:usdm', accountId: 'a1' }]): ExecutorSessionHeader {
   return {
     type: 'executor-session', version: 1, executorSessionId: 'es_1', createdAt: 1, origin: 'agent',
     clock: { schedule: EVERY_MINUTE },
@@ -1601,8 +1602,8 @@ import { mount } from './helpers/kit.ts'
 const view = {
   executorSessionId: 'es_1', asOfSeq: 2, status: 'running', title: '多市场组合',
   clock: { status: 'running', scheduleKind: 'every', nextAt: 60_000, lastTickAt: 59_000, lastCause: 'bar', coalescedCount: 1, barCount: 2 },
-  executors: [{ executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok' }],
-  accounts: [{ accountId: 'a1', executorId: 'e1', label: 'Binance Perp', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }],
+  executors: [{ executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok' }],
+  accounts: [{ accountId: 'a1', executorId: 'paper:binance:usdm', label: 'Binance Perp', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }],
   actions: [], inbox: [], orders: [], fills: [], positions: [],
   portfolio: { asOfSeq: 2, currency: 'USDT', equity: '1000', unrealizedPnl: '0', exposure: '0', openOrders: 0, pendingApprovals: 0, byAccount: [] },
   approvals: [], reconcile: [],
