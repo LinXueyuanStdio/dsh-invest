@@ -288,7 +288,7 @@ export function StrategyDetail({
     ...(row.startedAt === undefined ? {} : { startedAt: row.startedAt }),
     riskRuleId: row.riskRuleId ?? '',
     createdAt: row.createdAt,
-  }));
+  })) as unknown as readonly import('../trading-workspace.ts').StrategyView['executorSessions'][number][];
   /*
    * 详情页的 Runs 表是页面主体,所以工具条也要真的能筛:名字/别名搜索、状态过滤、
    * 创建时间范围、按创建时间排序。列开关只动可选列。
