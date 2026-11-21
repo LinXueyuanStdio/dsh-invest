@@ -44,7 +44,7 @@ it('registers one kind per plugin/kind and reports testnet and unknown factories
     rules,
     onUnsupported: (id, reason) => unsupported.push(`${id}:${reason}`),
   });
-  expect(registry.list().sort()).toEqual(['binance/perp', 'binance/spot']);
+  expect([...registry.list()].sort()).toEqual(['binance/perp', 'binance/spot']);
   expect(unsupported).toEqual(['testnet:binance:usdm:unsupported-mode', 'paper:mystery:thing:unknown-kind']);
   expect(legacyFactoryOf([legacyFactory('paper:binance:usdm'), legacyFactory('live:binance:usdm')], rules, { pluginId: 'binance', kind: 'perp', mode: 'live' })?.id)
     .toBe('live:binance:usdm');

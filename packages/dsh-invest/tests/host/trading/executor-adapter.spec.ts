@@ -80,7 +80,7 @@ it('never places a bad arg or a price-less limit and rejects a foreign target at
 
 it('maps a market price to referencePrice and never leaks a credential on throw', async () => {
   let intent: Record<string, unknown> | undefined;
-  const ok = adapt(legacy({ place: async (value) => { intent = value as Record<string, unknown>; return { orderId: 'o-2' }; } }));
+  const ok = adapt(legacy({ place: async (value) => { intent = value as unknown as Record<string, unknown>; return { orderId: 'o-2' }; } }));
   await ok.submit(call('order.place', { instrument: 'BTCUSDT', side: 'sell', type: 'market', qty: '0.05', price: '68420' }));
   await expect(ok.pumpOne()).resolves.toMatchObject({ status: 'filled' });
   expect(intent).toMatchObject({ type: 'market', referencePrice: 68420 });
