@@ -352,11 +352,17 @@ export interface OpenTradingOptions {
  */
 export async function openTrading(page: Page, options: OpenTradingOptions = {}): Promise<Locator> {
   await openChart(page);
+  // 干净工作区首进投资 tab 会弹欢迎模态；它的遮罩会挡住导航组。
+  await passModalGates(page);
   return options.accounts === true ? openTradingAccounts(page) : enterTrading(page);
 }
 
 /** 创建一个 Strategy。 */
 export async function createStrategy(page: Page, id = unique('e2e-pf'), name = 'E2E Strategy'): Promise<string> {
+  if (!(await page.getByTestId('strategy-id').isVisible().catch(() => false))) {
+    await page.getByRole('button', { name: /New strategy|新建策略/i }).first().click({ timeout: 10_000 });
+    await expect(page.getByTestId('strategy-id')).toBeVisible({ timeout: 15_000 });
+  }
   await page.getByTestId('strategy-id').fill(id);
   await page.getByTestId('strategy-name').fill(name);
   // 单笔上限要容得下故事里的市价单（默认 100 会把 0.01 BTC 挡掉）；故事共享同一个
@@ -492,6 +498,12 @@ export async function startExecutorSession(page: Page, options?: { readonly allo
   }, { executorSessionId, allowedOnce: options?.allowedOnce === true });
   expect(started.status, JSON.stringify(started)).toBe(200);
   await open.click();
+  // 迁移后的新详情页没有旧的 Stop testid；以 shell 的 running 状态为准。
+  const shell = page.locator('[data-session-shell]');
+  if (await shell.isVisible().catch(() => false)) {
+    await expect(page.locator('[data-session-status="running"]').first()).toBeVisible({ timeout: 15_000 });
+    return;
+  }
   // running 的唯一可靠标志是 Stop 出现:非运行时控制组换成「开始交易」。
   await expect(page.locator('[data-testid$="-stop"]').first()).toBeVisible({ timeout: 15_000 });
 }
