@@ -4,7 +4,9 @@ import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, submitExecutorSessionAction } from './executor-session-api.ts';
 import { loadDepthLevels } from './executor-depth.ts';
+import { fallbackTranslate, type Translate } from './i18n.ts';
 import { withSessionHeader } from './session.ts';
+import { openSymbolPicker } from './symbol-picker.ts';
 
 export interface ExecutorSessionPageProps {
   readonly executorSessionId: string;
@@ -12,9 +14,11 @@ export interface ExecutorSessionPageProps {
   onBack?(): void;
   /** HTTP 不可用（旧部署/测试替身）时退回旧详情页；迁移成功后走新 surface。 */
   readonly fallback?: ReactNode;
+  /** 标的搜索弹窗的文案；缺省用字典回退（英文）。 */
+  readonly t?: Translate;
 }
 
-export function ExecutorSessionPage({ executorSessionId, onBack, fallback }: ExecutorSessionPageProps): ReactElement {
+export function ExecutorSessionPage({ executorSessionId, onBack, fallback, t }: ExecutorSessionPageProps): ReactElement {
   const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
   const [ui, setUi] = useState<SessionUiState | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -122,9 +126,11 @@ export function ExecutorSessionPage({ executorSessionId, onBack, fallback }: Exe
       .finally(() => setBusy(false));
   };
   const loadBook = (venue: string, instrument: string) => loadDepthLevels(fetch, venue, instrument);
+  const pickSymbol = (venue: string, current: string, kind: string): Promise<string | undefined> =>
+    openSymbolPicker({ venue, current, kind, t: t ?? fallbackTranslate });
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
-      <ExecutorSessionSurface view={surfaceView} ui={ui} onUi={onUi} {...(onBack === undefined ? {} : { onBack })} onDecideApproval={onDecideApproval} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} />
+      <ExecutorSessionSurface view={surfaceView} ui={ui} onUi={onUi} {...(onBack === undefined ? {} : { onBack })} onDecideApproval={onDecideApproval} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} pickSymbol={pickSymbol} />
     </div>
   );
 }

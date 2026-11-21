@@ -17,6 +17,7 @@ export interface ExecutorSessionSurfaceProps {
   readonly busy?: boolean;
   readonly now?: () => number;
   loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
+  pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
 }
 
 let stylesReady = false;

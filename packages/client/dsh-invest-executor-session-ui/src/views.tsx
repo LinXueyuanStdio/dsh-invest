@@ -336,6 +336,7 @@ export function buildDockViews(input: {
   busy?: boolean;
   readonly ticketSeed?: TicketSeed;
   onPositionAction?(position: PositionView, action: 'close' | 'protect'): void;
+  pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
 }): DockViews {
   const { view, ui } = input;
@@ -399,6 +400,7 @@ export function buildDockViews(input: {
             {...(view.executors.find((entry) => entry.executorId === executorId) === undefined ? {} : { executor: view.executors.find((entry) => entry.executorId === executorId)! })}
             {...(view.accounts.find((entry) => entry.accountId === accountId) === undefined ? {} : { account: view.accounts.find((entry) => entry.accountId === accountId)! })}
             {...(seed === undefined ? {} : { seed })}
+            {...(input.pickSymbol === undefined ? {} : { pickSymbol: input.pickSymbol })}
             onSubmitTicket={input.onSubmitTicket}
             loadBook={input.loadBook}
           />
@@ -418,13 +420,14 @@ export function buildDockViews(input: {
   };
 }
 
-function TicketFor({ model, action, positions, seed, executor, account, onSubmitTicket, loadBook }: {
+function TicketFor({ model, action, positions, seed, executor, account, pickSymbol, onSubmitTicket, loadBook }: {
   readonly model: TicketModel;
   readonly action?: import('dsh-invest-executor-api').ActionView;
   readonly positions: readonly PositionView[];
   readonly seed?: TicketSeed;
   readonly executor?: ExecutorView;
   readonly account?: AccountView;
+  pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onSubmitTicket(call: ActionCall): void;
   loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
 }): ReactElement {
@@ -465,6 +468,7 @@ function TicketFor({ model, action, positions, seed, executor, account, onSubmit
         draft={draft}
         book={[]}
         {...(position === undefined ? {} : { position: { instrument: position.instrument, qty: position.qty } })}
+        {...(pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => pickSymbol(model.pluginId, current, model.kind) })}
         onChange={setDraft}
         submit={submitIntent}
         {...(loadBook === undefined ? {} : { loadBook })}
@@ -478,6 +482,7 @@ function TicketFor({ model, action, positions, seed, executor, account, onSubmit
       draft={draft}
       book={[]}
       {...(position === undefined ? {} : { position: { instrument: position.instrument, qty: position.qty } })}
+      {...(pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => pickSymbol(model.pluginId, current, model.kind) })}
       onChange={setDraft}
       onSubmit={onSubmitTicket}
       {...(loadBook === undefined ? {} : { loadBook })}
