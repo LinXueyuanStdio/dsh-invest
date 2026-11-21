@@ -1,0 +1,129 @@
+# 25 · Executor UI 插件契约
+
+> **裁定（2026-11）**：下单 ticket、持仓卡、挂单卡不再由核心按 `kind` 写死
+> 四种形态；executor provider 的 **client 半**可以按 `(pluginId, kind)` 注册
+> 自己的组件，核心保留通用回退。组件的唯一写权限是 **action intent**：提交、
+> 风控、审批、幂等、错误处理仍由 session-ui / core 一条路负责。
+>
+> 这是一次**刻意反转**：此前 §05 的「UI 不直接读 executor 插件」在只有四个通用
+> 品种时成立；预测市场、期权、券商算法单的字段与操作已经不是同一张表单能覆盖
+> 的。UI 仍不读 provider 的 host 实现，只读 provider client 半注册的 React 组件。
+
+## 1. 为什么是“注册组件”，不是“注册 schema”
+
+schema 只能表达字段，不能表达：
+
+- 币安永续的 reduceOnly / 杠杆 / 强平；
+- 预测市场的 outcome 选择与赔付曲线；
+- 券商的整手、T+1、涨跌停与算法单；
+- 同一个 executor 在 paper / live 下不同的可用性提示。
+
+所以契约给的是**组件**，由 provider 自己决定布局、字段与交互。核心只规定
+入参、出口 intent、解析键与回退。
+
+## 2. 包与解析键
+
+新包 `dsh-invest-executor-ui` 是**纯契约 + 进程内注册表**：
+
+- `registerExecutorUi({ pluginId, kind?, Ticket?, PositionCard?, OrderCard? })`
+- `resolveExecutorUi(pluginId, kind)`：精确 `kind` 优先，其次该 plugin 的通配，
+  最后调用方回退到通用组件。
+- 同一个键可以分多次注册不同切面；同一个切面重复注册抛
+  `duplicate-executor-ui`。
+- 注册表挂在 `globalThis[Symbol.for('dsh-invest.executor-ui/v1')]`：provider
+  client bundle 与核心 client bundle 各自打包本包，模块级 Map 会是两份，只有
+  共享一个全局表注册才能传过去。
+
+解析顺序（ticket 为例）：
+
+```
+resolveExecutorUi(pluginId, kind).Ticket
+  ?? resolveTicketVariant(pluginId, kind)   // 旧 variants.ts，兼容期保留
+  ?? Ticket                                 // 通用回退
+```
+
+## 3. 接口
+
+```ts
+interface TicketUiProps {
+  executor: ExecutorView; account: AccountView;
+  action?: ActionView; model: TicketModel; draft: TicketDraft;
+  onChange(draft: TicketDraft): void;
+  submit(intent: TicketIntent): void;        // 只给动作名 + 参数
+  disabled?: boolean; book?: OrderBookLevel[];
+  loadBook?: (venue, instrument) => Promise<OrderBookLevel[]>;
+  position?: { instrument: string; qty: string };
+}
+
+interface PositionCardUiProps {
+  executor; account; position;
+  onAction?(intent: { kind: 'close' | 'protect'; position }): void;
+}
+
+interface OrderCardUiProps {
+  executor; account; order;
+  onAction?(intent: { kind: 'cancel'; order; actionName?; args? }): void;
+}
+```
+
+- `TicketIntent = { actionName, args }`；session-ui 补 `actionId/actor/admission/
+  target` 后交给现有的提交路径。
+- 持仓卡的 close/protect 只把请求交回 session-ui（现有 `onPositionAction`
+  会切换执行器、切到下单 tab、写入 `ticketSeed`）；卡片自己不下单。
+- 挂单卡的 cancel 由 session-ui 找可用的 `order.cancel`（或 provider 指定的
+  `actionName`）并提交；卡片自己不发请求。
+- 卡片必须保留通用卡片的 `data-*` 钩子（`data-pos-row`、`data-pos-action`、
+  `data-dock-order-row`、`data-order-status`），e2e 与宿主菜单靠它们定位。
+
+## 4. provider 怎么接
+
+以 Binance 为参考实现：
+
+```ts
+// integrations/dsh-invest-provider-binance/src/client/index.tsx
+export function apply(ctx) {
+  const register = () => {
+    const dispose = ['perp', 'spot'].map(kind => registerExecutorUi({
+      pluginId: 'binance', kind,
+      Ticket: BinanceTicket,
+      PositionCard: BinancePositionCard,
+      OrderCard: BinanceOrderCard,
+    }));
+    return () => dispose.forEach(fn => fn());
+  };
+  ctx.effect(register, 'binance:executor-ui');
+}
+```
+
+- provider 的 `package.json` 增加 `"exports": { "./client": "./lib/client.js" }`
+  与 `"dsh": { "client": { "platform": "web" } }`，构建产出一个 CJS factory
+  `lib/client.js`；host 半不变。
+- provider 直接 import `dsh-invest-executor-ui`（用户裁定的注册面），不通过
+  `ctx.invest`；本包只包含类型 + 注册表，不把 session-ui 拖进 provider。
+- 组件可以用内联样式或自己的 CSS；宿主 token 通过
+  `var(--dsw-alias-*, fallback)` 读取。
+
+## 5. 回退与渐进迁移
+
+- 未注册的 provider（Longbridge / CCXT / Eastmoney / 任意长尾）继续走现有
+  通用 Ticket、通用持仓卡、通用挂单卡。
+- 旧 `dsh-invest-executor-ticket` 的 `registerTicketVariant` 保留为兼容层；
+  新代码只用 `dsh-invest-executor-ui`。
+- Binance 是参考实现，不是特例：它只注册组件，核心不 import 它。
+
+## 6. 验证
+
+- `dsh-invest-executor-ui`：精确 kind、通配回退、分切面注册、重复注册、disposer。
+- `dsh-invest-executor-session-ui`：注册组件覆盖通用组件；ticket intent 被包成
+  带 target 的 ActionCall；持仓卡 close 只回调、不直接提交。
+- Binance：client 半注册 perp/spot 三件套，disposer 后解析为空。
+- e2e：`31-executor-session-dock` 在真实 DSH 里验证 Binance 持仓卡的
+  `data-pos-action` 与 ticket 种子；截图 `us-dock-order.png`、
+  `us-dock-positions.png`。
+
+## 7. 未决
+
+- 每个 provider 的 CSS 由谁注入？当前参考实现用内联样式；若组件变多，建议
+  provider 自带 style 注入，核心不接 CSS。
+- 契约版本号：`Symbol.for(.../v1)`；破坏性字段变更要升 v2，不能静默改形状。
+- 旧 `variants.ts` 何时删除：等所有注册方迁到 `dsh-invest-executor-ui` 后。
