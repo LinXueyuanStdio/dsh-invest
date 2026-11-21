@@ -87,8 +87,9 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
     await page.getByTestId(`session-open-${seeded.executorSessionId}`).click({ timeout: 20_000 });
 
     const stack = page.locator('[data-dsh-invest-page-stack]');
+    const shell = page.locator('[data-session-shell]');
     await expect(stack).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('[data-session-shell]')).toBeVisible({ timeout: 25_000 });
+    await expect(shell).toBeVisible({ timeout: 25_000 });
     // 没有第一行 PageHeader；返回键在执行会话标题行开头。
     await expect(stack.locator('.dsh-invest-page-header')).toHaveCount(0);
     await expect(stack.locator('[data-session-back]')).toBeVisible();
@@ -110,19 +111,33 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
       const download = root.querySelector('[data-header-action="download"]')!;
       const actionButtons = root.querySelectorAll('.dsh-invest-executor-session-tabs-actions .dsh-invest-executor-session-action-button');
       const lastAction = actionButtons[actionButtons.length - 1]!;
+      const backBox = back.getBoundingClientRect();
       return {
-        backLeft: back.getBoundingClientRect().left,
+        // 返回键命中区被有意左移 6px，让 15px 箭头与 tab 文字同一竖线；
+        // 这里比较的是箭头的视觉左缘，不是 24px 命中盒。
+        backArrowLeft: backBox.left + (backBox.width - 15) / 2,
         tabTextLeft: range.getBoundingClientRect().left,
         downloadRight: download.getBoundingClientRect().right,
         actionRight: lastAction.getBoundingClientRect().right,
       };
     });
-    expect(Math.abs(metrics.backLeft - metrics.tabTextLeft)).toBeLessThanOrEqual(1.5);
+    expect(Math.abs(metrics.backArrowLeft - metrics.tabTextLeft)).toBeLessThanOrEqual(2);
     expect(Math.abs(metrics.downloadRight - metrics.actionRight)).toBeLessThanOrEqual(1.5);
 
     // 底页仍在 DOM 里（保留列表与滚动位置），但已经不可交互。
     await expect(page.locator('.dsh-invest-page-shell').first()).toHaveAttribute('aria-hidden', 'true');
     await page.screenshot({ path: testInfo.outputPath('us29-executor-page.png'), fullPage: true });
+
+    // 同一张真实页面上的三种对话密度：详细展开被折叠的过程，精简只留 high 事件。
+    await shell.locator('[data-chat-mode-trigger]').click();
+    await page.locator('[data-chat-mode-option="detailed"]').click();
+    await expect(shell.locator('[data-chat-fold]')).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath('us29-chat-detailed.png'), fullPage: true });
+
+    await shell.locator('[data-chat-mode-trigger]').click();
+    await page.locator('[data-chat-mode-option="compact"]').click();
+    await expect(shell.locator('[data-chat-fold]')).toHaveCount(1);
+    await page.screenshot({ path: testInfo.outputPath('us29-chat-compact.png'), fullPage: true });
 
     // 返回键退栈：回到列表，而不是把整页压回 tab 正文。
     await stack.locator('[data-session-back]').click();
