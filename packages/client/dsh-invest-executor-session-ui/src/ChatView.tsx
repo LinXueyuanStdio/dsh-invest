@@ -1,6 +1,6 @@
 import { describeAction } from 'dsh-invest-executor-action-ui';
 import type { ActivityEventView, ExecutorSessionView } from 'dsh-invest-executor-api';
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { ChatMode } from './state.ts';
 
 export interface ChatRow {
@@ -115,20 +115,26 @@ export interface ChatViewProps {
 export function ChatView({ view, mode, pageSize = 8 }: ChatViewProps): ReactElement {
   const rows = buildChatRows(view);
   const [visibleCount, setVisibleCount] = useState(pageSize);
+  const scroll = useRef<HTMLElement>(null);
   useEffect(() => { setVisibleCount(pageSize); }, [mode, pageSize]);
   const visible = rows.slice(-visibleCount);
   return (
-    <section className="dsh-invest-executor-session-pane" data-chat data-mode={mode}>
+    <section ref={scroll} className="dsh-invest-executor-session-pane" data-chat data-mode={mode}
+      onScroll={() => {
+        if (scroll.current !== null && scroll.current.scrollTop < 32 && visibleCount < rows.length) {
+          setVisibleCount((count) => Math.min(rows.length, count + pageSize));
+        }
+      }}>
       {visibleCount < rows.length ? (
         <button className="dsh-invest-executor-session-load-earlier" type="button" data-load-earlier onClick={() => setVisibleCount((count) => count + pageSize)}>加载更早</button>
       ) : null}
       <div className="dsh-invest-executor-session-chat-rows">
         {visible.map((row) => (
-          <div key={row.id} data-chat-row data-kind={row.kind} data-align={row.kind === 'user' ? 'end' : 'start'}>
+          <div key={row.id} data-chat-row data-kind={row.kind} data-align={row.kind === 'user' ? 'end' : 'start'} data-density={mode}>
             <div className="dsh-invest-executor-session-chat-bubble">
-              <div className="dsh-invest-executor-session-chat-meta" data-chat-time>{new Date(row.time).toLocaleTimeString('zh-CN', { hour12: false })} · {row.kind}</div>
+              {mode === 'compact' ? null : <div className="dsh-invest-executor-session-chat-meta" data-chat-time>{new Date(row.time).toLocaleTimeString('zh-CN', { hour12: false })} · {row.kind}{mode === 'detailed' ? ` · ${row.id}` : ''}</div>}
               <div className="dsh-invest-executor-session-chat-title" data-chat-title>{row.title}</div>
-              {row.body === undefined ? null : <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>}
+              {row.body === undefined || mode === 'compact' ? null : <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>}
             </div>
           </div>
         ))}

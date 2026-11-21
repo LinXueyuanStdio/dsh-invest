@@ -191,6 +191,10 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-mini:hover { border-color: var(--ex-line-2); color: var(--ex-text); }
 .dsh-invest-executor-session-mini.danger { color: var(--ex-red); border-color: color-mix(in srgb, var(--ex-red) 22%, var(--ex-line)); }
+.dsh-invest-executor-session-mini:disabled { opacity: .45; cursor: not-allowed; }
+.dsh-invest-executor-session [data-ticket] input,
+.dsh-invest-executor-session [data-ticket] select { color: var(--ex-text); background: var(--ex-panel-2); }
+.dsh-invest-executor-session [data-ticket] input::placeholder { color: var(--ex-dim); }
 .dsh-invest-executor-session-body {
   flex: 1;
   min-height: 0;
@@ -394,6 +398,11 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-filter-menu { position: fixed; z-index: 70; width: 168px; padding: 6px; border: 1px solid var(--ex-line-2, #303947); border-radius: 9px; background: var(--dsw-alias-bg-base, #0f1319); box-shadow: 0 16px 40px rgba(0,0,0,.34); }
 .dsh-invest-executor-session-filter-menu button { width: 100%; height: 27px; padding: 0 7px; border: 0; border-radius: 5px; background: transparent; color: var(--ex-muted, #9aa7b8); font-size: 10.5px; text-align: left; }
 .dsh-invest-executor-session-filter-menu button:hover { background: var(--dsw-alias-bg-layer-1, #141922); color: var(--ex-text, #e9eef7); }
+.dsh-invest-executor-session [data-chat][data-mode="compact"] [data-chat-row] { margin: 1px 0; }
+.dsh-invest-executor-session [data-chat][data-mode="compact"] .dsh-invest-executor-session-chat-bubble { padding: 5px 8px; border-width: 0 1px 0 1px; background: transparent; }
+.dsh-invest-executor-session [data-chat][data-mode="compact"] .dsh-invest-executor-session-chat-title { font-size: 11px; color: var(--ex-muted); }
+.dsh-invest-executor-session [data-chat][data-mode="detailed"] .dsh-invest-executor-session-chat-bubble { max-width: 82%; }
+.dsh-invest-executor-session [data-chat][data-mode="balanced"] [data-kind="system"] .dsh-invest-executor-session-chat-title { font-size: 11.5px; }
 `;
 
 const injected = new WeakSet<Document>();
