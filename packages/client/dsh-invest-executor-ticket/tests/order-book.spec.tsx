@@ -17,6 +17,8 @@ it('caps each side at five rows and keeps asks above bids', () => {
   expect((html.match(/data-ob-row/g) ?? []).length).toBe(10);
   expect(html.indexOf('data-ob-asks')).toBeLessThan(html.indexOf('data-ob-bids'));
   expect(html).toContain('手');
+  expect(html).toContain('data-ob-foot');
+  expect(html).toMatch(/买 \d+%/);
 });
 
 it('never invents a price for an empty book', () => {

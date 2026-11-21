@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createTicketModel } from '../src/model.ts';
 import { createTicketDraft, ticketActionCall } from '../src/call.ts';
 import { Ticket } from '../src/Ticket.tsx';
@@ -64,6 +64,15 @@ it('hides the price field for a market order and never fires submit while busy',
   view.rerender(<Ticket model={perp} draft={{ ...createTicketDraft(perp), qty: '0.05', price: '68420' }} disabled onChange={() => {}} onSubmit={(call) => submitted.push(call)} />);
   (view.query('[data-ticket-submit]') as HTMLButtonElement).click();
   expect(submitted).toHaveLength(0);
+});
+
+it('fills the quantity from a quick amount at the limit price', () => {
+  const onChange = vi.fn();
+  const view = mount(<Ticket model={perp} draft={{ ...createTicketDraft(perp), price: '100' }} onChange={onChange} onSubmit={() => {}} />);
+  const buttons = [...view.container.querySelectorAll('[data-ticket-quick] button')];
+  expect(buttons).toHaveLength(4);
+  (buttons[2] as HTMLButtonElement).click();
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ qty: '1' }));
 });
 
 it('rejects an unsupported capability order type instead of silently dropping it', () => {
