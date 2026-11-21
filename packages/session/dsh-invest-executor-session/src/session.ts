@@ -12,12 +12,18 @@ import {
   type ExecutorSessionWriter,
 } from 'dsh-invest-executor-session-persistence';
 import { SessionLifecycleError } from './errors.ts';
+import {
+  isSessionStateEvent,
+  reduceExecutorSessionState,
+  stateAfter,
+  type ExecutorSessionState,
+} from './state.ts';
 
 export interface ExecutorSessionHandle {
   readonly id: string;
   readonly header: ExecutorSessionHeader;
   readonly lastSeq: number;
-  readonly state: string;
+  readonly state: ExecutorSessionState;
   append(events: readonly ExecutorEvent[]): Promise<void>;
   flush(): Promise<void>;
   close(): Promise<void>;
@@ -28,7 +34,7 @@ interface HandleState {
   readonly writer: ExecutorSessionWriter;
   readonly persistence: ExecutorSessionPersistence;
   lastSeq: number;
-  state: string;
+  state: ExecutorSessionState;
   closed: boolean;
 }
 
@@ -120,6 +126,18 @@ function makeHandle(state: HandleState): ExecutorSessionHandle {
         if (state.closed) throw new SessionLifecycleError('closed', state.writer.executorSessionId);
         sequence(events, state.lastSeq);
         for (const event of events) validateTargets(state.writer.header, event);
+        let nextState = state.state;
+        for (const event of events) {
+          if (!isSessionStateEvent(event.type)) continue;
+          const target = stateAfter(nextState, event.type);
+          if (target === undefined) {
+            throw new SessionLifecycleError(
+              'invalid-transition',
+              `seq ${String(event.seq)} cannot move ${nextState} -> ${event.type}`,
+            );
+          }
+          nextState = target;
+        }
         try {
           await state.writer.append(events);
         } catch (error) {
@@ -133,6 +151,7 @@ function makeHandle(state: HandleState): ExecutorSessionHandle {
         }
         const last = events.at(-1);
         if (last !== undefined) state.lastSeq = last.seq;
+        state.state = nextState;
       };
       const next = queue.then(run, run);
       queue = next.then(() => undefined, () => undefined);
@@ -186,11 +205,12 @@ export async function openExecutorSession(options: {
       writer: { ...writer, header },
       persistence: options.persistence,
       lastSeq: events.at(-1)?.seq ?? 0,
-      state: 'created',
+      state: reduceExecutorSessionState(events),
       closed: false,
     });
   } catch (error) {
     await writer.close().catch(() => undefined);
+    if (error instanceof SessionLifecycleError) throw error;
     if (error instanceof Error && 'code' in error && (error as { code?: unknown }).code === 'sequence') {
       throw new SessionLifecycleError('sequence', error.message, { cause: error });
     }
