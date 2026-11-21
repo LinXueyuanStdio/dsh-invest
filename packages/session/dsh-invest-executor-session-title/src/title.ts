@@ -77,3 +77,24 @@ export function titleEventIfChanged(
   if (previous?.text === nextText) return undefined;
   return { type: 'title/title', data: { text: nextText, source } };
 }
+
+/** 只读最新 title 事件；空日志返回 undefined。 */
+export function latestTitle(events: readonly ExecutorEvent[]): TitleState | undefined {
+  let state: TitleState | undefined;
+  for (const event of events) state = titleReducer(state, event);
+  return state;
+}
+
+/** 手工标题优先；自动标题只在内容变化时追加。 */
+export function planTitleWrite(
+  header: ExecutorSessionHeader,
+  options: { strategyName?: string } | undefined,
+  events: readonly ExecutorEvent[],
+): PendingTitleEvent | undefined {
+  const current = latestTitle(events);
+  const derived = deriveExecutorSessionTitle(header, options);
+  if (current === undefined) return { type: 'title/title', data: { text: derived, source: 'auto' } };
+  if (current.source === 'manual') return undefined;
+  if (current.text === derived) return undefined;
+  return { type: 'title/title', data: { text: derived, source: 'auto' } };
+}
