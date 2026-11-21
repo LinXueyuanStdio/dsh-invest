@@ -44,7 +44,15 @@ export async function readSeries(deps: ReadDeps, key: SeriesKey, range: RangeSpe
     const hot = deps.cache.readBars(seriesId, { last });
     const state = deps.cache.seriesState(seriesId);
     const hotLast = hot.at(-1)?.eventTime;
-    if (hot.length >= last && state !== undefined && hotLast === state.lastTs) {
+    const hotFirst = hot[0]?.eventTime;
+    /*
+     * 热表只能回答「最近 N 根」:带了 from/to 的读必须确认热行真的盖住这个窗口。
+     * 只比 `hotLast === state.lastTs` 时,一份自洽但过期的热表会把几天前的 bar
+     * 当成「这个窗口的答案」返回 —— 上游离线时表现为行情停在过去。
+     */
+    const coverStart = range.from === undefined || (hotFirst !== undefined && hotFirst <= range.from);
+    const coverEnd = range.to === undefined || (hotLast !== undefined && hotLast + TF_MS[key.tf] > range.to);
+    if (hot.length >= last && coverStart && coverEnd && state !== undefined && hotLast === state.lastTs) {
       return hot.slice(-last);
     }
   }

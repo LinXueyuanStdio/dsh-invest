@@ -2,7 +2,7 @@
 
 [中文](README.md) | English
 
-The format layer of executor sessions: the immutable header, the event envelope, the closed catalog of 16 groups / 52 first-class events, and a strict guard for every payload. Writers (executor, clock, loop) and readers (persistence, projection, api) share this one schema. It has zero dependencies (no `dependencies` in `package.json`), is not published, is not a Cordis plugin, and has no profile mount row; it is a workspace-inline library exported straight from `src/index.ts`.
+The format layer of executor sessions: the immutable header, the event envelope, the closed catalog of 16 groups / 53 first-class events, and a strict guard for every payload. Writers (executor, clock, loop) and readers (persistence, projection, api) share this one schema. It has zero dependencies (no `dependencies` in `package.json`), is not published, is not a Cordis plugin, and has no profile mount row; it is a workspace-inline library exported straight from `src/index.ts`.
 
 ## Responsibility
 

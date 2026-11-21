@@ -264,6 +264,30 @@ describe('湖里的数据不完整时', () => {
     expect(written).toEqual([]);
   });
 
+  it('盘上那段整段在窗口之前：按窗口走上游，不拿旧 bar 当答案', async () => {
+    // 湖停在两小时前（真实事故：1m 序列停在 11-09，窗口是今天）。
+    const lakeRows = Array.from({ length: 2 }, (_, index) => ({
+      eventTime: 60_000 + index * 60_000,
+      open: 1, high: 1, low: 1, close: 1,
+    }));
+    const fresh = [{ time: 660_000, open: 1, high: 1, low: 1, close: 7 }];
+    const { calls, inner } = fakeInner(fresh);
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => lakeRows,
+      coverage: async () => undefined,
+      record: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 700_000 });
+    const result = await feed.bars({ ...QUERY, from: 600_000, to: 660_000, limit: 2 });
+    expect(result.bars.map((bar) => bar.time)).toEqual([660_000]);
+    expect(result.stale).toBeUndefined();
+    // 补取窗口必须就是调用方要的那段，而不是从湖末尾往后推。
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.from).toBe(600_000);
+    expect(calls[0]?.to).toBe(660_000);
+  });
+
   it('湖有数据但某段补取失败：保留盘上那份并标 stale', async () => {
     const lakeRows = Array.from({ length: 2 }, (_, index) => ({
       eventTime: 60_000 + index * 60_000,

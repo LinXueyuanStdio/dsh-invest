@@ -147,7 +147,7 @@ export interface ApprovalView {
 }
 
 export interface ReconcileView {
-  readonly status: 'started' | 'drift' | 'assigned' | 'resolved' | 'failed';
+  readonly status: 'started' | 'drift' | 'assigned' | 'resolved' | 'finished' | 'failed';
   readonly executorId: string;
   readonly accountId: string;
   readonly diff: readonly { readonly field: string; readonly local: string; readonly external: string }[];
@@ -324,7 +324,7 @@ export interface ProjectedApproval {
   readonly decisionSource?: string;
 }
 export interface ProjectedReconcile {
-  readonly status: 'started' | 'drift' | 'assigned' | 'resolved' | 'failed';
+  readonly status: 'started' | 'drift' | 'assigned' | 'resolved' | 'finished' | 'failed';
   readonly executorId: string;
   readonly accountId: string;
   readonly diff: readonly { readonly field: string; readonly local: string; readonly exchange?: string; readonly external?: string }[];

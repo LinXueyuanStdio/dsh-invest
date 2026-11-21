@@ -325,6 +325,7 @@ export const DICT_EN = {
   'executor.chat.event.change': 'Change',
   'executor.chat.event.error': 'Error',
   'executor.chat.event.diff': 'Differences',
+  'executor.chat.event.reconcile': 'Reconciliation',
   'executor.chat.event.connection': 'Connection',
 
   'executor.chat.session.created': 'Session created',
@@ -377,6 +378,7 @@ export const DICT_EN = {
   'executor.chat.error.title': 'Execution error',
 
   'executor.chat.reconcile.resolved': 'Reconciliation resolved',
+  'executor.chat.reconcile.finished': 'Reconciliation finished',
   'executor.chat.reconcile.failed': 'Reconciliation failed',
   'executor.chat.reconcile.assigned': 'Reconciliation assigned',
   'executor.chat.reconcile.drift': 'Reconciliation difference found',
@@ -590,6 +592,7 @@ export const DICT_EN = {
   'executor.trajectory.reconcile.drift': 'Drift',
   'executor.trajectory.reconcile.assigned': 'Assigned',
   'executor.trajectory.reconcile.resolved': 'Resolved',
+  'executor.trajectory.reconcile.finished': 'Finished',
   'executor.trajectory.reconcile.failed': 'Failed',
   'executor.trajectory.source.auto': 'Automatic',
   'executor.trajectory.source.manual': 'Manual',
@@ -616,6 +619,7 @@ export const DICT_EN = {
   'executor.event.reconcile.drift': 'Reconciliation drift',
   'executor.event.reconcile.assigned': 'Reconciliation assigned',
   'executor.event.reconcile.resolved': 'Reconciliation resolved',
+  'executor.event.reconcile.finished': 'Reconciliation finished',
   'executor.event.reconcile.failed': 'Reconciliation failed',
   'executor.event.fallback.market': 'Market event',
   'executor.event.fallback.reconcile': 'Reconciliation event',

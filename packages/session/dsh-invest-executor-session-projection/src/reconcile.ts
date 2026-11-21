@@ -35,6 +35,18 @@ function apply(state: readonly ReconcileState[], event: ExecutorEvent): readonly
     }];
   }
 
+  if (event.type === 'reconcile/finished') {
+    const data = record(event.data, 'reconcile/finished data must be an object');
+    const sourceSeq = data['sourceSeq'];
+    /*
+     * 收尾信号:把本次 started 打开的那一行关掉。找不到对应行（日志被裁剪、
+     * 或旧版本没写 started）时什么都不补 —— 对账状态是派生值,不是事实源。
+     */
+    return state.map((row) => row.asOfSeq === sourceSeq && row.status === 'started'
+      ? { ...row, status: 'finished', diff: [], asOfSeq: event.seq }
+      : row);
+  }
+
   if (event.type === 'reconcile/assigned') {
     const data = record(event.data, 'reconcile/assigned data must be an object');
     const taskId = text(data['taskId'], 'reconcile/assigned needs taskId');

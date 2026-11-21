@@ -6,7 +6,7 @@ export const EXECUTOR_EVENT_GROUPS = [
 
 export type ExecutorEventGroup = (typeof EXECUTOR_EVENT_GROUPS)[number];
 
-/** 52 个 first-class 事件类型。 */
+/** 53 个 first-class 事件类型。 */
 export const EXECUTOR_EVENT_TYPES = [
   'session/created', 'session/running', 'session/paused', 'session/stopped', 'session/interrupted',
   'session/failed', 'session/policy',
@@ -22,7 +22,7 @@ export const EXECUTOR_EVENT_TYPES = [
   'order/intent', 'order/submitted', 'order/ack', 'order/partial', 'order/filled', 'order/canceled',
   'order/rejected', 'order/expired', 'order/unknown', 'order/reconciled',
   'fill/fill', 'position/snapshot', 'account/snapshot',
-  'reconcile/started', 'reconcile/drift', 'reconcile/assigned', 'reconcile/resolved', 'reconcile/failed',
+  'reconcile/started', 'reconcile/drift', 'reconcile/assigned', 'reconcile/resolved', 'reconcile/finished', 'reconcile/failed',
   'error/error', 'title/title',
 ] as const;
 

@@ -73,6 +73,23 @@ function normalizeRiskRuleConfig(value: unknown): import('./types.ts').RiskRuleC
 }
 
 /**
+ * 规整对账策略配置。
+ *
+ * 只认已知字段：未知 target 丢掉而不是照抄，避免界面上「选了后台会话」
+ * 却因为一个拼写错误退化成当前会话。
+ */
+function normalizeReconcilePolicyConfig(value: unknown): import('./types.ts').ReconcilePolicyConfig | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  const target = raw.target === 'current' || raw.target === 'new' ? raw.target : undefined;
+  const timeoutMs = amount(raw.timeoutMs);
+  return {
+    ...(target === undefined ? {} : { target }),
+    ...(timeoutMs === undefined || timeoutMs <= 0 ? {} : { timeoutMs: Math.floor(timeoutMs) }),
+  };
+}
+
+/**
  * 规整逐标的杠杆表。
  *
  * 任何一项不合法就整份拒绝，而不是丢掉那一项：杠杆是风险参数，静默降级成
@@ -181,6 +198,8 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
   const riskRuleId = text(value.riskRuleId);
   // 只有真的写了对象才规整:缺省不该被默认配置「补全」成一份用户没填过的配置。
   const riskRuleConfig = normalizeRiskRuleConfig(value.riskRuleConfig);
+  const reconcilePolicyId = text(value.reconcilePolicyId);
+  const reconcilePolicyConfig = normalizeReconcilePolicyConfig(value.reconcilePolicyConfig);
   const symbolLeverage = parseSymbolLeverage(value.symbolLeverage);
   if (!symbolLeverage.ok) return { ok: false, message: symbolLeverage.message };
   return {
@@ -198,6 +217,8 @@ export function parseStrategy(raw: unknown): Parsed<Strategy> {
       ...(sourceIds.length === 0 ? {} : { sourceIds }),
       ...(riskRuleId === undefined ? {} : { riskRuleId }),
       ...(riskRuleConfig === undefined ? {} : { riskRuleConfig }),
+      ...(reconcilePolicyId === undefined ? {} : { reconcilePolicyId }),
+      ...(reconcilePolicyConfig === undefined ? {} : { reconcilePolicyConfig }),
       ...(Object.keys(symbolLeverage.value).length === 0 ? {} : { symbolLeverage: symbolLeverage.value }),
       ...(text(value.attachedSessionId) === undefined ? {} : { attachedSessionId: text(value.attachedSessionId) }),
     },

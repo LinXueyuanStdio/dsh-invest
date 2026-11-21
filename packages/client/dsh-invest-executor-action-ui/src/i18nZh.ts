@@ -72,6 +72,7 @@ export const DICT_ZH = {
   'executor.reconcile.status.drift': '发现差异',
   'executor.reconcile.status.assigned': 'Agent 处理中',
   'executor.reconcile.status.resolved': '已恢复',
+  'executor.reconcile.status.finished': '对账完成',
   'executor.reconcile.status.failed': '对账失败',
   'executor.reconcile.source.external': '外部成交',
   'executor.reconcile.resolvedBy': '处理人 {by}',

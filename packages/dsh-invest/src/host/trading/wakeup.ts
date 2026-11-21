@@ -40,7 +40,7 @@ function digestOf(signal: Signal): string {
 }
 
 /** 造一个 user message；id 让重放时仍可去重。 */
-function messageOf(signal: Signal): Record<string, unknown> {
+export function signalMessageOf(signal: Signal): Record<string, unknown> {
   return {
     id: randomUUID(),
     role: 'user',
@@ -76,7 +76,7 @@ export function createAgentWakeup(service: unknown): WakeupSink {
       if (agent === undefined) return false;
       const method = route === 'followup' ? agent.followup : agent.steer;
       if (typeof method !== 'function') return false;
-      method.call(agent, messageOf(signal));
+      method.call(agent, signalMessageOf(signal));
       return true;
     },
   };

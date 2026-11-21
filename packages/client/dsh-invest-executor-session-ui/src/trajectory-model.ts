@@ -296,11 +296,11 @@ function statusOf(type: string, data: Record<string, unknown>, copy: TrajectoryC
     case 'venue/error': return { label: copy.venueFailed, tone: 'bad' };
     case 'error/error': return { label: copy.categories['error']!, tone: 'bad' };
     case 'reconcile/started': case 'reconcile/drift': case 'reconcile/assigned':
-    case 'reconcile/resolved': case 'reconcile/failed': {
+    case 'reconcile/resolved': case 'reconcile/finished': case 'reconcile/failed': {
       const status = type.slice('reconcile/'.length);
       return {
         label: copy.reconcile[status] ?? status,
-        tone: status === 'failed' ? 'bad' : status === 'drift' ? 'warn' : status === 'resolved' ? 'ok' : 'info',
+        tone: status === 'failed' ? 'bad' : status === 'drift' ? 'warn' : status === 'resolved' || status === 'finished' ? 'ok' : 'info',
       };
     }
     default: return undefined;

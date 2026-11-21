@@ -9,7 +9,7 @@
  */
 
 import type { BacktestBar, BacktestCostEstimate, BacktestEngineInfo, BacktestExecutorSessionInput, BacktestExecutorSessionResult } from '../shared/backtest/engines.ts';
-import type { AccountSummary, CredentialField, EquityPoint, ExecutionMode, OrderType, PortfolioView, ExecutorSessionExecution, CreateExecutorSessionExecution, Strategy, HoldingView, RiskLimits, RiskRuleConfig, ExecutorSessionSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, ExecutorSession, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
+import type { AccountSummary, CredentialField, EquityPoint, ExecutionMode, OrderType, PortfolioView, ExecutorSessionExecution, CreateExecutorSessionExecution, Strategy, HoldingView, RiskLimits, RiskRuleConfig, ReconcilePolicyConfig, ExecutorSessionSummary, StrategyFileEntry, StrategyFiles, NavPoint, Allocation, TradingAccount, ExecutorSession, TriggerSpec, TriggerState } from '../shared/trading/index.ts';
 import { normalizeSettings, type ExchangeCapabilitySettings, type ExchangeConnectionSettings, type InvestSettings, type ProviderProxySettings } from '../shared/settings.ts';
 import type { ExchangeDescriptor } from '../shared/exchanges.ts';
 import { parseAllocation as parseAllocationRecord } from '../shared/trading/allocation.ts';
@@ -115,6 +115,14 @@ export interface RiskRuleInfo {
   readonly requiresHuman?: boolean;
 }
 
+/** 对账解决策略（与 risk rule 同形状；少了 requiresHuman）。 */
+export interface ReconcilePolicyInfo {
+  readonly id: string;
+  readonly label?: string;
+  readonly description?: string;
+  readonly builtin?: boolean;
+}
+
 /** 创建 Strategy 的入参(description/tags/sourceIds 由 Task 5 的 schema 落盘)。 */
 export interface CreateStrategyInput {
   readonly id: string;
@@ -126,6 +134,9 @@ export interface CreateStrategyInput {
   /** 单选的风控规则 id;由创建向导的第 4 步写入。 */
   readonly riskRuleId?: string;
   readonly riskRuleConfig?: RiskRuleConfig;
+  /** 单选的对账策略 id;缺省 `record`。 */
+  readonly reconcilePolicyId?: string;
+  readonly reconcilePolicyConfig?: ReconcilePolicyConfig;
   readonly baseRevision?: number;
 }
 
@@ -393,6 +404,7 @@ export interface TradingApi {
   reconcileExecutorSession(executorSessionId: string): Promise<{ ok: boolean; message?: string }>;
   resolveUnknown(executorSessionId: string, clientOrderId: string): Promise<void>;
   listRiskRules(): Promise<readonly RiskRuleInfo[]>;
+  listReconcilePolicies(): Promise<readonly ReconcilePolicyInfo[]>;
   readAudit(limit?: number): Promise<Array<Record<string, unknown>>>;
   createStrategy(input: CreateStrategyInput): Promise<unknown>;
   /** 删除一个还没有 Executor Session 的 Strategy;创建向导的回滚入口。旧 host 没有这条路由。 */
@@ -1050,6 +1062,22 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
         return [{
           id: value['id'],
           ...(typeof value['version'] === 'string' ? { version: value['version'] } : {}),
+          ...(typeof value['label'] === 'string' ? { label: value['label'] } : {}),
+          ...(typeof value['description'] === 'string' ? { description: value['description'] } : {}),
+          ...(value['builtin'] === true ? { builtin: true } : {}),
+        }];
+      });
+    },
+
+    async listReconcilePolicies() {
+      const body = await request('/reconcile-policies');
+      const policies = Array.isArray(body['policies']) ? body['policies'] : [];
+      return policies.flatMap((entry): ReconcilePolicyInfo[] => {
+        if (typeof entry !== 'object' || entry === null) return [];
+        const value = entry as Record<string, unknown>;
+        if (typeof value['id'] !== 'string' || value['id'] === '') return [];
+        return [{
+          id: value['id'],
           ...(typeof value['label'] === 'string' ? { label: value['label'] } : {}),
           ...(typeof value['description'] === 'string' ? { description: value['description'] } : {}),
           ...(value['builtin'] === true ? { builtin: true } : {}),

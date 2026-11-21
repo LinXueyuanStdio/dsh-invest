@@ -10,9 +10,9 @@ test('has exactly the 16 first-class groups in spec order', () => {
   ]);
 });
 
-test('lists exactly 52 first-class event types', () => {
-  expect(EXECUTOR_EVENT_TYPES).toHaveLength(52);
-  expect(new Set(EXECUTOR_EVENT_TYPES).size).toBe(52);
+test('lists exactly 53 first-class event types', () => {
+  expect(EXECUTOR_EVENT_TYPES).toHaveLength(53);
+  expect(new Set(EXECUTOR_EVENT_TYPES).size).toBe(53);
   expect(EXECUTOR_EVENT_TYPES).toContain('order/reconciled');
   expect(EXECUTOR_EVENT_TYPES).toContain('reconcile/assigned');
   expect(EXECUTOR_EVENT_TYPES).toEqual(expect.arrayContaining([

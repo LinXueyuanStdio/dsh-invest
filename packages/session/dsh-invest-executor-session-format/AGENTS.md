@@ -13,7 +13,7 @@ executor session 的唯一 schema 真源：header、事件目录、payload guard
 - **两份手写清单必须同步**：每个载荷既有 TS interface / type，又有 guard 里的允许键集合（`CALL_KEYS`、`ORDER_KEYS`、`FILL_KEYS`、`APPROVAL_KEYS` 或 `only(...)` 的数组）。测试只覆盖其中一部分字段，所以「类型里有、guard 拒绝」不会被现有用例抓到。改字段时同时改三处：interface、键集合、`tests/*.spec.ts` 的样例。
 - **guard 只断言，parser 才构造**。`assert*` 一律不返回、不 freeze、不补字段；返回冻结副本是 `parseExecutorSessionHeader`、`parseExecutorEvent`、`parseClockSchedule` / `parseSessionClock` 的职责。不要顺手给 guard 加返回值，那会改公共出口。
 - **错误 message 的格式是断言契约**：必须以 `code` 开头（`new SessionFormatError(code, detail)`）；payload guard 的 detail 再以载荷标签或字段名开头（`market` / `venue` / `risk` / `error` / `title` / `position` / `account` / `session` / `link` / `turn` / `step` / `clock`，`payloads.ts` 里也有 `target` / `status` / `fill` 这类字段名）。测试是按 `toThrow('invalid-header')`、`toThrow('clock')`、`toThrow('target')` 这样的子串钉的。detail 里绝不能出现被校验的值（`secret-field` 只报键路径）。
-- **16 / 52 是 spec 常量，不是实现细节**。`tests/envelope.spec.ts` 断言组集合恰好是那 16 个、`EXECUTOR_EVENT_TYPES` 恰好 52 条且含四条 `clock/*`；加一条事件类型就是 spec 变更，必须同时改 spec 与这些断言，不能只改 `EXECUTOR_EVENT_TYPES`。
+- **16 / 53 是 spec 常量，不是实现细节**。`tests/envelope.spec.ts` 断言组集合恰好是那 16 个、`EXECUTOR_EVENT_TYPES` 恰好 53 条且含四条 `clock/*`；加一条事件类型就是 spec 变更，必须同时改 spec 与这些断言，不能只改 `EXECUTOR_EVENT_TYPES`。
 - **严格键集合是刻意的**：`exact` / `only` / `onlyKeys` 对未知键一律拒绝，不做前向兼容。放宽任何一处等于放行拼写错误的字段，而错误的字段名会静默丢失语义。
 - **`ignorable` 的两条反向规则不能合并**：一等事件禁止 `ignorable`，`plugin:` 记录必须有 `ignorable: true`。合并成「可选的 ignorable」会同时放过两种非法信封。
 - **header 的 secret 扫描先于未知键检查**，并且是递归的。调整顺序会让 `secret-field` 被 `invalid-header` 掩盖，测试（`tests/header.spec.ts` 的 secret 用例）会先红。

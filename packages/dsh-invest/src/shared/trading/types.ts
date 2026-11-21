@@ -113,6 +113,26 @@ export interface RiskRuleConfig {
   readonly [key: string]: unknown;
 }
 
+/** 对账差异交给谁处理。 */
+export type ReconcilePolicyTarget = 'current' | 'new';
+
+/**
+ * 对账策略配置。
+ *
+ * 与风控规则配置同一路线：策略上选一个 id，配置随策略落盘；对账时由策略
+ * 决定「只记录 / 叫 agent / 暂停等人」。
+ */
+export interface ReconcilePolicyConfig {
+  /**
+   * auto-review 把差异交给谁：`current` 是这条执行会话绑定的 agent 会话，
+   * `new` 是后台新起一个 agent 会话（同一个执行会话复用同一个，避免每次差异都爆一堆会话）。
+   */
+  readonly target?: ReconcilePolicyTarget;
+  /** 交给 agent 处理的时间预算；超时后差异仍然保持 open。 */
+  readonly timeoutMs?: number;
+  readonly [key: string]: unknown;
+}
+
 /** 默认值：paper 可直接跑；live 必须在规则配置里显式收紧。 */
 export const DEFAULT_RISK_LIMITS: RiskLimits = {
   maxOrderNotional: 100,
@@ -228,6 +248,13 @@ export interface Strategy {
   readonly riskRuleId?: string;
   /** 这条规则的配置：硬上限与规则自己的字段。Executor Session 创建时冻结。 */
   readonly riskRuleConfig?: RiskRuleConfig;
+  /**
+   * 单选的对账策略 id（`record` / `auto-review` / `halt` / 插件策略）。
+   * 缺省 `record`：差异照常落盘，但不叫醒任何人。
+   */
+  readonly reconcilePolicyId?: string;
+  /** 对账策略自己的配置；目前只有 auto-review 的 target 与 timeoutMs。 */
+  readonly reconcilePolicyConfig?: ReconcilePolicyConfig;
   /**
    * 按标的的执行杠杆；键是 instrumentId（`BTC/USDT`）。
    *

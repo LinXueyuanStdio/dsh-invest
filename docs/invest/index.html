@@ -1432,7 +1432,7 @@ collapsed
             <text x="24" y="726" class="sv-text-sm">link 不在 header 里重复：<tspan class="sv-mono">link/agent</tspan> 是唯一权威；header 只描述创建时不可变的事实。</text>
           </svg>
         </div>
-        <figcaption><b>图 9 · 事件分类树。</b>16 组 / 52 条 first-class 事件；<code>clock/*</code> 只记调度事实（tick / coalesced / started / stopped），bar 不是 turn 触发器；approval 是 pendingInteraction/action/result 字段，没有独立 approval 组。没有 strategy decision，也没有 per-session 物化文件。</figcaption>
+        <figcaption><b>图 9 · 事件分类树。</b>16 组 / 53 条 first-class 事件；<code>clock/*</code> 只记调度事实（tick / coalesced / started / stopped），bar 不是 turn 触发器；approval 是 pendingInteraction/action/result 字段，没有独立 approval 组。没有 strategy decision，也没有 per-session 物化文件。</figcaption>
       </figure>
 
       <h3>8.1 Header line 与事件信封</h3>
@@ -1482,7 +1482,7 @@ collapsed
             <tr><td><code>fill/*</code></td><td>fill</td><td>fillId、orderId、executorId、accountId、mode、qty、price、fee、source:'session'|'external'|'reconciled'</td><td>fillId 去重；部分成交可多条；对账补记保留 external 来源，不改写原成交。</td></tr>
             <tr><td><code>position/*</code></td><td>snapshot</td><td><code>executorId</code>、<code>accountId</code>、<code>instrument</code>、<code>mode</code>、<code>qty</code>、<code>avg</code></td><td>来自 executor snapshot / reconcile；不是策略决策；字段名是 accountId，不是 account。</td></tr>
             <tr><td><code>account/*</code></td><td>snapshot</td><td><code>executorId</code>、<code>accountId</code>、<code>mode</code>、<code>venue</code>、<code>currency</code>、<code>balances</code>（对象，不是数组）、<code>cash?</code>、<code>margin?</code>、<code>equity</code></td><td>按 executor/account 归集；paper/live 与多 venue 不混账；balances 是币种→余额对象，equity/cash 必须有限数。</td></tr>
-            <tr><td><code>reconcile/*</code></td><td>started / drift / assigned / resolved / failed</td><td>trigger、executor/account、local、venueState、externalOrders[]、diff、severity、requiresAgent；taskId、sessionId、slaMs、resolvedBy、repair</td><td>只追加差异，绝不改写历史；官方外部成交 → <code>drift.requiresAgent</code> → <code>assigned</code>（1:1 agent，幂等）→ <code>resolved</code>（补记后 diff 0）；未解决保持 open。</td></tr>
+            <tr><td><code>reconcile/*</code></td><td>started / drift / assigned / resolved / finished / failed</td><td>trigger、executor/account、local、venueState、externalOrders[]、diff、severity、requiresAgent；taskId、sessionId、slaMs、resolvedBy、repair；finished 另带 <code>sourceSeq</code>（本次 started 的 seq）与 diff 计数</td><td>只追加差异，绝不改写历史；官方外部成交 → <code>drift.requiresAgent</code> → <code>assigned</code>（1:1 agent，幂等）→ <code>resolved</code>（补记后 diff 0）；每次对账以 <code>finished</code> 收尾（干净通过也写），否则 <code>started</code> 会永远悬着；未解决保持 open。</td></tr>
             <tr><td><code>error/*</code></td><td>error</td><td>code、retryable、unknown、venue</td><td>unknown 不自动重试；进入 reconcile。</td></tr>
             <tr><td><code>title/*</code></td><td>title</td><td>text、source</td><td>log-only；不进入执行路径；无 sidecar。</td></tr>
           </tbody>
@@ -1499,7 +1499,7 @@ collapsed
             <tr><td>orders / fills</td><td>order/* / fill/* / venue/*</td><td>wire（交易详情）</td><td>fold + clientOrderId 去重</td></tr>
             <tr><td>positions / portfolio</td><td>fill + position/account snapshot</td><td>wire（按 executor + 汇总）</td><td>先按 executor/account 归集，再聚合；paper/live 不混同；权益口径写进 view</td></tr>
             <tr><td>approvals / protective</td><td>pending action calls + action/result.approval / order(kind=protective)</td><td>wire</td><td>fold 未决 + 过期</td></tr>
-            <tr><td>reconcile</td><td>reconcile/*</td><td>wire（差异）</td><td>fold 最近一次 resolved</td></tr>
+            <tr><td>reconcile</td><td>reconcile/*</td><td>wire（差异）</td><td>fold 最近一次 resolved（差异）与 <code>started→finished</code>（本次对账运行）；<code>finished</code> 按 <code>sourceSeq</code> 关闭对应的 <code>started</code></td></tr>
             <tr><td>clock</td><td>clock/*</td><td>wire（ClockView：status / scheduleKind / nextAt / lastTickAt / lastCause / coalescedCount / barCount）</td><td>只 fold <code>clock/*</code>；<code>clock/stopped</code> 终态；不评估 cron/rrule，不把 schedule 推到 wire</td></tr>
             <tr><td>accounts</td><td>account/snapshot</td><td>wire（交易详情）</td><td>按 executor/account/mode</td></tr>
             <tr><td>views</td><td>投影 + UI 配置</td><td>wire</td><td>view 注册表；不持久化</td></tr>
@@ -2066,7 +2066,7 @@ apps/
             <tr><td><code>packages/core/dsh-invest-executor-clock/</code></td><td><code>dsh-invest-executor-clock</code></td><td><b>新建</b></td><td>每 session 一个的 clock：<code>schedule</code>（every 默认 5min / 五字段 cron / rrule，复用 <code>@deepseek-ai/dsh-util-time</code>）、<code>requestTick()</code>、busy 单 pending、<code>clock/*</code> 事件；创建时写 <code>header.clock.schedule</code></td><td>session-format、util-time</td><td>2</td></tr>
             <tr><td><code>packages/core/dsh-invest-executor-loop/</code></td><td><code>dsh-invest-executor-loop</code></td><td><b>新建</b></td><td>turn/step loop（原 ExecutorLoop），由 clock tick 驱动；turn 内先 observe/heartbeat（BarInbox 聚合 + MarketObservationPort 快照）；Compose claim 自己的 inbox；executor-owned item 调用 <code>executor.pumpOne(authorize)</code>（Compose 注入 risk/approval）</td><td>core/executor、core/clock、session/*</td><td>2</td></tr>
             <tr><td><code>packages/session/dsh-invest-executor-session/</code></td><td><code>dsh-invest-executor-session</code></td><td><b>新建</b></td><td>session id/header/状态机/句柄；1:1 ComposeExecutor</td><td>session-format、persistence</td><td>1</td></tr>
-            <tr><td><code>packages/session/dsh-invest-executor-session-format/</code></td><td><code>dsh-invest-executor-session-format</code></td><td><b>新建</b></td><td>16 组 / 52 条 executor 事件/schema/校验（含 <code>clock/*</code>）；compose.executors[] 与 <code>clock.schedule</code> header</td><td>无</td><td>1</td></tr>
+            <tr><td><code>packages/session/dsh-invest-executor-session-format/</code></td><td><code>dsh-invest-executor-session-format</code></td><td><b>新建</b></td><td>16 组 / 53 条 executor 事件/schema/校验（含 <code>clock/*</code>）；compose.executors[] 与 <code>clock.schedule</code> header</td><td>无</td><td>1</td></tr>
             <tr><td><code>packages/session/dsh-invest-executor-session-persistence/</code></td><td><code>dsh-invest-executor-session-persistence</code></td><td><b>新建</b></td><td>persistence 接口/句柄/锁语义；不绑定后端</td><td>session-format</td><td>1</td></tr>
             <tr><td><code>packages/session/dsh-invest-executor-session-persistence-jsonl/</code></td><td><code>dsh-invest-executor-session-persistence-jsonl</code></td><td><b>新建</b></td><td>JSONL backend：header/append/flush/generation/撕裂尾部恢复</td><td>session-persistence</td><td>1</td></tr>
             <tr><td><code>packages/session/dsh-invest-executor-session-projection/</code></td><td><code>dsh-invest-executor-session-projection</code></td><td><b>新建</b></td><td>投影注册/纯 fold/snapshot；InboxItem/Order/Fill/Approval/Position/Portfolio/Equity；<b>compose.actions 不是 projection</b>（在 core/executor）</td><td>session-format</td><td>1</td></tr>

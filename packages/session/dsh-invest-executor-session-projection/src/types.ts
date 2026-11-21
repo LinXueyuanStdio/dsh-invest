@@ -123,7 +123,7 @@ export interface ApprovalState {
 
 export interface ReconcileState {
   readonly key: string;
-  readonly status: 'started' | 'drift' | 'assigned' | 'resolved' | 'failed';
+  readonly status: 'started' | 'drift' | 'assigned' | 'resolved' | 'finished' | 'failed';
   readonly executorId: string;
   readonly accountId: string;
   readonly instrument?: string;

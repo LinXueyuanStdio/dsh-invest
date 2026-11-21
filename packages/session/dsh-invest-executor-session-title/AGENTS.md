@@ -24,7 +24,7 @@ executor session 标题的纯函数层：派生、折叠、写入计划。它没
 ## 改动判据
 
 - 标题文案、格式、截断、去重、手工优先级 → 本包。
-- header 形状、`title/title` 的事件名或 payload 键 → `packages/session/dsh-invest-executor-session-format`，并同步 spec 与 52 条事件清单。
+- header 形状、`title/title` 的事件名或 payload 键 → `packages/session/dsh-invest-executor-session-format`，并同步 spec 与 53 条事件清单。
 - 写日志、`seq`、flush、锁 → `packages/session/dsh-invest-executor-session-persistence-jsonl`；创建会话时写第一条标题的接线 → session / persistence 的创建路径，不在本包。
 - 会话列表 / wire 里的标题字段 → api 的 view model；本包不新增「读取整份会话」的能力。
 - 想接 LLM 生成标题：不属于本包。spec §10.1 明确不用 `dsh-session-title-llm`，executor 标题由 header 确定性给出。

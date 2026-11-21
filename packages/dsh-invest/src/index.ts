@@ -142,14 +142,14 @@ import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { paperLakeSymbolOf } from './host/trading/paper-symbol.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
-import { createAgentWakeup } from './host/trading/wakeup.ts';
+import { createAgentWakeup, signalMessageOf } from './host/trading/wakeup.ts';
 import { createHostApproval } from './host/trading/approval.ts';
 import type { ApprovalBroker } from './host/trading/actions.ts';
 import { createExecutorRegistry, createLazyExecutorRegistry, type ExecutorFactory, type ExecutorRegistry, type ExecutorScope, type PaperBar, type PaperFundingRecord, type PaperInstrument } from './host/trading/executors.ts';
 import { createExchangeService, type ExchangeService } from './host/trading/exchanges.ts';
 import { readLegacyCredentials } from './host/trading/legacy-credentials.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
-import type { TradingAccount, ExecutorSession } from './shared/trading/index.ts';
+import type { Signal, TradingAccount, ExecutorSession } from './shared/trading/index.ts';
 import { ExecutorRegistry as CoreExecutorRegistry } from 'dsh-invest-executor';
 import { createExecutorSessionApi, ExecutorApiError, type ExecutorSessionApi } from 'dsh-invest-executor-api';
 import { createExecutorBridge } from 'dsh-invest-executor-bridge';
@@ -3052,12 +3052,25 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     return lakeVenues.registerMany(factory);
   };
   let wakeupSink: WakeupSink | undefined;
+  /*
+   * auto-review 的「后台会话」需要会话创建面；`sessionController` 不是核心依赖，
+   * 缺席时 auto-review 回落到已绑定的会话（少一个后台会话，好过差异没人看）。
+   */
+  let sessionController: { create?: (input: Record<string, unknown>) => Promise<unknown> } | undefined;
+  /** 执行会话 → 后台审查会话；同一个执行会话复用同一个，避免每次差异都爆一个新会话。 */
+  const reviewSessions = new Map<string, string>();
+  /** 后台审查会话的 live agent；`ctx.agents.get` 还没登记时用它投递第一条 prompt。 */
+  const reviewAgents = new Map<string, { followup?: (input: unknown) => unknown }>();
   let approvalBroker: ApprovalBroker | undefined;
   let userQuestions: unknown;
   try {
     ctx.inject(['agents'], (injected) => {
       wakeupSink = createAgentWakeup(injected.get('agents'));
-      return () => { wakeupSink = undefined; };
+      const controller = injected.get('sessionController');
+      sessionController = typeof controller === 'object' && controller !== null
+        ? controller as { create?: (input: Record<string, unknown>) => Promise<unknown> }
+        : undefined;
+      return () => { wakeupSink = undefined; sessionController = undefined; };
     });
   } catch (error) {
     log.warn(`agents 接线失败(信号只落盘不唤醒):${describeError(error)}`);
@@ -3592,6 +3605,72 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             log.warn(`executor session ${id} unknown-order reconcile failed:${describeError(error)}`);
           });
         },
+        // 对账策略：策略上选的 id + 配置；会话没有归属策略时回落 record。
+        reconcilePolicyFor: async (id) => {
+          const strategyId = (await createdService.inspect(id).catch(() => undefined))?.strategyId;
+          if (strategyId === undefined) return { id: 'record' };
+          const strategies = await tradingRuntimeFor(root).strategies.read();
+          const strategy = strategies.items.find((item) => item.id === strategyId);
+          return {
+            ...(strategy?.reconcilePolicyId === undefined ? {} : { id: strategy.reconcilePolicyId }),
+            ...(strategy?.reconcilePolicyConfig === undefined ? {} : { config: strategy.reconcilePolicyConfig }),
+          };
+        },
+        notifyAgent: async (input) => {
+          const sink = wakeupSink;
+          if (sink === undefined) return false;
+          const summary = input.diffs.slice(0, 5)
+            .map((diff) => `${diff.field}: local=${diff.local} venue=${diff.external}`)
+            .join('; ');
+          const signal: Signal = {
+            id: `sig_reconcile_${randomUUID().replaceAll('-', '').slice(0, 12)}`,
+            executorSessionId: input.executorSessionId,
+            instrumentId: '*',
+            kind: 'account.risk',
+            at: Date.now(),
+            pointer: { fromSeq: 0, toSeq: 0 },
+            digest: `对账发现 ${input.diffs.length} 处差异 executor=${input.executorId} account=${input.accountId} mode=${input.mode}: ${summary}`
+              + '\n下一步：executor.snapshot / executor.inbox 看事实；需要补记走 executor.submit；处理完由下一轮对账写 resolved。',
+            dedupeKey: `reconcile:${input.executorSessionId}:${input.executorId}`,
+            cooldownMs: 0,
+            severity: 'risk',
+          };
+          /*
+           * 后台新会话可能还没登记进 `ctx.agents`（刚 create 完）；那时直接对
+           * resolveAgent 拿到的 agent 调 followup，否则第一条差异会被静默丢掉。
+           */
+          const direct = reviewAgents.get(input.sessionId);
+          if (direct !== undefined && typeof direct.followup === 'function') {
+            direct.followup(signalMessageOf(signal));
+            return true;
+          }
+          return sink.deliver(input.sessionId, 'followup', signal);
+        },
+        ensureReviewSession: async (id) => {
+          const key = `${root}\u0000${id}`;
+          const cached = reviewSessions.get(key);
+          if (cached !== undefined) return cached;
+          const controller = sessionController;
+          if (controller?.create === undefined) return undefined;
+          const sessionId = `session-${randomUUID()}`;
+          try {
+            await controller.create({ sessionId, cwd: root });
+            reviewSessions.set(key, sessionId);
+            // 创建之后立刻解析一次 agent：第一条 prompt 才有人接；解析失败只是晚一轮。
+            const resolved = await (controller as { resolveAgent?: (id: string) => Promise<unknown> })
+              .resolveAgent?.(sessionId).catch(() => undefined);
+            const agent = typeof resolved === 'object' && resolved !== null && 'agent' in resolved
+              ? (resolved as { agent?: unknown }).agent
+              : undefined;
+            if (typeof agent === 'object' && agent !== null) reviewAgents.set(sessionId, agent as { followup?: (input: unknown) => unknown });
+            return sessionId;
+          } catch (error) {
+            log.warn(`auto-review 后台会话创建失败:${describeError(error)}`);
+            return undefined;
+          }
+        },
+        // halt：停住这条会话（release 运行时，不再自动开仓）；恢复是人/agent 的决定。
+        halt: async (id) => { await createdService.pause(id); },
       });
       const createdService = service;
       market = createExecutorSessionMarket({

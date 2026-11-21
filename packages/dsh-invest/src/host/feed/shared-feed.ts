@@ -311,7 +311,13 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
            * 形成中的那一根永远不在盘上,于是每一次实时读都整段回源。现在按段补:
            * 缺尾巴补尾巴、缺脑袋补脑袋,补不到就用盘上那份(而不是让读失败)。
            */
-          if (bars.length > 0) {
+          /*
+           * 盘上那段的最后一根**在窗口之前**时不要拿它当「只缺尾巴」:补取的起点
+           * 会落在窗口之外,而交易所一次只回 `maxLimit` 根、从 startTime **正序**
+           * 回,于是补回来的仍是窗口之前的旧 bar,却被当成这次窗口的答案。
+           * 这种情况直接当作盘上没有数据,按窗口走上游。
+           */
+          if (bars.length > 0 && bars[bars.length - 1]!.eventTime + tfMs > window.from) {
             const cached = bars.map(toFeedBar);
             const first = cached[0]!;
             const last = cached[cached.length - 1]!;
@@ -345,6 +351,12 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
             }
             const merged = mergeBars([...cached, ...fetched], liveFresh ? [liveBar.bar] : [], window.limit);
             const asOf = merged[merged.length - 1]!.time;
+            /*
+             * 补取没有把窗口末端接上时,盘上那份仍然是**旧**数据:不标 stale 的话,
+             * 执行会话的喂价与图表会把几天前的 bar 当成本次窗口的行情。
+             */
+            const tailMissing = asOf + tfMs < lakeTo;
+            const stale = backfillFailed || tailMissing;
             // 盘上那份算一次湖命中;缺口补取单独计数(它才是额外的流量)。
             count('lake');
             if (fetched.length > 0) countGap(fetched.length);
@@ -352,12 +364,12 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
               bars: merged,
               asOf,
               at,
-              ...(backfillFailed ? { stale: true as const } : {}),
+              ...(stale ? { stale: true as const } : {}),
             }, maxWindows);
             return {
               bars: merged,
               asOf,
-              ...(backfillFailed ? { stale: true } : {}),
+              ...(stale ? { stale: true } : {}),
               /*
                * 湖这几根 + 缺口补取各自的归属。计数是「贡献」而不是「最终留下
                * 的」—— `limit` 可能把某一层贡献的头部剪掉，但「这次读有没有

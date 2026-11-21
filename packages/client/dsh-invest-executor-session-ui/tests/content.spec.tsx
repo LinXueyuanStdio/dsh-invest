@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import { expect, it } from 'vitest';
 import { ChatView, buildChatRows } from '../src/ChatView.tsx';
 import { TradeView } from '../src/TradeView.tsx';
@@ -239,4 +240,27 @@ it('renders one trajectory row per action with seq/time/status', () => {
   expect((html.match(/data-trajectory-row/g) ?? []).length).toBe(sessionView().inbox.length);
   expect(html).toContain('data-trajectory-seq');
   expect(html).not.toContain('data-chat-row');
+});
+
+it('例行对账开始画成「对账进行中」，只有 drift 才是「发现对账差异」', () => {
+  const base = sessionView();
+  const executorId = base.executors[0]!.executorId;
+  const accountId = base.accounts[0]!.accountId;
+  const rowsOf = (activity: ExecutorSessionView['activity']) =>
+    buildChatRows({ ...base, activity });
+  const started = rowsOf([
+    { seq: 1, time: 1, type: 'reconcile/started', data: { executorId, accountId, trigger: 'manual' } },
+  ]);
+  expect(started[0]).toMatchObject({ kind: 'reconcile', title: '对账进行中', tone: 'info' });
+  const drifted = rowsOf([
+    {
+      seq: 2, time: 2, type: 'reconcile/drift',
+      data: { executorId, accountId, diff: [{ field: 'open-order', local: 'c1', external: 'missing' }] },
+    },
+  ]);
+  expect(drifted[0]).toMatchObject({ kind: 'reconcile', title: '发现对账差异', tone: 'warn' });
+  const finished = rowsOf([
+    { seq: 3, time: 3, type: 'reconcile/finished', data: { executorId, accountId, sourceSeq: 1, count: 0 } },
+  ]);
+  expect(finished[0]).toMatchObject({ kind: 'reconcile', title: '对账完成', tone: 'ok' });
 });

@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { StrategyWizard } from '../../src/client/components/strategy-wizard.tsx';
 import { DICT_ZH } from '../../src/client/i18nZh.ts';
-import type { RiskRuleInfo, TradingApi, TradingState } from '../../src/client/trading-api.ts';
+import type { ReconcilePolicyInfo, RiskRuleInfo, TradingApi, TradingState } from '../../src/client/trading-api.ts';
 import type { TradingAccount } from '../../src/shared/trading/index.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
 import { flush, mount, type Mounted } from './helpers/kit.ts';
@@ -67,6 +67,7 @@ function stub(options: {
   read?: (id: string) => Promise<{ path: string; markdown: string }>;
   templateMarkdown?: string;
   listRiskRules?: () => Promise<readonly RiskRuleInfo[]>;
+  listReconcilePolicies?: () => Promise<readonly ReconcilePolicyInfo[]>;
   withoutPolicies?: boolean;
 } = {}): Stub {
   const readState = vi.fn(options.readState ?? (async () => ({
@@ -89,6 +90,7 @@ function stub(options: {
     ...(options.withoutWriter === true ? {} : { writeStrategyDocument }),
     ...(options.withoutDelete === true ? {} : { deleteStrategy }),
     ...(options.withoutPolicies === true ? {} : { listRiskRules }),
+    ...(options.listReconcilePolicies === undefined ? {} : { listReconcilePolicies: vi.fn(options.listReconcilePolicies) }),
   } as unknown as TradingApi;
   return { api, readState, createStrategy, writeStrategyDocument, deleteStrategy, readStrategyDocument };
 }
@@ -696,4 +698,32 @@ describe('StrategyWizard', () => {
     expect(bodyQuery('[data-testid="wizard-rules-dropped"]')?.textContent).toContain('gone:test');
     expect(bodyQuery('[data-testid="wizard-rule-human-approval"]')?.getAttribute('aria-checked')).toBe('true');
   });
+});
+
+test('selects a reconcile policy and passes the auto-review target', async () => {
+  const client = stub({
+    listReconcilePolicies: async () => [
+      { id: 'record', label: 'Record only', builtin: true },
+      { id: 'auto-review', label: 'Auto review', builtin: true },
+      { id: 'halt', label: 'Pause and wait', builtin: true },
+    ],
+  });
+  await reachRiskStep(client.api);
+  expect(bodyQuery('[data-testid="wizard-reconcile-record"]')?.getAttribute('aria-checked')).toBe('true');
+  await click('[data-testid="wizard-reconcile-auto-review"]');
+  expect(bodyQuery('[data-testid="wizard-reconcile-auto-review"]')?.getAttribute('aria-checked')).toBe('true');
+  // 只有 auto-review 才出现「交给谁」。
+  expect(bodyQuery('[data-testid="wizard-reconcile-target"]')).not.toBeNull();
+  await flush(() => {
+    const select = bodyQuery('[data-testid="wizard-reconcile-target"]') as HTMLSelectElement;
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, 'new');
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await click('[data-testid="wizard-next"]');
+  await click('[data-testid="wizard-create"]');
+  await flush(() => {});
+  expect(client.createStrategy).toHaveBeenCalledWith(expect.objectContaining({
+    reconcilePolicyId: 'auto-review',
+    reconcilePolicyConfig: { target: 'new' },
+  }));
 });

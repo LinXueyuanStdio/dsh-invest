@@ -21,7 +21,7 @@ import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { X } from 'lucide-react';
 import { DEFAULT_RISK_LIMITS, slugOf } from '../../shared/trading/index.ts';
 import type { Translate } from '../i18n.ts';
-import type { RiskRuleInfo, TradingApi } from '../trading-api.ts';
+import type { ReconcilePolicyInfo, RiskRuleInfo, TradingApi } from '../trading-api.ts';
 import type { StrategyView } from '../trading-workspace.ts';
 import { messageOf } from '../trading-errors.ts';
 import { formatMoney } from '../trading-format.ts';
@@ -126,6 +126,8 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
   const [tags, setTags] = useState('');
   const [sourceIds, setSourceIds] = useState<readonly string[]>([]);
   const [riskRuleId, setRiskRuleId] = useState('human-approval');
+  const [reconcilePolicyId, setReconcilePolicyId] = useState('record');
+  const [reconcileTarget, setReconcileTarget] = useState<'current' | 'new'>('current');
   const [maxOrder, setMaxOrder] = useState('1000');
   const [maxDaily, setMaxDaily] = useState('10000');
   const [allowlist, setAllowlist] = useState('');
@@ -134,6 +136,7 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
   const [discard, setDiscard] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [rules, setRules] = useState<RulesState>({ kind: 'loading' });
+  const [policies, setPolicies] = useState<{ kind: 'loading' | 'unsupported' } | { kind: 'error'; message: string } | { kind: 'ready'; items: readonly ReconcilePolicyInfo[] }>({ kind: 'loading' });
   const [rulesAttempt, setRulesAttempt] = useState(0);
   const [ruleDropped, setRuleDropped] = useState<string | undefined>(undefined);
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -160,6 +163,13 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
     if (id === 'human-approval') return t('trading.wizard.risk.human');
     return rules.kind === 'ready' ? rules.items.find((item) => item.id === id)?.label ?? id : id;
   };
+  const labelOfPolicy = (id: string): string => {
+    if (id === 'record') return t('trading.wizard.reconcile.record');
+    if (id === 'auto-review') return t('trading.wizard.reconcile.autoReview');
+    if (id === 'halt') return t('trading.wizard.reconcile.halt');
+    return policies.kind === 'ready' ? policies.items.find((item) => item.id === id)?.label ?? id : id;
+  };
+  const policyItems = policies.kind === 'ready' ? policies.items : [];
   const template = (templates ?? []).find((item) => item.id === templateId);
   const slugInvalid = name.trim() !== '' && !SLUG_PATTERN.test(slug);
   const orderLimit = Number(maxOrder);
@@ -221,12 +231,24 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
         if (alive) setRules({ kind: 'error', message: messageOf(caught, tRef.current) });
       },
     );
+    // 对账策略与风控规则同一份只读注册表形状;失败只让这一段降级,不挡创建。
+    const listPolicies = apiRef.current.listReconcilePolicies;
+    if (listPolicies === undefined) {
+      setPolicies({ kind: 'unsupported' });
+    } else {
+      setPolicies({ kind: 'loading' });
+      void listPolicies.call(apiRef.current).then(
+        (items) => { if (alive) setPolicies({ kind: 'ready', items }); },
+        (caught: unknown) => { if (alive) setPolicies({ kind: 'error', message: messageOf(caught, tRef.current) }); },
+      );
+    }
     return () => { alive = false; };
   }, [rulesAttempt]);
 
   /** 只要用户动过任何一步就当作有内容:关闭前问一次,避免误点丢掉一整页输入。 */
   const dirty = step > 1 || choice !== undefined || prompt.trim() !== '' || name.trim() !== ''
-    || description.trim() !== '' || tags.trim() !== '' || sourceIds.length > 0 || riskRuleId !== 'human-approval';
+    || description.trim() !== '' || tags.trim() !== '' || sourceIds.length > 0 || riskRuleId !== 'human-approval'
+    || reconcilePolicyId !== 'record';
 
   /** 关闭请求:有内容先出确认,没有就直接关。 */
   function requestClose(): void {
@@ -262,6 +284,11 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
         setRiskRuleId('human-approval');
         setRuleDropped(wanted);
       }
+    }
+    const wantedPolicy = item.strategy.reconcilePolicyId;
+    if (wantedPolicy !== undefined) {
+      setReconcilePolicyId(wantedPolicy);
+      setReconcileTarget(item.strategy.reconcilePolicyConfig?.target === 'new' ? 'new' : 'current');
     }
     const limits = item.strategy.riskRuleConfig?.limits;
     if (limits !== undefined) {
@@ -379,6 +406,9 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
         ...(tagsOf(tags).length === 0 ? {} : { tags: tagsOf(tags) }),
         sourceIds,
         riskRuleId,
+        // 第 ④ 步选的解决策略:差异出现时由 host 按它决定叫醒谁 / 要不要暂停。
+        reconcilePolicyId,
+        ...(reconcilePolicyId === 'auto-review' ? { reconcilePolicyConfig: { target: reconcileTarget } } : {}),
         // 第 ④ 步收集的硬上限属于规则配置;Executor Session 启动时冻结整份配置。
         riskRuleConfig: {
           limits: {
@@ -579,6 +609,42 @@ export function StrategyWizard({ t, api, sources, sourceLabels, templates, onOpe
                 </div>
               )}
               {riskRuleId === 'full-access' ? <p className="dsh-invest-wizard-danger" role="alert">{t('trading.wizard.risk.autonomousWarning')}</p> : null}
+              <h4>{t('trading.wizard.reconcile.heading')}</h4>
+              <p className="dsh-invest-wizard-lead">{t('trading.wizard.reconcile.lead')}</p>
+              {policies.kind === 'loading' ? <p className="dsh-invest-wizard-lead" data-testid="wizard-reconcile-loading">{t('trading.wizard.reconcile.loading')}</p> : null}
+              {policies.kind === 'error' ? (
+                <p className="dsh-invest-wizard-lead" role="status" data-testid="wizard-reconcile-error">{t('trading.wizard.reconcile.unavailable')}</p>
+              ) : null}
+              {policyItems.length === 0 ? null : (
+                <div className="dsh-invest-wizard-choice-row" role="radiogroup" aria-label={t('trading.wizard.reconcile.heading')}>
+                  {policyItems.map((policy) => (
+                    <button
+                      key={policy.id}
+                      type="button"
+                      role="radio"
+                      className={`dsh-invest-wizard-choice${policy.id === 'halt' ? ' is-danger' : ''}`}
+                      data-testid={`wizard-reconcile-${policy.id}`}
+                      aria-checked={reconcilePolicyId === policy.id}
+                      onClick={() => { setReconcilePolicyId(policy.id); }}
+                    >
+                      <strong>{labelOfPolicy(policy.id)}</strong>
+                      <small>{policy.id === 'record' ? t('trading.wizard.reconcile.recordHint')
+                        : policy.id === 'auto-review' ? t('trading.wizard.reconcile.autoReviewHint')
+                          : policy.id === 'halt' ? t('trading.wizard.reconcile.haltHint')
+                            : policy.description ?? ''}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {reconcilePolicyId === 'auto-review' ? (
+                <label className="dsh-invest-wizard-field">
+                  {t('trading.wizard.reconcile.target')}
+                  <select data-testid="wizard-reconcile-target" value={reconcileTarget} onChange={(event) => { setReconcileTarget(event.target.value === 'new' ? 'new' : 'current'); }}>
+                    <option value="current">{t('trading.wizard.reconcile.targetCurrent')}</option>
+                    <option value="new">{t('trading.wizard.reconcile.targetNew')}</option>
+                  </select>
+                </label>
+              ) : null}
               {ruleDropped === undefined ? null : (
                 <p className="dsh-invest-wizard-lead" role="status" data-testid="wizard-rules-dropped">{t('trading.wizard.risk.rulesDropped', { id: ruleDropped })}</p>
               )}

@@ -335,6 +335,7 @@ export const DICT_ZH = {
   'executor.chat.event.change': '变化',
   'executor.chat.event.error': '错误',
   'executor.chat.event.diff': '差异',
+  'executor.chat.event.reconcile': '对账',
   'executor.chat.event.connection': '连接',
 
   'executor.chat.session.created': '创建执行会话',
@@ -387,6 +388,7 @@ export const DICT_ZH = {
   'executor.chat.error.title': '执行出错',
 
   'executor.chat.reconcile.resolved': '对账已解决',
+  'executor.chat.reconcile.finished': '对账完成',
   'executor.chat.reconcile.failed': '对账失败',
   'executor.chat.reconcile.assigned': '已指派对账',
   'executor.chat.reconcile.drift': '发现对账差异',
@@ -601,6 +603,7 @@ export const DICT_ZH = {
   'executor.trajectory.reconcile.drift': '有差异',
   'executor.trajectory.reconcile.assigned': '已指派',
   'executor.trajectory.reconcile.resolved': '已解决',
+  'executor.trajectory.reconcile.finished': '已完成',
   'executor.trajectory.reconcile.failed': '失败',
   'executor.trajectory.source.auto': '自动',
   'executor.trajectory.source.manual': '手动',
@@ -627,6 +630,7 @@ export const DICT_ZH = {
   'executor.event.reconcile.drift': '发现对账差异',
   'executor.event.reconcile.assigned': '已指派对账',
   'executor.event.reconcile.resolved': '对账已解决',
+  'executor.event.reconcile.finished': '对账完成',
   'executor.event.reconcile.failed': '对账失败',
   'executor.event.fallback.market': '行情事件',
   'executor.event.fallback.reconcile': '对账事件',

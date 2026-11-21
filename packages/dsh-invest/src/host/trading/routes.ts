@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { accountIdOfExecutorSession, normalizeRiskLimits, parseAccount, parseAllocation, parseExecutionInput, parseStrategy, parseOrderIntent, type Allocation, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
 import type { ApprovalOrder } from './approval-queue.ts';
 import { modeOfExecutorId } from './executors.ts';
+import { RECONCILE_POLICIES } from './reconcile-policy.ts';
 import type { TradingRuntime } from './runtime.ts';
 import { LOCALE_HEADER, SESSION_HEADER } from '../../shared/session.ts';
 import { setApprovalLocale } from './approval-locale.ts';
@@ -1183,6 +1184,22 @@ export async function handleTradingRoute(
       const approval = raw.approval === 'allowed-once' || raw.approval === 'rejected' || raw.approval === 'unavailable' ? raw.approval : undefined;
       const riskRuleId = typeof raw.riskRuleId === 'string' && raw.riskRuleId !== '' ? raw.riskRuleId : undefined;
       send(res, 200, { executorSession: await runtime.startExecutorSession(executorSessionId, approval, riskRuleId, sessionOf(req)) });
+      return true;
+    }
+
+    if (path === '/reconcile-policies') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
+        return true;
+      }
+      send(res, 200, {
+        policies: RECONCILE_POLICIES.map((policy) => ({
+          id: policy.id,
+          label: policy.label,
+          description: policy.description,
+          builtin: true,
+        })),
+      });
       return true;
     }
 
