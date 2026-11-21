@@ -1,7 +1,7 @@
 import type { ApprovalView } from 'dsh-invest-executor-api';
 import type { ReactElement } from 'react';
 import type { ActionCardDensity } from './ActionCard.tsx';
-import { formatRemainingMs } from './describe.ts';
+import { executorTargetLabel, formatRemainingMs, humanizeOrder } from './describe.ts';
 
 export interface ApprovalThreadProps {
   readonly view: ApprovalView;
@@ -25,7 +25,7 @@ const POLICY_LABEL: Readonly<Record<string, string>> = {
 export function ApprovalThread({ view, density = 'balanced' }: ApprovalThreadProps): ReactElement {
   const outcome = view.outcome ?? 'pending';
   const status = STATUS[outcome];
-  const order = [view.order, view.notional].filter((part): part is string => part !== undefined && part !== '').join(' · ');
+  const order = [view.order === undefined ? undefined : humanizeOrder(view.order), view.notional].filter((part): part is string => part !== undefined && part !== '').join(' · ');
   const decision = view.outcome === undefined ? null : (
     <p className="dsh-invest-executor-action-approval-decision" data-approval-decision>
       决定：{view.decidedBy ?? '—'}
@@ -48,7 +48,7 @@ export function ApprovalThread({ view, density = 'balanced' }: ApprovalThreadPro
         {order === '' ? null : <span className="dsh-invest-executor-action-approval-order" data-approval-order>{order}</span>}
       </div>
       <p className="dsh-invest-executor-action-approval-meta">
-        {view.target.kind === 'executor' ? `${view.target.executorId} · ${view.target.accountId}` : '组合会话'}
+        {executorTargetLabel(view.target)}
       </p>
       {density === 'compact' ? null : density === 'detailed' ? detail : (
         <details className="dsh-invest-executor-action-details">

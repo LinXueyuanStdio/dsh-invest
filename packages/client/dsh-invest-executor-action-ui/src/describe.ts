@@ -34,3 +34,21 @@ export function formatRemainingMs(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1_000));
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
+
+/** 审批/动作卡上的执行器标签：不暴露内部 executorId/accountId。 */
+export function executorTargetLabel(target: { readonly kind: 'compose' | 'executor'; readonly executorId?: string; readonly mode?: string }): string {
+  if (target.kind !== 'executor' || target.executorId === undefined) return '组合会话';
+  const [mode = '', plugin = '', market = ''] = target.executorId.split(':');
+  const venue = plugin === '' ? '执行器' : plugin.charAt(0).toUpperCase() + plugin.slice(1);
+  const kind = market === '' ? '' : ` ${market.charAt(0).toUpperCase() + market.slice(1)}`;
+  return `${venue}${kind} · ${mode === 'live' ? '实盘' : '模拟'}`;
+}
+
+/** 审批订单摘要：交易所英文动词/类型 → 中文。 */
+export function humanizeOrder(value: string): string {
+  return value
+    .replace(/\bBUY\b/gu, '买入')
+    .replace(/\bSELL\b/gu, '卖出')
+    .replace(/\blimit\b/gu, '限价')
+    .replace(/\bmarket\b/gu, '市价');
+}
