@@ -1,0 +1,64 @@
+import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
+import { createSessionUiState, reduceSessionUi, type SessionUiAction, type SessionUiState } from 'dsh-invest-executor-session-ui';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { ExecutorSessionSurface } from './executor-session.tsx';
+import { readExecutorSessionView, submitExecutorSessionAction } from './executor-session-api.ts';
+
+export interface ExecutorSessionPageProps {
+  readonly executorSessionId: string;
+  onBack?(): void;
+  /** HTTP 不可用（旧部署/测试替身）时退回旧详情页；迁移成功后走新 surface。 */
+  readonly fallback?: ReactNode;
+}
+
+export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSessionPageProps): ReactElement {
+  const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
+  const [ui, setUi] = useState<SessionUiState | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setError(undefined);
+    readExecutorSessionView(executorSessionId).then((next) => {
+      if (!alive) return;
+      setView(next);
+      setUi((current) => current ?? createSessionUiState({
+        executorIds: next.executors.map((entry) => entry.executorId),
+        accountIds: next.accounts.map((entry) => entry.accountId),
+        pendingApprovalIds: next.approvals.filter((entry) => entry.outcome === undefined).map((entry) => entry.actionId),
+      }));
+    }).catch((reason: unknown) => {
+      if (alive) setError(reason instanceof Error ? reason.message : String(reason));
+    });
+    return () => { alive = false; };
+  }, [executorSessionId, nonce]);
+
+  if (error !== undefined) {
+    if (fallback !== undefined) return <>{fallback}</>;
+    return (
+      <div className="dsh-invest-executor-session-page-error" role="alert">
+        <p>执行会话读取失败：{error}</p>
+        <button type="button" onClick={() => setNonce((value) => value + 1)}>重试</button>
+      </div>
+    );
+  }
+  if (view === undefined || ui === undefined) {
+    return <p className="dsh-invest-executor-session-page-loading">正在读取执行会话…</p>;
+  }
+
+  const onUi = (action: SessionUiAction): void => { setUi((current) => current === undefined ? current : reduceSessionUi(current, action)); };
+  const onSubmitTicket = (call: ActionCall): void => {
+    setBusy(true);
+    void submitExecutorSessionAction(executorSessionId, call)
+      .then(() => setNonce((value) => value + 1))
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="dsh-invest-session-page" data-executor-session-page>
+      <ExecutorSessionSurface view={view} ui={ui} onUi={onUi} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} />
+    </div>
+  );
+}

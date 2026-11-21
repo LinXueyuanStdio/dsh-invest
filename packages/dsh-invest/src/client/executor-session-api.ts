@@ -1,0 +1,28 @@
+import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
+import { withSessionHeader } from './session.ts';
+
+const BASE = '/dsh-invest/executor-sessions';
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers: withSessionHeader({ ...(init.body === undefined ? {} : { 'content-type': 'application/json' }), ...(init.headers as Record<string, string> | undefined) }),
+  });
+  if (!response.ok) throw new Error(`executor-session-http-${String(response.status)}`);
+  return await response.json() as T;
+}
+
+export function readExecutorSessionView(executorSessionId: string): Promise<ExecutorSessionView> {
+  return call(`/${encodeURIComponent(executorSessionId)}`);
+}
+
+export function submitExecutorSessionAction(executorSessionId: string, action: ActionCall): Promise<unknown> {
+  return call(`/${encodeURIComponent(executorSessionId)}/actions`, {
+    method: 'POST',
+    body: JSON.stringify({
+      name: action.name, target: action.target, args: action.args,
+      actor: action.actor, admission: action.admission,
+      ...(action.rationale === undefined ? {} : { rationale: action.rationale }),
+    }),
+  });
+}

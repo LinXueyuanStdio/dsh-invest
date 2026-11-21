@@ -158,6 +158,7 @@ import { createExecutorSessionService, createExecutorSessionSource, type Executo
 import { legacyFactoryOf, registerExecutionFactories, type ExecutionHost, type ExecutionKindRule } from './host/trading/executor-host.ts';
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
 import { createExecutorRouteHandler } from './host/trading/executor-api-host.ts';
+import { migrateLegacySessions } from './host/trading/legacy-session-migrator.ts';
 import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
 import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
@@ -3468,6 +3469,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const executorPackages = new Map<string, { registry: CoreExecutorRegistry; host: ExecutionHost }>();
   const executorServices = new Map<string, ExecutorSessionService>();
   const executorApis = new Map<string, ExecutorSessionApi>();
+  const migratedLegacyRoots = new Set<string>();
   const executorPackageFor = (root: string): { registry: CoreExecutorRegistry; host: ExecutionHost } => {
     let entry = executorPackages.get(root);
     if (entry === undefined) {
@@ -3534,6 +3536,21 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
       ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
     });
+    if (!migratedLegacyRoots.has(root)) {
+      migratedLegacyRoots.add(root);
+      try {
+        await migrateLegacySessions({
+          runtime: tradingRuntimeFor(root),
+          persistence: createJsonlExecutorSessionPersistence({
+            root: join(root, '.dsh-invest', 'executor-sessions'), project: null,
+            onWarning: (message) => { log.warn(message); },
+          }),
+          now: () => Date.now(),
+        });
+      } catch (error) {
+        log.warn(`legacy executor session migration failed:${describeError(error)}`);
+      }
+    }
     return {
       async snapshot(id) { return (await executorApiFor(root, id)).snapshot(id); },
       async submit(id, call) { return (await executorApiFor(root, id)).submit(id, call); },

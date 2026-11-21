@@ -103,13 +103,18 @@ function apply(state: TradeProjectionState, event: ExecutorEvent): TradeProjecti
     const data = record(event.data, 'fill data must be an object');
     const fillId = string(data['fillId'], 'fill needs fillId');
     if (state.fills[fillId] !== undefined) return state;
+    const orderId = typeof data['orderId'] === 'string' && data['orderId'] !== ''
+      ? data['orderId']
+      : string(data['clientOrderId'], 'fill needs orderId');
     const fill: FillState = {
       fillId,
-      clientOrderId: string(data['clientOrderId'], 'fill needs clientOrderId'),
+      clientOrderId: orderId,
       executorId: string(data['executorId'], 'fill needs executorId'),
       accountId: string(data['accountId'], 'fill needs accountId'),
       mode: mode(data['mode']),
-      instrument: string(data['instrument'], 'fill needs instrument'),
+      // 权威 fill 不携带 instrument/side；只有旧投影夹具带。缺 instrument 时不派生持仓，
+      // 持仓由 position/snapshot 提供，避免把 empty key 记成真实标的。
+      instrument: typeof data['instrument'] === 'string' ? data['instrument'] : '',
       side: data['side'] === 'sell' ? 'sell' : 'buy',
       qty: number(data['qty'], 0),
       price: number(data['price'], 0),
@@ -118,11 +123,11 @@ function apply(state: TradeProjectionState, event: ExecutorEvent): TradeProjecti
       asOfSeq: event.seq,
     };
     const positions: Record<string, PositionState> = { ...state.positions };
-    applyPosition(positions, fill);
-    const existingOrder = state.orders[fill.clientOrderId];
+    if (fill.instrument !== '') applyPosition(positions, fill);
+    const existingOrder = state.orders[orderId];
     const orders = existingOrder === undefined || existingOrder.status === 'unknown'
       ? state.orders
-      : { ...state.orders, [fill.clientOrderId]: { ...existingOrder, filledQty: existingOrder.filledQty + fill.qty, asOfSeq: event.seq } };
+      : { ...state.orders, [orderId]: { ...existingOrder, filledQty: existingOrder.filledQty + fill.qty, asOfSeq: event.seq } };
     return { ...state, fills: { ...state.fills, [fillId]: fill }, positions, orders };
   }
 

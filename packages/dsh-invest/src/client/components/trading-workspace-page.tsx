@@ -27,6 +27,7 @@ import { findExecutorSession, findStrategy, listStrategies, resolveView, type Tr
 import { ActivityDialog } from './activity-dialog.tsx';
 import { ExecutorSessionLauncher } from './session-launcher.tsx';
 import { StrategyManage } from './strategy-manage.tsx';
+import { ExecutorSessionPage } from '../executor-session-page.tsx';
 import { ExecutorSessionWorkspace } from './session-workspace.tsx';
 import { StrategyDetail } from './strategy-detail.tsx';
 import { StrategyEditor } from './strategy-editor.tsx';
@@ -715,15 +716,32 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       <>
       <div className="dsh-invest-workspace-page dsh-invest-trade-root">
         {header}
-        <ExecutorSessionWorkspace
-          t={t}
-          api={client}
-          executorSessionId={view.executorSessionId}
-          manualOrderOpen={manualOrderOpen}
-          onManualOrderClose={closeManualOrder}
-          refreshNonce={refreshNonce}
-          {...(locale === undefined ? {} : { locale })}
-        />
+        {found.executorSession.execution.kind === 'paper' || found.executorSession.execution.kind === 'live' ? (
+          <ExecutorSessionPage
+            executorSessionId={view.executorSessionId}
+            fallback={(
+              <ExecutorSessionWorkspace
+                t={t}
+                api={client}
+                executorSessionId={view.executorSessionId}
+                manualOrderOpen={manualOrderOpen}
+                onManualOrderClose={closeManualOrder}
+                refreshNonce={refreshNonce}
+                {...(locale === undefined ? {} : { locale })}
+              />
+            )}
+          />
+        ) : (
+          <ExecutorSessionWorkspace
+            t={t}
+            api={client}
+            executorSessionId={view.executorSessionId}
+            manualOrderOpen={manualOrderOpen}
+            onManualOrderClose={closeManualOrder}
+            refreshNonce={refreshNonce}
+            {...(locale === undefined ? {} : { locale })}
+          />
+        )}
       </div>
       {activityDialog}
       </>

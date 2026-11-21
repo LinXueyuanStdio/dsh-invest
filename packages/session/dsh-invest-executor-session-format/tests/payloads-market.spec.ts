@@ -41,15 +41,15 @@ test('title/title keeps the two title sources', () => {
 
 test('snapshots carry executor/account identity', () => {
   expect(() => assertPositionSnapshot({
-    executorId: 'e', account: 'a', instrument: 'BTCUSDT', mode: 'paper', qty: 1, avg: 2,
+    executorId: 'e', accountId: 'a', instrument: 'BTCUSDT', mode: 'paper', qty: 1, avg: 2,
   })).not.toThrow();
-  expect(() => assertPositionSnapshot({ executorId: 'e', account: 'a', mode: 'paper' })).toThrow(
+  expect(() => assertPositionSnapshot({ executorId: 'e', accountId: 'a', mode: 'paper' })).toThrow(
     'position',
   );
   expect(() => assertAccountSnapshot({
-    executorId: 'e', account: 'a', mode: 'paper', balances: [], margin: {}, equity: 0,
+    executorId: 'e', accountId: 'a', mode: 'paper', venue: 'binance', currency: 'USDT', balances: {}, margin: {}, equity: 0,
   })).not.toThrow();
-  expect(() => assertAccountSnapshot({ executorId: 'e', account: 'a', mode: 'paper' })).toThrow(
+  expect(() => assertAccountSnapshot({ executorId: 'e', accountId: 'a', mode: 'paper' })).toThrow(
     'account',
   );
 });
