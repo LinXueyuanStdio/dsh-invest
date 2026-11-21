@@ -119,6 +119,31 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     });
   }
 
+  async function writeSnapshot(): Promise<void> {
+    if (typeof input.trading.snapshot !== 'function') return;
+    let snapshot;
+    try { snapshot = await input.trading.snapshot(input.tradingAccount); } catch { return; }
+    if (snapshot === undefined) return;
+    const currency = (input.trading as { readonly settleCurrency?: string }).settleCurrency ?? 'USDT';
+    await write({
+      type: 'account/snapshot',
+      data: {
+        executorId: input.executorId, accountId: input.account.accountId, mode: input.account.mode,
+        venue: input.account.venue, currency, balances: {},
+        cash: snapshot.cash, equity: snapshot.equity ?? snapshot.cash,
+      },
+    });
+    for (const position of snapshot.positions) {
+      await write({
+        type: 'position/snapshot',
+        data: {
+          executorId: input.executorId, accountId: input.account.accountId, mode: input.account.mode,
+          instrument: position.instrumentId, qty: position.qty, avg: position.avgPrice,
+        },
+      });
+    }
+  }
+
   function writeFill(clientOrderId: string, fill: { qty: number; price: number; fee: number; orderId?: string; fillId?: string }): Promise<void> | undefined {
     const next = (fillCounts.get(clientOrderId) ?? 0) + 1;
     fillCounts.set(clientOrderId, next);
@@ -203,6 +228,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           });
           const fee = nonNegative(row['feeNotional']) ?? 0;
           await writeFill(clientOrderId, { qty: filledQty, price: filledNotional / filledQty, fee, ...(orderId === undefined ? {} : { orderId }) });
+          await writeSnapshot();
         }
         return { requestId: call.actionId, status: 'accepted' };
       }
@@ -215,7 +241,10 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         qty: fill?.qty ?? qty,
         ...(fill?.price === undefined ? (orderPrice === undefined ? {} : { price: orderPrice }) : { price: fill.price }),
       });
-      if (fill !== undefined) await writeFill(clientOrderId, fill);
+      if (fill !== undefined) {
+        await writeFill(clientOrderId, fill);
+        await writeSnapshot();
+      }
       return { requestId: call.actionId, status: 'filled' };
     } catch (error) {
       // 抛错时状态未知：写 order/unknown，由对账关闭，而不是猜成 rejected。

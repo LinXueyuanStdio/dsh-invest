@@ -3488,6 +3488,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const executorPackages = new Map<string, { registry: CoreExecutorRegistry; host: ExecutionHost }>();
   const executorServices = new Map<string, ExecutorSessionService>();
   const executorMarkets = new Map<string, ExecutorSessionMarket>();
+  const executorReconcileTimers = new Map<string, ReturnType<typeof setInterval>>();
   const executorApis = new Map<string, ExecutorSessionApi>();
   const executorApprovals = new Map<string, ExecutorApprovalBroker>();
   const executorPackageFor = (root: string): { registry: CoreExecutorRegistry; host: ExecutionHost } => {
@@ -3558,6 +3559,15 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         warn: (message) => log.warn(`${message}`),
       });
       executorMarkets.set(root, market);
+      const reconcileTimer = setInterval(() => {
+        for (const id of createdService.activeIds()) {
+          void createdService.reconcile(id).catch((error: unknown) => {
+            log.warn(`executor session ${id} periodic reconcile failed:${describeError(error)}`);
+          });
+        }
+      }, 5 * 60_000);
+      (reconcileTimer as { unref?: () => void }).unref?.();
+      executorReconcileTimers.set(root, reconcileTimer);
       executorServices.set(root, service);
     }
     return service;
@@ -4494,6 +4504,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     marketWatchStops.clear();
     for (const market of executorMarkets.values()) market.dispose();
     executorMarkets.clear();
+    for (const timer of executorReconcileTimers.values()) clearInterval(timer);
+    executorReconcileTimers.clear();
     // 工作区级的 runtimes / 缓存也属于这次 apply:不关库，重挂后旧 sqlite 句柄会一直留着。
     for (const runtime of tradingRuntimes.values()) {
       try { runtime.dispose(); } catch { /* 已释放 */ }
