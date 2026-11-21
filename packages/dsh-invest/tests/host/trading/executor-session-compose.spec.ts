@@ -29,7 +29,7 @@ it('folds the log once into pending rows, lastTickAt, and tickSeq', async () => 
     event(4, 'turn/start', { turn: 1, trigger: { kind: 'clock', tickSeq: 4 } }),
     event(5, 'action/result', { actionId: 'a', status: 'accepted' }),
   ]);
-  await expect(sessionSeedOf(handle)).resolves.toEqual({ pending: [], lastTickAt: 60_000, tickSeq: 4, terminal: false, paused: false });
+  await expect(sessionSeedOf(handle)).resolves.toEqual({ pending: [], lastTickAt: 60_000, tickSeq: 4, terminal: false, paused: false, executorStates: {} });
 });
 
 it('restores executor rows to their own inbox and compose rows to the compose inbox', async () => {
@@ -59,4 +59,28 @@ it('writes compose and worker events through one serial seq', async () => {
   ]);
   expect(appended.every((entry) => entry.time === 1_000)).toBe(true);
   expect(appended.filter((entry) => entry.type === 'venue/call')).toHaveLength(1);
+});
+
+it('restores the executor-owned ledger from the last plugin record', async () => {
+  const { handle } = handleOf([
+    event(1, 'plugin:executor-state', { executorId: 'paper:binance:usdm', state: { cash: 90 } }),
+    event(2, 'plugin:executor-state', { executorId: 'paper:binance:usdm', state: { cash: 80 } }),
+  ]);
+  const seed = await sessionSeedOf(handle);
+  expect(seed.executorStates).toEqual({ 'paper:binance:usdm': { cash: 80 } });
+  const restored: unknown[] = [];
+  const registry = new ExecutorRegistry();
+  const host = registerExecutionFactories({ registry, factories: [legacyFactory()], rules });
+  await createSessionCompose({
+    registry, handle, restore: seed.pending, restoreStates: seed.executorStates,
+    bind: host.bind, now: () => 1_000,
+    openExecution: () => ({
+      trading: {
+        ...legacyFactory().create({} as never),
+        restoreState: (id: string, state: unknown) => { restored.push([id, state]); },
+      },
+      tradingAccount: TRADING_ACCOUNT,
+    }),
+  });
+  expect(restored).toEqual([['es_1', { cash: 80 }]]);
 });

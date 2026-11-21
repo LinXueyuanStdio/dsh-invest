@@ -12,14 +12,15 @@
 
 import type { InboundBar, MarketSeries } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
+import type { ComposedExecutorRef } from 'dsh-invest-executor-session-format';
 import type { LiveBars, LiveSubscription } from '../feed/live.ts';
 import { tickerOf } from '../feed/live.ts';
 
 export interface ExecutorSessionMarketOptions {
   /** 共享的实时源（与浏览器推送、旧盯盘共用一条上游）。 */
   live(): Pick<LiveBars, 'subscribe'>;
-  /** 某个账户当前持仓；失败按空处理。 */
-  positionsOf(accountId: string): Promise<readonly { readonly instrumentId: string }[]>;
+  /** 某个 executor/account 当前持仓；失败按空处理。 */
+  positionsOf(handle: ExecutorSessionHandle, executor: ComposedExecutorRef): Promise<readonly { readonly instrumentId: string }[]>;
   onBar(executorSessionId: string, bar: InboundBar): void;
   /** 可选的 stream 生命周期事件（open/close），用于对话里的连接叙事。 */
   onStream?(executorSessionId: string, event: { readonly type: 'market/stream/open' | 'market/stream/close'; readonly data: { readonly venue: string; readonly instrument: string; readonly timeframe: string } }): void;
@@ -202,7 +203,7 @@ export function createExecutorSessionMarket(options: ExecutorSessionMarketOption
       if (executor.venue === '') continue;
       let positions: readonly { readonly instrumentId: string }[] = [];
       try {
-        positions = await options.positionsOf(executor.accountId);
+        positions = await options.positionsOf(attached.handle, executor);
       } catch (error) {
         warnOnce(`positions:${executor.accountId}`, `读取执行会话持仓失败(${executor.accountId}):${String(error)}`);
       }

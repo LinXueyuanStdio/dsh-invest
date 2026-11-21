@@ -129,6 +129,18 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     });
   }
 
+  /** 执行器自己持有的账本（paper/live）落一条可恢复的 plugin 记录。 */
+  async function writeState(): Promise<void> {
+    if (typeof input.trading.readState !== 'function') return;
+    const state = input.trading.readState(input.executorSessionId);
+    if (state === undefined) return;
+    await write({
+      type: 'plugin:executor-state',
+      ignorable: true,
+      data: { executorId: input.executorId, state },
+    });
+  }
+
   async function writeSnapshot(): Promise<void> {
     if (typeof input.trading.snapshot !== 'function') return;
     let snapshot;
@@ -152,6 +164,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         },
       });
     }
+    await writeState();
   }
 
   function writeFill(clientOrderId: string, fill: { qty: number; price: number; fee: number; orderId?: string; fillId?: string }): Promise<void> | undefined {
@@ -237,6 +250,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           ...orderMeta,
           filledQty: positive(row['filledQty']) ?? 0,
         });
+        await writeState();
         const filledQty = positive(row['filledQty']);
         const filledNotional = positive(row['filledNotional']);
         if (filledQty !== undefined && filledNotional !== undefined) {
@@ -286,7 +300,10 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if (typeof clientOrderId !== 'string' || clientOrderId === '') return badArgs('clientOrderId is required', call.actionId);
     try {
       const cancelled = await input.trading.cancel!(input.tradingAccount, clientOrderId);
-      if (cancelled) await writeOrder(clientOrderId, 'canceled');
+      if (cancelled) {
+        await writeOrder(clientOrderId, 'canceled');
+        await writeState();
+      }
       return cancelled
         ? { requestId: call.actionId, status: 'accepted', data: { cancelled: true } }
         : { requestId: call.actionId, status: 'rejected', data: { cancelled: false } };

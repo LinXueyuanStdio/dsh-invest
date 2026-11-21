@@ -156,13 +156,12 @@ import { createExecutorBridge } from 'dsh-invest-executor-bridge';
 import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
 import { createExecutorSessionService, executorSessionRecordOf, type ExecutorSessionService } from './host/trading/executor-session-service.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
+import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { registerExecutorBridgeActions } from './host/trading/executor-actions.ts';
 import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
 import { legacyFactoryOf, registerExecutionFactories, type ExecutionHost, type ExecutionKindRule } from './host/trading/executor-host.ts';
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
 import { createExecutorRouteHandler } from './host/trading/executor-api-host.ts';
-import { migrateLegacySessions, readLegacyFacts } from './host/trading/legacy-session-migrator.ts';
-import { migrateLegacySession } from './host/trading/legacy-session-migration.ts';
 import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
 import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
@@ -3537,10 +3536,28 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const legacy = executorsForRoot(root);
           const factory = legacyFactoryOf(legacy.factories(), EXECUTION_KIND_RULES, entry);
           const trading = legacy.get(entry.executorId) ?? (factory === undefined ? undefined : legacy.get(factory.id));
+          if (trading === undefined) throw new Error(`executor-missing: ${entry.executorId}`);
+          if (entry.mode === 'paper') {
+            /*
+             * 新执行会话的 paper 账户**不是**旧 ExecutorSession 的派生账户：账本由执行器
+             * 自己持有（readState/restoreState），这里只构造账户身份与起始现金。
+             * 因此 session.v1.jsonl 之外不需要任何旧会话/旧 journal。
+             */
+            const tradingAccount: TradingAccount = {
+              id: entry.accountId,
+              label: `${entry.pluginId}/${entry.kind} paper`,
+              executorId: entry.executorId,
+              mode: 'paper',
+              defaultRiskRuleId: 'full-access',
+              createdAt: 0,
+              updatedAt: 0,
+              balance: entry.initialCash ?? 10_000,
+            };
+            return { trading, tradingAccount };
+          }
           const { items } = await tradingRuntimeFor(root).accounts.read();
-          // paper Executor Session 的账户是内部账本，不在 accounts.json 里。
-          const tradingAccount = [...items, ...tradingRuntimeFor(root).paperAccounts()].find((one) => one.id === entry.accountId);
-          if (trading === undefined || tradingAccount === undefined) throw new Error(`executor-missing: ${entry.executorId}`);
+          const tradingAccount = items.find((one) => one.id === entry.accountId);
+          if (tradingAccount === undefined) throw new Error(`account-missing: ${entry.accountId}`);
           return { trading, tradingAccount };
         },
         now: () => Date.now(),
@@ -3564,7 +3581,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       market = createExecutorSessionMarket({
         // 与浏览器推送、旧盯盘共用同一条上游；每根新 bar 直接请求一次 immediate tick。
         live: () => liveSourceFor(root),
-        positionsOf: (accountId) => tradingRuntimeFor(root).accountPositions(accountId),
+        positionsOf: async (handle, executor) => {
+          const events = [];
+          for await (const event of handle.events({ fromSeq: 1 })) events.push(event);
+          const snapshot = projectExecutorSession(events);
+          return Object.values(snapshot.positions)
+            .filter((position) => position.executorId === executor.executorId && position.accountId === executor.accountId)
+            .map((position) => ({ instrumentId: position.instrument }));
+        },
         onBar: (id, bar) => { createdService.runtime.onBar(id, bar); },
         onStream: (id, event) => {
           const compose = createdService.composeOf(id);
@@ -3603,39 +3627,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       sessions: {
         async get(executorSessionId) {
           const handle = await service.open(executorSessionId);
-          if (handle === undefined) return undefined;
-          /*
-           * 旧 runtime（agent 工具、旧界面）仍可能写单。这里把新日志里还没有的旧事实
-           * **补写进日志**，而不是每次读快照时在内存里拼一份 —— 读路径从此只读日志，
-           * 崩溃/重开后看到的和 UI 一致。旧写入面退役后这一段连同 migration 一起删。
-           */
-          const legacy = tradingRuntimeFor(root).listExecutorSessions().find((entry) => entry.id === executorSessionId);
-          if (legacy !== undefined) {
-            try {
-              const facts = await readLegacyFacts(tradingRuntimeFor(root), legacy);
-              const migrated = migrateLegacySession({ session: legacy, ...facts });
-              if (migrated !== undefined) {
-                const seen = new Set<string>();
-                for await (const event of handle.events({ fromSeq: 1 })) {
-                  seen.add(`${event.type}:${JSON.stringify((event as { data?: unknown }).data ?? null)}`);
-                }
-                const fresh = migrated.events.filter((event) => !seen.has(`${event.type}:${JSON.stringify(event.data ?? null)}`));
-                if (fresh.length > 0) {
-                  const compose = service.composeOf(executorSessionId);
-                  if (compose !== undefined) {
-                    // 与 loop 共用同一条 append 链，避免 seq 竞争。
-                    for (const event of fresh) await compose.append(event as never);
-                  } else {
-                    let seq = handle.lastSeq;
-                    await handle.append(fresh.map((event) => ({ ...event, seq: ++seq, time: Date.now() })) as unknown as import('dsh-invest-executor-session-format').ExecutorEvent[]);
-                  }
-                }
-              }
-            } catch {
-              // 旧事实读不到/写不进时退回日志本身；读路径绝不因此失败。
-            }
-          }
-          return executorSessionRecordOf(handle);
+          return handle === undefined ? undefined : executorSessionRecordOf(handle);
         },
       },
       now: () => Date.now(),
@@ -3681,23 +3673,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
       ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
     });
-    // 每次进入都扫一次：迁移是幂等的，只对尚未生成新日志的旧会话做事。
-    // 用一次性 flag 会漏掉「首次请求之后才新建的旧会话」。
-    try {
-      const migration = await migrateLegacySessions({
-        runtime: tradingRuntimeFor(root),
-        persistence: createJsonlExecutorSessionPersistence({
-          root: join(root, '.dsh-invest', 'executor-sessions'), project: null,
-          onWarning: (message) => { log.warn(message); },
-        }),
-        now: () => Date.now(),
-      });
-      if (migration.failed.length > 0) {
-        log.warn(`executor session migration failed=${migration.failed.map((entry) => `${entry.id}:${entry.message}`).join(',')}`);
-      }
-    } catch (error) {
-      log.warn(`legacy executor session migration failed:${describeError(error)}`);
-    }
     return {
       async list() {
         const service = executorServiceFor(root);

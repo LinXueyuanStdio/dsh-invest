@@ -109,6 +109,7 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
         registry: options.registry.fork(),
         handle,
         restore: seed.pending,
+        restoreStates: seed.executorStates,
         openExecution: options.openExecution,
         ...(options.bind === undefined ? {} : { bind: options.bind }),
         ...(options.now === undefined ? {} : { now: options.now }),

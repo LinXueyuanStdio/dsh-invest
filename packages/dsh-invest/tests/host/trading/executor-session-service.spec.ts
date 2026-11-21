@@ -116,7 +116,7 @@ it('re-opens a persisted session in a fresh registry and builds one compose', as
   });
   const reopened = await second.open('es_1');
   expect(reopened?.id).toBe('es_1');
-  const compose = await captured.options!.composeOf(reopened!, { pending: [], lastTickAt: undefined, tickSeq: 0, terminal: false, paused: false });
+  const compose = await captured.options!.composeOf(reopened!, { pending: [], lastTickAt: undefined, tickSeq: 0, terminal: false, paused: false, executorStates: {} });
   expect(second.composeOf('es_1')).toBe(compose);
   expect(compose.executors().map((entry) => `${entry.pluginId}/${entry.kind}/${entry.accountId}`)).toEqual(['binance/perp/a1']);
   await second.close('es_1');
