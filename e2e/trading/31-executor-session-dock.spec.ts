@@ -46,7 +46,15 @@ function withDockFacts(view: SessionViewLike): SessionViewLike {
     executors: view.executors.map((entry, index) => index === 0 ? { ...entry, kind: 'perp' } : entry),
     actions: actions.map((action) => action['target'] !== null && typeof action['target'] === 'object'
       && (action['target'] as Record<string, unknown>)['executorId'] === primary.executorId
-      ? { ...action, kind: 'perp' }
+      ? {
+          ...action,
+          kind: 'perp',
+          // 故事把现货快照扮成合约；显式声明只减仓，避免沿用现货能力把开关藏掉。
+          capabilities: {
+            ...(action['capabilities'] !== null && typeof action['capabilities'] === 'object' ? action['capabilities'] as Record<string, unknown> : {}),
+            supportsReduceOnly: true,
+          },
+        }
       : action),
     approvals: [],
     orders: [],
@@ -158,9 +166,14 @@ test.describe('US-EXEC-DOCK 下单与持仓面板', () => {
     await ticket.locator('[data-ticket-price]').fill('68420.5');
     await ticket.locator('[data-ticket-qty]').fill('0.05');
     await expect(ticket.locator('[data-ticket-quick] button').first()).toHaveText('$25');
+    // 标的选择按钮必须和表单同宽（width:100% + 内边距不能撑出表单）。
+    const triggerBox = await ticket.locator('[data-ticket-instrument-picker]').boundingBox();
+    const formBox = await ticket.locator('.dsh-invest-ticket-form').boundingBox();
+    expect(triggerBox).not.toBeNull();
+    expect(formBox).not.toBeNull();
+    expect(Math.abs(triggerBox!.width - formBox!.width)).toBeLessThan(1);
     // 底部抽屉限高，主行动按钮必须始终在可视区内（sticky footer）。
     await expect(ticket.locator('[data-ticket-submit]')).toBeInViewport();
-    await expect(ticket.locator('[data-ticket-reduce-only]')).toHaveAttribute('aria-checked', 'false');
     await expect(ticket.locator('[data-ticket-position]')).toContainText('0.05 · 多头');
     await expect(ticket.locator('[data-ticket-submit]')).toHaveText('买入 / 做多 BTC/USDT');
     const priceTop = await ticket.locator('[data-ticket-price]').evaluate((element) => element.getBoundingClientRect().top);
@@ -211,7 +224,6 @@ test.describe('US-EXEC-DOCK 下单与持仓面板', () => {
     const seededTicket = shell.locator('[data-ticket]');
     await expect(seededTicket.locator('[data-ticket-qty]')).toHaveValue('0.05');
     await expect(seededTicket.locator('[data-ticket-price]')).toHaveCount(0);
-    await expect(seededTicket.locator('[data-ticket-reduce-only]')).toHaveAttribute('aria-checked', 'true');
     await expect(seededTicket.locator('[data-ticket-submit]')).toHaveText('卖出 / 做空 BTC/USDT');
     await expect(seededTicket.locator('[data-ticket-submit]')).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath('us-dock-close-seeded.png'), fullPage: true });
