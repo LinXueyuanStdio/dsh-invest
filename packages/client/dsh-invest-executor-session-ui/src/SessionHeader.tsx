@@ -19,7 +19,14 @@ export function AccountFilter({ accounts, selected, onToggle, onAll }: AccountFi
   const [open, setOpen] = useState(false);
   if (accounts.length === 0) return <span className="dsh-invest-executor-session-accounts" data-account-empty>暂无账户</span>;
   const dots = accounts.map((account) => (
-    <span key={account.accountId} className="dsh-invest-executor-session-account-dot" data-account-dot data-selected={selected.includes(account.accountId)} aria-hidden="true" />
+    <span
+      key={account.accountId}
+      className="dsh-invest-executor-session-account-dot"
+      data-account-dot
+      data-selected={selected.includes(account.accountId)}
+      style={selected.includes(account.accountId) ? { background: VENUE_TONE[account.venue] ?? '#5b9dff' } : undefined}
+      aria-hidden="true"
+    />
   ));
   return (
     <span className="dsh-invest-executor-session-accounts">
