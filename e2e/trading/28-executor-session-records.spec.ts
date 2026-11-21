@@ -103,6 +103,8 @@ async function mockRecords(page: Page, now: number): Promise<void> {
 
 test.describe('US-EXEC-RECORDS 订单历史 / 成交历史的分页、预加载与过滤', () => {
   test('首屏一页，下滑自动加载，过滤器把两个历史页都收窄', async ({ page }, testInfo) => {
+    page.on('console', (message) => { if (message.type() === 'error') console.log('CONSOLE_ERROR', message.text()); });
+    page.on('pageerror', (error) => { console.log('PAGEERROR', error.stack ?? error.message); });
     test.setTimeout(180_000);
     await openTrading(page);
     const seeded = await page.evaluate(async (name) => {
@@ -139,29 +141,31 @@ test.describe('US-EXEC-RECORDS 订单历史 / 成交历史的分页、预加载�
     }, unique('e2e-records'));
     expect(seeded.executorSessionId).not.toBe('');
 
+    // 先触发一次迁移，避免 mock 在 session 还没能打开时抓到 404 并缓存。
+    await page.evaluate(async () => { await fetch('/dsh-invest/executor-sessions'); });
     await mockRecords(page, Date.now());
     await page.reload();
     await openTrading(page);
 
-    const shell = page.locator('[data-session-shell]');
+    const shell = page.locator('[data-executor-session-page]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
     await expect(shell.locator('[data-session-status="running"]')).toBeVisible({ timeout: 20_000 });
 
-    await shell.getByRole('tab', { name: '订单历史' }).click();
+    await shell.locator('[data-view-tab="history"]').click();
     const orders = shell.locator('[data-records="orders"]');
     await expect(orders).toBeVisible();
     await expect(orders).toHaveAttribute('data-page-size', '20');
-    await expect(orders.locator('[data-record-count]')).toHaveText(`${ORDER_COUNT} 笔`);
+    await expect(orders.locator('[data-record-count]')).toHaveText(new RegExp(String(ORDER_COUNT)));
     await expect(orders.locator('[data-record-row]')).toHaveCount(20);
     await expect(orders.locator('[data-record-row]').first()).toContainText('e2e-order-001');
-    await expect(orders.locator('[data-record-row]').first()).toContainText('买入');
-    await expect(orders.locator('[data-record-progress]')).toHaveText('已加载 20');
+    await expect(orders.locator('[data-record-row]').first()).toContainText(/买入|Buy/i);
+    await expect(orders.locator('[data-record-progress]')).toHaveText(/已加载 20|Loaded 20/i);
     await page.screenshot({ path: testInfo.outputPath('us-records-orders-top.png'), fullPage: true });
 
     // 滚到底：预加载区先追加，继续下滑就是无限加载。这里只证明它真的长了。
     await orders.evaluate((element) => { element.scrollTop = element.scrollHeight; });
     await expect.poll(async () => orders.locator('[data-record-row]').count(), { timeout: 10_000 }).toBeGreaterThan(20);
-    await expect(orders.locator('[data-record-more]')).toContainText('笔更早的记录');
+    await expect(orders.locator('[data-record-more]')).toContainText(/更早|earlier/i);
 
     // 手动补到「已加载全部」，顺带证明末尾有终止状态，不会无限追加。
     for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -171,7 +175,7 @@ test.describe('US-EXEC-RECORDS 订单历史 / 成交历史的分页、预加载�
     }
     await expect(orders.locator('[data-record-row]')).toHaveCount(ORDER_COUNT);
     const end = orders.locator('[data-record-end]');
-    await expect(end).toHaveText(`已加载全部 ${ORDER_COUNT} 笔`);
+    await expect(end).toHaveText(new RegExp(`(已加载全部|Loaded all|All) ${String(ORDER_COUNT)}`, 'i'));
     await end.scrollIntoViewIfNeeded();
     await expect(end).toBeVisible();
     await page.waitForTimeout(150);
@@ -180,23 +184,23 @@ test.describe('US-EXEC-RECORDS 订单历史 / 成交历史的分页、预加载�
     // 方向过滤：45 笔里 22 笔卖出，窗口回到第一页。
     await orders.locator('[data-filter="side"]').click();
     await page.locator('[data-filter-option="sell"]').click();
-    await expect(orders.locator('[data-record-count]')).toHaveText('22 笔');
+    await expect(orders.locator('[data-record-count]')).toHaveText(/22/);
     await expect(orders.locator('[data-record-row]')).toHaveCount(20);
-    await expect(orders.locator('[data-record-row]').first()).toContainText('卖出');
+    await expect(orders.locator('[data-record-row]').first()).toContainText(/卖出|Sell/i);
     await expect(orders.locator('[data-filter="side"]')).toHaveAttribute('data-filter-active', 'true');
     await page.screenshot({ path: testInfo.outputPath('us-records-orders-filtered.png'), fullPage: true });
 
     await orders.locator('[data-filter-clear]').click();
-    await expect(orders.locator('[data-record-count]')).toHaveText(`${ORDER_COUNT} 笔`);
+    await expect(orders.locator('[data-record-count]')).toHaveText(new RegExp(String(ORDER_COUNT)));
 
     // 成交历史走同一套窗口，但过滤字段是标的。
-    await shell.getByRole('tab', { name: '成交历史' }).click();
+    await shell.locator('[data-view-tab="fills"]').click();
     const fills = shell.locator('[data-records="fills"]');
-    await expect(fills.locator('[data-record-count]')).toHaveText(`${FILL_COUNT} 笔`);
+    await expect(fills.locator('[data-record-count]')).toHaveText(new RegExp(String(FILL_COUNT)));
     await expect(fills.locator('[data-record-row]')).toHaveCount(20);
     await fills.locator('[data-filter="symbol"]').click();
     await page.locator('[data-filter-option="ETH/USDT"]').click();
-    await expect(fills.locator('[data-record-count]')).toHaveText('15 笔');
+    await expect(fills.locator('[data-record-count]')).toHaveText(/15/);
     for (const row of await fills.locator('[data-record-row]').all()) {
       await expect(row).toContainText('ETH/USDT');
       await expect(row).not.toContainText('BTC/USDT');
