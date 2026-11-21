@@ -66,10 +66,19 @@ it('feeds a live bar into the loop and writes a real market observation', async 
   subscriptions[0]!.emit({ bar: { time: 1, open: 100, high: 103, low: 99, close: 102 }, closed: false, transport: 'polling' });
   await flush();
   subscriptions[0]!.emit({ bar: { time: 2, open: 102, high: 105, low: 101, close: 104 }, closed: false, transport: 'polling' });
-  await new Promise((resolve) => setTimeout(resolve, 50));
 
-  const events = [];
-  for await (const event of handle.events()) events.push(event);
+  // 轮询到 turn 和 observation 都落盘，避免固定等待在 CI 负载下抖动。
+  let events: Awaited<ReturnType<typeof readAll>> = [];
+  const readAll = async () => {
+    const out = [];
+    for await (const event of handle.events()) out.push(event);
+    return out;
+  };
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    events = await readAll();
+    if (events.some((event) => event.type === 'turn/start') && events.some((event) => event.type === 'market/observation')) break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
   expect(events.map((event) => event.type)).toContain('market/stream/open');
   expect(events.filter((event) => event.type === 'clock/tick').map((event) => event.data)).toContainEqual(
     expect.objectContaining({ cause: 'bar', barCount: 1 }),
