@@ -93,6 +93,9 @@ export function createExecutorSessionRoutes(
         if (body['agentSessionId'] !== undefined && typeof body['agentSessionId'] !== 'string') {
           return fail(400, 'bad-body', 'agentSessionId must be a string');
         }
+        if (body['strategyId'] !== undefined && typeof body['strategyId'] !== 'string') {
+          return fail(400, 'bad-body', 'strategyId must be a string');
+        }
         try {
           return {
             ok: true,
@@ -100,6 +103,7 @@ export function createExecutorSessionRoutes(
             body: await api.create({
               header: body['header'] as never,
               ...(typeof body['agentSessionId'] === 'string' ? { agentSessionId: body['agentSessionId'] } : {}),
+              ...(typeof body['strategyId'] === 'string' ? { strategyId: body['strategyId'] } : {}),
             }),
           };
         } catch (error) {
