@@ -28,6 +28,7 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
   const disabled = busy === true || decided;
   return (
     <section className="dsh-invest-executor-action-approval-panel" data-approval-panel data-outcome={view.outcome ?? 'pending'}>
+      <p data-approval-status>{decided ? STATUS[view.outcome!] : '待审批'}</p>
       <p data-approval-order>{[view.order, view.notional].filter((part) => part !== undefined && part !== '').join(' · ')}</p>
       {view.reason === undefined ? null : <p data-approval-reason>{view.reason}</p>}
       {decided ? (
