@@ -14,9 +14,16 @@ it('resolves a waiting gate with the human decision once', async () => {
   expect(broker.decide('es_1', 'act-1', 'rejected')).toBe(false);
 });
 
-it('turns an expired wait into a timeout stamp', async () => {
+it('turns an expired wait into an automatic rejection by default', async () => {
   const broker = createExecutorApprovalBroker();
   const stamp = await broker.gateFor('es_1')({ policy: 'human', deadline: Date.now() + 5, summary: 'late' }, item, new AbortController().signal);
-  expect(stamp).toMatchObject({ outcome: 'timeout', decisionSource: 'timeout' });
+  expect(stamp).toMatchObject({ outcome: 'rejected', decisionSource: 'policy' });
   expect(broker.pending('es_1')).toEqual([]);
+});
+
+it('honours an auto-accept timeout policy', async () => {
+  const broker = createExecutorApprovalBroker();
+  const waiting = broker.gateFor('es_1')({ policy: 'human', deadline: Date.now() + 5, summary: 'late' }, item, new AbortController().signal);
+  expect(broker.setPolicy('es_1', 'act-1', 'auto-accept')).toBe(true);
+  await expect(waiting).resolves.toMatchObject({ outcome: 'approved', decisionSource: 'policy' });
 });

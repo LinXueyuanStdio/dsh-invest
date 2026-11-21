@@ -10,12 +10,14 @@ import type { ApprovalGate } from 'dsh-invest-executor-loop';
 import type { ApprovalRequest, ApprovalStamp, InboxItem } from 'dsh-invest-executor';
 
 export type ApprovalDecision = 'approved' | 'rejected';
+export type ApprovalTimeoutPolicy = 'auto-reject' | 'auto-accept' | 'agent';
 
 interface Pending {
   readonly resolve: (stamp: ApprovalStamp) => void;
   readonly timer: ReturnType<typeof setTimeout>;
   readonly signal: AbortSignal;
   readonly cleanup: () => void;
+  policy: ApprovalTimeoutPolicy;
 }
 
 export interface ExecutorApprovalBroker {
@@ -23,6 +25,8 @@ export interface ExecutorApprovalBroker {
   gateFor(sessionId: string): ApprovalGate;
   /** UI 的决定；找不到/已决定返回 false。 */
   decide(sessionId: string, actionId: string, outcome: ApprovalDecision): boolean;
+  /** 设置超时策略；返回是否命中等待中的审批。 */
+  setPolicy(sessionId: string, actionId: string, policy: ApprovalTimeoutPolicy): boolean;
   /** 当前等待中的 actionId（诊断）。 */
   pending(sessionId: string): readonly string[];
 }
@@ -68,12 +72,16 @@ export function createExecutorApprovalBroker(options: ExecutorApprovalBrokerOpti
           settle(sessionId, actionId, stampOf('timeout', 'timeout'));
         };
         signal.addEventListener('abort', onAbort, { once: true });
+        let policy: ApprovalTimeoutPolicy = 'auto-reject';
         const timer = setTimeout(() => {
-          const outcome = options.onTimeout?.(request) ?? 'timeout';
-          settle(sessionId, actionId, stampOf(outcome, 'timeout'));
+          const current = pending.get(key);
+          const effective = current?.policy ?? policy;
+          const outcome = options.onTimeout?.(request)
+            ?? (effective === 'auto-accept' ? 'approved' : effective === 'auto-reject' ? 'rejected' : 'timeout');
+          settle(sessionId, actionId, stampOf(outcome, effective === 'agent' ? 'timeout' : 'policy'));
         }, Math.max(0, request.deadline - now()));
         pending.set(key, {
-          resolve, timer, signal,
+          resolve, timer, signal, policy,
           cleanup: () => { signal.removeEventListener('abort', onAbort); },
         });
       });
@@ -83,6 +91,12 @@ export function createExecutorApprovalBroker(options: ExecutorApprovalBrokerOpti
         outcome, decidedBy: 'human', decidedAt: now(), decisionSource: 'human',
         policy: 'human', deadline: now(),
       });
+    },
+    setPolicy(sessionId, actionId, policy) {
+      const entry = pending.get(keyOf(sessionId, actionId));
+      if (entry === undefined) return false;
+      entry.policy = policy;
+      return true;
     },
     pending(sessionId) {
       const prefix = `${sessionId}\u0000`;

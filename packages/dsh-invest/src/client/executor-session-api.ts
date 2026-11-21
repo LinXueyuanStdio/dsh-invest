@@ -23,6 +23,12 @@ export function decideExecutorSessionApproval(executorSessionId: string, actionI
   });
 }
 
+export function setExecutorSessionApprovalPolicy(executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): Promise<unknown> {
+  return call(`/${encodeURIComponent(executorSessionId)}/approvals/${encodeURIComponent(actionId)}/policy`, {
+    method: 'POST', body: JSON.stringify({ policy }),
+  });
+}
+
 export function controlExecutorSession(executorSessionId: string, action: 'pause' | 'resume' | 'stop'): Promise<unknown> {
   return call(`/${encodeURIComponent(executorSessionId)}/${action}`, { method: 'POST' });
 }

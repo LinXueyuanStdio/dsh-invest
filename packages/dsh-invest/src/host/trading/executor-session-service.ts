@@ -23,6 +23,7 @@ export interface ExecutorSessionServiceOptions {
   readonly riskFor?: (handle: ExecutorSessionHandle) => RiskGate | undefined;
   readonly approvalFor?: (handle: ExecutorSessionHandle) => ApprovalGate | undefined;
   readonly decideApproval?: (executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean;
+  readonly setApprovalPolicy?: (executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean;
   readonly now?: () => number;
   readonly timers?: ClockTimers;
   readonly onError?: (executorSessionId: string, error: unknown) => void;
@@ -35,6 +36,7 @@ export interface ExecutorSessionService {
   close(executorSessionId: string): Promise<void>;
   composeOf(executorSessionId: string): ComposeExecutor | undefined;
   decideApproval(executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected'): boolean;
+  setApprovalPolicy(executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): boolean;
   pause(executorSessionId: string): Promise<boolean>;
   resume(executorSessionId: string): Promise<boolean>;
   stop(executorSessionId: string): Promise<boolean>;
@@ -154,6 +156,7 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     },
     composeOf: (id) => composes.get(id),
     decideApproval: (executorSessionId, actionId, outcome) => options.decideApproval?.(executorSessionId, actionId, outcome) ?? false,
+    setApprovalPolicy: (executorSessionId, actionId, policy) => options.setApprovalPolicy?.(executorSessionId, actionId, policy) ?? false,
     runtime,
     get size() { return handles.size; },
   };

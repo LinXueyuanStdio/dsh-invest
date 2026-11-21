@@ -37,3 +37,21 @@ it('switches the timeout policy and simulates a timeout only before a decision',
   view.rerender(<ApprovalRequest view={approval({ outcome: 'timeout' })} onDecide={() => {}} onPolicyChange={onPolicyChange} onSimulateTimeout={onSimulateTimeout} />);
   expect(view.query('[data-approval-timeout-now]')).toBeNull();
 });
+
+it('answers with Enter/Escape without touching the controls', () => {
+  const enter = vi.fn();
+  const first = mount(<ApprovalRequest view={approval()} onDecide={enter} />);
+  const panel = first.query('[data-approval-panel]') as HTMLElement;
+  panel.focus();
+  panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(enter).toHaveBeenLastCalledWith('approved');
+  first.unmount();
+
+  const escape = vi.fn();
+  const second = mount(<ApprovalRequest view={approval()} onDecide={escape} />);
+  const next = second.query('[data-approval-panel]') as HTMLElement;
+  next.focus();
+  next.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  expect(escape).toHaveBeenLastCalledWith('rejected');
+  second.unmount();
+});
