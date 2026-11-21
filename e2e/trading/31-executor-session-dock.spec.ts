@@ -167,6 +167,17 @@ test.describe('US-EXEC-DOCK 下单与持仓面板', () => {
     const qtyTop = await ticket.locator('[data-ticket-qty]').evaluate((element) => element.getBoundingClientRect().top);
     expect(priceTop).toBeLessThan(qtyTop);
     await expect(ticket.locator('[data-ob-row]').first()).toBeVisible({ timeout: 15_000 });
+    const askRows = ticket.locator('[data-ob-asks] [data-ob-row]');
+    await expect(askRows).toHaveCount(5);
+    const boxes = await askRows.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON()));
+    for (let index = 1; index < boxes.length; index += 1) {
+      // 柱子按行等高铺满，相邻两根之间不应有空白。
+      expect(Math.abs(boxes[index - 1]!.bottom - boxes[index]!.top)).toBeLessThan(0.5);
+    }
+    const transition = await ticket.locator('[data-ob-asks] [data-ob-row] i').first()
+      .evaluate((element) => getComputedStyle(element).transitionDuration);
+    // 两次盘口更新之间由宽度过渡衔接，而不是瞬间跳变。
+    expect(transition).toContain('0.36s');
     await page.screenshot({ path: testInfo.outputPath('us-dock-order.png'), fullPage: true });
 
     // 持仓：账户条 + 五格数据 + 平仓/保护单。

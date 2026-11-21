@@ -165,6 +165,8 @@ ticketActionCall(model, { instrument: '600519.SH', side: 'buy', type: 'limit', q
   `tests/order-book.spec.tsx` 钉住这个顺序。盘口标题带标的与计价币，行内不再重复单位；
   数量单位取自标的 base（`BTC/USDT` → `BTC`），只影响显示。价格统一补到至少一位小数并带千分位，
   中价/价差同一套格式；买/卖占比下面还有一条 3px 的双色比例条。
+- **深度条上下相连**：asks/bids 的每行 `flex: 1`、无内外边距，柱子从行顶铺到行底，相邻两根之间没有空白；
+  盘口重取时柱子宽度用 `.36s` 过渡衔接，价格/数量变化用一次 `.22s` 淡入，`prefers-reduced-motion` 下全部关闭。
 - **快捷金额只在限价、perp/spot 且价格 > 0 时出现**：按金额/价格算 base 数量，向下取 6 位小数；
   金额按钮用计价币符号（USDT → `$`）。
 - **变体注册是进程级 `Map`**：同键重复注册抛 `duplicate-ticket-variant`，disposer 幂等；

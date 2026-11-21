@@ -46,14 +46,16 @@ export function OrderBook({ levels, priceUnit, quantityUnit, instrument, maxLeve
   const maxQty = (rows: readonly OrderBookLevel[]): number => rows.reduce((max, level) => Math.max(max, numeric(level.qty) ?? 0), 0);
   const askMax = maxQty(asks);
   const bidMax = maxQty(bids);
-  const row = (level: OrderBookLevel, sideMax: number) => {
+  const row = (level: OrderBookLevel, index: number, sideMax: number) => {
     const qty = numeric(level.qty);
     const width = sideMax > 0 && qty !== undefined ? Math.max(2, Math.min(100, (qty / sideMax) * 100)) : 0;
     return (
-      <div key={`${level.side}-${level.price}`} className="dsh-invest-ticket-ob-row" data-ob-row data-side={level.side}>
+      // 行按位置而不是价格做 key：价格/数量变化时同一根柱子留在原地，宽度用 CSS 过渡衔接；
+      // 值本身再用自己的 key 触发一次淡入，避免数字硬跳。
+      <div key={`${level.side}-${index}`} className="dsh-invest-ticket-ob-row" data-ob-row data-side={level.side}>
         <i className={`dsh-invest-ticket-ob-depth dsh-invest-ticket-ob-depth-${level.side === 'ask' ? 'ask' : 'bid'}`} style={{ width: `${width}%` }} aria-hidden="true" />
-        <span className="dsh-invest-ticket-ob-price" data-ob-price>{formatNumber(level.price)}</span>
-        <span className="dsh-invest-ticket-ob-qty" data-ob-qty>{level.qty}</span>
+        <span key={`p-${level.price}`} className="dsh-invest-ticket-ob-price" data-ob-price>{formatNumber(level.price)}</span>
+        <span key={`q-${level.qty}`} className="dsh-invest-ticket-ob-qty" data-ob-qty>{level.qty}</span>
       </div>
     );
   };
@@ -87,12 +89,12 @@ export function OrderBook({ levels, priceUnit, quantityUnit, instrument, maxLeve
         <span>{bookTitle(priceUnit, instrument)}</span>
       </div>
       <div className="dsh-invest-ticket-ob-cols"><span>价格</span><span>数量{quantityUnit === undefined ? '' : ` (${quantityUnit})`}</span></div>
-      <div className="dsh-invest-ticket-ob-asks" data-ob-asks>{asks.map((level) => row(level, askMax))}</div>
+      <div className="dsh-invest-ticket-ob-asks" data-ob-asks>{asks.map((level, index) => row(level, index, askMax))}</div>
       <div className="dsh-invest-ticket-ob-mid" data-ob-mid>
-        <b>{mid === undefined ? '—' : formatNumber(String(mid))}</b>
-        <span>{spread === undefined ? '价差 —' : spreadPct === undefined ? `价差 ${formatNumber(spread)}` : `价差 ${formatNumber(spread)} · ${spreadPct}`}</span>
+        <b key={`m-${mid === undefined ? '—' : formatNumber(String(mid))}`}>{mid === undefined ? '—' : formatNumber(String(mid))}</b>
+        <span key={`s-${spread === undefined ? '—' : formatNumber(spread)}`}>{spread === undefined ? '价差 —' : spreadPct === undefined ? `价差 ${formatNumber(spread)}` : `价差 ${formatNumber(spread)} · ${spreadPct}`}</span>
       </div>
-      <div className="dsh-invest-ticket-ob-bids" data-ob-bids>{bids.map((level) => row(level, bidMax))}</div>
+      <div className="dsh-invest-ticket-ob-bids" data-ob-bids>{bids.map((level, index) => row(level, index, bidMax))}</div>
       {bidShare === undefined ? null : (
         <div className="dsh-invest-ticket-ob-foot" data-ob-foot>
           <span>买 {bidShare}%</span>

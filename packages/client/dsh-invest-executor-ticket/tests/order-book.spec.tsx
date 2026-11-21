@@ -47,7 +47,9 @@ it('places the book after the submit block in DOM order', () => {
 });
 
 it('scopes every selector and injects the stylesheet once', () => {
-  for (const selector of TICKET_CSS.matchAll(/(^|\})\s*([^@{}][^{}]*)\{/g)) {
+  // @keyframes 里的 from/to 是动画步骤，不是需要命名空间的选择器；先整段剔掉再扫。
+  const scopedCss = TICKET_CSS.replace(/@keyframes[^{]*\{[\s\S]*?\n\}/g, '');
+  for (const selector of scopedCss.matchAll(/(^|\})\s*([^@{}][^{}]*)\{/g)) {
     for (const part of (selector[2] ?? '').split(',')) {
       const trimmed = part.trim();
       if (trimmed === '' || trimmed.startsWith('@')) continue;

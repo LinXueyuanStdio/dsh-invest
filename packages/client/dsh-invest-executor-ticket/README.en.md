@@ -183,6 +183,10 @@ fires only after `newActionId` (defaults to `crypto.randomUUID`) produced an id.
   unit comes from the instrument base (`BTC/USDT` → `BTC`) and is display-only. Prices share one
   decimal precision (at least one digit) with thousands separators, including the mid/spread row;
   a 3px bid/ask share bar sits under the foot labels.
+- **Depth bars are vertically contiguous**: each ask/bid row is `flex: 1` with no vertical padding or row gap,
+  so a bar fills its row edge-to-edge and touches the next one. On refresh, bar widths transition over
+  `.36s` and changed prices/quantities fade in over `.22s`; both are disabled under
+  `prefers-reduced-motion`.
 - **Quick amounts appear only for limit orders on perp/spot with a price > 0**: they derive the base
   quantity from amount / price, floored to six decimals; labels use the quote currency mark (USDT → `$`).
 - **Variant registration is a process-wide `Map`**: registering the same key twice throws
