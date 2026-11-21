@@ -98,6 +98,7 @@ export const DICT_EN = {
   'executor.tab.more': 'More',
   'executor.tab.moreViews': 'More views',
   'executor.tab.moreHint': 'Provided by plugins',
+  'executor.tab.moreEmpty': 'No plugin views yet',
   'executor.chatMode.detailed': 'Detailed',
   'executor.chatMode.detailedDetail': 'Every event and field',
   'executor.chatMode.balanced': 'Balanced',

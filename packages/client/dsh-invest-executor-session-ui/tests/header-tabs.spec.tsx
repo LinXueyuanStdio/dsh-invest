@@ -11,6 +11,8 @@ it('renders five tabs without counts and keeps the chat text separate from the c
   expect(html).not.toMatch(/对话\s*(·\s*)?\d/);
   expect(html).toContain('data-chat-trigger');
   expect(html).toContain('data-chat-mode-trigger');
+  // More 是 tablist 的固定末尾入口；没有插件页签也要在。
+  expect(html).toContain('data-more-trigger');
 
   const onView = vi.fn();
   const view = mount(<ViewTabs active="chat" chatMode="balanced" onView={onView} onChatMode={() => {}} />);
@@ -21,6 +23,8 @@ it('renders five tabs without counts and keeps the chat text separate from the c
   expect(onView).toHaveBeenCalledTimes(1);
   expect(view.query('[data-chat-mode-menu]')).not.toBeNull();
   expect(view.queryAll('[data-chat-mode-option]')).toHaveLength(3);
+  await flush(() => { (view.query('[data-more-trigger]') as HTMLButtonElement).click(); });
+  expect(view.query('[data-more-empty]')).not.toBeNull();
 });
 
 it('copies a digest and downloads the current view', async () => {

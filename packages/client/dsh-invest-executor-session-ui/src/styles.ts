@@ -257,6 +257,7 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-chat-tab { display: inline-flex; align-items: center; flex: 0 0 auto; }
 .dsh-invest-executor-session-tab-chevron-btn {
   position: relative;
+  box-sizing: border-box;
   width: 22px;
   height: 24px;
   display: inline-flex;
@@ -278,6 +279,7 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-tab-chevron-btn[aria-expanded="true"] .dsh-invest-executor-session-tab-chevron { transform: rotate(180deg); }
 /* 插件页签的 More 入口固定在 tablist 末尾，不随横向滚动移出。 */
 .dsh-invest-executor-session-tabs-more {
+  box-sizing: border-box;
   width: 24px;
   height: 24px;
   flex: 0 0 auto;
@@ -296,6 +298,7 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-tabs-more[aria-expanded="true"] { background: color-mix(in srgb, var(--ex-text) 10%, transparent); color: var(--ex-text); }
 .dsh-invest-executor-session-tabs-actions { height: 26px; display: flex; align-items: center; gap: 5px; margin-left: auto; flex: 0 0 auto; }
 .dsh-invest-executor-session-action-button {
+  box-sizing: border-box;
   height: 26px;
   display: inline-flex;
   align-items: center;
@@ -1543,6 +1546,13 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-mode-check { margin-left: auto; color: var(--ex-green); font-size: 11px; opacity: 0; }
 .dsh-invest-executor-session-mode-option[aria-checked="true"] .dsh-invest-executor-session-mode-check { opacity: 1; }
 .dsh-invest-executor-session-mode-option[aria-checked="true"] .dsh-invest-executor-session-mode-copy b { color: var(--ex-text); }
+.dsh-invest-executor-session-more-empty {
+  margin: 0;
+  padding: 9px 8px 10px;
+  color: var(--ex-dim);
+  font-size: 10px;
+  line-height: 1.5;
+}
 .dsh-invest-executor-session-more-option {
   width: 100%;
   height: 30px;

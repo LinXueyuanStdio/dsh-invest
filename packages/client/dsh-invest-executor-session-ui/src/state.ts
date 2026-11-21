@@ -80,8 +80,8 @@ export function reduceSessionUi(state: SessionUiState, action: SessionUiAction):
     case 'open': return state.collapsed ? { ...state, collapsed: false } : state;
     case 'close': return state.collapsed ? state : { ...state, collapsed: true };
     case 'select-tab': return { ...state, dockTab: action.tab, collapsed: false };
-    // 切顶部页签只换正文:composer 的折叠状态与内部页签归用户所有,不在这里重置。
-    case 'select-view': return { ...state, activeView: action.view };
+    // 切顶部页签同时展开 composer：折叠态下换页签，用户需要看到这一页对应的底部面板。
+    case 'select-view': return { ...state, activeView: action.view, collapsed: false };
     case 'toggle-account': {
       const selected = state.selectedAccountIds.includes(action.id)
         ? state.selectedAccountIds.filter((id) => id !== action.id)

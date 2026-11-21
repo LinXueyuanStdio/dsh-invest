@@ -10,13 +10,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openTrading, unique } from './helpers.ts';
 
-interface ExecutorRef {
-  readonly executorId: string;
-  readonly accountId: string;
-}
+const EXECUTOR_ID = 'paper:binance:spot';
+const ACCOUNT_ID = 'paper-e2e-trajectory';
 
 interface SessionViewLike {
-  readonly executors: readonly ExecutorRef[];
+  readonly executorSessionId: string;
   readonly asOfSeq: number;
   readonly activity?: readonly unknown[];
   readonly [key: string]: unknown;
@@ -24,8 +22,41 @@ interface SessionViewLike {
 
 const BASE = Date.now();
 
-/** 10 条可见事件：两条会话、一轮里的 7 条（clock/step/action/risk/order/fill/step）、
- *  以及轮外一条错误；turn/start 与 turn/end 只成为分组头。 */
+/** 页面只读 view；会话目录用确定性的纸面账户，避免依赖工作区里是否真的登记了执行器。 */
+function syntheticView(executorSessionId: string): SessionViewLike {
+  return {
+    executorSessionId,
+    asOfSeq: 12,
+    status: 'running',
+    title: 'E2E trajectory',
+    clock: {
+      status: 'running', scheduleKind: 'every', nextAt: BASE + 60_000, lastTickAt: BASE,
+      lastCause: 'schedule', coalescedCount: 0, barCount: 12,
+    },
+    executors: [{
+      executorId: EXECUTOR_ID, pluginId: 'binance', kind: 'spot', mode: 'paper',
+      accountId: ACCOUNT_ID, venue: 'binance', health: 'ok',
+    }],
+    accounts: [{
+      accountId: ACCOUNT_ID, executorId: EXECUTOR_ID, label: 'Paper', mode: 'paper',
+      venue: 'binance', equity: '10000', currency: 'USDT',
+    }],
+    actions: [],
+    inbox: [],
+    orders: [],
+    fills: [],
+    positions: [],
+    portfolio: {
+      asOfSeq: 12, currency: 'USDT', equity: '10000', unrealizedPnl: '0',
+      exposure: '0', openOrders: 0, pendingApprovals: 0,
+      byAccount: [{ executorId: EXECUTOR_ID, accountId: ACCOUNT_ID, currency: 'USDT', equity: '10000', unrealizedPnl: '0', exposure: '0' }],
+    },
+    approvals: [],
+    reconcile: [],
+    activity: trajectoryActivity(EXECUTOR_ID, ACCOUNT_ID),
+  };
+}
+
 function trajectoryActivity(executorId: string, accountId: string) {
   const at = (offset: number) => BASE + offset;
   return [
@@ -52,21 +83,8 @@ function trajectoryActivity(executorId: string, accountId: string) {
   ];
 }
 
-function withTrajectory(view: SessionViewLike): SessionViewLike {
-  const primary = view.executors[0];
-  if (primary === undefined) throw new Error('seeded session has no executor');
-  const activity = trajectoryActivity(primary.executorId, primary.accountId);
-  return {
-    ...view,
-    approvals: [],
-    asOfSeq: activity.at(-1)?.seq ?? 1,
-    activity,
-  };
-}
-
-/** 只替换 session 快照；策略/账户/动作目录仍走真实路由。 */
+/** 用确定性的 view 替身覆盖只读快照；创建与启动仍走真实 trading 路由。 */
 async function mockTrajectory(page: Page): Promise<void> {
-  let mocked: SessionViewLike | undefined;
   await page.route((url) => {
     const parts = url.pathname.split('/').filter((part) => part !== '');
     return parts.length === 3 && parts[0] === 'dsh-invest' && parts[1] === 'executor-sessions';
@@ -75,11 +93,12 @@ async function mockTrajectory(page: Page): Promise<void> {
       await route.fallback();
       return;
     }
-    if (mocked === undefined) {
-      const response = await route.fetch();
-      mocked = withTrajectory(await response.json() as SessionViewLike);
-    }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mocked) });
+    const parts = new URL(route.request().url()).pathname.split('/').filter((part) => part !== '');
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(syntheticView(decodeURIComponent(parts[2] ?? 'es_e2e'))),
+    });
   });
 }
 
@@ -129,14 +148,22 @@ test.describe('US-EXEC-TRAJECTORY 轨迹 tab 的诊断内容', () => {
     await expect(shell.locator('[data-session-status="running"]')).toBeVisible({ timeout: 20_000 });
 
     // tablist 与右侧暂停/停止共用 26px 行高；tab 间距收到 20px。
-    const tablist = shell.locator('[data-session-shell] [role="tablist"]').first();
+    const tablist = shell.locator('[role="tablist"]').first();
     const chatTab = shell.locator('[data-chat-trigger]');
     const pauseButton = shell.locator('.dsh-invest-executor-session-action-button').first();
-    const [tabBox, pauseBox] = await Promise.all([
-      chatTab.evaluate((element) => element.getBoundingClientRect().toJSON()),
-      pauseButton.evaluate((element) => element.getBoundingClientRect().toJSON()),
+    const [tabText, pauseText] = await Promise.all([
+      chatTab.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return range.getBoundingClientRect().toJSON();
+      }),
+      pauseButton.locator('span').evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return range.getBoundingClientRect().toJSON();
+      }),
     ]);
-    expect(Math.abs(tabBox.top - pauseBox.top)).toBeLessThan(1);
+    expect(Math.abs(tabText.top - pauseText.top)).toBeLessThan(1);
     expect(await tablist.evaluate((element) => getComputedStyle(element).columnGap)).toBe('20px');
 
     // 折叠的 composer 在切换视图页签时自动展开（并保留视差过渡）。

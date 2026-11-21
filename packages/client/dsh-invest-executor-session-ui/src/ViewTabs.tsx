@@ -127,8 +127,7 @@ export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, 
           ))}
         </div>
       </div>
-      {pluginTabs.length === 0 ? null : (
-        <Menu
+      <Menu
           open={moreOpen}
           portal
           align="end"
@@ -155,7 +154,9 @@ export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, 
               <span>{t('executor.tab.moreViews')}</span>
               <small>{t('executor.tab.moreHint')}</small>
             </div>
-            {pluginTabs.map((entry) => (
+            {pluginTabs.length === 0 ? (
+              <p className="dsh-invest-executor-session-more-empty" data-more-empty>{t('executor.tab.moreEmpty')}</p>
+            ) : pluginTabs.map((entry) => (
               <button
                 key={entry.id}
                 className="dsh-invest-executor-session-more-option"
@@ -171,7 +172,6 @@ export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, 
             ))}
           </div>
         </Menu>
-      )}
     </div>
   );
 }
