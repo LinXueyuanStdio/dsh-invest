@@ -1,0 +1,15 @@
+/**
+ * executor 提供的客户端 UI 契约。
+ *
+ * 与 `dsh-invest-executor-ticket` 的旧 `variants.ts` 不同，这里把 ticket、
+ * 持仓卡、挂单卡收进同一张按 `(pluginId, kind)` 解析的注册表：
+ * - provider 的 client 半**直接 import 本包**注册组件；
+ * - 组件只产出 action intent，提交、风控、审批仍由 session-ui 统一负责；
+ * - 精确 kind 优先，其次该 plugin 的通配，最后由调用方回退到通用组件。
+ *
+ * 这张表是进程内、幂等的；同一个键、同一个切面重复注册会抛错。
+ *
+ * @module dsh-invest-executor-ui
+ */
+export * from './types.ts';
+export * from './registry.ts';
