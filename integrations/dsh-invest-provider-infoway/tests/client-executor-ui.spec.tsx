@@ -1,5 +1,6 @@
+import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { resolveExecutorUi } from 'dsh-invest-executor-ui';
+import { resolveExecutorUi, type TicketUiProps } from 'dsh-invest-executor-ui';
 import { registerInfowayExecutorUI } from '../src/client/executor-ui.tsx';
 
 it('registers every infoway venue through the prefix', () => {
@@ -15,4 +16,30 @@ it('registers every infoway venue through the prefix', () => {
     cleanup?.();
   }
   expect(resolveExecutorUi('infoway.us', 'stock').Ticket).toBeUndefined();
+});
+
+it('renders the Infoway multi-market form', () => {
+  let cleanup: (() => void) | undefined;
+  registerInfowayExecutorUI({ effect: (fn) => { cleanup = fn(); } });
+  try {
+    const Ticket = resolveExecutorUi('infoway.us', 'stock').Ticket!;
+    const executorId = 'paper:infoway.us:us-stock';
+    const props: TicketUiProps = {
+      executor: { executorId, pluginId: 'infoway.us', kind: 'stock', mode: 'paper', accountId: 'a1', venue: 'infoway.us', health: 'ok' },
+      account: { accountId: 'a1', executorId, label: 'paper', mode: 'paper', venue: 'infoway.us', equity: '10000', currency: 'USD' },
+      action: {
+        actionId: 'a1', name: 'order.place', actor: 'human', admission: 'next-step',
+        target: { kind: 'executor', executorId, accountId: 'a1' }, args: {},
+        capabilities: { instruments: [{ symbol: 'AAPL' }] }, available: true,
+        kind: 'stock', pluginId: 'infoway.us', mode: 'paper',
+      } as TicketUiProps['action'],
+      instruments: [{ symbol: 'AAPL' }],
+      submit: () => {},
+    };
+    const html = renderToStaticMarkup(<Ticket {...props} />);
+    expect(html).toContain('data-executor-ui="infoway"');
+    expect(html).toContain('AAPL');
+  } finally {
+    cleanup?.();
+  }
 });
