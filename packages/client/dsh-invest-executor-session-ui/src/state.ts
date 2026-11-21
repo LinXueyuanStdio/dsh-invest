@@ -52,12 +52,11 @@ export interface CreateSessionUiStateOptions {
 }
 
 export function createSessionUiState(options: CreateSessionUiStateOptions): SessionUiState {
-  if (options.executorIds.length === 0) throw new Error('executorIds must not be empty');
   const pendingApprovalIds = options.pendingApprovalIds ?? [];
   return {
     executorIds: [...options.executorIds],
     accountIds: [...(options.accountIds ?? [])],
-    selectedExecutorIds: [options.executorIds[0]!],
+    selectedExecutorIds: options.executorIds.length === 0 ? [] : [options.executorIds[0]!],
     selectedAccountIds: [...(options.accountIds ?? [])],
     collapsed: pendingApprovalIds.length === 0,
     dockTab: 'order',

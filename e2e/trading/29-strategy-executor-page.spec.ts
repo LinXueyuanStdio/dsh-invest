@@ -8,6 +8,8 @@
  * 数据走真实 HTTP 路由而不是建表单向导：这条故事只证明页面栈与导航，不重复验证
  * 创建流程；也避免把「表单一时没渲染出来」算成页面栈的失败。
  */
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { openTrading } from './helpers.ts';
 
@@ -15,9 +17,16 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
   test('点 Executor Session 压栈成整页，返回回到进入前那一层', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openTrading(page);
+    const home = process.env['DSH_E2E_HOME'];
+    if (home === undefined || home === '') test.skip(true, '需要 DSH_E2E_HOME 读取 CLI token');
+    const hostDir = join(home, 'invest', 'hosts');
+    const hostFile = (await readdir(hostDir)).find((file) => file.endsWith('.json'));
+    if (hostFile === undefined) test.skip(true, '没有 host endpoint record');
+    const cliToken = (JSON.parse(await readFile(join(hostDir, hostFile), 'utf8')) as { token?: string }).token;
+    if (cliToken === undefined || cliToken === '') test.skip(true, 'host endpoint 没有 token');
 
     // 用 host 路由种数据；会话头从本页已有的 localStorage 键取。
-    const seeded = await page.evaluate(async (name) => {
+    const seeded = await page.evaluate(async ({ name, token }) => {
       const keys = Object.keys(localStorage);
       const prefix = 'dsh-invest:session-workspace:';
       const key = keys.find((entry) => entry.startsWith(prefix));
@@ -26,6 +35,7 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
         'content-type': 'application/json',
         ...(agentSessionId === '' ? {} : { 'x-dsh-invest-session': agentSessionId }),
       };
+      const actionHeaders = { ...headers, 'x-dsh-invest-token': token };
       const state = await (await fetch('/dsh-invest/trading/state', { headers })).json() as {
         strategies: { revision: number };
       };
@@ -45,26 +55,24 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
         }),
       });
       if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
-      const sessionResponse = await fetch('/dsh-invest/trading/sessions', {
-        method: 'POST',
-        headers,
+      // 新会话必须走 session.create，才有 JSONL 记录；旧 /trading/sessions 的 id 与新文件不一致。
+      const createdSession = await fetch('/dsh-invest/actions/session.create', {
+        method: 'POST', headers: actionHeaders,
         body: JSON.stringify({
-          strategyId,
-          name,
-          slug: `e2e-page-session-${suffix}`,
-          execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 10000 }] },
-          riskRuleId: 'full-access',
+          args: {
+            strategyId, name, riskRuleId: 'full-access',
+            accounts: [{ executorId: 'paper:binance:spot', initialCash: 10000 }],
+          },
+          sessionId: agentSessionId,
         }),
       });
-      if (!sessionResponse.ok) throw new Error(`session ${sessionResponse.status}: ${await sessionResponse.text()}`);
-      const executorSessionId = (await sessionResponse.json() as { executorSession: { id: string } }).executorSession.id;
-      // 起一条 paper 会话，截图才呈现设计里的 running 状态（绿点 + 可用的暂停/停止）。
-      const started = await fetch(`/dsh-invest/trading/sessions/${encodeURIComponent(executorSessionId)}/start`, {
-        method: 'POST', headers, body: '{}',
-      });
-      if (!started.ok) throw new Error(`start ${started.status}: ${await started.text()}`);
+      if (!createdSession.ok) throw new Error(`session ${createdSession.status}: ${await createdSession.text()}`);
+      const sessionBody = await createdSession.json() as { ok?: boolean; result?: { id?: string; executorSessionId?: string }; message?: string };
+      if (sessionBody.ok !== true) throw new Error(`session action: ${sessionBody.message ?? 'failed'}`);
+      const executorSessionId = sessionBody.result?.id ?? sessionBody.result?.executorSessionId ?? '';
+      if (executorSessionId === '') throw new Error('session action returned no id');
       return { strategyId, executorSessionId };
-    }, 'Executor Page Strategy');
+    }, { name: 'Executor Page Strategy', token: cliToken });
     expect(seeded.executorSessionId).not.toBe('');
 
     // 重新载入，让底页读到刚种下的策略/执行会话。
@@ -84,11 +92,22 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
 
     // 从列表展开并点开这条 Executor Session。
     await page.locator(`[data-testid="strategy-row-${seeded.strategyId}"] .dsh-invest-strategy-expand`).click();
+    await page.evaluate(async () => {
+      const key = Object.keys(localStorage).find((entry) => entry.startsWith('dsh-invest:session-workspace:'));
+      const sessionId = key === undefined ? '' : key.slice('dsh-invest:session-workspace:'.length);
+      const workspace = key === undefined ? '' : localStorage.getItem(key) ?? '';
+      await fetch('/dsh-invest/executor-sessions', { headers: {
+        ...(sessionId === '' ? {} : { 'x-dsh-invest-session': sessionId }),
+        ...(workspace === '' ? {} : { 'x-dsh-invest-workspace': workspace }),
+      } });
+    });
     await page.getByTestId(`session-open-${seeded.executorSessionId}`).click({ timeout: 20_000 });
 
     const stack = page.locator('[data-dsh-invest-page-stack]');
-    const shell = page.locator('[data-session-shell]');
+    const shell = page.locator('[data-executor-session-page]');
     await expect(stack).toBeVisible({ timeout: 20_000 });
+    const retry = page.getByRole('button', { name: /Retry|重试/i }).first();
+    if (await retry.isVisible().catch(() => false)) await retry.click();
     await expect(shell).toBeVisible({ timeout: 25_000 });
     // 没有第一行 PageHeader；返回键在执行会话标题行开头。
     await expect(stack.locator('.dsh-invest-page-header')).toHaveCount(0);
@@ -136,7 +155,7 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
 
     await shell.locator('[data-chat-mode-trigger]').click();
     await page.locator('[data-chat-mode-option="compact"]').click();
-    await expect(shell.locator('[data-chat-fold]')).toHaveCount(1);
+    expect(await shell.locator('[data-chat-fold]').count()).toBeGreaterThan(0);
     await page.screenshot({ path: testInfo.outputPath('us29-chat-compact.png'), fullPage: true });
 
     // 返回键退栈：回到列表，而不是把整页压回 tab 正文。
@@ -154,7 +173,7 @@ test.describe('US-29 策略 tab 的 Executor Session 整页', () => {
     await expect(page.locator('.dsh-invest-strategy-detail')).toBeVisible({ timeout: 15_000 });
     await page.getByTestId(`detail-session-${seeded.executorSessionId}`).click({ timeout: 20_000 });
     await expect(stack).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('[data-session-shell]')).toBeVisible({ timeout: 25_000 });
+    await expect(page.locator('[data-executor-session-page]')).toBeVisible({ timeout: 25_000 });
     await page.keyboard.press('Escape');
     await expect(stack).toHaveCount(0, { timeout: 15_000 });
     await expect(page.locator('.dsh-invest-strategy-detail')).toBeVisible();

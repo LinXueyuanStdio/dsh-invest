@@ -14,6 +14,7 @@ import { shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import type { ExecutorSession, ExecutorSessionSummary } from '../../shared/trading/index.ts';
+import { listExecutorSessions } from '../executor-session-api.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId, type LocalizedText } from '../../shared/locale.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { SettingsApi } from '../settings-api.ts';
@@ -193,7 +194,19 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   );
   const [state, setState] = useState<TradingState | undefined>(undefined);
   const [summaries, setSummaries] = useState<Readonly<Record<string, ExecutorSessionSummary>>>({});
+  const [jsonlSessions, setJsonlSessions] = useState<readonly import('dsh-invest-executor-api').ExecutorSessionSummaryView[]>([]);
   const [view, setView] = useState<TradingWorkspaceView>(() => restoreView(sessionId) ?? { kind: 'list' });
+  useEffect(() => {
+    let alive = true;
+    const load = (): void => {
+      listExecutorSessions()
+        .then((rows) => { if (alive) setJsonlSessions(rows); })
+        .catch(() => { if (alive) setJsonlSessions([]); });
+    };
+    load();
+    const timer = setInterval(load, 5_000);
+    return () => { alive = false; clearInterval(timer); };
+  }, []);
   const skipPersist = useRef(false);
   /*
    * 页面栈相关的最新值。`baseView` 是整页退栈后要回到的那一层（列表 / 策略详情）；
@@ -613,6 +626,33 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   }, [load]);
 
   const strategies = state === undefined ? [] : listStrategies(state);
+  /*
+   * 新执行会话只活在 session.v1.jsonl 里，旧 state 里没有它。列表必须把这份投影
+   * 合并进来，否则「刚建的会话」在列表里永远是 0，用户只能靠刷新碰运气。
+   */
+  const strategiesWithJsonl = useMemo(() => strategies.map((strategy) => {
+    const rows = jsonlSessions.filter((row) => row.strategyId === strategy.id);
+    if (rows.length === 0) return strategy;
+    return {
+      ...strategy,
+      executorSessions: [
+        ...strategy.executorSessions,
+        ...rows.map((row) => ({
+          id: row.executorSessionId,
+          slug: row.executorSessionId,
+          name: row.title ?? row.executorSessionId,
+          strategyId: strategy.id,
+          execution: { kind: 'paper' as const, accounts: [] },
+          sessionId: '',
+          status: (row.status === 'failed' ? 'interrupted' : row.status ?? 'created'),
+          startedAt: row.createdAt,
+          riskRuleId: '',
+          createdAt: row.createdAt,
+        })),
+      ],
+    };
+  }), [strategies, jsonlSessions]);
+  const jsonlSessionIds = useMemo(() => new Set(jsonlSessions.map((row) => row.executorSessionId)), [jsonlSessions]);
   // 可绑定源 = 设置里的 builtins/custom/exchangeSources + 插件 venue；账户不再携带数据源（18 §2.5）。
   const sources = [...new Set([
     ...configuredSources,
@@ -914,12 +954,15 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       {state === undefined ? (error === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null) : displayView.kind === 'list' ? (
         <StrategyList
           t={t}
-          strategies={strategies}
+          strategies={strategiesWithJsonl}
           summaries={summaries}
           sourceLabels={sourceLabels}
           {...(locale === undefined ? {} : { locale })}
           onOpenStrategy={(strategyId) => { setView({ kind: 'strategy', strategyId }); }}
-          onOpenExecutorSession={openExecutorSession}
+          onOpenExecutorSession={(strategyId, executorSessionId) => {
+            if (jsonlSessionIds.has(executorSessionId)) openJsonlExecutorSession(executorSessionId);
+            else openExecutorSession(strategyId, executorSessionId);
+          }}
           // 列表页没有「当前策略」:必须用行自己的 id,不能碰 strategy!。
           onRunStrategy={(strategyId) => { setBacktest(strategyId); }}
           onNewStrategy={openWizard}
