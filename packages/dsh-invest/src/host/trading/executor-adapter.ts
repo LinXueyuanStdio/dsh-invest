@@ -160,7 +160,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     return write({
       type: 'fill/fill',
       data: {
-        fillId: fill.fillId ?? `${clientOrderId}:${String(next)}`,
+        fillId: fill.fillId ?? `${clientOrderId}:${String((input.now ?? Date.now)())}:${String(next)}`,
         orderId: fill.orderId ?? clientOrderId,
         executorId: input.executorId,
         accountId: input.account.accountId,

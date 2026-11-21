@@ -64,6 +64,7 @@ it('feeds a live bar into the loop and writes a real market observation', async 
   expect(subscriptions).toHaveLength(1);
 
   subscriptions[0]!.emit({ bar: { time: 1, open: 100, high: 103, low: 99, close: 102 }, closed: false, transport: 'polling' });
+  await flush();
   subscriptions[0]!.emit({ bar: { time: 2, open: 102, high: 105, low: 101, close: 104 }, closed: false, transport: 'polling' });
   await new Promise((resolve) => setTimeout(resolve, 50));
 

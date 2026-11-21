@@ -54,6 +54,7 @@ it('subscribes by venue and position, seeds the first batch, then feeds new bars
   // 第一根只播种，不开 turn。
   subscriptions[0]!.emit(bar(1, 100));
   expect(bars).toEqual([]);
+  await flush();
   subscriptions[0]!.emit(bar(2, 101));
   subscriptions[0]!.emit(bar(2, 101));
   subscriptions[0]!.emit(bar(3, 102));
@@ -87,6 +88,7 @@ it('shares one upstream between sessions and only stops it after the last detach
   expect(subscriptions).toHaveLength(1);
 
   subscriptions[0]!.emit(bar(1, 100));
+  await flush();
   subscriptions[0]!.emit(bar(2, 101));
   expect(bars.map((entry) => entry.id).sort()).toEqual(['es_1', 'es_2']);
 
