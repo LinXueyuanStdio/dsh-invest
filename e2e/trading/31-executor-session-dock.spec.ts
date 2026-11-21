@@ -180,6 +180,19 @@ test.describe('US-EXEC-DOCK 下单与持仓面板', () => {
     expect(transition).toContain('0.36s');
     await page.screenshot({ path: testInfo.outputPath('us-dock-order.png'), fullPage: true });
 
+    // 点标的行打开核心的 symbol search（按 executor 的 market 作用域），选中后回到票面。
+    await ticket.locator('[data-ticket-instrument-picker]').click();
+    const picker = page.locator('.dsh-invest-symbol-search-card');
+    await expect(picker).toBeVisible({ timeout: 10_000 });
+    const ethRow = picker.locator('.dsh-invest-symbol-search-row').filter({ hasText: 'ETH/USDT' });
+    await expect(ethRow).toBeVisible({ timeout: 10_000 });
+    await ethRow.click();
+    await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText('ETH/USDT');
+    await ticket.locator('[data-ticket-instrument-picker]').click();
+    await expect(page.locator('.dsh-invest-symbol-search-card')).toBeVisible();
+    await page.locator('.dsh-invest-symbol-search-row').filter({ hasText: 'BTC/USDT' }).click();
+    await expect(ticket.locator('[data-ticket-instrument-picker]')).toContainText('BTC/USDT');
+
     // 持仓：账户条 + 五格数据 + 平仓/保护单。
     await shell.locator('[data-dock-tab="positions"]').click();
     const positions = shell.locator('[data-pos-group]');

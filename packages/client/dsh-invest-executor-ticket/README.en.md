@@ -143,6 +143,7 @@ fires only after `newActionId` (defaults to `crypto.randomUUID`) produced an id.
   `ExecutorTicketError('unsupported-kind')` in `createTicketModel` instead of degrading to a generic
   ticket; a `target.kind` other than `'executor'` throws `missing-target`, and a `mode` other than
   `paper`/`live` throws `mode-mismatch`.
+- **The instrument entry is replaceable**: the default is a native `select` (tests and older callers). With `onPickSymbol`, the row becomes a button that opens the caller's symbol search (the core picker scoped to the executor's market). It returns a ticker, or `undefined` on cancel without touching the draft; the book, order value and summary follow the new instrument.
 - **One ticket targets one executor/account**: `executorId`, `accountId` and `mode` are copied from
   the `ActionView` into the model and from there into every `ActionCall.target`; callers get no
   override point.

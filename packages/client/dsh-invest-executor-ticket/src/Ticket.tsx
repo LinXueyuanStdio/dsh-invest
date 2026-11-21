@@ -16,6 +16,11 @@ export interface TicketProps {
   readonly loadBook?: (venue: string, instrument: string) => Promise<readonly OrderBookLevel[]>;
   /** 本会话当前仓位（同标的）；只用于摘要，不参与下单校验。 */
   readonly position?: { readonly qty: string; readonly instrument: string };
+  /**
+   * 覆盖内置的标的 select：点击标的行时由调用方打开自己的搜索弹窗并返回选中的
+   * ticker。返回 undefined 表示取消。缺席时保留原生 select（测试/旧调用方）。
+   */
+  readonly onPickSymbol?: (current: string) => Promise<string | undefined>;
 }
 
 const UNIT_LABEL: Readonly<Record<TicketModel['quantityUnit'], string>> = {
@@ -95,6 +100,7 @@ export function Ticket(props: TicketProps): ReactElement {
   const { model, draft, disabled, onChange, onSubmit } = props;
   const [loadedBook, setLoadedBook] = useState<readonly OrderBookLevel[] | undefined>(undefined);
   const [touched, setTouched] = useState(false);
+  const [picking, setPicking] = useState(false);
   useEffect(() => {
     if (props.loadBook === undefined || draft.instrument === '') { setLoadedBook(undefined); return; }
     let alive = true;
@@ -137,6 +143,17 @@ export function Ticket(props: TicketProps): ReactElement {
     onChange({ ...draft, ...patch });
   }
 
+  async function pickSymbol(): Promise<void> {
+    if (props.onPickSymbol === undefined || picking) return;
+    setPicking(true);
+    try {
+      const next = await props.onPickSymbol(draft.instrument);
+      if (next !== undefined && next !== '') update({ instrument: next });
+    } finally {
+      setPicking(false);
+    }
+  }
+
   function submit(): void {
     if (submitDisabled) return;
     const actionId = generator?.();
@@ -150,34 +167,51 @@ export function Ticket(props: TicketProps): ReactElement {
       <div className="dsh-invest-ticket-layout">
         <form className="dsh-invest-ticket-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
           <div className="dsh-invest-ticket-symbol">
-            <label className="dsh-invest-ticket-symbol-trigger">
-              <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{glyphOf(model.pluginId)}</span>
-              {model.instruments.length === 0 ? (
-                <input
-                  className="dsh-invest-ticket-symbol-input"
-                  data-ticket-instrument
-                  aria-label="标的"
-                  value={draft.instrument}
-                  placeholder="标的代码，如 BTCUSDT"
-                  onChange={(event) => update({ instrument: event.target.value })}
-                />
-              ) : (
-                <select
-                  className="dsh-invest-ticket-symbol-input"
-                  data-ticket-instrument
-                  aria-label="标的"
-                  value={draft.instrument}
-                  onChange={(event) => update({ instrument: event.target.value })}
-                >
-                  {model.instruments.map((instrument) => (
-                    <option key={instrument.symbol} value={instrument.symbol}>{instrument.label ?? instrument.symbol}</option>
-                  ))}
-                </select>
-              )}
-              {model.instruments.length === 0 ? null : (
+            {props.onPickSymbol === undefined ? (
+              <label className="dsh-invest-ticket-symbol-trigger">
+                <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{glyphOf(model.pluginId)}</span>
+                {model.instruments.length === 0 ? (
+                  <input
+                    className="dsh-invest-ticket-symbol-input"
+                    data-ticket-instrument
+                    aria-label="标的"
+                    value={draft.instrument}
+                    placeholder="标的代码，如 BTCUSDT"
+                    onChange={(event) => update({ instrument: event.target.value })}
+                  />
+                ) : (
+                  <select
+                    className="dsh-invest-ticket-symbol-input"
+                    data-ticket-instrument
+                    aria-label="标的"
+                    value={draft.instrument}
+                    onChange={(event) => update({ instrument: event.target.value })}
+                  >
+                    {model.instruments.map((instrument) => (
+                      <option key={instrument.symbol} value={instrument.symbol}>{instrument.label ?? instrument.symbol}</option>
+                    ))}
+                  </select>
+                )}
+                {model.instruments.length === 0 ? null : (
+                  <svg className="dsh-invest-ticket-symbol-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                )}
+              </label>
+            ) : (
+              <button
+                className="dsh-invest-ticket-symbol-trigger dsh-invest-ticket-symbol-picker"
+                type="button"
+                data-ticket-instrument-picker
+                aria-haspopup="dialog"
+                aria-busy={picking}
+                aria-label={`选择标的：${draft.instrument === '' ? '未选择' : displayInstrument(draft.instrument)}`}
+                disabled={picking}
+                onClick={() => { void pickSymbol(); }}
+              >
+                <span className="dsh-invest-ticket-symbol-venue" aria-hidden="true">{glyphOf(model.pluginId)}</span>
+                <span className="dsh-invest-ticket-symbol-picked">{draft.instrument === '' ? '选择标的' : displayInstrument(draft.instrument)}</span>
                 <svg className="dsh-invest-ticket-symbol-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-              )}
-            </label>
+              </button>
+            )}
             <div className="dsh-invest-ticket-product">
               <span className="dsh-invest-ticket-product-badge">{KIND_LABEL[model.kind]}</span>
               <span>{model.mode === 'live' ? '实盘' : '模拟'} · {model.priceUnit} 结算</span>

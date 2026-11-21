@@ -23,6 +23,7 @@ export interface SessionShellProps {
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
   onBack?(): void;
   loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
+  pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
 }
 
 export function SessionShell(props: SessionShellProps): ReactElement {
@@ -62,6 +63,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       onUi({ type: 'approval-decided', actionId });
     },
     loadBook: props.loadBook,
+    ...(props.pickSymbol === undefined ? {} : { pickSymbol: props.pickSymbol }),
     ticketSeed,
     onPositionAction,
     onSubmitTicket: (call) => {

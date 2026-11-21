@@ -1,3 +1,4 @@
+import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTicketModel } from '../src/model.ts';
 import { createTicketDraft, ticketActionCall } from '../src/call.ts';
@@ -115,4 +116,29 @@ it('only offers the reduce-only switch where the product supports it', () => {
 
 it('rejects an unsupported capability order type instead of silently dropping it', () => {
   expect(() => createTicketModel(actionView({ capabilities: { orderTypes: ['market', 'advanced'], instruments: [{ symbol: 'BTCUSDT' }] } }))).toThrowError(/unsupported-order-type/);
+});
+
+it('opens the injected symbol picker instead of the native select', async () => {
+  const onChange = vi.fn();
+  let resolvePick: ((value: string | undefined) => void) | undefined;
+  const pick = vi.fn(() => new Promise<string | undefined>((resolve) => { resolvePick = resolve; }));
+  const view = mount(<Ticket model={perp} draft={createTicketDraft(perp)} onChange={onChange} onSubmit={() => {}} onPickSymbol={pick} />);
+  expect(view.query('[data-ticket-instrument]')).toBeNull();
+  const trigger = view.query('[data-ticket-instrument-picker]') as HTMLButtonElement;
+  expect(trigger).not.toBeNull();
+  await act(async () => { trigger.click(); });
+  expect(pick).toHaveBeenCalledWith('BTCUSDT');
+  expect(trigger.disabled).toBe(true);
+  await act(async () => {
+    resolvePick?.('ETHUSDT');
+    await Promise.resolve();
+  });
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ instrument: 'ETHUSDT' }));
+  expect(trigger.disabled).toBe(false);
+});
+
+it('keeps the native select when no picker is injected', () => {
+  const view = mount(<Ticket model={perp} draft={createTicketDraft(perp)} onChange={() => {}} onSubmit={() => {}} />);
+  expect(view.query('[data-ticket-instrument]')).not.toBeNull();
+  expect(view.query('[data-ticket-instrument-picker]')).toBeNull();
 });

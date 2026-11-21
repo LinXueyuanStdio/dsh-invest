@@ -136,6 +136,7 @@ ticketActionCall(model, { instrument: '600519.SH', side: 'buy', type: 'limit', q
 - **只有四个品种**。未知 `kind` 在 `createTicketModel` 抛 `ExecutorTicketError('unsupported-kind')`，
   不会退化成通用票；`target.kind` 不是 `'executor'` 抛 `missing-target`，`mode` 不是
   `paper`/`live` 抛 `mode-mismatch`。
+- **标的行的入口可替换**：默认是原生 `select`（测试与旧调用方）；调用方传 `onPickSymbol` 时，标的行变成按钮，点击打开调用方的标的搜索弹窗（核心的 symbol search 按 executor 的 market 作用域）。弹窗返回 ticker；取消返回 `undefined`，草稿不动。选中后盘口、订单价值与摘要跟着新标的刷新。
 - **票一次只对一个 executor/account**：`executorId`、`accountId`、`mode` 从 `ActionView` 抄进模型，
   再抄进每一条 `ActionCall.target`；调用方没有覆盖点。
 - **单位不换算**。`legalUnit` 只把不合法的 capability 单位夹回品种默认值（perp/spot 只认
