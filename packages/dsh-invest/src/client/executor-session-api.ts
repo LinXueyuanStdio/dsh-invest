@@ -59,6 +59,7 @@ export function submitExecutorSessionAction(executorSessionId: string, action: A
   return call(`/${encodeURIComponent(executorSessionId)}/actions`, {
     method: 'POST',
     body: JSON.stringify({
+      actionId: action.actionId,
       name: action.name, target: action.target, args: action.args,
       actor: action.actor, admission: action.admission,
       ...(action.rationale === undefined ? {} : { rationale: action.rationale }),
