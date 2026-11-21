@@ -1,0 +1,15 @@
+{
+  "id": "dsh-invest-executor-context",
+  "name": {
+    "zh": "交易动态",
+    "en": "Trade Dynamics"
+  },
+  "description": {
+    "zh": "执行会话的交易动态页签:权益、盈亏、持仓、委托、成交与待审批同屏。",
+    "en": "A Trade Dynamics tab for executor sessions: equity, P&L, positions, orders, fills and approvals on one screen."
+  },
+  "version": "0.1.0",
+  "contributes": {
+    "tabs": ["executor-context:trade-dynamics"]
+  }
+}

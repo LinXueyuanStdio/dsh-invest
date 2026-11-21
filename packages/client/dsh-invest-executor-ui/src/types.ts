@@ -116,6 +116,20 @@ export interface ExecutorSessionTabProps {
   readonly view: ExecutorSessionView;
   /** 标题后账户筛选选中的账户；与对话/交易详情/记录页同一份。 */
   readonly selectedAccountIds: readonly string[];
+  /**
+   * 宿主读到的账户汇总（按 accountId）；核心页从 trading 账本补齐，
+   * view 里没有未实现盈亏与持仓市值的可靠投影时以它为准。缺席时页签回退 view。
+   */
+  readonly stats?: Readonly<Record<string, ExecutorAccountStat>>;
+}
+
+/** 一个账户的汇总读数；与 session-ui 的 TradeAccountStat 同形（结构兼容）。 */
+export interface ExecutorAccountStat {
+  readonly equity: number;
+  readonly pnl: number;
+  readonly dayPnl: number;
+  readonly positionsValue: number;
+  readonly startingEquity?: number;
 }
 
 /**

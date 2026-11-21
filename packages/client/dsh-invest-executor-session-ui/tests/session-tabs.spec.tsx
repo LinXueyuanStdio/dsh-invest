@@ -57,6 +57,7 @@ it('shows a tab registered after mount, renders its body on selection, and falls
   const base = stateOf(view);
   const onUi = vi.fn();
   const seen: ExecutorSessionTabProps[] = [];
+  const tradeStats = { a1: { equity: 10_000, pnl: 120.5, dayPnl: 8, positionsValue: 6_840 } };
   const shell = mount(<SessionShell view={view} ui={base} onUi={onUi} />);
   const strip = (): HTMLElement => shell.query('[role="tablist"]') as HTMLElement;
   expect(strip().querySelector('[data-plugin-tab="demo:depth"]')).toBeNull();
@@ -85,7 +86,7 @@ it('shows a tab registered after mount, renders its body on selection, and falls
     await flush(() => { tab!.click(); });
     expect(onUi).toHaveBeenCalledWith({ type: 'select-view', view: 'demo:depth' });
 
-    shell.rerender(<SessionShell view={view} ui={reduceSessionUi(base, { type: 'select-view', view: 'demo:depth' })} onUi={onUi} />);
+    shell.rerender(<SessionShell view={view} ui={reduceSessionUi(base, { type: 'select-view', view: 'demo:depth' })} onUi={onUi} tradeStats={tradeStats} />);
     const body = shell.query('[data-plugin-session-tab]');
     expect(body).not.toBeNull();
     expect(body!.textContent).toContain('深度正文');
@@ -93,6 +94,8 @@ it('shows a tab registered after mount, renders its body on selection, and falls
     const received = seen.at(-1)!;
     expect(received.view.executorSessionId).toBe('es_1');
     expect(received.selectedAccountIds).toEqual(base.selectedAccountIds);
+    // 宿主补的账户汇总随页签正文一起下传（交易动态页签用它画权益/盈亏）。
+    expect(received.stats).toEqual(tradeStats);
 
     await flush(() => { dispose(); });
     expect(shell.query('[data-plugin-tab="demo:depth"]')).toBeNull();
