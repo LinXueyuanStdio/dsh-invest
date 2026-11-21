@@ -45,6 +45,8 @@ export interface ExecutorSessionApi {
   resume?(executorSessionId: string): Promise<boolean>;
   stop?(executorSessionId: string): Promise<boolean>;
   reconcile?(executorSessionId: string): Promise<ExecutorReconcileReport>;
+  link?(executorSessionId: string, agentSessionId: string): Promise<boolean>;
+  unlink?(executorSessionId: string): Promise<boolean>;
 }
 
 export interface ExecutorApiOptions {

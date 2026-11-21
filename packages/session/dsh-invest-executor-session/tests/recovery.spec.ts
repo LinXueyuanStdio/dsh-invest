@@ -55,6 +55,28 @@ test('close before any append leaves an empty log and no invented event', async 
   await reopened.close();
 });
 
+test('a reopen closes an interrupted turn and step without truncating history', async () => {
+  const persistence = createMemoryExecutorSessionPersistence();
+  const handle = await createExecutorSession({ header: sampleHeader('es_4'), persistence });
+  await handle.append([
+    ev(1, 'session/created'),
+    ev(2, 'turn/start', { turn: 1, trigger: { kind: 'clock', tickSeq: 1 } }),
+    ev(3, 'step/start', { turn: 1, step: 1 }),
+  ]);
+  await handle.close();
+
+  const reopened = await openExecutorSession({ executorSessionId: 'es_4', persistence });
+  expect(reopened.lastSeq).toBe(5);
+  const replayed: ExecutorEvent[] = [];
+  for await (const event of reopened.events()) replayed.push(event);
+  expect(replayed.map((event) => event.type)).toEqual([
+    'session/created', 'turn/start', 'step/start', 'step/end', 'turn/end',
+  ]);
+  expect(replayed[3]?.data).toEqual({ turn: 1, step: 1, status: 'error' });
+  expect(replayed[4]?.data).toEqual({ turn: 1, reason: 'interrupted' });
+  await reopened.close();
+});
+
 test('a second open while a writer is active rejects and succeeds after close', async () => {
   const persistence = createMemoryExecutorSessionPersistence();
   const handle = await createExecutorSession({ header: sampleHeader('es_3'), persistence });

@@ -181,6 +181,14 @@ export function assertActionResult(value: unknown): asserts value is ExecutorAct
   if (data['approval'] !== undefined) approval(data['approval']);
 }
 
+/** 校验 link/agent：1:1 绑定的 agent session 必须有 id。 */
+export function assertLinkAgent(value: unknown): void {
+  const data = plain(value, 'link');
+  onlyKeys(data, new Set(['sessionId', 'linkId']), 'link');
+  text(data['sessionId'], 'link.sessionId');
+  if (data['linkId'] !== undefined) text(data['linkId'], 'link.linkId');
+}
+
 /** 校验 order/* 载荷；unknown/reconciled 都是合法状态。 */
 export function assertOrderEvent(value: unknown): asserts value is ExecutorOrderEvent {
   const data = plain(value, 'order');

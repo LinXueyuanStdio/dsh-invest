@@ -120,6 +120,28 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
   });
 
   add({
+    name: 'executor.link', side: 'host', title: '把执行会话链接到 agent session', idempotency: 'mutable', class: 'display',
+    args: { type: 'object', required: ['executorSessionId', 'agentSessionId'], properties: { executorSessionId: { type: 'string' }, agentSessionId: { type: 'string' } } },
+    run: async (args, context) => {
+      const value = objectOf(args, 'args');
+      const api = await apiFor(context);
+      if (api.link === undefined) throw new Error('this deployment cannot link executor sessions');
+      return { ok: await api.link(text(value['executorSessionId'], 'executorSessionId'), text(value['agentSessionId'], 'agentSessionId')) };
+    },
+  });
+
+  add({
+    name: 'executor.unlink', side: 'host', title: '解除执行会话的 agent link', idempotency: 'mutable', class: 'display',
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
+    run: async (args, context) => {
+      const value = objectOf(args, 'args');
+      const api = await apiFor(context);
+      if (api.unlink === undefined) throw new Error('this deployment cannot unlink executor sessions');
+      return { ok: await api.unlink(text(value['executorSessionId'], 'executorSessionId')) };
+    },
+  });
+
+  add({
     name: 'executor.reconcile', side: 'host', title: '与 venue 对账一个执行会话', idempotency: 'pure', class: 'display',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
