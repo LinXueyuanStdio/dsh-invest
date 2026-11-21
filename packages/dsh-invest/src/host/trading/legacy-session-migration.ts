@@ -1,5 +1,6 @@
 import type { ExecutorSession, TradingAccount } from '../../shared/trading/index.ts';
 import type { ExecutorSessionHeader, ExecutorOrderStatus } from 'dsh-invest-executor-session-format';
+import { kindOfExecutorId, marketSegmentOf } from './execution-kind.ts';
 
 export interface LegacySessionFacts {
   readonly session: ExecutorSession;
@@ -26,11 +27,8 @@ function numberOf(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 function marketOf(executorId: string): { pluginId: string; kind: string; venue: string; marketType: string } {
-  const [mode = 'paper', venue = 'binance', marketType = 'spot'] = executorId.split(':');
-  return {
-    pluginId: venue, venue, marketType,
-    kind: marketType === 'usdm' ? 'perp' : marketType === 'spot' ? 'spot' : marketType === 'stock' ? (venue === 'huatai' ? 'ashare' : 'hk') : 'spot',
-  };
+  const [, venue = 'binance'] = executorId.split(':');
+  return { pluginId: venue, venue, marketType: marketSegmentOf(executorId) ?? '', kind: kindOfExecutorId(executorId) };
 }
 function accountsOf(session: ExecutorSession, tradingAccounts: readonly TradingAccount[]): { executorId: string; accountId: string; mode: 'paper' | 'live' }[] {
   if (session.execution.kind === 'paper') {

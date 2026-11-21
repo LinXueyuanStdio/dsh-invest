@@ -20,10 +20,15 @@ function legacyFactory(id: string): ExecutorFactory {
   return { id, venue: id.split(':')[1], mode: id.split(':')[0] as 'paper', create: () => trading };
 }
 
+it('falls back to the id-derived kind for providers without an explicit rule', () => {
+  expect(kindOfExecution(legacyFactory('paper:tencent:stock:1d'), rules)).toBe('stock');
+  expect(kindOfExecution(legacyFactory('paper:ccxt.hyperliquid:linear-usdc'), rules)).toBe('perp');
+});
+
 it('matches kinds by plugin and market segment only', () => {
   expect(kindOfExecution(legacyFactory('paper:binance:usdm'), rules)).toBe('perp');
   expect(kindOfExecution(legacyFactory('live:binance:spot'), rules)).toBe('spot');
-  expect(kindOfExecution(legacyFactory('paper:mystery:thing'), rules)).toBeUndefined();
+  expect(kindOfExecution(legacyFactory('paper:mystery:thing'), rules)).toBe('thing');
   expect(() => registerExecutionFactories({
     registry: new ExecutorRegistry(), factories: [], rules: [...rules, { pluginId: 'binance', marketType: 'usdm', kind: 'spot' }],
   })).toThrow('duplicate-kind-rule');
@@ -44,8 +49,8 @@ it('registers one kind per plugin/kind and reports testnet and unknown factories
     rules,
     onUnsupported: (id, reason) => unsupported.push(`${id}:${reason}`),
   });
-  expect([...registry.list()].sort()).toEqual(['binance/perp', 'binance/spot']);
-  expect(unsupported).toEqual(['testnet:binance:usdm:unsupported-mode', 'paper:mystery:thing:unknown-kind']);
+  expect([...registry.list()].sort()).toEqual(['binance/perp', 'binance/spot', 'mystery/thing']);
+  expect(unsupported).toEqual(['testnet:binance:usdm:unsupported-mode']);
   expect(legacyFactoryOf([legacyFactory('paper:binance:usdm'), legacyFactory('live:binance:usdm')], rules, { pluginId: 'binance', kind: 'perp', mode: 'live' })?.id)
     .toBe('live:binance:usdm');
   host.dispose();
