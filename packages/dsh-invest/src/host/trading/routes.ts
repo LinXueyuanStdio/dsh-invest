@@ -163,6 +163,8 @@ export async function handleTradingRoute(
      * 缺席时这条路由回 404，界面回退，而不是假装解析成功。
      */
     readonly instrumentIdOf?: (venue: string, ticker: string) => string | undefined;
+    /** 新 JSONL 会话的权益曲线；旧 runtime 里没有这条会话时用它。 */
+    readonly executorEquityFallback?: (executorSessionId: string, options: { readonly limit?: number }) => Promise<unknown>;
   } = {},
 ): Promise<boolean> {
   if (route !== '/trading' && !route.startsWith('/trading/')) return false;
@@ -1033,13 +1035,23 @@ export async function handleTradingRoute(
         return true;
       }
       const params = new URL(req.url ?? '/', 'http://localhost').searchParams;
+      const executorSessionId = decodeURIComponent(sessionEquityMatch[1] as string);
+      const legacySession = runtime.listExecutorSessions().some((session) => session.id === executorSessionId);
+      if (!legacySession && options.executorEquityFallback !== undefined) {
+        const limitParam = params.get('limit');
+        const limit = limitParam === null ? undefined : Number(limitParam);
+        send(res, 200, await options.executorEquityFallback(executorSessionId, {
+          ...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
+        }));
+        return true;
+      }
       const sample = params.get('sample') !== '0';
       /* `Number(null)` 是 0,不是 NaN:缺参数时必须先看 null,否则「最新页」会被当成 before=0。 */
       const beforeParam = params.get('before');
       const limitParam = params.get('limit');
       const before = beforeParam === null ? undefined : Number(beforeParam);
       const limit = limitParam === null ? undefined : Number(limitParam);
-      send(res, 200, await runtime.executorSessionEquity(decodeURIComponent(sessionEquityMatch[1] as string), {
+      send(res, 200, await runtime.executorSessionEquity(executorSessionId, {
         sample,
         ...(before !== undefined && Number.isFinite(before) ? { before } : {}),
         ...(limit !== undefined && Number.isFinite(limit) ? { limit } : {}),
