@@ -21,20 +21,29 @@ test.describe('US-3 人工审批', () => {
     await startExecutorSession(page);
     await selectRun(page, 'E2E Approval Executor Session');
 
-    // 下单表单在 body 的抽屉里:先打开,再填,并过首次下单的风险门。
-    await openManualOrder(page);
-    await page.getByTestId('order-qty').fill('0.001');
-    await page.getByTestId('order-price').fill('10000');
-    await acknowledgeManualRisk(page);
-    await expect(page.getByTestId('order-place')).toBeEnabled({ timeout: 15_000 });
-    await page.getByTestId('order-place').click();
-    // 提交后抽屉关闭,待审批卡片出现在 Executor Session 页。断言按卡片定位:风险清单的文案里也
-    // 有 "waiting for approval",按整页文本找会在抽屉关掉之前撞上两个元素。
-    await expect(page.locator('.dsh-invest-order-drawer')).toBeHidden({ timeout: 15_000 });
-    await expect(page.locator('.dsh-invest-trade-pending')).toContainText(/等待确认|Waiting for approval/i, { timeout: 15_000 });
-
-    await page.locator('.dsh-invest-trade-pending button').first().click();
-    await expect(page.locator('.dsh-invest-trade-root')).toContainText(/订单已提交|成交数|Order submitted|Trades/i, { timeout: 15_000 });
+    // 新 surface 的下单在底部 dock;旧页面才用 body 抽屉。
+    if (await page.locator('[data-session-shell]').isVisible().catch(() => false)) {
+      await openManualOrder(page);
+      await page.locator('[data-ticket-qty]').fill('0.001');
+      await page.locator('[data-ticket-price]').fill('10000');
+      await expect(page.locator('[data-ticket-submit]')).toBeEnabled({ timeout: 15_000 });
+      await page.locator('[data-ticket-submit]').click();
+      const panel = page.locator('[data-approval-panel]');
+      await expect(panel).toContainText(/等待确认|Waiting for approval/i, { timeout: 15_000 });
+      await page.locator('[data-approval-action="allow"]').click();
+    } else {
+      // 旧平铺页:下单表单在 body 的抽屉里,先打开、填单,再过首次下单的风险门。
+      await openManualOrder(page);
+      await page.getByTestId('order-qty').fill('0.001');
+      await page.getByTestId('order-price').fill('10000');
+      await acknowledgeManualRisk(page);
+      await expect(page.getByTestId('order-place')).toBeEnabled({ timeout: 15_000 });
+      await page.getByTestId('order-place').click();
+      await expect(page.locator('.dsh-invest-order-drawer')).toBeHidden({ timeout: 15_000 });
+      await expect(page.locator('.dsh-invest-trade-pending')).toContainText(/等待确认|Waiting for approval/i, { timeout: 15_000 });
+      await page.locator('.dsh-invest-trade-pending button').first().click();
+    }
+    await expect(page.locator('.dsh-invest-trade-root')).toContainText(/已批准|订单已提交|成交|Approved|Order submitted|fill/i, { timeout: 15_000 });
 
     // 审批证据在工作区级审计里(approval.opened / approval.decided):
     // 入口是 Executor Session 页面包屑末尾的 inbox 对话框。

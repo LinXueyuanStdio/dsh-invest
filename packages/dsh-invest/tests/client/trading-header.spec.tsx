@@ -181,14 +181,16 @@ describe('TradingHeader', () => {
     view.unmount();
   });
 
-  test('hides the manual order action on a backtest executorSession', () => {
-    // 回测已经结束:手工下单会去碰一个没有订单门的 Executor Session。
-    const backtest = { ...executorSession, execution: { kind: 'backtest', initialCash: 10_000 } } as typeof executorSession;
-    const view = mount(<TradingHeader t={t} view={{ kind: 'session', strategyId: 'main', executorSessionId: 'r1' }} strategies={[strategy]} strategy={strategy} executorSession={backtest} onNavigate={vi.fn()} onAction={vi.fn()} />);
-    expect(view.query('[data-testid="trading-manual-order"]')).toBeNull();
-    // 待审批与审计仍然可达:它属于工作区,不属于这个 Executor Session。
-    expect(view.query('[data-testid="trading-inbox"]')).not.toBeNull();
-    view.unmount();
+  test('never renders a manual order action in the header', () => {
+    // 下单只在执行会话的 dock 里;Header 不再有第二个入口(含 paper/live 与回测)。
+    for (const execution of [{ kind: 'paper', accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', initialCash: 1000 }] }, { kind: 'backtest', initialCash: 10_000 }]) {
+      const session = { ...executorSession, execution } as typeof executorSession;
+      const view = mount(<TradingHeader t={t} view={{ kind: 'session', strategyId: 'main', executorSessionId: 'r1' }} strategies={[strategy]} strategy={strategy} executorSession={session} onNavigate={vi.fn()} onAction={vi.fn()} />);
+      expect(view.query('[data-testid="trading-manual-order"]')).toBeNull();
+      // 待审批与审计仍然可达:它属于工作区,不属于这个 Executor Session。
+      expect(view.query('[data-testid="trading-inbox"]')).not.toBeNull();
+      view.unmount();
+    }
   });
 
   test('the inbox sits at the end of the breadcrumb and carries the pending count', () => {

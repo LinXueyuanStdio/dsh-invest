@@ -235,13 +235,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const [documentNonce, setDocumentNonce] = useState(0);
   const [error, setError] = useState<string | undefined>(undefined);
   /*
-   * 手动下单抽屉的开关是**页面**的显式状态:Header 按钮只发一个动作,抽屉由 Executor Session 页
-   * (它拿着 summary 与 facts 刷新)托管。用 querySelector 去找一块 DOM 会在抽屉
-   * portal 出去之后指向一个不存在的位置。
-   */
-  const [manualOrderOpen, setManualOrderOpen] = useState(false);
-  const manualOrderButton = useRef<HTMLButtonElement | null>(null);
-  /*
    * 下载入口的引用:从下载页返回后把焦点还给它。Header 在下载页里也一直挂着,
    * 所以这里是同步 focus,不需要等卸载后的下一帧。
    */
@@ -288,12 +281,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const openWizard = useCallback((): void => {
     if (disclaimerAcknowledged()) setWizard(true);
     else setDisclaimer(true);
-  }, []);
-
-  /** 关闭抽屉并把焦点还给打开它的 Header 按钮。 */
-  const closeManualOrder = useCallback((): void => {
-    setManualOrderOpen(false);
-    manualOrderButton.current?.focus();
   }, []);
 
   const loadSeq = useRef(0);
@@ -600,8 +587,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    */
   const onHeaderAction = (action: TradingHeaderAction): void => {
     if (action === 'downloads') {
-      // 模拟交易页没有手动下单抽屉;开着的话先收起,免得退回 Executor Session 页时它凭空出现。
-      setManualOrderOpen(false);
       setSimulatorRow(undefined);
       setSimulatorOpen(true);
       return;
@@ -611,11 +596,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     if (action === 'session-strategy') setBacktest(strategy?.id);
     if (action === 'edit-strategy') setEditing(strategy?.id);
     if (action === 'new-strategy') openWizard();
-    if (action === 'activity') {
-      setManualOrderOpen(false);
-      setActivityOpen(true);
-    }
-    if (action === 'manual-order') setManualOrderOpen(true);
+    if (action === 'activity') setActivityOpen(true);
   };
 
   /** 四个视图共用同一个 Header(面包屑 + 工作区动作),只换正文。 */
@@ -627,12 +608,10 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       {...(strategy === undefined ? {} : { strategy })}
       {...(found === undefined ? {} : { executorSession: found.executorSession })}
       pendingApprovals={pendingApprovals}
-      manualOrderButtonRef={manualOrderButton}
       downloadsButtonRef={downloadsButton}
       onNavigate={(next) => {
         setSimulatorOpen(false);
         setSimulatorRow(undefined);
-        setManualOrderOpen(false);
         if (state !== undefined) setView(resolveView(state, next));
       }}
       onAction={onHeaderAction}
@@ -724,8 +703,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
                 t={t}
                 api={client}
                 executorSessionId={view.executorSessionId}
-                manualOrderOpen={manualOrderOpen}
-                onManualOrderClose={closeManualOrder}
                 refreshNonce={refreshNonce}
                 {...(locale === undefined ? {} : { locale })}
               />
@@ -736,8 +713,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
             t={t}
             api={client}
             executorSessionId={view.executorSessionId}
-            manualOrderOpen={manualOrderOpen}
-            onManualOrderClose={closeManualOrder}
             refreshNonce={refreshNonce}
             {...(locale === undefined ? {} : { locale })}
           />
