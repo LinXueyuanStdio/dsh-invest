@@ -98,10 +98,10 @@ it('lists and creates through the collection routes', async () => {
   const reply = await routes({
     method: 'POST',
     path: '/dsh-invest/executor-sessions',
-    body: { header, agentSessionId: 'agent-1' },
+    body: { header, agentSessionId: 'agent-1', strategyId: 'strategy-1' },
   });
   expect(reply).toMatchObject({ ok: true, status: 200, body: { executorSessionId: 'es_1' } });
-  expect(created[0]).toMatchObject({ agentSessionId: 'agent-1' });
+  expect(created[0]).toMatchObject({ agentSessionId: 'agent-1', strategyId: 'strategy-1' });
 
   const noCreate = createExecutorSessionRoutes({ ...base, list: undefined, create: undefined });
   expect(await noCreate({ method: 'POST', path: '/dsh-invest/executor-sessions', body: { header } }))

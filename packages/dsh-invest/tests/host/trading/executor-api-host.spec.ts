@@ -123,3 +123,23 @@ it('routes link and unlink through the executor API', async () => {
   expect(out.out.statusCode).toBe(200);
   expect(calls).toEqual(['link:es_1:agent-1', 'unlink:es_1']);
 });
+
+it('serves the JSONL account summary from the session view', async () => {
+  const base = await realApi();
+  const view = await base.snapshot('es_1');
+  const api = {
+    ...base,
+    async snapshot() {
+      return {
+        ...view,
+        portfolio: { ...view.portfolio, byAccount: [{ executorId: 'paper:binance:spot', accountId: 'a1', currency: 'USDT', equity: '10050', unrealizedPnl: '50', exposure: '0' }] },
+        positions: [{ ...(view.positions[0] ?? { instrument: 'BTC/USDT', qty: '1', avg: '100', mode: 'paper', executorId: 'paper:binance:spot', accountId: 'a1', notional: '1000' }), accountId: 'a1', notional: '1000' }],
+      };
+    },
+  } as typeof base;
+  const handled = createExecutorRouteHandler({ api });
+  const { out, res } = response();
+  expect(await handled({ method: 'GET', headers: {} }, res, '/executor-sessions/es_1/accounts/a1/summary')).toBe(true);
+  expect(out.statusCode).toBe(200);
+  expect(JSON.parse(out.body)).toEqual({ summary: { equity: 10050, pnl: 50, dayPnl: 0, positionsValue: 1000 } });
+});

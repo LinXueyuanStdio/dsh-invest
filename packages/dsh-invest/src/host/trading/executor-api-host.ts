@@ -73,6 +73,27 @@ export function createExecutorRouteHandler(
         response.end(JSON.stringify(ok ? { ok: true } : { code: 'approval-not-found', message: '没有等待中的审批' }));
         return true;
       }
+      const accountSummary = /^\/executor-sessions\/([^/]+)\/accounts\/([^/]+)\/summary$/.exec(route);
+      if (accountSummary !== null && (request.method ?? 'GET').toUpperCase() === 'GET') {
+        const view = await options.api.snapshot(decodeURIComponent(accountSummary[1]!));
+        const accountId = decodeURIComponent(accountSummary[2]!);
+        const slice = view.portfolio.byAccount.find((entry) => entry.accountId === accountId);
+        if (slice === undefined) {
+          response.statusCode = 404;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ code: 'not-found', message: '没有这个账户' }));
+          return true;
+        }
+        const notional = view.positions
+          .filter((position) => position.accountId === accountId)
+          .reduce((sum, position) => sum + (Number(position.notional) || 0), 0);
+        const equity = Number(slice.equity) || 0;
+        const pnl = Number(slice.unrealizedPnl) || 0;
+        response.statusCode = 200;
+        response.setHeader('content-type', 'application/json; charset=utf-8');
+        response.end(JSON.stringify({ summary: { equity, pnl, dayPnl: 0, positionsValue: notional } }));
+        return true;
+      }
       const link = /^\/executor-sessions\/([^/]+)\/link$/.exec(route);
       if (link !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.api.link !== undefined) {
         const body = await options.body?.();
