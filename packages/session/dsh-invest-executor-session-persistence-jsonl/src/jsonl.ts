@@ -211,7 +211,7 @@ export function createJsonlExecutorSessionPersistence(
         const directory = directoryOf(id);
         const generation = await highestGeneration(directory);
         if (generation === undefined) throw new PersistenceError('not-found', id);
-        return (await readSessionLog(sessionFile(directory, generation), options)).events;
+        return structuredClone((await readSessionLog(sessionFile(directory, generation), options)).events);
       } catch (error) {
         throw asIo(error);
       }
