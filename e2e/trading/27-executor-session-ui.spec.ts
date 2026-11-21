@@ -65,6 +65,16 @@ test.describe('US-EXEC-UI 执行会话五 tab / 折叠 / 审批', () => {
     await expect(shell.locator('[data-ob-row]').first()).toBeVisible({ timeout: 10_000 });
     await page.screenshot({ path: testInfo.outputPath('us-executor-ui-dock.png'), fullPage: true });
 
+    // 密度菜单与折叠后切 dock tab 的自动展开。
+    await shell.locator('[data-chat-mode-trigger]').click();
+    await page.locator('[data-chat-mode-option="compact"]').click();
+    await expect(shell.locator('[data-chat]')).toHaveAttribute('data-mode', 'compact');
+    await shell.locator('[data-dock-fold]').click();
+    await expect(shell.locator('[data-dock]')).toHaveAttribute('data-collapsed', 'true');
+    await shell.locator('[data-dock-tab="positions"]').click();
+    await expect(shell.locator('[data-dock]')).toHaveAttribute('data-collapsed', 'false');
+    await shell.locator('[data-dock-tab="order"]').click();
+
     // 顶部账户筛选、执行器多选都用宿主 Menu。
     await shell.locator('[data-account-filter]').click();
     await expect(page.locator('[data-account-menu]')).toBeVisible();
