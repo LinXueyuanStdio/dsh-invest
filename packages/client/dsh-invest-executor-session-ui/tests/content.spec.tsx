@@ -71,6 +71,24 @@ it('renders action, order, fill, and turn facts as cards instead of raw event na
   expect(compact).not.toContain('data-chat-fill');
 });
 
+it('keeps a pending approval even when its action already has a bubble', () => {
+  const base = sessionView();
+  const executorId = base.executors[0]!.executorId;
+  const view = {
+    ...base,
+    activity: [{
+      seq: 1, time: 1, type: 'action/call',
+      data: {
+        actionId: 'act-2', name: 'order.place', actor: 'agent', admission: 'next-step',
+        target: { kind: 'executor', executorId, accountId: 'a1' },
+        args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
+      },
+    }],
+  };
+  const rows = buildChatRows(view);
+  expect(rows.filter((row) => row.kind === 'approval')).toHaveLength(1);
+});
+
 it('shows eight rows, loads earlier, and resets to the newest page on a mode change', async () => {
   const view = withManyActions(20, sessionView());
   const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} />);
