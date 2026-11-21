@@ -25,6 +25,8 @@ export interface SessionShellProps {
   readonly tradeStats?: Readonly<Record<string, TradeAccountStat>>;
   /** 交易详情里的账户市值曲线卡；宿主渲染（Vela 不进入本包）。 */
   readonly equityCard?: ReactNode;
+  onDownloadTransactions?(): void;
+  onDownloadPositions?(): void;
   onPause?(): void;
   onStop?(): void;
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
@@ -117,7 +119,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   ) : activeView === 'trajectory' ? (
     <TrajectoryView t={t} view={view} />
   ) : activeView === 'trade' ? (
-    <TradeView t={t} view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { tradeStats: props.tradeStats })} {...(props.equityCard === undefined ? {} : { equityCard: props.equityCard })} />
+    <TradeView t={t} view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { tradeStats: props.tradeStats })} {...(props.equityCard === undefined ? {} : { equityCard: props.equityCard })} {...(props.onDownloadTransactions === undefined ? {} : { onDownloadTransactions: props.onDownloadTransactions })} {...(props.onDownloadPositions === undefined ? {} : { onDownloadPositions: props.onDownloadPositions })} />
   ) : activeView === 'history' ? (
     <RecordsView t={t} view={view} kind="orders" filters={orderFilters} onFilters={setOrderFilters} visibleAccountIds={ui.selectedAccountIds} />
   ) : activeView === 'fills' ? (

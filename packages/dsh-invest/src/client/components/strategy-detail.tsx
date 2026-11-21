@@ -19,12 +19,13 @@ import {
 } from 'lucide-react';
 import { accountIdOfExecutorSession, executionModeOf, riskLimitsOf, type ExecutorSessionStatus, type ExecutorSessionSummary, type StrategyFileEntry } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
+import { listExecutorSessions } from '../executor-session-api.ts';
 import { latestExecutorSessionOf, type StrategyView } from '../trading-workspace.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { durationOf, formatDate, formatMoney, formatPct, formatSignedMoney, pnlTone, sourceLabel } from '../trading-format.ts';
 import { StatusPill } from './status-pill.tsx';
 import { csvField, RANGES, rangeSince, STATUSES, useDismiss, type RangeId } from './table-kit.ts';
-import { ExecutorSessionList } from './executor-session-list.tsx';
+
 
 /** 缺失数据的占位符。 */
 const MISSING = '—';
@@ -107,6 +108,8 @@ export interface StrategyDetailProps {
    * 「有就画、没有就写 —」。上层(Task 4 的页面)负责何时去读。
    */
   readonly summaries?: Readonly<Record<string, ExecutorSessionSummary>>;
+  /** 新 JSONL 会话；缺省时本组件自己读。测试/嵌入方可以注入固定清单。 */
+  readonly sessions?: readonly import('dsh-invest-executor-api').ExecutorSessionSummaryView[];
   /** 日期渲染用的语言标签;缺省时用 ISO 日期。 */
   readonly locale?: string;
   /** 刷新入口;缺省时不画 Auto/Refresh,而不是画一个点了没反应的按钮。 */
@@ -143,7 +146,7 @@ function sizeText(bytes: number): string {
  * @returns 详情页面。
  */
 export function StrategyDetail({
-  t, strategy, onOpenExecutorSession, onOpenJsonlExecutorSession, api, summaries, locale, onRefresh, onManage, sourceLabels,
+  t, strategy, onOpenExecutorSession, onOpenJsonlExecutorSession, api, summaries, sessions, locale, onRefresh, onManage, sourceLabels,
 }: StrategyDetailProps): ReactElement {
   const [strategyDocument, setStrategyDocument] = useState<DocumentState>(
     () => api?.readStrategyDocument === undefined ? { kind: 'unavailable' } : { kind: 'loading' },
@@ -158,6 +161,7 @@ export function StrategyDetail({
     () => api?.readStrategySignal === undefined ? { kind: 'unavailable' } : { kind: 'loading' },
   );
   const [signalAttempt, setSignalAttempt] = useState(0);
+  const [jsonlSessions, setJsonlSessions] = useState<readonly import('dsh-invest-executor-api').ExecutorSessionSummaryView[]>([]);
   const [sessionQuery, setExecutorSessionQuery] = useState('');
   const [sessionStatus, setExecutorSessionStatus] = useState<'all' | ExecutorSessionStatus>('all');
   const [sessionRange, setExecutorSessionRange] = useState<RangeId>('all');
@@ -241,6 +245,19 @@ export function StrategyDetail({
     return () => { cancelled = true; };
   }, [api, strategy.id, signalAttempt]);
 
+  useEffect(() => {
+    if (sessions !== undefined) { setJsonlSessions(sessions); return undefined; }
+    let alive = true;
+    const load = (): void => {
+      listExecutorSessions()
+        .then((all) => { if (alive) setJsonlSessions(all.filter((row) => row.strategyId === strategy.id)); })
+        .catch(() => { if (alive) setJsonlSessions([]); });
+    };
+    load();
+    const timer = setInterval(load, 5_000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [strategy.id, sessions]);
+
   /** 页签键盘行为与其它 tablist 一致:左右箭头循环,Home/End 到头。 */
   const moveDocTab = (event: KeyboardEvent<HTMLButtonElement>, current: DocTab): void => {
     const index = DOC_TABS.indexOf(current);
@@ -256,8 +273,22 @@ export function StrategyDetail({
     event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
   };
 
-  // 旧表只留回测：paper/live 已迁到新 JSONL 会话，旧记录不再可打开。
-  const executorSessions = strategy.executorSessions.filter((executorSession) => executorSession.execution.kind === 'backtest');
+  /*
+   * Runs 表就是新的执行会话表：数据来自 session.v1.jsonl，而不是旧 TradingRuntime。
+   * 映射成旧表的行形状，保留搜索/状态/时间范围/列开关等交互。
+   */
+  const executorSessions = jsonlSessions.map((row) => ({
+    id: row.executorSessionId,
+    slug: row.executorSessionId,
+    name: row.title ?? row.executorSessionId,
+    strategyId: strategy.id,
+    execution: { kind: row.mode ?? 'paper' as const, accounts: [] },
+    sessionId: row.sessionId ?? '',
+    status: (row.status === 'failed' ? 'interrupted' : row.status ?? 'created') as ExecutorSessionStatus,
+    ...(row.startedAt === undefined ? {} : { startedAt: row.startedAt }),
+    riskRuleId: row.riskRuleId ?? '',
+    createdAt: row.createdAt,
+  }));
   /*
    * 详情页的 Runs 表是页面主体,所以工具条也要真的能筛:名字/别名搜索、状态过滤、
    * 创建时间范围、按创建时间排序。列开关只动可选列。
@@ -367,11 +398,10 @@ export function StrategyDetail({
 
   return (
     <div className="dsh-invest-strategy-detail">
-      <ExecutorSessionList t={t} strategyId={strategy.id} onOpen={onOpenJsonlExecutorSession ?? onOpenExecutorSession} />
       <section className="dsh-invest-strategy-sessions-card">
         <header className="dsh-invest-strategy-list-head">
           <span className="dsh-invest-strategy-list-title">
-            {t('trading.sessions.backtest')} <span className="dsh-invest-strategy-card-count">{executorSessions.length}</span>
+            {t('trading.sessions')} <span className="dsh-invest-strategy-card-count">{executorSessions.length}</span>
           </span>
           <div className="dsh-invest-strategy-list-tools">
             <label className="dsh-invest-strategy-search">
@@ -499,7 +529,7 @@ export function StrategyDetail({
             </thead>
             <tbody>
               {visibleExecutorSessions.length === 0 ? (
-                <tr><td colSpan={columnCount} className="dsh-invest-strategy-empty">{t(executorSessions.length === 0 ? 'trading.sessions.empty' : 'trading.sessions.noMatch')}</td></tr>
+                <tr><td colSpan={columnCount} className="dsh-invest-strategy-empty">{t(executorSessions.length === 0 ? 'trading.sessions.newEmpty' : 'trading.sessions.noMatch')}</td></tr>
               ) : visibleExecutorSessions.map((executorSession) => {
                 const summary = summaries?.[executorSession.id];
                 const account = strategy.accounts.find((item) => item.id === accountIdOfExecutorSession(executorSession));
@@ -508,14 +538,14 @@ export function StrategyDetail({
                     key={executorSession.id}
                     className="dsh-invest-strategy-row is-clickable"
                     data-testid={`detail-session-row-${executorSession.id}`}
-                    onClick={() => { onOpenExecutorSession(executorSession.id); }}
+                    onClick={() => { (onOpenJsonlExecutorSession ?? ((id: string) => { onOpenExecutorSession(id); }))(executorSession.id, executorSession.name); }}
                   >
                     <td data-col="name">
                       <button
                         type="button"
                         className="dsh-invest-strategy-link"
                         data-testid={`detail-session-${executorSession.id}`}
-                        onClick={(event) => { event.stopPropagation(); onOpenExecutorSession(executorSession.id); }}
+                        onClick={(event) => { event.stopPropagation(); (onOpenJsonlExecutorSession ?? ((id: string) => { onOpenExecutorSession(id); }))(executorSession.id, executorSession.name); }}
                       >
                         {executorSession.name}
                       </button>
@@ -523,7 +553,7 @@ export function StrategyDetail({
                     <td data-col="status"><StatusPill status={executorSession.status} label={t(`trading.session.status.${executorSession.status}`)} /></td>
                     {columnOn('type') ? <td data-col="type">{t(`trading.mode.${executionModeOf(executorSession)}`)}</td> : null}
                     {columnOn('accounts') ? <td data-col="accounts">{account?.label ?? (executorSession.execution.kind === 'paper' ? t('trading.mode.paper') : MISSING)}</td> : null}
-                    {columnOn('risk') ? <td data-col="risk">{riskLabel(t, executorSession.riskRuleId)}</td> : null}
+                    {columnOn('risk') ? <td data-col="risk">{executorSession.riskRuleId === '' ? MISSING : riskLabel(t, executorSession.riskRuleId)}</td> : null}
                     {columnOn('started') ? <td data-col="started">{executorSession.startedAt === undefined ? MISSING : formatDate(executorSession.startedAt, locale)}</td> : null}
                     {columnOn('duration') ? <td data-col="duration">{summary === undefined ? MISSING : durationOf(summary.durationMs)}</td> : null}
                     {columnOn('pnl') ? (

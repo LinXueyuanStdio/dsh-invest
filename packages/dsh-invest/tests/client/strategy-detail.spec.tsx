@@ -56,6 +56,12 @@ function detail(overrides: {
       onBack={vi.fn()}
       api={overrides.api}
       summaries={overrides.summaries}
+      sessions={(overrides.strategy ?? strategy).executorSessions.map((session) => ({
+        executorSessionId: session.id, createdAt: session.createdAt, lastSeq: 0,
+        title: session.name, status: session.status, strategyId: 'main',
+        mode: session.execution.kind, riskRuleId: session.riskRuleId,
+        sessionId: session.sessionId, ...(session.startedAt === undefined ? {} : { startedAt: session.startedAt }),
+      }))}
       locale={overrides.locale}
       onRefresh={overrides.onRefresh}
       onManage={overrides.onManage}
@@ -271,7 +277,7 @@ describe('StrategyDetail / About', () => {
       strategy: { ...strategy, accounts: [], executorSessions: [] } as unknown as StrategyView,
     });
     expect(view.text()).toContain('trading.strategy.noAccounts');
-    expect(view.text()).toContain('trading.sessions.empty');
+    expect(view.text()).toContain('trading.sessions.newEmpty');
     expect(view.queryAll('.dsh-invest-strategy-table thead th')).toHaveLength(11);
     view.unmount();
   });

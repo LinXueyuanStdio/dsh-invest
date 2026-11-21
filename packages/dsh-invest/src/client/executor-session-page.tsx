@@ -10,6 +10,7 @@ import { fallbackTranslate, type Translate } from './i18n.ts';
 import { withSessionHeader } from './session.ts';
 import { openPluginList, startAgentSession } from './navigation.ts';
 import { openSymbolPicker } from './symbol-picker.ts';
+import { downloadCsv, positionCsv, transactionCsv } from './session-exports.ts';
 
 export interface ExecutorSessionPageProps {
   readonly executorSessionId: string;
@@ -310,9 +311,11 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
     const started = startAgentSession('Create a DSH Invest plugin: first ask what data or page it should provide, then implement and test it following the repository conventions.');
     if (!started) openPluginList();
   };
+  const onDownloadTransactions = (): void => { downloadCsv(`transaction-${executorSessionId}.csv`, transactionCsv(view)); };
+  const onDownloadPositions = (): void => { downloadCsv(`position-${executorSessionId}.csv`, positionCsv(view)); };
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
-      <ExecutorSessionSurface t={translate} view={surfaceView} ui={ui} onUi={onUi} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
+      <ExecutorSessionSurface t={translate} view={surfaceView} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} ui={ui} onUi={onUi} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
       t={t ?? fallbackTranslate}
       points={equityPoints}
       loading={equityLoading}
