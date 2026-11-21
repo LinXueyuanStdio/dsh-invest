@@ -23,6 +23,8 @@ import { RefreshCw, X } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo, BacktestExecutorSessionResult } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import type { ExecutorInfo, TradingApi } from '../trading-api.ts';
+import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import { createExecutorSession } from '../executor-session-api.ts';
 import { riskLimitsOf, executionForAccount, type CreateExecutorSessionExecution, type TradingAccount } from '../../shared/trading/index.ts';
 import { messageOf } from '../trading-errors.ts';
 import type { StrategyView } from '../trading-workspace.ts';
@@ -78,6 +80,13 @@ function dayOf(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+/** 执行会话 id；没有 crypto.randomUUID 的旧运行时用随机串兜底。 */
+function newExecutorSessionId(): string {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  const tail = uuid === undefined ? Math.random().toString(36).slice(2, 14) : uuid.replaceAll('-', '').slice(0, 12);
+  return `es_${tail}`;
+}
+
 /** 日期输入 → epoch ms;非法或空返回 undefined。 */
 function instantOf(day: string, endOfDay: boolean): number | undefined {
   if (day.trim() === '') return undefined;
@@ -128,7 +137,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
    * paper 的账户属于每条 Executor Session，所以这里选的是**执行后端**与起始资金，而不是一个
    * 全局 paper 账户；选中后由 host 在创建 Executor Session 时生成隐藏的 `paper:<executorSessionId>`。
    */
-  const [allPaperExecutors, setAllPaperExecutors] = useState<readonly ExecutorInfo[]>([]);
+  const [allExecutors, setAllExecutors] = useState<readonly ExecutorInfo[]>([]);
   const [paperExecutorIds, setPaperExecutorIds] = useState<readonly string[]>([]);
   const [paperCash, setPaperCash] = useState('10000');
   const [paperLeverage, setPaperLeverage] = useState('');
@@ -173,7 +182,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
     if (typeof api.listExecutors !== 'function') return undefined;
     let alive = true;
     void api.listExecutors().then((list) => {
-      if (alive) setAllPaperExecutors(list.filter((item) => (item.mode ?? item.id.split(':')[0]) === 'paper'));
+      if (alive) setAllExecutors(list);
     }).catch(() => undefined);
     return () => { alive = false; };
   }, [api]);
@@ -183,7 +192,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
    * 执行器列表用 /executors 的全量：安装/湖只决定「详情跳哪、标的是哪个」，
    * 不该把还没下过数据的执行器从列表里藏掉 —— 用户要看到全部可模拟的执行器。
    */
-  const paperExecutors = allPaperExecutors;
+  const paperExecutors = allExecutors.filter((item) => (item.mode ?? item.id.split(':')[0]) === 'paper');
   const paperSelected = paperExecutors.filter((item) => paperExecutorIds.includes(item.id));
   const paperExecutor = paperSelected[0];
   const selectedInstallation = paperExecutor === undefined
@@ -206,7 +215,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
   const canStart = (account !== undefined || paperTarget) && createdExecutorSessionId === undefined && !busy
     && paperCashOk && paperLeverageOk;
   /* 与 host 的判据逐字一致:只有 live + autonomous 才需要 allowed-once。 */
-  const riskRuleId = strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId ?? (paperTarget ? 'full-access' : undefined);
+  const riskRuleId = strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId ?? (paperTarget ? 'full-access' : 'human-approval');
   const needsLiveApproval = !paperTarget && account !== undefined && account.mode === 'live' && riskRuleId === 'full-access';
   const hasTarget = account !== undefined || paperTarget;
 
@@ -282,43 +291,64 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
     }
   }
 
+  /**
+   * 新执行会话的唯一创建路径：直接写 session.v1.jsonl，不再经过旧 TradingRuntime。
+   * 没有 Executor Session 可启动的第二跳 —— create 返回时 loop 已经 attach。
+   */
   async function startExecutorSession(): Promise<void> {
     if (!hasTarget) return;
     setBusy(true);
     setError(undefined);
-    let created: { id: string } | undefined;
     try {
-      const execution: CreateExecutorSessionExecution = paperTarget
-        ? {
-          kind: 'paper',
-          accounts: paperSelected.map((target) => ({
+      const executorSessionId = newExecutorSessionId();
+      const executors = paperTarget
+        ? paperSelected.map((target) => {
+          const pluginId = target.venue ?? target.source ?? target.id.split(':')[1] ?? 'unknown';
+          const venue = target.venue ?? target.id.split(':')[1] ?? 'unknown';
+          const kind = target.kind ?? target.marketType ?? (target.market === 'perp' ? 'perp' : 'spot');
+          const leverage = (target.supportsLeverage ?? target.market === 'perp') && paperLeverage.trim() !== ''
+            ? Number(paperLeverage)
+            : undefined;
+          return {
             executorId: target.id,
+            pluginId,
+            kind,
+            mode: 'paper' as const,
+            accountId: `paper:${executorSessionId}:${target.id.replaceAll(':', '-')}`,
+            venue,
+            accountRef: `paper:${executorSessionId}:${target.id}`,
             initialCash: Number(paperCash),
-            ...((target.supportsLeverage ?? target.market === 'perp') && paperLeverage.trim() !== '' ? { leverage: Number(paperLeverage) } : {}),
-          })),
-        }
-        : executionForAccount(account!);
-      const executorSession = await api.createExecutorSession({
-        strategyId: strategy.strategy.id,
-        execution,
-        // 名字按「策略 + 第几条」生成:同名 Executor Session 在同一个 Strategy 里会被 host 拒绝
-        // (slug-taken),序号让它默认就是可用的。
-        name: `${strategy.name} · Executor Session ${strategy.executorSessions.length + 1}`,
-        // 策略级风控优先:用户在向导里选的模式/上限才是这个策略的执行口径。
-        riskRuleId: strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId ?? 'full-access',
-        ...(strategy.strategy.riskRuleConfig === undefined ? {} : { riskRuleConfig: strategy.strategy.riskRuleConfig }),
-      });
-      created = executorSession;
-      setCreatedExecutorSessionId(executorSession.id);
-      if (needsLiveApproval) await api.startExecutorSession(executorSession.id, 'allowed-once');
-      else await api.startExecutorSession(executorSession.id);
-      onStarted(executorSession.id);
+            ...(leverage === undefined ? {} : { leverage }),
+          };
+        })
+        : (() => {
+          const info = allExecutors.find((entry) => entry.id === account!.executorId);
+          const pluginId = info?.venue ?? account!.executorId.split(':')[1] ?? 'unknown';
+          return [{
+            executorId: account!.executorId,
+            pluginId,
+            kind: info?.kind ?? info?.marketType ?? 'spot',
+            mode: 'live' as const,
+            accountId: account!.id,
+            venue: info?.venue ?? account!.executorId.split(':')[1] ?? 'unknown',
+            accountRef: account!.id,
+          }];
+        })();
+      const header: ExecutorSessionHeader = {
+        type: 'executor-session', version: 1, executorSessionId, createdAt: Date.now(), origin: 'human',
+        clock: { schedule: { kind: 'every', everyMs: 60_000 } },
+        compose: { executors },
+        risk: {
+          mode: strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId ?? (paperTarget ? 'full-access' : 'human-approval'),
+          limits: riskLimitsOf(strategy.strategy.riskRuleConfig) as unknown as Record<string, unknown>,
+        },
+      };
+      const created = await createExecutorSession(header, strategy.strategy.attachedSessionId, strategy.strategy.id);
+      setCreatedExecutorSessionId(created.executorSessionId);
+      onStarted(created.executorSessionId);
+      onClose();
     } catch (caught) {
-      if (created !== undefined && isRiskRuleMissing(caught)) {
-        setMissingRule({ executorSessionId: created.id, ruleId: riskRuleId ?? 'human-approval' });
-      } else {
-        setError(messageOf(caught, t));
-      }
+      setError(messageOf(caught, t));
     } finally {
       setBusy(false);
     }

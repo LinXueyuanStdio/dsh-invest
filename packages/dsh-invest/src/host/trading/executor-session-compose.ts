@@ -12,7 +12,7 @@ export interface SessionSeed {
   readonly pending: readonly ProjectedInboxItem[];
   readonly lastTickAt: number | undefined;
   readonly tickSeq: number;
-  /** 旧日志已停止时不再启动 clock，避免迁移后的只读会话继续追加 turn。 */
+  /** 已停止的日志不再启动 clock，避免只读会话继续追加 turn。 */
   readonly terminal: boolean;
   /** 用户显式暂停：保留 compose/market 但不派发 tick。 */
   readonly paused: boolean;

@@ -13,8 +13,6 @@
 
 import { createElement, type ReactElement } from 'react';
 import type { PageRenderProps } from '../invest/pages.ts';
-import type { TradingApi } from '../trading-api.ts';
-import { ExecutorSessionWorkspace } from '../components/session-workspace.tsx';
 import { ExecutorSessionPage } from '../executor-session-page.tsx';
 
 /** 页面 kind（`pages.register` / `pages.open` 的同一个值）。 */
@@ -25,8 +23,6 @@ export interface ExecutorSessionPageParams {
   readonly executorSessionId: string;
   /** 会话名字；页面栈的 `title` 与失败提示用，正文标题仍由 surface 自己画。 */
   readonly name?: string;
-  /** 测试/单独挂载时的客户端；缺省取页面壳上的 `trading`。 */
-  readonly api?: TradingApi;
 }
 
 /**
@@ -34,23 +30,11 @@ export interface ExecutorSessionPageParams {
  * @param props - 页面栈的渲染入参；`params` 见 {@link ExecutorSessionPageParams}。
  * @returns 执行会话正文；返回键由 surface 标题行画。
  */
-export function ExecutorSessionPageView({ params, back, t, locale }: PageRenderProps<ExecutorSessionPageParams>): ReactElement {
-  const api = params.api;
+export function ExecutorSessionPageView({ params, back, t }: PageRenderProps<ExecutorSessionPageParams>): ReactElement {
   return createElement(ExecutorSessionPage, {
     executorSessionId: params.executorSessionId,
     onBack: back,
     t,
-    /*
-     * 迁移后的读取接口不可用（旧 host 的同版本路由、或 executor 服务没起）时，
-     * 退回原来那条工作区详情：至少不让整页只剩错误与重试。底页的局部视图也
-     * 走同一条 fallback，所以两条路径看到的是同一份旧界面。
-     */
-    fallback: createElement(ExecutorSessionWorkspace, {
-      t,
-      executorSessionId: params.executorSessionId,
-      ...(api === undefined ? {} : { api }),
-      ...(locale === undefined ? {} : { locale }),
-    }),
   });
 }
 

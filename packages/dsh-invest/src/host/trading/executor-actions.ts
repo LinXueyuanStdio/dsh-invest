@@ -75,6 +75,7 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
       properties: {
         header: { type: 'object' },
         agentSessionId: { type: 'string' },
+        strategyId: { type: 'string' },
       },
     },
     run: async (args, context) => {
@@ -88,6 +89,7 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
       return api.create({
         header: header as never,
         ...(agentSessionId === undefined || agentSessionId === '' ? {} : { agentSessionId }),
+        ...(typeof value['strategyId'] === 'string' && value['strategyId'] !== '' ? { strategyId: value['strategyId'] } : {}),
       });
     },
   });

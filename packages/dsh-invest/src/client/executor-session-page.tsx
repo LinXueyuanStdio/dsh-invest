@@ -1,6 +1,6 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { createSessionUiState, reduceSessionUi, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import type { EquityPoint } from '../shared/trading/index.ts';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
@@ -14,13 +14,11 @@ export interface ExecutorSessionPageProps {
   readonly executorSessionId: string;
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
   onBack?(): void;
-  /** HTTP 不可用（旧部署/测试替身）时退回旧详情页；迁移成功后走新 surface。 */
-  readonly fallback?: ReactNode;
   /** 标的搜索弹窗的文案；缺省用字典回退（英文）。 */
   readonly t?: Translate;
 }
 
-export function ExecutorSessionPage({ executorSessionId, onBack, fallback, t }: ExecutorSessionPageProps): ReactElement {
+export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSessionPageProps): ReactElement {
   /* 下面这三条文案是页面外壳的；正文的 t 由 SessionShell 再收一次并下传。 */
   const translate = t ?? fallbackTranslate;
   const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
@@ -197,12 +195,6 @@ export function ExecutorSessionPage({ executorSessionId, onBack, fallback, t }: 
   }, [view, instruments]);
 
   if (error !== undefined) {
-    if (fallback !== undefined) return (
-      <>
-        <p className="dsh-invest-executor-session-page-error" role="status">{translate('executor.page.fallbackNotice', { error })}</p>
-        {fallback}
-      </>
-    );
     return (
       <div className="dsh-invest-executor-session-page-error" role="alert">
         <p>{translate('executor.page.loadFailed', { error })}</p>

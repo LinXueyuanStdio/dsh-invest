@@ -8,7 +8,7 @@
  */
 
 import type { ReactElement } from 'react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ExecutorSessionLauncher } from '../../src/client/components/session-launcher.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
@@ -38,6 +38,32 @@ function mountDialog(element: ReactElement) {
 afterEach(() => { document.body.innerHTML = ''; });
 
 const t = (key: string): string => key;
+
+/** 新创建路径走 fetch；测试只关心 POST body 与服务端响应。 */
+let createBodies: Array<{ header: any }> = [];
+let createHandler: (body: unknown) => Promise<Response> = async (body) => new Response(
+  JSON.stringify({ executorSessionId: (body as { header?: { executorSessionId?: string } }).header?.executorSessionId ?? 'session-new' }),
+  { status: 200, headers: { 'content-type': 'application/json' } },
+);
+const lastHeader = (): any => createBodies.at(-1)?.header;
+
+beforeEach(() => {
+  createBodies = [];
+  createHandler = async (body) => new Response(
+    JSON.stringify({ executorSessionId: (body as { header?: { executorSessionId?: string } }).header?.executorSessionId ?? 'session-new' }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/executor-sessions') && (init?.method ?? 'GET') === 'POST') {
+      const body = JSON.parse(String(init?.body));
+      createBodies.push(body);
+      return createHandler(body);
+    }
+    if (url.endsWith('/executor-sessions')) return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+});
 
 const ENGINE = {
   id: 'builtin:simple', label: 'Built-in spot', sources: ['BINANCE', 'BINANCE_TESTNET'],
@@ -101,13 +127,12 @@ describe('ExecutorSessionLauncher', () => {
   });
 
   test('accepts an injected account list and falls back to the account default rule', async () => {
-    const createExecutorSession = vi.fn(async () => ({ id: 'session-default' }));
-    const startExecutorSession = vi.fn(async () => ({ id: 'session-default' }));
     const strategy = strategyOf({ strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } } });
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ createExecutorSession, startExecutorSession })} strategy={strategy} accounts={[account() as never]} onClose={vi.fn()} onStarted={vi.fn()} />);
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api()} strategy={strategy} accounts={[account() as never]} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(createExecutorSession).toHaveBeenCalledWith(expect.objectContaining({ riskRuleId: 'full-access', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } }));
+    expect(lastHeader().risk).toMatchObject({ mode: 'full-access', limits: { symbolAllowlist: ['BTC/USDT'] } });
+    expect(lastHeader().compose.executors[0]).toMatchObject({ executorId: 'testnet:binance:spot', mode: 'live', accountId: 'a1' });
     view.unmount();
   });
 
@@ -133,192 +158,107 @@ describe('ExecutorSessionLauncher', () => {
   });
 
   test('starts a paper executorSession from a paper executor without a confirmation', async () => {
-    const createExecutorSession = vi.fn(async () => ({ id: 'session-new' }));
-    const startExecutorSession = vi.fn(async () => ({ id: 'session-new' }));
     const onStarted = vi.fn();
     const listExecutors = vi.fn(async () => ([
-      { id: 'paper:binance:usdm', modes: ['paper'], mode: 'paper', market: 'perp' },
+      { id: 'paper:binance:usdm', kind: 'perp', modes: ['paper'], mode: 'paper', market: 'perp', venue: 'binance' },
     ]));
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ createExecutorSession, startExecutorSession, listExecutors })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listExecutors })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
-    // 账户来自策略配置:两枚 chips,没有可点的选择按钮。
     expect(view.queryAll('.dsh-invest-session-account')).toHaveLength(2);
     expect(view.query('[data-account="a1"]')?.getAttribute('data-active')).toBe('true');
     expect(view.text()).toContain('trading.session.accountFromStrategy');
-    // paper 不需要实盘确认。
     expect(view.query('[data-testid="session-live-approval"]')).toBeNull();
-    // live 的校验只有账户这一项:实盘不需要回测引擎。
     expect(view.query('[data-check="engine"]')).toBeNull();
     expect(view.query('[data-check="account"]')?.getAttribute('data-ok')).toBe('true');
 
-    // 选择 paper 执行器;起始资金默认 10000。
     await flush(() => { setInput(view.query('[data-testid="session-paper-executor"]') as HTMLSelectElement, 'paper:binance:usdm'); });
     expect(view.query('[data-testid="session-paper-cash"]')).not.toBeNull();
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(createExecutorSession).toHaveBeenCalledWith({
-      strategyId: 'p1',
-      execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:usdm', initialCash: 10000 }] },
-      name: 'Main · Executor Session 1',
-      riskRuleId: 'full-access',
-      riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 } },
-    });
-    expect(startExecutorSession).toHaveBeenCalledWith('session-new');
-    expect(onStarted).toHaveBeenCalledWith('session-new');
+    expect(lastHeader().compose.executors).toEqual([
+      expect.objectContaining({ executorId: 'paper:binance:usdm', pluginId: 'binance', kind: 'perp', mode: 'paper', initialCash: 10000 }),
+    ]);
+    expect(lastHeader().risk).toMatchObject({ mode: 'full-access' });
+    expect(onStarted).toHaveBeenCalledWith(expect.stringMatching(/^es_/));
     view.unmount();
   });
 
-  test('selects multiple paper markets and sends one account list', async () => {
-    const createExecutorSession = vi.fn(async () => ({ id: 'session-multi' }));
+  test('selects multiple paper markets and sends one executor list', async () => {
     const listExecutors = vi.fn(async () => [
-      { id: 'paper:binance:spot', modes: ['paper'], mode: 'paper', market: 'spot' },
-      { id: 'paper:binance:usdm', modes: ['paper'], mode: 'paper', market: 'perp' },
+      { id: 'paper:binance:spot', kind: 'spot', modes: ['paper'], mode: 'paper', market: 'spot', venue: 'binance' },
+      { id: 'paper:binance:usdm', kind: 'perp', modes: ['paper'], mode: 'paper', market: 'perp', venue: 'binance' },
     ]);
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ createExecutorSession, listExecutors })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listExecutors })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     const select = view.query('[data-testid="session-paper-executor"]') as HTMLSelectElement;
     for (const option of Array.from(select.options)) option.selected = true;
     await flush(() => { select.dispatchEvent(new Event('change', { bubbles: true })); });
     await flush(() => { setInput(view.query('[data-testid="session-paper-cash"]') as HTMLInputElement, '2500'); setInput(view.query('[data-testid="session-paper-leverage"]') as HTMLInputElement, '3'); });
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(createExecutorSession).toHaveBeenCalledWith(expect.objectContaining({
-      execution: {
-        kind: 'paper',
-        accounts: [
-          { executorId: 'paper:binance:spot', initialCash: 2500 },
-          { executorId: 'paper:binance:usdm', initialCash: 2500, leverage: 3 },
-        ],
-      },
-    }));
-    view.unmount();
-  });
-
-  /*
-   * 实盘 + 自动模式:host 要求 `allowed-once`(一次人类明确确认),否则启动必然失败,
-   * 只留下一条占着账户的 `created` Executor Session。所以确认是勾选出来的,不是默认值。
-   */
-  test('offers an explicit downgrade when the selected rule is missing', async () => {
-    let calls = 0;
-    const startExecutorSession = vi.fn(async () => {
-      calls += 1;
-      if (calls === 1) {
-        const error = new Error('risk-rule-missing') as Error & { code: string };
-        error.code = 'risk-rule-missing';
-        throw error;
-      }
-      return { id: 'session-new' };
-    });
-    const onStarted = vi.fn();
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ startExecutorSession })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
-    await flush(() => {});
-    await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="risk-rule-fallback"]')).not.toBeNull();
-    await flush(() => { (view.query('[data-testid="risk-rule-fallback"]') as HTMLButtonElement).click(); });
-    expect(startExecutorSession).toHaveBeenLastCalledWith('session-new', undefined, 'human-approval');
-    expect(onStarted).toHaveBeenCalledWith('session-new');
+    const executors = lastHeader().compose.executors;
+    expect(executors).toHaveLength(2);
+    expect(executors.map((entry: { mode: string; initialCash: number }) => [entry.mode, entry.initialCash])).toEqual([
+      ['paper', 2500], ['paper', 2500],
+    ]);
+    expect(executors[1].leverage).toBe(3);
     view.unmount();
   });
 
   test('falls back to human-approval when neither strategy nor account names a rule', async () => {
-    const startExecutorSession = vi.fn(async () => {
-      const error = new Error('risk-rule-missing') as Error & { code: string };
-      error.code = 'risk-rule-missing';
-      throw error;
-    });
     const strategy = strategyOf({
       accounts: [account({ defaultRiskRuleId: undefined as never })],
       strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } },
     });
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ startExecutorSession })} strategy={strategy} onClose={vi.fn()} onStarted={vi.fn()} />);
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api()} strategy={strategy} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
+    await flush(() => { (view.query('[data-testid="session-live-approval"]') as HTMLInputElement | null)?.click(); });
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="risk-rule-fallback"]')).not.toBeNull();
-    view.unmount();
-  });
-
-  test('falls back to human-approval in the dialog when the strategy has no rule id', async () => {
-    const startExecutorSession = vi.fn(async () => {
-      const error = new Error('risk-rule-missing') as Error & { code: string };
-      error.code = 'risk-rule-missing';
-      throw error;
-    });
-    const strategy = strategyOf({ strategy: { id: 'p1', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'] } } } });
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ startExecutorSession })} strategy={strategy} onClose={vi.fn()} onStarted={vi.fn()} />);
-    await flush(() => {});
-    await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(view.query('[data-testid="risk-rule-fallback"]')).not.toBeNull();
-    view.unmount();
-  });
-
-  test('reports a failed downgrade instead of pretending the executorSession started', async () => {
-    let calls = 0;
-    const startExecutorSession = vi.fn(async () => {
-      calls += 1;
-      if (calls === 1) {
-        const error = new Error('risk-rule-missing') as Error & { code: string };
-        error.code = 'risk-rule-missing';
-        throw error;
-      }
-      throw new Error('still broken');
-    });
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ startExecutorSession })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
-    await flush(() => {});
-    await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    await flush(() => { (view.query('[data-testid="risk-rule-fallback"]') as HTMLButtonElement).click(); });
-    expect(view.text()).toContain('still broken');
+    expect(lastHeader().risk.mode).toBe('human-approval');
+    expect(view.query('[data-testid="risk-rule-fallback"]')).toBeNull();
     view.unmount();
   });
 
   test('requires an explicit live-autonomous confirmation before starting', async () => {
-    const createExecutorSession = vi.fn(async () => ({ id: 'session-live' }));
-    const startExecutorSession = vi.fn(async () => ({ id: 'session-live' }));
     const onStarted = vi.fn();
     const live = strategyOf({ accounts: [account({ id: 'lv', label: 'Live', mode: 'live', defaultRiskRuleId: 'full-access' })] });
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ createExecutorSession, startExecutorSession })} strategy={live} onClose={vi.fn()} onStarted={onStarted} />);
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api()} strategy={live} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
     const start = view.query('.dsh-invest-session-start') as HTMLButtonElement;
     expect(view.query('[data-testid="session-live-approval"]')).not.toBeNull();
     expect(view.text()).toContain('trading.session.confirmLive');
     expect(start.disabled).toBe(true);
-    expect(view.query('[data-testid="session-disabled-reason"]')?.textContent).toBe('trading.session.confirmLive');
     await flush(() => { start.click(); });
-    expect(createExecutorSession).not.toHaveBeenCalled();
+    expect(createBodies).toHaveLength(0);
 
     await flush(() => { (view.query('[data-testid="session-live-approval"]') as HTMLInputElement).click(); });
     expect(start.disabled).toBe(false);
     await flush(() => { start.click(); });
-    expect(createExecutorSession).toHaveBeenCalledWith({ strategyId: 'p1', execution: { kind: 'live', accountId: 'lv' }, name: 'Main · Executor Session 1', riskRuleId: 'full-access', riskRuleConfig: { limits: { symbolAllowlist: ['BTC/USDT'], maxOrderNotional: 1000 } } });
-    expect(startExecutorSession).toHaveBeenCalledWith('session-live', 'allowed-once');
-    expect(onStarted).toHaveBeenCalledWith('session-live');
+    expect(lastHeader().risk.mode).toBe('full-access');
+    expect(lastHeader().compose.executors[0]).toMatchObject({ mode: 'live', accountId: 'lv' });
+    expect(onStarted).toHaveBeenCalledWith(expect.stringMatching(/^es_/));
     view.unmount();
   });
 
-  test('keeps the dialog open with the error when create or start fails', async () => {
+  test('keeps the dialog open with the error when create fails', async () => {
     const onStarted = vi.fn();
-    const createFailed = mountDialog(<ExecutorSessionLauncher t={t} api={api({ async createExecutorSession() { throw new Error('create down'); } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
+    createHandler = async () => { throw new Error('create down'); };
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api()} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
-    await flush(() => { (createFailed.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(createFailed.text()).toContain('create down');
-    expect(createFailed.query('[role="dialog"]')).not.toBeNull();
+    await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
+    expect(view.text()).toContain('create down');
+    expect(view.query('[role="dialog"]')).not.toBeNull();
     expect(onStarted).not.toHaveBeenCalled();
-    createFailed.unmount();
-
-    const startFailed = mountDialog(<ExecutorSessionLauncher t={t} api={api({ async startExecutorSession() { throw 'start down'; } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
-    await flush(() => {});
-    await flush(() => { (startFailed.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(startFailed.text()).toContain('start down');
-    expect(startFailed.query('[role="dialog"]')).not.toBeNull();
-    expect(onStarted).not.toHaveBeenCalled();
-    startFailed.unmount();
+    view.unmount();
   });
 
   test('shows the starting state while create is pending', async () => {
-    let release: ((executorSession: unknown) => void) | undefined;
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ async createExecutorSession() { return new Promise((resolve) => { release = resolve; }); } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
+    let release: ((response: Response) => void) | undefined;
+    createHandler = () => new Promise<Response>((resolve) => { release = resolve; });
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api()} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
     await flush(() => {});
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
     expect(view.text()).toContain('trading.session.starting');
     expect((view.query('.dsh-invest-session-start') as HTMLButtonElement).disabled).toBe(true);
-    release!({ id: 'session-new' });
+    release!(new Response(JSON.stringify({ executorSessionId: 'session-new' }), { status: 200, headers: { 'content-type': 'application/json' } }));
     await flush(() => {});
     view.unmount();
   });
@@ -416,32 +356,16 @@ describe('ExecutorSessionLauncher', () => {
     noEngine.unmount();
   });
 
-  test('localizes host error codes and offers the created executorSession after a failed start', async () => {
-    const createExecutorSession = vi.fn(async () => ({ id: 'r1' }));
-    const startExecutorSession = vi.fn(async () => { throw new Error('approval-rejected'); });
+  test('localizes host error codes from create', async () => {
+    createHandler = async () => { throw new Error('approval-rejected'); };
     const onStarted = vi.fn();
-    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ createExecutorSession, startExecutorSession })} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api()} strategy={strategyOf()} onClose={vi.fn()} onStarted={onStarted} />);
     await flush(() => {});
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(createExecutorSession).toHaveBeenCalledTimes(1);
-    // 机器码不能原样丢给用户,要走与 Executor Session 页同一张错误码表。
     expect(view.text()).toContain('trading.error.approvalRejected');
     expect(view.text()).not.toContain('approval-rejected');
     expect(onStarted).not.toHaveBeenCalled();
-    // 再点「开始」只会又建一条 Executor Session(session-active),所以主按钮停用,改由打开已创建的那条接手。
-    expect((view.query('.dsh-invest-session-start') as HTMLButtonElement).disabled).toBe(true);
-    const open = view.query('.dsh-invest-session-open') as HTMLButtonElement;
-    expect(open).not.toBeNull();
-    await flush(() => { open.click(); });
-    expect(onStarted).toHaveBeenCalledWith('r1');
     view.unmount();
-
-    const slugTaken = mountDialog(<ExecutorSessionLauncher t={t} api={api({ async createExecutorSession() { throw new Error('slug-taken'); } })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
-    await flush(() => {});
-    await flush(() => { (slugTaken.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
-    expect(slugTaken.text()).toContain('trading.error.slugTaken');
-    expect(slugTaken.text()).not.toContain('slug-taken');
-    slugTaken.unmount();
   });
 
   test('clears a stale estimate error when a later estimate succeeds', async () => {

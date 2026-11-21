@@ -461,6 +461,12 @@ export const DICT_ZH = {
   'trading.strategies.title': '策略',
   'trading.strategies.all': '全部策略',
   'trading.sessions.empty': '还没有执行会话。',
+  'trading.sessions.new': '执行会话',
+  'trading.sessions.newEmpty': '还没有新执行会话。',
+  'trading.sessions.legacy': '旧记录（回测 / 旧版）',
+  'trading.sessions.backtest': '回测记录',
+  'trading.sessions.refresh': '刷新',
+  'trading.sessions.newHint': '来自 session.v1.jsonl',
   'trading.sessions.noMatch': '没有匹配的执行会话。',
   'trading.sessions.search': '搜索执行会话',
   'trading.sessions.sort': '最新',
@@ -1027,6 +1033,7 @@ export const DICT_ZH = {
   'trading.session.status.paused': '已暂停',
   'trading.session.status.stopped': '已停止',
   'trading.session.status.interrupted': '已中断',
+  'trading.session.status.failed': '失败',
 
   'trading.error.orderUnknown': '订单状态未知，先对账再重试。',
 
@@ -1619,7 +1626,7 @@ export const DICT_ZH = {
    */
   'executor.page.loading': '正在读取执行会话…',
   'executor.page.loadFailed': '执行会话读取失败：{error}',
-  'executor.page.fallbackNotice': '迁移后的执行会话读取失败（{error}），当前显示旧详情。',
+  'executor.page.fallbackNotice': '执行会话读取失败（{error}），当前显示旧详情。',
   'executor.page.equityFailed': '读取权益曲线失败（HTTP {status}）',
 } satisfies Record<string, string>;
 
