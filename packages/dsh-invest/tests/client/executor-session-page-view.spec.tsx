@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ExecutorSessionPageView, type ExecutorSessionPageParams } from '../../src/client/pages/executor-session-page.tsx';
-import { translatorFor } from 'dsh-invest-executor-session-ui';
+import { ALL_DICT_ZH, interpolate } from '../../src/client/i18n.ts';
 import { flush, mount } from './helpers/kit.ts';
 
-const t = translatorFor('zh');
+const t = (key: string, params?: Record<string, string | number>) => interpolate(ALL_DICT_ZH[key] ?? key, params);
 
 /** 迁移后 surface 要的最小 wire view。 */
 const sessionView = {
@@ -45,6 +45,24 @@ describe('ExecutorSessionPageView', () => {
     expect(view.query('[data-session-shell]')).not.toBeNull();
     expect(view.text()).toContain('Executor Session 1');
     for (const label of ['对话', '轨迹', '交易详情', '订单历史', '成交历史']) expect(view.text()).toContain(label);
+    view.unmount();
+  });
+
+  test('首屏加载是带返回键的会话骨架，不是白底白字', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => { /* keep loading */ })));
+    const back = vi.fn();
+    const view = mount(<ExecutorSessionPageView params={params()} back={back} t={t} />);
+    await flush(async () => { await Promise.resolve(); });
+
+    const loading = view.query('[data-executor-session-loading]');
+    expect(loading).not.toBeNull();
+    expect(loading?.getAttribute('aria-busy')).toBe('true');
+    expect(view.text()).toContain('正在加载执行会话…');
+    expect(view.query('[data-loading-back]')).not.toBeNull();
+    expect(view.query('.dsh-invest-executor-session-loading-dock')).not.toBeNull();
+
+    await flush(() => { (view.query('[data-loading-back]') as HTMLButtonElement).click(); });
+    expect(back).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 
