@@ -401,6 +401,7 @@ export const DICT_EN = {
   'executor.chat.clock.every': 'One tick every {kind}',
   'executor.chat.clock.second60': '60 seconds',
   'executor.chat.clock.lastTick': 'last tick {time}',
+  'executor.chat.fill.status': 'Filled',
   'executor.chat.fill.title': 'Fill report',
   'executor.chat.fill.titled': '{instrument} filled',
   'executor.chat.fill.fee': 'Fee {fee}',

@@ -58,8 +58,8 @@ test.describe('US-35 真实 rich 对话流', () => {
     await submit.click();
 
     // clock 默认 60s 一次；等订单/成交事件真实到达。
-    await expect(shell.locator('[data-kind="venue"]').first()).toBeVisible({ timeout: 120_000 });
-    await expect(shell.locator('[data-chat-fill]').first()).toBeVisible({ timeout: 30_000 });
+    await expect(shell.locator('[data-kind="venue"]:visible').first()).toBeVisible({ timeout: 120_000 });
+    await expect(shell.locator('[data-chat-fill]:visible').first()).toBeVisible({ timeout: 30_000 });
 
     // 事件已超过一页：加载更早，行数增加。
     const earlier = shell.locator('[data-load-earlier]');

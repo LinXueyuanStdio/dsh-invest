@@ -74,6 +74,66 @@ it('renders action, order, fill, and turn facts as cards instead of raw event na
   expect(compact).not.toContain('data-chat-fill');
 });
 
+
+
+it('collapses turn start and end into one divider', () => {
+  const base = sessionView();
+  const view = {
+    ...base,
+    approvals: [],
+    activity: [
+      { seq: 1, time: 1, type: 'turn/start', data: { turn: 3, cause: 'bar', barCount: 2 } },
+      { seq: 2, time: 2, type: 'turn/end', data: { turn: 3, reason: 'completed' } },
+    ],
+  };
+  const rows = buildChatRows(view);
+  const turns = rows.filter((row) => row.kind === 'turn');
+  expect(turns).toHaveLength(1);
+  expect(turns[0]!.meta?.join(' ')).toContain('2 根 bar');
+  expect(turns[0]!.meta?.join(' ')).toContain('正常完成');
+  const html = renderToStaticMarkup(<ChatView view={view} mode="balanced" onMode={() => {}} />);
+  expect((html.match(/data-chat-turn/g) ?? []).length).toBe(1);
+  expect(html).not.toContain('第 3 轮结束');
+});
+
+it('collapses one order lifecycle into one card and keeps the stage trail in detailed', () => {
+  const base = sessionView();
+  const executorId = base.executors[0]!.executorId;
+  const order = (seq: number, type: string): { seq: number; time: number; type: string; data: Record<string, unknown> } => ({
+    seq, time: seq, type,
+    data: {
+      clientOrderId: 'c-merge', executorId, accountId: 'a1', instrument: 'BTCUSDT', side: 'buy',
+      qty: '0.05', price: '68420', filledQty: type === 'order/filled' ? '0.05' : type === 'order/partial' ? '0.02' : '0',
+    },
+  });
+  const view = {
+    ...base,
+    approvals: [],
+    activity: [
+      order(1, 'order/ack'), order(2, 'order/partial'), order(3, 'order/filled'),
+      { seq: 4, time: 4, type: 'fill/fill', data: { fillId: 'f-merge', clientOrderId: 'c-merge', executorId, accountId: 'a1', instrument: 'BTCUSDT', side: 'buy', qty: '0.05', price: '68420', fee: '0.2', source: 'session' } },
+    ],
+  };
+  const rows = buildChatRows(view);
+  const merged = rows.filter((row) => row.orderKey === 'c-merge');
+  expect(merged).toHaveLength(1);
+  expect(merged[0]!.stages).toHaveLength(3);
+  expect(merged[0]!.status?.label).toBe('已成交');
+
+  const detailed = renderToStaticMarkup(<ChatView view={view} mode="detailed" onMode={() => {}} />);
+  expect(detailed).toContain('data-chat-stages');
+  expect(detailed).toContain('已受理 → 部分成交 → 已成交');
+  expect(detailed).toContain('手续费 0.2');
+  const balanced = renderToStaticMarkup(<ChatView view={view} mode="balanced" onMode={() => {}} />);
+  expect(balanced).not.toContain('data-chat-stages');
+
+  // 卡片状态移到 head 右侧；aside 只留 actor/time/event。
+  const card = mount(<ChatView view={view} mode="balanced" onMode={() => {}} />);
+  expect(card.query('[data-kind="venue"] .dsh-invest-executor-session-chat-head [data-chat-status]')).not.toBeNull();
+  expect(card.query('[data-kind="venue"] .dsh-invest-executor-session-chat-aside [data-chat-status]')).toBeNull();
+  card.unmount();
+});
+
 it('does not draw an empty user bubble in balanced or compact', () => {
   const view = sessionView();
   for (const mode of ['balanced', 'compact'] as const) {
