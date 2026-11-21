@@ -1355,9 +1355,9 @@ export const DICT_ZH = {
   'vela.panel.detail': '标的详情',
 
   'onboarding.market.cn': 'A股/ETF',
-  'onboarding.market.us': '美股（需 FMP Key）',
+  'onboarding.market.us': '美股',
   'onboarding.market.crypto': '加密',
-  'onboarding.market.hk': '港股（需长桥凭据）',
+  'onboarding.market.hk': '港股',
   'onboarding.market.prediction': '预测市场',
   'onboarding.market.none': '未选择',
   'onboarding.goal.watch': '先看盘',

@@ -55,13 +55,15 @@ test.describe('首次引导', () => {
     await forgetOnboarding();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
-    await passModalGates(page);
     await openChart(page);
     const narrow = onboardingDialog(page);
     await expect(narrow).toBeVisible({ timeout: 20_000 });
-    await passModalGates(page);
+    // 只关宿主的「Get started / API key」门；`passModalGates` 会把引导弹窗也一并关掉。
+    const gate = page.getByRole('dialog', { name: /Get started|开始使用/ });
+    if (await gate.count() > 0) {
+      await gate.getByRole('button', { name: /^Close$|^关闭$/ }).first().click({ timeout: 4000 }).catch(() => {});
+    }
     await narrow.locator('.dsh-invest-onboarding-footer').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: testInfo.outputPath('onboarding-narrow.png') });
     await narrow.screenshot({ path: testInfo.outputPath('onboarding-narrow-dialog.png') });
     await expect(narrow.locator('[data-market="cn"]')).toBeVisible();
   });

@@ -257,7 +257,11 @@ export function InvestTab({
                 {...(pages === undefined ? {} : { pages })}
                 {...globalPanel ? { navigate: (path: string) => { shell.setPath(path); } } : {}}
               />
-              <OnboardingHost t={kit.t} {...(workspace === undefined ? {} : { workspace })} />
+              <OnboardingHost
+                t={kit.t}
+                autoOpen={!globalPanel}
+                {...(workspace === undefined ? {} : { workspace })}
+              />
             </>
           )}
     </InvestErrorBoundary>

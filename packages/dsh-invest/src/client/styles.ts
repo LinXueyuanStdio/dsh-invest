@@ -16436,10 +16436,20 @@ const CSS = `
   flex-direction: column;
   min-height: 0;
   max-height: min(88vh, 760px);
+  overflow: hidden;
+}
+
+.dsh-invest-onboarding-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .dsh-invest-onboarding-layout {
   display: grid;
+  flex: 1 1 auto;
   grid-template-columns: minmax(0, 250px) minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
@@ -16448,6 +16458,7 @@ const CSS = `
 .dsh-invest-onboarding-hero {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 14px;
   padding: 22px 20px;
   background:
@@ -16556,6 +16567,7 @@ const CSS = `
 
 .dsh-invest-onboarding-main {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 16px;
   min-height: 0;
@@ -16713,12 +16725,13 @@ const CSS = `
 
 .dsh-invest-onboarding-footer {
   display: flex;
+  flex: none;
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
-  margin-top: auto;
-  padding-top: 10px;
+  padding: 10px 24px 16px;
   border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
+  background: var(--dsw-alias-bg-base, var(--dsw-alias-bg-layer-1, #fff));
 }
 
 .dsh-invest-onboarding-note {
@@ -16858,6 +16871,22 @@ const CSS = `
   .dsh-invest-onboarding-market-grid,
   .dsh-invest-onboarding-goal-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dsh-invest-onboarding-workspace {
+    flex-wrap: wrap;
+  }
+
+  .dsh-invest-onboarding-workspace-copy {
+    flex: 1 1 calc(100% - 26px);
+  }
+
+  .dsh-invest-onboarding-workspace > .dsh-invest-onboarding-link {
+    margin-left: auto;
+  }
+
+  .dsh-invest-onboarding-footer {
+    padding: 10px 16px 14px;
   }
 
   .dsh-invest-onboarding-actions {

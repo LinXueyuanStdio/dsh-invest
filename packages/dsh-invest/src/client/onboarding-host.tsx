@@ -183,6 +183,11 @@ export interface OnboardingHostProps {
   readonly t: Translate;
   /** 当前会话的工作区（绝对路径）。 */
   readonly workspace?: string;
+  /**
+   * 是否允许自动弹窗。两个席位都会挂这个容器；只让右侧 tab 席自动弹，
+   * 否则左栏面板先挂载时会先占住「已弹」标记，而它在窄屏被隐藏后弹窗就没人画。
+   */
+  readonly autoOpen?: boolean;
 }
 
 /**
@@ -192,6 +197,7 @@ export interface OnboardingHostProps {
  */
 export function OnboardingHost(props: OnboardingHostProps): ReactElement | null {
   const { t } = props;
+  const autoOpen = props.autoOpen ?? true;
   const [snapshot, setSnapshot] = useState<OnboardingSnapshot | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -267,7 +273,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
       if (!live) return;
       setSnapshot(next);
       const requested = currentInvestService()?.onboarding.getSnapshot().open === true;
-      if ((next.status === 'new' || requested) && !autoOpened.current && !dialogClaimed) {
+      if ((next.status === 'new' || requested) && autoOpen && !autoOpened.current && !dialogClaimed) {
         autoOpened.current = true;
         dialogClaimed = true;
         setOpen(true);
@@ -280,7 +286,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
       setSnapshot({ status: 'new', skill: 'unavailable' });
     });
     return () => { live = false; };
-  }, [ready]);
+  }, [ready, autoOpen]);
 
   /*
    * 一个隐藏的状态标记：e2e 与排障需要一个「组件到底挂上没有」的事实。
@@ -443,7 +449,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     : (runtime?.services.conversation === undefined ? t('onboarding.hint.legacy') : undefined);
 
   if (!open) {
-    const showReceipt = !seenReceipt && snapshot.status === 'started' && snapshot.profile !== undefined;
+    const showReceipt = autoOpen && !seenReceipt && snapshot.status === 'started' && snapshot.profile !== undefined;
     if (!showReceipt && (!showResume || typeof document === 'undefined')) return marker;
     if (showReceipt && typeof document !== 'undefined') {
       const body = receiptSymbol === undefined
