@@ -3,6 +3,7 @@ import { createSessionUiState, reduceSessionUi, type SessionUiAction, type Sessi
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import { readExecutorSessionView, submitExecutorSessionAction } from './executor-session-api.ts';
+import { loadDepthLevels } from './executor-depth.ts';
 import { withSessionHeader } from './session.ts';
 
 export interface ExecutorSessionPageProps {
@@ -104,17 +105,7 @@ export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSes
         : { ...action, capabilities: { ...action.capabilities, instruments: list } };
     }),
   };
-  const loadBook = async (venue: string, instrument: string) => {
-    const ticker = instrument.includes('/') ? instrument.replaceAll('/', '') : instrument;
-    const response = await fetch(`/dsh-invest/detail/${encodeURIComponent(venue)}/${encodeURIComponent(ticker)}/depth`, { headers: withSessionHeader() });
-    if (!response.ok) return [];
-    const body = await response.json() as { ok?: boolean; data?: { asks?: readonly { price: number; volume: number }[]; bids?: readonly { price: number; volume: number }[] } };
-    if (body.ok !== true || body.data === undefined) return [];
-    return [
-      ...(body.data.asks ?? []).map((level) => ({ price: String(level.price), qty: String(level.volume), side: 'ask' as const })),
-      ...(body.data.bids ?? []).map((level) => ({ price: String(level.price), qty: String(level.volume), side: 'bid' as const })),
-    ];
-  };
+  const loadBook = (venue: string, instrument: string) => loadDepthLevels(fetch, venue, instrument);
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
       <ExecutorSessionSurface view={surfaceView} ui={ui} onUi={onUi} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} />

@@ -23,25 +23,59 @@ const TABS: readonly { readonly tab: DockTab; readonly label: string }[] = [
 export function ComposerDock(props: ComposerDockProps): ReactElement {
   const { executors, ui, pendingApproval, onUi, children } = props;
   const bodyId = useId();
+  const tabId = (tab: DockTab): string => `${bodyId}-tab-${tab}`;
   function barClick(event: MouseEvent<HTMLDivElement>): void {
     const target = event.target as Element;
     if (target.closest('button, input, label, [data-dock-interactive]') !== null) return;
     onUi({ type: 'toggle-collapse' });
   }
   return (
-    <section className="dsh-invest-executor-session-dock" data-dock data-collapsed={ui.collapsed}>
-      <div className="dsh-invest-executor-session-dock-body" id={bodyId} data-dock-body><div className="dsh-invest-executor-session-dock-inner">{children}</div></div>
+    <section className="dsh-invest-executor-session-dock" data-dock data-collapsed={ui.collapsed} aria-label="交易面板">
+      <div
+        className="dsh-invest-executor-session-dock-body"
+        id={bodyId}
+        data-dock-body
+        role="tabpanel"
+        aria-labelledby={tabId(ui.dockTab)}
+        {...(ui.collapsed ? { inert: '' } : {})}
+      >
+        <div className="dsh-invest-executor-session-dock-inner">{children}</div>
+      </div>
       <div className="dsh-invest-executor-session-dock-bar" data-dock-bar onClick={barClick}>
-        <button type="button" data-dock-fold aria-expanded={!ui.collapsed} aria-controls={bodyId} onClick={() => onUi({ type: 'toggle-collapse' })}>
-          {ui.collapsed ? '⌄' : '⌃'}
+        <button
+          className="dsh-invest-executor-session-dock-fold"
+          type="button"
+          data-dock-fold
+          aria-expanded={!ui.collapsed}
+          aria-controls={bodyId}
+          aria-label={ui.collapsed ? '展开交易面板' : '折叠交易面板'}
+          title={ui.collapsed ? '展开交易面板' : '折叠交易面板'}
+          onClick={() => onUi({ type: 'toggle-collapse' })}
+        >
+          <svg className="dsh-invest-executor-session-dock-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="m6 15 6-6 6 6" />
+          </svg>
         </button>
-        {TABS.map((entry) => (
-          <button key={entry.tab} type="button" data-dock-tab={entry.tab} aria-selected={ui.dockTab === entry.tab} onClick={() => onUi({ type: 'select-tab', tab: entry.tab })}>
-            {entry.label}
-            {entry.tab === 'order' && pendingApproval ? <span data-dock-alert aria-label="有待审批" /> : null}
-          </button>
-        ))}
-        <span data-dock-interactive>
+        <div className="dsh-invest-executor-session-dock-tabs" role="tablist" aria-label="交易面板视图">
+          {TABS.map((entry) => (
+            <button
+              key={entry.tab}
+              type="button"
+              role="tab"
+              id={tabId(entry.tab)}
+              aria-selected={ui.dockTab === entry.tab}
+              aria-controls={bodyId}
+              data-dock-tab={entry.tab}
+              onClick={() => onUi({ type: 'select-tab', tab: entry.tab })}
+            >
+              <span>{entry.label}</span>
+              {entry.tab === 'order' && pendingApproval
+                ? <span className="dsh-invest-executor-session-dock-dot" data-dock-alert aria-hidden="true" />
+                : null}
+            </button>
+          ))}
+        </div>
+        <span className="dsh-invest-executor-session-dock-executor" data-dock-interactive>
           <ExecutorPicker
             executors={executors}
             selected={ui.selectedExecutorIds}

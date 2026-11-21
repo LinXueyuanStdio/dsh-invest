@@ -34,7 +34,7 @@ it('filters accounts without touching the executor selection', async () => {
   expect(renderToStaticMarkup(<AccountFilter accounts={[]} selected={[]} onToggle={() => {}} onAll={() => {}} />)).toContain('暂无账户');
 });
 
-it('renders the title, accounts, and a status badge in the header', () => {
+it('renders the title, accounts, and a status badge without a session summary line', () => {
   const view = sessionView();
   const ui = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), accountIds: view.accounts.map((a) => a.accountId) });
   const html = renderToStaticMarkup(<SessionHeader view={view} ui={ui} onUi={() => {}} />);
@@ -42,4 +42,7 @@ it('renders the title, accounts, and a status badge in the header', () => {
   expect(html).toContain('已连接到当前会话');
   expect(html).toContain('data-account-filter');
   expect(html).toContain('<h1');
+  expect(html).not.toContain('时钟运行中');
+  expect(html).not.toContain('根 bar');
+  expect(html).not.toContain('合并');
 });

@@ -62,6 +62,7 @@ test.describe('US-EXEC-UI 执行会话五 tab / 折叠 / 审批', () => {
     }
     await expect(shell.locator('[data-dock]')).toHaveAttribute('data-collapsed', 'false');
     await expect(shell.locator('[data-ticket-submit], [data-dock-prompt]').first()).toBeVisible({ timeout: 10_000 });
+    await expect(shell.locator('[data-ob-row]').first()).toBeVisible({ timeout: 10_000 });
     await page.screenshot({ path: testInfo.outputPath('us-executor-ui-dock.png'), fullPage: true });
 
     // 顶部账户筛选、执行器多选都用宿主 Menu。

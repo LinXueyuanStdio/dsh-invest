@@ -10,6 +10,16 @@ export interface LegacyMigrationResult {
   readonly failed: readonly { readonly id: string; readonly message: string }[];
 }
 
+export async function readLegacyFacts(
+  runtime: TradingRuntime,
+  session: ExecutorSession,
+): Promise<{ transactions: readonly Record<string, unknown>[]; positions: Awaited<ReturnType<TradingRuntime['readPositionSnapshots']>>; tradingAccounts: readonly import('../../shared/trading/index.ts').TradingAccount[] }> {
+  const transactions = (await runtime.readJournal(session.id, 'transactions')).records;
+  const positions = await runtime.readPositionSnapshots(session.id).catch(() => []);
+  const tradingAccounts = (await runtime.accounts.read()).items;
+  return { transactions, positions, tradingAccounts };
+}
+
 export async function migrateLegacySessions(options: {
   readonly runtime: TradingRuntime;
   readonly persistence: ExecutorSessionPersistence;

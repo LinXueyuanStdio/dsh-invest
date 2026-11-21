@@ -1,5 +1,5 @@
 import type { ApprovalView } from 'dsh-invest-executor-api';
-import { useState, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { formatRemainingMs } from './describe.ts';
 
 export type ApprovalPolicy = 'auto-reject' | 'auto-accept' | 'agent';
@@ -20,41 +20,72 @@ const STATUS: Readonly<Record<'approved' | 'rejected' | 'timeout', string>> = {
   approved: '已批准', rejected: '已拒绝', timeout: '已超时（自动处理）',
 };
 
+const POLICY_ATTR: Readonly<Record<ApprovalPolicy, string>> = {
+  'auto-reject': 'reject', 'auto-accept': 'accept', agent: 'agent',
+};
+
+function targetText(view: ApprovalView): string {
+  if (view.target.kind !== 'executor') return '组合会话';
+  return `${view.target.executorId} · ${view.target.accountId}`;
+}
+
 export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
   const { view, onDecide, busy, policy, onPolicyChange, onSimulateTimeout } = props;
-  const [draftPolicy, setDraftPolicy] = useState<ApprovalPolicy>(policy ?? 'auto-reject');
-  const effective = policy ?? draftPolicy;
+  const effective = policy ?? 'auto-reject';
   const decided = view.outcome !== undefined;
   const disabled = busy === true || decided;
   return (
     <section className="dsh-invest-executor-action-approval-panel" data-approval-panel data-outcome={view.outcome ?? 'pending'}>
-      <p data-approval-status>{decided ? STATUS[view.outcome!] : '待审批'}</p>
-      <p data-approval-order>{[view.order, view.notional].filter((part) => part !== undefined && part !== '').join(' · ')}</p>
-      {view.reason === undefined ? null : <p data-approval-reason>{view.reason}</p>}
+      <div className="dsh-invest-executor-action-approval-head">
+        <span className="dsh-invest-executor-action-warning-dot" aria-hidden="true" />
+        <b className="dsh-invest-executor-action-approval-title">批准这笔订单？</b>
+        <span className="dsh-invest-executor-action-pill" data-approval-status>{decided ? STATUS[view.outcome!] : '待审批'}</span>
+      </div>
+      <div className="dsh-invest-executor-action-approval-grid">
+        <span>执行器</span><b>{targetText(view)}</b>
+        {view.order === undefined || view.order === '' ? null : <><span>订单</span><b data-approval-order>{view.order}</b></>}
+        {view.notional === undefined || view.notional === '' ? null : <><span>名义金额</span><b>{view.notional}</b></>}
+      </div>
+      {view.reason === undefined || view.reason === '' ? null : (
+        <p className="dsh-invest-executor-action-approval-reason" data-approval-reason>{view.reason}</p>
+      )}
       {decided ? (
-        <p data-approval-result>{STATUS[view.outcome!]} · {view.decidedBy ?? '—'} · {view.decisionSource ?? '—'}</p>
+        <p className="dsh-invest-executor-action-approval-result" data-approval-result>
+          {STATUS[view.outcome!]} · {view.decidedBy ?? '—'} · {view.decisionSource ?? '—'}
+        </p>
       ) : (
         <>
-          <p data-approval-countdown>剩余 {formatRemainingMs(view.remainingMs)}</p>
+          <div className="dsh-invest-executor-action-approval-timeout">
+            <span>审批超时</span>
+            <b data-approval-countdown>剩余 {formatRemainingMs(view.remainingMs)}</b>
+            <span className="dsh-invest-executor-action-sep" aria-hidden="true">·</span>
+            <span>超时后 <b data-approval-policy-line>{POLICY_LABEL[effective]}</b></span>
+            {onSimulateTimeout === undefined ? null : (
+              <button className="dsh-invest-executor-action-timeout-now" type="button" data-approval-timeout-now onClick={onSimulateTimeout}>模拟超时</button>
+            )}
+          </div>
+          <div className="dsh-invest-executor-action-approval-policy" role="group" aria-label="审批超时策略">
+            {(Object.keys(POLICY_LABEL) as ApprovalPolicy[]).map((item) => (
+              <button
+                key={item}
+                type="button"
+                data-approval-policy={POLICY_ATTR[item]}
+                aria-pressed={effective === item}
+                disabled={onPolicyChange === undefined}
+                onClick={() => {
+                  if (onPolicyChange === undefined) return;
+                  onPolicyChange(item);
+                }}
+              >
+                {POLICY_LABEL[item]}
+              </button>
+            ))}
+          </div>
           <div className="dsh-invest-executor-action-approval-actions">
-            <button type="button" data-approval-action="reject" disabled={disabled} onClick={() => onDecide('rejected')}>拒绝</button>
-            <button type="button" data-approval-action="allow" disabled={disabled} onClick={() => onDecide('approved')}>批准</button>
+            <button className="dsh-invest-executor-action-button" type="button" data-approval-action="reject" disabled={disabled} onClick={() => onDecide('rejected')}>拒绝</button>
+            <button className="dsh-invest-executor-action-button dsh-invest-executor-action-button-primary" type="button" data-approval-action="allow" disabled={disabled} onClick={() => onDecide('approved')}>批准本次</button>
           </div>
         </>
-      )}
-      <p data-approval-policy-line>超时后 {POLICY_LABEL[effective]}</p>
-      {onPolicyChange === undefined || decided ? null : (
-        <div className="dsh-invest-executor-action-approval-policy">
-          {(Object.keys(POLICY_LABEL) as ApprovalPolicy[]).map((item) => (
-            <button key={item} type="button" data-approval-policy={item === 'auto-reject' ? 'reject' : item === 'auto-accept' ? 'accept' : 'agent'}
-              aria-pressed={effective === item} onClick={() => { onPolicyChange(item); }}>
-              {POLICY_LABEL[item]}
-            </button>
-          ))}
-        </div>
-      )}
-      {onSimulateTimeout === undefined || decided ? null : (
-        <button type="button" data-approval-timeout-now onClick={onSimulateTimeout}>模拟超时</button>
       )}
     </section>
   );

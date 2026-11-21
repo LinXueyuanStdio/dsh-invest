@@ -12,10 +12,12 @@ const STATUS: Readonly<Record<ReconcileView['status'], string>> = {
 export function ReconcileThread({ view }: ReconcileThreadProps): ReactElement {
   return (
     <section className="dsh-invest-executor-action-reconcile-thread" data-reconcile-thread data-status={view.status}>
-      <p data-reconcile-status>{STATUS[view.status]}</p>
-      {view.source === 'external' ? <p data-reconcile-source>外部成交</p> : null}
-      {view.resolvedBy === undefined ? null : <p data-reconcile-by>处理人 {view.resolvedBy}</p>}
-      <table data-reconcile-diff>
+      <div className="dsh-invest-executor-action-reconcile-head">
+        <span className="dsh-invest-executor-action-pill" data-reconcile-status>{STATUS[view.status]}</span>
+        {view.source === 'external' ? <span className="dsh-invest-executor-action-warn" data-reconcile-source>外部成交</span> : null}
+        {view.resolvedBy === undefined ? null : <span className="dsh-invest-executor-action-meta" data-reconcile-by>处理人 {view.resolvedBy}</span>}
+      </div>
+      <table className="dsh-invest-executor-action-diff" data-reconcile-diff>
         <caption>{view.executorId} · {view.accountId}</caption>
         <thead>
           <tr><th>字段</th><th>本地</th><th>交易所</th></tr>
