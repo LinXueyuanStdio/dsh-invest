@@ -16,6 +16,10 @@ test('US-2 页面栈：卡详情整页、back、窄/宽标的详情', async ({ p
   await page.screenshot({ path: testInfo.outputPath('us2-page-stack.png'), fullPage: false });
 
   await page.getByRole('button', { name: /返回|Back/i }).click();
+  // 退栈先保留 AnimatePresence 的退出层，页面滑出后才移除。
+  await page.waitForTimeout(70);
+  await expect(stack).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath('us2-page-exit.png'), fullPage: false });
   await expect(stack).toHaveCount(0);
   await expect(page.locator('.dsh-invest-page-shell')).not.toHaveAttribute('inert', '');
   await expect(title).toBeVisible();
