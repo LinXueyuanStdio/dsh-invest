@@ -165,6 +165,12 @@ test.describe('US-EXEC-TRAJECTORY 轨迹 tab 的诊断内容', () => {
     ]);
     expect(Math.abs(tabText.top - pauseText.top)).toBeLessThan(1);
     expect(await tablist.evaluate((element) => getComputedStyle(element).columnGap)).toBe('20px');
+    // More 紧跟最后一个 tab，而不是被推到 tablist 最右。
+    const [lastTabBox, moreBox] = await Promise.all([
+      shell.locator('[data-view-tab="fills"]').evaluate((element) => element.getBoundingClientRect().toJSON()),
+      shell.locator('[data-more-trigger]').evaluate((element) => element.getBoundingClientRect().toJSON()),
+    ]);
+    expect(moreBox.left - lastTabBox.right).toBeLessThan(20);
 
     // 折叠的 composer 在切换视图页签时自动展开（并保留视差过渡）。
     await expect(shell.locator('[data-dock]')).toHaveAttribute('data-collapsed', 'true');

@@ -23,6 +23,19 @@ export function Menu({ open, anchor, children, onClose, listClassName }: {
   );
 }
 
-export function MenuItemButton({ children, onSelect }: { readonly children: ReactNode; onSelect(): void }) {
-  return <button type="button" role="menuitem" onClick={onSelect}>{children}</button>;
+export function MenuItemButton({ children, onSelect, disabled = false }: {
+  readonly children: ReactNode;
+  onSelect(): void;
+  readonly disabled?: boolean;
+}) {
+  return <button type="button" role="menuitem" disabled={disabled} onClick={onSelect}>{children}</button>;
+}
+
+/** 测试替身：图标只保留尺寸，不引入宿主 artwork。 */
+export function IconEllipsisOutlineRegular({ size = 16 }: { readonly size?: number }) {
+  return <svg data-icon="ellipsis" width={size} height={size} aria-hidden="true" />;
+}
+
+export function IconCheckOutlineRegular({ size = 16, className }: { readonly size?: number; readonly className?: string }) {
+  return <svg data-icon="check" width={size} height={size} className={className} aria-hidden="true" />;
 }
