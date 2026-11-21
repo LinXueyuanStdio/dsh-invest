@@ -567,6 +567,9 @@
   .executor-trigger svg { color: var(--dim); transition: transform .15s ease; }
   .executor-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
   .executor-menu { position: fixed; z-index: 60; width: 240px; padding: 5px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); box-shadow: 0 16px 40px rgba(0,0,0,.34); }
+  .executor-all-option { margin-bottom: 2px; background: var(--panel-2); }
+  .executor-all-option:hover { background: var(--panel-3); }
+  .executor-menu-sep { height: 1px; margin: 2px 5px 5px; background: var(--line); }
   [hidden] { display: none !important; }
 
   .empty { height: 100%; display: grid; place-items: center; text-align: center; color: var(--dim); padding: 30px; }
@@ -1157,8 +1160,8 @@
             </div>
 
             <div class="order-prompt" data-order-prompt hidden>
-              <b>下单一次只针对一个执行器</b>
-              <span>在右下角只勾选一个账户，下单表单和盘口会显示在这里。</span>
+              <b data-order-prompt-title>下单一次只针对一个执行器</b>
+              <span data-order-prompt-sub>在右下角只勾选一个账户，下单表单和盘口会显示在这里。</span>
             </div>
 
             <form class="order-form" data-order-form data-dock-exec="binance" onsubmit="return false" hidden>
@@ -1451,6 +1454,8 @@
           </button>
           <div class="executor-menu" data-executor-menu role="group" aria-label="选择执行器" hidden>
             <div class="am-title">执行器</div>
+            <label class="account-option executor-all-option"><input type="checkbox" data-executor-all><span class="ao-main"><span>全选</span><span class="ao-sub">选择 / 清空全部执行器</span></span><span class="ao-balance" data-executor-all-label>1 / 4</span></label>
+            <div class="executor-menu-sep" aria-hidden="true"></div>
             <label class="account-option"><input type="checkbox" checked data-executor-toggle="binance"><span class="venue-icon">B</span><span class="ao-main"><span>Binance Perp</span><span class="ao-sub">U 本位 · acc-01</span></span><span class="ao-balance">$10,842.20</span></label>
             <label class="account-option"><input type="checkbox" data-executor-toggle="spot"><span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span><span class="ao-main"><span>Binance Spot</span><span class="ao-sub">现货 · acc-02</span></span><span class="ao-balance">$12,450.00</span></label>
             <label class="account-option"><input type="checkbox" data-executor-toggle="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><span class="ao-main"><span>Longbridge</span><span class="ao-sub">港股 · HK-01</span></span><span class="ao-balance">HK$42,500</span></label>
@@ -2381,6 +2386,8 @@
     const executorName = document.querySelector('[data-executor-name]');
     const executorMarket = document.querySelector('[data-executor-market]');
     const executorToggles = Array.from(document.querySelectorAll('[data-executor-toggle]'));
+    const executorAll = document.querySelector('[data-executor-all]');
+    const executorAllLabel = document.querySelector('[data-executor-all-label]');
     const EXECUTORS = {
       binance: { name: 'Binance', market: 'Perp' },
       spot: { name: 'Binance', market: 'Spot' },
@@ -2389,9 +2396,24 @@
     };
     const selectedExecutors = new Set(['binance']);
 
+    const syncExecutorAll = () => {
+      const total = executorToggles.length;
+      const count = selectedExecutors.size;
+      if (executorAll !== null) {
+        executorAll.checked = count === total;
+        executorAll.indeterminate = count > 0 && count < total;
+      }
+      if (executorAllLabel !== null) executorAllLabel.textContent = `${count} / ${total}`;
+      executorToggles.forEach((toggle) => { toggle.checked = selectedExecutors.has(toggle.dataset.executorToggle); });
+    };
+
     const updateExecutorTrigger = () => {
       if (executorTrigger === null) return;
-      if (selectedExecutors.size === 1) {
+      if (selectedExecutors.size === 0) {
+        if (executorName !== null) executorName.textContent = '选择执行器';
+        if (executorMarket !== null) executorMarket.textContent = '';
+        executorTrigger.setAttribute('aria-label', '选择执行器：未选择');
+      } else if (selectedExecutors.size === 1) {
         const id = [...selectedExecutors][0];
         const info = EXECUTORS[id];
         if (executorName !== null) executorName.textContent = info.name;
@@ -2415,11 +2437,21 @@
           || (approvalRow && !pendingApproval)
           || (orderForm && (pendingApproval || suppressOrderForm || !single || row.dataset.dockExec !== active));
       });
+      const none = selectedExecutors.size === 0;
       const prompt = document.querySelector('[data-order-prompt]');
-      if (prompt !== null) prompt.hidden = pendingApproval || single;
+      if (prompt !== null) {
+        prompt.hidden = pendingApproval || single;
+        const title = prompt.querySelector('[data-order-prompt-title]');
+        const sub = prompt.querySelector('[data-order-prompt-sub]');
+        if (title !== null) title.textContent = none ? '先选择至少一个执行器' : '下单一次只针对一个执行器';
+        if (sub !== null) sub.textContent = none
+          ? '在右下角勾选任意账户，下单表单和盘口会显示在这里。'
+          : '在右下角只勾选一个账户，下单表单和盘口会显示在这里。';
+      }
       document.querySelectorAll('[data-dock-pane]').forEach((pane) => {
         const empty = pane.querySelector('[data-dock-empty]');
         if (empty === null) return;
+        empty.textContent = none ? '还没有选择执行器。' : '这个执行器在这里没有记录。';
         empty.hidden = Array.from(pane.querySelectorAll('.dock-row, .pos-group')).some((row) => !row.hidden);
       });
       updateExecutorTrigger();
@@ -2453,13 +2485,20 @@
       toggle.addEventListener('change', () => {
         const id = toggle.dataset.executorToggle;
         if (toggle.checked) selectedExecutors.add(id);
-        else {
-          if (selectedExecutors.size === 1) { toggle.checked = true; return; }
-          selectedExecutors.delete(id);
-        }
+        else selectedExecutors.delete(id);
+        syncExecutorAll();
         applyExecutors();
       });
     });
+
+    executorAll?.addEventListener('change', () => {
+      if (executorAll.checked) executorToggles.forEach((toggle) => selectedExecutors.add(toggle.dataset.executorToggle));
+      else selectedExecutors.clear();
+      syncExecutorAll();
+      applyExecutors();
+    });
+
+    syncExecutorAll();
 
     // ── 订单历史 / 成交历史的本地过滤器 ───────────────────────────────
     const filterButtons = Array.from(document.querySelectorAll('[data-filter-btn]'));
