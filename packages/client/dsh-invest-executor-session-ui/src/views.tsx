@@ -233,10 +233,17 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
   );
 }
 
+/**
+ * 挂单 tab 只列还可能成交的单：终态（已成交/已撤/拒单/过期）留在订单历史，
+ * 继续画在这里会给出一个对已结束订单的撤单按钮。
+ */
+const TERMINAL_ORDER_STATUSES: ReadonlySet<string> = new Set(['filled', 'canceled', 'cancelled', 'rejected', 'expired']);
+
 function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, onSubmitTicket?: (call: ActionCall) => void): ReactNode {
   const accounts = ui.selectedAccountIds;
   const rows = view.orders.filter((order) => ui.selectedExecutorIds.includes(order.executorId)
-    && (accounts.length === 0 || accounts.includes(order.accountId)));
+    && (accounts.length === 0 || accounts.includes(order.accountId))
+    && !TERMINAL_ORDER_STATUSES.has(order.status));
   if (rows.length === 0) {
     return (
       <div className="dsh-invest-executor-session-dock-empty" data-orders-empty>
