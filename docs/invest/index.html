@@ -1976,8 +1976,8 @@ collapsed
       <pre class="code-block">目标目录（新增/移动；包名不带 packages/ 前缀）
 
 packages/
+  dsh-invest/                     现有 core 插件，先不移动；保留原位置，只做装配修改
   core/
-    dsh-invest/                     现有 core 插件，移到 packages/core/dsh-invest
     dsh-invest-executor/            ComposeExecutor + Executor contract + action sets + inbox/router
     dsh-invest-executor-loop/       内部 turn/step loop（原 ExecutorLoop）
   session/
@@ -2023,14 +2023,14 @@ apps/
         </table>
       </div>
 
-      <p class="small muted">现有 <code>packages/dsh-invest-{asset,home,market,pine,watchlist}</code>（5 个）和 <code>integrations/</code> 的 20 个 provider（含 ccxt/polymarket/fmp/lixinger/viben/infoway/cninfo/ths/sina/coindesk/theblock/coingecko 等）不在本次迁移范围，保持原目录/包名；§13 只列新增或移动的包。Binance/Longbridge provider 继续存在，在其内部加 executor。</p>
+      <p class="small muted">现有 <code>packages/dsh-invest</code> 本身保留原位置（先不移动到 <code>packages/core/</code>）；<code>packages/dsh-invest-{asset,home,market,pine,watchlist}</code>（5 个）和 <code>integrations/</code> 的 20 个 provider（含 ccxt/polymarket/fmp/lixinger/viben/infoway/cninfo/ths/sina/coindesk/theblock/coingecko 等）也不在本次迁移范围，保持原目录/包名；§13 只列新增或移动的包。Binance/Longbridge provider 继续存在，在其内部加 executor。</p>
 
       <h3>13.1 目录 / 包清单</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">目录</th><th scope="col">包</th><th scope="col">新建 / 修改</th><th scope="col">职责</th><th scope="col">依赖</th><th scope="col">阶段</th></tr></thead>
           <tbody>
-            <tr><td><code>packages/core/dsh-invest/</code></td><td><code>dsh-invest</code></td><td>移动 + 修改</td><td>host/client 插件入口；装配 executor/loop/session/client/api；不直连 provider</td><td>core/executor、core/executor-loop、session/*、client/*、api/*</td><td>4</td></tr>
+            <tr><td><code>packages/dsh-invest/</code></td><td><code>dsh-invest</code></td><td>保留原位置 + 修改</td><td>host/client 插件入口；装配 executor/loop/session/client/api；不直连 provider</td><td>core/executor、core/executor-loop、session/*、client/*、api/*</td><td>4</td></tr>
             <tr><td><code>packages/core/dsh-invest-executor/</code></td><td><code>dsh-invest-executor</code></td><td><b>新建</b></td><td>ComposeExecutor（主 agent）、Executor contract（subagent）、<code>actions()</code>、<code>ComposeActionSet</code>/<code>ExecutorActionSet</code>、inbox、target router、provider registry、聚合 risk/projection/reconcile</td><td>session/*、session-projection</td><td>2</td></tr>
             <tr><td><code>packages/core/dsh-invest-executor-loop/</code></td><td><code>dsh-invest-executor-loop</code></td><td><b>新建</b></td><td>bar-close turn/step loop（原 ExecutorLoop）；drain compose inbox；调用 executor</td><td>core/executor、session/*</td><td>2</td></tr>
             <tr><td><code>packages/session/dsh-invest-executor-session/</code></td><td><code>dsh-invest-executor-session</code></td><td><b>新建</b></td><td>session id/header/状态机/句柄；1:1 ComposeExecutor</td><td>session-format、persistence</td><td>1</td></tr>
@@ -2066,7 +2066,7 @@ apps/
 
       <h3>13.3 依赖方向</h3>
       <pre class="code-block">apps/dsh-invest-workbench
-  ├─ packages/core/dsh-invest
+  ├─ packages/dsh-invest
   │    ├─ packages/core/dsh-invest-executor
   │    ├─ packages/core/dsh-invest-executor-loop
   │    ├─ packages/session/dsh-invest-executor-session
@@ -2099,7 +2099,7 @@ executor-loop → executor contract + session；executor → session/format/proj
             <tr><td>1</td><td>session-format → persistence → persistence-jsonl → session → projection → title</td><td>header/15 组事件/JSONL 可回放；projection 可重建；无 sidecar；session 与 format 同版本</td></tr>
             <tr><td>2</td><td><code>executor</code> contract/actions/paper/registry → <code>executor-loop</code> → <code>bridge</code> + <code>api</code></td><td>ComposeExecutor 可实例化；Compose/Executor actions；paper deterministic；provider 只依赖 contract 入口；无 provider import</td></tr>
             <tr><td>3</td><td>client session-ui / action-ui / ticket</td><td><code>compose.actions()/inbox()/executors()</code> 驱动 UI；五 tab/四品种；Bridge 不直连 provider；无 client 私有 action registry</td></tr>
-            <tr><td>4</td><td>existing provider-binance/longbridge 适配 execution 切面；按需 provider-huatai；core/dsh-invest 装配；workbench patch</td><td>一个 provider 1..N executor；paper/live account；不新建 executor-*；4 executor/3 provider/mixed；缺 provider degraded</td></tr>
+            <tr><td>4</td><td>existing provider-binance/longbridge 适配 execution 切面；按需 provider-huatai；packages/dsh-invest 装配；workbench patch</td><td>一个 provider 1..N executor；paper/live account；不新建 executor-*；4 executor/3 provider/mixed；缺 provider degraded</td></tr>
             <tr><td>5</td><td>全链路：action → Bridge → compose.submit → inbox → loop → executor → session log → UI</td><td>target 必填；UI 审批/对账；停止/恢复；1440/1024/390</td></tr>
           </tbody>
         </table>
