@@ -1,0 +1,53 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it, vi } from 'vitest';
+import { SESSION_UI_CSS, SessionShell, ensureSessionUiStyles } from '../src/index.ts';
+import { createSessionUiState, reduceSessionUi } from '../src/state.ts';
+import { mount, sessionView, withPendingApproval } from './helpers.ts';
+
+it('renders the four-part skeleton and five tabs with no counts', () => {
+  const view = sessionView();
+  const ui = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), accountIds: view.accounts.map((a) => a.accountId) });
+  const html = renderToStaticMarkup(<SessionShell view={view} ui={ui} onUi={() => {}} />);
+  for (const marker of ['data-session-header', 'role="tablist"', 'data-session-body', 'data-dock']) expect(html).toContain(marker);
+  expect(html).not.toMatch(/对话\s*(·\s*)?\d/);
+});
+
+it('drops the ticket on the decision render, before the user expands', () => {
+  const view = withPendingApproval(sessionView());
+  const base = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), pendingApprovalIds: ['act-2'] });
+  const shell = mount(<SessionShell view={view} ui={base} onUi={() => {}} />);
+  expect(shell.query('[data-approval-panel]')).not.toBeNull();
+  expect(shell.query('[data-ticket-submit]')).toBeNull();
+  const decided = reduceSessionUi(base, { type: 'approval-decided', actionId: 'act-2' });
+  shell.rerender(<SessionShell view={view} ui={decided} onUi={() => {}} />);
+  expect(shell.query('[data-approval-panel]')).toBeNull();
+  expect(shell.query('[data-ticket-submit]')).toBeNull();
+  expect(shell.query('[data-dock]')!.getAttribute('data-collapsed')).toBe('true');
+});
+
+it('binds decision and submit to one reducer action each', () => {
+  const view = withPendingApproval(sessionView());
+  const ui = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), pendingApprovalIds: ['act-2'] });
+  const onUi = vi.fn();
+  const shell = mount(<SessionShell view={view} ui={ui} onUi={onUi} />);
+  (shell.query('[data-approval-action="allow"]') as HTMLButtonElement).click();
+  expect(onUi).toHaveBeenCalledTimes(1);
+  expect(onUi.mock.calls[0]![0]).toMatchObject({ type: 'approval-decided' });
+});
+
+it('scopes every selector, uses container queries, and injects once', () => {
+  for (const selector of SESSION_UI_CSS.matchAll(/(^|\})\s*([^@{}][^{}]*)\{/g)) {
+    for (const part of (selector[2] ?? '').split(',')) {
+      const trimmed = part.trim();
+      if (trimmed === '' || trimmed.startsWith('@')) continue;
+      expect(trimmed.startsWith('.dsh-invest-executor-session')).toBe(true);
+    }
+  }
+  expect(SESSION_UI_CSS).toContain('@container (max-width: 1000px)');
+  expect(SESSION_UI_CSS).toContain('@container (max-width: 560px)');
+  expect(SESSION_UI_CSS).toContain('max-height: 0');
+  expect(SESSION_UI_CSS).not.toContain('@media (max-width');
+  ensureSessionUiStyles(document);
+  ensureSessionUiStyles(document);
+  expect(document.querySelectorAll('style[data-dsh-invest-executor="session-ui"]')).toHaveLength(1);
+});

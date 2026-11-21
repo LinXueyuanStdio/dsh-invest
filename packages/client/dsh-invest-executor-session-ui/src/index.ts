@@ -9,3 +9,5 @@ export * from './ChatView.tsx';
 export * from './TrajectoryView.tsx';
 export * from './TradeView.tsx';
 export * from './RecordsView.tsx';
+export * from './SessionShell.tsx';
+export * from './styles.ts';
