@@ -33,7 +33,7 @@ export function ApprovalThread({ view, density = 'balanced' }: ApprovalThreadPro
     </>
   );
   return (
-    <section className="dsh-invest-approval-thread" data-approval-thread data-outcome={outcome}>
+    <section className="dsh-invest-executor-action-approval-thread" data-approval-thread data-outcome={outcome}>
       <p className="dsh-invest-approval-status" data-approval-status>{status}</p>
       <p data-approval-order>{order}</p>
       {density === 'compact' ? null : density === 'detailed' ? detail : (

@@ -22,8 +22,8 @@ function resultLine(action: InboxView): string {
 export function ActionCard({ action, density = 'balanced', onOpenTarget }: ActionCardProps): ReactElement {
   const description = describeAction(action);
   return (
-    <article className="dsh-invest-action-card" data-action-card data-status={action.status}>
-      <header className="dsh-invest-action-head">
+    <article className="dsh-invest-executor-action-card" data-action-card data-status={action.status}>
+      <header className="dsh-invest-executor-action-head">
         <span data-action-actor>{description.actorLabel}</span>
         <h3 data-action-title>{description.title}</h3>
         <span data-action-status>{resultLine(action)}</span>
