@@ -267,6 +267,25 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
         from,
         to,
       });
+      const createRecord = api.createExecutorBacktest;
+      if (createRecord !== undefined && api.runBacktest !== undefined) {
+        const result = await api.runBacktest({ sources, bars, initialCash: Number(cash) });
+        const created = await createRecord({
+          name: `${strategy.name} · Backtest ${strategy.executorSessions.length + 1}`,
+          strategyId: strategy.strategy.id,
+          engineId: result.engineId,
+          initialCash: result.initialCash,
+          finalEquity: result.finalEquity,
+          pnl: result.pnl,
+          pnlPct: result.pnlPct,
+          maxDrawdownPct: result.maxDrawdownPct,
+          ...(instrument === undefined ? {} : { instrumentId: instrument }),
+          trades: result.trades,
+        });
+        onStarted(created.executorSessionId);
+        onClose();
+        return;
+      }
       const persist = api.runBacktestAsExecutorSession;
       if (persist === undefined) {
         // 旧 host:只能留在弹窗里画这次临时计算的结果。
@@ -328,7 +347,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
             executorId: account!.executorId,
             pluginId,
             kind: info?.kind ?? info?.marketType ?? 'spot',
-            mode: 'live' as const,
+            mode: account!.mode === 'testnet' ? 'testnet' as const : 'live' as const,
             accountId: account!.id,
             venue: info?.venue ?? account!.executorId.split(':')[1] ?? 'unknown',
             accountRef: account!.id,

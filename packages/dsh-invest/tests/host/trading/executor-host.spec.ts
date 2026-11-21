@@ -34,7 +34,7 @@ it('matches kinds by plugin and market segment only', () => {
   })).toThrow('duplicate-kind-rule');
 });
 
-it('registers one kind per plugin/kind and reports testnet and unknown factories', () => {
+it('registers one kind per plugin/kind and keeps testnet factories addressable', () => {
   const registry = new ExecutorRegistry();
   const unsupported: string[] = [];
   const host = registerExecutionFactories({
@@ -50,9 +50,11 @@ it('registers one kind per plugin/kind and reports testnet and unknown factories
     onUnsupported: (id, reason) => unsupported.push(`${id}:${reason}`),
   });
   expect([...registry.list()].sort()).toEqual(['binance/perp', 'binance/spot', 'mystery/thing']);
-  expect(unsupported).toEqual(['testnet:binance:usdm:unsupported-mode']);
-  expect(legacyFactoryOf([legacyFactory('paper:binance:usdm'), legacyFactory('live:binance:usdm')], rules, { pluginId: 'binance', kind: 'perp', mode: 'live' })?.id)
+  expect(unsupported).toEqual([]);
+  expect(legacyFactoryOf([legacyFactory('paper:binance:usdm'), legacyFactory('live:binance:usdm'), legacyFactory('testnet:binance:usdm')], rules, { pluginId: 'binance', kind: 'perp', mode: 'live' })?.id)
     .toBe('live:binance:usdm');
+  expect(legacyFactoryOf([legacyFactory('paper:binance:usdm'), legacyFactory('testnet:binance:usdm')], rules, { pluginId: 'binance', kind: 'perp', mode: 'testnet' })?.id)
+    .toBe('testnet:binance:usdm');
   host.dispose();
   expect(registry.list()).toEqual([]);
 });

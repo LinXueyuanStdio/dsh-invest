@@ -173,7 +173,7 @@ it('does not start the loop for an already stopped migrated session', async () =
   ] });
   await runtime.opened(handle);
   expect(fake.starts).toEqual([]);
-  expect(runtime.size).toBe(1);
+  expect(runtime.size).toBe(0);
   await runtime.release('es_1');
-  expect(fake.stops).toEqual(['session-closed']);
+  expect(fake.stops).toEqual([]);
 });

@@ -435,7 +435,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         execution = executionForAccount(account);
       }
       const sessionId = context?.sessionId;
-      if ((execution.kind === 'paper' || execution.kind === 'live') && options.createNewExecutorSession !== undefined) {
+      if ((execution.kind === 'paper' || execution.kind === 'live' || execution.kind === 'testnet') && options.createNewExecutorSession !== undefined) {
         return options.createNewExecutorSession({
           strategyId: value.strategyId,
           name: value.name,

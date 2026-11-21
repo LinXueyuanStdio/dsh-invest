@@ -1,7 +1,7 @@
 import {
   createExecutorWorker,
   type ActionCall, type ActionDescriptor, type Executor, type ExecutorAccount,
-  type ExecutorReceipt, type PendingExecutorEvent,
+  type ExecutorMode, type ExecutorReceipt, type PendingExecutorEvent,
 } from 'dsh-invest-executor';
 import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
 import type { OrderIntent, TradingAccount } from '../../shared/trading/index.ts';
@@ -12,7 +12,7 @@ export interface AdaptTradingExecutorInput {
   readonly executorSessionId: string;
   readonly pluginId: string;
   readonly kind: string;
-  readonly mode: 'paper' | 'live';
+  readonly mode: ExecutorMode;
   readonly account: ExecutorAccount;
   readonly tradingAccount: TradingAccount;
   readonly trading: TradingExecutor;
@@ -79,7 +79,7 @@ function fillOf(result: unknown): { qty: number; price: number; fee: number; ord
 }
 
 export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor {
-  if (input.mode !== 'paper' && input.mode !== 'live') throw new Error('unsupported-mode');
+  if (input.mode !== 'paper' && input.mode !== 'live' && input.mode !== 'testnet') throw new Error('unsupported-mode');
   const instrumentIdOf = input.instrumentIdOf ?? ((symbol: string) => symbol);
   const actions: readonly ActionDescriptor[] = Object.freeze([
     { name: 'order.place', owner: 'executor', inputSchema: {}, riskClass: 'write' },
@@ -93,7 +93,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     return input.append?.(event);
   }
 
-  function orderBase(clientOrderId: string): { executorId: string; accountId: string; mode: 'paper' | 'live'; clientOrderId: string } {
+  function orderBase(clientOrderId: string): { executorId: string; accountId: string; mode: ExecutorMode; clientOrderId: string } {
     return {
       executorId: input.executorId,
       accountId: input.account.accountId,

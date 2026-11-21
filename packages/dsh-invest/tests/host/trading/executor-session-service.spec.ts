@@ -135,3 +135,28 @@ it('reopens the same session in the same registry after close', async () => {
   expect(calls).toEqual(['created:es_1', 'release:es_1', 'opened:es_1']);
   await service.close('es_1');
 });
+
+
+it('writes a terminal backtest record without opening an executor', async () => {
+  const service = rig([]);
+  const base = headerOf();
+  const header = {
+    ...base,
+    compose: { executors: [{ ...base.compose.executors[0]!, executorId: 'backtest:simple', pluginId: 'backtest', kind: 'backtest', mode: 'backtest' as const, venue: 'backtest', accountRef: 'backtest:es_2' }] },
+  };
+  const handle = await service.createTerminal(header, {
+    strategyId: 'p1', title: '主策略 · 回测',
+    events: [
+      { type: 'plugin:backtest-result', ignorable: true, data: { engineId: 'simple', finalEquity: 11000, pnl: 1000 } },
+      { type: 'account/snapshot', data: { executorId: 'backtest:simple', accountId: 'a1', mode: 'backtest', venue: 'backtest', currency: 'USDT', equity: 11000, cash: 10000, balances: {} } },
+    ],
+  });
+  const events = [];
+  for await (const event of handle.events({ fromSeq: 1 })) events.push(event);
+  expect(events.map((event) => event.type)).toEqual([
+    'title/title', 'plugin:executor-session/strategy', 'plugin:backtest-result', 'account/snapshot', 'session/stopped',
+  ]);
+  expect(await service.inspect('es_1')).toMatchObject({ title: '主策略 · 回测', status: 'stopped', strategyId: 'p1' });
+  expect(await service.open(handle.id)).toBe(handle);
+  await service.close(handle.id);
+});

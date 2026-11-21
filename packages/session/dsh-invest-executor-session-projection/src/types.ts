@@ -52,7 +52,7 @@ export interface OrderState {
   readonly clientOrderId: string;
   readonly executorId: string;
   readonly accountId: string;
-  readonly mode: 'paper' | 'live';
+  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
   readonly status: OrderStatus;
   readonly qty: number;
   readonly price: number;
@@ -72,7 +72,7 @@ export interface FillState {
   readonly clientOrderId: string;
   readonly executorId: string;
   readonly accountId: string;
-  readonly mode: 'paper' | 'live';
+  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
   readonly instrument?: string;
   readonly side?: 'buy' | 'sell';
   readonly qty: number;
@@ -85,7 +85,7 @@ export interface FillState {
 export interface PositionState {
   readonly executorId: string;
   readonly accountId: string;
-  readonly mode: 'paper' | 'live';
+  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
   readonly instrument: string;
   readonly qty: number;
   readonly avg: number;
@@ -139,7 +139,7 @@ export interface ReconcileState {
 export interface AccountState {
   readonly executorId: string;
   readonly accountId: string;
-  readonly mode: 'paper' | 'live';
+  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
   readonly venue: string;
   readonly currency: string;
   readonly equity: number;
@@ -151,7 +151,7 @@ export interface AccountState {
 export interface PortfolioSlice {
   readonly executorId: string;
   readonly accountId: string;
-  readonly mode: 'paper' | 'live';
+  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
   readonly venue: string;
   readonly currency: string;
   readonly equity: number;

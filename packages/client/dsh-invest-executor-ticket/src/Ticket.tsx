@@ -223,7 +223,7 @@ export function Ticket(props: TicketProps): ReactElement {
             )}
             <div className="dsh-invest-ticket-product">
               <span className="dsh-invest-ticket-product-badge">{kindLabel(t, model.kind)}</span>
-              <span>{t('executor.ticket.settlement', { mode: model.mode === 'live' ? t('executor.ticket.mode.live') : t('executor.ticket.mode.paper'), unit: model.priceUnit })}</span>
+              <span>{t('executor.ticket.settlement', { mode: model.mode === 'live' ? t('executor.ticket.mode.live') : model.mode === 'testnet' ? t('executor.ticket.mode.testnet') : t('executor.ticket.mode.paper'), unit: model.priceUnit })}</span>
               {model.priceLimit === undefined ? null : <span>{t('executor.ticket.priceLimit', { up: model.priceLimit.up, down: model.priceLimit.down })}</span>}
             </div>
           </div>
@@ -335,7 +335,7 @@ export function Ticket(props: TicketProps): ReactElement {
               <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.executor')}</span>
               <span className="dsh-invest-ticket-summary-value">{model.pluginId} · {kindLabel(t, model.kind)}</span>
               <span className="dsh-invest-ticket-summary-key">{t('executor.ticket.mode')}</span>
-              <span className="dsh-invest-ticket-summary-value">{model.mode === 'live' ? t('executor.ticket.mode.live') : t('executor.ticket.mode.paper')}</span>
+              <span className="dsh-invest-ticket-summary-value">{model.mode === 'live' ? t('executor.ticket.mode.live') : model.mode === 'testnet' ? t('executor.ticket.mode.testnet') : t('executor.ticket.mode.paper')}</span>
             </div>
             {!validation.ok && touched ? (
               <p className="dsh-invest-ticket-error" data-ticket-error role="status">{ERROR_KEY[validation.code] === undefined ? t('executor.ticket.error.fallback') : t(ERROR_KEY[validation.code]!)}</p>

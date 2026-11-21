@@ -196,6 +196,26 @@ export interface ExecutorReconcileReport {
   readonly failed: number;
 }
 
+/** 一条回测结果落成终态 Executor Session 的输入；不经过执行器下单链。 */
+export interface ExecutorBacktestCreateInput {
+  readonly name: string;
+  readonly strategyId?: string;
+  readonly engineId: string;
+  readonly initialCash: number;
+  readonly finalEquity: number;
+  readonly pnl: number;
+  readonly pnlPct: number;
+  readonly maxDrawdownPct: number;
+  readonly instrumentId?: string;
+  readonly trades?: readonly {
+    readonly side: 'buy' | 'sell';
+    readonly time: number;
+    readonly price: number;
+    readonly qty: number;
+    readonly fee: number;
+  }[];
+}
+
 export interface ExecutorSessionCreateInput {
   readonly header: ExecutorSessionHeader;
   /** 创建它的 agent session；写入 `link/agent`，不复制进 header。 */

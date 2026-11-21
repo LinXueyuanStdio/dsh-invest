@@ -40,7 +40,7 @@ export type ExecutorOrderStatus =
 export interface ExecutorOrderEvent {
   readonly executorId: string;
   readonly accountId: string;
-  readonly mode: 'paper' | 'live';
+  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
   readonly clientOrderId: string;
   readonly status: ExecutorOrderStatus;
   readonly orderId?: string;
@@ -60,7 +60,7 @@ export interface ExecutorFillEvent {
   readonly orderId: string;
   readonly executorId: string;
   readonly accountId: string;
-  readonly mode: 'paper' | 'live';
+  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
   readonly qty: number;
   readonly price: number;
   readonly fee: number;

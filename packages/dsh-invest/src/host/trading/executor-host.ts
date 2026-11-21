@@ -78,7 +78,7 @@ export function registerExecutionFactories(options: ExecutorHostOptions): Execut
   const groups = new Map<string, { pluginId: string; kind: string }>();
   for (const factory of options.factories) {
     const mode = factory.mode ?? factory.id.split(':')[0];
-    if (mode === 'testnet' || factory.id.split(':')[0] === 'testnet' || (mode !== 'paper' && mode !== 'live')) {
+    if (mode !== 'paper' && mode !== 'live' && mode !== 'testnet') {
       options.onUnsupported?.(factory.id, 'unsupported-mode');
       continue;
     }

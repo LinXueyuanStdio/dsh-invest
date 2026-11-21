@@ -330,6 +330,22 @@ export interface TradingApi {
   runBacktest?(input: BacktestExecutorSessionInput): Promise<BacktestExecutorSessionResult>;
   /** 回测并落成 Executor Session;旧 host 没有这条路由时消费方退回 `runBacktest` 的临时结果。 */
   runBacktestAsExecutorSession?(input: BacktestAsExecutorSessionInput): Promise<BacktestAsExecutorSession>;
+  /** 新 JSONL 回测记录：只写终态日志，不经过旧 runtime。 */
+  createExecutorBacktest?(input: {
+    readonly name: string;
+    readonly strategyId?: string;
+    readonly engineId: string;
+    readonly initialCash: number;
+    readonly finalEquity: number;
+    readonly pnl: number;
+    readonly pnlPct: number;
+    readonly maxDrawdownPct: number;
+    readonly instrumentId?: string;
+    readonly trades?: readonly {
+      readonly side: 'buy' | 'sell'; readonly time: number;
+      readonly price: number; readonly qty: number; readonly fee: number;
+    }[];
+  }): Promise<{ readonly executorSessionId: string }>;
   readBars?(input: { venue: string; ticker: string; timeframe: string; limit: number; from?: number; to?: number }): Promise<BacktestExecutorSessionInput['bars']>;
   readStrategyDocument?(strategyId: string): Promise<{ path: string; markdown: string }>;
   writeStrategyDocument?(strategyId: string, markdown: string): Promise<{ path: string; markdown: string }>;
@@ -735,6 +751,11 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
       });
       if (typeof body['result'] !== 'object' || body['result'] === null) throw new Error('回测响应形状不符。');
       return body['result'] as BacktestExecutorSessionResult;
+    },
+
+    async createExecutorBacktest(input) {
+      const body = await post('/executor-sessions/backtest', input);
+      return body as unknown as { executorSessionId: string };
     },
 
     async runBacktestAsExecutorSession(input) {

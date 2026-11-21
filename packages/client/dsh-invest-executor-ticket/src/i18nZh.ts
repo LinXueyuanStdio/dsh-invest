@@ -46,6 +46,7 @@ export const DICT_ZH = {
   'executor.ticket.notPicked': '未选择',
   'executor.ticket.mode.paper': '模拟',
   'executor.ticket.mode.live': '实盘',
+  'executor.ticket.mode.testnet': '测试网',
   'executor.ticket.settlement': '{mode} · {unit} 结算',
   'executor.ticket.priceLimit': '涨停 {up} · 跌停 {down}',
   'executor.ticket.orderType': '订单类型',

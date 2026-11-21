@@ -1,0 +1,59 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import type { ExecutorSessionView } from 'dsh-invest-executor-api';
+import { ChartExecutorTicket } from '../../../src/client/chart/executor-ticket.tsx';
+import type { TradingApi } from '../../../src/client/trading-api.ts';
+import { flush, mount } from '../helpers/kit.ts';
+
+afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ''; });
+
+const view = {
+  executorSessionId: 'es_chart', asOfSeq: 1, status: 'running', title: '图表手动单',
+  clock: { status: 'idle', scheduleKind: null, nextAt: null, lastTickAt: null, lastCause: null, coalescedCount: 0, barCount: 0 },
+  executors: [{ executorId: 'live:binance:spot', pluginId: 'binance', kind: 'spot', mode: 'live', accountId: 'a1', venue: 'binance', health: 'ok' }],
+  accounts: [{ accountId: 'a1', executorId: 'live:binance:spot', label: 'Binance', mode: 'live', venue: 'binance', equity: '1000', currency: 'USDT' }],
+  actions: [{
+    actionId: 'order.place', name: 'order.place', kind: 'spot', pluginId: 'binance', mode: 'live',
+    target: { kind: 'executor', executorId: 'live:binance:spot', accountId: 'a1' },
+    available: true, capabilities: { instruments: [{ symbol: 'BTC/USDT' }] },
+  }],
+  inbox: [], orders: [], fills: [], positions: [],
+  portfolio: { asOfSeq: 1, currency: 'USDT', equity: '1000', unrealizedPnl: '0', exposure: '0', openOrders: 0, pendingApprovals: 0, byAccount: [] },
+  approvals: [], reconcile: [],
+} as unknown as ExecutorSessionView;
+
+test('matches the live executor and mounts its provider ticket', async () => {
+  const posts: unknown[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/executor-sessions') && init?.method === 'POST') {
+      posts.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify(view), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(view), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  const api = {
+    async listExecutors() {
+      return [{ id: 'live:binance:spot', modes: ['live'], mode: 'live', market: 'spot', venue: 'binance', kind: 'spot' }];
+    },
+    async readState() {
+      return {
+        accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance', executorId: 'live:binance:spot', mode: 'live', defaultRiskRuleId: 'human-approval', createdAt: 1, updatedAt: 1 }] },
+        strategies: { revision: 1, items: [] },
+        executorSessions: [],
+      };
+    },
+  } as unknown as TradingApi;
+  const onActive = vi.fn();
+  const text = (zh: string, _en: string): string => zh;
+  const mounted = mount(
+    <ChartExecutorTicket text={text} api={api} locale="zh" symbol="BINANCE:BTCUSDT" onActive={onActive} />,
+  );
+  for (let i = 0; i < 8; i += 1) await flush(() => {});
+  expect(posts[0]).toMatchObject({
+    header: { compose: { executors: [expect.objectContaining({ executorId: 'live:binance:spot', mode: 'live', accountId: 'a1' })] } },
+  });
+  expect(mounted.query('[data-chart-executor-ticket]')).not.toBeNull();
+  expect(mounted.query('[data-executor-id="live:binance:spot"]')).not.toBeNull();
+  expect(onActive).toHaveBeenLastCalledWith(true);
+  mounted.unmount();
+});

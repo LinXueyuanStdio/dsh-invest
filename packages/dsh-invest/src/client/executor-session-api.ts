@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorBacktestCreateInput, ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { withSessionHeader } from './session.ts';
 
@@ -26,6 +26,10 @@ export function createExecutorSession(header: ExecutorSessionHeader, agentSessio
       ...(strategyId === undefined ? {} : { strategyId }),
     }),
   });
+}
+
+export function createBacktestExecutorSession(input: ExecutorBacktestCreateInput): Promise<ExecutorSessionView> {
+  return call('/backtest', { method: 'POST', body: JSON.stringify(input) });
 }
 
 export interface ExecutorSessionStreamHandlers {

@@ -46,6 +46,7 @@ export const DICT_EN = {
   'executor.ticket.notPicked': 'None',
   'executor.ticket.mode.paper': 'Paper',
   'executor.ticket.mode.live': 'Live',
+  'executor.ticket.mode.testnet': 'Testnet',
   'executor.ticket.settlement': '{mode} · settled in {unit}',
   'executor.ticket.priceLimit': 'Limit up {up} · limit down {down}',
   'executor.ticket.orderType': 'Order type',

@@ -10,7 +10,7 @@ export interface TicketModel {
   readonly kind: TicketKind;
   readonly executorId: string;
   readonly accountId: string;
-  readonly mode: 'paper' | 'live';
+  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
   readonly pluginId: string;
   readonly instruments: readonly { readonly symbol: string; readonly label?: string }[];
   readonly quantityUnit: QuantityUnit;
@@ -59,7 +59,7 @@ export function createTicketModel(action: ActionView, capability?: TicketCapabil
   const defaults = TICKET_VARIANTS[kind];
   if (defaults === undefined) throw new ExecutorTicketError('unsupported-kind', action.kind);
   if (action.target.kind !== 'executor') throw new ExecutorTicketError('missing-target', 'ticket needs an executor target');
-  if (action.mode !== 'paper' && action.mode !== 'live') throw new ExecutorTicketError('mode-mismatch', String(action.mode));
+  if (action.mode !== 'paper' && action.mode !== 'live' && action.mode !== 'testnet' && action.mode !== 'backtest') throw new ExecutorTicketError('mode-mismatch', String(action.mode));
   const cap = capability ?? action.capabilities;
   const instruments = cap?.instruments ?? action.capabilities?.instruments ?? [];
   if (instruments.length === 0 && options.allowEmptyInstruments !== true) throw new ExecutorTicketError('missing-instruments', action.actionId);

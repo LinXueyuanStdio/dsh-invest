@@ -32,6 +32,18 @@ test('accepts a header with compose.executors and a frozen clock schedule', () =
   expect(Object.isFrozen(header.clock.schedule)).toBe(true);
 });
 
+test('accepts testnet and rejects an unknown execution mode', () => {
+  const testnet = parseExecutorSessionHeader({
+    ...valid(),
+    compose: { executors: [{ ...valid().compose.executors[0], mode: 'testnet' }] },
+  });
+  expect(testnet.compose.executors[0]?.mode).toBe('testnet');
+  expect(() => parseExecutorSessionHeader({
+    ...valid(),
+    compose: { executors: [{ ...valid().compose.executors[0], mode: 'sandbox' }] },
+  })).toThrow('must be paper, live, testnet or backtest');
+});
+
 test('accepts every, cron and rrule schedules without parsing recurrence', () => {
   const cron = parseExecutorSessionHeader({
     ...valid(),

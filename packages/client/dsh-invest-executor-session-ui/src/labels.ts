@@ -53,6 +53,8 @@ export function sessionStatusLabel(t: Translate, status: string): string {
 const MODE_KEY: Readonly<Record<string, string>> = {
   paper: 'executor.mode.paper',
   live: 'executor.mode.live',
+  testnet: 'executor.mode.testnet',
+  backtest: 'executor.mode.backtest',
 };
 
 export function modeLabel(t: Translate, mode: string | undefined): string;

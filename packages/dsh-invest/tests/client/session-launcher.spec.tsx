@@ -132,7 +132,7 @@ describe('ExecutorSessionLauncher', () => {
     await flush(() => {});
     await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
     expect(lastHeader().risk).toMatchObject({ mode: 'full-access', limits: { symbolAllowlist: ['BTC/USDT'] } });
-    expect(lastHeader().compose.executors[0]).toMatchObject({ executorId: 'testnet:binance:spot', mode: 'live', accountId: 'a1' });
+    expect(lastHeader().compose.executors[0]).toMatchObject({ executorId: 'testnet:binance:spot', mode: 'testnet', accountId: 'a1' });
     view.unmount();
   });
 
@@ -421,6 +421,27 @@ describe('ExecutorSessionLauncher', () => {
     expect(onStarted).toHaveBeenCalledWith('session-b1');
     expect(onClose).toHaveBeenCalled();
     expect(view.text()).not.toContain('trading.backtest.finalEquity');
+    view.unmount();
+  });
+
+  test('persists a backtest as a JSONL session when the host exposes createExecutorBacktest', async () => {
+    const runBacktest = vi.fn(async () => RESULT);
+    const createExecutorBacktest = vi.fn(async () => ({ executorSessionId: 'es_b1' }));
+    const runBacktestAsExecutorSession = vi.fn();
+    const onStarted = vi.fn();
+    const onClose = vi.fn();
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ runBacktest, createExecutorBacktest, runBacktestAsExecutorSession })} strategy={strategyOf()} onClose={onClose} onStarted={onStarted} />);
+    await flush(() => {});
+    await toBacktest(view);
+    await flush(() => { (view.query('.dsh-invest-session-start') as HTMLButtonElement).click(); });
+    expect(runBacktest).toHaveBeenCalledWith(expect.objectContaining({ sources: ['BINANCE'], initialCash: 10000 }));
+    expect(createExecutorBacktest).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Main · Backtest 1', strategyId: 'p1', engineId: 'builtin:simple',
+      initialCash: 10000, finalEquity: 11000, pnl: 1000, pnlPct: 10,
+    }));
+    expect(runBacktestAsExecutorSession).not.toHaveBeenCalled();
+    expect(onStarted).toHaveBeenCalledWith('es_b1');
+    expect(onClose).toHaveBeenCalled();
     view.unmount();
   });
 

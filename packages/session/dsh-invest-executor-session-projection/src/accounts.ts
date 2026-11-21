@@ -21,12 +21,12 @@ function finite(value: unknown, detail: string): number {
   return value;
 }
 
-function mode(value: unknown): 'paper' | 'live' {
-  if (value !== 'paper' && value !== 'live') throw new ProjectionError('unknown', 'mode must be paper or live');
+function mode(value: unknown): 'paper' | 'live' | 'testnet' | 'backtest' {
+  if (value !== 'paper' && value !== 'live' && value !== 'testnet' && value !== 'backtest') throw new ProjectionError('unknown', 'mode must be paper, live, testnet or backtest');
   return value;
 }
 
-export const accountKey = (executorId: string, accountId: string, m: 'paper' | 'live'): string =>
+export const accountKey = (executorId: string, accountId: string, m: 'paper' | 'live' | 'testnet' | 'backtest'): string =>
   `${executorId}|${accountId}|${m}`;
 
 function apply(state: AccountProjectionState, event: ExecutorEvent): AccountProjectionState {
