@@ -18,6 +18,6 @@ test('lists only the sessions attributed to this strategy and opens them', async
   expect(view.text()).toContain('trading.session.status.running');
   expect(view.text()).not.toContain('别的策略');
   await flush(() => { (view.query('[data-executor-session-open="es_1"]') as HTMLButtonElement).click(); });
-  expect(onOpen).toHaveBeenCalledWith('es_1');
+  expect(onOpen).toHaveBeenCalledWith('es_1', '主策略 · paper');
   view.unmount();
 });

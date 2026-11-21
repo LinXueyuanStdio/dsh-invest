@@ -15,7 +15,7 @@ import type { Translate } from '../i18n.ts';
 export interface ExecutorSessionListProps {
   readonly t: Translate;
   readonly strategyId: string;
-  onOpen(executorSessionId: string): void;
+  onOpen(executorSessionId: string, title?: string): void;
   /** 轮询间隔；缺省 5s。测试传 0 关闭。 */
   readonly pollMs?: number;
 }
@@ -60,7 +60,7 @@ export function ExecutorSessionList({ t, strategyId, onOpen, pollMs = 5_000 }: E
         <ul className="dsh-invest-executor-session-list-rows">
           {rows.map((row) => (
             <li key={row.executorSessionId} className="dsh-invest-executor-session-list-row" data-executor-session-row>
-              <button type="button" className="dsh-invest-executor-session-row-main" data-executor-session-open={row.executorSessionId} onClick={() => onOpen(row.executorSessionId)}>
+              <button type="button" className="dsh-invest-executor-session-row-main" data-executor-session-open={row.executorSessionId} onClick={() => onOpen(row.executorSessionId, row.title)}>
                 <span className="dsh-invest-executor-session-row-title">{row.title ?? row.executorSessionId}</span>
                 <span className="dsh-invest-executor-session-row-meta">
                   <span className="dsh-invest-executor-session-row-status" data-status={row.status}>
@@ -69,7 +69,7 @@ export function ExecutorSessionList({ t, strategyId, onOpen, pollMs = 5_000 }: E
                   <span>{new Date(row.createdAt).toLocaleString(t.locale === 'en' ? 'en-US' : 'zh-CN', { dateStyle: 'short', timeStyle: 'short' })}</span>
                 </span>
               </button>
-              <button type="button" className="dsh-invest-executor-session-row-open" data-open onClick={() => onOpen(row.executorSessionId)}>
+              <button type="button" className="dsh-invest-executor-session-row-open" data-open onClick={() => onOpen(row.executorSessionId, row.title)}>
                 {t('trading.session.open')}
               </button>
             </li>
