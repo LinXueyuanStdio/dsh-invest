@@ -32,7 +32,7 @@ function bookTitle(priceUnit: string, instrument: string | undefined): string {
 export function OrderBook({ levels, priceUnit, quantityUnit, instrument, maxLevels = 5 }: OrderBookProps): ReactElement {
   if (levels.length === 0) {
     return (
-      <div className="dsh-invest-ticket-book" data-ticket-book>
+      <div className="dsh-invest-ticket-book" data-ticket-book role="group" aria-label="盘口">
         <div className="dsh-invest-ticket-book-head"><b>盘口</b><span>{bookTitle(priceUnit, instrument)}</span></div>
         <div className="dsh-invest-ticket-book-empty" data-ob-empty>
           <b>暂无盘口</b>
@@ -52,7 +52,7 @@ export function OrderBook({ levels, priceUnit, quantityUnit, instrument, maxLeve
     return (
       <div key={`${level.side}-${level.price}`} className="dsh-invest-ticket-ob-row" data-ob-row data-side={level.side}>
         <i className={`dsh-invest-ticket-ob-depth dsh-invest-ticket-ob-depth-${level.side === 'ask' ? 'ask' : 'bid'}`} style={{ width: `${width}%` }} aria-hidden="true" />
-        <span className="dsh-invest-ticket-ob-price" data-ob-price>{level.price}</span>
+        <span className="dsh-invest-ticket-ob-price" data-ob-price>{formatNumber(level.price)}</span>
         <span className="dsh-invest-ticket-ob-qty" data-ob-qty>{level.qty}</span>
       </div>
     );
@@ -72,8 +72,16 @@ export function OrderBook({ levels, priceUnit, quantityUnit, instrument, maxLeve
   const spreadPct = spread !== undefined && mid !== undefined && mid > 0
     ? `${((Number(spread) / mid) * 100).toFixed(3)}%`
     : undefined;
+  // 价格用统一的小数位与千分位；整数深度也补一位小数，避免盘口像一串序号。
+  const priceDigits = Math.max(1, Math.min(8, decimals));
+  const formatNumber = (value: string): string => {
+    const parsed = numeric(value);
+    return parsed === undefined
+      ? value
+      : parsed.toLocaleString('zh-CN', { minimumFractionDigits: priceDigits, maximumFractionDigits: priceDigits });
+  };
   return (
-    <div className="dsh-invest-ticket-book" data-ticket-book>
+    <div className="dsh-invest-ticket-book" data-ticket-book role="group" aria-label="盘口">
       <div className="dsh-invest-ticket-book-head">
         <b>盘口</b>
         <span>{bookTitle(priceUnit, instrument)}</span>
@@ -81,14 +89,18 @@ export function OrderBook({ levels, priceUnit, quantityUnit, instrument, maxLeve
       <div className="dsh-invest-ticket-ob-cols"><span>价格</span><span>数量{quantityUnit === undefined ? '' : ` (${quantityUnit})`}</span></div>
       <div className="dsh-invest-ticket-ob-asks" data-ob-asks>{asks.map((level) => row(level, askMax))}</div>
       <div className="dsh-invest-ticket-ob-mid" data-ob-mid>
-        <b>{mid === undefined ? '—' : mid.toFixed(decimals)}</b>
-        <span>{spread === undefined ? '价差 —' : spreadPct === undefined ? `价差 ${spread}` : `价差 ${spread} · ${spreadPct}`}</span>
+        <b>{mid === undefined ? '—' : formatNumber(String(mid))}</b>
+        <span>{spread === undefined ? '价差 —' : spreadPct === undefined ? `价差 ${formatNumber(spread)}` : `价差 ${formatNumber(spread)} · ${spreadPct}`}</span>
       </div>
       <div className="dsh-invest-ticket-ob-bids" data-ob-bids>{bids.map((level) => row(level, bidMax))}</div>
       {bidShare === undefined ? null : (
         <div className="dsh-invest-ticket-ob-foot" data-ob-foot>
           <span>买 {bidShare}%</span>
           <span>卖 {100 - bidShare}%</span>
+          <div className="dsh-invest-ticket-ob-foot-bar" aria-hidden="true">
+            <i style={{ width: `${bidShare}%` }} />
+            <b />
+          </div>
         </div>
       )}
     </div>

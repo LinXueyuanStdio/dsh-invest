@@ -16,7 +16,6 @@ export const SESSION_UI_CSS = `
   --ex-blue: var(--dsw-alias-state-business-primary, #5b9cff);
   --ex-violet: #a78bfa;
   --ex-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --ex-shadow: 0 1px 0 rgba(255,255,255,.035) inset, 0 18px 50px rgba(0,0,0,.28);
   --ex-shadow-pop: 0 16px 40px rgba(0,0,0,.28);
   container-type: inline-size;
   display: flex;
@@ -677,7 +676,6 @@ export const SESSION_UI_CSS = `
   border: 1px solid var(--ex-line);
   border-radius: 14px;
   background: var(--ex-panel-2);
-  box-shadow: var(--ex-shadow);
   overflow: hidden;
 }
 .dsh-invest-executor-session-dock-body {
