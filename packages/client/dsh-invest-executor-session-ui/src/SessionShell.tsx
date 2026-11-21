@@ -32,6 +32,11 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     const qty = Math.abs(Number(position.qty));
     if (!Number.isFinite(qty) || qty <= 0) return;
     const executor = view.executors.find((entry) => entry.executorId === position.executorId);
+    const orderAction = view.actions.find((entry) => entry.name === 'order.place'
+      && entry.available
+      && entry.target.kind === 'executor'
+      && entry.target.executorId === position.executorId);
+    const reduceOnly = orderAction?.capabilities?.supportsReduceOnly ?? executor?.kind === 'perp';
     onUi({ type: 'select-executor', id: position.executorId });
     onUi({ type: 'select-tab', tab: 'order' });
     setTicketSeed({
@@ -41,7 +46,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       type: action === 'close' ? 'market' : 'limit',
       qty: String(qty),
       ...(action === 'protect' && position.mark !== undefined ? { price: position.mark } : {}),
-      ...(executor?.kind === 'perp' ? { reduceOnly: true } : {}),
+      ...(reduceOnly ? { reduceOnly: true } : {}),
       ...(action === 'protect' ? { tpSlOpen: true } : {}),
       nonce: Date.now(),
     });
