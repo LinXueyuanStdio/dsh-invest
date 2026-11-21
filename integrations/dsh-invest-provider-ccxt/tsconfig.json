@@ -1,7 +1,8 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM"],
+    "jsx": "react-jsx",
     "module": "ESNext",
     "moduleResolution": "bundler",
 
@@ -20,7 +21,7 @@
 
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
-    "types": [],
+    "types": ["react"],
 
     /*
      * 核心包的清单只导出 `lib/**`,而 `lib` 里没有 `.d.ts` —— 对 TypeScript 来说
@@ -36,5 +37,5 @@
       "dsh-invest/testing": ["../../packages/dsh-invest/src/testing.ts"]
     }
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

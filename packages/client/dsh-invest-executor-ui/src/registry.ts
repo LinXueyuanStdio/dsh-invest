@@ -33,6 +33,9 @@ function keyOf(pluginId: string, kind: string | undefined): string {
 
 function assertKey(key: ExecutorUiKey): void {
   if (typeof key.pluginId !== 'string' || key.pluginId === '') throw new Error('executor-ui: pluginId is required');
+  if (key.pluginId.includes('*') && key.pluginId !== '*' && !key.pluginId.endsWith('*')) {
+    throw new Error('executor-ui: pluginId wildcard must be "*" or end with "*"');
+  }
   if (key.kind !== undefined && (typeof key.kind !== 'string' || key.kind === '')) throw new Error('executor-ui: kind must be a non-empty string');
 }
 
@@ -85,12 +88,24 @@ export function registerExecutorUi(contribution: ExecutorUiContribution): () => 
  * @returns 每个切面独立解析后的组件。
  */
 export function resolveExecutorUi(pluginId: string, kind: string | undefined): ResolvedExecutorUi {
-  const wildcard = store().entries.get(keyOf(pluginId, undefined));
-  const exact = kind === undefined ? undefined : store().entries.get(keyOf(pluginId, kind));
+  const prefixes = [...store().entries.keys()]
+    .map((key) => key.slice(0, key.indexOf('\u0000')))
+    .filter((pattern) => pattern !== '*' && pattern.endsWith('*') && pluginId.startsWith(pattern.slice(0, -1)))
+    .sort((a, b) => b.length - a.length);
+  const candidates: Stored[] = [];
+  const push = (pattern: string, patternKind: string | undefined): void => {
+    const entry = store().entries.get(keyOf(pattern, patternKind));
+    if (entry !== undefined) candidates.push(entry);
+  };
+  push(pluginId, kind);
+  push(pluginId, undefined);
+  for (const pattern of prefixes) { push(pattern, kind); push(pattern, undefined); }
+  push('*', kind);
+  push('*', undefined);
   return {
-    ...(wildcard?.Ticket === undefined && exact?.Ticket === undefined ? {} : { Ticket: exact?.Ticket ?? wildcard?.Ticket }),
-    ...(wildcard?.PositionCard === undefined && exact?.PositionCard === undefined ? {} : { PositionCard: exact?.PositionCard ?? wildcard?.PositionCard }),
-    ...(wildcard?.OrderCard === undefined && exact?.OrderCard === undefined ? {} : { OrderCard: exact?.OrderCard ?? wildcard?.OrderCard }),
+    ...(candidates.find((entry) => entry.Ticket !== undefined) === undefined ? {} : { Ticket: candidates.find((entry) => entry.Ticket !== undefined)!.Ticket }),
+    ...(candidates.find((entry) => entry.PositionCard !== undefined) === undefined ? {} : { PositionCard: candidates.find((entry) => entry.PositionCard !== undefined)!.PositionCard }),
+    ...(candidates.find((entry) => entry.OrderCard !== undefined) === undefined ? {} : { OrderCard: candidates.find((entry) => entry.OrderCard !== undefined)!.OrderCard }),
   };
 }
 

@@ -59,6 +59,8 @@ interface ConfigFormsLike {
 }
 
 /** 插件名(宿主 loader 诊断用)。 */
+import { registerInfowayExecutorUI } from './executor-ui.tsx';
+
 export const name = PLUGIN_NAME;
 
 /** 静态注入只有 `slots`;`configForms` 走动态注入 + 形状再证。 */
@@ -115,6 +117,7 @@ function scopeOf(value: unknown): SettingsFormScope<InfowayFields> | undefined {
  */
 export function apply(ctx: ClientCtxLike): void {
   const log = logOf(ctx, PLUGIN_NAME);
+  registerInfowayExecutorUI(ctx);
   const slots = ctx.slots;
   if (slots === undefined || typeof slots.inject !== 'function' || typeof slots.register !== 'function') {
     log.warn('slots 服务形状不符,Infoway 设置页未注册。');
