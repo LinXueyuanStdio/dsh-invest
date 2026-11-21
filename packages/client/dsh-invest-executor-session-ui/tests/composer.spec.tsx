@@ -41,14 +41,14 @@ it('toggles once from the fold button and switches tabs from the bar', () => {
   expect(dock.query('[data-dock-alert]')).not.toBeNull();
 });
 
-it('never lets the executor picker or its trigger toggle the dock', () => {
+it('never lets the executor picker or its trigger toggle the dock', async () => {
   const onUi = vi.fn();
   const ui = createSessionUiState({ executorIds: [HM, SPOT] });
   const dock = mount(
     <ComposerDock executors={executors.slice(0, 2)} ui={ui} pendingApproval={false} onUi={onUi}
       onToggleExecutor={() => {}} onAllExecutors={() => {}} onClearExecutors={() => {}}><div /></ComposerDock>,
   );
-  (dock.query('[data-executor-trigger]') as HTMLButtonElement).click();
+  await flush(() => { (dock.query('[data-executor-trigger]') as HTMLButtonElement).click(); });
   (dock.query('[data-executor-all]') as HTMLInputElement).click();
   expect(onUi).not.toHaveBeenCalled();
 });

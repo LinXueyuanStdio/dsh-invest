@@ -41,24 +41,42 @@ function TicketPaneInner({ action, onSubmitTicket }: {
 function positionRows(view: ExecutorSessionView, ui: SessionUiState): ReactNode {
   const selected = ui.selectedExecutorIds;
   if (selected.length === 0 || view.positions.length === 0) return <p data-pos-empty>暂无持仓</p>;
+  const money = (value: number): string => value === 0 ? '0' : value.toFixed(2);
   return (
-    <>
+    <div className="dsh-invest-executor-session-pos-ledger">
       {selected.map((executorId) => {
+        const executor = view.executors.find((entry) => entry.executorId === executorId);
+        const account = view.accounts.find((entry) => entry.accountId === executor?.accountId);
         const rows = view.positions.filter((position) => position.executorId === executorId);
+        const notional = rows.reduce((sum, row) => sum + Number(row.notional ?? 0), 0);
+        const pnl = rows.reduce((sum, row) => sum + Number(row.unrealizedPnl ?? 0), 0);
+        const equity = Number(account?.equity ?? 0);
+        const ratio = equity > 0 ? Math.min(100, (notional / equity) * 100) : 0;
         return (
           <section key={executorId} data-pos-group data-executor={executorId}>
-            <h4>{executorId}</h4>
+            <header className="dsh-invest-executor-session-pos-account">
+              <b>{executor?.pluginId ?? executorId}</b>
+              <span>{executor?.kind ?? '—'} · {executor?.mode ?? '—'} · {account?.currency ?? '—'}</span>
+              <span className="dsh-invest-executor-session-pos-balance">权益 {account?.equity ?? '尚未读到'}</span>
+            </header>
+            <div className="dsh-invest-executor-session-pos-ribbon">
+              <div><span>总市值</span><b>{money(notional)}</b></div>
+              <div><span>未实现盈亏</span><b className={pnl < 0 ? 'down' : 'up'}>{pnl >= 0 ? '+' : ''}{money(pnl)}</b></div>
+              <div><span>敞口</span><b>{money(notional)}</b></div>
+              <div><span>持仓占比</span><b>{ratio.toFixed(1)}%</b></div>
+            </div>
             {rows.length === 0 ? <p>这个执行器在这里没有记录。</p> : rows.map((position) => (
-              <div key={`${position.executorId}-${position.instrument}`} data-pos-row>
-                <span>{position.instrument}</span>
+              <div key={`${position.executorId}-${position.instrument}`} className="dsh-invest-executor-session-pos-row" data-pos-row>
+                <b>{position.instrument}</b>
                 <span>{position.qty} @ {position.avg}</span>
-                <span>{position.unrealizedPnl ?? '—'}</span>
+                <span>标记 {position.mark ?? '—'}</span>
+                <span className={Number(position.unrealizedPnl ?? 0) < 0 ? 'down' : 'up'}>{position.unrealizedPnl ?? '—'}</span>
               </div>
             ))}
           </section>
         );
       })}
-    </>
+    </div>
   );
 }
 

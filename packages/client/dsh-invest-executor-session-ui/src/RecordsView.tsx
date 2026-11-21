@@ -44,28 +44,37 @@ export function RecordsView({ view, kind, filters, onFilters, visibleAccountIds 
   const rows = kind === 'orders' ? filterOrders(view.orders, filters, visibleAccountIds) : filterFills(view.fills, filters, visibleAccountIds);
   return (
     <section className="dsh-invest-executor-session-records" data-records={kind}>
-      <div className="dsh-invest-executor-session-records-filters">
-        {keys.map((key) => (
-          <select key={key} data-filter={key} value={filters[key] ?? ''} onChange={(event) => onFilters({ ...filters, [key]: event.target.value })}>
-            <option value="">全部</option>
-          </select>
-        ))}
+      <div className="dsh-invest-executor-session-record-head">
+        <h2>{kind === 'orders' ? '订单历史' : '成交历史'}</h2>
+        <span>{rows.length} 笔</span>
+        <div className="dsh-invest-executor-session-filters">
+          {keys.map((key) => (
+            <select key={key} data-filter={key} value={filters[key] ?? ''} onChange={(event) => onFilters({ ...filters, [key]: event.target.value })}>
+              <option value="">全部</option>
+            </select>
+          ))}
+        </div>
       </div>
-      <ul>
-        {rows.map((row) => (
-          <li key={'clientOrderId' in row ? row.clientOrderId : row.fillId} data-record-row>
-            {'clientOrderId' in row ? (
-              <>
-                <span>{row.clientOrderId}</span><span>{row.instrument ?? '—'}</span><span>{row.qty} @ {row.price}</span><span>{row.status}</span>
-              </>
-            ) : (
-              <>
-                <span>{row.fillId}</span><span>{row.qty} @ {row.price}</span><span>{row.fee ?? '—'}</span><span>{row.source}</span>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
+      {rows.length === 0 ? <p data-record-empty>没有匹配的{kind === 'orders' ? '订单' : '成交'}。</p> : null}
+      {rows.map((row) => (
+        <div key={'clientOrderId' in row ? row.clientOrderId : row.fillId} className="dsh-invest-executor-session-record-row" data-record-row>
+          {'clientOrderId' in row ? (
+            <>
+              <b>{row.instrument ?? '—'}</b>
+              <span>{row.qty} @ {row.price}</span>
+              <span>{row.executorId}</span>
+              <span className="status">{row.status}</span>
+            </>
+          ) : (
+            <>
+              <b>{row.fillId}</b>
+              <span>{row.qty} @ {row.price}</span>
+              <span>{row.fee ?? '—'} · {row.source}</span>
+              <span className="status">{row.executorId}</span>
+            </>
+          )}
+        </div>
+      ))}
     </section>
   );
 }

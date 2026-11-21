@@ -18,6 +18,8 @@ export interface SessionShellProps {
   onSubmitTicket?(call: ActionCall): void;
   readonly busy?: boolean;
   readonly now?: () => number;
+  onPause?(): void;
+  onStop?(): void;
 }
 
 export function SessionShell(props: SessionShellProps): ReactElement {
@@ -52,8 +54,14 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   return (
     <section className="dsh-invest-executor-session" data-session-shell>
       <SessionHeader view={view} ui={ui} onUi={onUi} />
-      <nav><ViewTabs active={ui.activeView} chatMode={ui.chatMode} onView={(activeView) => onUi({ type: 'select-view', view: activeView })} onChatMode={(mode) => onUi({ type: 'set-chat-mode', mode })} /></nav>
-      <main data-session-body>{body}</main>
+      <div className="dsh-invest-executor-session-tabs-row">
+        <ViewTabs active={ui.activeView} chatMode={ui.chatMode} onView={(activeView) => onUi({ type: 'select-view', view: activeView })} onChatMode={(mode) => onUi({ type: 'set-chat-mode', mode })} />
+        <div className="dsh-invest-executor-session-tabs-actions">
+          <button className="dsh-invest-executor-session-mini" type="button" onClick={props.onPause} disabled={props.onPause === undefined}>暂停</button>
+          <button className="dsh-invest-executor-session-mini danger" type="button" onClick={props.onStop} disabled={props.onStop === undefined}>停止</button>
+        </div>
+      </div>
+      <main className="dsh-invest-executor-session-pane" data-session-body>{body}</main>
       <ComposerDock
         executors={view.executors}
         ui={ui}

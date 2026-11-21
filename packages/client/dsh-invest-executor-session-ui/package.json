@@ -27,11 +27,14 @@
   },
   "peerDependencies": {
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.0-rc.2"
   },
   "dependencies": {
     "dsh-invest-executor-api": "workspace:*",
     "dsh-invest-executor-ticket": "workspace:*",
-    "dsh-invest-executor-action-ui": "workspace:*"
+    "dsh-invest-executor-action-ui": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.0-rc.2",
+    "clsx": "^2.1.1"
   }
 }

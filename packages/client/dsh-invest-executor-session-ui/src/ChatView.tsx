@@ -64,16 +64,18 @@ export function ChatView({ view, mode, pageSize = 8 }: ChatViewProps): ReactElem
   useEffect(() => { setVisibleCount(pageSize); }, [mode, pageSize]);
   const visible = rows.slice(-visibleCount);
   return (
-    <section className="dsh-invest-executor-session-chat" data-chat data-mode={mode}>
+    <section className="dsh-invest-executor-session-pane" data-chat data-mode={mode}>
       {visibleCount < rows.length ? (
-        <button type="button" data-load-earlier onClick={() => setVisibleCount((count) => count + pageSize)}>加载更早</button>
+        <button className="dsh-invest-executor-session-load-earlier" type="button" data-load-earlier onClick={() => setVisibleCount((count) => count + pageSize)}>加载更早</button>
       ) : null}
       <div className="dsh-invest-executor-session-chat-rows">
         {visible.map((row) => (
           <div key={row.id} data-chat-row data-kind={row.kind} data-align={row.kind === 'user' ? 'end' : 'start'}>
-            <span data-chat-time>{row.time}</span>
-            <strong data-chat-title>{row.title}</strong>
-            {row.body === undefined ? null : <span data-chat-body>{row.body}</span>}
+            <div className="dsh-invest-executor-session-chat-bubble">
+              <div className="dsh-invest-executor-session-chat-meta" data-chat-time>{new Date(row.time).toLocaleTimeString('zh-CN', { hour12: false })} · {row.kind}</div>
+              <div className="dsh-invest-executor-session-chat-title" data-chat-title>{row.title}</div>
+              {row.body === undefined ? null : <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>}
+            </div>
           </div>
         ))}
       </div>

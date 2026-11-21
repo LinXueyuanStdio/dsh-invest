@@ -17,7 +17,7 @@ export interface ComposerDockProps {
 const TABS: readonly { readonly tab: DockTab; readonly label: string }[] = [
   { tab: 'order', label: '下单' },
   { tab: 'positions', label: '持仓' },
-  { tab: 'orders', label: '委托' },
+  { tab: 'orders', label: '挂单' },
 ];
 
 export function ComposerDock(props: ComposerDockProps): ReactElement {
@@ -30,10 +30,10 @@ export function ComposerDock(props: ComposerDockProps): ReactElement {
   }
   return (
     <section className="dsh-invest-executor-session-dock" data-dock data-collapsed={ui.collapsed}>
-      <div className="dsh-invest-executor-session-dock-body" id={bodyId} data-dock-body>{children}</div>
+      <div className="dsh-invest-executor-session-dock-body" id={bodyId} data-dock-body><div className="dsh-invest-executor-session-dock-inner">{children}</div></div>
       <div className="dsh-invest-executor-session-dock-bar" data-dock-bar onClick={barClick}>
         <button type="button" data-dock-fold aria-expanded={!ui.collapsed} aria-controls={bodyId} onClick={() => onUi({ type: 'toggle-collapse' })}>
-          {ui.collapsed ? '展开' : '收起'}
+          {ui.collapsed ? '⌄' : '⌃'}
         </button>
         {TABS.map((entry) => (
           <button key={entry.tab} type="button" data-dock-tab={entry.tab} aria-selected={ui.dockTab === entry.tab} onClick={() => onUi({ type: 'select-tab', tab: entry.tab })}>
