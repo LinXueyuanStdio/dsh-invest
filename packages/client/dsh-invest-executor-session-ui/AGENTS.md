@@ -4,7 +4,7 @@
 
 ## 边界
 
-- 只能依赖：`dsh-invest-executor-api`（**仅类型**）、`dsh-invest-executor-ticket`、`dsh-invest-executor-action-ui`、`@deepseek-ai/dsh-client-ui-primitives` 的 `Menu`、React peer。不要 import 核心包 `dsh-invest`（核心已依赖本包，会成环）、不要 import 任何 provider、不要 import api 包里的 HTTP/SSE 客户端、不要读 session 文件或落任何存储。
+- 只能依赖：`dsh-invest-executor-api`（**仅类型**）、`dsh-invest-executor-ui`（契约与注册表）、`dsh-invest-executor-ticket`、`dsh-invest-executor-action-ui`、`@deepseek-ai/dsh-client-ui-primitives` 的 `Menu`、React peer。不要 import 核心包 `dsh-invest`（核心已依赖本包，会成环）、不要 import 任何 provider、不要 import api 包里的 HTTP/SSE 客户端、不要读 session 文件或落任何存储。
 - `ExecutorSessionView` 是外部事实，本包只读不造；跨组件的 UI 状态只住 `src/state.ts` 的纯 reducer。组件里的 `useState` 只允许视觉态：菜单开合、`ChatView.visibleCount` / `RecordsView` 的分页窗口、`SessionShell` 的订单/成交筛选草稿与 `ticketSeed`。
 - 这里不写日志、不发请求、不抛业务错误给调用方：ticket 造不出来就降级成 prompt（`src/views.tsx` 的 `buildDockViews`）。
 - ticket / 持仓卡 / 挂单卡先按 `dsh-invest-executor-ui` 的 `resolveExecutorUi(pluginId, kind)` 解析 provider 注册的组件；没有注册时回退 `Ticket` / `positionCard` / 通用订单行。插件的唯一出口是 intent（ticket 的 `submit({actionName,args})`、持仓的 close/protect、挂单的 cancel），`ActionCall` 的 actionId/actor/target 与提交仍由本包 `views.tsx` 构造。插件卡片必须保留通用卡片的 `data-*` 钩子。
@@ -16,6 +16,7 @@
 - 账户筛选与执行器选择互不相干：账户筛选不碰 `selectedExecutorIds`；审批永远不按账户/执行器过滤（`pendingApprovalOf` 只看 `outcome === undefined` 和 `decidedApprovalIds`）。把审批塞进账户筛选的表现是 live 审批静默消失。
 - dock 分支顺序是契约：approval → collapsed（hidden）→ no-executor → multi-executor → ticket → no-ticket prompt。**审批排在 collapsed 之前是刻意的**——折叠时也要看得见待处理审批。改顺序会打破「决定后不闪表单」（`tests/views.spec.tsx`、`tests/responsive.spec.tsx`）。
 - `order-submitted` 与 `approval-decided` 必须让 dock 折叠；已决定的审批不能被 `approval-pending` 重新点亮。
+- 标的搜索是调用方注入的接缝：`SessionShellProps.pickSymbol(venue, current, kind)` 只透传到票据；本包不打开弹窗、不读 catalog、不 import 核心。票据在 `onPickSymbol` 缺席时必须保留原生 select。
 - 持仓卡的「平仓 / 保护单」只在有可用 `order.place` 时渲染；点击走 `select-executor`（只留该执行器）+ `select-tab order` + `ticketSeed`。种子只允许来自真实持仓，平仓是只减仓市价单，保护单是标记价限价 + 打开 TP/SL；提交或再次操作都要让 nonce 变。不要在持仓卡里直接发单。
 - 账户条只显示 view 里真实有的字段：权益、持仓市值。可用/保证金/强平/杠杆没有投影，不要用权益减市值猜。
 - 记录页的顺序与窗口是契约：新到旧、首屏一页、距底 240px 预加载、撑不满一屏自动补页、滚到底逐页追加到「已加载全部」；切账户/过滤器回到第一页顶部。过滤器候选值取账户作用域内的全部记录，不是当前页。
