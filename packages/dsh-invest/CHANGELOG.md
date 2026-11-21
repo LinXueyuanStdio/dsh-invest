@@ -16,8 +16,9 @@
   `provideScene` / `provideSceneBinding` / `scenes()`，`features` 新增 `scenes`；
   `DatasetEvent` 新增 `source` / `degraded`。
 - **`/scenes` 诊断与排除**：`GET /dsh-invest/scenes` 返回每个场景的候选权重、样本数、
-  成功率、p50、熔断与选择理由；`PUT /dsh-invest/scenes/:scene/exclude` 按工作区
-  设置/取消排除。插件页新增「场景选择」段（权重、读数与逐候选参与开关）。
+  成功率、p50、熔断与选择理由，信封里带 `mode`（`auto` / `declared`）；
+  `PUT /dsh-invest/scenes/:scene/exclude` 按工作区设置/取消排除。插件页新增
+  「场景选择」段（权重、读数与逐候选参与开关；`declared` 下开关禁用并说明）。
 - **部署开关 `sceneSelection`**：`auto`（默认，完整算法）或 `declared`（只按先验
   顺序取第一个，不探测/不熔断/不回退）。非 volatile，只从 `cordis.yml` 配置。
 - **详情 / bars 场景选择（M6）**：`detail:news` / `detail:announcements` /
