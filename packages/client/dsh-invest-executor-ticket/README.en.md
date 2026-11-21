@@ -180,7 +180,9 @@ fires only after `newActionId` (defaults to `crypto.randomUUID`) produced an id.
 - **The book always sits after the submit button** in DOM order (the right column on desktop, below
   the form once the layout is single-column at `≤560px`), and `tests/order-book.spec.tsx` pins it.
   The book header carries the instrument and quote unit; rows do not repeat the unit. The quantity
-  unit comes from the instrument base (`BTC/USDT` → `BTC`) and is display-only.
+  unit comes from the instrument base (`BTC/USDT` → `BTC`) and is display-only. Prices share one
+  decimal precision (at least one digit) with thousands separators, including the mid/spread row;
+  a 3px bid/ask share bar sits under the foot labels.
 - **Quick amounts appear only for limit orders on perp/spot with a price > 0**: they derive the base
   quantity from amount / price, floored to six decimals; labels use the quote currency mark (USDT → `$`).
 - **Variant registration is a process-wide `Map`**: registering the same key twice throws

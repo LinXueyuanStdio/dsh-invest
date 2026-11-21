@@ -163,7 +163,8 @@ ticketActionCall(model, { instrument: '600519.SH', side: 'buy', type: 'limit', q
   `.dsh-invest-ticket` 开头，响应式只走 `@container`（560px / 380px 两档），没有视口 media query。
 - **盘口恒在提交按钮之后**：DOM 顺序如此（桌面是右列，`≤560px` 单列时落到下方），
   `tests/order-book.spec.tsx` 钉住这个顺序。盘口标题带标的与计价币，行内不再重复单位；
-  数量单位取自标的 base（`BTC/USDT` → `BTC`），只影响显示。
+  数量单位取自标的 base（`BTC/USDT` → `BTC`），只影响显示。价格统一补到至少一位小数并带千分位，
+  中价/价差同一套格式；买/卖占比下面还有一条 3px 的双色比例条。
 - **快捷金额只在限价、perp/spot 且价格 > 0 时出现**：按金额/价格算 base 数量，向下取 6 位小数；
   金额按钮用计价币符号（USDT → `$`）。
 - **变体注册是进程级 `Map`**：同键重复注册抛 `duplicate-ticket-variant`，disposer 幂等；

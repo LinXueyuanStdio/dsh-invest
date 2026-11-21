@@ -48,6 +48,10 @@ it('scopes every selector, uses container queries, and injects once', () => {
   expect(SESSION_UI_CSS).toContain('@container (max-width: 560px)');
   expect(SESSION_UI_CSS).toContain('max-height: 0');
   expect(SESSION_UI_CSS).not.toContain('@media (max-width');
+  // 底部 composer 不画外阴影（用户明确要求）；只保留 1px 边框与圆角。
+  const dockRule = /\.dsh-invest-executor-session-dock \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
+  expect(dockRule).not.toBe('');
+  expect(dockRule).not.toContain('box-shadow');
   ensureSessionUiStyles(document);
   ensureSessionUiStyles(document);
   expect(document.querySelectorAll('style[data-dsh-invest-executor="session-ui"]')).toHaveLength(1);

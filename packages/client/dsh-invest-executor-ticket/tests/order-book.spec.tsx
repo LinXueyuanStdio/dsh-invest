@@ -21,6 +21,17 @@ it('caps each side at five rows and keeps asks above bids', () => {
   expect(html).toMatch(/买 \d+%/);
 });
 
+it('formats prices with the same digits and draws the buy/sell share bar', () => {
+  const html = renderToStaticMarkup(
+    <OrderBook levels={tenLevels()} priceUnit="USDT" quantityUnit="BTC" instrument="BTC/USDT" />,
+  );
+  expect(html).toContain('68,425.0');
+  expect(html).toContain('价差 9.0');
+  expect(html).toContain('BTC/USDT · USDT');
+  expect(html).toContain('dsh-invest-ticket-ob-foot-bar');
+  expect(html).toMatch(/width:\s*\d+%/);
+});
+
 it('never invents a price for an empty book', () => {
   const html = renderToStaticMarkup(<OrderBook levels={[]} priceUnit="CNY" />);
   expect(html).toContain('暂无盘口');

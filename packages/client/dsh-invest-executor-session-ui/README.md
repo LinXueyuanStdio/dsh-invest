@@ -89,6 +89,7 @@ s.selectedExecutorIds; // ['paper:binance:usdm'] —— 回到声明的第一个
 - 状态层（reducer 与选择器）全是纯函数，`SessionUiState` 只读。本包唯一的副作用在 `styles.ts`：`ensureSessionUiStyles` 每个 `Document` 只注入一次 `<style data-dsh-invest-executor="session-ui">` 与第二个 motion `<style>`，返回的 disposer 会移除两者并解除注入标记（之后可再次注入）。
 - 所有顶层选择器以 `.dsh-invest-executor-session*` 开头；`.dsh-invest-executor-session` 是 `container-type: inline-size` 容器，响应式只允许 `@container`，`@media` 只用于 `prefers-reduced-motion`。
 - 组件内的 `useState` 只放视觉态（菜单开合、`ChatView` 的 `visibleCount`、`RecordsView` 的分页窗口、`SessionShell` 的订单/成交筛选草稿与 `ticketSeed`）；跨组件或需要回放的 UI 状态必须进 reducer。
+- 底部 composer（`.dsh-invest-executor-session-dock`）只用 1px 边框、圆角与背景，**不画外阴影**；原来的 `--ex-shadow` 已删除。
 - **记录页从新到旧**。`RecordsView` 首屏就自动放一页（`RECORD_PAGE_SIZE`，默认 20），距底 `RECORD_PREFETCH_PX`（240px）内预加载下一页，内容撑不满一屏时自动补页，滚到底继续逐页追加到「已加载全部」。切 tab / 账户 / 任一过滤器都回到第一页顶部。过滤器候选取自**账户作用域内的全部记录**，不是当前页；没有 `time` 的行在选了日期时被排除。
 
 ## 已知限制与后续
