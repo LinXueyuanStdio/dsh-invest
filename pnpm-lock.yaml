@@ -116,13 +116,6 @@ importers:
         version: link:../../packages/dsh-invest-watchlist
 
   integrations/dsh-invest-provider-binance:
-    dependencies:
-      dsh-invest-executor-ticket:
-        specifier: workspace:*
-        version: link:../../packages/client/dsh-invest-executor-ticket
-      dsh-invest-executor-ui:
-        specifier: workspace:*
-        version: link:../../packages/client/dsh-invest-executor-ui
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -136,6 +129,12 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../../packages/dsh-invest
+      dsh-invest-executor-ticket:
+        specifier: workspace:*
+        version: link:../../packages/client/dsh-invest-executor-ticket
+      dsh-invest-executor-ui:
+        specifier: workspace:*
+        version: link:../../packages/client/dsh-invest-executor-ui
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
