@@ -19,7 +19,7 @@ interface CallResult {
 
 const TEST_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
 
-async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; instrumentIdOf?: (venue: string, ticker: string) => string | undefined } = {}): Promise<CallResult> {
+async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; instrumentIdOf?: (venue: string, ticker: string) => string | undefined; executorEquityFallback?: (id: string, options: { readonly limit?: number }) => Promise<unknown> } = {}): Promise<CallResult> {
   const req = {
     method: options.method ?? 'GET',
     url: route,
@@ -42,6 +42,7 @@ async function call(route: string, options: { method?: string; body?: unknown; r
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.backtestEngines === undefined ? {} : { backtestEngines: options.backtestEngines }),
     ...(options.instrumentIdOf === undefined ? {} : { instrumentIdOf: options.instrumentIdOf }),
+    ...(options.executorEquityFallback === undefined ? {} : { executorEquityFallback: options.executorEquityFallback }),
   });
   if (options.rawBody !== undefined || options.body !== undefined) {
     let body = options.body;
@@ -1218,4 +1219,17 @@ describe('/trading/instrument', () => {
     const result = await call('/trading/instrument?instrument=BINANCE:BTCUSD_PERP', { method: 'POST', instrumentIdOf: resolver });
     expect(result.status).toBe(405);
   });
+});
+
+it('falls back to the JSONL equity when the legacy session is missing', async () => {
+  const calls: Array<{ id: string; options: { readonly limit?: number } }> = [];
+  const result = await call('/trading/sessions/new-jsonl/equity?limit=2', {
+    executorEquityFallback: async (id, options) => {
+      calls.push({ id, options });
+      return { points: [{ at: 1, equity: 10, cash: 4, positionsValue: 6 }] };
+    },
+  });
+  expect(result.status).toBe(200);
+  expect(result.body).toEqual({ points: [{ at: 1, equity: 10, cash: 4, positionsValue: 6 }] });
+  expect(calls).toEqual([{ id: 'new-jsonl', options: { limit: 2 } }]);
 });
