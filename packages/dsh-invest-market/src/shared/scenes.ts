@@ -17,19 +17,57 @@
 import type { SceneDeclaration } from 'dsh-invest';
 
 /*
- * 载荷类型的公开面：provider 作者用 `import type { IndexQuotesPayload } from
- * 'dsh-invest-market/scenes'` 对齐契约，而不是照抄一份。客户端仍从
- * `client/market-data` 读同一批类型（这里只是转发，不产生第二份定义）。
+ * 载荷类型的公开面。定义就在这里（应用拥有契约）；`client/market-data` 转发它们，
+ * 旧 import 不受影响。provider 作者用
+ * `import type { IndexQuotesPayload } from 'dsh-invest-market/scenes'` 对齐。
  */
-export type {
-  IndexId,
-  IndexQuote,
-  IndexQuotesPayload,
-  MarketBreadth,
-  MarketStatus,
-  TopCoinRow,
-  TopCoinsPayload,
-} from '../client/market-data.ts';
+
+export type IndexId = 'sse' | 'szse' | 'chinext' | 'star50';
+
+export type MarketStatus = 'preopen' | 'auction' | 'trading' | 'break' | 'closed';
+
+export interface IndexQuote {
+  readonly id: IndexId;
+  readonly ticker: string;
+  readonly price: number;
+  readonly previousClose: number;
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly change: number;
+  readonly changePct: number;
+  readonly amount: number;
+  readonly marketTime: string;
+}
+
+export interface IndexQuotesPayload {
+  readonly marketStatus: MarketStatus;
+  readonly quotes: readonly IndexQuote[];
+  readonly unavailable: readonly IndexId[];
+}
+
+export interface MarketBreadth {
+  readonly rising: number;
+  readonly falling: number;
+  readonly flat: number;
+}
+
+/** 市值榜的一行。 */
+export interface TopCoinRow {
+  readonly id: string;
+  readonly symbol: string;
+  readonly name: string;
+  readonly rank: number;
+  readonly price: number;
+  readonly changePct24h: number;
+  readonly marketCap?: number;
+  readonly volume24h?: number;
+}
+
+/** `coingecko:top-coins` 的载荷。 */
+export interface TopCoinsPayload {
+  readonly rows: readonly TopCoinRow[];
+}
 
 /** 场景版本；形状变化时 +1。 */
 export const MARKET_SCENE_VERSION = 1;
