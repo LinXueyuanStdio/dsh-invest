@@ -2,7 +2,8 @@ import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { AccountView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { buildChatRows } from './ChatView.tsx';
-import { executorLabel, MODE_LABEL } from './labels.ts';
+import { executorLabel, modeLabel, sessionStatusLabel } from './labels.ts';
+import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import type { SessionUiAction, SessionUiState } from './state.ts';
 
 const VENUE_TONE: Readonly<Record<string, string>> = {
@@ -10,15 +11,16 @@ const VENUE_TONE: Readonly<Record<string, string>> = {
 };
 
 export interface AccountFilterProps {
+  readonly t?: Translate;
   readonly accounts: readonly AccountView[];
   readonly selected: readonly string[];
   onToggle(id: string): void;
   onAll(): void;
 }
 
-export function AccountFilter({ accounts, selected, onToggle, onAll }: AccountFilterProps): ReactElement {
+export function AccountFilter({ t = LOCAL_TRANSLATE, accounts, selected, onToggle, onAll }: AccountFilterProps): ReactElement {
   const [open, setOpen] = useState(false);
-  if (accounts.length === 0) return <span className="dsh-invest-executor-session-accounts" data-account-empty>暂无账户</span>;
+  if (accounts.length === 0) return <span className="dsh-invest-executor-session-accounts" data-account-empty>{t('executor.account.empty')}</span>;
   // 账户的第三方标识用 venue 字母徽标(与账户菜单/执行器里的 venue 徽标同一套),
   // 不再用彩色小圆点 —— 圆点既读不出交易所,也和菜单里的账户行对不上。
   const icons = accounts.map((account) => (
@@ -30,7 +32,7 @@ export function AccountFilter({ accounts, selected, onToggle, onAll }: AccountFi
       style={{ color: VENUE_TONE[account.venue] ?? '#5b9dff' }}
       aria-hidden="true"
     >
-      {(account.venue[0] ?? '?').toUpperCase()}
+      {(account.venue?.[0] ?? '?').toUpperCase()}
     </span>
   ));
   return (
@@ -47,11 +49,11 @@ export function AccountFilter({ accounts, selected, onToggle, onAll }: AccountFi
             data-account-filter
             aria-expanded={open}
             aria-haspopup="menu"
-            aria-label="选择要显示的账户"
+            aria-label={t('executor.account.pick')}
             onClick={() => setOpen((value) => !value)}
           >
             <span className="dsh-invest-executor-session-account-icons">{icons}</span>
-            <span data-account-count>{selected.length} 个账户</span>
+            <span data-account-count>{t('executor.account.count', { count: selected.length })}</span>
             <svg className="dsh-invest-executor-session-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="m6 9 6 6 6-6" />
             </svg>
@@ -59,10 +61,10 @@ export function AccountFilter({ accounts, selected, onToggle, onAll }: AccountFi
         )}
         onClose={() => setOpen(false)}
       >
-        <div className="dsh-invest-executor-session-menu-body" data-account-menu role="group" aria-label="显示账户">
+        <div className="dsh-invest-executor-session-menu-body" data-account-menu role="group" aria-label={t('executor.account.menu')}>
           <div className="dsh-invest-executor-session-menu-title">
-            <span>显示账户</span>
-            <small>对话与记录按账户过滤</small>
+            <span>{t('executor.account.menu')}</span>
+            <small>{t('executor.account.menuSub')}</small>
           </div>
           {accounts.map((account) => (
             <label key={account.accountId} className="dsh-invest-executor-session-account-row" data-account-row>
@@ -77,21 +79,21 @@ export function AccountFilter({ accounts, selected, onToggle, onAll }: AccountFi
                 style={{ color: VENUE_TONE[account.venue] ?? '#5b9dff' }}
                 aria-hidden="true"
               >
-                {(account.venue[0] ?? '?').toUpperCase()}
+                {(account.venue?.[0] ?? '?').toUpperCase()}
               </span>
               <span className="dsh-invest-executor-session-account-main">
                 <span className="dsh-invest-executor-session-account-name">
                   {account.label}
-                  <span className="dsh-invest-executor-session-account-mode">{MODE_LABEL[account.mode] ?? account.mode}</span>
+                  <span className="dsh-invest-executor-session-account-mode">{modeLabel(t, account.mode)}</span>
                 </span>
                 <span className="dsh-invest-executor-session-account-sub">{account.venue} · {account.accountId}</span>
               </span>
               <span className="dsh-invest-executor-session-account-balance">
-                {account.equity === null ? '尚未读到权益' : `${account.equity} ${account.currency ?? ''}`}
+                {account.equity === null ? t('executor.account.unreadEquity') : `${account.equity} ${account.currency ?? ''}`}
               </span>
             </label>
           ))}
-          <button className="dsh-invest-executor-session-account-all" type="button" data-account-all onClick={onAll}>全部账户</button>
+          <button className="dsh-invest-executor-session-account-all" type="button" data-account-all onClick={onAll}>{t('executor.account.all')}</button>
         </div>
       </Menu>
     </span>
@@ -99,6 +101,7 @@ export function AccountFilter({ accounts, selected, onToggle, onAll }: AccountFi
 }
 
 export interface SessionHeaderProps {
+  readonly t?: Translate;
   readonly view: ExecutorSessionView;
   readonly ui: SessionUiState;
   onUi(action: SessionUiAction): void;
@@ -108,26 +111,28 @@ export interface SessionHeaderProps {
   readonly children?: ReactNode;
 }
 
-function sessionDigest(view: ExecutorSessionView): string {
-  const executors = view.executors.map(executorLabel).join(' · ') || '未连接执行器';
-  const rows = buildChatRows(view).slice(-80).map((row) => {
-    const time = new Date(row.time).toLocaleTimeString('zh-CN', { hour12: false });
-    return `- ${time} · ${row.title}${row.body === undefined ? '' : `：${row.body}`}`;
+function sessionDigest(t: Translate, view: ExecutorSessionView): string {
+  const executors = view.executors.map((executor) => executorLabel(t, executor)).join(' · ') || t('executor.digest.noExecutor');
+  const rows = buildChatRows(view, t).slice(-80).map((row) => {
+    const time = new Date(row.time).toLocaleTimeString(dateLocale(t), { hour12: false });
+    return row.body === undefined
+      ? t('executor.digest.rowBare', { time, title: row.title })
+      : t('executor.digest.row', { time, title: row.title, body: row.body });
   });
   return [
-    `# ${view.title === '' ? '执行会话' : view.title}`,
+    `# ${view.title === '' ? t('executor.digest.title') : view.title}`,
     '',
-    `- 状态：${view.status}`,
-    `- 执行器：${executors}`,
-    `- 账户：${view.accounts.length} 个`,
-    `- 持仓：${view.positions.length} 个`,
-    `- 挂单：${view.orders.length} 笔`,
-    `- 成交：${view.fills.length} 笔`,
-    `- 待审批：${view.approvals.filter((entry) => entry.outcome === undefined).length} 个`,
+    `- ${t('executor.digest.status')}: ${sessionStatusLabel(t, view.status)}`,
+    `- ${t('executor.digest.executors')}: ${executors}`,
+    `- ${t('executor.digest.accounts', { count: view.accounts.length })}`,
+    `- ${t('executor.digest.positions', { count: view.positions.length })}`,
+    `- ${t('executor.digest.orders', { count: view.orders.length })}`,
+    `- ${t('executor.digest.fills', { count: view.fills.length })}`,
+    `- ${t('executor.digest.approvals', { count: view.approvals.filter((entry) => entry.outcome === undefined).length })}`,
     '',
-    '## 对话',
+    `## ${t('executor.digest.chat')}`,
     '',
-    ...(rows.length === 0 ? ['_暂无事件_'] : rows),
+    ...(rows.length === 0 ? [`_${t('executor.digest.noEvents')}_`] : rows),
   ].join('\n');
 }
 
@@ -141,19 +146,21 @@ function downloadSession(view: ExecutorSessionView): void {
   URL.revokeObjectURL(url);
 }
 
-function statusBadge(status: ExecutorSessionView['status']): string {
-  if (status === 'running') return '已连接到当前会话';
-  if (status === 'failed' || status === 'interrupted') return '连接失败';
-  if (status === 'paused') return '已暂停';
-  return '已停止';
+function statusBadge(t: Translate, view: ExecutorSessionView): string {
+  if (view.link?.status === 'broken') return t('executor.header.status.linkBroken');
+  const status = view.status;
+  if (status === 'running') return t('executor.header.status.running');
+  if (status === 'failed' || status === 'interrupted') return t('executor.header.status.failed');
+  if (status === 'paused') return t('executor.header.status.paused');
+  return t('executor.header.status.stopped');
 }
 
-export function SessionHeader({ view, ui, onUi, onBack, children }: SessionHeaderProps): ReactElement {
+export function SessionHeader({ t = LOCAL_TRANSLATE, view, ui, onUi, onBack, children }: SessionHeaderProps): ReactElement {
   const [copied, setCopied] = useState(false);
   const onCopy = (): void => {
     const clipboard = navigator.clipboard;
     if (clipboard === undefined) return;
-    void clipboard.writeText(sessionDigest(view)).then(() => {
+    void clipboard.writeText(sessionDigest(t, view)).then(() => {
       setCopied(true);
       window.setTimeout(() => { setCopied(false); }, 1200);
     }).catch(() => undefined);
@@ -167,8 +174,8 @@ export function SessionHeader({ view, ui, onUi, onBack, children }: SessionHeade
               className="dsh-invest-executor-session-back"
               type="button"
               data-session-back
-              aria-label="返回"
-              title="返回"
+              aria-label={t('back')}
+              title={t('back')}
               onClick={onBack}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -177,25 +184,26 @@ export function SessionHeader({ view, ui, onUi, onBack, children }: SessionHeade
             </button>
           )}
           <div className="dsh-invest-executor-session-title-copy">
-            <h1>{view.title === '' ? '执行会话' : view.title}</h1>
+            <h1>{view.title === '' ? t('executor.header.defaultTitle') : view.title}</h1>
           </div>
         </div>
         <AccountFilter
+          t={t}
           accounts={view.accounts}
           selected={ui.selectedAccountIds}
           onToggle={(id) => onUi({ type: 'toggle-account', id })}
           onAll={() => onUi({ type: 'select-all-accounts' })}
         />
-        <span className="dsh-invest-executor-session-status" data-session-status={view.status}>
-          {statusBadge(view.status)}
+        <span className="dsh-invest-executor-session-status" data-session-status={view.status} data-link-status={view.link?.status}>
+          {statusBadge(t, view)}
         </span>
         <span className="dsh-invest-executor-session-header-actions">
           <button
             className="dsh-invest-executor-session-header-action"
             type="button"
             data-header-action="copy"
-            aria-label="复制会话摘要"
-            title={copied ? '已复制' : '复制会话摘要'}
+            aria-label={t('executor.header.copy')}
+            title={copied ? t('executor.header.copied') : t('executor.header.copy')}
             data-copied={copied || undefined}
             onClick={onCopy}
           >
@@ -208,8 +216,8 @@ export function SessionHeader({ view, ui, onUi, onBack, children }: SessionHeade
             className="dsh-invest-executor-session-header-action"
             type="button"
             data-header-action="download"
-            aria-label="导出会话快照"
-            title="导出会话快照"
+            aria-label={t('executor.header.download')}
+            title={t('executor.header.download')}
             onClick={() => { downloadSession(view); }}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">

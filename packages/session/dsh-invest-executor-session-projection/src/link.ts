@@ -10,7 +10,7 @@
 
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 
-export type LinkStatus = 'none' | 'linked' | 'unlinked' | 'repaired';
+export type LinkStatus = 'none' | 'linked' | 'unlinked' | 'repaired' | 'broken';
 
 export interface LinkProjectionState {
   readonly status: LinkStatus;

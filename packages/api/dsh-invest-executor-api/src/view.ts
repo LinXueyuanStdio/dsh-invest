@@ -184,7 +184,7 @@ export interface ExecutorSessionSummaryView {
 }
 
 export interface ExecutorSessionLinkView {
-  readonly status: 'none' | 'linked' | 'unlinked' | 'repaired';
+  readonly status: 'none' | 'linked' | 'unlinked' | 'repaired' | 'broken';
   readonly sessionId?: string;
 }
 
@@ -326,7 +326,7 @@ export interface ProjectedClock {
 }
 export interface ProjectedSession {
   readonly asOfSeq: number;
-  readonly link?: { readonly status: 'none' | 'linked' | 'unlinked' | 'repaired'; readonly sessionId?: string };
+  readonly link?: { readonly status: 'none' | 'linked' | 'unlinked' | 'repaired' | 'broken'; readonly sessionId?: string };
   readonly clock?: ProjectedClock;
   readonly inbox: ProjectedCollection<ProjectedInboxItem>;
   readonly orders: ProjectedCollection<ProjectedOrder>;

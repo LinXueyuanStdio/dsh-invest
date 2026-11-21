@@ -1,6 +1,7 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { ExecutorSessionView, FillView, OrderView } from 'dsh-invest-executor-api';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type UIEvent } from 'react';
+import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { executorLabel, executorName, fillSourceLabel, modeLabel, orderStatusLabel } from './labels.ts';
 
 export type RecordKind = 'orders' | 'fills';
@@ -22,13 +23,23 @@ const ORDER_FILTERS = ['status', 'side', 'symbol', 'date', 'executor'] as const;
 const FILL_FILTERS = ['liquidity', 'side', 'symbol', 'date', 'executor'] as const;
 
 const FILTER_LABEL: Readonly<Record<string, string>> = {
-  status: '状态', side: '方向', symbol: '标的', date: '日期', liquidity: '来源', executor: '执行器',
+  status: 'executor.records.filter.status',
+  side: 'executor.records.filter.side',
+  symbol: 'executor.records.filter.symbol',
+  date: 'executor.records.filter.date',
+  liquidity: 'executor.records.filter.liquidity',
+  executor: 'executor.records.filter.executor',
 };
 
-const SIDE_LABEL: Readonly<Record<string, string>> = { buy: '买入', sell: '卖出' };
+const SIDE_LABEL: Readonly<Record<string, string>> = {
+  buy: 'executor.records.side.buy',
+  sell: 'executor.records.side.sell',
+};
 
-function sideLabel(side: string | undefined): string {
-  return side === undefined || side === '' ? '' : SIDE_LABEL[side] ?? side;
+function sideLabel(t: Translate, side: string | undefined): string {
+  if (side === undefined || side === '') return '';
+  const key = SIDE_LABEL[side];
+  return key === undefined ? side : t(key);
 }
 
 /** 本地日期键（不是 UTC）：日期过滤器要和用户看到的本地时间一致。 */
@@ -39,15 +50,15 @@ export function recordDateKey(time: number): string {
   return `${String(date.getFullYear())}-${month}-${day}`;
 }
 
-function dateLabel(key: string): string {
+function dateLabel(t: Translate, key: string): string {
   const today = recordDateKey(Date.now());
-  return key === today ? `今天 · ${key.slice(5)}` : key;
+  return key === today ? t('executor.records.today', { date: key.slice(5) }) : key;
 }
 
-function timeText(time: number | undefined): string {
+function timeText(t: Translate, time: number | undefined): string {
   return time === undefined
-    ? '—'
-    : new Date(time).toLocaleString('zh-CN', {
+    ? t('executor.dash')
+    : new Date(time).toLocaleString(dateLocale(t), {
       month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
     });
 }
@@ -123,6 +134,7 @@ function optionValueOf(key: string, row: OrderView | FillView): string | undefin
  * 选了「已成交」之后，状态菜单里仍要有「已撤销」可换回去。
  */
 function filterOptionsOf(
+  t: Translate,
   key: string,
   rows: readonly (OrderView | FillView)[],
   view: ExecutorSessionView,
@@ -132,40 +144,48 @@ function filterOptionsOf(
   const list = [...values];
   if (key === 'date') list.sort((left, right) => right.localeCompare(left));
   if (key === 'symbol') list.sort((left, right) => left.localeCompare(right));
-  return list.map((value) => ({ value, label: displayValue(key, value, view) }));
+  return list.map((value) => ({ value, label: displayValue(t, key, value, view) }));
 }
 
-function displayValue(key: string, value: string | undefined, view: ExecutorSessionView): string {
-  if (value === undefined || value === '') return '全部';
-  if (key === 'status') return orderStatusLabel(value);
-  if (key === 'liquidity') return fillSourceLabel(value);
-  if (key === 'side') return sideLabel(value);
-  if (key === 'date') return dateLabel(value);
+function displayValue(t: Translate, key: string, value: string | undefined, view: ExecutorSessionView): string {
+  if (value === undefined || value === '') return t('executor.records.all');
+  if (key === 'status') return orderStatusLabel(t, value);
+  if (key === 'liquidity') return fillSourceLabel(t, value);
+  if (key === 'side') return sideLabel(t, value);
+  if (key === 'date') return dateLabel(t, value);
   if (key === 'executor') {
     const executor = view.executors.find((entry) => entry.executorId === value);
-    return executor === undefined ? executorName(value) : executorLabel(executor);
+    return executor === undefined ? executorName(value) : executorLabel(t, executor);
   }
   return value;
 }
 
-function recordTitleOf(row: OrderView | FillView): string {
-  const parts = [row.instrument ?? ('clientOrderId' in row ? '委托' : row.orderId ?? row.fillId)];
-  const side = sideLabel(row.side);
+function recordTitleOf(t: Translate, row: OrderView | FillView): string {
+  const parts = [row.instrument ?? ('clientOrderId' in row ? t('executor.records.orderFallback') : row.orderId ?? row.fillId)];
+  const side = sideLabel(t, row.side);
   if (side !== '') parts.push(side);
   parts.push(`${row.qty} @ ${row.price}`);
   return parts.join(' · ');
 }
 
-function rowDetailOf(row: OrderView | FillView, view: ExecutorSessionView): string {
+function rowDetailOf(t: Translate, row: OrderView | FillView, view: ExecutorSessionView): string {
   const executor = view.executors.find((entry) => entry.executorId === row.executorId);
-  const executorText = executor === undefined ? row.executorId : executorLabel(executor);
+  const executorText = executor === undefined ? row.executorId : executorLabel(t, executor);
   if ('clientOrderId' in row) {
-    return `${row.clientOrderId} · ${executorText} · ${row.accountId} · ${modeLabel(row.mode)} · ${timeText(row.time)}`;
+    const parts = [row.clientOrderId, executorText, row.accountId, modeLabel(t, row.mode), timeText(t, row.time)];
+    if (row.orderType === 'market' || row.orderType === 'limit') parts.push(t(`executor.records.orderType.${row.orderType}`));
+    if (row.reduceOnly === true) parts.push(t('executor.records.reduceOnly'));
+    if (row.leverage !== undefined) parts.push(t('executor.records.leverage', { value: row.leverage }));
+    if (row.filledQty !== undefined && row.filledQty !== '' && row.filledQty !== '0') {
+      parts.push(t('executor.records.filled', { qty: row.filledQty }));
+    }
+    return parts.join(' · ');
   }
-  return `${fillSourceLabel(row.source)} · 手续费 ${row.fee ?? '—'} · ${executorText} · ${row.accountId} · ${timeText(row.time)}`;
+  return `${fillSourceLabel(t, row.source)} · ${t('executor.records.fee', { fee: row.fee ?? t('executor.dash') })} · ${executorText} · ${row.accountId} · ${timeText(t, row.time)}`;
 }
 
 export interface RecordsViewProps {
+  readonly t?: Translate;
   readonly view: ExecutorSessionView;
   readonly kind: RecordKind;
   readonly filters: RecordFilters;
@@ -174,7 +194,7 @@ export interface RecordsViewProps {
   readonly pageSize?: number;
 }
 
-export function RecordsView({ view, kind, filters, onFilters, visibleAccountIds, pageSize: requestedPageSize = RECORD_PAGE_SIZE }: RecordsViewProps): ReactElement {
+export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilters, visibleAccountIds, pageSize: requestedPageSize = RECORD_PAGE_SIZE }: RecordsViewProps): ReactElement {
   const keys = kind === 'orders' ? ORDER_FILTERS : FILL_FILTERS;
   // 0/负数/NaN 会让 loadMore 永远不前进，自动加载 effect 就会空转；折回默认页大小。
   const pageSize = Number.isFinite(requestedPageSize) && requestedPageSize > 0 ? Math.trunc(requestedPageSize) : RECORD_PAGE_SIZE;
@@ -249,9 +269,9 @@ export function RecordsView({ view, kind, filters, onFilters, visibleAccountIds,
       onScroll={onScroll}
     >
       <div className="dsh-invest-executor-session-record-head">
-        <h2>{kind === 'orders' ? '订单历史' : '成交历史'}</h2>
-        <span data-record-count>{rows.length} 笔</span>
-        {hasMore ? <span className="dsh-invest-executor-session-record-progress" data-record-progress>已加载 {visible.length}</span> : null}
+        <h2>{kind === 'orders' ? t('executor.records.title.orders') : t('executor.records.title.fills')}</h2>
+        <span data-record-count>{t('executor.records.count', { count: rows.length })}</span>
+        {hasMore ? <span className="dsh-invest-executor-session-record-progress" data-record-progress>{t('executor.records.progress', { count: visible.length })}</span> : null}
         <div className="dsh-invest-executor-session-filters">
           {keys.map((key) => (
             <Menu
@@ -270,17 +290,17 @@ export function RecordsView({ view, kind, filters, onFilters, visibleAccountIds,
                   aria-haspopup="menu"
                   onClick={() => setOpen(open === key ? undefined : key)}
                 >
-                  <span>{FILTER_LABEL[key] ?? key}</span>
-                  <b>{displayValue(key, filters[key], view)}</b>
+                  <span>{FILTER_LABEL[key] === undefined ? key : t(FILTER_LABEL[key])}</span>
+                  <b>{displayValue(t, key, filters[key], view)}</b>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                 </button>
               )}
               onClose={() => setOpen(undefined)}
             >
-              <div className="dsh-invest-executor-session-menu-body" role="group" aria-label={`筛选${FILTER_LABEL[key] ?? key}`}>
+              <div className="dsh-invest-executor-session-menu-body" role="group" aria-label={t('executor.records.filter.menu', { label: FILTER_LABEL[key] === undefined ? key : t(FILTER_LABEL[key]) })}>
                 <div className="dsh-invest-executor-session-menu-title">
-                  <span>{FILTER_LABEL[key] ?? key}</span>
-                  <small>{kind === 'orders' ? '订单历史' : '成交历史'}</small>
+                  <span>{FILTER_LABEL[key] === undefined ? key : t(FILTER_LABEL[key])}</span>
+                  <small>{kind === 'orders' ? t('executor.records.title.orders') : t('executor.records.title.fills')}</small>
                 </div>
                 <button
                   className="dsh-invest-executor-session-filter-option"
@@ -290,9 +310,9 @@ export function RecordsView({ view, kind, filters, onFilters, visibleAccountIds,
                   aria-pressed={filters[key] === undefined || filters[key] === ''}
                   onClick={() => { onFilters({ ...filters, [key]: '' }); setOpen(undefined); }}
                 >
-                  全部
+                  {t('executor.records.all')}
                 </button>
-                {filterOptionsOf(key, scopedRows, view).map((option) => (
+                {filterOptionsOf(t, key, scopedRows, view).map((option) => (
                   <button
                     key={option.value}
                     className="dsh-invest-executor-session-filter-option"
@@ -309,15 +329,15 @@ export function RecordsView({ view, kind, filters, onFilters, visibleAccountIds,
             </Menu>
           ))}
           {activeFilters ? (
-            <button className="dsh-invest-executor-session-filter-clear" type="button" data-filter-clear onClick={clearFilters}>清除</button>
+            <button className="dsh-invest-executor-session-filter-clear" type="button" data-filter-clear onClick={clearFilters}>{t('executor.records.clear')}</button>
           ) : null}
         </div>
       </div>
       {rows.length === 0 ? (
         <div className="dsh-invest-executor-session-record-empty" data-record-empty>
-          <b>{scopedEmpty ? (kind === 'orders' ? '还没有订单' : '还没有成交') : (kind === 'orders' ? '没有匹配的订单' : '没有匹配的成交')}</b>
-          <span>{scopedEmpty ? '换个账户，或者在右下角切换执行器。' : '换个筛选条件，或者清除筛选。'}</span>
-          {filteredEmpty ? <button className="dsh-invest-executor-session-record-empty-action" type="button" data-record-clear onClick={clearFilters}>清除筛选</button> : null}
+          <b>{scopedEmpty ? (kind === 'orders' ? t('executor.records.empty.orders') : t('executor.records.empty.fills')) : (kind === 'orders' ? t('executor.records.emptyFilter.orders') : t('executor.records.emptyFilter.fills'))}</b>
+          <span>{scopedEmpty ? t('executor.records.emptyHint') : t('executor.records.emptyFilterHint')}</span>
+          {filteredEmpty ? <button className="dsh-invest-executor-session-record-empty-action" type="button" data-record-clear onClick={clearFilters}>{t('executor.records.clearFilters')}</button> : null}
         </div>
       ) : null}
       <div className="dsh-invest-executor-session-record-list">
@@ -332,13 +352,13 @@ export function RecordsView({ view, kind, filters, onFilters, visibleAccountIds,
             >
               <span className="dsh-invest-executor-session-venue" aria-hidden="true">{(executor === undefined ? executorName(row.executorId) : executorName(executor.pluginId)).slice(0, 1)}</span>
               <span className="dsh-invest-executor-session-record-main">
-                <b>{recordTitleOf(row)}</b>
-                <span>{rowDetailOf(row, view)}</span>
+                <b>{recordTitleOf(t, row)}</b>
+                <span>{rowDetailOf(t, row, view)}</span>
               </span>
               {'clientOrderId' in row ? (
-                <span className="dsh-invest-executor-session-record-status" data-order-status={row.status}>{orderStatusLabel(row.status)}</span>
+                <span className="dsh-invest-executor-session-record-status" data-order-status={row.status}>{orderStatusLabel(t, row.status)}</span>
               ) : (
-                <span className="dsh-invest-executor-session-record-status" data-fill-source={row.source}>{fillSourceLabel(row.source)}</span>
+                <span className="dsh-invest-executor-session-record-status" data-fill-source={row.source}>{fillSourceLabel(t, row.source)}</span>
               )}
             </div>
           );
@@ -346,11 +366,11 @@ export function RecordsView({ view, kind, filters, onFilters, visibleAccountIds,
       </div>
       {rows.length === 0 ? null : hasMore ? (
         <div className="dsh-invest-executor-session-record-more" data-record-more role="status">
-          <span>还有 {rows.length - visible.length} 笔更早的记录 · 继续下滑自动加载</span>
-          <button className="dsh-invest-executor-session-record-more-button" type="button" data-load-more onClick={loadMore}>加载更多</button>
+          <span>{t('executor.records.more', { count: rows.length - visible.length })}</span>
+          <button className="dsh-invest-executor-session-record-more-button" type="button" data-load-more onClick={loadMore}>{t('executor.records.loadMore')}</button>
         </div>
       ) : (
-        <div className="dsh-invest-executor-session-record-end" data-record-end role="status">已加载全部 {rows.length} 笔</div>
+        <div className="dsh-invest-executor-session-record-end" data-record-end role="status">{t('executor.records.end', { count: rows.length })}</div>
       )}
     </section>
   );
