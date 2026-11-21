@@ -804,7 +804,7 @@
       </section>
       <section class="pane" id="pane-history" role="tabpanel" aria-labelledby="tab-history" data-panel="history" hidden>
         <div class="page-head">
-          <div class="page-title"><h2>订单历史</h2><span class="hint" data-history-count>6 笔</span></div>
+          <div class="page-title"><h2>订单历史</h2><span class="hint" data-history-count>7 笔</span></div>
           <div class="page-filters" data-filters="history">
             <div class="filter-menu">
               <button class="filter-btn" type="button" data-filter-btn="history-status" aria-expanded="false">状态 <span data-filter-label>全部</span> <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -873,13 +873,18 @@
             <div class="record-kv"><span><b>qty</b>100 股</span><span><b>price</b>1,698.00 CNY</span><span><b>lot</b>100</span><span><b>fee</b>¥5.09</span></div>
             <div class="record-note">A 股 T+1 · 整手成交 · CNY 结算</div>
           </article>
+          <article class="record-card" data-account="binance" data-status="filled" data-side="sell" data-symbol="BTCUSDT" data-date="2026-09-30">
+            <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · SELL</b><span>Binance Perp · 09-30 10:16 · 外部 842-ext-1</span></div><span class="pill ok">FILLED</span></div>
+            <div class="record-kv"><span><b>qty</b>0.03 BTC</span><span><b>price</b>69,120.0</span><span><b>type</b>external</span><span><b>fee</b>$0.41</span></div>
+            <div class="record-note">官方手动卖出 · 对账补记 · USDT 结算</div>
+          </article>
         </div>
         <div class="page-empty" data-history-empty hidden>没有匹配的订单。</div>
       </section>
 
       <section class="pane" id="pane-fills" role="tabpanel" aria-labelledby="tab-fills" data-panel="fills" hidden>
         <div class="page-head">
-          <div class="page-title"><h2>成交历史</h2><span class="hint" data-fills-count>6 笔</span></div>
+          <div class="page-title"><h2>成交历史</h2><span class="hint" data-fills-count>7 笔</span></div>
           <div class="page-filters" data-filters="fills">
             <div class="filter-menu">
               <button class="filter-btn" type="button" data-filter-btn="fills-side" aria-expanded="false">方向 <span data-filter-label>全部</span> <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -948,6 +953,11 @@
             <div class="record-head"><span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span><div class="record-title"><b>600519.SH · BUY</b><span>华泰证券 · 09-30 09:46 · trade A-1</span></div><span class="pill ok">FILLED</span></div>
             <div class="record-kv"><span><b>qty</b>100 股</span><span><b>price</b>1,698.00 CNY</span><span><b>notional</b>¥169,800</span><span><b>fee</b>¥5.09</span></div>
             <div class="record-note">taker · A 股 T+1 · 整手 100 股 · CNY 结算</div>
+          </article>
+          <article class="record-card" data-account="binance" data-side="sell" data-symbol="BTCUSDT" data-liquidity="taker" data-date="2026-09-30">
+            <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · SELL</b><span>Binance Perp · 09-30 10:16 · external 842-ext-1</span></div><span class="pill ok">FILLED</span></div>
+            <div class="record-kv"><span><b>qty</b>0.03 BTC</span><span><b>price</b>69,120.0</span><span><b>notional</b>$2,073.60</span><span><b>fee</b>$0.41</span></div>
+            <div class="record-note">taker · 官方手动卖出 · 对账补记 · USDT 结算</div>
           </article>
         </div>
         <div class="page-empty" data-fills-empty hidden>没有匹配的成交。</div>
@@ -1518,6 +1528,7 @@
     };
 
     let pendingApproval = true;
+    let suppressOrderForm = false;
 
     const APPROVAL_TIMEOUT_TOTAL = (() => {
       const value = Number(new URLSearchParams(location.search).get('approvalTimeout'));
@@ -1663,6 +1674,7 @@
       foot: opts.foot ?? [], fill: opts.fill, account: opts.account ?? 'all',
       side: opts.side ?? 'event', priority: opts.priority ?? 'normal', note: opts.note ?? '',
       approvalId: opts.approvalId, approvalDecision: opts.approvalDecision ?? false, decisionSource: opts.decisionSource ?? 'manual',
+      presentation: opts.presentation, eventType: opts.eventType, requiresAgent: opts.requiresAgent ?? false, agentTask: opts.agentTask ?? false,
     });
 
     const chatEvents = [
@@ -1721,10 +1733,14 @@
       mk('10:14:50', 'SYS', 'sys', 'heartbeat', { note: '6 次心跳，等待审批中', priority: 'low' }),
       mk('10:14:55', 'SYS', 'session', 'session/active', { status: 'running', tone: 'ok', meta: '等待 Longbridge 审批', body: '执行器保持运行；审批卡在底部下单页。' }),
       mk('10:15:00', 'YOU', 'action', '等待审批 · Longbridge', { side: 'user', status: '等待', tone: 'warn', meta: '0700.HK · 单笔', body: '先别提交，等我看一下 0700.HK 的开盘价。', kv: [['scope', '单笔'], ['timeout', '5 分钟']], account: 'longbridge', priority: 'high' }),
+      mk('10:16:30', 'SYS', 'sys', 'reconcile/drift', { status: '已通知 Agent', tone: 'warn', meta: 'BTCUSDT · 本地 0.08 / 交易所 0.05', body: '本地 0.08 BTC / 交易所 0.05 BTC；发现官方手动卖出 0.03 BTC @ 69,120（842-ext-1），已在 2 秒内通知 Agent 接管；差异解决前暂停该标的的自动补单。', kv: [['source', '官方手动'], ['side', 'SELL'], ['qty', '0.03 BTC'], ['price', '69,120.0'], ['orderId', '842-ext-1'], ['notify', '2 秒']], account: 'binance', priority: 'high', presentation: 'bubble', eventType: 'reconcile.drift', requiresAgent: true, foot: ['查看 Agent 任务'] }),
+      mk('10:16:32', 'AGENT', 'agent', 'agent/task', { status: '处理中', tone: 'warn', meta: '收到对账差异 2 秒 · SLA 60 秒', body: '已接管 842-ext-1：核对这笔官方卖出并补记仓位；在完成前不重复下单。', kv: [['assignedTo', 'Agent'], ['externalOrderId', '842-ext-1'], ['sla', '60 秒']], account: 'binance', priority: 'high', presentation: 'bubble', eventType: 'agent.task', agentTask: true, foot: ['查看任务'] }),
+      mk('10:17:08', 'AGENT', 'agent', 'reconcile/external-resolved', { status: '已恢复', tone: 'ok', meta: '差异 0 · 持仓 0.05 BTC', body: '0.03 BTC @ 69,120 已补记为官方卖出；本地与交易所一致，持仓 0.05 BTC，恢复自动交易。', kv: [['diff', '0'], ['position', '0.05 BTC'], ['source', '官方手动']], account: 'binance', priority: 'high', presentation: 'bubble', eventType: 'reconcile.resolved' }),
     ];
 
     const CHAT_PAGE = 8;
     let chatMode = 'balanced';
+    let chatLoadGeneration = 0;
     let chatVisibleStart = Math.max(0, chatEvents.length - CHAT_PAGE);
     let chatLoading = false;
     let chatLoadTimer = null;
@@ -1776,6 +1792,9 @@
         '手动补仓 · BTCUSDT': '手动补仓 BTCUSDT',
         '现货买入 · BTCUSDT': '现货买入 BTCUSDT',
         'A 股买入 · 600519.SH': '买入 600519.SH',
+        'reconcile/drift': '对账发现外部成交',
+        'agent/task': 'Agent 已接管对账差异',
+        'reconcile/external-resolved': '外部成交已补记',
         '改价 · BTCUSDT': '调整 BTCUSDT 挂单',
         '手动调整止损 · BTCUSDT': '调整 BTCUSDT 保护单',
         '等待审批 · Longbridge': '等待审批',
@@ -1861,7 +1880,7 @@
       expires: '过期', timeout: '超时', backoff: '退避', retry: '重试', fallback: '降级', bars: 'K 线数',
       rate: '费率', position: '仓位', leverage: '杠杆', margin: '保证金', rule: '规则',
       hardCap: '上限', used: '已用', lot: '每手', vol: '成交量', reduceOnly: '只减仓',
-      decidedBy: '决定人', spread: '价差',
+      decidedBy: '决定人', spread: '价差', assignedTo: '指派', externalOrderId: '外部订单号', sla: '时限', notify: '通知耗时',
     };
 
     const kvOf = (event, limit) => {
@@ -1930,12 +1949,12 @@
       const bodyHtml = chatMode === 'compact' ? '' : `<div class="approval-body">${body}</div>`;
       const aside = `<div class="chat-aside"><div class="aside-head"><span class="aside-who">审批</span><span class="aside-time">${time}</span></div></div>`;
       const bubble = `<div class="chat-bubble"><div class="approval-head"><span class="approval-title">0700.HK 买单</span><span class="pill ${tone}">${status}</span></div><div class="approval-meta">Longbridge · HK$38,020 · 限价 380.20</div>${timeoutLine}${bodyHtml}${details}</div>`;
-      return `<div class="chat-line event approval ${approved ? 'is-approved' : ''} ${!pending && !approved ? 'is-rejected' : ''}">${bubble}${aside}</div>`;
+      return `<div class="chat-line event approval ${approved ? 'is-approved' : ''} ${!pending && !approved ? 'is-rejected' : ''}" data-approval-thread>${bubble}${aside}</div>`;
     };
 
     const renderEvent = (event) => {
       if (event.kind === 'turn') return `<div class="chat-turn"><b>${naturalTitle(event)}</b><span>${event.meta.replace('session 建立', '会话建立')}</span></div>`;
-      if (event.side === 'user' || event.actor === 'AGENT' || event.actor === 'VENUE' || event.actor === 'AUTO') return renderBubble(event);
+      if (event.presentation === 'bubble' || event.side === 'user' || event.actor === 'AGENT' || event.actor === 'VENUE' || event.actor === 'AUTO') return renderBubble(event);
       return renderNotice(event);
     };
 
@@ -1997,10 +2016,12 @@
       if (chatLoading) return;
       if (chatVisibleStart <= 0) return;
       chatLoading = true;
+      const generation = chatLoadGeneration;
       updateChatLoad();
       const beforeHeight = chatPane.scrollHeight;
       const beforeTop = chatPane.scrollTop;
       chatLoadTimer = setTimeout(() => {
+        if (generation !== chatLoadGeneration) return;
         chatVisibleStart = Math.max(0, chatVisibleStart - CHAT_PAGE);
         renderChat();
         requestAnimationFrame(() => {
@@ -2020,6 +2041,7 @@
 
     const refreshChat = (reset = false) => {
       if (reset) {
+        chatLoadGeneration += 1;
         if (chatLoadTimer !== null) { clearTimeout(chatLoadTimer); chatLoadTimer = null; }
         chatLoading = false;
         chatVisibleStart = Math.max(0, chatFiltered().length - CHAT_PAGE);
@@ -2032,7 +2054,8 @@
     };
 
     chatPane?.addEventListener('scroll', () => {
-      if (performance.now() > chatPinnedUntil) chatStickBottom = chatPane.scrollTop + chatPane.clientHeight >= chatPane.scrollHeight - 20;
+      if (performance.now() <= chatPinnedUntil) return;
+      chatStickBottom = chatPane.scrollTop + chatPane.clientHeight >= chatPane.scrollHeight - 20;
       if (chatPane.scrollTop <= 80) loadOlderChat(true);
     }, { passive: true });
 
@@ -2222,17 +2245,35 @@
           account: 'longbridge', priority: 'high', approvalId: 'lb-0700',
         }));
       }
+      chatEvents.sort((left, right) => left.time.localeCompare(right.time));
+      suppressOrderForm = true;
+      document.querySelectorAll('[data-order-form]').forEach((form) => { form.hidden = true; });
+
+      const finish = () => {
+        updateOpenKpi();
+        const thread = chatMode === 'detailed' ? null : document.querySelector('[data-approval-thread]');
+        if (thread !== null) {
+          const approvalEvents = chatEvents.filter((event) => event.approvalId === 'lb-0700');
+          thread.outerHTML = renderApproval(approvalEvents);
+          updateChatLoad();
+        } else {
+          chatVisibleStart = Math.max(0, chatVisibleStart - CHAT_PAGE);
+          refreshChat(false);
+        }
+        requestAnimationFrame(() => scrollChatBottom());
+      };
+
       if (dock !== null) {
         dock.classList.add('no-transition');
         setCollapsed(true);
         void dock.offsetHeight;
-        requestAnimationFrame(() => dock.classList.remove('no-transition'));
+        requestAnimationFrame(() => {
+          dock.classList.remove('no-transition');
+          requestAnimationFrame(finish);
+        });
+      } else {
+        finish();
       }
-      applyAccounts();
-      applyExecutors();
-      requestAnimationFrame(() => scrollChatBottom());
-      setTimeout(scrollChatBottom, 80);
-      setTimeout(scrollChatBottom, 260);
     };
 
     const handleApprovalTimeout = () => {
@@ -2308,6 +2349,10 @@
       foldButton?.setAttribute('aria-label', label);
       foldButton?.setAttribute('title', label);
       if (dockBody !== null) dockBody.setAttribute('aria-hidden', String(collapsed));
+      if (!collapsed && suppressOrderForm) {
+        suppressOrderForm = false;
+        applyExecutors();
+      }
     };
 
     foldButton?.addEventListener('click', (event) => {
@@ -2357,7 +2402,7 @@
         const orderForm = row.hasAttribute('data-order-form');
         row.hidden = !selected
           || (approvalRow && !pendingApproval)
-          || (orderForm && (pendingApproval || !single || row.dataset.dockExec !== active));
+          || (orderForm && (pendingApproval || suppressOrderForm || !single || row.dataset.dockExec !== active));
       });
       const prompt = document.querySelector('[data-order-prompt]');
       if (prompt !== null) prompt.hidden = pendingApproval || single;
