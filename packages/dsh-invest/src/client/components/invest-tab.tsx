@@ -321,36 +321,84 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
     pages.setSeat('tab');
   }, [pages]);
   const page = shell.resolvePage(snapshot.path);
-  const go = navigate ?? ((path: string) => { shell.navigate(path); });
+  const go = useMemo(
+    () => navigate ?? ((path: string) => { shell.navigate(path); }),
+    [navigate, shell],
+  );
+  /*
+   * 页面栈 push/pop 也会让 ShellBody 订阅到新栈，但**底层页面不该跟着重渲染**：
+   * 它已经整棵画好了，栈变化只影响盖在上面的那一层。旧写法在每次 push 时重建
+   * `content`/`InvestApp` 元素，React 于是把底页（首页卡片、自选表、图表）整棵
+   * 重走一遍；4× CPU 降速下这一下占点击处理的一大半。
+   *
+   * 元素引用不变时 React 会整棵跳过，所以把底页元素 memo 在“页面身份 + 语言 +
+   * 席位 + 会话”上；栈不在依赖里是**故意的**。
+   */
+  const content = useMemo(
+    () => page === undefined
+      ? createElement(
+          'div',
+          { className: 'dsh-invest-root' },
+          createElement('p', { className: 'dsh-invest-placeholder' }, t('page.pending')),
+        )
+      /*
+       * 页面拿到 `t`:语言面持有者只在 tab 根手里(它是 tab 注册时建的),而页面组件
+       * 是**零入参**注册进路由表的。把翻译函数随渲染传下去,页面就跟界面同一门语言;
+       * 不传也不会坏(ChartPage 的 `t` 可选,缺省走默认语言字典)。
+       *
+       * 会话/工作区也一起传:自选页由子插件注册,它要拿这两个值去选对工作区的那份
+       * 自选文档 —— 让页面自己再去读全局持有者会多一条容易漏的时序。
+       */
+      : createElement(page as ComponentType<InvestNavPageProps>, {
+          key: snapshot.path,
+          t,
+          locale,
+          seat,
+          ...(sessionId === undefined ? {} : { sessionId }),
+          ...(workspace === undefined ? {} : { workspace }),
+        }),
+    [page, snapshot.path, t, locale, seat, sessionId, workspace],
+  );
+  const onSelect = useCallback((id: string) => {
+    // 点导航条才算用户行为:页面内的程序化跳转不经过这里。
+    if (id !== snapshot.path) reportToHost('ui.nav.switch', { to: id });
+    go(id);
+  }, [go, snapshot.path]);
+  const base = useMemo(
+    () => shell.nav === undefined
+      ? content
+      : createElement(InvestApp, {
+          nav: shell.nav,
+          active: snapshot.path,
+          t,
+          onSelect,
+          children: content,
+        }),
+    [shell, content, snapshot.path, t, onSelect],
+  );
+  /*
+   * 页面层也 memo：它自己订阅 `pages`，栈变化时由 store 通知它重画；ShellBody
+   * 因其它快照（readonly/ready/语言）重渲染时，不该顺手把已经打开的整页再走一遍。
+   */
+  const stackView = useMemo(
+    () => pages === undefined
+      ? null
+      : createElement(PageStackView, {
+          pages,
+          t,
+          seat,
+          ...(locale === undefined ? {} : { locale }),
+          ...(sessionId === undefined ? {} : { sessionId }),
+          ...(workspace === undefined ? {} : { workspace }),
+        }),
+    [pages, t, seat, locale, sessionId, workspace],
+  );
 
   useEffect(() => {
     if (page === undefined) return undefined;
     shell.pageReady(snapshot.path);
     return () => { shell.pageUnmounted(snapshot.path); };
   }, [shell, snapshot.path, page]);
-
-  const content = page === undefined
-    ? createElement(
-        'div',
-        { className: 'dsh-invest-root' },
-        createElement('p', { className: 'dsh-invest-placeholder' }, t('page.pending')),
-      )
-    /*
-     * 页面拿到 `t`:语言面持有者只在 tab 根手里(它是 tab 注册时建的),而页面组件
-     * 是**零入参**注册进路由表的。把翻译函数随渲染传下去,页面就跟界面同一门语言;
-     * 不传也不会坏(ChartPage 的 `t` 可选,缺省走默认语言字典)。
-     *
-     * 会话/工作区也一起传:自选页由子插件注册,它要拿这两个值去选对工作区的那份
-     * 自选文档 —— 让页面自己再去读全局持有者会多一条容易漏的时序。
-     */
-    : createElement(page as ComponentType<InvestNavPageProps>, {
-        key: snapshot.path,
-        t,
-        locale,
-        seat,
-        ...(sessionId === undefined ? {} : { sessionId }),
-        ...(workspace === undefined ? {} : { workspace }),
-      });
 
   /*
    * 导航组是**同一份 DOM** 在宽档竖排、窄档底部横排(InvestApp 量自身宽度后写
@@ -372,29 +420,8 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
         className: 'dsh-invest-page-shell',
         ...(pageOpen ? { 'aria-hidden': true } : {}),
       },
-      shell.nav === undefined
-        ? content
-        : createElement(InvestApp, {
-            nav: shell.nav,
-            active: snapshot.path,
-            t,
-            // 点导航条才算用户行为:页面内的程序化跳转不经过这里。
-            onSelect: (id: string) => {
-              if (id !== snapshot.path) reportToHost('ui.nav.switch', { to: id });
-              go(id);
-            },
-            children: content,
-          }),
+      base,
     ),
-    pages === undefined
-      ? null
-      : createElement(PageStackView, {
-          pages,
-          t,
-          seat,
-          ...(locale === undefined ? {} : { locale }),
-          ...(sessionId === undefined ? {} : { sessionId }),
-          ...(workspace === undefined ? {} : { workspace }),
-        }),
+    stackView,
   );
 }
