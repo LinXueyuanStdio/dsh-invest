@@ -11,7 +11,7 @@
  * @module dsh-invest/host/invest/scenes/routes
  */
 
-import { isSceneId, type SceneReport } from '../../../shared/invest/scene.ts';
+import { isSceneId, type SceneReport, type SceneSelectionMode } from '../../../shared/invest/scene.ts';
 import { isDatasetId } from '../../../shared/invest/dataset.ts';
 
 /** 请求的最小面。 */
@@ -43,6 +43,8 @@ export interface SceneRouteDeps {
   ) => void;
   /** 从请求解析工作区根（宿主做规范化；解析失败按 undefined）。 */
   readonly workspaceOf: (req: SceneRouteRequest) => Promise<string | undefined>;
+  /** 部署选择模式；诊断页据此禁用不会生效的排除开关。 */
+  readonly mode?: () => SceneSelectionMode;
   readonly warn?: (message: string) => void;
 }
 
@@ -79,7 +81,10 @@ export async function handleSceneRoute(
       return true;
     }
     const workspace = await workspaceOf(req, deps);
-    sendJson(res, 200, { ok: true, data: { scenes: deps.reports(workspace) } }, method === 'HEAD');
+    sendJson(res, 200, {
+      ok: true,
+      data: { scenes: deps.reports(workspace), mode: deps.mode?.() ?? 'auto' },
+    }, method === 'HEAD');
     return true;
   }
 

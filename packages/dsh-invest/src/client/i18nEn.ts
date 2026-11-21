@@ -1553,6 +1553,7 @@ export const DICT_EN = {
   'pluginPage.groupNeedsConfig': '{count} need configuration',
   'pluginPage.groupFailed': '{count} failing',
   'pluginPage.scenesSection': 'Scene selection',
+  'pluginPage.scenesDeclared': 'Deployed as declared: detail/bars keep the old order; exclusion switches have no effect.',
   'pluginPage.scenesEmpty': 'No app has registered a scene yet.',
   'pluginPage.scenesFailed': 'Could not read scene stats: {message}',
   'pluginPage.sceneNext': 'Next: {source}',

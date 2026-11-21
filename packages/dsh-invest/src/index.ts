@@ -4293,6 +4293,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             };
           },
           sceneRoutes: {
+            mode: () => sceneSelection,
             reports: (workspace) => [
               ...sceneRuntime.reports(workspace),
               ...detailReports(detailRegistry, planeArbiter, workspace),

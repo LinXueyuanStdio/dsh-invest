@@ -13,7 +13,7 @@ import { RefreshCw } from 'lucide-react';
 import { NAMESPACE } from '../constants.ts';
 import { describeError } from '../../shared/errors.ts';
 import type { LocaleSource } from '../locale-source.ts';
-import type { SceneCandidateReport, SceneReport } from '../../shared/invest/scene.ts';
+import type { SceneCandidateReport, SceneReport, SceneSelectionMode } from '../../shared/invest/scene.ts';
 import type { ScenesApi } from '../scenes-api.ts';
 import { useInvestKit } from '../viewkit.ts';
 
@@ -21,7 +21,7 @@ import { useInvestKit } from '../viewkit.ts';
 type ReadState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'failed'; readonly message: string }
-  | { readonly kind: 'ready'; readonly scenes: readonly SceneReport[] };
+  | { readonly kind: 'ready'; readonly scenes: readonly SceneReport[]; readonly mode: SceneSelectionMode };
 
 /** 一个候选的键。 */
 function keyOf(scene: string, source: string): string {
@@ -50,8 +50,8 @@ export function SceneSelection(props: {
     setState({ kind: 'loading' });
     void (async () => {
       try {
-        const scenes = await api.list();
-        if (live) setState({ kind: 'ready', scenes });
+        const state = await api.list();
+        if (live) setState({ kind: 'ready', scenes: state.scenes, mode: state.mode });
       } catch (error) {
         if (live) setState({ kind: 'failed', message: describeError(error) });
       }
@@ -72,6 +72,7 @@ export function SceneSelection(props: {
         ? current
         : {
           kind: 'ready',
+          mode: current.mode,
           scenes: current.scenes.map((one) => one.id !== scene.id
             ? one
             : {
@@ -115,6 +116,9 @@ export function SceneSelection(props: {
       : state.scenes.length === 0
         ? createElement('p', { className: 'dsh-invest-board-row-desc' }, kit.t('pluginPage.scenesEmpty'))
         : createElement('div', null,
+          state.mode === 'declared'
+            ? createElement('p', { className: 'dsh-invest-board-row-desc' }, kit.t('pluginPage.scenesDeclared'))
+            : null,
           ...state.scenes.map((scene) => createElement('div', { key: scene.id },
             sceneHeader(scene, kit),
             ...scene.candidates.map((candidate) => candidateRow(
@@ -122,6 +126,7 @@ export function SceneSelection(props: {
               candidate,
               kit,
               pending === keyOf(scene.id, candidate.source),
+              state.mode === 'declared',
               (participate) => { void toggle(scene, candidate, participate); },
             )))),
           writeError === undefined
@@ -170,6 +175,7 @@ function candidateRow(
   candidate: SceneCandidateReport,
   kit: ReturnType<typeof useInvestKit>,
   pending: boolean,
+  declared: boolean,
   onToggle: (participate: boolean) => void,
 ): ReactElement {
   const samples = candidate.n === 0 || candidate.okRate === null
@@ -200,7 +206,7 @@ function candidateRow(
     createElement(Switch, {
       checked: !candidate.excluded,
       label: `${kit.t('pluginPage.sceneParticipate')} ${candidate.source}`,
-      disabled: pending,
-      onChange: (next: boolean) => { onToggle(next); },
+      disabled: pending || declared,
+      onChange: (next: boolean) => { if (!declared) onToggle(next); },
     })));
 }

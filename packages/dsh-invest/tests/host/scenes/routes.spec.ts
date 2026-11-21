@@ -89,8 +89,15 @@ describe('handleSceneRoute', () => {
     expect(state.status).toBe(200);
     expect(JSON.parse(state.body)).toMatchObject({
       ok: true,
-      data: { scenes: [{ id: 'market:global', next: 'sina:global' }] },
+      data: { scenes: [{ id: 'market:global', next: 'sina:global' }], mode: 'auto' },
     });
+  });
+
+  it('declared 模式写进读数信封', async () => {
+    const { deps: d } = deps();
+    const { res, state } = recorder();
+    await handleSceneRoute(request(), res, '/scenes', { ...d, mode: () => 'declared' });
+    expect(JSON.parse(state.body)).toMatchObject({ ok: true, data: { mode: 'declared' } });
   });
 
   it('非本机请求拒绝', async () => {
