@@ -1,11 +1,12 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
-import type { ExecutorView } from 'dsh-invest-executor-api';
+import type { AccountView, ExecutorView } from 'dsh-invest-executor-api';
 import { useState, type ReactElement } from 'react';
 import { executorName, kindLabel, modeLabel } from './labels.ts';
 import { createSessionUiState, executorPickerState } from './state.ts';
 
 export interface ExecutorPickerProps {
   readonly executors: readonly ExecutorView[];
+  readonly accounts?: readonly AccountView[];
   readonly selected: readonly string[];
   onToggle(id: string): void;
   onAll(): void;
@@ -21,7 +22,7 @@ function venueTone(pluginId: string): { readonly color: string } {
   return { color: VENUE_TONE[pluginId] ?? '#5b9dff' };
 }
 
-export function ExecutorPicker({ executors, selected, onToggle, onAll, onClear }: ExecutorPickerProps): ReactElement {
+export function ExecutorPicker({ executors, accounts = [], selected, onToggle, onAll, onClear }: ExecutorPickerProps): ReactElement {
   const [open, setOpen] = useState(false);
   const base = createSessionUiState({ executorIds: executors.map((entry) => entry.executorId) });
   const picker = executorPickerState({ ...base, selectedExecutorIds: selected }, executors);
@@ -85,6 +86,7 @@ export function ExecutorPicker({ executors, selected, onToggle, onAll, onClear }
           {executors.map((executor) => {
             const checked = selected.includes(executor.executorId);
             const tone = venueTone(executor.pluginId);
+            const account = accounts.find((entry) => entry.accountId === executor.accountId);
             return (
               <label key={executor.executorId} className="dsh-invest-executor-session-executor-row" data-executor-row>
                 <input
@@ -106,6 +108,11 @@ export function ExecutorPicker({ executors, selected, onToggle, onAll, onClear }
                     {modeLabel(executor.mode)} · {executor.accountId}
                   </span>
                 </span>
+                {account === undefined ? null : (
+                  <span className="dsh-invest-executor-session-executor-row-balance">
+                    {account.equity === null ? '尚未读到' : `${account.equity} ${account.currency ?? ''}`}
+                  </span>
+                )}
               </label>
             );
           })}

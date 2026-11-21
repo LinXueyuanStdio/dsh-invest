@@ -86,6 +86,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       <main className="dsh-invest-executor-session-body" data-session-body key={ui.activeView}>{body}</main>
       <ComposerDock
         executors={view.executors}
+        accounts={view.accounts}
         ui={ui}
         pendingApproval={pendingApprovalOf(view, ui).length > 0}
         onUi={onUi}

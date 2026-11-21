@@ -1,10 +1,11 @@
-import type { ExecutorView } from 'dsh-invest-executor-api';
+import type { AccountView, ExecutorView } from 'dsh-invest-executor-api';
 import { useId, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { ExecutorPicker } from './ExecutorPicker.tsx';
 import type { DockTab, SessionUiAction, SessionUiState } from './state.ts';
 
 export interface ComposerDockProps {
   readonly executors: readonly ExecutorView[];
+  readonly accounts?: readonly AccountView[];
   readonly ui: SessionUiState;
   readonly pendingApproval: boolean;
   onUi(action: SessionUiAction): void;
@@ -21,7 +22,7 @@ const TABS: readonly { readonly tab: DockTab; readonly label: string }[] = [
 ];
 
 export function ComposerDock(props: ComposerDockProps): ReactElement {
-  const { executors, ui, pendingApproval, onUi, children } = props;
+  const { executors, accounts = [], ui, pendingApproval, onUi, children } = props;
   const bodyId = useId();
   const tabId = (tab: DockTab): string => `${bodyId}-tab-${tab}`;
   function barClick(event: MouseEvent<HTMLDivElement>): void {
@@ -78,6 +79,7 @@ export function ComposerDock(props: ComposerDockProps): ReactElement {
         <span className="dsh-invest-executor-session-dock-executor" data-dock-interactive>
           <ExecutorPicker
             executors={executors}
+            accounts={accounts}
             selected={ui.selectedExecutorIds}
             onToggle={props.onToggleExecutor}
             onAll={props.onAllExecutors}
