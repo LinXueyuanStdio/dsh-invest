@@ -1,6 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { vi } from 'vitest';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { registerExecutorUi } from 'dsh-invest-executor-ui';
 import { buildDockViews } from '../src/views.tsx';
 import { createSessionUiState, reduceSessionUi } from '../src/state.ts';
