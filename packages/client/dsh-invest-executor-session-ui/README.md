@@ -85,6 +85,7 @@ s.selectedExecutorIds; // ['paper:binance:usdm'] —— 回到声明的第一个
 - ticket 只在「恰好一个执行器被选中」且该执行器有 `available` 的 `order.place` 动作时挂载；`createTicketModel` 抛错则降级成 prompt，不会把异常抛给调用方。
 - `approval-decided` 与 `order-submitted` 都会让 dock 折叠；已决定的审批不会被 `approval-pending` 重新点亮。决定后 ticket 不再挂载，直到用户手动展开。
 - **持仓账本**按选中的执行器分组：账户条（venue 色块、名称 + 账户 id、品种 · 模式 · 币种、权益与持仓市值）→ 四格汇总（总市值 / 未实现盈亏 / 敞口 / 持仓占比 + 比例条）→ 每个仓位一张卡（标的 + 多空/持有、数量、平仓与保护单、均价/标记/市值/盈亏/占仓）。现货/港股/A 股显示「持有」，只有永续分多空。
+- 标的行的搜索由调用方注入：`SessionShellProps.pickSymbol(venue, current, kind)` 一路传到票据；核心页用 `openSymbolPicker({ venue, current, kind })` 打开按 market 作用域的 symbol search，返回 ticker。未注入时票据保留原生 select。
 - **平仓/保护单只在该执行器有可用的 `order.place` 时出现**。点「平仓」会 `select-executor`（只留这一个）、切到下单 tab，并带一份只减仓市价草稿；「保护单」带限价 + 止盈止损面板，价格取标记价。草稿由 `SessionShell` 的 `ticketSeed` 持有，提交后清空；nonce 变化会重挂表单。
 - 状态层（reducer 与选择器）全是纯函数，`SessionUiState` 只读。本包唯一的副作用在 `styles.ts`：`ensureSessionUiStyles` 每个 `Document` 只注入一次 `<style data-dsh-invest-executor="session-ui">` 与第二个 motion `<style>`，返回的 disposer 会移除两者并解除注入标记（之后可再次注入）。
 - 所有顶层选择器以 `.dsh-invest-executor-session*` 开头；`.dsh-invest-executor-session` 是 `container-type: inline-size` 容器，响应式只允许 `@container`，`@media` 只用于 `prefers-reduced-motion`。
