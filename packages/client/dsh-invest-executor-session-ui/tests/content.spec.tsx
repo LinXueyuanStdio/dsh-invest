@@ -31,6 +31,7 @@ it('renders action, order, fill, and turn facts as cards instead of raw event na
         rationale: '突破后补仓',
       },
     },
+    { seq: 8, time: 8, type: 'action/result', data: { actionId: 'act-call', status: 'accepted' } },
     {
       seq: 3, time: 3, type: 'order/ack',
       data: { clientOrderId: 'c1', executorId, accountId: 'a1', status: 'partial', qty: '0.05', price: '68420', filledQty: '0.02', instrument: 'BTCUSDT', side: 'buy' },
@@ -57,6 +58,8 @@ it('renders action, order, fill, and turn facts as cards instead of raw event na
   expect(html).toContain('dsh-invest-executor-session-chat-user-title');
   expect(html).toContain('data-chat-fold');
   expect(html).toContain('已折叠 2 条过程');
+  expect(html).toContain('已受理');
+  expect(html).not.toContain('动作已受理');
   expect(html).not.toContain('order.place');
 
   const detailed = renderToStaticMarkup(<ChatView view={view} mode="detailed" onMode={() => {}} />);
