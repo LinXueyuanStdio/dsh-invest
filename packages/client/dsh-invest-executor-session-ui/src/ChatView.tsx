@@ -143,7 +143,8 @@ function actionFields(args: Record<string, unknown>): readonly ChatField[] {
 function sessionRow(event: ActivityEventView, view: ExecutorSessionView, data: Record<string, unknown>): ChatRow {
   // 会话生命周期是「系统 / 过程」，用居中通知而不是气泡；它是关键节点，不折。
   const base = { id: `event:${String(event.seq)}`, priority: 'high' as const, time: event.time };
-  const executors = view.executors.map(executorLabel);
+  // 不能用 map(executorLabel)：回调的第二个参数是 index，会被误当成 t/executor 重载。
+  const executors = view.executors.map((entry) => executorLabel(entry));
   const meta = executors.length === 0 ? [] : [executors.join(' · ')];
   switch (event.type) {
     case 'session/created': return {
@@ -420,6 +421,8 @@ export function buildChatRows(view: ExecutorSessionView, accountOrTranslate: rea
   };
   const approvals = new Map<string, ChatRow>();
   for (const approval of view.approvals) approvals.set(approval.actionId, approvalRow(approval, view));
+  /** 同一个 actionId 只留审批线程，不再重复画一条动作气泡。 */
+  const approvalIds = new Set(approvals.keys());
   if ((view.activity ?? []).length > 0) {
     const results = new Map<string, string>();
     for (const event of view.activity) {
@@ -430,7 +433,7 @@ export function buildChatRows(view: ExecutorSessionView, accountOrTranslate: rea
     }
     const rows = (view.activity ?? []).filter(keep)
       .map((event) => activityRow(event, view, results))
-      .filter((row): row is ChatRow => row !== undefined);
+      .filter((row): row is ChatRow => row !== undefined && (row.actionId === undefined || !approvalIds.has(row.actionId)));
     // 审批是独立事实:即使同一个 actionId 已经有动作气泡,也要画出审批线程。
     rows.push(...approvals.values());
     return rows.sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
@@ -448,6 +451,7 @@ export function buildChatRows(view: ExecutorSessionView, accountOrTranslate: rea
     || accountId === ''
     || selectedAccountIds.includes(accountId);
   for (const item of view.inbox) {
+    if (approvalIds.has(item.actionId)) continue;
     const executorId = item.executorId ?? (item.target.kind === 'executor' ? item.target.executorId : '');
     const accountId = item.accountId ?? (item.target.kind === 'executor' ? item.target.accountId : '');
     if (!keepAccount(accountId)) continue;

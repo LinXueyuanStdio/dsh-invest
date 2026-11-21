@@ -91,7 +91,7 @@ it('resets the newest page when the account filter changes', async () => {
   expect(chat.queryAll('[data-chat-row]')).toHaveLength(8);
 });
 
-it('keeps a pending approval even when its action already has a bubble', () => {
+it('keeps one approval thread and drops the duplicate action bubble for the same action', () => {
   const base = sessionView();
   const executorId = base.executors[0]!.executorId;
   const view = {
@@ -107,6 +107,7 @@ it('keeps a pending approval even when its action already has a bubble', () => {
   };
   const rows = buildChatRows(view);
   expect(rows.filter((row) => row.kind === 'approval')).toHaveLength(1);
+  expect(rows.filter((row) => row.actionId === 'act-2')).toHaveLength(1);
 });
 
 it('shows eight rows, loads earlier, and resets to the newest page on a mode change', async () => {
