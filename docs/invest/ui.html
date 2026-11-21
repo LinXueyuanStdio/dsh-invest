@@ -1454,7 +1454,7 @@
           </button>
           <div class="executor-menu" data-executor-menu role="group" aria-label="选择执行器" hidden>
             <div class="am-title">执行器</div>
-            <label class="account-option executor-all-option"><input type="checkbox" data-executor-all><span class="ao-main"><span>全选</span><span class="ao-sub">选择 / 清空全部执行器</span></span><span class="ao-balance" data-executor-all-label>1 / 4</span></label>
+            <label class="account-option executor-all-option"><input type="checkbox" data-executor-all><span class="ao-main"><span>全选</span><span class="ao-sub">一键全选；至少保留 1 个</span></span><span class="ao-balance" data-executor-all-label>1 / 4</span></label>
             <div class="executor-menu-sep" aria-hidden="true"></div>
             <label class="account-option"><input type="checkbox" checked data-executor-toggle="binance"><span class="venue-icon">B</span><span class="ao-main"><span>Binance Perp</span><span class="ao-sub">U 本位 · 模拟 · acc-01</span></span><span class="ao-balance">$10,842.20</span></label>
             <label class="account-option"><input type="checkbox" data-executor-toggle="spot"><span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span><span class="ao-main"><span>Binance Spot</span><span class="ao-sub">现货 · 实盘 · acc-02</span></span><span class="ao-balance">$12,450.00</span></label>
@@ -2409,11 +2409,8 @@
 
     const updateExecutorTrigger = () => {
       if (executorTrigger === null) return;
-      if (selectedExecutors.size === 0) {
-        if (executorName !== null) executorName.textContent = '选择执行器';
-        if (executorMarket !== null) executorMarket.textContent = '';
-        executorTrigger.setAttribute('aria-label', '选择执行器：未选择');
-      } else if (selectedExecutors.size === 1) {
+      if (selectedExecutors.size === 0) selectedExecutors.add(executorToggles[0]?.dataset.executorToggle ?? 'binance');
+      if (selectedExecutors.size === 1) {
         const id = [...selectedExecutors][0];
         const info = EXECUTORS[id];
         if (executorName !== null) executorName.textContent = info.name;
@@ -2437,21 +2434,18 @@
           || (approvalRow && !pendingApproval)
           || (orderForm && (pendingApproval || suppressOrderForm || !single || row.dataset.dockExec !== active));
       });
-      const none = selectedExecutors.size === 0;
       const prompt = document.querySelector('[data-order-prompt]');
       if (prompt !== null) {
         prompt.hidden = pendingApproval || single;
         const title = prompt.querySelector('[data-order-prompt-title]');
         const sub = prompt.querySelector('[data-order-prompt-sub]');
-        if (title !== null) title.textContent = none ? '先选择至少一个执行器' : '下单一次只针对一个执行器';
-        if (sub !== null) sub.textContent = none
-          ? '在右下角勾选任意账户，下单表单和盘口会显示在这里。'
-          : '在右下角只勾选一个账户，下单表单和盘口会显示在这里。';
+        if (title !== null) title.textContent = '下单一次只针对一个执行器';
+        if (sub !== null) sub.textContent = '在右下角只勾选一个账户，下单表单和盘口会显示在这里。';
       }
       document.querySelectorAll('[data-dock-pane]').forEach((pane) => {
         const empty = pane.querySelector('[data-dock-empty]');
         if (empty === null) return;
-        empty.textContent = none ? '还没有选择执行器。' : '这个执行器在这里没有记录。';
+        empty.textContent = '这个执行器在这里没有记录。';
         empty.hidden = Array.from(pane.querySelectorAll('.dock-row, .pos-group')).some((row) => !row.hidden);
       });
       updateExecutorTrigger();
@@ -2484,6 +2478,12 @@
     executorToggles.forEach((toggle) => {
       toggle.addEventListener('change', () => {
         const id = toggle.dataset.executorToggle;
+        if (!toggle.checked && selectedExecutors.size === 1) {
+          toggle.checked = true;
+          syncExecutorAll();
+          applyExecutors();
+          return;
+        }
         if (toggle.checked) selectedExecutors.add(id);
         else selectedExecutors.delete(id);
         syncExecutorAll();
@@ -2492,8 +2492,13 @@
     });
 
     executorAll?.addEventListener('change', () => {
-      if (executorAll.checked) executorToggles.forEach((toggle) => selectedExecutors.add(toggle.dataset.executorToggle));
-      else selectedExecutors.clear();
+      if (executorAll.checked) {
+        executorToggles.forEach((toggle) => selectedExecutors.add(toggle.dataset.executorToggle));
+      } else {
+        const keep = [...selectedExecutors][0] ?? executorToggles[0]?.dataset.executorToggle;
+        selectedExecutors.clear();
+        if (keep) selectedExecutors.add(keep);
+      }
       syncExecutorAll();
       applyExecutors();
     });

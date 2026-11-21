@@ -637,7 +637,7 @@ class BinancePerpExecutor {
             <tr><td>Action</td><td><code>action/call.data.target = { executorId, accountId }</code>；<code>actor</code>/<code>admission</code>/<code>rationale</code> 不变</td><td>写 action 必须有 target；缺 target = reject</td></tr>
             <tr><td>Execution / order / fill</td><td>事件增加 <code>executorId</code>、<code>accountId</code>、<code>mode</code>；order/fill 仍按 clientOrderId/fillId 去重</td><td>同一 executor/account 串行；跨账户不混账；paper/live 不混同</td></tr>
             <tr><td>Projection</td><td>先按 executor 折 orders/positions/accounts，再聚合 portfolio/equity；reconcile 按 executor</td><td>聚合可重建；不能从聚合反推某 executor 事实</td></tr>
-            <tr><td>UI</td><td>账户筛选/执行器 picker 投影 compose.executors；每项显示 plugin/venue/kind/mode；mixed 明确显示；看板/持仓/挂单按 executor 分组</td><td>UI 不动态加 executor；0 个显示空态；多选只过滤，不合并下单</td></tr>
+            <tr><td>UI</td><td>账户筛选/执行器 picker 投影 compose.executors；每项显示 plugin/venue/kind/mode；mixed 明确显示；看板/持仓/挂单按 executor 分组</td><td>UI 不动态加 executor；至少 1 个、最后一项不可取消；多选只过滤，不合并下单</td></tr>
           </tbody>
         </table>
       </div>
@@ -787,7 +787,7 @@ class BinancePerpExecutor {
           <tbody>
             <tr><td>顶部 tablist</td><td>对话 / 轨迹 / 交易详情 三个 tab；count only；标题行有 n 个账户 + 后台任务两个下拉</td><td>对话 / 轨迹 / 交易详情 / 订单历史 / 成交历史 五个 tab；无数字；左对齐；账户多选紧接标题；暂停/停止在 tablist 右侧</td><td>needs 06/08/13/14；DSH tab 只有 label</td></tr>
             <tr><td>账户筛选</td><td>交易详情里的两个下拉；或只在交易详情生效</td><td>标题后的多选：4 个账户（Binance Perp / Binance Spot / Longbridge / 华泰 A 股），同时过滤对话、交易详情、订单历史、成交历史；不影响 composer 的执行器选择</td><td>needs 07/08/14</td></tr>
-            <tr><td>执行器 picker</td><td>单 venue 原生下拉；只换 ticket 模板</td><td>ComposeExecutor 的 4 个 executor（3 个 provider）；每个 item 带 plugin/kind/mode/account；多选 + 全选；1 个显示「名称 + 浅色品种」，多个「N 个账户」；0 个空态</td><td>needs 11/14/25；DSH ModelSelect 形态</td></tr>
+            <tr><td>执行器 picker</td><td>单 venue 原生下拉；只换 ticket 模板</td><td>ComposeExecutor 的 4 个 executor（3 个 provider）；每个 item 带 plugin/kind/mode/account；多选 + 全选；1 个显示「名称 + 浅色品种」，多个「N 个账户」；至少 1 个，最后一项不可取消</td><td>needs 11/14/25；DSH ModelSelect 形态</td></tr>
             <tr><td>对话流</td><td>事件流；user/agent 一律右对齐；没有模式；没有分页策略；YOU 标签</td><td>user 右侧无 YOU；Agent / Venue / AUTO 左侧气泡；系统通知居中；自然语言；turn 折叠；详细 / 平衡 / 精简，默认平衡；分页 + 向上无限加载</td><td>needs 16/17/18/20；DSH Chat</td></tr>
             <tr><td>审批</td><td>pending 接管整个 composer；没有 approval 卡/气泡；decision 是右对齐 user bubble</td><td>pending 在「下单」tab 内，tab 出黄色圆点；对话里只有一个带状态的审批线程（平衡/精简合并）；超时 5 分钟按自动拒绝 / 自动接受 / Agent 审批；决定后 composer 默认折叠</td><td>needs 10/17/19；用户优先于 DSH 的 no-placeholder 规则</td></tr>
             <tr><td>交易详情</td><td>KPI + positions + Close all + 挂单/历史/成交</td><td>只留账户标签 + 4 KPI + 归一化权益曲线；positions/orders 归底部，history/fills 提升为顶部 tab；进入交易详情不自动折叠 composer</td><td>needs 13/14/15</td></tr>
@@ -927,15 +927,15 @@ collapsed：[›]  下单 ●   持仓   挂单                       [执行器
       <p class="small muted">KPI 多币种不做汇率假装：聚合卡给主币种 + 其他币种副行；单账户时切到该账户原币种。曲线用 base 100 归一化；数据来自投影，不在 UI 重算账。</p>
 
       <h3 id="ui-composer">5.5 Composer：可折叠的 action dock</h3>
-      <p>composer 不是 textarea。展开时是一张 card：header（折叠按钮 + 下单/持仓/挂单 + 执行器多选）+ body（审批 / ticket / 持仓账本 / 挂单）；折叠时只留一行同样的 header。点击折叠按钮、`[›]` 或空白处切换；过渡 240ms，尊重 reduced motion。</p>
+      <p>composer 不是 textarea。展开时是一张 card：body（审批 / ticket / 持仓账本 / 挂单）在上，底部 header（折叠按钮 + 下单/持仓/挂单 + 执行器多选）在下；折叠时只留底部一行同样的 header。点击折叠按钮、`[›]` 或 <b>header 空白处</b>切换（不把 toggle 加到 ticket/表单里）；过渡 240ms，尊重 reduced motion。</p>
       <pre class="code-block">expanded
 ┌──────────────────────────────────────────────────────────────────┐
-│ [⌃]  下单 ●   持仓   挂单                          [执行器 ⌄]       │
 │ ┌ 下单 ──────────────────────────────────────────────────────┐   │
 │ │ approval card（pending） 或 product ticket                 │   │
 │ │ 标的 / 市价·限价 / 买·卖 / 价格 / 数量 / 快捷 / TP-SL      │   │
 │ │ 摘要 + 提交                        │ order book（右侧）     │   │
 │ └────────────────────────────────────────────────────────────┘   │
+│ [⌃]  下单 ●   持仓   挂单                          [执行器 ⌄]       │
 └──────────────────────────────────────────────────────────────────┘
 collapsed
 [›]  下单 ●   持仓   挂单                          [执行器 ⌄]</pre>
@@ -944,9 +944,9 @@ collapsed
           <thead><tr><th scope="col">区域</th><th scope="col">内容</th><th scope="col">行为 / 约束</th></tr></thead>
           <tbody>
             <tr><td>header</td><td>折叠按钮；下单 / 持仓 / 挂单；审批黄点；执行器多选</td><td>点击任意底部 tab 时若 composer 折叠，先自动展开再切 pane；折叠状态只留 header；不再有「算法」tab，算法单/保护单归「挂单」</td></tr>
-            <tr><td>执行器 picker</td><td>ComposeExecutor 的 multiselect：Binance Perp / Binance Spot / Longbridge / 华泰 A 股；每项显示 plugin/kind/mode；顶部全选；count</td><td>1 个：名称 + 浅色品种；2+：N 个账户；0：选择执行器。全选 checked，部分 indeterminate，清空 0。选择只控制 composer / positions / orders，不影响 top account filter；组合固定，不能在 UI 里新增 executor。</td></tr>
-            <tr><td>下单</td><td>pending approval card 或 product ticket</td><td>审批 pending 时 ticket hidden；批准/拒绝后 composer 折叠，用户展开才恢复 ticket；多执行器或 0 执行器时显示 prompt，不显示下单表单</td></tr>
-            <tr><td>持仓</td><td>账户分组账本：权益/可用、总市值/未实现盈亏/敞口/占比、占比条、book 行、品种附加行</td><td>不嵌套卡片；余额与持仓合并；按执行器筛选；空状态区分「未选择执行器」与「这个执行器没有记录」</td></tr>
+            <tr><td>执行器 picker</td><td>ComposeExecutor 的 multiselect：Binance Perp / Binance Spot / Longbridge / 华泰 A 股；每项显示 plugin/kind/mode；顶部全选；count</td><td>至少 1 个（need 14）：1 个显示名称 + 浅色品种；2+ 显示 N 个账户；最后一项不能取消。全选 checked，部分 indeterminate；取消全选保留当前项，不进入 0。选择只控制 composer / positions / orders，不影响 top account filter；组合固定，不能在 UI 里新增 executor。</td></tr>
+            <tr><td>下单</td><td>pending approval card 或 product ticket</td><td>审批 pending 时 ticket hidden；批准/拒绝后 composer 折叠，用户展开才恢复 ticket；多执行器时显示 prompt，不显示下单表单</td></tr>
+            <tr><td>持仓</td><td>账户分组账本：权益/可用、总市值/未实现盈亏/敞口/占比、占比条、book 行、品种附加行</td><td>不嵌套卡片；余额与持仓合并；按执行器筛选；至少 1 个执行器；空状态只区分「有记录 / 这个执行器没有记录」</td></tr>
             <tr><td>挂单</td><td>平铺订单行：价格/数量/状态/剩余/orderId；改价/撤单；算法单/保护单</td><td>不单设算法 tab；按执行器筛选；状态 pill；改价/撤单只提交 action，不直接写日志</td></tr>
             <tr><td>审批</td><td>warning strip；executor/account/order/notional；超时倒计时；策略选择；拒绝/批准本次；模拟超时</td><td>默认策略自动拒绝；300 秒；超时写 result <code>decisionSource</code>；Agent 复核阶段显示「Agent 复核中」；决定后按钮 disabled；错误不丢输入</td></tr>
           </tbody>
@@ -969,10 +969,10 @@ collapsed
       <h3 id="ui-runtime">5.6 交互 / 性能 / 响应式</h3>
       <div class="grid grid-2">
         <div class="card"><h4>菜单与焦点</h4><p>所有菜单 fixed + portal，锚点随触发按钮；外点、Esc、resize 关闭；不因内部滚动误关执行器/账户菜单；焦点回到 trigger；aria-expanded / aria-checked / role=menu 对齐；不嵌套 interactive。</p></div>
-        <div class="card"><h4>底部自动展开</h4><p>composer 折叠时点 下单 / 持仓 / 挂单 先 <code>setCollapsed(false)</code> 再切 pane；审批后 suppress 表单一并清除；折叠按钮和空白处仍是 toggle。</p></div>
+        <div class="card"><h4>底部自动展开</h4><p>composer 折叠时点 下单 / 持仓 / 挂单 先 <code>setCollapsed(false)</code> 再切 pane；审批后 suppress 表单一并清除；折叠按钮和 header 空白处仍是 toggle。</p></div>
         <div class="card"><h4>审批结算（硬约束）</h4><p>隐藏所有 order form → composer 无过渡到 0 → 下一帧只更新 open KPI + 原地替换 approval thread → 不调用全量 <code>applyAccounts</code>/<code>applyExecutors</code> → 不 reset chat / 不自动 preload → 用户展开才恢复 ticket。</p></div>
         <div class="card"><h4>滚动 / 分页</h4><p>默认最新 8 条；向上预加载 8 条；程序性贴底期间 ignore scroll load；generation 防止过期 load 回写；切模式/账户回到最新；不因审批重绘跳顶。</p></div>
-        <div class="card"><h4>空 / 错 / 离线</h4><p>没有 executor session：创建/连接；link broken：重链，不阻塞详情/composer；venue timeout/unknown：错误卡 + reconcile；0 执行器：选择执行器 prompt；多执行器：一次只针对一个执行器 prompt。</p></div>
+        <div class="card"><h4>空 / 错 / 离线</h4><p>没有 executor session：创建/连接；link broken：重链，不阻塞详情/composer；venue timeout/unknown：错误卡 + reconcile；至少 1 个执行器（最后一项不可取消）；多执行器：一次只针对一个执行器 prompt。</p></div>
         <div class="card"><h4>响应式</h4><p>1440 / 1024 / 390 无横向溢出；≤1000 主对话隐藏、executor 全宽；≤560 title 换行、tabs 横滚、ticket 单列、order book 在提交下方；触控目标 ≥40，输入 ≥16；不自动聚焦。</p></div>
       </div>
       <div class="callout callout--red"><span class="label">性能验收</span>审批点击到折叠完成的同步 handler ≈15.9ms；body 高度立即 0；4 个 order form 全部 hidden；审批线程只替换自身；不出现「正在加载更早」；聊天 scrollTop 只随审批线程高度变化（实测 23px），不跳顶再滚下。</div>
@@ -1006,7 +1006,7 @@ collapsed
           <tbody>
             <tr><td>1 · shell</td><td>title/account/tabs/5 views、暂停/停止、对话模式 V</td><td>1440/1024/390 无溢出；文字/V 点击分离；tab 无数字</td></tr>
             <tr><td>2 · chat</td><td>气泡/通知/turn、三模式、分页、自然语言</td><td>默认平衡；向上无限加载；user 右/Agent 左；无 YOU/raw type</td></tr>
-            <tr><td>3 · composer</td><td>折叠/自动展开、执行器多选 + 全选、四品种 ticket、order book</td><td>0/1/N 状态；审批黄点；折叠 tab 自动展开</td></tr>
+            <tr><td>3 · composer</td><td>折叠/自动展开、执行器多选 + 全选、四品种 ticket、order book</td><td>1/N 状态（至少 1 个，最后一项不可取消）；审批黄点；折叠 tab 自动展开</td></tr>
             <tr><td>4 · approval</td><td>pending/decision、超时三策略、合并线程、折叠不闪</td><td>300s；决定后 composer 折叠；无表单闪现/全量重绘</td></tr>
             <tr><td>5 · trade/records</td><td>KPI/equity、history/fills 平铺卡 + 过滤器</td><td>无嵌套卡/表格；按执行器/账户联动</td></tr>
             <tr><td>6 · reconcile</td><td>drift → assigned → resolved；Agent 任务；补记回填</td><td>2s 通知；SLA；diff 0；history/fill 有回填</td></tr>
@@ -1014,7 +1014,7 @@ collapsed
           </tbody>
         </table>
       </div>
-      <div class="callout callout--green"><span class="label">验收底线</span>UI 只发 action；日志是权威；审批不能绕过；0 执行器不假装有表单；多执行器不合并下单；外部成交不由 UI 猜，必须经 <code>reconcile/drift</code> 并通知 Agent；index 不再嵌截图。</div>
+      <div class="callout callout--green"><span class="label">验收底线</span>UI 只发 action；日志是权威；审批不能绕过；执行器至少 1 个，最后一项不可取消；多执行器不合并下单；外部成交不由 UI 猜，必须经 <code>reconcile/drift</code> 并通知 Agent；index 不再嵌截图。</div>
     </section>
     <section class="section" id="loop">
       <div class="sec-head"><div class="sec-num">06</div><div><h2>ComposeExecutor Loop：只做行情与执行</h2><p>ComposeExecutor 的内部 loop（原 ExecutorLoop）：turn = bar close；inbox 在 compose；action 在 step 边界路由；没有 LLM、没有 strategy decision。</p></div></div>
