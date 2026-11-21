@@ -57,9 +57,16 @@ function activityRow(event: ActivityEventView): ChatRow | undefined {
   }
 }
 
-export function buildChatRows(view: ExecutorSessionView): readonly ChatRow[] {
+export function buildChatRows(view: ExecutorSessionView, selectedAccountIds: readonly string[] = []): readonly ChatRow[] {
+  const keep = (event: ActivityEventView): boolean => {
+    if (selectedAccountIds.length === 0) return true;
+    const data = objectOf(event.data) ?? {};
+    const target = objectOf(data['target']);
+    const accountId = text(data['accountId']) || text(data['account']) || text(target?.['accountId']);
+    return accountId === '' || selectedAccountIds.includes(accountId);
+  };
   if ((view.activity ?? []).length > 0) {
-    return (view.activity ?? []).map(activityRow).filter((row): row is ChatRow => row !== undefined)
+    return (view.activity ?? []).filter(keep).map(activityRow).filter((row): row is ChatRow => row !== undefined)
       .sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
   }
   const rows: ChatRow[] = [];
@@ -110,10 +117,11 @@ export interface ChatViewProps {
   readonly mode: ChatMode;
   onMode(mode: ChatMode): void;
   readonly pageSize?: number;
+  readonly selectedAccountIds?: readonly string[];
 }
 
-export function ChatView({ view, mode, pageSize = 8 }: ChatViewProps): ReactElement {
-  const rows = buildChatRows(view);
+export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: ChatViewProps): ReactElement {
+  const rows = buildChatRows(view, selectedAccountIds);
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const scroll = useRef<HTMLElement>(null);
   useEffect(() => { setVisibleCount(pageSize); }, [mode, pageSize]);

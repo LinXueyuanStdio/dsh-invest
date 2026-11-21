@@ -40,11 +40,11 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     },
   });
   const body = ui.activeView === 'chat' ? (
-    <ChatView view={view} mode={ui.chatMode} onMode={(mode) => onUi({ type: 'set-chat-mode', mode })} />
+    <ChatView view={view} mode={ui.chatMode} onMode={(mode) => onUi({ type: 'set-chat-mode', mode })} selectedAccountIds={ui.selectedAccountIds} />
   ) : ui.activeView === 'trajectory' ? (
     <TrajectoryView view={view} />
   ) : ui.activeView === 'trade' ? (
-    <TradeView view={view} />
+    <TradeView view={view} selectedAccountIds={ui.selectedAccountIds} />
   ) : ui.activeView === 'history' ? (
     <RecordsView view={view} kind="orders" filters={orderFilters} onFilters={setOrderFilters} visibleAccountIds={ui.selectedAccountIds} />
   ) : (
