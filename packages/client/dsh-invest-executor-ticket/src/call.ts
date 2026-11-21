@@ -11,6 +11,8 @@ export interface TicketDraft {
   readonly takeProfit: string;
   readonly stopLoss: string;
   readonly tpSlOpen: boolean;
+  /** 只减仓；永续平仓用。现货/股票不显示这个开关。 */
+  readonly reduceOnly: boolean;
 }
 
 export function createTicketDraft(model: TicketModel): TicketDraft {
@@ -23,6 +25,7 @@ export function createTicketDraft(model: TicketModel): TicketDraft {
     takeProfit: '',
     stopLoss: '',
     tpSlOpen: false,
+    reduceOnly: false,
   };
 }
 
@@ -50,6 +53,7 @@ export function ticketActionCall(model: TicketModel, input: TicketInput, actionI
         ...(input.type === 'limit' ? { price: input.price } : {}),
         ...(input.takeProfit === undefined || input.takeProfit === '' ? {} : { takeProfit: input.takeProfit }),
         ...(input.stopLoss === undefined || input.stopLoss === '' ? {} : { stopLoss: input.stopLoss }),
+        ...(input.reduceOnly === true ? { reduceOnly: true } : {}),
       },
     },
   };

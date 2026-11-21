@@ -10,7 +10,7 @@ const ashare = createTicketModel(actionView({ kind: 'ashare', capabilities: { in
 
 it('builds a new draft only from the model', () => {
   expect(createTicketDraft(perp)).toEqual({
-    instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '', price: '', takeProfit: '', stopLoss: '', tpSlOpen: false,
+    instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '', price: '', takeProfit: '', stopLoss: '', tpSlOpen: false, reduceOnly: false,
   });
   const market = { ...createTicketDraft(perp), type: 'market' as const, price: '68420' };
   expect(createTicketDraft({ ...perp, instruments: [{ symbol: 'ETHUSDT' }] }).instrument).toBe('ETHUSDT');
@@ -39,6 +39,36 @@ it('submits one executor-targeted call and omits the price for a market order', 
   const args = market.call.args as Record<string, unknown>;
   expect('price' in args).toBe(false);
   expect(Object.keys(args).sort()).toEqual(['instrument', 'qty', 'side', 'type']);
+});
+
+it('passes reduceOnly only when the option is on', () => {
+  const plain = ticketActionCall(perp, {
+    instrument: 'BTCUSDT', side: 'sell', type: 'market', qty: '0.05', reduceOnly: false,
+  }, 'act-r0');
+  expect(plain.ok).toBe(true);
+  if (!plain.ok) throw new Error('plain call expected');
+  expect('reduceOnly' in (plain.call.args as Record<string, unknown>)).toBe(false);
+
+  const reduced = ticketActionCall(perp, {
+    instrument: 'BTCUSDT', side: 'sell', type: 'market', qty: '0.05', reduceOnly: true,
+  }, 'act-r1');
+  expect(reduced.ok).toBe(true);
+  if (!reduced.ok) throw new Error('reduce call expected');
+  expect((reduced.call.args as Record<string, unknown>)['reduceOnly']).toBe(true);
+});
+
+it('shows the current position in the summary and spells the perp intent on the button', () => {
+  const view = mount(
+    <Ticket
+      model={perp}
+      draft={{ ...createTicketDraft(perp), qty: '0.05', price: '68420' }}
+      position={{ instrument: 'BTCUSDT', qty: '-0.05' }}
+      onChange={() => {}}
+      onSubmit={() => {}}
+    />,
+  );
+  expect(view.query('[data-ticket-position]')?.textContent).toBe('0.05 · 空头');
+  expect(view.query('[data-ticket-submit]')?.textContent).toBe('买入 / 做多 BTCUSDT');
 });
 
 it('refuses to submit an invalid draft', () => {
@@ -73,6 +103,14 @@ it('fills the quantity from a quick amount at the limit price', () => {
   expect(buttons).toHaveLength(4);
   (buttons[2] as HTMLButtonElement).click();
   expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ qty: '1' }));
+});
+
+it('only offers the reduce-only switch where the product supports it', () => {
+  const perpView = mount(<Ticket model={perp} draft={createTicketDraft(perp)} onChange={() => {}} onSubmit={() => {}} />);
+  expect(perpView.query('[data-ticket-reduce-only]')).not.toBeNull();
+  const spot = createTicketModel(actionView({ kind: 'spot' }));
+  const spotView = mount(<Ticket model={spot} draft={createTicketDraft(spot)} onChange={() => {}} onSubmit={() => {}} />);
+  expect(spotView.query('[data-ticket-reduce-only]')).toBeNull();
 });
 
 it('rejects an unsupported capability order type instead of silently dropping it', () => {

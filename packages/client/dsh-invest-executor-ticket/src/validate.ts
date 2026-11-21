@@ -8,6 +8,7 @@ export interface TicketInput {
   readonly price?: string;
   readonly takeProfit?: string;
   readonly stopLoss?: string;
+  readonly reduceOnly?: boolean;
 }
 export type TicketErrorCode =
   | 'missing-instrument' | 'unsupported-type' | 'bad-qty' | 'lot-size'

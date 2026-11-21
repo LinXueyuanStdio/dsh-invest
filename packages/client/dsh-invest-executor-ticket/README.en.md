@@ -179,6 +179,10 @@ fires only after `newActionId` (defaults to `crypto.randomUUID`) produced an id.
   (560px / 380px) with no viewport media query.
 - **The book always sits after the submit button** in DOM order (the right column on desktop, below
   the form once the layout is single-column at `≤560px`), and `tests/order-book.spec.tsx` pins it.
+  The book header carries the instrument and quote unit; rows do not repeat the unit. The quantity
+  unit comes from the instrument base (`BTC/USDT` → `BTC`) and is display-only.
+- **Quick amounts appear only for limit orders on perp/spot with a price > 0**: they derive the base
+  quantity from amount / price, floored to six decimals; labels use the quote currency mark (USDT → `$`).
 - **Variant registration is a process-wide `Map`**: registering the same key twice throws
   `duplicate-ticket-variant` and the disposer is idempotent; `resolveTicketVariant` tries the exact
   `kind`, then the plugin-wide wildcard (absent `kind`), then `undefined` so the caller falls back to
@@ -190,8 +194,12 @@ fires only after `newActionId` (defaults to `crypto.randomUUID`) produced an id.
   in the source's `UNIT_LABEL` / `KIND_LABEL` / `ERROR_LABEL` maps with no locale injection point;
   `locale/*.json` is package metadata only (`meta.title` / `meta.description`) and does not take part
   in rendering.
-- **The summary has three rows**: order value, executor, mode. Margin, estimated liquidation, fees,
-  TIF, leverage and `reduceOnly` have no slot in `TicketModel` or in `ActionCapabilities`.
+- **The summary has four rows**: order value, current position, executor, mode. Margin, estimated
+  liquidation, fees, TIF and leverage are still not projected; `reduceOnly` is a declared
+  `supportsReduceOnly` switch (on by default for perps, absent elsewhere) and travels into `args`.
+- **The ticket footer is sticky**: summary, error and primary button live in
+  `.dsh-invest-ticket-footer` and stay at the bottom of the dock's scrollport; the book still follows
+  the submit button in DOM order (right column on desktop).
 - **Only `market` / `limit` order types exist.** Other values in a capability are silently filtered out
   at model creation rather than rejected, so "this executor only supports advanced orders" surfaces as
   a ticket with two buttons.

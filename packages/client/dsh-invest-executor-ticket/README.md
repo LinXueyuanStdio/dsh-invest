@@ -162,7 +162,10 @@ ticketActionCall(model, { instrument: '600519.SH', side: 'buy', type: 'limit', q
   `<style data-dsh-invest-executor="ticket">`，disposer 幂等；CSS 里每个顶层选择器都以
   `.dsh-invest-ticket` 开头，响应式只走 `@container`（560px / 380px 两档），没有视口 media query。
 - **盘口恒在提交按钮之后**：DOM 顺序如此（桌面是右列，`≤560px` 单列时落到下方），
-  `tests/order-book.spec.tsx` 钉住这个顺序。
+  `tests/order-book.spec.tsx` 钉住这个顺序。盘口标题带标的与计价币，行内不再重复单位；
+  数量单位取自标的 base（`BTC/USDT` → `BTC`），只影响显示。
+- **快捷金额只在限价、perp/spot 且价格 > 0 时出现**：按金额/价格算 base 数量，向下取 6 位小数；
+  金额按钮用计价币符号（USDT → `$`）。
 - **变体注册是进程级 `Map`**：同键重复注册抛 `duplicate-ticket-variant`，disposer 幂等；
   `resolveTicketVariant` 先精确 `kind`、其次该 plugin 的 `kind` 缺省通配、最后 `undefined`
   （调用方回退通用 `Ticket`）。这个包不提供清空整表的入口。
@@ -172,8 +175,11 @@ ticketActionCall(model, { instrument: '600519.SH', side: 'buy', type: 'limit', q
 - **文案写死中文**。单位、品种、方向、错误提示、盘口空态都在源码的 `UNIT_LABEL` / `KIND_LABEL` /
   `ERROR_LABEL` 等映射里，没有 locale 注入面；`locale/*.json` 只是包元数据（`meta.title` /
   `meta.description`），不参与渲染。
-- **摘要只有三行**：订单价值、执行器、模式。保证金、预估强平、手续费、TIF、杠杆、`reduceOnly`
-  在 `TicketModel` 与 `ActionCapabilities` 里都没有槽位。
+- **摘要有四行**：订单价值、当前仓位、执行器、模式。保证金、预估强平、手续费、TIF、杠杆
+  仍未投影；`reduceOnly` 已经是 `supportsReduceOnly` 声明的开关（永续默认开、其它品种默认没有），
+  会随 `ticketActionCall` 进 `args`。
+- **票脚是 sticky 的**：摘要、错误与主按钮包在 `.dsh-invest-ticket-footer`，粘在 dock 的滚动视口底部；
+  盘口仍然在 DOM 里排在提交之后（桌面右列）。
 - **订单类型只有 `market` / `limit`**。capability 里其它取值在建模时被静默过滤掉而不是报错，
   所以「该执行器只支持高级单」在界面上表现为只剩两个按钮。
 - **双击的第二下靠调用方挡**。`Ticket` 内部不记「正在提交」，`disabled` 是唯一机制；

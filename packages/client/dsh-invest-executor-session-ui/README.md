@@ -30,7 +30,7 @@
 - **文案格式化**：`kindLabel`、`executorName`、`executorLabel`、`modeLabel`、`orderStatusLabel`、`fillSourceLabel`、`clockSummary`，以及 `SESSION_STATUS_LABEL`、`MODE_LABEL`、`ORDER_STATUS_LABEL`、`FILL_SOURCE_LABEL`、`CLOCK_STATUS_LABEL` 常量表。函数形态的格式化对未知取值一律回退（如 `orderStatusLabel` 回 `'状态更新'`、`fillSourceLabel` 回 `'来源未知'`），不会抛错；表形态按 key 直接查。
 - **骨架与控件**：`SessionShell`、`SessionHeader`、`AccountFilter`、`ViewTabs`、`ExecutorPicker`、`ComposerDock` 及各自的 `*Props`。
 - **视图**：`ChatView`、`TrajectoryView`、`TradeView`、`RecordsView` 及 props；配套的纯函数 `buildChatRows`、`filterOrders`、`filterFills` 与 `ChatRow`、`RecordKind`、`RecordFilters`。
-- **dock 组合**：`buildDockViews`、`pendingApprovalOf` 与 `DockViews`、`DockOrderKind`、`DockPromptReason`。
+- **dock 组合**：`buildDockViews`、`pendingApprovalOf` 与 `DockViews`、`DockOrderKind`、`DockPromptReason`、`TicketSeed`（从持仓带进下单的草稿）。
 - **样式**：`SESSION_UI_CSS` 与 `ensureSessionUiStyles`。
 
 ```ts
@@ -84,14 +84,17 @@ s.selectedExecutorIds; // ['paper:binance:usdm'] —— 回到声明的第一个
 - dock 的分支优先级是固定的：审批 → 折叠（隐藏）→ 没选执行器 → 选了多个 → ticket → 没有可用下单动作。审批排在最前，所以**折叠状态下有 pending 审批时 dock 仍然显示审批卡**。
 - ticket 只在「恰好一个执行器被选中」且该执行器有 `available` 的 `order.place` 动作时挂载；`createTicketModel` 抛错则降级成 prompt，不会把异常抛给调用方。
 - `approval-decided` 与 `order-submitted` 都会让 dock 折叠；已决定的审批不会被 `approval-pending` 重新点亮。决定后 ticket 不再挂载，直到用户手动展开。
+- **持仓账本**按选中的执行器分组：账户条（venue 色块、名称 + 账户 id、品种 · 模式 · 币种、权益与持仓市值）→ 四格汇总（总市值 / 未实现盈亏 / 敞口 / 持仓占比 + 比例条）→ 每个仓位一张卡（标的 + 多空/持有、数量、平仓与保护单、均价/标记/市值/盈亏/占仓）。现货/港股/A 股显示「持有」，只有永续分多空。
+- **平仓/保护单只在该执行器有可用的 `order.place` 时出现**。点「平仓」会 `select-executor`（只留这一个）、切到下单 tab，并带一份只减仓市价草稿；「保护单」带限价 + 止盈止损面板，价格取标记价。草稿由 `SessionShell` 的 `ticketSeed` 持有，提交后清空；nonce 变化会重挂表单。
 - 状态层（reducer 与选择器）全是纯函数，`SessionUiState` 只读。本包唯一的副作用在 `styles.ts`：`ensureSessionUiStyles` 每个 `Document` 只注入一次 `<style data-dsh-invest-executor="session-ui">` 与第二个 motion `<style>`，返回的 disposer 会移除两者并解除注入标记（之后可再次注入）。
 - 所有顶层选择器以 `.dsh-invest-executor-session*` 开头；`.dsh-invest-executor-session` 是 `container-type: inline-size` 容器，响应式只允许 `@container`，`@media` 只用于 `prefers-reduced-motion`。
-- 组件内的 `useState` 只放视觉态（菜单开合、`ChatView` 的 `visibleCount`、`RecordsView` 的分页窗口、`SessionShell` 的订单/成交筛选草稿）；跨组件或需要回放的 UI 状态必须进 reducer。
+- 组件内的 `useState` 只放视觉态（菜单开合、`ChatView` 的 `visibleCount`、`RecordsView` 的分页窗口、`SessionShell` 的订单/成交筛选草稿与 `ticketSeed`）；跨组件或需要回放的 UI 状态必须进 reducer。
 - **记录页从新到旧**。`RecordsView` 首屏就自动放一页（`RECORD_PAGE_SIZE`，默认 20），距底 `RECORD_PREFETCH_PX`（240px）内预加载下一页，内容撑不满一屏时自动补页，滚到底继续逐页追加到「已加载全部」。切 tab / 账户 / 任一过滤器都回到第一页顶部。过滤器候选取自**账户作用域内的全部记录**，不是当前页；没有 `time` 的行在选了日期时被排除。
 
 ## 已知限制与后续
 
 - `SessionShellProps.now` 与 `ViewTabsProps.onPause` / `onStop` 声明了但没有任何组件读取。暂停/停止按钮由 `SessionShell` 自己渲染，走 `SessionShellProps.onPause` / `onStop`；把回调传给 `ViewTabs` 不会有反应。
+- 持仓账本里没有「可用 / 保证金 / 强平 / 杠杆」：`PositionView` 与 `AccountView` 不投影这些字段，所以界面不画它们，也不拿权益减市值去猜。
 - 过滤候选值依赖 view 字段：`OrderView` / `FillView` 的 `instrument` / `side` 由投影带出，旧日志或没有 intent 的单可能两者都缺——这时菜单里只剩「全部」，不会编造一个方向。`time` 由 API 从事件日志补，缺席的行只能被「全部」看到。
 - 交易详情里的「组合权益曲线」是占位块（`data-equity-placeholder`），不画曲线。
 - 只要 `selectedAccountIds` 非空（默认就是全部账户），交易详情的 KPI 就把各账户的 `equity` / `unrealizedPnl` 字符串当数字直接求和，不做汇率折算——HKD 会和 USDT 加在一起；只有它为空时才用 view 里 `portfolio` 的聚合值。

@@ -32,6 +32,15 @@ it('never unchecks the last executor and clears back to the declared first', () 
   expect(s.selectedExecutorIds).toEqual([HM]);
 });
 
+it('focuses exactly one executor without touching the declared set', () => {
+  let s = createSessionUiState({ executorIds: [HM, SPOT, HK] });
+  s = reduceSessionUi(s, { type: 'select-all-executors' });
+  s = reduceSessionUi(s, { type: 'select-executor', id: SPOT });
+  expect(s.selectedExecutorIds).toEqual([SPOT]);
+  const unchanged = reduceSessionUi(s, { type: 'select-executor', id: 'missing' });
+  expect(unchanged.selectedExecutorIds).toEqual([SPOT]);
+});
+
 it('auto-expands on a dock tab but not on a view tab', () => {
   let s = createSessionUiState({ executorIds: [HM, SPOT] });
   s = reduceSessionUi(s, { type: 'close' });
