@@ -97,8 +97,9 @@ describe('lake resolveCoverage（唯一覆盖规则）', () => {
 
     expect(statusesOf(segments)).toEqual(['covered', 'missing', 'covered']);
     expect(segments).toEqual([
-      { from: T0, to: T0 + TF, status: 'covered' },
-      { from: T0 + TF, to: T0 + 3 * TF, status: 'missing' },
+      // 覆盖是「每根 bar 管到下一根前一毫秒」：T0/T0+TF 覆盖到 T0+2TF-1，缺的是 T0+2TF 那根。
+      { from: T0, to: T0 + 2 * TF - 1, status: 'covered' },
+      { from: T0 + 2 * TF, to: T0 + 3 * TF - 1, status: 'missing' },
       { from: T0 + 3 * TF, to: T0 + 4 * TF, status: 'covered' },
     ]);
   });
@@ -111,8 +112,9 @@ describe('lake resolveCoverage（唯一覆盖规则）', () => {
     const segments = await resolveCoverage(deps(), key, { from: T0, to: T0 + 3 * TF });
 
     expect(segments).toEqual([
-      { from: T0, to: T0 + 2 * TF, status: 'covered' },
-      { from: T0 + 2 * TF, to: T0 + 3 * TF, status: 'missing' },
+      { from: T0, to: T0 + 3 * TF - 1, status: 'covered' },
+      // 区间含 T0+3TF 这根 bar；它还没下，只剩这一个时间点。
+      { from: T0 + 3 * TF, to: T0 + 3 * TF, status: 'missing' },
     ]);
   });
 
@@ -158,8 +160,9 @@ describe('lake resolveCoverage（唯一覆盖规则）', () => {
 
     const segments = await resolveCoverage(deps(), key, { from: T0, to: T0 + 3 * TF });
 
-    expect(statusesOf(segments)).toEqual(['covered', 'missing', 'unknown']);
-    expect(segments[2]).toEqual({ from: T0 + 2 * TF, to: T0 + 3 * TF, status: 'unknown' });
+    // 好 part 的最后一根管到 T0+2TF-1，坏 part 从 T0+2TF 起：中间没有空洞。
+    expect(statusesOf(segments)).toEqual(['covered', 'unknown']);
+    expect(segments[1]).toEqual({ from: T0 + 2 * TF, to: T0 + 3 * TF, status: 'unknown' });
     // 坏 part 不能继续冒充覆盖：索引里只剩读得出的那个。
     expect(lake.partsOf(seriesIdOf(key))).toHaveLength(1);
     expect((await readdir(seriesDir(root, key))).sort()).toEqual([basename(good), `${corruptName}.corrupt`].sort());
@@ -199,8 +202,8 @@ describe('lake resolveCoverage（唯一覆盖规则）', () => {
     await openCache();
     await writePart(key, [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 2, 2, 2, 2)]);
     expect(await resolveCoverage(deps(), key, { from: T0, to: T0 + 2 * TF })).toEqual([
-      { from: T0, to: T0 + TF, status: 'covered' },
-      { from: T0 + TF, to: T0 + 2 * TF, status: 'missing' },
+      { from: T0, to: T0 + 2 * TF - 1, status: 'covered' },
+      { from: T0 + 2 * TF, to: T0 + 2 * TF, status: 'missing' },
     ]);
     const dir = seriesDir(root, key);
     await rm(dir, { recursive: true, force: true });
@@ -320,9 +323,10 @@ describe('lake resolveCoverage 的核对表与日历（Task 14）', () => {
     const verified = [check(T0 + 11 * HOUR, T0 + 12 * HOUR)];
 
     expect(await resolveCoverage(withChecks(sessionMarket(), verified), key, range)).toEqual([
-      { from: T0 + 10 * HOUR, to: T0 + 11 * HOUR, status: 'missing' },
+      // 段与段不再共享边界点：切掉 [11:00, 12:00] 后下一段从 12:00:00.001 起。
+      { from: T0 + 10 * HOUR, to: T0 + 11 * HOUR - 1, status: 'missing' },
       { from: T0 + 11 * HOUR, to: T0 + 12 * HOUR, status: 'verified-empty', reason: '缺口已核对' },
-      { from: T0 + 12 * HOUR, to: T0 + 14 * HOUR, status: 'missing' },
+      { from: T0 + 12 * HOUR + 1, to: T0 + 14 * HOUR, status: 'missing' },
     ]);
 
     const candidate = [check(T0 + 11 * HOUR, T0 + 12 * HOUR, false)];
@@ -343,8 +347,9 @@ describe('lake resolveCoverage 的核对表与日历（Task 14）', () => {
     );
 
     expect(segments).toEqual([
-      { from: T0 + 10 * HOUR, to: T0 + 10 * HOUR + TF, status: 'covered' },
-      { from: T0 + 10 * HOUR + TF, to: T0 + 10 * HOUR + 2 * TF, status: 'verified-empty', reason: '缺口已核对' },
+      { from: T0 + 10 * HOUR, to: T0 + 10 * HOUR + 2 * TF - 1, status: 'covered' },
+      // 覆盖到 10:05 那根为止还剩最后一个时间点，核对行只填它。
+      { from: T0 + 10 * HOUR + 2 * TF, to: T0 + 10 * HOUR + 2 * TF, status: 'verified-empty', reason: '缺口已核对' },
     ]);
   });
 
@@ -400,12 +405,13 @@ describe('lake resolveCoverage 的核对表与日历（Task 14）', () => {
     );
 
     expect(segments).toEqual([
-      { from: T0 + 8 * HOUR, to: T0 + 9 * HOUR, status: 'closed', reason: '日历休市' },
-      { from: T0 + 9 * HOUR, to: T0 + 10 * HOUR, status: 'missing' },
-      { from: T0 + 10 * HOUR, to: T0 + 10 * HOUR + TF, status: 'covered' },
-      { from: T0 + 10 * HOUR + TF, to: verifiedFrom, status: 'missing' },
+      // 休市段收在开盘前一毫秒；状态段之间不再共享端点，划分仍然铺满整个区间。
+      { from: T0 + 8 * HOUR, to: T0 + 9 * HOUR - 1, status: 'closed', reason: '日历休市' },
+      { from: T0 + 9 * HOUR, to: T0 + 10 * HOUR - 1, status: 'missing' },
+      { from: T0 + 10 * HOUR, to: T0 + 10 * HOUR + 2 * TF - 1, status: 'covered' },
+      { from: T0 + 10 * HOUR + 2 * TF, to: verifiedFrom - 1, status: 'missing' },
       { from: verifiedFrom, to: verifiedTo, status: 'verified-empty', reason: '缺口已核对' },
-      { from: verifiedTo, to: T0 + 17 * HOUR, status: 'missing' },
+      { from: verifiedTo + 1, to: T0 + 17 * HOUR - 1, status: 'missing' },
       { from: T0 + 17 * HOUR, to: T0 + 18 * HOUR, status: 'closed', reason: '日历休市' },
     ]);
     expect(segments[0]?.from).toBe(range.from);
@@ -485,18 +491,27 @@ describe('resolveCoverageWithSummary（一次补索引同时拿段与摘要）',
       const leased = { ...deps(), indexLeaseMs: 5_000 };
       const range = { from: T0, to: T0 + 3 * TF };
 
-      expect(statusesOf((await resolveCoverageWithSummary(leased, key, range)).segments))
-        .toEqual(['covered', 'missing']);
+      // 只有第一根：它管到 T0+TF-1，后面是 missing。
+      expect((await resolveCoverageWithSummary(leased, key, range)).segments).toEqual([
+        { from: T0, to: T0 + TF - 1, status: 'covered' },
+        { from: T0 + TF, to: T0 + 3 * TF, status: 'missing' },
+      ]);
 
       // 外部新增第二段 part：租约期内仍是旧覆盖。
       await writePart(key, [bar(T0 + 2 * TF, 2, 2, 2, 2)]);
-      expect(statusesOf((await resolveCoverageWithSummary(leased, key, range)).segments))
-        .toEqual(['covered', 'missing']);
+      expect((await resolveCoverageWithSummary(leased, key, range)).segments).toEqual([
+        { from: T0, to: T0 + TF - 1, status: 'covered' },
+        { from: T0 + TF, to: T0 + 3 * TF, status: 'missing' },
+      ]);
 
-      // 到期后重新实扫，新 part 出现。
+      // 到期后重新实扫，新 part 出现：缺的那根（T0+TF）仍然缺，T0+2TF 那根补上了。
       clock += 6_000;
-      expect(statusesOf((await resolveCoverageWithSummary(leased, key, range)).segments))
-        .toEqual(['covered', 'missing', 'covered']);
+      expect((await resolveCoverageWithSummary(leased, key, range)).segments).toEqual([
+        { from: T0, to: T0 + TF - 1, status: 'covered' },
+        { from: T0 + TF, to: T0 + 2 * TF - 1, status: 'missing' },
+        { from: T0 + 2 * TF, to: T0 + 3 * TF - 1, status: 'covered' },
+        { from: T0 + 3 * TF, to: T0 + 3 * TF, status: 'missing' },
+      ]);
     } finally {
       now.mockRestore();
     }

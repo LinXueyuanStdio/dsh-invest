@@ -93,10 +93,21 @@ describe('targetEnd', () => {
     expect(end % DAY).toBe(0);
   });
 
+  it('range 的 to 落在 bar 中间时向下取整到那根 bar', () => {
+    const target: Target = { kind: 'range', from: T0, to: T0 + 5 * 3_600_000 + 20 * 60_000 };
+    expect(targetEnd(intent({ target }), MARKET, undefined, NOW, '1h')).toBe(T0 + 5 * 3_600_000);
+  });
+
   it('1d 的起点从本地午夜向上取整到 UTC 日线网格', () => {
     const target: Target = { kind: 'range', from: T0 + 8 * 3_600_000, to: T0 + 5 * DAY };
-    expect(targetStart(intent({ target }), '1d')).toBe(T0 + DAY);
-    expect(targetStart(intent({ target }), '1h')).toBe(T0 + 8 * 3_600_000);
+    expect(targetStart(intent({ target }), MARKET, '1d')).toBe(T0 + DAY);
+    expect(targetStart(intent({ target }), MARKET, '1h')).toBe(T0 + 8 * 3_600_000);
+  });
+
+  it('分钟/小时线的起点取这一刻所在的那根 bar，不把它整根跳过', () => {
+    const target: Target = { kind: 'range', from: T0 + 90 * 60_000, to: T0 + 5 * 3_600_000 };
+    expect(targetStart(intent({ target }), MARKET, '1h')).toBe(T0 + 3_600_000);
+    expect(targetStart(intent({ target }), MARKET, '1m')).toBe(T0 + 90 * 60_000);
   });
 
   it('latest 优先用 completion.resolvedTo（冻结终点不随新 bar 复活）', () => {

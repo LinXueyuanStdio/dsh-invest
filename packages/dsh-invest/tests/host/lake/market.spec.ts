@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createMarket, lastClosedBar, marketOfDriver, openRanges, type Market } from '../../../src/host/lake/market.ts';
+import { barOpenAtOrBefore, createMarket, lastClosedBar, marketOfDriver, openRanges, type Market } from '../../../src/host/lake/market.ts';
 import { TIMEFRAMES } from '../../../src/host/lake/types.ts';
 import type { MarketDriver } from '../../../src/host/lake/venues/types.ts';
 
@@ -178,6 +178,32 @@ describe('lastClosedBar', () => {
   });
 });
 
+describe('barOpenAtOrBefore', () => {
+  const x24 = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'] });
+
+  it('24x7 按 epoch 向下取整，落在这一刻所在的那根', () => {
+    expect(barOpenAtOrBefore(x24, '5m', Date.UTC(2026, 9, 1, 0, 7))).toBe(Date.UTC(2026, 9, 1, 0, 5));
+    expect(barOpenAtOrBefore(x24, '1h', Date.UTC(2026, 9, 1, 0, 7))).toBe(Date.UTC(2026, 9, 1, 0, 0));
+    expect(barOpenAtOrBefore(x24, '1d', Date.UTC(2026, 9, 1, 0, 7))).toBe(Date.UTC(2026, 9, 1, 0, 0));
+  });
+
+  it('A 股 1h 锚在开盘：10:00 属于 09:30 那根，收盘后是 14:00', () => {
+    expect(barOpenAtOrBefore(aShare(), '1h', beijing('2026-10-01', '10:00'))).toBe(beijing('2026-10-01', '09:30'));
+    expect(barOpenAtOrBefore(aShare(), '1h', beijing('2026-10-01', '15:30'))).toBe(beijing('2026-10-01', '14:00'));
+    expect(barOpenAtOrBefore(aShare(), '1h', beijing('2026-10-01', '12:00'))).toBe(beijing('2026-10-01', '10:30'));
+  });
+
+  it('午休/开盘前回落到上一根真实存在的 bar', () => {
+    expect(barOpenAtOrBefore(aShare(), '5m', beijing('2026-10-01', '12:00'))).toBe(beijing('2026-10-01', '11:25'));
+    expect(barOpenAtOrBefore(aShare(), '5m', beijing('2026-10-01', '09:29'))).toBe(beijing('2026-09-30', '14:55'));
+  });
+
+  it('取到的是整根网格点，不是入参原样', () => {
+    const at = beijing('2026-10-01', '10:07') + 337;
+    expect(barOpenAtOrBefore(aShare(), '5m', at)).toBe(beijing('2026-10-01', '10:05'));
+  });
+});
+
 describe('openRanges', () => {
   it('24x7 直接返回输入区间', () => {
     const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'] });
@@ -191,7 +217,8 @@ describe('openRanges', () => {
       from: beijing('2026-10-01', '10:00'),
       to: beijing('2026-10-01', '14:00'),
     })).toEqual([
-      { from: beijing('2026-10-01', '10:00'), to: beijing('2026-10-01', '11:30') },
+      // 收盘是开区间右端：可交易到 11:29:59.999，收盘那一毫秒不归 session。
+      { from: beijing('2026-10-01', '10:00'), to: beijing('2026-10-01', '11:30') - 1 },
       { from: beijing('2026-10-01', '13:00'), to: beijing('2026-10-01', '14:00') },
     ]);
   });
@@ -203,8 +230,8 @@ describe('openRanges', () => {
       from: beijing('2026-10-09', '00:00'),
       to: beijing('2026-10-12', '00:00'),
     })).toEqual([
-      { from: beijing('2026-10-09', '09:30'), to: beijing('2026-10-09', '11:30') },
-      { from: beijing('2026-10-09', '13:00'), to: beijing('2026-10-09', '15:00') },
+      { from: beijing('2026-10-09', '09:30'), to: beijing('2026-10-09', '11:30') - 1 },
+      { from: beijing('2026-10-09', '13:00'), to: beijing('2026-10-09', '15:00') - 1 },
     ]);
   });
 
@@ -222,6 +249,6 @@ describe('openRanges', () => {
     expect(openRanges(market, {
       from: beijing('2026-10-01', '08:00'),
       to: beijing('2026-10-01', '16:00'),
-    })).toEqual([{ from: beijing('2026-10-01', '09:00'), to: beijing('2026-10-01', '15:00') }]);
+    })).toEqual([{ from: beijing('2026-10-01', '09:00'), to: beijing('2026-10-01', '15:00') - 1 }]);
   });
 });

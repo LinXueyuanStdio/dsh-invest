@@ -173,7 +173,81 @@ export function lastClosedBar(market: Market, tf: Timeframe, now: number): numbe
 }
 
 /**
- * 区间内所有开盘时段（epoch 毫秒，两端闭），已裁到输入区间并按相交/相邻合并。
+ * 不晚于 `at` 的最后一根 bar 的起点（**落在网格上**，不要求已收盘）。
+ *
+ * 与 {@link lastClosedBar} 只差「收没收盘」：这里回答「`at` 这一刻落在哪根 bar 上」。
+ * 下载目标必须落在这条网格上 —— bar 的 `eventTime` 是它的起点，终点留在两根 bar 之间
+ * 时，请求窗口、尝试记录与进度分母都停在一个下不到的时刻上。日线按 UTC 00:00 取整；
+ * 分钟/小时线锚在 session 开盘（09:30 起的 1h 是 09:30 / 10:30）。
+ *
+ * 往前 400 天都找不到 session 时原样返回 `at`；这种日历下整段都是 closed。
+ */
+export function barOpenAtOrBefore(market: Market, tf: Timeframe, at: number): number {
+  if (!Number.isFinite(at)) throw new TypeError('lake: at 必须是有限数');
+  const tfMs = TF_MS[tf];
+  if (tf === '1d') return Math.floor(at / TF_MS['1d']) * TF_MS['1d'];
+  const calendar = market.calendar;
+  if (isAlwaysOpen(calendar)) return Math.floor(at / tfMs) * tfMs;
+
+  const timezone = calendar.timezone;
+  const holidays = new Set(calendar.holidays);
+  const sessions = sortedSessions(calendar);
+  const today = localDayAt(timezone, at);
+  for (let offset = 0; offset <= MAX_LOOKBACK_DAYS; offset += 1) {
+    const day = addLocalDays(today, -offset);
+    if (holidays.has(dayKey(day))) continue;
+    for (let index = sessions.length - 1; index >= 0; index -= 1) {
+      const session = sessions[index]!;
+      const open = epochOfLocal(timezone, day, session.open);
+      if (at < open) continue;
+      const close = epochOfLocal(timezone, day, session.close);
+      const full = Math.floor((close - open) / tfMs);
+      if (full <= 0) continue;
+      // 收盘之后属于本 session 最后一根完整 bar；收盘之前就是这一刻所在的那根。
+      const slot = Math.min(full - 1, Math.floor((Math.min(at, close) - open) / tfMs));
+      return open + slot * tfMs;
+    }
+  }
+  // 整段都休市（400 天没有 session）：原样返回，覆盖会把它判成 closed，不抛错带垮调度。
+  return at;
+}
+
+/**
+ * 一根 bar 占到的区间右端（开区间）：下一根 bar 的起点，或本段 session 的收盘。
+ *
+ * 网格锚在 session 开盘，所以「下一根」不总是 `open + tf`：收盘前放不下整根时
+ * （美股 1h 的 14:30、5m session 的 11:25）最后一根要占到收盘，否则收盘前那一小段
+ * 没有任何 bar 能覆盖，下载端会永远重取最后一根。日线的时间戳是**交易日标签**
+ * （00:00 UTC），不落在 session 里，按整日算。
+ *
+ * 覆盖索引把 bar 点段还原成它真正占的时间时用它（见 `coverage.ts`）；差值再减一毫秒
+ * 就是闭区间右端，于是下一根 bar 的时间戳**不**在覆盖里，真缺一根不会被盖掉。
+ */
+export function barCoverEnd(market: Pick<Market, 'calendar'>, tf: Timeframe, open: number): number {
+  if (!Number.isFinite(open)) throw new TypeError('lake: open 必须是有限数');
+  const tfMs = TF_MS[tf];
+  const calendar = market.calendar;
+  if (tf === '1d' || isAlwaysOpen(calendar)) return open + tfMs;
+
+  const timezone = calendar.timezone;
+  const day = localDayAt(timezone, open);
+  for (const session of sortedSessions(calendar)) {
+    const sessionOpen = epochOfLocal(timezone, day, session.open);
+    const sessionClose = epochOfLocal(timezone, day, session.close);
+    if (open < sessionOpen || open >= sessionClose) continue;
+    const next = open + tfMs;
+    return next + tfMs <= sessionClose ? next : sessionClose;
+  }
+  // 数据里出现 session 之外的 bar（provider 不规范）：只能按周期算，不猜收盘。
+  return open + tfMs;
+}
+
+/**
+ * 区间内所有开盘时段（epoch 毫秒，闭整数区间），已裁到输入区间并按相交/相邻合并。
+ *
+ * session 的 `close` 是**开区间右端**：返回的右端是 `close - 1`，那才是可交易的最后一
+ * 毫秒。返回值要参与覆盖减法（`closed` 段），差这一毫秒就会在收盘处留下一条谁也盖不住
+ * 的 missing。
  *
  * 24x7 的市场原样返回输入区间——它没有「时段」，展开只会得到同一段。
  */
@@ -194,10 +268,12 @@ export function openRanges(market: Pick<Market, 'calendar'>, range: TimeRange): 
     if (holidays.has(dayKey(day))) continue;
     for (const session of sessions) {
       const from = Math.max(range.from, epochOfLocal(timezone, day, session.open));
-      const to = Math.min(range.to, epochOfLocal(timezone, day, session.close));
-      if (to <= from) continue;
+      // 收盘那一毫秒已经不归这段 session（闭整数区间的精确右端），与 `barCoverEnd` 同口径。
+      const to = Math.min(range.to, epochOfLocal(timezone, day, session.close) - 1);
+      // `to === from` 要留：区间正好收在 session 开盘那一刻时，那一点的 bar 仍然存在。
+      if (to < from) continue;
       const previous = out.at(-1);
-      if (previous !== undefined && from <= previous.to) previous.to = Math.max(previous.to, to);
+      if (previous !== undefined && from <= previous.to + 1) previous.to = Math.max(previous.to, to);
       else out.push({ from, to });
     }
   }

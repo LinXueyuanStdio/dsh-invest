@@ -211,7 +211,7 @@ export async function seriesForIntent(
           // 市场时钟算不出该 tf（session 太短）：调度器也会裁掉它。
           continue;
         }
-        specs.push({ key, seriesId, from: targetStart(intent, tf), to });
+        specs.push({ key, seriesId, from: targetStart(intent, market, tf), to });
       }
     }
   }

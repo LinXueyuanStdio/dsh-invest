@@ -3,9 +3,10 @@
  *
  * 每个函数都返回「已排序、互不重叠」的段，这样区间减法与求交可以直接接在后面。
  *
- * `mergeSegments` **不吸收容差**：只有 `next.from <= cur.to` 才合并。若把相邻 bar 的间距
- * 当容差（`<= cur.to + tfMs`），恰好缺一根 bar 的两个 part 会被并成一段，那个洞就永远
- * 补不上了 —— 而补洞正是下载要做的事。
+ * `mergeSegments` **不吸收容差**：只有 `next.from <= cur.to + 1` 才合并。这个 `+1` 是
+ * 闭整数区间的精确相邻（`[a, b]` 与 `[b+1, c]` 之间没有空档），不是 bar 间距 —— 若把
+ * 相邻 bar 的间距当容差（`<= cur.to + tfMs`），恰好缺一根 bar 的两个 part 会被并成
+ * 一段，那个洞就永远补不上了，而补洞正是下载要做的事。
  *
  * @module dsh-invest/host/lake/segments
  */
@@ -39,7 +40,7 @@ export function segmentsOf(times: readonly number[], tfMs: number): Segment[] {
 }
 
 /**
- * 合并重叠或相接的段。
+ * 合并重叠、相接或恰好相邻的段。
  * @param segments - 任意顺序的段。
  * @returns 排序后的不相交段。
  */
@@ -47,7 +48,7 @@ export function mergeSegments(segments: readonly Segment[]): Segment[] {
   const out: Segment[] = [];
   for (const segment of [...segments].sort(byFrom)) {
     const current = out[out.length - 1];
-    if (current !== undefined && segment[0] <= current[1]) {
+    if (current !== undefined && segment[0] - 1 <= current[1]) {
       if (segment[1] > current[1]) out[out.length - 1] = [current[0], segment[1]];
     } else {
       out.push([segment[0], segment[1]]);
@@ -58,6 +59,11 @@ export function mergeSegments(segments: readonly Segment[]): Segment[] {
 
 /**
  * 从 `base` 里减掉 `cut`。
+ *
+ * 闭整数区间的补集是精确的：切掉 `[a, b]` 之后下一段从 `b + 1` 开始（不是 `b`）。
+ * 让切点留在补集里会让调度器反复规划一段只有 1ms 的窗口 —— 覆盖已经到 `b`，
+ * 谁也盖不住 `b` 之后那 1ms，那一段就永远停在 missing。
+ *
  * @param base - 被减的段。
  * @param cut - 要挖掉的段。
  * @returns `base \ cut`，排序后不相交。
@@ -71,17 +77,15 @@ export function subtractSegments(base: readonly Segment[], cut: readonly Segment
     for (const [cutFrom, cutTo] of cuts) {
       if (cutTo < cursor) continue;
       if (cutFrom > to) break;
-      if (cutFrom > cursor) out.push([cursor, cutFrom]);
+      if (cutFrom > cursor) out.push([cursor, cutFrom - 1]);
       if (cutTo >= to) {
         alive = false;
         break;
       }
-      cursor = cutTo;
+      cursor = cutTo + 1;
     }
     if (alive && cursor <= to) out.push([cursor, to]);
   }
-  // 闭区间表示不了「只在一根 bar 上留白」：零长切口会留下两段仅共享该点的段。并回一段 ——
-  // 该点本身就在 cut 里（已覆盖），并回不丢数据；代价只是下载端可能重取边界那根 bar。
   return mergeSegments(out);
 }
 

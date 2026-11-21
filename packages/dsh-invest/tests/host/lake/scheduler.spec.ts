@@ -169,6 +169,71 @@ describe('lake scheduler', () => {
     expect(record).toHaveBeenCalledTimes(1);
   });
 
+  it('静态任务的 to 落在 bar 中间时只取那一根，之后不再每拍重取', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const end = T0 + 3 * 3_600_000 + 20 * 60_000;
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, timeframes: ['1h'] }),
+      fileOf(intent({ target: { kind: 'range', from: T0, to: end }, tfs: ['1h'] })),
+    );
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    // 终点落在 1h 网格外时必须向下取整；否则覆盖永远补不上最后 20 分钟。
+    expect(fetchBars.mock.calls[0]![0]).toMatchObject({ from: T0, to: T0 + 3 * 3_600_000 });
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect((await readSettlements(root))?.items['in_1']?.status).toBe('done');
+  });
+
+  it('起点落在 bar 中间时从这一刻所在的那根开始，不留补不上的前缀', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, timeframes: ['1h'] }),
+      fileOf(intent({ target: { kind: 'range', from: T0 + 30 * 60_000, to: T0 + 3 * 3_600_000 }, tfs: ['1h'] })),
+    );
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(fetchBars.mock.calls[0]![0]).toMatchObject({ from: T0, to: T0 + 3 * 3_600_000 });
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+  });
+
+  it('session 收盘前那一根先占满到收盘，下一拍不再重取', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const calendar = {
+      timezone: 'UTC',
+      sessions: [{ open: '09:00', close: '10:00' }, { open: '10:30', close: '11:00' }],
+      holidays: [],
+    };
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, calendar, timeframes: ['15m'] }),
+      fileOf(intent({
+        target: { kind: 'range', from: T0 + 9 * 3_600_000, to: T0 + 10.5 * 3_600_000 },
+        tfs: ['15m'],
+      })),
+    );
+
+    await scheduler.tick();
+    const windows = fetchBars.mock.calls
+      .map(([request]) => [request.from, request.to])
+      .sort((left, right) => (left[0]! - right[0]!) || (left[1]! - right[1]!));
+    // 上午那段一直管到 10:00 收盘前一毫秒；10:30 重开的第一根单独一个窗口。
+    expect(windows).toEqual([
+      [T0 + 9 * 3_600_000, T0 + 10 * 3_600_000 - 1],
+      [T0 + 10.5 * 3_600_000, T0 + 10.5 * 3_600_000],
+    ]);
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(2);
+  });
+
   it('权重配额耗尽的市场本轮跳过，另一个市场照常执行且不占 perTick', async () => {
     const warn = vi.fn();
     const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
