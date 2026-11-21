@@ -123,6 +123,10 @@ export function migrateLegacySession(facts: LegacySessionFacts): LegacySessionMi
       mode: first.mode, qty: position.qty, avg: position.avgPrice,
     } });
   }
-  events.push({ type: 'session/stopped', data: { status: 'stopped' } });
+  const terminal = session.status === 'stopped' ? 'session/stopped'
+    : session.status === 'interrupted' ? 'session/interrupted'
+      : session.status === 'paused' ? 'session/paused'
+          : undefined;
+  if (terminal !== undefined) events.push({ type: terminal, data: { status: terminal.slice('session/'.length) } });
   return { header, events };
 }

@@ -3499,10 +3499,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         bind: pkg.host.bind,
         market: createMarketObservationPort({ marks: (instrument) => barsCacheFor(root).marks(tickerOf(instrument)) }),
         openExecution: async (entry) => {
-          const factory = legacyFactoryOf(executorsForRoot(root).factories(), EXECUTION_KIND_RULES, entry);
-          const trading = factory === undefined ? undefined : executorsForRoot(root).get(factory.id);
+          const legacy = executorsForRoot(root);
+          const factory = legacyFactoryOf(legacy.factories(), EXECUTION_KIND_RULES, entry);
+          const trading = legacy.get(entry.executorId) ?? (factory === undefined ? undefined : legacy.get(factory.id));
           const { items } = await tradingRuntimeFor(root).accounts.read();
-          const tradingAccount = items.find((one) => one.id === entry.accountId);
+          // paper Executor Session 的账户是内部账本，不在 accounts.json 里。
+          const tradingAccount = [...items, ...tradingRuntimeFor(root).paperAccounts()].find((one) => one.id === entry.accountId);
           if (trading === undefined || tradingAccount === undefined) throw new Error(`executor-missing: ${entry.executorId}`);
           return { trading, tradingAccount };
         },
