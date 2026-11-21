@@ -45,8 +45,9 @@ schema 只能表达字段，不能表达：
 新包 `dsh-invest-executor-ui` 是**纯契约 + 进程内注册表**：
 
 - `registerExecutorUi({ pluginId, kind?, Ticket?, PositionCard?, OrderCard? })`
-- `resolveExecutorUi(pluginId, kind)`：精确 `kind` 优先，其次该 plugin 的通配，
-  最后调用方回退到通用组件。
+- `resolveExecutorUi(pluginId, kind)`：精确 `kind` → 该 plugin 的通配 →
+  **provider 前缀**（`ccxt.*` / `eastmoney.*` / `infoway.*`，最长前缀优先）→
+  全局 `*` → 调用方回退通用组件。长尾 CCXT 交易所不必逐个登记。
 - 同一个键可以分多次注册不同切面；同一个切面重复注册抛
   `duplicate-executor-ui`。
 - 注册表挂在 `globalThis[Symbol.for('dsh-invest.executor-ui/v1')]`：provider
@@ -102,7 +103,7 @@ interface OrderCardUiProps {
 
 ## 4. provider 怎么接
 
-以 Binance、Longbridge 为参考实现：
+以 Binance、Longbridge、CCXT、Eastmoney、Infoway 为参考实现：
 
 ```ts
 // integrations/dsh-invest-provider-binance/src/client/index.tsx
@@ -130,12 +131,14 @@ export function apply(ctx) {
 
 ## 5. 回退与渐进迁移
 
-- 未注册的 provider（CCXT / Eastmoney / 任意长尾）继续走现有通用 Ticket、
-  通用持仓卡、通用挂单卡。Longbridge 已注册 `stock` / `hk` 的 ticket、持仓卡、
-  挂单卡，作为“provider 自己拥有 model”的第二个参考。
+- 没有注册的 executor 仍走通用 Ticket、通用持仓卡、通用挂单卡。
+- 已注册：Binance（perp/spot，通用 model + 账户条）、Longbridge（hk，自建港股
+  表单）、CCXT（`ccxt.*` 前缀；perp/spot 用通用 model，其他市场用最小表单）、
+  Eastmoney（`eastmoney.*`，A 股/ETF 整手与 T+1）、Infoway（`infoway.*`，
+  九市场最小表单）。
 - 旧 `dsh-invest-executor-ticket` 的 `registerTicketVariant` 保留为兼容层；
   新代码只用 `dsh-invest-executor-ui`。
-- Binance 与 Longbridge 都只注册组件，核心不 import 任何 provider。
+- 所有 provider 都只注册组件，核心不 import 任何 provider。
 
 ## 6. 验证
 
@@ -144,6 +147,8 @@ export function apply(ctx) {
   带 target 的 ActionCall；持仓卡 close 只回调、不直接提交。
 - Binance：client 半注册 perp/spot 三件套，disposer 后解析为空。
 - Longbridge：client 半注册 stock/hk 三件套；重复 apply 幂等，disposer 后解析为空。
+- CCXT / Eastmoney / Infoway：前缀注册，任意 `ccxt.*` / `eastmoney.*` / `infoway.*`
+  venue 都能解析；disposer 后解析为空。
 - e2e：`31-executor-session-dock` 在真实 DSH 里验证 Binance 持仓卡的
   `data-pos-action` 与 ticket 种子；截图 `us-dock-order.png`、
   `us-dock-positions.png`。
