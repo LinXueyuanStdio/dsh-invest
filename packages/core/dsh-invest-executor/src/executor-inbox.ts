@@ -226,7 +226,7 @@ export function createExecutorWorker(options: ExecutorWorkerOptions): Executor {
           type: 'venue/result',
           data: { requestId, status: executed.status, latencyMs: now() - startedAt },
         });
-        const receipt: ExecutorReceipt = { ...executed, actionId: item.actionId };
+        const receipt: ExecutorReceipt = { ...executed, actionId: item.actionId, ...(decision.approval === undefined ? {} : { approval: decision.approval }) };
         inbox.settle(item.actionId, receipt);
         return receipt;
       } catch (error) {
