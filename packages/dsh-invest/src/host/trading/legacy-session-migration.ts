@@ -66,6 +66,7 @@ export function migrateLegacySession(facts: LegacySessionFacts): LegacySessionMi
   };
   const events: { type: string; data: unknown }[] = [
     { type: 'session/created', data: { status: 'created' } },
+    { type: 'title/title', data: { text: session.name, source: 'auto' } },
     ...(session.startedAt === undefined ? [] : [{ type: 'session/running', data: { status: 'running' } }]),
   ];
   const first = accounts[0]!;

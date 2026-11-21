@@ -19,7 +19,7 @@ it('converts a legacy paper session into a new header and event stream', () => {
   expect(migrated.header.compose.executors[0]).toMatchObject({ executorId: 'paper:binance:usdm', kind: 'perp', mode: 'paper', accountId: 'paper:es_old' });
   expect(migrated.header.risk.mode).toBe('human-approval');
   expect(migrated.events.map((event) => event.type)).toEqual([
-    'session/created', 'session/running', 'account/snapshot', 'order/partial', 'fill/fill', 'position/snapshot', 'session/stopped',
+    'session/created', 'title/title', 'session/running', 'account/snapshot', 'order/partial', 'fill/fill', 'position/snapshot', 'session/stopped',
   ]);
   expect(migrated.events.find((event) => event.type === 'fill/fill')?.data).toMatchObject({ orderId: 'c1', qty: 0.05, price: 68_420, fee: 1.7 });
 });
