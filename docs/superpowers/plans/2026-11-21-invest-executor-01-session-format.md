@@ -2,19 +2,25 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Define the immutable executor-session header, the event envelope, the 15 first-class event groups and their payload guards as a standalone, dependency-free schema package.
+**Goal:** Define the immutable executor-session header (including its clock schedule), the event envelope, the 16 first-class event groups and their payload guards as a standalone, dependency-free schema package.
 
-**Architecture:** The package exports pure parsers, validators and TypeScript types. It imports nothing from the host, React, Node built-ins, or the executor runtime. Event types are a closed registry of 15 groups; approval is a field inside `action/result`, never an `approval/*` group. Unknown first-class types are rejected unless the envelope is a `plugin:` record marked `ignorable: true`. The reader-side payload guards are available to writers; the JSONL reader (plan 03) validates the envelope and `seq` only, so a stricter guard can never make a historical log unreadable.
+**Architecture:** The package exports pure parsers, validators and TypeScript types. It imports nothing from the host, React, Node built-ins, or the executor runtime. Event types are a closed registry of 16 groups; approval is a field inside `action/result`, never an `approval/*` group. The `clock/*` group is the sole authority for tick cause and counts: `turn/start` carries only `{ kind: 'clock', tickSeq }`, never `bars` or `cause`. Unknown first-class types are rejected unless the envelope is a `plugin:` record marked `ignorable: true`. The reader-side payload guards are available to writers; the JSONL reader (plan 03) validates the envelope and `seq` only, so a stricter guard can never make a historical log unreadable.
 
 **Tech Stack:** TypeScript 7.0.2, Vitest 3.2.4, no runtime or dev dependencies beyond Node types.
 
 **Spec:** `docs/invest/index.html` §08.1 / §08.2 / §08.3 / §07.1.
 
+**Spec delta:** §08.1/§08.2 now agree with this plan on the 16th `clock` group (52 types), `header.clock.schedule`, `turn/start.trigger = { kind: 'clock', tickSeq }`, and `cause: 'schedule' | 'bar' | 'restart' | 'manual'`. This plan is authoritative for the format guard.
+
 ## Global Constraints
 
-- Exactly 15 event groups: `session`, `link`, `turn`, `step`, `market`, `action`, `risk`, `venue`, `order`, `fill`, `position`, `account`, `reconcile`, `error`, `title`.
+- Exactly 16 event groups: `session`, `link`, `turn`, `step`, `clock`, `market`, `action`, `risk`, `venue`, `order`, `fill`, `position`, `account`, `reconcile`, `error`, `title`.
+- Exactly 52 first-class event types; `clock` contributes exactly four: `clock/started`, `clock/tick`, `clock/coalesced`, `clock/stopped`.
+- Clock payloads are fixed: `clock/started { schedule, nextAt }`, `clock/tick { at, scheduledAt, cause: 'schedule'|'bar'|'restart'|'manual', coalescedCount, barCount }`, `clock/coalesced { at, scheduledAt, cause: 'schedule'|'bar', pendingCount }`, `clock/stopped { reason }`.
+- The header is immutable and contains `clock: { schedule: ClockSchedule }` plus `compose.executors[]`; `ClockSchedule` is `{kind:'every'; everyMs}` | `{kind:'cron'; expression; timeZone}` | `{kind:'rrule'; rrule}`. It never contains title, status, link, or secret material.
+- The creation path defaults a missing clock to `{ schedule: { kind: 'every', everyMs: 60000 } }` via `resolveSessionClock`; `parseExecutorSessionHeader` never defaults and never parses a recurrence (cron/rrule are stored, not evaluated).
+- `turn/start.trigger` is `{ kind: 'clock', tickSeq }`; `turn/start` no longer carries `bars` or `cause`, and the guard rejects them. `clock/tick` is the authoritative source of `cause`, `coalescedCount` and `barCount`.
 - No `strategy/*`, `approval/*`, `checkpoint/*`, `protective/*` or `execution/*` event group.
-- The header is immutable and contains `compose.executors[]`; it never contains title, status, link, or secret material.
 - `seq` is 1-based, strictly increasing by exactly 1 per session; `time` is an integer epoch millisecond value.
 - `approval` is an `action/result` field, not a top-level event.
 - Unknown first-class types are rejected; `ignorable: true` exists only on `plugin:${string}` records.
@@ -24,11 +30,15 @@
 
 ## Review Focus
 
-- A header missing `compose.executors[]` or carrying a secret-bearing key must be rejected, not normalized.
+- A header missing `compose.executors[]`, missing `clock`, or carrying a secret-bearing key must be rejected, not normalized.
+- A header with `clock: { schedule: { kind: 'cron' } }` lacking `timeZone`, an `everyMs` that is not a positive safe integer, a clock object without `schedule`, or an unknown clock key must throw `invalid-header`; a valid cron/rrule string is accepted without being parsed.
+- `parseExecutorSessionHeader` must not default a missing `clock` or a missing `clock.schedule`; only `resolveSessionClock(undefined)` supplies `everyMs: 60000`, and the returned clock and schedule are frozen.
 - An unknown `type` without `ignorable` must throw `unknown-event`; an unknown `plugin:` record must be accepted and preserved.
 - A `seq` gap, duplicate, or a first event that is not `seq: 1` must be rejected by `assertEventSequence`.
 - `action/call` with a missing, `host`-kind, or executor target lacking `accountId` must be rejected; compose and executor targets are different shapes.
 - `order/unknown` must remain representable; only `order/reconciled` closes it, and the guard must not invent a `done` status.
+- A `clock/tick` with an unknown `cause` or a negative count must throw `clock`; a `clock/coalesced` must accept only `schedule|bar` and a `pendingCount >= 1`; `clock/stopped` requires its `reason`.
+- A `turn/start` carrying a string `trigger`, `bars`, or a top-level `cause` must throw `turn`; only `{ kind: 'clock', tickSeq }` is accepted.
 - A payload guard must never accept non-lossless `data`; a `Date`, `NaN`, or cyclic object must throw.
 
 ---
@@ -39,11 +49,13 @@
 |---|---|---|---|
 | `.../src/errors.ts` | create | One error class and the closed code set | `SessionFormatError`, `SessionFormatErrorCode` |
 | `.../src/json.ts` | create | Lossless-JSON assertion and detached clone | `assertLosslessJson`, `cloneLosslessJson` |
+| `.../src/clock.ts` | create | Clock schedule/clock-header model, strict parsers, creation defaults | `ClockSchedule`, `ExecutorSessionClock`, `DEFAULT_CLOCK_EVERY_MS`, `parseClockSchedule`, `parseSessionClock`, `resolveClockSchedule`, `resolveSessionClock` |
 | `.../src/header.ts` | create | Header types, parser, cross-entry invariants | `ComposedExecutorRef`, `ExecutorSessionHeader`, `parseExecutorSessionHeader`, `assertHeaderSequence` |
-| `.../src/events.ts` | create | Closed 15-group registry | `EXECUTOR_EVENT_TYPES`, `EXECUTOR_EVENT_GROUPS`, `ExecutorEventType`, `ExecutorEventGroup`, `groupOf`, `isExecutorEventType` |
+| `.../src/events.ts` | create | Closed 16-group registry | `EXECUTOR_EVENT_TYPES`, `EXECUTOR_EVENT_GROUPS`, `ExecutorEventType`, `ExecutorEventGroup`, `groupOf`, `isExecutorEventType` |
 | `.../src/envelope.ts` | create | Event envelope parser and sequence check | `PluginRecordType`, `ExecutorEvent`, `parseExecutorEvent`, `assertEventSequence` |
 | `.../src/payloads.ts` | create | Action, order, fill, reconcile payload guards | `ActionTarget`, `ExecutorActionCall`, `ExecutorActionResult`, `ExecutorApproval`, `ExecutorOrderEvent`, `ExecutorFillEvent`, `assertActionCall`, `assertActionResult`, `assertOrderEvent`, `assertFillEvent`, `assertReconcileResolved` |
-| `.../src/payloads-market.ts` | create | Market, venue, risk, error, title, session/link/turn/step/position/account guards | the `assert*` functions listed in Task 5 |
+| `.../src/payloads-clock.ts` | create | Clock event payload guards and payload types | `ClockTickCause`, `ExecutorClockStarted`, `ExecutorClockTick`, `ExecutorClockCoalesced`, `ExecutorClockStopped`, `assertClockStarted`, `assertClockTick`, `assertClockCoalesced`, `assertClockStopped` |
+| `.../src/payloads-market.ts` | create | Market, venue, risk, error, title, session/link/turn/step/position/account guards | the `assert*` functions listed in Task 6 |
 | `.../src/dispatch.ts` | create | Route one parsed event to its payload guard | `assertExecutorEventData` |
 | `.../src/index.ts` | modify (replace placeholder) | The package's only public entry | re-exports every symbol above |
 | `.../tests/smoke.spec.ts` | delete (Task 1) | Plan 00 placeholder; the real suites replace it | — |
@@ -51,10 +63,11 @@
 | `.../tests/header.spec.ts` | create | Task 2 tests | — |
 | `.../tests/envelope.spec.ts` | create | Task 3 tests | — |
 | `.../tests/payloads.spec.ts` | create | Task 4 tests | — |
-| `.../tests/payloads-market.spec.ts` | create | Task 5 guard tests | — |
-| `.../tests/public-surface.spec.ts` | create | Task 5 end-to-end parse of a small log | — |
+| `.../tests/clock.spec.ts` | create | Task 5 clock guard tests | — |
+| `.../tests/payloads-market.spec.ts` | create | Task 6 guard tests | — |
+| `.../tests/public-surface.spec.ts` | create | Task 6 end-to-end parse of a small log | — |
 
-Dependency direction: `format` imports nothing. `header.ts`, `envelope.ts`, `payloads*.ts` and `dispatch.ts` import `errors.ts` and `json.ts` only; `index.ts` is the sole re-export surface. Later plans import this package by name (`dsh-invest-executor-session-format`) and must not deep-import `src/*`.
+Dependency direction: `format` imports nothing. `clock.ts`, `json.ts` and `errors.ts` are leaves; `header.ts` imports `clock.ts`; `envelope.ts`, `payloads*.ts` and `dispatch.ts` import `errors.ts`, `json.ts` and the types they need; `index.ts` is the sole re-export surface. Later plans import this package by name (`dsh-invest-executor-session-format`) and must not deep-import `src/*`.
 
 ---
 
@@ -156,18 +169,26 @@ git commit -m "feat(executor): add session format errors and lossless json"
 
 ---
 
-### Task 2: Header schema
+### Task 2: Clock schedule and header schema
 
 **Files:**
+- Create: `packages/session/dsh-invest-executor-session-format/src/clock.ts`
 - Create: `packages/session/dsh-invest-executor-session-format/src/header.ts`
 - Modify: `packages/session/dsh-invest-executor-session-format/src/index.ts`
 - Test: `packages/session/dsh-invest-executor-session-format/tests/header.spec.ts`
 
 **Interfaces:**
-- Consumes: `SessionFormatError`, `assertLosslessJson`, `cloneLosslessJson`.
+- Consumes: `SessionFormatError`, `assertLosslessJson`, `cloneLosslessJson`; `parseSessionClock` from `clock.ts`.
 - Produces:
+  - `type ClockSchedule = { readonly kind: 'every'; readonly everyMs: number } | { readonly kind: 'cron'; readonly expression: string; readonly timeZone: string } | { readonly kind: 'rrule'; readonly rrule: string }`
+  - `interface ExecutorSessionClock { readonly schedule: ClockSchedule }`
+  - `const DEFAULT_CLOCK_EVERY_MS = 60_000`
+  - `parseClockSchedule(value: unknown): ClockSchedule` — strict; no defaulting, no recurrence parsing.
+  - `parseSessionClock(value: unknown): ExecutorSessionClock` — strict; keys exactly `schedule`; no defaulting.
+  - `resolveClockSchedule(value?: unknown): ClockSchedule` — creation path for a bare schedule; `undefined` becomes `{ kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS }`.
+  - `resolveSessionClock(value?: unknown): ExecutorSessionClock` — creation path for `header.clock`; `undefined` becomes `{ schedule: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } }`.
   - `interface ComposedExecutorRef { executorId: string; pluginId: string; kind: string; mode: 'paper' | 'live'; accountId: string; venue: string; accountRef: string }`
-  - `interface ExecutorSessionHeader { type: 'executor-session'; version: 1; executorSessionId: string; createdAt: number; origin: 'agent' | 'human'; compose: { executors: readonly ComposedExecutorRef[] }; risk: { mode: string; limits: Record<string, unknown> } }`
+  - `interface ExecutorSessionHeader { type: 'executor-session'; version: 1; executorSessionId: string; createdAt: number; origin: 'agent' | 'human'; clock: ExecutorSessionClock; compose: { executors: readonly ComposedExecutorRef[] }; risk: { mode: string; limits: Record<string, unknown> } }`
   - `parseExecutorSessionHeader(value: unknown): ExecutorSessionHeader`
   - `assertHeaderSequence(header: ExecutorSessionHeader): void`
 
@@ -176,6 +197,7 @@ git commit -m "feat(executor): add session format errors and lossless json"
 ```ts
 import { expect, test } from 'vitest';
 import { assertHeaderSequence, parseExecutorSessionHeader } from '../src/header.ts';
+import { resolveClockSchedule, resolveSessionClock } from '../src/clock.ts';
 
 const valid = () => ({
   type: 'executor-session',
@@ -183,6 +205,7 @@ const valid = () => ({
   executorSessionId: 'es_1',
   createdAt: 1762596180000,
   origin: 'agent',
+  clock: { schedule: { kind: 'every', everyMs: 60_000 } },
   compose: {
     executors: [{
       executorId: 'exec-perp',
@@ -197,10 +220,87 @@ const valid = () => ({
   risk: { mode: 'human-approval', limits: { maxNotional: 30000 } },
 });
 
-test('accepts a header with compose.executors', () => {
+test('accepts a header with compose.executors and a frozen clock schedule', () => {
   const header = parseExecutorSessionHeader(valid());
   expect(header.compose.executors).toHaveLength(1);
+  expect(header.clock).toEqual({ schedule: { kind: 'every', everyMs: 60_000 } });
   expect(Object.isFrozen(header.compose.executors)).toBe(true);
+  expect(Object.isFrozen(header.clock)).toBe(true);
+  expect(Object.isFrozen(header.clock.schedule)).toBe(true);
+});
+
+test('accepts every, cron and rrule schedules without parsing recurrence', () => {
+  const cron = parseExecutorSessionHeader({
+    ...valid(),
+    clock: { schedule: { kind: 'cron', expression: '*/5 * * * *', timeZone: 'Asia/Shanghai' } },
+  });
+  expect(cron.clock.schedule).toEqual({
+    kind: 'cron', expression: '*/5 * * * *', timeZone: 'Asia/Shanghai',
+  });
+
+  const rrule = parseExecutorSessionHeader({
+    ...valid(),
+    clock: { schedule: { kind: 'rrule', rrule: 'FREQ=MINUTELY;INTERVAL=5' } },
+  });
+  expect(rrule.clock.schedule).toEqual({ kind: 'rrule', rrule: 'FREQ=MINUTELY;INTERVAL=5' });
+
+  // 不解析 recurrence：语法古怪但结构完整的表达式照收，由调度器在执行期拒绝。
+  expect(() => parseExecutorSessionHeader({
+    ...valid(),
+    clock: { schedule: { kind: 'cron', expression: 'not a cron', timeZone: 'UTC' } },
+  })).not.toThrow();
+});
+
+test('rejects a missing or malformed clock instead of defaulting it', () => {
+  const withoutClock = structuredClone(valid()) as Record<string, unknown>;
+  delete withoutClock.clock;
+  expect(() => parseExecutorSessionHeader(withoutClock)).toThrow('invalid-header');
+
+  const withoutSchedule = structuredClone(valid()) as Record<string, unknown>;
+  withoutSchedule.clock = {};
+  expect(() => parseExecutorSessionHeader(withoutSchedule)).toThrow('invalid-header');
+
+  expect(() => parseExecutorSessionHeader({
+    ...valid(), clock: { schedule: { kind: 'every', everyMs: 0 } },
+  })).toThrow('invalid-header');
+  expect(() => parseExecutorSessionHeader({
+    ...valid(), clock: { schedule: { kind: 'every', everyMs: 1.5 } },
+  })).toThrow('invalid-header');
+  expect(() => parseExecutorSessionHeader({
+    ...valid(), clock: { schedule: { kind: 'cron', expression: '* * * * *' } },
+  })).toThrow('invalid-header');
+  expect(() => parseExecutorSessionHeader({
+    ...valid(), clock: { schedule: { kind: 'rrule', rrule: '' } },
+  })).toThrow('invalid-header');
+  expect(() => parseExecutorSessionHeader({
+    ...valid(), clock: { schedule: { kind: 'never' } },
+  })).toThrow('invalid-header');
+  expect(() => parseExecutorSessionHeader({
+    ...valid(), clock: { schedule: { kind: 'every', everyMs: 60_000, extra: 1 } },
+  })).toThrow('invalid-header');
+  expect(() => parseExecutorSessionHeader({
+    ...valid(), clock: { schedule: { kind: 'every', everyMs: 60_000 }, extra: 1 },
+  })).toThrow('invalid-header');
+});
+
+test('defaults everyMs at creation but never at parse', () => {
+  expect(resolveClockSchedule(undefined)).toEqual({ kind: 'every', everyMs: 60_000 });
+  expect(Object.isFrozen(resolveClockSchedule(undefined))).toBe(true);
+  expect(resolveClockSchedule({ kind: 'every', everyMs: 5_000 })).toEqual({
+    kind: 'every',
+    everyMs: 5_000,
+  });
+  expect(() => resolveClockSchedule({ kind: 'cron' })).toThrow('invalid-header');
+
+  expect(resolveSessionClock(undefined)).toEqual({
+    schedule: { kind: 'every', everyMs: 60_000 },
+  });
+  expect(Object.isFrozen(resolveSessionClock(undefined))).toBe(true);
+  expect(resolveSessionClock({ schedule: { kind: 'every', everyMs: 5_000 } })).toEqual({
+    schedule: { kind: 'every', everyMs: 5_000 },
+  });
+  expect(() => resolveSessionClock({})).toThrow('invalid-header');
+  expect(() => resolveSessionClock({ schedule: { kind: 'cron' } })).toThrow('invalid-header');
 });
 
 test('rejects an empty executor set', () => {
@@ -242,8 +342,10 @@ test('returns a frozen detached header', () => {
   const header = parseExecutorSessionHeader(input);
   input.executorSessionId = 'mutated';
   (input.risk.limits as Record<string, unknown>).maxNotional = 1;
+  input.clock.schedule.everyMs = 1;
   expect(header.executorSessionId).toBe('es_1');
   expect(header.risk.limits.maxNotional).toBe(30000);
+  expect(header.clock.schedule).toEqual({ kind: 'every', everyMs: 60_000 });
   expect(Object.isFrozen(header)).toBe(true);
   expect(Object.isFrozen(header.risk.limits)).toBe(true);
 });
@@ -259,22 +361,36 @@ Run: `pnpm --filter dsh-invest-executor-session-format exec vitest run tests/hea
 
 Expected: FAIL — cannot resolve `../src/header.ts`.
 
-- [ ] **Step 3: Implement `header.ts`**
+- [ ] **Step 3: Implement `clock.ts` and `header.ts`**
 
-Parse order (each failure throws `SessionFormatError` with the shown code):
+`clock.ts`:
+
+- `parseClockSchedule(value)` rejects with `new SessionFormatError('invalid-header', ...)`; every detail starts with `clock.` (`clock.kind`, `clock.everyMs`, `clock.timeZone`, `clock.rrule`, `clock.extra`) so a `toThrow('clock')` assertion and a `toThrow('invalid-header')` assertion both hold, and a caller can tell which field failed.
+  1. `value` must be a plain object (proto `Object.prototype` or `null`).
+  2. `kind` must be exactly `'every' | 'cron' | 'rrule'`.
+  3. `every`: keys exactly `kind, everyMs`; `everyMs` is a safe integer in `[1_000, 86_400_000]`. The upper bound is a format-level sanity limit, not a scheduler policy.
+  4. `cron`: keys exactly `kind, expression, timeZone`; both are non-empty strings without control characters, `expression` at most 200 characters, `timeZone` at most 100. The expression and the zone are **not** validated against the IANA database or a cron grammar — that is the clock runtime's job.
+  5. `rrule`: keys exactly `kind, rrule`; a non-empty string without control characters, at most 2000 characters. It is not parsed.
+  6. Return a frozen object with exactly the three (or two) fields.
+- `resolveClockSchedule(value)` returns `parseClockSchedule(value)` when `value !== undefined` and otherwise returns the frozen default `{ kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS }`. It is the bare-schedule helper for `clock/started` payload construction; the header path uses `parseSessionClock`/`resolveSessionClock`.
+- `parseSessionClock(value)` requires a plain object whose keys are exactly `schedule`, then returns `Object.freeze({ schedule: parseClockSchedule(value.schedule) })`. A missing `schedule` is `invalid-header` with detail `clock.schedule missing`.
+- `resolveSessionClock(value)` returns `parseSessionClock(value)` when `value !== undefined` and otherwise returns the frozen `{ schedule: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } }`. This is the only creation-time defaulting seam; the header parser calls `parseSessionClock`, never this.
+
+`header.ts` parse order (each failure throws `SessionFormatError` with the shown code):
 
 1. `value` must be a plain object (proto `Object.prototype` or `null`) — `invalid-header`.
 2. Recursively scan every own key at every depth against `/secret|token|api[_-]?key|password|passphrase|private[_-]?key|credential|authorization|cookie/i` — `secret-field`. Do this before the unknown-key check so `{ apiSecret }` reports `secret-field`, not `invalid-header`.
-3. Top-level keys must be a subset of exactly `type, version, executorSessionId, createdAt, origin, compose, risk` — an extra key is `invalid-header`. A missing `compose` (or a missing `compose.executors`) is `missing-executors`; a missing required scalar key is `invalid-header`.
+3. Top-level keys must be a subset of exactly `type, version, executorSessionId, createdAt, origin, clock, compose, risk` — an extra key is `invalid-header`. A missing `compose` (or a missing `compose.executors`) is `missing-executors`; a missing required scalar key (including `clock`) is `invalid-header`.
 4. `type === 'executor-session'`, `version === 1`.
 5. `executorSessionId`: non-empty string of at most 512 characters, no control characters (`\u0000-\u001f`). Do not reject `/`, `\`, or `..` here; path encoding is plan 03's job.
 6. `createdAt`: `Number.isSafeInteger(value) && value >= 0`.
 7. `origin`: `'agent' | 'human'`.
-8. `compose` keys equal exactly `executors`; `executors` length is 1–64.
-9. Each executor: plain object with keys exactly `executorId, pluginId, kind, mode, accountId, venue, accountRef`; every string is non-empty and at most 200 characters; `mode` is `paper | live`. `accountRef` is an opaque vault reference, never a secret value.
-10. `risk` keys equal exactly `mode, limits`; `mode` is a non-empty string; `limits` is a plain object validated by `assertLosslessJson(limits, 'invalid-header', '$.risk.limits')`.
-11. `assertHeaderSequence(parsed)`.
-12. `cloneLosslessJson`, then deep-freeze: each executor object, the executors array, `compose`, `risk.limits`, `risk`, and the header.
+8. `clock` is present; `parseSessionClock(value.clock)` (no default, so a missing `clock` or `clock.schedule` is rejected).
+9. `compose` keys equal exactly `executors`; `executors` length is 1–64.
+10. Each executor: plain object with keys exactly `executorId, pluginId, kind, mode, accountId, venue, accountRef`; every string is non-empty and at most 200 characters; `mode` is `paper | live`. `accountRef` is an opaque vault reference, never a secret value.
+11. `risk` keys equal exactly `mode, limits`; `mode` is a non-empty string; `limits` is a plain object validated by `assertLosslessJson(limits, 'invalid-header', '$.risk.limits')`.
+12. `assertHeaderSequence(parsed)`.
+13. `cloneLosslessJson`, then deep-freeze: `clock.schedule`, the clock object, each executor object, the executors array, `compose`, `risk.limits`, `risk`, and the header.
 
 `assertHeaderSequence(header)` rejects a duplicate `executorId` or a duplicate `accountId` with `invalid-header` and a message naming the duplicate. It does not check event sequences; it exists because `compose.executors[]` is unique per executor *and* per account (v1: one executor holds exactly one account).
 
@@ -285,18 +401,19 @@ Replace `src/index.ts` with:
 ```ts
 export * from './errors.ts';
 export * from './json.ts';
+export * from './clock.ts';
 export * from './header.ts';
 ```
 
 Run: `pnpm --filter dsh-invest-executor-session-format exec vitest run tests/header.spec.ts`
 
-Expected: PASS (7 tests).
+Expected: PASS (10 tests).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/session/dsh-invest-executor-session-format/src/header.ts packages/session/dsh-invest-executor-session-format/src/index.ts packages/session/dsh-invest-executor-session-format/tests/header.spec.ts
-git commit -m "feat(executor): define executor session header"
+git add packages/session/dsh-invest-executor-session-format/src/clock.ts packages/session/dsh-invest-executor-session-format/src/header.ts packages/session/dsh-invest-executor-session-format/src/index.ts packages/session/dsh-invest-executor-session-format/tests/header.spec.ts
+git commit -m "feat(executor): define executor session header and clock schedule"
 ```
 
 ---
@@ -312,9 +429,9 @@ git commit -m "feat(executor): define executor session header"
 **Interfaces:**
 - Consumes: `SessionFormatError`, `assertLosslessJson`, `cloneLosslessJson`.
 - Produces:
-  - `const EXECUTOR_EVENT_TYPES` — the 48 literal types, in group order, `as const`
+  - `const EXECUTOR_EVENT_TYPES` — the 52 literal types, in group order, `as const`
   - `type ExecutorEventType = (typeof EXECUTOR_EVENT_TYPES)[number]`
-  - `const EXECUTOR_EVENT_GROUPS` — the 15 literal group names, in group order
+  - `const EXECUTOR_EVENT_GROUPS` — the 16 literal group names, in group order
   - `type ExecutorEventGroup = (typeof EXECUTOR_EVENT_GROUPS)[number]`
   - `groupOf(type: ExecutorEventType): ExecutorEventGroup`
   - `isExecutorEventType(value: string): value is ExecutorEventType`
@@ -330,19 +447,23 @@ import { expect, test } from 'vitest';
 import { EXECUTOR_EVENT_TYPES, groupOf } from '../src/events.ts';
 import { assertEventSequence, parseExecutorEvent } from '../src/envelope.ts';
 
-test('has exactly the 15 first-class groups in spec order', () => {
+test('has exactly the 16 first-class groups in spec order', () => {
   const groups = new Set(EXECUTOR_EVENT_TYPES.map((type) => groupOf(type)));
   expect([...groups]).toEqual([
-    'session', 'link', 'turn', 'step', 'market', 'action', 'risk', 'venue',
+    'session', 'link', 'turn', 'step', 'clock', 'market', 'action', 'risk', 'venue',
     'order', 'fill', 'position', 'account', 'reconcile', 'error', 'title',
   ]);
 });
 
-test('lists exactly 48 first-class event types', () => {
-  expect(EXECUTOR_EVENT_TYPES).toHaveLength(48);
-  expect(new Set(EXECUTOR_EVENT_TYPES).size).toBe(48);
+test('lists exactly 52 first-class event types', () => {
+  expect(EXECUTOR_EVENT_TYPES).toHaveLength(52);
+  expect(new Set(EXECUTOR_EVENT_TYPES).size).toBe(52);
   expect(EXECUTOR_EVENT_TYPES).toContain('order/reconciled');
   expect(EXECUTOR_EVENT_TYPES).toContain('reconcile/assigned');
+  expect(EXECUTOR_EVENT_TYPES).toEqual(expect.arrayContaining([
+    'clock/started', 'clock/tick', 'clock/coalesced', 'clock/stopped',
+  ]));
+  expect(groupOf('clock/tick')).toBe('clock');
 });
 
 test('rejects an unknown first-class type', () => {
@@ -411,7 +532,7 @@ Expected: FAIL — cannot resolve `../src/events.ts`.
 
 - [ ] **Step 3: Implement the registry and parser**
 
-`events.ts` declares the literal tuple in this exact order (48 entries):
+`events.ts` declares the literal tuple in this exact order (52 entries):
 
 ```text
 session/created, session/running, session/paused, session/stopped, session/interrupted,
@@ -419,6 +540,7 @@ session/failed, session/policy,
 link/agent, link/unlinked, link/repaired,
 turn/start, turn/end,
 step/start, step/end,
+clock/started, clock/tick, clock/coalesced, clock/stopped,
 market/stream/open, market/stream/error, market/stream/close, market/bar,
 market/observation, market/gap,
 action/call, action/result, action/rejected,
@@ -431,7 +553,7 @@ reconcile/started, reconcile/drift, reconcile/assigned, reconcile/resolved, reco
 error/error, title/title
 ```
 
-`EXECUTOR_EVENT_GROUPS` is the 15-name tuple in the same order. `groupOf(type)` returns the substring before the first `/` (typed as `ExecutorEventGroup`). `isExecutorEventType(value)` is a `Set` lookup built once at module load.
+`EXECUTOR_EVENT_GROUPS` is the 16-name tuple in the same order (`session`, `link`, `turn`, `step`, `clock`, then the remaining eleven). `groupOf(type)` returns the substring before the first `/` (typed as `ExecutorEventGroup`). `isExecutorEventType(value)` is a `Set` lookup built once at module load.
 
 `envelope.ts` parse order:
 
@@ -467,7 +589,7 @@ Expected: PASS (8 tests).
 
 ```bash
 git add packages/session/dsh-invest-executor-session-format/src/events.ts packages/session/dsh-invest-executor-session-format/src/envelope.ts packages/session/dsh-invest-executor-session-format/src/index.ts packages/session/dsh-invest-executor-session-format/tests/envelope.spec.ts
-git commit -m "feat(executor): define 15-group event envelope"
+git commit -m "feat(executor): define 16-group event envelope"
 ```
 
 ---
@@ -609,7 +731,116 @@ git commit -m "feat(executor): validate action and trade event payloads"
 
 ---
 
-### Task 5: Remaining guards, dispatch, and the public surface
+### Task 5: Clock payload guards
+
+**Files:**
+- Create: `packages/session/dsh-invest-executor-session-format/src/payloads-clock.ts`
+- Modify: `packages/session/dsh-invest-executor-session-format/src/index.ts`
+- Test: `packages/session/dsh-invest-executor-session-format/tests/clock.spec.ts`
+
+**Interfaces:**
+- Consumes: `SessionFormatError`, `parseClockSchedule`, `ClockSchedule`.
+- Produces:
+  - `type ClockTickCause = 'schedule' | 'bar' | 'restart' | 'manual'`
+  - `interface ExecutorClockStarted { schedule: ClockSchedule; nextAt: number }`
+  - `interface ExecutorClockTick { at: number; scheduledAt: number; cause: ClockTickCause; coalescedCount: number; barCount: number }`
+  - `interface ExecutorClockCoalesced { at: number; scheduledAt: number; cause: 'schedule' | 'bar'; pendingCount: number }`
+  - `interface ExecutorClockStopped { reason: string }`
+  - `assertClockStarted(data: unknown): asserts data is ExecutorClockStarted`
+  - `assertClockTick(data: unknown): asserts data is ExecutorClockTick`
+  - `assertClockCoalesced(data: unknown): asserts data is ExecutorClockCoalesced`
+  - `assertClockStopped(data: unknown): asserts data is ExecutorClockStopped`
+
+- [ ] **Step 1: Write the failing test**
+
+```ts
+import { expect, test } from 'vitest';
+import {
+  assertClockCoalesced,
+  assertClockStarted,
+  assertClockStopped,
+  assertClockTick,
+} from '../src/payloads-clock.ts';
+
+const every = { kind: 'every', everyMs: 60_000 } as const;
+
+test('clock/started carries a parsed schedule and a next occurrence', () => {
+  expect(() => assertClockStarted({ schedule: every, nextAt: 60_000 })).not.toThrow();
+  expect(() => assertClockStarted({ schedule: every })).toThrow('clock');
+  expect(() => assertClockStarted({
+    schedule: { kind: 'cron', expression: '* * * * *' },
+    nextAt: 1,
+  })).toThrow('clock');
+  expect(() => assertClockStarted({ schedule: every, nextAt: -1 })).toThrow('clock');
+});
+
+test('clock/tick is the authority for cause and counts', () => {
+  const tick = {
+    at: 60_000, scheduledAt: 60_000, cause: 'schedule', coalescedCount: 0, barCount: 0,
+  };
+  expect(() => assertClockTick(tick)).not.toThrow();
+  expect(() => assertClockTick({ ...tick, cause: 'heartbeat' })).toThrow('clock');
+  expect(() => assertClockTick({ ...tick, barCount: -1 })).toThrow('clock');
+  expect(() => assertClockTick({ ...tick, coalescedCount: 1.5 })).toThrow('clock');
+  expect(() => assertClockTick({ ...tick, cause: 'bar', barCount: 2 })).not.toThrow();
+  expect(() => assertClockTick({ ...tick, cause: 'restart', barCount: 0 })).not.toThrow();
+});
+
+test('clock/coalesced only reports schedule/bar coalescing', () => {
+  const coalesced = { at: 60_000, scheduledAt: 60_000, cause: 'schedule', pendingCount: 1 };
+  expect(() => assertClockCoalesced(coalesced)).not.toThrow();
+  expect(() => assertClockCoalesced({ ...coalesced, cause: 'manual' })).toThrow('clock');
+  expect(() => assertClockCoalesced({ ...coalesced, cause: 'restart' })).toThrow('clock');
+  expect(() => assertClockCoalesced({ ...coalesced, pendingCount: 0 })).toThrow('clock');
+  expect(() => assertClockCoalesced({ ...coalesced, cause: 'bar', pendingCount: 2 })).not.toThrow();
+});
+
+test('clock/stopped states a reason and nothing else', () => {
+  expect(() => assertClockStopped({ reason: 'session-stopped' })).not.toThrow();
+  expect(() => assertClockStopped({ reason: '' })).toThrow('clock');
+  expect(() => assertClockStopped({})).toThrow('clock');
+  expect(() => assertClockStopped({ reason: 'x', nextAt: 1 })).toThrow('clock');
+});
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `pnpm --filter dsh-invest-executor-session-format exec vitest run tests/clock.spec.ts`
+
+Expected: FAIL — cannot resolve `../src/payloads-clock.ts`.
+
+- [ ] **Step 3: Implement `payloads-clock.ts`**
+
+Reuse the file-local `plainObject` / `nonEmptyString` / `allowedKeys` helpers from `payloads.ts` (copy them; this package keeps no shared internal helper module). Every rejection is `new SessionFormatError('invalid-event', 'clock ...')`, and the message names the offending field so `toThrow('clock')` is stable.
+
+- `assertClockStarted`: keys exactly `schedule, nextAt`; `parseClockSchedule(data.schedule)` (a bad schedule reports `invalid-header` from `clock.ts` and is rethrown as-is, so callers see the precise clock error); `nextAt` a non-negative safe integer.
+- `assertClockTick`: keys exactly `at, scheduledAt, cause, coalescedCount, barCount`; `at` and `scheduledAt` non-negative safe integers; `cause` in `schedule|bar|restart|manual`; `coalescedCount` and `barCount` non-negative safe integers. The guard deliberately does **not** couple `cause` to `barCount`: a coalesced schedule tick may report bars, and a bar tick may report zero bars after a reconnect.
+- `assertClockCoalesced`: keys exactly `at, scheduledAt, cause, pendingCount`; `at`/`scheduledAt` non-negative safe integers; `cause` in `schedule|bar` only (a restart or a manual tick is never coalesced); `pendingCount` a safe integer `>= 1`.
+- `assertClockStopped`: keys exactly `reason`; `reason` a non-empty string of at most 200 characters with no control characters.
+- `ExecutorClock*` are type-only declarations; there is no runtime constructor.
+
+- [ ] **Step 4: Re-export and run test to verify it passes**
+
+Append to `src/index.ts`:
+
+```ts
+export * from './payloads-clock.ts';
+```
+
+Run: `pnpm --filter dsh-invest-executor-session-format exec vitest run tests/clock.spec.ts`
+
+Expected: PASS (4 tests).
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add packages/session/dsh-invest-executor-session-format/src/payloads-clock.ts packages/session/dsh-invest-executor-session-format/src/index.ts packages/session/dsh-invest-executor-session-format/tests/clock.spec.ts
+git commit -m "feat(executor): validate clock event payloads"
+```
+
+---
+
+### Task 6: Remaining guards, dispatch, and the public surface
 
 **Files:**
 - Create: `packages/session/dsh-invest-executor-session-format/src/payloads-market.ts`
@@ -619,11 +850,11 @@ git commit -m "feat(executor): validate action and trade event payloads"
 - Test: `packages/session/dsh-invest-executor-session-format/tests/public-surface.spec.ts`
 
 **Interfaces:**
-- Consumes: everything from Tasks 1–4.
+- Consumes: everything from Tasks 1–5.
 - Produces:
   - `assertMarketBar`, `assertVenueCall`, `assertRiskAssess`, `assertErrorEvent`, `assertTitleEvent`
   - `assertSessionEvent`, `assertLinkEvent`, `assertTurnEvent`, `assertStepEvent`, `assertPositionSnapshot`, `assertAccountSnapshot`
-  - `assertExecutorEventData(event: ExecutorEvent): void` — dispatches `action/call`, `action/result`, `order/*`, `fill/fill`, `reconcile/resolved`, `market/bar`, `venue/call`, `risk/assess`, `error/error`, `title/title`, `position/snapshot`, `account/snapshot`; every other type passes (the envelope is its only contract).
+  - `assertExecutorEventData(event: ExecutorEvent): void` — dispatches `action/call`, `action/result`, `order/*`, `fill/fill`, `reconcile/resolved`, `clock/started`, `clock/tick`, `clock/coalesced`, `clock/stopped`, `market/bar`, `venue/call`, `risk/assess`, `error/error`, `title/title`, `position/snapshot`, `account/snapshot`; every other type passes (the envelope is its only contract).
 
 - [ ] **Step 1: Write the failing guard test**
 
@@ -636,6 +867,7 @@ import {
   assertPositionSnapshot,
   assertRiskAssess,
   assertTitleEvent,
+  assertTurnEvent,
   assertVenueCall,
 } from '../src/payloads-market.ts';
 
@@ -651,13 +883,13 @@ test('market/bar requires a closed bar with a finite price', () => {
 
 test('venue/call carries the request identity', () => {
   const call = { requestId: 'r', executorId: 'e', accountId: 'a', mode: 'paper' };
-  expect(() => assertVenueCall(call)).not.toThrow();
+  expect(() => assertVenueCall({ ...call, actionId: 'a1' })).not.toThrow();
   expect(() => assertVenueCall({ ...call, mode: 'testnet' })).toThrow('venue');
 });
 
 test('risk/assess and error/error use closed vocabularies', () => {
-  expect(() => assertRiskAssess({ decision: 'ask', scope: 'account' })).not.toThrow();
-  expect(() => assertRiskAssess({ decision: 'maybe', scope: 'account' })).toThrow('risk');
+  expect(() => assertRiskAssess({ actionId: 'a1', verdict: 'ask', policy: 'human-approval', deadline: 1_000 })).not.toThrow();
+  expect(() => assertRiskAssess({ actionId: 'a1', verdict: 'maybe', policy: 'human-approval', deadline: 1_000 })).toThrow('risk');
   expect(() => assertErrorEvent({ code: 'timeout', retryable: true, unknown: false })).not.toThrow();
   expect(() => assertErrorEvent({ code: 'timeout', retryable: 'yes', unknown: false })).toThrow('error');
 });
@@ -682,6 +914,18 @@ test('snapshots carry executor/account identity', () => {
     'account',
   );
 });
+
+test('turn/start references a clock tick and never carries bars or cause', () => {
+  expect(() => assertTurnEvent({ turn: 1, trigger: { kind: 'clock', tickSeq: 7 } })).not.toThrow();
+  expect(() => assertTurnEvent({ turn: 1, reason: 'bar' })).not.toThrow();
+  expect(() => assertTurnEvent({ turn: 1, trigger: 'bar' })).toThrow('turn');
+  expect(() => assertTurnEvent({ turn: 1, trigger: { kind: 'bar', tickSeq: 7 } })).toThrow('turn');
+  expect(() => assertTurnEvent({ turn: 1, trigger: { kind: 'clock', tickSeq: 0 } })).toThrow('turn');
+  expect(() => assertTurnEvent({ turn: 1, trigger: { kind: 'clock', tickSeq: 7 }, bars: [] })).toThrow(
+    'turn',
+  );
+  expect(() => assertTurnEvent({ turn: 1, cause: 'schedule' })).toThrow('turn');
+});
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -695,14 +939,14 @@ Expected: FAIL — cannot resolve `../src/payloads-market.ts`.
 Guard requirements (all use the same `plainObject`/`nonEmptyString`/`allowedKeys` helpers copied from `payloads.ts`; label the errors `market`, `venue`, `risk`, `error`, `title`, `position`, `account`, `session`, `link`, `turn`, `step` respectively):
 
 - `assertMarketBar`: keys subset `venue, instrument, timeframe, closeTime, price, source`; strings non-empty; `closeTime` non-negative safe integer; `price` finite and `> 0`; optional `source` string.
-- `assertVenueCall`: keys subset `requestId, executorId, accountId, mode`; strings non-empty; `mode` paper/live.
-- `assertRiskAssess`: keys subset `scope, decision, limit, used, policy`; `scope` non-empty; `decision` in `allow|deny|ask`; optional `limit`/`used` finite non-negative numbers; optional `policy` string.
+- `assertVenueCall`: keys subset `requestId, actionId, executorId, accountId, mode`; strings non-empty; `mode` paper/live. `actionId` is optional, for attribution when the venue call belongs to an action.
+- `assertRiskAssess`: keys subset `actionId, verdict, reason, policy, deadline`; `actionId` and `policy` non-empty strings; `verdict` in `allow|deny|ask`; optional `reason` string; optional `deadline` finite non-negative epoch ms. This is the plan 05 approval-fold shape, not the older `{scope, decision}` probe.
 - `assertErrorEvent`: keys subset `code, retryable, unknown, venue`; `code` non-empty; `retryable` and `unknown` booleans; optional `venue` string.
 - `assertTitleEvent`: keys subset `text, source`; `text` non-empty string of at most 200 chars; `source` in `auto|manual`.
 - `assertSessionEvent`: when `status` is present it must be one of `created,running,paused,stopped,interrupted,failed`; when `reason` is present it is a non-empty string; `policy` may be any lossless value. This guard accepts `{}` because a writer may record only the event type.
 - `assertLinkEvent`: `sessionId` and `linkId` non-empty strings; optional `agentLogSeq` non-negative safe integer.
-- `assertTurnEvent`: optional `trigger` non-empty string; optional `bars` array of lossless values; optional `reason` string.
-- `assertStepEvent`: optional `marketCall`/`venueCall` booleans; optional `result` lossless value.
+- `assertTurnEvent`: keys subset exactly `turn, trigger, reason`; optional `turn` a positive safe integer; optional `reason` a non-empty string; optional `trigger` is a plain object with keys exactly `kind, tickSeq`, `kind === 'clock'`, `tickSeq` a positive safe integer. `bars`, `cause`, and a string `trigger` are rejected by the key/shape checks: the tick payload is the authority for the cause and the counts. A `turn/start` whose `tickSeq` is not present in the log is still format-valid; existence is a projection/lint concern, not a schema concern.
+- `assertStepEvent`: optional `marketCall`/`venueCall` booleans; optional `status` in `ok|denied|error|pending`; optional `result` lossless value.
 - `assertPositionSnapshot`: keys subset `executorId, account, instrument, mode, qty, avg`; all four identity strings non-empty; `mode` paper/live; `qty`/`avg` finite numbers (`qty` may be negative for shorts).
 - `assertAccountSnapshot`: keys subset `executorId, account, mode, balances, margin, equity`; identity strings non-empty; `mode` paper/live; `balances` an array; `margin` a plain object or absent; `equity` a finite number or absent.
 
@@ -720,6 +964,10 @@ export function assertExecutorEventData(event: ExecutorEvent): void;
 | types starting `order/` | `assertOrderEvent` |
 | `fill/fill` | `assertFillEvent` |
 | `reconcile/resolved` | `assertReconcileResolved` |
+| `clock/started` | `assertClockStarted` |
+| `clock/tick` | `assertClockTick` |
+| `clock/coalesced` | `assertClockCoalesced` |
+| `clock/stopped` | `assertClockStopped` |
 | `market/bar` | `assertMarketBar` |
 | `venue/call` | `assertVenueCall` |
 | `risk/assess` | `assertRiskAssess` |
@@ -742,6 +990,7 @@ import {
 const header = {
   type: 'executor-session', version: 1, executorSessionId: 'es_1', createdAt: 1762596180000,
   origin: 'human',
+  clock: { schedule: { kind: 'every', everyMs: 60_000 } },
   compose: { executors: [{
     executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper',
     accountId: 'a1', venue: 'binance', accountRef: 'vault:binance-paper-01',
@@ -751,35 +1000,60 @@ const header = {
 
 const rawEvents = [
   { seq: 1, time: 1, type: 'session/created', data: {} },
-  { seq: 2, time: 2, type: 'link/agent', data: { sessionId: 'agent-1', linkId: 'l1' } },
-  { seq: 3, time: 3, type: 'action/call', data: {
+  { seq: 2, time: 2, type: 'clock/started', data: {
+    schedule: { kind: 'every', everyMs: 60_000 }, nextAt: 60_000,
+  } },
+  { seq: 3, time: 3, type: 'clock/tick', data: {
+    at: 60_000, scheduledAt: 60_000, cause: 'schedule', coalescedCount: 0, barCount: 0,
+  } },
+  { seq: 4, time: 4, type: 'link/agent', data: { sessionId: 'agent-1', linkId: 'l1' } },
+  { seq: 5, time: 5, type: 'action/call', data: {
     actionId: 'a', name: 'order.place', actor: 'human', admission: 'next-step',
     target: { kind: 'executor', executorId: 'e1', accountId: 'a1' }, args: {},
   } },
-  { seq: 4, time: 4, type: 'order/ack', data: {
+  { seq: 6, time: 6, type: 'order/ack', data: {
     executorId: 'e1', accountId: 'a1', mode: 'paper', clientOrderId: 'c1', status: 'ack',
   } },
-  { seq: 5, time: 5, type: 'fill/fill', data: {
+  { seq: 7, time: 7, type: 'fill/fill', data: {
     fillId: 'f1', orderId: 'o1', executorId: 'e1', accountId: 'a1', mode: 'paper',
     qty: 1, price: 2, fee: 0, source: 'session',
   } },
-  { seq: 6, time: 6, type: 'title/title', data: { text: '执行会话 · binance/perp · paper', source: 'auto' } },
+  { seq: 8, time: 8, type: 'clock/coalesced', data: {
+    at: 120_000, scheduledAt: 120_000, cause: 'schedule', pendingCount: 1,
+  } },
+  { seq: 9, time: 9, type: 'clock/stopped', data: { reason: 'session-stopped' } },
+  { seq: 10, time: 10, type: 'title/title', data: { text: '执行会话 · binance/perp · paper', source: 'auto' } },
 ];
 
 test('parses a header and a small log through the public entry', () => {
-  expect(parseExecutorSessionHeader(header).compose.executors).toHaveLength(1);
+  expect(parseExecutorSessionHeader(header).clock.schedule).toEqual({ kind: 'every', everyMs: 60_000 });
   const events = rawEvents.map(parseExecutorEvent);
   expect(() => assertEventSequence(events)).not.toThrow();
   for (const event of events) assertExecutorEventData(event);
 });
 
 test('rejects a log with a gap and a log with an unknown first-class type', () => {
-  expect(() => assertEventSequence([rawEvents[0], rawEvents[2]].map(parseExecutorEvent))).toThrow(
-    'sequence',
-  );
+  expect(() => assertEventSequence([
+    parseExecutorEvent({ seq: 1, time: 1, type: 'session/created', data: {} }),
+    parseExecutorEvent({ seq: 3, time: 3, type: 'clock/tick', data: {
+      at: 1, scheduledAt: 1, cause: 'schedule', coalescedCount: 0, barCount: 0,
+    } }),
+  ])).toThrow('sequence');
   expect(() => parseExecutorEvent({ seq: 1, time: 1, type: 'checkpoint/saved', data: {} })).toThrow(
     'unknown-event',
   );
+  expect(() => parseExecutorEvent({ seq: 1, time: 1, type: 'clock/heartbeat', data: {} })).toThrow(
+    'unknown-event',
+  );
+});
+
+test('routes clock events to their own payload guard instead of letting them pass', () => {
+  const badTick = parseExecutorEvent({ seq: 1, time: 1, type: 'clock/tick', data: {
+    at: 1, scheduledAt: 1, cause: 'heartbeat', coalescedCount: 0, barCount: 0,
+  } });
+  expect(() => assertExecutorEventData(badTick)).toThrow('clock');
+  const stopped = parseExecutorEvent({ seq: 2, time: 2, type: 'clock/stopped', data: {} });
+  expect(() => assertExecutorEventData(stopped)).toThrow('clock');
 });
 ```
 
@@ -794,13 +1068,13 @@ export * from './dispatch.ts';
 
 Run: `pnpm --filter dsh-invest-executor-session-format exec vitest run tests/payloads-market.spec.ts tests/public-surface.spec.ts`
 
-Expected: PASS (7 tests).
+Expected: PASS (9 tests).
 
 Then run the package's full suite and typecheck:
 
 Run: `pnpm --filter dsh-invest-executor-session-format exec vitest run`
 
-Expected: PASS (32 tests across six files).
+Expected: PASS (41 tests across seven files).
 
 Run: `pnpm --filter dsh-invest-executor-session-format run typecheck`
 

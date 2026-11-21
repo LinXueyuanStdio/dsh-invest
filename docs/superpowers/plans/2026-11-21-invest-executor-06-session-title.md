@@ -14,6 +14,7 @@
 
 - Title is a `title/title` event; there is no per-session title file and no header field.
 - No LLM, no network, no model selection, no wall-clock input to the derivation.
+- The header fixture includes the required `clock` field (`ExecutorSessionClock`, plan 01); the derivation deliberately ignores it and reads only `compose.executors`.
 - The same header always produces the same title.
 - A title update is append-only; never rewrite or delete an earlier `title/title` event.
 - A paper/live composition renders `mixed`; it must not be labeled paper or live.
@@ -143,6 +144,7 @@ export function headerWith(executors: readonly ComposedExecutorRef[]): ExecutorS
     executorSessionId: 'es_1',
     createdAt: 1_760_000_000_000,
     origin: 'agent',
+    clock: { schedule: { kind: 'every', everyMs: 60_000 } },
     compose: { executors },
     risk: { mode: 'human-approval', limits: {} },
   };
@@ -152,6 +154,8 @@ export function ev(seq: number, type: string, data: unknown): ExecutorEvent {
   return { seq, time: 1_760_000_000_000 + seq, type: type as ExecutorEvent['type'], data };
 }
 ```
+
+`clock` is required on `ExecutorSessionHeader` (`ExecutorSessionClock`), so this typed literal must supply it or TypeScript rejects the fixture. `headerWith` is not parsed, and `deriveExecutorSessionTitle`/`planTitleWrite` read only `header.compose.executors` — never `header.clock` — so the schedule cannot influence the title.
 
 - [ ] **Step 2: Run test to verify it fails**
 

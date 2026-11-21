@@ -2,13 +2,15 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build the pure, synchronous folds that turn an ordered executor-session event stream into inbox, orders, fills, positions, accounts, approvals, reconcile, portfolio, and one `ExecutorSessionSnapshot` with `asOfSeq`.
+**Goal:** Build the pure, synchronous folds that turn an ordered executor-session event stream into inbox, orders, fills, positions, accounts, approvals, reconcile, clock, portfolio, and one `ExecutorSessionSnapshot` with `asOfSeq`.
 
-**Architecture:** Every projection is a pure reducer `(state, event) => state` keyed by event type. A registry names reducers; `projectExecutorSession` folds each unit independently over the same immutable event array and composes one snapshot. Projections never write, never call a venue, never derive `compose.actions()` (that is a capability catalog owned by `dsh-invest-executor`), and never invent an event that is not in the log.
+**Architecture:** Every projection is a pure reducer `(state, event) => state` keyed by event type. A registry names reducers; `projectExecutorSession` folds each unit independently over the same immutable event array and composes one snapshot. Projections never write, never call a venue, never derive `compose.actions()` (that is a capability catalog owned by `dsh-invest-executor`), and never invent an event that is not in the log. The clock fold reads only `clock/*`: it records schedule and tick state, never materializes bars, and never reads `turn/*` or `market/*`.
 
 **Tech Stack:** TypeScript 7, Vitest 3, `dsh-invest-executor-session-format` types only, Node `^22.19.0 || >=24.0.0`, no runtime dependency.
 
 **Spec:** `docs/invest/index.html` §08.3/§11/§13.5.
+
+**Spec delta:** §08.3 now includes the `clock` projection row with exactly the `ClockView` fields. This plan pins the fold-level semantics the spec leaves implicit: the idle initial state, `clock/started` resetting tick fields, the duplicate/late-tick rule, `clock/coalesced` touching only the count, and terminal `clock/stopped`. `docs/invest/index.html` is intentionally not edited in this round.
 
 ## Global Constraints
 
@@ -19,6 +21,10 @@
 - Approval is derived from `risk/assess` with `verdict:'ask'` plus `action/result.approval`; there is no `approval/*` event.
 - `order/unknown` stays `unknown` until `order/reconciled`; no later `order/filled` etc. may close it.
 - `asOfSeq` is the last applied event `seq` or `0`; never wall-clock. Events must arrive in non-decreasing `seq` order.
+- Clock state is derived only from `clock/*`. `clock/tick` is the sole source of `lastTickAt`, `lastCause`, `coalescedCount` and `barCount`; `turn/start.trigger.tickSeq` is never consulted here, and an unknown tick reference must not throw.
+- The clock fold never projects bars and never reads `market/*`: `barCount` is a number carried by the tick, not a bar list. `market/observation` and `market/bar` keep their existing (non-clock) treatment.
+- `nextAt` comes only from `clock/started`; the fold never evaluates a cron/rrule schedule and never derives the next occurrence.
+- `clock/stopped` is terminal: every later clock event is ignored. A duplicate or late tick (`at <= lastTickAt`) is ignored, never double-counted.
 - No FX conversion. Portfolio totals are additive only inside one currency.
 - Package is `private: true`; cross-package imports use `workspace:*` and package names, not relative paths.
 - All source/test imports use `.ts` extensions and `import type` where only types are used (`verbatimModuleSyntax`).
@@ -32,6 +38,8 @@
 - A paper account and a live account for the same instrument must remain separate in positions, accounts, and portfolio.
 - A result without `approval` must not remove an unrelated pending approval.
 - `order/filled` after `order/unknown` must not close the order; only `order/reconciled` does.
+- A duplicate or late `clock/tick` must not move `lastTickAt` or change the counts; `clock/coalesced` must change only `coalescedCount`.
+- A `clock/tick` after `clock/stopped` must be ignored, and so must a later `clock/started`: stopped is terminal.
 - Replaying a prefix must produce exactly the same snapshot as folding that prefix directly, and `asOfSeq` must be that prefix's last seq.
 
 ---
@@ -40,16 +48,17 @@
 
 | File | Responsibility | Depends on | Public exports |
 |---|---|---|---|
-| `src/types.ts` | Shared fold-state types; the one `InboxItem` shape used by core and API | `ActionTarget` type from session-format | `InboxItem`, `InboxStatus`, `InboxResult`, `InboxActor`, `InboxAdmission`, `OrderState`, `OrderStatus`, `FillState`, `PositionState`, `AccountState`, `ApprovalState`, `ReconcileState`, `ReconcileDiff`, `PortfolioState`, `PortfolioSlice` |
+| `src/types.ts` | Shared fold-state types; the one `InboxItem` shape used by core and API | `ActionTarget`, `ClockSchedule` types from session-format | `InboxItem`, `InboxStatus`, `InboxResult`, `InboxActor`, `InboxAdmission`, `OrderState`, `OrderStatus`, `FillState`, `PositionState`, `AccountState`, `ApprovalState`, `ReconcileState`, `ReconcileDiff`, `PortfolioState`, `PortfolioSlice`, `ClockStatus`, `ClockProjectionState` |
 | `src/projection.ts` | Reducer contract, named registry, ordered fold, error vocabulary | — | `Projection<T>`, `ProjectionRegistry`, `ProjectionError`, `createProjectionRegistry`, `foldEvents` |
 | `src/inbox.ts` | `action/call` + `action/result` + `action/rejected` → pending/settled inbox grouped by target | `types.ts`, `projection.ts` | `InboxProjectionState`, `inboxProjection`, `projectInbox` |
 | `src/trades.ts` | `order/*`, `fill/*`, `position/snapshot` → orders/fills/positions | `types.ts`, `projection.ts` | `TradeProjectionState`, `tradeProjection`, `projectTrades` |
 | `src/accounts.ts` | `account/snapshot` → accounts; accounts + orders + approvals → display-only portfolio | `types.ts`, `projection.ts` | `AccountProjectionState`, `accountProjection`, `projectAccounts`, `buildPortfolio` |
 | `src/approvals.ts` | `risk/assess(ask)` + `action/result.approval` → approvals | `types.ts`, `projection.ts` | `approvalProjection`, `projectApprovals` |
 | `src/reconcile.ts` | `reconcile/started|drift|assigned|resolved|failed` → reconcile threads | `types.ts`, `projection.ts` | `reconcileProjection`, `projectReconcile` |
+| `src/clock.ts` | `clock/started|tick|coalesced|stopped` → clock schedule and tick state | `types.ts`, `projection.ts`, `dsh-invest-executor-session-format` payload types | `clockProjection`, `projectClock` |
 | `src/snapshot.ts` | Compose all units into one readonly snapshot, validate seq order, set `asOfSeq` | all above | `ExecutorSessionSnapshot`, `projectExecutorSession` |
 | `src/index.ts` | Package surface; no logic | all above | re-exports the names above |
-| `tests/helpers/events.ts` | Event/header fixtures used by every task | session-format types | `ev`, `actionCall`, `HEADER` |
+| `tests/helpers/events.ts` | Event/header fixtures used by every task | session-format types | `ev`, `actionCall`, `clockStarted`, `clockTick`, `HEADER` |
 | `package.json` / `tsconfig.tests.json` / `vitest.config.ts` | Workspace dependency, test-project and node-test inclusion (plan 00 owns the two tsconfigs) | — | — |
 
 **State transitions pinned by this package**
@@ -64,6 +73,10 @@
 | approval | `pending` | `action/result.approval` | `decided` | a result without `approval` leaves the row pending |
 | reconcile | `drift` | `reconcile/assigned` (`sourceSeq` = drift seq) | `assigned` | taskId recorded for later `resolved` |
 | reconcile | `assigned` | `reconcile/resolved` (`taskId`) | `resolved` | original diff is preserved when the resolved diff is empty |
+| clock | `idle`/`running` | `clock/started` | `running` | schedule and `nextAt` from data; tick fields and counts reset |
+| clock | `running` | `clock/tick` | `running` | apply only when `at > lastTickAt`; tick payload wins cause/counts |
+| clock | `running` | `clock/coalesced` | `running` | only `coalescedCount = pendingCount`; no other field moves |
+| clock | `running` | `clock/stopped` | `stopped` | `nextAt` becomes `null`; terminal, later events ignored |
 
 ---
 
@@ -81,14 +94,14 @@
 - Modify: `packages/session/dsh-invest-executor-session-projection/tsconfig.tests.json` only if the plan-00 skeleton does not already include `tests/**/*.ts` with `types: ["node"]`
 
 **Interfaces:**
-- Consumes: `ExecutorEvent`, `ActionTarget` from `dsh-invest-executor-session-format`.
+- Consumes: `ExecutorEvent`, `ActionTarget`, `ClockSchedule`, `ClockTickCause` from `dsh-invest-executor-session-format`.
 - Produces:
   - `interface Projection<T> { initialState(): T; apply(state: T, event: ExecutorEvent): T }`
   - `interface ProjectionRegistry { register<T>(name: string, projection: Projection<T>): () => void; list(): readonly string[] }`
   - `class ProjectionError extends Error { readonly code: 'duplicate' | 'unknown' }`
   - `createProjectionRegistry(): ProjectionRegistry` — insertion order; duplicate name throws; disposer deletes only the identical instance and is idempotent.
   - `foldEvents<T>(projection: Projection<T>, events: readonly ExecutorEvent[]): T` — one ordered pass; no input mutation.
-  - `export type { ActionTarget }` so the rest of the package does not redefine the target shape.
+  - `export type { ActionTarget }`, `export type { ClockSchedule, ClockTickCause }` so the rest of the package does not redefine those shapes.
 - `InboxItem` is declared in `src/types.ts` in this task (shape below) so every later fold and `dsh-invest-executor` import the same type:
   ```ts
   export type InboxStatus = 'pending' | 'claimed' | 'settled'
@@ -110,6 +123,20 @@
   }
   ```
   `args`/`rationale` are part of the item because the loop dispatches a claimed item without re-reading the log.
+- `ClockStatus` and `ClockProjectionState` are also declared in `src/types.ts` in this task, so Task 6's fold and `dsh-invest-executor-api` read one shape:
+  ```ts
+  export type ClockStatus = 'idle' | 'running' | 'stopped'
+  export interface ClockProjectionState {
+    readonly status: ClockStatus
+    readonly schedule: ClockSchedule | null
+    readonly nextAt: number | null
+    readonly lastTickAt: number | null
+    readonly lastCause: ClockTickCause | null
+    readonly coalescedCount: number
+    readonly barCount: number
+    readonly asOfSeq: number
+  }
+  ```
 
 - [ ] **Step 1: Write the failing test**
 
@@ -153,7 +180,12 @@ it('carries a stable error code', () => {
 `tests/helpers/events.ts` is created in this step:
 
 ```ts
-import type { ActionTarget, ExecutorEvent, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import type {
+  ActionTarget,
+  ClockSchedule,
+  ExecutorEvent,
+  ExecutorSessionHeader,
+} from 'dsh-invest-executor-session-format';
 
 export function ev(seq: number, type: string, data: unknown): ExecutorEvent {
   return { seq, time: 1_760_000_000_000 + seq, type: type as ExecutorEvent['type'], data };
@@ -171,12 +203,38 @@ export function actionCall(seq: number, actionId: string, target: ActionTarget, 
   });
 }
 
+export const EVERY_MINUTE: ClockSchedule = { kind: 'every', everyMs: 60_000 };
+
+export function clockStarted(seq: number, nextAt: number, schedule: ClockSchedule = EVERY_MINUTE): ExecutorEvent {
+  return ev(seq, 'clock/started', { schedule, nextAt });
+}
+
+export function clockTick(
+  seq: number,
+  at: number,
+  overrides: {
+    scheduledAt?: number;
+    cause?: 'schedule' | 'bar' | 'restart' | 'manual';
+    coalescedCount?: number;
+    barCount?: number;
+  } = {},
+): ExecutorEvent {
+  return ev(seq, 'clock/tick', {
+    at,
+    scheduledAt: overrides.scheduledAt ?? at,
+    cause: overrides.cause ?? 'schedule',
+    coalescedCount: overrides.coalescedCount ?? 0,
+    barCount: overrides.barCount ?? 0,
+  });
+}
+
 export const HEADER: ExecutorSessionHeader = {
   type: 'executor-session',
   version: 1,
   executorSessionId: 'es_1',
   createdAt: 1_760_000_000_000,
   origin: 'agent',
+  clock: { schedule: EVERY_MINUTE },
   compose: {
     executors: [
       { executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', accountRef: 'vault:paper' },
@@ -576,29 +634,203 @@ git commit -m "feat(executor): project approvals and reconcile threads"
 
 ---
 
-### Task 6: Aggregate snapshot, replay determinism, and package surface
+### Task 6: Clock fold, aggregate snapshot, replay determinism, and package surface
 
 **Files:**
+- Create: `packages/session/dsh-invest-executor-session-projection/src/clock.ts`
+- Create: `packages/session/dsh-invest-executor-session-projection/tests/clock.spec.ts`
 - Create: `packages/session/dsh-invest-executor-session-projection/src/snapshot.ts`
 - Modify: `packages/session/dsh-invest-executor-session-projection/src/index.ts` (re-export everything)
 - Create: `packages/session/dsh-invest-executor-session-projection/tests/snapshot.spec.ts`
 
 **Interfaces:**
-- Consumes: every unit above.
+- Consumes: every unit above, plus `ClockProjectionState` from `types.ts` and `ExecutorClockStarted`/`ExecutorClockTick`/`ExecutorClockCoalesced` from session-format.
 - Produces:
-  - `interface ExecutorSessionSnapshot { asOfSeq: number; inbox: readonly InboxItem[]; orders: Readonly<Record<string, OrderState>>; fills: Readonly<Record<string, FillState>>; positions: Readonly<Record<string, PositionState>>; accounts: Readonly<Record<string, AccountState>>; approvals: readonly ApprovalState[]; reconcile: readonly ReconcileState[]; portfolio: PortfolioState }`
+  - `const clockProjection: Projection<ClockProjectionState>`
+  - `projectClock(events: readonly ExecutorEvent[]): ClockProjectionState`
+  - `interface ExecutorSessionSnapshot { asOfSeq: number; clock: ClockProjectionState; inbox: readonly InboxItem[]; orders: Readonly<Record<string, OrderState>>; fills: Readonly<Record<string, FillState>>; positions: Readonly<Record<string, PositionState>>; accounts: Readonly<Record<string, AccountState>>; approvals: readonly ApprovalState[]; reconcile: readonly ReconcileState[]; portfolio: PortfolioState }`
   - `projectExecutorSession(events: readonly ExecutorEvent[]): ExecutorSessionSnapshot`
-- `projectExecutorSession` throws `ProjectionError('unknown', ...)` when a `seq` is not strictly greater than the previous one; empty input yields `asOfSeq: 0` and empty units. `portfolio` is built from the folded accounts, orders, and approvals.
+- `projectExecutorSession` throws `ProjectionError('unknown', ...)` when a `seq` is not strictly greater than the previous one; empty input yields `asOfSeq: 0`, `clock` at its idle initial state, and empty units. `portfolio` is built from the folded accounts, orders, and approvals.
 - `snapshot.inbox` is the flat item list (the shape the API reads); use `projectInbox(events)` when the executor grouping or the compose bucket is needed.
+- The clock fold applies exactly four transitions; every other event type returns the state unchanged:
+  1. `clock/started` → `status:'running'`, `schedule`/`nextAt` from the payload, tick fields `null`, counts `0`.
+  2. `clock/tick` while running and `at > lastTickAt` → `lastTickAt:at`, `lastCause:cause`, `coalescedCount`, `barCount` from the payload; `schedule`/`nextAt` untouched.
+  3. `clock/coalesced` while running → only `coalescedCount = pendingCount`.
+  4. `clock/stopped` → `status:'stopped'`, `nextAt:null`, last tick and counts preserved.
+  A stopped clock ignores every later clock event, including `clock/started`; a tick while `idle` is ignored. `asOfSeq` moves only when the fold actually applies an event.
 
-- [ ] **Step 1: Write the failing test**
+- [ ] **Step 1: Write the failing clock test**
+
+```ts
+import { expect, it } from 'vitest';
+import { clockProjection, projectClock } from '../src/clock.ts';
+import { projectExecutorSession } from '../src/snapshot.ts';
+import { clockStarted, clockTick, ev } from './helpers/events.ts';
+
+it('starts idle and folds a started clock', () => {
+  expect(clockProjection.initialState()).toEqual({
+    status: 'idle',
+    schedule: null,
+    nextAt: null,
+    lastTickAt: null,
+    lastCause: null,
+    coalescedCount: 0,
+    barCount: 0,
+    asOfSeq: 0,
+  });
+
+  const state = projectClock([clockStarted(1, 60_000)]);
+  expect(state).toMatchObject({
+    status: 'running',
+    nextAt: 60_000,
+    lastTickAt: null,
+    lastCause: null,
+    coalescedCount: 0,
+    barCount: 0,
+    asOfSeq: 1,
+  });
+  expect(state.schedule).toEqual({ kind: 'every', everyMs: 60_000 });
+});
+
+it('takes lastTickAt, cause and counts from the tick only', () => {
+  const state = projectClock([
+    clockStarted(1, 60_000),
+    clockTick(2, 60_000, { cause: 'schedule', coalescedCount: 0, barCount: 0 }),
+    clockTick(3, 120_000, { cause: 'bar', coalescedCount: 1, barCount: 2 }),
+  ]);
+  expect(state).toMatchObject({
+    status: 'running',
+    nextAt: 60_000,
+    lastTickAt: 120_000,
+    lastCause: 'bar',
+    coalescedCount: 1,
+    barCount: 2,
+    asOfSeq: 3,
+  });
+});
+
+it('ignores a duplicate or late tick instead of double counting', () => {
+  const first = projectClock([
+    clockStarted(1, 60_000),
+    clockTick(2, 60_000, { barCount: 1 }),
+  ]);
+  expect(first).toMatchObject({ lastTickAt: 60_000, barCount: 1, asOfSeq: 2 });
+
+  const duplicate = projectClock([
+    clockStarted(1, 60_000),
+    clockTick(2, 60_000, { barCount: 1 }),
+    clockTick(3, 60_000, { barCount: 9 }),
+  ]);
+  expect(duplicate).toEqual(first);
+
+  const late = projectClock([
+    clockStarted(1, 60_000),
+    clockTick(2, 120_000, { barCount: 2 }),
+    clockTick(3, 60_000, { barCount: 9 }),
+  ]);
+  expect(late).toMatchObject({ lastTickAt: 120_000, barCount: 2, asOfSeq: 2 });
+});
+
+it('lets a coalesced event update only the count', () => {
+  const state = projectClock([
+    clockStarted(1, 60_000),
+    clockTick(2, 60_000, { cause: 'bar', barCount: 1 }),
+    ev(3, 'clock/coalesced', { at: 90_000, scheduledAt: 90_000, cause: 'schedule', pendingCount: 3 }),
+  ]);
+  expect(state).toMatchObject({
+    status: 'running',
+    nextAt: 60_000,
+    lastTickAt: 60_000,
+    lastCause: 'bar',
+    coalescedCount: 3,
+    barCount: 1,
+    asOfSeq: 3,
+  });
+
+  const afterTick = projectClock([
+    clockStarted(1, 60_000),
+    clockTick(2, 60_000, { cause: 'bar', barCount: 1 }),
+    ev(3, 'clock/coalesced', { at: 90_000, scheduledAt: 90_000, cause: 'schedule', pendingCount: 3 }),
+    clockTick(4, 120_000, { cause: 'schedule', coalescedCount: 2, barCount: 0 }),
+  ]);
+  expect(afterTick).toMatchObject({ coalescedCount: 2, barCount: 0, lastTickAt: 120_000, asOfSeq: 4 });
+});
+
+it('treats stopped as terminal', () => {
+  const stopped = projectClock([
+    clockStarted(1, 60_000),
+    clockTick(2, 60_000, { barCount: 1 }),
+    ev(3, 'clock/stopped', { reason: 'session-stopped' }),
+  ]);
+  expect(stopped).toMatchObject({
+    status: 'stopped',
+    nextAt: null,
+    lastTickAt: 60_000,
+    barCount: 1,
+    asOfSeq: 3,
+  });
+
+  const later = projectClock([
+    clockStarted(1, 60_000),
+    clockTick(2, 60_000, { barCount: 1 }),
+    ev(3, 'clock/stopped', { reason: 'session-stopped' }),
+    clockTick(4, 120_000, { barCount: 9 }),
+    clockStarted(5, 180_000),
+    ev(6, 'clock/coalesced', { at: 1, scheduledAt: 1, cause: 'schedule', pendingCount: 1 }),
+  ]);
+  expect(later).toEqual(stopped);
+});
+
+it('ignores a turn that references a tick the clock never emitted', () => {
+  const state = projectClock([
+    clockStarted(1, 60_000),
+    ev(2, 'turn/start', { turn: 1, trigger: { kind: 'clock', tickSeq: 99 } }),
+  ]);
+  expect(state).toMatchObject({ status: 'running', asOfSeq: 1, lastTickAt: null });
+
+  const snapshot = projectExecutorSession([
+    clockStarted(1, 60_000),
+    ev(2, 'turn/start', { turn: 1, trigger: { kind: 'clock', tickSeq: 99 } }),
+  ]);
+  expect(snapshot.asOfSeq).toBe(2);
+  expect(snapshot.clock).toMatchObject({ status: 'running', lastTickAt: null, barCount: 0, asOfSeq: 1 });
+});
+
+it('never turns market events into clock counts', () => {
+  const state = projectClock([
+    clockStarted(1, 60_000),
+    ev(2, 'market/bar', {
+      venue: 'binance', instrument: 'BTCUSDT', timeframe: '1m', closeTime: 1, price: 2,
+    }),
+    ev(3, 'market/observation', {
+      venue: 'binance', instrument: 'BTCUSDT', timeframe: '1m', price: 2,
+    }),
+  ]);
+  expect(state).toMatchObject({
+    lastTickAt: null,
+    lastCause: null,
+    coalescedCount: 0,
+    barCount: 0,
+    asOfSeq: 1,
+  });
+});
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `pnpm --filter dsh-invest-executor-session-projection exec vitest run tests/clock.spec.ts`
+Expected: FAIL — `../src/clock.ts` cannot be resolved.
+
+- [ ] **Step 3: Write the failing snapshot test**
+
+Create `tests/snapshot.spec.ts` with the clock section; it must keep the five existing cases and add one:
 
 ```ts
 import { expect, it } from 'vitest';
 import * as projection from '../src/index.ts';
 import { ProjectionError } from '../src/projection.ts';
 import { projectExecutorSession } from '../src/snapshot.ts';
-import { actionCall, ev } from './helpers/events.ts';
+import { actionCall, clockStarted, clockTick, ev } from './helpers/events.ts';
 
 const E1 = { kind: 'executor', executorId: 'e1', accountId: 'a1' } as const;
 
@@ -608,16 +840,28 @@ const EVENTS = [
   ev(3, 'action/result', { actionId: 'a', status: 'rejected', approval: { outcome: 'rejected', decidedBy: 'u', decidedAt: 3, decisionSource: 'human', policy: 'human-approval', deadline: 1000 } }),
   ev(4, 'order/intent', { clientOrderId: 'c1', executorId: 'e1', accountId: 'a1', mode: 'paper', instrument: 'BTCUSDT', qty: 1, price: 100, status: 'unknown' }),
   ev(5, 'account/snapshot', { executorId: 'e1', accountId: 'a1', mode: 'paper', venue: 'binance', currency: 'USDT', equity: 1000, cash: 1000, balances: {} }),
+  clockStarted(6, 60_000),
+  clockTick(7, 60_000, { cause: 'schedule', coalescedCount: 0, barCount: 1 }),
 ];
 
 it('composes every section with the last seq', () => {
   const snapshot = projectExecutorSession(EVENTS);
-  expect(snapshot.asOfSeq).toBe(5);
+  expect(snapshot.asOfSeq).toBe(7);
   expect(snapshot.inbox).toHaveLength(1);
   expect(snapshot.orders.c1?.status).toBe('unknown');
   expect(snapshot.approvals[0]?.outcome).toBe('rejected');
   expect(snapshot.accounts['e1|a1|paper']?.equity).toBe(1000);
   expect(snapshot.portfolio.equity).toBe(1000);
+});
+
+it('keeps the clock in the snapshot without projecting bars', () => {
+  const snapshot = projectExecutorSession(EVENTS);
+  expect(snapshot.clock).toMatchObject({
+    status: 'running', nextAt: 60_000, lastTickAt: 60_000, lastCause: 'schedule',
+    coalescedCount: 0, barCount: 1, asOfSeq: 7,
+  });
+  expect(snapshot.clock.schedule).toEqual({ kind: 'every', everyMs: 60_000 });
+  expect(snapshot).not.toHaveProperty('bars');
 });
 
 it('is deterministic and a prefix has that prefix last seq', () => {
@@ -626,6 +870,7 @@ it('is deterministic and a prefix has that prefix last seq', () => {
   expect(prefix.asOfSeq).toBe(3);
   expect(prefix.inbox[0]).toMatchObject({ status: 'settled', result: 'rejected' });
   expect(prefix.orders).toEqual({});
+  expect(prefix.clock).toMatchObject({ status: 'idle', asOfSeq: 0 });
   expect(projection.projectInbox(EVENTS).items).toEqual(projectExecutorSession(EVENTS).inbox);
 });
 
@@ -637,6 +882,7 @@ it('rejects out-of-order or duplicate seq', () => {
 it('returns an empty snapshot for an empty log', () => {
   expect(projectExecutorSession([])).toMatchObject({ asOfSeq: 0, orders: {}, fills: {}, positions: {}, accounts: {} });
   expect(projectExecutorSession([]).inbox).toEqual([]);
+  expect(projectExecutorSession([]).clock).toMatchObject({ status: 'idle', nextAt: null, asOfSeq: 0 });
 });
 
 it('exports the package surface', () => {
@@ -646,26 +892,36 @@ it('exports the package surface', () => {
   expect(projection.projectAccounts).toBeTypeOf('function');
   expect(projection.projectApprovals).toBeTypeOf('function');
   expect(projection.projectReconcile).toBeTypeOf('function');
+  expect(projection.projectClock).toBeTypeOf('function');
+  expect(projection.clockProjection).toBeTypeOf('object');
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [ ] **Step 4: Run both test files to verify they fail**
 
-Run: `pnpm --filter dsh-invest-executor-session-projection exec vitest run tests/snapshot.spec.ts`
-Expected: FAIL — `projectExecutorSession` is not exported.
+Run: `pnpm --filter dsh-invest-executor-session-projection exec vitest run tests/clock.spec.ts tests/snapshot.spec.ts`
+Expected: FAIL — `../src/clock.ts` and `../src/snapshot.ts` cannot be resolved.
 
-- [ ] **Step 3: Implement the aggregate and export surface**
+- [ ] **Step 5: Implement the clock fold and extend the snapshot, then run both files**
 
-Validate `seq` order once, then call `foldEvents` per unit (`inboxProjection`, `tradeProjection`, `accountProjection`, `approvalProjection`, `reconcileProjection`). Set `inbox = projectInbox(events).items` so the snapshot is a flat list; the grouped form stays available from `projectInbox`. Build `portfolio` with `buildPortfolio`. `src/index.ts` re-exports all public names from `types.ts`, `projection.ts`, `inbox.ts`, `trades.ts`, `accounts.ts`, `approvals.ts`, `reconcile.ts`, `snapshot.ts` using `export type` for types and `export` for values.
+`clock.ts` compares `if (state.status === 'stopped') return state` before the switch, so terminality is one guard rather than a per-case rule. Cast `event.data` to the session-format payload interfaces; the projection does not re-validate a log (the JSONL reader already validated the envelope). Return new objects on every applied event and the previous object on skips, so `asOfSeq` cannot advance on an ignored tick.
 
-- [ ] **Step 4: Run test to verify it passes**
+`snapshot.ts` folds `clockProjection` in the same pass as the other five units and puts the result in `snapshot.clock`. An empty log gets `clock: clockProjection.initialState()`. `src/index.ts` re-exports all public names from `types.ts`, `projection.ts`, `inbox.ts`, `trades.ts`, `accounts.ts`, `approvals.ts`, `reconcile.ts`, `clock.ts`, `snapshot.ts` using `export type` for types and `export` for values.
 
-Run: `pnpm --filter dsh-invest-executor-session-projection exec vitest run tests/snapshot.spec.ts`
-Expected: PASS — 5 tests.
+Run: `pnpm --filter dsh-invest-executor-session-projection exec vitest run tests/clock.spec.ts tests/snapshot.spec.ts`
+Expected: PASS — 13 tests (7 clock + 6 snapshot).
 
-- [ ] **Step 5: Commit**
+Then run the package's full suite and typecheck:
+
+Run: `pnpm --filter dsh-invest-executor-session-projection exec vitest run`
+Expected: PASS (32 tests across seven files).
+
+Run: `pnpm --filter dsh-invest-executor-session-projection run typecheck`
+Expected: PASS.
+
+- [ ] **Step 6: Commit**
 
 ```bash
-git add packages/session/dsh-invest-executor-session-projection/src/snapshot.ts packages/session/dsh-invest-executor-session-projection/src/index.ts packages/session/dsh-invest-executor-session-projection/tests/snapshot.spec.ts
-git commit -m "feat(executor): aggregate executor session snapshot"
+git add packages/session/dsh-invest-executor-session-projection/src/clock.ts packages/session/dsh-invest-executor-session-projection/src/snapshot.ts packages/session/dsh-invest-executor-session-projection/src/index.ts packages/session/dsh-invest-executor-session-projection/tests/clock.spec.ts packages/session/dsh-invest-executor-session-projection/tests/snapshot.spec.ts
+git commit -m "feat(executor): project clock state into the session snapshot"
 ```

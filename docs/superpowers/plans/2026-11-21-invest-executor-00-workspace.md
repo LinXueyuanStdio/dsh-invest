@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make the 13 new executor packages first-class pnpm workspace members, with runnable manifests, TypeScript projects, Vitest projects, and a committed lockfile, without moving `packages/dsh-invest` or touching the five existing `dsh-invest-*` packages.
+**Goal:** Make the 14 new executor packages first-class pnpm workspace members, with runnable manifests, TypeScript projects, Vitest projects, and a committed lockfile, without moving `packages/dsh-invest` or touching the five existing `dsh-invest-*` packages.
 
-**Architecture:** Add one nested workspace glob (`packages/*/*`), then create thin package skeletons under `packages/core`, `packages/session`, `packages/client`, and `packages/api`. Every manifest exports `./src/index.ts` directly, so later plans and Vitest import package names without a build step. No source code is written here; this plan only makes the packages discoverable, typecheckable, and testable.
+**Architecture:** Add one nested workspace glob (`packages/*/*`), then create thin package skeletons under `packages/core`, `packages/session`, `packages/client`, and `packages/api` — fourteen of them, including `packages/core/dsh-invest-executor-clock`. Every manifest exports `./src/index.ts` directly, so later plans and Vitest import package names without a build step. No source code is written here; this plan only makes the packages discoverable, typecheckable, and testable.
 
 **Tech Stack:** pnpm 11.8.0 workspace globs, TypeScript 7.0.2 (`tsc --noEmit`), Vitest 3.2.4, Node `^22.19.0 || >=24.0.0`, React 18.3 for the three client packages.
 
-**Spec:** `docs/invest/index.html` §13.0 / §13.1 / §13.3 / §13.4 (step 0).
+**Spec:** `docs/invest/index.html` §06.1 (clock: one per session, `header.clock.schedule`, 16 event groups), §13.1 (14 new packages including `core/dsh-invest-executor-clock`), §13.4 (step 0). The 2026-11-21 changelog is explicit: "新建包总数 14；loop 依赖 core-clock，clock 先于 loop". The clock is an ordinary node package in every respect this plan covers; only its dependency edge is deferred to `08-core-clock`.
 
 ## Global Constraints
 
@@ -16,8 +16,9 @@
 - `packages/dsh-invest-{asset,home,market,pine,watchlist}` and every `integrations/dsh-invest-provider-*` package stay where they are.
 - Add `packages/*/*` while keeping `packages/*`; do not remove or reorder the existing entries.
 - The root `package.json` must not gain a `workspaces` field; `pnpm-workspace.yaml` remains the only member list.
-- All 13 new packages are `"private": true`, `"version": "0.1.0"`, `"type": "module"`, and export `./src/index.ts` (plus `./contract` for `dsh-invest-executor`). No `lib/` build or `files` list exists in these packages.
+- All 14 new packages are `"private": true`, `"version": "0.1.0"`, `"type": "module"`, and export `./src/index.ts` (plus `./contract` for `dsh-invest-executor`). No `lib/` build or `files` list exists in these packages.
 - A package that imports another workspace package declares it as `"workspace:*"` and imports it by package name; relative imports may not cross a package root.
+- The clock skeleton is the same shape as the other node packages but declares **no** `dependencies` and no `peerDependencies`: its real edge is `dsh-invest-executor-session-format` + `@deepseek-ai/dsh-util-time` (spec §13.1), and `08-core-clock` declares it when that package is filled in. A skeleton that guesses here would become a second source of truth for that edge.
 - Do not add runtime dependencies in this plan. The only devDependencies are `typescript ^7.0.2`, `vitest ^3.2.4`, `@types/node ^22.20.5`; client packages additionally get React devDeps.
 - Run every command from the repository root. Tests are always run through `pnpm --filter <package-name> exec vitest run ...`; the root has no Vitest install and `npx vitest` would download a different one.
 - After editing any manifest, run `pnpm install` at the root and commit the updated `pnpm-lock.yaml`. The lockfile is the evidence that each package is a workspace member with its own linked `node_modules`.
@@ -30,6 +31,7 @@
 - Adding `packages/*/*` must not hide or duplicate the existing flat `packages/*` members; `pnpm -r list` must show both groups.
 - `packages/dsh-invest` must still resolve at its old path, and its package name must remain `dsh-invest`.
 - A manifest whose `exports` points at `lib/` would make Vitest import a file that this plan never builds; every export must point at an existing `src/` file.
+- The clock skeleton must ship no `dependencies`/`peerDependencies` at this stage; after `08-core-clock` it may add only `dsh-invest-executor-session-format` and `@deepseek-ai/dsh-util-time`. Its `exports` must still point at `src/index.ts` — plan 14 imports it by name, so a skeleton that guesses a dep or a `lib/` path breaks the first consumer.
 - `dsh-invest-executor/contract` is imported by plan 14 and filled by plan 07; the subpath and its placeholder file must exist before either plan runs.
 - A client package typechecked as a Node package would reject `jsx`/DOM code later; the three client skeletons must already declare `jsx: "react-jsx"` and the DOM libs.
 
@@ -43,6 +45,7 @@
 | `pnpm-lock.yaml` | modify (generated) | Prove each new package is an installed importer | — |
 | `packages/core/dsh-invest-executor/` | create | Package skeleton; plan 07 fills it | `.` → `src/index.ts`; `./contract` → `src/contract.ts` |
 | `packages/core/dsh-invest-executor-loop/` | create | Package skeleton; plan 08 fills it | `.` → `src/index.ts` |
+| `packages/core/dsh-invest-executor-clock/` | create | Package skeleton; `08-core-clock` fills it (spec §06.1) | `.` → `src/index.ts` |
 | `packages/session/dsh-invest-executor-session/` | create | Package skeleton; plan 04 fills it | `.` → `src/index.ts` |
 | `packages/session/dsh-invest-executor-session-format/` | create | Package skeleton; plan 01 fills it | `.` → `src/index.ts` |
 | `packages/session/dsh-invest-executor-session-persistence/` | create | Package skeleton; plan 02 fills it | `.` → `src/index.ts` |
@@ -54,10 +57,10 @@
 | `packages/client/dsh-invest-executor-ticket/` | create | Package skeleton; plan 11 fills it | `.` → `src/index.ts` |
 | `packages/api/dsh-invest-executor-bridge/` | create | Package skeleton; plan 09 fills it | `.` → `src/index.ts` |
 | `packages/api/dsh-invest-executor-api/` | create | Package skeleton; plan 10 fills it | `.` → `src/index.ts` |
-| `packages/dsh-invest/tests/host/executor-workspace-layout.spec.ts` | create | Pin the workspace glob, all 13 manifests, tsconfig/Vitest configs, and lockfile importers | Vitest host project |
+| `packages/dsh-invest/tests/host/executor-workspace-layout.spec.ts` | create | Pin the workspace glob, all 14 manifests, tsconfig/Vitest configs, and lockfile importers | Vitest host project |
 | `packages/session/dsh-invest-executor-session-format/tests/smoke.spec.ts` | create | Prove a nested package can run its own Vitest project | Vitest node project |
 
-Each of the 13 package directories contains exactly: `package.json`, `tsconfig.json`, `tsconfig.tests.json`, `vitest.config.ts`, `src/index.ts` (plus `src/contract.ts` for `dsh-invest-executor`). Files are created by the task named below.
+Each of the 14 package directories contains exactly: `package.json`, `tsconfig.json`, `tsconfig.tests.json`, `vitest.config.ts`, `src/index.ts` (plus `src/contract.ts` for `dsh-invest-executor`). Files are created by the task named below.
 
 **Dependency direction after all plans land** (no cycle is allowed):
 
@@ -65,12 +68,15 @@ Each of the 13 package directories contains exactly: `package.json`, `tsconfig.j
 api        → core, session, bridge
 client     → api (+ client siblings composed by plan 13)
 core       → session/format, session/persistence, session/projection
-core-loop  → core, session
+core-loop  → core, session, clock
 session    → session/format, session/persistence
 persistence-jsonl → session/persistence, session/format
 persistence → session/format (types only)
 format     → nothing
+clock      → session/format, @deepseek-ai/dsh-util-time (declared by 08-core-clock; the skeleton declares nothing)
 ```
+
+`core-loop → clock` and `clock → session/format` follow spec §13.1 / §06.1 / the 2026-11-21 changelog ("loop 依赖 core-clock，clock 先于 loop"); plan 08 and `08-core-clock` must declare those edges themselves — this plan only creates the directory and must not pre-install them. The exact clock/loop/port contract that the host wiring consumes is quoted in plan 14's **Prerequisites** section.
 
 ---
 
@@ -132,11 +138,12 @@ git commit -m "chore(executor): allow nested workspace packages"
 
 ---
 
-### Task 2: Thirteen manifests and source placeholders
+### Task 2: Fourteen manifests and source placeholders
 
 **Files:**
 - Create: `packages/core/dsh-invest-executor/{package.json,src/index.ts,src/contract.ts}`
 - Create: `packages/core/dsh-invest-executor-loop/{package.json,src/index.ts}`
+- Create: `packages/core/dsh-invest-executor-clock/{package.json,src/index.ts}`
 - Create: `packages/session/dsh-invest-executor-session/{package.json,src/index.ts}`
 - Create: `packages/session/dsh-invest-executor-session-format/{package.json,src/index.ts}`
 - Create: `packages/session/dsh-invest-executor-session-persistence/{package.json,src/index.ts}`
@@ -152,8 +159,9 @@ git commit -m "chore(executor): allow nested workspace packages"
 
 **Interfaces:**
 - Consumes: Task 1's nested glob.
-- Produces: exactly these 13 package names, each equal to its directory basename:
-  `dsh-invest-executor`, `dsh-invest-executor-loop`, `dsh-invest-executor-session`,
+- Produces: exactly these 14 package names, each equal to its directory basename:
+  `dsh-invest-executor`, `dsh-invest-executor-loop`, `dsh-invest-executor-clock`,
+  `dsh-invest-executor-session`,
   `dsh-invest-executor-session-format`, `dsh-invest-executor-session-persistence`,
   `dsh-invest-executor-session-persistence-jsonl`, `dsh-invest-executor-session-projection`,
   `dsh-invest-executor-session-title`, `dsh-invest-executor-session-ui`,
@@ -168,6 +176,7 @@ Append to `executor-workspace-layout.spec.ts`:
 const executorPackages = [
   'packages/core/dsh-invest-executor',
   'packages/core/dsh-invest-executor-loop',
+  'packages/core/dsh-invest-executor-clock',
   'packages/session/dsh-invest-executor-session',
   'packages/session/dsh-invest-executor-session-format',
   'packages/session/dsh-invest-executor-session-persistence',
@@ -188,9 +197,11 @@ type Manifest = {
   type?: string;
   exports?: Record<string, { types?: string; import?: string }>;
   scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
 };
 
-test('all 13 executor manifests are private source-exporting packages', async () => {
+test('all 14 executor manifests are private source-exporting packages', async () => {
   const names = new Set<string>();
   for (const dir of executorPackages) {
     const pkg = JSON.parse(await readFile(join(root, dir, 'package.json'), 'utf8')) as Manifest;
@@ -209,7 +220,17 @@ test('all 13 executor manifests are private source-exporting packages', async ()
     expect(pkg.exports?.['.']?.types, dir).toBe('./src/index.ts');
     await readFile(join(root, dir, 'src/index.ts'), 'utf8');
   }
-  expect(names.size).toBe(13);
+  expect(names.size).toBe(14);
+});
+
+test('the clock skeleton only carries its two declared edges', async () => {
+  const pkg = JSON.parse(
+    await readFile(join(root, 'packages/core/dsh-invest-executor-clock/package.json'), 'utf8'),
+  ) as Manifest;
+  expect(pkg.exports?.['.']?.import).toBe('./src/index.ts');
+  const allowed = new Set(['dsh-invest-executor-session-format', '@deepseek-ai/dsh-util-time']);
+  for (const name of Object.keys(pkg.dependencies ?? {})) expect(allowed.has(name)).toBe(true);
+  expect(pkg.peerDependencies ?? {}).toEqual({});
 });
 
 test('dsh-invest-executor exposes the contract-only subpath used by plan 14', async () => {
@@ -279,13 +300,15 @@ inside `exports`. The three `packages/client/*` manifests add:
 
 Every `src/index.ts` contains exactly `export {};`, and `packages/core/dsh-invest-executor/src/contract.ts` also contains `export {};`. Later plans replace these placeholder files; they are the only files this plan puts under `src/`.
 
+`packages/core/dsh-invest-executor-clock/package.json` is the same non-client manifest, with `"name": "dsh-invest-executor-clock"`, `exports["."]` pointing at `./src/index.ts`, and **no** `dependencies` or `peerDependencies` key at all (the two clock edges arrive only with `08-core-clock`). Its real dependency edge per spec §13.1 — `dsh-invest-executor-session-format` and `@deepseek-ai/dsh-util-time`, with the clock's event sink typed from the format package (see plan 14's **Prerequisites**) — is declared by `08-core-clock` when that package is filled in. Do not pre-install it here, and do not add a `./contract` subpath to this package.
+
 Do not run `pnpm add`; these manifests are hand-written so the version ranges match the rest of the repository.
 
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/host/executor-workspace-layout.spec.ts`
 
-Expected: PASS (4 tests).
+Expected: PASS (5 tests).
 
 - [ ] **Step 5: Commit**
 
@@ -302,7 +325,7 @@ git commit -m "chore(executor): scaffold nested workspace packages"
 - Create: `packages/core/dsh-invest-executor/tsconfig.json`
 - Create: `packages/core/dsh-invest-executor/tsconfig.tests.json`
 - Create: `packages/core/dsh-invest-executor/vitest.config.ts`
-- Create: the same three files in the other 12 package directories
+- Create: the same three files in the other 13 package directories
 - Create: `packages/session/dsh-invest-executor-session-format/tests/smoke.spec.ts`
 - Test: extend `packages/dsh-invest/tests/host/executor-workspace-layout.spec.ts`
 
@@ -420,6 +443,8 @@ export default defineConfig({
 
 Client-package `vitest.config.ts`: same with `include: ['tests/**/*.spec.{ts,tsx}']` and `environment: 'jsdom'`.
 
+`packages/core/dsh-invest-executor-clock` takes the node config like the other `packages/core` members — no `jsx`, no DOM libs, `include: ["src/**/*.ts"]`. Nothing about its TypeScript setup is special; the task test iterates over every non-client package, so the clock is covered without a separate branch.
+
 Create `packages/session/dsh-invest-executor-session-format/tests/smoke.spec.ts`:
 
 ```ts
@@ -435,7 +460,7 @@ test('the skeleton package loads through its own Vitest project', () => {
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/host/executor-workspace-layout.spec.ts`
 
-Expected: PASS (6 tests).
+Expected: PASS (7 tests).
 
 - [ ] **Step 5: Commit**
 
@@ -454,7 +479,7 @@ git commit -m "chore(executor): add strict tsconfig and vitest projects"
 
 **Interfaces:**
 - Consumes: Tasks 1–3.
-- Produces: `node_modules` links for all 13 packages; each package runs `vitest` and `tsc` on its own.
+- Produces: `node_modules` links for all 14 packages; each package runs `vitest` and `tsc` on its own.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -480,13 +505,13 @@ Expected: FAIL — `expected '...' to contain "\n  packages/core/dsh-invest-exec
 
 Run: `pnpm install` from the repository root.
 
-Expected: the command exits 0 and modifies `pnpm-lock.yaml` by adding 13 new `importers:` entries. It creates `node_modules` inside each new package. Do not pass `--filter`; pnpm must resolve the whole workspace once.
+Expected: the command exits 0 and modifies `pnpm-lock.yaml` by adding 14 new `importers:` entries. It creates `node_modules` inside each new package. Do not pass `--filter`; pnpm must resolve the whole workspace once.
 
 - [ ] **Step 4: Run the tests and the toolchain**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/host/executor-workspace-layout.spec.ts`
 
-Expected: PASS (7 tests).
+Expected: PASS (8 tests).
 
 Run: `pnpm --filter dsh-invest-executor-session-format exec vitest run tests/smoke.spec.ts`
 
@@ -500,7 +525,7 @@ Expected: exit 0, no output.
 
 Run: `pnpm -r list --depth -1`
 
-Expected: output contains all 13 executor names plus `dsh-invest`, `dsh-invest-asset`, `dsh-invest-home`, `dsh-invest-market`, `dsh-invest-pine`, `dsh-invest-watchlist`, and every provider. If a name is missing, the manifest name and directory basename disagree — fix the manifest, do not add a second glob.
+Expected: output contains all 14 executor names (including `dsh-invest-executor-clock`) plus `dsh-invest`, `dsh-invest-asset`, `dsh-invest-home`, `dsh-invest-market`, `dsh-invest-pine`, `dsh-invest-watchlist`, and every provider. If a name is missing, the manifest name and directory basename disagree — fix the manifest, do not add a second glob.
 
 - [ ] **Step 6: Commit**
 

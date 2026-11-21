@@ -2,21 +2,25 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Expose the transport-neutral executor-session read model: one `ExecutorSessionView` snapshot, one `submit` entry, and one ordered `ExecutorViewEvent` stream — plus the host route adapter that maps them to HTTP/SSE.
+**Goal:** Expose the transport-neutral executor-session read model: one `ExecutorSessionView` snapshot (including its clock state), one `submit` entry, and one ordered `ExecutorViewEvent` stream — plus the host route adapter that maps them to HTTP/SSE.
 
-**Architecture:** `view.ts` owns the wire types and a pure `createExecutorSessionView`; it maps the session header, the folded projection, and the Bridge action catalog into UI-facing models and never carries an `ExecutorEvent` through. `api.ts` composes a `Bridge`, an `ExecutorSessionSource`, and the projection/title folds into `snapshot`/`submit`/`eventStream`. `routes.ts` is the only HTTP shape: it dispatches three paths, emits SSE frames, and adds no second action path. The client reads this package and never reads `session.v1.jsonl`.
+**Architecture:** `view.ts` owns the wire types and a pure `createExecutorSessionView`; it maps the session header, the folded projection (including the clock state), and the Bridge action catalog into UI-facing models and never carries an `ExecutorEvent` through. `api.ts` composes a `Bridge`, an `ExecutorSessionSource`, and the projection/title folds into `snapshot`/`submit`/`eventStream`. `routes.ts` is the only HTTP shape: it dispatches three paths, emits SSE frames, and adds no second action path. The client reads this package and never reads `session.v1.jsonl`; it also never receives a `clock/*` event, only the derived `ClockView`.
 
 **Tech Stack:** TypeScript 7, Vitest 3, `dsh-invest-executor` contract types, `dsh-invest-executor-session-format` events, `dsh-invest-executor-session-projection` fold, `dsh-invest-executor-session-title` title reducer, `dsh-invest-executor-bridge` adapter.
 
 **Spec:** `docs/invest/index.html` §05.7/§07.4/§08.3/§08.6/§11.2 I9.
 
+**Spec delta:** §08.3 now names `ClockView` with exactly these seven fields and keeps the schedule off the wire. This plan pins the builder defaults for a missing clock, the `ProjectedClock` mapping in `snapshot-map.ts`, the `clock` SSE patch section, and the serialized-wire guard. `docs/invest/index.html` is intentionally not edited in this round.
+
 ## Global Constraints
 
-- The client receives view models + deltas, never raw `session.v1.jsonl` envelopes. No `events`/`log`/`raw` field may appear on the wire, and no route may return a persisted event.
+- The client receives view models + deltas, never raw `session.v1.jsonl` envelopes. No `events`/`log`/`raw` field may appear on the wire, no route may return a persisted event, and no `clock/*` string may appear in a serialized view.
 - `ExecutorSessionView` carries `asOfSeq`; every SSE frame's `asOfSeq` is strictly increasing. A duplicate or late `seq` is skipped, never applied backwards.
 - A missing session is a typed `not-found`, never an empty snapshot.
 - Every submission goes through `Bridge.submit`; `submit` does not fabricate an inbox row (the loop claims it and the log reflects it).
 - Approval pending is `pendingInteraction`; the result lives in `action/result.approval`. There is no `approval/*` event.
+- Clock state is display state: `ExecutorSessionView.clock` has exactly `status`, `scheduleKind`, `nextAt`, `lastTickAt`, `lastCause`, `coalescedCount`, `barCount`. The full `ClockSchedule` (cron expression / rrule) never crosses the wire, because the client must not evaluate recurrence.
+- A missing clock projection is an idle clock (`null` schedule/timestamps/cause, `0` counts), never a fabricated `every` schedule and never a fabricated tick time.
 - No FX conversion anywhere. Per-account currency and per-account portfolio slices are preserved; a mixed portfolio reports `currency: 'mixed'`.
 - `view.ts` imports only types. No `node:` import, no filesystem, no DOM, no React in this package.
 - Do not rename `ExecutionFacet`, `TradingExecutor`, `ActionCall`, `ActionListing`, `ExecutorEvent`, `ExecutorSessionSnapshot`, or any other core/API type. New fields are additive.
@@ -28,6 +32,8 @@
 - A late/duplicate `seq` must not regress `asOfSeq` or replace a newer section.
 - An approval result must replace the pending row for the same `actionId`, not append a second row.
 - A paper account and a live account with the same instrument must stay separate in `positions` and `portfolio.byAccount`.
+- A clock projection with no schedule must surface `scheduleKind: null`, never `'every'`; a stopped clock must stay stopped in the view.
+- An empty clock tick followed by a later clock tick must still produce strictly increasing `asOfSeq`; each clock patch carries only `clock` + `asOfSeq`.
 - `snapshot()` must survive both a `Record<id, T>` and an array projection shape (`orders`/`positions`/`accounts`/`inbox`/`approvals`/`reconcile`), because §08.3 keys projections by id while a cold read may hand back a list.
 
 ## File Structure
@@ -36,9 +42,9 @@
 |---|---|---|---|
 | `packages/api/dsh-invest-executor-api/package.json` | plan 00's skeleton manifest, plus `dependencies` on `dsh-invest-executor`, `dsh-invest-executor-session-format`, `dsh-invest-executor-session-projection`, `dsh-invest-executor-session-title`, `dsh-invest-executor-bridge`, `dsh-invest-executor-session` (`workspace:*`) | — | — |
 | `.../tsconfig.json` / `tsconfig.tests.json` / `vitest.config.ts` | created by plan 00 (node project, `tests/**/*.spec.ts`); this plan does not recreate them | — | — |
-| `src/view.ts` | wire types; `readList`; `createExecutorSessionView`; `pendingInboxOf`; `derivePortfolio` | `dsh-invest-executor` (types), `dsh-invest-executor-session-format` (header), nothing else | `ExecutorSessionView`, `ExecutorView`, `AccountView`, `ActionView`, `InboxView`, `OrderView`, `FillView`, `PositionView`, `PortfolioView`, `ApprovalView`, `ReconcileView`, `ActionCapabilities`, `ProjectedSession` + `Projected*` read-model subset, `ExecutorApiError`, `createExecutorSessionView`, `pendingInboxOf` |
+| `src/view.ts` | wire types; `readList`; `createExecutorSessionView`; `pendingInboxOf`; `derivePortfolio` | `dsh-invest-executor` (types), `dsh-invest-executor-session-format` (header), nothing else | `ExecutorSessionView`, `ExecutorView`, `AccountView`, `ActionView`, `InboxView`, `OrderView`, `FillView`, `PositionView`, `PortfolioView`, `ApprovalView`, `ReconcileView`, `ClockView`, `ClockScheduleKind`, `ActionCapabilities`, `ProjectedSession` + `Projected*` read-model subset (including `ProjectedClock`), `ExecutorApiError`, `createExecutorSessionView`, `pendingInboxOf` |
 | `src/source.ts` | `ExecutorSessionSource` / `ExecutorSessionRecord` contract + the event→status/title folds | `dsh-invest-executor-session-format`, `dsh-invest-executor-session-title` | `ExecutorSessionSource`, `ExecutorSessionRecord`, `ExecutorSessionStatus`, `foldStatus`, `foldTitle` |
-| `src/snapshot-map.ts` | the one adapter from `ExecutorSessionSnapshot` (numbers, `Record`s, projection-only fields) to the wire-normalized `ProjectedSession` (decimal strings, lists) | `dsh-invest-executor-session-projection` (types), `src/view.ts` | `toProjectedSession`, `decimalString` |
+| `src/snapshot-map.ts` | the one adapter from `ExecutorSessionSnapshot` (numbers, `Record`s, projection-only clock fields) to the wire-normalized `ProjectedSession` (decimal strings, lists) | `dsh-invest-executor-session-projection` (types), `src/view.ts` | `toProjectedSession`, `decimalString` |
 | `src/api.ts` | `snapshot`/`submit`/`eventStream`; patch-section mapping; monotonic seq gate | `src/view.ts`, `src/source.ts`, `dsh-invest-executor-bridge`, `dsh-invest-executor-session-projection` | `ExecutorSessionApi`, `ExecutorViewEvent`, `ExecutorApiOptions`, `createExecutorSessionApi`, `PATCH_SECTIONS` |
 | `src/routes.ts` | path matcher, body validation, `createExecutorSessionRoutes`, `registerExecutorSessionRoutes`, `toSseFrames` | `src/api.ts` | `ExecutorRouteRegistrar`, `ExecutorRouteRequest`, `ExecutorRouteReply`, `createExecutorSessionRoutes`, `registerExecutorSessionRoutes`, `toSseFrames` |
 | `src/index.ts` | barrel: re-export the public names above, nothing else | all of the above | same names |
@@ -160,8 +166,21 @@ export interface ReconcileView {
   /** 日志 seq；聊天排序用它，当没有墙钟时间时。 */
   seq?: number
 }
+export type ClockScheduleKind = 'every' | 'cron' | 'rrule'
+export interface ClockView {
+  /** idle = 日志里还没有 clock/started；stopped = 终态，之后的 tick 不再改它。 */
+  status: 'idle' | 'running' | 'stopped'
+  /** null = 投影没有 schedule；绝不编一个 'every'。cron/rrule 的原文不上 wire。 */
+  scheduleKind: ClockScheduleKind | null
+  nextAt: number | null
+  lastTickAt: number | null
+  lastCause: 'schedule' | 'bar' | 'restart' | 'manual' | null
+  coalescedCount: number
+  barCount: number
+}
 export interface ExecutorSessionView {
   executorSessionId: string; asOfSeq: number; status: ExecutorSessionStatus; title: string
+  clock: ClockView
   accounts: readonly AccountView[]
   executors: readonly ExecutorView[]
   actions: readonly ActionView[]
@@ -191,9 +210,20 @@ export interface ProjectedAccount { executorId: string; accountId: string; mode:
 export interface ProjectedApproval { actionId: string; target: ActionTarget; deadline: number; policy: string; order?: string; notional?: string; reason?: string; outcome?: 'approved' | 'rejected' | 'timeout'; decidedBy?: string; decisionSource?: string }
 export interface ProjectedReconcile { status: 'started' | 'drift' | 'assigned' | 'resolved' | 'failed'; executorId: string; accountId: string; diff: readonly { field: string; local: string; exchange?: string; external?: string }[]; source?: 'session' | 'external' | 'reconciled'; resolvedBy?: string; seq?: number }
 export interface ProjectedPortfolio { currency?: string; equity?: string; unrealizedPnl?: string; exposure?: string }
+/** 投影 clock 的 wire 形态；字段缺省由 builder 补 idle 默认值，绝不补 schedule。 */
+export interface ProjectedClock {
+  status: 'idle' | 'running' | 'stopped'
+  scheduleKind?: ClockScheduleKind
+  nextAt?: number
+  lastTickAt?: number
+  lastCause?: 'schedule' | 'bar' | 'restart' | 'manual'
+  coalescedCount?: number
+  barCount?: number
+}
 
 export interface ProjectedSession {
   asOfSeq: number
+  clock?: ProjectedClock
   inbox: ProjectedCollection<ProjectedInboxItem>
   orders: ProjectedCollection<ProjectedOrder>
   fills?: ProjectedCollection<ProjectedFill>
@@ -237,6 +267,7 @@ import type { ActionListingWithCapabilities, ProjectedSession } from '../src/vie
 
 export const header: ExecutorSessionHeader = {
   type: 'executor-session', version: 1, executorSessionId: 'es_1', createdAt: 1, origin: 'agent',
+  clock: { schedule: { kind: 'every', everyMs: 60_000 } },
   compose: {
     executors: [
       { executorId: 'e-perp', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a-perp', venue: 'binance', accountRef: 'vault:binance-paper' },
@@ -283,6 +314,10 @@ export const projected: ProjectedSession = {
   ],
   reconcile: [],
   portfolio: { equity: '233292', unrealizedPnl: '104.56', exposure: '3421' },
+  clock: {
+    status: 'running', scheduleKind: 'every', nextAt: 60_000,
+    lastTickAt: 59_000, lastCause: 'bar', coalescedCount: 1, barCount: 2,
+  },
 }
 
 ```
@@ -324,12 +359,28 @@ describe('executor session view', () => {
       ['order.place', 'e-hk', 'a-hk', 'live'],
     ])
     expect(v.asOfSeq).toBe(3)
+    expect(v.clock).toEqual({
+      status: 'running', scheduleKind: 'every', nextAt: 60_000,
+      lastTickAt: 59_000, lastCause: 'bar', coalescedCount: 1, barCount: 2,
+    })
     expect(v.portfolio).toMatchObject({ openOrders: 2, pendingApprovals: 1, currency: 'mixed' })
     expect(v.portfolio.byAccount.map((s) => [s.accountId, s.currency, s.equity])).toEqual([
       ['a-perp', 'USDT', '10842.20'],
       ['a-hk', 'HKD', '42500'],
     ])
     expect(v.executors.map((e) => [e.executorId, e.health])).toEqual([['e-perp', 'ok'], ['e-hk', 'degraded']])
+  })
+
+  it('defaults a missing clock projection to idle instead of inventing a schedule', () => {
+    const v = createExecutorSessionView({
+      executorSessionId: header.executorSessionId, header, title: 't', status: 'created', asOfSeq: 0,
+      actions: [], now: 0,
+      snapshot: { ...projected, asOfSeq: 0, clock: undefined },
+    })
+    expect(v.clock).toEqual({
+      status: 'idle', scheduleKind: null, nextAt: null,
+      lastTickAt: null, lastCause: null, coalescedCount: 0, barCount: 0,
+    })
   })
 
   it('never invents an equity or a currency for an account without a snapshot', () => {
@@ -396,6 +447,7 @@ Builder rules (each is pinned by the test above):
 6. `portfolio`: `openOrders` = orders whose status is in `OPEN_ORDER_STATUSES = ['new','intent','submitted','ack','partial']`; `pendingApprovals` = approvals without `outcome`; `currency` derived from account currencies (`''`/single/`'mixed'`); `byAccount` is one slice per header executor, never summed and never converted.
 7. `reconcile`: `external` = `external ?? exchange ?? ''` and the original diff array is preserved (resolved keeps it).
 8. Reject a listing whose executor target is not in the header with `ExecutorApiError('foreign-action-target', ...)`: a view must never show an action it cannot attribute.
+9. `clock`: `status` defaults `'idle'`; `scheduleKind` is `snapshot.clock?.scheduleKind ?? null` (never a default `'every'`); `nextAt`/`lastTickAt`/`lastCause` default `null`; `coalescedCount`/`barCount` default `0`. The builder copies the projection's clock values and never derives a tick time, a schedule kind, or a next occurrence. The full `ClockSchedule` is not part of `ClockView` and must not be read here.
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -483,6 +535,7 @@ Mapping rules (each is deliberate; Step 1's projection test pins accounts/orders
 - `approvals`: join `snapshot.inbox` by `actionId`; `order` = `formatOrderArgs(item.args)`, `reason` = `item.rationale`, `notional` = `''`; these are optional in `ApprovalView` because `ApprovalState` does not retain the risk assessment's reason.
 - `reconcile`: `diff` maps `{ field, local, external: exchange ?? external ?? '' }`; `seq` = `asOfSeq`; the diff array is never emptied by `resolved`.
 - `portfolio`: `currency` = `mixedCurrency ? 'mixed' : currency`; `equity` via `decimalString`; `unrealizedPnl`/`exposure` are `''`. `byAccount` is derived later by `createExecutorSessionView` from `accounts`, not from the projection's slices.
+- `clock`: map `snapshot.clock.status`; `scheduleKind` = `snapshot.clock.schedule?.kind` (omit when `schedule` is `null`); `nextAt`/`lastTickAt`/`lastCause` copied only when the projection has them; `coalescedCount`/`barCount` are numbers (default `0`). Never map the schedule object itself, and never derive `nextAt` from `everyMs`. An empty log yields `{ status: 'idle', coalescedCount: 0, barCount: 0 }` and nothing else.
 
 `formatOrderArgs(args)` returns `'<side> <qty> <instrument> · <type> <price>'` (omitting absent parts) for an object arg and `undefined` otherwise. It is display formatting only; it never converts a unit or a currency.
 
@@ -546,10 +599,8 @@ import { createExecutorSessionApi } from '../src/api.ts'
 import { toProjectedSession } from '../src/snapshot-map.ts'
 import { ExecutorApiError } from '../src/view.ts'
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection'
-import { bridgeOf, event, header, listing, projected, recordOf, sourceWith } from './fixtures.ts'
-
 import { ExecutorApiError } from '../src/view.ts'
-import { bridgeOf, event, header, listing, projected, recordOf, sourceWith } from './fixtures.ts'
+import { bridgeOf, event, header, listing, recordOf, sourceWith } from './fixtures.ts'
 
 it('folds title/status from the log and returns a typed not-found', async () => {
   const api = createExecutorSessionApi({
@@ -568,6 +619,10 @@ it('folds title/status from the log and returns a typed not-found', async () => 
   expect(view.status).toBe('stopped')
   expect(view.asOfSeq).toBe(5)
   expect(view.actions).toHaveLength(1)
+  expect(view.clock).toEqual({
+    status: 'idle', scheduleKind: null, nextAt: null,
+    lastTickAt: null, lastCause: null, coalescedCount: 0, barCount: 0,
+  })
 
   await expect(api.snapshot('es_missing')).rejects.toMatchObject({ code: 'not-found' })
   await expect(api.snapshot('es_missing')).rejects.toBeInstanceOf(ExecutorApiError)
@@ -580,6 +635,8 @@ it('maps the real projection into wire-normalized records without inventing fiel
     event(3, 'order/intent', { clientOrderId: 'c1', executorId: 'e-perp', accountId: 'a-perp', mode: 'paper', instrument: 'BTCUSDT', qty: 0.05, price: 68420, status: 'intent' }),
     event(4, 'fill/fill', { fillId: 'f1', clientOrderId: 'c1', executorId: 'e-perp', accountId: 'a-perp', mode: 'paper', instrument: 'BTCUSDT', side: 'buy', qty: 0.05, price: 68420, fee: 1.71, source: 'session' }),
     event(5, 'risk/assess', { actionId: 'act-1', verdict: 'ask', policy: 'human-approval', deadline: 600000 }),
+    event(6, 'clock/started', { schedule: { kind: 'every', everyMs: 60_000 }, nextAt: 60_000 }),
+    event(7, 'clock/tick', { at: 60_000, scheduledAt: 60_000, cause: 'schedule', coalescedCount: 0, barCount: 1 }),
   ]
   const mapped = toProjectedSession(projectExecutorSession(events), header)
   expect(mapped.accounts).toEqual([
@@ -593,6 +650,25 @@ it('maps the real projection into wire-normalized records without inventing fiel
     order: 'buy 0.05 BTCUSDT · limit 68420', reason: '手动补仓', notional: '',
   })
   expect(mapped.portfolio).toMatchObject({ currency: 'USDT', equity: '10842.2', unrealizedPnl: '', exposure: '' })
+  expect(mapped.clock).toEqual({
+    status: 'running', scheduleKind: 'every', nextAt: 60_000,
+    lastTickAt: 60_000, lastCause: 'schedule', coalescedCount: 0, barCount: 1,
+  })
+  expect(mapped.clock).not.toHaveProperty('schedule')
+})
+
+it('maps a stopped clock without synthesizing the next occurrence', () => {
+  const events = [
+    event(1, 'clock/started', { schedule: { kind: 'every', everyMs: 60_000 }, nextAt: 60_000 }),
+    event(2, 'clock/tick', { at: 60_000, scheduledAt: 60_000, cause: 'bar', coalescedCount: 1, barCount: 2 }),
+    event(3, 'clock/stopped', { reason: 'session-stopped' }),
+  ]
+  const mapped = toProjectedSession(projectExecutorSession(events), header)
+  expect(mapped.clock).toMatchObject({
+    status: 'stopped', scheduleKind: 'every', lastTickAt: 60_000,
+    lastCause: 'bar', coalescedCount: 1, barCount: 2,
+  })
+  expect(mapped.clock).not.toHaveProperty('nextAt')
 })
 
 it('does not invent an inbox row on submit', async () => {
@@ -668,6 +744,7 @@ export interface ExecutorSessionApi {
 ```ts
 {
   session: ['status'],
+  clock: ['clock'],
   title: ['title'],
   action: ['actions', 'inbox', 'approvals'],
   order: ['orders', 'portfolio'],
@@ -677,6 +754,8 @@ export interface ExecutorSessionApi {
   reconcile: ['reconcile'],
 }
 ```
+
+A clock patch is therefore `{ asOfSeq, clock }` and nothing else: the client replaces its clock display without touching accounts, orders, or the chat.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -699,6 +778,9 @@ it('emits one replace then strictly increasing patches and skips late/duplicate 
       actionCall(3),
       actionCall(3),
       event(2, 'title/title', { text: '迟到的标题', source: 'auto' }),
+      event(4, 'clock/started', { schedule: { kind: 'every', everyMs: 60_000 }, nextAt: 60_000 }),
+      event(5, 'clock/tick', { at: 60_000, scheduledAt: 60_000, cause: 'schedule', coalescedCount: 0, barCount: 0 }),
+      event(6, 'clock/tick', { at: 120_000, scheduledAt: 120_000, cause: 'bar', coalescedCount: 1, barCount: 2 }),
     ])),
     now: () => 0,
   })
@@ -712,11 +794,30 @@ it('emits one replace then strictly increasing patches and skips late/duplicate 
     { seq: 1, type: 'view/replace' },
     { seq: 2, type: 'view/patch' },
     { seq: 3, type: 'view/patch' },
+    { seq: 4, type: 'view/patch' },
+    { seq: 5, type: 'view/patch' },
+    { seq: 6, type: 'view/patch' },
   ])
   expect(patches[0]).toMatchObject({ title: '会话', asOfSeq: 2 })
   expect(patches[1]!.asOfSeq).toBe(3)
   expect(Object.keys(patches[1]!).sort()).toEqual(['actions', 'approvals', 'asOfSeq', 'inbox'])
   expect((patches[1] as { title?: string }).title).toBeUndefined()
+
+  // 两个 clock patch 都只带 clock + asOfSeq：空 tick 之后 asOfSeq 仍然单调。
+  expect(patches.map((patch) => patch.asOfSeq)).toEqual([2, 3, 4, 5, 6])
+  expect(patches[2]).toMatchObject({
+    asOfSeq: 4,
+    clock: { status: 'running', scheduleKind: 'every', nextAt: 60_000, lastTickAt: null },
+  })
+  expect(patches[3]).toMatchObject({
+    asOfSeq: 5,
+    clock: { lastTickAt: 60_000, lastCause: 'schedule', coalescedCount: 0, barCount: 0 },
+  })
+  expect(patches[4]).toMatchObject({
+    asOfSeq: 6,
+    clock: { lastTickAt: 120_000, lastCause: 'bar', coalescedCount: 1, barCount: 2 },
+  })
+  expect(Object.keys(patches[4]!).sort()).toEqual(['asOfSeq', 'clock'])
 })
 
 it('rejects a malformed fromSeq and a missing session', async () => {
@@ -729,7 +830,7 @@ it('rejects a malformed fromSeq and a missing session', async () => {
 
 it('maps every event group to a section list', () => {
   expect(Object.keys(PATCH_SECTIONS).sort()).toEqual(
-    ['account', 'action', 'fill', 'order', 'position', 'reconcile', 'session', 'title'],
+    ['account', 'action', 'clock', 'fill', 'order', 'position', 'reconcile', 'session', 'title'],
   )
 })
 ```
@@ -939,13 +1040,17 @@ describe('executor api boundary', () => {
       asOfSeq: 3, actions: [listing()], snapshot: projected, now: 0,
     })
     expect(Object.keys(view).sort()).toEqual([
-      'accounts', 'actions', 'approvals', 'asOfSeq', 'executors', 'fills',
+      'accounts', 'actions', 'approvals', 'asOfSeq', 'clock',
+      'executorSessionId', 'executors', 'fills',
       'inbox', 'orders', 'portfolio', 'positions', 'reconcile',
-      'executorSessionId', 'status', 'title',
+      'status', 'title',
     ])
     const wire = JSON.stringify(view)
     expect(wire).not.toContain('"ignorable"')
     expect(wire).not.toContain('"type":"action/call"')
+    expect(wire).not.toContain('"clock/')
+    expect(wire).not.toContain('"expression"')
+    expect(wire).not.toContain('"rrule"')
     expect((view as unknown as Record<string, unknown>)['events']).toBeUndefined()
     expect((view as unknown as Record<string, unknown>)['log']).toBeUndefined()
   })

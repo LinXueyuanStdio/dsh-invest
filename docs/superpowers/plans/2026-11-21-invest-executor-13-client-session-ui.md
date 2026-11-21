@@ -23,6 +23,7 @@
 - Order history and fill history are flat rows with four filters each; no card-in-card, no table.
 - Responsive: 1440 / 1024 / 390 have no horizontal overflow; ≤1000 hides the main agent column, ≤560 wraps the title, scrolls tabs horizontally, and stacks the ticket (book below submit). All rules are container queries, never viewport media queries.
 - Touch targets ≥40px, inputs ≥16px, no autofocus.
+- `sessionView()` fills every required `ExecutorSessionView` field, including `clock: ClockView` (plan 10 declares it as required, not optional). No UI surface in this plan reads clock; the fixture carries the seven clock fields only so the package typechecks against the API wire contract.
 
 ## Review Focus
 
@@ -54,7 +55,7 @@
 | `src/SessionShell.tsx` | the four-part skeleton | all of the above | `SessionShellProps`, `SessionShell` |
 | `src/styles.ts` | `SESSION_UI_CSS` + `ensureSessionUiStyles()` | DOM only | `SESSION_UI_CSS`, `ensureSessionUiStyles` |
 | `src/index.ts` | barrel | all | all names above |
-| `tests/helpers.ts` | session view fixture + mount kit | api | `sessionView()`, `executor()`, `account()`, `mount`, `flush` |
+| `tests/helpers.ts` | session view fixture (including the required `ClockView`) + mount kit | api | `sessionView()`, `executor()`, `account()`, `mount`, `flush` |
 | `tests/state.spec.ts` | Task 1 | | |
 | `tests/header-tabs.spec.tsx` | Task 2 | | |
 | `tests/composer.spec.tsx` | Task 3 | | |
@@ -201,6 +202,12 @@ export function sessionView(): ExecutorSessionView {
   ]
   return {
     executorSessionId: 'es_1', asOfSeq: 2, status: 'running', title: '多市场组合',
+    // plan 10 的 ClockView 是 ExecutorSessionView 的必填字段；UI 不渲染它，fixture 仍要补齐七个字段。
+    clock: {
+      status: 'running', scheduleKind: 'every',
+      nextAt: 60_000, lastTickAt: 2, lastCause: 'schedule',
+      coalescedCount: 0, barCount: 0,
+    },
     executors, accounts,
     actions: [
       actionView('e1', 'a1', 'perp', 'binance', 'paper'),
@@ -232,6 +239,8 @@ export function sessionView(): ExecutorSessionView {
     reconcile: [],
   }
 }
+
+`clock` is not optional: plan 10 declares `ExecutorSessionView.clock: ClockView` (no `?`), so every `sessionView()` caller would fail typecheck without it. The fixture pins `status: 'running'` with a `scheduleKind: 'every'`; `nextAt`/`lastTickAt`/`lastCause`/`coalescedCount`/`barCount` only need to satisfy the required shape. No component in this plan reads clock — the UI stays a projection of title/executors/accounts/actions/orders/fills/positions/portfolio/approvals.
 
 /** 确保有且只有一条待决审批；已决定的那条被替换回 pending。 */
 export function withPendingApproval(view: ExecutorSessionView): ExecutorSessionView {

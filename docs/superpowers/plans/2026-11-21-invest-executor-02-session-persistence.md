@@ -21,6 +21,7 @@
 - Session ids are opaque strings; the backend owns encoding. The in-memory adapter must not interpret them.
 - `read` and `list` return detached data: mutating a caller's input array or a returned event must not change stored state.
 - The package has one workspace dependency, `dsh-invest-executor-session-format` (`workspace:*`), used for the header/event types and for validating the header in `sampleHeader`.
+- `ExecutorSessionHeader.clock: ExecutorSessionClock` is required (`{ schedule: ClockSchedule }`). `sampleHeader` supplies `clock: { schedule: { kind: 'every', everyMs: 60_000 } }`; a `version: 1` header that lacks `clock` is rejected by `parseExecutorSessionHeader` as `invalid-header`. There is no pre-clock header version to migrate, and persistence performs neither a migration nor a default — the only creation-time default is plan 01's `resolveSessionClock`, which runs in the header builder before `create`.
 
 ## Review Focus
 
@@ -154,7 +155,7 @@ git commit -m "feat(executor): define session persistence contract"
 - Consumes: `ExecutorSessionPersistence`, `PersistenceError`, `ExecutorSessionHeader`, `ExecutorEvent`.
 - Produces:
   - `createMemoryExecutorSessionPersistence(): ExecutorSessionPersistence`
-  - `sampleHeader(executorSessionId?: string, createdAt?: number): ExecutorSessionHeader` — a valid one-executor header used by every persistence test in plans 02–04.
+  - `sampleHeader(executorSessionId?: string, createdAt?: number): ExecutorSessionHeader` — a valid one-executor header, including the required `clock` schedule, used by every persistence test in plans 02–04.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -258,6 +259,7 @@ export function sampleHeader(executorSessionId = 'es_1', createdAt = 17625961800
     executorSessionId,
     createdAt,
     origin: 'human',
+    clock: { schedule: { kind: 'every', everyMs: 60_000 } },
     compose: { executors: [{
       executorId: 'exec-1',
       pluginId: 'binance',
@@ -271,6 +273,8 @@ export function sampleHeader(executorSessionId = 'es_1', createdAt = 17625961800
   });
 }
 ```
+
+`clock` is not decoration: `parseExecutorSessionHeader` validates `clock.schedule` strictly, so the fixture would throw `invalid-header` without it. The literal uses plan 01's default creation shape (`every 60_000`), but this package passes the header straight to the parser and never calls `resolveSessionClock` — the fixture is already resolved.
 
 - [ ] **Step 4: Re-export, run test to verify it passes**
 
@@ -439,7 +443,7 @@ Expected: FAIL — `describeExecutorSessionPersistenceContract is not a function
 
 - [ ] **Step 3: Implement the suite in `testing.ts`**
 
-The block below is the complete final `testing.ts`: replace the Task 2 version with it (it keeps `sampleHeader` and adds the harness/suite). Use `beforeEach`/`afterEach` to call `setup()`/`dispose()` once per test, and register exactly these eight tests (names are part of the contract; plan 03 reuses the file unchanged):
+The block below is the complete final `testing.ts`: replace the Task 2 version with it (it keeps `sampleHeader` — including the required `clock` field — and adds the harness/suite). Use `beforeEach`/`afterEach` to call `setup()`/`dispose()` once per test, and register exactly these eight tests (names are part of the contract; plan 03 reuses the file unchanged):
 
 ```ts
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -453,6 +457,7 @@ export function sampleHeader(executorSessionId = 'es_1', createdAt = 17625961800
     executorSessionId,
     createdAt,
     origin: 'human',
+    clock: { schedule: { kind: 'every', everyMs: 60_000 } },
     compose: { executors: [{
       executorId: 'exec-1',
       pluginId: 'binance',
@@ -572,6 +577,8 @@ export function describeExecutorSessionPersistenceContract(
 ```
 
 The `append(ev(1))` before `open` in "one writer per session" is required: an unmaterialized JSONL session has no file, so `open` on it is `not-found`, not `duplicate`.
+
+`sampleHeader` in this final file keeps the `clock` added in Task 2, so the shared suite always exercises a fully valid header. The suite's assertions stay about persistence (sequence, copying, close, reopen); no test asserts clock behaviour, and no persistence code reads `header.clock`.
 
 - [ ] **Step 4: Run the suite and the package's full checks**
 

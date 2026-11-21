@@ -22,6 +22,7 @@
 - `close` sets the closed flag, releases the writer, and is idempotent; it does not flush a pending batch (there is none: `append` writes before resolving) and it never materializes an unwritten session. Every later `append`/`flush` rejects `closed`.
 - `close` before any append leaves `lastSeq` 0 and an empty log; it must not synthesize events.
 - No session sidecars and no reuse of the agent-session event format.
+- The header always carries `clock` (`ExecutorSessionClock`, plan 01). `create` parses the header as given and `open` re-parses `writer.header`; neither applies a default and neither calls `resolveSessionClock`. The creation-time default belongs to the header builder (plan 01), before `createExecutorSession`; a missing clock is `invalid-header`, not an implicit `every 60_000`.
 
 ## Review Focus
 
@@ -70,6 +71,8 @@ Dependency direction: `session → format, persistence`; `state.ts → errors.ts
   - `interface ExecutorSessionHandle { readonly id: string; readonly header: ExecutorSessionHeader; readonly lastSeq: number; readonly state: string; append(events: readonly ExecutorEvent[]): Promise<void>; flush(): Promise<void>; close(): Promise<void>; events(options?: { fromSeq?: number }): AsyncIterable<ExecutorEvent> }` (Task 4 narrows `state` to `ExecutorSessionState`)
   - `createExecutorSession(options: { header: ExecutorSessionHeader; persistence: ExecutorSessionPersistence }): Promise<ExecutorSessionHandle>`
   - `openExecutorSession(options: { executorSessionId: string; persistence: ExecutorSessionPersistence }): Promise<ExecutorSessionHandle>`
+
+Both entry points treat `header.clock` as required input: `create` parses the caller's header, and `open` re-parses the persisted header. A missing clock is `invalid-header` on either path; this package never substitutes `{ schedule: { kind: 'every', everyMs: 60_000 } }`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -126,6 +129,8 @@ test('open rejects a missing session as not-found', async () => {
 });
 ```
 
+`sampleHeader` comes from plan 02 and includes `clock: { schedule: { kind: 'every', everyMs: 60_000 } }` (`ExecutorSessionHeader.clock: ExecutorSessionClock`). `expect(reopened.header).toEqual(header)` therefore also pins that `open` re-parses the stored clock unchanged. The creation-time default lives in plan 01's `resolveSessionClock` at the header builder: `createExecutorSession` receives an already-resolved header and must not repeat that default.
+
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `pnpm --filter dsh-invest-executor-session exec vitest run tests/session.spec.ts`
@@ -137,13 +142,13 @@ Expected: FAIL — cannot resolve `../src/session.ts`.
 `SessionLifecycleError` sets `name`, `code`, and a message prefixed with the code.
 
 `createExecutorSession`:
-1. `parseExecutorSessionHeader(options.header)`; catch a `SessionFormatError` and throw `new SessionLifecycleError('invalid-header', error.message, { cause: error })`.
+1. `parseExecutorSessionHeader(options.header)`; the header must already carry `clock` — parse it, do not default it, and do not call `resolveSessionClock` here; catch a `SessionFormatError` and throw `new SessionLifecycleError('invalid-header', error.message, { cause: error })`.
 2. `const writer = await options.persistence.create(parsed)`; a `PersistenceError('duplicate')` propagates unchanged (assert `error instanceof PersistenceError` first so an unexpected error is not relabelled).
 3. Return a handle over `writer` with `lastSeq = 0`, `state = 'created'`, and the parsed header.
 
 `openExecutorSession`:
 1. `const writer = await options.persistence.open(id)`; `not-found`/`duplicate` propagate unchanged.
-2. In a `try`: re-parse `writer.header`; on failure throw `invalid-header`. `events = await options.persistence.read(id)`; `assertEventSequence(events)`; map a format `sequence` error to `SessionLifecycleError('sequence')`. Set `lastSeq = events.at(-1)?.seq ?? 0`. `state` is `'created'` until Task 4 wires `reduceExecutorSessionState`.
+2. In a `try`: re-parse `writer.header` (including its required `clock`; never resolve a default here); on failure throw `invalid-header`. `events = await options.persistence.read(id)`; `assertEventSequence(events)`; map a format `sequence` error to `SessionLifecycleError('sequence')`. Set `lastSeq = events.at(-1)?.seq ?? 0`. `state` is `'created'` until Task 4 wires `reduceExecutorSessionState`.
 3. In a `catch`: `await writer.close().catch(() => {})` and rethrow. This is the lock-release path for a corrupt header, a corrupt log, or a missing event.
 
 `src/index.ts` is `export * from './errors.ts'; export * from './session.ts';` (Task 4 adds `state.ts`). In `package.json`, add:
