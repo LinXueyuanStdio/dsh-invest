@@ -35,6 +35,9 @@ export interface ExecutorSessionService {
   close(executorSessionId: string): Promise<void>;
   composeOf(executorSessionId: string): ComposeExecutor | undefined;
   decideApproval(executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected'): boolean;
+  pause(executorSessionId: string): Promise<boolean>;
+  resume(executorSessionId: string): Promise<boolean>;
+  stop(executorSessionId: string): Promise<boolean>;
   readonly runtime: ExecutorSessionRuntime;
   readonly size: number;
 }
@@ -111,6 +114,33 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       })();
       opening.set(executorSessionId, run);
       try { return await run; } finally { opening.delete(executorSessionId); }
+    },
+    async pause(executorSessionId) {
+      const handle = handles.get(executorSessionId);
+      if (handle === undefined) return false;
+      if (handle.state === 'paused' || handle.state === 'stopped') return false;
+      await handle.append([{ seq: handle.lastSeq + 1, time: (options.now ?? Date.now)(), type: 'session/paused', data: { reason: 'user' } }]);
+      await runtime.release(executorSessionId);
+      return true;
+    },
+    async resume(executorSessionId) {
+      const handle = handles.get(executorSessionId);
+      if (handle === undefined || handle.state !== 'paused') return false;
+      await handle.append([{ seq: handle.lastSeq + 1, time: (options.now ?? Date.now)(), type: 'session/running', data: { status: 'running' } }]);
+      await runtime.opened(handle);
+      return true;
+    },
+    async stop(executorSessionId) {
+      const handle = handles.get(executorSessionId);
+      if (handle === undefined || handle.state === 'stopped') return false;
+      await handle.append([{ seq: handle.lastSeq + 1, time: (options.now ?? Date.now)(), type: 'session/stopped', data: { reason: 'user' } }]);
+      await runtime.release(executorSessionId);
+      await composes.get(executorSessionId)?.close().catch(() => undefined);
+      composes.delete(executorSessionId);
+      for (const entry of handle.header.compose.executors) options.registry.release(entry.executorId);
+      handles.delete(executorSessionId);
+      await handle.close();
+      return true;
     },
     async close(executorSessionId) {
       const handle = handles.get(executorSessionId);

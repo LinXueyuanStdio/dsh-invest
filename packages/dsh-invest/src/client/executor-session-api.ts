@@ -23,6 +23,10 @@ export function decideExecutorSessionApproval(executorSessionId: string, actionI
   });
 }
 
+export function controlExecutorSession(executorSessionId: string, action: 'pause' | 'resume' | 'stop'): Promise<unknown> {
+  return call(`/${encodeURIComponent(executorSessionId)}/${action}`, { method: 'POST' });
+}
+
 export function submitExecutorSessionAction(executorSessionId: string, action: ActionCall): Promise<unknown> {
   return call(`/${encodeURIComponent(executorSessionId)}/actions`, {
     method: 'POST',

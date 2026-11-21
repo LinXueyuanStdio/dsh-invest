@@ -9,6 +9,8 @@ export interface ExecutorSessionSurfaceProps {
   readonly ui: SessionUiState;
   onUi(action: SessionUiAction): void;
   onDecideApproval?(actionId: string, outcome: 'approved' | 'rejected'): void;
+  onPause?(): void;
+  onStop?(): void;
   onSubmitTicket?(call: ActionCall): void;
   readonly busy?: boolean;
   readonly now?: () => number;

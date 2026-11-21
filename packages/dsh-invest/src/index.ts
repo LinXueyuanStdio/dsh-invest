@@ -957,6 +957,7 @@ export interface InvestHandlerExtras {
   executorSessions?: (hints: WorkspaceHints) => Promise<ExecutorSessionApi | undefined>;
   /** 新执行会话的人工审批决定；缺席时 POST approvals 返回 404。 */
   decideExecutorApproval?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
+  controlExecutorSession?: (hints: WorkspaceHints, executorSessionId: string, action: 'pause' | 'resume' | 'stop') => boolean | Promise<boolean>;
   /**
    * 交易所 Key 服务。缺席时 `/trading/exchanges*` 回 503 —— 账户/数据源卡由它
    * 派生,不能在没有它的部署里假装成功。
@@ -2056,7 +2057,8 @@ export function createInvestHandler(
       return;
     }
     if (route === '/executor-sessions' || route.startsWith('/executor-sessions/')) {
-      const bodyPromise = method === 'POST' ? readBody(req) : undefined;
+      const controlRoute = /\/(pause|resume|stop)$/.test(route);
+      const bodyPromise = method === 'POST' && !controlRoute ? readBody(req) : undefined;
       let body: unknown;
       if (bodyPromise !== undefined) {
         const parsed = await readJsonPayload(req, res, bodyPromise);
@@ -2076,6 +2078,9 @@ export function createInvestHandler(
         decideApproval: async (id, actionId, outcome: 'approved' | 'rejected') => extras?.decideExecutorApproval === undefined
           ? false
           : extras.decideExecutorApproval(sessionHintOf(req), id, actionId, outcome),
+        controlSession: async (id, action) => extras?.controlExecutorSession === undefined
+          ? false
+          : extras.controlExecutorSession(sessionHintOf(req), id, action),
       })(req, res as unknown as Parameters<ReturnType<typeof createExecutorRouteHandler>>[1], route);
       if (!handled) sendError(res, route, 404, 'not-found', '未知的执行会话路由。');
       return;
@@ -4119,6 +4124,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           trading: tradingFor,
           executorSessions: executorSessionsFor,
           decideExecutorApproval: async (hints, id, actionId, outcome) => executorServiceFor(await resolveWorkspace.resolve(hints)).decideApproval(id, actionId, outcome),
+          controlExecutorSession: async (hints, id, action) => {
+            const service = executorServiceFor(await resolveWorkspace.resolve(hints));
+            return action === 'pause' ? service.pause(id) : action === 'resume' ? service.resume(id) : service.stop(id);
+          },
           exchanges: exchangesFor,
           instrumentIdOf: (venue, ticker) => investRuntime.instrumentIdOf(venue, ticker),
           updateCheck: (hints) => runtime.updateCheck(hints),
