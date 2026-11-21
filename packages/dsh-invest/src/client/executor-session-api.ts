@@ -41,6 +41,16 @@ export function setExecutorSessionApprovalPolicy(executorSessionId: string, acti
   });
 }
 
+export function linkExecutorSession(executorSessionId: string, agentSessionId: string): Promise<unknown> {
+  return call(`/${encodeURIComponent(executorSessionId)}/link`, {
+    method: 'POST', body: JSON.stringify({ agentSessionId }),
+  });
+}
+
+export function unlinkExecutorSession(executorSessionId: string): Promise<unknown> {
+  return call(`/${encodeURIComponent(executorSessionId)}/unlink`, { method: 'POST' });
+}
+
 export function controlExecutorSession(executorSessionId: string, action: 'pause' | 'resume' | 'stop'): Promise<unknown> {
   return call(`/${encodeURIComponent(executorSessionId)}/${action}`, { method: 'POST' });
 }
