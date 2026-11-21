@@ -802,6 +802,9 @@ importers:
       '@codemirror/view':
         specifier: ^6.43.14
         version: 6.43.14
+      '@deepseek-ai/dsh-util-time':
+        specifier: 0.2.2-rc.3
+        version: 0.2.2-rc.3(@deepseek-ai/cordis@4.0.4)
       '@luxalgo/vela':
         specifier: ^0.10.8
         version: 0.10.8
@@ -832,7 +835,7 @@ importers:
     devDependencies:
       '@deepseek-ai/dsh-client-ui-dockkit':
         specifier: 0.2.0-rc.2
-        version: 0.2.0-rc.2(@deepseek-ai/cordis@4.0.4)
+        version: 0.2.0-rc.2
       '@deepseek-ai/dsh-client-ui-primitives':
         specifier: 0.2.0-rc.2
         version: 0.2.0-rc.2(@deepseek-ai/cordis@4.0.4)
@@ -851,6 +854,39 @@ importers:
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
+      dsh-invest-executor:
+        specifier: workspace:*
+        version: link:../core/dsh-invest-executor
+      dsh-invest-executor-action-ui:
+        specifier: workspace:*
+        version: link:../client/dsh-invest-executor-action-ui
+      dsh-invest-executor-api:
+        specifier: workspace:*
+        version: link:../api/dsh-invest-executor-api
+      dsh-invest-executor-bridge:
+        specifier: workspace:*
+        version: link:../api/dsh-invest-executor-bridge
+      dsh-invest-executor-session:
+        specifier: workspace:*
+        version: link:../session/dsh-invest-executor-session
+      dsh-invest-executor-session-format:
+        specifier: workspace:*
+        version: link:../session/dsh-invest-executor-session-format
+      dsh-invest-executor-session-persistence:
+        specifier: workspace:*
+        version: link:../session/dsh-invest-executor-session-persistence
+      dsh-invest-executor-session-projection:
+        specifier: workspace:*
+        version: link:../session/dsh-invest-executor-session-projection
+      dsh-invest-executor-session-title:
+        specifier: workspace:*
+        version: link:../session/dsh-invest-executor-session-title
+      dsh-invest-executor-session-ui:
+        specifier: workspace:*
+        version: link:../client/dsh-invest-executor-session-ui
+      dsh-invest-executor-ticket:
+        specifier: workspace:*
+        version: link:../client/dsh-invest-executor-ticket
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -2652,9 +2688,7 @@ snapshots:
 
   '@deepseek-ai/cosmokit@1.8.5': {}
 
-  '@deepseek-ai/dsh-client-ui-dockkit@0.2.0-rc.2(@deepseek-ai/cordis@4.0.4)':
-    dependencies:
-      '@deepseek-ai/cordis': 4.0.4
+  '@deepseek-ai/dsh-client-ui-dockkit@0.2.0-rc.2': {}
 
   '@deepseek-ai/dsh-client-ui-primitives@0.2.0-rc.2(@deepseek-ai/cordis@4.0.4)':
     dependencies:
