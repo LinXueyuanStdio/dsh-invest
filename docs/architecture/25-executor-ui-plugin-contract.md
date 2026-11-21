@@ -66,12 +66,15 @@ resolveExecutorUi(pluginId, kind).Ticket
 ```ts
 interface TicketUiProps {
   executor: ExecutorView; account: AccountView;
-  action?: ActionView; model: TicketModel; draft: TicketDraft;
-  onChange(draft: TicketDraft): void;
-  submit(intent: TicketIntent): void;        // 只给动作名 + 参数
-  disabled?: boolean; book?: OrderBookLevel[];
-  loadBook?: (venue, instrument) => Promise<OrderBookLevel[]>;
+  action: ActionView;                        // 原始动作 + capabilities
+  instruments: readonly { symbol; label? }[];
+  seed?: TicketSeed;                          // 来自持仓的预填
   position?: { instrument: string; qty: string };
+  book?: OrderBookLevel[];
+  loadBook?: (venue, instrument) => Promise<OrderBookLevel[]>;
+  disabled?: boolean;
+  onPickSymbol?: (current: string) => Promise<string | undefined>;
+  submit(intent: TicketIntent): void;        // 只给动作名 + 参数
 }
 
 interface PositionCardUiProps {
@@ -85,6 +88,9 @@ interface OrderCardUiProps {
 }
 ```
 
+- provider **自己拥有 model 与表单状态**：可以像 Binance 一样用通用 `createTicketModel`，
+  也可以像 Longbridge 的 `stock` 一样完全不使用通用模型。核心不再先 `createTicketModel`，
+  否则未知 kind 会在插件拿到 action 之前就被降级成 no-ticket。
 - `TicketIntent = { actionName, args }`；session-ui 补 `actionId/actor/admission/
   target` 后交给现有的提交路径。
 - 持仓卡的 close/protect 只把请求交回 session-ui（现有 `onPositionAction`
@@ -96,7 +102,7 @@ interface OrderCardUiProps {
 
 ## 4. provider 怎么接
 
-以 Binance 为参考实现：
+以 Binance、Longbridge 为参考实现：
 
 ```ts
 // integrations/dsh-invest-provider-binance/src/client/index.tsx
@@ -124,11 +130,12 @@ export function apply(ctx) {
 
 ## 5. 回退与渐进迁移
 
-- 未注册的 provider（Longbridge / CCXT / Eastmoney / 任意长尾）继续走现有
-  通用 Ticket、通用持仓卡、通用挂单卡。
+- 未注册的 provider（CCXT / Eastmoney / 任意长尾）继续走现有通用 Ticket、
+  通用持仓卡、通用挂单卡。Longbridge 已注册 `stock` / `hk` 的 ticket、持仓卡、
+  挂单卡，作为“provider 自己拥有 model”的第二个参考。
 - 旧 `dsh-invest-executor-ticket` 的 `registerTicketVariant` 保留为兼容层；
   新代码只用 `dsh-invest-executor-ui`。
-- Binance 是参考实现，不是特例：它只注册组件，核心不 import 它。
+- Binance 与 Longbridge 都只注册组件，核心不 import 任何 provider。
 
 ## 6. 验证
 
@@ -136,6 +143,7 @@ export function apply(ctx) {
 - `dsh-invest-executor-session-ui`：注册组件覆盖通用组件；ticket intent 被包成
   带 target 的 ActionCall；持仓卡 close 只回调、不直接提交。
 - Binance：client 半注册 perp/spot 三件套，disposer 后解析为空。
+- Longbridge：client 半注册 stock/hk 三件套；重复 apply 幂等，disposer 后解析为空。
 - e2e：`31-executor-session-dock` 在真实 DSH 里验证 Binance 持仓卡的
   `data-pos-action` 与 ticket 种子；截图 `us-dock-order.png`、
   `us-dock-positions.png`。
