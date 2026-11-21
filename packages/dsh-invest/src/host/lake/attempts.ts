@@ -273,12 +273,16 @@ export async function migrateLegacyAttempts(
 /**
  * 追加一条尝试。
  *
- * 入参在任何磁盘动作之前校验（非法抛 `TypeError`，不会留下半份文件）。`error`
- * 只用于致命错误 —— 见模块注释；可重试错误不进来。
+ * 入参在任何磁盘动作之前校验（非法抛 `TypeError`，不会留下半份文件）。
+ * `outcome:'error'` **拒绝写入**：error 是运行诊断，不是数据事实；上游失败在尝试表里
+ * 只记成带 code/message 的 `empty`，由 `blockedWindows` 按次数判断。
  */
 export async function appendAttempt(root: string, input: AttemptInput): Promise<void> {
   const problem = attemptInputProblem(input);
   if (problem !== undefined) throw new TypeError(`lake: 尝试事实不合法（${problem}）`);
+  if (input.outcome === 'error') {
+    throw new TypeError('lake: error 尝试不落盘（上游错误只进日志；数据事实只记 bars/empty）');
+  }
   const event: AttemptRecord = {
     type: 'attempt',
     intentId: input.intentId,
@@ -291,6 +295,19 @@ export async function appendAttempt(root: string, input: AttemptInput): Promise<
     ...(input.message === undefined ? {} : { message: input.message }),
   };
   await appendEvent(root, event);
+}
+
+/**
+ * 迁移历史遗留的 `outcome:'error'` 尝试（详见 `StateDb.migrateErrorAttempts`）。
+ *
+ * 暂时性失败删掉；其余转成三条带 code/message 的 empty，等效于原来的永久封条。
+ * 没有库时什么都不做（不建库）。
+ * @returns 删掉与转换的条数。
+ */
+export async function migrateLegacyErrorAttempts(
+  root: string,
+): Promise<{ purged: number; converted: number }> {
+  return existingStateDb(root)?.migrateErrorAttempts() ?? { purged: 0, converted: 0 };
 }
 
 /** 追加一条重试事件（不改历史；计数从 `at` 重新开始）。 */

@@ -63,6 +63,16 @@ export interface StateDb {
   appendEvent(event: StateEvent): void;
   /** 全部事件，按写入顺序。 */
   events(): StateEvent[];
+  /**
+   * 迁移遗留的 `outcome:'error'` 尝试。
+   *
+   * error 不是数据事实（旧设计拿它当永久封条，结果把限流/超时/过期目录一起钉死）。
+   * - 暂时性失败（rate-limited / 超时 / 网络）直接删掉：它们本来就不该落盘；
+   * - 其余（无效标的等）转成三条带 code/message 的 `empty`：保留「三次后挡住」的
+   *   语义，但尝试表里不再有 error。
+   * @returns 删掉与转换的条数。
+   */
+  migrateErrorAttempts(): { purged: number; converted: number };
   /** 库文件字节数（存储汇总用）。 */
   bytes(): number;
   close(): void;
@@ -173,6 +183,45 @@ export function openStateDb(path: string): StateDb {
           ...(typeof code === 'string' ? { code } : {}),
           ...(typeof message === 'string' ? { message } : {}),
         };
+      });
+    },
+    migrateErrorAttempts(): { purged: number; converted: number } {
+      const before = Number((db.prepare(
+        "SELECT COUNT(*) AS n FROM event WHERE type='attempt' AND outcome='error'",
+      ).get() as Row | undefined)?.['n'] ?? 0);
+      if (before === 0) return { purged: 0, converted: 0 };
+      /*
+       * 暂时性失败按「码或文案」识别：旧驱动把核心的退避/超时提示归成了 fatal，
+       * 码可能已经丢了，只剩 message。两类都删，不留永久封条。
+       */
+      const purge = db.prepare(`DELETE FROM event WHERE type='attempt' AND outcome='error' AND (
+        code IN ('rate-limited','upstream-error')
+        OR message LIKE '%超时%' OR message LIKE '%退避%'
+        OR message LIKE '%timeout%' OR message LIKE '%fetch failed%'
+        OR message LIKE '%network%' OR message LIKE '%ECONN%'
+        OR message LIKE '%ENOTFOUND%' OR message LIKE '%socket%'
+      )`);
+      /*
+       * 其余错误转成三条 empty：`blockedWindows` 数到 3 就挡住，语义与旧的一击封条
+       * 等价，但尝试表里只剩数据事实。`at + n` 让三条按发生顺序排列。
+       */
+      const convert = db.prepare(`INSERT INTO event(
+        type, intent_id, series_id, from_ts, to_ts, at, outcome, code, message
+      )
+      SELECT 'attempt', intent_id, series_id, from_ts, to_ts, at + n, 'empty',
+             COALESCE(code, 'fatal'), message
+      FROM event
+      CROSS JOIN (SELECT 0 AS n UNION ALL SELECT 1 UNION ALL SELECT 2)
+      WHERE type='attempt' AND outcome='error'`);
+      const remove = db.prepare("DELETE FROM event WHERE type='attempt' AND outcome='error'");
+      return transaction(() => {
+        const purged = Number(purge.run().changes);
+        const converted = before - purged;
+        if (converted > 0) {
+          convert.run();
+          remove.run();
+        }
+        return { purged, converted };
       });
     },
     bytes(): number {

@@ -296,7 +296,9 @@ describe('lake scheduler', () => {
       kind: 'trade',
       tf: '1d',
     };
-    await appendAttempt(root, {
+    // 直接写库模拟旧版本落下的 error 行（新代码不再写 error）。
+    stateDbFor(root).appendEvent({
+      type: 'attempt',
       intentId: 'in_1',
       seriesId: seriesIdOf(key),
       from: T0,
@@ -422,7 +424,7 @@ describe('lake scheduler', () => {
     expect(attempts.every((event) => event.type === 'attempt' && event.outcome === 'empty')).toBe(true);
   });
 
-  it('fatal 错误落 error attempt 并挡住该序列', async () => {
+  it('fatal 错误不写 error attempt，记成带 code 的 empty；三次后挡住', async () => {
     const fetchBars = vi.fn(async () => {
       throw Object.assign(new Error('invalid symbol'), { code: '-1121' });
     });
@@ -431,21 +433,20 @@ describe('lake scheduler', () => {
       fileOf(intent()),
     );
 
-    await scheduler.tick();
-    await scheduler.tick();
+    for (let round = 0; round < 3; round += 1) await scheduler.tick();
 
-    expect(fetchBars).toHaveBeenCalledTimes(1);
-    const attempts = await readAttempts(root);
-    expect(attempts).toHaveLength(1);
-    expect(attempts[0]).toMatchObject({
-      type: 'attempt',
-      intentId: 'in_1',
-      outcome: 'error',
-      code: '-1121',
-    });
+    // 一次 fatal 不是数据事实，只是一次「没取到」；三次连续才挡住。
+    expect(fetchBars).toHaveBeenCalledTimes(3);
+    const attempts = (await readAttempts(root)).filter((event) => event.type === 'attempt');
+    expect(attempts).toHaveLength(3);
+    expect(attempts.every((event) =>
+      event.type === 'attempt' && event.outcome === 'empty' && event.code === '-1121')).toBe(true);
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(3);
   });
 
-  it('fatal 的 error attempt 用该序列最早的 missing 起点，挡住更旧的窗口', async () => {
+  it('fatal 的 empty 用该序列最早的 missing 起点，三次后挡住更旧的窗口', async () => {
     const fetchBars = vi.fn(async () => {
       throw Object.assign(new Error('invalid symbol'), { code: '-1121' });
     });
@@ -455,16 +456,17 @@ describe('lake scheduler', () => {
       { maxWindowMs: 2 * DAY },
     );
 
-    await scheduler.tick();
-    // 只试最新窗口一次就停该序列，不再顺着更旧的窗口继续撞 fatal。
-    expect(fetchBars).toHaveBeenCalledTimes(1);
-    const attempts = await readAttempts(root);
-    expect(attempts).toHaveLength(1);
-    expect(attempts[0]).toMatchObject({ outcome: 'error', from: T0 });
+    for (let round = 0; round < 3; round += 1) await scheduler.tick();
+    // 每一拍只试最新窗口，记的是这条序列最早的 missing 起点。
+    expect(fetchBars).toHaveBeenCalledTimes(3);
+    const attempts = (await readAttempts(root)).filter((event) => event.type === 'attempt');
+    expect(attempts).toHaveLength(3);
+    expect(attempts.every((event) =>
+      event.type === 'attempt' && event.from === T0 && event.outcome === 'empty')).toBe(true);
 
-    // 开放上界让三个窗口下一 tick 全部消失。
+    // 三次之后整段被挡住，三个窗口下一拍全部消失。
     await scheduler.tick();
-    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(fetchBars).toHaveBeenCalledTimes(3);
   });
 
   it('latest 追平后写一次 completion，resolvedTo 取各 tf 的最小终点', async () => {
@@ -879,7 +881,9 @@ describe('lake scheduler', () => {
       key,
       barsBetween({ ...key, from: T0, to: NOW, limit: 100 }).records,
     );
-    await appendAttempt(root, {
+    // 旧版本留下的 error 行：别的 Intent 的 fatal 不该挡住本 Intent 的结算。
+    stateDbFor(root).appendEvent({
+      type: 'attempt',
       intentId: 'in_other',
       seriesId: seriesIdOf(key),
       from: T0,

@@ -383,16 +383,20 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       // 拿同一个坏序列重试（只挡当前窗口不够）。
       const from = state.earliestFrom.get(seriesId) ?? item.from;
       state.stoppedSeries.add(seriesId);
-      const code = codeOf(error);
       try {
+        /*
+         * 不写 `outcome:'error'`：error 是运行诊断，不是数据事实。这里记的是「这段
+         * 没有取到数据」，原因放在 code/message；连续三次由 `blockedWindows` 挡住。
+         * 于是尝试表里只有 bars / empty，历史 error 行在启动迁移里清掉。
+         */
         await appendAttempt(root, {
           intentId: item.intentId,
           seriesId,
           from,
           to: item.to,
           at: Math.trunc(now()),
-          outcome: 'error',
-          ...(code === undefined ? {} : { code }),
+          outcome: 'empty',
+          code: codeOf(error) ?? 'fatal',
           // errno 码（ENOTFOUND/ECONNRESET）没有可读性；健康面板要的是驱动说的话。
           message: messageOf(error).slice(0, MAX_ERROR_MESSAGE),
         });
@@ -400,7 +404,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         // 尝试日志写不进去时只能告警：这个 tick 没有别的办法把「已挡住」记下来。
         warn(`[lake] ${seriesId} 的致命错误写不进尝试日志：${messageOf(writeError)}`);
       }
-      warn(`[lake] ${seriesId} 致命错误，已挡住该序列：${messageOf(error)}`);
+      warn(`[lake] ${seriesId} 致命错误，本拍停止该序列：${messageOf(error)}`);
       return;
     }
     if (classified.kind === 'rate-limit') {

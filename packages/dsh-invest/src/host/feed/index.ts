@@ -317,7 +317,9 @@ export function createFetchJson(
       // 超时与网络错误都是「暂时性」:退避它,别让 5 秒一轮的调用方把它变成风暴。
       guard?.fail(url);
       if (isAbortError(error)) {
-        throw new Error(`上游请求超时(${timeoutMs}ms),请稍后重试。`);
+        // 带核心错误码：驱动自己的 classifyError 只认识各自上游的异常，不该让它
+        // 把一条中文超时提示猜成 fatal（湖里曾因此把超时写成永久 error attempt）。
+        throw new FeedError('upstream-error', `上游请求超时(${timeoutMs}ms),请稍后重试。`);
       }
       throw error;
     } finally {

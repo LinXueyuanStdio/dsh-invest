@@ -22,7 +22,7 @@
 
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { migrateLegacyAttempts } from './attempts.ts';
+import { migrateLegacyAttempts, migrateLegacyErrorAttempts } from './attempts.ts';
 import { LEGACY_OBJECT_FILES, stateDbFor } from './state.ts';
 
 /** 一份旧文件的位置（导出给测试与诊断）。 */
@@ -82,5 +82,17 @@ export async function migrateLegacyState(root: string, warn?: (message: string) 
     await migrateLegacyAttempts(root, warn);
   } catch (error) {
     warn?.(`[lake] 旧尝试日志迁移失败（文件保留）：${error instanceof Error ? error.message : String(error)}`);
+  }
+  /*
+   * `outcome:'error'` 曾经被当作永久封条；它把限流、超时、过期目录都写成了不可重试的
+   * 事实。现在 error 只进日志，启动时清一次历史行。没有库时不建库（只读实例不写）。
+   */
+  try {
+    const { purged, converted } = await migrateLegacyErrorAttempts(root);
+    if (purged > 0 || converted > 0) {
+      warn?.(`[lake] 历史 error 尝试：清掉 ${purged} 条暂时性失败，${converted} 条转换为 empty×3（error 只进日志）`);
+    }
+  } catch (error) {
+    warn?.(`[lake] 迁移历史 error 尝试失败（下次启动再试）：${error instanceof Error ? error.message : String(error)}`);
   }
 }
