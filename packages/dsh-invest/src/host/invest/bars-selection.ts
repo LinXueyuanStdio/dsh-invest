@@ -12,13 +12,30 @@ import type { FeedResult } from '../feed/index.ts';
 import type { SceneSample } from '../../shared/invest/scene.ts';
 import type { ScenePlane, SceneSourceInput } from './scenes/arbiter.ts';
 
-/** bars 平面的场景身份；版本随载荷语义变化。 */
+/** bars 平面的缺省场景身份（未知市场）。 */
 export const BARS_SCENE: ScenePlane = {
   id: 'bars:history',
   version: 1,
   budgetMs: 5_000,
   title: { zh: 'K 线历史', en: 'Bar history' },
 };
+
+/**
+ * 按市场拆统计：同一 venue 在 A 股日线与加密分钟线上是两种表现，混在一个
+ * `(scene, source)` 里会让“谁更可靠”失去意义（D-4 的拆细）。
+ * @param market - 行情身份的市场键；缺省/空串回落到 `bars:history`。
+ * @returns 场景身份。
+ */
+export function barsSceneOf(market: string | undefined): ScenePlane {
+  if (market === undefined || market.trim() === '') return BARS_SCENE;
+  const key = market.trim();
+  return {
+    id: `bars:history:${key}`,
+    version: 1,
+    budgetMs: 5_000,
+    title: { zh: `K 线历史 · ${key}`, en: `Bar history · ${key}` },
+  };
+}
 
 /** 只依赖仲裁器的三件事；测试可只给这三件。 */
 export interface BarSelection {
@@ -57,15 +74,17 @@ export function orderBarCandidates<T extends BarVenueLike>(
     readonly workspace?: string;
     readonly forwardOnly?: boolean;
     readonly exclude?: readonly string[];
+    readonly plane?: ScenePlane;
   },
 ): readonly T[] {
   if (selection === undefined || candidates.length < 2) return candidates;
+  const plane = options.plane ?? BARS_SCENE;
   const byId = new Map(candidates.map((candidate) => [candidate.venue.id, candidate]));
   const sources: SceneSourceInput[] = candidates.map((candidate, order) => ({
     source: candidate.venue.id,
     order,
   }));
-  const ordered = selection.order(BARS_SCENE, sources, {
+  const ordered = selection.order(plane, sources, {
     topic: options.topic,
     ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
     ...(options.forwardOnly === true ? { forwardOnly: true } : {}),
@@ -101,11 +120,12 @@ export function barSample(
 
 /** 记一次 bars 上游尝试。 */
 export function noteBarAttempt(
+  plane: ScenePlane,
   venueId: string,
   sample: SceneSample,
   selection: BarSelection | undefined,
 ): void {
-  selection?.record(BARS_SCENE, venueId, sample);
+  selection?.record(plane, venueId, sample);
 }
 
 /** 成功后的现任。 */
