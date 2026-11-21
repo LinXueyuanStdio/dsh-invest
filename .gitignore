@@ -262,3 +262,12 @@ node_modules/
 /docs/
 .dsh-invest/
 .tmp/
+
+# ── 生成物(构建 / 依赖 / 测试缓存) ─────────────────────────────────────
+# 这些目录按约定不进版本库;2026-11 的批量提交曾把一部分误收进来,已 untrack。
+# 打包/verify 都先 build,所以克隆后不需要仓库里预置 lib/。
+**/lib/
+**/node_modules/
+**/.tmp/
+coverage/
+*.tsbuildinfo
