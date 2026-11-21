@@ -9,7 +9,7 @@ export function decimalString(value: number | undefined): string {
   return Number.isFinite(value) ? String(value) : '';
 }
 
-export function formatOrderArgs(args: unknown): string | undefined {
+function formatOrderArgs(args: unknown): string | undefined {
   if (args === null || typeof args !== 'object' || Array.isArray(args)) return undefined;
   const data = args as Record<string, unknown>;
   const head = [data['side'], data['qty'], data['instrument']].filter((part) => typeof part === 'string' && part !== '').join(' ');
