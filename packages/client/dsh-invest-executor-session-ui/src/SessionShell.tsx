@@ -20,6 +20,7 @@ export interface SessionShellProps {
   readonly now?: () => number;
   onPause?(): void;
   onStop?(): void;
+  loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
 }
 
 export function SessionShell(props: SessionShellProps): ReactElement {
@@ -34,6 +35,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       props.onDecideApproval?.(actionId, outcome);
       onUi({ type: 'approval-decided', actionId });
     },
+    loadBook: props.loadBook,
     onSubmitTicket: (call) => {
       props.onSubmitTicket?.(call);
       onUi({ type: 'order-submitted' });
