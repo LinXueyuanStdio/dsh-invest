@@ -35,6 +35,11 @@ interface Listener {
   /** 已经喂过的最新 bar 时间；首次批次只用来播种，不触发 tick。 */
   lastTime: number;
   seeded: boolean;
+  /**
+   * 第一轮回调可能是一整批历史（轮询实现一次回 300 根）。用 microtask 划批：
+   * 同一同步批次内只更新 lastTime，不喂 loop；批次结束后才把新 bar 交出去。
+   */
+  priming: boolean;
 }
 
 interface Subscription {
@@ -104,6 +109,12 @@ export function createExecutorSessionMarket(options: ExecutorSessionMarketOption
        */
       if (!listener.seeded) {
         listener.seeded = true;
+        listener.priming = true;
+        listener.lastTime = Math.max(listener.lastTime, event.time);
+        queueMicrotask(() => { listener.priming = false; });
+        continue;
+      }
+      if (listener.priming) {
         listener.lastTime = Math.max(listener.lastTime, event.time);
         continue;
       }
@@ -159,6 +170,7 @@ export function createExecutorSessionMarket(options: ExecutorSessionMarketOption
         instrument: series.instrument,
         lastTime: 0,
         seeded: false,
+        priming: false,
       });
       options.onStream?.(executorSessionId, {
         type: 'market/stream/open',

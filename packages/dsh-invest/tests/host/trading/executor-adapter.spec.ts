@@ -123,7 +123,7 @@ it('writes venue events through the injected writer only when pumped', async () 
     instrument: 'BTCUSDT', side: 'buy', orderType: 'limit',
   });
   expect(appended[3]?.data).toMatchObject({ clientOrderId: 'es_1-act-1', status: 'filled', orderId: 'o-1' });
-  expect(appended[4]?.data).toMatchObject({ fillId: 'es_1-act-1:1', orderId: 'o-1', qty: 1, price: 1, fee: 0, source: 'session' });
+  expect(appended[4]?.data).toMatchObject({ fillId: 'es_1-act-1:1:1', orderId: 'o-1', qty: 1, price: 1, fee: 0, source: 'session' });
 });
 
 it('writes account and position snapshots after a fill when the executor supports snapshot', async () => {
