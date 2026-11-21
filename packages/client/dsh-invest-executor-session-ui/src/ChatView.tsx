@@ -445,7 +445,7 @@ export function buildChatRows(view: ExecutorSessionView, accountOrTranslate: rea
     : `每 ${view.clock.scheduleKind === 'every' ? '60 秒' : view.clock.scheduleKind} 一个 tick${view.clock.lastTickAt === null ? '' : ` · 最近 tick ${new Date(view.clock.lastTickAt).toLocaleTimeString('zh-CN', { hour12: false })}`}`;
   rows.push({
     id: 'session-status', priority: 'high', kind: 'system', time: view.clock.lastTickAt ?? 0, title: statusText, event: '状态',
-    body: `${view.executors.map((entry) => executorName(entry.pluginId)).join(' · ') || '未连接执行器'} · ${clockText}`,
+    body: `${view.executors.map((entry) => executorLabel(entry)).join(' · ') || '未连接执行器'} · ${clockText}`,
   });
   const keepAccount = (accountId: string): boolean => selectedAccountIds.length === 0
     || accountId === ''
@@ -686,6 +686,11 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
         ? row.fields
         : user ? [] : row.fields.slice(0, 2);
     const meta = mode === 'detailed' && row.meta !== undefined && row.meta.length > 0 ? row.meta.join(' · ') : undefined;
+    /*
+     * 用户行的标题/状态在左侧 aside；没有正文、字段、成交进度或详细 meta 时
+     * 不再画一个空气泡（截图里会只剩一个圆角空壳）。
+     */
+    const hasBubble = !user || row.body !== undefined || fields.length > 0 || row.fill !== undefined || meta !== undefined;
     return (
       <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind={row.kind} data-align={user ? 'end' : 'start'} data-density={mode}>
         <div className="dsh-invest-executor-session-chat-aside">
@@ -701,6 +706,7 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
           {user || row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-event">{row.event}</span>}
           {mode === 'detailed' ? <span className="dsh-invest-executor-session-chat-id">{row.id}</span> : null}
         </div>
+        {hasBubble ? (
         <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'muted'}>
           {meta === undefined ? null : <div className="dsh-invest-executor-session-chat-meta" data-chat-meta>{meta}</div>}
           {user ? null : (
@@ -714,6 +720,7 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
           {fields.length === 0 ? null : <ChatFields fields={fields} />}
           {row.fill === undefined || mode === 'compact' ? null : <ChatFillLine fill={row.fill} />}
         </div>
+        ) : null}
       </div>
     );
   };
