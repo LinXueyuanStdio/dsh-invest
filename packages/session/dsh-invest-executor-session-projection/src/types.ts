@@ -93,3 +93,50 @@ export interface TradeProjectionState {
   readonly fills: Readonly<Record<string, FillState>>;
   readonly positions: Readonly<Record<string, PositionState>>;
 }
+
+export interface ApprovalState {
+  readonly actionId: string;
+  readonly target: ActionTarget;
+  readonly name: string;
+  readonly actor: InboxActor;
+  readonly admission: InboxAdmission;
+  readonly policy: string;
+  readonly deadline: number;
+  readonly status: 'pending' | 'settled';
+  readonly outcome?: 'approved' | 'rejected';
+  readonly seq: number;
+}
+
+export interface AccountState {
+  readonly executorId: string;
+  readonly accountId: string;
+  readonly mode: 'paper' | 'live';
+  readonly venue: string;
+  readonly currency: string;
+  readonly equity: number;
+  readonly cash: number;
+  readonly balances: Readonly<Record<string, number>>;
+  readonly asOfSeq: number;
+}
+
+export interface PortfolioSlice {
+  readonly executorId: string;
+  readonly accountId: string;
+  readonly mode: 'paper' | 'live';
+  readonly venue: string;
+  readonly currency: string;
+  readonly equity: number;
+  readonly cash: number;
+  readonly balances: Readonly<Record<string, number>>;
+  readonly openOrders: number;
+  readonly pendingApprovals: number;
+}
+
+export interface PortfolioState {
+  readonly asOfSeq: number;
+  readonly currency: string;
+  readonly equity: number;
+  readonly mixedCurrency: boolean;
+  readonly totals: Readonly<Record<string, number>>;
+  readonly slices: readonly PortfolioSlice[];
+}
