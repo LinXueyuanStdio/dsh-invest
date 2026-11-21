@@ -48,6 +48,10 @@ export function OrderBook({ levels, priceUnit, quantityUnit, maxLevels = 5 }: Or
   };
   const bestAsk = numeric(asks[asks.length - 1]?.price ?? '');
   const bestBid = numeric(bids[0]?.price ?? '');
+  const askTotal = asks.reduce((sum, level) => sum + (numeric(level.qty) ?? 0), 0);
+  const bidTotal = bids.reduce((sum, level) => sum + (numeric(level.qty) ?? 0), 0);
+  const sideTotal = askTotal + bidTotal;
+  const bidShare = sideTotal > 0 ? Math.round((bidTotal / sideTotal) * 100) : undefined;
   const decimals = Math.min(8, levels.reduce((max, level) => {
     const fraction = level.price.split('.')[1];
     return Math.max(max, fraction === undefined ? 0 : fraction.length);
@@ -66,6 +70,12 @@ export function OrderBook({ levels, priceUnit, quantityUnit, maxLevels = 5 }: Or
         <span>{spread === undefined ? '价差 —' : `价差 ${spread}`}</span>
       </div>
       <div className="dsh-invest-ticket-ob-bids" data-ob-bids>{bids.map((level) => row(level, bidMax))}</div>
+      {bidShare === undefined ? null : (
+        <div className="dsh-invest-ticket-ob-foot" data-ob-foot>
+          <span>买 {bidShare}%</span>
+          <span>卖 {100 - bidShare}%</span>
+        </div>
+      )}
     </div>
   );
 }

@@ -91,6 +91,15 @@ export function Ticket(props: TicketProps): ReactElement {
   const orderValue = draft.type === 'limit'
     ? (numeric(draft.qty) !== undefined && numeric(draft.price) !== undefined ? (numeric(draft.qty)! * numeric(draft.price)!) : undefined)
     : undefined;
+  const quickPrice = numeric(draft.price);
+  const quickEnabled = (model.kind === 'perp' || model.kind === 'spot') && draft.type === 'limit' && quickPrice !== undefined && quickPrice > 0;
+  const quickAmounts = [25, 50, 100, 250] as const;
+  function applyQuick(amount: number): void {
+    if (quickPrice === undefined || quickPrice <= 0) return;
+    const raw = model.quantityUnit === 'quote' ? amount : amount / quickPrice;
+    const rounded = Math.floor(raw * 1_000_000) / 1_000_000;
+    update({ qty: String(rounded) });
+  }
 
   function update(patch: Partial<TicketDraft>): void {
     setTouched(true);
@@ -176,8 +185,16 @@ export function Ticket(props: TicketProps): ReactElement {
               <span data-ticket-unit>{unit}</span>
             </span>
             <span className="dsh-invest-ticket-size-sub">
-              {model.kind === 'hk' || model.kind === 'ashare' ? `整手 ${model.lotSize} 股` : `最小价格变动 ${model.tickSize} ${model.priceUnit}`}
+              {orderValue === undefined ? null : <span data-ticket-value>≈ {orderValue.toLocaleString('zh-CN', { maximumFractionDigits: 2 })} {model.priceUnit}</span>}
+              <span>{model.kind === 'hk' || model.kind === 'ashare' ? `整手 ${model.lotSize} 股` : `最小价格变动 ${model.tickSize} ${model.priceUnit}`}</span>
             </span>
+            {quickEnabled ? (
+              <span className="dsh-invest-ticket-quick" data-ticket-quick>
+                {quickAmounts.map((amount) => (
+                  <button key={amount} type="button" onClick={() => applyQuick(amount)}>{model.priceUnit} {amount}</button>
+                ))}
+              </span>
+            ) : null}
           </label>
           {draft.type === 'limit' ? (
             <label className="dsh-invest-ticket-price">
