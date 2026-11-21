@@ -123,6 +123,21 @@ it('writes venue events through the injected writer only when pumped', async () 
   expect(appended[4]?.data).toMatchObject({ fillId: 'es_1-act-1:1', orderId: 'o-1', qty: 1, price: 1, fee: 0, source: 'session' });
 });
 
+it('writes account and position snapshots after a fill when the executor supports snapshot', async () => {
+  const appended: PendingExecutorEvent[] = [];
+  const executor = adapt(legacy({
+    snapshot: async () => ({ cash: 100, equity: 120, positions: [{ instrumentId: 'BTCUSDT', qty: 0.01, avgPrice: 68000, markPrice: 68000, notional: 680 }] }),
+  }), { append: async (event) => { appended.push(event); } });
+  await executor.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.01', price: '68000' }));
+  await executor.pumpOne();
+  expect(appended.map((event) => event.type)).toEqual([
+    'venue/call', 'order/intent', 'order/submitted', 'order/filled', 'fill/fill',
+    'account/snapshot', 'position/snapshot', 'venue/result',
+  ]);
+  expect(appended[5]?.data).toMatchObject({ executorId: 'paper:binance:usdm', accountId: 'acc-1', mode: 'paper', cash: 100, equity: 120 });
+  expect(appended[6]?.data).toMatchObject({ instrument: 'BTCUSDT', qty: 0.01, avg: 68000 });
+});
+
 it('rejects testnet and closes once', async () => {
   expect(() => adapt(legacy(), { mode: 'testnet' as never })).toThrow('unsupported-mode');
   const onClose = vi.fn();

@@ -45,6 +45,8 @@ export interface ExecutorSessionService {
   resume(executorSessionId: string): Promise<boolean>;
   stop(executorSessionId: string): Promise<boolean>;
   reconcile(executorSessionId: string): Promise<ReconcileReport>;
+  /** 当前已 attach 且状态为 running 的会话；定时对账只扫这些。 */
+  activeIds(): readonly string[];
   link(executorSessionId: string, agentSessionId: string): Promise<boolean>;
   unlink(executorSessionId: string): Promise<boolean>;
   readonly runtime: ExecutorSessionRuntime;
@@ -62,6 +64,38 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     const compose = composeOf(handle.id);
     if (compose !== undefined) { await compose.append(event); return; }
     await handle.append([{ ...event, seq: handle.lastSeq + 1, time: now() }]);
+  };
+  /**
+   * 首帧账户/持仓快照：新会话没有旧 journal 可迁移，KPI 与持仓页只能从事件流来。
+   * 执行器不提供 snapshot 时跳过（不编造 0 权益）。
+   */
+  const appendInitialSnapshots = async (handle: ExecutorSessionHandle): Promise<void> => {
+    for (const entry of handle.header.compose.executors) {
+      let opened;
+      try { opened = await options.openExecution(entry); } catch { continue; }
+      if (typeof opened.trading.snapshot !== 'function') continue;
+      let snapshot;
+      try { snapshot = await opened.trading.snapshot(opened.tradingAccount); } catch { continue; }
+      if (snapshot === undefined) continue;
+      const currency = (opened.trading as { readonly settleCurrency?: string }).settleCurrency ?? 'USDT';
+      const equity = snapshot.equity ?? snapshot.cash;
+      await appendEvent(handle, {
+        type: 'account/snapshot',
+        data: {
+          executorId: entry.executorId, accountId: entry.accountId, mode: entry.mode,
+          venue: entry.venue, currency, balances: {}, cash: snapshot.cash, equity,
+        },
+      });
+      for (const position of snapshot.positions) {
+        await appendEvent(handle, {
+          type: 'position/snapshot',
+          data: {
+            executorId: entry.executorId, accountId: entry.accountId, mode: entry.mode,
+            instrument: position.instrumentId, qty: position.qty, avg: position.avgPrice,
+          },
+        });
+      }
+    }
   };
   const runtime = (options.createRuntime ?? createExecutorSessionRuntime)({
     composeOf: async (handle, seed) => {
@@ -103,6 +137,7 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
         await runtime.created(handle);
         // 创建即运行：状态事件要在 loop 起来之后写，attach 失败时不会留下假 running。
         await appendEvent(handle, { type: 'session/running', data: { status: 'running' } });
+        await appendInitialSnapshots(handle);
         return handle;
       } catch (error) {
         handles.delete(handle.id);
@@ -178,6 +213,11 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       composes.delete(executorSessionId);
       for (const entry of handle.header.compose.executors) options.registry.release(entry.executorId);
       await handle.close();
+    },
+    activeIds() {
+      return [...handles.entries()]
+        .filter(([, handle]) => handle.state === 'running')
+        .map(([id]) => id);
     },
     async reconcile(executorSessionId) {
       const handle = await service.open(executorSessionId);
