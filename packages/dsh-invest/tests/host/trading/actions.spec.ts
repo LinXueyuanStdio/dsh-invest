@@ -386,3 +386,29 @@ it('routes paper/live session.create and start to the JSONL callbacks', async ()
   if (started.ok) expect(started.result).toMatchObject({ id: 'es_new', status: 'running' });
   expect(isNew).toHaveBeenCalledWith('es_new', expect.anything());
 });
+
+it('routes pause/stop/status/list/resume for JSONL sessions', async () => {
+  dispose();
+  const calls: string[] = [];
+  registry = createActionRegistry();
+  dispose = registerTradingActions(registry, () => runtime, {
+    isNewExecutorSession: async (id) => id === 'es_new',
+    pauseNewExecutorSession: async (id) => { calls.push(`pause:${id}`); return true; },
+    stopNewExecutorSession: async (id) => { calls.push(`stop:${id}`); return true; },
+    resumeNewExecutorSession: async (id) => { calls.push(`resume:${id}`); return true; },
+    statusNewExecutorSession: async (id) => { calls.push(`status:${id}`); return { executorSessionId: id, status: 'running' }; },
+    listNewExecutorSessions: async () => { calls.push('list'); return [{ id: 'es_new', status: 'running' }]; },
+  });
+  broker = createBroker({ hostActions: registry, clientActions: () => [], indicatorEngines: () => [] });
+
+  expect(await broker.dispatch('session.pause', { executorSessionId: 'es_new' }, {})).toMatchObject({ ok: true });
+  expect(await broker.dispatch('session.resume', { executorSessionId: 'es_new' }, {})).toMatchObject({ ok: true });
+  expect(await broker.dispatch('session.stop', { executorSessionId: 'es_new' }, {})).toMatchObject({ ok: true });
+  const status = await broker.dispatch('session.status', { executorSessionId: 'es_new' }, {});
+  expect(status.ok).toBe(true);
+  if (status.ok) expect(status.result).toMatchObject({ executorSessionId: 'es_new', status: 'running' });
+  const list = await broker.dispatch('session.list', {}, {});
+  expect(list.ok).toBe(true);
+  if (list.ok) expect(list.result).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'es_new' })]));
+  expect(calls).toEqual(['pause:es_new', 'resume:es_new', 'stop:es_new', 'status:es_new', 'list']);
+});
