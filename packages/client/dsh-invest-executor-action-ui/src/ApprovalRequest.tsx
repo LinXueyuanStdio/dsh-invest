@@ -1,5 +1,5 @@
 import type { ApprovalView } from 'dsh-invest-executor-api';
-import type { ReactElement } from 'react';
+import { useEffect, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { formatRemainingMs } from './describe.ts';
 
 export type ApprovalPolicy = 'auto-reject' | 'auto-accept' | 'agent';
@@ -33,9 +33,28 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
   const { view, onDecide, busy, policy, onPolicyChange, onSimulateTimeout } = props;
   const effective = policy ?? 'auto-reject';
   const decided = view.outcome !== undefined;
-  const disabled = busy === true || decided;
+  const [answered, setAnswered] = useState(false);
+  useEffect(() => { if (busy !== true) setAnswered(false); }, [busy]);
+  const disabled = busy === true || decided || answered;
+  const decide = (outcome: 'approved' | 'rejected'): void => {
+    if (disabled) return;
+    setAnswered(true);
+    onDecide(outcome);
+  };
+  const keydown = (event: KeyboardEvent<HTMLElement>): void => {
+    const element = event.target as Element;
+    if (event.defaultPrevented || !event.currentTarget.contains(document.activeElement)
+      || element.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]') !== null) return;
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    if (event.key === 'Enter' && element.closest('button, a[href], [role="button"]') !== null) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat || event.nativeEvent.isComposing) return;
+    decide(event.key === 'Enter' ? 'approved' : 'rejected');
+  };
   return (
-    <section className="dsh-invest-executor-action-approval-panel" data-approval-panel data-outcome={view.outcome ?? 'pending'}>
+    <section className="dsh-invest-executor-action-approval-panel" data-approval-panel data-outcome={view.outcome ?? 'pending'} aria-busy={disabled} tabIndex={0} onKeyDown={keydown}>
       <div className="dsh-invest-executor-action-approval-head">
         <span className="dsh-invest-executor-action-warning-dot" aria-hidden="true" />
         <b className="dsh-invest-executor-action-approval-title">批准这笔订单？</b>
@@ -82,8 +101,8 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
             ))}
           </div>
           <div className="dsh-invest-executor-action-approval-actions">
-            <button className="dsh-invest-executor-action-button" type="button" data-approval-action="reject" disabled={disabled} onClick={() => onDecide('rejected')}>拒绝</button>
-            <button className="dsh-invest-executor-action-button dsh-invest-executor-action-button-primary" type="button" data-approval-action="allow" disabled={disabled} onClick={() => onDecide('approved')}>批准本次</button>
+            <button className="dsh-invest-executor-action-button" type="button" data-approval-action="reject" disabled={disabled} onClick={() => decide('rejected')}>拒绝</button>
+            <button className="dsh-invest-executor-action-button dsh-invest-executor-action-button-primary" type="button" data-approval-action="allow" disabled={disabled} onClick={() => decide('approved')}>批准本次</button>
           </div>
         </>
       )}

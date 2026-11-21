@@ -957,6 +957,7 @@ export interface InvestHandlerExtras {
   executorSessions?: (hints: WorkspaceHints) => Promise<ExecutorSessionApi | undefined>;
   /** 新执行会话的人工审批决定；缺席时 POST approvals 返回 404。 */
   decideExecutorApproval?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
+  setExecutorApprovalPolicy?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean | Promise<boolean>;
   controlExecutorSession?: (hints: WorkspaceHints, executorSessionId: string, action: 'pause' | 'resume' | 'stop') => boolean | Promise<boolean>;
   /**
    * 交易所 Key 服务。缺席时 `/trading/exchanges*` 回 503 —— 账户/数据源卡由它
@@ -2078,6 +2079,9 @@ export function createInvestHandler(
         decideApproval: async (id, actionId, outcome: 'approved' | 'rejected') => extras?.decideExecutorApproval === undefined
           ? false
           : extras.decideExecutorApproval(sessionHintOf(req), id, actionId, outcome),
+        setApprovalPolicy: async (id, actionId, policy) => extras?.setExecutorApprovalPolicy === undefined
+          ? false
+          : extras.setExecutorApprovalPolicy(sessionHintOf(req), id, actionId, policy),
         controlSession: async (id, action) => extras?.controlExecutorSession === undefined
           ? false
           : extras.controlExecutorSession(sessionHintOf(req), id, action),
@@ -3517,6 +3521,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           : undefined,
         approvalFor: (handle) => broker!.gateFor(handle.id),
         decideApproval: (id, actionId, outcome) => broker!.decide(id, actionId, outcome),
+        setApprovalPolicy: (id, actionId, policy) => broker!.setPolicy(id, actionId, policy),
         market: createMarketObservationPort({ marks: (instrument) => barsCacheFor(root).marks(tickerOf(instrument)) }),
         openExecution: async (entry) => {
           const legacy = executorsForRoot(root);
@@ -4124,6 +4129,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           trading: tradingFor,
           executorSessions: executorSessionsFor,
           decideExecutorApproval: async (hints, id, actionId, outcome) => executorServiceFor(await resolveWorkspace.resolve(hints)).decideApproval(id, actionId, outcome),
+          setExecutorApprovalPolicy: async (hints, id, actionId, policy) => executorServiceFor(await resolveWorkspace.resolve(hints)).setApprovalPolicy(id, actionId, policy),
           controlExecutorSession: async (hints, id, action) => {
             const service = executorServiceFor(await resolveWorkspace.resolve(hints));
             return action === 'pause' ? service.pause(id) : action === 'resume' ? service.resume(id) : service.stop(id);

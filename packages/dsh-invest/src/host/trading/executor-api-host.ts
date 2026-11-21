@@ -27,6 +27,7 @@ export interface ExecutorApiHostOptions {
   readonly newActionId?: () => string;
   readonly onError?: (error: unknown) => void;
   readonly decideApproval?: (executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
+  readonly setApprovalPolicy?: (executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean | Promise<boolean>;
   readonly controlSession?: (executorSessionId: string, action: 'pause' | 'resume' | 'stop') => boolean | Promise<boolean>;
 }
 
@@ -54,6 +55,22 @@ export function createExecutorRouteHandler(
         response.statusCode = decided ? 200 : 404;
         response.setHeader('content-type', 'application/json; charset=utf-8');
         response.end(JSON.stringify(decided ? { ok: true, outcome } : { code: 'approval-not-found', message: '没有等待中的审批' }));
+        return true;
+      }
+      const approvalPolicy = /^\/executor-sessions\/([^/]+)\/approvals\/([^/]+)\/policy$/.exec(route);
+      if (approvalPolicy !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.setApprovalPolicy !== undefined) {
+        const body = await options.body?.();
+        const policy = typeof body === 'object' && body !== null ? (body as { policy?: unknown }).policy : undefined;
+        if (policy !== 'auto-reject' && policy !== 'auto-accept' && policy !== 'agent') {
+          response.statusCode = 400;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ code: 'bad-policy', message: 'policy 必须是 auto-reject / auto-accept / agent' }));
+          return true;
+        }
+        const ok = await options.setApprovalPolicy(decodeURIComponent(approvalPolicy[1]!), decodeURIComponent(approvalPolicy[2]!), policy);
+        response.statusCode = ok ? 200 : 404;
+        response.setHeader('content-type', 'application/json; charset=utf-8');
+        response.end(JSON.stringify(ok ? { ok: true } : { code: 'approval-not-found', message: '没有等待中的审批' }));
         return true;
       }
       const control = /^\/executor-sessions\/([^/]+)\/(pause|resume|stop)$/.exec(route);
