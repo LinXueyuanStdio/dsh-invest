@@ -422,6 +422,44 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-chat-fill-bar { flex: 1 1 auto; min-width: 40px; height: 4px; border-radius: 999px; background: var(--ex-line); overflow: hidden; }
 .dsh-invest-executor-session-chat-fill-bar i { display: block; height: 100%; border-radius: inherit; background: var(--ex-green); }
 .dsh-invest-executor-session-chat-fill-value { color: var(--ex-dim); margin-left: auto; }
+.dsh-invest-executor-session-chat-row[data-align="end"] .dsh-invest-executor-session-chat-aside { align-items: flex-end; }
+.dsh-invest-executor-session-chat-user-title {
+  color: var(--ex-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-executor-session-chat-fold { width: 100%; max-width: 94%; margin: 2px auto; }
+.dsh-invest-executor-session-chat-fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 3px 0;
+  color: var(--ex-dim);
+  font-size: 9.5px;
+  line-height: 1.4;
+  list-style: none;
+  cursor: pointer;
+}
+.dsh-invest-executor-session-chat-fold > summary::-webkit-details-marker { display: none; }
+.dsh-invest-executor-session-chat-fold-chevron { display: inline-block; transition: transform .15s ease; }
+.dsh-invest-executor-session-chat-fold[open] .dsh-invest-executor-session-chat-fold-chevron { transform: rotate(90deg); }
+.dsh-invest-executor-session-chat-fold-body { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 4px; }
+.dsh-invest-executor-session-chat-approval-details { margin-top: 6px; }
+.dsh-invest-executor-session-chat-approval-details > summary {
+  color: var(--ex-dim);
+  font-size: 9.5px;
+  line-height: 1.5;
+  list-style: none;
+  cursor: pointer;
+}
+.dsh-invest-executor-session-chat-approval-details > summary::-webkit-details-marker { display: none; }
+.dsh-invest-executor-session-chat-approval-details > summary::before { content: "›"; display: inline-block; margin-right: 4px; transition: transform .15s ease; }
+.dsh-invest-executor-session-chat-approval-details[open] > summary::before { transform: rotate(90deg); }
+
 .dsh-invest-executor-session-chat [data-density="compact"] .dsh-invest-executor-session-chat-bubble {
   padding: 5px 8px;
   border-width: 0 1px;

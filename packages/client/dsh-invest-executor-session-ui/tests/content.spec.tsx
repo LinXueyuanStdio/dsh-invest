@@ -40,6 +40,8 @@ it('renders action, order, fill, and turn facts as cards instead of raw event na
       data: { fillId: 'f1', executorId, accountId: 'a1', qty: '0.02', price: '68420', fee: '0.1', instrument: 'BTCUSDT', side: 'buy', source: 'session' },
     },
     { seq: 5, time: 5, type: 'turn/start', data: { turn: 2, barCount: 3 } },
+    { seq: 6, time: 6, type: 'clock/tick', data: { barCount: 3, coalescedCount: 0 } },
+    { seq: 7, time: 7, type: 'clock/coalesced', data: { pendingCount: 2 } },
   ];
   const view = { ...base, approvals: [], activity };
   const html = renderToStaticMarkup(<ChatView view={view} mode="balanced" onMode={() => {}} />);
@@ -52,7 +54,13 @@ it('renders action, order, fill, and turn facts as cards instead of raw event na
   expect(html).toContain('买入');
   expect(html).toContain('0.02 / 0.05');
   expect(html).toContain('手续费');
+  expect(html).toContain('dsh-invest-executor-session-chat-user-title');
+  expect(html).toContain('data-chat-fold');
+  expect(html).toContain('已折叠 2 条过程');
   expect(html).not.toContain('order.place');
+
+  const detailed = renderToStaticMarkup(<ChatView view={view} mode="detailed" onMode={() => {}} />);
+  expect(detailed).not.toContain('data-chat-fold');
 
   const compact = renderToStaticMarkup(<ChatView view={view} mode="compact" onMode={() => {}} />);
   expect(compact).not.toContain('data-chat-field');
