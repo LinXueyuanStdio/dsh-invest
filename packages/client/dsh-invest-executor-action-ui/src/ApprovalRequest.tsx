@@ -1,6 +1,6 @@
 import type { ApprovalView } from 'dsh-invest-executor-api';
 import { useEffect, useState, type KeyboardEvent, type ReactElement } from 'react';
-import { formatRemainingMs } from './describe.ts';
+import { executorTargetLabel, formatRemainingMs, humanizeOrder } from './describe.ts';
 
 export type ApprovalPolicy = 'auto-reject' | 'auto-accept' | 'agent';
 
@@ -25,8 +25,7 @@ const POLICY_ATTR: Readonly<Record<ApprovalPolicy, string>> = {
 };
 
 function targetText(view: ApprovalView): string {
-  if (view.target.kind !== 'executor') return '组合会话';
-  return `${view.target.executorId} · ${view.target.accountId}`;
+  return executorTargetLabel(view.target);
 }
 
 export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
@@ -62,7 +61,7 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
       </div>
       <div className="dsh-invest-executor-action-approval-grid">
         <span>执行器</span><b>{targetText(view)}</b>
-        {view.order === undefined || view.order === '' ? null : <><span>订单</span><b data-approval-order>{view.order}</b></>}
+        {view.order === undefined || view.order === '' ? null : <><span>订单</span><b data-approval-order>{humanizeOrder(view.order)}</b></>}
         {view.notional === undefined || view.notional === '' ? null : <><span>名义金额</span><b>{view.notional}</b></>}
       </div>
       {view.reason === undefined || view.reason === '' ? null : (
