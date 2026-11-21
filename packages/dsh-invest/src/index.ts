@@ -3727,7 +3727,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           throw new ExecutorApiError('bad-body', error instanceof Error ? error.message : String(error));
         }
       },
-      async snapshot(id) { return (await executorApiFor(root, id)).snapshot(id); },
+      async snapshot(id) {
+        const view = await (await executorApiFor(root, id)).snapshot(id);
+        const linked = view.link.status === 'linked' || view.link.status === 'repaired';
+        if (!linked || view.link.sessionId === undefined || sessionsService === undefined) return view;
+        try {
+          // agent 侧会话被删/被归档：link 事实还在日志里，但读侧必须说 broken。
+          if (sessionsService.get(view.link.sessionId) === undefined) {
+            return { ...view, link: { status: 'broken' as const, sessionId: view.link.sessionId } };
+          }
+        } catch { /* 拿不到会话服务就保留日志里的 linked */ }
+        return view;
+      },
       async submit(id, call) { return (await executorApiFor(root, id)).submit(id, call); },
       async *eventStream(id, fromSeq) { yield* (await executorApiFor(root, id)).eventStream(id, fromSeq); },
     };

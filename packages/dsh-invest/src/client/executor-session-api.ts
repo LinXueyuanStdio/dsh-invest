@@ -24,6 +24,67 @@ export function createExecutorSession(header: ExecutorSessionHeader, agentSessio
   });
 }
 
+export interface ExecutorSessionStreamHandlers {
+  onView(view: ExecutorSessionView): void;
+  onPatch?(patch: Partial<ExecutorSessionView>): void;
+  onOpen?(): void;
+  onError?(error: Error): void;
+}
+
+/**
+ * 读 `view/replace` / `view/patch` 的 SSE 流。
+ *
+ * 用 `fetch` 而不是 `EventSource`：宿主的访问门在 `x-dsh-invest-token` 头里，
+ * EventSource 不能带自定义头。返回停止函数；调用方负责在组件卸载时调用。
+ */
+export function subscribeExecutorSessionView(
+  executorSessionId: string,
+  fromSeq: number,
+  handlers: ExecutorSessionStreamHandlers,
+): () => void {
+  const controller = new AbortController();
+  let stopped = false;
+  void (async () => {
+    try {
+      const response = await fetch(`${BASE}/${encodeURIComponent(executorSessionId)}/stream?fromSeq=${String(fromSeq)}`, {
+        headers: withSessionHeader(),
+        signal: controller.signal,
+      });
+      if (!response.ok || response.body === null) throw new Error(`executor-session-stream-http-${String(response.status)}`);
+      handlers.onOpen?.();
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        for (;;) {
+          const boundary = buffer.indexOf('\n\n');
+          if (boundary < 0) break;
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const data = frame.split('\n').find((line) => line.startsWith('data: '));
+          if (data === undefined) continue;
+          const event = JSON.parse(data.slice('data: '.length)) as
+            | { readonly type: 'view/replace'; readonly view: ExecutorSessionView }
+            | { readonly type: 'view/patch'; readonly patch: Partial<ExecutorSessionView> };
+          if (event.type === 'view/replace') handlers.onView(event.view);
+          else handlers.onPatch?.(event.patch);
+        }
+      }
+      if (!stopped) throw new Error('executor-session-stream-closed');
+    } catch (error) {
+      if (stopped || controller.signal.aborted) return;
+      handlers.onError?.(error instanceof Error ? error : new Error(String(error)));
+    }
+  })();
+  return () => {
+    stopped = true;
+    controller.abort();
+  };
+}
+
 export function readExecutorSessionView(executorSessionId: string): Promise<ExecutorSessionView> {
   return call(`/${encodeURIComponent(executorSessionId)}`);
 }

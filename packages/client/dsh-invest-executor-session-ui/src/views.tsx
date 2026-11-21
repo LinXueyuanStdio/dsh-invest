@@ -2,7 +2,8 @@ import { ApprovalRequest } from 'dsh-invest-executor-action-ui';
 import type { AccountView, ActionCall, ApprovalView, ExecutorSessionView, ExecutorView, PositionView } from 'dsh-invest-executor-api';
 import { resolveExecutorUi, type TicketIntent } from 'dsh-invest-executor-ui';
 import { createTicketDraft, createTicketModel, resolveTicketVariant, Ticket, type TicketModel } from 'dsh-invest-executor-ticket';
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { executorLabel, executorName, kindLabel, modeLabel, orderStatusLabel } from './labels.ts';
 import type { SessionUiState } from './state.ts';
 
@@ -45,11 +46,6 @@ function nextActionId(): string {
   return uuid ?? `ui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function money(value: number | undefined): string {
-  if (value === undefined) return '—';
-  return value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
 function venueGlyph(pluginId: string): string {
   return executorName(pluginId).slice(0, 1).toUpperCase();
 }
@@ -66,29 +62,23 @@ function venueColor(pluginId: string): string {
 }
 
 /** 账户条的名字：合约/现货带品种后缀（Binance Perp），股票类只用 venue 名。 */
-function accountNameOf(executor: { readonly pluginId: string; readonly kind: string } | undefined, fallback: string): string {
+function accountNameOf(t: Translate, executor: { readonly pluginId: string; readonly kind: string } | undefined, fallback: string): string {
   if (executor === undefined) return fallback;
   return executor.kind === 'perp' || executor.kind === 'spot'
-    ? `${executorName(executor.pluginId)} ${kindLabel(executor.kind)}`
+    ? `${executorName(executor.pluginId)} ${kindLabel(t, executor.kind)}`
     : executorName(executor.pluginId);
 }
 
-/** 账户条的副标题用中文品种词，与「权益 / 持仓市值」同一套界面语言。 */
-function positionKindLabel(kind: string | undefined): string {
-  if (kind === 'perp') return '永续';
-  if (kind === 'spot') return '现货';
-  if (kind === 'hk') return '港股';
-  if (kind === 'ashare') return 'A 股';
-  return kind ?? '';
-}
-
 /** 永续才分多空；现货/港股/A 股一律「持有」。 */
-function positionSideOf(position: PositionView, kind: string | undefined): { readonly label: string; readonly tone: 'long' | 'short' | 'flat' } {
-  if (kind !== 'perp') return { label: '持有', tone: 'flat' };
-  return Number(position.qty) < 0 ? { label: '空头', tone: 'short' } : { label: '多头', tone: 'long' };
+function positionSideOf(t: Translate, position: PositionView, kind: string | undefined): { readonly label: string; readonly tone: 'long' | 'short' | 'flat' } {
+  if (kind !== 'perp') return { label: t('executor.positions.side.hold'), tone: 'flat' };
+  return Number(position.qty) < 0
+    ? { label: t('executor.positions.side.short'), tone: 'short' }
+    : { label: t('executor.positions.side.long'), tone: 'long' };
 }
 
 function positionCard(position: PositionView, input: {
+  readonly t: Translate;
   readonly pluginId: string;
   readonly kind: string | undefined;
   readonly equity: number | undefined;
@@ -97,7 +87,7 @@ function positionCard(position: PositionView, input: {
 }): ReactElement {
   const pnl = numberOrUndefined(position.unrealizedPnl);
   const notional = numberOrUndefined(position.notional);
-  const side = positionSideOf(position, input.kind);
+  const side = positionSideOf(input.t, position, input.kind);
   const qty = Number(position.qty);
   const qtyText = Number.isFinite(qty) ? String(Math.abs(qty)) : position.qty;
   const ratio = notional !== undefined && input.equity !== undefined && input.equity > 0
@@ -114,47 +104,47 @@ function positionCard(position: PositionView, input: {
         <span className="dsh-invest-executor-session-pos-qty">{qtyText}</span>
         {input.onAction === undefined ? null : (
           <span className="dsh-invest-executor-session-pos-actions">
-            <button className="dsh-invest-executor-session-pos-action" type="button" data-pos-action="close" onClick={() => input.onAction?.('close')}>平仓</button>
+            <button className="dsh-invest-executor-session-pos-action" type="button" data-pos-action="close" onClick={() => input.onAction?.('close')}>{input.t('executor.positions.close')}</button>
             {input.canProtect === false ? null : (
-              <button className="dsh-invest-executor-session-pos-action" type="button" data-pos-action="protect" onClick={() => input.onAction?.('protect')}>保护单</button>
+              <button className="dsh-invest-executor-session-pos-action" type="button" data-pos-action="protect" onClick={() => input.onAction?.('protect')}>{input.t('executor.positions.protect')}</button>
             )}
           </span>
         )}
       </div>
       <div className="dsh-invest-executor-session-pos-book-data">
-        <div><span>均价</span><b>{position.avg}</b></div>
-        <div><span>标记</span><b>{position.mark ?? '—'}</b></div>
-        <div><span>市值</span><b>{money(notional)}</b></div>
-        <div><span>盈亏</span><b className={pnl === undefined || pnl === 0 ? '' : pnl < 0 ? 'dsh-invest-executor-session-pos-down' : 'dsh-invest-executor-session-pos-up'}>{pnl === undefined ? '—' : `${pnl > 0 ? '+' : ''}${money(pnl)}`}</b></div>
-        <div><span>占仓</span><b>{ratio === undefined ? '—' : `${ratio.toFixed(1)}%`}</b></div>
+        <div><span>{input.t('executor.positions.avg')}</span><b>{position.avg}</b></div>
+        <div><span>{input.t('executor.positions.mark')}</span><b>{position.mark ?? input.t('executor.dash')}</b></div>
+        <div><span>{input.t('executor.positions.value')}</span><b>{money(input.t, notional)}</b></div>
+        <div><span>{input.t('executor.positions.pnl')}</span><b className={pnl === undefined || pnl === 0 ? '' : pnl < 0 ? 'dsh-invest-executor-session-pos-down' : 'dsh-invest-executor-session-pos-up'}>{pnl === undefined ? input.t('executor.dash') : `${pnl > 0 ? '+' : ''}${money(input.t, pnl)}`}</b></div>
+        <div><span>{input.t('executor.positions.occupancy')}</span><b>{ratio === undefined ? input.t('executor.dash') : `${ratio.toFixed(1)}%`}</b></div>
       </div>
     </div>
   );
 }
 
-function positionRows(view: ExecutorSessionView, ui: SessionUiState, onPositionAction?: (position: PositionView, action: 'close' | 'protect') => void): ReactNode {
+function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, onPositionAction?: (position: PositionView, action: 'close' | 'protect') => void): ReactNode {
   const selected = ui.selectedExecutorIds;
   if (selected.length === 0) {
     return (
       <div className="dsh-invest-executor-session-pos-empty-block" data-pos-empty>
-        <b>还没有选择执行器</b>
-        <span>在右下角选择执行器后，这里会按账户列出持仓。</span>
+        <b>{t('executor.positions.emptyNoExecutorTitle')}</b>
+        <span>{t('executor.positions.emptyNoExecutorBody')}</span>
       </div>
     );
   }
   if (view.positions.length === 0) {
     return (
       <div className="dsh-invest-executor-session-pos-empty-block" data-pos-empty>
-        <b>还没有持仓快照</b>
-        <span>执行器回报持仓后，这里会按账户显示市值、盈亏、敞口和持仓占比。</span>
+        <b>{t('executor.positions.emptyNoSnapshotTitle')}</b>
+        <span>{t('executor.positions.emptyNoSnapshotBody')}</span>
       </div>
     );
   }
   return (
     <div className="dsh-invest-executor-session-pos-ledger">
       <div className="dsh-invest-executor-session-pos-ledger-head">
-        <b>持仓账本</b>
-        <span>账户原币种 · 不做汇率折算</span>
+        <b>{t('executor.positions.ledger')}</b>
+        <span>{t('executor.positions.ledgerSub')}</span>
       </div>
       {selected.map((executorId) => {
         const executor = view.executors.find((entry) => entry.executorId === executorId);
@@ -178,32 +168,32 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, onPositionA
               <span className="dsh-invest-executor-session-venue" style={{ color: venueColor(executor?.pluginId ?? '') }} aria-hidden="true">{venueGlyph(executor?.pluginId ?? executorId)}</span>
               <span className="dsh-invest-executor-session-pos-account-main">
                 <span className="dsh-invest-executor-session-pos-account-name">
-                  <b>{accountNameOf(executor, executorId)}</b>
-                  <span className="dsh-invest-executor-session-pos-account-id">{account?.accountId ?? '—'}</span>
+                  <b>{accountNameOf(t, executor, executorId)}</b>
+                  <span className="dsh-invest-executor-session-pos-account-id">{account?.accountId ?? t('executor.dash')}</span>
                 </span>
                 <span className="dsh-invest-executor-session-pos-account-sub">
-                  {positionKindLabel(executor?.kind)} · {modeLabel(executor?.mode)} · {account?.currency ?? '币种未知'}
+                  {kindLabel(t, executor?.kind ?? '')} · {modeLabel(t, executor?.mode)} · {account?.currency ?? t('executor.currency.unknown')}
                 </span>
               </span>
               <span className="dsh-invest-executor-session-pos-account-balances">
-                <span className="dsh-invest-executor-session-pos-account-balance"><small>权益</small><b>{equity === undefined ? '尚未读到' : money(equity)}</b></span>
-                <span className="dsh-invest-executor-session-pos-account-balance"><small>持仓市值</small><b>{money(notional)}</b></span>
+                <span className="dsh-invest-executor-session-pos-account-balance"><small>{t('executor.positions.equity')}</small><b>{equity === undefined ? t('executor.unread') : money(t, equity)}</b></span>
+                <span className="dsh-invest-executor-session-pos-account-balance"><small>{t('executor.positions.notional')}</small><b>{money(t, notional)}</b></span>
               </span>
             </header>
             <div className="dsh-invest-executor-session-pos-ribbon">
-              <div className="dsh-invest-executor-session-pos-metric"><span>总市值</span><b>{money(notional)}</b></div>
-              <div className="dsh-invest-executor-session-pos-metric"><span>未实现盈亏</span><b className={pnl !== undefined && pnl < 0 ? 'dsh-invest-executor-session-pos-down' : 'dsh-invest-executor-session-pos-up'}>{pnl === undefined ? '—' : `${pnl > 0 ? '+' : ''}${money(pnl)}`}</b></div>
-              <div className="dsh-invest-executor-session-pos-metric"><span>敞口</span><b>{money(notional)}</b></div>
+              <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.totalNotional')}</span><b>{money(t, notional)}</b></div>
+              <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.unrealizedPnl')}</span><b className={pnl !== undefined && pnl < 0 ? 'dsh-invest-executor-session-pos-down' : 'dsh-invest-executor-session-pos-up'}>{pnl === undefined ? t('executor.dash') : `${pnl > 0 ? '+' : ''}${money(t, pnl)}`}</b></div>
+              <div className="dsh-invest-executor-session-pos-metric"><span>{t('executor.positions.exposure')}</span><b>{money(t, notional)}</b></div>
               <div className="dsh-invest-executor-session-pos-metric">
-                <span>持仓占比</span>
-                <b>{ratio === undefined ? '—' : `${ratio.toFixed(1)}%`}</b>
+                <span>{t('executor.positions.share')}</span>
+                <b>{ratio === undefined ? t('executor.dash') : `${ratio.toFixed(1)}%`}</b>
                 <div className="dsh-invest-executor-session-pos-ratio" aria-hidden="true">
                   <i style={{ width: `${ratio === undefined ? 0 : ratio}%` }} />
                 </div>
               </div>
             </div>
             {rows.length === 0 ? (
-              <p className="dsh-invest-executor-session-pos-empty">这个执行器在本次会话里没有持仓。</p>
+              <p className="dsh-invest-executor-session-pos-empty">{t('executor.positions.emptyForExecutor')}</p>
             ) : rows.map((position) => {
               const orderAction = view.actions.find((action) => action.name === 'order.place'
                 && action.available
@@ -215,6 +205,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, onPositionA
                 return (
                   <PositionCard
                     key={`${position.executorId}-${position.instrument}`}
+                    t={t}
                     executor={executor}
                     account={account}
                     position={position}
@@ -225,6 +216,7 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, onPositionA
                 );
               }
               return positionCard(position, {
+                t,
                 pluginId: executor?.pluginId ?? executorId,
                 kind: executor?.kind,
                 equity,
@@ -241,23 +233,23 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, onPositionA
   );
 }
 
-function orderRows(view: ExecutorSessionView, ui: SessionUiState, onSubmitTicket?: (call: ActionCall) => void): ReactNode {
+function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, onSubmitTicket?: (call: ActionCall) => void): ReactNode {
   const accounts = ui.selectedAccountIds;
   const rows = view.orders.filter((order) => ui.selectedExecutorIds.includes(order.executorId)
     && (accounts.length === 0 || accounts.includes(order.accountId)));
   if (rows.length === 0) {
     return (
       <div className="dsh-invest-executor-session-dock-empty" data-orders-empty>
-        <b>暂无挂单</b>
-        <span>当次会话的委托、保护单和算法单会一起出现在这里。</span>
+        <b>{t('executor.orders.emptyTitle')}</b>
+        <span>{t('executor.orders.emptyBody')}</span>
       </div>
     );
   }
   return (
     <div className="dsh-invest-executor-session-order-list">
       <div className="dsh-invest-executor-session-order-list-head">
-        <b>挂单</b>
-        <span>普通委托与算法单同一列表 · {rows.length} 笔</span>
+        <b>{t('executor.orders.listTitle')}</b>
+        <span>{t('executor.orders.listSub', { count: rows.length })}</span>
       </div>
       {rows.map((order) => {
         const executor = view.executors.find((entry) => entry.executorId === order.executorId);
@@ -292,6 +284,7 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, onSubmitTicket
           return (
             <OrderCard
               key={order.clientOrderId}
+              t={t}
               executor={executor}
               account={account}
               order={order}
@@ -303,10 +296,10 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, onSubmitTicket
           <div key={order.clientOrderId} className="dsh-invest-executor-session-order-row" data-dock-order-row>
             <span className="dsh-invest-executor-session-venue" aria-hidden="true">{venueGlyph(executor?.pluginId ?? order.executorId)}</span>
             <span className="dsh-invest-executor-session-order-main">
-              <b>{order.instrument ?? '委托'} · {order.qty} @ {order.price}</b>
-              <span>{order.clientOrderId} · {executor === undefined ? order.executorId : executorLabel(executor)} · {modeLabel(order.mode)}</span>
+              <b>{order.instrument ?? t('executor.orders.fallback')} · {order.qty} @ {order.price}</b>
+              <span>{order.clientOrderId} · {executor === undefined ? order.executorId : executorLabel(t, executor)} · {modeLabel(t, order.mode)}</span>
             </span>
-            <span className="dsh-invest-executor-session-order-status" data-order-status={order.status}>{orderStatusLabel(order.status)}</span>
+            <span className="dsh-invest-executor-session-order-status" data-order-status={order.status}>{orderStatusLabel(t, order.status)}</span>
           </div>
         );
       })}
@@ -314,12 +307,12 @@ function orderRows(view: ExecutorSessionView, ui: SessionUiState, onSubmitTicket
   );
 }
 
-function promptOf(reason: DockPromptReason): ReactNode {
+function promptOf(t: Translate, reason: DockPromptReason): ReactNode {
   const copy = reason === 'no-executor'
-    ? { title: '还没有选择执行器', sub: '在右下角选择执行器后，下单表单和盘口会显示在这里。' }
+    ? { title: t('executor.prompt.noExecutor.title'), sub: t('executor.prompt.noExecutor.sub') }
     : reason === 'multi-executor'
-      ? { title: '一次只为一个执行器下单', sub: '在右下角只勾选一个执行器，表单和盘口会显示在这里。' }
-      : { title: '这个执行器还没有开放下单', sub: '等执行器公布下单能力后，这里会出现表单和盘口。' };
+      ? { title: t('executor.prompt.multiExecutor.title'), sub: t('executor.prompt.multiExecutor.sub') }
+      : { title: t('executor.prompt.noTicket.title'), sub: t('executor.prompt.noTicket.sub') };
   return (
     <div className="dsh-invest-executor-session-order-prompt" data-dock-prompt>
       <b>{copy.title}</b>
@@ -329,6 +322,7 @@ function promptOf(reason: DockPromptReason): ReactNode {
 }
 
 export function buildDockViews(input: {
+  t?: Translate;
   view: ExecutorSessionView;
   ui: SessionUiState;
   onDecide(actionId: string, outcome: 'approved' | 'rejected'): void;
@@ -338,7 +332,11 @@ export function buildDockViews(input: {
   onPositionAction?(position: PositionView, action: 'close' | 'protect'): void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
+  approvalPolicy?: 'auto-reject' | 'auto-accept' | 'agent';
+  onApprovalPolicy?: (actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => void;
+  onSimulateTimeout?: (actionId: string) => void;
 }): DockViews {
+  const t = input.t ?? LOCAL_TRANSLATE;
   const { view, ui } = input;
   const pending = pendingApprovalOf(view, ui);
   let order: ReactNode = null;
@@ -350,11 +348,14 @@ export function buildDockViews(input: {
       <div className="dsh-invest-executor-session-dock-order" data-dock-order>
         <div className="dsh-invest-executor-session-dock-order-head">
           <span className="dsh-invest-executor-session-warning-dot" aria-hidden="true" />
-          <b>待处理的审批</b>
-          <span className="dsh-invest-executor-session-pill-warn">{pending.length} 项</span>
+          <b>{t('executor.orders.approvalTitle')}</b>
+          <span className="dsh-invest-executor-session-pill-warn">{t('executor.orders.approvalCount', { count: pending.length })}</span>
         </div>
         {pending.map((approval) => (
-          <ApprovalRequest key={approval.actionId} view={approval} busy={input.busy}
+          <ApprovalRequest key={approval.actionId} t={t} view={approval} busy={input.busy}
+            {...(input.approvalPolicy === undefined ? {} : { policy: input.approvalPolicy })}
+            {...(input.onApprovalPolicy === undefined ? {} : { onPolicyChange: (policy) => input.onApprovalPolicy?.(approval.actionId, policy) })}
+            {...(input.onSimulateTimeout === undefined ? {} : { onSimulateTimeout: () => input.onSimulateTimeout?.(approval.actionId) })}
             onDecide={(outcome) => input.onDecide(approval.actionId, outcome)} />
         ))}
       </div>
@@ -363,17 +364,17 @@ export function buildDockViews(input: {
     orderKind = 'hidden';
   } else if (ui.selectedExecutorIds.length === 0) {
     orderKind = 'prompt'; orderPrompt = 'no-executor';
-    order = promptOf('no-executor');
+    order = promptOf(t, 'no-executor');
   } else if (ui.selectedExecutorIds.length > 1) {
     orderKind = 'prompt'; orderPrompt = 'multi-executor';
-    order = promptOf('multi-executor');
+    order = promptOf(t, 'multi-executor');
   } else {
     const executorId = ui.selectedExecutorIds[0]!;
     const action = view.actions.find((entry) => entry.name === 'order.place' && entry.available
       && entry.target.kind === 'executor' && entry.target.executorId === executorId);
     if (action === undefined) {
       orderKind = 'prompt'; orderPrompt = 'no-ticket';
-      order = promptOf('no-ticket');
+      order = promptOf(t, 'no-ticket');
     } else {
       const known = new Set<string>();
       for (const existing of view.orders) if (existing.executorId === executorId && existing.instrument !== undefined) known.add(existing.instrument);
@@ -403,6 +404,7 @@ export function buildDockViews(input: {
             action={enriched}
             instruments={instruments}
             positions={view.positions}
+            t={t}
             {...(seed === undefined ? {} : { seed })}
             {...(input.pickSymbol === undefined ? {} : { pickSymbol: input.pickSymbol })}
             onSubmitTicket={input.onSubmitTicket}
@@ -416,6 +418,7 @@ export function buildDockViews(input: {
           order = (
             <TicketFor
               key={ticketKey}
+              t={t}
               model={model}
               positions={view.positions}
               {...(seed === undefined ? {} : { seed })}
@@ -426,7 +429,7 @@ export function buildDockViews(input: {
           );
         } catch {
           orderKind = 'prompt'; orderPrompt = 'no-ticket';
-          order = promptOf('no-ticket');
+          order = promptOf(t, 'no-ticket');
         }
       }
     }
@@ -435,18 +438,19 @@ export function buildDockViews(input: {
     orderKind,
     ...(orderPrompt === undefined ? {} : { orderPrompt }),
     order,
-    positions: positionRows(view, ui, input.onPositionAction),
-    orders: orderRows(view, ui, input.onSubmitTicket),
+    positions: positionRows(view, ui, t, input.onPositionAction),
+    orders: orderRows(view, ui, t, input.onSubmitTicket),
   };
 }
 
-function PluginTicketFor({ TicketComponent, executor, account, action, instruments, positions, seed, pickSymbol, onSubmitTicket, loadBook }: {
-  readonly TicketComponent: import('react').ComponentType<import('dsh-invest-executor-ui').TicketUiProps>;
+function PluginTicketFor({ TicketComponent, t, executor, account, action, instruments, positions, seed, pickSymbol, onSubmitTicket, loadBook }: {
+  readonly TicketComponent: import('dsh-invest-executor-ui').TicketUiProps extends never ? never : import('react').ComponentType<import('dsh-invest-executor-ui').TicketUiProps>;
   readonly executor: ExecutorView;
   readonly account: AccountView;
   readonly action: import('dsh-invest-executor-api').ActionView;
   readonly instruments: readonly { readonly symbol: string; readonly label?: string }[];
   readonly positions: readonly PositionView[];
+  readonly t: Translate;
   readonly seed?: TicketSeed;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onSubmitTicket(call: ActionCall): void;
@@ -464,8 +468,10 @@ function PluginTicketFor({ TicketComponent, executor, account, action, instrumen
       args: intent.args,
     });
   };
+  const TicketComponent_ = TicketComponent;
   return (
-    <TicketComponent
+    <TicketComponent_
+      t={t}
       executor={executor}
       account={account}
       action={action}
@@ -479,7 +485,8 @@ function PluginTicketFor({ TicketComponent, executor, account, action, instrumen
   );
 }
 
-function TicketFor({ model, positions, seed, pickSymbol, onSubmitTicket, loadBook }: {
+function TicketFor({ t, model, positions, seed, pickSymbol, onSubmitTicket, loadBook }: {
+  readonly t: Translate;
   readonly model: TicketModel;
   readonly positions: readonly PositionView[];
   readonly seed?: TicketSeed;
@@ -501,10 +508,21 @@ function TicketFor({ model, positions, seed, pickSymbol, onSubmitTicket, loadBoo
       tpSlOpen: seed.tpSlOpen === true,
     };
   });
+  /*
+   * 切品种不继承上一只的数量/价格：单位、一手股数、涨跌停都不同，静默带着旧值提交
+   * 是这张表单最危险的失败方式。切执行器由外层 key 重挂，这里只管品种。
+   */
+  const lastInstrument = useRef(draft.instrument);
+  useEffect(() => {
+    if (lastInstrument.current === draft.instrument) return;
+    lastInstrument.current = draft.instrument;
+    setDraft({ ...createTicketDraft(model), instrument: draft.instrument });
+  }, [draft.instrument, model]);
   const position = positions.find((entry) => entry.executorId === model.executorId && entry.instrument === draft.instrument);
   const Renderer = resolveTicketVariant(model.pluginId, model.kind) ?? Ticket;
   return (
     <Renderer
+      t={t}
       model={model}
       draft={draft}
       book={[]}
