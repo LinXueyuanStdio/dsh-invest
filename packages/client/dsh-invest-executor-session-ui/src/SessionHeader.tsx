@@ -60,7 +60,16 @@ export function SessionHeader({ view, ui, onUi }: SessionHeaderProps): ReactElem
   return (
     <header className="dsh-invest-executor-session-header" data-session-header>
       <div className="dsh-invest-executor-session-title-line">
-        <h1>{view.title === '' ? '执行会话' : view.title}</h1>
+        <div className="dsh-invest-executor-session-title-copy">
+          <h1>{view.title === '' ? '执行会话' : view.title}</h1>
+          <div className="dsh-invest-executor-session-sub">
+            <span className="strategy">{view.executors.map((entry) => `${entry.pluginId} ${entry.kind}`).join(' · ') || '未连接执行器'}</span>
+            <span className="sep">·</span>
+            <span>{view.accounts.length} 个账户</span>
+            <span className="sep">·</span>
+            <span className="mono">{view.clock.status === 'running' ? 'clock on' : 'clock idle'} · {view.clock.coalescedCount} coalesced · {view.clock.barCount} bars</span>
+          </div>
+        </div>
         <AccountFilter
           accounts={view.accounts}
           selected={ui.selectedAccountIds}

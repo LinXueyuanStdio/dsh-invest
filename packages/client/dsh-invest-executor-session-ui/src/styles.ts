@@ -43,10 +43,15 @@ export const SESSION_UI_CSS = `
   min-height: 30px;
   min-width: 0;
 }
+.dsh-invest-executor-session-title-copy { min-width: 0; flex: 0 1 auto; }
+.dsh-invest-executor-session-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 2px; color: var(--ex-muted); font-size: 10.5px; line-height: 1.4; }
+.dsh-invest-executor-session-sub .strategy { color: var(--ex-text); font-weight: 550; }
+.dsh-invest-executor-session-sub .sep { color: var(--ex-dim); }
+.dsh-invest-executor-session-sub .mono { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9.5px; }
 .dsh-invest-executor-session-title-line h1 {
   margin: 0;
   min-width: 0;
-  max-width: 42%;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -135,7 +140,7 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-tabs {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 22px;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -374,7 +379,12 @@ export const SESSION_UI_CSS = `
 }
 @container (max-width: 560px) {
   .dsh-invest-executor-session-title-line { flex-wrap: wrap; }
-  .dsh-invest-executor-session-title-line h1 { max-width: calc(100% - 40px); }
+  .dsh-invest-executor-session-title-copy { min-width: 0; flex: 0 1 auto; }
+.dsh-invest-executor-session-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 2px; color: var(--ex-muted); font-size: 10.5px; line-height: 1.4; }
+.dsh-invest-executor-session-sub .strategy { color: var(--ex-text); font-weight: 550; }
+.dsh-invest-executor-session-sub .sep { color: var(--ex-dim); }
+.dsh-invest-executor-session-sub .mono { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9.5px; }
+.dsh-invest-executor-session-title-line h1 { max-width: calc(100% - 40px); }
   .dsh-invest-executor-session-trade-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dsh-invest-executor-session [data-ticket] { grid-template-columns: 1fr; }
   .dsh-invest-executor-session [data-ticket] label { grid-template-columns: 50px minmax(0, 1fr) auto; }
@@ -403,6 +413,18 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session [data-chat][data-mode="compact"] .dsh-invest-executor-session-chat-title { font-size: 11px; color: var(--ex-muted); }
 .dsh-invest-executor-session [data-chat][data-mode="detailed"] .dsh-invest-executor-session-chat-bubble { max-width: 82%; }
 .dsh-invest-executor-session [data-chat][data-mode="balanced"] [data-kind="system"] .dsh-invest-executor-session-chat-title { font-size: 11.5px; }
+.dsh-invest-executor-session-chat-aside { flex: 0 1 28%; max-width: 32%; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding-top: 2px; color: var(--ex-dim); font-size: 9px; line-height: 1.4; }
+.dsh-invest-executor-session-chat-aside .who { color: var(--ex-muted); font-size: 10px; }
+.dsh-invest-executor-session-chat-rows [data-align="end"] .dsh-invest-executor-session-chat-aside { text-align: right; order: 1; }
+.dsh-invest-executor-session-chat-rows [data-align="start"] .dsh-invest-executor-session-chat-aside { order: 2; text-align: left; }
+.dsh-invest-executor-session [data-chat][data-mode="compact"] .dsh-invest-executor-session-chat-aside { display: none; }
+.dsh-invest-executor-session [data-ticket-side-buy],
+.dsh-invest-executor-session [data-ticket-side-sell] { height: 32px; border: 1px solid var(--ex-line); border-radius: 8px; background: var(--ex-panel-2); color: var(--ex-muted); font-size: 12px; font-weight: 600; }
+.dsh-invest-executor-session [data-ticket-side-buy][aria-pressed="true"] { border-color: color-mix(in srgb, var(--ex-green) 55%, var(--ex-line)); background: color-mix(in srgb, var(--ex-green) 16%, var(--ex-panel)); color: var(--ex-green); }
+.dsh-invest-executor-session [data-ticket-side-sell][aria-pressed="true"] { border-color: color-mix(in srgb, var(--ex-red) 55%, var(--ex-line)); background: color-mix(in srgb, var(--ex-red) 14%, var(--ex-panel)); color: var(--ex-red); }
+.dsh-invest-executor-session [data-ticket] input:focus,
+.dsh-invest-executor-session [data-ticket] select:focus { outline: 2px solid color-mix(in srgb, var(--ex-blue) 45%, transparent); outline-offset: 1px; }
+.dsh-invest-executor-session [data-ticket-book] [data-ob-empty] { display: grid; place-items: center; min-height: 140px; }
 `;
 
 const injected = new WeakSet<Document>();
