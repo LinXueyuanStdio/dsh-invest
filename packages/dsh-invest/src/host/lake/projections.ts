@@ -520,7 +520,7 @@ function targetSpecs(
           continue;
         }
 
-        const from = targetStart(intent, tf);
+        const from = targetStart(intent, market, tf);
         if (to < from) {
           // 空 / 反向区间：没有可下的窗口，覆盖按完成算，也**不**把 blockedBy 算成不可用
           // （否则会出现「failed 却 100%」）；一条事实都没有时上层仍报 queued。

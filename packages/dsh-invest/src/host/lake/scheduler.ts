@@ -562,7 +562,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       for (const kind of intent.kinds) {
         for (const tf of intent.tfs) {
           const key: SeriesKey = { venue: intent.venue, marketType: intent.marketType, symbol, kind, tf };
-          const from = targetStart(intent, tf);
+          const from = targetStart(intent, market, tf);
           let endpoint: number;
           let closedEdge: number;
           try {

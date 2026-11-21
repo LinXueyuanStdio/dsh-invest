@@ -16,7 +16,7 @@
 
 import { seriesPathOf, type CheckRow } from './checks.ts';
 import { indexSeries, type IndexerDeps } from './indexer.ts';
-import { openRanges } from './market.ts';
+import { barCoverEnd, openRanges } from './market.ts';
 import { listParts, seriesDir, seriesIdOf, tailPath } from './paths.ts';
 import { clipSegments, mergeSegments, subtractSegments, type Segment } from './segments.ts';
 import { tailFacts } from './tail.ts';
@@ -160,14 +160,20 @@ export async function resolveCoverageWithSummary(
     ...(tail?.segments ?? []),
   ];
   /*
-   * 日线 bar 的 eventTime 是「这一天」的标签，不是一天中的某个瞬间。索引把相邻 bar
-   * 折成点段；对日线要把每段右端扩一根，否则一个交易日的 bar 只覆盖 00:00 这一刻，
-   * 同一天的其余时间会被判成 missing —— 周末/假日再由日历标 closed 后才不会无限重取。
-   * 分钟线保持点段：一根缺失的 5m bar 不能被下一根的时间戳盖住。
+   * 索引把相邻 bar 折成「时间戳点段」；覆盖必须把它还原成**每根 bar 占的那段时间**：
+   * 一根 bar 的 `eventTime` 是它的起点，它一直管到下一根起点（或本段 session 收盘）
+   * 前一毫秒。只按点段判，每段末尾（session 收盘前那一根、以及 range 的 `to` 落在
+   * bar 中间时）都会永远差一条不足一根的尾巴，谁也没有 bar 能盖住它 —— 调度器于是
+   * 每一拍重取同一根。下一根 bar 的时间戳仍不在覆盖里，真缺一根不会被盖掉。
    */
-  const indexed = key.tf === '1d'
-    ? mergeSegments(rawIndexed.map(([from, to]) => [from, to + TF_MS['1d']] as const))
-    : rawIndexed;
+  const indexed = mergeSegments(
+    rawIndexed.map(([from, to]) => [
+      from,
+      (deps.calendar === undefined
+        ? to + TF_MS[key.tf]
+        : barCoverEnd({ calendar: deps.calendar }, key.tf, to)) - 1,
+    ] as const),
+  );
 
   // unknown 优先：它的文件名区间可能压到另一个 part 的覆盖上，而那块时间「我们不知道」。
   const unknownSegments = clipSegments(unknown, range);
