@@ -37,6 +37,7 @@ it('copies a digest and downloads the current view', async () => {
   expect(writeText).toHaveBeenCalledTimes(1);
   expect(String(writeText.mock.calls[0]![0])).toContain('多市场组合');
   expect(String(writeText.mock.calls[0]![0])).toContain('Binance');
+  expect(String(writeText.mock.calls[0]![0])).toContain('## 对话');
   await flush(() => { (header.query('[data-header-action="download"]') as HTMLButtonElement).click(); });
   expect(createObjectURL).toHaveBeenCalledTimes(1);
   expect(revokeObjectURL).toHaveBeenCalledWith('blob:preview');

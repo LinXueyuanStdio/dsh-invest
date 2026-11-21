@@ -1,6 +1,7 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { AccountView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { useState, type ReactElement } from 'react';
+import { buildChatRows } from './ChatView.tsx';
 import { executorLabel, MODE_LABEL } from './labels.ts';
 import type { SessionUiAction, SessionUiState } from './state.ts';
 
@@ -101,6 +102,10 @@ export interface SessionHeaderProps {
 
 function sessionDigest(view: ExecutorSessionView): string {
   const executors = view.executors.map(executorLabel).join(' · ') || '未连接执行器';
+  const rows = buildChatRows(view).slice(-80).map((row) => {
+    const time = new Date(row.time).toLocaleTimeString('zh-CN', { hour12: false });
+    return `- ${time} · ${row.title}${row.body === undefined ? '' : `：${row.body}`}`;
+  });
   return [
     `# ${view.title === '' ? '执行会话' : view.title}`,
     '',
@@ -111,6 +116,10 @@ function sessionDigest(view: ExecutorSessionView): string {
     `- 挂单：${view.orders.length} 笔`,
     `- 成交：${view.fills.length} 笔`,
     `- 待审批：${view.approvals.filter((entry) => entry.outcome === undefined).length} 个`,
+    '',
+    '## 对话',
+    '',
+    ...(rows.length === 0 ? ['_暂无事件_'] : rows),
   ].join('\n');
 }
 
