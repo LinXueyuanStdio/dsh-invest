@@ -1,4 +1,4 @@
-import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import type { ExecutorEvent, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 
 export const DEFAULT_TITLE_STRATEGY = '执行会话';
 export const MAX_TITLE_LENGTH = 80;
@@ -39,4 +39,41 @@ export function deriveExecutorSessionTitle(
   const budget = MAX_TITLE_LENGTH - suffix.length;
   const prefix = strategy.length > budget ? `${strategy.slice(0, budget - 1)}…` : strategy;
   return `${prefix}${suffix}`;
+}
+
+export type TitleSource = 'auto' | 'manual';
+
+export interface TitleState {
+  readonly text: string;
+  readonly source: TitleSource;
+}
+
+export type PendingTitleEvent = Omit<ExecutorEvent, 'seq' | 'time'>;
+
+function titleData(event: ExecutorEvent): { text: string; source: TitleSource } {
+  const data = event.data;
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    throw new TitleError('invalid-title', 'title/title data must be an object');
+  }
+  const text = (data as Record<string, unknown>)['text'];
+  if (typeof text !== 'string') throw new TitleError('invalid-title', 'title/title text must be a string');
+  const source = (data as Record<string, unknown>)['source'] === 'manual' ? 'manual' : 'auto';
+  return { text, source };
+}
+
+export function titleReducer(state: TitleState, event: ExecutorEvent): TitleState;
+export function titleReducer(state: TitleState | undefined, event: ExecutorEvent): TitleState | undefined;
+export function titleReducer(state: TitleState | undefined, event: ExecutorEvent): TitleState | undefined {
+  if (event.type !== 'title/title') return state;
+  return titleData(event);
+}
+
+/** 只在文本变化时生成 pending 事件；seq/time 由 session writer 补。 */
+export function titleEventIfChanged(
+  previous: TitleState | undefined,
+  nextText: string,
+  source: TitleSource = 'auto',
+): PendingTitleEvent | undefined {
+  if (previous?.text === nextText) return undefined;
+  return { type: 'title/title', data: { text: nextText, source } };
 }
