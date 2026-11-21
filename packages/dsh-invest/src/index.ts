@@ -3831,6 +3831,59 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const rows = await executorServiceFor(root).list();
       return rows.some((row) => row.executorSessionId === id);
     },
+    pauseNewExecutorSession: async (id, context) => {
+      const root = await resolveWorkspace.resolve({
+        ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
+        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+      });
+      return executorServiceFor(root).pause(id);
+    },
+    resumeNewExecutorSession: async (id, context) => {
+      const root = await resolveWorkspace.resolve({
+        ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
+        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+      });
+      return executorServiceFor(root).resume(id);
+    },
+    stopNewExecutorSession: async (id, context) => {
+      const root = await resolveWorkspace.resolve({
+        ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
+        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+      });
+      const changed = await executorServiceFor(root).stop(id);
+      if (changed) executorApis.delete(`${root}\u0000${id}`);
+      return changed;
+    },
+    statusNewExecutorSession: async (id, context) => {
+      const root = await resolveWorkspace.resolve({
+        ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
+        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+      });
+      return (await executorApiFor(root, id)).snapshot(id);
+    },
+    listNewExecutorSessions: async (context) => {
+      const root = await resolveWorkspace.resolve({
+        ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
+        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+      });
+      const service = executorServiceFor(root);
+      const rows = await service.list();
+      const detailed = await Promise.all(rows.map(async (row) => ({
+        row,
+        detail: await service.inspect(row.executorSessionId).catch(() => undefined),
+      })));
+      return detailed.map(({ row, detail }) => ({
+        id: row.executorSessionId,
+        executorSessionId: row.executorSessionId,
+        name: detail?.title ?? row.executorSessionId,
+        title: detail?.title,
+        status: detail?.status,
+        ...(detail?.strategyId === undefined ? {} : { strategyId: detail.strategyId }),
+        createdAt: row.createdAt,
+        lastSeq: row.lastSeq,
+        jsonl: true,
+      }));
+    },
     sessionAlive: (sessionId) => {
       const service = sessionsService;
       if (service === undefined) return undefined;

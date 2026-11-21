@@ -127,6 +127,11 @@ export interface TradingActionOptions {
   }) => Promise<unknown>;
   /** 这个 id 是否已经是新 JSONL 会话（session.start 对它是幂等成功）。 */
   readonly isNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<boolean>;
+  pauseNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<boolean>;
+  resumeNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<boolean>;
+  stopNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<boolean>;
+  statusNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<unknown>;
+  listNewExecutorSessions?: (context?: ActionRunContext) => Promise<readonly unknown[]>;
 }
 
 /** 注册结果：撤销全部动作。 */
@@ -504,6 +509,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
       const value = args as { executorSessionId: string };
+      if (options.isNewExecutorSession !== undefined && await options.isNewExecutorSession(value.executorSessionId, context)
+        && options.pauseNewExecutorSession !== undefined) {
+        return { ok: await options.pauseNewExecutorSession(value.executorSessionId, context) };
+      }
       const rt = await runtime(context);
       const denied = operatorFailure(rt, value.executorSessionId, context);
       return denied ?? rt.pauseExecutorSession(value.executorSessionId);
@@ -514,6 +523,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
       const value = args as { executorSessionId: string };
+      if (options.isNewExecutorSession !== undefined && await options.isNewExecutorSession(value.executorSessionId, context)
+        && options.stopNewExecutorSession !== undefined) {
+        return { ok: await options.stopNewExecutorSession(value.executorSessionId, context) };
+      }
       const rt = await runtime(context);
       const denied = operatorFailure(rt, value.executorSessionId, context);
       return denied ?? rt.stopExecutorSession(value.executorSessionId);
@@ -522,11 +535,23 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
   add({
     name: 'session.status', side: 'host', title: '读一个执行会话', idempotency: 'pure',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
-    run: async (args, context) => (await runtime(context)).status((args as { executorSessionId: string }).executorSessionId),
+    run: async (args, context) => {
+      const id = (args as { executorSessionId: string }).executorSessionId;
+      if (options.isNewExecutorSession !== undefined && await options.isNewExecutorSession(id, context)
+        && options.statusNewExecutorSession !== undefined) {
+        return options.statusNewExecutorSession(id, context);
+      }
+      return (await runtime(context)).status(id);
+    },
   });
   add({
     name: 'session.list', side: 'host', title: '列出执行会话', idempotency: 'pure', args: { type: 'object' },
-    run: async (_args, context) => (await runtime(context)).listExecutorSessions(),
+    run: async (_args, context) => {
+      const legacy = (await runtime(context)).listExecutorSessions();
+      if (options.listNewExecutorSessions === undefined) return legacy;
+      const fresh = await options.listNewExecutorSessions(context);
+      return [...fresh, ...legacy];
+    },
   });
   add({
     name: 'session.report', side: 'host', title: '读执行会话的 result.json', idempotency: 'pure',
@@ -1209,6 +1234,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
     run: async (args, context) => {
       const value = args as { executorSessionId: string; riskRuleId?: string };
+      if (options.isNewExecutorSession !== undefined && await options.isNewExecutorSession(value.executorSessionId, context)
+        && options.resumeNewExecutorSession !== undefined) {
+        return { ok: await options.resumeNewExecutorSession(value.executorSessionId, context) };
+      }
       const rt = await runtime(context);
       const denied = operatorFailure(rt, value.executorSessionId, context);
       if (denied !== undefined) return denied;

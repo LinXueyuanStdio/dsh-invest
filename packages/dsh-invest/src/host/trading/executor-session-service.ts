@@ -39,7 +39,7 @@ export interface ExecutorSessionService {
   create(header: ExecutorSessionHeader, options?: { readonly agentSessionId?: string; readonly strategyId?: string }): Promise<ExecutorSessionHandle>;
   list(): Promise<readonly import('dsh-invest-executor-session-persistence').ExecutorSessionSummary[]>;
   /** 只读列表用：不 attach、不写日志。 */
-  inspect(executorSessionId: string): Promise<{ readonly title?: string; readonly status: ReturnType<typeof reduceExecutorSessionState> }>;
+  inspect(executorSessionId: string): Promise<{ readonly title?: string; readonly status: ReturnType<typeof reduceExecutorSessionState>; readonly strategyId?: string }>;
   open(executorSessionId: string): Promise<ExecutorSessionHandle | undefined>;
   close(executorSessionId: string): Promise<void>;
   composeOf(executorSessionId: string): ComposeExecutor | undefined;
