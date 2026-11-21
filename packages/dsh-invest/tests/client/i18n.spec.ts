@@ -182,12 +182,8 @@ describe('交易页用真字典渲染', () => {
     expect(view.text()).toContain(DICT_EN['trading.risk.fullAccess']);
     expect(view.text()).not.toContain('trading.risk.policies');
 
-    // 下单抽屉同样 portal 到 body:正文也要在真字典下没有原始 key。
-    await flush(() => { (view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement).click(); });
-    expect(document.body.textContent).toContain(DICT_EN['trading.order']);
-    expect(document.body.textContent).not.toMatch(RAW_KEY);
-    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-    expect(document.body.querySelector('.dsh-invest-order-drawer')).toBeNull();
+    // Header 不再有第二个手工下单入口:下单只在执行会话的 dock 里。
+    expect(view.query('[data-testid="trading-manual-order"]')).toBeNull();
     view.unmount();
   });
 

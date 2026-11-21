@@ -237,11 +237,8 @@ describe('TradingWorkspacePage', () => {
     expect(view.query('.dsh-invest-session-page')).not.toBeNull();
     // 待审批与审计的入口在面包屑末尾(工作区级),不在右侧动作区。
     expect(view.query('[data-testid="trading-inbox"]')).not.toBeNull();
-    expect(view.query('[data-testid="trading-manual-order"]')).not.toBeNull();
-    // 手动下单是 body 里的抽屉(portal),不在页面根下;这里只钉打开这条接线。
-    await flush(() => { (view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement).click(); });
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(view.query('[role="dialog"]')).toBeNull();
+    // 手工下单只剩执行会话 dock 一个入口;Header 不再放第二个按钮/抽屉。
+    expect(view.query('[data-testid="trading-manual-order"]')).toBeNull();
     view.unmount();
   });
 
@@ -512,17 +509,12 @@ describe('TradingWorkspacePage', () => {
 });
 
 describe('TradingWorkspacePage / 对话框接线', () => {
-  test('the executorSession page inbox closes the manual order gate and opens the activity dialog', async () => {
+  test('the executorSession page inbox opens the activity dialog', async () => {
     const view = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
-    // 先打开手动下单(首次是风险门),再从面包屑进收件箱。
-    await flush(() => { (view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement).click(); });
-    expect(document.body.querySelector('.dsh-invest-manual-risk')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="trading-inbox"]') as HTMLButtonElement).click(); });
-    // 手动下单门被收起,活动对话框打开:两者不该同时盖在页面上。
-    expect(document.body.querySelector('.dsh-invest-manual-risk')).toBeNull();
     expect(document.body.querySelector('.dsh-invest-activity-dialog')).not.toBeNull();
     view.unmount();
     document.body.innerHTML = '';

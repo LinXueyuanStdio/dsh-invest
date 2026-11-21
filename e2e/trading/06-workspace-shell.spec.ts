@@ -214,43 +214,21 @@ test.describe('US-6 策略工作区壳', () => {
     await detail.locator('tbody button.dsh-invest-strategy-link').first().click();
     const sessionRoot = page.locator('.dsh-invest-trade-root');
     await expect(sessionRoot).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId('trading-manual-order')).toBeVisible();
+    await expect(page.locator('[data-session-shell]')).toBeVisible();
     // Executor Session 页不再画 Risk 卡片(输入 52):风控模式留在身份条里,不要断言已删掉的标题。
     await expect(page.locator('body')).not.toContainText('trading.risk.policies');
     await expect(sessionRoot).toContainText(/Full access|完全权限/);
     await expect(sessionRoot).not.toContainText(/Active risk policies|生效的风控策略/);
     await page.screenshot({ path: testInfo.outputPath('us6-session-status.png'), fullPage: true });
 
-    /*
-     * 抽屉和启动器都 portal 到 body:遮罩必须盖住**整页**,而不是只盖侧栏。
-     * 675px 下同时验证 Esc 关闭、body 滚动锁回滚、焦点回到触发按钮。
-     */
+    // 675px 下 dock 仍是一整张卡:下单/持仓/挂单与执行器选择都在面板内,不 portal 到整页。
     await page.setViewportSize({ width: 675, height: 900 });
     await page.waitForTimeout(250);
     const viewport = page.viewportSize()!;
-    await page.getByTestId('trading-manual-order').click();
-    // 第一次手动下单先出独立风险模态;确认后抽屉才出现。
-    const risk = page.locator('.dsh-invest-manual-risk');
-    if (await risk.isVisible().catch(() => false)) {
-      await page.getByTestId('manual-risk-ack').check();
-      await page.getByTestId('manual-risk-continue').click();
-      await expect(risk).toBeHidden();
-    }
-    await expect(page.getByTestId('order-instrument')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId('order-place')).toBeDisabled();
-    const drawerOverlay = page.locator('.dsh-invest-order-drawer-overlay');
-    const drawerBox = await drawerOverlay.boundingBox();
-    expect(drawerBox).not.toBeNull();
-    expect(drawerBox!.x).toBeLessThanOrEqual(0.5);
-    expect(drawerBox!.y).toBeLessThanOrEqual(0.5);
-    expect(drawerBox!.width).toBeGreaterThanOrEqual(viewport.width - 1);
-    expect(drawerBox!.height).toBeGreaterThanOrEqual(viewport.height - 1);
-    expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
-    await page.screenshot({ path: testInfo.outputPath('us6-manual-order-675.png'), fullPage: true });
-    await page.keyboard.press('Escape');
-    await expect(page.getByTestId('order-instrument')).toBeHidden({ timeout: 15_000 });
-    await expect(page.getByTestId('trading-manual-order')).toBeFocused();
-    expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
+    await expect(page.locator('[data-dock]')).toBeVisible();
+    await expect(page.locator('[data-dock-fold]')).toBeVisible();
+    await expect(page.locator('[data-dock-tab]').first()).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('us6-session-dock-675.png'), fullPage: true });
 
     await page.getByTestId('trading-strategy-segment').click();
     await expect(page.getByRole('menu')).toBeVisible();

@@ -526,6 +526,10 @@ export async function selectRun(page: Page, name: string): Promise<void> {
  * @returns 抽屉根节点。
  */
 export async function openManualOrder(page: Page): Promise<Locator> {
+  const shell = page.locator('[data-session-shell]');
+  if (await shell.isVisible().catch(() => false)) {
+    return openDockTicket(page);
+  }
   const drawer = page.locator('.dsh-invest-order-drawer');
   if (!(await drawer.isVisible().catch(() => false))) {
     await page.getByTestId('trading-manual-order').click({ timeout: 8000 });
@@ -534,6 +538,23 @@ export async function openManualOrder(page: Page): Promise<Locator> {
     await expect(drawer).toBeVisible({ timeout: 15_000 });
   }
   return drawer;
+}
+
+/**
+ * 迁移后的执行会话把下单收进底部 dock:展开 dock、切到「下单」、返回 ticket。
+ * 旧抽屉与新 dock 的字段名不同,调用方按返回节点的 data 属性分支。
+ * @param page - Playwright 页面。
+ * @returns ticket 根节点。
+ */
+export async function openDockTicket(page: Page): Promise<Locator> {
+  const dock = page.locator('[data-dock]');
+  if ((await dock.getAttribute('data-collapsed')) === 'true') {
+    await page.locator('[data-dock-fold]').click();
+  }
+  await page.locator('[data-dock-tab="order"]').click();
+  const ticket = page.locator('[data-ticket]');
+  await expect(ticket).toBeVisible({ timeout: 15_000 });
+  return ticket;
 }
 
 /**
@@ -552,6 +573,16 @@ export async function acknowledgeManualRisk(page: Page): Promise<void> {
 
 /** 下 paper 单:打开抽屉 → 填数量/限价 → 过风险门 → 提交。 */
 export async function placePaperOrder(page: Page, qty = '0.001', price = '10000'): Promise<void> {
+  const shell = page.locator('[data-session-shell]');
+  if (await shell.isVisible().catch(() => false)) {
+    await openDockTicket(page);
+    await page.locator('[data-ticket-qty]').fill(qty);
+    await page.locator('[data-ticket-price]').fill(price);
+    const submit = page.locator('[data-ticket-submit]');
+    await expect(submit).toBeEnabled({ timeout: 15_000 });
+    await submit.click();
+    return;
+  }
   await openManualOrder(page);
   await page.getByTestId('order-qty').fill(qty);
   await page.getByTestId('order-price').fill(price);

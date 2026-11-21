@@ -134,7 +134,7 @@ test.describe('US-13 Executor Session 详情版式与响应式', () => {
     expect(panelWidth).toBeLessThanOrEqual(430);
     // Header 自己也会换行:先把面包屑滚回视口,再确认主要动作没被挤掉。
     await page.getByTestId('trading-breadcrumb-root').scrollIntoViewIfNeeded();
-    await expect(page.getByTestId('trading-manual-order')).toBeVisible();
+    await expect(page.locator('[data-dock]')).toBeVisible();
     for (const id of ['session-tab-orders', 'session-tab-triggers', 'session-tab-history', 'session-tab-trades']) {
       await expect(page.getByTestId(id)).toBeVisible();
     }

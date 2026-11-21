@@ -33,7 +33,7 @@ function matchesMenuQuery(needle: string, parts: readonly string[]): boolean {
 
 /** Header 向右发出的动作;页面负责解释它。 */
 export type TradingHeaderAction =
-  | 'new-strategy' | 'edit-strategy' | 'session-strategy' | 'manual-order' | 'activity' | 'downloads';
+  | 'new-strategy' | 'edit-strategy' | 'session-strategy' | 'activity' | 'downloads';
 
 /** Header 入参。 */
 export interface TradingHeaderProps {
@@ -44,8 +44,6 @@ export interface TradingHeaderProps {
   readonly executorSession?: ExecutorSession;
   readonly onNavigate: (view: TradingWorkspaceView) => void;
   readonly onAction: (action: TradingHeaderAction) => void;
-  /** 手动下单按钮的引用:抽屉关闭后由页面把焦点还回来。 */
-  readonly manualOrderButtonRef?: Ref<HTMLButtonElement>;
   /** 下载入口的引用:从下载页返回后由页面把焦点还回来。 */
   readonly downloadsButtonRef?: Ref<HTMLButtonElement>;
   /**
@@ -112,7 +110,7 @@ function MenuSearch({ label, value, onChange }: {
  * @param props - 见 {@link TradingHeaderProps}。
  * @returns 单行 Header。
  */
-export function TradingHeader({ t, view, strategies, strategy, executorSession, onNavigate, onAction, manualOrderButtonRef, downloadsButtonRef, pendingApprovals = 0 }: TradingHeaderProps): ReactElement {
+export function TradingHeader({ t, view, strategies, strategy, executorSession, onNavigate, onAction, downloadsButtonRef, pendingApprovals = 0 }: TradingHeaderProps): ReactElement {
   const [open, setOpen] = useState<'strategy' | 'session' | undefined>(undefined);
   const strategySegment = useRef<HTMLButtonElement | null>(null);
   const sessionSegment = useRef<HTMLButtonElement | null>(null);
@@ -366,10 +364,10 @@ export function TradingHeader({ t, view, strategies, strategy, executorSession, 
             </button>
           </>
         ) : null}
-        {view.kind === 'session' ? (
-          // 回测 Executor Session 没有订单门:手工下单入口留着只会点出一个不该存在的动作。
-          executorSession?.execution.kind === 'backtest' ? null : <button ref={manualOrderButtonRef} type="button" className="dsh-invest-workspace-action is-primary" data-testid="trading-manual-order" aria-haspopup="dialog" onClick={() => { onAction('manual-order'); }}>{t('trading.order')}</button>
-        ) : null}
+        {/*
+          * 手工下单由执行会话底部的下单 dock 接管。Header 不再放第二个下单入口 ——
+          * 它会把用户带到一个绕开 dock 的旧抽屉，两套表单还会对同一笔订单给不同摘要。
+          */}
       </div>
     </header>
   );

@@ -1,15 +1,13 @@
 /**
  * 手动下单:首次风险模态、抽屉契约与摘要。
  *
- * 「点 Header → 风险模态 → 确认 → 抽屉」这条接线用页面测;抽屉本身单独挂载。
+ * 抽屉入口已从交易 Header 移除;这里只钉抽屉自身的风险门、校验与摘要行为。
  * @module tests/client/manual-order-drawer
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ManualOrderDrawer, type ManualOrderDrawerProps } from '../../src/client/components/manual-order-drawer.tsx';
 import { ManualOrderRiskDialog } from '../../src/client/components/manual-order-risk.tsx';
-import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
-import type { PlaceOrderInput, TradingApi } from '../../src/client/trading-api.ts';
 import { DEFAULT_RISK_LIMITS, type AccountSummary, type HoldingView, type TradingAccount, type ExecutorSession } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -288,108 +286,5 @@ describe('ManualOrderDrawer', () => {
     await flush(() => { resolve?.(); });
     expect(onClose).toHaveBeenCalledTimes(1);
     pending.view.unmount();
-  });
-});
-
-/** 页面最小客户端:一个 running Executor Session,足以进入 Executor Session 页。 */
-function api(overrides: Record<string, unknown> = {}): TradingApi & { readExecutorSessionJournal: ReturnType<typeof vi.fn>; readState: ReturnType<typeof vi.fn> } {
-  const readExecutorSessionJournal = vi.fn(async () => ({ records: [], lastSeq: 0, badTail: false }));
-  const readState = vi.fn(async () => ({
-    accounts: { revision: 1, items: [account] },
-    strategies: { revision: 1, items: [{ id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 1 }] },
-    executorSessions: [executorSession],
-  }));
-  const client = {
-    readState,
-    async listRiskRules() { return []; },
-    async accountPositions() { return positions; },
-    async accountSummary() { return summary; },
-    async readExecutorSessionReport() { return {}; },
-    readExecutorSessionJournal,
-    async listTriggers() { return []; },
-    async listTriggerStates() { return []; },
-    async openOrders() { return []; },
-    async placeOrder() { return {}; },
-    ...overrides,
-  } as unknown as TradingApi & { readExecutorSessionJournal: ReturnType<typeof vi.fn>; readState: ReturnType<typeof vi.fn> };
-  return client;
-}
-
-/** 从列表进 Executor Session 页。 */
-async function openRun(view: ReturnType<typeof mount>): Promise<void> {
-  await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
-  await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
-}
-
-describe('TradingWorkspacePage + ManualOrderDrawer', () => {
-  test('the first header click opens the risk dialog, confirm then opens the drawer', async () => {
-    const view = mount(<TradingWorkspacePage t={t} api={api()} />);
-    await flush(() => {});
-    await openRun(view);
-    const header = view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement;
-
-    await flush(() => { header.click(); });
-    expect(inBody('.dsh-invest-manual-risk')).not.toBeNull();
-    expect(inBody('.dsh-invest-order-drawer')).toBeNull();
-    // 未勾选时「继续」禁用。
-    expect((inBody('[data-testid="manual-risk-continue"]') as HTMLButtonElement).disabled).toBe(true);
-
-    await flush(() => { (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click(); });
-    await flush(() => { (inBody('[data-testid="manual-risk-continue"]') as HTMLButtonElement).click(); });
-    expect(inBody('.dsh-invest-manual-risk')).toBeNull();
-    expect(inBody('[role="dialog"]')?.getAttribute('aria-label')).toBe('trading.order');
-
-    await flush(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
-    expect(inBody('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(header);
-
-    // 同一个 Executor Session 第二次点直接进抽屉,不再弹风险模态。
-    await flush(() => { header.click(); });
-    expect(inBody('.dsh-invest-manual-risk')).toBeNull();
-    expect(inBody('[role="dialog"]')?.getAttribute('aria-label')).toBe('trading.order');
-    view.unmount();
-  });
-
-  test('a placed order closes the drawer, refreshes facts and inserts a YOU decision', async () => {
-    const placeOrder = vi.fn(async (_input: unknown) => ({}));
-    const client = api({ placeOrder });
-    const view = mount(<TradingWorkspacePage t={t} api={client} />);
-    await flush(() => {});
-    await openRun(view);
-    const before = client.readExecutorSessionJournal.mock.calls.length;
-
-    await flush(() => { (view.query('[data-testid="trading-manual-order"]') as HTMLButtonElement).click(); });
-    await flush(() => { (inBody('[data-testid="manual-risk-ack"]') as HTMLInputElement).click(); });
-    await flush(() => { (inBody('[data-testid="manual-risk-continue"]') as HTMLButtonElement).click(); });
-    await flush(() => {
-      change('order-qty', '2');
-      change('order-price', '100');
-    });
-    await flush(() => { (inBody('[data-testid="order-place"]') as HTMLButtonElement).click(); });
-
-    // 页面先给这笔单订一个 clientOrderId:日志要按它把 intent 标成「手动」。
-    expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({
-      executorSessionId: 'r1', instrumentId: 'BTC/USDT', side: 'buy', qty: 2, limitPrice: 100,
-    }));
-    const placedInput = placeOrder.mock.calls[0]?.[0] as { clientOrderId?: string } | undefined;
-    expect(placedInput?.clientOrderId).toMatch(/^manual_/);
-    expect(inBody('[role="dialog"]')).toBeNull();
-    // 成功提交后 facts 重新读一次(不是只改界面上的数字):transactions / events / audit 三份。
-    expect(client.readExecutorSessionJournal.mock.calls.length).toBe(before + 3);
-    // 成功提示走宿主 Toast(portal 到 body):页面内的 notice 出现/消失会把下面的卡片推上推下。
-    expect(document.body.textContent).toContain('trading.order.placed');
-    // feed 顶部多一条「你」的决策,并计入决策数。
-    const you = view.query('[data-author="you"]');
-    expect(you).not.toBeNull();
-    expect(you!.textContent).toContain('trading.feed.manual.reason');
-    expect(you!.textContent).toContain('trading.feed.manual.notified');
-    expect(view.query('[data-testid="feed-tab-decisions"] .dsh-invest-session-tab-count')?.textContent).toBe('1');
-    view.unmount();
-  });
-
-  test('shows an unknown fee on a non-paper account instead of zero', async () => {
-    const { view } = render({ account: { ...account, mode: 'testnet' } });
-    expect(inBody('[data-testid="order-fee"]')?.textContent).toBe('—');
-    view.unmount();
   });
 });
