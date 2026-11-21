@@ -43,6 +43,7 @@ function detail(overrides: {
   api?: TradingApi;
   summaries?: Readonly<Record<string, ExecutorSessionSummary>>;
   onOpenExecutorSession?: (executorSessionId: string) => void;
+  onOpenJsonlExecutorSession?: (executorSessionId: string, title?: string) => void;
   locale?: string;
   onRefresh?: () => void;
   onManage?: () => void;
@@ -52,6 +53,7 @@ function detail(overrides: {
       t={t}
       strategy={overrides.strategy ?? strategy}
       onOpenExecutorSession={overrides.onOpenExecutorSession ?? vi.fn()}
+      {...(overrides.onOpenJsonlExecutorSession === undefined ? {} : { onOpenJsonlExecutorSession: overrides.onOpenJsonlExecutorSession })}
       onRunStrategy={vi.fn()}
       onBack={vi.fn()}
       api={overrides.api}
@@ -727,4 +729,12 @@ describe('StrategyDetail / 文件页签', () => {
     expect(view.query('[data-testid="strategy-doc-tab-signal"]')?.getAttribute('aria-selected')).toBe('true');
     view.unmount();
   });
+});
+
+test('Runs 表点击 JSONL 会话时走页面栈入口', async () => {
+  const onOpenJsonlExecutorSession = vi.fn();
+  const view = detail({ onOpenJsonlExecutorSession });
+  await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
+  expect(onOpenJsonlExecutorSession).toHaveBeenCalledWith('r1', 'Executor Session 1');
+  view.unmount();
 });
