@@ -1,0 +1,42 @@
+# AGENTS.md — dsh-invest-executor-session-ui
+
+执行会话右侧栏工作台的展示层。核心包 `packages/dsh-invest` 的 client 半是它唯一的消费者：那边轮询 `ExecutorSessionView`、持有状态、提交动作，这里只画。
+
+## 边界
+
+- 只能依赖：`dsh-invest-executor-api`（**仅类型**）、`dsh-invest-executor-ticket`、`dsh-invest-executor-action-ui`、`@deepseek-ai/dsh-client-ui-primitives` 的 `Menu`、React peer。不要 import 核心包 `dsh-invest`（核心已依赖本包，会成环）、不要 import 任何 provider、不要 import api 包里的 HTTP/SSE 客户端、不要读 session 文件或落任何存储。
+- `ExecutorSessionView` 是外部事实，本包只读不造；跨组件的 UI 状态只住 `src/state.ts` 的纯 reducer。组件里的 `useState` 只允许视觉态：菜单开合、`ChatView.visibleCount`、`SessionShell` 的订单/成交筛选草稿。
+- 这里不写日志、不发请求、不抛业务错误给调用方：ticket 造不出来就降级成 prompt（`src/views.tsx` 的 `buildDockViews`）。
+
+## 不变量
+
+- `executorIds` 不能为空，`createSessionUiState` 会抛 `executorIds must not be empty`；先把 view 拿到再建状态。
+- 执行器选择恒 ≥ 1：`toggle-executor` 在只剩一项时 no-op，`clear-all-executors` 收回第一个声明的执行器，`selectionCleared` 只影响 picker 的 indeterminate 视觉、不改选择集合。改这三条要同时看 `tests/state.spec.ts` 与 `ExecutorPicker` 的 `disabled={checked && selected.length === 1}`。
+- 账户筛选与执行器选择互不相干：账户筛选不碰 `selectedExecutorIds`；审批永远不按账户/执行器过滤（`pendingApprovalOf` 只看 `outcome === undefined` 和 `decidedApprovalIds`）。把审批塞进账户筛选的表现是 live 审批静默消失。
+- dock 分支顺序是契约：approval → collapsed（hidden）→ no-executor → multi-executor → ticket → no-ticket prompt。**审批排在 collapsed 之前是刻意的**——折叠时也要看得见待处理审批。改顺序会打破「决定后不闪表单」（`tests/views.spec.tsx`、`tests/responsive.spec.tsx`）。
+- `order-submitted` 与 `approval-decided` 必须让 dock 折叠；已决定的审批不能被 `approval-pending` 重新点亮。
+- 样式只往 `SESSION_UI_CSS` 里加。顶层选择器必须以 `.dsh-invest-executor-session` 开头；`.dsh-invest-executor-session` 是 `container-type: inline-size` 容器，响应式只能用 `@container`，`@media` 只允许 `prefers-reduced-motion`。`tests/responsive.spec.tsx` 扫 CSS：前缀、两个 `@container`（1000 / 560）、`max-height: 0`、不得出现 `@media (max-width`。
+- `ensureSessionUiStyles` 每个 `Document` 只注入一次；返回的 disposer 会移除两个 `<style>` 并解除注入标记（重新挂载可再注入）。下游在模块级只调一次，不要在渲染期反复调。
+- 界面文案是中文硬编码、没有字典；不要在一个组件里单独改英文或引入 `t()`。
+
+## 改动判据
+
+- 只改展示、投影、过滤、格式化 → 本包。
+- 改 view 字段（`ExecutorSessionView` / `OrderView` / `FillView` / `ApprovalView`）→ `packages/api/dsh-invest-executor-api`；改 ticket 字段、盘口、TP/SL → `packages/client/dsh-invest-executor-ticket`；改审批卡/审批线程 → `packages/client/dsh-invest-executor-action-ui`；改轮询、SSE、提交动作 → `packages/dsh-invest/src/client/executor-session*.tsx`（核心 client 半）。
+- 公共出口只从 `src/index.ts` 增加（现在是 13 个 `export *`）；外部只认包名，不要 deep import `src/*`。
+- 加依赖前确认它真被 import：`clsx` 就是一条没被用到的声明，别照抄。
+- 已知没人读的接口：`SessionShellProps.now`、`ViewTabsProps.onPause` / `onStop`、`RecordFilters.side`。改到它们时要么接线、要么删掉，不要在新代码里继续传。
+
+## 验证
+
+```bash
+pnpm --filter dsh-invest-executor-session-ui exec tsc --noEmit -p tsconfig.json
+pnpm --filter dsh-invest-executor-session-ui exec tsc --noEmit -p tsconfig.tests.json
+pnpm --filter dsh-invest-executor-session-ui exec vitest run
+```
+
+## 相关文档
+
+- spec：`docs/invest/index.html` §05（05.0–05.7）；视觉 mock `docs/invest/ui.html`。
+- plan：`docs/superpowers/plans/2026-11-21-invest-executor-13-client-session-ui.md`。
+- 相邻包：`packages/client/dsh-invest-executor-ticket`、`packages/client/dsh-invest-executor-action-ui`、`packages/api/dsh-invest-executor-api`；消费方 `packages/dsh-invest`。

@@ -65,6 +65,10 @@ packages/dsh-invest-watchlist/  自选视图子插件
 packages/dsh-invest-home/       首页子插件(头像/搜索/消息 + 可注入 tablist)
 packages/dsh-invest-asset/      资产页子插件(账户/策略持仓、敞口与盈亏)
 packages/dsh-invest-market/     行情页子插件(全球/指数/脉搏/分时/排行/热点/资讯;消费 dataset)
+packages/core/                  executor 内核包组(executor / clock / loop;private,从 src/index.ts 直接导出)
+packages/session/               executor 会话包组(format / persistence / persistence-jsonl / session / projection / title)
+packages/client/                executor 浏览器半包组(session-ui / action-ui / ticket)
+packages/api/                   executor host 读取面包组(bridge / api)
 integrations/              ★ 应用插件:外部数据源 / 交易所接入,只依赖核心的服务面
   ├─ dsh-invest-provider-binance/          Binance 行情 / 执行器 / 交易所适配器 / 湖驱动 / 图表 provider
   ├─ dsh-invest-provider-ccxt/             CCXT 全部交易所(curated 6 个 + 运行时发现 98 个长尾;venue id 一律 `ccxt.<上游 id>`,如 `ccxt.polymarket`)

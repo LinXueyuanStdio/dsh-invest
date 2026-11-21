@@ -1,0 +1,110 @@
+# dsh-invest-executor-session-ui
+
+[English](README.en.md) | 中文
+
+执行会话的右侧栏工作台：五个 tab（对话 / 轨迹 / 交易详情 / 订单历史 / 成交历史）、标题后的账户多选、三档对话模式，以及底部可折叠的「下单 / 持仓 / 挂单」dock 与执行器多选。它把 [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) 的按品种 ticket 和 [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) 的审批卡装进同一个 shell。
+
+## 职责
+
+拥有三样东西：**UI 状态**（`src/state.ts` 的纯 reducer + 选择器，外加组件内的菜单开合、聊天分页条数、dock 筛选草稿）、**四段骨架**（title row / tablist / body / composer dock，见 `src/SessionShell.tsx`）、**投影**（把 `ExecutorSessionView` 变成对话行、轨迹行、四个 KPI、平铺的订单与成交行）。dock 里什么时候显示审批、ticket 还是提示语，也由它决定（`src/views.tsx` 的 `buildDockViews`）。
+
+不拥有：它不发请求（HTTP / SSE 在核心的 client 半），不读 `session.v1.jsonl`，不画 ticket 与审批卡的内部（那两个是上面两个包的组件，本包只决定「此刻该挂哪一个」），不做风控与权限判定，也不持久化偏好——`SessionUiState` 在内存里，刷新即重建。界面文案是中文硬编码，没有字典。
+
+## 在依赖图中的位置
+
+| 方向 | 包 | 说明 |
+|---|---|---|
+| 上游 | [`dsh-invest-executor-api`](../../api/dsh-invest-executor-api/) | 只 import `type`：`ExecutorSessionView`、`OrderView`、`FillView`、`ApprovalView`、`ActionCall` 等 view 类型 |
+| 上游 | [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) | `Ticket`、`createTicketModel`、`createTicketDraft`、`resolveTicketVariant`、`OrderBookLevel`——本包负责给它拼 capabilities 与盘口加载函数 |
+| 上游 | [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) | `ApprovalRequest`（dock 里的审批卡）、`ApprovalThread`（对话里的审批线程）、`ACTION_LABELS` |
+| 上游 | `@deepseek-ai/dsh-client-ui-primitives` | 只用 `Menu`（账户筛选、执行器 picker、对话模式、记录筛选四个下拉） |
+| 下游 | [`dsh-invest`](../../dsh-invest/)（核心 client 半） | `src/client/executor-session.tsx` 注入样式并挂 `SessionShell`；`src/client/executor-session-page.tsx` 轮询 view、持有 `SessionUiState` 并转发 action |
+
+`src/` 里对 `dsh-invest-executor-api` 的引用全部是 `import type`；反过来本包**不** import 核心包（核心已依赖本包，会成环），也不 import 任何 provider。
+
+## 公共出口
+
+`src/index.ts` 是 13 个 `export *` 的 barrel，按用途分：
+
+- **状态机**：`ChatMode`、`SessionView`、`DockTab`、`SessionUiState`、`SessionUiAction`、`CreateSessionUiStateOptions`、`ExecutorPickerState`；函数 `createSessionUiState`、`reduceSessionUi`、`executorPickerState`、`visibleAccountIds`。
+- **文案格式化**：`kindLabel`、`executorName`、`executorLabel`、`modeLabel`、`orderStatusLabel`、`fillSourceLabel`、`clockSummary`，以及 `SESSION_STATUS_LABEL`、`MODE_LABEL`、`ORDER_STATUS_LABEL`、`FILL_SOURCE_LABEL`、`CLOCK_STATUS_LABEL` 常量表。函数形态的格式化对未知取值一律回退（如 `orderStatusLabel` 回 `'状态更新'`、`fillSourceLabel` 回 `'来源未知'`），不会抛错；表形态按 key 直接查。
+- **骨架与控件**：`SessionShell`、`SessionHeader`、`AccountFilter`、`ViewTabs`、`ExecutorPicker`、`ComposerDock` 及各自的 `*Props`。
+- **视图**：`ChatView`、`TrajectoryView`、`TradeView`、`RecordsView` 及 props；配套的纯函数 `buildChatRows`、`filterOrders`、`filterFills` 与 `ChatRow`、`RecordKind`、`RecordFilters`。
+- **dock 组合**：`buildDockViews`、`pendingApprovalOf` 与 `DockViews`、`DockOrderKind`、`DockPromptReason`。
+- **样式**：`SESSION_UI_CSS` 与 `ensureSessionUiStyles`。
+
+```ts
+export function createSessionUiState(options: CreateSessionUiStateOptions): SessionUiState;
+export function reduceSessionUi(state: SessionUiState, action: SessionUiAction): SessionUiState;
+export function pendingApprovalOf(view: ExecutorSessionView, ui: SessionUiState): readonly ApprovalView[];
+export function ensureSessionUiStyles(doc: Document = document): () => void;
+```
+
+## 使用
+
+最小可用形态就是核心包的做法：调用方持有 `SessionUiState`，每个交互只发一个 action。
+
+```tsx
+import { useEffect, useState } from 'react';
+import { SessionShell, createSessionUiState, ensureSessionUiStyles, reduceSessionUi } from 'dsh-invest-executor-session-ui';
+
+const [ui, setUi] = useState(() => createSessionUiState({
+  executorIds: view.executors.map((entry) => entry.executorId),
+  accountIds: view.accounts.map((entry) => entry.accountId),
+  pendingApprovalIds: view.approvals.filter((entry) => entry.outcome === undefined).map((entry) => entry.actionId),
+}));
+useEffect(() => ensureSessionUiStyles(), []);
+
+return (
+  <SessionShell
+    view={view}
+    ui={ui}
+    onUi={(action) => setUi((current) => reduceSessionUi(current, action))}
+    onDecideApproval={(actionId, outcome) => decide(actionId, outcome)}
+    onSubmitTicket={(call) => submit(call)}
+  />
+);
+```
+
+`createSessionUiState` 要求至少一个执行器（空数组直接 `throw`），所以先拿到 view 再建状态。纯状态也能单独用，不必渲染：
+
+```ts
+let s = createSessionUiState({ executorIds: ['paper:binance:usdm', 'live:binance:spot'] });
+s = reduceSessionUi(s, { type: 'toggle-executor', id: 'paper:binance:usdm' });
+s.selectedExecutorIds; // ['paper:binance:usdm'] —— 最后一项不能取消
+s = reduceSessionUi(s, { type: 'clear-all-executors' });
+s.selectedExecutorIds; // ['paper:binance:usdm'] —— 回到声明的第一个，不是空
+```
+
+## 不变量
+
+- `createSessionUiState({ executorIds: [] })` 抛 `executorIds must not be empty`。执行器列表晚到时先别渲染 shell。
+- 执行器选择恒 ≥ 1：`toggle-executor` 在只剩一项时是 no-op，`clear-all-executors` 保留声明的第一个执行器。`selectionCleared` 只关掉「半选」的视觉状态，不改变选择集合。
+- 账户筛选只影响对话、交易详情 KPI、订单历史、成交历史，以及 dock 里的「挂单」列表；它从不读写 `selectedExecutorIds`，也不过滤「持仓」账本（后者只看执行器选择）。反过来，**审批从不按账户或执行器过滤**——`pendingApprovalOf` 只看 `outcome === undefined` 和 `decidedApprovalIds`，被筛掉的账户上的 live 审批仍然会出现。
+- dock 的分支优先级是固定的：审批 → 折叠（隐藏）→ 没选执行器 → 选了多个 → ticket → 没有可用下单动作。审批排在最前，所以**折叠状态下有 pending 审批时 dock 仍然显示审批卡**。
+- ticket 只在「恰好一个执行器被选中」且该执行器有 `available` 的 `order.place` 动作时挂载；`createTicketModel` 抛错则降级成 prompt，不会把异常抛给调用方。
+- `approval-decided` 与 `order-submitted` 都会让 dock 折叠；已决定的审批不会被 `approval-pending` 重新点亮。决定后 ticket 不再挂载，直到用户手动展开。
+- 状态层（reducer 与选择器）全是纯函数，`SessionUiState` 只读。本包唯一的副作用在 `styles.ts`：`ensureSessionUiStyles` 每个 `Document` 只注入一次 `<style data-dsh-invest-executor="session-ui">` 与第二个 motion `<style>`，返回的 disposer 会移除两者并解除注入标记（之后可再次注入）。
+- 所有顶层选择器以 `.dsh-invest-executor-session*` 开头；`.dsh-invest-executor-session` 是 `container-type: inline-size` 容器，响应式只允许 `@container`，`@media` 只用于 `prefers-reduced-motion`。
+- 组件内的 `useState` 只放视觉态（菜单开合、`ChatView` 的 `visibleCount`、`SessionShell` 的订单/成交筛选草稿）；跨组件或需要回放的 UI 状态必须进 reducer。
+
+## 已知限制与后续
+
+- `SessionShellProps.now` 与 `ViewTabsProps.onPause` / `onStop` 声明了但没有任何组件读取。暂停/停止按钮由 `SessionShell` 自己渲染，走 `SessionShellProps.onPause` / `onStop`；把回调传给 `ViewTabs` 不会有反应。
+- `RecordFilters.side` 声明了但没有过滤函数读取，`OrderView` / `FillView` 上也没有方向字段。实际过滤键是订单的 `status` 与成交的 `liquidity`，加上 `symbol`、`executor`、`date` 两项共用。
+- 交易详情里的「组合权益曲线」是占位块（`data-equity-placeholder`），不画曲线。
+- 只要 `selectedAccountIds` 非空（默认就是全部账户），交易详情的 KPI 就把各账户的 `equity` / `unrealizedPnl` 字符串当数字直接求和，不做汇率折算——HKD 会和 USDT 加在一起；只有它为空时才用 view 里 `portfolio` 的聚合值。
+- `package.json` 声明了 `clsx`，`src/` 从未 import 它。
+- 界面文案（标签、提示语、状态词）写死中文，散布在 `labels.ts` 与各视图里；换语言需要先建字典。
+
+## 开发
+
+```bash
+pnpm --filter dsh-invest-executor-session-ui exec tsc --noEmit -p tsconfig.json
+pnpm --filter dsh-invest-executor-session-ui exec tsc --noEmit -p tsconfig.tests.json
+pnpm --filter dsh-invest-executor-session-ui exec vitest run
+```
+
+- 契约来源：`docs/invest/index.html` §05（05.0–05.7），视觉 mock 是 `docs/invest/ui.html`。
+- 实现计划：[2026-11-21-invest-executor-13-client-session-ui.md](../../../docs/superpowers/plans/2026-11-21-invest-executor-13-client-session-ui.md)。
+- 相邻包：[executor-ticket](../dsh-invest-executor-ticket/)、[executor-action-ui](../dsh-invest-executor-action-ui/)、[executor-api](../../api/dsh-invest-executor-api/)、核心消费方 [dsh-invest](../../dsh-invest/)。
