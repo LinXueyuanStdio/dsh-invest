@@ -388,26 +388,46 @@ export function buildDockViews(input: {
       }
       const enriched = { ...action, capabilities: { ...action.capabilities, instruments } };
       const accountId = action.target.kind === 'executor' ? action.target.accountId : undefined;
-      try {
-        const model = createTicketModel(enriched, undefined, { allowEmptyInstruments: true });
+      const executor = view.executors.find((entry) => entry.executorId === executorId);
+      const account = view.accounts.find((entry) => entry.accountId === accountId);
+      const PluginTicket = resolveExecutorUi(enriched.pluginId, action.kind).Ticket;
+      const ticketKey = `${executorId}:${enriched.pluginId}:${action.kind}:${instruments.map((instrument) => instrument.symbol).join('|')}:${seed?.nonce === undefined ? '' : String(seed.nonce)}`;
+      if (PluginTicket !== undefined && executor !== undefined && account !== undefined) {
         orderKind = 'ticket';
         order = (
-          <TicketFor
-            key={`${executorId}:${model.pluginId}:${model.kind}:${model.instruments.map((instrument) => instrument.symbol).join('|')}:${seed?.nonce === undefined ? '' : String(seed.nonce)}`}
-            model={model}
+          <PluginTicketFor
+            key={ticketKey}
+            TicketComponent={PluginTicket}
+            executor={executor}
+            account={account}
             action={enriched}
+            instruments={instruments}
             positions={view.positions}
-            {...(view.executors.find((entry) => entry.executorId === executorId) === undefined ? {} : { executor: view.executors.find((entry) => entry.executorId === executorId)! })}
-            {...(view.accounts.find((entry) => entry.accountId === accountId) === undefined ? {} : { account: view.accounts.find((entry) => entry.accountId === accountId)! })}
             {...(seed === undefined ? {} : { seed })}
             {...(input.pickSymbol === undefined ? {} : { pickSymbol: input.pickSymbol })}
             onSubmitTicket={input.onSubmitTicket}
             loadBook={input.loadBook}
           />
         );
-      } catch {
-        orderKind = 'prompt'; orderPrompt = 'no-ticket';
-        order = promptOf('no-ticket');
+      } else {
+        try {
+          const model = createTicketModel(enriched, undefined, { allowEmptyInstruments: true });
+          orderKind = 'ticket';
+          order = (
+            <TicketFor
+              key={ticketKey}
+              model={model}
+              positions={view.positions}
+              {...(seed === undefined ? {} : { seed })}
+              {...(input.pickSymbol === undefined ? {} : { pickSymbol: input.pickSymbol })}
+              onSubmitTicket={input.onSubmitTicket}
+              loadBook={input.loadBook}
+            />
+          );
+        } catch {
+          orderKind = 'prompt'; orderPrompt = 'no-ticket';
+          order = promptOf('no-ticket');
+        }
       }
     }
   }
@@ -420,13 +440,49 @@ export function buildDockViews(input: {
   };
 }
 
-function TicketFor({ model, action, positions, seed, executor, account, pickSymbol, onSubmitTicket, loadBook }: {
-  readonly model: TicketModel;
-  readonly action?: import('dsh-invest-executor-api').ActionView;
+function PluginTicketFor({ TicketComponent, executor, account, action, instruments, positions, seed, pickSymbol, onSubmitTicket, loadBook }: {
+  readonly TicketComponent: import('react').ComponentType<import('dsh-invest-executor-ui').TicketUiProps>;
+  readonly executor: ExecutorView;
+  readonly account: AccountView;
+  readonly action: import('dsh-invest-executor-api').ActionView;
+  readonly instruments: readonly { readonly symbol: string; readonly label?: string }[];
   readonly positions: readonly PositionView[];
   readonly seed?: TicketSeed;
-  readonly executor?: ExecutorView;
-  readonly account?: AccountView;
+  pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
+  onSubmitTicket(call: ActionCall): void;
+  loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
+}): ReactElement {
+  const instrument = seed?.instrument ?? instruments[0]?.symbol ?? '';
+  const position = positions.find((entry) => entry.executorId === executor.executorId && entry.instrument === instrument);
+  const submitIntent = (intent: TicketIntent): void => {
+    onSubmitTicket({
+      actionId: nextActionId(),
+      name: intent.actionName,
+      actor: 'human',
+      admission: 'next-step',
+      target: { kind: 'executor', executorId: executor.executorId, accountId: account.accountId },
+      args: intent.args,
+    });
+  };
+  return (
+    <TicketComponent
+      executor={executor}
+      account={account}
+      action={action}
+      instruments={instruments}
+      {...(seed === undefined ? {} : { seed })}
+      {...(position === undefined ? {} : { position: { instrument: position.instrument, qty: position.qty } })}
+      {...(pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => pickSymbol(action.pluginId, current, action.kind) })}
+      submit={submitIntent}
+      {...(loadBook === undefined ? {} : { loadBook })}
+    />
+  );
+}
+
+function TicketFor({ model, positions, seed, pickSymbol, onSubmitTicket, loadBook }: {
+  readonly model: TicketModel;
+  readonly positions: readonly PositionView[];
+  readonly seed?: TicketSeed;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onSubmitTicket(call: ActionCall): void;
   loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
@@ -446,35 +502,6 @@ function TicketFor({ model, action, positions, seed, executor, account, pickSymb
     };
   });
   const position = positions.find((entry) => entry.executorId === model.executorId && entry.instrument === draft.instrument);
-  const plugin = resolveExecutorUi(model.pluginId, model.kind).Ticket;
-  const submitIntent = (intent: TicketIntent): void => {
-    onSubmitTicket({
-      actionId: nextActionId(),
-      name: intent.actionName,
-      actor: 'human',
-      admission: 'next-step',
-      target: { kind: 'executor', executorId: model.executorId, accountId: model.accountId },
-      args: intent.args,
-    });
-  };
-  if (plugin !== undefined && executor !== undefined && account !== undefined) {
-    const PluginTicket = plugin;
-    return (
-      <PluginTicket
-        executor={executor}
-        account={account}
-        {...(action === undefined ? {} : { action })}
-        model={model}
-        draft={draft}
-        book={[]}
-        {...(position === undefined ? {} : { position: { instrument: position.instrument, qty: position.qty } })}
-        {...(pickSymbol === undefined ? {} : { onPickSymbol: (current: string) => pickSymbol(model.pluginId, current, model.kind) })}
-        onChange={setDraft}
-        submit={submitIntent}
-        {...(loadBook === undefined ? {} : { loadBook })}
-      />
-    );
-  }
   const Renderer = resolveTicketVariant(model.pluginId, model.kind) ?? Ticket;
   return (
     <Renderer

@@ -1,6 +1,5 @@
 import type { ComponentType } from 'react';
 import type { AccountView, ActionView, ExecutorView, OrderView, PositionView } from 'dsh-invest-executor-api';
-import type { TicketDraft, TicketModel } from 'dsh-invest-executor-ticket';
 
 /** 三种可替换的 executor UI 切面。 */
 export type ExecutorUiSlot = 'ticket' | 'position' | 'order';
@@ -32,25 +31,42 @@ export type OrderIntent =
     readonly args?: Readonly<Record<string, unknown>>;
   };
 
+/** 从持仓带进 ticket 的种子；与 session-ui 的 TicketSeed 结构一致。 */
+export interface TicketSeed {
+  readonly instrument: string;
+  readonly side: 'buy' | 'sell';
+  readonly type: 'limit' | 'market';
+  readonly qty: string;
+  readonly price?: string;
+  readonly reduceOnly?: boolean;
+  readonly tpSlOpen?: boolean;
+  readonly nonce: number;
+}
+
 export interface OrderBookLevel {
   readonly price: string;
   readonly qty: string;
   readonly side: 'bid' | 'ask';
 }
 
+/**
+ * provider 自己拥有表单状态与 model。
+ *
+ * 核心只给原始 action、标的目录与可选种子；provider 可以从 action.capabilities
+ * 造自己的 model，也可以完全不使用 `dsh-invest-executor-ticket` 的通用模型。
+ */
 export interface TicketUiProps {
   readonly executor: ExecutorView;
   readonly account: AccountView;
-  readonly action?: ActionView;
-  readonly model: TicketModel;
-  readonly draft: TicketDraft;
-  onChange(draft: TicketDraft): void;
-  submit(intent: TicketIntent): void;
-  readonly disabled?: boolean;
-  readonly book?: readonly OrderBookLevel[];
+  readonly action: ActionView;
+  readonly instruments: readonly { readonly symbol: string; readonly label?: string }[];
+  readonly seed?: TicketSeed;
   readonly position?: { readonly instrument: string; readonly qty: string };
+  readonly book?: readonly OrderBookLevel[];
   readonly loadBook?: (venue: string, instrument: string) => Promise<readonly OrderBookLevel[]>;
-  readonly error?: string;
+  readonly disabled?: boolean;
+  readonly onPickSymbol?: (current: string) => Promise<string | undefined>;
+  submit(intent: TicketIntent): void;
 }
 
 export interface PositionCardUiProps {
