@@ -878,15 +878,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           <ExecutorSessionPage
             executorSessionId={displayView.executorSessionId}
             t={t}
-            fallback={(
-              <ExecutorSessionWorkspace
-                t={t}
-                api={client}
-                executorSessionId={displayView.executorSessionId}
-                refreshNonce={refreshNonce}
-                {...(locale === undefined ? {} : { locale })}
-              />
-            )}
           />
         ) : (
           <ExecutorSessionWorkspace

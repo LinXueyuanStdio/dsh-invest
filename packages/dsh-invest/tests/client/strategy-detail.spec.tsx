@@ -29,7 +29,7 @@ const accounts = [{
 }];
 const executorSession = {
   id: 'r1', slug: 'r1', name: 'Executor Session 1', strategyId: 'main',
-  execution: { kind: 'paper', accounts: [{ accountId: 'paper', executorId: 'paper:binance:spot', initialCash: 1000 }] }, sessionId: 'sess-1', status: 'running', riskRuleId: 'full-access',
+  execution: { kind: 'backtest', initialCash: 1000 }, sessionId: 'sess-1', status: 'running', riskRuleId: 'full-access',
    createdAt: 2, startedAt: 5,
 };
 const strategy = {
@@ -122,9 +122,9 @@ describe('StrategyDetail / Runs 表', () => {
     expect(cell('orders')).toBe('3');
     expect(cell('trades')).toBe('2');
     expect(cell('duration')).toBe('12m 03s');
-    expect(cell('accounts')).toBe('Paper');
+    expect(cell('accounts')).toBe('—');
     expect(cell('risk')).toBe('trading.risk.fullAccess');
-    expect(cell('type')).toBe('trading.mode.paper');
+    expect(cell('type')).toBe('trading.mode.backtest');
     expect(cell('session')).toBe('trading.agent.attached');
     view.unmount();
   });
@@ -133,7 +133,7 @@ describe('StrategyDetail / Runs 表', () => {
     const sparse = {
       ...strategy,
       strategy: { ...strategy, updatedAt: 0 },
-      executorSessions: [{ ...executorSession, execution: { kind: 'live', accountId: 'unknown' }, sessionId: '', startedAt: undefined }],
+      executorSessions: [{ ...executorSession, execution: { kind: 'backtest', initialCash: 1000 }, sessionId: '', startedAt: undefined }],
     } as unknown as StrategyView;
     const view = detail({ strategy: sparse });
     const row = view.query('.dsh-invest-strategy-table > tbody > tr') as HTMLTableRowElement;

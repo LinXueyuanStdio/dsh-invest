@@ -13,6 +13,8 @@ export interface ComposedExecutorRef {
   readonly accountRef: string;
   /** paper 账户的起始现金；live 忽略。 */
   readonly initialCash?: number;
+  /** paper 衍生品账户的杠杆；live 读账户配置。 */
+  readonly leverage?: number;
 }
 
 /** 不可变的 executor session header。 */
@@ -31,7 +33,7 @@ const SECRET_KEY = /secret|token|api[_-]?key|password|passphrase|private[_-]?key
 const CONTROL = /[\u0000-\u001f]/;
 const TOP_KEYS = ['type', 'version', 'executorSessionId', 'createdAt', 'origin', 'clock', 'compose', 'risk'] as const;
 const EXECUTOR_KEYS = ['executorId', 'pluginId', 'kind', 'mode', 'accountId', 'venue', 'accountRef'] as const;
-const EXECUTOR_OPTIONAL_KEYS = ['initialCash'] as const;
+const EXECUTOR_OPTIONAL_KEYS = ['initialCash', 'leverage'] as const;
 
 function invalid(detail: string): never {
   throw new SessionFormatError('invalid-header', detail);
@@ -85,6 +87,10 @@ function parseExecutor(value: unknown, index: number): ComposedExecutorRef {
   if (initialCash !== undefined && (typeof initialCash !== 'number' || !Number.isFinite(initialCash) || initialCash < 0)) {
     invalid(`compose.executors[${String(index)}].initialCash must be a non-negative number`);
   }
+  const leverage = value['leverage'];
+  if (leverage !== undefined && (typeof leverage !== 'number' || !Number.isFinite(leverage) || leverage <= 0)) {
+    invalid(`compose.executors[${String(index)}].leverage must be positive`);
+  }
   return Object.freeze({
     executorId: stringField(value['executorId'], `compose.executors[${String(index)}].executorId`),
     pluginId: stringField(value['pluginId'], `compose.executors[${String(index)}].pluginId`),
@@ -94,6 +100,7 @@ function parseExecutor(value: unknown, index: number): ComposedExecutorRef {
     venue: stringField(value['venue'], `compose.executors[${String(index)}].venue`),
     accountRef: stringField(value['accountRef'], `compose.executors[${String(index)}].accountRef`),
     ...(initialCash === undefined ? {} : { initialCash }),
+    ...(leverage === undefined ? {} : { leverage }),
   });
 }
 

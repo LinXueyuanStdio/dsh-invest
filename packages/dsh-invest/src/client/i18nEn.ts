@@ -465,6 +465,12 @@ export const DICT_EN = {
   'trading.strategies.title': 'Strategies',
   'trading.strategies.all': 'All strategies',
   'trading.sessions.empty': 'No executor sessions yet.',
+  'trading.sessions.new': 'Executor sessions',
+  'trading.sessions.newEmpty': 'No new executor sessions yet.',
+  'trading.sessions.legacy': 'Legacy records (backtest / old)',
+  'trading.sessions.backtest': 'Backtest records',
+  'trading.sessions.refresh': 'Refresh',
+  'trading.sessions.newHint': 'From session.v1.jsonl',
   'trading.sessions.noMatch': 'No executor sessions match the search.',
   'trading.sessions.search': 'Search executor sessions',
   'trading.sessions.sort': 'Newest',
@@ -1121,6 +1127,7 @@ export const DICT_EN = {
   'trading.session.status.paused': 'Paused',
   'trading.session.status.stopped': 'Stopped',
   'trading.session.status.interrupted': 'Interrupted',
+  'trading.session.status.failed': 'Failed',
 
   'trading.error.orderUnknown': 'Order state is unknown; reconcile before retrying.',
 
@@ -1619,6 +1626,6 @@ export const DICT_EN = {
 
   'executor.page.loading': 'Loading executor session…',
   'executor.page.loadFailed': 'Could not read the executor session: {error}',
-  'executor.page.fallbackNotice': 'The migrated executor session could not be read ({error}); showing the legacy detail.',
+  'executor.page.fallbackNotice': 'The executor session could not be read ({error}); showing the legacy detail.',
   'executor.page.equityFailed': 'Could not read the equity curve (HTTP {status})',
 } satisfies Record<DictKey, string>;

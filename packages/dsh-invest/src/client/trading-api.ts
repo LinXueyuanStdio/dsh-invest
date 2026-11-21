@@ -163,6 +163,8 @@ export interface BacktestAsExecutorSession {
 /** 执行器与它支持的模式。 */
 export interface ExecutorInfo {
   readonly id: string;
+  /** 新执行会话的 kind；旧 host 可能没有，调用方按 id 兜底。 */
+  readonly kind?: string;
   readonly modes: readonly ExecutionMode[];
   /** 执行器声明的订单类型；旧 host 可能没有，消费方按 ['limit'] 兜底。 */
   readonly orderTypes?: readonly OrderType[];

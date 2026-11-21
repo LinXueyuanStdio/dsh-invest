@@ -181,6 +181,7 @@ export interface ExecutorSessionSummaryView {
   readonly lastSeq: number;
   readonly title?: string;
   readonly status?: ExecutorSessionStatus;
+  readonly strategyId?: string;
 }
 
 export interface ExecutorSessionLinkView {
@@ -199,6 +200,8 @@ export interface ExecutorSessionCreateInput {
   readonly header: ExecutorSessionHeader;
   /** 创建它的 agent session；写入 `link/agent`，不复制进 header。 */
   readonly agentSessionId?: string;
+  /** 创建它的策略；写入 plugin 记录，不复制进 header。 */
+  readonly strategyId?: string;
 }
 
 export interface ExecutorSessionView {

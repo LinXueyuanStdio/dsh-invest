@@ -17,10 +17,14 @@ export function listExecutorSessions(): Promise<readonly ExecutorSessionSummaryV
   return call('');
 }
 
-export function createExecutorSession(header: ExecutorSessionHeader, agentSessionId?: string): Promise<ExecutorSessionView> {
+export function createExecutorSession(header: ExecutorSessionHeader, agentSessionId?: string, strategyId?: string): Promise<ExecutorSessionView> {
   return call('', {
     method: 'POST',
-    body: JSON.stringify({ header, ...(agentSessionId === undefined ? {} : { agentSessionId }) }),
+    body: JSON.stringify({
+      header,
+      ...(agentSessionId === undefined ? {} : { agentSessionId }),
+      ...(strategyId === undefined ? {} : { strategyId }),
+    }),
   });
 }
 

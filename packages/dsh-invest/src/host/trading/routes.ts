@@ -6,6 +6,7 @@
  *
  * @module dsh-invest/host/trading/routes
  */
+import { kindOfExecutorId } from './execution-kind.ts';
 
 import { randomUUID } from 'node:crypto';
 import { accountIdOfExecutorSession, normalizeRiskLimits, parseAccount, parseAllocation, parseExecutionInput, parseStrategy, parseOrderIntent, type Allocation, type OrderIntent, type TradingAccount } from '../../shared/trading/index.ts';
@@ -522,6 +523,7 @@ export async function handleTradingRoute(
           })).size;
           return {
             id: executor.id,
+            kind: kindOfExecutorId(executor.id),
             modes: executor.modes,
             orderTypes: executor.orderTypes ?? ['limit'],
             ...(executor.market === undefined ? {} : { market: executor.market }),

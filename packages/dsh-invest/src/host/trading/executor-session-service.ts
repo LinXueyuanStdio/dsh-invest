@@ -36,7 +36,7 @@ export interface ExecutorSessionServiceOptions {
 }
 
 export interface ExecutorSessionService {
-  create(header: ExecutorSessionHeader, options?: { readonly agentSessionId?: string }): Promise<ExecutorSessionHandle>;
+  create(header: ExecutorSessionHeader, options?: { readonly agentSessionId?: string; readonly strategyId?: string }): Promise<ExecutorSessionHandle>;
   list(): Promise<readonly import('dsh-invest-executor-session-persistence').ExecutorSessionSummary[]>;
   /** 只读列表用：不 attach、不写日志。 */
   inspect(executorSessionId: string): Promise<{ readonly title?: string; readonly status: ReturnType<typeof reduceExecutorSessionState> }>;
@@ -145,6 +145,14 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
           type: 'title/title',
           data: { text: deriveExecutorSessionTitle(handle.header), source: 'auto' },
         });
+        if (createOptions.strategyId !== undefined && createOptions.strategyId !== '') {
+          // 策略归属不进 header（设计：strategy 是 agent 上下文），用 ignoreable 插件记录承载。
+          await appendEvent(handle, {
+            type: 'plugin:executor-session/strategy',
+            ignorable: true,
+            data: { strategyId: createOptions.strategyId },
+          });
+        }
         await runtime.created(handle);
         // 创建即运行：状态事件要在 loop 起来之后写，attach 失败时不会留下假 running。
         await appendEvent(handle, { type: 'session/running', data: { status: 'running' } });
@@ -162,8 +170,19 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     async inspect(executorSessionId) {
       const events = await options.persistence.read(executorSessionId);
       const title = latestTitle(events)?.text;
+      let strategyId: string | undefined;
+      for (let index = events.length - 1; index >= 0; index -= 1) {
+        const event = events[index]!;
+        if (event.type !== 'plugin:executor-session/strategy') continue;
+        const data = event.data;
+        if (data !== null && typeof data === 'object' && !Array.isArray(data)) {
+          const value = (data as Record<string, unknown>)['strategyId'];
+          if (typeof value === 'string' && value !== '') { strategyId = value; break; }
+        }
+      }
       return {
         ...(title === undefined || title === '' ? {} : { title }),
+        ...(strategyId === undefined ? {} : { strategyId }),
         status: reduceExecutorSessionState(events),
       };
     },

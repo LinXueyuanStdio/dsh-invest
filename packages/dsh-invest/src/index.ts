@@ -3552,6 +3552,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               createdAt: 0,
               updatedAt: 0,
               balance: entry.initialCash ?? 10_000,
+              ...(entry.leverage === undefined ? {} : { leverage: entry.leverage }),
             };
             return { trading, tradingAccount };
           }
@@ -3697,7 +3698,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const service = executorServiceFor(root);
           const handle = await service.create(
             input.header,
-            input.agentSessionId === undefined ? {} : { agentSessionId: input.agentSessionId },
+            {
+              ...(input.agentSessionId === undefined ? {} : { agentSessionId: input.agentSessionId }),
+              ...(input.strategyId === undefined ? {} : { strategyId: input.strategyId }),
+            },
           );
           return (await executorApiFor(root, handle.id)).snapshot(handle.id);
         } catch (error) {

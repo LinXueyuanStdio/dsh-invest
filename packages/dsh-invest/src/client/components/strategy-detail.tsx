@@ -24,6 +24,7 @@ import type { TradingApi } from '../trading-api.ts';
 import { durationOf, formatDate, formatMoney, formatPct, formatSignedMoney, pnlTone, sourceLabel } from '../trading-format.ts';
 import { StatusPill } from './status-pill.tsx';
 import { csvField, RANGES, rangeSince, STATUSES, useDismiss, type RangeId } from './table-kit.ts';
+import { ExecutorSessionList } from './executor-session-list.tsx';
 
 /** 缺失数据的占位符。 */
 const MISSING = '—';
@@ -253,7 +254,8 @@ export function StrategyDetail({
     event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
   };
 
-  const executorSessions = strategy.executorSessions;
+  // 旧表只留回测：paper/live 已迁到新 JSONL 会话，旧记录不再可打开。
+  const executorSessions = strategy.executorSessions.filter((executorSession) => executorSession.execution.kind === 'backtest');
   /*
    * 详情页的 Runs 表是页面主体,所以工具条也要真的能筛:名字/别名搜索、状态过滤、
    * 创建时间范围、按创建时间排序。列开关只动可选列。
@@ -363,10 +365,11 @@ export function StrategyDetail({
 
   return (
     <div className="dsh-invest-strategy-detail">
+      <ExecutorSessionList t={t} strategyId={strategy.id} onOpen={onOpenExecutorSession} />
       <section className="dsh-invest-strategy-sessions-card">
         <header className="dsh-invest-strategy-list-head">
           <span className="dsh-invest-strategy-list-title">
-            {t('trading.sessions')} <span className="dsh-invest-strategy-card-count">{executorSessions.length}</span>
+            {t('trading.sessions.backtest')} <span className="dsh-invest-strategy-card-count">{executorSessions.length}</span>
           </span>
           <div className="dsh-invest-strategy-list-tools">
             <label className="dsh-invest-strategy-search">
