@@ -9,6 +9,10 @@
     ".": {
       "types": "./src/index.ts",
       "import": "./src/index.ts"
+    },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "import": "./src/testing.ts"
     }
   },
   "scripts": {
@@ -19,5 +23,8 @@
     "@types/node": "^22.20.5",
     "typescript": "^7.0.2",
     "vitest": "^3.2.4"
+  },
+  "dependencies": {
+    "dsh-invest-executor-session-format": "workspace:*"
   }
 }
