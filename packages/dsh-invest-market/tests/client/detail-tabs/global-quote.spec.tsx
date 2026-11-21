@@ -45,13 +45,13 @@ function tab(data: InvestDataApi) {
 }
 
 describe('market:global-quote', () => {
-  it('从 sina:global 选一条并显示报价', async () => {
+  it('从 market:global 选一条并显示报价', async () => {
     const fake = fakeData({
       quotes: [{ id: 'kospi', price: 5067.44, change: 98.96, changePct: 1.99, previousClose: 4968.48 }],
     });
     mounted = mount(tab(fake.api));
     await settle();
-    expect(fake.calls[0]).toEqual({ id: 'sina:global', params: {} });
+    expect(fake.calls[0]).toEqual({ id: 'market:global', params: {} });
     expect(mounted.text()).toContain('5,067.44');
     expect(mounted.text()).toContain('1.99%');
   });

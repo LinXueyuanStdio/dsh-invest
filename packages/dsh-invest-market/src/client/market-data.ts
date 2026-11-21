@@ -19,6 +19,9 @@
  * 仍可以从 `client/market-data` 取，不需要一次性改所有 import。
  */
 export type {
+  GlobalAssetId,
+  GlobalPayload,
+  GlobalQuote,
   IndexId,
   IndexQuote,
   IndexQuotesPayload,
@@ -29,26 +32,7 @@ export type {
 } from '../shared/scenes.ts';
 
 // ── sina:global ────────────────────────────────────────────────────────────
-
-export type GlobalAssetId =
-  | 'sse' | 'hangSeng' | 'nasdaq' | 'kospi' | 'nikkei' | 'brent' | 'newYorkGold';
-
-export interface GlobalQuote {
-  readonly id: GlobalAssetId;
-  readonly price: number;
-  readonly previousClose: number | null;
-  readonly open: number | null;
-  readonly high: number | null;
-  readonly low: number | null;
-  readonly change: number;
-  readonly changePct: number;
-  readonly marketTime?: string;
-}
-
-export interface GlobalPayload {
-  readonly quotes: readonly GlobalQuote[];
-  readonly unavailable: readonly GlobalAssetId[];
-}
+// GlobalAssetId / GlobalQuote / GlobalPayload 在 `shared/scenes.ts`，这里只做转发。
 
 // ── tencent:index-quotes ───────────────────────────────────────────────────
 //

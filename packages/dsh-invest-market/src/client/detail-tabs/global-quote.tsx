@@ -15,6 +15,7 @@ import { useDetailLocale } from './locale.ts';
 import { useDetailDataset } from './use-detail-dataset.ts';
 import type { DetailTabDeps } from './types.ts';
 import { globalIdOf } from '../instrument-link.ts';
+import { SCENE_GLOBAL } from '../../shared/scenes.ts';
 import type { GlobalPayload, GlobalQuote } from '../market-data.ts';
 
 /** 数字统一到两位小数；缺失给破折号，不补 0。 */
@@ -73,7 +74,7 @@ function GlobalBody(props: {
   const state = useDetailDataset<GlobalPayload>(
     props.deps.data,
     props.deps.cache,
-    { id: 'sina:global', params: {} },
+    { id: SCENE_GLOBAL, params: {} },
   );
   const quote = state.status === 'ready'
     ? state.value.quotes.find((one) => one.id === id)

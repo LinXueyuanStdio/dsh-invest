@@ -22,6 +22,26 @@ import type { SceneDeclaration } from 'dsh-invest';
  * `import type { IndexQuotesPayload } from 'dsh-invest-market/scenes'` 对齐。
  */
 
+export type GlobalAssetId =
+  | 'sse' | 'hangSeng' | 'nasdaq' | 'kospi' | 'nikkei' | 'brent' | 'newYorkGold';
+
+export interface GlobalQuote {
+  readonly id: GlobalAssetId;
+  readonly price: number;
+  readonly previousClose: number | null;
+  readonly open: number | null;
+  readonly high: number | null;
+  readonly low: number | null;
+  readonly change: number;
+  readonly changePct: number;
+  readonly marketTime?: string;
+}
+
+export interface GlobalPayload {
+  readonly quotes: readonly GlobalQuote[];
+  readonly unavailable: readonly GlobalAssetId[];
+}
+
 export type IndexId = 'sse' | 'szse' | 'chinext' | 'star50';
 
 export type MarketStatus = 'preopen' | 'auction' | 'trading' | 'break' | 'closed';
@@ -72,6 +92,7 @@ export interface TopCoinsPayload {
 /** 场景版本；形状变化时 +1。 */
 export const MARKET_SCENE_VERSION = 1;
 
+export const SCENE_GLOBAL = 'market:global';
 export const SCENE_A_SHARE_INDICES = 'market:a-share-indices';
 export const SCENE_BREADTH = 'market:breadth';
 export const SCENE_CRYPTO_TOP = 'market:crypto-top';
@@ -92,6 +113,20 @@ function isNumber(value: unknown): value is number {
 /** 非空字符串。 */
 function isText(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '';
+}
+
+/** 首页/全球资产的快照。 */
+export function validateGlobal(data: unknown): Verdict {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!Array.isArray(data['quotes'])) return 'quotes 不是数组';
+  for (const quote of data['quotes']) {
+    if (!isRecord(quote)) return 'quotes 的元素不是对象';
+    if (!isText(quote['id'])) return 'quote.id 不是字符串';
+    for (const field of ['price', 'change', 'changePct'] as const) {
+      if (!isNumber(quote[field])) return `quote.${field} 不是有限数`;
+    }
+  }
+  return true;
 }
 
 /** `tencent:index-quotes` 的载荷。 */
@@ -135,6 +170,13 @@ export function validateBreadth(data: unknown): Verdict {
 
 /** 行情页第一版接的场景。 */
 export const MARKET_SCENES: readonly SceneDeclaration[] = [
+  {
+    id: SCENE_GLOBAL,
+    version: MARKET_SCENE_VERSION,
+    title: { zh: '全球资产快照', en: 'Global asset snapshot' },
+    validate: validateGlobal,
+    order: ['sina:global'],
+  },
   {
     id: SCENE_A_SHARE_INDICES,
     version: MARKET_SCENE_VERSION,

@@ -24,4 +24,13 @@ export function apply(ctx: InvestHostCtx): void {
   ctx.effect(() => ctx.invest.provideDatasets(
     sinaDatasets().map((provider) => ({ ...provider, plugin: name })),
   ), 'sina:datasets');
+  // 自荐行情页/首页的全球快照场景；旧核心没有这个面时只少一个候选。
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => ctx.invest.provideSceneBinding!({
+      scene: 'market:global',
+      sceneVersion: 1,
+      source: 'sina:global',
+      plugin: name,
+    }), 'sina:scene');
+  }
 }

@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MARKET_SCENES,
   validateBreadth,
+  validateGlobal,
   validateIndexQuotes,
   validateTopCoins,
 } from '../../src/shared/scenes.ts';
@@ -17,6 +18,14 @@ describe('行情场景校验', () => {
     const ids = MARKET_SCENES.map((scene) => scene.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(MARKET_SCENES.every((scene) => scene.version === 1)).toBe(true);
+  });
+
+  it('global 由 sina:global 供，载荷要求 id/price/change/changePct', () => {
+    const scene = MARKET_SCENES.find((one) => one.id === 'market:global');
+    expect(scene?.order).toEqual(['sina:global']);
+    const quote = { id: 'sse', price: 1, change: 0.1, changePct: 0.5 };
+    expect(validateGlobal({ quotes: [quote], unavailable: [] })).toBe(true);
+    expect(validateGlobal({ quotes: [{ ...quote, price: '1' }] })).toMatch(/price/u);
   });
 
   it('A 股指数场景把腾讯列为先验主源、东财为第二源', () => {
