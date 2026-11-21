@@ -102,7 +102,7 @@ export function Ticket(props: TicketProps): ReactElement {
           </>
         ) : null}
         <div className="dsh-invest-ticket-summary" data-ticket-summary>
-          <span>{model.mode === 'live' ? '实盘' : '模拟'} · {model.executorId}</span>
+          <span>{model.mode === 'live' ? '实盘' : '模拟'} · {model.pluginId} {model.kind}</span>
           {validation.ok ? null : <span data-ticket-error>{{
             'missing-instrument': '请选择标的', 'unsupported-type': '不支持该订单类型', 'bad-qty': '数量格式不对',
             'lot-size': '数量不符合整手规则', 'missing-price': '请输入价格', 'bad-price': '价格无效',
