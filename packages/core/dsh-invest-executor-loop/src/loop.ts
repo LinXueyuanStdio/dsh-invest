@@ -1,4 +1,4 @@
-import { actionCallOf, nextInboxItem, type ApprovalStamp, type ComposeExecutor, type ExecutorReceipt, type InboxItem, type PendingExecutorEvent } from 'dsh-invest-executor';
+import { actionCallOf, nextInboxItem, type ApprovalRequest, type ApprovalStamp, type AuthorizeDecision, type ComposeExecutor, type ExecutorReceipt, type InboxItem, type PendingExecutorEvent, type PumpAuthorize } from 'dsh-invest-executor';
 import type { Clock, ClockHandlers, ClockSchedule, ExecutorClockCoalesced, ExecutorClockTick } from 'dsh-invest-executor-clock';
 import { createBarInbox, type BarAggregate, type BarInbox, type InboundBar } from './bars.ts';
 import { mergeObservation, observationKey, type MarketObservationPort, type MarketQuote, type MarketSeries } from './market.ts';
@@ -23,12 +23,19 @@ export interface LoopStartOptions {
   readonly tickSeq?: number;
 }
 
+export type RiskDecision = { readonly verdict: 'allow' } | { readonly verdict: 'deny'; readonly reason: string } | { readonly verdict: 'ask'; readonly request: ApprovalRequest };
+export type RiskGate = (item: InboxItem) => Promise<RiskDecision> | RiskDecision;
+export type ApprovalGate = (request: ApprovalRequest, item: InboxItem, signal: AbortSignal) => Promise<ApprovalStamp>;
+
 export interface LoopDeps {
   readonly compose: ComposeExecutor;
   readonly clock: Clock;
   readonly now?: () => number;
   readonly observation?: MarketObservationPort;
   readonly series?: () => readonly MarketSeries[];
+  readonly authorize?: PumpAuthorize;
+  readonly risk?: RiskGate;
+  readonly approval?: ApprovalGate;
 }
 
 export interface ExecutorLoop {
@@ -63,8 +70,11 @@ class ExecutorLoopImpl implements ExecutorLoop {
   private readonly handlers: ClockHandlers;
   private readonly bars: BarInbox = createBarInbox();
   private ownNextTurn: readonly InboxItem[] = [];
+  private abort: AbortController | undefined;
+  private readonly authorize: PumpAuthorize;
 
   constructor(private readonly deps: LoopDeps) {
+    this.authorize = deps.authorize ?? ((item) => this.riskAuthorize(item));
     this.handlers = {
       onTick: (tick) => this.runTick(tick),
       onCoalesced: (event) => this.onCoalesced(event),
@@ -115,6 +125,7 @@ class ExecutorLoopImpl implements ExecutorLoop {
   stop(reason = 'stopped'): Promise<void> {
     if (this.stopPromise !== undefined) return this.stopPromise;
     this.stopping = true;
+    this.abort?.abort();
     this.stopPromise = (async () => {
       await this.deps.clock.stop();
       if (this.started !== undefined) {
@@ -149,6 +160,8 @@ class ExecutorLoopImpl implements ExecutorLoop {
   private async openTurn(tick: ExecutorClockTick): Promise<void> {
     const turn = ++this.turn;
     const tickSeq = ++this.tickSeq;
+    const abort = new AbortController();
+    this.abort = abort;
     const outcome: TurnOutcome = { error: false, denied: false, pending: false, claimed: 0 };
     const steps = { next: 1 };
     if (this.started !== undefined) await this.started;
@@ -166,6 +179,7 @@ class ExecutorLoopImpl implements ExecutorLoop {
       await this.runOwnSteps(turn, steps, outcome);
       await this.pumpExecutors(turn, steps, outcome);
     } finally {
+      if (this.abort === abort) this.abort = undefined;
       await this.write({ type: 'turn/end', data: { turn, reason: this.reasonOf(outcome) } });
     }
   }
@@ -200,6 +214,43 @@ class ExecutorLoopImpl implements ExecutorLoop {
       if (observation !== undefined) await this.write({ type: 'market/observation', data: observation });
     }
     await this.write({ type: 'step/end', data: { turn, step, status } });
+  }
+
+  private async riskAuthorize(item: InboxItem): Promise<AuthorizeDecision> {
+    if (this.deps.risk === undefined) return { outcome: 'allow' };
+    const decision = await this.deps.risk(item);
+    if (decision.verdict === 'allow') {
+      await this.write({ type: 'risk/assess', data: { actionId: item.actionId, verdict: 'allow' } });
+      return { outcome: 'allow' };
+    }
+    if (decision.verdict === 'deny') {
+      await this.write({ type: 'risk/assess', data: { actionId: item.actionId, verdict: 'deny', reason: decision.reason } });
+      return { outcome: 'deny', reason: decision.reason };
+    }
+    await this.write({ type: 'risk/assess', data: {
+      actionId: item.actionId, verdict: 'ask', policy: decision.request.policy, deadline: decision.request.deadline,
+    } });
+    const approval = await this.approve(decision.request, item);
+    return approval.outcome === 'approved'
+      ? { outcome: 'allow', approval }
+      : { outcome: 'deny', reason: `approval-${approval.outcome}`, approval };
+  }
+
+  private async approve(request: ApprovalRequest, item: InboxItem): Promise<ApprovalStamp> {
+    const signal = this.abort?.signal;
+    if (this.deps.approval === undefined || signal === undefined || signal.aborted) return this.timeoutStamp(request);
+    try {
+      return await this.deps.approval(request, item, signal);
+    } catch {
+      return this.timeoutStamp(request);
+    }
+  }
+
+  private timeoutStamp(request: ApprovalRequest): ApprovalStamp {
+    return {
+      outcome: 'timeout', decidedBy: 'policy', decidedAt: (this.deps.now ?? Date.now)(),
+      decisionSource: 'timeout', policy: request.policy, deadline: request.deadline,
+    };
   }
 
   private reasonOf(outcome: TurnOutcome): TurnReason {
@@ -258,7 +309,7 @@ class ExecutorLoopImpl implements ExecutorLoop {
         await this.write({ type: 'step/start', data: { turn, step } });
         let receipt: ExecutorReceipt | undefined;
         try {
-          receipt = await executor.pumpOne();
+          receipt = await executor.pumpOne(this.authorize);
         } catch {
           outcome.error = true;
           await this.write({ type: 'error/error', data: { code: 'executor-pump-error', retryable: true } });
