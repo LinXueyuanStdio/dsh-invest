@@ -46,7 +46,7 @@ function legalUnit(kind: TicketKind, unit: QuantityUnit | undefined, fallback: Q
 }
 
 /** 从 action view 派生单一品种的 ticket；不选择 executor，也不编 symbol。 */
-export function createTicketModel(action: ActionView, capability?: TicketCapability): TicketModel {
+export function createTicketModel(action: ActionView, capability?: TicketCapability, options: { readonly allowEmptyInstruments?: boolean } = {}): TicketModel {
   const kind = action.kind as TicketKind;
   const defaults = TICKET_VARIANTS[kind];
   if (defaults === undefined) throw new ExecutorTicketError('unsupported-kind', action.kind);
@@ -54,7 +54,7 @@ export function createTicketModel(action: ActionView, capability?: TicketCapabil
   if (action.mode !== 'paper' && action.mode !== 'live') throw new ExecutorTicketError('mode-mismatch', String(action.mode));
   const cap = capability ?? action.capabilities;
   const instruments = cap?.instruments ?? action.capabilities?.instruments ?? [];
-  if (instruments.length === 0) throw new ExecutorTicketError('missing-instruments', action.actionId);
+  if (instruments.length === 0 && options.allowEmptyInstruments !== true) throw new ExecutorTicketError('missing-instruments', action.actionId);
   const priceLimit = cap?.priceLimit !== undefined && typeof cap.priceLimit.up === 'string' && typeof cap.priceLimit.down === 'string'
     ? Object.freeze({ up: cap.priceLimit.up, down: cap.priceLimit.down })
     : undefined;

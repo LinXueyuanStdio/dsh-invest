@@ -72,7 +72,7 @@ export function migrateLegacySession(facts: LegacySessionFacts): LegacySessionMi
   const first = accounts[0]!;
   for (const account of accounts) {
     events.push({ type: 'account/snapshot', data: {
-      executorId: account.executorId, account: account.accountId, mode: account.mode,
+      executorId: account.executorId, mode: account.mode,
       accountId: account.accountId,
       venue: marketOf(account.executorId).venue,
       currency: marketOf(account.executorId).marketType === 'stock' ? (marketOf(account.executorId).venue === 'huatai' ? 'CNY' : 'HKD') : 'USDT',

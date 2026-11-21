@@ -10,13 +10,12 @@ export function TrajectoryView({ view }: TrajectoryViewProps): ReactElement {
     <section className="dsh-invest-executor-session-trajectory" data-trajectory>
       <header><span data-trajectory-seq>#{view.asOfSeq}</span><span>轨迹</span></header>
       <ol>
-        {view.inbox.map((item) => (
-          <li key={item.actionId} data-trajectory-row>
-            <span>{item.time}</span>
-            <strong>{item.name}</strong>
-            <span>{item.target.kind === 'executor' ? item.target.executorId : 'compose'}</span>
-            <span>{item.admission}</span>
-            <span>{item.status}</span>
+        {(view.activity.length > 0 ? view.activity : view.inbox.map((item) => ({ seq: item.time, time: item.time, type: item.name, data: item }))).map((item) => (
+          <li key={String(item.seq)} data-trajectory-row>
+            <span>{item.seq}</span>
+            <span>{new Date(item.time).toLocaleTimeString('zh-CN', { hour12: false })}</span>
+            <strong>{item.type}</strong>
+            <span>{JSON.stringify(item.data).slice(0, 120)}</span>
           </li>
         ))}
       </ol>

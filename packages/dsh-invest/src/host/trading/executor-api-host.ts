@@ -25,6 +25,7 @@ export interface ExecutorApiHostOptions {
   readonly prefix?: string;
   readonly body?: () => Promise<unknown>;
   readonly newActionId?: () => string;
+  readonly onError?: (error: unknown) => void;
 }
 
 export function createExecutorRouteHandler(
@@ -61,7 +62,8 @@ export function createExecutorRouteHandler(
       response.setHeader('content-type', 'application/json; charset=utf-8');
       response.end(JSON.stringify(reply.body));
       return true;
-    } catch {
+    } catch (error) {
+      options.onError?.(error);
       response.statusCode = 500;
       response.setHeader('content-type', 'application/json; charset=utf-8');
       response.end(JSON.stringify({ code: 'internal' }));

@@ -158,6 +158,13 @@ export interface ClockView {
   readonly barCount: number;
 }
 
+export interface ActivityEventView {
+  readonly seq: number;
+  readonly time: number;
+  readonly type: string;
+  readonly data: unknown;
+}
+
 export interface ExecutorSessionView {
   readonly executorSessionId: string;
   readonly asOfSeq: number;
@@ -174,6 +181,8 @@ export interface ExecutorSessionView {
   readonly portfolio: PortfolioView;
   readonly approvals: readonly ApprovalView[];
   readonly reconcile: readonly ReconcileView[];
+  /** session.v1.jsonl 的只读事件序列；对话/轨迹的事实源。 */
+  readonly activity: readonly ActivityEventView[];
 }
 
 export type ProjectedCollection<T> = readonly T[] | Readonly<Record<string, T>>;
@@ -294,6 +303,7 @@ export interface ExecutorSessionViewInput {
   readonly now: number;
   readonly labels?: Readonly<Record<string, string>>;
   readonly executorHealth?: Readonly<Record<string, 'ok' | 'degraded'>>;
+  readonly activity?: readonly ActivityEventView[];
 }
 
 export class ExecutorApiError extends Error {
@@ -447,6 +457,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     portfolio,
     approvals,
     reconcile,
+    activity: input.activity ?? [],
   };
 }
 

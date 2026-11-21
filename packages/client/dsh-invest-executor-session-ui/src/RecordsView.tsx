@@ -1,5 +1,6 @@
 import type { ExecutorSessionView, FillView, OrderView } from 'dsh-invest-executor-api';
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
+import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 
 export type RecordKind = 'orders' | 'fills';
 export interface RecordFilters {
@@ -42,6 +43,21 @@ const FILL_FILTERS = ['liquidity', 'side', 'symbol', 'date'] as const;
 export function RecordsView({ view, kind, filters, onFilters, visibleAccountIds }: RecordsViewProps): ReactElement {
   const keys = kind === 'orders' ? ORDER_FILTERS : FILL_FILTERS;
   const rows = kind === 'orders' ? filterOrders(view.orders, filters, visibleAccountIds) : filterFills(view.fills, filters, visibleAccountIds);
+  const [open, setOpen] = useState<string | undefined>(undefined);
+  const optionsOf = (key: string): readonly string[] => {
+    const values = new Set<string>();
+    for (const row of view.orders) {
+      if (key === 'status') values.add(row.status);
+      if (key === 'symbol' && row.instrument !== undefined) values.add(row.instrument);
+      if (key === 'side') values.add('buy');
+    }
+    for (const row of view.fills) {
+      if (key === 'symbol') values.add(row.orderId ?? '');
+      if (key === 'liquidity') values.add(row.source);
+      if (key === 'side') values.add('buy');
+    }
+    return [...values].filter((value) => value !== '');
+  };
   return (
     <section className="dsh-invest-executor-session-records" data-records={kind}>
       <div className="dsh-invest-executor-session-record-head">
@@ -49,9 +65,21 @@ export function RecordsView({ view, kind, filters, onFilters, visibleAccountIds 
         <span>{rows.length} 笔</span>
         <div className="dsh-invest-executor-session-filters">
           {keys.map((key) => (
-            <select key={key} data-filter={key} value={filters[key] ?? ''} onChange={(event) => onFilters({ ...filters, [key]: event.target.value })}>
-              <option value="">全部</option>
-            </select>
+            <Menu
+              key={key}
+              open={open === key}
+              portal
+              listClassName="dsh-invest-executor-session-filter-menu"
+              anchor={<button type="button" className="dsh-invest-executor-session-filter" data-filter={key} aria-expanded={open === key} onClick={() => setOpen(open === key ? undefined : key)}>{key}：{filters[key] ?? '全部'} ⌄</button>}
+              onClose={() => setOpen(undefined)}
+            >
+              <div style={{ display: 'grid', gap: 2 }}>
+                <button type="button" data-filter-option="" onClick={() => { onFilters({ ...filters, [key]: '' }); setOpen(undefined); }}>全部</button>
+                {optionsOf(key).map((value) => (
+                  <button key={value} type="button" data-filter-option={value} onClick={() => { onFilters({ ...filters, [key]: value }); setOpen(undefined); }}>{value}</button>
+                ))}
+              </div>
+            </Menu>
           ))}
         </div>
       </div>
