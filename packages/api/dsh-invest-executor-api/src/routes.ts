@@ -1,0 +1,138 @@
+import type { ActionCall } from 'dsh-invest-executor';
+import type { ExecutorSessionApi, ExecutorViewEvent } from './api.ts';
+import { ExecutorApiError } from './view.ts';
+
+export interface ExecutorRouteRequest {
+  readonly method: string;
+  readonly path: string;
+  readonly body?: unknown;
+}
+
+export type ExecutorRouteReply =
+  | { readonly ok: true; readonly status: 200; readonly body: unknown }
+  | { readonly ok: true; readonly status: 200; readonly stream: AsyncIterable<string> }
+  | { readonly ok: false; readonly status: 400 | 404 | 405; readonly code: string; readonly message: string };
+
+export interface ExecutorRouteRegistrar {
+  get(path: string, handler: (request: { params: Readonly<Record<string, string>> }) => Promise<unknown>): () => void;
+  post(path: string, handler: (request: { params: Readonly<Record<string, string>>; body: unknown }) => Promise<unknown>): () => void;
+  stream(path: string, handler: (request: { params: Readonly<Record<string, string>>; fromSeq?: number }) => AsyncIterable<string>): () => void;
+}
+
+export const EXECUTOR_SESSION_ROUTES = {
+  snapshot: '/dsh-invest/executor-sessions/:id',
+  actions: '/dsh-invest/executor-sessions/:id/actions',
+  stream: '/dsh-invest/executor-sessions/:id/stream',
+} as const;
+
+const PREFIX = '/dsh-invest/executor-sessions/';
+
+function fail(status: 400 | 404 | 405, code: string, message: string): ExecutorRouteReply {
+  return { ok: false, status, code, message };
+}
+
+function plain(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function routeOf(path: string): { id: string; kind: 'snapshot' | 'actions' | 'stream'; query: string } | undefined {
+  if (!path.startsWith(PREFIX)) return undefined;
+  const [rest = '', query = ''] = path.slice(PREFIX.length).split('?', 2);
+  const parts = rest.split('/');
+  const id = parts[0];
+  if (id === undefined || id === '') return undefined;
+  if (parts.length === 1) return { id, kind: 'snapshot', query };
+  if (parts.length === 2 && parts[1] === 'actions') return { id, kind: 'actions', query };
+  if (parts.length === 2 && parts[1] === 'stream') return { id, kind: 'stream', query };
+  return undefined;
+}
+
+function fromSeqOf(query: string): number | undefined {
+  const raw = new URLSearchParams(query).get('fromSeq');
+  if (raw === null) return undefined;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 0) return undefined;
+  return value;
+}
+
+/** 唯一 HTTP 形状；只把 request 翻成 API 调用，不复制业务逻辑。 */
+export function createExecutorSessionRoutes(
+  api: ExecutorSessionApi,
+  options: { newActionId?: () => string } = {},
+): (request: ExecutorRouteRequest) => Promise<ExecutorRouteReply> {
+  return async (request) => {
+    const route = routeOf(request.path);
+    if (route === undefined) return fail(404, 'unknown-route', request.path);
+    const expected = route.kind === 'actions' ? 'POST' : 'GET';
+    if (request.method !== expected) return fail(405, 'method-not-allowed', request.method);
+    if (route.kind === 'snapshot') {
+      try {
+        return { ok: true, status: 200, body: await api.snapshot(route.id) };
+      } catch (error) {
+        if (error instanceof ExecutorApiError) return fail(error.code === 'not-found' ? 404 : 400, error.code, error.message);
+        throw error;
+      }
+    }
+    if (route.kind === 'stream') {
+      const fromSeq = fromSeqOf(route.query);
+      if (fromSeq === undefined && new URLSearchParams(route.query).has('fromSeq')) {
+        return fail(400, 'bad-from-seq', 'fromSeq must be a non-negative integer');
+      }
+      try {
+        return { ok: true, status: 200, stream: toSseFrames(api.eventStream(route.id, fromSeq)) };
+      } catch (error) {
+        if (error instanceof ExecutorApiError) return fail(error.code === 'not-found' ? 404 : 400, error.code, error.message);
+        throw error;
+      }
+    }
+
+    const body = request.body;
+    if (!plain(body) || !('target' in body)) return fail(400, 'missing-target', 'target is required');
+    if (typeof body['name'] !== 'string' || body['name'] === '' || !plain(body['target'])) {
+      return fail(400, 'bad-body', 'name and target are required');
+    }
+    const actionId = typeof body['actionId'] === 'string' && body['actionId'] !== ''
+      ? body['actionId']
+      : options.newActionId?.();
+    if (actionId === undefined) return fail(400, 'missing-action-id', 'actionId or a generator is required');
+    const call: ActionCall = {
+      actionId,
+      name: body['name'],
+      actor: body['actor'] === 'agent' || body['actor'] === 'loop' || body['actor'] === 'automation' ? body['actor'] : 'human',
+      admission: body['admission'] === 'immediate' || body['admission'] === 'next-turn' || body['admission'] === 'inject'
+        ? body['admission']
+        : 'next-step',
+      target: body['target'] as ActionCall['target'],
+      args: body['args'] ?? {},
+      ...(typeof body['rationale'] === 'string' ? { rationale: body['rationale'] } : {}),
+    };
+    try {
+      return { ok: true, status: 200, body: await api.submit(route.id, call) };
+    } catch (error) {
+      if (error instanceof ExecutorApiError) return fail(error.code === 'not-found' ? 404 : 400, error.code, error.message);
+      throw error;
+    }
+  };
+}
+
+export function registerExecutorSessionRoutes(registrar: ExecutorRouteRegistrar, api: ExecutorSessionApi): () => void {
+  const disposeSnapshot = registrar.get(EXECUTOR_SESSION_ROUTES.snapshot, async ({ params }) => api.snapshot(params['id'] ?? ''));
+  const disposeActions = registrar.post(EXECUTOR_SESSION_ROUTES.actions, async ({ params, body }) => {
+    const routes = createExecutorSessionRoutes(api, { newActionId: () => crypto.randomUUID() });
+    const reply = await routes({ method: 'POST', path: `/dsh-invest/executor-sessions/${params['id'] ?? ''}/actions`, body });
+    return reply.ok && 'body' in reply ? reply.body : reply;
+  });
+  const disposeStream = registrar.stream(EXECUTOR_SESSION_ROUTES.stream, ({ params, fromSeq }) =>
+    toSseFrames(api.eventStream(params['id'] ?? '', fromSeq)));
+  return () => {
+    disposeSnapshot();
+    disposeActions();
+    disposeStream();
+  };
+}
+
+export async function* toSseFrames(events: AsyncIterable<ExecutorViewEvent>): AsyncIterable<string> {
+  for await (const event of events) {
+    yield `id: ${String(event.seq)}\ndata: ${JSON.stringify(event)}\n\n`;
+  }
+}
