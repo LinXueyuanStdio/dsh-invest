@@ -952,42 +952,95 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-pos-ledger-head { display: flex; align-items: baseline; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--ex-line); }
 .dsh-invest-executor-session-pos-ledger-head b { color: var(--ex-text); font-size: 12px; font-weight: 600; }
 .dsh-invest-executor-session-pos-ledger-head span { color: var(--ex-dim); font-size: 9.5px; }
-.dsh-invest-executor-session-pos-group { padding: 10px 0; border-bottom: 1px solid var(--ex-line); }
+.dsh-invest-executor-session-pos-group { padding: 10px 0 12px; border-bottom: 1px solid var(--ex-line); }
 .dsh-invest-executor-session-pos-group:last-of-type { padding-bottom: 0; border-bottom: 0; }
-.dsh-invest-executor-session-pos-account { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.dsh-invest-executor-session-pos-account-main { min-width: 0; flex: 1 1 160px; display: flex; flex-direction: column; gap: 1px; }
-.dsh-invest-executor-session-pos-account-name { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
-.dsh-invest-executor-session-pos-account-name b { color: var(--ex-text); font-size: 12px; font-weight: 600; }
-.dsh-invest-executor-session-pos-account-sub { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; }
-.dsh-invest-executor-session-pos-account-balance { margin-left: auto; color: var(--ex-dim); font-size: 9.5px; white-space: nowrap; }
-.dsh-invest-executor-session-pos-account-balance b { color: var(--ex-muted); font-family: var(--ex-mono); font-size: 10.5px; font-weight: 560; font-variant-numeric: tabular-nums; }
+.dsh-invest-executor-session-pos-account { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.dsh-invest-executor-session-pos-account-main { min-width: 0; flex: 1 1 160px; display: flex; flex-direction: column; gap: 2px; }
+.dsh-invest-executor-session-pos-account-name { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.dsh-invest-executor-session-pos-account-name b { color: var(--ex-text); font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-session-pos-account-id {
+  flex: 0 1 auto;
+  max-width: min(190px, 48%);
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 5px;
+  border: 1px solid var(--ex-line);
+  border-radius: 4px;
+  background: var(--ex-panel);
+  color: var(--ex-dim);
+  font-family: var(--ex-mono);
+  font-size: 8px;
+  line-height: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-executor-session-pos-account-sub { color: var(--ex-dim); font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-session-pos-account-balances { margin-left: auto; display: flex; align-items: flex-start; gap: 16px; }
+.dsh-invest-executor-session-pos-account-balance { display: grid; gap: 1px; text-align: right; }
+.dsh-invest-executor-session-pos-account-balance small { color: var(--ex-dim); font-size: 8.5px; white-space: nowrap; }
+.dsh-invest-executor-session-pos-account-balance b { color: var(--ex-muted); font-family: var(--ex-mono); font-size: 11.5px; font-weight: 560; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dsh-invest-executor-session-pos-ribbon { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 9px; }
 .dsh-invest-executor-session-pos-metric { min-width: 0; }
 .dsh-invest-executor-session-pos-metric > span { display: block; color: var(--ex-dim); font-size: 9px; }
 .dsh-invest-executor-session-pos-metric > b { display: block; margin-top: 2px; color: var(--ex-text); font-family: var(--ex-mono); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dsh-invest-executor-session-pos-ratio { height: 3px; margin-top: 5px; border-radius: 999px; background: var(--ex-line); overflow: hidden; }
 .dsh-invest-executor-session-pos-ratio i { display: block; height: 100%; border-radius: 999px; background: var(--ex-green); }
-.dsh-invest-executor-session-pos-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(48px, .55fr) repeat(4, minmax(58px, .8fr));
-  align-items: center;
-  gap: 8px;
-  padding: 7px 0;
-  border-top: 1px solid var(--ex-line);
+.dsh-invest-executor-session-pos-book {
+  margin-top: 9px;
+  padding: 8px 10px 9px;
+  border: 1px solid var(--ex-line);
+  border-radius: 10px;
+  background: var(--ex-panel-2);
   min-width: 0;
 }
+.dsh-invest-executor-session-pos-book-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .dsh-invest-executor-session-pos-symbol { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.dsh-invest-executor-session-pos-symbol b { color: var(--ex-text); font-family: var(--ex-mono); font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-invest-executor-session-pos-side { flex: 0 0 auto; padding: 1px 4px; border: 1px solid color-mix(in srgb, var(--ex-green) 22%, var(--ex-line)); border-radius: 4px; background: color-mix(in srgb, var(--ex-green) 6%, var(--ex-panel)); color: var(--ex-green); font-size: 8.5px; }
-.dsh-invest-executor-session-pos-side[data-pos-side="short"] { border-color: color-mix(in srgb, var(--ex-red) 22%, var(--ex-line)); background: color-mix(in srgb, var(--ex-red) 6%, var(--ex-panel)); color: var(--ex-red); }
-.dsh-invest-executor-session-pos-qty { color: var(--ex-text); font-family: var(--ex-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
-.dsh-invest-executor-session-pos-cell { color: var(--ex-muted); font-family: var(--ex-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dsh-invest-executor-session-pos-cell small,
-.dsh-invest-executor-session-pos-value small { display: block; color: var(--ex-dim); font-family: inherit; font-size: 8.5px; }
-.dsh-invest-executor-session-pos-value { color: var(--ex-muted); font-family: var(--ex-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dsh-invest-executor-session-pos-up { color: var(--ex-green); }
-.dsh-invest-executor-session-pos-down { color: var(--ex-red); }
-.dsh-invest-executor-session-pos-empty { margin: 0; padding: 9px 0; color: var(--ex-dim); font-size: 10.5px; }
+.dsh-invest-executor-session-pos-symbol .dsh-invest-executor-session-venue { width: 18px; height: 18px; border-radius: 5px; font-size: 8px; }
+.dsh-invest-executor-session-pos-symbol b { color: var(--ex-text); font-family: var(--ex-mono); font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-session-pos-side {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--ex-green) 22%, var(--ex-line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ex-green) 7%, var(--ex-panel));
+  color: var(--ex-green);
+  font-size: 8.5px;
+  line-height: 1.35;
+}
+.dsh-invest-executor-session-pos-side[data-pos-side="short"] { border-color: color-mix(in srgb, var(--ex-red) 22%, var(--ex-line)); background: color-mix(in srgb, var(--ex-red) 7%, var(--ex-panel)); color: var(--ex-red); }
+.dsh-invest-executor-session-pos-side[data-pos-side="flat"] { border-color: var(--ex-line); background: var(--ex-panel); color: var(--ex-muted); }
+.dsh-invest-executor-session-pos-qty { margin-left: auto; color: var(--ex-text); font-family: var(--ex-mono); font-size: 12px; font-weight: 560; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dsh-invest-executor-session-pos-actions { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.dsh-invest-executor-session-pos-action {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--ex-line);
+  border-radius: 6px;
+  background: var(--ex-panel);
+  color: var(--ex-muted);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+.dsh-invest-executor-session-pos-action:hover { border-color: var(--ex-line-2); color: var(--ex-text); }
+.dsh-invest-executor-session-pos-action[data-pos-action="close"] { color: var(--ex-amber); border-color: color-mix(in srgb, var(--ex-amber) 24%, var(--ex-line)); }
+.dsh-invest-executor-session-pos-book-data { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ex-line); }
+.dsh-invest-executor-session-pos-book-data > div { min-width: 0; }
+.dsh-invest-executor-session-pos-book-data span { display: block; color: var(--ex-dim); font-size: 8.5px; }
+.dsh-invest-executor-session-pos-book-data b {
+  display: block;
+  margin-top: 2px;
+  color: var(--ex-muted);
+  font-family: var(--ex-mono);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dsh-invest-executor-session-pos-up { color: var(--ex-green) !important; }
+.dsh-invest-executor-session-pos-down { color: var(--ex-red) !important; }
+.dsh-invest-executor-session-pos-empty { margin: 0; padding: 9px 0 0; color: var(--ex-dim); font-size: 10.5px; }
 .dsh-invest-executor-session-pos-empty-block { display: grid; gap: 3px; padding: 22px 12px; text-align: center; }
 .dsh-invest-executor-session-pos-empty-block b { color: var(--ex-muted); font-size: 11.5px; font-weight: 550; }
 .dsh-invest-executor-session-pos-empty-block span { color: var(--ex-dim); font-size: 10px; line-height: 1.6; }
@@ -1062,10 +1115,10 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-trade-kpi { padding: 8px 9px; }
   .dsh-invest-executor-session-trade-kpi > strong { font-size: 14px; }
   .dsh-invest-executor-session-pos-ribbon { grid-template-columns: 1fr 1fr; }
-  .dsh-invest-executor-session-pos-account-balance { width: 100%; margin-left: 0; padding-left: 27px; }
-  .dsh-invest-executor-session-pos-row { grid-template-columns: 1fr 1fr; }
-  .dsh-invest-executor-session-pos-symbol { grid-column: 1 / -1; }
-  .dsh-invest-executor-session-pos-qty { text-align: right; }
+  .dsh-invest-executor-session-pos-account-balances { width: 100%; margin-left: 0; padding-left: 27px; gap: 14px; }
+  .dsh-invest-executor-session-pos-account-balance { text-align: left; }
+  .dsh-invest-executor-session-pos-book-data { grid-template-columns: 1fr 1fr; }
+  .dsh-invest-executor-session-pos-qty { margin-left: auto; }
   .dsh-invest-executor-session-record-head { align-items: flex-start; }
   .dsh-invest-executor-session-filters { width: 100%; margin-left: 0; }
   .dsh-invest-executor-session-filter { flex: 1 1 auto; justify-content: center; }

@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
 import { useState, type ReactElement } from 'react';
 import { ComposerDock } from './ComposerDock.tsx';
 import { ChatView } from './ChatView.tsx';
@@ -8,7 +8,7 @@ import { TradeView } from './TradeView.tsx';
 import { TrajectoryView } from './TrajectoryView.tsx';
 import { ViewTabs } from './ViewTabs.tsx';
 import type { SessionUiAction, SessionUiState } from './state.ts';
-import { buildDockViews, pendingApprovalOf } from './views.tsx';
+import { buildDockViews, pendingApprovalOf, type TicketSeed } from './views.tsx';
 
 export interface SessionShellProps {
   readonly view: ExecutorSessionView;
@@ -27,6 +27,25 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   const { view, ui, onUi } = props;
   const [orderFilters, setOrderFilters] = useState<RecordFilters>({});
   const [fillFilters, setFillFilters] = useState<RecordFilters>({});
+  const [ticketSeed, setTicketSeed] = useState<TicketSeed | undefined>(undefined);
+  const onPositionAction = (position: PositionView, action: 'close' | 'protect'): void => {
+    const qty = Math.abs(Number(position.qty));
+    if (!Number.isFinite(qty) || qty <= 0) return;
+    const executor = view.executors.find((entry) => entry.executorId === position.executorId);
+    onUi({ type: 'select-executor', id: position.executorId });
+    onUi({ type: 'select-tab', tab: 'order' });
+    setTicketSeed({
+      executorId: position.executorId,
+      instrument: position.instrument,
+      side: Number(position.qty) > 0 ? 'sell' : 'buy',
+      type: action === 'close' ? 'market' : 'limit',
+      qty: String(qty),
+      ...(action === 'protect' && position.mark !== undefined ? { price: position.mark } : {}),
+      ...(executor?.kind === 'perp' ? { reduceOnly: true } : {}),
+      ...(action === 'protect' ? { tpSlOpen: true } : {}),
+      nonce: Date.now(),
+    });
+  };
   const dock = buildDockViews({
     view,
     ui,
@@ -36,9 +55,12 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       onUi({ type: 'approval-decided', actionId });
     },
     loadBook: props.loadBook,
+    ticketSeed,
+    onPositionAction,
     onSubmitTicket: (call) => {
       props.onSubmitTicket?.(call);
       onUi({ type: 'order-submitted' });
+      setTicketSeed(undefined);
     },
   });
   const body = ui.activeView === 'chat' ? (

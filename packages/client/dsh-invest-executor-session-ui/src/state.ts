@@ -30,6 +30,7 @@ export type SessionUiAction =
   | { readonly type: 'toggle-account'; readonly id: string }
   | { readonly type: 'select-all-accounts' }
   | { readonly type: 'toggle-executor'; readonly id: string }
+  | { readonly type: 'select-executor'; readonly id: string }
   | { readonly type: 'select-all-executors' }
   | { readonly type: 'clear-all-executors' }
   | { readonly type: 'set-chat-mode'; readonly mode: ChatMode }
@@ -88,6 +89,10 @@ export function reduceSessionUi(state: SessionUiState, action: SessionUiAction):
         : [...state.selectedExecutorIds, action.id];
       return { ...state, selectedExecutorIds: ordered(state, next), selectionCleared: false };
     }
+    case 'select-executor':
+      return state.executorIds.includes(action.id)
+        ? { ...state, selectedExecutorIds: [action.id], selectionCleared: false }
+        : state;
     case 'select-all-executors': return { ...state, selectedExecutorIds: [...state.executorIds], selectionCleared: false };
     case 'clear-all-executors': return { ...state, selectedExecutorIds: [state.executorIds[0]!], selectionCleared: true };
     case 'set-chat-mode': return { ...state, chatMode: action.mode };

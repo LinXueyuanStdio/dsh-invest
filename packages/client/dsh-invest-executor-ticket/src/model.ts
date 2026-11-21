@@ -18,6 +18,8 @@ export interface TicketModel {
   readonly lotSize: number;
   readonly tickSize: number;
   readonly supportsTpSl: boolean;
+  /** 只减仓开关只在支持的品种上出现。 */
+  readonly supportsReduceOnly: boolean;
   readonly orderTypes: readonly OrderType[];
   readonly priceLimit?: { readonly up: string; readonly down: string };
 }
@@ -32,10 +34,10 @@ export class ExecutorTicketError extends Error {
 type VariantDefaults = Omit<TicketModel, 'executorId' | 'accountId' | 'mode' | 'pluginId' | 'instruments' | 'priceLimit'>;
 
 export const TICKET_VARIANTS: Readonly<Record<TicketKind, VariantDefaults>> = {
-  perp: { kind: 'perp', quantityUnit: 'coin', priceUnit: 'USDT', lotSize: 1, tickSize: 0.1, supportsTpSl: true, orderTypes: ['market', 'limit'] },
-  spot: { kind: 'spot', quantityUnit: 'coin', priceUnit: 'USDT', lotSize: 1, tickSize: 0.01, supportsTpSl: true, orderTypes: ['market', 'limit'] },
-  hk: { kind: 'hk', quantityUnit: 'share', priceUnit: 'HKD', lotSize: 100, tickSize: 0.01, supportsTpSl: true, orderTypes: ['market', 'limit'] },
-  ashare: { kind: 'ashare', quantityUnit: 'lot', priceUnit: 'CNY', lotSize: 100, tickSize: 0.01, supportsTpSl: true, orderTypes: ['market', 'limit'] },
+  perp: { kind: 'perp', quantityUnit: 'coin', priceUnit: 'USDT', lotSize: 1, tickSize: 0.1, supportsTpSl: true, supportsReduceOnly: true, orderTypes: ['market', 'limit'] },
+  spot: { kind: 'spot', quantityUnit: 'coin', priceUnit: 'USDT', lotSize: 1, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
+  hk: { kind: 'hk', quantityUnit: 'share', priceUnit: 'HKD', lotSize: 100, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
+  ashare: { kind: 'ashare', quantityUnit: 'lot', priceUnit: 'CNY', lotSize: 100, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
 };
 
 function legalUnit(kind: TicketKind, unit: QuantityUnit | undefined, fallback: QuantityUnit): QuantityUnit {
@@ -75,6 +77,7 @@ export function createTicketModel(action: ActionView, capability?: TicketCapabil
     lotSize: cap?.lotSize ?? defaults.lotSize,
     tickSize: cap?.tickSize ?? defaults.tickSize,
     supportsTpSl: cap?.supportsTpSl ?? defaults.supportsTpSl,
+    supportsReduceOnly: cap?.supportsReduceOnly ?? defaults.supportsReduceOnly,
     orderTypes: Object.freeze(requestedTypes as readonly OrderType[]),
     ...(priceLimit === undefined ? {} : { priceLimit }),
   });

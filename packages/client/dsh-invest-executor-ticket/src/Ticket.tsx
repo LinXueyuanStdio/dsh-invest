@@ -14,6 +14,8 @@ export interface TicketProps {
   onSubmit(call: ActionCall): void;
   readonly newActionId?: () => string;
   readonly loadBook?: (venue: string, instrument: string) => Promise<readonly OrderBookLevel[]>;
+  /** 本会话当前仓位（同标的）；只用于摘要，不参与下单校验。 */
+  readonly position?: { readonly qty: string; readonly instrument: string };
 }
 
 const UNIT_LABEL: Readonly<Record<TicketModel['quantityUnit'], string>> = {
@@ -60,6 +62,35 @@ function numeric(value: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+function currencyMark(unit: string): string {
+  if (unit === 'USDT' || unit === 'USDC' || unit === 'USD') return '$';
+  if (unit === 'HKD') return 'HK$';
+  if (unit === 'CNY') return '¥';
+  return unit;
+}
+
+function positionWord(kind: TicketModel['kind'], qty: string): string {
+  if (kind !== 'perp') return '持有';
+  return Number(qty) < 0 ? '空头' : '多头';
+}
+
+/**
+ * 数量单位：币本位用标的的 base（BTC/USDT → BTC），股票用手/股，报价单位用计价币。
+ * 目录 ticker 可能是 BTC/USDT、BTCUSDT 或带市场前缀，统一只认展示形态。
+ */
+function unitOf(model: TicketModel, instrument: string): string {
+  if (model.quantityUnit === 'share') return '股';
+  if (model.quantityUnit === 'lot') return '手';
+  if (model.quantityUnit === 'quote') return model.priceUnit;
+  const clean = displayInstrument(instrument);
+  const slash = clean.indexOf('/');
+  if (slash > 0) return clean.slice(0, slash);
+  for (const quote of ['USDT', 'USDC', 'BUSD', 'USD', 'HKD', 'CNY']) {
+    if (clean.endsWith(quote) && clean.length > quote.length) return clean.slice(0, -quote.length);
+  }
+  return UNIT_LABEL[model.quantityUnit];
+}
+
 export function Ticket(props: TicketProps): ReactElement {
   const { model, draft, disabled, onChange, onSubmit } = props;
   const [loadedBook, setLoadedBook] = useState<readonly OrderBookLevel[] | undefined>(undefined);
@@ -87,7 +118,7 @@ export function Ticket(props: TicketProps): ReactElement {
     ? () => globalThis.crypto.randomUUID()
     : undefined);
   const submitDisabled = disabled === true || !validation.ok || generator === undefined;
-  const unit = UNIT_LABEL[model.quantityUnit];
+  const unit = unitOf(model, draft.instrument);
   const orderValue = draft.type === 'limit'
     ? (numeric(draft.qty) !== undefined && numeric(draft.price) !== undefined ? (numeric(draft.qty)! * numeric(draft.price)!) : undefined)
     : undefined;
@@ -175,10 +206,16 @@ export function Ticket(props: TicketProps): ReactElement {
               {sideWord(model.kind, 'sell')}
             </button>
           </div>
+          {draft.type === 'limit' ? (
+            <label className="dsh-invest-ticket-price">
+              <span className="dsh-invest-ticket-price-label">限价</span>
+              <input data-ticket-price inputMode="decimal" value={draft.price} aria-label="价格" onChange={(event) => update({ price: event.target.value })} />
+              <span className="dsh-invest-ticket-price-unit">{model.priceUnit}</span>
+            </label>
+          ) : null}
           <label className="dsh-invest-ticket-size">
             <span className="dsh-invest-ticket-size-top">
               <span className="dsh-invest-ticket-size-label">订单数量</span>
-              <span className="dsh-invest-ticket-size-unit">{unit}</span>
             </span>
             <span className="dsh-invest-ticket-size-input">
               <input data-ticket-qty inputMode="decimal" value={draft.qty} aria-label="订单数量" onChange={(event) => update({ qty: event.target.value })} />
@@ -191,18 +228,11 @@ export function Ticket(props: TicketProps): ReactElement {
             {quickEnabled ? (
               <span className="dsh-invest-ticket-quick" data-ticket-quick>
                 {quickAmounts.map((amount) => (
-                  <button key={amount} type="button" onClick={() => applyQuick(amount)}>{model.priceUnit} {amount}</button>
+                  <button key={amount} type="button" onClick={() => applyQuick(amount)}>{currencyMark(model.priceUnit)}{amount}</button>
                 ))}
               </span>
             ) : null}
           </label>
-          {draft.type === 'limit' ? (
-            <label className="dsh-invest-ticket-price">
-              <span className="dsh-invest-ticket-price-label">价格</span>
-              <input data-ticket-price inputMode="decimal" value={draft.price} aria-label="价格" onChange={(event) => update({ price: event.target.value })} />
-              <span className="dsh-invest-ticket-price-unit">{model.priceUnit}</span>
-            </label>
-          ) : null}
           <div className="dsh-invest-ticket-tpsl" data-tpsl>
             <button
               className="dsh-invest-ticket-tpsl-head"
@@ -235,23 +265,48 @@ export function Ticket(props: TicketProps): ReactElement {
               </div>
             ) : null}
           </div>
-          <div className="dsh-invest-ticket-summary" data-ticket-summary>
-            <span className="dsh-invest-ticket-summary-key">订单价值</span>
-            <span className="dsh-invest-ticket-summary-value">{draft.type === 'market' ? '按市价成交' : orderValue === undefined ? '—' : `${orderValue.toLocaleString('zh-CN', { maximumFractionDigits: 2 })} ${model.priceUnit}`}</span>
-            <span className="dsh-invest-ticket-summary-key">执行器</span>
-            <span className="dsh-invest-ticket-summary-value">{model.pluginId} · {KIND_LABEL[model.kind]}</span>
-            <span className="dsh-invest-ticket-summary-key">模式</span>
-            <span className="dsh-invest-ticket-summary-value">{model.mode === 'live' ? '实盘' : '模拟'}</span>
-          </div>
-          {!validation.ok && touched ? (
-            <p className="dsh-invest-ticket-error" data-ticket-error role="status">{ERROR_LABEL[validation.code] ?? '请检查输入'}</p>
+          {model.supportsReduceOnly ? (
+            <button
+              className="dsh-invest-ticket-option"
+              type="button"
+              role="switch"
+              data-ticket-reduce-only
+              aria-checked={draft.reduceOnly}
+              onClick={() => update({ reduceOnly: !draft.reduceOnly })}
+            >
+              <span className="dsh-invest-ticket-option-title">订单选项</span>
+              <span className="dsh-invest-ticket-option-key">reduceOnly</span>
+              <span className="dsh-invest-ticket-switch" aria-hidden="true"><i /></span>
+            </button>
           ) : null}
-          <button className="dsh-invest-ticket-submit" data-ticket-submit type="submit" disabled={submitDisabled}>
-            {sideWord(model.kind, draft.side)} {draft.instrument === '' ? '' : displayInstrument(draft.instrument)}
-          </button>
+          <div className="dsh-invest-ticket-footer">
+            <div className="dsh-invest-ticket-summary" data-ticket-summary>
+              <span className="dsh-invest-ticket-summary-key">订单价值</span>
+              <span className="dsh-invest-ticket-summary-value">{draft.type === 'market' ? '按市价成交' : orderValue === undefined ? '—' : `${orderValue.toLocaleString('zh-CN', { maximumFractionDigits: 2 })} ${model.priceUnit}`}</span>
+              <span className="dsh-invest-ticket-summary-key">当前仓位</span>
+              <span className="dsh-invest-ticket-summary-value" data-ticket-position>
+                {props.position === undefined || props.position.instrument !== draft.instrument
+                  ? '—'
+                  : `${Number.isFinite(Number(props.position.qty)) ? String(Math.abs(Number(props.position.qty))) : props.position.qty} · ${positionWord(model.kind, props.position.qty)}`}
+              </span>
+              <span className="dsh-invest-ticket-summary-key">执行器</span>
+              <span className="dsh-invest-ticket-summary-value">{model.pluginId} · {KIND_LABEL[model.kind]}</span>
+              <span className="dsh-invest-ticket-summary-key">模式</span>
+              <span className="dsh-invest-ticket-summary-value">{model.mode === 'live' ? '实盘' : '模拟'}</span>
+            </div>
+            {!validation.ok && touched ? (
+              <p className="dsh-invest-ticket-error" data-ticket-error role="status">{ERROR_LABEL[validation.code] ?? '请检查输入'}</p>
+            ) : null}
+            <button className="dsh-invest-ticket-submit" data-ticket-submit type="submit" disabled={submitDisabled}>
+              {model.kind === 'perp'
+                ? (draft.side === 'buy' ? '买入 / 做多' : '卖出 / 做空')
+                : sideWord(model.kind, draft.side)}
+              {draft.instrument === '' ? '' : ` ${displayInstrument(draft.instrument)}`}
+            </button>
+          </div>
         </form>
         {book === undefined ? null : (
-          <OrderBook levels={book} priceUnit={model.priceUnit} quantityUnit={unit} />
+          <OrderBook levels={book} priceUnit={model.priceUnit} quantityUnit={unit} instrument={draft.instrument} />
         )}
       </div>
     </div>

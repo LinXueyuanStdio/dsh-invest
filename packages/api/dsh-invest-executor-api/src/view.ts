@@ -12,6 +12,8 @@ export interface ActionCapabilities {
   readonly priceUnit?: string;
   readonly quantityUnit?: 'coin' | 'quote' | 'share' | 'lot';
   readonly supportsTpSl?: boolean;
+  /** 是否支持只减仓（永续平仓）。缺省按品种默认：永续支持，现货/股票不支持。 */
+  readonly supportsReduceOnly?: boolean;
   readonly orderTypes?: readonly string[];
   readonly priceLimit?: { readonly up: string; readonly down: string };
   readonly instruments?: readonly { readonly symbol: string; readonly label?: string }[];
