@@ -151,7 +151,9 @@
     "dsh-invest-executor-bridge": "workspace:*",
     "dsh-invest-executor-ticket": "workspace:*",
     "dsh-invest-executor-action-ui": "workspace:*",
-    "dsh-invest-executor-session-ui": "workspace:*"
+    "dsh-invest-executor-session-ui": "workspace:*",
+    "dsh-invest-executor-clock": "workspace:*",
+    "dsh-invest-executor-loop": "workspace:*"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "^6.2.5",
