@@ -2,7 +2,7 @@ import type { ActionCall, ActionListing } from 'dsh-invest-executor';
 import type { BridgeResult, ExecutorBridge } from 'dsh-invest-executor-bridge';
 import { groupOf, type ExecutorEvent, type ExecutorEventType, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
-import { ExecutorApiError, createExecutorSessionView, type ActionListingWithCapabilities, type ExecutorSessionView } from './view.ts';
+import { ExecutorApiError, createExecutorSessionView, type ActionListingWithCapabilities, type ExecutorReconcileReport, type ExecutorSessionCreateInput, type ExecutorSessionSummaryView, type ExecutorSessionView } from './view.ts';
 import { toProjectedSession } from './snapshot-map.ts';
 import { foldStatus, foldTitle, type ExecutorSessionSource } from './source.ts';
 
@@ -38,6 +38,13 @@ export interface ExecutorSessionApi {
   snapshot(executorSessionId: string): Promise<ExecutorSessionView>;
   submit(executorSessionId: string, call: ActionCall): Promise<BridgeResult>;
   eventStream(executorSessionId: string, fromSeq?: number): AsyncIterable<ExecutorViewEvent>;
+  /** 集合面；缺省表示这个部署不提供列表/创建。 */
+  list?(): Promise<readonly ExecutorSessionSummaryView[]>;
+  create?(input: ExecutorSessionCreateInput): Promise<ExecutorSessionView>;
+  pause?(executorSessionId: string): Promise<boolean>;
+  resume?(executorSessionId: string): Promise<boolean>;
+  stop?(executorSessionId: string): Promise<boolean>;
+  reconcile?(executorSessionId: string): Promise<ExecutorReconcileReport>;
 }
 
 export interface ExecutorApiOptions {

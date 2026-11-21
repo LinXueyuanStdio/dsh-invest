@@ -1,0 +1,72 @@
+import { expect, it, vi } from 'vitest';
+import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
+import type { ActionCall } from 'dsh-invest-executor';
+import type { ExecutorSessionApi } from 'dsh-invest-executor-api';
+import { registerExecutorBridgeActions } from '../../../src/host/trading/executor-actions.ts';
+import { headerOf } from './helpers/executor-session.ts';
+
+function apiOf() {
+  const calls: string[] = [];
+  const submitted: ActionCall[] = [];
+  const created: unknown[] = [];
+  const api: ExecutorSessionApi = {
+    async snapshot(id) {
+      calls.push(`snapshot:${id}`);
+      return {
+        executorSessionId: id,
+        actions: [{ name: 'order.place', owner: 'executor', actionId: 'order.place:x', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' }, available: true }],
+        inbox: [
+          { actionId: 'act-1', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' }, status: 'pending' },
+          { actionId: 'act-0', name: 'order.place', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' }, status: 'settled' },
+        ],
+      } as never;
+    },
+    async submit(_id, call) { submitted.push(call); calls.push(`submit:${call.actionId}`); return { ok: true, actionId: call.actionId, status: 'queued' }; },
+    async *eventStream() {},
+    async list() { calls.push('list'); return [{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 2 }]; },
+    async create(input) { created.push(input); calls.push('create'); return { executorSessionId: 'es_1' } as never; },
+    async pause() { calls.push('pause'); return true; },
+  };
+  return { api, calls, submitted, created };
+}
+
+it('exposes list/actions/inbox/create/submit/control through the same API', async () => {
+  const { api, calls, submitted, created } = apiOf();
+  const registry = createActionRegistry();
+  const dispose = registerExecutorBridgeActions(registry, async () => api);
+  expect(registry.list().map((action) => action.name)).toEqual([
+    'executor.sessions', 'executor.actions', 'executor.inbox', 'executor.create',
+    'executor.submit', 'executor.reconcile', 'executor.pause', 'executor.resume', 'executor.stop',
+  ]);
+
+  expect(await registry.get('executor.sessions')!.run({})).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 2 }]);
+  expect(await registry.get('executor.actions')!.run({ executorSessionId: 'es_1' })).toHaveLength(1);
+  expect(await registry.get('executor.inbox')!.run({ executorSessionId: 'es_1' })).toMatchObject([{ actionId: 'act-1' }]);
+
+  await registry.get('executor.create')!.run({ header: headerOf() }, { sessionId: 'agent-1' });
+  expect(created[0]).toMatchObject({ agentSessionId: 'agent-1' });
+
+  const submittedReply = await registry.get('executor.submit')!.run({
+    executorSessionId: 'es_1',
+    name: 'order.place',
+    target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
+    args: { instrument: 'BTCUSDT' },
+  });
+  expect(submittedReply).toMatchObject({ ok: true, status: 'queued' });
+  expect(submitted[0]).toMatchObject({
+    name: 'order.place', actor: 'agent', admission: 'next-step',
+    target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
+  });
+
+  expect(await registry.get('executor.pause')!.run({ executorSessionId: 'es_1' })).toEqual({ ok: true });
+  expect(calls).toContain('pause');
+  dispose();
+  expect(registry.get('executor.sessions')).toBeUndefined();
+});
+
+it('rejects a missing target before the API is touched', async () => {
+  const registry = createActionRegistry();
+  registerExecutorBridgeActions(registry, async () => { throw new Error('should not be called'); });
+  await expect(registry.get('executor.submit')!.run({ executorSessionId: 'es_1', name: 'order.place' }))
+    .rejects.toThrow('target must be an object');
+});

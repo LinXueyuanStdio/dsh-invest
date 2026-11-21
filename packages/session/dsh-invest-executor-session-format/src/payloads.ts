@@ -62,6 +62,7 @@ export interface ExecutorFillEvent {
 }
 
 export interface ReconcileResolved {
+  readonly taskId: string;
   readonly executorId?: string;
   readonly diff: readonly { readonly field: string; readonly local: string; readonly external: string }[];
   readonly resolvedBy: string;
@@ -226,7 +227,7 @@ export function assertFillEvent(value: unknown): asserts value is ExecutorFillEv
 /** 校验 reconcile/resolved 的 diff 与 resolvedBy。 */
 export function assertReconcileResolved(value: unknown): asserts value is ReconcileResolved {
   const data = plain(value, 'reconcile');
-  onlyKeys(data, new Set(['executorId', 'diff', 'resolvedBy']), 'reconcile');
+  onlyKeys(data, new Set(['taskId', 'executorId', 'diff', 'resolvedBy']), 'reconcile');
   if (!Array.isArray(data['diff'])) invalid('reconcile.diff must be an array');
   for (const entry of data['diff']) {
     const row = plain(entry, 'reconcile.diff entry');
@@ -235,6 +236,7 @@ export function assertReconcileResolved(value: unknown): asserts value is Reconc
     text(row['local'], 'reconcile.diff.local');
     text(row['external'], 'reconcile.diff.external');
   }
+  text(data['taskId'], 'reconcile.taskId');
   text(data['resolvedBy'], 'reconcile.resolvedBy');
   if (data['executorId'] !== undefined) text(data['executorId'], 'reconcile.executorId');
   assertLosslessJson(data['diff'], 'invalid-event', '$.reconcile.diff');

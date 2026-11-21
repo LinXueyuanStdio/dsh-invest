@@ -43,6 +43,41 @@ function badArgs(message: string, actionId: string): ExecutorReceipt {
   return { requestId: actionId, status: 'rejected', data: { code: 'bad-args', message } };
 }
 
+function nonNegative(value: unknown): number | undefined {
+  const parsed = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+function textField(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+/**
+ * 交易所执行器的原始返回形状（paper/live 共用）：
+ * - 成交：`{clientOrderId, qty, price, at, venueOrderId?, feeNotional?}`
+ * - 挂单：`{resting:true, qty, price, filledQty?, filledNotional?, venueOrderId?}`
+ * 这里只做形状探测，不解释业务；探测失败就退回 intent 的 qty/price。
+ */
+function fillOf(result: unknown): { qty: number; price: number; fee: number; orderId?: string; fillId?: string } | undefined {
+  const row = record(result);
+  if (row === undefined) return undefined;
+  const nested = record(row['fill']) ?? row;
+  const qty = positive(nested['qty']) ?? positive(row['filledQty']);
+  const notional = positive(nested['notional']) ?? positive(row['filledNotional']);
+  const price = positive(nested['price']) ?? (qty === undefined || notional === undefined ? undefined : notional / qty);
+  if (qty === undefined || price === undefined) return undefined;
+  const fee = nonNegative(nested['feeNotional']) ?? nonNegative(nested['fee']) ?? 0;
+  const orderId = textField(nested['venueOrderId']) ?? textField(row['venueOrderId']);
+  const fillId = textField(nested['fillId']) ?? textField(row['fillId']);
+  return {
+    qty,
+    price,
+    fee,
+    ...(orderId === undefined ? {} : { orderId }),
+    ...(fillId === undefined ? {} : { fillId }),
+  };
+}
+
 export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor {
   if (input.mode !== 'paper' && input.mode !== 'live') throw new Error('unsupported-mode');
   const instrumentIdOf = input.instrumentIdOf ?? ((symbol: string) => symbol);
@@ -52,6 +87,56 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ? [{ name: 'order.cancel', owner: 'executor' as const, inputSchema: {}, riskClass: 'write' as const }]
       : []),
   ]);
+  const fillCounts = new Map<string, number>();
+
+  function write(event: PendingExecutorEvent): Promise<void> | undefined {
+    return input.append?.(event);
+  }
+
+  function orderBase(clientOrderId: string): { executorId: string; accountId: string; mode: 'paper' | 'live'; clientOrderId: string } {
+    return {
+      executorId: input.executorId,
+      accountId: input.account.accountId,
+      mode: input.account.mode,
+      clientOrderId,
+    };
+  }
+
+  function writeOrder(
+    clientOrderId: string,
+    status: 'intent' | 'submitted' | 'ack' | 'partial' | 'filled' | 'rejected' | 'canceled' | 'unknown',
+    extra: { orderId?: string; qty?: number; price?: number } = {},
+  ): Promise<void> | undefined {
+    return write({
+      type: `order/${status}` as PendingExecutorEvent['type'],
+      data: {
+        ...orderBase(clientOrderId),
+        status,
+        ...(extra.orderId === undefined ? {} : { orderId: extra.orderId }),
+        ...(extra.qty === undefined ? {} : { qty: extra.qty }),
+        ...(extra.price === undefined ? {} : { price: extra.price }),
+      },
+    });
+  }
+
+  function writeFill(clientOrderId: string, fill: { qty: number; price: number; fee: number; orderId?: string; fillId?: string }): Promise<void> | undefined {
+    const next = (fillCounts.get(clientOrderId) ?? 0) + 1;
+    fillCounts.set(clientOrderId, next);
+    return write({
+      type: 'fill/fill',
+      data: {
+        fillId: fill.fillId ?? `${clientOrderId}:${String(next)}`,
+        orderId: fill.orderId ?? clientOrderId,
+        executorId: input.executorId,
+        accountId: input.account.accountId,
+        mode: input.account.mode,
+        qty: fill.qty,
+        price: fill.price,
+        fee: fill.fee,
+        source: 'session',
+      },
+    });
+  }
 
   async function place(call: ActionCall): Promise<ExecutorReceipt> {
     const args = record(call.args);
@@ -73,8 +158,9 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if (args['reduceOnly'] !== undefined && typeof args['reduceOnly'] !== 'boolean') return badArgs('reduceOnly must be boolean', call.actionId);
     if (args['clientOrderId'] !== undefined && typeof args['clientOrderId'] !== 'string') return badArgs('clientOrderId must be a string', call.actionId);
 
+    const clientOrderId = typeof args['clientOrderId'] === 'string' ? args['clientOrderId'] : `${input.executorSessionId}-${call.actionId}`;
     const base = {
-      clientOrderId: typeof args['clientOrderId'] === 'string' ? args['clientOrderId'] : `${input.executorSessionId}-${call.actionId}`,
+      clientOrderId,
       executorSessionId: input.executorSessionId,
       accountId: input.tradingAccount.id,
       instrumentId: instrumentIdOf(instrument),
@@ -87,14 +173,53 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     const intent: OrderIntent = type === 'limit'
       ? { ...base, type: 'limit', limitPrice: price!, ...(stopPrice === undefined ? {} : { stopPrice }) }
       : { ...base, type: 'market', referencePrice: Number(args['referencePrice'] ?? args['price'] ?? 0) };
+    const orderPrice = price ?? (type === 'market' ? positive(args['referencePrice']) ?? positive(args['price']) : undefined);
+    // 先写 intent/submitted，再碰交易所：日志 append 自己 fsync，失败就不发单。
+    await writeOrder(clientOrderId, 'intent', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }) });
+    await writeOrder(clientOrderId, 'submitted', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }) });
     try {
       const result = await input.trading.place(intent, input.tradingAccount);
-      if (result === null || result === undefined) return { requestId: call.actionId, status: 'unknown' };
-      if (typeof result === 'object' && (result as { resting?: unknown }).resting === true) {
+      if (result === null || result === undefined) {
+        await writeOrder(clientOrderId, 'unknown');
+        return { requestId: call.actionId, status: 'unknown' };
+      }
+      const row = record(result);
+      const orderId = textField(row?.['venueOrderId']) ?? textField(row?.['orderId']);
+      if (row?.['resting'] === true) {
+        const restingQty = positive(row['qty']) ?? qty;
+        const restingPrice = positive(row['price']) ?? price;
+        await writeOrder(clientOrderId, 'ack', {
+          ...(orderId === undefined ? {} : { orderId }),
+          qty: restingQty,
+          ...(restingPrice === undefined ? {} : { price: restingPrice }),
+        });
+        const filledQty = positive(row['filledQty']);
+        const filledNotional = positive(row['filledNotional']);
+        if (filledQty !== undefined && filledNotional !== undefined) {
+          await writeOrder(clientOrderId, 'partial', {
+            ...(orderId === undefined ? {} : { orderId }),
+            qty: restingQty,
+            ...(restingPrice === undefined ? {} : { price: restingPrice }),
+          });
+          const fee = nonNegative(row['feeNotional']) ?? 0;
+          await writeFill(clientOrderId, { qty: filledQty, price: filledNotional / filledQty, fee, ...(orderId === undefined ? {} : { orderId }) });
+        }
         return { requestId: call.actionId, status: 'accepted' };
       }
+      const fill = fillOf(result)
+        ?? (orderPrice === undefined
+          ? undefined
+          : { qty, price: orderPrice, fee: 0, ...(orderId === undefined ? {} : { orderId }) });
+      await writeOrder(clientOrderId, 'filled', {
+        ...(orderId === undefined && fill?.orderId === undefined ? {} : { orderId: orderId ?? fill!.orderId! }),
+        qty: fill?.qty ?? qty,
+        ...(fill?.price === undefined ? (orderPrice === undefined ? {} : { price: orderPrice }) : { price: fill.price }),
+      });
+      if (fill !== undefined) await writeFill(clientOrderId, fill);
       return { requestId: call.actionId, status: 'filled' };
     } catch (error) {
+      // 抛错时状态未知：写 order/unknown，由对账关闭，而不是猜成 rejected。
+      await writeOrder(clientOrderId, 'unknown');
       return {
         requestId: call.actionId,
         status: 'unknown',
@@ -109,6 +234,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
     if (typeof clientOrderId !== 'string' || clientOrderId === '') return badArgs('clientOrderId is required', call.actionId);
     try {
       const cancelled = await input.trading.cancel!(input.tradingAccount, clientOrderId);
+      if (cancelled) await writeOrder(clientOrderId, 'canceled');
       return cancelled
         ? { requestId: call.actionId, status: 'accepted', data: { cancelled: true } }
         : { requestId: call.actionId, status: 'rejected', data: { cancelled: false } };

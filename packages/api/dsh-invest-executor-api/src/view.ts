@@ -170,6 +170,25 @@ export interface ActivityEventView {
   readonly data: unknown;
 }
 
+export interface ExecutorSessionSummaryView {
+  readonly executorSessionId: string;
+  readonly createdAt: number;
+  readonly lastSeq: number;
+}
+
+export interface ExecutorReconcileReport {
+  readonly checked: number;
+  readonly drift: number;
+  readonly resolved: number;
+  readonly failed: number;
+}
+
+export interface ExecutorSessionCreateInput {
+  readonly header: ExecutorSessionHeader;
+  /** 创建它的 agent session；写入 `link/agent`，不复制进 header。 */
+  readonly agentSessionId?: string;
+}
+
 export interface ExecutorSessionView {
   readonly executorSessionId: string;
   readonly asOfSeq: number;

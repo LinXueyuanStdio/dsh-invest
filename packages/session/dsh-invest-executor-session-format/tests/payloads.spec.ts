@@ -66,6 +66,7 @@ test('requires fills to be keyed and reconciled events to carry a diff', () => {
   expect(() => assertFillEvent({ ...fill, source: 'manual' })).toThrow('fill');
   expect(() => assertFillEvent({ ...fill, fillId: '' })).toThrow('fill');
 
-  expect(() => assertReconcileResolved({ diff: [], resolvedBy: 'reconcile' })).not.toThrow();
-  expect(() => assertReconcileResolved({ resolvedBy: 'x' })).toThrow('reconcile');
+  expect(() => assertReconcileResolved({ taskId: 't1', diff: [], resolvedBy: 'reconcile' })).not.toThrow();
+  expect(() => assertReconcileResolved({ diff: [], resolvedBy: 'x' })).toThrow('taskId');
+  expect(() => assertReconcileResolved({ taskId: 't1', resolvedBy: 'x' })).toThrow('reconcile');
 });

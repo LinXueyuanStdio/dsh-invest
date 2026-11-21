@@ -9,6 +9,7 @@ import type { ExecutorSessionRecord, ExecutorSessionSource } from 'dsh-invest-ex
 import type { ExecutionHost, OpenedExecution } from './executor-host.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
 import { createExecutorSessionRuntime, type ExecutorSessionRuntime, type ExecutorSessionRuntimeOptions } from './executor-session-runtime.ts';
+import { reconcileExecutorSession, type ReconcileReport } from './executor-session-reconcile.ts';
 
 export interface ExecutorSessionServiceOptions {
   readonly persistence: ExecutorSessionPersistence;
@@ -27,11 +28,14 @@ export interface ExecutorSessionServiceOptions {
   readonly now?: () => number;
   readonly timers?: ClockTimers;
   readonly onError?: (executorSessionId: string, error: unknown) => void;
+  readonly onAttach?: (handle: ExecutorSessionHandle) => void;
+  readonly onDetach?: (executorSessionId: string) => void;
   readonly createRuntime?: (options: ExecutorSessionRuntimeOptions) => ExecutorSessionRuntime;
 }
 
 export interface ExecutorSessionService {
-  create(header: ExecutorSessionHeader): Promise<ExecutorSessionHandle>;
+  create(header: ExecutorSessionHeader, options?: { readonly agentSessionId?: string }): Promise<ExecutorSessionHandle>;
+  list(): Promise<readonly import('dsh-invest-executor-session-persistence').ExecutorSessionSummary[]>;
   open(executorSessionId: string): Promise<ExecutorSessionHandle | undefined>;
   close(executorSessionId: string): Promise<void>;
   composeOf(executorSessionId: string): ComposeExecutor | undefined;
@@ -40,6 +44,7 @@ export interface ExecutorSessionService {
   pause(executorSessionId: string): Promise<boolean>;
   resume(executorSessionId: string): Promise<boolean>;
   stop(executorSessionId: string): Promise<boolean>;
+  reconcile(executorSessionId: string): Promise<ReconcileReport>;
   readonly runtime: ExecutorSessionRuntime;
   readonly size: number;
 }
@@ -48,6 +53,7 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
   const handles = new Map<string, ExecutorSessionHandle>();
   const composes = new Map<string, ComposeExecutor>();
   const opening = new Map<string, Promise<ExecutorSessionHandle | undefined>>();
+  const composeOf = (id: string): ComposeExecutor | undefined => composes.get(id);
   const runtime = (options.createRuntime ?? createExecutorSessionRuntime)({
     composeOf: async (handle, seed) => {
       const existing = composes.get(handle.id);
@@ -73,13 +79,23 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.timers === undefined ? {} : { timers: options.timers }),
     ...(options.onError === undefined ? {} : { onError: options.onError }),
+    ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
+    ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
   });
 
-  return {
-    async create(header) {
+  const service: ExecutorSessionService = {
+    async create(header, createOptions = {}) {
       const handle = await createExecutorSession({ header, persistence: options.persistence });
       handles.set(handle.id, handle);
       try {
+        if (createOptions.agentSessionId !== undefined && createOptions.agentSessionId !== '') {
+          await handle.append([{
+            seq: handle.lastSeq + 1,
+            time: (options.now ?? Date.now)(),
+            type: 'link/agent',
+            data: { sessionId: createOptions.agentSessionId },
+          }]);
+        }
         await runtime.created(handle);
         return handle;
       } catch (error) {
@@ -87,6 +103,9 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
         await handle.close().catch(() => undefined);
         throw error;
       }
+    },
+    async list() {
+      return options.persistence.list();
     },
     async open(executorSessionId) {
       const existing = handles.get(executorSessionId);
@@ -154,12 +173,24 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       for (const entry of handle.header.compose.executors) options.registry.release(entry.executorId);
       await handle.close();
     },
+    async reconcile(executorSessionId) {
+      const handle = await service.open(executorSessionId);
+      const compose = composeOf(executorSessionId);
+      if (handle === undefined || compose === undefined) return { checked: 0, drift: 0, resolved: 0, failed: 0 };
+      return reconcileExecutorSession({
+        handle,
+        openExecution: options.openExecution,
+        append: (event) => compose.append(event),
+        ...(options.now === undefined ? {} : { now: options.now }),
+      });
+    },
     composeOf: (id) => composes.get(id),
     decideApproval: (executorSessionId, actionId, outcome) => options.decideApproval?.(executorSessionId, actionId, outcome) ?? false,
     setApprovalPolicy: (executorSessionId, actionId, policy) => options.setApprovalPolicy?.(executorSessionId, actionId, policy) ?? false,
     runtime,
     get size() { return handles.size; },
   };
+  return service;
 }
 
 export function executorSessionRecordOf(handle: ExecutorSessionHandle): ExecutorSessionRecord {
