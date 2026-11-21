@@ -11,10 +11,10 @@ const executors: ExecutorView[] = [
   { executorId: HK, pluginId: 'longbridge', kind: 'hk', mode: 'live', accountId: 'a3', venue: 'longbridge', health: 'ok' },
 ];
 
-it('starts with one executor, all accounts, expanded, order tab, chat, balanced', () => {
+it('starts with one executor, all accounts, collapsed with no approval, order tab, chat, balanced', () => {
   const s = createSessionUiState({ executorIds: [HM, SPOT, HK], accountIds: ['a1', 'a2'] });
   expect(s).toMatchObject({
-    selectedExecutorIds: [HM], selectedAccountIds: ['a1', 'a2'], collapsed: false,
+    selectedExecutorIds: [HM], selectedAccountIds: ['a1', 'a2'], collapsed: true,
     dockTab: 'order', activeView: 'chat', chatMode: 'balanced', pendingApproval: false,
   });
   expect(() => createSessionUiState({ executorIds: [] })).toThrow('executorIds must not be empty');

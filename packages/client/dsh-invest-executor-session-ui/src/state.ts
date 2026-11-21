@@ -51,7 +51,7 @@ export function createSessionUiState(options: CreateSessionUiStateOptions): Sess
     accountIds: [...(options.accountIds ?? [])],
     selectedExecutorIds: [options.executorIds[0]!],
     selectedAccountIds: [...(options.accountIds ?? [])],
-    collapsed: false,
+    collapsed: pendingApprovalIds.length === 0,
     dockTab: 'order',
     activeView: 'chat',
     chatMode: 'balanced',
@@ -94,7 +94,7 @@ export function reduceSessionUi(state: SessionUiState, action: SessionUiAction):
     case 'approval-pending': {
       if (state.decidedApprovalIds.includes(action.actionId)) return state;
       if (state.pendingApprovalIds.includes(action.actionId)) return state;
-      return { ...state, pendingApproval: true, pendingApprovalIds: [...state.pendingApprovalIds, action.actionId] };
+      return { ...state, collapsed: false, pendingApproval: true, pendingApprovalIds: [...state.pendingApprovalIds, action.actionId] };
     }
     case 'approval-decided': {
       const pending = state.pendingApprovalIds.filter((id) => id !== action.actionId);
