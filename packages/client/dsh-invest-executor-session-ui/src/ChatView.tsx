@@ -346,9 +346,21 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView): ChatR
       };
       if (event.type.startsWith('reconcile/')) {
         const status = event.type.slice('reconcile/'.length);
+        const diff = Array.isArray(data['diff']) ? data['diff'] : [];
+        const first = objectOf(diff[0]);
+        const executorId = text(data['executorId']);
         return {
-          ...base, kind: 'reconcile', title: `对账${status === 'resolved' ? '已解决' : status === 'failed' ? '失败' : '进行中'}`, event: '对账',
+          ...base, kind: 'reconcile',
+          title: status === 'resolved' ? '对账已解决' : status === 'failed' ? '对账失败' : status === 'assigned' ? '已指派对账' : '发现对账差异',
+          event: '差异',
           tone: status === 'failed' ? 'bad' : status === 'resolved' ? 'ok' : 'warn',
+          ...(first === undefined ? {} : { body: `本地 ${text(first['local'])} / 交易所 ${text(first['external'])}` }),
+          meta: executorId === '' ? [] : [executorOf(view, executorId)],
+          fields: compact([
+            field('来源', data['source'] === undefined ? undefined : fillSourceLabel(text(data['source']))),
+            diff.length === 0 ? undefined : field('差异', `${diff.length} 处`),
+            field('处理人', data['resolvedBy']),
+          ]),
         };
       }
       if (event.type.startsWith('stream/')) return {
@@ -499,6 +511,34 @@ function ChatFillLine({ fill }: { readonly fill: ChatFill }): ReactElement {
   );
 }
 
+function foldableNotice(row: ChatRow): boolean {
+  return row.kind === 'system' && row.tone !== 'bad' && row.tone !== 'warn' && row.event !== '余额';
+}
+
+type ChatRowGroup =
+  | { readonly kind: 'row'; readonly row: ChatRow }
+  | { readonly kind: 'fold'; readonly key: string; readonly rows: readonly ChatRow[] };
+
+function groupRows(rows: readonly ChatRow[], mode: ChatMode): readonly ChatRowGroup[] {
+  if (mode === 'detailed') return rows.map((row) => ({ kind: 'row', row }));
+  const groups: ChatRowGroup[] = [];
+  let pending: ChatRow[] = [];
+  const flush = (): void => {
+    if (pending.length === 0) return;
+    groups.push({ kind: 'fold', key: `fold:${pending[0]!.id}`, rows: pending });
+    pending = [];
+  };
+  for (const row of rows) {
+    if (foldableNotice(row)) pending.push(row);
+    else {
+      flush();
+      groups.push({ kind: 'row', row });
+    }
+  }
+  flush();
+  return groups;
+}
+
 export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: ChatViewProps): ReactElement {
   const rows = buildChatRows(view, selectedAccountIds);
   const [visibleCount, setVisibleCount] = useState(pageSize);
@@ -509,6 +549,77 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
     ? undefined
     : view.approvals.find((approval) => approval.actionId === actionId);
   const timeOf = (time: number): string => new Date(time).toLocaleTimeString('zh-CN', { hour12: false });
+  const renderNotice = (row: ChatRow): ReactElement => (
+    <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind="system" data-align="start" data-density={mode} data-tone={row.tone ?? 'muted'}>
+      <div className="dsh-invest-executor-session-chat-notice" data-chat-notice data-tone={row.tone ?? 'muted'}>
+        <span className="dsh-invest-executor-session-chat-notice-dot" aria-hidden="true" />
+        {row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-notice-actor">{row.event}</span>}
+        <span className="dsh-invest-executor-session-chat-notice-text" data-chat-title>{row.title}</span>
+        {row.body === undefined || mode === 'compact' ? null : <span className="dsh-invest-executor-session-chat-notice-detail">{row.body}</span>}
+        <time className="dsh-invest-executor-session-chat-notice-time">{timeOf(row.time)}</time>
+      </div>
+    </div>
+  );
+  const renderRow = (row: ChatRow): ReactElement => {
+    if (row.kind === 'turn') {
+      return (
+        <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind="turn" data-align="center" data-density={mode}>
+          <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
+            <span>{row.title}</span>
+            {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
+          </div>
+        </div>
+      );
+    }
+    if (row.kind === 'system') return renderNotice(row);
+    const approval = approvalOf(row.actionId);
+    const user = row.kind === 'user';
+    const headInBubble = !user || mode === 'compact';
+    return (
+      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind={row.kind} data-align={user ? 'end' : 'start'} data-density={mode}>
+        {mode === 'compact' ? null : (
+          <div className="dsh-invest-executor-session-chat-aside">
+            {user ? (
+              <span className="dsh-invest-executor-session-chat-user-title" data-chat-title>{row.title}</span>
+            ) : <span className="dsh-invest-executor-session-chat-who">{whoLabel(row.kind)}</span>}
+            <span className="dsh-invest-executor-session-chat-time" data-chat-time>{timeOf(row.time)}</span>
+            {user && row.status !== undefined ? (
+              <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
+            ) : null}
+            {!user && row.event === undefined ? null : (!user ? <span className="dsh-invest-executor-session-chat-event">{row.event}</span> : null)}
+            {mode === 'detailed' ? <span className="dsh-invest-executor-session-chat-id">{row.id}</span> : null}
+          </div>
+        )}
+        <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'muted'}>
+          {row.meta === undefined || row.meta.length === 0 || mode === 'compact' ? null : (
+            <div className="dsh-invest-executor-session-chat-meta" data-chat-meta>{row.meta.join(' · ')}</div>
+          )}
+          {headInBubble ? (
+            <div className="dsh-invest-executor-session-chat-head">
+              <span className="dsh-invest-executor-session-chat-title" data-chat-title>{row.title}</span>
+              {row.status === undefined ? null : (
+                <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
+              )}
+            </div>
+          ) : null}
+          {row.body === undefined || (mode === 'compact' && !user) ? null : (
+            <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>
+          )}
+          {row.fields === undefined || row.fields.length === 0 || mode === 'compact' ? null : <ChatFields fields={row.fields} />}
+          {row.fill === undefined || mode === 'compact' ? null : <ChatFillLine fill={row.fill} />}
+          {row.kind === 'approval' && approval !== undefined ? (
+            approval.outcome === undefined ? <ApprovalThread view={approval} density={mode} /> : (
+              <details className="dsh-invest-executor-session-chat-approval-details" data-chat-approval-details>
+                <summary>审批过程</summary>
+                <ApprovalThread view={approval} density={mode} />
+              </details>
+            )
+          ) : null}
+        </div>
+      </div>
+    );
+  };
+  const groups = groupRows(visible, mode);
   return (
     <section
       ref={scroll}
@@ -528,63 +639,15 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
         </button>
       ) : null}
       <div className="dsh-invest-executor-session-chat-rows">
-        {visible.map((row) => {
-          if (row.kind === 'turn') {
-            return (
-              <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind="turn" data-align="center" data-density={mode}>
-                <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
-                  <span>{row.title}</span>
-                  {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
-                </div>
-              </div>
-            );
-          }
-          if (row.kind === 'system') {
-            return (
-              <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind="system" data-align="start" data-density={mode} data-tone={row.tone ?? 'muted'}>
-                <div className="dsh-invest-executor-session-chat-notice" data-chat-notice data-tone={row.tone ?? 'muted'}>
-                  <span className="dsh-invest-executor-session-chat-notice-dot" aria-hidden="true" />
-                  {row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-notice-actor">{row.event}</span>}
-                  <span className="dsh-invest-executor-session-chat-notice-text" data-chat-title>{row.title}</span>
-                  {row.body === undefined || mode === 'compact' ? null : <span className="dsh-invest-executor-session-chat-notice-detail">{row.body}</span>}
-                  <time className="dsh-invest-executor-session-chat-notice-time">{timeOf(row.time)}</time>
-                </div>
-              </div>
-            );
-          }
-          const approval = approvalOf(row.actionId);
-          return (
-            <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind={row.kind} data-align={row.kind === 'user' ? 'end' : 'start'} data-density={mode}>
-              {mode === 'compact' ? null : (
-                <div className="dsh-invest-executor-session-chat-aside">
-                  <span className="dsh-invest-executor-session-chat-who">{whoLabel(row.kind)}</span>
-                  <span className="dsh-invest-executor-session-chat-time" data-chat-time>{timeOf(row.time)}</span>
-                  {row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-event">{row.event}</span>}
-                  {mode === 'detailed' ? <span className="dsh-invest-executor-session-chat-id">{row.id}</span> : null}
-                </div>
-              )}
-              <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'muted'}>
-                {row.meta === undefined || row.meta.length === 0 || mode === 'compact' ? null : (
-                  <div className="dsh-invest-executor-session-chat-meta" data-chat-meta>{row.meta.join(' · ')}</div>
-                )}
-                <div className="dsh-invest-executor-session-chat-head">
-                  <span className="dsh-invest-executor-session-chat-title" data-chat-title>{row.title}</span>
-                  {row.status === undefined ? null : (
-                    <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
-                  )}
-                </div>
-                {row.body === undefined || (mode === 'compact' && row.kind !== 'user') ? null : (
-                  <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>
-                )}
-                {row.fields === undefined || row.fields.length === 0 || mode === 'compact' ? null : <ChatFields fields={row.fields} />}
-                {row.fill === undefined || mode === 'compact' ? null : <ChatFillLine fill={row.fill} />}
-                {row.kind === 'approval' ? (
-                  approval === undefined ? null : <ApprovalThread view={approval} density={mode} />
-                ) : null}
-              </div>
-            </div>
-          );
-        })}
+        {groups.map((group) => group.kind === 'fold' ? (
+          <details key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold>
+            <summary>
+              <span className="dsh-invest-executor-session-chat-fold-chevron" aria-hidden="true">›</span>
+              已折叠 {group.rows.length} 条过程
+            </summary>
+            <div className="dsh-invest-executor-session-chat-fold-body">{group.rows.map(renderRow)}</div>
+          </details>
+        ) : renderRow(group.row))}
       </div>
     </section>
   );
