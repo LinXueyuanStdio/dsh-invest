@@ -34,6 +34,9 @@ export interface SessionShellProps {
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onApprovalPolicy?(actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): void;
   onSimulateApprovalTimeout?(actionId: string): void;
+  /** More 菜单里的插件入口；核心负责接到宿主导航。 */
+  onBrowsePlugins?(): void;
+  onCreatePlugin?(): void;
 }
 
 export function SessionShell(props: SessionShellProps): ReactElement {
@@ -129,7 +132,16 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     <section className="dsh-invest-executor-session" data-session-shell>
       <SessionHeader t={t} view={view} ui={ui} onUi={onUi} {...(props.onBack === undefined ? {} : { onBack: props.onBack })}>
         <div className="dsh-invest-executor-session-tabs-row">
-          <ViewTabs t={t} tabs={tabs} active={activeView} chatMode={ui.chatMode} onView={(next) => onUi({ type: 'select-view', view: next })} onChatMode={(mode) => onUi({ type: 'set-chat-mode', mode })} />
+          <ViewTabs
+            t={t}
+            tabs={tabs}
+            active={activeView}
+            chatMode={ui.chatMode}
+            onView={(next) => onUi({ type: 'select-view', view: next })}
+            onChatMode={(mode) => onUi({ type: 'set-chat-mode', mode })}
+            {...(props.onBrowsePlugins === undefined ? {} : { onBrowsePlugins: props.onBrowsePlugins })}
+            {...(props.onCreatePlugin === undefined ? {} : { onCreatePlugin: props.onCreatePlugin })}
+          />
           <div className="dsh-invest-executor-session-tabs-actions">
             <button
               className="dsh-invest-executor-session-action-button"

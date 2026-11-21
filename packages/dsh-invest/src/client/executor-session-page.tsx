@@ -8,6 +8,7 @@ import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSess
 import { loadDepthLevels } from './executor-depth.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 import { withSessionHeader } from './session.ts';
+import { openPluginList, startAgentSession } from './navigation.ts';
 import { openSymbolPicker } from './symbol-picker.ts';
 
 export interface ExecutorSessionPageProps {
@@ -304,6 +305,11 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
   const loadBook = (venue: string, instrument: string) => loadDepthLevels(fetch, venue, instrument);
   const pickSymbol = (venue: string, current: string, kind: string): Promise<string | undefined> =>
     openSymbolPicker({ venue, current, kind, t: t ?? fallbackTranslate });
+  const onBrowsePlugins = (): void => { openPluginList(); };
+  const onCreatePlugin = (): void => {
+    const started = startAgentSession('Create a DSH Invest plugin: first ask what data or page it should provide, then implement and test it following the repository conventions.');
+    if (!started) openPluginList();
+  };
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
       <ExecutorSessionSurface t={translate} view={surfaceView} ui={ui} onUi={onUi} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
@@ -313,7 +319,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
       {...(equityUnsupported ? { unsupported: true } : {})}
       {...(equityError === undefined ? {} : { error: equityError })}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
-    />} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} pickSymbol={pickSymbol} />
+    />} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
     </div>
   );
 }

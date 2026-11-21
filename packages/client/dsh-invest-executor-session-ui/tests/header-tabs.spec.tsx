@@ -15,7 +15,9 @@ it('renders five tabs without counts and keeps the chat text separate from the c
   expect(html).toContain('data-more-trigger');
 
   const onView = vi.fn();
-  const view = mount(<ViewTabs active="chat" chatMode="balanced" onView={onView} onChatMode={() => {}} />);
+  const onBrowsePlugins = vi.fn();
+  const onCreatePlugin = vi.fn();
+  const view = mount(<ViewTabs active="chat" chatMode="balanced" onView={onView} onChatMode={() => {}} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />);
   await flush(() => { (view.query('[data-chat-trigger]') as HTMLButtonElement).click(); });
   expect(onView).toHaveBeenCalledWith('chat');
   expect(view.query('[data-chat-mode-menu]')).toBeNull();
@@ -24,7 +26,19 @@ it('renders five tabs without counts and keeps the chat text separate from the c
   expect(view.query('[data-chat-mode-menu]')).not.toBeNull();
   expect(view.queryAll('[data-chat-mode-option]')).toHaveLength(3);
   await flush(() => { (view.query('[data-more-trigger]') as HTMLButtonElement).click(); });
-  expect(view.query('[data-more-empty]')).not.toBeNull();
+  const menu = view.query('[data-more-menu]') as HTMLElement;
+  expect(menu).not.toBeNull();
+  expect(menu.textContent).toContain('浏览更多插件');
+  expect(menu.textContent).toContain('创建你的插件');
+  const rows = [...menu.querySelectorAll('[role="menuitem"]')];
+  await flush(() => { (rows[0] as HTMLButtonElement).click(); });
+  expect(onBrowsePlugins).toHaveBeenCalledTimes(1);
+  expect(onCreatePlugin).not.toHaveBeenCalled();
+  expect(view.query('[data-more-menu]')).toBeNull();
+  await flush(() => { (view.query('[data-more-trigger]') as HTMLButtonElement).click(); });
+  const rowsAgain = [...(view.query('[data-more-menu]') as HTMLElement).querySelectorAll('[role="menuitem"]')];
+  await flush(() => { (rowsAgain[rowsAgain.length - 1] as HTMLButtonElement).click(); });
+  expect(onCreatePlugin).toHaveBeenCalledTimes(1);
 });
 
 it('copies a digest and downloads the current view', async () => {

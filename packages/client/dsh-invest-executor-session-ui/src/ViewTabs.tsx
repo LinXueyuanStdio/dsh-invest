@@ -1,6 +1,8 @@
 import {
   IconCheckOutlineRegular,
   IconEllipsisOutlineRegular,
+  IconPluginPinwheelOutlineRegular,
+  IconPlusOutlineRegular,
   Menu,
   MenuItemButton,
 } from '@deepseek-ai/dsh-client-ui-primitives';
@@ -28,9 +30,13 @@ export interface ViewTabsProps {
   readonly tabs?: readonly SessionTabEntry[];
   onView(view: SessionView): void;
   onChatMode(mode: ChatMode): void;
+  /** More 菜单底部的插件导航；缺席时只保留菜单行，不假装能跳。 */
+  onBrowsePlugins?(): void;
+  /** More 菜单底部的创建入口；缺席时只保留菜单行，不假装能建。 */
+  onCreatePlugin?(): void;
 }
 
-export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, onChatMode }: ViewTabsProps): ReactElement {
+export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, onChatMode, onBrowsePlugins, onCreatePlugin }: ViewTabsProps): ReactElement {
   /*
    * 内建页签的 label 是字典 key；插件页签的 label 由 provider 自己给，已经是文案。
    * 用「有没有正文组件」区分，而不是猜 key 前缀：撤销中的插件页签也不会被翻译。
@@ -148,11 +154,7 @@ export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, 
           onClose={() => setMoreOpen(false)}
         >
           <div className="dsh-invest-executor-session-menu-body dsh-invest-executor-session-more-body" data-more-menu role="menu" aria-label={t('executor.tab.moreViews')}>
-            {pluginTabs.length === 0 ? (
-              <MenuItemButton disabled onSelect={() => { /* 空态不可点 */ }}>
-                <span data-more-empty>{t('executor.tab.moreEmpty')}</span>
-              </MenuItemButton>
-            ) : pluginTabs.map((entry) => (
+            {pluginTabs.map((entry) => (
               <div key={entry.id} data-plugin-tab={entry.id}>
                 <MenuItemButton onSelect={() => { onView(entry.id); setMoreOpen(false); }}>
                   <span className="dsh-invest-executor-session-more-row">
@@ -164,6 +166,19 @@ export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, 
                 </MenuItemButton>
               </div>
             ))}
+            <MenuItemButton
+              icon={<IconPluginPinwheelOutlineRegular size={16} />}
+              separatorBefore={pluginTabs.length > 0}
+              onSelect={() => { setMoreOpen(false); onBrowsePlugins?.(); }}
+            >
+              {t('executor.tab.browsePlugins')}
+            </MenuItemButton>
+            <MenuItemButton
+              icon={<IconPlusOutlineRegular size={16} />}
+              onSelect={() => { setMoreOpen(false); onCreatePlugin?.(); }}
+            >
+              {t('executor.tab.createPlugin')}
+            </MenuItemButton>
           </div>
         </Menu>
       </div>

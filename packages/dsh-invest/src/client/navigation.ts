@@ -16,10 +16,23 @@
 export interface UiWorkspaceFace {
   /** 选中一个会话并显示它的对话(宿主文档原话:one UI navigation action)。 */
   openSession?(target: string): void;
+  /** 建/复用一个空白会话并把 prompt 预填进输入框(宿主公开的调度口子)。 */
+  startSession?(workspaceId?: string, options?: {
+    readonly prompt?: string;
+    readonly whenDraftExists?: 'append' | 'replace' | 'keep';
+    readonly agentPreset?: string;
+  }): void;
+}
+
+/** 宿主 `pluginNavigation` 面里我们会用到的那一部分。 */
+export interface PluginNavigationFace {
+  /** 打开 Plugins 主列表，不改变当前会话。 */
+  openList?(): void;
 }
 
 /** 当前可用的「切会话」函数;`undefined` = 这个部署没有这个能力。 */
 let openSessionFn: ((sessionId: string) => void) | undefined;
+let startSessionFn: UiWorkspaceFace['startSession'] | undefined;
 
 /**
  * 打开一个右侧栏资源(文件 / 目录)的函数。
@@ -28,6 +41,7 @@ let openSessionFn: ((sessionId: string) => void) | undefined;
  * 页面拿到的是「当前有没有这条路」,不是一个可能为 undefined 的 `ctx`。
  */
 let openResourceFn: ((address: string, options?: SidebarResourceOptions) => void) | undefined;
+let openPluginListFn: (() => void) | undefined;
 const listeners = new Set<() => void>();
 
 /** 打开资源时宿主要的落位参数(这里只声明本插件用到的两项)。 */
@@ -59,14 +73,60 @@ export function setUiWorkspace(face: UiWorkspaceFace | undefined): void {
   const next = typeof openSession === 'function'
     ? (sessionId: string): void => { openSession.call(face, sessionId); }
     : undefined;
-  if (next === openSessionFn) return;
+  const startSession = face?.startSession;
+  const nextStart = typeof startSession === 'function'
+    ? (workspaceId?: string, options?: Parameters<NonNullable<UiWorkspaceFace['startSession']>>[1]): void => {
+      startSession.call(face, workspaceId, options);
+    }
+    : undefined;
+  if (next === openSessionFn && nextStart === startSessionFn) return;
   openSessionFn = next;
+  startSessionFn = nextStart;
   notify();
 }
 
 /** 当前的「切会话」函数;没有能力时 `undefined`。 */
 export function getOpenSession(): ((sessionId: string) => void) | undefined {
   return openSessionFn;
+}
+
+/**
+ * 开一个空白会话并预填 prompt（创建插件等「让 agent 去做」的入口）。
+ * @param prompt - 预填进输入框的提示词。
+ * @returns 这个部署有没有 `uiWorkspace.startSession`；没有时调用方应换一条路。
+ */
+export function startAgentSession(prompt: string): boolean {
+  if (startSessionFn === undefined) return false;
+  try {
+    startSessionFn(undefined, { prompt, whenDraftExists: 'append', agentPreset: 'cordis' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 收下宿主 `pluginNavigation`；形状不符时当作没有。
+ * @param face - `ctx.pluginNavigation`（形状不明）。
+ */
+export function setPluginNavigation(face: PluginNavigationFace | undefined): void {
+  const openList = face?.openList;
+  openPluginListFn = typeof openList === 'function' ? () => { openList.call(face); } : undefined;
+  notify();
+}
+
+/**
+ * 打开 Plugins 主列表。
+ * @returns 这个部署有没有 `pluginNavigation.openList`。
+ */
+export function openPluginList(): boolean {
+  if (openPluginListFn === undefined) return false;
+  try {
+    openPluginListFn();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
