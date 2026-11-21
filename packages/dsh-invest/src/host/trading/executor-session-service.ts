@@ -1,6 +1,6 @@
 import type { ComposeExecutor, ExecutorRegistry, PendingExecutorEvent, PumpAuthorize } from 'dsh-invest-executor';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
-import { createExecutorSession, openExecutorSession } from 'dsh-invest-executor-session';
+import { createExecutorSession, openExecutorSession, reduceExecutorSessionState } from 'dsh-invest-executor-session';
 import type { ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
 import type { ComposedExecutorRef, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import type { ClockTimers } from 'dsh-invest-executor-clock';
@@ -10,7 +10,7 @@ import type { ExecutionHost, OpenedExecution } from './executor-host.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
 import { createExecutorSessionRuntime, type ExecutorSessionRuntime, type ExecutorSessionRuntimeOptions } from './executor-session-runtime.ts';
 import { reconcileExecutorSession, type ReconcileReport } from './executor-session-reconcile.ts';
-import { deriveExecutorSessionTitle } from 'dsh-invest-executor-session-title';
+import { deriveExecutorSessionTitle, latestTitle } from 'dsh-invest-executor-session-title';
 
 export interface ExecutorSessionServiceOptions {
   readonly persistence: ExecutorSessionPersistence;
@@ -38,6 +38,8 @@ export interface ExecutorSessionServiceOptions {
 export interface ExecutorSessionService {
   create(header: ExecutorSessionHeader, options?: { readonly agentSessionId?: string }): Promise<ExecutorSessionHandle>;
   list(): Promise<readonly import('dsh-invest-executor-session-persistence').ExecutorSessionSummary[]>;
+  /** 只读列表用：不 attach、不写日志。 */
+  inspect(executorSessionId: string): Promise<{ readonly title?: string; readonly status: ReturnType<typeof reduceExecutorSessionState> }>;
   open(executorSessionId: string): Promise<ExecutorSessionHandle | undefined>;
   close(executorSessionId: string): Promise<void>;
   composeOf(executorSessionId: string): ComposeExecutor | undefined;
@@ -155,6 +157,14 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     },
     async list() {
       return options.persistence.list();
+    },
+    async inspect(executorSessionId) {
+      const events = await options.persistence.read(executorSessionId);
+      const title = latestTitle(events)?.text;
+      return {
+        ...(title === undefined || title === '' ? {} : { title }),
+        status: reduceExecutorSessionState(events),
+      };
     },
     async open(executorSessionId) {
       const existing = handles.get(executorSessionId);

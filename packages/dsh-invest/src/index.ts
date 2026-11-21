@@ -3697,7 +3697,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       log.warn(`legacy executor session migration failed:${describeError(error)}`);
     }
     return {
-      async list() { return executorServiceFor(root).list(); },
+      async list() {
+        const service = executorServiceFor(root);
+        const summaries = await service.list();
+        return Promise.all(summaries.map(async (summary) => ({
+          ...summary,
+          ...(await service.inspect(summary.executorSessionId).catch(() => ({}))),
+        })));
+      },
       async pause(id) { return executorServiceFor(root).pause(id); },
       async resume(id) { return executorServiceFor(root).resume(id); },
       async stop(id) {

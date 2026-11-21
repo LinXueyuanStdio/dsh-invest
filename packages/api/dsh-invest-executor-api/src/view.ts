@@ -179,6 +179,8 @@ export interface ExecutorSessionSummaryView {
   readonly executorSessionId: string;
   readonly createdAt: number;
   readonly lastSeq: number;
+  readonly title?: string;
+  readonly status?: ExecutorSessionStatus;
 }
 
 export interface ExecutorSessionLinkView {

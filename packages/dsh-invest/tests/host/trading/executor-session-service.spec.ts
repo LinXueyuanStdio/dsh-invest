@@ -57,6 +57,7 @@ it('writes link/agent at create and lists the persisted summaries', async () => 
   expect(events[1]).toMatchObject({ type: 'title/title', data: { source: 'auto' } });
   expect(events[2]).toMatchObject({ type: 'session/running', data: { status: 'running' } });
   expect(await service.list()).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 3 }]);
+  expect(await service.inspect('es_1')).toEqual({ title: '执行会话 · binance/perp · paper', status: 'running' });
 });
 
 it('links any state and only unlinks paused/stopped sessions', async () => {
