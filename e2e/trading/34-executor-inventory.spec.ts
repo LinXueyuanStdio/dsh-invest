@@ -74,28 +74,25 @@ const GROUPS: readonly Group[] = [
   { provider: 'Polymarket', ids: ['paper:polymarket:prediction'] },
 ];
 
-test('每个 provider 的每个 executor 都注册进了宿主', async ({ page }) => {
-  test.setTimeout(180_000);
-  await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(2_000);
+for (const group of GROUPS) {
+  test(`US-EXEC-INVENTORY · ${group.provider} 的 executor 都注册进了宿主`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(1_500);
 
-  const rows = await page.evaluate(async () => {
-    const response = await fetch('/dsh-invest/trading/executors');
-    const body = (await response.json()) as { executors?: unknown };
-    return Array.isArray(body.executors) ? body.executors : [];
-  }) as ExecutorRow[];
-  expect(rows.length).toBeGreaterThan(0);
-
-  for (const group of GROUPS) {
-    await test.step(group.provider, async () => {
-      const ids = new Set(rows.map((row) => row.id));
-      for (const id of group.ids ?? []) {
-        expect(ids, `${group.provider} 缺少 ${id}`).toContain(id);
-      }
-      for (const prefix of group.prefixes ?? []) {
-        const matched = rows.filter((row) => (row.venue ?? row.id).startsWith(prefix) || row.id.includes(`:${prefix}:`));
-        expect(matched.length, `${group.provider} 至少要有 ${prefix} 的执行器`).toBeGreaterThan(0);
-      }
-    });
-  }
-});
+    const rows = await page.evaluate(async () => {
+      const response = await fetch('/dsh-invest/trading/executors');
+      const body = (await response.json()) as { executors?: unknown };
+      return Array.isArray(body.executors) ? body.executors : [];
+    }) as ExecutorRow[];
+    expect(rows.length).toBeGreaterThan(0);
+    const ids = new Set(rows.map((row) => row.id));
+    for (const id of group.ids ?? []) {
+      expect(ids, `${group.provider} 缺少 ${id}`).toContain(id);
+    }
+    for (const prefix of group.prefixes ?? []) {
+      const matched = rows.filter((row) => (row.venue ?? row.id).startsWith(prefix) || row.id.includes(`:${prefix}:`));
+      expect(matched.length, `${group.provider} 至少要有 ${prefix} 的执行器`).toBeGreaterThan(0);
+    }
+  });
+}
