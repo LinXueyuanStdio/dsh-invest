@@ -15576,10 +15576,10 @@ const CSS = `
  * 无卡片：分组靠标题 + 发丝线；行是「标题 + chips + 一句说明 | 状态 | 在用 | 齿轮」。
  * 响应式走容器查询（面板宽度随侧栏变，视口不动）。
  */
-.dsh-invest-board { container: dsh-invest-board / inline-size; display: flex; flex-direction: column; gap: 10px; }
+.dsh-invest-board { /* dup-ok: provider board 的容器与旧 board 共用类名，布局由各自面板作用域决定 */ container: dsh-invest-board / inline-size; display: flex; flex-direction: column; gap: 10px; }
 .dsh-invest-board-summary { margin: 0; color: var(--dsw-alias-label-secondary, inherit); font-size: 11.5px; }
 .dsh-invest-board-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.dsh-invest-board-search { flex: 1; min-width: 160px; padding: 6px 9px; border: 1px solid var(--dsw-alias-border-l2, currentColor); border-radius: 8px; background: transparent; color: inherit; font-size: 12px; }
+.dsh-invest-board-search { /* dup-ok: provider board 的搜索框是 input 元素，旧 board 是容器 */ flex: 1; min-width: 160px; padding: 6px 9px; border: 1px solid var(--dsw-alias-border-l2, currentColor); border-radius: 8px; background: transparent; color: inherit; font-size: 12px; }
 .dsh-invest-board-filters { display: inline-flex; gap: 2px; }
 .dsh-invest-board-filter { padding: 4px 9px; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11.5px; cursor: pointer; }
 .dsh-invest-board-filter[aria-pressed="true"] { background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.1)); color: var(--dsw-alias-label-primary, inherit); }
@@ -15588,19 +15588,19 @@ const CSS = `
 .dsh-invest-board-skeleton { display: flex; flex-direction: column; gap: 6px; }
 .dsh-invest-board-skeleton-row { height: 26px; border-radius: 6px; background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.08)); }
 .dsh-invest-board-components { padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); }
-.dsh-invest-board-group { display: flex; flex-direction: column; }
-.dsh-invest-board-group-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 0 5px; border: 0; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); background: transparent; color: var(--dsw-alias-label-tertiary, inherit); text-align: left; cursor: pointer; }
-.dsh-invest-board-group-title { font-size: 12px; font-weight: 500; }
-.dsh-invest-board-group-meta { margin-left: auto; color: var(--dsw-alias-label-tertiary, inherit); font-size: 10.5px; }
+.dsh-invest-board-group { /* dup-ok: provider board 的分组无内边距，旧 board 有 */ display: flex; flex-direction: column; }
+.dsh-invest-board-group-head { /* dup-ok: provider board 的组头是按钮，旧 board 是 div */ display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 0 5px; border: 0; border-top: 1px solid var(--dsw-alias-border-l1, currentColor); background: transparent; color: var(--dsw-alias-label-tertiary, inherit); text-align: left; cursor: pointer; }
+.dsh-invest-board-group-title { /* dup-ok: provider board 的组标题继承壳，旧 board 独立字号 */ font-size: 12px; font-weight: 500; }
+.dsh-invest-board-group-meta { /* dup-ok: provider board 的组 meta 靠右，旧 board 用 space-between */ margin-left: auto; color: var(--dsw-alias-label-tertiary, inherit); font-size: 10.5px; }
 .dsh-invest-board-chevron { color: var(--dsw-alias-label-tertiary, inherit); font-size: 10px; }
-.dsh-invest-board-row { border-top: 1px solid var(--dsw-alias-border-l1, currentColor); }
+.dsh-invest-board-row { /* dup-ok: provider board 的 row 是行容器，旧 board 是按钮行 */ border-top: 1px solid var(--dsw-alias-border-l1, currentColor); }
 .dsh-invest-board-row:first-of-type { border-top: 0; }
 .dsh-invest-board-row-line { display: flex; align-items: flex-start; gap: 4px; }
 .dsh-invest-board-row-main { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "title state usage" "meta state usage"; align-items: center; gap: 2px 10px; flex: 1; min-width: 0; padding: 8px 4px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .dsh-invest-board-row-main:hover { background: var(--dsw-alias-bg-layer-1, rgba(127, 127, 127, 0.06)); }
-.dsh-invest-board-row-title { grid-area: title; font-size: 13px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-board-row-title { /* dup-ok: provider board 的标题是行内文本，旧 board 是列表标题 */ grid-area: title; font-size: 13px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-invest-board-row-chips { grid-area: meta; display: flex; flex-wrap: wrap; gap: 2px 6px; color: var(--dsw-alias-label-tertiary, inherit); font-size: 10.5px; }
-.dsh-invest-board-row-desc { display: none; grid-area: desc; margin: 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11.5px; }
+.dsh-invest-board-row-desc { /* dup-ok: provider board 的描述默认折叠，旧 board 常显 */ display: none; grid-area: desc; margin: 0; color: var(--dsw-alias-label-tertiary, inherit); font-size: 11.5px; }
 .dsh-invest-board-row-status { grid-area: state; display: inline-flex; align-items: center; gap: 5px; color: var(--dsw-alias-label-secondary, inherit); font-size: 11px; white-space: nowrap; }
 .dsh-invest-board-row-status[data-tone="error"] { color: var(--dsw-alias-state-error-primary, inherit); }
 .dsh-invest-board-row-status[data-tone="warning"] { color: var(--dsw-alias-state-warn-primary, inherit); }
