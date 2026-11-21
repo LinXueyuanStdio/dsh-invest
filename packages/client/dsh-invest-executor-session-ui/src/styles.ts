@@ -853,6 +853,7 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-executor-sub { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-invest-executor-session-account-balance { margin-left: auto; color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; white-space: nowrap; }
 .dsh-invest-executor-session-executor-row-count { margin-left: auto; color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; white-space: nowrap; }
+.dsh-invest-executor-session-executor-row-balance { margin-left: auto; color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; white-space: nowrap; }
 .dsh-invest-executor-session-account-all {
   width: 100%;
   margin-top: 4px;

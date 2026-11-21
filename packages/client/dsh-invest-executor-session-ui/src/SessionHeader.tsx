@@ -4,6 +4,10 @@ import { useState, type ReactElement } from 'react';
 import { MODE_LABEL } from './labels.ts';
 import type { SessionUiAction, SessionUiState } from './state.ts';
 
+const VENUE_TONE: Readonly<Record<string, string>> = {
+  binance: '#f0b90b', longbridge: '#e08a3c', eastmoney: '#d95c5c', ccxt: '#5b9dff',
+};
+
 export interface AccountFilterProps {
   readonly accounts: readonly AccountView[];
   readonly selected: readonly string[];
@@ -56,6 +60,13 @@ export function AccountFilter({ accounts, selected, onToggle, onAll }: AccountFi
                 checked={selected.includes(account.accountId)}
                 onChange={() => onToggle(account.accountId)}
               />
+              <span
+                className="dsh-invest-executor-session-venue"
+                style={{ color: VENUE_TONE[account.venue] ?? '#5b9dff' }}
+                aria-hidden="true"
+              >
+                {(account.venue[0] ?? '?').toUpperCase()}
+              </span>
               <span className="dsh-invest-executor-session-account-main">
                 <span className="dsh-invest-executor-session-account-name">
                   {account.label}
