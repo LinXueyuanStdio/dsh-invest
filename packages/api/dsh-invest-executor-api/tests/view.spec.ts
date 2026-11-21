@@ -98,3 +98,25 @@ describe('executor session view', () => {
     expect(withLateResult.approvals.find((a) => a.actionId === 'act-2')).toMatchObject({ outcome: 'rejected' });
   });
 });
+
+describe('executor session link', () => {
+  it('projects link/agent into the view without copying it into the header', () => {
+    const v = createExecutorSessionView({
+      executorSessionId: header.executorSessionId,
+      header,
+      title: 't',
+      status: 'running',
+      asOfSeq: 2,
+      actions: [],
+      snapshot: { ...projected, link: { status: 'linked', sessionId: 'agent-1' } },
+      now: 0,
+    });
+    expect(v.link).toEqual({ status: 'linked', sessionId: 'agent-1' });
+    expect(JSON.stringify(header)).not.toContain('agent-1');
+  });
+
+  it('defaults to none when the log has no link event', () => {
+    const v = view();
+    expect(v.link).toEqual({ status: 'none' });
+  });
+});
