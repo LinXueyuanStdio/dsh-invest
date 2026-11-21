@@ -184,6 +184,24 @@ it('keeps one approval thread and drops the duplicate action bubble for the same
   expect(rows.filter((row) => row.actionId === 'act-2')).toHaveLength(1);
 });
 
+
+it('auto-loads one older page when scrolled to the top', async () => {
+  const view = withManyActions(20, sessionView());
+  const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} />);
+  expect(chat.queryAll('[data-chat-row]')).toHaveLength(8);
+  expect(chat.query('[data-chat-history-sentinel]')).not.toBeNull();
+  // 首帧贴底会设置 80ms 的程序性滚动保护，等它过去再模拟用户到顶。
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  const pane = chat.query('[data-chat]') as HTMLElement;
+  await flush(() => {
+    pane.scrollTop = 0;
+    pane.dispatchEvent(new Event('scroll', { bubbles: true }));
+    pane.dispatchEvent(new Event('scroll', { bubbles: true }));
+  });
+  // 同帧两次 scroll 只放一页，避免一次手势跳过两页。
+  expect(chat.queryAll('[data-chat-row]')).toHaveLength(16);
+});
+
 it('shows eight rows, loads earlier, and resets to the newest page on a mode change', async () => {
   const view = withManyActions(20, sessionView());
   const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} />);
