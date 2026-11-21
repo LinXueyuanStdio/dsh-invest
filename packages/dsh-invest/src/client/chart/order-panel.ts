@@ -23,6 +23,9 @@ import {
 } from '../../shared/trading/index.ts';
 import { ArrowLeftRight, ChevronDown, Gem, Info, Minus, Percent, Plus, RefreshCw, Settings, X, createElement as lucideElement } from 'lucide';
 import { sharedBarStore } from '@luxalgo/vela';
+import { createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { ChartExecutorTicket } from './executor-ticket.tsx';
 import { marketOfKey } from '../../shared/invest/identity.ts';
 import type { ExecutorInfo, PendingApproval, PlaceOrderInput, TradingApi, TradingState } from '../trading-api.ts';
 import { clientChartProviders } from './provider-registry.ts';
@@ -782,7 +785,11 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   const sessionNote = el('p', 'dsh-invest-order-session-note');
 
   const scroll = el('div', 'dsh-invest-order-scroll');
-  scroll.append(
+  const ticketHost = el('div', 'dsh-invest-order-executor-ticket');
+  ticketHost.dataset['testid'] = 'order-panel-executor-ticket';
+  ticketHost.hidden = true;
+  const legacyForm = el('div', 'dsh-invest-order-legacy-form');
+  legacyForm.append(
     head,
     accountRow,
     accountHint,
@@ -804,7 +811,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   // 参考图的顺序是动作按钮 → 统计 → 手续费。把整块放进滚动区并 sticky 到底部：
   // 内容短时它紧跟在表单后面（和参考图一样），内容长时它固定在底部不滚走。
   bottom.append(status, approval, warningEl, footer, stats, feeRow, sessionNote);
-  scroll.append(bottom);
+  scroll.append(ticketHost, legacyForm, bottom);
 
   /* —— 调整杠杆（参考界面的第二张截图） —— */
   const leverageOverlay = el('div', 'dsh-invest-order-leverage');
@@ -2134,6 +2141,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
         void load();
       }
     }
+    if (!destroyed) mountTicket();
   }
 
   /** 订阅图表事件;活动 cell 变了要重订。 */
@@ -2192,9 +2200,32 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       resetOptions();
       stopTimer();
       void load();
+      mountTicket();
     }));
     chartDisposers.push(source.on('replay:start', () => { replayActive = true; paint(); }));
     chartDisposers.push(source.on('replay:end', () => { replayActive = false; paint(); }));
+  }
+
+  let ticketRoot: Root | undefined;
+  /**
+   * 执行器 ticket 接管时把旧表单/底部动作区藏起来；没匹配到执行器就保留旧表单。
+   * 用稳定的回调，避免 React 每次渲染都看到新的 onActive 而反复挂载。
+   */
+  const onTicketActive = (active: boolean): void => {
+    ticketHost.hidden = !active;
+    legacyForm.hidden = active;
+    bottom.hidden = active;
+  };
+  function mountTicket(): void {
+    if (api === undefined || destroyed) return;
+    ticketRoot ??= createRoot(ticketHost);
+    ticketRoot.render(createElement(ChartExecutorTicket, {
+      text,
+      api,
+      locale,
+      symbol: currentSymbol,
+      onActive: onTicketActive,
+    }));
   }
 
   /*
@@ -2205,6 +2236,7 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
   try { bindChart(ctx.chart); } catch { /* 等 onChart */ }
   paint();
   void load();
+  mountTicket();
   if (typeof ResizeObserver !== 'undefined') {
     layoutObserver = new ResizeObserver(() => { syncBottomSticky(); });
     layoutObserver.observe(scroll);
@@ -2215,9 +2247,11 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       try { bindChart(chart ?? ctx.chart); } catch { /* 仍然没有活动 cell */ }
       paint();
       void load();
+      mountTicket();
     },
     onOpen() {
       void load();
+      mountTicket();
     },
     destroy() {
       destroyed = true;
@@ -2228,6 +2262,8 @@ export function mountOrderPanel(options: OrderPanelOptions): OrderPanelHandle {
       closeLeverage();
       layoutObserver?.disconnect();
       layoutObserver = undefined;
+      ticketRoot?.unmount();
+      ticketRoot = undefined;
       root.remove();
       panelShell?.classList.remove('dsh-invest-order-panel');
     },

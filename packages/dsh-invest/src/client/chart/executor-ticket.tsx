@@ -1,0 +1,235 @@
+/**
+ * 图表里的执行器下单面板。
+ *
+ * 图表只认识 ticker；这里按 ticker 的 provider/市场找到对应 executor，确保有一条
+ * JSONL 执行会话，然后把 `buildDockViews` 解析出的 provider ticket 画出来。提交走
+ * `order.place` 的 ActionCall，和 Executor Session 页面是同一条路。
+ *
+ * @module dsh-invest/client/chart/executor-ticket
+ */
+
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import { buildDockViews, createSessionUiState, ensureSessionUiStyles, translatorFor, type Translate } from 'dsh-invest-executor-session-ui';
+import { createExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, submitExecutorSessionAction } from '../executor-session-api.ts';
+import type { TradingApi } from '../trading-api.ts';
+import { instrumentOfSymbol, matchingExecutors, type ExecutorMatch } from './executor-match.ts';
+
+/** 稳定复用：同一个 executor/账户在同一个浏览器里只建一条手动会话。 */
+const STORE_PREFIX = 'dsh-invest:chart-executor-session:';
+const memoryStore = new Map<string, string>();
+
+function storeKey(match: ExecutorMatch): string {
+  return `${STORE_PREFIX}${match.executor.id}:${match.account?.id ?? 'paper'}`;
+}
+
+function readStored(key: string): string | undefined {
+  try {
+    return globalThis.localStorage?.getItem(key) ?? memoryStore.get(key);
+  } catch {
+    return memoryStore.get(key);
+  }
+}
+
+function writeStored(key: string, executorSessionId: string): void {
+  memoryStore.set(key, executorSessionId);
+  try {
+    globalThis.localStorage?.setItem(key, executorSessionId);
+  } catch {
+    // 隐私模式：内存里复用即可。
+  }
+}
+
+function newSessionId(): string {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  return `es_${uuid === undefined ? Math.random().toString(36).slice(2, 14) : uuid.replaceAll('-', '').slice(0, 12)}`;
+}
+
+function headerOf(match: ExecutorMatch, executorSessionId: string): ExecutorSessionHeader {
+  const executor = match.executor;
+  const pluginId = executor.venue ?? executor.id.split(':')[1] ?? 'unknown';
+  const kind = executor.kind ?? executor.market ?? 'spot';
+  const account = match.account;
+  const mode = account === undefined ? 'paper' : (account.mode === 'testnet' ? 'testnet' : 'live');
+  return {
+    type: 'executor-session', version: 1, executorSessionId, createdAt: Date.now(), origin: 'human',
+    clock: { schedule: { kind: 'every', everyMs: 60_000 } },
+    compose: {
+      executors: [{
+        executorId: executor.id,
+        pluginId,
+        kind,
+        mode,
+        accountId: account?.id ?? `paper:${executorSessionId}:${executor.id.replaceAll(':', '-')}`,
+        venue: pluginId,
+        accountRef: account?.id ?? `paper:${executorSessionId}:${executor.id}`,
+        ...(account === undefined ? { initialCash: 10_000 } : {}),
+      }],
+    },
+    risk: { mode: mode === 'paper' ? 'full-access' : 'human-approval', limits: {} },
+  };
+}
+
+/**
+ * 找一条能渲染的会话：先读上次记下的 id；缺失/已停止就新建。
+ *
+ * @param match - 已匹配的 executor/账户。
+ * @returns 新会话视图。
+ */
+async function ensureSession(match: ExecutorMatch): Promise<ExecutorSessionView> {
+  const key = storeKey(match);
+  const known = readStored(key);
+  if (known !== undefined) {
+    try {
+      const view = await readExecutorSessionView(known);
+      if (view.status !== 'stopped' && view.executors.some((entry) => entry.executorId === match.executor.id)) return view;
+    } catch {
+      // 旧 id 不在这个工作区/已被删；下面重建。
+    }
+  }
+  const executorSessionId = newSessionId();
+  const created = await createExecutorSession(headerOf(match, executorSessionId));
+  writeStored(key, created.executorSessionId);
+  return created;
+}
+
+export interface ChartExecutorTicketProps {
+  /** 图表（Vela）语言下的本地短句；chart 面板已有自己的文案函数。 */
+  readonly text: (zh: string, en: string) => string;
+  readonly api: TradingApi;
+  readonly locale: 'zh' | 'en';
+  readonly symbol: string;
+  /** ticket 是否接管了面板；false 时调用方保留旧表单。 */
+  onActive?(active: boolean): void;
+  onError?(message: string | undefined): void;
+}
+
+export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onError }: ChartExecutorTicketProps): ReactElement {
+  const [match, setMatch] = useState<ExecutorMatch | undefined>(undefined);
+  const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const alive = useRef(true);
+  const t: Translate = useMemo(() => translatorFor(locale), [locale]);
+
+  useEffect(() => {
+    ensureSessionUiStyles();
+  }, []);
+
+  useEffect(() => {
+    alive.current = true;
+    setMatch(undefined);
+    setView(undefined);
+    setError(undefined);
+    onActive?.(false);
+    void (async () => {
+      try {
+        const [executors, state] = await Promise.all([api.listExecutors(), api.readState()]);
+        const first = matchingExecutors(executors, state.accounts.items, symbol)[0];
+        if (first === undefined) {
+          if (alive.current) {
+            setError(text('这张图没有匹配的执行器', 'No executor matches this chart'));
+            onError?.(text('这张图没有匹配的执行器', 'No executor matches this chart'));
+          }
+          return;
+        }
+        if (!alive.current) return;
+        setMatch(first);
+        const ensured = await ensureSession(first);
+        if (!alive.current) return;
+        setView(ensured);
+        onError?.(undefined);
+      } catch (caught) {
+        if (!alive.current) return;
+        const message = caught instanceof Error ? caught.message : String(caught);
+        setError(message);
+        onError?.(message);
+      }
+    })();
+    return () => { alive.current = false; };
+  }, [api, symbol, text]);
+
+  const viewId = view?.executorSessionId;
+  useEffect(() => {
+    if (viewId === undefined) return undefined;
+    const timer = setInterval(() => {
+      void readExecutorSessionView(viewId).then((next) => { if (alive.current) setView(next); }).catch(() => { /* 保留上一帧 */ });
+    }, 3_000);
+    return () => { clearInterval(timer); };
+  }, [viewId]);
+
+  const seed = useMemo(() => {
+    if (match === undefined) return undefined;
+    return {
+      executorId: match.executor.id,
+      instrument: instrumentOfSymbol(symbol),
+      side: 'buy' as const,
+      type: 'limit' as const,
+      qty: '',
+      nonce: Date.now(),
+    };
+  }, [symbol, match?.executor.id]);
+
+  const refresh = async (): Promise<void> => {
+    if (viewId === undefined) return;
+    try {
+      const next = await readExecutorSessionView(viewId);
+      if (alive.current) setView(next);
+    } catch {
+      // 保留上一帧；下一轮轮询再试。
+    }
+  };
+
+  const submit = (call: ActionCall): void => {
+    if (viewId === undefined || busy) return;
+    setBusy(true);
+    setError(undefined);
+    void submitExecutorSessionAction(viewId, call)
+      .then(() => refresh())
+      .catch((caught: unknown) => {
+        const message = caught instanceof Error ? caught.message : String(caught);
+        if (alive.current) { setError(message); onError?.(message); }
+      })
+      .finally(() => { if (alive.current) setBusy(false); });
+  };
+
+  const dock = view !== undefined && match !== undefined && seed !== undefined
+    ? buildDockViews({
+      t,
+      view,
+      ui: {
+        ...createSessionUiState({
+          executorIds: [match.executor.id],
+          ...(match.account === undefined ? {} : { accountIds: [match.account.id] }),
+        }),
+        collapsed: false,
+      },
+      onDecide: (actionId: string, outcome: 'approved' | 'rejected') => {
+        if (viewId === undefined) return;
+        void decideExecutorSessionApproval(viewId, actionId, outcome).then(() => refresh()).catch(() => { /* 下一轮 */ });
+      },
+      onSubmitTicket: submit,
+      busy,
+      ticketSeed: seed,
+    })
+    : undefined;
+
+  const active = dock?.orderKind === 'ticket' || dock?.orderKind === 'approval';
+  useEffect(() => {
+    onActive?.(active);
+  }, [active, onActive]);
+
+  if (error !== undefined && view === undefined) {
+    return <p className="dsh-invest-chart-executor-ticket-status" role="status">{error}</p>;
+  }
+  if (dock === undefined) {
+    return <p className="dsh-invest-chart-executor-ticket-status" role="status">{text('正在准备执行器…', 'Preparing executor…')}</p>;
+  }
+  return (
+    <div className="dsh-invest-chart-executor-ticket" data-chart-executor-ticket data-executor-id={match?.executor.id}>
+      {error === undefined ? null : <p className="dsh-invest-chart-executor-ticket-error" role="alert">{error}</p>}
+      {dock.order}
+    </div>
+  );
+}

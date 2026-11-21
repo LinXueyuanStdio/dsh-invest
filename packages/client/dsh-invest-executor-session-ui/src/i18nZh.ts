@@ -28,6 +28,8 @@ export const DICT_ZH = {
   'executor.status.failed': '失败',
   'executor.mode.paper': '模拟',
   'executor.mode.live': '实盘',
+  'executor.mode.testnet': '测试网',
+  'executor.mode.backtest': '回测',
 
   'executor.order.new': '新单',
   'executor.order.intent': '待提交',

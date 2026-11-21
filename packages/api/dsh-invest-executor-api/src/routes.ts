@@ -21,6 +21,7 @@ export interface ExecutorRouteRegistrar {
 
 export const EXECUTOR_SESSION_ROUTES = {
   collection: '/dsh-invest/executor-sessions',
+  backtest: '/dsh-invest/executor-sessions/backtest',
   snapshot: '/dsh-invest/executor-sessions/:id',
   actions: '/dsh-invest/executor-sessions/:id/actions',
   stream: '/dsh-invest/executor-sessions/:id/stream',
@@ -63,6 +64,23 @@ export function createExecutorSessionRoutes(
 ): (request: ExecutorRouteRequest) => Promise<ExecutorRouteReply> {
   return async (request) => {
     const pathname = request.path.split('?', 2)[0] ?? request.path;
+    if (pathname === EXECUTOR_SESSION_ROUTES.backtest) {
+      if (request.method !== 'POST') return fail(405, 'method-not-allowed', request.method);
+      if (api.createBacktest === undefined) return fail(405, 'method-not-allowed', request.method);
+      const body = request.body;
+      if (!plain(body) || typeof body['name'] !== 'string' || typeof body['engineId'] !== 'string') {
+        return fail(400, 'bad-body', 'name and engineId are required');
+      }
+      if (typeof body['initialCash'] !== 'number' || typeof body['finalEquity'] !== 'number') {
+        return fail(400, 'bad-body', 'initialCash and finalEquity are required');
+      }
+      try {
+        return { ok: true, status: 200, body: await api.createBacktest(body as never) };
+      } catch (error) {
+        if (error instanceof ExecutorApiError) return fail(error.code === 'not-found' ? 404 : 400, error.code, error.message);
+        throw error;
+      }
+    }
     if (pathname === EXECUTOR_SESSION_ROUTES.collection) {
       if (request.method === 'GET') {
         if (api.list === undefined) return fail(405, 'method-not-allowed', request.method);
@@ -152,6 +170,11 @@ export function registerExecutorSessionRoutes(registrar: ExecutorRouteRegistrar,
     const reply = await routes({ method: 'POST', path: EXECUTOR_SESSION_ROUTES.collection, body });
     return reply.ok && 'body' in reply ? reply.body : reply;
   });
+  const disposeBacktest = registrar.post(EXECUTOR_SESSION_ROUTES.backtest, async ({ body }) => {
+    const routes = createExecutorSessionRoutes(api, { newActionId: () => crypto.randomUUID() });
+    const reply = await routes({ method: 'POST', path: EXECUTOR_SESSION_ROUTES.backtest, body });
+    return reply.ok && 'body' in reply ? reply.body : reply;
+  });
   const disposeSnapshot = registrar.get(EXECUTOR_SESSION_ROUTES.snapshot, async ({ params }) => api.snapshot(params['id'] ?? ''));
   const disposeActions = registrar.post(EXECUTOR_SESSION_ROUTES.actions, async ({ params, body }) => {
     const routes = createExecutorSessionRoutes(api, { newActionId: () => crypto.randomUUID() });
@@ -163,6 +186,7 @@ export function registerExecutorSessionRoutes(registrar: ExecutorRouteRegistrar,
   return () => {
     disposeList();
     disposeCreate();
+    disposeBacktest();
     disposeSnapshot();
     disposeActions();
     disposeStream();

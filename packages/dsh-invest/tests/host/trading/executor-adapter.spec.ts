@@ -17,7 +17,7 @@ function legacy(overrides: Partial<TradingExecutor> = {}): TradingExecutor {
 function call(name: string, args: unknown, target = TARGET): ActionCall {
   return { actionId: 'act-1', name, actor: 'human', admission: 'next-step', target, args };
 }
-function adapt(trading: TradingExecutor, options: { mode?: 'paper' | 'live'; append?: (event: PendingExecutorEvent) => Promise<void>; onClose?: () => void } = {}) {
+function adapt(trading: TradingExecutor, options: { mode?: 'paper' | 'live' | 'testnet'; append?: (event: PendingExecutorEvent) => Promise<void>; onClose?: () => void } = {}) {
   return adaptTradingExecutor({
     executorId: 'paper:binance:usdm', executorSessionId: 'es_1', pluginId: 'binance', kind: 'perp',
     mode: options.mode ?? 'paper', account: executorAccount, tradingAccount: account, trading,
@@ -155,8 +155,8 @@ it('persists the executor state after a fill when the executor owns a ledger', a
   });
 });
 
-it('rejects testnet and closes once', async () => {
-  expect(() => adapt(legacy(), { mode: 'testnet' as never })).toThrow('unsupported-mode');
+it('accepts testnet and closes once', async () => {
+  expect(() => adapt(legacy(), { mode: 'testnet' })).not.toThrow();
   const onClose = vi.fn();
   const executor = adapt(legacy(), { onClose });
   await executor.close(); await executor.close();

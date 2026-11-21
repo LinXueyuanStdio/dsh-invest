@@ -3,7 +3,7 @@ import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-sessio
 
 export type { ActionTarget };
 
-export type ExecutorMode = 'paper' | 'live';
+export type ExecutorMode = 'paper' | 'live' | 'testnet' | 'backtest';
 export type ActionActor = 'human' | 'agent' | 'loop' | 'automation';
 export type Admission = 'immediate' | 'next-step' | 'next-turn' | 'inject';
 export type ClaimableAdmission = 'immediate' | 'next-step' | 'next-turn';

@@ -37,6 +37,16 @@ export interface ExecutorSessionServiceOptions {
 
 export interface ExecutorSessionService {
   create(header: ExecutorSessionHeader, options?: { readonly agentSessionId?: string; readonly strategyId?: string }): Promise<ExecutorSessionHandle>;
+  /**
+   * 只写日志、不 attach 的终态会话（回测结果）。header 里的执行器只是身份占位，
+   * 不参与 compose；调用方必须给出已结束的事件（至少 session/stopped）。
+   */
+  createTerminal(header: ExecutorSessionHeader, options?: {
+    readonly agentSessionId?: string;
+    readonly strategyId?: string;
+    readonly title?: string;
+    readonly events?: readonly PendingExecutorEvent[];
+  }): Promise<ExecutorSessionHandle>;
   list(): Promise<readonly import('dsh-invest-executor-session-persistence').ExecutorSessionSummary[]>;
   /** 只读列表用：不 attach、不写日志。 */
   inspect(executorSessionId: string): Promise<{ readonly title?: string; readonly status: ReturnType<typeof reduceExecutorSessionState>; readonly strategyId?: string }>;
@@ -157,6 +167,39 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
         // 创建即运行：状态事件要在 loop 起来之后写，attach 失败时不会留下假 running。
         await appendEvent(handle, { type: 'session/running', data: { status: 'running' } });
         await appendInitialSnapshots(handle);
+        return handle;
+      } catch (error) {
+        handles.delete(handle.id);
+        await handle.close().catch(() => undefined);
+        throw error;
+      }
+    },
+    async createTerminal(header, createOptions = {}) {
+      const handle = await createExecutorSession({ header, persistence: options.persistence });
+      handles.set(handle.id, handle);
+      try {
+        if (createOptions.agentSessionId !== undefined && createOptions.agentSessionId !== '') {
+          await appendEvent(handle, { type: 'link/agent', data: { sessionId: createOptions.agentSessionId } });
+        }
+        await appendEvent(handle, {
+          type: 'title/title',
+          data: { text: createOptions.title ?? deriveExecutorSessionTitle(handle.header), source: createOptions.title === undefined ? 'auto' : 'human' },
+        });
+        if (createOptions.strategyId !== undefined && createOptions.strategyId !== '') {
+          await appendEvent(handle, {
+            type: 'plugin:executor-session/strategy',
+            ignorable: true,
+            data: { strategyId: createOptions.strategyId },
+          });
+        }
+        for (const event of createOptions.events ?? []) await appendEvent(handle, event);
+        const last = handle.events;
+        // 没显式收尾就补一条；终态会话不能让 reduce 停在 running。
+        let stopped = false;
+        for await (const event of last({ fromSeq: 1 })) {
+          if (event.type === 'session/stopped' || event.type === 'session/interrupted' || event.type === 'session/failed') stopped = true;
+        }
+        if (!stopped) await appendEvent(handle, { type: 'session/stopped', data: { reason: 'backtest' } });
         return handle;
       } catch (error) {
         handles.delete(handle.id);

@@ -7,7 +7,7 @@ export interface ComposedExecutorRef {
   readonly executorId: string;
   readonly pluginId: string;
   readonly kind: string;
-  readonly mode: 'paper' | 'live';
+  readonly mode: 'paper' | 'live' | 'testnet' | 'backtest';
   readonly accountId: string;
   readonly venue: string;
   readonly accountRef: string;
@@ -82,7 +82,7 @@ function parseExecutor(value: unknown, index: number): ComposedExecutorRef {
     if (!(key in value)) invalid(`compose.executors[${String(index)}] is missing ${key}`);
   }
   const mode = value['mode'];
-  if (mode !== 'paper' && mode !== 'live') invalid(`compose.executors[${String(index)}].mode must be paper or live`);
+  if (mode !== 'paper' && mode !== 'live' && mode !== 'testnet' && mode !== 'backtest') invalid(`compose.executors[${String(index)}].mode must be paper, live, testnet or backtest`);
   const initialCash = value['initialCash'];
   if (initialCash !== undefined && (typeof initialCash !== 'number' || !Number.isFinite(initialCash) || initialCash < 0)) {
     invalid(`compose.executors[${String(index)}].initialCash must be a non-negative number`);

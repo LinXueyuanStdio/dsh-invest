@@ -41,6 +41,7 @@ export interface ExecutorSessionApi {
   /** 集合面；缺省表示这个部署不提供列表/创建。 */
   list?(): Promise<readonly ExecutorSessionSummaryView[]>;
   create?(input: ExecutorSessionCreateInput): Promise<ExecutorSessionView>;
+  createBacktest?(input: import('./view.ts').ExecutorBacktestCreateInput): Promise<ExecutorSessionView>;
   pause?(executorSessionId: string): Promise<boolean>;
   resume?(executorSessionId: string): Promise<boolean>;
   stop?(executorSessionId: string): Promise<boolean>;

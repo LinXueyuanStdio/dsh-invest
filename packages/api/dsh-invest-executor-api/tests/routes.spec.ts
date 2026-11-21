@@ -52,7 +52,7 @@ it('dispatches snapshot, submit, and stream', async () => {
   expect(JSON.parse(frames[0]!.split('\n')[1]!.slice('data: '.length))).toMatchObject({ seq: 1, type: 'view/replace' });
 });
 
-it('registers only the three documented paths and disposes them', async () => {
+it('registers the documented paths and disposes them', async () => {
   const registrar = {
     paths: [] as string[],
     get(path: string) { this.paths.push(`GET ${path}`); return () => {}; },
@@ -63,6 +63,7 @@ it('registers only the three documented paths and disposes them', async () => {
   expect(registrar.paths).toEqual([
     'GET /dsh-invest/executor-sessions',
     'POST /dsh-invest/executor-sessions',
+    'POST /dsh-invest/executor-sessions/backtest',
     'GET /dsh-invest/executor-sessions/:id',
     'POST /dsh-invest/executor-sessions/:id/actions',
     'STREAM /dsh-invest/executor-sessions/:id/stream',
@@ -114,4 +115,23 @@ it('frames the same events it receives', async () => {
   const frames: string[] = [];
   for await (const frame of toSseFrames(one())) frames.push(frame);
   expect(frames).toEqual(['id: 7\ndata: {"seq":7,"type":"view/patch","patch":{"asOfSeq":7}}\n\n']);
+});
+
+it('creates a terminal backtest session through its own route', async () => {
+  const base = api();
+  const calls: unknown[] = [];
+  const routes = createExecutorSessionRoutes({
+    ...base,
+    createBacktest: async (input) => {
+      calls.push(input);
+      return { executorSessionId: 'es_b', asOfSeq: 1, status: 'stopped' } as never;
+    },
+  });
+  const reply = await routes({
+    method: 'POST', path: '/dsh-invest/executor-sessions/backtest',
+    body: { name: 'Main · Backtest 1', engineId: 'simple', initialCash: 10000, finalEquity: 11000, pnl: 1000, pnlPct: 10, maxDrawdownPct: 1 },
+  });
+  expect(reply).toMatchObject({ ok: true, status: 200, body: { executorSessionId: 'es_b' } });
+  expect(calls[0]).toMatchObject({ name: 'Main · Backtest 1', engineId: 'simple' });
+  expect(await routes({ method: 'GET', path: '/dsh-invest/executor-sessions/backtest' })).toMatchObject({ ok: false, status: 405 });
 });

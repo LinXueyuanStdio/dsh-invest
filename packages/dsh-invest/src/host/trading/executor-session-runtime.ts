@@ -51,6 +51,8 @@ export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOpti
     const run = (async () => {
       try {
         const seed = await sessionSeedOf(handle);
+        // 终态记录（回测）没有可 attach 的执行器；open 只返回只读 handle。
+        if (seed.terminal) return;
         const compose = await options.composeOf(handle, seed);
         const clock = createClock({
           ...(options.now === undefined ? {} : { now: options.now }),

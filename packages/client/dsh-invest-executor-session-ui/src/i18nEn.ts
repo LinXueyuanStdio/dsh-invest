@@ -26,6 +26,8 @@ export const DICT_EN = {
   'executor.status.failed': 'Failed',
   'executor.mode.paper': 'Paper',
   'executor.mode.live': 'Live',
+  'executor.mode.testnet': 'Testnet',
+  'executor.mode.backtest': 'Backtest',
 
   'executor.order.new': 'New',
   'executor.order.intent': 'Pending submit',

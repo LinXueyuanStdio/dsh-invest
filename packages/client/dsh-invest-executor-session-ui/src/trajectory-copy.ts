@@ -395,7 +395,7 @@ export function createTrajectoryCopy(t: Translate): TrajectoryCopy {
       reconciled: 'executor.order.reconciled',
       other: 'executor.order.other',
     }),
-    mode: lookup(t, { paper: 'executor.mode.paper', live: 'executor.mode.live' }),
+    mode: lookup(t, { paper: 'executor.mode.paper', live: 'executor.mode.live', testnet: 'executor.mode.testnet', backtest: 'executor.mode.backtest' }),
     kind: lookup(t, {
       perp: 'executor.kind.perp',
       spot: 'executor.kind.spot',

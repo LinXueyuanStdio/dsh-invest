@@ -27,12 +27,12 @@ function number(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
-function mode(value: unknown): 'paper' | 'live' {
-  if (value !== 'paper' && value !== 'live') throw new ProjectionError('unknown', 'mode must be paper or live');
+function mode(value: unknown): 'paper' | 'live' | 'testnet' | 'backtest' {
+  if (value !== 'paper' && value !== 'live' && value !== 'testnet' && value !== 'backtest') throw new ProjectionError('unknown', 'mode must be paper, live, testnet or backtest');
   return value;
 }
 
-function positionKey(executorId: string, accountId: string, mode: 'paper' | 'live', instrument: string): string {
+function positionKey(executorId: string, accountId: string, mode: 'paper' | 'live' | 'testnet' | 'backtest', instrument: string): string {
   return `${executorId}|${accountId}|${mode}|${instrument}`;
 }
 

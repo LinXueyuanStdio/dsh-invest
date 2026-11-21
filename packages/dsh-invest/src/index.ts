@@ -3130,17 +3130,30 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     if (reader === undefined) return undefined;
     try {
       const listed = await reader.listSeries({ venue, symbol: paperLakeSymbolOf(instrumentId) });
-      const first = listed.find((item) => {
+      const candidates: Array<{ key: ReturnType<typeof parseSeriesId>; lastTs: number }> = [];
+      for (const item of listed) {
         try {
           const key = parseSeriesId(item.seriesId);
-          return key.marketType === marketType && key.kind === 'trade'
-            && (timeframe === undefined || key.tf === timeframe);
+          if (key.marketType !== marketType || key.kind !== 'trade') continue;
+          if (timeframe !== undefined && key.tf !== timeframe) continue;
+          candidates.push({ key, lastTs: item.lastTs });
         } catch {
-          return false;
+          // 坏 id 跳过：一条读不出来的序列不该把整次取价变成“没有数据”。
         }
-      });
-      if (first === undefined) return undefined;
-      const bars = await reader.readSeries(parseSeriesId(first.seriesId), { last: 1 });
+      }
+      /*
+       * 没指定周期时取**最新**的那条序列,而不是目录里的第一条:目录顺序与
+       * 「哪条还在更新」无关,按第一条读会把 15m 的历史 bar 当成现价 ——
+       * 实测成交价因此比现价高 7%,账面盈亏全是假的。
+       */
+      const picked = timeframe === undefined
+        ? candidates.reduce<(typeof candidates)[number] | undefined>(
+          (best, item) => (best === undefined || item.lastTs > best.lastTs ? item : best),
+          undefined,
+        )
+        : candidates[0];
+      if (picked === undefined) return undefined;
+      const bars = await reader.readSeries(picked.key, { last: 1 });
       const bar = bars.at(-1);
       if (bar === undefined) return undefined;
       return { at: bar.eventTime, open: bar.open, high: bar.high, low: bar.low, close: bar.close };
@@ -3536,7 +3549,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         market: createMarketObservationPort({ marks: (instrument) => barsCacheFor(root).marks(tickerOf(instrument)) }),
         openExecution: async (entry) => {
           const legacy = executorsForRoot(root);
-          const factory = legacyFactoryOf(legacy.factories(), EXECUTION_KIND_RULES, entry);
+          const factory = legacyFactoryOf(legacy.factories(), EXECUTION_KIND_RULES, { ...entry, mode: entry.mode as import('./shared/trading/index.ts').ExecutionMode });
           const trading = legacy.get(entry.executorId) ?? (factory === undefined ? undefined : legacy.get(factory.id));
           if (trading === undefined) throw new Error(`executor-missing: ${entry.executorId}`);
           if (entry.mode === 'paper') {
@@ -3628,7 +3641,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   }): Promise<unknown> => {
     const executorSessionId = `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
     const executors: Array<{
-      executorId: string; pluginId: string; kind: string; mode: 'paper' | 'live';
+      executorId: string; pluginId: string; kind: string; mode: 'paper' | 'live' | 'testnet';
       accountId: string; venue: string; accountRef: string; initialCash?: number; leverage?: number;
     }> = [];
     const legacy = executorsForRoot(root);
@@ -3654,7 +3667,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           ...(account.leverage === undefined ? {} : { leverage: account.leverage }),
         });
       }
-    } else if (input.execution.kind === 'live') {
+    } else if (input.execution.kind === 'live' || input.execution.kind === 'testnet') {
       const liveExecution = input.execution;
       const account = (await tradingRuntimeFor(root).accounts.read()).items.find((item) => item.id === liveExecution.accountId);
       if (account === undefined) throw new Error('account-not-found');
@@ -3662,7 +3675,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       executors.push({
         executorId: account.executorId,
         ...info,
-        mode: 'live',
+        mode: liveExecution.kind,
         accountId: account.id,
         accountRef: account.id,
       });
@@ -3673,7 +3686,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       type: 'executor-session', version: 1, executorSessionId, createdAt: Date.now(), origin: 'agent',
       clock: { schedule: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
       compose: { executors },
-      risk: { mode: input.riskRuleId ?? 'full-access', limits: {} },
+      risk: { mode: input.riskRuleId ?? (input.execution.kind === 'paper' ? 'full-access' : 'human-approval'), limits: {} },
     };
     const handle = await executorServiceFor(root).create(header, {
       ...(input.sessionId === undefined || input.sessionId === '' ? {} : { agentSessionId: input.sessionId }),
@@ -3765,6 +3778,45 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       async reconcile(id) { return executorServiceFor(root).reconcile(id); },
       async link(id, agentSessionId) { return executorServiceFor(root).link(id, agentSessionId); },
       async unlink(id) { return executorServiceFor(root).unlink(id); },
+      async createBacktest(input) {
+        const executorSessionId = `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+        const executorId = `backtest:${input.engineId}`;
+        const accountId = `backtest:${executorSessionId}`;
+        const header: ExecutorSessionHeader = {
+          type: 'executor-session', version: 1, executorSessionId, createdAt: Date.now(), origin: 'human',
+          clock: { schedule: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
+          compose: { executors: [{
+            executorId, pluginId: 'backtest', kind: 'backtest', mode: 'backtest',
+            accountId, venue: 'backtest', accountRef: `backtest:${executorSessionId}`,
+          }] },
+          risk: { mode: 'full-access', limits: {} },
+        };
+        const events: Array<{ type: string; data: Record<string, unknown>; ignorable?: boolean }> = [
+          {
+            type: 'account/snapshot',
+            data: {
+              executorId, accountId, mode: 'backtest', venue: 'backtest', currency: 'USDT',
+              equity: input.finalEquity, cash: input.finalEquity, balances: {},
+            },
+          },
+          {
+            type: 'plugin:backtest-result', ignorable: true,
+            data: {
+              engineId: input.engineId, initialCash: input.initialCash, finalEquity: input.finalEquity,
+              pnl: input.pnl, pnlPct: input.pnlPct, maxDrawdownPct: input.maxDrawdownPct,
+              ...(input.instrumentId === undefined ? {} : { instrumentId: input.instrumentId }),
+              ...(input.trades === undefined ? {} : { trades: input.trades }),
+            },
+          },
+        ];
+        const service = executorServiceFor(root);
+        const handle = await service.createTerminal(header, {
+          title: input.name,
+          ...(input.strategyId === undefined ? {} : { strategyId: input.strategyId }),
+          events: events as never,
+        });
+        return (await executorApiFor(root, handle.id)).snapshot(handle.id);
+      },
       async create(input) {
         try {
           const service = executorServiceFor(root);

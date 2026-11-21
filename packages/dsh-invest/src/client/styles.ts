@@ -17481,6 +17481,10 @@ const CSS = `
 
 .dsh-invest-executor-session-page-error { display: flex; flex-direction: column; gap: 8px; padding: 16px; color: var(--dsw-alias-state-error-primary, inherit); }
 .dsh-invest-executor-session-page-loading { padding: 16px; color: var(--dsw-alias-label-tertiary, inherit); font-size: 13px; }
+.dsh-invest-order-executor-ticket { padding: 0 12px 12px; }
+.dsh-invest-chart-executor-ticket { min-width: 0; }
+.dsh-invest-chart-executor-ticket-status { margin: 0; padding: 12px; color: var(--dsw-alias-label-secondary, #9aa8ba); font-size: 12px; }
+.dsh-invest-chart-executor-ticket-error { margin: 0 0 8px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--dsh-order-down, #f6465d) 12%, transparent); color: var(--dsh-order-down, #f6465d); font-size: 12px; }
 
 .dsh-invest-executor-session-list { margin: 0 0 12px; border: 1px solid var(--dsw-alias-border-l2, #232c38); border-radius: 10px; background: var(--dsw-alias-bg-layer-2, #131922); }
 .dsh-invest-executor-session-list-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--dsw-alias-border-l2, #232c38); }
