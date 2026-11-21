@@ -41,6 +41,8 @@ it('renders the title, accounts, and a status badge without a session summary li
   expect(html).toContain('多市场组合');
   expect(html).toContain('已连接到当前会话');
   expect(html).toContain('data-account-filter');
+  expect(html).toContain('data-header-action="copy"');
+  expect(html).toContain('data-header-action="download"');
   expect(html).toContain('<h1');
   expect(html).not.toContain('时钟运行中');
   expect(html).not.toContain('根 bar');
