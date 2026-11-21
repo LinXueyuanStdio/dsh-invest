@@ -34,7 +34,7 @@ export interface ExecutorApiOptions {
   readonly now?: () => number;
 }
 
-export function buildSessionView(input: {
+function buildSessionView(input: {
   header: ExecutorSessionHeader;
   events: readonly ExecutorEvent[];
   actions: readonly ActionListing[];

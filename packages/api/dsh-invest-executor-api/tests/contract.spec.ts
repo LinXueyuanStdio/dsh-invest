@@ -1,0 +1,65 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import * as api from '../src/index.ts';
+import { createExecutorSessionView } from '../src/view.ts';
+import { header, listing, projected } from './fixtures.ts';
+
+const src = join(import.meta.dirname, '..', 'src');
+
+async function sources(): Promise<string[]> {
+  const out: string[] = [];
+  for (const entry of await readdir(src, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith('.ts')) out.push(join(src, entry.name));
+  }
+  return out;
+}
+
+describe('executor api boundary', () => {
+  it('exposes exactly the snapshot wire keys and no event/log field', () => {
+    const view = createExecutorSessionView({
+      executorSessionId: header.executorSessionId, header, title: 't', status: 'running',
+      asOfSeq: 3, actions: [listing()], snapshot: projected, now: 0,
+    });
+    expect(Object.keys(view).sort()).toEqual([
+      'accounts', 'actions', 'approvals', 'asOfSeq', 'clock',
+      'executorSessionId', 'executors', 'fills',
+      'inbox', 'orders', 'portfolio', 'positions', 'reconcile',
+      'status', 'title',
+    ]);
+    const wire = JSON.stringify(view);
+    expect(wire).not.toContain('"ignorable"');
+    expect(wire).not.toContain('"type":"action/call"');
+    expect(wire).not.toContain('"clock/');
+    expect(wire).not.toContain('"expression"');
+    expect(wire).not.toContain('"rrule"');
+    expect((view as unknown as Record<string, unknown>)['events']).toBeUndefined();
+    expect((view as unknown as Record<string, unknown>)['log']).toBeUndefined();
+  });
+
+  it('serializes without functions, Map, Set, or undefined holes', () => {
+    const view = createExecutorSessionView({
+      executorSessionId: header.executorSessionId, header, title: 't', status: 'running',
+      asOfSeq: 3, actions: [listing()], snapshot: projected, now: 0,
+    });
+    expect(JSON.parse(JSON.stringify(view))).toEqual(view);
+  });
+
+  it('never imports node builtins or the core plugin', async () => {
+    for (const file of await sources()) {
+      const text = await readFile(file, 'utf8');
+      expect(text, file).not.toMatch(/from 'node:/);
+      expect(text, file).not.toMatch(/from 'dsh-invest'/);
+      expect(text, file).not.toMatch(/from 'react/);
+    }
+  });
+
+  it('exports the documented public names', () => {
+    expect(Object.keys(api).sort()).toEqual([
+      'EXECUTOR_SESSION_ROUTES', 'ExecutorApiError', 'PATCH_SECTIONS',
+      'createExecutorSessionApi', 'createExecutorSessionRoutes', 'createExecutorSessionView',
+      'decimalString', 'foldStatus', 'foldTitle', 'pendingInboxOf', 'readList',
+      'registerExecutorSessionRoutes', 'toProjectedSession', 'toSseFrames',
+    ].sort());
+  });
+});
