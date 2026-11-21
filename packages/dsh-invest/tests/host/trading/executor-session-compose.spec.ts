@@ -29,7 +29,7 @@ it('folds the log once into pending rows, lastTickAt, and tickSeq', async () => 
     event(4, 'turn/start', { turn: 1, trigger: { kind: 'clock', tickSeq: 4 } }),
     event(5, 'action/result', { actionId: 'a', status: 'accepted' }),
   ]);
-  await expect(sessionSeedOf(handle)).resolves.toEqual({ pending: [], lastTickAt: 60_000, tickSeq: 4, terminal: false });
+  await expect(sessionSeedOf(handle)).resolves.toEqual({ pending: [], lastTickAt: 60_000, tickSeq: 4, terminal: false, paused: false });
 });
 
 it('restores executor rows to their own inbox and compose rows to the compose inbox', async () => {
@@ -52,7 +52,11 @@ it('writes compose and worker events through one serial seq', async () => {
   ]);
   await expect(compose.executorOf(E1)!.pumpOne(() => ({ outcome: 'allow' }))).resolves.toMatchObject({ status: 'filled' });
   expect(calls).toEqual(['place']);
-  expect(appended.map((entry) => entry.seq)).toEqual([1, 2, 3, 4]);
+  expect(appended.map((entry) => entry.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(appended.map((entry) => entry.type)).toEqual([
+    'title/title', 'session/running', 'venue/call', 'order/intent',
+    'order/submitted', 'order/filled', 'fill/fill', 'venue/result',
+  ]);
   expect(appended.every((entry) => entry.time === 1_000)).toBe(true);
   expect(appended.filter((entry) => entry.type === 'venue/call')).toHaveLength(1);
 });

@@ -197,6 +197,8 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       const handle = handles.get(executorSessionId);
       if (handle === undefined || handle.state !== 'paused') return false;
       await appendEvent(handle, { type: 'session/running', data: { status: 'running' } });
+      // pause 时已经 release；这里必须重新 attach，否则 entries 还在但 loop 不会重启。
+      await runtime.release(executorSessionId);
       await runtime.opened(handle);
       return true;
     },

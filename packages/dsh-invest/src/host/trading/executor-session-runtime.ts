@@ -66,7 +66,7 @@ export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOpti
           ...((options.approvalFor?.(handle) ?? options.approval) === undefined ? {} : { approval: options.approvalFor?.(handle) ?? options.approval }),
           ...(options.onUnknownOrder === undefined ? {} : { onUnknown: () => options.onUnknownOrder!(handle.id) }),
         });
-        const attached = !seed.terminal;
+        const attached = !seed.terminal && !seed.paused;
         entries.set(handle.id, { clock, loop, attached });
         if (attached) {
           loop.start(handle.header.clock.schedule, { catchUp, lastTickAt: seed.lastTickAt, tickSeq: seed.tickSeq });

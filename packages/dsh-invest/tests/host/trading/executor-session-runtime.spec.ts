@@ -108,6 +108,19 @@ it('does not attach a stopped session and does not detach what never attached', 
   expect(detached).toEqual([]);
 });
 
+it('keeps a paused session attached without starting its clock', async () => {
+  const attached: string[] = [];
+  const { runtime, handle, fake } = await rig({
+    events: [event(1, 'session/created', {}), event(2, 'session/running', {}), event(3, 'session/paused', {})],
+    onAttach: (entry) => { attached.push((entry as { id: string }).id); },
+  });
+  await runtime.opened(handle);
+  expect(fake.starts).toEqual([]);
+  expect(attached).toEqual([]);
+  expect(runtime.size).toBe(1);
+  await runtime.release('es_1');
+});
+
 it('lets the real loop write clock/started and one tick per catch-up', async () => {
   const { runtime, handle, appended, time } = await rig({ useRealLoop: true, events: [
     event(1, 'clock/started', { schedule: EVERY_MINUTE, nextAt: 60_000 }),

@@ -76,6 +76,19 @@ it('links any state and only unlinks paused/stopped sessions', async () => {
   ]);
 });
 
+it('resumes a paused session by reattaching the runtime', async () => {
+  const calls: string[] = [];
+  const service = rig(calls);
+  await service.create(headerOf());
+  expect(await service.pause('es_1')).toBe(true);
+  expect(await service.pause('es_1')).toBe(false);
+  expect(await service.resume('es_1')).toBe(true);
+  expect(await service.resume('es_1')).toBe(false);
+  expect(calls).toEqual([
+    'created:es_1', 'release:es_1', 'release:es_1', 'opened:es_1',
+  ]);
+});
+
 it('re-opens a persisted session in a fresh registry and builds one compose', async () => {
   const persistence = createMemoryExecutorSessionPersistence();
   const options = {
@@ -102,7 +115,7 @@ it('re-opens a persisted session in a fresh registry and builds one compose', as
   });
   const reopened = await second.open('es_1');
   expect(reopened?.id).toBe('es_1');
-  const compose = await captured.options!.composeOf(reopened!, { pending: [], lastTickAt: undefined, tickSeq: 0, terminal: false });
+  const compose = await captured.options!.composeOf(reopened!, { pending: [], lastTickAt: undefined, tickSeq: 0, terminal: false, paused: false });
   expect(second.composeOf('es_1')).toBe(compose);
   expect(compose.executors().map((entry) => `${entry.pluginId}/${entry.kind}/${entry.accountId}`)).toEqual(['binance/perp/a1']);
   await second.close('es_1');
