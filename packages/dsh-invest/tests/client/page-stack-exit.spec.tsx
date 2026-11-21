@@ -28,7 +28,10 @@ describe('PageStackView exit', () => {
     pages.register({ kind: 'x', title: () => 'X', component: () => createElement('p', null, 'body') });
     act(() => { pages.open({ kind: 'x', params: {} }); pages.setSeat('tab'); });
     renderView(createElement(PageStackView, { pages, t, seat: 'tab' }));
-    expect(container.querySelector('[data-dsh-invest-page-stack]')).toBeTruthy();
+    const entered = container.querySelector<HTMLElement>('[data-dsh-invest-page-stack]');
+    expect(entered).toBeTruthy();
+    // 进入帧从右侧 24px 开始，证明首帧不是直接落位。
+    expect(entered!.style.transform).toContain('translateX(24px)');
 
     act(() => { pages.back(); });
     renderView(createElement(PageStackView, { pages, t, seat: 'tab' }));
