@@ -73,6 +73,8 @@ export interface OrderView {
   readonly status: string;
   readonly qty: string;
   readonly price: string;
+  readonly filledQty?: string;
+  readonly venueOrderId?: string;
   readonly instrument?: string;
   readonly side?: 'buy' | 'sell';
   readonly time?: number;
@@ -236,6 +238,8 @@ export interface ProjectedOrder {
   readonly status: string;
   readonly qty: string;
   readonly price: string;
+  readonly filledQty?: string;
+  readonly venueOrderId?: string;
   readonly instrument?: string;
   readonly side?: 'buy' | 'sell';
   readonly time?: number;
