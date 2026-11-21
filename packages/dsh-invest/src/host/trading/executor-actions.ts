@@ -39,6 +39,15 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
   });
 
   add({
+    name: 'executor.snapshot', side: 'host', title: '读执行会话的完整视图', idempotency: 'pure',
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
+    run: async (args, context) => {
+      const value = objectOf(args, 'args');
+      return (await apiFor(context)).snapshot(text(value['executorSessionId'], 'executorSessionId'));
+    },
+  });
+
+  add({
     name: 'executor.actions', side: 'host', title: '列出执行会话里的 action', idempotency: 'pure',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
