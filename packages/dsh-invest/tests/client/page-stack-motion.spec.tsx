@@ -45,6 +45,19 @@ describe('PageStackView motion', () => {
     expect(captured?.sharedId).toBe('card-x-title');
   });
 
+
+  it('前进/返回给页面不同的滑入方向', () => {
+    const pages = createPages();
+    pages.register({ kind: 'x', title: () => 'X', component: () => null });
+    pages.register({ kind: 'y', title: () => 'Y', component: () => null });
+    act(() => { pages.open({ kind: 'x', params: {} }); pages.open({ kind: 'y', params: {} }); pages.setSeat('tab'); });
+    renderView(createElement(PageStackView, { pages, t, seat: 'tab' }));
+    expect(container.querySelector('[data-dsh-invest-page-stack]')?.getAttribute('data-page-direction')).toBe('1');
+    act(() => { pages.back(); });
+    renderView(createElement(PageStackView, { pages, t, seat: 'tab' }));
+    expect(container.querySelector('[data-dsh-invest-page-stack]')?.getAttribute('data-page-direction')).toBe('-1');
+  });
+
   it('rapid open/back 之后栈清空且页面层消失', () => {
     const pages = createPages();
     pages.register({ kind: 'x', title: () => 'T', component: () => null });

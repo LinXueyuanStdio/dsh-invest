@@ -21,8 +21,8 @@ import {
 } from 'react';
 import type { PageSeat } from '../../shared/pages.ts';
 import type { LocaleId } from '../../shared/locale.ts';
-import type { PageEnv, InvestPagesApi } from '../invest/pages.ts';
-import type { HTMLMotionProps } from 'motion/react';
+import type { InvestPagesApi } from '../invest/pages.ts';
+import type { HTMLMotionProps, Variants } from 'motion/react';
 import { AnimatePresence, motion, useReducedMotion } from './motion.ts';
 import type { Translate } from '../i18n.ts';
 
@@ -52,6 +52,13 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
   const registration = top === undefined ? undefined : pages.registration(top.kind);
   const sectionRef = useRef<HTMLElement | null>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
+  /** 栈长度变化的方向：前进 +1，返回 -1；只用于页面滑入/滑出的方向。 */
+  const previousLength = useRef(stack.length);
+  const direction = useRef(1);
+  if (stack.length !== previousLength.current) {
+    direction.current = stack.length > previousLength.current ? 1 : -1;
+    previousLength.current = stack.length;
+  }
 
   useEffect(() => {
     if (!open) return undefined;
@@ -79,30 +86,28 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
 
   const back = useCallback(() => { pages.back(); }, [pages]);
 
-  if (!open || top === undefined || registration === undefined) return null;
+  const variants: Variants = reduceMotion
+    ? { enter: { opacity: 1 }, center: { opacity: 1 }, exit: { opacity: 0 } }
+    : {
+        enter: (value: number) => ({ opacity: 0, x: value * 24 }),
+        center: { opacity: 1, x: 0 },
+        exit: (value: number) => ({ opacity: 0, x: value * -24 }),
+      };
 
-  const env: PageEnv = {
-    t,
-    ...(locale === undefined ? {} : { locale }),
-    ...(sessionId === undefined ? {} : { sessionId }),
-    ...(workspace === undefined ? {} : { workspace }),
-  };
-  // 必须用 createElement 渲染页面组件：直接调用会把页面自己的 hooks 记到本组件名下
-  // （React #310：页面一打开就多出十几个 hook）。
-  const body = createElement(registration.component, {
-    params: top.params,
-    back,
-    t,
-    ...(locale === undefined ? {} : { locale }),
-    ...(sessionId === undefined ? {} : { sessionId }),
-    ...(workspace === undefined ? {} : { workspace }),
-    ...(top.sharedId === undefined ? {} : { sharedId: top.sharedId }),
-  });
-
-  return createElement(
-    AnimatePresence,
-    { initial: false, mode: 'popLayout' },
-    createElement(
+  let page: ReactElement | null = null;
+  if (open && top !== undefined && registration !== undefined) {
+    // 必须用 createElement 渲染页面组件：直接调用会把页面自己的 hooks 记到本组件名下
+    // （React #310：页面一打开就多出十几个 hook）。
+    const body = createElement(registration.component, {
+      params: top.params,
+      back,
+      t,
+      ...(locale === undefined ? {} : { locale }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+      ...(workspace === undefined ? {} : { workspace }),
+      ...(top.sharedId === undefined ? {} : { sharedId: top.sharedId }),
+    });
+    page = createElement(
       motion.section,
       {
         key: top.id,
@@ -110,14 +115,23 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
         tabIndex: -1,
         className: 'dsh-invest-page-stack',
         'data-dsh-invest-page-stack': '',
+        'data-page-direction': direction.current,
         role: 'region',
         'aria-label': top.title,
-        initial: reduceMotion ? false : { opacity: 0, x: 24 },
-        animate: { opacity: 1, x: 0 },
-        exit: reduceMotion ? { opacity: 0 } : { opacity: 0, x: 24 },
+        custom: direction.current,
+        variants,
+        initial: 'enter',
+        animate: 'center',
+        exit: 'exit',
         transition: { duration: reduceMotion ? 0 : 0.18, ease: 'easeOut' },
       } as unknown as HTMLMotionProps<'section'>,
       createElement('div', { className: 'dsh-invest-page-stack-body' }, body),
-    ),
+    );
+  }
+
+  return createElement(
+    AnimatePresence,
+    { mode: 'popLayout', custom: direction.current },
+    page,
   );
 }

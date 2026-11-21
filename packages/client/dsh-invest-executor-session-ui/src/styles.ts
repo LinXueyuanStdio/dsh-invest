@@ -340,6 +340,7 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-pane::-webkit-scrollbar { width: 9px; }
 .dsh-invest-executor-session-pane::-webkit-scrollbar-thumb { background: var(--ex-line-2); border: 3px solid var(--ex-bg); border-radius: 999px; }
+.dsh-invest-executor-session-chat-history-sentinel { width: 100%; height: 1px; pointer-events: none; }
 .dsh-invest-executor-session-load-earlier {
   display: flex;
   align-items: center;

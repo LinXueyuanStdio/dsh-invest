@@ -753,6 +753,10 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const pendingAnchor = useRef<{ readonly height: number; readonly top: number } | null>(null);
   /** 程序性滚动（贴底 / 恢复锚点）落地前不触发「到顶加载」。 */
   const skipScrollUntil = useRef(0);
+  /** 一次只放一页：IntersectionObserver 与 scroll 事件可能同帧触发。 */
+  const loadingEarlier = useRef(false);
+  const topSentinel = useRef<HTMLDivElement>(null);
+  const loadEarlierRef = useRef<() => void>(() => {});
   const accountKey = selectedAccountIds.join('\u0000');
   useEffect(() => {
     pendingAnchor.current = null;
@@ -762,17 +766,24 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const visible = rows.slice(-visibleCount);
   const lastVisibleId = visible.at(-1)?.id;
   const loadEarlier = (): void => {
+    if (loadingEarlier.current || visibleCount >= rows.length) return;
+    loadingEarlier.current = true;
     const node = scroll.current;
     if (node !== null) pendingAnchor.current = { height: node.scrollHeight, top: node.scrollTop };
     setVisibleCount((count) => Math.min(rows.length, count + pageSize));
   };
+  loadEarlierRef.current = loadEarlier;
   useIsomorphicLayoutEffect(() => {
     const node = scroll.current;
     const anchor = pendingAnchor.current;
-    if (node === null || anchor === null) return;
+    if (node === null || anchor === null) {
+      loadingEarlier.current = false;
+      return;
+    }
     pendingAnchor.current = null;
     skipScrollUntil.current = Date.now() + 80;
     node.scrollTop = node.scrollHeight - anchor.height + anchor.top;
+    loadingEarlier.current = false;
   }, [visibleCount]);
   useEffect(() => {
     const node = scroll.current;
@@ -781,6 +792,31 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       node.scrollTop = node.scrollHeight;
     }
   }, [lastVisibleId, visibleCount, mode, accountKey]);
+  /*
+   * 向上翻的预加载：顶部哨兵进入滚动口 160px 就放一页。scroll 事件是
+   * 不支持 IntersectionObserver 时的后备；两者共用 loadingEarlier 单飞。
+   */
+  useEffect(() => {
+    const root = scroll.current;
+    const target = topSentinel.current;
+    if (root === null || target === null || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadEarlierRef.current();
+    }, { root, rootMargin: '160px 0px 0px 0px', threshold: 0 });
+    observer.observe(target);
+    return () => { observer.disconnect(); };
+  }, []);
+  /*
+   * 首屏不足一屏时没有滚动可触发；补到刚好溢出，别把用户留在
+   * 「按钮在、但滚不动」的状态。jsdom 没有布局（clientHeight=0），跳过。
+   */
+  useEffect(() => {
+    const node = scroll.current;
+    if (node === null || node.clientHeight === 0) return undefined;
+    if (visibleCount >= rows.length || node.scrollHeight > node.clientHeight + 1) return undefined;
+    const timer = window.setTimeout(() => { loadEarlierRef.current(); }, 16);
+    return () => { window.clearTimeout(timer); };
+  }, [visibleCount, rows.length]);
   const approvalOf = (actionId: string | undefined): ApprovalView | undefined => actionId === undefined
     ? undefined
     : view.approvals.find((approval) => approval.actionId === actionId);
@@ -903,9 +939,10 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         if (node === null) return;
         if (Date.now() < skipScrollUntil.current) return;
         stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
-        if (node.scrollTop < 32 && visibleCount < rows.length) loadEarlier();
+        if (node.scrollTop < 96 && visibleCount < rows.length) loadEarlier();
       }}
     >
+      <div ref={topSentinel} className="dsh-invest-executor-session-chat-history-sentinel" data-chat-history-sentinel aria-hidden="true" />
       {visibleCount < rows.length ? (
         <button className="dsh-invest-executor-session-load-earlier" type="button" data-load-earlier onClick={loadEarlier}>
           <span className="dsh-invest-executor-session-load-dot" aria-hidden="true" />
