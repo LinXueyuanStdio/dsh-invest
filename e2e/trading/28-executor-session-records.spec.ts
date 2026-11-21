@@ -1,0 +1,206 @@
+/**
+ * US-EXEC-RECORDS：执行会话里的订单历史 / 成交历史。
+ *
+ * 行为轨迹：建一个 paper 执行会话 → 打开「订单历史」→ 首屏一页 20 笔 →
+ * 下滑自动加载 → 按方向过滤 → 清除 → 切「成交历史」→ 按标的过滤。
+ *
+ * `/dsh-invest/executor-sessions/:id` 的快照用 `page.route` 换成 45 笔订单 /
+ * 30 笔成交：这条故事证明的是**记录页的分页、预加载、自动加载、无限加载与过滤**，
+ * 不是交易所今天有没有成交。真实快照先由 `route.fetch()` 取一次，只换
+ * orders / fills 两个字段，executor / account / action 目录都还是真的。
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { openTrading, unique } from './helpers.ts';
+
+interface ExecutorRef {
+  readonly executorId: string;
+  readonly accountId: string;
+}
+
+interface SessionViewLike {
+  readonly executors: readonly ExecutorRef[];
+  readonly orders: readonly Record<string, unknown>[];
+  readonly fills: readonly Record<string, unknown>[];
+  readonly [key: string]: unknown;
+}
+
+const ORDER_COUNT = 45;
+const FILL_COUNT = 30;
+const HOUR = 3_600_000;
+
+/** 一条真实纸面会话的快照，只把 orders / fills 换成确定性记录。 */
+function withSyntheticRecords(view: SessionViewLike, now: number): SessionViewLike {
+  const primary = view.executors[0];
+  if (primary === undefined) throw new Error('seeded session has no executor');
+  const secondary = view.executors[1] ?? primary;
+  const ownerOf = (index: number, stride: number): ExecutorRef => (index % stride === 0 ? secondary : primary);
+
+  const orders = Array.from({ length: ORDER_COUNT }, (_, index) => {
+    const owner = ownerOf(index, 3);
+    const side = index % 2 === 0 ? 'buy' : 'sell';
+    return {
+      clientOrderId: `e2e-order-${String(index + 1).padStart(3, '0')}`,
+      executorId: owner.executorId,
+      accountId: owner.accountId,
+      mode: 'paper',
+      status: index % 7 === 0 ? 'canceled' : index % 4 === 0 ? 'filled' : 'ack',
+      side,
+      qty: '0.001',
+      price: String(60_000 + index * 10),
+      instrument: side === 'buy' ? 'BTC/USDT' : 'ETH/USDT',
+      // 新到旧：第一行永远是最新那笔。
+      time: now - index * HOUR,
+    };
+  });
+
+  const fills = Array.from({ length: FILL_COUNT }, (_, index) => {
+    const owner = ownerOf(index, 2);
+    const side = index % 2 === 0 ? 'buy' : 'sell';
+    return {
+      fillId: `e2e-fill-${String(index + 1).padStart(3, '0')}`,
+      orderId: orders[index % orders.length]!.clientOrderId,
+      executorId: owner.executorId,
+      accountId: owner.accountId,
+      mode: 'paper',
+      qty: '0.001',
+      price: String(60_000 + index * 10),
+      fee: '0.01',
+      instrument: side === 'buy' ? 'BTC/USDT' : 'ETH/USDT',
+      side,
+      source: index % 5 === 0 ? 'external' : 'session',
+      time: now - index * (HOUR / 2),
+    };
+  });
+
+  return { ...view, orders, fills };
+}
+
+/** 只匹配 `GET /dsh-invest/executor-sessions/:id`，不碰 /pause、/actions 等子路由。 */
+function isSessionSnapshot(url: URL): boolean {
+  const parts = url.pathname.split('/').filter((part) => part !== '');
+  return parts.length === 3 && parts[0] === 'dsh-invest' && parts[1] === 'executor-sessions';
+}
+
+/** 装快照替身；第一次请求拿真快照，之后一直回同一份。 */
+async function mockRecords(page: Page, now: number): Promise<void> {
+  let mocked: SessionViewLike | undefined;
+  await page.route(isSessionSnapshot, async (route) => {
+    if (route.request().method() !== 'GET') {
+      await route.fallback();
+      return;
+    }
+    if (mocked === undefined) {
+      const response = await route.fetch();
+      mocked = withSyntheticRecords(await response.json() as SessionViewLike, now);
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(mocked),
+    });
+  });
+}
+
+test.describe('US-EXEC-RECORDS 订单历史 / 成交历史的分页、预加载与过滤', () => {
+  test('首屏一页，下滑自动加载，过滤器把两个历史页都收窄', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await openTrading(page);
+    const seeded = await page.evaluate(async (name) => {
+      const keys = Object.keys(localStorage);
+      const prefix = 'dsh-invest:session-workspace:';
+      const key = keys.find((entry) => entry.startsWith(prefix));
+      const agentSessionId = key === undefined ? '' : key.slice(prefix.length);
+      const headers = { 'content-type': 'application/json', ...(agentSessionId === '' ? {} : { 'x-dsh-invest-session': agentSessionId }) };
+      const state = await (await fetch('/dsh-invest/trading/state', { headers })).json() as { strategies: { revision: number } };
+      const suffix = Math.random().toString(36).slice(2, 8);
+      const strategyId = `e2e-records-${suffix}`;
+      const created = await fetch('/dsh-invest/trading/strategies', {
+        method: 'POST', headers,
+        body: JSON.stringify({ id: strategyId, slug: strategyId, name, createdAt: Date.now(), updatedAt: Date.now(), riskRuleId: 'full-access', baseRevision: state.strategies.revision }),
+      });
+      if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
+      const sessionResponse = await fetch('/dsh-invest/trading/sessions', {
+        method: 'POST', headers,
+        body: JSON.stringify({
+          strategyId, name, slug: `e2e-records-${suffix}`,
+          execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 10000 }] },
+          riskRuleId: 'full-access',
+        }),
+      });
+      if (!sessionResponse.ok) throw new Error(`session ${sessionResponse.status}: ${await sessionResponse.text()}`);
+      const executorSessionId = (await sessionResponse.json() as { executorSession: { id: string } }).executorSession.id;
+      const started = await fetch(`/dsh-invest/trading/sessions/${encodeURIComponent(executorSessionId)}/start`, {
+        method: 'POST', headers, body: '{}',
+      });
+      if (!started.ok) throw new Error(`start ${started.status}: ${await started.text()}`);
+      const viewKey = `dsh-invest:workspace-view:${agentSessionId}`;
+      localStorage.setItem(viewKey, JSON.stringify({ kind: 'session', strategyId, executorSessionId }));
+      return { strategyId, executorSessionId };
+    }, unique('e2e-records'));
+    expect(seeded.executorSessionId).not.toBe('');
+
+    await mockRecords(page, Date.now());
+    await page.reload();
+    await openTrading(page);
+
+    const shell = page.locator('[data-session-shell]');
+    await expect(shell).toBeVisible({ timeout: 25_000 });
+    await expect(shell.locator('[data-session-status="running"]')).toBeVisible({ timeout: 20_000 });
+
+    await shell.getByRole('tab', { name: '订单历史' }).click();
+    const orders = shell.locator('[data-records="orders"]');
+    await expect(orders).toBeVisible();
+    await expect(orders).toHaveAttribute('data-page-size', '20');
+    await expect(orders.locator('[data-record-count]')).toHaveText(`${ORDER_COUNT} 笔`);
+    await expect(orders.locator('[data-record-row]')).toHaveCount(20);
+    await expect(orders.locator('[data-record-row]').first()).toContainText('e2e-order-001');
+    await expect(orders.locator('[data-record-row]').first()).toContainText('买入');
+    await expect(orders.locator('[data-record-progress]')).toHaveText('已加载 20');
+    await page.screenshot({ path: testInfo.outputPath('us-records-orders-top.png'), fullPage: true });
+
+    // 滚到底：预加载区先追加，继续下滑就是无限加载。这里只证明它真的长了。
+    await orders.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await expect.poll(async () => orders.locator('[data-record-row]').count(), { timeout: 10_000 }).toBeGreaterThan(20);
+    await expect(orders.locator('[data-record-more]')).toContainText('笔更早的记录');
+
+    // 手动补到「已加载全部」，顺带证明末尾有终止状态，不会无限追加。
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const button = orders.locator('[data-load-more]');
+      if (await button.count() === 0) break;
+      await button.click();
+    }
+    await expect(orders.locator('[data-record-row]')).toHaveCount(ORDER_COUNT);
+    const end = orders.locator('[data-record-end]');
+    await expect(end).toHaveText(`已加载全部 ${ORDER_COUNT} 笔`);
+    await end.scrollIntoViewIfNeeded();
+    await expect(end).toBeVisible();
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: testInfo.outputPath('us-records-orders-end.png'), fullPage: true });
+
+    // 方向过滤：45 笔里 22 笔卖出，窗口回到第一页。
+    await orders.locator('[data-filter="side"]').click();
+    await page.locator('[data-filter-option="sell"]').click();
+    await expect(orders.locator('[data-record-count]')).toHaveText('22 笔');
+    await expect(orders.locator('[data-record-row]')).toHaveCount(20);
+    await expect(orders.locator('[data-record-row]').first()).toContainText('卖出');
+    await expect(orders.locator('[data-filter="side"]')).toHaveAttribute('data-filter-active', 'true');
+    await page.screenshot({ path: testInfo.outputPath('us-records-orders-filtered.png'), fullPage: true });
+
+    await orders.locator('[data-filter-clear]').click();
+    await expect(orders.locator('[data-record-count]')).toHaveText(`${ORDER_COUNT} 笔`);
+
+    // 成交历史走同一套窗口，但过滤字段是标的。
+    await shell.getByRole('tab', { name: '成交历史' }).click();
+    const fills = shell.locator('[data-records="fills"]');
+    await expect(fills.locator('[data-record-count]')).toHaveText(`${FILL_COUNT} 笔`);
+    await expect(fills.locator('[data-record-row]')).toHaveCount(20);
+    await fills.locator('[data-filter="symbol"]').click();
+    await page.locator('[data-filter-option="ETH/USDT"]').click();
+    await expect(fills.locator('[data-record-count]')).toHaveText('15 笔');
+    for (const row of await fills.locator('[data-record-row]').all()) {
+      await expect(row).toContainText('ETH/USDT');
+      await expect(row).not.toContainText('BTC/USDT');
+    }
+    await page.screenshot({ path: testInfo.outputPath('us-records-fills-filtered.png'), fullPage: true });
+  });
+});

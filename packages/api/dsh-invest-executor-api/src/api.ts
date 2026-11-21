@@ -81,6 +81,7 @@ function buildSessionView(input: {
   now: number;
 }): ExecutorSessionView {
   const snapshot = projectExecutorSession(input.events);
+  const eventTimes = new Map(input.events.map((event) => [event.seq, event.time]));
   return createExecutorSessionView({
     executorSessionId: input.header.executorSessionId,
     header: input.header,
@@ -88,7 +89,7 @@ function buildSessionView(input: {
     status: foldStatus(input.events),
     asOfSeq: snapshot.asOfSeq,
     actions: input.actions as readonly ActionListingWithCapabilities[],
-    snapshot: toProjectedSession(snapshot, input.header),
+    snapshot: toProjectedSession(snapshot, input.header, { eventTimes }),
     now: input.now,
     activity: input.events.map((event) => ({ seq: event.seq, time: event.time, type: event.type, data: activityData(event.data) })),
   });

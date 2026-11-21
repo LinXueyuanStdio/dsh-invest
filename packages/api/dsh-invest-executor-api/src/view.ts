@@ -72,6 +72,7 @@ export interface OrderView {
   readonly qty: string;
   readonly price: string;
   readonly instrument?: string;
+  readonly side?: 'buy' | 'sell';
   readonly time?: number;
   readonly source?: 'session' | 'external' | 'reconciled';
 }
@@ -85,6 +86,8 @@ export interface FillView {
   readonly qty: string;
   readonly price: string;
   readonly fee?: string;
+  readonly instrument?: string;
+  readonly side?: 'buy' | 'sell';
   readonly source: 'session' | 'external' | 'reconciled';
   readonly time?: number;
   readonly seq?: number;
@@ -207,6 +210,7 @@ export interface ProjectedOrder {
   readonly qty: string;
   readonly price: string;
   readonly instrument?: string;
+  readonly side?: 'buy' | 'sell';
   readonly time?: number;
   readonly source?: 'session' | 'external' | 'reconciled';
 }
@@ -219,6 +223,8 @@ export interface ProjectedFill {
   readonly qty: string;
   readonly price: string;
   readonly fee?: string;
+  readonly instrument?: string;
+  readonly side?: 'buy' | 'sell';
   readonly source: 'session' | 'external' | 'reconciled';
   readonly time?: number;
   readonly seq?: number;

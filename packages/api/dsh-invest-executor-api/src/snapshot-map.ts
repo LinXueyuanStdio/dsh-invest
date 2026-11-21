@@ -18,29 +18,54 @@ function formatOrderArgs(args: unknown): string | undefined {
   return head === '' ? tail : tail === '' ? head : `${head} · ${tail}`;
 }
 
+/** 记录页需要的附加映射：投影只保留 `asOfSeq`，事件时间要由调用方从日志补。 */
+export interface ProjectedSessionOptions {
+  /**
+   * `seq → 事件时间`。缺席时 `time` 保持未定义，绝不拿 `seq` 冒充时间。
+   */
+  readonly eventTimes?: ReadonlyMap<number, number>;
+}
+
 /** plan 05 projection（number/Record）→ wire 形状（string/array）；只做展示映射。 */
-export function toProjectedSession(snapshot: ExecutorSessionSnapshot, _header: ExecutorSessionHeader): ProjectedSession {
-  const orders: ProjectedOrder[] = Object.values(snapshot.orders).map((order) => ({
-    clientOrderId: order.clientOrderId,
-    executorId: order.executorId,
-    accountId: order.accountId,
-    mode: order.mode,
-    status: order.status,
-    qty: decimalString(order.qty),
-    price: decimalString(order.price),
-  }));
-  const fills: ProjectedFill[] = Object.values(snapshot.fills).map((fill) => ({
-    fillId: fill.fillId,
-    orderId: fill.clientOrderId,
-    executorId: fill.executorId,
-    accountId: fill.accountId,
-    mode: fill.mode,
-    qty: decimalString(fill.qty),
-    price: decimalString(fill.price),
-    fee: decimalString(fill.fee),
-    source: fill.source,
-    seq: fill.asOfSeq,
-  }));
+export function toProjectedSession(
+  snapshot: ExecutorSessionSnapshot,
+  _header: ExecutorSessionHeader,
+  options: ProjectedSessionOptions = {},
+): ProjectedSession {
+  const timeOf = (seq: number): number | undefined => options.eventTimes?.get(seq);
+  const orders: ProjectedOrder[] = Object.values(snapshot.orders).map((order) => {
+    const time = timeOf(order.asOfSeq);
+    return {
+      clientOrderId: order.clientOrderId,
+      executorId: order.executorId,
+      accountId: order.accountId,
+      mode: order.mode,
+      status: order.status,
+      qty: decimalString(order.qty),
+      price: decimalString(order.price),
+      ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
+      ...(order.side === undefined ? {} : { side: order.side }),
+      ...(time === undefined ? {} : { time }),
+    };
+  });
+  const fills: ProjectedFill[] = Object.values(snapshot.fills).map((fill) => {
+    const time = timeOf(fill.asOfSeq);
+    return {
+      fillId: fill.fillId,
+      orderId: fill.clientOrderId,
+      executorId: fill.executorId,
+      accountId: fill.accountId,
+      mode: fill.mode,
+      qty: decimalString(fill.qty),
+      price: decimalString(fill.price),
+      fee: decimalString(fill.fee),
+      ...(fill.instrument === undefined ? {} : { instrument: fill.instrument }),
+      ...(fill.side === undefined ? {} : { side: fill.side }),
+      source: fill.source,
+      seq: fill.asOfSeq,
+      ...(time === undefined ? {} : { time }),
+    };
+  });
   const positions: ProjectedPosition[] = Object.values(snapshot.positions).map((position) => ({
     executorId: position.executorId,
     accountId: position.accountId,

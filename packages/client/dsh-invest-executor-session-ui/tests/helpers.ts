@@ -1,7 +1,7 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type {
-  AccountView, ActionView, ApprovalView, ExecutorSessionView, ExecutorView, InboxView,
+  AccountView, ActionView, ApprovalView, ExecutorSessionView, ExecutorView, FillView, InboxView, OrderView,
 } from 'dsh-invest-executor-api';
 
 export const HM = 'paper:binance:usdm';
@@ -55,12 +55,12 @@ export function sessionView(): ExecutorSessionView {
     ],
     inbox,
     orders: [
-      { clientOrderId: 'c1', executorId: HM, accountId: 'a1', mode: 'paper', status: 'ack', qty: '0.05', price: '68420', instrument: 'BTCUSDT', time: 1 },
-      { clientOrderId: 'c2', executorId: SPOT, accountId: 'a2', mode: 'live', status: 'partial', qty: '0.08', price: '67900', instrument: 'BTCUSDT', time: 2 },
-      { clientOrderId: 'c3', executorId: HK, accountId: 'a3', mode: 'live', status: 'filled', qty: '100', price: '380.20', instrument: '0700.HK', time: 2 },
+      { clientOrderId: 'c1', executorId: HM, accountId: 'a1', mode: 'paper', status: 'ack', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy', time: 1 },
+      { clientOrderId: 'c2', executorId: SPOT, accountId: 'a2', mode: 'live', status: 'partial', qty: '0.08', price: '67900', instrument: 'BTCUSDT', side: 'buy', time: 2 },
+      { clientOrderId: 'c3', executorId: HK, accountId: 'a3', mode: 'live', status: 'filled', qty: '100', price: '380.20', instrument: '0700.HK', side: 'buy', time: 2 },
     ],
     fills: [
-      { fillId: 'f1', orderId: 'c3', executorId: HK, accountId: 'a3', mode: 'live', qty: '100', price: '380.20', fee: '5', source: 'session', time: 2 },
+      { fillId: 'f1', orderId: 'c3', executorId: HK, accountId: 'a3', mode: 'live', qty: '100', price: '380.20', fee: '5', instrument: '0700.HK', side: 'buy', source: 'session', time: 2 },
     ],
     positions: [
       { executorId: HK, accountId: 'a3', instrument: '0700.HK', mode: 'live', qty: '100', avg: '380.20', mark: '381', unrealizedPnl: '80', notional: '38100' },
@@ -97,6 +97,48 @@ export function withManyActions(count: number, view: ExecutorSessionView): Execu
     executorId: HM, accountId: 'a1', mode: 'paper', kind: 'perp', pluginId: 'binance', time: i,
   }));
   return { ...view, inbox, approvals: [], fills: [], reconcile: [] };
+}
+
+/** 本地正午，跨天时日期键稳定；索引越大越新。 */
+function recordTime(index: number): number {
+  return new Date(2026, 10, 18 + Math.floor(index / 10), 12, index % 10, 0).getTime();
+}
+
+export function withManyOrders(count: number, view: ExecutorSessionView): ExecutorSessionView {
+  const orders: OrderView[] = Array.from({ length: count }, (_, index) => {
+    const buy = index % 2 === 0;
+    return {
+      clientOrderId: `c${String(index + 1).padStart(3, '0')}`,
+      executorId: buy ? HM : HK,
+      accountId: buy ? 'a1' : 'a3',
+      mode: buy ? 'paper' : 'live',
+      status: index % 5 === 0 ? 'canceled' : index % 3 === 0 ? 'filled' : 'ack',
+      side: buy ? 'buy' : 'sell',
+      qty: '1',
+      price: String(100 + index),
+      instrument: buy ? 'BTCUSDT' : '0700.HK',
+      time: recordTime(index),
+    };
+  });
+  return { ...view, orders };
+}
+
+export function withManyFills(count: number, view: ExecutorSessionView): ExecutorSessionView {
+  const fills: FillView[] = Array.from({ length: count }, (_, index) => ({
+    fillId: `f${String(index + 1).padStart(3, '0')}`,
+    orderId: `c${String(index + 1).padStart(3, '0')}`,
+    executorId: index % 2 === 0 ? HM : HK,
+    accountId: index % 2 === 0 ? 'a1' : 'a3',
+    mode: index % 2 === 0 ? 'paper' : 'live',
+    qty: '1',
+    price: String(100 + index),
+    fee: '0.1',
+    instrument: index % 3 === 0 ? 'BTCUSDT' : '0700.HK',
+    side: index % 2 === 0 ? 'buy' : 'sell',
+    source: index % 4 === 0 ? 'external' : 'session',
+    time: recordTime(index),
+  }));
+  return { ...view, fills };
 }
 
 export function mount(element: ReactElement) {
