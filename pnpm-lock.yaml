@@ -633,6 +633,10 @@ importers:
         version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
 
   packages/client/dsh-invest-executor-action-ui:
+    dependencies:
+      dsh-invest-executor-api:
+        specifier: workspace:*
+        version: link:../../api/dsh-invest-executor-api
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
