@@ -3639,6 +3639,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         },
       },
       now: () => Date.now(),
+      live: true,
+      pollMs: 1_000,
     });
     executorApis.set(`${root}\u0000${id}`, api);
     return api;
