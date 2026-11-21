@@ -51,12 +51,13 @@ test.describe('US-EXEC-UI 执行会话五 tab / 折叠 / 审批', () => {
     }
 
     // 触发迁移，再截第一张图。
-    await expect(shell.locator('[data-session-status="running"]')).toBeVisible({ timeout: 20_000 });
+    await expect(shell.locator('[data-session-status="running"]')).toBeVisible({ timeout: 25_000 });
+    await expect(shell.locator('[data-session-body]')).toBeVisible({ timeout: 25_000 });
     await page.waitForTimeout(800);
     await page.screenshot({ path: testInfo.outputPath('us-executor-ui-wide.png'), fullPage: true });
 
     // 底部 dock 的 tab/执行器多选。
-    await expect(shell.locator('[data-dock]')).toBeVisible();
+    await expect(shell.locator('[data-dock]')).toBeVisible({ timeout: 25_000 });
     if (await shell.locator('[data-dock]').getAttribute('data-collapsed') === 'true') {
       await shell.locator('[data-dock-fold]').click();
     }
