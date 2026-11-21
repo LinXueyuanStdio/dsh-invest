@@ -27,3 +27,13 @@ it('falls back to the view projection and the placeholder without host data', ()
   expect(html).toContain('data-equity-placeholder');
   expect(html).toContain('data-kpi="equity"');
 });
+
+it('renders the two CSV download actions when the host provides them', () => {
+  const html = renderToStaticMarkup(
+    <TradeView t={translatorFor('zh')} view={sessionView()} onDownloadTransactions={() => {}} onDownloadPositions={() => {}} />,
+  );
+  expect(html).toContain('data-trade-download="transactions"');
+  expect(html).toContain('data-trade-download="positions"');
+  expect(html).toContain('transaction.csv');
+  expect(html).toContain('position.csv');
+});

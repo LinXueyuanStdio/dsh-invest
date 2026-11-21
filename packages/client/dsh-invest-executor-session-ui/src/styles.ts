@@ -618,6 +618,12 @@ export const SESSION_UI_CSS = `
   background: transparent;
 }
 .dsh-invest-executor-session-trade { display: flex; flex-direction: column; gap: 12px; }
+.dsh-invest-executor-session-trade-exports { display: flex; justify-content: flex-end; gap: 6px; }
+.dsh-invest-executor-session-trade-exports button {
+  height: 24px; padding: 0 9px; border: 1px solid var(--ex-line); border-radius: 6px;
+  background: var(--ex-bg); color: var(--ex-muted); font: inherit; font-size: 10px; cursor: pointer;
+}
+.dsh-invest-executor-session-trade-exports button:hover { color: var(--ex-text); border-color: var(--ex-muted); }
 /* 旧详情页的四张统计卡:独立卡面 + 图标语义,数字用等宽字形保证纵向对位。 */
 .dsh-invest-executor-session-trade-kpis {
   display: grid;

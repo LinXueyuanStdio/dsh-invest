@@ -4,6 +4,7 @@ import { ensureSessionUiStyles, SessionShell, type SessionUiAction, type Session
 import { ensureTicketStyles } from 'dsh-invest-executor-ticket';
 import type { ReactElement, ReactNode } from 'react';
 import type { Translate } from './i18n.ts';
+import { ExecutorSessionBoundary } from './executor-session-boundary.tsx';
 
 export interface ExecutorSessionSurfaceProps {
   /** 当前语言的翻译函数；正文的字典由核心命名空间统一注册。 */
@@ -24,6 +25,8 @@ export interface ExecutorSessionSurfaceProps {
   readonly tradeStats?: Readonly<Record<string, TradeAccountStat>>;
   /** 交易详情里的账户市值曲线卡；Vela 留在 core，会话 UI 只提供位置。 */
   readonly equityCard?: ReactNode;
+  onDownloadTransactions?(): void;
+  onDownloadPositions?(): void;
   loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onBrowsePlugins?(): void;
@@ -39,5 +42,5 @@ export function ExecutorSessionSurface(props: ExecutorSessionSurfaceProps): Reac
     ensureTicketStyles();
     ensureActionUiStyles();
   }
-  return <SessionShell {...props} />;
+  return <ExecutorSessionBoundary><SessionShell {...props} /></ExecutorSessionBoundary>;
 }

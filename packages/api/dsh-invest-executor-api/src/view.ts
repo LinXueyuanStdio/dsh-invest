@@ -182,6 +182,14 @@ export interface ExecutorSessionSummaryView {
   readonly title?: string;
   readonly status?: ExecutorSessionStatus;
   readonly strategyId?: string;
+  /** 第一执行器的 mode；列表的「类型」列用。 */
+  readonly mode?: 'paper' | 'live' | 'backtest';
+  /** 冻结的风控模式。 */
+  readonly riskRuleId?: string;
+  /** link/agent 的会话 id。 */
+  readonly sessionId?: string;
+  /** 首次 running 的时间。 */
+  readonly startedAt?: number;
 }
 
 export interface ExecutorSessionLinkView {

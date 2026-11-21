@@ -20,6 +20,8 @@ export interface TradeViewProps {
   readonly tradeStats?: Readonly<Record<string, TradeAccountStat>>;
   /** 账户市值曲线卡；由宿主提供（Vela 留在 core，本包只给它一个位置）。 */
   readonly equityCard?: ReactNode;
+  onDownloadTransactions?(): void;
+  onDownloadPositions?(): void;
 }
 
 function signedAmount(t: Translate, value: number): string {
@@ -81,7 +83,7 @@ function sumOf(slices: readonly PortfolioSlice[], pick: (slice: PortfolioSlice) 
   return values.reduce<number>((sum, value) => sum + (value ?? 0), 0).toFixed(2);
 }
 
-export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], tradeStats, equityCard }: TradeViewProps): ReactElement {
+export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], tradeStats, equityCard, onDownloadTransactions, onDownloadPositions }: TradeViewProps): ReactElement {
   const portfolio = view.portfolio;
   const slices = selectedAccountIds.length === 0 ? portfolio.byAccount : portfolio.byAccount.filter((slice) => selectedAccountIds.includes(slice.accountId));
   const scopedEquity = selectedAccountIds.length === 0 ? portfolio.equity : sumOf(slices, (slice) => slice.equity);
@@ -158,6 +160,16 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
   ];
   return (
     <section className="dsh-invest-executor-session-pane dsh-invest-executor-session-trade" data-trade>
+      {onDownloadTransactions === undefined && onDownloadPositions === undefined ? null : (
+        <div className="dsh-invest-executor-session-trade-exports" data-trade-exports>
+          {onDownloadTransactions === undefined ? null : (
+            <button type="button" data-trade-download="transactions" onClick={onDownloadTransactions}>{t('executor.trade.downloadTransactions')}</button>
+          )}
+          {onDownloadPositions === undefined ? null : (
+            <button type="button" data-trade-download="positions" onClick={onDownloadPositions}>{t('executor.trade.downloadPositions')}</button>
+          )}
+        </div>
+      )}
       {/*
         * 旧详情页的四张统计卡:权益(起始权益)、盈亏(收益率)、今日盈亏(当日)、敞口(持仓市值)。
         * 数字走账户汇总;汇总缺席时回退 view。图标只做语义提示,颜色跟涨跌走。
