@@ -80,3 +80,14 @@ it('re-opens a persisted session in a fresh registry and builds one compose', as
   await expect(compose.submit({ actionId: 'x', name: 'order.place', actor: 'human', admission: 'next-step', target: { kind: 'compose' }, args: {} }))
     .rejects.toMatchObject({ code: 'closed' });
 });
+
+it('reopens the same session in the same registry after close', async () => {
+  const calls: string[] = [];
+  const service = rig(calls);
+  await service.create(headerOf());
+  await service.close('es_1');
+  const reopened = await service.open('es_1');
+  expect(reopened?.id).toBe('es_1');
+  expect(calls).toEqual(['created:es_1', 'release:es_1', 'opened:es_1']);
+  await service.close('es_1');
+});

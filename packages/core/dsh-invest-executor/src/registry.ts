@@ -70,6 +70,11 @@ export class ExecutorRegistry {
     return [...this.registrations.keys()];
   }
 
+  /** 会话关闭后释放 executorId，允许同一个 registry 重新打开持久化会话。 */
+  release(executorId: string): void {
+    this.instances.delete(executorId);
+  }
+
   async close(): Promise<void> {
     if (this.closePromise !== undefined) return this.closePromise;
     this.closed = true;

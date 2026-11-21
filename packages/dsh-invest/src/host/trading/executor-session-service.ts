@@ -103,6 +103,7 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       await runtime.release(executorSessionId);
       await composes.get(executorSessionId)?.close();
       composes.delete(executorSessionId);
+      for (const entry of handle.header.compose.executors) options.registry.release(entry.executorId);
       await handle.close();
     },
     composeOf: (id) => composes.get(id),
