@@ -1,0 +1,79 @@
+import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
+import type {
+  Executor,
+  ExecutorAccount,
+  ExecutorFactory,
+  ExecutorMode,
+} from './contract.ts';
+
+export interface ExecutorProviderRegistration {
+  readonly pluginId: string;
+  readonly kind: string;
+  readonly factory: ExecutorFactory;
+}
+
+export class ExecutorRegistryError extends Error {
+  readonly code: 'duplicate' | 'unknown-provider' | 'bad-factory' | 'closed';
+
+  constructor(code: 'duplicate' | 'unknown-provider' | 'bad-factory' | 'closed', detail: string) {
+    super(`${code}: ${detail}`);
+    this.name = 'ExecutorRegistryError';
+    this.code = code;
+  }
+}
+
+/** provider 注册表；构造 executor 时不 import 任何 provider。 */
+export class ExecutorRegistry {
+  private readonly registrations = new Map<string, ExecutorProviderRegistration>();
+  private readonly instances = new Map<string, Executor>();
+  private closed = false;
+  private closePromise: Promise<void> | undefined;
+
+  register(registration: ExecutorProviderRegistration): () => void {
+    const key = `${registration.pluginId}/${registration.kind}`;
+    if (this.registrations.has(key)) throw new ExecutorRegistryError('duplicate', key);
+    this.registrations.set(key, registration);
+    let disposed = false;
+    return () => {
+      if (disposed) return;
+      disposed = true;
+      if (this.registrations.get(key) === registration) this.registrations.delete(key);
+    };
+  }
+
+  create(
+    executorId: string,
+    pluginId: string,
+    kind: string,
+    mode: ExecutorMode,
+    account: ExecutorAccount,
+    restore?: readonly ProjectedInboxItem[],
+  ): Executor {
+    if (this.closed) throw new ExecutorRegistryError('closed', executorId);
+    const registration = this.registrations.get(`${pluginId}/${kind}`);
+    if (registration === undefined) throw new ExecutorRegistryError('unknown-provider', `${pluginId}/${kind}`);
+    if (this.instances.has(executorId)) throw new ExecutorRegistryError('duplicate', executorId);
+    const executor = registration.factory.create({
+      executorId,
+      mode,
+      account,
+      ...(restore === undefined ? {} : { restore }),
+    });
+    if (executor.executorId !== executorId || executor.account.accountId !== account.accountId) {
+      throw new ExecutorRegistryError('bad-factory', executorId);
+    }
+    this.instances.set(executorId, executor);
+    return executor;
+  }
+
+  list(): readonly string[] {
+    return [...this.registrations.keys()];
+  }
+
+  async close(): Promise<void> {
+    if (this.closePromise !== undefined) return this.closePromise;
+    this.closed = true;
+    this.closePromise = Promise.all([...this.instances.values()].map((executor) => executor.close())).then(() => undefined);
+    return this.closePromise;
+  }
+}
