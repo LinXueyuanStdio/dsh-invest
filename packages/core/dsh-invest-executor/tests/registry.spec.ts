@@ -70,3 +70,15 @@ it('lists registered kinds in registration order', () => {
   registry.register({ pluginId: 'binance', kind: 'perp', factory: factory() });
   expect(registry.list()).toEqual(['binance/spot', 'binance/perp']);
 });
+
+it('forks an independent instance table for another session and releases an id', () => {
+  const registry = new ExecutorRegistry();
+  registry.register({ pluginId: 'binance', kind: 'perp', factory: factory() });
+  registry.create(EXEC, 'binance', 'perp', 'paper', account('a1'));
+  const fork = registry.fork();
+  expect(fork.list()).toEqual(['binance/perp']);
+  expect(fork.create(EXEC, 'binance', 'perp', 'paper', account('a2')).executorId).toBe(EXEC);
+  fork.release(EXEC);
+  expect(fork.create(EXEC, 'binance', 'perp', 'paper', account('a3')).executorId).toBe(EXEC);
+  expect(() => registry.create(EXEC, 'binance', 'perp', 'paper', account('a4'))).toThrow('duplicate');
+});
