@@ -1,0 +1,49 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it } from 'vitest';
+import { OrderBook, TICKET_CSS, ensureTicketStyles, type OrderBookLevel } from '../src/index.ts';
+import { Ticket } from '../src/Ticket.tsx';
+import { createTicketModel } from '../src/model.ts';
+import { createTicketDraft } from '../src/call.ts';
+import { actionView } from './helpers.ts';
+
+function tenLevels(): OrderBookLevel[] {
+  const ask = Array.from({ length: 5 }, (_, i) => ({ price: `${68425 + i}.0`, qty: `${0.1 + i / 100}`, side: 'ask' as const }));
+  const bid = Array.from({ length: 5 }, (_, i) => ({ price: `${68420 - i}.0`, qty: `${0.2 + i / 100}`, side: 'bid' as const }));
+  return [...ask, ...bid];
+}
+
+it('caps each side at five rows and keeps asks above bids', () => {
+  const html = renderToStaticMarkup(<OrderBook levels={tenLevels()} priceUnit="CNY" quantityUnit="手" />);
+  expect((html.match(/data-ob-row/g) ?? []).length).toBe(10);
+  expect(html.indexOf('data-ob-asks')).toBeLessThan(html.indexOf('data-ob-bids'));
+  expect(html).toContain('手');
+});
+
+it('never invents a price for an empty book', () => {
+  const html = renderToStaticMarkup(<OrderBook levels={[]} priceUnit="CNY" />);
+  expect(html).toContain('暂无盘口');
+  expect(html).not.toMatch(/\d+\.\d{2}/);
+});
+
+it('places the book after the submit block in DOM order', () => {
+  const model = createTicketModel(actionView({ kind: 'perp' }));
+  const html = renderToStaticMarkup(
+    <Ticket model={model} draft={{ ...createTicketDraft(model), qty: '0.05', price: '68420' }} onChange={() => {}} onSubmit={() => {}} book={tenLevels()} />,
+  );
+  expect(html.indexOf('data-ticket-submit')).toBeLessThan(html.indexOf('data-ticket-book'));
+});
+
+it('scopes every selector and injects the stylesheet once', () => {
+  for (const selector of TICKET_CSS.matchAll(/(^|\})\s*([^@{}][^{}]*)\{/g)) {
+    for (const part of (selector[2] ?? '').split(',')) {
+      const trimmed = part.trim();
+      if (trimmed === '' || trimmed.startsWith('@')) continue;
+      expect(trimmed.startsWith('.dsh-invest-ticket')).toBe(true);
+    }
+  }
+  expect(TICKET_CSS).toContain('@container');
+  expect(TICKET_CSS).not.toContain('@media (max-width');
+  ensureTicketStyles(document);
+  ensureTicketStyles(document);
+  expect(document.querySelectorAll('style[data-dsh-invest-executor="ticket"]')).toHaveLength(1);
+});
