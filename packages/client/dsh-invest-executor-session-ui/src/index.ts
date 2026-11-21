@@ -5,3 +5,7 @@ export * from './ViewTabs.tsx';
 export * from './ExecutorPicker.tsx';
 export * from './ComposerDock.tsx';
 export * from './views.tsx';
+export * from './ChatView.tsx';
+export * from './TrajectoryView.tsx';
+export * from './TradeView.tsx';
+export * from './RecordsView.tsx';
