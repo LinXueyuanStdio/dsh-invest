@@ -129,7 +129,7 @@
   .turn-sep b { color: var(--muted); font-weight: 560; }
   .turn-sep .tag { color: var(--dim); border: 1px solid var(--line); background: var(--panel-2); border-radius: 999px; padding: 1px 6px; font-size: 9.5px; }
 
-  /* 对话：agent session 式事件流；用户事件右侧气泡，agent / venue / system 事件左侧卡片 */
+  /* 对话：执行台会话。订单靠右，Agent / Venue 回复靠左；系统事件是居中的细通知。 */
   #pane-chat { padding-top: 0; }
   .chat-toolbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 14px 0 8px; background: var(--panel); }
   .chat-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
@@ -143,58 +143,93 @@
   .chat-load { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 26px; color: var(--dim); font-family: var(--mono); font-size: 9px; }
   .chat-load .spin { width: 8px; height: 8px; border: 1.5px solid var(--line-2); border-top-color: var(--muted); border-radius: 999px; animation: chat-spin .7s linear infinite; }
   @keyframes chat-spin { to { transform: rotate(360deg); } }
-  .chat-events { display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }
-  .chat-card { border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
-  .chat-card-head { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px 0; }
-  .actor { min-width: 42px; height: 19px; flex: 0 0 auto; padding: 0 6px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 9px; font-weight: 650; letter-spacing: .04em; background: var(--panel-3); color: var(--muted); border: 1px solid var(--line); }
-  .chat-card.kind-session .actor { color: var(--green); background: color-mix(in srgb, var(--green) 9%, var(--panel-3)); border-color: color-mix(in srgb, var(--green) 22%, var(--line)); }
-  .chat-card.kind-agent .actor { color: var(--violet); background: color-mix(in srgb, var(--violet) 9%, var(--panel-3)); border-color: color-mix(in srgb, var(--violet) 22%, var(--line)); }
-  .chat-card.kind-observ .actor { color: var(--blue); background: color-mix(in srgb, var(--blue) 9%, var(--panel-3)); border-color: color-mix(in srgb, var(--blue) 22%, var(--line)); }
-  .chat-card.kind-venue .actor, .chat-card.kind-auto .actor { color: var(--amber); background: color-mix(in srgb, var(--amber) 9%, var(--panel-3)); border-color: color-mix(in srgb, var(--amber) 22%, var(--line)); }
-  .chat-card.kind-error .actor { color: var(--red); background: color-mix(in srgb, var(--red) 9%, var(--panel-3)); border-color: color-mix(in srgb, var(--red) 22%, var(--line)); }
-  .chat-card.kind-sys .actor { color: var(--dim); background: var(--panel-3); border-color: var(--line); }
-  .chat-card-title { min-width: 0; flex: 1; }
-  .chat-card-title .name { color: var(--text); font-family: var(--mono); font-size: 11.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .chat-card-title .meta { color: var(--dim); font-size: 9.5px; margin-top: 2px; display: flex; flex-wrap: wrap; gap: 3px 7px; }
-  .chat-time { color: var(--dim); font-size: 9px; font-family: var(--mono); white-space: nowrap; padding-top: 1px; }
-  .chat-body { padding: 6px 12px 10px; color: var(--muted); font-size: 11px; line-height: 1.6; }
-  .chat-body .thesis { color: var(--text); font-size: 11px; line-height: 1.6; margin-bottom: 5px; }
-  .chat-kv { display: flex; flex-wrap: wrap; gap: 3px 12px; font-family: var(--mono); font-size: 9.5px; color: var(--dim); }
-  .chat-kv b { margin-right: 4px; color: var(--muted); font-weight: 560; }
-  .chat-foot { display: flex; align-items: center; gap: 6px; padding: 7px 12px; margin-top: 1px; border-top: 1px solid var(--line); flex-wrap: wrap; }
-  .chat-card.is-compact .chat-body { display: none; }
-  .chat-card.is-compact .chat-card-head { padding-bottom: 9px; }
-  .chat-card.is-one-line .chat-card-title .meta { display: none; }
-  .chat-card.is-approval { border-color: color-mix(in srgb, var(--amber) 18%, var(--line)); background: color-mix(in srgb, var(--amber) 3%, var(--panel-2)); }
-  .chat-card.is-approval.is-approved { border-color: color-mix(in srgb, var(--green) 22%, var(--line)); background: color-mix(in srgb, var(--green) 3%, var(--panel-2)); }
-  .chat-card.is-approval.is-rejected { border-color: color-mix(in srgb, var(--red) 22%, var(--line)); background: color-mix(in srgb, var(--red) 3%, var(--panel-2)); }
-  .chat-user { align-self: flex-end; max-width: 82%; border: 1px solid color-mix(in srgb, var(--green) 24%, var(--line)); border-radius: 12px 12px 4px 12px; background: color-mix(in srgb, var(--green) 6%, var(--panel-2)); padding: 9px 12px; }
-  .chat-user-head { display: flex; align-items: center; gap: 6px; color: var(--green); font-size: 9px; font-weight: 650; }
-  .chat-user-head .chat-time { margin-left: auto; color: var(--dim); }
-  .chat-user-title { margin-top: 4px; color: var(--text); font-family: var(--mono); font-size: 11px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .chat-user-body { margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.55; }
-  .chat-user .chat-kv { margin-top: 5px; }
-  .chat-user .chat-foot { border-top: 0; padding: 6px 0 0; }
-  .chat-user-meta { margin-top: 3px; color: var(--dim); font-size: 9px; font-family: var(--mono); }
-  .chat-user.is-compact .chat-kv, .chat-user.is-compact .chat-foot, .chat-user.is-compact .chat-user-meta { display: none; }
-  .chat-details { margin: 0 12px 9px; }
-  .chat-details > summary { display: flex; align-items: center; gap: 4px; padding: 3px 0; color: var(--dim); font-size: 9px; cursor: pointer; list-style: none; }
-  .chat-details > summary::-webkit-details-marker { display: none; }
-  .chat-details > summary::before { content: "›"; display: inline-block; transition: transform .15s; }
-  .chat-details[open] > summary::before { transform: rotate(90deg); }
-  .chat-details .chat-body { padding: 3px 0 0; }
-  .chat-turn { display: flex; align-items: center; gap: 8px; color: var(--dim); font-family: var(--mono); font-size: 9px; white-space: nowrap; }
+
+  .chat-events { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 10px; }
+  .chat-line { display: flex; align-items: flex-start; gap: 9px; margin: 3px 0; min-width: 0; }
+  .chat-line.user { justify-content: flex-end; }
+  .chat-line.event { justify-content: flex-start; }
+
+  .chat-bubble { min-width: 0; max-width: 72%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+  .chat-line.user .chat-bubble { order: 2; max-width: 70%; border-left: 2px solid color-mix(in srgb, var(--green) 55%, var(--line)); border-radius: 4px 12px 12px 12px; background: var(--panel-3); }
+  .chat-line.event .chat-bubble { order: 1; max-width: 74%; border-right: 2px solid var(--line-2); border-radius: 12px 4px 12px 12px; }
+  .chat-line.agent .chat-bubble { border-right-color: color-mix(in srgb, var(--violet) 55%, var(--line)); }
+  .chat-line.venue .chat-bubble, .chat-line.auto .chat-bubble { border-right-color: color-mix(in srgb, var(--amber) 55%, var(--line)); }
+
+  .chat-aside { flex: 0 1 30%; max-width: 33%; min-width: 0; padding-top: 1px; color: var(--dim); font-size: 10px; line-height: 1.4; }
+  .chat-line.user .chat-aside { order: 1; text-align: right; }
+  .chat-line.event .chat-aside { order: 2; text-align: left; }
+  .aside-head { display: flex; align-items: baseline; justify-content: flex-end; gap: 5px; flex-wrap: wrap; }
+  .chat-line.event .aside-head { justify-content: flex-start; }
+  .aside-who { color: var(--muted); font-size: 10.5px; font-weight: 600; }
+  .chat-line.user .aside-who { color: var(--text); }
+  .chat-line.agent .aside-who { color: var(--violet); }
+  .chat-line.venue .aside-who, .chat-line.auto .aside-who { color: var(--amber); }
+  .aside-time { color: var(--dim); font-family: var(--mono); font-size: 9px; white-space: nowrap; }
+  .aside-evt { margin-top: 1px; color: var(--dim); font-size: 10px; line-height: 1.35; }
+  .chat-line.user .aside-evt { display: none; }
+  .aside-status { font-size: 9px; white-space: nowrap; }
+  .aside-status.ok { color: var(--green); }
+  .aside-status.warn { color: var(--amber); }
+  .aside-status.bad { color: var(--red); }
+  .status-dot { width: 5px; height: 5px; flex: none; border-radius: 999px; background: var(--line-2); }
+  .status-dot.ok { background: var(--green); }
+  .status-dot.warn { background: var(--amber); }
+  .status-dot.bad { background: var(--red); }
+  .status-dot.info { background: var(--blue); }
+
+  .bubble-meta { margin-bottom: 4px; color: var(--dim); font-family: var(--mono); font-size: 9px; line-height: 1.45; }
+  .bubble-text { color: var(--text); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+  .bubble-kv { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 5px; color: var(--dim); font-family: var(--mono); font-size: 9.5px; line-height: 1.45; }
+  .bubble-kv b { margin-right: 3px; color: var(--muted); font-weight: 560; }
+  .bubble-foot { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .bubble-foot .mini { height: 20px; padding: 0 7px; font-size: 10px; }
+  .chat-line.is-compact .chat-bubble { padding: 7px 9px; }
+  .chat-line.is-compact .bubble-text { font-size: 11.5px; }
+  .chat-line.is-compact .bubble-kv, .chat-line.is-compact .bubble-meta, .chat-line.is-compact .bubble-foot, .chat-line.is-compact .fill-line { display: none; }
+  .chat-line.is-compact .aside-evt { font-size: 9px; }
+
+  .chat-notice { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; max-width: 94%; margin: 5px auto; color: var(--dim); font-size: 10px; line-height: 1.5; text-align: center; }
+  .notice-dot { width: 4px; height: 4px; flex: none; border-radius: 999px; background: var(--line-2); }
+  .chat-notice.is-error .notice-dot { background: var(--red); }
+  .chat-notice.is-session .notice-dot { background: var(--green); }
+  .chat-notice.is-observation .notice-dot { background: var(--blue); }
+  .chat-notice .notice-actor { color: var(--dim); font-size: 8.5px; }
+  .chat-notice .notice-text { color: var(--muted); }
+  .chat-notice.is-error .notice-text { color: color-mix(in srgb, var(--red) 42%, var(--text)); }
+  .chat-notice .notice-time { color: var(--dim); font-family: var(--mono); font-size: 9px; }
+  .notice-detail { flex-basis: 100%; color: var(--dim); font-size: 9.5px; line-height: 1.5; }
+
+  .chat-turn { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; color: var(--dim); font-family: var(--mono); font-size: 9px; white-space: nowrap; }
   .chat-turn::before, .chat-turn::after { content: ""; height: 1px; flex: 1; background: var(--line); }
   .chat-turn b { color: var(--muted); font-weight: 560; }
-  .chat-note { color: var(--dim); font-family: var(--mono); font-size: 9px; padding: 1px 2px; }
-  .chat-fold { border: 1px dashed var(--line-2); border-radius: 9px; background: transparent; }
-  .chat-fold > summary { display: flex; align-items: center; gap: 6px; padding: 7px 9px; color: var(--dim); font-size: 9.5px; cursor: pointer; list-style: none; }
+
+  .chat-fold { max-width: 88%; margin: 4px auto; }
+  .chat-fold > summary { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 4px 0; color: var(--dim); font-size: 9.5px; cursor: pointer; list-style: none; }
   .chat-fold > summary::-webkit-details-marker { display: none; }
   .chat-fold > summary::before { content: "›"; display: inline-block; transition: transform .15s; }
   .chat-fold[open] > summary::before { transform: rotate(90deg); }
-  .chat-fold .chat-fold-body { padding: 0 9px 7px; display: flex; flex-direction: column; gap: 4px; }
-  .chat-mini { display: flex; align-items: center; gap: 6px; color: var(--dim); font-family: var(--mono); font-size: 9px; }
-  .chat-mini b { color: var(--muted); font-weight: 500; }
+  .chat-fold-body { display: flex; flex-direction: column; gap: 3px; padding: 3px 6px 6px; border-top: 1px solid var(--line); }
+  .chat-mini { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--dim); font-size: 9.5px; line-height: 1.4; }
+  .chat-mini .mini-time { flex: none; color: var(--dim); font-family: var(--mono); font-size: 9px; }
+  .chat-mini b { flex: none; color: var(--muted); font-weight: 500; }
+  .chat-mini .mini-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mini-status { flex: none; color: var(--dim); font-size: 9px; }
+
+  .chat-line.approval .chat-bubble { max-width: 82%; border-right: 2px solid color-mix(in srgb, var(--amber) 55%, var(--line)); border-radius: 12px 4px 12px 12px; }
+  .chat-line.approval.is-approved .chat-bubble { border-right-color: color-mix(in srgb, var(--green) 55%, var(--line)); }
+  .chat-line.approval.is-rejected .chat-bubble { border-right-color: color-mix(in srgb, var(--red) 55%, var(--line)); }
+  .chat-line.approval .aside-who { color: var(--amber); }
+  .approval-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .approval-title { color: var(--text); font-size: 12px; font-weight: 600; }
+  .approval-meta { margin-top: 3px; color: var(--dim); font-size: 10px; }
+  .approval-body { margin-top: 5px; color: var(--muted); font-size: 11.5px; line-height: 1.55; }
+  .approval-details { margin-top: 5px; }
+  .approval-details > summary { color: var(--dim); font-size: 9.5px; cursor: pointer; list-style: none; padding: 2px 0; }
+  .approval-details > summary::-webkit-details-marker { display: none; }
+  .approval-details > summary::before { content: "›"; display: inline-block; margin-right: 4px; transition: transform .15s; }
+  .approval-details[open] > summary::before { transform: rotate(90deg); }
+  .approval-details .chat-fold-body { padding-left: 0; padding-right: 0; border-top: 0; margin-top: 3px; }
+
   .pill { display: inline-flex; align-items: center; gap: 4px; height: 17px; padding: 0 6px; border-radius: 999px; font-size: 9px; font-weight: 600; border: 1px solid var(--line); color: var(--muted); background: var(--panel); white-space: nowrap; }
   .pill.ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 25%, var(--line)); background: color-mix(in srgb, var(--green) 8%, var(--panel)); }
   .pill.warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 25%, var(--line)); background: color-mix(in srgb, var(--amber) 8%, var(--panel)); }
@@ -516,6 +551,9 @@
     .pane { padding: 12px 12px 16px; }
     #pane-chat { padding-top: 0; }
     .chat-toolbar { padding-top: 12px; }
+    .chat-line.approval .chat-aside { display: none; }
+    .chat-line.approval .chat-bubble { max-width: 100%; }
+    .chat-line.approval .approval-body, .chat-line.approval .approval-details { display: none; }
     .dock { margin: 8px 8px 8px; border-radius: 12px; }
     .dock-body { max-height: min(62vh, 520px); }
     .dock-bar { min-height: 40px; padding: 3px 6px; gap: 5px; }
@@ -1248,54 +1286,54 @@
 
     const chatEvents = [
       mk('09:30', 'TURN', 'turn', 'Turn 1', { meta: '09:30 · session 建立', priority: 'high' }),
-      mk('09:30:01', 'SESS', 'session', 'session/created', { status: 'paper', tone: 'ok', meta: 'Binance Perp + Longbridge Stock', body: 'Executor Session 以 paper 模式创建，两个执行器、两个账户。', priority: 'high' }),
-      mk('09:30:02', 'SESS', 'session', 'session/connected', { status: '1:1', tone: 'ok', meta: 'ES-842 ↔ Agent Session #A12', body: 'Agent Session 已连接到当前执行会话。', priority: 'high' }),
+      mk('09:30:01', 'SESS', 'session', 'session/created', { status: 'paper', tone: 'ok', meta: 'Binance 永续 + Longbridge 港股', body: '执行会话以模拟盘模式创建，包含两个执行器和两个账户。', priority: 'high' }),
+      mk('09:30:02', 'SESS', 'session', 'session/connected', { status: '1:1', tone: 'ok', meta: '执行会话 #A12', body: '已连接到当前执行会话。', priority: 'high' }),
       mk('09:30:03', 'SYS', 'sys', 'strategy/attached', { status: 'EMA 20/60', tone: '', meta: 'BTCUSDT · 0700.HK', body: '策略绑定到两个执行器；后续信号进入同一事件流。' }),
       mk('09:30:05', 'OBS', 'observ', 'account/snapshot', { meta: 'Binance $10,842.20 · Longbridge HK$42,500', body: '启动快照：可用、持仓、挂单和权益。', priority: 'low' }),
-      mk('09:31:00', 'YOU', 'action', '手动补仓 · BTCUSDT', { side: 'user', status: 'accepted', tone: 'ok', meta: 'Binance Perp · limit · a-7f3a', body: '突破 68,300 后加 0.05 BTC，限价 68,420。', kv: [['side', 'BUY'], ['qty', '0.05 BTC'], ['limit', '68,420.0'], ['reduceOnly', 'false']], foot: ['查看 action', '复制 rationale'], account: 'binance', priority: 'high' }),
+      mk('09:31:00', 'YOU', 'action', '手动补仓 · BTCUSDT', { side: 'user', status: 'accepted', tone: 'ok', meta: 'Binance 永续 · 限价 · a-7f3a', body: '突破 68,300 后加 0.05 BTC，限价 68,420。', kv: [['side', 'BUY'], ['qty', '0.05 BTC'], ['limit', '68,420.0'], ['reduceOnly', 'false']], foot: ['查看动作', '复制理由'], account: 'binance', priority: 'high' }),
       mk('09:31:01', 'OBS', 'observ', 'market/observation', { meta: 'BTCUSDT · 1m · 68,420.5', kv: [['source', 'binance-ws'], ['bar', '10:02:00Z'], ['gap', 'no'], ['tick', '68,418.2']], priority: 'low', account: 'binance' }),
-      mk('09:31:02', 'VENUE', 'venue', 'venue/call · Binance Perp', { status: 'ack', tone: 'ok', meta: 'POST /fapi/v1/order · 38 ms', kv: [['orderId', '123456789'], ['clientOrderId', 'dsh-842-7f3a'], ['status', 'NEW']], account: 'binance' }),
-      mk('09:31:05', 'VENUE', 'venue', 'order/partial · Binance', { status: 'partial', tone: 'warn', meta: '0.03 / 0.05 filled', kv: [['avg', '68,418.0'], ['fee', '$1.03'], ['remaining', '0.02']], fill: 60, account: 'binance', priority: 'high' }),
-      mk('09:33:00', 'YOU', 'action', '改价 · BTCUSDT', { side: 'user', status: 'accepted', tone: 'ok', meta: 'Binance Perp · a-7f3b', body: '把剩余 0.02 改到 68,420.0，保留 reduceOnly=false。', kv: [['remaining', '0.02'], ['price', '68,420.0']], account: 'binance', priority: 'high' }),
-      mk('09:33:02', 'VENUE', 'venue', 'venue/call · Binance', { status: 'replaced', tone: 'warn', meta: 'DELETE + POST · 21 ms', kv: [['oldOrderId', '123456789'], ['newOrderId', '123456812']], account: 'binance' }),
+      mk('09:31:02', 'VENUE', 'venue', 'venue/call · Binance Perp', { status: 'ack', tone: 'ok', meta: '下单请求 · 38 毫秒', kv: [['orderId', '123456789'], ['clientOrderId', 'dsh-842-7f3a'], ['status', 'NEW']], account: 'binance' }),
+      mk('09:31:05', 'VENUE', 'venue', 'order/partial · Binance', { status: 'partial', tone: 'warn', meta: '已成交 0.03 / 0.05 BTC', kv: [['avg', '68,418.0'], ['fee', '$1.03'], ['remaining', '0.02']], fill: 60, account: 'binance', priority: 'high' }),
+      mk('09:33:00', 'YOU', 'action', '改价 · BTCUSDT', { side: 'user', status: 'accepted', tone: 'ok', meta: 'Binance 永续 · a-7f3b', body: '把剩余 0.02 改到 68,420.0，保留只减仓设置。', kv: [['remaining', '0.02'], ['price', '68,420.0']], account: 'binance', priority: 'high' }),
+      mk('09:33:02', 'VENUE', 'venue', 'venue/call · Binance', { status: 'replaced', tone: 'warn', meta: '改单请求 · 21 毫秒', kv: [['oldOrderId', '123456789'], ['newOrderId', '123456812']], account: 'binance' }),
       mk('09:35', 'TURN', 'turn', 'Turn 2', { meta: '09:35 · EMA 信号', priority: 'high' }),
       mk('09:35:00', 'AGENT', 'agent', 'signal/EMA cross', { status: 'long', tone: 'ok', meta: 'EMA 20/60 · BTCUSDT', body: 'EMA 20 上穿 60，价格站上前高 68,300。', kv: [['close', '68,420.5'], ['atr', '182'], ['confidence', '0.74']], account: 'binance' }),
-      mk('09:35:01', 'SYS', 'sys', 'risk/assess', { status: 'pass', tone: 'ok', meta: 'notional $3,421 < $30,000', kv: [['rule', 'human-approval'], ['leverage', '1.0'], ['margin', '$342.10']], priority: 'low', account: 'binance' }),
-      mk('09:35:02', 'AGENT', 'agent', 'order.place · Binance', { status: 'filled', tone: 'ok', meta: 'admission=next-turn · a-7f3b', body: '补 0.05 BTC，止损 67,800。', kv: [['side', 'BUY'], ['filled', '0.05 @ 68,418'], ['fee', '$1.71']], fill: 100, foot: ['查看 action'], account: 'binance', priority: 'high' }),
+      mk('09:35:01', 'SYS', 'sys', 'risk/assess', { status: 'pass', tone: 'ok', meta: '名义金额 $3,421 · 低于 $30,000 上限', kv: [['rule', 'human-approval'], ['leverage', '1.0'], ['margin', '$342.10']], priority: 'low', account: 'binance' }),
+      mk('09:35:02', 'AGENT', 'agent', 'order.place · Binance', { status: 'filled', tone: 'ok', meta: '下一轮执行 · a-7f3b', body: '补 0.05 BTC，止损 67,800。', kv: [['side', 'BUY'], ['filled', '0.05 @ 68,418'], ['fee', '$1.71']], fill: 100, foot: ['查看动作'], account: 'binance', priority: 'high' }),
       mk('09:36:00', 'VENUE', 'venue', 'order/fill · Binance', { status: 'filled', tone: 'ok', meta: '0.05 @ 68,418', kv: [['fee', '$1.71'], ['liquidity', 'taker'], ['orderId', '123456789']], account: 'binance', priority: 'high' }),
-      mk('09:38:00', 'SYS', 'sys', 'protective/armed', { status: 'armed', tone: 'warn', meta: 'BTCUSDT · stop 67,800', body: '触发后市价平仓。', kv: [['qty', '0.05 BTC'], ['trigger', '67,800']], account: 'binance' }),
-      mk('09:40:00', 'SYS', 'sys', 'funding/settled', { status: '-$0.41', tone: 'bad', meta: 'Binance Perp · 8h', kv: [['rate', '-0.0012%'], ['position', '0.05 BTC']], priority: 'low', account: 'binance' }),
+      mk('09:38:00', 'SYS', 'sys', 'protective/armed', { status: 'armed', tone: 'warn', meta: 'BTCUSDT · 触发价 67,800', body: '触发后市价平仓。', kv: [['qty', '0.05 BTC'], ['trigger', '67,800']], account: 'binance' }),
+      mk('09:40:00', 'SYS', 'sys', 'funding/settled', { status: '-$0.41', tone: 'bad', meta: 'Binance 永续 · 8 小时', kv: [['rate', '-0.0012%'], ['position', '0.05 BTC']], priority: 'low', account: 'binance' }),
       mk('09:42:00', 'OBS', 'observ', 'market/observation', { meta: '0700.HK · 380.20', kv: [['venue', 'longbridge'], ['lot', '100'], ['tick', '380.15']], priority: 'low', account: 'longbridge' }),
-      mk('09:48:00', 'ERR', 'error', 'venue/call · Longbridge', { status: 'timeout', tone: 'bad', meta: 'submit 0700.HK · 15s · retry 1/3', body: '请求超时，订单状态 unknown；已安排 reconcile。', kv: [['retry', '1/3'], ['backoff', '2s']], account: 'longbridge', priority: 'high' }),
-      mk('09:48:02', 'SYS', 'sys', 'reconcile/scheduled', { status: 'queued', tone: 'warn', meta: 'Longbridge · in 60s', kv: [['scope', 'orders+positions']], priority: 'low', account: 'longbridge' }),
-      mk('09:49:00', 'SYS', 'sys', 'reconcile · Longbridge', { status: '1 diff', tone: 'warn', meta: 'local pending 1 · venue 0', body: '本地 1 笔 pending 订单在交易所已不存在；标记为 expired。', kv: [['action', 'mark expired'], ['orders', '1']], account: 'longbridge' }),
-      mk('09:49:30', 'SYS', 'sys', 'reconcile/resolved', { status: 'no diff', tone: 'ok', meta: 'open orders 0 · positions 1', body: '差异已收敛；本地状态与交易所一致。', kv: [['diff', '0'], ['positions', '1']], account: 'longbridge' }),
-      mk('09:50:00', 'YOU', 'action', '入金 · Binance', { side: 'user', status: 'completed', tone: 'ok', meta: 'Binance Perp · USDT', body: '补足保证金，保持可用资金 > 20%。', kv: [['amount', '$2,000'], ['available', '$9,912.40']], account: 'binance', priority: 'high' }),
+      mk('09:48:00', 'ERR', 'error', 'venue/call · Longbridge', { status: 'timeout', tone: 'bad', meta: '0700.HK · 等待 15 秒 · 重试 1/3', body: '请求超时，订单状态未知；已安排对账。', kv: [['retry', '1/3'], ['backoff', '2s']], account: 'longbridge', priority: 'high' }),
+      mk('09:48:02', 'SYS', 'sys', 'reconcile/scheduled', { status: 'queued', tone: 'warn', meta: 'Longbridge · 60 秒后', kv: [['scope', 'orders+positions']], priority: 'low', account: 'longbridge' }),
+      mk('09:49:00', 'SYS', 'sys', 'reconcile · Longbridge', { status: '1 diff', tone: 'warn', meta: '本地待处理 1 · 交易所 0', body: '本地 1 笔待处理订单在交易所已不存在，已标记为过期。', kv: [['action', 'mark expired'], ['orders', '1']], account: 'longbridge' }),
+      mk('09:49:30', 'SYS', 'sys', 'reconcile/resolved', { status: 'no diff', tone: 'ok', meta: '挂单 0 · 持仓 1', body: '差异已收敛；本地状态与交易所一致。', kv: [['diff', '0'], ['positions', '1']], account: 'longbridge' }),
+      mk('09:50:00', 'YOU', 'action', '入金 · Binance', { side: 'user', status: 'completed', tone: 'ok', meta: 'Binance 永续 · USDT', body: '补足保证金，保持可用资金 > 20%。', kv: [['amount', '$2,000'], ['available', '$9,912.40']], account: 'binance', priority: 'high' }),
       mk('09:55:00', 'YOU', 'session', '暂停执行', { side: 'user', status: 'paused', tone: 'warn', meta: '所有执行器 · 手动', body: '观察港股开盘波动，暂停新开仓。', kv: [['scope', 'all'], ['reason', 'manual']], priority: 'high' }),
-      mk('09:55:01', 'SYS', 'session', 'session/paused', { status: 'paused', tone: 'warn', meta: 'agent session · 手动', body: '暂停期间仍保留保护单与对账。' }),
+      mk('09:55:01', 'SYS', 'session', 'session/paused', { status: 'paused', tone: 'warn', meta: '执行会话 · 手动', body: '暂停期间仍保留保护单与对账。' }),
       mk('09:56:00', 'YOU', 'session', '恢复执行', { side: 'user', status: 'running', tone: 'ok', meta: '所有执行器 · 手动', body: '波动收敛，恢复新开仓与保护单监控。', kv: [['scope', 'all']], priority: 'high' }),
-      mk('09:56:01', 'SYS', 'session', 'session/resumed', { status: 'running', tone: 'ok', meta: 'agent session · 手动' }),
-      mk('09:58:00', 'AGENT', 'agent', 'order.place · Binance', { status: 'filled', tone: 'ok', meta: 'market reduceOnly · a-7f3c', body: '市价减仓 0.02 BTC，降低隔夜敞口。', kv: [['side', 'SELL'], ['filled', '0.02 @ 68,100'], ['fee', '$0.68']], fill: 100, account: 'binance', priority: 'high' }),
+      mk('09:56:01', 'SYS', 'session', 'session/resumed', { status: 'running', tone: 'ok', meta: '执行会话 · 手动' }),
+      mk('09:58:00', 'AGENT', 'agent', 'order.place · Binance', { status: 'filled', tone: 'ok', meta: '市价只减仓 · a-7f3c', body: '市价减仓 0.02 BTC，降低隔夜敞口。', kv: [['side', 'SELL'], ['filled', '0.02 @ 68,100'], ['fee', '$0.68']], fill: 100, account: 'binance', priority: 'high' }),
       mk('09:58:01', 'VENUE', 'venue', 'order/fill · Binance', { status: 'filled', tone: 'ok', meta: '0.02 @ 68,100', kv: [['fee', '$0.68'], ['liquidity', 'maker']], account: 'binance', priority: 'high' }),
       mk('10:00:00', 'OBS', 'observ', 'market/observation', { meta: 'BTCUSDT · 1m · 68,260.0', kv: [['source', 'binance-ws'], ['vol', '1.6×']], priority: 'low', account: 'binance' }),
-      mk('10:01:00', 'SYS', 'sys', 'risk/limit', { status: 'pass', tone: 'ok', meta: 'leverage 1.0 · margin 12%', kv: [['hardCap', '$30,000'], ['used', '$3,421']], priority: 'low', account: 'binance' }),
-      mk('10:02:00', 'YOU', 'action', '撤单 · BTCUSDT', { side: 'user', status: 'accepted', tone: 'ok', meta: 'a-7f3b · remaining 0.02', body: '取消剩余挂单，避免行情回落时被动成交。', kv: [['remaining', '0.02'], ['price', '68,420.0']], account: 'binance', priority: 'high' }),
-      mk('10:02:01', 'VENUE', 'venue', 'venue/call · Binance', { status: 'canceled', tone: 'warn', meta: 'DELETE /fapi/v1/order · 12 ms', kv: [['orderId', '123456812'], ['remaining', '0.02']], account: 'binance' }),
+      mk('10:01:00', 'SYS', 'sys', 'risk/limit', { status: 'pass', tone: 'ok', meta: '杠杆 1.0 倍 · 保证金占用 12%', kv: [['hardCap', '$30,000'], ['used', '$3,421']], priority: 'low', account: 'binance' }),
+      mk('10:02:00', 'YOU', 'action', '撤单 · BTCUSDT', { side: 'user', status: 'accepted', tone: 'ok', meta: 'a-7f3b · 剩余 0.02', body: '取消剩余挂单，避免行情回落时被动成交。', kv: [['remaining', '0.02'], ['price', '68,420.0']], account: 'binance', priority: 'high' }),
+      mk('10:02:01', 'VENUE', 'venue', 'venue/call · Binance', { status: 'canceled', tone: 'warn', meta: '撤单请求 · 12 毫秒', kv: [['orderId', '123456812'], ['remaining', '0.02']], account: 'binance' }),
       mk('10:03', 'TURN', 'turn', 'Turn 3', { meta: '10:03 · 港股 T+0 队列', priority: 'high' }),
       mk('10:03:00', 'OBS', 'observ', 'market/observation', { meta: '0700.HK · 1m · 380.20', kv: [['venue', 'longbridge'], ['lot', '100'], ['spread', '0.20']], priority: 'low', account: 'longbridge' }),
-      mk('10:04:00', 'SYS', 'sys', 'heartbeat', { note: '12 个心跳 turn · 无 action / order / trigger · 10:03–10:15', priority: 'low' }),
+      mk('10:04:00', 'SYS', 'sys', 'heartbeat', { note: '12 次心跳，没有异常事件 · 10:03–10:15', priority: 'low' }),
       mk('10:05:00', 'SYS', 'sys', 'reconcile · Binance', { status: 'no diff', tone: 'ok', meta: 'open orders 1 · positions 1', body: '本地日志与交易所快照一致，差异 0。', kv: [['orders', '1'], ['positions', '1']], account: 'binance' }),
-      mk('10:06:30', 'SYS', 'sys', 'order/expired · Longbridge', { status: 'EXPIRED', tone: 'warn', meta: 'GTC · 0700.HK · 100', body: '超过 TIF 有效期，自动过期；不会重复提交。', kv: [['reason', 'tif-expired'], ['remaining', '100']], account: 'longbridge' }),
-      mk('10:07:00', 'ERR', 'error', 'stream/disconnected', { status: 'retry 1/3', tone: 'bad', meta: 'binance-ws · code 1006', body: '行情流断开，正在重连；订单通道不受影响。', kv: [['fallback', 'cache'], ['backoff', '1s']], account: 'binance', priority: 'high' }),
-      mk('10:07:02', 'SYS', 'sys', 'stream/reconnected', { status: 'ok', tone: 'ok', meta: 'binance-ws · 1.2s', body: '行情流恢复；重放最近 3 根 1m bar。', kv: [['gap', 'no'], ['bars', '3']], account: 'binance' }),
-      mk('10:08:00', 'ERR', 'error', 'order/rejected · Binance', { status: 'rejected', tone: 'bad', meta: 'post-only would cross', body: '订单被拒，未影响仓位；调整价格后可重试。', kv: [['code', 'post-only-cross'], ['price', '68,420.0']], account: 'binance', priority: 'high' }),
-      mk('10:10:00', 'SYS', 'sys', 'protective/updated', { status: 'armed', tone: 'warn', meta: 'stop 67,800 → 68,050', body: '跟踪止损上移，锁定部分利润。', kv: [['trigger', '68,050'], ['qty', '0.05 BTC']], account: 'binance' }),
+      mk('10:06:30', 'SYS', 'sys', 'order/expired · Longbridge', { status: 'EXPIRED', tone: 'warn', meta: '0700.HK · 100 股', body: '超过有效期，自动过期；不会重复提交。', kv: [['reason', 'tif-expired'], ['remaining', '100']], account: 'longbridge' }),
+      mk('10:07:00', 'ERR', 'error', 'stream/disconnected', { status: 'retry 1/3', tone: 'bad', meta: 'Binance 行情 · 重试 1/3', body: '行情流断开，正在重连；订单通道不受影响。', kv: [['fallback', 'cache'], ['backoff', '1s']], account: 'binance', priority: 'high' }),
+      mk('10:07:02', 'SYS', 'sys', 'stream/reconnected', { status: 'ok', tone: 'ok', meta: 'Binance 行情 · 中断 1.2 秒', body: '行情流恢复；重放最近 3 根 1m bar。', kv: [['gap', 'no'], ['bars', '3']], account: 'binance' }),
+      mk('10:08:00', 'ERR', 'error', 'order/rejected · Binance', { status: 'rejected', tone: 'bad', meta: '只挂单设置冲突', body: '订单会立即成交，不符合只挂单设置，已拒绝；未影响仓位。', kv: [['code', 'post-only-cross'], ['price', '68,420.0']], account: 'binance', priority: 'high' }),
+      mk('10:10:00', 'SYS', 'sys', 'protective/updated', { status: 'armed', tone: 'warn', meta: '止损 67,800 → 68,050', body: '跟踪止损上移，锁定部分利润。', kv: [['trigger', '68,050'], ['qty', '0.05 BTC']], account: 'binance' }),
       mk('10:12:00', 'OBS', 'observ', 'market/observation', { meta: '0700.HK · 1m · 380.40', kv: [['venue', 'longbridge'], ['tick', '380.38']], priority: 'low', account: 'longbridge' }),
-      mk('10:13:00', 'YOU', 'action', '手动调整止损 · BTCUSDT', { side: 'user', status: 'accepted', tone: 'ok', meta: 'Binance Perp · protective a-7f3d', body: '把保护单止损从 68,050 上移到 68,100，锁定更多利润。', kv: [['trigger', '68,100'], ['qty', '0.05 BTC']], account: 'binance', priority: 'high' }),
-      mk('10:14:00', 'SYS', 'sys', 'checkpoint/saved', { status: 'ok', tone: 'ok', meta: 'checkpoint.json · 4.2 KB', kv: [['positions', '2'], ['orders', '2']], priority: 'low' }),
-      mk('10:14:00', 'AUTO', 'auto', 'order.place · Longbridge', { id: 'order-lb-queued', approvalId: 'lb-0700', status: 'QUEUED', tone: 'warn', meta: '0700.HK · BUY 100 · limit 380.20', body: '定时规则在 10:14 触发；港股 T+0 队列，lot size 100。', kv: [['venue', 'longbridge'], ['account', 'HK-01'], ['tif', 'DAY'], ['approval', '待审批']], account: 'longbridge', priority: 'high' }),
+      mk('10:13:00', 'YOU', 'action', '手动调整止损 · BTCUSDT', { side: 'user', status: 'accepted', tone: 'ok', meta: 'Binance 永续 · 保护单 a-7f3d', body: '把保护单止损从 68,050 上移到 68,100，锁定更多利润。', kv: [['trigger', '68,100'], ['qty', '0.05 BTC']], account: 'binance', priority: 'high' }),
+      mk('10:14:00', 'SYS', 'sys', 'checkpoint/saved', { status: 'ok', tone: 'ok', meta: '检查点文件 · 4.2 KB', kv: [['positions', '2'], ['orders', '2']], priority: 'low' }),
+      mk('10:14:00', 'AUTO', 'auto', 'order.place · Longbridge', { id: 'order-lb-queued', approvalId: 'lb-0700', status: 'QUEUED', tone: 'warn', meta: '0700.HK · 买入 100 股 · 限价 380.20', body: '定时规则在 10:14 触发；港股 T+0 队列，lot size 100。', kv: [['venue', 'longbridge'], ['account', 'HK-01'], ['tif', 'DAY'], ['approval', '待审批']], account: 'longbridge', priority: 'high' }),
       mk('10:14:01', 'SYS', 'sys', 'approval/request', { id: 'approval-request', approvalId: 'lb-0700', status: '待审批', tone: 'warn', meta: 'Longbridge · HK$38,020 > HK$30,000', body: '超过本会话单笔上限；批准只对这一次生效。', kv: [['approval', 'human'], ['expires', '10:30']], account: 'longbridge', priority: 'high' }),
-      mk('10:14:50', 'SYS', 'sys', 'heartbeat', { note: '6 个心跳 turn · 等待审批中', priority: 'low' }),
+      mk('10:14:50', 'SYS', 'sys', 'heartbeat', { note: '6 次心跳，等待审批中', priority: 'low' }),
       mk('10:14:55', 'SYS', 'session', 'session/active', { status: 'running', tone: 'ok', meta: '等待 Longbridge 审批', body: '执行器保持运行；审批卡在底部下单页。' }),
       mk('10:15:00', 'YOU', 'action', '等待审批 · Longbridge', { side: 'user', status: '等待', tone: 'warn', meta: '0700.HK · 单笔', body: '先别提交，等我看一下 0700.HK 的开盘价。', kv: [['scope', '单笔'], ['expires', '10:30']], account: 'longbridge', priority: 'high' }),
     ];
@@ -1314,32 +1352,152 @@
 
     const chatFiltered = () => chatEvents.filter((event) => event.account === 'all' || selectedAccounts.has(event.account));
 
-    const statusOf = (event) => event.status === '' ? '' : `<span class="pill ${event.tone}">${event.status}</span>`;
-    const kvOf = (event) => event.kv.length === 0 ? '' : `<div class="chat-kv">${event.kv.map(([key, value]) => `<span><b>${key}</b>${value}</span>`).join('')}</div>`;
-    const fillOf = (event) => event.fill === undefined ? '' : `<div class="fill-line"><span>${event.fill}%</span><span class="bar"><i style="width:${event.fill}%"></i></span></div>`;
-    const footOf = (event) => event.foot.length === 0 ? '' : `<div class="chat-foot">${event.foot.map((label) => `<button class="mini" type="button">${label}</button>`).join('')}</div>`;
-
-    const renderUserEvent = (event) => {
-      const compact = chatMode === 'compact';
-      return `<article class="chat-user ${compact ? 'is-compact' : ''}">
-        <div class="chat-user-head"><span>YOU</span><span class="chat-time">${event.time}</span></div>
-        <div class="chat-user-title">${event.title} ${statusOf(event)}</div>
-        ${event.meta === '' ? '' : `<div class="chat-user-meta">${event.meta}</div>`}
-        ${event.body === '' ? '' : `<div class="chat-user-body">${event.body}</div>`}
-        ${compact ? '' : kvOf(event) + footOf(event)}
-      </article>`;
+    const naturalTitle = (event) => {
+      const raw = event.title;
+      if (raw.startsWith('Turn ')) return `第 ${raw.slice(5)} 轮`;
+      const fixed = {
+        'session/created': '执行会话已创建',
+        'session/connected': '执行会话已连接',
+        'strategy/attached': '策略已挂载',
+        'account/snapshot': '账户快照已读取',
+        'venue/call · Binance Perp': '已接收订单',
+        'order/partial · Binance': '部分成交',
+        'signal/EMA cross': 'EMA 金叉，准备加仓',
+        'risk/assess': '风险检查通过',
+        'order/fill · Binance': '成交回报',
+        'protective/armed': '保护单已挂出',
+        'funding/settled': '资金费已结算',
+        'venue/call · Longbridge': 'Longbridge 下单超时',
+        'reconcile/scheduled': '已安排 Longbridge 对账',
+        'reconcile · Longbridge': 'Longbridge 对账发现差异',
+        'reconcile/resolved': 'Longbridge 对账完成',
+        '入金 · Binance': '向 Binance 入金',
+        '暂停执行': '暂停执行',
+        'session/paused': '执行已暂停',
+        '恢复执行': '恢复执行',
+        'session/resumed': '执行已恢复',
+        'risk/limit': '风险额度正常',
+        '撤单 · BTCUSDT': '撤销 BTCUSDT 挂单',
+        'reconcile · Binance': 'Binance 对账完成',
+        'order/expired · Longbridge': 'Longbridge 订单已过期',
+        'stream/disconnected': 'Binance 行情连接中断，正在重连',
+        'stream/reconnected': 'Binance 行情已恢复',
+        'order/rejected · Binance': 'Binance 订单被拒绝',
+        'protective/updated': '保护单止损已上移',
+        'checkpoint/saved': '会话检查点已保存',
+        'order.place · Longbridge': 'Longbridge 买单已排队',
+        'approval/request': '需要你批准 Longbridge 买单',
+        'session/active': '执行会话保持运行',
+        'heartbeat': '连接正常',
+        '手动补仓 · BTCUSDT': '手动补仓 BTCUSDT',
+        '改价 · BTCUSDT': '调整 BTCUSDT 挂单',
+        '手动调整止损 · BTCUSDT': '调整 BTCUSDT 保护单',
+        '等待审批 · Longbridge': '等待审批',
+        'order/fill · Longbridge': '成交回报',
+      };
+      if (fixed[raw] !== undefined) return raw === 'funding/settled' ? `资金费已结算 ${event.status}` : fixed[raw];
+      if (raw === 'market/observation') {
+        const symbol = event.meta.split(' · ')[0];
+        return `${symbol === '' ? '' : symbol + ' '}行情更新`;
+      }
+      if (raw === 'order.place · Binance') return event.meta.includes('market') ? '市价减仓 0.02 BTC' : '买入 0.05 BTC';
+      if (raw === 'venue/call · Binance') return event.status === 'replaced' ? '改单完成' : '撤单完成';
+      if (raw.startsWith('批准')) return '批准本次买入';
+      if (raw.startsWith('拒绝')) return '拒绝本次买入';
+      return '执行更新';
     };
 
-    const renderLeftEvent = (event) => {
-      if (event.kind === 'turn') return `<div class="chat-turn"><b>${event.title}</b><span>${event.meta}</span></div>`;
-      if (event.note !== '') return `<div class="chat-note">${event.note}</div>`;
-      const oneLine = chatMode === 'compact';
-      const folded = chatMode === 'balanced' && event.priority === 'normal';
-      const head = `<div class="chat-card-head"><span class="actor">${event.actor}</span><div class="chat-card-title"><div class="name">${event.title} ${statusOf(event)}</div>${oneLine ? '' : `<div class="meta">${event.meta}</div>`}</div><span class="chat-time">${event.time}</span></div>`;
-      if (oneLine) return `<article class="chat-card kind-${event.kind} is-one-line">${head}</article>`;
-      const body = `${event.body === '' ? '' : `<div class="thesis">${event.body}</div>`}${kvOf(event)}${fillOf(event)}`;
-      if (folded) return `<article class="chat-card kind-${event.kind}">${head}<details class="chat-details"><summary>详情</summary><div class="chat-body">${body}</div></details></article>`;
-      return `<article class="chat-card kind-${event.kind}">${head}<div class="chat-body">${body}</div>${footOf(event)}</article>`;
+    const naturalStatus = (event) => {
+      if (event.status === '') return '';
+      const statuses = {
+        accepted: '已受理', ack: '已接收', partial: '部分成交', replaced: '已改单', canceled: '已撤单',
+        filled: '已成交', FILLED: '已成交', REJECTED: '已拒绝', QUEUED: '排队中', armed: '已挂出', pass: '通过', long: '看多',
+        running: '运行中', paused: '已暂停', rejected: '已拒绝', EXPIRED: '已过期', timeout: '超时',
+        'retry 1/3': '重试 1/3', 'no diff': '无差异', '1 diff': '1 笔差异', ok: '正常',
+        paper: '模拟盘', completed: '已完成', '1:1': '已连接', '-$0.41': '-$0.41', 'EMA 20/60': 'EMA 20/60',
+      };
+      return statuses[event.status] ?? event.status;
+    };
+
+    const actorLabel = (event) => {
+      if (event.actor === 'AGENT') return 'Agent';
+      if (event.actor === 'VENUE') return event.account === 'longbridge' ? 'Longbridge' : 'Binance';
+      if (event.actor === 'AUTO') return '自动执行';
+      if (event.actor === 'OBS') return '行情';
+      if (event.actor === 'SYS') return '系统';
+      if (event.actor === 'ERR') return '异常';
+      if (event.actor === 'SESS') return '会话';
+      if (event.actor === 'YOU') return '你';
+      return '事件';
+    };
+
+    const naturalBrief = (event) => {
+      if (event.body !== '') return event.body;
+      const raw = event.title;
+      if (raw.includes('venue/call · Binance Perp')) return '订单已接收，等待成交。';
+      if (raw.includes('venue/call · Binance')) return event.status === 'replaced' ? '挂单价格已调整。' : '剩余挂单已撤销。';
+      if (raw.includes('order/partial')) return '已部分成交，剩余挂单继续等待。';
+      if (raw.includes('order/fill')) return event.meta;
+      if (raw.includes('venue/call · Longbridge')) return '下单请求超时，已安排对账。';
+      return event.meta === '' ? naturalTitle(event) : event.meta;
+    };
+
+    const statusMark = (event, showText) => {
+      const text = naturalStatus(event);
+      if (text === '') return '';
+      const tone = event.tone === '' ? 'info' : event.tone;
+      if (showText) return `<span class="aside-status ${tone}">${text}</span>`;
+      return `<span class="status-dot ${tone}" title="${text}" aria-label="${text}"></span>`;
+    };
+
+    const KV_LABELS = {
+      close: '收盘', atr: 'ATR', confidence: '置信度', side: '方向', qty: '数量', limit: '限价',
+      filled: '成交', fee: '手续费', remaining: '剩余', price: '价格', trigger: '触发价',
+      source: '来源', bar: 'K 线', gap: '缺口', tick: '最新', venue: '执行器', account: '账户',
+      tif: '有效期', approval: '审批', orderId: '订单号', clientOrderId: '客户端单号',
+      status: '状态', avg: '均价', liquidity: '流动性', amount: '金额', available: '可用',
+      scope: '范围', reason: '原因', oldOrderId: '原订单号', newOrderId: '新订单号',
+      code: '错误码', positions: '持仓', orders: '挂单', action: '动作', diff: '差异',
+      expires: '过期', backoff: '退避', retry: '重试', fallback: '降级', bars: 'K 线数',
+      rate: '费率', position: '仓位', leverage: '杠杆', margin: '保证金', rule: '规则',
+      hardCap: '上限', used: '已用', lot: '每手', vol: '成交量', reduceOnly: '只减仓',
+      decidedBy: '决定人', spread: '价差',
+    };
+
+    const kvOf = (event, limit) => {
+      const rows = limit === undefined ? event.kv : event.kv.slice(0, limit);
+      if (rows.length === 0) return '';
+      return `<div class="bubble-kv">${rows.map(([key, value]) => `<span><b>${KV_LABELS[key] ?? key}</b>${value}</span>`).join('')}</div>`;
+    };
+    const fillOf = (event) => event.fill === undefined ? '' : `<div class="fill-line"><span>${event.fill}%</span><span class="bar"><i style="width:${event.fill}%"></i></span></div>`;
+    const footOf = (event) => event.foot.length === 0 ? '' : `<div class="bubble-foot">${event.foot.map((label) => `<button class="mini" type="button">${label}</button>`).join('')}</div>`;
+
+    const renderBubble = (event) => {
+      const isUser = event.side === 'user';
+      const role = isUser ? 'user' : event.actor === 'AGENT' ? 'agent' : event.actor === 'VENUE' ? 'venue' : 'auto';
+      const compact = chatMode === 'compact';
+      const showStatus = chatMode !== 'compact';
+      const aside = isUser
+        ? `<div class="chat-aside"><div class="aside-head"><span class="aside-who">${naturalTitle(event)}</span><span class="aside-time">${event.time}</span>${statusMark(event, showStatus)}</div></div>`
+        : `<div class="chat-aside"><div class="aside-head"><span class="aside-who">${actorLabel(event)}</span><span class="aside-time">${event.time}</span>${statusMark(event, showStatus)}</div><div class="aside-evt">${naturalTitle(event)}</div></div>`;
+      const meta = chatMode === 'detailed' && event.meta !== '' ? `<div class="bubble-meta">${event.meta}</div>` : '';
+      const brief = naturalBrief(event);
+      const kvLimit = chatMode === 'detailed' ? undefined : chatMode === 'balanced' && !isUser ? 2 : 0;
+      const kv = kvLimit === 0 ? '' : kvOf(event, kvLimit);
+      const fill = chatMode === 'compact' ? '' : fillOf(event);
+      const foot = chatMode === 'detailed' ? footOf(event) : '';
+      const showBrief = !(chatMode === 'detailed' && brief === event.meta);
+      const bubble = `<div class="chat-bubble">${meta}${showBrief && brief !== '' ? `<div class="bubble-text">${brief}</div>` : ''}${kv}${fill}${foot}</div>`;
+      return `<div class="chat-line ${isUser ? 'user' : 'event'} ${role}${compact ? ' is-compact' : ''}">${isUser ? aside + bubble : bubble + aside}</div>`;
+    };
+
+    const renderNotice = (event) => {
+      if (event.note !== '') {
+        return `<div class="chat-notice"><span class="notice-dot"></span><span class="notice-text">${event.note}</span><span class="notice-time">${event.time}</span></div>`;
+      }
+      const kind = event.actor === 'ERR' ? 'is-error' : event.actor === 'SESS' ? 'is-session' : event.actor === 'OBS' ? 'is-observation' : '';
+      const detail = chatMode === 'detailed' ? (event.body || event.meta) : chatMode === 'balanced' && event.actor === 'ERR' ? event.body : '';
+      return `<div class="chat-notice ${kind}"><span class="notice-dot"></span><span class="notice-text">${naturalTitle(event)}</span><span class="notice-time">${event.time}</span>${detail === '' ? '' : `<span class="notice-detail">${detail}</span>`}</div>`;
     };
 
     const renderApproval = (events) => {
@@ -1351,25 +1509,34 @@
       const time = decision?.time ?? events[events.length - 1]?.time ?? '';
       const body = pending
         ? '超过单笔上限 HK$30,000；批准只对这一次生效。'
-        : `${approved ? '已批准' : '已拒绝'}，${approved ? '成交 100 股 @ 380.20' : '不写入 venue'}；由 YOU 于 ${decision.time} ${approved ? '批准' : '拒绝'}。`;
-      const head = `<div class="chat-card-head"><span class="actor">SYS</span><div class="chat-card-title"><div class="name">审批 · 0700.HK 买单 <span class="pill ${tone}">${status}</span></div><div class="meta">Longbridge · HK$38,020 · limit 380.20</div></div><span class="chat-time">${time}</span></div>`;
+        : `${approved ? '已批准' : '已拒绝'}，${approved ? '成交 100 股 @ 380.20' : '不会提交到交易所'}；由你于 ${decision.time} ${approved ? '批准' : '拒绝'}。`;
       const details = chatMode === 'balanced'
-        ? `<details class="chat-details"><summary>审批过程</summary><div class="chat-body">${events.map((event) => `<div class="chat-mini"><span>${event.time}</span><b>${event.actor}</b><span>${event.title}</span>${statusOf(event)}</div>`).join('')}</div></details>`
+        ? `<details class="approval-details"><summary>审批过程</summary><div class="chat-fold-body">${events.map((event) => `<div class="chat-mini"><span class="mini-time">${event.time}</span><b>${actorLabel(event)}</b><span class="mini-text">${naturalTitle(event)}</span><span class="mini-status">${naturalStatus(event)}</span></div>`).join('')}</div></details>`
         : '';
-      const bodyHtml = chatMode === 'compact' ? '' : `<div class="chat-body"><div class="thesis">${body}</div></div>`;
-      return `<article class="chat-card kind-auto is-approval ${approved ? 'is-approved' : ''} ${!pending && !approved ? 'is-rejected' : ''}">${head}${bodyHtml}${details}</article>`;
+      const bodyHtml = chatMode === 'compact' ? '' : `<div class="approval-body">${body}</div>`;
+      const aside = `<div class="chat-aside"><div class="aside-head"><span class="aside-who">审批</span><span class="aside-time">${time}</span></div></div>`;
+      const bubble = `<div class="chat-bubble"><div class="approval-head"><span class="approval-title">0700.HK 买单</span><span class="pill ${tone}">${status}</span></div><div class="approval-meta">Longbridge · HK$38,020 · 限价 380.20</div>${bodyHtml}${details}</div>`;
+      return `<div class="chat-line event approval ${approved ? 'is-approved' : ''} ${!pending && !approved ? 'is-rejected' : ''}">${bubble}${aside}</div>`;
     };
 
-    const renderEvent = (event) => event.side === 'user' ? renderUserEvent(event) : renderLeftEvent(event);
+    const renderEvent = (event) => {
+      if (event.kind === 'turn') return `<div class="chat-turn"><b>${naturalTitle(event)}</b><span>${event.meta.replace('session 建立', '会话建立')}</span></div>`;
+      if (event.side === 'user' || event.actor === 'AGENT' || event.actor === 'VENUE' || event.actor === 'AUTO') return renderBubble(event);
+      return renderNotice(event);
+    };
 
     const renderGroup = (events) => {
-      const label = chatMode === 'compact' ? '过程事件' : '低优先级事件';
-      const rows = events.map((event) => `<div class="chat-mini"><span>${event.time}</span><b>${event.actor}</b><span>${event.title}</span>${statusOf(event)}</div>`).join('');
-      return `<details class="chat-fold"><summary>已折叠 ${events.length} 条${label}</summary><div class="chat-fold-body">${rows}</div></details>`;
+      const rows = events.map((event) => `<div class="chat-mini"><span class="mini-time">${event.time}</span><b>${actorLabel(event)}</b><span class="mini-text">${naturalTitle(event)}</span><span class="mini-status">${naturalStatus(event)}</span></div>`).join('');
+      return `<details class="chat-fold"><summary>已折叠 ${events.length} 条过程</summary><div class="chat-fold-body">${rows}</div></details>`;
     };
 
     const buildChatItems = (events) => {
-      const foldPriority = chatMode === 'compact' ? ['normal', 'low'] : chatMode === 'balanced' ? ['low'] : [];
+      const isBubbleEvent = (event) => event.side === 'user' || event.actor === 'AGENT' || event.actor === 'VENUE' || event.actor === 'AUTO';
+      const shouldFold = (event) => {
+        if (chatMode === 'compact') return event.priority !== 'high';
+        if (chatMode === 'balanced') return event.priority === 'low' || (!isBubbleEvent(event) && event.priority === 'normal');
+        return false;
+      };
       const approvalEvents = chatMode === 'detailed' ? [] : events.filter((event) => event.approvalId === 'lb-0700');
       const approvalAnchor = approvalEvents.length > 0 ? approvalEvents[approvalEvents.length - 1] : null;
       let approvalInserted = false;
@@ -1382,7 +1549,7 @@
           if (event === approvalAnchor && !approvalInserted) { flush(); items.push({ type: 'approval', events: approvalEvents }); approvalInserted = true; }
           return;
         }
-        if (event.side !== 'user' && foldPriority.includes(event.priority)) buffer.push(event);
+        if (shouldFold(event)) buffer.push(event);
         else { flush(); items.push({ type: 'event', event }); }
       });
       flush();
@@ -1564,7 +1731,7 @@
       chatEvents.push(mk('10:15:02', 'YOU', 'action', approved ? '批准本次' : '拒绝', {
         side: 'user', status: approved ? '已批准' : '已拒绝', tone: approved ? 'ok' : 'bad',
         meta: 'Longbridge 0700.HK · 单笔', body: approved ? '买入 100 股 0700.HK · limit 380.20' : '不写入 venue',
-        kv: [['outcome', approved ? '仅本次' : '拒绝'], ['decidedBy', 'YOU'], ['scope', '单笔']],
+        kv: [['outcome', approved ? '仅本次' : '拒绝'], ['decidedBy', '你'], ['scope', '单笔']],
         account: 'longbridge', priority: 'high', approvalId: 'lb-0700', approvalDecision: true,
       }));
       if (approved) {
