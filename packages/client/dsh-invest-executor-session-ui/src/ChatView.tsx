@@ -239,11 +239,18 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView): ChatR
     };
     case 'turn/start': return {
       ...base, kind: 'turn', title: `第 ${scalar(data['turn']) || '—'} 轮`, event: '轮次',
-      ...(scalar(data['barCount']) === '' ? {} : { meta: [`bar ${scalar(data['barCount'])}`] }),
+      meta: metaOf([
+        new Date(event.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }),
+        text(data['cause']) === 'bar' ? 'bar 触发' : text(data['cause']) === 'schedule' ? '按时钟推进' : '',
+        scalar(data['barCount']) === '' ? '' : `${scalar(data['barCount'])} 根 bar`,
+      ]),
     };
     case 'turn/end': return {
       ...base, kind: 'turn', title: `第 ${scalar(data['turn']) || '—'} 轮结束`, event: '轮次',
-      ...(reasonText(data['reason']) === '' ? {} : { meta: [reasonText(data['reason'])] }),
+      meta: metaOf([
+        new Date(event.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }),
+        reasonText(data['reason']),
+      ]),
     };
     case 'step/start': return {
       ...base, kind: 'agent', title: `Agent 开始第 ${scalar(data['step']) || '—'} 步`, event: '步骤',
@@ -553,7 +560,6 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
     <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind="system" data-align="start" data-density={mode} data-tone={row.tone ?? 'muted'}>
       <div className="dsh-invest-executor-session-chat-notice" data-chat-notice data-tone={row.tone ?? 'muted'}>
         <span className="dsh-invest-executor-session-chat-notice-dot" aria-hidden="true" />
-        {row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-notice-actor">{row.event}</span>}
         <span className="dsh-invest-executor-session-chat-notice-text" data-chat-title>{row.title}</span>
         {row.body === undefined || mode === 'compact' ? null : <span className="dsh-invest-executor-session-chat-notice-detail">{row.body}</span>}
         <time className="dsh-invest-executor-session-chat-notice-time">{timeOf(row.time)}</time>
