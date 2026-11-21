@@ -56,7 +56,9 @@ export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOpti
           ...(options.approval === undefined ? {} : { approval: options.approval }),
         });
         entries.set(handle.id, { clock, loop });
-        loop.start(handle.header.clock.schedule, { catchUp, lastTickAt: seed.lastTickAt, tickSeq: seed.tickSeq });
+        if (!seed.terminal) {
+          loop.start(handle.header.clock.schedule, { catchUp, lastTickAt: seed.lastTickAt, tickSeq: seed.tickSeq });
+        }
       } catch (error) {
         entries.delete(handle.id);
         options.onError?.(handle.id, error);
