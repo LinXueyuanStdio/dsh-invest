@@ -15,7 +15,7 @@ export function kindLabel(t: Translate, kind: string): string {
 }
 
 function capitalized(value: string): string {
-  return value === '' ? value : value[0]!.toUpperCase() + value.slice(1);
+  return typeof value !== 'string' || value === '' ? '' : value[0]!.toUpperCase() + value.slice(1);
 }
 
 /** 执行器名字：只用 pluginId 的展示形态，不掺账户/模式。 */

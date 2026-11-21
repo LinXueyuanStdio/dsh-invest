@@ -9,6 +9,8 @@
  * @module e2e/trading/helpers
  */
 
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 
 /** 当前这次运行的、带 token 的 DSH 地址（由 scripts/e2e.mjs 注入）。 */
@@ -627,4 +629,58 @@ export async function closeInbox(page: Page): Promise<void> {
   if (!(await dialog.isVisible().catch(() => false))) return;
   await page.getByTestId('activity-dialog-close').click({ timeout: 8000 });
   await expect(dialog).toBeHidden({ timeout: 8_000 });
+}
+
+/** 从 e2e 的隔离 home 读 CLI token；读不到时返回 undefined，由调用方决定 skip。 */
+export async function readCliToken(): Promise<string | undefined> {
+  const home = process.env['DSH_E2E_HOME'];
+  if (home === undefined || home === '') return undefined;
+  const dir = join(home, 'invest', 'hosts');
+  const file = (await readdir(dir).catch(() => [])).find((entry) => entry.endsWith('.json'));
+  if (file === undefined) return undefined;
+  try {
+    return (JSON.parse(await readFile(join(dir, file), 'utf8')) as { token?: string }).token;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 用当前 `session.create` 动作建一条会写 JSONL 的执行会话。
+ * 旧 `/trading/sessions` 返回的 id 与 JSONL 文件不是同一个，页面会 404。
+ */
+export async function seedJsonlSession(page: Page, name: string, slugPrefix: string): Promise<{ strategyId: string; executorSessionId: string; agentSessionId: string }> {
+  const token = await readCliToken();
+  if (token === undefined) throw new Error('缺少 CLI token，无法 seed JSONL 会话');
+  return page.evaluate(async ({ name, slugPrefix, token }) => {
+    const prefix = 'dsh-invest:session-workspace:';
+    const key = Object.keys(localStorage).find((entry) => entry.startsWith(prefix));
+    const agentSessionId = key === undefined ? '' : key.slice(prefix.length);
+    const headers = {
+      'content-type': 'application/json',
+      ...(agentSessionId === '' ? {} : { 'x-dsh-invest-session': agentSessionId }),
+      'x-dsh-invest-token': token,
+    };
+    const state = await (await fetch('/dsh-invest/trading/state', { headers })).json() as { strategies: { revision: number } };
+    const suffix = Math.random().toString(36).slice(2, 8);
+    const strategyId = `${slugPrefix}-${suffix}`;
+    const created = await fetch('/dsh-invest/trading/strategies', {
+      method: 'POST', headers,
+      body: JSON.stringify({ id: strategyId, slug: strategyId, name, createdAt: Date.now(), updatedAt: Date.now(), riskRuleId: 'full-access', baseRevision: state.strategies.revision }),
+    });
+    if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
+    const session = await fetch('/dsh-invest/actions/session.create', {
+      method: 'POST', headers,
+      body: JSON.stringify({
+        args: { strategyId, name, riskRuleId: 'full-access', accounts: [{ executorId: 'paper:binance:spot', initialCash: 10000 }] },
+        sessionId: agentSessionId,
+      }),
+    });
+    if (!session.ok) throw new Error(`session ${session.status}: ${await session.text()}`);
+    const body = await session.json() as { ok?: boolean; result?: { id?: string; executorSessionId?: string }; message?: string };
+    if (body.ok !== true) throw new Error(`session action: ${body.message ?? 'failed'}`);
+    const executorSessionId = body.result?.id ?? body.result?.executorSessionId ?? '';
+    if (executorSessionId === '') throw new Error('session action 没有返回 id');
+    return { strategyId, executorSessionId, agentSessionId };
+  }, { name, slugPrefix, token });
 }

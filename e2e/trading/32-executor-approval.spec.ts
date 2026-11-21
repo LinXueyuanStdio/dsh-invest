@@ -1,39 +1,11 @@
 /** US-EXEC-APPROVAL：真实执行会话上注入 pending approval，验证审批卡与 allow 请求。 */
 import { expect, test } from '@playwright/test';
-import { openTrading, unique } from './helpers.ts';
+import { openTrading, seedJsonlSession, unique } from './helpers.ts';
 
 test('审批卡出现，批准请求打到 host，随后 composer 折叠', async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   await openTrading(page);
-  const seeded = await page.evaluate(async (name) => {
-    const keys = Object.keys(localStorage);
-    const prefix = 'dsh-invest:session-workspace:';
-    const key = keys.find((entry) => entry.startsWith(prefix));
-    const agentSessionId = key === undefined ? '' : key.slice(prefix.length);
-    const headers = { 'content-type': 'application/json', ...(agentSessionId === '' ? {} : { 'x-dsh-invest-session': agentSessionId }) };
-    const state = await (await fetch('/dsh-invest/trading/state', { headers })).json() as { strategies: { revision: number } };
-    const suffix = Math.random().toString(36).slice(2, 8);
-    const strategyId = `e2e-approval-${suffix}`;
-    const created = await fetch('/dsh-invest/trading/strategies', {
-      method: 'POST', headers,
-      body: JSON.stringify({ id: strategyId, slug: strategyId, name, createdAt: Date.now(), updatedAt: Date.now(), riskRuleId: 'full-access', baseRevision: state.strategies.revision }),
-    });
-    if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
-    const sessionResponse = await fetch('/dsh-invest/trading/sessions', {
-      method: 'POST', headers,
-      body: JSON.stringify({
-        strategyId, name, slug: `e2e-approval-session-${suffix}`,
-        execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 10000 }] },
-        riskRuleId: 'full-access',
-      }),
-    });
-    if (!sessionResponse.ok) throw new Error(`session ${sessionResponse.status}: ${await sessionResponse.text()}`);
-    const executorSessionId = (await sessionResponse.json() as { executorSession: { id: string } }).executorSession.id;
-    const started = await fetch(`/dsh-invest/trading/sessions/${encodeURIComponent(executorSessionId)}/start`, { method: 'POST', headers, body: '{}' });
-    if (!started.ok) throw new Error(`start ${started.status}: ${await started.text()}`);
-    localStorage.setItem(`dsh-invest:workspace-view:${agentSessionId}`, JSON.stringify({ kind: 'session', strategyId, executorSessionId }));
-    return { executorSessionId };
-  }, unique('e2e-approval'));
+  const seeded = await seedJsonlSession(page, unique('e2e-approval'), 'e2e-approval');
   expect(seeded.executorSessionId).not.toBe('');
 
   let approved = false;
@@ -48,6 +20,8 @@ test('审批卡出现，批准请求打到 host，随后 composer 折叠', async
       return;
     }
     if (request.method() !== 'GET') { await route.fallback(); return; }
+    const parts = url.pathname.split('/').filter((part) => part !== '');
+    if (parts.length !== 3) { await route.fallback(); return; }
     const response = await route.fetch();
     const body = await response.json() as { approvals?: unknown[]; executors?: { executorId: string; accountId: string }[] };
     const executor = body.executors?.[0];
@@ -64,7 +38,11 @@ test('审批卡出现，批准请求打到 host，随后 composer 折叠', async
 
   await page.reload();
   await openTrading(page);
-  const shell = page.locator('[data-session-shell]');
+  const shell = page.locator('[data-executor-session-page]');
+  if (!(await shell.isVisible().catch(() => false))) {
+    await page.locator(`[data-testid="strategy-row-${seeded.strategyId}"] .dsh-invest-strategy-expand`).click();
+    await page.getByTestId(`session-open-${seeded.executorSessionId}`).click({ timeout: 20_000 });
+  }
   await expect(shell).toBeVisible({ timeout: 25_000 });
   await expect(shell.locator('[data-approval-panel]')).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: testInfo.outputPath('approval-pending.png'), fullPage: true });

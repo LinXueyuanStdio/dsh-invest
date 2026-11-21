@@ -14,9 +14,14 @@
 import { createElement, type ReactElement } from 'react';
 import type { PageRenderProps } from '../invest/pages.ts';
 import { ExecutorSessionPage } from '../executor-session-page.tsx';
+import { ExecutorSessionBoundary } from '../executor-session-boundary.tsx';
 
-/** 页面 kind（`pages.register` / `pages.open` 的同一个值）。 */
-export const EXECUTOR_SESSION_PAGE = 'executor-session';
+/**
+ * 页面 kind（`pages.register` / `pages.open` / 宿主 `ViewRequest` 的同一个值）。
+ *
+ * 定义在 `shared/pages.ts`:宿主发起自动展示时也要用同一个字符串。
+ */
+export { EXECUTOR_SESSION_PAGE } from '../../shared/pages.ts';
 
 /** `executor-session` 页的入口参数。 */
 export interface ExecutorSessionPageParams {
@@ -31,11 +36,11 @@ export interface ExecutorSessionPageParams {
  * @returns 执行会话正文；返回键由 surface 标题行画。
  */
 export function ExecutorSessionPageView({ params, back, t }: PageRenderProps<ExecutorSessionPageParams>): ReactElement {
-  return createElement(ExecutorSessionPage, {
+  return createElement(ExecutorSessionBoundary, null, createElement(ExecutorSessionPage, {
     executorSessionId: params.executorSessionId,
     onBack: back,
     t,
-  });
+  }));
 }
 
 /** 页面注册 / 压栈用的标题：名字缺省时退回 id，不让页面栈显示空标题。 */
