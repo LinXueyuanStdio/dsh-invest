@@ -423,8 +423,8 @@ export function buildChatRows(view: ExecutorSessionView, selectedAccountIds: rea
     const rows = (view.activity ?? []).filter(keep)
       .map((event) => activityRow(event, view, results))
       .filter((row): row is ChatRow => row !== undefined);
-    const seen = new Set(rows.map((row) => row.actionId).filter((id): id is string => id !== undefined));
-    for (const [actionId, row] of approvals) if (!seen.has(actionId)) rows.push(row);
+    // 审批是独立事实:即使同一个 actionId 已经有动作气泡,也要画出审批线程。
+    rows.push(...approvals.values());
     return rows.sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
   }
   const rows: ChatRow[] = [];
@@ -556,8 +556,15 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
   const rows = buildChatRows(view, selectedAccountIds);
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const scroll = useRef<HTMLElement>(null);
-  useEffect(() => { setVisibleCount(pageSize); }, [mode, pageSize]);
+  /** 用户停在底部时跟新;翻历史时不要把他拽回去。 */
+  const stickToBottom = useRef(true);
+  useEffect(() => { setVisibleCount(pageSize); stickToBottom.current = true; }, [mode, pageSize]);
   const visible = rows.slice(-visibleCount);
+  const lastVisibleId = visible.at(-1)?.id;
+  useEffect(() => {
+    const node = scroll.current;
+    if (node !== null && stickToBottom.current) node.scrollTop = node.scrollHeight;
+  }, [lastVisibleId, visibleCount, mode]);
   const approvalOf = (actionId: string | undefined): ApprovalView | undefined => actionId === undefined
     ? undefined
     : view.approvals.find((approval) => approval.actionId === actionId);
@@ -639,7 +646,10 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
       data-chat
       data-mode={mode}
       onScroll={() => {
-        if (scroll.current !== null && scroll.current.scrollTop < 32 && visibleCount < rows.length) {
+        const node = scroll.current;
+        if (node === null) return;
+        stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+        if (node.scrollTop < 32 && visibleCount < rows.length) {
           setVisibleCount((count) => Math.min(rows.length, count + pageSize));
         }
       }}
