@@ -66,6 +66,23 @@ describe('lake read', () => {
     expect(cache.recordBarsTx).not.toHaveBeenCalled();
   });
 
+  it('热表自洽但不覆盖窗口时回落到读盘', async () => {
+    root = await mkdtemp(join(tmpdir(), 'lake-read-'));
+    await writePart([bar(T0, 1, 1, 1, 1), bar(T0 + 300_000, 2, 2, 2, 2), bar(T0 + 600_000, 3, 3, 3, 3)]);
+    // 热行与水位一致（都是 T0+300000），但它们盖不到 T0+600000 这个右界。
+    const cache = {
+      readBars: vi.fn(() => [bar(T0, 5, 5, 5, 5), bar(T0 + 300_000, 5, 5, 5, 5)]),
+      seriesState: vi.fn(() => ({ lastTs: T0 + 300_000 })),
+      recordBarsTx: vi.fn(),
+    } as unknown as LakeCache;
+    const bars = await readSeries({ root, cache }, key, {
+      from: epochMs(T0 + 300_000),
+      to: epochMs(T0 + 600_000),
+      last: 2,
+    });
+    expect(bars.map((b) => b.eventTime)).toEqual([T0 + 300_000, T0 + 600_000]);
+  });
+
   it('last 上限 10001', async () => {
     root = await mkdtemp(join(tmpdir(), 'lake-read-'));
     await expect(readSeries({ root }, key, { last: 10_002 })).rejects.toBeInstanceOf(LakeRangeError);

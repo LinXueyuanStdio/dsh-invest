@@ -437,14 +437,23 @@ function activityRow(t: Translate, event: ActivityEventView, view: ExecutorSessi
         const diff = Array.isArray(data['diff']) ? data['diff'] : [];
         const first = objectOf(diff[0]);
         const executorId = text(data['executorId']);
+        /*
+         * `reconcile/started` 是每 5 分钟一次的例行对账，不是差异：画成
+         * 「发现对账差异」会让一次没有差异的对账看起来像坏了。只有 drift
+         * 才是差异，started 只是「对账进行中」。
+         */
         return {
-          ...base, priority: 'high', kind: 'reconcile',
+          ...base,
+          priority: status === 'started' || status === 'finished' ? 'normal' : 'high',
+          kind: 'reconcile',
           title: status === 'resolved' ? t('executor.chat.reconcile.resolved')
             : status === 'failed' ? t('executor.chat.reconcile.failed')
               : status === 'assigned' ? t('executor.chat.reconcile.assigned')
-                : t('executor.chat.reconcile.drift'),
-          event: t('executor.chat.event.diff'),
-          tone: status === 'failed' ? 'bad' : status === 'resolved' ? 'ok' : 'warn',
+                : status === 'started' ? t('executor.chat.reconcile.progress')
+                  : status === 'finished' ? t('executor.chat.reconcile.finished')
+                    : t('executor.chat.reconcile.drift'),
+          event: status === 'drift' ? t('executor.chat.event.diff') : t('executor.chat.event.reconcile'),
+          tone: status === 'failed' ? 'bad' : status === 'resolved' ? 'ok' : status === 'finished' ? 'ok' : status === 'started' ? 'info' : 'warn',
           ...(first === undefined ? {} : { body: t('executor.chat.reconcile.body', { local: text(first['local']), external: text(first['external']) }) }),
           meta: executorId === '' ? [] : [executorOf(t, view, executorId)],
           fields: compact([

@@ -15,6 +15,18 @@ import type { ComposedExecutorRef, ExecutorEvent } from 'dsh-invest-executor-ses
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import type { OpenedExecution } from './executor-host.ts';
 import { redactMessage } from './executor-adapter.ts';
+import { planReconcile } from './reconcile-policy.ts';
+import type { ReconcilePolicyConfig } from '../../shared/trading/index.ts';
+
+/** 一条差异交给 agent 时的 prompt 内容。 */
+export interface ReconcileNotifyInput {
+  readonly executorSessionId: string;
+  readonly sessionId: string;
+  readonly executorId: string;
+  readonly accountId: string;
+  readonly mode: string;
+  readonly diffs: readonly ReconcileDiff[];
+}
 
 export interface ExecutorSessionReconcileOptions {
   readonly handle: ExecutorSessionHandle;
@@ -23,6 +35,17 @@ export interface ExecutorSessionReconcileOptions {
   readonly now?: () => number;
   /** 一次差异交给 agent 的 SLA；缺省 5 分钟。 */
   readonly slaMs?: number;
+  /** 这条执行会话选中的对账策略；缺省 `record`。 */
+  readonly policy?: { readonly id?: string; readonly config?: ReconcilePolicyConfig };
+  /**
+   * 给 agent 发 prompt。返回 false 表示这条会话当前接不上（不在线/没有通道）——
+   * 差异仍然保持 open，只是没叫醒；不要因此把 drift 改成 resolved。
+   */
+  notifyAgent?(input: ReconcileNotifyInput): Promise<boolean>;
+  /** `auto-review` 选后台新会话时的会话 id；拿不到就回落到绑定的会话。 */
+  ensureReviewSession?(executorSessionId: string): Promise<string | undefined>;
+  /** 拉总闸（`halt` 策略）。 */
+  halt?(executorSessionId: string): Promise<void> | void;
 }
 
 export interface ReconcileReport {
@@ -103,6 +126,15 @@ export async function reconcileExecutorSession(options: ExecutorSessionReconcile
       type: 'reconcile/started',
       data: { executorId: entry.executorId, accountId: entry.accountId, trigger: 'manual' },
     });
+    /* `started` 打开的那一行必须有人关：干净通过时也要写 finished，否则投影里
+     * 每 5 分钟多一条永远停在 started 的行。 */
+    const runSeq = options.handle.lastSeq;
+    const finish = async (count: number): Promise<void> => {
+      await options.append({
+        type: 'reconcile/finished',
+        data: { executorId: entry.executorId, accountId: entry.accountId, sourceSeq: runSeq, count },
+      });
+    };
 
     const diffs: ReconcileDiff[] = [];
     try {
@@ -135,6 +167,7 @@ export async function reconcileExecutorSession(options: ExecutorSessionReconcile
         type: 'reconcile/failed',
         data: { executorId: entry.executorId, accountId: entry.accountId, message: messageOf(error) },
       });
+      await finish(0);
       continue;
     }
 
@@ -156,9 +189,16 @@ export async function reconcileExecutorSession(options: ExecutorSessionReconcile
         });
         resolved += 1;
       }
+      await finish(0);
       continue;
     }
 
+    const plan = planReconcile(options.policy?.id, options.policy?.config);
+    /*
+     * `halt` 先拉总闸再写差异：顺序反过来的话，读到 drift 的人可能在总闸落下之前
+     * 又开了一仓。总闸只对**新开仓**生效，已有持仓不受影响。
+     */
+    if (plan.halt) await options.halt?.(options.handle.id);
     drift += 1;
     await options.append({
       type: 'reconcile/drift',
@@ -173,17 +213,42 @@ export async function reconcileExecutorSession(options: ExecutorSessionReconcile
         requiresAgent: true,
       },
     });
-    const sourceSeq = options.handle.lastSeq;
-    await options.append({
-      type: 'reconcile/assigned',
-      data: {
-        taskId: `task:${entry.executorId}:${String(sourceSeq)}`,
-        ...(agentSessionId === undefined ? {} : { sessionId: agentSessionId }),
-        sourceSeq,
-        slaMs,
-        channels: ['agent'],
-      },
-    });
+    let targetSessionId = agentSessionId;
+    if (plan.assign) {
+      const sourceSeq = options.handle.lastSeq;
+      /*
+       * `new` 拿不到后台会话时回落到绑定的会话：少一个后台会话，好过把差异
+       * 只留在盘上没人看。
+       */
+      if (plan.target === 'new' && options.ensureReviewSession !== undefined) {
+        targetSessionId = await options.ensureReviewSession(options.handle.id) ?? agentSessionId;
+      }
+      await options.append({
+        type: 'reconcile/assigned',
+        data: {
+          taskId: `task:${entry.executorId}:${String(sourceSeq)}`,
+          ...(targetSessionId === undefined ? {} : { sessionId: targetSessionId }),
+          sourceSeq,
+          slaMs,
+          channels: ['agent'],
+        },
+      });
+    }
+    if (plan.notify && targetSessionId !== undefined && options.notifyAgent !== undefined) {
+      /*
+       * prompt 失败只代表「这次没叫醒」：差异仍然是 open，下一轮对账还会再试，
+       * 不要在这里把 assigned 回滚成别的状态。
+       */
+      await options.notifyAgent({
+        executorSessionId: options.handle.id,
+        sessionId: targetSessionId,
+        executorId: entry.executorId,
+        accountId: entry.accountId,
+        mode: entry.mode,
+        diffs,
+      }).catch(() => false);
+    }
+    await finish(diffs.length);
   }
 
   return { checked, drift, resolved, failed };

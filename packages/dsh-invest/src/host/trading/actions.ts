@@ -28,6 +28,7 @@ import {
   accountIdOfExecutorSession, accountIdsOfExecutorSession, type ExecutorSession, executionForAccount} from '../../shared/trading/index.ts';
 import { probeEgressIp } from './egress.ts';
 import { StrategyInUseError, type TradingRuntime } from './runtime.ts';
+import { RECONCILE_POLICIES } from './reconcile-policy.ts';
 import type { CredentialValues } from './credentials.ts';
 
 /**
@@ -343,6 +344,8 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         description: { type: 'string' }, tags: { type: 'array' }, sourceIds: { type: 'array' },
         /** 单选的风控规则 id（内置或插件注册）。 */
         riskRuleId: { type: 'string' }, riskRuleConfig: { type: 'object' },
+        /** 单选的对账策略 id（`record` / `auto-review` / `halt`）。 */
+        reconcilePolicyId: { type: 'string' }, reconcilePolicyConfig: { type: 'object' },
         /** 逐标的杠杆：`{ "BTC/USDT": { "leverage": 20, "maxLeverage": 50 } }`。 */
         symbolLeverage: { type: 'object' },
         /** 省略时读当前集合的 revision（创建仍是 CAS）。 */
@@ -373,6 +376,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         slug,
       });
       if (!parsed.ok) throw new Error(parsed.message);
+      if (typeof value.reconcilePolicyId === 'string' && value.reconcilePolicyId !== ''
+        && !RECONCILE_POLICIES.some((policy) => policy.id === value.reconcilePolicyId)) {
+        throw new Error(`reconcile-policy-missing: ${value.reconcilePolicyId}`);
+      }
       const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
       const created = await rt.createStrategy(parsed.value, baseRevision);
       if (typeof value.document === 'string' && value.document.trim() !== '') {
@@ -831,6 +838,17 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     })),
   });
   add({
+    name: 'reconcile.list', side: 'host', title: '列出对账解决策略', idempotency: 'pure', args: { type: 'object' },
+    // 与 risk.list 同一形状：id + label + description，agent 才能把「差异交给谁」
+    // 讲清楚，而不是念一串标识符。
+    run: async () => RECONCILE_POLICIES.map((policy) => ({
+      id: policy.id,
+      label: policy.label,
+      description: policy.description,
+      builtin: true,
+    })),
+  });
+  add({
     name: 'session.reconcile', side: 'host', title: '与执行器对账一个执行会话', idempotency: 'pure', class: 'display',
     args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
     run: async (args, context) => {
@@ -854,6 +872,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         name: { type: 'string' }, description: { type: 'string' }, tags: { type: 'array' },
         sourceIds: { type: 'array' }, riskRuleId: { type: 'string' },
         riskRuleConfig: { type: 'object' },
+        reconcilePolicyId: { type: 'string' }, reconcilePolicyConfig: { type: 'object' },
         /** 整份替换，不做深合并：删掉某个标的就把它从这份表里去掉。 */
         symbolLeverage: { type: 'object' },
       },
@@ -865,7 +884,7 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
       const current = snapshot.items.find((item) => item.id === value.strategyId);
       if (current === undefined) throw new Error('strategy-not-found');
       const patch: Record<string, unknown> = {};
-      for (const key of ['name', 'description', 'tags', 'sourceIds', 'riskRuleId', 'riskRuleConfig', 'symbolLeverage'] as const) {
+      for (const key of ['name', 'description', 'tags', 'sourceIds', 'riskRuleId', 'riskRuleConfig', 'reconcilePolicyId', 'reconcilePolicyConfig', 'symbolLeverage'] as const) {
         if (Object.hasOwn(value, key)) patch[key] = value[key];
       }
       const next = { ...current, ...patch };
@@ -879,6 +898,11 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         && parsed.value.riskRuleId !== undefined
         && !rt.riskRules.list().some((rule) => rule.id === parsed.value.riskRuleId)) {
         throw new Error('risk-rule-missing');
+      }
+      if (Object.hasOwn(value, 'reconcilePolicyId')
+        && parsed.value.reconcilePolicyId !== undefined
+        && !RECONCILE_POLICIES.some((policy) => policy.id === parsed.value.reconcilePolicyId)) {
+        throw new Error('reconcile-policy-missing');
       }
       const baseRevision = typeof value.baseRevision === 'number' ? value.baseRevision : snapshot.revision;
       return rt.strategies.update(current.id, patch as Partial<typeof current>, baseRevision);

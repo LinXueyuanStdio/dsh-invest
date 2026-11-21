@@ -12,6 +12,7 @@ const STATUS_KEY: Readonly<Record<ReconcileView['status'], string>> = {
   drift: 'executor.reconcile.status.drift',
   assigned: 'executor.reconcile.status.assigned',
   resolved: 'executor.reconcile.status.resolved',
+  finished: 'executor.reconcile.status.finished',
   failed: 'executor.reconcile.status.failed',
 };
 

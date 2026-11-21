@@ -43,3 +43,16 @@ it('keeps the original reconcile diff through assigned and resolved', () => {
     diff: [{ field: 'qty', local: '1', external: '2' }],
   });
 });
+
+it('closes the started row with finished so a clean pass does not stay open', () => {
+  const started = ev(1, 'reconcile/started', { executorId: 'paper:binance:usdm', accountId: 'a1', trigger: 'manual' });
+  const finished = ev(2, 'reconcile/finished', { executorId: 'paper:binance:usdm', accountId: 'a1', sourceSeq: 1, count: 0 });
+  const threads = projectReconcile([started, finished]);
+  expect(threads).toHaveLength(1);
+  expect(threads[0]).toMatchObject({ status: 'finished', asOfSeq: 2, diff: [] });
+});
+
+it('ignores finished without a matching started row instead of inventing one', () => {
+  const finished = ev(1, 'reconcile/finished', { executorId: 'paper:binance:usdm', accountId: 'a1', sourceSeq: 9, count: 0 });
+  expect(projectReconcile([finished])).toEqual([]);
+});

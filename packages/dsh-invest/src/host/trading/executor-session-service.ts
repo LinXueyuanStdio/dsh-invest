@@ -9,7 +9,8 @@ import type { ExecutorSessionRecord, ExecutorSessionSource } from 'dsh-invest-ex
 import type { ExecutionHost, OpenedExecution } from './executor-host.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
 import { createExecutorSessionRuntime, type ExecutorSessionRuntime, type ExecutorSessionRuntimeOptions } from './executor-session-runtime.ts';
-import { reconcileExecutorSession, type ReconcileReport } from './executor-session-reconcile.ts';
+import { reconcileExecutorSession, type ReconcileNotifyInput, type ReconcileReport } from './executor-session-reconcile.ts';
+import type { ReconcilePolicyConfig } from '../../shared/trading/index.ts';
 import { deriveExecutorSessionTitle, latestTitle } from 'dsh-invest-executor-session-title';
 
 export interface ExecutorSessionServiceOptions {
@@ -33,6 +34,14 @@ export interface ExecutorSessionServiceOptions {
   readonly onDetach?: (executorSessionId: string) => void;
   readonly onUnknownOrder?: (executorSessionId: string) => void;
   readonly createRuntime?: (options: ExecutorSessionRuntimeOptions) => ExecutorSessionRuntime;
+  /** 这条执行会话选中的对账策略；由调用方从策略目录解析。 */
+  readonly reconcilePolicyFor?: (executorSessionId: string) => Promise<{ readonly id?: string; readonly config?: ReconcilePolicyConfig }>;
+  /** 把差异交给 agent（prompt）；返回 false 表示这次没叫醒。 */
+  readonly notifyAgent?: (input: ReconcileNotifyInput) => Promise<boolean>;
+  /** auto-review 的后台会话；拿不到返回 undefined，由对账方回落到绑定会话。 */
+  readonly ensureReviewSession?: (executorSessionId: string) => Promise<string | undefined>;
+  /** halt 策略：先停住这条会话。 */
+  readonly halt?: (executorSessionId: string) => Promise<void> | void;
 }
 
 export interface ExecutorSessionService {
@@ -306,11 +315,18 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       const handle = await service.open(executorSessionId);
       const compose = composeOf(executorSessionId);
       if (handle === undefined || compose === undefined) return { checked: 0, drift: 0, resolved: 0, failed: 0 };
+      const policy = options.reconcilePolicyFor === undefined
+        ? undefined
+        : await options.reconcilePolicyFor(executorSessionId).catch(() => undefined);
       return reconcileExecutorSession({
         handle,
         openExecution: options.openExecution,
         append: (event) => compose.append(event),
         ...(options.now === undefined ? {} : { now: options.now }),
+        ...(policy === undefined ? {} : { policy }),
+        ...(options.notifyAgent === undefined ? {} : { notifyAgent: options.notifyAgent }),
+        ...(options.ensureReviewSession === undefined ? {} : { ensureReviewSession: options.ensureReviewSession }),
+        ...(options.halt === undefined ? {} : { halt: options.halt }),
       });
     },
     async link(executorSessionId, agentSessionId) {

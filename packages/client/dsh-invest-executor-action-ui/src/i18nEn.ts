@@ -72,6 +72,7 @@ export const DICT_EN = {
   'executor.reconcile.status.drift': 'Difference found',
   'executor.reconcile.status.assigned': 'Agent handling',
   'executor.reconcile.status.resolved': 'Recovered',
+  'executor.reconcile.status.finished': 'Reconciliation finished',
   'executor.reconcile.status.failed': 'Reconciliation failed',
   'executor.reconcile.source.external': 'External fill',
   'executor.reconcile.resolvedBy': 'Resolved by {by}',
