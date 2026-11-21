@@ -381,9 +381,11 @@
             <tr><td><code>ui-trajectory</code><br><code>README.zh.md:12</code></td><td>“按轮次组织的事件记录表加交互式时间概览，注册进对话视图环。”</td><td>轨迹 tab 的参照形态。</td><td>§05</td></tr>
             <tr><td><code>agent</code><br><code>README.zh.md:58</code></td><td>“<code>followup()</code> 排队一条普通的下一个轮次提示词并唤醒驱动器；<code>steer()</code> 提交下一步输入并唤醒它；<code>inject()</code> 添加面向模型的上下文但不唤醒驱动器”</td><td>admission 的对偶语义：next-turn / next-step / inject。</td><td>§03 / §07</td></tr>
             <tr><td><code>dsh-agent-loop</code><br><code>src/agent.ts:112</code></td><td><code>export class ReactLoopAgent implements Agent {</code></td><td>DSH 的 session-level 具体 driver 是 ReactLoopAgent；位置对偶 ComposeExecutor。</td><td>§03.5 / §06</td></tr>
-            <tr><td><code>dsh-agent</code><br><code>src/types.ts:16</code></td><td><code>export interface Agent {</code></td><td>Agent 是公开工作单元；位置对偶普通 Executor，不是 compose。</td><td>§03.5</td></tr>
+            <tr><td><code>dsh-agent</code><br><code>src/types.ts:16</code></td><td><code>export interface Agent {</code></td><td>Agent 只是身份接口，不是可类比的 driver；Compose 与 Executor 都类比具体的 ReActLoopAgent。</td><td>§03.5</td></tr>
             <tr><td><code>dsh-agent-loop</code><br><code>README.zh.md:104</code></td><td>“具体 <code>ReactLoopAgent</code> 驱动器：收件箱、轮次／步骤状态机、取消”</td><td>compose 的 inbox/loop/turn/step/取消对偶；不是类型复用。</td><td>§03.5 / §06</td></tr>
             <tr><td><code>dsh-agent-loop</code><br><code>src/agent.ts:298</code></td><td><code>const toolSet = await this.loopCtx.tools.resolve({ agent: this, modelSelection: selection, signal })</code></td><td>工具按 agent 解析；Agent 与 ReactLoopAgent 都有 tools 面。executor 的 action 类比 tool；Executor 与 Compose 各自有 actions。</td><td>§03.5 / §07</td></tr>
+            <tr><td><code>dsh-subagent</code><br><code>README.zh.md:12,61,78</code></td><td>“通过具名提供方委派工作，并收集受管理 activation 的结果”；“<code>startActivation({ provider, label, name?, prompt, parent, signal, delivery })</code>”；“<code>listDescendants()</code> …”</td><td>主 agent → subagent 的委派/结果/目录关系；Compose ≈ 主 agent、Executor ≈ subagent，但 executor 不拥有自己的 session/log/LLM。</td><td>§03.5 / §10.1 / §10.2</td></tr>
+            <tr><td><code>dsh-tool-subagent</code><br><code>README.zh.md</code></td><td>向模型公开 subagent 委派（<code>tool-subagent</code>）</td><td>主 agent 的委派 tool；对偶不是 executor 的 tool，而是 Bridge→compose.submit 的委派入口。</td><td>§03.5 / §10.1</td></tr>
             <tr><td><code>dsh-tools</code><br><code>README.zh.md:30,71</code></td><td>“它提供 <code>ctx.tools</code>，即每个工具插件注册进去、循环分发所经过的注册表”；“<code>resolve({ agent, modelSelection, signal })</code> 返回步骤拥有的 <code>ResolvedToolSet</code>”</td><td>tool registry / per-agent resolve 是 action 注册与聚合的直接参照；action 多 owner/target/risk/venue，不能直接复用类型。</td><td>§10.1 / §10.3</td></tr>
             <tr><td><code>dsh-tool-executor-native</code><br><code>README.zh.md:28,34</code></td><td>“最近作用域的执行器决定工具行为；同一作用域只允许一个执行器”；“并行安全调用可以重叠，独占调用构成屏障”</td><td>executor action 的执行也需批次/屏障/取消语义；但路由到 executor/venue，不是模型 function-call。</td><td>§10.1 / §10.3</td></tr>
             <tr><td><code>dsh-user-approval</code><br><code>README.zh.md:12,28</code></td><td>“要求敏感工具操作在继续前取得一次性决定……应答者缺失或失败时返回 <code>unavailable</code>，使操作以拒绝方式关闭”</td><td>executor 审批沿用 fail-closed 与一次性决定，但落在 <code>pendingInteraction</code> + <code>action/result.approval</code>，不是 tool pipeline。</td><td>§10.1 / §10.3</td></tr>
@@ -410,8 +412,8 @@
       <h3>3.1 核心定义</h3>
       <div class="grid grid-2">
         <div class="card"><h4>Executor Session <span class="tag tag--green">记录</span></h4><p>一次组合级执行的完整、可回放记录。有 id、header、日志、状态机、投影；绑定一个 agent session（身份），但不绑定它的生命周期。</p></div>
-        <div class="card"><h4>ComposeExecutor <span class="tag tag--violet">组合根</span></h4><p>每个 ExecutorSession 一个；持有 N 个 Executor、自己的 actions、唯一的 inbox、<strong>ownActions() + executor.actions() 的聚合</strong>、目标路由与聚合风险/投影/对账视图。它通过 Bridge 对外；不是持久实体，不是日志记录。</p></div>
-        <div class="card"><h4>Executor <span class="tag tag--amber">插件能力</span></h4><p>由 provider 插件注册的一个执行实例；绑定一个 paper/live ExecutorAccount，<strong>自己持有一组 actions</strong>（类比 Agent 的 tools）、venue capability、ticket 与执行回执。不能 append 日志、不能读写 compose inbox、不能直接暴露 action 给 Bridge。</p></div>
+        <div class="card"><h4>ComposeExecutor <span class="tag tag--violet">组合根 / 主 agent</span></h4><p>每个 ExecutorSession 一个；持有 N 个 Executor、自己的 actions、唯一的 inbox、<strong>ownActions() + executor.actions() 的聚合</strong>、目标路由与聚合风险/投影/对账视图。关系对偶主 agent；通过 Bridge 对外；不是持久实体，不是日志记录。</p></div>
+        <div class="card"><h4>Executor <span class="tag tag--amber">插件能力 / subagent</span></h4><p>由 provider 插件注册的一个执行实例；绑定一个 paper/live ExecutorAccount，<strong>自己持有一组 actions</strong>（类比 subagent 的 tools；Agent 只是接口）、venue capability、ticket 与执行回执。关系对偶 subagent；不能 append 日志、不能读写 compose inbox、不能直接暴露 action 给 Bridge。</p></div>
         <div class="card"><h4>ExecutorAccount <span class="tag tag--blue">账户</span></h4><p>executor 持有的模拟或真实账户：mode、venue、accountId、币种、凭据引用。v1 一 executor 一 account；要两个账户就两个 executor。</p></div>
         <div class="card"><h4>Turn <span class="tag tag--blue">驱动周期</span></h4><p>由 <strong>bar close</strong> 开启的一次调度周期；一个 turn 里可以有多个 step、多个 action、多个 venue 调用。没有 bar close 就没有新 turn。</p></div>
         <div class="card"><h4>Step <span class="tag tag--blue">阶段</span></h4><p>turn 内的一次可观察阶段：observe / drain inbox / risk / execute / record。step 是 action 插入的边界，也是 venue 调用的对偶单位。</p></div>
@@ -492,7 +494,7 @@
 
       <h3 id="model-compose">3.5 ComposeExecutor：一个 session 的组合根</h3>
       <p class="lead-para"><strong>用户新增约束（2026-11-21）</strong>：一个 ExecutorSession 可以包含来自<strong>多个不同 provider 插件</strong>的<strong>多个不同 executor</strong>。因此 session 不直接持有 venue，而由一个 <strong>ComposeExecutor</strong> 聚合它们：ComposeExecutor 持有唯一的 inbox，负责接收/路由 action，并<strong>聚合各 Executor 自己的 actions</strong> 后与 Bridge 对接；每个 Executor 持有一组 actions 和一个<strong>模拟或真实账户</strong>。这改变了“一个 session 一个执行模式/一个 venue”的旧模型。</p>
-      <div class="callout callout--blue"><span class="label">1:1 + 结构对偶</span><strong>ExecutorSession ↔ ComposeExecutor 是 1:1</strong>：session 是记录，ComposeExecutor 是 session-level driver，随 session 创建/销毁、从 header + log 重建，不单独落盘。位置对偶：<strong>ComposeExecutor ≍ DSH 的 ReactLoopAgent</strong>；<strong>普通 Executor ≍ DSH 的 Agent</strong>。这是结构对偶，不是类型继承：DSH 的 <code>ReactLoopAgent implements Agent</code>（<code>agent-loop/src/agent.ts:112</code>、<code>agent/src/types.ts:16</code>），ComposeExecutor 不是 Executor 的子类；executor 也不跑自己的 LLM/loop。</div>
+      <div class="callout callout--blue"><span class="label">1:1 + 结构对偶</span><strong>ExecutorSession ↔ ComposeExecutor 是 1:1</strong>：session 是记录，ComposeExecutor 是 session-level driver，随 session 创建/销毁、从 header + log 重建，不单独落盘。关系对偶：<strong>ComposeExecutor ≍ 主 agent</strong>；<strong>provider 的普通 Executor ≍ subagent</strong>；两者都是具体的 <code>ReactLoopAgent</code> driver。DSH 的 <code>Agent</code> 只是身份接口（<code>agent/src/types.ts:16</code> 仅 <code>id</code>），不是可类比的执行单元；<code>ReactLoopAgent</code> 才是 <code>implements Agent</code> 的具体 driver（<code>agent-loop/src/agent.ts:112</code>）。这是结构对偶，不是类型继承；ComposeExecutor 不是 Executor 的子类；executor 也不跑自己的 LLM/loop。</div>
       <pre class="code-block">ExecutorSession  es_01J...  （1:1 agent link，自己的一条 JSONL）
 └─ ComposeExecutor（每 session 1 个；session-level driver；不是记录，不单独落盘）
    ├─ Inbox（唯一；next-turn / next-step / immediate / inject）
@@ -579,7 +581,7 @@ class BinancePerpExecutor {
       </div>
 
       <h4>3.5.4 Executor / Compose 各自持有 actions，Compose 聚合后对接 Bridge</h4>
-      <p>Executor 的 action 类比 DSH Agent 的 tool；ComposeExecutor 也有自己的 actions（类比 ReActLoopAgent 的 tool），并额外聚合子 Executor 的 actions。Bridge 只读取聚合结果。</p>
+      <p>Executor 的 action 类比 ReActLoopAgent 的 tool；ComposeExecutor 也有自己的 actions（类比 ReActLoopAgent 的 tool），并额外聚合子 Executor 的 actions。Bridge 只读取聚合结果。</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">API / 列表</th><th scope="col">内容</th><th scope="col">谁消费</th><th scope="col">不变量</th></tr></thead>
@@ -594,7 +596,7 @@ class BinancePerpExecutor {
           </tbody>
         </table>
       </div>
-      <p><strong>Executor 和 Compose 都持有 actions</strong>：每个 provider executor 自己实现 <code>actions()</code>（类比 Agent 的 tools）；ComposeExecutor 也有自己的 <code>ownActions()</code>（类比 ReActLoopAgent 的 tools），并额外聚合子 executor 的 actions。Bridge 只看到聚合后的 <code>compose.actions()</code>，用它生成 <strong>一份</strong> 带 <code>target</code> 的 agent schema；compose-level action 的 target 是 compose，executor-level action 的 target 是 executor/account，<code>args</code> 按对应 variant 校验。UI 的 ticket 用同一个 descriptor 渲染，不手写第二套字段。</p>
+      <p><strong>Executor 和 Compose 都持有 actions</strong>：每个 provider executor 自己实现 <code>actions()</code>（类比 ReActLoopAgent 的 tools；Agent 只是接口）；ComposeExecutor 也有自己的 <code>ownActions()</code>（类比 ReActLoopAgent 的 tools），并额外聚合子 executor 的 actions。Bridge 只看到聚合后的 <code>compose.actions()</code>，用它生成 <strong>一份</strong> 带 <code>target</code> 的 agent schema；compose-level action 的 target 是 compose，executor-level action 的 target 是 executor/account，<code>args</code> 按对应 variant 校验。UI 的 ticket 用同一个 descriptor 渲染，不手写第二套字段。</p>
       <pre class="code-block">// agent tool call（示意）：executor-level action
 { "action": "order.place",
   "target": { "executorId": "exec-binance-perp", "accountId": "acc-paper-01" },
@@ -613,23 +615,27 @@ class BinancePerpExecutor {
 { "actionId": "compose.pause", "owner": "compose", "inputSchema": { "...": "reason" } }</pre>
       <div class="callout"><span class="label">不能压平</span>聚合 action 列表不是“所有 executor 共用一个 order schema”。合约的币/USDT/杠杆、现货的余额、港股的整手、A 股的 100 股/手/T+1 都不同；列表保留 executor variant，target 决定校验哪一份。UI 的“多选执行器”只是过滤列表/持仓/挂单，不是把多个 executor 合并成一个下单目标。</div>
 
-      <h4>3.5.5 与 DSH ReactLoopAgent / Agent 的位置对偶</h4>
+      <h4>3.5.5 与 DSH 主 agent / subagent 的关系（Agent 只是接口）</h4>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">DSH 0.2.2-rc.3</th><th scope="col">Executor Session</th><th scope="col">关系</th><th scope="col">证据 / 边界</th></tr></thead>
           <tbody>
             <tr><td><code>Session</code>（log / identity）</td><td><code>ExecutorSession</code>（log / identity）</td><td>同构的记录层</td><td>executor 自己的 JSONL；1:1 agent link</td></tr>
-            <tr><td><code>ReactLoopAgent</code>（具体 driver，<code>implements Agent</code>）</td><td><code>ComposeExecutor</code></td><td>位置对偶：session-level driver；持有 inbox、turn/step、<b>自己的 tools/actions</b>、取消</td><td><code>agent-loop/src/agent.ts:112</code>；README "收件箱、轮次/步骤状态机、取消"（<code>README.zh.md:104</code>）</td></tr>
-            <tr><td><code>Agent</code>（公开工作单元，也有 tools）</td><td><code>Executor</code></td><td>位置对偶：per-account 执行单元，由 provider 提供，持有一个 paper/live account 和<b>自己的 tools/actions</b></td><td><code>agent/src/types.ts:16</code>；executor 不跑 LLM、不拥有 session log</td></tr>
+            <tr><td><code>ReactLoopAgent</code>（主 agent 的具体 driver）</td><td><code>ComposeExecutor</code></td><td>关系对偶：<b>主 agent</b>；session-level driver，持有 inbox、turn/step、自己的 tools/actions，委派并聚合子结果</td><td><code>agent-loop/src/agent.ts:112</code>；README "收件箱、轮次/步骤状态机、取消"（<code>README.zh.md:104</code>）</td></tr>
+            <tr><td><code>ReactLoopAgent</code>（subagent 的具体 driver）</td><td><code>Executor</code></td><td>关系对偶：<b>subagent</b>；由主 agent 委派 target，持有一个 paper/live account 和<b>自己的 actions</b>，回 receipt</td><td>同类具体 driver，但 executor 不跑 LLM/loop、不拥有自己的 session log/inbox</td></tr>
+            <tr><td><code>Agent</code>（只有 <code>id</code> 的接口）</td><td><b>无对偶</b></td><td>Agent 不是执行 driver；不要拿它类比 Executor</td><td><code>agent/src/types.ts:16</code>；具体 driver 是 <code>ReactLoopAgent</code></td></tr>
+            <tr><td>subagent delegation（<code>ctx.subagents</code> / <code>tool-subagent</code>）</td><td><code>Bridge → compose.submit → target executor</code></td><td>主 agent 把工作交给子级；Compose 把 action 路由给目标 executor</td><td><code>subagent/README.zh.md:12,61</code>；<code>tool-subagent</code></td></tr>
+            <tr><td>subagent completion / result</td><td><code>action/result</code> / <code>ExecutorReceipt</code></td><td>子级结果回父级；executor 回执回 Compose，Bridge 再回 agent/UI</td><td><code>subagent/README.zh.md:12</code>；不是 tool result</td></tr>
+            <tr><td>subagent catalog / <code>listDescendants</code></td><td><code>compose.executors()</code> / registry</td><td>父级发现子级；Compose 暴露 executor 列表</td><td><code>subagent/README.zh.md:78</code></td></tr>
             <tr><td>agent inbox（<code>agent/inbox/*</code>）</td><td>compose inbox</td><td>session-level 待处理 action；next-turn/next-step/immediate</td><td>compose 持有；executor 不持有 inbox</td></tr>
-            <tr><td>Agent tools（<code>tools.resolve({ agent })</code>）</td><td><code>executor.actions()</code></td><td>工具/action 属于工作单元；每个 executor 自己持有/返回</td><td><code>agent-loop/src/agent.ts:298</code>；<code>tools.resolve({ agent: this, ... })</code></td></tr>
+            <tr><td>driver tools（<code>tools.resolve({ agent })</code>）</td><td><code>executor.actions()</code></td><td>工具/action 属于工作单元；每个 executor 自己持有/返回</td><td><code>agent-loop/src/agent.ts:298</code>；<code>tools.resolve({ agent: this, ... })</code></td></tr>
             <tr><td>ReactLoopAgent 自己的 tools</td><td><code>compose.ownActions()</code></td><td>driver 自己也有 tools/actions（pause、fan-out 等），不只是聚合子节点</td><td>同一 tools 面；ReActLoopAgent 的 tool 集合包含自己的注册</td></tr>
             <tr><td>可见工具 schema（每 step 发给 LLM）</td><td><code>compose.actions()</code>（own + executor union）</td><td>对 Bridge/调用方只暴露一份；owner/target 决定 variant</td><td>agent-loop README:75 "可见工具 schema"；Bridge 从 compose 取</td></tr>
             <tr><td>tool execute pipeline / host bridge</td><td><code>Bridge → compose.submit → route → executor.submit</code></td><td>外部只进 Bridge/Compose；executor 只执行被路由的 target</td><td>没有“executor 直接暴露工具给 agent”</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="small muted">这个对偶是<strong>位置</strong>对偶，不是继承/复用：DSH 的 <code>ReactLoopAgent</code> 跑 LLM 的 ReAct loop；ComposeExecutor 的内部 loop 只做 bar-close 调度、risk/approval 与 executor 路由，不产生 strategy/decision。普通 Executor 也不是 DSH 的 subagent，不拥有自己的 LLM 上下文。</p>
+      <p class="small muted">这个对偶是<strong>关系</strong>对偶，不是生命周期对偶：DSH 的 subagent 是完整的 Agent/Session（可持久、有自己的 LLM/tools/log），provider Executor 只是 per-account worker——没有自己的 session log、inbox 或 LLM；Compose 只借用“主 agent 委派/聚合子结果”的关系。ComposeExecutor 的内部 loop 只做 bar-close 调度、risk/approval 与 executor 路由，不产生 strategy/decision。</p>
 
       <h4>3.5.6 对日志/投影/UI 的影响</h4>
       <div class="table-wrap">
@@ -644,7 +650,7 @@ class BinancePerpExecutor {
           </tbody>
         </table>
       </div>
-      <div class="callout callout--green"><span class="label">一句话</span>ExecutorSession 是<strong>记录</strong>；ComposeExecutor 是<strong>与它 1:1 的 session-level driver + 唯一 inbox + ownActions() + 聚合 executor.actions()</strong>（ReactLoopAgent 位置，Bridge 对接）；Executor 是<strong>provider 提供的单账户执行器，自己持有 actions</strong>（Agent 位置）；paper/live 在 executor/account 上，不在 session 上。包目录见 <a href="#packages">§13</a>。</div>
+      <div class="callout callout--green"><span class="label">一句话</span>ExecutorSession 是<strong>记录</strong>；ComposeExecutor 是<strong>与它 1:1 的 session-level driver + 唯一 inbox + ownActions() + 聚合 executor.actions()</strong>（主 agent 位置，ReactLoopAgent 具体 driver，Bridge 对接）；Executor 是<strong>provider 提供的单账户执行器，自己持有 actions</strong>（subagent 位置，ReactLoopAgent 具体 driver）；paper/live 在 executor/account 上，不在 session 上。包目录见 <a href="#packages">§13</a>。</div>
 
     </section>
 
@@ -1154,7 +1160,7 @@ collapsed
     </section>
 
     <section class="section" id="actions">
-      <div class="sec-head"><div class="sec-num">07</div><div><h2>Action 与插件</h2><p>Executor 与 Compose 各自持有 actions（类比 Agent/ReActLoopAgent 的 tools）；Compose 聚合 executor.actions；Bridge 对接外部。</p></div></div>
+      <div class="sec-head"><div class="sec-num">07</div><div><h2>Action 与插件</h2><p>Executor 与 Compose 各自持有 actions（类比 ReActLoopAgent 的 tools；Agent 只是接口）；Compose ≈ main agent、Executor ≈ subagent；Compose 聚合 executor.actions；Bridge 对接外部。</p></div></div>
       <p class="lead-para">human 从 composer、agent 从聚合后的 <code>invest_action</code> tool 提交 action，都先经过 <strong>Bridge</strong>；Bridge 从 <code>compose.actions()</code> 取 schema，再调 <code>compose.submit</code>。ComposeExecutor 暴露 <code>ownActions()</code> + <code>executor.actions()</code> 的 union 和 <code>inbox()</code>（pending action instances）；Bridge 不持有 action 列表，也不直连 provider。action 可以带可选的 <code>rationale</code> / <code>note</code>，但它只是卡片上的说明，不是 decision 事件，不改变执行。</p>
       <div class="callout callout--blue"><span class="label">Bridge ↔ Compose</span>Bridge 是唯一外部适配：它只读 <code>compose.actions()</code> 生成 agent tool schema/UI action 列表，只调 <code>compose.submit</code>，只读 <code>compose.inbox()</code>。ComposeExecutor 是唯一 domain action 面：<code>ownActions()</code> + 聚合 <code>executor.actions()</code>；provider 只注册 executor factory + 每个 executor 的 actions，不直接暴露给 agent/UI，也不持有 inbox。</div>
 
@@ -1715,8 +1721,10 @@ collapsed
         <table>
           <thead><tr><th scope="col">包</th><th scope="col">版本</th><th scope="col">职责</th><th scope="col">谁依赖</th><th scope="col">裁决</th><th scope="col">证据</th><th scope="col">风险</th><th scope="col">对应待创建包</th></tr></thead>
           <tbody>
-            <tr><td><code>@deepseek-ai/dsh-agent</code></td><td>0.2.2-rc.3</td><td>Agent 身份/接口；仅 id</td><td>agent-loop, tools, approval</td><td><span class="tag tag--blue">位置对偶</span></td><td><code>agent/src/types.ts:16</code></td><td>带 LLM/scope/session peers；executor 不实现 Agent 接口。</td><td>core/dsh-invest-executor（Executor）</td></tr>
-            <tr><td><code>@deepseek-ai/dsh-agent-loop</code></td><td>0.2.2-rc.3</td><td>ReactLoopAgent：inbox/turn/step/tool resolve</td><td>agent, tools, session</td><td><span class="tag tag--amber">抄设计</span></td><td><code>README.zh.md:104</code>；<code>src/agent.ts:298</code></td><td>LLM ReAct loop；compose loop 只做 bar-close/risk/route；不搬类型。</td><td>core/dsh-invest-executor-loop + core/dsh-invest-executor（Compose）</td></tr>
+            <tr><td><code>@deepseek-ai/dsh-agent</code></td><td>0.2.2-rc.3</td><td>Agent 身份/接口；仅 id</td><td>agent-loop, tools, approval</td><td><span class="tag tag--blue">仅接口</span></td><td><code>agent/src/types.ts:16</code></td><td>仅 <code>id</code>，不是执行 driver；Compose/Executor 都类比 ReactLoopAgent，而非 Agent。</td><td>—（仅 type 参考；不对偶）</td></tr>
+            <tr><td><code>@deepseek-ai/dsh-agent-loop</code></td><td>0.2.2-rc.3</td><td>ReactLoopAgent：inbox/turn/step/tool resolve</td><td>agent, tools, session</td><td><span class="tag tag--amber">抄设计</span></td><td><code>README.zh.md:104</code>；<code>src/agent.ts:298</code></td><td>LLM ReAct loop；compose loop 只做 bar-close/risk/route；不搬类型。</td><td>core/dsh-invest-executor-loop + core/dsh-invest-executor（Compose 与 Executor 两个具体 driver）</td></tr>
+            <tr><td><code>@deepseek-ai/dsh-subagent</code></td><td>0.2.2-rc.3</td><td>主 agent → 子 agent 的委派/activation/结果收集</td><td>tool-subagent、subagent providers</td><td><span class="tag tag--amber">参考关系</span></td><td><code>subagent/README.zh.md:12,61,78</code></td><td>DSH subagent 是完整 Agent/Session；executor 没有自己的 log/inbox/LLM；只借主/子关系。</td><td>core/dsh-invest-executor（Compose 主 / Executor 子的关系参考）</td></tr>
+            <tr><td><code>@deepseek-ai/dsh-tool-subagent</code></td><td>0.2.2-rc.3</td><td>面向模型的 subagent 委派工具</td><td>agent、tools</td><td><span class="tag tag--amber">参考</span></td><td><code>tool-subagent/README.zh.md</code></td><td>模型 tool；executor 的委派入口是 Bridge → compose.submit，不是这个 tool。</td><td>api/dsh-invest-executor-bridge + core/dsh-invest-executor（参考）</td></tr>
             <tr><td><code>@deepseek-ai/dsh-tools</code></td><td>0.2.2-rc.3</td><td>tool registry / per-agent resolve / 执行策略</td><td>agent-loop, tool-executor, approval</td><td><span class="tag tag--amber">抄 action 语义</span></td><td><code>tools/README.zh.md:30,71</code></td><td>tool 是模型调用面；executor action 有 target/account/risk/venue，不能直接复用；只借 registry/resolve/visible set。</td><td>core/dsh-invest-executor（action set 参考）</td></tr>
             <tr><td><code>@deepseek-ai/dsh-tool-executor-native</code></td><td>0.2.2-rc.3</td><td>原生 function-call 执行器；并行/屏障/取消</td><td>tools</td><td><span class="tag tag--amber">参考执行语义</span></td><td><code>tool-executor-native/README.zh.md:28,34</code></td><td>执行模型 tool batch；executor action 走 ActionPipeline/venue；不复用。</td><td>core/dsh-invest-executor（ActionPipeline 参考）</td></tr>
             <tr><td><code>@deepseek-ai/dsh-tool-executor-ptc</code></td><td>0.2.2-rc.3</td><td>PTC/SDK 执行器</td><td>tools, sandbox, ptc-runtime</td><td><span class="tag tag--red">不用</span></td><td><code>package.json</code> peers</td><td>为代码执行生成 SDK；executor 没有代码执行面。</td><td>—</td></tr>
@@ -1774,6 +1782,7 @@ collapsed
             <tr><td>reference</td><td><code>session → persistence → jsonl</code></td><td>dep / peer</td><td>句柄 seam 与后端。</td></tr>
             <tr><td>reference</td><td><code>session → projection → cache</code></td><td>peer</td><td>cache 额外 peer <code>storage-domain</code>（红边）。</td></tr>
             <tr><td>reference</td><td><code>agent → agent-loop → tools</code></td><td>peer</td><td>模型/工具生命周期；ReactLoopAgent 在 <code>agent.ts:298</code> resolve 步骤工具集。</td></tr>
+            <tr><td>reference</td><td><code>tool-subagent → subagent → local child Agent</code></td><td>tool / service</td><td>主 agent 通过模型 tool 委派，subagent 服务创建子 Activation；子级是完整 Agent/Session。</td></tr>
             <tr><td>reference</td><td><code>tools → tool-executor-native / tool-executor-ptc</code></td><td>peer</td><td>工具呈现/批次执行二选一；native 直接 schema，PTC 只给 <code>run_code</code>。</td></tr>
             <tr><td>reference</td><td><code>tools → user-approval</code></td><td>peer</td><td>敏感工具 <code>ask</code> 走一次性审批；缺失应答者 fail closed。</td></tr>
             <tr><td>reference</td><td><code>api-controller → ui-conversation → ui-chat</code></td><td>dep / client inject</td><td>shell 与 target；<code>ui-trajectory</code> 是 view 环的一员。</td></tr>
@@ -1802,6 +1811,7 @@ collapsed
             <tr><td><code>tool/result</code></td><td><code>action/result</code></td><td>一次意图的最终回执；unknown 进 reconcile</td><td>result 带 order/fill/reconcile 语义与 approval；不是 message tool result。</td></tr>
             <tr><td><code>dsh-user-approval</code></td><td><code>action/result.approval</code> + 下单 tab</td><td>敏感操作先取得一次性决定；无应答 fail closed</td><td>审批在 Compose/executor 领域面，不在 tool pipeline；决定是 UI pendingInteraction。</td></tr>
             <tr><td><code>dsh-agent-tool-presentation</code></td><td>Action card / product ticket</td><td>同一 descriptor 驱动 agent schema 与 UI 呈现</td><td>tool presentation 是已弃用的 preset 选择器；executor 的 ticket 需要四品种字段/order book。</td></tr>
+            <tr><td><code>dsh-subagent</code> / <code>tool-subagent</code></td><td><code>Bridge → compose.submit → target executor</code></td><td>主 agent 把工作委派给子级；Compose 把 action 路由给 executor，收集 receipt</td><td>DSH subagent 是完整 Agent/Session；executor 没有自己的 log/inbox/LLM，只借主/子关系。</td></tr>
           </tbody>
         </table>
       </div>
@@ -1809,7 +1819,7 @@ collapsed
     </section>
 
     <section class="section" id="objects">
-      <div class="sec-head"><div class="sec-num">11</div><div><h2>对象模型与不变量</h2><p>AgentSession 1—1 ExecutorSession 1—1 ComposeExecutor；ComposeExecutor 1—N Executor；Executor 1—1 paper/live Account；Executor/Compose 各自 1—N Action；Bridge 唯一外部适配。</p></div></div>
+      <div class="sec-head"><div class="sec-num">11</div><div><h2>对象模型与不变量</h2><p>AgentSession 1—1 ExecutorSession 1—1 ComposeExecutor；Compose（主 agent）1—N Executor（subagent）；Executor 1—1 paper/live Account；Executor/Compose 各自 1—N Action；Bridge 唯一外部适配。</p></div></div>
       <p class="lead-para">对象图把“身份 / 执行意图 / 交易 / 派生”分开：agent session 只通过 link 与 executor session 相连；<strong>executor session 与 ComposeExecutor 1:1</strong>；ComposeExecutor 持有 inbox，自己持有 ownActions，并聚合 N 个 Executor 的 actions；每个 Executor 持有一个 paper/live account 和自己的 actions，产生 order/fill；Bridge 只读 <code>compose.actions()</code>、只调 <code>compose.submit</code>；approval 约束 order；action 是意图信封，result 是回执；position/portfolio/equity 先按 executor/account 折，再聚合。</p>
 
       <figure class="fig" id="fig-objects">
@@ -1828,8 +1838,8 @@ collapsed
 
             <text x="300" y="52" class="sv-label">EXECUTOR</text>
             <rect x="300" y="64" width="270" height="76" rx="9" class="sv-core"/><text x="318" y="90" class="sv-text" font-weight="700">ExecutorSession</text><text x="318" y="108" class="sv-mono">id · header · session.v1.jsonl</text><text x="318" y="124" class="sv-mono">created/linked/running/...</text>
-            <rect x="300" y="168" width="270" height="96" rx="8" class="sv-amber"/><text x="318" y="192" class="sv-text" font-weight="620">ComposeExecutor · 1:1</text><text x="318" y="209" class="sv-mono">ownActions() + aggregate</text><text x="318" y="223" class="sv-mono">inbox · registry · route</text><text x="318" y="237" class="sv-mono">ReactLoopAgent position</text>
-            <rect x="300" y="300" width="270" height="92" rx="8" class="sv-blue"/><text x="318" y="324" class="sv-text" font-weight="620">Executor · 1:1 Account</text><text x="318" y="341" class="sv-mono">actions() · plugin/kind/mode</text><text x="318" y="355" class="sv-mono">paper/live · venue · account</text><text x="318" y="369" class="sv-mono">Agent position; no log/inbox</text>
+            <rect x="300" y="168" width="270" height="96" rx="8" class="sv-amber"/><text x="318" y="192" class="sv-text" font-weight="620">ComposeExecutor · 1:1</text><text x="318" y="209" class="sv-mono">ownActions() + aggregate</text><text x="318" y="223" class="sv-mono">inbox · registry · route</text><text x="318" y="237" class="sv-mono">main-agent / ReActLoopAgent</text>
+            <rect x="300" y="300" width="270" height="92" rx="8" class="sv-blue"/><text x="318" y="324" class="sv-text" font-weight="620">Executor · 1:1 Account</text><text x="318" y="341" class="sv-mono">actions() · plugin/kind/mode</text><text x="318" y="355" class="sv-mono">paper/live · venue · account</text><text x="318" y="369" class="sv-mono">subagent / ReActLoopAgent; no log/inbox</text>
             <rect x="600" y="168" width="140" height="76" rx="8" class="sv-core"/><text x="614" y="190" class="sv-text-sm" font-weight="620">compose.actions()</text><text x="614" y="207" class="sv-mono">own + N executor</text><text x="614" y="221" class="sv-mono">Bridge reads only</text><text x="614" y="235" class="sv-mono">owner/target</text>
             <rect x="600" y="300" width="140" height="76" rx="8" class="sv-core"/><text x="614" y="322" class="sv-text-sm" font-weight="620">executor.actions()</text><text x="614" y="339" class="sv-mono">tools per executor</text><text x="614" y="353" class="sv-mono">not exposed</text><text x="614" y="367" class="sv-mono">to Bridge directly</text>
             <rect x="600" y="420" width="140" height="64" rx="8" class="sv-violet"/><text x="614" y="442" class="sv-text-sm" font-weight="620">InboxItem</text><text x="614" y="459" class="sv-mono">pending · target</text><text x="614" y="473" class="sv-mono">projection only</text>
@@ -1875,14 +1885,14 @@ collapsed
             <path d="M1088,232 L1088,262" class="sv-arrow-dash" marker-end="url(#a1d)"/>
             <path d="M1088,326 L1088,356" class="sv-arrow-dash" marker-end="url(#a1d)"/>
 
-            <text x="24" y="660" class="sv-text-sm">Executor 与 Compose 各自持有 actions（类比 Agent / ReActLoopAgent 的 tools）；compose.actions() = ownActions + executor.actions 的 union；Bridge 只读 compose。</text>
+            <text x="24" y="660" class="sv-text-sm">Compose 是 main agent、Executor 是 subagent；两者各自持有 actions（类比 ReActLoopAgent 的 tools；Agent 只是接口）；compose.actions() = ownActions + executor.actions 的 union；Bridge 只读 compose。</text>
             <text x="24" y="680" class="sv-text-sm">Action 的 owner 是 compose 或 executor；target 是 compose 或 executor/account；一个 action 0..1 result；一个 order 1..N fill；approval 0..1 order；turn 1..N step。</text>
             <text x="24" y="700" class="sv-text-sm">Provider 只提供 executor factory 与 executor.actions；不能直接向 agent/UI 暴露 action，也不持有 inbox。Derived 只读，按 executor/account 折后再聚合。</text>
             <text x="24" y="720" class="sv-text-sm">Strategy 是 agent context，通过 action.strategyRef 归因，不是 executor 的决策引擎。</text>
             <text x="24" y="748" class="sv-mono">unknown 只由 reconcile 关闭；log 是本地事实，exchange 是成交最终源；0 executor 不是合法状态（至少 1 个）。</text>
           </svg>
         </div>
-        <figcaption><b>图 5 · 对象关系。</b>Agent 平面只通过 link 与 Bridge 进入 executor 平面；ExecutorSession 1:1 ComposeExecutor，ComposeExecutor 1:N Executor，Executor 1:1 paper/live Account。Executor 和 Compose 各自持有 actions：compose.actions() 是 ownActions + executor.actions 的聚合，Bridge 只读它。Executor 平面拥有 orders/fills；Derived 平面只读。Approval 是 pendingInteraction 的投影对象，不是 session event；结果在 action/result.approval。</figcaption>
+        <figcaption><b>图 5 · 对象关系。</b>Agent 平面只通过 link 与 Bridge 进入 executor 平面；ExecutorSession 1:1 ComposeExecutor；ComposeExecutor（主 agent）1:N Executor（subagent），Executor 1:1 paper/live Account。Executor 和 Compose 各自持有 actions：compose.actions() 是 ownActions + executor.actions 的聚合，Bridge 只读它。Executor 平面拥有 orders/fills；Derived 平面只读。Approval 是 pendingInteraction 的投影对象，不是 session event；结果在 action/result.approval。</figcaption>
       </figure>
 
       <h3>11.1 对象所有权与基数</h3>
@@ -1893,9 +1903,9 @@ collapsed
             <tr><td>AgentSession</td><td>agent plane</td><td>1</td><td>1:1 link 到 ExecutorSession；拥有 agent log；不持有 executor 事实。</td></tr>
             <tr><td>Bridge</td><td>host / agent adapter</td><td>1 per Compose</td><td>只读 <code>compose.actions()</code>、只调 <code>compose.submit</code>、只读 <code>compose.inbox()</code>；不持有 action、不直连 Executor/Provider。</td></tr>
             <tr><td>ExecutorSession</td><td>executor log</td><td>1</td><td>1:1 ComposeExecutor；唯一权威 JSONL；无 sidecar。</td></tr>
-            <tr><td>ComposeExecutor</td><td>session driver</td><td>1</td><td>1:N Executor；唯一 inbox；ownActions + aggregate；registry/route/aggregate projections。</td></tr>
+            <tr><td>ComposeExecutor</td><td>session driver / main agent</td><td>1</td><td>1:N Executor（subagent）；唯一 inbox；ownActions + aggregate；registry/route/aggregate projections。</td></tr>
             <tr><td>ComposeActionSet</td><td>Compose</td><td>1</td><td><code>ownActions()</code> + N <code>executor.actions()</code> 的 union；保留 owner/target/variant。</td></tr>
-            <tr><td>Executor</td><td>provider runtime</td><td>1 account</td><td>N under Compose；持有 <code>actions()</code> 与一个 paper/live account；不能 append log/读写 inbox。</td></tr>
+            <tr><td>Executor</td><td>provider runtime / subagent</td><td>1 account</td><td>N under Compose（main agent）；持有 <code>actions()</code> 与一个 paper/live account；不能 append log/读写 inbox。</td></tr>
             <tr><td>ExecutorActionSet</td><td>Executor</td><td>1 per Executor</td><td>provider factory 返回；不能直接暴露给 Bridge/agent/UI；Compose 聚合。</td></tr>
             <tr><td>InboxItem</td><td>Compose projection</td><td>N pending</td><td>0..1 Action；不持久；从 action/call + state 重建；target 必填。</td></tr>
             <tr><td>Provider</td><td>plugin</td><td>1 : N factory</td><td>只注册 executor factory + executor.actions/account；不持有 inbox，不暴露 action 给 Bridge。</td></tr>
@@ -1920,7 +1930,7 @@ collapsed
         <div class="card"><h4>I8 · 交易所是成交最终源</h4><p>本地日志是“我们知道什么”；差异写 <code>reconcile/*</code>；不改写历史；unknown 不自动重试。</p></div>
         <div class="card"><h4>I9 · Bridge 是唯一外部适配，Compose 是唯一 domain action 入口</h4><p>agent/human/automation 只经 Bridge 读 <code>compose.actions()/inbox()</code>、提交 <code>compose.submit</code>；executor 不能暴露自己的 action/inbox 给 Bridge/外部，也不能 append 日志。写 action 必须有 target。</p></div>
         <div class="card"><h4>I10 · 1 executor = 1 account</h4><p>v1 一个 Executor 只绑定一个 paper 或 live Account；要两个账户就两个 executor。组合在 session 创建时固定；混合 paper/live 允许，但每个 executor 的 mode 不可原地切换。</p></div>
-        <div class="card"><h4>I11 · 两层各自持有 actions</h4><p>Executor 持有自己的 <code>actions()</code>（类比 Agent tools）；Compose 持有 <code>ownActions()</code>（类比 ReactLoopAgent tools）并聚合子 Executor 的 actions。Bridge/UI 不维护第二份 action 列表。</p></div>
+        <div class="card"><h4>I11 · 两层各自持有 actions</h4><p>Executor 持有自己的 <code>actions()</code>，Compose 持有 <code>ownActions()</code>；两者都类比 ReActLoopAgent 的 tools；关系上 Compose 是 main agent、Executor 是 subagent（Agent 只是接口）。Bridge/UI 不维护第二份 action 列表。</p></div>
         <div class="card"><h4>I12 · owner + target 决定校验</h4><p>compose-level action 的 target 是 compose；executor-level action 的 target 是 executor/account。compose-level 不路由到 Executor，executor-level 不跳过 Compose；缺 owner/target 直接拒绝。</p></div>
         <div class="card"><h4>I13 · Provider 只给 factory + actions</h4><p>provider 注册 executor factory 和 executor.actions/account；没有全局 provider action registry，也不持有 inbox。Compose 在 session 创建时聚合；组合固定，不热加 executor。</p></div>
       </div>
@@ -1994,13 +2004,13 @@ apps/
           <thead><tr><th scope="col">目录</th><th scope="col">包</th><th scope="col">新建 / 修改</th><th scope="col">职责</th><th scope="col">依赖</th><th scope="col">阶段</th></tr></thead>
           <tbody>
             <tr><td><code>packages/core/dsh-invest/</code></td><td><code>dsh-invest</code></td><td>移动 + 修改</td><td>host/client 插件入口；装配 executor/loop/session/client/api；不直连 provider</td><td>core/executor、core/executor-loop、session/*、client/*</td><td>1</td></tr>
-            <tr><td><code>packages/core/dsh-invest-executor/</code></td><td><code>dsh-invest-executor</code></td><td><b>新建</b></td><td>ComposeExecutor、Executor contract（含 <code>actions()</code>）、<code>ComposeActionSet</code>/<code>ExecutorActionSet</code>、inbox、target router、provider registry、聚合 risk/projection/reconcile</td><td>session/*、session-projection</td><td>1</td></tr>
+            <tr><td><code>packages/core/dsh-invest-executor/</code></td><td><code>dsh-invest-executor</code></td><td><b>新建</b></td><td>ComposeExecutor（主 agent）、Executor contract（subagent）、<code>actions()</code>、<code>ComposeActionSet</code>/<code>ExecutorActionSet</code>、inbox、target router、provider registry、聚合 risk/projection/reconcile</td><td>session/*、session-projection</td><td>1</td></tr>
             <tr><td><code>packages/core/dsh-invest-executor-loop/</code></td><td><code>dsh-invest-executor-loop</code></td><td><b>新建</b></td><td>bar-close turn/step loop（原 ExecutorLoop）；drain compose inbox；调用 executor</td><td>core/executor、session/*</td><td>1</td></tr>
             <tr><td><code>packages/session/dsh-invest-executor-session/</code></td><td><code>dsh-invest-executor-session</code></td><td><b>新建</b></td><td>session id/header/状态机/句柄；1:1 ComposeExecutor</td><td>session-format、persistence</td><td>1</td></tr>
             <tr><td><code>packages/session/dsh-invest-executor-session-format/</code></td><td><code>dsh-invest-executor-session-format</code></td><td><b>新建</b></td><td>15 组 executor 事件/schema/校验；compose.executors[] header</td><td>无</td><td>1</td></tr>
             <tr><td><code>packages/session/dsh-invest-executor-session-persistence/</code></td><td><code>dsh-invest-executor-session-persistence</code></td><td><b>新建</b></td><td>persistence 接口/句柄/锁语义；不绑定后端</td><td>session-format</td><td>1</td></tr>
             <tr><td><code>packages/session/dsh-invest-executor-session-persistence-jsonl/</code></td><td><code>dsh-invest-executor-session-persistence-jsonl</code></td><td><b>新建</b></td><td>JSONL backend：header/append/flush/generation/撕裂尾部恢复</td><td>session-persistence</td><td>2</td></tr>
-            <tr><td><code>packages/session/dsh-invest-executor-session-projection/</code></td><td><code>dsh-invest-executor-session-projection</code></td><td><b>新建</b></td><td>投影注册/纯 fold/snapshot；InboxItem/Order/Fill/Position/Portfolio/Equity；<b>compose.actions 不是 projection</b>（在 core/executor）</td><td>session-format</td><td>2</td></tr>
+            <tr><td><code>packages/session/dsh-invest-executor-session-projection/</code></td><td><code>dsh-invest-executor-session-projection</code></td><td><b>新建</b></td><td>投影注册/纯 fold/snapshot；InboxItem/Order/Fill/Approval/Position/Portfolio/Equity；<b>compose.actions 不是 projection</b>（在 core/executor）</td><td>session-format</td><td>2</td></tr>
             <tr><td><code>packages/session/dsh-invest-executor-session-title/</code></td><td><code>dsh-invest-executor-session-title</code></td><td><b>新建</b></td><td><code>session/title</code> log-only；不 sidecar</td><td>session-format</td><td>2</td></tr>
             <tr><td><code>packages/client/dsh-invest-executor-session-ui/</code></td><td><code>dsh-invest-executor-session-ui</code></td><td><b>新建</b></td><td>五 tab shell、chat、trade、records、composer 容器、executor picker；组合 action-ui/ticket</td><td>client/action-ui、client/ticket、api</td><td>3</td></tr>
             <tr><td><code>packages/client/dsh-invest-executor-action-ui/</code></td><td><code>dsh-invest-executor-action-ui</code></td><td><b>新建</b></td><td>action card、approval thread、reconcile thread；只读 API/view model</td><td>api、ui-primitives</td><td>3</td></tr>
@@ -2058,7 +2068,7 @@ executor-loop → executor contract + session；executor → session/format/proj
         <table>
           <thead><tr><th scope="col">#</th><th scope="col">动作</th><th scope="col">通过判据</th></tr></thead>
           <tbody>
-            <tr><td>1</td><td><code>executor</code> + <code>executor-loop</code>；contract/actions/paper/registry</td><td>ComposeExecutor 可实例化；Executor 与 Compose 各有 actions；Executor/Agent 位置对偶；paper 模拟 deterministic；无 provider import</td></tr>
+            <tr><td>1</td><td><code>executor</code> + <code>executor-loop</code>；contract/actions/paper/registry</td><td>ComposeExecutor 可实例化；Executor 与 Compose 各有 actions；Compose ≈ main agent、Executor ≈ subagent（两者都是 ReActLoopAgent 的具体 driver；Agent 只是接口）；paper 模拟 deterministic；无 provider import</td></tr>
             <tr><td>2</td><td><code>session</code> + format + persistence + projection + title</td><td>header/15 组事件/JSONL 可回放；1:1 compose；projection 可重建；无 sidecar</td></tr>
             <tr><td>3</td><td>api + bridge + client session-ui/action-ui/ticket</td><td><code>compose.actions()/inbox()/executors()</code> 驱动 UI；五 tab/四品种；Bridge 不直连 provider；无 client 私有 action registry</td></tr>
             <tr><td>4</td><td>existing provider-binance/longbridge 加 executor；按需 provider-huatai</td><td>一个 provider 注册 1..N executor；paper/live account；不新建 executor-* 包</td></tr>
@@ -2074,13 +2084,15 @@ executor-loop → executor contract + session；executor → session/format/proj
           <thead><tr><th scope="col">对象</th><th scope="col">包</th><th scope="col">说明</th></tr></thead>
           <tbody>
             <tr><td>ExecutorSession / header / handle</td><td><code>session/dsh-invest-executor-session</code></td><td>1:1 Compose；创建/恢复/状态机。</td></tr>
-            <tr><td>ComposeExecutor</td><td><code>core/dsh-invest-executor</code></td><td>session driver、inbox、router、registry。</td></tr>
+            <tr><td>ComposeExecutor（main agent）</td><td><code>core/dsh-invest-executor</code></td><td>session driver、inbox、router、registry；主 agent 位置。</td></tr>
+            <tr><td>Executor（subagent）</td><td><code>core/dsh-invest-executor</code> + 现有 provider</td><td>contract 在 core；实现/account/actions 在 provider；没有自己的 session/log/inbox/LLM。</td></tr>
             <tr><td>ComposeActionSet / ExecutorActionSet</td><td><code>core/dsh-invest-executor</code></td><td>ownActions + executor.actions；不是独立包。</td></tr>
             <tr><td>Executor contract / paper engine</td><td><code>core/dsh-invest-executor</code></td><td>provider 实现 contract；paper 也是共享实现。</td></tr>
             <tr><td>Turn / Step</td><td><code>core/dsh-invest-executor-loop</code></td><td>bar-close loop；不放进 executor contract。</td></tr>
             <tr><td>InboxItem / Position / Portfolio / Equity</td><td><code>session/dsh-invest-executor-session-projection</code></td><td>纯 fold；compose.actions 不在这里。</td></tr>
             <tr><td>Action / Result event shape</td><td><code>session/dsh-invest-executor-session-format</code></td><td>action/call、result、approval schema。</td></tr>
-            <tr><td>Order / Fill / Approval event shape</td><td><code>session/dsh-invest-executor-session-format</code></td><td>交易事实；投影在 projection。</td></tr>
+            <tr><td>Order / Fill event shape</td><td><code>session/dsh-invest-executor-session-format</code></td><td>交易事实；投影在 projection。</td></tr>
+            <tr><td>Approval</td><td><code>session/dsh-invest-executor-session-projection</code> + <code>client/dsh-invest-executor-action-ui</code></td><td><code>pendingInteraction</code> 投影；结果在 <code>action/result.approval</code>，不是独立 event。</td></tr>
             <tr><td>JSONL file / lock / generation</td><td><code>session/dsh-invest-executor-session-persistence-jsonl</code></td><td>唯一权威文件。</td></tr>
             <tr><td>session/title</td><td><code>session/dsh-invest-executor-session-title</code></td><td>log-only；不 sidecar。</td></tr>
             <tr><td>Bridge</td><td><code>api/dsh-invest-executor-bridge</code></td><td>listActions/submit/inbox；不直连 provider。</td></tr>
@@ -2102,6 +2114,7 @@ executor-loop → executor contract + session；executor → session/format/proj
             <tr><td><code>dsh-invest-executor-provider</code></td><td>provider 已存在；executor 实现在现有 <code>integrations/dsh-invest-provider-*</code>。</td></tr>
             <tr><td><code>dsh-invest-executor-paper</code></td><td>paper engine 在 <code>core/dsh-invest-executor</code> 的 contract/base；不单独拆。</td></tr>
             <tr><td><code>dsh-invest-executor-compose</code></td><td>ComposeExecutor 与 Executor contract 同包；不建第二个 compose-only 包。</td></tr>
+            <tr><td><code>dsh-invest-executor-subagent</code></td><td>Compose/Executor 的 main/subagent 是关系对偶；Executor 没有自己的 session/log/inbox/LLM，不建 subagent 包。</td></tr>
             <tr><td><code>integrations/dsh-invest-executor-*</code></td><td>取消 executor-only 集成包；Binance/Longbridge 在现有 provider 内实现，A 股按需 provider-huatai。</td></tr>
           </tbody>
         </table>
@@ -2112,7 +2125,7 @@ executor-loop → executor contract + session；executor → session/format/proj
 
     <section class="section" id="open">
       <div class="sec-head"><div class="sec-num">14</div><div><h2>待定问题与推荐</h2><p>只留真正需要人裁决的；ComposeExecutor/组合/executor account 已定，不再讨论。</p></div></div>
-      <p class="small muted">已定：ExecutorSession ↔ ComposeExecutor 1:1；ComposeExecutor 在 <code>packages/core/dsh-invest-executor</code>（与 Executor contract 同包）；1 executor = 1 paper/live account；组合在 session 创建时固定；mixed paper/live 允许但必须逐 executor 显示；<code>compose.actions()</code> 是聚合能力目录、<code>compose.inbox()</code> 是聚合 pending 列表；executor 实现在现有 provider；provider 依赖 executor contract，不建 executor-only 集成包。Executor 与 Compose 各自持有 actions；Compose 聚合后经 Bridge 对接 agent/UI。剩余 Q1–Q8 是 loop/调度/缓存/账本口径。</p>
+      <p class="small muted">已定：ExecutorSession ↔ ComposeExecutor 1:1；ComposeExecutor 在 <code>packages/core/dsh-invest-executor</code>（与 Executor contract 同包）；1 executor = 1 paper/live account；组合在 session 创建时固定；mixed paper/live 允许但必须逐 executor 显示；<code>compose.actions()</code> 是聚合能力目录、<code>compose.inbox()</code> 是聚合 pending 列表；executor 实现在现有 provider；provider 依赖 executor contract，不建 executor-only 集成包。Compose 对偶主 agent、Executor 对偶 subagent；两者各自持有 actions，Compose 聚合后经 Bridge 对接 agent/UI。剩余 Q1–Q8 是 loop/调度/缓存/账本口径。</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">#</th><th scope="col">问题</th><th scope="col">选项</th><th scope="col">推荐</th></tr></thead>
@@ -2158,8 +2171,8 @@ executor-loop → executor contract + session；executor → session/format/proj
       <h3>15.3 术语</h3>
       <div class="grid grid-2">
         <div class="card"><h4>Executor Session / 执行会话</h4><p>一次组合级执行的完整、可回放记录；与一个 agent session 1:1 link，但生命周期独立；与 ComposeExecutor 1:1。中文界面统一「执行会话」；代码/动作/路径保持 Executor Session。</p></div>
-        <div class="card"><h4>ComposeExecutor</h4><p>与 ExecutorSession 1:1 的 session-level driver；持有 inbox、自己的 ownActions() + 聚合 executor.actions()、内部 loop、多个 provider executor 与聚合投影。位置对偶 DSH ReactLoopAgent；不跑 LLM、不决策。</p></div>
-        <div class="card"><h4>Executor / ExecutorAccount</h4><p>provider 提供的单账户执行单元；每个 Executor 持有自己的 actions() 和一个 paper/live account。位置对偶 DSH Agent；不写日志、不持有 inbox、不能跨 executor 路由。</p></div>
+        <div class="card"><h4>ComposeExecutor</h4><p>与 ExecutorSession 1:1 的 session-level driver；持有 inbox、自己的 ownActions() + 聚合 executor.actions()、内部 loop、多个 provider executor 与聚合投影。关系对偶主 agent（具体 driver 是 ReActLoopAgent）；不跑 LLM、不决策。</p></div>
+        <div class="card"><h4>Executor / ExecutorAccount</h4><p>provider 提供的单账户执行单元；每个 Executor 持有自己的 actions() 和一个 paper/live account。关系对偶 subagent（具体 driver 是 ReActLoopAgent；DSH subagent 是完整 Agent/Session，executor 没有自己的 log/inbox/LLM）；不写日志、不持有 inbox、不能跨 executor 路由。</p></div>
         <div class="card"><h4>Bridge</h4><p>agent tool / human UI 与 ComposeExecutor 之间的唯一外部适配：listActions 读 <code>compose.actions()</code>，submit 调 <code>compose.submit</code>，inbox 读 <code>compose.inbox()</code>；不持有 action、不直连 provider。</p></div>
         <div class="card"><h4>Turn</h4><p>由 bar close 开启的调度周期；不是 user message 开启。</p></div>
         <div class="card"><h4>Step</h4><p>turn 内的阶段；action 在 step 边界插入。</p></div>
@@ -2184,6 +2197,7 @@ executor-loop → executor contract + session；executor → session/format/proj
             <tr><td>2026-11-21</td><td>包目录按层调整：core/{dsh-invest-executor,executor-loop}、session/dsh-invest-executor-session*、client/*、api/*；executor 实现在现有 integrations/dsh-invest-provider-*，取消 executor-only 集成包。</td></tr>
             <tr><td>2026-11-21</td><td>§11 对象图/所有权/不变量更新：加入 Bridge、ComposeActionSet、ExecutorActionSet、InboxItem、Provider；I9 改为 Bridge 唯一外部适配、Compose 唯一 domain 入口；新增 I11–I13。§10 补 agent/agent-loop/tools/tool-executor-*/agent-tool-presentation/user-approval/system-prompt/scope/llm、client/API 包，新增 10.3 tool→action 映射。</td></tr>
             <tr><td>2026-11-21</td><td>§13 增加 Bridge、action-ui 包，补对象→包映射与「不新建包」清单；§10.1 增加「对应待创建包」列。</td></tr>
+            <tr><td>2026-11-21</td><td>修正 driver 对偶：DSH <code>Agent</code> 只是接口；ComposeExecutor 是主 agent、provider Executor 是 subagent，两者都是 <code>ReactLoopAgent</code> 具体 driver；补 <code>dsh-subagent</code>/<code>tool-subagent</code> 证据、逐包裁决、对象→包映射与「不建 subagent 包」。</td></tr>
           </tbody>
         </table>
       </div>
