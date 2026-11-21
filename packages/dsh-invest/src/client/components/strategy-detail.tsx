@@ -95,6 +95,8 @@ export interface StrategyDetailProps {
   readonly t: Translate;
   readonly strategy: StrategyView;
   readonly onOpenExecutorSession: (executorSessionId: string) => void;
+  /** JSONL 会话直接压整页；旧记录仍走 onOpenExecutorSession。 */
+  readonly onOpenJsonlExecutorSession?: (executorSessionId: string, title?: string) => void;
   readonly onRunStrategy: () => void;
   readonly onBack: () => void;
   readonly api?: TradingApi;
@@ -141,7 +143,7 @@ function sizeText(bytes: number): string {
  * @returns 详情页面。
  */
 export function StrategyDetail({
-  t, strategy, onOpenExecutorSession, api, summaries, locale, onRefresh, onManage, sourceLabels,
+  t, strategy, onOpenExecutorSession, onOpenJsonlExecutorSession, api, summaries, locale, onRefresh, onManage, sourceLabels,
 }: StrategyDetailProps): ReactElement {
   const [strategyDocument, setStrategyDocument] = useState<DocumentState>(
     () => api?.readStrategyDocument === undefined ? { kind: 'unavailable' } : { kind: 'loading' },
@@ -365,7 +367,7 @@ export function StrategyDetail({
 
   return (
     <div className="dsh-invest-strategy-detail">
-      <ExecutorSessionList t={t} strategyId={strategy.id} onOpen={onOpenExecutorSession} />
+      <ExecutorSessionList t={t} strategyId={strategy.id} onOpen={onOpenJsonlExecutorSession ?? onOpenExecutorSession} />
       <section className="dsh-invest-strategy-sessions-card">
         <header className="dsh-invest-strategy-list-head">
           <span className="dsh-invest-strategy-list-title">

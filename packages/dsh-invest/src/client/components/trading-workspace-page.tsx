@@ -30,7 +30,6 @@ import { findExecutorSession, findStrategy, listStrategies, resolveView, type Tr
 import { ActivityDialog } from './activity-dialog.tsx';
 import { ExecutorSessionLauncher } from './session-launcher.tsx';
 import { StrategyManage } from './strategy-manage.tsx';
-import { ExecutorSessionPage } from '../executor-session-page.tsx';
 import { ExecutorSessionWorkspace } from './session-workspace.tsx';
 import { StrategyDetail } from './strategy-detail.tsx';
 import { StrategyEditor } from './strategy-editor.tsx';
@@ -68,7 +67,7 @@ function sourceLabelOf(value: unknown, fallback: string, locale: LocaleId): stri
 /**
  * 这条 Executor Session 有没有「迁移后的整页」。
  *
- * paper / live 走新的五 tab surface（`ExecutorSessionPage`）；回测仍用旧的
+ * JSONL 会话走页面栈里的新五 tab surface；这里的 displayView 只服务旧记录。
  * `ExecutorSessionWorkspace`（它的结果、决策流与文件区都长在旧组件里）。只有前
  * 者压进页面栈，回测留在底页，避免把「回测结果」塞进一个还在轮询交易接口的壳。
  * @param executorSession - 候选执行会话。
@@ -775,6 +774,20 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     if (displayView.kind !== 'session') baseView.current = displayView;
     setView({ kind: 'session', strategyId, executorSessionId });
   };
+  /** JSONL 会话不在旧 state 里，直接压整页，不经过 legacy 的 found 判定。 */
+  const openJsonlExecutorSession = (executorSessionId: string, title?: string): void => {
+    const stackPages = pagesRef.current;
+    if (stackPages === undefined) return;
+    const existing = stackPages.stack().find((entry) =>
+      entry.kind === EXECUTOR_SESSION_PAGE
+      && (entry.params as Partial<ExecutorSessionPageParams> | undefined)?.executorSessionId === executorSessionId);
+    if (existing !== undefined) return;
+    stackPages.open({
+      kind: EXECUTOR_SESSION_PAGE,
+      params: { executorSessionId, ...(title === undefined ? {} : { name: title }) },
+      title: title ?? executorSessionId,
+    });
+  };
 
   /** 四个视图共用同一个 Header(面包屑 + 工作区动作),只换正文。 */
   const header = (
@@ -874,20 +887,13 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       <>
       <div className="dsh-invest-workspace-page dsh-invest-trade-root">
         {header}
-        {found.executorSession.execution.kind === 'paper' || found.executorSession.execution.kind === 'live' ? (
-          <ExecutorSessionPage
-            executorSessionId={displayView.executorSessionId}
-            t={t}
-          />
-        ) : (
-          <ExecutorSessionWorkspace
-            t={t}
-            api={client}
-            executorSessionId={displayView.executorSessionId}
-            refreshNonce={refreshNonce}
-            {...(locale === undefined ? {} : { locale })}
-          />
-        )}
+        <ExecutorSessionWorkspace
+          t={t}
+          api={client}
+          executorSessionId={displayView.executorSessionId}
+          refreshNonce={refreshNonce}
+          {...(locale === undefined ? {} : { locale })}
+        />
       </div>
       {activityDialog}
       </>
@@ -930,6 +936,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           {...(locale === undefined ? {} : { locale })}
           {...(client === undefined ? {} : { api: client })}
           onOpenExecutorSession={(executorSessionId) => { openExecutorSession(strategy!.id, executorSessionId); }}
+          onOpenJsonlExecutorSession={openJsonlExecutorSession}
           onRunStrategy={() => { setBacktest(strategy!.id); }}
           onBack={() => { setView({ kind: 'list' }); }}
           onRefresh={() => { void load(); }}
