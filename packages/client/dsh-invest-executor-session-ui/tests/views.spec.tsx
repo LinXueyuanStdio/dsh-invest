@@ -21,7 +21,8 @@ it('shows the approval first and never mounts a ticket while pending', () => {
 
 it('mounts one ticket only for a single selected executor with an available action', () => {
   const view = { ...sessionView(), approvals: [] };
-  const ui = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId) });
+  const base = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId) });
+  const ui = reduceSessionUi(base, { type: 'open' });
   expect(buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {} }).orderKind).toBe('ticket');
   const multi = reduceSessionUi(ui, { type: 'select-all-executors' });
   expect(buildDockViews({ view, ui: multi, onDecide: () => {}, onSubmitTicket: () => {} }))
