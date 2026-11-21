@@ -179,20 +179,26 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-chat-tab { display: inline-flex; align-items: center; flex: 0 0 auto; }
 .dsh-invest-executor-session-tab-chevron-btn {
-  width: 16px;
+  position: relative;
+  width: 20px;
   height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin: 2px 0 0 2px;
+  /* tab 的负外边距已经吃掉了右内边距:这里只留 1px,让 V 贴着「对话」。 */
+  margin: 2px -3px 0 1px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
   color: var(--ex-dim);
+  transition: background-color .15s ease, color .15s ease;
 }
+/* 命中区比可见按钮大(30×32):扩出来的部分落在 tab 间距里,不压相邻 tab。 */
+.dsh-invest-executor-session-tab-chevron-btn::before { content: ""; position: absolute; inset: -2px -10px -2px 0; }
 .dsh-invest-executor-session-tab-chevron-btn:hover { background: var(--ex-panel); color: var(--ex-muted); }
-.dsh-invest-executor-session-tab-chevron { width: 10px; height: 10px; transition: transform .15s ease; }
+.dsh-invest-executor-session-tab-chevron-btn[aria-expanded="true"] { background: var(--ex-panel); color: var(--ex-text); }
+.dsh-invest-executor-session-tab-chevron { width: 10px; height: 10px; transition: transform .24s cubic-bezier(.34,1.56,.64,1); }
 .dsh-invest-executor-session-tab-chevron-btn[aria-expanded="true"] .dsh-invest-executor-session-tab-chevron { transform: rotate(180deg); }
 .dsh-invest-executor-session-tabs-actions { display: flex; align-items: center; gap: 5px; margin-left: auto; flex: 0 0 auto; }
 .dsh-invest-executor-session-action-button {
