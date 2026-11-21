@@ -1,6 +1,10 @@
 import { ACTION_LABELS, ApprovalThread } from 'dsh-invest-executor-action-ui';
 import type { ActivityEventView, ApprovalView, ExecutorSessionView } from 'dsh-invest-executor-api';
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import type { Translate } from './i18n.ts';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+
+/** SSR（测试里的 renderToStaticMarkup）没有 layout 阶段；退回 useEffect 避免警告。 */
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 import { executorLabel, executorName, fillSourceLabel, orderStatusLabel } from './labels.ts';
 import type { ChatMode } from './state.ts';
 
@@ -20,9 +24,13 @@ export interface ChatFill {
   readonly value?: string;
 }
 
+export type ChatPriority = 'high' | 'normal' | 'low';
+
 export interface ChatRow {
   readonly id: string;
   readonly kind: 'user' | 'agent' | 'venue' | 'session' | 'system' | 'approval' | 'reconcile' | 'turn';
+  /** 平衡/精简的折叠判据；高优先级在两种模式下都不折。 */
+  readonly priority: ChatPriority;
   readonly time: number;
   readonly title: string;
   readonly body?: string;
@@ -133,35 +141,36 @@ function actionFields(args: Record<string, unknown>): readonly ChatField[] {
 }
 
 function sessionRow(event: ActivityEventView, view: ExecutorSessionView, data: Record<string, unknown>): ChatRow {
-  const base = { id: `event:${String(event.seq)}`, time: event.time };
+  // 会话生命周期是「系统 / 过程」，用居中通知而不是气泡；它是关键节点，不折。
+  const base = { id: `event:${String(event.seq)}`, priority: 'high' as const, time: event.time };
   const executors = view.executors.map(executorLabel);
   const meta = executors.length === 0 ? [] : [executors.join(' · ')];
   switch (event.type) {
     case 'session/created': return {
-      ...base, kind: 'session', title: '创建执行会话', event: '状态',
+      ...base, kind: 'system', title: '创建执行会话', event: '状态',
       body: `${view.executors.length} 个执行器 · ${view.accounts.length} 个账户`,
       ...(meta.length === 0 ? {} : { meta }),
     };
     case 'session/running': return {
-      ...base, kind: 'session', title: '执行会话开始运行', event: '状态', tone: 'ok',
+      ...base, kind: 'system', title: '执行会话开始运行', event: '状态', tone: 'ok',
       body: '时钟开始推进，执行器已就绪。', ...(meta.length === 0 ? {} : { meta }),
     };
     case 'session/paused': return {
-      ...base, kind: 'session', title: '执行会话已暂停', event: '状态', tone: 'warn',
+      ...base, kind: 'system', title: '执行会话已暂停', event: '状态', tone: 'warn',
       body: '新动作会等待恢复后再处理。',
     };
     case 'session/stopped': return {
-      ...base, kind: 'session', title: '执行会话已停止', event: '状态', tone: 'muted',
+      ...base, kind: 'system', title: '执行会话已停止', event: '状态', tone: 'muted',
       ...(reasonText(data['reason']) === '' ? {} : { body: reasonText(data['reason']) }),
     };
-    case 'session/interrupted': return { ...base, kind: 'session', title: '执行会话中断', event: '状态', tone: 'bad', body: '连接或执行器意外中断，可从轨迹核对最后一步。' };
-    case 'session/failed': return { ...base, kind: 'session', title: '执行会话失败', event: '状态', tone: 'bad', body: '错误已经写入会话日志，可在轨迹里查看完整原因。' };
-    default: return { ...base, kind: 'system', title: '会话状态更新', event: '状态' };
+    case 'session/interrupted': return { ...base, kind: 'system', title: '执行会话中断', event: '状态', tone: 'bad', body: '连接或执行器意外中断，可从轨迹核对最后一步。' };
+    case 'session/failed': return { ...base, kind: 'system', title: '执行会话失败', event: '状态', tone: 'bad', body: '错误已经写入会话日志，可在轨迹里查看完整原因。' };
+    default: return { ...base, kind: 'system', title: '会话状态更新', event: '状态', priority: 'low' };
   }
 }
 
 function orderRow(event: ActivityEventView, view: ExecutorSessionView, data: Record<string, unknown>): ChatRow {
-  const base = { id: `event:${String(event.seq)}`, time: event.time };
+  const base = { id: `event:${String(event.seq)}`, priority: 'high' as const, time: event.time };
   const status = event.type.slice('order/'.length);
   const executorId = text(data['executorId']);
   const instrument = text(data['instrument']);
@@ -200,7 +209,7 @@ function fillRow(event: ActivityEventView, view: ExecutorSessionView, data: Reco
   const instrument = text(data['instrument']);
   const executorId = text(data['executorId']);
   return {
-    id: `event:${String(event.seq)}`, time: event.time, kind: 'venue',
+    id: `event:${String(event.seq)}`, priority: 'high', time: event.time, kind: 'venue',
     title: instrument === '' ? '成交回报' : `${instrument} 成交`,
     event: '成交', status: { label: '已成交', tone: 'ok' },
     meta: metaOf([
@@ -214,7 +223,7 @@ function fillRow(event: ActivityEventView, view: ExecutorSessionView, data: Reco
 
 function activityRow(event: ActivityEventView, view: ExecutorSessionView, results: ReadonlyMap<string, string>): ChatRow | undefined {
   const data = objectOf(event.data) ?? {};
-  const base = { id: `event:${String(event.seq)}`, time: event.time };
+  const base = { id: `event:${String(event.seq)}`, priority: 'normal' as const, time: event.time };
   if (event.type === 'title/title') return undefined;
   if (event.type.startsWith('session/')) return sessionRow(event, view, data);
   if (event.type.startsWith('order/')) return orderRow(event, view, data);
@@ -222,23 +231,23 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
 
   switch (event.type) {
     case 'clock/started': return {
-      ...base, kind: 'system', title: '时钟已启动', event: '调度', tone: 'ok',
+      ...base, priority: 'low', kind: 'system', title: '时钟已启动', event: '调度', tone: 'ok',
       ...(text(objectOf(data['schedule'])?.['kind']) === '' ? {} : { body: `调度：${text(objectOf(data['schedule'])?.['kind'])}` }),
     };
     case 'clock/tick': return {
-      ...base, kind: 'system', title: `时钟推进到第 ${scalar(data['barCount']) || '—'} 根 bar`, event: '调度', tone: 'info',
+      ...base, priority: 'low', kind: 'system', title: `时钟推进到第 ${scalar(data['barCount']) || '—'} 根 bar`, event: '调度', tone: 'info',
       body: `合并 ${scalar(data['coalescedCount']) || '0'} 次请求`,
     };
     case 'clock/coalesced': return {
-      ...base, kind: 'system', title: '时钟合并了一次请求', event: '调度', tone: 'info',
+      ...base, priority: 'low', kind: 'system', title: '时钟合并了一次请求', event: '调度', tone: 'info',
       body: `${scalar(data['pendingCount']) || '—'} 个等待`,
     };
     case 'clock/stopped': return {
-      ...base, kind: 'system', title: '时钟已停止', event: '调度', tone: 'muted',
+      ...base, priority: 'low', kind: 'system', title: '时钟已停止', event: '调度', tone: 'muted',
       ...(reasonText(data['reason']) === '' ? {} : { body: reasonText(data['reason']) }),
     };
     case 'turn/start': return {
-      ...base, kind: 'turn', title: `第 ${scalar(data['turn']) || '—'} 轮`, event: '轮次',
+      ...base, priority: 'high', kind: 'turn', title: `第 ${scalar(data['turn']) || '—'} 轮`, event: '轮次',
       meta: metaOf([
         new Date(event.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }),
         text(data['cause']) === 'bar' ? 'bar 触发' : text(data['cause']) === 'schedule' ? '按时钟推进' : '',
@@ -246,18 +255,18 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
       ]),
     };
     case 'turn/end': return {
-      ...base, kind: 'turn', title: `第 ${scalar(data['turn']) || '—'} 轮结束`, event: '轮次',
+      ...base, priority: 'high', kind: 'turn', title: `第 ${scalar(data['turn']) || '—'} 轮结束`, event: '轮次',
       meta: metaOf([
         new Date(event.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }),
         reasonText(data['reason']),
       ]),
     };
     case 'step/start': return {
-      ...base, kind: 'agent', title: `Agent 开始第 ${scalar(data['step']) || '—'} 步`, event: '步骤',
+      ...base, priority: 'low', kind: 'agent', title: `Agent 开始第 ${scalar(data['step']) || '—'} 步`, event: '步骤',
       ...(scalar(data['turn']) === '' ? {} : { meta: [`第 ${scalar(data['turn'])} 轮`] }),
     };
     case 'step/end': return {
-      ...base, kind: 'agent', title: `Agent 第 ${scalar(data['step']) || '—'} 步${text(data['status']) === 'error' ? '中断' : '完成'}`, event: '步骤',
+      ...base, priority: text(data['status']) === 'error' ? 'high' : 'low', kind: 'agent', title: `Agent 第 ${scalar(data['step']) || '—'} 步${text(data['status']) === 'error' ? '中断' : '完成'}`, event: '步骤',
       status: text(data['status']) === 'error' ? { label: '出错', tone: 'bad' } : { label: '完成', tone: 'ok' },
       ...(text(data['status']) === 'error' ? { body: '这一步出错了，后续动作没有继续。' } : {}),
     };
@@ -275,6 +284,7 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
       };
       return {
         ...base,
+        priority: 'high',
         kind: actor === 'human' ? 'user' : 'agent',
         title: actor === 'human' ? actionName(name) : `${actorText(actor)} ${actionName(name)}`,
         event: '动作',
@@ -295,7 +305,7 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
       const verdict = text(data['verdict']);
       const reason = text(data['reason']);
       return {
-        ...base, kind: 'system', title: `风控${VERDICT_LABEL[verdict] ?? '已评估'}`, event: '风控',
+        ...base, priority: verdict === 'deny' || verdict === 'reject' || verdict === 'block' || verdict === 'warn' ? 'high' : 'low', kind: 'system', title: `风控${VERDICT_LABEL[verdict] ?? '已评估'}`, event: '风控',
         tone: verdict === 'deny' || verdict === 'reject' || verdict === 'block' ? 'bad' : verdict === 'warn' ? 'warn' : 'ok',
         ...(reason === '' ? {} : { body: reason }),
       };
@@ -305,7 +315,7 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
       const executor = executorId === '' ? '执行器' : executorOf(view, executorId);
       const requestId = text(data['requestId']);
       return {
-        ...base, kind: 'venue', title: `向 ${executor} 发出请求`, event: '交易所',
+        ...base, priority: 'low', kind: 'venue', title: `向 ${executor} 发出请求`, event: '交易所',
         status: { label: '等待回报', tone: 'info' },
         meta: metaOf([...(requestId === '' ? [] : [`请求 ${requestId}`]), ...(text(data['method']) === '' ? [] : [text(data['method'])])]),
       };
@@ -315,13 +325,13 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
       const status = text(data['status']);
       const latency = scalar(data['latencyMs']);
       return {
-        ...base, kind: 'venue', title: `${executorId === '' ? '执行器' : executorOf(view, executorId)} 已返回`, event: '交易所',
+        ...base, priority: 'low', kind: 'venue', title: `${executorId === '' ? '执行器' : executorOf(view, executorId)} 已返回`, event: '交易所',
         status: status === 'error' ? { label: '失败', tone: 'bad' } : { label: '已返回', tone: 'ok' },
         ...(latency === '' ? {} : { body: `${latency} ms` }),
       };
     }
     case 'venue/error': return {
-      ...base, kind: 'venue', title: '交易所返回错误', event: '交易所',
+      ...base, priority: 'high', kind: 'venue', title: '交易所返回错误', event: '交易所',
       status: { label: '失败', tone: 'bad' },
       body: '请求被拒绝或超时，详情已经记录到轨迹。',
     };
@@ -329,7 +339,7 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
       const equity = scalar(data['equity']);
       const currency = text(data['currency']);
       return {
-        ...base, kind: 'system', title: '账户余额更新', event: '余额', tone: 'info',
+        ...base, priority: 'normal', kind: 'system', title: '账户余额更新', event: '余额', tone: 'info',
         ...(equity === '' ? {} : { body: `${currency} ${equity}` }),
       };
     }
@@ -338,12 +348,12 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
       const qty = scalar(data['qty']);
       const avg = scalar(data['avg']);
       return {
-        ...base, kind: 'system', title: '持仓更新', event: '变化', tone: 'info',
+        ...base, priority: 'normal', kind: 'system', title: '持仓更新', event: '变化', tone: 'info',
         ...(instrument === '' ? {} : { body: [instrument, qty, avg === '' ? '' : `均价 ${avg}`].filter((part) => part !== '').join(' · ') }),
       };
     }
     case 'error/error': return {
-      ...base, kind: 'system', title: '执行出错', event: '错误', tone: 'bad',
+      ...base, priority: 'high', kind: 'system', title: '执行出错', event: '错误', tone: 'bad',
       body: '错误已经写入会话日志，可在轨迹里查看完整原因。',
     };
     default: {
@@ -355,7 +365,7 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
         const first = objectOf(diff[0]);
         const executorId = text(data['executorId']);
         return {
-          ...base, kind: 'reconcile',
+          ...base, priority: 'high', kind: 'reconcile',
           title: status === 'resolved' ? '对账已解决' : status === 'failed' ? '对账失败' : status === 'assigned' ? '已指派对账' : '发现对账差异',
           event: '差异',
           tone: status === 'failed' ? 'bad' : status === 'resolved' ? 'ok' : 'warn',
@@ -369,10 +379,10 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
         };
       }
       if (event.type.startsWith('stream/')) return {
-        ...base, kind: 'system', title: event.type.includes('disconnected') ? '实时连接断开' : '实时连接恢复', event: '连接',
+        ...base, priority: event.type.includes('disconnected') ? 'high' : 'low', kind: 'system', title: event.type.includes('disconnected') ? '实时连接断开' : '实时连接恢复', event: '连接',
         tone: event.type.includes('disconnected') ? 'warn' : 'ok',
       };
-      return { ...base, kind: 'system', title: '会话事件', event: '状态' };
+      return { ...base, priority: 'low', kind: 'system', title: '会话事件', event: '状态' };
     }
   }
 }
@@ -382,6 +392,7 @@ function approvalRow(approval: ApprovalView, view: ExecutorSessionView): ChatRow
   const decided = approval.outcome === 'approved' || approval.outcome === 'rejected' || approval.outcome === 'timeout';
   return {
     id: `approval:${approval.actionId}`,
+    priority: 'high',
     kind: 'approval',
     time: approval.deadline ?? 0,
     title: approval.order === undefined ? '审批请求' : approval.order,
@@ -398,7 +409,8 @@ function approvalRow(approval: ApprovalView, view: ExecutorSessionView): ChatRow
   };
 }
 
-export function buildChatRows(view: ExecutorSessionView, selectedAccountIds: readonly string[] = []): readonly ChatRow[] {
+export function buildChatRows(view: ExecutorSessionView, accountOrTranslate: readonly string[] | Translate = []): readonly ChatRow[] {
+  const selectedAccountIds = Array.isArray(accountOrTranslate) ? accountOrTranslate : [];
   const keep = (event: ActivityEventView): boolean => {
     if (selectedAccountIds.length === 0) return true;
     const data = objectOf(event.data) ?? {};
@@ -429,13 +441,19 @@ export function buildChatRows(view: ExecutorSessionView, selectedAccountIds: rea
     ? '时钟尚未启动'
     : `每 ${view.clock.scheduleKind === 'every' ? '60 秒' : view.clock.scheduleKind} 一个 tick${view.clock.lastTickAt === null ? '' : ` · 最近 tick ${new Date(view.clock.lastTickAt).toLocaleTimeString('zh-CN', { hour12: false })}`}`;
   rows.push({
-    id: 'session-status', kind: 'session', time: view.clock.lastTickAt ?? 0, title: statusText, event: '状态',
+    id: 'session-status', priority: 'high', kind: 'system', time: view.clock.lastTickAt ?? 0, title: statusText, event: '状态',
     body: `${view.executors.map((entry) => executorName(entry.pluginId)).join(' · ') || '未连接执行器'} · ${clockText}`,
   });
+  const keepAccount = (accountId: string): boolean => selectedAccountIds.length === 0
+    || accountId === ''
+    || selectedAccountIds.includes(accountId);
   for (const item of view.inbox) {
     const executorId = item.executorId ?? (item.target.kind === 'executor' ? item.target.executorId : '');
+    const accountId = item.accountId ?? (item.target.kind === 'executor' ? item.target.accountId : '');
+    if (!keepAccount(accountId)) continue;
     rows.push({
       id: `inbox:${item.actionId}`,
+      priority: 'high',
       kind: item.actor === 'human' ? 'user' : 'agent',
       time: item.time,
       title: item.actor === 'human' ? actionName(item.name) : `${actorText(item.actor)} ${actionName(item.name)}`,
@@ -453,8 +471,10 @@ export function buildChatRows(view: ExecutorSessionView, selectedAccountIds: rea
     });
   }
   for (const fill of view.fills) {
+    if (!keepAccount(fill.accountId)) continue;
     rows.push({
       id: `fill:${fill.fillId}`,
+      priority: 'high',
       kind: 'venue',
       time: fill.time ?? 0,
       title: fill.instrument === undefined ? '成交回报' : `${fill.instrument} 成交`,
@@ -468,7 +488,7 @@ export function buildChatRows(view: ExecutorSessionView, selectedAccountIds: rea
   rows.push(...approvals.values());
   for (const row of view.reconcile) {
     rows.push({
-      id: `reconcile:${row.seq ?? row.executorId}`, kind: 'reconcile', time: row.seq ?? 0,
+      id: `reconcile:${row.seq ?? row.executorId}`, priority: 'high', kind: 'reconcile', time: row.seq ?? 0,
       title: `对账${row.status === 'resolved' ? '已解决' : row.status === 'failed' ? '失败' : '进行中'}`,
       event: '差异', tone: row.status === 'failed' ? 'bad' : row.status === 'resolved' ? 'ok' : 'warn',
       ...(row.diff.length === 0 ? {} : { body: `${row.diff.length} 处差异` }),
@@ -520,8 +540,20 @@ function ChatFillLine({ fill }: { readonly fill: ChatFill }): ReactElement {
   );
 }
 
-function foldableNotice(row: ChatRow): boolean {
-  return row.kind === 'system' && row.tone !== 'bad' && row.tone !== 'warn' && row.event !== '余额';
+function isBubbleRow(row: ChatRow): boolean {
+  return row.kind === 'user' || row.kind === 'agent' || row.kind === 'venue' || row.kind === 'reconcile' || row.kind === 'approval';
+}
+
+/**
+ * 折叠判据照设计稿：平衡只折低优先级和普通系统过程；精简除 high 外全折。
+ * turn 与审批线程是导航/审计锚点，任何模式都不折。
+ */
+function shouldFold(row: ChatRow, mode: ChatMode): boolean {
+  if (row.kind === 'turn' || row.kind === 'approval') return false;
+  if (mode === 'detailed') return false;
+  if (mode === 'compact') return row.priority !== 'high';
+  if (row.priority === 'low') return true;
+  return !isBubbleRow(row) && row.priority === 'normal';
 }
 
 type ChatRowGroup =
@@ -538,7 +570,7 @@ function groupRows(rows: readonly ChatRow[], mode: ChatMode): readonly ChatRowGr
     pending = [];
   };
   for (const row of rows) {
-    if (foldableNotice(row)) pending.push(row);
+    if (shouldFold(row, mode)) pending.push(row);
     else {
       flush();
       groups.push({ kind: 'row', row });
@@ -554,27 +586,76 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
   const scroll = useRef<HTMLElement>(null);
   /** 用户停在底部时跟新;翻历史时不要把他拽回去。 */
   const stickToBottom = useRef(true);
-  useEffect(() => { setVisibleCount(pageSize); stickToBottom.current = true; }, [mode, pageSize]);
+  /** 加载更早时记住 (scrollHeight, scrollTop)，渲染后把锚点放回同一处。 */
+  const pendingAnchor = useRef<{ readonly height: number; readonly top: number } | null>(null);
+  /** 程序性滚动（贴底 / 恢复锚点）落地前不触发「到顶加载」。 */
+  const skipScrollUntil = useRef(0);
+  const accountKey = selectedAccountIds.join('\u0000');
+  useEffect(() => {
+    pendingAnchor.current = null;
+    setVisibleCount(pageSize);
+    stickToBottom.current = true;
+  }, [mode, pageSize, accountKey]);
   const visible = rows.slice(-visibleCount);
   const lastVisibleId = visible.at(-1)?.id;
+  const loadEarlier = (): void => {
+    const node = scroll.current;
+    if (node !== null) pendingAnchor.current = { height: node.scrollHeight, top: node.scrollTop };
+    setVisibleCount((count) => Math.min(rows.length, count + pageSize));
+  };
+  useIsomorphicLayoutEffect(() => {
+    const node = scroll.current;
+    const anchor = pendingAnchor.current;
+    if (node === null || anchor === null) return;
+    pendingAnchor.current = null;
+    skipScrollUntil.current = Date.now() + 80;
+    node.scrollTop = node.scrollHeight - anchor.height + anchor.top;
+  }, [visibleCount]);
   useEffect(() => {
     const node = scroll.current;
-    if (node !== null && stickToBottom.current) node.scrollTop = node.scrollHeight;
-  }, [lastVisibleId, visibleCount, mode]);
+    if (node !== null && stickToBottom.current) {
+      skipScrollUntil.current = Date.now() + 80;
+      node.scrollTop = node.scrollHeight;
+    }
+  }, [lastVisibleId, visibleCount, mode, accountKey]);
   const approvalOf = (actionId: string | undefined): ApprovalView | undefined => actionId === undefined
     ? undefined
     : view.approvals.find((approval) => approval.actionId === actionId);
   const timeOf = (time: number): string => new Date(time).toLocaleTimeString('zh-CN', { hour12: false });
-  const renderNotice = (row: ChatRow): ReactElement => (
-    <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind="system" data-align="start" data-density={mode} data-tone={row.tone ?? 'muted'}>
-      <div className="dsh-invest-executor-session-chat-notice" data-chat-notice data-tone={row.tone ?? 'muted'}>
-        <span className="dsh-invest-executor-session-chat-notice-dot" aria-hidden="true" />
-        <span className="dsh-invest-executor-session-chat-notice-text" data-chat-title>{row.title}</span>
-        {row.body === undefined || mode === 'compact' ? null : <span className="dsh-invest-executor-session-chat-notice-detail">{row.body}</span>}
-        <time className="dsh-invest-executor-session-chat-notice-time">{timeOf(row.time)}</time>
+
+  /** 系统通知：详细显示正文；平衡只给关键/错误；精简只留一行状态。 */
+  const renderNotice = (row: ChatRow): ReactElement => {
+    const showDetail = mode === 'detailed' || (mode === 'balanced' && (row.tone === 'bad' || row.priority === 'high'));
+    const meta = mode === 'detailed' && row.meta !== undefined && row.meta.length > 0 ? row.meta.join(' · ') : undefined;
+    return (
+      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind="system" data-align="start" data-density={mode} data-tone={row.tone ?? 'muted'}>
+        <div className="dsh-invest-executor-session-chat-notice" data-chat-notice data-tone={row.tone ?? 'muted'}>
+          <span className="dsh-invest-executor-session-chat-notice-dot" aria-hidden="true" />
+          <span className="dsh-invest-executor-session-chat-notice-text" data-chat-title>{row.title}</span>
+          {showDetail && row.body !== undefined ? <span className="dsh-invest-executor-session-chat-notice-detail">{row.body}</span> : null}
+          {meta === undefined ? null : <span className="dsh-invest-executor-session-chat-notice-detail">{meta}</span>}
+          <time className="dsh-invest-executor-session-chat-notice-time">{timeOf(row.time)}</time>
+        </div>
+      </div>
+    );
+  };
+
+  /**
+   * 审批只画一条线程：head/状态/订单/超时/决定都在 ApprovalThread 里，
+   * 外层不再复制 title/status/notional（旧实现会同时出现两套）。
+   */
+  const renderApproval = (row: ChatRow, approval: ApprovalView): ReactElement => (
+    <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind="approval" data-align="start" data-density={mode}>
+      <div className="dsh-invest-executor-session-chat-aside">
+        <span className="dsh-invest-executor-session-chat-who">审批</span>
+        <span className="dsh-invest-executor-session-chat-time" data-chat-time>{timeOf(row.time)}</span>
+      </div>
+      <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'warn'}>
+        <ApprovalThread view={approval} density={mode} />
       </div>
     </div>
   );
+
   const renderRow = (row: ChatRow): ReactElement => {
     if (row.kind === 'turn') {
       return (
@@ -588,48 +669,46 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
     }
     if (row.kind === 'system') return renderNotice(row);
     const approval = approvalOf(row.actionId);
+    if (row.kind === 'approval' && approval !== undefined) return renderApproval(row, approval);
+
     const user = row.kind === 'user';
-    const headInBubble = !user || mode === 'compact';
+    /*
+     * 信息量按模式分层：详细给全量元信息与字段；平衡只留前两个关键 kv，
+     * 且不给 dashboard 式的 meta；精简只留标题/正文与一个状态点。
+     */
+    const fields = row.fields === undefined || mode === 'compact'
+      ? []
+      : mode === 'detailed'
+        ? row.fields
+        : user ? [] : row.fields.slice(0, 2);
+    const meta = mode === 'detailed' && row.meta !== undefined && row.meta.length > 0 ? row.meta.join(' · ') : undefined;
     return (
       <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind={row.kind} data-align={user ? 'end' : 'start'} data-density={mode}>
-        {mode === 'compact' ? null : (
-          <div className="dsh-invest-executor-session-chat-aside">
-            {user ? (
-              <span className="dsh-invest-executor-session-chat-user-title" data-chat-title>{row.title}</span>
-            ) : <span className="dsh-invest-executor-session-chat-who">{whoLabel(row.kind)}</span>}
-            <span className="dsh-invest-executor-session-chat-time" data-chat-time>{timeOf(row.time)}</span>
-            {user && row.status !== undefined ? (
-              <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
-            ) : null}
-            {!user && row.event === undefined ? null : (!user ? <span className="dsh-invest-executor-session-chat-event">{row.event}</span> : null)}
-            {mode === 'detailed' ? <span className="dsh-invest-executor-session-chat-id">{row.id}</span> : null}
-          </div>
-        )}
-        <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'muted'}>
-          {row.meta === undefined || row.meta.length === 0 || mode === 'compact' ? null : (
-            <div className="dsh-invest-executor-session-chat-meta" data-chat-meta>{row.meta.join(' · ')}</div>
+        <div className="dsh-invest-executor-session-chat-aside">
+          {user ? (
+            <span className="dsh-invest-executor-session-chat-user-title" data-chat-title>{row.title}</span>
+          ) : <span className="dsh-invest-executor-session-chat-who">{whoLabel(row.kind)}</span>}
+          <span className="dsh-invest-executor-session-chat-time" data-chat-time>{timeOf(row.time)}</span>
+          {row.status === undefined ? null : mode === 'compact' ? (
+            <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
+          ) : (
+            <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
           )}
-          {headInBubble ? (
+          {user || row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-event">{row.event}</span>}
+          {mode === 'detailed' ? <span className="dsh-invest-executor-session-chat-id">{row.id}</span> : null}
+        </div>
+        <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'muted'}>
+          {meta === undefined ? null : <div className="dsh-invest-executor-session-chat-meta" data-chat-meta>{meta}</div>}
+          {user ? null : (
             <div className="dsh-invest-executor-session-chat-head">
               <span className="dsh-invest-executor-session-chat-title" data-chat-title>{row.title}</span>
-              {row.status === undefined ? null : (
-                <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
-              )}
             </div>
-          ) : null}
-          {row.body === undefined || (mode === 'compact' && !user) ? null : (
+          )}
+          {row.body === undefined ? null : (
             <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>
           )}
-          {row.fields === undefined || row.fields.length === 0 || mode === 'compact' ? null : <ChatFields fields={row.fields} />}
+          {fields.length === 0 ? null : <ChatFields fields={fields} />}
           {row.fill === undefined || mode === 'compact' ? null : <ChatFillLine fill={row.fill} />}
-          {row.kind === 'approval' && approval !== undefined ? (
-            approval.outcome === undefined ? <ApprovalThread view={approval} density={mode} /> : (
-              <details className="dsh-invest-executor-session-chat-approval-details" data-chat-approval-details>
-                <summary>审批过程</summary>
-                <ApprovalThread view={approval} density={mode} />
-              </details>
-            )
-          ) : null}
         </div>
       </div>
     );
@@ -644,14 +723,13 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
       onScroll={() => {
         const node = scroll.current;
         if (node === null) return;
+        if (Date.now() < skipScrollUntil.current) return;
         stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
-        if (node.scrollTop < 32 && visibleCount < rows.length) {
-          setVisibleCount((count) => Math.min(rows.length, count + pageSize));
-        }
+        if (node.scrollTop < 32 && visibleCount < rows.length) loadEarlier();
       }}
     >
       {visibleCount < rows.length ? (
-        <button className="dsh-invest-executor-session-load-earlier" type="button" data-load-earlier onClick={() => setVisibleCount((count) => count + pageSize)}>
+        <button className="dsh-invest-executor-session-load-earlier" type="button" data-load-earlier onClick={loadEarlier}>
           <span className="dsh-invest-executor-session-load-dot" aria-hidden="true" />
           加载更早
         </button>

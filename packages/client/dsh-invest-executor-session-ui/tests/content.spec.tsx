@@ -46,8 +46,10 @@ it('renders action, order, fill, and turn facts as cards instead of raw event na
   ];
   const view = { ...base, approvals: [], activity };
   const html = renderToStaticMarkup(<ChatView view={view} mode="balanced" onMode={() => {}} />);
-  expect(html).toContain('data-kind="session"');
-  expect(html).toContain('data-chat-meta');
+  expect(html).toContain('data-kind="system"');
+  expect(html).toContain('data-chat-notice');
+  // 平衡模式不再把详细元信息塞进每张气泡；详细模式才给 meta。
+  expect(html).not.toContain('data-chat-meta');
   expect(html).toContain('data-chat-field');
   expect(html).toContain('data-chat-fill');
   expect(html).toContain('data-chat-turn');
@@ -64,11 +66,29 @@ it('renders action, order, fill, and turn facts as cards instead of raw event na
 
   const detailed = renderToStaticMarkup(<ChatView view={view} mode="detailed" onMode={() => {}} />);
   expect(detailed).not.toContain('data-chat-fold');
+  expect(detailed).toContain('data-chat-meta');
 
   const compact = renderToStaticMarkup(<ChatView view={view} mode="compact" onMode={() => {}} />);
   expect(compact).not.toContain('data-chat-field');
   expect(compact).not.toContain('data-chat-meta');
   expect(compact).not.toContain('data-chat-fill');
+});
+
+it('renders an approval as one thread instead of duplicating title/status around it', () => {
+  const base = sessionView();
+  const html = renderToStaticMarkup(<ChatView view={base} mode="balanced" onMode={() => {}} />);
+  expect((html.match(/data-approval-thread/g) ?? []).length).toBe(1);
+  expect((html.match(/data-kind="approval"/g) ?? []).length).toBe(1);
+});
+
+it('resets the newest page when the account filter changes', async () => {
+  const view = withManyActions(20, sessionView());
+  const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} selectedAccountIds={[]} />);
+  expect(chat.queryAll('[data-chat-row]')).toHaveLength(8);
+  await flush(() => { (chat.query('[data-load-earlier]') as HTMLButtonElement).click(); });
+  expect(chat.queryAll('[data-chat-row]')).toHaveLength(16);
+  chat.rerender(<ChatView view={view} mode="balanced" onMode={() => {}} selectedAccountIds={['a1']} />);
+  expect(chat.queryAll('[data-chat-row]')).toHaveLength(8);
 });
 
 it('keeps a pending approval even when its action already has a bubble', () => {
