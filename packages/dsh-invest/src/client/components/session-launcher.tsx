@@ -23,7 +23,7 @@ import { RefreshCw, X } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo, BacktestExecutorSessionResult } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
 import type { ExecutorInfo, TradingApi } from '../trading-api.ts';
-import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import { DEFAULT_CLOCK_EVERY_MS, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { createExecutorSession } from '../executor-session-api.ts';
 import { riskLimitsOf, executionForAccount, type CreateExecutorSessionExecution, type TradingAccount } from '../../shared/trading/index.ts';
 import { messageOf } from '../trading-errors.ts';
@@ -336,7 +336,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
         })();
       const header: ExecutorSessionHeader = {
         type: 'executor-session', version: 1, executorSessionId, createdAt: Date.now(), origin: 'human',
-        clock: { schedule: { kind: 'every', everyMs: 60_000 } },
+        clock: { schedule: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
         compose: { executors },
         risk: {
           mode: strategy.strategy.riskRuleId ?? account?.defaultRiskRuleId ?? (paperTarget ? 'full-access' : 'human-approval'),
