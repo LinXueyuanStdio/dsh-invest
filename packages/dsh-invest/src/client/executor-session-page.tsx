@@ -18,6 +18,7 @@ export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSes
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [nonce, setNonce] = useState(0);
+  const [instruments, setInstruments] = useState<Readonly<Record<string, readonly { readonly symbol: string; readonly label?: string }[]>>>({});
 
   useEffect(() => {
     const timer = setInterval(() => { setNonce((value) => value + 1); }, 3_000);
@@ -55,6 +56,30 @@ export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSes
       </div>
     );
   }
+  useEffect(() => {
+    if (view === undefined) return;
+    for (const executor of view.executors) {
+      if (instruments[executor.pluginId] !== undefined) continue;
+      void (async () => {
+        const headers = withSessionHeader();
+        const catalog = await fetch(`/dsh-invest/catalog/search?venues=${encodeURIComponent(executor.pluginId)}&limit=80`, { headers })
+          .then(async (response) => response.ok ? await response.json() as { rows?: readonly { ticker: string; description?: string; name?: string }[] } : { rows: [] })
+          .catch(() => ({ rows: [] as readonly { ticker: string; description?: string; name?: string }[] }));
+        let rows = catalog.rows ?? [];
+        if (rows.length === 0) {
+          const data = await fetch(`/dsh-invest/data/${encodeURIComponent(executor.pluginId)}/symbols`, { headers })
+            .then(async (response) => response.ok ? await response.json() as { symbols?: readonly { ticker: string; description?: string }[] } : { symbols: [] })
+            .catch(() => ({ symbols: [] as readonly { ticker: string; description?: string }[] }));
+          rows = data.symbols ?? [];
+        }
+        setInstruments((current) => current[executor.pluginId] !== undefined ? current : {
+          ...current,
+          [executor.pluginId]: rows.map((row) => ({ symbol: row.ticker, ...(row.description ?? row.name ? { label: row.description ?? row.name } : {}) })),
+        });
+      })();
+    }
+  }, [view, instruments]);
+
   if (view === undefined || ui === undefined) {
     return <p className="dsh-invest-executor-session-page-loading">正在读取执行会话…</p>;
   }
@@ -67,8 +92,21 @@ export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSes
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
       .finally(() => setBusy(false));
   };
+  const surfaceView = {
+    ...view,
+    actions: view.actions.map((action) => {
+      if (action.target.kind !== 'executor') return action;
+      const targetId = action.target.executorId;
+      const executor = view.executors.find((entry) => entry.executorId === targetId);
+      const list = executor === undefined ? undefined : instruments[executor.pluginId];
+      return list === undefined || list.length === 0
+        ? action
+        : { ...action, capabilities: { ...action.capabilities, instruments: list } };
+    }),
+  };
   const loadBook = async (venue: string, instrument: string) => {
-    const response = await fetch(`/dsh-invest/detail/${encodeURIComponent(venue)}/${encodeURIComponent(instrument)}/depth`, { headers: withSessionHeader() });
+    const ticker = instrument.includes('/') ? instrument.replaceAll('/', '') : instrument;
+    const response = await fetch(`/dsh-invest/detail/${encodeURIComponent(venue)}/${encodeURIComponent(ticker)}/depth`, { headers: withSessionHeader() });
     if (!response.ok) return [];
     const body = await response.json() as { ok?: boolean; data?: { asks?: readonly { price: number; volume: number }[]; bids?: readonly { price: number; volume: number }[] } };
     if (body.ok !== true || body.data === undefined) return [];
@@ -79,7 +117,7 @@ export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSes
   };
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
-      <ExecutorSessionSurface view={view} ui={ui} onUi={onUi} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} />
+      <ExecutorSessionSurface view={surfaceView} ui={ui} onUi={onUi} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} />
     </div>
   );
 }
