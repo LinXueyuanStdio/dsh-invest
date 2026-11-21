@@ -410,14 +410,6 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
     run: async (args, context) => {
       const value = args as { strategyId: string; name: string; accountId?: string; initialCash?: number; executorId?: string; leverage?: number; accounts?: Array<{ executorId: string; initialCash: number; leverage?: number }>; slug?: string; riskRuleId?: string };
-      /*
-       * Executor Session 的 slug 是它自己的目录名：中文名或过短的名字转写不出合法 slug，
-       * 与策略同一个判据 —— 说清楚要一个 slug，而不是替调用方猜一个。
-       */
-      const slug = typeof value.slug === 'string' && value.slug !== '' ? value.slug : safeSlug(value.name);
-      if (slug === undefined) {
-        throw new Error(`执行会话 slug 不合法:名称「${value.name}」生成不出合法 slug（3-48 位小写字母/数字/短横线），请显式传 slug`);
-      }
       const rt = await runtime(context);
       let execution: CreateExecutorSessionExecution;
       if (value.accountId === undefined) {
@@ -461,6 +453,14 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         if (strategy !== undefined && strategy.attachedSessionId !== sessionId) {
           await attachStrategy(rt, value.strategyId, sessionId, context);
         }
+      }
+      /*
+       * 旧 runtime 的 Executor Session 用 slug 做目录名；新 JSONL 会话不需要。
+       * 只有走到这里的回测/testnet 才要求 slug。
+       */
+      const slug = typeof value.slug === 'string' && value.slug !== '' ? value.slug : safeSlug(value.name);
+      if (slug === undefined) {
+        throw new Error(`执行会话 slug 不合法:名称「${value.name}」生成不出合法 slug（3-48 位小写字母/数字/短横线），请显式传 slug`);
       }
       return rt.createExecutorSession({
         strategyId: value.strategyId,
