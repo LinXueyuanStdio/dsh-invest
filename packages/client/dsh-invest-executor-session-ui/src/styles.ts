@@ -202,6 +202,9 @@ export const SESSION_UI_CSS = `
   justify-content: center;
   /* tab 的负外边距已经吃掉了右内边距:这里贴到文字边缘,让 V 紧挨着「对话」。 */
   margin: 2px -4px 0 0;
+  /* 对话 tab 的按钮盒比文字行高 19px(上下 10/9 内边距 + 负外边距),flex 居中落在按钮盒上,
+     中心比文字行低约 6px;上移补回来,否则 V 会压在下半行。 */
+  top: -6px;
   padding: 0;
   border: 0;
   border-radius: 6px;
