@@ -80,7 +80,7 @@ exactly 14 **runtime values**, and `tests/contract.spec.ts` pins that list via `
 | `createExecutorSessionRoutes` | dispatches a request into an API call and returns an `ExecutorRouteReply` |
 | `registerExecutorSessionRoutes` | registers the same three paths on a `get` / `post` / `stream` registrar and returns one combined disposer |
 | `toSseFrames` | encodes an `ExecutorViewEvent` stream as `id: <seq>\ndata: <json>\n\n` frames |
-| `toProjectedSession` | projection snapshot → wire-normalized `ProjectedSession` (numbers to strings, `Record`s to arrays) |
+| `toProjectedSession` | projection snapshot → wire-normalized `ProjectedSession` (numbers to strings, `Record`s to arrays; optional `eventTimes` turns `asOfSeq` into order/fill times) |
 | `readList` | reads either `Record<id, T>` or array projection shapes as one array |
 | `decimalString` | number or undefined → decimal string, `''` for a non-finite value |
 | `foldStatus` | event sequence → `ExecutorSessionStatus` (`stopped` is terminal) |

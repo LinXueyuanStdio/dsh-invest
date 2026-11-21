@@ -86,12 +86,13 @@ s.selectedExecutorIds; // ['paper:binance:usdm'] —— 回到声明的第一个
 - `approval-decided` 与 `order-submitted` 都会让 dock 折叠；已决定的审批不会被 `approval-pending` 重新点亮。决定后 ticket 不再挂载，直到用户手动展开。
 - 状态层（reducer 与选择器）全是纯函数，`SessionUiState` 只读。本包唯一的副作用在 `styles.ts`：`ensureSessionUiStyles` 每个 `Document` 只注入一次 `<style data-dsh-invest-executor="session-ui">` 与第二个 motion `<style>`，返回的 disposer 会移除两者并解除注入标记（之后可再次注入）。
 - 所有顶层选择器以 `.dsh-invest-executor-session*` 开头；`.dsh-invest-executor-session` 是 `container-type: inline-size` 容器，响应式只允许 `@container`，`@media` 只用于 `prefers-reduced-motion`。
-- 组件内的 `useState` 只放视觉态（菜单开合、`ChatView` 的 `visibleCount`、`SessionShell` 的订单/成交筛选草稿）；跨组件或需要回放的 UI 状态必须进 reducer。
+- 组件内的 `useState` 只放视觉态（菜单开合、`ChatView` 的 `visibleCount`、`RecordsView` 的分页窗口、`SessionShell` 的订单/成交筛选草稿）；跨组件或需要回放的 UI 状态必须进 reducer。
+- **记录页从新到旧**。`RecordsView` 首屏就自动放一页（`RECORD_PAGE_SIZE`，默认 20），距底 `RECORD_PREFETCH_PX`（240px）内预加载下一页，内容撑不满一屏时自动补页，滚到底继续逐页追加到「已加载全部」。切 tab / 账户 / 任一过滤器都回到第一页顶部。过滤器候选取自**账户作用域内的全部记录**，不是当前页；没有 `time` 的行在选了日期时被排除。
 
 ## 已知限制与后续
 
 - `SessionShellProps.now` 与 `ViewTabsProps.onPause` / `onStop` 声明了但没有任何组件读取。暂停/停止按钮由 `SessionShell` 自己渲染，走 `SessionShellProps.onPause` / `onStop`；把回调传给 `ViewTabs` 不会有反应。
-- `RecordFilters.side` 声明了但没有过滤函数读取，`OrderView` / `FillView` 上也没有方向字段。实际过滤键是订单的 `status` 与成交的 `liquidity`，加上 `symbol`、`executor`、`date` 两项共用。
+- 过滤候选值依赖 view 字段：`OrderView` / `FillView` 的 `instrument` / `side` 由投影带出，旧日志或没有 intent 的单可能两者都缺——这时菜单里只剩「全部」，不会编造一个方向。`time` 由 API 从事件日志补，缺席的行只能被「全部」看到。
 - 交易详情里的「组合权益曲线」是占位块（`data-equity-placeholder`），不画曲线。
 - 只要 `selectedAccountIds` 非空（默认就是全部账户），交易详情的 KPI 就把各账户的 `equity` / `unrealizedPnl` 字符串当数字直接求和，不做汇率折算——HKD 会和 USDT 加在一起；只有它为空时才用 view 里 `portfolio` 的聚合值。
 - `package.json` 声明了 `clsx`，`src/` 从未 import 它。

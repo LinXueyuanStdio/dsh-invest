@@ -72,7 +72,7 @@ API 调用，不复制业务逻辑，也不提供第二条提交路径。
 | `createExecutorSessionRoutes` | 把 request 派发成 API 调用，返回 `ExecutorRouteReply` |
 | `registerExecutorSessionRoutes` | 把同样三条路径注册到带 `get` / `post` / `stream` 的注册器，返回一个组合 disposer |
 | `toSseFrames` | 把 `ExecutorViewEvent` 流编码成 `id: <seq>\ndata: <json>\n\n` 帧 |
-| `toProjectedSession` | 投影快照 → wire 归一后的 `ProjectedSession`（数字变字符串、`Record` 变数组） |
+| `toProjectedSession` | 投影快照 → wire 归一后的 `ProjectedSession`（数字变字符串、`Record` 变数组；可传 `eventTimes` 把 `asOfSeq` 补成订单/成交的时间） |
 | `readList` | 读 `Record<id, T>` 或数组两种投影形状，统一成数组 |
 | `decimalString` | 数字或 undefined → 十进制字符串，非有限数返回 `''` |
 | `foldStatus` | 事件序列 → `ExecutorSessionStatus`（`stopped` 是终态） |
@@ -187,6 +187,7 @@ POST 的 body 契约：`target` 必填（缺键或 body 不是对象 → `missin
 
 ## 已知限制与后续
 
+- **订单/成交的 `instrument` / `side` 来自投影的 intent。** 权威 `order/*` / `fill/fill` 事件本身不带这两个字段；没有对应 intent 的旧日志在记录页只会少两个过滤选项，不会编造方向或标的。记录页的时间由 `toProjectedSession` 的 `eventTimes` 从事件日志补，缺席时 `time` 保持未定义。
 - **`eventStream` 是重放，不是订阅。** 它先把源的事件读完再逐帧发；源的迭代器结束，流就结束。不 tail 文件、
   不轮询、不发心跳帧。要续传只能带 `fromSeq` 重连。
 - **每次读取都全量重放日志。** `snapshot()` 与 `eventStream()` 都是 O(事件数)，没有缓存，也没有读 checkpoint。

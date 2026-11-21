@@ -43,13 +43,19 @@ it('maps the real projection into wire-normalized records without inventing fiel
     event(6, 'clock/started', { schedule: { kind: 'every', everyMs: 60_000 }, nextAt: 60_000 }),
     event(7, 'clock/tick', { at: 60_000, scheduledAt: 60_000, cause: 'schedule', coalescedCount: 0, barCount: 1 }),
   ];
-  const mapped = toProjectedSession(projectExecutorSession(events), header);
+  const mapped = toProjectedSession(projectExecutorSession(events), header, {
+    eventTimes: new Map(events.map((event) => [event.seq, event.time])),
+  });
   expect(mapped.accounts).toEqual([
     { executorId: PERP, accountId: 'a-perp', mode: 'paper', equity: '10842.2', currency: 'USDT', unrealizedPnl: '', exposure: '' },
   ]);
-  expect(readList(mapped.orders)[0]).toMatchObject({ clientOrderId: 'c1', qty: '0.05', price: '68420' });
+  // 订单的 time 是它最后一次状态更新的时间（这笔单随后在 seq 4 被成交回报刷新）。
+  expect(readList(mapped.orders)[0]).toMatchObject({ clientOrderId: 'c1', qty: '0.05', price: '68420', time: 4 });
   expect(readList(mapped.orders)[0]).not.toHaveProperty('instrument');
-  expect(readList(mapped.fills)[0]).toMatchObject({ fillId: 'f1', orderId: 'c1', qty: '0.05', fee: '1.71', source: 'session', seq: 4 });
+  expect(readList(mapped.fills)[0]).toMatchObject({
+    fillId: 'f1', orderId: 'c1', qty: '0.05', fee: '1.71', source: 'session', seq: 4, time: 4,
+    instrument: 'BTCUSDT', side: 'buy',
+  });
   expect(readList(mapped.approvals)[0]).toMatchObject({
     actionId: 'act-1', policy: 'human-approval', deadline: 600000,
     order: 'buy 0.05 BTCUSDT · limit 68420', reason: '手动补仓', notional: '',
@@ -88,4 +94,24 @@ it('does not invent an inbox row on submit', async () => {
   expect(result).toEqual({ ok: true, actionId: 'act-9', status: 'queued' });
   expect(bridge.submits).toHaveLength(1);
   expect((await api.snapshot(header.executorSessionId)).inbox).toHaveLength(before.inbox.length);
+});
+
+it('carries the intent instrument/side and the order event time into records', () => {
+  const events = [
+    event(1, 'action/call', {
+      actionId: 'act-1', name: 'order.place', actor: 'human', admission: 'next-step',
+      target: { kind: 'executor', executorId: PERP, accountId: 'a-perp' },
+      args: { clientOrderId: 'c1', instrument: 'BTCUSDT', side: 'sell', type: 'limit', qty: '0.05', price: '68420' },
+    }),
+    event(2, 'order/intent', {
+      clientOrderId: 'c1', executorId: PERP, accountId: 'a-perp', mode: 'paper',
+      qty: 0.05, price: 68420, status: 'intent',
+    }),
+  ];
+  const mapped = toProjectedSession(projectExecutorSession(events), header, {
+    eventTimes: new Map(events.map((entry) => [entry.seq, entry.time])),
+  });
+  expect(readList(mapped.orders)[0]).toMatchObject({
+    clientOrderId: 'c1', instrument: 'BTCUSDT', side: 'sell', time: 2,
+  });
 });
