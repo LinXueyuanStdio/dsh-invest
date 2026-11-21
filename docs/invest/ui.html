@@ -303,14 +303,15 @@
   .account-pick { height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 5px 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11.5px; line-height: 20px; white-space: nowrap; }
   .account-pick:hover { background: var(--panel-2); color: var(--text); }
   .account-pick svg { color: var(--dim); }
-  .account-dots { display: inline-flex; align-items: center; }
-  .account-dots i { display: block; width: 7px; height: 7px; border-radius: 999px; border: 1.5px solid var(--panel); }
-  .account-dots i + i { margin-left: -3px; }
-  .account-dots i[data-account-dot="binance"] { background: #e8b44a; }
-  .account-dots i[data-account-dot="spot"] { background: #5b9dff; }
-  .account-dots i[data-account-dot="longbridge"] { background: #e08a3c; }
-  .account-dots i[data-account-dot="ashare"] { background: #d95c5c; }
-  .account-dots i.off { opacity: .28; }
+  .account-icons { display: inline-flex; align-items: center; }
+  /* 第三方 venue 徽标：字母 + 品牌色，替代原来的彩色小圆点。 */
+  .account-icons i { display: grid; place-items: center; width: 16px; height: 16px; margin-left: -4px; border: 1.5px solid var(--panel); border-radius: 5px; background: color-mix(in srgb, currentColor 16%, var(--panel-3)); font: 750 8.5px/1 var(--mono); font-style: normal; }
+  .account-icons i:first-child { margin-left: 0; }
+  .account-icons i[data-account-dot="binance"] { color: #e8b44a; }
+  .account-icons i[data-account-dot="spot"] { color: #5b9dff; }
+  .account-icons i[data-account-dot="longbridge"] { color: #e08a3c; }
+  .account-icons i[data-account-dot="ashare"] { color: #d95c5c; }
+  .account-icons i.off { opacity: .3; }
   .session-badge { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--green) 24%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--green) 7%, transparent); color: var(--green); font-size: 10px; font-weight: 560; white-space: nowrap; }
   .session-badge .dot { width: 5px; height: 5px; border-radius: 999px; background: currentColor; }
   .account-menu { position: fixed; z-index: 60; width: 248px; padding: 6px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); box-shadow: var(--pop-shadow); }
@@ -693,7 +694,7 @@
         </div>
         <div class="account-filter">
           <button class="account-pick" type="button" data-account-filter aria-expanded="false" aria-haspopup="dialog" aria-label="选择要显示的账户">
-            <span class="account-dots" aria-hidden="true"><i data-account-dot="binance"></i><i data-account-dot="spot"></i><i data-account-dot="longbridge"></i><i data-account-dot="ashare"></i></span>
+            <span class="account-icons" aria-hidden="true"><i data-account-dot="binance">B</i><i data-account-dot="spot">B</i><i data-account-dot="longbridge">L</i><i data-account-dot="ashare">A</i></span>
             <span data-account-count>4 个账户</span>
             <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </button>
