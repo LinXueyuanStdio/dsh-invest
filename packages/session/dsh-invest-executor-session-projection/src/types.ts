@@ -102,9 +102,27 @@ export interface ApprovalState {
   readonly admission: InboxAdmission;
   readonly policy: string;
   readonly deadline: number;
-  readonly status: 'pending' | 'settled';
-  readonly outcome?: 'approved' | 'rejected';
+  readonly status: 'pending' | 'decided';
+  readonly outcome?: 'approved' | 'rejected' | 'timeout';
+  readonly decidedBy?: string;
+  readonly decidedAt?: number;
+  readonly decisionSource?: 'human' | 'agent' | 'timeout' | 'policy';
   readonly seq: number;
+}
+
+export interface ReconcileState {
+  readonly key: string;
+  readonly status: 'started' | 'drift' | 'assigned' | 'resolved' | 'failed';
+  readonly executorId: string;
+  readonly accountId: string;
+  readonly instrument?: string;
+  readonly diff: readonly ReconcileDiff[];
+  readonly source?: string;
+  readonly severity?: string;
+  readonly requiresAgent?: boolean;
+  readonly taskId?: string;
+  readonly resolvedBy?: string;
+  readonly asOfSeq: number;
 }
 
 export interface AccountState {
