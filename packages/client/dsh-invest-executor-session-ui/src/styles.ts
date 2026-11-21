@@ -97,6 +97,22 @@ export const SESSION_UI_CSS = `
   background: color-mix(in srgb, var(--ex-red) 12%, transparent);
   color: var(--ex-red);
 }
+.dsh-invest-executor-session-header-actions { margin-left: auto; display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+.dsh-invest-executor-session-header-action {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--ex-line);
+  border-radius: 8px;
+  background: var(--ex-panel-2);
+  color: var(--ex-muted);
+}
+.dsh-invest-executor-session-header-action:hover { border-color: var(--ex-line-2); background: var(--ex-panel-3); color: var(--ex-text); }
+.dsh-invest-executor-session-header-action[data-copied="true"] { border-color: color-mix(in srgb, var(--ex-green) 30%, var(--ex-line)); color: var(--ex-green); }
+.dsh-invest-executor-session-header-action svg { width: 15px; height: 15px; }
+.dsh-invest-executor-session-header-action:focus-visible { outline: 2px solid color-mix(in srgb, var(--ex-blue) 55%, transparent); outline-offset: 1px; }
 .dsh-invest-executor-session-accounts { position: relative; flex: 0 0 auto; min-width: 0; }
 .dsh-invest-executor-session-account-trigger {
   height: 26px;

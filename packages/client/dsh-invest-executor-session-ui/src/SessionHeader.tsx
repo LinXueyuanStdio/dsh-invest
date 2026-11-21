@@ -99,6 +99,31 @@ export interface SessionHeaderProps {
   onUi(action: SessionUiAction): void;
 }
 
+function sessionDigest(view: ExecutorSessionView): string {
+  const executors = view.executors.map((entry) => `${entry.pluginId} ${entry.kind}`).join(' · ') || '未连接执行器';
+  return [
+    `# ${view.title === '' ? '执行会话' : view.title}`,
+    '',
+    `- 状态：${view.status}`,
+    `- 执行器：${executors}`,
+    `- 账户：${view.accounts.length} 个`,
+    `- 持仓：${view.positions.length} 个`,
+    `- 挂单：${view.orders.length} 笔`,
+    `- 成交：${view.fills.length} 笔`,
+    `- 待审批：${view.approvals.filter((entry) => entry.outcome === undefined).length} 个`,
+  ].join('\n');
+}
+
+function downloadSession(view: ExecutorSessionView): void {
+  const blob = new Blob([JSON.stringify(view, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `executor-session-${view.executorSessionId}.json`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 function statusBadge(status: ExecutorSessionView['status']): string {
   if (status === 'running') return '已连接到当前会话';
   if (status === 'failed' || status === 'interrupted') return '连接失败';
@@ -107,6 +132,15 @@ function statusBadge(status: ExecutorSessionView['status']): string {
 }
 
 export function SessionHeader({ view, ui, onUi }: SessionHeaderProps): ReactElement {
+  const [copied, setCopied] = useState(false);
+  const onCopy = (): void => {
+    const clipboard = navigator.clipboard;
+    if (clipboard === undefined) return;
+    void clipboard.writeText(sessionDigest(view)).then(() => {
+      setCopied(true);
+      window.setTimeout(() => { setCopied(false); }, 1200);
+    }).catch(() => undefined);
+  };
   return (
     <header className="dsh-invest-executor-session-header" data-session-header>
       <div className="dsh-invest-executor-session-title-line">
@@ -121,6 +155,35 @@ export function SessionHeader({ view, ui, onUi }: SessionHeaderProps): ReactElem
         />
         <span className="dsh-invest-executor-session-status" data-session-status={view.status}>
           {statusBadge(view.status)}
+        </span>
+        <span className="dsh-invest-executor-session-header-actions">
+          <button
+            className="dsh-invest-executor-session-header-action"
+            type="button"
+            data-header-action="copy"
+            aria-label="复制会话摘要"
+            title={copied ? '已复制' : '复制会话摘要'}
+            data-copied={copied || undefined}
+            onClick={onCopy}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <rect x="8" y="8" width="11" height="11" rx="2" />
+              <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+            </svg>
+          </button>
+          <button
+            className="dsh-invest-executor-session-header-action"
+            type="button"
+            data-header-action="download"
+            aria-label="导出会话快照"
+            title="导出会话快照"
+            onClick={() => { downloadSession(view); }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="M12 3v11M8 10l4 4 4-4" />
+              <path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+            </svg>
+          </button>
         </span>
       </div>
     </header>
