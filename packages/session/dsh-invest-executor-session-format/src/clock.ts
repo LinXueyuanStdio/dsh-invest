@@ -1,7 +1,7 @@
 import { SessionFormatError } from './errors.ts';
 
-/** 创建时若未指定 clock 使用的默认周期。 */
-export const DEFAULT_CLOCK_EVERY_MS = 60_000;
+/** 创建时若未指定 clock 使用的默认周期:5 分钟。 */
+export const DEFAULT_CLOCK_EVERY_MS = 5 * 60_000;
 
 /** executor session 的不可变调度配置；格式层只校验结构，不解析 recurrence。 */
 export type ClockSchedule =

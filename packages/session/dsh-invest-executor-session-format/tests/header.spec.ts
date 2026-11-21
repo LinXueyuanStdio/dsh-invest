@@ -86,7 +86,7 @@ test('rejects a missing or malformed clock instead of defaulting it', () => {
 });
 
 test('defaults everyMs at creation but never at parse', () => {
-  expect(resolveClockSchedule(undefined)).toEqual({ kind: 'every', everyMs: 60_000 });
+  expect(resolveClockSchedule(undefined)).toEqual({ kind: 'every', everyMs: 5 * 60_000 });
   expect(Object.isFrozen(resolveClockSchedule(undefined))).toBe(true);
   expect(resolveClockSchedule({ kind: 'every', everyMs: 5_000 })).toEqual({
     kind: 'every',
@@ -95,7 +95,7 @@ test('defaults everyMs at creation but never at parse', () => {
   expect(() => resolveClockSchedule({ kind: 'cron' })).toThrow('invalid-header');
 
   expect(resolveSessionClock(undefined)).toEqual({
-    schedule: { kind: 'every', everyMs: 60_000 },
+    schedule: { kind: 'every', everyMs: 5 * 60_000 },
   });
   expect(Object.isFrozen(resolveSessionClock(undefined))).toBe(true);
   expect(resolveSessionClock({ schedule: { kind: 'every', everyMs: 5_000 } })).toEqual({

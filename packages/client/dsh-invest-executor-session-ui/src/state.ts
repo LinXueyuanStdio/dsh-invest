@@ -80,8 +80,8 @@ export function reduceSessionUi(state: SessionUiState, action: SessionUiAction):
     case 'open': return state.collapsed ? { ...state, collapsed: false } : state;
     case 'close': return state.collapsed ? state : { ...state, collapsed: true };
     case 'select-tab': return { ...state, dockTab: action.tab, collapsed: false };
-    // 折叠时切页签也要让 composer 展开；与 select-tab 走同一条可见性契约。
-    case 'select-view': return { ...state, activeView: action.view, collapsed: false };
+    // 切顶部页签只换正文:composer 的折叠状态与内部页签归用户所有,不在这里重置。
+    case 'select-view': return { ...state, activeView: action.view };
     case 'toggle-account': {
       const selected = state.selectedAccountIds.includes(action.id)
         ? state.selectedAccountIds.filter((id) => id !== action.id)

@@ -157,7 +157,7 @@ import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-sessi
 import { createExecutorSessionService, executorSessionRecordOf, type ExecutorSessionService } from './host/trading/executor-session-service.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
 import { kindOfExecutorId } from './host/trading/execution-kind.ts';
-import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import { DEFAULT_CLOCK_EVERY_MS, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { registerExecutorBridgeActions } from './host/trading/executor-actions.ts';
 import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
@@ -3671,7 +3671,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
     const header: ExecutorSessionHeader = {
       type: 'executor-session', version: 1, executorSessionId, createdAt: Date.now(), origin: 'agent',
-      clock: { schedule: { kind: 'every', everyMs: 60_000 } },
+      clock: { schedule: { kind: 'every', everyMs: DEFAULT_CLOCK_EVERY_MS } },
       compose: { executors },
       risk: { mode: input.riskRuleId ?? 'full-access', limits: {} },
     };

@@ -41,14 +41,21 @@ it('focuses exactly one executor without touching the declared set', () => {
   expect(unchanged.selectedExecutorIds).toEqual([SPOT]);
 });
 
-it('auto-expands on both dock and view tab switches', () => {
+it('expands when a dock tab is clicked and keeps the dock state across view switches', () => {
   let s = createSessionUiState({ executorIds: [HM, SPOT] });
   s = reduceSessionUi(s, { type: 'close' });
   s = reduceSessionUi(s, { type: 'select-tab', tab: 'positions' });
   expect([s.collapsed, s.dockTab]).toEqual([false, 'positions']);
+
+  // 折叠后切顶部页签:不自动展开,内部页签也不回到 order。
   s = reduceSessionUi(s, { type: 'close' });
   s = reduceSessionUi(s, { type: 'select-view', view: 'trade' });
-  expect([s.collapsed, s.activeView, s.dockTab]).toEqual([false, 'trade', 'positions']);
+  expect([s.collapsed, s.activeView, s.dockTab]).toEqual([true, 'trade', 'positions']);
+
+  // 展开状态下切页签也保持展开与内部页签。
+  s = reduceSessionUi(s, { type: 'select-tab', tab: 'orders' });
+  s = reduceSessionUi(s, { type: 'select-view', view: 'history' });
+  expect([s.collapsed, s.activeView, s.dockTab]).toEqual([false, 'history', 'orders']);
 });
 
 it('collapses on a decision and on submit, and keeps live approvals pending', () => {
