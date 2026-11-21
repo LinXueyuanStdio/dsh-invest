@@ -10,6 +10,7 @@ import type { ExecutionHost, OpenedExecution } from './executor-host.ts';
 import { createSessionCompose } from './executor-session-compose.ts';
 import { createExecutorSessionRuntime, type ExecutorSessionRuntime, type ExecutorSessionRuntimeOptions } from './executor-session-runtime.ts';
 import { reconcileExecutorSession, type ReconcileReport } from './executor-session-reconcile.ts';
+import { deriveExecutorSessionTitle } from 'dsh-invest-executor-session-title';
 
 export interface ExecutorSessionServiceOptions {
   readonly persistence: ExecutorSessionPersistence;
@@ -30,6 +31,7 @@ export interface ExecutorSessionServiceOptions {
   readonly onError?: (executorSessionId: string, error: unknown) => void;
   readonly onAttach?: (handle: ExecutorSessionHandle) => void;
   readonly onDetach?: (executorSessionId: string) => void;
+  readonly onUnknownOrder?: (executorSessionId: string) => void;
   readonly createRuntime?: (options: ExecutorSessionRuntimeOptions) => ExecutorSessionRuntime;
 }
 
@@ -124,6 +126,7 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     ...(options.onError === undefined ? {} : { onError: options.onError }),
     ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
     ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
+    ...(options.onUnknownOrder === undefined ? {} : { onUnknownOrder: options.onUnknownOrder }),
   });
 
   const service: ExecutorSessionService = {
@@ -134,6 +137,11 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
         if (createOptions.agentSessionId !== undefined && createOptions.agentSessionId !== '') {
           await appendEvent(handle, { type: 'link/agent', data: { sessionId: createOptions.agentSessionId } });
         }
+        // 标题是 log-only 事件：不从文件名/旧目录猜，创建时写一次确定性标题。
+        await appendEvent(handle, {
+          type: 'title/title',
+          data: { text: deriveExecutorSessionTitle(handle.header), source: 'auto' },
+        });
         await runtime.created(handle);
         // 创建即运行：状态事件要在 loop 起来之后写，attach 失败时不会留下假 running。
         await appendEvent(handle, { type: 'session/running', data: { status: 'running' } });

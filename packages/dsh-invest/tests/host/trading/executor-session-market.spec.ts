@@ -35,10 +35,12 @@ function bar(time: number, close: number): LiveBarEvent {
 it('subscribes by venue and position, seeds the first batch, then feeds new bars', async () => {
   const { subscriptions, live } = fakeLive();
   const bars: Array<{ id: string; bar: InboundBar }> = [];
+  const streams: string[] = [];
   const market = createExecutorSessionMarket({
     live: () => live,
     positionsOf: async (accountId) => accountId === 'a1' ? [{ instrumentId: 'BTCUSDT' }] : [],
     onBar: (id, entry) => { bars.push({ id, bar: entry }); },
+    onStream: (_id, event) => { streams.push(event.type); },
     refreshMs: 10_000_000,
   });
   const { handle } = handleOf();
@@ -47,6 +49,7 @@ it('subscribes by venue and position, seeds the first batch, then feeds new bars
 
   expect(subscriptions.map((entry) => entry.query)).toEqual([{ venue: 'binance', ticker: 'BTCUSDT', timeframe: '1' }]);
   expect(market.seriesOf('es_1')).toEqual([{ venue: 'binance', instrument: 'BTCUSDT', timeframe: '1' }]);
+  expect(streams).toEqual(['market/stream/open']);
 
   // 第一根只播种，不开 turn。
   subscriptions[0]!.emit(bar(1, 100));
@@ -61,6 +64,7 @@ it('subscribes by venue and position, seeds the first batch, then feeds new bars
 
   market.detach('es_1');
   expect(subscriptions[0]!.stopped).toBe(true);
+  expect(streams).toEqual(['market/stream/open', 'market/stream/close']);
   expect(market.seriesOf('es_1')).toEqual([]);
   market.dispose();
 });

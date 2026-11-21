@@ -25,6 +25,8 @@ export interface ExecutorSessionRuntimeOptions {
   readonly onAttach?: (handle: ExecutorSessionHandle) => void;
   /** loop 停掉之后回收外部订阅。 */
   readonly onDetach?: (executorSessionId: string) => void;
+  /** order/unknown 时触发对账；缺省不做。 */
+  readonly onUnknownOrder?: (executorSessionId: string) => void;
   readonly createLoop?: (deps: LoopDeps) => ExecutorLoop;
 }
 
@@ -62,6 +64,7 @@ export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOpti
           ...(options.authorize === undefined ? {} : { authorize: options.authorize }),
           ...((options.riskFor?.(handle) ?? options.risk) === undefined ? {} : { risk: options.riskFor?.(handle) ?? options.risk }),
           ...((options.approvalFor?.(handle) ?? options.approval) === undefined ? {} : { approval: options.approvalFor?.(handle) ?? options.approval }),
+          ...(options.onUnknownOrder === undefined ? {} : { onUnknown: () => options.onUnknownOrder!(handle.id) }),
         });
         const attached = !seed.terminal;
         entries.set(handle.id, { clock, loop, attached });
