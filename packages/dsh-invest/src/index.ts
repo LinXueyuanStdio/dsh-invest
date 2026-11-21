@@ -2068,6 +2068,7 @@ export function createInvestHandler(
         api,
         ...(body === undefined ? {} : { body: () => Promise.resolve(body) }),
         newActionId: () => randomUUID(),
+        onError: (error) => { log.warn(`executor session route failed:${describeError(error)}`); },
       })(req, res as unknown as Parameters<ReturnType<typeof createExecutorRouteHandler>>[1], route);
       if (!handled) sendError(res, route, 404, 'not-found', '未知的执行会话路由。');
       return;
@@ -3469,7 +3470,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const executorPackages = new Map<string, { registry: CoreExecutorRegistry; host: ExecutionHost }>();
   const executorServices = new Map<string, ExecutorSessionService>();
   const executorApis = new Map<string, ExecutorSessionApi>();
-  const migratedLegacyRoots = new Set<string>();
   const executorPackageFor = (root: string): { registry: CoreExecutorRegistry; host: ExecutionHost } => {
     let entry = executorPackages.get(root);
     if (entry === undefined) {
@@ -3519,7 +3519,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const cached = executorApis.get(`${root}\u0000${id}`);
     if (cached !== undefined) return cached;
     const service = executorServiceFor(root);
-    await service.open(id);
+    const opened = await service.open(id);
+    if (opened === undefined) log.warn(`executor session open missing: ${id} root=${root}`);
     const compose = service.composeOf(id);
     const bridge = compose === undefined
       ? { listActions: () => [], inbox: () => [], submit: async () => ({ ok: false as const, code: 'missing-target' as const, message: 'session is not attached' }) }
@@ -3538,20 +3539,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
       ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
     });
-    if (!migratedLegacyRoots.has(root)) {
-      migratedLegacyRoots.add(root);
-      try {
-        await migrateLegacySessions({
-          runtime: tradingRuntimeFor(root),
-          persistence: createJsonlExecutorSessionPersistence({
-            root: join(root, '.dsh-invest', 'executor-sessions'), project: null,
-            onWarning: (message) => { log.warn(message); },
-          }),
-          now: () => Date.now(),
-        });
-      } catch (error) {
-        log.warn(`legacy executor session migration failed:${describeError(error)}`);
+    // 每次进入都扫一次：迁移是幂等的，只对尚未生成新日志的旧会话做事。
+    // 用一次性 flag 会漏掉「首次请求之后才新建的旧会话」。
+    try {
+      const migration = await migrateLegacySessions({
+        runtime: tradingRuntimeFor(root),
+        persistence: createJsonlExecutorSessionPersistence({
+          root: join(root, '.dsh-invest', 'executor-sessions'), project: null,
+          onWarning: (message) => { log.warn(message); },
+        }),
+        now: () => Date.now(),
+      });
+      if (migration.failed.length > 0) {
+        log.warn(`executor session migration failed=${migration.failed.map((entry) => `${entry.id}:${entry.message}`).join(',')}`);
       }
+    } catch (error) {
+      log.warn(`legacy executor session migration failed:${describeError(error)}`);
     }
     return {
       async snapshot(id) { return (await executorApiFor(root, id)).snapshot(id); },

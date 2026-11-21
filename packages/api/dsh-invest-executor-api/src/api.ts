@@ -50,6 +50,7 @@ function buildSessionView(input: {
     actions: input.actions as readonly ActionListingWithCapabilities[],
     snapshot: toProjectedSession(snapshot, input.header),
     now: input.now,
+    activity: input.events.map((event) => ({ seq: event.seq, time: event.time, type: event.type, data: event.data })),
   });
 }
 

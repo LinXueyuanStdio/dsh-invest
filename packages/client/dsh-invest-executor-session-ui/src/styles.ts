@@ -1,5 +1,7 @@
 export const SESSION_UI_CSS = `
+.dsh-invest-executor-session-page { display: flex; flex-direction: column; flex: 1 1 auto; height: 100%; min-height: 0; overflow: hidden; }
 .dsh-invest-executor-session {
+  flex: 1 1 auto;
   --ex-bg: var(--dsw-alias-bg-base, #0f1319);
   --ex-panel: var(--dsw-alias-bg-layer-1, #141922);
   --ex-panel-2: var(--dsw-alias-bg-layer-2, #191f29);
@@ -387,6 +389,11 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-pos-row span { font-family: var(--ex-mono); font-size: 10px; }
 .dsh-invest-executor-session-pos-row .up { color: var(--ex-green); }
 .dsh-invest-executor-session-pos-row .down { color: var(--ex-red); }
+.dsh-invest-executor-session-filter { height: 26px; padding: 0 8px; border: 1px solid var(--ex-line, #242c37); border-radius: 7px; background: var(--ex-panel, #141922); color: var(--ex-muted, #9aa7b8); font-size: 10px; }
+.dsh-invest-executor-session-filter[aria-expanded="true"] { color: var(--ex-text, #e9eef7); }
+.dsh-invest-executor-session-filter-menu { position: fixed; z-index: 70; width: 168px; padding: 6px; border: 1px solid var(--ex-line-2, #303947); border-radius: 9px; background: var(--dsw-alias-bg-base, #0f1319); box-shadow: 0 16px 40px rgba(0,0,0,.34); }
+.dsh-invest-executor-session-filter-menu button { width: 100%; height: 27px; padding: 0 7px; border: 0; border-radius: 5px; background: transparent; color: var(--ex-muted, #9aa7b8); font-size: 10.5px; text-align: left; }
+.dsh-invest-executor-session-filter-menu button:hover { background: var(--dsw-alias-bg-layer-1, #141922); color: var(--ex-text, #e9eef7); }
 `;
 
 const injected = new WeakSet<Document>();

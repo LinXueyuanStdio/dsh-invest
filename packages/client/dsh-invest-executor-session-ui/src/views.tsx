@@ -31,8 +31,8 @@ function TicketPaneInner({ action, onSubmitTicket }: {
 }): ReactElement | null {
   const [draft, setDraft] = useState(() => createTicketDraft(createTicketModel(action)));
   try {
-    const model = createTicketModel(action);
-    return <Ticket model={model} draft={draft} onChange={setDraft} onSubmit={onSubmitTicket} />;
+    const model = createTicketModel(action, undefined, { allowEmptyInstruments: true });
+    return <Ticket model={model} draft={draft} book={[]} onChange={setDraft} onSubmit={onSubmitTicket} />;
   } catch {
     return null;
   }
@@ -135,10 +135,24 @@ export function buildDockViews(input: {
       && entry.target.kind === 'executor' && entry.target.executorId === executorId);
     if (action === undefined) {
       orderKind = 'prompt'; orderPrompt = 'no-ticket';
-      order = <p data-dock-prompt>下单一次只针对一个执行器</p>;
+      order = <p data-dock-prompt>这个执行器没有可用的下单动作。</p>;
     } else {
-      orderKind = 'ticket';
-      order = <TicketFor view={view} executorId={executorId} action={action} onSubmitTicket={input.onSubmitTicket} />;
+      const known = new Set<string>();
+      for (const order of view.orders) if (order.executorId === executorId && order.instrument !== undefined) known.add(order.instrument);
+      for (const position of view.positions) if (position.executorId === executorId) known.add(position.instrument);
+      const capabilityInstruments = action.capabilities?.instruments ?? [];
+      const instruments = capabilityInstruments.length > 0
+        ? capabilityInstruments
+        : [...known].map((symbol) => ({ symbol }));
+      const enriched = { ...action, capabilities: { ...action.capabilities, instruments } };
+      try {
+        createTicketModel(enriched, undefined, { allowEmptyInstruments: true });
+        orderKind = 'ticket';
+        order = <TicketFor view={view} executorId={executorId} action={enriched} onSubmitTicket={input.onSubmitTicket} />;
+      } catch {
+        orderKind = 'prompt'; orderPrompt = 'no-ticket';
+        order = <p data-dock-prompt>这个执行器没有可用的下单动作。</p>;
+      }
     }
   }
   return {
@@ -157,12 +171,12 @@ function TicketFor({ action, onSubmitTicket }: {
   onSubmitTicket(call: ActionCall): void;
 }): ReactElement | null {
   const [draft, setDraft] = useState(() => {
-    try { return createTicketDraft(createTicketModel(action)); } catch { return null; }
+    try { return createTicketDraft(createTicketModel(action, undefined, { allowEmptyInstruments: true })); } catch { return null; }
   });
   if (draft === null) return null;
   try {
-    const model = createTicketModel(action);
-    return <Ticket model={model} draft={draft} onChange={setDraft} onSubmit={onSubmitTicket} />;
+    const model = createTicketModel(action, undefined, { allowEmptyInstruments: true });
+    return <Ticket model={model} draft={draft} book={[]} onChange={setDraft} onSubmit={onSubmitTicket} />;
   } catch {
     return null;
   }

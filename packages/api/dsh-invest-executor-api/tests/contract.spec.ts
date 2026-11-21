@@ -22,15 +22,14 @@ describe('executor api boundary', () => {
       asOfSeq: 3, actions: [listing()], snapshot: projected, now: 0,
     });
     expect(Object.keys(view).sort()).toEqual([
-      'accounts', 'actions', 'approvals', 'asOfSeq', 'clock',
+      'accounts', 'actions', 'activity', 'approvals', 'asOfSeq', 'clock',
       'executorSessionId', 'executors', 'fills',
       'inbox', 'orders', 'portfolio', 'positions', 'reconcile',
       'status', 'title',
     ]);
     const wire = JSON.stringify(view);
     expect(wire).not.toContain('"ignorable"');
-    expect(wire).not.toContain('"type":"action/call"');
-    expect(wire).not.toContain('"clock/');
+    expect(wire).toContain('"activity"');
     expect(wire).not.toContain('"expression"');
     expect(wire).not.toContain('"rrule"');
     expect((view as unknown as Record<string, unknown>)['events']).toBeUndefined();

@@ -75,6 +75,13 @@ export class ExecutorRegistry {
     this.instances.delete(executorId);
   }
 
+  /** 每个执行会话一份实例表，避免两个会话共用 paper:binance:spot 时互相 duplicate。 */
+  fork(): ExecutorRegistry {
+    const next = new ExecutorRegistry();
+    for (const [key, registration] of this.registrations) next.registrations.set(key, registration);
+    return next;
+  }
+
   async close(): Promise<void> {
     if (this.closePromise !== undefined) return this.closePromise;
     this.closed = true;

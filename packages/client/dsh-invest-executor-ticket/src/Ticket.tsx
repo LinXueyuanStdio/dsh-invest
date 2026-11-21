@@ -53,11 +53,15 @@ export function Ticket(props: TicketProps): ReactElement {
       <form className="dsh-invest-ticket-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
         <label className="dsh-invest-ticket-field">
           <span>标的</span>
-          <select data-ticket-instrument value={draft.instrument} onChange={(event) => update({ instrument: event.target.value })}>
-            {model.instruments.map((instrument) => (
-              <option key={instrument.symbol} value={instrument.symbol}>{instrument.label ?? instrument.symbol}</option>
-            ))}
-          </select>
+          {model.instruments.length === 0 ? (
+            <input data-ticket-instrument value={draft.instrument} placeholder="标的代码（如 BTCUSDT）" onChange={(event) => update({ instrument: event.target.value })} />
+          ) : (
+            <select data-ticket-instrument value={draft.instrument} onChange={(event) => update({ instrument: event.target.value })}>
+              {model.instruments.map((instrument) => (
+                <option key={instrument.symbol} value={instrument.symbol}>{instrument.label ?? instrument.symbol}</option>
+              ))}
+            </select>
+          )}
         </label>
         <div className="dsh-invest-ticket-side">
           <button type="button" data-ticket-side-buy aria-pressed={draft.side === 'buy'} onClick={() => update({ side: 'buy' })}>买入</button>
@@ -99,7 +103,11 @@ export function Ticket(props: TicketProps): ReactElement {
         ) : null}
         <div className="dsh-invest-ticket-summary" data-ticket-summary>
           <span>{model.mode === 'live' ? '实盘' : '模拟'} · {model.executorId}</span>
-          {validation.ok ? null : <span data-ticket-error>{validation.code}</span>}
+          {validation.ok ? null : <span data-ticket-error>{{
+            'missing-instrument': '请选择标的', 'unsupported-type': '不支持该订单类型', 'bad-qty': '数量格式不对',
+            'lot-size': '数量不符合整手规则', 'missing-price': '请输入价格', 'bad-price': '价格无效',
+            'price-limit': '价格超出涨跌停', 'bad-tp-sl': '止盈止损价格无效', 'tp-sl-not-supported': '该品种不支持止盈止损',
+          }[validation.code] ?? '请检查输入'}</span>}
         </div>
         <button className="dsh-invest-ticket-submit" data-ticket-submit type="submit" disabled={submitDisabled}>下单</button>
       </form>

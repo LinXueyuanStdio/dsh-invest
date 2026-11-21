@@ -62,7 +62,7 @@ export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSes
       .finally(() => setBusy(false));
   };
   return (
-    <div className="dsh-invest-session-page" data-executor-session-page>
+    <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
       <ExecutorSessionSurface view={view} ui={ui} onUi={onUi} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} />
     </div>
   );

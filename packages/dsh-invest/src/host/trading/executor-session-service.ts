@@ -38,12 +38,13 @@ export interface ExecutorSessionService {
 export function createExecutorSessionService(options: ExecutorSessionServiceOptions): ExecutorSessionService {
   const handles = new Map<string, ExecutorSessionHandle>();
   const composes = new Map<string, ComposeExecutor>();
+  const opening = new Map<string, Promise<ExecutorSessionHandle | undefined>>();
   const runtime = (options.createRuntime ?? createExecutorSessionRuntime)({
     composeOf: async (handle, seed) => {
       const existing = composes.get(handle.id);
       if (existing !== undefined) return existing;
       const compose = await createSessionCompose({
-        registry: options.registry,
+        registry: options.registry.fork(),
         handle,
         restore: seed.pending,
         openExecution: options.openExecution,
@@ -79,22 +80,31 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     async open(executorSessionId) {
       const existing = handles.get(executorSessionId);
       if (existing !== undefined) return existing;
-      let handle: ExecutorSessionHandle | undefined;
-      try {
-        handle = await openExecutorSession({ executorSessionId, persistence: options.persistence });
-      } catch (error) {
-        if ((error as { code?: unknown }).code === 'not-found') return undefined;
-        throw error;
-      }
-      handles.set(handle.id, handle);
-      try {
-        await runtime.opened(handle);
-        return handle;
-      } catch (error) {
-        handles.delete(handle.id);
-        await handle.close().catch(() => undefined);
-        throw error;
-      }
+      const inFlight = opening.get(executorSessionId);
+      if (inFlight !== undefined) return inFlight;
+      const run = (async () => {
+        let handle: ExecutorSessionHandle | undefined;
+        try {
+          handle = await openExecutorSession({ executorSessionId, persistence: options.persistence });
+        } catch (error) {
+          if ((error as { code?: unknown }).code === 'not-found') return undefined;
+          throw error;
+        }
+        handles.set(handle.id, handle);
+        try {
+          await runtime.opened(handle);
+          return handle;
+        } catch (error) {
+          handles.delete(handle.id);
+          await composes.get(handle.id)?.close().catch(() => undefined);
+          composes.delete(handle.id);
+          for (const entry of handle.header.compose.executors) options.registry.release(entry.executorId);
+          await handle.close().catch(() => undefined);
+          throw error;
+        }
+      })();
+      opening.set(executorSessionId, run);
+      try { return await run; } finally { opening.delete(executorSessionId); }
     },
     async close(executorSessionId) {
       const handle = handles.get(executorSessionId);
