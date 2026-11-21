@@ -297,7 +297,9 @@
   .account-dots i { display: block; width: 7px; height: 7px; border-radius: 999px; border: 1.5px solid var(--panel); }
   .account-dots i + i { margin-left: -3px; }
   .account-dots i[data-account-dot="binance"] { background: #e8b44a; }
+  .account-dots i[data-account-dot="spot"] { background: #5b9dff; }
   .account-dots i[data-account-dot="longbridge"] { background: #e08a3c; }
+  .account-dots i[data-account-dot="ashare"] { background: #d95c5c; }
   .account-dots i.off { opacity: .28; }
   .session-badge { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--green) 24%, var(--line)); border-radius: 999px; background: color-mix(in srgb, var(--green) 7%, transparent); color: var(--green); font-size: 10px; font-weight: 560; white-space: nowrap; }
   .session-badge .dot { width: 5px; height: 5px; border-radius: 999px; background: currentColor; }
@@ -368,6 +370,7 @@
   .dock-body::-webkit-scrollbar { width: 9px; }
   .dock-body::-webkit-scrollbar-thumb { background: var(--line-2); border: 3px solid var(--panel-2); border-radius: 999px; }
   .dock.collapsed .dock-body { max-height: 0; opacity: 0; border-bottom-width: 0; }
+  .dock.no-transition .dock-body { transition: none !important; }
   .dock-inner { padding: 9px 10px 10px; }
   .dock-approval { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; padding: 8px 9px; border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--line)); border-radius: 9px; background: color-mix(in srgb, var(--amber) 6%, var(--panel)); }
   .dock-approval .warning-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 999px; background: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 16%, transparent); }
@@ -398,7 +401,9 @@
   .pos-metric > b.up { color: var(--green); }
   .pos-ratio { height: 3px; margin-top: 5px; border-radius: 999px; background: var(--line); overflow: hidden; }
   .pos-ratio i { display: block; height: 100%; border-radius: 999px; background: var(--green); }
+  .pos-group[data-dock-exec="spot"] .pos-ratio i { background: #5b9dff; }
   .pos-group[data-dock-exec="longbridge"] .pos-ratio i { background: #e08a3c; }
+  .pos-group[data-dock-exec="ashare"] .pos-ratio i { background: #d95c5c; }
   .pos-book { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); }
   .pos-book-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   .pos-symbol { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -414,6 +419,7 @@
   .pos-book-data span { display: block; color: var(--dim); font-size: 8.5px; }
   .pos-book-data b { display: block; margin-top: 2px; color: var(--muted); font-family: var(--mono); font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .pos-book-data b.up { color: var(--green); }
+  .pos-book-extra { margin-top: 6px; color: var(--dim); font-size: 9px; line-height: 1.5; }
   .dock-list { display: flex; flex-direction: column; gap: 6px; }
   .dock-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
   .dock-row .dr-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
@@ -430,6 +436,8 @@
   .order-form > .order-book { grid-column: 2; grid-row: 1 / span 7; align-self: stretch; }
   .order-form > .order-submit { grid-column: 1 / -1; }
   .symbol-picker { position: relative; margin-bottom: 6px; }
+  .product-line { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 5px; color: var(--dim); font-size: 8.5px; }
+  .product-badge { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--muted); font-size: 8px; }
   .symbol-trigger { width: 100%; height: 36px; display: flex; align-items: center; gap: 7px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); text-align: left; }
   .symbol-trigger:hover { border-color: var(--line-2); }
   .symbol-main { color: var(--text); font-family: var(--mono); font-size: 12px; font-weight: 600; }
@@ -573,6 +581,7 @@
   @media (min-width: 1001px) and (max-width: 1100px) {
     .opt-grid { grid-template-columns: 1fr; }
     .tpsl-fields { grid-template-columns: 1fr; }
+    .tabs { gap: 16px; }
   }
   @media (max-width: 1000px) {
     .app { grid-template-columns: 1fr; }
@@ -664,18 +673,20 @@
     <header class="invest-head">
       <div class="title-line">
         <div class="title-copy">
-          <h1>BTC 永续 + 港股组合</h1>
+          <h1>多市场组合</h1>
         </div>
         <div class="account-filter">
           <button class="account-pick" type="button" data-account-filter aria-expanded="false" aria-haspopup="dialog" aria-label="选择要显示的账户">
-            <span class="account-dots" aria-hidden="true"><i data-account-dot="binance"></i><i data-account-dot="longbridge"></i></span>
-            <span data-account-count>2 个账户</span>
+            <span class="account-dots" aria-hidden="true"><i data-account-dot="binance"></i><i data-account-dot="spot"></i><i data-account-dot="longbridge"></i><i data-account-dot="ashare"></i></span>
+            <span data-account-count>4 个账户</span>
             <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
           </button>
           <div class="account-menu" data-account-menu role="group" aria-label="选择要显示的账户" hidden>
             <div class="am-title">显示账户</div>
-            <label class="account-option"><input type="checkbox" checked data-account-toggle="binance"><span class="venue-icon">B</span><span class="ao-main"><span>Binance Perp</span><span class="ao-sub">acc-01</span></span><span class="ao-balance">$10,842.20</span></label>
-            <label class="account-option"><input type="checkbox" checked data-account-toggle="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><span class="ao-main"><span>Longbridge</span><span class="ao-sub">HK-01</span></span><span class="ao-balance">HK$42,500</span></label>
+            <label class="account-option"><input type="checkbox" checked data-account-toggle="binance"><span class="venue-icon">B</span><span class="ao-main"><span>Binance Perp</span><span class="ao-sub">acc-01 · U 本位</span></span><span class="ao-balance">$10,842.20</span></label>
+            <label class="account-option"><input type="checkbox" checked data-account-toggle="spot"><span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span><span class="ao-main"><span>Binance Spot</span><span class="ao-sub">acc-02 · 现货</span></span><span class="ao-balance">$12,450.00</span></label>
+            <label class="account-option"><input type="checkbox" checked data-account-toggle="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><span class="ao-main"><span>Longbridge</span><span class="ao-sub">HK-01 · 港股</span></span><span class="ao-balance">HK$42,500</span></label>
+            <label class="account-option"><input type="checkbox" checked data-account-toggle="ashare"><span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span><span class="ao-main"><span>华泰证券</span><span class="ao-sub">A-01 · A 股</span></span><span class="ao-balance">¥205,000</span></label>
           </div>
         </div>
         <span class="session-badge" title="Agent Session #A12"><span class="dot" aria-hidden="true"></span>已连接到当前会话</span>
@@ -726,7 +737,7 @@
       <section class="pane" id="pane-traj" role="tabpanel" aria-labelledby="tab-traj" data-panel="traj" hidden>
         <div class="traj-toolbar">
           <div class="seg"><button class="on" type="button">Turn 12</button><button type="button">全部</button></div>
-          <span class="hint">seq 830–842 · 2 venues</span>
+          <span class="hint">seq 830–842 · 4 venues</span>
           <span class="spacer"></span>
           <span class="hint">latency p50 38ms</span>
         </div>
@@ -765,14 +776,14 @@
         </div>
 
         <div class="trade-kpis">
-          <div class="trade-kpi"><div class="l" data-kpi-label="equity">组合权益</div><div class="v" data-kpi="equity">$10,842.20</div><div class="s" data-kpi-sub="equity">HK$42,500 · 2 venues</div></div>
-          <div class="trade-kpi"><div class="l">未实现盈亏</div><div class="v up" data-kpi="pnl">+$42.10</div><div class="s up" data-kpi-sub="pnl">+HK$130 · 2 positions</div></div>
+          <div class="trade-kpi"><div class="l" data-kpi-label="equity">组合权益</div><div class="v" data-kpi="equity">$23,292.20</div><div class="s" data-kpi-sub="equity">HK$42,500 · ¥205,000 · 4 venues</div></div>
+          <div class="trade-kpi"><div class="l">未实现盈亏</div><div class="v up" data-kpi="pnl">+$104.56</div><div class="s up" data-kpi-sub="pnl">+HK$130 · +¥2,200 · 4 positions</div></div>
           <div class="trade-kpi"><div class="l">敞口</div><div class="v" data-kpi="exposure">$3,421</div><div class="s" data-kpi-sub="exposure">HK$38,020 · notional</div></div>
           <div class="trade-kpi"><div class="l">挂单 / 审批</div><div class="v" data-kpi="open">2 open</div><div class="s" data-kpi-sub="open">1 queued · 1 approval</div></div>
         </div>
 
         <div class="trade-card">
-          <div class="trade-card-head"><h3 data-eq-title>组合权益曲线</h3><span class="hint" data-eq-hint>base 100 · 2 venues</span><div class="range"><button class="on" type="button">1D</button><button type="button">1W</button><button type="button">1M</button><button type="button">ALL</button></div></div>
+          <div class="trade-card-head"><h3 data-eq-title>组合权益曲线</h3><span class="hint" data-eq-hint>base 100 · 4 venues</span><div class="range"><button class="on" type="button">1D</button><button type="button">1W</button><button type="button">1M</button><button type="button">ALL</button></div></div>
           <div class="trade-chart-body">
             <svg viewBox="0 0 560 140" role="img" aria-label="组合权益曲线，归一化到 100">
               <defs><linearGradient id="eqfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--green)" stop-opacity=".24"/><stop offset="100%" stop-color="var(--green)" stop-opacity="0"/></linearGradient></defs>
@@ -793,7 +804,7 @@
       </section>
       <section class="pane" id="pane-history" role="tabpanel" aria-labelledby="tab-history" data-panel="history" hidden>
         <div class="page-head">
-          <div class="page-title"><h2>订单历史</h2><span class="hint" data-history-count>4 笔</span></div>
+          <div class="page-title"><h2>订单历史</h2><span class="hint" data-history-count>6 笔</span></div>
           <div class="page-filters" data-filters="history">
             <div class="filter-menu">
               <button class="filter-btn" type="button" data-filter-btn="history-status" aria-expanded="false">状态 <span data-filter-label>全部</span> <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -817,6 +828,7 @@
               <button class="filter-option" type="button" data-filter-value="all" aria-selected="true"><span>全部</span><span class="check">✓</span></button>
               <button class="filter-option" type="button" data-filter-value="BTCUSDT" aria-selected="false"><span>BTCUSDT</span><span class="check"></span></button>
               <button class="filter-option" type="button" data-filter-value="0700.HK" aria-selected="false"><span>0700.HK</span><span class="check"></span></button>
+              <button class="filter-option" type="button" data-filter-value="600519.SH" aria-selected="false"><span>600519.SH</span><span class="check"></span></button>
               </div>
             </div>
             <div class="filter-menu">
@@ -851,13 +863,23 @@
             <div class="record-kv"><span><b>qty</b>0.03 BTC</span><span><b>price</b>68,050.0</span><span><b>type</b>limit</span><span><b>fee</b>—</span></div>
             <div class="record-note">用户撤单 · 未成交 · USDT 结算</div>
           </article>
+          <article class="record-card" data-account="spot" data-status="filled" data-side="buy" data-symbol="BTCUSDT" data-date="2026-09-30">
+            <div class="record-head"><span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span><div class="record-title"><b>BTCUSDT · BUY</b><span>Binance Spot · 09-30 09:34 · orderId spot-842-2</span></div><span class="pill ok">FILLED</span></div>
+            <div class="record-kv"><span><b>qty</b>0.08 BTC</span><span><b>price</b>67,900.0</span><span><b>type</b>limit</span><span><b>fee</b>$0.54</span></div>
+            <div class="record-note">现货 · 100% filled · 余额买入 · USDT 结算</div>
+          </article>
+          <article class="record-card" data-account="ashare" data-status="filled" data-side="buy" data-symbol="600519.SH" data-date="2026-09-30">
+            <div class="record-head"><span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span><div class="record-title"><b>600519.SH · BUY</b><span>华泰证券 · 09-30 09:46 · 委托 A-842-1</span></div><span class="pill ok">FILLED</span></div>
+            <div class="record-kv"><span><b>qty</b>100 股</span><span><b>price</b>1,698.00 CNY</span><span><b>lot</b>100</span><span><b>fee</b>¥5.09</span></div>
+            <div class="record-note">A 股 T+1 · 整手成交 · CNY 结算</div>
+          </article>
         </div>
         <div class="page-empty" data-history-empty hidden>没有匹配的订单。</div>
       </section>
 
       <section class="pane" id="pane-fills" role="tabpanel" aria-labelledby="tab-fills" data-panel="fills" hidden>
         <div class="page-head">
-          <div class="page-title"><h2>成交历史</h2><span class="hint" data-fills-count>4 笔</span></div>
+          <div class="page-title"><h2>成交历史</h2><span class="hint" data-fills-count>6 笔</span></div>
           <div class="page-filters" data-filters="fills">
             <div class="filter-menu">
               <button class="filter-btn" type="button" data-filter-btn="fills-side" aria-expanded="false">方向 <span data-filter-label>全部</span> <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -874,6 +896,7 @@
               <button class="filter-option" type="button" data-filter-value="BTCUSDT" aria-selected="false"><span>BTCUSDT</span><span class="check"></span></button>
               <button class="filter-option" type="button" data-filter-value="ETHUSDT" aria-selected="false"><span>ETHUSDT</span><span class="check"></span></button>
               <button class="filter-option" type="button" data-filter-value="0700.HK" aria-selected="false"><span>0700.HK</span><span class="check"></span></button>
+              <button class="filter-option" type="button" data-filter-value="600519.SH" aria-selected="false"><span>600519.SH</span><span class="check"></span></button>
               </div>
             </div>
             <div class="filter-menu">
@@ -915,6 +938,16 @@
             <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>ETHUSDT · BUY</b><span>Binance Perp · 09-29 14:10 · trade 842-8</span></div><span class="pill ok">FILLED</span></div>
             <div class="record-kv"><span><b>qty</b>1.20 ETH</span><span><b>price</b>3,510.0</span><span><b>notional</b>$4,212.00</span><span><b>fee</b>$1.20</span></div>
             <div class="record-note">taker · order 123450002 · USDT 结算</div>
+          </article>
+          <article class="record-card" data-account="spot" data-side="buy" data-symbol="BTCUSDT" data-liquidity="maker" data-date="2026-09-30">
+            <div class="record-head"><span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span><div class="record-title"><b>BTCUSDT · BUY</b><span>Binance Spot · 09-30 09:34 · trade spot-1</span></div><span class="pill ok">FILLED</span></div>
+            <div class="record-kv"><span><b>qty</b>0.08 BTC</span><span><b>price</b>67,900.0</span><span><b>notional</b>$5,432.00</span><span><b>fee</b>$0.54</span></div>
+            <div class="record-note">maker · 现货 · 余额买入 · USDT 结算</div>
+          </article>
+          <article class="record-card" data-account="ashare" data-side="buy" data-symbol="600519.SH" data-liquidity="taker" data-date="2026-09-30">
+            <div class="record-head"><span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span><div class="record-title"><b>600519.SH · BUY</b><span>华泰证券 · 09-30 09:46 · trade A-1</span></div><span class="pill ok">FILLED</span></div>
+            <div class="record-kv"><span><b>qty</b>100 股</span><span><b>price</b>1,698.00 CNY</span><span><b>notional</b>¥169,800</span><span><b>fee</b>¥5.09</span></div>
+            <div class="record-note">taker · A 股 T+1 · 整手 100 股 · CNY 结算</div>
           </article>
         </div>
         <div class="page-empty" data-fills-empty hidden>没有匹配的成交。</div>
@@ -959,6 +992,39 @@
                     <div><span>盈亏</span><b class="up">+$0.13</b></div>
                     <div><span>占仓</span><b>31.6%</b></div>
                   </div>
+                  <div class="pos-book-extra">逐仓 1× · 保证金 $342.10 · 强平价 $61,208.4</div>
+                </div>
+              </section>
+
+              <section class="pos-group" data-dock-exec="spot">
+                <header class="pos-account">
+                  <span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span>
+                  <div class="pos-account-main">
+                    <div class="pos-account-name"><b>Binance Spot</b><span class="pos-acct">acc-02</span></div>
+                    <span class="pos-account-note">现货 · USDT</span>
+                  </div>
+                  <div class="pos-account-balance"><span>权益 <b>$12,450.00</b></span><span>可用 <b>$9,240.50</b></span></div>
+                </header>
+                <div class="pos-ribbon">
+                  <div class="pos-metric"><span>总市值</span><b>$8,210.46</b></div>
+                  <div class="pos-metric"><span>未实现盈亏</span><b class="up">+$62.46</b></div>
+                  <div class="pos-metric"><span>敞口</span><b>$8,210.46</b></div>
+                  <div class="pos-metric pos-metric-ratio"><span>持仓占比</span><b>65.9%</b><div class="pos-ratio" aria-hidden="true"><i style="width:65.9%"></i></div></div>
+                </div>
+                <div class="pos-book">
+                  <div class="pos-book-top">
+                    <div class="pos-symbol"><span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span><b>BTCUSDT</b><span class="pos-side">持有</span></div>
+                    <span class="pos-qty">0.12 <small>BTC</small></span>
+                    <div class="pos-actions"><button class="mini" type="button">卖出</button><button class="mini" type="button">止盈</button></div>
+                  </div>
+                  <div class="pos-book-data">
+                    <div><span>均价</span><b>67,900.0</b></div>
+                    <div><span>标记</span><b>68,420.5</b></div>
+                    <div><span>市值</span><b>$8,210.46</b></div>
+                    <div><span>盈亏</span><b class="up">+$62.46</b></div>
+                    <div><span>占仓</span><b>65.9%</b></div>
+                  </div>
+                  <div class="pos-book-extra">可用 0.12 BTC · 冻结 0 · 余额买入，无杠杆</div>
                 </div>
               </section>
 
@@ -990,6 +1056,39 @@
                     <div><span>盈亏</span><b class="up">+HK$130</b></div>
                     <div><span>占仓</span><b>89.5%</b></div>
                   </div>
+                  <div class="pos-book-extra">T+0 · 可卖 100 股 · 印花税已计</div>
+                </div>
+              </section>
+
+              <section class="pos-group" data-dock-exec="ashare">
+                <header class="pos-account">
+                  <span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span>
+                  <div class="pos-account-main">
+                    <div class="pos-account-name"><b>华泰证券</b><span class="pos-acct">A-01</span></div>
+                    <span class="pos-account-note">A 股 · CNY</span>
+                  </div>
+                  <div class="pos-account-balance"><span>权益 <b>¥205,000</b></span><span>可用 <b>¥34,800</b></span></div>
+                </header>
+                <div class="pos-ribbon">
+                  <div class="pos-metric"><span>总市值</span><b>¥170,200</b></div>
+                  <div class="pos-metric"><span>未实现盈亏</span><b class="up">+¥2,200</b></div>
+                  <div class="pos-metric"><span>敞口</span><b>¥170,200</b></div>
+                  <div class="pos-metric pos-metric-ratio"><span>持仓占比</span><b>83.0%</b><div class="pos-ratio" aria-hidden="true"><i style="width:83.0%"></i></div></div>
+                </div>
+                <div class="pos-book">
+                  <div class="pos-book-top">
+                    <div class="pos-symbol"><span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span><b>600519.SH</b><span class="pos-side">持有</span></div>
+                    <span class="pos-qty">100 <small>股</small></span>
+                    <div class="pos-actions"><button class="mini" type="button">卖出</button><button class="mini" type="button">条件单</button></div>
+                  </div>
+                  <div class="pos-book-data">
+                    <div><span>均价</span><b>1,680.00</b></div>
+                    <div><span>标记</span><b>1,702.00</b></div>
+                    <div><span>市值</span><b>¥170,200</b></div>
+                    <div><span>盈亏</span><b class="up">+¥2,200</b></div>
+                    <div><span>占仓</span><b>83.0%</b></div>
+                  </div>
+                  <div class="pos-book-extra">T+1 · 可卖 0 股 · 涨跌停 ±10%</div>
                 </div>
               </section>
 
@@ -1001,6 +1100,8 @@
             <div class="dock-list">
               <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>BUY 0.02 BTCUSDT</b><span>limit 68,420.0 · remaining 0.02 · dsh-842-7f3a</span></div><span class="pill warn">NEW</span><div class="dr-actions"><button class="mini" type="button">改价</button><button class="mini danger" type="button">撤单</button></div></div>
               <div class="dock-row" data-dock-exec="longbridge" data-approval-order-row><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="dr-main"><b>BUY 100 0700.HK</b><span>limit 380.20 · TIF DAY · approval asked</span></div><span class="pill warn" data-approval-order-status>QUEUED</span><div class="dr-actions"><button class="mini" type="button">改价</button><button class="mini danger" type="button">撤单</button></div></div>
+              <div class="dock-row" data-dock-exec="spot"><span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span><div class="dr-main"><b>BUY 0.08 BTCUSDT</b><span>spot · limit 67,900.0 · GTC · 余额买入</span></div><span class="pill warn">NEW</span><div class="dr-actions"><button class="mini" type="button">改价</button><button class="mini danger" type="button">撤单</button></div></div>
+              <div class="dock-row" data-dock-exec="ashare"><span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span><div class="dr-main"><b>BUY 100 600519.SH</b><span>A 股 · limit 1,698.00 · T+1 · 整手</span></div><span class="pill warn">QUEUED</span><div class="dr-actions"><button class="mini" type="button">改价</button><button class="mini danger" type="button">撤单</button></div></div>
               <div class="dock-group-label">算法单</div>
               <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>保护单 · BTCUSDT</b><span>止损 67,800 · 触发后市价</span></div><span class="pill ok">ARMED</span><div class="dr-actions"><button class="mini" type="button">取消</button></div></div>
               <div class="dock-row" data-dock-exec="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="dr-main"><b>T+0 队列 · 0700.HK</b><span>limit 380.20 · TIF DAY</span></div><span class="pill warn">QUEUED</span><div class="dr-actions"><button class="mini" type="button">取消</button></div></div>
@@ -1051,6 +1152,7 @@
                   <span class="symbol-sub" data-symbol-sub>BTC 永续</span>
                   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                 </button>
+                <div class="product-line"><span class="product-badge">U 本位永续</span><span>逐仓 · 1× · USDT 结算</span></div>
                 <div class="symbol-menu" data-symbol-menu="binance" role="listbox" aria-label="选择标的" hidden>
                   <div class="am-title">标的</div>
                 <button class="symbol-option" type="button" role="option" data-symbol="BTCUSDT" aria-selected="true"><span class="so-main">BTCUSDT</span><span class="so-sub">BTC 永续</span><span class="check">✓</span></button>
@@ -1126,6 +1228,7 @@
                   <span class="symbol-sub" data-symbol-sub>港股 · 腾讯控股</span>
                   <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                 </button>
+                <div class="product-line"><span class="product-badge">港股</span><span>T+0 · 整手 · HKD</span></div>
                 <div class="symbol-menu" data-symbol-menu="longbridge" role="listbox" aria-label="选择标的" hidden>
                   <div class="am-title">标的</div>
                 <button class="symbol-option" type="button" role="option" data-symbol="0700.HK" aria-selected="true"><span class="so-main">0700.HK</span><span class="so-sub">港股 · 腾讯控股</span><span class="check">✓</span></button>
@@ -1192,6 +1295,124 @@
                 <div class="submit-row"><button class="submit" type="submit" data-submit>买入 0700.HK</button></div>
               </div>
             </form>
+
+            <form class="order-form" data-order-form data-dock-exec="spot" onsubmit="return false" hidden>
+              <div class="symbol-picker">
+                <button class="symbol-trigger" type="button" data-symbol-trigger="spot" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span>
+                  <span class="symbol-main" data-symbol-name>BTCUSDT</span>
+                  <span class="symbol-sub" data-symbol-sub>现货 · 比特币</span>
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div class="product-line"><span class="product-badge">现货</span><span>余额买入 · 无杠杆 · USDT 结算</span></div>
+                <div class="symbol-menu" data-symbol-menu="spot" role="listbox" aria-label="选择标的" hidden>
+                  <div class="am-title">标的</div>
+                  <button class="symbol-option" type="button" role="option" data-symbol="BTCUSDT" aria-selected="true"><span class="so-main">BTCUSDT</span><span class="so-sub">现货 · 比特币</span><span class="check">✓</span></button>
+                  <button class="symbol-option" type="button" role="option" data-symbol="ETHUSDT" aria-selected="false"><span class="so-main">ETHUSDT</span><span class="so-sub">现货 · 以太坊</span><span class="check"></span></button>
+                </div>
+              </div>
+              <div class="type-seg" role="tablist" aria-label="订单类型"><button type="button" role="tab">市价</button><button class="on" type="button" role="tab">限价</button><button class="adv" type="button">高级 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
+              <div class="side-seg" role="group" aria-label="方向"><button class="buy on" type="button">买入</button><button class="sell" type="button">卖出</button></div>
+              <label class="field"><span class="fl">限价</span><input value="68,420.5" inputmode="decimal" aria-label="限价" data-price><span class="unit" data-price-unit>USDT</span></label>
+              <div class="size-box">
+                <div class="size-top"><span class="sl">订单数量</span><button class="toggle" type="button">币</button></div>
+                <div class="size-input"><input value="0.08" inputmode="decimal" aria-label="订单数量" data-size><span class="u" data-size-unit>BTC</span></div>
+                <div class="size-sub" data-size-sub>≈ $5,473.64 · 可用 $9,240.50</div>
+                <div class="quick"><button type="button">$100</button><button type="button">$500</button><button type="button">$1,000</button><button type="button">最大</button></div>
+                <div class="slider"><div class="track"><span class="knob"></span></div><span class="pct">18%</span></div>
+              </div>
+              <div class="opt-grid">
+                <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>止盈/止损</span><span class="right"><span data-tpsl-label="spot">关闭</span> <button class="switch" type="button" data-tpsl-toggle="spot" aria-pressed="false" aria-label="止盈止损"></button></span></div>
+                <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>订单选项</span><span class="right">仅限价</span></div>
+              </div>
+              <div class="tpsl-panel" data-tpsl-panel="spot" hidden>
+                <div class="tpsl-head">止盈 / 止损 <span>触发后市价</span></div>
+                <div class="tpsl-fields"><label class="tpsl-field"><span>止盈</span><input value="69,900.0" inputmode="decimal" aria-label="止盈价" data-tp><span class="unit">USDT</span></label><label class="tpsl-field"><span>止损</span><input value="66,800.0" inputmode="decimal" aria-label="止损价" data-sl><span class="unit">USDT</span></label></div>
+              </div>
+              <aside class="order-book" aria-label="盘口">
+                <div class="ob-head"><b>盘口</b><span data-book-head>BTCUSDT · USDT</span></div>
+                <div class="ob-cols"><span>价格</span><span data-book-cols>数量</span></div>
+                <div class="ob-asks" data-book-asks>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:22%"></i><span class="ob-price ask">68,425.0</span><span class="ob-size">0.180</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:48%"></i><span class="ob-price ask">68,424.0</span><span class="ob-size">0.420</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:34%"></i><span class="ob-price ask">68,423.0</span><span class="ob-size">0.260</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:66%"></i><span class="ob-price ask">68,422.0</span><span class="ob-size">0.610</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:28%"></i><span class="ob-price ask">68,421.0</span><span class="ob-size">0.220</span></div>
+                </div>
+                <div class="ob-mid"><b data-book-mid>68,420.5</b><span data-book-spread>价差 1.0 · 0.001%</span></div>
+                <div class="ob-bids" data-book-bids>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:38%"></i><span class="ob-price bid">68,420.0</span><span class="ob-size">0.310</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:24%"></i><span class="ob-price bid">68,419.0</span><span class="ob-size">0.190</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:58%"></i><span class="ob-price bid">68,418.0</span><span class="ob-size">0.470</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:20%"></i><span class="ob-price bid">68,417.0</span><span class="ob-size">0.130</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:46%"></i><span class="ob-price bid">68,416.0</span><span class="ob-size">0.380</span></div>
+                </div>
+                <div class="ob-foot"><span>买 58%</span><span>卖 42%</span></div>
+              </aside>
+              <div class="order-submit">
+                <div class="summary"><span class="k">订单价值</span><span class="v strong">$5,473.64</span><span class="k">手续费</span><span class="v">$5.47</span><span class="k">可用</span><span class="v">$9,240.50</span><span class="k">当前持仓</span><span class="v">0.12 BTC</span></div>
+                <div class="submit-row"><button class="submit" type="submit" data-submit>买入 BTCUSDT</button></div>
+              </div>
+            </form>
+
+            <form class="order-form" data-order-form data-dock-exec="ashare" onsubmit="return false" hidden>
+              <div class="symbol-picker">
+                <button class="symbol-trigger" type="button" data-symbol-trigger="ashare" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span>
+                  <span class="symbol-main" data-symbol-name>600519.SH</span>
+                  <span class="symbol-sub" data-symbol-sub>A 股 · 贵州茅台</span>
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div class="product-line"><span class="product-badge">A 股</span><span>T+1 · 100 股/手 · CNY</span></div>
+                <div class="symbol-menu" data-symbol-menu="ashare" role="listbox" aria-label="选择标的" hidden>
+                  <div class="am-title">标的</div>
+                  <button class="symbol-option" type="button" role="option" data-symbol="600519.SH" aria-selected="true"><span class="so-main">600519.SH</span><span class="so-sub">A 股 · 贵州茅台</span><span class="check">✓</span></button>
+                  <button class="symbol-option" type="button" role="option" data-symbol="000001.SZ" aria-selected="false"><span class="so-main">000001.SZ</span><span class="so-sub">A 股 · 平安银行</span><span class="check"></span></button>
+                </div>
+              </div>
+              <div class="type-seg" role="tablist" aria-label="订单类型"><button type="button" role="tab">市价</button><button class="on" type="button" role="tab">限价</button><button class="adv" type="button">高级 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
+              <div class="side-seg" role="group" aria-label="方向"><button class="buy on" type="button">买入</button><button class="sell" type="button">卖出</button></div>
+              <label class="field"><span class="fl">限价</span><input value="1,698.00" inputmode="decimal" aria-label="限价" data-price><span class="unit" data-price-unit>CNY</span></label>
+              <div class="size-box">
+                <div class="size-top"><span class="sl">委托数量</span><button class="toggle" type="button">手</button></div>
+                <div class="size-input"><input value="1" inputmode="decimal" aria-label="委托数量" data-size><span class="u" data-size-unit>手</span></div>
+                <div class="size-sub" data-size-sub>≈ ¥169,800 · 可用 ¥34,800</div>
+                <div class="quick"><button type="button">1 手</button><button type="button">2 手</button><button type="button">5 手</button><button type="button">最大</button></div>
+                <div class="slider"><div class="track"><span class="knob"></span></div><span class="pct">18%</span></div>
+              </div>
+              <div class="opt-grid">
+                <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>止盈/止损</span><span class="right"><span data-tpsl-label="ashare">关闭</span> <button class="switch" type="button" data-tpsl-toggle="ashare" aria-pressed="false" aria-label="止盈止损"></button></span></div>
+                <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>订单选项</span><span class="right">T+1 · 整手</span></div>
+              </div>
+              <div class="tpsl-panel" data-tpsl-panel="ashare" hidden>
+                <div class="tpsl-head">止盈 / 止损 <span>触发后市价</span></div>
+                <div class="tpsl-fields"><label class="tpsl-field"><span>止盈</span><input value="1,750.00" inputmode="decimal" aria-label="止盈价" data-tp><span class="unit">CNY</span></label><label class="tpsl-field"><span>止损</span><input value="1,650.00" inputmode="decimal" aria-label="止损价" data-sl><span class="unit">CNY</span></label></div>
+              </div>
+              <aside class="order-book" aria-label="盘口">
+                <div class="ob-head"><b>盘口</b><span data-book-head>600519.SH · CNY</span></div>
+                <div class="ob-cols"><span>价格</span><span data-book-cols>数量(手)</span></div>
+                <div class="ob-asks" data-book-asks>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:32%"></i><span class="ob-price ask">1,700.00</span><span class="ob-size">12 手</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:58%"></i><span class="ob-price ask">1,699.00</span><span class="ob-size">22 手</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:24%"></i><span class="ob-price ask">1,698.50</span><span class="ob-size">8 手</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:70%"></i><span class="ob-price ask">1,698.00</span><span class="ob-size">27 手</span></div>
+                  <div class="ob-row"><i class="ob-depth ask" style="width:40%"></i><span class="ob-price ask">1,697.50</span><span class="ob-size">15 手</span></div>
+                </div>
+                <div class="ob-mid"><b data-book-mid>1,698.00</b><span data-book-spread>价差 0.50 · 0.029%</span></div>
+                <div class="ob-bids" data-book-bids>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:46%"></i><span class="ob-price bid">1,697.00</span><span class="ob-size">18 手</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:28%"></i><span class="ob-price bid">1,696.50</span><span class="ob-size">10 手</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:66%"></i><span class="ob-price bid">1,696.00</span><span class="ob-size">25 手</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:22%"></i><span class="ob-price bid">1,695.50</span><span class="ob-size">8 手</span></div>
+                  <div class="ob-row"><i class="ob-depth bid" style="width:52%"></i><span class="ob-price bid">1,695.00</span><span class="ob-size">20 手</span></div>
+                </div>
+                <div class="ob-foot"><span>买 54%</span><span>卖 46%</span></div>
+              </aside>
+              <div class="order-submit">
+                <div class="summary"><span class="k">委托金额</span><span class="v strong">¥169,800.00</span><span class="k">佣金</span><span class="v">¥5.09</span><span class="k">可用</span><span class="v">¥34,800</span><span class="k">可卖</span><span class="v">0 股 · T+1</span></div>
+                <div class="submit-row"><button class="submit" type="submit" data-submit>买入 600519.SH</button></div>
+              </div>
+            </form>
           </div>
 
         </div>
@@ -1213,8 +1434,10 @@
           </button>
           <div class="executor-menu" data-executor-menu role="group" aria-label="选择执行器" hidden>
             <div class="am-title">执行器</div>
-            <label class="account-option"><input type="checkbox" checked data-executor-toggle="binance"><span class="venue-icon">B</span><span class="ao-main"><span>Binance</span><span class="ao-sub">Perp · acc-01</span></span><span class="ao-balance">$10,842.20</span></label>
-            <label class="account-option"><input type="checkbox" data-executor-toggle="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><span class="ao-main"><span>Longbridge</span><span class="ao-sub">Stock · HK-01</span></span><span class="ao-balance">HK$42,500</span></label>
+            <label class="account-option"><input type="checkbox" checked data-executor-toggle="binance"><span class="venue-icon">B</span><span class="ao-main"><span>Binance Perp</span><span class="ao-sub">U 本位 · acc-01</span></span><span class="ao-balance">$10,842.20</span></label>
+            <label class="account-option"><input type="checkbox" data-executor-toggle="spot"><span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span><span class="ao-main"><span>Binance Spot</span><span class="ao-sub">现货 · acc-02</span></span><span class="ao-balance">$12,450.00</span></label>
+            <label class="account-option"><input type="checkbox" data-executor-toggle="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><span class="ao-main"><span>Longbridge</span><span class="ao-sub">港股 · HK-01</span></span><span class="ao-balance">HK$42,500</span></label>
+            <label class="account-option"><input type="checkbox" data-executor-toggle="ashare"><span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span><span class="ao-main"><span>华泰证券</span><span class="ao-sub">A 股 · A-01</span></span><span class="ao-balance">¥205,000</span></label>
           </div>
         </div>
         </div>
@@ -1236,7 +1459,7 @@
     tabs.forEach((tab) => tab.addEventListener('click', () => activate(tab.dataset.tab)));
 
     // ── 多账户筛选（交易详情）────────────────────────────────────────
-    const accounts = ['binance', 'longbridge'];
+    const accounts = ['binance', 'spot', 'longbridge', 'ashare'];
     const selectedAccounts = new Set(accounts);
     const accountButton = document.querySelector('[data-account-filter]');
     const accountMenu = document.querySelector('[data-account-menu]');
@@ -1245,34 +1468,52 @@
 
     const KPI = {
       all: {
-        equity: ['$10,842.20', 'HK$42,500 · 2 venues'],
-        pnl: ['+$42.10', '+HK$130 · 2 positions'],
-        exposure: ['$3,421', 'HK$38,020 · notional'],
+        equity: ['$23,292.20', 'HK$42,500 · ¥205,000 · 4 venues'],
+        pnl: ['+$104.56', '+HK$130 · +¥2,200'],
+        exposure: ['$11,631.49', 'HK$38,020 · ¥170,200'],
       },
       binance: {
         equity: ['$10,842.20', 'BTCUSDT · Perp'],
         pnl: ['+$42.10', 'BTC LONG 0.05'],
         exposure: ['$3,421', '0.05 BTC · notional'],
       },
+      spot: {
+        equity: ['$12,450.00', 'BTCUSDT · Spot'],
+        pnl: ['+$62.46', 'BTC 0.12'],
+        exposure: ['$8,210.46', '0.12 BTC · notional'],
+      },
       longbridge: {
         equity: ['HK$42,500', '0700.HK · Stock'],
         pnl: ['+HK$130', '0700.HK LONG'],
         exposure: ['HK$38,020', '100 股 · notional'],
+      },
+      ashare: {
+        equity: ['¥205,000', '600519.SH · A 股'],
+        pnl: ['+¥2,200', '600519 100 股'],
+        exposure: ['¥170,200', '100 股 · notional'],
       },
     };
 
     const EQUITY = {
       all: {
         line: 'M30,82 C60,80 78,70 104,74 S146,66 174,62 S214,54 244,58 S286,46 316,50 S356,42 386,44 S428,34 458,38 S516,28 548,30',
-        dotY: 30, title: '组合权益曲线', hint: 'base 100 · 2 venues', now: '当前 108.4', dd: '最大回撤 -2.1%',
+        dotY: 30, title: '组合权益曲线', hint: 'base 100 · 4 venues', now: '当前 108.4', dd: '最大回撤 -2.1%',
       },
       binance: {
         line: 'M30,84 C62,82 82,78 108,80 S150,70 178,66 S220,60 250,62 S292,52 322,54 S362,44 392,47 S434,38 464,40 S520,32 548,34',
         dotY: 34, title: 'Binance 权益曲线', hint: 'base 100 · Binance Perp', now: '当前 106.2', dd: '最大回撤 -1.6%',
       },
+      spot: {
+        line: 'M30,80 C62,78 82,72 108,74 S150,68 178,64 S220,58 250,60 S292,54 322,52 S362,46 392,44 S434,40 464,38 S520,34 548,32',
+        dotY: 32, title: 'Binance Spot 权益曲线', hint: 'base 100 · Binance Spot', now: '当前 107.1', dd: '最大回撤 -1.2%',
+      },
       longbridge: {
         line: 'M30,88 C64,86 86,84 112,85 S156,78 184,76 S226,72 256,73 S300,68 330,68 S370,63 400,64 S442,58 472,59 S524,54 548,55',
         dotY: 55, title: 'Longbridge 权益曲线', hint: 'base 100 · Longbridge', now: '当前 104.1', dd: '最大回撤 -0.9%',
+      },
+      ashare: {
+        line: 'M30,90 C62,84 84,86 110,78 S152,80 180,72 S222,74 252,66 S294,62 324,64 S366,58 396,54 S438,58 468,50 S522,48 548,44',
+        dotY: 44, title: '华泰 A 股权益曲线', hint: 'base 100 · 华泰证券', now: '当前 103.2', dd: '最大回撤 -2.4%',
       },
     };
 
@@ -1434,6 +1675,8 @@
       mk('09:31:01', 'OBS', 'observ', 'market/observation', { meta: 'BTCUSDT · 1m · 68,420.5', kv: [['source', 'binance-ws'], ['bar', '10:02:00Z'], ['gap', 'no'], ['tick', '68,418.2']], priority: 'low', account: 'binance' }),
       mk('09:31:02', 'VENUE', 'venue', 'venue/call · Binance Perp', { status: 'ack', tone: 'ok', meta: '下单请求 · 38 毫秒', kv: [['orderId', '123456789'], ['clientOrderId', 'dsh-842-7f3a'], ['status', 'NEW']], account: 'binance' }),
       mk('09:31:05', 'VENUE', 'venue', 'order/partial · Binance', { status: 'partial', tone: 'warn', meta: '已成交 0.03 / 0.05 BTC', kv: [['avg', '68,418.0'], ['fee', '$1.03'], ['remaining', '0.02']], fill: 60, account: 'binance', priority: 'high' }),
+      mk('09:32:00', 'YOU', 'action', '现货买入 · BTCUSDT', { side: 'user', status: 'accepted', tone: 'ok', meta: 'Binance Spot · 限价 · 余额买入', body: '现货补 0.08 BTC，限价 67,900，不动用杠杆。', kv: [['side', 'BUY'], ['qty', '0.08 BTC'], ['limit', '67,900.0']], account: 'spot', priority: 'high' }),
+      mk('09:32:02', 'VENUE', 'venue', 'order/fill · Binance', { status: 'filled', tone: 'ok', meta: '0.08 BTC @ 67,900 · Spot', body: '现货成交，余额与持仓已更新。', kv: [['fee', '$0.54'], ['liquidity', 'maker'], ['product', 'spot']], account: 'spot', priority: 'high' }),
       mk('09:33:00', 'YOU', 'action', '改价 · BTCUSDT', { side: 'user', status: 'accepted', tone: 'ok', meta: 'Binance 永续 · a-7f3b', body: '把剩余 0.02 改到 68,420.0，保留只减仓设置。', kv: [['remaining', '0.02'], ['price', '68,420.0']], account: 'binance', priority: 'high' }),
       mk('09:33:02', 'VENUE', 'venue', 'venue/call · Binance', { status: 'replaced', tone: 'warn', meta: '改单请求 · 21 毫秒', kv: [['oldOrderId', '123456789'], ['newOrderId', '123456812']], account: 'binance' }),
       mk('09:35', 'TURN', 'turn', 'Turn 2', { meta: '09:35 · EMA 信号', priority: 'high' }),
@@ -1444,6 +1687,8 @@
       mk('09:38:00', 'SYS', 'sys', 'protective/armed', { status: 'armed', tone: 'warn', meta: 'BTCUSDT · 触发价 67,800', body: '触发后市价平仓。', kv: [['qty', '0.05 BTC'], ['trigger', '67,800']], account: 'binance' }),
       mk('09:40:00', 'SYS', 'sys', 'funding/settled', { status: '-$0.41', tone: 'bad', meta: 'Binance 永续 · 8 小时', kv: [['rate', '-0.0012%'], ['position', '0.05 BTC']], priority: 'low', account: 'binance' }),
       mk('09:42:00', 'OBS', 'observ', 'market/observation', { meta: '0700.HK · 380.20', kv: [['venue', 'longbridge'], ['lot', '100'], ['tick', '380.15']], priority: 'low', account: 'longbridge' }),
+      mk('09:46:00', 'YOU', 'action', 'A 股买入 · 600519.SH', { side: 'user', status: 'accepted', tone: 'ok', meta: '华泰证券 · 限价 · T+1', body: '买入 1 手贵州茅台，限价 1,698.00，整手委托。', kv: [['side', 'BUY'], ['qty', '1 手'], ['limit', '1,698.00 CNY']], account: 'ashare', priority: 'high' }),
+      mk('09:46:02', 'VENUE', 'venue', 'order/fill · Binance', { status: 'filled', tone: 'ok', meta: '100 股 @ 1,698.00 · A 股', body: 'A 股成交，T+1 可卖。', kv: [['fee', '¥5.09'], ['lot', '100'], ['product', 'A 股']], account: 'ashare', priority: 'high' }),
       mk('09:48:00', 'ERR', 'error', 'venue/call · Longbridge', { status: 'timeout', tone: 'bad', meta: '0700.HK · 等待 15 秒 · 重试 1/3', body: '请求超时，订单状态未知；已安排对账。', kv: [['retry', '1/3'], ['backoff', '2s']], account: 'longbridge', priority: 'high' }),
       mk('09:48:02', 'SYS', 'sys', 'reconcile/scheduled', { status: 'queued', tone: 'warn', meta: 'Longbridge · 60 秒后', kv: [['scope', 'orders+positions']], priority: 'low', account: 'longbridge' }),
       mk('09:49:00', 'SYS', 'sys', 'reconcile · Longbridge', { status: '1 diff', tone: 'warn', meta: '本地待处理 1 · 交易所 0', body: '本地 1 笔待处理订单在交易所已不存在，已标记为过期。', kv: [['action', 'mark expired'], ['orders', '1']], account: 'longbridge' }),
@@ -1529,6 +1774,8 @@
         'session/active': '执行会话保持运行',
         'heartbeat': '连接正常',
         '手动补仓 · BTCUSDT': '手动补仓 BTCUSDT',
+        '现货买入 · BTCUSDT': '现货买入 BTCUSDT',
+        'A 股买入 · 600519.SH': '买入 600519.SH',
         '改价 · BTCUSDT': '调整 BTCUSDT 挂单',
         '手动调整止损 · BTCUSDT': '调整 BTCUSDT 保护单',
         '等待审批 · Longbridge': '等待审批',
@@ -1574,7 +1821,7 @@
 
     const actorLabel = (event) => {
       if (event.actor === 'AGENT') return 'Agent';
-      if (event.actor === 'VENUE') return event.account === 'longbridge' ? 'Longbridge' : 'Binance';
+      if (event.actor === 'VENUE') return event.account === 'longbridge' ? 'Longbridge' : event.account === 'spot' ? 'Binance Spot' : event.account === 'ashare' ? '华泰' : 'Binance';
       if (event.actor === 'AUTO') return '自动执行';
       if (event.actor === 'OBS') return '行情';
       if (event.actor === 'SYS') return '系统';
@@ -1849,7 +2096,7 @@
 
     syncChatModeMenu();
 
-    const accountKey = () => (selectedAccounts.size === accounts.length ? 'all' : (selectedAccounts.has('binance') ? 'binance' : 'longbridge'));
+    const accountKey = () => (selectedAccounts.size === 1 ? [...selectedAccounts][0] : 'all');
 
     const applyAccounts = () => {
       const key = accountKey();
@@ -1975,9 +2222,14 @@
           account: 'longbridge', priority: 'high', approvalId: 'lb-0700',
         }));
       }
+      if (dock !== null) {
+        dock.classList.add('no-transition');
+        setCollapsed(true);
+        void dock.offsetHeight;
+        requestAnimationFrame(() => dock.classList.remove('no-transition'));
+      }
       applyAccounts();
       applyExecutors();
-      setCollapsed(true);
       requestAnimationFrame(() => scrollChatBottom());
       setTimeout(scrollChatBottom, 80);
       setTimeout(scrollChatBottom, 260);
@@ -2075,7 +2327,9 @@
     const executorToggles = Array.from(document.querySelectorAll('[data-executor-toggle]'));
     const EXECUTORS = {
       binance: { name: 'Binance', market: 'Perp' },
+      spot: { name: 'Binance', market: 'Spot' },
       longbridge: { name: 'Longbridge', market: 'Stock' },
+      ashare: { name: '华泰', market: 'A 股' },
     };
     const selectedExecutors = new Set(['binance']);
 
@@ -2286,6 +2540,54 @@
           },
         },
       },
+      spot: {
+        BTCUSDT: {
+          name: 'BTCUSDT', sub: '现货 · 比特币', price: '68,420.5', priceUnit: 'USDT', qty: '0.08', qtyUnit: 'BTC',
+          sizeSub: '≈ $5,473.64 · 可用 $9,240.50', quick: ['$100', '$500', '$1,000', '最大'],
+          summary: ['$5,473.64', '$5.47', '$9,240.50', '0.12 BTC'], submit: '买入 BTCUSDT',
+          tp: '69,900.0', sl: '66,800.0',
+          book: {
+            head: 'BTCUSDT · USDT', col2: '数量', mid: '68,420.5', spread: '价差 1.0 · 0.001%',
+            asks: [['68,425.0','0.180',22],['68,424.0','0.420',48],['68,423.0','0.260',34],['68,422.0','0.610',66],['68,421.0','0.220',28]],
+            bids: [['68,420.0','0.310',38],['68,419.0','0.190',24],['68,418.0','0.470',58],['68,417.0','0.130',20],['68,416.0','0.380',46]],
+          },
+        },
+        ETHUSDT: {
+          name: 'ETHUSDT', sub: '现货 · 以太坊', price: '3,542.8', priceUnit: 'USDT', qty: '1.20', qtyUnit: 'ETH',
+          sizeSub: '≈ $4,251.36 · 可用 $9,240.50', quick: ['$100', '$500', '$1,000', '最大'],
+          summary: ['$4,251.36', '$4.25', '$9,240.50', '1.20 ETH'], submit: '买入 ETHUSDT',
+          tp: '3,620.0', sl: '3,410.0',
+          book: {
+            head: 'ETHUSDT · USDT', col2: '数量', mid: '3,542.8', spread: '价差 0.4 · 0.011%',
+            asks: [['3,543.2','2.40',32],['3,543.6','5.10',60],['3,544.0','1.80',24],['3,544.4','7.20',78],['3,544.8','3.40',42]],
+            bids: [['3,542.4','4.20',48],['3,542.0','2.60',30],['3,541.6','6.80',74],['3,541.2','1.40',18],['3,540.8','5.60',62]],
+          },
+        },
+      },
+      ashare: {
+        '600519.SH': {
+          name: '600519.SH', sub: 'A 股 · 贵州茅台', price: '1,698.00', priceUnit: 'CNY', qty: '1', qtyUnit: '手',
+          sizeSub: '≈ ¥169,800 · 可用 ¥34,800', quick: ['1 手', '2 手', '5 手', '最大'],
+          summary: ['¥169,800.00', '¥5.09', '¥34,800', '0 股 · T+1'], submit: '买入 600519.SH',
+          tp: '1,750.00', sl: '1,650.00',
+          book: {
+            head: '600519.SH · CNY', col2: '数量(手)', mid: '1,698.00', spread: '价差 0.50 · 0.029%',
+            asks: [['1,700.00','12 手',32],['1,699.00','22 手',58],['1,698.50','8 手',24],['1,698.00','27 手',70],['1,697.50','15 手',40]],
+            bids: [['1,697.00','18 手',46],['1,696.50','10 手',28],['1,696.00','25 手',66],['1,695.50','8 手',22],['1,695.00','20 手',52]],
+          },
+        },
+        '000001.SZ': {
+          name: '000001.SZ', sub: 'A 股 · 平安银行', price: '11.28', priceUnit: 'CNY', qty: '10', qtyUnit: '手',
+          sizeSub: '≈ ¥11,280 · 可用 ¥34,800', quick: ['1 手', '5 手', '10 手', '最大'],
+          summary: ['¥11,280.00', '¥5.00', '¥34,800', '0 股 · T+1'], submit: '买入 000001.SZ',
+          tp: '11.80', sl: '10.90',
+          book: {
+            head: '000001.SZ · CNY', col2: '数量(手)', mid: '11.28', spread: '价差 0.01 · 0.089%',
+            asks: [['11.30','680 手',34],['11.29','1,240 手',62],['11.28','980 手',48],['11.27','2,100 手',78],['11.26','760 手',38]],
+            bids: [['11.27','520 手',42],['11.26','880 手',58],['11.25','1,460 手',72],['11.24','340 手',22],['11.23','920 手',50]],
+          },
+        },
+      },
     };
 
     const renderBookRows = (rows, side) => rows.map(([price, size, depth]) =>
@@ -2411,7 +2713,7 @@
       if (event.target.closest('.tab-mode-menu') === null && event.target.closest('[data-chat-mode-trigger]') === null) closeChatModeMenu();
     });
     window.addEventListener('resize', () => { closeChatModeMenu(); closeAccountMenu(); closeExecutorMenu(); closeFilterMenus(); closeSymbolMenus(); });
-    window.addEventListener('scroll', () => { closeAccountMenu(); closeExecutorMenu(); closeFilterMenus(); closeSymbolMenus(); }, true);
+    window.addEventListener('scroll', () => { closeFilterMenus(); closeSymbolMenus(); }, true);
 
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
@@ -2438,7 +2740,9 @@
     updateFilterClear('history');
     updateFilterClear('fills');
     applySymbol('binance', 'BTCUSDT');
+    applySymbol('spot', 'BTCUSDT');
     applySymbol('longbridge', '0700.HK');
+    applySymbol('ashare', '600519.SH');
     applyAccounts();
     applyExecutors();
     startApprovalTimeout();
