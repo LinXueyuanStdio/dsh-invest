@@ -21,7 +21,7 @@
 
 import { stat } from 'node:fs/promises';
 import { sendError, sendJson, readBody, type HttpRequestLike, type HttpResponseLike } from './http.ts';
-import { blockedWindows, type AttemptEvent } from './attempts.ts';
+import { blockedWindows, isTransientFailureCode, type AttemptEvent } from './attempts.ts';
 import { completionOf, type Completion, type CompletionsFile } from './completions.ts';
 import {
   MAX_EPOCH_MS,
@@ -443,6 +443,8 @@ function lastAttemptOf(attempts: readonly AttemptEvent[], intentId: string): Att
   let latest: AttemptSummary | undefined;
   for (const event of attempts) {
     if (event.type !== 'attempt' || event.intentId !== intentId) continue;
+    // 出站守卫的「正在退避」不是一次失败的尝试：它不该成为卡片详情里的 lastError。
+    if (event.outcome === 'error' && isTransientFailureCode(event.code)) continue;
     if (latest !== undefined && event.at < latest.at) continue;
     latest = {
       at: event.at,

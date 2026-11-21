@@ -237,6 +237,88 @@ describe('lake scheduler', () => {
     expect(attempts.every((event) => event.type === 'attempt' && event.outcome === 'bars')).toBe(true);
   });
 
+  it('核心出站的 rate-limited 错误不被驱动的 fatal 分类改写：只退避，不写 attempt', async () => {
+    let clock = NOW;
+    let limited = true;
+    const fetchBars = vi.fn(async (request: BarRequest) => {
+      if (limited) {
+        // 出站守卫在端点冷却期内的真实形状：FeedError('rate-limited')。
+        throw Object.assign(new Error('上游请求正在退避，下一轮自动重试。'), { code: 'rate-limited' });
+      }
+      return barsBetween(request);
+    });
+    // Tencent / ccxt 的真实分类器：认不出的错误一律 fatal。
+    const classifyError = (): VenueErrorKind => ({ kind: 'fatal' });
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, classifyError }),
+      fileOf(intent()),
+      { now: () => clock },
+    );
+
+    await scheduler.tick();
+    // 一次端点冷却只能让市场退避，绝不能写成「这个窗口永远取不到」。
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(await readAttempts(root)).toHaveLength(0);
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+
+    clock = NOW + 61_000;
+    limited = false;
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(2);
+    expect((await readAttempts(root)).at(-1)).toMatchObject({ outcome: 'bars' });
+  });
+
+  it('驱动把 FeedError 包进 cause 时仍按核心的分类，不写 fatal', async () => {
+    const fetchBars = vi.fn(async () => {
+      // ccxt 这类 SDK 会把出站错误包成自己的异常；核心的码只剩在 cause 上。
+      throw Object.assign(new Error('ccxt request failed'), {
+        cause: Object.assign(new Error('上游请求正在退避，下一轮自动重试。'), { code: 'rate-limited' }),
+      });
+    });
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, classifyError: () => ({ kind: 'fatal' }) }),
+      fileOf(intent()),
+    );
+
+    await scheduler.tick();
+
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(await readAttempts(root)).toHaveLength(0);
+  });
+
+  it('历史里被误写成 fatal 的 rate-limited attempt 不再挡住下载', async () => {
+    const key: SeriesKey = {
+      venue: 'binance',
+      marketType: 'usdm',
+      symbol: 'BTCUSDT',
+      kind: 'trade',
+      tf: '1d',
+    };
+    await appendAttempt(root, {
+      intentId: 'in_1',
+      seriesId: seriesIdOf(key),
+      from: T0,
+      to: T0 + 5 * DAY,
+      at: NOW,
+      outcome: 'error',
+      code: 'rate-limited',
+      message: '上游请求正在退避，下一轮自动重试。',
+    });
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(intent({ target: { kind: 'range', from: T0, to: T0 + 5 * DAY } })),
+    );
+
+    await scheduler.tick();
+
+    // 修复前 blockedWindows 会返回 [T0, MAX]，这一拍直接没有 work。
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect((await readAttempts(root)).at(-1)).toMatchObject({ outcome: 'bars' });
+  });
+
   it('429 只停命中的市场，另一个市场照常取', async () => {
     const fetchBars = vi.fn(async (request: BarRequest) => {
       if (request.marketType === 'usdm') throw Object.assign(new Error('429'), { code: '429' });
@@ -740,9 +822,10 @@ describe('lake scheduler', () => {
     expect((await readSettlements(root)).items['in_1']).toBeUndefined();
   });
 
-  it('窗口起点没有 bar 时记 empty，连续三次后不再重取', async () => {
+  it('窗口起点没有 bar 但返回了 bar 时记 bars：分页没覆盖起点不等于空窗口', async () => {
     const fetchBars = vi.fn(async (request: BarRequest) => ({
-      // 只返回窗口末尾的 bar：起点停牌/未上市，覆盖永远补不上。
+      // 只返回窗口末尾那一根：窗口比驱动的一页更大（或起点停牌/未上市）。
+      // 这一页仍然带回了新数据，不能记成 empty 再把整段挡死。
       records: [bar(request.to, 1, 1, 1, 1)],
     }));
     const scheduler = schedulerOf(
@@ -750,14 +833,11 @@ describe('lake scheduler', () => {
       fileOf(intent({ target: { kind: 'range', from: T0, to: T0 + 5 * DAY } })),
     );
 
-    await scheduler.tick();
-    await scheduler.tick();
-    await scheduler.tick();
-    await scheduler.tick();
+    for (let round = 0; round < 4; round += 1) await scheduler.tick();
 
-    expect(fetchBars).toHaveBeenCalledTimes(3);
-    expect((await readAttempts(root)).filter((event) => event.type === 'attempt').at(-1))
-      .toMatchObject({ outcome: 'empty', code: 'no-start-bar' });
+    const attempts = (await readAttempts(root)).filter((event) => event.type === 'attempt');
+    expect(attempts).toHaveLength(4);
+    expect(attempts.every((event) => event.type === 'attempt' && event.outcome === 'bars')).toBe(true);
   });
 
   it('日线日历把周末判 closed：周五的 latest 不会因为周末缺口反复重取', async () => {

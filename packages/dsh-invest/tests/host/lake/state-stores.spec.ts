@@ -408,6 +408,28 @@ describe('attempts', () => {
     ], SERIES, 0)).toEqual([[T0, Number.MAX_SAFE_INTEGER]]);
   });
 
+  it('核心出站层的暂时性失败码不挡窗口（修复历史上被误写成 fatal 的 attempt）', () => {
+    // 端点冷却/出站退避不是「这个窗口永远取不到」：历史上驱动把它误判成 fatal 写成了
+    // error attempt，读侧必须忽略，否则一次 2 秒的冷却会永久钉死几千条序列。
+    expect(blockedWindows([errorEvent(T0, T0 + TF, T0, 'rate-limited')], SERIES, 0)).toEqual([]);
+    expect(blockedWindows([errorEvent(T0, T0 + TF, T0, 'upstream-error')], SERIES, 0)).toEqual([]);
+    // 其它码仍然是永久失败（例如上游明确说这个标的不存在）。
+    expect(blockedWindows([errorEvent(T0, T0 + TF, T0, '-1121')], SERIES, 0))
+      .toEqual([[T0, Number.MAX_SAFE_INTEGER]]);
+    // 被忽略的暂时性失败既不置 fatal 也不打断 empty 计数：按其余事实判断。
+    expect(blockedWindows([
+      emptyEvent(T0, T0 + TF, T0),
+      errorEvent(T0, T0 + TF, T0 + 1, 'rate-limited'),
+      emptyEvent(T0, T0 + TF, T0 + 2),
+    ], SERIES, 0)).toEqual([]);
+    expect(blockedWindows([
+      emptyEvent(T0, T0 + TF, T0),
+      errorEvent(T0, T0 + TF, T0 + 1, 'rate-limited'),
+      emptyEvent(T0, T0 + TF, T0 + 2),
+      emptyEvent(T0, T0 + TF, T0 + 3),
+    ], SERIES, 0)).toEqual([[T0, T0 + TF]]);
+  });
+
   it('retry 重置计数（brief 原样）：sinceRetry 之后没有尝试', () => {
     const attempts = [
       emptyEvent(T0, T0 + TF, T0),

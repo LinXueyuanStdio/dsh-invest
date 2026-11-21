@@ -434,22 +434,21 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     try {
       await record({ root, cache, warn, now }, item.key, page.records);
       /*
-       * 「返回了 bar」不等于「补上了这个窗口」：全市场 latest 里，某只票在窗口起点
-       * 停牌/未上市时，上游会给窗口后半段的 bar，但起点永远补不上。把它记成 empty
-       * （连续 3 次后 blockedWindows 会挡住这段），否则规划器每 tick 都拿同一窗口
-       * 重取，整个 Intent 永远停在同三只票上。
+       * 只有**空页**才说明这段没有数据。返回了 bar 却「起点没有 bar」不是空结果：
+       * 窗口可能比驱动的一页更大（驱动按契约只回靠近 `to` 的那一页），也可能市场
+       * 在窗口起点休市/标的刚上市。把它记成 empty 会让 blockedWindows 在三次之后
+       * 挡住**整个窗口**，而窗口里还有这一页没覆盖的段 —— 那是永久的数据丢失。
+       *
+       * 记录实际返回了什么就够了：下一页由覆盖把 missing 缩小后重新规划，跑不动
+       * 的窗口最终会因为真的返回空页而进 empty 计数。
        */
-      const filledStart = page.records.some((record) => record.eventTime === item.from);
       await appendAttempt(root, {
         intentId: item.intentId,
         seriesId,
         from: item.from,
         to: item.to,
         at: Math.trunc(now()),
-        outcome: page.records.length === 0 || !filledStart ? 'empty' : 'bars',
-        ...(page.records.length === 0 || filledStart
-          ? {}
-          : { code: 'no-start-bar', message: '请求起点没有 bar（停牌或尚未上市）' }),
+        outcome: page.records.length === 0 ? 'empty' : 'bars',
       });
     } catch (error) {
       backoff.set(marketKey, state.at + TRANSIENT_BACKOFF_MS);
@@ -894,13 +893,44 @@ function windowAt(symbols: readonly string[], offset: number, size: number): rea
   return window;
 }
 
-/** `classifyError` 自己抛错时按可重试处理：分类失败不该变成 tick 失败。 */
+/**
+ * 上游错误 → 湖的三分类。
+ *
+ * **先认核心出站层自己的错误码，再问驱动**：出站守卫在端点冷却期内不拨号，直接抛
+ * `FeedError('rate-limited')`。它不是驱动对上游的判断，但驱动的 `classifyError`
+ * 只认识自己的错误类型；Tencent / ccxt 这类「认不出就 fatal」的分类器会把它写成
+ * 永久 error attempt，于是一次 2 秒的端点冷却能连续钉死几千条序列
+ * （2026-11-07 的真实湖里 5132 条 tencent 序列就是这样被判死的）。
+ *
+ * `classifyError` 自己抛错时按可重试处理：分类失败不该变成 tick 失败。
+ */
 function classify(driver: VenueDriver, error: unknown): VenueErrorKind {
+  const core = coreFailureKind(error);
+  if (core !== undefined) return core;
   try {
     return driver.bars.classifyError(error);
   } catch {
     return { kind: 'transient' };
   }
+}
+
+/**
+ * 核心出站层的失败码，含 `cause` 链（最多看四层）。
+ *
+ * 直接抛的 `FeedError` 带 `.code`；但 ccxt 这类 SDK 会把它包成自己的异常，码可能只剩
+ * 在 `cause` 上。只看最外层的 `.code` 会让「驱动包了一层」重新退化成 fatal。
+ * @param error - 取数抛出的东西。
+ * @returns 核心自己认得的分类；不是核心错误时 `undefined`。
+ */
+function coreFailureKind(error: unknown): VenueErrorKind | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && typeof current === 'object' && current !== null; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    if (code === 'rate-limited') return { kind: 'rate-limit' };
+    if (code === 'upstream-error') return { kind: 'transient' };
+    current = (current as { cause?: unknown }).cause;
+  }
+  return undefined;
 }
 
 /** 该 Intent 最近一次 retry 的时刻；与 `work.ts` 同口径（没有 retry 时所有尝试都算数）。 */

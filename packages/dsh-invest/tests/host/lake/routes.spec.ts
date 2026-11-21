@@ -842,6 +842,23 @@ describe('lake 事实读接口', () => {
     // 没有 settlement 时 detail 退回最近一次尝试的 message（这条 attempt 没有 message）。
     expect('detail' in runningView).toBe(false);
     expect(runningView['lastAttempt']).toEqual({ at: NOW - 20, outcome: 'empty' });
+
+    // 出站守卫的「正在退避」不是一次失败的尝试：更晚写入的 rate-limited 不顶掉 lastAttempt。
+    await appendAttempt(root, {
+      intentId: running.id,
+      seriesId: seriesId('BBB'),
+      from: FROM,
+      to: TO,
+      at: NOW - 1,
+      outcome: 'error',
+      code: 'rate-limited',
+      message: '上游请求正在退避，下一轮自动重试。',
+    });
+    const again = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/intents'), again, '/lake/intents', lakeDeps(root, cache));
+    const againView = (JSON.parse(again.body).intents as Record<string, unknown>[])
+      .find((view) => view['id'] === running.id)!;
+    expect(againView['lastAttempt']).toEqual({ at: NOW - 20, outcome: 'empty' });
   });
 
   it('series 按 intent 展开并分页：每行 segments/wantedBy，limit 是 symbol 数', async () => {

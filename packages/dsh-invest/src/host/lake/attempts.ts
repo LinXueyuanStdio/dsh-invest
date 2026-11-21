@@ -304,6 +304,28 @@ export async function appendRetry(root: string, intentId: string, at: number): P
 /** 同一窗口连续这么多次 `empty` 就认为该窗口没有数据。 */
 const EMPTY_LIMIT = 3;
 
+/**
+ * 核心出站层自己的「暂时性」失败码（`FeedError` 的 `code`）。
+ *
+ * 出站守卫在端点冷却期内**不拨号**，直接抛 `FeedError('rate-limited')`。这不是驱动
+ * 对上游的判断，但驱动的 `classifyError` 只认识自己的错误；历史上它们把这条中文提示
+ * 归成 `fatal`，于是调度器把它写成 `outcome:'error'` —— 一次 2 秒的端点冷却就此变成
+ * 几千条「这个窗口永远取不到」的永久事实。
+ *
+ * 读侧忽略这些码：既修复已经落在湖里的误写（用户不必手动重试几千条序列），也不依赖
+ * 每个驱动都认识核心的错误类型。
+ */
+const TRANSIENT_FAILURE_CODES: ReadonlySet<string> = new Set(['rate-limited', 'upstream-error']);
+
+/**
+ * 一条 error attempt 是否只是核心出站层的暂时性失败。
+ * @param code - attempt 的 `code`（驱动/核心给的失败码）。
+ * @returns 是暂时性失败时为 true；这种 attempt 不该挡住窗口。
+ */
+export function isTransientFailureCode(code: string | undefined): boolean {
+  return code !== undefined && TRANSIENT_FAILURE_CODES.has(code);
+}
+
 interface FromAttempts {
   readonly from: number;
   /** 同一 `from` 上试过的最大 `to`；latest/follow 每 tick 的 `to` 都在往后走。 */
@@ -322,7 +344,9 @@ interface FromAttempts {
  * - 任意一次 `error` → `[from, Number.MAX_SAFE_INTEGER]` 不可用（开放上界；只有
  *   致命错误才会写进来）。直接用 `maxTo` 会漏掉下一 tick 把 `to` 往后挪的那一段，
  *   而 Task 9 的 `subtractSegments` / 目标区间会把开放段裁回真实范围；
- * - `bars` 打断连续计数并清掉 `error`：数据已经到了，这个 `from` 不再需要 blocked。
+ * - `bars` 打断连续计数并清掉 `error`：数据已经到了，这个 `from` 不再需要 blocked；
+ * - 核心出站层的暂时性失败码（{@link isTransientFailureCode}）**整条跳过**：它不是
+ *   关于这个窗口的事实，既不累计 empty 也不置 fatal（历史误写就靠这条修复）。
  *
  * 返回排序、互不相交的段（`segments.ts` 的闭区间）。
  */
@@ -334,6 +358,7 @@ export function blockedWindows(
   const groups = new Map<number, FromAttempts>();
   for (const event of attempts) {
     if (event.type !== 'attempt' || event.seriesId !== seriesId || event.at < sinceRetry) continue;
+    if (event.outcome === 'error' && isTransientFailureCode(event.code)) continue;
     const group = groups.get(event.from);
     if (group === undefined) {
       groups.set(event.from, { from: event.from, maxTo: event.to, events: [event] });

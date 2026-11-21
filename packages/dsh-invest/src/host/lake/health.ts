@@ -23,7 +23,7 @@
  * @module dsh-invest/host/lake/health
  */
 
-import type { AttemptEvent } from './attempts.ts';
+import { isTransientFailureCode, type AttemptEvent } from './attempts.ts';
 import type { CompletionsFile } from './completions.ts';
 import type { IntentsFile } from './intents.ts';
 import { lastClosedBar, type Market } from './market.ts';
@@ -143,6 +143,8 @@ function buildErrorIndex(attempts: readonly AttemptEvent[]): ErrorIndex {
   const latest = new Map<string, { at: number; outcome: string; code?: string; message?: string }>();
   for (const event of attempts) {
     if (event.type !== 'attempt') continue;
+    // 核心出站层的暂时性失败不是「这个市场坏了」：历史误写不该一直挂在卡片上。
+    if (event.outcome === 'error' && isTransientFailureCode(event.code)) continue;
     const previous = latest.get(event.seriesId);
     if (previous === undefined || event.at >= previous.at) {
       latest.set(event.seriesId, {

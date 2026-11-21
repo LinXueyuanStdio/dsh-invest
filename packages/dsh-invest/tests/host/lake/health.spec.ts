@@ -90,6 +90,25 @@ describe('lake market health', () => {
     expect(health.state).toBe('error');
   });
 
+  it('核心出站层的暂时性失败不挂在市场卡上', () => {
+    const health = healthOfMarket(facts({
+      attempts: [{
+        type: 'attempt',
+        intentId: 'in_range',
+        seriesId: 'binance:usdm:BTCUSDT:trade:5m',
+        from: NOW - 3_600_000,
+        to: NOW,
+        at: NOW - 60_000,
+        outcome: 'error',
+        code: 'rate-limited',
+        message: '上游请求正在退避，下一轮自动重试。',
+      }],
+    }), { venue: 'binance', marketType: 'usdm', market });
+    // 一次端点冷却不是「这个市场坏了」；卡片不该把它当成 lastError 一直挂着。
+    expect(health.lastError).toBeNull();
+    expect(health.state).not.toBe('error');
+  });
+
   it('所有 Intent 都暂停 → paused；无 Intent → idle', () => {
     const paused = intent({ id: 'in_paused', target: { kind: 'follow', from: NOW - DAY } });
     const health = healthOfMarket(facts({
