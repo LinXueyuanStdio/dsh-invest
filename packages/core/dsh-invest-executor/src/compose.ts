@@ -14,7 +14,7 @@ import type {
   PendingExecutorEvent,
 } from './contract.ts';
 import { ComposeError } from './contract.ts';
-import { ActionSetError, mergeActionSets } from './action-set.ts';
+import { ActionSetError, assertActionCallTarget, mergeActionSets } from './action-set.ts';
 import { restoreInboxItems } from './executor-inbox.ts';
 
 export interface OwnAction {
@@ -87,7 +87,13 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
   const byId = new Map(options.executors.map((executor) => [executor.executorId, executor]));
   const ownHandlers = new Map(options.ownActions.map((action) => [action.descriptor.name, action]));
   const composeItems: InboxItem[] = [...restoreInboxItems(options.restore ?? [], { kind: 'compose' })];
-  const idle: { status: 'accepted' | 'rejected'; data?: unknown } = { status: 'accepted' };
+  const known = new Set<string>();
+  const ids = new Set<string>();
+  const results = new Set<string>();
+  for (const item of options.restore ?? []) { known.add(item.actionId); ids.add(item.actionId); }
+  let admissionSeq = composeItems.at(-1)?.seq ?? 0;
+  let closed = false;
+  let closePromise: Promise<void> | undefined;
 
   return {
     ownActions() {
@@ -119,23 +125,120 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
       ].map(freezeItem);
       return Object.freeze(items);
     },
-    claim(_admission) {
-      return Object.freeze([]);
+    claim(admission) {
+      if (closed) throw new ComposeError('closed', 'compose');
+      const selected = composeItems
+        .filter((item) => item.status === 'pending'
+          && (item.admission === admission || (admission === 'next-step' && item.admission === 'inject')))
+        .sort((left, right) => left.seq - right.seq);
+      const idsToClaim = new Set(selected.map((item) => item.actionId));
+      for (let index = 0; index < composeItems.length; index += 1) {
+        const item = composeItems[index]!;
+        if (idsToClaim.has(item.actionId)) composeItems[index] = Object.freeze({ ...item, status: 'claimed' });
+      }
+      return Object.freeze(selected.map((item) => freezeItem({ ...item, status: 'claimed' })));
     },
     async submit(call) {
+      if (closed) throw new ComposeError('closed', 'compose');
+      try {
+        assertActionCallTarget(call);
+      } catch (error) {
+        if (error instanceof ActionSetError) throw new ComposeError(error.code, error.message);
+        throw error;
+      }
+      if (call.admission !== 'immediate' && call.admission !== 'next-step' && call.admission !== 'next-turn' && call.admission !== 'inject') {
+        throw new ComposeError('bad-admission', String(call.admission));
+      }
+      if (ids.has(call.actionId)) throw new ComposeError('duplicate', call.actionId);
+      if (call.target.kind === 'compose') {
+        if (!ownHandlers.has(call.name)) throw new ComposeError('unknown-action', call.name);
+        await options.append({
+          type: 'action/call',
+          data: {
+            actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
+            target: call.target, args: call.args,
+            ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+          },
+        });
+        admissionSeq += 1;
+        composeItems.push(Object.freeze({
+          actionId: call.actionId, name: call.name, target: call.target, actor: call.actor,
+          admission: call.admission, args: call.args,
+          ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+          status: 'pending', seq: admissionSeq, time: options.now?.() ?? Date.now(), owner: 'compose',
+        }));
+      } else {
+        const executor = byId.get(call.target.executorId);
+        if (executor === undefined || executor.account.accountId !== call.target.accountId) {
+          throw new ComposeError('foreign-target', call.target.executorId);
+        }
+        if (!executor.actions().some((descriptor) => descriptor.name === call.name)) {
+          throw new ComposeError('unknown-action', call.name);
+        }
+        await options.append({
+          type: 'action/call',
+          data: {
+            actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
+            target: call.target, args: call.args,
+            ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+          },
+        });
+        await executor.submit(call);
+      }
+      known.add(call.actionId);
+      ids.add(call.actionId);
       return { actionId: call.actionId, status: 'queued' };
     },
     async runOwn(call) {
+      if (closed) throw new ComposeError('closed', 'compose');
+      if (call.target.kind !== 'compose') throw new ComposeError('foreign-target', call.target.kind);
       const action = ownHandlers.get(call.name);
       if (action === undefined) throw new ComposeError('unknown-action', call.name);
-      return await action.execute(call);
+      const item = composeItems.find((entry) => entry.actionId === call.actionId);
+      if (item === undefined) throw new ComposeError('unknown-action', call.actionId);
+      let result: OwnActionResult;
+      try {
+        result = await action.execute(call);
+      } catch (error) {
+        result = { status: 'rejected', data: { error: error instanceof Error ? error.message : String(error) } };
+      }
+      await this.recordResult(call.actionId, {
+        requestId: `own:${call.actionId}`,
+        actionId: call.actionId,
+        status: result.status,
+        ...(result.data === undefined ? {} : { data: result.data }),
+      });
+      return result;
     },
-    async recordResult(_actionId, _receipt, _approval) {},
+    async recordResult(actionId, receipt, approval) {
+      if (closed) throw new ComposeError('closed', 'compose');
+      if (!known.has(actionId)) throw new ComposeError('unknown-action', actionId);
+      if (receipt.status === 'queued' || receipt.status === 'pending') throw new ComposeError('bad-admission', receipt.status);
+      if (results.has(actionId)) throw new ComposeError('unknown-action', actionId);
+      const status = receipt.status === 'accepted' || receipt.status === 'filled'
+        ? 'accepted'
+        : receipt.status === 'rejected' ? 'rejected' : 'unknown';
+      await options.append({
+        type: 'action/result',
+        data: {
+          actionId, status,
+          ...(receipt.data === undefined ? {} : { data: receipt.data }),
+          ...(approval === undefined ? {} : { approval }),
+        },
+      });
+      results.add(actionId);
+      const index = composeItems.findIndex((entry) => entry.actionId === actionId);
+      if (index >= 0) composeItems.splice(index, 1);
+    },
     async append(event) {
+      if (closed) throw new ComposeError('closed', 'compose');
       await options.append(event);
     },
     async close() {
-      await Promise.all(options.executors.map((executor) => executor.close()));
+      if (closePromise !== undefined) return closePromise;
+      closed = true;
+      closePromise = Promise.all(options.executors.map((executor) => executor.close())).then(() => undefined);
+      return closePromise;
     },
   };
 }
