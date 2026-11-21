@@ -19,7 +19,7 @@ export const TICKET_CSS = `
 }
 .dsh-invest-ticket button,
 .dsh-invest-ticket input,
-.dsh-invest-ticket select { font: inherit; color: inherit; }
+.dsh-invest-ticket select { font: inherit; color: inherit; box-sizing: border-box; }
 .dsh-invest-ticket button { cursor: pointer; }
 .dsh-invest-ticket-layout {
   display: grid;
@@ -33,6 +33,7 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-symbol { display: grid; gap: 5px; min-width: 0; }
 .dsh-invest-ticket-symbol-trigger {
   width: 100%;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 7px;
