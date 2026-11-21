@@ -2,8 +2,6 @@ import type { ActionTarget, ExecutorEvent } from 'dsh-invest-executor-session-fo
 import type { InboxItem, InboxProjectionState } from './types.ts';
 import { ProjectionError, foldEvents, type Projection } from './projection.ts';
 
-export interface InboxProjectionStateShape extends InboxProjectionState {}
-
 function record(value: unknown, detail: string): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new ProjectionError('unknown', detail);
   return value as Record<string, unknown>;
@@ -35,7 +33,7 @@ function rebuild(items: readonly InboxItem[]): InboxProjectionState {
 }
 
 function apply(state: InboxProjectionState, event: ExecutorEvent): InboxProjectionState {
-  const items = new Map(state.items.map((item): [string, InboxItem] => [item.actionId, item]));
+  const items = new Map<string, InboxItem>(state.items.map((item): [string, InboxItem] => [item.actionId, item]));
   if (event.type === 'action/call') {
     const data = record(event.data, 'action/call data must be an object');
     const actionId = data['actionId'];
