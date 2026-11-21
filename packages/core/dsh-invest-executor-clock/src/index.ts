@@ -6,3 +6,4 @@ export type {
   ExecutorClockTick,
   ExecutorClockCoalesced,
 } from 'dsh-invest-executor-session-format';
+export * from './clock.ts';
