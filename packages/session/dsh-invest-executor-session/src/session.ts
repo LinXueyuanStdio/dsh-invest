@@ -1,6 +1,8 @@
 import {
+  assertActionCall,
   assertEventSequence,
   parseExecutorSessionHeader,
+  SessionFormatError,
   type ExecutorEvent,
   type ExecutorSessionHeader,
 } from 'dsh-invest-executor-session-format';
@@ -45,7 +47,67 @@ function sequence(events: readonly ExecutorEvent[], lastSeq: number): void {
   }
 }
 
+
+function foreign(id: string): SessionLifecycleError {
+  return new SessionLifecycleError('foreign-target', id);
+}
+
+function isPlain(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function validateTargets(header: ExecutorSessionHeader, event: ExecutorEvent): void {
+  if (event.type === 'action/call') {
+    let call;
+    try {
+      assertActionCall(event.data);
+      call = event.data;
+    } catch (error) {
+      if (error instanceof SessionFormatError) throw new SessionLifecycleError('invalid-target', error.message, { cause: error });
+      throw error;
+    }
+    const target = call.target;
+    if (target.kind === 'executor') {
+      const entry = header.compose.executors.find((candidate) =>
+        candidate.executorId === target.executorId && candidate.accountId === target.accountId);
+      if (entry === undefined) throw foreign(`${target.executorId}/${target.accountId}`);
+    }
+  }
+
+  if (event.type === 'action/rejected' && isPlain(event.data) && 'target' in event.data) {
+    try {
+      assertActionCall({
+        ...event.data,
+        actionId: '__target_check__',
+        name: '__target_check__',
+        actor: 'human',
+        admission: 'next-step',
+        args: {},
+      });
+    } catch (error) {
+      if (error instanceof SessionFormatError) throw new SessionLifecycleError('invalid-target', error.message, { cause: error });
+      throw error;
+    }
+  }
+
+  if (!isPlain(event.data)) return;
+  const data = event.data;
+  if (typeof data['executorId'] === 'string') {
+    const entry = header.compose.executors.find((candidate) => candidate.executorId === data['executorId']);
+    if (entry === undefined) throw foreign(data['executorId']);
+    if (typeof data['accountId'] === 'string' && entry.accountId !== data['accountId']) {
+      throw foreign(`${data['executorId']}/${data['accountId']}`);
+    }
+  } else if (typeof data['accountId'] === 'string') {
+    const matches = header.compose.executors.filter((candidate) => candidate.accountId === data['accountId']);
+    if (matches.length !== 1) throw foreign(data['accountId']);
+  }
+}
+
 function makeHandle(state: HandleState): ExecutorSessionHandle {
+  let queue: Promise<void> = Promise.resolve();
   return {
     id: state.writer.executorSessionId,
     header: state.writer.header,
@@ -53,17 +115,28 @@ function makeHandle(state: HandleState): ExecutorSessionHandle {
     get state() { return state.state; },
     async append(events) {
       if (state.closed) throw new SessionLifecycleError('closed', state.writer.executorSessionId);
-      sequence(events, state.lastSeq);
-      try {
-        await state.writer.append(events);
-      } catch (error) {
-        if (error instanceof PersistenceError && error.code === 'closed') {
-          throw new SessionLifecycleError('closed', state.writer.executorSessionId, { cause: error });
+      if (events.length === 0) return;
+      const run = async (): Promise<void> => {
+        if (state.closed) throw new SessionLifecycleError('closed', state.writer.executorSessionId);
+        sequence(events, state.lastSeq);
+        for (const event of events) validateTargets(state.writer.header, event);
+        try {
+          await state.writer.append(events);
+        } catch (error) {
+          if (error instanceof PersistenceError && error.code === 'duplicate') {
+            throw new SessionLifecycleError('sequence', error.message, { cause: error });
+          }
+          if (error instanceof PersistenceError && error.code === 'closed') {
+            throw new SessionLifecycleError('closed', state.writer.executorSessionId, { cause: error });
+          }
+          throw error;
         }
-        throw error;
-      }
-      const last = events.at(-1);
-      if (last !== undefined) state.lastSeq = last.seq;
+        const last = events.at(-1);
+        if (last !== undefined) state.lastSeq = last.seq;
+      };
+      const next = queue.then(run, run);
+      queue = next.then(() => undefined, () => undefined);
+      return next;
     },
     async flush() {
       if (state.closed) throw new SessionLifecycleError('closed', state.writer.executorSessionId);
