@@ -57,6 +57,8 @@ export function createClock(options: ClockOptions = {}): Clock {
   let stopPromise: Promise<void> | undefined;
   let busy = false;
   let lastAt = -1;
+  let pending: { cause: 'schedule' | 'bar'; scheduledAt: number; count: number; bars: number } | undefined;
+  let episodeReported = false;
 
   function clearTimer(): void {
     if (timer !== undefined) {
@@ -74,6 +76,7 @@ export function createClock(options: ClockOptions = {}): Clock {
 
   async function runTick(tick: ExecutorClockTick): Promise<void> {
     busy = true;
+    episodeReported = false;
     try {
       await handlers?.onTick(tick);
       lastAt = tick.at;
@@ -81,19 +84,40 @@ export function createClock(options: ClockOptions = {}): Clock {
       // clock 不拥有 loop 的错误策略；onTick 的拒绝已被吞掉，timer 继续。
     } finally {
       busy = false;
+      const next = pending;
+      pending = undefined;
+      if (next !== undefined && status === 'running' && !stopping) {
+        deliver(next.cause, next.scheduledAt, next.bars, next.count);
+      }
     }
   }
 
-  function deliver(cause: 'schedule' | 'bar' | 'restart', scheduledAt: number): void {
+  function deliver(
+    cause: 'schedule' | 'bar' | 'restart' | 'manual',
+    scheduledAt: number,
+    barCount = 0,
+    coalescedCount = 0,
+  ): void {
+    if (status !== 'running' || stopping) return;
     const at = Math.max(now(), lastAt + 1);
     const tick: ExecutorClockTick = {
       at,
       scheduledAt,
       cause,
-      coalescedCount: 0,
-      barCount: cause === 'bar' ? 1 : 0,
+      coalescedCount,
+      barCount,
     };
     void runTick(tick);
+  }
+
+  function coalesce(cause: 'schedule' | 'bar', scheduledAt: number): void {
+    const count = (pending?.count ?? 0) + 1;
+    const bars = (pending?.bars ?? 0) + (cause === 'bar' ? 1 : 0);
+    pending = { cause, scheduledAt, count, bars };
+    if (episodeReported) return;
+    episodeReported = true;
+    const event: ExecutorClockCoalesced = { at: now(), scheduledAt, cause, pendingCount: count };
+    void Promise.resolve(handlers?.onCoalesced?.(event)).catch(() => {});
   }
 
   function onTimer(): void {
@@ -107,7 +131,8 @@ export function createClock(options: ClockOptions = {}): Clock {
     }
     nextAt = resolved!.nextAfter(Math.max(current, due));
     arm();
-    deliver('schedule', due);
+    if (busy) coalesce('schedule', due);
+    else deliver('schedule', due);
   }
 
   return {
@@ -146,8 +171,15 @@ export function createClock(options: ClockOptions = {}): Clock {
       stopPromise = promise;
       return promise;
     },
-    requestTick(_cause = 'manual') {
-      if (status !== 'running' || stopping) throw new ClockError('not-running', 'clock is not running');
+    requestTick(cause = 'manual') {
+      if (status === 'stopped' || stopping) throw new ClockError('stopped', 'clock is stopped');
+      if (status !== 'running') throw new ClockError('not-running', 'clock is not running');
+      if (busy) {
+        if (cause === 'manual') return;
+        coalesce('bar', now());
+        return;
+      }
+      deliver(cause, now(), cause === 'bar' ? 1 : 0);
     },
   };
 }
