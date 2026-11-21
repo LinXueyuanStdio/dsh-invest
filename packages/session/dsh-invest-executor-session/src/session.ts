@@ -148,7 +148,7 @@ function makeHandle(state: HandleState): ExecutorSessionHandle {
       await state.writer.close();
     },
     async *events(options = {}) {
-      const fromSeq = options.fromSeq ?? 1;
+      const fromSeq = options.fromSeq ?? 0;
       const all = await state.persistence.read(state.writer.executorSessionId);
       for (const event of all) {
         if (event.seq >= fromSeq) yield structuredClone(event);
