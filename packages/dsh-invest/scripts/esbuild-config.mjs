@@ -150,6 +150,20 @@ export const CLIENT_BUILD = {
   mainFields: ['browser', 'module', 'main'],
   charset: 'utf8',
   define,
+  /*
+   * 只压空白，不改标识符、不做语义改写。
+   *
+   * 这一半是**每次页面加载都要解析**的：宿主把 client.js 当模块脚本执行，
+   * 7.3MB 的产物里约 2MB 是缩进与换行。量出来的结果是 7.3MB → 5.3MB、
+   * gzip 1.57MB → 1.26MB，而 sourcemap 仍把每个位置映射回 TS。
+   *
+   * 口径与宿主自己的客户端预设一致：
+   * `references/deepseek-harness/packages/client/tsdown.client.ts:987` 的
+   * `minify: { compress: false, mangle: false }` —— 压缩文本，但标识符保持
+   * 可读（排障时它们是产物里唯一的锚点）。所以这里刻意**不**开
+   * `minifyIdentifiers` / `minifySyntax`。
+   */
+  minifyWhitespace: true,
   banner: { js: banner },
   footer: { js: footer },
   /*
