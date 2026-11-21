@@ -112,6 +112,37 @@ A 股页按参考截图分成**三段**（大盘 / 板块 / 个股），段内�
 美洲（纳斯达克/纽约金）。某格标「休市」是**它那个市场**的收盘（按报价日期与该市场
 时区判断），不是数据源坏了。
 
+## 4.1 详情页：指数与 ETF
+
+- **A 股指数**：`tencent.index:sh000001`（腾讯 `fqkline`），日/周/月与分钟线都可用；
+  东财 `push2his` 在部分网络下 socket hang up，指数页会停在 Loading candles。
+  `indexCodeOfInstrument` 认 `sh0\d{5}` / `sz399\d{3}`，所以详情页的成分股 / 估值 /
+  相关 ETF 三张 tab 不变。
+- **指数 facts**：指数没有 depth section，核心 facts 行是空的；`market:index-facts`
+  用 `tencent:index-quotes` 补今开 / 最高 / 最低 / 昨收 / 成交额。
+- **全球指数**：`tencent.index` 的 `hkHSI` / `hkHSCEI` / `hkHSTECH` / `usINX` /
+  `usIXIC` / `usDJI` 有 K 线，走 `market:index` 模板；`market:world-quote` tab 读
+  `sina:world-indices`，写明「快照来自新浪、K 线来自腾讯」。日经 / 富时 / DAX / CAC
+  没有可用 K 线，仍走 `market:quote` 并明确写「没有可用的 K 线」。
+- **ETF**：`etfInstrumentOf` 折成 `tencent:sh510300` / `tencent:sz159915`（K 线走腾讯），
+  模板 `market:etf`；持仓 tab 用 `etfHoldingsOf` 折回东财 ETF dataset，资金流/板块按
+  `eastmoneyStockOf`（5/6/9 沪、0/1/2/3 深、4/8 与 92 北）。
+- **与个股详情页的差距**：同一套 StandardLayout（header / 价格 / facts / 图表 / tab 条 /
+  body / 页面栈返回）；指数没有 depth/news/announcements/profile（没有盘口/公告），换成
+  成分股 / 估值 / 相关 ETF 或 World index；facts 已补齐；没有交易面板。
+
+## 4.2 行情设置
+
+- 入口是 hero 右上角齿轮（`data-testid="market-settings"`）；只有配置了 `PAGE_MODULES`
+  的分类才出现（期货/黄金/「全部」不出现）。
+- 模型在 `module-prefs.ts`：A 股按 `a-share/{market,sectors,stocks}` 三页存，其余按分类；
+  存储键 `dsh-invest-market:modules:v1`，坏 JSON / 未知 id 按默认表合并（新模块落末尾、
+  默认显示），不会把页面弄空。
+- 顺序用 `ModuleSlot` 的 flex `order`（页面根是 flex column），隐藏时整个槽不挂载；
+  隐藏模块的 `useDataset` 以 `enabled: false` **不订阅、不读缓存**。
+- 面板 portal 到 `document.body`（页根的 container-type 会裁 fixed 后代），主题变量同时
+  声明在面板与遮罩上。
+
 ## 5. 验收
 
 ```bash
@@ -122,7 +153,8 @@ DSH_E2E_PATH=e2e/market pnpm run e2e:run                 # 真实 DSH 页面 + �
 e2e 覆盖：十个 tab 与默认落点、全球三区域、A 股三段、港股/美股/期货/黄金四个报价板、
 ETF/可转债/加密货币三个榜单、拖拽/触控板/键盘翻页、粘滞与
 视差几何、部分覆盖页的缺口说明、缺口页不转圈、全部分类索引与切换、详情返回停在
-A 股、深色主题、720px/390px 窄栏。截图逐张人工看一遍，不只看断言通过。
+A 股、指数详情（腾讯 K 线 + facts）、全球指数（有图 / quote-only）、行情设置的隐藏与恢复、
+ETF 详情（`market:etf` + 腾讯 K 线 + 持仓）、深色主题、720px/390px 窄栏。截图逐张人工看一遍，不只看断言通过。
 
 ## 6. P2（本轮不做）
 
@@ -130,7 +162,5 @@ A 股、深色主题、720px/390px 窄栏。截图逐张人工看一遍，不只
   依赖不存在的一级页或 dataset。
 - 资金流向 / 涨停池 / 北向模块：dataset 已有（`eastmoney:capital-flow`、
   `eastmoney:limit-up`、`ths:northbound`），但 A 股页已经四块，塞进去需要重新编排。
-- 行情设置（模块开关 + 拖动排序，见 `docs/market/行情设置 *.jpg`）：需要一层持久化
-  与写入口，单独计划。
 - `useDataset(active)` 隐藏页暂停：现在只有 6 个真实页、共享 `sina:global` 一条 key，
   订阅规模与旧单页相当；等某个分类接上重 dataset 再加。

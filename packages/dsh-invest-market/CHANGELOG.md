@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-11-21（指数详情：腾讯 K 线、facts、全球指数）
+
+- A 股指数详情改走腾讯 `tencent.index`（`tencent:sh000001`）：`fqkline` 的日/周/月与
+  分钟线都可用；东财 `push2his` 在部分网络下 socket hang up，指数页会停在
+  Loading candles。腾讯 provider 新增只读 venue `tencent.index`（无目录/执行/详情）。
+- 全球指数详情新增 `market:index` 模板与 `market:world-quote` tab：恒生/国企/恒生科技/
+  道指/纳指/标普有 K 线；日经/富时/DAX/CAC 仍 quote-only，并明确写「没有可用的 K 线」，
+  不再是空白页。
+- 指数 facts（`market:index-facts`）：今开/最高/最低/昨收/成交额，来自
+  `tencent:index-quotes`，与个股详情页的报价区对齐。
+
 ## 2026-11-21（ETF 行情板与 ETF 详情）
 
 - ETF 页从「三张同样的灰卡」换成**一张行情板**：顶部读数带（前 10 合计成交额 /
