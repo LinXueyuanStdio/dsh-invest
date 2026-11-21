@@ -27,7 +27,8 @@ export interface ViewTabsProps {
 export function ViewTabs({ active, chatMode, onView, onChatMode }: ViewTabsProps): ReactElement {
   const [modeOpen, setModeOpen] = useState(false);
   return (
-    <div className="dsh-invest-executor-session-tabs" role="tablist" aria-label="执行会话视图">
+    <div className="dsh-invest-executor-session-tabs-scroll">
+      <div className="dsh-invest-executor-session-tabs" role="tablist" aria-label="执行会话视图">
       {VIEWS.map((entry) => entry.view === 'chat' ? (
         <span key={entry.view} className="dsh-invest-executor-session-chat-tab">
           <button
@@ -100,6 +101,7 @@ export function ViewTabs({ active, chatMode, onView, onChatMode }: ViewTabsProps
           {entry.label}
         </button>
       ))}
+      </div>
     </div>
   );
 }

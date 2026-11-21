@@ -68,6 +68,10 @@ export const SESSION_UI_CSS = `
   justify-content: center;
   width: 24px;
   height: 24px;
+  /* 24px 命中区里 15px 的箭头居中,视觉上比内容左缘右移约 6px;左移回来,
+     让返回箭头与「对话」同一条竖线(命中区仍以内容左缘为中轴)。 */
+  position: relative;
+  left: -6px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -184,19 +188,32 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-account-chevron { width: 10px; height: 10px; flex: 0 0 auto; color: var(--ex-dim); }
 .dsh-invest-executor-session-tabs-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 16px 20px;
   min-width: 0;
   margin-top: 10px;
 }
-.dsh-invest-executor-session-tabs {
+/* tab 多于可用宽度时横向滚动,不再换行。tab 按钮用 -10px 上边距吃掉 header 的
+   留白,scrollport 顶上也留 10px,否则滚动容器会把 tab 的上半截裁掉。 */
+.dsh-invest-executor-session-tabs-scroll {
   display: flex;
   flex: 1 1 auto;
-  flex-wrap: wrap;
+  min-width: 0;
+  padding-top: 10px;
+  margin-top: -10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.dsh-invest-executor-session-tabs-scroll::-webkit-scrollbar { display: none; }
+.dsh-invest-executor-session-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
   align-items: flex-start;
   gap: 32px;
-  min-width: 0;
   min-height: 25px;
 }
 .dsh-invest-executor-session-tab-button {
