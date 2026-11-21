@@ -7,7 +7,7 @@ export type ActionCardDensity = 'detailed' | 'balanced' | 'compact';
 export interface ActionCardProps {
   readonly action: InboxView;
   readonly density?: ActionCardDensity;
-  readonly onOpenTarget?(): void;
+  onOpenTarget?(): void;
 }
 
 function resultLine(action: InboxView): string {
