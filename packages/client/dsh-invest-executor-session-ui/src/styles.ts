@@ -160,7 +160,7 @@ export const SESSION_UI_CSS = `
   transition: color .15s ease;
 }
 .dsh-invest-executor-session-tab-button:hover { color: var(--ex-text); }
-.dsh-invest-executor-session-tab-button[aria-selected="true"] { color: var(--ex-green); }
+.dsh-invest-executor-session-tab-button[aria-selected="true"] { color: var(--ex-text); }
 .dsh-invest-executor-session-tab-button::after {
   content: "";
   position: absolute;
