@@ -129,8 +129,12 @@
   .turn-sep b { color: var(--muted); font-weight: 560; }
   .turn-sep .tag { color: var(--dim); border: 1px solid var(--line); background: var(--panel-2); border-radius: 999px; padding: 1px 6px; font-size: 9.5px; }
 
-  .card { border: 1px solid var(--line); border-radius: 11px; background: var(--panel-2); margin-bottom: 9px; overflow: hidden; position: relative; box-shadow: 0 1px 0 rgba(255,255,255,.025) inset; }
-  .card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--line-2); }
+  /* 对话是事件时间线，不是聊天气泡：统一左对齐、统一卡片解剖、节点表示事件类型 */
+  #pane-chat { position: relative; padding-left: 30px; }
+  #pane-chat::before { content: ""; position: absolute; left: 18px; top: 44px; bottom: 18px; width: 1px; background: var(--line); }
+  #pane-chat .turn-sep { margin-left: -16px; }
+  .card { position: relative; width: auto; margin: 0 0 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); overflow: visible; box-shadow: none; }
+  .card::before { content: ""; position: absolute; left: -15px; top: 15px; width: 7px; height: 7px; border-radius: 999px; background: var(--line-2); box-shadow: 0 0 0 3px var(--panel); }
   .card--action::before { background: var(--green); }
   .card--agent::before { background: var(--violet); }
   .card--obs::before { background: var(--blue); }
@@ -140,31 +144,31 @@
   .card--error::before { background: var(--red); }
   .card--session::before { background: var(--green); }
   .card--stock::before { background: #e08a3c; }
-  .card { width: min(86%, 600px); margin-right: auto; border-radius: 14px 14px 14px 4px; }
-  .card--action, .card--agent, .card--decision { margin-left: auto; margin-right: 0; width: min(88%, 560px); border-radius: 14px 14px 4px 14px; }
-  .card--action::before, .card--agent::before, .card--decision::before { display: none; }
-  .card--action { background: color-mix(in srgb, var(--green) 7%, var(--panel-2)); border-color: color-mix(in srgb, var(--green) 24%, var(--line)); }
-  .card--agent { background: color-mix(in srgb, var(--violet) 7%, var(--panel-2)); border-color: color-mix(in srgb, var(--violet) 24%, var(--line)); }
-  .card--decision { background: color-mix(in srgb, var(--green) 7%, var(--panel-2)); border-color: color-mix(in srgb, var(--green) 24%, var(--line)); }
-  .card--decision.is-rejected { background: color-mix(in srgb, var(--red) 6%, var(--panel-2)); border-color: color-mix(in srgb, var(--red) 24%, var(--line)); }
-  .card-head { display: flex; align-items: flex-start; gap: 8px; padding: 10px 11px 0 12px; }
-  .actor { height: 20px; flex: 0 0 auto; padding: 0 7px; border-radius: 5px; display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; font-weight: 720; letter-spacing: .04em; background: var(--panel-3); color: var(--muted); border: 1px solid var(--line); }
+  .card--decision::before { background: var(--green); }
+  .card--decision.is-rejected::before { background: var(--red); }
+  .card-head { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px 0; }
+  .actor { min-width: 42px; height: 19px; flex: 0 0 auto; padding: 0 6px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: 9px; font-weight: 650; letter-spacing: .04em; background: var(--panel-3); color: var(--muted); border: 1px solid var(--line); }
   .actor.you { color: var(--green); background: color-mix(in srgb, var(--green) 10%, var(--panel-3)); border-color: color-mix(in srgb, var(--green) 22%, var(--line)); }
   .actor.agent { color: var(--violet); background: color-mix(in srgb, var(--violet) 10%, var(--panel-3)); border-color: color-mix(in srgb, var(--violet) 22%, var(--line)); }
   .actor.auto { color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, var(--panel-3)); border-color: color-mix(in srgb, var(--amber) 22%, var(--line)); }
+  .card--obs .actor { color: var(--blue); background: color-mix(in srgb, var(--blue) 9%, var(--panel-3)); border-color: color-mix(in srgb, var(--blue) 22%, var(--line)); }
+  .card--venue .actor, .card--stock .actor { color: var(--amber); background: color-mix(in srgb, var(--amber) 9%, var(--panel-3)); border-color: color-mix(in srgb, var(--amber) 22%, var(--line)); }
+  .card--session .actor { color: var(--green); background: color-mix(in srgb, var(--green) 9%, var(--panel-3)); border-color: color-mix(in srgb, var(--green) 22%, var(--line)); }
+  .card--reconcile .actor { color: var(--dim); background: var(--panel-3); border-color: var(--line); }
+  .card--error .actor { color: var(--red); background: color-mix(in srgb, var(--red) 9%, var(--panel-3)); border-color: color-mix(in srgb, var(--red) 22%, var(--line)); }
   .card-title { min-width: 0; flex: 1; }
-  .card-title .name { font-family: var(--mono); font-size: 11.5px; font-weight: 650; color: var(--text); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .card-title .meta { color: var(--dim); font-size: 10px; margin-top: 2px; display: flex; flex-wrap: wrap; gap: 3px 7px; }
-  .pill { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 999px; font-size: 9.5px; font-weight: 620; border: 1px solid var(--line); color: var(--muted); background: var(--panel); white-space: nowrap; }
+  .card-title .name { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .card-title .meta { color: var(--dim); font-size: 9.5px; margin-top: 2px; display: flex; flex-wrap: wrap; gap: 3px 7px; }
+  .pill { display: inline-flex; align-items: center; gap: 4px; height: 17px; padding: 0 6px; border-radius: 999px; font-size: 9px; font-weight: 600; border: 1px solid var(--line); color: var(--muted); background: var(--panel); white-space: nowrap; }
   .pill.ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 25%, var(--line)); background: color-mix(in srgb, var(--green) 8%, var(--panel)); }
   .pill.warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 25%, var(--line)); background: color-mix(in srgb, var(--amber) 8%, var(--panel)); }
   .pill.bad { color: var(--red); border-color: color-mix(in srgb, var(--red) 25%, var(--line)); background: color-mix(in srgb, var(--red) 8%, var(--panel)); }
-  .time { color: var(--dim); font-size: 9.5px; font-family: var(--mono); white-space: nowrap; padding-top: 2px; }
-  .card-body { padding: 8px 12px 10px; color: var(--muted); font-size: 11.5px; line-height: 1.65; }
-  .card-body .thesis { color: var(--text); font-size: 12px; line-height: 1.65; margin-bottom: 6px; }
-  .card-body .kv { display: flex; flex-wrap: wrap; gap: 4px 12px; font-family: var(--mono); font-size: 10.5px; color: var(--dim); }
+  .time { color: var(--dim); font-size: 9.5px; font-family: var(--mono); white-space: nowrap; padding-top: 1px; }
+  .card-body { padding: 6px 12px 10px; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
+  .card-body .thesis { color: var(--text); font-size: 11.5px; line-height: 1.6; margin-bottom: 6px; }
+  .card-body .kv { display: flex; flex-wrap: wrap; gap: 3px 12px; font-family: var(--mono); font-size: 10px; color: var(--dim); }
   .card-body .kv b { color: var(--muted); font-weight: 560; }
-  .card-foot { display: flex; align-items: center; gap: 6px; padding: 0 12px 10px; flex-wrap: wrap; }
+  .card-foot { display: flex; align-items: center; gap: 6px; padding: 7px 12px; margin-top: 2px; border-top: 1px solid var(--line); flex-wrap: wrap; }
   .mini { height: 23px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--muted); font-size: 10.5px; display: inline-flex; align-items: center; gap: 4px; }
   .mini:hover { border-color: var(--line-2); color: var(--text); }
   .mini.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 22%, var(--line)); }
@@ -256,7 +260,25 @@
   .trade-chart-body { padding: 7px 9px 5px; }
   .trade-chart-body svg { display: block; width: 100%; height: auto; }
   .chart-foot { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--dim); font-family: var(--mono); font-size: 9px; padding: 0 10px 8px; }
-  .record-list { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px 10px; }
+  .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .page-title { display: flex; align-items: baseline; gap: 6px; }
+  .page-title h2 { margin: 0; color: var(--text); font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+  .page-title .hint { color: var(--dim); font-family: var(--mono); font-size: 10px; }
+  .page-filters { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .filter-menu { position: relative; }
+  .filter-btn { height: 26px; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); color: var(--dim); font-size: 10px; }
+  .filter-btn:hover { color: var(--text); border-color: var(--line-2); }
+  .filter-btn[aria-expanded="true"], .filter-btn.on { color: var(--text); border-color: var(--line-2); }
+  .filter-btn svg { color: var(--dim); }
+  .filter-pop { position: fixed; z-index: 60; width: 148px; padding: 5px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--panel); box-shadow: 0 16px 40px rgba(0,0,0,.34); }
+  .filter-option { width: 100%; height: 27px; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 7px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 10.5px; text-align: left; }
+  .filter-option:hover { background: var(--panel-2); color: var(--text); }
+  .filter-option[aria-selected="true"] { color: var(--text); }
+  .filter-option .check { color: var(--green); font-size: 10px; }
+  .filter-clear { border: 0; background: transparent; color: var(--dim); font-size: 9.5px; padding: 0 3px; }
+  .filter-clear:hover { color: var(--text); }
+  .page-empty { padding: 22px; text-align: center; color: var(--dim); font-size: 10.5px; }
+  .record-list { display: flex; flex-direction: column; gap: 8px; padding: 0; }
   .record-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); padding: 9px 10px; }
   .record-head { display: flex; align-items: center; gap: 7px; }
   .record-title { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -290,11 +312,17 @@
   .dock-approval span { color: var(--muted); font-size: 10px; }
   .dock-approval .da-actions { display: flex; gap: 5px; flex: 0 0 auto; }
   .dock-pane[hidden] { display: none; }
-  .dock-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
-  .dock-kpi { border: 1px solid var(--line); border-radius: 9px; background: var(--panel); padding: 8px 9px; min-width: 0; }
-  .dock-kpi .l { color: var(--dim); font-size: 9.5px; }
-  .dock-kpi .v { margin-top: 3px; color: var(--text); font-family: var(--mono); font-size: 15px; letter-spacing: -.02em; }
-  .dock-kpi .s { margin-top: 2px; color: var(--dim); font-size: 9.5px; }
+  .pos-group { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .pos-group:last-of-type { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
+  .pos-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .pos-head b { color: var(--text); font-size: 11px; font-weight: 600; }
+  .pos-acct { color: var(--dim); font-family: var(--mono); font-size: 9px; }
+  .pos-balance { margin-left: auto; color: var(--dim); font-family: var(--mono); font-size: 9.5px; }
+  .pos-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+  .pos-metric { min-width: 0; }
+  .pos-metric span { display: block; color: var(--dim); font-size: 8.5px; }
+  .pos-metric b { display: block; margin-top: 2px; color: var(--text); font-family: var(--mono); font-size: 11px; font-weight: 500; }
+  .pos-metric b.up { color: var(--green); }
   .dock-list { display: flex; flex-direction: column; gap: 6px; }
   .dock-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
   .dock-row .dr-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
@@ -307,9 +335,29 @@
   .dock-empty { padding: 18px; text-align: center; color: var(--dim); font-size: 10.5px; }
   .dock-group-label { margin: 3px 1px -2px; color: var(--dim); font-size: 9px; letter-spacing: .08em; }
   .order-form { display: grid; grid-template-columns: minmax(0, 1fr) 190px; column-gap: 12px; align-items: start; }
-  .order-form > .type-seg, .order-form > .side-seg, .order-form > .field, .order-form > .size-box, .order-form > .opt-grid { grid-column: 1; }
-  .order-form > .order-book { grid-column: 2; grid-row: 1 / span 5; align-self: stretch; }
+  .order-form > .symbol-picker, .order-form > .type-seg, .order-form > .side-seg, .order-form > .field, .order-form > .size-box, .order-form > .opt-grid, .order-form > .tpsl-panel { grid-column: 1; }
+  .order-form > .order-book { grid-column: 2; grid-row: 1 / span 7; align-self: stretch; }
   .order-form > .order-submit { grid-column: 1 / -1; }
+  .symbol-picker { position: relative; margin-bottom: 6px; }
+  .symbol-trigger { width: 100%; height: 36px; display: flex; align-items: center; gap: 7px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); text-align: left; }
+  .symbol-trigger:hover { border-color: var(--line-2); }
+  .symbol-main { color: var(--text); font-family: var(--mono); font-size: 12px; font-weight: 600; }
+  .symbol-sub { color: var(--dim); font-size: 9.5px; }
+  .symbol-trigger svg { margin-left: auto; color: var(--dim); }
+  .symbol-menu { position: fixed; z-index: 60; width: 220px; padding: 5px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); box-shadow: 0 16px 40px rgba(0,0,0,.34); }
+  .symbol-option { width: 100%; min-height: 33px; display: flex; align-items: center; gap: 7px; padding: 5px 7px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); text-align: left; }
+  .symbol-option:hover { background: var(--panel-2); color: var(--text); }
+  .so-main { color: var(--text); font-family: var(--mono); font-size: 11px; }
+  .so-sub { color: var(--dim); font-size: 9px; }
+  .symbol-option .check { margin-left: auto; color: var(--green); font-size: 10px; }
+  .tpsl-panel { border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); padding: 8px 9px; margin-bottom: 6px; }
+  .tpsl-head { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 10px; }
+  .tpsl-head span { color: var(--dim); font-size: 9px; }
+  .tpsl-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+  .tpsl-field { display: flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); padding: 5px 7px; }
+  .tpsl-field > span { flex: 0 0 auto; color: var(--dim); font-size: 9px; }
+  .tpsl-field input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-family: var(--mono); font-size: 10.5px; text-align: right; }
+  .tpsl-field .unit { color: var(--dim); font-size: 8.5px; }
   .order-prompt { border: 1px dashed var(--line-2); border-radius: 9px; padding: 22px 16px; text-align: center; color: var(--dim); font-size: 10.5px; line-height: 1.6; }
   .order-prompt b { display: block; margin-bottom: 3px; color: var(--muted); font-size: 11.5px; }
   .order-book { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); overflow: hidden; }
@@ -422,6 +470,7 @@
   }
   @media (min-width: 1001px) and (max-width: 1100px) {
     .opt-grid { grid-template-columns: 1fr; }
+    .tpsl-fields { grid-template-columns: 1fr; }
   }
   @media (max-width: 1000px) {
     .app { grid-template-columns: 1fr; }
@@ -452,14 +501,13 @@
     .executor-menu { width: min(210px, calc(100vw - 36px)); }
     .dock-approval { flex-wrap: wrap; }
     .dock-approval .da-actions { margin-left: 15px; }
-    .dock-kpis { grid-template-columns: 1fr; }
+    .pos-metrics { grid-template-columns: 1fr 1fr; }
     .order-form { grid-template-columns: 1fr; }
-    .order-form > .order-book { grid-column: 1; grid-row: auto; min-height: 200px; }
-    .order-submit { position: static; }
+    .order-form > .order-book { grid-column: 1; grid-row: auto; min-height: 200px; order: 2; }
+    .order-form > .order-submit { order: 1; }
     .account-menu { width: min(222px, calc(100vw - 24px)); }
     .acct-grid, .two-col { grid-template-columns: 1fr; }
   }
-  .page-card { margin-bottom: 0; }
 
   @media (pointer: coarse) {
     input { font-size: 16px; }
@@ -717,49 +765,132 @@
 
       </section>
       <section class="pane" id="pane-history" role="tabpanel" aria-labelledby="tab-history" data-panel="history" hidden>
-        <div class="trade-card page-card">
-          <div class="trade-card-head"><h3>订单历史</h3><span class="hint" data-history-count>3 笔</span></div>
-                    <div class="record-list" data-history-list>
-            <article class="record-card" data-account="binance">
-              <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · BUY</b><span>Binance Perp · 10:03:04 · orderId 123456789</span></div><span class="pill ok">FILLED</span></div>
-              <div class="record-kv"><span><b>qty</b>0.05 BTC</span><span><b>price</b>68,418.0</span><span><b>type</b>limit</span><span><b>fee</b>$1.71</span></div>
-              <div class="record-note">reduceOnly false · 100% filled · USDT 结算</div>
-            </article>
-            <article class="record-card" data-account="binance">
-              <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · SELL</b><span>Binance Perp · 09:58 · orderId 123455901</span></div><span class="pill ok">FILLED</span></div>
-              <div class="record-kv"><span><b>qty</b>0.02 BTC</span><span><b>price</b>68,100.0</span><span><b>type</b>limit</span><span><b>fee</b>$0.68</span></div>
-              <div class="record-note">reduceOnly true · 100% filled · USDT 结算</div>
-            </article>
-            <article class="record-card" data-account="longbridge">
-              <div class="record-head"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="record-title"><b>0700.HK · BUY</b><span>Longbridge · 09:31 · TIF DAY</span></div><span class="pill ok">FILLED</span></div>
-              <div class="record-kv"><span><b>qty</b>100 股</span><span><b>price</b>378.90 HKD</span><span><b>lot</b>100</span><span><b>fee</b>HK$5.00</span></div>
-              <div class="record-note">港股 T+0 · 整手成交 · HKD 结算</div>
-            </article>
+        <div class="page-head">
+          <div class="page-title"><h2>订单历史</h2><span class="hint" data-history-count>4 笔</span></div>
+          <div class="page-filters" data-filters="history">
+            <div class="filter-menu">
+              <button class="filter-btn" type="button" data-filter-btn="history-status" aria-expanded="false">状态 <span data-filter-label>全部</span> <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+              <div class="filter-pop" data-filter-pop="history-status" hidden>
+              <button class="filter-option" type="button" data-filter-value="all" aria-selected="true"><span>全部</span><span class="check">✓</span></button>
+              <button class="filter-option" type="button" data-filter-value="filled" aria-selected="false"><span>已成交</span><span class="check"></span></button>
+              <button class="filter-option" type="button" data-filter-value="canceled" aria-selected="false"><span>已撤销</span><span class="check"></span></button>
+              </div>
+            </div>
+            <div class="filter-menu">
+              <button class="filter-btn" type="button" data-filter-btn="history-side" aria-expanded="false">方向 <span data-filter-label>全部</span> <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+              <div class="filter-pop" data-filter-pop="history-side" hidden>
+              <button class="filter-option" type="button" data-filter-value="all" aria-selected="true"><span>全部</span><span class="check">✓</span></button>
+              <button class="filter-option" type="button" data-filter-value="buy" aria-selected="false"><span>买入</span><span class="check"></span></button>
+              <button class="filter-option" type="button" data-filter-value="sell" aria-selected="false"><span>卖出</span><span class="check"></span></button>
+              </div>
+            </div>
+            <div class="filter-menu">
+              <button class="filter-btn" type="button" data-filter-btn="history-symbol" aria-expanded="false">标的 <span data-filter-label>全部</span> <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+              <div class="filter-pop" data-filter-pop="history-symbol" hidden>
+              <button class="filter-option" type="button" data-filter-value="all" aria-selected="true"><span>全部</span><span class="check">✓</span></button>
+              <button class="filter-option" type="button" data-filter-value="BTCUSDT" aria-selected="false"><span>BTCUSDT</span><span class="check"></span></button>
+              <button class="filter-option" type="button" data-filter-value="0700.HK" aria-selected="false"><span>0700.HK</span><span class="check"></span></button>
+              </div>
+            </div>
+            <div class="filter-menu">
+              <button class="filter-btn" type="button" data-filter-btn="history-date" aria-expanded="false">日期 <span data-filter-label>全部</span> <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+              <div class="filter-pop" data-filter-pop="history-date" hidden>
+              <button class="filter-option" type="button" data-filter-value="all" aria-selected="true"><span>全部</span><span class="check">✓</span></button>
+              <button class="filter-option" type="button" data-filter-value="today" aria-selected="false"><span>今天</span><span class="check"></span></button>
+              <button class="filter-option" type="button" data-filter-value="7d" aria-selected="false"><span>近 7 天</span><span class="check"></span></button>
+              </div>
+            </div>
+            <button class="filter-clear" type="button" data-filter-clear="history" hidden>清除</button>
           </div>
         </div>
+        <div class="record-list" data-history-list>
+          <article class="record-card" data-account="binance" data-status="filled" data-side="buy" data-symbol="BTCUSDT" data-date="2026-09-30">
+            <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · BUY</b><span>Binance Perp · 09-30 10:03 · orderId 123456789</span></div><span class="pill ok">FILLED</span></div>
+            <div class="record-kv"><span><b>qty</b>0.05 BTC</span><span><b>price</b>68,418.0</span><span><b>type</b>limit</span><span><b>fee</b>$1.71</span></div>
+            <div class="record-note">reduceOnly false · 100% filled · USDT 结算</div>
+          </article>
+          <article class="record-card" data-account="binance" data-status="filled" data-side="sell" data-symbol="BTCUSDT" data-date="2026-09-30">
+            <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · SELL</b><span>Binance Perp · 09-30 09:58 · orderId 123455901</span></div><span class="pill ok">FILLED</span></div>
+            <div class="record-kv"><span><b>qty</b>0.02 BTC</span><span><b>price</b>68,100.0</span><span><b>type</b>limit</span><span><b>fee</b>$0.68</span></div>
+            <div class="record-note">reduceOnly true · 100% filled · USDT 结算</div>
+          </article>
+          <article class="record-card" data-account="longbridge" data-status="filled" data-side="buy" data-symbol="0700.HK" data-date="2026-09-30">
+            <div class="record-head"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="record-title"><b>0700.HK · BUY</b><span>Longbridge · 09-30 09:31 · TIF DAY</span></div><span class="pill ok">FILLED</span></div>
+            <div class="record-kv"><span><b>qty</b>100 股</span><span><b>price</b>378.90 HKD</span><span><b>lot</b>100</span><span><b>fee</b>HK$5.00</span></div>
+            <div class="record-note">港股 T+0 · 整手成交 · HKD 结算</div>
+          </article>
+          <article class="record-card" data-account="binance" data-status="canceled" data-side="buy" data-symbol="BTCUSDT" data-date="2026-09-29">
+            <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · BUY</b><span>Binance Perp · 09-29 14:12 · orderId 123450001</span></div><span class="pill bad">CANCELED</span></div>
+            <div class="record-kv"><span><b>qty</b>0.03 BTC</span><span><b>price</b>68,050.0</span><span><b>type</b>limit</span><span><b>fee</b>—</span></div>
+            <div class="record-note">用户撤单 · 未成交 · USDT 结算</div>
+          </article>
+        </div>
+        <div class="page-empty" data-history-empty hidden>没有匹配的订单。</div>
       </section>
 
       <section class="pane" id="pane-fills" role="tabpanel" aria-labelledby="tab-fills" data-panel="fills" hidden>
-        <div class="trade-card page-card">
-          <div class="trade-card-head"><h3>成交历史</h3><span class="hint" data-fills-count>3 笔</span></div>
-                    <div class="record-list" data-fills-list>
-            <article class="record-card" data-account="binance">
-              <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · BUY</b><span>Binance Perp · 10:03:04 · trade 842-1</span></div><span class="pill ok">FILLED</span></div>
-              <div class="record-kv"><span><b>qty</b>0.05 BTC</span><span><b>price</b>68,418.0</span><span><b>notional</b>$3,420.90</span><span><b>fee</b>$1.71</span></div>
-              <div class="record-note">taker · order 123456789 · USDT 结算</div>
-            </article>
-            <article class="record-card" data-account="binance">
-              <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · SELL</b><span>Binance Perp · 09:58 · trade 842-0</span></div><span class="pill ok">FILLED</span></div>
-              <div class="record-kv"><span><b>qty</b>0.02 BTC</span><span><b>price</b>68,100.0</span><span><b>notional</b>$1,362.00</span><span><b>fee</b>$0.68</span></div>
-              <div class="record-note">maker · order 123455901 · USDT 结算</div>
-            </article>
-            <article class="record-card" data-account="longbridge">
-              <div class="record-head"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="record-title"><b>0700.HK · BUY</b><span>Longbridge · 09:31 · trade 842-9</span></div><span class="pill ok">FILLED</span></div>
-              <div class="record-kv"><span><b>qty</b>100 股</span><span><b>price</b>378.90 HKD</span><span><b>notional</b>HK$37,890</span><span><b>fee</b>HK$5.00</span></div>
-              <div class="record-note">港股 T+0 · 整手 100 股 · HKD 结算</div>
-            </article>
+        <div class="page-head">
+          <div class="page-title"><h2>成交历史</h2><span class="hint" data-fills-count>4 笔</span></div>
+          <div class="page-filters" data-filters="fills">
+            <div class="filter-menu">
+              <button class="filter-btn" type="button" data-filter-btn="fills-side" aria-expanded="false">方向 <span data-filter-label>全部</span> <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+              <div class="filter-pop" data-filter-pop="fills-side" hidden>
+              <button class="filter-option" type="button" data-filter-value="all" aria-selected="true"><span>全部</span><span class="check">✓</span></button>
+              <button class="filter-option" type="button" data-filter-value="buy" aria-selected="false"><span>买入</span><span class="check"></span></button>
+              <button class="filter-option" type="button" data-filter-value="sell" aria-selected="false"><span>卖出</span><span class="check"></span></button>
+              </div>
+            </div>
+            <div class="filter-menu">
+              <button class="filter-btn" type="button" data-filter-btn="fills-symbol" aria-expanded="false">标的 <span data-filter-label>全部</span> <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+              <div class="filter-pop" data-filter-pop="fills-symbol" hidden>
+              <button class="filter-option" type="button" data-filter-value="all" aria-selected="true"><span>全部</span><span class="check">✓</span></button>
+              <button class="filter-option" type="button" data-filter-value="BTCUSDT" aria-selected="false"><span>BTCUSDT</span><span class="check"></span></button>
+              <button class="filter-option" type="button" data-filter-value="ETHUSDT" aria-selected="false"><span>ETHUSDT</span><span class="check"></span></button>
+              <button class="filter-option" type="button" data-filter-value="0700.HK" aria-selected="false"><span>0700.HK</span><span class="check"></span></button>
+              </div>
+            </div>
+            <div class="filter-menu">
+              <button class="filter-btn" type="button" data-filter-btn="fills-liquidity" aria-expanded="false">流动性 <span data-filter-label>全部</span> <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+              <div class="filter-pop" data-filter-pop="fills-liquidity" hidden>
+              <button class="filter-option" type="button" data-filter-value="all" aria-selected="true"><span>全部</span><span class="check">✓</span></button>
+              <button class="filter-option" type="button" data-filter-value="maker" aria-selected="false"><span>Maker</span><span class="check"></span></button>
+              <button class="filter-option" type="button" data-filter-value="taker" aria-selected="false"><span>Taker</span><span class="check"></span></button>
+              </div>
+            </div>
+            <div class="filter-menu">
+              <button class="filter-btn" type="button" data-filter-btn="fills-date" aria-expanded="false">日期 <span data-filter-label>全部</span> <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+              <div class="filter-pop" data-filter-pop="fills-date" hidden>
+              <button class="filter-option" type="button" data-filter-value="all" aria-selected="true"><span>全部</span><span class="check">✓</span></button>
+              <button class="filter-option" type="button" data-filter-value="today" aria-selected="false"><span>今天</span><span class="check"></span></button>
+              <button class="filter-option" type="button" data-filter-value="7d" aria-selected="false"><span>近 7 天</span><span class="check"></span></button>
+              </div>
+            </div>
+            <button class="filter-clear" type="button" data-filter-clear="fills" hidden>清除</button>
           </div>
         </div>
+        <div class="record-list" data-fills-list>
+          <article class="record-card" data-account="binance" data-side="buy" data-symbol="BTCUSDT" data-liquidity="taker" data-date="2026-09-30">
+            <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · BUY</b><span>Binance Perp · 09-30 10:03 · trade 842-1</span></div><span class="pill ok">FILLED</span></div>
+            <div class="record-kv"><span><b>qty</b>0.05 BTC</span><span><b>price</b>68,418.0</span><span><b>notional</b>$3,420.90</span><span><b>fee</b>$1.71</span></div>
+            <div class="record-note">taker · order 123456789 · USDT 结算</div>
+          </article>
+          <article class="record-card" data-account="binance" data-side="sell" data-symbol="BTCUSDT" data-liquidity="maker" data-date="2026-09-30">
+            <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>BTCUSDT · SELL</b><span>Binance Perp · 09-30 09:58 · trade 842-0</span></div><span class="pill ok">FILLED</span></div>
+            <div class="record-kv"><span><b>qty</b>0.02 BTC</span><span><b>price</b>68,100.0</span><span><b>notional</b>$1,362.00</span><span><b>fee</b>$0.68</span></div>
+            <div class="record-note">maker · order 123455901 · USDT 结算</div>
+          </article>
+          <article class="record-card" data-account="longbridge" data-side="buy" data-symbol="0700.HK" data-liquidity="taker" data-date="2026-09-30">
+            <div class="record-head"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="record-title"><b>0700.HK · BUY</b><span>Longbridge · 09-30 09:31 · trade 842-9</span></div><span class="pill ok">FILLED</span></div>
+            <div class="record-kv"><span><b>qty</b>100 股</span><span><b>price</b>378.90 HKD</span><span><b>notional</b>HK$37,890</span><span><b>fee</b>HK$5.00</span></div>
+            <div class="record-note">taker · 港股 T+0 · 整手 100 股 · HKD 结算</div>
+          </article>
+          <article class="record-card" data-account="binance" data-side="buy" data-symbol="ETHUSDT" data-liquidity="taker" data-date="2026-09-29">
+            <div class="record-head"><span class="venue-icon">B</span><div class="record-title"><b>ETHUSDT · BUY</b><span>Binance Perp · 09-29 14:10 · trade 842-8</span></div><span class="pill ok">FILLED</span></div>
+            <div class="record-kv"><span><b>qty</b>1.20 ETH</span><span><b>price</b>3,510.0</span><span><b>notional</b>$4,212.00</span><span><b>fee</b>$1.20</span></div>
+            <div class="record-note">taker · order 123450002 · USDT 结算</div>
+          </article>
+        </div>
+        <div class="page-empty" data-fills-empty hidden>没有匹配的成交。</div>
       </section>
     </div>
 
@@ -767,17 +898,26 @@
       <div class="dock-body" id="dock-body">
         <div class="dock-inner">
 
-          <div class="dock-pane" id="dock-pane-balance" data-dock-pane="balance" role="tabpanel" aria-labelledby="dock-tab-balance" hidden>
-            <div class="dock-kpis">
-              <div class="dock-kpi" data-dock-exec="binance"><div class="l">Binance Perp · acc-01</div><div class="v">$10,842.20</div><div class="s">可用 $9,912.40 · 未实现 +$42.10</div></div>
-              <div class="dock-kpi" data-dock-exec="longbridge"><div class="l">Longbridge · HK-01</div><div class="v">HK$42,500</div><div class="s">可用 HK$38,020 · 未实现 +HK$130</div></div>
-            </div>
-          </div>
-
           <div class="dock-pane" id="dock-pane-positions" data-dock-pane="positions" role="tabpanel" aria-labelledby="dock-tab-positions" hidden>
-            <div class="dock-list">
-              <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>BTCUSDT · LONG</b><span>qty 0.05 · avg 68,418.0 · mark 68,420.5</span></div><span class="dr-pnl up">+$0.13</span><div class="dr-actions"><button class="mini" type="button">平仓</button><button class="mini" type="button">保护单</button></div></div>
-              <div class="dock-row" data-dock-exec="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="dr-main"><b>0700.HK · LONG</b><span>qty 100 · avg 378.90 · mark 380.20</span></div><span class="dr-pnl up">+HK$130</span><div class="dr-actions"><button class="mini" type="button">平仓</button><button class="mini" type="button">保护单</button></div></div>
+            <div class="pos-group" data-dock-exec="binance">
+              <div class="pos-head"><span class="venue-icon">B</span><b>Binance Perp</b><span class="pos-acct">acc-01</span><span class="pos-balance">权益 $10,842.20 · 可用 $9,912.40</span></div>
+              <div class="pos-metrics">
+                <div class="pos-metric"><span>总市值</span><b>$3,421.03</b></div>
+                <div class="pos-metric"><span>未实现盈亏</span><b class="up">+$0.13</b></div>
+                <div class="pos-metric"><span>敞口</span><b>$3,421.03</b></div>
+                <div class="pos-metric"><span>持仓占比</span><b>31.6%</b></div>
+              </div>
+              <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>BTCUSDT · LONG</b><span>qty 0.05 · avg 68,418.0 · mark 68,420.5 · 市值 $3,421.03 · 占仓 31.6%</span></div><span class="dr-pnl up">+$0.13</span><div class="dr-actions"><button class="mini" type="button">平仓</button><button class="mini" type="button">保护单</button></div></div>
+            </div>
+            <div class="pos-group" data-dock-exec="longbridge">
+              <div class="pos-head"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><b>Longbridge</b><span class="pos-acct">HK-01</span><span class="pos-balance">权益 HK$42,500 · 可用 HK$38,020</span></div>
+              <div class="pos-metrics">
+                <div class="pos-metric"><span>总市值</span><b>HK$38,020</b></div>
+                <div class="pos-metric"><span>未实现盈亏</span><b class="up">+HK$130</b></div>
+                <div class="pos-metric"><span>敞口</span><b>HK$38,020</b></div>
+                <div class="pos-metric"><span>持仓占比</span><b>89.5%</b></div>
+              </div>
+              <div class="dock-row" data-dock-exec="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="dr-main"><b>0700.HK · LONG</b><span>qty 100 · avg 378.90 · mark 380.20 · 市值 HK$38,020 · 占仓 89.5%</span></div><span class="dr-pnl up">+HK$130</span><div class="dr-actions"><button class="mini" type="button">平仓</button><button class="mini" type="button">保护单</button></div></div>
             </div>
             <div class="dock-empty" data-dock-empty hidden>这个执行器在这里没有记录。</div>
           </div>
@@ -814,6 +954,20 @@
             </div>
 
             <form class="order-form" data-order-form data-dock-exec="binance" onsubmit="return false" hidden>
+              <div class="symbol-picker">
+                <button class="symbol-trigger" type="button" data-symbol-trigger="binance" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="venue-icon">B</span>
+                  <span class="symbol-main" data-symbol-name>BTCUSDT</span>
+                  <span class="symbol-sub" data-symbol-sub>BTC 永续</span>
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div class="symbol-menu" data-symbol-menu="binance" role="listbox" aria-label="选择标的" hidden>
+                  <div class="am-title">标的</div>
+                <button class="symbol-option" type="button" role="option" data-symbol="BTCUSDT" aria-selected="true"><span class="so-main">BTCUSDT</span><span class="so-sub">BTC 永续</span><span class="check">✓</span></button>
+                <button class="symbol-option" type="button" role="option" data-symbol="ETHUSDT" aria-selected="false"><span class="so-main">ETHUSDT</span><span class="so-sub">ETH 永续</span><span class="check"></span></button>
+                </div>
+              </div>
+
               <div class="type-seg" role="tablist" aria-label="订单类型">
                 <button type="button" role="tab">市价</button>
                 <button class="on" type="button" role="tab">限价</button>
@@ -823,31 +977,38 @@
                 <button class="buy on" type="button">做多</button>
                 <button class="sell" type="button">做空</button>
               </div>
-              <label class="field"><span class="fl">限价</span><input value="68,420.5" inputmode="decimal" aria-label="限价"><span class="unit">USDT</span></label>
+              <label class="field"><span class="fl">限价</span><input value="68,420.5" inputmode="decimal" aria-label="限价" data-price><span class="unit" data-price-unit>USDT</span></label>
               <div class="size-box">
                 <div class="size-top"><span class="sl">订单数量</span><button class="toggle" type="button">USDT <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m7 7 5-4 5 4M7 17l5 4 5-4M12 3v18"/></svg></button></div>
-                <div class="size-input"><input value="0.05" inputmode="decimal" aria-label="订单数量"><span class="u">BTC</span></div>
-                <div class="size-sub">≈ $3,421.03 · 可用 0.1204 BTC</div>
+                <div class="size-input"><input value="0.05" inputmode="decimal" aria-label="订单数量" data-size><span class="u" data-size-unit>BTC</span></div>
+                <div class="size-sub" data-size-sub>≈ $3,421.03 · 可用 0.1204 BTC</div>
                 <div class="quick"><button type="button">$25</button><button type="button">$50</button><button type="button">$100</button><button type="button">$250</button></div>
                 <div class="slider"><div class="track"><span class="knob"></span></div><span class="pct">18%</span></div>
               </div>
               <div class="opt-grid">
-                <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>止盈/止损</span><span class="right">关闭 <button class="switch" type="button" aria-label="止盈止损"></button></span></div>
+                <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>止盈/止损</span><span class="right"><span data-tpsl-label="binance">关闭</span> <button class="switch" type="button" data-tpsl-toggle="binance" aria-pressed="false" aria-label="止盈止损"></button></span></div>
                 <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>订单选项</span><span class="right">reduceOnly</span></div>
               </div>
 
+              <div class="tpsl-panel" data-tpsl-panel="binance" hidden>
+                <div class="tpsl-head">止盈 / 止损 <span>触发后市价</span></div>
+                <div class="tpsl-fields">
+                  <label class="tpsl-field"><span>止盈</span><input value="68,900.0" inputmode="decimal" aria-label="止盈价" data-tp><span class="unit">USDT</span></label>
+                  <label class="tpsl-field"><span>止损</span><input value="67,800.0" inputmode="decimal" aria-label="止损价" data-sl><span class="unit">USDT</span></label>
+                </div>
+              </div>
               <aside class="order-book" aria-label="盘口">
-                <div class="ob-head"><b>盘口</b><span>BTCUSDT · USDT</span></div>
-                <div class="ob-cols"><span>价格</span><span>数量</span></div>
-                <div class="ob-asks">
+                <div class="ob-head"><b>盘口</b><span data-book-head>BTCUSDT · USDT</span></div>
+                <div class="ob-cols"><span>价格</span><span data-book-cols>数量</span></div>
+                <div class="ob-asks" data-book-asks>
                   <div class="ob-row"><i class="ob-depth ask" style="width:28%"></i><span class="ob-price ask">68,425.0</span><span class="ob-size">0.120</span></div>
                   <div class="ob-row"><i class="ob-depth ask" style="width:56%"></i><span class="ob-price ask">68,424.0</span><span class="ob-size">0.340</span></div>
                   <div class="ob-row"><i class="ob-depth ask" style="width:18%"></i><span class="ob-price ask">68,423.0</span><span class="ob-size">0.080</span></div>
                   <div class="ob-row"><i class="ob-depth ask" style="width:72%"></i><span class="ob-price ask">68,422.0</span><span class="ob-size">0.510</span></div>
                   <div class="ob-row"><i class="ob-depth ask" style="width:36%"></i><span class="ob-price ask">68,421.0</span><span class="ob-size">0.190</span></div>
                 </div>
-                <div class="ob-mid"><b>68,420.5</b><span>价差 1.0 · 0.001%</span></div>
-                <div class="ob-bids">
+                <div class="ob-mid"><b data-book-mid>68,420.5</b><span data-book-spread>价差 1.0 · 0.001%</span></div>
+                <div class="ob-bids" data-book-bids>
                   <div class="ob-row"><i class="ob-depth bid" style="width:44%"></i><span class="ob-price bid">68,420.0</span><span class="ob-size">0.260</span></div>
                   <div class="ob-row"><i class="ob-depth bid" style="width:24%"></i><span class="ob-price bid">68,419.0</span><span class="ob-size">0.150</span></div>
                   <div class="ob-row"><i class="ob-depth bid" style="width:68%"></i><span class="ob-price bid">68,418.0</span><span class="ob-size">0.420</span></div>
@@ -863,11 +1024,25 @@
                   <span class="k">预估强平价</span><span class="v">$61,208.4</span>
                   <span class="k">当前仓位</span><span class="v">0.05 BTC · LONG</span>
                 </div>
-                <div class="submit-row"><button class="submit" type="submit">买入 / 做多 BTCUSDT</button></div>
+                <div class="submit-row"><button class="submit" type="submit" data-submit>买入 / 做多 BTCUSDT</button></div>
               </div>
             </form>
 
             <form class="order-form" data-order-form data-dock-exec="longbridge" onsubmit="return false" hidden>
+              <div class="symbol-picker">
+                <button class="symbol-trigger" type="button" data-symbol-trigger="longbridge" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="venue-icon">L</span>
+                  <span class="symbol-main" data-symbol-name>0700.HK</span>
+                  <span class="symbol-sub" data-symbol-sub>港股 · 腾讯控股</span>
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div class="symbol-menu" data-symbol-menu="longbridge" role="listbox" aria-label="选择标的" hidden>
+                  <div class="am-title">标的</div>
+                <button class="symbol-option" type="button" role="option" data-symbol="0700.HK" aria-selected="true"><span class="so-main">0700.HK</span><span class="so-sub">港股 · 腾讯控股</span><span class="check">✓</span></button>
+                <button class="symbol-option" type="button" role="option" data-symbol="9988.HK" aria-selected="false"><span class="so-main">9988.HK</span><span class="so-sub">港股 · 阿里巴巴</span><span class="check"></span></button>
+                </div>
+              </div>
+
               <div class="type-seg" role="tablist" aria-label="订单类型">
                 <button type="button" role="tab">市价</button>
                 <button class="on" type="button" role="tab">限价</button>
@@ -877,31 +1052,38 @@
                 <button class="buy on" type="button">买入</button>
                 <button class="sell" type="button">卖出</button>
               </div>
-              <label class="field"><span class="fl">限价</span><input value="380.20" inputmode="decimal" aria-label="限价"><span class="unit">HKD</span></label>
+              <label class="field"><span class="fl">限价</span><input value="380.20" inputmode="decimal" aria-label="限价" data-price><span class="unit" data-price-unit>HKD</span></label>
               <div class="size-box">
                 <div class="size-top"><span class="sl">订单数量</span><button class="toggle" type="button">股</button></div>
-                <div class="size-input"><input value="100" inputmode="decimal" aria-label="订单数量"><span class="u">股</span></div>
-                <div class="size-sub">≈ HK$38,020 · 可用 HK$38,020</div>
+                <div class="size-input"><input value="100" inputmode="decimal" aria-label="订单数量" data-size><span class="u" data-size-unit>股</span></div>
+                <div class="size-sub" data-size-sub>≈ HK$38,020 · 可用 HK$38,020</div>
                 <div class="quick"><button type="button">100</button><button type="button">500</button><button type="button">1,000</button><button type="button">最大</button></div>
                 <div class="slider"><div class="track"><span class="knob"></span></div><span class="pct">18%</span></div>
               </div>
               <div class="opt-grid">
-                <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>止盈/止损</span><span class="right">关闭 <button class="switch" type="button" aria-label="止盈止损"></button></span></div>
+                <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>止盈/止损</span><span class="right"><span data-tpsl-label="longbridge">关闭</span> <button class="switch" type="button" data-tpsl-toggle="longbridge" aria-pressed="false" aria-label="止盈止损"></button></span></div>
                 <div class="opt-row"><span class="opt-l"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>订单选项</span><span class="right">TIF DAY</span></div>
               </div>
 
+              <div class="tpsl-panel" data-tpsl-panel="longbridge" hidden>
+                <div class="tpsl-head">止盈 / 止损 <span>触发后市价</span></div>
+                <div class="tpsl-fields">
+                  <label class="tpsl-field"><span>止盈</span><input value="390.00" inputmode="decimal" aria-label="止盈价" data-tp><span class="unit">HKD</span></label>
+                  <label class="tpsl-field"><span>止损</span><input value="370.00" inputmode="decimal" aria-label="止损价" data-sl><span class="unit">HKD</span></label>
+                </div>
+              </div>
               <aside class="order-book" aria-label="盘口">
-                <div class="ob-head"><b>盘口</b><span>0700.HK · HKD</span></div>
-                <div class="ob-cols"><span>价格</span><span>数量(手)</span></div>
-                <div class="ob-asks">
+                <div class="ob-head"><b>盘口</b><span data-book-head>0700.HK · HKD</span></div>
+                <div class="ob-cols"><span>价格</span><span data-book-cols>数量(手)</span></div>
+                <div class="ob-asks" data-book-asks>
                   <div class="ob-row"><i class="ob-depth ask" style="width:30%"></i><span class="ob-price ask">380.80</span><span class="ob-size">12 手</span></div>
                   <div class="ob-row"><i class="ob-depth ask" style="width:20%"></i><span class="ob-price ask">380.70</span><span class="ob-size">8 手</span></div>
                   <div class="ob-row"><i class="ob-depth ask" style="width:62%"></i><span class="ob-price ask">380.60</span><span class="ob-size">20 手</span></div>
                   <div class="ob-row"><i class="ob-depth ask" style="width:44%"></i><span class="ob-price ask">380.50</span><span class="ob-size">15 手</span></div>
                   <div class="ob-row"><i class="ob-depth ask" style="width:16%"></i><span class="ob-price ask">380.40</span><span class="ob-size">6 手</span></div>
                 </div>
-                <div class="ob-mid"><b>380.20</b><span>价差 0.20 · 0.053%</span></div>
-                <div class="ob-bids">
+                <div class="ob-mid"><b data-book-mid>380.20</b><span data-book-spread>价差 0.20 · 0.053%</span></div>
+                <div class="ob-bids" data-book-bids>
                   <div class="ob-row"><i class="ob-depth bid" style="width:54%"></i><span class="ob-price bid">380.20</span><span class="ob-size">18 手</span></div>
                   <div class="ob-row"><i class="ob-depth bid" style="width:26%"></i><span class="ob-price bid">380.10</span><span class="ob-size">9 手</span></div>
                   <div class="ob-row"><i class="ob-depth bid" style="width:70%"></i><span class="ob-price bid">380.00</span><span class="ob-size">25 手</span></div>
@@ -917,7 +1099,7 @@
                   <span class="k">可用</span><span class="v">HK$38,020</span>
                   <span class="k">当前仓位</span><span class="v">100 股 · LONG</span>
                 </div>
-                <div class="submit-row"><button class="submit" type="submit">买入 0700.HK</button></div>
+                <div class="submit-row"><button class="submit" type="submit" data-submit>买入 0700.HK</button></div>
               </div>
             </form>
           </div>
@@ -931,7 +1113,6 @@
         </button>
         <div class="dock-tabs" role="tablist" aria-label="交易面板视图">
           <button class="dock-tab" type="button" role="tab" id="dock-tab-order" aria-selected="true" aria-controls="dock-pane-order" data-dock-tab="order">下单<span class="dock-dot" data-dock-alert aria-hidden="true"></span></button>
-          <button class="dock-tab" type="button" role="tab" id="dock-tab-balance" aria-selected="false" aria-controls="dock-pane-balance" data-dock-tab="balance">余额</button>
           <button class="dock-tab" type="button" role="tab" id="dock-tab-positions" aria-selected="false" aria-controls="dock-pane-positions" data-dock-tab="positions">持仓</button>
           <button class="dock-tab" type="button" role="tab" id="dock-tab-orders" aria-selected="false" aria-controls="dock-pane-orders" data-dock-tab="orders">挂单</button>
         </div>
@@ -1021,6 +1202,57 @@
       setText('[data-fills-count]', `${visibleRecords('[data-fills-list]')} 笔`);
     };
 
+    const RECORD_FILTERS = {
+      history: { status: 'all', side: 'all', symbol: 'all', date: 'all' },
+      fills: { side: 'all', symbol: 'all', liquidity: 'all', date: 'all' },
+    };
+    const FILTER_LABELS = {
+      all: '全部', filled: '已成交', canceled: '已撤销', buy: '买入', sell: '卖出',
+      BTCUSDT: 'BTCUSDT', ETHUSDT: 'ETHUSDT', '0700.HK': '0700.HK',
+      today: '今天', '7d': '近 7 天', maker: 'Maker', taker: 'Taker',
+    };
+    const TODAY = '2026-09-30';
+    const WEEK_AGO = '2026-09-24';
+    const RECORD_PAGES = [
+      { key: 'history', list: '[data-history-list]', empty: '[data-history-empty]' },
+      { key: 'fills', list: '[data-fills-list]', empty: '[data-fills-empty]' },
+    ];
+
+    const recordMatches = (page, card) => {
+      const f = RECORD_FILTERS[page];
+      if (f.side !== 'all' && card.dataset.side !== f.side) return false;
+      if (f.symbol !== 'all' && card.dataset.symbol !== f.symbol) return false;
+      if (f.status !== undefined && f.status !== 'all' && card.dataset.status !== f.status) return false;
+      if (f.liquidity !== undefined && f.liquidity !== 'all' && card.dataset.liquidity !== f.liquidity) return false;
+      if (f.date !== 'all') {
+        if (!card.dataset.date) return false;
+        if (f.date === 'today' && card.dataset.date !== TODAY) return false;
+        if (f.date === '7d' && card.dataset.date < WEEK_AGO) return false;
+      }
+      return true;
+    };
+
+    const refreshRecords = () => {
+      RECORD_PAGES.forEach(({ key, list, empty }) => {
+        const root = document.querySelector(list);
+        if (root === null) return;
+        let visible = 0;
+        root.querySelectorAll('.record-card').forEach((card) => {
+          const match = selectedAccounts.has(card.dataset.account) && recordMatches(key, card);
+          card.hidden = !match;
+          if (match) visible += 1;
+        });
+        const emptyEl = document.querySelector(empty);
+        if (emptyEl !== null) emptyEl.hidden = visible !== 0;
+      });
+    };
+
+    const updateFilterClear = (page) => {
+      const clear = document.querySelector(`[data-filter-clear="${page}"]`);
+      if (clear === null) return;
+      clear.hidden = Object.values(RECORD_FILTERS[page]).every((value) => value === 'all');
+    };
+
     const updateOpenKpi = () => {
       let open = 0;
       let queued = 0;
@@ -1060,10 +1292,12 @@
     const applyAccounts = () => {
       const key = accountKey();
       document.querySelectorAll('[data-account]').forEach((row) => {
+        if (row.classList.contains('record-card')) return;
         const visible = selectedAccounts.has(row.dataset.account);
         const approvalRow = row.hasAttribute('data-approval-order-row');
         row.hidden = !visible || (approvalRow && !pendingApproval);
       });
+      refreshRecords();
       if (accountCount !== null) accountCount.textContent = `${selectedAccounts.size} 个账户`;
       document.querySelectorAll('[data-account-dot]').forEach((dot) => {
         dot.classList.toggle('off', !selectedAccounts.has(dot.dataset.accountDot));
@@ -1278,6 +1512,235 @@
       });
     });
 
+    // ── 订单历史 / 成交历史的本地过滤器 ───────────────────────────────
+    const filterButtons = Array.from(document.querySelectorAll('[data-filter-btn]'));
+    const filterPops = Array.from(document.querySelectorAll('[data-filter-pop]'));
+
+    const closeFilterMenus = () => {
+      filterButtons.forEach((button) => button.setAttribute('aria-expanded', 'false'));
+      filterPops.forEach((pop) => { pop.hidden = true; });
+    };
+
+    const openFilterMenu = (button, pop) => {
+      closeFilterMenus();
+      pop.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      const rect = button.getBoundingClientRect();
+      const width = pop.offsetWidth;
+      const height = pop.offsetHeight;
+      const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8);
+      const below = rect.bottom + 6;
+      const top = below + height > window.innerHeight - 8 ? Math.max(8, rect.top - height - 6) : below;
+      pop.style.left = `${left}px`;
+      pop.style.top = `${top}px`;
+    };
+
+    filterButtons.forEach((button) => {
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const pop = filterPops.find((item) => item.dataset.filterPop === button.dataset.filterBtn);
+        if (pop === undefined) return;
+        if (pop.hidden) openFilterMenu(button, pop);
+        else closeFilterMenus();
+      });
+    });
+
+    document.querySelectorAll('[data-filter-value]').forEach((option) => {
+      option.addEventListener('click', () => {
+        const pop = option.closest('[data-filter-pop]');
+        if (pop === null) return;
+        const key = pop.dataset.filterPop;
+        const [page, field] = key.split('-');
+        const value = option.dataset.filterValue;
+        RECORD_FILTERS[page][field] = value;
+        const button = document.querySelector(`[data-filter-btn="${key}"]`);
+        if (button !== null) {
+          const label = button.querySelector('[data-filter-label]');
+          if (label !== null) label.textContent = FILTER_LABELS[value] ?? value;
+          button.classList.toggle('on', value !== 'all');
+        }
+        pop.querySelectorAll('[data-filter-value]').forEach((item) => {
+          const selected = item.dataset.filterValue === value;
+          item.setAttribute('aria-selected', String(selected));
+          const check = item.querySelector('.check');
+          if (check !== null) check.textContent = selected ? '✓' : '';
+        });
+        closeFilterMenus();
+        refreshRecords();
+        updateCounts();
+        updateFilterClear(page);
+      });
+    });
+
+    document.querySelectorAll('[data-filter-clear]').forEach((clear) => {
+      clear.addEventListener('click', () => {
+        const page = clear.dataset.filterClear;
+        Object.keys(RECORD_FILTERS[page]).forEach((field) => { RECORD_FILTERS[page][field] = 'all'; });
+        document.querySelectorAll(`[data-filter-btn^="${page}-"]`).forEach((button) => {
+          const label = button.querySelector('[data-filter-label]');
+          if (label !== null) label.textContent = FILTER_LABELS.all;
+          button.classList.remove('on');
+          button.setAttribute('aria-expanded', 'false');
+        });
+        document.querySelectorAll(`[data-filter-pop^="${page}-"]`).forEach((pop) => {
+          pop.hidden = true;
+          pop.querySelectorAll('[data-filter-value]').forEach((item) => {
+            const selected = item.dataset.filterValue === 'all';
+            item.setAttribute('aria-selected', String(selected));
+            const check = item.querySelector('.check');
+            if (check !== null) check.textContent = selected ? '✓' : '';
+          });
+        });
+        refreshRecords();
+        updateCounts();
+        updateFilterClear(page);
+      });
+    });
+
+    // ── 下单标的与止盈止损 ───────────────────────────────────────────
+    const SYMBOLS = {
+      binance: {
+        BTCUSDT: {
+          name: 'BTCUSDT', sub: 'BTC 永续', price: '68,420.5', priceUnit: 'USDT', qty: '0.05', qtyUnit: 'BTC',
+          sizeSub: '≈ $3,421.03 · 可用 0.1204 BTC', quick: ['$25', '$50', '$100', '$250'],
+          summary: ['$3,421.03', '$342.10', '$61,208.4', '0.05 BTC · LONG'], submit: '买入 / 做多 BTCUSDT',
+          tp: '68,900.0', sl: '67,800.0',
+          book: {
+            head: 'BTCUSDT · USDT', col2: '数量', mid: '68,420.5', spread: '价差 1.0 · 0.001%',
+            asks: [['68,425.0','0.120',28],['68,424.0','0.340',56],['68,423.0','0.080',18],['68,422.0','0.510',72],['68,421.0','0.190',36]],
+            bids: [['68,420.0','0.260',44],['68,419.0','0.150',24],['68,418.0','0.420',68],['68,417.0','0.090',16],['68,416.0','0.330',52]],
+          },
+        },
+        ETHUSDT: {
+          name: 'ETHUSDT', sub: 'ETH 永续', price: '3,542.8', priceUnit: 'USDT', qty: '1.20', qtyUnit: 'ETH',
+          sizeSub: '≈ $4,251.36 · 可用 2.4000 ETH', quick: ['$100', '$250', '$500', '$1,000'],
+          summary: ['$4,251.36', '$425.14', '$2,884.2', '1.20 ETH · LONG'], submit: '买入 / 做多 ETHUSDT',
+          tp: '3,620.0', sl: '3,410.0',
+          book: {
+            head: 'ETHUSDT · USDT', col2: '数量', mid: '3,542.8', spread: '价差 0.4 · 0.011%',
+            asks: [['3,543.2','2.40',32],['3,543.6','5.10',60],['3,544.0','1.80',24],['3,544.4','7.20',78],['3,544.8','3.40',42]],
+            bids: [['3,542.4','4.20',48],['3,542.0','2.60',30],['3,541.6','6.80',74],['3,541.2','1.40',18],['3,540.8','5.60',62]],
+          },
+        },
+      },
+      longbridge: {
+        '0700.HK': {
+          name: '0700.HK', sub: '港股 · 腾讯控股', price: '380.20', priceUnit: 'HKD', qty: '100', qtyUnit: '股',
+          sizeSub: '≈ HK$38,020 · 可用 HK$38,020', quick: ['100', '500', '1,000', '最大'],
+          summary: ['HK$38,020.00', 'HK$5.00', 'HK$38,020', '100 股 · LONG'], submit: '买入 0700.HK',
+          tp: '390.00', sl: '370.00',
+          book: {
+            head: '0700.HK · HKD', col2: '数量(手)', mid: '380.20', spread: '价差 0.20 · 0.053%',
+            asks: [['380.80','12 手',30],['380.70','8 手',20],['380.60','20 手',62],['380.50','15 手',44],['380.40','6 手',16]],
+            bids: [['380.20','18 手',54],['380.10','9 手',26],['380.00','25 手',70],['379.90','11 手',30],['379.80','7 手',18]],
+          },
+        },
+        '9988.HK': {
+          name: '9988.HK', sub: '港股 · 阿里巴巴', price: '82.35', priceUnit: 'HKD', qty: '500', qtyUnit: '股',
+          sizeSub: '≈ HK$41,175 · 可用 HK$41,175', quick: ['500', '1,000', '2,000', '最大'],
+          summary: ['HK$41,175.00', 'HK$6.00', 'HK$41,175', '500 股 · LONG'], submit: '买入 9988.HK',
+          tp: '84.80', sl: '79.20',
+          book: {
+            head: '9988.HK · HKD', col2: '数量(手)', mid: '82.35', spread: '价差 0.05 · 0.061%',
+            asks: [['82.45','40 手',34],['82.40','22 手',20],['82.35','65 手',68],['82.30','18 手',16],['82.25','30 手',44]],
+            bids: [['82.30','28 手',46],['82.25','12 手',20],['82.20','55 手',72],['82.15','16 手',26],['82.10','34 手',52]],
+          },
+        },
+      },
+    };
+
+    const renderBookRows = (rows, side) => rows.map(([price, size, depth]) =>
+      `<div class="ob-row"><i class="ob-depth ${side}" style="width:${depth}%"></i><span class="ob-price ${side}">${price}</span><span class="ob-size">${size}</span></div>`
+    ).join('');
+
+    const applySymbol = (exec, symbol) => {
+      const data = SYMBOLS[exec]?.[symbol];
+      const form = document.querySelector(`[data-order-form][data-dock-exec="${exec}"]`);
+      if (data === undefined || form === null) return;
+      const set = (selector, value) => { const el = form.querySelector(selector); if (el !== null) el.textContent = value; };
+      const input = (selector, value) => { const el = form.querySelector(selector); if (el !== null) el.value = value; };
+      set('[data-symbol-name]', data.name);
+      set('[data-symbol-sub]', data.sub);
+      input('[data-price]', data.price);
+      set('[data-price-unit]', data.priceUnit);
+      input('[data-size]', data.qty);
+      set('[data-size-unit]', data.qtyUnit);
+      set('[data-size-sub]', data.sizeSub);
+      form.querySelectorAll('.quick button').forEach((button, index) => { button.textContent = data.quick[index]; });
+      form.querySelectorAll('.summary .v').forEach((el, index) => { el.textContent = data.summary[index]; });
+      set('[data-submit]', data.submit);
+      input('[data-tp]', data.tp);
+      input('[data-sl]', data.sl);
+      set('[data-book-head]', data.book.head);
+      set('[data-book-cols]', data.book.col2);
+      set('[data-book-mid]', data.book.mid);
+      set('[data-book-spread]', data.book.spread);
+      const asks = form.querySelector('[data-book-asks]');
+      const bids = form.querySelector('[data-book-bids]');
+      if (asks !== null) asks.innerHTML = renderBookRows(data.book.asks, 'ask');
+      if (bids !== null) bids.innerHTML = renderBookRows(data.book.bids, 'bid');
+      const menu = document.querySelector(`[data-symbol-menu="${exec}"]`);
+      if (menu !== null) {
+        menu.querySelectorAll('[data-symbol]').forEach((option) => {
+          const selected = option.dataset.symbol === symbol;
+          option.setAttribute('aria-selected', String(selected));
+          const check = option.querySelector('.check');
+          if (check !== null) check.textContent = selected ? '✓' : '';
+        });
+      }
+      const trigger = document.querySelector(`[data-symbol-trigger="${exec}"]`);
+      trigger?.setAttribute('aria-label', `标的：${data.name}，${data.sub}`);
+    };
+
+    const symbolTriggers = Array.from(document.querySelectorAll('[data-symbol-trigger]'));
+    const symbolMenus = Array.from(document.querySelectorAll('[data-symbol-menu]'));
+    const closeSymbolMenus = () => {
+      symbolMenus.forEach((menu) => { menu.hidden = true; });
+      symbolTriggers.forEach((trigger) => trigger.setAttribute('aria-expanded', 'false'));
+    };
+    const openSymbolMenu = (trigger, menu) => {
+      closeSymbolMenus();
+      menu.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      const rect = trigger.getBoundingClientRect();
+      const width = menu.offsetWidth;
+      const height = menu.offsetHeight;
+      const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8);
+      const top = Math.min(rect.bottom + 6, window.innerHeight - height - 8);
+      menu.style.left = `${left}px`;
+      menu.style.top = `${Math.max(8, top)}px`;
+    };
+    symbolTriggers.forEach((trigger) => {
+      trigger.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const menu = symbolMenus.find((item) => item.dataset.symbolMenu === trigger.dataset.symbolTrigger);
+        if (menu === undefined) return;
+        if (menu.hidden) openSymbolMenu(trigger, menu);
+        else closeSymbolMenus();
+      });
+    });
+    document.querySelectorAll('[data-symbol]').forEach((option) => {
+      option.addEventListener('click', () => {
+        const menu = option.closest('[data-symbol-menu]');
+        if (menu === null) return;
+        applySymbol(menu.dataset.symbolMenu, option.dataset.symbol);
+        closeSymbolMenus();
+      });
+    });
+
+    document.querySelectorAll('[data-tpsl-toggle]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const exec = button.dataset.tpslToggle;
+        const on = !button.classList.contains('on');
+        button.classList.toggle('on', on);
+        button.setAttribute('aria-pressed', String(on));
+        const panel = document.querySelector(`[data-tpsl-panel="${exec}"]`);
+        if (panel !== null) panel.hidden = !on;
+        const label = document.querySelector(`[data-tpsl-label="${exec}"]`);
+        if (label !== null) label.textContent = on ? '已开启' : '关闭';
+      });
+    });
+
     // ── 头部菜单 / 复制 / 主题 ───────────────────────────────────────
     const headerButtons = Array.from(document.querySelectorAll('[data-header-menu]'));
     const headerPopovers = Array.from(document.querySelectorAll('[data-header-popover]'));
@@ -1304,15 +1767,19 @@
       if (event.target.closest('.head-actions') === null) closeHeaderMenus();
       if (event.target.closest('.account-filter') === null) closeAccountMenu();
       if (event.target.closest('.executor-picker') === null) closeExecutorMenu();
+      if (event.target.closest('.filter-menu') === null) closeFilterMenus();
+      if (event.target.closest('.symbol-picker') === null) closeSymbolMenus();
     });
-    window.addEventListener('resize', () => { closeAccountMenu(); closeExecutorMenu(); });
-    window.addEventListener('scroll', () => { closeAccountMenu(); closeExecutorMenu(); }, true);
+    window.addEventListener('resize', () => { closeAccountMenu(); closeExecutorMenu(); closeFilterMenus(); closeSymbolMenus(); });
+    window.addEventListener('scroll', () => { closeAccountMenu(); closeExecutorMenu(); closeFilterMenus(); closeSymbolMenus(); }, true);
 
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       closeHeaderMenus();
       closeAccountMenu();
       closeExecutorMenu();
+      closeFilterMenus();
+      closeSymbolMenus();
     });
 
     document.querySelector('[data-copy]')?.addEventListener('click', (event) => {
@@ -1327,6 +1794,10 @@
       }, 1200);
     });
 
+    updateFilterClear('history');
+    updateFilterClear('fills');
+    applySymbol('binance', 'BTCUSDT');
+    applySymbol('longbridge', '0700.HK');
     applyAccounts();
     applyExecutors();
     if (new URLSearchParams(location.search).get('theme') === 'light') root.dataset.theme = 'light';
