@@ -36,7 +36,12 @@ export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSes
   }, [executorSessionId, nonce]);
 
   if (error !== undefined) {
-    if (fallback !== undefined) return <>{fallback}</>;
+    if (fallback !== undefined) return (
+      <>
+        <p className="dsh-invest-executor-session-page-error" role="status">迁移后的执行会话读取失败（{error}），当前显示旧详情。</p>
+        {fallback}
+      </>
+    );
     return (
       <div className="dsh-invest-executor-session-page-error" role="alert">
         <p>执行会话读取失败：{error}</p>

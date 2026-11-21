@@ -94,5 +94,3 @@ DSH_E2E_KEEP=1 pnpm run e2e:run
 
 截图和 HTML 报告在 `artifacts/e2e/`（已 gitignore；CI 作为 artifact 上传）。
 本地失败时会保留 Playwright trace；截图与 HTML 报告同在 `artifacts/e2e/`。
-
-- **US-EXEC-UI 执行会话五 tab / 折叠 / 审批**：旧详情入口切到新 surface；三宽度截图与无横向溢出断言。
