@@ -59,6 +59,8 @@ export function createClock(options: ClockOptions = {}): Clock {
   let lastAt = -1;
   let pending: { cause: 'schedule' | 'bar'; scheduledAt: number; count: number; bars: number } | undefined;
   let episodeReported = false;
+  let active: Promise<void> | undefined;
+  let restartAt: number | undefined;
 
   function clearTimer(): void {
     if (timer !== undefined) {
@@ -74,22 +76,26 @@ export function createClock(options: ClockOptions = {}): Clock {
     timer = timers.setTimer(onTimer, delay);
   }
 
-  async function runTick(tick: ExecutorClockTick): Promise<void> {
-    busy = true;
-    episodeReported = false;
-    try {
-      await handlers?.onTick(tick);
-      lastAt = tick.at;
-    } catch {
-      // clock 不拥有 loop 的错误策略；onTick 的拒绝已被吞掉，timer 继续。
-    } finally {
-      busy = false;
-      const next = pending;
-      pending = undefined;
-      if (next !== undefined && status === 'running' && !stopping) {
-        deliver(next.cause, next.scheduledAt, next.bars, next.count);
+  function runTick(tick: ExecutorClockTick): void {
+    const promise = (async () => {
+      busy = true;
+      episodeReported = false;
+      try {
+        await handlers?.onTick(tick);
+        lastAt = tick.at;
+      } catch {
+        // clock 不拥有 loop 的错误策略；onTick 的拒绝已被吞掉，timer 继续。
+      } finally {
+        busy = false;
+        const next = pending;
+        pending = undefined;
+        if (next !== undefined && status === 'running' && !stopping) {
+          deliver(next.cause, next.scheduledAt, next.bars, next.count);
+        }
       }
-    }
+    })();
+    active = promise;
+    void promise.finally(() => { if (active === promise) active = undefined; });
   }
 
   function deliver(
@@ -107,7 +113,7 @@ export function createClock(options: ClockOptions = {}): Clock {
       coalescedCount,
       barCount,
     };
-    void runTick(tick);
+    runTick(tick);
   }
 
   function coalesce(cause: 'schedule' | 'bar', scheduledAt: number): void {
@@ -131,8 +137,10 @@ export function createClock(options: ClockOptions = {}): Clock {
     }
     nextAt = resolved!.nextAfter(Math.max(current, due));
     arm();
+    const cause = due === restartAt ? 'restart' : 'schedule';
+    restartAt = undefined;
     if (busy) coalesce('schedule', due);
-    else deliver('schedule', due);
+    else deliver(cause, due);
   }
 
   return {
@@ -150,7 +158,16 @@ export function createClock(options: ClockOptions = {}): Clock {
         if (error instanceof ClockError) throw error;
         throw new ClockError('invalid-schedule', error instanceof Error ? error.message : String(error), { cause: error });
       }
-      const first = candidate.nextAfter(now());
+      const current = now();
+      let first: number | undefined;
+      if (startOptions.catchUp !== false && startOptions.lastTickAt !== undefined) {
+        const missed = candidate.nextAfter(startOptions.lastTickAt);
+        if (missed !== undefined && missed <= current) {
+          first = missed;
+          restartAt = missed;
+        }
+      }
+      first ??= candidate.nextAfter(Math.max(current, startOptions.lastTickAt ?? current));
       if (first === undefined) throw new ClockError('invalid-schedule', 'schedule has no future occurrence');
       schedule = candidate.schedule;
       handlers = nextHandlers;
@@ -164,8 +181,9 @@ export function createClock(options: ClockOptions = {}): Clock {
       stopping = true;
       clearTimer();
       nextAt = undefined;
+      pending = undefined;
       const promise = (async () => {
-        if (busy) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        await active;
         status = 'stopped';
       })();
       stopPromise = promise;
