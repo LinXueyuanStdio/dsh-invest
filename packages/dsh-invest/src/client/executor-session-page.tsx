@@ -18,6 +18,56 @@ export interface ExecutorSessionPageProps {
   readonly t?: Translate;
 }
 
+/**
+ * 首次读取会话的骨架。页面栈的背景是宿主 elevated surface，旧实现只画一行
+ * 继承色的文字，深色主题下会变成白底白字。骨架沿用会话自己的布局与主题令牌，
+ * 让「正在加载」看起来是页面正在成形，而不是空白。
+ */
+function ExecutorSessionLoading({ t, onBack }: { readonly t: Translate; readonly onBack?: (() => void) | undefined }): ReactElement {
+  const label = t('executor.page.loading');
+  return (
+    <div className="dsh-invest-executor-session-loading" data-executor-session-loading aria-busy="true">
+      <header className="dsh-invest-executor-session-loading-header">
+        <div className="dsh-invest-executor-session-loading-title-row">
+          {onBack === undefined ? null : (
+            <button className="dsh-invest-executor-session-loading-back" type="button" data-loading-back onClick={onBack} aria-label={t('back')} title={t('back')}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M19 12H5M11 18l-6-6 6-6" />
+              </svg>
+            </button>
+          )}
+          <span className="dsh-invest-executor-session-loading-title" aria-hidden="true" />
+          <span className="dsh-invest-executor-session-loading-pill is-short" aria-hidden="true" />
+          <span className="dsh-invest-executor-session-loading-pill" aria-hidden="true" />
+        </div>
+        <div className="dsh-invest-executor-session-loading-tabs" aria-hidden="true">
+          <span className="dsh-invest-executor-session-loading-tab is-active" />
+          <span className="dsh-invest-executor-session-loading-tab is-wide" />
+          <span className="dsh-invest-executor-session-loading-tab" />
+          <span className="dsh-invest-executor-session-loading-tab is-narrow" />
+        </div>
+      </header>
+      <div className="dsh-invest-executor-session-loading-body">
+        <div className="dsh-invest-executor-session-loading-status" role="status" aria-live="polite">
+          <span className="dsh-invest-executor-session-loading-dot" aria-hidden="true" />
+          <span>{label}</span>
+        </div>
+        <div className="dsh-invest-executor-session-loading-flow" aria-hidden="true">
+          <span className="dsh-invest-executor-session-loading-bubble is-start is-tall" />
+          <span className="dsh-invest-executor-session-loading-bubble is-end" />
+          <span className="dsh-invest-executor-session-loading-bubble is-start is-wide" />
+        </div>
+      </div>
+      <div className="dsh-invest-executor-session-loading-dock" aria-hidden="true">
+        <span className="dsh-invest-executor-session-loading-dock-chip is-active" />
+        <span className="dsh-invest-executor-session-loading-dock-chip" />
+        <span className="dsh-invest-executor-session-loading-dock-chip is-short" />
+        <span className="dsh-invest-executor-session-loading-dock-tail" />
+      </div>
+    </div>
+  );
+}
+
 export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSessionPageProps): ReactElement {
   /* 下面这三条文案是页面外壳的；正文的 t 由 SessionShell 再收一次并下传。 */
   const translate = t ?? fallbackTranslate;
@@ -204,7 +254,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
   }
 
   if (view === undefined || ui === undefined) {
-    return <p className="dsh-invest-executor-session-page-loading">{translate('executor.page.loading')}</p>;
+    return <ExecutorSessionLoading t={translate} onBack={onBack} />;
   }
 
   const onUi = (action: SessionUiAction): void => { setUi((current) => current === undefined ? current : reduceSessionUi(current, action)); };

@@ -1624,7 +1624,7 @@ export const DICT_ZH = {
    * 执行会话整页（`executor-session-page.tsx` 的读取/失败/重试外壳）。
    * 正文的字典由三个 executor 包各自持有，注册时并进同一个命名空间。
    */
-  'executor.page.loading': '正在读取执行会话…',
+  'executor.page.loading': '正在加载执行会话…',
   'executor.page.loadFailed': '执行会话读取失败：{error}',
   'executor.page.fallbackNotice': '执行会话读取失败（{error}），当前显示旧详情。',
   'executor.page.equityFailed': '读取权益曲线失败（HTTP {status}）',
