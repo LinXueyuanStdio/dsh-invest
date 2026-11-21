@@ -122,7 +122,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   ) : PluginTab === undefined ? (
     chat
   ) : (
-    <PluginTab view={view} selectedAccountIds={ui.selectedAccountIds} />
+    <PluginTab view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { stats: props.tradeStats })} />
   );
   const dockBody = ui.dockTab === 'order' ? dock.order : ui.dockTab === 'positions' ? dock.positions : dock.orders;
   return (

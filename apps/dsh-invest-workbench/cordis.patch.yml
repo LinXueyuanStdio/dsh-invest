@@ -35,6 +35,9 @@
       name: dsh-invest-market
     - id: dsh-invest-pine
       name: dsh-invest-pine
+    # 执行会话的「交易动态」页签:只注册一个页签,不改核心。
+    - id: dsh-invest-executor-context
+      name: dsh-invest-executor-context
 
     # ── A 股 / 场内 ETF:交易所官方与公开行情 ────────────────────────────────
     - id: dsh-invest-provider-tencent-finance
