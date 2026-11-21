@@ -212,7 +212,7 @@ function fillRow(event: ActivityEventView, view: ExecutorSessionView, data: Reco
   };
 }
 
-function activityRow(event: ActivityEventView, view: ExecutorSessionView): ChatRow | undefined {
+function activityRow(event: ActivityEventView, view: ExecutorSessionView, results: ReadonlyMap<string, string>): ChatRow | undefined {
   const data = objectOf(event.data) ?? {};
   const base = { id: `event:${String(event.seq)}`, time: event.time };
   if (event.type === 'title/title') return undefined;
@@ -268,11 +268,17 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView): ChatR
       const executorId = text(target?.['executorId']) || text(data['executorId']);
       const executor = executorId === '' ? '' : executorOf(view, executorId);
       const admission = text(data['admission']);
+      const resultStatus = results.get(text(data['actionId']));
+      const result = resultStatus === undefined ? undefined : {
+        label: ACTION_RESULT_LABEL[resultStatus] ?? '已处理',
+        tone: resultStatus === 'rejected' ? 'bad' as const : resultStatus === 'accepted' ? 'ok' as const : 'warn' as const,
+      };
       return {
         ...base,
         kind: actor === 'human' ? 'user' : 'agent',
         title: actor === 'human' ? actionName(name) : `${actorText(actor)} ${actionName(name)}`,
         event: '动作',
+        ...(result === undefined ? {} : { status: result }),
         meta: metaOf([
           ...(executor === '' ? [] : [executor]),
           ...(admission === '' ? [] : [`准入 ${admissionText(admission)}`]),
@@ -283,15 +289,8 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView): ChatR
         actionId: text(data['actionId']),
       };
     }
-    case 'action/result': {
-      const status = text(data['status']);
-      return {
-        ...base, kind: 'agent', title: `动作${ACTION_RESULT_LABEL[status] ?? '已处理'}`, event: '动作',
-        status: { label: ACTION_RESULT_LABEL[status] ?? '已处理', tone: status === 'rejected' ? 'bad' : status === 'accepted' ? 'ok' : 'warn' },
-        ...(status === 'rejected' ? { body: '动作被拒绝，没有提交给执行器。' } : {}),
-        ...(text(data['actionId']) === '' ? {} : { meta: [text(data['actionId'])] }),
-      };
-    }
+    // 动作结果并回 action/call 的状态,不再单独占一张“动作已受理”卡片。
+    case 'action/result': return undefined;
     case 'risk/assess': {
       const verdict = text(data['verdict']);
       const reason = text(data['reason']);
@@ -414,8 +413,15 @@ export function buildChatRows(view: ExecutorSessionView, selectedAccountIds: rea
   const approvals = new Map<string, ChatRow>();
   for (const approval of view.approvals) approvals.set(approval.actionId, approvalRow(approval, view));
   if ((view.activity ?? []).length > 0) {
+    const results = new Map<string, string>();
+    for (const event of view.activity) {
+      if (event.type !== 'action/result') continue;
+      const data = objectOf(event.data) ?? {};
+      const actionId = text(data['actionId']);
+      if (actionId !== '' && text(data['status']) !== '') results.set(actionId, text(data['status']));
+    }
     const rows = (view.activity ?? []).filter(keep)
-      .map((event) => activityRow(event, view))
+      .map((event) => activityRow(event, view, results))
       .filter((row): row is ChatRow => row !== undefined);
     const seen = new Set(rows.map((row) => row.actionId).filter((id): id is string => id !== undefined));
     for (const [actionId, row] of approvals) if (!seen.has(actionId)) rows.push(row);
