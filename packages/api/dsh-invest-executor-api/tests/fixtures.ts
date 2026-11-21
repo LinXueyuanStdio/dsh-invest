@@ -55,3 +55,45 @@ export const projected: ProjectedSession = {
     lastTickAt: 59_000, lastCause: 'bar', coalescedCount: 1, barCount: 2,
   },
 };
+
+import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
+import type { BridgeResult, ExecutorBridge } from 'dsh-invest-executor-bridge';
+import type { ActionCall, ActionListing } from 'dsh-invest-executor';
+import type { ExecutorSessionRecord, ExecutorSessionSource } from '../src/source.ts';
+
+export function event(seq: number, type: string, data: unknown): ExecutorEvent {
+  return { seq, time: seq, type: type as ExecutorEvent['type'], data };
+}
+
+export function recordOf(events: readonly ExecutorEvent[]): ExecutorSessionRecord {
+  return {
+    id: header.executorSessionId,
+    header,
+    events(options) {
+      const fromSeq = options?.fromSeq ?? 1;
+      return (async function* replay() {
+        for (const item of events) if (item.seq >= fromSeq) yield item;
+      })();
+    },
+  };
+}
+
+export function sourceWith(record: ExecutorSessionRecord): ExecutorSessionSource {
+  return { get: async (id) => (id === record.id ? record : undefined) };
+}
+
+export function bridgeOf(
+  actions: readonly ActionListing[],
+  result?: BridgeResult,
+): ExecutorBridge & { submits: ActionCall[] } {
+  const submits: ActionCall[] = [];
+  return {
+    submits,
+    listActions: () => actions,
+    inbox: () => [],
+    submit: async (call: ActionCall): Promise<BridgeResult> => {
+      submits.push(call);
+      return result ?? { ok: true, actionId: call.actionId, status: 'queued' };
+    },
+  };
+}
