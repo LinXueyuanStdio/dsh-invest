@@ -87,6 +87,11 @@ test.describe('US-EXEC-UI 执行会话五 tab / 折叠 / 审批', () => {
     await shell.locator('[data-dock-tab="orders"]').click();
     await shell.getByRole('tab', { name: '对话' }).click();
 
+    await shell.getByRole('button', { name: '暂停执行会话' }).click();
+    await expect(shell.locator('[data-session-status]')).toHaveAttribute('data-session-status', 'paused', { timeout: 10_000 });
+    await shell.getByRole('button', { name: '继续执行会话' }).click();
+    await expect(shell.locator('[data-session-status]')).toHaveAttribute('data-session-status', 'running', { timeout: 10_000 });
+
     for (const width of [1440, 1024, 390] as const) {
       await page.setViewportSize({ width, height: 1000 });
       await page.waitForTimeout(300);
@@ -94,5 +99,8 @@ test.describe('US-EXEC-UI 执行会话五 tab / 折叠 / 审批', () => {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, `no horizontal overflow at ${String(width)}`).toBeLessThanOrEqual(1);
     }
+
+    await shell.getByRole('button', { name: '停止执行会话' }).click();
+    await expect(shell.locator('[data-session-status]')).toHaveAttribute('data-session-status', 'stopped', { timeout: 10_000 });
   });
 });

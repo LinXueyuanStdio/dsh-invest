@@ -27,6 +27,7 @@ export interface ExecutorApiHostOptions {
   readonly newActionId?: () => string;
   readonly onError?: (error: unknown) => void;
   readonly decideApproval?: (executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
+  readonly controlSession?: (executorSessionId: string, action: 'pause' | 'resume' | 'stop') => boolean | Promise<boolean>;
 }
 
 export function createExecutorRouteHandler(
@@ -53,6 +54,14 @@ export function createExecutorRouteHandler(
         response.statusCode = decided ? 200 : 404;
         response.setHeader('content-type', 'application/json; charset=utf-8');
         response.end(JSON.stringify(decided ? { ok: true, outcome } : { code: 'approval-not-found', message: '没有等待中的审批' }));
+        return true;
+      }
+      const control = /^\/executor-sessions\/([^/]+)\/(pause|resume|stop)$/.exec(route);
+      if (control !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.controlSession !== undefined) {
+        const ok = await options.controlSession(decodeURIComponent(control[1]!), control[2] as 'pause' | 'resume' | 'stop');
+        response.statusCode = ok ? 200 : 409;
+        response.setHeader('content-type', 'application/json; charset=utf-8');
+        response.end(JSON.stringify(ok ? { ok: true } : { code: 'invalid-state', message: '当前状态不允许这个操作' }));
         return true;
       }
       const reply = await dispatch({
