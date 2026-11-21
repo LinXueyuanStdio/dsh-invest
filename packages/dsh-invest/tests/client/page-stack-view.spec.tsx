@@ -66,4 +66,29 @@ describe('PageStackView', () => {
     act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     expect(pages.stack()).toEqual([]);
   });
+
+  it('菜单/Modal 已经吃掉的那次 Esc 不退页', () => {
+    /*
+     * 宿主的 Menu 在 capture 阶段 `preventDefault()` 表示「这一下归我」。
+     * 页面栈的 Esc 在 bubble 阶段，必须尊重这个标记；否则在面包屑下拉里按
+     * Esc 会连整页一起退掉。
+     */
+    const pages = createPages();
+    pages.register({ kind: 'x', title: () => 'T', component: () => null });
+    act(() => { pages.open({ kind: 'x', params: {} }); pages.setSeat('tab'); });
+    renderView(createElement(PageStackView, { pages, t, seat: 'tab' }));
+    const swallowed = (event: KeyboardEvent): void => { if (event.key === 'Escape') event.preventDefault(); };
+    document.addEventListener('keydown', swallowed, true);
+    try {
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      expect(pages.stack()).toHaveLength(1);
+    } finally {
+      document.removeEventListener('keydown', swallowed, true);
+    }
+    // 没有菜单时同一次按键仍然退页。
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+    expect(pages.stack()).toEqual([]);
+  });
 });

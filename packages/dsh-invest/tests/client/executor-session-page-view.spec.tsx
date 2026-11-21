@@ -1,0 +1,59 @@
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { ExecutorSessionPageView, type ExecutorSessionPageParams } from '../../src/client/pages/executor-session-page.tsx';
+import { flush, mount } from './helpers/kit.ts';
+
+const t = (key: string): string => key;
+
+/** 迁移后 surface 要的最小 wire view。 */
+const sessionView = {
+  executorSessionId: 'r1', asOfSeq: 0, status: 'running', title: 'Executor Session 1',
+  clock: { status: 'idle', scheduleKind: null, nextAt: null, lastTickAt: null, lastCause: null, coalescedCount: 0, barCount: 0 },
+  executors: [{ executorId: 'paper:binance:spot', pluginId: 'binance', kind: 'spot', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok' }],
+  accounts: [{ accountId: 'a1', executorId: 'paper:binance:spot', label: 'Paper', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }],
+  actions: [], inbox: [], orders: [], fills: [], positions: [],
+  portfolio: { asOfSeq: 0, currency: 'USDT', equity: '1000', unrealizedPnl: '0', exposure: '0', openOrders: 0, pendingApprovals: 0, byAccount: [] },
+  approvals: [], reconcile: [],
+};
+
+function params(overrides: Partial<ExecutorSessionPageParams> = {}): ExecutorSessionPageParams {
+  return { executorSessionId: 'r1', name: 'Executor Session 1', ...overrides };
+}
+
+afterEach(() => {
+  document.body.innerHTML = '';
+  vi.unstubAllGlobals();
+});
+
+describe('ExecutorSessionPageView', () => {
+  test('页面只有执行会话标题行，返回键在标题开头，不复用工作区面包屑/菜单/徽标', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(sessionView), { status: 200, headers: { 'content-type': 'application/json' } })));
+    const view = mount(<ExecutorSessionPageView params={params()} back={() => {}} t={t} />);
+    await flush(async () => { await Promise.resolve(); });
+
+    // 只有执行会话自己的标题行；返回键在标题行开头，不再有第一行 PageHeader。
+    expect(view.query('.dsh-invest-page-header')).toBeNull();
+    expect(view.query('[data-session-back]')).not.toBeNull();
+    expect(view.query('.dsh-invest-executor-session-title-copy h1')?.textContent).toBe('Executor Session 1');
+    // 明确不要工作区 Header 的三样东西。
+    expect(view.query('[data-testid="trading-breadcrumb-root"]')).toBeNull();
+    expect(view.query('[data-testid="trading-strategy-segment"]')).toBeNull();
+    expect(view.query('[data-testid="trading-session-segment"]')).toBeNull();
+    expect(view.query('[data-testid="trading-inbox"]')).toBeNull();
+
+    // 正文是迁移后的 surface，带会话自己的标题与五个 tab。
+    expect(view.query('[data-session-shell]')).not.toBeNull();
+    expect(view.text()).toContain('Executor Session 1');
+    for (const label of ['对话', '轨迹', '交易详情', '订单历史', '成交历史']) expect(view.text()).toContain(label);
+    view.unmount();
+  });
+
+  test('标题行开头的返回键退栈', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(sessionView), { status: 200, headers: { 'content-type': 'application/json' } })));
+    const back = vi.fn();
+    const view = mount(<ExecutorSessionPageView params={params()} back={back} t={t} />);
+    await flush(async () => { await Promise.resolve(); });
+    await flush(() => { (view.query('[data-session-back]') as HTMLButtonElement).click(); });
+    expect(back).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+});

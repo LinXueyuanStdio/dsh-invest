@@ -8,12 +8,13 @@ import { withSessionHeader } from './session.ts';
 
 export interface ExecutorSessionPageProps {
   readonly executorSessionId: string;
+  /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
   onBack?(): void;
   /** HTTP 不可用（旧部署/测试替身）时退回旧详情页；迁移成功后走新 surface。 */
   readonly fallback?: ReactNode;
 }
 
-export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSessionPageProps): ReactElement {
+export function ExecutorSessionPage({ executorSessionId, onBack, fallback }: ExecutorSessionPageProps): ReactElement {
   const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
   const [ui, setUi] = useState<SessionUiState | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -123,7 +124,7 @@ export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSes
   const loadBook = (venue: string, instrument: string) => loadDepthLevels(fetch, venue, instrument);
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
-      <ExecutorSessionSurface view={surfaceView} ui={ui} onUi={onUi} onDecideApproval={onDecideApproval} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} />
+      <ExecutorSessionSurface view={surfaceView} ui={ui} onUi={onUi} {...(onBack === undefined ? {} : { onBack })} onDecideApproval={onDecideApproval} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} />
     </div>
   );
 }
