@@ -50,7 +50,8 @@ it('rejects a missing target, a foreign executor, an unknown action, a bad admis
   await expect(compose.submit({ ...call('order.place', E1, { actionId: 'a' }), admission: 'later' as never })).rejects.toMatchObject({ code: 'bad-admission' });
   await compose.submit(call('order.place', E1, { actionId: 'a' }));
   await expect(compose.submit(call('order.place', E1, { actionId: 'a' }))).rejects.toMatchObject({ code: 'duplicate' });
-  expect(appended).toHaveLength(1);
+  expect(appended.filter((event) => event.type === 'action/rejected')).toHaveLength(5);
+  expect(appended.filter((event) => event.type === 'action/call')).toHaveLength(1);
   expect(executor.inbox()).toHaveLength(1);
 });
 

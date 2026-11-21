@@ -93,6 +93,22 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
   for (const item of options.restore ?? []) { known.add(item.actionId); ids.add(item.actionId); }
   let admissionSeq = composeItems.at(-1)?.seq ?? 0;
   let closed = false;
+  /** 未准入的调用也留一条 action/rejected，别让「被拒绝」只活在 HTTP 500 里。 */
+  async function reject(call: ActionCall, reason: string): Promise<void> {
+    if (call.target === undefined || call.target === null) return;
+    if (call.target.kind !== 'compose' && call.target.kind !== 'executor') return;
+    try {
+      await options.append({
+        type: 'action/rejected',
+        data: {
+          actionId: call.actionId, name: call.name, actor: call.actor,
+          admission: call.admission, target: call.target, args: call.args, reason,
+        },
+      });
+    } catch {
+      // 日志写不进去时仍以原错误为准，不把 reject 的失败盖到调用方身上。
+    }
+  }
   let closePromise: Promise<void> | undefined;
 
   return {
@@ -143,15 +159,22 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
       try {
         assertActionCallTarget(call);
       } catch (error) {
-        if (error instanceof ActionSetError) throw new ComposeError(error.code, error.message);
+        if (error instanceof ActionSetError) {
+          await reject(call, error.code);
+          throw new ComposeError(error.code, error.message);
+        }
         throw error;
       }
       if (call.admission !== 'immediate' && call.admission !== 'next-step' && call.admission !== 'next-turn' && call.admission !== 'inject') {
+        await reject(call, 'bad-admission');
         throw new ComposeError('bad-admission', String(call.admission));
       }
       if (ids.has(call.actionId)) throw new ComposeError('duplicate', call.actionId);
       if (call.target.kind === 'compose') {
-        if (!ownHandlers.has(call.name)) throw new ComposeError('unknown-action', call.name);
+        if (!ownHandlers.has(call.name)) {
+          await reject(call, 'unknown-action');
+          throw new ComposeError('unknown-action', call.name);
+        }
         await options.append({
           type: 'action/call',
           data: {
@@ -170,9 +193,11 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
       } else {
         const executor = byId.get(call.target.executorId);
         if (executor === undefined || executor.account.accountId !== call.target.accountId) {
+          await reject(call, 'foreign-target');
           throw new ComposeError('foreign-target', call.target.executorId);
         }
         if (!executor.actions().some((descriptor) => descriptor.name === call.name)) {
+          await reject(call, 'unknown-action');
           throw new ComposeError('unknown-action', call.name);
         }
         await options.append({
