@@ -46,7 +46,11 @@ test.describe('US-EXEC-UI 执行会话五 tab / 折叠 / 审批', () => {
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
     await expect(shell.locator('h1')).not.toHaveText('执行会话');
-    for (const label of ['对话', '轨迹', '交易详情', '订单历史', '成交历史']) {
+    const tabs = {
+      chat: /^(对话|Chat)/i, trajectory: /^(轨迹|Trajectory)/i, trade: /^(交易详情|Trading)/i,
+      orders: /^(订单历史|Order history)/i, fills: /^(成交历史|Fill history)/i,
+    };
+    for (const label of Object.values(tabs)) {
       await expect(shell.getByRole('tab', { name: label })).toBeVisible();
     }
 
@@ -85,22 +89,22 @@ test.describe('US-EXEC-UI 执行会话五 tab / 折叠 / 审批', () => {
     await expect(page.locator('[data-executor-all]')).toBeVisible();
     await page.keyboard.press('Escape');
 
-    await shell.getByRole('tab', { name: '交易详情' }).click();
+    await shell.getByRole('tab', { name: tabs.trade }).click();
     await expect(shell.locator('[data-kpi="equity"]')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us-executor-ui-trade.png'), fullPage: true });
-    await shell.getByRole('tab', { name: '订单历史' }).click();
+    await shell.getByRole('tab', { name: tabs.orders }).click();
     await expect(shell.locator('[data-records="orders"]')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('us-executor-ui-orders.png'), fullPage: true });
-    await shell.getByRole('tab', { name: '成交历史' }).click();
+    await shell.getByRole('tab', { name: tabs.fills }).click();
     await expect(shell.locator('[data-records="fills"]')).toBeVisible();
     await shell.locator('[data-dock-tab="positions"]').click();
     await page.screenshot({ path: testInfo.outputPath('us-executor-ui-positions.png'), fullPage: true });
     await shell.locator('[data-dock-tab="orders"]').click();
-    await shell.getByRole('tab', { name: '对话' }).click();
+    await shell.getByRole('tab', { name: tabs.chat }).click();
 
-    await shell.getByRole('button', { name: '暂停执行会话' }).click();
+    await shell.getByRole('button', { name: /暂停执行会话|Pause/i }).click();
     await expect(shell.locator('[data-session-status]')).toHaveAttribute('data-session-status', 'paused', { timeout: 10_000 });
-    await shell.getByRole('button', { name: '继续执行会话' }).click();
+    await shell.getByRole('button', { name: /继续执行会话|Resume/i }).click();
     await expect(shell.locator('[data-session-status]')).toHaveAttribute('data-session-status', 'running', { timeout: 10_000 });
 
     for (const width of [1440, 1024, 390] as const) {
@@ -111,7 +115,7 @@ test.describe('US-EXEC-UI 执行会话五 tab / 折叠 / 审批', () => {
       expect(overflow, `no horizontal overflow at ${String(width)}`).toBeLessThanOrEqual(1);
     }
 
-    await shell.getByRole('button', { name: '停止执行会话' }).click();
+    await shell.getByRole('button', { name: /停止执行会话|Stop/i }).click();
     await expect(shell.locator('[data-session-status]')).toHaveAttribute('data-session-status', 'stopped', { timeout: 10_000 });
   });
 });
