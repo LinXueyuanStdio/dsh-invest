@@ -1,10 +1,12 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { AccountView, ExecutorView } from 'dsh-invest-executor-api';
 import { useState, type ReactElement } from 'react';
+import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { executorName, kindLabel, modeLabel } from './labels.ts';
 import { createSessionUiState, executorPickerState } from './state.ts';
 
 export interface ExecutorPickerProps {
+  readonly t?: Translate;
   readonly executors: readonly ExecutorView[];
   readonly accounts?: readonly AccountView[];
   readonly selected: readonly string[];
@@ -22,15 +24,15 @@ function venueTone(pluginId: string): { readonly color: string } {
   return { color: VENUE_TONE[pluginId] ?? '#5b9dff' };
 }
 
-export function ExecutorPicker({ executors, accounts = [], selected, onToggle, onAll, onClear }: ExecutorPickerProps): ReactElement {
+export function ExecutorPicker({ t = LOCAL_TRANSLATE, executors, accounts = [], selected, onToggle, onAll, onClear }: ExecutorPickerProps): ReactElement {
   const [open, setOpen] = useState(false);
   const base = createSessionUiState({ executorIds: executors.map((entry) => entry.executorId) });
   const picker = executorPickerState({ ...base, selectedExecutorIds: selected }, executors);
   const chosen = executors.filter((entry) => selected.includes(entry.executorId));
   const only = chosen.length === 1 ? chosen[0] : undefined;
   const triggerLabel = only === undefined
-    ? (chosen.length === 0 ? '选择执行器' : `${chosen.length} 个账户`)
-    : `${executorName(only.pluginId)} ${kindLabel(only.kind)}`;
+    ? (chosen.length === 0 ? t('executor.picker.choose') : t('executor.picker.count', { count: chosen.length }))
+    : `${executorName(only.pluginId)} ${kindLabel(t, only.kind)}`;
   return (
     <span className="dsh-invest-executor-session-executor-picker">
       <Menu
@@ -45,15 +47,15 @@ export function ExecutorPicker({ executors, accounts = [], selected, onToggle, o
             data-executor-trigger
             aria-expanded={open}
             aria-haspopup="menu"
-            aria-label={`选择执行器：${triggerLabel}`}
+            aria-label={t('executor.picker.trigger', { label: triggerLabel })}
             onClick={() => setOpen((value) => !value)}
           >
             {only === undefined
-              ? <span className="dsh-invest-executor-session-executor-count">{chosen.length === 0 ? '选择执行器' : `${chosen.length} 个账户`}</span>
+              ? <span className="dsh-invest-executor-session-executor-count">{chosen.length === 0 ? t('executor.picker.choose') : t('executor.picker.count', { count: chosen.length })}</span>
               : (
                 <>
                   <span className="dsh-invest-executor-session-executor-name">{executorName(only.pluginId)}</span>
-                  <span className="dsh-invest-executor-session-executor-kind">{kindLabel(only.kind)}</span>
+                  <span className="dsh-invest-executor-session-executor-kind">{kindLabel(t, only.kind)}</span>
                 </>
               )}
             <svg className="dsh-invest-executor-session-executor-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -63,10 +65,10 @@ export function ExecutorPicker({ executors, accounts = [], selected, onToggle, o
         )}
         onClose={() => setOpen(false)}
       >
-        <div className="dsh-invest-executor-session-menu-body" data-executor-menu role="group" aria-label="选择执行器">
+        <div className="dsh-invest-executor-session-menu-body" data-executor-menu role="group" aria-label={t('executor.picker.menu')}>
           <div className="dsh-invest-executor-session-menu-title">
-            <span>执行器</span>
-            <small>至少保留 1 个</small>
+            <span>{t('executor.picker.title')}</span>
+            <small>{t('executor.picker.keepOne')}</small>
           </div>
           <label className="dsh-invest-executor-session-executor-all" data-executor-all-row>
             <input
@@ -77,8 +79,8 @@ export function ExecutorPicker({ executors, accounts = [], selected, onToggle, o
               onChange={() => { if (picker.checked) onClear(); else onAll(); }}
             />
             <span className="dsh-invest-executor-session-executor-main">
-              <span className="dsh-invest-executor-session-executor-row-name">全选</span>
-              <span className="dsh-invest-executor-session-executor-sub">一键全选，至少保留一个执行器</span>
+              <span className="dsh-invest-executor-session-executor-row-name">{t('executor.picker.all')}</span>
+              <span className="dsh-invest-executor-session-executor-sub">{t('executor.picker.allSub')}</span>
             </span>
             <span className="dsh-invest-executor-session-executor-row-count">{picker.selectedCount} / {picker.total}</span>
           </label>
@@ -102,15 +104,15 @@ export function ExecutorPicker({ executors, accounts = [], selected, onToggle, o
                 <span className="dsh-invest-executor-session-executor-main">
                   <span className="dsh-invest-executor-session-executor-row-name">
                     {executorName(executor.pluginId)}
-                    <span className="dsh-invest-executor-session-executor-row-kind">{kindLabel(executor.kind)}</span>
+                    <span className="dsh-invest-executor-session-executor-row-kind">{kindLabel(t, executor.kind)}</span>
                   </span>
                   <span className="dsh-invest-executor-session-executor-sub">
-                    {modeLabel(executor.mode)} · {executor.accountId}
+                    {modeLabel(t, executor.mode)} · {executor.accountId}
                   </span>
                 </span>
                 {account === undefined ? null : (
                   <span className="dsh-invest-executor-session-executor-row-balance">
-                    {account.equity === null ? '尚未读到' : `${account.equity} ${account.currency ?? ''}`}
+                    {account.equity === null ? t('executor.picker.unread') : `${account.equity} ${account.currency ?? ''}`}
                   </span>
                 )}
               </label>

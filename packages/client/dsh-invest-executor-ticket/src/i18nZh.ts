@@ -1,0 +1,90 @@
+/**
+ * 中文界面字典 —— **key 集合的真源**。
+ *
+ * 英文那份声明为 `satisfies Record<DictKey, string>`。key 一律以 `executor.` 开头:
+ * 核心包把这份字典并进自己的 `dsh-invest` 命名空间,避免和核心已有 key 撞车。
+ *
+ * @module dsh-invest-executor-ticket/i18nZh
+ */
+
+export const DICT_ZH = {
+  'executor.ticket.unit.coin': '币',
+  'executor.ticket.unit.share': '股',
+  'executor.ticket.unit.lot': '手',
+  'executor.ticket.kind.perp': '永续',
+  'executor.ticket.kind.spot': '现货',
+  'executor.ticket.kind.hk': '港股',
+  'executor.ticket.kind.ashare': 'A 股',
+  'executor.ticket.kind.stock': '股票',
+  'executor.ticket.kind.etf': 'ETF',
+  'executor.ticket.kind.prediction': '预测市场',
+  'executor.ticket.side.long': '做多',
+  'executor.ticket.side.short': '做空',
+  'executor.ticket.side.buy': '买入',
+  'executor.ticket.side.sell': '卖出',
+  'executor.ticket.type.limit': '限价',
+  'executor.ticket.type.market': '市价',
+  'executor.ticket.position.hold': '持有',
+  'executor.ticket.position.long': '多头',
+  'executor.ticket.position.short': '空头',
+
+  'executor.ticket.error.missingInstrument': '请选择标的',
+  'executor.ticket.error.unsupportedType': '这个执行器不支持该订单类型',
+  'executor.ticket.error.badQty': '数量格式不对',
+  'executor.ticket.error.lotSize': '数量不符合整手规则',
+  'executor.ticket.error.missingPrice': '请输入价格',
+  'executor.ticket.error.badPrice': '价格无效',
+  'executor.ticket.error.priceLimit': '价格超出涨跌停',
+  'executor.ticket.error.badTpSl': '止盈止损价格无效',
+  'executor.ticket.error.tpSlNotSupported': '该品种不支持止盈止损',
+  'executor.ticket.error.fallback': '请检查输入',
+
+  'executor.ticket.symbol': '标的',
+  'executor.ticket.symbolPlaceholder': '标的代码，如 BTCUSDT',
+  'executor.ticket.pickSymbol': '选择标的',
+  'executor.ticket.pickSymbolLabel': '选择标的：{symbol}',
+  'executor.ticket.notPicked': '未选择',
+  'executor.ticket.mode.paper': '模拟',
+  'executor.ticket.mode.live': '实盘',
+  'executor.ticket.settlement': '{mode} · {unit} 结算',
+  'executor.ticket.priceLimit': '涨停 {up} · 跌停 {down}',
+  'executor.ticket.orderType': '订单类型',
+  'executor.ticket.side': '方向',
+  'executor.ticket.limitPrice': '限价',
+  'executor.ticket.price': '价格',
+  'executor.ticket.qty': '订单数量',
+  'executor.ticket.orderValue': '≈ {value} {unit}',
+  'executor.ticket.lotSize': '整手 {size} 股',
+  'executor.ticket.tickSize': '最小价格变动 {tick} {unit}',
+  'executor.ticket.tpSl': '止盈止损',
+  'executor.ticket.tpSlOn': '已开启',
+  'executor.ticket.tpSlOff': '关闭',
+  'executor.ticket.tpSlUnsupported': '该品种不支持',
+  'executor.ticket.tpSlNote': '触发后用市价平仓',
+  'executor.ticket.takeProfit': '止盈',
+  'executor.ticket.stopLoss': '止损',
+  'executor.ticket.takeProfitPrice': '止盈价',
+  'executor.ticket.stopLossPrice': '止损价',
+  'executor.ticket.reduceOnly': '订单选项',
+  'executor.ticket.orderValueLabel': '订单价值',
+  'executor.ticket.marketValue': '按市价成交',
+  'executor.ticket.currentPosition': '当前仓位',
+  'executor.ticket.executor': '执行器',
+  'executor.ticket.mode': '模式',
+  'executor.ticket.submit.perpBuy': '买入 / 做多',
+  'executor.ticket.submit.perpSell': '卖出 / 做空',
+
+  'executor.book.title': '盘口',
+  'executor.book.emptyTitle': '暂无盘口',
+  'executor.book.emptyBody': '接上行情后显示五档买卖。',
+  'executor.book.price': '价格',
+  'executor.book.qty': '数量',
+  'executor.book.spreadNone': '价差 —',
+  'executor.book.spread': '价差 {spread}',
+  'executor.book.spreadPct': '价差 {spread} · {pct}',
+  'executor.book.bid': '买 {pct}%',
+  'executor.book.ask': '卖 {pct}%',
+} as const;
+
+/** 本包的字典 key。 */
+export type DictKey = keyof typeof DICT_ZH;

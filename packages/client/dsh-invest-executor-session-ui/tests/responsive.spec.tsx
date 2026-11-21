@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { SESSION_UI_CSS, SessionShell, ensureSessionUiStyles } from '../src/index.ts';
 import { createSessionUiState, reduceSessionUi } from '../src/state.ts';
-import { mount, sessionView, withPendingApproval } from './helpers.ts';
+import { flush, mount, sessionView, withPendingApproval } from './helpers.ts';
 
 it('renders the four-part skeleton and five tabs with no counts', () => {
   const view = sessionView();
@@ -41,6 +41,22 @@ it('drops the ticket on the decision render, before the user expands', () => {
   expect(shell.query('[data-approval-panel]')).toBeNull();
   expect(shell.query('[data-ticket-submit]')).toBeNull();
   expect(shell.query('[data-dock]')!.getAttribute('data-collapsed')).toBe('true');
+});
+
+it('collapses the composer when a pending approval disappears from the refreshed view', async () => {
+  const view = withPendingApproval(sessionView());
+  const base = createSessionUiState({
+    executorIds: view.executors.map((entry) => entry.executorId),
+    pendingApprovalIds: ['act-2'],
+  });
+  const onUi = vi.fn();
+  const shell = mount(<SessionShell view={view} ui={base} onUi={onUi} />);
+  await flush(() => {});
+  // 审批由另一个窗口/超时策略结算：本地没有 approval-decided，但 view 里已经没有了。
+  shell.rerender(<SessionShell view={{ ...view, approvals: [] }} ui={base} onUi={onUi} />);
+  await flush(() => {});
+  expect(onUi).toHaveBeenCalledWith({ type: 'close' });
+  shell.unmount();
 });
 
 it('binds decision and submit to one reducer action each', () => {

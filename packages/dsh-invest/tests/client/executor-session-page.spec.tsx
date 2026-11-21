@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import { translatorFor } from 'dsh-invest-executor-session-ui';
+import { fallbackTranslate } from '../../src/client/i18n.ts';
 import { ExecutorSessionPage } from '../../src/client/executor-session-page.tsx';
 import { flush, mount } from './helpers/kit.ts';
 
@@ -15,10 +17,20 @@ const view = {
 it('loads the migrated session and renders the new five-tab surface', async () => {
   const fetchMock = vi.fn(async () => new Response(JSON.stringify(view), { status: 200, headers: { 'content-type': 'application/json' } }));
   vi.stubGlobal('fetch', fetchMock);
-  const page = mount(<ExecutorSessionPage executorSessionId="es_1" />);
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
   await flush(async () => { await Promise.resolve(); });
   expect(fetchMock).toHaveBeenCalledWith('/dsh-invest/executor-sessions/es_1', expect.anything());
   expect(page.text()).toContain('迁移后的会话');
   for (const label of ['对话', '轨迹', '交易详情', '订单历史', '成交历史']) expect(page.text()).toContain(label);
+  vi.unstubAllGlobals();
+});
+
+it('renders the read failure and the retry button in English', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={fallbackTranslate} />);
+  await flush(async () => { await Promise.resolve(); });
+  expect(page.text()).toContain('Could not read the executor session: offline');
+  expect(page.text()).toContain('Retry');
+  expect(page.text()).not.toContain('执行会话读取失败');
   vi.unstubAllGlobals();
 });

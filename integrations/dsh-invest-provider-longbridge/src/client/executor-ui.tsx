@@ -87,7 +87,7 @@ function LongbridgeTicket(props: TicketUiProps): ReactElement {
     });
   };
   return (
-    <div data-executor-ui="longbridge" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
+    <div data-ticket data-executor-ui="longbridge" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
       <LongbridgeHeader account={props.account} />
       <label style={field}>
         <span style={sub}>标的</span>

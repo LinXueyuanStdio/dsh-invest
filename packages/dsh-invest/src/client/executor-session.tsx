@@ -1,21 +1,29 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { ensureActionUiStyles } from 'dsh-invest-executor-action-ui';
-import { ensureSessionUiStyles, SessionShell, type SessionUiAction, type SessionUiState } from 'dsh-invest-executor-session-ui';
+import { ensureSessionUiStyles, SessionShell, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { ensureTicketStyles } from 'dsh-invest-executor-ticket';
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
+import type { Translate } from './i18n.ts';
 
 export interface ExecutorSessionSurfaceProps {
+  /** 当前语言的翻译函数；正文的字典由核心命名空间统一注册。 */
+  readonly t?: Translate;
   readonly view: ExecutorSessionView;
   readonly ui: SessionUiState;
   onUi(action: SessionUiAction): void;
   onDecideApproval?(actionId: string, outcome: 'approved' | 'rejected'): void;
   onPause?(): void;
   onStop?(): void;
+  onApprovalPolicy?(actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): void;
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
   onBack?(): void;
   onSubmitTicket?(call: ActionCall): void;
   readonly busy?: boolean;
   readonly now?: () => number;
+  /** 交易详情的账户汇总（旧详情页统计卡口径）。 */
+  readonly tradeStats?: Readonly<Record<string, TradeAccountStat>>;
+  /** 交易详情里的账户市值曲线卡；Vela 留在 core，会话 UI 只提供位置。 */
+  readonly equityCard?: ReactNode;
   loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
 }

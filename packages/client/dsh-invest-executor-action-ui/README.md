@@ -10,7 +10,7 @@ executor 会话的只读展示层：把 API 投影出的 `InboxView` / `Approval
 
 它同时拥有这些展示的文案与样式：`ACTION_LABELS` / `describeAction` 把 action 名与 actor 翻成人话，`formatRemainingMs` 把剩余毫秒格式化成 `mm:ss`，`ACTION_UI_CSS` 与 `ensureActionUiStyles()` 提供以 `.dsh-invest-executor-action` 为根的样式，并按 `Document` 只注入一次。
 
-它不拥有：数据获取与订阅、会话日志解析、action 的提交与执行、超时计时与策略持久化、ticket / order book、本地化。组件只吃 view model、只抛回调；`onDecide`、`onPolicyChange`、`onSimulateTimeout`、`onOpenTarget` 是它全部的写出方向。所以它不读 session log，不 import 任何 provider，也不发 `fetch`。
+它不拥有：数据获取与订阅、会话日志解析、action 的提交与执行、超时计时与策略持久化、ticket / order book、各包字典的注册（本包只按传入的 `t` 选文案）。组件只吃 view model、只抛回调；`onDecide`、`onPolicyChange`、`onSimulateTimeout`、`onOpenTarget` 是它全部的写出方向。所以它不读 session log，不 import 任何 provider，也不发 `fetch`。
 
 ## 在依赖图中的位置
 
@@ -104,7 +104,7 @@ const items: ActionThreadItem[] = [
 
 ## 已知限制与后续
 
-- **文案硬编码中文**，没有 locale 参数或字典；`ACTION_LABELS` 只覆盖 7 个动作名，未知动作统一显示「交易动作」。
+- **文案在 `src/i18nZh.ts` / `i18nEn.ts`**（key 以 `executor.` 开头）。组件接受 `t?: Translate`，缺省用中文；`actionLabel` 只认识 7 个动作名，未知动作统一显示「交易动作」/「Trade action」。
 - **倒计时是快照**：`ApprovalRequest` 只把 `view.remainingMs` 格式化成文本。组件不会自己跳秒、不会触发超时；`onSimulateTimeout` 只是把「模拟超时」的点击交回调用方，真正的超时由上层决定。
 - **`policy` 是受控展示**：`ApprovalRequest` 只认 `policy` prop（默认 `'auto-reject'`），不读 `view.policy`；组件不持久化策略，`onPolicyChange` 缺失时三个策略按钮禁用而不是假装可切换。
 - **`ActionThread` 不分页、不虚拟化**，传入多少条就渲染多少条；`ReconcileThread` 没有 `density`，不受对话模式影响。

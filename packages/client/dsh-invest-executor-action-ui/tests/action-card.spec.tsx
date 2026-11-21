@@ -2,13 +2,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { ActionCard } from '../src/ActionCard.tsx';
 import { describeAction, formatRemainingMs } from '../src/describe.ts';
+import { LOCAL_TRANSLATE } from '../src/i18n.ts';
 import { inbox } from './helpers.ts';
 
 it('describes actor, owner, and target without the raw action name', () => {
-  expect(describeAction(inbox())).toEqual({
+  expect(describeAction(LOCAL_TRANSLATE, inbox())).toEqual({
     title: '提交订单', ownerLabel: 'Executor · binance/perp', targetLabel: 'a-perp · paper', actorLabel: '人',
   });
-  expect(describeAction(inbox({ name: 'mystery.action' })).title).toBe('交易动作');
+  expect(describeAction(LOCAL_TRANSLATE, inbox({ name: 'mystery.action' })).title).toBe('交易动作');
 });
 
 it('keeps the raw name out of balanced and compact cards', () => {

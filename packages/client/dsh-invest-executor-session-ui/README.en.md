@@ -8,7 +8,7 @@ The right-side workbench for an executor session: five tabs (chat / trajectory /
 
 It owns three things: **UI state** (`src/state.ts`, a pure reducer plus selectors, together with menu-open flags, the chat page size and dock filter drafts that stay local to components), the **four-part skeleton** (title row / tablist / body / composer dock in `src/SessionShell.tsx`), and **projection** (turning `ExecutorSessionView` into chat rows, trajectory rows, four KPIs, and flat order and fill rows). It also decides which dock pane to show — approval, ticket or a prompt — in `buildDockViews` (`src/views.tsx`).
 
-It does not call the API (HTTP and SSE live in the core client half), does not read `session.v1.jsonl`, does not draw the ticket or the approval card internals (those are components from the two packages above; this package only picks which one to mount and when), does not judge risk or permissions, and does not persist preferences — `SessionUiState` is in-memory and rebuilt on reload. All UI copy is hard-coded Chinese with no dictionary.
+It does not call the API (HTTP and SSE live in the core client half), does not read `session.v1.jsonl`, does not draw the ticket or the approval card internals (those are components from the two packages above; this package only picks which one to mount and when), does not judge risk or permissions, and does not persist preferences — `SessionUiState` is in-memory and rebuilt on reload. All UI copy goes through `t`; the dictionaries live in `src/i18nZh.ts` / `src/i18nEn.ts` (keys start with `executor.`).
 
 ## Place in the dependency graph
 
@@ -24,12 +24,13 @@ Every reference to `dsh-invest-executor-api` in `src/` is a type import. This pa
 
 ## Public surface
 
-`src/index.ts` is a barrel of 13 `export *` lines. By purpose:
+`src/index.ts` is a barrel of 16 `export *` lines. By purpose:
 
 - **State machine**: `ChatMode`, `SessionView`, `DockTab`, `SessionUiState`, `SessionUiAction`, `CreateSessionUiStateOptions`, `ExecutorPickerState`; functions `createSessionUiState`, `reduceSessionUi`, `executorPickerState`, `visibleAccountIds`.
 - **Label formatting**: `kindLabel`, `executorName`, `executorLabel`, `modeLabel`, `orderStatusLabel`, `fillSourceLabel`, `clockSummary`, plus the `SESSION_STATUS_LABEL`, `MODE_LABEL`, `ORDER_STATUS_LABEL`, `FILL_SOURCE_LABEL` and `CLOCK_STATUS_LABEL` tables. The function-shaped formatters always fall back on unknown values (for example `orderStatusLabel` returns `'状态更新'` and `fillSourceLabel` returns `'来源未知'`) and never throw; the tables are plain key lookups.
 - **Skeleton and controls**: `SessionShell`, `SessionHeader`, `AccountFilter`, `ViewTabs`, `ExecutorPicker`, `ComposerDock`, each with its `*Props`.
-- **Views**: `ChatView`, `TrajectoryView`, `TradeView`, `RecordsView` and their props, plus the pure helpers `buildChatRows`, `filterOrders`, `filterFills` and the types `ChatRow`, `RecordKind`, `RecordFilters`.
+- **Session tabs**: `SessionTabEntry`, `CORE_SESSION_TABS`, `PLUGIN_TAB_ORDER`, `buildSessionTabs`, `resolveActiveSessionView`, `useSessionTabs`; downstream plugins register through `registerExecutorSessionTab` from `dsh-invest-executor-ui` (next section).
+- **Views**: `ChatView`, `TrajectoryView`, `TradeView`, `RecordsView` and their props, plus the pure helpers `buildChatRows`, `buildTrajectoryModel`, `filterTrajectoryModel`, `buildTrajectoryTimeline`, `filterOrders`, `filterFills` and the types `ChatRow`, `TrajectoryModel`, `TrajectoryFilter`, `RecordKind`, `RecordFilters`.
 - **Dock composition**: `buildDockViews`, `pendingApprovalOf`, `DockViews`, `DockOrderKind`, `DockPromptReason`.
 - **Styles**: `SESSION_UI_CSS` and `ensureSessionUiStyles`.
 
@@ -76,6 +77,37 @@ s = reduceSessionUi(s, { type: 'clear-all-executors' });
 s.selectedExecutorIds; // ['paper:binance:usdm'] — back to the declared first, never empty
 ```
 
+## Injecting a session tab
+
+Beyond the five built-in tabs, a downstream plugin can add its own tab. The registration
+surface lives in [`dsh-invest-executor-ui`](../dsh-invest-executor-ui/) — the same
+process-wide table provider client halves already use for tickets and cards — and this
+package only subscribes to it:
+
+```ts
+import { registerExecutorSessionTab } from 'dsh-invest-executor-ui';
+
+ctx.effect(() => registerExecutorSessionTab({
+  id: 'binance:depth',       // <plugin>:<local>; built-in ids have no colon and cannot collide
+  label: 'Order book',
+  order: 25,                 // ascending; built-ins are 0/10/20/30/40, default 100 (after them)
+  component: DepthTab,       // read-only props: { view, selectedAccountIds }
+}), 'binance:executor-session-tab');
+```
+
+The tab body receives a read-only projection (`ExecutorSessionView` plus the selected
+accounts); it never submits and never polls — submission stays in the composer dock.
+`SessionShell` subscribes to the registry, so a provider that loads after the page still
+appears; after disposal the tab disappears, and an active id pointing at a disposed tab
+falls back to Chat.
+
+
+## Trajectory tab
+
+`TrajectoryView` is a diagnostic surface, not another chat layout. It keeps `seq`, the raw event type and every field, while folding `turn/start..turn/end` into turn groups. `clock/tick` and `clock/coalesced` stay pending until the next `turn/start`, which adopts them; events outside a turn become "Session start" / "Between turns" groups. The boundary events themselves only feed the group header (time, span, trigger, end reason) and do not take a row.
+
+The header keeps totals, errors/warnings, span and collapse-all. The toolbar combines AND search, event-family chips and an issues-only toggle. The activity overview draws one segment per visible event and jumps to its row. A row previews only the high-signal facts; expanding it reveals every field and the raw JSON. Empty turns stay as collapsed headers (heartbeats do not flood the list), and an empty `activity` falls back to the request inbox with an explicit note rather than a blank pane. All copy comes from this package's `i18nZh` / `i18nEn` through the caller-supplied `t`, with `fallbackTranslate` as the default.
+
 ## Invariants
 
 - `createSessionUiState({ executorIds: [] })` throws `executorIds must not be empty`. Do not render the shell before the executor list exists.
@@ -90,12 +122,12 @@ s.selectedExecutorIds; // ['paper:binance:usdm'] — back to the declared first,
 
 ## Known limitations and deferred work
 
-- `SessionShellProps.now` and `ViewTabsProps.onPause` / `onStop` are declared but read by nothing. The pause and stop buttons are rendered by `SessionShell` itself through `SessionShellProps.onPause` / `onStop`; passing the callbacks to `ViewTabs` does nothing.
+- `SessionShellProps.now` is declared but read by nothing.
 - `RecordFilters.side` is declared but no filter function reads it, and neither `OrderView` nor `FillView` carries a direction field. The real filter keys are `status` for orders, `liquidity` for fills, and `symbol`, `executor`, `date` for both.
 - The equity curve in trade details is a placeholder block (`data-equity-placeholder`); no line is drawn.
 - Whenever `selectedAccountIds` is non-empty — the default is all accounts — the trade-detail KPIs add the per-account `equity` / `unrealizedPnl` strings as plain numbers with no FX conversion, so HKD and USDT are summed together; only an empty list falls back to the aggregated `portfolio` from the view.
 - `package.json` declares `clsx`, but `src/` never imports it.
-- All UI copy (labels, prompts, status words) is hard-coded Chinese spread across `labels.ts` and the views; adding a language requires a dictionary first.
+- All UI copy (labels, prompts, status words) comes from `t()`; `labels.ts` and the views keep no Chinese constants. Core merges the session-ui / ticket / action-ui dictionaries into the `dsh-invest` namespace.
 
 ## Development
 

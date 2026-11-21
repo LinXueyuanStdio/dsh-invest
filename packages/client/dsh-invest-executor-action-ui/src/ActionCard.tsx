@@ -1,27 +1,31 @@
 import type { InboxView } from 'dsh-invest-executor-api';
 import type { ReactElement } from 'react';
 import { describeAction } from './describe.ts';
+import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 
 export type ActionCardDensity = 'detailed' | 'balanced' | 'compact';
 
 export interface ActionCardProps {
+  readonly t?: Translate;
   readonly action: InboxView;
   readonly density?: ActionCardDensity;
   onOpenTarget?(): void;
 }
 
-function resultLine(action: InboxView): string {
-  if (action.status === 'pending') return '待处理';
-  if (action.status === 'claimed') return '处理中';
-  if (action.result === 'accepted') return '已受理';
-  if (action.result === 'rejected') return action.rationale === undefined ? '已拒绝' : `已拒绝 · ${action.rationale}`;
-  if (action.result === 'unknown') return '状态未知 · 待对账';
-  return '已结算';
+function resultLine(t: Translate, action: InboxView): string {
+  if (action.status === 'pending') return t('executor.action.result.pending');
+  if (action.status === 'claimed') return t('executor.action.result.claimed');
+  if (action.result === 'accepted') return t('executor.action.result.accepted');
+  if (action.result === 'rejected') return action.rationale === undefined
+    ? t('executor.action.result.rejected')
+    : `${t('executor.action.result.rejected')} · ${action.rationale}`;
+  if (action.result === 'unknown') return t('executor.action.result.unknown');
+  return t('executor.action.result.settled');
 }
 
-export function ActionCard({ action, density = 'balanced', onOpenTarget }: ActionCardProps): ReactElement {
-  const description = describeAction(action);
-  const result = resultLine(action);
+export function ActionCard({ t = LOCAL_TRANSLATE, action, density = 'balanced', onOpenTarget }: ActionCardProps): ReactElement {
+  const description = describeAction(t, action);
+  const result = resultLine(t, action);
   return (
     <article className="dsh-invest-executor-action-card" data-action-card data-status={action.status}>
       <header className="dsh-invest-executor-action-head">
@@ -34,11 +38,11 @@ export function ActionCard({ action, density = 'balanced', onOpenTarget }: Actio
       )}
       {action.rationale === undefined ? null : <p className="dsh-invest-executor-action-reason" data-action-rationale>{action.rationale}</p>}
       {action.target.kind === 'executor' && onOpenTarget !== undefined ? (
-        <button className="dsh-invest-executor-action-button" type="button" data-open-target onClick={onOpenTarget}>查看标的</button>
+        <button className="dsh-invest-executor-action-button" type="button" data-open-target onClick={onOpenTarget}>{t('executor.action.viewTarget')}</button>
       ) : null}
       {density === 'detailed' ? (
         <details className="dsh-invest-executor-action-details">
-          <summary>原始动作</summary>
+          <summary>{t('executor.action.raw')}</summary>
           <code className="dsh-invest-executor-action-code">{action.name}</code>
           <span className="dsh-invest-executor-action-meta"> · {action.mode}/{action.kind} · {action.time}</span>
         </details>

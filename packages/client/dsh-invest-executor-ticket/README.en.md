@@ -197,10 +197,10 @@ fires only after `newActionId` (defaults to `crypto.randomUUID`) produced an id.
 
 ## Known limitations and deferred work
 
-- **Copy is hard-coded Chinese.** Units, variants, sides, error messages and the book's empty state live
-  in the source's `UNIT_LABEL` / `KIND_LABEL` / `ERROR_LABEL` maps with no locale injection point;
-  `locale/*.json` is package metadata only (`meta.title` / `meta.description`) and does not take part
-  in rendering.
+- **Copy lives in `src/i18nZh.ts` / `src/i18nEn.ts`** (keys start with `executor.`). Units, variants,
+  sides, error messages and the book's empty state go through `t`; components accept an optional
+  `t?: Translate` and fall back to Chinese. `locale/*.json` is still package metadata only
+  (`meta.title` / `meta.description`) and does not take part in rendering.
 - **The summary has four rows**: order value, current position, executor, mode. Margin, estimated
   liquidation, fees, TIF and leverage are still not projected; `reduceOnly` is a declared
   `supportsReduceOnly` switch (on by default for perps, absent elsewhere) and travels into `args`.

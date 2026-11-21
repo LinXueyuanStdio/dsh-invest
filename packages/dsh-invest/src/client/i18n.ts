@@ -6,12 +6,37 @@
  * @module dsh-invest/client/i18n
  */
 
+import { DICT_EN as ACTION_UI_DICT_EN, DICT_ZH as ACTION_UI_DICT_ZH } from 'dsh-invest-executor-action-ui';
+import { DICT_EN as SESSION_UI_DICT_EN, DICT_ZH as SESSION_UI_DICT_ZH } from 'dsh-invest-executor-session-ui';
+import { DICT_EN as TICKET_DICT_EN, DICT_ZH as TICKET_DICT_ZH } from 'dsh-invest-executor-ticket';
 import { DEFAULT_LOCALE, type LocaleId } from '../shared/locale.ts';
-import { DICT_EN } from './i18nEn.ts';
-import { DICT_ZH } from './i18nZh.ts';
+import { COMMON_EN, DICT_EN } from './i18nEn.ts';
+import { COMMON_ZH, DICT_ZH } from './i18nZh.ts';
 
 export { DICT_ZH, type DictKey } from './i18nZh.ts';
 export { DICT_EN } from './i18nEn.ts';
+
+/*
+ * 执行会话的三块 UI（session-ui / ticket / action-ui）不是独立的 Cordis 插件，
+ * 没有自己的 locale 注入点：核心把它们的字典并进 `dsh-invest` 命名空间注册。
+ * **离线回退也必须用同一份合并字典** —— 否则没装 locale 插件的部署里，
+ * `boundTranslate` 退到这里时只会命中核心自己的 key，正文会显示一屏
+ * `executor.*`（harness 的 translate 只在装了语言服务时才会查 common 命名空间）。
+ */
+export const ALL_DICT_ZH: Readonly<Record<string, string>> = {
+  ...DICT_ZH, ...SESSION_UI_DICT_ZH, ...TICKET_DICT_ZH, ...ACTION_UI_DICT_ZH,
+};
+export const ALL_DICT_EN: Readonly<Record<string, string>> = {
+  ...DICT_EN, ...SESSION_UI_DICT_EN, ...TICKET_DICT_EN, ...ACTION_UI_DICT_EN,
+};
+
+/*
+ * `common` 命名空间归宿主的 locale 插件所有（`back` / `retry` / `cancel`…）。
+ * 装了语言服务时，harness 的查找链会在 `dsh-invest` 未命中后自动查 `common`；
+ * **离线回退没有这条链**，所以这里留一份只用于回退的本地副本。它刻意不并进
+ * `ALL_DICT_*`（注册字典只放本插件自己的 key），common 的归属权仍在宿主。
+ */
+
 
 /**
  * 翻译函数。
@@ -26,7 +51,10 @@ export type Translate = ((key: string, params?: Record<string, string | number>)
 };
 
 /** 按语言 id 索引的字典。 */
-const DICTS: Record<LocaleId, Record<string, string>> = { zh: DICT_ZH, en: DICT_EN };
+const DICTS: Record<LocaleId, Readonly<Record<string, string>>> = {
+  zh: { ...COMMON_ZH, ...ALL_DICT_ZH },
+  en: { ...COMMON_EN, ...ALL_DICT_EN },
+};
 
 /**
  * 按 `{name}` 语法插值。

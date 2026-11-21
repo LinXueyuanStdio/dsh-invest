@@ -23,15 +23,19 @@
 - 底部 composer 不画 `box-shadow`（用户明确要求）：`.dsh-invest-executor-session-dock` 只保留边框、圆角与背景，`--ex-shadow` 已删除。
 - 样式只往 `SESSION_UI_CSS` 里加。顶层选择器必须以 `.dsh-invest-executor-session` 开头；`.dsh-invest-executor-session` 是 `container-type: inline-size` 容器，响应式只能用 `@container`，`@media` 只允许 `prefers-reduced-motion`。`tests/responsive.spec.tsx` 扫 CSS：前缀、两个 `@container`（1000 / 560）、`max-height: 0`、不得出现 `@media (max-width`。
 - `ensureSessionUiStyles` 每个 `Document` 只注入一次；返回的 disposer 会移除两个 `<style>` 并解除注入标记（重新挂载可再注入）。下游在模块级只调一次，不要在渲染期反复调。
-- 界面文案是中文硬编码、没有字典；不要在一个组件里单独改英文或引入 `t()`。
+- 界面文案在 `src/i18nZh.ts` / `i18nEn.ts`（key 以 `executor.` 开头），组件只接受 `t?: Translate`；
+  缺省用本包中文文案，生产路径由核心传入并合并 session-ui / ticket / action-ui 三份字典。
+  加文案时两份字典一起改；不要在任何组件里直接写中文——`tests/build/executor-ui-i18n.spec.ts`
+  会扫这一层并让带汉字的字面量直接失败。
 
 ## 改动判据
 
 - 只改展示、投影、过滤、格式化 → 本包。
 - 改 view 字段（`ExecutorSessionView` / `OrderView` / `FillView` / `ApprovalView`）→ `packages/api/dsh-invest-executor-api`；改 ticket 字段、盘口、TP/SL → `packages/client/dsh-invest-executor-ticket`；改审批卡/审批线程 → `packages/client/dsh-invest-executor-action-ui`；改轮询、SSE、提交动作 → `packages/dsh-invest/src/client/executor-session*.tsx`（核心 client 半）。
-- 公共出口只从 `src/index.ts` 增加（现在是 13 个 `export *`）；外部只认包名，不要 deep import `src/*`。
+- 公共出口只从 `src/index.ts` 增加（现在是 16 个 `export *`）；外部只认包名，不要 deep import `src/*`。
 - 加依赖前确认它真被 import：`clsx` 就是一条没被用到的声明，别照抄。
-- 已知没人读的接口：`SessionShellProps.now`、`ViewTabsProps.onPause` / `onStop`。改到它们时要么接线、要么删掉，不要在新代码里继续传。
+- 已知没人读的接口：`SessionShellProps.now`。改到它时要么接线、要么删掉，不要在新代码里继续传。
+- 页签注入面在 `dsh-invest-executor-ui` 的 `registerExecutorSessionTab`；本包不自己建注册表，内建五页也不经过它（没有 `component` 的就是内建页）。活动 id 可能指向一个已被撤销的插件页签，正文必须先回退「对话」再决定画什么。
 
 ## 验证
 

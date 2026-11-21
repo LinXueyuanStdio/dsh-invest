@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 
 export interface OrderBookLevel {
   readonly price: string;
@@ -7,6 +8,7 @@ export interface OrderBookLevel {
 }
 
 export interface OrderBookProps {
+  readonly t?: Translate;
   readonly levels: readonly OrderBookLevel[];
   readonly priceUnit: string;
   readonly quantityUnit?: string;
@@ -29,14 +31,14 @@ function bookTitle(priceUnit: string, instrument: string | undefined): string {
   return symbol === '' ? priceUnit : `${symbol} · ${priceUnit}`;
 }
 
-export function OrderBook({ levels, priceUnit, quantityUnit, instrument, maxLevels = 5 }: OrderBookProps): ReactElement {
+export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit, instrument, maxLevels = 5 }: OrderBookProps): ReactElement {
   if (levels.length === 0) {
     return (
-      <div className="dsh-invest-ticket-book" data-ticket-book role="group" aria-label="盘口">
-        <div className="dsh-invest-ticket-book-head"><b>盘口</b><span>{bookTitle(priceUnit, instrument)}</span></div>
+      <div className="dsh-invest-ticket-book" data-ticket-book role="group" aria-label={t('executor.book.title')}>
+        <div className="dsh-invest-ticket-book-head"><b>{t('executor.book.title')}</b><span>{bookTitle(priceUnit, instrument)}</span></div>
         <div className="dsh-invest-ticket-book-empty" data-ob-empty>
-          <b>暂无盘口</b>
-          <span>接上行情后显示五档买卖。</span>
+          <b>{t('executor.book.emptyTitle')}</b>
+          <span>{t('executor.book.emptyBody')}</span>
         </div>
       </div>
     );
@@ -80,25 +82,25 @@ export function OrderBook({ levels, priceUnit, quantityUnit, instrument, maxLeve
     const parsed = numeric(value);
     return parsed === undefined
       ? value
-      : parsed.toLocaleString('zh-CN', { minimumFractionDigits: priceDigits, maximumFractionDigits: priceDigits });
+      : parsed.toLocaleString(numberLocale(t), { minimumFractionDigits: priceDigits, maximumFractionDigits: priceDigits });
   };
   return (
-    <div className="dsh-invest-ticket-book" data-ticket-book role="group" aria-label="盘口">
+    <div className="dsh-invest-ticket-book" data-ticket-book role="group" aria-label={t('executor.book.title')}>
       <div className="dsh-invest-ticket-book-head">
-        <b>盘口</b>
+        <b>{t('executor.book.title')}</b>
         <span>{bookTitle(priceUnit, instrument)}</span>
       </div>
-      <div className="dsh-invest-ticket-ob-cols"><span>价格</span><span>数量{quantityUnit === undefined ? '' : ` (${quantityUnit})`}</span></div>
+      <div className="dsh-invest-ticket-ob-cols"><span>{t('executor.book.price')}</span><span>{t('executor.book.qty')}{quantityUnit === undefined ? '' : ` (${quantityUnit})`}</span></div>
       <div className="dsh-invest-ticket-ob-asks" data-ob-asks>{asks.map((level, index) => row(level, index, askMax))}</div>
       <div className="dsh-invest-ticket-ob-mid" data-ob-mid>
         <b key={`m-${mid === undefined ? '—' : formatNumber(String(mid))}`}>{mid === undefined ? '—' : formatNumber(String(mid))}</b>
-        <span key={`s-${spread === undefined ? '—' : formatNumber(spread)}`}>{spread === undefined ? '价差 —' : spreadPct === undefined ? `价差 ${formatNumber(spread)}` : `价差 ${formatNumber(spread)} · ${spreadPct}`}</span>
+        <span key={`s-${spread === undefined ? '—' : formatNumber(spread)}`}>{spread === undefined ? t('executor.book.spreadNone') : spreadPct === undefined ? t('executor.book.spread', { spread: formatNumber(spread) }) : t('executor.book.spreadPct', { spread: formatNumber(spread), pct: spreadPct })}</span>
       </div>
       <div className="dsh-invest-ticket-ob-bids" data-ob-bids>{bids.map((level, index) => row(level, index, bidMax))}</div>
       {bidShare === undefined ? null : (
         <div className="dsh-invest-ticket-ob-foot" data-ob-foot>
-          <span>买 {bidShare}%</span>
-          <span>卖 {100 - bidShare}%</span>
+          <span>{t('executor.book.bid', { pct: bidShare })}</span>
+          <span>{t('executor.book.ask', { pct: 100 - bidShare })}</span>
           <div className="dsh-invest-ticket-ob-foot-bar" aria-hidden="true">
             <i style={{ width: `${bidShare}%` }} />
             <b />

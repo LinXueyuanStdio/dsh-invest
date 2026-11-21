@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ExecutorSessionPageView, type ExecutorSessionPageParams } from '../../src/client/pages/executor-session-page.tsx';
+import { translatorFor } from 'dsh-invest-executor-session-ui';
 import { flush, mount } from './helpers/kit.ts';
 
-const t = (key: string): string => key;
+const t = translatorFor('zh');
 
 /** 迁移后 surface 要的最小 wire view。 */
 const sessionView = {

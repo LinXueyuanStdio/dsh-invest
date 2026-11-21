@@ -7,7 +7,13 @@
  * @module dsh-invest/client/i18nEn
  */
 
-import type { DictKey } from './i18nZh.ts';
+import { COMMON_ZH, type DictKey } from './i18nZh.ts';
+
+/** 宿主 `common` 命名空间的本地回退副本。 */
+export const COMMON_EN = {
+  back: 'Back',
+  retry: 'Retry',
+} satisfies Record<keyof typeof COMMON_ZH, string>;
 
 export const DICT_EN = {
   'tab.invest': 'Invest',
@@ -1609,4 +1615,9 @@ export const DICT_EN = {
   'symbolSearch.tab.futures': 'Futures',
   'symbolSearch.tab.forex': 'Forex',
   'symbolSearch.tab.commodities': 'Commodities',
+
+  'executor.page.loading': 'Loading executor session…',
+  'executor.page.loadFailed': 'Could not read the executor session: {error}',
+  'executor.page.fallbackNotice': 'The migrated executor session could not be read ({error}); showing the legacy detail.',
+  'executor.page.equityFailed': 'Could not read the equity curve (HTTP {status})',
 } satisfies Record<DictKey, string>;

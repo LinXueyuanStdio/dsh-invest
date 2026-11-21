@@ -279,6 +279,18 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
   `{name}` 语法 —— 没有语言服务时走它,装了语言服务时走 `ctx.locale`,两条路径必须
   对同一份字典给出同一个结果(`tests/client/i18n.spec.ts` 钉住这条)。
 
+- **执行会话三块 UI 有自己的字典**:`packages/client/dsh-invest-executor-{session-ui,ticket,action-ui}`
+  各持 `src/i18nZh.ts` / `i18nEn.ts`(key 一律以 `executor.` 开头)。它们不是独立的 Cordis
+  插件,没有自己的 locale 注入点,所以核心在 `face.register` 时把三份字典并进 `dsh-invest`
+  命名空间(见 `src/client/index.ts` 的 `REGISTERED_DICT_*`),再把同一个 `t` 逐层下传。
+  `translatorFor('zh'|'en')` 只用于测试与缺省降级;生产路径禁止绕过 `t` 直接取字典。
+  `back` / `retry` 这类跨功能词走宿主的 `common` 命名空间(查找链会自动落到它);
+  离线回退在 `i18nZh/En.ts` 的 `COMMON_*` 里留一份副本,不并进注册字典。
+  `tests/build/executor-ui-i18n.spec.ts` 是静态门禁:三块展示包 + 执行会话页壳里
+  出现中文字符串/JSX 文本即失败(字典、`trajectory-copy.ts` 与 `styles.ts` 除外)。
+  provider 注册的卡片(`integrations/*/src/client/executor-ui.tsx`)不归核心字典所有,
+  也不在门禁范围内:它们拿到可选的 `TicketUiProps.t`,自己决定中文/英文或自带文案表。
+
 - **Vela 的界面语言不跟随 document**:它只认 chart/workspace 的 `locale` 选项与
   `setLocale()`。宿主的语言 id 在 `src/client/chart/vela-locale.ts` 里映射成
   BCP 47 标签(`zh` → `zh-Hans`),并注册 Vela 的 `@luxalgo/vela/locales/zh-Hans`;

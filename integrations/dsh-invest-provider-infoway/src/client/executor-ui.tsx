@@ -65,7 +65,7 @@ function InfowayTicket(props: TicketUiProps): ReactElement {
   const valid = instrument !== '' && Number.isFinite(qtyNumber) && qtyNumber > 0
     && (type === 'market' || (Number.isFinite(priceNumber) && priceNumber > 0));
   return (
-    <div data-executor-ui="infoway" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
+    <div data-ticket data-executor-ui="infoway" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
       <InfowayHeader props={props} />
       <label style={field}>
         <span style={sub}>标的</span>

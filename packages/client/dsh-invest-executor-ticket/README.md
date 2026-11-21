@@ -176,9 +176,9 @@ ticketActionCall(model, { instrument: '600519.SH', side: 'buy', type: 'limit', q
 
 ## 已知限制与后续
 
-- **文案写死中文**。单位、品种、方向、错误提示、盘口空态都在源码的 `UNIT_LABEL` / `KIND_LABEL` /
-  `ERROR_LABEL` 等映射里，没有 locale 注入面；`locale/*.json` 只是包元数据（`meta.title` /
-  `meta.description`），不参与渲染。
+- **文案在 `src/i18nZh.ts` / `i18nEn.ts`**（key 以 `executor.` 开头）。单位、品种、方向、错误提示、
+  盘口空态都走 `t`；组件接受 `t?: Translate`，缺省用本包中文文案。`locale/*.json` 仍只是包元数据
+  （`meta.title` / `meta.description`），不参与渲染。
 - **摘要有四行**：订单价值、当前仓位、执行器、模式。保证金、预估强平、手续费、TIF、杠杆
   仍未投影；`reduceOnly` 已经是 `supportsReduceOnly` 声明的开关（永续默认开、其它品种默认没有），
   会随 `ticketActionCall` 进 `args`。

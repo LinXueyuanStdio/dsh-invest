@@ -1,4 +1,6 @@
+export * from './i18n.ts';
 export * from './state.ts';
+export * from './session-tabs.ts';
 export * from './labels.ts';
 export * from './SessionHeader.tsx';
 export * from './ViewTabs.tsx';
@@ -6,6 +8,7 @@ export * from './ExecutorPicker.tsx';
 export * from './ComposerDock.tsx';
 export * from './views.tsx';
 export * from './ChatView.tsx';
+export * from './trajectory-model.ts';
 export * from './TrajectoryView.tsx';
 export * from './TradeView.tsx';
 export * from './RecordsView.tsx';

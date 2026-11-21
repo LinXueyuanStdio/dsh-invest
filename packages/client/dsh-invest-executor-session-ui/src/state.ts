@@ -1,8 +1,15 @@
 import type { ExecutorView } from 'dsh-invest-executor-api';
-import { executorLabel } from './labels.ts';
 
 export type ChatMode = 'detailed' | 'balanced' | 'compact';
-export type SessionView = 'chat' | 'trajectory' | 'trade' | 'history' | 'fills';
+/** 内建页签的 id；插件注入的页签用自己的命名空间 id。 */
+export type BuiltinSessionView = 'chat' | 'trajectory' | 'trade' | 'history' | 'fills';
+/**
+ * 活动页签的 id。
+ *
+ * 插件页签是运行期注册的，不是闭合联合，所以这里只能是 `string`；内建值由
+ * {@link BuiltinSessionView} 列出，界面按它决定正文。
+ */
+export type SessionView = string;
 export type DockTab = 'order' | 'positions' | 'orders';
 
 export interface SessionUiState {
@@ -73,7 +80,8 @@ export function reduceSessionUi(state: SessionUiState, action: SessionUiAction):
     case 'open': return state.collapsed ? { ...state, collapsed: false } : state;
     case 'close': return state.collapsed ? state : { ...state, collapsed: true };
     case 'select-tab': return { ...state, dockTab: action.tab, collapsed: false };
-    case 'select-view': return { ...state, activeView: action.view };
+    // 折叠时切页签也要让 composer 展开；与 select-tab 走同一条可见性契约。
+    case 'select-view': return { ...state, activeView: action.view, collapsed: false };
     case 'toggle-account': {
       const selected = state.selectedAccountIds.includes(action.id)
         ? state.selectedAccountIds.filter((id) => id !== action.id)
@@ -117,19 +125,16 @@ export interface ExecutorPickerState {
   readonly indeterminate: boolean;
   readonly selectedCount: number;
   readonly total: number;
-  readonly label: string;
 }
 
 export function executorPickerState(state: SessionUiState, executors: readonly ExecutorView[]): ExecutorPickerState {
   const selectedCount = executors.filter((entry) => state.selectedExecutorIds.includes(entry.executorId)).length;
   const total = executors.length;
-  const first = executors.find((entry) => state.selectedExecutorIds.includes(entry.executorId));
   return {
     checked: total > 0 && selectedCount === total,
     indeterminate: !state.selectionCleared && selectedCount > 0 && selectedCount < total,
     selectedCount,
     total,
-    label: selectedCount >= 2 ? `${selectedCount} 个账户` : first === undefined ? '选择账户' : executorLabel(first),
   };
 }
 

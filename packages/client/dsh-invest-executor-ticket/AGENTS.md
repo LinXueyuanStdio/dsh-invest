@@ -41,8 +41,9 @@
 - 新的表单形状（预测市场、期权、券商算法单）走 `registerTicketVariant`，不要往通用 `Ticket` 里塞条件。
 - 公共出口只从 `src/index.ts` 增加；不要 deep import `src/*`。`model.ts` 里的 `VariantDefaults` 是
   **故意私有**的别名，不要为了「文档好写」把它导出。
-- 文案目前全部写死中文。要本地化是一次跨包改动（谁调用它、谁就得传语言面），不要在
-  `Ticket.tsx` 里先造一个只有一半调用方认的 locale prop。
+- 文案在 `src/i18nZh.ts` / `i18nEn.ts`（key 以 `executor.` 开头）。组件接受 `t?: Translate`：
+  生产路径由 session-ui / 核心传入，缺省退回本包中文文案。`OrderBook` 的 `t` 与 `Ticket` 同一条语言面，
+  不要另造一个只有一半调用方认的 locale prop。
 - 样式只能加 `.dsh-invest-ticket` 前缀的顶层选择器，响应式只能用 `@container`。
   只有 `tests/order-book.spec.tsx` 会逐条扫选择器前缀；core 构建期那两条样式自检
   （`checkClassCoverage` 与 `checkThemeTokens`）只扫 `packages/dsh-invest/src/client` 与 `src/shared`，

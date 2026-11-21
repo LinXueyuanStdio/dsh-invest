@@ -8,7 +8,7 @@
 
 拥有三样东西：**UI 状态**（`src/state.ts` 的纯 reducer + 选择器，外加组件内的菜单开合、聊天分页条数、dock 筛选草稿）、**四段骨架**（title row / tablist / body / composer dock，见 `src/SessionShell.tsx`）、**投影**（把 `ExecutorSessionView` 变成对话行、轨迹行、四个 KPI、平铺的订单与成交行）。dock 里什么时候显示审批、ticket 还是提示语，也由它决定（`src/views.tsx` 的 `buildDockViews`）。
 
-不拥有：它不发请求（HTTP / SSE 在核心的 client 半），不读 `session.v1.jsonl`，不画 ticket 与审批卡的内部（那两个是上面两个包的组件，本包只决定「此刻该挂哪一个」），不做风控与权限判定，也不持久化偏好——`SessionUiState` 在内存里，刷新即重建。界面文案是中文硬编码，没有字典。
+不拥有：它不发请求（HTTP / SSE 在核心的 client 半），不读 `session.v1.jsonl`，不画 ticket 与审批卡的内部（那两个是上面两个包的组件，本包只决定「此刻该挂哪一个」），不做风控与权限判定，也不持久化偏好——`SessionUiState` 在内存里，刷新即重建。界面文案在 `src/i18nZh.ts` / `i18nEn.ts`（key 以 `executor.` 开头），组件只接受 `t`。
 
 ## 在依赖图中的位置
 
@@ -24,12 +24,13 @@
 
 ## 公共出口
 
-`src/index.ts` 是 13 个 `export *` 的 barrel，按用途分：
+`src/index.ts` 是 16 个 `export *` 的 barrel，按用途分：
 
 - **状态机**：`ChatMode`、`SessionView`、`DockTab`、`SessionUiState`、`SessionUiAction`、`CreateSessionUiStateOptions`、`ExecutorPickerState`；函数 `createSessionUiState`、`reduceSessionUi`、`executorPickerState`、`visibleAccountIds`。
 - **文案格式化**：`kindLabel`、`executorName`、`executorLabel`、`modeLabel`、`orderStatusLabel`、`fillSourceLabel`、`clockSummary`，以及 `SESSION_STATUS_LABEL`、`MODE_LABEL`、`ORDER_STATUS_LABEL`、`FILL_SOURCE_LABEL`、`CLOCK_STATUS_LABEL` 常量表。函数形态的格式化对未知取值一律回退（如 `orderStatusLabel` 回 `'状态更新'`、`fillSourceLabel` 回 `'来源未知'`），不会抛错；表形态按 key 直接查。
 - **骨架与控件**：`SessionShell`、`SessionHeader`、`AccountFilter`、`ViewTabs`、`ExecutorPicker`、`ComposerDock` 及各自的 `*Props`。
-- **视图**：`ChatView`、`TrajectoryView`、`TradeView`、`RecordsView` 及 props；配套的纯函数 `buildChatRows`、`filterOrders`、`filterFills` 与 `ChatRow`、`RecordKind`、`RecordFilters`。
+- **页签**：`SessionTabEntry`、`CORE_SESSION_TABS`、`PLUGIN_TAB_ORDER`、`buildSessionTabs`、`resolveActiveSessionView`、`useSessionTabs`；下游用 `dsh-invest-executor-ui` 的 `registerExecutorSessionTab` 注入（见下节）。
+- **视图**：`ChatView`、`TrajectoryView`、`TradeView`、`RecordsView` 及 props；配套的纯函数 `buildChatRows`、`buildTrajectoryModel`、`filterTrajectoryModel`、`buildTrajectoryTimeline`、`filterOrders`、`filterFills` 与 `ChatRow`、`TrajectoryModel`、`TrajectoryFilter`、`RecordKind`、`RecordFilters`。
 - **dock 组合**：`buildDockViews`、`pendingApprovalOf` 与 `DockViews`、`DockOrderKind`、`DockPromptReason`、`TicketSeed`（从持仓带进下单的草稿）。
 - **样式**：`SESSION_UI_CSS` 与 `ensureSessionUiStyles`。
 
@@ -76,6 +77,34 @@ s = reduceSessionUi(s, { type: 'clear-all-executors' });
 s.selectedExecutorIds; // ['paper:binance:usdm'] —— 回到声明的第一个，不是空
 ```
 
+## 页签注入
+
+内建五页之外，下游插件可以往 tablist 里加自己的页签。注册面在
+[`dsh-invest-executor-ui`](../dsh-invest-executor-ui/)（provider 的 client 半本来就用
+那张表注入 ticket/卡片），本包只订阅它：
+
+```ts
+import { registerExecutorSessionTab } from 'dsh-invest-executor-ui';
+
+ctx.effect(() => registerExecutorSessionTab({
+  id: 'binance:depth',       // <plugin>:<local>；内建 id 没有冒号，不会撞
+  label: '盘口深度',
+  order: 25,                 // 升序；内建 0/10/20/30/40，缺省 100（排在内建之后）
+  component: DepthTab,       // 只读入参：{ view, selectedAccountIds }
+}), 'binance:executor-session-tab');
+```
+
+正文组件只拿只读投影（`ExecutorSessionView` 与账户筛选选中项），不提交、不轮询；
+提交仍在 composer dock。`SessionShell` 订阅注册表，所以 provider 晚于页面加载也会
+出现；撤销后页签消失，活动 id 若停在被撤销的页签上，正文回退「对话」。
+
+
+## 轨迹 tab
+
+`TrajectoryView` 是诊断面，不是对话的另一种排版：它保留 `seq`、原始事件类型和完整字段，同时按 `turn/start..turn/end` 折成轮次组。`clock/tick` / `clock/coalesced` 先攥在手里，遇到 `turn/start` 归入这一轮；轮外事件成为「会话开始 / 轮间事件」组。`turn/start` / `turn/end` 本身只成为分组头（时间、时长、触发、结束原因），不再占一行。
+
+顶部保留总量、异常/提醒、时间跨度与全折叠；工具栏是 AND 搜索 + 事件族 chip + 只看异常，活动概览每个事件一段、点击跳到对应行；行摘要只放高信号事实，展开后才给全部字段和原始 JSON。空轮默认折叠但保留分组头（heartbeat 不刷屏）；`activity` 为空时退回请求收件箱并明确标注，不画一个空白面板。所有文案走本包的 `i18nZh` / `i18nEn`，由调用方下传的 `t` 读值，缺省用 `fallbackTranslate`。
+
 ## 不变量
 
 - `createSessionUiState({ executorIds: [] })` 抛 `executorIds must not be empty`。执行器列表晚到时先别渲染 shell。
@@ -95,13 +124,13 @@ s.selectedExecutorIds; // ['paper:binance:usdm'] —— 回到声明的第一个
 
 ## 已知限制与后续
 
-- `SessionShellProps.now` 与 `ViewTabsProps.onPause` / `onStop` 声明了但没有任何组件读取。暂停/停止按钮由 `SessionShell` 自己渲染，走 `SessionShellProps.onPause` / `onStop`；把回调传给 `ViewTabs` 不会有反应。
+- `SessionShellProps.now` 声明了但没有任何组件读取。
 - 持仓账本里没有「可用 / 保证金 / 强平 / 杠杆」：`PositionView` 与 `AccountView` 不投影这些字段，所以界面不画它们，也不拿权益减市值去猜。
 - 过滤候选值依赖 view 字段：`OrderView` / `FillView` 的 `instrument` / `side` 由投影带出，旧日志或没有 intent 的单可能两者都缺——这时菜单里只剩「全部」，不会编造一个方向。`time` 由 API 从事件日志补，缺席的行只能被「全部」看到。
 - 交易详情里的「组合权益曲线」是占位块（`data-equity-placeholder`），不画曲线。
 - 只要 `selectedAccountIds` 非空（默认就是全部账户），交易详情的 KPI 就把各账户的 `equity` / `unrealizedPnl` 字符串当数字直接求和，不做汇率折算——HKD 会和 USDT 加在一起；只有它为空时才用 view 里 `portfolio` 的聚合值。
 - `package.json` 声明了 `clsx`，`src/` 从未 import 它。
-- 界面文案（标签、提示语、状态词）写死中文，散布在 `labels.ts` 与各视图里；换语言需要先建字典。
+- 界面文案（标签、提示语、状态词）只从 `t()` 取；`labels.ts` 与各视图不再有中文常量。核心把 session-ui / ticket / action-ui 三份字典并进 `dsh-invest` 命名空间。
 
 ## 开发
 
