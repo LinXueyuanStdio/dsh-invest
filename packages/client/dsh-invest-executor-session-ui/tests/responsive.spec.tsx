@@ -36,7 +36,8 @@ it('binds decision and submit to one reducer action each', () => {
 });
 
 it('scopes every selector, uses container queries, and injects once', () => {
-  for (const selector of SESSION_UI_CSS.matchAll(/(^|\})\s*([^@{}][^{}]*)\{/g)) {
+  const scoped = SESSION_UI_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const selector of scoped.matchAll(/(^|\})\s*([^@{}][^{}]*)\{/g)) {
     for (const part of (selector[2] ?? '').split(',')) {
       const trimmed = part.trim();
       if (trimmed === '' || trimmed.startsWith('@')) continue;

@@ -160,7 +160,7 @@ export const SESSION_UI_CSS = `
   transition: color .15s ease;
 }
 .dsh-invest-executor-session-tab-button:hover { color: var(--ex-text); }
-.dsh-invest-executor-session-tab-button[aria-selected="true"] { color: var(--ex-blue); }
+.dsh-invest-executor-session-tab-button[aria-selected="true"] { color: var(--ex-green); }
 .dsh-invest-executor-session-tab-button::after {
   content: "";
   position: absolute;
@@ -171,7 +171,7 @@ export const SESSION_UI_CSS = `
   border-radius: 2px;
   background: transparent;
 }
-.dsh-invest-executor-session-tab-button[aria-selected="true"]::after { background: var(--ex-blue); }
+.dsh-invest-executor-session-tab-button[aria-selected="true"]::after { background: var(--ex-green); }
 .dsh-invest-executor-session-tab-button:focus-visible {
   border-radius: 4px;
   outline: 2px solid color-mix(in srgb, var(--ex-blue) 55%, transparent);
