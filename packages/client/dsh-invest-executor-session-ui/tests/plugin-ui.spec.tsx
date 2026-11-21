@@ -1,5 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it, vi } from 'vitest';
+import { vi } from 'vitest';
+import { vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { registerExecutorUi } from 'dsh-invest-executor-ui';
 import { buildDockViews } from '../src/views.tsx';
 import { createSessionUiState, reduceSessionUi } from '../src/state.ts';
@@ -95,5 +97,17 @@ it('passes position close intent back to session-ui instead of submitting inside
     tree.unmount();
   } finally {
     dispose();
+  }
+});
+
+it('renders the generic ticket for stock, ETF, and prediction executors', () => {
+  const base = { ...sessionView(), approvals: [] };
+  const baseUi = reduceSessionUi(createSessionUiState({ executorIds: base.executors.map((entry) => entry.executorId), accountIds: base.accounts.map((entry) => entry.accountId) }), { type: 'open' });
+  for (const kind of ['stock', 'etf', 'prediction'] as const) {
+    const action = base.actions.find((entry) => entry.name === 'order.place')!;
+    const view = { ...base, actions: [{ ...action, kind, pluginId: `fallback.${kind}` }] };
+    const dock = buildDockViews({ view, ui: baseUi, onDecide: () => {}, onSubmitTicket: () => {} });
+    expect(dock.orderKind).toBe('ticket');
+    expect(renderToStaticMarkup(<>{dock.order}</>)).toContain('data-ticket');
   }
 });
