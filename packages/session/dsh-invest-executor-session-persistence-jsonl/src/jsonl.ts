@@ -1,28 +1,14 @@
-import { existsSync } from 'node:fs';
-import { mkdir, open, readFile, readdir, stat, truncate, unlink } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
-import {
-  assertEventSequence,
-  parseExecutorEvent,
-  parseExecutorSessionHeader,
-  type ExecutorEvent,
-  type ExecutorSessionHeader,
-} from 'dsh-invest-executor-session-format';
+import { open, stat, truncate, unlink } from 'node:fs/promises';
+import { parseExecutorSessionHeader, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import {
   PersistenceError,
   type ExecutorSessionPersistence,
-  type ExecutorSessionSummary,
   type ExecutorSessionWriter,
 } from 'dsh-invest-executor-session-persistence';
 import { acquireSessionLock, type SessionLock } from './lock.ts';
-import {
-  encodePathSegment,
-  listGenerations,
-  sessionDirectory,
-  sessionFile,
-  SessionPathError,
-} from './paths.ts';
-import type { ExecutorSessionWarning, WarningSink } from './types.ts';
+import { listGenerations, projectDirectory, sessionDirectory, sessionFile, SessionPathError } from './paths.ts';
+import { listSessionSummaries, readSessionLog } from './reader.ts';
+import type { WarningSink } from './types.ts';
 
 export interface JsonlExecutorSessionPersistenceOptions {
   root: string;
@@ -38,38 +24,6 @@ function asIo(error: unknown): PersistenceError {
   if (error instanceof SessionPathError) return io(error.message, error);
   if (error instanceof PersistenceError) return error;
   return io(error instanceof Error ? error.message : String(error), error);
-}
-
-interface Loaded {
-  header: ExecutorSessionHeader;
-  events: ExecutorEvent[];
-}
-
-async function readSession(file: string): Promise<Loaded> {
-  const text = await readFile(file, 'utf8');
-  if (text === '' || !text.endsWith('\n')) throw io(`session file ${file} is empty or lacks a final newline`);
-  const lines = text.slice(0, -1).split('\n');
-  const headerLine = lines[0];
-  if (headerLine === undefined) throw io(`session file ${file} has no header`);
-  let header: ExecutorSessionHeader;
-  try {
-    header = parseExecutorSessionHeader(JSON.parse(headerLine) as unknown);
-  } catch (error) {
-    throw io(`invalid session header in ${file}`, error);
-  }
-  const events = lines.slice(1).map((line, index) => {
-    try {
-      return parseExecutorEvent(JSON.parse(line) as unknown);
-    } catch (error) {
-      throw io(`invalid event at line ${String(index + 2)} in ${file}`, error);
-    }
-  });
-  try {
-    assertEventSequence(events);
-  } catch (error) {
-    throw io(`invalid event sequence in ${file}`, error);
-  }
-  return { header, events };
 }
 
 function queueRunner(): <T>(work: () => Promise<T>) => Promise<T> {
@@ -91,21 +45,9 @@ export function createJsonlExecutorSessionPersistence(
     return sessionDirectory(root, project, id);
   }
 
-  async function projectDirectory(): Promise<string> {
-    const probe = sessionDirectory(root, project, 'probe');
-    return dirname(probe);
-  }
-
   async function highestGeneration(directory: string): Promise<number | undefined> {
     const generations = await listGenerations(directory);
     return generations.at(-1);
-  }
-
-  async function readById(id: string): Promise<Loaded> {
-    const directory = directoryOf(id);
-    const generation = await highestGeneration(directory);
-    if (generation === undefined) throw new PersistenceError('not-found', id);
-    return readSession(sessionFile(directory, generation));
   }
 
   function makeWriter(
@@ -228,19 +170,17 @@ export function createJsonlExecutorSessionPersistence(
       return makeWriter(parsed, directory, 1, 0, false, lock);
     },
     async open(id) {
-      let loaded: Loaded;
-      try {
-        loaded = await readById(id);
-      } catch (error) {
-        throw asIo(error);
-      }
       let directory: string;
       let generation: number;
+      let file: string;
+      let loaded;
       try {
         directory = directoryOf(id);
         const highest = await highestGeneration(directory);
         if (highest === undefined) throw new PersistenceError('not-found', id);
         generation = highest;
+        file = sessionFile(directory, generation);
+        loaded = await readSessionLog(file, options);
       } catch (error) {
         throw asIo(error);
       }
@@ -250,51 +190,28 @@ export function createJsonlExecutorSessionPersistence(
       } catch (error) {
         throw asIo(error);
       }
+      try {
+        const size = (await stat(file)).size;
+        if (loaded.validBytes < size) await truncate(file, loaded.validBytes);
+      } catch (error) {
+        await lock.release().catch(() => undefined);
+        throw asIo(error);
+      }
       return makeWriter(loaded.header, directory, generation, loaded.events.at(-1)?.seq ?? 0, true, lock);
     },
     async list() {
-      let projectDir: string;
       try {
-        projectDir = await projectDirectory();
-        await mkdir(projectDir, { recursive: true });
+        return await listSessionSummaries(projectDirectory(root, project), options);
       } catch (error) {
         throw asIo(error);
       }
-      let entries: string[];
-      try {
-        entries = await readdir(projectDir);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-        throw asIo(error);
-      }
-      const summaries: ExecutorSessionSummary[] = [];
-      for (const entry of entries) {
-        const directory = join(projectDir, entry);
-        try {
-          const generation = await highestGeneration(directory);
-          if (generation === undefined) continue;
-          const loaded = await readSession(sessionFile(directory, generation));
-          summaries.push({
-            executorSessionId: loaded.header.executorSessionId,
-            createdAt: loaded.header.createdAt,
-            lastSeq: loaded.events.at(-1)?.seq ?? 0,
-          });
-        } catch (error) {
-          if (options.onWarning !== undefined) {
-            const warning: ExecutorSessionWarning = {
-              code: 'unreadable-session',
-              file: directory,
-              detail: error instanceof Error ? error.message : String(error),
-            };
-            options.onWarning(warning);
-          }
-        }
-      }
-      return summaries.sort((left, right) => left.createdAt - right.createdAt || left.executorSessionId.localeCompare(right.executorSessionId));
     },
     async read(id) {
       try {
-        return (await readById(id)).events;
+        const directory = directoryOf(id);
+        const generation = await highestGeneration(directory);
+        if (generation === undefined) throw new PersistenceError('not-found', id);
+        return (await readSessionLog(sessionFile(directory, generation), options)).events;
       } catch (error) {
         throw asIo(error);
       }
