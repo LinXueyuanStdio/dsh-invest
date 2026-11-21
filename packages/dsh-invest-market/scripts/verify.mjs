@@ -33,7 +33,7 @@ check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(clientJs), '�
 check(!/(?:from\s+|require\(\s*|import\s+)["']dsh-invest["']/.test(indexJs), 'host 产物没有运行期 import 核心');
 check(clientJs.includes('dsh-invest-market'), '产物里带命名空间');
 check(clientJs.includes('market'), '产物里带导航页 id');
-check(clientJs.includes('sina:global') && clientJs.includes('tencent:index-quotes'), '产物里带 dataset id');
+check(clientJs.includes('market:global') && clientJs.includes('tencent:index-quotes'), '产物里带 dataset id');
 check(clientJs.includes('eastmoney:index-constituents'), '产物里带成分股 dataset');
 check(clientJs.includes('market:constituents'), '产物里带成分股 tab id');
 check(clientJs.includes('tencent:quotes'), '产物里带可见块批量行情 dataset');
