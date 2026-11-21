@@ -3549,6 +3549,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           });
         },
         onDetach: (id) => { market?.detach(id); },
+        onUnknownOrder: (id) => {
+          void createdService.reconcile(id).catch((error: unknown) => {
+            log.warn(`executor session ${id} unknown-order reconcile failed:${describeError(error)}`);
+          });
+        },
       });
       const createdService = service;
       market = createExecutorSessionMarket({
@@ -3556,6 +3561,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         live: () => liveSourceFor(root),
         positionsOf: (accountId) => tradingRuntimeFor(root).accountPositions(accountId),
         onBar: (id, bar) => { createdService.runtime.onBar(id, bar); },
+        onStream: (id, event) => {
+          const compose = createdService.composeOf(id);
+          if (compose !== undefined) {
+            void compose.append(event as never).catch(() => undefined);
+          }
+        },
         warn: (message) => log.warn(`${message}`),
       });
       executorMarkets.set(root, market);

@@ -52,10 +52,11 @@ it('writes link/agent at create and lists the persisted summaries', async () => 
   const handle = await service.create(headerOf(), { agentSessionId: 'agent-1' });
   const events = [];
   for await (const event of handle.events()) events.push(event);
-  expect(events.map((event) => event.type)).toEqual(['link/agent', 'session/running']);
+  expect(events.map((event) => event.type)).toEqual(['link/agent', 'title/title', 'session/running']);
   expect(events[0]).toMatchObject({ type: 'link/agent', data: { sessionId: 'agent-1' } });
-  expect(events[1]).toMatchObject({ type: 'session/running', data: { status: 'running' } });
-  expect(await service.list()).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 2 }]);
+  expect(events[1]).toMatchObject({ type: 'title/title', data: { source: 'auto' } });
+  expect(events[2]).toMatchObject({ type: 'session/running', data: { status: 'running' } });
+  expect(await service.list()).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 3 }]);
 });
 
 it('links any state and only unlinks paused/stopped sessions', async () => {

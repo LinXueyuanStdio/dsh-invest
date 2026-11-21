@@ -150,3 +150,15 @@ it('treats a business rejection as a normal result, not an error', async () => {
   ]);
   expect(lastTurn(appended)).toEqual({ turn: 1, reason: 'completed' });
 });
+
+it('triggers one reconcile when an executor receipt is unknown', async () => {
+  const { compose, executors } = loopCompose();
+  executors[EXEC1]!.respond = async () => ({ requestId: 'r', status: 'unknown' });
+  let reconciled = 0;
+  const clock = fakeClock();
+  const loop = createExecutorLoop({ compose, clock, now: () => 1_000, onUnknown: () => { reconciled += 1; } });
+  loop.start(SCHEDULE);
+  await compose.submit(call('order.place', E1, { actionId: 'u' }));
+  await clock.emit({ cause: 'schedule' });
+  expect(reconciled).toBe(1);
+});

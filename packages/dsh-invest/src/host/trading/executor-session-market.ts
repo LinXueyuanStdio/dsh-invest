@@ -21,6 +21,8 @@ export interface ExecutorSessionMarketOptions {
   /** 某个账户当前持仓；失败按空处理。 */
   positionsOf(accountId: string): Promise<readonly { readonly instrumentId: string }[]>;
   onBar(executorSessionId: string, bar: InboundBar): void;
+  /** 可选的 stream 生命周期事件（open/close），用于对话里的连接叙事。 */
+  onStream?(executorSessionId: string, event: { readonly type: 'market/stream/open' | 'market/stream/close'; readonly data: { readonly venue: string; readonly instrument: string; readonly timeframe: string } }): void;
   /** 订阅的周期；缺省 1 分钟（与 clock 默认的 60s 对齐）。 */
   readonly timeframe?: string;
   /** 重新读持仓、修正订阅的间隔。 */
@@ -80,7 +82,14 @@ export function createExecutorSessionMarket(options: ExecutorSessionMarketOption
   }
 
   function dropListener(subscription: Subscription, executorSessionId: string): void {
+    const listener = subscription.listeners.get(executorSessionId);
     subscription.listeners.delete(executorSessionId);
+    if (listener !== undefined) {
+      options.onStream?.(executorSessionId, {
+        type: 'market/stream/close',
+        data: { venue: subscription.venue, instrument: listener.instrument, timeframe: subscription.timeframe },
+      });
+    }
     if (subscription.listeners.size === 0) {
       subscription.live.stop();
       subscriptions.delete(subscription.key);
@@ -150,6 +159,10 @@ export function createExecutorSessionMarket(options: ExecutorSessionMarketOption
         instrument: series.instrument,
         lastTime: 0,
         seeded: false,
+      });
+      options.onStream?.(executorSessionId, {
+        type: 'market/stream/open',
+        data: { venue: series.venue, instrument: series.instrument, timeframe: series.timeframe },
       });
     } else if (listener.instrument !== series.instrument) {
       subscription.listeners.set(executorSessionId, { ...listener, instrument: series.instrument });
@@ -224,8 +237,16 @@ export function createExecutorSessionMarket(options: ExecutorSessionMarketOption
       if (disposed) return;
       disposed = true;
       clearInterval(timer);
-      for (const subscription of [...subscriptions.values()]) subscription.live.stop();
-      subscriptions.clear();
+      for (const [key, subscription] of [...subscriptions.entries()]) {
+        for (const [executorSessionId, listener] of subscription.listeners) {
+          options.onStream?.(executorSessionId, {
+            type: 'market/stream/close',
+            data: { venue: subscription.venue, instrument: listener.instrument, timeframe: subscription.timeframe },
+          });
+        }
+        subscription.live.stop();
+        subscriptions.delete(key);
+      }
       sessions.clear();
     },
   };

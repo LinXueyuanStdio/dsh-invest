@@ -36,6 +36,8 @@ export interface LoopDeps {
   readonly authorize?: PumpAuthorize;
   readonly risk?: RiskGate;
   readonly approval?: ApprovalGate;
+  /** order 状态未知时触发一次对账；失败不影响 turn。 */
+  readonly onUnknown?: () => Promise<void> | void;
 }
 
 export interface ExecutorLoop {
@@ -336,6 +338,9 @@ class ExecutorLoopImpl implements ExecutorLoop {
     if (receipt.status === 'pending') {
       outcome.pending = true;
       return 'pending';
+    }
+    if (receipt.status === 'unknown') {
+      try { await this.deps.onUnknown?.(); } catch { /* 对账失败只留事件，不打断 turn */ }
     }
     if (receipt.failure !== undefined) {
       outcome.error = true;
