@@ -124,3 +124,11 @@ test('client packages typecheck JSX and run under jsdom', async () => {
     expect(vitestConfig, dir).toContain("include: ['tests/**/*.spec.{ts,tsx}']");
   }
 });
+
+test('the lockfile records every executor package as an importer', async () => {
+  const lockfile = await readFile(join(root, 'pnpm-lock.yaml'), 'utf8');
+  for (const dir of executorPackages) {
+    expect(lockfile, dir).toContain(`\n  ${dir}:\n`);
+  }
+  expect(lockfile).toContain("\n  packages/dsh-invest:\n");
+});
