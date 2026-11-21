@@ -194,6 +194,8 @@ export interface TradingRuntime {
   placeOrder(input: PlaceInput): Promise<OrderResult>;
   readJournal(executorSessionId: string, kind: JournalKind, fromSeq?: number, limit?: number): Promise<{ records: Array<Record<string, unknown>>; lastSeq: number; badTail: boolean }>;
   readSnapshot(executorSessionId: string, name: 'checkpoint.json' | 'result.json'): Promise<unknown>;
+  /** 旧 Executor Session 的持仓快照；迁移与详情页只读它，不改写。 */
+  readPositionSnapshots(executorSessionId: string): Promise<readonly import('./position-ledger.ts').PositionSnapshot[]>;
   readLog(executorSessionId: string): Promise<string>;
   /** Executor Session 目录里的文件清单;只给文件名与字节数(不伪造 mtime)。 */
   listExecutorSessionFiles(executorSessionId: string): Promise<readonly ExecutorSessionFile[]>;
@@ -2029,6 +2031,9 @@ export function createTradingRuntime(options: TradingRuntimeOptions): TradingRun
 
     readSnapshot(executorSessionId, name) {
       return journalOf(executorSessionOrThrow(executorSessionId)).readSnapshot(name);
+    },
+    readPositionSnapshots(executorSessionId) {
+      return journalOf(executorSessionOrThrow(executorSessionId)).readPositionSnapshots();
     },
 
     async readLog(executorSessionId) {

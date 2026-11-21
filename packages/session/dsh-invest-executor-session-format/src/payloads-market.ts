@@ -152,9 +152,9 @@ export function assertStepEvent(value: unknown): void {
 /** position/snapshot 的 identity 与数值。 */
 export function assertPositionSnapshot(value: unknown): void {
   const data = plain(value, 'position');
-  only(data, ['executorId', 'account', 'instrument', 'mode', 'qty', 'avg'], 'position');
+  only(data, ['executorId', 'accountId', 'instrument', 'mode', 'qty', 'avg'], 'position');
   text(data['executorId'], 'position.executorId');
-  text(data['account'], 'position.account');
+  text(data['accountId'], 'position.accountId');
   text(data['instrument'], 'position.instrument');
   mode(data['mode'], 'position');
   if (typeof data['qty'] !== 'number' || !Number.isFinite(data['qty'])) invalid('position', 'qty must be finite');
@@ -164,14 +164,20 @@ export function assertPositionSnapshot(value: unknown): void {
 /** account/snapshot 的 identity、balances、margin、equity。 */
 export function assertAccountSnapshot(value: unknown): void {
   const data = plain(value, 'account');
-  only(data, ['executorId', 'account', 'mode', 'balances', 'margin', 'equity'], 'account');
+  only(data, ['executorId', 'accountId', 'mode', 'venue', 'currency', 'balances', 'cash', 'margin', 'equity'], 'account');
   text(data['executorId'], 'account.executorId');
-  text(data['account'], 'account.account');
+  text(data['accountId'], 'account.accountId');
+  text(data['venue'], 'account.venue');
+  text(data['currency'], 'account.currency');
   mode(data['mode'], 'account');
-  if (!Array.isArray(data['balances'])) invalid('account', 'balances must be an array');
+  if (data['balances'] === null || typeof data['balances'] !== 'object' || Array.isArray(data['balances'])) {
+    invalid('account', 'balances must be an object');
+  }
   if (data['margin'] !== undefined) plain(data['margin'], 'account.margin');
-  if (data['equity'] !== undefined
-    && (typeof data['equity'] !== 'number' || !Number.isFinite(data['equity']))) {
+  if (typeof data['equity'] !== 'number' || !Number.isFinite(data['equity'])) {
     invalid('account', 'equity must be finite');
+  }
+  if (data['cash'] !== undefined && (typeof data['cash'] !== 'number' || !Number.isFinite(data['cash']))) {
+    invalid('account', 'cash must be finite');
   }
 }

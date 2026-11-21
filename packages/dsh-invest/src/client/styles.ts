@@ -17450,6 +17450,8 @@ const CSS = `
   }
 }
 
+.dsh-invest-executor-session-page-error { display: flex; flex-direction: column; gap: 8px; padding: 16px; color: var(--dsw-alias-state-error-primary, inherit); }
+.dsh-invest-executor-session-page-loading { padding: 16px; color: var(--dsw-alias-label-tertiary, inherit); font-size: 13px; }
 `;
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */
