@@ -9,14 +9,20 @@
 
 import { withSessionHeader } from './session.ts';
 import type { FetchLike, FetchResponseLike } from './shell.ts';
-import type { SceneCandidateReport, SceneReport } from '../shared/invest/scene.ts';
+import type { SceneCandidateReport, SceneReport, SceneSelectionMode } from '../shared/invest/scene.ts';
 
 const DEFAULT_TIMEOUT_MS = 8_000;
 
+/** 一次诊断读取：读数 + 部署模式。 */
+export interface ScenesState {
+  readonly scenes: readonly SceneReport[];
+  readonly mode: SceneSelectionMode;
+}
+
 /** 客户端面。 */
 export interface ScenesApi {
-  /** 当前场景读数；工作区由会话头带过去。 */
-  list(): Promise<readonly SceneReport[]>;
+  /** 当前场景读数与部署模式；工作区由会话头带过去。 */
+  list(): Promise<ScenesState>;
   /** 设置/取消某个候选在这个工作区的排除。 */
   setExcluded(scene: string, source: string, excluded: boolean): Promise<void>;
 }
@@ -122,10 +128,16 @@ export function createScenesApi(options: ScenesApiOptions = {}): ScenesApi {
       });
       const body = await jsonOf(response);
       if (!response.ok) throw new Error(messageOf(body) ?? `读取场景失败(HTTP ${response.status})`);
-      const data = body?.['data'];
-      const scenes = typeof data === 'object' && data !== null ? (data as { scenes?: unknown }).scenes : undefined;
+      const data = typeof body?.['data'] === 'object' && body?.['data'] !== null
+        ? body['data'] as { scenes?: unknown; mode?: unknown }
+        : undefined;
+      const scenes = data?.scenes;
       if (!Array.isArray(scenes)) throw new Error('读取场景失败:响应形状不认识');
-      return scenes.map(sceneReportOf).filter((one): one is SceneReport => one !== undefined);
+      const mode = data?.mode === 'declared' ? 'declared' : 'auto';
+      return {
+        scenes: scenes.map(sceneReportOf).filter((one): one is SceneReport => one !== undefined),
+        mode,
+      };
     },
 
     async setExcluded(scene, source, excluded) {

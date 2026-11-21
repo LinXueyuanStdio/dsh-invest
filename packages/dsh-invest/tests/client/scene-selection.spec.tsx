@@ -71,7 +71,7 @@ function report(): SceneReport {
 /** 一个客户端。 */
 function apiOf(overrides: Partial<ScenesApi> = {}): ScenesApi {
   return {
-    list: vi.fn(async () => [report()]),
+    list: vi.fn(async () => ({ scenes: [report()], mode: 'auto' as const })),
     setExcluded: vi.fn(async () => {}),
     ...overrides,
   };
@@ -115,17 +115,27 @@ describe('SceneSelection', () => {
   });
 
   it('空场景给说明', async () => {
-    const api = apiOf({ list: vi.fn(async () => []) });
+    const api = apiOf({ list: vi.fn(async () => ({ scenes: [], mode: 'auto' as const })) });
     mounted = mount(createElement(SceneSelection, { localeSource: localeOf(), api }));
     await flush(() => {});
     expect(mounted.text()).toContain(copy('pluginPage.scenesEmpty'));
+  });
+
+  it('declared 模式禁用开关并说明', async () => {
+    const api = apiOf({ list: vi.fn(async () => ({ scenes: [report()], mode: 'declared' as const })) });
+    mounted = mount(createElement(SceneSelection, { localeSource: localeOf(), api }));
+    await flush(() => {});
+    expect(mounted.text()).toContain(copy('pluginPage.scenesDeclared'));
+    for (const element of mounted.queryAll('[role="switch"]')) {
+      expect((element as HTMLButtonElement).disabled).toBe(true);
+    }
   });
 
   it('读取失败给说明与重试', async () => {
     let fail = true;
     const list = vi.fn(async () => {
       if (fail) throw new Error('read boom');
-      return [report()];
+      return { scenes: [report()], mode: 'auto' as const };
     });
     mounted = mount(createElement(SceneSelection, { localeSource: localeOf(), api: { list, setExcluded: vi.fn() } }));
     await flush(() => {});

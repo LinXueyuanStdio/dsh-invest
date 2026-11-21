@@ -1549,6 +1549,7 @@ export const DICT_ZH = {
   'pluginPage.groupNeedsConfig': '{count} 需配置',
   'pluginPage.groupFailed': '{count} 失败',
   'pluginPage.scenesSection': '场景选择',
+  'pluginPage.scenesDeclared': '部署为 declared：详情/bars 沿用旧顺序，排除开关不会生效。',
   'pluginPage.scenesEmpty': '还没有应用注册场景。',
   'pluginPage.scenesFailed': '读不到场景读数：{message}',
   'pluginPage.sceneNext': '下次：{source}',

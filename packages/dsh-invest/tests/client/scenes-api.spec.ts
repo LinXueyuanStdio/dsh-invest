@@ -42,11 +42,18 @@ describe('createScenesApi', () => {
   it('GET /dsh-invest/scenes，按形状收窄', async () => {
     const { fetchImpl, calls } = fakeFetch({ body: { ok: true, data: { scenes: [REPORT] } } });
     const api = createScenesApi({ fetchImpl });
-    const scenes = await api.list();
+    const state = await api.list();
     expect(calls[0]?.url).toBe('/dsh-invest/scenes');
     expect(calls[0]?.init?.method).toBe('GET');
-    expect(scenes).toHaveLength(1);
-    expect(scenes[0]?.candidates[0]?.source).toBe('a:x');
+    expect(state.mode).toBe('auto');
+    expect(state.scenes).toHaveLength(1);
+    expect(state.scenes[0]?.candidates[0]?.source).toBe('a:x');
+  });
+
+  it('declared 模式原样读出', async () => {
+    const { fetchImpl } = fakeFetch({ body: { ok: true, data: { scenes: [REPORT], mode: 'declared' } } });
+    const api = createScenesApi({ fetchImpl });
+    expect((await api.list()).mode).toBe('declared');
   });
 
   it('PUT exclude：编码 scene、body 带 source/excluded', async () => {
