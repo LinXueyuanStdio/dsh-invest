@@ -102,6 +102,7 @@ export const DICT_ZH = {
   'executor.tab.more': '更多',
   'executor.tab.moreViews': '更多视图',
   'executor.tab.moreHint': '由插件提供',
+  'executor.tab.moreEmpty': '还没有插件提供的视图',
   'executor.chatMode.detailed': '详细',
   'executor.chatMode.detailedDetail': '全部事件和字段',
   'executor.chatMode.balanced': '平衡',

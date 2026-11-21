@@ -96,7 +96,11 @@ it('shows a tab registered after mount, renders its body on selection, and falls
 
     await flush(() => { dispose(); });
     expect(shell.query('[data-plugin-tab="demo:depth"]')).toBeNull();
-    expect(shell.query('[data-more-trigger]')).toBeNull();
+    // More 入口始终在末尾；没有插件页签时给一条可读的空态，而不是把入口藏起来。
+    const emptyMore = shell.query('[data-more-trigger]') as HTMLButtonElement;
+    expect(emptyMore).not.toBeNull();
+    await flush(() => { emptyMore.click(); });
+    expect(shell.query('[data-more-empty]')).not.toBeNull();
     // 活动 id 还停在已撤销的页签上：正文必须回退到对话，不能落进最后那个内建分支。
     expect(shell.query('[data-plugin-session-tab]')).toBeNull();
     expect(shell.query('[data-chat]')).not.toBeNull();

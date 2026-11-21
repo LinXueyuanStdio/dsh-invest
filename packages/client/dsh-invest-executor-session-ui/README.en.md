@@ -79,7 +79,7 @@ s.selectedExecutorIds; // ['paper:binance:usdm'] — back to the declared first,
 
 ## Injecting a session tab
 
-Beyond the five built-in tabs, a downstream plugin can add its own tab. The registration
+The five built-in tabs stay in the tablist; plugin tabs are collected in the More menu at the end instead of crowding the horizontal strip. The registration
 surface lives in [`dsh-invest-executor-ui`](../dsh-invest-executor-ui/) — the same
 process-wide table provider client halves already use for tickets and cards — and this
 package only subscribes to it:
@@ -116,6 +116,9 @@ The header keeps totals, errors/warnings, span and collapse-all. The toolbar com
 - Dock branch precedence is fixed: approval → collapsed (hidden) → no executor → multiple executors → ticket → no available order action. Approval wins over collapse, so a pending approval is still shown while the dock is collapsed.
 - A ticket mounts only when exactly one executor is selected and that executor has an `available` `order.place` action. If `createTicketModel` throws, the dock degrades to a prompt; the error never escapes to the caller.
 - Both `approval-decided` and `order-submitted` collapse the dock, and a decided approval cannot be re-opened by `approval-pending`. After a decision the ticket stays unmounted until the user expands the dock.
+- When a pending approval is settled elsewhere and disappears from a refreshed view, `SessionShell` dispatches `close` as well.
+- `select-tab` (dock tabs) and `select-view` (top view tabs) both expand a collapsed dock; expansion animates the body height and slides the content in from -12px (parallax), reduced to an instant swap under `prefers-reduced-motion`.
+- The tablist and the pause/stop buttons share a 26px row and the same 5px text inset; tabs are 20px apart, tightening to 14/10px in narrow containers. The plugin More trigger stays pinned at the end of the tablist instead of scrolling out.
 - The state layer (reducer and selectors) is pure and `SessionUiState` is read-only. The package's only side effect lives in `styles.ts`: `ensureSessionUiStyles` injects one `<style data-dsh-invest-executor="session-ui">` plus a second motion `<style>` per `Document`, and the returned disposer removes both and clears the injected marker so a later mount can inject again.
 - Every top-level selector starts with `.dsh-invest-executor-session*`. `.dsh-invest-executor-session` is the `container-type: inline-size` container, so responsiveness uses `@container` only; `@media` appears solely for `prefers-reduced-motion`.
 - Component `useState` holds visual state only (menu open flags, `ChatView`'s `visibleCount`, the order/fill filter drafts in `SessionShell`). Any UI state that crosses components or must survive a replay belongs in the reducer.

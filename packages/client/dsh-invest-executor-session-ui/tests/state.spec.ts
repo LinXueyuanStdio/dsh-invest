@@ -17,7 +17,10 @@ it('starts with one executor, all accounts, collapsed with no approval, order ta
     selectedExecutorIds: [HM], selectedAccountIds: ['a1', 'a2'], collapsed: true,
     dockTab: 'order', activeView: 'chat', chatMode: 'balanced', pendingApproval: false,
   });
-  expect(() => createSessionUiState({ executorIds: [] })).toThrow('executorIds must not be empty');
+  // 会话还没投影出执行器时允许空集合；界面自己画空态，而不是在构造状态时抛错。
+  const empty = createSessionUiState({ executorIds: [] });
+  expect(empty.executorIds).toEqual([]);
+  expect(empty.selectedExecutorIds).toEqual([]);
 });
 
 it('never unchecks the last executor and clears back to the declared first', () => {
@@ -41,16 +44,16 @@ it('focuses exactly one executor without touching the declared set', () => {
   expect(unchanged.selectedExecutorIds).toEqual([SPOT]);
 });
 
-it('expands when a dock tab is clicked and keeps the dock state across view switches', () => {
+it('expands on dock or view tab clicks and keeps the inner dock tab', () => {
   let s = createSessionUiState({ executorIds: [HM, SPOT] });
   s = reduceSessionUi(s, { type: 'close' });
   s = reduceSessionUi(s, { type: 'select-tab', tab: 'positions' });
   expect([s.collapsed, s.dockTab]).toEqual([false, 'positions']);
 
-  // 折叠后切顶部页签:不自动展开,内部页签也不回到 order。
+  // 折叠后切顶部页签:自动展开,内部页签不回到 order。
   s = reduceSessionUi(s, { type: 'close' });
   s = reduceSessionUi(s, { type: 'select-view', view: 'trade' });
-  expect([s.collapsed, s.activeView, s.dockTab]).toEqual([true, 'trade', 'positions']);
+  expect([s.collapsed, s.activeView, s.dockTab]).toEqual([false, 'trade', 'positions']);
 
   // 展开状态下切页签也保持展开与内部页签。
   s = reduceSessionUi(s, { type: 'select-tab', tab: 'orders' });
