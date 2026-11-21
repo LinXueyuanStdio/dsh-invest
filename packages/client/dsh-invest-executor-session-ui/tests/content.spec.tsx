@@ -17,6 +17,49 @@ it('puts user actions on the right, agents on the left, and never prints raw nam
   expect(rows.filter((r) => r.kind === 'approval')).toHaveLength(1);
 });
 
+it('renders action, order, fill, and turn facts as cards instead of raw event names', () => {
+  const base = sessionView();
+  const executorId = base.executors[0]!.executorId;
+  const activity = [
+    { seq: 1, time: 1, type: 'session/created', data: {} },
+    {
+      seq: 2, time: 2, type: 'action/call',
+      data: {
+        actionId: 'act-call', name: 'order.place', actor: 'human', admission: 'next-step',
+        target: { kind: 'executor', executorId, accountId: 'a1' },
+        args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
+        rationale: '突破后补仓',
+      },
+    },
+    {
+      seq: 3, time: 3, type: 'order/ack',
+      data: { clientOrderId: 'c1', executorId, accountId: 'a1', status: 'partial', qty: '0.05', price: '68420', filledQty: '0.02', instrument: 'BTCUSDT', side: 'buy' },
+    },
+    {
+      seq: 4, time: 4, type: 'fill/fill',
+      data: { fillId: 'f1', executorId, accountId: 'a1', qty: '0.02', price: '68420', fee: '0.1', instrument: 'BTCUSDT', side: 'buy', source: 'session' },
+    },
+    { seq: 5, time: 5, type: 'turn/start', data: { turn: 2, barCount: 3 } },
+  ];
+  const view = { ...base, approvals: [], activity };
+  const html = renderToStaticMarkup(<ChatView view={view} mode="balanced" onMode={() => {}} />);
+  expect(html).toContain('data-kind="session"');
+  expect(html).toContain('data-chat-meta');
+  expect(html).toContain('data-chat-field');
+  expect(html).toContain('data-chat-fill');
+  expect(html).toContain('data-chat-turn');
+  expect(html).toContain('突破后补仓');
+  expect(html).toContain('买入');
+  expect(html).toContain('0.02 / 0.05');
+  expect(html).toContain('手续费');
+  expect(html).not.toContain('order.place');
+
+  const compact = renderToStaticMarkup(<ChatView view={view} mode="compact" onMode={() => {}} />);
+  expect(compact).not.toContain('data-chat-field');
+  expect(compact).not.toContain('data-chat-meta');
+  expect(compact).not.toContain('data-chat-fill');
+});
+
 it('shows eight rows, loads earlier, and resets to the newest page on a mode change', async () => {
   const view = withManyActions(20, sessionView());
   const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} />);
@@ -36,12 +79,12 @@ it('renders exactly four KPIs and no positions/orders', () => {
   expect(html).not.toContain('data-order-row');
 });
 
-it('renders flat records with four filters and applies the account filter', () => {
+it('renders flat records with five filters and applies the account filter', () => {
   const view = sessionView();
   const html = renderToStaticMarkup(
     <RecordsView view={view} kind="orders" filters={{}} onFilters={() => {}} visibleAccountIds={[view.accounts[0]!.accountId]} />,
   );
-  expect(html.match(/data-filter=/g) ?? []).toHaveLength(4);
+  expect(html.match(/data-filter=/g) ?? []).toHaveLength(5);
   expect(html).toContain('data-record-row');
   expect(html).not.toContain('data-record-card');
   expect(html).not.toContain('<table');
