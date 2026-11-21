@@ -21,26 +21,26 @@ function resultLine(action: InboxView): string {
 
 export function ActionCard({ action, density = 'balanced', onOpenTarget }: ActionCardProps): ReactElement {
   const description = describeAction(action);
+  const result = resultLine(action);
   return (
     <article className="dsh-invest-executor-action-card" data-action-card data-status={action.status}>
       <header className="dsh-invest-executor-action-head">
-        <span data-action-actor>{description.actorLabel}</span>
-        <h3 data-action-title>{description.title}</h3>
-        <span data-action-status>{resultLine(action)}</span>
+        <span className="dsh-invest-executor-action-actor" data-action-actor>{description.actorLabel}</span>
+        <h3 className="dsh-invest-executor-action-title" data-action-title>{description.title}</h3>
+        <span className="dsh-invest-executor-action-pill" data-action-status>{result}</span>
       </header>
       {density === 'compact' ? null : (
-        <p data-action-target>{description.targetLabel} · {description.ownerLabel}</p>
+        <p className="dsh-invest-executor-action-target" data-action-target>{description.targetLabel} · {description.ownerLabel}</p>
       )}
-      {action.rationale === undefined ? null : <p data-action-rationale>{action.rationale}</p>}
-      <p data-action-result>{resultLine(action)}</p>
+      {action.rationale === undefined ? null : <p className="dsh-invest-executor-action-reason" data-action-rationale>{action.rationale}</p>}
       {action.target.kind === 'executor' && onOpenTarget !== undefined ? (
-        <button type="button" data-open-target onClick={onOpenTarget}>查看标的</button>
+        <button className="dsh-invest-executor-action-button" type="button" data-open-target onClick={onOpenTarget}>查看标的</button>
       ) : null}
       {density === 'detailed' ? (
-        <details>
+        <details className="dsh-invest-executor-action-details">
           <summary>原始动作</summary>
-          <code>{action.name}</code>
-          <span> · {action.mode}/{action.kind} · {action.time}</span>
+          <code className="dsh-invest-executor-action-code">{action.name}</code>
+          <span className="dsh-invest-executor-action-meta"> · {action.mode}/{action.kind} · {action.time}</span>
         </details>
       ) : null}
     </article>

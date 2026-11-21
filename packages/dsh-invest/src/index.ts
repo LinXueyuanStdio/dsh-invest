@@ -158,7 +158,8 @@ import { createExecutorSessionService, createExecutorSessionSource, type Executo
 import { legacyFactoryOf, registerExecutionFactories, type ExecutionHost, type ExecutionKindRule } from './host/trading/executor-host.ts';
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
 import { createExecutorRouteHandler } from './host/trading/executor-api-host.ts';
-import { migrateLegacySessions } from './host/trading/legacy-session-migrator.ts';
+import { migrateLegacySessions, readLegacyFacts } from './host/trading/legacy-session-migrator.ts';
+import { migrateLegacySession } from './host/trading/legacy-session-migration.ts';
 import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
 import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
@@ -3525,9 +3526,48 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     const bridge = compose === undefined
       ? { listActions: () => [], inbox: () => [], submit: async () => ({ ok: false as const, code: 'missing-target' as const, message: 'session is not attached' }) }
       : createExecutorBridge(compose);
+    const baseSessions = createExecutorSessionSource({ open: (executorSessionId) => service.open(executorSessionId) });
     const api = createExecutorSessionApi({
       bridge,
-      sessions: createExecutorSessionSource({ open: (executorSessionId) => service.open(executorSessionId) }),
+      sessions: {
+        async get(executorSessionId) {
+          const record = await baseSessions.get(executorSessionId);
+          if (record === undefined) return undefined;
+          let lastSeq = 0;
+          const base: import('dsh-invest-executor-session-format').ExecutorEvent[] = [];
+          const baseSeen = new Set<string>();
+          for await (const event of record.events({ fromSeq: 1 })) {
+            base.push(event);
+            lastSeq = Math.max(lastSeq, event.seq);
+            baseSeen.add(`${event.type}:${JSON.stringify((event as { data?: unknown }).data ?? null)}`);
+          }
+          const legacy = tradingRuntimeFor(root).listExecutorSessions().find((entry) => entry.id === executorSessionId);
+          if (legacy === undefined) return record;
+          let facts: Awaited<ReturnType<typeof readLegacyFacts>>;
+          try { facts = await readLegacyFacts(tradingRuntimeFor(root), legacy); } catch { return record; }
+          const migrated = migrateLegacySession({ session: legacy, ...facts });
+          if (migrated === undefined) return record;
+          const fresh: { type: string; data: unknown }[] = [];
+          for (const event of migrated.events) {
+            const fingerprint = `${event.type}:${JSON.stringify(event.data ?? null)}`;
+            if (baseSeen.has(fingerprint)) continue;
+            fresh.push(event);
+          }
+          if (fresh.length === 0) return record;
+          return {
+            ...record,
+            events: (options?: { fromSeq?: number }) => (async function* () {
+              for (const event of base) if (options?.fromSeq === undefined || event.seq >= options.fromSeq) yield event;
+              let seq = lastSeq;
+              for (const event of fresh) {
+                seq += 1;
+                if (options?.fromSeq !== undefined && seq < options.fromSeq) continue;
+                yield { ...event, seq, time: Date.now() } as import('dsh-invest-executor-session-format').ExecutorEvent;
+              }
+            })(),
+          };
+        },
+      },
       now: () => Date.now(),
     });
     executorApis.set(`${root}\u0000${id}`, api);
