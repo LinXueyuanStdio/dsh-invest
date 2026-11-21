@@ -411,6 +411,7 @@ export const DICT_ZH = {
   'executor.chat.clock.every': '每 {kind} 一个 tick',
   'executor.chat.clock.second60': '60 秒',
   'executor.chat.clock.lastTick': '最近 tick {time}',
+  'executor.chat.fill.status': '已成交',
   'executor.chat.fill.title': '成交回报',
   'executor.chat.fill.titled': '{instrument} 成交',
   'executor.chat.fill.fee': '手续费 {fee}',

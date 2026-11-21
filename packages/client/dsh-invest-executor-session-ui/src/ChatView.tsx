@@ -40,6 +40,14 @@ export interface ChatRow {
   readonly status?: { readonly label: string; readonly tone: ChatTone };
   readonly meta?: readonly string[];
   readonly fields?: readonly ChatField[];
+  /** 订单生命周期身份；同一 clientOrderId/orderId 的阶段合并成一张卡。 */
+  readonly orderKey?: string;
+  /** 合并后的订单阶段标签（pending → submitted → filled），只在 detailed 展开。 */
+  readonly stages?: readonly string[];
+  /** 轮次身份；turn/start 与 turn/end 合并成一条分隔线。 */
+  readonly turnKey?: string;
+  /** 订单生命周期里的阶段类型：订单事件 / 成交事件。 */
+  readonly orderKind?: 'order' | 'fill';
   readonly fill?: ChatFill;
   readonly tone?: ChatTone;
 }
@@ -205,9 +213,13 @@ function orderRow(t: Translate, event: ActivityEventView, view: ExecutorSessionV
   const pct = Number.isFinite(filledNumber) && Number.isFinite(qtyNumber) && qtyNumber > 0
     ? Math.max(0, Math.min(100, (filledNumber / qtyNumber) * 100))
     : undefined;
+  const orderKey = text(data['clientOrderId']) || text(data['orderId']);
   return {
     ...base,
     kind: 'venue',
+    orderKind: 'order',
+    ...(orderKey === '' ? {} : { orderKey }),
+    ...(orderKey === '' ? {} : { stages: [orderStatusLabel(t, status)] }),
     title: orderTitle(t, status, instrument),
     event: t('executor.chat.event.order'),
     status: { label: orderStatusLabel(t, status), tone: orderTone(status) },
@@ -231,10 +243,13 @@ function fillRow(t: Translate, event: ActivityEventView, view: ExecutorSessionVi
   const fee = scalar(data['fee']);
   const instrument = text(data['instrument']);
   const executorId = text(data['executorId']);
+  const orderKey = text(data['clientOrderId']) || text(data['orderId']);
   return {
     id: `event:${String(event.seq)}`, priority: 'high', time: event.time, kind: 'venue',
+    orderKind: 'fill',
+    ...(orderKey === '' ? {} : { orderKey, stages: [t('executor.chat.fill.status')] }),
     title: instrument === '' ? t('executor.chat.fill.title') : t('executor.chat.fill.titled', { instrument }),
-    event: t('executor.chat.event.fill'), status: { label: t('executor.chat.result.accepted'), tone: 'ok' },
+    event: t('executor.chat.event.fill'), status: { label: t('executor.chat.fill.status'), tone: 'ok' },
     meta: metaOf([
       ...(executorId === '' ? [] : [executorOf(t, view, executorId)]),
       fillSourceLabel(t, text(data['source']) || 'session'),
@@ -278,6 +293,7 @@ function activityRow(t: Translate, event: ActivityEventView, view: ExecutorSessi
     };
     case 'turn/start': return {
       ...base, priority: 'high', kind: 'turn',
+      ...(scalar(data['turn']) === '' ? {} : { turnKey: scalar(data['turn']) }),
       title: t('executor.chat.turn.start', { turn: scalar(data['turn']) || t('executor.dash') }),
       event: t('executor.chat.event.turn'),
       meta: metaOf([
@@ -288,6 +304,7 @@ function activityRow(t: Translate, event: ActivityEventView, view: ExecutorSessi
     };
     case 'turn/end': return {
       ...base, priority: 'high', kind: 'turn',
+      ...(scalar(data['turn']) === '' ? {} : { turnKey: scalar(data['turn']) }),
       title: t('executor.chat.turn.end', { turn: scalar(data['turn']) || t('executor.dash') }),
       event: t('executor.chat.event.turn'),
       meta: metaOf([
@@ -473,6 +490,74 @@ function approvalRow(t: Translate, approval: ApprovalView, view: ExecutorSession
   };
 }
 
+/**
+ * 一张订单只留一张卡：把 pending/submitted/filled 等阶段按 clientOrderId
+ * 合并，卡面用最新状态，detailed 再展开阶段轨迹。这对应 Tool 卡按 callId
+ * 把 preparing/start/result 收在同一张卡里的做法，避免同一笔订单刷满列表。
+ */
+function mergeOrderRows(rows: readonly ChatRow[]): readonly ChatRow[] {
+  const groups = new Map<string, ChatRow[]>();
+  const rest: ChatRow[] = [];
+  for (const row of rows) {
+    if (row.orderKey === undefined) {
+      rest.push(row);
+      continue;
+    }
+    const group = groups.get(row.orderKey);
+    if (group === undefined) groups.set(row.orderKey, [row]);
+    else group.push(row);
+  }
+  for (const [key, group] of groups) {
+    const ordered = [...group].sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
+    const orderStages = ordered.filter((row) => row.orderKind !== 'fill');
+    const fillStages = ordered.filter((row) => row.orderKind === 'fill');
+    const base = (orderStages.length > 0 ? orderStages : fillStages)[orderStages.length > 0 ? orderStages.length - 1 : fillStages.length - 1]!;
+    const latestFill = fillStages[fillStages.length - 1];
+    const stages = [...new Set(ordered.map((row) => row.status?.label).filter((label): label is string => label !== undefined))];
+    const fill = latestFill?.fill ?? [...ordered].reverse().find((row) => row.fill !== undefined)?.fill;
+    rest.push({
+      ...base,
+      id: `order:${key}`,
+      time: ordered[ordered.length - 1]!.time,
+      ...(fill === undefined ? {} : { fill }),
+      ...(stages.length === 0 ? {} : { stages }),
+    });
+  }
+  return rest.sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
+}
+
+/**
+ * 一轮只留一条分隔线：turn/start 的触发信息与 turn/end 的结果合成一行，
+ * 而不是在列表里画「第 N 轮」「第 N 轮结束」两条。运行中的轮次仍保留 start。
+ */
+function mergeTurnRows(rows: readonly ChatRow[]): readonly ChatRow[] {
+  const groups = new Map<string, ChatRow[]>();
+  const rest: ChatRow[] = [];
+  for (const row of rows) {
+    if (row.turnKey === undefined) {
+      rest.push(row);
+      continue;
+    }
+    const group = groups.get(row.turnKey);
+    if (group === undefined) groups.set(row.turnKey, [row]);
+    else group.push(row);
+  }
+  for (const [key, group] of groups) {
+    const ordered = [...group].sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
+    const first = ordered[0]!;
+    const last = ordered[ordered.length - 1]!;
+    const meta = [...new Set([...(first.meta ?? []), ...(last.meta ?? [])])];
+    rest.push({
+      ...first,
+      id: `turn:${key}`,
+      time: last.time,
+      title: first.title,
+      ...(meta.length === 0 ? { meta: undefined } : { meta }),
+    });
+  }
+  return rest.sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
+}
+
 export function buildChatRows(view: ExecutorSessionView, t: Translate = LOCAL_TRANSLATE, selectedAccountIds: readonly string[] = []): readonly ChatRow[] {
   const keep = (event: ActivityEventView): boolean => {
     if (selectedAccountIds.length === 0) return true;
@@ -498,7 +583,7 @@ export function buildChatRows(view: ExecutorSessionView, t: Translate = LOCAL_TR
       .filter((row): row is ChatRow => row !== undefined && (row.actionId === undefined || !approvalIds.has(row.actionId)));
     // 审批是独立事实:即使同一个 actionId 已经有动作气泡,也要画出审批线程。
     rows.push(...approvals.values());
-    return rows.sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
+    return mergeTurnRows(mergeOrderRows(rows));
   }
   const rows: ChatRow[] = [];
   const statusKey = view.status === 'running' ? 'executor.chat.status.running'
@@ -571,7 +656,7 @@ export function buildChatRows(view: ExecutorSessionView, t: Translate = LOCAL_TR
       ...(row.diff.length === 0 ? {} : { body: t('executor.chat.reconcile.bodyCount', { count: row.diff.length }) }),
     });
   }
-  return rows.sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
+  return mergeTurnRows(mergeOrderRows(rows));
 }
 
 export interface ChatViewProps {
@@ -772,7 +857,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
             <span className="dsh-invest-executor-session-chat-user-title" data-chat-title>{row.title}</span>
           ) : <span className="dsh-invest-executor-session-chat-who">{whoLabel(t, row.kind)}</span>}
           <span className="dsh-invest-executor-session-chat-time" data-chat-time>{timeOf(row.time)}</span>
-          {row.status === undefined ? null : mode === 'compact' ? (
+          {!user || row.status === undefined ? null : mode === 'compact' ? (
             <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
           ) : (
             <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
@@ -786,6 +871,11 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           {user ? null : (
             <div className="dsh-invest-executor-session-chat-head">
               <span className="dsh-invest-executor-session-chat-title" data-chat-title>{row.title}</span>
+              {row.status === undefined ? null : mode === 'compact' ? (
+                <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
+              ) : (
+                <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
+              )}
             </div>
           )}
           {row.body === undefined ? null : (
@@ -793,6 +883,9 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           )}
           {fields.length === 0 ? null : <ChatFields fields={fields} />}
           {row.fill === undefined || mode === 'compact' ? null : <ChatFillLine fill={row.fill} />}
+          {mode !== 'detailed' || row.stages === undefined || row.stages.length < 2 ? null : (
+            <div className="dsh-invest-executor-session-chat-stages" data-chat-stages>{row.stages.join(' → ')}</div>
+          )}
         </div>
         ) : null}
       </div>
