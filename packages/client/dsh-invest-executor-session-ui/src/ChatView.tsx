@@ -140,9 +140,13 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
         {visible.map((row) => (
           <div key={row.id} data-chat-row data-kind={row.kind} data-align={row.kind === 'user' ? 'end' : 'start'} data-density={mode}>
             <div className="dsh-invest-executor-session-chat-bubble">
-              {mode === 'compact' ? null : <div className="dsh-invest-executor-session-chat-meta" data-chat-time>{new Date(row.time).toLocaleTimeString('zh-CN', { hour12: false })} · {row.kind}{mode === 'detailed' ? ` · ${row.id}` : ''}</div>}
               <div className="dsh-invest-executor-session-chat-title" data-chat-title>{row.title}</div>
               {row.body === undefined || mode === 'compact' ? null : <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>}
+            </div>
+            <div className="dsh-invest-executor-session-chat-aside">
+              <span className="who">{row.kind === 'user' ? '我' : row.kind === 'agent' ? 'Agent' : row.kind === 'venue' ? 'Venue' : '系统'}</span>
+              <span data-chat-time>{new Date(row.time).toLocaleTimeString('zh-CN', { hour12: false })}</span>
+              {mode === 'detailed' ? <span>{row.id}</span> : null}
             </div>
           </div>
         ))}

@@ -19,6 +19,11 @@ export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSes
   const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
+    const timer = setInterval(() => { setNonce((value) => value + 1); }, 3_000);
+    return () => { clearInterval(timer); };
+  }, []);
+
+  useEffect(() => {
     let alive = true;
     setError(undefined);
     readExecutorSessionView(executorSessionId).then((next) => {
