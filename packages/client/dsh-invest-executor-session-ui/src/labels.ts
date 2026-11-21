@@ -1,11 +1,17 @@
 import type { ExecutorView } from 'dsh-invest-executor-api';
+import { fallbackTranslate, type Translate } from './i18n.ts';
 
-const KIND: Readonly<Record<string, string>> = {
-  perp: 'Perp', spot: 'Spot', hk: 'HK', ashare: 'A 股',
+/** 品种词的字典 key；未知品种原样显示。 */
+const KIND_KEY: Readonly<Record<string, string>> = {
+  perp: 'executor.kind.perp',
+  spot: 'executor.kind.spot',
+  hk: 'executor.kind.hk',
+  ashare: 'executor.kind.ashare',
 };
 
-export function kindLabel(kind: string): string {
-  return KIND[kind] ?? kind;
+export function kindLabel(t: Translate, kind: string): string {
+  const key = KIND_KEY[kind];
+  return key === undefined ? kind : t(key);
 }
 
 function capitalized(value: string): string {
@@ -17,46 +23,104 @@ export function executorName(pluginId: string): string {
   return capitalized(pluginId);
 }
 
-export function executorLabel(executor: Pick<ExecutorView, 'pluginId' | 'kind'>): string {
-  return `${executorName(executor.pluginId)} ${kindLabel(executor.kind)}`;
+export function executorLabel(t: Translate, executor: Pick<ExecutorView, 'pluginId' | 'kind'>): string;
+export function executorLabel(executor: Pick<ExecutorView, 'pluginId' | 'kind'>): string;
+export function executorLabel(
+  tOrExecutor: Translate | Pick<ExecutorView, 'pluginId' | 'kind'>,
+  executorMaybe?: Pick<ExecutorView, 'pluginId' | 'kind'>,
+): string {
+  const t = executorMaybe === undefined ? fallbackTranslate : tOrExecutor as Translate;
+  const executor = executorMaybe ?? tOrExecutor as Pick<ExecutorView, 'pluginId' | 'kind'>;
+  return `${executorName(executor.pluginId)} ${kindLabel(t, executor.kind)}`;
 }
 
-export const SESSION_STATUS_LABEL: Readonly<Record<string, string>> = {
-  created: '已创建', running: '运行中', paused: '已暂停', stopped: '已停止', interrupted: '已中断', failed: '失败',
+/** 会话状态 → 字典 key。 */
+const SESSION_STATUS_KEY: Readonly<Record<string, string>> = {
+  created: 'executor.status.created',
+  running: 'executor.status.running',
+  paused: 'executor.status.paused',
+  stopped: 'executor.status.stopped',
+  interrupted: 'executor.status.interrupted',
+  failed: 'executor.status.failed',
 };
 
-export const MODE_LABEL: Readonly<Record<string, string>> = { paper: '模拟', live: '实盘' };
-
-export function modeLabel(mode: string | undefined): string {
-  return mode === undefined ? '—' : MODE_LABEL[mode] ?? mode;
+export function sessionStatusLabel(t: Translate, status: string): string {
+  const key = SESSION_STATUS_KEY[status];
+  return key === undefined ? status : t(key);
 }
 
-export const ORDER_STATUS_LABEL: Readonly<Record<string, string>> = {
-  new: '新单', intent: '待提交', submitted: '已提交', ack: '已受理',
-  partial: '部分成交', filled: '已成交', canceled: '已撤销', cancelled: '已撤销',
-  rejected: '已拒绝', expired: '已过期', unknown: '状态未知',
+/** 执行模式 → 字典 key。 */
+const MODE_KEY: Readonly<Record<string, string>> = {
+  paper: 'executor.mode.paper',
+  live: 'executor.mode.live',
 };
 
-export function orderStatusLabel(status: string): string {
-  return ORDER_STATUS_LABEL[status] ?? '状态更新';
+export function modeLabel(t: Translate, mode: string | undefined): string;
+export function modeLabel(mode: string | undefined): string;
+export function modeLabel(tOrMode: Translate | string | undefined, modeMaybe?: string): string {
+  const t = modeMaybe === undefined ? fallbackTranslate : tOrMode as Translate;
+  const mode = modeMaybe ?? tOrMode as string | undefined;
+  if (mode === undefined) return t('executor.dash');
+  const key = MODE_KEY[mode];
+  return key === undefined ? mode : t(key);
 }
 
-export const FILL_SOURCE_LABEL: Readonly<Record<string, string>> = {
-  session: '本会话', external: '官方手动', reconciled: '对账补记',
+/** 订单状态 → 字典 key；未知状态落到「状态更新」。 */
+const ORDER_STATUS_KEY: Readonly<Record<string, string>> = {
+  new: 'executor.order.new',
+  intent: 'executor.order.intent',
+  submitted: 'executor.order.submitted',
+  ack: 'executor.order.ack',
+  partial: 'executor.order.partial',
+  filled: 'executor.order.filled',
+  canceled: 'executor.order.canceled',
+  cancelled: 'executor.order.cancelled',
+  rejected: 'executor.order.rejected',
+  expired: 'executor.order.expired',
+  unknown: 'executor.order.unknown',
 };
 
-export function fillSourceLabel(source: string): string {
-  return FILL_SOURCE_LABEL[source] ?? '来源未知';
+export function orderStatusLabel(t: Translate, status: string): string;
+export function orderStatusLabel(status: string): string;
+export function orderStatusLabel(tOrStatus: Translate | string, statusMaybe?: string): string {
+  const t = statusMaybe === undefined ? fallbackTranslate : tOrStatus as Translate;
+  const status = statusMaybe ?? tOrStatus as string;
+  const key = ORDER_STATUS_KEY[status];
+  return key === undefined ? t('executor.order.other') : t(key);
 }
 
-export const CLOCK_STATUS_LABEL: Readonly<Record<string, string>> = {
-  idle: '时钟待启动', running: '时钟运行中', stopped: '时钟已停止',
+/** 成交来源 → 字典 key；未知来源落到「来源未知」。 */
+const FILL_SOURCE_KEY: Readonly<Record<string, string>> = {
+  session: 'executor.fillSource.session',
+  external: 'executor.fillSource.external',
+  reconciled: 'executor.fillSource.reconciled',
 };
 
-export function clockSummary(clock: {
+export function fillSourceLabel(t: Translate, source: string): string;
+export function fillSourceLabel(source: string): string;
+export function fillSourceLabel(tOrSource: Translate | string, sourceMaybe?: string): string {
+  const t = sourceMaybe === undefined ? fallbackTranslate : tOrSource as Translate;
+  const source = sourceMaybe ?? tOrSource as string;
+  const key = FILL_SOURCE_KEY[source];
+  return key === undefined ? t('executor.fillSource.unknown') : t(key);
+}
+
+/** 时钟状态 → 字典 key。 */
+const CLOCK_STATUS_KEY: Readonly<Record<string, string>> = {
+  idle: 'executor.clock.idle',
+  running: 'executor.clock.running',
+  stopped: 'executor.clock.stopped',
+};
+
+export function clockSummary(t: Translate, clock: {
   readonly status: string;
   readonly coalescedCount: number;
   readonly barCount: number;
 }): string {
-  return `${CLOCK_STATUS_LABEL[clock.status] ?? '时钟状态未知'} · 合并 ${clock.coalescedCount} 次 · ${clock.barCount} 根 bar`;
+  const key = CLOCK_STATUS_KEY[clock.status];
+  return t('executor.clock.summary', {
+    status: key === undefined ? t('executor.clock.unknown') : t(key),
+    coalesced: clock.coalescedCount,
+    bars: clock.barCount,
+  });
 }

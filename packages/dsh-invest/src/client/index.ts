@@ -51,7 +51,7 @@ import { createLogger, type InvestLogger } from '../shared/log.ts';
 import { SessionApprovalDialog } from './components/session-approval-dialog.tsx';
 import { NAMESPACE, PANEL_ID, PANEL_ORDER, TAB_ID } from './constants.ts';
 import type { FrameScheduler } from './frame-batch.ts';
-import { DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
+import { ALL_DICT_EN, ALL_DICT_ZH, DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
 import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
 import { createInstrumentPage } from './pages/instrument-page.tsx';
@@ -78,6 +78,7 @@ import { installWsCarrier } from './ws-carrier.ts';
 import { setUiWorkspace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, SidebarRightTabsLike, SlotsLike, TabSessionProps } from './types.ts';
+
 import { translateWith } from './viewkit.ts';
 import { createCatalogApi } from './catalog-api.ts';
 import { createDetailApi } from './detail-api.ts';
@@ -538,7 +539,7 @@ export function apply(ctx: ClientCtx): void {
     const disposeLocaleSubscription = face.subscribe(syncRequestLocale);
     let disposeDictionaries = (): void => { /* 未注册成功时无事可撤 */ };
     try {
-      disposeDictionaries = face.register(NAMESPACE, { zh: DICT_ZH, en: DICT_EN });
+      disposeDictionaries = face.register(NAMESPACE, { zh: ALL_DICT_ZH, en: ALL_DICT_EN });
       log.info(`字典已注册(${NAMESPACE}: zh + en)。`);
     } catch (error) {
       // 命名空间已被占用(同页第二次挂载的残余注册)。不注册字典,但服务面照常可用。

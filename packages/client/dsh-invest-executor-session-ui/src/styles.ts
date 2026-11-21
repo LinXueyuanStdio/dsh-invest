@@ -190,18 +190,22 @@ export const SESSION_UI_CSS = `
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 16px 20px;
+  gap: 10px 12px;
   min-width: 0;
   margin-top: 10px;
 }
-/* tab 多于可用宽度时横向滚动,不再换行。tab 按钮用 -10px 上边距吃掉 header 的
-   留白,scrollport 顶上也留 10px,否则滚动容器会把 tab 的上半截裁掉。 */
+/* tablist 与右侧动作按钮共用 26px 行高:两者的文字都落在 5px 的同一基线上。 */
+.dsh-invest-executor-session-tabs-cluster {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .dsh-invest-executor-session-tabs-scroll {
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
-  padding-top: 10px;
-  margin-top: -10px;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
@@ -212,17 +216,17 @@ export const SESSION_UI_CSS = `
   display: flex;
   flex: 0 0 auto;
   flex-wrap: nowrap;
-  align-items: flex-start;
-  gap: 32px;
-  min-height: 25px;
+  align-items: center;
+  gap: 20px;
+  min-height: 26px;
 }
 .dsh-invest-executor-session-tab-button {
   position: relative;
   box-sizing: border-box;
-  min-height: 35px;
+  min-height: 26px;
   flex: 0 0 auto;
-  margin: -10px -10px 0;
-  padding: 10px 10px 9px;
+  margin: 0 -8px;
+  padding: 5px 8px;
   border: 0;
   background: transparent;
   color: var(--ex-dim);
@@ -237,8 +241,8 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-tab-button::after {
   content: "";
   position: absolute;
-  left: 10px;
-  right: 10px;
+  left: 8px;
+  right: 8px;
   bottom: -1px;
   height: 2px;
   border-radius: 2px;
@@ -254,15 +258,12 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-tab-chevron-btn {
   position: relative;
   width: 22px;
-  height: 28px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  /* tab 的负外边距已经吃掉了右内边距:这里贴到文字边缘,让 V 紧挨着「对话」。 */
-  margin: 2px -4px 0 0;
-  /* 对话 tab 的按钮盒比文字行高 19px(上下 10/9 内边距 + 负外边距),flex 居中落在按钮盒上,
-     中心比文字行低约 6px;上移补回来,否则 V 会压在下半行。 */
-  top: -6px;
+  /* 贴到「对话」文字右侧;命中区仍比可见按钮宽。 */
+  margin: 0 -4px 0 0;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -270,14 +271,30 @@ export const SESSION_UI_CSS = `
   color: var(--ex-dim);
   transition: background-color .15s ease, color .15s ease;
 }
-/* 可见按钮 22×28;命中区 32×32,右侧 10px 落进 tab 间距里,不压相邻 tab。 */
-.dsh-invest-executor-session-tab-chevron-btn::before { content: ""; position: absolute; inset: -2px -10px -2px 0; }
-/* 宿主亮色下 bg-layer-1 与 header 同色,hover/展开底色用文字色混出来,两套主题都看得见。 */
+.dsh-invest-executor-session-tab-chevron-btn::before { content: ""; position: absolute; inset: -4px -8px -4px 0; }
 .dsh-invest-executor-session-tab-chevron-btn:hover { background: color-mix(in srgb, var(--ex-text) 7%, transparent); color: var(--ex-muted); }
 .dsh-invest-executor-session-tab-chevron-btn[aria-expanded="true"] { background: color-mix(in srgb, var(--ex-text) 10%, transparent); color: var(--ex-text); }
 .dsh-invest-executor-session-tab-chevron { width: 12px; height: 12px; transition: transform .24s cubic-bezier(.34,1.56,.64,1); }
 .dsh-invest-executor-session-tab-chevron-btn[aria-expanded="true"] .dsh-invest-executor-session-tab-chevron { transform: rotate(180deg); }
-.dsh-invest-executor-session-tabs-actions { display: flex; align-items: center; gap: 5px; margin-left: auto; flex: 0 0 auto; }
+/* 插件页签的 More 入口固定在 tablist 末尾，不随横向滚动移出。 */
+.dsh-invest-executor-session-tabs-more {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ex-dim);
+  transition: background-color .15s ease, color .15s ease;
+}
+.dsh-invest-executor-session-tabs-more > svg { width: 13px; height: 13px; }
+.dsh-invest-executor-session-tabs-more:hover { background: color-mix(in srgb, var(--ex-text) 7%, transparent); color: var(--ex-text); }
+.dsh-invest-executor-session-tabs-more[data-active="true"] { color: var(--ex-green); }
+.dsh-invest-executor-session-tabs-more[aria-expanded="true"] { background: color-mix(in srgb, var(--ex-text) 10%, transparent); color: var(--ex-text); }
+.dsh-invest-executor-session-tabs-actions { height: 26px; display: flex; align-items: center; gap: 5px; margin-left: auto; flex: 0 0 auto; }
 .dsh-invest-executor-session-action-button {
   height: 26px;
   display: inline-flex;
@@ -565,31 +582,67 @@ export const SESSION_UI_CSS = `
   background: transparent;
 }
 .dsh-invest-executor-session-trade { display: flex; flex-direction: column; gap: 12px; }
+/* 旧详情页的四张统计卡:独立卡面 + 图标语义,数字用等宽字形保证纵向对位。 */
 .dsh-invest-executor-session-trade-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border: 1px solid var(--ex-line);
-  border-radius: 10px;
-  background: var(--ex-panel);
-  overflow: hidden;
+  gap: 6px;
 }
-.dsh-invest-executor-session-trade-kpi { min-width: 0; padding: 9px 11px; border-right: 1px solid var(--ex-line); }
-.dsh-invest-executor-session-trade-kpi:last-child { border-right: 0; }
-.dsh-invest-executor-session-trade-kpi > span { display: block; color: var(--ex-dim); font-size: 9.5px; }
-.dsh-invest-executor-session-trade-kpi > strong {
-  display: block;
-  margin-top: 3px;
+.dsh-invest-executor-session-trade-kpi {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 10px 10px;
+  border: 1px solid var(--ex-line);
+  border-radius: 9px;
+  background: var(--ex-panel);
+}
+.dsh-invest-executor-session-trade-kpi-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dsh-invest-executor-session-trade-kpi-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 12%, var(--ex-panel-2));
+  color: var(--ex-muted);
+}
+.dsh-invest-executor-session-trade-kpi-icon svg { width: 13px; height: 13px; }
+.dsh-invest-executor-session-trade-kpi[data-tone="up"] .dsh-invest-executor-session-trade-kpi-icon { color: var(--ex-green); }
+.dsh-invest-executor-session-trade-kpi[data-tone="down"] .dsh-invest-executor-session-trade-kpi-icon { color: var(--ex-red); }
+.dsh-invest-executor-session-trade-kpi-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ex-dim);
+  font-size: 10px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-executor-session-trade-kpi-value {
+  overflow: hidden;
   color: var(--ex-text);
   font-family: var(--ex-mono);
-  font-size: 16px;
-  font-weight: 560;
-  letter-spacing: -.02em;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -.01em;
+  line-height: 1.15;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.dsh-invest-executor-session-trade-kpi > small { display: block; margin-top: 3px; color: var(--ex-dim); font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dsh-invest-executor-session-trade-kpi[data-tone="up"] .dsh-invest-executor-session-trade-kpi-value { color: var(--ex-green); }
+.dsh-invest-executor-session-trade-kpi[data-tone="down"] .dsh-invest-executor-session-trade-kpi-value { color: var(--ex-red); }
+.dsh-invest-executor-session-trade-kpi-sub {
+  overflow: hidden;
+  color: var(--ex-dim);
+  font-size: 9.5px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .dsh-invest-executor-session-trade-up { color: var(--ex-green) !important; }
 .dsh-invest-executor-session-trade-down { color: var(--ex-red) !important; }
 .dsh-invest-executor-session-equity { border: 1px solid var(--ex-line); border-radius: 10px; background: var(--ex-panel); overflow: hidden; }
@@ -730,16 +783,493 @@ export const SESSION_UI_CSS = `
   font-size: 9px;
   text-align: center;
 }
-.dsh-invest-executor-session-trajectory { display: flex; flex-direction: column; gap: 8px; }
-.dsh-invest-executor-session-trajectory-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.dsh-invest-executor-session-trajectory-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
-.dsh-invest-executor-session-trajectory-head span { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9.5px; }
-.dsh-invest-executor-session-trajectory-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ex-line); }
-.dsh-invest-executor-session-trajectory-row { display: flex; align-items: baseline; gap: 9px; padding: 6px 2px; border-bottom: 1px solid var(--ex-line); font-size: 10px; min-width: 0; }
-.dsh-invest-executor-session-trajectory-seq { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; min-width: 28px; }
-.dsh-invest-executor-session-trajectory-time { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; white-space: nowrap; }
-.dsh-invest-executor-session-trajectory-type { color: var(--ex-text); font-size: 10.5px; font-weight: 560; white-space: nowrap; }
-.dsh-invest-executor-session-trajectory-detail { color: var(--ex-dim); font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-session-trajectory {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.dsh-invest-executor-session-trajectory-head {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.dsh-invest-executor-session-trajectory-head-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.dsh-invest-executor-session-trajectory-head h2 { margin: 0; font-size: 14px; font-weight: 500; }
+.dsh-invest-executor-session-trajectory-head-main > span {
+  color: var(--ex-dim);
+  font-family: var(--ex-mono);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+.dsh-invest-executor-session-trajectory-head-facts {
+  display: flex;
+  align-items: center;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  margin-left: auto;
+  color: var(--ex-dim);
+  font-family: var(--ex-mono);
+  font-size: 9px;
+}
+.dsh-invest-executor-session-trajectory-head-facts > span { white-space: nowrap; }
+.dsh-invest-executor-session-trajectory-head-facts [data-tone="bad"] { color: var(--ex-red); }
+.dsh-invest-executor-session-trajectory-head-facts [data-tone="ok"] { color: var(--ex-dim); }
+.dsh-invest-executor-session-trajectory-collapse {
+  height: 23px;
+  padding: 0 7px;
+  border: 1px solid var(--ex-line);
+  border-radius: 6px;
+  background: var(--ex-panel);
+  color: var(--ex-dim);
+  font-family: inherit;
+  font-size: 9px;
+  white-space: nowrap;
+}
+.dsh-invest-executor-session-trajectory-collapse:hover { border-color: var(--ex-line-2); color: var(--ex-text); }
+.dsh-invest-executor-session-trajectory-collapse[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--ex-blue) 28%, var(--ex-line));
+  background: color-mix(in srgb, var(--ex-blue) 9%, var(--ex-panel));
+  color: var(--ex-text);
+}
+.dsh-invest-executor-session-trajectory-fallback {
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px dashed var(--ex-line-2);
+  border-radius: 7px;
+  background: var(--ex-panel);
+  color: var(--ex-dim);
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+.dsh-invest-executor-session-trajectory-tools { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dsh-invest-executor-session-trajectory-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--ex-line);
+  border-radius: 8px;
+  background: var(--ex-panel);
+}
+.dsh-invest-executor-session-trajectory-search:focus-within {
+  border-color: color-mix(in srgb, var(--ex-blue) 45%, var(--ex-line));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ex-blue) 12%, transparent);
+}
+.dsh-invest-executor-session-trajectory-search > svg { width: 12px; height: 12px; flex: 0 0 auto; color: var(--ex-dim); }
+.dsh-invest-executor-session-trajectory-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ex-text);
+  font-size: 11px;
+}
+.dsh-invest-executor-session-trajectory-search input::placeholder { color: var(--ex-dim); }
+.dsh-invest-executor-session-trajectory-search input::-webkit-search-cancel-button { display: none; }
+.dsh-invest-executor-session-trajectory-search-clear {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ex-dim);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1;
+}
+.dsh-invest-executor-session-trajectory-search-clear:hover { background: color-mix(in srgb, var(--ex-text) 8%, transparent); color: var(--ex-text); }
+.dsh-invest-executor-session-trajectory-filters {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 1px;
+}
+.dsh-invest-executor-session-trajectory-filters::-webkit-scrollbar { display: none; }
+.dsh-invest-executor-session-trajectory-filter {
+  height: 23px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  border: 1px solid var(--ex-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ex-dim);
+  font-size: 9.5px;
+  white-space: nowrap;
+  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
+}
+.dsh-invest-executor-session-trajectory-filter:hover { border-color: var(--ex-line-2); color: var(--ex-muted); }
+.dsh-invest-executor-session-trajectory-filter > span { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 8.5px; }
+.dsh-invest-executor-session-trajectory-filter[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--ex-green) 30%, var(--ex-line));
+  background: color-mix(in srgb, var(--ex-green) 10%, var(--ex-panel));
+  color: var(--ex-text);
+}
+.dsh-invest-executor-session-trajectory-filter[aria-pressed="true"] > span { color: var(--ex-green); }
+.dsh-invest-executor-session-trajectory-filter-issue[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--ex-red) 36%, var(--ex-line));
+  background: color-mix(in srgb, var(--ex-red) 10%, var(--ex-panel));
+  color: var(--ex-red);
+}
+.dsh-invest-executor-session-trajectory-filter-issue[aria-pressed="true"] > span { color: var(--ex-red); }
+.dsh-invest-executor-session-trajectory-clear {
+  align-self: flex-start;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px dashed var(--ex-line-2);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ex-dim);
+  font-size: 9px;
+}
+.dsh-invest-executor-session-trajectory-clear:hover { border-color: var(--ex-muted); color: var(--ex-text); }
+.dsh-invest-executor-session-trajectory-timeline {
+  padding: 6px 8px 7px;
+  border: 1px solid var(--ex-line);
+  border-radius: 8px;
+  background: var(--ex-panel);
+}
+.dsh-invest-executor-session-trajectory-timeline-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ex-dim);
+  font-family: var(--ex-mono);
+  font-size: 8.5px;
+}
+.dsh-invest-executor-session-trajectory-timeline-head > span:first-child {
+  margin-right: auto;
+  color: var(--ex-muted);
+  font-family: inherit;
+  font-size: 9px;
+  letter-spacing: .02em;
+}
+.dsh-invest-executor-session-trajectory-track {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 20px;
+  margin-top: 5px;
+}
+.dsh-invest-executor-session-trajectory-segment {
+  flex: 1 1 0;
+  min-width: 2px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: var(--cat, var(--ex-dim));
+  opacity: .72;
+  transition: opacity .12s ease, transform .12s ease;
+}
+.dsh-invest-executor-session-trajectory-segment:hover { opacity: 1; transform: scaleY(1.16); }
+.dsh-invest-executor-session-trajectory-segment[data-tone="bad"] { background: var(--ex-red); opacity: .95; }
+.dsh-invest-executor-session-trajectory-segment[data-tone="warn"] { background: var(--ex-amber); opacity: .9; }
+.dsh-invest-executor-session-trajectory-segment[data-selected="true"] {
+  opacity: 1;
+  box-shadow: 0 0 0 1px var(--ex-panel), 0 0 0 2px var(--ex-blue);
+}
+.dsh-invest-executor-session-trajectory-segment:focus-visible {
+  outline: 1px solid var(--ex-blue);
+  outline-offset: 1px;
+}
+.dsh-invest-executor-session-trajectory-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 0 24px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ex-line-2) transparent;
+}
+.dsh-invest-executor-session-trajectory-scroll::-webkit-scrollbar { width: 9px; }
+.dsh-invest-executor-session-trajectory-scroll::-webkit-scrollbar-thumb { background: var(--ex-line-2); border: 3px solid var(--ex-bg); border-radius: 999px; }
+.dsh-invest-executor-session-trajectory-group { position: relative; min-width: 0; }
+.dsh-invest-executor-session-trajectory-group + .dsh-invest-executor-session-trajectory-group { margin-top: 8px; }
+.dsh-invest-executor-session-trajectory-group-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ex-bg);
+  padding: 4px 0;
+}
+.dsh-invest-executor-session-trajectory-group-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ex-dim);
+  text-align: left;
+}
+.dsh-invest-executor-session-trajectory-group-toggle:hover { background: color-mix(in srgb, var(--ex-text) 4%, transparent); }
+.dsh-invest-executor-session-trajectory-group-toggle > b {
+  flex: 0 0 auto;
+  color: var(--ex-text);
+  font-size: 11px;
+  font-weight: 500;
+}
+.dsh-invest-executor-session-trajectory-group-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ex-dim);
+  font-family: var(--ex-mono);
+  font-size: 8.5px;
+  white-space: nowrap;
+}
+.dsh-invest-executor-session-trajectory-group-meta > span { overflow: hidden; text-overflow: ellipsis; }
+.dsh-invest-executor-session-trajectory-chevron {
+  width: 9px;
+  flex: 0 0 auto;
+  color: var(--ex-dim);
+  font-size: 12px;
+  line-height: 1;
+  transition: transform .15s ease;
+}
+.dsh-invest-executor-session-trajectory-group-toggle[aria-expanded="true"] .dsh-invest-executor-session-trajectory-chevron { transform: rotate(90deg); }
+.dsh-invest-executor-session-trajectory-group-empty {
+  margin: 0 0 2px 15px;
+  padding: 7px 8px;
+  border-left: 1px dashed var(--ex-line-2);
+  color: var(--ex-dim);
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+.dsh-invest-executor-session-trajectory-list {
+  margin: 0;
+  padding: 0 0 0 7px;
+  list-style: none;
+  border-left: 1px solid var(--ex-line);
+}
+.dsh-invest-executor-session-trajectory-row { border-bottom: 1px solid var(--ex-line); min-width: 0; }
+.dsh-invest-executor-session-trajectory-row:last-child { border-bottom: 0; }
+.dsh-invest-executor-session-trajectory-row[data-tone="bad"] { box-shadow: inset 2px 0 var(--ex-red); }
+.dsh-invest-executor-session-trajectory-row[data-tone="warn"] { box-shadow: inset 2px 0 var(--ex-amber); }
+.dsh-invest-executor-session-trajectory-row-toggle {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 6px 7px 9px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.dsh-invest-executor-session-trajectory-row-toggle:hover { background: color-mix(in srgb, var(--ex-text) 4%, transparent); }
+.dsh-invest-executor-session-trajectory-row[data-selected="true"] > .dsh-invest-executor-session-trajectory-row-toggle {
+  background: color-mix(in srgb, var(--ex-blue) 9%, transparent);
+}
+.dsh-invest-executor-session-trajectory-row-toggle:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ex-blue) 55%, transparent);
+  outline-offset: -2px;
+}
+.dsh-invest-executor-session-trajectory-row-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.dsh-invest-executor-session-trajectory-seq { flex: 0 0 auto; min-width: 28px; color: var(--ex-dim); font-family: var(--ex-mono); font-size: 9px; }
+.dsh-invest-executor-session-trajectory-time { flex: 0 0 auto; color: var(--ex-muted); font-family: var(--ex-mono); font-size: 9px; white-space: nowrap; }
+.dsh-invest-executor-session-trajectory-delta { flex: 0 0 auto; min-width: 44px; color: var(--ex-dim); font-family: var(--ex-mono); font-size: 8.5px; white-space: nowrap; }
+.dsh-invest-executor-session-trajectory-tag {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--cat, var(--ex-muted)) 22%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--cat, var(--ex-muted)) 12%, transparent);
+  color: var(--cat, var(--ex-muted));
+  font-size: 8.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.dsh-invest-executor-session-trajectory-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ex-text);
+  font-size: 11px;
+  font-weight: 500;
+}
+.dsh-invest-executor-session-trajectory-status {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border: 1px solid var(--ex-line);
+  border-radius: 999px;
+  background: var(--ex-panel);
+  color: var(--ex-muted);
+  font-size: 8.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.dsh-invest-executor-session-trajectory-status[data-tone="ok"] { color: var(--ex-green); border-color: color-mix(in srgb, var(--ex-green) 25%, var(--ex-line)); background: color-mix(in srgb, var(--ex-green) 8%, var(--ex-panel)); }
+.dsh-invest-executor-session-trajectory-status[data-tone="warn"] { color: var(--ex-amber); border-color: color-mix(in srgb, var(--ex-amber) 25%, var(--ex-line)); background: color-mix(in srgb, var(--ex-amber) 8%, var(--ex-panel)); }
+.dsh-invest-executor-session-trajectory-status[data-tone="bad"] { color: var(--ex-red); border-color: color-mix(in srgb, var(--ex-red) 25%, var(--ex-line)); background: color-mix(in srgb, var(--ex-red) 8%, var(--ex-panel)); }
+.dsh-invest-executor-session-trajectory-status[data-tone="info"] { color: var(--ex-blue); border-color: color-mix(in srgb, var(--ex-blue) 25%, var(--ex-line)); background: color-mix(in srgb, var(--ex-blue) 8%, var(--ex-panel)); }
+.dsh-invest-executor-session-trajectory-status[data-tone="muted"] { color: var(--ex-dim); }
+.dsh-invest-executor-session-trajectory-row-chevron {
+  flex: 0 0 auto;
+  color: var(--ex-dim);
+  font-size: 12px;
+  line-height: 1;
+  transition: transform .15s ease;
+}
+.dsh-invest-executor-session-trajectory-row[data-expanded="true"] .dsh-invest-executor-session-trajectory-row-chevron { transform: rotate(90deg); }
+.dsh-invest-executor-session-trajectory-row-body { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.dsh-invest-executor-session-trajectory-detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ex-muted);
+  font-size: 10px;
+}
+.dsh-invest-executor-session-trajectory-raw-type {
+  flex: 0 0 auto;
+  color: var(--ex-dim);
+  font-family: var(--ex-mono);
+  font-size: 8px;
+  opacity: .75;
+  white-space: nowrap;
+}
+.dsh-invest-executor-session-trajectory-detail-panel {
+  padding: 0 9px 9px;
+  background: color-mix(in srgb, var(--ex-panel) 46%, transparent);
+}
+.dsh-invest-executor-session-trajectory-facts {
+  display: grid;
+  grid-template-columns: minmax(64px, max-content) minmax(0, 1fr);
+  gap: 3px 10px;
+  margin: 0;
+  padding: 8px 0 0;
+}
+.dsh-invest-executor-session-trajectory-facts > div { display: contents; }
+.dsh-invest-executor-session-trajectory-facts dt { color: var(--ex-dim); font-size: 9px; }
+.dsh-invest-executor-session-trajectory-facts dd {
+  margin: 0;
+  color: var(--ex-text);
+  font-family: var(--ex-mono);
+  font-size: 9.5px;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-executor-session-trajectory-body {
+  margin: 7px 0 0;
+  padding: 6px 8px;
+  border-left: 2px solid var(--ex-line-2);
+  color: var(--ex-muted);
+  font-size: 10px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-executor-session-trajectory-no-facts { margin: 8px 0 0; color: var(--ex-dim); font-size: 9.5px; }
+.dsh-invest-executor-session-trajectory-raw { margin-top: 7px; }
+.dsh-invest-executor-session-trajectory-raw > summary { color: var(--ex-dim); font-size: 9px; cursor: pointer; }
+.dsh-invest-executor-session-trajectory-raw > summary:hover { color: var(--ex-muted); }
+.dsh-invest-executor-session-trajectory-raw pre {
+  margin: 5px 0 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 7px 8px;
+  border: 1px solid var(--ex-line);
+  border-radius: 6px;
+  background: var(--ex-panel-2);
+  color: var(--ex-muted);
+  font-family: var(--ex-mono);
+  font-size: 9px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dsh-invest-executor-session-trajectory-empty {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  padding: 26px 12px;
+  border: 1px dashed var(--ex-line-2);
+  border-radius: 10px;
+  background: var(--ex-panel);
+  text-align: center;
+}
+.dsh-invest-executor-session-trajectory-empty > b { color: var(--ex-muted); font-size: 11px; font-weight: 550; }
+.dsh-invest-executor-session-trajectory-empty > span { max-width: 32ch; color: var(--ex-dim); font-size: 9.5px; line-height: 1.6; }
+.dsh-invest-executor-session-trajectory-empty-action {
+  justify-self: center;
+  margin-top: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--ex-line);
+  border-radius: 7px;
+  background: var(--ex-panel);
+  color: var(--ex-muted);
+  font-size: 10px;
+}
+.dsh-invest-executor-session-trajectory-empty-action:hover { border-color: var(--ex-line-2); color: var(--ex-text); }
+.dsh-invest-executor-session-trajectory mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ex-amber) 30%, transparent);
+  color: var(--ex-text);
+}
+.dsh-invest-executor-session-trajectory [data-category="session"] { --cat: var(--ex-muted); }
+.dsh-invest-executor-session-trajectory [data-category="link"] { --cat: var(--ex-dim); }
+.dsh-invest-executor-session-trajectory [data-category="turn"] { --cat: var(--ex-muted); }
+.dsh-invest-executor-session-trajectory [data-category="step"] { --cat: var(--ex-muted); }
+.dsh-invest-executor-session-trajectory [data-category="clock"] { --cat: var(--ex-blue); }
+.dsh-invest-executor-session-trajectory [data-category="market"] { --cat: var(--ex-violet); }
+.dsh-invest-executor-session-trajectory [data-category="action"] { --cat: var(--ex-blue); }
+.dsh-invest-executor-session-trajectory [data-category="risk"] { --cat: var(--ex-amber); }
+.dsh-invest-executor-session-trajectory [data-category="venue"] { --cat: var(--ex-blue); }
+.dsh-invest-executor-session-trajectory [data-category="order"] { --cat: var(--ex-amber); }
+.dsh-invest-executor-session-trajectory [data-category="fill"] { --cat: var(--ex-green); }
+.dsh-invest-executor-session-trajectory [data-category="position"] { --cat: var(--ex-muted); }
+.dsh-invest-executor-session-trajectory [data-category="account"] { --cat: var(--ex-muted); }
+.dsh-invest-executor-session-trajectory [data-category="reconcile"] { --cat: var(--ex-violet); }
+.dsh-invest-executor-session-trajectory [data-category="error"] { --cat: var(--ex-red); }
+.dsh-invest-executor-session-trajectory [data-category="title"] { --cat: var(--ex-dim); }
+.dsh-invest-executor-session-trajectory [data-category="other"] { --cat: var(--ex-dim); }
+@container (max-width: 560px) {
+  .dsh-invest-executor-session-trajectory { gap: 8px; }
+  .dsh-invest-executor-session-trajectory-head-facts { gap: 3px 8px; }
+  .dsh-invest-executor-session-trajectory-head-facts [data-trajectory-span] { display: none; }
+  .dsh-invest-executor-session-trajectory-delta { display: none; }
+  .dsh-invest-executor-session-trajectory-raw-type { display: none; }
+  .dsh-invest-executor-session-trajectory-row-head { gap: 6px; }
+  .dsh-invest-executor-session-trajectory-group-meta > span:nth-child(2) { display: none; }
+  .dsh-invest-executor-session-trajectory-timeline-head > span:not(:first-child):not(:last-child) { display: none; }
+}
+@container (max-width: 350px) {
+  .dsh-invest-executor-session-trajectory-time { font-size: 8.5px; }
+  .dsh-invest-executor-session-trajectory-title { font-size: 10.5px; }
+  .dsh-invest-executor-session-trajectory-tag { display: none; }
+  .dsh-invest-executor-session-trajectory-head-facts [data-trajectory-warn-count] { display: none; }
+}
 .dsh-invest-executor-session-dock {
   flex: 0 0 auto;
   display: flex;
@@ -769,7 +1299,16 @@ export const SESSION_UI_CSS = `
   border-bottom-width: 0;
   border-bottom-color: transparent;
 }
-.dsh-invest-executor-session-dock-inner { padding: 9px 10px 10px; }
+.dsh-invest-executor-session-dock-inner {
+  padding: 9px 10px 10px;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition: transform .3s cubic-bezier(.2,.7,.2,1) .02s, opacity .2s ease;
+}
+.dsh-invest-executor-session-dock[data-collapsed="true"] .dsh-invest-executor-session-dock-inner {
+  opacity: 0;
+  transform: translate3d(0, -12px, 0);
+}
 .dsh-invest-executor-session-dock-bar {
   display: flex;
   align-items: center;
@@ -905,6 +1444,7 @@ export const SESSION_UI_CSS = `
   animation: dsh-invest-executor-session-menu-in .14s cubic-bezier(.2,.7,.2,1);
 }
 .dsh-invest-executor-session-mode-menu { width: 208px; }
+.dsh-invest-executor-session-more-menu { width: 214px; max-width: calc(100vw - 24px); }
 .dsh-invest-executor-session-filter-menu { width: 168px; }
 .dsh-invest-executor-session-menu-body { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .dsh-invest-executor-session-menu-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 5px 6px 4px; }
@@ -972,6 +1512,26 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-mode-check { margin-left: auto; color: var(--ex-green); font-size: 11px; opacity: 0; }
 .dsh-invest-executor-session-mode-option[aria-checked="true"] .dsh-invest-executor-session-mode-check { opacity: 1; }
 .dsh-invest-executor-session-mode-option[aria-checked="true"] .dsh-invest-executor-session-mode-copy b { color: var(--ex-text); }
+.dsh-invest-executor-session-more-option {
+  width: 100%;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ex-muted);
+  font-size: 11px;
+  text-align: left;
+}
+.dsh-invest-executor-session-more-option > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-session-more-option:hover { background: var(--ex-panel-2); color: var(--ex-text); }
+.dsh-invest-executor-session-more-option[aria-checked="true"] { color: var(--ex-text); }
+.dsh-invest-executor-session-more-check { flex: 0 0 auto; color: var(--ex-green); font-size: 10px; opacity: 0; }
+.dsh-invest-executor-session-more-option[aria-checked="true"] .dsh-invest-executor-session-more-check { opacity: 1; }
 .dsh-invest-executor-session-filter-option {
   width: 100%;
   height: 27px;
@@ -1149,18 +1709,15 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-page-error { margin: 0; padding: 8px 12px; border-bottom: 1px solid color-mix(in srgb, var(--ex-red) 30%, var(--ex-line)); background: color-mix(in srgb, var(--ex-red) 8%, var(--ex-bg)); color: var(--ex-red); font-size: 11px; }
 .dsh-invest-executor-session-loading { margin: 0; padding: 20px 16px; color: var(--ex-dim); font-size: 11px; }
 @container (max-width: 1000px) {
-  .dsh-invest-executor-session-trade-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dsh-invest-executor-session-trade-kpi:nth-child(2) { border-right: 0; }
-  .dsh-invest-executor-session-trade-kpi:nth-child(-n+2) { border-bottom: 1px solid var(--ex-line); }
   .dsh-invest-executor-session-chat-bubble { max-width: 76%; }
 }
 @container (max-width: 350px) {
-  .dsh-invest-executor-session-tabs { gap: 16px; }
+  .dsh-invest-executor-session-tabs { gap: 14px; }
   /* 窄栏里 tab 间距收到 8–16px:命中区跟着收,别把「轨迹」的左半边抢走。 */
   .dsh-invest-executor-session-tab-chevron-btn::before { inset: -2px -2px -2px 0; }
 }
 @container (max-width: 300px) {
-  .dsh-invest-executor-session-tabs { gap: 8px; }
+  .dsh-invest-executor-session-tabs { gap: 10px; }
 }
 @container (max-width: 560px) {
   .dsh-invest-executor-session-header { padding: 10px 12px 0; }
@@ -1185,7 +1742,7 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-executor-menu { width: min(230px, calc(100vw - 36px)); }
   .dsh-invest-executor-session-trade-kpis { grid-template-columns: 1fr 1fr; }
   .dsh-invest-executor-session-trade-kpi { padding: 8px 9px; }
-  .dsh-invest-executor-session-trade-kpi > strong { font-size: 14px; }
+  .dsh-invest-executor-session-trade-kpi-value { font-size: 16px; }
   .dsh-invest-executor-session-pos-ribbon { grid-template-columns: 1fr 1fr; }
   .dsh-invest-executor-session-pos-account-balances { width: 100%; margin-left: 0; padding-left: 27px; gap: 14px; }
   .dsh-invest-executor-session-pos-account-balance { text-align: left; }
@@ -1201,6 +1758,7 @@ export const SESSION_UI_CSS = `
 }
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-executor-session-dock-body,
+  .dsh-invest-executor-session-dock-inner,
   .dsh-invest-executor-session-dock-chevron,
   .dsh-invest-executor-session-dock-tabs button,
   .dsh-invest-executor-session-dock-tabs button::after,

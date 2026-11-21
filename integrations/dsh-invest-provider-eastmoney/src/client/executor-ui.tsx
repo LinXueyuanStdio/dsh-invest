@@ -69,7 +69,7 @@ function EastmoneyTicket(props: TicketUiProps): ReactElement {
   const priceOk = type === 'market' || (Number.isFinite(priceNumber) && priceNumber > 0);
   const valid = instrument !== '' && lotOk && priceOk;
   return (
-    <div data-executor-ui="eastmoney" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
+    <div data-ticket data-executor-ui="eastmoney" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
       <EastmoneyHeader props={props} />
       <label style={field}>
         <span style={sub}>标的</span>

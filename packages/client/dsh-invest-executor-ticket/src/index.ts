@@ -1,3 +1,4 @@
+export * from './i18n.ts';
 export * from './model.ts';
 export * from './validate.ts';
 export * from './call.ts';

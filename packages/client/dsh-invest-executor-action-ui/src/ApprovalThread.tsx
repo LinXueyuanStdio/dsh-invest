@@ -2,33 +2,40 @@ import type { ApprovalView } from 'dsh-invest-executor-api';
 import type { ReactElement } from 'react';
 import type { ActionCardDensity } from './ActionCard.tsx';
 import { executorTargetLabel, formatRemainingMs, humanizeOrder } from './describe.ts';
+import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 
 export interface ApprovalThreadProps {
+  readonly t?: Translate;
   readonly view: ApprovalView;
   readonly density?: ActionCardDensity;
 }
 
-const STATUS: Readonly<Record<'pending' | 'approved' | 'rejected' | 'timeout', string>> = {
-  pending: '待审批',
-  approved: '已批准',
-  rejected: '已拒绝',
-  timeout: '已超时（自动处理）',
+const STATUS_KEY: Readonly<Record<'pending' | 'approved' | 'rejected' | 'timeout', string>> = {
+  pending: 'executor.approval.status.pending',
+  approved: 'executor.approval.status.approved',
+  rejected: 'executor.approval.status.rejected',
+  timeout: 'executor.approval.status.timeout',
 };
 
-const POLICY_LABEL: Readonly<Record<string, string>> = {
-  'human-approval': '人工审批',
-  'auto-reject': '自动拒绝',
-  'auto-accept': '自动接受',
-  agent: 'Agent 审批',
+const POLICY_KEY: Readonly<Record<string, string>> = {
+  'human-approval': 'executor.approval.policy.human',
+  'auto-reject': 'executor.approval.policy.autoReject',
+  'auto-accept': 'executor.approval.policy.autoAccept',
+  agent: 'executor.approval.policy.agent',
 };
 
-export function ApprovalThread({ view, density = 'balanced' }: ApprovalThreadProps): ReactElement {
+function policyLabel(t: Translate, policy: string): string {
+  const key = POLICY_KEY[policy];
+  return key === undefined ? t('executor.approval.policyFallback') : t(key);
+}
+
+export function ApprovalThread({ t = LOCAL_TRANSLATE, view, density = 'balanced' }: ApprovalThreadProps): ReactElement {
   const outcome = view.outcome ?? 'pending';
-  const status = STATUS[outcome];
-  const order = [view.order === undefined ? undefined : humanizeOrder(view.order), view.notional].filter((part): part is string => part !== undefined && part !== '').join(' · ');
+  const status = t(STATUS_KEY[outcome]);
+  const order = [view.order === undefined ? undefined : humanizeOrder(t, view.order), view.notional].filter((part): part is string => part !== undefined && part !== '').join(' · ');
   const decision = view.outcome === undefined ? null : (
     <p className="dsh-invest-executor-action-approval-decision" data-approval-decision>
-      决定：{view.decidedBy ?? '—'}
+      {t('executor.approval.decision', { by: view.decidedBy ?? '—' })}
       {density === 'detailed' ? ` · ${view.decisionSource ?? '—'}` : ''}
     </p>
   );
@@ -36,7 +43,7 @@ export function ApprovalThread({ view, density = 'balanced' }: ApprovalThreadPro
     <div className="dsh-invest-executor-action-approval-detail">
       {view.reason === undefined || view.reason === '' ? null : <p className="dsh-invest-executor-action-approval-reason" data-approval-reason>{view.reason}</p>}
       <p className="dsh-invest-executor-action-approval-policy-line" data-approval-policy>
-        剩余 {formatRemainingMs(view.remainingMs)} · 超时后 {POLICY_LABEL[view.policy] ?? '按设置处理'}
+        {t('executor.approval.policyLine', { time: formatRemainingMs(view.remainingMs), policy: policyLabel(t, view.policy) })}
       </p>
       {decision}
     </div>
@@ -48,11 +55,11 @@ export function ApprovalThread({ view, density = 'balanced' }: ApprovalThreadPro
         {order === '' ? null : <span className="dsh-invest-executor-action-approval-order" data-approval-order>{order}</span>}
       </div>
       <p className="dsh-invest-executor-action-approval-meta">
-        {executorTargetLabel(view.target)}
+        {executorTargetLabel(t, view.target)}
       </p>
       {density === 'compact' ? null : density === 'detailed' ? detail : (
         <details className="dsh-invest-executor-action-details">
-          <summary>审批详情</summary>
+          <summary>{t('executor.approval.details')}</summary>
           {detail}
         </details>
       )}

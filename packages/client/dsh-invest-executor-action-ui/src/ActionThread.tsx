@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { ActionCard, type ActionCardDensity } from './ActionCard.tsx';
 import { ApprovalThread } from './ApprovalThread.tsx';
 import { ReconcileThread } from './ReconcileThread.tsx';
+import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 
 export type ActionThreadItem =
   | { readonly kind: 'action'; readonly action: InboxView }
@@ -29,17 +30,18 @@ export function collapseThread(items: readonly ActionThreadItem[]): readonly Act
 }
 
 export interface ActionThreadProps {
+  readonly t?: Translate;
   readonly items: readonly ActionThreadItem[];
   readonly density?: ActionCardDensity;
 }
 
-export function ActionThread({ items, density }: ActionThreadProps): ReactElement {
+export function ActionThread({ t = LOCAL_TRANSLATE, items, density }: ActionThreadProps): ReactElement {
   return (
     <div className="dsh-invest-executor-action-thread" data-action-thread>
       {collapseThread(items).map((item, index) => {
-        if (item.kind === 'action') return <ActionCard key={`a-${item.action.actionId}-${index}`} action={item.action} density={density} />;
-        if (item.kind === 'approval') return <ApprovalThread key={`p-${item.approval.actionId}-${index}`} view={item.approval} density={density} />;
-        return <ReconcileThread key={`r-${item.reconcile.executorId}-${index}`} view={item.reconcile} />;
+        if (item.kind === 'action') return <ActionCard key={`a-${item.action.actionId}-${index}`} t={t} action={item.action} density={density} />;
+        if (item.kind === 'approval') return <ApprovalThread key={`p-${item.approval.actionId}-${index}`} t={t} view={item.approval} density={density} />;
+        return <ReconcileThread key={`r-${item.reconcile.executorId}-${index}`} t={t} view={item.reconcile} />;
       })}
     </div>
   );

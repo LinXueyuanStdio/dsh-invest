@@ -1,0 +1,200 @@
+/**
+ * US-EXEC-TRAJECTORY：执行会话的「轨迹」tab。
+ *
+ * 行为轨迹：建 paper 执行会话 → 打开会话 → 切「轨迹」→ 看轮次分组、活动概览、
+ * 搜索/筛选、展开一条动作的字段 → 截图。
+ *
+ * 快照替身只换 activity：executor / account / action 目录仍来自真实会话，
+ * 事件形状按 session.v1.jsonl 的 first-class payload 造，避免依赖交易所此刻的状态。
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { openTrading, unique } from './helpers.ts';
+
+interface ExecutorRef {
+  readonly executorId: string;
+  readonly accountId: string;
+}
+
+interface SessionViewLike {
+  readonly executors: readonly ExecutorRef[];
+  readonly asOfSeq: number;
+  readonly activity?: readonly unknown[];
+  readonly [key: string]: unknown;
+}
+
+const BASE = Date.now();
+
+/** 10 条可见事件：两条会话、一轮里的 7 条（clock/step/action/risk/order/fill/step）、
+ *  以及轮外一条错误；turn/start 与 turn/end 只成为分组头。 */
+function trajectoryActivity(executorId: string, accountId: string) {
+  const at = (offset: number) => BASE + offset;
+  return [
+    { seq: 1, time: at(0), type: 'session/created', data: {} },
+    { seq: 2, time: at(120), type: 'session/running', data: {} },
+    { seq: 3, time: at(240), type: 'clock/tick', data: { at: at(240), scheduledAt: at(220), cause: 'schedule', coalescedCount: 0, barCount: 12 } },
+    { seq: 4, time: at(300), type: 'turn/start', data: { turn: 1, trigger: { kind: 'clock', tickSeq: 3 } } },
+    { seq: 5, time: at(360), type: 'step/start', data: { turn: 1, step: 1 } },
+    {
+      seq: 6, time: at(420), type: 'action/call',
+      data: {
+        actionId: 'e2e-traj-act', name: 'order.place', actor: 'agent', admission: 'next-step',
+        target: { kind: 'executor', executorId, accountId },
+        args: { instrument: 'BTC/USDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
+        rationale: '突破后补仓',
+      },
+    },
+    { seq: 7, time: at(480), type: 'risk/assess', data: { actionId: 'e2e-traj-act', verdict: 'ask', policy: 'human-approval', reason: '超过单笔上限' } },
+    { seq: 8, time: at(540), type: 'order/ack', data: { executorId, accountId, mode: 'paper', clientOrderId: 'e2e-traj-c1', status: 'ack', qty: 0.05, price: 68420 } },
+    { seq: 9, time: at(600), type: 'fill/fill', data: { fillId: 'e2e-traj-f1', orderId: 'e2e-traj-c1', executorId, accountId, mode: 'paper', qty: 0.05, price: 68420, fee: 0.1, source: 'session' } },
+    { seq: 10, time: at(660), type: 'step/end', data: { turn: 1, step: 1, status: 'ok' } },
+    { seq: 11, time: at(720), type: 'turn/end', data: { turn: 1, reason: 'completed' } },
+    { seq: 12, time: at(780), type: 'error/error', data: { code: 'venue_timeout', retryable: true, unknown: false } },
+  ];
+}
+
+function withTrajectory(view: SessionViewLike): SessionViewLike {
+  const primary = view.executors[0];
+  if (primary === undefined) throw new Error('seeded session has no executor');
+  const activity = trajectoryActivity(primary.executorId, primary.accountId);
+  return {
+    ...view,
+    approvals: [],
+    asOfSeq: activity.at(-1)?.seq ?? 1,
+    activity,
+  };
+}
+
+/** 只替换 session 快照；策略/账户/动作目录仍走真实路由。 */
+async function mockTrajectory(page: Page): Promise<void> {
+  let mocked: SessionViewLike | undefined;
+  await page.route((url) => {
+    const parts = url.pathname.split('/').filter((part) => part !== '');
+    return parts.length === 3 && parts[0] === 'dsh-invest' && parts[1] === 'executor-sessions';
+  }, async (route) => {
+    if (route.request().method() !== 'GET') {
+      await route.fallback();
+      return;
+    }
+    if (mocked === undefined) {
+      const response = await route.fetch();
+      mocked = withTrajectory(await response.json() as SessionViewLike);
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mocked) });
+  });
+}
+
+test.describe('US-EXEC-TRAJECTORY 轨迹 tab 的诊断内容', () => {
+  test('按轮次分组、搜索筛选并展开一条动作的字段', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await openTrading(page);
+    const seeded = await page.evaluate(async (name) => {
+      const keys = Object.keys(localStorage);
+      const prefix = 'dsh-invest:session-workspace:';
+      const key = keys.find((entry) => entry.startsWith(prefix));
+      const agentSessionId = key === undefined ? '' : key.slice(prefix.length);
+      const headers = { 'content-type': 'application/json', ...(agentSessionId === '' ? {} : { 'x-dsh-invest-session': agentSessionId }) };
+      const state = await (await fetch('/dsh-invest/trading/state', { headers })).json() as { strategies: { revision: number } };
+      const suffix = Math.random().toString(36).slice(2, 8);
+      const strategyId = `e2e-trajectory-${suffix}`;
+      const created = await fetch('/dsh-invest/trading/strategies', {
+        method: 'POST', headers,
+        body: JSON.stringify({ id: strategyId, slug: strategyId, name, createdAt: Date.now(), updatedAt: Date.now(), riskRuleId: 'full-access', baseRevision: state.strategies.revision }),
+      });
+      if (!created.ok) throw new Error(`strategy ${created.status}: ${await created.text()}`);
+      const sessionResponse = await fetch('/dsh-invest/trading/sessions', {
+        method: 'POST', headers,
+        body: JSON.stringify({
+          strategyId, name, slug: `e2e-trajectory-${suffix}`,
+          execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 10000 }] },
+          riskRuleId: 'full-access',
+        }),
+      });
+      if (!sessionResponse.ok) throw new Error(`session ${sessionResponse.status}: ${await sessionResponse.text()}`);
+      const executorSessionId = (await sessionResponse.json() as { executorSession: { id: string } }).executorSession.id;
+      const started = await fetch(`/dsh-invest/trading/sessions/${encodeURIComponent(executorSessionId)}/start`, {
+        method: 'POST', headers, body: '{}',
+      });
+      if (!started.ok) throw new Error(`start ${started.status}: ${await started.text()}`);
+      localStorage.setItem(`dsh-invest:workspace-view:${agentSessionId}`, JSON.stringify({ kind: 'session', strategyId, executorSessionId }));
+      return { strategyId, executorSessionId };
+    }, unique('e2e-trajectory'));
+    expect(seeded.executorSessionId).not.toBe('');
+
+    await mockTrajectory(page);
+    await page.reload();
+    await openTrading(page);
+
+    const shell = page.locator('[data-session-shell]');
+    await expect(shell).toBeVisible({ timeout: 25_000 });
+    await expect(shell.locator('[data-session-status="running"]')).toBeVisible({ timeout: 20_000 });
+
+    // tablist 与右侧暂停/停止共用 26px 行高；tab 间距收到 20px。
+    const tablist = shell.locator('[data-session-shell] [role="tablist"]').first();
+    const chatTab = shell.locator('[data-chat-trigger]');
+    const pauseButton = shell.locator('.dsh-invest-executor-session-action-button').first();
+    const [tabBox, pauseBox] = await Promise.all([
+      chatTab.evaluate((element) => element.getBoundingClientRect().toJSON()),
+      pauseButton.evaluate((element) => element.getBoundingClientRect().toJSON()),
+    ]);
+    expect(Math.abs(tabBox.top - pauseBox.top)).toBeLessThan(1);
+    expect(await tablist.evaluate((element) => getComputedStyle(element).columnGap)).toBe('20px');
+
+    // 折叠的 composer 在切换视图页签时自动展开（并保留视差过渡）。
+    await expect(shell.locator('[data-dock]')).toHaveAttribute('data-collapsed', 'true');
+    await shell.locator('[data-view-tab="trajectory"]').click();
+    await expect(shell.locator('[data-dock]')).toHaveAttribute('data-collapsed', 'false');
+    expect(await shell.locator('.dsh-invest-executor-session-dock-inner').evaluate((element) => getComputedStyle(element).transitionProperty)).toContain('transform');
+    const trajectory = shell.locator('[data-trajectory]');
+    await expect(trajectory).toBeVisible({ timeout: 20_000 });
+    await expect(trajectory.locator('[data-trajectory-count]')).toContainText(/10 (条事件|events)/);
+    await expect(trajectory.locator('[data-trajectory-error-count]')).toContainText(/1 (异常|error)/);
+    await expect(trajectory.locator('[data-trajectory-group][data-kind="turn"]')).toContainText(/第 1 轮|Turn 1/);
+    await expect(trajectory.locator('[data-trajectory-group][data-kind="turn"]')).toContainText(/正常完成|Completed/);
+    await expect(trajectory.locator('[data-trajectory-row]')).toHaveCount(10);
+    await expect(trajectory.locator('[data-trajectory-segment]')).toHaveCount(10);
+    await expect(trajectory.locator('[data-trajectory-timeline]')).toBeVisible();
+
+    // 动作行：标题、方向、数量、价格都在摘要里；展开后才看字段和原始 JSON。
+    const actionRow = trajectory.locator('[data-trajectory-row]').filter({ hasText: /提交订单|Place order/ });
+    await expect(actionRow).toContainText('BTC/USDT');
+    await expect(actionRow).toContainText(/买入|Buy/);
+    await expect(actionRow).toContainText('68420');
+    await actionRow.locator('button').click();
+    const detail = actionRow.locator('[data-trajectory-detail-panel]');
+    await expect(detail).toBeVisible();
+    await expect(detail.locator('[data-trajectory-fact]').filter({ hasText: /标的|Symbol/ })).toContainText('BTC/USDT');
+    await expect(detail).toContainText('突破后补仓');
+    await expect(detail).toContainText(/原始 JSON|Raw JSON/);
+
+    // 搜索价格命中动作、订单、成交三条；再按交易族收窄到订单与成交。
+    const search = trajectory.locator('[data-trajectory-search]');
+    await search.fill('68420');
+    await expect(trajectory.locator('[data-trajectory-count]')).toContainText(/匹配 3 \/ 10 条|3 of 10 matched/);
+    await expect(trajectory.locator('[data-trajectory-row]')).toHaveCount(3);
+    await search.fill('');
+    await trajectory.locator('[data-trajectory-filter="trade"]').click();
+    await expect(trajectory.locator('[data-trajectory-row]')).toHaveCount(2);
+    await trajectory.locator('[data-trajectory-clear]').click();
+    await expect(trajectory.locator('[data-trajectory-row]')).toHaveCount(10);
+
+    // 只看异常：错误行保留，轮次头消失。
+    await trajectory.locator('[data-trajectory-only-issues]').click();
+    await expect(trajectory.locator('[data-trajectory-row]')).toHaveCount(1);
+    await expect(trajectory.locator('[data-trajectory-row]')).toContainText(/执行错误|Execution error/);
+    await trajectory.locator('[data-trajectory-clear]').click();
+
+    // 全部折叠后只剩三个分组头。
+    await trajectory.locator('[data-trajectory-collapse-all]').click();
+    await expect(trajectory.locator('[data-trajectory-row]')).toHaveCount(0);
+    await expect(trajectory.locator('[data-trajectory-group-head]')).toHaveCount(3);
+    await trajectory.locator('[data-trajectory-collapse-all]').click();
+    await expect(trajectory.locator('[data-trajectory-row]')).toHaveCount(10);
+
+    await page.screenshot({ path: testInfo.outputPath('us-exec-trajectory.png'), fullPage: true });
+
+    // 深色主题只验证 token 对（轨迹的分类色全部走 --ex-*，没有写死颜色）。
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: testInfo.outputPath('us-exec-trajectory-dark.png'), fullPage: true });
+  });
+});

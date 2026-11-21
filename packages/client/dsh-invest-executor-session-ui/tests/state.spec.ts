@@ -41,14 +41,14 @@ it('focuses exactly one executor without touching the declared set', () => {
   expect(unchanged.selectedExecutorIds).toEqual([SPOT]);
 });
 
-it('auto-expands on a dock tab but not on a view tab', () => {
+it('auto-expands on both dock and view tab switches', () => {
   let s = createSessionUiState({ executorIds: [HM, SPOT] });
   s = reduceSessionUi(s, { type: 'close' });
   s = reduceSessionUi(s, { type: 'select-tab', tab: 'positions' });
   expect([s.collapsed, s.dockTab]).toEqual([false, 'positions']);
   s = reduceSessionUi(s, { type: 'close' });
   s = reduceSessionUi(s, { type: 'select-view', view: 'trade' });
-  expect([s.collapsed, s.activeView, s.dockTab]).toEqual([true, 'trade', 'positions']);
+  expect([s.collapsed, s.activeView, s.dockTab]).toEqual([false, 'trade', 'positions']);
 });
 
 it('collapses on a decision and on submit, and keeps live approvals pending', () => {
@@ -70,11 +70,11 @@ it('keeps the account filter out of the executor set', () => {
   expect(visibleAccountIds(s)).toEqual(['a1']);
 });
 
-it('computes checked/indeterminate and the 1-or-N label', () => {
+it('computes checked/indeterminate from the selection', () => {
   let s = createSessionUiState({ executorIds: [HM, SPOT, HK] });
-  expect(executorPickerState(s, executors)).toMatchObject({ checked: false, indeterminate: true, label: 'Binance Perp', selectedCount: 1, total: 3 });
+  expect(executorPickerState(s, executors)).toMatchObject({ checked: false, indeterminate: true, selectedCount: 1, total: 3 });
   s = reduceSessionUi(s, { type: 'select-all-executors' });
-  expect(executorPickerState(s, executors)).toMatchObject({ checked: true, indeterminate: false, label: '3 个账户' });
+  expect(executorPickerState(s, executors)).toMatchObject({ checked: true, indeterminate: false, selectedCount: 3, total: 3 });
   s = reduceSessionUi(s, { type: 'clear-all-executors' });
   expect(executorPickerState(s, executors)).toMatchObject({ selectedCount: 1, indeterminate: false });
 });

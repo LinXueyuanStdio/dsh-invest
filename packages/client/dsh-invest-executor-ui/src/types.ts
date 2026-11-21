@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import type {
   AccountView, ActionView, ExecutorSessionView, ExecutorView, OrderView, PositionView,
 } from 'dsh-invest-executor-api';
+import type { TicketDraft, TicketModel, Translate } from 'dsh-invest-executor-ticket';
 
 /** 三种可替换的 executor UI 切面。 */
 export type ExecutorUiSlot = 'ticket' | 'position' | 'order';
@@ -58,6 +59,8 @@ export interface OrderBookLevel {
  * 造自己的 model，也可以完全不使用 `dsh-invest-executor-ticket` 的通用模型。
  */
 export interface TicketUiProps {
+  /** 当前语言的翻译函数；缺席时 provider 用自己的缺省文案。 */
+  readonly t?: Translate;
   readonly executor: ExecutorView;
   readonly account: AccountView;
   readonly action: ActionView;
@@ -72,6 +75,8 @@ export interface TicketUiProps {
 }
 
 export interface PositionCardUiProps {
+  /** 当前语言的翻译函数；缺席时 provider 用自己的缺省文案。 */
+  readonly t?: Translate;
   readonly executor: ExecutorView;
   readonly account: AccountView;
   readonly position: PositionView;
@@ -79,6 +84,8 @@ export interface PositionCardUiProps {
 }
 
 export interface OrderCardUiProps {
+  /** 当前语言的翻译函数；缺席时 provider 用自己的缺省文案。 */
+  readonly t?: Translate;
   readonly executor: ExecutorView;
   readonly account: AccountView;
   readonly order: OrderView;
@@ -98,7 +105,6 @@ export interface ResolvedExecutorUi {
   readonly PositionCard?: ComponentType<PositionCardUiProps>;
   readonly OrderCard?: ComponentType<OrderCardUiProps>;
 }
-
 
 /**
  * 执行会话页签正文的入参。

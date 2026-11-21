@@ -11,7 +11,10 @@
 import { createElement } from 'react';
 import { describe, expect, test } from 'vitest';
 import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
-import { DICT_EN, DICT_ZH, fallbackTranslate, interpolate, pluralKey } from '../../src/client/i18n.ts';
+import { ALL_DICT_ZH, DICT_EN, DICT_ZH, fallbackTranslate, interpolate, pluralKey } from '../../src/client/i18n.ts';
+import { DICT_EN as ACTION_EN, DICT_ZH as ACTION_ZH } from 'dsh-invest-executor-action-ui';
+import { DICT_EN as SESSION_UI_EN, DICT_ZH as SESSION_UI_ZH } from 'dsh-invest-executor-session-ui';
+import { DICT_EN as TICKET_EN, DICT_ZH as TICKET_ZH } from 'dsh-invest-executor-ticket';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 import { TestLocale } from './helpers/harness.ts';
@@ -261,5 +264,59 @@ describe('复数 key', () => {
     expect(zh(pluralKey('trading.sessions.count', 2), { count: 2 })).toBe('2 个执行会话');
     expect(zh(pluralKey('trading.strategy.sessionCount', 1), { count: 1 })).toBe('1 个执行会话');
     expect(zh(pluralKey('trading.strategy.sessionCount', 2), { count: 2 })).toBe('2 个执行会话');
+  });
+});
+
+describe('executor 界面的三份字典', () => {
+  const sources = [
+    ['session-ui', SESSION_UI_ZH, SESSION_UI_EN],
+    ['ticket', TICKET_ZH, TICKET_EN],
+    ['action-ui', ACTION_ZH, ACTION_EN],
+  ] as const;
+
+  test('key 空间互不重叠（核心按前缀把它们并进同一个命名空间）', () => {
+    const seen = new Map<string, string>();
+    for (const [name, zh, en] of sources) {
+      expect(Object.keys(zh).length, name).toBeGreaterThan(0);
+      expect(Object.keys(en).length, name).toBe(Object.keys(zh).length);
+      for (const key of Object.keys(zh)) {
+        expect(seen.get(key), `${key} 同时出现在 ${seen.get(key) ?? ''} 与 ${name}`).toBeUndefined();
+        seen.set(key, name);
+      }
+    }
+    // 核心自己的 executor 页壳 key 也不能被覆盖。
+    for (const key of Object.keys(DICT_ZH)) {
+      if (key.startsWith('executor.')) expect(seen.get(key), key).toBeUndefined();
+    }
+  });
+
+  test('每份字典的 zh/en 占位符集合一致', () => {
+    for (const [name, zh, en] of sources) {
+      for (const [key, template] of Object.entries(zh)) {
+        expect(placeholders(en[key as keyof typeof en] ?? ''), `${name}:${key}`).toEqual(placeholders(template));
+      }
+    }
+  });
+
+  test('没有语言服务时离线回退也覆盖 executor 正文（不只核心页壳）', () => {
+    expect(fallbackTranslate('executor.page.loading')).toBe('Loading executor session…');
+    expect(fallbackTranslate('executor.tab.chat')).toBe('Chat');
+    expect(fallbackTranslate('executor.ticket.submit.perpBuy')).toBe('Buy / Long');
+    expect(fallbackTranslate('executor.approval.reject')).toBe('Reject');
+  });
+
+  test('common 词表只在离线回退里补一份，注册字典仍归宿主 common 所有', () => {
+    // 在线：harness 的查找链在 dsh-invest 未命中后查 common；离线：这份本地副本。
+    expect(fallbackTranslate('back')).toBe('Back');
+    expect(fallbackTranslate('retry')).toBe('Retry');
+    expect(ALL_DICT_ZH).not.toHaveProperty('back');
+    expect(ALL_DICT_ZH).not.toHaveProperty('retry');
+  });
+
+  test('本地降级按命名空间合并，票据与审批卡不会渲染成裸 key', () => {
+    const mergedZh = { ...DICT_ZH, ...SESSION_UI_ZH, ...TICKET_ZH, ...ACTION_ZH };
+    expect(mergedZh['executor.ticket.submit.perpBuy']).toBe('买入 / 做多');
+    expect(mergedZh['executor.approval.reject']).toBe('拒绝');
+    expect(mergedZh['executor.tab.chat']).toBe('对话');
   });
 });

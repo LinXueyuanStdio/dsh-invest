@@ -1,6 +1,6 @@
-import { ACTION_LABELS, ApprovalThread } from 'dsh-invest-executor-action-ui';
+import { actionLabel, ApprovalThread, humanizeOrder } from 'dsh-invest-executor-action-ui';
 import type { ActivityEventView, ApprovalView, ExecutorSessionView } from 'dsh-invest-executor-api';
-import type { Translate } from './i18n.ts';
+import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 
 /** SSR（测试里的 renderToStaticMarkup）没有 layout 阶段；退回 useEffect 避免警告。 */
@@ -55,47 +55,69 @@ function scalar(value: unknown): string {
 }
 
 const ACTOR_LABEL: Readonly<Record<string, string>> = {
-  human: '人工', agent: 'Agent', loop: '循环', automation: '自动',
+  human: 'executor.chat.actor.human',
+  agent: 'executor.chat.actor.agent',
+  loop: 'executor.chat.actor.loop',
+  automation: 'executor.chat.actor.automation',
 };
 const ADMISSION_LABEL: Readonly<Record<string, string>> = {
-  immediate: '立即', 'next-step': '下一步', 'next-turn': '下一轮', inject: '注入',
+  immediate: 'executor.chat.admission.immediate',
+  'next-step': 'executor.chat.admission.nextStep',
+  'next-turn': 'executor.chat.admission.nextTurn',
+  inject: 'executor.chat.admission.inject',
 };
 const POLICY_LABEL: Readonly<Record<string, string>> = {
-  'human-approval': '人工审批', 'full-access': '完全权限', autonomous: '自主',
+  'human-approval': 'executor.chat.policy.human',
+  'full-access': 'executor.chat.policy.fullAccess',
+  autonomous: 'executor.chat.policy.autonomous',
 };
 const REASON_LABEL: Readonly<Record<string, string>> = {
-  completed: '正常完成', stopped: '被停止', error: '出错', timeout: '超时',
-  abort: '被中止', aborted: '被中止', schedule: '按时钟推进', manual: '手动触发', restart: '重启后恢复',
+  completed: 'executor.chat.reason.completed', stopped: 'executor.chat.reason.stopped', error: 'executor.chat.reason.error',
+  timeout: 'executor.chat.reason.timeout', abort: 'executor.chat.reason.abort', aborted: 'executor.chat.reason.abort',
+  schedule: 'executor.chat.reason.schedule', manual: 'executor.chat.reason.manual', restart: 'executor.chat.reason.restart',
 };
 const VERDICT_LABEL: Readonly<Record<string, string>> = {
-  allow: '通过', pass: '通过', approve: '通过', warn: '有提醒', deny: '拦截', reject: '拒绝', block: '拦截',
+  allow: 'executor.chat.verdict.allow', pass: 'executor.chat.verdict.allow', approve: 'executor.chat.verdict.allow',
+  warn: 'executor.chat.verdict.warn', deny: 'executor.chat.verdict.deny', reject: 'executor.chat.verdict.reject',
+  block: 'executor.chat.verdict.block',
 };
 const ACTION_RESULT_LABEL: Readonly<Record<string, string>> = {
-  accepted: '已受理', rejected: '被拒绝', unknown: '状态未知', pending: '等待处理',
+  accepted: 'executor.chat.result.accepted', rejected: 'executor.chat.result.rejected',
+  unknown: 'executor.chat.result.unknown', pending: 'executor.chat.result.pending',
 };
 const ORDER_STATUS_TONE: Readonly<Record<string, ChatTone>> = {
   filled: 'ok', partial: 'warn', ack: 'info', submitted: 'info', new: 'info',
   canceled: 'muted', cancelled: 'muted', rejected: 'bad', unknown: 'warn', expired: 'muted',
 };
 
-function reasonText(value: unknown): string {
+function reasonText(t: Translate, value: unknown): string {
   const raw = text(value);
   if (raw === '') return '';
-  return REASON_LABEL[raw] ?? '原因已记录';
+  const key = REASON_LABEL[raw];
+  return key === undefined ? t('executor.chat.reason.other') : t(key);
 }
-function actionName(name: string): string { return ACTION_LABELS[name] ?? '交易动作'; }
-function actorText(actor: string): string { return ACTOR_LABEL[actor] ?? '系统'; }
-function admissionText(admission: string): string { return ADMISSION_LABEL[admission] ?? '下一步'; }
-function policyText(policy: string): string { return POLICY_LABEL[policy] ?? '人工审批'; }
-function sideText(side: unknown): string {
-  if (side === 'buy') return '买入';
-  if (side === 'sell') return '卖出';
+function actionName(t: Translate, name: string): string { return actionLabel(t, name); }
+function actorText(t: Translate, actor: string): string {
+  const key = ACTOR_LABEL[actor];
+  return key === undefined ? t('executor.chat.actor.system') : t(key);
+}
+function admissionText(t: Translate, admission: string): string {
+  const key = ADMISSION_LABEL[admission];
+  return key === undefined ? t('executor.chat.admission.nextStep') : t(key);
+}
+function policyText(t: Translate, policy: string): string {
+  const key = POLICY_LABEL[policy];
+  return key === undefined ? t('executor.chat.policy.fallback') : t(key);
+}
+function sideText(t: Translate, side: unknown): string {
+  if (side === 'buy') return t('executor.chat.side.buy');
+  if (side === 'sell') return t('executor.chat.side.sell');
   return scalar(side);
 }
-function typeText(type: unknown): string {
-  if (type === 'limit') return '限价';
-  if (type === 'market') return '市价';
-  if (type === 'stop' || type === 'stop-market') return '条件委托';
+function typeText(t: Translate, type: unknown): string {
+  if (type === 'limit') return t('executor.chat.type.limit');
+  if (type === 'market') return t('executor.chat.type.market');
+  if (type === 'stop' || type === 'stop-market') return t('executor.chat.type.stop');
   return scalar(type);
 }
 function sideTone(side: unknown): ChatTone | undefined {
@@ -113,64 +135,64 @@ function compact(fields: readonly (ChatField | undefined)[]): readonly ChatField
 function metaOf(values: readonly (string | undefined)[]): readonly string[] {
   return values.filter((value): value is string => value !== undefined && value !== '');
 }
-function executorOf(view: ExecutorSessionView, executorId: string): string {
+function executorOf(t: Translate, view: ExecutorSessionView, executorId: string): string {
   const executor = view.executors.find((entry) => entry.executorId === executorId);
-  return executor === undefined ? (executorId === '' ? '' : executorId) : executorLabel(executor);
+  return executor === undefined ? (executorId === '' ? '' : executorId) : executorLabel(t, executor);
 }
-function orderTitle(status: string, instrument: string): string {
-  const target = instrument === '' ? '订单' : instrument;
-  if (status === 'filled') return `${target} 全部成交`;
-  if (status === 'partial') return `${target} 部分成交`;
-  if (status === 'canceled' || status === 'cancelled') return `${target} 已撤销`;
-  if (status === 'rejected') return `${target} 被拒绝`;
-  if (status === 'unknown') return `${target} 等待核对`;
-  return `${target} ${orderStatusLabel(status)}`;
+function orderTitle(t: Translate, status: string, instrument: string): string {
+  const target = instrument === '' ? t('executor.chat.order.fallback') : instrument;
+  if (status === 'filled') return t('executor.chat.order.filled', { target });
+  if (status === 'partial') return t('executor.chat.order.partial', { target });
+  if (status === 'canceled' || status === 'cancelled') return t('executor.chat.order.canceled', { target });
+  if (status === 'rejected') return t('executor.chat.order.rejected', { target });
+  if (status === 'unknown') return t('executor.chat.order.unknown', { target });
+  return t('executor.chat.order.statusFallback', { target, status: orderStatusLabel(t, status) });
 }
 function orderTone(status: string): ChatTone { return ORDER_STATUS_TONE[status] ?? 'info'; }
 
-function actionFields(args: Record<string, unknown>): readonly ChatField[] {
+function actionFields(t: Translate, args: Record<string, unknown>): readonly ChatField[] {
   return compact([
-    field('标的', args['instrument']),
-    field('方向', sideText(args['side']), sideTone(args['side'])),
-    field('类型', typeText(args['type'])),
-    field('数量', args['qty']),
-    field('价格', args['price'] ?? args['limitPrice']),
-    field('止盈', args['takeProfit']),
-    field('止损', args['stopLoss']),
+    field(t('executor.chat.field.instrument'), args['instrument']),
+    field(t('executor.chat.field.side'), sideText(t, args['side']), sideTone(args['side'])),
+    field(t('executor.chat.field.type'), typeText(t, args['type'])),
+    field(t('executor.chat.field.qty'), args['qty']),
+    field(t('executor.chat.field.price'), args['price'] ?? args['limitPrice']),
+    field(t('executor.chat.field.takeProfit'), args['takeProfit']),
+    field(t('executor.chat.field.stopLoss'), args['stopLoss']),
   ]);
 }
 
-function sessionRow(event: ActivityEventView, view: ExecutorSessionView, data: Record<string, unknown>): ChatRow {
+function sessionRow(t: Translate, event: ActivityEventView, view: ExecutorSessionView, data: Record<string, unknown>): ChatRow {
   // 会话生命周期是「系统 / 过程」，用居中通知而不是气泡；它是关键节点，不折。
   const base = { id: `event:${String(event.seq)}`, priority: 'high' as const, time: event.time };
   // 不能用 map(executorLabel)：回调的第二个参数是 index，会被误当成 t/executor 重载。
-  const executors = view.executors.map((entry) => executorLabel(entry));
+  const executors = view.executors.map((entry) => executorLabel(t, entry));
   const meta = executors.length === 0 ? [] : [executors.join(' · ')];
   switch (event.type) {
     case 'session/created': return {
-      ...base, kind: 'system', title: '创建执行会话', event: '状态',
-      body: `${view.executors.length} 个执行器 · ${view.accounts.length} 个账户`,
+      ...base, kind: 'system', title: t('executor.chat.session.created'), event: t('executor.chat.event.status'),
+      body: t('executor.chat.session.createdBody', { executors: view.executors.length, accounts: view.accounts.length }),
       ...(meta.length === 0 ? {} : { meta }),
     };
     case 'session/running': return {
-      ...base, kind: 'system', title: '执行会话开始运行', event: '状态', tone: 'ok',
-      body: '时钟开始推进，执行器已就绪。', ...(meta.length === 0 ? {} : { meta }),
+      ...base, kind: 'system', title: t('executor.chat.session.running'), event: t('executor.chat.event.status'), tone: 'ok',
+      body: t('executor.chat.session.runningBody'), ...(meta.length === 0 ? {} : { meta }),
     };
     case 'session/paused': return {
-      ...base, kind: 'system', title: '执行会话已暂停', event: '状态', tone: 'warn',
-      body: '新动作会等待恢复后再处理。',
+      ...base, kind: 'system', title: t('executor.chat.session.paused'), event: t('executor.chat.event.status'), tone: 'warn',
+      body: t('executor.chat.session.pausedBody'),
     };
     case 'session/stopped': return {
-      ...base, kind: 'system', title: '执行会话已停止', event: '状态', tone: 'muted',
-      ...(reasonText(data['reason']) === '' ? {} : { body: reasonText(data['reason']) }),
+      ...base, kind: 'system', title: t('executor.chat.session.stopped'), event: t('executor.chat.event.status'), tone: 'muted',
+      ...(reasonText(t, data['reason']) === '' ? {} : { body: reasonText(t, data['reason']) }),
     };
-    case 'session/interrupted': return { ...base, kind: 'system', title: '执行会话中断', event: '状态', tone: 'bad', body: '连接或执行器意外中断，可从轨迹核对最后一步。' };
-    case 'session/failed': return { ...base, kind: 'system', title: '执行会话失败', event: '状态', tone: 'bad', body: '错误已经写入会话日志，可在轨迹里查看完整原因。' };
-    default: return { ...base, kind: 'system', title: '会话状态更新', event: '状态', priority: 'low' };
+    case 'session/interrupted': return { ...base, kind: 'system', title: t('executor.chat.session.interrupted'), event: t('executor.chat.event.status'), tone: 'bad', body: t('executor.chat.session.interruptedBody') };
+    case 'session/failed': return { ...base, kind: 'system', title: t('executor.chat.session.failed'), event: t('executor.chat.event.status'), tone: 'bad', body: t('executor.chat.session.failedBody') };
+    default: return { ...base, kind: 'system', title: t('executor.chat.session.updated'), event: t('executor.chat.event.status'), priority: 'low' };
   }
 }
 
-function orderRow(event: ActivityEventView, view: ExecutorSessionView, data: Record<string, unknown>): ChatRow {
+function orderRow(t: Translate, event: ActivityEventView, view: ExecutorSessionView, data: Record<string, unknown>): ChatRow {
   const base = { id: `event:${String(event.seq)}`, priority: 'high' as const, time: event.time };
   const status = event.type.slice('order/'.length);
   const executorId = text(data['executorId']);
@@ -186,24 +208,24 @@ function orderRow(event: ActivityEventView, view: ExecutorSessionView, data: Rec
   return {
     ...base,
     kind: 'venue',
-    title: orderTitle(status, instrument),
-    event: '订单',
-    status: { label: orderStatusLabel(status), tone: orderTone(status) },
+    title: orderTitle(t, status, instrument),
+    event: t('executor.chat.event.order'),
+    status: { label: orderStatusLabel(t, status), tone: orderTone(status) },
     meta: metaOf([
-      ...(executorId === '' ? [] : [executorOf(view, executorId)]),
+      ...(executorId === '' ? [] : [executorOf(t, view, executorId)]),
       ...(text(data['clientOrderId']) === '' ? [] : [text(data['clientOrderId'])]),
     ]),
     fields: compact([
-      field('方向', sideText(data['side']), sideTone(data['side'])),
-      field('数量', qty),
-      field('价格', price),
-      ...(filled === '' ? [] : [field('已成交', filled)]),
+      field(t('executor.chat.field.side'), sideText(t, data['side']), sideTone(data['side'])),
+      field(t('executor.chat.field.qty'), qty),
+      field(t('executor.chat.field.price'), price),
+      ...(filled === '' ? [] : [field(t('executor.chat.field.filled'), filled)]),
     ]),
     ...(pct === undefined ? {} : { fill: { text: `${filled} / ${qty}`, pct, ...(price === '' ? {} : { value: `@ ${price}` }) } }),
   };
 }
 
-function fillRow(event: ActivityEventView, view: ExecutorSessionView, data: Record<string, unknown>): ChatRow {
+function fillRow(t: Translate, event: ActivityEventView, view: ExecutorSessionView, data: Record<string, unknown>): ChatRow {
   const qty = scalar(data['qty']);
   const price = scalar(data['price']);
   const fee = scalar(data['fee']);
@@ -211,92 +233,111 @@ function fillRow(event: ActivityEventView, view: ExecutorSessionView, data: Reco
   const executorId = text(data['executorId']);
   return {
     id: `event:${String(event.seq)}`, priority: 'high', time: event.time, kind: 'venue',
-    title: instrument === '' ? '成交回报' : `${instrument} 成交`,
-    event: '成交', status: { label: '已成交', tone: 'ok' },
+    title: instrument === '' ? t('executor.chat.fill.title') : t('executor.chat.fill.titled', { instrument }),
+    event: t('executor.chat.event.fill'), status: { label: t('executor.chat.result.accepted'), tone: 'ok' },
     meta: metaOf([
-      ...(executorId === '' ? [] : [executorOf(view, executorId)]),
-      fillSourceLabel(text(data['source']) || 'session'),
+      ...(executorId === '' ? [] : [executorOf(t, view, executorId)]),
+      fillSourceLabel(t, text(data['source']) || 'session'),
     ]),
-    fields: compact([field('方向', sideText(data['side']), sideTone(data['side'])), field('数量', qty), field('价格', price), field('手续费', fee)]),
-    fill: { text: `${qty} @ ${price}`, pct: 100, ...(fee === '' ? {} : { value: `手续费 ${fee}` }) },
+    fields: compact([
+      field(t('executor.chat.field.side'), sideText(t, data['side']), sideTone(data['side'])),
+      field(t('executor.chat.field.qty'), qty),
+      field(t('executor.chat.field.price'), price),
+      field(t('executor.chat.field.fee'), fee),
+    ]),
+    fill: { text: `${qty} @ ${price}`, pct: 100, ...(fee === '' ? {} : { value: t('executor.chat.fill.fee', { fee }) }) },
   };
 }
 
-function activityRow(event: ActivityEventView, view: ExecutorSessionView, results: ReadonlyMap<string, string>): ChatRow | undefined {
+function activityRow(t: Translate, event: ActivityEventView, view: ExecutorSessionView, results: ReadonlyMap<string, string>): ChatRow | undefined {
   const data = objectOf(event.data) ?? {};
   const base = { id: `event:${String(event.seq)}`, priority: 'normal' as const, time: event.time };
   if (event.type === 'title/title') return undefined;
-  if (event.type.startsWith('session/')) return sessionRow(event, view, data);
-  if (event.type.startsWith('order/')) return orderRow(event, view, data);
-  if (event.type === 'fill/fill') return fillRow(event, view, data);
+  if (event.type.startsWith('session/')) return sessionRow(t, event, view, data);
+  if (event.type.startsWith('order/')) return orderRow(t, event, view, data);
+  if (event.type === 'fill/fill') return fillRow(t, event, view, data);
 
   switch (event.type) {
     case 'clock/started': return {
-      ...base, priority: 'low', kind: 'system', title: '时钟已启动', event: '调度', tone: 'ok',
-      ...(text(objectOf(data['schedule'])?.['kind']) === '' ? {} : { body: `调度：${text(objectOf(data['schedule'])?.['kind'])}` }),
+      ...base, priority: 'low', kind: 'system', title: t('executor.chat.clock.started'), event: t('executor.chat.event.schedule'), tone: 'ok',
+      ...(text(objectOf(data['schedule'])?.['kind']) === '' ? {} : { body: t('executor.chat.clock.schedule', { kind: text(objectOf(data['schedule'])?.['kind']) }) }),
     };
     case 'clock/tick': return {
-      ...base, priority: 'low', kind: 'system', title: `时钟推进到第 ${scalar(data['barCount']) || '—'} 根 bar`, event: '调度', tone: 'info',
-      body: `合并 ${scalar(data['coalescedCount']) || '0'} 次请求`,
+      ...base, priority: 'low', kind: 'system',
+      title: t('executor.chat.clock.tick', { bars: scalar(data['barCount']) || t('executor.dash') }),
+      event: t('executor.chat.event.schedule'), tone: 'info',
+      body: t('executor.chat.clock.coalesced', { count: scalar(data['coalescedCount']) || '0' }),
     };
     case 'clock/coalesced': return {
-      ...base, priority: 'low', kind: 'system', title: '时钟合并了一次请求', event: '调度', tone: 'info',
-      body: `${scalar(data['pendingCount']) || '—'} 个等待`,
+      ...base, priority: 'low', kind: 'system', title: t('executor.chat.clock.coalescedTitle'), event: t('executor.chat.event.schedule'), tone: 'info',
+      body: t('executor.chat.clock.pending', { count: scalar(data['pendingCount']) || t('executor.dash') }),
     };
     case 'clock/stopped': return {
-      ...base, priority: 'low', kind: 'system', title: '时钟已停止', event: '调度', tone: 'muted',
-      ...(reasonText(data['reason']) === '' ? {} : { body: reasonText(data['reason']) }),
+      ...base, priority: 'low', kind: 'system', title: t('executor.chat.clock.stopped'), event: t('executor.chat.event.schedule'), tone: 'muted',
+      ...(reasonText(t, data['reason']) === '' ? {} : { body: reasonText(t, data['reason']) }),
     };
     case 'turn/start': return {
-      ...base, priority: 'high', kind: 'turn', title: `第 ${scalar(data['turn']) || '—'} 轮`, event: '轮次',
+      ...base, priority: 'high', kind: 'turn',
+      title: t('executor.chat.turn.start', { turn: scalar(data['turn']) || t('executor.dash') }),
+      event: t('executor.chat.event.turn'),
       meta: metaOf([
-        new Date(event.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }),
-        text(data['cause']) === 'bar' ? 'bar 触发' : text(data['cause']) === 'schedule' ? '按时钟推进' : '',
-        scalar(data['barCount']) === '' ? '' : `${scalar(data['barCount'])} 根 bar`,
+        new Date(event.time).toLocaleTimeString(dateLocale(t), { hour: '2-digit', minute: '2-digit', hour12: false }),
+        text(data['cause']) === 'bar' ? t('executor.chat.turn.causeBar') : text(data['cause']) === 'schedule' ? t('executor.chat.turn.causeSchedule') : '',
+        scalar(data['barCount']) === '' ? '' : t('executor.chat.turn.bars', { count: scalar(data['barCount']) }),
       ]),
     };
     case 'turn/end': return {
-      ...base, priority: 'high', kind: 'turn', title: `第 ${scalar(data['turn']) || '—'} 轮结束`, event: '轮次',
+      ...base, priority: 'high', kind: 'turn',
+      title: t('executor.chat.turn.end', { turn: scalar(data['turn']) || t('executor.dash') }),
+      event: t('executor.chat.event.turn'),
       meta: metaOf([
-        new Date(event.time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }),
-        reasonText(data['reason']),
+        new Date(event.time).toLocaleTimeString(dateLocale(t), { hour: '2-digit', minute: '2-digit', hour12: false }),
+        reasonText(t, data['reason']),
       ]),
     };
     case 'step/start': return {
-      ...base, priority: 'low', kind: 'agent', title: `Agent 开始第 ${scalar(data['step']) || '—'} 步`, event: '步骤',
-      ...(scalar(data['turn']) === '' ? {} : { meta: [`第 ${scalar(data['turn'])} 轮`] }),
+      ...base, priority: 'low', kind: 'agent',
+      title: t('executor.chat.step.start', { step: scalar(data['step']) || t('executor.dash') }),
+      event: t('executor.chat.event.step'),
+      ...(scalar(data['turn']) === '' ? {} : { meta: [t('executor.chat.turn.start', { turn: scalar(data['turn']) })] }),
     };
     case 'step/end': return {
-      ...base, priority: text(data['status']) === 'error' ? 'high' : 'low', kind: 'agent', title: `Agent 第 ${scalar(data['step']) || '—'} 步${text(data['status']) === 'error' ? '中断' : '完成'}`, event: '步骤',
-      status: text(data['status']) === 'error' ? { label: '出错', tone: 'bad' } : { label: '完成', tone: 'ok' },
-      ...(text(data['status']) === 'error' ? { body: '这一步出错了，后续动作没有继续。' } : {}),
+      ...base, priority: text(data['status']) === 'error' ? 'high' : 'low', kind: 'agent',
+      title: text(data['status']) === 'error'
+        ? t('executor.chat.step.endError', { step: scalar(data['step']) || t('executor.dash') })
+        : t('executor.chat.step.endDone', { step: scalar(data['step']) || t('executor.dash') }),
+      event: t('executor.chat.event.step'),
+      status: text(data['status']) === 'error'
+        ? { label: t('executor.chat.step.error'), tone: 'bad' }
+        : { label: t('executor.chat.step.done'), tone: 'ok' },
+      ...(text(data['status']) === 'error' ? { body: t('executor.chat.step.errorBody') } : {}),
     };
     case 'action/call': {
       const target = objectOf(data['target']);
       const actor = text(data['actor']);
       const name = text(data['name']);
       const executorId = text(target?.['executorId']) || text(data['executorId']);
-      const executor = executorId === '' ? '' : executorOf(view, executorId);
+      const executor = executorId === '' ? '' : executorOf(t, view, executorId);
       const admission = text(data['admission']);
       const resultStatus = results.get(text(data['actionId']));
       const result = resultStatus === undefined ? undefined : {
-        label: ACTION_RESULT_LABEL[resultStatus] ?? '已处理',
+        label: ACTION_RESULT_LABEL[resultStatus] === undefined ? t('executor.chat.result.handled') : t(ACTION_RESULT_LABEL[resultStatus]!),
         tone: resultStatus === 'rejected' ? 'bad' as const : resultStatus === 'accepted' ? 'ok' as const : 'warn' as const,
       };
       return {
         ...base,
         priority: 'high',
         kind: actor === 'human' ? 'user' : 'agent',
-        title: actor === 'human' ? actionName(name) : `${actorText(actor)} ${actionName(name)}`,
-        event: '动作',
+        title: actor === 'human' ? actionName(t, name) : `${actorText(t, actor)} ${actionName(t, name)}`,
+        event: t('executor.chat.event.action'),
         ...(result === undefined ? {} : { status: result }),
         meta: metaOf([
           ...(executor === '' ? [] : [executor]),
-          ...(admission === '' ? [] : [`准入 ${admissionText(admission)}`]),
+          ...(admission === '' ? [] : [t('executor.chat.admissionMeta', { value: admissionText(t, admission) })]),
           ...(text(data['actionId']) === '' ? [] : [text(data['actionId'])]),
         ]),
         ...(text(data['rationale']) === '' ? {} : { body: text(data['rationale']) }),
-        fields: actionFields(objectOf(data['args']) ?? {}),
+        fields: actionFields(t, objectOf(data['args']) ?? {}),
         actionId: text(data['actionId']),
       };
     }
@@ -305,20 +346,30 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
     case 'risk/assess': {
       const verdict = text(data['verdict']);
       const reason = text(data['reason']);
+      const verdictKey = VERDICT_LABEL[verdict];
       return {
-        ...base, priority: verdict === 'deny' || verdict === 'reject' || verdict === 'block' || verdict === 'warn' ? 'high' : 'low', kind: 'system', title: `风控${VERDICT_LABEL[verdict] ?? '已评估'}`, event: '风控',
+        ...base,
+        priority: verdict === 'deny' || verdict === 'reject' || verdict === 'block' || verdict === 'warn' ? 'high' : 'low',
+        kind: 'system',
+        title: t('executor.chat.verdict.title', { verdict: verdictKey === undefined ? t('executor.chat.verdict.assessed') : t(verdictKey) }),
+        event: t('executor.chat.event.risk'),
         tone: verdict === 'deny' || verdict === 'reject' || verdict === 'block' ? 'bad' : verdict === 'warn' ? 'warn' : 'ok',
         ...(reason === '' ? {} : { body: reason }),
       };
     }
     case 'venue/call': {
       const executorId = text(data['executorId']);
-      const executor = executorId === '' ? '执行器' : executorOf(view, executorId);
+      const executor = executorId === '' ? t('executor.chat.venue.executorFallback') : executorOf(t, view, executorId);
       const requestId = text(data['requestId']);
       return {
-        ...base, priority: 'low', kind: 'venue', title: `向 ${executor} 发出请求`, event: '交易所',
-        status: { label: '等待回报', tone: 'info' },
-        meta: metaOf([...(requestId === '' ? [] : [`请求 ${requestId}`]), ...(text(data['method']) === '' ? [] : [text(data['method'])])]),
+        ...base, priority: 'low', kind: 'venue',
+        title: t('executor.chat.venue.request', { executor }),
+        event: t('executor.chat.event.venue'),
+        status: { label: t('executor.chat.venue.waiting'), tone: 'info' },
+        meta: metaOf([
+          ...(requestId === '' ? [] : [t('executor.chat.venue.requestId', { id: requestId })]),
+          ...(text(data['method']) === '' ? [] : [text(data['method'])]),
+        ]),
       };
     }
     case 'venue/result': {
@@ -326,21 +377,25 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
       const status = text(data['status']);
       const latency = scalar(data['latencyMs']);
       return {
-        ...base, priority: 'low', kind: 'venue', title: `${executorId === '' ? '执行器' : executorOf(view, executorId)} 已返回`, event: '交易所',
-        status: status === 'error' ? { label: '失败', tone: 'bad' } : { label: '已返回', tone: 'ok' },
+        ...base, priority: 'low', kind: 'venue',
+        title: t('executor.chat.venue.returned', { executor: executorId === '' ? t('executor.chat.venue.executorFallback') : executorOf(t, view, executorId) }),
+        event: t('executor.chat.event.venue'),
+        status: status === 'error'
+          ? { label: t('executor.chat.venue.failed'), tone: 'bad' }
+          : { label: t('executor.chat.venue.returnedShort'), tone: 'ok' },
         ...(latency === '' ? {} : { body: `${latency} ms` }),
       };
     }
     case 'venue/error': return {
-      ...base, priority: 'high', kind: 'venue', title: '交易所返回错误', event: '交易所',
-      status: { label: '失败', tone: 'bad' },
-      body: '请求被拒绝或超时，详情已经记录到轨迹。',
+      ...base, priority: 'high', kind: 'venue', title: t('executor.chat.venue.errorTitle'), event: t('executor.chat.event.venue'),
+      status: { label: t('executor.chat.venue.failed'), tone: 'bad' },
+      body: t('executor.chat.venue.errorBody'),
     };
     case 'account/snapshot': {
       const equity = scalar(data['equity']);
       const currency = text(data['currency']);
       return {
-        ...base, priority: 'normal', kind: 'system', title: '账户余额更新', event: '余额', tone: 'info',
+        ...base, priority: 'normal', kind: 'system', title: t('executor.chat.account.snapshot'), event: t('executor.chat.event.balance'), tone: 'info',
         ...(equity === '' ? {} : { body: `${currency} ${equity}` }),
       };
     }
@@ -349,13 +404,13 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
       const qty = scalar(data['qty']);
       const avg = scalar(data['avg']);
       return {
-        ...base, priority: 'normal', kind: 'system', title: '持仓更新', event: '变化', tone: 'info',
-        ...(instrument === '' ? {} : { body: [instrument, qty, avg === '' ? '' : `均价 ${avg}`].filter((part) => part !== '').join(' · ') }),
+        ...base, priority: 'normal', kind: 'system', title: t('executor.chat.position.snapshot'), event: t('executor.chat.event.change'), tone: 'info',
+        ...(instrument === '' ? {} : { body: [instrument, qty, avg === '' ? '' : t('executor.chat.position.avg', { avg })].filter((part) => part !== '').join(' · ') }),
       };
     }
     case 'error/error': return {
-      ...base, priority: 'high', kind: 'system', title: '执行出错', event: '错误', tone: 'bad',
-      body: '错误已经写入会话日志，可在轨迹里查看完整原因。',
+      ...base, priority: 'high', kind: 'system', title: t('executor.chat.error.title'), event: t('executor.chat.event.error'), tone: 'bad',
+      body: t('executor.chat.session.failedBody'),
     };
     default: {
       // 审批卡由 view.approvals 投影,不再为 approval/* 事件重复画一条通知。
@@ -367,28 +422,33 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
         const executorId = text(data['executorId']);
         return {
           ...base, priority: 'high', kind: 'reconcile',
-          title: status === 'resolved' ? '对账已解决' : status === 'failed' ? '对账失败' : status === 'assigned' ? '已指派对账' : '发现对账差异',
-          event: '差异',
+          title: status === 'resolved' ? t('executor.chat.reconcile.resolved')
+            : status === 'failed' ? t('executor.chat.reconcile.failed')
+              : status === 'assigned' ? t('executor.chat.reconcile.assigned')
+                : t('executor.chat.reconcile.drift'),
+          event: t('executor.chat.event.diff'),
           tone: status === 'failed' ? 'bad' : status === 'resolved' ? 'ok' : 'warn',
-          ...(first === undefined ? {} : { body: `本地 ${text(first['local'])} / 交易所 ${text(first['external'])}` }),
-          meta: executorId === '' ? [] : [executorOf(view, executorId)],
+          ...(first === undefined ? {} : { body: t('executor.chat.reconcile.body', { local: text(first['local']), external: text(first['external']) }) }),
+          meta: executorId === '' ? [] : [executorOf(t, view, executorId)],
           fields: compact([
-            field('来源', data['source'] === undefined ? undefined : fillSourceLabel(text(data['source']))),
-            diff.length === 0 ? undefined : field('差异', `${diff.length} 处`),
-            field('处理人', data['resolvedBy']),
+            field(t('executor.chat.field.source'), data['source'] === undefined ? undefined : fillSourceLabel(t, text(data['source']))),
+            diff.length === 0 ? undefined : field(t('executor.chat.field.diff'), t('executor.chat.reconcile.count', { count: diff.length })),
+            field(t('executor.chat.field.handler'), data['resolvedBy']),
           ]),
         };
       }
       if (event.type.startsWith('stream/')) return {
-        ...base, priority: event.type.includes('disconnected') ? 'high' : 'low', kind: 'system', title: event.type.includes('disconnected') ? '实时连接断开' : '实时连接恢复', event: '连接',
+        ...base, priority: event.type.includes('disconnected') ? 'high' : 'low', kind: 'system',
+        title: event.type.includes('disconnected') ? t('executor.chat.stream.disconnected') : t('executor.chat.stream.connected'),
+        event: t('executor.chat.event.connection'),
         tone: event.type.includes('disconnected') ? 'warn' : 'ok',
       };
-      return { ...base, priority: 'low', kind: 'system', title: '会话事件', event: '状态' };
+      return { ...base, priority: 'low', kind: 'system', title: t('executor.chat.event.sessionFallback'), event: t('executor.chat.event.status') };
     }
   }
 }
 
-function approvalRow(approval: ApprovalView, view: ExecutorSessionView): ChatRow {
+function approvalRow(t: Translate, approval: ApprovalView, view: ExecutorSessionView): ChatRow {
   const executorId = approval.target.kind === 'executor' ? approval.target.executorId : '';
   const decided = approval.outcome === 'approved' || approval.outcome === 'rejected' || approval.outcome === 'timeout';
   return {
@@ -396,22 +456,24 @@ function approvalRow(approval: ApprovalView, view: ExecutorSessionView): ChatRow
     priority: 'high',
     kind: 'approval',
     time: approval.deadline ?? 0,
-    title: approval.order === undefined ? '审批请求' : approval.order,
+    title: approval.order === undefined ? t('executor.chat.approval.request') : humanizeOrder(t, approval.order),
     body: approval.reason,
     actionId: approval.actionId,
     status: decided
-      ? { label: approval.outcome === 'approved' ? '已批准' : approval.outcome === 'timeout' ? '已超时' : '已拒绝', tone: approval.outcome === 'approved' ? 'ok' : approval.outcome === 'timeout' ? 'warn' : 'bad' }
-      : { label: '待审批', tone: 'warn' },
+      ? {
+        label: approval.outcome === 'approved' ? t('executor.chat.approval.approved') : approval.outcome === 'timeout' ? t('executor.chat.approval.timeout') : t('executor.chat.approval.rejected'),
+        tone: approval.outcome === 'approved' ? 'ok' : approval.outcome === 'timeout' ? 'warn' : 'bad',
+      }
+      : { label: t('executor.chat.approval.pending'), tone: 'warn' },
     meta: metaOf([
-      ...(executorId === '' ? [] : [executorOf(view, executorId)]),
-      `策略 ${policyText(approval.policy)}`,
+      ...(executorId === '' ? [] : [executorOf(t, view, executorId)]),
+      t('executor.chat.policyMeta', { policy: policyText(t, approval.policy) }),
     ]),
-    fields: compact([field('名义', approval.notional)]),
+    fields: compact([field(t('executor.chat.field.notional'), approval.notional)]),
   };
 }
 
-export function buildChatRows(view: ExecutorSessionView, accountOrTranslate: readonly string[] | Translate = []): readonly ChatRow[] {
-  const selectedAccountIds = Array.isArray(accountOrTranslate) ? accountOrTranslate : [];
+export function buildChatRows(view: ExecutorSessionView, t: Translate = LOCAL_TRANSLATE, selectedAccountIds: readonly string[] = []): readonly ChatRow[] {
   const keep = (event: ActivityEventView): boolean => {
     if (selectedAccountIds.length === 0) return true;
     const data = objectOf(event.data) ?? {};
@@ -420,7 +482,7 @@ export function buildChatRows(view: ExecutorSessionView, accountOrTranslate: rea
     return accountId === '' || selectedAccountIds.includes(accountId);
   };
   const approvals = new Map<string, ChatRow>();
-  for (const approval of view.approvals) approvals.set(approval.actionId, approvalRow(approval, view));
+  for (const approval of view.approvals) approvals.set(approval.actionId, approvalRow(t, approval, view));
   /** 同一个 actionId 只留审批线程，不再重复画一条动作气泡。 */
   const approvalIds = new Set(approvals.keys());
   if ((view.activity ?? []).length > 0) {
@@ -432,20 +494,26 @@ export function buildChatRows(view: ExecutorSessionView, accountOrTranslate: rea
       if (actionId !== '' && text(data['status']) !== '') results.set(actionId, text(data['status']));
     }
     const rows = (view.activity ?? []).filter(keep)
-      .map((event) => activityRow(event, view, results))
+      .map((event) => activityRow(t, event, view, results))
       .filter((row): row is ChatRow => row !== undefined && (row.actionId === undefined || !approvalIds.has(row.actionId)));
     // 审批是独立事实:即使同一个 actionId 已经有动作气泡,也要画出审批线程。
     rows.push(...approvals.values());
     return rows.sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
   }
   const rows: ChatRow[] = [];
-  const statusText = view.status === 'running' ? '执行会话运行中' : view.status === 'stopped' ? '执行会话已停止' : view.status === 'paused' ? '执行会话已暂停' : view.status === 'interrupted' ? '执行会话已中断' : view.status === 'failed' ? '执行会话失败' : '执行会话已创建';
+  const statusKey = view.status === 'running' ? 'executor.chat.status.running'
+    : view.status === 'stopped' ? 'executor.chat.status.stopped'
+      : view.status === 'paused' ? 'executor.chat.status.paused'
+        : view.status === 'interrupted' ? 'executor.chat.status.interrupted'
+          : view.status === 'failed' ? 'executor.chat.status.failed'
+            : 'executor.chat.status.created';
+  const statusText = t(statusKey);
   const clockText = view.clock.scheduleKind === null
-    ? '时钟尚未启动'
-    : `每 ${view.clock.scheduleKind === 'every' ? '60 秒' : view.clock.scheduleKind} 一个 tick${view.clock.lastTickAt === null ? '' : ` · 最近 tick ${new Date(view.clock.lastTickAt).toLocaleTimeString('zh-CN', { hour12: false })}`}`;
+    ? t('executor.chat.clock.none')
+    : `${t('executor.chat.clock.every', { kind: view.clock.scheduleKind === 'every' ? t('executor.chat.clock.second60') : view.clock.scheduleKind })}${view.clock.lastTickAt === null ? '' : ` · ${t('executor.chat.clock.lastTick', { time: new Date(view.clock.lastTickAt).toLocaleTimeString(dateLocale(t), { hour12: false }) })}`}`;
   rows.push({
-    id: 'session-status', priority: 'high', kind: 'system', time: view.clock.lastTickAt ?? 0, title: statusText, event: '状态',
-    body: `${view.executors.map((entry) => executorLabel(entry)).join(' · ') || '未连接执行器'} · ${clockText}`,
+    id: 'session-status', priority: 'high', kind: 'system', time: view.clock.lastTickAt ?? 0, title: statusText, event: t('executor.chat.event.status'),
+    body: `${view.executors.map((entry) => executorLabel(t, entry)).join(' · ') || t('executor.digest.noExecutor')} · ${clockText}`,
   });
   const keepAccount = (accountId: string): boolean => selectedAccountIds.length === 0
     || accountId === ''
@@ -460,14 +528,14 @@ export function buildChatRows(view: ExecutorSessionView, accountOrTranslate: rea
       priority: 'high',
       kind: item.actor === 'human' ? 'user' : 'agent',
       time: item.time,
-      title: item.actor === 'human' ? actionName(item.name) : `${actorText(item.actor)} ${actionName(item.name)}`,
-      event: '动作',
+      title: item.actor === 'human' ? actionName(t, item.name) : `${actorText(t, item.actor)} ${actionName(t, item.name)}`,
+      event: t('executor.chat.event.action'),
       status: item.status === 'settled'
-        ? { label: item.result === 'rejected' ? '已拒绝' : '已处理', tone: item.result === 'rejected' ? 'bad' : 'ok' }
-        : { label: '等待处理', tone: 'warn' },
+        ? { label: item.result === 'rejected' ? t('executor.chat.approval.rejected') : t('executor.chat.result.handled'), tone: item.result === 'rejected' ? 'bad' : 'ok' }
+        : { label: t('executor.chat.result.pending'), tone: 'warn' },
       meta: metaOf([
-        ...(executorId === '' ? [] : [executorOf(view, executorId)]),
-        `准入 ${admissionText(item.admission)}`,
+        ...(executorId === '' ? [] : [executorOf(t, view, executorId)]),
+        t('executor.chat.admissionMeta', { value: admissionText(t, item.admission) }),
         item.actionId,
       ]),
       ...(item.rationale === undefined ? {} : { body: item.rationale }),
@@ -481,27 +549,33 @@ export function buildChatRows(view: ExecutorSessionView, accountOrTranslate: rea
       priority: 'high',
       kind: 'venue',
       time: fill.time ?? 0,
-      title: fill.instrument === undefined ? '成交回报' : `${fill.instrument} 成交`,
-      event: '成交',
-      status: { label: '已成交', tone: 'ok' },
-      meta: [executorOf(view, fill.executorId), fillSourceLabel(fill.source)],
-      fields: compact([field('方向', sideText(fill.side), sideTone(fill.side)), field('数量', fill.qty), field('价格', fill.price), field('手续费', fill.fee)]),
-      fill: { text: `${fill.qty} @ ${fill.price}`, pct: 100, ...(fill.fee === undefined ? {} : { value: `手续费 ${fill.fee}` }) },
+      title: fill.instrument === undefined ? t('executor.chat.fill.title') : t('executor.chat.fill.titled', { instrument: fill.instrument }),
+      event: t('executor.chat.event.fill'),
+      status: { label: t('executor.order.filled'), tone: 'ok' },
+      meta: [executorOf(t, view, fill.executorId), fillSourceLabel(t, fill.source)],
+      fields: compact([
+        field(t('executor.chat.field.side'), sideText(t, fill.side), sideTone(fill.side)),
+        field(t('executor.chat.field.qty'), fill.qty),
+        field(t('executor.chat.field.price'), fill.price),
+        field(t('executor.chat.field.fee'), fill.fee),
+      ]),
+      fill: { text: `${fill.qty} @ ${fill.price}`, pct: 100, ...(fill.fee === undefined ? {} : { value: t('executor.chat.fill.fee', { fee: fill.fee }) }) },
     });
   }
   rows.push(...approvals.values());
   for (const row of view.reconcile) {
     rows.push({
       id: `reconcile:${row.seq ?? row.executorId}`, priority: 'high', kind: 'reconcile', time: row.seq ?? 0,
-      title: `对账${row.status === 'resolved' ? '已解决' : row.status === 'failed' ? '失败' : '进行中'}`,
-      event: '差异', tone: row.status === 'failed' ? 'bad' : row.status === 'resolved' ? 'ok' : 'warn',
-      ...(row.diff.length === 0 ? {} : { body: `${row.diff.length} 处差异` }),
+      title: row.status === 'resolved' ? t('executor.chat.reconcile.resolved') : row.status === 'failed' ? t('executor.chat.reconcile.failed') : t('executor.chat.reconcile.progress'),
+      event: t('executor.chat.event.diff'), tone: row.status === 'failed' ? 'bad' : row.status === 'resolved' ? 'ok' : 'warn',
+      ...(row.diff.length === 0 ? {} : { body: t('executor.chat.reconcile.bodyCount', { count: row.diff.length }) }),
     });
   }
   return rows.sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
 }
 
 export interface ChatViewProps {
+  readonly t?: Translate;
   readonly view: ExecutorSessionView;
   readonly mode: ChatMode;
   onMode(mode: ChatMode): void;
@@ -509,13 +583,13 @@ export interface ChatViewProps {
   readonly selectedAccountIds?: readonly string[];
 }
 
-function whoLabel(kind: ChatRow['kind']): string {
-  if (kind === 'user') return '我';
-  if (kind === 'agent') return 'Agent';
-  if (kind === 'venue') return '交易所';
-  if (kind === 'session') return '会话';
-  if (kind === 'approval') return '审批';
-  if (kind === 'reconcile') return '对账';
+function whoLabel(t: Translate, kind: ChatRow['kind']): string {
+  if (kind === 'user') return t('executor.chat.who.user');
+  if (kind === 'agent') return t('executor.chat.who.agent');
+  if (kind === 'venue') return t('executor.chat.who.venue');
+  if (kind === 'session') return t('executor.chat.who.session');
+  if (kind === 'approval') return t('executor.chat.who.approval');
+  if (kind === 'reconcile') return t('executor.chat.who.reconcile');
   return '';
 }
 
@@ -584,8 +658,8 @@ function groupRows(rows: readonly ChatRow[], mode: ChatMode): readonly ChatRowGr
   return groups;
 }
 
-export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: ChatViewProps): ReactElement {
-  const rows = buildChatRows(view, selectedAccountIds);
+export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [] }: ChatViewProps): ReactElement {
+  const rows = buildChatRows(view, t, selectedAccountIds);
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const scroll = useRef<HTMLElement>(null);
   /** 用户停在底部时跟新;翻历史时不要把他拽回去。 */
@@ -625,7 +699,7 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
   const approvalOf = (actionId: string | undefined): ApprovalView | undefined => actionId === undefined
     ? undefined
     : view.approvals.find((approval) => approval.actionId === actionId);
-  const timeOf = (time: number): string => new Date(time).toLocaleTimeString('zh-CN', { hour12: false });
+  const timeOf = (time: number): string => new Date(time).toLocaleTimeString(dateLocale(t), { hour12: false });
 
   /** 系统通知：详细显示正文；平衡只给关键/错误；精简只留一行状态。 */
   const renderNotice = (row: ChatRow): ReactElement => {
@@ -651,11 +725,11 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
   const renderApproval = (row: ChatRow, approval: ApprovalView): ReactElement => (
     <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind="approval" data-align="start" data-density={mode}>
       <div className="dsh-invest-executor-session-chat-aside">
-        <span className="dsh-invest-executor-session-chat-who">审批</span>
+        <span className="dsh-invest-executor-session-chat-who">{t('executor.chat.who.approval')}</span>
         <span className="dsh-invest-executor-session-chat-time" data-chat-time>{timeOf(row.time)}</span>
       </div>
       <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'warn'}>
-        <ApprovalThread view={approval} density={mode} />
+        <ApprovalThread t={t} view={approval} density={mode} />
       </div>
     </div>
   );
@@ -696,7 +770,7 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
         <div className="dsh-invest-executor-session-chat-aside">
           {user ? (
             <span className="dsh-invest-executor-session-chat-user-title" data-chat-title>{row.title}</span>
-          ) : <span className="dsh-invest-executor-session-chat-who">{whoLabel(row.kind)}</span>}
+          ) : <span className="dsh-invest-executor-session-chat-who">{whoLabel(t, row.kind)}</span>}
           <span className="dsh-invest-executor-session-chat-time" data-chat-time>{timeOf(row.time)}</span>
           {row.status === undefined ? null : mode === 'compact' ? (
             <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
@@ -742,7 +816,7 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
       {visibleCount < rows.length ? (
         <button className="dsh-invest-executor-session-load-earlier" type="button" data-load-earlier onClick={loadEarlier}>
           <span className="dsh-invest-executor-session-load-dot" aria-hidden="true" />
-          加载更早
+          {t('executor.chat.loadEarlier')}
         </button>
       ) : null}
       <div className="dsh-invest-executor-session-chat-rows">
@@ -750,7 +824,7 @@ export function ChatView({ view, mode, pageSize = 8, selectedAccountIds = [] }: 
           <details key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold>
             <summary>
               <span className="dsh-invest-executor-session-chat-fold-chevron" aria-hidden="true">›</span>
-              已折叠 {group.rows.length} 条过程
+              {t('executor.chat.folded', { count: group.rows.length })}
             </summary>
             <div className="dsh-invest-executor-session-chat-fold-body">{group.rows.map(renderRow)}</div>
           </details>
