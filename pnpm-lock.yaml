@@ -250,6 +250,9 @@ importers:
       dsh-invest-home:
         specifier: workspace:*
         version: link:../../packages/dsh-invest-home
+      dsh-invest-market:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest-market
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
