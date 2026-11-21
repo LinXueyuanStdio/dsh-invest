@@ -1,0 +1,73 @@
+import type { ExecutorSessionApi, ExecutorSessionRecord, ExecutorSessionSource } from 'dsh-invest-executor-api';
+import { createExecutorSessionRoutes } from 'dsh-invest-executor-api';
+import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
+
+export { createExecutorSessionSource, executorSessionRecordOf } from './executor-session-service.ts';
+
+export interface HostRequestLike {
+  readonly method?: string;
+  readonly url?: string;
+  readonly headers?: Readonly<Record<string, string | string[] | undefined>>;
+  on?(event: string, listener: (...args: unknown[]) => void): unknown;
+  destroy?(): void;
+}
+
+export interface HostResponseLike {
+  statusCode: number;
+  setHeader(name: string, value: string): void;
+  write(chunk: string): void;
+  end(body?: string): void;
+  destroy?(): void;
+}
+
+export interface ExecutorApiHostOptions {
+  readonly api: ExecutorSessionApi;
+  readonly prefix?: string;
+  readonly body?: () => Promise<unknown>;
+  readonly newActionId?: () => string;
+}
+
+export function createExecutorRouteHandler(
+  options: ExecutorApiHostOptions,
+): (req: HostRequestLike, res: HostResponseLike, route: string) => Promise<boolean> {
+  const prefix = options.prefix ?? '/executor-sessions';
+  const dispatch = createExecutorSessionRoutes(options.api, {
+    ...(options.newActionId === undefined ? {} : { newActionId: options.newActionId }),
+  });
+  return async (request, response, route) => {
+    if (route !== prefix && !route.startsWith(`${prefix}/`)) return false;
+    try {
+      const reply = await dispatch({
+        method: request.method ?? 'GET',
+        path: `/dsh-invest${route}`,
+        ...(options.body === undefined ? {} : { body: await options.body() }),
+      });
+      if (!reply.ok) {
+        response.statusCode = reply.status;
+        response.setHeader('content-type', 'application/json; charset=utf-8');
+        response.end(JSON.stringify({ code: reply.code, message: reply.message }));
+        return true;
+      }
+      if ('stream' in reply) {
+        response.statusCode = 200;
+        response.setHeader('content-type', 'text/event-stream');
+        response.setHeader('cache-control', 'no-store');
+        response.setHeader('connection', 'keep-alive');
+        for await (const frame of reply.stream) response.write(frame);
+        response.end();
+        return true;
+      }
+      response.statusCode = 200;
+      response.setHeader('content-type', 'application/json; charset=utf-8');
+      response.end(JSON.stringify(reply.body));
+      return true;
+    } catch {
+      response.statusCode = 500;
+      response.setHeader('content-type', 'application/json; charset=utf-8');
+      response.end(JSON.stringify({ code: 'internal' }));
+      return true;
+    }
+  };
+}
+
+export type { ExecutorSessionHandle, ExecutorSessionRecord, ExecutorSessionSource };

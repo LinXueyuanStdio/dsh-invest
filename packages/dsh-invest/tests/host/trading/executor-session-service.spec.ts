@@ -1,0 +1,82 @@
+import { expect, it } from 'vitest';
+import { ExecutorRegistry } from 'dsh-invest-executor';
+import { createMemoryExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
+import { createExecutorSessionService } from '../../../src/host/trading/executor-session-service.ts';
+import { registerExecutionFactories } from '../../../src/host/trading/executor-host.ts';
+import type { ExecutorSessionRuntime, ExecutorSessionRuntimeOptions } from '../../../src/host/trading/executor-session-runtime.ts';
+import { headerOf, legacyFactory, TRADING_ACCOUNT } from './helpers/executor-session.ts';
+
+function fakeRuntime(calls: string[]): ExecutorSessionRuntime {
+  return {
+    async created(handle) { calls.push(`created:${handle.id}`); },
+    async opened(handle) { calls.push(`opened:${handle.id}`); },
+    onBar() { return false; },
+    async release(id) { calls.push(`release:${id}`); },
+    size: 0,
+    clockOf: () => undefined,
+    loopOf: () => undefined,
+  };
+}
+
+function rig(calls: string[], captured: { options?: ExecutorSessionRuntimeOptions } = {}) {
+  const registry = new ExecutorRegistry();
+  const host = registerExecutionFactories({ registry, factories: [legacyFactory()], rules: [{ pluginId: 'binance', marketType: 'usdm', kind: 'perp' }] });
+  return createExecutorSessionService({
+    persistence: createMemoryExecutorSessionPersistence(),
+    registry,
+    bind: host.bind,
+    market: { observe: async () => [] },
+    openExecution: () => ({ trading: legacyFactory().create({} as never), tradingAccount: TRADING_ACCOUNT }),
+    createRuntime: (options) => { captured.options = options; return fakeRuntime(calls); },
+    now: () => 1,
+  });
+}
+
+it('attaches one runtime per session and reuses the handle it already has', async () => {
+  const calls: string[] = [];
+  const service = rig(calls);
+  const handle = await service.create(headerOf());
+  expect(calls).toEqual(['created:es_1']);
+  expect(await service.open('es_1')).toBe(handle);
+  expect(calls).toEqual(['created:es_1']);
+
+  await service.close('es_1');
+  await service.close('es_1');
+  expect(calls).toEqual(['created:es_1', 'release:es_1']);
+  expect(service.size).toBe(0);
+  expect(await service.open('missing')).toBeUndefined();
+});
+
+it('re-opens a persisted session in a fresh registry and builds one compose', async () => {
+  const persistence = createMemoryExecutorSessionPersistence();
+  const options = {
+    persistence,
+    market: { observe: async () => [] },
+    openExecution: () => ({ trading: legacyFactory().create({} as never), tradingAccount: TRADING_ACCOUNT }),
+  };
+  const first = createExecutorSessionService({
+    ...options,
+    registry: new ExecutorRegistry(),
+    createRuntime: () => fakeRuntime([]),
+    now: () => 1,
+  });
+  await first.create(headerOf());
+  await first.close('es_1');
+
+  const registry = new ExecutorRegistry();
+  const host = registerExecutionFactories({ registry, factories: [legacyFactory()], rules: [{ pluginId: 'binance', marketType: 'usdm', kind: 'perp' }] });
+  const captured: { options?: ExecutorSessionRuntimeOptions } = {};
+  const second = createExecutorSessionService({
+    ...options, registry, bind: host.bind,
+    createRuntime: (runtimeOptions) => { captured.options = runtimeOptions; return fakeRuntime([]); },
+    now: () => 1,
+  });
+  const reopened = await second.open('es_1');
+  expect(reopened?.id).toBe('es_1');
+  const compose = await captured.options!.composeOf(reopened!, { pending: [], lastTickAt: undefined, tickSeq: 0 });
+  expect(second.composeOf('es_1')).toBe(compose);
+  expect(compose.executors().map((entry) => `${entry.pluginId}/${entry.kind}/${entry.accountId}`)).toEqual(['binance/perp/a1']);
+  await second.close('es_1');
+  await expect(compose.submit({ actionId: 'x', name: 'order.place', actor: 'human', admission: 'next-step', target: { kind: 'compose' }, args: {} }))
+    .rejects.toMatchObject({ code: 'closed' });
+});

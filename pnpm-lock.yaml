@@ -881,6 +881,9 @@ importers:
       dsh-invest-executor-session-persistence:
         specifier: workspace:*
         version: link:../session/dsh-invest-executor-session-persistence
+      dsh-invest-executor-session-persistence-jsonl:
+        specifier: workspace:*
+        version: link:../session/dsh-invest-executor-session-persistence-jsonl
       dsh-invest-executor-session-projection:
         specifier: workspace:*
         version: link:../session/dsh-invest-executor-session-projection
