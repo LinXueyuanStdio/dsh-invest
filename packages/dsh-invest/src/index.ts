@@ -3595,8 +3595,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
                 }
                 const fresh = migrated.events.filter((event) => !seen.has(`${event.type}:${JSON.stringify(event.data ?? null)}`));
                 if (fresh.length > 0) {
-                  let seq = handle.lastSeq;
-                  await handle.append(fresh.map((event) => ({ ...event, seq: ++seq, time: Date.now() })) as unknown as import('dsh-invest-executor-session-format').ExecutorEvent[]);
+                  const compose = service.composeOf(executorSessionId);
+                  if (compose !== undefined) {
+                    // 与 loop 共用同一条 append 链，避免 seq 竞争。
+                    for (const event of fresh) await compose.append(event as never);
+                  } else {
+                    let seq = handle.lastSeq;
+                    await handle.append(fresh.map((event) => ({ ...event, seq: ++seq, time: Date.now() })) as unknown as import('dsh-invest-executor-session-format').ExecutorEvent[]);
+                  }
                 }
               }
             } catch {
@@ -3638,8 +3644,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       async list() { return executorServiceFor(root).list(); },
       async pause(id) { return executorServiceFor(root).pause(id); },
       async resume(id) { return executorServiceFor(root).resume(id); },
-      async stop(id) { return executorServiceFor(root).stop(id); },
+      async stop(id) {
+        const changed = await executorServiceFor(root).stop(id);
+        if (changed) executorApis.delete(`${root}\u0000${id}`);
+        return changed;
+      },
       async reconcile(id) { return executorServiceFor(root).reconcile(id); },
+      async link(id, agentSessionId) { return executorServiceFor(root).link(id, agentSessionId); },
+      async unlink(id) { return executorServiceFor(root).unlink(id); },
       async create(input) {
         try {
           const service = executorServiceFor(root);

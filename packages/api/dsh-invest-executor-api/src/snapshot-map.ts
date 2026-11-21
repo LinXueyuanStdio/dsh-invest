@@ -124,6 +124,10 @@ export function toProjectedSession(
   };
   return {
     asOfSeq: snapshot.asOfSeq,
+    link: {
+      status: snapshot.link.status,
+      ...(snapshot.link.sessionId === undefined ? {} : { sessionId: snapshot.link.sessionId }),
+    },
     clock,
     inbox,
     orders,

@@ -17,6 +17,7 @@ import { buildPortfolio, projectAccounts } from './accounts.ts';
 import { projectApprovals } from './approvals.ts';
 import { projectReconcile } from './reconcile.ts';
 import { projectClock } from './clock.ts';
+import { projectLink, type LinkProjectionState } from './link.ts';
 
 export interface ExecutorSessionSnapshot {
   readonly asOfSeq: number;
@@ -28,6 +29,7 @@ export interface ExecutorSessionSnapshot {
   readonly accounts: Readonly<Record<string, AccountState>>;
   readonly approvals: readonly ApprovalState[];
   readonly reconcile: readonly ReconcileState[];
+  readonly link: LinkProjectionState;
   readonly portfolio: PortfolioState;
 }
 
@@ -53,6 +55,7 @@ export function projectExecutorSession(events: readonly ExecutorEvent[]): Execut
     accounts: accounts.accounts,
     approvals,
     reconcile: projectReconcile(events),
+    link: projectLink(events),
     portfolio: buildPortfolio({ accounts: accounts.accounts, orders: trades.orders, approvals }),
   };
 }

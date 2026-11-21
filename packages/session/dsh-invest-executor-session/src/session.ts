@@ -190,6 +190,39 @@ export async function createExecutorSession(options: {
   return makeHandle({ writer, persistence: options.persistence, lastSeq: 0, state: 'created', closed: false });
 }
 
+/**
+ * 未闭合 turn/step 的合成 closer。
+ *
+ * 崩溃可能停在 `turn/start` / `step/start` 之后；reader 不截断历史，但下一次打开
+ * 必须让投影看到一个闭合的 turn，否则 UI 的「当前 turn」会永远停在运行中。
+ * @param events - 已持久化的全部事件。
+ * @returns 需要追加的 closer；已闭合时为空。
+ */
+export function syntheticClosers(events: readonly ExecutorEvent[]): { type: string; data: unknown }[] {
+  let turn: number | undefined;
+  let step: number | undefined;
+  for (const event of events) {
+    if (event.type === 'turn/start') {
+      const value = (event.data as { turn?: unknown } | null)?.turn;
+      turn = typeof value === 'number' && Number.isSafeInteger(value) ? value : undefined;
+      step = undefined;
+    } else if (event.type === 'turn/end') {
+      turn = undefined;
+      step = undefined;
+    } else if (event.type === 'step/start') {
+      const value = (event.data as { step?: unknown } | null)?.step;
+      step = typeof value === 'number' && Number.isSafeInteger(value) ? value : undefined;
+    } else if (event.type === 'step/end') {
+      step = undefined;
+    }
+  }
+  if (turn === undefined) return [];
+  return [
+    ...(step === undefined ? [] : [{ type: 'step/end', data: { turn, step, status: 'error' } }]),
+    { type: 'turn/end', data: { turn, reason: 'interrupted' } },
+  ];
+}
+
 /** 重新打开一个持久 session，并从日志恢复 lastSeq。 */
 export async function openExecutorSession(options: {
   executorSessionId: string;
@@ -200,13 +233,24 @@ export async function openExecutorSession(options: {
     const header = parseExecutorSessionHeader(writer.header);
     const events = await options.persistence.read(options.executorSessionId);
     assertEventSequence(events);
-    return makeHandle({
+    const handle = makeHandle({
       writer: { ...writer, header },
       persistence: options.persistence,
       lastSeq: events.at(-1)?.seq ?? 0,
       state: reduceExecutorSessionState(events),
       closed: false,
     });
+    // 崩溃停在 turn/step 中间时补合成 closer；不截断历史，也不假装没发生。
+    const closers = syntheticClosers(events);
+    if (closers.length > 0) {
+      let seq = handle.lastSeq;
+      await handle.append(closers.map((entry) => ({
+        ...entry,
+        seq: ++seq,
+        time: Date.now(),
+      })) as unknown as ExecutorEvent[]);
+    }
+    return handle;
   } catch (error) {
     await writer.close().catch(() => undefined);
     if (error instanceof SessionLifecycleError) throw error;

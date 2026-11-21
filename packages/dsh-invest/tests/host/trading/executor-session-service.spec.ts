@@ -52,9 +52,27 @@ it('writes link/agent at create and lists the persisted summaries', async () => 
   const handle = await service.create(headerOf(), { agentSessionId: 'agent-1' });
   const events = [];
   for await (const event of handle.events()) events.push(event);
-  expect(events).toHaveLength(1);
+  expect(events.map((event) => event.type)).toEqual(['link/agent', 'session/running']);
   expect(events[0]).toMatchObject({ type: 'link/agent', data: { sessionId: 'agent-1' } });
-  expect(await service.list()).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 1 }]);
+  expect(events[1]).toMatchObject({ type: 'session/running', data: { status: 'running' } });
+  expect(await service.list()).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 2 }]);
+});
+
+it('links any state and only unlinks paused/stopped sessions', async () => {
+  const service = rig([]);
+  await service.create(headerOf(), { agentSessionId: 'agent-1' });
+  expect(await service.unlink('es_1')).toBe(false);
+  expect(await service.link('es_1', 'agent-2')).toBe(true);
+  expect(await service.pause('es_1')).toBe(true);
+  expect(await service.unlink('es_1')).toBe(true);
+  const handle = await service.open('es_1');
+  const events = [];
+  for await (const event of handle.events()) events.push(event);
+  expect(events.filter((event) => event.type.startsWith('link/')).map((event) => [event.type, event.data])).toEqual([
+    ['link/agent', { sessionId: 'agent-1' }],
+    ['link/agent', { sessionId: 'agent-2' }],
+    ['link/unlinked', { reason: 'user' }],
+  ]);
 });
 
 it('re-opens a persisted session in a fresh registry and builds one compose', async () => {

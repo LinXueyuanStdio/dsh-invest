@@ -1,4 +1,5 @@
-import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { withSessionHeader } from './session.ts';
 
 const BASE = '/dsh-invest/executor-sessions';
@@ -10,6 +11,17 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   if (!response.ok) throw new Error(`executor-session-http-${String(response.status)}`);
   return await response.json() as T;
+}
+
+export function listExecutorSessions(): Promise<readonly ExecutorSessionSummaryView[]> {
+  return call('');
+}
+
+export function createExecutorSession(header: ExecutorSessionHeader, agentSessionId?: string): Promise<ExecutorSessionView> {
+  return call('', {
+    method: 'POST',
+    body: JSON.stringify({ header, ...(agentSessionId === undefined ? {} : { agentSessionId }) }),
+  });
 }
 
 export function readExecutorSessionView(executorSessionId: string): Promise<ExecutorSessionView> {

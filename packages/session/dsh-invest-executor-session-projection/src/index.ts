@@ -6,5 +6,6 @@ export * from './accounts.ts';
 export * from './approvals.ts';
 export * from './reconcile.ts';
 export * from './clock.ts';
+export * from './link.ts';
 export * from './snapshot.ts';
 export type { InboxItem as ProjectedInboxItem } from './types.ts';

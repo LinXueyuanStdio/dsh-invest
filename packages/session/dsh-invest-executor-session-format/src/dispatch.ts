@@ -3,6 +3,7 @@ import {
   assertActionCall,
   assertActionResult,
   assertFillEvent,
+  assertLinkAgent,
   assertOrderEvent,
   assertReconcileResolved,
 } from './payloads.ts';
@@ -28,6 +29,7 @@ export function assertExecutorEventData(event: ExecutorEvent): void {
   if (type === 'action/call') return assertActionCall(event.data);
   if (type === 'action/result') return assertActionResult(event.data);
   if (type.startsWith('order/')) return assertOrderEvent(event.data);
+  if (type === 'link/agent') return assertLinkAgent(event.data);
   if (type === 'fill/fill') return assertFillEvent(event.data);
   if (type === 'reconcile/resolved') return assertReconcileResolved(event.data);
   if (type === 'clock/started') return assertClockStarted(event.data);

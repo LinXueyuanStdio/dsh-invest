@@ -1,4 +1,4 @@
-import type { ComposeExecutor, ExecutorRegistry, PumpAuthorize } from 'dsh-invest-executor';
+import type { ComposeExecutor, ExecutorRegistry, PendingExecutorEvent, PumpAuthorize } from 'dsh-invest-executor';
 import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
 import { createExecutorSession, openExecutorSession } from 'dsh-invest-executor-session';
 import type { ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
@@ -45,6 +45,8 @@ export interface ExecutorSessionService {
   resume(executorSessionId: string): Promise<boolean>;
   stop(executorSessionId: string): Promise<boolean>;
   reconcile(executorSessionId: string): Promise<ReconcileReport>;
+  link(executorSessionId: string, agentSessionId: string): Promise<boolean>;
+  unlink(executorSessionId: string): Promise<boolean>;
   readonly runtime: ExecutorSessionRuntime;
   readonly size: number;
 }
@@ -54,6 +56,13 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
   const composes = new Map<string, ComposeExecutor>();
   const opening = new Map<string, Promise<ExecutorSessionHandle | undefined>>();
   const composeOf = (id: string): ComposeExecutor | undefined => composes.get(id);
+  const now = options.now ?? Date.now;
+  /** 有 compose 就走同一条 append 链（seq 由它分配）；没有 writer 时退回 handle。 */
+  const appendEvent = async (handle: ExecutorSessionHandle, event: PendingExecutorEvent): Promise<void> => {
+    const compose = composeOf(handle.id);
+    if (compose !== undefined) { await compose.append(event); return; }
+    await handle.append([{ ...event, seq: handle.lastSeq + 1, time: now() }]);
+  };
   const runtime = (options.createRuntime ?? createExecutorSessionRuntime)({
     composeOf: async (handle, seed) => {
       const existing = composes.get(handle.id);
@@ -89,14 +98,11 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       handles.set(handle.id, handle);
       try {
         if (createOptions.agentSessionId !== undefined && createOptions.agentSessionId !== '') {
-          await handle.append([{
-            seq: handle.lastSeq + 1,
-            time: (options.now ?? Date.now)(),
-            type: 'link/agent',
-            data: { sessionId: createOptions.agentSessionId },
-          }]);
+          await appendEvent(handle, { type: 'link/agent', data: { sessionId: createOptions.agentSessionId } });
         }
         await runtime.created(handle);
+        // 创建即运行：状态事件要在 loop 起来之后写，attach 失败时不会留下假 running。
+        await appendEvent(handle, { type: 'session/running', data: { status: 'running' } });
         return handle;
       } catch (error) {
         handles.delete(handle.id);
@@ -140,21 +146,21 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       const handle = handles.get(executorSessionId);
       if (handle === undefined) return false;
       if (handle.state === 'paused' || handle.state === 'stopped') return false;
-      await handle.append([{ seq: handle.lastSeq + 1, time: (options.now ?? Date.now)(), type: 'session/paused', data: { reason: 'user' } }]);
+      await appendEvent(handle, { type: 'session/paused', data: { reason: 'user' } });
       await runtime.release(executorSessionId);
       return true;
     },
     async resume(executorSessionId) {
       const handle = handles.get(executorSessionId);
       if (handle === undefined || handle.state !== 'paused') return false;
-      await handle.append([{ seq: handle.lastSeq + 1, time: (options.now ?? Date.now)(), type: 'session/running', data: { status: 'running' } }]);
+      await appendEvent(handle, { type: 'session/running', data: { status: 'running' } });
       await runtime.opened(handle);
       return true;
     },
     async stop(executorSessionId) {
       const handle = handles.get(executorSessionId);
       if (handle === undefined || handle.state === 'stopped') return false;
-      await handle.append([{ seq: handle.lastSeq + 1, time: (options.now ?? Date.now)(), type: 'session/stopped', data: { reason: 'user' } }]);
+      await appendEvent(handle, { type: 'session/stopped', data: { reason: 'user' } });
       await runtime.release(executorSessionId);
       await composes.get(executorSessionId)?.close().catch(() => undefined);
       composes.delete(executorSessionId);
@@ -183,6 +189,19 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
         append: (event) => compose.append(event),
         ...(options.now === undefined ? {} : { now: options.now }),
       });
+    },
+    async link(executorSessionId, agentSessionId) {
+      const handle = await service.open(executorSessionId);
+      if (handle === undefined || agentSessionId === '') return false;
+      await appendEvent(handle, { type: 'link/agent', data: { sessionId: agentSessionId } });
+      return true;
+    },
+    async unlink(executorSessionId) {
+      const handle = await service.open(executorSessionId);
+      if (handle === undefined) return false;
+      if (handle.state !== 'paused' && handle.state !== 'stopped') return false;
+      await appendEvent(handle, { type: 'link/unlinked', data: { reason: 'user' } });
+      return true;
     },
     composeOf: (id) => composes.get(id),
     decideApproval: (executorSessionId, actionId, outcome) => options.decideApproval?.(executorSessionId, actionId, outcome) ?? false,

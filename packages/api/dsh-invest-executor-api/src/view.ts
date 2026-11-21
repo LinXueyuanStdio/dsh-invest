@@ -176,6 +176,11 @@ export interface ExecutorSessionSummaryView {
   readonly lastSeq: number;
 }
 
+export interface ExecutorSessionLinkView {
+  readonly status: 'none' | 'linked' | 'unlinked' | 'repaired';
+  readonly sessionId?: string;
+}
+
 export interface ExecutorReconcileReport {
   readonly checked: number;
   readonly drift: number;
@@ -205,6 +210,7 @@ export interface ExecutorSessionView {
   readonly portfolio: PortfolioView;
   readonly approvals: readonly ApprovalView[];
   readonly reconcile: readonly ReconcileView[];
+  readonly link: ExecutorSessionLinkView;
   /** session.v1.jsonl 的只读事件序列；对话/轨迹的事实源。 */
   readonly activity: readonly ActivityEventView[];
 }
@@ -308,6 +314,7 @@ export interface ProjectedClock {
 }
 export interface ProjectedSession {
   readonly asOfSeq: number;
+  readonly link?: { readonly status: 'none' | 'linked' | 'unlinked' | 'repaired'; readonly sessionId?: string };
   readonly clock?: ProjectedClock;
   readonly inbox: ProjectedCollection<ProjectedInboxItem>;
   readonly orders: ProjectedCollection<ProjectedOrder>;
@@ -468,6 +475,10 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     ...(row.seq === undefined ? {} : { seq: row.seq }),
   }));
 
+  const link: ExecutorSessionLinkView = {
+    status: snapshot.link?.status ?? 'none',
+    ...(snapshot.link?.sessionId === undefined ? {} : { sessionId: snapshot.link.sessionId }),
+  };
   return {
     executorSessionId: input.executorSessionId,
     asOfSeq: input.asOfSeq,
@@ -484,6 +495,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     portfolio,
     approvals,
     reconcile,
+    link,
     activity: input.activity ?? [],
   };
 }

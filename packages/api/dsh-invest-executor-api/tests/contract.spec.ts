@@ -24,7 +24,7 @@ describe('executor api boundary', () => {
     expect(Object.keys(view).sort()).toEqual([
       'accounts', 'actions', 'activity', 'approvals', 'asOfSeq', 'clock',
       'executorSessionId', 'executors', 'fills',
-      'inbox', 'orders', 'portfolio', 'positions', 'reconcile',
+      'inbox', 'link', 'orders', 'portfolio', 'positions', 'reconcile',
       'status', 'title',
     ]);
     const wire = JSON.stringify(view);
