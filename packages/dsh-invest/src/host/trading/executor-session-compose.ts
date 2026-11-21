@@ -12,6 +12,8 @@ export interface SessionSeed {
   readonly pending: readonly ProjectedInboxItem[];
   readonly lastTickAt: number | undefined;
   readonly tickSeq: number;
+  /** 旧日志已停止时不再启动 clock，避免迁移后的只读会话继续追加 turn。 */
+  readonly terminal: boolean;
 }
 
 export async function sessionSeedOf(handle: ExecutorSessionHandle): Promise<SessionSeed> {
@@ -31,6 +33,7 @@ export async function sessionSeedOf(handle: ExecutorSessionHandle): Promise<Sess
     pending: snapshot.inbox.filter((item) => item.status === 'pending'),
     lastTickAt: snapshot.clock.lastTickAt ?? undefined,
     tickSeq,
+    terminal: events.some((event) => event.type === 'session/stopped' || event.type === 'session/interrupted' || event.type === 'session/failed'),
   };
 }
 

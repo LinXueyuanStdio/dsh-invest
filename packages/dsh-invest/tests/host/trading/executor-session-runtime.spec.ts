@@ -121,3 +121,15 @@ it('buffers a bar in the loop before the tick it requests is delivered', async (
   expect(appended.at(-1)?.data).toEqual({ reason: 'session-closed' });
   expect(runtime.clockOf('es_1')).toBeUndefined();
 });
+
+it('does not start the loop for an already stopped migrated session', async () => {
+  const { runtime, handle, fake } = await rig({ events: [
+    event(1, 'session/created', { status: 'created' }),
+    event(2, 'session/stopped', { status: 'stopped' }),
+  ] });
+  await runtime.opened(handle);
+  expect(fake.starts).toEqual([]);
+  expect(runtime.size).toBe(1);
+  await runtime.release('es_1');
+  expect(fake.stops).toEqual(['session-closed']);
+});
