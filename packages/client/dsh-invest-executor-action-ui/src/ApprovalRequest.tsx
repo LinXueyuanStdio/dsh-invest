@@ -27,7 +27,7 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
   const decided = view.outcome !== undefined;
   const disabled = busy === true || decided;
   return (
-    <section className="dsh-invest-approval-panel" data-approval-panel data-outcome={view.outcome ?? 'pending'}>
+    <section className="dsh-invest-executor-action-approval-panel" data-approval-panel data-outcome={view.outcome ?? 'pending'}>
       <p data-approval-order>{[view.order, view.notional].filter((part) => part !== undefined && part !== '').join(' · ')}</p>
       {view.reason === undefined ? null : <p data-approval-reason>{view.reason}</p>}
       {decided ? (
@@ -35,7 +35,7 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
       ) : (
         <>
           <p data-approval-countdown>剩余 {formatRemainingMs(view.remainingMs)}</p>
-          <div className="dsh-invest-approval-actions">
+          <div className="dsh-invest-executor-action-approval-actions">
             <button type="button" data-approval-action="reject" disabled={disabled} onClick={() => onDecide('rejected')}>拒绝</button>
             <button type="button" data-approval-action="allow" disabled={disabled} onClick={() => onDecide('approved')}>批准</button>
           </div>
@@ -43,7 +43,7 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
       )}
       <p data-approval-policy-line>超时后 {POLICY_LABEL[effective]}</p>
       {onPolicyChange === undefined || decided ? null : (
-        <div className="dsh-invest-approval-policy">
+        <div className="dsh-invest-executor-action-approval-policy">
           {(Object.keys(POLICY_LABEL) as ApprovalPolicy[]).map((item) => (
             <button key={item} type="button" data-approval-policy={item === 'auto-reject' ? 'reject' : item === 'auto-accept' ? 'accept' : 'agent'}
               aria-pressed={effective === item} onClick={() => { onPolicyChange(item); }}>
