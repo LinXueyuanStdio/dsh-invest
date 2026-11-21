@@ -457,7 +457,7 @@
           </tbody>
         </table>
       </div>
-      <div class="callout callout--blue"><span class="label">创建 / 连接 / 断开</span><code>session.link</code> / <code>session.unlink</code> 走 compose action；<b><code>session.create</code> 例外</b>：它在 ComposeExecutor/日志存在之前，由 host/session-plane 的 Bridge <code>createSession()</code> 入口完成，target 是 host/session，不是 compose；创建完成后再 link。没有第二套运行期生命周期 API。</div>
+      <div class="callout callout--blue"><span class="label">创建 / 连接 / 断开</span><code>session.link</code> / <code>session.unlink</code> 走 compose action；<b><code>session.create</code> 例外</b>：它在 ComposeExecutor/日志存在之前，由 host/session-plane 的 Bridge <code>createSession()</code> 入口完成；它不是 <code>ActionCall</code>，没有 action target；创建完成后再 link。没有第二套运行期生命周期 API。</div>
 
       <h3 id="model-duality">3.3 四条支柱的对偶</h3>
       <div class="table-wrap">
@@ -1272,7 +1272,7 @@ collapsed
           <thead><tr><th scope="col">字段</th><th scope="col">含义</th><th scope="col">约束</th></tr></thead>
           <tbody>
             <tr><td><code>name</code></td><td><code>order.place</code> / <code>order.cancel</code> / <code>session.pause</code> / <code>approval.decide</code> …</td><td>逻辑名全局唯一；<b>variant key = (owner, name, target)</b>；<code>session.*</code> / <code>order.*</code> / <code>protective.*</code> / <code>risk.*</code> 等命名空间。审批决定通过 <code>approval.decide</code>（actor=human/agent，owner=compose）写 <code>action/result.approval</code>，不是独立事件。</td></tr>
-            <tr><td><code>target</code></td><td><code>{ kind:'compose' }</code> / <code>{ kind:'executor', executorId, accountId }</code> / <code>{ kind:'host' }</code>（仅 <code>session.create</code>）；来自 <code>compose.actions()</code> 或 host Bridge</td><td>写 action 必填；compose-level 打 compose；executor 写 action 打具体 executor/account；host 只给 session.create；缺 target = reject；不允许“自动挑一个”。</td></tr>
+            <tr><td><code>target</code></td><td><code>{ kind:'compose' }</code> / <code>{ kind:'executor', executorId, accountId }</code>；来自 <code>compose.actions()</code></td><td>写 action 必填；compose-level 打 compose；executor 写 action 打具体 executor/account；缺 target = reject；不允许“自动挑一个”。</td></tr>
             <tr><td><code>args</code></td><td>JSON Schema；action owner（executor 或 compose）的 capability 生成/校验</td><td>agent schema 与 human ticket 同源；同一 action 在不同 executor/品种上保留 variant；未知字段拒绝，不静默丢。</td></tr>
             <tr><td><code>idempotency</code></td><td><code>pure</code> / <code>mutable</code>；重复提交如何 dedupe</td><td><code>clientOrderId</code> / <code>requestId</code> 幂等；重试返回同一 result。</td></tr>
             <tr><td><code>riskClass</code></td><td><code>display</code> / <code>write</code> / <code>danger</code></td><td><code>write</code> 必须过 ActionPipeline；<code>danger</code> 必须 approval 或 kill-switch。</td></tr>
@@ -2002,7 +2002,7 @@ integrations/
   dsh-invest-provider-{tencent-finance,eastmoney,sse,szse}/  继续只做 market；不实现 executor
 
 apps/
-  dsh-invest-workbench/            只加依赖/patch，不写运行期逻辑
+  dsh-invest-workbench/            不改 executor 行；新包由 dsh-invest 内联，workbench 保持运行时零逻辑
 4 个 executor / 3 个 provider：
   binance: perp(paper) + spot(live)
   longbridge: hk(live)
@@ -2031,7 +2031,7 @@ apps/
           <thead><tr><th scope="col">目录</th><th scope="col">包</th><th scope="col">新建 / 修改</th><th scope="col">职责</th><th scope="col">依赖</th><th scope="col">阶段</th></tr></thead>
           <tbody>
             <tr><td><code>packages/dsh-invest/</code></td><td><code>dsh-invest</code></td><td>保留原位置 + 修改</td><td>host/client 插件入口；装配 executor/loop/session/client/api；不直连 provider</td><td>core/executor、core/executor-loop、session/*、client/*、api/*</td><td>4</td></tr>
-            <tr><td><code>packages/core/dsh-invest-executor/</code></td><td><code>dsh-invest-executor</code></td><td><b>新建</b></td><td>ComposeExecutor（主 agent）、Executor contract（subagent）、<code>actions()</code>、<code>ComposeActionSet</code>/<code>ExecutorActionSet</code>、inbox、target router、provider registry、聚合 risk/projection/reconcile</td><td>session/*、session-projection</td><td>2</td></tr>
+            <tr><td><code>packages/core/dsh-invest-executor/</code></td><td><code>dsh-invest-executor</code></td><td><b>新建</b></td><td>ComposeExecutor（主 agent）、Executor contract（subagent）、<code>actions()</code>、<code>ComposeActionSet</code>/<code>ExecutorActionSet</code>、inbox、target router、provider registry、聚合 risk/projection/reconcile</td><td>session-format、session-projection</td><td>2</td></tr>
             <tr><td><code>packages/core/dsh-invest-executor-loop/</code></td><td><code>dsh-invest-executor-loop</code></td><td><b>新建</b></td><td>bar-close turn/step loop（原 ExecutorLoop）；drain compose inbox；调用 executor</td><td>core/executor、session/*</td><td>2</td></tr>
             <tr><td><code>packages/session/dsh-invest-executor-session/</code></td><td><code>dsh-invest-executor-session</code></td><td><b>新建</b></td><td>session id/header/状态机/句柄；1:1 ComposeExecutor</td><td>session-format、persistence</td><td>1</td></tr>
             <tr><td><code>packages/session/dsh-invest-executor-session-format/</code></td><td><code>dsh-invest-executor-session-format</code></td><td><b>新建</b></td><td>15 组 executor 事件/schema/校验；compose.executors[] header</td><td>无</td><td>1</td></tr>
@@ -2099,7 +2099,7 @@ executor-loop → executor contract + session；executor → session/format/proj
             <tr><td>1</td><td>session-format → persistence → persistence-jsonl → session → projection → title</td><td>header/15 组事件/JSONL 可回放；projection 可重建；无 sidecar；session 与 format 同版本</td></tr>
             <tr><td>2</td><td><code>executor</code> contract/actions/paper/registry → <code>executor-loop</code> → <code>bridge</code> + <code>api</code></td><td>ComposeExecutor 可实例化；Compose/Executor actions；paper deterministic；provider 只依赖 contract 入口；无 provider import</td></tr>
             <tr><td>3</td><td>client session-ui / action-ui / ticket</td><td><code>compose.actions()/inbox()/executors()</code> 驱动 UI；五 tab/四品种；Bridge 不直连 provider；无 client 私有 action registry</td></tr>
-            <tr><td>4</td><td>existing provider-binance/longbridge 适配 execution 切面；按需 provider-huatai；packages/dsh-invest 装配；workbench patch</td><td>一个 provider 1..N executor；paper/live account；不新建 executor-*；4 executor/3 provider/mixed；缺 provider degraded</td></tr>
+            <tr><td>4</td><td>existing provider-binance/longbridge 适配 execution 切面；按需 provider-huatai；packages/dsh-invest 装配（新包进 devDependencies 内联）；workbench 零 executor 行</td><td>一个 provider 1..N executor；paper/live account；不新建 executor-*；4 executor/3 provider/mixed；缺 provider degraded</td></tr>
             <tr><td>5</td><td>全链路：action → Bridge → compose.submit → inbox → loop → executor → session log → UI</td><td>target 必填；UI 审批/对账；停止/恢复；1440/1024/390</td></tr>
           </tbody>
         </table>
