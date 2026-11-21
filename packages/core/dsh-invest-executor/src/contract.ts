@@ -1,1 +1,146 @@
-export {};
+import type { ActionTarget, ExecutorEvent } from 'dsh-invest-executor-session-format';
+import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
+
+export type { ActionTarget };
+
+export type ExecutorMode = 'paper' | 'live';
+export type ActionActor = 'human' | 'agent' | 'loop' | 'automation';
+export type Admission = 'immediate' | 'next-step' | 'next-turn' | 'inject';
+export type ClaimableAdmission = 'immediate' | 'next-step' | 'next-turn';
+export type ActionOwner = 'compose' | 'executor';
+export type RiskClass = 'display' | 'write' | 'danger';
+
+export interface ExecutorAccount {
+  readonly accountId: string;
+  readonly mode: ExecutorMode;
+  readonly venue: string;
+  readonly accountRef: string;
+  readonly currency?: string;
+}
+
+export interface ActionDescriptor {
+  readonly name: string;
+  readonly owner: ActionOwner;
+  readonly inputSchema: Readonly<Record<string, unknown>>;
+  readonly riskClass: RiskClass;
+  readonly admission?: Admission;
+  readonly available?: boolean;
+}
+
+export interface ActionCall {
+  readonly actionId: string;
+  readonly name: string;
+  readonly actor: ActionActor;
+  readonly admission: Admission;
+  readonly target: ActionTarget;
+  readonly args: unknown;
+  readonly rationale?: string;
+}
+
+export interface ActionListing extends ActionDescriptor {
+  readonly actionId: string;
+  readonly target: ActionTarget;
+  readonly executorId?: string;
+  readonly accountId?: string;
+  readonly kind?: string;
+  readonly mode?: ExecutorMode;
+}
+
+export interface ApprovalStamp {
+  readonly outcome: 'approved' | 'rejected' | 'timeout';
+  readonly decidedBy: string;
+  readonly decidedAt: number;
+  readonly decisionSource: 'human' | 'agent' | 'timeout' | 'policy';
+  readonly policy: string;
+  readonly deadline: number;
+}
+
+export interface ApprovalRequest {
+  readonly policy: string;
+  readonly deadline: number;
+  readonly summary: string;
+}
+
+export interface InboxItem extends ProjectedInboxItem {
+  readonly owner: ActionOwner;
+}
+
+export type AuthorizeDecision =
+  | { readonly outcome: 'allow'; readonly approval?: ApprovalStamp }
+  | { readonly outcome: 'deny'; readonly reason: string; readonly approval?: ApprovalStamp }
+  | { readonly outcome: 'ask'; readonly request: ApprovalRequest; readonly approval?: ApprovalStamp };
+
+export type PumpAuthorize = (item: InboxItem) => Promise<AuthorizeDecision> | AuthorizeDecision;
+
+export interface ExecutorReceipt {
+  readonly requestId: string;
+  readonly actionId?: string;
+  readonly status: 'queued' | 'pending' | 'accepted' | 'filled' | 'rejected' | 'unknown';
+  readonly data?: unknown;
+  readonly approval?: ApprovalStamp;
+  readonly failure?: { readonly code: string; readonly retryable: boolean; readonly message: string };
+}
+
+export interface Executor {
+  readonly executorId: string;
+  readonly pluginId: string;
+  readonly kind: string;
+  readonly account: ExecutorAccount;
+  readonly health?: 'ok' | 'degraded';
+  actions(): readonly ActionDescriptor[];
+  inbox(): readonly InboxItem[];
+  claim(admission: ClaimableAdmission): readonly InboxItem[];
+  submit(call: ActionCall): Promise<ExecutorReceipt>;
+  pumpOne(authorize?: PumpAuthorize): Promise<ExecutorReceipt | undefined>;
+  close(): Promise<void>;
+}
+
+export interface ExecutorFactory {
+  readonly kind: string;
+  create(config: {
+    executorId: string;
+    mode: ExecutorMode;
+    account: ExecutorAccount;
+    restore?: readonly ProjectedInboxItem[];
+  }): Executor;
+}
+
+export interface ExecutorSummary {
+  readonly executorId: string;
+  readonly pluginId: string;
+  readonly kind: string;
+  readonly mode: ExecutorMode;
+  readonly accountId: string;
+  readonly venue: string;
+  readonly health: 'ok' | 'degraded';
+}
+
+export type PendingExecutorEvent = Omit<ExecutorEvent, 'seq' | 'time'>;
+
+export type ComposeErrorCode =
+  | 'missing-target'
+  | 'foreign-target'
+  | 'unknown-action'
+  | 'bad-admission'
+  | 'duplicate'
+  | 'bad-owner'
+  | 'invalid-composition'
+  | 'closed';
+
+export class ComposeError extends Error {
+  readonly code: ComposeErrorCode;
+
+  constructor(code: ComposeErrorCode, detail: string) {
+    super(`${code}: ${detail}`);
+    this.name = 'ComposeError';
+    this.code = code;
+  }
+}
+
+/** 稳定 variant key；actionId 是调用实例，不是这个 key。 */
+export function executorActionKey(listing: Pick<ActionListing, 'owner' | 'name' | 'target'>): string {
+  const target = listing.target.kind === 'executor'
+    ? `${listing.target.executorId}:${listing.target.accountId}`
+    : '';
+  return `${listing.owner}:${listing.name}:${target}`;
+}

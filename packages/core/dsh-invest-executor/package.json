@@ -23,5 +23,9 @@
     "@types/node": "^22.20.5",
     "typescript": "^7.0.2",
     "vitest": "^3.2.4"
+  },
+  "dependencies": {
+    "dsh-invest-executor-session-format": "workspace:*",
+    "dsh-invest-executor-session-projection": "workspace:*"
   }
 }

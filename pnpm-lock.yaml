@@ -691,6 +691,13 @@ importers:
         version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
 
   packages/core/dsh-invest-executor:
+    dependencies:
+      dsh-invest-executor-session-format:
+        specifier: workspace:*
+        version: link:../../session/dsh-invest-executor-session-format
+      dsh-invest-executor-session-projection:
+        specifier: workspace:*
+        version: link:../../session/dsh-invest-executor-session-projection
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
