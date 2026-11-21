@@ -1,5 +1,6 @@
+import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { resolveExecutorUi } from 'dsh-invest-executor-ui';
+import { resolveExecutorUi, type TicketUiProps } from 'dsh-invest-executor-ui';
 import { registerLongbridgeExecutorUi } from '../src/client/executor-ui.tsx';
 
 it('registers Longbridge stock UI and disposes it', () => {
@@ -17,4 +18,30 @@ it('registers Longbridge stock UI and disposes it', () => {
     cleanup?.();
   }
   expect(resolveExecutorUi('longbridge', 'stock').Ticket).toBeUndefined();
+});
+
+it('renders the Longbridge HK form', () => {
+  let cleanup: (() => void) | undefined;
+  registerLongbridgeExecutorUi({ effect: (fn) => { cleanup = fn(); } });
+  try {
+    const Ticket = resolveExecutorUi('longbridge', 'hk').Ticket!;
+    const executorId = 'paper:longbridge:stock';
+    const props: TicketUiProps = {
+      executor: { executorId, pluginId: 'longbridge', kind: 'hk', mode: 'paper', accountId: 'a1', venue: 'longbridge', health: 'ok' },
+      account: { accountId: 'a1', executorId, label: 'paper', mode: 'paper', venue: 'longbridge', equity: '100000', currency: 'HKD' },
+      action: {
+        actionId: 'a1', name: 'order.place', actor: 'human', admission: 'next-step',
+        target: { kind: 'executor', executorId, accountId: 'a1' }, args: {},
+        capabilities: { instruments: [{ symbol: '700.HK' }] }, available: true,
+        kind: 'hk', pluginId: 'longbridge', mode: 'paper',
+      } as TicketUiProps['action'],
+      instruments: [{ symbol: '700.HK' }],
+      submit: () => {},
+    };
+    const html = renderToStaticMarkup(<Ticket {...props} />);
+    expect(html).toContain('data-executor-ui="longbridge"');
+    expect(html).toContain('700.HK');
+  } finally {
+    cleanup?.();
+  }
 });
