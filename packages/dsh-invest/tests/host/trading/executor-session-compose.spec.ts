@@ -29,7 +29,7 @@ it('folds the log once into pending rows, lastTickAt, and tickSeq', async () => 
     event(4, 'turn/start', { turn: 1, trigger: { kind: 'clock', tickSeq: 4 } }),
     event(5, 'action/result', { actionId: 'a', status: 'accepted' }),
   ]);
-  await expect(sessionSeedOf(handle)).resolves.toEqual({ pending: [], lastTickAt: 60_000, tickSeq: 4 });
+  await expect(sessionSeedOf(handle)).resolves.toEqual({ pending: [], lastTickAt: 60_000, tickSeq: 4, terminal: false });
 });
 
 it('restores executor rows to their own inbox and compose rows to the compose inbox', async () => {
