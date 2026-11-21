@@ -1,6 +1,6 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { AccountView, ExecutorSessionView } from 'dsh-invest-executor-api';
-import { useState, type ReactElement } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import { buildChatRows } from './ChatView.tsx';
 import { executorLabel, MODE_LABEL } from './labels.ts';
 import type { SessionUiAction, SessionUiState } from './state.ts';
@@ -19,15 +19,19 @@ export interface AccountFilterProps {
 export function AccountFilter({ accounts, selected, onToggle, onAll }: AccountFilterProps): ReactElement {
   const [open, setOpen] = useState(false);
   if (accounts.length === 0) return <span className="dsh-invest-executor-session-accounts" data-account-empty>暂无账户</span>;
-  const dots = accounts.map((account) => (
+  // 账户的第三方标识用 venue 字母徽标(与账户菜单/执行器里的 venue 徽标同一套),
+  // 不再用彩色小圆点 —— 圆点既读不出交易所,也和菜单里的账户行对不上。
+  const icons = accounts.map((account) => (
     <span
       key={account.accountId}
-      className="dsh-invest-executor-session-account-dot"
-      data-account-dot
+      className="dsh-invest-executor-session-account-icon"
+      data-account-icon
       data-selected={selected.includes(account.accountId)}
-      style={selected.includes(account.accountId) ? { background: VENUE_TONE[account.venue] ?? '#5b9dff' } : undefined}
+      style={{ color: VENUE_TONE[account.venue] ?? '#5b9dff' }}
       aria-hidden="true"
-    />
+    >
+      {(account.venue[0] ?? '?').toUpperCase()}
+    </span>
   ));
   return (
     <span className="dsh-invest-executor-session-accounts">
@@ -46,7 +50,7 @@ export function AccountFilter({ accounts, selected, onToggle, onAll }: AccountFi
             aria-label="选择要显示的账户"
             onClick={() => setOpen((value) => !value)}
           >
-            <span className="dsh-invest-executor-session-account-dots">{dots}</span>
+            <span className="dsh-invest-executor-session-account-icons">{icons}</span>
             <span data-account-count>{selected.length} 个账户</span>
             <svg className="dsh-invest-executor-session-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="m6 9 6 6 6-6" />
@@ -98,6 +102,10 @@ export interface SessionHeaderProps {
   readonly view: ExecutorSessionView;
   readonly ui: SessionUiState;
   onUi(action: SessionUiAction): void;
+  /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
+  onBack?(): void;
+  /** Header 的第二段（当前是 tablist）；title 行与 tabs 共用一条底边线。 */
+  readonly children?: ReactNode;
 }
 
 function sessionDigest(view: ExecutorSessionView): string {
@@ -140,7 +148,7 @@ function statusBadge(status: ExecutorSessionView['status']): string {
   return '已停止';
 }
 
-export function SessionHeader({ view, ui, onUi }: SessionHeaderProps): ReactElement {
+export function SessionHeader({ view, ui, onUi, onBack, children }: SessionHeaderProps): ReactElement {
   const [copied, setCopied] = useState(false);
   const onCopy = (): void => {
     const clipboard = navigator.clipboard;
@@ -152,9 +160,25 @@ export function SessionHeader({ view, ui, onUi }: SessionHeaderProps): ReactElem
   };
   return (
     <header className="dsh-invest-executor-session-header" data-session-header>
-      <div className="dsh-invest-executor-session-title-line">
-        <div className="dsh-invest-executor-session-title-copy">
-          <h1>{view.title === '' ? '执行会话' : view.title}</h1>
+      <div className="dsh-invest-executor-session-title-line" data-session-title>
+        <div className="dsh-invest-executor-session-title-main">
+          {onBack === undefined ? null : (
+            <button
+              className="dsh-invest-executor-session-back"
+              type="button"
+              data-session-back
+              aria-label="返回"
+              title="返回"
+              onClick={onBack}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M19 12H5M11 18l-6-6 6-6" />
+              </svg>
+            </button>
+          )}
+          <div className="dsh-invest-executor-session-title-copy">
+            <h1>{view.title === '' ? '执行会话' : view.title}</h1>
+          </div>
         </div>
         <AccountFilter
           accounts={view.accounts}
@@ -195,6 +219,7 @@ export function SessionHeader({ view, ui, onUi }: SessionHeaderProps): ReactElem
           </button>
         </span>
       </div>
+      {children}
     </header>
   );
 }

@@ -59,6 +59,12 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
     sectionRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
+      /*
+       * 菜单与 Modal 的 Esc 在 capture 阶段先跑，并用 `preventDefault()` 表示
+       * 「这一下归我」。页面里几乎每一页都有菜单（标的详情、执行会话的面包屑），
+       * 不挡这一下就会「关菜单的同时把整页也退了」。
+       */
+      if (event.defaultPrevented) return;
       event.preventDefault();
       pages.back();
     };

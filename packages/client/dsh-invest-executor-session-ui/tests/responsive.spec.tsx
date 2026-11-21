@@ -12,6 +12,24 @@ it('renders the four-part skeleton and five tabs with no counts', () => {
   expect(html).not.toMatch(/对话\s*(·\s*)?\d/);
 });
 
+it('keeps the title row and tablist inside one header, above the body', () => {
+  /*
+   * agent session 的骨架是「一条 header 规则收住 title + tablist」。
+   * tablist 若落到 header 外面，左内边距与底边线都会和标题行错开。
+   */
+  const view = sessionView();
+  const ui = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), accountIds: view.accounts.map((a) => a.accountId) });
+  const html = renderToStaticMarkup(<SessionShell view={view} ui={ui} onUi={() => {}} />);
+  const header = html.indexOf('data-session-header');
+  const title = html.indexOf('data-session-title');
+  const tablist = html.indexOf('role="tablist"');
+  const body = html.indexOf('data-session-body');
+  expect(header).toBeGreaterThan(-1);
+  expect(title).toBeGreaterThan(header);
+  expect(tablist).toBeGreaterThan(header);
+  expect(body).toBeGreaterThan(tablist);
+});
+
 it('drops the ticket on the decision render, before the user expands', () => {
   const view = withPendingApproval(sessionView());
   const base = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), pendingApprovalIds: ['act-2'] });

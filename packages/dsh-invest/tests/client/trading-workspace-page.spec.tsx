@@ -6,6 +6,8 @@ import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts';
 import type { SettingsApi } from '../../src/client/settings-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 import { setRequestWorkspace, setSessionId } from '../../src/client/session.ts';
+import { createPages, type InvestPagesApi } from '../../src/client/invest/pages.ts';
+import { EXECUTOR_SESSION_PAGE, type ExecutorSessionPageParams } from '../../src/client/pages/executor-session-page.tsx';
 
 const t = (key: string, params?: Record<string, string | number>): string => params === undefined ? key : `${key}:${String(params['count'])}:${String(params['executorSessions'])}`;
 const strategy = { id: 'main', slug: 'main', name: 'Main', createdAt: 1, updatedAt: 10 };
@@ -646,5 +648,78 @@ describe('display 通知:agent 改了 Executor Session 状态时页面要自动�
     for (const action of ['chart.set_symbol', 'chart.apply_script', 'allocation.replace', 'signal.emit', 'settings.write', 'watchlist.add']) {
       expect([action, refreshesTradingPage(action)]).toEqual([action, false]);
     }
+  });
+});
+
+/** 一个只登记了 Executor Session 页的栈；页面组件本身由页面组件的用例覆盖。 */
+function pagesWithSessionPage(): InvestPagesApi {
+  const pages = createPages();
+  pages.register({
+    kind: EXECUTOR_SESSION_PAGE,
+    title: (params: ExecutorSessionPageParams) => params.name ?? params.executorSessionId,
+    component: () => null,
+  });
+  return pages;
+}
+
+/** 展开策略行并点开第一条 Executor Session。 */
+async function openFirstSession(view: ReturnType<typeof mount>): Promise<void> {
+  await flush(() => { (view.query('[data-testid="strategy-row-main"] button') as HTMLButtonElement).click(); });
+  await flush(() => { (view.query('[data-testid="session-open-r1"]') as HTMLButtonElement).click(); });
+  await flush(() => {});
+}
+
+describe('TradingWorkspacePage / Executor Session 整页', () => {
+  test('压进页面栈，底页停在进入前的列表', async () => {
+    const pages = pagesWithSessionPage();
+    const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} />);
+    await flush(() => {});
+    await openFirstSession(view);
+
+    expect(pages.stack()).toHaveLength(1);
+    expect(pages.top()).toMatchObject({ kind: EXECUTOR_SESSION_PAGE, title: 'Executor Session 1' });
+    expect((pages.top()!.params as ExecutorSessionPageParams)).toMatchObject({
+      executorSessionId: 'r1',
+      name: 'Executor Session 1',
+    });
+    // 整页在栈顶时底页不再内联同一份 Executor Session。
+    expect(view.query('.dsh-invest-session-page')).toBeNull();
+    expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
+
+    // 退栈回到进入前那一层。
+    await flush(() => { pages.back(); });
+    expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
+    view.unmount();
+  });
+
+  test('记住的 Executor Session 路径在重启后仍然打开整页', async () => {
+    setSessionId('session-a');
+    localStorage.setItem('dsh-invest:workspace-view:session-a', JSON.stringify({
+      kind: 'session', strategyId: 'main', executorSessionId: 'r1',
+    }));
+    const pages = pagesWithSessionPage();
+    const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} />);
+    await flush(() => {});
+    await flush(() => {});
+    expect(pages.top()?.kind).toBe(EXECUTOR_SESSION_PAGE);
+    // 退栈落在策略详情：恢复的是「这个策略下的执行会话」，来处最具体的一层是详情。
+    expect(view.query('.dsh-invest-strategy-detail')).not.toBeNull();
+    await flush(() => { pages.back(); });
+    expect(view.query('.dsh-invest-strategy-detail')).not.toBeNull();
+    view.unmount();
+    localStorage.clear();
+    setSessionId(undefined);
+  });
+});
+
+describe('TradingWorkspacePage / 左栏面板不压栈', () => {
+  test('seat=main 时仍用局部视图：压进去没人渲染', async () => {
+    const pages = pagesWithSessionPage();
+    const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} seat="main" />);
+    await flush(() => {});
+    await openFirstSession(view);
+    expect(pages.stack()).toHaveLength(0);
+    expect(view.query('.dsh-invest-session-page')).not.toBeNull();
+    view.unmount();
   });
 });

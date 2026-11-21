@@ -38,6 +38,9 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session button:disabled { cursor: not-allowed; }
 .dsh-invest-executor-session-header {
   flex: 0 0 auto;
+  box-sizing: border-box;
+  /* agent session 的同一条基线：10 top + 30 title + 10 tab margin + 25 tab。 */
+  min-height: 76px;
   padding: 10px 16px 0;
   border-bottom: 1px solid var(--ex-line);
   background: var(--ex-bg);
@@ -49,14 +52,44 @@ export const SESSION_UI_CSS = `
   min-height: 30px;
   min-width: 0;
 }
+.dsh-invest-executor-session-title-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
 .dsh-invest-executor-session-title-copy { min-width: 0; flex: 0 1 auto; }
+/* 页面栈里的返回键：放进标题行开头，不另起一行 Header。 */
+.dsh-invest-executor-session-back {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ex-muted);
+  cursor: pointer;
+}
+.dsh-invest-executor-session-back:hover {
+  background: var(--ex-panel-2);
+  color: var(--ex-text);
+}
+.dsh-invest-executor-session-back:focus-visible {
+  outline: 2px solid var(--ex-blue);
+  outline-offset: 1px;
+}
+.dsh-invest-executor-session-back svg { width: 15px; height: 15px; }
 .dsh-invest-executor-session-title-line h1 {
   margin: 0;
   min-width: 0;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* 设计稿允许标题换行：窄栏里不把组合名截成省略号。 */
+  overflow-wrap: anywhere;
   color: var(--ex-text);
   font-size: 15px;
   line-height: 20px;
@@ -129,17 +162,25 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-account-trigger:hover { background: var(--ex-panel); color: var(--ex-text); }
 .dsh-invest-executor-session-account-trigger[aria-expanded="true"] { background: var(--ex-panel); color: var(--ex-text); }
-.dsh-invest-executor-session-account-dots { display: inline-flex; align-items: center; }
-.dsh-invest-executor-session-account-dot {
-  width: 7px;
-  height: 7px;
-  margin-left: -3px;
+.dsh-invest-executor-session-account-icons { display: inline-flex; align-items: center; }
+/* 第三方 venue 徽标：字母 + 品牌色。与账户菜单、执行器菜单里的 venue 徽标同构。 */
+.dsh-invest-executor-session-account-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  margin-left: -4px;
   border: 1.5px solid var(--ex-bg);
-  border-radius: 999px;
-  background: var(--ex-line-2);
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 16%, var(--ex-panel));
+  font-family: var(--ex-mono);
+  font-size: 8.5px;
+  font-weight: 750;
+  line-height: 1;
 }
-.dsh-invest-executor-session-account-dot:first-child { margin-left: 0; }
-.dsh-invest-executor-session-account-dot[data-selected="true"] { background: var(--ex-green); }
+.dsh-invest-executor-session-account-icon:first-child { margin-left: 0; }
+.dsh-invest-executor-session-account-icon[data-selected="false"] { opacity: .3; }
 .dsh-invest-executor-session-account-chevron { width: 10px; height: 10px; flex: 0 0 auto; color: var(--ex-dim); }
 .dsh-invest-executor-session-tabs-row {
   display: flex;
@@ -1093,9 +1134,10 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-tabs { gap: 8px; }
 }
 @container (max-width: 560px) {
-  .dsh-invest-executor-session-header { padding: 9px 12px 0; }
+  .dsh-invest-executor-session-header { padding: 10px 12px 0; }
   .dsh-invest-executor-session-title-line { flex-wrap: wrap; }
-  .dsh-invest-executor-session-title-copy { flex: 1 1 100%; }
+  .dsh-invest-executor-session-title-main { flex: 1 1 100%; }
+  .dsh-invest-executor-session-title-copy { flex: 1 1 auto; }
   .dsh-invest-executor-session-title-line h1 { max-width: 100%; font-size: 14.5px; }
   .dsh-invest-executor-session-tabs-row { gap: 8px 12px; margin-top: 10px; }
   .dsh-invest-executor-session-action-button { padding: 0 6px; }

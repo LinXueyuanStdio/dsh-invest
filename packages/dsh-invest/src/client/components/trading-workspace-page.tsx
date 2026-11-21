@@ -13,7 +13,7 @@
 import { shouldPollNow } from '../panel-visibility.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import type { ExecutorSessionSummary } from '../../shared/trading/index.ts';
+import type { ExecutorSession, ExecutorSessionSummary } from '../../shared/trading/index.ts';
 import { DEFAULT_LOCALE, resolveText, type LocaleId, type LocalizedText } from '../../shared/locale.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { SettingsApi } from '../settings-api.ts';
@@ -23,6 +23,9 @@ import { reportToHost } from '../diagnostics.ts';
 import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace, withSessionHeader } from '../session.ts';
 import { createDownloadsApi, type DownloadsApi, type InstallationView } from '../downloads-api.ts';
 import type { ExecutorInfo, PendingApproval, TradingApi, TradingState } from '../trading-api.ts';
+import type { InvestPagesApi } from '../invest/pages.ts';
+import type { PageSeat } from '../../shared/pages.ts';
+import { EXECUTOR_SESSION_PAGE, executorSessionPageTitle, type ExecutorSessionPageParams } from '../pages/executor-session-page.tsx';
 import { findExecutorSession, findStrategy, listStrategies, resolveView, type TradingWorkspaceView } from '../trading-workspace.ts';
 import { ActivityDialog } from './activity-dialog.tsx';
 import { ExecutorSessionLauncher } from './session-launcher.tsx';
@@ -60,6 +63,19 @@ function sourceLabelOf(value: unknown, fallback: string, locale: LocaleId): stri
   const en = record['en'];
   if (typeof zh !== 'string' || typeof en !== 'string' || zh.trim() === '' || en.trim() === '') return fallback;
   return resolveText({ zh, en }, locale);
+}
+
+/**
+ * 这条 Executor Session 有没有「迁移后的整页」。
+ *
+ * paper / live 走新的五 tab surface（`ExecutorSessionPage`）；回测仍用旧的
+ * `ExecutorSessionWorkspace`（它的结果、决策流与文件区都长在旧组件里）。只有前
+ * 者压进页面栈，回测留在底页，避免把「回测结果」塞进一个还在轮询交易接口的壳。
+ * @param executorSession - 候选执行会话。
+ * @returns 是否作为整页打开。
+ */
+function opensAsPage(executorSession: ExecutorSession): boolean {
+  return executorSession.execution.kind === 'paper' || executorSession.execution.kind === 'live';
 }
 
 /** 读回上次停的页面;非法/形状不对一律当没有。 */
@@ -121,13 +137,17 @@ export interface TradingWorkspacePageProps {
    * 壳的客户端或测试替身。
    */
   readonly downloadsApi?: DownloadsApi;
+  /**
+   * 宿主页面栈；有它时 Executor Session 压栈成整页，没有时退回本页的局部视图。
+   *
+   * 显式入参而不是读 `currentInvestService()`：单测里的工作区常常单独挂载，
+   * 模块单例可能是上一个用例留下的。接线在 `client/index.ts` 的导航注册处。
+   */
+  readonly pages?: InvestPagesApi;
+  /** 本页画在哪个席位；页面栈只在右侧栏 tab 渲染，`main` 席位保持局部视图。 */
+  readonly seat?: PageSeat;
 }
 
-/**
- * 交易工作区。
- * @param props - 见 {@link TradingWorkspacePageProps}。
- * @returns 工作区页面。
- */
 /**
  * 这条 `display` 通知是否该让本页重读。
  *
@@ -148,8 +168,14 @@ export function refreshesTradingPage(action: string): boolean {
   ].some((prefix) => action.startsWith(prefix));
 }
 
-export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSettings, downloadsApi }: TradingWorkspacePageProps): ReactElement {
+/**
+ * 交易工作区。
+ * @param props - 见 {@link TradingWorkspacePageProps}。
+ * @returns 工作区页面。
+ */
+export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSettings, downloadsApi, pages, seat: pageSeat }: TradingWorkspacePageProps): ReactElement {
   const client = api ?? getShell()?.trading;
+  const seat: PageSeat = pageSeat ?? 'tab';
   /** `/sources` 的双语字段按界面语言选；语言变了要重读那一次投影。 */
   const sourceLocale = t.locale ?? DEFAULT_LOCALE;
   /*
@@ -170,6 +196,17 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const [summaries, setSummaries] = useState<Readonly<Record<string, ExecutorSessionSummary>>>({});
   const [view, setView] = useState<TradingWorkspaceView>(() => restoreView(sessionId) ?? { kind: 'list' });
   const skipPersist = useRef(false);
+  /*
+   * 页面栈相关的最新值。`baseView` 是整页退栈后要回到的那一层（列表 / 策略详情）；
+   * `openPage` 是我们压进去的 entry id，用来判断「页面是被用户退掉的」还是被我们
+   * 换掉的。都放在 ref 里：页面导航发生在整页里，闭包必须读当下挂载的实例。
+   */
+  const baseView = useRef<TradingWorkspaceView>({ kind: 'list' });
+  const openPage = useRef<string | undefined>(undefined);
+  const stateRef = useRef<TradingState | undefined>(undefined);
+  const pagesRef = useRef<InvestPagesApi | undefined>(pages);
+  stateRef.current = state;
+  pagesRef.current = pages;
   const [legacy, setLegacy] = useState(false);
   /*
    * 模拟交易是**同一 tab 正文里的局部视图**,不是 shell 路由:投资策略页是固定 page,
@@ -264,9 +301,19 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   useEffect(() => {
     const saved = restoreView(sessionId);
     const next = saved ?? { kind: 'list' as const };
+    /*
+     * 整页退栈要回到哪一层：恢复的是 Executor Session 时退回它所属的策略详情
+     * （那是这次打开的来处里最具体的一层）；否则就是恢复出来的底页本身。
+     */
+    baseView.current = next.kind === 'session' ? { kind: 'strategy', strategyId: next.strategyId } : next;
     skipPersist.current = true;
     setView(next);
   }, [sessionId]);
+
+  // 底页变化时记下来给整页的返回用；session 视图不覆盖它（否则退栈会回到自己）。
+  useEffect(() => {
+    if (view.kind !== 'session') baseView.current = view;
+  }, [view]);
 
   // 每次导航后记住路径;恢复的那一帧跳过。
   useEffect(() => {
@@ -420,6 +467,11 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     return shell.onDisplayApplied((action) => {
       reportToHost('trading.display', { action, refresh: refreshesTradingPage(action) });
       if (!refreshesTradingPage(action)) return;
+      /*
+       * 整页在栈顶时底页被盖住，状态由整页自己订阅；这里再读一遍只是浪费一次
+       * 请求。退栈时 subscribe 会补一次 force 重读，不会留下过期列表。
+       */
+      if (openPage.current !== undefined) return;
       setRefreshNonce((value) => value + 1);
       // 必须 force：复用一轮在途轮询就会把「动作之前」的状态画回来。
       void load({ force: true });
@@ -474,7 +526,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    */
   useEffect(() => {
     const wake = (): void => {
-      if (!shouldPollNow()) return;
+      if (!shouldPollNow() || openPage.current !== undefined) return;
       void load();
     };
     document.addEventListener('visibilitychange', wake);
@@ -494,7 +546,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
    */
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (!shouldPollNow()) return;
+      if (!shouldPollNow() || openPage.current !== undefined) return;
       void load();
     }, 10_000);
     return () => { window.clearInterval(timer); };
@@ -571,8 +623,124 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     ...Object.fromEntries(pluginSources.map((one) => [one.id, one.label])),
     ...configuredSourceLabels,
   };
-  const strategy = state === undefined || view.kind === 'list' ? undefined : findStrategy(state, view.strategyId);
-  const found = state === undefined || view.kind !== 'session' ? undefined : findExecutorSession(state, view.executorSessionId);
+  /*
+   * Executor Session 的落点：
+   * - 有页面栈且是 paper/live ⇒ 压栈成整页，底页回到进入前那一层；
+   * - 没有页面栈（旧宿主/测试）或回测 ⇒ 保持本页的局部视图。
+   *
+   * 状态还没到时按「可能压栈」处理并先压上去：整页自己读数，底页只是背景；
+   * 等状态确认是回测再退掉它。反过来等状态会先闪一帧策略详情，甚至在读失败时
+   * 永远不打开。
+   */
+  const sessionFound = state === undefined || view.kind !== 'session'
+    ? undefined
+    : findExecutorSession(state, view.executorSessionId);
+  const pageSession = view.kind === 'session'
+    && pages !== undefined
+    /*
+     * 页面栈只画在右侧栏 tab 里（D-18 的席位约定）。左栏面板即便拿到同一个
+     * `pages` 也不能压栈：压进去没人渲染，表现就是「点了没反应」。那边保持
+     * 局部视图。
+     */
+    && seat === 'tab'
+    && (state === undefined || (sessionFound !== undefined && opensAsPage(sessionFound.executorSession)));
+  /** 底页的策略在整页打开期间被删掉时，不要拿一个不存在的 id 去画详情。 */
+  const baseStale = pageSession
+    && baseView.current.kind === 'strategy'
+    && state !== undefined
+    && findStrategy(state, baseView.current.strategyId) === undefined;
+  const displayView: TradingWorkspaceView = pageSession
+    ? (baseView.current.kind === 'session' || baseStale ? { kind: 'list' } : baseView.current)
+    : view;
+  const strategy = state === undefined || displayView.kind === 'list' ? undefined : findStrategy(state, displayView.strategyId);
+  const found = state === undefined || displayView.kind !== 'session' ? undefined : findExecutorSession(state, displayView.executorSessionId);
+  /** 压栈目标；也是 Open effect 的依赖键（对象每次重建，字符串稳定）。 */
+  const sessionTarget = view.kind === 'session' ? `${view.strategyId}\u0000${view.executorSessionId}` : '';
+  const statePhase = state === undefined ? 'loading' : 'ready';
+
+  /*
+   * 压栈 / 复用已有的整页。
+   *
+   * `state` 从 loading 到 ready 会让这个 effect 再跑一次：同一目标只记住 entry id，
+   * 不重复 open。回测或目标消失时退掉我们压的那一页；用户手动退栈由下面的
+   * subscribe 负责。
+   */
+  useEffect(() => {
+    const stackPages = pagesRef.current;
+    if (stackPages === undefined || seat !== 'tab' || view.kind !== 'session') return;
+    const target = view;
+    const currentState = stateRef.current;
+    const targetSession = currentState === undefined ? undefined : findExecutorSession(currentState, target.executorSessionId);
+    const existing = stackPages.stack().find((entry) => entry.kind === EXECUTOR_SESSION_PAGE);
+    const closeOpened = (): void => {
+      const opened = openPage.current;
+      openPage.current = undefined;
+      if (opened !== undefined && stackPages.top()?.id === opened) stackPages.back();
+    };
+    // 已确认不是整页的会话（回测）：把 loading 时压上去的那一页退掉。
+    if (targetSession !== undefined && !opensAsPage(targetSession.executorSession)) {
+      closeOpened();
+      return;
+    }
+    // 状态已经到了却找不到这条会话：页面没有可显示的主体，等 resolveView 把视图
+    // 退回列表；不要留一个空整页挡在底页上。
+    if (currentState !== undefined && targetSession === undefined) {
+      closeOpened();
+      return;
+    }
+    if (existing !== undefined) {
+      const params = existing.params as Partial<ExecutorSessionPageParams> | undefined;
+      if (params?.executorSessionId === target.executorSessionId) {
+        openPage.current = existing.id;
+        return;
+      }
+      // 换了一条：先退旧页，下面再压新的；否则 back 会回到上一条而不是底页。
+      openPage.current = undefined;
+      if (stackPages.top()?.id === existing.id) stackPages.back();
+    }
+    const executorSession = targetSession?.executorSession;
+    const params: ExecutorSessionPageParams = {
+      executorSessionId: target.executorSessionId,
+      ...(executorSession === undefined ? {} : { name: executorSession.name }),
+      ...(client === undefined ? {} : { api: client }),
+    };
+    openPage.current = stackPages.open({
+      kind: EXECUTOR_SESSION_PAGE,
+      params,
+      title: executorSessionPageTitle(params),
+    });
+  }, [pages, sessionTarget, statePhase, client, seat]);
+
+  /*
+   * 用户退了整页（返回键 / Esc）：底页回到进入前那一层，并补一次重读 ——
+   * 整页在栈顶时底页的轮询是停的。
+   */
+  useEffect(() => {
+    if (pages === undefined) return undefined;
+    return pages.subscribe(() => {
+      const opened = openPage.current;
+      if (opened === undefined) return;
+      if (pages.stack().some((entry) => entry.id === opened)) return;
+      openPage.current = undefined;
+      const back = baseView.current.kind === 'session' ? { kind: 'list' as const } : baseView.current;
+      setView(back);
+      void load({ force: true });
+    });
+  }, [pages, load]);
+
+  /*
+   * 视图已不是 Executor Session（数据刷新把失效的路径退回列表、或回测走了局部
+   * 视图）：把我们压的那一页一起收掉。程序化退栈先清 `openPage`，避免上面的
+   * subscribe 把这一帧的 setView 覆盖回底页。
+   */
+  useEffect(() => {
+    if (view.kind === 'session') return;
+    const stackPages = pagesRef.current;
+    const opened = openPage.current;
+    if (opened === undefined) return;
+    openPage.current = undefined;
+    if (stackPages !== undefined && stackPages.top()?.id === opened) stackPages.back();
+  }, [view.kind]);
 
   useEffect(() => {
     if (simulatorOpen || !restoreDownloadsFocus.current) return;
@@ -599,11 +767,20 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     if (action === 'activity') setActivityOpen(true);
   };
 
+  /*
+   * 从底页打开一条 Executor Session：记下进入前那一层（退栈要回到它），再把
+   * 视图切到 session。有页面栈时由上面的 effect 压栈；没有时退回局部视图。
+   */
+  const openExecutorSession = (strategyId: string, executorSessionId: string): void => {
+    if (displayView.kind !== 'session') baseView.current = displayView;
+    setView({ kind: 'session', strategyId, executorSessionId });
+  };
+
   /** 四个视图共用同一个 Header(面包屑 + 工作区动作),只换正文。 */
   const header = (
     <TradingHeader
       t={t}
-      view={view}
+      view={displayView}
       strategies={strategies}
       {...(strategy === undefined ? {} : { strategy })}
       {...(found === undefined ? {} : { executorSession: found.executorSession })}
@@ -612,7 +789,9 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       onNavigate={(next) => {
         setSimulatorOpen(false);
         setSimulatorRow(undefined);
-        if (state !== undefined) setView(resolveView(state, next));
+        const resolved = state === undefined ? next : resolveView(state, next);
+        if (resolved.kind !== 'session') baseView.current = resolved;
+        setView(resolved);
       }}
       onAction={onHeaderAction}
     />
@@ -649,7 +828,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         <StrategyManage
           t={t}
           api={client}
-          onOpenExecutorSession={(executorSessionId, strategyId) => { void load().then((next) => { if (next !== undefined) { setLegacy(false); setView({ kind: 'session', strategyId: strategyId, executorSessionId }); } }); }}
+          onOpenExecutorSession={(executorSessionId, strategyId) => { void load().then((next) => { if (next !== undefined) { setLegacy(false); openExecutorSession(strategyId, executorSessionId); } }); }}
           {...(client === undefined ? {} : { onNewStrategy: () => { setLegacy(false); openWizard(); } })}
         />
       </div>
@@ -690,19 +869,20 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     );
   }
 
-  if (view.kind === 'session' && found !== undefined && strategy !== undefined) {
+  if (displayView.kind === 'session' && found !== undefined && strategy !== undefined) {
     return (
       <>
       <div className="dsh-invest-workspace-page dsh-invest-trade-root">
         {header}
         {found.executorSession.execution.kind === 'paper' || found.executorSession.execution.kind === 'live' ? (
           <ExecutorSessionPage
-            executorSessionId={view.executorSessionId}
+            executorSessionId={displayView.executorSessionId}
+            t={t}
             fallback={(
               <ExecutorSessionWorkspace
                 t={t}
                 api={client}
-                executorSessionId={view.executorSessionId}
+                executorSessionId={displayView.executorSessionId}
                 refreshNonce={refreshNonce}
                 {...(locale === undefined ? {} : { locale })}
               />
@@ -712,7 +892,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           <ExecutorSessionWorkspace
             t={t}
             api={client}
-            executorSessionId={view.executorSessionId}
+            executorSessionId={displayView.executorSessionId}
             refreshNonce={refreshNonce}
             {...(locale === undefined ? {} : { locale })}
           />
@@ -734,7 +914,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           <button type="button" data-testid="workspace-retry" onClick={() => { void load(); }}>{t('trading.files.retry')}</button>
         </div>
       )}
-      {state === undefined ? (error === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null) : view.kind === 'list' ? (
+      {state === undefined ? (error === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null) : displayView.kind === 'list' ? (
         <StrategyList
           t={t}
           strategies={strategies}
@@ -742,7 +922,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           sourceLabels={sourceLabels}
           {...(locale === undefined ? {} : { locale })}
           onOpenStrategy={(strategyId) => { setView({ kind: 'strategy', strategyId }); }}
-          onOpenExecutorSession={(strategyId, executorSessionId) => { setView({ kind: 'session', strategyId, executorSessionId }); }}
+          onOpenExecutorSession={openExecutorSession}
           // 列表页没有「当前策略」:必须用行自己的 id,不能碰 strategy!。
           onRunStrategy={(strategyId) => { setBacktest(strategyId); }}
           onNewStrategy={openWizard}
@@ -758,7 +938,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           sourceLabels={sourceLabels}
           {...(locale === undefined ? {} : { locale })}
           {...(client === undefined ? {} : { api: client })}
-          onOpenExecutorSession={(executorSessionId) => { setView({ kind: 'session', strategyId: strategy!.id, executorSessionId }); }}
+          onOpenExecutorSession={(executorSessionId) => { openExecutorSession(strategy!.id, executorSessionId); }}
           onRunStrategy={() => { setBacktest(strategy!.id); }}
           onBack={() => { setView({ kind: 'list' }); }}
           onRefresh={() => { void load(); }}
@@ -816,7 +996,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
             onStarted={(executorSessionId) => {
               setBacktest(undefined);
               // 新建的 Executor Session 还不在这一帧的 state 里:先重读一次,再打开它。
-              void load().then(() => { setView({ kind: 'session', strategyId: chosen.id, executorSessionId }); });
+              void load().then(() => { openExecutorSession(chosen.id, executorSessionId); });
             }}
           />
         );

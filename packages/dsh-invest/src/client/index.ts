@@ -55,6 +55,7 @@ import { DICT_EN, DICT_ZH, type Translate } from './i18n.ts';
 import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.ts';
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
 import { createInstrumentPage } from './pages/instrument-page.tsx';
+import { EXECUTOR_SESSION_PAGE, ExecutorSessionPageView, executorSessionPageTitle } from './pages/executor-session-page.tsx';
 
 export { AnimatePresence, LayoutGroup, MotionConfig, motion, useReducedMotion } from './pages/motion.ts';
 export { PageHeader } from './pages/page-header.tsx';
@@ -284,6 +285,15 @@ export function apply(ctx: ClientCtx): void {
     kind: 'instrument',
     component: createInstrumentPage(instrumentDetail),
   }), 'dsh-invest: instrument page');
+  /*
+   * 策略 tab 的第三层（Executor Session）也走页面栈：和行情卡打开标的详情同一条
+   * 路，整页覆盖工作台、Esc/返回键退栈，底页保留列表/策略详情与滚动位置。
+   */
+  ctx.effect(() => pages.register({
+    kind: EXECUTOR_SESSION_PAGE,
+    title: (params: Parameters<typeof executorSessionPageTitle>[0]) => executorSessionPageTitle(params),
+    component: ExecutorSessionPageView,
+  }), 'dsh-invest: executor session page');
   setCurrentInvestService(invest);
   const shell = mountShell(ctx, {
     log,
@@ -403,7 +413,16 @@ export function apply(ctx: ClientCtx): void {
       icon: (size, selected) => selected
         ? createElement(StrategyNavFill, { size })
         : createElement(Wallet, { size, strokeWidth: 1.8, 'aria-hidden': true }),
-      component: TradingWorkspacePage,
+      /*
+       * 只有这一页需要页面栈与席位：Executor Session 压栈要 `pages`，底页导航桥
+       * 要按席位注册。其余一级页面保持零入参。
+       */
+      component: (props) => createElement(TradingWorkspacePage, {
+        t: props.t,
+        ...(props.locale === undefined ? {} : { locale: props.locale }),
+        ...(props.seat === undefined ? {} : { seat: props.seat }),
+        pages,
+      }),
     });
     return () => {
       disposeStrategy();
