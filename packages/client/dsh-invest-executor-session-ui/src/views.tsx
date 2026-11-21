@@ -19,25 +19,6 @@ export function pendingApprovalOf(view: ExecutorSessionView, ui: SessionUiState)
   return view.approvals.filter((approval) => approval.outcome === undefined && !ui.decidedApprovalIds.includes(approval.actionId));
 }
 
-function TicketPane(props: { view: ExecutorSessionView; onSubmitTicket(call: ActionCall): void }): ReactElement | null {
-  const action = props.view.actions.find((entry) => entry.name === 'order.place' && entry.available
-    && entry.target.kind === 'executor' && entry.target.executorId === props.view.executors[0]?.executorId);
-  return action === undefined ? null : <TicketPaneInner action={action} onSubmitTicket={props.onSubmitTicket} />;
-}
-
-function TicketPaneInner({ action, onSubmitTicket }: {
-  action: ExecutorSessionView['actions'][number];
-  onSubmitTicket(call: ActionCall): void;
-}): ReactElement | null {
-  const [draft, setDraft] = useState(() => createTicketDraft(createTicketModel(action)));
-  try {
-    const model = createTicketModel(action, undefined, { allowEmptyInstruments: true });
-    return <Ticket model={model} draft={draft} book={[]} onChange={setDraft} onSubmit={onSubmitTicket} />;
-  } catch {
-    return null;
-  }
-}
-
 function positionRows(view: ExecutorSessionView, ui: SessionUiState): ReactNode {
   const selected = ui.selectedExecutorIds;
   if (selected.length === 0 || view.positions.length === 0) return <p data-pos-empty>暂无持仓</p>;
@@ -105,6 +86,7 @@ export function buildDockViews(input: {
   onDecide(actionId: string, outcome: 'approved' | 'rejected'): void;
   onSubmitTicket(call: ActionCall): void;
   busy?: boolean;
+  loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
 }): DockViews {
   const { view, ui } = input;
   const pending = pendingApprovalOf(view, ui);
@@ -148,7 +130,7 @@ export function buildDockViews(input: {
       try {
         createTicketModel(enriched, undefined, { allowEmptyInstruments: true });
         orderKind = 'ticket';
-        order = <TicketFor view={view} executorId={executorId} action={enriched} onSubmitTicket={input.onSubmitTicket} />;
+        order = <TicketFor view={view} executorId={executorId} action={enriched} onSubmitTicket={input.onSubmitTicket} loadBook={input.loadBook} />;
       } catch {
         orderKind = 'prompt'; orderPrompt = 'no-ticket';
         order = <p data-dock-prompt>这个执行器没有可用的下单动作。</p>;
@@ -164,11 +146,12 @@ export function buildDockViews(input: {
   };
 }
 
-function TicketFor({ action, onSubmitTicket }: {
+function TicketFor({ action, onSubmitTicket, loadBook }: {
   view: ExecutorSessionView;
   executorId: string;
   action: ExecutorSessionView['actions'][number];
   onSubmitTicket(call: ActionCall): void;
+  loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
 }): ReactElement | null {
   const [draft, setDraft] = useState(() => {
     try { return createTicketDraft(createTicketModel(action, undefined, { allowEmptyInstruments: true })); } catch { return null; }
@@ -176,7 +159,7 @@ function TicketFor({ action, onSubmitTicket }: {
   if (draft === null) return null;
   try {
     const model = createTicketModel(action, undefined, { allowEmptyInstruments: true });
-    return <Ticket model={model} draft={draft} book={[]} onChange={setDraft} onSubmit={onSubmitTicket} />;
+    return <Ticket model={model} draft={draft} book={[]} loadBook={loadBook} onChange={setDraft} onSubmit={onSubmitTicket} />;
   } catch {
     return null;
   }

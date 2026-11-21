@@ -12,6 +12,7 @@ export interface ExecutorSessionSurfaceProps {
   onSubmitTicket?(call: ActionCall): void;
   readonly busy?: boolean;
   readonly now?: () => number;
+  loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
 }
 
 let stylesReady = false;

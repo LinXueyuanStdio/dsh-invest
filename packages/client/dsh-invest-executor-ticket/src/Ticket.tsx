@@ -1,5 +1,5 @@
 import type { ActionCall } from 'dsh-invest-executor-api';
-import type { ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { createTicketDraft, ticketActionCall, type TicketDraft } from './call.ts';
 import type { TicketModel } from './model.ts';
 import { validateTicket, type TicketInput } from './validate.ts';
@@ -13,6 +13,7 @@ export interface TicketProps {
   onChange(next: TicketDraft): void;
   onSubmit(call: ActionCall): void;
   readonly newActionId?: () => string;
+  readonly loadBook?: (venue: string, instrument: string) => Promise<readonly import('./OrderBook.tsx').OrderBookLevel[]>;
 }
 
 const UNIT_LABEL: Readonly<Record<TicketModel['quantityUnit'], string>> = {
@@ -21,6 +22,14 @@ const UNIT_LABEL: Readonly<Record<TicketModel['quantityUnit'], string>> = {
 
 export function Ticket(props: TicketProps): ReactElement {
   const { model, draft, disabled, onChange, onSubmit } = props;
+  const [loadedBook, setLoadedBook] = useState<readonly import('./OrderBook.tsx').OrderBookLevel[] | undefined>(undefined);
+  useEffect(() => {
+    if (props.loadBook === undefined || draft.instrument === '') { setLoadedBook(undefined); return; }
+    let alive = true;
+    void props.loadBook(model.pluginId, draft.instrument).then((levels) => { if (alive) setLoadedBook(levels); }).catch(() => { if (alive) setLoadedBook([]); });
+    return () => { alive = false; };
+  }, [draft.instrument, model.pluginId, props.loadBook]);
+  const book = loadedBook ?? props.book;
   const input: TicketInput = {
     instrument: draft.instrument,
     side: draft.side,
@@ -111,8 +120,8 @@ export function Ticket(props: TicketProps): ReactElement {
         </div>
         <button className="dsh-invest-ticket-submit" data-ticket-submit type="submit" disabled={submitDisabled}>下单</button>
       </form>
-      {props.book === undefined ? null : (
-        <OrderBook levels={props.book} priceUnit={model.priceUnit} quantityUnit={UNIT_LABEL[model.quantityUnit]} />
+      {book === undefined ? null : (
+        <OrderBook levels={book} priceUnit={model.priceUnit} quantityUnit={UNIT_LABEL[model.quantityUnit]} />
       )}
     </div>
   );
