@@ -1,7 +1,7 @@
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { AccountView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { useState, type ReactElement } from 'react';
-import { MODE_LABEL } from './labels.ts';
+import { executorLabel, MODE_LABEL } from './labels.ts';
 import type { SessionUiAction, SessionUiState } from './state.ts';
 
 const VENUE_TONE: Readonly<Record<string, string>> = {
@@ -100,7 +100,7 @@ export interface SessionHeaderProps {
 }
 
 function sessionDigest(view: ExecutorSessionView): string {
-  const executors = view.executors.map((entry) => `${entry.pluginId} ${entry.kind}`).join(' · ') || '未连接执行器';
+  const executors = view.executors.map(executorLabel).join(' · ') || '未连接执行器';
   return [
     `# ${view.title === '' ? '执行会话' : view.title}`,
     '',
