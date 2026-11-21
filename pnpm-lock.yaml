@@ -866,6 +866,12 @@ importers:
       dsh-invest-executor-bridge:
         specifier: workspace:*
         version: link:../api/dsh-invest-executor-bridge
+      dsh-invest-executor-clock:
+        specifier: workspace:*
+        version: link:../core/dsh-invest-executor-clock
+      dsh-invest-executor-loop:
+        specifier: workspace:*
+        version: link:../core/dsh-invest-executor-loop
       dsh-invest-executor-session:
         specifier: workspace:*
         version: link:../session/dsh-invest-executor-session

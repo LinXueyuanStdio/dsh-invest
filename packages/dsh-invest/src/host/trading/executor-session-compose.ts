@@ -1,0 +1,75 @@
+import {
+  createComposeExecutor, restoreInboxItems,
+  type ComposeExecutor, type Executor, type ExecutorRegistry, type PendingExecutorEvent,
+} from 'dsh-invest-executor';
+import type { InboxItem as ProjectedInboxItem } from 'dsh-invest-executor-session-projection';
+import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
+import type { ComposedExecutorRef } from 'dsh-invest-executor-session-format';
+import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
+import type { OpenedExecution, SessionExecutorBinding } from './executor-host.ts';
+
+export interface SessionSeed {
+  readonly pending: readonly ProjectedInboxItem[];
+  readonly lastTickAt: number | undefined;
+  readonly tickSeq: number;
+}
+
+export async function sessionSeedOf(handle: ExecutorSessionHandle): Promise<SessionSeed> {
+  const events = [];
+  for await (const event of handle.events()) events.push(event);
+  const snapshot = projectExecutorSession(events);
+  let tickSeq = 0;
+  for (const event of events) {
+    if (event.type === 'turn/start') {
+      const trigger = (event.data as { trigger?: { tickSeq?: unknown } }).trigger;
+      if (typeof trigger?.tickSeq === 'number' && Number.isSafeInteger(trigger.tickSeq)) {
+        tickSeq = Math.max(tickSeq, trigger.tickSeq);
+      }
+    }
+  }
+  return {
+    pending: snapshot.inbox.filter((item) => item.status === 'pending'),
+    lastTickAt: snapshot.clock.lastTickAt ?? undefined,
+    tickSeq,
+  };
+}
+
+export interface SessionComposeOptions {
+  readonly registry: ExecutorRegistry;
+  readonly handle: ExecutorSessionHandle;
+  openExecution(entry: ComposedExecutorRef): OpenedExecution | Promise<OpenedExecution>;
+  readonly restore?: readonly ProjectedInboxItem[];
+  readonly bind?: (executorId: string, binding: SessionExecutorBinding) => () => void;
+  readonly now?: () => number;
+}
+
+export async function createSessionCompose(options: SessionComposeOptions): Promise<ComposeExecutor> {
+  const now = options.now ?? (() => Date.now());
+  let nextSeq = options.handle.lastSeq + 1;
+  let chain: Promise<void> = Promise.resolve();
+  function append(event: PendingExecutorEvent): Promise<void> {
+    const write = chain.then(async () => {
+      await options.handle.append([{ ...event, seq: nextSeq++, time: now() }]);
+    });
+    chain = write.catch(() => undefined);
+    return write;
+  }
+  const executors: Executor[] = [];
+  for (const entry of options.handle.header.compose.executors) {
+    const restore = restoreInboxItems(options.restore ?? [], {
+      kind: 'executor', executorId: entry.executorId, accountId: entry.accountId,
+    });
+    const opened = await options.openExecution(entry);
+    const unbind = options.bind?.(entry.executorId, {
+      append, executorSessionId: options.handle.id, opened,
+    });
+    try {
+      executors.push(options.registry.create(entry.executorId, entry.pluginId, entry.kind, entry.mode, {
+        accountId: entry.accountId, mode: entry.mode, venue: entry.venue, accountRef: entry.accountRef,
+      }, restore));
+    } finally {
+      unbind?.();
+    }
+  }
+  return createComposeExecutor({ ownActions: [], executors, append, restore: options.restore ?? [], now });
+}
