@@ -198,6 +198,8 @@
   .chat-notice.is-error .notice-text { color: color-mix(in srgb, var(--red) 42%, var(--text)); }
   .chat-notice .notice-time { color: var(--dim); font-family: var(--mono); font-size: 9px; }
   .notice-detail { flex-basis: 100%; color: var(--dim); font-size: 9.5px; line-height: 1.5; }
+  .notice-timeout-line { flex-basis: 100%; color: var(--dim); font-size: 9px; line-height: 1.5; }
+  .notice-timeout-line b { color: var(--amber); font-family: var(--mono); font-size: 9.5px; font-weight: 560; }
 
   .chat-turn { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; color: var(--dim); font-family: var(--mono); font-size: 9px; white-space: nowrap; }
   .chat-turn::before, .chat-turn::after { content: ""; height: 1px; flex: 1; background: var(--line); }
@@ -229,6 +231,9 @@
   .approval-details > summary::before { content: "›"; display: inline-block; margin-right: 4px; transition: transform .15s; }
   .approval-details[open] > summary::before { transform: rotate(90deg); }
   .approval-details .chat-fold-body { padding-left: 0; padding-right: 0; border-top: 0; margin-top: 3px; }
+  .approval-timeout { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); color: var(--dim); font-size: 9px; }
+  .approval-timeout b { color: var(--amber); font-family: var(--mono); font-size: 9.5px; font-weight: 560; }
+  .approval-sep { color: var(--line-2); }
 
   .pill { display: inline-flex; align-items: center; gap: 4px; height: 17px; padding: 0 6px; border-radius: 999px; font-size: 9px; font-weight: 600; border: 1px solid var(--line); color: var(--muted); background: var(--panel); white-space: nowrap; }
   .pill.ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 25%, var(--line)); background: color-mix(in srgb, var(--green) 8%, var(--panel)); }
@@ -369,17 +374,44 @@
   .dock-approval span { color: var(--muted); font-size: 10px; }
   .dock-approval .da-actions { display: flex; gap: 5px; flex: 0 0 auto; }
   .dock-pane[hidden] { display: none; }
-  .pos-group { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
-  .pos-group:last-of-type { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
-  .pos-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .pos-head b { color: var(--text); font-size: 11px; font-weight: 600; }
+  .pos-ledger { display: flex; flex-direction: column; }
+  .pos-ledger-head { display: flex; align-items: baseline; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .pos-ledger-head > div { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+  .pos-ledger-head b { color: var(--text); font-size: 12px; font-weight: 600; }
+  .pos-ledger-head span { color: var(--dim); font-size: 9.5px; }
+  .pos-group { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .pos-group:last-of-type { padding-bottom: 0; border-bottom: 0; }
+  .pos-account { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .pos-account-main { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .pos-account-name { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+  .pos-account-name b { color: var(--text); font-size: 12px; font-weight: 600; }
   .pos-acct { color: var(--dim); font-family: var(--mono); font-size: 9px; }
-  .pos-balance { margin-left: auto; color: var(--dim); font-family: var(--mono); font-size: 9.5px; }
-  .pos-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+  .pos-account-note { color: var(--dim); font-size: 9px; }
+  .pos-account-balance { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--dim); font-size: 9px; }
+  .pos-account-balance b { color: var(--muted); font-family: var(--mono); font-size: 10px; font-weight: 560; font-variant-numeric: tabular-nums; }
+  .pos-ribbon { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 9px 0 0; }
   .pos-metric { min-width: 0; }
-  .pos-metric span { display: block; color: var(--dim); font-size: 8.5px; }
-  .pos-metric b { display: block; margin-top: 2px; color: var(--text); font-family: var(--mono); font-size: 11px; font-weight: 500; }
-  .pos-metric b.up { color: var(--green); }
+  .pos-metric > span { display: block; color: var(--dim); font-size: 9px; }
+  .pos-metric > b { display: block; margin-top: 2px; color: var(--text); font-family: var(--mono); font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pos-metric > b.up { color: var(--green); }
+  .pos-ratio { height: 3px; margin-top: 5px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .pos-ratio i { display: block; height: 100%; border-radius: 999px; background: var(--green); }
+  .pos-group[data-dock-exec="longbridge"] .pos-ratio i { background: #e08a3c; }
+  .pos-book { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .pos-book-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .pos-symbol { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .pos-symbol .venue-icon { width: 19px; height: 19px; font-size: 9px; }
+  .pos-symbol b { color: var(--text); font-family: var(--mono); font-size: 12px; font-weight: 600; }
+  .pos-side { padding: 1px 4px; border: 1px solid color-mix(in srgb, var(--green) 22%, var(--line)); border-radius: 4px; background: color-mix(in srgb, var(--green) 6%, var(--panel)); color: var(--green); font-size: 8.5px; }
+  .pos-qty { margin-left: auto; color: var(--text); font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .pos-qty small { color: var(--dim); font-size: 8.5px; }
+  .pos-actions { display: flex; gap: 4px; }
+  .pos-actions .mini { height: 21px; padding: 0 7px; font-size: 9.5px; }
+  .pos-book-data { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); }
+  .pos-book-data > div { min-width: 0; }
+  .pos-book-data span { display: block; color: var(--dim); font-size: 8.5px; }
+  .pos-book-data b { display: block; margin-top: 2px; color: var(--muted); font-family: var(--mono); font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pos-book-data b.up { color: var(--green); }
   .dock-list { display: flex; flex-direction: column; gap: 6px; }
   .dock-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
   .dock-row .dr-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
@@ -489,6 +521,17 @@
   .ap-grid b { color: var(--muted); font-family: var(--mono); font-weight: 500; }
   .ap-reason { margin-top: 7px; color: var(--muted); font-size: 10.5px; line-height: 1.55; }
   .ap-actions { display: flex; gap: 6px; margin-top: 9px; }
+  .ap-timeout { margin-top: 8px; padding-top: 7px; border-top: 1px solid color-mix(in srgb, var(--amber) 16%, var(--line)); }
+  .ap-timeout-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; color: var(--dim); font-size: 9px; }
+  .ap-timeout-line b { color: var(--amber); font-family: var(--mono); font-size: 9.5px; font-weight: 560; }
+  .ap-timeout-now { margin-left: auto; padding: 0; border: 0; background: transparent; color: var(--dim); font-size: 8.5px; text-decoration: underline; text-underline-offset: 2px; }
+  .ap-timeout-now:hover { color: var(--text); }
+  .ap-timeout-now:disabled { opacity: .35; cursor: default; }
+  .ap-timeout-track { height: 2px; margin-top: 5px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .ap-timeout-track i { display: block; height: 100%; border-radius: 999px; background: var(--amber); transition: width .3s linear; }
+  .ap-policy { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+  .ap-policy button { height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--dim); font-size: 8.5px; }
+  .ap-policy button.on { border-color: color-mix(in srgb, var(--amber) 28%, var(--line)); background: color-mix(in srgb, var(--amber) 7%, var(--panel)); color: var(--amber); }
   .dock-bar { display: flex; align-items: center; gap: 7px; min-height: 42px; padding: 4px 7px; background: var(--panel-2); }
   .dock-fold { width: 26px; height: 26px; flex: 0 0 auto; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--muted); }
   .dock-fold:hover { color: var(--text); border-color: var(--line-2); }
@@ -563,7 +606,10 @@
     .executor-menu { width: min(210px, calc(100vw - 36px)); }
     .dock-approval { flex-wrap: wrap; }
     .dock-approval .da-actions { margin-left: 15px; }
-    .pos-metrics { grid-template-columns: 1fr 1fr; }
+    .pos-account-balance { width: 100%; margin-left: 0; padding-left: 26px; }
+    .pos-ribbon { grid-template-columns: 1fr 1fr; }
+    .pos-book-data { grid-template-columns: 1fr 1fr; }
+    .pos-actions { margin-left: auto; }
     .order-form { grid-template-columns: 1fr; }
     .order-form > .order-book { grid-column: 1; grid-row: auto; min-height: 200px; order: 2; }
     .order-form > .order-submit { order: 1; }
@@ -884,27 +930,75 @@
         <div class="dock-inner">
 
           <div class="dock-pane" id="dock-pane-positions" data-dock-pane="positions" role="tabpanel" aria-labelledby="dock-tab-positions" hidden>
-            <div class="pos-group" data-dock-exec="binance">
-              <div class="pos-head"><span class="venue-icon">B</span><b>Binance Perp</b><span class="pos-acct">acc-01</span><span class="pos-balance">权益 $10,842.20 · 可用 $9,912.40</span></div>
-              <div class="pos-metrics">
-                <div class="pos-metric"><span>总市值</span><b>$3,421.03</b></div>
-                <div class="pos-metric"><span>未实现盈亏</span><b class="up">+$0.13</b></div>
-                <div class="pos-metric"><span>敞口</span><b>$3,421.03</b></div>
-                <div class="pos-metric"><span>持仓占比</span><b>31.6%</b></div>
+            <div class="pos-ledger">
+              <div class="pos-ledger-head">
+                <div><b>持仓账本</b><span>账户原币种 · 不做汇率折算</span></div>
               </div>
-              <div class="dock-row" data-dock-exec="binance"><span class="venue-icon">B</span><div class="dr-main"><b>BTCUSDT · LONG</b><span>qty 0.05 · avg 68,418.0 · mark 68,420.5 · 市值 $3,421.03 · 占仓 31.6%</span></div><span class="dr-pnl up">+$0.13</span><div class="dr-actions"><button class="mini" type="button">平仓</button><button class="mini" type="button">保护单</button></div></div>
+
+              <section class="pos-group" data-dock-exec="binance">
+                <header class="pos-account">
+                  <span class="venue-icon">B</span>
+                  <div class="pos-account-main">
+                    <div class="pos-account-name"><b>Binance Perp</b><span class="pos-acct">acc-01</span></div>
+                    <span class="pos-account-note">永续 · USDT</span>
+                  </div>
+                  <div class="pos-account-balance"><span>权益 <b>$10,842.20</b></span><span>可用 <b>$9,912.40</b></span></div>
+                </header>
+                <div class="pos-ribbon">
+                  <div class="pos-metric"><span>总市值</span><b>$3,421.03</b></div>
+                  <div class="pos-metric"><span>未实现盈亏</span><b class="up">+$0.13</b></div>
+                  <div class="pos-metric"><span>敞口</span><b>$3,421.03</b></div>
+                  <div class="pos-metric pos-metric-ratio"><span>持仓占比</span><b>31.6%</b><div class="pos-ratio" aria-hidden="true"><i style="width:31.6%"></i></div></div>
+                </div>
+                <div class="pos-book">
+                  <div class="pos-book-top">
+                    <div class="pos-symbol"><span class="venue-icon">B</span><b>BTCUSDT</b><span class="pos-side">多头</span></div>
+                    <span class="pos-qty">0.05 <small>BTC</small></span>
+                    <div class="pos-actions"><button class="mini" type="button">平仓</button><button class="mini" type="button">保护单</button></div>
+                  </div>
+                  <div class="pos-book-data">
+                    <div><span>均价</span><b>68,418.0</b></div>
+                    <div><span>标记</span><b>68,420.5</b></div>
+                    <div><span>市值</span><b>$3,421.03</b></div>
+                    <div><span>盈亏</span><b class="up">+$0.13</b></div>
+                    <div><span>占仓</span><b>31.6%</b></div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="pos-group" data-dock-exec="longbridge">
+                <header class="pos-account">
+                  <span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span>
+                  <div class="pos-account-main">
+                    <div class="pos-account-name"><b>Longbridge</b><span class="pos-acct">HK-01</span></div>
+                    <span class="pos-account-note">港股 · HKD</span>
+                  </div>
+                  <div class="pos-account-balance"><span>权益 <b>HK$42,500</b></span><span>可用 <b>HK$38,020</b></span></div>
+                </header>
+                <div class="pos-ribbon">
+                  <div class="pos-metric"><span>总市值</span><b>HK$38,020</b></div>
+                  <div class="pos-metric"><span>未实现盈亏</span><b class="up">+HK$130</b></div>
+                  <div class="pos-metric"><span>敞口</span><b>HK$38,020</b></div>
+                  <div class="pos-metric pos-metric-ratio"><span>持仓占比</span><b>89.5%</b><div class="pos-ratio" aria-hidden="true"><i style="width:89.5%"></i></div></div>
+                </div>
+                <div class="pos-book">
+                  <div class="pos-book-top">
+                    <div class="pos-symbol"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><b>0700.HK</b><span class="pos-side">多头</span></div>
+                    <span class="pos-qty">100 <small>股</small></span>
+                    <div class="pos-actions"><button class="mini" type="button">平仓</button><button class="mini" type="button">保护单</button></div>
+                  </div>
+                  <div class="pos-book-data">
+                    <div><span>均价</span><b>378.90</b></div>
+                    <div><span>标记</span><b>380.20</b></div>
+                    <div><span>市值</span><b>HK$38,020</b></div>
+                    <div><span>盈亏</span><b class="up">+HK$130</b></div>
+                    <div><span>占仓</span><b>89.5%</b></div>
+                  </div>
+                </div>
+              </section>
+
+              <div class="dock-empty" data-dock-empty hidden>这个执行器在这里没有记录。</div>
             </div>
-            <div class="pos-group" data-dock-exec="longbridge">
-              <div class="pos-head"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><b>Longbridge</b><span class="pos-acct">HK-01</span><span class="pos-balance">权益 HK$42,500 · 可用 HK$38,020</span></div>
-              <div class="pos-metrics">
-                <div class="pos-metric"><span>总市值</span><b>HK$38,020</b></div>
-                <div class="pos-metric"><span>未实现盈亏</span><b class="up">+HK$130</b></div>
-                <div class="pos-metric"><span>敞口</span><b>HK$38,020</b></div>
-                <div class="pos-metric"><span>持仓占比</span><b>89.5%</b></div>
-              </div>
-              <div class="dock-row" data-dock-exec="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><div class="dr-main"><b>0700.HK · LONG</b><span>qty 100 · avg 378.90 · mark 380.20 · 市值 HK$38,020 · 占仓 89.5%</span></div><span class="dr-pnl up">+HK$130</span><div class="dr-actions"><button class="mini" type="button">平仓</button><button class="mini" type="button">保护单</button></div></div>
-            </div>
-            <div class="dock-empty" data-dock-empty hidden>这个执行器在这里没有记录。</div>
           </div>
 
           <div class="dock-pane" id="dock-pane-orders" data-dock-pane="orders" role="tabpanel" aria-labelledby="dock-tab-orders" hidden>
@@ -929,7 +1023,22 @@
                 <span>order</span><b>BUY 100 0700.HK · limit 380.20</b>
                 <span>notional</span><b>HK$38,020</b>
               </div>
-              <div class="ap-reason">超过本会话单笔上限 HK$30,000；批准只对这一次生效，拒绝不会下单。</div>
+              <div class="ap-reason">超过本会话单笔上限 HK$30,000；5 分钟内未处理会按超时设置自动处理。</div>
+              <div class="ap-timeout">
+                <div class="ap-timeout-line">
+                  <span>审批超时</span>
+                  <b data-approval-timeout-text>剩余 05:00</b>
+                  <span class="ap-sep">·</span>
+                  <span>超时后 <b data-approval-policy>自动拒绝</b></span>
+                  <button class="ap-timeout-now" type="button" data-approval-timeout-now>模拟超时</button>
+                </div>
+                <div class="ap-timeout-track"><i data-approval-timeout-bar style="width:100%"></i></div>
+                <div class="ap-policy" role="group" aria-label="审批超时策略">
+                  <button type="button" data-timeout-policy="reject" aria-pressed="true" class="on">自动拒绝</button>
+                  <button type="button" data-timeout-policy="accept" aria-pressed="false">自动接受</button>
+                  <button type="button" data-timeout-policy="agent" aria-pressed="false">Agent 审批</button>
+                </div>
+              </div>
               <div class="ap-actions"><button class="mini danger" type="button" data-approval-action="reject">拒绝</button><button class="mini primary" type="button" data-approval-action="allow">批准本次</button></div>
             </div>
 
@@ -1173,6 +1282,41 @@
 
     let pendingApproval = true;
 
+    const APPROVAL_TIMEOUT_TOTAL = (() => {
+      const value = Number(new URLSearchParams(location.search).get('approvalTimeout'));
+      return Number.isFinite(value) && value > 0 ? Math.round(value) : 300;
+    })();
+    const APPROVAL_POLICIES = {
+      reject: { label: '自动拒绝', outcome: 'reject' },
+      accept: { label: '自动接受', outcome: 'allow' },
+      agent: { label: 'Agent 审批', outcome: 'agent' },
+    };
+    let approvalTimeoutRemaining = APPROVAL_TIMEOUT_TOTAL;
+    let approvalTimeoutPolicy = 'reject';
+    let approvalTimeoutPhase = 'pending';
+    let approvalTimeoutTimer = null;
+    let approvalAgentTimer = null;
+    const approvalPolicyLabel = () => APPROVAL_POLICIES[approvalTimeoutPolicy].label;
+    const formatApprovalTimeout = () => {
+      const seconds = Math.max(0, approvalTimeoutRemaining);
+      return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+    };
+    const approvalTimeoutText = () => approvalTimeoutPhase === 'agent' ? 'Agent 复核中…' : `剩余 ${formatApprovalTimeout()}`;
+    const updateApprovalTimeoutUI = () => {
+      document.querySelectorAll('[data-approval-timeout-text]').forEach((el) => { el.textContent = approvalTimeoutText(); });
+      document.querySelectorAll('[data-approval-policy]').forEach((el) => { el.textContent = approvalPolicyLabel(); });
+      document.querySelectorAll('[data-approval-timeout-bar]').forEach((el) => {
+        const ratio = approvalTimeoutPhase === 'pending' ? approvalTimeoutRemaining / APPROVAL_TIMEOUT_TOTAL : 0;
+        el.style.width = `${Math.max(0, Math.min(100, ratio * 100))}%`;
+      });
+      document.querySelectorAll('[data-timeout-policy]').forEach((button) => {
+        const active = button.dataset.timeoutPolicy === approvalTimeoutPolicy;
+        button.classList.toggle('on', active);
+        button.setAttribute('aria-pressed', String(active));
+      });
+      document.querySelectorAll('[data-approval-timeout-now]').forEach((button) => { button.disabled = approvalTimeoutPhase !== 'pending'; });
+    };
+
     const visibleRecords = (selector) => {
       const list = document.querySelector(selector);
       return list === null ? 0 : Array.from(list.querySelectorAll('.record-card')).filter((card) => !card.hidden).length;
@@ -1281,7 +1425,7 @@
       meta: opts.meta ?? '', body: opts.body ?? '', kv: opts.kv ?? [],
       foot: opts.foot ?? [], fill: opts.fill, account: opts.account ?? 'all',
       side: opts.side ?? 'event', priority: opts.priority ?? 'normal', note: opts.note ?? '',
-      approvalId: opts.approvalId, approvalDecision: opts.approvalDecision ?? false,
+      approvalId: opts.approvalId, approvalDecision: opts.approvalDecision ?? false, decisionSource: opts.decisionSource ?? 'manual',
     });
 
     const chatEvents = [
@@ -1332,10 +1476,10 @@
       mk('10:13:00', 'YOU', 'action', '手动调整止损 · BTCUSDT', { side: 'user', status: 'accepted', tone: 'ok', meta: 'Binance 永续 · 保护单 a-7f3d', body: '把保护单止损从 68,050 上移到 68,100，锁定更多利润。', kv: [['trigger', '68,100'], ['qty', '0.05 BTC']], account: 'binance', priority: 'high' }),
       mk('10:14:00', 'SYS', 'sys', 'checkpoint/saved', { status: 'ok', tone: 'ok', meta: '检查点文件 · 4.2 KB', kv: [['positions', '2'], ['orders', '2']], priority: 'low' }),
       mk('10:14:00', 'AUTO', 'auto', 'order.place · Longbridge', { id: 'order-lb-queued', approvalId: 'lb-0700', status: 'QUEUED', tone: 'warn', meta: '0700.HK · 买入 100 股 · 限价 380.20', body: '定时规则在 10:14 触发；港股 T+0 队列，lot size 100。', kv: [['venue', 'longbridge'], ['account', 'HK-01'], ['tif', 'DAY'], ['approval', '待审批']], account: 'longbridge', priority: 'high' }),
-      mk('10:14:01', 'SYS', 'sys', 'approval/request', { id: 'approval-request', approvalId: 'lb-0700', status: '待审批', tone: 'warn', meta: 'Longbridge · HK$38,020 > HK$30,000', body: '超过本会话单笔上限；批准只对这一次生效。', kv: [['approval', 'human'], ['expires', '10:30']], account: 'longbridge', priority: 'high' }),
+      mk('10:14:01', 'SYS', 'sys', 'approval/request', { id: 'approval-request', approvalId: 'lb-0700', status: '待审批', tone: 'warn', meta: 'Longbridge · HK$38,020 > HK$30,000', body: '超过本会话单笔上限；5 分钟内未处理会按超时设置自动处理。', kv: [['approval', 'human'], ['timeout', '5 分钟']], account: 'longbridge', priority: 'high' }),
       mk('10:14:50', 'SYS', 'sys', 'heartbeat', { note: '6 次心跳，等待审批中', priority: 'low' }),
       mk('10:14:55', 'SYS', 'session', 'session/active', { status: 'running', tone: 'ok', meta: '等待 Longbridge 审批', body: '执行器保持运行；审批卡在底部下单页。' }),
-      mk('10:15:00', 'YOU', 'action', '等待审批 · Longbridge', { side: 'user', status: '等待', tone: 'warn', meta: '0700.HK · 单笔', body: '先别提交，等我看一下 0700.HK 的开盘价。', kv: [['scope', '单笔'], ['expires', '10:30']], account: 'longbridge', priority: 'high' }),
+      mk('10:15:00', 'YOU', 'action', '等待审批 · Longbridge', { side: 'user', status: '等待', tone: 'warn', meta: '0700.HK · 单笔', body: '先别提交，等我看一下 0700.HK 的开盘价。', kv: [['scope', '单笔'], ['timeout', '5 分钟']], account: 'longbridge', priority: 'high' }),
     ];
 
     const CHAT_PAGE = 8;
@@ -1394,7 +1538,21 @@
         '手动调整止损 · BTCUSDT': '调整 BTCUSDT 保护单',
         '等待审批 · Longbridge': '等待审批',
         'order/fill · Longbridge': '成交回报',
+        '审批超时，自动接受': '审批超时，自动接受',
+        '审批超时，自动拒绝': '审批超时，自动拒绝',
+        'Agent 代理批准': 'Agent 代理批准',
+        'Agent 代理拒绝': 'Agent 代理拒绝',
       };
+      if (raw === 'approval/request') {
+        if (event.status === '已批准') return 'Longbridge 买单已获批准';
+        if (event.status === '已拒绝') return 'Longbridge 买单已被拒绝';
+        return '需要你批准 Longbridge 买单';
+      }
+      if (raw === 'order.place · Longbridge') {
+        if (event.status === 'FILLED') return 'Longbridge 买单已成交';
+        if (event.status === 'REJECTED') return 'Longbridge 买单已拒绝';
+        return 'Longbridge 买单已排队';
+      }
       if (fixed[raw] !== undefined) return raw === 'funding/settled' ? `资金费已结算 ${event.status}` : fixed[raw];
       if (raw === 'market/observation') {
         const symbol = event.meta.split(' · ')[0];
@@ -1458,7 +1616,7 @@
       status: '状态', avg: '均价', liquidity: '流动性', amount: '金额', available: '可用',
       scope: '范围', reason: '原因', oldOrderId: '原订单号', newOrderId: '新订单号',
       code: '错误码', positions: '持仓', orders: '挂单', action: '动作', diff: '差异',
-      expires: '过期', backoff: '退避', retry: '重试', fallback: '降级', bars: 'K 线数',
+      expires: '过期', timeout: '超时', backoff: '退避', retry: '重试', fallback: '降级', bars: 'K 线数',
       rate: '费率', position: '仓位', leverage: '杠杆', margin: '保证金', rule: '规则',
       hardCap: '上限', used: '已用', lot: '每手', vol: '成交量', reduceOnly: '只减仓',
       decidedBy: '决定人', spread: '价差',
@@ -1497,7 +1655,10 @@
       }
       const kind = event.actor === 'ERR' ? 'is-error' : event.actor === 'SESS' ? 'is-session' : event.actor === 'OBS' ? 'is-observation' : '';
       const detail = chatMode === 'detailed' ? (event.body || event.meta) : chatMode === 'balanced' && event.actor === 'ERR' ? event.body : '';
-      return `<div class="chat-notice ${kind}"><span class="notice-dot"></span><span class="notice-text">${naturalTitle(event)}</span><span class="notice-time">${event.time}</span>${detail === '' ? '' : `<span class="notice-detail">${detail}</span>`}</div>`;
+      const timeoutLine = event.id === 'approval-request' && pendingApproval
+        ? `<span class="notice-timeout-line">审批超时 <b data-approval-timeout-text>${approvalTimeoutText()}</b> · 超时后 <b data-approval-policy>${approvalPolicyLabel()}</b></span>`
+        : '';
+      return `<div class="chat-notice ${kind}"><span class="notice-dot"></span><span class="notice-text">${naturalTitle(event)}</span><span class="notice-time">${event.time}</span>${detail === '' ? '' : `<span class="notice-detail">${detail}</span>`}${timeoutLine}</div>`;
     };
 
     const renderApproval = (events) => {
@@ -1507,15 +1668,26 @@
       const status = pending ? '待审批' : approved ? '已批准' : '已拒绝';
       const tone = pending ? 'warn' : approved ? 'ok' : 'bad';
       const time = decision?.time ?? events[events.length - 1]?.time ?? '';
+      const source = decision?.decisionSource ?? 'manual';
+      const suffix = pending
+        ? ''
+        : source === 'agent'
+          ? `审批超时后由 Agent 代理${approved ? '批准' : '拒绝'}。`
+          : source === 'timeout'
+            ? `审批超时，按设置自动${approved ? '接受' : '拒绝'}。`
+            : `由你于 ${decision.time} ${approved ? '批准' : '拒绝'}。`;
       const body = pending
-        ? '超过单笔上限 HK$30,000；批准只对这一次生效。'
-        : `${approved ? '已批准' : '已拒绝'}，${approved ? '成交 100 股 @ 380.20' : '不会提交到交易所'}；由你于 ${decision.time} ${approved ? '批准' : '拒绝'}。`;
+        ? '超过单笔上限 HK$30,000；5 分钟内未处理按超时设置处理。'
+        : `${approved ? '已批准' : '已拒绝'}，${approved ? '成交 100 股 @ 380.20' : '不会提交到交易所'}；${suffix}`;
+      const timeoutLine = pending
+        ? `<div class="approval-timeout"><span>审批超时</span><b data-approval-timeout-text>${approvalTimeoutText()}</b><span class="approval-sep">·</span><span>超时后 <b data-approval-policy>${approvalPolicyLabel()}</b></span></div>`
+        : '';
       const details = chatMode === 'balanced'
         ? `<details class="approval-details"><summary>审批过程</summary><div class="chat-fold-body">${events.map((event) => `<div class="chat-mini"><span class="mini-time">${event.time}</span><b>${actorLabel(event)}</b><span class="mini-text">${naturalTitle(event)}</span><span class="mini-status">${naturalStatus(event)}</span></div>`).join('')}</div></details>`
         : '';
       const bodyHtml = chatMode === 'compact' ? '' : `<div class="approval-body">${body}</div>`;
       const aside = `<div class="chat-aside"><div class="aside-head"><span class="aside-who">审批</span><span class="aside-time">${time}</span></div></div>`;
-      const bubble = `<div class="chat-bubble"><div class="approval-head"><span class="approval-title">0700.HK 买单</span><span class="pill ${tone}">${status}</span></div><div class="approval-meta">Longbridge · HK$38,020 · 限价 380.20</div>${bodyHtml}${details}</div>`;
+      const bubble = `<div class="chat-bubble"><div class="approval-head"><span class="approval-title">0700.HK 买单</span><span class="pill ${tone}">${status}</span></div><div class="approval-meta">Longbridge · HK$38,020 · 限价 380.20</div>${timeoutLine}${bodyHtml}${details}</div>`;
       return `<div class="chat-line event approval ${approved ? 'is-approved' : ''} ${!pending && !approved ? 'is-rejected' : ''}">${bubble}${aside}</div>`;
     };
 
@@ -1710,9 +1882,17 @@
     // ── 审批 ─────────────────────────────────────────────────────────
     const approvalPanel = document.querySelector('[data-approval-panel]');
 
-    const settleApproval = (outcome) => {
+    const stopApprovalTimers = () => {
+      if (approvalTimeoutTimer !== null) { clearInterval(approvalTimeoutTimer); approvalTimeoutTimer = null; }
+      if (approvalAgentTimer !== null) { clearTimeout(approvalAgentTimer); approvalAgentTimer = null; }
+    };
+
+    const settleApproval = (outcome, source = 'manual') => {
+      if (!pendingApproval) return;
       const approved = outcome === 'allow';
       pendingApproval = false;
+      approvalTimeoutPhase = 'done';
+      stopApprovalTimers();
       if (approvalPanel !== null) approvalPanel.hidden = true;
       document.querySelectorAll('[data-approval-order-row]').forEach((row) => { row.hidden = true; });
       document.querySelectorAll('[data-approval-order-status]').forEach((el) => { el.textContent = approved ? 'FILLED' : 'REJECTED'; });
@@ -1728,12 +1908,30 @@
         queued.status = approved ? 'FILLED' : 'REJECTED';
         queued.tone = approved ? 'ok' : 'bad';
       }
-      chatEvents.push(mk('10:15:02', 'YOU', 'action', approved ? '批准本次' : '拒绝', {
-        side: 'user', status: approved ? '已批准' : '已拒绝', tone: approved ? 'ok' : 'bad',
-        meta: 'Longbridge 0700.HK · 单笔', body: approved ? '买入 100 股 0700.HK · limit 380.20' : '不写入 venue',
-        kv: [['outcome', approved ? '仅本次' : '拒绝'], ['decidedBy', '你'], ['scope', '单笔']],
-        account: 'longbridge', priority: 'high', approvalId: 'lb-0700', approvalDecision: true,
-      }));
+
+      if (source === 'manual') {
+        chatEvents.push(mk('10:15:02', 'YOU', 'action', approved ? '批准本次' : '拒绝', {
+          side: 'user', status: approved ? '已批准' : '已拒绝', tone: approved ? 'ok' : 'bad',
+          meta: 'Longbridge 0700.HK · 单笔', body: approved ? '买入 100 股 0700.HK · limit 380.20' : '不会提交到交易所',
+          kv: [['outcome', approved ? '仅本次' : '拒绝'], ['decidedBy', '你'], ['scope', '单笔']],
+          account: 'longbridge', priority: 'high', approvalId: 'lb-0700', approvalDecision: true, decisionSource: 'manual',
+        }));
+      } else if (source === 'agent') {
+        chatEvents.push(mk('10:15:02', 'AGENT', 'agent', approved ? 'Agent 代理批准' : 'Agent 代理拒绝', {
+          side: 'event', status: approved ? '已批准' : '已拒绝', tone: approved ? 'ok' : 'bad',
+          meta: 'Longbridge 0700.HK · 超时代理', body: approved ? '审批超时，Agent 复核敞口后代理批准。' : '审批超时，Agent 复核后代理拒绝。',
+          kv: [['outcome', '代理'], ['decidedBy', 'Agent'], ['timeout', '5 分钟']],
+          account: 'longbridge', priority: 'high', approvalId: 'lb-0700', approvalDecision: true, decisionSource: 'agent',
+        }));
+      } else {
+        chatEvents.push(mk('10:15:02', 'AUTO', 'auto', approved ? '审批超时，自动接受' : '审批超时，自动拒绝', {
+          side: 'event', status: approved ? '已批准' : '已拒绝', tone: approved ? 'ok' : 'bad',
+          meta: 'Longbridge 0700.HK · 超时策略', body: approved ? '5 分钟内未处理，按设置自动接受。' : '5 分钟内未处理，按设置自动拒绝。',
+          kv: [['outcome', '自动'], ['decidedBy', '超时策略'], ['timeout', '5 分钟']],
+          account: 'longbridge', priority: 'high', approvalId: 'lb-0700', approvalDecision: true, decisionSource: 'timeout',
+        }));
+      }
+
       if (approved) {
         chatEvents.push(mk('10:15:03', 'VENUE', 'venue', 'order/fill · Longbridge', {
           id: 'fill-lb', status: 'filled', tone: 'ok', meta: '100 股 @ 380.20 · T+0', body: '审批通过后成交，港交所 T+0。',
@@ -1743,12 +1941,60 @@
       }
       applyAccounts();
       applyExecutors();
+      setCollapsed(true);
       requestAnimationFrame(() => scrollChatBottom());
       setTimeout(scrollChatBottom, 80);
+      setTimeout(scrollChatBottom, 260);
+    };
+
+    const handleApprovalTimeout = () => {
+      if (!pendingApproval || approvalTimeoutPhase !== 'pending') return;
+      stopApprovalTimers();
+      if (approvalTimeoutPolicy === 'agent') {
+        approvalTimeoutPhase = 'agent';
+        updateApprovalTimeoutUI();
+        approvalAgentTimer = setTimeout(() => {
+          approvalAgentTimer = null;
+          if (!pendingApproval) return;
+          settleApproval('allow', 'agent');
+        }, 1600);
+        return;
+      }
+      approvalTimeoutPhase = 'settling';
+      updateApprovalTimeoutUI();
+      settleApproval(approvalTimeoutPolicy === 'accept' ? 'allow' : 'reject', 'timeout');
+    };
+
+    const startApprovalTimeout = () => {
+      updateApprovalTimeoutUI();
+      if (approvalTimeoutTimer !== null) return;
+      approvalTimeoutTimer = setInterval(() => {
+        if (!pendingApproval || approvalTimeoutPhase !== 'pending') { stopApprovalTimers(); return; }
+        approvalTimeoutRemaining = Math.max(0, approvalTimeoutRemaining - 1);
+        updateApprovalTimeoutUI();
+        if (approvalTimeoutRemaining <= 0) handleApprovalTimeout();
+      }, 1000);
     };
 
     document.querySelectorAll('[data-approval-action]').forEach((button) => {
       button.addEventListener('click', () => settleApproval(button.dataset.approvalAction));
+    });
+
+    document.querySelectorAll('[data-timeout-policy]').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (!pendingApproval) return;
+        approvalTimeoutPolicy = button.dataset.timeoutPolicy;
+        updateApprovalTimeoutUI();
+      });
+    });
+
+    document.querySelectorAll('[data-approval-timeout-now]').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (!pendingApproval || approvalTimeoutPhase !== 'pending') return;
+        approvalTimeoutRemaining = 0;
+        updateApprovalTimeoutUI();
+        handleApprovalTimeout();
+      });
     });
 
     // ── 底部执行器面板 ────────────────────────────────────────────────
@@ -1828,7 +2074,7 @@
       document.querySelectorAll('[data-dock-pane]').forEach((pane) => {
         const empty = pane.querySelector('[data-dock-empty]');
         if (empty === null) return;
-        empty.hidden = Array.from(pane.querySelectorAll('.dock-row')).some((row) => !row.hidden);
+        empty.hidden = Array.from(pane.querySelectorAll('.dock-row, .pos-group')).some((row) => !row.hidden);
       });
       updateExecutorTrigger();
     };
@@ -2157,6 +2403,7 @@
     applySymbol('longbridge', '0700.HK');
     applyAccounts();
     applyExecutors();
+    startApprovalTimeout();
     if (new URLSearchParams(location.search).get('theme') === 'light') root.dataset.theme = 'light';
   })();
 </script>
