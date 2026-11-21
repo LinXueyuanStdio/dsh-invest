@@ -8,7 +8,7 @@ import { TradeView } from './TradeView.tsx';
 import { TrajectoryView } from './TrajectoryView.tsx';
 import { ViewTabs } from './ViewTabs.tsx';
 import type { SessionUiAction, SessionUiState } from './state.ts';
-import { buildDockViews } from './views.tsx';
+import { buildDockViews, pendingApprovalOf } from './views.tsx';
 
 export interface SessionShellProps {
   readonly view: ExecutorSessionView;
@@ -57,7 +57,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
       <ComposerDock
         executors={view.executors}
         ui={ui}
-        pendingApproval={view.approvals.some((approval) => approval.outcome === undefined)}
+        pendingApproval={pendingApprovalOf(view, ui).length > 0}
         onUi={onUi}
         onToggleExecutor={(id) => onUi({ type: 'toggle-executor', id })}
         onAllExecutors={() => onUi({ type: 'select-all-executors' })}
