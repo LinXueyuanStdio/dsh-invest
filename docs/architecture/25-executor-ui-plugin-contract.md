@@ -21,6 +21,25 @@ schema 只能表达字段，不能表达：
 所以契约给的是**组件**，由 provider 自己决定布局、字段与交互。核心只规定
 入参、出口 intent、解析键与回退。
 
+## 1.1 与 ui-chat 的关系
+
+设计取其 **keyed renderer + seat + fallback**，不取其 Cordis slot 的持有方式：
+
+- ui-chat 把每种节点注册成 `conversation.chat.node` 的一个 key
+  (`register-node-renderers.ts`)，seat 在 `ChatView` 里按 node kind 选；
+  我们按 `(pluginId, kind)` 选，`kind` 缺席是通配，最后回退通用组件。
+- ui-chat 的 slot 组件通过 `renderSlot` props 拿到子席位；我们的 session-ui
+  是页面栈里的普通 React 组件，没有 slot props。因此把「按 key 解析 + 回退」
+  收进一个纯客户端注册表，而不是伪造一个 slot seat。
+- ui-chat 的组件能拿到宿主 stores；我们的贡献组件只拿只读 view + 明确列出的
+  回调/intent，写权限不外溢。
+
+参考位置（`references/deepseek-harness`，只读）：
+`packages/client/ui-chat/src/client/chat/register-node-renderers.ts`、
+`packages/client/ui-chat/src/client/contract/slots.ts`、
+`packages/client/ui-chat/src/client/chat/ChatView.tsx`；
+`ui-conversation` 的 `conversation.view` 是对「keyed 注册 + seat」的另一处使用。
+
 ## 2. 包与解析键
 
 新包 `dsh-invest-executor-ui` 是**纯契约 + 进程内注册表**：
