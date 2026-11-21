@@ -131,7 +131,7 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
 
   return createElement(
     AnimatePresence,
-    { mode: 'popLayout', custom: direction.current },
+    { custom: direction.current },
     page,
   );
 }
