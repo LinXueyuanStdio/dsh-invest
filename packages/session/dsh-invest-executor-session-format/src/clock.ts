@@ -42,6 +42,14 @@ function text(value: unknown, key: string, max: number): string {
   return value;
 }
 
+function rruleText(value: unknown): string {
+  if (typeof value !== 'string' || value === '' || value.length > 2_000
+    || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) {
+    invalid('clock.rrule must be a non-empty two-line-capable string of at most 2000 characters');
+  }
+  return value;
+}
+
 function scheduleEvery(value: Record<string, unknown>): ClockSchedule {
   exactKeys(value, ['kind', 'everyMs'], 'clock.schedule');
   if (
@@ -64,7 +72,7 @@ function scheduleCron(value: Record<string, unknown>): ClockSchedule {
 
 function scheduleRrule(value: Record<string, unknown>): ClockSchedule {
   exactKeys(value, ['kind', 'rrule'], 'clock.schedule');
-  const rrule = text(value['rrule'], 'rrule', 2_000);
+  const rrule = rruleText(value['rrule']);
   return Object.freeze({ kind: 'rrule', rrule });
 }
 
