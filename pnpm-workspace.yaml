@@ -4,6 +4,8 @@
 # 然后仍然按本文件走)。两处各写一份必然漂移,所以只留这一份。
 packages:
   - 'packages/*'
+  # 分层包组：core/、session/、client/、api/。
+  - 'packages/*/*'
   # 应用插件:外部数据源 / 交易所接入。它们只依赖核心的服务面,
   # 不随核心发布,所以与 packages/ 分开放 —— 目录名就是「这是接入,不是内核」。
   - 'integrations/*'
