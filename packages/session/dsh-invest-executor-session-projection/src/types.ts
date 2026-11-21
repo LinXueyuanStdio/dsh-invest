@@ -39,3 +39,57 @@ export interface ClockProjectionState {
   readonly barCount: number;
   readonly asOfSeq: number;
 }
+
+export type OrderStatus = 'intent' | 'submitted' | 'ack' | 'partial' | 'filled' | 'canceled' | 'rejected' | 'expired' | 'unknown' | 'reconciled';
+
+export interface ReconcileDiff {
+  readonly field: string;
+  readonly local: string;
+  readonly external: string;
+}
+
+export interface OrderState {
+  readonly clientOrderId: string;
+  readonly executorId: string;
+  readonly accountId: string;
+  readonly mode: 'paper' | 'live';
+  readonly status: OrderStatus;
+  readonly qty: number;
+  readonly price: number;
+  readonly filledQty: number;
+  readonly venueOrderId?: string;
+  readonly diff: readonly ReconcileDiff[];
+  readonly asOfSeq: number;
+}
+
+export interface FillState {
+  readonly fillId: string;
+  readonly clientOrderId: string;
+  readonly executorId: string;
+  readonly accountId: string;
+  readonly mode: 'paper' | 'live';
+  readonly instrument: string;
+  readonly side: 'buy' | 'sell';
+  readonly qty: number;
+  readonly price: number;
+  readonly fee: number;
+  readonly source: 'session' | 'external' | 'reconciled';
+  readonly asOfSeq: number;
+}
+
+export interface PositionState {
+  readonly executorId: string;
+  readonly accountId: string;
+  readonly mode: 'paper' | 'live';
+  readonly instrument: string;
+  readonly qty: number;
+  readonly avg: number;
+  readonly source: 'fill' | 'snapshot';
+  readonly asOfSeq: number;
+}
+
+export interface TradeProjectionState {
+  readonly orders: Readonly<Record<string, OrderState>>;
+  readonly fills: Readonly<Record<string, FillState>>;
+  readonly positions: Readonly<Record<string, PositionState>>;
+}

@@ -1,0 +1,158 @@
+import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
+import type {
+  FillState,
+  OrderState,
+  OrderStatus,
+  PositionState,
+  ReconcileDiff,
+  TradeProjectionState,
+} from './types.ts';
+import { ProjectionError, foldEvents, type Projection } from './projection.ts';
+
+const ORDER_STATUSES: readonly OrderStatus[] = [
+  'intent', 'submitted', 'ack', 'partial', 'filled', 'canceled', 'rejected', 'expired', 'unknown', 'reconciled',
+];
+
+function record(value: unknown, detail: string): Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new ProjectionError('unknown', detail);
+  return value as Record<string, unknown>;
+}
+
+function string(value: unknown, detail: string): string {
+  if (typeof value !== 'string' || value === '') throw new ProjectionError('unknown', detail);
+  return value;
+}
+
+function number(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function mode(value: unknown): 'paper' | 'live' {
+  if (value !== 'paper' && value !== 'live') throw new ProjectionError('unknown', 'mode must be paper or live');
+  return value;
+}
+
+function positionKey(executorId: string, accountId: string, mode: 'paper' | 'live', instrument: string): string {
+  return `${executorId}|${accountId}|${mode}|${instrument}`;
+}
+
+function applyPosition(
+  positions: Record<string, PositionState>,
+  fill: FillState,
+): void {
+  const key = positionKey(fill.executorId, fill.accountId, fill.mode, fill.instrument);
+  const previous = positions[key];
+  const signed = fill.side === 'sell' ? -fill.qty : fill.qty;
+  const prevQty = previous?.qty ?? 0;
+  const prevAvg = previous?.avg ?? 0;
+  const nextQty = prevQty + signed;
+  let avg: number;
+  let source: PositionState['source'] = 'fill';
+  if (nextQty === 0) {
+    avg = 0;
+  } else if (previous?.source === 'snapshot' && Math.sign(prevQty) === Math.sign(nextQty)) {
+    avg = prevAvg;
+    source = 'snapshot';
+  } else if (prevQty === 0 || Math.sign(prevQty) !== Math.sign(nextQty)) {
+    avg = fill.price;
+  } else {
+    avg = (prevQty * prevAvg + signed * fill.price) / nextQty;
+  }
+  positions[key] = {
+    executorId: fill.executorId,
+    accountId: fill.accountId,
+    mode: fill.mode,
+    instrument: fill.instrument,
+    qty: nextQty,
+    avg,
+    source,
+    asOfSeq: fill.asOfSeq,
+  };
+}
+
+function apply(state: TradeProjectionState, event: ExecutorEvent): TradeProjectionState {
+  if (event.type.startsWith('order/')) {
+    const data = record(event.data, 'order data must be an object');
+    const clientOrderId = string(data['clientOrderId'], 'order needs clientOrderId');
+    const existing = state.orders[clientOrderId];
+    if (existing?.status === 'unknown' && event.type !== 'order/reconciled') return state;
+    const rawStatus = event.type === 'order/reconciled' ? 'reconciled' : data['status'];
+    if (typeof rawStatus !== 'string' || !ORDER_STATUSES.includes(rawStatus as OrderStatus)) {
+      throw new ProjectionError('unknown', `order status ${String(rawStatus)} is invalid`);
+    }
+    const diff = event.type === 'order/reconciled' && Array.isArray(data['diff'])
+      ? data['diff'] as ReconcileDiff[]
+      : existing?.diff ?? [];
+    const order: OrderState = {
+      clientOrderId,
+      executorId: string(data['executorId'] ?? existing?.executorId, 'order needs executorId'),
+      accountId: string(data['accountId'] ?? existing?.accountId, 'order needs accountId'),
+      mode: mode(data['mode'] ?? existing?.mode),
+      status: rawStatus as OrderStatus,
+      qty: number(data['qty'], existing?.qty ?? 0),
+      price: number(data['price'], existing?.price ?? 0),
+      filledQty: number(data['filledQty'], existing?.filledQty ?? 0),
+      ...(typeof data['orderId'] === 'string' ? { venueOrderId: data['orderId'] } : existing?.venueOrderId === undefined ? {} : { venueOrderId: existing.venueOrderId }),
+      diff,
+      asOfSeq: event.seq,
+    };
+    return { ...state, orders: { ...state.orders, [clientOrderId]: order } };
+  }
+
+  if (event.type === 'fill/fill') {
+    const data = record(event.data, 'fill data must be an object');
+    const fillId = string(data['fillId'], 'fill needs fillId');
+    if (state.fills[fillId] !== undefined) return state;
+    const fill: FillState = {
+      fillId,
+      clientOrderId: string(data['clientOrderId'], 'fill needs clientOrderId'),
+      executorId: string(data['executorId'], 'fill needs executorId'),
+      accountId: string(data['accountId'], 'fill needs accountId'),
+      mode: mode(data['mode']),
+      instrument: string(data['instrument'], 'fill needs instrument'),
+      side: data['side'] === 'sell' ? 'sell' : 'buy',
+      qty: number(data['qty'], 0),
+      price: number(data['price'], 0),
+      fee: number(data['fee'], 0),
+      source: data['source'] === 'external' ? 'external' : data['source'] === 'reconciled' ? 'reconciled' : 'session',
+      asOfSeq: event.seq,
+    };
+    const positions: Record<string, PositionState> = { ...state.positions };
+    applyPosition(positions, fill);
+    const existingOrder = state.orders[fill.clientOrderId];
+    const orders = existingOrder === undefined || existingOrder.status === 'unknown'
+      ? state.orders
+      : { ...state.orders, [fill.clientOrderId]: { ...existingOrder, filledQty: existingOrder.filledQty + fill.qty, asOfSeq: event.seq } };
+    return { ...state, fills: { ...state.fills, [fillId]: fill }, positions, orders };
+  }
+
+  if (event.type === 'position/snapshot') {
+    const data = record(event.data, 'position snapshot data must be an object');
+    const executorId = string(data['executorId'], 'snapshot needs executorId');
+    const accountId = string(data['accountId'], 'snapshot needs accountId');
+    const m = mode(data['mode']);
+    const instrument = string(data['instrument'], 'snapshot needs instrument');
+    const key = positionKey(executorId, accountId, m, instrument);
+    const position: PositionState = {
+      executorId,
+      accountId,
+      mode: m,
+      instrument,
+      qty: number(data['qty'], 0),
+      avg: number(data['avg'], 0),
+      source: 'snapshot',
+      asOfSeq: event.seq,
+    };
+    return { ...state, positions: { ...state.positions, [key]: position } };
+  }
+  return state;
+}
+
+export const tradeProjection: Projection<TradeProjectionState> = {
+  initialState: () => ({ orders: {}, fills: {}, positions: {} }),
+  apply,
+};
+
+export function projectTrades(events: readonly ExecutorEvent[]): TradeProjectionState {
+  return foldEvents(tradeProjection, events);
+}
