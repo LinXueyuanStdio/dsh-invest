@@ -22,10 +22,9 @@ function idOk(id: string): boolean {
   return id !== '' && !id.includes('/') && !id.includes('\\') && !id.includes('\u0000') && !id.includes('..');
 }
 
-/** `<root>/--<project>--/<encoded id>`，或 `<root>/_no-cwd/<encoded id>`。 */
-export function sessionDirectory(root: string, project: string | null, executorSessionId: string): string {
+/** `<root>/--<project>--`，或 `<root>/_no-cwd`。 */
+export function projectDirectory(root: string, project: string | null): string {
   if (!isAbsolute(root)) throw new SessionPathError('invalid-root', root);
-  if (!idOk(executorSessionId)) throw new SessionPathError('invalid-id', executorSessionId);
   let projectSegment = '_no-cwd';
   if (project !== null) {
     if (project === '' || project.includes('\u0000') || project.includes('..')) {
@@ -33,8 +32,14 @@ export function sessionDirectory(root: string, project: string | null, executorS
     }
     projectSegment = `--${encodePathSegment(project)}--`;
   }
-  const base = resolve(root);
-  const directory = join(base, projectSegment, encodePathSegment(executorSessionId));
+  return join(resolve(root), projectSegment);
+}
+
+/** `<root>/--<project>--/<encoded id>`，或 `<root>/_no-cwd/<encoded id>`。 */
+export function sessionDirectory(root: string, project: string | null, executorSessionId: string): string {
+  if (!idOk(executorSessionId)) throw new SessionPathError('invalid-id', executorSessionId);
+  const base = projectDirectory(root, project);
+  const directory = join(base, encodePathSegment(executorSessionId));
   const prefix = base.endsWith(sep) ? base : base + sep;
   if (!directory.startsWith(prefix)) throw new SessionPathError('escape', directory);
   return directory;
