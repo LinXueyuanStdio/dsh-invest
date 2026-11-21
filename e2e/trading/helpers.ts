@@ -98,7 +98,7 @@ async function openInvestTab(page: Page): Promise<void> {
   // 指南里的入口按钮名字是「标题 + 描述」，所以不能按精确名匹配。
   const guide = page.locator('[data-sidebar-right-guide]');
   // 右侧栏只有一个「投资」tab；图表/自选/策略是它内部的一级页面。
-  const chartTab = /^(投资|Invest)(\s|$)/;
+  const chartTab = /投资|Invest/i;
   let invest = guide.getByRole('button', { name: chartTab }).first();
   if (await invest.count() === 0) {
     invest = page.getByRole('button', { name: chartTab }).first();
@@ -151,7 +151,7 @@ export async function openChart(page: Page): Promise<Locator> {
    * 还没有投资 tab 时，点 tab 条上的「投资」把它打开（旧行为保留）。
    */
   const strip = page.locator('[data-dockkit-strip]').first();
-  const chartTab = strip.getByRole('tab', { name: /^(投资|Invest)(\s|$)/ }).first();
+  const chartTab = strip.getByRole('tab', { name: /投资|Invest/i }).first();
   if (await chartTab.count() > 0) {
     await chartTab.click({ timeout: 8000 }).catch(() => {});
     if (await chart.isVisible().catch(() => false)) return chart;
