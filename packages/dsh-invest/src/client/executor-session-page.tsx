@@ -2,7 +2,7 @@ import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { createSessionUiState, reduceSessionUi, type SessionUiAction, type SessionUiState } from 'dsh-invest-executor-session-ui';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { ExecutorSessionSurface } from './executor-session.tsx';
-import { readExecutorSessionView, submitExecutorSessionAction } from './executor-session-api.ts';
+import { decideExecutorSessionApproval, readExecutorSessionView, submitExecutorSessionAction } from './executor-session-api.ts';
 import { loadDepthLevels } from './executor-depth.ts';
 import { withSessionHeader } from './session.ts';
 
@@ -43,20 +43,6 @@ export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSes
     return () => { alive = false; };
   }, [executorSessionId, nonce]);
 
-  if (error !== undefined) {
-    if (fallback !== undefined) return (
-      <>
-        <p className="dsh-invest-executor-session-page-error" role="status">迁移后的执行会话读取失败（{error}），当前显示旧详情。</p>
-        {fallback}
-      </>
-    );
-    return (
-      <div className="dsh-invest-executor-session-page-error" role="alert">
-        <p>执行会话读取失败：{error}</p>
-        <button type="button" onClick={() => setNonce((value) => value + 1)}>重试</button>
-      </div>
-    );
-  }
   useEffect(() => {
     if (view === undefined) return;
     for (const executor of view.executors) {
@@ -80,6 +66,21 @@ export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSes
       })();
     }
   }, [view, instruments]);
+
+  if (error !== undefined) {
+    if (fallback !== undefined) return (
+      <>
+        <p className="dsh-invest-executor-session-page-error" role="status">迁移后的执行会话读取失败（{error}），当前显示旧详情。</p>
+        {fallback}
+      </>
+    );
+    return (
+      <div className="dsh-invest-executor-session-page-error" role="alert">
+        <p>执行会话读取失败：{error}</p>
+        <button type="button" onClick={() => setNonce((value) => value + 1)}>重试</button>
+      </div>
+    );
+  }
 
   if (view === undefined || ui === undefined) {
     return <p className="dsh-invest-executor-session-page-loading">正在读取执行会话…</p>;
@@ -105,10 +106,17 @@ export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSes
         : { ...action, capabilities: { ...action.capabilities, instruments: list } };
     }),
   };
+  const onDecideApproval = (actionId: string, outcome: 'approved' | 'rejected'): void => {
+    setBusy(true);
+    void decideExecutorSessionApproval(executorSessionId, actionId, outcome)
+      .then(() => setNonce((value) => value + 1))
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
+      .finally(() => setBusy(false));
+  };
   const loadBook = (venue: string, instrument: string) => loadDepthLevels(fetch, venue, instrument);
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
-      <ExecutorSessionSurface view={surfaceView} ui={ui} onUi={onUi} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} />
+      <ExecutorSessionSurface view={surfaceView} ui={ui} onUi={onUi} onDecideApproval={onDecideApproval} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} />
     </div>
   );
 }

@@ -39,7 +39,7 @@ it('emits one replace then strictly increasing patches and skips late/duplicate 
   ]);
   expect(patches[0]).toMatchObject({ title: '会话', asOfSeq: 2 });
   expect(patches[1]!.asOfSeq).toBe(3);
-  expect(Object.keys(patches[1]!).sort()).toEqual(['actions', 'approvals', 'asOfSeq', 'inbox']);
+  expect(Object.keys(patches[1]!).sort()).toEqual(['actions', 'activity', 'approvals', 'asOfSeq', 'inbox']);
   expect((patches[1] as { title?: string }).title).toBeUndefined();
   expect(patches.map((patch) => patch.asOfSeq)).toEqual([2, 3, 4, 5, 6]);
   expect(patches[2]).toMatchObject({
@@ -54,7 +54,7 @@ it('emits one replace then strictly increasing patches and skips late/duplicate 
     asOfSeq: 6,
     clock: { lastTickAt: 120_000, lastCause: 'bar', coalescedCount: 1, barCount: 2 },
   });
-  expect(Object.keys(patches[4]!).sort()).toEqual(['asOfSeq', 'clock']);
+  expect(Object.keys(patches[4]!).sort()).toEqual(['activity', 'asOfSeq', 'clock']);
 });
 
 it('rejects a malformed fromSeq and a missing session', async () => {
@@ -67,6 +67,22 @@ it('rejects a malformed fromSeq and a missing session', async () => {
 
 it('maps every event group to a section list', () => {
   expect(Object.keys(PATCH_SECTIONS).sort()).toEqual(
-    ['account', 'action', 'clock', 'fill', 'order', 'position', 'reconcile', 'session', 'title'],
+    ['account', 'action', 'clock', 'error', 'fill', 'link', 'market', 'order', 'position', 'reconcile', 'risk', 'session', 'step', 'title', 'turn', 'venue'],
   );
+});
+
+it('does not break the stream on risk, venue, or turn groups', async () => {
+  const api = createExecutorSessionApi({
+    bridge: bridgeOf([]),
+    sessions: sourceWith(recordOf([
+      event(1, 'turn/start', { turn: 1, trigger: { kind: 'clock', tickSeq: 1 } }),
+      event(2, 'risk/assess', { actionId: 'a1', verdict: 'allow', policy: 'human', deadline: 1 }),
+      event(3, 'venue/call', { requestId: 'r1', executorId: PERP, accountId: 'a-perp', mode: 'paper' }),
+      event(4, 'turn/end', { turn: 1, reason: 'heartbeat' }),
+    ])),
+    now: () => 0,
+  });
+  const frames: string[] = [];
+  for await (const frame of api.eventStream(header.executorSessionId)) frames.push(frame.type);
+  expect(frames).toEqual(['view/replace', 'view/patch', 'view/patch', 'view/patch']);
 });

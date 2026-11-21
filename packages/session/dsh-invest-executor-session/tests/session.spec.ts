@@ -48,3 +48,35 @@ test('open rejects a missing session as not-found', async () => {
     openExecutorSession({ executorSessionId: 'missing', persistence }),
   ).rejects.toMatchObject({ code: 'not-found' });
 });
+
+test('rejects action/rejected for an executor that is not in the header', async () => {
+  const persistence = createMemoryExecutorSessionPersistence();
+  const handle = await createExecutorSession({ header: sampleHeader('es_foreign'), persistence });
+  await expect(handle.append([{
+    seq: 1, time: 1762596180001, type: 'action/rejected',
+    data: { actionId: 'a1', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'acc-1' }, reason: 'no' },
+  }])).rejects.toMatchObject({ code: 'foreign-target' });
+  await handle.close();
+});
+
+test('all callers of close await the same writer close', async () => {
+  const base = createMemoryExecutorSessionPersistence();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const persistence = {
+    ...base,
+    async create(header: Parameters<typeof base.create>[0]) {
+      const writer = await base.create(header);
+      return { ...writer, close: async () => { await gate; await writer.close(); } };
+    },
+  };
+  const handle = await createExecutorSession({ header: sampleHeader('es_close'), persistence });
+  let secondDone = false;
+  const first = handle.close();
+  const second = handle.close().then(() => { secondDone = true; });
+  await Promise.resolve();
+  expect(secondDone).toBe(false);
+  release();
+  await Promise.all([first, second]);
+  expect(secondDone).toBe(true);
+});

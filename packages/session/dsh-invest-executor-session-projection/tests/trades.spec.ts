@@ -53,3 +53,18 @@ it('lets a position snapshot replace a fill-derived position, then accumulates l
   ]);
   expect(state.positions['paper:binance:usdm|a1|paper|BTCUSDT']).toMatchObject({ qty: 2.5, avg: 110, source: 'snapshot' });
 });
+
+it('derives fill instrument/side and advances filledQty from the order when the authoritative fill omits them', () => {
+  const state = projectTrades([
+    ev(1, 'action/call', {
+      actionId: 'a1', name: 'order.place', actor: 'human', admission: 'next-step',
+      target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' },
+      args: { clientOrderId: 'c1', instrument: 'BTCUSDT', side: 'buy', qty: 1, price: 100 },
+    }),
+    ev(2, 'order/submitted', { clientOrderId: 'c1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', status: 'submitted', orderId: 'venue-1', qty: 1, price: 100 }),
+    ev(3, 'fill/fill', { fillId: 'f1', orderId: 'venue-1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', qty: 1, price: 100, fee: 0.1, source: 'session' }),
+  ]);
+  expect(state.fills.f1).toMatchObject({ clientOrderId: 'c1', instrument: 'BTCUSDT', side: 'buy' });
+  expect(state.orders.c1).toMatchObject({ filledQty: 1, instrument: 'BTCUSDT', side: 'buy' });
+  expect(state.positions['paper:binance:usdm|a1|paper|BTCUSDT']).toMatchObject({ qty: 1, avg: 100 });
+});

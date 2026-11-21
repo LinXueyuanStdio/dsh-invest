@@ -20,6 +20,9 @@ export interface ExecutorSessionServiceOptions {
   readonly authorize?: PumpAuthorize;
   readonly risk?: RiskGate;
   readonly approval?: ApprovalGate;
+  readonly riskFor?: (handle: ExecutorSessionHandle) => RiskGate | undefined;
+  readonly approvalFor?: (handle: ExecutorSessionHandle) => ApprovalGate | undefined;
+  readonly decideApproval?: (executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean;
   readonly now?: () => number;
   readonly timers?: ClockTimers;
   readonly onError?: (executorSessionId: string, error: unknown) => void;
@@ -31,6 +34,7 @@ export interface ExecutorSessionService {
   open(executorSessionId: string): Promise<ExecutorSessionHandle | undefined>;
   close(executorSessionId: string): Promise<void>;
   composeOf(executorSessionId: string): ComposeExecutor | undefined;
+  decideApproval(executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected'): boolean;
   readonly runtime: ExecutorSessionRuntime;
   readonly size: number;
 }
@@ -59,6 +63,8 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     ...(options.authorize === undefined ? {} : { authorize: options.authorize }),
     ...(options.risk === undefined ? {} : { risk: options.risk }),
     ...(options.approval === undefined ? {} : { approval: options.approval }),
+    ...(options.riskFor === undefined ? {} : { riskFor: options.riskFor }),
+    ...(options.approvalFor === undefined ? {} : { approvalFor: options.approvalFor }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.timers === undefined ? {} : { timers: options.timers }),
     ...(options.onError === undefined ? {} : { onError: options.onError }),
@@ -117,6 +123,7 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       await handle.close();
     },
     composeOf: (id) => composes.get(id),
+    decideApproval: (executorSessionId, actionId, outcome) => options.decideApproval?.(executorSessionId, actionId, outcome) ?? false,
     runtime,
     get size() { return handles.size; },
   };

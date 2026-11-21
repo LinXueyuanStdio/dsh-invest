@@ -10,16 +10,28 @@ export type ExecutorViewEvent =
   | { readonly seq: number; readonly type: 'view/replace'; readonly view: ExecutorSessionView }
   | { readonly seq: number; readonly type: 'view/patch'; readonly patch: Partial<ExecutorSessionView> };
 
+/**
+ * 每个 first-class 组对 view 的影响。没有专属 view 字段的组也必须有条目：
+ * 缺一项会让 SSE 在真实日志出现 risk/venue/turn 时直接抛错断开。
+ * `activity` 由 eventStream 统一补进每个 patch，所以这里不重复列。
+ */
 export const PATCH_SECTIONS: Readonly<Record<string, readonly (keyof ExecutorSessionView)[]>> = {
   session: ['status'],
+  link: [],
+  turn: [],
+  step: [],
   clock: ['clock'],
-  title: ['title'],
+  market: [],
   action: ['actions', 'inbox', 'approvals'],
+  risk: ['approvals'],
+  venue: [],
   order: ['orders', 'portfolio'],
   fill: ['fills', 'orders', 'positions', 'portfolio'],
   position: ['positions', 'portfolio'],
   account: ['accounts', 'portfolio'],
   reconcile: ['reconcile'],
+  error: [],
+  title: ['title'],
 };
 
 export interface ExecutorSessionApi {
@@ -32,6 +44,34 @@ export interface ExecutorApiOptions {
   readonly bridge: ExecutorBridge;
   readonly sessions: ExecutorSessionSource;
   readonly now?: () => number;
+}
+
+const ACTIVITY_KEYS = [
+  'actionId', 'name', 'actor', 'admission', 'status', 'verdict', 'reason', 'policy', 'deadline',
+  'executorId', 'accountId', 'mode', 'instrument', 'qty', 'price', 'fee', 'clientOrderId', 'orderId',
+  'fillId', 'source', 'requestId', 'latencyMs', 'code', 'retryable', 'text', 'turn', 'step', 'cause',
+  'coalescedCount', 'barCount', 'pendingCount', 'currency', 'equity', 'cash', 'avg',
+] as const;
+
+/** activity 是 view model：只保留展示所需的标量，绝不把原始 args/整条日志放上 wire。 */
+function activityData(data: unknown): unknown {
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return {};
+  const source = data as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of ACTIVITY_KEYS) {
+    const value = source[key];
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') out[key] = value;
+  }
+  const target = source['target'];
+  if (target !== null && typeof target === 'object' && !Array.isArray(target)) {
+    const row = target as Record<string, unknown>;
+    out['target'] = {
+      ...(row['kind'] === 'compose' || row['kind'] === 'executor' ? { kind: row['kind'] } : {}),
+      ...(typeof row['executorId'] === 'string' ? { executorId: row['executorId'] } : {}),
+      ...(typeof row['accountId'] === 'string' ? { accountId: row['accountId'] } : {}),
+    };
+  }
+  return out;
 }
 
 function buildSessionView(input: {
@@ -50,7 +90,7 @@ function buildSessionView(input: {
     actions: input.actions as readonly ActionListingWithCapabilities[],
     snapshot: toProjectedSession(snapshot, input.header),
     now: input.now,
-    activity: input.events.map((event) => ({ seq: event.seq, time: event.time, type: event.type, data: event.data })),
+    activity: input.events.map((event) => ({ seq: event.seq, time: event.time, type: event.type, data: activityData(event.data) })),
   });
 }
 
@@ -100,7 +140,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         }
         const sections = PATCH_SECTIONS[groupOf(event.type as ExecutorEventType)];
         if (sections === undefined) throw new Error(`no patch sections for ${event.type}`);
-        const patch: Partial<ExecutorSessionView> = { asOfSeq: event.seq };
+        const patch: Partial<ExecutorSessionView> = { asOfSeq: event.seq, activity: view.activity };
         for (const section of sections) {
           (patch as Record<string, unknown>)[section] = view[section];
         }

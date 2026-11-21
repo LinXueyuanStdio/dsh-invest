@@ -14,6 +14,10 @@ export interface ExecutorSessionRuntimeOptions {
   readonly authorize?: PumpAuthorize;
   readonly risk?: RiskGate;
   readonly approval?: ApprovalGate;
+  /** 按会话给 risk gate（例如只有 human-approval 会话才 ask）。 */
+  readonly riskFor?: (handle: ExecutorSessionHandle) => RiskGate | undefined;
+  /** 按会话给 approval gate（人工审批中转）。 */
+  readonly approvalFor?: (handle: ExecutorSessionHandle) => ApprovalGate | undefined;
   readonly now?: () => number;
   readonly timers?: ClockTimers;
   readonly onError?: (executorSessionId: string, error: unknown) => void;
@@ -52,8 +56,8 @@ export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOpti
           series: () => options.series?.(handle) ?? [],
           ...(options.now === undefined ? {} : { now: options.now }),
           ...(options.authorize === undefined ? {} : { authorize: options.authorize }),
-          ...(options.risk === undefined ? {} : { risk: options.risk }),
-          ...(options.approval === undefined ? {} : { approval: options.approval }),
+          ...((options.riskFor?.(handle) ?? options.risk) === undefined ? {} : { risk: options.riskFor?.(handle) ?? options.risk }),
+          ...((options.approvalFor?.(handle) ?? options.approval) === undefined ? {} : { approval: options.approvalFor?.(handle) ?? options.approval }),
         });
         entries.set(handle.id, { clock, loop });
         if (!seed.terminal) {

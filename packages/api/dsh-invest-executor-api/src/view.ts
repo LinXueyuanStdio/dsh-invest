@@ -12,7 +12,7 @@ export interface ActionCapabilities {
   readonly priceUnit?: string;
   readonly quantityUnit?: 'coin' | 'quote' | 'share' | 'lot';
   readonly supportsTpSl?: boolean;
-  readonly orderTypes?: readonly ('market' | 'limit')[];
+  readonly orderTypes?: readonly string[];
   readonly priceLimit?: { readonly up: string; readonly down: string };
   readonly instruments?: readonly { readonly symbol: string; readonly label?: string }[];
 }

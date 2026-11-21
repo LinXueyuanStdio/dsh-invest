@@ -57,6 +57,8 @@ export interface OrderState {
   readonly qty: number;
   readonly price: number;
   readonly filledQty: number;
+  readonly instrument?: string;
+  readonly side?: 'buy' | 'sell';
   readonly venueOrderId?: string;
   readonly diff: readonly ReconcileDiff[];
   readonly asOfSeq: number;
@@ -68,8 +70,8 @@ export interface FillState {
   readonly executorId: string;
   readonly accountId: string;
   readonly mode: 'paper' | 'live';
-  readonly instrument: string;
-  readonly side: 'buy' | 'sell';
+  readonly instrument?: string;
+  readonly side?: 'buy' | 'sell';
   readonly qty: number;
   readonly price: number;
   readonly fee: number;
@@ -88,7 +90,13 @@ export interface PositionState {
   readonly asOfSeq: number;
 }
 
+export interface OrderIntent {
+  readonly instrument: string;
+  readonly side: 'buy' | 'sell';
+}
+
 export interface TradeProjectionState {
+  readonly intents: Readonly<Record<string, OrderIntent>>;
   readonly orders: Readonly<Record<string, OrderState>>;
   readonly fills: Readonly<Record<string, FillState>>;
   readonly positions: Readonly<Record<string, PositionState>>;

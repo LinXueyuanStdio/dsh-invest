@@ -36,9 +36,11 @@ function positionKey(executorId: string, accountId: string, mode: 'paper' | 'liv
   return `${executorId}|${accountId}|${mode}|${instrument}`;
 }
 
+type PositionFill = FillState & { readonly instrument: string; readonly side: 'buy' | 'sell' };
+
 function applyPosition(
   positions: Record<string, PositionState>,
-  fill: FillState,
+  fill: PositionFill,
 ): void {
   const key = positionKey(fill.executorId, fill.accountId, fill.mode, fill.instrument);
   const previous = positions[key];
@@ -62,7 +64,7 @@ function applyPosition(
     executorId: fill.executorId,
     accountId: fill.accountId,
     mode: fill.mode,
-    instrument: fill.instrument,
+    instrument: fill.instrument ?? '',
     qty: nextQty,
     avg,
     source,
@@ -71,6 +73,17 @@ function applyPosition(
 }
 
 function apply(state: TradeProjectionState, event: ExecutorEvent): TradeProjectionState {
+  if (event.type === 'action/call') {
+    const data = record(event.data, 'action data must be an object');
+    const args = data['args'] === null || typeof data['args'] !== 'object' || Array.isArray(data['args'])
+      ? undefined
+      : data['args'] as Record<string, unknown>;
+    const clientOrderId = typeof args?.['clientOrderId'] === 'string' ? args['clientOrderId'] : undefined;
+    const instrument = typeof args?.['instrument'] === 'string' ? args['instrument'] : undefined;
+    const side = args?.['side'] === 'buy' || args?.['side'] === 'sell' ? args['side'] : undefined;
+    if (clientOrderId === undefined || instrument === undefined || side === undefined) return state;
+    return { ...state, intents: { ...state.intents, [clientOrderId]: { instrument, side } } };
+  }
   if (event.type.startsWith('order/')) {
     const data = record(event.data, 'order data must be an object');
     const clientOrderId = string(data['clientOrderId'], 'order needs clientOrderId');
@@ -83,6 +96,7 @@ function apply(state: TradeProjectionState, event: ExecutorEvent): TradeProjecti
     const diff = event.type === 'order/reconciled' && Array.isArray(data['diff'])
       ? data['diff'] as ReconcileDiff[]
       : existing?.diff ?? [];
+    const intent = state.intents[clientOrderId];
     const order: OrderState = {
       clientOrderId,
       executorId: string(data['executorId'] ?? existing?.executorId, 'order needs executorId'),
@@ -92,6 +106,8 @@ function apply(state: TradeProjectionState, event: ExecutorEvent): TradeProjecti
       qty: number(data['qty'], existing?.qty ?? 0),
       price: number(data['price'], existing?.price ?? 0),
       filledQty: number(data['filledQty'], existing?.filledQty ?? 0),
+      ...(existing?.instrument ?? intent?.instrument) === undefined ? {} : { instrument: existing?.instrument ?? intent?.instrument },
+      ...(existing?.side ?? intent?.side) === undefined ? {} : { side: existing?.side ?? intent?.side },
       ...(typeof data['orderId'] === 'string' ? { venueOrderId: data['orderId'] } : existing?.venueOrderId === undefined ? {} : { venueOrderId: existing.venueOrderId }),
       diff,
       asOfSeq: event.seq,
@@ -103,19 +119,20 @@ function apply(state: TradeProjectionState, event: ExecutorEvent): TradeProjecti
     const data = record(event.data, 'fill data must be an object');
     const fillId = string(data['fillId'], 'fill needs fillId');
     if (state.fills[fillId] !== undefined) return state;
-    const orderId = typeof data['orderId'] === 'string' && data['orderId'] !== ''
-      ? data['orderId']
-      : string(data['clientOrderId'], 'fill needs orderId');
+    const venueOrderId = typeof data['orderId'] === 'string' && data['orderId'] !== '' ? data['orderId'] : undefined;
+    const matched = venueOrderId === undefined ? undefined : Object.values(state.orders).find((order) => order.venueOrderId === venueOrderId)
+      ?? state.orders[venueOrderId];
+    const orderId = matched?.clientOrderId ?? venueOrderId ?? string(data['clientOrderId'], 'fill needs orderId');
     const fill: FillState = {
       fillId,
       clientOrderId: orderId,
       executorId: string(data['executorId'], 'fill needs executorId'),
       accountId: string(data['accountId'], 'fill needs accountId'),
       mode: mode(data['mode']),
-      // 权威 fill 不携带 instrument/side；只有旧投影夹具带。缺 instrument 时不派生持仓，
-      // 持仓由 position/snapshot 提供，避免把 empty key 记成真实标的。
-      instrument: typeof data['instrument'] === 'string' ? data['instrument'] : '',
-      side: data['side'] === 'sell' ? 'sell' : 'buy',
+      // 权威 fill 不携带 instrument/side：先从已匹配的 order/intent 取；仍没有就保持空标的，
+      // 不把空 key 记成真实标的。持仓由 position/snapshot 提供。
+      ...(matched?.instrument ?? (typeof data['instrument'] === 'string' ? data['instrument'] : undefined)) === undefined ? {} : { instrument: matched?.instrument ?? data['instrument'] as string },
+      ...(matched?.side ?? (data['side'] === 'buy' || data['side'] === 'sell' ? data['side'] : undefined)) === undefined ? {} : { side: matched?.side ?? data['side'] as 'buy' | 'sell' },
       qty: number(data['qty'], 0),
       price: number(data['price'], 0),
       fee: number(data['fee'], 0),
@@ -123,11 +140,11 @@ function apply(state: TradeProjectionState, event: ExecutorEvent): TradeProjecti
       asOfSeq: event.seq,
     };
     const positions: Record<string, PositionState> = { ...state.positions };
-    if (fill.instrument !== '') applyPosition(positions, fill);
-    const existingOrder = state.orders[orderId];
+    if (fill.instrument !== undefined && fill.side !== undefined) applyPosition(positions, fill as PositionFill);
+    const existingOrder = matched ?? state.orders[orderId];
     const orders = existingOrder === undefined || existingOrder.status === 'unknown'
       ? state.orders
-      : { ...state.orders, [orderId]: { ...existingOrder, filledQty: existingOrder.filledQty + fill.qty, asOfSeq: event.seq } };
+      : { ...state.orders, [existingOrder.clientOrderId]: { ...existingOrder, filledQty: existingOrder.filledQty + fill.qty, asOfSeq: event.seq } };
     return { ...state, fills: { ...state.fills, [fillId]: fill }, positions, orders };
   }
 
@@ -154,7 +171,7 @@ function apply(state: TradeProjectionState, event: ExecutorEvent): TradeProjecti
 }
 
 export const tradeProjection: Projection<TradeProjectionState> = {
-  initialState: () => ({ orders: {}, fills: {}, positions: {} }),
+  initialState: () => ({ intents: {}, orders: {}, fills: {}, positions: {} }),
   apply,
 };
 

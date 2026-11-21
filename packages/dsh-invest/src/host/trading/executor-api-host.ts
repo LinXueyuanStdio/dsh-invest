@@ -26,6 +26,7 @@ export interface ExecutorApiHostOptions {
   readonly body?: () => Promise<unknown>;
   readonly newActionId?: () => string;
   readonly onError?: (error: unknown) => void;
+  readonly decideApproval?: (executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
 }
 
 export function createExecutorRouteHandler(
@@ -38,6 +39,22 @@ export function createExecutorRouteHandler(
   return async (request, response, route) => {
     if (route !== prefix && !route.startsWith(`${prefix}/`)) return false;
     try {
+      const approval = /^\/executor-sessions\/([^/]+)\/approvals\/([^/]+)$/.exec(route);
+      if (approval !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.decideApproval !== undefined) {
+        const body = await options.body?.();
+        const outcome = typeof body === 'object' && body !== null ? (body as { outcome?: unknown }).outcome : undefined;
+        if (outcome !== 'approved' && outcome !== 'rejected') {
+          response.statusCode = 400;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ code: 'bad-outcome', message: 'outcome 必须是 approved 或 rejected' }));
+          return true;
+        }
+        const decided = await options.decideApproval(decodeURIComponent(approval[1]!), decodeURIComponent(approval[2]!), outcome);
+        response.statusCode = decided ? 200 : 404;
+        response.setHeader('content-type', 'application/json; charset=utf-8');
+        response.end(JSON.stringify(decided ? { ok: true, outcome } : { code: 'approval-not-found', message: '没有等待中的审批' }));
+        return true;
+      }
       const reply = await dispatch({
         method: request.method ?? 'GET',
         path: `/dsh-invest${route}`,
