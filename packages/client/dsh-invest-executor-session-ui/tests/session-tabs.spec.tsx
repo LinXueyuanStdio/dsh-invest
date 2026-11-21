@@ -103,7 +103,9 @@ it('shows a tab registered after mount, renders its body on selection, and falls
     const emptyMore = shell.query('[data-more-trigger]') as HTMLButtonElement;
     expect(emptyMore).not.toBeNull();
     await flush(() => { emptyMore.click(); });
-    expect(shell.query('[data-more-empty]')).not.toBeNull();
+    const menu = shell.query('[data-more-menu]') as HTMLElement;
+    expect(menu.textContent).toContain('浏览更多插件');
+    expect(menu.textContent).toContain('创建你的插件');
     // 活动 id 还停在已撤销的页签上：正文必须回退到对话，不能落进最后那个内建分支。
     expect(shell.query('[data-plugin-session-tab]')).toBeNull();
     expect(shell.query('[data-chat]')).not.toBeNull();

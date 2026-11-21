@@ -39,3 +39,11 @@ export function IconEllipsisOutlineRegular({ size = 16 }: { readonly size?: numb
 export function IconCheckOutlineRegular({ size = 16, className }: { readonly size?: number; readonly className?: string }) {
   return <svg data-icon="check" width={size} height={size} className={className} aria-hidden="true" />;
 }
+
+export function IconPluginPinwheelOutlineRegular({ size = 16 }: { readonly size?: number }) {
+  return <svg data-icon="pinwheel" width={size} height={size} aria-hidden="true" />;
+}
+
+export function IconPlusOutlineRegular({ size = 16 }: { readonly size?: number }) {
+  return <svg data-icon="plus" width={size} height={size} aria-hidden="true" />;
+}

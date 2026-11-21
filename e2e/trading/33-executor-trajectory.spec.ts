@@ -225,6 +225,15 @@ test.describe('US-EXEC-TRAJECTORY 轨迹 tab 的诊断内容', () => {
 
     await page.screenshot({ path: testInfo.outputPath('us-exec-trajectory.png'), fullPage: true });
 
+    // More 菜单的固定两行：浏览更多插件 / 创建你的插件。
+    await shell.locator('[data-more-trigger]').click();
+    const moreMenu = page.locator('[data-more-menu]');
+    await expect(moreMenu).toBeVisible();
+    await expect(moreMenu).toContainText(/浏览更多插件|Browse more plugins/);
+    await expect(moreMenu).toContainText(/创建你的插件|Create your plugin/);
+    await page.screenshot({ path: testInfo.outputPath('us-exec-trajectory-more.png'), fullPage: true });
+    await page.keyboard.press('Escape');
+
     // 深色主题只验证 token 对（轨迹的分类色全部走 --ex-*，没有写死颜色）。
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.waitForTimeout(300);

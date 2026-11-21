@@ -75,7 +75,7 @@ import { adoptLandingPath } from './landing.ts';
 import { createOnboardingApi } from './onboarding-api.ts';
 import { attachOnboardingDraft, attachOnboardingRuntime } from './onboarding-host.tsx';
 import { installWsCarrier } from './ws-carrier.ts';
-import { setUiWorkspace, type UiWorkspaceFace } from './navigation.ts';
+import { setPluginNavigation, setUiWorkspace, type PluginNavigationFace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, SidebarRightTabsLike, SlotsLike, TabSessionProps } from './types.ts';
 
@@ -515,6 +515,12 @@ export function apply(ctx: ClientCtx): void {
   ctx.inject(['uiWorkspace'], (injected) => {
     setUiWorkspace(injected.get('uiWorkspace') as UiWorkspaceFace | undefined);
     return () => setUiWorkspace(undefined);
+  });
+
+  /* Plugins 列表导航:同样是可选服务，缺了只少一个菜单入口。 */
+  ctx.inject(['pluginNavigation'], (injected) => {
+    setPluginNavigation(injected.get('pluginNavigation') as PluginNavigationFace | undefined);
+    return () => setPluginNavigation(undefined);
   });
 
   /*
