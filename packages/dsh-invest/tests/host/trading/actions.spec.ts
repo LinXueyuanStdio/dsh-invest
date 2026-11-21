@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBroker } from '../../../src/host/actions/broker.ts';
 import { createActionRegistry, type ActionRegistry } from '../../../src/host/actions/registry.ts';
 import { registerTradingActions } from '../../../src/host/trading/actions.ts';
@@ -359,4 +359,30 @@ describe('display 通知:交易动作必须让前端刷新', () => {
       expect([name, info.class === 'display']).toEqual([name, false]);
     }
   });
+});
+
+it('routes paper/live session.create and start to the JSONL callbacks', async () => {
+  dispose();
+  const created = vi.fn(async (input: unknown) => ({ id: 'es_new', status: 'running', strategyId: (input as { strategyId: string }).strategyId }));
+  const isNew = vi.fn(async (id: string) => id === 'es_new');
+  registry = createActionRegistry();
+  dispose = registerTradingActions(registry, () => runtime, {
+    createNewExecutorSession: created as never,
+    isNewExecutorSession: isNew,
+  });
+  broker = createBroker({ hostActions: registry, clientActions: () => [], indicatorEngines: () => [] });
+
+  const reply = await broker.dispatch('session.create', {
+    strategyId: 'pf1', name: '中文名', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }],
+  }, {});
+  expect(reply.ok).toBe(true);
+  expect(created).toHaveBeenCalledWith(expect.objectContaining({
+    strategyId: 'pf1', name: '中文名',
+    execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
+  }));
+
+  const started = await broker.dispatch('session.start', { executorSessionId: 'es_new' }, {});
+  expect(started.ok).toBe(true);
+  if (started.ok) expect(started.result).toMatchObject({ id: 'es_new', status: 'running' });
+  expect(isNew).toHaveBeenCalledWith('es_new', expect.anything());
 });
