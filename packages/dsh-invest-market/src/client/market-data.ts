@@ -14,6 +14,20 @@
  * @module dsh-invest-market/client/market-data
  */
 
+/*
+ * 场景契约的载荷类型住在 `shared/scenes.ts`；这里保留转发，行情页的组件与测试
+ * 仍可以从 `client/market-data` 取，不需要一次性改所有 import。
+ */
+export type {
+  IndexId,
+  IndexQuote,
+  IndexQuotesPayload,
+  MarketBreadth,
+  MarketStatus,
+  TopCoinRow,
+  TopCoinsPayload,
+} from '../shared/scenes.ts';
+
 // ── sina:global ────────────────────────────────────────────────────────────
 
 export type GlobalAssetId =
@@ -37,30 +51,9 @@ export interface GlobalPayload {
 }
 
 // ── tencent:index-quotes ───────────────────────────────────────────────────
-
-export type IndexId = 'sse' | 'szse' | 'chinext' | 'star50';
-
-export type MarketStatus = 'preopen' | 'auction' | 'trading' | 'break' | 'closed';
-
-export interface IndexQuote {
-  readonly id: IndexId;
-  readonly ticker: string;
-  readonly price: number;
-  readonly previousClose: number;
-  readonly open: number;
-  readonly high: number;
-  readonly low: number;
-  readonly change: number;
-  readonly changePct: number;
-  readonly amount: number;
-  readonly marketTime: string;
-}
-
-export interface IndexQuotesPayload {
-  readonly marketStatus: MarketStatus;
-  readonly quotes: readonly IndexQuote[];
-  readonly unavailable: readonly IndexId[];
-}
+//
+// IndexId / MarketStatus / IndexQuote / IndexQuotesPayload 已搬到
+// `shared/scenes.ts`（应用场景契约的公开面），这里只做转发，旧 import 不受影响。
 
 // ── tencent:turnover ───────────────────────────────────────────────────────
 
@@ -75,12 +68,7 @@ export interface TurnoverPayload {
 }
 
 // ── eastmoney:breadth ──────────────────────────────────────────────────────
-
-export interface MarketBreadth {
-  readonly rising: number;
-  readonly falling: number;
-  readonly flat: number;
-}
+// MarketBreadth 在 `shared/scenes.ts`。
 
 // ── eastmoney:movers / capital-flow ────────────────────────────────────────
 
@@ -195,23 +183,7 @@ export interface EtfQuotesPayload {
 }
 
 // ── coingecko:top-coins ──────────────────────────────────────────────────
-
-/** 市值榜的一行。 */
-export interface TopCoinRow {
-  readonly id: string;
-  readonly symbol: string;
-  readonly name: string;
-  readonly rank: number;
-  readonly price: number;
-  readonly changePct24h: number;
-  readonly marketCap?: number;
-  readonly volume24h?: number;
-}
-
-/** `coingecko:top-coins` 的载荷。 */
-export interface TopCoinsPayload {
-  readonly rows: readonly TopCoinRow[];
-}
+// TopCoinRow / TopCoinsPayload 在 `shared/scenes.ts`。
 
 // ── coingecko:global-stats ───────────────────────────────────────────────
 
