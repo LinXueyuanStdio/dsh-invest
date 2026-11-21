@@ -690,10 +690,10 @@
           </button>
           <div class="account-menu" data-account-menu role="group" aria-label="选择要显示的账户" hidden>
             <div class="am-title">显示账户</div>
-            <label class="account-option"><input type="checkbox" checked data-account-toggle="binance"><span class="venue-icon">B</span><span class="ao-main"><span>Binance Perp</span><span class="ao-sub">acc-01 · U 本位</span></span><span class="ao-balance">$10,842.20</span></label>
-            <label class="account-option"><input type="checkbox" checked data-account-toggle="spot"><span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span><span class="ao-main"><span>Binance Spot</span><span class="ao-sub">acc-02 · 现货</span></span><span class="ao-balance">$12,450.00</span></label>
-            <label class="account-option"><input type="checkbox" checked data-account-toggle="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><span class="ao-main"><span>Longbridge</span><span class="ao-sub">HK-01 · 港股</span></span><span class="ao-balance">HK$42,500</span></label>
-            <label class="account-option"><input type="checkbox" checked data-account-toggle="ashare"><span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span><span class="ao-main"><span>华泰证券</span><span class="ao-sub">A-01 · A 股</span></span><span class="ao-balance">¥205,000</span></label>
+            <label class="account-option"><input type="checkbox" checked data-account-toggle="binance"><span class="venue-icon">B</span><span class="ao-main"><span>Binance Perp</span><span class="ao-sub">acc-01 · U 本位 · 模拟</span></span><span class="ao-balance">$10,842.20</span></label>
+            <label class="account-option"><input type="checkbox" checked data-account-toggle="spot"><span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span><span class="ao-main"><span>Binance Spot</span><span class="ao-sub">acc-02 · 现货 · 实盘</span></span><span class="ao-balance">$12,450.00</span></label>
+            <label class="account-option"><input type="checkbox" checked data-account-toggle="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><span class="ao-main"><span>Longbridge</span><span class="ao-sub">HK-01 · 港股 · 实盘</span></span><span class="ao-balance">HK$42,500</span></label>
+            <label class="account-option"><input type="checkbox" checked data-account-toggle="ashare"><span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span><span class="ao-main"><span>华泰证券</span><span class="ao-sub">A-01 · A 股 · 模拟</span></span><span class="ao-balance">¥205,000</span></label>
           </div>
         </div>
         <span class="session-badge" title="Agent Session #A12"><span class="dot" aria-hidden="true"></span>已连接到当前会话</span>
@@ -779,7 +779,7 @@
       <section class="pane" id="pane-trade" role="tabpanel" aria-labelledby="tab-trade" data-panel="trade" hidden>
         <div class="trade-head">
           <div class="trade-labels" data-trade-labels>
-            <span class="trade-label">模拟盘</span>
+            <span class="trade-label">混合</span>
             <span class="trade-label">人工审批</span>
             <span class="trade-label">已运行 09:31</span>
           </div>
@@ -989,7 +989,7 @@
                   <span class="venue-icon">B</span>
                   <div class="pos-account-main">
                     <div class="pos-account-name"><b>Binance Perp</b><span class="pos-acct">acc-01</span></div>
-                    <span class="pos-account-note">永续 · USDT</span>
+                    <span class="pos-account-note">永续 · 模拟 · USDT</span>
                   </div>
                   <div class="pos-account-balance"><span>权益 <b>$10,842.20</b></span><span>可用 <b>$9,912.40</b></span></div>
                 </header>
@@ -1021,7 +1021,7 @@
                   <span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span>
                   <div class="pos-account-main">
                     <div class="pos-account-name"><b>Binance Spot</b><span class="pos-acct">acc-02</span></div>
-                    <span class="pos-account-note">现货 · USDT</span>
+                    <span class="pos-account-note">现货 · 实盘 · USDT</span>
                   </div>
                   <div class="pos-account-balance"><span>权益 <b>$12,450.00</b></span><span>可用 <b>$9,240.50</b></span></div>
                 </header>
@@ -1053,7 +1053,7 @@
                   <span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span>
                   <div class="pos-account-main">
                     <div class="pos-account-name"><b>Longbridge</b><span class="pos-acct">HK-01</span></div>
-                    <span class="pos-account-note">港股 · HKD</span>
+                    <span class="pos-account-note">港股 · 实盘 · HKD</span>
                   </div>
                   <div class="pos-account-balance"><span>权益 <b>HK$42,500</b></span><span>可用 <b>HK$38,020</b></span></div>
                 </header>
@@ -1085,7 +1085,7 @@
                   <span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span>
                   <div class="pos-account-main">
                     <div class="pos-account-name"><b>华泰证券</b><span class="pos-acct">A-01</span></div>
-                    <span class="pos-account-note">A 股 · CNY</span>
+                    <span class="pos-account-note">A 股 · 模拟 · CNY</span>
                   </div>
                   <div class="pos-account-balance"><span>权益 <b>¥205,000</b></span><span>可用 <b>¥34,800</b></span></div>
                 </header>
@@ -1456,10 +1456,10 @@
             <div class="am-title">执行器</div>
             <label class="account-option executor-all-option"><input type="checkbox" data-executor-all><span class="ao-main"><span>全选</span><span class="ao-sub">选择 / 清空全部执行器</span></span><span class="ao-balance" data-executor-all-label>1 / 4</span></label>
             <div class="executor-menu-sep" aria-hidden="true"></div>
-            <label class="account-option"><input type="checkbox" checked data-executor-toggle="binance"><span class="venue-icon">B</span><span class="ao-main"><span>Binance Perp</span><span class="ao-sub">U 本位 · acc-01</span></span><span class="ao-balance">$10,842.20</span></label>
-            <label class="account-option"><input type="checkbox" data-executor-toggle="spot"><span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span><span class="ao-main"><span>Binance Spot</span><span class="ao-sub">现货 · acc-02</span></span><span class="ao-balance">$12,450.00</span></label>
-            <label class="account-option"><input type="checkbox" data-executor-toggle="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><span class="ao-main"><span>Longbridge</span><span class="ao-sub">港股 · HK-01</span></span><span class="ao-balance">HK$42,500</span></label>
-            <label class="account-option"><input type="checkbox" data-executor-toggle="ashare"><span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span><span class="ao-main"><span>华泰证券</span><span class="ao-sub">A 股 · A-01</span></span><span class="ao-balance">¥205,000</span></label>
+            <label class="account-option"><input type="checkbox" checked data-executor-toggle="binance"><span class="venue-icon">B</span><span class="ao-main"><span>Binance Perp</span><span class="ao-sub">U 本位 · 模拟 · acc-01</span></span><span class="ao-balance">$10,842.20</span></label>
+            <label class="account-option"><input type="checkbox" data-executor-toggle="spot"><span class="venue-icon" style="color:#5b9dff;background:color-mix(in srgb,#5b9dff 12%,var(--panel-3))">B</span><span class="ao-main"><span>Binance Spot</span><span class="ao-sub">现货 · 实盘 · acc-02</span></span><span class="ao-balance">$12,450.00</span></label>
+            <label class="account-option"><input type="checkbox" data-executor-toggle="longbridge"><span class="venue-icon" style="color:#e08a3c;background:color-mix(in srgb,#e08a3c 12%,var(--panel-3))">L</span><span class="ao-main"><span>Longbridge</span><span class="ao-sub">港股 · 实盘 · HK-01</span></span><span class="ao-balance">HK$42,500</span></label>
+            <label class="account-option"><input type="checkbox" data-executor-toggle="ashare"><span class="venue-icon" style="color:#d95c5c;background:color-mix(in srgb,#d95c5c 12%,var(--panel-3))">A</span><span class="ao-main"><span>华泰证券</span><span class="ao-sub">A 股 · 模拟 · A-01</span></span><span class="ao-balance">¥205,000</span></label>
           </div>
         </div>
         </div>
@@ -1691,9 +1691,9 @@
 
     const chatEvents = [
       mk('09:30', 'TURN', 'turn', 'Turn 1', { meta: '09:30 · session 建立', priority: 'high' }),
-      mk('09:30:01', 'SESS', 'session', 'session/created', { status: 'paper', tone: 'ok', meta: 'Binance 永续 + Longbridge 港股', body: '执行会话以模拟盘模式创建，包含两个执行器和两个账户。', priority: 'high' }),
+      mk('09:30:01', 'SESS', 'session', 'session/created', { status: 'mixed', tone: 'ok', meta: 'Binance Perp/Spot + Longbridge + 华泰 A 股', body: '执行会话以混合模式创建，包含 4 个执行器（3 个插件）和 4 个账户（2 模拟 + 2 实盘）。', priority: 'high' }),
       mk('09:30:02', 'SESS', 'session', 'session/connected', { status: '1:1', tone: 'ok', meta: '执行会话 #A12', body: '已连接到当前执行会话。', priority: 'high' }),
-      mk('09:30:03', 'SYS', 'sys', 'strategy/attached', { status: 'EMA 20/60', tone: '', meta: 'BTCUSDT · 0700.HK', body: '策略绑定到两个执行器；后续信号进入同一事件流。' }),
+      mk('09:30:03', 'SYS', 'sys', 'strategy/attached', { status: 'EMA 20/60', tone: '', meta: 'BTCUSDT · 0700.HK · 600519.SH', body: '策略绑定到 4 个执行器；后续信号进入同一事件流。' }),
       mk('09:30:05', 'OBS', 'observ', 'account/snapshot', { meta: 'Binance $10,842.20 · Longbridge HK$42,500', body: '启动快照：可用、持仓、挂单和权益。', priority: 'low' }),
       mk('09:31:00', 'YOU', 'action', '手动补仓 · BTCUSDT', { side: 'user', status: 'accepted', tone: 'ok', meta: 'Binance 永续 · 限价 · a-7f3a', body: '突破 68,300 后加 0.05 BTC，限价 68,420。', kv: [['side', 'BUY'], ['qty', '0.05 BTC'], ['limit', '68,420.0'], ['reduceOnly', 'false']], foot: ['查看动作', '复制理由'], account: 'binance', priority: 'high' }),
       mk('09:31:01', 'OBS', 'observ', 'market/observation', { meta: 'BTCUSDT · 1m · 68,420.5', kv: [['source', 'binance-ws'], ['bar', '10:02:00Z'], ['gap', 'no'], ['tick', '68,418.2']], priority: 'low', account: 'binance' }),
@@ -1845,7 +1845,7 @@
         filled: '已成交', FILLED: '已成交', REJECTED: '已拒绝', QUEUED: '排队中', armed: '已挂出', pass: '通过', long: '看多',
         running: '运行中', paused: '已暂停', rejected: '已拒绝', EXPIRED: '已过期', timeout: '超时',
         'retry 1/3': '重试 1/3', 'no diff': '无差异', '1 diff': '1 笔差异', ok: '正常',
-        paper: '模拟盘', completed: '已完成', '1:1': '已连接', '-$0.41': '-$0.41', 'EMA 20/60': 'EMA 20/60',
+        paper: '模拟盘', mixed: '混合', completed: '已完成', '1:1': '已连接', '-$0.41': '-$0.41', 'EMA 20/60': 'EMA 20/60',
       };
       return statuses[event.status] ?? event.status;
     };
