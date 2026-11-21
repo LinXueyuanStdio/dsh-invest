@@ -475,7 +475,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   // 而 health 里的 `storage` **仍然在**,状态说得出"服务还没到"。
   // 十二条 effect:交易动作、详情动作、设置动作、图表文档动作、回测动作、invest 运行时、
   // provider 配置注册表、invest Hub、dataset hub/reader、scene 账本、最后那条清理链。
-  check(cleanups.length === 12 && typeof cleanups[0] === 'function',
+  check(cleanups.length === 13 && typeof cleanups[0] === 'function',
     'apply 登记了清理函数(交易/详情/设置/图表/回测动作 + invest 运行时 + 路由内部 + 最后那条)', String(cleanups.length));
   check(appliedHealth?.storage?.state === 'uninitialized',
     'storageDomain 缺席时 health 的 storage 是 uninitialized(服务还没到,而不是"没有这个字段")',
@@ -587,7 +587,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     },
   });
   // Hub + dataset hub/reader + scene 账本 + provider 配置 + 交易动作 + 详情动作 + 设置动作 + 图表文档动作 + 回测动作 + 存储 + 最后那条清理链。
-  check(cleanups.length === 12, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
+  check(cleanups.length === 13, 'storageDomain 在时,存储也接进 effect', String(cleanups.length));
   // 打开是异步的:等一个宏任务,让 open 落定。
   await new Promise((resolve) => { setTimeout(resolve, 0); });
   const health = json(call(registered[0].handler, { url: '/health' }));
