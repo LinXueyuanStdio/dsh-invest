@@ -730,6 +730,19 @@ const CSS = `
   }
 }
 
+/* 自选右栏最窄时(约 250px):标签放上行、值放下行,值不再被挤成两三行。 */
+@container dsh-invest-instrument (max-width: 300px) {
+  .dsh-invest-detail-fact {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+    padding: 6px 0;
+  }
+
+  .dsh-invest-detail-fact dt {
+    font-size: 10.5px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-nav-editor-scrim,
   .dsh-invest-nav-editor-sheet {
@@ -16788,6 +16801,19 @@ const CSS = `
 @keyframes dsh-invest-onboarding-breathe {
   0%, 100% { transform: scaleY(1); }
   50% { transform: scaleY(0.72); }
+}
+
+/* 自选右栏最窄时(约 250px):标签放上行、值放下行,值不再被挤成两三行。 */
+@container dsh-invest-instrument (max-width: 300px) {
+  .dsh-invest-detail-fact {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+    padding: 6px 0;
+  }
+
+  .dsh-invest-detail-fact dt {
+    font-size: 10.5px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
