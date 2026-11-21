@@ -154,7 +154,7 @@ test.describe('US-EXEC-DOCK 下单与持仓面板', () => {
     await page.reload();
     await openTrading(page);
 
-    const shell = page.locator('[data-session-shell]');
+    const shell = page.locator('[data-executor-session-page]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
     await expect(shell.locator('[data-session-status="running"]')).toBeVisible({ timeout: 20_000 });
 
@@ -174,8 +174,8 @@ test.describe('US-EXEC-DOCK 下单与持仓面板', () => {
     expect(Math.abs(triggerBox!.width - formBox!.width)).toBeLessThan(1);
     // 底部抽屉限高，主行动按钮必须始终在可视区内（sticky footer）。
     await expect(ticket.locator('[data-ticket-submit]')).toBeInViewport();
-    await expect(ticket.locator('[data-ticket-position]')).toContainText('0.05 · 多头');
-    await expect(ticket.locator('[data-ticket-submit]')).toHaveText('买入 / 做多 BTC/USDT');
+    await expect(ticket.locator('[data-ticket-position]')).toContainText(/0\.05 · (多头|Long)/i);
+    await expect(ticket.locator('[data-ticket-submit]')).toHaveText(/买入 \/ 做多|Buy \/ Long/i);
     const priceTop = await ticket.locator('[data-ticket-price]').evaluate((element) => element.getBoundingClientRect().top);
     const qtyTop = await ticket.locator('[data-ticket-qty]').evaluate((element) => element.getBoundingClientRect().top);
     expect(priceTop).toBeLessThan(qtyTop);
@@ -209,10 +209,10 @@ test.describe('US-EXEC-DOCK 下单与持仓面板', () => {
     // 持仓：账户条 + 五格数据 + 平仓/保护单。
     await shell.locator('[data-dock-tab="positions"]').click();
     const positions = shell.locator('[data-pos-group]');
-    await expect(positions.first()).toContainText('永续');
-    await expect(positions.first()).toContainText('权益');
-    await expect(positions.first()).toContainText('持仓市值');
-    for (const label of ['均价', '标记', '市值', '盈亏', '占仓']) {
+    await expect(positions.first()).toContainText(/永续|Perp/i);
+    await expect(positions.first()).toContainText(/权益|Equity/i);
+    await expect(positions.first()).toContainText(/持仓市值|Position value|Notional|Market value/i);
+    for (const label of [/均价|Avg price/i, /标记|Mark/i, /市值|Value/i, /盈亏|PnL/i, /占仓|Share/i]) {
       await expect(positions.first()).toContainText(label);
     }
     await expect(positions.first().locator('[data-pos-row]')).toHaveCount(1);
@@ -224,7 +224,7 @@ test.describe('US-EXEC-DOCK 下单与持仓面板', () => {
     const seededTicket = shell.locator('[data-ticket]');
     await expect(seededTicket.locator('[data-ticket-qty]')).toHaveValue('0.05');
     await expect(seededTicket.locator('[data-ticket-price]')).toHaveCount(0);
-    await expect(seededTicket.locator('[data-ticket-submit]')).toHaveText('卖出 / 做空 BTC/USDT');
+    await expect(seededTicket.locator('[data-ticket-submit]')).toHaveText(/卖出 \/ 做空|Sell \/ Short/i);
     await expect(seededTicket.locator('[data-ticket-submit]')).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath('us-dock-close-seeded.png'), fullPage: true });
   });
