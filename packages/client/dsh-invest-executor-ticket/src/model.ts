@@ -1,0 +1,76 @@
+import type { ActionCapabilities, ActionView } from 'dsh-invest-executor-api';
+
+export type TicketKind = 'perp' | 'spot' | 'hk' | 'ashare';
+export type QuantityUnit = 'coin' | 'quote' | 'share' | 'lot';
+export type OrderSide = 'buy' | 'sell';
+export type OrderType = 'limit' | 'market';
+export type TicketCapability = ActionCapabilities;
+
+export interface TicketModel {
+  readonly kind: TicketKind;
+  readonly executorId: string;
+  readonly accountId: string;
+  readonly mode: 'paper' | 'live';
+  readonly pluginId: string;
+  readonly instruments: readonly { readonly symbol: string; readonly label?: string }[];
+  readonly quantityUnit: QuantityUnit;
+  readonly priceUnit: string;
+  readonly lotSize: number;
+  readonly tickSize: number;
+  readonly supportsTpSl: boolean;
+  readonly orderTypes: readonly OrderType[];
+  readonly priceLimit?: { readonly up: string; readonly down: string };
+}
+
+export class ExecutorTicketError extends Error {
+  constructor(readonly code: 'unsupported-kind' | 'missing-target' | 'missing-instruments' | 'mode-mismatch', message: string) {
+    super(`${code}: ${message}`);
+    this.name = 'ExecutorTicketError';
+  }
+}
+
+type VariantDefaults = Omit<TicketModel, 'executorId' | 'accountId' | 'mode' | 'pluginId' | 'instruments' | 'priceLimit'>;
+
+export const TICKET_VARIANTS: Readonly<Record<TicketKind, VariantDefaults>> = {
+  perp: { kind: 'perp', quantityUnit: 'coin', priceUnit: 'USDT', lotSize: 1, tickSize: 0.1, supportsTpSl: true, orderTypes: ['market', 'limit'] },
+  spot: { kind: 'spot', quantityUnit: 'coin', priceUnit: 'USDT', lotSize: 1, tickSize: 0.01, supportsTpSl: true, orderTypes: ['market', 'limit'] },
+  hk: { kind: 'hk', quantityUnit: 'share', priceUnit: 'HKD', lotSize: 100, tickSize: 0.01, supportsTpSl: true, orderTypes: ['market', 'limit'] },
+  ashare: { kind: 'ashare', quantityUnit: 'lot', priceUnit: 'CNY', lotSize: 100, tickSize: 0.01, supportsTpSl: true, orderTypes: ['market', 'limit'] },
+};
+
+function legalUnit(kind: TicketKind, unit: QuantityUnit | undefined, fallback: QuantityUnit): QuantityUnit {
+  if (unit === undefined) return fallback;
+  if (kind === 'perp' || kind === 'spot') return unit === 'coin' || unit === 'quote' ? unit : fallback;
+  if (kind === 'hk') return unit === 'share' || unit === 'lot' ? unit : fallback;
+  return 'lot';
+}
+
+/** 从 action view 派生单一品种的 ticket；不选择 executor，也不编 symbol。 */
+export function createTicketModel(action: ActionView, capability?: TicketCapability): TicketModel {
+  const kind = action.kind as TicketKind;
+  const defaults = TICKET_VARIANTS[kind];
+  if (defaults === undefined) throw new ExecutorTicketError('unsupported-kind', action.kind);
+  if (action.target.kind !== 'executor') throw new ExecutorTicketError('missing-target', 'ticket needs an executor target');
+  if (action.mode !== 'paper' && action.mode !== 'live') throw new ExecutorTicketError('mode-mismatch', String(action.mode));
+  const cap = capability ?? action.capabilities;
+  const instruments = cap?.instruments ?? action.capabilities?.instruments ?? [];
+  if (instruments.length === 0) throw new ExecutorTicketError('missing-instruments', action.actionId);
+  const priceLimit = cap?.priceLimit !== undefined && typeof cap.priceLimit.up === 'string' && typeof cap.priceLimit.down === 'string'
+    ? Object.freeze({ up: cap.priceLimit.up, down: cap.priceLimit.down })
+    : undefined;
+  return Object.freeze({
+    kind,
+    executorId: action.target.executorId,
+    accountId: action.target.accountId,
+    mode: action.mode,
+    pluginId: action.pluginId,
+    instruments: Object.freeze(instruments.map((instrument) => Object.freeze({ ...instrument }))),
+    quantityUnit: legalUnit(kind, cap?.quantityUnit, defaults.quantityUnit),
+    priceUnit: cap?.priceUnit ?? defaults.priceUnit,
+    lotSize: cap?.lotSize ?? defaults.lotSize,
+    tickSize: cap?.tickSize ?? defaults.tickSize,
+    supportsTpSl: cap?.supportsTpSl ?? defaults.supportsTpSl,
+    orderTypes: Object.freeze((cap?.orderTypes ?? defaults.orderTypes).filter((type): type is OrderType => type === 'market' || type === 'limit')),
+    ...(priceLimit === undefined ? {} : { priceLimit }),
+  });
+}
