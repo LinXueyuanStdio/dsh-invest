@@ -19,7 +19,7 @@ function venue(id: string): Venue {
   } as unknown as Venue;
 }
 
-function directoryOf(venues: readonly Venue[]): InvestDirectory {
+function directoryOf(venues: readonly Venue[], market?: string): InvestDirectory {
   return {
     list: () => [],
     venues: () => venues,
@@ -28,7 +28,11 @@ function directoryOf(venues: readonly Venue[]): InvestDirectory {
     resolveHistoryCandidates: () => venues,
     resolveCatalog: () => venues,
     resolveQuote: () => ({ kind: 'no-venue' }),
-    resolveInstrument: () => ({ venue: venues[0]!, ticker: 'X' }),
+    resolveInstrument: () => ({
+      venue: venues[0]!,
+      ticker: 'X',
+      ...(market === undefined ? {} : { market }),
+    }),
   } as unknown as InvestDirectory;
 }
 
@@ -121,5 +125,33 @@ describe('router bars 场景选择', () => {
     const result = await router.history({ instrument: 'X', timeframe: '1d' });
     expect(result).toMatchObject({ ok: false, code: 'upstream-error' });
     expect(bars).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('bars 市场拆分', () => {
+  it('同一标的的 stock 市场落在 bars:history:stock', async () => {
+    const a = venue('a');
+    const b = venue('b');
+    const planes: string[] = [];
+    const record: Array<{ plane: string; source: string }> = [];
+    const selection: BarSelection = {
+      order: (plane, sources) => {
+        planes.push(plane.id);
+        return sources.map((source) => source.source);
+      },
+      record: (plane, source) => { record.push({ plane: plane.id, source }); },
+      setIncumbent: () => {},
+    };
+    const router = createInvestRouter({
+      directory: directoryOf([a, b], 'stock'),
+      feed: {
+        bars: async () => ({ bars: [BAR], asOf: 1, sources: { lake: 0, cache: 0, upstream: 1 } }),
+        symbols: async () => [],
+      } as unknown as HostFeed,
+      selection,
+    });
+    await router.history({ instrument: 'X', timeframe: '1d' });
+    expect(planes).toEqual(['bars:history:stock']);
+    expect(record).toEqual([{ plane: 'bars:history:stock', source: 'a' }]);
   });
 });

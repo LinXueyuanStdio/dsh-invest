@@ -49,7 +49,7 @@ import type { InvestHub } from './hub/index.ts';
 import { velaTimeframe, type Timeframe } from '../../shared/invest/timeframe.ts';
 import {
   barSample,
-  BARS_SCENE,
+  barsSceneOf,
   noteBarAttempt,
   noteBarIncumbent,
   orderBarCandidates,
@@ -618,11 +618,13 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
     | { readonly ok: true; readonly resolved: ResolvedSeries; readonly result: FeedResult }
     | { readonly ok: false; readonly error: unknown }
   > => {
+    const plane = barsSceneOf(candidates[0]?.market);
     const ordered = orderBarCandidates(candidates, options.selection, {
       topic: barsTopicOf(q),
+      plane,
       ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
     });
-    const budget = BARS_SCENE.budgetMs ?? 5_000;
+    const budget = plane.budgetMs ?? 5_000;
     const overall = now();
     // 没有仲裁器 = 旧行为：只问目录第一个，不回退。
     const limit = options.selection === undefined ? 1 : 2;
@@ -641,6 +643,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
         }
         if (attemptedUpstream(result)) {
           noteBarAttempt(
+            plane,
             resolved.venue.id,
             barSample(started, at, 'ok', undefined, result.stale === true),
             options.selection,
@@ -650,14 +653,14 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
         if (index > 0) {
           const from = ordered[0]!.venue.id;
           const code = lastError instanceof FeedError ? lastError.code : 'upstream-error';
-          options.selection?.failover?.('bars:history', from, resolved.venue.id, code);
+          options.selection?.failover?.(plane.id, from, resolved.venue.id, code);
         }
         return { ok: true, resolved, result };
       } catch (error) {
         const at = now();
         const code = error instanceof FeedError ? error.code : 'upstream-error';
         if (code !== 'cancelled' && code !== 'not-covered' && code !== 'bad-args') {
-          noteBarAttempt(resolved.venue.id, barSample(started, at, 'error', code), options.selection);
+          noteBarAttempt(plane, resolved.venue.id, barSample(started, at, 'error', code), options.selection);
         }
         lastError = error;
         const elapsed = at - overall;

@@ -5,14 +5,14 @@ import type { Venue } from '../../../src/host/feed/index.ts';
 import type { SceneReport } from '../../../src/shared/invest/scene.ts';
 import type { ScenePlane, SceneSourceInput } from '../../../src/host/invest/scenes/arbiter.ts';
 
-function venue(id: string, history: boolean): Venue {
+function venue(id: string, history: boolean, markets: readonly string[] = ['stock']): Venue {
   return {
     id,
     provider: id,
     timeframes: history ? ['D'] : [],
     maxLimit: 100,
     notCoveredStatus: [],
-    ...(history ? { caps: { history: { markets: ['stock'], timeframes: ['1d'] } } } : {}),
+    ...(history ? { caps: { history: { markets, timeframes: ['1d'] } } } : {}),
   } as unknown as Venue;
 }
 
@@ -34,8 +34,32 @@ describe('barsReports', () => {
     }));
     const reports = barsReports(directory, { report }, '/ws/a');
     expect(reports).toHaveLength(1);
-    expect(reports[0]?.id).toBe('bars:history');
+    expect(reports[0]?.id).toBe('bars:history:stock');
     expect(report.mock.calls[0]?.[1].map((one) => one.source)).toEqual(['a', 'c']);
     expect(report.mock.calls[0]?.[2]).toBe('/ws/a');
+  });
+
+  test('按市场拆报告；没有声明市场的 venue 归到缺省场景', () => {
+    const directory = {
+      venues: () => [
+        venue('a', true, ['stock']),
+        venue('b', true, ['crypto']),
+        venue('c', true, []),
+      ],
+    } as unknown as Pick<InvestDirectory, 'venues'>;
+    const report = vi.fn((plane: ScenePlane, sources: readonly SceneSourceInput[]): SceneReport => ({
+      id: plane.id, version: plane.version, title: plane.title!, next: null, reason: null,
+      candidates: sources.map((source) => ({
+        source: source.source, weight: 0, n: 0, okRate: null, p50Ms: null,
+        excluded: false, blocked: false, lastError: null, lastSampleAt: null,
+      })),
+    }));
+    const reports = barsReports(directory, { report });
+    expect(reports.map((one) => one.id)).toEqual([
+      'bars:history:crypto', 'bars:history:stock', 'bars:history',
+    ]);
+    expect(report.mock.calls.map((call) => call[1].map((one) => one.source))).toEqual([
+      ['b'], ['a'], ['c'],
+    ]);
   });
 });
