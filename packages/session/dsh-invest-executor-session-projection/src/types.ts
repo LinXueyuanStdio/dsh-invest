@@ -21,6 +21,12 @@ export interface InboxItem {
   readonly time: number;
 }
 
+export interface InboxProjectionState {
+  readonly items: readonly InboxItem[];
+  readonly byExecutor: Readonly<Record<string, readonly InboxItem[]>>;
+  readonly compose: readonly InboxItem[];
+}
+
 export type ClockStatus = 'idle' | 'running' | 'stopped';
 
 export interface ClockProjectionState {
