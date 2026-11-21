@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { blockedWindows, readAttempts } from '../../../src/host/lake/attempts.ts';
 import { IntentsCorruptError, readIntents } from '../../../src/host/lake/intents.ts';
 import { ensureLake } from '../../../src/host/lake/init.ts';
 import { legacyObjectPath, migrateLegacyState } from '../../../src/host/lake/migrate-state.ts';
@@ -62,6 +63,36 @@ describe('lake legacy state migration', () => {
     // 源文件删掉，不再留 74 MB/几 MB 的 `.migrated` 副本。
     expect(await readdir(join(at, '_meta'))).toEqual([]);
     expect(await readdir(join(at, '_state'))).toContain('invest.sqlite');
+  });
+
+  it('历史 error 尝试：暂时性的删掉，其余转成 empty×3（不再有 error 行）', async () => {
+    const at = await fresh();
+    const series = 'binance:usdm:BTCUSDT:trade:1d';
+    const db = stateDbFor(at);
+    db.appendEvent({
+      type: 'attempt', intentId: 'in_1', seriesId: series, from: T0, to: T0 + 86_400_000,
+      at: T0, outcome: 'error', code: 'rate-limited', message: '上游请求正在退避，下一轮自动重试。',
+    });
+    db.appendEvent({
+      type: 'attempt', intentId: 'in_1', seriesId: series, from: T0, to: T0 + 86_400_000,
+      at: T0 + 1, outcome: 'error', code: '-1121', message: 'invalid symbol',
+    });
+
+    const warnings: string[] = [];
+    await migrateLegacyState(at, (message) => { warnings.push(message); });
+
+    const attempts = (await readAttempts(at)).filter((event) => event.type === 'attempt');
+    expect(attempts.some((event) => event.type === 'attempt' && event.outcome === 'error')).toBe(false);
+    // rate-limited 删掉；invalid symbol 变成 3 条带 code 的 empty，仍然一次迁移就挡住。
+    expect(attempts).toHaveLength(3);
+    expect(attempts.every((event) =>
+      event.type === 'attempt' && event.outcome === 'empty' && event.code === '-1121')).toBe(true);
+    expect(blockedWindows(attempts, series, 0)).toEqual([[T0, T0 + 86_400_000]]);
+    expect(warnings.some((message) => message.includes('历史 error 尝试'))).toBe(true);
+
+    // 幂等：再跑一次不新增行。
+    await migrateLegacyState(at);
+    expect((await readAttempts(at)).filter((event) => event.type === 'attempt')).toHaveLength(3);
   });
 
   it('幂等：没有旧文件时什么都不做', async () => {

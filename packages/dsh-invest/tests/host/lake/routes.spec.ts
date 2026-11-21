@@ -797,7 +797,7 @@ describe('lake 事实读接口', () => {
       from: FROM,
       to: TO,
       at: NOW - 10,
-      outcome: 'error',
+      outcome: 'empty',
       code: 'http-429',
       message: '请求过于频繁',
     });
@@ -831,7 +831,7 @@ describe('lake 事实读接口', () => {
     expect(settledView['detail']).toBe('全部完成');
     expect(settledView['lastAttempt']).toEqual({
       at: NOW - 10,
-      outcome: 'error',
+      outcome: 'empty',
       code: 'http-429',
       message: '请求过于频繁',
     });
@@ -844,7 +844,8 @@ describe('lake 事实读接口', () => {
     expect(runningView['lastAttempt']).toEqual({ at: NOW - 20, outcome: 'empty' });
 
     // 出站守卫的「正在退避」不是一次失败的尝试：更晚写入的 rate-limited 不顶掉 lastAttempt。
-    await appendAttempt(root, {
+    stateDbFor(root).appendEvent({
+      type: 'attempt',
       intentId: running.id,
       seriesId: seriesId('BBB'),
       from: FROM,
@@ -904,10 +905,19 @@ describe('lake 事实读接口', () => {
     const seriesId = (symbol: string): string => seriesIdOf({
       venue: 'binance', marketType: 'usdm', symbol, kind: 'trade', tf: '5m',
     });
-    // AAA：整段 fatal → 挡死；BBB：只空到 to 前 1 小时（empty×3）→ 还能下，不算挡死。
-    await appendAttempt(root, {
-      intentId: intent.id, seriesId: seriesId('AAA'), from: FROM, to: TO, at: NOW, outcome: 'error',
-    });
+    // AAA：整段 fatal（三次带 code 的 empty）→ 挡死；BBB：只空到 to 前 1 小时 → 还能下。
+    for (const at of [NOW, NOW + 1, NOW + 2]) {
+      await appendAttempt(root, {
+        intentId: intent.id,
+        seriesId: seriesId('AAA'),
+        from: FROM,
+        to: TO,
+        at,
+        outcome: 'empty',
+        code: 'fatal',
+        message: 'invalid symbol',
+      });
+    }
     for (const at of [NOW + 1, NOW + 2, NOW + 3]) {
       await appendAttempt(root, {
         intentId: intent.id, seriesId: seriesId('BBB'), from: FROM, to: TO - HOUR, at, outcome: 'empty',
@@ -938,14 +948,18 @@ describe('lake 事实读接口', () => {
       kinds: ['trade'],
       tfs: ['5m'],
     }, NOW);
-    await appendAttempt(emptyRoot, {
-      intentId: latest.intent.id,
-      seriesId: seriesIdOf({ venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '5m' }),
-      from: NOW,
-      to: NOW + DAY,
-      at: NOW,
-      outcome: 'error',
-    });
+    for (const at of [NOW, NOW + 1, NOW + 2]) {
+      await appendAttempt(emptyRoot, {
+        intentId: latest.intent.id,
+        seriesId: seriesIdOf({ venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '5m' }),
+        from: NOW,
+        to: NOW + DAY,
+        at,
+        outcome: 'empty',
+        code: 'fatal',
+        message: 'invalid symbol',
+      });
+    }
     const empty = fakeRes();
     await handleLakeRoute(req('GET', `/lake/series?intentId=${latest.intent.id}`), empty, '/lake/series', lakeDeps(emptyRoot, emptyCache));
     const emptyRow = JSON.parse(empty.body).series[0];
@@ -1157,14 +1171,18 @@ describe('lake 事实读接口', () => {
       kinds: ['trade'],
       tfs: ['5m'],
     }, NOW);
-    await appendAttempt(root, {
-      intentId: first.id,
-      seriesId: seriesIdOf({ venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '5m' }),
-      from: FROM,
-      to: TO,
-      at: NOW,
-      outcome: 'error',
-    });
+    for (const at of [NOW, NOW + 1, NOW + 2]) {
+      await appendAttempt(root, {
+        intentId: first.id,
+        seriesId: seriesIdOf({ venue: 'binance', marketType: 'usdm', symbol: 'AAA', kind: 'trade', tf: '5m' }),
+        from: FROM,
+        to: TO,
+        at,
+        outcome: 'empty',
+        code: 'fatal',
+        message: 'invalid symbol',
+      });
+    }
     const deps = lakeDeps(root, cache);
     const res = fakeRes();
     await handleLakeRoute(req('GET', '/lake/intents'), res, '/lake/intents', deps);

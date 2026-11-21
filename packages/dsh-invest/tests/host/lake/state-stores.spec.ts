@@ -351,18 +351,26 @@ describe('attempts', () => {
     expect(attemptsPath(root)).toBe(stateDbPath(root));
 
     await appendAttempt(root, attemptInput({ outcome: 'empty' }));
-    await appendAttempt(root, attemptInput({ outcome: 'error', code: '-1121', at: T0 + 1 }));
+    await appendAttempt(root, attemptInput({ outcome: 'bars', at: T0 + 1 }));
     await appendRetry(root, 'in_1', T0 + 2);
 
     const events = await readAttempts(root);
     expect(events).toEqual([
       emptyEvent(),
-      errorEvent(T0, T0 + TF, T0 + 1),
+      barsEvent(T0, T0 + TF, T0 + 1),
       retryEvent(T0 + 2),
     ]);
     // 一条事实一行，顺序就是写入顺序（`event.seq`）。
     expect(stateDbFor(root).events().map((event) => event.type)).toEqual(['attempt', 'attempt', 'retry']);
     expect(await readdir(join(root, '_state'))).toContain('invest.sqlite');
+  });
+
+  it('error 尝试拒绝落盘：上游错误只进日志', async () => {
+    const root = await tempRoot();
+    await expect(appendAttempt(root, attemptInput({ outcome: 'error', code: '-1121' })))
+      .rejects.toBeInstanceOf(TypeError);
+    // 拒绝发生在任何磁盘动作之前：没有库、没有行。
+    await expect(readdir(join(root, '_state'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('缺失时返回空数组；append 不删历史', async () => {
