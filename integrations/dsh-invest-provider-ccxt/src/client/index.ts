@@ -9,6 +9,7 @@
 
 import { SOURCES, timeframesOf } from '../shared/descriptor.ts';
 import type { CtxLike, InjectedCtxLike } from '../shared/context.ts';
+import { registerCcxtExecutorUi } from './executor-ui.tsx';
 
 /** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
 function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
@@ -69,6 +70,7 @@ export function chartRegistrations(): Parameters<ChartRegistryLike['register']>[
  */
 export function apply(ctx: CtxLike): void {
   const log = logOf(ctx, 'dsh-invest-provider-ccxt');
+  registerCcxtExecutorUi(ctx as CtxLike & { effect?: (fn: () => () => void, label?: string) => void });
   if (typeof ctx.inject !== 'function') {
     log.warn('ctx.inject 不可用,图表 provider 未注册');
     return;

@@ -20,6 +20,7 @@ import type {
   HomeCardsSlotName,
   HomeCardProps,
 } from 'dsh-invest-home/client/service';
+import { registerEastmoneyExecutorUi } from './executor-ui.tsx';
 import {
   CALENDAR_DATASET,
   CAPITAL_FLOW_DATASET,
@@ -196,6 +197,7 @@ function injectSlot<P>(
  */
 export function apply(ctx: ClientCtx): void {
   ensureStyles();
+  registerEastmoneyExecutorUi(ctx as ClientCtx & { effect?: (fn: () => () => void, label?: string) => void });
   const slots = slotsOf(ctx);
   if (slots === undefined) return;
   if (mounted.has(slots)) return;

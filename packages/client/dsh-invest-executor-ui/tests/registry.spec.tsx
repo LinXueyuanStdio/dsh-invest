@@ -33,3 +33,16 @@ it('renders a registered component with the expected props shape', () => {
   const html = renderToStaticMarkup(<Position />);
   expect(html).toContain('position');
 });
+
+it('resolves plugin prefixes and the global fallback', () => {
+  const disposePrefix = registerExecutorUi({ pluginId: 'ccxt.*', kind: 'spot', Ticket });
+  const disposeGlobal = registerExecutorUi({ pluginId: '*', PositionCard: Position });
+  try {
+    expect(resolveExecutorUi('ccxt.binance', 'spot').Ticket).toBe(Ticket);
+    expect(resolveExecutorUi('ccxt.binance', 'perp').Ticket).toBeUndefined();
+    expect(resolveExecutorUi('eastmoney.sh.etf', 'etf').PositionCard).toBe(Position);
+  } finally {
+    disposePrefix();
+    disposeGlobal();
+  }
+});
