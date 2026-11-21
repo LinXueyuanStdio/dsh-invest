@@ -2,7 +2,7 @@ import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { createSessionUiState, reduceSessionUi, type SessionUiAction, type SessionUiState } from 'dsh-invest-executor-session-ui';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { ExecutorSessionSurface } from './executor-session.tsx';
-import { decideExecutorSessionApproval, readExecutorSessionView, submitExecutorSessionAction } from './executor-session-api.ts';
+import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, submitExecutorSessionAction } from './executor-session-api.ts';
 import { loadDepthLevels } from './executor-depth.ts';
 import { withSessionHeader } from './session.ts';
 
@@ -113,10 +113,17 @@ export function ExecutorSessionPage({ executorSessionId, fallback }: ExecutorSes
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
       .finally(() => setBusy(false));
   };
+  const control = (action: 'pause' | 'resume' | 'stop'): void => {
+    setBusy(true);
+    void controlExecutorSession(executorSessionId, action)
+      .then(() => setNonce((value) => value + 1))
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
+      .finally(() => setBusy(false));
+  };
   const loadBook = (venue: string, instrument: string) => loadDepthLevels(fetch, venue, instrument);
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
-      <ExecutorSessionSurface view={surfaceView} ui={ui} onUi={onUi} onDecideApproval={onDecideApproval} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} />
+      <ExecutorSessionSurface view={surfaceView} ui={ui} onUi={onUi} onDecideApproval={onDecideApproval} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} />
     </div>
   );
 }
