@@ -9,7 +9,11 @@
  *
  * 这张表是进程内、幂等的；同一个键、同一个切面重复注册会抛错。
  *
+ * 执行会话页签是另一张表（`./session-tabs.ts`）：会话级、按命名空间 id 注册，
+ * 不按 `(pluginId, kind)` 解析。
+ *
  * @module dsh-invest-executor-ui
  */
 export * from './types.ts';
 export * from './registry.ts';
+export * from './session-tabs.ts';

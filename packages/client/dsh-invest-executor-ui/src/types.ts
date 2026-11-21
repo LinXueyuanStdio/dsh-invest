@@ -1,5 +1,7 @@
 import type { ComponentType } from 'react';
-import type { AccountView, ActionView, ExecutorView, OrderView, PositionView } from 'dsh-invest-executor-api';
+import type {
+  AccountView, ActionView, ExecutorSessionView, ExecutorView, OrderView, PositionView,
+} from 'dsh-invest-executor-api';
 
 /** 三种可替换的 executor UI 切面。 */
 export type ExecutorUiSlot = 'ticket' | 'position' | 'order';
@@ -95,4 +97,34 @@ export interface ResolvedExecutorUi {
   readonly Ticket?: ComponentType<TicketUiProps>;
   readonly PositionCard?: ComponentType<PositionCardUiProps>;
   readonly OrderCard?: ComponentType<OrderCardUiProps>;
+}
+
+
+/**
+ * 执行会话页签正文的入参。
+ *
+ * 只给只读投影：页签不提交、不轮询，也不持有会话状态；提交仍在 composer dock。
+ */
+export interface ExecutorSessionTabProps {
+  /** 当前会话快照。 */
+  readonly view: ExecutorSessionView;
+  /** 标题后账户筛选选中的账户；与对话/交易详情/记录页同一份。 */
+  readonly selectedAccountIds: readonly string[];
+}
+
+/**
+ * 一个注入到执行会话页签条的下游页签。
+ *
+ * 内建五页（对话/轨迹/交易详情/订单历史/成交历史）不经过这张表；它们没有冒号，
+ * 所以插件的命名空间 id 不会撞上。
+ */
+export interface ExecutorSessionTabContribution {
+  /** `<plugin>:<local>`，两段都是小写字母/数字/`-`，例如 `binance:depth`。 */
+  readonly id: string;
+  /** 页签文案；空串会被拒。 */
+  readonly label: string;
+  /** 升序；平手按注册顺序。内建为 0/10/20/30/40，缺省 100（排在内建之后）。 */
+  readonly order?: number;
+  /** 页签正文；切到它时由 session-ui 挂载。 */
+  readonly component: ComponentType<ExecutorSessionTabProps>;
 }
