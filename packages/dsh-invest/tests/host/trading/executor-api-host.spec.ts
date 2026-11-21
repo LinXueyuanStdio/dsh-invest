@@ -70,3 +70,30 @@ it('maps not-found to 404 and streams SSE frames with ids', async () => {
   expect(stream.out.body).toMatch(/^id: 1\ndata: /);
   expect(stream.out.body).toContain('"type":"view/replace"');
 });
+
+it('routes approval decisions, timeout policy, and session controls', async () => {
+  const api = await realApi();
+  const calls: string[] = [];
+  const decisions: unknown[] = [];
+  let body: unknown = {};
+  const handled = createExecutorRouteHandler({
+    api,
+    body: async () => body,
+    decideApproval: (id, actionId, outcome) => { calls.push(`decide:${id}:${actionId}`); decisions.push(outcome); return true; },
+    setApprovalPolicy: (id, actionId, policy) => { calls.push(`policy:${id}:${actionId}`); decisions.push(policy); return true; },
+    controlSession: (id, action) => { calls.push(`control:${id}:${action}`); return true; },
+  });
+  body = { outcome: 'approved' };
+  let out = response();
+  await handled({ method: 'POST', headers: {} }, out.res, '/executor-sessions/es_1/approvals/act-1');
+  expect(out.out.statusCode).toBe(200);
+  body = { policy: 'auto-accept' };
+  out = response();
+  await handled({ method: 'POST', headers: {} }, out.res, '/executor-sessions/es_1/approvals/act-1/policy');
+  expect(out.out.statusCode).toBe(200);
+  out = response();
+  await handled({ method: 'POST', headers: {} }, out.res, '/executor-sessions/es_1/pause');
+  expect(out.out.statusCode).toBe(200);
+  expect(calls).toEqual(['decide:es_1:act-1', 'policy:es_1:act-1', 'control:es_1:pause']);
+  expect(decisions).toEqual(['approved', 'auto-accept']);
+});
