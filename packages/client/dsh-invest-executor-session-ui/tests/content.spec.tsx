@@ -74,6 +74,20 @@ it('renders action, order, fill, and turn facts as cards instead of raw event na
   expect(compact).not.toContain('data-chat-fill');
 });
 
+it('does not draw an empty user bubble in balanced or compact', () => {
+  const view = sessionView();
+  for (const mode of ['balanced', 'compact'] as const) {
+    const chat = mount(<ChatView view={view} mode={mode} onMode={() => {}} />);
+    expect(chat.query('[data-kind="user"]')).not.toBeNull();
+    expect(chat.query('[data-kind="user"] .dsh-invest-executor-session-chat-bubble')).toBeNull();
+    chat.unmount();
+  }
+  // 详细模式保留 meta，所以同一条用户动作仍有气泡。
+  const detailed = mount(<ChatView view={view} mode="detailed" onMode={() => {}} />);
+  expect(detailed.query('[data-kind="user"] .dsh-invest-executor-session-chat-bubble')).not.toBeNull();
+  detailed.unmount();
+});
+
 it('renders an approval as one thread instead of duplicating title/status around it', () => {
   const base = sessionView();
   const html = renderToStaticMarkup(<ChatView view={base} mode="balanced" onMode={() => {}} />);
