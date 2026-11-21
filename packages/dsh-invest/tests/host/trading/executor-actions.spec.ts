@@ -35,7 +35,7 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
   const registry = createActionRegistry();
   const dispose = registerExecutorBridgeActions(registry, async () => api);
   expect(registry.list().map((action) => action.name)).toEqual([
-    'executor.sessions', 'executor.actions', 'executor.inbox', 'executor.create',
+    'executor.sessions', 'executor.snapshot', 'executor.actions', 'executor.inbox', 'executor.create',
     'executor.submit', 'executor.link', 'executor.unlink', 'executor.reconcile',
     'executor.pause', 'executor.resume', 'executor.stop',
   ]);
