@@ -826,14 +826,25 @@ try {
   else delete globalThis.document;
 }
 check(applyThrew === null, 'client apply 不抛错', String(applyThrew));
-check(styleTags.length === 1, '注入了 1 个 <style> 标签', String(styleTags.length));
-check(styleTags[0]?.id === 'dsh-invest-styles', 'style 标签 id 正确', String(styleTags[0]?.id));
+/**
+ * 主样式表与第三方覆盖表**刻意分开注入**:主标签的 textContent 必须逐字等于 CSS
+ * (tests 与下面的内容断言都读它),react-day-picker 的覆盖表因此单独一个标签。
+ * 所以这里的判据不是"只有一个 style",而是"主表恰好一个,且没有任何无名 style 漏进宿主"。
+ */
+const mainStyleTags = styleTags.filter((one) => one.id === 'dsh-invest-styles');
+check(mainStyleTags.length === 1, '注入且只注入 1 个主 <style> 标签', String(mainStyleTags.length));
 check(
-  typeof styleTags[0]?.textContent === 'string' && styleTags[0].textContent.includes('.dsh-invest-root'),
+  styleTags.every((one) => String(one.id).startsWith('dsh-invest')),
+  '注入的每个 <style> 都带 dsh-invest 前缀(第三方覆盖表也是)',
+  JSON.stringify(styleTags.map((one) => one.id)),
+);
+check(mainStyleTags[0]?.id === 'dsh-invest-styles', '主 style 标签 id 正确', String(mainStyleTags[0]?.id));
+check(
+  typeof mainStyleTags[0]?.textContent === 'string' && mainStyleTags[0].textContent.includes('.dsh-invest-root'),
   'style 内容含 .dsh-invest-root 作用域',
 );
 check(
-  typeof styleTags[0]?.textContent === 'string' && !/(^|\n)\s*body\s*\{/.test(styleTags[0].textContent),
+  typeof mainStyleTags[0]?.textContent === 'string' && !/(^|\n)\s*body\s*\{/.test(mainStyleTags[0].textContent),
   'style 里没有裸 body 选择器(不会污染宿主)',
 );
 
