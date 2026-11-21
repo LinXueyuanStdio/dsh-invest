@@ -71,6 +71,34 @@ it('maps every event group to a section list', () => {
   );
 });
 
+it('carries link, order, fill, account, position, and reconcile events without a raw log field', async () => {
+  const api = createExecutorSessionApi({
+    bridge: bridgeOf([]),
+    sessions: sourceWith(recordOf([
+      event(1, 'session/created', { status: 'created' }),
+      event(2, 'link/agent', { sessionId: 'agent-1' }),
+      event(3, 'order/ack', { executorId: PERP, accountId: 'a-perp', mode: 'paper', clientOrderId: 'c1', status: 'ack', qty: 1, price: 2 }),
+      event(4, 'fill/fill', { fillId: 'f1', orderId: 'c1', executorId: PERP, accountId: 'a-perp', mode: 'paper', qty: 1, price: 2, fee: 0, source: 'session' }),
+      event(5, 'account/snapshot', { executorId: PERP, accountId: 'a-perp', mode: 'paper', venue: 'binance', currency: 'USDT', balances: {}, cash: 10, equity: 12 }),
+      event(6, 'position/snapshot', { executorId: PERP, accountId: 'a-perp', mode: 'paper', instrument: 'BTCUSDT', qty: 1, avg: 2 }),
+      event(7, 'reconcile/drift', { executorId: PERP, accountId: 'a-perp', mode: 'paper', diff: [{ field: 'venue', local: 'ok', external: 'x' }], requiresAgent: true }),
+    ])),
+    now: () => 0,
+  });
+  const patches: Array<{ seq: number; keys: string[]; link?: unknown }> = [];
+  for await (const frame of api.eventStream(header.executorSessionId)) {
+    if (frame.type !== 'view/patch') continue;
+    patches.push({ seq: frame.seq, keys: Object.keys(frame.patch).sort(), ...((frame.patch as { link?: unknown }).link === undefined ? {} : { link: (frame.patch as { link?: unknown }).link }) });
+  }
+  expect(patches.map((patch) => patch.seq)).toEqual([2, 3, 4, 5, 6, 7]);
+  expect(patches[0]!.keys).toEqual(['activity', 'asOfSeq']);
+  expect(patches[1]!.keys).toEqual(['activity', 'asOfSeq', 'orders', 'portfolio']);
+  expect(patches[2]!.keys).toEqual(['activity', 'asOfSeq', 'fills', 'orders', 'portfolio', 'positions']);
+  expect(patches[3]!.keys).toEqual(['accounts', 'activity', 'asOfSeq', 'portfolio']);
+  expect(patches[4]!.keys).toEqual(['activity', 'asOfSeq', 'portfolio', 'positions']);
+  expect(patches[5]!.keys).toEqual(['activity', 'asOfSeq', 'reconcile']);
+});
+
 it('does not break the stream on risk, venue, or turn groups', async () => {
   const api = createExecutorSessionApi({
     bridge: bridgeOf([]),
