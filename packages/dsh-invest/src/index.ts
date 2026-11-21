@@ -33,7 +33,7 @@
  * @module dsh-invest
  */
 
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
@@ -150,6 +150,14 @@ import { createExchangeService, type ExchangeService } from './host/trading/exch
 import { readLegacyCredentials } from './host/trading/legacy-credentials.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
 import type { TradingAccount, ExecutorSession } from './shared/trading/index.ts';
+import { ExecutorRegistry as CoreExecutorRegistry } from 'dsh-invest-executor';
+import { createExecutorSessionApi, type ExecutorSessionApi } from 'dsh-invest-executor-api';
+import { createExecutorBridge } from 'dsh-invest-executor-bridge';
+import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
+import { createExecutorSessionService, createExecutorSessionSource, type ExecutorSessionService } from './host/trading/executor-session-service.ts';
+import { legacyFactoryOf, registerExecutionFactories, type ExecutionHost, type ExecutionKindRule } from './host/trading/executor-host.ts';
+import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
+import { createExecutorRouteHandler } from './host/trading/executor-api-host.ts';
 import { createEgressFetch, type EgressFetch } from './host/feed/egress.ts';
 import type { WakeupSink } from './host/trading/admission.ts';
 import { createFeedQuoteSource } from './host/watchlist/feed-quotes.ts';
@@ -522,6 +530,13 @@ export function isLoopback(req: HttpRequestLike): boolean {
 const MAX_BODY_BYTES = 1024 * 1024;
 
 /** 读完请求体的三种结论。 */
+const EXECUTION_KIND_RULES: readonly ExecutionKindRule[] = [
+  { pluginId: 'binance', marketType: 'usdm', kind: 'perp' },
+  { pluginId: 'binance', marketType: 'spot', kind: 'spot' },
+  { pluginId: 'longbridge', marketType: 'stock', kind: 'hk' },
+  { pluginId: 'huatai', marketType: 'stock', kind: 'ashare' },
+];
+
 type BodyResult =
   | { status: 'ok'; text: string }
   | { status: 'too-large' }
@@ -935,6 +950,8 @@ export interface InvestHandlerExtras {
    * 交易运行时。缺席时 `/trading/*` 回 503；接上时账户/Strategy/Executor Session/订单都走它。
    */
   trading?: (hints: WorkspaceHints) => TradingRuntime | Promise<TradingRuntime>;
+  /** 新的执行会话 HTTP 面；缺席时 `/executor-sessions*` 回 503。 */
+  executorSessions?: (hints: WorkspaceHints) => Promise<ExecutorSessionApi | undefined>;
   /**
    * 交易所 Key 服务。缺席时 `/trading/exchanges*` 回 503 —— 账户/数据源卡由它
    * 派生,不能在没有它的部署里假装成功。
@@ -2031,6 +2048,27 @@ export function createInvestHandler(
         service: extras.watchlist,
         resolveScope: extras.watchlistScope,
       });
+      return;
+    }
+    if (route === '/executor-sessions' || route.startsWith('/executor-sessions/')) {
+      const bodyPromise = method === 'POST' ? readBody(req) : undefined;
+      let body: unknown;
+      if (bodyPromise !== undefined) {
+        const parsed = await readJsonPayload(req, res, bodyPromise);
+        if (!parsed.ok) return;
+        body = parsed.payload;
+      }
+      const api = extras?.executorSessions === undefined ? undefined : await extras.executorSessions(sessionHintOf(req));
+      if (api === undefined) {
+        sendError(res, route, 503, 'not-implemented', '这个部署没有接执行会话。');
+        return;
+      }
+      const handled = await createExecutorRouteHandler({
+        api,
+        ...(body === undefined ? {} : { body: () => Promise.resolve(body) }),
+        newActionId: () => randomUUID(),
+      })(req, res as unknown as Parameters<ReturnType<typeof createExecutorRouteHandler>>[1], route);
+      if (!handled) sendError(res, route, 404, 'not-found', '未知的执行会话路由。');
       return;
     }
     if (route === '/trading' || route.startsWith('/trading/')) {
@@ -3427,6 +3465,81 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     await runtime.recover();
     return runtime;
   };
+  const executorPackages = new Map<string, { registry: CoreExecutorRegistry; host: ExecutionHost }>();
+  const executorServices = new Map<string, ExecutorSessionService>();
+  const executorApis = new Map<string, ExecutorSessionApi>();
+  const executorPackageFor = (root: string): { registry: CoreExecutorRegistry; host: ExecutionHost } => {
+    let entry = executorPackages.get(root);
+    if (entry === undefined) {
+      const registry = new CoreExecutorRegistry();
+      const host = registerExecutionFactories({
+        registry,
+        factories: executorsForRoot(root).factories(),
+        rules: EXECUTION_KIND_RULES,
+        instrumentIdOf: (venue, symbol) => investRuntime.instrumentIdOf(venue, symbol) ?? symbol,
+        onUnsupported: (id, reason) => { log.warn(`executor factory ${id} skipped:${reason}`); },
+      });
+      entry = { registry, host };
+      executorPackages.set(root, entry);
+    }
+    return entry;
+  };
+  const executorServiceFor = (root: string): ExecutorSessionService => {
+    let service = executorServices.get(root);
+    if (service === undefined) {
+      const pkg = executorPackageFor(root);
+      service = createExecutorSessionService({
+        persistence: createJsonlExecutorSessionPersistence({
+          root: join(root, '.dsh-invest', 'executor-sessions'), project: null,
+          onWarning: (message) => { log.warn(message); },
+        }),
+        registry: pkg.registry,
+        bind: pkg.host.bind,
+        market: createMarketObservationPort({ marks: (instrument) => barsCacheFor(root).marks(tickerOf(instrument)) }),
+        openExecution: async (entry) => {
+          const factory = legacyFactoryOf(executorsForRoot(root).factories(), EXECUTION_KIND_RULES, entry);
+          const trading = factory === undefined ? undefined : executorsForRoot(root).get(factory.id);
+          const { items } = await tradingRuntimeFor(root).accounts.read();
+          const tradingAccount = items.find((one) => one.id === entry.accountId);
+          if (trading === undefined || tradingAccount === undefined) throw new Error(`executor-missing: ${entry.executorId}`);
+          return { trading, tradingAccount };
+        },
+        now: () => Date.now(),
+        onError: (id, error) => { log.warn(`executor session ${id} attach 失败:${describeError(error)}`); },
+      });
+      executorServices.set(root, service);
+    }
+    return service;
+  };
+  const executorApiFor = async (root: string, id: string): Promise<ExecutorSessionApi> => {
+    const cached = executorApis.get(`${root}\u0000${id}`);
+    if (cached !== undefined) return cached;
+    const service = executorServiceFor(root);
+    await service.open(id);
+    const compose = service.composeOf(id);
+    const bridge = compose === undefined
+      ? { listActions: () => [], inbox: () => [], submit: async () => ({ ok: false as const, code: 'missing-target' as const, message: 'session is not attached' }) }
+      : createExecutorBridge(compose);
+    const api = createExecutorSessionApi({
+      bridge,
+      sessions: createExecutorSessionSource({ open: (executorSessionId) => service.open(executorSessionId) }),
+      now: () => Date.now(),
+    });
+    executorApis.set(`${root}\u0000${id}`, api);
+    return api;
+  };
+  const executorSessionsFor = async (hints: WorkspaceHints): Promise<ExecutorSessionApi> => {
+    const root = await resolveWorkspace.resolve({
+      ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
+      ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
+      ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
+    });
+    return {
+      async snapshot(id) { return (await executorApiFor(root, id)).snapshot(id); },
+      async submit(id, call) { return (await executorApiFor(root, id)).submit(id, call); },
+      async *eventStream(id, fromSeq) { yield* (await executorApiFor(root, id)).eventStream(id, fromSeq); },
+    };
+  };
   /* v8 ignore stop */
   const riskRules = createRiskRuleRegistry();
   riskRules.register(createFullAccessRule());
@@ -3928,6 +4041,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           onboarding: () => onboardingStore,
           skillAvailable: () => skillsAvailable,
           trading: tradingFor,
+          executorSessions: executorSessionsFor,
           exchanges: exchangesFor,
           instrumentIdOf: (venue, ticker) => investRuntime.instrumentIdOf(venue, ticker),
           updateCheck: (hints) => runtime.updateCheck(hints),
