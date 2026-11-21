@@ -83,21 +83,18 @@ function validateTargets(header: ExecutorSessionHeader, event: ExecutorEvent): v
   }
 
   if (event.type === 'action/rejected' && isPlain(event.data) && 'target' in event.data) {
-    try {
-      assertActionCall({
-        ...event.data,
-        actionId: '__target_check__',
-        name: '__target_check__',
-        actor: 'human',
-        admission: 'next-step',
-        args: {},
-      });
-    } catch (error) {
-      if (error instanceof SessionFormatError) throw new SessionLifecycleError('invalid-target', error.message, { cause: error });
-      throw error;
+    // action/rejected 的载荷是 { actionId, target, reason }，不是 ActionCall；
+    // 只校验 target 的归属，不能套 assertActionCall（它要求 name/actor/args）。
+    const target = event.data['target'];
+    if (target !== null && typeof target === 'object' && !Array.isArray(target)) {
+      const candidate = target as { kind?: unknown; executorId?: unknown; accountId?: unknown };
+      if (candidate.kind === 'executor' && typeof candidate.executorId === 'string') {
+        const entry = header.compose.executors.find((item) =>
+          item.executorId === candidate.executorId && item.accountId === candidate.accountId);
+        if (entry === undefined) throw foreign(`${candidate.executorId}/${String(candidate.accountId)}`);
+      }
     }
   }
-
   if (!isPlain(event.data)) return;
   const data = event.data;
   if (typeof data['executorId'] === 'string') {
@@ -114,6 +111,7 @@ function validateTargets(header: ExecutorSessionHeader, event: ExecutorEvent): v
 
 function makeHandle(state: HandleState): ExecutorSessionHandle {
   let queue: Promise<void> = Promise.resolve();
+  let closing: Promise<void> | undefined;
   return {
     id: state.writer.executorSessionId,
     header: state.writer.header,
@@ -162,9 +160,10 @@ function makeHandle(state: HandleState): ExecutorSessionHandle {
       await state.writer.flush();
     },
     async close() {
-      if (state.closed) return;
+      if (closing !== undefined) return closing;
       state.closed = true;
-      await state.writer.close();
+      closing = state.writer.close();
+      await closing;
     },
     async *events(options = {}) {
       const fromSeq = options.fromSeq ?? 0;

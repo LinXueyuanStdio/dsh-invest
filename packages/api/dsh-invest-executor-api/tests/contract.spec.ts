@@ -62,3 +62,23 @@ describe('executor api boundary', () => {
     ].sort());
   });
 });
+
+it('keeps activity to a display whitelist rather than raw event args', async () => {
+  const { createExecutorSessionApi } = await import('../src/api.ts');
+  const { bridgeOf, event, header, recordOf, sourceWith } = await import('./fixtures.ts');
+  const api = createExecutorSessionApi({
+    bridge: bridgeOf([]),
+    sessions: sourceWith(recordOf([
+      event(1, 'action/call', {
+        actionId: 'a1', name: 'order.place', actor: 'human', admission: 'next-step',
+        target: { kind: 'executor', executorId: header.compose.executors[0]!.executorId, accountId: header.compose.executors[0]!.accountId },
+        args: { apiSecret: 'do-not-leak', nested: { token: 'x' }, qty: 1, instrument: 'BTCUSDT' },
+      }),
+    ])),
+    now: () => 0,
+  });
+  const wire = JSON.stringify(await api.snapshot(header.executorSessionId));
+  expect(wire).not.toContain('do-not-leak');
+  expect(wire).not.toContain('apiSecret');
+  expect(wire).not.toContain('"nested"');
+});

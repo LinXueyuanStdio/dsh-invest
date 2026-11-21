@@ -23,7 +23,7 @@ export interface TicketModel {
 }
 
 export class ExecutorTicketError extends Error {
-  constructor(readonly code: 'unsupported-kind' | 'missing-target' | 'missing-instruments' | 'mode-mismatch', message: string) {
+  constructor(readonly code: 'unsupported-kind' | 'missing-target' | 'missing-instruments' | 'mode-mismatch' | 'unsupported-order-type', message: string) {
     super(`${code}: ${message}`);
     this.name = 'ExecutorTicketError';
   }
@@ -55,6 +55,11 @@ export function createTicketModel(action: ActionView, capability?: TicketCapabil
   const cap = capability ?? action.capabilities;
   const instruments = cap?.instruments ?? action.capabilities?.instruments ?? [];
   if (instruments.length === 0 && options.allowEmptyInstruments !== true) throw new ExecutorTicketError('missing-instruments', action.actionId);
+  const requestedTypes = cap?.orderTypes ?? defaults.orderTypes;
+  const unsupportedType = requestedTypes.find((type) => type !== 'market' && type !== 'limit');
+  if (unsupportedType !== undefined) {
+    throw new ExecutorTicketError('unsupported-order-type', `${action.pluginId}/${kind}: ${unsupportedType}`);
+  }
   const priceLimit = cap?.priceLimit !== undefined && typeof cap.priceLimit.up === 'string' && typeof cap.priceLimit.down === 'string'
     ? Object.freeze({ up: cap.priceLimit.up, down: cap.priceLimit.down })
     : undefined;
@@ -70,7 +75,7 @@ export function createTicketModel(action: ActionView, capability?: TicketCapabil
     lotSize: cap?.lotSize ?? defaults.lotSize,
     tickSize: cap?.tickSize ?? defaults.tickSize,
     supportsTpSl: cap?.supportsTpSl ?? defaults.supportsTpSl,
-    orderTypes: Object.freeze((cap?.orderTypes ?? defaults.orderTypes).filter((type): type is OrderType => type === 'market' || type === 'limit')),
+    orderTypes: Object.freeze(requestedTypes as readonly OrderType[]),
     ...(priceLimit === undefined ? {} : { priceLimit }),
   });
 }

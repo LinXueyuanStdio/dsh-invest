@@ -65,3 +65,7 @@ it('hides the price field for a market order and never fires submit while busy',
   (view.query('[data-ticket-submit]') as HTMLButtonElement).click();
   expect(submitted).toHaveLength(0);
 });
+
+it('rejects an unsupported capability order type instead of silently dropping it', () => {
+  expect(() => createTicketModel(actionView({ capabilities: { orderTypes: ['market', 'advanced'], instruments: [{ symbol: 'BTCUSDT' }] } }))).toThrowError(/unsupported-order-type/);
+});

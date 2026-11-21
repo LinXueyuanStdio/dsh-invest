@@ -155,6 +155,7 @@ import { createExecutorSessionApi, type ExecutorSessionApi } from 'dsh-invest-ex
 import { createExecutorBridge } from 'dsh-invest-executor-bridge';
 import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
 import { createExecutorSessionService, createExecutorSessionSource, type ExecutorSessionService } from './host/trading/executor-session-service.ts';
+import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
 import { legacyFactoryOf, registerExecutionFactories, type ExecutionHost, type ExecutionKindRule } from './host/trading/executor-host.ts';
 import { createMarketObservationPort } from './host/trading/market-observation-host.ts';
 import { createExecutorRouteHandler } from './host/trading/executor-api-host.ts';
@@ -954,6 +955,8 @@ export interface InvestHandlerExtras {
   trading?: (hints: WorkspaceHints) => TradingRuntime | Promise<TradingRuntime>;
   /** 新的执行会话 HTTP 面；缺席时 `/executor-sessions*` 回 503。 */
   executorSessions?: (hints: WorkspaceHints) => Promise<ExecutorSessionApi | undefined>;
+  /** 新执行会话的人工审批决定；缺席时 POST approvals 返回 404。 */
+  decideExecutorApproval?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   /**
    * 交易所 Key 服务。缺席时 `/trading/exchanges*` 回 503 —— 账户/数据源卡由它
    * 派生,不能在没有它的部署里假装成功。
@@ -2070,6 +2073,9 @@ export function createInvestHandler(
         ...(body === undefined ? {} : { body: () => Promise.resolve(body) }),
         newActionId: () => randomUUID(),
         onError: (error) => { log.warn(`executor session route failed:${describeError(error)}`); },
+        decideApproval: async (id, actionId, outcome: 'approved' | 'rejected') => extras?.decideExecutorApproval === undefined
+          ? false
+          : extras.decideExecutorApproval(sessionHintOf(req), id, actionId, outcome),
       })(req, res as unknown as Parameters<ReturnType<typeof createExecutorRouteHandler>>[1], route);
       if (!handled) sendError(res, route, 404, 'not-found', '未知的执行会话路由。');
       return;
@@ -3471,6 +3477,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const executorPackages = new Map<string, { registry: CoreExecutorRegistry; host: ExecutionHost }>();
   const executorServices = new Map<string, ExecutorSessionService>();
   const executorApis = new Map<string, ExecutorSessionApi>();
+  const executorApprovals = new Map<string, ExecutorApprovalBroker>();
   const executorPackageFor = (root: string): { registry: CoreExecutorRegistry; host: ExecutionHost } => {
     let entry = executorPackages.get(root);
     if (entry === undefined) {
@@ -3491,6 +3498,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     let service = executorServices.get(root);
     if (service === undefined) {
       const pkg = executorPackageFor(root);
+      let broker = executorApprovals.get(root);
+      if (broker === undefined) { broker = createExecutorApprovalBroker(); executorApprovals.set(root, broker); }
       service = createExecutorSessionService({
         persistence: createJsonlExecutorSessionPersistence({
           root: join(root, '.dsh-invest', 'executor-sessions'), project: null,
@@ -3498,6 +3507,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         }),
         registry: pkg.registry,
         bind: pkg.host.bind,
+        riskFor: (handle) => handle.header.risk.mode === 'human-approval'
+          ? () => ({ verdict: 'ask' as const, request: { policy: 'human', deadline: Date.now() + 120_000, summary: '下单前需要人工确认' } })
+          : undefined,
+        approvalFor: (handle) => broker!.gateFor(handle.id),
+        decideApproval: (id, actionId, outcome) => broker!.decide(id, actionId, outcome),
         market: createMarketObservationPort({ marks: (instrument) => barsCacheFor(root).marks(tickerOf(instrument)) }),
         openExecution: async (entry) => {
           const legacy = executorsForRoot(root);
@@ -4104,6 +4118,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           skillAvailable: () => skillsAvailable,
           trading: tradingFor,
           executorSessions: executorSessionsFor,
+          decideExecutorApproval: async (hints, id, actionId, outcome) => executorServiceFor(await resolveWorkspace.resolve(hints)).decideApproval(id, actionId, outcome),
           exchanges: exchangesFor,
           instrumentIdOf: (venue, ticker) => investRuntime.instrumentIdOf(venue, ticker),
           updateCheck: (hints) => runtime.updateCheck(hints),

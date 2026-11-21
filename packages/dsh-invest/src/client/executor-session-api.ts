@@ -16,6 +16,13 @@ export function readExecutorSessionView(executorSessionId: string): Promise<Exec
   return call(`/${encodeURIComponent(executorSessionId)}`);
 }
 
+export function decideExecutorSessionApproval(executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected'): Promise<unknown> {
+  return call(`/${encodeURIComponent(executorSessionId)}/approvals/${encodeURIComponent(actionId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ outcome }),
+  });
+}
+
 export function submitExecutorSessionAction(executorSessionId: string, action: ActionCall): Promise<unknown> {
   return call(`/${encodeURIComponent(executorSessionId)}/actions`, {
     method: 'POST',
