@@ -98,3 +98,22 @@ export function planTitleWrite(
   if (current.text === derived) return undefined;
   return { type: 'title/title', data: { text: derived, source: 'auto' } };
 }
+
+/** 唯一写入 seam：计划事件一次，否则返回最新文本。 */
+export async function appendSessionTitle(options: {
+  header: ExecutorSessionHeader;
+  events: readonly ExecutorEvent[];
+  append: (event: PendingTitleEvent) => Promise<void>;
+  strategyName?: string;
+}): Promise<string | undefined> {
+  const planned = planTitleWrite(
+    options.header,
+    options.strategyName === undefined ? undefined : { strategyName: options.strategyName },
+    options.events,
+  );
+  if (planned !== undefined) {
+    await options.append(planned);
+    return (planned.data as { text: string }).text;
+  }
+  return latestTitle(options.events)?.text;
+}
