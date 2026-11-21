@@ -97,3 +97,29 @@ it('routes approval decisions, timeout policy, and session controls', async () =
   expect(calls).toEqual(['decide:es_1:act-1', 'policy:es_1:act-1', 'control:es_1:pause']);
   expect(decisions).toEqual(['approved', 'auto-accept']);
 });
+
+it('routes link and unlink through the executor API', async () => {
+  const base = await realApi();
+  const calls: string[] = [];
+  const api = {
+    ...base,
+    async link(id: string, agentSessionId: string) { calls.push(`link:${id}:${agentSessionId}`); return true; },
+    async unlink(id: string) { calls.push(`unlink:${id}`); return true; },
+  };
+  let body: unknown = { agentSessionId: 'agent-1' };
+  const handled = createExecutorRouteHandler({ api, body: async () => body });
+
+  let out = response();
+  await handled({ method: 'POST', headers: {} }, out.res, '/executor-sessions/es_1/link');
+  expect(out.out.statusCode).toBe(200);
+
+  body = {};
+  out = response();
+  await handled({ method: 'POST', headers: {} }, out.res, '/executor-sessions/es_1/link');
+  expect(out.out.statusCode).toBe(400);
+
+  out = response();
+  await handled({ method: 'POST', headers: {} }, out.res, '/executor-sessions/es_1/unlink');
+  expect(out.out.statusCode).toBe(200);
+  expect(calls).toEqual(['link:es_1:agent-1', 'unlink:es_1']);
+});

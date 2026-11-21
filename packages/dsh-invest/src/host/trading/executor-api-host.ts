@@ -73,6 +73,30 @@ export function createExecutorRouteHandler(
         response.end(JSON.stringify(ok ? { ok: true } : { code: 'approval-not-found', message: '没有等待中的审批' }));
         return true;
       }
+      const link = /^\/executor-sessions\/([^/]+)\/link$/.exec(route);
+      if (link !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.api.link !== undefined) {
+        const body = await options.body?.();
+        const agentSessionId = typeof body === 'object' && body !== null ? (body as { agentSessionId?: unknown }).agentSessionId : undefined;
+        if (typeof agentSessionId !== 'string' || agentSessionId === '') {
+          response.statusCode = 400;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ code: 'bad-agent-session', message: 'agentSessionId 必须是非空字符串' }));
+          return true;
+        }
+        const linked = await options.api.link(decodeURIComponent(link[1]!), agentSessionId);
+        response.statusCode = linked ? 200 : 404;
+        response.setHeader('content-type', 'application/json; charset=utf-8');
+        response.end(JSON.stringify(linked ? { ok: true } : { code: 'link-failed', message: '没有这条执行会话' }));
+        return true;
+      }
+      const unlink = /^\/executor-sessions\/([^/]+)\/unlink$/.exec(route);
+      if (unlink !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.api.unlink !== undefined) {
+        const unlinked = await options.api.unlink(decodeURIComponent(unlink[1]!));
+        response.statusCode = unlinked ? 200 : 409;
+        response.setHeader('content-type', 'application/json; charset=utf-8');
+        response.end(JSON.stringify(unlinked ? { ok: true } : { code: 'invalid-state', message: '只有 paused/stopped 的执行会话能解除 link' }));
+        return true;
+      }
       const control = /^\/executor-sessions\/([^/]+)\/(pause|resume|stop)$/.exec(route);
       if (control !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.controlSession !== undefined) {
         const ok = await options.controlSession(decodeURIComponent(control[1]!), control[2] as 'pause' | 'resume' | 'stop');
