@@ -116,8 +116,12 @@
   .tab::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: transparent; }
   .tab[aria-selected="true"] { color: var(--text); }
   .tab[aria-selected="true"]::after { background: var(--green); }
-  .tab-chevron { display: inline-flex; margin-left: 4px; color: var(--dim); transition: transform .15s; }
-  .tab[aria-expanded="true"] .tab-chevron { transform: rotate(180deg); }
+  .chat-tab-group { display: inline-flex; align-items: center; }
+  .tab-chevron-btn { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--dim); }
+  .tab-chevron-btn:hover { color: var(--muted); background: var(--panel-2); }
+  .tab-chevron-btn:focus-visible { outline: 1.5px solid var(--line-2); outline-offset: 1px; }
+  .tab-chevron { display: inline-flex; color: var(--dim); transition: transform .15s; }
+  .tab-chevron-btn[aria-expanded="true"] .tab-chevron { transform: rotate(180deg); }
   .tab-mode-menu { position: fixed; z-index: 70; width: 208px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); box-shadow: var(--shadow); }
   .tab-mode-menu[hidden] { display: none; }
   .tab-mode-menu button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); text-align: left; }
@@ -581,7 +585,7 @@
   @media (min-width: 1001px) and (max-width: 1100px) {
     .opt-grid { grid-template-columns: 1fr; }
     .tpsl-fields { grid-template-columns: 1fr; }
-    .tabs { gap: 16px; }
+    .tabs { gap: 14px; }
   }
   @media (max-width: 1000px) {
     .app { grid-template-columns: 1fr; }
@@ -713,7 +717,10 @@
 
       <div class="tabs-row">
         <div class="tabs" role="tablist" aria-label="Executor Session 视图">
-        <button class="tab" type="button" role="tab" id="tab-chat" aria-selected="true" aria-controls="pane-chat" data-tab="chat" data-chat-mode-trigger aria-haspopup="menu" aria-expanded="false">对话<span class="tab-chevron" aria-hidden="true"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg></span></button>
+        <div class="chat-tab-group" data-chat-mode-anchor>
+          <button class="tab" type="button" role="tab" id="tab-chat" aria-selected="true" aria-controls="pane-chat" data-tab="chat">对话</button>
+          <button class="tab-chevron-btn" type="button" data-chat-mode-trigger aria-haspopup="menu" aria-expanded="false" aria-controls="chat-mode-menu" aria-label="对话显示模式" title="显示模式"><span class="tab-chevron" aria-hidden="true"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg></span></button>
+        </div>
         <button class="tab" type="button" role="tab" id="tab-traj" aria-selected="false" aria-controls="pane-traj" data-tab="traj">轨迹</button>
         <button class="tab" type="button" role="tab" id="tab-trade" aria-selected="false" aria-controls="pane-trade" data-tab="trade">交易详情</button>
         <button class="tab" type="button" role="tab" id="tab-history" aria-selected="false" aria-controls="pane-history" data-tab="history">订单历史</button>
@@ -721,7 +728,7 @@
         </div>
         <div class="tabs-actions"><button class="mini" type="button">暂停</button><button class="mini danger" type="button">停止</button></div>
       </div>
-      <div class="tab-mode-menu" data-chat-mode-menu role="menu" aria-label="对话显示模式" hidden>
+      <div class="tab-mode-menu" id="chat-mode-menu" data-chat-mode-menu role="menu" aria-label="对话显示模式" hidden>
         <button type="button" role="menuitemradio" data-chat-mode-option="detailed" aria-checked="false"><span class="mode-copy"><b>详细</b><small>全部事件和字段</small></span><span class="check" aria-hidden="true">✓</span></button>
         <button type="button" role="menuitemradio" data-chat-mode-option="balanced" aria-checked="true"><span class="mode-copy"><b>平衡</b><small>折叠过程，保留关键信息</small></span><span class="check" aria-hidden="true">✓</span></button>
         <button type="button" role="menuitemradio" data-chat-mode-option="compact" aria-checked="false"><span class="mode-copy"><b>精简</b><small>只看必要事件</small></span><span class="check" aria-hidden="true">✓</span></button>
@@ -2085,7 +2092,8 @@
       if (chatModeMenu === null || chatModeTrigger === null) return;
       syncChatModeMenu();
       chatModeMenu.hidden = false;
-      const rect = chatModeTrigger.getBoundingClientRect();
+      const anchor = document.querySelector('[data-chat-mode-anchor]') ?? chatModeTrigger;
+      const rect = anchor.getBoundingClientRect();
       const width = chatModeMenu.offsetWidth;
       const height = chatModeMenu.offsetHeight;
       const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8);
@@ -2339,7 +2347,10 @@
       dockTabs.forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.dockTab === name)));
       dockPanes.forEach((pane) => { pane.hidden = pane.dataset.dockPane !== name; });
     };
-    dockTabs.forEach((tab) => tab.addEventListener('click', () => activateDock(tab.dataset.dockTab)));
+    dockTabs.forEach((tab) => tab.addEventListener('click', () => {
+      activateDock(tab.dataset.dockTab);
+      if (dock?.classList.contains('collapsed')) setCollapsed(false);
+    }));
 
     const setCollapsed = (collapsed) => {
       if (dock === null) return;
