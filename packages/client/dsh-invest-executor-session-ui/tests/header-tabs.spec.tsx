@@ -23,6 +23,26 @@ it('renders five tabs without counts and keeps the chat text separate from the c
   expect(view.queryAll('[data-chat-mode-option]')).toHaveLength(3);
 });
 
+it('copies a digest and downloads the current view', async () => {
+  const writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  const createObjectURL = vi.fn(() => 'blob:preview');
+  const revokeObjectURL = vi.fn();
+  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
+  Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL });
+  const view = sessionView();
+  const ui = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), accountIds: view.accounts.map((a) => a.accountId) });
+  const header = mount(<SessionHeader view={view} ui={ui} onUi={() => {}} />);
+  await flush(() => { (header.query('[data-header-action="copy"]') as HTMLButtonElement).click(); });
+  expect(writeText).toHaveBeenCalledTimes(1);
+  expect(String(writeText.mock.calls[0]![0])).toContain('多市场组合');
+  expect(String(writeText.mock.calls[0]![0])).toContain('Binance');
+  await flush(() => { (header.query('[data-header-action="download"]') as HTMLButtonElement).click(); });
+  expect(createObjectURL).toHaveBeenCalledTimes(1);
+  expect(revokeObjectURL).toHaveBeenCalledWith('blob:preview');
+  header.unmount();
+});
+
 it('filters accounts without touching the executor selection', async () => {
   const onToggle = vi.fn();
   const view = mount(<AccountFilter accounts={[account('a1'), account('a2')]} selected={['a1']} onToggle={onToggle} onAll={() => {}} />);
