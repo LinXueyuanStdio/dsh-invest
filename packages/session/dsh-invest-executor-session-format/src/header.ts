@@ -11,6 +11,8 @@ export interface ComposedExecutorRef {
   readonly accountId: string;
   readonly venue: string;
   readonly accountRef: string;
+  /** paper 账户的起始现金；live 忽略。 */
+  readonly initialCash?: number;
 }
 
 /** 不可变的 executor session header。 */
@@ -29,6 +31,7 @@ const SECRET_KEY = /secret|token|api[_-]?key|password|passphrase|private[_-]?key
 const CONTROL = /[\u0000-\u001f]/;
 const TOP_KEYS = ['type', 'version', 'executorSessionId', 'createdAt', 'origin', 'clock', 'compose', 'risk'] as const;
 const EXECUTOR_KEYS = ['executorId', 'pluginId', 'kind', 'mode', 'accountId', 'venue', 'accountRef'] as const;
+const EXECUTOR_OPTIONAL_KEYS = ['initialCash'] as const;
 
 function invalid(detail: string): never {
   throw new SessionFormatError('invalid-header', detail);
@@ -69,9 +72,19 @@ function stringField(value: unknown, key: string, max = 200): string {
 
 function parseExecutor(value: unknown, index: number): ComposedExecutorRef {
   if (!isPlain(value)) invalid(`compose.executors[${String(index)}] must be a plain object`);
-  exactKeys(value, EXECUTOR_KEYS, `compose.executors[${String(index)}]`);
+  const allowed = new Set<string>([...EXECUTOR_KEYS, ...EXECUTOR_OPTIONAL_KEYS]);
+  for (const key of Object.keys(value)) {
+    if (!allowed.has(key)) invalid(`compose.executors[${String(index)}] has unknown key ${key}`);
+  }
+  for (const key of EXECUTOR_KEYS) {
+    if (!(key in value)) invalid(`compose.executors[${String(index)}] is missing ${key}`);
+  }
   const mode = value['mode'];
   if (mode !== 'paper' && mode !== 'live') invalid(`compose.executors[${String(index)}].mode must be paper or live`);
+  const initialCash = value['initialCash'];
+  if (initialCash !== undefined && (typeof initialCash !== 'number' || !Number.isFinite(initialCash) || initialCash < 0)) {
+    invalid(`compose.executors[${String(index)}].initialCash must be a non-negative number`);
+  }
   return Object.freeze({
     executorId: stringField(value['executorId'], `compose.executors[${String(index)}].executorId`),
     pluginId: stringField(value['pluginId'], `compose.executors[${String(index)}].pluginId`),
@@ -80,6 +93,7 @@ function parseExecutor(value: unknown, index: number): ComposedExecutorRef {
     accountId: stringField(value['accountId'], `compose.executors[${String(index)}].accountId`),
     venue: stringField(value['venue'], `compose.executors[${String(index)}].venue`),
     accountRef: stringField(value['accountRef'], `compose.executors[${String(index)}].accountRef`),
+    ...(initialCash === undefined ? {} : { initialCash }),
   });
 }
 

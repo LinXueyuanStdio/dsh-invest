@@ -38,7 +38,7 @@ it('subscribes by venue and position, seeds the first batch, then feeds new bars
   const streams: string[] = [];
   const market = createExecutorSessionMarket({
     live: () => live,
-    positionsOf: async (accountId) => accountId === 'a1' ? [{ instrumentId: 'BTCUSDT' }] : [],
+    positionsOf: async (_handle, executor) => executor.accountId === 'a1' ? [{ instrumentId: 'BTCUSDT' }] : [],
     onBar: (id, entry) => { bars.push({ id, bar: entry }); },
     onStream: (_id, event) => { streams.push(event.type); },
     refreshMs: 10_000_000,

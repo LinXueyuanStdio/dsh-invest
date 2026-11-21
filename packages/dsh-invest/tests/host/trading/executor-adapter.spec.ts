@@ -141,6 +141,20 @@ it('writes account and position snapshots after a fill when the executor support
   expect(appended[6]?.data).toMatchObject({ instrument: 'BTCUSDT', qty: 0.01, avg: 68000 });
 });
 
+it('persists the executor state after a fill when the executor owns a ledger', async () => {
+  const appended: PendingExecutorEvent[] = [];
+  const executor = adapt(legacy({
+    readState: () => ({ cash: 90, positions: { BTCUSDT: 1 } }),
+    snapshot: async () => ({ cash: 90, equity: 100, positions: [] }),
+  }), { append: async (event) => { appended.push(event); } });
+  await executor.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1', price: '10' }));
+  await executor.pumpOne();
+  expect(appended.find((event) => event.type === 'plugin:executor-state')?.data).toEqual({
+    executorId: 'paper:binance:usdm',
+    state: { cash: 90, positions: { BTCUSDT: 1 } },
+  });
+});
+
 it('rejects testnet and closes once', async () => {
   expect(() => adapt(legacy(), { mode: 'testnet' as never })).toThrow('unsupported-mode');
   const onClose = vi.fn();

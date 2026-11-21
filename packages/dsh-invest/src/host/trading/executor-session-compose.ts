@@ -16,6 +16,8 @@ export interface SessionSeed {
   readonly terminal: boolean;
   /** 用户显式暂停：保留 compose/market 但不派发 tick。 */
   readonly paused: boolean;
+  /** paper/live 执行器自己持有的账本快照；按 executorId 取最新一条 plugin 记录。 */
+  readonly executorStates: Readonly<Record<string, unknown>>;
 }
 
 export async function sessionSeedOf(handle: ExecutorSessionHandle): Promise<SessionSeed> {
@@ -34,12 +36,23 @@ export async function sessionSeedOf(handle: ExecutorSessionHandle): Promise<Sess
   const lastState = [...events].reverse().find((event) =>
     event.type === 'session/running' || event.type === 'session/paused'
     || event.type === 'session/stopped' || event.type === 'session/interrupted' || event.type === 'session/failed');
+  const executorStates: Record<string, unknown> = {};
+  for (const event of events) {
+    if (event.type !== 'plugin:executor-state') continue;
+    const data = event.data;
+    if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
+    const row = data as Record<string, unknown>;
+    if (typeof row['executorId'] === 'string' && row['executorId'] !== '' && 'state' in row) {
+      executorStates[row['executorId']] = row['state'];
+    }
+  }
   return {
     pending: snapshot.inbox.filter((item) => item.status === 'pending'),
     lastTickAt: snapshot.clock.lastTickAt ?? undefined,
     tickSeq,
     terminal: events.some((event) => event.type === 'session/stopped' || event.type === 'session/interrupted' || event.type === 'session/failed'),
     paused: lastState?.type === 'session/paused',
+    executorStates,
   };
 }
 
@@ -48,6 +61,7 @@ export interface SessionComposeOptions {
   readonly handle: ExecutorSessionHandle;
   openExecution(entry: ComposedExecutorRef): OpenedExecution | Promise<OpenedExecution>;
   readonly restore?: readonly ProjectedInboxItem[];
+  readonly restoreStates?: Readonly<Record<string, unknown>>;
   readonly bind?: (executorId: string, binding: SessionExecutorBinding) => () => void;
   readonly now?: () => number;
 }
@@ -69,6 +83,8 @@ export async function createSessionCompose(options: SessionComposeOptions): Prom
       kind: 'executor', executorId: entry.executorId, accountId: entry.accountId,
     });
     const opened = await options.openExecution(entry);
+    const state = options.restoreStates?.[entry.executorId];
+    if (state !== undefined) opened.trading.restoreState?.(options.handle.id, state);
     const unbind = options.bind?.(entry.executorId, {
       append, executorSessionId: options.handle.id, opened,
     });
