@@ -1,3 +1,4 @@
 export * from './contract.ts';
 export * from './action-set.ts';
 export * from './executor-inbox.ts';
+export * from './compose.ts';
