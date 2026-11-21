@@ -25,7 +25,7 @@ function fakeLoop() {
   return { loop, starts, bars, stops };
 }
 
-async function rig(options: { events?: Parameters<typeof handleOf>[0]; useRealLoop?: boolean } = {}) {
+async function rig(options: { events?: Parameters<typeof handleOf>[0]; useRealLoop?: boolean; onAttach?: (handle: unknown) => void; onDetach?: (id: string) => void } = {}) {
   const { handle, appended } = handleOf(options.events ?? []);
   const registry = new ExecutorRegistry();
   const host = registerExecutionFactories({ registry, factories: [legacyFactory()], rules: [{ pluginId: 'binance', marketType: 'usdm', kind: 'perp' }] });
@@ -37,6 +37,8 @@ async function rig(options: { events?: Parameters<typeof handleOf>[0]; useRealLo
     composeOf: () => compose as unknown as ComposeExecutor,
     market: { observe: async () => [] },
     now: time.now, timers: time.timers,
+    ...(options.onAttach === undefined ? {} : { onAttach: options.onAttach }),
+    ...(options.onDetach === undefined ? {} : { onDetach: options.onDetach }),
     ...(options.useRealLoop === true ? {} : { createLoop: () => fake.loop }),
   });
   return { runtime, handle, appended, compose, time, fake };
@@ -75,6 +77,35 @@ it('hands a bar to the loop and leaves the clock to the loop on release', async 
   expect(runtime.size).toBe(0);
   expect(runtime.clockOf('es_1')).toBeUndefined();
   expect(clock.status).toBe('idle');
+});
+
+it('notifies attach once and detach on release', async () => {
+  const attached: string[] = [];
+  const detached: string[] = [];
+  const { runtime, handle } = await rig({
+    onAttach: (entry) => { attached.push((entry as { id: string }).id); },
+    onDetach: (id) => { detached.push(id); },
+  });
+  await runtime.created(handle);
+  await runtime.created(handle);
+  expect(attached).toEqual(['es_1']);
+  await runtime.release('es_1');
+  await runtime.release('es_1');
+  expect(detached).toEqual(['es_1']);
+});
+
+it('does not attach a stopped session and does not detach what never attached', async () => {
+  const attached: string[] = [];
+  const detached: string[] = [];
+  const { runtime, handle } = await rig({
+    events: [event(1, 'session/created', {}), event(2, 'session/stopped', {})],
+    onAttach: (entry) => { attached.push((entry as { id: string }).id); },
+    onDetach: (id) => { detached.push(id); },
+  });
+  await runtime.opened(handle);
+  expect(attached).toEqual([]);
+  await runtime.release('es_1');
+  expect(detached).toEqual([]);
 });
 
 it('lets the real loop write clock/started and one tick per catch-up', async () => {

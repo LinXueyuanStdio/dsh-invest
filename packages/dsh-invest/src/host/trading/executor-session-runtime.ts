@@ -21,6 +21,10 @@ export interface ExecutorSessionRuntimeOptions {
   readonly now?: () => number;
   readonly timers?: ClockTimers;
   readonly onError?: (executorSessionId: string, error: unknown) => void;
+  /** loop 起来之后通知外部（行情订阅用它拿 header/持仓）。 */
+  readonly onAttach?: (handle: ExecutorSessionHandle) => void;
+  /** loop 停掉之后回收外部订阅。 */
+  readonly onDetach?: (executorSessionId: string) => void;
   readonly createLoop?: (deps: LoopDeps) => ExecutorLoop;
 }
 
@@ -35,7 +39,7 @@ export interface ExecutorSessionRuntime {
 }
 
 export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOptions): ExecutorSessionRuntime {
-  const entries = new Map<string, { clock: Clock; loop: ExecutorLoop }>();
+  const entries = new Map<string, { clock: Clock; loop: ExecutorLoop; attached: boolean }>();
   const attaching = new Map<string, Promise<void>>();
 
   async function attach(handle: ExecutorSessionHandle, catchUp: boolean): Promise<void> {
@@ -59,9 +63,11 @@ export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOpti
           ...((options.riskFor?.(handle) ?? options.risk) === undefined ? {} : { risk: options.riskFor?.(handle) ?? options.risk }),
           ...((options.approvalFor?.(handle) ?? options.approval) === undefined ? {} : { approval: options.approvalFor?.(handle) ?? options.approval }),
         });
-        entries.set(handle.id, { clock, loop });
-        if (!seed.terminal) {
+        const attached = !seed.terminal;
+        entries.set(handle.id, { clock, loop, attached });
+        if (attached) {
           loop.start(handle.header.clock.schedule, { catchUp, lastTickAt: seed.lastTickAt, tickSeq: seed.tickSeq });
+          options.onAttach?.(handle);
         }
       } catch (error) {
         entries.delete(handle.id);
@@ -86,6 +92,7 @@ export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOpti
       if (entry === undefined) return;
       entries.delete(executorSessionId);
       await entry.loop.stop('session-closed');
+      if (entry.attached) options.onDetach?.(executorSessionId);
     },
     get size() { return entries.size; },
     clockOf: (id) => entries.get(id)?.clock,

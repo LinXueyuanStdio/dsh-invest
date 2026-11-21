@@ -47,6 +47,16 @@ it('attaches one runtime per session and reuses the handle it already has', asyn
   expect(await service.open('missing')).toBeUndefined();
 });
 
+it('writes link/agent at create and lists the persisted summaries', async () => {
+  const service = rig([]);
+  const handle = await service.create(headerOf(), { agentSessionId: 'agent-1' });
+  const events = [];
+  for await (const event of handle.events()) events.push(event);
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({ type: 'link/agent', data: { sessionId: 'agent-1' } });
+  expect(await service.list()).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 1 }]);
+});
+
 it('re-opens a persisted session in a fresh registry and builds one compose', async () => {
   const persistence = createMemoryExecutorSessionPersistence();
   const options = {

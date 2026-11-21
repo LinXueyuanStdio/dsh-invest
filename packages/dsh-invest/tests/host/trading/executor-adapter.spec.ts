@@ -114,8 +114,13 @@ it('writes venue events through the injected writer only when pumped', async () 
   await executor.submit(call('order.place', { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '1', price: '1' }));
   expect(appended).toEqual([]);
   await executor.pumpOne();
-  expect(appended.map((event) => event.type)).toEqual(['venue/call', 'venue/result']);
+  expect(appended.map((event) => event.type)).toEqual([
+    'venue/call', 'order/intent', 'order/submitted', 'order/filled', 'fill/fill', 'venue/result',
+  ]);
   expect(appended[0]?.data).toMatchObject({ requestId: 'req-paper:binance:usdm-act-1', executorId: 'paper:binance:usdm', accountId: 'acc-1', mode: 'paper', actionId: 'act-1' });
+  expect(appended[1]?.data).toMatchObject({ clientOrderId: 'es_1-act-1', status: 'intent', qty: 1, price: 1 });
+  expect(appended[3]?.data).toMatchObject({ clientOrderId: 'es_1-act-1', status: 'filled', orderId: 'o-1' });
+  expect(appended[4]?.data).toMatchObject({ fillId: 'es_1-act-1:1', orderId: 'o-1', qty: 1, price: 1, fee: 0, source: 'session' });
 });
 
 it('rejects testnet and closes once', async () => {

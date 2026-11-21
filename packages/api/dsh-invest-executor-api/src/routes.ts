@@ -20,6 +20,7 @@ export interface ExecutorRouteRegistrar {
 }
 
 export const EXECUTOR_SESSION_ROUTES = {
+  collection: '/dsh-invest/executor-sessions',
   snapshot: '/dsh-invest/executor-sessions/:id',
   actions: '/dsh-invest/executor-sessions/:id/actions',
   stream: '/dsh-invest/executor-sessions/:id/stream',
@@ -61,6 +62,35 @@ export function createExecutorSessionRoutes(
   options: { newActionId?: () => string } = {},
 ): (request: ExecutorRouteRequest) => Promise<ExecutorRouteReply> {
   return async (request) => {
+    const pathname = request.path.split('?', 2)[0] ?? request.path;
+    if (pathname === EXECUTOR_SESSION_ROUTES.collection) {
+      if (request.method === 'GET') {
+        if (api.list === undefined) return fail(405, 'method-not-allowed', request.method);
+        return { ok: true, status: 200, body: await api.list() };
+      }
+      if (request.method === 'POST') {
+        if (api.create === undefined) return fail(405, 'method-not-allowed', request.method);
+        const body = request.body;
+        if (!plain(body) || !plain(body['header'])) return fail(400, 'bad-body', 'header is required');
+        if (body['agentSessionId'] !== undefined && typeof body['agentSessionId'] !== 'string') {
+          return fail(400, 'bad-body', 'agentSessionId must be a string');
+        }
+        try {
+          return {
+            ok: true,
+            status: 200,
+            body: await api.create({
+              header: body['header'] as never,
+              ...(typeof body['agentSessionId'] === 'string' ? { agentSessionId: body['agentSessionId'] } : {}),
+            }),
+          };
+        } catch (error) {
+          if (error instanceof ExecutorApiError) return fail(error.code === 'not-found' ? 404 : 400, error.code, error.message);
+          throw error;
+        }
+      }
+      return fail(405, 'method-not-allowed', request.method);
+    }
     const route = routeOf(request.path);
     if (route === undefined) return fail(404, 'unknown-route', request.path);
     const expected = route.kind === 'actions' ? 'POST' : 'GET';
@@ -116,6 +146,12 @@ export function createExecutorSessionRoutes(
 }
 
 export function registerExecutorSessionRoutes(registrar: ExecutorRouteRegistrar, api: ExecutorSessionApi): () => void {
+  const disposeList = registrar.get(EXECUTOR_SESSION_ROUTES.collection, async () => api.list?.() ?? []);
+  const disposeCreate = registrar.post(EXECUTOR_SESSION_ROUTES.collection, async ({ body }) => {
+    const routes = createExecutorSessionRoutes(api, { newActionId: () => crypto.randomUUID() });
+    const reply = await routes({ method: 'POST', path: EXECUTOR_SESSION_ROUTES.collection, body });
+    return reply.ok && 'body' in reply ? reply.body : reply;
+  });
   const disposeSnapshot = registrar.get(EXECUTOR_SESSION_ROUTES.snapshot, async ({ params }) => api.snapshot(params['id'] ?? ''));
   const disposeActions = registrar.post(EXECUTOR_SESSION_ROUTES.actions, async ({ params, body }) => {
     const routes = createExecutorSessionRoutes(api, { newActionId: () => crypto.randomUUID() });
@@ -125,6 +161,8 @@ export function registerExecutorSessionRoutes(registrar: ExecutorRouteRegistrar,
   const disposeStream = registrar.stream(EXECUTOR_SESSION_ROUTES.stream, ({ params, fromSeq }) =>
     toSseFrames(api.eventStream(params['id'] ?? '', fromSeq)));
   return () => {
+    disposeList();
+    disposeCreate();
     disposeSnapshot();
     disposeActions();
     disposeStream();

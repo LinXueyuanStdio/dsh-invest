@@ -61,6 +61,8 @@ it('registers only the three documented paths and disposes them', async () => {
   };
   const dispose = registerExecutorSessionRoutes(registrar, api());
   expect(registrar.paths).toEqual([
+    'GET /dsh-invest/executor-sessions',
+    'POST /dsh-invest/executor-sessions',
     'GET /dsh-invest/executor-sessions/:id',
     'POST /dsh-invest/executor-sessions/:id/actions',
     'STREAM /dsh-invest/executor-sessions/:id/stream',
@@ -70,6 +72,39 @@ it('registers only the three documented paths and disposes them', async () => {
     method: 'GET', path: '/dsh-invest/executor-sessions/es_1/unknown',
   });
   expect(unknown).toMatchObject({ ok: false, status: 404 });
+});
+
+it('lists and creates through the collection routes', async () => {
+  const base = api();
+  const created: unknown[] = [];
+  const routes = createExecutorSessionRoutes({
+    ...base,
+    async list() {
+      return [{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 4 }];
+    },
+    async create(input) {
+      created.push(input);
+      return base.snapshot('es_1');
+    },
+  });
+
+  const listed = await routes({ method: 'GET', path: '/dsh-invest/executor-sessions' });
+  expect(listed).toMatchObject({ ok: true, status: 200, body: [{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 4 }] });
+
+  const missing = await routes({ method: 'POST', path: '/dsh-invest/executor-sessions', body: { agentSessionId: 'a' } });
+  expect(missing).toMatchObject({ ok: false, status: 400, code: 'bad-body' });
+
+  const reply = await routes({
+    method: 'POST',
+    path: '/dsh-invest/executor-sessions',
+    body: { header, agentSessionId: 'agent-1' },
+  });
+  expect(reply).toMatchObject({ ok: true, status: 200, body: { executorSessionId: 'es_1' } });
+  expect(created[0]).toMatchObject({ agentSessionId: 'agent-1' });
+
+  const noCreate = createExecutorSessionRoutes({ ...base, list: undefined, create: undefined });
+  expect(await noCreate({ method: 'POST', path: '/dsh-invest/executor-sessions', body: { header } }))
+    .toMatchObject({ ok: false, status: 405 });
 });
 
 it('frames the same events it receives', async () => {
