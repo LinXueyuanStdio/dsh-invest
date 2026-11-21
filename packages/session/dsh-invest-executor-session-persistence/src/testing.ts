@@ -1,4 +1,10 @@
-import { parseExecutorSessionHeader, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import {
+  parseExecutorSessionHeader,
+  type ExecutorEvent,
+  type ExecutorSessionHeader,
+} from 'dsh-invest-executor-session-format';
+import type { ExecutorSessionPersistence } from './contract.ts';
 
 /** 所有 persistence 测试共用的有效 header；clock 是必填字段。 */
 export function sampleHeader(executorSessionId = 'es_1', createdAt = 1762596180000): ExecutorSessionHeader {
@@ -19,5 +25,110 @@ export function sampleHeader(executorSessionId = 'es_1', createdAt = 17625961800
       accountRef: 'vault:binance-paper-01',
     }] },
     risk: { mode: 'human-approval', limits: {} },
+  });
+}
+
+export interface ExecutorSessionPersistenceContractHarness {
+  readonly label: string;
+  setup(): Promise<{ persistence: ExecutorSessionPersistence; dispose(): Promise<void> }>;
+}
+
+const ev = (seq: number): ExecutorEvent => ({ seq, time: 1762596180000 + seq, type: 'order/ack', data: {} });
+
+/** 每个 backend（memory / JSONL / …）都必须通过这 8 条契约。 */
+export function describeExecutorSessionPersistenceContract(
+  harness: ExecutorSessionPersistenceContractHarness,
+): void {
+  describe(`ExecutorSessionPersistence contract: ${harness.label}`, () => {
+    let persistence: ExecutorSessionPersistence;
+    let dispose: () => Promise<void>;
+
+    beforeEach(async () => {
+      const created = await harness.setup();
+      persistence = created.persistence;
+      dispose = created.dispose;
+    });
+
+    afterEach(async () => {
+      await dispose();
+    });
+
+    test('creates, appends, flushes, reads and lists', async () => {
+      const header = sampleHeader('es_1');
+      const writer = await persistence.create(header);
+      await writer.append([ev(1), ev(2)]);
+      await writer.flush();
+      expect(await persistence.list()).toEqual([
+        { executorSessionId: 'es_1', createdAt: header.createdAt, lastSeq: 2 },
+      ]);
+      expect((await persistence.read('es_1')).map((event) => event.seq)).toEqual([1, 2]);
+      await writer.close();
+    });
+
+    test('create rejects a duplicate id', async () => {
+      await persistence.create(sampleHeader('es_1'));
+      await expect(persistence.create(sampleHeader('es_1'))).rejects.toMatchObject({
+        code: 'duplicate',
+      });
+    });
+
+    test('open rejects a missing session', async () => {
+      await expect(persistence.open('missing')).rejects.toMatchObject({ code: 'not-found' });
+      expect(await persistence.list()).toEqual([]);
+    });
+
+    test('one writer per session', async () => {
+      const writer = await persistence.create(sampleHeader('es_1'));
+      await writer.append([ev(1)]);
+      await expect(persistence.open('es_1')).rejects.toMatchObject({ code: 'duplicate' });
+      await writer.close();
+      const reopened = await persistence.open('es_1');
+      await reopened.append([ev(2)]);
+      expect((await persistence.read('es_1')).map((event) => event.seq)).toEqual([1, 2]);
+      await reopened.close();
+    });
+
+    test('append is contiguous', async () => {
+      const writer = await persistence.create(sampleHeader('es_1'));
+      await writer.append([ev(1)]);
+      await expect(writer.append([ev(3)])).rejects.toMatchObject({ code: 'duplicate' });
+      expect((await persistence.read('es_1')).map((event) => event.seq)).toEqual([1]);
+      await writer.append([ev(2)]);
+      expect((await persistence.read('es_1')).map((event) => event.seq)).toEqual([1, 2]);
+      await writer.close();
+    });
+
+    test('append does not alias the caller', async () => {
+      const writer = await persistence.create(sampleHeader('es_1'));
+      const data = { qty: 1 };
+      await writer.append([{ ...ev(1), data }]);
+      data.qty = 2;
+      const [stored] = await persistence.read('es_1');
+      expect(stored?.data).toEqual({ qty: 1 });
+      (stored as { data: { qty: number } }).data.qty = 3;
+      expect((await persistence.read('es_1'))[0]?.data).toEqual({ qty: 1 });
+      await writer.close();
+    });
+
+    test('close is idempotent and writes reject afterwards', async () => {
+      const writer = await persistence.create(sampleHeader('es_2'));
+      await writer.append([ev(1)]);
+      await writer.close();
+      await writer.close();
+      await expect(writer.append([])).rejects.toMatchObject({ code: 'closed' });
+      await expect(writer.flush()).rejects.toMatchObject({ code: 'closed' });
+      expect((await persistence.read('es_2')).map((event) => event.seq)).toEqual([1]);
+      expect(await persistence.list()).toHaveLength(1);
+    });
+
+    test('reopen continues the sequence', async () => {
+      const writer = await persistence.create(sampleHeader('es_3'));
+      await writer.append([ev(1)]);
+      await writer.close();
+      const reopened = await persistence.open('es_3');
+      await reopened.append([ev(2)]);
+      expect((await persistence.read('es_3')).map((event) => event.seq)).toEqual([1, 2]);
+      await reopened.close();
+    });
   });
 }
