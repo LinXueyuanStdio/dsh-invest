@@ -121,8 +121,17 @@ export function createExecutorRouteHandler(
         response.setHeader('content-type', 'text/event-stream');
         response.setHeader('cache-control', 'no-store');
         response.setHeader('connection', 'keep-alive');
-        for await (const frame of reply.stream) response.write(frame);
-        response.end();
+        /*
+         * 客户端断开时 break，让生成器的 finally/return 跑掉；否则 live 模式会
+         * 每 500ms 继续读日志、往已关闭的 socket 写。
+         */
+        let closed = false;
+        request.on?.('close', () => { closed = true; });
+        for await (const frame of reply.stream) {
+          if (closed) break;
+          response.write(frame);
+        }
+        if (!closed) response.end();
         return true;
       }
       response.statusCode = 200;

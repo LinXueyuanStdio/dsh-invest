@@ -53,6 +53,10 @@ export interface ExecutorApiOptions {
   readonly bridge: ExecutorBridge;
   readonly sessions: ExecutorSessionSource;
   readonly now?: () => number;
+  /** 打开后持续轮询新事件；缺省 false（一次性回放，测试与只读导出用）。 */
+  readonly live?: boolean;
+  /** live 模式的轮询间隔。 */
+  readonly pollMs?: number;
 }
 
 const ACTIVITY_KEYS = [
@@ -133,20 +137,13 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       const applied: ExecutorEvent[] = [];
       let lastSeq = fromSeq - 1;
       let first = true;
-      for (const event of all) {
-        if (event.seq < fromSeq) {
-          applied.push(event);
-          lastSeq = Math.max(lastSeq, event.seq);
-          continue;
-        }
-        if (event.seq <= lastSeq) continue;
+      const frameOf = (event: ExecutorEvent): ExecutorViewEvent => {
         applied.push(event);
         lastSeq = event.seq;
         const view = buildSessionView({ header: record.header, events: applied, actions: options.bridge.listActions(), now: now() });
         if (first) {
           first = false;
-          yield { seq: event.seq, type: 'view/replace', view };
-          continue;
+          return { seq: event.seq, type: 'view/replace', view };
         }
         const sections = PATCH_SECTIONS[groupOf(event.type as ExecutorEventType)];
         if (sections === undefined) throw new Error(`no patch sections for ${event.type}`);
@@ -154,7 +151,37 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         for (const section of sections) {
           (patch as Record<string, unknown>)[section] = view[section];
         }
-        yield { seq: event.seq, type: 'view/patch', patch };
+        return { seq: event.seq, type: 'view/patch', patch };
+      };
+      for (const event of all) {
+        if (event.seq < fromSeq) {
+          applied.push(event);
+          lastSeq = Math.max(lastSeq, event.seq);
+          continue;
+        }
+        if (event.seq <= lastSeq) continue;
+        yield frameOf(event);
+      }
+      /*
+       * 一次性回放还是持续跟随，由调用方决定。HTTP SSE 走 live：日志是追加写的，
+       * 这里按 pollMs 拉增量；客户端断开时生成器被取消，循环自然结束。
+       */
+      if (options.live !== true) return;
+      const pollMs = options.pollMs ?? 500;
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, pollMs));
+        let fresh: ExecutorEvent[] = [];
+        try {
+          const next: ExecutorEvent[] = [];
+          for await (const event of record.events({ fromSeq: lastSeq + 1 })) next.push(event);
+          fresh = next;
+        } catch {
+          continue;
+        }
+        for (const event of fresh) {
+          if (event.seq <= lastSeq) continue;
+          yield frameOf(event);
+        }
       }
     },
   };
