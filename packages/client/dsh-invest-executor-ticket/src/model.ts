@@ -1,6 +1,6 @@
 import type { ActionCapabilities, ActionView } from 'dsh-invest-executor-api';
 
-export type TicketKind = 'perp' | 'spot' | 'hk' | 'ashare';
+export type TicketKind = 'perp' | 'spot' | 'hk' | 'ashare' | 'stock' | 'etf' | 'prediction';
 export type QuantityUnit = 'coin' | 'quote' | 'share' | 'lot';
 export type OrderSide = 'buy' | 'sell';
 export type OrderType = 'limit' | 'market';
@@ -38,13 +38,19 @@ export const TICKET_VARIANTS: Readonly<Record<TicketKind, VariantDefaults>> = {
   spot: { kind: 'spot', quantityUnit: 'coin', priceUnit: 'USDT', lotSize: 1, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
   hk: { kind: 'hk', quantityUnit: 'share', priceUnit: 'HKD', lotSize: 100, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
   ashare: { kind: 'ashare', quantityUnit: 'lot', priceUnit: 'CNY', lotSize: 100, tickSize: 0.01, supportsTpSl: true, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
+  // 没有 provider 专用 UI 的市场：美股/韩股等 stock、场内 ETF、预测市场。
+  // 具体币种、整手与 tick 由 action.capabilities 覆盖，这里只给能渲染的默认值。
+  stock: { kind: 'stock', quantityUnit: 'share', priceUnit: 'USD', lotSize: 1, tickSize: 0.01, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
+  etf: { kind: 'etf', quantityUnit: 'lot', priceUnit: 'CNY', lotSize: 100, tickSize: 0.01, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
+  prediction: { kind: 'prediction', quantityUnit: 'share', priceUnit: 'USDC', lotSize: 1, tickSize: 0.001, supportsTpSl: false, supportsReduceOnly: false, orderTypes: ['market', 'limit'] },
 };
 
 function legalUnit(kind: TicketKind, unit: QuantityUnit | undefined, fallback: QuantityUnit): QuantityUnit {
   if (unit === undefined) return fallback;
   if (kind === 'perp' || kind === 'spot') return unit === 'coin' || unit === 'quote' ? unit : fallback;
   if (kind === 'hk') return unit === 'share' || unit === 'lot' ? unit : fallback;
-  return 'lot';
+  if (kind === 'stock' || kind === 'prediction') return unit === 'share' ? unit : fallback;
+  return unit === 'lot' || unit === 'share' ? unit : 'lot';
 }
 
 /** 从 action view 派生单一品种的 ticket；不选择 executor，也不编 symbol。 */

@@ -29,6 +29,7 @@ const UNIT_LABEL: Readonly<Record<TicketModel['quantityUnit'], string>> = {
 
 const KIND_LABEL: Readonly<Record<TicketModel['kind'], string>> = {
   perp: '永续', spot: '现货', hk: '港股', ashare: 'A 股',
+  stock: '股票', etf: 'ETF', prediction: '预测市场',
 };
 
 const ERROR_LABEL: Readonly<Record<string, string>> = {
