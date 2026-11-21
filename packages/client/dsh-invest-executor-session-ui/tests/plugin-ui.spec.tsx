@@ -1,0 +1,100 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { vi } from 'vitest';
+import { expect, it } from 'vitest';
+import { registerExecutorUi } from 'dsh-invest-executor-ui';
+import { buildDockViews } from '../src/views.tsx';
+import { createSessionUiState, reduceSessionUi } from '../src/state.ts';
+import { flush, mount, sessionView } from './helpers.ts';
+
+it('renders executor-provided ticket, position, and order cards', () => {
+  const view = { ...sessionView(), approvals: [] };
+  const ui = reduceSessionUi(createSessionUiState({ executorIds: view.executors.map((entry) => entry.executorId), accountIds: view.accounts.map((entry) => entry.accountId) }), { type: 'open' });
+  const dispose = [
+    registerExecutorUi({
+      pluginId: 'binance', kind: 'perp',
+      Ticket: () => <div data-plugin-ui="ticket">plugin ticket</div>,
+      PositionCard: () => <div data-plugin-ui="position">plugin position</div>,
+      OrderCard: () => <div data-plugin-ui="order">plugin order</div>,
+    }),
+  ];
+  try {
+    const dock = buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {} });
+    const ticket = renderToStaticMarkup(<>{dock.order}</>);
+    expect(ticket).toContain('data-plugin-ui="ticket"');
+
+    const positions = renderToStaticMarkup(<>{dock.positions}</>);
+    // 默认只选了 HM，而测试夹具的持仓在 HK 上；把 HK 也选上再画一次。
+    expect(positions).not.toContain('data-plugin-ui="position"');
+    const withHk = reduceSessionUi(ui, { type: 'toggle-executor', id: view.executors[2]!.executorId });
+    const hkDispose = registerExecutorUi({
+      pluginId: 'longbridge', kind: 'hk',
+      PositionCard: () => <div data-plugin-ui="position">plugin position</div>,
+    });
+    try {
+      expect(renderToStaticMarkup(<>{buildDockViews({ view, ui: withHk, onDecide: () => {}, onSubmitTicket: () => {} }).positions}</>))
+        .toContain('data-plugin-ui="position"');
+    } finally {
+      hkDispose();
+    }
+
+    expect(renderToStaticMarkup(<>{dock.orders}</>)).toContain('data-plugin-ui="order"');
+  } finally {
+    for (const entry of dispose) entry();
+  }
+});
+
+it('falls back to the generic ticket when no executor component is registered', () => {
+  const view = { ...sessionView(), approvals: [] };
+  const ui = reduceSessionUi(createSessionUiState({ executorIds: view.executors.map((entry) => entry.executorId) }), { type: 'open' });
+  const dock = buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {} });
+  expect(renderToStaticMarkup(<>{dock.order}</>)).not.toContain('data-plugin-ui="ticket"');
+});
+
+it('routes a plugin ticket intent through the session-ui ActionCall wrapper', async () => {
+  const view = { ...sessionView(), approvals: [] };
+  const base = createSessionUiState({ executorIds: view.executors.map((entry) => entry.executorId), accountIds: view.accounts.map((entry) => entry.accountId) });
+  const ui = reduceSessionUi(base, { type: 'open' });
+  const dispose = registerExecutorUi({
+    pluginId: 'binance', kind: 'perp',
+    Ticket: (props) => (
+      <button type="button" data-plugin-submit onClick={() => { props.submit({ actionName: 'order.place', args: { instrument: 'BTCUSDT', side: 'buy' } }); }}>submit</button>
+    ),
+  });
+  const onSubmitTicket = vi.fn();
+  try {
+    const dock = buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket });
+    const tree = mount(<>{dock.order}</>);
+    await flush(() => { (tree.query('[data-plugin-submit]') as HTMLButtonElement).click(); });
+    expect(onSubmitTicket).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'order.place',
+      actor: 'human',
+      target: { kind: 'executor', executorId: view.executors[0]!.executorId, accountId: view.accounts[0]!.accountId },
+      args: { instrument: 'BTCUSDT', side: 'buy' },
+    }));
+    tree.unmount();
+  } finally {
+    dispose();
+  }
+});
+
+it('passes position close intent back to session-ui instead of submitting inside the card', async () => {
+  const view = sessionView();
+  const base = createSessionUiState({ executorIds: view.executors.map((entry) => entry.executorId), accountIds: view.accounts.map((entry) => entry.accountId) });
+  const ui = reduceSessionUi(base, { type: 'toggle-executor', id: view.executors[2]!.executorId });
+  const onPositionAction = vi.fn();
+  const dispose = registerExecutorUi({
+    pluginId: 'longbridge', kind: 'hk',
+    PositionCard: (props) => (
+      <button type="button" data-plugin-close onClick={() => { props.onAction?.({ kind: 'close', position: props.position }); }}>close</button>
+    ),
+  });
+  try {
+    const dock = buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {}, onPositionAction });
+    const tree = mount(<>{dock.positions}</>);
+    await flush(() => { (tree.query('[data-plugin-close]') as HTMLButtonElement).click(); });
+    expect(onPositionAction).toHaveBeenCalledWith(expect.objectContaining({ instrument: '0700.HK' }), 'close');
+    tree.unmount();
+  } finally {
+    dispose();
+  }
+});
