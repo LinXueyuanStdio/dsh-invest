@@ -59,3 +59,32 @@ it('groups positions by executor and keeps orders flat', () => {
   expect(renderToStaticMarkup(<>{views.orders}</>)).toContain('data-dock-order-row');
   expect(renderToStaticMarkup(<>{views.orders}</>)).not.toContain('data-card');
 });
+
+it('keeps terminal orders out of the open-orders list', () => {
+  const view = {
+    ...sessionView(),
+    orders: [
+      { clientOrderId: 'open-1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', status: 'partial', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy', time: 1 },
+      { clientOrderId: 'filled-1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', status: 'filled', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy', time: 2 },
+      { clientOrderId: 'canceled-1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', status: 'canceled', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy', time: 3 },
+    ],
+  };
+  const ui = createSessionUiState({ executorIds: ['paper:binance:usdm'] });
+  const html = renderToStaticMarkup(<>{buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {} }).orders}</>);
+  expect(html).toContain('open-1');
+  expect(html).not.toContain('filled-1');
+  expect(html).not.toContain('canceled-1');
+});
+
+it('shows the open-orders empty state when only filled orders remain', () => {
+  const view = {
+    ...sessionView(),
+    orders: [
+      { clientOrderId: 'filled-1', executorId: 'paper:binance:usdm', accountId: 'a1', mode: 'paper', status: 'filled', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy', time: 1 },
+    ],
+  };
+  const ui = createSessionUiState({ executorIds: ['paper:binance:usdm'] });
+  const html = renderToStaticMarkup(<>{buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {} }).orders}</>);
+  expect(html).toContain('data-orders-empty');
+  expect(html).not.toContain('filled-1');
+});
