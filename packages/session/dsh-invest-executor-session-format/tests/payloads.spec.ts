@@ -55,6 +55,16 @@ test('keeps order/unknown representable and requires identity fields', () => {
   expect(() => assertOrderEvent({ ...order, mode: undefined })).toThrow('mode');
   expect(() => assertOrderEvent({ ...order, status: 'done' })).toThrow('status');
   expect(() => assertOrderEvent({ ...order, status: 'reconciled' })).not.toThrow();
+
+  const detailed = {
+    ...order, status: 'partial', instrument: 'BTCUSDT', side: 'buy', orderType: 'limit',
+    reduceOnly: true, leverage: 3, filledQty: 0.01, qty: 1, price: 2,
+  };
+  expect(() => assertOrderEvent(detailed)).not.toThrow();
+  expect(() => assertOrderEvent({ ...detailed, side: 'long' })).toThrow('order');
+  expect(() => assertOrderEvent({ ...detailed, orderType: 'stop' })).toThrow('order');
+  expect(() => assertOrderEvent({ ...detailed, leverage: 0 })).toThrow('leverage');
+  expect(() => assertOrderEvent({ ...detailed, filledQty: -1 })).toThrow('filledQty');
 });
 
 test('requires fills to be keyed and reconciled events to carry a diff', () => {

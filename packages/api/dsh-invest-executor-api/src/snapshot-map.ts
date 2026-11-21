@@ -47,6 +47,9 @@ export function toProjectedSession(
       ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
       ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
       ...(order.side === undefined ? {} : { side: order.side }),
+      ...(order.orderType === undefined ? {} : { orderType: order.orderType }),
+      ...(order.reduceOnly === undefined ? {} : { reduceOnly: order.reduceOnly }),
+      ...(order.leverage === undefined ? {} : { leverage: order.leverage }),
       ...(time === undefined ? {} : { time }),
     };
   });

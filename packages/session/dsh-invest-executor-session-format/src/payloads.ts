@@ -47,6 +47,12 @@ export interface ExecutorOrderEvent {
   readonly qty?: number;
   readonly price?: number;
   readonly kind?: 'standard' | 'protective';
+  readonly instrument?: string;
+  readonly side?: 'buy' | 'sell';
+  readonly orderType?: 'market' | 'limit';
+  readonly reduceOnly?: boolean;
+  readonly leverage?: number;
+  readonly filledQty?: number;
 }
 
 export interface ExecutorFillEvent {
@@ -70,7 +76,10 @@ export interface ReconcileResolved {
 
 const CALL_KEYS = new Set(['actionId', 'name', 'actor', 'admission', 'target', 'args', 'rationale', 'strategyRef', 'agentCallId']);
 const RESULT_KEYS = new Set(['actionId', 'status', 'approval', 'data']);
-const ORDER_KEYS = new Set(['executorId', 'accountId', 'mode', 'clientOrderId', 'status', 'orderId', 'qty', 'price', 'kind']);
+const ORDER_KEYS = new Set([
+  'executorId', 'accountId', 'mode', 'clientOrderId', 'status', 'orderId', 'qty', 'price', 'kind',
+  'instrument', 'side', 'orderType', 'reduceOnly', 'leverage', 'filledQty',
+]);
 const FILL_KEYS = new Set(['fillId', 'orderId', 'executorId', 'accountId', 'mode', 'qty', 'price', 'fee', 'source']);
 const APPROVAL_KEYS = new Set(['outcome', 'decidedBy', 'decidedAt', 'decisionSource', 'policy', 'deadline']);
 
@@ -209,6 +218,16 @@ export function assertOrderEvent(value: unknown): asserts value is ExecutorOrder
   }
   if (data['kind'] !== undefined && data['kind'] !== 'standard' && data['kind'] !== 'protective') {
     invalid('order.kind is invalid');
+  }
+  if (data['instrument'] !== undefined) text(data['instrument'], 'order.instrument');
+  if (data['side'] !== undefined && data['side'] !== 'buy' && data['side'] !== 'sell') invalid('order.side is invalid');
+  if (data['orderType'] !== undefined && data['orderType'] !== 'market' && data['orderType'] !== 'limit') invalid('order.orderType is invalid');
+  if (data['reduceOnly'] !== undefined && typeof data['reduceOnly'] !== 'boolean') invalid('order.reduceOnly must be boolean');
+  if (data['leverage'] !== undefined && (typeof data['leverage'] !== 'number' || !Number.isFinite(data['leverage']) || data['leverage'] <= 0)) {
+    invalid('order.leverage must be positive');
+  }
+  if (data['filledQty'] !== undefined && (typeof data['filledQty'] !== 'number' || !Number.isFinite(data['filledQty']) || data['filledQty'] < 0)) {
+    invalid('order.filledQty must be non-negative');
   }
 }
 

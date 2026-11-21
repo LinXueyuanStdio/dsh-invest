@@ -59,6 +59,9 @@ export interface OrderState {
   readonly filledQty: number;
   readonly instrument?: string;
   readonly side?: 'buy' | 'sell';
+  readonly orderType?: 'market' | 'limit';
+  readonly reduceOnly?: boolean;
+  readonly leverage?: number;
   readonly venueOrderId?: string;
   readonly diff: readonly ReconcileDiff[];
   readonly asOfSeq: number;
