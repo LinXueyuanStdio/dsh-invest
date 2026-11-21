@@ -43,6 +43,8 @@ export function toProjectedSession(
       status: order.status,
       qty: decimalString(order.qty),
       price: decimalString(order.price),
+      ...(order.filledQty === 0 ? {} : { filledQty: decimalString(order.filledQty) }),
+      ...(order.venueOrderId === undefined ? {} : { venueOrderId: order.venueOrderId }),
       ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
       ...(order.side === undefined ? {} : { side: order.side }),
       ...(time === undefined ? {} : { time }),
