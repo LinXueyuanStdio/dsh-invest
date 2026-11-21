@@ -347,9 +347,8 @@ function activityRow(event: ActivityEventView, view: ExecutorSessionView, result
       body: '错误已经写入会话日志，可在轨迹里查看完整原因。',
     };
     default: {
-      if (event.type.startsWith('approval/')) return {
-        ...base, kind: 'system', title: '审批状态更新', event: '状态', tone: 'warn',
-      };
+      // 审批卡由 view.approvals 投影,不再为 approval/* 事件重复画一条通知。
+      if (event.type.startsWith('approval/')) return undefined;
       if (event.type.startsWith('reconcile/')) {
         const status = event.type.slice('reconcile/'.length);
         const diff = Array.isArray(data['diff']) ? data['diff'] : [];
@@ -395,10 +394,7 @@ function approvalRow(approval: ApprovalView, view: ExecutorSessionView): ChatRow
       ...(executorId === '' ? [] : [executorOf(view, executorId)]),
       `策略 ${policyText(approval.policy)}`,
     ]),
-    fields: compact([
-      field('委托', approval.order),
-      field('名义', approval.notional),
-    ]),
+    fields: compact([field('名义', approval.notional)]),
   };
 }
 
