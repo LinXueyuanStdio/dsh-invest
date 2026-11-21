@@ -85,3 +85,42 @@ test('dsh-invest-executor exposes the contract-only subpath used by plan 14', as
   expect(pkg.exports?.['./contract']?.types).toBe('./src/contract.ts');
   await readFile(join(root, 'packages/core/dsh-invest-executor/src/contract.ts'), 'utf8');
 });
+
+type TsConfig = {
+  compilerOptions?: Record<string, unknown>;
+  include?: string[];
+};
+
+test('every node executor package has a strict tsconfig and a matching tests project', async () => {
+  for (const dir of executorPackages.filter((path) => !path.startsWith('packages/client/'))) {
+    const nodeConfig = JSON.parse(await readFile(join(root, dir, 'tsconfig.json'), 'utf8')) as TsConfig;
+    expect(nodeConfig.compilerOptions?.strict, dir).toBe(true);
+    expect(nodeConfig.compilerOptions?.noEmit, dir).toBe(true);
+    expect(nodeConfig.compilerOptions?.allowImportingTsExtensions, dir).toBe(true);
+    expect(nodeConfig.compilerOptions?.moduleResolution, dir).toBe('bundler');
+    expect(nodeConfig.include, dir).toEqual(['src/**/*.ts']);
+
+    const testsConfig = JSON.parse(
+      await readFile(join(root, dir, 'tsconfig.tests.json'), 'utf8'),
+    ) as TsConfig & { extends?: string };
+    expect(testsConfig.extends, dir).toBe('./tsconfig.json');
+    expect(testsConfig.include, dir).toContain('tests/**/*.ts');
+    expect(testsConfig.include, dir).toContain('vitest.config.ts');
+
+    const vitestConfig = await readFile(join(root, dir, 'vitest.config.ts'), 'utf8');
+    expect(vitestConfig, dir).toContain("include: ['tests/**/*.spec.ts']");
+    expect(vitestConfig, dir).toContain("environment: 'node'");
+  }
+});
+
+test('client packages typecheck JSX and run under jsdom', async () => {
+  for (const dir of executorPackages.filter((path) => path.startsWith('packages/client/'))) {
+    const config = JSON.parse(await readFile(join(root, dir, 'tsconfig.json'), 'utf8')) as TsConfig;
+    expect(config.compilerOptions?.jsx, dir).toBe('react-jsx');
+    expect(config.compilerOptions?.lib, dir).toEqual(['ES2022', 'DOM', 'DOM.Iterable']);
+    expect(config.include, dir).toEqual(['src/**/*.ts', 'src/**/*.tsx']);
+    const vitestConfig = await readFile(join(root, dir, 'vitest.config.ts'), 'utf8');
+    expect(vitestConfig, dir).toContain("environment: 'jsdom'");
+    expect(vitestConfig, dir).toContain("include: ['tests/**/*.spec.{ts,tsx}']");
+  }
+});
