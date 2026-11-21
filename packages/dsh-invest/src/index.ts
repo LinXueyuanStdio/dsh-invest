@@ -957,6 +957,8 @@ export interface InvestHandlerExtras {
   trading?: (hints: WorkspaceHints) => TradingRuntime | Promise<TradingRuntime>;
   /** 新的执行会话 HTTP 面；缺席时 `/executor-sessions*` 回 503。 */
   executorSessions?: (hints: WorkspaceHints) => Promise<ExecutorSessionApi | undefined>;
+  /** 新 JSONL 会话的权益曲线；旧 runtime 里没有这条会话时由它兜底。 */
+  executorEquity?: (hints: WorkspaceHints, executorSessionId: string, options: { readonly limit?: number }) => Promise<unknown>;
   /** 新执行会话的人工审批决定；缺席时 POST approvals 返回 404。 */
   decideExecutorApproval?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   setExecutorApprovalPolicy?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean | Promise<boolean>;
@@ -2103,6 +2105,9 @@ export function createInvestHandler(
       await handleTradingRoute(req, res, route, runtime, {
         backtestEngines: extras?.backtestEngines,
         ...(extras?.instrumentIdOf === undefined ? {} : { instrumentIdOf: extras.instrumentIdOf }),
+        ...(extras?.executorEquity === undefined ? {} : {
+          executorEquityFallback: (id: string, equityOptions: { readonly limit?: number }) => extras.executorEquity!(sessionHintOf(req), id, equityOptions),
+        }),
         ...(exchanges === undefined ? {} : { exchanges }),
         ...(pluginSources === undefined ? {} : { sources: pluginSources }),
         ...(lakeDeps === undefined ? {} : { lake: lakeDeps }),
@@ -3638,6 +3643,36 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     executorApis.set(`${root}\u0000${id}`, api);
     return api;
   };
+  const executorEquityFor = async (
+    hints: WorkspaceHints,
+    executorSessionId: string,
+    options: { readonly limit?: number } = {},
+  ): Promise<{ points: readonly { at: number; equity: number; cash: number; positionsValue: number }[] }> => {
+    const root = await resolveWorkspace.resolve({
+      ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
+      ...(hints.cwd === undefined ? {} : { cwd: hints.cwd }),
+      ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
+    });
+    const handle = await executorServiceFor(root).open(executorSessionId);
+    if (handle === undefined) return { points: [] };
+    const buckets = new Map<number, { equity: number; cash: number }>();
+    for await (const event of handle.events({ fromSeq: 1 })) {
+      if (event.type !== 'account/snapshot') continue;
+      const data = event.data;
+      if (data === null || typeof data !== 'object' || Array.isArray(data)) continue;
+      const row = data as Record<string, unknown>;
+      if (typeof row['equity'] !== 'number' || !Number.isFinite(row['equity'])) continue;
+      const at = Math.floor(event.time / 1000) * 1000;
+      const current = buckets.get(at) ?? { equity: 0, cash: 0 };
+      current.equity += row['equity'];
+      if (typeof row['cash'] === 'number' && Number.isFinite(row['cash'])) current.cash += row['cash'];
+      buckets.set(at, current);
+    }
+    const points = [...buckets.entries()]
+      .sort((left, right) => left[0] - right[0])
+      .map(([at, value]) => ({ at, equity: value.equity, cash: value.cash, positionsValue: value.equity - value.cash }));
+    return { points: options.limit === undefined ? points : points.slice(-Math.max(1, options.limit)) };
+  };
   const executorSessionsFor = async (hints: WorkspaceHints): Promise<ExecutorSessionApi> => {
     const root = await resolveWorkspace.resolve({
       ...(hints.sessionId === undefined ? {} : { sessionId: hints.sessionId as string }),
@@ -4200,6 +4235,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           skillAvailable: () => skillsAvailable,
           trading: tradingFor,
           executorSessions: executorSessionsFor,
+          executorEquity: executorEquityFor,
           decideExecutorApproval: async (hints, id, actionId, outcome) => executorServiceFor(await resolveWorkspace.resolve(hints)).decideApproval(id, actionId, outcome),
           setExecutorApprovalPolicy: async (hints, id, actionId, policy) => executorServiceFor(await resolveWorkspace.resolve(hints)).setApprovalPolicy(id, actionId, policy),
           controlExecutorSession: async (hints, id, action) => {
