@@ -463,6 +463,19 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-chat-status[data-tone="warn"] { color: var(--ex-amber); border-color: color-mix(in srgb, var(--ex-amber) 25%, var(--ex-line)); background: color-mix(in srgb, var(--ex-amber) 8%, var(--ex-panel)); }
 .dsh-invest-executor-session-chat-status[data-tone="bad"] { color: var(--ex-red); border-color: color-mix(in srgb, var(--ex-red) 25%, var(--ex-line)); background: color-mix(in srgb, var(--ex-red) 8%, var(--ex-panel)); }
 .dsh-invest-executor-session-chat-status[data-tone="info"] { color: var(--ex-blue); border-color: color-mix(in srgb, var(--ex-blue) 25%, var(--ex-line)); background: color-mix(in srgb, var(--ex-blue) 8%, var(--ex-panel)); }
+.dsh-invest-executor-session-chat-status-dot {
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.dsh-invest-executor-session-chat-status-dot[data-tone="ok"] { color: var(--ex-green); }
+.dsh-invest-executor-session-chat-status-dot[data-tone="warn"] { color: var(--ex-amber); }
+.dsh-invest-executor-session-chat-status-dot[data-tone="bad"] { color: var(--ex-red); }
+.dsh-invest-executor-session-chat-status-dot[data-tone="info"] { color: var(--ex-blue); }
+.dsh-invest-executor-session-chat-status-dot[data-tone="muted"] { color: var(--ex-dim); }
 .dsh-invest-executor-session-chat-event { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 8.5px; }
 .dsh-invest-executor-session-chat-id { color: var(--ex-dim); font-family: var(--ex-mono); font-size: 8px; opacity: .7; }
 .dsh-invest-executor-session-chat-fields {
@@ -543,7 +556,6 @@ export const SESSION_UI_CSS = `
   background: transparent;
 }
 .dsh-invest-executor-session-chat [data-density="compact"] .dsh-invest-executor-session-chat-title { color: var(--ex-muted); font-size: 11px; }
-.dsh-invest-executor-session-chat [data-density="compact"] .dsh-invest-executor-session-chat-aside { display: none; }
 .dsh-invest-executor-session-chat [data-density="compact"] .dsh-invest-executor-session-chat-row { margin: 1px 0; }
 .dsh-invest-executor-session-chat [data-density="detailed"] .dsh-invest-executor-session-chat-bubble { max-width: 82%; }
 .dsh-invest-executor-session-chat .dsh-invest-executor-session-chat-bubble [data-approval-thread] {
