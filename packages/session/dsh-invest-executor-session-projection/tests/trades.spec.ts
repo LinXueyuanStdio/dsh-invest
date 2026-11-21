@@ -68,3 +68,15 @@ it('derives fill instrument/side and advances filledQty from the order when the 
   expect(state.orders.c1).toMatchObject({ filledQty: 1, instrument: 'BTCUSDT', side: 'buy' });
   expect(state.positions['paper:binance:usdm|a1|paper|BTCUSDT']).toMatchObject({ qty: 1, avg: 100 });
 });
+
+it('carries order type, side, reduceOnly, leverage, and partial fill quantity', () => {
+  const state = projectTrades([
+    ev(1, 'order/intent', {
+      ...ORDER, status: 'intent', side: 'sell', orderType: 'limit', reduceOnly: true, leverage: 3, filledQty: 0,
+    }),
+    ev(2, 'order/partial', { ...ORDER, status: 'partial', side: 'sell', orderType: 'limit', reduceOnly: true, leverage: 3, filledQty: 0.4 }),
+  ]);
+  expect(state.orders.c1).toMatchObject({
+    status: 'partial', side: 'sell', orderType: 'limit', reduceOnly: true, leverage: 3, filledQty: 0.4,
+  });
+});

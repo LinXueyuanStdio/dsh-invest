@@ -105,7 +105,11 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
   function writeOrder(
     clientOrderId: string,
     status: 'intent' | 'submitted' | 'ack' | 'partial' | 'filled' | 'rejected' | 'canceled' | 'unknown',
-    extra: { orderId?: string; qty?: number; price?: number } = {},
+    extra: {
+      orderId?: string; qty?: number; price?: number; instrument?: string;
+      side?: 'buy' | 'sell'; orderType?: 'market' | 'limit'; reduceOnly?: boolean;
+      leverage?: number; filledQty?: number;
+    } = {},
   ): Promise<void> | undefined {
     return write({
       type: `order/${status}` as PendingExecutorEvent['type'],
@@ -115,6 +119,12 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         ...(extra.orderId === undefined ? {} : { orderId: extra.orderId }),
         ...(extra.qty === undefined ? {} : { qty: extra.qty }),
         ...(extra.price === undefined ? {} : { price: extra.price }),
+        ...(extra.instrument === undefined ? {} : { instrument: extra.instrument }),
+        ...(extra.side === undefined ? {} : { side: extra.side }),
+        ...(extra.orderType === undefined ? {} : { orderType: extra.orderType }),
+        ...(extra.reduceOnly === undefined ? {} : { reduceOnly: extra.reduceOnly }),
+        ...(extra.leverage === undefined ? {} : { leverage: extra.leverage }),
+        ...(extra.filledQty === undefined ? {} : { filledQty: extra.filledQty }),
       },
     });
   }
@@ -199,13 +209,20 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       ? { ...base, type: 'limit', limitPrice: price!, ...(stopPrice === undefined ? {} : { stopPrice }) }
       : { ...base, type: 'market', referencePrice: Number(args['referencePrice'] ?? args['price'] ?? 0) };
     const orderPrice = price ?? (type === 'market' ? positive(args['referencePrice']) ?? positive(args['price']) : undefined);
+    const orderMeta = {
+      instrument,
+      side: side as 'buy' | 'sell',
+      orderType: type as 'market' | 'limit',
+      ...(args['reduceOnly'] === true ? { reduceOnly: true } : {}),
+      ...(leverage === undefined ? {} : { leverage }),
+    };
     // 先写 intent/submitted，再碰交易所：日志 append 自己 fsync，失败就不发单。
-    await writeOrder(clientOrderId, 'intent', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }) });
-    await writeOrder(clientOrderId, 'submitted', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }) });
+    await writeOrder(clientOrderId, 'intent', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
+    await writeOrder(clientOrderId, 'submitted', { qty, ...(orderPrice === undefined ? {} : { price: orderPrice }), ...orderMeta });
     try {
       const result = await input.trading.place(intent, input.tradingAccount);
       if (result === null || result === undefined) {
-        await writeOrder(clientOrderId, 'unknown');
+        await writeOrder(clientOrderId, 'unknown', orderMeta);
         return { requestId: call.actionId, status: 'unknown' };
       }
       const row = record(result);
@@ -217,6 +234,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
           ...(orderId === undefined ? {} : { orderId }),
           qty: restingQty,
           ...(restingPrice === undefined ? {} : { price: restingPrice }),
+          ...orderMeta,
+          filledQty: positive(row['filledQty']) ?? 0,
         });
         const filledQty = positive(row['filledQty']);
         const filledNotional = positive(row['filledNotional']);
@@ -225,6 +244,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
             ...(orderId === undefined ? {} : { orderId }),
             qty: restingQty,
             ...(restingPrice === undefined ? {} : { price: restingPrice }),
+            ...orderMeta,
+            filledQty,
           });
           const fee = nonNegative(row['feeNotional']) ?? 0;
           await writeFill(clientOrderId, { qty: filledQty, price: filledNotional / filledQty, fee, ...(orderId === undefined ? {} : { orderId }) });
@@ -240,6 +261,8 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
         ...(orderId === undefined && fill?.orderId === undefined ? {} : { orderId: orderId ?? fill!.orderId! }),
         qty: fill?.qty ?? qty,
         ...(fill?.price === undefined ? (orderPrice === undefined ? {} : { price: orderPrice }) : { price: fill.price }),
+        ...orderMeta,
+        filledQty: fill?.qty ?? qty,
       });
       if (fill !== undefined) {
         await writeFill(clientOrderId, fill);
@@ -248,7 +271,7 @@ export function adaptTradingExecutor(input: AdaptTradingExecutorInput): Executor
       return { requestId: call.actionId, status: 'filled' };
     } catch (error) {
       // 抛错时状态未知：写 order/unknown，由对账关闭，而不是猜成 rejected。
-      await writeOrder(clientOrderId, 'unknown');
+      await writeOrder(clientOrderId, 'unknown', orderMeta);
       return {
         requestId: call.actionId,
         status: 'unknown',

@@ -37,7 +37,7 @@ it('maps the real projection into wire-normalized records without inventing fiel
   const events = [
     event(1, 'action/call', { actionId: 'act-1', name: 'order.place', actor: 'human', admission: 'next-step', target: { kind: 'executor', executorId: PERP, accountId: 'a-perp' }, args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' }, rationale: '手动补仓' }),
     event(2, 'account/snapshot', { executorId: PERP, accountId: 'a-perp', mode: 'paper', venue: 'binance', currency: 'USDT', equity: 10842.2, cash: 1000, balances: { BTC: 0.1 } }),
-    event(3, 'order/intent', { clientOrderId: 'c1', executorId: PERP, accountId: 'a-perp', mode: 'paper', instrument: 'BTCUSDT', qty: 0.05, price: 68420, status: 'intent' }),
+    event(3, 'order/intent', { clientOrderId: 'c1', executorId: PERP, accountId: 'a-perp', mode: 'paper', instrument: 'BTCUSDT', side: 'buy', orderType: 'limit', qty: 0.05, price: 68420, status: 'intent' }),
     event(4, 'fill/fill', { fillId: 'f1', clientOrderId: 'c1', executorId: PERP, accountId: 'a-perp', mode: 'paper', instrument: 'BTCUSDT', side: 'buy', qty: 0.05, price: 68420, fee: 1.71, source: 'session' }),
     event(5, 'risk/assess', { actionId: 'act-1', verdict: 'ask', policy: 'human-approval', deadline: 600000 }),
     event(6, 'clock/started', { schedule: { kind: 'every', everyMs: 60_000 }, nextAt: 60_000 }),
@@ -50,8 +50,10 @@ it('maps the real projection into wire-normalized records without inventing fiel
     { executorId: PERP, accountId: 'a-perp', mode: 'paper', equity: '10842.2', currency: 'USDT', unrealizedPnl: '', exposure: '' },
   ]);
   // 订单的 time 是它最后一次状态更新的时间（这笔单随后在 seq 4 被成交回报刷新）。
-  expect(readList(mapped.orders)[0]).toMatchObject({ clientOrderId: 'c1', qty: '0.05', price: '68420', time: 4 });
-  expect(readList(mapped.orders)[0]).not.toHaveProperty('instrument');
+  expect(readList(mapped.orders)[0]).toMatchObject({
+    clientOrderId: 'c1', qty: '0.05', price: '68420', time: 4,
+    instrument: 'BTCUSDT', side: 'buy', filledQty: '0.05',
+  });
   expect(readList(mapped.fills)[0]).toMatchObject({
     fillId: 'f1', orderId: 'c1', qty: '0.05', fee: '1.71', source: 'session', seq: 4, time: 4,
     instrument: 'BTCUSDT', side: 'buy',

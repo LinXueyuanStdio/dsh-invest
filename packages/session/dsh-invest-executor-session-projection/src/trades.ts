@@ -106,8 +106,21 @@ function apply(state: TradeProjectionState, event: ExecutorEvent): TradeProjecti
       qty: number(data['qty'], existing?.qty ?? 0),
       price: number(data['price'], existing?.price ?? 0),
       filledQty: number(data['filledQty'], existing?.filledQty ?? 0),
-      ...(existing?.instrument ?? intent?.instrument) === undefined ? {} : { instrument: existing?.instrument ?? intent?.instrument },
-      ...(existing?.side ?? intent?.side) === undefined ? {} : { side: existing?.side ?? intent?.side },
+      ...(typeof data['instrument'] === 'string'
+        ? { instrument: data['instrument'] }
+        : (existing?.instrument ?? intent?.instrument) === undefined ? {} : { instrument: existing?.instrument ?? intent?.instrument }),
+      ...(data['side'] === 'buy' || data['side'] === 'sell'
+        ? { side: data['side'] }
+        : (existing?.side ?? intent?.side) === undefined ? {} : { side: existing?.side ?? intent?.side }),
+      ...(data['orderType'] === 'market' || data['orderType'] === 'limit'
+        ? { orderType: data['orderType'] }
+        : existing?.orderType === undefined ? {} : { orderType: existing.orderType }),
+      ...(typeof data['reduceOnly'] === 'boolean'
+        ? { reduceOnly: data['reduceOnly'] }
+        : existing?.reduceOnly === undefined ? {} : { reduceOnly: existing.reduceOnly }),
+      ...(typeof data['leverage'] === 'number' && Number.isFinite(data['leverage'])
+        ? { leverage: data['leverage'] }
+        : existing?.leverage === undefined ? {} : { leverage: existing.leverage }),
       ...(typeof data['orderId'] === 'string' ? { venueOrderId: data['orderId'] } : existing?.venueOrderId === undefined ? {} : { venueOrderId: existing.venueOrderId }),
       diff,
       asOfSeq: event.seq,

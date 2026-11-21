@@ -77,6 +77,9 @@ export interface OrderView {
   readonly venueOrderId?: string;
   readonly instrument?: string;
   readonly side?: 'buy' | 'sell';
+  readonly orderType?: 'market' | 'limit';
+  readonly reduceOnly?: boolean;
+  readonly leverage?: number;
   readonly time?: number;
   readonly source?: 'session' | 'external' | 'reconciled';
 }
@@ -242,6 +245,9 @@ export interface ProjectedOrder {
   readonly venueOrderId?: string;
   readonly instrument?: string;
   readonly side?: 'buy' | 'sell';
+  readonly orderType?: 'market' | 'limit';
+  readonly reduceOnly?: boolean;
+  readonly leverage?: number;
   readonly time?: number;
   readonly source?: 'session' | 'external' | 'reconciled';
 }
