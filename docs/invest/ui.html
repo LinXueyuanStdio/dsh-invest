@@ -116,6 +116,18 @@
   .tab::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: transparent; }
   .tab[aria-selected="true"] { color: var(--text); }
   .tab[aria-selected="true"]::after { background: var(--green); }
+  .tab-chevron { display: inline-flex; margin-left: 4px; color: var(--dim); transition: transform .15s; }
+  .tab[aria-expanded="true"] .tab-chevron { transform: rotate(180deg); }
+  .tab-mode-menu { position: fixed; z-index: 70; width: 208px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); box-shadow: var(--shadow); }
+  .tab-mode-menu[hidden] { display: none; }
+  .tab-mode-menu button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); text-align: left; }
+  .tab-mode-menu button:hover { background: var(--panel-3); }
+  .tab-mode-menu .mode-copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .tab-mode-menu b { color: var(--muted); font-size: 11px; font-weight: 600; }
+  .tab-mode-menu small { color: var(--dim); font-size: 9px; }
+  .tab-mode-menu .check { margin-left: auto; color: var(--green); font-size: 11px; opacity: 0; }
+  .tab-mode-menu button[aria-checked="true"] .check { opacity: 1; }
+  .tab-mode-menu button[aria-checked="true"] b { color: var(--text); }
 
   .body { flex: 1; min-height: 0; overflow: hidden; background: var(--panel); position: relative; }
   .body::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 26px; pointer-events: none; background: linear-gradient(transparent, var(--panel)); z-index: 1; }
@@ -130,16 +142,6 @@
   .turn-sep .tag { color: var(--dim); border: 1px solid var(--line); background: var(--panel-2); border-radius: 999px; padding: 1px 6px; font-size: 9.5px; }
 
   /* 对话：执行台会话。订单靠右，Agent / Venue 回复靠左；系统事件是居中的细通知。 */
-  #pane-chat { padding-top: 0; }
-  .chat-toolbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 14px 0 8px; background: var(--panel); }
-  .chat-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-  .chat-title b { color: var(--text); font-size: 12px; font-weight: 600; }
-  .chat-title span { color: var(--dim); font-family: var(--mono); font-size: 9.5px; }
-  .chat-modes { display: flex; align-items: center; gap: 2px; margin-left: auto; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); }
-  .chat-mode-label { padding: 0 5px 0 3px; color: var(--dim); font-size: 9px; }
-  .chat-modes button { height: 22px; padding: 0 7px; border: 0; border-radius: 5px; background: transparent; color: var(--dim); font-size: 9.5px; }
-  .chat-modes button:hover { color: var(--text); }
-  .chat-modes button.on { background: var(--panel-3); color: var(--text); }
   .chat-load { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 26px; color: var(--dim); font-family: var(--mono); font-size: 9px; }
   .chat-load .spin { width: 8px; height: 8px; border: 1.5px solid var(--line-2); border-top-color: var(--muted); border-radius: 999px; animation: chat-spin .7s linear infinite; }
   @keyframes chat-spin { to { transform: rotate(360deg); } }
@@ -588,12 +590,10 @@
     .title-copy .sub::-webkit-scrollbar { display: none; }
     .head-actions .icon-btn { width: 28px; height: 28px; }
     .tabs-row { margin-top: 9px; gap: 8px; }
-    .tabs { margin-left: -6px; gap: 7px; overflow-x: auto; }
-    .tab { padding: 0 6px; font-size: 12px; }
+    .tabs { margin-left: -6px; gap: 5px; overflow-x: auto; }
+    .tab { padding: 0 5px; font-size: 12px; }
     .tab::after { left: 6px; right: 6px; }
     .pane { padding: 12px 12px 16px; }
-    #pane-chat { padding-top: 0; }
-    .chat-toolbar { padding-top: 12px; }
     .chat-line.approval .chat-aside { display: none; }
     .chat-line.approval .chat-bubble { max-width: 100%; }
     .chat-line.approval .approval-body, .chat-line.approval .approval-details { display: none; }
@@ -702,7 +702,7 @@
 
       <div class="tabs-row">
         <div class="tabs" role="tablist" aria-label="Executor Session 视图">
-        <button class="tab" type="button" role="tab" id="tab-chat" aria-selected="true" aria-controls="pane-chat" data-tab="chat">对话</button>
+        <button class="tab" type="button" role="tab" id="tab-chat" aria-selected="true" aria-controls="pane-chat" data-tab="chat" data-chat-mode-trigger aria-haspopup="menu" aria-expanded="false">对话<span class="tab-chevron" aria-hidden="true"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg></span></button>
         <button class="tab" type="button" role="tab" id="tab-traj" aria-selected="false" aria-controls="pane-traj" data-tab="traj">轨迹</button>
         <button class="tab" type="button" role="tab" id="tab-trade" aria-selected="false" aria-controls="pane-trade" data-tab="trade">交易详情</button>
         <button class="tab" type="button" role="tab" id="tab-history" aria-selected="false" aria-controls="pane-history" data-tab="history">订单历史</button>
@@ -710,19 +710,15 @@
         </div>
         <div class="tabs-actions"><button class="mini" type="button">暂停</button><button class="mini danger" type="button">停止</button></div>
       </div>
+      <div class="tab-mode-menu" data-chat-mode-menu role="menu" aria-label="对话显示模式" hidden>
+        <button type="button" role="menuitemradio" data-chat-mode-option="detailed" aria-checked="false"><span class="mode-copy"><b>详细</b><small>全部事件和字段</small></span><span class="check" aria-hidden="true">✓</span></button>
+        <button type="button" role="menuitemradio" data-chat-mode-option="balanced" aria-checked="true"><span class="mode-copy"><b>平衡</b><small>折叠过程，保留关键信息</small></span><span class="check" aria-hidden="true">✓</span></button>
+        <button type="button" role="menuitemradio" data-chat-mode-option="compact" aria-checked="false"><span class="mode-copy"><b>精简</b><small>只看必要事件</small></span><span class="check" aria-hidden="true">✓</span></button>
+      </div>
     </header>
 
     <div class="body">
       <section class="pane" id="pane-chat" role="tabpanel" aria-labelledby="tab-chat" data-panel="chat">
-        <div class="chat-toolbar">
-          <div class="chat-title"><b>事件流</b><span data-chat-count>0 条</span></div>
-          <div class="chat-modes" role="group" aria-label="显示模式" title="在插件详情页设置；此处用于预览">
-            <span class="chat-mode-label">显示</span>
-            <button class="on" type="button" data-chat-mode="detailed" aria-pressed="true">详细</button>
-            <button type="button" data-chat-mode="balanced" aria-pressed="false">平衡</button>
-            <button type="button" data-chat-mode="compact" aria-pressed="false">精简</button>
-          </div>
-        </div>
         <div class="chat-load" data-chat-load aria-live="polite"><span data-chat-load-text>向上滚动加载更早的事件</span></div>
         <div class="chat-events" data-chat-events></div>
       </section>
@@ -1483,7 +1479,7 @@
     ];
 
     const CHAT_PAGE = 8;
-    let chatMode = 'detailed';
+    let chatMode = 'balanced';
     let chatVisibleStart = Math.max(0, chatEvents.length - CHAT_PAGE);
     let chatLoading = false;
     let chatLoadTimer = null;
@@ -1491,7 +1487,6 @@
     let chatPinnedUntil = 0;
     const chatPane = document.querySelector('#pane-chat');
     const chatEventsEl = document.querySelector('[data-chat-events]');
-    const chatCountEl = document.querySelector('[data-chat-count]');
     const chatLoadEl = document.querySelector('[data-chat-load]');
 
     const chatFiltered = () => chatEvents.filter((event) => event.account === 'all' || selectedAccounts.has(event.account));
@@ -1741,7 +1736,6 @@
       const filtered = chatFiltered();
       const loaded = filtered.slice(chatVisibleStart);
       chatEventsEl.innerHTML = buildChatItems(loaded).map((item) => item.type === 'group' ? renderGroup(item.events) : item.type === 'approval' ? renderApproval(item.events) : renderEvent(item.event)).join('');
-      if (chatCountEl !== null) chatCountEl.textContent = `${filtered.length} 条`;
       updateChatLoad();
     };
 
@@ -1801,17 +1795,59 @@
       }).observe(chatPane);
     }
 
-    document.querySelectorAll('[data-chat-mode]').forEach((button) => {
-      button.addEventListener('click', () => {
-        chatMode = button.dataset.chatMode;
-        document.querySelectorAll('[data-chat-mode]').forEach((item) => {
-          const active = item.dataset.chatMode === chatMode;
-          item.classList.toggle('on', active);
-          item.setAttribute('aria-pressed', active ? 'true' : 'false');
-        });
-        refreshChat(true);
+    const chatModeTrigger = document.querySelector('[data-chat-mode-trigger]');
+    const chatModeMenu = document.querySelector('[data-chat-mode-menu]');
+    const chatModeOptions = Array.from(document.querySelectorAll('[data-chat-mode-option]'));
+
+    const syncChatModeMenu = () => {
+      chatModeOptions.forEach((option) => {
+        option.setAttribute('aria-checked', String(option.dataset.chatModeOption === chatMode));
+      });
+    };
+
+    const closeChatModeMenu = () => {
+      if (chatModeMenu === null) return;
+      chatModeMenu.hidden = true;
+      chatModeTrigger?.setAttribute('aria-expanded', 'false');
+    };
+
+    const openChatModeMenu = () => {
+      if (chatModeMenu === null || chatModeTrigger === null) return;
+      syncChatModeMenu();
+      chatModeMenu.hidden = false;
+      const rect = chatModeTrigger.getBoundingClientRect();
+      const width = chatModeMenu.offsetWidth;
+      const height = chatModeMenu.offsetHeight;
+      const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8);
+      const top = Math.min(rect.bottom + 6, window.innerHeight - height - 8);
+      chatModeMenu.style.left = `${left}px`;
+      chatModeMenu.style.top = `${Math.max(8, top)}px`;
+      chatModeTrigger.setAttribute('aria-expanded', 'true');
+    };
+
+    const setChatMode = (mode) => {
+      if (!['detailed', 'balanced', 'compact'].includes(mode)) return;
+      chatMode = mode;
+      syncChatModeMenu();
+      closeChatModeMenu();
+      activate('chat');
+      refreshChat(true);
+    };
+
+    chatModeTrigger?.addEventListener('click', () => {
+      if (chatModeMenu === null) return;
+      if (chatModeMenu.hidden) openChatModeMenu();
+      else closeChatModeMenu();
+    });
+
+    chatModeOptions.forEach((option) => {
+      option.addEventListener('click', (event) => {
+        event.stopPropagation();
+        setChatMode(option.dataset.chatModeOption);
       });
     });
+
+    syncChatModeMenu();
 
     const accountKey = () => (selectedAccounts.size === accounts.length ? 'all' : (selectedAccounts.has('binance') ? 'binance' : 'longbridge'));
 
@@ -2372,13 +2408,15 @@
       if (event.target.closest('.executor-picker') === null) closeExecutorMenu();
       if (event.target.closest('.filter-menu') === null) closeFilterMenus();
       if (event.target.closest('.symbol-picker') === null) closeSymbolMenus();
+      if (event.target.closest('.tab-mode-menu') === null && event.target.closest('[data-chat-mode-trigger]') === null) closeChatModeMenu();
     });
-    window.addEventListener('resize', () => { closeAccountMenu(); closeExecutorMenu(); closeFilterMenus(); closeSymbolMenus(); });
+    window.addEventListener('resize', () => { closeChatModeMenu(); closeAccountMenu(); closeExecutorMenu(); closeFilterMenus(); closeSymbolMenus(); });
     window.addEventListener('scroll', () => { closeAccountMenu(); closeExecutorMenu(); closeFilterMenus(); closeSymbolMenus(); }, true);
 
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       closeHeaderMenus();
+      closeChatModeMenu();
       closeAccountMenu();
       closeExecutorMenu();
       closeFilterMenus();
