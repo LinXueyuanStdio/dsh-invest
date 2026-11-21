@@ -1,4 +1,5 @@
 import type { ActionCall, ActionListing, ActionTarget, ExecutorMode } from 'dsh-invest-executor';
+export type { ActionCall } from 'dsh-invest-executor';
 import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 
 export type ExecutorSessionStatus = 'created' | 'running' | 'paused' | 'stopped' | 'interrupted' | 'failed';
