@@ -137,6 +137,7 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
       createElement('li', { className: step >= 1 ? 'is-current' : '' }, t('onboarding.steps.goal')),
       createElement('li', { className: canStart ? 'is-current' : '' }, t('onboarding.steps.start'))),
       createElement('p', { className: 'dsh-invest-onboarding-art-caption' }, t('onboarding.art.caption'))),
+    createElement('div', { className: 'dsh-invest-onboarding-pane' },
     createElement('section', { className: 'dsh-invest-onboarding-main' },
       createElement('p', { className: 'dsh-invest-onboarding-promise' }, t('onboarding.promise')),
       props.fallbackPrompt === undefined
@@ -184,9 +185,7 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
             'data-market': market,
             onClick: () => { toggleMarket(market); },
           },
-          withIcon(MARKET_ICON[market], createElement(Fragment, null,
-            createElement('strong', { className: 'dsh-invest-onboarding-name' }, t(`onboarding.market.${market}`)),
-            createElement('small', { className: 'dsh-invest-onboarding-hint' }, t(`onboarding.market.${market}.hint`)))),
+          withIcon(MARKET_ICON[market], createElement('strong', { className: 'dsh-invest-onboarding-name' }, t(`onboarding.market.${market}`))),
           selected ? createElement(Check, { size: 14, 'aria-hidden': 'true', className: 'dsh-invest-onboarding-check' }) : null);
         }))),
       createElement('div', {
@@ -237,7 +236,7 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
         : createElement('p', { className: 'dsh-invest-onboarding-hint' }, props.hint),
       props.error === undefined
         ? null
-        : createElement('p', { className: 'dsh-invest-onboarding-error', role: 'alert' }, props.error),
+        : createElement('p', { className: 'dsh-invest-onboarding-error', role: 'alert' }, props.error)),
       createElement('footer', { className: 'dsh-invest-onboarding-footer' },
         createElement('span', { className: 'dsh-invest-onboarding-note' },
           createElement(Lock, { size: 12, 'aria-hidden': 'true' }),

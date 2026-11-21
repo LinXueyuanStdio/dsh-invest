@@ -1359,9 +1359,9 @@ export const DICT_EN = {
   'vela.panel.detail': 'Details',
 
   'onboarding.market.cn': 'A-shares / ETFs',
-  'onboarding.market.us': 'US stocks (FMP key required)',
+  'onboarding.market.us': 'US stocks',
   'onboarding.market.crypto': 'Crypto',
-  'onboarding.market.hk': 'Hong Kong stocks (Longbridge credentials required)',
+  'onboarding.market.hk': 'Hong Kong stocks',
   'onboarding.market.prediction': 'Prediction markets',
   'onboarding.market.none': 'not selected',
   'onboarding.goal.watch': 'Watch the market first',
