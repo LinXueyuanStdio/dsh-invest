@@ -45,7 +45,7 @@ it('translates core labels and leaves provider labels verbatim', async () => {
     expect(more).not.toBeNull();
     await flush(() => { more.click(); });
     // 插件文案不是字典 key：即使长得像，也不能被翻译。
-    expect((shell.query('[data-plugin-tab="demo:literal"]') as HTMLElement).querySelector('span')!.textContent).toBe('executor.tab.chat');
+    expect((shell.query('[data-plugin-tab="demo:literal"]') as HTMLElement).querySelector('.dsh-invest-executor-session-more-label')!.textContent).toBe('executor.tab.chat');
   } finally {
     await flush(() => { dispose(); });
     shell.unmount();
@@ -79,11 +79,11 @@ it('shows a tab registered after mount, renders its body on selection, and falls
     const more = shell.query('[data-more-trigger]') as HTMLButtonElement;
     expect(more).not.toBeNull();
     await flush(() => { more.click(); });
-    const tab = shell.query('[data-plugin-tab="demo:depth"]') as HTMLButtonElement | null;
+    const tab = shell.query('[data-plugin-tab="demo:depth"]') as HTMLElement | null;
     expect(tab).not.toBeNull();
     expect(tab!.textContent).toContain('深度');
 
-    await flush(() => { tab!.click(); });
+    await flush(() => { (tab!.querySelector('button') as HTMLButtonElement).click(); });
     expect(onUi).toHaveBeenCalledWith({ type: 'select-view', view: 'demo:depth' });
 
     shell.rerender(<SessionShell view={view} ui={reduceSessionUi(base, { type: 'select-view', view: 'demo:depth' })} onUi={onUi} tradeStats={tradeStats} />);
