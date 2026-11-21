@@ -156,6 +156,8 @@ import { createExecutorBridge } from 'dsh-invest-executor-bridge';
 import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
 import { createExecutorSessionService, executorSessionRecordOf, type ExecutorSessionService } from './host/trading/executor-session-service.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
+import { kindOfExecutorId } from './host/trading/execution-kind.ts';
+import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { registerExecutorBridgeActions } from './host/trading/executor-actions.ts';
 import { createExecutorApprovalBroker, type ExecutorApprovalBroker } from './host/trading/executor-approval-broker.ts';
@@ -3613,6 +3615,76 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
     return service;
   };
+  /**
+   * agent 的 `session.create` 对 paper/live 走这里：构建 header 后写 JSONL，
+   * 不再经过旧 TradingRuntime.createExecutorSession。
+   */
+  const createNewExecutorSession = async (root: string, input: {
+    readonly strategyId: string;
+    readonly name: string;
+    readonly execution: import('./shared/trading/index.ts').CreateExecutorSessionExecution;
+    readonly sessionId?: string;
+    readonly riskRuleId?: string;
+  }): Promise<unknown> => {
+    const executorSessionId = `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+    const executors: Array<{
+      executorId: string; pluginId: string; kind: string; mode: 'paper' | 'live';
+      accountId: string; venue: string; accountRef: string; initialCash?: number; leverage?: number;
+    }> = [];
+    const legacy = executorsForRoot(root);
+    const infoOf = (executorId: string) => {
+      const trading = legacy.get(executorId);
+      const pluginId = trading?.venue ?? executorId.split(':')[1] ?? 'unknown';
+      return {
+        pluginId,
+        kind: kindOfExecutorId(executorId),
+        venue: trading?.venue ?? executorId.split(':')[1] ?? 'unknown',
+      };
+    };
+    if (input.execution.kind === 'paper') {
+      for (const account of input.execution.accounts) {
+        const info = infoOf(account.executorId);
+        executors.push({
+          executorId: account.executorId,
+          ...info,
+          mode: 'paper',
+          accountId: `paper:${executorSessionId}:${account.executorId.replaceAll(':', '-')}`,
+          accountRef: `paper:${executorSessionId}:${account.executorId}`,
+          initialCash: account.initialCash,
+          ...(account.leverage === undefined ? {} : { leverage: account.leverage }),
+        });
+      }
+    } else if (input.execution.kind === 'live') {
+      const liveExecution = input.execution;
+      const account = (await tradingRuntimeFor(root).accounts.read()).items.find((item) => item.id === liveExecution.accountId);
+      if (account === undefined) throw new Error('account-not-found');
+      const info = infoOf(account.executorId);
+      executors.push({
+        executorId: account.executorId,
+        ...info,
+        mode: 'live',
+        accountId: account.id,
+        accountRef: account.id,
+      });
+    } else {
+      throw new Error('backtest is not a JSONL executor session');
+    }
+    const header: ExecutorSessionHeader = {
+      type: 'executor-session', version: 1, executorSessionId, createdAt: Date.now(), origin: 'agent',
+      clock: { schedule: { kind: 'every', everyMs: 60_000 } },
+      compose: { executors },
+      risk: { mode: input.riskRuleId ?? 'full-access', limits: {} },
+    };
+    const handle = await executorServiceFor(root).create(header, {
+      ...(input.sessionId === undefined || input.sessionId === '' ? {} : { agentSessionId: input.sessionId }),
+      strategyId: input.strategyId,
+    });
+    return {
+      id: handle.id, slug: handle.id, name: input.name, strategyId: input.strategyId,
+      execution: input.execution, status: 'running', createdAt: header.createdAt,
+      riskRuleId: header.risk.mode,
+    };
+  };
   const executorApiFor = async (root: string, id: string): Promise<ExecutorSessionApi> => {
     const cached = executorApis.get(`${root}\u0000${id}`);
     if (cached !== undefined) return cached;
@@ -3744,6 +3816,21 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
      * （可以问人要不要接管）与「别的会话正开着它」（不要抢）。拿不到服务时返回
      * undefined，让动作层如实说「无法判断」，而不是替它猜一个。
      */
+    createNewExecutorSession: async (input) => {
+      const root = await resolveWorkspace.resolve({
+        ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+        ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+      });
+      return createNewExecutorSession(root, input);
+    },
+    isNewExecutorSession: async (id, context) => {
+      const root = await resolveWorkspace.resolve({
+        ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
+        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+      });
+      const rows = await executorServiceFor(root).list();
+      return rows.some((row) => row.executorSessionId === id);
+    },
     sessionAlive: (sessionId) => {
       const service = sessionsService;
       if (service === undefined) return undefined;

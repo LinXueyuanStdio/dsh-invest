@@ -116,6 +116,17 @@ export interface TradingActionOptions {
    * 还开着 → 不要抢。省略（或返回 undefined）时如实说「无法判断」，**不猜**。
    */
   readonly sessionAlive?: (sessionId: string) => boolean | undefined;
+  /** 新 JSONL 会话的创建入口；paper/live 走它，回测仍走旧 runtime。 */
+  readonly createNewExecutorSession?: (input: {
+    readonly strategyId: string;
+    readonly name: string;
+    readonly execution: CreateExecutorSessionExecution;
+    readonly sessionId?: string;
+    readonly cwd?: string;
+    readonly riskRuleId?: string;
+  }) => Promise<unknown>;
+  /** 这个 id 是否已经是新 JSONL 会话（session.start 对它是幂等成功）。 */
+  readonly isNewExecutorSession?: (executorSessionId: string, context?: ActionRunContext) => Promise<boolean>;
 }
 
 /** 注册结果：撤销全部动作。 */
@@ -427,6 +438,16 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         execution = executionForAccount(account);
       }
       const sessionId = context?.sessionId;
+      if ((execution.kind === 'paper' || execution.kind === 'live') && options.createNewExecutorSession !== undefined) {
+        return options.createNewExecutorSession({
+          strategyId: value.strategyId,
+          name: value.name,
+          execution,
+          ...(sessionId === undefined || sessionId === '' ? {} : { sessionId }),
+          ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
+          ...(value.riskRuleId === undefined ? {} : { riskRuleId: value.riskRuleId }),
+        });
+      }
       /*
        * 实盘类 Executor Session 在建时就挂载它的策略：`trade.place` 与 `emitSignal` 都以
        * 「策略挂在这个会话上」为操作权判据。放在 create 而不是 start，是因为
@@ -459,6 +480,10 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
     },
     run: async (args, context) => {
       const value = args as { executorSessionId: string; riskRuleId?: string };
+      if (options.isNewExecutorSession !== undefined && await options.isNewExecutorSession(value.executorSessionId, context)) {
+        // 新会话 create 返回时 loop 已 attach；start 只保持旧调用方的幂等成功。
+        return { id: value.executorSessionId, status: 'running' };
+      }
       const rt = await runtime(context);
       const denied = operatorFailure(rt, value.executorSessionId, context);
       if (denied !== undefined) return denied;
