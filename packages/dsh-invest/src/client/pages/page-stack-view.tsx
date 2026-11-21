@@ -86,12 +86,14 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
 
   const back = useCallback(() => { pages.back(); }, [pages]);
 
+  // 进入快、退出慢：入场 120ms 让压栈跟手，退场 180ms 让层级关系看得清。
+  const at = (duration: number) => ({ duration: reduceMotion ? 0 : duration, ease: 'easeOut' as const });
   const variants: Variants = reduceMotion
-    ? { enter: { opacity: 1 }, center: { opacity: 1 }, exit: { opacity: 0 } }
+    ? { enter: { opacity: 1, transition: at(0) }, center: { opacity: 1, transition: at(0) }, exit: { opacity: 0, transition: at(0) } }
     : {
-        enter: (value: number) => ({ opacity: 0, x: value * 24 }),
-        center: { opacity: 1, x: 0 },
-        exit: (value: number) => ({ opacity: 0, x: value * -24 }),
+        enter: (value: number) => ({ opacity: 0, x: value * 24, transition: at(0.12) }),
+        center: { opacity: 1, x: 0, transition: at(0.12) },
+        exit: (value: number) => ({ opacity: 0, x: value * -24, transition: at(0.18) }),
       };
 
   let page: ReactElement | null = null;
@@ -123,7 +125,6 @@ export function PageStackView({ pages, t, seat, locale, sessionId, workspace }: 
         initial: 'enter',
         animate: 'center',
         exit: 'exit',
-        transition: { duration: reduceMotion ? 0 : 0.18, ease: 'easeOut' },
       } as unknown as HTMLMotionProps<'section'>,
       createElement('div', { className: 'dsh-invest-page-stack-body' }, body),
     );
