@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import type { ActivityEventView, ExecutorHistoryPage } from 'dsh-invest-executor-api';
+import { createExecutorHistoryStore } from '../../src/client/executor-session-history.ts';
+
+function activity(from: number, to: number): ActivityEventView[] {
+  return Array.from({ length: to - from + 1 }, (_, i) => ({
+    seq: from + i, time: from + i, type: 'clock/tick', data: {},
+  }));
+}
+
+function snapshotOf(items: ActivityEventView[], history: { firstSeq: number; hasMore: boolean; totalEvents: number; loadedEvents: number }) {
+  return { activity: items, status: 'idle' as const, ...history };
+}
+
+describe('executor history store', () => {
+  it('loads one older page and preserves the loaded window across a live merge', async () => {
+    const page: ExecutorHistoryPage = {
+      activity: activity(50, 69), firstSeq: 50, hasMore: true, totalEvents: 120, loadedEvents: 20, asOfSeq: 120,
+    };
+    const store = createExecutorHistoryStore({
+      fetchPage: async () => page,
+      initial: snapshotOf(activity(70, 120), { firstSeq: 70, hasMore: true, totalEvents: 120, loadedEvents: 51 }),
+    });
+    await store.loadOlder({ deferConsumption: true });
+    expect(store.snapshot().status).toBe('pendingConsumption');
+    expect(store.consumeOlder()).toBe(true);
+    expect(store.snapshot().activity[0]?.seq).toBe(50);
+    store.mergeView({
+      activity: activity(121, 121),
+      history: { firstSeq: 50, hasMore: true, totalEvents: 121, loadedEvents: 71 },
+      asOfSeq: 121,
+    });
+    expect(store.snapshot().activity.at(-1)?.seq).toBe(121);
+    expect(store.snapshot().firstSeq).toBe(50);
+    expect(store.snapshot().loadedEvents).toBe(72);
+  });
+
+  it('treats a no-progress page as an error, not exhaustion', async () => {
+    const store = createExecutorHistoryStore({
+      fetchPage: async () => ({
+        activity: [], firstSeq: 70, hasMore: true, totalEvents: 120, loadedEvents: 0, asOfSeq: 120,
+      }),
+      initial: snapshotOf(activity(70, 120), { firstSeq: 70, hasMore: true, totalEvents: 120, loadedEvents: 51 }),
+    });
+    await store.loadOlder();
+    expect(store.snapshot().status).toBe('error');
+    expect(store.snapshot().hasMore).toBe(true);
+  });
+});

@@ -164,7 +164,7 @@ import { readLegacyCredentials } from './host/trading/legacy-credentials.ts';
 import { createExchangeRegistry, type ExchangeAdapter, type InvestExchanges } from './host/trading/exchange-registry.ts';
 import type { Signal, TradingAccount, ExecutorSession } from './shared/trading/index.ts';
 import { ExecutorRegistry as CoreExecutorRegistry } from 'dsh-invest-executor';
-import { createExecutorSessionApi, ExecutorApiError, type ExecutorSessionApi } from 'dsh-invest-executor-api';
+import { createExecutorSessionApi, ExecutorApiError, type ExecutorHistoryPage, type ExecutorHistoryRequest, type ExecutorSessionApi } from 'dsh-invest-executor-api';
 import { createExecutorBridge } from 'dsh-invest-executor-bridge';
 import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
 import { createExecutorSessionService, executorSessionRecordOf, type ExecutorSessionService } from './host/trading/executor-session-service.ts';
@@ -3989,8 +3989,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           throw new ExecutorApiError('bad-body', error instanceof Error ? error.message : String(error));
         }
       },
-      async snapshot(id) {
-        const view = await (await executorApiFor(root, id)).snapshot(id);
+      async snapshot(id, request) {
+        const view = await (await executorApiFor(root, id)).snapshot(id, request);
         const linked = view.link.status === 'linked' || view.link.status === 'repaired';
         if (!linked || view.link.sessionId === undefined || sessionsService === undefined) return view;
         try {
@@ -4000,6 +4000,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           }
         } catch { /* 拿不到会话服务就保留日志里的 linked */ }
         return view;
+      },
+      async history(id, request): Promise<ExecutorHistoryPage> {
+        return (await executorApiFor(root, id)).history(id, request);
       },
       async submit(id, call) { return (await executorApiFor(root, id)).submit(id, call); },
       async *eventStream(id, fromSeq) { yield* (await executorApiFor(root, id)).eventStream(id, fromSeq); },
