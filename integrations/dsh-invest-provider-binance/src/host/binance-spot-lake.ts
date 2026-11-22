@@ -100,8 +100,9 @@ export function createBinanceSpotLakeDriver(
     marketTypes: ['spot'],
     kinds: ['trade'],
     limits: {
+      // 官方硬限制 6000 weight/min（Binance API FAQ / exchangeInfo），现货 klines
+      // 在 limit ≤ 1000 时固定 weight 2。取 1200（约 20%）给并发的目录/行情留余量。
       weightPerMinute: 1200,
-      // 现货 klines 在 limit ≤ 1000 时固定 weight 2。
       cost: () => 2,
     },
     async listInstruments(): Promise<readonly InstrumentFile[]> {

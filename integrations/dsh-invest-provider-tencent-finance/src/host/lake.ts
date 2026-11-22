@@ -149,8 +149,9 @@ export function createTencentStockDriver(http: FetchJson, now: () => number = Da
     // 湖只回填日线；UI 的 /markets 从这里读周期，不能让它以为 11 档都能采。
     timeframes: ['1d'],
     calendar: LAKE_CALENDAR,
-    // WAF 在几十个窗口后会回 501，按 2 秒 1 个请求保守估计。
-    limits: { weightPerMinute: 30, cost: () => 1 },
+    // 腾讯不给配额文档，WAF 在几十个窗口后会回 501；日线窗口又已按休市合并，
+    // 20/min（3 秒一个）足够保守。
+    limits: { weightPerMinute: 20, cost: () => 1 },
 
     async listInstruments(): Promise<readonly InstrumentFile[]> {
       const instruments = await fetchCatalog(http);

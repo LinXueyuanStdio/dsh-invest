@@ -61,6 +61,8 @@ export function createPolymarketLake(
     timeframes: LAKE_TIMEFRAMES,
     // 事件合约没有成交的时段就是没有数据；空页是事实，不是缺口。
     emptyIsVerified: true,
+    // CLOB 有 Cloudflare IP 层限流（docs.polymarket.com/api-reference/rate-limits）；
+    // 历史走 gamma，30/min 远低于文档额度，留足给实时推送。
     limits: { weightPerMinute: 30, cost: () => 1 },
     async listInstruments(): Promise<readonly InstrumentFile[]> {
       const rows = await catalog.list(MARKET_KEY, port);

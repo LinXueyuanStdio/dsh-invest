@@ -99,7 +99,7 @@ export interface SchedulerOptions {
   readonly record?: typeof recordBars;
   readonly now?: () => number;
   readonly warn?: (message: string) => void;
-  /** 一轮最多执行多少次取数（失败也算）。缺省 50；市场权重桶仍是硬上限（腾讯 60/min，50 留余量）。 */
+  /** 一轮最多执行多少次取数（失败也算）。缺省 50；市场权重桶 + 每市场最小间隔仍是硬上限。 */
   readonly perTick?: number;
   /**
    * 每个 Intent 每轮最多扫多少条序列（每条一次覆盖解析）。缺省 512。
@@ -114,6 +114,14 @@ export interface SchedulerOptions {
   readonly maxWindowMs?: number;
   /** follow 的 `all` / `rank` 每轮重新解析标的；缺省用 Intent 自带的快照。 */
   readonly symbolsOf?: (intent: Intent) => Promise<readonly string[]> | readonly string[];
+  /**
+   * 取数之间的最小间隔（毫秒）；缺省按驱动权重算 `60000 / weightPerMinute`。
+   *
+   * 权重桶只保证「每分钟不超过 N 个」，但允许 N 个在 tick 开头一起打出去 ——
+   * 腾讯的 WAF、交易所的 edge 都是按突发也按总量算的。这里按每市场一个 slot
+   * 串行化，突发被摊平成稳定的间隔。测试注入 no-op 以免真的等。
+   */
+  readonly sleep?: (ms: number) => Promise<void>;
 }
 
 /** 调度器。 */
@@ -171,6 +179,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const { root, cache, registry } = options;
   const warn = options.warn ?? ((message: string) => fallbackLog.warn(message));
   const now = options.now ?? Date.now;
+  const sleep = options.sleep
+    ?? ((ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); }));
   const record = options.record ?? recordBars;
   const perTick = Math.max(1, Math.trunc(options.perTick ?? DEFAULT_PER_TICK));
   const symbolsOf = options.symbolsOf ?? ((intent: Intent) => intent.selector.symbols);
@@ -178,6 +188,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   const backoff = new Map<string, number>();
   /** `venue:marketType` → 权重令牌。 */
   const buckets = new Map<string, WeightBucket>();
+  /** 每个市场下一次可以发请求的时刻（按 minIntervalMs 摊平突发）。 */
+  const nextSlotAt = new Map<string, number>();
+  let ticking = false;
   /** 跨 tick 的告警去重（重新出现的坏 Intent 不该每 60 秒刷一行）。 */
   const warned = new Set<string>();
   /**
@@ -409,14 +422,14 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       return;
     }
     if (classified.kind === 'rate-limit') {
-      backoff.set(marketKey, state.at + (classified.retryAfterMs ?? RATE_LIMIT_BACKOFF_MS));
+      backoff.set(marketKey, now() + (classified.retryAfterMs ?? RATE_LIMIT_BACKOFF_MS));
       state.stoppedMarkets.add(marketKey);
       // 同市场剩下的窗口这一轮不再试：429 是市场级配额，换序列也一样撞。
       warn(`[lake] ${marketKey} 触发限流，本轮停止该市场`);
       return;
     }
     // 可重试错误不写 attempt（attempt 是「这个窗口已经试过了」的事实，不是错误日志）。
-    backoff.set(marketKey, state.at + TRANSIENT_BACKOFF_MS);
+    backoff.set(marketKey, now() + TRANSIENT_BACKOFF_MS);
     warn(`[lake] ${nameOf(item.key)} 取数失败：${messageOf(error)}`);
   }
 
@@ -476,7 +489,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         outcome: verifiedEmpty ? 'verified-empty' : (page.records.length === 0 ? 'empty' : 'bars'),
       });
     } catch (error) {
-      backoff.set(marketKey, state.at + TRANSIENT_BACKOFF_MS);
+      backoff.set(marketKey, now() + TRANSIENT_BACKOFF_MS);
       warn(`[lake] ${nameOf(item.key)} 本地写入失败：${messageOf(error)}`);
     }
   }
@@ -696,6 +709,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
 
   return {
     async tick(): Promise<void> {
+      // 长 tick（按间隔摊平请求）时不要让下一拍叠上来：两拍同时规划同一批
+      // missing 会把同一窗口取两遍。
+      if (ticking) return;
+      ticking = true;
+      try {
       const at = Math.trunc(now());
       extrasByMarket = new Map();
       const [intentsInput, suppressions, completions, attempts, settlements] = await Promise.all([
@@ -827,7 +845,18 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           continue;
         }
         const request = requestOf(item);
-        if (!takeBudget(marketKey, driver, request, at)) {
+        /*
+         * 按市场摊平请求：权重桶允许「一分钟 30 个」但不允许「开头一次性 30 个」。
+         * slot 是每个市场一个；等待不占 perTick，也不影响别的市场（它们各自有 slot，
+         * 但这个循环是串行的 —— 一个慢市场会让其它市场晚一点，换取上游不被打挂）。
+         */
+        const gap = Math.ceil(MINUTE_MS / Math.max(1, driver.bars.limits.weightPerMinute));
+        const slot = nextSlotAt.get(marketKey) ?? 0;
+        const wait = slot - now();
+        if (wait > 0) await sleep(wait);
+        const startedAt = now();
+        nextSlotAt.set(marketKey, startedAt + gap);
+        if (!takeBudget(marketKey, driver, request, startedAt)) {
           // 配额不足不是「试过了」：不占 perTick，只跳过这个市场剩下的窗口。
           if (!state.outOfBudget.has(marketKey)) {
             state.outOfBudget.add(marketKey);
@@ -854,6 +883,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         settlements,
         at,
       );
+      } finally {
+        ticking = false;
+      }
     },
   };
 }

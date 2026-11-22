@@ -61,7 +61,8 @@ export function createSseEtfDriver(http: FetchJson, now: () => number = Date.now
     // fetchBars 只实现日线；不声明的话市场元数据会退到全部周期，界面就会提供
     // 1m/1h 这些驱动根本不支持的下载，选中即 fatal。
     timeframes: ['1d'],
-    limits: { weightPerMinute: 60, cost: () => 1 },
+    // 交易所站点不公开配额，edge 对突发敏感；30/min（2 秒一个，调度器再摊平）。
+    limits: { weightPerMinute: 30, cost: () => 1 },
     async listInstruments(): Promise<readonly InstrumentFile[]> {
       const instruments = await fetchCatalog(http, { base: CATALOG_BASE });
       return instruments.map((one) => ({

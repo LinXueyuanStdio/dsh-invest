@@ -122,6 +122,7 @@ function createBinanceDerivativeDriver(http: FetchJson, now: () => number, optio
     id: 'binance',
     marketTypes: [options.marketType],
     kinds: ['trade'],
+    // 合约官方 2400 weight/min；klines 的 weight 随 limit 变（costOf）。
     limits: { weightPerMinute: 2400, cost: (request: BarRequest) => costOf(request.limit) },
     async listInstruments() {
       const response = await http(`${options.base}/${options.prefix}/v1/exchangeInfo`);
