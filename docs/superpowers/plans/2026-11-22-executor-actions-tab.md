@@ -4,7 +4,7 @@
 
 **Goal:** Add an executor-session view tab that shows the session's compose actions grouped by executor, the live `invest_action` catalog with definitions, and this session's ready client actions plus recent call traces.
 
-**Architecture:** The core host adds one small module (`src/host/actions/catalog.ts`) that owns the wire types, `argKeysOf`, the bounded trace ring, and a catalog source combining the host registry with the broker manifest. `createInvestHandler` exposes two inline read-only routes using that source; `invest_action` records one trace per call. The `dsh-invest-executor-context` client plugin registers a second tab that fetches both routes and renders three cards with its existing locale hub.
+**Architecture:** One new host module (`src/host/actions/catalog.ts`) owns the wire types, action detail/example, outcome classification, a `withActionTrace` wrapper for `tools.register`, the bounded trace ring, and a catalog source combining the host registry with the broker manifest. `createInvestHandler` exposes two inline read-only routes; `src/index.ts` wraps the existing tool registration seam instead of editing `tool.ts` (which carries another agent's uncommitted `view_action` work). The plugin adds a data layer, pure projections, and one tab component, then registers a second tab through the existing executor tab registry.
 
 **Tech Stack:** TypeScript 7, Cordis host/client plugins, React 18, Vitest + jsdom, esbuild, pnpm workspaces.
 
@@ -18,6 +18,7 @@
 - Catalog entries must come from the same `broker.manifest` and the same `actionDetailOf` the agent sees; no second schema/example source.
 - No `sessionId` on `/action-catalog` means **host-only**, never the broker legacy bucket.
 - No execution from the UI; the only write is copying the example call to the clipboard.
+- **Do not modify `src/host/actions/tool.ts`, `broker.ts`, or `src/client/index.tsx` of the core**: they carry other agents' uncommitted work. Trace at the `tools.register` seam, wire through `src/index.ts` only.
 - No new package, nav page, or window; only `packages/dsh-invest-executor-context` gains a tab. `view.actions` is the compose action source (the spec's UI action list).
 - New UI copy goes in `src/client/i18nZh.ts` / `i18nEn.ts` under `executor.actions.*`; English must satisfy `DictKey`.
 - Every top-level style selector starts with `.dsh-invest-executor-context`; `@container` only for responsiveness; `@media` only `prefers-reduced-motion`.
@@ -25,26 +26,25 @@
 
 ## Review Focus
 
-1. **Business rejection is not success** (risk/order-gate rejections arrive as `ok:true` with a failure body) — tests in Task 2 and Task 5.
-2. **No-session catalog never borrows another page's readiness** (broker legacy bucket) — tests in Task 1 and Task 3 and Task 5.
-3. **Argument values never leak into traces** (only action-args top-level keys) — tests in Task 1, Task 2, Task 4.
-4. **A restarted host does not claim "never called"** (`since` in the trace response) — tests in Task 1, Task 3, Task 5.
-5. **Polling and stale responses stop with the tab** (active-only mount, abort, ignore stale completions) — tests in Task 5.
+1. **Business rejection is not success** (risk/order-gate rejections arrive as `ok:true` with a failure body) — tests in Task 1 and Task 4.
+2. **No-session catalog never borrows another page's readiness** (broker legacy bucket) — tests in Task 1 and Task 2 and Task 4.
+3. **Argument values never leak into traces** (only action-args top-level keys) — tests in Task 1 and Task 3.
+4. **A restarted host does not claim "never called"** (`since` in the trace response) — tests in Task 1, Task 2, Task 4.
+5. **Polling and stale responses stop with the tab** (active-only mount, abort, ignore stale completions) — tests in Task 4.
 
 ---
 
 ## File Structure
 
 **Core host (`packages/dsh-invest`)**
-- Create `src/host/actions/catalog.ts` — wire types, limits, `argKeysOf`, trace ring, `createActionCatalogSource`, `actionDetailOf` (moved here).
-- Modify `src/host/actions/tool.ts` — import `actionDetailOf`/`argKeysOf`, add `traceOutcomeOf`, `RegisterToolOptions.trace`, record in `execute`.
-- Modify `src/index.ts` — create the source, add two extras fields, inline the two GET routes, bind the broker manifest, pass the trace hook.
-- Tests: `tests/host/actions/catalog.spec.ts` (new), `tests/host/actions/routes.spec.ts` (new), append to `tests/host/actions/tool.spec.ts`.
+- Create `src/host/actions/catalog.ts` — wire types, limits, `argKeysOf`, `actionDetailOf`/example, `traceOutcomeOf`, `withActionTrace`, trace ring, `createActionCatalogSource`.
+- Modify `src/index.ts` — create the source, add two extras fields, inline two GET routes, wrap the tool registration with `withActionTrace`, bind the broker manifest.
+- Tests: `tests/host/actions/catalog.spec.ts`, `tests/host/actions/routes.spec.ts`.
 
 **Plugin (`packages/dsh-invest-executor-context`)**
 - Create `src/client/action-catalog.ts` — wire types + two fetchers.
 - Create `src/client/actions-model.ts` — compose groups, catalog groups/search, trace filter.
-- Create `src/client/components/actions-tab.tsx` — three sections and the container (fetch, states, poll).
+- Create `src/client/components/actions-tab.tsx` — three sections and the container.
 - Modify `src/client/constants.ts`, `src/client/index.tsx`, `src/client/i18nZh.ts`, `src/client/i18nEn.ts`, `src/client/styles.ts`.
 - Modify `tests/client/helpers.tsx` (actions fixture), `tests/client/apply.spec.tsx`.
 - Create `tests/client/action-catalog.spec.ts`, `actions-model.spec.ts`, `actions-tab.spec.tsx`.
@@ -52,15 +52,14 @@
 
 ---
 
-### Task 1: Host action catalog source
+### Task 1: Host catalog module
 
 **Files:**
 - Create: `packages/dsh-invest/src/host/actions/catalog.ts`
 - Test: `packages/dsh-invest/tests/host/actions/catalog.spec.ts`
-- Move from `tool.ts`: `actionDetailOf`, `exampleArgsOf`, `placeholderOf` (re-export `actionDetailOf` from `tool.ts` so existing imports keep working).
 
 **Interfaces:**
-- Consumes: `InvestActionInfo` from `../../shared/actions.ts`, `ActionRegistry` from `../../shared/actions/registry.ts`, `ActionManifest` from `./broker.ts`.
+- Consumes: `InvestActionInfo` from `../../shared/actions.ts`, `ActionRegistry` from `../../shared/actions/registry.ts`, `ActionManifest` from `./broker.ts`, `InvestActionToolDefinition`/`ToolsLike`/`actionContextOf` from `./tool.ts`.
 - Produces:
   - `ActionTraceOutcome = 'ok' | 'rejected' | 'failed'`;
   - `ActionTrace { at: number; action: string; meta: boolean; outcome: ActionTraceOutcome; code?: string; ms: number; sessionId?: string; argKeys: readonly string[] }`;
@@ -72,6 +71,8 @@
   - constants `ACTION_TRACE_CAPACITY = 200`, `ACTION_TRACE_DEFAULT_LIMIT = 50`, `ACTION_TRACE_MAX_LIMIT = 200`, `ACTION_ARG_KEY_LIMIT = 20`, `ACTION_ARG_KEY_MAX_LENGTH = 40`;
   - `argKeysOf(args: unknown): readonly string[]`;
   - `actionDetailOf(action: InvestActionInfo): ActionCatalogEntry`;
+  - `traceOutcomeOf(result: ActionResult): { outcome: ActionTraceOutcome; code?: string }`;
+  - `withActionTrace(tools: ToolsLike, onTrace: (entry: ActionTrace) => void): ToolsLike`;
   - `createActionCatalogSource(options: { hostActions: Pick<ActionRegistry, 'list'>; now?: () => number; detailOf?: (action: InvestActionInfo) => ActionCatalogEntry }): ActionCatalogSource` where `ActionCatalogSource = { catalog(sessionId?: string): ActionCatalogPayload; traces(filter?: ActionTraceFilter): ActionTraceList; trace(entry: ActionTrace): void; bindClientManifest(manifest: (sessionId: string) => ActionManifest): void }`.
 
 - [ ] **Step 1: Write the failing test**
@@ -84,10 +85,13 @@ import {
   ACTION_TRACE_CAPACITY,
   argKeysOf,
   createActionCatalogSource,
+  traceOutcomeOf,
+  withActionTrace,
   type ActionTrace,
 } from '../../../src/host/actions/catalog.ts';
 import type { ActionManifest } from '../../../src/host/actions/broker.ts';
 import type { InvestAction } from '../../../src/shared/actions.ts';
+import type { InvestActionToolDefinition, ToolsLike } from '../../../src/host/actions/tool.ts';
 
 function hostAction(name: string): InvestAction {
   return {
@@ -105,7 +109,7 @@ function trace(action: string, sessionId?: string): ActionTrace {
   return { at: 1, action, meta: false, outcome: 'ok', ms: 1, ...(sessionId === undefined ? {} : { sessionId }), argKeys: [] };
 }
 
-describe('action catalog source', () => {
+describe('action catalog module', () => {
   test('argKeysOf keeps sorted action-arg keys only', () => {
     expect(argKeysOf({ b: 'secret', a: 1 })).toEqual(['a', 'b']);
     expect(argKeysOf(undefined)).toEqual([]);
@@ -113,6 +117,33 @@ describe('action catalog source', () => {
     expect(JSON.stringify(argKeysOf({ apiKey: 'sk-live' }))).not.toContain('sk-live');
     const many = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`k${String(i).padStart(2, '0')}`, i]));
     expect(argKeysOf(many)).toHaveLength(ACTION_ARG_KEY_LIMIT);
+  });
+
+  test('outcome reflects the business result, not just the tool result', () => {
+    expect(traceOutcomeOf({ ok: true, result: { done: true } })).toEqual({ outcome: 'ok' });
+    expect(traceOutcomeOf({ ok: true, result: { ok: false, code: 'bad-args', message: 'no' } }))
+      .toEqual({ outcome: 'rejected', code: 'bad-args' });
+    expect(traceOutcomeOf({ ok: false, code: 'timeout', message: 'slow', retryable: false }))
+      .toEqual({ outcome: 'failed', code: 'timeout' });
+  });
+
+  test('withActionTrace wraps execute, records meta and missing names', async () => {
+    const traces: ActionTrace[] = [];
+    const registered: InvestActionToolDefinition[] = [];
+    const inner: ToolsLike = { register(tool) { registered.push(tool); return () => undefined; } };
+    const tools = withActionTrace(inner, (entry) => traces.push(entry));
+    const definition: InvestActionToolDefinition = {
+      name: 'invest_action', description: '', parameters: {}, output: { schema: {}, render: () => [] },
+      execute: async () => ({ ok: true, result: { done: true } }),
+    };
+    tools.register(definition);
+    await registered[0]!.execute({ name: 'host.echo', args: { b: 2, a: 1 } }, { agent: { session: { id: 's1' } } });
+    await registered[0]!.execute({ name: 'list_actions', args: { query: 'chart' } });
+    await registered[0]!.execute({ name: '' });
+    expect(traces[0]).toMatchObject({ action: 'host.echo', meta: false, outcome: 'ok', sessionId: 's1', argKeys: ['a', 'b'] });
+    expect(traces[1]).toMatchObject({ action: 'list_actions', meta: true, argKeys: ['query'] });
+    expect(traces[2]).toMatchObject({ action: '(no name)', outcome: 'failed', code: 'bad-args' });
+    expect(JSON.stringify(traces[0])).not.toContain('"a":1');
   });
 
   test('no session id is host-only even after binding a manifest', () => {
@@ -166,109 +197,30 @@ Expected: FAIL — module not found.
 
 - [ ] **Step 3: Implement `src/host/actions/catalog.ts`**
 
-Move `actionDetailOf`, `exampleArgsOf`, `placeholderOf` out of `tool.ts` unchanged (keep `export { actionDetailOf } from './catalog.ts'` in `tool.ts`). Implement `argKeysOf`: plain object only; keys sorted, empty filtered, capped at 20 and 40 chars each. Implement the source: ring newest-first with capacity 200 and `since = now()`; `catalog(undefined)` always host-only; `catalog(sessionId)` calls the bound manifest inside `try` and maps `detailOf`, falling back to host-only on throw or missing binding; `traces` filters exact session and clamps `limit` to `1..200` (default 50); `trace` delegates to the ring.
+`argKeysOf`: plain object only; keys sorted, empty filtered, capped at 20 and 40 chars each. `actionDetailOf` + `exampleArgsOf` + `placeholderOf`: copy the existing semantics from `tool.ts` (top-level `required` only; default/enum/first-by-type placeholders) into this module as the canonical version; do not edit `tool.ts`. `traceOutcomeOf`: business failure body → `{outcome:'rejected', code}`; `ok:false` → `{outcome:'failed', code: result.code}`; else `{outcome:'ok'}`. `withActionTrace`: return a `ToolsLike` whose `register` wraps `execute` with `try/finally`-safe recording (record after the inner execute resolves; record `failed` only if the inner execute throws, then rethrow); derive name/meta/argKeys from the tool payload, session from `actionContextOf(exec)`. Source: ring newest-first capacity 200, `since = now()`; `catalog(undefined)` host-only (never call the bound manifest); `catalog(sessionId)` uses the bound manifest inside `try` and maps `detailOf`, falling back host-only; `traces` filters exact session and clamps limit `1..200` (default 50); `trace` delegates to the ring.
 
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/host/actions/catalog.spec.ts`
-Expected: PASS (4 tests).
+Expected: PASS (6 tests).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add packages/dsh-invest/src/host/actions/catalog.ts packages/dsh-invest/src/host/actions/tool.ts packages/dsh-invest/tests/host/actions/catalog.spec.ts
-git commit -m "feat(executor): add the action catalog source and trace ring"
+git add packages/dsh-invest/src/host/actions/catalog.ts packages/dsh-invest/tests/host/actions/catalog.spec.ts
+git commit -m "feat(executor): add the action catalog source and trace seam"
 ```
 
 ---
 
-### Task 2: Trace `invest_action` at the tool boundary
+### Task 2: Host routes and wiring
 
 **Files:**
-- Modify: `packages/dsh-invest/src/host/actions/tool.ts` (imports, `RegisterToolOptions`, `execute`)
-- Test: `packages/dsh-invest/tests/host/actions/tool.spec.ts` (append)
-
-**Interfaces:**
-- Consumes: `ActionTrace`, `argKeysOf` from Task 1.
-- Produces: `traceOutcomeOf(result: ActionResult): { outcome: ActionTraceOutcome; code?: string }`; `RegisterToolOptions.trace?: (entry: ActionTrace) => void`; exactly one trace per `execute` call.
-
-- [ ] **Step 1: Write the failing test**
-
-Append to `tests/host/actions/tool.spec.ts`:
-
-```ts
-import { traceOutcomeOf } from '../../../src/host/actions/tool.ts';
-import type { ActionTrace } from '../../../src/host/actions/catalog.ts';
-
-describe('invest_action traces', () => {
-  test('outcome reflects the business result', () => {
-    expect(traceOutcomeOf({ ok: true, result: { done: true } })).toEqual({ outcome: 'ok' });
-    expect(traceOutcomeOf({ ok: true, result: { ok: false, code: 'bad-args', message: 'no' } }))
-      .toEqual({ outcome: 'rejected', code: 'bad-args' });
-    expect(traceOutcomeOf({ ok: false, code: 'timeout', message: 'slow', retryable: false }))
-      .toEqual({ outcome: 'failed', code: 'timeout' });
-  });
-
-  test('execute records arg keys, meta, session and outcome', async () => {
-    const traces: ActionTrace[] = [];
-    const definitions: InvestActionToolDefinition[] = [];
-    registerInvestActionTool(
-      { register(tool) { definitions.push(tool); return () => undefined; } },
-      makeBroker({ host: [hostAction('host.echo')] }),
-      { trace: (entry) => traces.push(entry) },
-    );
-    await definitions[0]!.execute({ name: 'host.echo', args: { b: 2, a: 1 } }, { agent: { session: { id: 's1' } } });
-    expect(traces[0]).toMatchObject({ action: 'host.echo', meta: false, outcome: 'ok', sessionId: 's1', argKeys: ['a', 'b'] });
-    expect(JSON.stringify(traces[0])).not.toContain('"a":1');
-  });
-
-  test('meta and missing-name calls are traceable', async () => {
-    const traces: ActionTrace[] = [];
-    const definitions: InvestActionToolDefinition[] = [];
-    registerInvestActionTool(
-      { register(tool) { definitions.push(tool); return () => undefined; } },
-      makeBroker(),
-      { trace: (entry) => traces.push(entry) },
-    );
-    await definitions[0]!.execute({ name: 'list_actions', args: { query: 'chart' } });
-    await definitions[0]!.execute({ name: '' });
-    expect(traces[0]).toMatchObject({ action: 'list_actions', meta: true, outcome: 'ok', argKeys: ['query'] });
-    expect(traces[1]).toMatchObject({ action: '(no name)', outcome: 'failed', code: 'bad-args' });
-  });
-});
-```
-
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `pnpm --filter dsh-invest exec vitest run tests/host/actions/tool.spec.ts`
-Expected: FAIL — `traceOutcomeOf` is not exported.
-
-- [ ] **Step 3: Implement**
-
-Export `traceOutcomeOf` using the existing `businessFailureOf` judgment. In `execute`, after screenshot materialization produces the final result and immediately before returning, call `options.trace?.({ at: started, action: actionName === '' ? '(no name)' : actionName, meta: actionName === 'list_actions' || actionName === 'view_action', ...traceOutcomeOf(final), ms: Date.now() - started, ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }), argKeys: argKeysOf(record?.args) })`. `record.args` is the action args object from the tool payload, not the envelope.
-
-- [ ] **Step 4: Run test to verify it passes**
-
-Run: `pnpm --filter dsh-invest exec vitest run tests/host/actions/tool.spec.ts`
-Expected: PASS (existing plus 3 new tests).
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add packages/dsh-invest/src/host/actions/tool.ts packages/dsh-invest/tests/host/actions/tool.spec.ts
-git commit -m "feat(executor): trace invest_action calls with their real outcome"
-```
-
----
-
-### Task 3: Host routes and wiring
-
-**Files:**
-- Modify: `packages/dsh-invest/src/index.ts` (extras interface; after `const hostActions`; extras object; inline dispatch; tools injection; imports)
+- Modify: `packages/dsh-invest/src/index.ts` (imports; after `const hostActions`; extras object; inline dispatch; tools injection)
 - Test: `packages/dsh-invest/tests/host/actions/routes.spec.ts` (new)
 
 **Interfaces:**
-- Consumes: `createActionCatalogSource` (Task 1), `ActionTrace` (Task 1).
+- Consumes: `createActionCatalogSource`, `withActionTrace` (Task 1).
 - Produces: `InvestHandlerExtras.actionCatalog?: (sessionId?: string) => ActionCatalogPayload`, `InvestHandlerExtras.actionTraces?: (filter: { sessionId?: string; limit?: number }) => ActionTraceList`; both routes handled inside `createInvestHandler`.
 
 - [ ] **Step 1: Write the failing test**
@@ -332,15 +284,15 @@ describe('action read routes', () => {
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `pnpm --filter dsh-invest exec vitest run tests/host/actions/routes.spec.ts`
-Expected: FAIL — 404/405 because the routes do not exist.
+Expected: FAIL — the routes do not exist (404/405).
 
 - [ ] **Step 3: Implement**
 
 - Add the two optional extras fields with the types above.
 - After `const hostActions = createActionRegistry(...)`, add `const actionSource = createActionCatalogSource({ hostActions });`.
 - Add `actionCatalog: (sessionId) => actionSource.catalog(sessionId)` and `actionTraces: (filter) => actionSource.traces(filter)` to the extras object.
-- In the dispatch function, before the CLI `/actions` branch, handle the two paths inline: only GET/HEAD (else 405 with the existing `sendError`); parse `sessionId` (trim, empty → undefined) and `limit` (integer `1..200`, else undefined) from `req.url`; respond 200 with `{ ok: true, apiVersion: INVEST_API_VERSION, generatedAt: Date.now(), host: { version: PLUGIN_VERSION, build: BUILD_STAMP }, ...catalog }` and `{ ok: true, apiVersion: INVEST_API_VERSION, ...traces }`; use the host-only/empty fallbacks when the extras are absent.
-- In `ctx.inject(['tools'])`, after `createBroker`, call `actionSource.bindClientManifest((sessionId) => broker.manifest({ sessionId }))` and pass `trace: (entry) => actionSource.trace(entry)` to `registerInvestActionTool`.
+- In the dispatch function, before the CLI `/actions` branch, handle the two paths inline: only GET/HEAD (else 405 with the existing `sendError`); parse `sessionId` (trim, empty → undefined) and `limit` (integer `1..200`, else undefined) from `req.url`; respond 200 with `{ ok: true, apiVersion: INVEST_API_VERSION, generatedAt: Date.now(), host: { version: PLUGIN_VERSION, build: BUILD_STAMP }, ...catalog }` and `{ ok: true, apiVersion: INVEST_API_VERSION, ...traces }`; use `{ client: { connected: false, paths: [] }, actions: [] }` and `{ since: Date.now(), traces: [], total: 0 }` when the extras are absent.
+- In `ctx.inject(['tools'])`, after `createBroker`, call `actionSource.bindClientManifest((sessionId) => broker.manifest({ sessionId }))`; pass `withActionTrace(tools, (entry) => actionSource.trace(entry))` as the `tools` argument to `registerInvestActionTool` (not `tools` directly). Do not touch `tool.ts`.
 
 - [ ] **Step 4: Run tests and typecheck**
 
@@ -360,7 +312,7 @@ git commit -m "feat(executor): serve the action catalog and traces from the host
 
 ---
 
-### Task 4: Plugin data layer
+### Task 3: Plugin data layer
 
 **Files:**
 - Create: `packages/dsh-invest-executor-context/src/client/action-catalog.ts`
@@ -414,7 +366,7 @@ git commit -m "feat(executor): read and project actions for the tab"
 
 ---
 
-### Task 5: Actions tab UI and container
+### Task 4: Actions tab UI and container
 
 **Files:**
 - Create: `packages/dsh-invest-executor-context/src/client/components/actions-tab.tsx` (three sections + container in one file)
@@ -461,7 +413,7 @@ git commit -m "feat(executor): render the actions tab"
 
 ---
 
-### Task 6: Register the second tab, docs, and final checks
+### Task 5: Register the second tab, docs, and final checks
 
 **Files:**
 - Modify: `packages/dsh-invest-executor-context/src/client/constants.ts`
@@ -483,7 +435,7 @@ Expected: FAIL — the actions tab is missing.
 
 - [ ] **Step 3: Implement dual registration and docs**
 
-Create both stable components once; register a list of two contributions in `sync`, skipping ids already present and disposing all before re-registering. Add the tab title, README section (what the tab shows, routes, manual/every-5s trace refresh), CHANGELOG entry, and the `AGENTS.md` package line「交易动态 + 动作」. Do not change `package.json`, workbench rows, or dependencies.
+Create both stable components once; register a list of two contributions in `sync`, skipping ids already present and disposing all before re-registering. Add the tab title, README section (what the tab shows, routes, every-5 s trace refresh), CHANGELOG entry, and the `AGENTS.md` package line「交易动态 + 动作」. Do not change `package.json`, workbench rows, or dependencies.
 
 - [ ] **Step 4: Run the full package and consumer checks**
 
@@ -510,8 +462,8 @@ git commit -m "feat(executor): add the actions tab"
 
 ## Self-Review
 
-- **Spec coverage:** compose card → Task 4/5; catalog route/UI → Tasks 1/3/4/5; traces/debug → Tasks 1/2/3/5; host changes → Tasks 1–3; client changes → Tasks 4–6; acceptance → task tests plus Task 6 checks.
-- **Step scan:** six tasks, each one failing test (or typecheck) → one implementation → pass → commit; no task leaves a function undefined or a step stalling.
+- **Spec coverage:** compose card → Task 3/4; catalog route/UI → Tasks 1/2/3/4; traces/debug → Tasks 1/2/4; host changes → Tasks 1–2; client changes → Tasks 3–5; acceptance → task tests plus Task 5 checks.
+- **Step scan:** five tasks, each one failing test (or typecheck) → one implementation → pass → commit; no task leaves a function undefined or a step stalling.
 - **Type consistency:** `ActionTrace`/`ActionCatalogEntry` are the only wire types; the source factory is the only catalog constructor; tab ids/orders come from constants.
-- **Review Focus mapping:** 1→Task 2/5; 2→Task 1/3/5; 3→Task 1/2/4; 4→Task 1/3/5; 5→Task 5.
-- **Proportion:** the plan pins interfaces, exact limits, tests and commit points; component bodies and visual tokens are left to the implementer.
+- **Review Focus mapping:** 1→Task 1/4; 2→Task 1/2/4; 3→Task 1/3; 4→Task 1/2/4; 5→Task 4.
+- **WIP safety:** no edit to `tool.ts`/`broker.ts`; tracing wraps `tools.register` in `index.ts`. The canonical `actionDetailOf` lives in `catalog.ts`; a later cleanup can point the uncommitted `view_action` implementation at it.

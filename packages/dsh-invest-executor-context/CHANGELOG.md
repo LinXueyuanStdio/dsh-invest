@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- 「动作」页签：Compose 动作按 executor 分组、`invest_action` 目录与完整定义、
+  本会话 ready 的客户端动作与最近调用痕迹；痕迹每 5 秒轮询，只留参数键名。
+- 宿主两条只读路由 `/dsh-invest/action-catalog` 与 `/dsh-invest/action-traces`；
+  目录与 agent 的 `list_actions` / `view_action` 同源，痕迹是容量 200 的进程内环。
+
 ## [0.1.0] - 2026-11-22
 
 ### Added

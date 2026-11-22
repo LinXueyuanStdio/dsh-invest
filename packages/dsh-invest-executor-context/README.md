@@ -1,8 +1,9 @@
 # dsh-invest-executor-context
 
-**交易动态**：执行会话（executor session）里的一个新页签。它把 `session.v1.jsonl`
-的事件流、组合读数、持仓、委托与待审批读成一张仪表盘 —— 先看「发生了什么」，
-再看「现在有什么」，而不是再抄一遍轨迹页的原始账本。
+**交易动态 + 动作**：执行会话（executor session）里的两个页签。交易动态把
+`session.v1.jsonl` 的事件流、组合读数、持仓、委托与待审批读成一张仪表盘 —— 先看
+「发生了什么」，再看「现在有什么」；动作页签回答「这台机器现在能做什么」：本会话
+Compose 动作、`invest_action` 目录与定义、本会话 ready 的客户端动作与最近调用痕迹。
 
 本插件不改核心、不占宿主席位：页签通过
 [`dsh-invest-executor-ui`](../dsh-invest-executor-ui/) 的 `registerExecutorSessionTab`
@@ -41,6 +42,18 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 - **待处理**：未决策的审批（带倒计时与超时态）、未终结的委托、对账漂移/失败。
   审批**从不**按账户筛选 —— 与核心的 `pendingApprovalOf` 同一条不变量。
 
+### 动作页签
+
+- **Compose 动作**：直接读 `ExecutorSessionView.actions`（spec 的 `compose.actions()`
+  UI action list，保留每个 executor 的 variant）。按 executor 分组、compose 级最后；
+  显示可用数、风险类、owner，展开看 `inputSchema`、capabilities 与 target。
+- **invest_action 目录**：宿主 `broker.manifest()` 的只读镜像（与 `list_actions` /
+  `view_action` 同一份数据），按名字前缀分组，支持名称/标题搜索与宿主/客户端筛选；
+  详情给完整 schema 与按顶层 `required` 生成的示例，可复制调用 JSON。不在界面里执行。
+- **本会话调试**：执行会话绑定的 agent 会话（`view.link.sessionId`）的 ready 页面、
+  ready 客户端动作，以及最近的 `invest_action` 调用。痕迹每 5 秒轮询，只留参数键名，
+  不留参数值；宿主重启即清空。会话未绑定时只显示 host-only 目录，不猜 ready 状态。
+
 信息层级参考 `references/dsh-context`（`5475fe69`）的 Context 仪表盘：KPI 行 +
 卡片栅格 + 堆叠条/图例。边界不同：那边的数据来自宿主 token 计量，本插件只读
 `ExecutorSessionView` 与宿主补的账户汇总，不自己取数。
@@ -51,12 +64,16 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 |---|---|
 | 会话状态、时钟、执行器、账户、委托、成交、持仓、审批、对账、事件流 | `ExecutorSessionView`（session-ui 每次轮询传进页签） |
 | 权益 / 盈亏 / 持仓市值的可靠读数 | 宿主读到的 `stats`（`SessionShellProps.tradeStats` → 页签的 `stats`），缺席时回退 `portfolio.byAccount` |
+| `invest_action` 目录 | `GET /dsh-invest/action-catalog?sessionId=`（宿主 `broker.manifest()`；无 session 时 host-only） |
+| 最近调用痕迹 | `GET /dsh-invest/action-traces?sessionId=&limit=`（进程内有界环，容量 200） |
 
-页签不轮询、不请求、不写存储；筛选与分页是组件本地视觉态，切页签即重置。
+交易动态不轮询、不请求、不写存储；动作页签只在激活时取数，痕迹每 5 秒轮询，
+卸下即停。筛选与分页是组件本地视觉态，切页签即重置。
 
 ## 语言与样式
 
-- 文案在 `src/client/i18nZh.ts` / `i18nEn.ts`（key 以 `executor.dynamics.` 开头），
+- 文案在 `src/client/i18nZh.ts` / `i18nEn.ts`（key 以 `executor.dynamics.` /
+  `executor.actions.` 开头），
   随宿主的 `ctx.locale`；语言服务缺席时回退本地字典（英文）。页签标题在语言切换时
   重注册，组件身份不变（筛选状态不会丢）。
 - 样式全部以 `.dsh-invest-executor-context` 开头，根是 `container-type: inline-size`
@@ -68,3 +85,6 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 - 交易流只收交易事件；`market/bar`、`clock/tick`、`step/*` 留在轨迹页，避免两页重复。
 - 多币种不做汇率折算，也不展示合并总额 —— 这是刻意的。
 - 待处理卡只列前 4 笔未终结委托，完整列表在「订单历史」页。
+- 调用痕迹只在内存里，宿主重启就清空；没有历史查询，也不落盘。
+- 动作页签的调试卡只描述执行会话**绑定的** agent 会话；从别的对话打开旧执行会话时，
+  它显示的是绑定会话的状态，不是眼前页面的。

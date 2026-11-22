@@ -208,9 +208,10 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 
 | 文件 | 改动 |
 |---|---|
-| `src/host/actions/catalog.ts`（新，单文件承载） | 路由 wire 类型、`ActionTrace`、容量/上限常量、`argKeysOf`、trace ring、以及 `createActionCatalogSource()`（catalog/traces/trace/bindClientManifest） |
-| `src/host/actions/tool.ts` | `RegisterToolOptions.trace?`；`execute` 在最终结果上记录（含 sessionId、meta、耗时、outcome/code） |
-| `src/index.ts` | apply 里建 catalog source；`InvestHandlerExtras` 增加 `actionCatalog` / `actionTraces`；在 `createInvestHandler` 内按现有风格内联两条 GET 路由（CLI `/actions*` 之前）；tools/broker 就绪后绑定 manifest |
+| `src/host/actions/catalog.ts`（新，单文件承载） | 路由 wire 类型、`ActionTrace`、容量/上限常量、`argKeysOf`、`actionDetailOf`/示例、`traceOutcomeOf`、`withActionTrace`（在 tools.register 处包一层 execute）、trace ring、`createActionCatalogSource()` |
+| `src/index.ts` | apply 里建 catalog source；`InvestHandlerExtras` 增加 `actionCatalog` / `actionTraces`；在 `createInvestHandler` 内按现有风格内联两条 GET 路由（CLI `/actions*` 之前）；用 `withActionTrace(tools, source.trace)` 包住工具注册面；tools/broker 就绪后绑定 manifest |
+
+`tool.ts` **不改**：它当前带着另一份未提交的 `view_action` 改动；调用边界记录改在 `tools.register` 的包装层完成，效果相同且不会碰别人的 WIP。`actionDetailOf` 的 canonical 版本落在 `catalog.ts`，将来 `tool.ts` 的 `view_action` 可改为从它导入去重。
 
 - 不新增持久化、不改遥测、不动 CLI 行为。
 - 路由读取失败（没有 face）返回 host-only 降级，而不是 503；只有请求方法错误才 405。
@@ -237,7 +238,7 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 
 - `catalog.ts`：`argKeys` 取动作参数顶层键（不是 `name`/`args`）且不记值/排序/截断；source 在无 session 时 host-only 且不读 bound manifest；带 session 时用 manifest；manifest 抛错回退 host-only；返回条目含 `example`；ring 容量/新到旧/session 过滤/limit/`since`；trace 委托。
 - `createInvestHandler` 内联路由：`/action-catalog` GET/HEAD 200、POST 405、session 查询、host-only 降级；`/action-traces` limit 钳制、空态、`since`；CLI `/actions` 行为不变。
-- tool：三种 `outcome`、meta、缺名、sessionId、`argKeys`。
+- `catalog.ts` 的包装层：三种 `outcome`、meta、缺名、sessionId、`argKeys`，且不改 tool.ts。
 
 **插件（jsdom）**
 
