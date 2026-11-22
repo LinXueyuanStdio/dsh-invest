@@ -24,8 +24,8 @@ DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:coinm,tencent:stock,sse:etf,eastmo
 | `binance:spot` | ✅ 10 条全部 done，3.2 分钟 |
 | `binance:spot` + `ccxt.okx:spot` | ✅ 20 条全部 done，5.4 分钟（默认矩阵） |
 | `binance:coinm` + `binance:usdm` | ✅ 期货两条腿的 1 年/全史（2021 起；更早上线前的窗口湖会算缺口，见下）/6 个月/多周期/多标的/1 分钟 |
-| `sse:etf` | ✅ 7 条全部 done，8.1 分钟（需要下面的休市日历修复） |
-| `tencent:stock` | ⚠️ 链路已验证：`recent-90d` / `latest` done、`follow` live，共 130+ 个窗口全部 `bars`；但腾讯 WAF 在几十个窗口后开始回 501/429，并进入数分钟级的限流（30/min 也扛不住全史 300+ 窗口），全矩阵在本机跑不完。驱动已把 501 按限流长退避（5 分钟）。 |
+| `sse:etf` | ✅ 7 条全部 done，2.1 分钟（休市日历 + 日线跨休市合并请求窗口后） |
+| `tencent:stock` | ✅ 7 条全部 done，3.5 分钟（日线跨休市合并 + 20/min 按 3 秒摊平）。之前 501/429 是请求太密 + 每个交易周一个窗口导致的；现在不再触发 WAF。 |
 | `szse:etf` / `eastmoney.sh.etf:etf` | ⛔ 上游目录本机不可达（深交所 502、东财 000），故事按 `skip ... catalog empty` 跳过，不伪装通过。 |
 | `polymarket:prediction` | ✅ 4 条全部 done，3.1 分钟。事件合约没有成交的日子没有 bar：驱动声明 `emptyIsVerified`，调度器把空窗口写成 verified-empty 台账，完成判定按「已核实没有」算，不再卡在 missing。 |
 
@@ -34,13 +34,28 @@ DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:coinm,tencent:stock,sse:etf,eastmo
 - A 股/ETF 的「从最早到现在」从 **2024-01-01** 起：providers 的休市日清单只覆盖
   2024–2026，更早的工作日休市没有日历可判，湖会诚实地算成缺口。加密市场没有这个问题
   （2018/2019 起）。
-- 日线全史按 90 天切窗，A 股跨周末的窗口会更碎（一个交易周一个窗口）；一个市场
-  100+ 个请求是正常的，等待用 `TICK_WAIT_MS`（30 分钟）。
+- 日线全史按 90 天切窗；跨休市日会合并成同一个请求窗口（否则 A 股每个交易周
+  一个请求，T 腾讯的 WAF 配额几十个请求就挡）。分钟级仍按 session 切。
 
 - **上市前窗口**（合约/ETF 的第一根 bar 之前）湖没有「已知为空」的依据，会记成
   `missing`：从标的上市前开始的全史下载不会自动 `done`。矩阵里的全史起点按数据
   可用性收敛（加密现货 2018、永续 2021、A 股/ETF 2024），这个语义要等
   「instrument listings → verified-empty」接进覆盖解析后再放开。
+
+## 上游限流（我们怎么不把上游打挂）
+
+| 上游 | 公开依据 | 我们的设置 |
+|---|---|---|
+| Binance 现货 | 官方硬限制 6000 weight/min；klines limit≤1000 固定 weight 2 | 1200/min、cost 2（约 20%），请求间隔 50ms |
+| Binance 合约 | 2400 weight/min；klines weight 随 limit 变 | 2400/min、costOf(limit)，间隔 25ms |
+| 腾讯 A 股 | 不公开配额；WAF 对突发/总量都限制，封禁数分钟 | 20/min（3 秒一个），日线跨休市合并请求 |
+| 沪深 ETF | 不公开配额；交易所 edge 对突发敏感 | 30/min（2 秒一个） |
+| 东财 ETF | 不公开配额；push2 对突发敏感 | 30/min（2 秒一个） |
+| Polymarket | CLOB 有 Cloudflare IP 限流（docs.polymarket.com/api-reference/rate-limits） | 30/min，远低于文档额度 |
+
+调度器按市场维护 `nextSlotAt`：每个请求前等 `60000 / weightPerMinute`，把 tick
+开头的突发摊平；token bucket 仍是每分钟硬上限。摊平后 tick 可能超过 60 秒，所以
+加了 in-flight 守卫，下一拍不会叠上来重复取同一批窗口。
 
 ## 判据
 
