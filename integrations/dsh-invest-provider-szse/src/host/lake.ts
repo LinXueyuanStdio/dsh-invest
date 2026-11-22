@@ -10,7 +10,7 @@
  * @module dsh-invest-provider-sse/host/lake
  */
 
-import type { Bar, BarSource, BarRequest, FetchJson, InstrumentFile } from 'dsh-invest';
+import type { Bar, BarSource, BarRequest, FetchJson, InstrumentFile, Timeframe } from 'dsh-invest';
 import { MAX_LIMIT, SITE_BASE } from '../shared/descriptor.ts';
 import { fetchCatalog } from './catalog.ts';
 import { klineRequestOf, parseSzseDaily } from './facets.ts';
@@ -31,7 +31,7 @@ const DAY_MS = 86_400_000;
  * @param now - 时钟；用来丢掉还没收线的日线。
  * @returns 湖用的 `BarSource`。
  */
-export function createSzseEtfDriver(http: FetchJson, now: () => number = Date.now): BarSource {
+export function createSzseEtfDriver(http: FetchJson, now: () => number = Date.now): BarSource & { readonly timeframes: readonly Timeframe[] } {
   return {
     id: 'szse',
     marketTypes: [LAKE_MARKET_TYPE],
