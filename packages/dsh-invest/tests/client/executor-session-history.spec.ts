@@ -35,9 +35,9 @@ describe('executor history store', () => {
     expect(store.snapshot().loadedEvents).toBe(72);
   });
 
-  it('rebuilds the window when a reconnect tail skips unloaded events', () => {
+  it('repairs a reconnect tail by fetching the missing page', async () => {
     const store = createExecutorHistoryStore({
-      fetchPage: async () => ({ activity: [], firstSeq: 0, hasMore: false, totalEvents: 0, loadedEvents: 0, asOfSeq: 0 }),
+      fetchPage: async () => ({ activity: activity(121, 160), firstSeq: 121, hasMore: true, totalEvents: 160, loadedEvents: 40, asOfSeq: 160 }),
       initial: snapshotOf(activity(70, 120), { firstSeq: 70, hasMore: true, totalEvents: 120, loadedEvents: 51 }),
     });
     store.mergeView({
@@ -45,13 +45,16 @@ describe('executor history store', () => {
       history: { firstSeq: 140, hasMore: true, totalEvents: 160, loadedEvents: 21 },
       asOfSeq: 160,
     });
-    expect(store.snapshot().firstSeq).toBe(140);
-    expect(store.snapshot().activity[0]?.seq).toBe(140);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.snapshot().firstSeq).toBe(70);
+    expect(store.snapshot().activity.map((event) => event.seq)).toEqual(
+      Array.from({ length: 91 }, (_, i) => i + 70),
+    );
   });
 
-  it('detects a hole inside a merged tail and rebuilds from the contiguous tail', () => {
+  it('repairs a hole inside a merged tail instead of showing the hole', async () => {
     const store = createExecutorHistoryStore({
-      fetchPage: async () => ({ activity: [], firstSeq: 0, hasMore: false, totalEvents: 0, loadedEvents: 0, asOfSeq: 0 }),
+      fetchPage: async () => ({ activity: activity(121, 122), firstSeq: 121, hasMore: true, totalEvents: 122, loadedEvents: 2, asOfSeq: 122 }),
       initial: snapshotOf(activity(70, 120), { firstSeq: 70, hasMore: true, totalEvents: 120, loadedEvents: 51 }),
     });
     store.mergeView({
@@ -59,9 +62,12 @@ describe('executor history store', () => {
       history: { firstSeq: 70, hasMore: false, totalEvents: 122, loadedEvents: 52 },
       asOfSeq: 122,
     });
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(store.snapshot().activity.at(-1)?.seq).toBe(122);
-    expect(store.snapshot().activity[0]?.seq).toBe(122);
-    expect(store.snapshot().historyWasPartial).toBe(true);
+    expect(store.snapshot().activity[0]?.seq).toBe(70);
+    expect(store.snapshot().activity.map((event) => event.seq)).toEqual(
+      Array.from({ length: 53 }, (_, i) => i + 70),
+    );
   });
 
   it('treats a no-progress page as an error, not exhaustion', async () => {

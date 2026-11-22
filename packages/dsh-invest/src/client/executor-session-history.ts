@@ -74,6 +74,8 @@ export function createExecutorHistoryStore(options: ExecutorHistoryStoreOptions)
   let current: ExecutorHistorySnapshot = { ...options.initial, status: 'idle' };
   let pending: ExecutorHistoryPage | undefined;
   let generation = 0;
+  let repairing = false;
+  let queuedView: Pick<ExecutorSessionView, 'activity' | 'history' | 'asOfSeq'> | undefined;
   const listeners = new Set<() => void>();
 
   const notify = (): void => {
@@ -139,6 +141,111 @@ export function createExecutorHistoryStore(options: ExecutorHistoryStoreOptions)
     return true;
   };
 
+  const repairTail = async (view: Pick<ExecutorSessionView, 'activity' | 'history' | 'asOfSeq'>): Promise<void> => {
+    const requestGeneration = generation;
+    const currentLast = current.activity.at(-1)?.seq ?? 0;
+    let through = view.activity.at(-1)?.seq ?? currentLast;
+    let before = through + 1;
+    const pages: ActivityEventView[] = [];
+    try {
+      for (let attempt = 0; attempt < 32; attempt += 1) {
+        const page = await options.fetchPage({
+          beforeSeq: before,
+          throughSeq: through,
+          minEvents: 50,
+          minTurns: 2,
+          maxEvents: 500,
+        });
+        if (requestGeneration !== generation) return;
+        if (page.activity.length === 0) break;
+        pages.push(...page.activity);
+        const first = page.activity[0]?.seq ?? before;
+        if (first <= currentLast + 1 || !page.hasMore) break;
+        through = first - 1;
+        before = first;
+      }
+      if (requestGeneration !== generation) return;
+      const merged = mergeActivity(current.activity, [...pages, ...view.activity]);
+      const gapped = merged.some((event, index) => index > 0 && event.seq > (merged[index - 1]?.seq ?? event.seq) + 1);
+      if (gapped) {
+        const tail = contiguousTail(merged);
+        publish({
+          activity: tail,
+          firstSeq: tail[0]?.seq ?? 0,
+          hasMore: true,
+          totalEvents: Math.max(current.totalEvents, view.history?.totalEvents ?? 0, tail.at(-1)?.seq ?? 0),
+          loadedEvents: tail.length,
+          status: 'idle',
+          historyWasPartial: true,
+        });
+        return;
+      }
+      const firstSeq = merged[0]?.seq ?? current.firstSeq;
+      publish({
+        activity: merged,
+        firstSeq,
+        hasMore: current.hasMore || view.history?.hasMore === true,
+        totalEvents: Math.max(current.totalEvents, view.history?.totalEvents ?? 0, merged.at(-1)?.seq ?? 0),
+        loadedEvents: merged.length,
+        status: 'idle',
+        historyWasPartial: true,
+      });
+    } catch (error) {
+      if (requestGeneration === generation) {
+        const merged = mergeActivity(current.activity, view.activity);
+        const tail = contiguousTail(merged);
+        publish({
+          activity: tail,
+          firstSeq: tail[0]?.seq ?? 0,
+          hasMore: true,
+          totalEvents: Math.max(current.totalEvents, view.history?.totalEvents ?? 0, tail.at(-1)?.seq ?? 0),
+          loadedEvents: tail.length,
+          status: 'idle',
+          historyWasPartial: true,
+        });
+        if (!(error instanceof Error)) throw error;
+      }
+    } finally {
+      if (requestGeneration === generation) {
+        repairing = false;
+        const queued = queuedView;
+        queuedView = undefined;
+        if (queued !== undefined) mergeViewInternal(queued);
+      }
+    }
+  };
+  const mergeViewInternal = (view: Pick<ExecutorSessionView, 'activity' | 'history' | 'asOfSeq'>): void => {
+    const currentLast = current.activity.at(-1)?.seq ?? 0;
+    const incomingFirst = view.activity[0]?.seq ?? 0;
+    if (current.activity.length > 0 && incomingFirst > currentLast + 1) {
+      if (repairing) { queuedView = view; return; }
+      repairing = true;
+      void repairTail(view);
+      return;
+    }
+    const activity = mergeActivity(current.activity, view.activity);
+    const gapped = activity.some((event, index) => index > 0 && event.seq > (activity[index - 1]?.seq ?? event.seq) + 1);
+    if (gapped) {
+      if (repairing) { queuedView = view; return; }
+      repairing = true;
+      void repairTail(view);
+      return;
+    }
+    const firstSeq = current.firstSeq > 0
+      ? Math.min(current.firstSeq, view.history?.firstSeq ?? current.firstSeq)
+      : (view.history?.firstSeq ?? activity[0]?.seq ?? 0);
+    const totalEvents = Math.max(current.totalEvents, view.history?.totalEvents ?? 0, activity.at(-1)?.seq ?? 0);
+    publish({
+      ...current,
+      activity,
+      firstSeq,
+      hasMore: current.hasMore || view.history?.hasMore === true || firstSeq > 1,
+      totalEvents,
+      loadedEvents: activity.length,
+      historyWasPartial: current.historyWasPartial === true || view.history?.hasMore === true,
+    });
+  };
+
   return {
     snapshot: () => current,
     subscribe(listener) {
@@ -148,51 +255,12 @@ export function createExecutorHistoryStore(options: ExecutorHistoryStoreOptions)
     resetFromView(view) {
       generation += 1;
       pending = undefined;
+      repairing = false;
+      queuedView = undefined;
       current = { ...windowOf(view), status: 'idle' };
       notify();
     },
-    mergeView(view) {
-      const currentLast = current.activity.at(-1)?.seq ?? 0;
-      const incomingFirst = view.activity[0]?.seq ?? 0;
-      // A reconnect may open a tail page that skips events we never loaded.
-      // Rebuild the window from that contiguous tail rather than hiding the hole.
-      if (current.activity.length > 0 && incomingFirst > currentLast + 1) {
-        current = { ...windowOf(view), status: 'idle' };
-        pending = undefined;
-        notify();
-        return;
-      }
-      const activity = mergeActivity(current.activity, view.activity);
-      const gapped = activity.some((event, index) => index > 0 && event.seq > (activity[index - 1]?.seq ?? event.seq) + 1);
-      if (gapped) {
-        const tail = contiguousTail(activity);
-        current = {
-          activity: tail,
-          firstSeq: tail[0]?.seq ?? 0,
-          hasMore: true,
-          totalEvents: Math.max(current.totalEvents, view.history?.totalEvents ?? 0, tail.at(-1)?.seq ?? 0),
-          loadedEvents: tail.length,
-          status: 'idle',
-          historyWasPartial: true,
-        };
-        pending = undefined;
-        notify();
-        return;
-      }
-      const firstSeq = current.firstSeq > 0
-        ? Math.min(current.firstSeq, view.history?.firstSeq ?? current.firstSeq)
-        : (view.history?.firstSeq ?? activity[0]?.seq ?? 0);
-      const totalEvents = Math.max(current.totalEvents, view.history?.totalEvents ?? 0, activity.at(-1)?.seq ?? 0);
-      publish({
-        ...current,
-        activity,
-        firstSeq,
-        hasMore: current.hasMore || view.history?.hasMore === true || firstSeq > 1,
-        totalEvents,
-        loadedEvents: activity.length,
-        historyWasPartial: current.historyWasPartial === true || view.history?.hasMore === true,
-      });
-    },
+    mergeView(view) { mergeViewInternal(view); },
     loadOlder: (options = {}) => load(options.deferConsumption === true),
     consumeOlder: consume,
     async retry() {
