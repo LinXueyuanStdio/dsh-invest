@@ -31,6 +31,27 @@ function account(id: string): TradingAccount {
   return parsed.value;
 }
 
+/** 直接写盘，模拟另一个进程/测试改动文件（绕过 store 的写路径）。 */
+async function writeAccounts(items: TradingAccount[], revision: number): Promise<void> {
+  await mkdir(root, { recursive: true });
+  await writeFile(file, JSON.stringify({ schemaVersion: 1, revision, accounts: items }, null, 2), 'utf8');
+}
+
+/** 用可计数的 parse 观察「这一读有没有重新解析」。 */
+function countingStore(): { counted: CollectionStore<TradingAccount>; parses: () => number } {
+  let calls = 0;
+  const counted = createCollectionStore<TradingAccount>({
+    file,
+    key: 'accounts',
+    parse: (raw: unknown) => {
+      calls += 1;
+      return parseAccount(raw);
+    },
+    idOf: (value) => value.id,
+  });
+  return { counted, parses: () => calls };
+}
+
 describe('collection store', () => {
   it('reads an absent file as empty revision 0 without creating it', async () => {
     await expect(store.read()).resolves.toEqual({ items: [], revision: 0 });
@@ -105,5 +126,73 @@ describe('collection store', () => {
   it('rejects corrupt item shapes', async () => {
     await writeFile(file, JSON.stringify({ schemaVersion: 1, revision: 1, accounts: [{ id: 'x' }] }), 'utf8');
     await expect(store.read()).rejects.toThrow('collection item corrupt');
+  });
+});
+
+describe('collection store read cache', () => {
+  it('serves a second read from the same file identity without re-parsing', async () => {
+    await writeAccounts([account('a1'), account('a2')], 3);
+    const { counted, parses } = countingStore();
+
+    const first = await counted.read();
+    expect(first).toMatchObject({ revision: 3, items: [{ id: 'a1' }, { id: 'a2' }] });
+    expect(parses()).toBe(2);
+
+    const second = await counted.read();
+    expect(second).toEqual(first);
+    expect(parses()).toBe(2);
+
+    // items 是 readonly 类型但运行期可改；就地改数组不能污染缓存。
+    (first.items as TradingAccount[]).push(account('injected'));
+    await expect(counted.read()).resolves.toMatchObject({ revision: 3, items: [{ id: 'a1' }, { id: 'a2' }] });
+    expect(parses()).toBe(2);
+  });
+
+  it('detects external rewrites, deletion, and corruption through stat', async () => {
+    const { counted, parses } = countingStore();
+
+    // 空文件状态也被缓存；文件出现后必须失效。
+    await expect(counted.read()).resolves.toEqual({ items: [], revision: 0 });
+    expect(parses()).toBe(0);
+
+    await writeAccounts([account('a1')], 4);
+    await expect(counted.read()).resolves.toMatchObject({ revision: 4, items: [{ id: 'a1' }] });
+    expect(parses()).toBe(1);
+
+    await writeAccounts([account('a1'), account('a2')], 5);
+    await expect(counted.read()).resolves.toMatchObject({ revision: 5, items: [{ id: 'a1' }, { id: 'a2' }] });
+    expect(parses()).toBe(3);
+
+    await writeFile(file, '{ bad', 'utf8');
+    await expect(counted.read()).rejects.toThrow('collection file corrupt');
+    // 坏文件不会被缓存成快照：再读一次仍是同一个错。
+    await expect(counted.read()).rejects.toThrow('collection file corrupt');
+    expect(parses()).toBe(3);
+
+    await rm(file);
+    await expect(counted.read()).resolves.toEqual({ items: [], revision: 0 });
+
+    await writeAccounts([account('a3')], 6);
+    await expect(counted.read()).resolves.toMatchObject({ revision: 6, items: [{ id: 'a3' }] });
+    expect(parses()).toBe(4);
+  });
+
+  it('invalidates after a successful write and keeps CAS on the file, not the cache', async () => {
+    const { counted, parses } = countingStore();
+    await counted.read(); // 预热 ENOENT 缓存
+
+    await counted.create(account('a1'), 0);
+    await expect(counted.read()).resolves.toMatchObject({ revision: 1, items: [{ id: 'a1' }] });
+    expect(parses()).toBe(1);
+
+    // 外部写入把 revision 推到 7：stat 身份变了，read 必须重读，CAS 不能拿旧快照放行。
+    await writeAccounts([account('a1'), account('a2')], 7);
+    await expect(counted.create(account('a3'), 1)).rejects.toThrow('stale-revision');
+    await expect(counted.update('a1', { label: 'renamed' }, 1)).rejects.toThrow('stale-revision');
+    await expect(counted.read()).resolves.toMatchObject({ revision: 7, items: [{ id: 'a1' }, { id: 'a2' }] });
+
+    // 写成功后再读看到新 revision，且不是写前缓存的那一份。
+    await expect(counted.remove('a1', 7)).resolves.toEqual({ revision: 8 });
+    await expect(counted.read()).resolves.toEqual({ items: [account('a2')], revision: 8 });
   });
 });

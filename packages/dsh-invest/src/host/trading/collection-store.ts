@@ -5,11 +5,15 @@
  * 绝不把坏文件当空集合覆盖。写：tmp → fsync → rename，并用 `revision` 做
  * compare-and-swap；并发保存的后来者会拿到 `stale-revision`，由页面重读。
  *
+ * 读结果按**文件身份**（mtimeMs + size）缓存：交易 tab 每 10 秒读一次
+ * accounts/strategies，没有缓存就是每 10 秒一次 readFile + JSON.parse + 逐条 parse。
+ * 每次 read 仍先 stat，所以外部进程改文件能被察觉；写成功后整块作废，不猜新身份。
+ *
  * @module dsh-invest/host/trading/collection-store
  */
 
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 /** 一次读的快照。 */
@@ -63,14 +67,21 @@ export function createCollectionStore<T>(options: CollectionStoreOptions<T>): Co
     return next;
   };
 
-  async function read(): Promise<CollectionSnapshot<T>> {
-    let text: string;
-    try {
-      text = await readFile(file, 'utf8');
-    } catch (error) {
-      if (errorCode(error) === 'ENOENT') return { items: [], revision: 0 };
-      throw error;
-    }
+  // 只在读成功（含 ENOENT）之后写入。键里的路径对单实例是常量，写出来是为了
+  // 让「身份」自解释：两个不同文件恰好 mtime+size 相同也不能共用一条缓存。
+  const absentIdentity = `${file}\u0000absent`;
+  let cached: { readonly identity: string; readonly snapshot: CollectionSnapshot<T> } | undefined;
+
+  /** 调用方改到 `items` 数组不该污染缓存（readonly 只是类型约束）。 */
+  function copyOf(snapshot: CollectionSnapshot<T>): CollectionSnapshot<T> {
+    return { items: [...snapshot.items], revision: snapshot.revision };
+  }
+
+  function emptySnapshot(): CollectionSnapshot<T> {
+    return { items: [], revision: 0 };
+  }
+
+  function parseSnapshot(text: string): CollectionSnapshot<T> {
     let raw: unknown;
     try {
       raw = JSON.parse(text);
@@ -93,6 +104,37 @@ export function createCollectionStore<T>(options: CollectionStoreOptions<T>): Co
     return { items, revision };
   }
 
+  async function read(): Promise<CollectionSnapshot<T>> {
+    let identity: string;
+    try {
+      const stats = await stat(file);
+      identity = `${file}\u0000${stats.mtimeMs}\u0000${stats.size}`;
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw error;
+      identity = absentIdentity;
+    }
+    if (cached !== undefined && cached.identity === identity) return copyOf(cached.snapshot);
+    let snapshot: CollectionSnapshot<T>;
+    if (identity === absentIdentity) {
+      snapshot = emptySnapshot();
+    } else {
+      let text: string;
+      try {
+        text = await readFile(file, 'utf8');
+      } catch (error) {
+        if (errorCode(error) !== 'ENOENT') throw error;
+        // stat 与 readFile 之间被删掉：和从未存在同样处理。
+        identity = absentIdentity;
+        snapshot = emptySnapshot();
+        cached = { identity, snapshot };
+        return copyOf(snapshot);
+      }
+      snapshot = parseSnapshot(text);
+    }
+    cached = { identity, snapshot };
+    return copyOf(snapshot);
+  }
+
   async function write(items: readonly T[], revision: number): Promise<void> {
     await mkdir(dirname(file), { recursive: true });
     const temp = tempFor(file);
@@ -105,6 +147,9 @@ export function createCollectionStore<T>(options: CollectionStoreOptions<T>): Co
         await handle.close();
       }
       await rename(temp, file);
+      // 不能拿写方的 items 直接当新缓存：rename 到 stat 之间可能有别的进程再写一次，
+      // 那样会把别人的 revision 盖成我们的。作废即可，下一次 read 重新 stat + 解析。
+      cached = undefined;
     } catch (error) {
       await rm(temp, { force: true });
       throw error;
