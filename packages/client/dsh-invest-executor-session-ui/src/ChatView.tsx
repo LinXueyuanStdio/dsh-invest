@@ -2,7 +2,7 @@ import { actionLabel, ApprovalThread, humanizeOrder } from 'dsh-invest-executor-
 import type { ActivityEventView, ApprovalView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { executorOrderCard } from './executor-order-card.tsx';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 
 /** SSR（测试里的 renderToStaticMarkup）没有 layout 阶段；退回 useEffect 避免警告。 */
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -10,7 +10,7 @@ import { executorLabel, executorName, fillSourceLabel, orderStatusLabel } from '
 import type { ChatMode } from './state.ts';
 import { captureChatAnchor, HISTORY_SAMPLE_MS, restoreChatAnchor, shouldPrefetchHistory, type ChatAnchor } from './chat-history-scroll.ts';
 import { buildTurnFolds, foldCategoryOfKind, isGroupOpen, isTurnOpen, reduceFoldState, stableGroupKeys, type ChatFoldCategory, type ChatTurnFold, type ChatProcessGroup, type FoldState } from './chat-fold.ts';
-import type { ExecutorConversationSnapshot } from './conversation-core/index.ts';
+import type { ExecutorChatNode, ExecutorConversationSnapshot, ExecutorNodeStore } from './conversation-core/index.ts';
 
 export type ChatTone = 'ok' | 'warn' | 'bad' | 'info' | 'muted';
 
@@ -704,6 +704,16 @@ export interface ChatHistoryView {
   retry(): Promise<void>;
 }
 
+function NodeSeat({ store, nodeKey, render }: {
+  readonly store: ExecutorNodeStore;
+  readonly nodeKey: string;
+  readonly render: (node: ExecutorChatNode) => ReactElement | null;
+}): ReactElement | null {
+  const source = store.source(nodeKey);
+  const node = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
+  return node === undefined ? null : render(node);
+}
+
 export interface ChatViewProps {
   readonly t?: Translate;
   readonly view: ExecutorSessionView;
@@ -854,6 +864,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const remote = chatHistory !== undefined;
   const legacyRows = buildChatRows(view, t, selectedAccountIds, chatHistory?.activity ?? view.activity);
   const nodeRows = new Map<string, ChatRow>();
+  const rowNodeKey = new Map<string, string>();
   const conversationRows: ChatRow[] = [];
   if (conversation !== undefined) {
     const extras = buildChatRows(view, t, selectedAccountIds, []);
@@ -908,6 +919,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       nodeRows.set(node.key, row);
       conversationRows.push(row);
     }
+    for (const [nodeKey, row] of nodeRows) rowNodeKey.set(row.id, nodeKey);
     conversationRows.push(...extras.filter((row) => !usedExtras.has(row.id) && (row.kind === 'approval' || row.id === 'session-status')));
     conversationRows.sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
   }
@@ -1087,6 +1099,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     const groups: ChatProcessGroup[] = turn.groups.map((group) => ({
       key: group.key,
       rows: group.members.flatMap((key) => { const row = nodeRows.get(key); return row === undefined ? [] : [row]; }),
+      nodeKeys: group.members,
       categories: (() => {
         const counts = new Map<ChatFoldCategory, number>();
         for (const entry of group.categories) {
@@ -1183,7 +1196,16 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           </span>
         </button>
         <div className="dsh-invest-executor-session-chat-fold-body" data-chat-fold-open={open}>
-          <div className="dsh-invest-executor-session-chat-fold-inner">{group.rows.map((row) => mode === 'detailed' ? renderRow(row) : renderMiniRow(row))}</div>
+          <div className="dsh-invest-executor-session-chat-fold-inner">{group.nodeKeys !== undefined
+            ? group.nodeKeys.map((key) => (
+              <NodeSeat
+                key={key}
+                store={conversation?.nodes ?? { source: () => ({ getSnapshot: () => undefined, subscribe: () => () => {} }) } as unknown as ExecutorNodeStore}
+                nodeKey={key}
+                render={() => { const row = nodeRows.get(key); return row === undefined ? null : (mode === 'detailed' ? renderRow(row) : renderMiniRow(row)); }}
+              />
+            ))
+            : group.rows.map((row) => mode === 'detailed' ? renderRow(row) : renderMiniRow(row))}</div>
         </div>
       </div>
     );
@@ -1217,14 +1239,18 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     const elements: ReactElement[] = [];
     for (const row of annotated) {
       if (row.turnHeader === true) {
-        elements.push(
-          <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-header>
+        const header = (
+          <div className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-header>
             <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
               <span>{row.title}</span>
               {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
             </div>
-          </div>,
+          </div>
         );
+        const nodeKey = rowNodeKey.get(row.id);
+        elements.push(nodeKey !== undefined && conversation !== undefined
+          ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={nodeKey} render={() => header} />
+          : <div key={row.id}>{header}</div>);
         continue;
       }
       const first = groupByFirst.get(row.id);
@@ -1239,10 +1265,16 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       if (foldedGroupRows.has(row.id)) continue;
       const fold = row.turnKey === undefined ? undefined : foldByTurn.get(row.turnKey);
       if (row.kind === 'turn' && fold !== undefined) {
-        elements.push(renderTurnControl(row, fold));
+        const controlNodeKey = rowNodeKey.get(row.id);
+        elements.push(controlNodeKey !== undefined && conversation !== undefined
+          ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={controlNodeKey} render={() => renderTurnControl(row, fold)} />
+          : renderTurnControl(row, fold));
         continue;
       }
-      elements.push(renderRow(row));
+      const nodeKey = rowNodeKey.get(row.id);
+      elements.push(nodeKey !== undefined && conversation !== undefined
+        ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={nodeKey} render={() => renderRow(row)} />
+        : renderRow(row));
     }
     return elements;
   };

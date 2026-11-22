@@ -13,6 +13,8 @@ export interface ChatProcessGroup {
   readonly key: string;
   readonly rows: readonly ChatRow[];
   readonly categories: readonly ChatFoldCount[];
+  /** NodeStore keys in member order; present on the keyed conversation path. */
+  readonly nodeKeys?: readonly string[];
 }
 
 export interface ChatTurnFold {
