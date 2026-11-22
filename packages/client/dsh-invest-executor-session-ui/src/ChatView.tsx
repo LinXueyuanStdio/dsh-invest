@@ -9,6 +9,7 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 import { executorLabel, executorName, fillSourceLabel, orderStatusLabel } from './labels.ts';
 import type { ChatMode } from './state.ts';
 import { captureChatAnchor, HISTORY_SAMPLE_MS, restoreChatAnchor, shouldPrefetchHistory, type ChatAnchor } from './chat-history-scroll.ts';
+import { readChatScrollPosition, saveChatScrollPosition } from './chat-scroll-memory.ts';
 import { buildTurnFolds, foldCategoryOfKind, isGroupOpen, isTurnOpen, reduceFoldState, stableGroupKeys, type ChatFoldCategory, type ChatTurnFold, type ChatProcessGroup, type FoldState } from './chat-fold.ts';
 import type { ExecutorChatNode, ExecutorConversationSnapshot, ExecutorNodeStore } from './conversation-core/index.ts';
 
@@ -1285,6 +1286,12 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     const node = scroll.current;
     if (node === null) return;
     const captured = captureChatAnchor(node);
+    saveChatScrollPosition(view.executorSessionId, {
+      ...(captured === null ? {} : { anchorKey: captured.key, anchorOffset: captured.offset }),
+      scrollTop: node.scrollTop,
+      following: stickToBottom.current,
+      at: Date.now(),
+    });
     try {
       sessionStorage.setItem(scrollMemoryKey, JSON.stringify({
         ...(captured === null ? {} : { key: captured.key, offset: captured.offset }),
@@ -1300,10 +1307,14 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     didInitialScroll.current = true;
     if (historyTimer.current !== null) { window.clearTimeout(historyTimer.current); historyTimer.current = null; }
     let saved: { key?: string; offset?: number; scrollTop?: number } | null = null;
-    try {
-      const raw = sessionStorage.getItem(scrollMemoryKey);
-      if (raw !== null) saved = JSON.parse(raw) as { key?: string; offset?: number; scrollTop?: number };
-    } catch { /* storage disabled */ }
+    const owned = readChatScrollPosition(view.executorSessionId);
+    if (owned?.anchorKey !== undefined) saved = { key: owned.anchorKey, offset: owned.anchorOffset, scrollTop: owned.scrollTop };
+    if (saved === null) {
+      try {
+        const raw = sessionStorage.getItem(scrollMemoryKey);
+        if (raw !== null) saved = JSON.parse(raw) as { key?: string; offset?: number; scrollTop?: number };
+      } catch { /* storage disabled */ }
+    }
     const restored = saved?.key !== undefined && saved.offset !== undefined
       ? restoreChatAnchor(node, { key: saved.key, offset: saved.offset })
       : false;
@@ -1314,7 +1325,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     }
     stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
     setFollowing(stickToBottom.current);
-    setActiveTurn(view.turns?.at(-1)?.turn ?? null);
+    setActiveTurn(turnOutline.at(-1)?.turn ?? null);
   }, [remote, scrollMemoryKey]);
   useEffect(() => () => { rememberScroll(); }, [remote, scrollMemoryKey]);
 
