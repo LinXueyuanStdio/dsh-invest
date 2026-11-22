@@ -983,6 +983,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     setUnread((count) => count + delta);
   }, [remote, chatHistory?.activity]);
   const [foldState, setFoldState] = useState<FoldState>({ turns: {}, groups: {} });
+  const [closingTurns, setClosingTurns] = useState<ReadonlySet<string>>(new Set());
   const annotated = annotateTurnKeys(visible);
   const folds = buildTurnFolds(annotated, mode);
   const foldSignature = folds.map((fold) => `${fold.turnKey}:${fold.groups.map((group) => group.rows.map((row) => row.id).join(',')).join('|')}`).join(';');
@@ -1000,6 +1001,20 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     }
     previousFolds.current = folds;
   }, [foldSignature]);
+  const previousClosedTurns = useRef<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    const closed = new Set(folds.filter((fold) => !isTurnOpen(foldState, fold.key, fold.closed)).map((fold) => fold.key));
+    if (previousClosedTurns.current === null) {
+      previousClosedTurns.current = closed;
+      return undefined;
+    }
+    const newlyClosed = [...closed].filter((key) => !previousClosedTurns.current?.has(key));
+    previousClosedTurns.current = closed;
+    if (newlyClosed.length === 0) return undefined;
+    setClosingTurns(new Set(newlyClosed));
+    const timer = window.setTimeout(() => { setClosingTurns(new Set()); }, 210);
+    return () => { window.clearTimeout(timer); };
+  }, [foldSignature, foldState.turns]);
   const foldByTurn = new Map(folds.map((fold) => [fold.turnKey, fold]));
   const foldedGroupRows = new Set<string>();
   const groupByFirst = new Map<string, { readonly fold: ChatTurnFold; readonly group: ChatProcessGroup }>();
@@ -1010,10 +1025,10 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       if (first !== undefined) groupByFirst.set(first.id, { fold, group });
     }
   }
-  const renderGroup = (fold: ChatTurnFold, group: ChatProcessGroup): ReactElement => {
-    const open = isGroupOpen(foldState, group.key);
+  const renderGroup = (fold: ChatTurnFold, group: ChatProcessGroup, closing: boolean): ReactElement => {
+    const open = closing || isGroupOpen(foldState, group.key);
     return (
-      <div key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`}>
+      <div key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`} data-chat-turn-closing={closing || undefined}>
         <button
           type="button"
           className="dsh-invest-executor-session-chat-fold-header"
@@ -1061,10 +1076,11 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     for (const row of annotated) {
       const first = groupByFirst.get(row.id);
       if (first !== undefined) {
-        if (!isTurnOpen(foldState, first.fold.key, first.fold.closed)) continue;
+        const closing = closingTurns.has(first.fold.key);
+        if (!isTurnOpen(foldState, first.fold.key, first.fold.closed) && !closing) continue;
         if (renderedGroups.has(first.group.key)) continue;
         renderedGroups.add(first.group.key);
-        elements.push(renderGroup(first.fold, first.group));
+        elements.push(renderGroup(first.fold, first.group, closing));
         continue;
       }
       if (foldedGroupRows.has(row.id)) continue;
