@@ -1,165 +1,270 @@
 /**
- * 检查更新:版本比较与 GitHub 的两条读取路径。
+ * 插件更新检查:从 DSH 插件管理器的 bundle/版本列表里挑出该更新什么,以及 24h 缓存。
  *
- * 断言的重点是**失败也是数据**:网络错误、非 2xx、响应缺字段都必须折成 `ok:false`
- * 加一句人话,而不是 reject —— 设置对话框把这句话画在按钮旁边。
+ * 断言的重点是**语义结论**:找不到提供首页的 bundle、开发装、只有不兼容的新版、
+ * registry 网络失败,各自是不同的一种结果 —— 界面据此决定画不画按钮。
  * @module tests/host/update
  */
 
 import { describe, expect, it } from 'vitest';
-import type { FetchJson } from '../../../src/host/feed/index.ts';
-import {
-  GITHUB_API,
-  checkUpdate,
-  isNewer,
-  versionParts,
-} from '../../../src/host/update/index.ts';
+import { createInvestUpdateService, pickInvestBundle } from '../../../src/host/update/index.ts';
+import { pickUpdateTarget, type InvestUpdateVersion } from '../../../src/shared/update.ts';
 
-/** 一次上游调用的记录。 */
-interface Call {
-  url: string;
-  headers?: Record<string, string>;
-}
-
-/** 按 URL 分派的 fetch 替身。 */
-function fakeFetchJson(routes: Record<string, { status: number; body: unknown } | Error>): {
-  fetchJson: FetchJson;
-  calls: Call[];
-} {
-  const calls: Call[] = [];
-  const fetchJson: FetchJson = async (url, init) => {
-    calls.push({ url, ...(init?.headers === undefined ? {} : { headers: init.headers }) });
-    const route = Object.entries(routes).find(([needle]) => url.includes(needle));
-    if (route === undefined) return { status: 404, body: undefined };
-    if (route[1] instanceof Error) throw route[1];
-    return route[1];
+/** 一个 bundle 的形状(只写测试关心的字段)。 */
+function bundle(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    name: 'dsh-invest-workbench',
+    installed: true,
+    enabled: true,
+    version: '0.2.0',
+    update: 'registry',
+    rows: [{ rowId: 'dsh-invest-home', moduleName: 'dsh-invest-home' }],
+    ...overrides,
   };
-  return { fetchJson, calls };
 }
 
-describe('versionParts / isNewer', () => {
-  it('去掉 v 前缀,只取连续数字段', () => {
-    expect(versionParts('v0.1.0')).toEqual([0, 1, 0]);
-    expect(versionParts('1.2.3-beta.4')).toEqual([1, 2, 3]);
-    expect(versionParts('garbage')).toEqual([]);
+/** 一条版本记录。 */
+function version(value: string, overrides: Partial<InvestUpdateVersion> = {}): InvestUpdateVersion {
+  return { version: value, prerelease: false, bundle: true, ...overrides };
+}
+
+/** 管理器替身:记录调用次数。 */
+function manager(options: {
+  readonly bundles?: readonly unknown[];
+  readonly versions?: unknown;
+  readonly versionsError?: Error;
+} = {}): {
+  listBundles(): Promise<unknown>;
+  listVersions(name: string): Promise<unknown>;
+  readonly calls: { bundles: number; versions: string[] };
+} {
+  const calls = { bundles: 0, versions: [] as string[] };
+  return {
+    calls,
+    async listBundles() {
+      calls.bundles += 1;
+      return options.bundles ?? [bundle()];
+    },
+    async listVersions(name: string) {
+      calls.versions.push(name);
+      if (options.versionsError !== undefined) throw options.versionsError;
+      return options.versions ?? { status: 'listed', installed: '0.2.0', versions: [version('0.2.1')] };
+    },
+  };
+}
+
+describe('pickInvestBundle', () => {
+  it('按行里的模块名找,而不是按包名猜', () => {
+    const other = bundle({ name: 'someone-else', rows: [{ moduleName: 'someone-else' }] });
+    expect(pickInvestBundle([other, bundle()])?.name).toBe('dsh-invest-workbench');
   });
 
-  it('比较时短的版本按 0 补齐', () => {
-    expect(isNewer('0.2', '0.1.9')).toBe(true);
-    expect(isNewer('0.1.0', '0.1')).toBe(false);
-    expect(isNewer('1.0.0', '1.0.0')).toBe(false);
-    expect(isNewer('v0.0.9', 'v0.1.0')).toBe(false);
-    expect(isNewer('0.1.10', '0.1.9')).toBe(true);
+  it('workbench 优先于单独装的核心与首页', () => {
+    const core = bundle({ name: 'dsh-invest', rows: [{ moduleName: 'dsh-invest' }, { moduleName: 'dsh-invest-home' }] });
+    expect(pickInvestBundle([core, bundle()])?.name).toBe('dsh-invest-workbench');
+    expect(pickInvestBundle([core])?.name).toBe('dsh-invest');
   });
 
-  it('读不出版本时不算更新(不猜)', () => {
-    expect(isNewer('latest', '0.1.0')).toBe(false);
-    expect(isNewer('', '0.1.0')).toBe(false);
+  it('profile 没声明的副本不参与(只在磁盘上存在不能更新)', () => {
+    expect(pickInvestBundle([bundle({ installed: false })])).toBeUndefined();
+  });
+
+  it('形状不认识的行被忽略,不抛错', () => {
+    expect(pickInvestBundle([{ name: 42 }, null, 'x', bundle({ rows: 'nope' })])).toBeUndefined();
   });
 });
 
-describe('checkUpdate', () => {
-  it('release 可用 → 用它的 tag 与发布页', async () => {
-    const { fetchJson, calls } = fakeFetchJson({
-      '/releases/latest': {
-        status: 200,
-        body: { tag_name: 'v0.2.0', html_url: 'https://github.com/x/releases/v0.2.0' },
+describe('pickUpdateTarget', () => {
+  it('取第一个稳定、未弃用、声明 bundle、兼容的版本', () => {
+    expect(pickUpdateTarget([version('0.3.0'), version('0.2.9')])).toEqual({ kind: 'target', version: '0.3.0' });
+  });
+
+  it('跳过预发布、弃用与没声明 bundle 的版本', () => {
+    expect(pickUpdateTarget([
+      version('0.4.0', { prerelease: true }),
+      version('0.3.0', { deprecated: 'broken' }),
+      version('0.2.5', { bundle: false }),
+      version('0.2.4'),
+    ])).toEqual({ kind: 'target', version: '0.2.4' });
+  });
+
+  it('更高的版本被 DSH 拒绝时,选更低的兼容版本而不是报错', () => {
+    expect(pickUpdateTarget([
+      version('0.3.0', { incompatible: { runtimeVersion: '0.2.0', requirements: { 'engines.dsh': '>=0.3.0' } } }),
+      version('0.2.9'),
+    ])).toEqual({ kind: 'target', version: '0.2.9' });
+  });
+
+  it('只有不兼容的稳定版时回答 blocked(带要求)', () => {
+    expect(pickUpdateTarget([
+      version('0.3.0', { incompatible: { runtimeVersion: '0.2.0', requirements: { 'engines.dsh': '>=0.3.0' } } }),
+      version('0.3.1', { prerelease: true }),
+    ])).toEqual({ kind: 'blocked', version: '0.3.0', required: '>=0.3.0', runtimeVersion: '0.2.0' });
+  });
+
+  it('没有可装的版本', () => {
+    expect(pickUpdateTarget([])).toEqual({ kind: 'none' });
+    expect(pickUpdateTarget([version('0.3.0', { prerelease: true })])).toEqual({ kind: 'none' });
+  });
+});
+
+describe('createInvestUpdateService', () => {
+  it('没有插件管理器 → unavailable/host', async () => {
+    const service = createInvestUpdateService({ manager: () => undefined, now: () => 1 });
+    await expect(service.check()).resolves.toMatchObject({
+      check: { state: 'unavailable', reason: 'host' },
+      checkedAt: 1,
+      cached: false,
+    });
+  });
+
+  it('没有提供首页的 bundle → unavailable/missing', async () => {
+    const service = createInvestUpdateService({
+      manager: () => manager({ bundles: [bundle({ rows: [] })] }),
+      now: () => 5,
+    });
+    await expect(service.check()).resolves.toMatchObject({ check: { state: 'unavailable', reason: 'missing' } });
+  });
+
+  it('开发装(link:/git 分支)不能在线更新 → unavailable/install', async () => {
+    const service = createInvestUpdateService({
+      manager: () => manager({ bundles: [bundle({ update: undefined })] }),
+      now: () => 5,
+    });
+    await expect(service.check()).resolves.toMatchObject({ check: { state: 'unavailable', reason: 'install' } });
+  });
+
+  it('有新版 → available,带上 bundle 名、已装版本与目标版本', async () => {
+    const service = createInvestUpdateService({
+      manager: () => manager({ versions: { status: 'listed', installed: '0.2.0', versions: [version('0.2.1')] } }),
+      now: () => 7,
+    });
+    const snapshot = await service.check();
+    expect(snapshot).toMatchObject({
+      check: {
+        state: 'available',
+        latest: '0.2.1',
+        bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' },
       },
+      checkedAt: 7,
     });
-    const result = await checkUpdate({ current: '0.1.0', fetchJson, now: () => 42 });
-    expect(result).toEqual({
-      ok: true,
-      current: '0.1.0',
-      latest: 'v0.2.0',
-      url: 'https://github.com/x/releases/v0.2.0',
-      upToDate: false,
-      checkedAt: 42,
-    });
-    expect(calls[0]?.url).toBe(`${GITHUB_API}/repos/LinXueyuanStdio/dsh-invest/releases/latest`);
-    // GitHub 对没有 User-Agent 的请求直接 403。
-    expect(calls[0]?.headers?.['user-agent']).toBeTruthy();
-    expect(calls[0]?.headers?.['accept']).toContain('github');
   });
 
-  it('release 的 tag 与当前版本相同 → upToDate', async () => {
-    const { fetchJson } = fakeFetchJson({
-      '/releases/latest': { status: 200, body: { tag_name: 'v0.1.0' } },
+  it('列表为空 → up-to-date', async () => {
+    const service = createInvestUpdateService({
+      manager: () => manager({ versions: { status: 'listed', installed: '0.2.0', versions: [] } }),
     });
-    const result = await checkUpdate({ current: '0.1.0', fetchJson, now: () => 0 });
-    expect(result).toMatchObject({ ok: true, upToDate: true });
-    // 没有 html_url 时自己拼发布页。
-    expect(result.url).toBe('https://github.com/LinXueyuanStdio/dsh-invest/releases/tag/v0.1.0');
+    await expect(service.check()).resolves.toMatchObject({ check: { state: 'up-to-date' } });
   });
 
-  it('release 404 → 退到 tags,取第一个标签', async () => {
-    const { fetchJson, calls } = fakeFetchJson({
-      '/tags': { status: 200, body: [{ name: 'v0.3.0' }] },
+  it('只有不兼容版本 → blocked', async () => {
+    const service = createInvestUpdateService({
+      manager: () => manager({
+        versions: {
+          status: 'listed', installed: '0.2.0',
+          versions: [version('0.3.0', { incompatible: { runtimeVersion: '0.2.2', requirements: { 'engines.dsh': '>=0.3.0' } } })],
+        },
+      }),
     });
-    const result = await checkUpdate({ current: '0.1.0', fetchJson, now: () => 1 });
-    expect(result).toMatchObject({
-      ok: true,
-      latest: 'v0.3.0',
-      upToDate: false,
-      url: 'https://github.com/LinXueyuanStdio/dsh-invest/releases/tag/v0.3.0',
+    await expect(service.check()).resolves.toMatchObject({
+      check: { state: 'blocked', latest: '0.3.0', required: '>=0.3.0', runtimeVersion: '0.2.2' },
     });
-    expect(calls.map((call) => call.url)).toEqual([
-      `${GITHUB_API}/repos/LinXueyuanStdio/dsh-invest/releases/latest`,
-      `${GITHUB_API}/repos/LinXueyuanStdio/dsh-invest/tags`,
-    ]);
   });
 
-  it('release 形状不符 → 失败(不把空 tag 当成版本)', async () => {
-    const { fetchJson } = fakeFetchJson({
-      '/releases/latest': { status: 200, body: { tag_name: '  ' } },
+  it('registry 网络失败 → error/network(带可读说明)', async () => {
+    const service = createInvestUpdateService({
+      manager: () => manager({ versions: { status: 'refused', problem: 'network', reason: 'ECONNRESET' } }),
     });
-    const result = await checkUpdate({ current: '0.1.0', fetchJson, now: () => 5 });
-    expect(result).toMatchObject({ ok: false, current: '0.1.0', checkedAt: 5 });
-    expect(result.message).toContain('没有版本标签');
+    await expect(service.check()).resolves.toMatchObject({
+      check: { state: 'error', code: 'network', message: 'ECONNRESET' },
+    });
   });
 
-  it('tags 也读不到 → 失败并说明状态码', async () => {
-    const { fetchJson } = fakeFetchJson({
-      '/tags': { status: 503, body: undefined },
+  it('pnpm 不可用 → error/pnpm-missing', async () => {
+    const service = createInvestUpdateService({
+      manager: () => manager({ versionsError: new Error('spawn pnpm ENOENT') }),
     });
-    const result = await checkUpdate({ current: '0.1.0', fetchJson, now: () => 0 });
-    expect(result.ok).toBe(false);
-    expect(result.message).toContain('HTTP 503');
+    await expect(service.check()).resolves.toMatchObject({ check: { state: 'error', code: 'pnpm-missing' } });
   });
 
-  it('tags 是空数组 → 失败(还没有任何版本)', async () => {
-    const { fetchJson } = fakeFetchJson({ '/tags': { status: 200, body: [] } });
-    const result = await checkUpdate({ current: '0.1.0', fetchJson, now: () => 0 });
-    expect(result).toMatchObject({ ok: false });
-    expect(result.message).toContain('还没有任何版本标签');
+  it('24h 内第二次检查走缓存,但仍读一次 listBundles', async () => {
+    const fake = manager();
+    let clock = 1_000;
+    const service = createInvestUpdateService({
+      manager: () => fake,
+      now: () => clock,
+      ttlMs: 24 * 60 * 60 * 1000,
+    });
+    await service.check();
+    clock += 1_000;
+    const second = await service.check();
+    expect(second.cached).toBe(true);
+    expect(second.checkedAt).toBe(1_000);
+    expect(fake.calls.versions).toHaveLength(1);
+    expect(fake.calls.bundles).toBe(2);
   });
 
-  it('tags 的元素没有 name → 失败', async () => {
-    const { fetchJson } = fakeFetchJson({ '/tags': { status: 200, body: [{}] } });
-    const result = await checkUpdate({ current: '0.1.0', fetchJson, now: () => 0 });
-    expect(result.ok).toBe(false);
+  it('force 绕过缓存;缓存键带已装版本,装完即失效', async () => {
+    let installed = '0.2.0';
+    let clock = 1_000;
+    const calls: string[] = [];
+    const service = createInvestUpdateService({
+      manager: () => ({
+        async listBundles() {
+          return [bundle({ version: installed })];
+        },
+        async listVersions(name: string) {
+          calls.push(name);
+          return installed === '0.2.0'
+            ? { status: 'listed', installed, versions: [version('0.2.1')] }
+            : { status: 'listed', installed, versions: [] };
+        },
+      }),
+      now: () => clock,
+    });
+    await service.check();
+    clock += 10;
+    await expect(service.check({ force: true })).resolves.toMatchObject({ cached: false });
+    expect(calls).toHaveLength(2);
+    // 别处装好了 0.2.1:下一次检查必须重新问,不能继续说「有新版本」。
+    installed = '0.2.1';
+    await expect(service.check()).resolves.toMatchObject({
+      cached: false,
+      check: { state: 'up-to-date', bundle: { installed: '0.2.1' } },
+    });
+    expect(calls).toHaveLength(3);
   });
 
-  it('网络错误 → 一句可读的失败,不 reject', async () => {
-    const { fetchJson } = fakeFetchJson({
-      '/releases/latest': new Error('ECONNRESET'),
-    });
-    const result = await checkUpdate({ current: '0.1.0', fetchJson, now: () => 0 });
-    expect(result).toMatchObject({ ok: false, current: '0.1.0' });
-    expect(result.message).toContain('ECONNRESET');
+  it('失败也缓存一天:第二次不再打 registry', async () => {
+    const fake = manager({ versions: { status: 'refused', problem: 'network', reason: 'offline' } });
+    let clock = 1_000;
+    const service = createInvestUpdateService({ manager: () => fake, now: () => clock });
+    await service.check();
+    clock += 1_000;
+    await expect(service.check()).resolves.toMatchObject({ check: { state: 'error' }, cached: true });
+    expect(fake.calls.versions).toHaveLength(1);
   });
 
-  it('可覆盖仓库与 API 基址(测试与镜像部署)', async () => {
-    const { fetchJson, calls } = fakeFetchJson({
-      '/releases/latest': { status: 200, body: { tag_name: 'v9.9.9' } },
+  it('并发检查单飞', async () => {
+    const fake = manager();
+    const service = createInvestUpdateService({ manager: () => fake, now: () => 1 });
+    await Promise.all([service.check(), service.check(), service.check({ force: true })]);
+    expect(fake.calls.versions).toHaveLength(1);
+  });
+
+  it('bundle 列表抛错 → 可读 error,不 reject', async () => {
+    const service = createInvestUpdateService({
+      manager: () => ({
+        async listBundles(): Promise<unknown> {
+          throw new Error('broken profile');
+        },
+        async listVersions(): Promise<unknown> {
+          return { status: 'listed', installed: '0.2.0', versions: [] };
+        },
+      }),
     });
-    const result = await checkUpdate({
-      current: '0.1.0',
-      fetchJson,
-      repo: 'me/fork',
-      api: 'https://ghe.test/api/v3',
-      now: () => 0,
-    });
-    expect(result.url).toBe('https://github.com/me/fork/releases/tag/v9.9.9');
-    expect(calls[0]?.url).toBe('https://ghe.test/api/v3/repos/me/fork/releases/latest');
+    const snapshot = await service.check();
+    expect(snapshot.check.state).toBe('error');
+    expect(snapshot.check.state === 'error' ? snapshot.check.message : '').toContain('broken profile');
   });
 });

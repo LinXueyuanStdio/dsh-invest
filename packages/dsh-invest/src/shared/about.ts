@@ -32,6 +32,9 @@ export const PLUGIN_GITHUB = `https://github.com/${UPDATE_REPO}`;
 /** 更新日志(仓库里包内那一份)。 */
 export const PLUGIN_CHANGELOG = `https://github.com/${UPDATE_REPO}/blob/main/packages/dsh-invest/CHANGELOG.md`;
 
+/** 发布页(「打开发布页」链接;检查更新本身走插件管理器)。 */
+export const PLUGIN_RELEASES = `https://github.com/${UPDATE_REPO}/releases`;
+
 /** 问题反馈。 */
 export const PLUGIN_ISSUES = `https://github.com/${UPDATE_REPO}/issues`;
 
@@ -43,26 +46,3 @@ export const PLUGIN_AUTHOR = { name: '兮尘', url: 'https://github.com/LinXueyu
 
 /** 许可证标识。 */
 export const PLUGIN_LICENSE = 'MIT';
-
-/**
- * 一次更新检查的结论。
- *
- * 失败也走 200:`ok:false` + `message` 是**数据**而不是 HTTP 错误 —— 设置对话框要
- * 把它画在「检查更新」按钮旁边,而不是把整次请求变成浏览器控制台里的一条网络错误。
- */
-export interface UpdateCheckResult {
-  /** 检查本身成功没有(不是「有没有新版本」)。 */
-  ok: boolean;
-  /** 当前版本。 */
-  current: string;
-  /** 上游能读到的版本;失败/没发布过时缺席。 */
-  latest?: string;
-  /** 新版本的发布页。 */
-  url?: string;
-  /** 是否已是最新;`ok:false` 时缺席。 */
-  upToDate?: boolean;
-  /** 失败时给人看的一句话。 */
-  message?: string;
-  /** 检查时刻(epoch 毫秒)。 */
-  checkedAt?: number;
-}

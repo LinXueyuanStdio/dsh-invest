@@ -16,7 +16,7 @@ import { createInvestHandler, ROUTE_PREFIX } from '../../../src/index.ts';
 import type { HostFeed } from '../../../src/host/feed/index.ts';
 import { createSettingsStore, type SettingsStore } from '../../../src/host/settings/store.ts';
 import type { WorkspaceHints } from '../../../src/host/workspace.ts';
-import type { UpdateCheckResult } from '../../../src/shared/about.ts';
+import type { InvestUpdateSnapshot } from '../../../src/shared/update.ts';
 import { DEFAULT_PREFS } from '../../../src/shared/prefs.ts';
 import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts';
 
@@ -115,7 +115,7 @@ function stubStore(overrides: Partial<SettingsStore> = {}): SettingsStore {
 function handlerWith(
   store: SettingsStore | undefined,
   options: {
-    updateCheck?: () => Promise<UpdateCheckResult>;
+    updateCheck?: (hints: WorkspaceHints, force: boolean) => Promise<InvestUpdateSnapshot>;
     feed?: HostFeed | ((hints: WorkspaceHints) => HostFeed | Promise<HostFeed>);
   } = {},
 ): Handler {
@@ -310,13 +310,14 @@ describe('PUT /settings', () => {
 });
 
 describe('GET /update-check', () => {
-  const result: UpdateCheckResult = {
-    ok: true,
-    current: '0.1.0',
-    latest: 'v0.2.0',
-    url: 'https://github.com/x/releases/v0.2.0',
-    upToDate: false,
+  const result: InvestUpdateSnapshot = {
+    check: {
+      state: 'available',
+      bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' },
+      latest: '0.2.1',
+    },
     checkedAt: 1,
+    cached: false,
   };
 
   test('200 + 检查结论', async () => {
@@ -325,6 +326,18 @@ describe('GET /update-check', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(json(res)).toEqual(result);
+  });
+
+  test('?force=1 传到检查实现(手动检查绕过 24h 缓存)', async () => {
+    const seen: boolean[] = [];
+    const res = await invoke(handlerWith(stubStore(), {
+      updateCheck: async (_hints, force) => {
+        seen.push(force);
+        return result;
+      },
+    }), { url: '/update-check?force=1' });
+    expect(res.statusCode).toBe(200);
+    expect(seen).toEqual([true]);
   });
 
   test('没有接线 → 503', async () => {

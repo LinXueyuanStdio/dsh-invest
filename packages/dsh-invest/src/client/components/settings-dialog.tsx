@@ -87,7 +87,7 @@ export function SettingsDialog({ t, initialTab, trading, api, onSaved, onClose }
       onRetry={() => { setReload((count) => count + 1); }}
       onClose={onClose}
       onSave={save}
-      checkUpdate={() => client.checkUpdate()}
+      {...(currentInvestService()?.update === undefined ? {} : { update: currentInvestService()!.update })}
       testProxy={(proxy) => client.testProxy(proxy)}
       loadSources={() => client.listSources()}
       {...(trading === undefined ? {} : { trading })}

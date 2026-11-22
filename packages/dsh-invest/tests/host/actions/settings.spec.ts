@@ -22,8 +22,12 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-invest-settings-actions-'));
   runtime = createInvestRuntime({
     resolveRoot: async () => root,
-    currentVersion: '0.0.0-test',
-    // 更新检查会出网：给一个明确的失败，让它走「可读的失败结果」那条路。
+    // 更新检查由装配侧接上插件管理器;这里给一份固定结论,动作只需原样转交。
+    updateCheck: async () => ({
+      check: { state: 'available', bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' }, latest: '0.2.1' },
+      checkedAt: 5,
+      cached: false,
+    }),
     fetchImpl: (async () => { throw new Error('offline'); }) as unknown as typeof fetch,
   });
   registry = createActionRegistry();
@@ -134,10 +138,12 @@ describe('settings actions', () => {
     expect((await runtime.read()).custom).toEqual(before.custom);
   });
 
-  it('更新检查也读得到（失败是可读结果，不是异常）', async () => {
+  it('更新检查读的是提供首页的那个 bundle（不再是 GitHub tag）', async () => {
     const result = await broker.dispatch('update.check', {}, { cwd: root });
     expect(result).toMatchObject({ ok: true });
-    expect((result as { result: { current: string } }).result.current).toBe('0.0.0-test');
+    expect((result as { result: { check: { state: string; latest?: string } } }).result).toMatchObject({
+      check: { state: 'available', latest: '0.2.1' },
+    });
   });
 
   it('没有任何会话线索时也能读（落到运行时自己的解析）', async () => {

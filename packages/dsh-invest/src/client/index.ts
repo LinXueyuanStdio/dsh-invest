@@ -99,6 +99,9 @@ import { sharedDataStream } from './data-stream.ts';
 import { createDatasetStore } from './dataset-store.ts';
 import { createInvestDataApi } from './data-api.ts';
 
+import { createInvestUpdateStore } from './update/store.ts';
+import { createUpdateInstallPort } from './update/remote.ts';
+import { createUpdateRequest } from './update/request.ts';
 /** Cordis 插件名。 */
 export const name = 'dsh-invest';
 
@@ -298,11 +301,43 @@ export function apply(ctx: ClientCtx): void {
   ctx.effect(() => pages.register({
     kind: EXECUTOR_SESSION_PAGE,
     title: (params: Parameters<typeof executorSessionPageTitle>[0]) => executorSessionPageTitle(params),
+  /*
+   * 插件更新面。检查走 host 的 24h 缓存(懒启动:有人订阅才问),安装走 DSH
+   * 插件管理器的远端面;两者都只在这一处装配,首页按钮与设置页共用同一份状态。
+   */
+  const getService = typeof ctx.get === 'function' ? (name: string) => ctx.get?.(name) : undefined;
+  const update = createInvestUpdateStore({
+    request: createUpdateRequest(),
+    install: (input) => createUpdateInstallPort(getService ? () => getService('remote') : undefined).install(input),
+    warn: (message) => { log.warn(message); },
+  });
+  ctx.effect(() => () => update.dispose(), 'dsh-invest: update store');
+  /*
+   * 只读 peer(liveshare 访客)没有安装权限:先按「没有」放着,`remoteAccess` 说
+   * 可以时再放开。服务缺席(老宿主)则维持默认的「有权限」—— 那时也没有远端可调,
+   * 真正的失败会以一次可读的错误出现在更新尝试里。
+   */
+  const remoteAccess = getService?.('remoteAccess') as {
+    whenAccess?(action: string, callback: () => (() => void) | void): (() => void) | void;
+  } | undefined;
+  if (remoteAccess !== undefined && typeof remoteAccess.whenAccess === 'function') {
+    update.setAllowed(false);
+    try {
+      ctx.effect(() => remoteAccess.whenAccess?.('pluginManager/updateBundle', () => {
+        update.setAllowed(true);
+        return () => { update.setAllowed(false); };
+      }) as (() => void) | void, 'dsh-invest: update access');
+    } catch (error) {
+      update.setAllowed(true);
+      log.warn(`更新权限探测失败,按有权限处理:${String(error)}`);
+    }
+  }
     component: ExecutorSessionPageView,
   }), 'dsh-invest: executor session page');
   setCurrentInvestService(invest);
   const shell = mountShell(ctx, {
     log,
+    update,
     panelSwitch: () => settings.getSnapshot().panelSwitch,
     nav: invest.nav,
   });

@@ -5086,6 +5086,12 @@ const CSS = `
   border-radius: 10px;
 }
 
+.dsh-invest-dialog-update-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .dsh-invest-dialog-footer {
   display: flex;
   justify-content: flex-end;

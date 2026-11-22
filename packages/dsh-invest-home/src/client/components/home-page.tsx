@@ -47,6 +47,8 @@ import { applyScroll, scrollTopOf } from '../scroll.ts';
 import { readTabs, useSlotEntries } from '../slots.ts';
 import type { SlotsLike } from '../types.ts';
 import { AccountAvatar } from './account-avatar.tsx';
+import { UpdateBanner } from './update-banner.tsx';
+import { UpdateButton } from './update-button.tsx';
 import { AccountDialog } from './account-dialog.tsx';
 import { Pager } from './pager.tsx';
 import { TabStrip } from './tab-strip.tsx';
@@ -56,6 +58,8 @@ export interface HomePageProps {
   readonly slots?: SlotsLike;
   readonly registry: InvestHomeRegistry;
   readonly localeSource: LocaleSource;
+  /** 插件更新面(`ctx.invest.update`);缺席时头像右边不画更新按钮。 */
+  readonly update?: import('../types.ts').InvestUpdateFace;
   readonly locale?: string;
   readonly sessionId?: string;
   readonly workspace?: string;
@@ -139,6 +143,7 @@ export function HomePage(props: HomePageProps): ReactElement {
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [disclosure, setDisclosure] = useState<Disclosure>(null);
+  const update = props.update;
   const [searchOpen, setSearchOpen] = useState(false);
 
   /*
@@ -221,6 +226,11 @@ export function HomePage(props: HomePageProps): ReactElement {
         onToggle: () => { toggle('account'); },
         t,
       }),
+      update === undefined ? null : createElement(UpdateButton, {
+        update,
+        t,
+        ...(props.locale === undefined ? {} : { locale: props.locale }),
+      }),
       createElement('div', { className: 'dsh-invest-home-hero-spacer' }),
       createElement('button', {
         type: 'button',
@@ -236,6 +246,8 @@ export function HomePage(props: HomePageProps): ReactElement {
         'aria-expanded': disclosure === 'messages',
         onClick: () => { toggle('messages'); },
       }, createElement(Bell, { size: 17, strokeWidth: 1.75, 'aria-hidden': true })))),
+
+  update === undefined ? null : createElement(UpdateBanner, { update, t }),
 
   /*
    * 搜索是模态浮层(portal 到 body),不再原地替换导航行,也不再改 tab 的 search

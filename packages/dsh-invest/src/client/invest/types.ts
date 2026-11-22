@@ -301,6 +301,12 @@ export interface InvestWorkbenchServiceLike {
    * 高基数标识只用于明确的浏览行为(`ui.instrument.*`),不要塞进别的属性。
    */
   report(event: string, fields?: Record<string, string | number | boolean>): void;
+  /**
+   * 插件更新面(`ctx.invest.update`):首页按钮与设置→关于共用同一份状态。
+   *
+   * 能力探测仍看 `features` 里的 `update`;精简装配(老测试)可能不带这一面。
+   */
+  readonly update?: import('../update/types.ts').InvestUpdateFace;
   /** 核心自带的标的详情页(窄屏整页 / 宽屏右栏)。 */
   readonly instrumentDetail?: InstrumentDetailFaceType;
   /** 注册一种窗口。 */

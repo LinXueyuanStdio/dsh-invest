@@ -149,13 +149,22 @@ export function registerSettingsActions(
     },
   });
   add({
-    name: 'update.check', side: 'host', title: '检查插件是否有新版本', idempotency: 'pure',
-    args: { type: 'object' },
+    name: 'update.check', side: 'host', title: '检查投资插件（提供首页的 bundle）是否有新版本', idempotency: 'pure',
+    args: {
+      type: 'object',
+      properties: {
+        /** 跳过 24h 缓存。agent 与界面走同一条检查路径，只是也能要一份新的。 */
+        force: { type: 'boolean' },
+      },
+    },
     /*
-     * 界面上那个「检查更新」按钮的等价物。它不改任何状态，但**是**一个只在按钮里的
-     * 能力 —— 用户问「你是不是最新版」时，agent 不该只能让他自己去点。
+     * 界面上那两个入口（首页按钮 / 设置→关于）的等价物。它不改任何状态，但**是**
+     * 一个只在按钮里的能力 —— 用户问「你是不是最新版」时，agent 不该只能让他自己去点。
+     * 答案里带 bundle 名与已装/可装版本，不再拿核心版本号去和 GitHub tag 比。
      */
-    run: async (_args, context) => runtime.updateCheck(hintsOf(context)),
+    run: async (args, context) => runtime.updateCheck(hintsOf(context), {
+      force: (args as { force?: unknown } | undefined)?.force === true,
+    }),
   });
   add({
     name: 'settings.get', side: 'host', title: '读当前工作区的设置（数据源/代理）', idempotency: 'pure',

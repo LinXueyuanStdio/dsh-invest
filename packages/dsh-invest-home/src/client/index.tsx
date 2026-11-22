@@ -58,7 +58,7 @@ import {
   translateWith,
   type LocaleSource,
 } from './i18n.ts';
-import { asRecord, localeFaceOf, navFaceOf, reportFaceOf, slotsOf } from './services.ts';
+import { asRecord, localeFaceOf, navFaceOf, reportFaceOf, slotsOf, updateFaceOf } from './services.ts';
 import { entrySeated } from './slots.ts';
 import { ensureStyles } from './styles.ts';
 import type { InvestHomeTabProps } from './tab.ts';
@@ -123,6 +123,8 @@ function makeHomeNavPage(deps: {
   readonly registry: ReturnType<typeof createInvestHomeRegistry>;
   readonly localeSource: LocaleSource;
   readonly searchHub: ReturnType<typeof createSearchHub>;
+  /** 插件更新面;核心老一点时缺席,首页只是不画那个按钮。 */
+  readonly update?: import('./types.ts').InvestUpdateFace;
   readonly onRestartGuide?: () => void;
   readonly report?: (event: string, fields: Record<string, string | number | boolean>) => void;
 }): (props: InvestNavPageProps) => ReactElement {
@@ -132,6 +134,7 @@ function makeHomeNavPage(deps: {
       registry: deps.registry,
       localeSource: deps.localeSource,
       searchHub: deps.searchHub,
+      ...(deps.update === undefined ? {} : { update: deps.update }),
       ...(props.locale === undefined ? {} : { locale: props.locale }),
       ...(props.sessionId === undefined ? {} : { sessionId: props.sessionId }),
       ...(props.workspace === undefined ? {} : { workspace: props.workspace }),
@@ -462,6 +465,7 @@ export function apply(ctx: ClientCtx): void {
       return;
     }
 
+    const updateFace = updateFaceOf(invest);
     let disposeNav: (() => void) | undefined;
     try {
       disposeNav = nav.nav.register({
@@ -475,6 +479,7 @@ export function apply(ctx: ClientCtx): void {
           registry,
           localeSource,
           searchHub,
+          ...(updateFace === undefined ? {} : { update: updateFace }),
           report: reportFaceOf(invest),
           onRestartGuide: () => {
             const raw = invest as { onboarding?: { request?: () => void } } | undefined;

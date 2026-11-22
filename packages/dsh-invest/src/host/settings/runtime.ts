@@ -4,9 +4,12 @@
  * 这一层存在的理由是把「设置」与「依赖它的出站」绑在**同一个根**上:
  *
  * · 设置文件在 `<workspace>/.dsh-invest/settings.json`,工作区按会话解析;
- * · 行情缓存与更新检查都必须用**这个工作区**的代理/数据源配置;
+ * · 行情缓存与出站探针都必须用**这个工作区**的代理/数据源配置;
  * · 改完设置后,下一次取行情要拿到按新配置建好的实例(否则代理或 baseUrl 的改动
  *   要重启宿主才生效)。
+ *
+ * 插件更新检查**不**在这里:它问的是 DSH 插件管理器(profile 级,与工作区无关),
+ * 由装配侧注入 `updateCheck`,见 `host/update/`。
  *
  * 所以 feed 按根缓存,并用设置的**序列化签名**判断是否要重建。签名而不是「写设置
  * 时通知」:POST 与取行情是两条独立请求,轮询每秒都在发生;比较签名的成本是一次
@@ -16,8 +19,8 @@
  */
 
 import { join } from 'node:path';
-import type { UpdateCheckResult } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
+import type { InvestUpdateSnapshot } from '../../shared/update.ts';
 import type { ExchangeVenueFactory, Venue } from '../feed/venues.ts';
 import type { FetchImpl, FetchJson, HostFeed } from '../feed/index.ts';
 import { createFetchJsonFor, createHostFeedFor } from '../feed/index.ts';
@@ -27,7 +30,6 @@ import { createSymbolsDiskCache } from '../feed/symbols-cache.ts';
 import { createSharedFeed, type LakeReaderLike } from '../feed/shared-feed.ts';
 import type { LiveRegistry } from '../feed/live-registry.ts';
 import { createOutboundGuard, createSemaphore, type OutboundGuard, type Semaphore } from '../feed/guard.ts';
-import { checkUpdate } from '../update/index.ts';
 import type { WorkspaceHints } from '../workspace.ts';
 import { createSettingsStore, type SettingsStore } from './store.ts';
 
@@ -35,8 +37,8 @@ import { createSettingsStore, type SettingsStore } from './store.ts';
 export interface InvestRuntimeOptions {
   /** 会话/工具 → 工作区根(与 `/chart` 用同一个解析器)。 */
   readonly resolveRoot: (hints: WorkspaceHints) => Promise<string>;
-  /** 当前版本(检查更新用)。 */
-  readonly currentVersion: string;
+  /** 插件更新检查(由装配侧接上 DSH 插件管理器;缺席时回答「本部署不支持」)。 */
+  readonly updateCheck?: (options?: { readonly force?: boolean }) => Promise<InvestUpdateSnapshot>;
   /** 诊断出口。 */
   readonly warn?: (message: string) => void;
   /** 结构化遥测出口(行情出站请求)。 */
@@ -84,12 +86,17 @@ export interface InvestRuntime {
   /**
    * 这个工作区的出站读取面(与行情**共用**同一份计量、退避与并发闸)。
    *
-   * 给「不走行情读路径」的调用方用:湖的采集、检查更新、探针。它们各自造一个
+   * 给「不走行情读路径」的调用方用:湖的采集、代理探针。它们各自造一个
    * `createFetchJsonFor` 的话,退避与计量就各记各的 —— 那正是要消掉的东西。
    */
   fetchJson(hints?: WorkspaceHints): Promise<FetchJson>;
-  /** 用当前设置的代理检查更新。 */
-  updateCheck(hints?: WorkspaceHints): Promise<UpdateCheckResult>;
+  /**
+   * 检查插件更新。
+   *
+   * 不看工作区:更新的是 profile 里的 bundle,与当前工作区无关。参数里留 `hints`
+   * 只为不改变调用点形状(路由与动作都按「会话线索」调用)。
+   */
+  updateCheck(hints?: WorkspaceHints, options?: { readonly force?: boolean }): Promise<InvestUpdateSnapshot>;
 }
 
 /** 缓存的一条行情实例:签名相同才复用。 */
@@ -287,17 +294,15 @@ export function createInvestRuntime(options: InvestRuntimeOptions): InvestRuntim
       return (await feedEntryOf(hints)).fetchJson;
     },
 
-    async updateCheck(hints = {}) {
-      const settings = await read(hints);
-      return checkUpdate({
-        current: options.currentVersion,
-        fetchJson: createFetchJsonFor(settings, {
-          ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
-          ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
-          warn,
-        }),
-        ...(options.now === undefined ? {} : { now: options.now }),
-      });
+    async updateCheck(_hints = {}, checkOptions = {}) {
+      if (options.updateCheck === undefined) {
+        return {
+          check: { state: 'unavailable', reason: 'host' },
+          checkedAt: options.now?.() ?? Date.now(),
+          cached: false,
+        };
+      }
+      return options.updateCheck(checkOptions);
     },
   };
 }
