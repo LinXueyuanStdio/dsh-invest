@@ -217,10 +217,13 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
    * 代价是内存里的权重桶/退避清零；缓存重建本身就是一次全量重扫，可以接受。
    */
   let scheduler: Scheduler | undefined;
+  /** 调度器绑在哪个缓存实例上：`rebuildCache` 会关掉旧的，必须跟着换。 */
+  let schedulerCache: LakeCache | undefined;
   function schedulerOf(): Scheduler | undefined {
-    if (scheduler !== undefined) return scheduler;
     const current = ensureCache();
     if (current === undefined) return undefined;
+    if (scheduler !== undefined && schedulerCache === current) return scheduler;
+    schedulerCache = current;
     scheduler = createScheduler({
       root,
       cache: current,
