@@ -617,6 +617,51 @@ export const SESSION_UI_CSS = `
   text-align: right;
   overflow-wrap: anywhere;
 }
+.dsh-invest-executor-session-chat-turn-control {
+  width: 100%;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.dsh-invest-executor-session-chat-turn-control:hover { color: var(--ex-muted); }
+.dsh-invest-executor-session-chat-turn-chevron { display: inline-block; margin-left: 2px; transition: transform .18s ease; }
+.dsh-invest-executor-session-chat-turn-chevron[data-open="true"] { transform: rotate(90deg); }
+.dsh-invest-executor-session-chat-fold-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ex-dim);
+  font: inherit;
+  font-size: 9.5px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.dsh-invest-executor-session-chat-fold-header:hover { color: var(--ex-muted); }
+.dsh-invest-executor-session-chat-fold-header small { color: var(--ex-dim); font-size: 8.5px; }
+.dsh-invest-executor-session-chat-fold-categories { color: var(--ex-muted); font-family: var(--ex-mono); font-size: 8.5px; }
+.dsh-invest-executor-session-chat-fold-chevron[data-open="true"] { transform: rotate(90deg); }
+.dsh-invest-executor-session-chat-fold-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  overflow: hidden;
+  transition: grid-template-rows .18s ease;
+}
+.dsh-invest-executor-session-chat-fold-body[data-chat-fold-open="true"] { grid-template-rows: 1fr; }
+.dsh-invest-executor-session-chat-fold-inner { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 2px 0 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-executor-session-chat-turn-chevron,
+  .dsh-invest-executor-session-chat-fold-chevron,
+  .dsh-invest-executor-session-chat-fold-body { transition: none; }
+}
+
 .dsh-invest-executor-session-chat-fold { width: 100%; max-width: 94%; margin: 2px auto; }
 .dsh-invest-executor-session-chat-fold > summary {
   display: flex;
