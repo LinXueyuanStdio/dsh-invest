@@ -264,6 +264,8 @@ node_modules/
 /docs/
 .dsh-invest/
 .tmp/
+# 工程技能（ask-matt 那一套）的本地追踪器: spec 草稿、ticket、wayfinder map。
+.scratch/
 
 # ── 生成物(构建 / 依赖 / 测试缓存) ─────────────────────────────────────
 # 这些目录按约定不进版本库;2026-11 的批量提交曾把一部分误收进来,已 untrack。

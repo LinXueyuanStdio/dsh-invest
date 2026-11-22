@@ -292,6 +292,9 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
   离线回退在 `i18nZh/En.ts` 的 `COMMON_*` 里留一份副本,不并进注册字典。
   `tests/build/executor-ui-i18n.spec.ts` 是静态门禁:三块展示包 + 执行会话页壳里
   出现中文字符串/JSX 文本即失败(字典、`trajectory-copy.ts` 与 `styles.ts` 除外)。
+  `tests/build/client-i18n-keys.spec.ts` 守另一条:`t('…')` / `translate('…')` 的
+  **字面量 key** 必须在四份 zh 字典之一里(动态 key 不在判据内),对应
+  「改调用点忘了改字典」那类事故。
   provider 注册的卡片(`integrations/*/src/client/executor-ui.tsx`)不归核心字典所有,
   也不在门禁范围内:它们拿到可选的 `TicketUiProps.t`,自己决定中文/英文或自带文案表。
 
@@ -417,6 +420,27 @@ keyed 会话席位 —— 声明塌掉时席位条目整批消失、类型却留
 
 **自检**：一段"值得借鉴"的结论如果拿不出行号，它就该被降格或删掉，而不是留在文档里
 等着三个月后被当成事实引用。
+
+## Agent skills
+
+工程流程技能（`ask-matt` 及它路由到的那批，装在 `.agents/skills/`，该目录 gitignore，
+来源记在 `.agents/.dsh-skills.json`）读这里的三份配置。**设计讨论的产出必须落盘** ——
+访谈完不写下来，下一轮会话只能重问一遍。
+
+### Issue tracker
+
+本地 Markdown：spec 进 `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md`，
+ticket 进 `.scratch/<feature>/issues/`。见 `docs/agents/issue-tracker.md`。
+
+### Triage labels
+
+沿用默认五档（`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` /
+`wontfix`），写在 ticket 顶部或 spec 头部的 `Status:` 行。见 `docs/agents/triage-labels.md`。
+
+### Domain docs
+
+没有 `GLOSSARY.md`：领域词与不可逆裁定的真源是 `docs/architecture/` 的编号篇与 `D-xx`。
+见 `docs/agents/domain.md`。
 
 ## 提交前
 
