@@ -447,7 +447,7 @@ function DebugCard({
                 {traces.length > 0
                   ? text(t, 'executor.actions.debug.noIssues')
                   : since === undefined
-                    ? text(t, 'executor.actions.debug.emptyBefore')
+                    ? text(t, 'executor.actions.debug.tracesUnavailable')
                     : text(t, 'executor.actions.debug.empty')}
               </span>
             </div>

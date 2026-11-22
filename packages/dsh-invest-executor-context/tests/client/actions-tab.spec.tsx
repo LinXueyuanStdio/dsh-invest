@@ -172,6 +172,15 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
+  it('首次痕迹读取失败时不说「没有该会话的调用」', async () => {
+    const { fetchImpl } = client({ traces: [{ ok: false, status: 503, body: {} }] });
+    const tree = render(fetchImpl);
+    await settle();
+    expect(tree.text()).toContain('读不到该会话的调用痕迹');
+    expect(tree.text()).not.toContain('没有该会话的调用');
+    tree.unmount();
+  });
+
   it('没有调用时用 since 说明只覆盖本次宿主启动', async () => {
     const { fetchImpl } = client({ traces: [{ ok: true, status: 200, body: { ...TRACES, traces: [], total: 0 } }] });
     const tree = render(fetchImpl);
