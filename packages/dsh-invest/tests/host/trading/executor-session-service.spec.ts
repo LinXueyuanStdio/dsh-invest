@@ -160,3 +160,18 @@ it('writes a terminal backtest record without opening an executor', async () => 
   expect(await service.open(handle.id)).toBe(handle);
   await service.close(handle.id);
 });
+
+it('inspect 按 lastSeq 缓存，日志前进后按新 lastSeq 重算', async () => {
+  const service = rig([]);
+  await service.create(headerOf(), { agentSessionId: 'agent-1', strategyId: 'p1' });
+  const first = (await service.list())[0]!;
+  expect(await service.inspect('es_1', first.lastSeq)).toMatchObject({ status: 'running' });
+
+  await service.pause('es_1');
+  // 同一个 lastSeq：命中缓存，返回动作前的结果。
+  expect(await service.inspect('es_1', first.lastSeq)).toMatchObject({ status: 'running' });
+  // 新 lastSeq：重新读日志并反映 paused。
+  const next = (await service.list())[0]!;
+  expect(next.lastSeq).toBeGreaterThan(first.lastSeq);
+  expect(await service.inspect('es_1', next.lastSeq)).toMatchObject({ status: 'paused' });
+});
