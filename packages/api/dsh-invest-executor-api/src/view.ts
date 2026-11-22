@@ -390,6 +390,7 @@ export interface ExecutorSessionViewInput {
   readonly labels?: Readonly<Record<string, string>>;
   readonly executorHealth?: Readonly<Record<string, 'ok' | 'degraded'>>;
   readonly activity?: readonly ActivityEventView[];
+  readonly history?: ExecutorHistoryWindow;
 }
 
 export class ExecutorApiError extends Error {

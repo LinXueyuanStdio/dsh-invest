@@ -2,8 +2,9 @@ import type { ActionCall, ActionListing } from 'dsh-invest-executor';
 import type { BridgeResult, ExecutorBridge } from 'dsh-invest-executor-bridge';
 import { groupOf, type ExecutorEvent, type ExecutorEventType, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
-import { ExecutorApiError, createExecutorSessionView, type ActionListingWithCapabilities, type ExecutorReconcileReport, type ExecutorSessionCreateInput, type ExecutorSessionSummaryView, type ExecutorSessionView } from './view.ts';
+import { ExecutorApiError, createExecutorSessionView, type ActionListingWithCapabilities, type ExecutorHistoryWindow, type ExecutorReconcileReport, type ExecutorSessionCreateInput, type ExecutorSessionSummaryView, type ExecutorSessionView } from './view.ts';
 import { toProjectedSession } from './snapshot-map.ts';
+import { selectHistoryPage, type ExecutorHistoryPage, type ExecutorHistoryRequest } from './history.ts';
 import { foldStatus, foldTitle, type ExecutorSessionRecord, type ExecutorSessionSource } from './source.ts';
 
 export type ExecutorViewEvent =
@@ -35,7 +36,8 @@ export const PATCH_SECTIONS: Readonly<Record<string, readonly (keyof ExecutorSes
 };
 
 export interface ExecutorSessionApi {
-  snapshot(executorSessionId: string): Promise<ExecutorSessionView>;
+  snapshot(executorSessionId: string, request?: ExecutorHistoryRequest): Promise<ExecutorSessionView>;
+  history(executorSessionId: string, request: ExecutorHistoryRequest): Promise<ExecutorHistoryPage>;
   submit(executorSessionId: string, call: ActionCall): Promise<BridgeResult>;
   eventStream(executorSessionId: string, fromSeq?: number): AsyncIterable<ExecutorViewEvent>;
   /** 集合面；缺省表示这个部署不提供列表/创建。 */
@@ -88,14 +90,21 @@ function activityData(data: unknown): unknown {
   return out;
 }
 
+function activityOf(event: ExecutorEvent): { seq: number; time: number; type: string; data: unknown } {
+  return { seq: event.seq, time: event.time, type: event.type, data: activityData(event.data) };
+}
+
 function buildSessionView(input: {
   header: ExecutorSessionHeader;
   events: readonly ExecutorEvent[];
+  activityEvents?: readonly ExecutorEvent[];
+  history?: ExecutorHistoryWindow;
   actions: readonly ActionListing[];
   now: number;
 }): ExecutorSessionView {
   const snapshot = projectExecutorSession(input.events);
   const eventTimes = new Map(input.events.map((event) => [event.seq, event.time]));
+  const activity = input.activityEvents ?? input.events;
   return createExecutorSessionView({
     executorSessionId: input.header.executorSessionId,
     header: input.header,
@@ -105,8 +114,26 @@ function buildSessionView(input: {
     actions: input.actions as readonly ActionListingWithCapabilities[],
     snapshot: toProjectedSession(snapshot, input.header, { eventTimes }),
     now: input.now,
-    activity: input.events.map((event) => ({ seq: event.seq, time: event.time, type: event.type, data: activityData(event.data) })),
+    activity: activity.map(activityOf),
+    ...(input.history === undefined ? {} : { history: input.history }),
   });
+}
+
+function historyWindow(page: ReturnType<typeof selectHistoryPage>): ExecutorHistoryWindow {
+  return {
+    firstSeq: page.firstSeq,
+    hasMore: page.hasMore,
+    totalEvents: page.totalEvents,
+    loadedEvents: page.events.length,
+  };
+}
+
+function historyPageOf(page: ReturnType<typeof selectHistoryPage>): ExecutorHistoryPage {
+  return {
+    ...historyWindow(page),
+    asOfSeq: page.asOfSeq,
+    activity: page.events.map(activityOf),
+  };
 }
 
 interface SessionReplay {
@@ -169,7 +196,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
     return entry;
   };
   return {
-    async snapshot(executorSessionId) {
+    async snapshot(executorSessionId, request) {
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
       const actions = options.bridge.listActions();
@@ -184,8 +211,22 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         });
         replay.viewActionsKey = actionsKey;
       }
+      const page = selectHistoryPage(replay.events, {
+        beforeSeq: request?.beforeSeq ?? (replay.events.at(-1)?.seq ?? 0) + 1,
+        ...(request === undefined ? {} : request),
+      });
       // 缓存里的 view 同时被后续命中复用，交给调用方前必须断开引用。
-      return structuredClone(refreshTimedFields(replay.view, now()));
+      return {
+        ...structuredClone(refreshTimedFields(replay.view, now())),
+        activity: page.events.map(activityOf),
+        history: historyWindow(page),
+      };
+    },
+    async history(executorSessionId, request) {
+      const record = await options.sessions.get(executorSessionId);
+      if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
+      const replay = await replayOf(record);
+      return historyPageOf(selectHistoryPage(replay.events, request));
     },
     async submit(_executorSessionId, call) {
       return options.bridge.submit(call);
@@ -196,34 +237,38 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       }
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
-      // 共享的是只读的全量数组；applied 每次连接各自新建，不能跨调用复用。
+      // 共享的是只读的全量数组；窗口每次连接各自新建，不能跨调用复用。
       const all = (await replayOf(record)).events;
-      const applied: ExecutorEvent[] = [];
-      let lastSeq = fromSeq - 1;
-      let first = true;
+      const initial = selectHistoryPage(all, { beforeSeq: (all.at(-1)?.seq ?? 0) + 1 });
+      const loaded: ExecutorEvent[] = [...initial.events];
+      let lastSeq = loaded.at(-1)?.seq ?? 0;
+      const fullView = (): ExecutorSessionView => buildSessionView({
+        header: record.header,
+        events: all,
+        activityEvents: loaded,
+        history: historyWindow({ ...initial, firstSeq: loaded[0]?.seq ?? 0, hasMore: (loaded[0]?.seq ?? 1) > 1, totalEvents: all.at(-1)?.seq ?? 0, events: loaded }),
+        actions: options.bridge.listActions(),
+        now: now(),
+      });
+      // The client must receive the tail window even when fromSeq is already
+      // beyond the log; no full replay is sent.
+      yield { seq: lastSeq, type: 'view/replace', view: fullView() };
       const frameOf = (event: ExecutorEvent): ExecutorViewEvent => {
-        applied.push(event);
+        loaded.push(event);
         lastSeq = event.seq;
-        const view = buildSessionView({ header: record.header, events: applied, actions: options.bridge.listActions(), now: now() });
-        if (first) {
-          first = false;
-          return { seq: event.seq, type: 'view/replace', view };
-        }
+        const view = fullView();
         const sections = PATCH_SECTIONS[groupOf(event.type as ExecutorEventType)];
         if (sections === undefined) throw new Error(`no patch sections for ${event.type}`);
-        const patch: Partial<ExecutorSessionView> = { asOfSeq: event.seq, activity: view.activity };
+        const patch: Partial<ExecutorSessionView> = {
+          asOfSeq: event.seq, activity: view.activity, history: view.history,
+        };
         for (const section of sections) {
           (patch as Record<string, unknown>)[section] = view[section];
         }
         return { seq: event.seq, type: 'view/patch', patch };
       };
       for (const event of all) {
-        if (event.seq < fromSeq) {
-          applied.push(event);
-          lastSeq = Math.max(lastSeq, event.seq);
-          continue;
-        }
-        if (event.seq <= lastSeq) continue;
+        if (event.seq < fromSeq || event.seq <= lastSeq) continue;
         yield frameOf(event);
       }
       /*
