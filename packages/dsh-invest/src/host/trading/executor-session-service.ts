@@ -221,20 +221,33 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     },
     async inspect(executorSessionId) {
       const events = await options.persistence.read(executorSessionId);
+      const header = await options.persistence.readHeader?.(executorSessionId).catch(() => undefined);
       const title = latestTitle(events)?.text;
       let strategyId: string | undefined;
-      for (let index = events.length - 1; index >= 0; index -= 1) {
-        const event = events[index]!;
-        if (event.type !== 'plugin:executor-session/strategy') continue;
-        const data = event.data;
-        if (data !== null && typeof data === 'object' && !Array.isArray(data)) {
-          const value = (data as Record<string, unknown>)['strategyId'];
-          if (typeof value === 'string' && value !== '') { strategyId = value; break; }
+      let sessionId: string | undefined;
+      let startedAt: number | undefined;
+      for (const event of events) {
+        if (event.type === 'session/running' && startedAt === undefined) startedAt = event.time;
+        const data = event.data !== null && typeof event.data === 'object' && !Array.isArray(event.data)
+          ? event.data as Record<string, unknown>
+          : undefined;
+        if (data === undefined) continue;
+        if (event.type === 'plugin:executor-session/strategy' && typeof data['strategyId'] === 'string' && data['strategyId'] !== '') {
+          strategyId = data['strategyId'];
+        }
+        if (event.type === 'link/agent') {
+          const value = data['sessionId'];
+          sessionId = typeof value === 'string' && value !== '' ? value : undefined;
         }
       }
+      const executor = header?.compose.executors[0];
       return {
         ...(title === undefined || title === '' ? {} : { title }),
         ...(strategyId === undefined ? {} : { strategyId }),
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(startedAt === undefined ? {} : { startedAt }),
+        ...(executor?.mode === undefined ? {} : { mode: executor.mode }),
+        ...(header?.risk.mode === undefined ? {} : { riskRuleId: header.risk.mode }),
         status: reduceExecutorSessionState(events),
       };
     },
