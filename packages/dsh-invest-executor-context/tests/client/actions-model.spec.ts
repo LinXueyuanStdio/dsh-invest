@@ -7,7 +7,6 @@ import {
   catalogGroups,
   composeActionGroups,
   actionStatsOf,
-  contextEventsOf,
   filterCatalog,
   filterTraces,
   schemaParamsOf,
@@ -70,13 +69,6 @@ describe('actions model', () => {
       { ...base, outcome: 'rejected', ms: 20 },
       { ...base, outcome: 'failed', ms: 30 },
     ])).toMatchObject({ total: 3, ok: 1, rejected: 1, failed: 1, averageMs: 20, maxMs: 30 });
-  });
-
-  test('context events exclude order/fill and keep newest first', () => {
-    const events = contextEventsOf(sessionView(), 10);
-    expect(events.length).toBeGreaterThan(0);
-    expect(events.every((event) => ['action', 'session', 'error', 'reconcile'].includes(event.kind))).toBe(true);
-    expect(events[0]?.kind).toBe('reconcile');
   });
 
   test('trace issues keep rejected and failed', () => {

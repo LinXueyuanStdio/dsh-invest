@@ -1,6 +1,6 @@
 # dsh-invest-executor-context
 
-**交易动态 + 动作**：执行会话（executor session）里的两个页签。动作页签是一组**能力卡片**：Compose / 目录 / 数据统计 / 上下文事件 / 本会话调试；卡片头带 Lucide 线性图标，卡片内是紧凑列表；卡片 `max-height: 560px`，卡体内部滚动。交易动态把
+**交易动态 + 动作**：执行会话（executor session）里的两个页签。动作页签是一组**能力卡片**：Compose / 目录 / 数据统计 / 耗时统计 / 上下文事件；卡片头带 Lucide 线性图标，卡片内是紧凑列表；卡片 `max-height: 560px`，卡体内部滚动。交易动态把
 `session.v1.jsonl` 的事件流、组合读数、持仓、委托与待审批读成一张仪表盘 —— 先看
 「发生了什么」，再看「现在有什么」；动作页签回答「这台机器现在能做什么」：本会话
 Compose 动作、`invest_action` 目录与定义、本会话 ready 的客户端动作与最近调用痕迹。
@@ -51,14 +51,14 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
   `view_action` 同一份数据），平铺不按前缀分组，支持名称/标题搜索与宿主/客户端筛选；
   展开给定义、参数表、按需 JSON、示例与复制调用。`executor.sessions/snapshot/actions/submit`
   等工具就在这条清单里。不在界面里执行。
-- **数据统计卡**：执行器可用性、调用结果（ok/rejected/failed）、动作构成、调用耗时
-  四组小图表，全部由当前目录/痕迹现算，不额外取数。
-- **上下文事件卡**：从 `view.activity` 取 action/session/error/reconcile 事件（避开订单/成交流水），
-  新到旧列最近 6 条。
-- **本会话调试卡**：每行是「时间 + 结果印章 + 动作名 + 参数摘要（敏感键脱敏、限长）+ 耗时」，
-  展开看参数键与完整摘要；执行会话绑定的 agent 会话（`view.link.sessionId`）的 ready 页面、
-  ready 客户端动作，以及最近的 `invest_action` 调用。痕迹每 5 秒轮询，只留脱敏、限长的参数摘要，
-  不落盘；宿主重启即清空。会话未绑定时只显示 host-only 目录，不猜 ready 状态。
+- **数据统计卡**：执行器可用性、调用结果（ok/rejected/failed）、动作构成三组小图表，
+  全部由当前目录/痕迹现算，不额外取数。
+- **耗时统计卡**：最近 12 次调用的自绘 SVG 折线/面积/点图（跟 `references/dsh-context` 的
+  `trendDurationCurve` 同一种做法，不引 ECharts），带平均/最慢与首末时间。
+- **上下文事件卡**：不再有「就绪页面 xx」表头；直接列最近的 `invest_action` 调用，
+  每行「时间 + 结果印章 + 动作名 + 参数摘要（敏感键脱敏、限长）+ 耗时」，展开看参数键与完整摘要。
+  痕迹每 5 秒轮询，只留脱敏、限长的参数摘要，不落盘；宿主重启即清空。会话未绑定时只显示
+  host-only 目录，不猜 ready 状态。
 
 信息层级参考 `references/dsh-context`（`5475fe69`）的 Context 仪表盘：KPI 行 +
 卡片栅格 + 堆叠条/图例。边界不同：那边的数据来自宿主 token 计量，本插件只读
@@ -93,5 +93,5 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 - 多币种不做汇率折算，也不展示合并总额 —— 这是刻意的。
 - 待处理卡只列前 4 笔未终结委托，完整列表在「订单历史」页。
 - 调用痕迹只在内存里，宿主重启就清空；没有历史查询，也不落盘。
-- 动作页签的调试卡只描述执行会话**绑定的** agent 会话；从别的对话打开旧执行会话时，
+- 动作页签的上下文事件卡只描述执行会话**绑定的** agent 会话；从别的对话打开旧执行会话时，
   它显示的是绑定会话的状态，不是眼前页面的。

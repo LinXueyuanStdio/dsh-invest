@@ -7,7 +7,6 @@
 
 import type { ActionView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ActionCatalogEntry, ActionTrace } from './action-catalog.ts';
-import { dynamicsRows, type DynamicsRow } from './model.ts';
 
 /** 一组 Compose 动作（同一个 executor，或 compose 级）。 */
 export interface ComposeActionGroup {
@@ -246,19 +245,6 @@ export function traceStatsOf(traces: readonly ActionTrace[]): TraceStats {
     maxMs: max,
     last: traces.slice(0, 12).map((trace) => trace.ms),
   };
-}
-
-/**
- * 本会话上下文事件：只取 action/session/error/reconcile，避开交易动态的订单/成交流水。
- * @param view - 会话视图。
- * @param limit - 最多几条。
- * @returns 新到旧的事件行。
- */
-export function contextEventsOf(view: ExecutorSessionView, limit = 6): readonly DynamicsRow[] {
-  if (!Array.isArray(view.activity) || view.activity.length === 0) return [];
-  return dynamicsRows(view, [], 80).rows
-    .filter((row) => row.kind === 'action' || row.kind === 'session' || row.kind === 'error' || row.kind === 'reconcile')
-    .slice(0, limit);
 }
 
 /**

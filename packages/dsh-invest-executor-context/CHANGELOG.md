@@ -4,13 +4,15 @@
 
 ### Added
 
-- 「动作」页签改为卡片仪表盘：Compose、invest_action 目录、数据统计、上下文事件、
-  本会话调试五张卡；卡片头带 Lucide 图标，卡片内列表紧凑可展开。
-- 数据统计卡：执行器可用性、调用结果、动作构成、调用耗时四组小图表。
-- 上下文事件卡：从 `view.activity` 投影 action/session/error/reconcile 事件。
+- 「动作」页签改为卡片仪表盘：Compose、invest_action 目录、数据统计、耗时统计、
+  上下文事件五张卡；卡片头带 Lucide 图标，卡片内列表紧凑可展开。
+- 数据统计卡：执行器可用性、调用结果、动作构成三组小图表。
+- 耗时统计卡：最近 12 次调用的自绘 SVG 折线/面积/点图（同 `references/dsh-context`
+  的 `trendDurationCurve` 做法），带平均/最慢与首末时间。
+- 上下文事件卡：直接列最近的 `invest_action` 调用；去掉「就绪页面」表头。
 - 调用行在动作名后带脱敏、限长的参数摘要；卡片统一 `max-height: 560px`，卡体内部滚动。
-- 「动作」页签：Compose 动作按 executor 分组、`invest_action` 目录与完整定义、
-  本会话 ready 的客户端动作与最近调用痕迹；痕迹每 5 秒轮询，只留参数键名。
+- 「动作」页签：Compose 动作按 executor 分组、`invest_action` 目录与完整定义；
+  痕迹每 5 秒轮询，只留脱敏、限长的参数摘要。
 - 宿主两条只读路由 `/dsh-invest/action-catalog` 与 `/dsh-invest/action-traces`；
   目录与 agent 的 `list_actions` / `view_action` 同源，痕迹是容量 200 的进程内环。
 

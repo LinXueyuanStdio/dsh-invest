@@ -13,7 +13,7 @@
 
 用户/运营想确认「这台机器上的 agent 现在能做什么」，又想在某个会话里确认「此刻哪些客户端动作 ready、刚才调了什么、成没成」。同时，执行会话自己的 compose executor 也有一套动作（`ExecutorSessionView.actions`），现在只在 agent 上下文里，界面上没有按执行器分组的视图。
 
-所以做一个执行会话页签：**同一个入口**里放「本会话 compose 动作」「全局 invest_action 目录」「本会话调试」三块。注入点固定为执行会话的 view tab，不占投资宿主的一级导航。
+所以做一个执行会话页签：**同一个入口**里放「本会话 compose 动作」「全局 invest_action 目录」「本会话调用事件」三块。注入点固定为执行会话的 view tab，不占投资宿主的一级导航。
 
 与 spec 对齐：Compose 卡直接读 `view.actions`（也就是 `compose.actions()` 的 UI action list，保留每个 executor 的 variant，不压平），**不建第二套 action registry**；全局目录只是 `invest_action` 工具清单的只读镜像，不是可注册面。
 
@@ -23,7 +23,7 @@
 
 - 页签里的全局目录与 agent 看到的 `list_actions` / `view_action` 是**同一份 manifest 与同一份定义**，不是另建一张表。
 - Compose 动作卡展示 `view.actions` 的**全部**动作，按 executor（以及 compose）分组，带可用性、风险类、schema 与能力。
-- 本会话调试：agent 会话绑定状态、当前 ready 的页面路径、ready 的客户端动作、最近的 `invest_action` 调用痕迹。
+- 本会话调用事件：最近的 `invest_action` 调用痕迹、结果与参数摘要（不再展示页面 ready 表头）。
 - 所有读取失败都能重试；没有 agent 绑定、路由缺席、没有动作时都有可断言的说明文本。
 
 **非目标**
@@ -32,7 +32,7 @@
 - 不编辑动作、不改配置、不写文件、不持久化调用痕迹。
 - 不新增一级导航页，不新增投资宿主窗口。
 - v1 不记录完整参数、不记录结果正文、不做跨会话历史；只记脱敏、限长的参数摘要。
-- v1 不展示「当前页面会话」的 ready 状态；调试卡只认执行会话绑定的 agent 会话（见 §8）。
+- v1 不展示「当前页面会话」的 ready 状态；上下文事件卡只认执行会话绑定的 agent 会话（见 §8）。
 - 不在 v1 记录「动作由哪个插件注册」（注册表没有这个字段，见 §8）。
 
 **反目标（做了就算失败）**
@@ -54,7 +54,7 @@
 
 ## 4. 备选与选择
 
-**A. 一张「动作」页签：Compose 卡 + 全局目录 + 本会话调试（选中）**
+**A. 一张「动作」页签：Compose 卡 + 全局目录 + 本会话调用事件（选中）**
 
 一个入口服务两类人；宽屏左右分栏、窄屏堆叠；页签空间足够放 schema 与痕迹。
 
@@ -68,37 +68,39 @@ Compose 动作离交易数据近，但动作目录失去会话上下文；交易
 
 选 A。页签仍加在现有 `dsh-invest-executor-context` 包里，不新建包。
 
-**调试卡描述哪个会话：选「执行会话绑定的 agent 会话」（`view.link.sessionId`）。** 当前页面会话的 ready 状态需要新的页壳接缝（把页面 session id 传进 tab），v1 不做；从别的对话打开旧执行会话时，调试卡如实描述绑定会话，并在文案里写明作用域，不假装成眼前面板的状态。
+**上下文事件卡描述哪个会话：选「执行会话绑定的 agent 会话」（`view.link.sessionId`）。** 当前页面会话的 ready 状态需要新的页壳接缝（把页面 session id 传进 tab），v1 不做；从别的对话打开旧执行会话时，上下文事件卡如实描述绑定会话，并在文案里写明作用域，不假装成眼前面板的状态。
 
 ## 5. 信息架构与版式
 
 页签 id `executor-context:actions`，order 17（交易动态 15 之后、交易详情 20 之前），标题「动作 / Actions」。
 
-视觉方向是**卡片仪表盘**：页头是标题、会话状态、总量摘要与刷新；下面两张主列卡片
-（Compose / invest_action 目录）+ 右侧两张卡片（数据统计 / 上下文事件），底部一张
-全宽的本会话调试卡。卡片头用 Lucide 线性图标，卡片内是紧凑列表；不做无意义的前缀分组。
+视觉方向是**卡片仪表盘**：页头只有标题、会话绑定状态与刷新；下面左边 Compose 与
+invest_action 目录，右边数据统计与耗时统计；底部一张全宽的上下文事件卡。卡片头只有
+图标、标题与右对齐的数量，卡内是紧凑列表，卡片 `max-height: 560px`、卡体内部滚动；
+不做无意义的前缀分组，也不画逐行分割线。
 
 ```
 动作                                                     [⟳ 刷新]
-已绑定 agent-1 · 已连接        3 个执行器 · 3/4 可用 · 1 个客户端 ready
-┌ Compose 动作 (7) ──────────────┐ ┌ 数据统计 (5) ──────────────────┐
-│ ▌Binance Perp 模拟 2/2        │ │ 执行器可用性  调用结果          │
-│   order.place ...   可用      │ │ ██████        ████ ok/rej/fail  │
-│ ▌Longbridge 实盘 0/1          │ │ 动作构成      调用耗时          │
-│ ▌Compose 1/1                  │ │ 宿主/客户端   ▂▄▆█ 平均/最慢    │
-└───────────────────────────────┘ └────────────────────────────────┘
-┌ invest_action 目录 (7) ────────┐ ┌ 上下文事件 (5) ────────────────┐
-│ [搜索…] 全部 宿主 客户端       │ │ ⟩ 15:47 动作回执 chart…        │
-│ + executor.sessions       宿主 │ │ ⟩ 15:46 动作回执 order…        │
-│ + executor.snapshot       宿主 │ │ ⚠ 15:46 错误 venue timeout     │
-│ + executor.actions        宿主 │ │ ⟩ 15:45 对账漂移               │
-│ + executor.submit         宿主 │ │ ⟩ 15:44 会话已创建             │
-│ - chart.run_script        宿主 │ └────────────────────────────────┘
-│   参数表 / 查看 JSON / 示例    │
-└───────────────────────────────┘
-┌ 本会话调试 (12) ────────────────────────────────────────────────┐
-│ ready chart · 3 pages · page.screenshot                          │
-│ 15:47 ✓ chart.run_script 1180 ms / 15:45 未完成 order.place …    │
+已绑定 agent-1 · 已连接
+┌ Compose 动作          4 个动作 · 3/4 可用 ┐ ┌ 数据统计      11 个动作 · 5 次调用 ┐
+│ ▌Binance Perp 模拟 2/2                    │ │ 执行器可用性    调用结果            │
+│   order.place ...               可用      │ │ ██████          ███ ok/rej/fail     │
+│ ▌Longbridge 实盘 0/1                      │ │ 动作构成                            │
+│ ▌Compose 1/1                              │ │ 宿主/客户端                         │
+└───────────────────────────────────────────┘ └─────────────────────────────────────┘
+┌ invest_action 目录     11 个动作 ┐ ┌ 耗时统计            5 次调用 ┐
+│ [搜索…] 全部 宿主 客户端          │ │  ╭─╮    自绘 SVG 折线/面积/点       │
+│ + executor.sessions           宿主│ │ ╱   ╲   首末时间 · 平均/最慢        │
+│ + executor.snapshot           宿主│ │╱     ╲                            │
+│ + executor.actions            宿主│ └─────────────────────────────────────┘
+│ + executor.submit             宿主│
+│ - chart.run_script            宿主│
+│   参数表 / 查看 JSON / 示例       │
+└───────────────────────────────────┘
+┌ 上下文事件            5 条 ──────────────────────────────────────┐
+│ 全部 异常                                                        │
+│ 15:47  ✓   chart.run_script  {"script":…}                 1180 ms │
+│ 15:45 未完成 order.place     {"instrument":…}  risk-limit   8 ms  │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -107,11 +109,10 @@ Compose 动作离交易数据近，但动作目录失去会话上下文；交易
 - **图标**：内联 Lucide（ISC）路径，不引运行时依赖；只做识别，不做装饰。
 - **字体**：标题/卡片标题 Iowan/Palatino 系衬线；正文 Avenir/Segoe；动作名、时间、参数
   用 SFMono 系等宽。字重不超过 500。
-- **版式**：根是 `container-type: inline-size` 容器；卡片 `max-height: 560px`、卡体内部滚动；
-  ≥1000px 两列主/侧卡片，<1000px 单列；
+- **版式**：根是 `container-type: inline-size` 容器；≥1000px 两列主/侧卡片，<1000px 单列；
   <720px 统计图两列变一列；<520px 收紧卡片内边距。
 - **原则**：卡片内用列表；只保留必要分组（Compose 按 executor、目录不按前缀分组）；
-  空态/错误是一句话加可重试入口。
+  分割线只保留卡片边界与搜索/筛选的功能下划线；空态/错误是一句话加重试。
 
 ## 6. Compose 动作卡（不取数）
 
@@ -165,7 +166,7 @@ GET /dsh-invest/action-catalog?sessionId=<agent session id>
 - 空态：没有动作 → 「没有可展示的动作」；搜索无结果 → 「没有匹配的动作」+ 清除搜索。
 - 读取态：`loading` 显示文本「正在读取动作清单…」；失败显示可重试横幅，保留上一次成功数据并标「可能已过期」。
 
-## 8. 本会话调试卡
+## 8. 上下文事件卡
 
 **痕迹路由**
 
@@ -192,7 +193,7 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 }
 ```
 
-**`outcome` 是「这件事做成了没有」，不是「工具跑完了没有」**：`execute` 的 `ActionResult.ok` 只说明工具跑完，风控/订单门/会话未运行这类拒绝是 `ok:true` + 结果体 `{ ok:false, code, message }`（与 `businessFailureOf` 的判断一致）。所以记录时复用同一套判断：结果体是业务拒绝 → `rejected`；`result.ok === false` → `failed`；否则 `ok`。否则「被风控拒掉的一单」会在调试卡里画成 ✓，而这个页签存在的意义之一就是回答「成没成」。
+**`outcome` 是「这件事做成了没有」，不是「工具跑完了没有」**：`execute` 的 `ActionResult.ok` 只说明工具跑完，风控/订单门/会话未运行这类拒绝是 `ok:true` + 结果体 `{ ok:false, code, message }`（与 `businessFailureOf` 的判断一致）。所以记录时复用同一套判断：结果体是业务拒绝 → `rejected`；`result.ok === false` → `failed`；否则 `ok`。否则「被风控拒掉的一单」会在上下文事件卡里画成 ✓，而这个页签存在的意义之一就是回答「成没成」。
 
 **`argKeys` 是动作自己的参数对象的顶层键**（`invest_action` 的 `args.args`），不是工具信封的 `['name','args']`；`list_actions` / `view_action` 这类 meta 行记它们自己的参数键（如 `query` / `name`）。`payload` 是**递归脱敏后的单行摘要**（敏感键替换为 `***`、≤280 字符），只在本进程内存，不落盘。
 
@@ -203,11 +204,10 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 
 **界面**
 
-调试卡的作用域固定为 `view.link.sessionId`：ready 状态、客户端动作与痕迹都只看这个会话。当前页面若属于另一个 agent 会话，卡片显示的是绑定会话的状态，并写明「执行会话绑定的 agent 会话」；不做两套会话的对照（留作二期）。
+上下文事件卡不再有「就绪页面 / 可选页面 / 客户端动作」表头；它只列最近的 `invest_action` 调用。
+作用域仍是 `view.link.sessionId`（没有 sessionId 时只显示未绑定说明，不发痕迹请求）。
 
-- 绑定状态：`view.link.status`（none/linked/unlinked/repaired/broken）对应的说明；没有 `sessionId` 时目录请求不带 sessionId（host-only），调试块显示「执行会话没有绑定 agent 会话，无法读取会话级 ready 状态与调用痕迹」。
-- 就绪状态：catalog 的 `client.connected`、`client.path`、`client.paths`；ready 的客户端动作 = catalog 里 `side === 'client'` 的动作。文案要写明这是**执行会话绑定的 agent 会话**（`view.link.sessionId`）的就绪状态。
-- 痕迹列表：时间、动作名 + `payload` 摘要、`outcome`（✓ / 未完成 / 失败）、耗时、meta 徽标；展开看 `argKeys` 与参数摘要。筛选「全部 / 异常」（异常 = rejected + failed）；空态按 `since` 区分「本次宿主启动以来没有调用」与「没有该会话的调用」，并在卡片脚注说明「痕迹只保留本次宿主启动以来，重启会清空」。
+- 痕迹列表：时间、动作名 + `payload` 摘要、`outcome`（✓ / 未完成 / 失败）、耗时、meta 徽标；展开看 `argKeys` 与参数摘要。筛选「全部 / 异常」（异常 = rejected + failed）；空态按 `since` 区分「本次宿主启动以来没有调用」「没有该会话的调用」「读不到调用痕迹」，并在卡片脚注说明「痕迹只保留本次宿主启动以来，重启会清空」。
 - 刷新：目录在挂载时、`sessionId` 变化时、点「刷新」时取；痕迹每 5s 轮询一次（页签只在激活时挂载，卸下即停）。两者失败都保留旧数据 + 可重试说明。
 - 目录请求与痕迹请求独立失败：一边失败不拖垮另一边。
 
@@ -283,5 +283,5 @@ pnpm --filter dsh-invest-workbench run check:all
 - **痕迹只在内存**：宿主重启即清空；需要历史时二期从 agent 会话日志读 `tool/call` / `tool/result`。
 - **没有 owner/source**：目录平铺后只能靠名字识别来源，不能显示「哪个插件提供」。给 `InvestAction` 加可选 `source` 是后续契约改动。
 - **可发现性**：插件页签可能收进 More；页签标题与「动作」文案要足够显眼，暂不改 session-ui 的放置规则。
-- **未绑定会话**：调试卡只能显示全局目录，不能猜某个会话的 ready 状态；文案必须说清。
-- **绑定会话 ≠ 当前页面会话**：从别的对话打开旧执行会话时，调试卡描述的是绑定会话；这是 v1 的刻意取舍，文案与空态不能读成「眼前这个面板没 ready」。
+- **未绑定会话**：上下文事件卡只能显示全局目录，不能猜某个会话的调用；文案必须说清。
+- **绑定会话 ≠ 当前页面会话**：从别的对话打开旧执行会话时，上下文事件卡描述的是绑定会话；这是 v1 的刻意取舍，文案与空态不能读成「眼前这个面板没 ready」。

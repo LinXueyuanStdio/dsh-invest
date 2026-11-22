@@ -233,7 +233,7 @@ export const DICT_EN = {
   'executor.actions.stats.readiness': 'Executor readiness',
   'executor.actions.stats.outcomes': 'Call outcomes',
   'executor.actions.stats.composition': 'Action mix',
-  'executor.actions.stats.latency': 'Call latency',
+  'executor.actions.stats.latency': 'Latency',
   'executor.actions.stats.noActions': 'No executor actions',
   'executor.actions.stats.noCalls': 'No calls yet',
   'executor.actions.stats.calls': '{count} calls',
