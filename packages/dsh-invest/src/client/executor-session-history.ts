@@ -265,6 +265,10 @@ export function createExecutorHistoryStore(options: ExecutorHistoryStoreOptions)
     loadOlder: (options = {}) => load(options.deferConsumption === true),
     async loadThrough(targetSeq) {
       while (current.hasMore && current.firstSeq > targetSeq && current.status !== 'error') {
+        if (current.status === 'loading') {
+          await new Promise((resolve) => setTimeout(resolve, 16));
+          continue;
+        }
         const before = current.firstSeq;
         await load(false);
         if (current.firstSeq >= before) break;
