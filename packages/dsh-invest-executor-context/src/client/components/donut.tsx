@@ -5,7 +5,7 @@
  * 分段之间留细缝，hover 一段会压暗其它段并高亮对应图例行；不引图表依赖。
  * @module dsh-invest-executor-context/client/components/donut
  */
-import { useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 
 /** 稳定的分类色；深浅色主题下都保持可读。 */
 export const SLICE_COLORS = ['#2f8f7a', '#c98a3b', '#5b82c9', '#a06cbf', '#c25b5b', '#3fa3a3', '#8d9a44'] as const;
@@ -46,6 +46,7 @@ export function Donut({
   size = 92,
   hoverKey,
   onHoverKey,
+  onPickKey,
   label,
 }: {
   readonly segments: readonly DonutSegment[];
@@ -53,7 +54,8 @@ export function Donut({
   readonly centerSub: string;
   readonly size?: number;
   readonly hoverKey?: string | null;
-  readonly onHoverKey?: (key: string | null) => void;
+  readonly onHoverKey?: (key: string | null, point?: { x: number; y: number }) => void;
+  readonly onPickKey?: (key: string) => void;
   readonly label: string;
 }): ReactElement {
   const total = segments.reduce((sum, segment) => sum + (segment.value > 0 ? segment.value : 0), 0);
@@ -97,8 +99,9 @@ export function Donut({
             r="15.9155"
             strokeDasharray={`${arc.len} ${100 - arc.len}`}
             strokeDashoffset={arc.offset}
-            style={{ stroke: arc.color, '--act-i': index } as CSSProperties}
-            onMouseEnter={() => onHoverKey?.(arc.key)}
+            onMouseEnter={(event) => onHoverKey?.(arc.key, { x: event.clientX, y: event.clientY })}
+            onClick={() => onPickKey?.(arc.key)}
+            style={{ stroke: arc.color, '--act-i': index, cursor: onPickKey === undefined ? 'default' : 'pointer' } as CSSProperties}
           >
             <title>{segments.find((segment) => segment.key === arc.key)?.label ?? arc.key}</title>
           </circle>
@@ -121,10 +124,14 @@ export function SliceList({
   rows,
   hoverKey,
   onHoverKey,
+  onPickKey,
+  selectedKey,
 }: {
   readonly rows: readonly SliceRow[];
   readonly hoverKey?: string | null;
-  readonly onHoverKey?: (key: string | null) => void;
+  readonly onHoverKey?: (key: string | null, point?: { x: number; y: number }) => void;
+  readonly onPickKey?: (key: string) => void;
+  readonly selectedKey?: string | null;
 }): ReactElement {
   return (
     <div className="dsh-invest-executor-context-act-slices" onMouseLeave={() => onHoverKey?.(null)}>
@@ -133,11 +140,19 @@ export function SliceList({
           key={row.key}
           className="dsh-invest-executor-context-act-slice"
           data-on={hoverKey === row.key}
+          data-selected={selectedKey === row.key}
           data-dim={row.dim === true}
           tabIndex={0}
-          onMouseEnter={() => onHoverKey?.(row.key)}
+          role={onPickKey === undefined ? undefined : 'button'}
+          onMouseEnter={(event) => onHoverKey?.(row.key, { x: event.clientX, y: event.clientY })}
           onFocus={() => onHoverKey?.(row.key)}
           onBlur={() => onHoverKey?.(null)}
+          onClick={() => onPickKey?.(row.key)}
+          onKeyDown={(event) => {
+            if (onPickKey === undefined || (event.key !== 'Enter' && event.key !== ' ')) return;
+            event.preventDefault();
+            onPickKey(row.key);
+          }}
         >
           <span className="dsh-invest-executor-context-act-slice-dot" style={{ background: row.color }} />
           <span className="dsh-invest-executor-context-act-slice-label" title={row.label}>{row.label}</span>
@@ -165,6 +180,9 @@ export function PieBlock({
   centerSub,
   footer,
   size = 92,
+  onHoverKey,
+  onPickKey,
+  selectedKey,
 }: {
   readonly title: string;
   readonly label: string;
@@ -174,10 +192,39 @@ export function PieBlock({
   readonly centerSub: string;
   readonly footer?: ReactNode;
   readonly size?: number;
+  readonly onHoverKey?: (key: string | null, point?: { x: number; y: number }) => void;
+  readonly onPickKey?: (key: string) => void;
+  readonly selectedKey?: string | null;
 }): ReactElement {
   const [hoverKey, setHoverKey] = useState<string | null>(null);
+  const [tipAt, setTipAt] = useState<{ x: number; y: number } | null>(null);
+  const pointerRef = useRef<{ x: number; y: number } | null>(null);
+  const blockRef = useRef<HTMLDivElement | null>(null);
+  const localPoint = (point: { x: number; y: number }): { x: number; y: number } => {
+    const rect = blockRef.current?.getBoundingClientRect();
+    return rect === undefined ? point : { x: point.x - rect.left, y: point.y - rect.top };
+  };
+  const hoverRow = rows.find((row) => row.key === hoverKey);
+  const updateHover = (key: string | null, point?: { x: number; y: number }): void => {
+    setHoverKey(key);
+    if (key === null) setTipAt(null);
+    else setTipAt(point === undefined ? pointerRef.current : localPoint(point));
+    onHoverKey?.(key);
+  };
+  const pick = (key: string): void => {
+    onPickKey?.(key);
+  };
   return (
-    <div className="dsh-invest-executor-context-act-pie-block">
+    <div
+      ref={blockRef}
+      className="dsh-invest-executor-context-act-pie-block"
+      onMouseMove={(event) => {
+        pointerRef.current = localPoint({ x: event.clientX, y: event.clientY });
+        if (hoverKey === null) return;
+        setTipAt(pointerRef.current);
+      }}
+      onMouseLeave={() => updateHover(null)}
+    >
       <span className="dsh-invest-executor-context-act-pie-title">{title}</span>
       <div className="dsh-invest-executor-context-act-pie-row">
         <Donut
@@ -187,10 +234,24 @@ export function PieBlock({
           label={label}
           size={size}
           hoverKey={hoverKey}
-          onHoverKey={setHoverKey}
+          onHoverKey={updateHover}
+          onPickKey={onPickKey === undefined ? undefined : pick}
         />
-        <SliceList rows={rows} hoverKey={hoverKey} onHoverKey={setHoverKey} />
+        <SliceList rows={rows} hoverKey={hoverKey} onHoverKey={updateHover} onPickKey={onPickKey === undefined ? undefined : pick} selectedKey={selectedKey} />
       </div>
+      {hoverRow !== undefined && tipAt !== null ? (
+        <div
+          className="dsh-invest-executor-context-act-tip"
+          style={{
+            left: Math.max(4, Math.min(tipAt.x + 12, (blockRef.current?.clientWidth ?? 320) - 190)),
+            top: Math.max(4, Math.min(tipAt.y + 12, (blockRef.current?.clientHeight ?? 120) - 58)),
+          }}
+        >
+          <b>{hoverRow.label}</b>
+          <span>{hoverRow.pct}% · {hoverRow.value}</span>
+          {hoverRow.sub === undefined ? null : <span>{hoverRow.sub}</span>}
+        </div>
+      ) : null}
       {footer}
     </div>
   );

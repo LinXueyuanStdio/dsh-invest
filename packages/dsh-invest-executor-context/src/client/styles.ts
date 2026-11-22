@@ -1054,9 +1054,107 @@ export const DYNAMICS_CSS = `
   white-space: nowrap;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .dsh-invest-executor-context-live[data-tone="ok"] { animation: none; }
+.dsh-invest-executor-context-act-mast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
 }
+.dsh-invest-executor-context-act-card-tail .dsh-invest-executor-context-act-filters { gap: 10px; }
+.dsh-invest-executor-context-act-chip {
+  border: 1px solid var(--ctx-line-soft);
+  border-radius: 999px;
+  background: var(--ctx-bg-2);
+  color: var(--ctx-text);
+  font: inherit;
+  font-size: 10.5px;
+  padding: 2px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dsh-invest-executor-context-act-chip:hover { border-color: var(--act-warn); }
+.dsh-invest-executor-context-act-entry[data-highlight="true"],
+.dsh-invest-executor-context-act-row[data-highlight="true"],
+.dsh-invest-executor-context-act-catalog-row[data-highlight="true"] {
+  background: var(--ctx-bg-2);
+}
+.dsh-invest-executor-context-act-slice[data-selected="true"] {
+  background: var(--ctx-bg-2);
+  box-shadow: inset 2px 0 0 var(--act-warn);
+}
+.dsh-invest-executor-context-act-pie-block { position: relative; }
+.dsh-invest-executor-context-act-latency-span {
+  color: var(--act-dim);
+  font-family: var(--act-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-invest-executor-context-act-tip {
+  position: absolute;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 120px;
+  max-width: 200px;
+  padding: 6px 8px;
+  border: 1px solid var(--ctx-line);
+  border-radius: 7px;
+  background: var(--ctx-bg);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--ctx-shadow) 16%, transparent);
+  pointer-events: none;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.dsh-invest-executor-context-act-tip b {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-executor-context-act-tip span {
+  color: var(--act-dim);
+  font-family: var(--act-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-invest-executor-context-act-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 4px 0;
+}
+.dsh-invest-executor-context-act-skeleton i {
+  display: block;
+  height: 12px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--ctx-bg-2), color-mix(in srgb, var(--ctx-line-soft) 55%, var(--ctx-bg-2)));
+  background-size: 200% 100%;
+  animation: dsh-invest-act-skeleton 1.4s ease-in-out infinite;
+}
+.dsh-invest-executor-context-act-skeleton i[data-width="0"] { width: 72%; }
+.dsh-invest-executor-context-act-skeleton i[data-width="1"] { width: 48%; }
+.dsh-invest-executor-context-act-skeleton i[data-width="2"] { width: 86%; }
+@keyframes dsh-invest-act-skeleton {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+.dsh-invest-executor-context-act-more {
+  align-self: flex-start;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--act-warn);
+  font: inherit;
+  font-family: var(--act-mono);
+  font-size: 10.5px;
+  margin-top: 5px;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+.dsh-invest-executor-context-act-more:hover { background: var(--ctx-bg-2); }
+
 /* ── 动作页签：能力台账 ─────────────────────────────────────────── */
 .dsh-invest-executor-context-actions {
   --act-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
@@ -1637,6 +1735,20 @@ export const DYNAMICS_CSS = `
   .dsh-invest-executor-context-act-param-desc { grid-column: 1 / -1; }
   .dsh-invest-executor-context-act-entry-args { padding-left: 0; }
   .dsh-invest-executor-context-act-facts { flex-direction: column; gap: 6px; }
+}
+@keyframes dsh-invest-act-donut-in { from { stroke-dasharray: 0 100; } }
+@keyframes dsh-invest-act-row-in { from { opacity: 0; transform: translateY(2px); } }
+.dsh-invest-executor-context-act-donut-seg {
+  animation: dsh-invest-act-donut-in 0.45s cubic-bezier(0.4, 0, 0.2, 1) calc(var(--act-i, 0) * 45ms) backwards;
+}
+.dsh-invest-executor-context-act-slice {
+  animation: dsh-invest-act-row-in 0.24s ease-out backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-executor-context-live[data-tone="ok"] { animation: none; }
+  .dsh-invest-executor-context-act-donut-seg,
+  .dsh-invest-executor-context-act-slice,
+  .dsh-invest-executor-context-act-skeleton i { animation: none; }
 }
 `;
 

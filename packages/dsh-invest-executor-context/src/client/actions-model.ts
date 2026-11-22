@@ -253,6 +253,22 @@ export function latencySlicesOf(traces: readonly ActionTrace[], max = 6): readon
   }];
 }
 
+/** 痕迹时间范围。 */
+export type TraceRange = 'all' | '30m' | '5m';
+
+/**
+ * 按时间范围过滤痕迹；`now` 可注入测试。
+ * @param traces - 新到旧。
+ * @param range - 全部/30 分钟/5 分钟。
+ * @param now - 当前时间。
+ * @returns 过滤后的痕迹。
+ */
+export function tracesInRange(traces: readonly ActionTrace[], range: TraceRange, now = Date.now()): readonly ActionTrace[] {
+  if (range === 'all') return traces;
+  const span = range === '5m' ? 5 * 60_000 : 30 * 60_000;
+  return traces.filter((trace) => trace.at >= now - span);
+}
+
 /** 上下文事件筛选。 */
 export type SessionEventFilter = 'all' | 'actions' | 'trade' | 'system';
 

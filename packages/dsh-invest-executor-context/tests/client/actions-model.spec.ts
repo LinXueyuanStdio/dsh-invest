@@ -13,6 +13,7 @@ import {
   matchesSessionEvent,
   schemaParamsOf,
   sessionEventsOf,
+  tracesInRange,
   traceStatsOf,
 } from '../../src/client/actions-model.ts';
 import { sessionView } from './helpers.tsx';
@@ -97,6 +98,19 @@ describe('actions model', () => {
     expect(events.filter((event) => matchesSessionEvent(event, 'actions')).every((event) => event.kind === 'action')).toBe(true);
     expect(events.filter((event) => matchesSessionEvent(event, 'trade')).every((event) => ['order', 'fill', 'risk', 'venue'].includes(event.kind))).toBe(true);
     expect(events.filter((event) => matchesSessionEvent(event, 'system')).every((event) => ['session', 'error', 'reconcile'].includes(event.kind))).toBe(true);
+  });
+
+  test('trace range keeps the last window', () => {
+    const base = { action: 'a', meta: false, argKeys: [], ms: 1, outcome: 'ok' as const };
+    const now = 1_000_000;
+    const traces = [
+      { ...base, at: now - 60_000 },
+      { ...base, at: now - 10 * 60_000 },
+      { ...base, at: now - 60 * 60_000 },
+    ];
+    expect(tracesInRange(traces, '5m', now)).toHaveLength(1);
+    expect(tracesInRange(traces, '30m', now)).toHaveLength(2);
+    expect(tracesInRange(traces, 'all', now)).toHaveLength(3);
   });
 
   test('trace issues keep rejected and failed', () => {
