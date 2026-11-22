@@ -98,6 +98,23 @@ interface ListedChart {
 }
 
 /**
+ * 文件身份：摘要缓存只认这两个数。
+ *
+ * `chart.json` 的路径由 slug 决定，所以键用 slug。mtime/size 是「内容变没变」
+ * 唯一便宜的证据；同一毫秒、字节数又相同的外部写入会撞上旧身份，而本进程自己
+ * 的写入走 `forgetSummary` 显式失效。
+ */
+interface SummaryIdentity {
+  readonly mtimeMs: number;
+  readonly size: number;
+}
+
+/** 缓存的一条摘要。`listed` 连同 `broken` 一起存：坏状态是摘要的一部分。 */
+interface CachedSummary extends SummaryIdentity {
+  readonly listed: ListedChart;
+}
+
+/**
  * 同名去重:第二张起加序号(`BTCUSDT 2`、`BTCUSDT 3`…)。
  *
  * 只管**开着的**图,顺序就是标签顺序 —— 用户看到的是标签条,序号该跟标签走:
@@ -166,6 +183,26 @@ export function createChartsStore(options: {
   const indexFile = join(root, 'index.json');
   /** 按 `chart.json` 的绝对路径缓存：同一份文件的 CAS 不分裂。 */
   const documents = new Map<string, DocumentStore>();
+  /**
+   * 列表摘要缓存，按 slug。
+   *
+   * 每次挂载标签条都会请求一次列表，而一张摘要要 stat + 读一遍原始 `chart.json`
+   * 判坏 + 再走一次 `DocumentStore.load()`。图多时这些读是列表慢的全部来源。
+   *
+   * **只在实例内**：文件才是权威（见 15-cache-and-architecture D-17），跨进程/落盘的
+   * 摘要缓存会让另一个进程刚写的图看不见。身份只用 mtime/size，文件一改键就不同。
+   */
+  const summaries = new Map<string, CachedSummary>();
+  /**
+   * 写操作后主动丢缓存。
+   *
+   * 不等 mtime/size 自己变：同一毫秒内、字节数又相同的两次写入会得到同一个身份，
+   * 而 rename/replace 改的字段常常不改变 JSON 长度。读缓存靠文件身份，本进程刚写过
+   * 的图则靠这条显式失效。
+   */
+  const forgetSummary = (slug: string): void => {
+    summaries.delete(slug);
+  };
   let ensuring: Promise<void> | undefined;
 
   /** 目录下可寻址的图（点开头跳过，非法 slug 跳过）。 */
@@ -208,23 +245,13 @@ export function createChartsStore(options: {
     };
   };
 
-  /** 一次摘要：读不出来也要给出一行（`broken`），不能让图从界面上消失。 */
-  const summarize = async (slug: string): Promise<ListedChart> => {
+  /** 真正读一遍盘算出的摘要：读不出来也要给出一行（`broken`），不能让图从界面上消失。 */
+  const readListed = async (
+    slug: string,
+    updatedAt: number,
+    createdAt: number,
+  ): Promise<ListedChart> => {
     const file = join(root, slug, 'chart.json');
-    let updatedAt = 0;
-    let createdAt = 0;
-    try {
-      const info = await stat(file);
-      updatedAt = info.mtimeMs;
-      /*
-       * birthtime 是「这份文件何时出现」的唯一可信来源；部分文件系统（老 ext4、
-       * 某些网络盘）不给，会返回 0。退回到 mtime 而不是隐藏「创建日期」排序项 ——
-       * 同一套排序在不同机器上少一项，比一个近似值更难解释。
-       */
-      createdAt = info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs;
-    } catch {
-      /* 缺文件时 0：不阻止它出现在列表里 */
-    }
     const base: ChartSummary = {
       slug,
       name: slug,
@@ -299,6 +326,49 @@ export function createChartsStore(options: {
     }
   };
 
+  /**
+   * 一次摘要：文件身份没变就直接用缓存。
+   *
+   * 命中意味着**不 re-read**（不 stat 之外的任何 IO）。`broken` 存在摘要里，所以
+   * 坏图的警告点在后续列表里不会自己消失；文件一改身份就不同，坏状态也不会被错误
+   * 保留 —— 缓存不参与「坏不坏」的判断，它只是跳过重复的判断。
+   */
+  const summarize = async (slug: string): Promise<ListedChart> => {
+    const file = join(root, slug, 'chart.json');
+    let updatedAt = 0;
+    let createdAt = 0;
+    let identity: SummaryIdentity | undefined;
+    try {
+      const info = await stat(file);
+      updatedAt = info.mtimeMs;
+      /*
+       * birthtime 是「这份文件何时出现」的唯一可信来源；部分文件系统（老 ext4、
+       * 某些网络盘）不给，会返回 0。退回到 mtime 而不是隐藏「创建日期」排序项 ——
+       * 同一套排序在不同机器上少一项，比一个近似值更难解释。
+       */
+      createdAt = info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs;
+      identity = { mtimeMs: info.mtimeMs, size: info.size };
+      const cached = summaries.get(slug);
+      if (
+        cached !== undefined
+        && cached.mtimeMs === identity.mtimeMs
+        && cached.size === identity.size
+      ) {
+        return cached.listed;
+      }
+    } catch {
+      /*
+       * 文件不在：**不缓存**。缺 `chart.json` 的图在 `load()` 里会被补一份默认文档
+       * （现有自愈语义），下一次列表就该看到那份新文件；把「没有文件」缓存住会让
+       * 新出现的文件永远不生效。顺手清掉旧条目，删掉再重建的 slug 不串摘要。
+       */
+      forgetSummary(slug);
+    }
+    const listed = await readListed(slug, updatedAt, createdAt);
+    if (identity !== undefined) summaries.set(slug, { ...identity, listed });
+    return listed;
+  };
+
   const createInternal = async (input?: CreateChartInput): Promise<{ slug: string }> => {
     const source = input?.document;
     /*
@@ -336,6 +406,7 @@ export function createChartsStore(options: {
       throw new ChartsError('bad-args', 'message' in result ? result.message : result.code);
     }
     /* v8 ignore stop */
+    forgetSummary(slug);
     const index = await currentIndex(await slugs());
     await writeIndex(indexFile, {
       schemaVersion: 1,
@@ -415,7 +486,10 @@ export function createChartsStore(options: {
         const loaded = await store.load();
         if (!loaded.ok) throw new ChartsError('not-implemented', loaded.message);
         const result: CommitResult = await store.commit({ name }, loaded.doc.revision);
-        if (result.ok) return { name };
+        if (result.ok) {
+          forgetSummary(slug);
+          return { name };
+        }
         // 非 stale 的提交失败与「连续两次 stale」都无法在单进程里稳定构造。
         /* v8 ignore start */
         if (result.code !== 'stale-revision') {
@@ -433,6 +507,7 @@ export function createChartsStore(options: {
       const trash = join(root, '.trash', `${slug}-${stamp()}`);
       await mkdir(join(root, '.trash'), { recursive: true });
       await rename(dir, trash);
+      forgetSummary(slug);
       const existing = await slugs();
       const index = await currentIndex(existing);
       await writeIndex(indexFile, {
@@ -455,7 +530,10 @@ export function createChartsStore(options: {
       } catch {
         // 文件本来就不在（缺 chart.json 的图）：没有旧版本可备份，继续替换。
       }
-      return store.replace(document, baseRevision);
+      const result = await store.replace(document, baseRevision);
+      // 失败时也丢：文件可能已经动了，让下一次列表重读比赌身份更便宜。
+      forgetSummary(slug);
+      return result;
     },
 
     async setActive(input) {
