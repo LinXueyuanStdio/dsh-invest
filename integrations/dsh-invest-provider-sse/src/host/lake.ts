@@ -10,10 +10,10 @@
  * @module dsh-invest-provider-sse/host/lake
  */
 
-import type { Bar, BarSource, BarRequest, FetchJson, InstrumentFile, Timeframe } from 'dsh-invest';
+import type { Bar, BarSource, BarRequest, FetchJson, InstrumentFile, MarketCalendar, Timeframe } from 'dsh-invest';
 import { CATALOG_BASE, MAX_LIMIT } from '../shared/descriptor.ts';
 import { fetchCatalog, httpStatusError, statusOf } from './catalog.ts';
-import { klineUrl, parseDailyKline } from './facets.ts';
+import { A_SHARE_HOLIDAYS, klineUrl, parseDailyKline } from './facets.ts';
 import { sseCodeOf } from './symbol.ts';
 
 /** 湖里的市场类型，与 manifest 的 `family`（`etf`）一致。 */
@@ -24,6 +24,27 @@ const REFERER = 'https://www.sse.com.cn/';
 
 /** 一天的毫秒数；日线的收盘判定用它。 */
 const DAY_MS = 86_400_000;
+
+/** 周末也要显式列进 holidays：MarketCalendar 没有隐含的周末规则。 */
+function weekendHolidays(fromYear: number, toYear: number): string[] {
+  const out: string[] = [];
+  for (let time = Date.UTC(fromYear, 0, 1); time < Date.UTC(toYear + 1, 0, 1); time += DAY_MS) {
+    const day = new Date(time).getUTCDay();
+    if (day === 0 || day === 6) out.push(new Date(time).toISOString().slice(0, 10));
+  }
+  return out;
+}
+
+/**
+ * 湖日历：日线标在 UTC 零点；周末与沪深交易所休市日都算 closed。
+ *
+ * 缺少它时市场退到 24x7：周末会被算成缺口，任何跨周末的日线下载都永远补不完。
+ */
+export const LAKE_CALENDAR: MarketCalendar = {
+  timezone: 'UTC',
+  sessions: [{ open: '00:00', close: '24:00' }],
+  holidays: [...A_SHARE_HOLIDAYS, ...weekendHolidays(2020, 2030)],
+};
 
 /**
  * 造上交所日线驱动。
@@ -36,6 +57,7 @@ export function createSseEtfDriver(http: FetchJson, now: () => number = Date.now
     id: 'sse',
     marketTypes: [LAKE_MARKET_TYPE],
     kinds: ['trade'],
+    calendar: LAKE_CALENDAR,
     // fetchBars 只实现日线；不声明的话市场元数据会退到全部周期，界面就会提供
     // 1m/1h 这些驱动根本不支持的下载，选中即 fatal。
     timeframes: ['1d'],

@@ -10,6 +10,13 @@ describe('sse 湖驱动的能力声明', () => {
     throw new Error('能力声明的用例不该发请求');
   }, () => Date.now());
 
+  it('湖日历把周末与休市日标成 closed', () => {
+    // 2026-10-03 是周六、2026-10-01 是国庆；不列出来时日线下载会永远差这些天。
+    expect(driver.calendar?.holidays).toContain('2026-10-03');
+    expect(driver.calendar?.holidays).toContain('2026-10-01');
+    expect(driver.calendar?.holidays).not.toContain('2026-10-08');
+  });
+
   it('只声明日线', () => {
     expect(driver.timeframes).toEqual(['1d']);
   });
