@@ -67,7 +67,10 @@ export function selectHistoryPage(
     if (event.type === 'turn/start') {
       turns += 1;
       if (counted >= minEvents && turns >= minTurns) {
-        start = index;
+        // The clock tick immediately preceding turn/start is the assistant
+        // result of the previous Turn and the user message opening this one;
+        // include it in the page instead of cutting it into the older page.
+        start = index > 0 && eligible[index - 1]?.type === 'clock/tick' ? index - 1 : index;
         break;
       }
     }

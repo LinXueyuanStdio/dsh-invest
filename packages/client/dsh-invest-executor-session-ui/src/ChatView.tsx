@@ -858,6 +858,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const [historyHeld, setHistoryHeld] = useState(false);
   const [activeTurn, setActiveTurn] = useState<number | null>(null);
   const [jumpingTurn, setJumpingTurn] = useState<number | null>(null);
+  const [previewTurn, setPreviewTurn] = useState<number | null>(null);
   const historyEdge = useRef<HTMLDivElement>(null);
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const scroll = useRef<HTMLElement>(null);
@@ -1346,23 +1347,45 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         ) : renderRow(group.row))}
       </div>
       {remote && turnOutline.length > 1 ? (
-        <nav className="dsh-invest-executor-session-chat-turn-nav" data-chat-turn-nav aria-label={t('executor.chat.turnNav.aria')}>
-          {turnOutline.map((turn) => (
-            <button
-              key={turn.turn}
-              type="button"
-              data-chat-turn-nav-item
-              data-turn={turn.turn}
-              data-status={turn.status}
-              data-active={turn.turn === activeTurn || undefined}
-              disabled={jumpingTurn !== null}
-              aria-current={turn.turn === activeTurn ? 'true' : undefined}
-              aria-label={t('executor.chat.turnNav.jump', { turn: turn.turn })}
-              onClick={() => void jumpToTurn(turn.turn, turn.startSeq)}
-            >
-              {jumpingTurn === turn.turn ? '…' : turn.turn}
-            </button>
-          ))}
+        <nav
+          className="dsh-invest-executor-session-chat-turn-nav"
+          data-chat-turn-nav
+          aria-label={t('executor.chat.turnNav.aria')}
+          onPointerLeave={() => { setPreviewTurn(null); }}
+        >
+          <div className="dsh-invest-executor-session-chat-turn-nav-rail">
+            {turnOutline.map((turn) => (
+              <button
+                key={turn.turn}
+                type="button"
+                data-chat-turn-nav-item
+                data-turn={turn.turn}
+                data-status={turn.status}
+                data-active={turn.turn === activeTurn || undefined}
+                data-busy={turn.turn === jumpingTurn || undefined}
+                disabled={jumpingTurn !== null}
+                aria-current={turn.turn === activeTurn ? 'true' : undefined}
+                aria-busy={turn.turn === jumpingTurn || undefined}
+                aria-label={t('executor.chat.turnNav.jump', { turn: turn.turn })}
+                onPointerEnter={() => { setPreviewTurn(turn.turn); }}
+                onFocus={() => { setPreviewTurn(turn.turn); }}
+                onBlur={() => { setPreviewTurn(null); }}
+                onClick={() => void jumpToTurn(turn.turn, turn.startSeq)}
+              />
+            ))}
+          </div>
+          {previewTurn !== null && (() => {
+            const preview = turnOutline.find((turn) => turn.turn === previewTurn);
+            if (preview === undefined) return null;
+            return (
+              <div className="dsh-invest-executor-session-chat-turn-preview" role="tooltip">
+                <strong>{t('executor.chat.turnNav.turn', { turn: preview.turn })}</strong>
+                <span>{preview.status === 'open' ? t('executor.chat.turnNav.open')
+                  : preview.status === 'error' ? t('executor.chat.turnNav.failed')
+                    : preview.reason === undefined ? t('executor.chat.turnNav.closed') : reasonText(t, preview.reason)}</span>
+              </div>
+            );
+          })()}
         </nav>
       ) : null}
       {remote && (!following || unread > 0) ? (
