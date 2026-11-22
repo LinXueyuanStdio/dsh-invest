@@ -2,7 +2,7 @@ import { actionLabel, ApprovalThread, humanizeOrder } from 'dsh-invest-executor-
 import type { ActivityEventView, ApprovalView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { executorOrderCard } from './executor-order-card.tsx';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 
 /** SSR（测试里的 renderToStaticMarkup）没有 layout 阶段；退回 useEffect 避免警告。 */
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -11,7 +11,8 @@ import type { ChatMode } from './state.ts';
 import { captureChatAnchor, HISTORY_SAMPLE_MS, restoreChatAnchor, shouldPrefetchHistory, type ChatAnchor } from './chat-history-scroll.ts';
 import { readChatScrollPosition, saveChatScrollPosition } from './chat-scroll-memory.ts';
 import { buildTurnFolds, foldCategoryOfKind, isGroupOpen, isTurnOpen, reduceFoldState, stableGroupKeys, type ChatFoldCategory, type ChatTurnFold, type ChatProcessGroup, type FoldState } from './chat-fold.ts';
-import type { ExecutorChatNode, ExecutorConversationSnapshot, ExecutorNodeStore } from './conversation-core/index.ts';
+import type { ExecutorConversationSnapshot, ExecutorNodeStore } from './conversation-core/index.ts';
+import { NodeSeat } from './node-seat.tsx';
 
 export type ChatTone = 'ok' | 'warn' | 'bad' | 'info' | 'muted';
 
@@ -703,16 +704,6 @@ export interface ChatHistoryView {
   loadThrough(targetSeq: number): Promise<void>;
   consumeOlder(): boolean;
   retry(): Promise<void>;
-}
-
-function NodeSeat({ store, nodeKey, render }: {
-  readonly store: ExecutorNodeStore;
-  readonly nodeKey: string;
-  readonly render: (node: ExecutorChatNode) => ReactElement | null;
-}): ReactElement | null {
-  const source = store.source(nodeKey);
-  const node = useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
-  return node === undefined ? null : render(node);
 }
 
 export interface ChatViewProps {

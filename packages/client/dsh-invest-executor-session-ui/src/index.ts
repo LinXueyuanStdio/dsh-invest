@@ -9,6 +9,7 @@ export * from './ComposerDock.tsx';
 export * from './AccountStrip.tsx';
 export * from './views.tsx';
 export * from './conversation-core/index.ts';
+export * from './node-seat.tsx';
 export * from './ChatView.tsx';
 export * from './trajectory-model.ts';
 export * from './TrajectoryView.tsx';
