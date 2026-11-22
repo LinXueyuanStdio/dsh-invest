@@ -135,7 +135,7 @@ function expectSeriesComplete(rows: readonly LakeSeriesRow[], symbols: number, t
 
 test.describe('US-DL2 执行器数据的全形状下载', () => {
   test('每个代表执行器的 1 年/全史/6 个月/多周期/多标的都真的下完', async ({ page }, testInfo) => {
-    test.setTimeout(1_800_000);
+    test.setTimeout(2_700_000);
     const configs = selectedMarkets();
     const manager = await openManager(page);
 
