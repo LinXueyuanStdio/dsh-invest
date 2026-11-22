@@ -8,6 +8,7 @@ export interface JournalWindowSnapshot {
   readonly firstSeq: number;
   readonly lastSeq: number;
   readonly hasMore: boolean;
+  readonly historyWasPartial: boolean;
   readonly status: JournalWindowStatus;
   readonly error?: string;
 }
@@ -24,6 +25,7 @@ export interface JournalWindow {
   append(entry: ActivityEventView): void;
   loadOlder(): Promise<void>;
   loadThrough(targetSeq: number): Promise<void>;
+  retry(): Promise<void>;
   settled(): Promise<void>;
 }
 
@@ -55,6 +57,7 @@ export function createJournalWindow(options: JournalWindowOptions): JournalWindo
     firstSeq: initial.entries[0]?.seq ?? 0,
     lastSeq: initial.entries.at(-1)?.seq ?? 0,
     hasMore: initial.hasMore,
+    historyWasPartial: initial.hasMore || (initial.entries[0]?.seq ?? 0) > 1,
     status: 'idle',
   };
   let queued: ActivityEventView[] = [];
@@ -73,6 +76,7 @@ export function createJournalWindow(options: JournalWindowOptions): JournalWindo
       firstSeq: entries[0]?.seq ?? 0,
       lastSeq: entries.at(-1)?.seq ?? 0,
       hasMore,
+      historyWasPartial: current.historyWasPartial || hasMore || (entries[0]?.seq ?? 0) > 1,
       status,
     });
   };
@@ -116,6 +120,7 @@ export function createJournalWindow(options: JournalWindowOptions): JournalWindo
             firstSeq: merged[0]?.seq ?? 0,
             lastSeq: merged.at(-1)?.seq ?? 0,
             hasMore: page.hasMore || current.hasMore,
+            historyWasPartial: true,
             status: 'idle',
           });
           break;
@@ -203,6 +208,11 @@ export function createJournalWindow(options: JournalWindowOptions): JournalWindo
         await this.loadOlder();
         if (current.firstSeq >= before) break;
       }
+    },
+    async retry() {
+      if (current.status !== 'error') return;
+      publish({ ...current, status: 'idle', error: undefined });
+      await this.loadOlder();
     },
     async settled() {
       if (repair !== null) await repair;
