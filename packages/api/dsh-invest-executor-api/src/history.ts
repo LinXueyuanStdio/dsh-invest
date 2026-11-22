@@ -71,6 +71,9 @@ export function selectHistoryPage(
         break;
       }
     }
+    // Executor chat has no user/assistant messages. A clock tick is the
+    // assistant result of the current Turn and the user trigger of the next.
+    if (event.type !== 'clock/tick') continue;
     counted += 1;
     if (counted >= maxEvents) {
       start = index;

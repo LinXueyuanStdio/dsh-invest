@@ -29,6 +29,7 @@ export interface ExecutorHistoryStore {
   resetFromView(view: ExecutorSessionView): void;
   mergeView(view: Pick<ExecutorSessionView, 'activity' | 'history' | 'asOfSeq'>): void;
   loadOlder(options?: { deferConsumption?: boolean }): Promise<void>;
+  loadThrough(targetSeq: number): Promise<void>;
   consumeOlder(): boolean;
   retry(): Promise<void>;
 }
@@ -262,6 +263,13 @@ export function createExecutorHistoryStore(options: ExecutorHistoryStoreOptions)
     },
     mergeView(view) { mergeViewInternal(view); },
     loadOlder: (options = {}) => load(options.deferConsumption === true),
+    async loadThrough(targetSeq) {
+      while (current.hasMore && current.firstSeq > targetSeq && current.status !== 'error') {
+        const before = current.firstSeq;
+        await load(false);
+        if (current.firstSeq >= before) break;
+      }
+    },
     consumeOlder: consume,
     async retry() {
       if (current.status !== 'error') return;

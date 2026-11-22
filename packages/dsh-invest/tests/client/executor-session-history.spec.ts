@@ -70,6 +70,21 @@ describe('executor history store', () => {
     );
   });
 
+  it('loads several older pages until the target seq is covered', async () => {
+    const store = createExecutorHistoryStore({
+      fetchPage: async ({ beforeSeq }) => {
+        const end = beforeSeq - 1;
+        const start = Math.max(1, end - 19);
+        return { activity: activity(start, end), firstSeq: start, hasMore: start > 1, totalEvents: 120, loadedEvents: end - start + 1, asOfSeq: end };
+      },
+      initial: snapshotOf(activity(70, 120), { firstSeq: 70, hasMore: true, totalEvents: 120, loadedEvents: 51 }),
+    });
+    await store.loadThrough(20);
+    expect(store.snapshot().firstSeq).toBe(10);
+    expect(store.snapshot().activity[0]?.seq).toBe(10);
+    expect(store.snapshot().status).toBe('idle');
+  });
+
   it('treats a no-progress page as an error, not exhaustion', async () => {
     const store = createExecutorHistoryStore({
       fetchPage: async () => ({

@@ -27,6 +27,9 @@ describe('paged executor session view', () => {
     const view = await api.snapshot(record.id);
     expect(view.orders).toHaveLength(1);
     expect(view.activity.length).toBeLessThan(121);
+    expect(view.turns).toHaveLength(3);
+    expect(view.turns?.at(-1)?.status).toBe('open');
+    expect(view.turns?.[0]?.startSeq).toBe(31);
     expect(view.history?.hasMore).toBe(true);
     expect(view.history?.loadedEvents).toBe(view.activity.length);
     expect(view.history?.totalEvents).toBe(121);

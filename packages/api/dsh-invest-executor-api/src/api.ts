@@ -2,7 +2,7 @@ import type { ActionCall, ActionListing } from 'dsh-invest-executor';
 import type { BridgeResult, ExecutorBridge } from 'dsh-invest-executor-bridge';
 import { groupOf, type ExecutorEvent, type ExecutorEventType, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
-import { ExecutorApiError, createExecutorSessionView, type ActionListingWithCapabilities, type ExecutorHistoryWindow, type ExecutorReconcileReport, type ExecutorSessionCreateInput, type ExecutorSessionSummaryView, type ExecutorSessionView } from './view.ts';
+import { ExecutorApiError, createExecutorSessionView, type ActionListingWithCapabilities, type ExecutorHistoryWindow, type ExecutorReconcileReport, type ExecutorSessionCreateInput, type ExecutorSessionSummaryView, type ExecutorSessionView, type ExecutorTurnStatus, type ExecutorTurnView } from './view.ts';
 import { toProjectedSession } from './snapshot-map.ts';
 import { selectHistoryPage, type ExecutorHistoryPage, type ExecutorHistoryRequest } from './history.ts';
 import { foldStatus, foldTitle, type ExecutorSessionRecord, type ExecutorSessionSource } from './source.ts';
@@ -19,7 +19,7 @@ export type ExecutorViewEvent =
 export const PATCH_SECTIONS: Readonly<Record<string, readonly (keyof ExecutorSessionView)[]>> = {
   session: ['status'],
   link: [],
-  turn: [],
+  turn: ['turns'],
   step: [],
   clock: ['clock'],
   market: [],
@@ -94,6 +94,44 @@ function activityOf(event: ExecutorEvent): { seq: number; time: number; type: st
   return { seq: event.seq, time: event.time, type: event.type, data: activityData(event.data) };
 }
 
+function turnsOf(events: readonly ExecutorEvent[]): ExecutorTurnView[] {
+  const turns = new Map<number, { turn: number; startSeq: number; endSeq?: number; time: number; status: ExecutorTurnStatus; reason?: string }>();
+  let fallback = 0;
+  for (const event of events) {
+    const data = event.data !== null && typeof event.data === 'object' && !Array.isArray(event.data)
+      ? event.data as Record<string, unknown>
+      : {};
+    const rawTurn = data['turn'];
+    const turn = typeof rawTurn === 'number' && Number.isSafeInteger(rawTurn) && rawTurn > 0 ? rawTurn : fallback + 1;
+    if (event.type === 'turn/start') {
+      fallback = Math.max(fallback, turn);
+      const previous = turns.get(turn);
+      turns.set(turn, {
+        turn,
+        startSeq: previous?.startSeq ?? event.seq,
+        time: previous?.time ?? event.time,
+        status: 'open',
+      });
+    } else if (event.type === 'turn/end') {
+      fallback = Math.max(fallback, turn);
+      const reason = typeof data['reason'] === 'string' ? data['reason'] : undefined;
+      const status: ExecutorTurnStatus = reason === 'error' ? 'error'
+        : reason === 'aborted' ? 'aborted'
+          : reason === 'interrupted' ? 'interrupted' : 'closed';
+      const previous = turns.get(turn);
+      turns.set(turn, {
+        turn,
+        startSeq: previous?.startSeq ?? event.seq,
+        endSeq: event.seq,
+        time: previous?.time ?? event.time,
+        status,
+        ...(reason === undefined ? {} : { reason }),
+      });
+    }
+  }
+  return [...turns.values()].sort((left, right) => left.startSeq - right.startSeq);
+}
+
 function buildSessionView(input: {
   header: ExecutorSessionHeader;
   events: readonly ExecutorEvent[];
@@ -115,6 +153,7 @@ function buildSessionView(input: {
     snapshot: toProjectedSession(snapshot, input.header, { eventTimes }),
     now: input.now,
     activity: activity.map(activityOf),
+    turns: turnsOf(input.events),
     ...(input.history === undefined ? {} : { history: input.history }),
   });
 }
