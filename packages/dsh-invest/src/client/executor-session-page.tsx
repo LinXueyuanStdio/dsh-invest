@@ -1,6 +1,6 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { ChevronUp, Clock, TrendingUp } from 'lucide-react';
-import { createSessionUiState, reduceSessionUi, type ApprovalDecisionError, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
+import { createConversationController, createSessionUiState, reduceSessionUi, type ApprovalDecisionError, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { EquityPoint } from '../shared/trading/index.ts';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
@@ -88,6 +88,8 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
     initial: { activity: [], firstSeq: 0, hasMore: false, totalEvents: 0, loadedEvents: 0 },
   }), [executorSessionId]);
   const historySnapshot = useSyncExternalStore(historyStore.subscribe, historyStore.snapshot, historyStore.snapshot);
+  const conversationController = useMemo(() => createConversationController(), [executorSessionId]);
+  const conversationSnapshot = useSyncExternalStore(conversationController.subscribe, conversationController.snapshot, conversationController.snapshot);
   const chatHistory = useMemo(() => ({
     ...historySnapshot,
     loadOlder: (options?: { deferConsumption?: boolean }) => historyStore.loadOlder(options),
@@ -110,6 +112,11 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
   const [equityUnsupported, setEquityUnsupported] = useState(false);
   const [equityAttempt, setEquityAttempt] = useState(0);
   const [instruments, setInstruments] = useState<Readonly<Record<string, readonly { readonly symbol: string; readonly label?: string }[]>>>({});
+
+  useEffect(() => {
+    if (view === undefined) return;
+    conversationController.replace(historySnapshot.activity, view.turns ?? []);
+  }, [conversationController, historySnapshot.activity, view]);
 
   /* 主视图走 SSE；这个 3s 心跳只刷新权益/统计这类小接口。 */
   useEffect(() => {
@@ -355,7 +362,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
   const onOpenAgentSession = linkedSessionId === undefined ? undefined : (): void => { getOpenSession()?.(linkedSessionId); };
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
-      <ExecutorSessionSurface t={translate} view={surfaceView} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} ui={ui} onUi={onUi} chatHistory={chatHistory} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
+      <ExecutorSessionSurface t={translate} view={surfaceView} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} ui={ui} onUi={onUi} chatHistory={chatHistory} chatConversation={conversationSnapshot} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
       t={t ?? fallbackTranslate}
       points={equityPoints}
       loading={equityLoading}

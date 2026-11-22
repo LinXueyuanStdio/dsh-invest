@@ -12,6 +12,7 @@ export interface ExecutorSessionSurfaceProps {
   readonly view: ExecutorSessionView;
   readonly ui: SessionUiState;
   readonly chatHistory?: import('dsh-invest-executor-session-ui').ChatHistoryView;
+  readonly chatConversation?: import('dsh-invest-executor-session-ui').ExecutorConversationSnapshot;
   onUi(action: SessionUiAction): void;
   onDecideApproval?(actionId: string, outcome: 'approved' | 'rejected'): void;
   onPause?(): void;

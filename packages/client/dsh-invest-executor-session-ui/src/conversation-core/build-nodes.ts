@@ -9,8 +9,13 @@ import { identityOf, tickSeqByAnchor } from './node-key.ts';
 export function buildExecutorNodes(input: ExecutorNodeBuildInput): readonly ExecutorChatNode[] {
   const tickMap = tickSeqByAnchor(input.turns);
   const byKey = new Map<string, ExecutorChatNode>();
+  let inheritedTurn: number | undefined;
   for (const event of input.activity) {
-    const identity = identityOf(event, tickMap);
+    const data = event.data !== null && typeof event.data === 'object' && !Array.isArray(event.data)
+      ? event.data as Record<string, unknown>
+      : {};
+    if (typeof data['turn'] === 'number' && Number.isSafeInteger(data['turn'])) inheritedTurn = data['turn'];
+    const identity = identityOf(event, tickMap, inheritedTurn);
     const previous = byKey.get(identity.key);
     if (previous === undefined) {
       byKey.set(identity.key, {
