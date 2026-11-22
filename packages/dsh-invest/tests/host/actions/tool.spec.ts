@@ -830,10 +830,12 @@ describe('apply 的接线', () => {
     tools: InvestActionToolDefinition[];
     cleanups: Array<() => void>;
     toolDisposals: () => number;
+    fire: (name: string, payload?: unknown) => void;
   } {
     const routes: Array<{ kind: string; path: string }> = [];
     const tools: InvestActionToolDefinition[] = [];
     const cleanups: Array<() => void> = [];
+    const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
     let toolDisposals = 0;
     // 默认 tools 服务把注册结果记进 tools,disposer 真的可观察 —— 否则
     // 「有没有注册 / 有没有清理」两条断言都是空的。
@@ -847,32 +849,55 @@ describe('apply 的接线', () => {
         };
       },
     };
+    const available: Record<string, unknown> = {
+      webServer: {
+        register(route: { kind: string; path: string }) {
+          routes.push(route);
+          return () => {};
+        },
+      },
+      ...(options.withoutTools === true ? {} : { tools: toolsService }),
+      ...services,
+    };
     const ctx = {
       effect(fn: () => (() => void) | void) {
         const off = fn();
         if (typeof off === 'function') cleanups.push(off);
       },
+      get(name: string) {
+        return available[name];
+      },
+      on(name: string, listener: (...args: unknown[]) => void) {
+        const list = listeners.get(name) ?? [];
+        list.push(listener);
+        listeners.set(name, list);
+        return () => {
+          const current = listeners.get(name);
+          if (current === undefined) return;
+          const index = current.indexOf(listener);
+          if (index >= 0) current.splice(index, 1);
+        };
+      },
       inject(
         deps: readonly string[],
         fn: (injected: { get(name: string): unknown }) => unknown,
       ) {
-        const available: Record<string, unknown> = {
-          webServer: {
-            register(route: { kind: string; path: string }) {
-              routes.push(route);
-              return () => {};
-            },
-          },
-          ...(options.withoutTools === true ? {} : { tools: toolsService }),
-          ...services,
-        };
         if (deps.every((dep) => available[dep] !== undefined)) {
           fn({ get: (name) => available[name] });
         }
         return { dispose() {} };
       },
     };
-    return { ctx, routes, tools, cleanups, toolDisposals: () => toolDisposals };
+    return {
+      ctx,
+      routes,
+      tools,
+      cleanups,
+      toolDisposals: () => toolDisposals,
+      fire(name, payload) {
+        for (const listener of [...(listeners.get(name) ?? [])]) listener(payload);
+      },
+    };
   }
 
   beforeEach(() => {
@@ -882,6 +907,27 @@ describe('apply 的接线', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  test('第一个 agent 创建时重注册一次,给后加载的归因钩子补记录', () => {
+    const host = fakeHost();
+    apply(host.ctx as never);
+    expect(host.tools).toHaveLength(1);
+    const boot = host.tools[0]!;
+
+    host.fire('agent/created', { agent: {} });
+    expect(host.toolDisposals()).toBe(1);
+    expect(host.tools).toHaveLength(1);
+    expect(host.tools[0]).not.toBe(boot);
+
+    /* 一次性:后续 agent 不再把工具摘下来又装回去。 */
+    const afterFirst = host.tools[0]!;
+    host.fire('agent/created', { agent: {} });
+    expect(host.tools[0]).toBe(afterFirst);
+
+    /* 清理链释放的是重注册之后的那一份。 */
+    host.cleanups.at(-1)?.();
+    expect(host.tools).toHaveLength(0);
   });
 
   test('tools 服务到场时注册 invest_action,并接上清单', async () => {
