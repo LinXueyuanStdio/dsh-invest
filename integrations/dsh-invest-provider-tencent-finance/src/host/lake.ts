@@ -20,6 +20,7 @@ import type {
 } from 'dsh-invest';
 import type { MarketCalendar } from 'dsh-invest';
 import { DAILY_BASE_URL, SOURCE_ID } from '../shared/descriptor.ts';
+import { USER_AGENT } from '../shared/datasets.ts';
 import { fetchWithHostFallback } from './kline-hosts.ts';
 import { fetchCatalog, httpStatusError, statusOf, type TencentInstrument } from './catalog.ts';
 import { bar, TF_MS, type Bar } from './lake-types.ts';
@@ -167,8 +168,16 @@ export function createTencentStockDriver(http: FetchJson, now: () => number = Da
       if (symbol === undefined) throw new TypeError(`tencent: ${request.symbol} 不是 A 股代码。`);
 
       const limit = Math.max(1, Math.min(MAX_DAILY_ROWS, Math.floor(request.limit)));
+      /*
+       * 和 datasets 的成交额读取同一组头：腾讯的 WAF 对没有 UA / Referer 的
+       * fqkline 请求回 501。湖这条链路以前只传 URL，下载每拍都吃 501（E2E 里
+       * 表现为「触发限流」、Intent 永远 queued），补上和其它入口一致的头部。
+       */
+      const lakeHttp = (url: string): ReturnType<typeof http> => http(url, {
+        headers: { 'user-agent': USER_AGENT, referer: 'https://gu.qq.com/' },
+      });
       const response = await fetchWithHostFallback(
-        http,
+        lakeHttp,
         DAILY_BASE_URL,
         'daily',
         (host) => tencentDailyUrl(symbol, request.from, request.to, limit, host),

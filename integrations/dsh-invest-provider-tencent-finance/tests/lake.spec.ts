@@ -109,6 +109,22 @@ describe('createTencentStockDriver', () => {
 });
 
 describe('fetchBars', () => {
+  it('日线请求带 WAF 需要的 UA / Referer', async () => {
+    const headers: Array<Record<string, string> | undefined> = [];
+    const driver = createTencentStockDriver(async (_url, init) => {
+      headers.push(init?.headers);
+      return {
+        status: 200,
+        body: envelope('sh600519', [day('2026-10-19')]),
+      };
+    }, () => Date.parse('2026-10-22T00:00:00Z'));
+    await driver.fetchBars(request);
+    expect(headers[0]).toMatchObject({
+      'user-agent': expect.stringContaining('dsh-invest-provider-tencent-finance'),
+      referer: 'https://gu.qq.com/',
+    });
+  });
+
   it('只发日线请求,并把响应映射成 Bar', async () => {
     const urls: string[] = [];
     const driver = createTencentStockDriver(async (url) => {
