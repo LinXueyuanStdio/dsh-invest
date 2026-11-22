@@ -115,6 +115,11 @@ export const SESSION_UI_CSS = `
   font-weight: 600;
   white-space: nowrap;
 }
+.dsh-invest-executor-session-status-link {
+  border: 0; background: transparent; cursor: pointer; font: inherit;
+}
+.dsh-invest-executor-session-status-link:hover { color: var(--ex-text); }
+.dsh-invest-executor-session-status-link:focus-visible { outline: 2px solid var(--ex-blue); outline-offset: 1px; }
 .dsh-invest-executor-session-status::before { content: ""; width: 5px; height: 5px; border-radius: 999px; background: currentColor; }
 .dsh-invest-executor-session-status[data-session-status="paused"] {
   border-color: color-mix(in srgb, var(--ex-amber) 28%, var(--ex-line));
