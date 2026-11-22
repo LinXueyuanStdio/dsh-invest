@@ -16,5 +16,6 @@ export * from './TradeView.tsx';
 export * from './RecordsView.tsx';
 export * from './SessionShell.tsx';
 export * from './SessionApprovalComposer.tsx';
+export * from './executor-order-card.tsx';
 export * from './SessionStatusLine.tsx';
 export * from './styles.ts';

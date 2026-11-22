@@ -1,6 +1,7 @@
+import { registerExecutorUi } from 'dsh-invest-executor-ui';
 import { expect, it, vi } from 'vitest';
 import { SessionApprovalComposer, mostUrgentApproval } from '../src/SessionApprovalComposer.tsx';
-import { flush, mount, sessionView } from './helpers.ts';
+import { flush, mount, sessionView, withPendingApproval } from './helpers.ts';
 
 function approval(id: string, remainingMs: number) {
   const base = sessionView().approvals[0]!;
@@ -54,4 +55,35 @@ it('shows the error only on the matching active approval and focuses the card', 
   await flush(() => {});
   expect(view.query('[data-approval-error]')?.textContent).toContain('server down');
   view.unmount();
+});
+
+it('renders the executor order card for the active approval', async () => {
+  const base = sessionView();
+  const executor = base.executors[0]!;
+  const account = base.accounts[0]!;
+  const pending = withPendingApproval(base).approvals[0]!;
+  const approval = {
+    ...pending,
+    actionId: 'act-order-card',
+    target: { kind: 'executor' as const, executorId: executor.executorId, accountId: account.accountId },
+    orderView: {
+      clientOrderId: 'act-order-card', executorId: executor.executorId, accountId: account.accountId,
+      mode: account.mode, status: 'intent', qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy' as const, orderType: 'limit' as const,
+    },
+  };
+  const view = {
+    ...base,
+    executors: [{ ...executor, pluginId: 'approval-test', kind: 'spot' }],
+    approvals: [approval],
+  };
+  const dispose = registerExecutorUi({ pluginId: 'approval-test', kind: 'spot', OrderCard: () => <div data-approval-test-card>executor order</div> });
+  try {
+    const mounted = mount(<SessionApprovalComposer view={view} approvals={view.approvals} onDecide={() => {}} />);
+    await flush(() => {});
+    expect(mounted.query('[data-approval-test-card]')).not.toBeNull();
+    expect(mounted.query('[data-approval-order]')).toBeNull();
+    mounted.unmount();
+  } finally {
+    dispose();
+  }
 });

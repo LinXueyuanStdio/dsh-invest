@@ -31,3 +31,9 @@ it('collapses the process by density but keeps the timeout policy visible', () =
   expect(detailed).toContain('u-1');
   expect(detailed).toContain('human');
 });
+
+it('renders the injected order card instead of the hand-written order string', () => {
+  const html = renderToStaticMarkup(<ApprovalThread view={approval()} orderCard={<div data-test-order-card>executor card</div>} />);
+  expect(html).toContain('data-test-order-card');
+  expect(html).not.toContain('data-approval-order>');
+});

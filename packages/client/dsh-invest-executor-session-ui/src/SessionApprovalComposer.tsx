@@ -1,7 +1,8 @@
 import { ApprovalRequest, type ApprovalPolicy } from 'dsh-invest-executor-action-ui';
-import type { ApprovalView } from 'dsh-invest-executor-api';
+import type { ApprovalView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { useEffect, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
+import { executorOrderCard } from './executor-order-card.tsx';
 
 /** Failure of the last decision or policy update, scoped to the approval it belongs to. */
 export interface ApprovalDecisionError {
@@ -17,6 +18,8 @@ export interface SessionApprovalComposerProps {
   readonly policy?: ApprovalPolicy;
   /** Per-approval timeout policy; the active approval's entry wins over `policy`. */
   readonly policies?: Readonly<Record<string, ApprovalPolicy>>;
+  /** 会话视图，用来解析审批拟下单的 executor/account 与 OrderCard。 */
+  readonly view?: ExecutorSessionView;
   onDecide(actionId: string, outcome: 'approved' | 'rejected'): void;
   onPolicyChange?(actionId: string, policy: ApprovalPolicy): void;
   onSimulateTimeout?(actionId: string): void;
@@ -39,7 +42,7 @@ export function mostUrgentApproval(approvals: readonly ApprovalView[]): Approval
  * order, is the render identity: a new urgent approval must not replace the card
  * the user is reading, but a disappeared active one must fall through to the next.
  */
-export function SessionApprovalComposer({ t = LOCAL_TRANSLATE, approvals, busy, error, policy, policies, onDecide, onPolicyChange, onSimulateTimeout }: SessionApprovalComposerProps): ReactElement | null {
+export function SessionApprovalComposer({ t = LOCAL_TRANSLATE, approvals, busy, error, policy, policies, view, onDecide, onPolicyChange, onSimulateTimeout }: SessionApprovalComposerProps): ReactElement | null {
   const [activeId, setActiveId] = useState<string | undefined>(() => mostUrgentApproval(approvals)?.actionId);
   const active = approvals.find((entry) => entry.actionId === activeId) ?? mostUrgentApproval(approvals);
   useEffect(() => {
@@ -47,6 +50,9 @@ export function SessionApprovalComposer({ t = LOCAL_TRANSLATE, approvals, busy, 
   }, [active?.actionId, activeId]);
   if (active === undefined) return null;
   const effectivePolicy = policies?.[active.actionId] ?? policy;
+  const orderCard = view === undefined || active.orderView === undefined
+    ? undefined
+    : executorOrderCard({ t, view, order: active.orderView });
   const sorted = [...approvals].sort((left, right) => left.remainingMs - right.remainingMs);
   const index = sorted.findIndex((entry) => entry.actionId === active.actionId) + 1;
   return (
@@ -58,6 +64,7 @@ export function SessionApprovalComposer({ t = LOCAL_TRANSLATE, approvals, busy, 
         variant="composer"
         queue={{ index: index === 0 ? 1 : index, total: approvals.length }}
         autoFocus
+        {...(orderCard === undefined ? {} : { orderCard })}
         {...(busy === true ? { busy: true } : {})}
         {...(error !== undefined && error.actionId === active.actionId ? { error: error.message } : {})}
         {...(effectivePolicy === undefined ? {} : { policy: effectivePolicy })}

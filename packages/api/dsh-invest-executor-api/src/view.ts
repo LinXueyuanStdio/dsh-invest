@@ -136,6 +136,8 @@ export interface ApprovalView {
   readonly actionId: string;
   readonly target: ActionTarget;
   readonly order?: string;
+  /** 审批对应的结构化订单（拟下单）；有 provider OrderCard 时用它渲染。 */
+  readonly orderView?: OrderView;
   readonly notional?: string;
   readonly reason?: string;
   readonly remainingMs: number;
@@ -354,6 +356,7 @@ export interface ProjectedApproval {
   readonly deadline: number;
   readonly policy: string;
   readonly order?: string;
+  readonly orderView?: ProjectedOrder;
   readonly notional?: string;
   readonly reason?: string;
   readonly outcome?: 'approved' | 'rejected' | 'timeout';
@@ -497,6 +500,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
       actionId: approval.actionId,
       target: approval.target,
       ...(approval.order === undefined ? {} : { order: approval.order }),
+      ...(approval.orderView === undefined ? {} : { orderView: { ...approval.orderView } }),
       ...(approval.notional === undefined ? {} : { notional: approval.notional }),
       ...(approval.reason === undefined ? {} : { reason: approval.reason }),
       remainingMs: decided ? 0 : Math.max(0, approval.deadline - input.now),

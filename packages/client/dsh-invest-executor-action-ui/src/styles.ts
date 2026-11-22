@@ -230,6 +230,8 @@ export const ACTION_UI_CSS = `
 .dsh-invest-executor-action-diff td { padding: 4px 6px; border-bottom: 1px solid var(--act-line); text-align: left; font-size: 10px; }
 .dsh-invest-executor-action-diff th { color: var(--act-dim); font-weight: 600; font-size: 9px; }
 .dsh-invest-executor-action-diff td { color: var(--act-muted); font-family: var(--act-mono); }
+.dsh-invest-executor-action-approval-order-card { grid-column: 1 / -1; min-width: 0; }
+.dsh-invest-executor-action-approval-thread .dsh-invest-executor-action-approval-order-card { margin-top: 5px; }
 `;
 
 const injected = new WeakSet<Document>();

@@ -84,6 +84,10 @@ it('maps the real projection into wire-normalized records without inventing fiel
   expect(readList(mapped.approvals)[0]).toMatchObject({
     actionId: 'act-1', policy: 'human-approval', deadline: 600000,
     order: 'buy 0.05 BTCUSDT · limit 68420', reason: '手动补仓', notional: '',
+    orderView: {
+      clientOrderId: 'act-1', executorId: PERP, accountId: 'a-perp', mode: 'paper', status: 'intent',
+      qty: '0.05', price: '68420', instrument: 'BTCUSDT', side: 'buy', orderType: 'limit',
+    },
   });
   expect(mapped.portfolio).toMatchObject({ currency: 'USDT', equity: '10842.2', unrealizedPnl: '', exposure: '' });
   expect(mapped.clock).toEqual({

@@ -3,6 +3,7 @@ import type { ExecutorSessionView, FillView, OrderView } from 'dsh-invest-execut
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type UIEvent } from 'react';
 import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import { executorLabel, executorName, fillSourceLabel, modeLabel, orderStatusLabel } from './labels.ts';
+import { executorOrderCard } from './executor-order-card.tsx';
 
 export type RecordKind = 'orders' | 'fills';
 export interface RecordFilters {
@@ -343,6 +344,7 @@ export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilter
       <div className="dsh-invest-executor-session-record-list">
         {visible.map((row) => {
           const executor = view.executors.find((entry) => entry.executorId === row.executorId);
+          const orderCard = 'clientOrderId' in row ? executorOrderCard({ t, view, order: row }) : undefined;
           return (
             <div
               key={'clientOrderId' in row ? `order:${row.clientOrderId}` : `fill:${row.fillId}`}
@@ -350,15 +352,19 @@ export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilter
               data-record-row
               data-record-id={'clientOrderId' in row ? row.clientOrderId : row.fillId}
             >
-              <span className="dsh-invest-executor-session-venue" aria-hidden="true">{(executor === undefined ? executorName(row.executorId) : executorName(executor.pluginId)).slice(0, 1)}</span>
-              <span className="dsh-invest-executor-session-record-main">
-                <b>{recordTitleOf(t, row)}</b>
-                <span>{rowDetailOf(t, row, view)}</span>
-              </span>
-              {'clientOrderId' in row ? (
-                <span className="dsh-invest-executor-session-record-status" data-order-status={row.status}>{orderStatusLabel(t, row.status)}</span>
-              ) : (
-                <span className="dsh-invest-executor-session-record-status" data-fill-source={row.source}>{fillSourceLabel(t, row.source)}</span>
+              {orderCard ?? (
+                <>
+                  <span className="dsh-invest-executor-session-venue" aria-hidden="true">{(executor === undefined ? executorName(row.executorId) : executorName(executor.pluginId)).slice(0, 1)}</span>
+                  <span className="dsh-invest-executor-session-record-main">
+                    <b>{recordTitleOf(t, row)}</b>
+                    <span>{rowDetailOf(t, row, view)}</span>
+                  </span>
+                  {'clientOrderId' in row ? (
+                    <span className="dsh-invest-executor-session-record-status" data-order-status={row.status}>{orderStatusLabel(t, row.status)}</span>
+                  ) : (
+                    <span className="dsh-invest-executor-session-record-status" data-fill-source={row.source}>{fillSourceLabel(t, row.source)}</span>
+                  )}
+                </>
               )}
             </div>
           );

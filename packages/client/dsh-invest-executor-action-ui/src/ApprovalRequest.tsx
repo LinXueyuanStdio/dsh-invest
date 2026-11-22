@@ -1,5 +1,5 @@
 import type { ApprovalView } from 'dsh-invest-executor-api';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { executorTargetLabel, formatRemainingMs, humanizeOrder } from './describe.ts';
 import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 
@@ -23,6 +23,8 @@ export interface ApprovalRequestProps {
   readonly queue?: ApprovalQueuePosition;
   readonly error?: string;
   readonly autoFocus?: boolean;
+  /** executor 自定义 OrderCard；提供时不再自绘 order/notional 行。 */
+  readonly orderCard?: ReactNode;
 }
 
 const POLICY_KEY: Readonly<Record<ApprovalPolicy, string>> = {
@@ -45,7 +47,7 @@ function targetText(t: Translate, view: ApprovalView): string {
 }
 
 export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
-  const { t = LOCAL_TRANSLATE, view, onDecide, busy, policy, onPolicyChange, onSimulateTimeout, variant = 'inline', queue, error, autoFocus } = props;
+  const { t = LOCAL_TRANSLATE, view, onDecide, busy, policy, onPolicyChange, onSimulateTimeout, variant = 'inline', queue, error, autoFocus, orderCard } = props;
   const panelRef = useRef<HTMLElement | null>(null);
   const waiting = useRef(false);
   const effective = policy ?? 'auto-reject';
@@ -129,8 +131,17 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
       <div className="dsh-invest-executor-action-approval-body" data-approval-body>
         <div className="dsh-invest-executor-action-approval-grid">
           <span>{t('executor.approval.executor')}</span><b>{targetText(t, view)}</b>
-          {view.order === undefined || view.order === '' ? null : <><span>{t('executor.approval.order')}</span><b data-approval-order>{humanizeOrder(t, view.order)}</b></>}
-          {view.notional === undefined || view.notional === '' ? null : <><span>{t('executor.approval.notional')}</span><b>{view.notional}</b></>}
+          {orderCard === undefined ? (
+            <>
+              {view.order === undefined || view.order === '' ? null : <><span>{t('executor.approval.order')}</span><b data-approval-order>{humanizeOrder(t, view.order)}</b></>}
+              {view.notional === undefined || view.notional === '' ? null : <><span>{t('executor.approval.notional')}</span><b>{view.notional}</b></>}
+            </>
+          ) : (
+            <>
+              <div className="dsh-invest-executor-action-approval-order-card" data-approval-order-card>{orderCard}</div>
+              {view.notional === undefined || view.notional === '' ? null : <><span>{t('executor.approval.notional')}</span><b>{view.notional}</b></>}
+            </>
+          )}
         </div>
         {view.reason === undefined || view.reason === '' ? null : (
           <p className="dsh-invest-executor-action-approval-reason" data-approval-reason>{view.reason}</p>

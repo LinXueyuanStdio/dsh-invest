@@ -18,6 +18,52 @@ function formatOrderArgs(args: unknown): string | undefined {
   return head === '' ? tail : tail === '' ? head : `${head} · ${tail}`;
 }
 
+function argText(args: Record<string, unknown>, key: string): string {
+  const value = args[key];
+  return typeof value === 'string' ? value : typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+}
+
+/**
+ * 审批发生在 order/intent 之前，`orders` 里还没有这笔单；从 action/call 的 args
+ * 拼一份只读的拟下单 OrderView，让 provider 的 OrderCard 能画它。
+ */
+function approvalOrderView(
+  snapshot: ExecutorSessionSnapshot,
+  header: ExecutorSessionHeader,
+  approval: ProjectedApproval,
+  args: unknown,
+): ProjectedOrder | undefined {
+  if (approval.target.kind !== 'executor' || args === null || typeof args !== 'object' || Array.isArray(args)) return undefined;
+  const data = args as Record<string, unknown>;
+  const instrument = argText(data, 'instrument');
+  const side = data['side'];
+  if (instrument === '' || (side !== 'buy' && side !== 'sell')) return undefined;
+  const target = approval.target;
+  const executor = header.compose.executors.find((entry) => entry.executorId === target.executorId);
+  const mode = executor?.mode ?? 'paper';
+  const orderType = data['type'] === 'market' || data['orderType'] === 'market'
+    ? 'market'
+    : data['type'] === 'limit' || data['orderType'] === 'limit' ? 'limit' : undefined;
+  const qty = argText(data, 'qty');
+  const price = argText(data, 'price');
+  const item = snapshot.inbox.find((entry) => entry.actionId === approval.actionId);
+  return {
+    clientOrderId: approval.actionId,
+    executorId: target.executorId,
+    accountId: target.accountId,
+    mode,
+    status: 'intent',
+    qty: qty === '' ? '0' : qty,
+    price,
+    instrument,
+    side,
+    ...(orderType === undefined ? {} : { orderType }),
+    ...(typeof data['reduceOnly'] === 'boolean' ? { reduceOnly: data['reduceOnly'] } : {}),
+    ...(typeof data['leverage'] === 'number' && Number.isFinite(data['leverage']) ? { leverage: data['leverage'] } : {}),
+    ...(item?.time === undefined ? {} : { time: item.time }),
+  };
+}
+
 /** 记录页需要的附加映射：投影只保留 `asOfSeq`，事件时间要由调用方从日志补。 */
 export interface ProjectedSessionOptions {
   /**
@@ -29,7 +75,7 @@ export interface ProjectedSessionOptions {
 /** plan 05 projection（number/Record）→ wire 形状（string/array）；只做展示映射。 */
 export function toProjectedSession(
   snapshot: ExecutorSessionSnapshot,
-  _header: ExecutorSessionHeader,
+  header: ExecutorSessionHeader,
   options: ProjectedSessionOptions = {},
 ): ProjectedSession {
   const timeOf = (seq: number): number | undefined => options.eventTimes?.get(seq);
@@ -96,12 +142,14 @@ export function toProjectedSession(
   }));
   const approvals: ProjectedApproval[] = snapshot.approvals.map((approval) => {
     const item = snapshot.inbox.find((entry) => entry.actionId === approval.actionId);
+    const orderView = approvalOrderView(snapshot, header, approval, item?.args);
     return {
       actionId: approval.actionId,
       target: approval.target,
       deadline: approval.deadline,
       policy: approval.policy,
       order: formatOrderArgs(item?.args) ?? '',
+      ...(orderView === undefined ? {} : { orderView }),
       notional: '',
       reason: item?.rationale ?? '',
       ...(approval.outcome === undefined ? {} : { outcome: approval.outcome }),

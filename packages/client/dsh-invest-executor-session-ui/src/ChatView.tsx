@@ -1,6 +1,7 @@
 import { actionLabel, ApprovalThread, humanizeOrder } from 'dsh-invest-executor-action-ui';
 import type { ActivityEventView, ApprovalView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
+import { executorOrderCard } from './executor-order-card.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 
 /** SSR（测试里的 renderToStaticMarkup）没有 layout 阶段；退回 useEffect 避免警告。 */
@@ -1291,17 +1292,20 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
    * 审批只画一条线程：head/状态/订单/超时/决定都在 ApprovalThread 里，
    * 外层不再复制 title/status/notional（旧实现会同时出现两套）。
    */
-  const renderApproval = (row: ChatRow, approval: ApprovalView): ReactElement => (
-    <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="approval" data-align="start" data-density={mode}>
-      <div className="dsh-invest-executor-session-chat-aside">
-        <span className="dsh-invest-executor-session-chat-who">{t('executor.chat.who.approval')}</span>
-        <span className="dsh-invest-executor-session-chat-time" data-chat-time>{timeOf(row.time)}</span>
+  const renderApproval = (row: ChatRow, approval: ApprovalView): ReactElement => {
+    const orderCard = approval.orderView === undefined ? undefined : executorOrderCard({ t, view, order: approval.orderView });
+    return (
+      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="approval" data-align="start" data-density={mode}>
+        <div className="dsh-invest-executor-session-chat-aside">
+          <span className="dsh-invest-executor-session-chat-who">{t('executor.chat.who.approval')}</span>
+          <span className="dsh-invest-executor-session-chat-time" data-chat-time>{timeOf(row.time)}</span>
+        </div>
+        <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'warn'}>
+          <ApprovalThread t={t} view={approval} density={mode} {...(orderCard === undefined ? {} : { orderCard })} />
+        </div>
       </div>
-      <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'warn'}>
-        <ApprovalThread t={t} view={approval} density={mode} />
-      </div>
-    </div>
-  );
+    );
+  };
 
   const renderRow = (row: ChatRow): ReactElement => {
     if (row.kind === 'turn') {
