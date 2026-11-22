@@ -57,8 +57,16 @@ export interface ExecutorSessionService {
     readonly events?: readonly PendingExecutorEvent[];
   }): Promise<ExecutorSessionHandle>;
   list(): Promise<readonly import('dsh-invest-executor-session-persistence').ExecutorSessionSummary[]>;
-  /** 只读列表用：不 attach、不写日志。 */
-  inspect(executorSessionId: string): Promise<{ readonly title?: string; readonly status: ReturnType<typeof reduceExecutorSessionState>; readonly strategyId?: string }>;
+  /**
+   * 只读列表用：不 attach、不写日志。
+   *
+   * 给了 `lastSeq` 时按 `(id, lastSeq)` 缓存结果：列表每 5 秒扫所有会话，
+   * 日志没动就不必再读 events/header，也不必重新 fold。
+   */
+  inspect(
+    executorSessionId: string,
+    lastSeq?: number,
+  ): Promise<{ readonly title?: string; readonly status: ReturnType<typeof reduceExecutorSessionState>; readonly strategyId?: string }>;
   open(executorSessionId: string): Promise<ExecutorSessionHandle | undefined>;
   close(executorSessionId: string): Promise<void>;
   composeOf(executorSessionId: string): ComposeExecutor | undefined;
@@ -80,6 +88,11 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
   const handles = new Map<string, ExecutorSessionHandle>();
   const composes = new Map<string, ComposeExecutor>();
   const opening = new Map<string, Promise<ExecutorSessionHandle | undefined>>();
+  /** 列表 inspect 的结果缓存，仅在调用方给了 lastSeq 时启用。 */
+  const inspected = new Map<string, {
+    readonly lastSeq: number;
+    readonly result: { readonly title?: string; readonly status: ReturnType<typeof reduceExecutorSessionState>; readonly strategyId?: string };
+  }>();
   const composeOf = (id: string): ComposeExecutor | undefined => composes.get(id);
   const now = options.now ?? Date.now;
   /** 有 compose 就走同一条 append 链（seq 由它分配）；没有 writer 时退回 handle。 */
@@ -219,7 +232,11 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     async list() {
       return options.persistence.list();
     },
-    async inspect(executorSessionId) {
+    async inspect(executorSessionId, lastSeq) {
+      if (lastSeq !== undefined) {
+        const cached = inspected.get(executorSessionId);
+        if (cached !== undefined && cached.lastSeq === lastSeq) return cached.result;
+      }
       const events = await options.persistence.read(executorSessionId);
       const header = await options.persistence.readHeader?.(executorSessionId).catch(() => undefined);
       const title = latestTitle(events)?.text;
@@ -241,7 +258,7 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
         }
       }
       const executor = header?.compose.executors[0];
-      return {
+      const result = {
         ...(title === undefined || title === '' ? {} : { title }),
         ...(strategyId === undefined ? {} : { strategyId }),
         ...(sessionId === undefined ? {} : { sessionId }),
@@ -250,6 +267,15 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
         ...(header?.risk.mode === undefined ? {} : { riskRuleId: header.risk.mode }),
         status: reduceExecutorSessionState(events),
       };
+      if (lastSeq !== undefined) {
+        inspected.set(executorSessionId, { lastSeq, result });
+        while (inspected.size > 256) {
+          const oldest = inspected.keys().next().value;
+          if (oldest === undefined) break;
+          inspected.delete(oldest);
+        }
+      }
+      return result;
     },
     async open(executorSessionId) {
       const existing = handles.get(executorSessionId);
