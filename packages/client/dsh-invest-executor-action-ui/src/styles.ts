@@ -170,6 +170,39 @@ export const ACTION_UI_CSS = `
   color: var(--act-amber);
 }
 .dsh-invest-executor-action-approval-policy button:disabled { opacity: .7; cursor: default; }
+.dsh-invest-executor-action-approval-body { display: grid; gap: 7px; min-width: 0; }
+.dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] {
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+.dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] .dsh-invest-executor-action-approval-head {
+  margin: -12px -14px 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--act-amber) 22%, var(--act-line));
+  border-radius: 12px 12px 0 0;
+  background: color-mix(in srgb, var(--act-amber) 10%, var(--act-panel));
+}
+.dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] .dsh-invest-executor-action-approval-body {
+  max-height: min(42vh, 360px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] .dsh-invest-executor-action-approval-title { font-size: 13px; }
+.dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] .dsh-invest-executor-action-approval-grid { font-size: 11px; gap: 4px 14px; }
+.dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] .dsh-invest-executor-action-approval-grid > span { font-size: 10px; }
+.dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] .dsh-invest-executor-action-approval-grid > b { font-size: 11.5px; }
+.dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] .dsh-invest-executor-action-approval-reason { font-size: 12px; }
+.dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] .dsh-invest-executor-action-approval-timeout { font-size: 10px; }
+.dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] .dsh-invest-executor-action-approval-actions { padding-top: 4px; }
+.dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] .dsh-invest-executor-action-approval-actions .dsh-invest-executor-action-button {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 11.5px;
+}
+.dsh-invest-executor-action-approval-queue { margin-left: auto; color: var(--act-dim); font-variant-numeric: tabular-nums; }
+.dsh-invest-executor-action-approval-settings { border-top: 1px solid var(--act-line); padding-top: 7px; }
+.dsh-invest-executor-action-approval-settings > summary { color: var(--act-dim); cursor: pointer; font-size: 10px; }
+.dsh-invest-executor-action-approval-error { margin: 0; color: var(--act-red); font-size: 10.5px; line-height: 1.5; }
 .dsh-invest-executor-action-approval-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .dsh-invest-executor-action-approval-thread-head { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
 .dsh-invest-executor-action-approval-order {

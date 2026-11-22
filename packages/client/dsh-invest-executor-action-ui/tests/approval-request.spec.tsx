@@ -2,19 +2,22 @@ import { expect, it, vi } from 'vitest';
 import { ApprovalRequest } from '../src/ApprovalRequest.tsx';
 import { approval, mount } from './helpers.ts';
 
-it('decides through one disabled-while-busy pair of buttons', () => {
+it('accepts exactly one decision per request and disables both actions while busy', () => {
   const onDecide = vi.fn();
-  const view = mount(<ApprovalRequest view={approval()} onDecide={onDecide} />);
-  const allow = view.query('[data-approval-action="allow"]') as HTMLButtonElement;
-  const reject = view.query('[data-approval-action="reject"]') as HTMLButtonElement;
-  expect(view.text()).toContain('剩余 05:00');
-  expect(view.text()).toContain('自动拒绝');
-  allow.click(); reject.click();
-  expect(onDecide.mock.calls).toEqual([['approved'], ['rejected']]);
+  const allowView = mount(<ApprovalRequest view={approval()} onDecide={onDecide} />);
+  expect(allowView.text()).toContain('剩余 05:00');
+  expect(allowView.text()).toContain('自动拒绝');
+  (allowView.query('[data-approval-action="allow"]') as HTMLButtonElement).click();
+  expect(onDecide).toHaveBeenLastCalledWith('approved');
+  allowView.unmount();
 
-  view.rerender(<ApprovalRequest view={approval()} onDecide={onDecide} busy />);
-  expect((view.query('[data-approval-action="allow"]') as HTMLButtonElement).disabled).toBe(true);
-  expect((view.query('[data-approval-action="reject"]') as HTMLButtonElement).disabled).toBe(true);
+  const rejectView = mount(<ApprovalRequest view={approval()} onDecide={onDecide} />);
+  (rejectView.query('[data-approval-action="reject"]') as HTMLButtonElement).click();
+  expect(onDecide).toHaveBeenLastCalledWith('rejected');
+  rejectView.rerender(<ApprovalRequest view={approval()} onDecide={onDecide} busy />);
+  expect((rejectView.query('[data-approval-action="allow"]') as HTMLButtonElement).disabled).toBe(true);
+  expect((rejectView.query('[data-approval-action="reject"]') as HTMLButtonElement).disabled).toBe(true);
+  rejectView.unmount();
 });
 
 it('removes the buttons once a decision exists and keeps the result visible', () => {
@@ -54,4 +57,53 @@ it('answers with Enter/Escape without touching the controls', () => {
   next.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   expect(escape).toHaveBeenLastCalledWith('rejected');
   second.unmount();
+});
+
+it('renders the composer strip, queue position and settings disclosure', () => {
+  const onPolicyChange = vi.fn();
+  const onSimulateTimeout = vi.fn();
+  const view = mount(
+    <ApprovalRequest
+      variant="composer"
+      queue={{ index: 1, total: 3 }}
+      view={approval()}
+      onDecide={() => {}}
+      onPolicyChange={onPolicyChange}
+      onSimulateTimeout={onSimulateTimeout}
+    />,
+  );
+  expect(view.query('[data-approval-variant="composer"]')).not.toBeNull();
+  expect(view.query('[data-approval-queue]')?.textContent).toContain('1 / 3');
+  const settings = view.query('[data-approval-settings]') as HTMLDetailsElement;
+  expect(settings).not.toBeNull();
+  expect(settings.open).toBe(false);
+  expect(settings.querySelector('[data-approval-policy="accept"]')).not.toBeNull();
+  expect(settings.querySelector('[data-approval-timeout-now]')).not.toBeNull();
+  expect(view.text()).toContain('剩余 05:00');
+});
+
+it('shows the inline decision error and keeps both actions enabled', () => {
+  const view = mount(<ApprovalRequest variant="composer" view={approval()} error="server down" onDecide={() => {}} />);
+  expect(view.query('[data-approval-error]')?.textContent).toContain('server down');
+  expect((view.query('[data-approval-action="allow"]') as HTMLButtonElement).disabled).toBe(false);
+  expect((view.query('[data-approval-action="reject"]') as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('autofocuses the composer card and ignores Enter on the settings summary', () => {
+  const onDecide = vi.fn();
+  const view = mount(<ApprovalRequest variant="composer" autoFocus view={approval()} onDecide={onDecide} />);
+  const panel = view.query('[data-approval-panel]') as HTMLElement;
+  expect(document.activeElement).toBe(panel);
+  const summary = view.query('[data-approval-settings] summary') as HTMLElement;
+  summary.focus();
+  summary.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(onDecide).not.toHaveBeenCalled();
+  panel.focus();
+  panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }));
+  panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
+  expect(onDecide).not.toHaveBeenCalled();
+  panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  expect(onDecide).toHaveBeenCalledTimes(1);
+  expect(onDecide).toHaveBeenLastCalledWith('approved');
 });
