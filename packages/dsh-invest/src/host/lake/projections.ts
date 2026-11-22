@@ -593,13 +593,12 @@ interface CoverageSummary {
  * 把 `resolveCoverage` 的段裁到目标区间再摘要。
  *
  * **前提：`segments` 是覆盖解析器对同一区间的划分（tiling）** —— `resolveCoverage` 的
- * 输出满足它：段已排序、互不重叠、各状态只在端点相接，整段加起来正好盖满查询区间。
- * 进度按 `to - from` 求和，若调用方给来重叠的段，同一段时间会被算两次（结果只被
- * `Math.min(1, …)` 夹住，不会 > 100%，但那时它已经不是「覆盖率」了）。
+ * 输出满足它：段已排序、互不重叠、恰好相邻，整段加起来正好盖满查询区间。若调用方给来
+ * 重叠的段，同一段时间会被算两次（结果只被 `Math.min(1, …)` 夹住，不会 > 100%，但那时
+ * 它已经不是「覆盖率」了）。
  *
- * 段是闭区间，两条相接的段会共享端点；按时长求和不会重复计这一段（`to - from` 会
- * telescopes 成区间长度）。单点区间（`from === to`）长度为 0，只看该点有没有 missing /
- * unknown。
+ * 闭整数区间的长度是 `to - from + 1`（毫秒点），分母同样是 `span + 1`。按 `to - from`
+ * 求和会在每条相邻边界上少算 1ms，一个已经下完的任务永远停在 99%。
  */
 function summarizeCoverage(
   segments: readonly CoverageSegment[],
@@ -615,11 +614,11 @@ function summarizeCoverage(
     if (from > to) continue;
     if (segment.status === 'unknown') unknown = true;
     else if (segment.status === 'missing') missing = true;
-    else if (isCoveredStatus(segment.status)) progressMs += to - from;
+    else if (isCoveredStatus(segment.status)) progressMs += to - from + 1;
   }
   const progress = span <= 0
     ? (unknown || missing ? 0 : 1)
-    : Math.min(1, Math.max(0, progressMs / span));
+    : Math.min(1, Math.max(0, progressMs / (span + 1)));
   return { progress, unknown, missing };
 }
 
@@ -737,12 +736,13 @@ function rowCoverage(row: SeriesView | undefined, intentIds: ReadonlySet<string>
     from = Math.min(from, segment.from);
     to = Math.max(to, segment.to);
     if (segment.status === 'missing' || segment.status === 'unknown') incomplete = true;
-    else if (isCoveredStatus(segment.status)) progressMs += segment.to - segment.from;
+    // 闭整数区间按毫秒点计数：与 `summarizeCoverage` 同一口径，否则相邻边界各丢 1ms。
+    else if (isCoveredStatus(segment.status)) progressMs += segment.to - segment.from + 1;
   }
   const span = to - from;
   const progress = span <= 0
     ? (incomplete ? 0 : 1)
-    : Math.min(1, Math.max(0, progressMs / span));
+    : Math.min(1, Math.max(0, progressMs / (span + 1)));
   const blocked = row.blockedBy?.some((intentId) => intentIds.has(intentId)) === true;
   return { done: !incomplete && progress >= 1 && !blocked, progress };
 }
