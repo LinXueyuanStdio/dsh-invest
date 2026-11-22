@@ -1,5 +1,6 @@
 import type { ActionCall } from 'dsh-invest-executor';
 import type { ExecutorSessionApi, ExecutorViewEvent } from './api.ts';
+import type { ExecutorHistoryRequest } from './history.ts';
 import { ExecutorApiError } from './view.ts';
 
 export interface ExecutorRouteRequest {
@@ -25,6 +26,7 @@ export const EXECUTOR_SESSION_ROUTES = {
   snapshot: '/dsh-invest/executor-sessions/:id',
   actions: '/dsh-invest/executor-sessions/:id/actions',
   stream: '/dsh-invest/executor-sessions/:id/stream',
+  history: '/dsh-invest/executor-sessions/:id/history',
 } as const;
 
 const PREFIX = '/dsh-invest/executor-sessions/';
@@ -37,7 +39,7 @@ function plain(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function routeOf(path: string): { id: string; kind: 'snapshot' | 'actions' | 'stream'; query: string } | undefined {
+function routeOf(path: string): { id: string; kind: 'snapshot' | 'actions' | 'stream' | 'history'; query: string } | undefined {
   if (!path.startsWith(PREFIX)) return undefined;
   const [rest = '', query = ''] = path.slice(PREFIX.length).split('?', 2);
   const parts = rest.split('/');
@@ -46,7 +48,34 @@ function routeOf(path: string): { id: string; kind: 'snapshot' | 'actions' | 'st
   if (parts.length === 1) return { id, kind: 'snapshot', query };
   if (parts.length === 2 && parts[1] === 'actions') return { id, kind: 'actions', query };
   if (parts.length === 2 && parts[1] === 'stream') return { id, kind: 'stream', query };
+  if (parts.length === 2 && parts[1] === 'history') return { id, kind: 'history', query };
   return undefined;
+}
+
+
+function historyRequestOf(query: string): ExecutorHistoryRequest | undefined {
+  const params = new URLSearchParams(query);
+  const rawBefore = params.get('beforeSeq');
+  if (rawBefore === null) return undefined;
+  const before = Number(rawBefore);
+  if (!Number.isSafeInteger(before) || before < 0) return undefined;
+  const optional = (name: string, positive: boolean): number | undefined | false => {
+    const raw = params.get(name);
+    if (raw === null) return undefined;
+    const value = Number(raw);
+    if (!Number.isSafeInteger(value) || value < (positive ? 1 : 0)) return false;
+    return value;
+  };
+  const minEvents = optional('minEvents', true);
+  const minTurns = optional('minTurns', false);
+  const maxEvents = optional('maxEvents', true);
+  if (minEvents === false || minTurns === false || maxEvents === false) return undefined;
+  return {
+    beforeSeq: before,
+    ...(minEvents === undefined ? {} : { minEvents }),
+    ...(minTurns === undefined ? {} : { minTurns }),
+    ...(maxEvents === undefined ? {} : { maxEvents }),
+  };
 }
 
 function fromSeqOf(query: string): number | undefined {
@@ -117,6 +146,16 @@ export function createExecutorSessionRoutes(
     if (route === undefined) return fail(404, 'unknown-route', request.path);
     const expected = route.kind === 'actions' ? 'POST' : 'GET';
     if (request.method !== expected) return fail(405, 'method-not-allowed', request.method);
+    if (route.kind === 'history') {
+      const history = historyRequestOf(route.query);
+      if (history === undefined) return fail(400, 'bad-history-query', 'beforeSeq is required and limits must be positive integers');
+      try {
+        return { ok: true, status: 200, body: await api.history(route.id, history) };
+      } catch (error) {
+        if (error instanceof ExecutorApiError) return fail(error.code === 'not-found' ? 404 : 400, error.code, error.message);
+        throw error;
+      }
+    }
     if (route.kind === 'snapshot') {
       try {
         return { ok: true, status: 200, body: await api.snapshot(route.id) };

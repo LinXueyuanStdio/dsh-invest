@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorBacktestCreateInput, ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorBacktestCreateInput, ExecutorHistoryPage, ExecutorHistoryRequest, ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { withSessionHeader } from './session.ts';
 
@@ -95,6 +95,14 @@ export function subscribeExecutorSessionView(
 
 export function readExecutorSessionView(executorSessionId: string): Promise<ExecutorSessionView> {
   return call(`/${encodeURIComponent(executorSessionId)}`);
+}
+
+export function readExecutorSessionHistory(executorSessionId: string, request: ExecutorHistoryRequest): Promise<ExecutorHistoryPage> {
+  const query = new URLSearchParams({ beforeSeq: String(request.beforeSeq) });
+  if (request.minEvents !== undefined) query.set('minEvents', String(request.minEvents));
+  if (request.minTurns !== undefined) query.set('minTurns', String(request.minTurns));
+  if (request.maxEvents !== undefined) query.set('maxEvents', String(request.maxEvents));
+  return call(`/${encodeURIComponent(executorSessionId)}/history?${query.toString()}`);
 }
 
 export function decideExecutorSessionApproval(executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected'): Promise<unknown> {
