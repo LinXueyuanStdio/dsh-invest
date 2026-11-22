@@ -1,6 +1,6 @@
 import type { ActionCall, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
 import type { ApprovalPolicy } from 'dsh-invest-executor-action-ui';
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { ComposerDock } from './ComposerDock.tsx';
 import { ChatView } from './ChatView.tsx';
 import { RecordsView, type RecordFilters } from './RecordsView.tsx';
@@ -61,6 +61,8 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   const [orderFilters, setOrderFilters] = useState<RecordFilters>({});
   const [fillFilters, setFillFilters] = useState<RecordFilters>({});
   const [ticketSeed, setTicketSeed] = useState<TicketSeed | undefined>(undefined);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const seatRef = useRef<HTMLDivElement | null>(null);
   const pendingApprovals = pendingApprovalOf(view, ui);
   /** 决定失败时卡片要留在原地；不在这里乐观地写 approval-decided。 */
   const decideApproval = (actionId: string, outcome: 'approved' | 'rejected'): void => {
@@ -109,6 +111,22 @@ export function SessionShell(props: SessionShellProps): ReactElement {
    */
   const tabs = useSessionTabs();
   const activeView = resolveActiveSessionView(tabs, ui.activeView);
+  /*
+   * composer 覆盖在滚动视口上，不再挤占 chat 的高度；把它的实测高度写给
+   * `.session-pane` 的底部留白和「回到底部」按钮，滚到底时最后一行与按钮
+   * 都停在 composer 上方。ResizeObserver 负责折叠/展开、审批卡切换和内容变高。
+   */
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    const seat = seatRef.current;
+    if (stage === null || seat === null) return;
+    const sync = (): void => { stage.style.setProperty('--ex-composer-height', `${seat.offsetHeight}px`); };
+    sync();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(seat);
+    return () => observer.disconnect();
+  }, [pendingApprovals.length, ui.collapsed, ui.dockTab, activeView]);
   const PluginTab = tabs.find((tab) => tab.id === activeView && tab.component !== undefined)?.component;
   const chat = (
     <ChatView t={t} view={view} mode={ui.chatMode} onMode={(mode) => onUi({ type: 'set-chat-mode', mode })} selectedAccountIds={ui.selectedAccountIds} {...(props.chatHistory === undefined ? {} : { chatHistory: props.chatHistory })} {...(props.chatConversation === undefined ? {} : { conversation: props.chatConversation })} />
@@ -169,49 +187,51 @@ export function SessionShell(props: SessionShellProps): ReactElement {
           </div>
         </div>
       </SessionHeader>
-      <main className="dsh-invest-executor-session-body" data-session-body key={activeView}>{body}</main>
-      <div className="dsh-invest-executor-session-composer-seat" data-composer-seat>
-        {pendingApprovals.length === 0 ? null : (
-          <SessionApprovalComposer
-            t={t}
-            approvals={pendingApprovals}
-            view={view}
-            busy={props.busy}
-            {...(props.approvalError === undefined ? {} : { error: props.approvalError })}
-            policies={approvalPolicies}
-            onDecide={decideApproval}
-            onPolicyChange={(actionId, policy) => {
-              const commit = (): void => setApprovalPolicies((previous) => ({ ...previous, [actionId]: policy }));
-              let result: void | Promise<void>;
-              try { result = props.onApprovalPolicy?.(actionId, policy); } catch { return; }
-              if (result instanceof Promise) void result.then(commit).catch(() => { /* 错误由页面内联显示；不要把失败的乐观值留下 */ });
-              else commit();
-            }}
-            {...(props.onSimulateApprovalTimeout === undefined ? {} : { onSimulateTimeout: props.onSimulateApprovalTimeout })}
-          />
-        )}
-        {/* 对齐 DSH composer chain 的 overlay:true —— 正常 dock 保持挂载、只 display:none 隐藏,草稿/盘口/页签状态不丢。 */}
-        <div className="dsh-invest-executor-session-composer-dock" data-composer-dock hidden={pendingApprovals.length > 0}>
-          <ComposerDock
-            t={t}
-            executors={view.executors}
-            accounts={view.accounts}
-            ui={ui}
-            pendingApproval={pendingApprovals.length > 0}
-            onUi={onUi}
-            onToggleExecutor={(id) => onUi({ type: 'toggle-executor', id })}
-            onAllExecutors={() => onUi({ type: 'select-all-executors' })}
-            onClearExecutors={() => onUi({ type: 'clear-all-executors' })}
-            onSelectOrderAccount={(accountId) => {
-              const executor = view.executors.find((entry) => entry.accountId === accountId);
-              if (executor !== undefined) onUi({ type: 'select-executor', id: executor.executorId });
-            }}
-            onSetPositionAccounts={(ids) => onUi({ type: 'set-position-accounts', ids })}
-            onSetOrderAccounts={(ids) => onUi({ type: 'set-order-accounts', ids })}
-            {...(props.foldIcon === undefined ? {} : { foldIcon: props.foldIcon })}
-          >
-            {dockBody}
-          </ComposerDock>
+      <div className="dsh-invest-executor-session-stage" data-session-stage ref={stageRef}>
+        <main className="dsh-invest-executor-session-body" data-session-body key={activeView}>{body}</main>
+        <div className="dsh-invest-executor-session-composer-seat" data-composer-seat ref={seatRef}>
+          {pendingApprovals.length === 0 ? null : (
+            <SessionApprovalComposer
+              t={t}
+              approvals={pendingApprovals}
+              view={view}
+              busy={props.busy}
+              {...(props.approvalError === undefined ? {} : { error: props.approvalError })}
+              policies={approvalPolicies}
+              onDecide={decideApproval}
+              onPolicyChange={(actionId, policy) => {
+                const commit = (): void => setApprovalPolicies((previous) => ({ ...previous, [actionId]: policy }));
+                let result: void | Promise<void>;
+                try { result = props.onApprovalPolicy?.(actionId, policy); } catch { return; }
+                if (result instanceof Promise) void result.then(commit).catch(() => { /* 错误由页面内联显示；不要把失败的乐观值留下 */ });
+                else commit();
+              }}
+              {...(props.onSimulateApprovalTimeout === undefined ? {} : { onSimulateTimeout: props.onSimulateApprovalTimeout })}
+            />
+          )}
+          {/* 对齐 DSH composer chain 的 overlay:true —— 正常 dock 保持挂载、只 display:none 隐藏,草稿/盘口/页签状态不丢。 */}
+          <div className="dsh-invest-executor-session-composer-dock" data-composer-dock hidden={pendingApprovals.length > 0}>
+            <ComposerDock
+              t={t}
+              executors={view.executors}
+              accounts={view.accounts}
+              ui={ui}
+              pendingApproval={pendingApprovals.length > 0}
+              onUi={onUi}
+              onToggleExecutor={(id) => onUi({ type: 'toggle-executor', id })}
+              onAllExecutors={() => onUi({ type: 'select-all-executors' })}
+              onClearExecutors={() => onUi({ type: 'clear-all-executors' })}
+              onSelectOrderAccount={(accountId) => {
+                const executor = view.executors.find((entry) => entry.accountId === accountId);
+                if (executor !== undefined) onUi({ type: 'select-executor', id: executor.executorId });
+              }}
+              onSetPositionAccounts={(ids) => onUi({ type: 'set-position-accounts', ids })}
+              onSetOrderAccounts={(ids) => onUi({ type: 'set-order-accounts', ids })}
+              {...(props.foldIcon === undefined ? {} : { foldIcon: props.foldIcon })}
+            >
+              {dockBody}
+            </ComposerDock>
+          </div>
         </div>
       </div>
       <SessionStatusLine

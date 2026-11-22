@@ -108,6 +108,7 @@ The output of `describeAction` is ready to use as an action row title; `formatRe
 
 - **Copy lives in `src/i18nZh.ts` / `src/i18nEn.ts`** (keys start with `executor.`). Components accept an optional `t?: Translate` and fall back to Chinese. `actionLabel` knows 7 action names; anything else falls back to 交易动作 / Trade action.
 - **The countdown ticks locally between snapshots**: `ApprovalRequest` anchors on the latest `view.remainingMs` and decrements every second (a new view snapshot re-anchors it), so the number moves even between polls. It only displays the value and never triggers a timeout; `onSimulateTimeout` merely hands the "simulate timeout" click back to the caller, and the caller owns the real timeout.
+- **The composer variant's radius follows DSH ApprovalPanel**: `--act-radius-xl` resolves to `--dsw-radius-xl` (20px), not the 28px input-card panel radius.
 - **`policy` is controlled display state**: `ApprovalRequest` reads only the `policy` prop (default `'auto-reject'`) and ignores `view.policy`; it does not persist the policy, and when `onPolicyChange` is absent the three policy buttons are disabled rather than pretending to be switchable.
 - **`ActionThread` does not paginate or virtualize**; it renders exactly the items it is given. `ReconcileThread` has no `density` and ignores the chat mode.
 

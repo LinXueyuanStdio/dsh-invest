@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 import { ApprovalRequest } from '../src/ApprovalRequest.tsx';
+import { ACTION_UI_CSS } from '../src/styles.ts';
 import { approval, mount } from './helpers.ts';
 
 it('accepts exactly one decision per request and disables both actions while busy', () => {
@@ -148,4 +149,11 @@ it('uses the injected executor order card instead of drawing the order string', 
   const view = mount(<ApprovalRequest variant="composer" view={approval()} orderCard={<div data-test-order-card>executor card</div>} onDecide={() => {}} />);
   expect(view.query('[data-test-order-card]')).not.toBeNull();
   expect(view.query('[data-approval-order]')).toBeNull();
+});
+
+
+it('uses the DSH approval-card radius for the composer variant', () => {
+  expect(ACTION_UI_CSS).toContain('--act-radius-xl: var(--dsw-radius-xl, 20px)');
+  const composerRule = /\[data-approval-variant="composer"\] \{[^}]*\}/.exec(ACTION_UI_CSS)?.[0] ?? '';
+  expect(composerRule).toContain('border-radius: var(--act-radius-xl)');
 });

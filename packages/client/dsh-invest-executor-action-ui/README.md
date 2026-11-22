@@ -107,6 +107,7 @@ const items: ActionThreadItem[] = [
 
 - **文案在 `src/i18nZh.ts` / `i18nEn.ts`**（key 以 `executor.` 开头）。组件接受 `t?: Translate`，缺省用中文；`actionLabel` 只认识 7 个动作名，未知动作统一显示「交易动作」/「Trade action」。
 - **倒计时在快照之间本地走秒**：`ApprovalRequest` 以最近一次 `view.remainingMs` 为锚，每秒本地递减（视图快照一到就重新锚定），所以两次轮询之间也能看到倒计时变化。它只负责显示，不触发超时；`onSimulateTimeout` 只是把「模拟超时」的点击交回调用方，真正的超时由上层决定。
+- **composer 变体的圆角对齐 DSH ApprovalPanel**：`--act-radius-xl` 取 `--dsw-radius-xl`（20px），不是输入卡的 28px；输入卡用 `--dsw-radius-panel`。
 - **`policy` 是受控展示**：`ApprovalRequest` 只认 `policy` prop（默认 `'auto-reject'`），不读 `view.policy`；组件不持久化策略，`onPolicyChange` 缺失时三个策略按钮禁用而不是假装可切换。
 - **`ActionThread` 不分页、不虚拟化**，传入多少条就渲染多少条；`ReconcileThread` 没有 `density`，不受对话模式影响。
 
