@@ -72,6 +72,25 @@ it('collapses on a decision and on submit, and keeps live approvals pending', ()
   expect(s.pendingApproval).toBe(false);
 });
 
+it('keeps the composer collapse state across approval actions', () => {
+  let s = createSessionUiState({ executorIds: [HM] });
+  s = reduceSessionUi(s, { type: 'close' });
+  s = reduceSessionUi(s, { type: 'approval-pending', actionId: 'act-1' });
+  expect(s.collapsed).toBe(true);
+  s = reduceSessionUi(s, { type: 'approval-decided', actionId: 'act-1' });
+  expect(s.collapsed).toBe(true);
+  expect(s.pendingApproval).toBe(false);
+});
+
+it('keeps per-tab account filters independent and undefined means all', () => {
+  let s = createSessionUiState({ executorIds: [HM], accountIds: ['a1', 'a2', 'a3'] });
+  expect([s.positionAccountIds, s.orderAccountIds]).toEqual([undefined, undefined]);
+  s = reduceSessionUi(s, { type: 'set-position-accounts', ids: ['a2'] });
+  s = reduceSessionUi(s, { type: 'set-order-accounts', ids: ['a1', 'a3'] });
+  expect([s.positionAccountIds, s.orderAccountIds]).toEqual([['a2'], ['a1', 'a3']]);
+  expect(s.selectedExecutorIds).toEqual([HM]);
+});
+
 it('keeps the account filter out of the executor set', () => {
   let s = createSessionUiState({ executorIds: [HM, SPOT], accountIds: ['a1', 'a2'] });
   s = reduceSessionUi(s, { type: 'toggle-account', id: 'a2' });

@@ -17,6 +17,9 @@ export interface SessionUiState {
   readonly accountIds: readonly string[];
   readonly selectedExecutorIds: readonly string[];
   readonly selectedAccountIds: readonly string[];
+  /** 持仓/挂单两页各自的账户过滤；缺省 = 全部账户（未显式筛选）。 */
+  readonly positionAccountIds?: readonly string[];
+  readonly orderAccountIds?: readonly string[];
   readonly collapsed: boolean;
   readonly dockTab: DockTab;
   readonly activeView: SessionView;
@@ -36,6 +39,8 @@ export type SessionUiAction =
   | { readonly type: 'select-view'; readonly view: SessionView }
   | { readonly type: 'toggle-account'; readonly id: string }
   | { readonly type: 'select-all-accounts' }
+  | { readonly type: 'set-position-accounts'; readonly ids: readonly string[] }
+  | { readonly type: 'set-order-accounts'; readonly ids: readonly string[] }
   | { readonly type: 'toggle-executor'; readonly id: string }
   | { readonly type: 'select-executor'; readonly id: string }
   | { readonly type: 'select-all-executors' }
@@ -88,6 +93,8 @@ export function reduceSessionUi(state: SessionUiState, action: SessionUiAction):
       return { ...state, selectedAccountIds: selected };
     }
     case 'select-all-accounts': return { ...state, selectedAccountIds: [...state.accountIds] };
+    case 'set-position-accounts': return { ...state, positionAccountIds: [...action.ids] };
+    case 'set-order-accounts': return { ...state, orderAccountIds: [...action.ids] };
     case 'toggle-executor': {
       const isSelected = state.selectedExecutorIds.includes(action.id);
       if (isSelected && state.selectedExecutorIds.length === 1) return state;
@@ -106,14 +113,14 @@ export function reduceSessionUi(state: SessionUiState, action: SessionUiAction):
     case 'approval-pending': {
       if (state.decidedApprovalIds.includes(action.actionId)) return state;
       if (state.pendingApprovalIds.includes(action.actionId)) return state;
-      return { ...state, collapsed: false, pendingApproval: true, pendingApprovalIds: [...state.pendingApprovalIds, action.actionId] };
+      return { ...state, pendingApproval: true, pendingApprovalIds: [...state.pendingApprovalIds, action.actionId] };
     }
     case 'approval-decided': {
       const pending = state.pendingApprovalIds.filter((id) => id !== action.actionId);
       const decided = state.decidedApprovalIds.includes(action.actionId)
         ? state.decidedApprovalIds
         : [...state.decidedApprovalIds, action.actionId];
-      return { ...state, collapsed: true, pendingApproval: pending.length > 0, pendingApprovalIds: pending, decidedApprovalIds: decided };
+      return { ...state, pendingApproval: pending.length > 0, pendingApprovalIds: pending, decidedApprovalIds: decided };
     }
     case 'order-submitted': return state.collapsed ? state : { ...state, collapsed: true };
   }
