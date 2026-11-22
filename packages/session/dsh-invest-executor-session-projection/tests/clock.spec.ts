@@ -19,7 +19,7 @@ it('takes lastTickAt, cause and counts from the tick only', () => {
     clockTick(2, 60_000, { cause: 'schedule', coalescedCount: 0, barCount: 0 }),
     clockTick(3, 120_000, { cause: 'bar', coalescedCount: 1, barCount: 2 }),
   ]);
-  expect(state).toMatchObject({ status: 'running', nextAt: 60_000, lastTickAt: 120_000, lastCause: 'bar', coalescedCount: 1, barCount: 2, asOfSeq: 3 });
+  expect(state).toMatchObject({ status: 'running', nextAt: 180_000, lastTickAt: 120_000, lastCause: 'bar', coalescedCount: 1, barCount: 2, asOfSeq: 3 });
 });
 
 it('ignores a duplicate or late tick instead of double counting', () => {
@@ -36,7 +36,7 @@ it('lets a coalesced event update only the count', () => {
     clockStarted(1, 60_000), clockTick(2, 60_000, { cause: 'bar', barCount: 1 }),
     ev(3, 'clock/coalesced', { at: 90_000, scheduledAt: 90_000, cause: 'schedule', pendingCount: 3 }),
   ]);
-  expect(state).toMatchObject({ status: 'running', nextAt: 60_000, lastTickAt: 60_000, lastCause: 'bar', coalescedCount: 3, barCount: 1, asOfSeq: 3 });
+  expect(state).toMatchObject({ status: 'running', nextAt: 120_000, lastTickAt: 60_000, lastCause: 'bar', coalescedCount: 3, barCount: 1, asOfSeq: 3 });
   const afterTick = projectClock([
     clockStarted(1, 60_000), clockTick(2, 60_000, { cause: 'bar', barCount: 1 }),
     ev(3, 'clock/coalesced', { at: 90_000, scheduledAt: 90_000, cause: 'schedule', pendingCount: 3 }),
@@ -71,4 +71,12 @@ it('never turns market events into clock counts', () => {
     ev(3, 'market/observation', { venue: 'binance', instrument: 'BTCUSDT', timeframe: '1m', price: 2 }),
   ]);
   expect(state).toMatchObject({ lastTickAt: null, lastCause: null, coalescedCount: 0, barCount: 0, asOfSeq: 1 });
+});
+
+it('advances nextAt for an every schedule from the tick delivery time', () => {
+  const state = projectClock([
+    clockStarted(1, 60_000),
+    clockTick(2, 120_000, { cause: 'schedule', coalescedCount: 0, barCount: 0 }),
+  ]);
+  expect(state.nextAt).toBe(180_000);
 });
