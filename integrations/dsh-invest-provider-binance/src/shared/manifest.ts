@@ -34,6 +34,7 @@ import { connectBinanceMarkets, connectBinanceStream } from '../host/stream-driv
 import { binanceStreams } from '../host/stream.ts';
 import { createBinanceCoinmDriver, createBinanceUsdmDriver } from '../host/binance-usdm.ts';
 import { createBinanceSpotLakeDriver } from '../host/binance-spot-lake.ts';
+import { createBinanceDerivativeVolumeLookup } from '../host/binance-usdm.ts';
 import { createBinanceUsdmFunding } from '../host/binance-usdm-funding.ts';
 import { assertHttpOk } from '../host/binance-usdm.ts';
 import { binanceCoinmVenue, binanceFuturesVenue, binanceTestnetVenue, binanceVenue } from '../host/venue.ts';
@@ -395,10 +396,17 @@ function mergedLake(): LakeFacet {
         marketTypes: ['usdm'] as const,
         kinds: ['trade'] as const,
         bars: usdmBars,
+        volumeOf: createBinanceDerivativeVolumeLookup(http, 'usdm'),
         funding: createBinanceUsdmFunding(http),
       };
       const coinmBars = createBinanceCoinmDriver(http);
-      const coinm = { id: coinmBars.id, marketTypes: coinmBars.marketTypes, kinds: coinmBars.kinds, bars: coinmBars };
+      const coinm = {
+        id: coinmBars.id,
+        marketTypes: coinmBars.marketTypes,
+        kinds: coinmBars.kinds,
+        bars: coinmBars,
+        volumeOf: createBinanceDerivativeVolumeLookup(http, 'coinm'),
+      };
       return [spot, usdm, coinm];
     },
   };

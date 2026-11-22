@@ -219,7 +219,8 @@ export function NewDownloadDialog({
   const toMin = from === undefined ? undefined : formatDay(from);
 
   const selector = useMemo<SelectorInput>(() => {
-    if (selectorKind === 'rank') return { kind: 'rank', rank: Number(rankText) };
+    // 「按成交量前 N」必须显式带上排序口径：老 host 会忽略它，新 host 才按成交量排。
+    if (selectorKind === 'rank') return { kind: 'rank', rank: Number(rankText), order: 'volume' };
     if (selectorKind === 'list') return { kind: 'list', symbols: [...symbols] };
     return { kind: 'all' };
   }, [rankText, selectorKind, symbols]);

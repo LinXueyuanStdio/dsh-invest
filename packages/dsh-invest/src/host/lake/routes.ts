@@ -57,6 +57,7 @@ import { sweepCompaction } from './sweep.ts';
 import { readSettlements, removeSettlement } from './settlements.ts';
 import { listInstallations } from './installations.ts';
 import { indexSeries } from './indexer.ts';
+import { isTradableStatus } from './instrument.ts';
 import { storageSnapshot } from './storage.ts';
 import { targetEnd } from './work.ts';
 import type { SuppressionScope, SuppressionsFile } from './suppressions.ts';
@@ -154,7 +155,12 @@ export interface LakeRouteDeps {
 export type SelectorInput =
   | { readonly kind: 'list'; readonly symbols: readonly string[] }
   | { readonly kind: 'all' }
-  | { readonly kind: 'rank'; readonly rank: number };
+  | {
+    readonly kind: 'rank';
+    readonly rank: number;
+    /** 排序口径；缺省 volume（UI 的「按成交量前 N」）。 */
+    readonly order?: 'volume' | 'symbol';
+  };
 
 function queryOf(url: string | undefined): URLSearchParams {
   const index = (url ?? '').indexOf('?');
@@ -385,7 +391,7 @@ function tfsOf(raw: unknown): readonly Timeframe[] | undefined {
 const SELECTOR_INPUT_KEYS: Readonly<Record<SelectorInput['kind'], ReadonlySet<string>>> = {
   list: new Set(['kind', 'symbols']),
   all: new Set(['kind']),
-  rank: new Set(['kind', 'rank']),
+  rank: new Set(['kind', 'rank', 'order']),
 };
 
 function selectorInputOf(raw: unknown): SelectorInput | undefined {
@@ -407,7 +413,17 @@ function selectorInputOf(raw: unknown): SelectorInput | undefined {
     if (extraSelectorKey(record, kind) !== undefined) return undefined;
     const rank = integerOf(record['rank']);
     if (rank === undefined || rank <= 0) return undefined;
-    return { kind: 'rank', rank };
+    /*
+     * `order` 曾经被静默丢弃，后来矫枉过正成一律 400 —— 两种都让「按成交量前 N」
+     * 不可用。现在显式收下：volume（默认）/ symbol；旧客户端的 quoteVolume 归一成
+     * volume，别的值才 400。
+     */
+    const rawOrder = record['order'];
+    if (rawOrder !== undefined && rawOrder !== 'volume' && rawOrder !== 'symbol' && rawOrder !== 'quoteVolume') {
+      return undefined;
+    }
+    const order = rawOrder === 'symbol' ? 'symbol' : 'volume';
+    return { kind: 'rank', rank, order };
   }
   return undefined;
 }
@@ -630,12 +646,17 @@ async function symbolsOfMarket(
   venue: string,
   marketType: string,
 ): Promise<string[]> {
-  const cached = deps.cache.symbolsOf(venue, marketType);
-  if (cached.length > 0) return cached;
+  // 只列可交易标的：BREAK/退市的行会让用户选到一个注定 400 的下载。
+  const cached = deps.cache.instrumentsOf(venue, marketType)
+    .filter((instrument) => isTradableStatus(instrument.status))
+    .map((instrument) => instrument.symbol);
+  if (cached.length > 0) return [...new Set(cached)].sort(compareText);
   const driver = deps.registry.get(venue, marketType);
   if (driver === undefined) return [];
   const live = await driver.bars.listInstruments().catch(() => undefined);
-  return [...new Set((live ?? []).map((instrument) => instrument.symbol))].sort(compareText);
+  return [...new Set((live ?? [])
+    .filter((instrument) => isTradableStatus(instrument.status))
+    .map((instrument) => instrument.symbol))].sort(compareText);
 }
 
 /**

@@ -51,14 +51,14 @@ interface MarketConfig {
 }
 
 const ALL_MARKETS: readonly MarketConfig[] = [
-  { installation: 'binance:spot', allFrom: '2018-01-01', symbols: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT'], longRange: true },
-  { installation: 'binance:coinm', allFrom: '2021-01-01', symbols: ['BTCUSD_PERP', 'ETHUSD_PERP'], longRange: true },
-  { installation: 'binance:usdm', allFrom: '2021-01-01', symbols: ['BTCUSDT', 'ETHUSDT'], longRange: true },
+  { installation: 'binance:spot', allFrom: '2018-01-01', symbols: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT'], longRange: true, rank: 20 },
+  { installation: 'binance:coinm', allFrom: '2021-01-01', symbols: ['BTCUSD_PERP', 'ETHUSD_PERP'], longRange: true, rank: 20 },
+  { installation: 'binance:usdm', allFrom: '2021-01-01', symbols: ['BTCUSDT', 'ETHUSDT'], longRange: true, rank: 20 },
   { installation: 'tencent:stock', allFrom: '2024-01-01', symbols: ['000001', '000002', '600000'], longRange: true },
   { installation: 'sse:etf', allFrom: '2024-01-01', symbols: ['510300', '510500', '510050'], longRange: true },
   { installation: 'szse:etf', allFrom: '2024-01-01', symbols: ['159915', '159919'], longRange: true },
   { installation: 'eastmoney.sh.etf:etf', allFrom: '2024-01-01', symbols: ['510300', '510500'], longRange: true },
-  { installation: 'ccxt.okx:spot', allFrom: '2019-01-01', symbols: [], longRange: true },
+  { installation: 'ccxt.okx:spot', allFrom: '2019-01-01', symbols: [], longRange: true, rank: 20 },
   { installation: 'polymarket:prediction', symbols: [], longRange: false, sparse: true },
 ];
 
@@ -122,6 +122,9 @@ function buildCases(timeframes: readonly string[], config: MarketConfig, symbols
   }
   if (has('1m')) {
     cases.push({ id: 'minute-day', action: 'static', from: dayAgo(1), to: dayAgo(1), tfs: ['1m'], symbols: symbols.slice(0, 1) });
+  }
+  if (config.rank !== undefined) {
+    cases.push({ id: 'rank-volume', action: 'static', from: dayAgo(30), to: dayAgo(1), tfs: [primary], symbols: [], selector: 'rank', rank: config.rank });
   }
   cases.push(
     { id: 'latest', action: 'latest', from: dayAgo(config.sparse === true ? 7 : 30), tfs: [primary], symbols: symbols.slice(0, 1) },
@@ -188,7 +191,7 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
         // 立即核对「提交的就是我填的」：日期/周期/标的由 host 冻结在 Intent 里。
         expect(facts.tfs.length).toBeGreaterThan(0);
         // 提交的就是我选的那几只：少一只等于这条用例没测到「多标的」。
-        expect(facts.selector.symbols.length).toBe(useSymbols.length);
+        expect(facts.selector.symbols.length).toBe(spec.selector === 'rank' ? (spec.rank ?? 20) : useSymbols.length);
         submitted.push({ market: config.installation, c: { ...spec, symbols: useSymbols }, id, symbols: facts.selector.symbols, tfs: facts.tfs });
         console.info(`[dl2] ${config.installation} ${spec.id} -> ${id} (${facts.selector.symbols.length} symbols × ${facts.tfs.join('+')})`);
       }

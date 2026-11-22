@@ -302,6 +302,8 @@ export interface LakeCache {
   findInstrument(venue: string, symbol: string, marketType?: string): InstrumentFile | undefined;
   /** 名录刷新：按 (venue, marketType, symbol) upsert，整批一个事务。 */
   replaceInstruments(instruments: readonly InstrumentFile[], fetchedAt: number): void;
+  /** 删掉该市场里本轮目录没有的标的（退市/改名留下的脏行）。 */
+  pruneInstruments(venue: string, marketType: string, keepIds: readonly string[]): void;
   close(): void;
 }
 

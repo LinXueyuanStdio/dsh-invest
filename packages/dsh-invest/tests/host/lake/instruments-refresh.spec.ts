@@ -137,6 +137,27 @@ describe('lake instruments refresh', () => {
     expect(cacheAt(at).instrumentCount()).toBe(3);
   });
 
+  it('刷新后删掉本轮目录没有的旧标的（退市/改名不留脏行）', async () => {
+    const at = await freshRoot();
+    const cache = cacheAt(at);
+    cache.replaceInstruments([
+      instrument('binance', 'spot', 'OLDUSDT'),
+      instrument('binance', 'spot', 'BTCUSDT'),
+    ], 1);
+    expect(cache.symbolsOf('binance', 'spot')).toEqual(['BTCUSDT', 'OLDUSDT']);
+
+    const spot = driverOf('binance', 'spot', [instrument('binance', 'spot', 'BTCUSDT')]);
+    const refresher = createInstrumentRefresher({
+      root: at,
+      cache: () => cacheAt(at),
+      registry: registryOf([spot]),
+      now: () => NOW,
+      warn: () => {},
+    });
+    await refresher.maybeRefresh(true);
+    expect(cacheAt(at).symbolsOf('binance', 'spot')).toEqual(['BTCUSDT']);
+  });
+
   it('TTL：未到期直接跳过，到期/force 才再问上游', async () => {
     const at = await freshRoot();
     const list = vi.fn(async () => [instrument('fake', 'spot', 'AAA')]);

@@ -9,6 +9,7 @@
  */
 
 import type { Bar, BarPage, BarRequest, BarSource, FetchJson, InstrumentFile } from 'dsh-invest';
+import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
 import { SPOT_DATA_BASE } from '../shared/descriptor.ts';
 import { assertHttpOk, classifyBinanceError, toBar } from './binance-usdm.ts';
 import { instrumentFileOf, TF_MS, type Timeframe } from './lake-types.ts';
@@ -84,6 +85,8 @@ export interface BinanceSpotLakeDriverLike {
   readonly marketTypes: readonly ['spot'];
   readonly kinds: readonly ['trade'];
   readonly bars: BarSource;
+  /** 现货的 24h 报价成交量；`rank` 选择器按它排序。 */
+  readonly volumeOf?: VolumeOf;
 }
 
 /**
@@ -145,5 +148,11 @@ export function createBinanceSpotLakeDriver(
     classifyError: classifyBinanceError,
   };
 
-  return { id: 'binance', marketTypes: ['spot'], kinds: ['trade'], bars };
+  return {
+    id: 'binance',
+    marketTypes: ['spot'],
+    kinds: ['trade'],
+    bars,
+    volumeOf: createVolumeLookup(http, `${SPOT_DATA_BASE}/api/v3/ticker/24hr`, now),
+  };
 }

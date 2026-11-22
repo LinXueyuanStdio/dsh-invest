@@ -57,6 +57,9 @@ export interface DownloadCase {
   readonly symbols: readonly string[];
   /** 至少要有几个标的（目录太小时跳过）。 */
   readonly minSymbols?: number;
+  /** `rank` 走服务端的「按成交量前 N」，不用标的弹窗。 */
+  readonly selector?: 'rank';
+  readonly rank?: number;
 }
 
 /** 默认超时：湖的调度器一拍 60s，一批 50 个请求。 */
@@ -251,15 +254,22 @@ export async function submitCase(
   await setDate(dialog, 'downloads-new-to-date', spec.action === 'static' ? spec.to : undefined);
   console.info('[dl2]   to set');
 
-  // 默认 selector 是 all；这里一律走 list，标的从目录里挑。
-  await dialog.locator('[data-action="selector-list"]').click({ timeout: 15_000 });
-  console.info('[dl2]   selector=list');
-  await dialog.locator('[data-action="pick-symbols"]').click({ timeout: 15_000 });
-  console.info('[dl2]   picker clicked');
-  await expect(page.getByTestId('downloads-symbol-dialog')).toBeVisible({ timeout: 20_000 });
-  const symbols = await chooseSymbols(page, spec.symbols, spec.minSymbols ?? 1);
-  console.info(`[dl2]   symbols picked: ${symbols.join(',')}`);
-  expect(symbols.length).toBeGreaterThanOrEqual(spec.minSymbols ?? 1);
+  if (spec.selector === 'rank') {
+    // 用户的原话：「按成交量前 N · 100」。走服务端解析，不在标的弹窗里挑。
+    await dialog.locator('[data-action="selector-rank"]').click({ timeout: 15_000 });
+    await dialog.getByTestId('downloads-new-rank').fill(String(spec.rank ?? 20));
+    console.info(`[dl2]   selector=rank ${String(spec.rank ?? 20)}`);
+  } else {
+    // 默认 selector 是 all；这里走 list，标的从目录里挑。
+    await dialog.locator('[data-action="selector-list"]').click({ timeout: 15_000 });
+    console.info('[dl2]   selector=list');
+    await dialog.locator('[data-action="pick-symbols"]').click({ timeout: 15_000 });
+    console.info('[dl2]   picker clicked');
+    await expect(page.getByTestId('downloads-symbol-dialog')).toBeVisible({ timeout: 20_000 });
+    const symbols = await chooseSymbols(page, spec.symbols, spec.minSymbols ?? 1);
+    console.info(`[dl2]   symbols picked: ${symbols.join(',')}`);
+    expect(symbols.length).toBeGreaterThanOrEqual(spec.minSymbols ?? 1);
+  }
 
   if (spec.action !== 'static') {
     await dialog.locator(`[data-action="action-${spec.action}"]`).click();
