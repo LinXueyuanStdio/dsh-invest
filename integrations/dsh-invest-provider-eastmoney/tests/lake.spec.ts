@@ -64,7 +64,7 @@ describe('createEastmoneyEtfDriver', () => {
     // 湖只回填日线；/markets 从这里读周期。
     expect(driver.timeframes).toEqual(['1d']);
     expect(marketOfDriver(driver, 'etf').timeframes).toEqual(['1d']);
-    expect(driver.limits.weightPerMinute).toBe(60);
+    expect(driver.limits.weightPerMinute).toBe(30);
   });
 
   it('同一代码在不同 venue 的 lake 身份不串', async () => {

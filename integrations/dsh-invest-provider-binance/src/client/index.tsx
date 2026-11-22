@@ -127,7 +127,7 @@ function BinanceTicket(props: TicketUiProps): ReactElement {
     };
   });
   return (
-    <div data-executor-ui="binance" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6 }}>
+    <div data-executor-ui="binance" data-executor-ui-slot="ticket" style={{ display: 'grid', gap: 6, minWidth: 0 }}>
       <BinanceHeader label={props.account.label} kind={model.kind} equity={props.account.equity} currency={props.account.currency} copy={copyOf(props.t?.locale)} />
       <Ticket
         t={props.t ?? translatorFor('zh')}
@@ -137,6 +137,7 @@ function BinanceTicket(props: TicketUiProps): ReactElement {
         {...(props.position === undefined ? {} : { position: props.position })}
         {...(props.disabled === undefined ? {} : { disabled: props.disabled })}
         {...(props.loadBook === undefined ? {} : { loadBook: props.loadBook })}
+        {...(props.onPickSymbol === undefined ? {} : { onPickSymbol: props.onPickSymbol })}
         onChange={setDraft}
         onSubmit={(call) => { props.submit({ actionName: call.name, args: call.args as Readonly<Record<string, unknown>> }); }}
       />

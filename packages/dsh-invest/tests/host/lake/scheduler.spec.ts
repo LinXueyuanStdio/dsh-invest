@@ -134,6 +134,8 @@ function schedulerOf(
     completions: () => readCompletions(root),
     attempts: () => readAttempts(root),
     now: () => NOW,
+    // 测试里不真的等 slot；要验间隔的用例自己注入记录型 sleep。
+    sleep: async () => {},
     ...overrides,
   });
 }
@@ -297,6 +299,21 @@ describe('lake scheduler', () => {
 
     await scheduler.tick();
     expect((await readSettlements(root))?.items['in_1']?.status).toBe('done');
+  });
+
+  it('按权重把请求摊平：相邻请求之间等一个 slot，而不是开头一起打出去', async () => {
+    const sleeps: number[] = [];
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, weightPerMinute: 20 }),
+      fileOf(intent({ selector: { kind: 'list', symbols: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT'], frozen: true } })),
+      { sleep: async (ms) => { sleeps.push(ms); } },
+    );
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(3);
+    // 20/min ⇒ 3 秒一个 slot；第 2、3 个请求各等一次。
+    expect(sleeps).toEqual([3000, 3000]);
   });
 
   it('权重配额耗尽的市场本轮跳过，另一个市场照常执行且不占 perTick', async () => {

@@ -162,7 +162,8 @@ export function createEastmoneyEtfDriver(
     kinds: ['trade'],
     timeframes: ['1d'],
     calendar: LAKE_CALENDAR,
-    limits: { weightPerMinute: 60, cost: () => 1 },
+    // 东财没有配额文档，push2 对突发很敏感；30/min（2 秒一个）。
+    limits: { weightPerMinute: 30, cost: () => 1 },
 
     async listInstruments(): Promise<readonly InstrumentFile[]> {
       const instruments = await fetchCatalog(venue, http);

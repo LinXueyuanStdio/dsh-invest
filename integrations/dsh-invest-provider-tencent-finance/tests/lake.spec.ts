@@ -57,7 +57,7 @@ describe('createTencentStockDriver', () => {
     // 湖只回填日线；/markets 从 driver 读周期，不能显示核心默认的 11 档。
     expect(driver.timeframes).toEqual(['1d']);
     expect(marketOfDriver(driver, 'stock').timeframes).toEqual(['1d']);
-    expect(driver.limits.weightPerMinute).toBe(30);
+    expect(driver.limits.weightPerMinute).toBe(20);
     expect(driver.limits.cost(request)).toBe(1);
   });
 
