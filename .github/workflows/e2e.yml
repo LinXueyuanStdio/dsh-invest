@@ -77,6 +77,9 @@ jobs:
               // 合并推送：起一个只数 CONNECT 的本地代理，证明宿主只挂一条上游连接。
               { id: "stream", path: "e2e/stream", needs: [] },
               { id: "ccxt", path: "e2e/ccxt", needs: [] },
+              // 下载链路的全形状：代表执行器的 1 年 / 全史 / 6 个月 / 多周期 / 多标的。
+              // 默认矩阵只用 binance 公网 + ccxt mock 两个市场；DSH_E2E_DOWNLOAD_MARKETS 可扩。
+              { id: "downloads", path: "e2e/downloads", needs: [] },
               // 首页:发现页卡片网格/详情栈/布局/搜索,与首次引导。都不需要凭据。
               { id: "home", path: "e2e/home", needs: [] },
               { id: "onboarding", path: "e2e/onboarding", needs: [] },

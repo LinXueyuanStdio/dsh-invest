@@ -91,15 +91,24 @@ class MockExchange {
   amountToPrecision(_symbol, amount) { return String(amount); }
   priceToPrecision(_symbol, price) { return String(price); }
 
+  /*
+   * 从 `since` 开始生成一页（最多 500 根），而不是永远只给「现在往前 500 根」。
+   *
+   * 湖的下载要从 2019 年补到现在：只回最近一页的话，历史窗口全是空页，覆盖永远
+   * 推进不到过去 —— E2E 里表现为「下载全部历史」一直重试。`since` 缺省时保持
+   * 原来的形状（最近一页，图表故事依赖它）。
+   */
   async fetchOHLCV(symbol, timeframe = '1h', since, limit = 200) {
     const step = TF_MS[timeframe] ?? 3_600_000;
     const count = Math.min(Number(limit) || 200, 500);
     const end = Math.floor(Date.now() / step) * step;
-    const start = end - (count - 1) * step;
+    const latestStart = end - (count - 1) * step;
+    const start = since === undefined
+      ? latestStart
+      : Math.min(Math.floor(since / step) * step, latestStart);
     const base = priceOf(symbol);
-    const skip = since === undefined ? 0 : Math.max(0, Math.ceil((since - start) / step));
     const rows = [];
-    for (let index = skip; index < count; index += 1) {
+    for (let index = 0; index < count; index += 1) {
       const time = start + index * step;
       const wave = Math.sin(index / 7) * 0.01;
       const open = base * (1 + wave);
