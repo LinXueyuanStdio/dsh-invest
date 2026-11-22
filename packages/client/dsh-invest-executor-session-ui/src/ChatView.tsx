@@ -882,14 +882,14 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const visible = remote ? rows : rows.slice(-visibleCount);
   const lastVisibleId = visible.at(-1)?.id;
   const turnOutline = view.turns ?? [];
-  const jumpToTurn = async (turn: number, startSeq: number): Promise<void> => {
+  const jumpToTurn = async (turn: number, anchorSeq: number): Promise<void> => {
     const node = scroll.current;
     if (node === null) return;
     const find = (): HTMLElement | null => node.querySelector<HTMLElement>(`[data-chat-turn-key="${turn}"]`);
     let row = find();
     if (row === null && chatHistory !== undefined) {
       setJumpingTurn(turn);
-      await chatHistory.loadThrough(startSeq);
+      await chatHistory.loadThrough(anchorSeq);
       await new Promise<void>((resolve) => {
         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { resolve(); });
         else window.setTimeout(resolve, 0);
@@ -1370,7 +1370,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
                 onPointerEnter={() => { setPreviewTurn(turn.turn); }}
                 onFocus={() => { setPreviewTurn(turn.turn); }}
                 onBlur={() => { setPreviewTurn(null); }}
-                onClick={() => void jumpToTurn(turn.turn, turn.startSeq)}
+                onClick={() => void jumpToTurn(turn.turn, turn.anchorSeq)}
               />
             ))}
           </div>

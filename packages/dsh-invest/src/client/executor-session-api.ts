@@ -1,4 +1,4 @@
-import type { ActionCall, ExecutorBacktestCreateInput, ExecutorHistoryPage, ExecutorHistoryRequest, ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ActionCall, ExecutorBacktestCreateInput, ExecutorHistoryPage, ExecutorHistoryRequest, ExecutorJournalFrame, ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { withSessionHeader } from './session.ts';
 
@@ -145,4 +145,54 @@ export function submitExecutorSessionAction(executorSessionId: string, action: A
       ...(action.rationale === undefined ? {} : { rationale: action.rationale }),
     }),
   });
+}
+
+
+export interface ExecutorJournalHandlers {
+  onFrame(frame: ExecutorJournalFrame): void;
+  onError?(error: Error): void;
+}
+
+/** Follow the opened/entry journal; reconnects are the caller's policy. */
+export function subscribeExecutorJournal(
+  executorSessionId: string,
+  fromSeq: number,
+  handlers: ExecutorJournalHandlers,
+): () => void {
+  const controller = new AbortController();
+  let stopped = false;
+  void (async () => {
+    try {
+      const response = await fetch(`${BASE}/${encodeURIComponent(executorSessionId)}/journal?fromSeq=${String(fromSeq)}`, {
+        headers: withSessionHeader(),
+        signal: controller.signal,
+      });
+      if (!response.ok || response.body === null) throw new Error(`executor-journal-http-${String(response.status)}`);
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        for (;;) {
+          const boundary = buffer.indexOf('\n\n');
+          if (boundary < 0) break;
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const data = frame.split('\n').find((line) => line.startsWith('data: '));
+          if (data === undefined) continue;
+          handlers.onFrame(JSON.parse(data.slice('data: '.length)) as ExecutorJournalFrame);
+        }
+      }
+      if (!stopped) throw new Error('executor-journal-closed');
+    } catch (error) {
+      if (stopped || controller.signal.aborted) return;
+      handlers.onError?.(error instanceof Error ? error : new Error(String(error)));
+    }
+  })();
+  return () => {
+    stopped = true;
+    controller.abort();
+  };
 }
