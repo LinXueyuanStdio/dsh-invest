@@ -98,7 +98,8 @@ describe('动作页签', () => {
     expect(tree.query('[data-section="stats"]')).not.toBeNull();
     expect(tree.query('[data-section="events"]')).not.toBeNull();
     expect(tree.query('[data-section="latency"]')).not.toBeNull();
-    expect(tree.query('[data-latency-chart]')).not.toBeNull();
+    expect(tree.queryAll('[data-donut]')).toHaveLength(4);
+    expect(tree.query('[data-donut="耗时统计"]')).not.toBeNull();
     expect(tree.text()).toContain('数据统计');
     expect(tree.text()).toContain('上下文事件');
     expect(tree.query('[data-catalog-group]')).toBeNull();

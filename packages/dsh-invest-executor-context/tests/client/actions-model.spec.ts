@@ -9,6 +9,7 @@ import {
   actionStatsOf,
   filterCatalog,
   filterTraces,
+  latencySlicesOf,
   schemaParamsOf,
   traceStatsOf,
 } from '../../src/client/actions-model.ts';
@@ -69,6 +70,21 @@ describe('actions model', () => {
       { ...base, outcome: 'rejected', ms: 20 },
       { ...base, outcome: 'failed', ms: 30 },
     ])).toMatchObject({ total: 3, ok: 1, rejected: 1, failed: 1, averageMs: 20, maxMs: 30 });
+  });
+
+  test('latency slices aggregate by action and fold the tail', () => {
+    const base = { meta: false, argKeys: [] };
+    const traces = [
+      { ...base, at: 1, action: 'a.one', outcome: 'ok' as const, ms: 100 },
+      { ...base, at: 2, action: 'a.one', outcome: 'ok' as const, ms: 50 },
+      { ...base, at: 3, action: 'b.two', outcome: 'ok' as const, ms: 90 },
+      { ...base, at: 4, action: 'c.three', outcome: 'ok' as const, ms: 10 },
+    ];
+    expect(latencySlicesOf(traces, 2)).toEqual([
+      { action: 'a.one', calls: 2, totalMs: 150, avgMs: 75, maxMs: 100 },
+      { action: '', calls: 2, totalMs: 100, avgMs: 50, maxMs: 90 },
+    ]);
+    expect(latencySlicesOf(traces, 3)).toHaveLength(3);
   });
 
   test('trace issues keep rejected and failed', () => {
