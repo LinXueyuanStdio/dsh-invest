@@ -49,6 +49,12 @@ export interface DatasetStoreOptions {
   readonly lastTtlMs?: number;
   /** 旧值最多保留多少个 key；缺省 50。 */
   readonly maxKeys?: number;
+  /** 浏览器快照存储；缺省 localStorage，`null` 关闭（测试/隐私模式）。 */
+  readonly storage?: DatasetSnapshotStorage | null;
+  /** 快照写回延迟（毫秒）；缺省 250，测试可设 0。 */
+  readonly snapshotDelayMs?: number;
+  /** 快照 TTL；缺省 24h。 */
+  readonly snapshotTtlMs?: number;
   /** 时钟（测试注入）；缺省 `Date.now`。 */
   readonly now?: () => number;
 }
@@ -131,15 +137,52 @@ function keyOf(dataset: string, params: unknown): string {
  * @param options - 推送面、宽限/旧值参数与时钟。
  * @returns 订阅面。
  */
+/**
+ * 浏览器侧 dataset 快照缓存的上限。
+ *
+ * 行情页/首页的卡片在页面刷新后要等 WS 首帧；首页卡片走的是宿主缓存，dataset 没有。
+ * 这里把最后一帧写进 localStorage，`peek` 先给旧值，首帧到了再覆盖。缓存是加速层：
+ * 读/写失败都静默，不改变 store 的任何语义。
+ */
+const SNAPSHOT_PREFIX = 'dsh-invest:dataset:v1:';
+const SNAPSHOT_TTL_MS = 24 * 60 * 60 * 1000;
+const SNAPSHOT_MAX_BYTES = 256 * 1024;
+const SNAPSHOT_MAX_KEYS = 40;
+const SNAPSHOT_DELAY_MS = 250;
+
+/** localStorage 的最小面（测试注入用）。 */
+export interface DatasetSnapshotStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+  readonly length: number;
+  key(index: number): string | null;
+}
+
+/** 默认不碰 localStorage：测试/无 DOM 环境返回 undefined。 */
+function defaultSnapshotStorage(): DatasetSnapshotStorage | undefined {
+  try {
+    const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+    if (env?.['VITEST'] === 'true') return undefined;
+    const storage = (globalThis as { localStorage?: DatasetSnapshotStorage }).localStorage;
+    return storage === undefined ? undefined : storage;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   const stream = options.stream;
   const graceMs = options.graceMs ?? 1_000;
   const lastTtlMs = options.lastTtlMs ?? 30_000;
   const maxKeys = options.maxKeys ?? 50;
   const now = options.now ?? (() => Date.now());
+  const storage = options.storage === null ? undefined : (options.storage ?? defaultSnapshotStorage());
 
   const entries = new Map<string, Entry>();
   let disposed = false;
+  const pendingSnapshots = new Map<string, { event: DatasetEvent; savedAt: number }>();
+  let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** 停宽限计时器（幂等）。 */
   const cancelRelease = (entry: Entry): void => {
@@ -149,6 +192,112 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
 
   /** 没有需求（listener）也没有句柄的条目。 */
   const idle = (entry: Entry): boolean => entry.consumers.size === 0 && entry.handle === undefined;
+
+  /** 读一份快照；过期、坏形状、超限都按没有处理。 */
+  const readSnapshot = (key: string): { event: DatasetEvent; savedAt: number } | undefined => {
+    if (storage === undefined) return undefined;
+    let raw: string | null;
+    try {
+      raw = storage.getItem(`${SNAPSHOT_PREFIX}${key}`);
+    } catch {
+      return undefined;
+    }
+    if (raw === null) return undefined;
+    try {
+      const parsed = JSON.parse(raw) as {
+        data?: unknown;
+        asOf?: unknown;
+        savedAt?: unknown;
+        stale?: unknown;
+        source?: unknown;
+        degraded?: unknown;
+      };
+      if (typeof parsed.savedAt !== 'number' || !Number.isFinite(parsed.savedAt)) return undefined;
+      const ttl = options.snapshotTtlMs ?? SNAPSHOT_TTL_MS;
+      if (now() - parsed.savedAt >= ttl) {
+        try { storage.removeItem(`${SNAPSHOT_PREFIX}${key}`); } catch { /* ignore */ }
+        return undefined;
+      }
+      if (typeof parsed.asOf !== 'number' || !Number.isFinite(parsed.asOf)) return undefined;
+      if (!('data' in parsed) || parsed.data === undefined) return undefined;
+      return {
+        event: {
+          data: parsed.data,
+          asOf: parsed.asOf,
+          ...(parsed.stale === true ? { stale: true as const } : {}),
+          ...(typeof parsed.source === 'string' ? { source: parsed.source } : {}),
+          ...(parsed.degraded === true ? { degraded: true as const } : {}),
+        },
+        savedAt: parsed.savedAt,
+      };
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** 清掉过期/超额的快照，给新条目腾位置。 */
+  const pruneSnapshots = (): void => {
+    if (storage === undefined) return;
+    const ttl = options.snapshotTtlMs ?? SNAPSHOT_TTL_MS;
+    const max = Math.max(1, SNAPSHOT_MAX_KEYS);
+    const rows: Array<{ key: string; savedAt: number }> = [];
+    try {
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index);
+        if (key === null || !key.startsWith(SNAPSHOT_PREFIX)) continue;
+        let savedAt = 0;
+        try {
+          const parsed = JSON.parse(storage.getItem(key) ?? '') as { savedAt?: unknown };
+          savedAt = typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt) ? parsed.savedAt : 0;
+        } catch { /* 坏条目按最旧处理 */ }
+        if (savedAt > 0 && now() - savedAt >= ttl) {
+          storage.removeItem(key);
+          index -= 1;
+          continue;
+        }
+        rows.push({ key, savedAt });
+      }
+      rows.sort((left, right) => left.savedAt - right.savedAt);
+      while (rows.length >= max) {
+        const oldest = rows.shift();
+        if (oldest === undefined) break;
+        storage.removeItem(oldest.key);
+      }
+    } catch {
+      /* 存储不可用：缓存关闭，不影响读 */
+    }
+  };
+
+  const flushSnapshots = (): void => {
+    snapshotTimer = undefined;
+    if (storage === undefined || pendingSnapshots.size === 0) return;
+    const batch = [...pendingSnapshots.entries()];
+    pendingSnapshots.clear();
+    pruneSnapshots();
+    for (const [key, entry] of batch) {
+      const payload = JSON.stringify({
+        data: entry.event.data,
+        asOf: entry.event.asOf,
+        ...(entry.event.stale === true ? { stale: true } : {}),
+        ...(entry.event.source === undefined ? {} : { source: entry.event.source }),
+        ...(entry.event.degraded === true ? { degraded: true } : {}),
+        savedAt: entry.savedAt,
+      });
+      if (payload.length > SNAPSHOT_MAX_BYTES) continue;
+      try {
+        storage.setItem(`${SNAPSHOT_PREFIX}${key}`, payload);
+      } catch {
+        try { storage.removeItem(`${SNAPSHOT_PREFIX}${key}`); } catch { /* ignore */ }
+      }
+    }
+  };
+
+  const scheduleSnapshot = (key: string, event: DatasetEvent): void => {
+    if (storage === undefined || disposed) return;
+    pendingSnapshots.set(key, { event, savedAt: now() });
+    if (snapshotTimer !== undefined) return;
+    snapshotTimer = setTimeout(flushSnapshots, options.snapshotDelayMs ?? SNAPSHOT_DELAY_MS);
+  };
 
   /** 旧值缺失或已过 `lastTtlMs`。 */
   const expired = (entry: Entry): boolean =>
@@ -187,6 +336,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     if (maxKeys <= 0 || lastTtlMs <= 0) return;
     entry.last = event;
     entry.lastAt = now();
+    scheduleSnapshot(key, event);
 
     // 先清过期的，再按数量淘汰最旧的：两个上限各自记账会让「过期但没被 peek」的
     // 条目永久占住 maxKeys 的名额。
@@ -301,6 +451,13 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       entry.consumers.add(consumer);
       // 宽限内回来：撤掉退订计时器，继续用原句柄。
       cancelRelease(entry);
+      if (entry.last === undefined) {
+        const cached = readSnapshot(key);
+        if (cached !== undefined) {
+          entry.last = cached.event;
+          entry.lastAt = cached.savedAt;
+        }
+      }
       if (entry.handle === undefined) {
         openHandle(key, entry);
       } else if (onStatus !== undefined) {
@@ -327,7 +484,16 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
       if (disposed) return undefined;
       const key = keyOf(dataset, normalizeParams(params));
       const entry = entries.get(key);
-      if (entry === undefined || entry.last === undefined) return undefined;
+      if (entry === undefined) {
+        return readSnapshot(key)?.event;
+      }
+      if (entry.last === undefined) {
+        const cached = readSnapshot(key);
+        if (cached === undefined) return undefined;
+        entry.last = cached.event;
+        entry.lastAt = cached.savedAt;
+        return cached.event;
+      }
       if (expired(entry)) {
         dropLast(key, entry);
         return undefined;
@@ -342,6 +508,9 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
     dispose() {
       if (disposed) return;
       disposed = true;
+      if (snapshotTimer !== undefined) clearTimeout(snapshotTimer);
+      snapshotTimer = undefined;
+      flushSnapshots();
       for (const entry of entries.values()) {
         cancelRelease(entry);
         stopHandle(entry);
