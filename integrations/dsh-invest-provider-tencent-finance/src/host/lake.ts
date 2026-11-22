@@ -120,6 +120,14 @@ function instrumentOf(instrument: TencentInstrument): InstrumentFile | undefined
 export function classifyTencentLakeError(error: unknown): VenueErrorKind {
   const status = statusOf(error);
   if (status === 429) return { kind: 'rate-limit', retryAfterMs: 60_000 };
+  /*
+   * 腾讯的 WAF 用 501/403/412 挡入口（不是服务端 5xx）。实测连续取几十个窗口后
+   * 就整段 501，连 curl 都一起挡；按 transient 每拍重试只会把封禁拖长。按限流
+   * 长退避 5 分钟，等 WAF 放行再继续。
+   */
+  if (status === 403 || status === 412 || status === 501) {
+    return { kind: 'rate-limit', retryAfterMs: 300_000 };
+  }
   if (status !== undefined && status >= 500) return { kind: 'transient' };
   if (error instanceof Error && /超时|timeout|ECONN|ENOTFOUND|EAI_AGAIN|fetch failed|socket/i.test(error.message)) {
     return { kind: 'transient' };
@@ -141,8 +149,8 @@ export function createTencentStockDriver(http: FetchJson, now: () => number = Da
     // 湖只回填日线；UI 的 /markets 从这里读周期，不能让它以为 11 档都能采。
     timeframes: ['1d'],
     calendar: LAKE_CALENDAR,
-    // 借用端点,没有公开配额:按 1 请求/秒保守估计。
-    limits: { weightPerMinute: 60, cost: () => 1 },
+    // WAF 在几十个窗口后会回 501，按 2 秒 1 个请求保守估计。
+    limits: { weightPerMinute: 30, cost: () => 1 },
 
     async listInstruments(): Promise<readonly InstrumentFile[]> {
       const instruments = await fetchCatalog(http);

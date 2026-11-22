@@ -57,7 +57,7 @@ describe('createTencentStockDriver', () => {
     // 湖只回填日线；/markets 从 driver 读周期，不能显示核心默认的 11 档。
     expect(driver.timeframes).toEqual(['1d']);
     expect(marketOfDriver(driver, 'stock').timeframes).toEqual(['1d']);
-    expect(driver.limits.weightPerMinute).toBe(60);
+    expect(driver.limits.weightPerMinute).toBe(30);
     expect(driver.limits.cost(request)).toBe(1);
   });
 
@@ -198,10 +198,13 @@ describe('fetchBars', () => {
 });
 
 describe('classifyTencentLakeError', () => {
-  it('429 → rate-limit,5xx/超时 → transient,其余 fatal', () => {
+  it('429/501/403/412 → rate-limit,其余 5xx/超时 → transient,其余 fatal', () => {
     const driver = createTencentStockDriver(catalogHttp());
     expect(driver.classifyError(Object.assign(new Error('x'), { status: 429 })))
       .toEqual({ kind: 'rate-limit', retryAfterMs: 60_000 });
+    // WAF 挡入口：按限流长退避，别每拍重试把封禁拖长。
+    expect(driver.classifyError(Object.assign(new Error('x'), { status: 501 })))
+      .toEqual({ kind: 'rate-limit', retryAfterMs: 300_000 });
     expect(driver.classifyError(Object.assign(new Error('x'), { status: 503 }))).toEqual({ kind: 'transient' });
     expect(driver.classifyError(new Error('上游请求超时(10000ms)'))).toEqual({ kind: 'transient' });
     expect(driver.classifyError(new Error('坏形状'))).toEqual({ kind: 'fatal' });
