@@ -4006,6 +4006,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       async submit(id, call) { return (await executorApiFor(root, id)).submit(id, call); },
       async *eventStream(id, fromSeq) { yield* (await executorApiFor(root, id)).eventStream(id, fromSeq); },
+      async *journal(id, fromSeq) { yield* (await executorApiFor(root, id)).journal(id, fromSeq); },
     };
   };
   /* v8 ignore stop */
