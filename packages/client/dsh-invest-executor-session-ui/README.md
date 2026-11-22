@@ -122,6 +122,9 @@ ctx.effect(() => registerExecutorSessionTab({
 - 所有顶层选择器以 `.dsh-invest-executor-session*` 开头；`.dsh-invest-executor-session` 是 `container-type: inline-size` 容器，响应式只允许 `@container`，`@media` 只用于 `prefers-reduced-motion`。
 - 组件内的 `useState` 只放视觉态（菜单开合、`ChatView` 的 `visibleCount`、`RecordsView` 的分页窗口、`SessionShell` 的订单/成交筛选草稿与 `ticketSeed`）；跨组件或需要回放的 UI 状态必须进 reducer。
 - 底部 composer（`.dsh-invest-executor-session-dock`）只用 1px 边框、圆角与背景，**不画外阴影**；原来的 `--ex-shadow` 已删除。
+- `ChatView` 有两套数据源：`chatHistory` 存在时只渲染页面级 history store 已加载的窗口（不再本地切 8 条），历史控制五态为 `more / loading / processing / error / start`；缺省时保留旧的本地分页，供未迁移的局部 surface 使用。
+- 页面级 history store 跨 ChatView 卸载存活；切模式/账户/视图页签不丢窗口。历史请求只允许一页在飞，请求前抓 `[data-chat-anchor-key]` 的语义锚点，消费后恢复 scrollTop；向上滚动距顶两个视口高度、停留 500ms 才预取。
+- 一轮以 `turn/end` 收口后自动折叠；整轮控制展开后只显示分类组头（不直接铺过程行），组头再用 grid-rows 过渡展开。审批/用户/错误/high 行永远在折叠外。关闭整轮会清掉该轮组头的手动展开态。
 - **记录页从新到旧**。`RecordsView` 首屏就自动放一页（`RECORD_PAGE_SIZE`，默认 20），距底 `RECORD_PREFETCH_PX`（240px）内预加载下一页，内容撑不满一屏时自动补页，滚到底继续逐页追加到「已加载全部」。切 tab / 账户 / 任一过滤器都回到第一页顶部。过滤器候选取自**账户作用域内的全部记录**，不是当前页；没有 `time` 的行在选了日期时被排除。
 
 ## 已知限制与后续

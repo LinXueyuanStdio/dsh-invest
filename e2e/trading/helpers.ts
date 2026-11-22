@@ -684,3 +684,40 @@ export async function seedJsonlSession(page: Page, name: string, slugPrefix: str
     return { strategyId, executorSessionId, agentSessionId };
   }, { name, slugPrefix, token });
 }
+
+/**
+ * Append deterministic events to a JSONL executor session for history-paging
+ * stories. The host reads the file on the next snapshot; call this before
+ * navigating to the session page.
+ */
+export async function appendJsonlSessionEvents(
+  executorSessionId: string,
+  events: readonly { readonly type: string; readonly data: Record<string, unknown> }[],
+): Promise<void> {
+  const workspace = process.env['DSH_E2E_WORKSPACE'];
+  if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
+  const { appendFileSync, readdirSync, statSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const root = join(workspace, '.dsh-invest', 'executor-sessions');
+  const walk = (dir: string, found: string[] = []): string[] => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path, found);
+      else if (entry.isFile() && entry.name === 'session.v1.jsonl' && path.includes(executorSessionId)) found.push(path);
+    }
+    return found;
+  };
+  const file = walk(root).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+  if (file === undefined) throw new Error(`no session.v1.jsonl for ${executorSessionId}`);
+  let seq = 1;
+  try {
+    const { readFileSync } = await import('node:fs');
+    const lines = readFileSync(file, 'utf8').trim().split('\n');
+    const last = JSON.parse(lines.at(-1) ?? '{}') as { seq?: number };
+    seq = typeof last.seq === 'number' ? last.seq : 0;
+  } catch { /* start after header */ }
+  const now = Date.now();
+  appendFileSync(file, events.map((event, index) => JSON.stringify({
+    type: event.type, data: event.data, seq: seq + index + 1, time: now + index,
+  })).join('\n') + '\n');
+}
