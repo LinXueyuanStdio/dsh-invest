@@ -15,6 +15,8 @@
 
 所以做一个执行会话页签：**同一个入口**里放「本会话 compose 动作」「全局 invest_action 目录」「本会话调试」三块。注入点固定为执行会话的 view tab，不占投资宿主的一级导航。
 
+与 spec 对齐：Compose 卡直接读 `view.actions`（也就是 `compose.actions()` 的 UI action list，保留每个 executor 的 variant，不压平），**不建第二套 action registry**；全局目录只是 `invest_action` 工具清单的只读镜像，不是可注册面。
+
 ## 2. 目标 / 非目标 / 反目标
 
 **目标**
@@ -206,10 +208,9 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 
 | 文件 | 改动 |
 |---|---|
-| `src/shared/action-catalog.ts`（新） | 路由 wire 类型、`ActionTrace`、容量/上限常量、`argKeysOf(args)`（只取键名、排序、截断） |
-| `src/host/actions/trace.ts`（新） | `createActionTraceRing({ limit })`：`record` / `list({ sessionId, limit })`；环形、新到旧、测试可注入时钟 |
-| `src/host/actions/tool.ts` | `RegisterToolOptions.trace?`；`execute` 在 `invoke` 后记录（含 `actionContextOf(exec).sessionId`、meta 判定、耗时、ok/code） |
-| `src/index.ts` | apply 里建 trace ring 与可变的 catalog face；`InvestHandlerExtras` 增加 `actionCatalog` / `actionTraces`；在 CLI `/actions*` 分支前加两条 GET 路由；tools/broker 就绪后把 face 指到 `manifest({ sessionId })` |
+| `src/host/actions/catalog.ts`（新，单文件承载） | 路由 wire 类型、`ActionTrace`、容量/上限常量、`argKeysOf`、trace ring、以及 `createActionCatalogSource()`（catalog/traces/trace/bindClientManifest） |
+| `src/host/actions/tool.ts` | `RegisterToolOptions.trace?`；`execute` 在最终结果上记录（含 sessionId、meta、耗时、outcome/code） |
+| `src/index.ts` | apply 里建 catalog source；`InvestHandlerExtras` 增加 `actionCatalog` / `actionTraces`；在 `createInvestHandler` 内按现有风格内联两条 GET 路由（CLI `/actions*` 之前）；tools/broker 就绪后绑定 manifest |
 
 - 不新增持久化、不改遥测、不动 CLI 行为。
 - 路由读取失败（没有 face）返回 host-only 降级，而不是 503；只有请求方法错误才 405。
@@ -218,9 +219,9 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 
 | 文件 | 改动 |
 |---|---|
-| `src/client/action-catalog.ts`（新） | wire 类型与 `fetchCatalog(sessionId)` / `fetchTraces(sessionId)`；同源相对路径，错误折成可读结果（不抛给渲染层） |
+| `src/client/action-catalog.ts`（新） | wire 类型与 `fetchCatalog(sessionId)` / `fetchTraces(sessionId, limit)`；同源相对路径，错误折成可读结果（不抛给渲染层） |
 | `src/client/actions-model.ts`（新） | Compose 分组（§6）、全局目录分组/搜索/过滤、痕迹筛选与展示行的纯函数；不碰 DOM、不拿翻译 |
-| `src/client/components/actions-tab.tsx`（新） | 页签布局、三块卡片、详情、状态机、轮询与刷新 |
+| `src/client/components/actions-tab.tsx`（新，单文件） | 三块卡片（Compose / 目录+详情 / 调试）与容器：取数、状态机、痕迹轮询与刷新 |
 | `src/client/index.tsx` | 第二个页签贡献；语言切换时两个页签一起重注册、一起撤销；组件身份稳定 |
 | `src/client/i18nZh/En.ts` | `executor.actions.*` 全部文案（含空态、错误、按钮、分组标题） |
 | `src/client/styles.ts` | `.dsh-invest-executor-context-actions*` 样式；容器查询；reduced-motion |
@@ -234,10 +235,9 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 
 **宿主（node）**
 
-- trace ring：容量覆盖、新到旧、session 过滤、limit 截断、`argKeys` 取动作参数顶层键（不是 `name`/`args`）且不记值/排序/截断、成功/业务拒绝/失败三种 `outcome`、meta 标记、`since`。
-- `/action-catalog`：GET/HEAD 200；POST 405；带 session 时合并客户端动作；**不带 session 时 host-only 且不读 legacy 桶**；没有 broker 时 host-only 且 `client.connected:false`；返回条目含 `example`（有 required 时）。
-- `/action-traces`：默认/上限 limit、session 过滤、空态、`since`、POST 405。
-- CLI 行为不变。
+- `catalog.ts`：`argKeys` 取动作参数顶层键（不是 `name`/`args`）且不记值/排序/截断；source 在无 session 时 host-only 且不读 bound manifest；带 session 时用 manifest；manifest 抛错回退 host-only；返回条目含 `example`；ring 容量/新到旧/session 过滤/limit/`since`；trace 委托。
+- `createInvestHandler` 内联路由：`/action-catalog` GET/HEAD 200、POST 405、session 查询、host-only 降级；`/action-traces` limit 钳制、空态、`since`；CLI `/actions` 行为不变。
+- tool：三种 `outcome`、meta、缺名、sessionId、`argKeys`。
 
 **插件（jsdom）**
 
