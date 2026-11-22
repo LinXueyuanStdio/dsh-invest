@@ -1,6 +1,6 @@
 # dsh-invest-executor-context
 
-**交易动态 + 动作**：执行会话（executor session）里的两个页签。交易动态把
+**交易动态 + 动作**：执行会话（executor session）里的两个页签。动作页签是一张**能力台账**：双线分节、左侧索引、状态印章，顶部 readiness 信号灯是唯一高光；不是一叠卡片。交易动态把
 `session.v1.jsonl` 的事件流、组合读数、持仓、委托与待审批读成一张仪表盘 —— 先看
 「发生了什么」，再看「现在有什么」；动作页签回答「这台机器现在能做什么」：本会话
 Compose 动作、`invest_action` 目录与定义、本会话 ready 的客户端动作与最近调用痕迹。
@@ -44,13 +44,13 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 
 ### 动作页签
 
-- **Compose 动作**：直接读 `ExecutorSessionView.actions`（spec 的 `compose.actions()`
+- **Compose 动作台账**：直接读 `ExecutorSessionView.actions`（spec 的 `compose.actions()`
   UI action list，保留每个 executor 的 variant）。按 executor 分组、compose 级最后；
   显示可用数、风险类、owner，展开看 `inputSchema`、capabilities 与 target。
-- **invest_action 目录**：宿主 `broker.manifest()` 的只读镜像（与 `list_actions` /
+- **invest_action 目录与规格页**：宿主 `broker.manifest()` 的只读镜像（与 `list_actions` /
   `view_action` 同一份数据），按名字前缀分组，支持名称/标题搜索与宿主/客户端筛选；
   详情给完整 schema 与按顶层 `required` 生成的示例，可复制调用 JSON。不在界面里执行。
-- **本会话调试**：执行会话绑定的 agent 会话（`view.link.sessionId`）的 ready 页面、
+- **本会话调试台账**：执行会话绑定的 agent 会话（`view.link.sessionId`）的 ready 页面、
   ready 客户端动作，以及最近的 `invest_action` 调用。痕迹每 5 秒轮询，只留参数键名，
   不留参数值；宿主重启即清空。会话未绑定时只显示 host-only 目录，不猜 ready 状态。
 
@@ -86,5 +86,5 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 - 多币种不做汇率折算，也不展示合并总额 —— 这是刻意的。
 - 待处理卡只列前 4 笔未终结委托，完整列表在「订单历史」页。
 - 调用痕迹只在内存里，宿主重启就清空；没有历史查询，也不落盘。
-- 动作页签的调试卡只描述执行会话**绑定的** agent 会话；从别的对话打开旧执行会话时，
+- 动作页签的调试台账只描述执行会话**绑定的** agent 会话；从别的对话打开旧执行会话时，
   它显示的是绑定会话的状态，不是眼前页面的。

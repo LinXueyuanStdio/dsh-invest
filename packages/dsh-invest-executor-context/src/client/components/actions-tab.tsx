@@ -1,9 +1,12 @@
 /**
- * 「动作」页签：Compose 动作、invest_action 目录、本会话调试。
+ * 「动作」页签：一张能力台账，而不是一叠卡片。
  *
  * 三块数据来自两个来源：Compose 卡直接读 `view.actions`（spec 的 compose.actions
  * 的 UI action list，不建第二套注册表）；目录与痕迹读宿主的两条只读路由。页签
  * 只在激活时挂载，痕迹每 5s 轮询，卸下即停。
+ *
+ * 视觉上刻意保持「台账」：双线分节、左侧索引、状态印章；唯一的高光是执行器
+ * readiness 信号灯。卡片式圆角容器在这里一律不用。
  *
  * @module dsh-invest-executor-context/client/components/actions-tab
  */
@@ -47,17 +50,23 @@ function text(t: Translate, key: string, params?: Record<string, string | number
   return t(key, params);
 }
 
-function SchemaBlock({ value, label }: { readonly value: unknown; readonly label: string }): ReactElement {
+function SectionHead({
+  title,
+  meta,
+}: {
+  readonly title: string;
+  readonly meta: string;
+}): ReactElement {
   return (
-    <div className="dsh-invest-executor-context-actions-schema">
-      <div className="dsh-invest-executor-context-actions-label">{label}</div>
-      <pre className="dsh-invest-executor-context-actions-pre">{JSON.stringify(value, null, 2)}</pre>
-    </div>
+    <header className="dsh-invest-executor-context-act-band-head">
+      <h3 className="dsh-invest-executor-context-act-band-title">{title}</h3>
+      <span className="dsh-invest-executor-context-act-band-meta">{meta}</span>
+    </header>
   );
 }
 
-function Chip({ children, tone }: { readonly children: string; readonly tone?: string }): ReactElement {
-  return <span className="dsh-invest-executor-context-actions-chip" data-tone={tone}>{children}</span>;
+function Tag({ children, tone }: { readonly children: string; readonly tone?: string }): ReactElement {
+  return <span className="dsh-invest-executor-context-act-tag" data-tone={tone}>{children}</span>;
 }
 
 function riskLabel(t: Translate, value: ActionView['riskClass']): string {
@@ -88,6 +97,10 @@ function linkLabel(t: Translate, status: ExecutorSessionView['link']['status']):
   return text(t, `executor.actions.link.${status}`);
 }
 
+function outcomeLabel(t: Translate, outcome: ActionTrace['outcome']): string {
+  return text(t, `executor.actions.outcome.${outcome}`);
+}
+
 function formatTime(at: number, locale: string): string {
   try {
     return new Date(at).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-US', { hour12: false });
@@ -96,17 +109,76 @@ function formatTime(at: number, locale: string): string {
   }
 }
 
-function outcomeLabel(t: Translate, outcome: ActionTrace['outcome']): string {
-  return text(t, `executor.actions.outcome.${outcome}`);
+function toneOf(group: ComposeActionGroup): string {
+  if (group.total === 0) return 'idle';
+  if (group.available === 0) return 'bad';
+  return group.available === group.total ? 'good' : 'warn';
 }
 
-function ComposeCard({
+function Mast({
   groups,
+  clientActions,
+  clientKnown,
+  view,
   t,
+  onRefresh,
 }: {
   readonly groups: readonly ComposeActionGroup[];
+  readonly clientActions: readonly ActionCatalogEntry[];
+  readonly clientKnown: boolean;
+  readonly view: ExecutorSessionView;
   readonly t: Translate;
+  onRefresh(): void;
 }): ReactElement {
+  return (
+    <header className="dsh-invest-executor-context-act-mast">
+      <div className="dsh-invest-executor-context-act-mast-lead">
+        <h2 className="dsh-invest-executor-context-act-title">{text(t, 'executor.actions.tab')}</h2>
+        <p className="dsh-invest-executor-context-act-kicker">
+          {view.link.sessionId === undefined
+            ? linkLabel(t, view.link.status)
+            : `${text(t, 'executor.actions.debug.linked')} · ${linkLabel(t, view.link.status)}`}
+        </p>
+      </div>
+      <div className="dsh-invest-executor-context-act-signal" role="group" aria-label={text(t, 'executor.actions.compose.title')}>
+        {groups.map((group) => (
+          <div
+            key={group.id}
+            className="dsh-invest-executor-context-act-lamp"
+            data-lamp={group.id}
+            data-tone={toneOf(group)}
+          >
+            <span className="dsh-invest-executor-context-act-lamp-label">
+              {group.id === 'compose' ? text(t, 'executor.actions.compose.compose') : group.label}
+            </span>
+            <span className="dsh-invest-executor-context-act-lamp-track" aria-hidden="true">
+              <i style={{ width: `${group.total === 0 ? 0 : Math.round((group.available / group.total) * 100)}%` }} />
+            </span>
+            <span className="dsh-invest-executor-context-act-lamp-count">
+              {group.available}/{group.total}
+            </span>
+          </div>
+        ))}
+        <div
+          className="dsh-invest-executor-context-act-lamp"
+          data-lamp="client"
+          data-tone={clientActions.length === 0 || !clientKnown ? 'idle' : 'good'}
+        >
+          <span className="dsh-invest-executor-context-act-lamp-label">{text(t, 'executor.actions.catalog.client')}</span>
+          <span className="dsh-invest-executor-context-act-lamp-track" aria-hidden="true">
+            <i style={{ width: clientActions.length === 0 || !clientKnown ? 0 : 100 }} />
+          </span>
+          <span className="dsh-invest-executor-context-act-lamp-count">{clientKnown ? clientActions.length : '—'}</span>
+        </div>
+      </div>
+      <button type="button" className="dsh-invest-executor-context-act-button" data-actions-refresh onClick={onRefresh}>
+        {text(t, 'executor.actions.refresh')}
+      </button>
+    </header>
+  );
+}
+
+function ComposeLedger({ groups, t }: { readonly groups: readonly ComposeActionGroup[]; readonly t: Translate }): ReactElement {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string): void => {
     setExpanded((prev) => {
@@ -116,72 +188,86 @@ function ComposeCard({
       return next;
     });
   };
+  const total = groups.reduce((sum, group) => sum + group.total, 0);
+  const available = groups.reduce((sum, group) => sum + group.available, 0);
   return (
-    <section className="dsh-invest-executor-context-card" data-section="compose" aria-label={text(t, 'executor.actions.compose.title')}>
-      <header className="dsh-invest-executor-context-card-head">
-        <span className="dsh-invest-executor-context-card-title">{text(t, 'executor.actions.compose.title')}</span>
-        <span className="dsh-invest-executor-context-card-sub">
-          {text(t, 'executor.actions.compose.sub', { count: groups.reduce((sum, group) => sum + group.total, 0) })}
-        </span>
-      </header>
+    <section className="dsh-invest-executor-context-act-band" data-section="compose">
+      <SectionHead
+        title={text(t, 'executor.actions.compose.title')}
+        meta={`${text(t, 'executor.actions.compose.sub', { count: total })} · ${available}/${total} ${text(t, 'executor.actions.available')}`}
+      />
       {groups.length === 0 ? (
-        <div className="dsh-invest-executor-context-empty" data-empty="compose">
-          <span className="dsh-invest-executor-context-empty-title">{text(t, 'executor.actions.compose.empty')}</span>
-        </div>
+        <p className="dsh-invest-executor-context-act-empty" data-empty="compose">
+          {text(t, 'executor.actions.compose.empty')}
+        </p>
       ) : (
-        <div className="dsh-invest-executor-context-actions-compose">
+        <div className="dsh-invest-executor-context-act-groups">
           {groups.map((group) => (
-            <div key={group.id} className="dsh-invest-executor-context-actions-group" data-compose-group={group.id}>
-              <div className="dsh-invest-executor-context-actions-group-head">
-                <span className="dsh-invest-executor-context-actions-group-title">
+            <article key={group.id} className="dsh-invest-executor-context-act-group" data-compose-group={group.id}>
+              <header className="dsh-invest-executor-context-act-group-head">
+                <span className="dsh-invest-executor-context-act-group-index">
                   {group.id === 'compose' ? text(t, 'executor.actions.compose.compose') : group.label}
                 </span>
-                {modeLabel(t, group.mode) === undefined ? null : <Chip tone="muted">{modeLabel(t, group.mode)!}</Chip>}
-                <span className="dsh-invest-executor-context-actions-count">
-                  {text(t, 'executor.actions.compose.available', { available: group.available, total: group.total })}
+                {modeLabel(t, group.mode) === undefined ? null : (
+                  <span className="dsh-invest-executor-context-act-group-mode">{modeLabel(t, group.mode)}</span>
+                )}
+                <span className="dsh-invest-executor-context-act-group-count">
+                  {group.available}/{group.total}
                 </span>
-              </div>
-              {group.rows.map((row) => {
-                const key = `${group.id}:${row.actionId}`;
-                const open = expanded.has(key);
-                return (
-                  <div key={key} className="dsh-invest-executor-context-actions-row-wrap">
-                    <button
-                      type="button"
-                      className="dsh-invest-executor-context-actions-row"
-                      data-compose-action={row.name}
-                      aria-expanded={open}
-                      onClick={() => toggle(key)}
-                    >
-                      <span className="dsh-invest-executor-context-actions-name">{row.name}</span>
-                      <Chip tone="muted">{ownerLabel(t, row.owner)}</Chip>
-                      <Chip tone={row.riskClass}>{riskLabel(t, row.riskClass)}</Chip>
-                      <span className="dsh-invest-executor-context-actions-flag" data-available={row.available !== false}>
-                        {row.available === false ? text(t, 'executor.actions.unavailable') : text(t, 'executor.actions.available')}
-                      </span>
-                    </button>
-                    {!open ? null : (
-                      <div className="dsh-invest-executor-context-actions-detail" data-compose-detail>
-                        <SchemaBlock value={row.inputSchema} label="inputSchema" />
-                        {row.capabilities === undefined ? null : (
-                          <SchemaBlock value={row.capabilities} label={text(t, 'executor.actions.capabilities')} />
-                        )}
-                        <div className="dsh-invest-executor-context-actions-kv">
-                          <span>{text(t, 'executor.actions.target')}</span>
-                          <code>{JSON.stringify(row.target)}</code>
-                        </div>
-                        {row.admission === undefined ? null : (
-                          <div className="dsh-invest-executor-context-actions-kv">
-                            <span>{text(t, 'executor.actions.admission')}</span>
-                            <code>{row.admission}</code>
+              </header>
+              <div className="dsh-invest-executor-context-act-rows">
+                {group.rows.map((row) => {
+                  const key = `${group.id}:${row.actionId}`;
+                  const open = expanded.has(key);
+                  return (
+                    <div key={key} className="dsh-invest-executor-context-act-row-wrap">
+                      <button
+                        type="button"
+                        className="dsh-invest-executor-context-act-row"
+                        data-compose-action={row.name}
+                        aria-expanded={open}
+                        onClick={() => toggle(key)}
+                      >
+                        <span className="dsh-invest-executor-context-act-name">{row.name}</span>
+                        <span className="dsh-invest-executor-context-act-row-tags">
+                          <Tag>{ownerLabel(t, row.owner)}</Tag>
+                          <Tag tone={row.riskClass}>{riskLabel(t, row.riskClass)}</Tag>
+                        </span>
+                        <span className="dsh-invest-executor-context-act-row-state" data-available={row.available !== false}>
+                          {row.available === false ? text(t, 'executor.actions.unavailable') : text(t, 'executor.actions.available')}
+                        </span>
+                      </button>
+                      {!open ? null : (
+                        <div className="dsh-invest-executor-context-act-detail" data-compose-detail>
+                          <div className="dsh-invest-executor-context-act-field">
+                            <span className="dsh-invest-executor-context-act-field-label">inputSchema</span>
+                            <pre className="dsh-invest-executor-context-act-pre">{JSON.stringify(row.inputSchema, null, 2)}</pre>
                           </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                          {row.capabilities === undefined ? null : (
+                            <div className="dsh-invest-executor-context-act-field">
+                              <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.capabilities')}</span>
+                              <pre className="dsh-invest-executor-context-act-pre">{JSON.stringify(row.capabilities, null, 2)}</pre>
+                            </div>
+                          )}
+                          <div className="dsh-invest-executor-context-act-facts">
+                            <div>
+                              <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.target')}</span>
+                              <code>{JSON.stringify(row.target)}</code>
+                            </div>
+                            {row.admission === undefined ? null : (
+                              <div>
+                                <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.admission')}</span>
+                                <code>{row.admission}</code>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </article>
           ))}
         </div>
       )}
@@ -189,9 +275,10 @@ function ComposeCard({
   );
 }
 
-function CatalogCard({
+function CatalogBook({
   actions,
   loading,
+  status,
   t,
   query,
   side,
@@ -202,6 +289,7 @@ function CatalogCard({
 }: {
   readonly actions: readonly ActionCatalogEntry[];
   readonly loading: boolean;
+  readonly status: 'loading' | 'ready' | 'error';
   readonly t: Translate;
   readonly query: string;
   readonly side: 'all' | 'host' | 'client';
@@ -223,121 +311,144 @@ function CatalogCard({
     }).catch(() => undefined);
   };
   return (
-    <section className="dsh-invest-executor-context-card" data-section="catalog" aria-label={text(t, 'executor.actions.catalog.title')}>
-      <header className="dsh-invest-executor-context-card-head">
-        <span className="dsh-invest-executor-context-card-title">{text(t, 'executor.actions.catalog.title')}</span>
-        <span className="dsh-invest-executor-context-card-sub">{text(t, 'executor.actions.catalog.sub', { count: actions.length })}</span>
-      </header>
-      <div className="dsh-invest-executor-context-actions-tools">
-        <input
-          className="dsh-invest-executor-context-actions-search"
-          data-catalog-search
-          value={query}
-          placeholder={text(t, 'executor.actions.catalog.search')}
-          aria-label={text(t, 'executor.actions.catalog.search')}
-          onChange={(event) => onQuery(event.target.value)}
-        />
-        <div className="dsh-invest-executor-context-actions-sides" role="group">
-          {(['all', 'host', 'client'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              className="dsh-invest-executor-context-actions-side"
-              data-side={value}
-              aria-pressed={side === value}
-              onClick={() => onSide(value)}
-            >
-              {text(t, `executor.actions.catalog.${value}`)}
-            </button>
-          ))}
-        </div>
-      </div>
-      {loading ? (
-        <div className="dsh-invest-executor-context-actions-hint" data-catalog-loading>{text(t, 'executor.actions.loading')}</div>
-      ) : actions.length === 0 ? (
-        <div className="dsh-invest-executor-context-empty" data-empty="catalog">
-          <span className="dsh-invest-executor-context-empty-title">{text(t, 'executor.actions.catalog.empty')}</span>
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="dsh-invest-executor-context-empty" data-empty="catalog-filter">
-          <span className="dsh-invest-executor-context-empty-title">{text(t, 'executor.actions.catalog.noMatch')}</span>
-        </div>
-      ) : (
-        <div className="dsh-invest-executor-context-actions-catalog">
-          <div className="dsh-invest-executor-context-actions-list">
-            {groups.map((group) => (
-              <div key={group.id} className="dsh-invest-executor-context-actions-group" data-catalog-group={group.id}>
-                <div className="dsh-invest-executor-context-actions-group-head">
-                  <span className="dsh-invest-executor-context-actions-group-title">
-                    {group.id === '' ? text(t, 'executor.actions.catalog.other') : group.id}
-                  </span>
-                  <span className="dsh-invest-executor-context-actions-count">{group.actions.length}</span>
-                </div>
-                {group.actions.map((entry) => (
-                  <button
-                    key={entry.name}
-                    type="button"
-                    className="dsh-invest-executor-context-actions-row"
-                    data-catalog-row={entry.name}
-                    aria-pressed={selected === entry.name}
-                    onClick={() => onSelect(selected === entry.name ? null : entry.name)}
-                  >
-                    <span className="dsh-invest-executor-context-actions-name">{entry.name}</span>
-                    <span className="dsh-invest-executor-context-actions-row-title">{entry.title}</span>
-                    <Chip tone={entry.side}>{sideLabel(t, entry.side)}</Chip>
-                    {classLabel(t, entry.class) === undefined ? null : <Chip tone="muted">{classLabel(t, entry.class)!}</Chip>}
-                    <Chip tone="muted">{text(t, `executor.actions.${entry.idempotency}`)}</Chip>
-                    {entry.side === 'client' ? <Chip tone="ok">{text(t, 'executor.actions.catalog.ready')}</Chip> : null}
-                  </button>
-                ))}
-              </div>
-            ))}
+    <section className="dsh-invest-executor-context-act-band" data-section="catalog">
+      <SectionHead
+        title={text(t, 'executor.actions.catalog.title')}
+        meta={status === 'error' && actions.length === 0 ? '—' : text(t, 'executor.actions.catalog.sub', { count: actions.length })}
+      />
+      <div className={`dsh-invest-executor-context-act-book${actions.length === 0 && status !== 'loading' ? ' is-empty-book' : ''}`}>
+        <div className="dsh-invest-executor-context-act-index">
+          <div className="dsh-invest-executor-context-act-tools">
+            <input
+              className="dsh-invest-executor-context-act-search"
+              data-catalog-search
+              value={query}
+              placeholder={text(t, 'executor.actions.catalog.search')}
+              aria-label={text(t, 'executor.actions.catalog.search')}
+              onChange={(event) => onQuery(event.target.value)}
+            />
+            <div className="dsh-invest-executor-context-act-filters" role="group">
+              {(['all', 'host', 'client'] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="dsh-invest-executor-context-act-filter"
+                  data-side={value}
+                  aria-pressed={side === value}
+                  onClick={() => onSide(value)}
+                >
+                  {text(t, `executor.actions.catalog.${value}`)}
+                </button>
+              ))}
+            </div>
           </div>
-          {detail === undefined ? null : (
-            <aside className="dsh-invest-executor-context-actions-detail" data-catalog-detail>
-              <div className="dsh-invest-executor-context-actions-detail-head">
-                <strong>{detail.title}</strong>
-                <code>{detail.name}</code>
+          {loading ? (
+            <div className="dsh-invest-executor-context-act-loading" data-catalog-loading>
+              <span className="dsh-invest-executor-context-act-sr">{text(t, 'executor.actions.loading')}</span>
+              <i /><i /><i />
+            </div>
+          ) : actions.length === 0 && status === 'error' ? (
+            <p className="dsh-invest-executor-context-act-note" data-empty="catalog-unavailable">{text(t, 'executor.actions.catalog.unavailable')}</p>
+          ) : actions.length === 0 ? (
+            <p className="dsh-invest-executor-context-act-empty" data-empty="catalog">{text(t, 'executor.actions.catalog.empty')}</p>
+          ) : filtered.length === 0 ? (
+            <p className="dsh-invest-executor-context-act-empty" data-empty="catalog-filter">{text(t, 'executor.actions.catalog.noMatch')}</p>
+          ) : (
+            <div className="dsh-invest-executor-context-act-index-list">
+              {groups.map((group) => (
+                <div key={group.id} className="dsh-invest-executor-context-act-index-group" data-catalog-group={group.id}>
+                  <h4 className="dsh-invest-executor-context-act-index-title">
+                    {group.id === '' ? text(t, 'executor.actions.catalog.other') : group.id}
+                    <span>{group.actions.length}</span>
+                  </h4>
+                  {group.actions.map((entry) => (
+                    <button
+                      key={entry.name}
+                      type="button"
+                      className="dsh-invest-executor-context-act-index-row"
+                      data-catalog-row={entry.name}
+                      aria-pressed={selected === entry.name}
+                      onClick={() => onSelect(selected === entry.name ? null : entry.name)}
+                    >
+                      <span className="dsh-invest-executor-context-act-index-name">{entry.name}</span>
+                      <span className="dsh-invest-executor-context-act-index-sub">{entry.title}</span>
+                      <span className="dsh-invest-executor-context-act-index-side">{sideLabel(t, entry.side)}</span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        {detail === undefined ? (
+          actions.length === 0 && status !== 'loading' ? null : (
+            <aside className="dsh-invest-executor-context-act-spec is-empty">
+              <p className="dsh-invest-executor-context-act-empty">{text(t, 'executor.actions.catalog.select')}</p>
+            </aside>
+          )
+        ) : (
+          <aside className="dsh-invest-executor-context-act-spec" data-catalog-detail>
+            <header className="dsh-invest-executor-context-act-spec-head">
+              <h4>{detail.title}</h4>
+              <code>{detail.name}</code>
+            </header>
+            <dl className="dsh-invest-executor-context-act-facts">
+              <div>
+                <dt>{text(t, 'executor.actions.detail.side')}</dt>
+                <dd>{sideLabel(t, detail.side)}</dd>
               </div>
-              <div className="dsh-invest-executor-context-actions-chips">
-                <Chip tone={detail.side}>{sideLabel(t, detail.side)}</Chip>
-                {classLabel(t, detail.class) === undefined ? null : <Chip tone="muted">{classLabel(t, detail.class)!}</Chip>}
-                <Chip tone="muted">{text(t, `executor.actions.${detail.idempotency}`)}</Chip>
-                {detail.timeoutMs === undefined ? null : <Chip tone="muted">{text(t, 'executor.actions.detail.timeout', { ms: detail.timeoutMs })}</Chip>}
+              {classLabel(t, detail.class) === undefined ? null : (
+                <div>
+                  <dt>{text(t, 'executor.actions.detail.class')}</dt>
+                  <dd>{classLabel(t, detail.class)}</dd>
+                </div>
+              )}
+              <div>
+                <dt>{text(t, 'executor.actions.detail.idempotency')}</dt>
+                <dd>{text(t, `executor.actions.${detail.idempotency}`)}</dd>
               </div>
+              {detail.timeoutMs === undefined ? null : (
+                <div>
+                  <dt>{text(t, 'executor.actions.detail.timeout', { ms: detail.timeoutMs })}</dt>
+                  <dd>{detail.timeoutMs} ms</dd>
+                </div>
+              )}
               {detail.autoOpen === undefined ? null : (
-                <div className="dsh-invest-executor-context-actions-kv">
-                  <span>{text(t, 'executor.actions.detail.autoOpen')}</span>
-                  <code>{detail.autoOpen}</code>
+                <div>
+                  <dt>{text(t, 'executor.actions.detail.autoOpen')}</dt>
+                  <dd>{detail.autoOpen}</dd>
                 </div>
               )}
               {detail.displayAt === undefined ? null : (
-                <div className="dsh-invest-executor-context-actions-kv">
-                  <span>{text(t, 'executor.actions.detail.displayAt')}</span>
-                  <code>{detail.displayAt}</code>
+                <div>
+                  <dt>{text(t, 'executor.actions.detail.displayAt')}</dt>
+                  <dd>{detail.displayAt}</dd>
                 </div>
               )}
-              <SchemaBlock value={detail.args} label={text(t, 'executor.actions.schema')} />
-              {detail.example === undefined ? null : (
-                <>
-                  <div className="dsh-invest-executor-context-actions-label">{text(t, 'executor.actions.detail.example')}</div>
-                  <pre className="dsh-invest-executor-context-actions-pre" data-catalog-example>{JSON.stringify(detail.example, null, 2)}</pre>
-                  <div className="dsh-invest-executor-context-actions-actions">
-                    <button type="button" className="dsh-invest-executor-context-actions-button" data-copy onClick={copy}>
-                      {copied ? text(t, 'executor.actions.detail.copied') : text(t, 'executor.actions.detail.copy')}
-                    </button>
-                  </div>
-                </>
-              )}
-            </aside>
-          )}
-        </div>
-      )}
+            </dl>
+            <div className="dsh-invest-executor-context-act-field">
+              <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.schema')}</span>
+              <pre className="dsh-invest-executor-context-act-pre">{JSON.stringify(detail.args, null, 2)}</pre>
+            </div>
+            {detail.example === undefined ? null : (
+              <div className="dsh-invest-executor-context-act-field">
+                <div className="dsh-invest-executor-context-act-field-head">
+                  <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.detail.example')}</span>
+                  <button type="button" className="dsh-invest-executor-context-act-text-button" data-copy onClick={copy}>
+                    {copied ? text(t, 'executor.actions.detail.copied') : text(t, 'executor.actions.detail.copy')}
+                  </button>
+                </div>
+                <pre className="dsh-invest-executor-context-act-pre" data-catalog-example>{JSON.stringify(detail.example, null, 2)}</pre>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
     </section>
   );
 }
 
-function DebugCard({
+function DebugLog({
   link,
   client,
   clientActions,
@@ -376,107 +487,110 @@ function DebugCard({
   };
   if (link.sessionId === undefined) {
     return (
-      <section className="dsh-invest-executor-context-card" data-section="debug" aria-label={text(t, 'executor.actions.debug.title')}>
-        <header className="dsh-invest-executor-context-card-head">
-          <span className="dsh-invest-executor-context-card-title">{text(t, 'executor.actions.debug.title')}</span>
-        </header>
-        <div className="dsh-invest-executor-context-actions-hint" data-debug-unlinked>
+      <section className="dsh-invest-executor-context-act-band" data-section="debug">
+        <SectionHead title={text(t, 'executor.actions.debug.title')} meta={linkLabel(t, link.status)} />
+        <p className="dsh-invest-executor-context-act-empty" data-debug-unlinked>
           {text(t, 'executor.actions.debug.unlinked')}
-        </div>
+        </p>
       </section>
     );
   }
   return (
-    <section className="dsh-invest-executor-context-card" data-section="debug" data-debug-linked aria-label={text(t, 'executor.actions.debug.title')}>
-      <header className="dsh-invest-executor-context-card-head">
-        <span className="dsh-invest-executor-context-card-title">{text(t, 'executor.actions.debug.title')}</span>
-        <span className="dsh-invest-executor-context-card-sub">{linkLabel(t, link.status)}</span>
-      </header>
-      <div className="dsh-invest-executor-context-actions-debug">
+    <section className="dsh-invest-executor-context-act-band" data-section="debug" data-debug-linked>
+      <SectionHead title={text(t, 'executor.actions.debug.title')} meta={linkLabel(t, link.status)} />
+      <div className="dsh-invest-executor-context-act-log-meta">
         {!catalogReady ? (
-          <div className="dsh-invest-executor-context-actions-hint" data-debug-catalog={catalogStatus}>
+          <p className="dsh-invest-executor-context-act-note" data-debug-catalog={catalogStatus}>
             {text(t, catalogStatus === 'loading' ? 'executor.actions.debug.reading' : 'executor.actions.debug.unavailable')}
-          </div>
+          </p>
         ) : (
           <>
-            <div className="dsh-invest-executor-context-actions-kv">
-              <span>{text(t, 'executor.actions.debug.readyPath')}</span>
-              <code data-ready-path>{client?.path ?? text(t, 'executor.actions.debug.none')}</code>
+            <div className="dsh-invest-executor-context-act-fact">
+              <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.debug.readyPath')}</span>
+              <strong data-ready-path>{client?.path ?? text(t, 'executor.actions.debug.none')}</strong>
             </div>
-            <div className="dsh-invest-executor-context-actions-kv">
-              <span>{text(t, 'executor.actions.debug.paths', { count: client?.paths.length ?? 0 })}</span>
-              <code>{(client?.paths ?? []).join(', ') || text(t, 'executor.actions.debug.none')}</code>
+            <div className="dsh-invest-executor-context-act-fact">
+              <span className="dsh-invest-executor-context-act-field-label">
+                {text(t, 'executor.actions.debug.paths', { count: client?.paths.length ?? 0 })}
+              </span>
+              <span>{(client?.paths ?? []).join(', ') || text(t, 'executor.actions.debug.none')}</span>
             </div>
-            <div className="dsh-invest-executor-context-actions-client">
-              <div className="dsh-invest-executor-context-actions-label">{text(t, 'executor.actions.debug.clientActions')}</div>
-              {clientActions.length === 0 ? (
-                <div className="dsh-invest-executor-context-actions-hint">{text(t, 'executor.actions.debug.noClientActions')}</div>
-              ) : (
-                clientActions.map((entry) => (
-                  <span key={entry.name} className="dsh-invest-executor-context-actions-chip" data-client-action={entry.name}>
-                    {entry.name}
-                  </span>
-                ))
-              )}
+            <div className="dsh-invest-executor-context-act-fact dsh-invest-executor-context-act-fact-wide">
+              <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.debug.clientActions')}</span>
+              <span className="dsh-invest-executor-context-act-client-list">
+                {clientActions.length === 0
+                  ? text(t, 'executor.actions.debug.noClientActions')
+                  : clientActions.map((entry) => (
+                    <span key={entry.name} className="dsh-invest-executor-context-act-client" data-client-action={entry.name}>
+                      {entry.name}
+                    </span>
+                  ))}
+              </span>
             </div>
           </>
         )}
-        <div className="dsh-invest-executor-context-actions-traces">
-          <div className="dsh-invest-executor-context-actions-tools">
-            <span className="dsh-invest-executor-context-actions-label">{text(t, 'executor.actions.debug.traces')}</span>
-            <div className="dsh-invest-executor-context-actions-sides" role="group">
-              {(['all', 'issues'] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="dsh-invest-executor-context-actions-side"
-                  data-trace-filter={value}
-                  aria-pressed={filter === value}
-                  onClick={() => onFilter(value)}
-                >
-                  {text(t, `executor.actions.debug.${value}`)}
-                </button>
-              ))}
-            </div>
+      </div>
+      <div className="dsh-invest-executor-context-act-log">
+        <div className="dsh-invest-executor-context-act-log-head">
+          <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.debug.traces')}</span>
+          <div className="dsh-invest-executor-context-act-filters" role="group">
+            {(['all', 'issues'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className="dsh-invest-executor-context-act-filter"
+                data-trace-filter={value}
+                aria-pressed={filter === value}
+                onClick={() => onFilter(value)}
+              >
+                {text(t, `executor.actions.debug.${value}`)}
+              </button>
+            ))}
           </div>
-          {loading ? (
-            <div className="dsh-invest-executor-context-actions-hint">{text(t, 'executor.actions.loading')}</div>
-          ) : filtered.length === 0 ? (
-            <div className="dsh-invest-executor-context-empty" data-empty="traces">
-              <span className="dsh-invest-executor-context-empty-title">
-                {traces.length > 0
-                  ? text(t, 'executor.actions.debug.noIssues')
-                  : since === undefined
-                    ? text(t, 'executor.actions.debug.tracesUnavailable')
-                    : text(t, 'executor.actions.debug.empty')}
-              </span>
-            </div>
-          ) : (
-            filtered.map((entry, index) => {
+          <span className="dsh-invest-executor-context-act-log-rule" aria-hidden="true" />
+        </div>
+        {loading ? (
+          <div className="dsh-invest-executor-context-act-loading">
+            <span className="dsh-invest-executor-context-act-sr">{text(t, 'executor.actions.loading')}</span>
+            <i /><i /><i />
+          </div>
+        ) : filtered.length === 0 ? (
+          <p className="dsh-invest-executor-context-act-empty" data-empty="traces">
+            {traces.length > 0
+              ? text(t, 'executor.actions.debug.noIssues')
+              : since === undefined
+                ? text(t, 'executor.actions.debug.tracesUnavailable')
+                : text(t, 'executor.actions.debug.empty')}
+          </p>
+        ) : (
+          <ol className="dsh-invest-executor-context-act-entries">
+            {filtered.map((entry, index) => {
               const key = `${entry.at}:${entry.action}:${index}`;
               const open = expanded.has(key);
               return (
-                <div key={key} className="dsh-invest-executor-context-actions-trace" data-trace={entry.action} data-outcome={entry.outcome}>
-                  <button type="button" className="dsh-invest-executor-context-actions-trace-row" aria-expanded={open} onClick={() => toggle(key)}>
-                    <span className="dsh-invest-executor-context-actions-time">{formatTime(entry.at, locale)}</span>
-                    <span className="dsh-invest-executor-context-actions-name">{entry.action}</span>
-                    <span className="dsh-invest-executor-context-actions-outcome" data-outcome={entry.outcome}>{outcomeLabel(t, entry.outcome)}</span>
-                    {entry.code === undefined ? null : <code>{entry.code}</code>}
-                    <span className="dsh-invest-executor-context-actions-ms">{entry.ms} ms</span>
-                    {entry.meta ? <Chip tone="muted">{text(t, 'executor.actions.meta')}</Chip> : null}
+                <li key={key} className="dsh-invest-executor-context-act-entry" data-trace={entry.action} data-outcome={entry.outcome}>
+                  <button type="button" className="dsh-invest-executor-context-act-entry-row" aria-expanded={open} onClick={() => toggle(key)}>
+                    <time className="dsh-invest-executor-context-act-time">{formatTime(entry.at, locale)}</time>
+                    <span className="dsh-invest-executor-context-act-stamp" data-outcome={entry.outcome}>
+                      {outcomeLabel(t, entry.outcome)}
+                    </span>
+                    <span className="dsh-invest-executor-context-act-entry-name">{entry.action}</span>
+                    {entry.code === undefined ? null : <code className="dsh-invest-executor-context-act-code">{entry.code}</code>}
+                    <span className="dsh-invest-executor-context-act-ms">{entry.ms} ms</span>
+                    {entry.meta ? <Tag>{text(t, 'executor.actions.meta')}</Tag> : null}
                   </button>
                   {!open ? null : (
-                    <div className="dsh-invest-executor-context-actions-detail" data-trace-args>
-                      <span>{text(t, 'executor.actions.debug.args')}</span>{' '}
+                    <div className="dsh-invest-executor-context-act-entry-args" data-trace-args>
+                      <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.debug.args')}</span>{' '}
                       <code>{entry.argKeys.length === 0 ? '—' : entry.argKeys.join(', ')}</code>
                     </div>
                   )}
-                </div>
+                </li>
               );
-            })
-          )}
-          <div className="dsh-invest-executor-context-actions-footnote">{text(t, 'executor.actions.debug.footnote')}</div>
-        </div>
+            })}
+          </ol>
+        )}
+        <p className="dsh-invest-executor-context-act-footnote">{text(t, 'executor.actions.debug.footnote')}</p>
       </div>
     </section>
   );
@@ -485,7 +599,7 @@ function DebugCard({
 /**
  * 页签正文。
  * @param props - 会话视图、语言 hub、可注入的 fetch。
- * @returns 三块卡片。
+ * @returns 一张能力台账。
  */
 export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElement {
   useSyncExternalStore(hub.subscribe, hub.getSnapshot, hub.getSnapshot);
@@ -552,54 +666,52 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
 
   return (
     <section className="dsh-invest-executor-context dsh-invest-executor-context-actions" data-actions-tab={view.executorSessionId}>
-      <header className="dsh-invest-executor-context-actions-head">
-        <div>
-          <h2 className="dsh-invest-executor-context-actions-title">{text(t, 'executor.actions.tab')}</h2>
-          <div className="dsh-invest-executor-context-actions-sub">
-            {sessionId === undefined
-              ? linkLabel(t, view.link.status)
-              : `${text(t, 'executor.actions.debug.linked')} · ${linkLabel(t, view.link.status)}`}
+      <div className="dsh-invest-executor-context-act-sheet">
+        <Mast
+          groups={compose}
+          clientActions={clientActions}
+          clientKnown={catalog.data !== undefined}
+          view={view}
+          t={t}
+          onRefresh={() => setReload((value) => value + 1)}
+        />
+        {error === undefined ? null : (
+          <div className="dsh-invest-executor-context-act-notice" data-actions-error role="alert">
+            <span>{text(t, 'executor.actions.error', { message: error })}</span>
+            <button type="button" className="dsh-invest-executor-context-act-text-button" data-actions-retry onClick={() => setReload((value) => value + 1)}>
+              {text(t, 'executor.actions.retry')}
+            </button>
           </div>
-        </div>
-        <button type="button" className="dsh-invest-executor-context-actions-button" data-actions-refresh onClick={() => setReload((value) => value + 1)}>
-          {text(t, 'executor.actions.refresh')}
-        </button>
-      </header>
-      {error === undefined ? null : (
-        <div className="dsh-invest-executor-context-actions-error" data-actions-error role="alert">
-          <span>{text(t, 'executor.actions.error', { message: error })}</span>
-          <button type="button" className="dsh-invest-executor-context-actions-button" data-actions-retry onClick={() => setReload((value) => value + 1)}>
-            {text(t, 'executor.actions.retry')}
-          </button>
-        </div>
-      )}
-      {stale ? <div className="dsh-invest-executor-context-actions-hint" data-stale>{text(t, 'executor.actions.stale')}</div> : null}
-      <ComposeCard groups={compose} t={t} />
-      <CatalogCard
-        actions={actions}
-        loading={catalog.status === 'loading'}
-        t={t}
-        query={query}
-        side={side}
-        selected={selected}
-        onQuery={setQuery}
-        onSide={setSide}
-        onSelect={setSelected}
-      />
-      <DebugCard
-        link={view.link}
-        client={client}
-        clientActions={clientActions}
-        traces={traces.data?.traces ?? []}
-        since={traces.data?.since}
-        loading={traces.status === 'loading'}
-        catalogStatus={catalog.status}
-        catalogReady={catalog.data !== undefined}
-        filter={traceFilter}
-        locale={locale}
-        t={t}
-        onFilter={setTraceFilter}
-      />
+        )}
+        {stale ? <p className="dsh-invest-executor-context-act-notice" data-stale>{text(t, 'executor.actions.stale')}</p> : null}
+        <ComposeLedger groups={compose} t={t} />
+        <CatalogBook
+          actions={actions}
+          loading={catalog.status === 'loading'}
+          status={catalog.status}
+          t={t}
+          query={query}
+          side={side}
+          selected={selected}
+          onQuery={setQuery}
+          onSide={setSide}
+          onSelect={setSelected}
+        />
+        <DebugLog
+          link={view.link}
+          client={client}
+          clientActions={clientActions}
+          traces={traces.data?.traces ?? []}
+          since={traces.data?.since}
+          loading={traces.status === 'loading'}
+          catalogStatus={catalog.status}
+          catalogReady={catalog.data !== undefined}
+          filter={traceFilter}
+          locale={locale}
+          t={t}
+          onFilter={setTraceFilter}
+        />
+      </div>
     </section>
   );
 }

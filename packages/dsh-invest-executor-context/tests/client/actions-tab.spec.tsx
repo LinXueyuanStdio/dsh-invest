@@ -149,6 +149,9 @@ describe('动作页签', () => {
     await settle();
     expect(tree.query('[data-actions-error]')).not.toBeNull();
     expect(tree.text()).toContain('读不到该会话的就绪状态');
+    expect(tree.text()).toContain('读不到动作清单');
+    expect(tree.text()).not.toContain('没有可展示的动作');
+    expect(tree.text()).not.toContain('选择一个动作查看定义');
     await click(tree.query('[data-actions-retry]') as HTMLButtonElement);
     await settle();
     expect(tree.query('[data-actions-error]')).toBeNull();
