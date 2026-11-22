@@ -845,6 +845,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const anchor = useRef<ChatAnchor | null>(null);
   const previousLastSeq = useRef(chatHistory?.activity.at(-1)?.seq ?? 0);
   const previousFirstSeq = useRef(chatHistory?.firstSeq ?? 0);
+  const didInitialScroll = useRef(false);
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const scroll = useRef<HTMLElement>(null);
   /** 用户停在底部时跟新;翻历史时不要把他拽回去。 */
@@ -919,12 +920,13 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
    * 「按钮在、但滚不动」的状态。jsdom 没有布局（clientHeight=0），跳过。
    */
   useEffect(() => {
+    if (remote) return undefined;
     const node = scroll.current;
     if (node === null || node.clientHeight === 0) return undefined;
     if (visibleCount >= rows.length || node.scrollHeight > node.clientHeight + 1) return undefined;
     const timer = window.setTimeout(() => { loadEarlierRef.current(); }, 16);
     return () => { window.clearTimeout(timer); };
-  }, [visibleCount, rows.length]);
+  }, [visibleCount, rows.length, remote]);
   useEffect(() => {
     if (!remote) return undefined;
     const down = (): void => { pointerHeld.current = true; };
@@ -1008,7 +1010,6 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           <span className="dsh-invest-executor-session-chat-fold-categories">
             {group.categories.map((entry) => `${t(FOLD_CATEGORY_KEY[entry.category] ?? 'executor.chat.foldCategory.system')} ${entry.count}`).join(' · ')}
           </span>
-          <small>{t('executor.chat.folded', { count: group.rows.length })}</small>
         </button>
         <div className="dsh-invest-executor-session-chat-fold-body" data-chat-fold-open={open}>
           <div className="dsh-invest-executor-session-chat-fold-inner">{group.rows.map(renderRow)}</div>
@@ -1058,6 +1059,16 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     }
     return elements;
   };
+
+  useIsomorphicLayoutEffect(() => {
+    if (!remote || didInitialScroll.current) return;
+    const node = scroll.current;
+    if (node === null) return;
+    didInitialScroll.current = true;
+    if (historyTimer.current !== null) { window.clearTimeout(historyTimer.current); historyTimer.current = null; }
+    node.scrollTop = node.scrollHeight;
+    stickToBottom.current = true;
+  }, [remote, chatHistory?.activity.length]);
 
   const approvalOf = (actionId: string | undefined): ApprovalView | undefined => actionId === undefined
     ? undefined

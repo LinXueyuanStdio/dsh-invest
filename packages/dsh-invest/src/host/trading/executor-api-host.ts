@@ -126,9 +126,10 @@ export function createExecutorRouteHandler(
         response.end(JSON.stringify(ok ? { ok: true } : { code: 'invalid-state', message: '当前状态不允许这个操作' }));
         return true;
       }
+      const search = new URL(request.url ?? '/', 'http://localhost').search;
       const reply = await dispatch({
         method: request.method ?? 'GET',
-        path: `/dsh-invest${route}`,
+        path: `/dsh-invest${route}${route.includes('?') ? '' : search}`,
         ...(options.body === undefined ? {} : { body: await options.body() }),
       });
       if (!reply.ok) {
