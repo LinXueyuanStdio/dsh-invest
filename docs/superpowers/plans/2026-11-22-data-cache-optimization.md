@@ -15,13 +15,13 @@
 
 | 项 | 状态 | 提交 |
 |---|---|---|
-| Executor snapshot / eventStream | ✅ 按 `id + lastSeq` 复用；view 命中时 clone，审批倒计时按当前时刻重算 | `1c5c868f`、`ee162267` |
-| 资产 portfolio / order-ledger | ✅ transaction.csv 按文件身份缓存解析；portfolio 不再每次重读 CSV | `a1cb3d80` |
+| Executor snapshot / eventStream | ✅ 按 `id + lastSeq` 复用；view 命中时 clone，审批倒计时按当前时刻重算 | `1c5c868f`、`ee162267`、`3fc1c122` |
+| 资产 portfolio / order-ledger | ✅ transaction.csv 按文件身份缓存解析；portfolio 不再每次重读 CSV | `a1cb3d80`、`feabcde0` |
 | `/state` 集合文件 | ✅ accounts/strategies 按 stat 缓存；写后失效 | `ea635d3a` |
 | 策略详情 | ✅ strategy.md / 目录清单 / signal 脚本按 stat 或 5s TTL 缓存 | `d15b0af7` |
 | 图表 tabs 列表 | ✅ chart.json summary 按 stat 缓存 | `75106613` |
-| 行情 datasets 首帧 | ✅ 最后一帧落 localStorage（有界、24h），peek 先画旧值 | `34a98cef` |
-| 执行会话列表 inspect | ✅ 按 `(id, lastSeq)` 缓存 inspect；5s 轮询不再逐行读日志 | `1bf6bf21` |
+| 行情 datasets 首帧 | ✅ 最后一帧落 localStorage（有界、24h），peek 先画旧值 | `34a98cef`、`9c1e55f9`、`c814ebc4` |
+| 执行会话列表 inspect | ✅ 按 `(id, lastSeq)` 缓存 inspect；5s 轮询不再逐行读日志 | `1bf6bf21`、`aaffdf78` |
 
 同时之前已落：`85a14104`（图表目录预取不阻塞首屏）、`21895c53`（标的目录 24h SWR）、`f2c1435c`（会话列表/日志 stat 缓存）。
 
