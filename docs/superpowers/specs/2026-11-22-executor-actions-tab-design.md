@@ -74,7 +74,7 @@ Compose 动作离交易数据近，但动作目录失去会话上下文；交易
 
 页签 id `executor-context:actions`，order 17（交易动态 15 之后、交易详情 20 之前），标题「动作 / Actions」。
 
-视觉方向是**能力台账（capability ledger）**，不是一叠 SaaS 卡片：一整张纸面，双线分节、
+视觉方向是**能力台账（capability ledger）**，不是一叠 SaaS 卡片：沿用宿主底色的整页台账，双线分节、
 左侧索引、状态印章；唯一的高光是顶部的 readiness 信号灯（每个 executor 一条可用性
 bar）。读者先扫「哪些执行器还 armed」，再查目录，最后看调用痕迹。
 
@@ -105,9 +105,10 @@ quote 1                        │ 参数 schema
 15:14:46  失败  page.screenshot                     timeout
 ```
 
-- **色彩**：纸面 `color-mix(in srgb, var(--ctx-bg) 91%, #4b6b62 9%)`（冷灰绿，避开奶油色）；
-  规则线 `color-mix(in srgb, var(--ctx-text) 20–44%, transparent)`；状态色用 `ctx-text` 与
-  铜绿/琥珀/印章红混合，light/dark 都能读。
+- **背景**：根节点不铺自定义底色，保持与交易动态等页签相同的宿主 surface；只有
+  展开详情/选中行/代码块用 `var(--ctx-bg-2)` 的内容块底色，避免整页色差。
+- **规则线/状态色**：规则线 `color-mix(in srgb, var(--ctx-text) 20–44%, transparent)`；
+  状态色用 `ctx-text` 与铜绿/琥珀/印章红混合，light/dark 都能读。
 - **字体**：标题/章节 Iowan Old Style / Palatino 系衬线；正文 Avenir Next / Segoe UI；
   动作名、时间、参数用 SFMono 系等宽。字重不超过 500。
 - **版式**：根是 `container-type: inline-size` 容器；≥1000px 目录「索引 + 规格页」两栏，
