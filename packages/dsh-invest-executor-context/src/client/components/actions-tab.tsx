@@ -26,12 +26,14 @@ import {
   composeActionGroups,
   filterCatalog,
   filterTraces,
+  latencySlicesOf,
   schemaParamsOf,
   traceStatsOf,
   type ComposeActionGroup,
 } from '../actions-model.ts';
-import { formatClock } from '../format.ts';
+import { formatClock, formatLatency } from '../format.ts';
 import type { LocaleHub } from '../i18n.ts';
+import { PieBlock, SLICE_COLORS, type DonutSegment, type SliceRow } from './donut.tsx';
 import {
   IconActivity,
   IconChart,
@@ -461,30 +463,6 @@ function CatalogBook({
   );
 }
 
-function BarRow({
-  label,
-  count,
-  max,
-  tone,
-  value,
-}: {
-  readonly label: string;
-  readonly count: number;
-  readonly max: number;
-  readonly tone?: 'good' | 'warn' | 'bad';
-  readonly value?: string;
-}): ReactElement {
-  return (
-    <div className="dsh-invest-executor-context-act-bar-row">
-      <span className="dsh-invest-executor-context-act-bar-label">{label}</span>
-      <span className="dsh-invest-executor-context-act-bar-count">{value ?? count}</span>
-      <span className="dsh-invest-executor-context-act-bar-track" aria-hidden="true">
-        <i data-tone={tone} style={{ width: `${max === 0 ? 0 : Math.round((count / max) * 100)}%` }} />
-      </span>
-    </div>
-  );
-}
-
 function StatsCard({
   groups,
   actions,
@@ -498,7 +476,37 @@ function StatsCard({
 }): ReactElement {
   const catalog = useMemo(() => actionStatsOf(actions), [actions]);
   const calls = useMemo(() => traceStatsOf(traces), [traces]);
-  const maxClass = catalog.classes.reduce((max, entry) => Math.max(max, entry.count), 0);
+  const totalCompose = groups.reduce((sum, group) => sum + group.total, 0);
+  const availableCompose = groups.reduce((sum, group) => sum + group.available, 0);
+  const readinessSegments: DonutSegment[] = [
+    { key: 'available', label: text(t, 'executor.actions.stats.available'), value: availableCompose, color: SLICE_COLORS[0]! },
+    { key: 'unavailable', label: text(t, 'executor.actions.stats.unavailable'), value: totalCompose - availableCompose, color: SLICE_COLORS[4]! },
+  ].filter((segment) => segment.value > 0);
+  const readinessRows: SliceRow[] = groups.map((group) => ({
+    key: group.id,
+    label: group.id === 'compose' ? text(t, 'executor.actions.compose.compose') : group.label,
+    color: group.available === group.total ? SLICE_COLORS[0]! : group.available === 0 ? SLICE_COLORS[4]! : SLICE_COLORS[1]!,
+    pct: group.total === 0 ? 0 : Math.round(group.available / group.total * 100),
+    value: `${group.available}/${group.total}`,
+  }));
+  const outcomeSegments: DonutSegment[] = [
+    { key: 'ok', label: text(t, 'executor.actions.outcome.ok'), value: calls.ok, color: SLICE_COLORS[0]! },
+    { key: 'rejected', label: text(t, 'executor.actions.outcome.rejected'), value: calls.rejected, color: SLICE_COLORS[1]! },
+    { key: 'failed', label: text(t, 'executor.actions.outcome.failed'), value: calls.failed, color: SLICE_COLORS[4]! },
+  ].filter((segment) => segment.value > 0);
+  const outcomeRows: SliceRow[] = [
+    { key: 'ok', label: text(t, 'executor.actions.outcome.ok'), color: SLICE_COLORS[0]!, value: calls.ok },
+    { key: 'rejected', label: text(t, 'executor.actions.outcome.rejected'), color: SLICE_COLORS[1]!, value: calls.rejected },
+    { key: 'failed', label: text(t, 'executor.actions.outcome.failed'), color: SLICE_COLORS[4]!, value: calls.failed },
+  ].map((row) => ({ ...row, value: String(row.value), pct: calls.total === 0 ? 0 : Math.round(row.value / calls.total * 100), dim: row.value === 0 }));
+  const compositionSegments: DonutSegment[] = [
+    { key: 'host', label: text(t, 'executor.actions.side.host'), value: catalog.host, color: SLICE_COLORS[2]! },
+    { key: 'client', label: text(t, 'executor.actions.side.client'), value: catalog.client, color: SLICE_COLORS[5]! },
+  ].filter((segment) => segment.value > 0);
+  const compositionRows: SliceRow[] = [
+    { key: 'host', label: text(t, 'executor.actions.side.host'), color: SLICE_COLORS[2]!, value: catalog.host },
+    { key: 'client', label: text(t, 'executor.actions.side.client'), color: SLICE_COLORS[5]!, value: catalog.client },
+  ].map((row) => ({ ...row, value: String(row.value), pct: catalog.total === 0 ? 0 : Math.round(row.value / catalog.total * 100), dim: row.value === 0 }));
   return (
     <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-stats" data-section="stats">
       <CardHead
@@ -507,55 +515,43 @@ function StatsCard({
         meta={`${text(t, 'executor.actions.catalog.sub', { count: catalog.total })} · ${text(t, 'executor.actions.stats.calls', { count: calls.total })}`}
       />
       <div className="dsh-invest-executor-context-act-card-body">
-        <div className="dsh-invest-executor-context-act-stat-grid">
-          <div className="dsh-invest-executor-context-act-stat-block">
-            <span className="dsh-invest-executor-context-act-stat-title">{text(t, 'executor.actions.stats.readiness')}</span>
-            {groups.length === 0 ? (
-              <span className="dsh-invest-executor-context-act-note">{text(t, 'executor.actions.stats.noActions')}</span>
-            ) : (
-              groups.map((group) => (
-                <BarRow
-                  key={group.id}
-                  label={group.id === 'compose' ? text(t, 'executor.actions.compose.compose') : group.label}
-                  count={group.available}
-                  max={group.total}
-                  value={`${group.available}/${group.total}`}
-                  tone={group.available === group.total ? 'good' : group.available === 0 ? 'bad' : 'warn'}
-                />
-              ))
-            )}
-          </div>
-          <div className="dsh-invest-executor-context-act-stat-block">
-            <span className="dsh-invest-executor-context-act-stat-title">{text(t, 'executor.actions.stats.outcomes')}</span>
-            {calls.total === 0 ? (
-              <span className="dsh-invest-executor-context-act-note">{text(t, 'executor.actions.stats.noCalls')}</span>
-            ) : (
-              <>
-                <div className="dsh-invest-executor-context-act-stack" aria-hidden="true">
-                  <i data-tone="good" style={{ width: `${(calls.ok / calls.total) * 100}%` }} />
-                  <i data-tone="warn" style={{ width: `${(calls.rejected / calls.total) * 100}%` }} />
-                  <i data-tone="bad" style={{ width: `${(calls.failed / calls.total) * 100}%` }} />
-                </div>
-                <div className="dsh-invest-executor-context-act-legend">
-                  <span><i data-tone="good" />{text(t, 'executor.actions.outcome.ok')} {calls.ok}</span>
-                  <span><i data-tone="warn" />{text(t, 'executor.actions.outcome.rejected')} {calls.rejected}</span>
-                  <span><i data-tone="bad" />{text(t, 'executor.actions.outcome.failed')} {calls.failed}</span>
-                </div>
-              </>
-            )}
-          </div>
-          <div className="dsh-invest-executor-context-act-stat-block dsh-invest-executor-context-act-stat-block-wide">
-            <span className="dsh-invest-executor-context-act-stat-title">{text(t, 'executor.actions.stats.composition')}</span>
-            <BarRow label={text(t, 'executor.actions.side.host')} count={catalog.host} max={Math.max(1, catalog.total)} />
-            <BarRow label={text(t, 'executor.actions.side.client')} count={catalog.client} max={Math.max(1, catalog.total)} />
-            {catalog.classes.length === 0 ? null : (
+        <div className="dsh-invest-executor-context-act-pie-stack">
+          <PieBlock
+            title={text(t, 'executor.actions.stats.readiness')}
+            label={text(t, 'executor.actions.stats.readiness')}
+            segments={readinessSegments}
+            rows={readinessRows}
+            centerTop={`${availableCompose}/${totalCompose}`}
+            centerSub={text(t, 'executor.actions.stats.available')}
+            size={82}
+            footer={groups.length === 0 ? <p className="dsh-invest-executor-context-act-note">{text(t, 'executor.actions.stats.noActions')}</p> : undefined}
+          />
+          <PieBlock
+            title={text(t, 'executor.actions.stats.outcomes')}
+            label={text(t, 'executor.actions.stats.outcomes')}
+            segments={outcomeSegments}
+            rows={outcomeRows}
+            centerTop={String(calls.total)}
+            centerSub={text(t, 'executor.actions.stats.callsShort')}
+            size={82}
+            footer={calls.total === 0 ? <p className="dsh-invest-executor-context-act-note">{text(t, 'executor.actions.stats.noCalls')}</p> : undefined}
+          />
+          <PieBlock
+            title={text(t, 'executor.actions.stats.composition')}
+            label={text(t, 'executor.actions.stats.composition')}
+            segments={compositionSegments}
+            rows={compositionRows}
+            centerTop={String(catalog.total)}
+            centerSub={text(t, 'executor.actions.stats.entries')}
+            size={82}
+            footer={catalog.classes.length === 0 ? undefined : (
               <div className="dsh-invest-executor-context-act-class-list">
                 {catalog.classes.map((entry) => (
                   <span key={entry.key}>{text(t, `executor.actions.class.${entry.key}`)} {entry.count}</span>
                 ))}
               </div>
             )}
-          </div>
+          />
         </div>
       </div>
     </section>
@@ -564,32 +560,28 @@ function StatsCard({
 
 function LatencyCard({
   traces,
-  locale,
   t,
 }: {
   readonly traces: readonly ActionTrace[];
-  readonly locale: string;
   readonly t: Translate;
 }): ReactElement {
   const stats = useMemo(() => traceStatsOf(traces), [traces]);
-  const points = useMemo(() => {
-    const recent = [...traces].reverse().slice(-12);
-    if (recent.length === 0) return [];
-    const width = 320;
-    const height = 96;
-    const top = 6;
-    const max = Math.max(1, ...recent.map((trace) => trace.ms));
-    const step = recent.length === 1 ? 0 : width / (recent.length - 1);
-    return recent.map((trace, index) => ({
-      x: recent.length === 1 ? width / 2 : index * step,
-      y: top + (1 - trace.ms / max) * (height - top * 2),
-      trace,
-    }));
-  }, [traces]);
-  const line = points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
-  const area = points.length === 0
-    ? ''
-    : `${line} L${points[points.length - 1]!.x.toFixed(1)},96 L${points[0]!.x.toFixed(1)},96 Z`;
+  const slices = useMemo(() => latencySlicesOf(traces, 6), [traces]);
+  const totalMs = slices.reduce((sum, slice) => sum + slice.totalMs, 0);
+  const segments: DonutSegment[] = slices.map((slice, index) => ({
+    key: slice.action === '' ? 'other' : slice.action,
+    label: slice.action === '' ? text(t, 'executor.actions.latency.other') : slice.action,
+    value: slice.totalMs,
+    color: SLICE_COLORS[index % SLICE_COLORS.length]!,
+  }));
+  const rows: SliceRow[] = slices.map((slice, index) => ({
+    key: slice.action === '' ? 'other' : slice.action,
+    label: slice.action === '' ? text(t, 'executor.actions.latency.other') : slice.action,
+    color: SLICE_COLORS[index % SLICE_COLORS.length]!,
+    pct: totalMs === 0 ? 0 : Math.round(slice.totalMs / totalMs * 100),
+    value: formatLatency(slice.totalMs),
+    sub: `${text(t, 'executor.actions.stats.calls', { count: slice.calls })} · ${text(t, 'executor.actions.stats.avg', { ms: slice.avgMs })}`,
+  }));
   return (
     <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-latency" data-section="latency">
       <CardHead
@@ -601,39 +593,15 @@ function LatencyCard({
         {stats.total === 0 ? (
           <p className="dsh-invest-executor-context-act-empty">{text(t, 'executor.actions.stats.noCalls')}</p>
         ) : (
-          <>
-            <svg
-              className="dsh-invest-executor-context-act-latency-chart"
-              viewBox="0 0 320 96"
-              preserveAspectRatio="none"
-              role="img"
-              aria-label={text(t, 'executor.actions.stats.latency')}
-              data-latency-chart
-            >
-              <line x1="0" y1="6" x2="320" y2="6" className="dsh-invest-executor-context-act-latency-grid" />
-              <line x1="0" y1="48" x2="320" y2="48" className="dsh-invest-executor-context-act-latency-grid" />
-              <line x1="0" y1="90" x2="320" y2="90" className="dsh-invest-executor-context-act-latency-grid" />
-              <path d={area} className="dsh-invest-executor-context-act-latency-area" />
-              <path d={line} className="dsh-invest-executor-context-act-latency-line" />
-              {points.map((point) => (
-                <circle
-                  key={`${point.trace.at}:${point.trace.action}`}
-                  cx={point.x}
-                  cy={point.y}
-                  r="2.2"
-                  className="dsh-invest-executor-context-act-latency-dot"
-                >
-                  <title>{`${point.trace.action} · ${point.trace.ms} ms`}</title>
-                </circle>
-              ))}
-            </svg>
-            <div className="dsh-invest-executor-context-act-latency-foot">
-              <span>{points.length === 0 ? '' : formatTime(points[0]!.trace.at, locale)}</span>
-              <span>{text(t, 'executor.actions.stats.avg', { ms: stats.averageMs })}</span>
-              <span>{text(t, 'executor.actions.stats.max', { ms: stats.maxMs })}</span>
-              <span>{points.length === 0 ? '' : formatTime(points[points.length - 1]!.trace.at, locale)}</span>
-            </div>
-          </>
+          <PieBlock
+            title={text(t, 'executor.actions.stats.latency')}
+            label={text(t, 'executor.actions.stats.latency')}
+            segments={segments}
+            rows={rows}
+            centerTop={formatLatency(totalMs)}
+            centerSub={text(t, 'executor.actions.latency.total')}
+            size={108}
+          />
         )}
       </div>
     </section>
@@ -857,7 +825,7 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
           </div>
           <div className="dsh-invest-executor-context-act-column-side">
             <StatsCard groups={compose} actions={actions} traces={traces.data?.traces ?? []} t={t} />
-            <LatencyCard traces={traces.data?.traces ?? []} locale={locale} t={t} />
+            <LatencyCard traces={traces.data?.traces ?? []} t={t} />
           </div>
         </div>
         <ContextEventsCard

@@ -207,6 +207,51 @@ export function actionStatsOf(actions: readonly ActionCatalogEntry[]): ActionSta
   };
 }
 
+/** 一个动作的耗时聚合。 */
+export interface LatencySlice {
+  readonly action: string;
+  readonly calls: number;
+  readonly totalMs: number;
+  readonly avgMs: number;
+  readonly maxMs: number;
+}
+
+/**
+ * 按动作聚合耗时，按总耗时降序；超过 `max` 时把尾部合成一个空 action 的「其他」。
+ * @param traces - 新到旧。
+ * @param max - 最多几段（含「其他」）。
+ * @returns 聚合段。
+ */
+export function latencySlicesOf(traces: readonly ActionTrace[], max = 6): readonly LatencySlice[] {
+  const byAction = new Map<string, { calls: number; totalMs: number; maxMs: number }>();
+  for (const trace of traces) {
+    const row = byAction.get(trace.action) ?? { calls: 0, totalMs: 0, maxMs: 0 };
+    row.calls += 1;
+    row.totalMs += trace.ms;
+    row.maxMs = Math.max(row.maxMs, trace.ms);
+    byAction.set(trace.action, row);
+  }
+  const rows = [...byAction].map(([action, row]) => ({
+    action,
+    calls: row.calls,
+    totalMs: row.totalMs,
+    avgMs: row.calls === 0 ? 0 : Math.round(row.totalMs / row.calls),
+    maxMs: row.maxMs,
+  })).sort((a, b) => b.totalMs - a.totalMs);
+  if (rows.length <= max) return rows;
+  const head = rows.slice(0, Math.max(1, max - 1));
+  const tail = rows.slice(Math.max(1, max - 1));
+  const calls = tail.reduce((sum, row) => sum + row.calls, 0);
+  const totalMs = tail.reduce((sum, row) => sum + row.totalMs, 0);
+  return [...head, {
+    action: '',
+    calls,
+    totalMs,
+    avgMs: calls === 0 ? 0 : Math.round(totalMs / calls),
+    maxMs: tail.reduce((max, row) => Math.max(max, row.maxMs), 0),
+  }];
+}
+
 /** 调用统计。 */
 export interface TraceStats {
   readonly total: number;
