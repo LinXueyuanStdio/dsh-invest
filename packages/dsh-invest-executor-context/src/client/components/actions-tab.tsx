@@ -275,7 +275,7 @@ function CatalogCard({
                     onClick={() => onSelect(selected === entry.name ? null : entry.name)}
                   >
                     <span className="dsh-invest-executor-context-actions-name">{entry.name}</span>
-                    <span className="dsh-invest-executor-context-actions-title">{entry.title}</span>
+                    <span className="dsh-invest-executor-context-actions-row-title">{entry.title}</span>
                     <Chip tone={entry.side}>{sideLabel(t, entry.side)}</Chip>
                     {entry.side === 'client' ? <Chip tone="ok">{text(t, 'executor.actions.catalog.ready')}</Chip> : null}
                   </button>
@@ -321,8 +321,8 @@ function DebugCard({
   clientActions,
   traces,
   loading,
-  stale,
   filter,
+  locale,
   t,
   onFilter,
 }: {
@@ -331,8 +331,8 @@ function DebugCard({
   readonly clientActions: readonly ActionCatalogEntry[];
   readonly traces: readonly ActionTrace[];
   readonly loading: boolean;
-  readonly stale: boolean;
   readonly filter: 'all' | 'issues';
+  readonly locale: string;
   readonly t: Translate;
   onFilter(value: 'all' | 'issues'): void;
 }): ReactElement {
@@ -418,7 +418,7 @@ function DebugCard({
               return (
                 <div key={key} className="dsh-invest-executor-context-actions-trace" data-trace={entry.action} data-outcome={entry.outcome}>
                   <button type="button" className="dsh-invest-executor-context-actions-trace-row" aria-expanded={open} onClick={() => toggle(key)}>
-                    <span className="dsh-invest-executor-context-actions-time">{formatTime(entry.at, 'zh')}</span>
+                    <span className="dsh-invest-executor-context-actions-time">{formatTime(entry.at, locale)}</span>
                     <span className="dsh-invest-executor-context-actions-name">{entry.action}</span>
                     <span className="dsh-invest-executor-context-actions-outcome" data-outcome={entry.outcome}>{outcomeLabel(t, entry.outcome)}</span>
                     {entry.code === undefined ? null : <code>{entry.code}</code>}
@@ -435,7 +435,6 @@ function DebugCard({
               );
             })
           )}
-          {stale ? <div className="dsh-invest-executor-context-actions-hint" data-stale>{text(t, 'executor.actions.stale')}</div> : null}
           <div className="dsh-invest-executor-context-actions-footnote">{text(t, 'executor.actions.debug.footnote')}</div>
         </div>
       </div>
@@ -449,8 +448,8 @@ function DebugCard({
  * @returns 三块卡片。
  */
 export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElement {
-  const locale = useSyncExternalStore(hub.subscribe, hub.getSnapshot, hub.getSnapshot) as unknown;
-  void locale;
+  useSyncExternalStore(hub.subscribe, hub.getSnapshot, hub.getSnapshot);
+  const locale = hub.locale();
   const t: Translate = (key, params) => hub.t(key, params);
   const sessionId = view.link.sessionId;
   const [catalog, setCatalog] = useState<LoadState<ActionCatalogData>>({ status: 'loading' });
@@ -551,8 +550,8 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
         clientActions={clientActions}
         traces={traces.data?.traces ?? []}
         loading={traces.status === 'loading'}
-        stale={traces.stale === true}
         filter={traceFilter}
+        locale={locale}
         t={t}
         onFilter={setTraceFilter}
       />

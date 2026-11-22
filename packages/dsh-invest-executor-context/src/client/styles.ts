@@ -703,7 +703,7 @@ export const DYNAMICS_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dsh-invest-executor-context-actions-title {
+.dsh-invest-executor-context-actions-row-title {
   color: var(--ctx-muted);
   min-width: 0;
   overflow: hidden;

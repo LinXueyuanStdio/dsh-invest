@@ -23,8 +23,9 @@ import {
   type ExecutorSessionTabProps,
 } from 'dsh-invest-executor-ui';
 import { createElement, type ReactElement } from 'react';
+import { ActionsTab } from './components/actions-tab.tsx';
 import { DynamicsTab } from './components/dynamics-tab.tsx';
-import { TAB_ID, TAB_ORDER } from './constants.ts';
+import { ACTIONS_TAB_ID, ACTIONS_TAB_ORDER, TAB_ID, TAB_ORDER } from './constants.ts';
 import { createLocaleHub, DICT_EN, DICT_ZH, localeFaceOf, NAMESPACE } from './i18n.ts';
 import { ensureDynamicsStyles } from './styles.ts';
 import type { ClientCtx } from './types.ts';
@@ -41,20 +42,25 @@ export function apply(ctx: ClientCtx): void {
   const hub = createLocaleHub();
   // 组件身份只造一次:语言切换重注册时 React 不会把整棵子树重挂。
   const Tab = (props: ExecutorSessionTabProps): ReactElement => createElement(DynamicsTab, { ...props, hub });
+  const Actions = (props: ExecutorSessionTabProps): ReactElement => createElement(ActionsTab, { ...props, hub });
 
   const register = (): (() => void) => {
-    if (executorSessionTabs().some((entry) => entry.id === TAB_ID)) return () => undefined;
-    try {
-      return registerExecutorSessionTab({
-        id: TAB_ID,
-        label: hub.t('executor.dynamics.tab'),
-        order: TAB_ORDER,
-        component: Tab,
-      });
-    } catch (error) {
-      console.warn(`[${name}] 页签注册被拒:${String(error)}`);
-      return () => undefined;
+    const contributions = [
+      { id: TAB_ID, label: hub.t('executor.dynamics.tab'), order: TAB_ORDER, component: Tab },
+      { id: ACTIONS_TAB_ID, label: hub.t('executor.actions.tab'), order: ACTIONS_TAB_ORDER, component: Actions },
+    ];
+    const disposers: Array<() => void> = [];
+    for (const contribution of contributions) {
+      if (executorSessionTabs().some((entry) => entry.id === contribution.id)) continue;
+      try {
+        disposers.push(registerExecutorSessionTab(contribution));
+      } catch (error) {
+        console.warn(`[${name}] 页签注册被拒:${String(error)}`);
+      }
     }
+    return () => {
+      for (const dispose of disposers.reverse()) dispose();
+    };
   };
 
   const mount = (): (() => void) => {
@@ -72,7 +78,7 @@ export function apply(ctx: ClientCtx): void {
     };
   };
 
-  if (typeof ctx.effect === 'function') ctx.effect(mount, `${name}: tab`);
+  if (typeof ctx.effect === 'function') ctx.effect(mount, `${name}: tabs`);
   else mount();
 
   if (typeof ctx.inject !== 'function') return;
