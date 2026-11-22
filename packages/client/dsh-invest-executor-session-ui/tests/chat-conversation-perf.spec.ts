@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ActivityEventView, ExecutorTurnView } from 'dsh-invest-executor-api';
 import { buildExecutorNodes } from '../src/conversation-core/build-nodes.ts';
 import { buildExecutorGroups } from '../src/conversation-core/group-definition.ts';
+import { createConversationController } from '../src/conversation-core/conversation-controller.ts';
 
 function fixture(events: number, turns: number): { activity: ActivityEventView[]; turns: ExecutorTurnView[] } {
   const activity: ActivityEventView[] = [];
@@ -35,6 +36,17 @@ describe('conversation scale boundary', () => {
     const elapsed = performance.now() - started;
     expect(nodes.length).toBeGreaterThan(0);
     expect(groups.turns).toHaveLength(200);
+    expect(elapsed).toBeLessThan(3000);
+  });
+
+  it('replaces the page conversation window with 10k events within the boundary', () => {
+    const { activity, turns } = fixture(10_000, 200);
+    const controller = createConversationController();
+    const started = performance.now();
+    controller.replace(activity, turns);
+    const elapsed = performance.now() - started;
+    expect(controller.snapshot().entries).toHaveLength(activity.length);
+    expect(controller.snapshot().groups.turns).toHaveLength(200);
     expect(elapsed).toBeLessThan(3000);
   });
 });
