@@ -115,6 +115,63 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
+  it('耗时图例 hover 跨卡高亮、tooltip、点击筛动作并可排序', async () => {
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    const latency = tree.query('[data-section="latency"]')!;
+    const slice = [...latency.querySelectorAll('.dsh-invest-executor-context-act-slice')].find((row) => row.textContent?.includes('page.screenshot')) as HTMLElement;
+    await act(async () => { slice.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    await settle();
+    expect(tree.query('[data-trace="page.screenshot"]')?.getAttribute('data-highlight')).toBe('true');
+    expect(tree.query('[data-catalog-row="page.screenshot"]')?.getAttribute('data-highlight')).toBe('true');
+
+    const block = latency.querySelector('.dsh-invest-executor-context-act-pie-block') as HTMLElement;
+    await act(async () => { block.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 40, clientY: 40 })); });
+    await settle();
+    expect(tree.query('.dsh-invest-executor-context-act-tip')?.textContent).toContain('page.screenshot');
+
+    await click(slice);
+    expect(tree.query('[data-action-filter-clear]')).not.toBeNull();
+    expect(tree.queryAll('[data-section="actions-events"] [data-trace]').every((row) => row.getAttribute('data-trace') === 'page.screenshot')).toBe(true);
+    await click(tree.query('[data-action-filter-clear]') as HTMLElement);
+    expect(tree.queryAll('[data-section="actions-events"] [data-trace]').length).toBeGreaterThan(1);
+
+    await click(tree.query('[data-latency-sort="name"]') as HTMLElement);
+    expect(tree.query('[data-section="latency"] .dsh-invest-executor-context-act-slice')?.textContent).toContain('chart.run_script');
+    tree.unmount();
+  });
+
+  it('时间范围可切换，复制按钮复制当前事件', async () => {
+    const writeText = vi.fn(async (_text: string) => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    await click(tree.query('[data-range="5m"]') as HTMLElement);
+    expect(tree.query('[data-range="5m"]')?.getAttribute('aria-pressed')).toBe('true');
+    await click(tree.query('[data-events-copy]') as HTMLElement);
+    expect(writeText).toHaveBeenCalledOnce();
+    expect(String(writeText.mock.calls[0]?.[0])).toContain('chart.run_script');
+    tree.unmount();
+  });
+
+  it('动作事件超过窗口时按批显示', async () => {
+    const traces = Array.from({ length: 35 }, (_, index) => ({
+      at: NOW - index * 1_000, action: 'chart.run_script', meta: false,
+      outcome: 'ok' as const, ms: index + 1, argKeys: [],
+    }));
+    const { fetchImpl } = client({
+      traces: [{ ok: true, status: 200, body: { ok: true, apiVersion: 1, since: NOW - 60_000, total: traces.length, traces } }],
+    });
+    const tree = render(fetchImpl);
+    await settle();
+    expect(tree.queryAll('[data-section="actions-events"] [data-trace]')).toHaveLength(30);
+    await click(tree.query('[data-events-more]') as HTMLElement);
+    expect(tree.queryAll('[data-section="actions-events"] [data-trace]')).toHaveLength(35);
+    tree.unmount();
+  });
+
   it('上下文事件按动作/交易/系统过滤', async () => {
     const { fetchImpl } = client();
     const tree = render(fetchImpl);
