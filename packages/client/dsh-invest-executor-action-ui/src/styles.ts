@@ -98,6 +98,8 @@ export const ACTION_UI_CSS = `
   color: var(--act-green);
   font-weight: 650;
 }
+.dsh-invest-executor-action-approval-panel:focus,
+.dsh-invest-executor-action-approval-panel:focus-visible { outline: none; }
 .dsh-invest-executor-action-approval-panel {
   display: grid;
   gap: 7px;

@@ -11,7 +11,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
-import { buildDockViews, createSessionUiState, ensureSessionUiStyles, translatorFor, type Translate } from 'dsh-invest-executor-session-ui';
+import { ensureActionUiStyles } from 'dsh-invest-executor-action-ui';
+import { buildDockViews, createSessionUiState, ensureSessionUiStyles, pendingApprovalOf, SessionApprovalComposer, translatorFor, type Translate } from 'dsh-invest-executor-session-ui';
 import { createExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, submitExecutorSessionAction } from '../executor-session-api.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { instrumentOfSymbol, matchingExecutors, type ExecutorMatch } from './executor-match.ts';
@@ -115,6 +116,7 @@ export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onErr
 
   useEffect(() => {
     ensureSessionUiStyles();
+    ensureActionUiStyles();
   }, []);
 
   useEffect(() => {
@@ -203,34 +205,43 @@ export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onErr
       .finally(() => { if (alive.current) setBusy(false); });
   };
 
-  const dock = view !== undefined && match !== undefined && seed !== undefined
-    ? buildDockViews({
-      t,
-      view,
-      ui: {
-        ...createSessionUiState({
-          executorIds: [match.executor.id],
-          ...(match.account === undefined ? {} : { accountIds: [match.account.id] }),
-        }),
-        collapsed: false,
-      },
-      onDecide: (actionId: string, outcome: 'approved' | 'rejected') => {
-        if (viewId === undefined) return;
-        void decideExecutorSessionApproval(viewId, actionId, outcome).then(() => refresh()).catch(() => { /* 下一轮 */ });
-      },
-      onSubmitTicket: submit,
-      busy,
-      ticketSeed: seed,
-    })
+  const ui = view !== undefined && match !== undefined
+    ? {
+      ...createSessionUiState({
+        executorIds: [match.executor.id],
+        ...(match.account === undefined ? {} : { accountIds: [match.account.id] }),
+      }),
+      collapsed: false,
+    }
     : undefined;
+  const pending = view !== undefined && ui !== undefined ? pendingApprovalOf(view, ui) : [];
+  const dock = view !== undefined && ui !== undefined && seed !== undefined
+    ? buildDockViews({ t, view, ui, onSubmitTicket: submit, ticketSeed: seed })
+    : undefined;
+  const decide = (actionId: string, outcome: 'approved' | 'rejected'): void => {
+    if (viewId === undefined) return;
+    setError(undefined);
+    void decideExecutorSessionApproval(viewId, actionId, outcome).then(() => refresh()).catch((caught: unknown) => {
+      const message = caught instanceof Error ? caught.message : String(caught);
+      if (alive.current) { setError(message); onError?.(message); }
+    });
+  };
 
-  const active = dock?.orderKind === 'ticket' || dock?.orderKind === 'approval';
+  const active = pending.length > 0 || dock?.orderKind === 'ticket';
   useEffect(() => {
     onActive?.(active);
   }, [active, onActive]);
 
   if (error !== undefined && view === undefined) {
     return <p className="dsh-invest-chart-executor-ticket-status" role="status">{error}</p>;
+  }
+  if (pending.length > 0) {
+    return (
+      <div className="dsh-invest-chart-executor-ticket" data-chart-executor-ticket data-executor-id={match?.executor.id}>
+        {error === undefined ? null : <p className="dsh-invest-chart-executor-ticket-error" role="alert">{error}</p>}
+        <SessionApprovalComposer t={t} approvals={pending} onDecide={decide} />
+      </div>
+    );
   }
   if (dock === undefined) {
     return <p className="dsh-invest-chart-executor-ticket-status" role="status">{text('正在准备执行器…', 'Preparing executor…')}</p>;
