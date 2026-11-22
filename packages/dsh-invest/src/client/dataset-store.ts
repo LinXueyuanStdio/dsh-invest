@@ -224,7 +224,8 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         event: {
           data: parsed.data,
           asOf: parsed.asOf,
-          ...(parsed.stale === true ? { stale: true as const } : {}),
+          // 盘上那份不是「刚推来的」：即使保存时是新鲜的，现在也已经旧了。
+          stale: true,
           ...(typeof parsed.source === 'string' ? { source: parsed.source } : {}),
           ...(parsed.degraded === true ? { degraded: true as const } : {}),
         },
@@ -455,7 +456,8 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         const cached = readSnapshot(key);
         if (cached !== undefined) {
           entry.last = cached.event;
-          entry.lastAt = cached.savedAt;
+          // 内存里保留一段以旧值兜底；新鲜度由事件自己的 stale 表达，不靠 lastAt。
+          entry.lastAt = now();
         }
       }
       if (entry.handle === undefined) {
@@ -491,7 +493,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         const cached = readSnapshot(key);
         if (cached === undefined) return undefined;
         entry.last = cached.event;
-        entry.lastAt = cached.savedAt;
+        entry.lastAt = now();
         return cached.event;
       }
       if (expired(entry)) {
