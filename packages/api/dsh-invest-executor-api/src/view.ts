@@ -232,6 +232,13 @@ export interface ExecutorSessionCreateInput {
   readonly strategyId?: string;
 }
 
+export interface ExecutorHistoryWindow {
+  readonly firstSeq: number;
+  readonly hasMore: boolean;
+  readonly totalEvents: number;
+  readonly loadedEvents: number;
+}
+
 export interface ExecutorSessionView {
   readonly executorSessionId: string;
   readonly asOfSeq: number;
@@ -251,6 +258,8 @@ export interface ExecutorSessionView {
   readonly link: ExecutorSessionLinkView;
   /** session.v1.jsonl 的只读事件序列；对话/轨迹的事实源。 */
   readonly activity: readonly ActivityEventView[];
+  /** activity 窗口在完整事件日志里的位置；老 fixture 可缺省。 */
+  readonly history?: ExecutorHistoryWindow;
 }
 
 export type ProjectedCollection<T> = readonly T[] | Readonly<Record<string, T>>;
@@ -540,6 +549,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     reconcile,
     link,
     activity: input.activity ?? [],
+    history: input.history ?? { firstSeq: 0, hasMore: false, totalEvents: 0, loadedEvents: 0 },
   };
 }
 
