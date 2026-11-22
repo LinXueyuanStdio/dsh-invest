@@ -25,7 +25,7 @@ test.describe('US-36 对话历史分页与折叠', () => {
       const seq = i + 2;
       const turn = Math.min(6, Math.ceil((seq - 2) / 20));
       if ((seq - 3) % 20 === 0) return { type: 'turn/start', data: { turn, cause: 'schedule' } };
-      if ((seq - 2) % 20 === 0) return { type: 'turn/end', data: { turn, reason: 'completed' } };
+      if (seq > 2 && (seq - 2) % 20 === 0) return { type: 'turn/end', data: { turn, reason: 'completed' } };
       if (seq === 4) return { type: 'step/start', data: { turn, step: 1 } };
       if (seq === 5) return action(turn);
       if (seq === 6) return { type: 'risk/assess', data: { actionId: `e2e-history-act-${turn}`, verdict: 'ask', policy: 'human-approval', reason: '超过本会话单笔上限' } };
