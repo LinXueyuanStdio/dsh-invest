@@ -7,7 +7,7 @@ import {
 } from 'dsh-invest-executor-session-persistence';
 import { acquireSessionLock, type SessionLock } from './lock.ts';
 import { listGenerations, projectDirectory, sessionDirectory, sessionFile, SessionPathError } from './paths.ts';
-import { listSessionSummaries, readSessionLog } from './reader.ts';
+import { listSessionSummaries, readSessionLog, type LoadedSession, type SessionSummaryCacheEntry } from './reader.ts';
 import type { WarningSink } from './types.ts';
 
 export interface JsonlExecutorSessionPersistenceOptions {
@@ -40,6 +40,18 @@ export function createJsonlExecutorSessionPersistence(
   options: JsonlExecutorSessionPersistenceOptions,
 ): ExecutorSessionPersistence {
   const { root, project } = options;
+  /**
+   * 列表摘要缓存：按最新一代 JSONL 的 stat 身份复用。
+   *
+   * 上层（策略页）每 5 秒拉一次列表，没有它就会每 5 秒把每条会话的整份日志重读
+   * 一遍。缓存只活在本实例；追加会让 size/mtime 变化，自然失效。
+   */
+  const summaryCache = new Map<string, SessionSummaryCacheEntry>();
+  /**
+   * 整份日志的读缓存：`inspect`/列表会反复读同一条会话的 events + header。
+   * 文件身份（路径 + mtime + size）不变就复用解析结果；追加或换代自然失效。
+   */
+  const readCache = new Map<string, { file: string; mtimeMs: number; size: number; loaded: LoadedSession }>();
 
   function directoryOf(id: string): string {
     return sessionDirectory(root, project, id);
@@ -48,6 +60,22 @@ export function createJsonlExecutorSessionPersistence(
   async function highestGeneration(directory: string): Promise<number | undefined> {
     const generations = await listGenerations(directory);
     return generations.at(-1);
+  }
+
+  /** 读一份日志，按文件身份复用解析结果。 */
+  async function loadCached(id: string): Promise<LoadedSession> {
+    const directory = directoryOf(id);
+    const generation = await highestGeneration(directory);
+    if (generation === undefined) throw new PersistenceError('not-found', id);
+    const file = sessionFile(directory, generation);
+    const info = await stat(file);
+    const cached = readCache.get(id);
+    if (cached !== undefined && cached.file === file && cached.mtimeMs === info.mtimeMs && cached.size === info.size) {
+      return cached.loaded;
+    }
+    const loaded = await readSessionLog(file, options);
+    readCache.set(id, { file, mtimeMs: info.mtimeMs, size: info.size, loaded });
+    return loaded;
   }
 
   function makeWriter(
@@ -201,27 +229,24 @@ export function createJsonlExecutorSessionPersistence(
     },
     async list() {
       try {
-        return await listSessionSummaries(projectDirectory(root, project), options);
+        return await listSessionSummaries(projectDirectory(root, project), {
+          ...(options.onWarning === undefined ? {} : { onWarning: options.onWarning }),
+          cache: summaryCache,
+        });
       } catch (error) {
         throw asIo(error);
       }
     },
     async read(id) {
       try {
-        const directory = directoryOf(id);
-        const generation = await highestGeneration(directory);
-        if (generation === undefined) throw new PersistenceError('not-found', id);
-        return structuredClone((await readSessionLog(sessionFile(directory, generation), options)).events);
+        return structuredClone((await loadCached(id)).events);
       } catch (error) {
         throw asIo(error);
       }
     },
     async readHeader(id) {
       try {
-        const directory = directoryOf(id);
-        const generation = await highestGeneration(directory);
-        if (generation === undefined) throw new PersistenceError('not-found', id);
-        return structuredClone((await readSessionLog(sessionFile(directory, generation), options)).header);
+        return structuredClone((await loadCached(id)).header);
       } catch (error) {
         throw asIo(error);
       }
