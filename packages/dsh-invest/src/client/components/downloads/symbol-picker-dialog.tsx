@@ -29,8 +29,7 @@
 
 import { Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { createPortal } from 'react-dom';
-import { Button, Input, Pill, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives';
+import { Button, Input, Modal, Pill } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { DownloadsApi } from '../../downloads-api.ts';
 import type { Translate } from '../../i18n.ts';
 
@@ -66,8 +65,6 @@ function messageOf(error: unknown): string {
 export function SymbolPickerDialog({
   t, api, venue, marketType, selected, onCancel, onApply,
 }: SymbolPickerDialogProps): ReactElement {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  useModalLayer(dialogRef, true, onCancel);
 
   const [tab, setTab] = useState<'all' | 'selected'>('all');
   const [query, setQuery] = useState('');
@@ -148,158 +145,157 @@ export function SymbolPickerDialog({
     ? picked.filter((symbol) => symbol.toLowerCase().includes(query.trim().toLowerCase()))
     : rows), [picked, query, rows, tab]);
 
-  return createPortal(
-    (
-      <div className="dsh-invest-downloads-modal-backdrop is-nested">
-        <div
-          ref={dialogRef}
-          className="dsh-invest-downloads-dialog is-wide"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('downloads.symbol.title')}
-          data-testid="downloads-symbol-dialog"
-        >
-          <div className="dsh-invest-downloads-dialog-head">
-            <h3 className="dsh-invest-downloads-dialog-title">{t('downloads.symbol.title')}</h3>
-          </div>
-          <div className="dsh-invest-downloads-symbol-body">
-            <div className="dsh-invest-downloads-symbol-main">
-              <label className="dsh-invest-downloads-search">
-                <Search size={12} aria-hidden="true" />
-                <Input
-                  type="search"
-                  data-testid="downloads-symbol-search"
-                  aria-label={t('downloads.symbol.search')}
-                  placeholder={t('downloads.symbol.search')}
-                  value={query}
-                  onChange={(event) => { setQuery(event.target.value); }}
-                />
-              </label>
-              <div className="dsh-invest-downloads-dialog-row" role="group" aria-label={t('downloads.symbol.title')}>
-                <Pill
-                  active={tab === 'all'}
-                  data-action="symbol-tab-all"
-                  aria-pressed={tab === 'all'}
-                  onClick={() => { setTab('all'); }}
-                >
-                  {t('downloads.symbol.tab.all')}
-                </Pill>
-                <Pill
-                  active={tab === 'selected'}
-                  data-action="symbol-tab-selected"
-                  aria-pressed={tab === 'selected'}
-                  onClick={() => { setTab('selected'); }}
-                >
-                  {t('downloads.symbol.tab.selected')} {picked.length}
-                </Pill>
-              </div>
+  return (
+    <Modal
+      open
+      headless
+      title={t('downloads.symbol.title')}
+      onClose={onCancel}
+      className="dsh-invest-downloads-dialog is-wide"
+    >
+      <div
+        className="dsh-invest-downloads-dialog-inner"
+        data-testid="downloads-symbol-dialog"
+      >
+        <div className="dsh-invest-downloads-dialog-head">
+          <h3 className="dsh-invest-downloads-dialog-title">{t('downloads.symbol.title')}</h3>
+        </div>
+        <div className="dsh-invest-downloads-symbol-body">
+          <div className="dsh-invest-downloads-symbol-main">
+            <label className="dsh-invest-downloads-search">
+              <Search size={12} aria-hidden="true" />
+              <Input
+                type="search"
+                data-testid="downloads-symbol-search"
+                aria-label={t('downloads.symbol.search')}
+                placeholder={t('downloads.symbol.search')}
+                value={query}
+                onChange={(event) => { setQuery(event.target.value); }}
+              />
+            </label>
+            <div className="dsh-invest-downloads-dialog-row" role="group" aria-label={t('downloads.symbol.title')}>
+              <Pill
+                active={tab === 'all'}
+                data-action="symbol-tab-all"
+                aria-pressed={tab === 'all'}
+                onClick={() => { setTab('all'); }}
+              >
+                {t('downloads.symbol.tab.all')}
+              </Pill>
+              <Pill
+                active={tab === 'selected'}
+                data-action="symbol-tab-selected"
+                aria-pressed={tab === 'selected'}
+                onClick={() => { setTab('selected'); }}
+              >
+                {t('downloads.symbol.tab.selected')} {picked.length}
+              </Pill>
+            </div>
 
-              {tab === 'all' && load === 'loading' ? (
-                <p className="dsh-invest-downloads-placeholder" data-testid="downloads-symbol-loading">
-                  {t('downloads.symbol.loading')}
-                </p>
-              ) : null}
-              {tab === 'all' && load === 'error' ? (
-                <div className="dsh-invest-downloads-dialog-error" data-testid="downloads-symbol-error" role="alert">
-                  <span>{t('downloads.symbol.error')} {errorText}</span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    data-action="symbol-retry"
-                    onClick={() => { setReloadKey((count) => count + 1); }}
-                  >
-                    {t('downloads.symbol.retry')}
-                  </Button>
-                </div>
-              ) : null}
-
-              {tab === 'all' && load === 'ready' && total > 0 ? (
-                <p className="dsh-invest-downloads-dialog-hint" data-testid="downloads-symbol-total">
-                  {t('downloads.symbol.total', { count: total })}
-                </p>
-              ) : null}
-
-              {visible.length === 0 && (tab === 'selected' || load === 'ready') ? (
-                <p className="dsh-invest-downloads-placeholder" data-testid="downloads-symbol-empty">
-                  {tab === 'selected' ? t('downloads.symbol.selectedEmpty') : t('downloads.symbol.empty')}
-                </p>
-              ) : (
-                <ul className="dsh-invest-downloads-symbol-list" data-testid="downloads-symbol-list">
-                  {visible.map((symbol) => (
-                    <li key={symbol}>
-                      <button
-                        type="button"
-                        className="dsh-invest-downloads-symbol-row"
-                        data-action="symbol-row"
-                        data-symbol={symbol}
-                        aria-pressed={picked.includes(symbol)}
-                        onClick={() => { toggle(symbol); }}
-                      >
-                        {symbol}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              {tab === 'all' && cursor !== null ? (
+            {tab === 'all' && load === 'loading' ? (
+              <p className="dsh-invest-downloads-placeholder" data-testid="downloads-symbol-loading">
+                {t('downloads.symbol.loading')}
+              </p>
+            ) : null}
+            {tab === 'all' && load === 'error' ? (
+              <div className="dsh-invest-downloads-dialog-error" data-testid="downloads-symbol-error" role="alert">
+                <span>{t('downloads.symbol.error')} {errorText}</span>
                 <Button
                   size="sm"
                   variant="outline"
-                  data-action="symbol-more"
-                  disabled={loadingMore}
-                  onClick={() => { void more(); }}
+                  data-action="symbol-retry"
+                  onClick={() => { setReloadKey((count) => count + 1); }}
                 >
-                  {t('downloads.symbol.more')}
+                  {t('downloads.symbol.retry')}
                 </Button>
-              ) : null}
-            </div>
-
-            <aside className="dsh-invest-downloads-symbol-side">
-              <p className="dsh-invest-downloads-dialog-label">{t('downloads.symbol.selectedTitle')}</p>
-              <div className="dsh-invest-downloads-symbol-selected" data-testid="downloads-symbol-selected">
-                {picked.length === 0 ? (
-                  <span className="dsh-invest-downloads-dialog-hint">{t('downloads.symbol.selectedEmpty')}</span>
-                ) : picked.map((symbol) => (
-                  <button
-                    key={symbol}
-                    type="button"
-                    className="dsh-invest-downloads-symbol-chip"
-                    data-action="symbol-remove"
-                    data-symbol={symbol}
-                    aria-label={`${t('downloads.symbol.remove')} ${symbol}`}
-                    onClick={() => { toggle(symbol); }}
-                  >
-                    {symbol}
-                  </button>
-                ))}
               </div>
-            </aside>
+            ) : null}
+
+            {tab === 'all' && load === 'ready' && total > 0 ? (
+              <p className="dsh-invest-downloads-dialog-hint" data-testid="downloads-symbol-total">
+                {t('downloads.symbol.total', { count: total })}
+              </p>
+            ) : null}
+
+            {visible.length === 0 && (tab === 'selected' || load === 'ready') ? (
+              <p className="dsh-invest-downloads-placeholder" data-testid="downloads-symbol-empty">
+                {tab === 'selected' ? t('downloads.symbol.selectedEmpty') : t('downloads.symbol.empty')}
+              </p>
+            ) : (
+              <ul className="dsh-invest-downloads-symbol-list" data-testid="downloads-symbol-list">
+                {visible.map((symbol) => (
+                  <li key={symbol}>
+                    <button
+                      type="button"
+                        className="dsh-invest-downloads-symbol-row"
+                      data-action="symbol-row"
+                      data-symbol={symbol}
+                      aria-pressed={picked.includes(symbol)}
+                      onClick={() => { toggle(symbol); }}
+                    >
+                      {symbol}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {tab === 'all' && cursor !== null ? (
+              <Button
+                size="sm"
+                variant="outline"
+                data-action="symbol-more"
+                disabled={loadingMore}
+                onClick={() => { void more(); }}
+              >
+                {t('downloads.symbol.more')}
+              </Button>
+            ) : null}
           </div>
-          <div className="dsh-invest-downloads-dialog-foot">
-            <Button
-              size="sm"
-              variant="outline"
-              data-action="symbol-reset"
-              onClick={() => { setPicked([]); }}
-            >
-              {t('downloads.symbol.reset')}
-            </Button>
-            <Button size="sm" variant="outline" data-action="symbol-cancel" onClick={onCancel}>
-              {t('downloads.symbol.cancel')}
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              data-action="symbol-apply"
-              onClick={() => { onApply(picked); }}
-            >
-              {t('downloads.symbol.apply')}
-            </Button>
-          </div>
+
+          <aside className="dsh-invest-downloads-symbol-side">
+            <p className="dsh-invest-downloads-dialog-label">{t('downloads.symbol.selectedTitle')}</p>
+            <div className="dsh-invest-downloads-symbol-selected" data-testid="downloads-symbol-selected">
+              {picked.length === 0 ? (
+                <span className="dsh-invest-downloads-dialog-hint">{t('downloads.symbol.selectedEmpty')}</span>
+              ) : picked.map((symbol) => (
+                <button
+                  key={symbol}
+                  type="button"
+                    className="dsh-invest-downloads-symbol-chip"
+                  data-action="symbol-remove"
+                  data-symbol={symbol}
+                  aria-label={`${t('downloads.symbol.remove')} ${symbol}`}
+                  onClick={() => { toggle(symbol); }}
+                >
+                  {symbol}
+                </button>
+              ))}
+            </div>
+          </aside>
+        </div>
+        <div className="dsh-invest-downloads-dialog-foot">
+          <Button
+            size="sm"
+            variant="outline"
+            data-action="symbol-reset"
+            onClick={() => { setPicked([]); }}
+          >
+            {t('downloads.symbol.reset')}
+          </Button>
+          <Button size="sm" variant="outline" data-action="symbol-cancel" onClick={onCancel}>
+            {t('downloads.symbol.cancel')}
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            data-action="symbol-apply"
+            onClick={() => { onApply(picked); }}
+          >
+            {t('downloads.symbol.apply')}
+          </Button>
         </div>
       </div>
-    ),
-    document.body,
+    </Modal>
   );
 }

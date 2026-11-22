@@ -13100,38 +13100,12 @@ const CSS = `
   border-radius: 7px;
 }
 
-/* ---------- 下载弹窗(新建 / 日期 / 标的) ---------- */
+/* ---------- 下载弹窗(新建 / 标的) ---------- */
 
 /*
- * 弹窗一律 portal 到 document.body(见两个 dialog 模块的注释),所以它们**不在**交易页
- * 的容器里 —— 尺寸只能按视口兜底。这里用 min() 而不是 media query:遮罩是整屏的,
- * 它确实跟着视口走;而面板内部的布局仍由容器查询管。
+ * 两个弹窗都用宿主的 Modal（不是自己的遮罩）：宿主管层叠、焦点与 Esc，
+ * 套在下载弹窗里的标的选择器才能稳定压在它上面。这里只写卡片尺寸与内部布局。
  */
-.dsh-invest-downloads-modal-backdrop {
-  /*
-   * 用 100vw/100vh 而不是 inset:0：弹窗虽然 portal 到 body，但宿主 shell 里可能有
-   * container-type 的祖先（.dsh-invest-trade 就是 inline-size 容器），layout containment
-   * 会把 position:fixed 的包含块缩成那个祖先 —— 实测弹窗被挤到左下角。
-   */
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  margin: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(0, 0, 0, 0.45);
-}
-
-/* 套在另一个弹窗里的那层(日期 / 标的)要压在它上面。 */
-.dsh-invest-downloads-modal-backdrop.is-nested {
-  z-index: 70;
-}
-
 .dsh-invest-downloads-dialog {
   /*
    * 弹窗是**自己的具名容器**:它 portal 到 body,交易页的 dsh-invest-trade 容器查询
