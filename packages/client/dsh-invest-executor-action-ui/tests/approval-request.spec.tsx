@@ -107,3 +107,25 @@ it('autofocuses the composer card and ignores Enter on the settings summary', ()
   expect(onDecide).toHaveBeenCalledTimes(1);
   expect(onDecide).toHaveBeenLastCalledWith('approved');
 });
+
+it('keeps the one-shot guard after a successful request settles', () => {
+  const onDecide = vi.fn();
+  const view = mount(<ApprovalRequest variant="composer" view={approval()} onDecide={onDecide} />);
+  const allow = (): HTMLButtonElement => view.query('[data-approval-action="allow"]') as HTMLButtonElement;
+  allow().click();
+  expect(onDecide).toHaveBeenCalledTimes(1);
+  view.rerender(<ApprovalRequest variant="composer" view={approval()} onDecide={onDecide} busy />);
+  view.rerender(<ApprovalRequest variant="composer" view={approval()} onDecide={onDecide} busy={false} />);
+  allow().click();
+  expect(onDecide).toHaveBeenCalledTimes(1);
+});
+
+it('does not steal focus from an editable field', () => {
+  const input = document.createElement('input');
+  document.body.appendChild(input);
+  input.focus();
+  const view = mount(<ApprovalRequest variant="composer" autoFocus view={approval()} onDecide={() => {}} />);
+  expect(document.activeElement).toBe(input);
+  view.unmount();
+  input.remove();
+});

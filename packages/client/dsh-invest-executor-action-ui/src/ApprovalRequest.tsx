@@ -51,9 +51,25 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
   const effective = policy ?? 'auto-reject';
   const decided = view.outcome !== undefined;
   const [answered, setAnswered] = useState(false);
-  useEffect(() => { if (busy !== true) { waiting.current = false; setAnswered(false); } }, [busy]);
+  /*
+   * 一次请求只允许一个决定，且请求成功后也要保持 —— 服务端结算到视图刷新之间
+   * 卡片仍在，过早解锁会让第二次点击落到一个已经没有待审批的 actionId 上。
+   * 只有失败（error 到达）或换了一张审批时才重新可点。
+   */
+  useEffect(() => {
+    if (error === undefined || error === '') return;
+    waiting.current = false;
+    setAnswered(false);
+  }, [error]);
+  useEffect(() => {
+    waiting.current = false;
+    setAnswered(false);
+  }, [view.actionId]);
   useEffect(() => {
     if (autoFocus !== true) return;
+    const active = document.activeElement;
+    /* 不把正在输入的手从输入框里抢走；否则紧接着的 Enter 会批准一笔用户没在看的单。 */
+    if (active instanceof HTMLElement && active.matches('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return;
     panelRef.current?.focus({ preventScroll: true });
   }, [autoFocus]);
   const disabled = busy === true || decided || answered;

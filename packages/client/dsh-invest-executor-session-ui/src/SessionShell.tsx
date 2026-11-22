@@ -1,4 +1,5 @@
 import type { ActionCall, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
+import type { ApprovalPolicy } from 'dsh-invest-executor-action-ui';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { ComposerDock } from './ComposerDock.tsx';
 import { ChatView } from './ChatView.tsx';
@@ -45,7 +46,7 @@ export interface SessionShellProps {
   loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
   /** 标的搜索入口；缺席时票据保留原生 select。 */
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
-  onApprovalPolicy?(actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): void;
+  onApprovalPolicy?(actionId: string, policy: ApprovalPolicy): void | Promise<void>;
   onSimulateApprovalTimeout?(actionId: string): void;
   /** More 菜单里的插件入口；核心负责接到宿主导航。 */
   onBrowsePlugins?(): void;
@@ -55,7 +56,7 @@ export interface SessionShellProps {
 export function SessionShell(props: SessionShellProps): ReactElement {
   const { view, ui, onUi } = props;
   const t = props.t ?? translatorFor('zh');
-  const [approvalPolicy, setApprovalPolicy] = useState<'auto-reject' | 'auto-accept' | 'agent'>('auto-reject');
+  const [approvalPolicies, setApprovalPolicies] = useState<Readonly<Record<string, ApprovalPolicy>>>({});
   const [orderFilters, setOrderFilters] = useState<RecordFilters>({});
   const [fillFilters, setFillFilters] = useState<RecordFilters>({});
   const [ticketSeed, setTicketSeed] = useState<TicketSeed | undefined>(undefined);
@@ -175,9 +176,15 @@ export function SessionShell(props: SessionShellProps): ReactElement {
             approvals={pendingApprovals}
             busy={props.busy}
             {...(props.approvalError === undefined ? {} : { error: props.approvalError })}
-            policy={approvalPolicy}
+            policies={approvalPolicies}
             onDecide={decideApproval}
-            onPolicyChange={(actionId, policy) => { setApprovalPolicy(policy); props.onApprovalPolicy?.(actionId, policy); }}
+            onPolicyChange={(actionId, policy) => {
+              const commit = (): void => setApprovalPolicies((previous) => ({ ...previous, [actionId]: policy }));
+              let result: void | Promise<void>;
+              try { result = props.onApprovalPolicy?.(actionId, policy); } catch { return; }
+              if (result instanceof Promise) void result.then(commit).catch(() => { /* 错误由页面内联显示；不要把失败的乐观值留下 */ });
+              else commit();
+            }}
             {...(props.onSimulateApprovalTimeout === undefined ? {} : { onSimulateTimeout: props.onSimulateApprovalTimeout })}
           />
         )}

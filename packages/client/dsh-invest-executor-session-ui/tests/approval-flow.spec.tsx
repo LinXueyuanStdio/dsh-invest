@@ -49,3 +49,21 @@ it('keeps the hidden ticket mounted with its draft across the takeover', async (
   expect((shell.query('[data-ticket-qty]') as HTMLInputElement).value).toBe('0.42');
   shell.unmount();
 });
+
+it('keeps the timeout policy per approval across the queue', async () => {
+  const view = withPendingApproval(sessionView());
+  const first = view.approvals[0]!;
+  const second = { ...first, actionId: 'act-3', remainingMs: 30_000 };
+  const two = { ...view, approvals: [second, first] };
+  const ui = createSessionUiState({ executorIds: view.executors.map((entry) => entry.executorId), accountIds: view.accounts.map((entry) => entry.accountId) });
+  const onPolicy = vi.fn(async () => {});
+  const shell = mount(<SessionShell view={two} ui={ui} onUi={() => {}} onApprovalPolicy={onPolicy} />);
+  await flush(() => {});
+  await flush(() => { (shell.query('[data-approval-policy="accept"]') as HTMLButtonElement).click(); });
+  expect(onPolicy).toHaveBeenCalledWith('act-3', 'auto-accept');
+  expect(shell.query('[data-approval-policy-line]')?.textContent).toContain('自动接受');
+  shell.rerender(<SessionShell view={{ ...two, approvals: [first] }} ui={ui} onUi={() => {}} onApprovalPolicy={onPolicy} />);
+  await flush(() => {});
+  expect(shell.query('[data-approval-policy-line]')?.textContent).toContain('自动拒绝');
+  shell.unmount();
+});

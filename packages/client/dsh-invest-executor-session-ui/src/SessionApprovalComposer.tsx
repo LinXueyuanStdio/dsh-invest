@@ -15,6 +15,8 @@ export interface SessionApprovalComposerProps {
   readonly busy?: boolean;
   readonly error?: ApprovalDecisionError;
   readonly policy?: ApprovalPolicy;
+  /** Per-approval timeout policy; the active approval's entry wins over `policy`. */
+  readonly policies?: Readonly<Record<string, ApprovalPolicy>>;
   onDecide(actionId: string, outcome: 'approved' | 'rejected'): void;
   onPolicyChange?(actionId: string, policy: ApprovalPolicy): void;
   onSimulateTimeout?(actionId: string): void;
@@ -37,13 +39,14 @@ export function mostUrgentApproval(approvals: readonly ApprovalView[]): Approval
  * order, is the render identity: a new urgent approval must not replace the card
  * the user is reading, but a disappeared active one must fall through to the next.
  */
-export function SessionApprovalComposer({ t = LOCAL_TRANSLATE, approvals, busy, error, policy, onDecide, onPolicyChange, onSimulateTimeout }: SessionApprovalComposerProps): ReactElement | null {
+export function SessionApprovalComposer({ t = LOCAL_TRANSLATE, approvals, busy, error, policy, policies, onDecide, onPolicyChange, onSimulateTimeout }: SessionApprovalComposerProps): ReactElement | null {
   const [activeId, setActiveId] = useState<string | undefined>(() => mostUrgentApproval(approvals)?.actionId);
   const active = approvals.find((entry) => entry.actionId === activeId) ?? mostUrgentApproval(approvals);
   useEffect(() => {
     if (active !== undefined && active.actionId !== activeId) setActiveId(active.actionId);
   }, [active?.actionId, activeId]);
   if (active === undefined) return null;
+  const effectivePolicy = policies?.[active.actionId] ?? policy;
   const sorted = [...approvals].sort((left, right) => left.remainingMs - right.remainingMs);
   const index = sorted.findIndex((entry) => entry.actionId === active.actionId) + 1;
   return (
@@ -57,7 +60,7 @@ export function SessionApprovalComposer({ t = LOCAL_TRANSLATE, approvals, busy, 
         autoFocus
         {...(busy === true ? { busy: true } : {})}
         {...(error !== undefined && error.actionId === active.actionId ? { error: error.message } : {})}
-        {...(policy === undefined ? {} : { policy })}
+        {...(effectivePolicy === undefined ? {} : { policy: effectivePolicy })}
         {...(onPolicyChange === undefined ? {} : { onPolicyChange: (next) => onPolicyChange(active.actionId, next) })}
         {...(onSimulateTimeout === undefined ? {} : { onSimulateTimeout: () => onSimulateTimeout(active.actionId) })}
         onDecide={(outcome) => onDecide(active.actionId, outcome)}

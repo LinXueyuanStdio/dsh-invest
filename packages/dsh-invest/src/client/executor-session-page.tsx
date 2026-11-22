@@ -325,11 +325,14 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
       .catch((reason: unknown) => setApprovalError({ actionId, message: reason instanceof Error ? reason.message : String(reason) }))
       .finally(() => setBusy(false));
   };
-  const onApprovalPolicy = (actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): void => {
+  const onApprovalPolicy = (actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): Promise<void> => {
     setApprovalError(undefined);
-    void setExecutorSessionApprovalPolicy(executorSessionId, actionId, policy)
-      .then(() => setNonce((value) => value + 1))
-      .catch((reason: unknown) => setApprovalError({ actionId, message: reason instanceof Error ? reason.message : String(reason) }));
+    return setExecutorSessionApprovalPolicy(executorSessionId, actionId, policy)
+      .then(() => { setNonce((value) => value + 1); })
+      .catch((reason: unknown) => {
+        setApprovalError({ actionId, message: reason instanceof Error ? reason.message : String(reason) });
+        throw reason;
+      });
   };
   const control = (action: 'pause' | 'resume' | 'stop'): void => {
     setBusy(true);
