@@ -3,7 +3,7 @@
  * 用 JSONL 会话直接补事件，不依赖下单/时钟推进。
  */
 import { expect, test } from '@playwright/test';
-import { appendJsonlSessionEvents, openTrading, seedJsonlSession } from './helpers.ts';
+import { appendJsonlSessionEvents, openTrading, readJsonlSessionHeader, seedJsonlSession } from './helpers.ts';
 
 test.describe.configure({ retries: 0 });
 
@@ -12,11 +12,26 @@ test.describe('US-36 对话历史分页与折叠', () => {
     test.setTimeout(60_000);
     await openTrading(page);
     const seeded = await seedJsonlSession(page, 'Chat History Strategy', 'e2e-chat-history');
+    const account = await readJsonlSessionHeader(seeded.executorSessionId);
+    const action = (turn: number) => ({
+      type: 'action/call',
+      data: {
+        actionId: `e2e-history-act-${turn}`, name: 'order.place', actor: 'human', admission: 'next-step',
+        target: { kind: 'executor', executorId: account.executorId, accountId: account.accountId },
+        args: { instrument: account.instrument, side: 'buy', type: 'limit', qty: '0.01', price: '100' },
+      },
+    });
     const events = Array.from({ length: 60 }, (_, i) => {
       const seq = i + 2;
       const turn = seq <= 22 ? 1 : seq <= 42 ? 2 : 3;
       if (seq === 3 || seq === 23 || seq === 43) return { type: 'turn/start', data: { turn, cause: 'schedule' } };
       if (seq === 22 || seq === 42 || seq === 61) return { type: 'turn/end', data: { turn, reason: 'completed' } };
+      if (seq === 4) return action(turn);
+      if (seq === 5) return { type: 'risk/assess', data: { actionId: `e2e-history-act-${turn}`, verdict: 'ask', policy: 'human-approval', reason: '超过本会话单笔上限' } };
+      if (seq === 24) return action(turn);
+      if (seq === 25) return { type: 'order/intent', data: { clientOrderId: 'e2e-history-c1', executorId: account.executorId, accountId: account.accountId, mode: account.mode, instrument: account.instrument, side: 'buy', orderType: 'limit', qty: '0.01', price: '100', status: 'intent' } };
+      if (seq === 26) return { type: 'fill/fill', data: { fillId: 'e2e-history-f1', clientOrderId: 'e2e-history-c1', executorId: account.executorId, accountId: account.accountId, mode: account.mode, instrument: account.instrument, side: 'buy', qty: '0.01', price: '100', fee: '0.01', source: 'session' } };
+      if (seq === 44) return action(turn);
       return { type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } };
     });
     // The 60th event is seq 61; keep the final turn closed.
@@ -40,6 +55,7 @@ test.describe('US-36 对话历史分页与折叠', () => {
     // Turn controls are auto-folded after turn/end.
     await expect(shell.locator('[data-chat-turn-control]').first()).toBeVisible({ timeout: 20_000 });
     await expect(shell.locator('[data-chat-turn-control]').first()).toHaveAttribute('aria-expanded', 'false');
+    await expect(shell.locator('[data-approval-thread]').first()).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('chat-turn-folded.png'), fullPage: true });
 
     // Expanding the whole turn reveals its category group; expanding the group

@@ -721,3 +721,38 @@ export async function appendJsonlSessionEvents(
     type: event.type, data: event.data, seq: seq + index + 1, time: now + index,
   })).join('\n') + '\n');
 }
+
+/** Read the seeded JSONL session header so history fixtures can use real executor ids. */
+export async function readJsonlSessionHeader(executorSessionId: string): Promise<{
+  readonly executorId: string;
+  readonly accountId: string;
+  readonly mode: string;
+  readonly instrument: string;
+}> {
+  const workspace = process.env['DSH_E2E_WORKSPACE'];
+  if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const root = join(workspace, '.dsh-invest', 'executor-sessions');
+  const walk = (dir: string, found: string[] = []): string[] => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path, found);
+      else if (entry.isFile() && entry.name === 'session.v1.jsonl' && path.includes(executorSessionId)) found.push(path);
+    }
+    return found;
+  };
+  const file = walk(root)[0];
+  if (file === undefined) throw new Error(`no session.v1.jsonl for ${executorSessionId}`);
+  const header = JSON.parse(readFileSync(file, 'utf8').split('\n')[0] ?? '{}') as {
+    compose?: { executors?: { executorId?: string; accountId?: string; mode?: string; kind?: string }[] };
+  };
+  const executor = header.compose?.executors?.[0];
+  if (executor?.executorId === undefined || executor.accountId === undefined) throw new Error('seeded session has no executor');
+  return {
+    executorId: executor.executorId,
+    accountId: executor.accountId,
+    mode: executor.mode ?? 'paper',
+    instrument: executor.kind === 'spot' || executor.kind === 'perp' ? 'BTCUSDT' : '0700.HK',
+  };
+}
