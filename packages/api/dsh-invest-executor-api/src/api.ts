@@ -7,6 +7,7 @@ import { toProjectedSession } from './snapshot-map.ts';
 import { selectHistoryPage, type ExecutorHistoryPage, type ExecutorHistoryRequest } from './history.ts';
 import { turnsOf } from './turn-outline.ts';
 import { buildExecutorChatBaseline } from './chat-baseline.ts';
+import type { ExecutorJournalFrame, ExecutorProjectionsBaseline } from './journal.ts';
 import { foldStatus, foldTitle, type ExecutorSessionRecord, type ExecutorSessionSource } from './source.ts';
 
 export type ExecutorViewEvent =
@@ -42,6 +43,7 @@ export interface ExecutorSessionApi {
   history(executorSessionId: string, request: ExecutorHistoryRequest): Promise<ExecutorHistoryPage>;
   submit(executorSessionId: string, call: ActionCall): Promise<BridgeResult>;
   eventStream(executorSessionId: string, fromSeq?: number): AsyncIterable<ExecutorViewEvent>;
+  journal(executorSessionId: string, fromSeq?: number): AsyncIterable<ExecutorJournalFrame>;
   /** 集合面；缺省表示这个部署不提供列表/创建。 */
   list?(): Promise<readonly ExecutorSessionSummaryView[]>;
   create?(input: ExecutorSessionCreateInput): Promise<ExecutorSessionView>;
@@ -167,6 +169,11 @@ function refreshTimedFields(view: ExecutorSessionView, now: number): ExecutorSes
   };
 }
 
+function projectionsOf(view: ExecutorSessionView): ExecutorProjectionsBaseline {
+  const { activity: _activity, history: _history, turns: _turns, ...rest } = view;
+  return rest;
+}
+
 export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorSessionApi {
   const now = options.now ?? Date.now;
   /*
@@ -237,6 +244,50 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
     },
     async submit(_executorSessionId, call) {
       return options.bridge.submit(call);
+    },
+    async *journal(executorSessionId, fromSeq = 1) {
+      if (!Number.isSafeInteger(fromSeq) || fromSeq < 0) throw new ExecutorApiError('bad-from-seq', String(fromSeq));
+      const record = await options.sessions.get(executorSessionId);
+      if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
+      const all = (await replayOf(record)).events;
+      const end = all.at(-1)?.seq ?? 0;
+      const tail = selectHistoryPage(all, { beforeSeq: end + 1, throughSeq: end });
+      let cursor = tail.events.at(-1)?.seq ?? 0;
+      const view = buildSessionView({
+        header: record.header,
+        events: all,
+        activityEvents: tail.events,
+        history: historyWindow(tail),
+        actions: options.bridge.listActions(),
+        now: now(),
+      });
+      yield {
+        type: 'opened',
+        cursor,
+        entries: tail.events.map(activityOf),
+        hasMore: tail.hasMore,
+        projections: projectionsOf(view),
+        chatBaseline: buildExecutorChatBaseline(all, end),
+      };
+      for (const event of all) {
+        if (event.seq < fromSeq || event.seq <= cursor) continue;
+        cursor = event.seq;
+        yield { type: 'entry', entry: activityOf(event) };
+      }
+      if (options.live !== true) return;
+      const pollMs = options.pollMs ?? 500;
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, pollMs));
+        try {
+          for await (const event of record.events({ fromSeq: cursor + 1 })) {
+            if (event.seq <= cursor) continue;
+            cursor = event.seq;
+            yield { type: 'entry', entry: activityOf(event) };
+          }
+        } catch {
+          continue;
+        }
+      }
     },
     async *eventStream(executorSessionId, fromSeq = 1) {
       if (!Number.isSafeInteger(fromSeq) || fromSeq < 0) {
