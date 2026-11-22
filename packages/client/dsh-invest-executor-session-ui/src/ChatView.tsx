@@ -984,6 +984,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   }, [remote, chatHistory?.activity]);
   const [foldState, setFoldState] = useState<FoldState>({ turns: {}, groups: {} });
   const [closingTurns, setClosingTurns] = useState<ReadonlySet<string>>(new Set());
+  const lastFocused = useRef<Element | null>(null);
   const annotated = annotateTurnKeys(visible);
   const folds = buildTurnFolds(annotated, mode);
   const foldSignature = folds.map((fold) => `${fold.turnKey}:${fold.groups.map((group) => group.rows.map((row) => row.id).join(',')).join('|')}`).join(';');
@@ -1011,6 +1012,14 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     const newlyClosed = [...closed].filter((key) => !previousClosedTurns.current?.has(key));
     previousClosedTurns.current = closed;
     if (newlyClosed.length === 0) return undefined;
+    const focusedGroup = lastFocused.current?.closest?.('[data-chat-fold]');
+    const focusedKey = focusedGroup?.getAttribute('data-chat-anchor-key');
+    const focusedFold = focusedKey === undefined ? undefined
+      : folds.find((fold) => fold.groups.some((group) => `fold:${group.key}` === focusedKey));
+    if (focusedFold !== undefined && newlyClosed.includes(focusedFold.key)) {
+      setFoldState((state) => ({ ...state, turns: { ...state.turns, [focusedFold.key]: true } }));
+      return undefined;
+    }
     setClosingTurns(new Set(newlyClosed));
     const timer = window.setTimeout(() => { setClosingTurns(new Set()); }, 210);
     return () => { window.clearTimeout(timer); };
@@ -1055,6 +1064,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           type="button"
           className="dsh-invest-executor-session-chat-turn dsh-invest-executor-session-chat-turn-control"
           data-chat-turn-control
+          data-chat-turn-key={fold.turnKey}
           aria-expanded={open}
           onClick={(event) => {
             event.currentTarget.focus();
@@ -1249,6 +1259,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       className="dsh-invest-executor-session-pane dsh-invest-executor-session-chat"
       data-chat
       data-mode={mode}
+      onFocusCapture={(event) => { lastFocused.current = event.target as Element; }}
       onScroll={() => {
         const node = scroll.current;
         if (node === null) return;
