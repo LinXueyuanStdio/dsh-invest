@@ -1,3 +1,4 @@
+.dsh-invest-executor-session-chat-turn-status { color: var(--ex-dim); font-size: 9px; margin-left: 2px; }
 export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-page { display: flex; flex-direction: column; flex: 1 1 auto; height: 100%; min-height: 0; overflow: hidden; }
 .dsh-invest-executor-session,
