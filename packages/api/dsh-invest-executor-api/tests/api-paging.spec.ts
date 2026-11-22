@@ -6,7 +6,7 @@ function historyEvents(): ReturnType<typeof event>[] {
   const events: ReturnType<typeof event>[] = [];
   for (let seq = 1; seq <= 120; seq += 1) {
     if (seq === 31 || seq === 61 || seq === 91) {
-      events.push(event(seq, 'turn/start', { turn: (seq - 31) / 30 + 1, cause: 'schedule' }));
+      events.push(event(seq, 'turn/start', { turn: (seq - 31) / 30 + 1, trigger: { kind: 'clock', tickSeq: (seq - 31) / 30 + 1 } }));
     } else if (seq === 10) {
       events.push(event(seq, 'order/ack', {
         clientOrderId: 'c1', executorId: 'paper:binance:usdm', accountId: 'a-perp',
@@ -30,6 +30,9 @@ describe('paged executor session view', () => {
     expect(view.turns).toHaveLength(3);
     expect(view.turns?.at(-1)?.status).toBe('open');
     expect(view.turns?.[0]?.startSeq).toBe(31);
+    expect(view.turns?.[0]?.anchorSeq).toBe(30);
+    expect(view.turns?.[0]?.turnSeq).toBe(31);
+    expect(view.turns?.[0]?.tickSeq).toBe(1);
     expect(view.history?.hasMore).toBe(true);
     expect(view.history?.loadedEvents).toBe(view.activity.length);
     expect(view.history?.totalEvents).toBe(121);

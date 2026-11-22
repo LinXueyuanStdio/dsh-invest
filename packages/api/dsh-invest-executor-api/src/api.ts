@@ -95,21 +95,35 @@ function activityOf(event: ExecutorEvent): { seq: number; time: number; type: st
 }
 
 function turnsOf(events: readonly ExecutorEvent[]): ExecutorTurnView[] {
-  const turns = new Map<number, { turn: number; startSeq: number; endSeq?: number; time: number; status: ExecutorTurnStatus; reason?: string }>();
+  const turns = new Map<number, ExecutorTurnView>();
   let fallback = 0;
+  let lastTick: { seq: number; time: number } | undefined;
   for (const event of events) {
     const data = event.data !== null && typeof event.data === 'object' && !Array.isArray(event.data)
       ? event.data as Record<string, unknown>
       : {};
+    if (event.type === 'clock/tick') {
+      lastTick = { seq: event.seq, time: event.time };
+      continue;
+    }
     const rawTurn = data['turn'];
     const turn = typeof rawTurn === 'number' && Number.isSafeInteger(rawTurn) && rawTurn > 0 ? rawTurn : fallback + 1;
     if (event.type === 'turn/start') {
       fallback = Math.max(fallback, turn);
+      const trigger = data['trigger'];
+      const tickSeq = trigger !== null && typeof trigger === 'object' && !Array.isArray(trigger)
+        && typeof (trigger as Record<string, unknown>)['tickSeq'] === 'number'
+        ? (trigger as Record<string, unknown>)['tickSeq'] as number
+        : null;
       const previous = turns.get(turn);
+      const anchorSeq = lastTick?.seq ?? event.seq;
       turns.set(turn, {
         turn,
-        startSeq: previous?.startSeq ?? event.seq,
-        time: previous?.time ?? event.time,
+        anchorSeq,
+        turnSeq: event.seq,
+        tickSeq,
+        startSeq: event.seq,
+        time: lastTick?.time ?? event.time,
         status: 'open',
       });
     } else if (event.type === 'turn/end') {
@@ -121,15 +135,18 @@ function turnsOf(events: readonly ExecutorEvent[]): ExecutorTurnView[] {
       const previous = turns.get(turn);
       turns.set(turn, {
         turn,
+        anchorSeq: previous?.anchorSeq ?? lastTick?.seq ?? event.seq,
+        turnSeq: previous?.turnSeq ?? event.seq,
+        tickSeq: previous?.tickSeq ?? null,
         startSeq: previous?.startSeq ?? event.seq,
         endSeq: event.seq,
-        time: previous?.time ?? event.time,
+        time: previous?.time ?? lastTick?.time ?? event.time,
         status,
         ...(reason === undefined ? {} : { reason }),
       });
     }
   }
-  return [...turns.values()].sort((left, right) => left.startSeq - right.startSeq);
+  return [...turns.values()].sort((left, right) => left.anchorSeq - right.anchorSeq);
 }
 
 function buildSessionView(input: {

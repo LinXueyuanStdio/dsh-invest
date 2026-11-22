@@ -236,6 +236,13 @@ export type ExecutorTurnStatus = 'open' | 'closed' | 'error' | 'aborted' | 'inte
 
 export interface ExecutorTurnView {
   readonly turn: number;
+  /** Turn header anchor: the clock/tick that opens this Turn. */
+  readonly anchorSeq: number;
+  /** Actual turn/start seq. */
+  readonly turnSeq: number;
+  /** tickSeq from turn/start.trigger; absent when the log cannot pair it. */
+  readonly tickSeq: number | null;
+  /** Backward-compatible alias of turnSeq. */
   readonly startSeq: number;
   readonly endSeq?: number;
   readonly time: number;
