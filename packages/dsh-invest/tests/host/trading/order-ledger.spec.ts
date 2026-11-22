@@ -107,3 +107,36 @@ describe('transaction.csv', () => {
     expect((read.records[0]?.['intent'] as Record<string, unknown>)['reduceOnly']).toBeUndefined();
   });
 });
+
+describe('transaction.csv 读缓存', () => {
+  it('文件没变时复用已解析的行；写后重新读取', async () => {
+    const store = createFileStore({ root });
+    const original = store.readText.bind(store);
+    let reads = 0;
+    store.readText = (rel: string): Promise<string | undefined> => {
+      reads += 1;
+      return original(rel);
+    };
+    const ledger = createOrderLedger({ store, path: 'transaction.csv', executorSessionId: 'r1', accountId: 'a1' });
+    await ledger.apply({
+      type: 'intent',
+      intent: { clientOrderId: 'c1', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'BTC/USDT', side: 'buy', type: 'limit', qty: 1, limitPrice: 100 },
+    }, 1_000);
+
+    reads = 0;
+    expect((await ledger.readTransactions()).records.length).toBeGreaterThan(0);
+    expect(reads).toBe(1);
+    // 同一文件身份：第二次不该再读 CSV。
+    expect((await ledger.readTransactions()).records.length).toBeGreaterThan(0);
+    expect(reads).toBe(1);
+
+    // 写后身份失效：下一次读必须重新读。
+    await ledger.apply({
+      type: 'intent',
+      intent: { clientOrderId: 'c2', executorSessionId: 'r1', accountId: 'a1', instrumentId: 'ETH/USDT', side: 'sell', type: 'limit', qty: 1, limitPrice: 200 },
+    }, 2_000);
+    reads = 0;
+    expect((await ledger.readTransactions()).records.length).toBeGreaterThan(1);
+    expect(reads).toBe(1);
+  });
+});
