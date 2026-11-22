@@ -25,6 +25,7 @@ describe('executor conversation', () => {
     expect(conversation.snapshot().groups.turns[0]?.closed).toBe(true);
     expect(conversation.snapshot().nodes.get('turn-process:1')?.events).toHaveLength(2);
     expect(conversation.snapshot().nodes.get('action:a1')?.anchorSeq).toBe(4);
+    expect(conversation.snapshot().parityIssues).toEqual([]);
   });
 
   it('keeps in-turn clock ticks as process members, not extra turn boundaries', () => {

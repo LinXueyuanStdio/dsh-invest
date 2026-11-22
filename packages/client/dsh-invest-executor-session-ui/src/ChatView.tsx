@@ -1441,6 +1441,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       className="dsh-invest-executor-session-pane dsh-invest-executor-session-chat"
       data-chat
       data-mode={mode}
+      data-chat-parity-issues={conversation === undefined ? undefined : String(conversation.parityIssues.length)}
       onFocusCapture={(event) => { lastFocused.current = event.target as Element; }}
       onScroll={() => {
         const node = scroll.current;

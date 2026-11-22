@@ -6,6 +6,7 @@ import { deriveTurns } from './derive-turns.ts';
 import { buildExecutorGroups, type ExecutorGroupSnapshot } from './group-definition.ts';
 import { createExecutorNodeStore, type ExecutorNodeStore } from './node-store.ts';
 import type { ExecutorConversationSnapshot } from './conversation.ts';
+import { checkNodeParity } from './shadow-parity.ts';
 
 export interface ExecutorConversationController {
   snapshot(): ExecutorConversationSnapshot;
@@ -29,6 +30,7 @@ export function createConversationController(
     turns: currentTurns,
     nodes,
     groups,
+    parityIssues: checkNodeParity(initialActivity, currentNodes, groups.turns),
   };
   const listeners = new Set<() => void>();
   return {
@@ -46,7 +48,7 @@ export function createConversationController(
       nodes.replace(currentNodes);
       groups = buildExecutorGroups(currentNodes, currentTurns, previousGroups);
       previousGroups = groups.turns.flatMap((turn) => turn.groups);
-      snapshot = { entries: activity, turns: currentTurns, nodes, groups };
+      snapshot = { entries: activity, turns: currentTurns, nodes, groups, parityIssues: checkNodeParity(activity, currentNodes, groups.turns) };
       for (const listener of [...listeners]) listener();
     },
   };
