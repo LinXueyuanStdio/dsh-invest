@@ -62,6 +62,11 @@ describe('action catalog module', () => {
       { name: 'a.none', side: 'host', title: 'a', idempotency: 'pure', args: { type: 'object' } },
       { name: 'a.array', side: 'host', title: 'a', idempotency: 'pure', timeoutMs: 1000, args: { type: 'object', required: ['items'], properties: { items: { type: 'array' } } } },
     ];
+    // 金样本先钉住 canonical 版本本身(committed 树里 tool 还没有这个导出)。
+    expect(actionDetailOf(fixtures[0]!)).toEqual({ ...fixtures[0], example: { name: 'a.default', args: { x: 7 } } });
+    expect(actionDetailOf(fixtures[1]!)).toEqual({ ...fixtures[1], example: { name: 'a.enum', args: { x: 'buy' } } });
+    expect(actionDetailOf(fixtures[2]!)).toEqual({ ...fixtures[2] });
+    expect(actionDetailOf(fixtures[3]!)).toEqual({ ...fixtures[3], example: { name: 'a.array', args: { items: [] } } });
     for (const fixture of fixtures) {
       expect(actionDetailOf(fixture)).toEqual(tool.actionDetailOf(fixture));
     }
