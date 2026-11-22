@@ -172,6 +172,7 @@ export const DICT_ZH = {
   'executor.actions.capabilities': '能力',
   'executor.actions.catalog.title': 'invest_action 目录',
   'executor.actions.catalog.sub': '{count} 个动作',
+  'executor.actions.catalog.clear': '清除',
   'executor.actions.catalog.search': '搜索名称或标题…',
   'executor.actions.catalog.all': '全部',
   'executor.actions.catalog.host': '宿主',

@@ -418,6 +418,11 @@ function CatalogBook({
             aria-label={text(t, 'executor.actions.catalog.search')}
             onChange={(event) => onQuery(event.target.value)}
           />
+          {query === '' ? null : (
+            <button type="button" className="dsh-invest-executor-context-act-text-button" data-catalog-clear onClick={() => onQuery('')}>
+              {text(t, 'executor.actions.catalog.clear')}
+            </button>
+          )}
           <div className="dsh-invest-executor-context-act-filters" role="group">
             {(['all', 'host', 'client'] as const).map((value) => (
               <button
@@ -758,7 +763,12 @@ function DebugLog({
                     <span className="dsh-invest-executor-context-act-stamp" data-outcome={entry.outcome}>
                       {outcomeLabel(t, entry.outcome)}
                     </span>
-                    <span className="dsh-invest-executor-context-act-entry-name">{entry.action}</span>
+                    <span className="dsh-invest-executor-context-act-entry-action">
+                      <span className="dsh-invest-executor-context-act-entry-name">{entry.action}</span>
+                      {entry.payload === undefined ? null : (
+                        <span className="dsh-invest-executor-context-act-entry-payload">{entry.payload}</span>
+                      )}
+                    </span>
                     {entry.code === undefined ? null : <code className="dsh-invest-executor-context-act-code">{entry.code}</code>}
                     <span className="dsh-invest-executor-context-act-ms">{entry.ms} ms</span>
                     {entry.meta ? <Tag>{text(t, 'executor.actions.meta')}</Tag> : null}
@@ -767,6 +777,9 @@ function DebugLog({
                     <div className="dsh-invest-executor-context-act-entry-args" data-trace-args>
                       <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.debug.args')}</span>{' '}
                       <code>{entry.argKeys.length === 0 ? '—' : entry.argKeys.join(', ')}</code>
+                      {entry.payload === undefined ? null : (
+                        <pre className="dsh-invest-executor-context-act-pre" data-trace-payload>{entry.payload}</pre>
+                      )}
                     </div>
                   )}
                 </li>

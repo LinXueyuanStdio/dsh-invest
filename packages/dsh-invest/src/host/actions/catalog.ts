@@ -26,7 +26,7 @@ import {
 /** 一次调用「事情做成了没有」。 */
 export type ActionTraceOutcome = 'ok' | 'rejected' | 'failed';
 
-/** 一条调用痕迹。参数只留键名，结果正文不留。 */
+/** 一条调用痕迹。参数留键名与脱敏后的单行摘要，结果正文不留。 */
 export interface ActionTrace {
   /** 调用开始时间（`Date.now()`）。 */
   readonly at: number;
@@ -44,6 +44,8 @@ export interface ActionTrace {
   readonly sessionId?: string;
   /** 动作参数对象的顶层键名（排序、截断）。 */
   readonly argKeys: readonly string[];
+  /** 参数的单行摘要（敏感键脱敏、限长）；只在本进程内存里。 */
+  readonly payload?: string;
 }
 
 /** 痕迹查询。 */
@@ -168,6 +170,35 @@ export function actionDetailOf(action: InvestActionInfo): ActionCatalogEntry {
   };
 }
 
+const SENSITIVE_KEY = /token|api[-_]?key|authorization|secret|password|cookie/i;
+
+/**
+ * 参数的单行摘要：敏感键脱敏、整体限长。
+ *
+ * 只用于本进程内存里的调试痕迹，不落盘；写出去之前就把凭据换掉，避免 UI 只是
+ * 「展示层脱敏」而数据本身仍带着秘密。
+ * @param args - 动作参数。
+ * @returns 单行 JSON；非对象或序列化失败时 undefined。
+ */
+export function payloadPreviewOf(args: unknown): string | undefined {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return undefined;
+  const redact = (value: unknown, depth: number): unknown => {
+    if (depth > 4) return '…';
+    if (Array.isArray(value)) return value.map((entry) => redact(entry, depth + 1));
+    if (typeof value !== 'object' || value === null) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [
+      key,
+      SENSITIVE_KEY.test(key) ? '***' : redact(entry, depth + 1),
+    ]));
+  };
+  try {
+    const text = JSON.stringify(redact(args, 0));
+    return text.length > 280 ? `${text.slice(0, 279)}…` : text;
+  } catch {
+    return undefined;
+  }
+}
+
 /** 业务拒绝的形状（工具成功、事情没成）。 */
 function businessFailureOf(value: unknown): { code: string } | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
@@ -207,6 +238,7 @@ export function withActionTrace(tools: ToolsLike, onTrace: (entry: ActionTrace) 
             : undefined;
           const rawName = typeof payload?.name === 'string' ? payload.name : '';
           const context = actionContextOf(exec);
+          const preview = payloadPreviewOf(payload?.args);
           const record = (outcome: ActionTraceOutcome, code?: string): void => {
             onTrace({
               at: started,
@@ -217,6 +249,7 @@ export function withActionTrace(tools: ToolsLike, onTrace: (entry: ActionTrace) 
               ms: Date.now() - started,
               ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
               argKeys: argKeysOf(payload?.args),
+              ...(preview === undefined ? {} : { payload: preview }),
             });
           };
           try {

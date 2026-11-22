@@ -15,6 +15,7 @@ import {
   actionDetailOf,
   argKeysOf,
   createActionCatalogSource,
+  payloadPreviewOf,
   traceOutcomeOf,
   withActionTrace,
   type ActionTrace,
@@ -115,7 +116,11 @@ describe('action catalog module', () => {
     expect(traces[0]).toMatchObject({ action: 'host.echo', meta: false, outcome: 'ok', sessionId: 's1', argKeys: ['a', 'b'] });
     expect(traces[1]).toMatchObject({ action: 'list_actions', meta: true, argKeys: ['query'] });
     expect(traces[2]).toMatchObject({ action: '(no name)', outcome: 'failed', code: 'bad-args' });
-    expect(JSON.stringify(traces[0])).not.toContain('"a":1');
+    expect(traces[0]?.payload).toContain('"a":1');
+    expect(payloadPreviewOf({ apiKey: 'sk-live', qty: 1 })).toContain('***');
+    expect(payloadPreviewOf({ apiKey: 'sk-live' })).not.toContain('sk-live');
+    expect(payloadPreviewOf({ account: { token: 'nested-secret', qty: 1 } })).not.toContain('nested-secret');
+    expect(payloadPreviewOf({ text: 'x'.repeat(400) })!.length).toBeLessThanOrEqual(280);
   });
 
   test('no session id is host-only even after binding a manifest', () => {

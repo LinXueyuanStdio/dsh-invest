@@ -154,6 +154,20 @@ export interface IntentView {
   readonly attemptsPerMinute?: number;
 }
 
+/** 单条 Intent 的粗进度（下载页轮询用；不展开逐序列覆盖）。 */
+export interface IntentProgressView {
+  readonly id: string;
+  readonly state: IntentState;
+  readonly reason?: BlockedReason;
+  readonly seriesTotal: number;
+  readonly seriesDone: number;
+  readonly coveragePct: number;
+  readonly attemptsPerMinute: number;
+  readonly finishedAt?: number;
+  readonly detail?: string;
+  readonly lastAttempt?: AttemptSummary;
+}
+
 /** 暂停的作用域：三种粒度，任意一条命中即暂停。 */
 export type SuppressionScopeView =
   | { readonly kind: 'intent'; readonly intentId: string }
@@ -530,6 +544,21 @@ export interface CalendarResult {
 /** 行情湖客户端。 */
 export interface DownloadsApi {
   listIntents(): Promise<IntentList>;
+  /**
+   * 单条 Intent 的当前视图。
+   *
+   * 进度轮询只该读这一条：`listIntents` 会把每条 Intent 的完整 selector 一起带回，
+   * 「全部标的」的 Intent 一条就有几千个符号；在补齐缺口时每秒拉整张表，会把一次
+   * 下载拖成几十秒的无响应。
+   */
+  getIntent(intentId: string): Promise<IntentView>;
+  /**
+   * 单条 Intent 的粗进度：只读缓存水位，全市场 Intent 也在一两秒内返回。
+   * 下载页用它轮询；完整视图（错误分类、逐序列缺口）仍由 `getIntent` 回答。
+   */
+  getIntentProgress(intentId: string): Promise<IntentProgressView>;
+  /** 湖根（绝对路径）；下载目标路径由它 + `venue/marketType` 拼出。 */
+  getLakeRoot(): Promise<string>;
   listInstallations(): Promise<InstallationList>;
   /** 暂停清单；按 brief 返回裸数组，readOnly 从 `listIntents()` 取。 */
   listSuppressions(): Promise<readonly SuppressionView[]>;
@@ -666,6 +695,22 @@ function intentViewOf(value: unknown): IntentView {
   if (intent['detail'] !== undefined && typeof intent['detail'] !== 'string') throw shapeError('意图');
   if (intent['lastAttempt'] !== undefined && !attemptSummaryOf(intent['lastAttempt'])) throw shapeError('意图');
   return intent as unknown as IntentView;
+}
+
+function intentProgressViewOf(value: unknown): IntentProgressView {
+  const progress = recordOf(value);
+  if (progress === null
+    || typeof progress['id'] !== 'string' || progress['id'] === ''
+    || !oneOf(progress['state'], INTENT_STATES)
+    || !numbersOf(progress, ['seriesTotal', 'seriesDone', 'coveragePct'])
+    || !isNumber(progress['attemptsPerMinute'])) {
+    throw shapeError('下载进度');
+  }
+  if (progress['reason'] !== undefined && !oneOf(progress['reason'], BLOCKED_REASONS)) throw shapeError('下载进度');
+  if (progress['finishedAt'] !== undefined && !isNumber(progress['finishedAt'])) throw shapeError('下载进度');
+  if (progress['detail'] !== undefined && typeof progress['detail'] !== 'string') throw shapeError('下载进度');
+  if (progress['lastAttempt'] !== undefined && !attemptSummaryOf(progress['lastAttempt'])) throw shapeError('下载进度');
+  return progress as unknown as IntentProgressView;
 }
 
 function segmentOf(value: unknown): boolean {
@@ -832,7 +877,7 @@ function downloadBodyOf(input: CreateDownloadInput, action: CreateDownloadInput[
 export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOptions = {}): DownloadsApi {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
-  async function request(path: string, init: FetchInitLike = {}): Promise<Record<string, unknown>> {
+  async function request(path: string, init: FetchInitLike = {}, timeout = timeoutMs): Promise<Record<string, unknown>> {
     const response = await doFetch(`${BASE}${path}`, {
       ...init,
       // 会话头在**调用时**读：页面切换会话后，旧客户端不能继续用旧会话。
@@ -840,7 +885,7 @@ export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOpti
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
         ...(init.headers ?? {}),
       }),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(timeout),
     });
     const body = await jsonOf(response);
     if (!response.ok) {
@@ -900,6 +945,28 @@ export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOpti
       return { ...envelope, intents: intents.map(intentViewOf) };
     },
 
+    async getIntent(intentId) {
+      /*
+       * 单条视图要展开每条序列的覆盖；全市场 Intent 5000+ 条序列时实测十几秒。
+       * 进度轮询不能按普通读接口的 10s 判超时 —— 那会把一次正常的慢读报成失败。
+       */
+      const body = await request(`/intents/${encodeURIComponent(intentId)}`, {}, Math.max(timeoutMs, 60_000));
+      return intentOf(body);
+    },
+
+    async getIntentProgress(intentId) {
+      // 全市场 Intent 要扫上万条缓存水位；普通读接口的 10s 在这里偏紧。
+      const body = await request(`/intents/${encodeURIComponent(intentId)}/progress`, {}, Math.max(timeoutMs, 20_000));
+      return intentProgressViewOf(body['progress']);
+    },
+
+    async getLakeRoot() {
+      const body = await request('/status');
+      const root = body['root'];
+      if (typeof root !== 'string' || root === '') throw shapeError('湖根');
+      return root;
+    },
+
     async listInstallations() {
       const body = await request('/installations');
       const envelope = envelopeOf(body, '安装状态');
@@ -943,21 +1010,21 @@ export function createDownloadsApi(doFetch: FetchLike, options: DownloadsApiOpti
     },
 
     async createStatic(input) {
-      return createdOf(await request('/downloads/static', {
+      return createdOf(await request('/downloads/static?view=brief', {
         method: 'POST',
         body: downloadBodyOf(input, 'static'),
       }));
     },
 
     async createLatest(input) {
-      return createdOf(await request('/downloads/latest', {
+      return createdOf(await request('/downloads/latest?view=brief', {
         method: 'POST',
         body: downloadBodyOf(input, 'latest'),
       }));
     },
 
     async subscribe(input) {
-      return createdOf(await request('/subscriptions', {
+      return createdOf(await request('/subscriptions?view=brief', {
         method: 'POST',
         body: downloadBodyOf(input, 'follow'),
       }));

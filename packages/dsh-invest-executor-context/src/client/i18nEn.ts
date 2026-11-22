@@ -172,6 +172,7 @@ export const DICT_EN = {
   'executor.actions.capabilities': 'Capabilities',
   'executor.actions.catalog.title': 'invest_action catalog',
   'executor.actions.catalog.sub': '{count} actions',
+  'executor.actions.catalog.clear': 'Clear',
   'executor.actions.catalog.search': 'Search name or title…',
   'executor.actions.catalog.all': 'All',
   'executor.actions.catalog.host': 'Host',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { healthMap, healthOfMarket, type HealthFacts } from '../../../src/host/lake/health.ts';
+import { healthMap, healthOfMarket, impossibleForMarket, type HealthFacts } from '../../../src/host/lake/health.ts';
 import type { Intent } from '../../../src/host/lake/intents.ts';
 import { createMarket } from '../../../src/host/lake/market.ts';
 
@@ -130,5 +130,14 @@ describe('lake market health', () => {
     expect([...map.keys()]).toEqual(['binance:usdm', 'binance:spot']);
     expect(map.get('binance:usdm')?.lastClosedBar).not.toBeNull();
     expect(map.get('binance:spot')?.lastClosedBar).toBeNull();
+  });
+
+  it('市场一件活都干不了的 Intent 不再算待办（否则市场永远回补中）', () => {
+    // market 只有 trade × 1d/5m；1m 是它不支持的周期。
+    expect(impossibleForMarket({ kinds: ['trade'], tfs: ['1m'] }, market)).toBe(true);
+    expect(impossibleForMarket({ kinds: ['markPrice'], tfs: ['1d'] }, market)).toBe(true);
+    expect(impossibleForMarket({ kinds: ['trade'], tfs: ['1d'] }, market)).toBe(false);
+    // 市场未注册是 venue-unavailable，不在这里判「不可执行」。
+    expect(impossibleForMarket({ kinds: ['trade'], tfs: ['1m'] }, undefined)).toBe(false);
   });
 });

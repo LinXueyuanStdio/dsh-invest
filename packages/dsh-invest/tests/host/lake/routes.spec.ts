@@ -387,6 +387,55 @@ describe('lake download intents', () => {
     expect(file.intents[0]!.target).toEqual({ kind: 'range', from: NOW - 7 * DAY, to });
   });
 
+  it('市场声明不支持的 kind/tf 在创建时 400，不落一条注定 blocked 的 Intent', async () => {
+    const root = await freshRoot();
+    const res = fakeRes();
+    await handleLakeRoute(
+      req('POST', '/lake/downloads/static', JSON.stringify(createBody({ tfs: ['1d'], to: NOW - HOUR }))),
+      res,
+      '/lake/downloads/static',
+      storeDeps(root),
+    );
+    // storeDeps 的市场只声明 trade × 5m/1h；1d 必须在写 Intent 之前被拒。
+    expect(res.status).toBe(400);
+    expect(JSON.parse(res.body).code).toBe('bad-target');
+    expect(JSON.parse(res.body).message).toContain('周期 1d');
+    expect((await readIntents(root)).intents).toHaveLength(0);
+  });
+
+  it('创建回执可 opt-in brief：只回 id，不展开 5000 条序列的视图', async () => {
+    const root = await freshRoot();
+    const brief = fakeRes();
+    await handleLakeRoute(
+      req('POST', '/lake/downloads/static?view=brief', JSON.stringify(createBody({ to: NOW - HOUR }))),
+      brief,
+      '/lake/downloads/static',
+      storeDeps(root),
+    );
+    expect(brief.status).toBe(202);
+    const body = JSON.parse(brief.body);
+    expect(body.intent.id).toMatch(/^in_/);
+    // 完整视图的字段不在回执里；客户端按契约只读 id，随后轮询单条 Intent。
+    expect(body.intent.state).toBeUndefined();
+    expect(body.intent.target).toBeUndefined();
+  });
+
+  it('单条 Intent 的粗进度：只读水位，返回请求序列数与状态', async () => {
+    const root = await freshRoot();
+    const cache = openCache(root);
+    const created = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW - HOUR }))), created, '/lake/downloads/static', storeDeps(root));
+    const id = JSON.parse(created.body).intent.id as string;
+
+    const progress = fakeRes();
+    await handleLakeRoute(req('GET', `/lake/intents/${id}/progress`), progress, `/lake/intents/${id}/progress`, lakeDeps(root, cache));
+    expect(progress.status).toBe(200);
+    const body = JSON.parse(progress.body);
+    expect(body.progress).toMatchObject({
+      id, state: 'queued', seriesTotal: 1, seriesDone: 0, coveragePct: 0, attemptsPerMinute: 0,
+    });
+  });
+
   it('POST /lake/subscriptions 建 follow Intent（禁止 to）', async () => {
     const root = await freshRoot();
     const ok = fakeRes();
@@ -432,7 +481,10 @@ describe('lake download intents', () => {
       selector: { kind: 'list', symbols: fiveThousand },
       tfs: [...TIMEFRAMES],
       to: NOW - HOUR,
-    }))), manySeries, '/lake/downloads/static', storeDeps(root));
+    }))), manySeries, '/lake/downloads/static', storeDeps(root, {
+      // 这个用例要的是「序列数不设上限」，不是「能绕过市场能力」：让假市场声明支持全部周期。
+      market: () => createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], timeframes: [...TIMEFRAMES] }),
+    }));
     expect(manySeries.status).toBe(202);
   });
 

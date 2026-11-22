@@ -19,6 +19,7 @@ export interface ActionTrace {
   readonly ms: number;
   readonly sessionId?: string;
   readonly argKeys: readonly string[];
+  readonly payload?: string;
 }
 
 /** 当前页面（agent 会话）的 ready 状态。 */

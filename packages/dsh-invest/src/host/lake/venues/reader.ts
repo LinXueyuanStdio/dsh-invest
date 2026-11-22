@@ -13,6 +13,7 @@
 
 import type { RangeSpec } from '../../../shared/market/series.ts';
 import { coverageOf } from '../coverage.ts';
+import { impossibleForMarket } from '../health.ts';
 import { fundingCoverage, readFunding } from '../funding.ts';
 import { readInstrument } from '../instrument.ts';
 import { seriesIdOf } from '../paths.ts';
@@ -147,6 +148,15 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
      */
     let jobId: string | undefined;
     if (options?.backfill === true && missing.length > 0) {
+      /*
+       * 市场不支持这条序列的 kind/tf 时不要建 Intent：调度器每一拍都会把它裁掉、
+       * 永远不写完成，于是它既不会带来数据，又会在 `pendingJobs` 里挂成永久待办。
+       * 读面照实回答缺段，让上层决定降级；别用一条注定 blocked 的任务冒充「已排期」。
+       */
+      const market = current.market(key.venue, key.marketType);
+      if (market !== undefined && impossibleForMarket({ kinds: [key.kind], tfs: [key.tf] }, market)) {
+        return { complete: false, missing };
+      }
       const requestId = `${READER_INTENT_PREFIX}${seriesIdOf(key)}`;
       const at = current.now();
       const file = await current.intents.read();
@@ -248,6 +258,20 @@ export function createLakeReader(deps: () => LakeRouteDeps | undefined): LakeRea
     },
 
     ensure: ensureOf,
+
+    /**
+     * 当前湖市场声明的 kind/tf 是否覆盖这条序列。
+     *
+     * 图表读（`shared-feed`）在进湖前先问它：history 能力可以比湖宽（腾讯能读 1m，
+     * 但湖驱动只归档 1d），不该为这种周期白读湖、更不该排一条注定 blocked 的回填。
+     * 湖还没起来时返回 true（fail open），让读取路径照旧给出 `lake-unavailable` 诊断。
+     */
+    supportsSeries(key) {
+      const current = deps();
+      if (current === undefined) return true;
+      const market = current.market(key.venue, key.marketType);
+      return market !== undefined && market.kinds.includes(key.kind) && market.timeframes.includes(key.tf);
+    },
 
     /**
      * 读即订阅：把本次读的窗口交给湖的回填 Intent。

@@ -1,6 +1,6 @@
 # 执行会话「动作」页签设计
 
-> 状态：已批准（2026-11-22）；UI 已按反馈重做为「能力台账」
+> 状态：已批准（2026-11-22）；UI 已按反馈重做为「卡片仪表盘」
 > 日期：2026-11-22
 > 范围：`dsh-invest-executor-context` 包内新增一个执行会话页签；核心 `dsh-invest` 新增两条只读路由与一份调用痕迹环。
 
@@ -31,7 +31,7 @@
 - 不在界面里执行动作（不做「试运行」）；调试面不能绕过 agent/审批链。
 - 不编辑动作、不改配置、不写文件、不持久化调用痕迹。
 - 不新增一级导航页，不新增投资宿主窗口。
-- v1 不记录参数值、不记录结果正文、不做跨会话历史。
+- v1 不记录完整参数、不记录结果正文、不做跨会话历史；只记脱敏、限长的参数摘要。
 - v1 不展示「当前页面会话」的 ready 状态；调试卡只认执行会话绑定的 agent 会话（见 §8）。
 - 不在 v1 记录「动作由哪个插件注册」（注册表没有这个字段，见 §8）。
 
@@ -40,7 +40,7 @@
 - 界面显示的动作集合与 agent 的不一致（「清单有、界面没有」或反过来）。
 - 为了读清单引入第二份动作定义或第二套示例生成。
 - 把客户端动作的「未就绪」画成「不存在」，或把未绑定的会话画成「没有调用」。
-- 把参数值（可能含凭据）写进痕迹环或页面。
+- 把未脱敏的参数值（可能含凭据）写进痕迹环或页面。
 
 ## 3. 约束与现状
 
@@ -107,12 +107,13 @@ Compose 动作离交易数据近，但动作目录失去会话上下文；交易
 - **图标**：内联 Lucide（ISC）路径，不引运行时依赖；只做识别，不做装饰。
 - **字体**：标题/卡片标题 Iowan/Palatino 系衬线；正文 Avenir/Segoe；动作名、时间、参数
   用 SFMono 系等宽。字重不超过 500。
-- **版式**：根是 `container-type: inline-size` 容器；≥1000px 两列主/侧卡片，<1000px 单列；
+- **版式**：根是 `container-type: inline-size` 容器；卡片 `max-height: 560px`、卡体内部滚动；
+  ≥1000px 两列主/侧卡片，<1000px 单列；
   <720px 统计图两列变一列；<520px 收紧卡片内边距。
 - **原则**：卡片内用列表；只保留必要分组（Compose 按 executor、目录不按前缀分组）；
   空态/错误是一句话加可重试入口。
 
-## 6. Compose 动作台账（不取数）
+## 6. Compose 动作卡（不取数）
 
 **数据**：`view.actions`（`ActionView[]`）、`view.executors`、`view.accounts`。
 
@@ -158,13 +159,13 @@ GET /dsh-invest/action-catalog?sessionId=<agent session id>
 **界面**
 
 - 搜索：按 `name`、`title` 子串，忽略大小写；与 CLI 的 query 语义一致。
-- 过滤：分组 chip（名字第一个 `.` 之前的前缀，取注册表首次出现顺序，与 CLI 一致；没有点号的归「其他」）+ 执行侧 chip（全部/宿主/客户端）。
+- 过滤：执行侧 chip（全部/宿主/客户端）；**不按名字前缀分组**，平铺列表。
 - 列表：紧凑单行，按组标题分组；每行只有展开标记、动作名与执行侧，客户端动作带「ready」徽标（它出现在清单里就说明当前页面 ready）。同一时刻只展开一行。
 - 展开：详情直接落在行下方，不再开右侧主从面板——side/class/idempotency/timeoutMs、autoOpen/displayAt（有才画）、顶层参数表（name/type/必填/description），「查看 JSON」按需展开完整 `args` schema，`example`（没有 required 时不编造）与「复制调用」（复制 `{"name": "...", "args": {...}}`，不执行）。与 `references/dsh-context` 的工具行「紧凑列表 + 行内展开 + 参数表 + JSON 开关」同构。
 - 空态：没有动作 → 「没有可展示的动作」；搜索无结果 → 「没有匹配的动作」+ 清除搜索。
 - 读取态：`loading` 显示文本「正在读取动作清单…」；失败显示可重试横幅，保留上一次成功数据并标「可能已过期」。
 
-## 8. 本会话调试台账
+## 8. 本会话调试卡
 
 **痕迹路由**
 
@@ -186,15 +187,16 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
   code?: string,          // ActionErrorCode；outcome 非 ok 时给出
   ms: number,
   sessionId?: string,     // exec.agent.session.id；缺席表示没有会话线索
-  argKeys: string[]       // 只记顶层键名，排序、上限 20、每个键最长 40
+  argKeys: string[],      // 只记顶层键名，排序、上限 20、每个键最长 40
+  payload?: string        // 脱敏后的单行参数摘要，≤280 字符；只在本进程内存
 }
 ```
 
 **`outcome` 是「这件事做成了没有」，不是「工具跑完了没有」**：`execute` 的 `ActionResult.ok` 只说明工具跑完，风控/订单门/会话未运行这类拒绝是 `ok:true` + 结果体 `{ ok:false, code, message }`（与 `businessFailureOf` 的判断一致）。所以记录时复用同一套判断：结果体是业务拒绝 → `rejected`；`result.ok === false` → `failed`；否则 `ok`。否则「被风控拒掉的一单」会在调试卡里画成 ✓，而这个页签存在的意义之一就是回答「成没成」。
 
-**`argKeys` 是动作自己的参数对象的顶层键**（`invest_action` 的 `args.args`），不是工具信封的 `['name','args']`；`list_actions` / `view_action` 这类 meta 行记它们自己的参数键（如 `query` / `name`）。只记键名，不记值。
+**`argKeys` 是动作自己的参数对象的顶层键**（`invest_action` 的 `args.args`），不是工具信封的 `['name','args']`；`list_actions` / `view_action` 这类 meta 行记它们自己的参数键（如 `query` / `name`）。`payload` 是**递归脱敏后的单行摘要**（敏感键替换为 `***`、≤280 字符），只在本进程内存，不落盘。
 
-- 在 `invest_action` 的 `execute` 边界记录（`registerInvestActionTool` 新增可选 `trace` 端口），成功、拒绝与失败都记；不记参数值、结果、提示词。
+- 在 `invest_action` 的 `execute` 边界记录（`registerInvestActionTool` 新增可选 `trace` 端口），成功、拒绝与失败都记；参数只留键名与脱敏摘要，不记结果正文、提示词。
 - 进程内环形缓冲，容量 200，覆盖最旧；`apply` 重建时清空；不落盘、不进遥测。
 - `limit` 默认 50、上限 200；按 `sessionId` 过滤（精确匹配，缺省返回全部），新到旧。
 - 路由只允许 GET/HEAD，本机只读面。
@@ -205,7 +207,7 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 
 - 绑定状态：`view.link.status`（none/linked/unlinked/repaired/broken）对应的说明；没有 `sessionId` 时目录请求不带 sessionId（host-only），调试块显示「执行会话没有绑定 agent 会话，无法读取会话级 ready 状态与调用痕迹」。
 - 就绪状态：catalog 的 `client.connected`、`client.path`、`client.paths`；ready 的客户端动作 = catalog 里 `side === 'client'` 的动作。文案要写明这是**执行会话绑定的 agent 会话**（`view.link.sessionId`）的就绪状态。
-- 痕迹列表：时间、动作名、`outcome`（✓ / 未完成 / 失败）、耗时、meta 徽标；展开看 `argKeys`。筛选「全部 / 异常」（异常 = rejected + failed）；空态按 `since` 区分「本次宿主启动以来没有调用」与「没有该会话的调用」，并在卡片脚注说明「痕迹只保留本次宿主启动以来，重启会清空」。
+- 痕迹列表：时间、动作名 + `payload` 摘要、`outcome`（✓ / 未完成 / 失败）、耗时、meta 徽标；展开看 `argKeys` 与参数摘要。筛选「全部 / 异常」（异常 = rejected + failed）；空态按 `since` 区分「本次宿主启动以来没有调用」与「没有该会话的调用」，并在卡片脚注说明「痕迹只保留本次宿主启动以来，重启会清空」。
 - 刷新：目录在挂载时、`sessionId` 变化时、点「刷新」时取；痕迹每 5s 轮询一次（页签只在激活时挂载，卸下即停）。两者失败都保留旧数据 + 可重试说明。
 - 目录请求与痕迹请求独立失败：一边失败不拖垮另一边。
 
@@ -226,7 +228,7 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 | 文件 | 改动 |
 |---|---|
 | `src/client/action-catalog.ts`（新） | wire 类型与 `fetchCatalog(sessionId)` / `fetchTraces(sessionId, limit)`；同源相对路径，错误折成可读结果（不抛给渲染层） |
-| `src/client/actions-model.ts`（新） | Compose 分组（§6）、全局目录分组/搜索/过滤、痕迹筛选与展示行的纯函数；不碰 DOM、不拿翻译 |
+| `src/client/actions-model.ts`（新） | Compose 分组（§6）、目录平铺/搜索/过滤、统计与上下文事件投影、痕迹筛选的纯函数；不碰 DOM、不拿翻译 |
 | `src/client/components/actions-tab.tsx`（新，单文件） | 五张卡片（Compose / 目录 / 统计 / 事件 / 调试）与容器：取数、状态机、痕迹轮询与刷新 |
 | `src/client/icons.tsx`（新） | 内联 Lucide 线性图标（ISC），不引入运行时依赖 |
 | `src/client/index.tsx` | 第二个页签贡献；语言切换时两个页签一起重注册、一起撤销；组件身份稳定 |
@@ -249,7 +251,7 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 **插件（jsdom）**
 
 - Compose 分组：executor 顺序、compose 组最后、可用/总数、未知 target 不丢、空态。
-- 目录：搜索、分组 chip、宿主/客户端过滤、详情 schema/example、复制、无匹配空态。
+- 目录：搜索、宿主/客户端过滤、平铺行、行内展开、参数表/JSON 开关、示例/复制、无匹配空态。
 - 调试：未绑定、loading、error+retry、ready 客户端动作、痕迹（成功/失败/meta/argKeys）、5s 轮询在卸载后停止。
 - i18n：中英切换；样式前缀/容器查询/reduced-motion 门禁。
 - `apply`：注册两个页签、语言切换重注册、二次挂载不重复、卸载两个都撤。
@@ -279,7 +281,7 @@ pnpm --filter dsh-invest-workbench run check:all
 
 - **清单体积**：100+ 动作 + schema + 示例一次返回可能到几百 KB；本机回环可接受，实测过大再拆「列表 / 详情」两端点。
 - **痕迹只在内存**：宿主重启即清空；需要历史时二期从 agent 会话日志读 `tool/call` / `tool/result`。
-- **没有 owner/source**：v1 只能按名字前缀分组，不能显示「哪个插件提供」。给 `InvestAction` 加可选 `source` 是后续契约改动。
+- **没有 owner/source**：目录平铺后只能靠名字识别来源，不能显示「哪个插件提供」。给 `InvestAction` 加可选 `source` 是后续契约改动。
 - **可发现性**：插件页签可能收进 More；页签标题与「动作」文案要足够显眼，暂不改 session-ui 的放置规则。
 - **未绑定会话**：调试卡只能显示全局目录，不能猜某个会话的 ready 状态；文案必须说清。
 - **绑定会话 ≠ 当前页面会话**：从别的对话打开旧执行会话时，调试卡描述的是绑定会话；这是 v1 的刻意取舍，文案与空态不能读成「眼前这个面板没 ready」。

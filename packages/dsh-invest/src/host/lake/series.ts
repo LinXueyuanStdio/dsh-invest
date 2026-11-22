@@ -26,7 +26,7 @@ import { coverageOf, resolveCoverage, resolveCoverageWithSummary, type CoverageD
 import type { Intent, Selector } from './intents.ts';
 import { listSeriesDirs, parseSeriesId, seriesIdOf } from './paths.ts';
 import type { SeriesView, SeriesWant } from './projections.ts';
-import { DATA_KINDS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type Timeframe } from './types.ts';
+import { DATA_KINDS, TF_MS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type Timeframe } from './types.ts';
 import { targetEnd, targetStart } from './work.ts';
 import type { Market } from './market.ts';
 import type { MarketCalendar } from './venues/types.ts';
@@ -163,6 +163,84 @@ export async function symbolsOfIntent(
   } catch {
     return unique(intent.selector.symbols);
   }
+}
+
+/** 一条 Intent 的粗进度：只读缓存水位，不展开 part / 覆盖段。 */
+export interface IntentProgress {
+  readonly seriesTotal: number;
+  readonly seriesDone: number;
+  /** 各序列「窗口内已落盘比例」的算术平均（0..100）。 */
+  readonly coveragePct: number;
+}
+
+/**
+ * 粗进度：只读 `cache.seriesState` 的水位，不列目录、不解析覆盖段。
+ *
+ * 为什么需要它：完整 `IntentView` 要 `resolveCoverage` 每条序列的 part，全市场
+ * Intent（上万条序列）实测十几秒；下载页每 2 秒轮询一次完整视图会让 host 一直
+ * 卡在投影上。这里用 `firstTs`/`lastTs` 与目标窗口的重叠比例估进度，只回答
+ * 「进度条走到哪」，不冒充精确覆盖 —— 终态与错误仍由完整投影 / 结算事实回答。
+ *
+ * @param deps - 解析依赖（只需要 cache / market / now）。
+ * @param intent - 目标 Intent。
+ * @param market - 已注册的市场能力。
+ * @param completion - latest 的冻结终点。
+ * @param now - 当前时刻。
+ * @returns 请求序列数、完整覆盖数、平均进度。
+ */
+export async function intentProgressOf(
+  deps: SeriesResolverDeps,
+  intent: Intent,
+  market: Market,
+  completion: Completion | undefined,
+  now: number,
+): Promise<IntentProgress> {
+  const kinds = DATA_KINDS.filter((kind) => intent.kinds.includes(kind) && market.kinds.includes(kind));
+  const tfs = TIMEFRAMES.filter((tf) => intent.tfs.includes(tf) && market.timeframes.includes(tf));
+  if (kinds.length === 0 || tfs.length === 0) {
+    return { seriesTotal: 0, seriesDone: 0, coveragePct: 0 };
+  }
+  const symbols = unique(await symbolsOfIntent(deps, intent));
+  let seriesTotal = 0;
+  let seriesDone = 0;
+  let ratioSum = 0;
+  for (const symbol of symbols) {
+    for (const kind of kinds) {
+      for (const tf of tfs) {
+        const key: SeriesKey = { venue: intent.venue, marketType: intent.marketType, symbol, kind, tf };
+        let seriesId: string;
+        let from: number;
+        let to: number;
+        try {
+          seriesId = seriesIdOf(key);
+          from = targetStart(intent, market, tf);
+          to = targetEnd(intent, market, completion, now, tf);
+        } catch {
+          continue;
+        }
+        seriesTotal += 1;
+        if (to < from) {
+          // 没有可下的窗口：调度器同样跳过，按已完成算。
+          seriesDone += 1;
+          ratioSum += 1;
+          continue;
+        }
+        const state = deps.cache.seriesState(seriesId);
+        if (state === undefined || state.lastTs <= 0) continue;
+        const span = Math.max(1, to - from);
+        const overlap = Math.max(0, Math.min(to, state.lastTs) - Math.max(from, state.firstTs));
+        const ratio = Math.min(1, overlap / span);
+        ratioSum += ratio;
+        const tolerance = TF_MS[tf];
+        if (state.firstTs <= from + tolerance && state.lastTs >= to - tolerance) seriesDone += 1;
+      }
+    }
+  }
+  return {
+    seriesTotal,
+    seriesDone,
+    coveragePct: seriesTotal === 0 ? 0 : Math.round((ratioSum / seriesTotal) * 100),
+  };
 }
 
 /**

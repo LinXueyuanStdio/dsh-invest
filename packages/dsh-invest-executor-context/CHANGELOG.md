@@ -8,6 +8,7 @@
   本会话调试五张卡；卡片头带 Lucide 图标，卡片内列表紧凑可展开。
 - 数据统计卡：执行器可用性、调用结果、动作构成、调用耗时四组小图表。
 - 上下文事件卡：从 `view.activity` 投影 action/session/error/reconcile 事件。
+- 调用行在动作名后带脱敏、限长的参数摘要；卡片统一 `max-height: 560px`，卡体内部滚动。
 - 「动作」页签：Compose 动作按 executor 分组、`invest_action` 目录与完整定义、
   本会话 ready 的客户端动作与最近调用痕迹；痕迹每 5 秒轮询，只留参数键名。
 - 宿主两条只读路由 `/dsh-invest/action-catalog` 与 `/dsh-invest/action-traces`；

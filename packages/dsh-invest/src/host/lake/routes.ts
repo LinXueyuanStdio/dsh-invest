@@ -42,11 +42,12 @@ import {
 import { type Intent, type IntentsFile, type Selector, type Target } from './intents.ts';
 import type { Market } from './market.ts';
 import { marketTypeMatches } from './market-type.ts';
-import { projectIntent, type AttemptSummary, type IntentView, type SeriesView } from './projections.ts';
+import { projectIntent, type AttemptSummary, type BlockedReason, type IntentState, type IntentView, type SeriesView } from './projections.ts';
 import { isPortableSegment, listParts, parseSeriesId, seriesDir, seriesIdOf, listSeriesDirs, tailPath } from './paths.ts';
 import { resolveCoverageWithSummary } from './coverage.ts';
 import { clipSegments, subtractSegments } from './segments.ts';
 import {
+  intentProgressOf,
   listSeriesPage,
   seriesCoverage,
   type SeriesForIntentOptions,
@@ -61,7 +62,7 @@ import { targetEnd } from './work.ts';
 import type { SuppressionScope, SuppressionsFile } from './suppressions.ts';
 import { DATA_KINDS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type SeriesSummary, type Timeframe } from './types.ts';
 import { lakeStats } from '../feed/lake-stats.ts';
-import type { MarketHealth } from './health.ts';
+import { impossibleForMarket, type MarketHealth } from './health.ts';
 import type { VenueRegistry } from './venues/registry.ts';
 
 const BODY_LIMIT = 256 * 1024;
@@ -808,6 +809,23 @@ async function replyIntent(
 }
 
 /**
+ * 创建动作的**轻量**回执：只回 `id`。
+ *
+ * 202 的客户端契约只保证 `intent.id`（`createdOf` 也是这么写的）。完整视图要展开
+ * 每条序列的覆盖：5224 标的的 Intent 实测十几秒，把一次「创建」拖成页面超时，
+ * 用户看到的就是「点确定后卡住」。界面显式带 `?view=brief`，进度改由
+ * `/intents/:id` 轮询；不带这个参数时仍是完整视图，agent 动作与既有调用方不受影响。
+ */
+function replyCreated(
+  res: HttpResponseLike,
+  deps: LakeRouteDeps,
+  revision: number,
+  intent: Intent,
+): void {
+  sendJson(res, 202, { ...envelopeOf(deps, revision), intent: { id: intent.id } });
+}
+
+/**
  * 三个业务入口共用的建 Intent 流程。
  *
  * 路由只做校验/归一/转发：selector 的 `all` / `rank` 必须由调用点解析（`resolveSeries`），
@@ -823,6 +841,11 @@ async function handleCreate(
   const body = await bodyOf(req, res);
   if (body === undefined) return;
   const now = deps.now();
+  /*
+   * 界面创建只要 id（随后轮询进度），显式带 `?view=brief`；默认仍是完整视图，
+   * 这样 agent 动作与既有调用方的回执形状不变。查询串不影响路由匹配。
+   */
+  const wantsBrief = queryOf(req.url).get('view') === 'brief';
 
   /*
    * 幂等重放必须在 selector 解析与上限之前：客户端重试时带上的 body 可能已经过期
@@ -838,7 +861,8 @@ async function handleCreate(
     const file = await deps.intents.read();
     const existing = file.intents.find((intent) => intent.requestId === requestId);
     if (existing !== undefined) {
-      await replyIntent(res, deps, file.revision, existing, now);
+      if (wantsBrief) replyCreated(res, deps, file.revision, existing);
+      else await replyIntent(res, deps, file.revision, existing, now);
       return;
     }
   }
@@ -897,6 +921,29 @@ async function handleCreate(
     sendError(res, 400, 'bad-request', 'tfs 必须是非空的已知周期数组。');
     return;
   }
+  /*
+   * 市场已经声明了自己支持的 kind/tf，创建入口就该按它收口：不支持的组合一旦写进
+   * Intent，调度器只会每一拍裁掉它、永远不写完成，用户看到的就是一条永远 blocked /
+   * backfilling 的下载。市场未注册时仍然放行（走 venue-unavailable），保持旧行为。
+   */
+  const market = deps.market(venue, marketType);
+  if (market !== undefined) {
+    const badKinds = kinds.filter((kind) => !market.kinds.includes(kind));
+    const badTfs = tfs.filter((tf) => !market.timeframes.includes(tf));
+    if (badKinds.length > 0 || badTfs.length > 0) {
+      const unsupported = [
+        ...(badKinds.length === 0 ? [] : [`kind ${badKinds.join('/')}`]),
+        ...(badTfs.length === 0 ? [] : [`周期 ${badTfs.join('/')}`]),
+      ].join('、');
+      sendError(
+        res,
+        400,
+        'bad-target',
+        `市场 ${venue}:${marketType} 不支持${unsupported}（支持 kind ${market.kinds.join('/')}、周期 ${market.timeframes.join('/')}）。`,
+      );
+      return;
+    }
+  }
   const requested = selectorInputOf(body['selector']);
   if (requested === undefined) {
     sendError(res, 400, 'bad-selector', 'selector 必须是 {kind:"list",symbols} / {kind:"all"} / {kind:"rank",rank}。');
@@ -943,7 +990,8 @@ async function handleCreate(
     sendError(res, 400, 'bad-intent', messageOf(error));
     return;
   }
-  await replyIntent(res, deps, created.revision, created.intent, now);
+  if (wantsBrief) replyCreated(res, deps, created.revision, created.intent);
+  else await replyIntent(res, deps, created.revision, created.intent, now);
 }
 
 /**
@@ -1824,6 +1872,92 @@ export async function handleLakeRoute(
     const now = deps.now();
     const views = await viewsOf(deps, [intent], now);
     sendJson(res, 200, { ...envelopeOf(deps, file.revision), intent: views[0] });
+    return true;
+  }
+  /*
+   * 单条 Intent 的**粗进度**：只读缓存水位，不展开覆盖段。
+   *
+   * 完整 Intent 视图要逐条序列 `resolveCoverage`；全市场 Intent 上万条序列时实测
+   * 十几秒，下载页每 2 秒轮询一次会把 host 钉在投影上。进度条只回答「走到哪」，
+   * 终态仍以 completion / settlement 事实为准。
+   */
+  const intentProgressRead = /^\/lake\/intents\/([^/]+)\/progress$/.exec(route);
+  if (intentProgressRead !== null && (method === 'GET' || method === 'HEAD')) {
+    const id = safeDecode(intentProgressRead[1]!);
+    const file = await deps.intents.read();
+    const intent = file.intents.find((candidate) => candidate.id === id);
+    if (intent === undefined) {
+      sendError(res, 404, 'not-found', `Intent 不存在：${id}`);
+      return true;
+    }
+    const now = deps.now();
+    const [suppressions, completions, attempts] = await Promise.all([
+      deps.suppressions.read(),
+      deps.completions.read(),
+      deps.attempts.read(),
+    ]);
+    const settlements = await readSettlements(deps.root).catch((error: unknown) => {
+      deps.warn(`[lake] 结算文件读不出来，按没有结算处理：${messageOf(error)}`);
+      return undefined;
+    });
+    const market = deps.market(intent.venue, intent.marketType);
+    const completion = completionOf(completions, intent.id);
+    const settlement = settlements !== undefined && Object.hasOwn(settlements.items, intent.id)
+      ? settlements.items[intent.id]
+      : undefined;
+    const paused = suppressions.items.some(
+      (item) => item.scope.kind === 'intent' && (item.scope as { readonly intentId: string }).intentId === intent.id,
+    );
+    const attemptsPerMinute = attempts.filter((event) =>
+      event.type === 'attempt'
+      && event.intentId === intent.id
+      && event.at > now - 60_000
+      && event.at <= now).length;
+    const lastAttempt = lastAttemptOf(attempts, intent.id);
+    const resolver: SeriesResolverDeps = {
+      root: deps.root,
+      cache: deps.cache,
+      warn: deps.warn,
+      market: (venue, marketType) => deps.market(venue, marketType),
+      resolveSeries: (request) => deps.resolveSeries(request),
+      completions: { read: async () => completions },
+      now: deps.now,
+    };
+    let progress = market === undefined
+      ? { seriesTotal: 0, seriesDone: 0, coveragePct: 0 }
+      : await intentProgressOf(resolver, intent, market, completion, now);
+
+    let state: IntentState;
+    let reason: BlockedReason | undefined;
+    if (paused) state = 'paused';
+    else if (market === undefined) {
+      state = 'blocked';
+      reason = 'venue-unavailable';
+    } else if (impossibleForMarket(intent, market)) {
+      state = 'blocked';
+      reason = 'unsupported';
+      // 被裁掉的组合也算进请求全集（与 `projectIntent` 的分母同口径）。
+      const symbols = await deps.intentSymbols(intent);
+      progress = { seriesTotal: symbols.length * intent.kinds.length * intent.tfs.length, seriesDone: 0, coveragePct: 0 };
+    } else if (completion !== undefined || settlement?.status === 'done') state = 'done';
+    else if (intent.target.kind === 'follow') {
+      state = attemptsPerMinute > 0 || progress.coveragePct < 100 ? 'running' : 'live';
+    } else state = attemptsPerMinute > 0 ? 'running' : 'queued';
+
+    const detail = settlement?.detail ?? lastAttempt?.message;
+    sendJson(res, 200, {
+      ...envelopeOf(deps, file.revision),
+      progress: {
+        id: intent.id,
+        state,
+        ...(reason === undefined ? {} : { reason }),
+        ...progress,
+        attemptsPerMinute,
+        ...(settlement?.finishedAt === undefined ? {} : { finishedAt: settlement.finishedAt }),
+        ...(detail === undefined ? {} : { detail }),
+        ...(lastAttempt === undefined ? {} : { lastAttempt }),
+      },
+    });
     return true;
   }
   if (route === '/lake/suppressions' && (method === 'GET' || method === 'HEAD')) {

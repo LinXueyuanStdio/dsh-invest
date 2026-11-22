@@ -40,7 +40,7 @@ const TRACES = {
   since: NOW - 60_000,
   total: 4,
   traces: [
-    { at: NOW - 1_000, action: 'chart.run_script', meta: false, outcome: 'ok', ms: 12, sessionId: 'agent-1', argKeys: ['script'] },
+    { at: NOW - 1_000, action: 'chart.run_script', meta: false, outcome: 'ok', ms: 12, sessionId: 'agent-1', argKeys: ['script'], payload: '{"script":"chart.run"}' },
     { at: NOW - 2_000, action: 'order.place', meta: false, outcome: 'rejected', code: 'bad-args', ms: 5, argKeys: ['qty'] },
     { at: NOW - 3_000, action: 'page.screenshot', meta: false, outcome: 'failed', code: 'timeout', ms: 3000, argKeys: [] },
     { at: NOW - 4_000, action: 'list_actions', meta: true, outcome: 'ok', ms: 1, argKeys: ['query'] },
@@ -102,6 +102,7 @@ describe('动作页签', () => {
     expect(tree.text()).toContain('数据统计');
     expect(tree.text()).toContain('上下文事件');
     expect(tree.query('[data-catalog-group]')).toBeNull();
+    expect(tree.text()).toContain('{"script":"chart.run"}');
     expect(tree.query('[data-trace="order.place"]')?.getAttribute('data-outcome')).toBe('rejected');
     expect(tree.query('[data-trace="page.screenshot"]')?.getAttribute('data-outcome')).toBe('failed');
     expect(tree.text()).toContain('未完成');
@@ -178,6 +179,22 @@ describe('动作页签', () => {
     await settle();
     expect(tree.query('[data-stale]')).not.toBeNull();
     expect(tree.queryAll('[data-trace]').length).toBeGreaterThan(0);
+    tree.unmount();
+  });
+
+  it('搜索可由清除按钮重置', async () => {
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    const search = tree.query('[data-catalog-search]') as HTMLInputElement;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setValue.call(search, 'executor');
+    await act(async () => { search.dispatchEvent(new Event('input', { bubbles: true })); });
+    await settle();
+    expect(tree.queryAll('[data-catalog-row]').length).toBe(1);
+    await click(tree.query('[data-catalog-clear]') as HTMLButtonElement);
+    await settle();
+    expect(tree.queryAll('[data-catalog-row]').length).toBeGreaterThan(1);
     tree.unmount();
   });
 
