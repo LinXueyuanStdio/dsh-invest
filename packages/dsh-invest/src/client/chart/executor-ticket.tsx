@@ -154,7 +154,16 @@ export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onErr
   useEffect(() => {
     if (viewId === undefined) return undefined;
     const timer = setInterval(() => {
-      void readExecutorSessionView(viewId).then((next) => { if (alive.current) setView(next); }).catch(() => { /* 保留上一帧 */ });
+      void readExecutorSessionView(viewId).then((next) => {
+        if (!alive.current) return;
+        /*
+         * 3 秒一次只是兜底轮询:快照没前进时保留上一份引用,票据(含输入框与
+         * 开平仓表格)就不用每个周期重渲染一次。
+         */
+        setView((previous) => previous !== undefined && previous.asOfSeq === next.asOfSeq && previous.status === next.status
+          ? previous
+          : next);
+      }).catch(() => { /* 保留上一帧 */ });
     }, 3_000);
     return () => { clearInterval(timer); };
   }, [viewId]);

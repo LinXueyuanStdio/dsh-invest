@@ -16,7 +16,7 @@
  * @module dsh-invest/client/plugin-page
  */
 
-import { createElement, useCallback, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { createElement, useCallback, useDeferredValue, useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Button, Modal, StateDot, Switch } from '@deepseek-ai/dsh-client-ui-primitives';
 import { RefreshCw, Search, Settings, TrendingUp } from 'lucide-react';
 import { NAMESPACE, PANEL_ID, WORKBENCH_BUNDLE } from './constants.ts';
@@ -289,6 +289,12 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
   const [restart, setRestart] = useState<Record<string, boolean>>({});
   const [dialog, setDialog] = useState<string | undefined>(undefined);
   const [query, setQuery] = useState('');
+  /*
+   * 搜索框是受控输入,而过滤要扫完 8 个分组 × 全部源。把过滤放到延迟值上:
+   * 按键本身保持即时,列表慢一帧再收窄 —— 10 行输入不再各卡一次全文匹配。
+   * 空搜索时(默认)延迟值与输入同值,行为不变。
+   */
+  const deferredQuery = useDeferredValue(query);
   const scenesApi = bindings.scenes ?? getShell()?.scenes;
   if (view !== undefined && view !== 'page') return null;
 
@@ -376,7 +382,7 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
     globalThis.setTimeout?.(() => { statuses.reload(); }, 700);
   };
 
-  const needle = query.trim().toLowerCase();
+  const needle = deferredQuery.trim().toLowerCase();
   const matchesSource = (entry: typeof PROVIDER_CATALOG[number]): boolean => needle === ''
     || [kit.text(entry.title), kit.text(entry.summary), entry.package].some((text) => text.toLowerCase().includes(needle));
   const matched = providers.filter(matchesSource).length;
@@ -465,7 +471,7 @@ export function PluginSummary({ view, bindings }: { readonly view?: string; read
             ...members.map(sourceRow));
         }),
       needle !== '' && matched === 0
-        ? createElement('p', { className: 'dsh-invest-board-foot' }, kit.t('pluginPage.searchEmpty', { query: query.trim() }))
+        ? createElement('p', { className: 'dsh-invest-board-foot' }, kit.t('pluginPage.searchEmpty', { query: deferredQuery.trim() }))
         : null),
     query.trim() !== '' ? null : createElement('section', { className: 'dsh-invest-board-section' },
       createElement('div', { className: 'dsh-invest-board-section-head' },

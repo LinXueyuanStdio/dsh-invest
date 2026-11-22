@@ -90,8 +90,17 @@ import type {
   InvestWorkbenchServiceLike,
   WatchlistGroup,
   WatchlistItem,
+  WatchlistQuote,
 } from 'dsh-invest/client/service';
 import { WATCHLIST_WINDOW_ID } from '../constants.ts';
+
+/**
+ * 行情无关的视图用这一份空表,而不是每次 `new Map()`。
+ *
+ * 它让「默认排序 + 无搜索词」这种最常见的状态的 memo 依赖保持稳定:每 5s 一帧的
+ * 行情推送不会再把 10,000 行重新 filter + sort 一遍。
+ */
+const NO_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
 import { createWatchlistApi, type FetchLike, type WatchlistSourceInfo } from '../api.ts';
 import { observePanelVisibility } from '../visibility.ts';
 import { createWatchlistStore } from '../store.ts';
@@ -983,13 +992,22 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
    */
   const visibleColumns = useMemo(() => columns.filter((column) => column.visible), [columns]);
 
+  /*
+   * 只有「按 order / 置顶排序」与「没有搜索词」这两件事都不读行情。默认视图正是
+   * 这一档,于是每 5s 一帧的行情推送不会把 10,000 行重新 filter + sort 一遍 ——
+   * 详情面板的 `quoteHint` 仍然逐帧更新,那才是行情该驱动的东西。
+   * 搜索词的命中范围包含行情里的名字,所以非空搜索必须把真实行情带进去。
+   */
+  const quotesForView = q.trim() === '' && (sortKind === 'order' || sortKind === 'pinned')
+    ? NO_QUOTES
+    : state.quotes;
   /** 当前视图顺序的 membership(搜索/分组/筛选/排序之后)。 */
   const items = useMemo(() => {
     if (document === undefined) return [];
-    const filtered = filterItems(document, { q, groupId: activeGroup }, state.quotes)
+    const filtered = filterItems(document, { q, groupId: activeGroup }, quotesForView)
       .filter((item) => matchesFilter(item, filter, venueMeta));
-    return sortItems(filtered, state.quotes, document.labels, sortKind, sort.dir);
-  }, [document, q, activeGroup, state.quotes, sortKind, sort.dir, filter, venueMeta]);
+    return sortItems(filtered, quotesForView, document.labels, sortKind, sort.dir);
+  }, [document, q, activeGroup, quotesForView, sortKind, sort.dir, filter, venueMeta]);
 
   /** 当前选中的动态分组定义（普通分组为 undefined）。 */
   const activeDynamic = useMemo(() => {

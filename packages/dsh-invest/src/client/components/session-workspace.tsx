@@ -8,7 +8,7 @@
  */
 
 import { shouldPollNow } from '../panel-visibility.ts';
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { Menu, MenuItemButton, Toast } from '@deepseek-ai/dsh-client-ui-primitives';
 import { CalendarDays, ChevronDown, Copy, FolderOpen, Gauge, Landmark, Play, Receipt, Square, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import { accountIdOfExecutorSession, accountIdsOfExecutorSession, riskLimitsOf, type AccountSummary, type EquityPoint, type HoldingView, type TradingAccount, type ExecutorSession, type TriggerSpec, type TriggerState } from '../../shared/trading/index.ts';
@@ -824,6 +824,42 @@ function sumSummaries(list: readonly AccountSummary[]): AccountSummary {
   };
 }
 
+/**
+ * 待审批卡：倒计时自己走 1Hz。
+ *
+ * 时钟原先挂在页面根上，于是只要有一条待审批，整页（数千行 JSX + 三本 journal 的
+ * 聚合）每秒重渲染一次。倒计时只影响这一张卡的两个按钮与一行文案，把定时器收进
+ * 卡片本身，其它区域在倒计时期间完全不动。
+ */
+function PendingApprovalCard(props: {
+  readonly pending: { readonly approval: PendingApproval; readonly order: PlaceOrderInput };
+  readonly t: Translate;
+  readonly busy: boolean;
+  readonly onDecide: (outcome: 'allowed-once' | 'rejected') => void;
+}): ReactElement {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => { setNow(Date.now()); }, 1_000);
+    return () => { clearInterval(timer); };
+  }, []);
+  const { approval } = props.pending;
+  const expired = approval.expiresAt <= now;
+  const seconds = Math.max(0, Math.ceil((approval.expiresAt - now) / 1000));
+  return (
+    <section className="dsh-invest-session-card dsh-invest-trade-pending">
+      <h3>{props.t('trading.order.pending')}</h3>
+      <p>{approval.summary}</p>
+      <p className="dsh-invest-trade-muted">
+        {expired ? props.t('trading.order.expired') : props.t('trading.order.expires', { seconds })}
+      </p>
+      <div className="dsh-invest-session-order-row">
+        <button type="button" disabled={expired || props.busy} onClick={() => { props.onDecide('allowed-once'); }}>{props.t('trading.order.approve')}</button>
+        <button type="button" disabled={expired || props.busy} onClick={() => { props.onDecide('rejected'); }}>{props.t('trading.order.reject')}</button>
+      </div>
+    </section>
+  );
+}
+
 export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrderOpen, onManualOrderClose, locale, refreshNonce }: ExecutorSessionWorkspaceProps): ReactElement {
   const client = api ?? getShell()?.trading;
   /*
@@ -908,7 +944,6 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
   const [riskAcknowledged, setRiskAcknowledged] = useState(false);
   const contextRef = useRef<HTMLDivElement | null>(null);
   const [factsNonce, setFactsNonce] = useState(0);
-  const [clock, setClock] = useState(() => Date.now());
   const [confirmingUnknown, setConfirmingUnknown] = useState(false);
   /** 一键平仓是破坏性动作:第一次点只是把它变成确认态。 */
   const [confirmingCloseAll, setConfirmingCloseAll] = useState(false);
@@ -1199,12 +1234,6 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
     return () => { cancelled = true; };
   }, [client, executorSession?.execution.kind]);
 
-  useEffect(() => {
-    if (pending === undefined) return undefined;
-    const timer = setInterval(() => { setClock(Date.now()); }, 1000);
-    return () => { clearInterval(timer); };
-  }, [pending]);
-
   /*
    * 审批可能在对话框里被处理掉:那张卡是本页自己记的状态,不会自动消失。
    * 重读信号到达时核对一次 —— 已不在待办里就收起卡片,否则只让它继续倒计时。
@@ -1392,7 +1421,6 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
   const visibleExecutorSessionFiles = files.kind === 'ready'
     ? files.files.filter((file) => file.name.toLowerCase().includes(fileQuery.trim().toLowerCase()))
     : [];
-  const pendingExpired = pending !== undefined && pending.approval.expiresAt <= clock;
   /*
    * 决策 feed:待审批帖 + 手动帖 + 事件帖 + 订单意图帖,按时间倒序(输入 38)。
    * 日志:交易记录、事件流与 Executor Session 审计三本 journal 合成一条时间线,同样倒序
@@ -1403,39 +1431,52 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
    * 不读账户快照(快照是当前事实,不是某一笔决策的事实)。标记价只用来算开仓
    * 组合的浮动盈亏,读不到时退回最后一笔成交价。
    */
-  const manualIds = new Set(manualOrderIds);
-  const marks = new Map(positions.map((position) => [position.instrumentId, position.markPrice] as const));
-  const fills = fillSummariesOf(transactions, marks);
   /*
-   * `order.fill` 信号是成交的**通知**,不是第二条决策:它已经聚合进对应的
-   * intent 卡里了。日志侧也不重复(见 derivedFillSignal),决策侧同理。
+   * 三本 journal 的聚合很贵(逐笔配对 + 两次全量排序 + 每条的格式化文本),而它
+   * 只跟这几本账有关。memo 住之后,页面上任何别的 state 变化(文件搜索框、对话框、
+   * 抽屉)都不再重放整份账本;页签切换也不需要重算另一边的数据。
    */
-  const recordPosts = events.filter((record) => !derivedFillSignal(record)).map((record, index) => (
-    record['type'] === 'signal' ? signalPostOf(record, t, 'event', index) : eventPostOf(record, t, 'event', index)
-  ));
-  const intentPosts = transactions.flatMap((record, index) => {
-    if (record['type'] !== 'intent') return [];
-    const post = intentPostOf(record, t, index, fills, manualIds);
-    return post === undefined ? [] : [post];
-  });
-  const pendingPosts = pending === undefined ? [] : [pendingPostOf(pending, t)];
-  const manualDecisionPosts = manualPosts.map((post) => withManualFill(
-    post,
-    post.clientOrderId === undefined ? undefined : fills.get(post.clientOrderId),
-    t,
-  ));
-  const decisionPosts = [...manualDecisionPosts, ...pendingPosts, ...recordPosts, ...intentPosts]
-    .sort((left, right) => right.at - left.at);
-  // 三本 journal 的序号各自编号,所以 key 必须带来源前缀。
-  const logItems: LogEntry[] = [
-    ...transactions.map((record, index): LogEntry => ({ key: `tx-${index}`, ...feedItemOf(record, t, manualIds) })),
-    ...events.filter((record) => !derivedFillSignal(record)).map((record, index): LogEntry => ({ key: `event-${index}`, ...feedItemOf(record, t) })),
-    ...sessionAudit.map((record, index) => auditEntryOf(record, `audit-${index}`, t)),
-  ].sort((left, right) => right.at - left.at);
+  const { decisionPosts, logItems, orderRecords, tradeRecords }: {
+    readonly decisionPosts: FeedPost[];
+    readonly logItems: LogEntry[];
+    readonly orderRecords: Record<string, unknown>[];
+    readonly tradeRecords: Record<string, unknown>[];
+  } = useMemo(() => {
+    const manualIds = new Set(manualOrderIds);
+    const marks = new Map(positions.map((position) => [position.instrumentId, position.markPrice] as const));
+    const fills = fillSummariesOf(transactions, marks);
+    /*
+     * `order.fill` 信号是成交的**通知**,不是第二条决策:它已经聚合进对应的
+     * intent 卡里了。日志侧也不重复(见 derivedFillSignal),决策侧同理。
+     */
+    const recordPosts = events.filter((record) => !derivedFillSignal(record)).map((record, index) => (
+      record['type'] === 'signal' ? signalPostOf(record, t, 'event', index) : eventPostOf(record, t, 'event', index)
+    ));
+    const intentPosts = transactions.flatMap((record, index) => {
+      if (record['type'] !== 'intent') return [];
+      const post = intentPostOf(record, t, index, fills, manualIds);
+      return post === undefined ? [] : [post];
+    });
+    const pendingPosts = pending === undefined ? [] : [pendingPostOf(pending, t)];
+    const manualDecisionPosts = manualPosts.map((post) => withManualFill(
+      post,
+      post.clientOrderId === undefined ? undefined : fills.get(post.clientOrderId),
+      t,
+    ));
+    const decisionPosts = [...manualDecisionPosts, ...pendingPosts, ...recordPosts, ...intentPosts]
+      .sort((left, right) => right.at - left.at);
+    // 三本 journal 的序号各自编号,所以 key 必须带来源前缀。
+    const logItems: LogEntry[] = [
+      ...transactions.map((record, index): LogEntry => ({ key: `tx-${index}`, ...feedItemOf(record, t, manualIds) })),
+      ...events.filter((record) => !derivedFillSignal(record)).map((record, index): LogEntry => ({ key: `event-${index}`, ...feedItemOf(record, t) })),
+      ...sessionAudit.map((record, index) => auditEntryOf(record, `audit-${index}`, t)),
+    ].sort((left, right) => right.at - left.at);
+    // 订单历史只收 intent(提交过的单),成交只收 fill;同一笔不在两处各算一次。
+    const orderRecords = transactions.filter((record) => record['type'] === 'intent');
+    const tradeRecords = transactions.filter((record) => record['type'] === 'fill');
+    return { decisionPosts, logItems, orderRecords, tradeRecords };
+  }, [transactions, events, sessionAudit, pending, manualPosts, positions, manualOrderIds, t]);
   const feedEmptyCount = feedTab === 'decisions' ? decisionPosts.length : logItems.length;
-  // 订单历史只收 intent(提交过的单),成交只收 fill;同一笔不在两处各算一次。
-  const orderRecords = transactions.filter((record) => record['type'] === 'intent');
-  const tradeRecords = transactions.filter((record) => record['type'] === 'fill');
   /*
    * journal 只读最近 20 条(10 笔成交就是 20 条记录),页签计数不能拿窗口长度冒充
    * 总数。总数优先读 result.json 的 metrics(host 每次刷新都写),没有才退回窗口;
@@ -2079,15 +2120,7 @@ export function ExecutorSessionWorkspace({ t, api, executorSessionId, manualOrde
                 * 后面的帖子冲走(输入 38)。过期后按钮禁用并说明,不静默消失。
                 */}
               {pending === undefined ? null : (
-                <section className="dsh-invest-session-card dsh-invest-trade-pending">
-                  <h3>{t('trading.order.pending')}</h3>
-                  <p>{pending.approval.summary}</p>
-                  <p className="dsh-invest-trade-muted">{pendingExpired ? t('trading.order.expired') : t('trading.order.expires', { seconds: Math.max(0, Math.ceil((pending.approval.expiresAt - clock) / 1000)) })}</p>
-                  <div className="dsh-invest-session-order-row">
-                    <button type="button" disabled={pendingExpired || busy} onClick={() => { decide('allowed-once'); }}>{t('trading.order.approve')}</button>
-                    <button type="button" disabled={pendingExpired || busy} onClick={() => { decide('rejected'); }}>{t('trading.order.reject')}</button>
-                  </div>
-                </section>
+                <PendingApprovalCard pending={pending} t={t} busy={busy} onDecide={decide} />
               )}
 
               <section className="dsh-invest-session-card">

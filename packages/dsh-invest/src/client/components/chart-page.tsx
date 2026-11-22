@@ -23,7 +23,7 @@
  * @module dsh-invest/client/components/chart-page
  */
 
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
@@ -499,6 +499,12 @@ export function ChartPage(props: ChartPageProps): ReactElement {
   const browsableVenueIdsRef = useRef<readonly string[]>([]);
   /** 设置客户端:读到设置之后保存/检查更新都走它(壳被销毁也不影响已拿到的实例)。 */
   const settingsApiRef = useRef<SettingsApi | undefined>(undefined);
+  /*
+   * 稳定引用:`PreferencesDialog` 把 `loadSources` 放进 effect 依赖,父组件每次
+   * 渲染都新建一个箭头函数会让设置对话框重发一次 /sources(并且闪一下"加载中")。
+   * 它只读 ref,所以依赖数组可以是空的。
+   */
+  const loadSources = useCallback(() => settingsApiRef.current!.listSources(), []);
 
   /*
    * 自选表点击 → 工作台 activeInstrument → 本页切图。只在自选侧写,图表回写
@@ -1459,7 +1465,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           onSave={saveSettings}
           {...(currentInvestService()?.update === undefined ? {} : { update: currentInvestService()!.update })}
           testProxy={(proxy) => settingsApiRef.current!.testProxy(proxy)}
-          loadSources={() => settingsApiRef.current!.listSources()}
+          loadSources={loadSources}
           {...(getShell()?.trading === undefined ? {} : { trading: getShell()!.trading })}
           {...(getShell()?.providerConfigs === undefined ? {} : { providerConfigs: getShell()!.providerConfigs })}
           {...(getShell()?.providerStatus === undefined ? {} : { providerStatus: getShell()!.providerStatus })}

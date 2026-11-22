@@ -205,13 +205,20 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const [view, setView] = useState<TradingWorkspaceView>(() => restoreView(sessionId) ?? { kind: 'list' });
   useEffect(() => {
     let alive = true;
+    /** 会话投影的廉价签名:内容没变就不换引用,列表的 memo 才能真的省下工作。 */
+    const keyOf = (rows: readonly import('dsh-invest-executor-api').ExecutorSessionSummaryView[]): string =>
+      rows.map((row) => `${row.executorSessionId}\u0000${row.status}\u0000${row.createdAt}\u0000${row.title ?? ''}`).join('\u0001');
     const load = (): void => {
       listExecutorSessions()
-        .then((rows) => { if (alive) setJsonlSessions(rows); })
-        .catch(() => { if (alive) setJsonlSessions([]); });
+        .then((rows) => {
+          if (!alive) return;
+          setJsonlSessions((previous) => (keyOf(previous) === keyOf(rows) ? previous : rows));
+        })
+        .catch(() => { if (alive) setJsonlSessions((previous) => (previous.length === 0 ? previous : [])); });
     };
     load();
-    const timer = setInterval(load, 5_000);
+    // 面板不可见时不轮询;可见性由宿主 tab 切换驱动,下一次可见后的 5s 会补上。
+    const timer = setInterval(() => { if (shouldPollNow()) load(); }, 5_000);
     return () => { alive = false; clearInterval(timer); };
   }, []);
   const skipPersist = useRef(false);
@@ -632,7 +639,11 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
     setSettingsReload((count) => count + 1);
   }, [load]);
 
-  const strategies = state === undefined ? [] : listStrategies(state);
+  /*
+   * 它同时是下面 `strategiesWithJsonl` 的 memo 依赖:不 memo 的话每次渲染都得到
+   * 新数组,memo 永远不命中,而 `listStrategies` 自己要对每个 strategy 做两次 filter。
+   */
+  const strategies = useMemo(() => (state === undefined ? [] : listStrategies(state)), [state]);
   /*
    * 新执行会话只活在 session.v1.jsonl 里，旧 state 里没有它。列表必须把这份投影
    * 合并进来，否则「刚建的会话」在列表里永远是 0，用户只能靠刷新碰运气。

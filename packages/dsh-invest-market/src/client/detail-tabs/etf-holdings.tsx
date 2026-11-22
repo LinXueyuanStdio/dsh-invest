@@ -9,7 +9,7 @@
  * @module dsh-invest-market/client/detail-tabs/etf-holdings
  */
 
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { DetailContext } from 'dsh-invest/client/service';
 import { DetailTabFrame } from './frame.tsx';
 import { useDetailLocale } from './locale.ts';
@@ -75,7 +75,7 @@ function EtfHoldingsBody(props: {
   );
   const { quotes, onSymbolsChange, feed } = useConstituentQuotes(props.deps.data);
   const rows = state.status === 'ready' ? state.value.rows : [];
-  const listRows = listRowsOf(rows, fmp, t);
+  const listRows = useMemo(() => listRowsOf(rows, fmp, t), [rows, fmp, t]);
   return (
     <DetailTabFrame
       state={state}

@@ -84,7 +84,7 @@ function ConstituentsBody(props: {
   const rows = state.status === 'ready' && Array.isArray(state.value.rows)
     ? state.value.rows
     : [];
-  const listRows = listRowsOf(rows, t);
+  const listRows = useMemo(() => listRowsOf(rows, t), [rows, t]);
 
   return (
     <DetailTabFrame
