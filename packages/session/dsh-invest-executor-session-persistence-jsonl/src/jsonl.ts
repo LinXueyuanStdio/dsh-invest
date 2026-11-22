@@ -216,5 +216,15 @@ export function createJsonlExecutorSessionPersistence(
         throw asIo(error);
       }
     },
+    async readHeader(id) {
+      try {
+        const directory = directoryOf(id);
+        const generation = await highestGeneration(directory);
+        if (generation === undefined) throw new PersistenceError('not-found', id);
+        return structuredClone((await readSessionLog(sessionFile(directory, generation), options)).header);
+      } catch (error) {
+        throw asIo(error);
+      }
+    },
   };
 }

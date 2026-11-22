@@ -58,7 +58,7 @@ it('writes link/agent at create and lists the persisted summaries', async () => 
   expect(events[2]).toMatchObject({ type: 'plugin:executor-session/strategy', data: { strategyId: 'p1' } });
   expect(events[3]).toMatchObject({ type: 'session/running', data: { status: 'running' } });
   expect(await service.list()).toEqual([{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 4 }]);
-  expect(await service.inspect('es_1')).toEqual({ title: '执行会话 · binance/perp · paper', status: 'running', strategyId: 'p1' });
+  expect(await service.inspect('es_1')).toEqual({ title: '执行会话 · binance/perp · paper', status: 'running', strategyId: 'p1', sessionId: 'agent-1', startedAt: 1, mode: 'paper', riskRuleId: 'human-approval' });
 });
 
 it('links any state and only unlinks paused/stopped sessions', async () => {

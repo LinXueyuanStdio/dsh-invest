@@ -82,5 +82,8 @@ export function createMemoryExecutorSessionPersistence(): ExecutorSessionPersist
     async read(id) {
       return structuredClone(get(id).events);
     },
+    async readHeader(id) {
+      return structuredClone(get(id).header);
+    },
   };
 }

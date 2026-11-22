@@ -36,4 +36,6 @@ export interface ExecutorSessionPersistence {
   open(executorSessionId: string): Promise<ExecutorSessionWriter>;
   list(): Promise<readonly ExecutorSessionSummary[]>;
   read(executorSessionId: string): Promise<readonly ExecutorEvent[]>;
+  /** 只读 header；列表页投影 mode/risk/账户归属时用，不抢写锁。 */
+  readHeader?(executorSessionId: string): Promise<ExecutorSessionHeader | undefined>;
 }
