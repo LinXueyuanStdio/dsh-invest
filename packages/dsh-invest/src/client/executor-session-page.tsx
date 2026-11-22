@@ -1,12 +1,11 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { ChevronUp, Clock, TrendingUp } from 'lucide-react';
-import { createConversationController, createSessionUiState, reduceSessionUi, type ApprovalDecisionError, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
+import { createConversationController, createJournalWindow, createSessionUiState, reduceSessionUi, type ApprovalDecisionError, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { EquityPoint } from '../shared/trading/index.ts';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
-import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorSessionView } from './executor-session-api.ts';
-import { createExecutorHistoryStore } from './executor-session-history.ts';
+import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
 import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { loadDepthLevels } from './executor-depth.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
@@ -83,21 +82,27 @@ function ExecutorSessionLoading({ t, onBack }: { readonly t: Translate; readonly
 export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSessionPageProps): ReactElement {
   /* 下面这三条文案是页面外壳的；正文的 t 由 SessionShell 再收一次并下传。 */
   const translate = t ?? fallbackTranslate;
-  const historyStore = useMemo(() => createExecutorHistoryStore({
-    fetchPage: (request) => readExecutorSessionHistory(executorSessionId, request),
-    initial: { activity: [], firstSeq: 0, hasMore: false, totalEvents: 0, loadedEvents: 0 },
-  }), [executorSessionId]);
-  const historySnapshot = useSyncExternalStore(historyStore.subscribe, historyStore.snapshot, historyStore.snapshot);
+  const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
   const conversationController = useMemo(() => createConversationController(), [executorSessionId]);
   const conversationSnapshot = useSyncExternalStore(conversationController.subscribe, conversationController.snapshot, conversationController.snapshot);
+  const journalWindow = useMemo(() => createJournalWindow({
+    fetchPage: (request) => readExecutorSessionHistory(executorSessionId, request),
+  }), [executorSessionId]);
+  const journalSnapshot = useSyncExternalStore(journalWindow.subscribe, journalWindow.snapshot, journalWindow.snapshot);
   const chatHistory = useMemo(() => ({
-    ...historySnapshot,
-    loadOlder: (options?: { deferConsumption?: boolean }) => historyStore.loadOlder(options),
-    loadThrough: (targetSeq: number) => historyStore.loadThrough(targetSeq),
-    consumeOlder: () => historyStore.consumeOlder(),
-    retry: () => historyStore.retry(),
-  }), [historySnapshot, historyStore]);
-  const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
+    activity: journalSnapshot.entries,
+    firstSeq: journalSnapshot.firstSeq,
+    hasMore: journalSnapshot.hasMore,
+    totalEvents: Math.max(view?.history?.totalEvents ?? 0, journalSnapshot.lastSeq),
+    loadedEvents: journalSnapshot.entries.length,
+    historyWasPartial: journalSnapshot.historyWasPartial,
+    status: journalSnapshot.status,
+    ...(journalSnapshot.error === undefined ? {} : { error: journalSnapshot.error }),
+    loadOlder: () => journalWindow.loadOlder(),
+    loadThrough: (targetSeq: number) => journalWindow.loadThrough(targetSeq),
+    consumeOlder: () => true,
+    retry: () => journalWindow.retry(),
+  }), [journalSnapshot, journalWindow, view?.history?.totalEvents]);
   const [ui, setUi] = useState<SessionUiState | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [approvalError, setApprovalError] = useState<ApprovalDecisionError | undefined>(undefined);
@@ -115,8 +120,8 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
 
   useEffect(() => {
     if (view === undefined) return;
-    conversationController.replace(historySnapshot.activity, view.turns ?? []);
-  }, [conversationController, historySnapshot.activity, view]);
+    conversationController.replace(journalSnapshot.entries, view.turns ?? []);
+  }, [conversationController, journalSnapshot.entries, view]);
 
   /* 主视图走 SSE；这个 3s 心跳只刷新权益/统计这类小接口。 */
   useEffect(() => {
@@ -129,7 +134,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
     setError(undefined);
     readExecutorSessionView(executorSessionId).then((next) => {
       if (!alive) return;
-      historyStore.mergeView(next);
+      journalWindow.open({ entries: next.activity, hasMore: next.history?.hasMore === true });
       setView(next);
       setUi((current) => current ?? createSessionUiState({
         executorIds: next.executors.map((entry) => entry.executorId),
@@ -141,6 +146,20 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
     });
     return () => { alive = false; };
   }, [executorSessionId, nonce]);
+
+  useEffect(() => {
+    if (view === undefined || view.asOfSeq === 0) return undefined;
+    let alive = true;
+    const stop = subscribeExecutorJournal(executorSessionId, view.asOfSeq + 1, {
+      onFrame: (frame) => {
+        if (!alive) return;
+        if (frame.type === 'opened') journalWindow.open({ entries: frame.entries, hasMore: frame.hasMore });
+        else journalWindow.append(frame.entry);
+      },
+      onError: () => { /* the view stream still keeps trade projections alive; journal retries through its own page control */ },
+    });
+    return () => { alive = false; stop(); };
+  }, [executorSessionId, journalWindow, view === undefined, view?.asOfSeq === 0]);
 
   /*
    * 主视图的增量流：从首帧 asOfSeq 之后开始读；断线重连 3 次后降级为 15s 轮询。
@@ -158,14 +177,12 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
         onOpen: () => { failures = 0; if (alive) setStreamDown(false); },
         onView: (next) => {
           if (alive) {
-            historyStore.mergeView(next);
             setView(next);
             setStreamDown(false);
           }
         },
         onPatch: (patch) => {
           if (alive) {
-            historyStore.mergeView(patch as Pick<ExecutorSessionView, 'activity' | 'history' | 'asOfSeq'>);
             setView((current) => current === undefined ? current : ({ ...current, ...patch } as ExecutorSessionView));
           }
         },
