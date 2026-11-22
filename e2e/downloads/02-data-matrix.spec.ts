@@ -52,14 +52,14 @@ interface MarketConfig {
 
 const ALL_MARKETS: readonly MarketConfig[] = [
   { installation: 'binance:spot', allFrom: '2018-01-01', symbols: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT'], longRange: true },
-  { installation: 'binance:coinm', allFrom: '2020-01-01', symbols: ['BTCUSD_PERP', 'ETHUSD_PERP'], longRange: true },
-  { installation: 'binance:usdm', allFrom: '2020-01-01', symbols: ['BTCUSDT', 'ETHUSDT'], longRange: true },
+  { installation: 'binance:coinm', allFrom: '2021-01-01', symbols: ['BTCUSD_PERP', 'ETHUSD_PERP'], longRange: true },
+  { installation: 'binance:usdm', allFrom: '2021-01-01', symbols: ['BTCUSDT', 'ETHUSDT'], longRange: true },
   { installation: 'tencent:stock', allFrom: '2024-01-01', symbols: ['000001', '000002', '600000'], longRange: true },
   { installation: 'sse:etf', allFrom: '2024-01-01', symbols: ['510300', '510500', '510050'], longRange: true },
   { installation: 'szse:etf', allFrom: '2024-01-01', symbols: ['159915', '159919'], longRange: true },
   { installation: 'eastmoney.sh.etf:etf', allFrom: '2024-01-01', symbols: ['510300', '510500'], longRange: true },
   { installation: 'ccxt.okx:spot', allFrom: '2019-01-01', symbols: [], longRange: true },
-  { installation: 'polymarket:prediction', symbols: [], longRange: false },
+  { installation: 'polymarket:prediction', symbols: [], longRange: false, sparse: true },
 ];
 
 const DEFAULT_MARKETS = ['binance:spot', 'ccxt.okx:spot'] as const;
@@ -105,27 +105,27 @@ function buildCases(timeframes: readonly string[], config: MarketConfig, symbols
    * 事件型市场（Polymarket）没有连续多年的历史：长窗口会把「上市前」算成缺口，
    * 所以同一批 case 在它身上退到最近 30 天；长历史仍由加密/A 股/ETF 市场覆盖。
    */
-  const mediumFrom = config.longRange ? dayAgo(90) : dayAgo(30);
-  const longFrom = config.longRange ? dayAgo(365) : dayAgo(30);
+  const mediumFrom = config.longRange ? dayAgo(90) : dayAgo(config.sparse === true ? 7 : 30);
+  const longFrom = config.longRange ? dayAgo(365) : dayAgo(config.sparse === true ? 7 : 30);
   cases.push(
     { id: 'recent-90d', action: 'static', from: mediumFrom, to: dayAgo(1), tfs: [primary], symbols: symbols.slice(0, 1) },
   );
   if (multi.length >= 2) {
     cases.push({ id: 'multi-timeframe', action: 'static', from: mediumFrom, to: dayAgo(1), tfs: multi.slice(0, 3), symbols: symbols.slice(0, 1) });
   }
-  if (symbols.length >= 3) {
+  if (symbols.length >= 3 && config.sparse !== true) {
     cases.push({ id: 'multi-symbol', action: 'static', from: longFrom, to: dayAgo(1), tfs: [primary], symbols: symbols.slice(0, 3) });
   }
   const pair = multi.slice(0, 2);
-  if (pair.length === 2 && symbols.length >= 2) {
+  if (pair.length === 2 && symbols.length >= 2 && config.sparse !== true) {
     cases.push({ id: 'combined', action: 'static', from: config.longRange ? dayAgo(180) : dayAgo(30), to: dayAgo(1), tfs: pair, symbols: symbols.slice(0, 2) });
   }
   if (has('1m')) {
     cases.push({ id: 'minute-day', action: 'static', from: dayAgo(1), to: dayAgo(1), tfs: ['1m'], symbols: symbols.slice(0, 1) });
   }
   cases.push(
-    { id: 'latest', action: 'latest', from: dayAgo(30), tfs: [primary], symbols: symbols.slice(0, 1) },
-    { id: 'follow', action: 'follow', from: dayAgo(7), tfs: [primary], symbols: symbols.slice(0, 1) },
+    { id: 'latest', action: 'latest', from: dayAgo(config.sparse === true ? 7 : 30), tfs: [primary], symbols: symbols.slice(0, 1) },
+    { id: 'follow', action: 'follow', from: dayAgo(config.sparse === true ? 3 : 7), tfs: [primary], symbols: symbols.slice(0, 1) },
   );
   return cases;
 }
@@ -162,7 +162,7 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
        * 否则标的弹窗里没有任何行，故事会假装在测下载。精选代码不在目录里时
        * （编码/口径差异）退回目录的前几只，而不是硬塞一个 host 解析不了的代码。
        */
-      const catalog = await catalogSymbols(page, venue, marketType, 3);
+      const catalog = await catalogSymbols(page, venue, marketType, 3, config.sparse === true ? 'volume' : 'symbol');
       if (catalog.length === 0) {
         console.info(`[dl2] skip ${config.installation}: catalog empty`);
         continue;

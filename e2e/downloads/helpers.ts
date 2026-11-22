@@ -371,13 +371,14 @@ export async function catalogSymbols(
   venue: string,
   marketType: string,
   limit: number,
+  order: 'symbol' | 'volume' = 'symbol',
   timeoutMs = 60_000,
 ): Promise<string[]> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const body = await lakeJson(
       page,
-      `/dsh-invest/lake/markets/${encodeURIComponent(venue)}/${encodeURIComponent(marketType)}/symbols?limit=${String(limit)}&order=symbol`,
+      `/dsh-invest/lake/markets/${encodeURIComponent(venue)}/${encodeURIComponent(marketType)}/symbols?limit=${String(limit)}&order=${order}`,
     );
     const symbols = (body['symbols'] ?? []) as string[];
     if (symbols.length > 0) return symbols;
