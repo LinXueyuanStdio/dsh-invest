@@ -3,7 +3,9 @@
 | 故事 | 回答什么 |
 |---|---|
 | `01-executor-ledger` | `/executors` 里的每个 paper 执行器都在管理页有一行，且每个代表市场的台账能打开「补齐缺口」弹窗、周期与湖的市场元数据一致 |
-| `02-data-matrix` | 代表执行器（binance spot/coinm/usdm、腾讯 A 股、上交所/深交所 ETF、东财 ETF、ccxt.okx mock、Polymarket）的下载矩阵：最近 1 年、从最早到现在、指定 6 个月、多周期、多标的、组合、1 分钟单日、latest、follow；每条都真的由湖调度器取数、落盘、结算，断言读 `/lake/intents/:id` 与 `/lake/series?intentId=` |
+| `02-data-matrix` | 代表执行器（binance spot/coinm/usdm、腾讯 A 股、上交所/深交所 ETF、东财 ETF、ccxt.okx mock、Polymarket）的下载矩阵：最近 1 年、从最早到现在、指定 6 个月、多周期、多标的、组合、1 分钟单日、按成交量前 N、latest、follow；每条都真的由湖调度器取数、落盘、结算，断言读 `/lake/intents/:id` 与 `/lake/series?intentId=` |
+| `03-rank-api` | 用户原请求的接口级回归：binance 现货 rank 100（按成交量）、100 只全部可交易、全部 done、没有 400 |
+| `04-progress-restore` | 下载中离开数据台账再回来，进度卡片从湖里的 Intent 恢复（不是页面内存） |
 
 ## 跑
 
