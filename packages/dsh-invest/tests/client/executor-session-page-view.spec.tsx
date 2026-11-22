@@ -15,6 +15,8 @@ const sessionView = {
   portfolio: { asOfSeq: 0, currency: 'USDT', equity: '1000', unrealizedPnl: '0', exposure: '0', openOrders: 0, pendingApprovals: 0, byAccount: [] },
   approvals: [], reconcile: [],
   link: { status: 'none' },
+  activity: [],
+  history: { firstSeq: 0, hasMore: false, totalEvents: 0, loadedEvents: 0 },
 };
 
 function params(overrides: Partial<ExecutorSessionPageParams> = {}): ExecutorSessionPageParams {
@@ -30,7 +32,7 @@ describe('ExecutorSessionPageView', () => {
   test('页面只有执行会话标题行，返回键在标题开头，不复用工作区面包屑/菜单/徽标', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(sessionView), { status: 200, headers: { 'content-type': 'application/json' } })));
     const view = mount(<ExecutorSessionPageView params={params()} back={() => {}} t={t} />);
-    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
 
     // 只有执行会话自己的标题行；返回键在标题行开头，不再有第一行 PageHeader。
     expect(view.query('.dsh-invest-page-header')).toBeNull();
@@ -53,7 +55,7 @@ describe('ExecutorSessionPageView', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => { /* keep loading */ })));
     const back = vi.fn();
     const view = mount(<ExecutorSessionPageView params={params()} back={back} t={t} />);
-    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
 
     const loading = view.query('[data-executor-session-loading]');
     expect(loading).not.toBeNull();
@@ -71,7 +73,7 @@ describe('ExecutorSessionPageView', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(sessionView), { status: 200, headers: { 'content-type': 'application/json' } })));
     const back = vi.fn();
     const view = mount(<ExecutorSessionPageView params={params()} back={back} t={t} />);
-    await flush(async () => { await Promise.resolve(); });
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
     await flush(() => { (view.query('[data-session-back]') as HTMLButtonElement).click(); });
     expect(back).toHaveBeenCalledTimes(1);
     view.unmount();

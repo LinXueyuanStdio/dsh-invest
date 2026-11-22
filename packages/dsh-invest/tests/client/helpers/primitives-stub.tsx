@@ -339,3 +339,26 @@ export function Toast({ text, tone }: {
     document.body,
   );
 }
+
+/** Stubs for the executor-session tabs/status icons used by the current UI. */
+function stubIcon(name: string) {
+  return function StubIcon({ size = 16, className }: IconProps) {
+    return createElement('svg', {
+      width: size,
+      height: size,
+      viewBox: '0 0 16 16',
+      fill: 'none',
+      className,
+      xmlns: 'http://www.w3.org/2000/svg',
+      'aria-hidden': 'true',
+      'data-icon-stub': name,
+      strokeWidth: 1,
+    });
+  };
+}
+export const IconCheckOutlineRegular = stubIcon('check');
+export const IconEllipsisOutlineRegular = stubIcon('ellipsis');
+export const IconPluginPinwheelOutlineRegular = stubIcon('pinwheel');
+export const IconPlusOutlineRegular = stubIcon('plus');
+export const IconChevronUpOutlineMedium = stubIcon('chevron-up');
+export const IconGaugeOutlineRegular = stubIcon('gauge');
