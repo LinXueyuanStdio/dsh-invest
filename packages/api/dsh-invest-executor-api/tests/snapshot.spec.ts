@@ -206,3 +206,17 @@ it('keeps rebuilding without caching when the source has no lastSeq', async () =
   expect((await api.snapshot(header.executorSessionId)).title).toBe('无缓存标题');
   expect(reads).toBe(2);
 });
+
+it('rebuilds the cached view when the action catalog changes without new events', async () => {
+  const log = [event(1, 'session/created', { status: 'created' })];
+  const counted = countingRecord(log);
+  const actions = [listing()];
+  const api = createExecutorSessionApi({ bridge: bridgeOf(actions), sessions: sourceWith(counted.record), now: () => 1_000 });
+  expect((await api.snapshot(header.executorSessionId)).actions).toHaveLength(1);
+  expect(counted.reads()).toBe(1);
+
+  actions.push(listing({ actionId: 'act-2' }));
+  expect((await api.snapshot(header.executorSessionId)).actions).toHaveLength(2);
+  // action 目录变了但日志没变：可以复用 events，但 view 必须重建。
+  expect(counted.reads()).toBe(1);
+});
