@@ -158,6 +158,36 @@ it('exposes loading, processing, error, more, and start history states', () => {
 });
 
 
+
+it('shows a new-events pill while reading up and lands at the tail', async () => {
+  const activity = Array.from({ length: 51 }, (_, i) => ({
+    seq: i + 1, time: i + 1, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 },
+  }));
+  const history = {
+    activity, firstSeq: 1, hasMore: false, totalEvents: 51, loadedEvents: 51, status: 'idle' as const,
+    loadOlder: async () => {}, consumeOlder: () => false, retry: async () => {},
+  };
+  const chat = mount(<ChatView view={sessionView()} mode="balanced" onMode={() => {}} chatHistory={history} />);
+  const scroller = chat.query('[data-chat]') as HTMLElement;
+  Object.defineProperty(scroller, 'scrollHeight', { value: 2000, configurable: true });
+  Object.defineProperty(scroller, 'clientHeight', { value: 500, configurable: true });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
+  act(() => {
+    scroller.scrollTop = 0;
+    scroller.dispatchEvent(new Event('scroll', { bubbles: true }));
+  });
+  chat.rerender(<ChatView
+    view={sessionView()}
+    mode="balanced"
+    onMode={() => {}}
+    chatHistory={{ ...history, activity: [...activity, { seq: 52, time: 52, type: 'clock/tick', data: {} }], totalEvents: 52, loadedEvents: 52 }}
+  />);
+  const pill = chat.query('[data-chat-new-events]') as HTMLButtonElement | null;
+  expect(pill).not.toBeNull();
+  act(() => pill!.click());
+  expect(chat.query('[data-chat-new-events]')).toBeNull();
+});
+
 it('auto-folds a completed turn and reveals its groups on demand', () => {
   const base = sessionView();
   const view = {
