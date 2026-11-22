@@ -18,6 +18,7 @@ import {
   catalogSymbols,
   dayAgo,
   expectIntentDone,
+  expectSeriesComplete,
   intentFacts,
   intentSeries,
   missingSegments,
@@ -131,15 +132,6 @@ function buildCases(timeframes: readonly string[], config: MarketConfig, symbols
     { id: 'follow', action: 'follow', from: dayAgo(config.sparse === true ? 3 : 7), tfs: [primary], symbols: symbols.slice(0, 1) },
   );
   return cases;
-}
-
-/** 每条序列都要有字节、且窗口里没有 missing。 */
-function expectSeriesComplete(rows: readonly LakeSeriesRow[], symbols: number, tfs: number): void {
-  expect(rows).toHaveLength(symbols * tfs);
-  for (const row of rows) {
-    expect(row.bytes, `${row.symbol} ${row.tf} 没有落盘`).toBeGreaterThan(0);
-    expect(missingSegments(row), `${row.symbol} ${row.tf} 有缺口：${JSON.stringify(row.segments)}`).toEqual([]);
-  }
 }
 
 test.describe('US-DL2 执行器数据的全形状下载', () => {

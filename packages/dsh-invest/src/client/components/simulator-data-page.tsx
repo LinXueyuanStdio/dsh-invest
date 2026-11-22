@@ -32,6 +32,7 @@ import type {
   InstallationView,
   IntentState,
   IntentProgressView,
+  IntentView,
   MarketCoverageView,
   MarketView,
   SelectorInput,
@@ -98,6 +99,35 @@ interface DownloadRun {
   /** 终态后正在补市场索引；进度条先停在 100% 并说明。 */
   readonly indexing?: boolean;
 }
+
+/**
+ * 从落盘的 Intent 还原文案要的入参。
+ *
+ * 进度卡片在页面卸载后就没了；回来时靠这条把「下载了什么」重新画出来 ——
+ * 文案必须来自 Intent 的快照，而不是某个已经丢掉的内存对象。
+ */
+function requestOfIntent(view: IntentView): CreateDownloadInput {
+  const selector: SelectorInput = view.selector.kind === 'list'
+    ? { kind: 'list', symbols: view.selector.symbols }
+    : view.selector.kind === 'rank'
+      ? { kind: 'rank', rank: view.selector.rank ?? view.selector.symbols.length, order: 'volume' }
+      : { kind: 'all' };
+  return {
+    action: view.target.kind === 'range' ? 'static' : view.target.kind,
+    venue: view.venue,
+    marketType: view.marketType,
+    selector,
+    kinds: view.kinds,
+    tfs: view.tfs,
+    from: view.target.from,
+    ...(view.target.kind === 'range' ? { to: view.target.to } : {}),
+  };
+}
+
+/** 回到页面时值得恢复进度的状态：终态（done/live）不再画卡片。 */
+const RESTORABLE_INTENT_STATES: ReadonlySet<IntentState> = new Set([
+  'queued', 'running', 'paused', 'blocked', 'failed',
+]);
 
 /** 安装状态 → 标签。 */
 function statusOf(t: Translate, row: InstallationView): { readonly label: string; readonly tone: 'success' | 'info' | 'warning' | 'danger' | 'neutral' } {
@@ -281,6 +311,35 @@ export function SimulatorDataPage({
     }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [api]);
+
+  /*
+   * 导航离开再回来：进度卡片必须从**湖里的 Intent**恢复，不能只活在组件 state 里。
+   * 选这个执行器最近一条未终态的 Intent（暂停/被挡/失败的也保留，方便看到原因）。
+   */
+  useEffect(() => {
+    let cancelled = false;
+    void (async (): Promise<void> => {
+      try {
+        const list = await api.listIntents();
+        const candidate = list.intents
+          .filter((intent) => intent.venue === current.venue && intent.marketType === current.marketType)
+          .filter((intent) => RESTORABLE_INTENT_STATES.has(intent.state))
+          .sort((left, right) => right.createdAt - left.createdAt)[0];
+        if (candidate === undefined || cancelled) return;
+        const progress = await api.getIntentProgress(candidate.id);
+        if (cancelled) return;
+        setActive((prev) => prev ?? {
+          request: requestOfIntent(candidate),
+          phase: 'running',
+          intentId: candidate.id,
+          intent: progress,
+        });
+      } catch {
+        // 恢复失败不影响新下载；最多是回来时少一张旧卡片。
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [api, current.marketType, current.venue]);
 
   /** 只刷新安装行（体积/时间/状态）；覆盖率由终态后的索引补。 */
   const refreshRow = useCallback(async (): Promise<void> => {

@@ -481,3 +481,16 @@ export async function symbolsMatching(
   );
   return (body['symbols'] ?? []) as string[];
 }
+
+/** 每条序列都要有字节、且窗口里没有 missing。 */
+export function expectSeriesComplete(
+  rows: readonly LakeSeriesRow[],
+  symbols: number,
+  tfs: number,
+): void {
+  expect(rows).toHaveLength(symbols * tfs);
+  for (const row of rows) {
+    expect(row.bytes, `${row.symbol} ${row.tf} 没有落盘`).toBeGreaterThan(0);
+    expect(missingSegments(row), `${row.symbol} ${row.tf} 有缺口：${JSON.stringify(row.segments)}`).toEqual([]);
+  }
+}
