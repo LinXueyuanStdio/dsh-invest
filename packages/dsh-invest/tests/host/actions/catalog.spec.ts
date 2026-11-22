@@ -8,6 +8,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
+import { registerExecutorBridgeActions } from '../../../src/host/trading/executor-actions.ts';
 import {
   ACTION_ARG_KEY_LIMIT,
   ACTION_TRACE_CAPACITY,
@@ -47,6 +48,18 @@ describe('action catalog module', () => {
     const many = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`k${String(i).padStart(2, '0')}`, i]));
     expect(argKeysOf(many)).toHaveLength(ACTION_ARG_KEY_LIMIT);
     expect(argKeysOf({ ['x'.repeat(80)]: 1 })[0]).toHaveLength(40);
+  });
+
+  test('executor bridge actions are in the host catalog', () => {
+    const registry = createActionRegistry();
+    registerExecutorBridgeActions(registry, async () => ({}) as never);
+    const names = createActionCatalogSource({ hostActions: registry }).catalog().actions.map((action) => action.name);
+    expect(names).toEqual(expect.arrayContaining([
+      'executor.sessions',
+      'executor.snapshot',
+      'executor.actions',
+      'executor.submit',
+    ]));
   });
 
   test('canonical detail matches tool.actionDetailOf when that export exists', async () => {

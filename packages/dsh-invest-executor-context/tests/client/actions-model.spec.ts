@@ -6,9 +6,12 @@ import { describe, expect, test } from 'vitest';
 import {
   catalogGroups,
   composeActionGroups,
+  actionStatsOf,
+  contextEventsOf,
   filterCatalog,
   filterTraces,
   schemaParamsOf,
+  traceStatsOf,
 } from '../../src/client/actions-model.ts';
 import { sessionView } from './helpers.tsx';
 
@@ -49,6 +52,31 @@ describe('actions model', () => {
       { name: 'side', type: 'enum', required: false },
     ]);
     expect(schemaParamsOf({ type: 'object' })).toEqual([]);
+  });
+
+  test('catalog and trace stats are counts, not guesses', () => {
+    const entries = [
+      { name: 'chart.run_script', side: 'host', class: 'display', title: 'run', args: {}, idempotency: 'mutable' },
+      { name: 'quote.get', side: 'host', class: 'headless', title: 'quote', args: {}, idempotency: 'pure' },
+      { name: 'page.screenshot', side: 'client', class: 'render', title: 'shot', args: {}, idempotency: 'pure' },
+    ] as const;
+    expect(actionStatsOf(entries)).toMatchObject({ total: 3, host: 2, client: 1 });
+    expect(actionStatsOf(entries).classes).toEqual(expect.arrayContaining([
+      { key: 'display', count: 1 }, { key: 'headless', count: 1 }, { key: 'render', count: 1 },
+    ]));
+    const base = { at: 1, action: 'a', meta: false, argKeys: [] };
+    expect(traceStatsOf([
+      { ...base, outcome: 'ok', ms: 10 },
+      { ...base, outcome: 'rejected', ms: 20 },
+      { ...base, outcome: 'failed', ms: 30 },
+    ])).toMatchObject({ total: 3, ok: 1, rejected: 1, failed: 1, averageMs: 20, maxMs: 30 });
+  });
+
+  test('context events exclude order/fill and keep newest first', () => {
+    const events = contextEventsOf(sessionView(), 10);
+    expect(events.length).toBeGreaterThan(0);
+    expect(events.every((event) => ['action', 'session', 'error', 'reconcile'].includes(event.kind))).toBe(true);
+    expect(events[0]?.kind).toBe('reconcile');
   });
 
   test('trace issues keep rejected and failed', () => {

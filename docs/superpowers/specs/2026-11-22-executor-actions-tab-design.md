@@ -74,55 +74,43 @@ Compose 动作离交易数据近，但动作目录失去会话上下文；交易
 
 页签 id `executor-context:actions`，order 17（交易动态 15 之后、交易详情 20 之前），标题「动作 / Actions」。
 
-视觉方向是**能力台账（capability ledger）**，不是一叠 SaaS 卡片：沿用宿主底色的整页台账，双线分节、
-左侧索引、状态印章；唯一的高光是顶部的 readiness 信号灯（每个 executor 一条可用性
-bar）。读者先扫「哪些执行器还 armed」，再查目录，最后看调用痕迹。
+视觉方向是**卡片仪表盘**：页头是标题、会话状态、总量摘要与刷新；下面两张主列卡片
+（Compose / invest_action 目录）+ 右侧两张卡片（数据统计 / 上下文事件），底部一张
+全宽的本会话调试卡。卡片头用 Lucide 线性图标，卡片内是紧凑列表；不做无意义的前缀分组。
 
 ```
-动作                                                   [刷新]
-已绑定 agent-1 · 已连接
-Binance Perp ██████████ 2/2   Longbridge █████ 0/1   Compose 1/1   客户端 1
-════════════════════════════════════════════════════════════════════
-Compose 动作                                    4 个动作 · 3/4 可用
-▌Binance Perp  模拟                                      2/2
-  order.place        executor  写                    可用
-  order.cancel       executor  写                    可用
-▌Longbridge    实盘                                      0/1
-  order.place        executor  写                  不可用
-════════════════════════════════════════════════════════════════════
-invest_action 目录         [搜索…]  全部 宿主 客户端        7 个动作
-chart 2
-▸ chart.run_script                                    宿主
-▾ chart.run_script                                    宿主
-  跑一段图表脚本                      chart.run_script
-  执行侧 宿主   执行类 展示   幂等 可写
-  参数                                    查看 JSON
-  script          string          ✓
-  示例调用                                  复制调用
-  { "name": "chart.run_script", "args": { ... } }
-▸ chart.set_symbol                                    宿主
-quote 1
-▸ quote.get                                           宿主
-════════════════════════════════════════════════════════════════════
-本会话调试                                        已连接
-就绪页面 chart · 可选页面 3 · 客户端动作 page.screenshot
-最近调用   全部 异常
-15:15:37  ✓   chart.run_script                     1180 ms
-15:15:15  未完成 order.place                       risk-limit
-15:14:46  失败  page.screenshot                     timeout
+动作                                                     [⟳ 刷新]
+已绑定 agent-1 · 已连接        3 个执行器 · 3/4 可用 · 1 个客户端 ready
+┌ Compose 动作 (7) ──────────────┐ ┌ 数据统计 (5) ──────────────────┐
+│ ▌Binance Perp 模拟 2/2        │ │ 执行器可用性  调用结果          │
+│   order.place ...   可用      │ │ ██████        ████ ok/rej/fail  │
+│ ▌Longbridge 实盘 0/1          │ │ 动作构成      调用耗时          │
+│ ▌Compose 1/1                  │ │ 宿主/客户端   ▂▄▆█ 平均/最慢    │
+└───────────────────────────────┘ └────────────────────────────────┘
+┌ invest_action 目录 (7) ────────┐ ┌ 上下文事件 (5) ────────────────┐
+│ [搜索…] 全部 宿主 客户端       │ │ ⟩ 15:47 动作回执 chart…        │
+│ + executor.sessions       宿主 │ │ ⟩ 15:46 动作回执 order…        │
+│ + executor.snapshot       宿主 │ │ ⚠ 15:46 错误 venue timeout     │
+│ + executor.actions        宿主 │ │ ⟩ 15:45 对账漂移               │
+│ + executor.submit         宿主 │ │ ⟩ 15:44 会话已创建             │
+│ - chart.run_script        宿主 │ └────────────────────────────────┘
+│   参数表 / 查看 JSON / 示例    │
+└───────────────────────────────┘
+┌ 本会话调试 (12) ────────────────────────────────────────────────┐
+│ ready chart · 3 pages · page.screenshot                          │
+│ 15:47 ✓ chart.run_script 1180 ms / 15:45 未完成 order.place …    │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
-- **背景**：根节点不铺自定义底色，保持与交易动态等页签相同的宿主 surface；只有
-  展开详情/选中行/代码块用 `var(--ctx-bg-2)` 的内容块底色，避免整页色差。
-- **规则线/状态色**：规则线 `color-mix(in srgb, var(--ctx-text) 20–44%, transparent)`；
-  状态色用 `ctx-text` 与铜绿/琥珀/印章红混合，light/dark 都能读。
-- **字体**：标题/章节 Iowan Old Style / Palatino 系衬线；正文 Avenir Next / Segoe UI；
-  动作名、时间、参数用 SFMono 系等宽。字重不超过 500。
-- **版式**：根是 `container-type: inline-size` 容器；目录始终是一条紧凑列表，展开详情落在行下方，
-  不再开右侧主从面板；<720px 执行器分组与痕迹行收紧；<520px 单列、收紧内边距。
-- **原则**：规则线编码分组，不做装饰；动作名是每行最大的字；状态是印章/信号，不是彩色
-  pill；空态和错误是一句话加可重试入口，不画空卡片。
-- 页签被 session-ui 收进 More 时，标题仍是「动作」；不动 session-ui。
+- **背景**：根节点不铺自定义底色，保持与交易动态等页签相同的宿主 surface；卡片本身用
+  `var(--ctx-bg)`，内容块用 `var(--ctx-bg-2)`。
+- **图标**：内联 Lucide（ISC）路径，不引运行时依赖；只做识别，不做装饰。
+- **字体**：标题/卡片标题 Iowan/Palatino 系衬线；正文 Avenir/Segoe；动作名、时间、参数
+  用 SFMono 系等宽。字重不超过 500。
+- **版式**：根是 `container-type: inline-size` 容器；≥1000px 两列主/侧卡片，<1000px 单列；
+  <720px 统计图两列变一列；<520px 收紧卡片内边距。
+- **原则**：卡片内用列表；只保留必要分组（Compose 按 executor、目录不按前缀分组）；
+  空态/错误是一句话加可重试入口。
 
 ## 6. Compose 动作台账（不取数）
 
@@ -239,7 +227,8 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 |---|---|
 | `src/client/action-catalog.ts`（新） | wire 类型与 `fetchCatalog(sessionId)` / `fetchTraces(sessionId, limit)`；同源相对路径，错误折成可读结果（不抛给渲染层） |
 | `src/client/actions-model.ts`（新） | Compose 分组（§6）、全局目录分组/搜索/过滤、痕迹筛选与展示行的纯函数；不碰 DOM、不拿翻译 |
-| `src/client/components/actions-tab.tsx`（新，单文件） | 三块台账分节（Compose / 目录 / 调试）与容器：取数、状态机、痕迹轮询与刷新 |
+| `src/client/components/actions-tab.tsx`（新，单文件） | 五张卡片（Compose / 目录 / 统计 / 事件 / 调试）与容器：取数、状态机、痕迹轮询与刷新 |
+| `src/client/icons.tsx`（新） | 内联 Lucide 线性图标（ISC），不引入运行时依赖 |
 | `src/client/index.tsx` | 第二个页签贡献；语言切换时两个页签一起重注册、一起撤销；组件身份稳定 |
 | `src/client/i18nZh/En.ts` | `executor.actions.*` 全部文案（含空态、错误、按钮、分组标题） |
 | `src/client/styles.ts` | `.dsh-invest-executor-context-actions*` 样式；容器查询；reduced-motion |

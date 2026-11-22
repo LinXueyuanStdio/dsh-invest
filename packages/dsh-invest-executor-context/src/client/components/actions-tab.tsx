@@ -12,7 +12,7 @@
  */
 import type { ActionView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import {
   fetchActionCatalog,
   fetchActionTraces,
@@ -22,14 +22,28 @@ import {
   type FetchLike,
 } from '../action-catalog.ts';
 import {
-  catalogGroups,
+  actionStatsOf,
   composeActionGroups,
+  contextEventsOf,
   filterCatalog,
   filterTraces,
   schemaParamsOf,
+  traceStatsOf,
   type ComposeActionGroup,
 } from '../actions-model.ts';
+import { formatClock } from '../format.ts';
 import type { LocaleHub } from '../i18n.ts';
+import {
+  IconActivity,
+  IconAlert,
+  IconChart,
+  IconList,
+  IconMinus,
+  IconMonitor,
+  IconPlus,
+  IconRefresh,
+  IconTerminal,
+} from '../icons.tsx';
 
 /** 页签入参；`hub`/`fetchImpl` 由 apply 或测试注入。 */
 export interface ActionsTabProps extends ExecutorSessionTabProps {
@@ -51,17 +65,25 @@ function text(t: Translate, key: string, params?: Record<string, string | number
   return t(key, params);
 }
 
-function SectionHead({
+function CardHead({
+  icon,
   title,
   meta,
+  children,
 }: {
+  readonly icon: ReactNode;
   readonly title: string;
-  readonly meta: string;
+  readonly meta?: string;
+  readonly children?: ReactNode;
 }): ReactElement {
   return (
-    <header className="dsh-invest-executor-context-act-band-head">
-      <h3 className="dsh-invest-executor-context-act-band-title">{title}</h3>
-      <span className="dsh-invest-executor-context-act-band-meta">{meta}</span>
+    <header className="dsh-invest-executor-context-act-card-head">
+      <span className="dsh-invest-executor-context-act-card-icon">{icon}</span>
+      <div className="dsh-invest-executor-context-act-card-title">
+        <h3>{title}</h3>
+        {meta === undefined || meta === '' ? null : <p>{meta}</p>}
+      </div>
+      {children === undefined ? null : <div className="dsh-invest-executor-context-act-card-actions">{children}</div>}
     </header>
   );
 }
@@ -116,21 +138,21 @@ function toneOf(group: ComposeActionGroup): string {
   return group.available === group.total ? 'good' : 'warn';
 }
 
-function Mast({
+function DashboardHead({
+  view,
   groups,
   clientActions,
-  clientKnown,
-  view,
   t,
   onRefresh,
 }: {
+  readonly view: ExecutorSessionView;
   readonly groups: readonly ComposeActionGroup[];
   readonly clientActions: readonly ActionCatalogEntry[];
-  readonly clientKnown: boolean;
-  readonly view: ExecutorSessionView;
   readonly t: Translate;
   onRefresh(): void;
 }): ReactElement {
+  const total = groups.reduce((sum, group) => sum + group.total, 0);
+  const available = groups.reduce((sum, group) => sum + group.available, 0);
   return (
     <header className="dsh-invest-executor-context-act-mast">
       <div className="dsh-invest-executor-context-act-mast-lead">
@@ -141,45 +163,20 @@ function Mast({
             : `${text(t, 'executor.actions.debug.linked')} · ${linkLabel(t, view.link.status)}`}
         </p>
       </div>
-      <div className="dsh-invest-executor-context-act-signal" role="group" aria-label={text(t, 'executor.actions.compose.title')}>
-        {groups.map((group) => (
-          <div
-            key={group.id}
-            className="dsh-invest-executor-context-act-lamp"
-            data-lamp={group.id}
-            data-tone={toneOf(group)}
-          >
-            <span className="dsh-invest-executor-context-act-lamp-label">
-              {group.id === 'compose' ? text(t, 'executor.actions.compose.compose') : group.label}
-            </span>
-            <span className="dsh-invest-executor-context-act-lamp-track" aria-hidden="true">
-              <i style={{ width: `${group.total === 0 ? 0 : Math.round((group.available / group.total) * 100)}%` }} />
-            </span>
-            <span className="dsh-invest-executor-context-act-lamp-count">
-              {group.available}/{group.total}
-            </span>
-          </div>
-        ))}
-        <div
-          className="dsh-invest-executor-context-act-lamp"
-          data-lamp="client"
-          data-tone={clientActions.length === 0 || !clientKnown ? 'idle' : 'good'}
-        >
-          <span className="dsh-invest-executor-context-act-lamp-label">{text(t, 'executor.actions.catalog.client')}</span>
-          <span className="dsh-invest-executor-context-act-lamp-track" aria-hidden="true">
-            <i style={{ width: clientActions.length === 0 || !clientKnown ? 0 : 100 }} />
-          </span>
-          <span className="dsh-invest-executor-context-act-lamp-count">{clientKnown ? clientActions.length : '—'}</span>
-        </div>
+      <div className="dsh-invest-executor-context-act-summary">
+        <span>{text(t, 'executor.actions.stats.executors', { count: groups.length })}</span>
+        <span>{available}/{total} {text(t, 'executor.actions.available')}</span>
+        <span>{text(t, 'executor.actions.stats.clients', { count: clientActions.length })}</span>
       </div>
       <button type="button" className="dsh-invest-executor-context-act-button" data-actions-refresh onClick={onRefresh}>
+        <IconRefresh size={13} />
         {text(t, 'executor.actions.refresh')}
       </button>
     </header>
   );
 }
 
-function ComposeLedger({ groups, t }: { readonly groups: readonly ComposeActionGroup[]; readonly t: Translate }): ReactElement {
+function ComposeCard({ groups, t }: { readonly groups: readonly ComposeActionGroup[]; readonly t: Translate }): ReactElement {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string): void => {
     setExpanded((prev) => {
@@ -192,11 +189,13 @@ function ComposeLedger({ groups, t }: { readonly groups: readonly ComposeActionG
   const total = groups.reduce((sum, group) => sum + group.total, 0);
   const available = groups.reduce((sum, group) => sum + group.available, 0);
   return (
-    <section className="dsh-invest-executor-context-act-band" data-section="compose">
-      <SectionHead
+    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-compose" data-section="compose">
+      <CardHead
+        icon={<IconTerminal size={14} />}
         title={text(t, 'executor.actions.compose.title')}
         meta={`${text(t, 'executor.actions.compose.sub', { count: total })} · ${available}/${total} ${text(t, 'executor.actions.available')}`}
       />
+      <div className="dsh-invest-executor-context-act-card-body">
       {groups.length === 0 ? (
         <p className="dsh-invest-executor-context-act-empty" data-empty="compose">
           {text(t, 'executor.actions.compose.empty')}
@@ -272,6 +271,7 @@ function ComposeLedger({ groups, t }: { readonly groups: readonly ComposeActionG
           ))}
         </div>
       )}
+      </div>
     </section>
   );
 }
@@ -401,79 +401,230 @@ function CatalogBook({
   onSelect(name: string | null): void;
 }): ReactElement {
   const filtered = useMemo(() => filterCatalog(actions, query, side), [actions, query, side]);
-  const groups = useMemo(() => catalogGroups(filtered), [filtered]);
   return (
-    <section className="dsh-invest-executor-context-act-band" data-section="catalog">
-      <SectionHead
+    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-catalog" data-section="catalog">
+      <CardHead
+        icon={<IconList size={14} />}
         title={text(t, 'executor.actions.catalog.title')}
         meta={status === 'error' && actions.length === 0 ? '—' : text(t, 'executor.actions.catalog.sub', { count: actions.length })}
       />
-      <div className="dsh-invest-executor-context-act-tools">
-        <input
-          className="dsh-invest-executor-context-act-search"
-          data-catalog-search
-          value={query}
-          placeholder={text(t, 'executor.actions.catalog.search')}
-          aria-label={text(t, 'executor.actions.catalog.search')}
-          onChange={(event) => onQuery(event.target.value)}
-        />
-        <div className="dsh-invest-executor-context-act-filters" role="group">
-          {(['all', 'host', 'client'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              className="dsh-invest-executor-context-act-filter"
-              data-side={value}
-              aria-pressed={side === value}
-              onClick={() => onSide(value)}
-            >
-              {text(t, `executor.actions.catalog.${value}`)}
-            </button>
-          ))}
+      <div className="dsh-invest-executor-context-act-card-body">
+        <div className="dsh-invest-executor-context-act-tools">
+          <input
+            className="dsh-invest-executor-context-act-search"
+            data-catalog-search
+            value={query}
+            placeholder={text(t, 'executor.actions.catalog.search')}
+            aria-label={text(t, 'executor.actions.catalog.search')}
+            onChange={(event) => onQuery(event.target.value)}
+          />
+          <div className="dsh-invest-executor-context-act-filters" role="group">
+            {(['all', 'host', 'client'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className="dsh-invest-executor-context-act-filter"
+                data-side={value}
+                aria-pressed={side === value}
+                onClick={() => onSide(value)}
+              >
+                {text(t, `executor.actions.catalog.${value}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+        {loading ? (
+          <div className="dsh-invest-executor-context-act-loading" data-catalog-loading>
+            <span className="dsh-invest-executor-context-act-sr">{text(t, 'executor.actions.loading')}</span>
+            <i /><i /><i />
+          </div>
+        ) : actions.length === 0 && status === 'error' ? (
+          <p className="dsh-invest-executor-context-act-note" data-empty="catalog-unavailable">{text(t, 'executor.actions.catalog.unavailable')}</p>
+        ) : actions.length === 0 ? (
+          <p className="dsh-invest-executor-context-act-empty" data-empty="catalog">{text(t, 'executor.actions.catalog.empty')}</p>
+        ) : filtered.length === 0 ? (
+          <p className="dsh-invest-executor-context-act-empty" data-empty="catalog-filter">{text(t, 'executor.actions.catalog.noMatch')}</p>
+        ) : (
+          <div className="dsh-invest-executor-context-act-index-list">
+            {filtered.map((entry) => {
+              const open = selected === entry.name;
+              return (
+                <div key={entry.name} className="dsh-invest-executor-context-act-catalog-item">
+                  <button
+                    type="button"
+                    className="dsh-invest-executor-context-act-catalog-row"
+                    data-catalog-row={entry.name}
+                    aria-expanded={open}
+                    onClick={() => onSelect(open ? null : entry.name)}
+                  >
+                    <span className="dsh-invest-executor-context-act-catalog-mark" aria-hidden="true">{open ? <IconMinus size={12} /> : <IconPlus size={12} />}</span>
+                    <span className="dsh-invest-executor-context-act-catalog-name">{entry.name}</span>
+                    <span className="dsh-invest-executor-context-act-catalog-side">{sideLabel(t, entry.side)}</span>
+                  </button>
+                  {open ? <CatalogDetail entry={entry} t={t} /> : null}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function BarRow({
+  label,
+  count,
+  max,
+  tone,
+  value,
+}: {
+  readonly label: string;
+  readonly count: number;
+  readonly max: number;
+  readonly tone?: 'good' | 'warn' | 'bad';
+  readonly value?: string;
+}): ReactElement {
+  return (
+    <div className="dsh-invest-executor-context-act-bar-row">
+      <span className="dsh-invest-executor-context-act-bar-label">{label}</span>
+      <span className="dsh-invest-executor-context-act-bar-count">{value ?? count}</span>
+      <span className="dsh-invest-executor-context-act-bar-track" aria-hidden="true">
+        <i data-tone={tone} style={{ width: `${max === 0 ? 0 : Math.round((count / max) * 100)}%` }} />
+      </span>
+    </div>
+  );
+}
+
+function StatsCard({
+  groups,
+  actions,
+  traces,
+  t,
+}: {
+  readonly groups: readonly ComposeActionGroup[];
+  readonly actions: readonly ActionCatalogEntry[];
+  readonly traces: readonly ActionTrace[];
+  readonly t: Translate;
+}): ReactElement {
+  const catalog = useMemo(() => actionStatsOf(actions), [actions]);
+  const calls = useMemo(() => traceStatsOf(traces), [traces]);
+  const maxClass = catalog.classes.reduce((max, entry) => Math.max(max, entry.count), 0);
+  const maxDuration = Math.max(1, ...calls.last);
+  return (
+    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-stats" data-section="stats">
+      <CardHead
+        icon={<IconChart size={14} />}
+        title={text(t, 'executor.actions.stats.title')}
+        meta={`${text(t, 'executor.actions.catalog.sub', { count: catalog.total })} · ${text(t, 'executor.actions.stats.calls', { count: calls.total })}`}
+      />
+      <div className="dsh-invest-executor-context-act-card-body">
+        <div className="dsh-invest-executor-context-act-stat-grid">
+          <div className="dsh-invest-executor-context-act-stat-block">
+            <span className="dsh-invest-executor-context-act-stat-title">{text(t, 'executor.actions.stats.readiness')}</span>
+            {groups.length === 0 ? (
+              <span className="dsh-invest-executor-context-act-note">{text(t, 'executor.actions.stats.noActions')}</span>
+            ) : (
+              groups.map((group) => (
+                <BarRow
+                  key={group.id}
+                  label={group.id === 'compose' ? text(t, 'executor.actions.compose.compose') : group.label}
+                  count={group.available}
+                  max={group.total}
+                  value={`${group.available}/${group.total}`}
+                  tone={group.available === group.total ? 'good' : group.available === 0 ? 'bad' : 'warn'}
+                />
+              ))
+            )}
+          </div>
+          <div className="dsh-invest-executor-context-act-stat-block">
+            <span className="dsh-invest-executor-context-act-stat-title">{text(t, 'executor.actions.stats.outcomes')}</span>
+            {calls.total === 0 ? (
+              <span className="dsh-invest-executor-context-act-note">{text(t, 'executor.actions.stats.noCalls')}</span>
+            ) : (
+              <>
+                <div className="dsh-invest-executor-context-act-stack" aria-hidden="true">
+                  <i data-tone="good" style={{ width: `${(calls.ok / calls.total) * 100}%` }} />
+                  <i data-tone="warn" style={{ width: `${(calls.rejected / calls.total) * 100}%` }} />
+                  <i data-tone="bad" style={{ width: `${(calls.failed / calls.total) * 100}%` }} />
+                </div>
+                <div className="dsh-invest-executor-context-act-legend">
+                  <span><i data-tone="good" />{text(t, 'executor.actions.outcome.ok')} {calls.ok}</span>
+                  <span><i data-tone="warn" />{text(t, 'executor.actions.outcome.rejected')} {calls.rejected}</span>
+                  <span><i data-tone="bad" />{text(t, 'executor.actions.outcome.failed')} {calls.failed}</span>
+                </div>
+              </>
+            )}
+          </div>
+          <div className="dsh-invest-executor-context-act-stat-block">
+            <span className="dsh-invest-executor-context-act-stat-title">{text(t, 'executor.actions.stats.composition')}</span>
+            <BarRow label={text(t, 'executor.actions.side.host')} count={catalog.host} max={Math.max(1, catalog.total)} />
+            <BarRow label={text(t, 'executor.actions.side.client')} count={catalog.client} max={Math.max(1, catalog.total)} />
+            {catalog.classes.length === 0 ? null : (
+              <div className="dsh-invest-executor-context-act-class-list">
+                {catalog.classes.map((entry) => (
+                  <span key={entry.key}>{text(t, `executor.actions.class.${entry.key}`)} {entry.count}</span>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="dsh-invest-executor-context-act-stat-block">
+            <span className="dsh-invest-executor-context-act-stat-title">{text(t, 'executor.actions.stats.latency')}</span>
+            {calls.total === 0 ? (
+              <span className="dsh-invest-executor-context-act-note">{text(t, 'executor.actions.stats.noCalls')}</span>
+            ) : (
+              <>
+                <div className="dsh-invest-executor-context-act-spark" aria-hidden="true">
+                  {calls.last.map((ms, index) => (
+                    <i key={index} style={{ height: `${Math.max(6, Math.round((ms / maxDuration) * 100))}%` }} />
+                  ))}
+                </div>
+                <div className="dsh-invest-executor-context-act-legend">
+                  <span>{text(t, 'executor.actions.stats.avg', { ms: calls.averageMs })}</span>
+                  <span>{text(t, 'executor.actions.stats.max', { ms: calls.maxMs })}</span>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
-      {loading ? (
-        <div className="dsh-invest-executor-context-act-loading" data-catalog-loading>
-          <span className="dsh-invest-executor-context-act-sr">{text(t, 'executor.actions.loading')}</span>
-          <i /><i /><i />
-        </div>
-      ) : actions.length === 0 && status === 'error' ? (
-        <p className="dsh-invest-executor-context-act-note" data-empty="catalog-unavailable">{text(t, 'executor.actions.catalog.unavailable')}</p>
-      ) : actions.length === 0 ? (
-        <p className="dsh-invest-executor-context-act-empty" data-empty="catalog">{text(t, 'executor.actions.catalog.empty')}</p>
-      ) : filtered.length === 0 ? (
-        <p className="dsh-invest-executor-context-act-empty" data-empty="catalog-filter">{text(t, 'executor.actions.catalog.noMatch')}</p>
-      ) : (
-        <div className="dsh-invest-executor-context-act-index-list">
-          {groups.map((group) => (
-            <div key={group.id} className="dsh-invest-executor-context-act-index-group" data-catalog-group={group.id}>
-              <h4 className="dsh-invest-executor-context-act-index-title">
-                {group.id === '' ? text(t, 'executor.actions.catalog.other') : group.id}
-                <span>{group.actions.length}</span>
-              </h4>
-              {group.actions.map((entry) => {
-                const open = selected === entry.name;
-                return (
-                  <div key={entry.name} className="dsh-invest-executor-context-act-catalog-item">
-                    <button
-                      type="button"
-                      className="dsh-invest-executor-context-act-catalog-row"
-                      data-catalog-row={entry.name}
-                      aria-expanded={open}
-                      onClick={() => onSelect(open ? null : entry.name)}
-                    >
-                      <span className="dsh-invest-executor-context-act-catalog-mark" aria-hidden="true">{open ? '−' : '+'}</span>
-                      <span className="dsh-invest-executor-context-act-catalog-name">{entry.name}</span>
-                      <span className="dsh-invest-executor-context-act-catalog-side">{sideLabel(t, entry.side)}</span>
-                    </button>
-                    {open ? <CatalogDetail entry={entry} t={t} /> : null}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      )}
+    </section>
+  );
+}
+
+function EventsCard({ view, locale, t }: { readonly view: ExecutorSessionView; readonly locale: string; readonly t: Translate }): ReactElement {
+  const events = useMemo(() => contextEventsOf(view, 6), [view]);
+  const iconOf = (kind: string): ReactElement => kind === 'error'
+    ? <IconAlert size={13} />
+    : kind === 'session'
+      ? <IconActivity size={13} />
+      : <IconTerminal size={13} />;
+  return (
+    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-events" data-section="events">
+      <CardHead
+        icon={<IconActivity size={14} />}
+        title={text(t, 'executor.actions.events.title')}
+        meta={text(t, 'executor.actions.events.count', { count: events.length })}
+      />
+      <div className="dsh-invest-executor-context-act-card-body">
+        {events.length === 0 ? (
+          <p className="dsh-invest-executor-context-act-empty">{text(t, 'executor.actions.events.empty')}</p>
+        ) : (
+          <ol className="dsh-invest-executor-context-act-events">
+            {events.map((event) => (
+              <li key={event.id} className="dsh-invest-executor-context-act-event" data-kind={event.kind}>
+                <span className="dsh-invest-executor-context-act-event-icon">{iconOf(event.kind)}</span>
+                <time>{event.time === null ? '—' : formatClock(event.time, locale === 'zh' ? 'zh' : 'en')}</time>
+                <span className="dsh-invest-executor-context-act-event-title">
+                  <strong>{text(t, event.titleKey)}</strong>
+                  {event.label === undefined ? null : <span>{event.label}</span>}
+                  {event.detail === undefined ? null : <span>{event.detail}</span>}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
     </section>
   );
 }
@@ -517,17 +668,20 @@ function DebugLog({
   };
   if (link.sessionId === undefined) {
     return (
-      <section className="dsh-invest-executor-context-act-band" data-section="debug">
-        <SectionHead title={text(t, 'executor.actions.debug.title')} meta={linkLabel(t, link.status)} />
-        <p className="dsh-invest-executor-context-act-empty" data-debug-unlinked>
-          {text(t, 'executor.actions.debug.unlinked')}
-        </p>
+      <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-debug" data-section="debug">
+        <CardHead icon={<IconMonitor size={14} />} title={text(t, 'executor.actions.debug.title')} meta={linkLabel(t, link.status)} />
+        <div className="dsh-invest-executor-context-act-card-body">
+          <p className="dsh-invest-executor-context-act-empty" data-debug-unlinked>
+            {text(t, 'executor.actions.debug.unlinked')}
+          </p>
+        </div>
       </section>
     );
   }
   return (
-    <section className="dsh-invest-executor-context-act-band" data-section="debug" data-debug-linked>
-      <SectionHead title={text(t, 'executor.actions.debug.title')} meta={linkLabel(t, link.status)} />
+    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-debug" data-section="debug" data-debug-linked>
+      <CardHead icon={<IconMonitor size={14} />} title={text(t, 'executor.actions.debug.title')} meta={linkLabel(t, link.status)} />
+      <div className="dsh-invest-executor-context-act-card-body">
       <div className="dsh-invest-executor-context-act-log-meta">
         {!catalogReady ? (
           <p className="dsh-invest-executor-context-act-note" data-debug-catalog={catalogStatus}>
@@ -622,6 +776,7 @@ function DebugLog({
         )}
         <p className="dsh-invest-executor-context-act-footnote">{text(t, 'executor.actions.debug.footnote')}</p>
       </div>
+      </div>
     </section>
   );
 }
@@ -696,11 +851,10 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
 
   return (
     <section className="dsh-invest-executor-context dsh-invest-executor-context-actions" data-actions-tab={view.executorSessionId}>
-      <div className="dsh-invest-executor-context-act-sheet">
-        <Mast
+      <div className="dsh-invest-executor-context-act-dashboard">
+        <DashboardHead
           groups={compose}
           clientActions={clientActions}
-          clientKnown={catalog.data !== undefined}
           view={view}
           t={t}
           onRefresh={() => setReload((value) => value + 1)}
@@ -714,19 +868,27 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
           </div>
         )}
         {stale ? <p className="dsh-invest-executor-context-act-notice" data-stale>{text(t, 'executor.actions.stale')}</p> : null}
-        <ComposeLedger groups={compose} t={t} />
-        <CatalogBook
-          actions={actions}
-          loading={catalog.status === 'loading'}
-          status={catalog.status}
-          t={t}
-          query={query}
-          side={side}
-          selected={selected}
-          onQuery={setQuery}
-          onSide={setSide}
-          onSelect={setSelected}
-        />
+        <div className="dsh-invest-executor-context-act-columns">
+          <div className="dsh-invest-executor-context-act-column-main">
+            <ComposeCard groups={compose} t={t} />
+            <CatalogBook
+              actions={actions}
+              loading={catalog.status === 'loading'}
+              status={catalog.status}
+              t={t}
+              query={query}
+              side={side}
+              selected={selected}
+              onQuery={setQuery}
+              onSide={setSide}
+              onSelect={setSelected}
+            />
+          </div>
+          <div className="dsh-invest-executor-context-act-column-side">
+            <StatsCard groups={compose} actions={actions} traces={traces.data?.traces ?? []} t={t} />
+            <EventsCard view={view} locale={locale} t={t} />
+          </div>
+        </div>
         <DebugLog
           link={view.link}
           client={client}
