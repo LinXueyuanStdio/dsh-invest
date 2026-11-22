@@ -4,3 +4,4 @@ export * from './snapshot-map.ts';
 export * from './api.ts';
 export * from './routes.ts';
 export * from './history.ts';
+export * from './journal.ts';
