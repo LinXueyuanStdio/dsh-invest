@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatRow } from '../src/ChatView.tsx';
-import { buildTurnFolds, reduceFoldState, shouldDeferAutoFold, stableGroupKeys } from '../src/chat-fold.ts';
+import { buildTurnFolds, foldCategoryOfKind, reduceFoldState, shouldDeferAutoFold, stableGroupKeys } from '../src/chat-fold.ts';
 
 const row = (id: string, kind: ChatRow['kind'] = 'system', turnKey?: string, priority: ChatRow['priority'] = 'low'): ChatRow => ({
   id, kind, priority, time: 1, title: id, ...(turnKey === undefined ? {} : { turnKey }),
@@ -37,6 +37,16 @@ describe('chat fold model', () => {
     root.append(member);
     expect(shouldDeferAutoFold(member, root)).toBe(true);
     expect(shouldDeferAutoFold(document.body, root)).toBe(false);
+  });
+
+  it('maps node kinds to non-duplicated UI categories', () => {
+    expect(foldCategoryOfKind('step')).toBe('agent');
+    expect(foldCategoryOfKind('action')).toBe('agent');
+    expect(foldCategoryOfKind('order')).toBe('order');
+    expect(foldCategoryOfKind('fill')).toBe('fill');
+    expect(foldCategoryOfKind('account')).toBe('account');
+    expect(foldCategoryOfKind('error')).toBe('error');
+    expect(foldCategoryOfKind('reconcile')).toBe('system');
   });
 
   it('resets inner groups when a turn is reset', () => {

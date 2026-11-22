@@ -8,7 +8,7 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 import { executorLabel, executorName, fillSourceLabel, orderStatusLabel } from './labels.ts';
 import type { ChatMode } from './state.ts';
 import { captureChatAnchor, HISTORY_SAMPLE_MS, restoreChatAnchor, shouldPrefetchHistory, type ChatAnchor } from './chat-history-scroll.ts';
-import { buildTurnFolds, isGroupOpen, isTurnOpen, reduceFoldState, stableGroupKeys, type ChatFoldCategory, type ChatTurnFold, type ChatProcessGroup, type FoldState } from './chat-fold.ts';
+import { buildTurnFolds, foldCategoryOfKind, isGroupOpen, isTurnOpen, reduceFoldState, stableGroupKeys, type ChatFoldCategory, type ChatTurnFold, type ChatProcessGroup, type FoldState } from './chat-fold.ts';
 import type { ExecutorConversationSnapshot } from './conversation-core/index.ts';
 
 export type ChatTone = 'ok' | 'warn' | 'bad' | 'info' | 'muted';
@@ -1066,7 +1066,14 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     const groups: ChatProcessGroup[] = turn.groups.map((group) => ({
       key: group.key,
       rows: group.members.flatMap((key) => { const row = nodeRows.get(key); return row === undefined ? [] : [row]; }),
-      categories: group.categories.map((entry) => ({ category: entry.kind as ChatFoldCategory, count: entry.count })),
+      categories: (() => {
+        const counts = new Map<ChatFoldCategory, number>();
+        for (const entry of group.categories) {
+          const category = foldCategoryOfKind(entry.kind);
+          counts.set(category, (counts.get(category) ?? 0) + entry.count);
+        }
+        return [...counts.entries()].map(([category, count]) => ({ category, count }));
+      })(),
     })).filter((group) => group.rows.length > 0);
     return [{
       key: `turn:${turn.turn}`,
@@ -1124,6 +1131,20 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       if (first !== undefined) groupByFirst.set(first.id, { fold, group });
     }
   }
+  const renderMiniRow = (row: ChatRow): ReactElement => (
+    <div
+      key={row.id}
+      className="dsh-invest-executor-session-chat-mini"
+      data-chat-mini
+      data-kind={row.kind}
+      data-tone={row.tone}
+    >
+      <span className="dsh-invest-executor-session-chat-mini-time">{timeOf(row.time)}</span>
+      <b>{row.title}</b>
+      {row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-mini-text">{row.event}</span>}
+      {row.status === undefined ? null : <span className="dsh-invest-executor-session-chat-mini-status" data-tone={row.status.tone}>{row.status.label}</span>}
+    </div>
+  );
   const renderGroup = (fold: ChatTurnFold, group: ChatProcessGroup, closing: boolean): ReactElement => {
     const open = closing || isGroupOpen(foldState, group.key);
     return (
@@ -1141,7 +1162,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           </span>
         </button>
         <div className="dsh-invest-executor-session-chat-fold-body" data-chat-fold-open={open}>
-          <div className="dsh-invest-executor-session-chat-fold-inner">{group.rows.map(renderRow)}</div>
+          <div className="dsh-invest-executor-session-chat-fold-inner">{group.rows.map((row) => mode === 'detailed' ? renderRow(row) : renderMiniRow(row))}</div>
         </div>
       </div>
     );

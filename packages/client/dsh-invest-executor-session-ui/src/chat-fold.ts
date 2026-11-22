@@ -148,3 +148,15 @@ export function reduceFoldState(state: FoldState, action: FoldAction): FoldState
   for (const key of action.groups) delete groups[key];
   return { ...state, turns: { ...state.turns, [action.key]: false }, groups };
 }
+
+
+/** Map executor node kinds onto the UI's five category buckets. */
+export function foldCategoryOfKind(kind: string): ChatFoldCategory {
+  if (kind === 'order') return 'order';
+  if (kind === 'fill') return 'fill';
+  if (kind === 'account') return 'account';
+  if (kind === 'error') return 'error';
+  if (kind === 'market') return 'market';
+  if (kind === 'step' || kind === 'action' || kind === 'agent') return 'agent';
+  return 'system';
+}
