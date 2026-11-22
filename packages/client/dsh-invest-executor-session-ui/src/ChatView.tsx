@@ -695,6 +695,7 @@ export interface ChatHistoryView {
   readonly status: ChatHistoryStatus;
   readonly error?: string;
   loadOlder(options?: { deferConsumption?: boolean }): Promise<void>;
+  loadThrough(targetSeq: number): Promise<void>;
   consumeOlder(): boolean;
   retry(): Promise<void>;
 }
@@ -855,6 +856,8 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const didInitialScroll = useRef(false);
   const [following, setFollowing] = useState(true);
   const [historyHeld, setHistoryHeld] = useState(false);
+  const [activeTurn, setActiveTurn] = useState<number | null>(null);
+  const [jumpingTurn, setJumpingTurn] = useState<number | null>(null);
   const historyEdge = useRef<HTMLDivElement>(null);
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const scroll = useRef<HTMLElement>(null);
@@ -877,6 +880,31 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   }, [mode, pageSize, accountKey, remote]);
   const visible = remote ? rows : rows.slice(-visibleCount);
   const lastVisibleId = visible.at(-1)?.id;
+  const turnOutline = view.turns ?? [];
+  const jumpToTurn = async (turn: number, startSeq: number): Promise<void> => {
+    const node = scroll.current;
+    if (node === null) return;
+    const find = (): HTMLElement | null => node.querySelector<HTMLElement>(`[data-chat-turn-key="${turn}"]`);
+    let row = find();
+    if (row === null && chatHistory !== undefined) {
+      setJumpingTurn(turn);
+      await chatHistory.loadThrough(startSeq);
+      await new Promise<void>((resolve) => {
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { resolve(); });
+        else window.setTimeout(resolve, 0);
+      });
+      row = find();
+    }
+    if (row !== null) {
+      skipScrollUntil.current = Date.now() + 80;
+      stickToBottom.current = false;
+      setFollowing(false);
+      setUnread(0);
+      node.scrollTop = Math.max(0, node.scrollTop + row.getBoundingClientRect().top - node.getBoundingClientRect().top - 24);
+      setActiveTurn(turn);
+    }
+    setJumpingTurn(null);
+  };
   const loadEarlier = (defer = false): void => {
     if (remote) {
       const node = scroll.current;
@@ -1059,7 +1087,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const renderTurnControl = (row: ChatRow, fold: ChatTurnFold): ReactElement => {
     const open = isTurnOpen(foldState, fold.key, fold.closed);
     return (
-      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode}>
+      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-key={row.turnKey}>
         <button
           type="button"
           className="dsh-invest-executor-session-chat-turn dsh-invest-executor-session-chat-turn-control"
@@ -1183,7 +1211,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const renderRow = (row: ChatRow): ReactElement => {
     if (row.kind === 'turn') {
       return (
-        <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode}>
+        <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-key={row.turnKey}>
           <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
             <span>{row.title}</span>
             {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
@@ -1270,6 +1298,14 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         if (atBottom) setUnread(0);
         if (remote) {
           rememberScroll();
+          const outline = view.turns ?? [];
+          const rootTop = node.getBoundingClientRect().top;
+          let nextActive = outline[0]?.turn ?? null;
+          for (const turn of outline) {
+            const row = node.querySelector<HTMLElement>(`[data-chat-turn-key="${turn.turn}"]`);
+            if (row !== null && row.getBoundingClientRect().top <= rootTop + 48) nextActive = turn.turn;
+          }
+          if (nextActive !== activeTurn) setActiveTurn(nextActive);
           const edge = historyEdge.current;
           if (edge === null) return;
           if (historyTimer.current !== null) { window.clearTimeout(historyTimer.current); historyTimer.current = null; }
@@ -1308,6 +1344,26 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           </details>
         ) : renderRow(group.row))}
       </div>
+      {remote && turnOutline.length > 1 ? (
+        <nav className="dsh-invest-executor-session-chat-turn-nav" data-chat-turn-nav aria-label={t('executor.chat.turnNav.aria')}>
+          {turnOutline.map((turn) => (
+            <button
+              key={turn.turn}
+              type="button"
+              data-chat-turn-nav-item
+              data-turn={turn.turn}
+              data-status={turn.status}
+              data-active={turn.turn === activeTurn || undefined}
+              disabled={jumpingTurn !== null}
+              aria-current={turn.turn === activeTurn ? 'true' : undefined}
+              aria-label={t('executor.chat.turnNav.jump', { turn: turn.turn })}
+              onClick={() => void jumpToTurn(turn.turn, turn.startSeq)}
+            >
+              {jumpingTurn === turn.turn ? '…' : turn.turn}
+            </button>
+          ))}
+        </nav>
+      ) : null}
       {remote && (!following || unread > 0) ? (
         <button
           className="dsh-invest-executor-session-chat-new-events"

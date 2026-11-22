@@ -94,7 +94,7 @@ it('collapses turn start and end into one divider', () => {
   expect(turns[0]!.meta?.join(' ')).toContain('2 根 bar');
   expect(turns[0]!.meta?.join(' ')).toContain('正常完成');
   const html = renderToStaticMarkup(<ChatView view={view} mode="balanced" onMode={() => {}} />);
-  expect((html.match(/data-chat-turn/g) ?? []).length).toBe(1);
+  expect((html.match(/data-chat-turn(?![\w-])/g) ?? []).length).toBe(1);
   expect(html).not.toContain('第 3 轮结束');
 });
 

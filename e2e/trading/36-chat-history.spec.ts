@@ -21,11 +21,11 @@ test.describe('US-36 对话历史分页与折叠', () => {
         args: { instrument: account.instrument, side: 'buy', type: 'limit', qty: '0.01', price: '100' },
       },
     });
-    const events = Array.from({ length: 60 }, (_, i) => {
+    const events = Array.from({ length: 120 }, (_, i) => {
       const seq = i + 2;
-      const turn = seq <= 22 ? 1 : seq <= 42 ? 2 : 3;
-      if (seq === 3 || seq === 23 || seq === 43) return { type: 'turn/start', data: { turn, cause: 'schedule' } };
-      if (seq === 22 || seq === 42 || seq === 61) return { type: 'turn/end', data: { turn, reason: 'completed' } };
+      const turn = Math.min(6, Math.ceil((seq - 2) / 20));
+      if ((seq - 3) % 20 === 0) return { type: 'turn/start', data: { turn, cause: 'schedule' } };
+      if ((seq - 2) % 20 === 0) return { type: 'turn/end', data: { turn, reason: 'completed' } };
       if (seq === 4) return action(turn);
       if (seq === 5) return { type: 'risk/assess', data: { actionId: `e2e-history-act-${turn}`, verdict: 'ask', policy: 'human-approval', reason: '超过本会话单笔上限' } };
       if (seq === 24) return action(turn);
@@ -51,6 +51,13 @@ test.describe('US-36 对话历史分页与折叠', () => {
     await expect(history).toContainText(/events|条事件/);
     const initial = await history.innerText();
     await page.screenshot({ path: testInfo.outputPath('chat-history-more.png'), fullPage: true });
+
+    const turnNav = shell.locator('[data-chat-turn-nav]');
+    await expect(turnNav).toBeVisible();
+    await expect(turnNav.locator('[data-chat-turn-nav-item]')).toHaveCount(6);
+    await turnNav.locator('[data-chat-turn-nav-item]').first().click();
+    await expect(shell.locator('[data-chat-turn-key="1"]').first()).toBeVisible({ timeout: 20_000 });
+    await page.screenshot({ path: testInfo.outputPath('chat-turn-nav-loaded.png'), fullPage: true });
 
     // Turn controls are auto-folded after turn/end.
     await expect(shell.locator('[data-chat-turn-control]').first()).toBeVisible({ timeout: 20_000 });

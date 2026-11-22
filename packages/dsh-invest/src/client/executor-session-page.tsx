@@ -90,6 +90,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
   const chatHistory = useMemo(() => ({
     ...historySnapshot,
     loadOlder: (options?: { deferConsumption?: boolean }) => historyStore.loadOlder(options),
+    loadThrough: (targetSeq: number) => historyStore.loadThrough(targetSeq),
     consumeOlder: () => historyStore.consumeOlder(),
     retry: () => historyStore.retry(),
   }), [historySnapshot, historyStore]);

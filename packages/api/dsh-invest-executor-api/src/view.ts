@@ -232,6 +232,17 @@ export interface ExecutorSessionCreateInput {
   readonly strategyId?: string;
 }
 
+export type ExecutorTurnStatus = 'open' | 'closed' | 'error' | 'aborted' | 'interrupted';
+
+export interface ExecutorTurnView {
+  readonly turn: number;
+  readonly startSeq: number;
+  readonly endSeq?: number;
+  readonly time: number;
+  readonly status: ExecutorTurnStatus;
+  readonly reason?: string;
+}
+
 export interface ExecutorHistoryWindow {
   readonly firstSeq: number;
   readonly hasMore: boolean;
@@ -258,6 +269,8 @@ export interface ExecutorSessionView {
   readonly link: ExecutorSessionLinkView;
   /** session.v1.jsonl 的只读事件序列；对话/轨迹的事实源。 */
   readonly activity: readonly ActivityEventView[];
+  /** 完整日志里的 Turn 轮廓；TurnNavigator 需要在未加载页时仍知道目标 seq。 */
+  readonly turns?: readonly ExecutorTurnView[];
   /** activity 窗口在完整事件日志里的位置；老 fixture 可缺省。 */
   readonly history?: ExecutorHistoryWindow;
 }
@@ -390,6 +403,7 @@ export interface ExecutorSessionViewInput {
   readonly labels?: Readonly<Record<string, string>>;
   readonly executorHealth?: Readonly<Record<string, 'ok' | 'degraded'>>;
   readonly activity?: readonly ActivityEventView[];
+  readonly turns?: readonly ExecutorTurnView[];
   readonly history?: ExecutorHistoryWindow;
 }
 
@@ -550,6 +564,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
     reconcile,
     link,
     activity: input.activity ?? [],
+    turns: input.turns ?? [],
     history: input.history ?? { firstSeq: 0, hasMore: false, totalEvents: 0, loadedEvents: 0 },
   };
 }
