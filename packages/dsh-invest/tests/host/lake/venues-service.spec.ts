@@ -46,6 +46,30 @@ describe('investLakeVenues 临时兼容层', () => {
     expect(driver?.bars).toBe(bars);
   });
 
+  it('注册时保留驱动级元数据：volumeOf / calendar / timeframes / label', () => {
+    const registry = createVenueRegistry();
+    const service = createLakeVenueService(registry, () => undefined);
+    const bars = fakeBars('binance', ['spot']);
+    const volumeOf = vi.fn(async () => 1);
+    const calendar = { timezone: 'UTC', sessions: [{ open: '00:00', close: '24:00' }], holidays: [] };
+    service.registerMany(() => [{
+      id: 'binance',
+      marketTypes: ['spot'],
+      kinds: ['trade'],
+      bars,
+      volumeOf,
+      calendar,
+      timeframes: ['1d'],
+      label: 'Binance Spot',
+    } as unknown as VenueDriver]);
+
+    const driver = registry.get('binance', 'spot');
+    expect(driver?.volumeOf).toBe(volumeOf);
+    expect(driver?.calendar).toEqual(calendar);
+    expect(driver?.timeframes).toEqual(['1d']);
+    expect(driver?.label).toBe('Binance Spot');
+  });
+
   it('list() 映射回 BarSource[]', () => {
     const registry = createVenueRegistry();
     const service = createLakeVenueService(registry, () => undefined);

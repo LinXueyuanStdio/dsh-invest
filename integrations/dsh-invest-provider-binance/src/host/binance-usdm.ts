@@ -10,6 +10,7 @@
 import type { BarPage, BarRequest, BarSource, DataKind, FetchJson, VenueErrorKind } from 'dsh-invest';
 import { bar, instrumentFileOf, TF_MS, type Bar, type Timeframe } from './lake-types.ts';
 import { COINM_BASE } from '../shared/descriptor.ts';
+import { createVolumeLookup, type VolumeOf } from './binance-tickers.ts';
 
 const BASE = 'https://fapi.binance.com';
 const MAX_LIMIT = 1500;
@@ -104,6 +105,17 @@ function costOf(limit: number): number {
   if (limit <= 500) return 2;
   if (limit <= 1000) return 5;
   return 10;
+}
+
+/** 合约的成交量查询（usdm：fapi；coinm：dapi）。 */
+export function createBinanceDerivativeVolumeLookup(
+  http: FetchJson,
+  kind: 'usdm' | 'coinm',
+  now: () => number = Date.now,
+): VolumeOf {
+  const base = kind === 'coinm' ? COINM_BASE : BASE;
+  const prefix = kind === 'coinm' ? 'dapi' : 'fapi';
+  return createVolumeLookup(http, `${base}/${prefix}/v1/ticker/24hr`, now);
 }
 
 /** 造驱动。 */

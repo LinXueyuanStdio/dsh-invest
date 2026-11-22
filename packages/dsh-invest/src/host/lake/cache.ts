@@ -532,6 +532,36 @@ export function openLakeCache(options: Options): LakeCache {
         throw error;
       }
     },
+    /**
+     * 删掉这个市场里本轮目录**没有**的标的。
+     *
+     * 只 upsert 不删的话，退市/改名的标的会永远留在 `symbolsOf` 里：排序下载会
+     * 把它们当正常标的，取数 400。分批删是因为 SQLite 的变量上限（默认 999），
+     * 五千标的的 NOT IN 一次放不下。
+     */
+    pruneInstruments(venue: string, marketType: string, keepIds: readonly string[]): void {
+      const existing = db
+        .prepare('SELECT instrument_id FROM instrument WHERE venue=? AND market_type=?')
+        .all(venue, marketType) as Row[];
+      const keep = new Set(keepIds);
+      const stale = existing
+        .map((row) => String(row['instrument_id']))
+        .filter((id) => !keep.has(id));
+      if (stale.length === 0) return;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (let start = 0; start < stale.length; start += 500) {
+          const chunk = stale.slice(start, start + 500);
+          const marks = chunk.map(() => '?').join(',');
+          db.prepare(`DELETE FROM instrument WHERE venue=? AND market_type=? AND instrument_id IN (${marks})`)
+            .run(venue, marketType, ...chunk);
+        }
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
     close(): void {
       try {
         db.exec('PRAGMA wal_checkpoint(TRUNCATE)');

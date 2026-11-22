@@ -19,6 +19,7 @@ import { listSeries, reconcileAll, rebuildCache as rebuildCacheDb } from './reco
 import { createScheduler, type Scheduler } from './scheduler.ts';
 import { migrateLegacyQueue, migrateSubscriptions } from './migrate.ts';
 import { createInstrumentRefresher, INSTRUMENT_REFRESH_MS } from './instruments-refresh.ts';
+import { isTradableStatus } from './instrument.ts';
 import { migrateLegacyIndex } from './instrument.ts';
 import { closeStateDbs } from './state.ts';
 import { healthMap, impossibleForMarket, type MarketHealth } from './health.ts';
@@ -154,10 +155,18 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     marketType: string,
     driver: VenueDriver,
   ): Promise<readonly string[]> {
-    // 名录在 `_cache/lake.sqlite`；`symbolsOf` 已按 symbol 排序，`rank` 的先后不随刷新顺序漂。
-    const cached = ensureCache()?.symbolsOf(venue, marketType) ?? [];
-    if (cached.length > 0) return cached;
-    return (await driver.bars.listInstruments()).map((instrument) => instrument.symbol);
+    /*
+     * 只要**可交易**的标的：目录里留着历史 BREAK/退市（币安现货 5123 条里 2375 条
+     * 是 BREAK），排序/全量下载会把它们当正常标的，取数必然 400。状态词各家不同
+     * （binance TRADING、sse/szse active），所以按语义归一后过滤。
+     */
+    const cache = ensureCache();
+    const cached = cache === undefined ? [] : cache.instrumentsOf(venue, marketType);
+    const rows = cached.length > 0 ? cached : await driver.bars.listInstruments();
+    const symbols = rows
+      .filter((instrument) => isTradableStatus(instrument.status))
+      .map((instrument) => instrument.symbol);
+    return [...new Set(symbols)].sort();
   }
 
   /**
@@ -177,7 +186,12 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     if (driver === undefined) throw new TypeError(`行情湖没有注册市场 ${venue}:${marketType}`);
     const symbols = await symbolsOfVenue(venue, marketType, driver);
     if (selector.kind === 'all') return symbols;
+    const order = selector.order ?? 'volume';
     const volumeOf = marketOf(venue, marketType)?.volumeOf;
+    if (order === 'symbol' || volumeOf === undefined) {
+      // 没有成交量源时如实退回目录顺序；调用方从 /symbols 的 order 字段能看出实际口径。
+      return symbols.slice(0, selector.rank);
+    }
     if (volumeOf !== undefined) {
       /*
        * 目录可能有五千多个标的：一次 `Promise.all` 把 `volumeOf` 全打出去，等于同时

@@ -208,3 +208,16 @@ export async function migrateLegacyIndex(
   }
   return true;
 }
+
+/**
+ * 名录状态是否「现在还能交易」。
+ *
+ * 各家词不同（binance `TRADING`、sse/szse `active`），语义只有两类；BREAK/退市/
+ * UNKNOWN 都不该进下载清单 —— 取数会对它们回 400。
+ * @param status - `instrument.status`。
+ * @returns 可交易为 true。
+ */
+export function isTradableStatus(status: string): boolean {
+  const normalized = status.trim().toLowerCase();
+  return normalized === 'trading' || normalized === 'active';
+}

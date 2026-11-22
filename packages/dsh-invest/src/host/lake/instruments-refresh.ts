@@ -102,6 +102,8 @@ export function createInstrumentRefresher(options: InstrumentRefresherOptions): 
     let cursor = 0;
     let markets = 0;
     const files: InstrumentFile[] = [];
+    /** 每个成功市场的 instrumentId 全集；刷新后据此删掉旧目录里的脏行。 */
+    const listedIds = new Map<string, string[]>();
     const worker = async (): Promise<void> => {
       for (;;) {
         const index = cursor;
@@ -117,6 +119,7 @@ export function createInstrumentRefresher(options: InstrumentRefresherOptions): 
           continue;
         }
         markets += 1;
+        listedIds.set(`${task.driver.id}:${task.marketType}`, listed.map((file) => file.instrumentId));
         for (const file of listed) {
           try {
             await writeInstrument(options.root, file);
@@ -141,6 +144,10 @@ export function createInstrumentRefresher(options: InstrumentRefresherOptions): 
     } else {
       try {
         cache.replaceInstruments(files, at);
+        for (const [key, ids] of listedIds) {
+          const separator = key.indexOf(':');
+          cache.pruneInstruments(key.slice(0, separator), key.slice(separator + 1), ids);
+        }
       } catch (error) {
         warn(`[lake] 名录写不进缓存：${error instanceof Error ? error.message : String(error)}`);
       }

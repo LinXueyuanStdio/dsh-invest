@@ -129,6 +129,30 @@ describe('binance spot 湖驱动', () => {
     expect(page.nextFrom).toBeUndefined();
   });
 
+  it('volumeOf：一次 ticker/24hr 快照服务所有标的，60 秒内复用', async () => {
+    let clock = T0;
+    const http = fakeHttp({
+      '/api/v3/ticker/24hr': [
+        { symbol: 'BTCUSDT', quoteVolume: '100.5' },
+        { symbol: 'ETHUSDT', quoteVolume: '50' },
+      ],
+    });
+    const driver = createBinanceSpotLakeDriver(http, () => clock);
+    expect(await driver.volumeOf?.('BTCUSDT')).toBe(100.5);
+    expect(await driver.volumeOf?.('ETHUSDT')).toBe(50);
+    expect(await driver.volumeOf?.('NOPE')).toBeUndefined();
+    expect(http.urls.filter((url) => url.endsWith('/api/v3/ticker/24hr'))).toHaveLength(1);
+
+    clock += 61_000;
+    expect(await driver.volumeOf?.('BTCUSDT')).toBe(100.5);
+    expect(http.urls.filter((url) => url.endsWith('/api/v3/ticker/24hr'))).toHaveLength(2);
+  });
+
+  it('volumeOf：ticker 取不到时返回 undefined，不影响其它标的', async () => {
+    const driver = createBinanceSpotLakeDriver(async () => ({ status: 503, body: undefined }));
+    expect(await driver.volumeOf?.('BTCUSDT')).toBeUndefined();
+  });
+
   it('classifyError 复用 Binance 三分类', () => {
     const driver = createBinanceSpotLakeDriver(fakeHttp({}));
     expect(driver.bars.classifyError(Object.assign(new Error('429'), { status: 429 })))

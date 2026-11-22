@@ -465,7 +465,7 @@ describe('lake download intents', () => {
     const intent = (await readIntents(root)).intents[0]!;
     expect(intent.selector).toMatchObject({ kind: 'rank', symbols: ['AAA', 'BBB'], rank: 2, frozen: true });
     expect(intent.selector.resolvedAt).toBe(NOW);
-    expect(calls).toEqual([{ venue: 'binance', marketType: 'usdm', selector: { kind: 'rank', rank: 2 } }]);
+    expect(calls).toEqual([{ venue: 'binance', marketType: 'usdm', selector: { kind: 'rank', rank: 2, order: 'volume' } }]);
 
     // 5222 个标的（B 股/全市场）是合法 Intent：不按标的数拦。
     const manySymbols = fakeRes();
@@ -741,11 +741,15 @@ describe('lake download intents', () => {
     expect(badSelector.status).toBe(400);
     expect(JSON.parse(badSelector.body).code).toBe('bad-selector');
 
-    // 旧订阅的 `order` 不能挂在 rank 上被静默丢掉：宁可 400，也不让调用方以为按量排序了。
+    // `order` 不能静默丢掉，也不该一律 400：quoteVolume 归一成 volume，别的值才拒。
     const rankWithOrder = fakeRes();
     await handleLakeRoute(req('POST', '/lake/downloads/latest', JSON.stringify(createBody({ selector: { kind: 'rank', rank: 2, order: 'quoteVolume' } }))), rankWithOrder, '/lake/downloads/latest', storeDeps(root));
-    expect(rankWithOrder.status).toBe(400);
-    expect(JSON.parse(rankWithOrder.body).code).toBe('bad-selector');
+    expect(rankWithOrder.status).toBe(202);
+
+    const badOrder = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/latest', JSON.stringify(createBody({ selector: { kind: 'rank', rank: 2, order: 'bogus' } }))), badOrder, '/lake/downloads/latest', storeDeps(root));
+    expect(badOrder.status).toBe(400);
+    expect(JSON.parse(badOrder.body).code).toBe('bad-selector');
 
     const badFrom = fakeRes();
     await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ from: 'yesterday', to: NOW - HOUR }))), badFrom, '/lake/downloads/static', storeDeps(root));
@@ -756,7 +760,8 @@ describe('lake download intents', () => {
     expect(emptySelection.status).toBe(400);
     expect(JSON.parse(emptySelection.body).code).toBe('empty-selection');
 
-    expect((await readIntents(root)).intents).toHaveLength(0);
+    // 唯一合法建出来的是上面接受 order 的 rank Intent；其余 400 都没有落盘。
+    expect((await readIntents(root)).intents).toHaveLength(1);
   });
 
   it('requestId 命中时在 selector 解析与上限之前重放', async () => {

@@ -26,6 +26,7 @@ import type { VenueRegistry } from './registry.ts';
 import { missingSegments } from './reader.ts';
 import type {
   BarSource,
+  MarketMeta,
   FundingPage,
   FundingRecord,
   FundingSeriesKey,
@@ -78,12 +79,22 @@ export function createLakeVenueService(
   const registerDriver = (driver: BarSource | VenueDriver): (() => void) => {
     const bars = 'bars' in driver ? driver.bars : driver;
     const funding = 'funding' in driver ? driver.funding : undefined;
+    /*
+     * 驱动级元数据必须原样带进注册表：`volumeOf` 丢了，`rank` 就永远退回目录
+     * 顺序（「按成交量前 N」名不副实）；`calendar`/`timeframes` 丢了，市场会
+     * 被当成 24x7/全周期。`bars` 里的同名字段仍优先（下面的展开顺序保证）。
+     */
+    const meta = driver as (BarSource | VenueDriver) & Partial<MarketMeta>;
     return registry.register({
       id: bars.id,
       marketTypes: bars.marketTypes,
       kinds: bars.kinds,
       bars,
       ...(funding === undefined ? {} : { funding }),
+      ...(meta.label === undefined ? {} : { label: meta.label }),
+      ...(meta.timeframes === undefined ? {} : { timeframes: meta.timeframes }),
+      ...(meta.calendar === undefined ? {} : { calendar: meta.calendar }),
+      ...(meta.volumeOf === undefined ? {} : { volumeOf: meta.volumeOf }),
     });
   };
 
