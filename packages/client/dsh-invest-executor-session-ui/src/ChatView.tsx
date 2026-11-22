@@ -808,14 +808,15 @@ const FOLD_CATEGORY_KEY: Readonly<Record<string, string>> = {
   error: 'executor.chat.foldCategory.error',
 };
 
-function ChatHistoryControl({ t, history, onMore, edgeRef }: {
+function ChatHistoryControl({ t, history, onMore, edgeRef, held }: {
   readonly t: Translate;
   readonly history: ChatHistoryView;
   onMore(): void;
   edgeRef?: import('react').RefObject<HTMLDivElement>;
+  held: boolean;
 }): ReactElement {
   const state = history.status === 'loading' ? 'loading'
-    : history.status === 'pendingConsumption' ? 'processing'
+    : history.status === 'pendingConsumption' ? (held ? 'more' : 'processing')
       : history.status === 'error' ? 'error'
         : history.hasMore ? 'more' : 'start';
   const label = state === 'loading' ? t('executor.chat.history.loading')
@@ -1259,7 +1260,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       }}
     >
       <div ref={topSentinel} className="dsh-invest-executor-session-chat-history-sentinel" data-chat-history-sentinel aria-hidden="true" />
-      {remote ? <ChatHistoryControl t={t} history={chatHistory} onMore={() => loadEarlier(false)} edgeRef={historyEdge} /> : null}
+      {remote ? <ChatHistoryControl t={t} history={chatHistory} onMore={() => loadEarlier(false)} edgeRef={historyEdge} held={historyHeld} /> : null}
       {!remote && visibleCount < rows.length ? (
         <button className="dsh-invest-executor-session-load-earlier" type="button" data-load-earlier onClick={() => loadEarlier()}>
           <span className="dsh-invest-executor-session-load-dot" aria-hidden="true" />
