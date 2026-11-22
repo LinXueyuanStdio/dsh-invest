@@ -96,8 +96,8 @@ function buildCases(timeframes: readonly string[], config: MarketConfig, symbols
 
   if (config.longRange && config.allFrom !== undefined) {
     cases.push(
-      { id: 'recent-year', action: 'static', from: dayAgo(365), to: dayAgo(1), tfs: [primary], symbols: symbols.slice(0, 1) },
-      { id: 'all-history', action: 'static', from: config.allFrom, to: dayAgo(1), tfs: [primary], symbols: symbols.slice(0, 1) },
+      { id: 'recent-year', action: 'static', from: dayAgo(365), to: dayAgo(2), tfs: [primary], symbols: symbols.slice(0, 1) },
+      { id: 'all-history', action: 'static', from: config.allFrom, to: dayAgo(2), tfs: [primary], symbols: symbols.slice(0, 1) },
       { id: 'six-months', action: 'static', from: '2025-01-01', to: '2025-06-30', tfs: [primary], symbols: symbols.slice(0, 1) },
     );
   }
@@ -108,23 +108,23 @@ function buildCases(timeframes: readonly string[], config: MarketConfig, symbols
   const mediumFrom = config.longRange ? dayAgo(90) : dayAgo(config.sparse === true ? 7 : 30);
   const longFrom = config.longRange ? dayAgo(365) : dayAgo(config.sparse === true ? 7 : 30);
   cases.push(
-    { id: 'recent-90d', action: 'static', from: mediumFrom, to: dayAgo(1), tfs: [primary], symbols: symbols.slice(0, 1) },
+    { id: 'recent-90d', action: 'static', from: mediumFrom, to: dayAgo(2), tfs: [primary], symbols: symbols.slice(0, 1) },
   );
   if (multi.length >= 2) {
-    cases.push({ id: 'multi-timeframe', action: 'static', from: mediumFrom, to: dayAgo(1), tfs: multi.slice(0, 3), symbols: symbols.slice(0, 1) });
+    cases.push({ id: 'multi-timeframe', action: 'static', from: mediumFrom, to: dayAgo(2), tfs: multi.slice(0, 3), symbols: symbols.slice(0, 1) });
   }
   if (symbols.length >= 3 && config.sparse !== true) {
-    cases.push({ id: 'multi-symbol', action: 'static', from: longFrom, to: dayAgo(1), tfs: [primary], symbols: symbols.slice(0, 3) });
+    cases.push({ id: 'multi-symbol', action: 'static', from: longFrom, to: dayAgo(2), tfs: [primary], symbols: symbols.slice(0, 3) });
   }
   const pair = multi.slice(0, 2);
   if (pair.length === 2 && symbols.length >= 2 && config.sparse !== true) {
-    cases.push({ id: 'combined', action: 'static', from: config.longRange ? dayAgo(180) : dayAgo(30), to: dayAgo(1), tfs: pair, symbols: symbols.slice(0, 2) });
+    cases.push({ id: 'combined', action: 'static', from: config.longRange ? dayAgo(180) : dayAgo(30), to: dayAgo(2), tfs: pair, symbols: symbols.slice(0, 2) });
   }
   if (has('1m')) {
     cases.push({ id: 'minute-day', action: 'static', from: dayAgo(1), to: dayAgo(1), tfs: ['1m'], symbols: symbols.slice(0, 1) });
   }
   if (config.rank !== undefined) {
-    cases.push({ id: 'rank-volume', action: 'static', from: dayAgo(30), to: dayAgo(1), tfs: [primary], symbols: [], selector: 'rank', rank: config.rank });
+    cases.push({ id: 'rank-volume', action: 'static', from: dayAgo(30), to: dayAgo(2), tfs: [primary], symbols: [], selector: 'rank', rank: config.rank });
   }
   cases.push(
     { id: 'latest', action: 'latest', from: dayAgo(config.sparse === true ? 7 : 30), tfs: [primary], symbols: symbols.slice(0, 1) },
