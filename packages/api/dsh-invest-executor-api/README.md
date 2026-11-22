@@ -190,7 +190,7 @@ POST 的 body 契约：`target` 必填（缺键或 body 不是对象 → `missin
 - **订单/成交的 `instrument` / `side` 来自投影的 intent。** 权威 `order/*` / `fill/fill` 事件本身不带这两个字段；没有对应 intent 的旧日志在记录页只会少两个过滤选项，不会编造方向或标的。记录页的时间由 `toProjectedSession` 的 `eventTimes` 从事件日志补，缺席时 `time` 保持未定义。
 - **`eventStream` 是重放，不是订阅。** 它先把源的事件读完再逐帧发；源的迭代器结束，流就结束。不 tail 文件、
   不轮询、不发心跳帧。要续传只能带 `fromSeq` 重连。
-- **每次读取都全量重放日志。** `snapshot()` 与 `eventStream()` 都是 O(事件数)，没有缓存，也没有读 checkpoint。
+- **首次读取全量重放日志。** `snapshot()` 与 `eventStream()` 的第一次仍是 O(事件数)；之后按 `id + lastSeq`（以及 action 目录签名）在进程内复用上次的事件数组与 fold 结果。没有读 checkpoint，也没有跨进程缓存；日志变化后下一次自然重放。
 - **只有 9 / 16 个事件组有增量映射。** 见「不变量」第三条：真实日志里只要有 `risk/*`、`venue/*`、
   `market/*`、`turn/*`、`step/*`、`link/*`、`error/*`，流就会中断。
 - **`activity` 是 wire 上唯一带原始事件字段的出口。** 它逐条复制 `seq` / `time` / `type` / `data`，体积随

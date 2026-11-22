@@ -369,6 +369,7 @@ export function executorSessionRecordOf(handle: ExecutorSessionHandle): Executor
     id: handle.id,
     header: handle.header,
     events: (options) => handle.events(options),
+    lastSeq: () => handle.lastSeq,
   };
 }
 

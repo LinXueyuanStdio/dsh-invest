@@ -11,7 +11,7 @@ SSE 增量流。它是 wire 的唯一形状定义处，不是事实源。
 - 事实源在别处：事件 schema → `session-format`；fold → `session-projection`；标题 →
   `session-title`；action 目录与提交校验 → `executor` / `bridge`；日志写入与恢复 →
   `session-persistence*`；HTTP 服务器接入 → `packages/dsh-invest/src/host/trading/executor-api-host.ts`。
-  本包只读 header 与事件，不 append、不落盘、不缓存。
+  本包只读 header 与事件，不 append、不落盘。进程内按 `id + lastSeq` 缓存重放结果（见 README「已知限制」），换进程/会话日志变化即失效。
 - `src/view.ts` 只有 type import；运行时 import 只允许出现在 `api.ts` / `source.ts` /
   `snapshot-map.ts`。
 - 公共出口只从 `src/index.ts` 增加，不要 deep import `src/*`；下游只按包名引。
