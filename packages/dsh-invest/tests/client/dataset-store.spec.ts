@@ -348,7 +348,7 @@ describe('dataset 快照缓存', () => {
     first.dispose();
 
     const second = createDatasetStore({ stream: fakeStream(), storage });
-    expect(second.peek('x:y', {})).toMatchObject({ data: { rows: [1] }, asOf: 123 });
+    expect(second.peek('x:y', {})).toMatchObject({ data: { rows: [1] }, asOf: 123, stale: true });
     second.dispose();
   });
 
