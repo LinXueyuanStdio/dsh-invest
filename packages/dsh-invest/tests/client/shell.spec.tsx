@@ -712,6 +712,69 @@ describe('display 动作的刷新通知', () => {
   });
 });
 
+describe('view 请求的自动展示', () => {
+  const VIEW = {
+    ch: 'evt',
+    topic: 'view',
+    kind: 'executor-session',
+    params: { executorSessionId: 'es_1' },
+    title: '会话一',
+  } as const;
+
+  test('宿主推来的 view 帧分派给订阅者;退订后不再收', async () => {
+    const shell = mountTestShell();
+    lastSocket().open();
+    const seen: string[] = [];
+    const off = shell.onViewRequested((view) => seen.push(`${view.kind}:${String(view.params?.['executorSessionId'])}`));
+
+    await flush(() => { lastSocket().deliver(VIEW); });
+    expect(seen).toEqual(['executor-session:es_1']);
+
+    off();
+    await flush(() => { lastSocket().deliver({ ...VIEW, params: { executorSessionId: 'es_2' } }); });
+    expect(seen).toEqual(['executor-session:es_1']);
+  });
+
+  test('绑定了别的会话的 view 帧不交给本页', async () => {
+    const shell = mountTestShell();
+    lastSocket().open();
+    shell.bindSession({ sessionId: 'A' });
+    const seen: string[] = [];
+    shell.onViewRequested((view) => seen.push(view.kind));
+
+    await flush(() => { lastSocket().deliver({ ...VIEW, sessionId: 'B' }); });
+    expect(seen).toEqual([]);
+
+    // 同会话的照常收;没带会话的旧宿主也照常收。
+    await flush(() => { lastSocket().deliver({ ...VIEW, sessionId: 'A' }); });
+    await flush(() => { lastSocket().deliver(VIEW); });
+    expect(seen).toEqual(['executor-session', 'executor-session']);
+  });
+
+  test('单个订阅者抛错不连累其它订阅者', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    const shell = mountTestShell();
+    lastSocket().open();
+    const seen: string[] = [];
+    shell.onViewRequested(() => { throw new Error('页面自己的 bug'); });
+    shell.onViewRequested((view) => seen.push(view.kind));
+
+    await flush(() => { lastSocket().deliver(VIEW); });
+    expect(seen).toEqual(['executor-session']);
+  });
+
+  test('dispose 之后不再回调', async () => {
+    const shell = mountTestShell();
+    lastSocket().open();
+    const seen: string[] = [];
+    shell.onViewRequested((view) => seen.push(view.kind));
+    shell.dispose();
+
+    await flush(() => { lastSocket().deliver(VIEW); });
+    expect(seen).toEqual([]);
+  });
+});
+
 describe('导航', () => {
   test('命中路径:切路径并 openTab(TAB_ID)', async () => {
     const ctx = new TestCtx();

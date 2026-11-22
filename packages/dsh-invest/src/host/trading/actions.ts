@@ -29,6 +29,7 @@ import {
 import { probeEgressIp } from './egress.ts';
 import { StrategyInUseError, type TradingRuntime } from './runtime.ts';
 import { RECONCILE_POLICIES } from './reconcile-policy.ts';
+import { executorSessionViewOf } from './reveal.ts';
 import type { CredentialValues } from './credentials.ts';
 
 /**
@@ -420,6 +421,11 @@ export function registerTradingActions(registry: ActionRegistry, runtimeFor: Run
         slug: { type: 'string' }, riskRuleId: { type: 'string' },
       },
     },
+    /*
+     * 只有走新 JSONL 服务创建的会话才有整页;这个选项缺席时（旧宿主/纯回测部署）
+     * `session.create` 返回的是旧 runtime 记录，自动打开只会撞一个读不到的页面。
+     */
+    ...(options.createNewExecutorSession === undefined ? {} : { reveal: executorSessionViewOf }),
     run: async (args, context) => {
       const value = args as { strategyId: string; name: string; accountId?: string; initialCash?: number; executorId?: string; leverage?: number; accounts?: Array<{ executorId: string; initialCash: number; leverage?: number }>; slug?: string; riskRuleId?: string };
       const rt = await runtime(context);

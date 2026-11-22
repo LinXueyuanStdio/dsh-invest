@@ -22,7 +22,7 @@
  * @module dsh-invest/host/channel/server
  */
 
-import { failure, type ActionResult, type InvestActionInfo } from '../../shared/actions.ts';
+import { failure, type ActionResult, type InvestActionInfo, type ViewRequest } from '../../shared/actions.ts';
 import type { IndicatorEngineInfo } from '../../shared/indicator/engine.ts';
 import {
   parseClientFrame,
@@ -168,6 +168,19 @@ export interface Channel {
    * @param action - 刚执行完的动作名。
    */
   notifyDisplay(sessionId: string | undefined, action: string): void;
+  /**
+   * 请该会话的页面自动展示一个视图(例如刚创建的执行会话整页)。
+   *
+   * 与 {@link notifyDisplay} 的分工:那个是「刷新你已经画着的东西」,这个是
+   * 「把用户带到结果所在的那一页」。同样是**建议**:没有页面、页面属于别的会话、
+   * 旧客户端不认 `view` 帧,都只是没人展示,不影响动作已经成功。
+   *
+   * 帧里带 `sessionId`(有的话):还没 ready 的连接也可能收到,页面壳靠它过滤掉
+   * 不属于自己的视图请求 —— 一条后台会话的创建不该把别人的窗口翻走。
+   * @param sessionId - 调用方会话;省略 = 旧客户端的 legacy 连接。
+   * @param view - 要展示的页面 kind 与参数。
+   */
+  notifyView(sessionId: string | undefined, view: ViewRequest): void;
   /** 当前连着的 socket 数。 */
   clients(): number;
   /**
@@ -585,6 +598,24 @@ export function createChannel(options: ChannelOptions = {}): Channel {
        *
        * 失败开放是对的：多发给一个还没自报的连接，代价是它按自己的绑定过滤、也许
        * 白读一次；少发则用户盯着一个说谎的界面。
+       */
+      for (const entry of candidateEntries(key)) send(entry, frame);
+    },
+
+    notifyView(sessionId, view) {
+      const key = sessionKey(sessionId);
+      const frame: HostFrame = {
+        ch: 'evt',
+        topic: 'view',
+        kind: view.kind,
+        ...(view.params === undefined ? {} : { params: view.params }),
+        ...(view.title === undefined ? {} : { title: view.title }),
+        ...(sessionId === undefined ? {} : { sessionId }),
+      };
+      /*
+       * 候选连接与 display 同一条判据:还没自报的连接也发。`ui.ensure` 可能刚把
+       * 面板打开、ready 还没到,而那正是「刚创建完、用户等着看」的那一秒;漏掉它
+       * 就等于自动打开永远不会发生在最需要的时刻。页面壳按帧里的会话绑定过滤。
        */
       for (const entry of candidateEntries(key)) send(entry, frame);
     },

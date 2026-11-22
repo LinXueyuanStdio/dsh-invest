@@ -61,6 +61,8 @@ invest_action { "name": "list_actions", "args": { "auto_open_path": "strategy" }
 - 没有 \`reminder\` 就是开好了，不必再查 \`client.path\`。
 - 清单很长（上百条）。只想看某一组时给 \`"args": { "query": "detail" }\` 过滤，
   匹配动作名与标题；参数 schema 就在清单里，**不要凭记忆猜参数**。
+- 清单被压缩时用 \`view_action\`（元操作）读单条完整定义与调用示例：
+  \`{"name": "view_action", "args": { "name": "<动作名>" }}\`。
 
 ## 1. 摸清现状（一次读完；能读的别问，偏好留到下一步）
 

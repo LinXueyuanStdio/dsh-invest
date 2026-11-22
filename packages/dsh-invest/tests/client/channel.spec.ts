@@ -108,6 +108,7 @@ function connected(options: {
   onSuperseded?: () => void;
   onDocument?: (revision: number, document: unknown) => void;
   onDisplay?: (action: string) => void;
+  onView?: (view: { kind: string; params?: Record<string, unknown>; title?: string }, sessionId?: string) => void;
   epoch?: number;
 } = {}): { channel: ReturnType<typeof createClientChannel>; socket: FakeSocket } {
   const channel = createClientChannel({
@@ -118,6 +119,7 @@ function connected(options: {
     ...(options.onSuperseded === undefined ? {} : { onSuperseded: options.onSuperseded }),
     ...(options.onDocument === undefined ? {} : { onDocument: options.onDocument }),
     ...(options.onDisplay === undefined ? {} : { onDisplay: options.onDisplay }),
+    ...(options.onView === undefined ? {} : { onView: options.onView }),
   });
   channel.connect();
   const socket = FakeSocket.instances.at(-1)!;
@@ -356,23 +358,29 @@ describe('req/res', () => {
 });
 
 describe('宿主事件', () => {
-  test('navigate / superseded / doc / display 分派到各自回调', () => {
+  test('navigate / superseded / doc / display / view 分派到各自回调', () => {
     const seen: string[] = [];
     const { channel, socket } = connected({
       onNavigate: (path) => seen.push(`navigate:${path}`),
       onSuperseded: () => seen.push('superseded'),
       onDocument: (revision, document) => seen.push(`doc:${revision}:${JSON.stringify(document)}`),
       onDisplay: (action) => seen.push(`display:${action}`),
+      onView: (view, sessionId) => seen.push(`view:${view.kind}:${sessionId ?? ''}:${JSON.stringify(view.params ?? {})}`),
     });
     socket.deliver({ ch: 'evt', topic: 'navigate', path: 'chart' });
     socket.deliver({ ch: 'evt', topic: 'superseded' });
     socket.deliver({ ch: 'evt', topic: 'doc', revision: 3, document: { symbol: 'ETH' } });
     socket.deliver({ ch: 'evt', topic: 'display', action: 'chart.apply_script' });
+    socket.deliver({
+      ch: 'evt', topic: 'view', kind: 'executor-session',
+      params: { executorSessionId: 'es_1' }, title: '会话一', sessionId: 's1',
+    });
     expect(seen).toEqual([
       'navigate:chart',
       'superseded',
       'doc:3:{"symbol":"ETH"}',
       'display:chart.apply_script',
+      'view:executor-session:s1:{"executorSessionId":"es_1"}',
     ]);
     channel.dispose();
   });
@@ -383,6 +391,7 @@ describe('宿主事件', () => {
       socket.deliver({ ch: 'evt', topic: 'superseded' });
       socket.deliver({ ch: 'evt', topic: 'doc', revision: 1, document: {} });
       socket.deliver({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' });
+      socket.deliver({ ch: 'evt', topic: 'view', kind: 'executor-session' });
     }).not.toThrow();
     channel.dispose();
   });
@@ -628,7 +637,7 @@ describe('宿主帧解析', () => {
     }
   });
 
-  test('evt 的五种 topic', () => {
+  test('evt 的六种 topic', () => {
     expect(parseHostFrame(JSON.stringify({ ch: 'evt', topic: 'superseded' })))
       .toEqual({ ch: 'evt', topic: 'superseded' });
     expect(parseHostFrame(JSON.stringify({ ch: 'evt', topic: 'navigate', path: 'chart' })))
@@ -637,6 +646,13 @@ describe('宿主帧解析', () => {
       .toEqual({ ch: 'evt', topic: 'doc', revision: 2, document: { a: 1 } });
     expect(parseHostFrame(JSON.stringify({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' })))
       .toEqual({ ch: 'evt', topic: 'display', action: 'chart.set_symbol' });
+    expect(parseHostFrame(JSON.stringify({
+      ch: 'evt', topic: 'view', kind: 'executor-session',
+      params: { executorSessionId: 'es_1' }, title: '会话一', sessionId: 's1',
+    }))).toEqual({
+      ch: 'evt', topic: 'view', kind: 'executor-session',
+      params: { executorSessionId: 'es_1' }, title: '会话一', sessionId: 's1',
+    });
     for (const bad of [
       JSON.stringify({ ch: 'evt', topic: 'navigate' }),
       JSON.stringify({ ch: 'evt', topic: 'navigate', path: '' }),
@@ -646,6 +662,10 @@ describe('宿主帧解析', () => {
       JSON.stringify({ ch: 'evt', topic: 'nope' }),
       JSON.stringify({ ch: 'evt', topic: 'display' }),
       JSON.stringify({ ch: 'evt', topic: 'display', action: '' }),
+      JSON.stringify({ ch: 'evt', topic: 'view' }),
+      JSON.stringify({ ch: 'evt', topic: 'view', kind: '' }),
+      JSON.stringify({ ch: 'evt', topic: 'view', kind: 'executor-session', params: [] }),
+      JSON.stringify({ ch: 'evt', topic: 'view', kind: 'executor-session', title: '' }),
     ]) {
       expect(parseHostFrame(bad), bad).toBeUndefined();
     }

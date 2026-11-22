@@ -45,6 +45,7 @@ import {
   failure,
   isActionErrorCode,
   type ActionResult,
+  type ViewRequest,
 } from '../shared/actions.ts';
 import {
   createActionRegistry,
@@ -212,6 +213,16 @@ export interface Shell {
    * @returns 取消订阅。
    */
   onDisplayApplied(listener: (action: string) => void): () => void;
+  /**
+   * 订阅「宿主请本页自动展示一个视图」。
+   *
+   * 一条后台会话刚创建了执行会话时,宿主会推一个整页请求;页面栈据此把那一页
+   * 压进来并播放入场动画。这是**建议**:订阅者抛错只记告警,帧本身也不影响动作。
+   * 壳已经按绑定过滤过 —— 别的会话的视图请求不会交给这里。
+   * @param listener - 要展示的视图。
+   * @returns 取消订阅。
+   */
+  onViewRequested(listener: (view: ViewRequest) => void): () => void;
   /**
    * 绑定本页所属的会话/工作区;ready 会带上它。
    *
@@ -602,6 +613,14 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    * 那一份文档的页面才该重读,别的页面不该因为它跟着重渲染。
    */
   const displayListeners = new Set<(action: string) => void>();
+
+  /**
+   * 「宿主请本页展示某个视图」的订阅者。
+   *
+   * 与 `displayListeners` 分开:那是「重读你画着的东西」,这是「把用户带到另一页」。
+   * 关心展示位置的只有页面外壳与页面栈,别的页面不该因为它多渲染一次。
+   */
+  const viewListeners = new Set<(view: ViewRequest) => void>();
 
   /** 发布新快照;字段没变时保持引用(避免 useSyncExternalStore 自激重渲染)。 */
   function publish(next: ShellSnapshot, force = false): void {
@@ -1028,6 +1047,29 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
         }
       }
     },
+    /*
+     * 自动展示同样按绑定过滤。宿主已经把帧发给「候选连接」(包括还没 ready 的),
+     * 另一条还没自报会话的连接如果先收到,它不该替别人把窗口翻走 —— 这正是
+     * `blocked-session` 那条纪律:后台会话不能靠一条推送抢前台。
+     */
+    onView: (view, frameSessionId) => {
+      if (
+        frameSessionId !== undefined
+        && binding.sessionId !== undefined
+        && frameSessionId !== binding.sessionId
+      ) {
+        reportToHost('view.ignored', { kind: view.kind });
+        return;
+      }
+      reportToHost('view.received', { kind: view.kind, listeners: viewListeners.size });
+      for (const listener of [...viewListeners]) {
+        try {
+          listener(view);
+        } catch (error) {
+          log.warn(`处理 ${view.kind} 的自动展示请求失败:${String(error)}`);
+        }
+      }
+    },
   });
   channel.connect();
 
@@ -1119,6 +1161,11 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       return () => { displayListeners.delete(listener); };
     },
 
+    onViewRequested(listener) {
+      viewListeners.add(listener);
+      return () => { viewListeners.delete(listener); };
+    },
+
     bindSession(next) {
       const clean = normalizeBinding(next);
       // 每次渲染都会调用:值没变就什么都不做,否则会对着 socket 反复自报。
@@ -1208,6 +1255,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       channel.dispose();
       listeners.clear();
       displayListeners.clear();
+      viewListeners.clear();
       // 全局面板与会话缓存属于这一页:壳没了,它们不该被下一个壳继承。
       lastScreenSession = undefined;
       globalSurfaceCount = 0;

@@ -147,6 +147,25 @@ export interface InvestActionInfo {
   readonly timeoutMs?: number;
 }
 
+/**
+ * 一个「请前端展示这个视图」的请求。
+ *
+ * 它是**建议**,不是动作的前置条件:没有页面、页面绑定的是别的会话、旧客户端不认
+ * 这条帧,都只是没人展示,动作本身照常成功。所以 `kind`/`params` 用客户端页面栈的
+ * 词汇,宿主不解释它们 —— 宿主只负责把动作结果里「该看哪一页」翻译成这个形状。
+ *
+ * 与 `autoOpen` 的区别:那个是 `render` 动作**执行前**必须把页面导航到位;这个是
+ * 动作**成功后**把结果摆到用户眼前,不参与执行、不等待、不报错。
+ */
+export interface ViewRequest {
+  /** 页面 kind(与 `ctx.invest.pages` 注册的 kind 同值,如 `executor-session`)。 */
+  readonly kind: string;
+  /** 页面参数,由注册该 kind 的客户端解释。 */
+  readonly params?: Readonly<Record<string, unknown>>;
+  /** 页面栈标题;省略时由页面注册自己算。 */
+  readonly title?: string;
+}
+
 /** 动作 = 元数据 + 执行体。 */
 export interface InvestAction extends InvestActionInfo {
   /**
@@ -155,6 +174,16 @@ export interface InvestAction extends InvestActionInfo {
    * @param context - 本次调用的工作区上下文(见 {@link ActionRunContext})。
    */
   run(args: unknown, context?: ActionRunContext): Promise<unknown>;
+  /**
+   * 成功之后建议前端自动展示的视图(可选)。
+   *
+   * 只在动作**成功**后调用一次;返回值是 `undefined` 就什么也不做。抛错只记一条
+   * 告警,绝不把一次成功的动作改写成失败 —— 展示是建议,见 {@link ViewRequest}。
+   * @param result - 动作的成功结果(`ActionResult.result`)。
+   * @param context - 本次调用的上下文。
+   * @returns 要展示的视图;没有就是 undefined。
+   */
+  reveal?(result: unknown, context?: ActionRunContext): ViewRequest | undefined;
 }
 
 /** 一次动作调用的结果。失败是返回值,不是异常。 */

@@ -46,6 +46,9 @@ it('exposes list/actions/inbox/create/submit/control through the same API', asyn
 
   await registry.get('executor.create')!.run({ header: headerOf() }, { sessionId: 'agent-1' });
   expect(created[0]).toMatchObject({ agentSessionId: 'agent-1' });
+  // 建完自动打开它的整页：动作把「该展示哪一页」声明成 reveal，代理负责推送。
+  expect(registry.get('executor.create')!.reveal?.({ executorSessionId: 'es_9', title: '会话九' }))
+    .toEqual({ kind: 'executor-session', params: { executorSessionId: 'es_9' }, title: '会话九' });
 
   const submittedReply = await registry.get('executor.submit')!.run({
     executorSessionId: 'es_1',

@@ -11,6 +11,15 @@
 /** 页面栈落在哪个席位：右栏 tab 或左栏 main。 */
 export type PageSeat = 'tab' | 'main';
 
+/**
+ * Executor Session 整页的 kind。
+ *
+ * 放在共享层是因为宿主要用它发起「自动展示这一页」的请求（`ViewRequest.kind`），
+ * 而浏览器半要注册同一个 kind。两处各写一个字符串，改一处就会静默变成
+ * 「请求发出去了、没人认领」。
+ */
+export const EXECUTOR_SESSION_PAGE = 'executor-session';
+
 /** 栈内一个页面的快照。 */
 export interface PageEntry<P = unknown> {
   /** 栈内唯一，open 时生成。 */

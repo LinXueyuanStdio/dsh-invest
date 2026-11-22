@@ -810,6 +810,53 @@ describe('notifyDisplay(后台做完之后顺手让前端刷新)', () => {
   });
 });
 
+describe('notifyView(成功后自动展示一页)', () => {
+  const VIEW = {
+    kind: 'executor-session',
+    params: { executorSessionId: 'es_1' },
+    title: '会话一',
+  };
+
+  test('发给该会话的页面;还没自报的也发;别的会话一条都不发', () => {
+    const channel = createChannel();
+    const pageA = new FakeSocket();
+    const pageB = new FakeSocket();
+    const unbound = new FakeSocket();
+    channel.attach(pageA);
+    channel.attach(pageB);
+    channel.attach(unbound);
+    pageA.receive(ready({ sessionId: 'A' }));
+    pageB.receive(ready({ sessionId: 'B' }));
+
+    channel.notifyView('A', VIEW);
+
+    const frame = {
+      ch: 'evt',
+      topic: 'view',
+      kind: 'executor-session',
+      params: { executorSessionId: 'es_1' },
+      title: '会话一',
+      sessionId: 'A',
+    };
+    expect(pageA.frames()).toEqual([frame]);
+    expect(pageB.frames()).toEqual([]);
+    // 面板刚被 ui.ensure 打开、ready 还没到的那一秒也要收到。
+    expect(unbound.frames()).toEqual([frame]);
+    channel.dispose();
+  });
+
+  test('没有页面时静默;省略会话时不带 sessionId(旧客户端的 legacy 连接)', () => {
+    const channel = createChannel();
+    expect(() => channel.notifyView('A', VIEW)).not.toThrow();
+    const legacy = new FakeSocket();
+    channel.attach(legacy);
+    legacy.receive(ready());
+    channel.notifyView(undefined, VIEW);
+    expect(legacy.frames()).toEqual([{ ch: 'evt', topic: 'view', kind: 'executor-session', params: { executorSessionId: 'es_1' }, title: '会话一' }]);
+    channel.dispose();
+  });
+});
+
 describe('waitReady', () => {
   test('已经 ready 时立即 true,不留定时器', async () => {
     const channel = createChannel();

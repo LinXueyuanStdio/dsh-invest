@@ -56,6 +56,7 @@ import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
 import { createInstrumentPage } from './pages/instrument-page.tsx';
 import { EXECUTOR_SESSION_PAGE, ExecutorSessionPageView, executorSessionPageTitle } from './pages/executor-session-page.tsx';
+import { applyViewRequest } from './view-request.ts';
 
 export { AnimatePresence, LayoutGroup, MotionConfig, motion, useReducedMotion } from './pages/motion.ts';
 export { PageHeader } from './pages/page-header.tsx';
@@ -306,6 +307,22 @@ export function apply(ctx: ClientCtx): void {
     nav: invest.nav,
   });
   ctx.effect(() => () => shell.dispose(), 'dsh-invest: shell');
+
+  /*
+   * 后台会话刚创建执行会话时，宿主推一条 view 请求。先把投资 tab 摆到前台，
+   * 再把整页压进页面栈 —— 入场动画只发生在 `pages.open` 这一步；直接改底页
+   * 只会换内容，用户看不出「这一页是从哪里来的」。
+   *
+   * 已经被同一会话的整页占着时 `applyViewRequest` 不会再压一页，动画也不会重播。
+   */
+  ctx.effect(() => shell.onViewRequested((view) => {
+    try {
+      shell.openTab(TAB_ID);
+      applyViewRequest(view, pages);
+    } catch (error) {
+      log.warn(`自动展示 ${view.kind} 失败:${String(error)}`);
+    }
+  }), 'dsh-invest: view requests');
 
   // 动作注册依赖 shell（actions 注册表），必须放在 mountShell 之后；effect 回调
   // 在 apply 期间就会执行，提前引用会是 TDZ 错误。

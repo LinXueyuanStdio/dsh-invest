@@ -15,8 +15,10 @@ import { validateArgs } from '../../../src/host/actions/args.ts';
 import { createBroker, type ClientFace } from '../../../src/host/actions/broker.ts';
 import { createActionRegistry } from '../../../src/host/actions/registry.ts';
 import {
+  TOOL_DESCRIPTION,
   TOOL_NAME,
   actionContextOf,
+  actionDetailOf,
   invoke,
   registerInvestActionTool,
   renderResult,
@@ -171,6 +173,72 @@ describe('list_actions 与合并清单', () => {
       { language: 'pine', side: 'client', incremental: true },
     ]);
     expect(makeBroker().manifest().indicatorEngines).toEqual([]);
+  });
+});
+
+describe('view_action(读单条动作定义)', () => {
+  const SCRIPT_ACTION = hostAction('chart.run_script', {
+    title: '运行 Pine 脚本',
+    class: 'display',
+    args: {
+      type: 'object',
+      required: ['source'],
+      properties: {
+        source: { type: 'string' },
+        timeframe: { type: 'string', enum: ['1h', '1d'] },
+      },
+    },
+  });
+
+  test('返回完整定义与调用示例,且不执行动作', async () => {
+    const run = vi.fn(async () => 'ran');
+    const broker = makeBroker({ host: [{ ...SCRIPT_ACTION, run }] });
+    const result = await invoke(broker, {
+      name: 'view_action',
+      args: { name: 'chart.run_script' },
+    });
+    if (!result.ok) throw new Error(result.message);
+    expect(result.result).toMatchObject({
+      name: 'chart.run_script',
+      title: '运行 Pine 脚本',
+      side: 'host',
+      class: 'display',
+      args: SCRIPT_ACTION.args,
+      example: { name: 'chart.run_script', args: { source: '<string>' } },
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  test('客户端动作按当前页面自报的清单查;未知动作给出下一步', async () => {
+    const broker = makeBroker({ client: [clientAction('watchlist.add')] });
+    const found = await invoke(broker, { name: 'view_action', args: { name: 'watchlist.add' } });
+    expect(found.ok).toBe(true);
+    if (found.ok) expect(found.result).toMatchObject({ name: 'watchlist.add', side: 'client' });
+
+    const missing = await invoke(broker, { name: 'view_action', args: { name: 'nope.nope' } });
+    expectCode(missing, 'action-unknown');
+    if (!missing.ok) expect(missing.message).toContain('list_actions');
+  });
+
+  test('缺动作名回 bad-args,并给出调用形状', async () => {
+    const broker = makeBroker();
+    const missing = expectCode(await invoke(broker, { name: 'view_action' }), 'bad-args');
+    expect(missing.message).toContain('view_action');
+    expect(missing.message).toContain('args');
+  });
+
+  test('actionDetailOf 不给没有 required 的动作编造示例', () => {
+    const detail = actionDetailOf(clientAction('chart.get_state'));
+    expect(detail).not.toHaveProperty('example');
+  });
+});
+
+describe('工具描述', () => {
+  test('把 list_actions / view_action 标成元操作,其余 name 是正常动作', () => {
+    expect(TOOL_DESCRIPTION).toContain('list_actions');
+    expect(TOOL_DESCRIPTION).toContain('view_action');
+    expect(TOOL_DESCRIPTION).toContain('元操作');
+    expect(TOOL_DESCRIPTION).toContain('正常动作调用');
   });
 });
 
