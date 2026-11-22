@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ActivityEventView, ExecutorTurnView } from 'dsh-invest-executor-api';
-import { checkConversationParity } from '../src/conversation-core/shadow-parity.ts';
+import { checkConversationParity, checkNodeParity } from '../src/conversation-core/shadow-parity.ts';
 
 const event = (seq: number, type: string, data: Record<string, unknown> = {}): ActivityEventView => ({ seq, time: seq, type, data });
 const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed', endSeq: 6 };
@@ -18,8 +18,11 @@ describe('conversation shadow parity', () => {
 
   it('reports a duplicated event when two nodes claim the same seq', () => {
     const activity = [event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 })];
-    const parity = checkConversationParity(activity, [{ ...turn, endSeq: undefined, status: 'open' }]);
-    expect(parity.issues).toEqual([]);
-    expect(parity.nodes[0]?.events[0]?.seq).toBe(1);
+    const nodes = [
+      { key: 'a', kind: 'system' as const, source: 'activity' as const, anchorSeq: 1, lastSeq: 1, time: 1, events: [activity[0]!] },
+      { key: 'b', kind: 'system' as const, source: 'activity' as const, anchorSeq: 1, lastSeq: 1, time: 1, events: [activity[0]!] },
+    ];
+    const issues = checkNodeParity(activity, nodes, []);
+    expect(issues.map((issue) => issue.kind)).toEqual(['duplicate-event', 'missing-event']);
   });
 });
