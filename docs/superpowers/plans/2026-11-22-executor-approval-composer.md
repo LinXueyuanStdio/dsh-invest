@@ -944,3 +944,7 @@ Deferred minors from the review (ledgered, not in the fix pass): the inline erro
 ## Post-delivery correction
 
 The user reported that the approval card's countdown did not move. `ApprovalRequest` now ticks the remaining time locally every second between view snapshots: it anchors on the latest `view.remainingMs`, re-anchors whenever that value or the `actionId` changes, and clamps at zero. It still never triggers the timeout; the host owns that. The old README claim that the countdown was a pure snapshot is corrected. The fake-timer test is `approval-request.spec.tsx` "ticks the remaining approval time locally".
+
+### Footer session clock (host projection)
+
+The same paper-session check exposed the footer clock's real cause: the session projection only took `nextAt` from `clock/started`, so after the first tick the footer compared `nextAt - now` against a timestamp in the past and stayed at `00:00`. The projection now advances `nextAt` to `at + everyMs` on each `clock/tick` for an `every` schedule, matching the live clock's `nextAfter(max(at, due))`; cron/rrule still use the `clock/started` value. The footer's `useNow` already ticks, so no client change was needed. This is a host-half fix: restart dsh web to load it. Covered by `tests/clock.spec.ts` and `packages/api/dsh-invest-executor-api/tests/snapshot.spec.ts`.

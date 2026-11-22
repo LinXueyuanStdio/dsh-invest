@@ -28,7 +28,7 @@ it('composes every section with the last seq', () => {
 
 it('keeps the clock in the snapshot without projecting bars', () => {
   const snapshot = projectExecutorSession(EVENTS);
-  expect(snapshot.clock).toMatchObject({ status: 'running', nextAt: 60_000, lastTickAt: 60_000, lastCause: 'schedule', coalescedCount: 0, barCount: 1, asOfSeq: 7 });
+  expect(snapshot.clock).toMatchObject({ status: 'running', nextAt: 120_000, lastTickAt: 60_000, lastCause: 'schedule', coalescedCount: 0, barCount: 1, asOfSeq: 7 });
   expect(snapshot.clock.schedule).toEqual({ kind: 'every', everyMs: 60_000 });
   expect(snapshot).not.toHaveProperty('bars');
 });

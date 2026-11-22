@@ -159,7 +159,7 @@ byExecutor['paper:binance:usdm']; // 该 executor 的 item；compose 目标永�
 - **订单状态机**：`order/unknown` 只能被 `order/reconciled` 关闭，期间任何其它 `order/*` 都返回原 state。`order/reconciled` 记 `status: 'reconciled'` 并把 `diff` 留在 `OrderState.diff`；缺的字段沿用已有行（`qty` / `price` / `filledQty` 在两者都没有时取 0，`executorId` / `accountId` / `mode` 缺了会抛错）。
 - **持仓均价**：`nextQty === 0` 时均价归零；同号且来源是 `snapshot` 时沿用快照均价；变号或从 0 开始时重置为成交价；其余情况按成交量加权。`position/snapshot` 直接替换 `qty` / `avg` 并标 `source: 'snapshot'`，其后的成交继续累加。
 - **approval 没有自己的事件**：只从 `risk/assess`（`verdict: 'ask'`）与 `action/result.approval` 派生；已 `decided` 的行不会被后来的结果覆盖；不带 `approval` 的结果不会动任何 pending 行，也不会凭空造一行。
-- **clock 只读 `clock/*`**：`clock/started` 重置 tick 字段与计数；`clock/tick` 只在 `at > lastTickAt` 时生效（重复或迟到的 tick 被忽略）；`clock/coalesced` 只改 `coalescedCount`；`clock/stopped` 是终态，之后所有 clock 事件（含 `clock/started`）都被忽略。`nextAt` 只来自 `clock/started`，不评估 cron / rrule；`barCount` 是 tick 载荷里的数字，本包不物化任何 bar，也不读 `market/*`。
+- **clock 只读 `clock/*`**：`clock/started` 重置 tick 字段与计数；`clock/tick` 只在 `at > lastTickAt` 时生效（重复或迟到的 tick 被忽略）；`clock/coalesced` 只改 `coalescedCount`；`clock/stopped` 是终态，之后所有 clock 事件（含 `clock/started`）都被忽略。`nextAt` 初值来自 `clock/started`；之后每个 `clock/tick` 在 `every` 调度下推进到 `at + everyMs`（与 live clock 的 `nextAfter(max(at, due))` 一致），cron / rrule 仍只取 `clock/started` 的值；`barCount` 是 tick 载荷里的数字，本包不物化任何 bar，也不读 `market/*`。
 - **portfolio 只做展示**：`totals` 按币种分别累加，绝不跨币种相加；`currency` 是第一条 slice 的币种，`equity = totals[currency] ?? 0`，`mixedCurrency` 表示出现了多于一个币种。`openOrders` 统计未终结状态，`pendingApprovals` 统计 `status: 'pending'`。没有 account 时 portfolio 是空切片 + `asOfSeq: 0`。
 - **错误码是契约**：`ProjectionError.code` 只会是 `duplicate` 或 `unknown`，`message` 以它开头。
 

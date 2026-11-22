@@ -87,7 +87,7 @@ it('maps the real projection into wire-normalized records without inventing fiel
   });
   expect(mapped.portfolio).toMatchObject({ currency: 'USDT', equity: '10842.2', unrealizedPnl: '', exposure: '' });
   expect(mapped.clock).toEqual({
-    status: 'running', scheduleKind: 'every', nextAt: 60_000,
+    status: 'running', scheduleKind: 'every', nextAt: 120_000,
     lastTickAt: 60_000, lastCause: 'schedule', coalescedCount: 0, barCount: 1,
   });
   expect(mapped.clock).not.toHaveProperty('schedule');

@@ -23,6 +23,8 @@ function apply(state: ClockProjectionState, event: ExecutorEvent): ClockProjecti
     if (state.lastTickAt !== null && data.at <= state.lastTickAt) return state;
     return {
       ...state,
+      /* every 的 nextAt 要和 clock 的 nextAfter(max(at, due)) 一致：at + everyMs。 */
+      nextAt: state.schedule?.kind === 'every' ? data.at + state.schedule.everyMs : state.nextAt,
       lastTickAt: data.at,
       lastCause: data.cause,
       coalescedCount: data.coalescedCount,
