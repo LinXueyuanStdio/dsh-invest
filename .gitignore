@@ -235,6 +235,8 @@ node_modules/
 # 下载管理页的组件目录与 Python 段的 `downloads/`(浏览器/安装器产物)同名;
 # 只放行这一条源码路径,其余 `downloads/` 仍被忽略。
 !packages/dsh-invest/src/client/components/downloads/
+# e2e 的下载套件也撞上这条（目录名同 downloads）；只放行这一个源码路径。
+!/e2e/downloads/
 
 
 /references/
