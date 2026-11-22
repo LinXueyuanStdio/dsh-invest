@@ -63,9 +63,11 @@ export function prefsOf(value: unknown): Prefs {
   if (record === null) return {};
   const panelSwitch = record.panelSwitch;
   const pinToSidebar = record.pinToSidebar;
+  const colorScheme = record.colorScheme;
   return {
     ...(panelSwitch === 'switch' || panelSwitch === 'ask' ? { panelSwitch } : {}),
     ...(typeof pinToSidebar === 'boolean' ? { pinToSidebar } : {}),
+    ...(colorScheme === 'cn' || colorScheme === 'intl' ? { colorScheme } : {}),
   };
 }
 

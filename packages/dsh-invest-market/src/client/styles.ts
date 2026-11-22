@@ -30,8 +30,8 @@ export const MARKET_CSS = `
 .dsh-invest-market-settings,
 .dsh-invest-market-settings-backdrop,
 .dsh-invest-market-etf-detail {
-  --market-up: var(--dsw-alias-state-error-primary, #f6465d);
-  --market-down: var(--dsw-alias-state-success-primary, #0ecb81);
+  --market-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
+  --market-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
   --market-text: var(--dsw-alias-label-primary, #1f1f1f);
   --market-text-soft: var(--dsw-alias-label-secondary, #606060);
   --market-muted: var(--dsw-alias-label-tertiary, #8a8f98);

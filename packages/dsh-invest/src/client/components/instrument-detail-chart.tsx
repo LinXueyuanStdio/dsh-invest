@@ -29,7 +29,7 @@
  * @module dsh-invest/client/components/instrument-detail-chart
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { DataProvider, NativeIndicatorInfo, OHLCV, VelaTheme } from '@luxalgo/vela';
 import type { WidgetContext } from '@luxalgo/vela/plugin';
 import { describeError } from '../../shared/errors.ts';
@@ -37,6 +37,8 @@ import { venueTimeframesOf } from '../chart/venue-timeframes.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
 import { marketIdentityOfKey } from '../chart/venue-market.ts';
 import { readDocumentTheme, type VelaThemeName } from '../chart/theme.ts';
+import { currentColorScheme, subscribeColorScheme, upDownColorsOf } from '../color-scheme.ts';
+import { stripWorkspaceThemeEchoes } from '../chart/config-theme.ts';
 import { ensureVelaLocales, velaLocaleOf } from '../chart/vela-locale.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
@@ -403,7 +405,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
    * 先套数据库里的 state(指标/画线/图表设置/可视窗口),再覆盖 favorites。
    */
   try {
-    if (options.initialState !== undefined) workspace.applyState(options.initialState);
+    if (options.initialState !== undefined) workspace.applyState(stripWorkspaceThemeEchoes(options.initialState));
   } catch { /* 坏 state 丢掉,图仍然能开 */ }
   const favorites = options.favoriteTimeframes ?? options.timeframes;
   if (favorites !== undefined && favorites.length > 0) {
@@ -500,7 +502,7 @@ async function createVelaChart(container: HTMLElement, options: DetailChartOptio
     if (terminal === undefined) report('ready');
   }).catch(() => { /* provider 已经报过 */ });
   const offState = workspace.on('state:changed', () => {
-    options.onStateChange?.(workspace.getState());
+    options.onStateChange?.(stripWorkspaceThemeEchoes(workspace.getState()));
   });
   const offMarket = chart.on('market:changed', ({ timeframe }) => {
     options.onTimeframeChange?.(timeframe);
@@ -615,6 +617,15 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
   const mountedRef = useRef(true);
   const localeRef = useRef(locale);
   localeRef.current = locale;
+  /*
+   * 没显式给颜色时跟随页级涨跌配色。显式颜色来自主图(自选/图表 tab 里用户
+   * 也能在 Vela 设置里改蜡烛色),那条路径优先 —— 详情页不该覆盖一张已经上过色
+   * 的图。
+   */
+  const scheme = useSyncExternalStore(subscribeColorScheme, currentColorScheme, currentColorScheme);
+  const schemeColors = upDownColorsOf(scheme);
+  const upColor = props.upColor ?? schemeColors.up;
+  const downColor = props.downColor ?? schemeColors.down;
 
   const parsed = parseDetailSymbol(symbol);
   // 详情图表状态:每个 `venue:ticker` 一行;失败/没有都不挡图,走默认状态。
@@ -730,8 +741,8 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
           ...(savedState === undefined ? {} : { initialState: savedState }),
           theme: readDocumentTheme(),
           locale: localeRef.current,
-          ...(props.upColor === undefined ? {} : { upColor: props.upColor }),
-          ...(props.downColor === undefined ? {} : { downColor: props.downColor }),
+          upColor,
+          downColor,
           mobile: props.mobile === true,
           onStatus,
           onTimeframeChange: (next) => {
@@ -808,8 +819,8 @@ export function InstrumentDetailChart(props: InstrumentDetailChartProps): ReactE
 
   // 颜色变化只改渲染配置,不重建图。
   useEffect(() => {
-    chartRef.current?.setColors?.(props.upColor, props.downColor);
-  }, [props.upColor, props.downColor]);
+    chartRef.current?.setColors?.(upColor, downColor);
+  }, [upColor, downColor]);
 
   useEffect(() => {
     chartRef.current?.setLocale?.(locale);

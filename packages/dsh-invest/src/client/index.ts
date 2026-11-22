@@ -72,6 +72,7 @@ import { installPathReveal, revealInstalledPath } from './path-reveal.ts';
 import { setRequestLocale } from './session.ts';
 import { configFormsFaceOf, entrySeated, localeFaceOf, slotsOf, tabTypeSeated } from './services.ts';
 import { createInvestSettings, type InvestSettingsStore } from './settings.ts';
+import { applyColorScheme, clearColorScheme, resolveColorScheme } from './color-scheme.ts';
 import { getShell, mountShell } from './shell.ts';
 import { adoptLandingPath } from './landing.ts';
 import { createOnboardingApi } from './onboarding-api.ts';
@@ -180,6 +181,23 @@ export function apply(ctx: ClientCtx): void {
    * 选择冻死 —— 用户可能在设置页里随时改。
    */
   const settings = createInvestSettings();
+
+  /*
+   * 涨跌配色要**在壳挂载前**就写到根元素:壳里的图表、下单面板与详情页都在
+   * 首帧读这两个变量。订阅本身只处理后续改动;偏好第一次到达(status → ready)
+   * 也会经由同一个回调落下去。
+   */
+  ctx.effect(() => {
+    const sync = (): void => {
+      applyColorScheme(resolveColorScheme(settings.getSnapshot().colorScheme));
+    };
+    sync();
+    const unsubscribe = settings.subscribe(sync);
+    return () => {
+      unsubscribe();
+      clearColorScheme();
+    };
+  }, 'dsh-invest: color scheme');
   const localeSource = createLocaleSource();
   /*
    * 插件页上的三块贡献(打开投资 / workbench 总览 / provider 行页)。它们是

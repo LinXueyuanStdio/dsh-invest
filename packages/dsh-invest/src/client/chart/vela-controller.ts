@@ -34,7 +34,7 @@
  * @module dsh-invest/client/chart/vela-controller
  */
 
-import { sharedBarStore } from '@luxalgo/vela';
+import { DARK_THEME, LIGHT_THEME, sharedBarStore, type VelaTheme } from '@luxalgo/vela';
 import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import type {
   DataProvider,
@@ -78,6 +78,7 @@ import {
   stripWorkspaceThemeEchoes,
   workspaceThemeNeutralJson,
 } from './config-theme.ts';
+import { subscribeColorScheme, upDownColorsOf } from '../color-scheme.ts';
 
 // 兼容既有调用点(chart-page 通过 `vela.readDocumentTheme()` 取主题)。
 export { readDocumentTheme, type VelaThemeName } from './theme.ts';
@@ -428,6 +429,8 @@ export function createVelaController(
   let unsubscribeActive: (() => void) | undefined;
   let unsubscribeCreated: (() => void) | undefined;
   let unsubscribeWorkspace: (() => void) | undefined;
+  /** 涨跌配色变化 → 重推主题;`destroy` 时撤掉。 */
+  let unsubscribeColorScheme: (() => void) | undefined;
   /** 顶栏/状态栏的显示名适配器(没给解析器时 undefined)。 */
   let symbolLabels: SymbolLabels | undefined;
   /** 标的搜索弹窗(首次打开时惰性创建)。 */
@@ -641,7 +644,21 @@ export function createVelaController(
   function applyTheme(next: VelaThemeName): void {
     if (next === currentTheme) return;
     currentTheme = next;
-    workspace?.setTheme(next);
+    workspace?.setTheme(themeOf(next));
+  }
+
+  /**
+   * 宿主深浅色 + 用户选的涨跌色。
+   *
+   * 只给 `upColor/downColor` 选项不够:当前价线、成交量等仍从 theme 取色。
+   * 把两个语义色盖进完整主题对象,一次 `setTheme` 让整张图(含图表钱与底栏
+   * 的 `--vela-*` 令牌)一起跟随;明暗面仍由 Vela 的内置主题提供。
+   * @param name - `dark` / `light`。
+   * @returns 可交给 workspace 的主题对象。
+   */
+  function themeOf(name: VelaThemeName): VelaTheme {
+    const colors = upDownColorsOf();
+    return { ...(name === 'dark' ? DARK_THEME : LIGHT_THEME), upColor: colors.up, downColor: colors.down };
   }
 
   /** 跟随 `document.body` 的深色属性;disconnect 交给 `destroy`。 */
@@ -847,7 +864,7 @@ export function createVelaController(
          * `boot.timezone` 覆盖这一项，所以不会改掉用户存过的选择。
          */
         timezone: defaultChartTimezone(),
-        theme: options.theme,
+        theme: themeOf(options.theme),
         // 界面文案/数字/日期/交易日历都按这个标签走;不传就是 Vela 的英文缺省。
         locale: velaLocaleOf(currentLocale),
         /*
@@ -865,6 +882,11 @@ export function createVelaController(
           ? {}
           : { visibleRange: options.visibleRange }),
       });
+      /*
+       * 配色是页级偏好,图可以开很多张:每张图订阅同一条源,切一次色一起跟随。
+       * 回调在 workspace 还没建好时也不会触发(订阅在构造之后才登记)。
+       */
+      unsubscribeColorScheme = subscribeColorScheme(() => { workspace?.setTheme(themeOf(currentTheme)); });
       // 单图/多图都以 active cell 为端口的作用对象;`c1` 只是首个槽位的名字。
       cell = workspace.active ?? workspace.cell(CELL_ID)!;
       /*
@@ -1217,6 +1239,8 @@ export function createVelaController(
       disposeDrawTools = undefined;
       drawToolsActionId = undefined;
       root = undefined;
+      unsubscribeColorScheme?.();
+      unsubscribeColorScheme = undefined;
       workspace?.destroy();
       workspace = undefined;
       cell = undefined;

@@ -426,11 +426,12 @@ describe('交易页视觉与可访问性样式', () => {
   test('flat 盈亏用中性色,不是涨/跌色', () => {
     const flat = /\.dsh-invest-strategy-pnl\[data-tone='flat'\]\s*\{([^}]*)\}/.exec(STYLE_TEXT)?.[1] ?? '';
     expect(flat).toContain('label-secondary');
-    expect(flat).not.toContain('state-success');
-    expect(flat).not.toContain('state-error');
-    // 反向夹具:up/down 确实各自用涨/跌色,否则上面那条「不是」可能恒真。
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-pnl\[data-tone='up'\]\s*\{[^}]*state-success/);
-    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-pnl\[data-tone='down'\]\s*\{[^}]*state-error/);
+    expect(flat).not.toContain('dsh-invest-up');
+    expect(flat).not.toContain('dsh-invest-down');
+    // 反向夹具:up/down 确实各自用涨/跌语义色(由「红涨绿跌」偏好决定具体色值),
+    // 否则上面那条「不是」可能恒真。
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-pnl\[data-tone='up'\]\s*\{[^}]*var\(--dsh-invest-up/);
+    expect(STYLE_TEXT).toMatch(/\.dsh-invest-strategy-pnl\[data-tone='down'\]\s*\{[^}]*var\(--dsh-invest-down/);
   });
 });
 

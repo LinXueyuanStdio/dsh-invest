@@ -2321,8 +2321,8 @@ const CSS = `
   --dsh-order-border-soft: var(--vela-border, var(--dsw-alias-border-l1, #e3e3e3));
   --dsh-order-hover: var(--vela-hover, var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06)));
   --dsh-order-accent: var(--vela-highlight, var(--dsw-alias-state-warn-label, #b8860b));
-  --dsh-order-up: #0ecb81;
-  --dsh-order-down: #f6465d;
+  --dsh-order-up: var(--dsh-invest-up, #f6465d);
+  --dsh-order-down: var(--dsh-invest-down, #0ecb81);
   --dsh-order-radius: 8px;
   container-type: inline-size;
   border-left-color: var(--dsh-order-border-soft);
@@ -5873,11 +5873,11 @@ const CSS = `
 }
 
 .dsh-invest-session-account-option-pnl[data-tone='up'] {
-  color: var(--dsw-alias-state-success-primary, #067647);
+  color: var(--dsh-invest-up, #f6465d);
 }
 
 .dsh-invest-session-account-option-pnl[data-tone='down'] {
-  color: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsh-invest-down, #0ecb81);
 }
 
 .dsh-invest-session-account-option[data-current='true'] .dsh-invest-session-account-option-copy strong {
@@ -5934,11 +5934,11 @@ const CSS = `
 }
 
 .dsh-invest-session-kpi-dot[data-tone='up'] {
-  background: var(--dsw-alias-state-success-primary, #067647);
+  background: var(--dsh-invest-up, #f6465d);
 }
 
 .dsh-invest-session-kpi-dot[data-tone='down'] {
-  background: var(--dsw-alias-state-error-primary, #b42318);
+  background: var(--dsh-invest-down, #0ecb81);
 }
 
 .dsh-invest-session-kpi-value {
@@ -5960,12 +5960,12 @@ const CSS = `
 
 .dsh-invest-session-kpi-value[data-tone='up'],
 .dsh-invest-session-table [data-tone='up'] {
-  color: var(--dsw-alias-state-success-primary, #067647);
+  color: var(--dsh-invest-up, #f6465d);
 }
 
 .dsh-invest-session-kpi-value[data-tone='down'],
 .dsh-invest-session-table [data-tone='down'] {
-  color: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsh-invest-down, #0ecb81);
 }
 
 /*
@@ -5973,19 +5973,19 @@ const CSS = `
  * 全绿的标签会让「哪一行是数字」消失。
  */
 .dsh-invest-session-kpi[data-tone='up'] .dsh-invest-session-kpi-icon {
-  color: var(--dsw-alias-state-success-primary, #067647);
+  color: var(--dsh-invest-up, #f6465d);
 }
 
 .dsh-invest-session-kpi[data-tone='down'] .dsh-invest-session-kpi-icon {
-  color: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsh-invest-down, #0ecb81);
 }
 
 .dsh-invest-session-kpi-sub[data-tone='up'] {
-  color: var(--dsw-alias-state-success-primary, #067647);
+  color: var(--dsh-invest-up, #f6465d);
 }
 
 .dsh-invest-session-kpi-sub[data-tone='down'] {
-  color: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsh-invest-down, #0ecb81);
 }
 
 /*
@@ -6022,11 +6022,11 @@ const CSS = `
 }
 
 .dsh-invest-session-equity-delta[data-tone='up'] {
-  color: var(--dsw-alias-state-success-primary, #067647);
+  color: var(--dsh-invest-up, #f6465d);
 }
 
 .dsh-invest-session-equity-delta[data-tone='down'] {
-  color: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsh-invest-down, #0ecb81);
 }
 
 /* 右上角的自适应按钮:只做一件事,把视口拉回第一个点到最新点。 */
@@ -6562,11 +6562,11 @@ const CSS = `
 }
 
 .dsh-invest-decision-rows dd[data-tone='up'] {
-  color: var(--dsw-alias-state-success-primary, #067647);
+  color: var(--dsh-invest-up, #f6465d);
 }
 
 .dsh-invest-decision-rows dd[data-tone='down'] {
-  color: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsh-invest-down, #0ecb81);
 }
 
 .dsh-invest-decision-actions {
@@ -6978,11 +6978,11 @@ const CSS = `
 }
 
 .dsh-invest-backtest-result [data-tone='up'] {
-  color: var(--dsw-alias-state-success-primary, #067647);
+  color: var(--dsh-invest-up, #f6465d);
 }
 
 .dsh-invest-backtest-result [data-tone='down'] {
-  color: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsh-invest-down, #0ecb81);
 }
 
 .dsh-invest-session-modes {
@@ -8575,11 +8575,11 @@ const CSS = `
 }
 
 .dsh-invest-strategy-pnl[data-tone='up'] {
-  color: var(--dsw-alias-state-success-primary, #067647);
+  color: var(--dsh-invest-up, #f6465d);
 }
 
 .dsh-invest-strategy-pnl[data-tone='down'] {
-  color: var(--dsw-alias-state-error-primary, #b42318);
+  color: var(--dsh-invest-down, #0ecb81);
 }
 
 .dsh-invest-strategy-pnl[data-tone='flat'] {
@@ -14291,8 +14291,8 @@ const CSS = `
 }
 
 .dsh-invest-stock-detail {
-  --dsh-detail-up: #0ecb81;
-  --dsh-detail-down: #f6465d;
+  --dsh-detail-up: var(--dsh-invest-up, #f6465d);
+  --dsh-detail-down: var(--dsh-invest-down, #0ecb81);
   container-type: inline-size;
   box-sizing: border-box;
   display: flex;
@@ -15656,8 +15656,8 @@ const CSS = `
  * 一个 variant 类,不按宽度分支渲染 —— 同一份 DOM 在窄栏里收紧,不 remount。
  */
 .dsh-invest-instrument-detail {
-  --dsh-detail-up: #0ecb81;
-  --dsh-detail-down: #f6465d;
+  --dsh-detail-up: var(--dsh-invest-up, #f6465d);
+  --dsh-detail-down: var(--dsh-invest-down, #0ecb81);
   container: dsh-invest-instrument / inline-size;
   box-sizing: border-box;
   display: flex;
