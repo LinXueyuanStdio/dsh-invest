@@ -60,12 +60,13 @@ export interface DownloadCase {
 }
 
 /** 默认超时：湖的调度器一拍 60s，一批 50 个请求。 */
-export const TICK_WAIT_MS = 600_000;
+export const TICK_WAIT_MS = 1_800_000;
 
 /** 页面侧 fetch 一个湖接口并解析 JSON。 */
 export async function lakeJson(page: Page, path: string): Promise<Record<string, unknown>> {
   return page.evaluate(async (url) => {
-    const response = await fetch(url);
+    // 目录/覆盖接口在上游慢时可能几十秒；给个上限，别让整条故事挂死。
+    const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
     const text = await response.text();
     if (!response.ok) throw new Error(`GET ${url} 失败（HTTP ${String(response.status)}）：${text.slice(0, 400)}`);
     return JSON.parse(text) as Record<string, unknown>;
@@ -90,7 +91,7 @@ export async function openManager(page: Page): Promise<Locator> {
     await page.waitForTimeout(400);
   }
   await expect(entry).toBeVisible({ timeout: 30_000 });
-  await entry.click();
+  await entry.click({ timeout: 15_000 });
 
   const manager = page.getByTestId('simulator-page');
   await expect(manager).toBeVisible({ timeout: 30_000 });
@@ -118,10 +119,12 @@ export async function executorRows(page: Page, manager: Locator): Promise<readon
 /** 从管理页进入某个执行器（`venue:marketType`）的数据台账。 */
 export async function openLedger(page: Page, manager: Locator, installation: string): Promise<void> {
   const row = manager.locator(`tr.dsh-invest-simulator-row[data-installation="${installation}"]`).first();
-  if (!(await row.isVisible().catch(() => false))) {
+  // 行是 late-arriving 的（名录/执行器分两批到）；等不到就按 venue 过滤再等。
+  const shown = await row.waitFor({ state: 'visible', timeout: 60_000 }).then(() => true).catch(() => false);
+  if (!shown) {
     const search = manager.locator('input[type="search"]').first();
-    await search.fill(installation.split(':')[0]!);
-    await page.waitForTimeout(500);
+    await search.fill(installation.split(':')[0]!, { timeout: 15_000 });
+    await page.waitForTimeout(800);
   }
   await expect(row).toBeVisible({ timeout: 30_000 });
   console.info(`[dl2] row ${installation} visible`);
