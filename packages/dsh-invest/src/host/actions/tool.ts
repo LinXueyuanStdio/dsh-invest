@@ -14,6 +14,7 @@ import {
   type ActionErrorCode,
   type ActionResult,
   type ActionRunContext,
+  type InvestActionInfo,
 } from '../../shared/actions.ts';
 import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import type { ActionManifest, Broker, EnsurePageOutcome } from './broker.ts';
@@ -103,10 +104,21 @@ export interface InvestActionArgs {
 /** 工具名 —— 面向 agent 的常量,改它等于换接口。 */
 export const TOOL_NAME = 'invest_action';
 
-/** 工具描述。写死「先 list_actions」,因为能力只能从清单里发现。 */
+/**
+ * 工具描述。
+ *
+ * `name` 里混着两类东西:**元操作**(发现/查看)与**正常动作**(真正做事)。不把这条
+ * 说清,模型会以为 `view_action` 是某个业务动作,或者反过来去猜业务动作的参数。
+ * 所以描述按「元操作 → 正常动作 → 执行面/失败」三段写,并且只承诺清单里能查到的东西。
+ */
 export const TOOL_DESCRIPTION =
-  '调用 dsh-invest 的一个动作。先用 {"name":"list_actions"} 查看动作、参数 schema 与可用路径(清单很长时用 {"name":"list_actions","args":{"query":"detail"}} 按名称/标题过滤) —— 它会自动打开 dsh-invest 面板(可用 auto_open_path 指定停在哪个页面),再调用具体动作。'
-  + '除截图这类必须在页面里渲染的动作外,其余动作都在后台执行,不需要把面板开到前台;结果的展示面只是建议,用户打开界面就能看到。';
+  '调用 dsh-invest 的一个动作或元操作。name 分两种:\n'
+  + '1) 元操作(只用于发现和查看,不执行具体动作):\n'
+  + '· list_actions —— 列出动作名、标题、执行侧与参数 schema;调用它会把面板摆到前台。清单很长时用 args.query 按名称/标题过滤;args.auto_open_path 可把面板停在指定页面(chart = 图表, watchlist = 自选, strategy = 策略;插件页用自己的 id)。\n'
+  + '· view_action —— 读一个动作的完整定义与调用示例;args.name 是动作名(例如 chart.run_script)。清单被压缩时用它读单条参数 schema。\n'
+  + '2) 其余任何 name 都是正常动作调用:args 按该动作的 args schema 填,先 list_actions / view_action 查清楚,不要猜参数名。\n'
+  + '除截图这类必须在页面里渲染的动作外,动作都在后台执行,不需要把面板开到前台;结果的展示页只是建议,用户打开界面就能看到。\n'
+  + '失败返回「失败(码):说明」:bad-args / action-unknown 按提示修正后重试;client-unavailable / blocked-session 不要连环重试。';
 
 /** 每个失败码的一句人话。类型保证封闭集合里一个都不缺。 */
 const FAILURE_LINES: Readonly<Record<ActionErrorCode, string>> = {
@@ -248,7 +260,89 @@ export async function invoke(
       result: { reminder: autoOpenReminder(target, ensured), ...bounded },
     };
   }
+  if (input.name === 'view_action') {
+    /*
+     * 单条动作的**完整定义**。与 `list_actions` 共用同一份运行期清单 —— 任何
+     * 另建一张目录的写法都会在「清单有、定义没有」时让模型以为动作不存在。
+     *
+     * 客户端动作只在页面 ready 后自报,所以面板没开时这里查不到它们。失败信息
+     * 必须把这条说清楚,否则 `action-unknown` 会被读成「这个动作根本不存在」,
+     * 而模型接下来会去发明一个替代动作。
+     */
+    const requested = args?.name;
+    const target = typeof requested === 'string' ? requested.trim() : '';
+    if (target === '') {
+      return failure('bad-args', 'view_action 需要一个动作名,例如 {"name":"view_action","args":{"name":"chart.run_script"}}');
+    }
+    const manifest = broker.manifest(context);
+    const action = manifest.actions.find((item) => item.name === target);
+    if (action === undefined) {
+      const clientHint = manifest.client.connected && manifest.client.path === undefined
+        ? '该页面还没就绪,客户端动作此刻不在清单里;先调 list_actions 把面板打开后再查'
+        : '先调 list_actions 查看可用动作名';
+      return failure('action-unknown', `清单里没有这个动作:${target};${clientHint}`);
+    }
+    return { ok: true, result: actionDetailOf(action) };
+  }
   return broker.dispatch(input.name, args ?? {}, context ?? {});
+}
+
+/**
+ * 单个动作的完整定义,附一个按参数 schema 生成的调用示例。
+ *
+ * 示例只覆盖顶层 `required`:再往下猜就会造出一个看起来能跑、实际参数不对的
+ * 调用。`view_action` 的用途是把**真实 schema** 交出去,不是替模型编参数。
+ * @param action - 清单里的动作元数据。
+ * @returns 可直接渲染的定义对象。
+ */
+export function actionDetailOf(action: InvestActionInfo): Record<string, unknown> {
+  const exampleArgs = exampleArgsOf(action.args);
+  return {
+    ...action,
+    ...(exampleArgs === undefined ? {} : { example: { name: action.name, args: exampleArgs } }),
+  };
+}
+
+/**
+ * 按 schema 的顶层 required 生成参数示例。
+ * @param schema - 动作的 args schema。
+ * @returns 示例参数;没有 required 时 undefined(不编造一个空示例)。
+ */
+function exampleArgsOf(schema: Record<string, unknown>): Record<string, unknown> | undefined {
+  const required = schema['required'];
+  if (!Array.isArray(required) || required.length === 0) return undefined;
+  const properties = schema['properties'];
+  const table = typeof properties === 'object' && properties !== null && !Array.isArray(properties)
+    ? properties as Record<string, unknown>
+    : {};
+  const args: Record<string, unknown> = {};
+  for (const key of required) {
+    if (typeof key !== 'string' || key === '') continue;
+    args[key] = placeholderOf(table[key]);
+  }
+  return Object.keys(args).length === 0 ? undefined : args;
+}
+
+/**
+ * 一个字段的占位值。
+ * @param property - 字段 schema。
+ * @returns 默认值、枚举首项或按类型给的占位。
+ */
+function placeholderOf(property: unknown): unknown {
+  if (typeof property !== 'object' || property === null || Array.isArray(property)) return '<value>';
+  const schema = property as Record<string, unknown>;
+  if (schema['default'] !== undefined) return schema['default'];
+  const values = schema['enum'];
+  if (Array.isArray(values) && values.length > 0) return values[0];
+  switch (schema['type']) {
+    case 'string': return '<string>';
+    case 'number':
+    case 'integer': return 0;
+    case 'boolean': return false;
+    case 'array': return [];
+    case 'object': return {};
+    default: return '<value>';
+  }
 }
 
 /** 普通结果正文最多带这么多字符;再长就截断,别把一次动作撑满模型上下文。 */
@@ -276,7 +370,8 @@ function compactManifest(manifest: ActionManifest): Record<string, unknown> {
       ...(action.displayAt === undefined ? {} : { displayAt: action.displayAt }),
     })),
     hint: '清单超出单次渲染预算:上面只有动作名/标题/执行侧。'
-      + '用 {"name":"list_actions","args":{"query":"<关键词>"}} 读某一组的参数 schema。',
+      + '用 {"name":"list_actions","args":{"query":"<关键词>"}} 读某一组的参数 schema,'
+      + '或用 {"name":"view_action","args":{"name":"<动作名>"}} 读单条。',
   };
 }
 
@@ -358,6 +453,18 @@ function isListActionsCall(args: unknown): boolean {
   return typeof args === 'object'
     && args !== null
     && (args as { name?: unknown }).name === 'list_actions';
+}
+
+/**
+ * 这个工具调用是不是单条定义。
+ *
+ * 它走清单那一档预算:结果里是**完整**参数 schema,按普通动作的 4000 字符截断,
+ * 等于一边说「给你看定义」一边把定义截掉。
+ */
+function isViewActionCall(args: unknown): boolean {
+  return typeof args === 'object'
+    && args !== null
+    && (args as { name?: unknown }).name === 'view_action';
 }
 
 /**
@@ -462,10 +569,13 @@ export function registerInvestActionTool(
       type: 'object',
       required: ['name'],
       properties: {
-        name: { type: 'string', description: '动作名,例如 chart.run_script' },
+        name: {
+          type: 'string',
+          description: '动作名或元操作名:list_actions(列清单)、view_action(看单条定义)、或清单里的具体动作名(例如 chart.run_script)',
+        },
         args: {
           type: 'object',
-          description: '动作参数,缺省为空对象;list_actions 可带 auto_open_path 指定面板停在哪个页面,或带 query 按名称/标题过滤清单',
+          description: '动作参数,缺省为空对象。元操作参数:list_actions 用 query / auto_open_path;view_action 用 name。具体动作按其 args schema 填',
           properties: {
             auto_open_path: {
               type: 'string',
@@ -474,6 +584,10 @@ export function registerInvestActionTool(
             query: {
               type: 'string',
               description: '仅 list_actions:按动作名/标题的子串过滤(如 detail / download / trade)',
+            },
+            name: {
+              type: 'string',
+              description: '仅 view_action:要查看的动作名(例如 chart.run_script)',
             },
           },
         },
@@ -487,7 +601,7 @@ export function registerInvestActionTool(
           type: 'text',
           text: renderResult(
             value as ActionResult,
-            isListActionsCall(args) ? MAX_MANIFEST_CHARS : MAX_RESULT_CHARS,
+            isListActionsCall(args) || isViewActionCall(args) ? MAX_MANIFEST_CHARS : MAX_RESULT_CHARS,
           ),
         },
       ],

@@ -253,6 +253,55 @@ describe('dispatch:宿主动作', () => {
   });
 });
 
+describe('reveal(成功之后自动展示视图)', () => {
+  const VIEW = {
+    kind: 'executor-session',
+    params: { executorSessionId: 'es_1' },
+    title: '会话一',
+  };
+
+  test('动作成功后推一条 notifyView,带上调用方会话', async () => {
+    const notifyView = vi.fn();
+    const broker = makeBroker({
+      hostActions: [hostAction('session.create', { class: 'display', reveal: () => VIEW })],
+      face: face({ notifyView }),
+    });
+    expect(await broker.dispatch('session.create', {}, { sessionId: 'A' })).toMatchObject({ ok: true });
+    expect(notifyView).toHaveBeenCalledWith('A', VIEW);
+  });
+
+  test('没有 reveal / 动作失败 / kind 为空时都不推', async () => {
+    const notifyView = vi.fn();
+    const broker = makeBroker({
+      hostActions: [
+        hostAction('plain.action'),
+        hostAction('boom.action', { reveal: () => VIEW, run: async () => { throw new Error('boom'); } }),
+        hostAction('empty.action', { reveal: () => ({ kind: '', params: {} }) }),
+      ],
+      face: face({ notifyView }),
+    });
+    expect(await broker.dispatch('plain.action', {})).toMatchObject({ ok: true });
+    expectCode(await broker.dispatch('boom.action', {}), 'script-error');
+    expect(await broker.dispatch('empty.action', {})).toMatchObject({ ok: true });
+    expect(notifyView).not.toHaveBeenCalled();
+  });
+
+  test('reveal 抛错或推送抛错都不改写一次成功的动作', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => { /* 静音 */ });
+    const broker = makeBroker({
+      hostActions: [
+        hostAction('throw.reveal', { reveal: () => { throw new Error('reveal bug'); } }),
+        hostAction('throw.notify', { reveal: () => VIEW }),
+      ],
+      face: face({
+        notifyView: () => { throw new Error('socket gone'); },
+      }),
+    });
+    await expect(broker.dispatch('throw.reveal', {})).resolves.toMatchObject({ ok: true });
+    await expect(broker.dispatch('throw.notify', {})).resolves.toMatchObject({ ok: true });
+  });
+});
+
 describe('dispatch:客户端动作已就绪', () => {
   test('已停在目标路径时直接下发,默认超时 20s', async () => {
     const request = vi.fn(async () => ({ ok: true, result: { revision: 1 } }) as ActionResult);

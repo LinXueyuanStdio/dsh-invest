@@ -7,6 +7,14 @@
 
 ### Added
 
+- **`invest_action` 的两个元操作**：`list_actions` 列清单；`view_action`
+  （`{"name":"view_action","args":{"name":"<动作名>"}}`）读单条动作的完整定义与
+  调用示例。工具描述按「元操作 / 正常动作调用」两段重写，`args` 里补齐两者的参数。
+- **创建执行会话后自动打开整页**：`session.create` / `executor.create` 成功后，
+  宿主向本会话的前端推一条 `view` 帧；页面栈压入该执行会话（复用入场动画），
+  面板关着时顺带展开右侧栏。它只是建议：没有页面、页面属于别的会话、旧客户端
+  不认这条帧，都静默丢弃，动作本身照常成功。
+
 - **场景化 provider 选择（v1）**：应用插件声明场景（id / 载荷版本 / `validate` /
   可选 `accept`·`order`·`budgetMs`），provider 自荐绑定；核心按
   `(scene, version, source)` 记样本到全局 `$DSH_HOME/invest/selection.sqlite`

@@ -21,6 +21,7 @@ import {
   type ActionRunContext,
   type InvestAction,
   type InvestActionInfo,
+  type ViewRequest,
 } from '../../shared/actions.ts';
 import type { IndicatorEngineInfo } from '../../shared/indicator/engine.ts';
 import { validateArgs } from './args.ts';
@@ -87,6 +88,14 @@ export interface ClientFace {
    * 所以代理不 await、也不把它的异常当成动作失败。
    */
   notifyDisplay?(sessionId: string | undefined, action: string): void;
+  /**
+   * 请该会话的页面自动展示一个视图(动作成功之后的建议)。
+   *
+   * 省略 = 这个部署没有前端能展示;通知是建议,发失败/没人收都不影响动作结果。
+   * @param sessionId - 调用方会话;省略 = 旧客户端的 legacy 页面。
+   * @param view - 页面 kind 与参数。
+   */
+  notifyView?(sessionId: string | undefined, view: ViewRequest): void;
 }
 
 /** 活动页面自报的会话归属;旧客户端没有这两项。 */
@@ -334,6 +343,21 @@ export function createBroker(deps: BrokerDeps): Broker {
             client?.notifyDisplay?.(sessionId, host.name);
           } catch (error) {
             warn(`推送 ${host.name} 的刷新通知失败:${String(error)}`);
+          }
+        }
+        /*
+         * 「把结果摆到用户眼前」与「刷新已经画着的东西」是两件事:一个动作可以
+         * 同时要两者(创建会话既落盘、又该自动打开它的整页),也可以只要后者。
+         * 所以 `reveal` 独立于 `class` 判断,而且同样只是建议 —— 抛错只记一条告警。
+         */
+        if (result.ok && host.reveal !== undefined) {
+          try {
+            const view = host.reveal(result.result, context ?? {});
+            if (view !== undefined && typeof view.kind === 'string' && view.kind !== '') {
+              client?.notifyView?.(sessionId, view);
+            }
+          } catch (error) {
+            warn(`推送 ${host.name} 的展示请求失败:${String(error)}`);
           }
         }
         return result;

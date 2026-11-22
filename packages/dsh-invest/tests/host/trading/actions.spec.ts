@@ -370,7 +370,25 @@ it('routes paper/live session.create and start to the JSONL callbacks', async ()
     createNewExecutorSession: created as never,
     isNewExecutorSession: isNew,
   });
-  broker = createBroker({ hostActions: registry, clientActions: () => [], indicatorEngines: () => [] });
+  /*
+   * 新会话创建成功后要自动打开它的整页：这条断言把「动作结果 → 前端视图请求」
+   * 接在真实的动作注册上，而不是只测 helper。
+   */
+  const notifyView = vi.fn();
+  broker = createBroker({
+    hostActions: registry, clientActions: () => [], indicatorEngines: () => [],
+    client: {
+      connected: () => true,
+      paths: () => [],
+      readyPath: () => undefined,
+      actions: () => [],
+      indicatorEngines: () => [],
+      request: async () => ({ ok: true, result: null }),
+      navigate: () => {},
+      waitReady: async () => true,
+      notifyView,
+    },
+  });
 
   const reply = await broker.dispatch('session.create', {
     strategyId: 'pf1', name: '中文名', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }],
@@ -380,6 +398,10 @@ it('routes paper/live session.create and start to the JSONL callbacks', async ()
     strategyId: 'pf1', name: '中文名',
     execution: { kind: 'paper', accounts: [{ executorId: 'paper:binance:spot', initialCash: 1000 }] },
   }));
+  expect(notifyView).toHaveBeenCalledWith(undefined, {
+    kind: 'executor-session',
+    params: { executorSessionId: 'es_new' },
+  });
 
   const started = await broker.dispatch('session.start', { executorSessionId: 'es_new' }, {});
   expect(started.ok).toBe(true);

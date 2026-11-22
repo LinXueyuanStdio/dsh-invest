@@ -26,13 +26,26 @@ import type { IndicatorEngineInfo } from './indicator/engine.ts';
  * `display` 是「后台已经做完、前端顺手刷新一下」的通知:`action` 是刚跑完的
  * `display` 类动作名(见 `shared/actions.ts` 的 `ActionClass`)。它**不带文档** ——
  * 页面自己重读自己那张图,既不会认错图,也不会被一份过时的快照带偏。
+ *
+ * `view` 是「动作成功之后把结果摆到用户眼前」的建议(见 `ViewRequest`):`kind` 是
+ * 客户端页面栈的页面 kind,`params` 由那一页自己解释。它同样不带会话以外的状态,
+ * 而且只是建议 —— 页面不在、绑定的是别的会话、旧客户端不认,都静默丢弃。
+ * `sessionId` 让还没 ready 的页面也能判断这条帧是不是给自己的;给了就必须按绑定过滤。
  */
 export type HostFrame =
   | { ch: 'req'; id: string; action: string; args: unknown; deadlineMs?: number }
   | { ch: 'evt'; topic: 'doc'; revision: number; document: unknown }
   | { ch: 'evt'; topic: 'superseded' }
   | { ch: 'evt'; topic: 'navigate'; path: string; sessionId?: string }
-  | { ch: 'evt'; topic: 'display'; action: string };
+  | { ch: 'evt'; topic: 'display'; action: string }
+  | {
+      ch: 'evt';
+      topic: 'view';
+      kind: string;
+      params?: Readonly<Record<string, unknown>>;
+      title?: string;
+      sessionId?: string;
+    };
 
 /**
  * 客户端发给宿主的帧。
@@ -168,6 +181,24 @@ function parseHostEvent(value: Record<string, unknown>): HostFrame | undefined {
   if (value.topic === 'display') {
     if (typeof value.action !== 'string' || value.action === '') return undefined;
     return { ch: 'evt', topic: 'display', action: value.action };
+  }
+  if (value.topic === 'view') {
+    if (typeof value.kind !== 'string' || value.kind === '') return undefined;
+    const params = value.params;
+    if (params !== undefined && (typeof params !== 'object' || params === null || Array.isArray(params))) {
+      return undefined;
+    }
+    const title = optionalText(value.title);
+    const sessionId = optionalText(value.sessionId);
+    if (title === null || sessionId === null) return undefined;
+    return {
+      ch: 'evt',
+      topic: 'view',
+      kind: value.kind,
+      ...(params === undefined ? {} : { params: params as Readonly<Record<string, unknown>> }),
+      ...(title === undefined ? {} : { title }),
+      ...(sessionId === undefined ? {} : { sessionId }),
+    };
   }
   return undefined;
 }

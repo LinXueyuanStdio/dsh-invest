@@ -15,7 +15,7 @@
  * @module dsh-invest/client/channel/client
  */
 
-import type { ActionResult, InvestActionInfo } from '../../shared/actions.ts';
+import type { ActionResult, InvestActionInfo, ViewRequest } from '../../shared/actions.ts';
 import type { IndicatorEngineInfo } from '../../shared/indicator/engine.ts';
 import { describeError } from '../../shared/errors.ts';
 import { createLogger, type InvestLogger } from '../../shared/log.ts';
@@ -95,6 +95,15 @@ export interface ClientChannelOptions {
    * @param action - 刚执行完的动作名(例如 `chart.set_symbol`)。
    */
   onDisplay?(action: string): void;
+  /**
+   * 宿主请本页自动展示一个视图(动作成功之后的建议)。
+   *
+   * 页面壳负责按自己的会话绑定过滤;这条回调只负责把帧交出去。旧宿主不会发这种帧,
+   * 所以它永远可选。
+   * @param view - 页面 kind 与参数。
+   * @param sessionId - 帧里带的调用方会话(没带时 undefined)。
+   */
+  onView?(view: ViewRequest, sessionId?: string): void;
   /** 可注入的 socket 实现(测试用替身)。 */
   WebSocketImpl?: new (url: string) => WebSocketLike;
   /** 重连参数;缺省 500 ms → 30 s,±20% 抖动。 */
@@ -110,7 +119,7 @@ let lastEpoch = 0;
  * @returns 通道。
  */
 export function createClientChannel(options: ClientChannelOptions): ClientChannel {
-  const { url, onRequest, onNavigate, onSuperseded, onDocument, onDisplay, WebSocketImpl } = options;
+  const { url, onRequest, onNavigate, onSuperseded, onDocument, onDisplay, onView, WebSocketImpl } = options;
   const log = options.log ?? createLogger(undefined, 'dsh-invest');
   const baseMs = options.reconnect?.baseMs ?? 500;
   const maxMs = options.reconnect?.maxMs ?? 30_000;
@@ -218,6 +227,17 @@ export function createClientChannel(options: ClientChannelOptions): ClientChanne
     }
     if (frame.topic === 'display') {
       onDisplay?.(frame.action);
+      return;
+    }
+    if (frame.topic === 'view') {
+      onView?.(
+        {
+          kind: frame.kind,
+          ...(frame.params === undefined ? {} : { params: frame.params }),
+          ...(frame.title === undefined ? {} : { title: frame.title }),
+        },
+        frame.sessionId,
+      );
     }
   }
 

@@ -13,6 +13,7 @@ import type { ActionCall } from 'dsh-invest-executor';
 import type { ExecutorSessionApi } from 'dsh-invest-executor-api';
 import type { ActionRegistry } from '../../shared/actions/registry.ts';
 import type { ActionRunContext } from '../../shared/actions.ts';
+import { executorSessionViewOf } from './reveal.ts';
 
 export type ExecutorApiFor = (context?: ActionRunContext) => Promise<ExecutorSessionApi>;
 
@@ -78,6 +79,8 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
         strategyId: { type: 'string' },
       },
     },
+    // 建完就把整页摆到用户眼前:刚创建的会话正是他要看的东西。
+    reveal: executorSessionViewOf,
     run: async (args, context) => {
       const value = objectOf(args, 'args');
       const api = await apiFor(context);
