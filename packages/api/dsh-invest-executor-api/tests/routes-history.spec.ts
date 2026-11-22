@@ -26,5 +26,9 @@ describe('executor history route', () => {
     const bad = await routes({ method: 'GET', path: '/dsh-invest/executor-sessions/es_1/history' });
     expect(bad.status).toBe(400);
     expect(bad.ok).toBe(false);
+    const zeroTurns = await routes({ method: 'GET', path: '/dsh-invest/executor-sessions/es_1/history?beforeSeq=120&minTurns=0' });
+    expect(zeroTurns.status).toBe(400);
+    const oversizedMin = await routes({ method: 'GET', path: '/dsh-invest/executor-sessions/es_1/history?beforeSeq=120&minEvents=50&maxEvents=20' });
+    expect(oversizedMin.status).toBe(400);
   });
 });

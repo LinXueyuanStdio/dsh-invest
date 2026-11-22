@@ -17,6 +17,8 @@ export interface ExecutorHistorySnapshot {
   readonly hasMore: boolean;
   readonly totalEvents: number;
   readonly loadedEvents: number;
+  /** At least one incomplete window has been exposed; keep the start control visible. */
+  readonly historyWasPartial?: boolean;
   readonly status: ExecutorHistoryStatus;
   readonly error?: string;
 }
@@ -44,6 +46,12 @@ function mergeActivity(left: readonly ActivityEventView[], right: readonly Activ
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
 }
 
+function contiguousTail(activity: readonly ActivityEventView[]): readonly ActivityEventView[] {
+  let start = activity.length - 1;
+  while (start > 0 && (activity[start]?.seq ?? 0) === (activity[start - 1]?.seq ?? 0) + 1) start -= 1;
+  return activity.slice(Math.max(0, start));
+}
+
 function windowOf(view: Pick<ExecutorSessionView, 'activity' | 'history'>): Omit<ExecutorHistorySnapshot, 'status' | 'error'> {
   const history = view.history ?? DEFAULT_WINDOW;
   const activity = view.activity;
@@ -53,6 +61,7 @@ function windowOf(view: Pick<ExecutorSessionView, 'activity' | 'history'>): Omit
     hasMore: history.hasMore || (history.firstSeq || activity[0]?.seq || 0) > 1,
     totalEvents: Math.max(history.totalEvents, activity.at(-1)?.seq ?? 0),
     loadedEvents: activity.length,
+    historyWasPartial: history.hasMore || (history.firstSeq || activity[0]?.seq || 0) > 1,
   };
 }
 
@@ -121,6 +130,7 @@ export function createExecutorHistoryStore(options: ExecutorHistoryStoreOptions)
       hasMore: pending.hasMore,
       totalEvents: Math.max(current.totalEvents, pending.totalEvents, activity.at(-1)?.seq ?? 0),
       loadedEvents: activity.length,
+      historyWasPartial: current.historyWasPartial === true || pending.hasMore,
       status: 'idle',
       error: undefined,
     };
@@ -153,6 +163,22 @@ export function createExecutorHistoryStore(options: ExecutorHistoryStoreOptions)
         return;
       }
       const activity = mergeActivity(current.activity, view.activity);
+      const gapped = activity.some((event, index) => index > 0 && event.seq > (activity[index - 1]?.seq ?? event.seq) + 1);
+      if (gapped) {
+        const tail = contiguousTail(activity);
+        current = {
+          activity: tail,
+          firstSeq: tail[0]?.seq ?? 0,
+          hasMore: true,
+          totalEvents: Math.max(current.totalEvents, view.history?.totalEvents ?? 0, tail.at(-1)?.seq ?? 0),
+          loadedEvents: tail.length,
+          status: 'idle',
+          historyWasPartial: true,
+        };
+        pending = undefined;
+        notify();
+        return;
+      }
       const firstSeq = current.firstSeq > 0
         ? Math.min(current.firstSeq, view.history?.firstSeq ?? current.firstSeq)
         : (view.history?.firstSeq ?? activity[0]?.seq ?? 0);
@@ -164,6 +190,7 @@ export function createExecutorHistoryStore(options: ExecutorHistoryStoreOptions)
         hasMore: current.hasMore || view.history?.hasMore === true || firstSeq > 1,
         totalEvents,
         loadedEvents: activity.length,
+        historyWasPartial: current.historyWasPartial === true || view.history?.hasMore === true,
       });
     },
     loadOlder: (options = {}) => load(options.deferConsumption === true),

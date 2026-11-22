@@ -49,6 +49,21 @@ describe('executor history store', () => {
     expect(store.snapshot().activity[0]?.seq).toBe(140);
   });
 
+  it('detects a hole inside a merged tail and rebuilds from the contiguous tail', () => {
+    const store = createExecutorHistoryStore({
+      fetchPage: async () => ({ activity: [], firstSeq: 0, hasMore: false, totalEvents: 0, loadedEvents: 0, asOfSeq: 0 }),
+      initial: snapshotOf(activity(70, 120), { firstSeq: 70, hasMore: true, totalEvents: 120, loadedEvents: 51 }),
+    });
+    store.mergeView({
+      activity: [...activity(70, 120), { seq: 122, time: 122, type: 'clock/tick', data: {} }],
+      history: { firstSeq: 70, hasMore: false, totalEvents: 122, loadedEvents: 52 },
+      asOfSeq: 122,
+    });
+    expect(store.snapshot().activity.at(-1)?.seq).toBe(122);
+    expect(store.snapshot().activity[0]?.seq).toBe(122);
+    expect(store.snapshot().historyWasPartial).toBe(true);
+  });
+
   it('treats a no-progress page as an error, not exhaustion', async () => {
     const store = createExecutorHistoryStore({
       fetchPage: async () => ({
