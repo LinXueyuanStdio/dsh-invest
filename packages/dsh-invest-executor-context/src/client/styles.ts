@@ -895,21 +895,6 @@ export const DYNAMICS_CSS = `
   padding: 2px 0 2px 10px;
 }
 .dsh-invest-executor-context-act-note { margin: 2px 0; color: var(--act-dim); font-size: 11.5px; }
-.dsh-invest-executor-context-act-book {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(290px, 0.9fr);
-  gap: 20px;
-  align-items: start;
-}
-.dsh-invest-executor-context-act-index {
-  min-width: 0;
-  border-right: 1px solid var(--act-rule);
-  padding-right: 17px;
-}
-.dsh-invest-executor-context-act-book.is-empty-book .dsh-invest-executor-context-act-index {
-  border-right: 0;
-  padding-right: 0;
-}
 .dsh-invest-executor-context-act-tools {
   display: flex;
   align-items: center;
@@ -951,10 +936,7 @@ export const DYNAMICS_CSS = `
 .dsh-invest-executor-context-act-index-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  max-height: 560px;
-  overflow: auto;
-  padding-right: 3px;
+  gap: 8px;
 }
 .dsh-invest-executor-context-act-index-group { display: flex; flex-direction: column; }
 .dsh-invest-executor-context-act-index-group + .dsh-invest-executor-context-act-index-group {
@@ -975,27 +957,32 @@ export const DYNAMICS_CSS = `
   font-family: var(--act-mono);
   font-size: 10px;
 }
-.dsh-invest-executor-context-act-index-row {
+.dsh-invest-executor-context-act-catalog-item { border-bottom: 1px solid var(--act-rule); }
+.dsh-invest-executor-context-act-catalog-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "name side" "sub sub";
-  gap: 1px 10px;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
   border: 0;
-  border-bottom: 1px solid var(--act-rule);
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
-  padding: 6px 4px;
+  padding: 5px 4px;
   cursor: pointer;
 }
-.dsh-invest-executor-context-act-index-row:hover { background: var(--act-paper-2); }
-.dsh-invest-executor-context-act-index-row[aria-pressed="true"] {
-  background: var(--act-paper-2);
-  box-shadow: inset 2px 0 0 var(--act-warn);
+.dsh-invest-executor-context-act-catalog-row:hover,
+.dsh-invest-executor-context-act-catalog-row[aria-expanded="true"] { background: var(--act-paper-2); }
+.dsh-invest-executor-context-act-catalog-mark {
+  color: var(--ctx-text);
+  font-family: var(--act-mono);
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0.7;
+  text-align: center;
 }
-.dsh-invest-executor-context-act-index-name {
-  grid-area: name;
+.dsh-invest-executor-context-act-catalog-name {
   min-width: 0;
   overflow: hidden;
   font-family: var(--act-mono);
@@ -1003,49 +990,60 @@ export const DYNAMICS_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dsh-invest-executor-context-act-index-sub {
-  grid-area: sub;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--act-dim);
-  font-size: 11.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dsh-invest-executor-context-act-index-side { grid-area: side; color: var(--act-dim); font-size: 10px; }
-.dsh-invest-executor-context-act-spec {
+.dsh-invest-executor-context-act-catalog-side { color: var(--act-dim); font-size: 10px; white-space: nowrap; }
+.dsh-invest-executor-context-act-catalog-detail {
   display: flex;
   flex-direction: column;
+  gap: 9px;
+  background: var(--act-paper-2);
+  padding: 7px 10px 10px 26px;
+}
+.dsh-invest-executor-context-act-catalog-head {
+  display: flex;
+  align-items: baseline;
   gap: 10px;
-  min-width: 0;
-  position: sticky;
-  top: 8px;
+  flex-wrap: wrap;
 }
-.dsh-invest-executor-context-act-spec.is-empty {
-  border-left: 2px solid var(--act-rule);
-  color: var(--act-dim);
-  font-size: 12px;
-  padding-left: 12px;
-}
-.dsh-invest-executor-context-act-spec-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  border-bottom: 1px solid var(--act-rule);
-  padding-bottom: 7px;
-}
-.dsh-invest-executor-context-act-spec-head h4 {
-  margin: 0;
+.dsh-invest-executor-context-act-catalog-head strong {
   font-family: var(--act-serif);
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 500;
 }
-.dsh-invest-executor-context-act-spec-head code {
+.dsh-invest-executor-context-act-catalog-head code {
   color: var(--act-dim);
   font-family: var(--act-mono);
   font-size: 10.5px;
   word-break: break-all;
 }
+.dsh-invest-executor-context-act-params { display: flex; flex-direction: column; gap: 3px; }
+.dsh-invest-executor-context-act-param-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dsh-invest-executor-context-act-param-list { display: flex; flex-direction: column; }
+.dsh-invest-executor-context-act-param-row {
+  display: grid;
+  grid-template-columns: minmax(0, 150px) 64px 16px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  border-top: 1px solid var(--act-rule);
+  padding: 4px 0;
+  font-size: 11.5px;
+}
+.dsh-invest-executor-context-act-param-name {
+  overflow: hidden;
+  font-family: var(--act-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-invest-executor-context-act-param-type { color: var(--act-dim); font-family: var(--act-mono); font-size: 10.5px; }
+.dsh-invest-executor-context-act-param-req { color: var(--act-warn); font-size: 10.5px; }
+.dsh-invest-executor-context-act-param-req[data-required="false"] { color: var(--act-dim); }
+.dsh-invest-executor-context-act-param-desc { color: var(--act-dim); font-size: 11.5px; overflow-wrap: anywhere; }
 .dsh-invest-executor-context-act-loading { display: flex; flex-direction: column; gap: 6px; padding: 7px 0; }
 .dsh-invest-executor-context-act-loading i {
   display: block;
@@ -1150,7 +1148,7 @@ export const DYNAMICS_CSS = `
 .dsh-invest-executor-context-act-footnote { margin: 8px 0 0; color: var(--act-dim); font-size: 10.5px; }
 .dsh-invest-executor-context-act-button:focus-visible,
 .dsh-invest-executor-context-act-row:focus-visible,
-.dsh-invest-executor-context-act-index-row:focus-visible,
+.dsh-invest-executor-context-act-catalog-row:focus-visible,
 .dsh-invest-executor-context-act-filter:focus-visible,
 .dsh-invest-executor-context-act-entry-row:focus-visible,
 .dsh-invest-executor-context-act-text-button:focus-visible,
@@ -1160,16 +1158,7 @@ export const DYNAMICS_CSS = `
 }
 @container (max-width: 1000px) {
   .dsh-invest-executor-context-act-mast { grid-template-columns: minmax(0, 1fr) auto; }
-  .dsh-invest-executor-context-act-book { grid-template-columns: minmax(0, 1fr); }
-  .dsh-invest-executor-context-act-index-list { max-height: none; }
   .dsh-invest-executor-context-act-detail { grid-template-columns: minmax(0, 1fr); }
-  .dsh-invest-executor-context-act-index {
-    border-right: 0;
-    border-bottom: 1px solid var(--act-rule);
-    padding-right: 0;
-    padding-bottom: 10px;
-  }
-  .dsh-invest-executor-context-act-spec { position: static; }
 }
 @container (max-width: 720px) {
   .dsh-invest-executor-context-act-title { font-size: 28px; }
@@ -1183,8 +1172,10 @@ export const DYNAMICS_CSS = `
 @container (max-width: 520px) {
   .dsh-invest-executor-context-act-title { font-size: 24px; }
   .dsh-invest-executor-context-act-mast { gap: 10px; }
-  .dsh-invest-executor-context-act-index-list { max-height: none; }
   .dsh-invest-executor-context-act-entry-row { grid-template-columns: 56px 54px minmax(0, 1fr) auto; }
+  .dsh-invest-executor-context-act-catalog-detail { padding-left: 14px; }
+  .dsh-invest-executor-context-act-param-row { grid-template-columns: minmax(0, 100px) 52px 16px; }
+  .dsh-invest-executor-context-act-param-desc { grid-column: 1 / -1; }
   .dsh-invest-executor-context-act-entry-args { padding-left: 0; }
   .dsh-invest-executor-context-act-facts { flex-direction: column; gap: 6px; }
 }

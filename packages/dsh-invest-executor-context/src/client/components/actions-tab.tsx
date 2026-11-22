@@ -26,6 +26,7 @@ import {
   composeActionGroups,
   filterCatalog,
   filterTraces,
+  schemaParamsOf,
   type ComposeActionGroup,
 } from '../actions-model.ts';
 import type { LocaleHub } from '../i18n.ts';
@@ -275,6 +276,107 @@ function ComposeLedger({ groups, t }: { readonly groups: readonly ComposeActionG
   );
 }
 
+function CatalogDetail({ entry, t }: { readonly entry: ActionCatalogEntry; readonly t: Translate }): ReactElement {
+  const params = useMemo(() => schemaParamsOf(entry.args), [entry.args]);
+  const [jsonOpen, setJsonOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copy = (): void => {
+    if (entry.example === undefined) return;
+    void navigator.clipboard?.writeText(JSON.stringify(entry.example, null, 2)).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1_500);
+    }).catch(() => undefined);
+  };
+  return (
+    <div className="dsh-invest-executor-context-act-catalog-detail" data-catalog-detail>
+      <header className="dsh-invest-executor-context-act-catalog-head">
+        <strong>{entry.title}</strong>
+        <code>{entry.name}</code>
+      </header>
+      <dl className="dsh-invest-executor-context-act-facts dsh-invest-executor-context-act-definition">
+        <div>
+          <dt>{text(t, 'executor.actions.detail.side')}</dt>
+          <dd>{sideLabel(t, entry.side)}</dd>
+        </div>
+        {classLabel(t, entry.class) === undefined ? null : (
+          <div>
+            <dt>{text(t, 'executor.actions.detail.class')}</dt>
+            <dd>{classLabel(t, entry.class)}</dd>
+          </div>
+        )}
+        <div>
+          <dt>{text(t, 'executor.actions.detail.idempotency')}</dt>
+          <dd>{text(t, `executor.actions.${entry.idempotency}`)}</dd>
+        </div>
+        {entry.timeoutMs === undefined ? null : (
+          <div>
+            <dt>{text(t, 'executor.actions.detail.timeout')}</dt>
+            <dd>{entry.timeoutMs} ms</dd>
+          </div>
+        )}
+        {entry.autoOpen === undefined ? null : (
+          <div>
+            <dt>{text(t, 'executor.actions.detail.autoOpen')}</dt>
+            <dd>{entry.autoOpen}</dd>
+          </div>
+        )}
+        {entry.displayAt === undefined ? null : (
+          <div>
+            <dt>{text(t, 'executor.actions.detail.displayAt')}</dt>
+            <dd>{entry.displayAt}</dd>
+          </div>
+        )}
+      </dl>
+      <div className="dsh-invest-executor-context-act-params">
+        <div className="dsh-invest-executor-context-act-param-head">
+          <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.catalog.params')}</span>
+          <button
+            type="button"
+            className="dsh-invest-executor-context-act-text-button"
+            data-schema-toggle
+            aria-expanded={jsonOpen}
+            onClick={() => setJsonOpen((value) => !value)}
+          >
+            {text(t, jsonOpen ? 'executor.actions.catalog.hideJson' : 'executor.actions.catalog.showJson')}
+          </button>
+        </div>
+        {params.length === 0 ? (
+          <p className="dsh-invest-executor-context-act-note">{text(t, 'executor.actions.catalog.noParams')}</p>
+        ) : (
+          <div className="dsh-invest-executor-context-act-param-list">
+            {params.map((param) => (
+              <div key={param.name} className="dsh-invest-executor-context-act-param-row" data-catalog-param={param.name}>
+                <span className="dsh-invest-executor-context-act-param-name">{param.name}</span>
+                <span className="dsh-invest-executor-context-act-param-type">{param.type}</span>
+                <span
+                  className="dsh-invest-executor-context-act-param-req"
+                  data-required={param.required}
+                  title={param.required ? text(t, 'executor.actions.catalog.required') : undefined}
+                >
+                  {param.required ? '✓' : '·'}
+                </span>
+                <span className="dsh-invest-executor-context-act-param-desc">{param.description ?? ''}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {jsonOpen ? <pre className="dsh-invest-executor-context-act-pre" data-catalog-schema>{JSON.stringify(entry.args, null, 2)}</pre> : null}
+      </div>
+      {entry.example === undefined ? null : (
+        <div className="dsh-invest-executor-context-act-field">
+          <div className="dsh-invest-executor-context-act-field-head">
+            <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.detail.example')}</span>
+            <button type="button" className="dsh-invest-executor-context-act-text-button" data-copy onClick={copy}>
+              {copied ? text(t, 'executor.actions.detail.copied') : text(t, 'executor.actions.detail.copy')}
+            </button>
+          </div>
+          <pre className="dsh-invest-executor-context-act-pre" data-catalog-example>{JSON.stringify(entry.example, null, 2)}</pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CatalogBook({
   actions,
   loading,
@@ -300,150 +402,78 @@ function CatalogBook({
 }): ReactElement {
   const filtered = useMemo(() => filterCatalog(actions, query, side), [actions, query, side]);
   const groups = useMemo(() => catalogGroups(filtered), [filtered]);
-  const detail = filtered.find((entry) => entry.name === selected);
-  const [copied, setCopied] = useState(false);
-  const copy = (): void => {
-    if (detail === undefined) return;
-    const payload = detail.example ?? { name: detail.name, args: {} };
-    void navigator.clipboard?.writeText(JSON.stringify(payload, null, 2)).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1_500);
-    }).catch(() => undefined);
-  };
   return (
     <section className="dsh-invest-executor-context-act-band" data-section="catalog">
       <SectionHead
         title={text(t, 'executor.actions.catalog.title')}
         meta={status === 'error' && actions.length === 0 ? '—' : text(t, 'executor.actions.catalog.sub', { count: actions.length })}
       />
-      <div className={`dsh-invest-executor-context-act-book${actions.length === 0 && status !== 'loading' ? ' is-empty-book' : ''}`}>
-        <div className="dsh-invest-executor-context-act-index">
-          <div className="dsh-invest-executor-context-act-tools">
-            <input
-              className="dsh-invest-executor-context-act-search"
-              data-catalog-search
-              value={query}
-              placeholder={text(t, 'executor.actions.catalog.search')}
-              aria-label={text(t, 'executor.actions.catalog.search')}
-              onChange={(event) => onQuery(event.target.value)}
-            />
-            <div className="dsh-invest-executor-context-act-filters" role="group">
-              {(['all', 'host', 'client'] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="dsh-invest-executor-context-act-filter"
-                  data-side={value}
-                  aria-pressed={side === value}
-                  onClick={() => onSide(value)}
-                >
-                  {text(t, `executor.actions.catalog.${value}`)}
-                </button>
-              ))}
-            </div>
-          </div>
-          {loading ? (
-            <div className="dsh-invest-executor-context-act-loading" data-catalog-loading>
-              <span className="dsh-invest-executor-context-act-sr">{text(t, 'executor.actions.loading')}</span>
-              <i /><i /><i />
-            </div>
-          ) : actions.length === 0 && status === 'error' ? (
-            <p className="dsh-invest-executor-context-act-note" data-empty="catalog-unavailable">{text(t, 'executor.actions.catalog.unavailable')}</p>
-          ) : actions.length === 0 ? (
-            <p className="dsh-invest-executor-context-act-empty" data-empty="catalog">{text(t, 'executor.actions.catalog.empty')}</p>
-          ) : filtered.length === 0 ? (
-            <p className="dsh-invest-executor-context-act-empty" data-empty="catalog-filter">{text(t, 'executor.actions.catalog.noMatch')}</p>
-          ) : (
-            <div className="dsh-invest-executor-context-act-index-list">
-              {groups.map((group) => (
-                <div key={group.id} className="dsh-invest-executor-context-act-index-group" data-catalog-group={group.id}>
-                  <h4 className="dsh-invest-executor-context-act-index-title">
-                    {group.id === '' ? text(t, 'executor.actions.catalog.other') : group.id}
-                    <span>{group.actions.length}</span>
-                  </h4>
-                  {group.actions.map((entry) => (
-                    <button
-                      key={entry.name}
-                      type="button"
-                      className="dsh-invest-executor-context-act-index-row"
-                      data-catalog-row={entry.name}
-                      aria-pressed={selected === entry.name}
-                      onClick={() => onSelect(selected === entry.name ? null : entry.name)}
-                    >
-                      <span className="dsh-invest-executor-context-act-index-name">{entry.name}</span>
-                      <span className="dsh-invest-executor-context-act-index-sub">{entry.title}</span>
-                      <span className="dsh-invest-executor-context-act-index-side">{sideLabel(t, entry.side)}</span>
-                    </button>
-                  ))}
-                </div>
-              ))}
-            </div>
-          )}
+      <div className="dsh-invest-executor-context-act-tools">
+        <input
+          className="dsh-invest-executor-context-act-search"
+          data-catalog-search
+          value={query}
+          placeholder={text(t, 'executor.actions.catalog.search')}
+          aria-label={text(t, 'executor.actions.catalog.search')}
+          onChange={(event) => onQuery(event.target.value)}
+        />
+        <div className="dsh-invest-executor-context-act-filters" role="group">
+          {(['all', 'host', 'client'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              className="dsh-invest-executor-context-act-filter"
+              data-side={value}
+              aria-pressed={side === value}
+              onClick={() => onSide(value)}
+            >
+              {text(t, `executor.actions.catalog.${value}`)}
+            </button>
+          ))}
         </div>
-        {detail === undefined ? (
-          actions.length === 0 && status !== 'loading' ? null : (
-            <aside className="dsh-invest-executor-context-act-spec is-empty">
-              <p className="dsh-invest-executor-context-act-empty">{text(t, 'executor.actions.catalog.select')}</p>
-            </aside>
-          )
-        ) : (
-          <aside className="dsh-invest-executor-context-act-spec" data-catalog-detail>
-            <header className="dsh-invest-executor-context-act-spec-head">
-              <h4>{detail.title}</h4>
-              <code>{detail.name}</code>
-            </header>
-            <dl className="dsh-invest-executor-context-act-facts dsh-invest-executor-context-act-definition">
-              <div>
-                <dt>{text(t, 'executor.actions.detail.side')}</dt>
-                <dd>{sideLabel(t, detail.side)}</dd>
-              </div>
-              {classLabel(t, detail.class) === undefined ? null : (
-                <div>
-                  <dt>{text(t, 'executor.actions.detail.class')}</dt>
-                  <dd>{classLabel(t, detail.class)}</dd>
-                </div>
-              )}
-              <div>
-                <dt>{text(t, 'executor.actions.detail.idempotency')}</dt>
-                <dd>{text(t, `executor.actions.${detail.idempotency}`)}</dd>
-              </div>
-              {detail.timeoutMs === undefined ? null : (
-                <div>
-                  <dt>{text(t, 'executor.actions.detail.timeout', { ms: detail.timeoutMs })}</dt>
-                  <dd>{detail.timeoutMs} ms</dd>
-                </div>
-              )}
-              {detail.autoOpen === undefined ? null : (
-                <div>
-                  <dt>{text(t, 'executor.actions.detail.autoOpen')}</dt>
-                  <dd>{detail.autoOpen}</dd>
-                </div>
-              )}
-              {detail.displayAt === undefined ? null : (
-                <div>
-                  <dt>{text(t, 'executor.actions.detail.displayAt')}</dt>
-                  <dd>{detail.displayAt}</dd>
-                </div>
-              )}
-            </dl>
-            <div className="dsh-invest-executor-context-act-field">
-              <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.schema')}</span>
-              <pre className="dsh-invest-executor-context-act-pre">{JSON.stringify(detail.args, null, 2)}</pre>
-            </div>
-            {detail.example === undefined ? null : (
-              <div className="dsh-invest-executor-context-act-field">
-                <div className="dsh-invest-executor-context-act-field-head">
-                  <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.detail.example')}</span>
-                  <button type="button" className="dsh-invest-executor-context-act-text-button" data-copy onClick={copy}>
-                    {copied ? text(t, 'executor.actions.detail.copied') : text(t, 'executor.actions.detail.copy')}
-                  </button>
-                </div>
-                <pre className="dsh-invest-executor-context-act-pre" data-catalog-example>{JSON.stringify(detail.example, null, 2)}</pre>
-              </div>
-            )}
-          </aside>
-        )}
       </div>
+      {loading ? (
+        <div className="dsh-invest-executor-context-act-loading" data-catalog-loading>
+          <span className="dsh-invest-executor-context-act-sr">{text(t, 'executor.actions.loading')}</span>
+          <i /><i /><i />
+        </div>
+      ) : actions.length === 0 && status === 'error' ? (
+        <p className="dsh-invest-executor-context-act-note" data-empty="catalog-unavailable">{text(t, 'executor.actions.catalog.unavailable')}</p>
+      ) : actions.length === 0 ? (
+        <p className="dsh-invest-executor-context-act-empty" data-empty="catalog">{text(t, 'executor.actions.catalog.empty')}</p>
+      ) : filtered.length === 0 ? (
+        <p className="dsh-invest-executor-context-act-empty" data-empty="catalog-filter">{text(t, 'executor.actions.catalog.noMatch')}</p>
+      ) : (
+        <div className="dsh-invest-executor-context-act-index-list">
+          {groups.map((group) => (
+            <div key={group.id} className="dsh-invest-executor-context-act-index-group" data-catalog-group={group.id}>
+              <h4 className="dsh-invest-executor-context-act-index-title">
+                {group.id === '' ? text(t, 'executor.actions.catalog.other') : group.id}
+                <span>{group.actions.length}</span>
+              </h4>
+              {group.actions.map((entry) => {
+                const open = selected === entry.name;
+                return (
+                  <div key={entry.name} className="dsh-invest-executor-context-act-catalog-item">
+                    <button
+                      type="button"
+                      className="dsh-invest-executor-context-act-catalog-row"
+                      data-catalog-row={entry.name}
+                      aria-expanded={open}
+                      onClick={() => onSelect(open ? null : entry.name)}
+                    >
+                      <span className="dsh-invest-executor-context-act-catalog-mark" aria-hidden="true">{open ? '−' : '+'}</span>
+                      <span className="dsh-invest-executor-context-act-catalog-name">{entry.name}</span>
+                      <span className="dsh-invest-executor-context-act-catalog-side">{sideLabel(t, entry.side)}</span>
+                    </button>
+                    {open ? <CatalogDetail entry={entry} t={t} /> : null}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

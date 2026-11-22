@@ -116,8 +116,15 @@ describe('动作页签', () => {
     expect(tree.queryAll('[data-catalog-row]')).toHaveLength(1);
     await click(tree.query('[data-catalog-row="chart.run_script"]')!);
     await settle();
+    expect(tree.query('[data-catalog-row="chart.run_script"]')?.getAttribute('aria-expanded')).toBe('true');
     expect(tree.query('[data-catalog-detail]')?.textContent).toContain('跑脚本');
+    expect(tree.query('[data-catalog-param="script"]')?.textContent).toContain('script');
+    expect(tree.query('[data-catalog-param="script"]')?.textContent).toContain('string');
     expect(tree.query('[data-catalog-example]')?.textContent).toContain('<string>');
+    expect(tree.query('[data-catalog-schema]')).toBeNull();
+    await click(tree.query('[data-schema-toggle]') as HTMLButtonElement);
+    await settle();
+    expect(tree.query('[data-catalog-schema]')?.textContent).toContain('"type": "object"');
 
     const side = tree.query('[data-side="client"]')!;
     await click(side);
