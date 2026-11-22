@@ -1,0 +1,148 @@
+/** Pure turn-scoped process grouping and disclosure state for the chat stream. */
+import type { ChatMode } from './state.ts';
+import type { ChatRow } from './ChatView.tsx';
+
+export type ChatFoldCategory = 'market' | 'order' | 'fill' | 'account' | 'agent' | 'system' | 'error';
+
+export interface ChatFoldCount {
+  readonly category: ChatFoldCategory;
+  readonly count: number;
+}
+
+export interface ChatProcessGroup {
+  readonly key: string;
+  readonly rows: readonly ChatRow[];
+  readonly categories: readonly ChatFoldCount[];
+}
+
+export interface ChatTurnFold {
+  readonly key: string;
+  readonly turnKey: string;
+  readonly control: ChatRow;
+  readonly closed: boolean;
+  readonly groups: readonly ChatProcessGroup[];
+}
+
+export interface FoldState {
+  readonly turns: Readonly<Record<string, boolean>>;
+  readonly groups: Readonly<Record<string, boolean>>;
+}
+
+export type FoldAction =
+  | { readonly type: 'toggle-turn'; readonly key: string }
+  | { readonly type: 'toggle-group'; readonly key: string }
+  | { readonly type: 'reset-turn'; readonly key: string; readonly groups: readonly string[] }
+  | { readonly type: 'reset' };
+
+function isBubble(row: ChatRow): boolean {
+  return row.kind === 'user' || row.kind === 'agent' || row.kind === 'venue' || row.kind === 'reconcile' || row.kind === 'approval';
+}
+
+function foldable(row: ChatRow, mode: ChatMode): boolean {
+  if (row.kind === 'turn' || row.kind === 'approval') return false;
+  if (row.priority === 'high') return false;
+  if (mode === 'compact') return true;
+  if (row.priority === 'low') return true;
+  return !isBubble(row);
+}
+
+function categoryOf(row: ChatRow): ChatFoldCategory {
+  if (row.kind === 'user' || row.kind === 'agent') return 'agent';
+  if (row.kind === 'venue') return row.event?.toLowerCase().includes('fill') ? 'fill' : row.event?.toLowerCase().includes('order') ? 'order' : 'market';
+  if (row.tone === 'bad') return 'error';
+  if (row.event?.toLowerCase().includes('balance')) return 'account';
+  return 'system';
+}
+
+function categoriesOf(rows: readonly ChatRow[]): readonly ChatFoldCount[] {
+  const counts = new Map<ChatFoldCategory, number>();
+  for (const row of rows) {
+    const category = categoryOf(row);
+    counts.set(category, (counts.get(category) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([category, count]) => ({ category, count }));
+}
+
+/**
+ * Build one fold per closed turn. A process run stops at approval/user/error/high
+ * rows, but remains part of the same turn; those rows are never placed in a group.
+ */
+export function buildTurnFolds(rows: readonly ChatRow[], mode: ChatMode): readonly ChatTurnFold[] {
+  if (mode === 'detailed') return [];
+  const folds: ChatTurnFold[] = [];
+  const controls = rows.filter((row): row is ChatRow & { turnKey: string } => row.kind === 'turn' && row.turnKey !== undefined);
+  for (const control of controls) {
+    let pending: ChatRow[] = [];
+    let groups: ChatProcessGroup[] = [];
+    const flush = (): void => {
+      if (pending.length === 0) return;
+      groups.push({
+        key: `group:${control.turnKey}:${pending[0]!.id}`,
+        rows: pending,
+        categories: categoriesOf(pending),
+      });
+      pending = [];
+    };
+    for (const row of rows) {
+      if (row === control) break;
+      if (row.turnKey !== control.turnKey) continue;
+      if (foldable(row, mode)) pending.push(row);
+      else if (pending.length > 0) flush();
+    }
+    // The control closes the turn; rows after it belong to a later turn.
+    flush();
+    if (groups.length === 0) continue;
+    folds.push({
+      key: `turn:${control.turnKey}`,
+      turnKey: control.turnKey,
+      control,
+      closed: true,
+      groups,
+    });
+  }
+  return folds;
+}
+
+/** Reuse an old group key when its rows remain a contiguous suffix of the new group. */
+export function stableGroupKeys(previous: readonly ChatTurnFold[], next: readonly ChatTurnFold[]): Map<string, string> {
+  const keys = new Map<string, string>();
+  for (const nextFold of next) {
+    const previousFold = previous.find((fold) => fold.turnKey === nextFold.turnKey);
+    if (previousFold === undefined) continue;
+    for (const nextGroup of nextFold.groups) {
+      const nextIds = nextGroup.rows.map((row) => row.id);
+      const previousGroup = previousFold.groups.find((group) => {
+        const ids = group.rows.map((row) => row.id);
+        const offset = nextIds.length - ids.length;
+        return offset >= 0 && ids.every((id, index) => nextIds[offset + index] === id);
+      });
+      if (previousGroup !== undefined) keys.set(nextGroup.key, previousGroup.key);
+    }
+  }
+  return keys;
+}
+
+export function shouldDeferAutoFold(active: Element | null, foldRoot: Element | null): boolean {
+  return active !== null && foldRoot !== null && foldRoot.contains(active);
+}
+
+export function isTurnOpen(state: FoldState, key: string, closed: boolean): boolean {
+  return state.turns[key] ?? !closed;
+}
+
+export function isGroupOpen(state: FoldState, key: string): boolean {
+  return state.groups[key] ?? false;
+}
+
+export function reduceFoldState(state: FoldState, action: FoldAction): FoldState {
+  if (action.type === 'reset') return { turns: {}, groups: {} };
+  if (action.type === 'toggle-turn') {
+    return { ...state, turns: { ...state.turns, [action.key]: !(state.turns[action.key] ?? false) } };
+  }
+  if (action.type === 'toggle-group') {
+    return { ...state, groups: { ...state.groups, [action.key]: !(state.groups[action.key] ?? false) } };
+  }
+  const groups = { ...state.groups };
+  for (const key of action.groups) delete groups[key];
+  return { ...state, turns: { ...state.turns, [action.key]: false }, groups };
+}
