@@ -1,4 +1,5 @@
 /** Merge one activity window into stable conversation nodes. */
+import type { ActivityEventView } from 'dsh-invest-executor-api';
 import type { ExecutorChatNode, ExecutorNodeBuildInput, ExecutorProjectionInput } from './types.ts';
 import { identityOf, tickSeqByAnchor } from './node-key.ts';
 
@@ -86,6 +87,53 @@ export function buildProjectionNodes(input: ExecutorProjectionInput): readonly E
       events: [],
       projection: { kind: 'account', account },
     });
+  }
+  const baseline = input.baseline;
+  if (baseline !== undefined) {
+    const turn = baseline.openTurn?.turn;
+    for (const action of baseline.openActions) {
+      if (nodes.some((node) => node.key === `action:${action.actionId}`)) continue;
+      const event: ActivityEventView = {
+        seq: action.seq,
+        time: action.time,
+        type: 'action/call',
+        data: {
+          actionId: action.actionId, name: action.name, actor: action.actor, admission: action.admission,
+          target: action.target,
+        },
+      };
+      nodes.push({
+        key: `action:${action.actionId}`, kind: 'action', source: 'projection',
+        anchorSeq: action.seq, lastSeq: action.seq, time: action.time, events: [event],
+        ...(turn === undefined ? {} : { turn }),
+      });
+    }
+    for (const order of baseline.openOrders) {
+      if (nodes.some((node) => node.key === `order:${order.clientOrderId}`)) continue;
+      const event: ActivityEventView = {
+        seq: baseline.projectionAsOfSeq, time: order.time ?? 0, type: 'order/intent',
+        data: {
+          clientOrderId: order.clientOrderId, executorId: order.executorId, accountId: order.accountId,
+          mode: order.mode, status: order.status, qty: order.qty, price: order.price,
+          ...(order.instrument === undefined ? {} : { instrument: order.instrument }),
+          ...(order.side === undefined ? {} : { side: order.side }),
+          ...(order.orderType === undefined ? {} : { orderType: order.orderType }),
+        },
+      };
+      nodes.push({
+        key: `order:${order.clientOrderId}`, kind: 'order', source: 'projection',
+        anchorSeq: baseline.projectionAsOfSeq, lastSeq: baseline.projectionAsOfSeq,
+        time: order.time ?? 0, events: [event], ...(turn === undefined ? {} : { turn }),
+      });
+    }
+    for (const approval of baseline.activeApprovals) {
+      if (nodes.some((node) => node.key === `approval:${approval.actionId}`)) continue;
+      nodes.push({
+        key: `approval:${approval.actionId}`, kind: 'approval', source: 'projection',
+        anchorSeq: 0, lastSeq: 0, time: 0, events: [],
+        projection: { kind: 'approval', approval }, ...(turn === undefined ? {} : { turn }),
+      });
+    }
   }
   return nodes;
 }

@@ -1,5 +1,5 @@
 /** Stable conversation nodes derived from the executor journal. */
-import type { AccountView, ActivityEventView, ApprovalView, ClockView, ExecutorSessionStatus, ExecutorTurnView } from 'dsh-invest-executor-api';
+import type { AccountView, ActivityEventView, ApprovalView, ClockView, ExecutorChatBaseline, ExecutorSessionStatus, ExecutorTurnView } from 'dsh-invest-executor-api';
 
 export type ExecutorChatNodeKind =
   | 'clock-tick'
@@ -41,6 +41,7 @@ export interface ExecutorProjectionInput {
   readonly approvals: readonly ApprovalView[];
   readonly accounts: readonly AccountView[];
   readonly activity: readonly ActivityEventView[];
+  readonly baseline?: ExecutorChatBaseline;
 }
 
 /** Build input shared by the node store and the group definition. */

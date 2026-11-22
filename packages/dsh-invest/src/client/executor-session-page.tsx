@@ -126,6 +126,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
       clock: view.clock,
       approvals: view.approvals,
       accounts: view.accounts,
+      ...(journalSnapshot.baseline === undefined ? {} : { baseline: journalSnapshot.baseline }),
     });
   }, [conversationController, journalSnapshot.entries, view]);
 
@@ -156,15 +157,31 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
   useEffect(() => {
     if (view === undefined || view.asOfSeq === 0) return undefined;
     let alive = true;
-    const stop = subscribeExecutorJournal(executorSessionId, view.asOfSeq + 1, {
-      onFrame: (frame) => {
-        if (!alive) return;
-        if (frame.type === 'opened') journalWindow.open({ entries: frame.entries, hasMore: frame.hasMore });
-        else journalWindow.append(frame.entry);
-      },
-      onError: () => { /* the view stream still keeps trade projections alive; journal retries through its own page control */ },
-    });
-    return () => { alive = false; stop(); };
+    let stop: (() => void) | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    const connect = (): void => {
+      const from = Math.max(view.asOfSeq + 1, journalWindow.snapshot().lastSeq + 1);
+      stop = subscribeExecutorJournal(executorSessionId, from, {
+        onFrame: (frame) => {
+          if (!alive) return;
+          failures = 0;
+          if (frame.type === 'opened') journalWindow.open({ entries: frame.entries, hasMore: frame.hasMore, baseline: frame.chatBaseline });
+          else journalWindow.append(frame.entry);
+        },
+        onError: () => {
+          if (!alive) return;
+          failures += 1;
+          if (failures <= 5) retry = setTimeout(connect, Math.min(5_000, 400 * 2 ** (failures - 1)));
+        },
+      });
+    };
+    connect();
+    return () => {
+      alive = false;
+      stop?.();
+      if (retry !== undefined) clearTimeout(retry);
+    };
   }, [executorSessionId, journalWindow, view === undefined, view?.asOfSeq === 0]);
 
   /*
