@@ -14,8 +14,9 @@
 - `executorIds` 不能为空，`createSessionUiState` 会抛 `executorIds must not be empty`；先把 view 拿到再建状态。
 - 执行器选择恒 ≥ 1：`toggle-executor` 在只剩一项时 no-op，`clear-all-executors` 收回第一个声明的执行器，`selectionCleared` 只影响 picker 的 indeterminate 视觉、不改选择集合。改这三条要同时看 `tests/state.spec.ts` 与 `ExecutorPicker` 的 `disabled={checked && selected.length === 1}`。
 - 账户筛选与执行器选择互不相干：账户筛选不碰 `selectedExecutorIds`；审批永远不按账户/执行器过滤（`pendingApprovalOf` 只看 `outcome === undefined` 和 `decidedApprovalIds`）。把审批塞进账户筛选的表现是 live 审批静默消失。
-- dock 分支顺序是契约：approval → collapsed（hidden）→ no-executor → multi-executor → ticket → no-ticket prompt。**审批排在 collapsed 之前是刻意的**——折叠时也要看得见待处理审批。改顺序会打破「决定后不闪表单」（`tests/views.spec.tsx`、`tests/responsive.spec.tsx`）。
-- `order-submitted` 与 `approval-decided` 必须让 dock 折叠；已决定的审批不能被 `approval-pending` 重新点亮。
+- dock 分支只有 `ticket → prompt → hidden`：审批**不是** `DockOrderKind`，也不进 dock 页签。待审批由 composer 席位的 `SessionApprovalComposer` 接管（`SessionShell.tsx`）：卡片画在 dock 上方，普通 `ComposerDock` 保持挂载但带 `hidden`（`display:none`），所以 ticket 草稿、盘口、dock 页签与折叠态都不丢；顶部页签与底部统计行仍可用。
+- `order-submitted` 让 dock 折叠；`approval-pending` / `approval-decided` 只改 pending/decided 集合，**不改 `collapsed`**；审批由别的窗口或超时结算、view 里一次性消失时也不再补 `close`。已决定的审批不能被 `approval-pending` 重新点亮。
+- 审批卡失败只走卡片里的 `approvalError`（按 `actionId` 匹配），不要写页面级 `error`；Enter/Esc 只在卡片内部生效（summary/按钮/输入框、repeat、IME 除外），不注册宿主快捷键。
 - 标的搜索是调用方注入的接缝：`SessionShellProps.pickSymbol(venue, current, kind)` 只透传到票据；本包不打开弹窗、不读 catalog、不 import 核心。票据在 `onPickSymbol` 缺席时必须保留原生 select。
 - 持仓卡的「平仓 / 保护单」只在有可用 `order.place` 时渲染；点击走 `select-executor`（只留该执行器）+ `select-tab order` + `ticketSeed`。种子只允许来自真实持仓，平仓是只减仓市价单，保护单是标记价限价 + 打开 TP/SL；提交或再次操作都要让 nonce 变。不要在持仓卡里直接发单。
 - 账户条只显示 view 里真实有的字段：权益、持仓市值。可用/保证金/强平/杠杆没有投影，不要用权益减市值猜。
@@ -32,7 +33,7 @@
 
 - 只改展示、投影、过滤、格式化 → 本包。
 - 改 view 字段（`ExecutorSessionView` / `OrderView` / `FillView` / `ApprovalView`）→ `packages/api/dsh-invest-executor-api`；改 ticket 字段、盘口、TP/SL → `packages/client/dsh-invest-executor-ticket`；改审批卡/审批线程 → `packages/client/dsh-invest-executor-action-ui`；改轮询、SSE、提交动作 → `packages/dsh-invest/src/client/executor-session*.tsx`（核心 client 半）。
-- 公共出口只从 `src/index.ts` 增加（现在是 16 个 `export *`）；外部只认包名，不要 deep import `src/*`。
+- 公共出口只从 `src/index.ts` 增加（现在是 19 个 `export *`）；外部只认包名，不要 deep import `src/*`。
 - 加依赖前确认它真被 import：`clsx` 就是一条没被用到的声明，别照抄。
 - 已知没人读的接口：`SessionShellProps.now`。改到它时要么接线、要么删掉，不要在新代码里继续传。
 - 页签注入面在 `dsh-invest-executor-ui` 的 `registerExecutorSessionTab`；本包不自己建注册表，内建五页也不经过它（没有 `component` 的就是内建页）。活动 id 可能指向一个已被撤销的插件页签，正文必须先回退「对话」再决定画什么。

@@ -287,7 +287,7 @@ it('makes the three dock chips 32px tall with 13px centered labels', () => {
 - [ ] **Step 2: Run it to verify it fails**
 
 Run: `pnpm --filter dsh-invest-executor-session-ui exec vitest run tests/dock-chips.spec.tsx`
-Expected: FAIL because the current rule is `27px` tall with `11.5px` font, `10px` padding and `8px` radius.
+Expected: FAIL because the working tree this plan was written on had `27px` tall, `11.5px` font, `10px` padding, `8px` radius. Base note: the committed base `c9e2fa22` already has `height: 32px`, `font-size: 12px`, `padding: 0 1px` and an underline; the visible change on the committed base is padding/font/radius/selected fill, while the 32px target is already at the base. The RED was observed against the 27px worktree rule.
 
 - [ ] **Step 3: Update the chip rule**
 
@@ -796,6 +796,8 @@ git commit -m "feat(executor): take over the composer for pending approvals"
 **Files:**
 - Modify: `packages/client/dsh-invest-executor-session-ui/src/views.tsx`
 - Modify: `packages/client/dsh-invest-executor-session-ui/src/SessionShell.tsx`
+- Modify: `packages/dsh-invest/src/client/chart/executor-ticket.tsx` (second consumer of the removed `'approval'` kind)
+- Modify: `packages/dsh-invest/tests/client/chart/executor-ticket.spec.tsx` (chart-takeover coverage)
 - Modify: `packages/client/dsh-invest-executor-session-ui/tests/views.spec.tsx`
 - Modify: `packages/client/dsh-invest-executor-session-ui/tests/responsive.spec.tsx`
 - Modify: `packages/client/dsh-invest-executor-session-ui/tests/approval-flow.spec.tsx`
@@ -925,3 +927,17 @@ git commit -m "docs(executor): plan the approval composer takeover"
 - Spec decisions 1–10 map to Tasks 4 (takeover, hidden dock, queue wiring, top tabs, failure), 2 (card surface, strip/body/actions, settings, focus, error), 3 (queue), 5 (embedded approval removal), 1 (chips).
 - Review Focus tests: queue edge cases → Task 3; failure/double submit → Task 2 error test + Task 4 page test; hidden dock → Task 5; keyboard → Tasks 2/3; narrow/long content → Task 6 visual check.
 - Type names are consistent: `ApprovalQueuePosition`, `ApprovalDecisionError`, `SessionApprovalComposerProps`, `approvalError`.
+
+## Final review corrections
+
+The fresh-context whole-branch review found one Critical and five Important issues; all were fixed in one pass (each code fix RED→GREEN, then the affected suites re-run):
+
+- **C1 chart-page decision dead end:** `ChartExecutorTicket` was the second `buildDockViews` consumer. It now renders `SessionApprovalComposer` while pending, keeps `busy`/`approvalError` in the chart ticket, retries the same card after a failed POST, and wires the timeout-policy buttons. Test: `tests/client/chart/executor-ticket.spec.tsx` retry test.
+- **I2 stale package contracts:** `session-ui` and `action-ui` README/AGENTS now describe the composer takeover, hidden-not-unmounted dock, unchanged `collapsed`, inline `approvalError`, and the `variant='composer'` card; the barrel count and public types are updated.
+- **I3 one-shot guard after settle:** `ApprovalRequest` no longer re-arms when `busy` clears; only a failure (`error`) or a new `actionId` re-enables the card. Test: `approval-request.spec.tsx` one-shot-after-settle.
+- **I4 focus theft:** autofocus skips when the active element is an editable field. Test: `approval-request.spec.tsx` editable-focus.
+- **I5 per-approval timeout policy:** `SessionShell` stores policies by `actionId`, `SessionApprovalComposer` accepts `policies`, and the page's policy write resolves only on success (rollback on failure). Test: `approval-flow.spec.tsx` queue-policy.
+- **P1 plan baseline:** the committed base already had a 32px chip height; the actual change is 13px font / 0 14px padding / 9px radius / selected fill. The Q&A above is preserved verbatim.
+
+Deferred minors from the review (ledgered, not in the fix pass): the inline error sits at the end of the scrollable body (M6); the legacy `pendingApproval` fields and hidden dock dot are plan-directed dead paths (M7); the focus-ring removal is not scoped to the composer variant (M8); test gaps for double-click, dock tab/order-book draft, and a post-tab-switch rerender (M9). The simulate-timeout control is optional and fixture-only today (the page passes no callback and there is no host route), so production shows the three policy buttons without it (P4a).
+

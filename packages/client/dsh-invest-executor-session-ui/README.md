@@ -2,11 +2,11 @@
 
 [English](README.en.md) | 中文
 
-执行会话的右侧栏工作台：五个 tab（对话 / 轨迹 / 交易详情 / 订单历史 / 成交历史）、标题后的账户多选、三档对话模式，以及底部可折叠的「下单 / 持仓 / 挂单」dock 与执行器多选。它把 [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) 的按品种 ticket 和 [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) 的审批卡装进同一个 shell。
+执行会话的右侧栏工作台：五个 tab（对话 / 轨迹 / 交易详情 / 订单历史 / 成交历史）、标题后的账户多选、三档对话模式，以及底部可折叠的「下单 / 持仓 / 挂单」dock 与执行器多选。它把 [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) 的按品种 ticket 装进底部 dock；待审批时由 composer 席位的 `SessionApprovalComposer` 接管 [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) 的审批卡，dock 不卸载、只隐藏。
 
 ## 职责
 
-拥有三样东西：**UI 状态**（`src/state.ts` 的纯 reducer + 选择器，外加组件内的菜单开合、聊天分页条数、dock 筛选草稿）、**四段骨架**（title row / tablist / body / composer dock，见 `src/SessionShell.tsx`）、**投影**（把 `ExecutorSessionView` 变成对话行、轨迹行、四个 KPI、平铺的订单与成交行）。dock 里什么时候显示审批、ticket 还是提示语，也由它决定（`src/views.tsx` 的 `buildDockViews`）。
+拥有三样东西：**UI 状态**（`src/state.ts` 的纯 reducer + 选择器，外加组件内的菜单开合、聊天分页条数、dock 筛选草稿）、**四段骨架**（title row / tablist / body / composer dock，见 `src/SessionShell.tsx`）、**投影**（把 `ExecutorSessionView` 变成对话行、轨迹行、四个 KPI、平铺的订单与成交行）。dock 里显示 ticket 还是提示语由 `buildDockViews` 决定；有没有待审批、该给哪一张卡由 `pendingApprovalOf` + `SessionApprovalComposer` 决定（审批不进入 dock 分支）。
 
 不拥有：它不发请求（HTTP / SSE 在核心的 client 半），不读 `session.v1.jsonl`，不画 ticket 与审批卡的内部（那两个是上面两个包的组件，本包只决定「此刻该挂哪一个」），不做风控与权限判定，也不持久化偏好——`SessionUiState` 在内存里，刷新即重建。界面文案在 `src/i18nZh.ts` / `i18nEn.ts`（key 以 `executor.` 开头），组件只接受 `t`。
 
@@ -16,7 +16,7 @@
 |---|---|---|
 | 上游 | [`dsh-invest-executor-api`](../../api/dsh-invest-executor-api/) | 只 import `type`：`ExecutorSessionView`、`OrderView`、`FillView`、`ApprovalView`、`ActionCall` 等 view 类型 |
 | 上游 | [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) | `Ticket`、`createTicketModel`、`createTicketDraft`、`resolveTicketVariant`、`OrderBookLevel`——本包负责给它拼 capabilities 与盘口加载函数 |
-| 上游 | [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) | `ApprovalRequest`（dock 里的审批卡）、`ApprovalThread`（对话里的审批线程）、`ACTION_LABELS` |
+| 上游 | [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) | `ApprovalRequest`（composer 席位里的审批卡，`variant="composer"`）、`ApprovalThread`（对话里的审批线程）、`ACTION_LABELS` |
 | 上游 | `@deepseek-ai/dsh-client-ui-primitives` | 只用 `Menu`（账户筛选、执行器 picker、对话模式、记录筛选四个下拉） |
 | 下游 | [`dsh-invest`](../../dsh-invest/)（核心 client 半） | `src/client/executor-session.tsx` 注入样式并挂 `SessionShell`；`src/client/executor-session-page.tsx` 轮询 view、持有 `SessionUiState` 并转发 action |
 
@@ -24,9 +24,10 @@
 
 ## 公共出口
 
-`src/index.ts` 是 16 个 `export *` 的 barrel，按用途分：
+`src/index.ts` 是 19 个 `export *` 的 barrel，按用途分：
 
 - **状态机**：`ChatMode`、`SessionView`、`DockTab`、`SessionUiState`、`SessionUiAction`、`CreateSessionUiStateOptions`、`ExecutorPickerState`；函数 `createSessionUiState`、`reduceSessionUi`、`executorPickerState`、`visibleAccountIds`。
+- **审批队列**：`SessionApprovalComposer`、`mostUrgentApproval`、`ApprovalDecisionError`、`SessionApprovalComposerProps`；`SessionShell` 用它们把待审批画在 composer 席位，一次一张、最紧急的先进、当前卡不被抢占。
 - **文案格式化**：`kindLabel`、`executorName`、`executorLabel`、`modeLabel`、`orderStatusLabel`、`fillSourceLabel`、`clockSummary`，以及 `SESSION_STATUS_LABEL`、`MODE_LABEL`、`ORDER_STATUS_LABEL`、`FILL_SOURCE_LABEL`、`CLOCK_STATUS_LABEL` 常量表。函数形态的格式化对未知取值一律回退（如 `orderStatusLabel` 回 `'状态更新'`、`fillSourceLabel` 回 `'来源未知'`），不会抛错；表形态按 key 直接查。
 - **骨架与控件**：`SessionShell`、`SessionHeader`、`AccountFilter`、`ViewTabs`、`ExecutorPicker`、`ComposerDock` 及各自的 `*Props`。
 - **页签**：`SessionTabEntry`、`CORE_SESSION_TABS`、`PLUGIN_TAB_ORDER`、`buildSessionTabs`、`resolveActiveSessionView`、`useSessionTabs`；下游用 `dsh-invest-executor-ui` 的 `registerExecutorSessionTab` 注入（见下节）。
@@ -110,9 +111,10 @@ ctx.effect(() => registerExecutorSessionTab({
 - `createSessionUiState({ executorIds: [] })` 允许空集合（返回空的 `executorIds` / `selectedExecutorIds`），界面据此画空态；执行器列表晚到时不要伪造一个 id。
 - 执行器选择恒 ≥ 1：`toggle-executor` 在只剩一项时是 no-op，`clear-all-executors` 保留声明的第一个执行器。`selectionCleared` 只关掉「半选」的视觉状态，不改变选择集合。
 - 账户筛选只影响对话、交易详情 KPI、订单历史、成交历史，以及 dock 里的「挂单」列表；它从不读写 `selectedExecutorIds`，也不过滤「持仓」账本（后者只看执行器选择）。反过来，**审批从不按账户或执行器过滤**——`pendingApprovalOf` 只看 `outcome === undefined` 和 `decidedApprovalIds`，被筛掉的账户上的 live 审批仍然会出现。
-- dock 的分支优先级是固定的：审批 → 折叠（隐藏）→ 没选执行器 → 选了多个 → ticket → 没有可用下单动作。审批排在最前，所以**折叠状态下有 pending 审批时 dock 仍然显示审批卡**。
+- dock 的分支只有 `ticket → prompt → hidden`；审批不属于 dock。`pendingApprovalOf` 非空时 `SessionShell` 在 composer 席位挂 `SessionApprovalComposer`，普通 `ComposerDock` 留在 `data-composer-dock[hidden]` 里（`display:none`，不是卸载），ticket 草稿/盘口/dock 页签/折叠态都保留。
 - ticket 只在「恰好一个执行器被选中」且该执行器有 `available` 的 `order.place` 动作时挂载；`createTicketModel` 抛错则降级成 prompt，不会把异常抛给调用方。
-- `approval-decided` 与 `order-submitted` 都会让 dock 折叠；已决定的审批不会被 `approval-pending` 重新点亮。决定后 ticket 不再挂载，直到用户手动展开。审批由别的窗口/超时策略结算、view 里一次性消失时，`SessionShell` 也会补一条 `close`。
+- `order-submitted` 让 dock 折叠；`approval-pending` / `approval-decided` 只改 pending/decided 集合，**不改 `collapsed`**；审批由别的窗口或超时结算、view 里一次性消失时也不补 `close`。已决定的审批不会被 `approval-pending` 重新点亮。
+- 审批决定/策略失败只在卡片里显示 `操作失败：…`（`approvalError` 按 `actionId` 匹配，卡片保持打开、按钮可重试），绝不写页面级 `error`；卡片聚焦时 Enter 批准、Esc 拒绝，summary/按钮/输入框、repeat 与 IME 不触发，也不注册宿主快捷键。
 - `select-tab`（dock 页签）和 `select-view`（顶部视图页签）在折叠状态下都会展开 dock；展开时 dock 高度过渡、内容从 -12px 滑入（视差），`prefers-reduced-motion` 下退化为瞬切。
 - tablist 与右侧暂停/停止共用 26px 行高，文字同一条 5px 内基线；页签间距 20px，窄容器收到 14/10px。插件页签的 More 入口紧跟最后一个内建页签，随 tablist 一起横向滚动；菜单宽度 288px，行用宿主的 `MenuItemButton`，当前项带勾，底部固定「浏览更多插件」「创建你的插件」两行。
 - **持仓账本**按选中的执行器分组：账户条（venue 色块、名称 + 账户 id、品种 · 模式 · 币种、权益与持仓市值）→ 四格汇总（总市值 / 未实现盈亏 / 敞口 / 持仓占比 + 比例条）→ 每个仓位一张卡（标的 + 多空/持有、数量、平仓与保护单、均价/标记/市值/盈亏/占仓）。现货/港股/A 股显示「持有」，只有永续分多空。

@@ -105,3 +105,7 @@ header/view switching are not frozen by it.
   the page remains usable.
 - The three chips measure 32px high, 13px font, 14px horizontal padding, 9px
   radius; labels are vertically centered.
+
+## Integration note
+
+The same takeover applies to the chart-page executor ticket (`packages/dsh-invest/src/client/chart/executor-ticket.tsx`): while an approval is pending it renders `SessionApprovalComposer` instead of the ticket, keeps the decision error/retry inside the card, and wires the timeout policy. The session shell and the chart ticket are the two composer seats.

@@ -6,7 +6,7 @@ The read-only presentation layer for executor sessions: it turns the `InboxView`
 
 ## Responsibility
 
-This package owns what one action looks like. `ActionCard` renders a single action (actor, title, target, result state; the raw action name appears only at `detailed` density inside a `<details>`). `ApprovalThread` is the single merged approval bubble on the chat side. `ApprovalRequest` is the decision surface on the trade / decide side. `ReconcileThread` is the reconcile thread. `ActionThread` composes the three in input order, and `collapseThread` keeps exactly one approval row per `actionId`.
+This package owns what one action looks like. `ActionCard` renders a single action (actor, title, target, result state; the raw action name appears only at `detailed` density inside a `<details>`). `ApprovalThread` is the single merged approval bubble on the chat side. `ApprovalRequest` is the decision surface on the trade / decide side (its `variant` supports the inline card and the composer-seat `composer` card). `ReconcileThread` is the reconcile thread. `ActionThread` composes the three in input order, and `collapseThread` keeps exactly one approval row per `actionId`.
 
 It also owns the copy and styling for those views: `ACTION_LABELS` / `describeAction` turn action names and actors into human language, `formatRemainingMs` formats remaining milliseconds as `mm:ss`, and `ACTION_UI_CSS` plus `ensureActionUiStyles()` provide selectors rooted at `.dsh-invest-executor-action`, injected once per `Document`.
 
@@ -18,7 +18,7 @@ It does not own: data fetching or subscriptions, session-log parsing, action sub
 |---|---|---|
 | Upstream | [`dsh-invest-executor-api`](../../api/dsh-invest-executor-api) | Types only: `InboxView`, `ApprovalView`, `ReconcileView`; it is never called at runtime |
 | Upstream | `react` / `react-dom` (peers) | JSX and React types; this package does not bundle the React runtime |
-| Downstream | [`dsh-invest-executor-session-ui`](../dsh-invest-executor-session-ui) | `ChatView` uses `ACTION_LABELS` + `ApprovalThread`; `views` uses `ApprovalRequest` |
+| Downstream | [`dsh-invest-executor-session-ui`](../dsh-invest-executor-session-ui) | `ChatView` uses `ACTION_LABELS` + `ApprovalThread`; `SessionApprovalComposer` uses `ApprovalRequest` (`variant="composer"`) |
 | Downstream | [`dsh-invest`](../../dsh-invest) | The assembly layer calls `ensureActionUiStyles()` before rendering an executor session |
 
 `package.json` has exactly one workspace dependency (`dsh-invest-executor-api`), with React as a peer. The package is `private: true`, and `main` / `types` point straight at `src/index.ts`; there is no build step.
@@ -27,7 +27,7 @@ It does not own: data fetching or subscriptions, session-log parsing, action sub
 
 `src/index.ts` re-exports `describe.ts`, `ActionCard.tsx`, `ApprovalThread.tsx`, `ApprovalRequest.tsx`, `ReconcileThread.tsx`, `ActionThread.tsx`, and `styles.ts` in that order.
 
-**Types**: `ActionCardDensity`, `ActionCardProps`, `ApprovalPolicy`, `ApprovalRequestProps`, `ApprovalThreadProps`, `ReconcileThreadProps`, `ActionThreadItem`, `ActionThreadProps`, `ActionDescription`.
+**Types**: `ActionCardDensity`, `ActionCardProps`, `ApprovalPolicy`, `ApprovalQueuePosition`, `ApprovalRequestProps`, `ApprovalThreadProps`, `ReconcileThreadProps`, `ActionThreadItem`, `ActionThreadProps`, `ActionDescription`.
 
 **Components**: `ActionCard`, `ApprovalThread`, `ApprovalRequest`, `ReconcileThread`, `ActionThread`.
 

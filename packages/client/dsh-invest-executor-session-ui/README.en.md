@@ -2,11 +2,11 @@
 
 [中文](README.md) | English
 
-The right-side workbench for an executor session: five tabs (chat / trajectory / trade details / order history / fill history), an account multi-select next to the title, three chat modes, and a collapsible bottom dock holding order / positions / orders plus the executor multi-select. It mounts the per-product ticket from [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) and the approval card from [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) inside one shell.
+The right-side workbench for an executor session: five tabs (chat / trajectory / trade details / order history / fill history), an account multi-select next to the title, three chat modes, and a collapsible bottom dock holding order / positions / orders plus the executor multi-select. It mounts the per-product ticket from [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) in the bottom dock; while an approval is pending, a composer-seat `SessionApprovalComposer` takes over the [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) card and the dock stays mounted but hidden.
 
 ## Responsibility
 
-It owns three things: **UI state** (`src/state.ts`, a pure reducer plus selectors, together with menu-open flags, the chat page size and dock filter drafts that stay local to components), the **four-part skeleton** (title row / tablist / body / composer dock in `src/SessionShell.tsx`), and **projection** (turning `ExecutorSessionView` into chat rows, trajectory rows, four KPIs, and flat order and fill rows). It also decides which dock pane to show — approval, ticket or a prompt — in `buildDockViews` (`src/views.tsx`).
+It owns three things: **UI state** (`src/state.ts`, a pure reducer plus selectors, together with menu-open flags, the chat page size and dock filter drafts that stay local to components), the **four-part skeleton** (title row / tablist / body / composer dock in `src/SessionShell.tsx`), and **projection** (turning `ExecutorSessionView` into chat rows, trajectory rows, four KPIs, and flat order and fill rows). It decides whether the dock shows a ticket or a prompt in `buildDockViews` (`src/views.tsx`); whether there is a pending approval and which card gets the composer seat is `pendingApprovalOf` + `SessionApprovalComposer` (approval is not a dock branch).
 
 It does not call the API (HTTP and SSE live in the core client half), does not read `session.v1.jsonl`, does not draw the ticket or the approval card internals (those are components from the two packages above; this package only picks which one to mount and when), does not judge risk or permissions, and does not persist preferences — `SessionUiState` is in-memory and rebuilt on reload. All UI copy goes through `t`; the dictionaries live in `src/i18nZh.ts` / `src/i18nEn.ts` (keys start with `executor.`).
 
@@ -16,7 +16,7 @@ It does not call the API (HTTP and SSE live in the core client half), does not r
 |---|---|---|
 | Upstream | [`dsh-invest-executor-api`](../../api/dsh-invest-executor-api/) | `import type` only: `ExecutorSessionView`, `OrderView`, `FillView`, `ApprovalView`, `ActionCall` and friends |
 | Upstream | [`dsh-invest-executor-ticket`](../dsh-invest-executor-ticket/) | `Ticket`, `createTicketModel`, `createTicketDraft`, `resolveTicketVariant`, `OrderBookLevel` — this package supplies capabilities and the book loader |
-| Upstream | [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) | `ApprovalRequest` (dock card), `ApprovalThread` (chat thread), `ACTION_LABELS` |
+| Upstream | [`dsh-invest-executor-action-ui`](../dsh-invest-executor-action-ui/) | `ApprovalRequest` (composer-seat card, `variant="composer"`), `ApprovalThread` (chat thread), `ACTION_LABELS` |
 | Upstream | `@deepseek-ai/dsh-client-ui-primitives` | Only `Menu` — the account filter, executor picker, chat mode menu and record filters |
 | Downstream | [`dsh-invest`](../../dsh-invest/) (core client half) | `src/client/executor-session.tsx` injects the styles and renders `SessionShell`; `src/client/executor-session-page.tsx` polls the view, holds `SessionUiState` and forwards actions |
 
@@ -24,9 +24,10 @@ Every reference to `dsh-invest-executor-api` in `src/` is a type import. This pa
 
 ## Public surface
 
-`src/index.ts` is a barrel of 16 `export *` lines. By purpose:
+`src/index.ts` is a barrel of 19 `export *` lines. By purpose:
 
 - **State machine**: `ChatMode`, `SessionView`, `DockTab`, `SessionUiState`, `SessionUiAction`, `CreateSessionUiStateOptions`, `ExecutorPickerState`; functions `createSessionUiState`, `reduceSessionUi`, `executorPickerState`, `visibleAccountIds`.
+- **Approval queue**: `SessionApprovalComposer`, `mostUrgentApproval`, `ApprovalDecisionError`, `SessionApprovalComposerProps`; `SessionShell` uses them to draw the pending approval in the composer seat — one card at a time, most urgent first, the visible card never preempted.
 - **Label formatting**: `kindLabel`, `executorName`, `executorLabel`, `modeLabel`, `orderStatusLabel`, `fillSourceLabel`, `clockSummary`, plus the `SESSION_STATUS_LABEL`, `MODE_LABEL`, `ORDER_STATUS_LABEL`, `FILL_SOURCE_LABEL` and `CLOCK_STATUS_LABEL` tables. The function-shaped formatters always fall back on unknown values (for example `orderStatusLabel` returns `'状态更新'` and `fillSourceLabel` returns `'来源未知'`) and never throw; the tables are plain key lookups.
 - **Skeleton and controls**: `SessionShell`, `SessionHeader`, `AccountFilter`, `ViewTabs`, `ExecutorPicker`, `ComposerDock`, each with its `*Props`.
 - **Session tabs**: `SessionTabEntry`, `CORE_SESSION_TABS`, `PLUGIN_TAB_ORDER`, `buildSessionTabs`, `resolveActiveSessionView`, `useSessionTabs`; downstream plugins register through `registerExecutorSessionTab` from `dsh-invest-executor-ui` (next section).
@@ -113,10 +114,10 @@ The header keeps totals, errors/warnings, span and collapse-all. The toolbar com
 - `createSessionUiState({ executorIds: [] })` accepts an empty set (returning empty `executorIds` / `selectedExecutorIds`) so the view can draw an empty state; do not invent an id before the executor list exists.
 - The executor selection always keeps at least one entry: `toggle-executor` is a no-op when it would remove the last one, and `clear-all-executors` keeps the first declared executor. `selectionCleared` only switches off the indeterminate visual; it never changes the selection set.
 - The account filter only affects chat, trade-detail KPIs, order history, fill history and the dock's orders list. It never reads or writes `selectedExecutorIds`, and it does not filter the positions ledger (which follows the executor selection only). Conversely, **approvals are never filtered by account or executor** — `pendingApprovalOf` looks only at `outcome === undefined` and `decidedApprovalIds`, so a live approval on a filtered-out account still shows.
-- Dock branch precedence is fixed: approval → collapsed (hidden) → no executor → multiple executors → ticket → no available order action. Approval wins over collapse, so a pending approval is still shown while the dock is collapsed.
+- The dock has only `ticket → prompt → hidden`; approval is not a dock branch. When `pendingApprovalOf` is non-empty, `SessionShell` mounts `SessionApprovalComposer` in the composer seat and leaves the normal `ComposerDock` in `data-composer-dock[hidden]` (`display:none`, not unmounted), preserving the ticket draft, order book, dock tab and collapse state.
 - A ticket mounts only when exactly one executor is selected and that executor has an `available` `order.place` action. If `createTicketModel` throws, the dock degrades to a prompt; the error never escapes to the caller.
-- Both `approval-decided` and `order-submitted` collapse the dock, and a decided approval cannot be re-opened by `approval-pending`. After a decision the ticket stays unmounted until the user expands the dock.
-- When a pending approval is settled elsewhere and disappears from a refreshed view, `SessionShell` dispatches `close` as well.
+- `order-submitted` collapses the dock; `approval-pending` / `approval-decided` only update the pending/decided sets and **never change `collapsed`**. A decided approval cannot be re-opened by `approval-pending`; an approval settled elsewhere and disappearing from a refreshed view no longer dispatches `close`.
+- A failed decision or policy update stays inside the card as `操作失败：…` (`approvalError` scoped by `actionId`; the card stays open and retryable) and never becomes a page-level `error`. While the card is focused, Enter approves and Escape rejects; the summary, buttons, inputs, key repeat and IME are excluded, and no host-global shortcut is registered.
 - `select-tab` (dock tabs) and `select-view` (top view tabs) both expand a collapsed dock; expansion animates the body height and slides the content in from -12px (parallax), reduced to an instant swap under `prefers-reduced-motion`.
 - The tablist and the pause/stop buttons share a 26px row and the same 5px text inset; tabs are 20px apart, tightening to 14/10px in narrow containers. The plugin More trigger follows the last built-in tab and scrolls with the tablist; its 288px menu uses the host `MenuItemButton` rows, checks the active view, and always ends with Browse more plugins / Create your plugin.
 - The state layer (reducer and selectors) is pure and `SessionUiState` is read-only. The package's only side effect lives in `styles.ts`: `ensureSessionUiStyles` injects one `<style data-dsh-invest-executor="session-ui">` plus a second motion `<style>` per `Document`, and the returned disposer removes both and clears the injected marker so a later mount can inject again.

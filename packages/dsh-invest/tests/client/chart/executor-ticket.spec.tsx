@@ -94,3 +94,46 @@ test('takes over the chart ticket with the approval composer while an approval i
   expect(posts.some((url) => url.includes('/approvals/act-2'))).toBe(true);
   mounted.unmount();
 });
+
+test('retries a failed chart approval decision in the same card', async () => {
+  const pendingView = {
+    ...view,
+    approvals: [{
+      actionId: 'act-2',
+      target: { kind: 'executor', executorId: 'live:binance:spot', accountId: 'a1' },
+      remainingMs: 60_000,
+      policy: 'auto-reject',
+    }],
+  } as unknown as ExecutorSessionView;
+  let posts = 0;
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === 'POST' && String(input).includes('/approvals/act-2')) {
+      posts += 1;
+      return new Response(JSON.stringify({ ok: false, message: 'decide failed' }), { status: 500, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(pendingView), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  const api = {
+    async listExecutors() {
+      return [{ id: 'live:binance:spot', modes: ['live'], mode: 'live', market: 'spot', venue: 'binance', kind: 'spot' }];
+    },
+    async readState() {
+      return {
+        accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance', executorId: 'live:binance:spot', mode: 'live', defaultRiskRuleId: 'human-approval', createdAt: 1, updatedAt: 1 }] },
+        strategies: { revision: 1, items: [] },
+        executorSessions: [],
+      };
+    },
+  } as unknown as TradingApi;
+  const mounted = mount(<ChartExecutorTicket text={(zh) => zh} api={api} locale="zh" symbol="BINANCE:BTCUSDT" />);
+  for (let i = 0; i < 8; i += 1) await flush(() => {});
+  await flush(() => { (mounted.query('[data-approval-action="allow"]') as HTMLButtonElement).click(); });
+  await flush(async () => { await Promise.resolve(); });
+  expect(mounted.query('[data-approval-error]')?.textContent).toContain('操作失败');
+  expect((mounted.query('[data-approval-action="allow"]') as HTMLButtonElement).disabled).toBe(false);
+  expect((mounted.query('[data-approval-action="reject"]') as HTMLButtonElement).disabled).toBe(false);
+  await flush(() => { (mounted.query('[data-approval-action="allow"]') as HTMLButtonElement).click(); });
+  await flush(async () => { await Promise.resolve(); });
+  expect(posts).toBe(2);
+  mounted.unmount();
+});

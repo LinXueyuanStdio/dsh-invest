@@ -11,9 +11,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
-import { ensureActionUiStyles } from 'dsh-invest-executor-action-ui';
+import { ensureActionUiStyles, type ApprovalPolicy } from 'dsh-invest-executor-action-ui';
 import { buildDockViews, createSessionUiState, ensureSessionUiStyles, pendingApprovalOf, SessionApprovalComposer, translatorFor, type Translate } from 'dsh-invest-executor-session-ui';
-import { createExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, submitExecutorSessionAction } from '../executor-session-api.ts';
+import { createExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction } from '../executor-session-api.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { instrumentOfSymbol, matchingExecutors, type ExecutorMatch } from './executor-match.ts';
 
@@ -111,6 +111,9 @@ export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onErr
   const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const [approvalError, setApprovalError] = useState<{ actionId: string; message: string } | undefined>(undefined);
+  const [approvalPolicy, setApprovalPolicy] = useState<ApprovalPolicy>('auto-reject');
   const alive = useRef(true);
   const t: Translate = useMemo(() => translatorFor(locale), [locale]);
 
@@ -220,10 +223,24 @@ export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onErr
     : undefined;
   const decide = (actionId: string, outcome: 'approved' | 'rejected'): void => {
     if (viewId === undefined) return;
-    setError(undefined);
+    setApprovalError(undefined);
+    setApprovalBusy(true);
     void decideExecutorSessionApproval(viewId, actionId, outcome).then(() => refresh()).catch((caught: unknown) => {
       const message = caught instanceof Error ? caught.message : String(caught);
-      if (alive.current) { setError(message); onError?.(message); }
+      /* 决定失败留在卡里重试；不要换成整张图表的错误页。 */
+      if (alive.current) setApprovalError({ actionId, message });
+    }).finally(() => { if (alive.current) setApprovalBusy(false); });
+  };
+  const changePolicy = (actionId: string, next: ApprovalPolicy): void => {
+    if (viewId === undefined) return;
+    setApprovalError(undefined);
+    void setExecutorSessionApprovalPolicy(viewId, actionId, next).then(() => {
+      if (!alive.current) return;
+      setApprovalPolicy(next);
+      return refresh();
+    }).catch((caught: unknown) => {
+      const message = caught instanceof Error ? caught.message : String(caught);
+      if (alive.current) setApprovalError({ actionId, message });
     });
   };
 
@@ -239,7 +256,15 @@ export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onErr
     return (
       <div className="dsh-invest-chart-executor-ticket" data-chart-executor-ticket data-executor-id={match?.executor.id}>
         {error === undefined ? null : <p className="dsh-invest-chart-executor-ticket-error" role="alert">{error}</p>}
-        <SessionApprovalComposer t={t} approvals={pending} onDecide={decide} />
+        <SessionApprovalComposer
+          t={t}
+          approvals={pending}
+          busy={approvalBusy}
+          {...(approvalError === undefined ? {} : { error: approvalError })}
+          policy={approvalPolicy}
+          onDecide={decide}
+          onPolicyChange={changePolicy}
+        />
       </div>
     );
   }

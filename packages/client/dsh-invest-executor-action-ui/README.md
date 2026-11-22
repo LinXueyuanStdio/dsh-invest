@@ -6,7 +6,7 @@ executor 会话的只读展示层：把 API 投影出的 `InboxView` / `Approval
 
 ## 职责
 
-这个包拥有「一次动作长什么样」：`ActionCard` 渲染单条动作（actor、标题、目标、结果状态；原始动作名只在 `detailed` 密度的 `<details>` 里出现）；`ApprovalThread` 是对话侧唯一一条合并审批气泡；`ApprovalRequest` 是「下单」/「决定」侧的决策面；`ReconcileThread` 是对账线程；`ActionThread` 按输入顺序把三者拼起来，`collapseThread` 保证同一个 `actionId` 只有一条审批行。
+这个包拥有「一次动作长什么样」：`ActionCard` 渲染单条动作（actor、标题、目标、结果状态；原始动作名只在 `detailed` 密度的 `<details>` 里出现）；`ApprovalThread` 是对话侧唯一一条合并审批气泡；`ApprovalRequest` 是「下单」/「决定」侧的决策面（`variant` 支持 `inline` 与 composer 席位里的 `composer` 卡）；`ReconcileThread` 是对账线程；`ActionThread` 按输入顺序把三者拼起来，`collapseThread` 保证同一个 `actionId` 只有一条审批行。
 
 它同时拥有这些展示的文案与样式：`ACTION_LABELS` / `describeAction` 把 action 名与 actor 翻成人话，`formatRemainingMs` 把剩余毫秒格式化成 `mm:ss`，`ACTION_UI_CSS` 与 `ensureActionUiStyles()` 提供以 `.dsh-invest-executor-action` 为根的样式，并按 `Document` 只注入一次。
 
@@ -18,7 +18,7 @@ executor 会话的只读展示层：把 API 投影出的 `InboxView` / `Approval
 |---|---|---|
 | 上游 | [`dsh-invest-executor-api`](../../api/dsh-invest-executor-api) | 只 import 类型：`InboxView`、`ApprovalView`、`ReconcileView`；运行时不调用它 |
 | 上游 | `react` / `react-dom`（peer） | JSX 与 React 类型；本包不打包 React 运行时 |
-| 下游 | [`dsh-invest-executor-session-ui`](../dsh-invest-executor-session-ui) | `ChatView` 用 `ACTION_LABELS` + `ApprovalThread`；`views` 用 `ApprovalRequest` |
+| 下游 | [`dsh-invest-executor-session-ui`](../dsh-invest-executor-session-ui) | `ChatView` 用 `ACTION_LABELS` + `ApprovalThread`；`SessionApprovalComposer` 用 `ApprovalRequest`（`variant="composer"`） |
 | 下游 | [`dsh-invest`](../../dsh-invest) | 装配层在渲染执行会话前调 `ensureActionUiStyles()` 注入样式 |
 
 `package.json` 只有一个 workspace 依赖（`dsh-invest-executor-api`），React 是 peer；包是 `private: true`，`main` / `types` 直接指向 `src/index.ts`，没有构建步骤。
@@ -27,7 +27,7 @@ executor 会话的只读展示层：把 API 投影出的 `InboxView` / `Approval
 
 `src/index.ts` 依次 re-export `describe.ts`、`ActionCard.tsx`、`ApprovalThread.tsx`、`ApprovalRequest.tsx`、`ReconcileThread.tsx`、`ActionThread.tsx`、`styles.ts`。
 
-**类型**：`ActionCardDensity`、`ActionCardProps`、`ApprovalPolicy`、`ApprovalRequestProps`、`ApprovalThreadProps`、`ReconcileThreadProps`、`ActionThreadItem`、`ActionThreadProps`、`ActionDescription`。
+**类型**：`ActionCardDensity`、`ActionCardProps`、`ApprovalPolicy`、`ApprovalQueuePosition`、`ApprovalRequestProps`、`ApprovalThreadProps`、`ReconcileThreadProps`、`ActionThreadItem`、`ActionThreadProps`、`ActionDescription`。
 
 **组件**：`ActionCard`、`ApprovalThread`、`ApprovalRequest`、`ReconcileThread`、`ActionThread`。
 
