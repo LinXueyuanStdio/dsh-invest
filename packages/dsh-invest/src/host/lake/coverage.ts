@@ -71,8 +71,19 @@ export async function coverageOf(root: string, key: SeriesKey): Promise<SeriesCo
   const hasTail = facts !== undefined && facts.rows > 0;
   if (parts.length === 0 && !hasTail) return undefined;
 
-  const firstTs = parts.length > 0 ? parts[0]!.firstTs : facts!.first;
-  const lastTs = hasTail ? facts!.last : parts[parts.length - 1]!.lastTs;
+  /*
+   * 首末取两侧的极值，不能假设 tail 一定比 part 新：补历史时 tail 里是旧窗口，
+   * 而压实过的 part 里有新数据；按 tail 当末尾会让水位**倒退**（进度条从 100%
+   * 掉回个位数，任务卡却仍是完整的）。
+   */
+  const firstTs = Math.min(
+    parts.length > 0 ? parts[0]!.firstTs : facts!.first,
+    hasTail ? facts!.first : Number.POSITIVE_INFINITY,
+  );
+  const lastTs = Math.max(
+    parts.length > 0 ? parts[parts.length - 1]!.lastTs : Number.NEGATIVE_INFINITY,
+    hasTail ? facts!.last : Number.NEGATIVE_INFINITY,
+  );
   return {
     firstTs,
     lastTs,
@@ -232,7 +243,11 @@ export async function resolveCoverageWithSummary(
 function summaryOf(parts: readonly SeriesPart[], tail: SeriesTailIndex | undefined): SeriesCoverage | undefined {
   const hasTail = tail !== undefined && tail.rows > 0;
   if (parts.length === 0 && !hasTail) return undefined;
-  const firstTs = parts[0]?.segments[0]?.[0] ?? tail?.segments[0]?.[0];
+  const partsFirst = parts[0]?.segments[0]?.[0];
+  const tailFirst = tail?.segments[0]?.[0];
+  const firstTs = partsFirst === undefined
+    ? tailFirst
+    : Math.min(partsFirst, tailFirst ?? Number.POSITIVE_INFINITY);
   const partsLast = parts.at(-1)?.segments.at(-1)?.[1];
   const tailLast = tail?.segments.at(-1)?.[1];
   const lastTs = Math.max(partsLast ?? Number.NEGATIVE_INFINITY, tailLast ?? Number.NEGATIVE_INFINITY);
