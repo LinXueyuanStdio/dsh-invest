@@ -27,6 +27,19 @@ describe('executor conversation', () => {
     expect(conversation.snapshot().nodes.get('action:a1')?.anchorSeq).toBe(4);
   });
 
+  it('keeps in-turn clock ticks as process members, not extra turn boundaries', () => {
+    const window = fakeWindow([
+      event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }),
+      event(3, 'clock/tick'), event(4, 'clock/tick'),
+      event(5, 'turn/end', { turn: 1, reason: 'completed' }),
+    ]);
+    const conversation = createExecutorConversation(window, [seedTurn]);
+    const turn = conversation.snapshot().groups.turns[0];
+    expect(turn?.groups[0]?.members).toHaveLength(2);
+    expect(conversation.snapshot().nodes.get('clock:3')?.kind).toBe('system');
+    expect(conversation.snapshot().nodes.get('tick:1')?.kind).toBe('clock-tick');
+  });
+
   it('reuses the group key when older members are prepended', async () => {
     const window = createJournalWindow({
       initial: {
