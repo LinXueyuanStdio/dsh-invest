@@ -14,7 +14,23 @@ describe('NodeSeat', () => {
     const store = createExecutorNodeStore([node(1)]);
     const view = mount(<NodeSeat store={store} nodeKey="action:a1" render={(value) => <span>{String(value.lastSeq)}</span>} />);
     expect(view.text()).toBe('1');
+    const before = view.query('span');
     act(() => { store.replace([node(2)]); });
     expect(view.text()).toBe('2');
+    expect(view.query('span')).toBe(before);
+  });
+
+  it('does not remount a stable key when an older sibling is prepended', () => {
+    const store = createExecutorNodeStore([node(1)]);
+    const view = mount(<NodeSeat store={store} nodeKey="action:a1" render={(value) => <span>{String(value.lastSeq)}</span>} />);
+    const before = view.query('span');
+    act(() => {
+      store.replace([
+        { ...node(1), key: 'action:a0', anchorSeq: 0, lastSeq: 0 },
+        node(2),
+      ]);
+    });
+    expect(view.text()).toBe('2');
+    expect(view.query('span')).toBe(before);
   });
 });
