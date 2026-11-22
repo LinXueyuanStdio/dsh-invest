@@ -124,6 +124,15 @@ const MAX_DEPTH_BARS = 100_000;
  */
 const DEEPEN_TIMEOUT_MS = 20_000;
 
+/**
+ * 「可浏览」源的延迟登记窗口。
+ *
+ * 这些源不在当前图上取数，只服务标的搜索。立即登记会让 Vela 为每个源建标的索引
+ * （一次目录请求）；几十个源同时打上游会占满宿主的出站并发，把当前图的 history
+ * 挤到好几秒后（实测 9.6s → 0.8s）。先让首屏 bar 落地，再让目录预取进场。
+ */
+const DEFERRED_PROVIDER_WARM_MS = 1_500;
+
 /** 画线没有颜色时的落笔色。与宿主主色接近,但不依赖主题令牌(画在 canvas 里)。 */
 const DEFAULT_DRAWING_COLOR = '#2962ff';
 
@@ -321,6 +330,13 @@ export interface VelaControllerOptions {
   readonly translate?: () => Translate;
   /** provider 工厂表(见 {@link createVelaProviders})。 */
   readonly providers: Record<string, () => DataProvider>;
+  /**
+   * 只服务标的搜索、不参与当前图取数的源。
+   *
+   * 不在挂载时登记：先让当前图的 bar 落地，再让它们的目录索引进场（见
+   * {@link DEFERRED_PROVIDER_WARM_MS}）。用户提前打开搜索会立刻登记。
+   */
+  readonly deferredProviders?: readonly string[];
   /** 脚本引擎工厂表,key 是语言 id。 */
   readonly engines: Record<string, () => ScriptingEngine>;
   /** 初始标的。 */
@@ -487,6 +503,31 @@ export function createVelaController(
       currentCell().chart.data.registerProvider(key, providerFactoryOf(key)());
     }
   };
+  /** 只服务标的搜索、不参与当前图取数的源;等首屏 bar 落地后再登记。 */
+  const deferredProviders = new Set<string>();
+  let deferredWarmTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopDeferredWarm = (): void => {
+    if (deferredWarmTimer === undefined) return;
+    clearTimeout(deferredWarmTimer);
+    deferredWarmTimer = undefined;
+  };
+  const warmDeferredProviders = (): void => {
+    stopDeferredWarm();
+    if (destroyed || deferredProviders.size === 0) return;
+    const providers = [...deferredProviders];
+    deferredProviders.clear();
+    registerAll(providers);
+  };
+  const scheduleDeferredWarm = (): void => {
+    stopDeferredWarm();
+    if (destroyed || !mounted || deferredProviders.size === 0) return;
+    deferredWarmTimer = setTimeout(warmDeferredProviders, DEFERRED_PROVIDER_WARM_MS);
+  };
+  for (const providerId of options.deferredProviders ?? []) {
+    const key = providerId.trim();
+    if (key !== '') deferredProviders.add(key);
+  }
+
   /** 正在加深深度的市场(`cell|symbol|timeframe`),防止连续拖动重复下发。 */
   const deepening = new Set<string>();
   /** 已经确认"再往左也没有了"的市场;不记住就会在创世点反复打空请求。 */
@@ -845,6 +886,8 @@ export function createVelaController(
         });
       symbolLabels?.refresh();
       mounted = true;
+      // 只服务搜索的源：先让这次 load 的 bar 走完，再让目录预取进场。
+      scheduleDeferredWarm();
       /*
        * 插件贡献：注册表里的东西在这里接上 Vela，之后表变了就增量同步并重投影。
        * 失败只该让某一条缺席 —— adapter 内部已逐条隔离。
@@ -868,6 +911,8 @@ export function createVelaController(
        */
       const openSymbolSearch = (query?: string): void => {
         if (destroyed || workspace === undefined) return;
+        // 用户等不及预热就搜：先把可浏览源登记上，搜索的索引会自己等它们就绪。
+        warmDeferredProviders();
         const catalog = () => currentCell().chart.data;
         const iconOf = catalogIcons((name) => catalog().providerInstance(name));
         symbolSearch ??= createSymbolSearch({
@@ -1132,6 +1177,8 @@ export function createVelaController(
       if (destroyed) return;
       destroyed = true;
       mounted = false;
+      stopDeferredWarm();
+      deferredProviders.clear();
       // 先拆弹窗:它的 close 会弹掉 `dialog` 键位作用域,此时 workspace 还活着。
       symbolSearch?.destroy();
       symbolSearch = undefined;
@@ -1222,7 +1269,17 @@ export function createVelaController(
     },
 
     ensureProviders(providerIds) {
+      for (const providerId of providerIds) deferredProviders.delete(providerId.trim());
       registerAll(providerIds);
+    },
+
+    deferProviders(providerIds) {
+      if (destroyed) return;
+      for (const providerId of providerIds) {
+        const key = providerId.trim();
+        if (key !== '' && !registeredProviders.has(key)) deferredProviders.add(key);
+      }
+      scheduleDeferredWarm();
     },
 
     refreshContributions() {
