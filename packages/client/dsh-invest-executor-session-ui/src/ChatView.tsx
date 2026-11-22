@@ -8,6 +8,7 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 import { executorLabel, executorName, fillSourceLabel, orderStatusLabel } from './labels.ts';
 import type { ChatMode } from './state.ts';
 import { captureChatAnchor, HISTORY_SAMPLE_MS, restoreChatAnchor, shouldPrefetchHistory, type ChatAnchor } from './chat-history-scroll.ts';
+import { buildTurnFolds, isGroupOpen, isTurnOpen, reduceFoldState, stableGroupKeys, type ChatTurnFold, type ChatProcessGroup, type FoldState } from './chat-fold.ts';
 
 export type ChatTone = 'ok' | 'warn' | 'bad' | 'info' | 'muted';
 
@@ -47,6 +48,8 @@ export interface ChatRow {
   readonly stages?: readonly string[];
   /** 轮次身份；turn/start 与 turn/end 合并成一条分隔线。 */
   readonly turnKey?: string;
+  /** 该轮次是否已经收到 turn/end。 */
+  readonly turnClosed?: boolean;
   /** 订单生命周期里的阶段类型：订单事件 / 成交事件。 */
   readonly orderKind?: 'order' | 'fill';
   readonly fill?: ChatFill;
@@ -304,7 +307,7 @@ function activityRow(t: Translate, event: ActivityEventView, view: ExecutorSessi
       ]),
     };
     case 'turn/end': return {
-      ...base, priority: 'high', kind: 'turn',
+      ...base, priority: 'high', kind: 'turn', turnClosed: true,
       ...(scalar(data['turn']) === '' ? {} : { turnKey: scalar(data['turn']) }),
       title: t('executor.chat.turn.end', { turn: scalar(data['turn']) || t('executor.dash') }),
       event: t('executor.chat.event.turn'),
@@ -562,6 +565,7 @@ function mergeTurnRows(rows: readonly ChatRow[]): readonly ChatRow[] {
       id: `turn:${key}`,
       time: last.time,
       title: first.title,
+      turnClosed: last.turnClosed === true,
       ...(meta.length === 0 ? { meta: undefined } : { meta }),
     });
   }
@@ -776,6 +780,30 @@ function groupRows(rows: readonly ChatRow[], mode: ChatMode): readonly ChatRowGr
   return groups;
 }
 
+function annotateTurnKeys(rows: readonly ChatRow[]): ChatRow[] {
+  const annotated = [...rows];
+  let current: string | undefined;
+  for (let index = annotated.length - 1; index >= 0; index -= 1) {
+    const row = annotated[index]!;
+    if (row.kind === 'turn' && row.turnClosed === true && row.turnKey !== undefined) {
+      current = row.turnKey;
+      continue;
+    }
+    if (current !== undefined && row.turnKey === undefined) annotated[index] = { ...row, turnKey: current };
+  }
+  return annotated;
+}
+
+const FOLD_CATEGORY_KEY: Readonly<Record<string, string>> = {
+  market: 'executor.chat.foldCategory.market',
+  order: 'executor.chat.foldCategory.order',
+  fill: 'executor.chat.foldCategory.fill',
+  account: 'executor.chat.foldCategory.account',
+  agent: 'executor.chat.foldCategory.agent',
+  system: 'executor.chat.foldCategory.system',
+  error: 'executor.chat.foldCategory.error',
+};
+
 function ChatHistoryControl({ t, history, onMore }: {
   readonly t: Translate;
   readonly history: ChatHistoryView;
@@ -937,6 +965,100 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     if (stickToBottom.current) { setUnread(0); return; }
     setUnread((count) => count + delta);
   }, [remote, chatHistory?.activity]);
+  const [foldState, setFoldState] = useState<FoldState>({ turns: {}, groups: {} });
+  const annotated = annotateTurnKeys(visible);
+  const folds = buildTurnFolds(annotated, mode);
+  const foldSignature = folds.map((fold) => `${fold.turnKey}:${fold.groups.map((group) => group.rows.map((row) => row.id).join(',')).join('|')}`).join(';');
+  const previousFolds = useRef<readonly ChatTurnFold[]>([]);
+  useEffect(() => {
+    const aliases = stableGroupKeys(previousFolds.current, folds);
+    if (aliases.size > 0) {
+      setFoldState((state) => {
+        const groups = { ...state.groups };
+        for (const [next, previous] of aliases) {
+          if (groups[previous] !== undefined && groups[next] === undefined) groups[next] = groups[previous]!;
+        }
+        return { ...state, groups };
+      });
+    }
+    previousFolds.current = folds;
+  }, [foldSignature]);
+  const foldByTurn = new Map(folds.map((fold) => [fold.turnKey, fold]));
+  const foldedGroupRows = new Set<string>();
+  const groupByFirst = new Map<string, { readonly fold: ChatTurnFold; readonly group: ChatProcessGroup }>();
+  for (const fold of folds) {
+    for (const group of fold.groups) {
+      for (const row of group.rows) foldedGroupRows.add(row.id);
+      const first = group.rows[0];
+      if (first !== undefined) groupByFirst.set(first.id, { fold, group });
+    }
+  }
+  const renderGroup = (fold: ChatTurnFold, group: ChatProcessGroup): ReactElement => {
+    const open = isGroupOpen(foldState, group.key);
+    return (
+      <div key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`}>
+        <button
+          type="button"
+          className="dsh-invest-executor-session-chat-fold-header"
+          data-chat-fold-header
+          aria-expanded={open}
+          onClick={() => setFoldState((state) => reduceFoldState(state, { type: 'toggle-group', key: group.key }))}
+        >
+          <span className="dsh-invest-executor-session-chat-fold-chevron" data-open={open} aria-hidden="true">›</span>
+          <span className="dsh-invest-executor-session-chat-fold-categories">
+            {group.categories.map((entry) => `${t(FOLD_CATEGORY_KEY[entry.category] ?? 'executor.chat.foldCategory.system')} ${entry.count}`).join(' · ')}
+          </span>
+          <small>{t('executor.chat.folded', { count: group.rows.length })}</small>
+        </button>
+        <div className="dsh-invest-executor-session-chat-fold-body" data-chat-fold-open={open}>
+          <div className="dsh-invest-executor-session-chat-fold-inner">{group.rows.map(renderRow)}</div>
+        </div>
+      </div>
+    );
+  };
+  const renderTurnControl = (row: ChatRow, fold: ChatTurnFold): ReactElement => {
+    const open = isTurnOpen(foldState, fold.key, fold.closed);
+    return (
+      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode}>
+        <button
+          type="button"
+          className="dsh-invest-executor-session-chat-turn dsh-invest-executor-session-chat-turn-control"
+          data-chat-turn-control
+          aria-expanded={open}
+          onClick={() => setFoldState((state) => (open
+            ? reduceFoldState(state, { type: 'reset-turn', key: fold.key, groups: fold.groups.map((group) => group.key) })
+            : reduceFoldState(state, { type: 'toggle-turn', key: fold.key })))}
+        >
+          <span>{row.title}</span>
+          {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
+          <span className="dsh-invest-executor-session-chat-turn-chevron" data-open={open} aria-hidden="true">›</span>
+        </button>
+      </div>
+    );
+  };
+  const renderTurnRows = (): readonly ReactElement[] => {
+    const renderedGroups = new Set<string>();
+    const elements: ReactElement[] = [];
+    for (const row of annotated) {
+      const first = groupByFirst.get(row.id);
+      if (first !== undefined) {
+        if (!isTurnOpen(foldState, first.fold.key, first.fold.closed)) continue;
+        if (renderedGroups.has(first.group.key)) continue;
+        renderedGroups.add(first.group.key);
+        elements.push(renderGroup(first.fold, first.group));
+        continue;
+      }
+      if (foldedGroupRows.has(row.id)) continue;
+      const fold = row.turnKey === undefined ? undefined : foldByTurn.get(row.turnKey);
+      if (row.kind === 'turn' && fold !== undefined) {
+        elements.push(renderTurnControl(row, fold));
+        continue;
+      }
+      elements.push(renderRow(row));
+    }
+    return elements;
+  };
+
   const approvalOf = (actionId: string | undefined): ApprovalView | undefined => actionId === undefined
     ? undefined
     : view.approvals.find((approval) => approval.actionId === actionId);
@@ -1047,7 +1169,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       </div>
     );
   };
-  const groups = groupRows(visible, mode);
+  const legacyGroups = groupRows(visible, mode);
   return (
     <section
       ref={scroll}
@@ -1085,7 +1207,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         </button>
       ) : null}
       <div className="dsh-invest-executor-session-chat-rows">
-        {groups.map((group) => group.kind === 'fold' ? (
+        {folds.length > 0 ? renderTurnRows() : legacyGroups.map((group) => group.kind === 'fold' ? (
           <details key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`}>
             <summary>
               <span className="dsh-invest-executor-session-chat-fold-chevron" aria-hidden="true">›</span>

@@ -6,6 +6,7 @@ import { TradeView } from '../src/TradeView.tsx';
 import { RecordsView, filterOrders } from '../src/RecordsView.tsx';
 import { TrajectoryView } from '../src/TrajectoryView.tsx';
 import { flush, mount, sessionView, withManyActions } from './helpers.ts';
+import { act } from 'react-dom/test-utils';
 
 it('puts user actions on the right, agents on the left, and never prints raw names', () => {
   const view = sessionView();
@@ -154,6 +155,36 @@ it('exposes loading, processing, error, more, and start history states', () => {
     expect(html).toContain(`data-chat-history="${state}"`);
     expect(html).toContain(text);
   }
+});
+
+
+it('auto-folds a completed turn and reveals its groups on demand', () => {
+  const base = sessionView();
+  const view = {
+    ...base,
+    activity: [
+      { seq: 1, time: 1, type: 'session/created', data: {} },
+      { seq: 2, time: 2, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
+      { seq: 3, time: 3, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
+      { seq: 4, time: 4, type: 'turn/start', data: { turn: 1, cause: 'schedule' } },
+      { seq: 5, time: 5, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
+      { seq: 6, time: 6, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
+      { seq: 7, time: 7, type: 'turn/end', data: { turn: 1, reason: 'completed' } },
+    ],
+  };
+  const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} />);
+  const control = chat.query<HTMLButtonElement>('[data-chat-turn-control]');
+  expect(control).not.toBeNull();
+  expect(control!.getAttribute('aria-expanded')).toBe('false');
+  expect(chat.query('[data-chat-fold-header]')).toBeNull();
+  expect(chat.query('[data-approval-thread]')).not.toBeNull();
+  act(() => control!.click());
+  expect(control!.getAttribute('aria-expanded')).toBe('true');
+  const group = chat.query<HTMLButtonElement>('[data-chat-fold-header]');
+  expect(group).not.toBeNull();
+  act(() => group!.click());
+  expect(chat.query('[data-chat-fold-open="true"]')).not.toBeNull();
+  chat.unmount();
 });
 
 it('renders the page history window instead of a local eight-row slice', () => {

@@ -5,7 +5,7 @@ import { buildTurnFolds, reduceFoldState, shouldDeferAutoFold, stableGroupKeys }
 const row = (id: string, kind: ChatRow['kind'] = 'system', turnKey?: string, priority: ChatRow['priority'] = 'low'): ChatRow => ({
   id, kind, priority, time: 1, title: id, ...(turnKey === undefined ? {} : { turnKey }),
 });
-const turn = (id: string, turnKey: string): ChatRow => ({ id, kind: 'turn', priority: 'high', time: 9, title: `turn ${turnKey}`, turnKey });
+const turn = (id: string, turnKey: string): ChatRow => ({ id, kind: 'turn', priority: 'high', time: 9, title: `turn ${turnKey}`, turnKey, turnClosed: true });
 
 describe('chat fold model', () => {
   it('keeps one stable group key when an older page extends its front', () => {
