@@ -1,4 +1,3 @@
-import { ApprovalRequest } from 'dsh-invest-executor-action-ui';
 import type { AccountView, ActionCall, ApprovalView, ExecutorSessionView, ExecutorView, PositionView } from 'dsh-invest-executor-api';
 import { resolveExecutorUi, type TicketIntent } from 'dsh-invest-executor-ui';
 import { createTicketDraft, createTicketModel, resolveTicketVariant, Ticket, type TicketModel } from 'dsh-invest-executor-ticket';
@@ -7,7 +6,7 @@ import { LOCAL_TRANSLATE, money, type Translate } from './i18n.ts';
 import { executorLabel, executorName, kindLabel, modeLabel, orderStatusLabel } from './labels.ts';
 import type { SessionUiState } from './state.ts';
 
-export type DockOrderKind = 'approval' | 'ticket' | 'prompt' | 'hidden';
+export type DockOrderKind = 'ticket' | 'prompt' | 'hidden';
 export type DockPromptReason = 'multi-executor' | 'no-executor' | 'no-ticket';
 
 export interface DockViews {
@@ -341,42 +340,18 @@ export function buildDockViews(input: {
   t?: Translate;
   view: ExecutorSessionView;
   ui: SessionUiState;
-  onDecide(actionId: string, outcome: 'approved' | 'rejected'): void;
   onSubmitTicket(call: ActionCall): void;
-  busy?: boolean;
   readonly ticketSeed?: TicketSeed;
   onPositionAction?(position: PositionView, action: 'close' | 'protect'): void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
-  approvalPolicy?: 'auto-reject' | 'auto-accept' | 'agent';
-  onApprovalPolicy?: (actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => void;
-  onSimulateTimeout?: (actionId: string) => void;
 }): DockViews {
   const t = input.t ?? LOCAL_TRANSLATE;
   const { view, ui } = input;
-  const pending = pendingApprovalOf(view, ui);
   let order: ReactNode = null;
   let orderKind: DockOrderKind = 'hidden';
   let orderPrompt: DockPromptReason | undefined;
-  if (pending.length > 0) {
-    orderKind = 'approval';
-    order = (
-      <div className="dsh-invest-executor-session-dock-order" data-dock-order>
-        <div className="dsh-invest-executor-session-dock-order-head">
-          <span className="dsh-invest-executor-session-warning-dot" aria-hidden="true" />
-          <b>{t('executor.orders.approvalTitle')}</b>
-          <span className="dsh-invest-executor-session-pill-warn">{t('executor.orders.approvalCount', { count: pending.length })}</span>
-        </div>
-        {pending.map((approval) => (
-          <ApprovalRequest key={approval.actionId} t={t} view={approval} busy={input.busy}
-            {...(input.approvalPolicy === undefined ? {} : { policy: input.approvalPolicy })}
-            {...(input.onApprovalPolicy === undefined ? {} : { onPolicyChange: (policy) => input.onApprovalPolicy?.(approval.actionId, policy) })}
-            {...(input.onSimulateTimeout === undefined ? {} : { onSimulateTimeout: () => input.onSimulateTimeout?.(approval.actionId) })}
-            onDecide={(outcome) => input.onDecide(approval.actionId, outcome)} />
-        ))}
-      </div>
-    );
-  } else if (ui.collapsed) {
+  if (ui.collapsed) {
     orderKind = 'hidden';
   } else if (ui.selectedExecutorIds.length === 0) {
     orderKind = 'prompt'; orderPrompt = 'no-executor';

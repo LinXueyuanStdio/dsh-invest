@@ -8,56 +8,54 @@ function render(views: ReturnType<typeof buildDockViews>) {
   return renderToStaticMarkup(<>{views.order}</>);
 }
 
-it('shows the approval first and never mounts a ticket while pending', () => {
+it('does not put approvals in the order dock', () => {
   const view = withPendingApproval(sessionView());
-  const ui = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId) });
-  expect(pendingApprovalOf(view, ui)).toHaveLength(1);
-  const views = buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {} });
-  expect(views.orderKind).toBe('approval');
-  const html = render(views);
-  expect(html).toContain('待审批');
-  expect(html).not.toContain('data-ticket-submit');
+  const ui = { ...createSessionUiState({ executorIds: view.executors.map((entry) => entry.executorId) }), collapsed: false };
+  const views = buildDockViews({ view, ui, onSubmitTicket: () => {} });
+  expect(views.orderKind).toBe('ticket');
+  expect(render(views)).toContain('data-ticket');
 });
 
 it('mounts one ticket only for a single selected executor with an available action', () => {
   const view = { ...sessionView(), approvals: [] };
   const base = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId) });
   const ui = reduceSessionUi(base, { type: 'open' });
-  expect(buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {} }).orderKind).toBe('ticket');
+  expect(buildDockViews({ view, ui, onSubmitTicket: () => {} }).orderKind).toBe('ticket');
   const multi = reduceSessionUi(ui, { type: 'select-all-executors' });
-  expect(buildDockViews({ view, ui: multi, onDecide: () => {}, onSubmitTicket: () => {} }))
+  expect(buildDockViews({ view, ui: multi, onSubmitTicket: () => {} }))
     .toMatchObject({ orderKind: 'prompt', orderPrompt: 'multi-executor' });
-  const done = reduceSessionUi(ui, { type: 'approval-decided', actionId: 'act-2' });
-  expect(buildDockViews({ view, ui: done, onDecide: () => {}, onSubmitTicket: () => {} }).orderKind).toBe('hidden');
 });
 
-it('hides the ticket after a decision and after submit until the user expands', () => {
-  const view = withPendingApproval(sessionView());
-  const ui = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), pendingApprovalIds: ['act-2'] });
-  let views = buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {} });
-  expect(views.orderKind).toBe('approval');
-  const decided = reduceSessionUi(ui, { type: 'approval-decided', actionId: 'act-2' });
-  views = buildDockViews({ view, ui: decided, onDecide: () => {}, onSubmitTicket: () => {} });
-  expect(views.orderKind).toBe('hidden');
-  expect(render(views)).not.toContain('待审批');
-  expect(render(views)).not.toContain('data-ticket-submit');
-  expect(render(buildDockViews({ view, ui: reduceSessionUi(decided, { type: 'open' }), onDecide: () => {}, onSubmitTicket: () => {} }))).toContain('data-ticket-submit');
-});
-
-it('never hides a live approval because of the account filter', () => {
+it('still exposes live approvals to the composer seat', () => {
   const view = withPendingApproval(sessionView());
   const ui = { ...createSessionUiState({ executorIds: view.executors.map((e) => e.executorId) }), selectedAccountIds: [] as string[] };
   expect(pendingApprovalOf(view, ui)).toHaveLength(1);
-  expect(buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {} }).orderKind).toBe('approval');
 });
 
 it('groups positions by executor and keeps orders flat', () => {
   const view = sessionView();
   const ui = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId) });
-  const views = buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {} });
+  const views = buildDockViews({ view, ui, onSubmitTicket: () => {} });
   expect(renderToStaticMarkup(<>{views.positions}</>)).toContain('data-pos-group');
   expect(renderToStaticMarkup(<>{views.orders}</>)).toContain('data-dock-order-row');
   expect(renderToStaticMarkup(<>{views.orders}</>)).not.toContain('data-card');
+});
+
+it('filters positions and open orders by the dock account strips', () => {
+  const view = sessionView();
+  const base = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), accountIds: view.accounts.map((a) => a.accountId) });
+
+  const onlyA3 = reduceSessionUi(base, { type: 'set-position-accounts', ids: ['a3'] });
+  const positions = renderToStaticMarkup(<>{buildDockViews({ view, ui: onlyA3, onSubmitTicket: () => {} }).positions}</>);
+  expect(positions).toContain('0700.HK');
+  const noPositions = renderToStaticMarkup(<>{buildDockViews({ view, ui: reduceSessionUi(base, { type: 'set-position-accounts', ids: ['a1'] }), onSubmitTicket: () => {} }).positions}</>);
+  expect(noPositions).not.toContain('0700.HK');
+
+  const ordersA2 = renderToStaticMarkup(<>{buildDockViews({ view, ui: reduceSessionUi(base, { type: 'set-order-accounts', ids: ['a2'] }), onSubmitTicket: () => {} }).orders}</>);
+  expect(ordersA2).toContain('c2');
+  expect(ordersA2).not.toContain('c1');
+  const none = renderToStaticMarkup(<>{buildDockViews({ view, ui: reduceSessionUi(base, { type: 'set-order-accounts', ids: [] }), onSubmitTicket: () => {} }).orders}</>);
+  expect(none).toContain('data-orders-empty');
 });
 
 it('keeps terminal orders out of the open-orders list', () => {
@@ -70,7 +68,7 @@ it('keeps terminal orders out of the open-orders list', () => {
     ],
   };
   const ui = createSessionUiState({ executorIds: ['paper:binance:usdm'] });
-  const html = renderToStaticMarkup(<>{buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {} }).orders}</>);
+  const html = renderToStaticMarkup(<>{buildDockViews({ view, ui, onSubmitTicket: () => {} }).orders}</>);
   expect(html).toContain('open-1');
   expect(html).not.toContain('filled-1');
   expect(html).not.toContain('canceled-1');
@@ -84,7 +82,7 @@ it('shows the open-orders empty state when only filled orders remain', () => {
     ],
   };
   const ui = createSessionUiState({ executorIds: ['paper:binance:usdm'] });
-  const html = renderToStaticMarkup(<>{buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {} }).orders}</>);
+  const html = renderToStaticMarkup(<>{buildDockViews({ view, ui, onSubmitTicket: () => {} }).orders}</>);
   expect(html).toContain('data-orders-empty');
   expect(html).not.toContain('filled-1');
 });
