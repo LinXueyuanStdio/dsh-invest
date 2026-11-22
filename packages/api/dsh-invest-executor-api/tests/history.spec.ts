@@ -19,8 +19,8 @@ describe('selectHistoryPage', () => {
       maxEvents: HISTORY_MAX_EVENTS,
     });
     expect(page.events.length).toBeGreaterThanOrEqual(50);
-    expect(page.events[0]?.type).toBe('turn/start');
-    expect(page.firstSeq).toBe(31);
+    expect(page.events[0]?.type).toBe('clock/tick');
+    expect(page.firstSeq).toBe(30);
     expect(page.hasMore).toBe(true);
     expect(page.totalEvents).toBe(82);
   });

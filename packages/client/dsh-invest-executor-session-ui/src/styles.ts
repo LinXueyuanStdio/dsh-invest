@@ -353,40 +353,82 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-chat-history-sentinel { width: 100%; height: 1px; pointer-events: none; }
 .dsh-invest-executor-session-chat-turn-nav {
   position: absolute;
-  top: 42px;
-  right: 5px;
+  top: 50%;
+  right: 7px;
   z-index: 3;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--ex-line);
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--ex-panel) 82%, transparent);
-  backdrop-filter: blur(6px);
+  align-items: flex-end;
+  max-height: min(42vh, 360px);
+  transform: translateY(-50%);
 }
+.dsh-invest-executor-session-chat-turn-nav-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding-block: 8px;
+}
+.dsh-invest-executor-session-chat-turn-nav-rail::-webkit-scrollbar { display: none; }
 .dsh-invest-executor-session-chat-turn-nav button {
-  width: 17px;
-  height: 17px;
+  position: relative;
+  width: 24px;
+  height: 10px;
+  flex: 0 0 10px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
   background: transparent;
-  color: var(--ex-dim);
-  font-family: var(--ex-mono);
-  font-size: 8px;
-  line-height: 17px;
   cursor: pointer;
-  opacity: .6;
 }
-.dsh-invest-executor-session-chat-turn-nav button:hover:not(:disabled),
-.dsh-invest-executor-session-chat-turn-nav button[data-active="true"] {
-  background: var(--ex-panel-2);
+.dsh-invest-executor-session-chat-turn-nav button::before {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ex-line-2);
+  content: '';
+  transform: translateY(-50%) scaleX(.55);
+  transform-origin: right center;
+  transition: transform .14s ease, background-color .14s ease, opacity .14s ease;
+}
+.dsh-invest-executor-session-chat-turn-nav button[data-status="open"]::before { background: var(--ex-amber); opacity: .8; }
+.dsh-invest-executor-session-chat-turn-nav button[data-status="error"]::before { background: var(--ex-red); }
+.dsh-invest-executor-session-chat-turn-nav button[data-active="true"]::before { background: var(--ex-text); transform: translateY(-50%) scaleX(1); }
+.dsh-invest-executor-session-chat-turn-nav button:hover:not(:disabled)::before { background: var(--ex-muted); transform: translateY(-50%) scaleX(.9); }
+.dsh-invest-executor-session-chat-turn-nav button[data-busy]::before { animation: dsh-invest-executor-session-turn-busy 1s ease-in-out infinite; }
+.dsh-invest-executor-session-chat-turn-nav button:focus-visible { outline: none; }
+.dsh-invest-executor-session-chat-turn-nav button:focus-visible::before { background: var(--ex-green); transform: translateY(-50%) scaleX(1); }
+.dsh-invest-executor-session-chat-turn-preview {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 10px);
+  display: grid;
+  gap: 3px;
+  min-width: 116px;
+  max-width: 220px;
+  padding: 8px 10px;
+  border: 1px solid var(--ex-line);
+  border-radius: 7px;
+  background: var(--ex-panel);
   color: var(--ex-text);
-  opacity: 1;
+  font-size: 10px;
+  line-height: 1.35;
+  pointer-events: none;
+  box-shadow: var(--ex-shadow-pop);
+  transform: translateY(-50%);
 }
-.dsh-invest-executor-session-chat-turn-nav button[data-status="error"] { color: var(--ex-red); }
-.dsh-invest-executor-session-chat-turn-nav button:disabled { cursor: progress; }
+.dsh-invest-executor-session-chat-turn-preview strong { font-weight: 600; }
+.dsh-invest-executor-session-chat-turn-preview span { color: var(--ex-dim); font-size: 9px; }
+@keyframes dsh-invest-executor-session-turn-busy { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-executor-session-chat-turn-nav button::before,
+  .dsh-invest-executor-session-chat-turn-nav button[data-busy]::before { transition: none; animation: none; }
+}
 @container (max-width: 520px) { .dsh-invest-executor-session-chat-turn-nav { display: none; } }
 .dsh-invest-executor-session-chat-history { display: flex; justify-content: center; padding: 2px 0 8px; }
 .dsh-invest-executor-session-chat-history button {
