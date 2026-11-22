@@ -1,6 +1,7 @@
 /** Turn-aligned backwards history pages over the session's raw event log. */
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import type { ActivityEventView, ExecutorHistoryWindow } from './view.ts';
+import type { ExecutorChatBaseline } from './journal.ts';
 
 /** Minimum events in one ordinary history page. */
 export const HISTORY_MIN_EVENTS = 50;
@@ -22,6 +23,7 @@ export interface ExecutorHistoryRequest {
 export interface ExecutorHistoryPage extends ExecutorHistoryWindow {
   readonly asOfSeq: number;
   readonly activity: readonly ActivityEventView[];
+  readonly chatBaseline?: ExecutorChatBaseline;
 }
 
 export interface SelectedHistoryPage {

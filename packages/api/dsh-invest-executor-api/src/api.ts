@@ -5,6 +5,8 @@ import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { ExecutorApiError, createExecutorSessionView, type ActionListingWithCapabilities, type ExecutorHistoryWindow, type ExecutorReconcileReport, type ExecutorSessionCreateInput, type ExecutorSessionSummaryView, type ExecutorSessionView, type ExecutorTurnStatus, type ExecutorTurnView } from './view.ts';
 import { toProjectedSession } from './snapshot-map.ts';
 import { selectHistoryPage, type ExecutorHistoryPage, type ExecutorHistoryRequest } from './history.ts';
+import { turnsOf } from './turn-outline.ts';
+import { buildExecutorChatBaseline } from './chat-baseline.ts';
 import { foldStatus, foldTitle, type ExecutorSessionRecord, type ExecutorSessionSource } from './source.ts';
 
 export type ExecutorViewEvent =
@@ -94,60 +96,6 @@ function activityOf(event: ExecutorEvent): { seq: number; time: number; type: st
   return { seq: event.seq, time: event.time, type: event.type, data: activityData(event.data) };
 }
 
-function turnsOf(events: readonly ExecutorEvent[]): ExecutorTurnView[] {
-  const turns = new Map<number, ExecutorTurnView>();
-  let fallback = 0;
-  let lastTick: { seq: number; time: number } | undefined;
-  for (const event of events) {
-    const data = event.data !== null && typeof event.data === 'object' && !Array.isArray(event.data)
-      ? event.data as Record<string, unknown>
-      : {};
-    if (event.type === 'clock/tick') {
-      lastTick = { seq: event.seq, time: event.time };
-      continue;
-    }
-    const rawTurn = data['turn'];
-    const turn = typeof rawTurn === 'number' && Number.isSafeInteger(rawTurn) && rawTurn > 0 ? rawTurn : fallback + 1;
-    if (event.type === 'turn/start') {
-      fallback = Math.max(fallback, turn);
-      const trigger = data['trigger'];
-      const tickSeq = trigger !== null && typeof trigger === 'object' && !Array.isArray(trigger)
-        && typeof (trigger as Record<string, unknown>)['tickSeq'] === 'number'
-        ? (trigger as Record<string, unknown>)['tickSeq'] as number
-        : null;
-      const previous = turns.get(turn);
-      const anchorSeq = lastTick?.seq ?? event.seq;
-      turns.set(turn, {
-        turn,
-        anchorSeq,
-        turnSeq: event.seq,
-        tickSeq,
-        startSeq: event.seq,
-        time: lastTick?.time ?? event.time,
-        status: 'open',
-      });
-    } else if (event.type === 'turn/end') {
-      fallback = Math.max(fallback, turn);
-      const reason = typeof data['reason'] === 'string' ? data['reason'] : undefined;
-      const status: ExecutorTurnStatus = reason === 'error' ? 'error'
-        : reason === 'aborted' ? 'aborted'
-          : reason === 'interrupted' ? 'interrupted' : 'closed';
-      const previous = turns.get(turn);
-      turns.set(turn, {
-        turn,
-        anchorSeq: previous?.anchorSeq ?? lastTick?.seq ?? event.seq,
-        turnSeq: previous?.turnSeq ?? event.seq,
-        tickSeq: previous?.tickSeq ?? null,
-        startSeq: previous?.startSeq ?? event.seq,
-        endSeq: event.seq,
-        time: previous?.time ?? lastTick?.time ?? event.time,
-        status,
-        ...(reason === undefined ? {} : { reason }),
-      });
-    }
-  }
-  return [...turns.values()].sort((left, right) => left.anchorSeq - right.anchorSeq);
-}
 
 function buildSessionView(input: {
   header: ExecutorSessionHeader;
@@ -184,11 +132,12 @@ function historyWindow(page: ReturnType<typeof selectHistoryPage>): ExecutorHist
   };
 }
 
-function historyPageOf(page: ReturnType<typeof selectHistoryPage>): ExecutorHistoryPage {
+function historyPageOf(page: ReturnType<typeof selectHistoryPage>, events: readonly ExecutorEvent[]): ExecutorHistoryPage {
   return {
     ...historyWindow(page),
     asOfSeq: page.asOfSeq,
     activity: page.events.map(activityOf),
+    chatBaseline: buildExecutorChatBaseline(events, page.asOfSeq),
   };
 }
 
@@ -284,7 +233,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
       const replay = await replayOf(record);
-      return historyPageOf(selectHistoryPage(replay.events, request));
+      return historyPageOf(selectHistoryPage(replay.events, request), replay.events);
     },
     async submit(_executorSessionId, call) {
       return options.bridge.submit(call);
