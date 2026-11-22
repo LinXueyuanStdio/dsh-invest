@@ -392,7 +392,7 @@ function CatalogBook({
               <h4>{detail.title}</h4>
               <code>{detail.name}</code>
             </header>
-            <dl className="dsh-invest-executor-context-act-facts">
+            <dl className="dsh-invest-executor-context-act-facts dsh-invest-executor-context-act-definition">
               <div>
                 <dt>{text(t, 'executor.actions.detail.side')}</dt>
                 <dd>{sideLabel(t, detail.side)}</dd>
