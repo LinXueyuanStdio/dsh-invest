@@ -113,3 +113,7 @@ The same takeover applies to the chart-page executor ticket (`packages/dsh-inves
 ## Footer session clock
 
 For `every` schedules the projection advances `nextAt` to `at + everyMs` on every tick, so the footer countdown reflects the next tick rather than the initial `clock/started` time. Host-half change; restart dsh web.
+
+## Order-card ownership
+
+Approval order info is rendered by the executor's registered `OrderCard` via `ApprovalView.orderView` (proposed order, status `intent`); composer, chat approval thread and order history share the same resolution, with string/generic fallbacks only when no provider card exists.

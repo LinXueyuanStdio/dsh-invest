@@ -114,6 +114,7 @@ ctx.effect(() => registerExecutorSessionTab({
 - dock 的分支只有 `ticket → prompt → hidden`；审批不属于 dock。`pendingApprovalOf` 非空时 `SessionShell` 在 composer 席位挂 `SessionApprovalComposer`，普通 `ComposerDock` 留在 `data-composer-dock[hidden]` 里（`display:none`，不是卸载），ticket 草稿/盘口/dock 页签/折叠态都保留。
 - ticket 只在「恰好一个执行器被选中」且该执行器有 `available` 的 `order.place` 动作时挂载；`createTicketModel` 抛错则降级成 prompt，不会把异常抛给调用方。
 - `order-submitted` 让 dock 折叠；`approval-pending` / `approval-decided` 只改 pending/decided 集合，**不改 `collapsed`**；审批由别的窗口或超时结算、view 里一次性消失时也不补 `close`。已决定的审批不会被 `approval-pending` 重新点亮。
+- 审批卡的拟下单订单信息由 `executorOrderCard` 解析 provider 的 `OrderCard`（`ApprovalView.orderView`）；订单历史和聊天的 `ApprovalThread` 共用这一入口，没注册时回退通用行/字符串。
 - 审批决定/策略失败只在卡片里显示 `操作失败：…`（`approvalError` 按 `actionId` 匹配，卡片保持打开、按钮可重试），绝不写页面级 `error`；卡片聚焦时 Enter 批准、Esc 拒绝，summary/按钮/输入框、repeat 与 IME 不触发，也不注册宿主快捷键。
 - `select-tab`（dock 页签）和 `select-view`（顶部视图页签）在折叠状态下都会展开 dock；展开时 dock 高度过渡、内容从 -12px 滑入（视差），`prefers-reduced-motion` 下退化为瞬切。
 - tablist 与右侧暂停/停止共用 26px 行高，文字同一条 5px 内基线；页签间距 20px，窄容器收到 14/10px。插件页签的 More 入口紧跟最后一个内建页签，随 tablist 一起横向滚动；菜单宽度 288px，行用宿主的 `MenuItemButton`，当前项带勾，底部固定「浏览更多插件」「创建你的插件」两行。

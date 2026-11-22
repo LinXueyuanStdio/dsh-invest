@@ -259,6 +259,7 @@ export function ChartExecutorTicket({ text, api, locale, symbol, onActive, onErr
         <SessionApprovalComposer
           t={t}
           approvals={pending}
+          view={view}
           busy={approvalBusy}
           {...(approvalError === undefined ? {} : { error: approvalError })}
           policy={approvalPolicy}

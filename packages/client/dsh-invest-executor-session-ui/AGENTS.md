@@ -16,6 +16,7 @@
 - 账户筛选与执行器选择互不相干：账户筛选不碰 `selectedExecutorIds`；审批永远不按账户/执行器过滤（`pendingApprovalOf` 只看 `outcome === undefined` 和 `decidedApprovalIds`）。把审批塞进账户筛选的表现是 live 审批静默消失。
 - dock 分支只有 `ticket → prompt → hidden`：审批**不是** `DockOrderKind`，也不进 dock 页签。待审批由 composer 席位的 `SessionApprovalComposer` 接管（`SessionShell.tsx`）：卡片画在 dock 上方，普通 `ComposerDock` 保持挂载但带 `hidden`（`display:none`），所以 ticket 草稿、盘口、dock 页签与折叠态都不丢；顶部页签与底部统计行仍可用。
 - `order-submitted` 让 dock 折叠；`approval-pending` / `approval-decided` 只改 pending/decided 集合，**不改 `collapsed`**；审批由别的窗口或超时结算、view 里一次性消失时也不再补 `close`。已决定的审批不能被 `approval-pending` 重新点亮。
+- 审批卡里的拟下单订单信息走 `executorOrderCard`（由 provider 的 `OrderCard` 渲染；订单历史与聊天审批线程同一入口，没注册时回退字符串/通用行）；不要在 composer 里另写一套订单字段。
 - 审批卡失败只走卡片里的 `approvalError`（按 `actionId` 匹配），不要写页面级 `error`；Enter/Esc 只在卡片内部生效（summary/按钮/输入框、repeat、IME 除外），不注册宿主快捷键。
 - 标的搜索是调用方注入的接缝：`SessionShellProps.pickSymbol(venue, current, kind)` 只透传到票据；本包不打开弹窗、不读 catalog、不 import 核心。票据在 `onPickSymbol` 缺席时必须保留原生 select。
 - 持仓卡的「平仓 / 保护单」只在有可用 `order.place` 时渲染；点击走 `select-executor`（只留该执行器）+ `select-tab order` + `ticketSeed`。种子只允许来自真实持仓，平仓是只减仓市价单，保护单是标记价限价 + 打开 TP/SL；提交或再次操作都要让 nonce 变。不要在持仓卡里直接发单。

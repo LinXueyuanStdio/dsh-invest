@@ -78,7 +78,7 @@ describe('executor session view', () => {
   it('keeps one approval per action, counts only pending ones, and freezes a decided countdown', () => {
     const v = view();
     const pending = v.approvals.find((a) => a.actionId === 'act-2');
-    expect(pending).toMatchObject({ outcome: undefined, remainingMs: 300 });
+    expect(pending).toMatchObject({ outcome: undefined, remainingMs: 300, orderView: { clientOrderId: 'act-2', instrument: '0700.HK', status: 'intent' } });
     expect(v.approvals.find((a) => a.actionId === 'act-1')).toMatchObject({ outcome: 'approved', remainingMs: 0 });
     expect(v.approvals).toHaveLength(2);
     expect(pendingInboxOf(v).map((i) => i.actionId)).toEqual(['act-2']);

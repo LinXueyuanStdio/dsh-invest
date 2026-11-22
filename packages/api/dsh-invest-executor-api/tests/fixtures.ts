@@ -45,7 +45,7 @@ export const projected: ProjectedSession = {
     { executorId: 'live:longbridge:stock', accountId: 'a-hk', mode: 'live', equity: '42500', currency: 'HKD' },
   ],
   approvals: [
-    { actionId: 'act-2', target: { kind: 'executor', executorId: 'live:longbridge:stock', accountId: 'a-hk' }, order: 'BUY 100 0700.HK · limit 380.20', notional: 'HK$38,020', reason: '超过本会话单笔上限 HK$30,000', deadline: 1_300, policy: 'human-approval' },
+    { actionId: 'act-2', target: { kind: 'executor', executorId: 'live:longbridge:stock', accountId: 'a-hk' }, order: 'BUY 100 0700.HK · limit 380.20', notional: 'HK$38,020', reason: '超过本会话单笔上限 HK$30,000', deadline: 1_300, policy: 'human-approval', orderView: { clientOrderId: 'act-2', executorId: 'live:longbridge:stock', accountId: 'a-hk', mode: 'live', status: 'intent', qty: '100', price: '380.20', instrument: '0700.HK', side: 'buy', orderType: 'limit' } },
     { actionId: 'act-1', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a-perp' }, order: 'BUY 0.05 BTCUSDT', notional: '3,421', reason: '手动补仓', deadline: 500, policy: 'human-approval', outcome: 'approved', decidedBy: 'human', decisionSource: 'human' },
   ],
   reconcile: [],

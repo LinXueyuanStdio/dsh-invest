@@ -96,6 +96,7 @@ The output of `describeAction` is ready to use as an action row title; `formatRe
 ## Invariants
 
 - **One thread per approval**. `collapseThread` merges by `actionId`: the row keeps the position of its first occurrence while its content is replaced by the last occurrence. A pending approval and its result must render as the same row; deciding must not add a second decision bubble.
+- **Order display belongs to the executor**: `ApprovalRequest` / `ApprovalThread` accept an `orderCard` slot; when present they no longer draw the `order` string/fields themselves, and only fall back to it when absent.
 - **Exactly one decision surface**. `ApprovalThread` renders no buttons at any density; `ApprovalRequest` alone owns reject / approve-this-time (disabled or removed while `busy` or once `view.outcome` exists). Adding a second decision entry point in chat would give the audit trail two decision paths.
 - **Action cards never leak raw event names**. `balanced` / `compact` never show `action.name`; only `detailed` puts it inside a `<details>`. The result line prioritizes `pending` → 待处理, `claimed` → 处理中, then `result` accepted/rejected/unknown, and finally settled.
 - **Reconcile never rewrites history**. `resolved` / `failed` keep the original diff table; an empty `diff` renders 无差异; only `source === 'external'` is labelled 外部成交.

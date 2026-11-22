@@ -948,3 +948,7 @@ The user reported that the approval card's countdown did not move. `ApprovalRequ
 ### Footer session clock (host projection)
 
 The same paper-session check exposed the footer clock's real cause: the session projection only took `nextAt` from `clock/started`, so after the first tick the footer compared `nextAt - now` against a timestamp in the past and stayed at `00:00`. The projection now advances `nextAt` to `at + everyMs` on each `clock/tick` for an `every` schedule, matching the live clock's `nextAfter(max(at, due))`; cron/rrule still use the `clock/started` value. The footer's `useNow` already ticks, so no client change was needed. This is a host-half fix: restart dsh web to load it. Covered by `tests/clock.spec.ts` and `packages/api/dsh-invest-executor-api/tests/snapshot.spec.ts`.
+
+### Order-card ownership (follow-up)
+
+The approval composer used to format its own order line. It now resolves the executor's registered `OrderCard` from a new `ApprovalView.orderView` (built by the host from `action/call.args`, status `intent`) and passes it as the `orderCard` slot of `ApprovalRequest`/`ApprovalThread`; the same `executorOrderCard` helper now renders order history rows and the chat approval thread. The dock order list already used the provider card; no other order surface remains except the chat's `order/*` lifecycle event rows (event narrative, not an order card) and the chart order-entry form (not an order card), which are intentionally left as-is.

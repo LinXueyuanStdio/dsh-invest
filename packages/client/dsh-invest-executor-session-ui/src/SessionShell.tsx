@@ -175,6 +175,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
           <SessionApprovalComposer
             t={t}
             approvals={pendingApprovals}
+            view={view}
             busy={props.busy}
             {...(props.approvalError === undefined ? {} : { error: props.approvalError })}
             policies={approvalPolicies}
