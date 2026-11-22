@@ -3,6 +3,7 @@ import type { ActivityEventView, ExecutorTurnView } from 'dsh-invest-executor-ap
 import { buildExecutorNodes } from './build-nodes.ts';
 import { deriveTurns } from './derive-turns.ts';
 import { buildExecutorGroups, type ExecutorGroupSnapshot } from './group-definition.ts';
+import { checkNodeParity, type ParityIssue } from './shadow-parity.ts';
 import type { JournalWindow } from './journal-window.ts';
 import { createExecutorNodeStore, type ExecutorNodeStore } from './node-store.ts';
 
@@ -11,6 +12,7 @@ export interface ExecutorConversationSnapshot {
   readonly turns: readonly ExecutorTurnView[];
   readonly nodes: ExecutorNodeStore;
   readonly groups: ExecutorGroupSnapshot;
+  readonly parityIssues: readonly ParityIssue[];
 }
 
 export interface ExecutorConversation {
@@ -39,12 +41,12 @@ export function createExecutorConversation(
     nodes.replace(currentNodes);
     const groups = buildExecutorGroups(currentNodes, currentTurns, previousGroups);
     previousGroups = groups.turns.flatMap((turn) => turn.groups);
-    snapshot = { entries: journal.entries, turns: currentTurns, nodes, groups };
+    snapshot = { entries: journal.entries, turns: currentTurns, nodes, groups, parityIssues: checkNodeParity(journal.entries, currentNodes, groups.turns) };
     for (const listener of [...listeners]) listener();
   };
   const groups = buildExecutorGroups(currentNodes, currentTurns);
   previousGroups = groups.turns.flatMap((turn) => turn.groups);
-  snapshot = { entries: window.snapshot().entries, turns: currentTurns, nodes, groups };
+  snapshot = { entries: window.snapshot().entries, turns: currentTurns, nodes, groups, parityIssues: checkNodeParity(window.snapshot().entries, currentNodes, groups.turns) };
   window.subscribe(refresh);
   return {
     snapshot: () => snapshot,

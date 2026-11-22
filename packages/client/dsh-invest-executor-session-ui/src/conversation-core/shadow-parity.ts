@@ -19,8 +19,18 @@ export function checkConversationParity(
   activity: readonly ActivityEventView[],
   turns: readonly ExecutorTurnView[],
 ): { readonly issues: readonly ParityIssue[]; readonly nodes: readonly ExecutorChatNode[] } {
-  const issues: ParityIssue[] = [];
   const nodes = buildExecutorNodes({ activity, turns });
+  const groups = buildExecutorGroups(nodes, turns);
+  return { issues: checkNodeParity(activity, nodes, groups.turns), nodes };
+}
+
+/** Runtime shadow check used by the conversation controller. */
+export function checkNodeParity(
+  activity: readonly ActivityEventView[],
+  nodes: readonly ExecutorChatNode[],
+  turns: readonly import('./group-definition.ts').ExecutorTurnGroups[],
+): readonly ParityIssue[] {
+  const issues: ParityIssue[] = [];
   const owners = new Map<number, string>();
   for (const node of nodes) {
     for (const event of node.events) {
@@ -34,8 +44,7 @@ export function checkConversationParity(
     if (!owners.has(event.seq)) issues.push({ kind: 'missing-event', detail: `seq ${event.seq}` });
   }
   const byKey = new Map(nodes.map((node) => [node.key, node]));
-  const groups = buildExecutorGroups(nodes, turns);
-  for (const turn of groups.turns) {
+  for (const turn of turns) {
     for (const group of turn.groups) {
       for (const key of group.members) {
         const node = byKey.get(key);
@@ -45,5 +54,5 @@ export function checkConversationParity(
       }
     }
   }
-  return { issues, nodes };
+  return issues;
 }
