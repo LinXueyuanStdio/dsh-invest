@@ -65,6 +65,47 @@ function isOperator(executorSessionId: string, state: TradingState | undefined, 
  * @param props - 见 {@link ActivityDialogProps}。
  * @returns 由宿主 `Modal` 承载的对话框;关闭时渲染空。
  */
+/**
+ * 一条待审批：倒计时自己走 1Hz。
+ *
+ * 时钟原先在对话框根上，于是只要有一条待审批，最多 100 行审计也会跟着每秒重渲染。
+ * 时间只影响这一行的文案与三个按钮，收进这一行之后审计列表在倒计时期间完全不动。
+ */
+function ApprovalRow(props: {
+  readonly approval: PendingApproval;
+  readonly t: Translate;
+  readonly state: TradingState | undefined;
+  readonly sessionId: string | undefined;
+  readonly busy: boolean;
+  readonly onDecide: (approval: PendingApproval, outcome: 'allowed-once' | 'rejected') => void;
+  readonly onDismiss: (approval: PendingApproval) => void;
+}): ReactElement {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => { setNow(Date.now()); }, 1_000);
+    return () => { clearInterval(timer); };
+  }, []);
+  const { approval, t } = props;
+  const expired = approval.expiresAt <= now;
+  const allowed = isOperator(approval.executorSessionId, props.state, props.sessionId) && !expired && !props.busy;
+  const seconds = Math.max(0, Math.ceil((approval.expiresAt - now) / 1000));
+  return (
+    <li className="dsh-invest-activity-row" data-approval={approval.id}>
+      <div className="dsh-invest-activity-row-main">
+        <span>{approval.summary}</span>
+        <span className="dsh-invest-trade-muted">
+          {expired ? t('activity.expired') : t('trading.order.expires', { seconds })}
+        </span>
+      </div>
+      <div className="dsh-invest-activity-row-actions">
+        <button type="button" disabled={!allowed} data-testid={`approval-${approval.id}-approve`} onClick={() => { props.onDecide(approval, 'allowed-once'); }}>{t('trading.order.approve')}</button>
+        <button type="button" disabled={!allowed} data-testid={`approval-${approval.id}-reject`} onClick={() => { props.onDecide(approval, 'rejected'); }}>{t('trading.order.reject')}</button>
+        <button type="button" disabled={!allowed} data-testid={`approval-${approval.id}-dismiss`} onClick={() => { props.onDismiss(approval); }}>{t('trading.order.dismiss')}</button>
+      </div>
+    </li>
+  );
+}
+
 export function ActivityDialog({ t, open, onClose, onChanged, api }: ActivityDialogProps): ReactElement | null {
   const client = api ?? getShell()?.trading;
   const sessionId = useSyncExternalStore(subscribeSessionId, getSessionId, getSessionId);
@@ -72,7 +113,6 @@ export function ActivityDialog({ t, open, onClose, onChanged, api }: ActivityDia
   const [approvals, setApprovals] = useState<readonly PendingApproval[]>([]);
   const [audit, setAudit] = useState<Array<Record<string, unknown>>>([]);
   const [auditLimit, setAuditLimit] = useState(AUDIT_PAGE);
-  const [clock, setClock] = useState(Date.now());
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -116,13 +156,6 @@ export function ActivityDialog({ t, open, onClose, onChanged, api }: ActivityDia
     if (!open) return;
     void load();
   }, [open, load]);
-
-  // 倒计时只在真的有审批时跑:没有待处理就不该每秒重渲染。
-  useEffect(() => {
-    if (!open || approvals.length === 0) return undefined;
-    const timer = setInterval(() => { setClock(Date.now()); }, 1000);
-    return () => { clearInterval(timer); };
-  }, [open, approvals.length]);
 
   /** 批准/拒绝/关闭一条审批;批准会顺带把订单提交出去(与 Executor Session 页的内联卡同一条路)。 */
   const decide = (approval: PendingApproval, outcome: 'allowed-once' | 'rejected'): void => {
@@ -201,25 +234,18 @@ export function ActivityDialog({ t, open, onClose, onChanged, api }: ActivityDia
             <span className="dsh-invest-activity-count" data-empty={count === 0 ? 'true' : undefined}>{count}</span>
           </h3>
           <ul className="dsh-invest-activity-list">
-            {approvals.map((approval) => {
-              const expired = approval.expiresAt <= clock;
-              const allowed = isOperator(approval.executorSessionId, state, sessionId) && !expired && !busy;
-              return (
-                <li key={approval.id} className="dsh-invest-activity-row" data-approval={approval.id}>
-                  <div className="dsh-invest-activity-row-main">
-                    <span>{approval.summary}</span>
-                    <span className="dsh-invest-trade-muted">
-                      {expired ? t('activity.expired') : t('trading.order.expires', { seconds: Math.max(0, Math.ceil((approval.expiresAt - clock) / 1000)) })}
-                    </span>
-                  </div>
-                  <div className="dsh-invest-activity-row-actions">
-                    <button type="button" disabled={!allowed} data-testid={`approval-${approval.id}-approve`} onClick={() => { decide(approval, 'allowed-once'); }}>{t('trading.order.approve')}</button>
-                    <button type="button" disabled={!allowed} data-testid={`approval-${approval.id}-reject`} onClick={() => { decide(approval, 'rejected'); }}>{t('trading.order.reject')}</button>
-                    <button type="button" disabled={!allowed} data-testid={`approval-${approval.id}-dismiss`} onClick={() => { dismiss(approval); }}>{t('trading.order.dismiss')}</button>
-                  </div>
-                </li>
-              );
-            })}
+            {approvals.map((approval) => (
+              <ApprovalRow
+                key={approval.id}
+                approval={approval}
+                t={t}
+                state={state}
+                sessionId={sessionId}
+                busy={busy}
+                onDecide={decide}
+                onDismiss={dismiss}
+              />
+            ))}
             {approvals.length === 0 ? <li className="dsh-invest-trade-muted">{t('activity.noApprovals')}</li> : null}
           </ul>
         </section>
