@@ -19,6 +19,8 @@
  */
 
 export type * from './invest/types.ts';
+export type * from './update/types.ts';
+export type * from '../shared/update.ts';
 export type * from './instrument/types.ts';
 export type * from './invest/nav.ts';
 export type * from './invest/pages.ts';

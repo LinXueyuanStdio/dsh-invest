@@ -21,6 +21,7 @@ export const HOME_CSS = `
 .dsh-invest-home-root,
 .dsh-invest-home-account-dialog,
 .dsh-invest-home-customize-dialog,
+.dsh-invest-home-update-dialog,
 .dsh-invest-home-search-overlay {
   --home-up: var(--dsw-alias-state-error-primary, #f6465d);
   --home-down: var(--dsw-alias-state-success-primary, #0ecb81);
@@ -167,6 +168,138 @@ export const HOME_CSS = `
   border-color: var(--home-border);
   color: var(--home-text);
   background: var(--home-hover);
+}
+
+
+/*
+ * 插件更新按钮:有新版/更新中/需重启/上次失败时才出现。窄容器(<=320px)退化成
+ * 34px 图标 + 一个强调点 —— desktop 在折叠侧栏时用的也是「点而不是字」。
+ */
+.dsh-invest-home-update-slot {
+  /* 外层只是个 portal 宿主:让按钮仍留在 hero 的横向 flex 里参与排布。 */
+  display: contents;
+}
+
+.dsh-invest-home-update {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: none;
+  min-height: 30px;
+  padding: 0 10px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--home-accent) 45%, var(--home-border));
+  border-radius: 999px;
+  color: var(--home-accent);
+  background: color-mix(in srgb, var(--home-accent) 12%, transparent);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dsh-invest-home-update[data-phase='failed'] {
+  border-color: color-mix(in srgb, var(--home-up) 45%, var(--home-border));
+  color: var(--home-up);
+  background: color-mix(in srgb, var(--home-up) 12%, transparent);
+}
+
+.dsh-invest-home-update[data-phase='updating'] {
+  cursor: default;
+}
+
+.dsh-invest-home-update-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.dsh-invest-home-update-dot {
+  display: none;
+}
+
+.dsh-invest-home-update-spin {
+  animation: dsh-invest-home-spin 900ms linear infinite;
+}
+
+@media (hover: hover) {
+  .dsh-invest-home-update:hover {
+    border-color: color-mix(in srgb, var(--home-accent) 70%, var(--home-border));
+  }
+
+  .dsh-invest-home-update[data-phase='updating']:hover {
+    border-color: color-mix(in srgb, var(--home-accent) 45%, var(--home-border));
+  }
+}
+
+/* 一次性结果提示:在 hero 与 tab 条之间,占一行但不参与粘滞。 */
+.dsh-invest-home-update-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 7px 8px 7px 12px;
+  border-top: 1px solid var(--home-border);
+  border-bottom: 1px solid var(--home-border);
+  color: var(--home-text-soft);
+  background: color-mix(in srgb, var(--home-layer) 70%, var(--home-bg));
+  font-size: 12px;
+}
+
+.dsh-invest-home-update-banner[data-outcome='failed'],
+.dsh-invest-home-update-banner[data-outcome='cancelled'] {
+  color: var(--home-up);
+}
+
+.dsh-invest-home-update-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dsh-invest-home-update-banner-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dsh-invest-home-update-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.dsh-invest-home-update-dialog-versions {
+  margin: 0;
+  color: var(--home-text);
+}
+
+.dsh-invest-home-update-dialog-hint {
+  margin: 0;
+  color: var(--home-text-soft);
+}
+
+.dsh-invest-home-update-dialog-warn {
+  margin: 0;
+  color: var(--home-warn);
+}
+
+.dsh-invest-home-update-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
 }
 
 .dsh-invest-home-stick {
@@ -1208,6 +1341,16 @@ export const HOME_CSS = `
     height: 40px;
   }
 
+  .dsh-invest-home-update {
+    min-height: 40px;
+    padding-inline: 12px;
+  }
+
+  .dsh-invest-home-update-banner-close {
+    width: 32px;
+    height: 32px;
+  }
+
   .dsh-invest-home-tab {
     min-height: 44px;
     padding: 0 14px;
@@ -1276,6 +1419,37 @@ export const HOME_CSS = `
 
   .dsh-invest-home-tab {
     padding-inline: 10px;
+  }
+}
+
+@container (max-width: 320px) {
+  .dsh-invest-home-update {
+    width: 34px;
+    padding: 0;
+    border-radius: 9px;
+  }
+
+  .dsh-invest-home-update-label {
+    display: none;
+  }
+
+  .dsh-invest-home-update-dot {
+    display: block;
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--home-accent);
+  }
+
+  .dsh-invest-home-update[data-phase='failed'] .dsh-invest-home-update-dot {
+    background: var(--home-up);
+  }
+
+  .dsh-invest-home-update[data-phase='updating'] .dsh-invest-home-update-dot {
+    display: none;
   }
 }
 

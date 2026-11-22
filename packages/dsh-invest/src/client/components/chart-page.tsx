@@ -1457,7 +1457,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           onRetry={() => { setSettingsReload((count) => count + 1); }}
           onClose={() => { setDialogOpen(false); }}
           onSave={saveSettings}
-          checkUpdate={() => settingsApiRef.current!.checkUpdate()}
+          {...(currentInvestService()?.update === undefined ? {} : { update: currentInvestService()!.update })}
           testProxy={(proxy) => settingsApiRef.current!.testProxy(proxy)}
           loadSources={() => settingsApiRef.current!.listSources()}
           {...(getShell()?.trading === undefined ? {} : { trading: getShell()!.trading })}

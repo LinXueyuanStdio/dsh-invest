@@ -28,8 +28,11 @@
 单数 `chart.json`)、**设置**(`/settings` 读写数据源与代理,存
 `<workspace>/.dsh-invest/settings.json`)、**行情**(`/data/:venue/{bars,symbols,symbol}`,经宿主缓存;实时推送走
 `/dsh-invest/market` 的 WS)与
-**自选**(`/watchlist*`);更新检查只在用户点「检查更新」时发。
-它仍不碰凭据、不执行外部命令、不写宿主 domain。
+**自选**(`/watchlist*`)。另有一类**插件更新**请求:host 侧
+`/dsh-invest/update-check` 问 `ctx.pluginManager` 要「提供首页的那个 bundle 有没有
+新版本」,24h 内最多真查一次(手动检查 `?force=1` 绕过);浏览器半的
+`updateBundle` 由首页按钮/设置→关于发起。它仍不碰凭据、不执行外部命令、不写宿主 domain
+(装包动作属于宿主的插件管理器)。
 但**这不是"刻意不做"**:数据基础架构(契约层/存储/数据源/服务层)与窗口管理器都已在,
 缺的是**把它接进插件**(`apply` 目前既不 import `host/providers/**` 也不 import
 `host/service/**`)与**给 provider 一个 IO 端口**(HTTP 出站 + 本地文件读的围栏)。
@@ -161,7 +164,7 @@ src/host/observability/   有界 JSONL sink、内存环、可选 OTLP、client.l
 src/host/storage/         存储:声明与校验 / 门面三态 / 记录键编码 / 加载期往返自检
 src/host/providers/       数据源:provider 契约 / 严格 CSV / user-file / 注册表
 src/host/settings/        settings.json 存储(原子写) + 按工作区的运行时(设置/行情/更新)
-src/host/update/          检查 GitHub release/tag,失败折成可读结果
+src/host/update/          经 ctx.pluginManager 检查 bundle 更新(24h 缓存、可 force),失败折成可读结果
 src/host/charts/          图库:slug 规则 / charts/index.json / 迁移 / ChartsStore
 src/host/cloud/           云端布局的**接口面**(v1 不实现,`/charts/explore` 回 503)
 src/host/feed/proxy.ts    出站 HTTP 代理(CONNECT 隧道;只支持 http://)

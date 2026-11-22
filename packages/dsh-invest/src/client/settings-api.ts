@@ -12,7 +12,6 @@
  * @module dsh-invest/client/settings-api
  */
 
-import type { UpdateCheckResult } from '../shared/about.ts';
 import { normalizeSettings, type InvestSettings, type ProxySettings } from '../shared/settings.ts';
 import type { ProxyTestResult } from '../host/feed/egress.ts';
 import type { PluginIcon, PluginLink, PluginSourceInfo, ProviderVenueInfo } from '../shared/sources.ts';
@@ -183,11 +182,6 @@ export interface SettingsApi {
   /** 读取其他 DSH 插件注册的数据源元数据。 */
   listSources(): Promise<readonly PluginSourceInfo[]>;
   /**
-   * 检查更新。**网络/HTTP 失败**会 reject;检查本身失败(上游读不到版本)以
-   * `ok:false` 的结果返回 —— 前者是「请求没成」,后者是「检查有结论」。
-   */
-  checkUpdate(): Promise<UpdateCheckResult>;
-  /**
    * 用一份**尚未保存**的代理草稿测一次出站。地址非法/请求不成会 reject;
    * 测通了但上游拒答以 `ok:false` 返回。
    */
@@ -236,28 +230,6 @@ function settingsOf(body: Record<string, unknown> | null): InvestSettings {
     throw new Error('设置响应形状不符:缺 settings 对象。');
   }
   return normalizeSettings(settings);
-}
-
-/** 把 `{ok:false,...}` 折成可显示的结果;字段不合法时给一句兜底说明。 */
-function updateOf(body: Record<string, unknown>): UpdateCheckResult {
-  const current = typeof body['current'] === 'string' ? body['current'] : '';
-  if (body['ok'] !== true) {
-    return {
-      ok: false,
-      current,
-      message: typeof body['message'] === 'string' ? body['message'] : '检查更新失败。',
-    };
-  }
-  const latest = typeof body['latest'] === 'string' ? body['latest'] : undefined;
-  const url = typeof body['url'] === 'string' ? body['url'] : undefined;
-  return {
-    ok: true,
-    current,
-    ...(latest === undefined ? {} : { latest }),
-    ...(url === undefined ? {} : { url }),
-    upToDate: body['upToDate'] === true,
-    ...(typeof body['checkedAt'] === 'number' ? { checkedAt: body['checkedAt'] } : {}),
-  };
 }
 
 /**
@@ -342,20 +314,6 @@ export function createSettingsApi(options: SettingsApiOptions = {}): SettingsApi
           };
         })
         .filter((source) => source.id !== '');
-    },
-
-    async checkUpdate() {
-      const response = await doFetch('/dsh-invest/update-check', {
-        method: 'GET',
-        headers: withSessionHeader(),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      const body = await jsonOf(response);
-      if (!response.ok) {
-        throw new Error(messageOf(body) ?? `检查更新失败(HTTP ${response.status})`);
-      }
-      if (body === null) throw new Error('检查更新失败:响应不是 JSON 对象。');
-      return updateOf(body);
     },
 
     async testProxy(proxy) {

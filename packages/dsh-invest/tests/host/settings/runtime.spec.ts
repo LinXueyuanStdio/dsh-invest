@@ -47,7 +47,6 @@ function upstream(options: { readonly body?: unknown; readonly status?: number }
 function makeRuntime(fetchImpl: FetchImpl, warn: (message: string) => void = () => {}) {
   return createInvestRuntime({
     resolveRoot: async () => current,
-    currentVersion: '0.1.0',
     fetchImpl,
     warn,
   });
@@ -136,7 +135,6 @@ describe('行情', () => {
     let built = 0;
     const runtime = createInvestRuntime({
       resolveRoot: async () => current,
-      currentVersion: '0.1.0',
       fetchImpl: upstream().fetchImpl,
       diskCacheFor: (root) => {
         built += 1;
@@ -176,44 +174,26 @@ describe('行情', () => {
 });
 
 describe('更新检查', () => {
-  it('用注入的传输面,按当前版本给出结论', async () => {
-    const recording = upstream({ body: { tag_name: 'v0.2.0' } });
-    const runtime = makeRuntime(recording.fetchImpl);
-    const result = await runtime.updateCheck();
-    expect(result).toMatchObject({ ok: true, current: '0.1.0', latest: 'v0.2.0', upToDate: false });
-    expect(recording.calls[0]).toContain('/releases/latest');
+  it('装配侧没有接检查实现时回答「本部署不支持」,而不是抛错', async () => {
+    const runtime = makeRuntime(upstream().fetchImpl);
+    await expect(runtime.updateCheck()).resolves.toMatchObject({
+      check: { state: 'unavailable', reason: 'host' },
+      cached: false,
+    });
   });
 
-  it('开启代理后走代理(注入的 fetch 不再被调用;不可达时是可读的失败)', async () => {
-    const recording = upstream({ body: { tag_name: 'v0.2.0' } });
-    const runtime = makeRuntime(recording.fetchImpl);
-    // 端口 1 上不会有代理:这条既证明「确实去拨了代理」,又证明失败不抛。
-    await runtime.write({ proxy: { enabled: true, url: 'http://127.0.0.1:1' } });
-    const result = await runtime.updateCheck();
-    expect(result.ok).toBe(false);
-    expect(recording.calls).toEqual([]);
-    expect(result.message).toBeTruthy();
-  });
-
-  it('代理地址不可用时回退直连并告警', async () => {
-    const recording = upstream({ body: { tag_name: 'v0.1.0' } });
-    const warnings: string[] = [];
-    const runtime = makeRuntime(recording.fetchImpl, (message) => { warnings.push(message); });
-    await runtime.write({ proxy: { enabled: true, url: 'socks5://127.0.0.1:1080' } });
-    const result = await runtime.updateCheck();
-    expect(result).toMatchObject({ ok: true, upToDate: true });
-    expect(warnings).toHaveLength(1);
-  });
-
-  it('传入的 now 决定 checkedAt', async () => {
-    const recording = upstream({ body: { tag_name: 'v0.1.0' } });
+  it('把 force 原样交给装配侧的实现', async () => {
+    const seen: Array<{ force?: boolean } | undefined> = [];
     const runtime = createInvestRuntime({
       resolveRoot: async () => current,
-      currentVersion: '0.1.0',
-      fetchImpl: recording.fetchImpl,
-      now: () => 777,
+      updateCheck: async (options) => {
+        seen.push(options);
+        return { check: { state: 'up-to-date', bundle: { name: 'b', installed: '1.0.0' } }, checkedAt: 9, cached: false };
+      },
+      now: () => 9,
     });
-    await expect(runtime.updateCheck()).resolves.toMatchObject({ checkedAt: 777 });
+    await expect(runtime.updateCheck(undefined, { force: true })).resolves.toMatchObject({ checkedAt: 9 });
+    expect(seen).toEqual([{ force: true }]);
   });
 });
 
@@ -231,7 +211,6 @@ describe('插件 venue 的晚注册', () => {
     const up = upstream();
     const runtime = createInvestRuntime({
       resolveRoot: async () => current,
-      currentVersion: '0.1.0',
       fetchImpl: up.fetchImpl,
       pluginVenues: () => venues,
       venueSignature: () => venues.map((venue) => venue.id).join(','),
@@ -265,7 +244,6 @@ describe('插件 venue 的晚注册', () => {
     }];
     const runtime = createInvestRuntime({
       resolveRoot: async () => current,
-      currentVersion: '0.1.0',
       fetchImpl: upstream().fetchImpl,
       pluginVenues: () => venues,
       venueSignature: () => venues.map((venue) => venue.id).join(','),
@@ -279,7 +257,6 @@ function countingRuntime(fetchImpl: FetchImpl) {
   let calls = 0;
   const runtime = createInvestRuntime({
     resolveRoot: async () => { calls += 1; return current; },
-    currentVersion: '0.1.0',
     fetchImpl,
   });
   return { runtime, calls: () => calls };
@@ -302,7 +279,6 @@ describe('runtime.fetchJson', () => {
     let built = 0;
     const runtime = createInvestRuntime({
       resolveRoot: async () => current,
-      currentVersion: '0.1.0',
       fetchImpl: async () => ({ status: 200, json: async () => ({ ok: true }) }),
       diskCacheFor: (root) => {
         built += 1;

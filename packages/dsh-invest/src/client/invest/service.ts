@@ -70,6 +70,8 @@ export const INVEST_FEATURES = [
   'linkInstrument',
   /** 全局作用域(`scope.kind === 'global'`)。 */
   'scopeGlobal',
+  /** `ctx.invest.update`:插件更新检查/安装面（首页按钮与关于页共用）。 */
+  'update',
   /** `ctx.invest.watchlist`:自选列/行动作/详情页扩展面。 */
   'watchlist',
   /** `ctx.invest.nav`:一级页面（左侧/底部导航组）注册面。 */
@@ -158,6 +160,8 @@ export interface InvestWorkbenchOptions {
   readonly onboarding?: OnboardingRequest;
   /** 页面栈；不传时自建一份（老测试/嵌套装配仍工作）。 */
   readonly pages?: InvestPagesApi;
+  /** 插件更新面；不传时 `ctx.invest.update` 缺席（老测试/嵌套装配仍工作）。 */
+  readonly update?: import('../update/types.ts').InvestUpdateFace;
 }
 
 /** 注册表的内容总览(命令面板、诊断、测试用)。 */
@@ -377,6 +381,7 @@ export function createInvestWorkbenchService(
     version: options.version ?? INVEST_SERVICE_VERSION,
     features: INVEST_FEATURES,
     data: options.data,
+    ...(options.update === undefined ? {} : { update: options.update }),
     pages,
     watchlist,
     nav,

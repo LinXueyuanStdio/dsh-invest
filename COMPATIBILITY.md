@@ -115,6 +115,28 @@ peer 会让**旧宿主整份 bundle 静默跳过**——代价远大于一条可
 **默认值**:`telemetry = 'local'`(只落本机)、`otlpEndpoint = ''`、`logLevel = 'info'`。
 三个字段都是非 volatile 的 `Config` 字段,不出现在 Plugins 表单里。
 
+## 2.2 · 插件更新(2026-11 新增)
+
+首页头像右边的更新按钮与设置→关于共用一份状态:host 检查、浏览器半安装。
+
+| 宿主面 | 本插件怎么用 | 缺席时 |
+|---|---|---|
+| `ctx.pluginManager.listBundles()` / `.listVersions(name)` | host 侧结构性重述(不 import 宿主包),`/dsh-invest/update-check` 用它回答「提供首页的 bundle 有没有新版、当前 DSH 接不接受」 | `check.state='unavailable', reason='host'`;按钮不画,关于页说「当前 DSH 不支持在线更新插件」 |
+| `ctx.remote.pluginManager.updateBundle(name, version, { requestId })` | 浏览器半的安装动作;应答按 `{ok, value|error}` 包络与 `result.application` 再证形状 | 安装口 `canInstall()` 为 false;按钮不会出现(检查本身也走 host) |
+| `plugin-manager/update-state` 事件 | 只认自己 `requestId` 的 `checking/removing/installing/restoring` | 少进度文字,安装照跑 |
+| `ctx.remoteAccess.whenAccess('pluginManager/updateBundle', …)` | 只读 peer(liveshare 访客)拿不到安装权限时按钮不画 | 服务缺席时按有权限处理,真正的拒绝会以可读失败出现 |
+
+**版本门槛**:`updateBundle` / `listVersions` 是 **DSH 0.2.2-alpha.2** 才加进插件管理器的
+(0.2.0-rc.2 与 0.2.1 全系只有 `listBundles`;按仓库 tag 逐版本核对过:
+`git show dsh-v0.2.1-rc.5:packages/boot/plugin-manager/src/index.ts` 里没有 `updateBundle`)。
+所以**不写进 `peerDependencies`**(§1 的门禁会让旧宿主整份 bundle 静默跳过),只在运行期探测。
+
+**证据(0.2.2-rc.3)**:`references/deepseek-harness/packages/boot/plugin-manager/src/index.ts:746`
+是 `updateBundle`;`.../src/types.ts:107-112` 说明 `BundleInfo.update` 的两种取值(`registry` /
+`git`,缺席即不可更新);`:171-176` 是 `ChangeResult.application` 的取值集合。更新要先读
+`update: 'registry'`,而开发态的 `link:` / `file:` / git 分支安装没有这个字段 —— 本插件把它
+折成 `unavailable/install`,按钮永久隐藏,不假装能更新。
+
 ## 3 · 语言
 
 - 内置语言集合 `['zh', 'en']`(`src/shared/locale.ts` 的 `SUPPORTED_LOCALES`),

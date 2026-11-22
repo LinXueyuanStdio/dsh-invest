@@ -16,7 +16,7 @@ import {
   normalizeSettings,
   type InvestSettings,
 } from '../../../src/shared/settings.ts';
-import type { UpdateCheckResult } from '../../../src/shared/about.ts';
+import type { InvestUpdateFace, InvestUpdateState } from '../../../src/client/update/types.ts';
 import type { TradingApi } from '../../../src/client/trading-api.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 
@@ -37,7 +37,37 @@ interface Rendered {
   onSave: ReturnType<typeof vi.fn>;
   onClose: ReturnType<typeof vi.fn>;
   onRetry: ReturnType<typeof vi.fn>;
-  checkUpdate: ReturnType<typeof vi.fn>;
+}
+
+/** 假的更新面:测试直接摆状态,不跑真 store。 */
+function makeUpdate(initial: InvestUpdateState = { phase: 'idle', allowed: true }): {
+  face: InvestUpdateFace;
+  set(state: InvestUpdateState): void;
+  check: ReturnType<typeof vi.fn>;
+  start: ReturnType<typeof vi.fn>;
+} {
+  let state = initial;
+  const listeners = new Set<() => void>();
+  const emit = (): void => { for (const listener of [...listeners]) listener(); };
+  const check = vi.fn(async () => {});
+  const start = vi.fn(async () => {});
+  return {
+    face: {
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
+      getSnapshot: () => state,
+      check,
+      start,
+      dismiss: vi.fn(),
+      dispose: vi.fn(),
+      setAllowed(allowed) { state = { ...state, allowed }; emit(); },
+    },
+    set(next) { state = next; emit(); },
+    check,
+    start,
+  };
 }
 
 /** 渲染对话框(portal 到 body)。 */
@@ -45,7 +75,7 @@ function render(overrides: {
   settings?: InvestSettings | undefined;
   error?: string;
   onSave?: (next: InvestSettings) => Promise<InvestSettings>;
-  checkUpdate?: () => Promise<UpdateCheckResult>;
+  update?: InvestUpdateFace;
   loadSources?: () => Promise<readonly import('../../../src/shared/sources.ts').PluginSourceInfo[]>;
   trading?: TradingApi;
   initialTab?: 'general' | 'replay' | 'proxy' | 'data' | 'providers' | 'trading' | 'about';
@@ -53,11 +83,6 @@ function render(overrides: {
   const onSave = vi.fn(overrides.onSave ?? (async (next: InvestSettings) => next));
   const onClose = vi.fn();
   const onRetry = vi.fn();
-  const checkUpdate = vi.fn(overrides.checkUpdate ?? (async (): Promise<UpdateCheckResult> => ({
-    ok: true,
-    current: '0.1.0',
-    upToDate: true,
-  })));
   const loadSources = vi.fn(overrides.loadSources ?? (async () => []));
   // 显式传 `settings: undefined` 才是「还没读到」;不传 = 用默认设置。
   const explicit = 'settings' in overrides;
@@ -69,14 +94,14 @@ function render(overrides: {
     onRetry,
     onClose,
     onSave,
-    checkUpdate,
+    ...(overrides.update === undefined ? {} : { update: overrides.update }),
     loadSources,
     ...(overrides.trading === undefined ? {} : { trading: overrides.trading }),
     ...(overrides.initialTab === undefined ? {} : { initialTab: overrides.initialTab }),
     version: '1.2.3',
     build: '2026-01-01 00:00:00',
   }));
-  return { view, onSave, onClose, onRetry, checkUpdate };
+  return { view, onSave, onClose, onRetry };
 }
 
 /** document 查询(portal)。 */
@@ -665,75 +690,104 @@ describe('关于页', () => {
     view.unmount();
   });
 
-  it('检查更新:进行中 → 已是最新', async () => {
-    let release: ((result: UpdateCheckResult) => void) | undefined;
-    const { view } = render({
-      checkUpdate: () => new Promise<UpdateCheckResult>((resolve) => { release = resolve; }),
-    });
+  it('没有更新面时只说「这个部署没有」,链接仍在', async () => {
+    const { view } = render();
     await tab(DICT_ZH['prefs.tab.about']);
-    const button = q('.dsh-invest-dialog-update .dsh-invest-dialog-button');
-    await click(button);
-    expect(button.textContent).toBe(DICT_ZH['prefs.about.checking']);
-    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(q('.dsh-invest-dialog-panel').textContent).toContain(DICT_ZH['prefs.about.updateUnavailable']);
+    view.unmount();
+  });
 
-    await flush(() => { release?.({ ok: true, current: '1.2.3', latest: 'v1.2.3', upToDate: true }); });
-    expect(button.textContent).toBe(DICT_ZH['prefs.about.retry']);
+  it('已是最新:画 bundle 两行版本,检查按钮强制绕缓存', async () => {
+    const update = makeUpdate({
+      phase: 'up-to-date',
+      allowed: true,
+      check: {
+        check: { state: 'up-to-date', bundle: { name: 'dsh-invest-workbench', title: { zh: '大烧货投资' }, installed: '0.2.1' } },
+        checkedAt: 1,
+        cached: true,
+      },
+    });
+    const { view } = render({ update: update.face });
+    await tab(DICT_ZH['prefs.tab.about']);
+    const panel = q('.dsh-invest-dialog-panel');
+    expect(panel.textContent).toContain('大烧货投资');
+    expect(panel.textContent).toContain('v0.2.1');
+    expect(panel.textContent).toContain(interpolate(DICT_ZH['prefs.about.upToDate'], { current: '0.2.1' }));
+    await click(q('.dsh-invest-dialog-update .dsh-invest-dialog-button'));
+    expect(update.check).toHaveBeenCalledWith({ force: true });
+    view.unmount();
+  });
+
+  it('有新版本:更新按钮 → 行内确认 → 调 start', async () => {
+    const update = makeUpdate({
+      phase: 'available',
+      allowed: true,
+      check: {
+        check: {
+          state: 'available',
+          bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' },
+          latest: '0.2.1',
+        },
+        checkedAt: 1,
+        cached: false,
+      },
+    });
+    const { view } = render({ update: update.face });
+    await tab(DICT_ZH['prefs.tab.about']);
+    const updateNow = [...q('.dsh-invest-dialog-update').querySelectorAll<HTMLButtonElement>('.dsh-invest-dialog-button')]
+      .find((one) => one.textContent === interpolate(DICT_ZH['prefs.about.updateNow'], { version: '0.2.1' }));
+    expect(updateNow).toBeDefined();
+    await click(updateNow!);
+    const confirm = q('.dsh-invest-dialog-update-confirm');
+    expect(confirm.textContent).toContain(interpolate(DICT_ZH['prefs.about.updateConfirm'], { from: '0.2.0', to: '0.2.1' }));
+    const confirmAction = [...confirm.querySelectorAll<HTMLButtonElement>('.dsh-invest-dialog-button')]
+      .find((one) => one.textContent === DICT_ZH['prefs.about.updateConfirmAction']);
+    await click(confirmAction!);
+    expect(update.start).toHaveBeenCalledOnce();
+    view.unmount();
+  });
+
+  it('只有不兼容的新版:说明需要更新的 DSH', async () => {
+    const update = makeUpdate({
+      phase: 'blocked',
+      allowed: true,
+      check: {
+        check: {
+          state: 'blocked',
+          bundle: { name: 'dsh-invest-workbench', installed: '0.2.0' },
+          latest: '0.3.0',
+          required: '>=0.3.0',
+        },
+        checkedAt: 1,
+        cached: false,
+      },
+    });
+    const { view } = render({ update: update.face });
+    await tab(DICT_ZH['prefs.tab.about']);
     expect(q('.dsh-invest-dialog-update').textContent)
-      .toContain(interpolate(DICT_ZH['prefs.about.upToDate'], { current: '1.2.3' }));
+      .toContain(interpolate(DICT_ZH['prefs.about.blocked'], { latest: '0.3.0', required: '>=0.3.0' }));
     view.unmount();
   });
 
-  it('检查更新:发现新版本,带发布页链接', async () => {
-    const { view } = render({
-      checkUpdate: async () => ({
-        ok: true,
-        current: '1.2.3',
-        latest: 'v1.4.0',
-        url: 'https://github.com/x/releases/v1.4.0',
-        upToDate: false,
-      }),
-    });
+  it('检查失败:画错误,按钮仍可再检查', async () => {
+    const update = makeUpdate({ phase: 'error', allowed: true, failure: 'registry offline' });
+    const { view } = render({ update: update.face });
     await tab(DICT_ZH['prefs.tab.about']);
-    await click(q('.dsh-invest-dialog-update .dsh-invest-dialog-button'));
-    const panel = q('.dsh-invest-dialog-update');
-    expect(panel.textContent).toContain(interpolate(DICT_ZH['prefs.about.newer'], { latest: 'v1.4.0' }));
-    const link = panel.querySelector('a');
-    expect(link?.getAttribute('href')).toBe('https://github.com/x/releases/v1.4.0');
-    expect(link?.textContent).toBe(DICT_ZH['prefs.about.release']);
-    view.unmount();
-  });
-
-  it('检查更新:没有发布页链接时只画版本', async () => {
-    const { view } = render({
-      checkUpdate: async () => ({ ok: true, current: '1.2.3', latest: 'v9.0.0', upToDate: false }),
-    });
-    await tab(DICT_ZH['prefs.tab.about']);
-    await click(q('.dsh-invest-dialog-update .dsh-invest-dialog-button'));
-    expect(q('.dsh-invest-dialog-update').querySelector('a')).toBeNull();
-    view.unmount();
-  });
-
-  it('检查本身失败(ok:false)→ 画 message', async () => {
-    const { view } = render({
-      checkUpdate: async () => ({ ok: false, current: '1.2.3', message: 'GitHub 返回 HTTP 503' }),
-    });
-    await tab(DICT_ZH['prefs.tab.about']);
-    await click(q('.dsh-invest-dialog-update .dsh-invest-dialog-button'));
     expect(q('.dsh-invest-dialog-update').textContent)
-      .toContain(interpolate(DICT_ZH['prefs.about.failed'], { message: 'GitHub 返回 HTTP 503' }));
+      .toContain(interpolate(DICT_ZH['prefs.about.failed'], { message: 'registry offline' }));
     view.unmount();
   });
 
-  it('请求失败(reject)→ 画错误,按钮变成重试', async () => {
-    const { view } = render({
-      checkUpdate: async () => { throw new Error('offline'); },
+  it('更新中:画当前步骤', async () => {
+    const update = makeUpdate({
+      phase: 'updating',
+      allowed: true,
+      step: 'removing',
+      pending: { bundle: 'dsh-invest-workbench', from: '0.2.0', to: '0.2.1', at: 1 },
     });
+    const { view } = render({ update: update.face });
     await tab(DICT_ZH['prefs.tab.about']);
-    await click(q('.dsh-invest-dialog-update .dsh-invest-dialog-button'));
-    expect(q('.dsh-invest-dialog-update').textContent)
-      .toContain(interpolate(DICT_ZH['prefs.about.failed'], { message: 'offline' }));
-    expect(q('.dsh-invest-dialog-update .dsh-invest-dialog-button').textContent)
-      .toBe(DICT_ZH['prefs.about.retry']);
+    expect(q('.dsh-invest-dialog-update').textContent).toContain(DICT_ZH['prefs.about.stepRemoving']);
     view.unmount();
   });
 });

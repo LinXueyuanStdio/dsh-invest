@@ -16,7 +16,6 @@ function settingsApi(read: () => Promise<InvestSettings> = async () => DEFAULT_S
     read: vi.fn(read),
     write: vi.fn(async (next: InvestSettings) => next),
     listSources: vi.fn(async () => []),
-    checkUpdate: vi.fn(async () => ({ ok: true, current: '0.1.0', upToDate: true })),
   };
   return { client: api as unknown as SettingsApi, ...api };
 }

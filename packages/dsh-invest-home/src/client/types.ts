@@ -20,6 +20,9 @@ export type {
   InvestNavPageProps,
   InvestNavRegistry,
   InvestScope,
+  InvestUpdateFace,
+  InvestUpdateReceipt,
+  InvestUpdateState,
   InvestWorkbenchServiceLike,
 } from 'dsh-invest/client/service';
 

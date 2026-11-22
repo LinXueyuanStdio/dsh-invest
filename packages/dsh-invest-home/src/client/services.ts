@@ -7,7 +7,7 @@
  * @module dsh-invest-home/client/services
  */
 
-import type { ClientCtx, InvestNavFace, LocaleFace, SlotsLike } from './types.ts';
+import type { ClientCtx, InvestNavFace, InvestUpdateFace, LocaleFace, SlotsLike } from './types.ts';
 
 /** 把未知值收窄成普通对象(数组不算)。 */
 export function asRecord(value: unknown): Record<string, unknown> | null {
@@ -44,6 +44,23 @@ export function navFaceOf(value: unknown): InvestNavFace | undefined {
   if (nav === null) return undefined;
   if (typeof nav['register'] !== 'function' || typeof nav['show'] !== 'function') return undefined;
   return value as InvestNavFace;
+}
+
+/**
+ * 插件更新面(`ctx.invest.update`)。
+ *
+ * 首页只用到五个方法;`setAllowed` 是装配侧写的,这里不依赖它 —— 只要求读得到
+ * `allowed` 字段(在快照里)。证不过就当没有这一面,按钮不画。
+ * @param value - `ctx.invest` 原始值。
+ * @returns 合法的更新面,或 undefined。
+ */
+export function updateFaceOf(value: unknown): InvestUpdateFace | undefined {
+  const update = asRecord(asRecord(value)?.['update']);
+  if (update === null) return undefined;
+  for (const name of ['subscribe', 'getSnapshot', 'check', 'start', 'dismiss'] as const) {
+    if (typeof update[name] !== 'function') return undefined;
+  }
+  return update as unknown as InvestUpdateFace;
 }
 
 /**

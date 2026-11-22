@@ -184,8 +184,9 @@ import { handleWatchlistRoute, type WatchlistScopeHints } from './host/watchlist
 import { createWatchlistService, type WatchlistService } from './host/watchlist/service.ts';
 import { createWatchlistStore } from './host/watchlist/store.ts';
 import type { SettingsStore } from './host/settings/store.ts';
-import type { UpdateCheckResult } from './shared/about.ts';
 import { BUILD_STAMP, PLUGIN_VERSION } from './shared/about.ts';
+import { createInvestUpdateService } from './host/update/index.ts';
+import type { InvestUpdateSnapshot } from './shared/update.ts';
 import { hostProviderOf, isHttpUrl, providerProxyOf, type InvestSettings, type ProxySettings } from './shared/settings.ts';
 import { testProxyConnection } from './host/feed/egress.ts';
 import { InvestStore, storageDomainFaceOf, type StorageStatus } from './host/storage/index.ts';
@@ -880,7 +881,7 @@ export interface InvestHandlerExtras {
    * 检查更新。处理器不自己造 HTTP 客户端:代理设置是按工作区的,而这一层只认
    * 请求线索。缺席时回 503。
    */
-  updateCheck?: (hints: WorkspaceHints) => UpdateCheckResult | Promise<UpdateCheckResult>;
+  updateCheck?: (hints: WorkspaceHints, force: boolean) => InvestUpdateSnapshot | Promise<InvestUpdateSnapshot>;
   /**
    * 全局引导/画像存储。缺席时 `/onboarding` 与 `profile.*` 回 503/not-implemented。
    * 惰性函数是刻意与 settings 同一条纪律：apply 期间不碰磁盘。
@@ -2446,7 +2447,8 @@ export function createInvestHandler(
         sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
         return;
       }
-      const result = await extras?.updateCheck?.(sessionHintOf(req));
+      const force = /(?:^|&)force=(1|true)(?:&|$)/.test(relative.split('?')[1] ?? '');
+      const result = await extras?.updateCheck?.(sessionHintOf(req), force);
       if (result === undefined) {
         sendJson(res, 503, {
           code: 'not-implemented',
@@ -4227,11 +4229,20 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 运行时在那之前就得建。共享行情面通过这个闭包拿它 —— 拿不到时原样走上游。
    */
   let lakeReader: ReturnType<typeof createLakeReader> | undefined;
+  /*
+   * 插件更新检查的唯一实现。宿主半持有它(缓存也就只有一份),路由、agent 动作
+   * 与浏览器半的 store 都从这条路上问 —— 三处各写一遍会把「有没有新版本」变成
+   * 三个可能不同的答案。
+   */
+  const pluginUpdate = createInvestUpdateService({
+    manager: () => (typeof ctx.get === 'function' ? ctx.get('pluginManager') : undefined),
+    warn: (message) => { log.warn(message); },
+  });
   const runtime = createSettingsRuntime({
     resolveRoot: (hints) => resolveWorkspace.resolve(hints),
     lake: () => lakeReader,
     live: () => liveRegistry,
-    currentVersion: PLUGIN_VERSION,
+    updateCheck: (checkOptions) => pluginUpdate.check(checkOptions),
     warn: (message) => log.warn(message),
     telemetry: (name, fields) => { observability.event(name, fields); },
     // 插件 venue 是注册表的活视图:每次造 feed 时现读,注册表版本进缓存签名。
@@ -4590,7 +4601,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           },
           exchanges: exchangesFor,
           instrumentIdOf: (venue, ticker) => investRuntime.instrumentIdOf(venue, ticker),
-          updateCheck: (hints) => runtime.updateCheck(hints),
+          updateCheck: (hints, force) => runtime.updateCheck(hints, { force }),
           pluginSources: () => sourceRegistry.list(),
           providerConfigs,
           venueInfos: () => investRuntime.venues(),

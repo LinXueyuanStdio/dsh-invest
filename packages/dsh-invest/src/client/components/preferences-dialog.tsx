@@ -28,7 +28,7 @@
  * @module dsh-invest/client/components/preferences-dialog
  */
 
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { reportToHost } from '../diagnostics.ts';
 import { changedSettingFields } from '../../shared/settings-diff.ts';
@@ -44,7 +44,8 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import type { UpdateCheckResult } from '../../shared/about.ts';
+import { resolveUpdateTitle } from '../../shared/update.ts';
+import type { InvestUpdateFace, InvestUpdateState } from '../update/types.ts';
 import { DEFAULT_LOCALE, resolveText, type LocalizedText } from '../../shared/locale.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import {
@@ -55,6 +56,7 @@ import {
   PLUGIN_ISSUES,
   PLUGIN_LICENSE,
   PLUGIN_LICENSE_URL,
+  PLUGIN_RELEASES,
 } from '../../shared/about.ts';
 import { describeError } from '../../shared/errors.ts';
 import {
@@ -113,12 +115,19 @@ interface AddDraft {
 /** 空表单;默认启用(新加一个源通常就是想用)。 */
 const EMPTY_ADD: AddDraft = { id: '', label: '', urlTemplate: '', enabled: true };
 
-/** 更新检查的界面状态。 */
-type UpdateState =
-  | { kind: 'idle' }
-  | { kind: 'checking' }
-  | { kind: 'done'; result: UpdateCheckResult }
-  | { kind: 'failed'; message: string };
+/** 没有更新面时的稳定空快照(不能每次渲染都新建,否则 `useSyncExternalStore` 会死循环)。 */
+const EMPTY_UPDATE_STATE: InvestUpdateState = { phase: 'idle', allowed: true };
+
+/** 更新步骤 → 文案 key。 */
+function stepKeyOf(step: InvestUpdateState['step']): Parameters<Translate>[0] {
+  switch (step) {
+    case 'checking': return 'prefs.about.stepChecking';
+    case 'removing': return 'prefs.about.stepRemoving';
+    case 'installing': return 'prefs.about.stepInstalling';
+    case 'restoring': return 'prefs.about.stepRestoring';
+    default: return 'prefs.about.updating';
+  }
+}
 
 /** 对话框入参。 */
 export interface PreferencesDialogProps {
@@ -134,8 +143,8 @@ export interface PreferencesDialogProps {
   readonly onClose: () => void;
   /** 保存;resolve 宿主规整后的设置,reject 时对话框留在原地显示原因。 */
   readonly onSave: (next: InvestSettings) => Promise<InvestSettings>;
-  /** 检查更新;网络失败会 reject。 */
-  readonly checkUpdate: () => Promise<UpdateCheckResult>;
+  /** 插件更新面(`ctx.invest.update`);缺席时关于页只说「这个部署没有」并把链接留着。 */
+  readonly update?: InvestUpdateFace;
   /** 用尚未保存的代理草稿测一次出站;网络失败会 reject。 */
   readonly testProxy?: (proxy: { readonly enabled: boolean; readonly url: string }) => Promise<ProxyTestResult>;
   /** 读取其他 DSH 插件注册的数据源。 */
@@ -173,7 +182,7 @@ export function PreferencesDialog({
   onRetry,
   onClose,
   onSave,
-  checkUpdate,
+  update: updateFace,
   testProxy,
   loadSources,
   trading,
@@ -210,7 +219,16 @@ export function PreferencesDialog({
   const [draft, setDraft] = useState<InvestSettings | undefined>(settings);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | undefined>(undefined);
-  const [update, setUpdate] = useState<UpdateState>({ kind: 'idle' });
+  const [confirming, setConfirming] = useState(false);
+  /*
+   * 更新状态是**共享**的:首页头像右边那个按钮看的是同一份 store。这里只负责
+   * 设置页的画法(两行版本、强制检查、内联确认),不自己另存一份。
+   */
+  const updateView = useSyncExternalStore(
+    useCallback((listener: () => void) => updateFace?.subscribe(listener) ?? (() => { /* 没有更新面 */ }), [updateFace]),
+    useCallback(() => updateFace?.getSnapshot() ?? EMPTY_UPDATE_STATE, [updateFace]),
+    useCallback(() => updateFace?.getSnapshot() ?? EMPTY_UPDATE_STATE, [updateFace]),
+  );
   const [proxyTest, setProxyTest] = useState<
     | { readonly kind: 'idle' }
     | { readonly kind: 'testing' }
@@ -420,16 +438,6 @@ export function PreferencesDialog({
       setSaveError(t('prefs.saveFailed', { message: describeError(failure) }));
     } finally {
       setSaving(false);
-    }
-  };
-
-  /** 跑一次更新检查;网络失败折成同一行错误。 */
-  const runCheck = async (): Promise<void> => {
-    setUpdate({ kind: 'checking' });
-    try {
-      setUpdate({ kind: 'done', result: await checkUpdate() });
-    } catch (failure) {
-      setUpdate({ kind: 'failed', message: describeError(failure) });
     }
   };
 
@@ -974,8 +982,122 @@ export function PreferencesDialog({
     );
   };
 
+  /**
+   * 关于页的更新区。同一份 store 驱动首页那个按钮,这里只换画法:
+   * 强制检查(`force` 绕过 24h)+ 两行版本 + 行内确认,不再叠第二层弹窗。
+   */
+  const aboutUpdate = (): ReactElement => {
+    if (updateFace === undefined) {
+      return <p className="dsh-invest-dialog-hint">{t('prefs.about.updateUnavailable')}</p>;
+    }
+    const check = updateView.check?.check;
+    const bundle = check !== undefined && check.state !== 'unavailable' && check.state !== 'error'
+      ? check.bundle
+      : undefined;
+    const available = check?.state === 'available' ? check : undefined;
+    const busy = updateView.phase === 'checking' || updateView.phase === 'updating';
+    const canRetry = updateView.phase === 'failed' && available !== undefined && updateView.allowed;
+    const status = ((): ReactElement | null => {
+      switch (updateView.phase) {
+        case 'checking':
+          return <p className="dsh-invest-dialog-hint">{t('prefs.about.checking')}</p>;
+        case 'up-to-date':
+          return <p className="dsh-invest-dialog-hint">{t('prefs.about.upToDate', { current: bundle?.installed ?? '' })}</p>;
+        case 'available': {
+          if (available === undefined) return null;
+          if (!updateView.allowed) return <p className="dsh-invest-dialog-hint">{t('prefs.about.updatePermission')}</p>;
+          if (!confirming) {
+            return (
+              <div className="dsh-invest-dialog-actions">
+                <button type="button" className="dsh-invest-dialog-button" onClick={() => { setConfirming(true); }}>
+                  {t('prefs.about.updateNow', { version: available.latest })}
+                </button>
+              </div>
+            );
+          }
+          return (
+            <div className="dsh-invest-dialog-update-confirm">
+              <p className="dsh-invest-dialog-hint">
+                {t('prefs.about.updateConfirm', { from: available.bundle.installed, to: available.latest })}
+              </p>
+              <div className="dsh-invest-dialog-actions">
+                <button type="button" className="dsh-invest-dialog-button" onClick={() => { setConfirming(false); }}>
+                  {t('prefs.about.updateCancel')}
+                </button>
+                <button
+                  type="button"
+                  className="dsh-invest-dialog-button"
+                  onClick={() => { setConfirming(false); void updateFace.start(); }}
+                >
+                  {t('prefs.about.updateConfirmAction')}
+                </button>
+              </div>
+            </div>
+          );
+        }
+        case 'blocked':
+          return (
+            <p className="dsh-invest-dialog-hint">
+              {check?.state === 'blocked' && check.required !== undefined
+                ? t('prefs.about.blocked', { latest: check.latest, required: check.required })
+                : t('prefs.about.blockedNoRequirement', { latest: check?.state === 'blocked' ? check.latest : '' })}
+            </p>
+          );
+        case 'unavailable': {
+          const reason = check?.state === 'unavailable' ? check.reason : 'host';
+          return (
+            <p className="dsh-invest-dialog-hint">
+              {t(reason === 'install'
+                ? 'prefs.about.updateInstall'
+                : reason === 'missing' ? 'prefs.about.updateMissing' : 'prefs.about.updateHost')}
+            </p>
+          );
+        }
+        case 'error':
+          return <p className="dsh-invest-dialog-error">{t('prefs.about.failed', { message: updateView.failure ?? '' })}</p>;
+        case 'updating':
+          return <p className="dsh-invest-dialog-hint">{t(stepKeyOf(updateView.step))}</p>;
+        case 'restart-required':
+          return (
+            <p className="dsh-invest-dialog-hint">
+              {t('prefs.about.restart', { version: updateView.receipt?.to ?? bundle?.installed ?? '' })}
+            </p>
+          );
+        case 'failed':
+          return <p className="dsh-invest-dialog-error">{t('prefs.about.failed', { message: updateView.failure ?? '' })}</p>;
+        default:
+          return null;
+      }
+    })();
+    return (
+      <div className="dsh-invest-dialog-update">
+        <div className="dsh-invest-dialog-actions">
+          <button
+            type="button"
+            className="dsh-invest-dialog-button"
+            disabled={busy}
+            onClick={() => { void updateFace.check({ force: true }); }}
+          >
+            {busy ? t('prefs.about.checking') : t('prefs.about.check')}
+          </button>
+          {canRetry ? (
+            <button type="button" className="dsh-invest-dialog-button" onClick={() => { void updateFace.start(); }}>
+              {t('prefs.about.retryUpdate')}
+            </button>
+          ) : null}
+        </div>
+        {status}
+      </div>
+    );
+  };
+
   /** 关于页。 */
-  const aboutPanel = (): ReactElement => (
+  const aboutPanel = (): ReactElement => {
+    const check = updateView.check?.check;
+    const aboutBundle = check !== undefined && check.state !== 'unavailable' && check.state !== 'error'
+      ? check.bundle
+      : undefined;
+    return (
     <div className="dsh-invest-dialog-panel">
       {sectionHead(t('prefs.tab.about'), t('prefs.about.desc'))}
       <div className="dsh-invest-dialog-hero">
@@ -990,6 +1112,18 @@ export function PreferencesDialog({
           <dt>{t('prefs.about.version')}</dt>
           <dd>v{version}</dd>
         </div>
+        {aboutBundle === undefined ? null : (
+          <div className="dsh-invest-dialog-meta-row">
+            <dt>{t('prefs.about.bundle')}</dt>
+            <dd>{resolveUpdateTitle(aboutBundle.title, aboutBundle.name, t.locale)}</dd>
+          </div>
+        )}
+        {aboutBundle === undefined ? null : (
+          <div className="dsh-invest-dialog-meta-row">
+            <dt>{t('prefs.about.bundleVersion')}</dt>
+            <dd>v{aboutBundle.installed}</dd>
+          </div>
+        )}
         <div className="dsh-invest-dialog-meta-row">
           <dt>{t('prefs.about.build')}</dt>
           <dd>{build}</dd>
@@ -1008,51 +1142,16 @@ export function PreferencesDialog({
         </div>
       </dl>
       <p className="dsh-invest-dialog-links">
+        <a className="dsh-invest-dialog-link" href={PLUGIN_RELEASES} target="_blank" rel="noreferrer">{t('prefs.about.release')}</a>
         <a className="dsh-invest-dialog-link" href={PLUGIN_HOME} target="_blank" rel="noreferrer">{t('prefs.about.website')}</a>
         <a className="dsh-invest-dialog-link" href={PLUGIN_GITHUB} target="_blank" rel="noreferrer">{t('prefs.about.github')}</a>
         <a className="dsh-invest-dialog-link" href={PLUGIN_CHANGELOG} target="_blank" rel="noreferrer">{t('prefs.about.changelog')}</a>
         <a className="dsh-invest-dialog-link" href={PLUGIN_ISSUES} target="_blank" rel="noreferrer">{t('prefs.about.issues')}</a>
       </p>
-      <div className="dsh-invest-dialog-update">
-        <button
-          type="button"
-          className="dsh-invest-dialog-button"
-          disabled={update.kind === 'checking'}
-          onClick={() => { void runCheck(); }}
-        >
-          {update.kind === 'checking'
-            ? t('prefs.about.checking')
-            : update.kind === 'idle'
-              ? t('prefs.about.check')
-              : t('prefs.about.retry')}
-        </button>
-        {update.kind === 'done' && update.result.ok && update.result.upToDate === true
-          ? <p className="dsh-invest-dialog-hint">{t('prefs.about.upToDate', { current: update.result.current })}</p>
-          : null}
-        {update.kind === 'done' && update.result.ok && update.result.upToDate !== true
-          ? (
-            <p className="dsh-invest-dialog-hint">
-              {t('prefs.about.newer', { latest: update.result.latest ?? '' })}
-              {update.result.url === undefined ? null : (
-                <>
-                  {' '}
-                  <a className="dsh-invest-dialog-link" href={update.result.url} target="_blank" rel="noreferrer">
-                    {t('prefs.about.release')}
-                  </a>
-                </>
-              )}
-            </p>
-          )
-          : null}
-        {update.kind === 'done' && !update.result.ok
-          ? <p className="dsh-invest-dialog-error">{t('prefs.about.failed', { message: update.result.message ?? '' })}</p>
-          : null}
-        {update.kind === 'failed'
-          ? <p className="dsh-invest-dialog-error">{t('prefs.about.failed', { message: update.message })}</p>
-          : null}
-      </div>
+      {aboutUpdate()}
     </div>
-  );
+    );
+  };
 
   const tradingPanel = (
     <div className="dsh-invest-dialog-section">
