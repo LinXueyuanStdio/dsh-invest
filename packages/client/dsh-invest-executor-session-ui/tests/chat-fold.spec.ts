@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import type { ChatRow } from '../src/ChatView.tsx';
+import { buildTurnFolds, reduceFoldState, shouldDeferAutoFold, stableGroupKeys } from '../src/chat-fold.ts';
+
+const row = (id: string, kind: ChatRow['kind'] = 'system', turnKey?: string, priority: ChatRow['priority'] = 'low'): ChatRow => ({
+  id, kind, priority, time: 1, title: id, ...(turnKey === undefined ? {} : { turnKey }),
+});
+const turn = (id: string, turnKey: string): ChatRow => ({ id, kind: 'turn', priority: 'high', time: 9, title: `turn ${turnKey}`, turnKey });
+
+describe('chat fold model', () => {
+  it('keeps one stable group key when an older page extends its front', () => {
+    const before = buildTurnFolds([row('b', 'system', '1'), row('c', 'system', '1'), turn('t1', '1')], 'balanced');
+    const after = buildTurnFolds([row('a', 'system', '1'), row('b', 'system', '1'), row('c', 'system', '1'), turn('t1', '1')], 'balanced');
+    const keys = stableGroupKeys(before, after);
+    expect([...keys.values()]).toEqual([before[0]!.groups[0]!.key]);
+  });
+
+  it('folds a closed turn and keeps an approval outside it', () => {
+    const folds = buildTurnFolds([
+      row('a', 'system', '1'), row('approval', 'approval', '1', 'high'), row('b', 'system', '1'), turn('t1', '1'),
+    ], 'balanced');
+    expect(folds).toHaveLength(1);
+    expect(folds[0]!.closed).toBe(true);
+    expect(folds[0]!.groups).toHaveLength(2);
+    expect(folds[0]!.groups.flatMap((group) => group.rows).map((entry) => entry.id)).not.toContain('approval');
+  });
+
+  it('defers automatic closing while keyboard focus is inside the fold', () => {
+    const root = document.createElement('div');
+    const member = document.createElement('button');
+    root.append(member);
+    expect(shouldDeferAutoFold(member, root)).toBe(true);
+    expect(shouldDeferAutoFold(document.body, root)).toBe(false);
+  });
+
+  it('resets inner groups when a turn is reset', () => {
+    let state = reduceFoldState({ turns: {}, groups: {} }, { type: 'toggle-turn', key: 't1' });
+    state = reduceFoldState(state, { type: 'toggle-group', key: 'g1' });
+    expect(state.groups['g1']).toBe(true);
+    state = reduceFoldState(state, { type: 'reset-turn', key: 't1', groups: ['g1'] });
+    expect(state.groups['g1']).toBeUndefined();
+  });
+});
