@@ -16,6 +16,7 @@ export const ACTION_UI_CSS = `
   --act-amber: var(--dsw-alias-state-warn-primary, #f0b90b);
   --act-blue: var(--dsw-alias-state-business-primary, #5b9cff);
   --act-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --act-radius-xl: var(--dsw-radius-xl, 20px);
   min-width: 0;
   padding: 9px 10px;
   border: 1px solid var(--act-line);
@@ -175,13 +176,13 @@ export const ACTION_UI_CSS = `
 .dsh-invest-executor-action-approval-body { display: grid; gap: 7px; min-width: 0; }
 .dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] {
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--act-radius-xl);
 }
 .dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] .dsh-invest-executor-action-approval-head {
   margin: -12px -14px 0;
   padding: 10px 14px;
   border-bottom: 1px solid color-mix(in srgb, var(--act-amber) 22%, var(--act-line));
-  border-radius: 12px 12px 0 0;
+  border-radius: var(--act-radius-xl) var(--act-radius-xl) 0 0;
   background: color-mix(in srgb, var(--act-amber) 10%, var(--act-panel));
 }
 .dsh-invest-executor-action-approval-panel[data-approval-variant="composer"] .dsh-invest-executor-action-approval-body {

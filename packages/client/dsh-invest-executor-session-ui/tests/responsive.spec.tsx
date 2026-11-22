@@ -42,6 +42,18 @@ it('sends the approval decision without optimistically hiding the card', () => {
   shell.unmount();
 });
 
+it('mounts the composer over the scroll stage and keeps the footer after it', () => {
+  const view = sessionView();
+  const ui = createSessionUiState({ executorIds: view.executors.map((entry) => entry.executorId), accountIds: view.accounts.map((entry) => entry.accountId) });
+  const shell = mount(<SessionShell view={view} ui={ui} onUi={() => {}} />);
+  const stage = shell.query('[data-session-stage]');
+  expect(stage).not.toBeNull();
+  expect(stage!.contains(shell.query('[data-session-body]'))).toBe(true);
+  expect(stage!.contains(shell.query('[data-composer-seat]'))).toBe(true);
+  expect(stage!.nextElementSibling?.hasAttribute('data-session-foot')).toBe(true);
+  shell.unmount();
+});
+
 it('scopes every selector, uses container queries, and injects once', () => {
   const scoped = SESSION_UI_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
   for (const selector of scoped.matchAll(/(^|\})\s*([^@{}][^{}]*)\{/g)) {
@@ -61,6 +73,25 @@ it('scopes every selector, uses container queries, and injects once', () => {
   const dockRule = /\.dsh-invest-executor-session-dock \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
   expect(dockRule).not.toBe('');
   expect(dockRule).not.toContain('box-shadow');
+  // 对齐 DSH chat InputBar 的 radius-panel（28px），并且不再用 body 底部的渐变压暗。
+  expect(dockRule).toContain('border-radius: var(--ex-radius-panel)');
+  expect(SESSION_UI_CSS).toContain('--ex-radius-panel: var(--dsw-radius-panel, 28px)');
+  expect(SESSION_UI_CSS).not.toContain('dsh-invest-executor-session-body::after');
+  // composer 覆盖在滚动视口上，chat 的底部留白和回到底部按钮读同一个实测高度。
+  const paneRule = /\.dsh-invest-executor-session-pane \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
+  expect(paneRule).toContain('var(--ex-composer-height');
+  expect(paneRule).toContain('box-sizing: border-box');
+  // chat 的滚动容器拿到确定的 flex 高度，滚动条才能贯穿 stage，而不是停在 composer 顶部。
+  const bodyRule = /\.dsh-invest-executor-session-body \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
+  expect(bodyRule).toContain('display: flex');
+  expect(bodyRule).toContain('flex-direction: column');
+  expect(SESSION_UI_CSS).toContain('.dsh-invest-executor-session-body > * { flex: 1 1 auto; min-height: 0; }');
+  const seatRule = /\.dsh-invest-executor-session-composer-seat \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
+  expect(seatRule).toContain('position: absolute');
+  expect(seatRule).toContain('bottom: 0');
+  const newEventsRule = /\.dsh-invest-executor-session-chat-new-events \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
+  expect(newEventsRule).toContain('var(--ex-composer-height');
+  expect(SESSION_UI_CSS).toContain('.dsh-invest-executor-session-stage {');
   ensureSessionUiStyles(document);
   ensureSessionUiStyles(document);
   expect(document.querySelectorAll('style[data-dsh-invest-executor="session-ui"]')).toHaveLength(1);
