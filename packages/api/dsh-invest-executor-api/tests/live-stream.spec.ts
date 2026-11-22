@@ -31,3 +31,56 @@ it('keeps following the log after the initial replay', async () => {
   if (frame.value?.type === 'view/replace') expect(frame.value.view.title).toBe('实时标题');
   await iterator.return?.();
 });
+
+it('replays the cached full log on a second connection while lastSeq is unchanged', async () => {
+  const log = [
+    event(1, 'session/created', { status: 'created' }),
+    event(2, 'title/title', { text: '缓存标题', source: 'auto' }),
+    event(3, 'session/running', { status: 'running' }),
+  ];
+  let reads = 0;
+  const source = {
+    async get(id: string) {
+      if (id !== header.executorSessionId) return undefined;
+      return {
+        id,
+        header,
+        lastSeq: () => log.at(-1)?.seq ?? 0,
+        events: async function* ({ fromSeq = 1 }: { fromSeq?: number } = {}) {
+          reads += 1;
+          for (const entry of log) if (entry.seq >= fromSeq) yield entry;
+        },
+      };
+    },
+  };
+  const api = createExecutorSessionApi({ bridge: bridgeOf([]), sessions: source as never, now: () => 0 });
+  const collect = async (fromSeq: number) => {
+    const frames = [];
+    for await (const frame of api.eventStream(header.executorSessionId, fromSeq)) frames.push(frame);
+    return frames;
+  };
+
+  const first = await collect(1);
+  expect(first.map((frame) => frame.seq)).toEqual([1, 2, 3]);
+  expect(reads).toBe(1);
+
+  const second = await collect(2);
+  // 同 lastSeq 命中缓存：不再读全量，但 fromSeq 过滤仍生效。
+  expect(reads).toBe(1);
+  expect(second.map((frame) => frame.seq)).toEqual([2, 3]);
+  expect(second[0]).toMatchObject({ seq: 2, type: 'view/replace' });
+  const replacement = second[0];
+  if (replacement?.type === 'view/replace') expect(replacement.view.title).toBe('缓存标题');
+  expect(second[1]).toMatchObject({ seq: 3, type: 'view/patch' });
+
+  // baseline 只在本连接的 applied 里重建，不继承上一次连接的状态。
+  const third = await collect(3);
+  expect(reads).toBe(1);
+  expect(third.map((frame) => frame.seq)).toEqual([3]);
+  expect(third[0]).toMatchObject({ seq: 3, type: 'view/replace' });
+  const head = third[0];
+  if (head?.type === 'view/replace') {
+    expect(head.view.asOfSeq).toBe(3);
+    expect(head.view.activity).toHaveLength(3);
+  }
+});

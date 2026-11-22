@@ -3,9 +3,32 @@ import { createExecutorSessionApi } from '../src/api.ts';
 import { toProjectedSession } from '../src/snapshot-map.ts';
 import { ExecutorApiError, readList } from '../src/view.ts';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
+import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
+import type { ExecutorSessionRecord } from '../src/source.ts';
 import { bridgeOf, event, header, listing, recordOf, sourceWith } from './fixtures.ts';
 
 const PERP = 'paper:binance:usdm';
+
+/** lastSeq 存在时 snapshot 才该缓存；用读取计数验证，不靠内部状态。 */
+function countingRecord(log: readonly ExecutorEvent[]): { record: ExecutorSessionRecord; reads: () => number } {
+  let reads = 0;
+  return {
+    record: {
+      id: header.executorSessionId,
+      header,
+      lastSeq: () => log.at(-1)?.seq ?? 0,
+      events(options) {
+        reads += 1;
+        const fromSeq = options?.fromSeq ?? 1;
+        return (async function* replay() {
+          for (const item of log) if (item.seq >= fromSeq) yield item;
+        })();
+      },
+    },
+    reads: () => reads,
+  };
+}
+
 
 it('folds title/status from the log and returns a typed not-found', async () => {
   const api = createExecutorSessionApi({
@@ -116,4 +139,70 @@ it('carries the intent instrument/side and the order event time into records', (
   expect(readList(mapped.orders)[0]).toMatchObject({
     clientOrderId: 'c1', instrument: 'BTCUSDT', side: 'sell', time: 2,
   });
+});
+
+it('reads the log once while lastSeq is unchanged and hands out detached views', async () => {
+  const log = [
+    event(1, 'session/created', { status: 'created' }),
+    event(2, 'title/title', { text: '第一次标题', source: 'auto' }),
+    event(3, 'session/running', { status: 'running' }),
+  ];
+  const counted = countingRecord(log);
+  const api = createExecutorSessionApi({ bridge: bridgeOf([listing()]), sessions: sourceWith(counted.record), now: () => 1_000 });
+
+  const first = await api.snapshot(header.executorSessionId);
+  expect(counted.reads()).toBe(1);
+  const second = await api.snapshot(header.executorSessionId);
+  expect(counted.reads()).toBe(1);
+  expect(second).toEqual(first);
+  expect(second).not.toBe(first);
+
+  // 缓存命中返回的是副本：调用方改它不能改到下一次的结果。
+  (second as unknown as { title: string }).title = '调用方改过的标题';
+  expect((await api.snapshot(header.executorSessionId)).title).toBe('第一次标题');
+  expect(counted.reads()).toBe(1);
+});
+
+it('refolds after lastSeq advances and reports the new content', async () => {
+  const log = [
+    event(1, 'session/created', { status: 'created' }),
+    event(2, 'title/title', { text: '旧标题', source: 'auto' }),
+  ];
+  const counted = countingRecord(log);
+  const api = createExecutorSessionApi({ bridge: bridgeOf([listing()]), sessions: sourceWith(counted.record), now: () => 1_000 });
+  expect((await api.snapshot(header.executorSessionId)).title).toBe('旧标题');
+  expect(counted.reads()).toBe(1);
+
+  log.push(event(3, 'title/title', { text: '新标题', source: 'auto' }));
+  log.push(event(4, 'session/running', { status: 'running' }));
+  const view = await api.snapshot(header.executorSessionId);
+  expect(counted.reads()).toBe(2);
+  expect(view.title).toBe('新标题');
+  expect(view.status).toBe('running');
+  expect(view.asOfSeq).toBe(4);
+
+  await api.snapshot(header.executorSessionId);
+  expect(counted.reads()).toBe(2);
+});
+
+it('keeps rebuilding without caching when the source has no lastSeq', async () => {
+  const base = recordOf([
+    event(1, 'session/created', { status: 'created' }),
+    event(2, 'title/title', { text: '无缓存标题', source: 'auto' }),
+  ]);
+  let reads = 0;
+  const record: ExecutorSessionRecord = {
+    id: base.id,
+    header: base.header,
+    events(options) {
+      reads += 1;
+      return base.events(options);
+    },
+  };
+  expect(record.lastSeq).toBeUndefined();
+  const api = createExecutorSessionApi({ bridge: bridgeOf([listing()]), sessions: sourceWith(record), now: () => 1_000 });
+
+  expect((await api.snapshot(header.executorSessionId)).title).toBe('无缓存标题');
+  expect((await api.snapshot(header.executorSessionId)).title).toBe('无缓存标题');
+  expect(reads).toBe(2);
 });

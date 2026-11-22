@@ -4,7 +4,7 @@ import { groupOf, type ExecutorEvent, type ExecutorEventType, type ExecutorSessi
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { ExecutorApiError, createExecutorSessionView, type ActionListingWithCapabilities, type ExecutorReconcileReport, type ExecutorSessionCreateInput, type ExecutorSessionSummaryView, type ExecutorSessionView } from './view.ts';
 import { toProjectedSession } from './snapshot-map.ts';
-import { foldStatus, foldTitle, type ExecutorSessionSource } from './source.ts';
+import { foldStatus, foldTitle, type ExecutorSessionRecord, type ExecutorSessionSource } from './source.ts';
 
 export type ExecutorViewEvent =
   | { readonly seq: number; readonly type: 'view/replace'; readonly view: ExecutorSessionView }
@@ -109,20 +109,78 @@ function buildSessionView(input: {
   });
 }
 
+interface SessionReplay {
+  readonly lastSeq: number | undefined;
+  readonly actionsKey: string;
+  readonly events: readonly ExecutorEvent[];
+  view?: ExecutorSessionView;
+}
+
+/** 会话缓存最多保留多少条；长跑宿主里按会话数增长，必须有上限。 */
+const MAX_SESSION_REPLAYS = 64;
+
+/**
+ * 缓存 view 里唯一随时间变化的字段是审批倒计时。命中缓存时按当前时刻重算，
+ * 避免用户打开页面后倒计时停在第一次 fold 的时刻。
+ */
+function refreshTimedFields(view: ExecutorSessionView, now: number): ExecutorSessionView {
+  if (view.approvals.length === 0) return view;
+  return {
+    ...view,
+    approvals: view.approvals.map((approval) => ({
+      ...approval,
+      remainingMs: approval.outcome === undefined && approval.deadline !== undefined ? Math.max(0, approval.deadline - now) : 0,
+    })),
+  };
+}
+
 export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorSessionApi {
   const now = options.now ?? Date.now;
+  /*
+   * 长会话的初次打开要 O(n) 读全量日志再 O(n) fold，而日志只在尾部追加。
+   * 以 record.lastSeq() 当缓存键：seq 没动就复用上次的 events 与 fold 结果；
+   * source 不实现 lastSeq 时一律走原来的无缓存路径，不改变旧契约。
+   */
+  const replays = new Map<string, SessionReplay>();
+  const replayOf = async (record: ExecutorSessionRecord, actionsKey: string): Promise<SessionReplay> => {
+    const lastSeq = record.lastSeq?.();
+    if (lastSeq !== undefined) {
+      const cached = replays.get(record.id);
+      if (cached !== undefined && cached.lastSeq === lastSeq && cached.actionsKey === actionsKey) {
+        // 命中即刷新 LRU 位置。
+        replays.delete(record.id);
+        replays.set(record.id, cached);
+        return cached;
+      }
+    }
+    const events: ExecutorEvent[] = [];
+    for await (const event of record.events({ fromSeq: 1 })) events.push(event);
+    const entry: SessionReplay = { lastSeq, actionsKey, events };
+    // 只有能观测到 seq 的 source 才缓存；否则下一次可能已经变了却看不出来。
+    if (lastSeq !== undefined) {
+      replays.set(record.id, entry);
+      while (replays.size > MAX_SESSION_REPLAYS) {
+        const oldest = replays.keys().next().value;
+        if (oldest === undefined) break;
+        replays.delete(oldest);
+      }
+    }
+    return entry;
+  };
   return {
     async snapshot(executorSessionId) {
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
-      const events: ExecutorEvent[] = [];
-      for await (const event of record.events({ fromSeq: 1 })) events.push(event);
-      return buildSessionView({
+      const actions = options.bridge.listActions();
+      const replay = await replayOf(record, JSON.stringify(actions));
+      replay.view ??= buildSessionView({
         header: record.header,
-        events,
-        actions: options.bridge.listActions(),
+        events: replay.events,
+        actions,
         now: now(),
       });
+      // 缓存里的 view 同时被后续命中复用，交给调用方前必须断开引用。
+      return structuredClone(refreshTimedFields(replay.view, now()));
     },
     async submit(_executorSessionId, call) {
       return options.bridge.submit(call);
@@ -133,15 +191,16 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       }
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
-      const all: ExecutorEvent[] = [];
-      for await (const event of record.events({ fromSeq: 1 })) all.push(event);
+      const actions = options.bridge.listActions();
+      // 共享的是只读的全量数组；applied 每次连接各自新建，不能跨调用复用。
+      const all = (await replayOf(record, JSON.stringify(actions))).events;
       const applied: ExecutorEvent[] = [];
       let lastSeq = fromSeq - 1;
       let first = true;
       const frameOf = (event: ExecutorEvent): ExecutorViewEvent => {
         applied.push(event);
         lastSeq = event.seq;
-        const view = buildSessionView({ header: record.header, events: applied, actions: options.bridge.listActions(), now: now() });
+        const view = buildSessionView({ header: record.header, events: applied, actions, now: now() });
         if (first) {
           first = false;
           return { seq: event.seq, type: 'view/replace', view };
