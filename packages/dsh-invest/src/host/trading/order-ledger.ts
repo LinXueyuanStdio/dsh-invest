@@ -191,6 +191,8 @@ export function createOrderLedger(options: {
   let rows: OrderRow[] | undefined;
   /** `rows` 对应的文件身份（mtimeMs + size）；外部追加/重写后必须失效。 */
   let rowsIdentity: string | undefined;
+  /** `readTransactions` 的派生记录缓存；资产页/策略 NAV 每轮都读同一份台账。 */
+  let transactions: { identity: string; records: Array<Record<string, unknown>>; lastSeq: number } | undefined;
   let queue: Promise<unknown> = Promise.resolve();
 
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
@@ -345,6 +347,7 @@ export function createOrderLedger(options: {
     // 写后文件身份变了；清掉缓存，下一次读会重新取身份并按需解析。
     rows = undefined;
     rowsIdentity = undefined;
+    transactions = undefined;
   }
 
   function rowOf(values: OrderRow[], id: string): OrderRow {
@@ -453,6 +456,10 @@ export function createOrderLedger(options: {
     readTransactions() {
       return enqueue(async () => {
         // 文件是权威：load() 自己按 stat 身份判断是否需要重读，外部追加仍可见。
+        const identity = await identityOf();
+        if (transactions !== undefined && transactions.identity === identity) {
+          return { records: [...transactions.records], lastSeq: transactions.lastSeq };
+        }
         const values = [...(await load())].sort((left, right) => left.placedAt - right.placedAt);
         const records: Array<Record<string, unknown>> = [];
         let seq = 0;
@@ -531,7 +538,8 @@ export function createOrderLedger(options: {
             records.push({ type: 'order-resolved', seq, at: row.updatedAt, executorSessionId, clientOrderId: row.clientOrderId, resolution: 'not-filled', intent });
           }
         }
-        return { records, lastSeq: seq };
+        transactions = { identity, records, lastSeq: seq };
+        return { records: [...records], lastSeq: seq };
       });
     },
 
