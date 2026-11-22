@@ -106,7 +106,7 @@ invest.charts.register({ id: 'acme', timeframes: { '1d': 'D' } });
 `ChartProviderRegistry` / `ClientChartProvider` **没有从任何公开入口导出**
 （`packages/dsh-invest/src/client/chart/provider-registry.ts:16-42`，不在 `src/index.ts`
 也不在 `src/client/service.ts`），所以真实插件是**自己重声明一份局部类型**
-（`integrations/dsh-invest-provider-longbridge/src/client/index.ts:37-46`）。
+（`integrations/dsh-invest-provider-longbridge/src/client/index.ts:39-49`）。
 
 **判据**：能在 host 侧取数就别用这个面；只有「数据只在浏览器里」或「要覆盖周期表」才用。
 
@@ -226,7 +226,101 @@ ctx.effect(() => pages.register({
 
 Esc、焦点归还、滚动都在栈里（`client/pages/page-stack-view.tsx:61-84`），页面里**不要**再写一份。
 
-## 11 · 插件详情页（`plugins.*` 席位 + `PROVIDER_CATALOG`）
+## 11 · 执行会话页签（executor session tabs）
+
+给**打开中的执行会话**加一个 tab。它和 §10 的整页栈、§3 的图表接缝不是一层：
+页签坐在会话标题下的 tablist 里，正文只拿只读快照，**不取数、不提交、不轮询**。
+
+契约在 `dsh-invest-executor-ui`（`export * from './session-tabs.ts'`，主出口可用）：
+`packages/client/dsh-invest-executor-ui/src/session-tabs.ts:72-125`、`packages/client/dsh-invest-executor-ui/src/types.ts:114-151`。
+
+| 符号 | 用途 |
+|---|---|
+| `registerExecutorSessionTab({ id, label, order?, component })` | 注册一个页签，返回幂等 disposer；同 id 重复注册**抛错** |
+| `executorSessionTabs()` | 当前快照，按 `order` 升序、平手按注册顺序；变更之间引用稳定 |
+| `subscribeExecutorSessionTabs(listener)` | 注册/撤销通知；session-ui 用 `useSyncExternalStore` 订阅 |
+| `ExecutorSessionTabContribution` | 贡献形状（下表） |
+| `ExecutorSessionTabProps` | 正文入参：`{ view, selectedAccountIds, stats? }` |
+
+| 字段 | 规则 |
+|---|---|
+| `id` | **`<plugin>:<local>`**，两段小写字母/数字/`-`（`^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$`）。它是跨 bundle、跨重挂的身份；改一个字会在重挂后多出一个页签 |
+| `label` | **非空最终文案**，不是字典 key。provider 自己决定中英；换语言要**先撤后注**（见下） |
+| `order` | 升序；内建五页是 0/10/20/30/40，缺省 100。平手按注册顺序 |
+| `component` | `ComponentType<ExecutorSessionTabProps>`；切到它时由 session-ui 挂载，切走即卸载 |
+
+最小写法（真实先例：`packages/dsh-invest-executor-context/src/client/index.tsx`，两个页签）：
+
+```tsx
+import {
+  executorSessionTabs, registerExecutorSessionTab, type ExecutorSessionTabProps,
+} from 'dsh-invest-executor-ui';
+import { createElement, type ReactElement } from 'react';
+
+const TAB_ID = 'acme:depth';
+// 组件身份只造一次：换语言重注册时 React 不会把正文状态整棵重挂。
+const Tab = (props: ExecutorSessionTabProps): ReactElement => createElement(DepthTab, props);
+
+export function apply(ctx: ClientCtx): void {
+  ctx.effect(() => {
+    // 别的挂载（HMR、第二个 bundle）已经注册过时不再抢；失败开放。
+    if (executorSessionTabs().some((tab) => tab.id === TAB_ID)) return;
+    try {
+      return registerExecutorSessionTab({
+        id: TAB_ID, label: '盘口深度', order: 25, component: Tab,
+      });
+    } catch (error) {
+      // 同 id 竞争是唯一的失败面；不要让一个页签拖垮同一次 apply 的其它注册。
+      console.warn(`[acme] executor tab 注册被拒：${String(error)}`);
+    }
+  }, 'acme:executor-tab');
+}
+```
+
+### 页签出现在哪里
+
+内建五页（对话/轨迹/交易详情/订单历史/成交历史）留在 tablist 里；**插件页签收进 tablist
+末尾的 More 菜单**（`ViewTabs` 用 `component !== undefined` 区分内建与插件，不猜 id）。
+当前插件页签在 More 里带勾、More 触发器高亮；活动插件页签被撤销后，session-ui 自动回退
+「对话」。所以不要在插件里再画一个 tab 条，也不要指望它占一个固定的 tablist 槽位。
+
+### 生命周期与语言
+
+- **注册放在 `ctx.effect` 里**；disposer 会撤销页签。页面已经打开时注册也有效
+  （registry 通知 → session-ui 重渲染）。
+- **换语言**：`label` 是注册时求值的字符串。用本地 `t` 重新求值后，先 `dispose()` 再
+  `registerExecutorSessionTab` 一次；**复用同一个 `component` 引用**，正文的筛选/滚动状态
+  才不会丢。先例的 `createLocaleHub().subscribe(sync)` 就是这条。
+- 语言服务是**可选**的：`ctx.inject(['locale'], …)` + 形状再证，缺席时用本地字典
+  （`createLocaleHub` / `DICT_ZH|EN`）；不要把 `locale` 写进静态 `inject`。
+- `entrySeated()` 是 **slots** 的二次挂载判据，不要拿来查这张表；这张表的重复由
+  `executorSessionTabs()` 的存在性 + `register` 的抛错负责。
+
+### 正文里能做什么
+
+- 只读 `props.view`（`ExecutorSessionView`）与 `selectedAccountIds`；账户汇总需要时读
+  `props.stats?.[accountId]`，缺席就回退 view 里的字段。
+- **不要**在页签里提交动作、打开自己的轮询或写 session 文件；提交仍走 composer dock，
+  实时快照由 session-ui 轮询传入。页签只是「这一页怎么读」。
+- 数据为空要有**可断言的空态文本**；不要画一个永远转圈的占位。
+- 样式按 §9：每个顶层选择器 `.dsh-invest-*`，容器查询，主题令牌带 fallback。
+- 包需要客户端半（`lib/client.js`、banner、`dsh.client.platform = "web"`），见 §13。
+  `dsh-invest-executor-ui` 放在 **`devDependencies`**（构建时会被打进你的 client 产物；靠
+  `globalThis` 上的 Symbol 与核心/其它插件共享同一张表），不是核心的运行期 import。
+
+### 验证
+
+```ts
+// 单测：注册 → 打开会话 → 切到页签 → 正文拿到 view/筛选
+dispose = registerExecutorSessionTab({ id: 'acme:depth', label: '盘口深度', component: DepthTab });
+// 再渲染 SessionShell，断言 More 菜单里有这一项、切过去后正文出现
+dispose();
+```
+
+真实页面走 e2e（[`writing-e2e-ui-checks`](../../writing-e2e-ui-checks/SKILL.md)）：
+打开执行会话 → More → 点你的页签 → 断言正文里的真实文本 / 计数，截图自己看过。
+
+## 12 · 插件详情页（`plugins.*` 席位 + `PROVIDER_CATALOG`）
 
 宿主插件页里「一个 bundle / 一行 provider」的详情内容由**席位**贡献，一共三个：
 
@@ -317,7 +411,7 @@ list 用 `entrySeated(ctx, name, id)`；keyed 用 `entrySeated(ctx, name, key)`�
 provider 总数、`CONFIGURABLE_PROVIDERS`、A 股组总数、总览摘要的 `Sources: N`。
 新增一个 provider 要一起改，并且只跑那一个 spec 文件（别跑全量）。
 
-## 12 · 有客户端半的包要多做四件事
+## 13 · 有客户端半的包要多做四件事
 
 1. `src/client/index.ts` + 构建双入口（`lib/index.js` + `lib/client.js`），客户端产物还要加
    加载器 banner/footer（抄 `integrations/dsh-invest-provider-ccxt/scripts/build.mjs:37-48`，

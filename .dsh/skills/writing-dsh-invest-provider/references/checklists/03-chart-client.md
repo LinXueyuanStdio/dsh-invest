@@ -68,7 +68,7 @@
   或「要覆盖周期表」的。
 - [ ] **P1** 现实是 `create` 没有消费者，只有 `timeframes` 真在起作用。
 - [ ] **P1** `ChartProviderRegistry` 类型**没有公开导出**：需要时自己结构重述
-  （先例：`integrations/dsh-invest-provider-longbridge/src/client/index.ts:37-46`）。
+  （先例：`integrations/dsh-invest-provider-longbridge/src/client/index.ts:39-49`）。
 
 ## 6 · 画面对不对（人眼这一关）
 

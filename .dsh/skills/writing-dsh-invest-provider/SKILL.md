@@ -1,6 +1,6 @@
 ---
 name: writing-dsh-invest-provider
-description: 'Use when adding, changing, or reviewing a dsh-invest plugin in this repo — a venue/data source (K-line history, catalog, lake), a detail-only feed (news/announcements/profile/depth), a dataset (rankings, fund flow), an execution/broker adapter, a provider config or credential surface, an agent action, a client-half page/panel/chart contribution, or an indicator/backtest engine — and when diagnosing one that is installed but shows nothing. Triggers: 数据源插件, provider, venue, VenueManifest, history facet, catalog facet, dataset, provideDatasets, providerConfig, 凭据, 执行器, adapter, K线, K-line, 图表只有一根 K 线, 回溯分页, empty page 502, 拉不到历史, 图表没数据, 搜不到标的, 图表贡献, 自选列, 一级页面, 指标引擎, new exchange, 接入行情.'
+description: 'Use when adding, changing, or reviewing a dsh-invest plugin in this repo — a venue/data source (K-line history, catalog, lake), a detail-only feed (news/announcements/profile/depth), a dataset (rankings, fund flow), an execution/broker adapter, a provider config or credential surface, an agent action, a client-half page/panel/chart contribution, or an indicator/backtest engine — and when diagnosing one that is installed but shows nothing. Triggers: 数据源插件, provider, venue, VenueManifest, history facet, catalog facet, dataset, provideDatasets, providerConfig, 凭据, 执行器, adapter, K线, K-line, 图表只有一根 K 线, 回溯分页, empty page 502, 拉不到历史, 图表没数据, 搜不到标的, 图表贡献, 自选列, 一级页面, 执行会话页签, executor tab, 指标引擎, new exchange, 接入行情.'
 ---
 
 # 写一个 dsh-invest 插件
@@ -38,7 +38,8 @@ description: 'Use when adding, changing, or reviewing a dsh-invest plugin in thi
 | 给 agent / CLI 一个动作 | [`09-actions.md`](./references/09-actions.md) |
 | 在界面里加东西：窗口/面板/图表接缝/自选列/一级页面/详情页插槽 | [`10-client.md`](./references/10-client.md) |
 | 在投资面板里打开一整页（带返回键、Esc 可退） | [`10-client.md`](./references/10-client.md) §10 页面栈 |
-| 在宿主插件页里出一行 / 一段（provider 详情页、bundle 配置区） | [`10-client.md`](./references/10-client.md) §11 + `client/provider-catalog.ts` |
+| 给执行会话加一个 tab（正文读会话快照，出现在 More 菜单） | [`10-client.md`](./references/10-client.md) §11 执行会话页签 |
+| 在宿主插件页里出一行 / 一段（provider 详情页、bundle 配置区） | [`10-client.md`](./references/10-client.md) §12 + `client/provider-catalog.ts` |
 | 指标引擎、回测引擎、风控规则 | [`11-engines.md`](./references/11-engines.md) |
 | 测试、一致性套件、e2e、发布顺序 | [`12-testing.md`](./references/12-testing.md) |
 | 「装了没反应 / 只有一根 K 线 / 搜不到」 | [`13-triage.md`](./references/13-triage.md) |

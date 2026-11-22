@@ -121,7 +121,7 @@ manifest 的 `fetch` 是 SDK 风格：HTTP 状态**到不了核心**，核心 ca
 - 翻页的推进量用**原始行数**，不是过滤后的有效行数，否则会死循环或漏页
   （`integrations/dsh-invest-provider-eastmoney/src/host/catalog.ts:8-13`）。
 - 目录里的 `ticker` 必须与 `accepts`、与向上游请求时的写法**逐字一致**；路由只 `trim()`，
-  不会替你 uppercase（`host/feed/index.ts:749-753`）。
+  不会替你 uppercase（`host/feed/index.ts:781,1405`）。
 - **目录失败不能拖垮 K 线**：手写 `VENUE:TICKER` 要能用（`host/invest/directory.ts:145-172`）。
 - `mintick` 影响价格轴精度；`/symbols` 会剥掉它，而 `symbolInfo` 用它
   （`host/feed/route.ts:186-201`；`client/chart/host-provider.ts:379-397`）。

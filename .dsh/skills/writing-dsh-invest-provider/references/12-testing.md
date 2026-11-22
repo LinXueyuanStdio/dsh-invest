@@ -32,7 +32,7 @@ stream 的 `connKey` 与 `unwatch`、detail 的 section 一一对应、lake ⊆ 
 execution 有 adapter、图标 sanitize、caps 可 JSON 序列化。**不建连接、不打网、不造定时器。**
 
 `assertVenue(manifest)` 是同一套检查的一次性版本：跑完把所有失败列在一条消息里
-（`testing.ts:319`），适合放进一个 `it`。
+（`packages/dsh-invest/src/testing.ts:325`），适合放进一个 `it`。
 
 传 `existing` 才会查跨 manifest 撞 id。新包照抄这一段就够了 —— 12 个包已经是这么做的。
 

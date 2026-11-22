@@ -26,6 +26,12 @@
 - [ ] **P1** `requires: [...]` 是 `features` 之外的第二道闸，但别拿它代替 `features`。
 - [ ] **P1** 同类窗口只该有一个时用 `singleton`。
 - [ ] **P1** `instrumentAware: false` 给日历/任务栏这类不跟标的的窗口。
+- [ ] **P0** 要给**执行会话**加 tab 用 `registerExecutorSessionTab`（[`../10-client.md`](../10-client.md) §11）：
+  id 是 `<plugin>:<local>`、`label` 是最终文案、`order` 默认 100、`component` 只读
+  `{ view, selectedAccountIds, stats? }`。注册在 `ctx.effect` 里；重复先查
+  `executorSessionTabs()`，不要用 `entrySeated`（那是 slots 的账）。
+- [ ] **P0** 执行会话页签**不轮询、不提交、不写 session**；换语言时先撤后注并用同一个
+  `component` 引用（正文状态不丢）。
 - [ ] **P0** 要「在投资面板里打开一整页」就用 `ctx.invest.pages`（[`../10-client.md`](../10-client.md) §10）：
   `register` 在 `ctx.effect` 里，`open` 的 kind 必须先注册；页面自己画 `PageHeader`，
   Esc / 焦点 / 滚动交给栈。**不要**自己造全屏覆盖层。
@@ -37,7 +43,7 @@
 - [ ] **P0** 注册 dataset 时带 `plugin: <包名>`（venue 的 manifest 同理）：`/provider-status`
   按它归属，插件页那一行才数得出「N 个数据面」。不带不是报错，是那一行说「未注册」。
 - [ ] **P0** provider 包必须在 `packages/dsh-invest/src/client/provider-catalog.ts` 登记
-  （[`../10-client.md`](../10-client.md) §11）：没登记就没有分组行 / coverage / 文档链接；
+  （[`../10-client.md`](../10-client.md) §12）：没登记就没有分组行 / coverage / 文档链接；
   有 `provideProviderConfig` 的包还要 `configurable: true`，否则插件页里没有字段区。
 - [ ] **P1** 新增 provider 会撞那张表的计数断言（总数 / `CONFIGURABLE_PROVIDERS` / 组内数 /
   总览 `Sources: N`），一起改，并且只跑 `tests/client/plugin-page.spec.tsx`。

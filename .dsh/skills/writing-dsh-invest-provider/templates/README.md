@@ -55,8 +55,8 @@ grep -rln '__slug__\|__display_zh__\|__display_en__\|__MARKER_' . \
 | `tests/conformance.spec.ts` | `describeVenue` 的 12 条检查 |
 
 **模板刻意不含**：catalog、snapshot、detail、stream、lake、execution、dataset、
-providerConfig、客户端半。每一个都是「按需加」，规则在各 reference 篇里 ——
-一次给你一个七切面的空壳只会诱导你声明没实现的能力。
+providerConfig、客户端半、执行会话页签。每一个都是「按需加」，规则在各 reference 篇里 ——
+一次给你一个七切面的空壳只会诱导你声明没实现的能力。执行会话页签见 [`../references/10-client.md`](../references/10-client.md) §11 与 `packages/dsh-invest-executor-context`。
 
 ## 4 · 复制之后还要接线（漏了就是「装上了像没装」）
 
