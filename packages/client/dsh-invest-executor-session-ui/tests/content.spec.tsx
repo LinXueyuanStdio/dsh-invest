@@ -135,6 +135,20 @@ it('collapses one order lifecycle into one card and keeps the stage trail in det
   card.unmount();
 });
 
+
+it('renders the page history window instead of a local eight-row slice', () => {
+  const view = sessionView();
+  const activity = Array.from({ length: 51 }, (_, i) => ({
+    seq: i + 1, time: i + 1, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 },
+  }));
+  const history = {
+    activity, firstSeq: 1, hasMore: false, totalEvents: 51, loadedEvents: 51, status: 'idle' as const,
+    loadOlder: async () => {}, consumeOlder: () => false, retry: async () => {},
+  };
+  const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} chatHistory={history} />);
+  expect(chat.queryAll('[data-chat-row]').length).toBeGreaterThan(50);
+});
+
 it('does not draw an empty user bubble in balanced or compact', () => {
   const view = sessionView();
   for (const mode of ['balanced', 'compact'] as const) {

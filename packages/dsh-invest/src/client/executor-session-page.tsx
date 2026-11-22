@@ -1,13 +1,21 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
+import { Clock, TrendingUp } from 'lucide-react';
 import { createSessionUiState, reduceSessionUi, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { EquityPoint } from '../shared/trading/index.ts';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
 import { ExecutorSessionSurface } from './executor-session.tsx';
-import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorSessionView } from './executor-session-api.ts';
+import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorSessionView } from './executor-session-api.ts';
+import { createExecutorHistoryStore } from './executor-session-history.ts';
+import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { loadDepthLevels } from './executor-depth.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 import { withSessionHeader } from './session.ts';
+
+/* 轮/步复用宿主的 gauge 图标;时钟和趋势用 lucide(第三方),1.75 描边在 13px 下更轻。 */
+function FootClock({ size }: { readonly size?: number }): ReactElement { return <Clock size={size} strokeWidth={1.75} />; }
+function FootTrend({ size }: { readonly size?: number }): ReactElement { return <TrendingUp size={size} strokeWidth={1.75} />; }
+const FOOT_ICONS = { gauge: IconGaugeOutlineRegular, clock: FootClock, trend: FootTrend };
 import { getOpenSession } from './navigation.ts';
 import { openPluginList, startAgentSession } from './navigation.ts';
 import { openSymbolPicker } from './symbol-picker.ts';
@@ -74,6 +82,17 @@ function ExecutorSessionLoading({ t, onBack }: { readonly t: Translate; readonly
 export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSessionPageProps): ReactElement {
   /* 下面这三条文案是页面外壳的；正文的 t 由 SessionShell 再收一次并下传。 */
   const translate = t ?? fallbackTranslate;
+  const historyStore = useMemo(() => createExecutorHistoryStore({
+    fetchPage: (request) => readExecutorSessionHistory(executorSessionId, request),
+    initial: { activity: [], firstSeq: 0, hasMore: false, totalEvents: 0, loadedEvents: 0 },
+  }), [executorSessionId]);
+  const historySnapshot = useSyncExternalStore(historyStore.subscribe, historyStore.snapshot, historyStore.snapshot);
+  const chatHistory = useMemo(() => ({
+    ...historySnapshot,
+    loadOlder: (options?: { deferConsumption?: boolean }) => historyStore.loadOlder(options),
+    consumeOlder: () => historyStore.consumeOlder(),
+    retry: () => historyStore.retry(),
+  }), [historySnapshot, historyStore]);
   const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
   const [ui, setUi] = useState<SessionUiState | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -100,6 +119,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
     setError(undefined);
     readExecutorSessionView(executorSessionId).then((next) => {
       if (!alive) return;
+      historyStore.mergeView(next);
       setView(next);
       setUi((current) => current ?? createSessionUiState({
         executorIds: next.executors.map((entry) => entry.executorId),
@@ -126,9 +146,18 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
     const connect = (): void => {
       stop = subscribeExecutorSessionView(executorSessionId, from, {
         onOpen: () => { failures = 0; if (alive) setStreamDown(false); },
-        onView: (next) => { if (alive) { setView(next); setStreamDown(false); } },
+        onView: (next) => {
+          if (alive) {
+            historyStore.mergeView(next);
+            setView(next);
+            setStreamDown(false);
+          }
+        },
         onPatch: (patch) => {
-          if (alive) setView((current) => current === undefined ? current : ({ ...current, ...patch } as ExecutorSessionView));
+          if (alive) {
+            historyStore.mergeView(patch as Pick<ExecutorSessionView, 'activity' | 'history' | 'asOfSeq'>);
+            setView((current) => current === undefined ? current : ({ ...current, ...patch } as ExecutorSessionView));
+          }
         },
         onError: () => {
           if (!alive) return;
@@ -318,14 +347,14 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
   const onOpenAgentSession = linkedSessionId === undefined ? undefined : (): void => { getOpenSession()?.(linkedSessionId); };
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
-      <ExecutorSessionSurface t={translate} view={surfaceView} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} ui={ui} onUi={onUi} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
+      <ExecutorSessionSurface t={translate} view={surfaceView} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} ui={ui} onUi={onUi} chatHistory={chatHistory} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
       t={t ?? fallbackTranslate}
       points={equityPoints}
       loading={equityLoading}
       {...(equityUnsupported ? { unsupported: true } : {})}
       {...(equityError === undefined ? {} : { error: equityError })}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
-    />} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
+    />} footIcons={FOOT_ICONS} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
     </div>
   );
 }
