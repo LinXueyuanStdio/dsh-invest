@@ -188,6 +188,29 @@ it('shows a new-events pill while reading up and lands at the tail', async () =>
   expect(chat.query('[data-chat-new-events]')).toBeNull();
 });
 
+
+it('animates a turn that closes after it was rendered open, then hides its process', async () => {
+  const open = {
+    ...sessionView(),
+    activity: [
+      { seq: 1, time: 1, type: 'turn/start', data: { turn: 1, cause: 'schedule' } },
+      { seq: 2, time: 2, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
+      { seq: 3, time: 3, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 } },
+    ],
+  };
+  const closed = {
+    ...open,
+    activity: [...open.activity, { seq: 4, time: 4, type: 'turn/end', data: { turn: 1, reason: 'completed' } }],
+  };
+  const chat = mount(<ChatView view={open} mode="balanced" onMode={() => {}} />);
+  chat.rerender(<ChatView view={closed} mode="balanced" onMode={() => {}} />);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(chat.query('[data-chat-turn-closing]')).not.toBeNull();
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 260)); });
+  expect(chat.query('[data-chat-turn-closing]')).toBeNull();
+  expect(chat.query('[data-chat-fold-header]')).toBeNull();
+});
+
 it('auto-folds a completed turn and reveals its groups on demand', () => {
   const base = sessionView();
   const view = {

@@ -656,6 +656,14 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-chat-fold-body[data-chat-fold-open="true"] { grid-template-rows: 1fr; }
 .dsh-invest-executor-session-chat-fold-body[data-chat-fold-open="true"] { max-height: min(52vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
+.dsh-invest-executor-session-chat-fold[data-chat-turn-closing] { animation: dsh-invest-executor-session-fold-out .2s ease forwards; overflow: hidden; }
+@keyframes dsh-invest-executor-session-fold-out {
+  from { opacity: 1; max-height: 5000px; margin: 2px auto; }
+  to { opacity: 0; max-height: 0; margin: 0 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dsh-invest-executor-session-chat-fold[data-chat-turn-closing] { animation: none; }
+}
 .dsh-invest-executor-session-chat-fold-inner { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 2px 0 4px; }
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-executor-session-chat-turn-chevron,
