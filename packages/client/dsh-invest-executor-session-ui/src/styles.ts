@@ -1565,34 +1565,26 @@ export const SESSION_UI_CSS = `
   position: relative;
   height: 32px;
   flex: 0 0 auto;
-  padding: 0 1px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 14px;
   border: 0;
+  border-radius: 9px;
   background: transparent;
   color: var(--ex-dim);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
-  transition: color .15s ease;
+  transition: background .15s ease, color .15s ease;
 }
-.dsh-invest-executor-session-dock-tabs button:hover { color: var(--ex-text); }
-.dsh-invest-executor-session-dock-tabs button[aria-selected="true"] { color: var(--ex-text); }
-.dsh-invest-executor-session-dock-tabs button::after {
-  content: "";
-  position: absolute;
-  left: 1px;
-  right: 1px;
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--ex-green);
-  transform: scaleX(0);
-  transition: transform .16s ease;
-}
-.dsh-invest-executor-session-dock-tabs button[aria-selected="true"]::after { transform: scaleX(1); }
+.dsh-invest-executor-session-dock-tabs button:hover { background: color-mix(in srgb, var(--ex-panel-3) 65%, transparent); color: var(--ex-text); }
+.dsh-invest-executor-session-dock-tabs button[aria-selected="true"] { background: var(--ex-panel-3); color: var(--ex-text); }
 .dsh-invest-executor-session-dock-dot {
   position: absolute;
-  top: 4px;
-  right: 0;
+  top: 3px;
+  right: 4px;
   width: 5px;
   height: 5px;
   border-radius: 999px;
@@ -1937,7 +1929,7 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-dock-body { max-height: min(62vh, 520px); }
   .dsh-invest-executor-session-dock-bar { min-height: 40px; padding: 3px 6px; gap: 5px; }
   .dsh-invest-executor-session-dock-tabs { gap: 10px; }
-  .dsh-invest-executor-session-dock-tabs button { font-size: 11.5px; }
+  .dsh-invest-executor-session-dock-tabs button { font-size: 13px; }
   .dsh-invest-executor-session-executor-trigger { padding-left: 4px; font-size: 12px; }
   .dsh-invest-executor-session-executor-name,
   .dsh-invest-executor-session-executor-kind { font-size: 12px; }
