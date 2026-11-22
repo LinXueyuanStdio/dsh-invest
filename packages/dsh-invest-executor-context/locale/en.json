@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Trade Dynamics",
-    "description": "A Trade Dynamics tab for executor sessions: equity, P&L, positions, orders, fills and approvals on one screen."
+    "title": "Trade Dynamics + Actions",
+    "description": "Trade dynamics and actions for executor sessions, including Compose actions, the invest_action catalog and session call traces."
   }
 }

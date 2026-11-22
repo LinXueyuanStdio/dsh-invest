@@ -11,6 +11,7 @@ import { createActionRegistry } from '../../../src/shared/actions/registry.ts';
 import {
   ACTION_ARG_KEY_LIMIT,
   ACTION_TRACE_CAPACITY,
+  actionDetailOf,
   argKeysOf,
   createActionCatalogSource,
   traceOutcomeOf,
@@ -18,7 +19,7 @@ import {
   type ActionTrace,
 } from '../../../src/host/actions/catalog.ts';
 import type { ActionManifest } from '../../../src/host/actions/broker.ts';
-import type { InvestAction } from '../../../src/shared/actions.ts';
+import type { InvestAction, InvestActionInfo } from '../../../src/shared/actions.ts';
 import type { InvestActionToolDefinition, ToolsLike } from '../../../src/host/actions/tool.ts';
 
 function hostAction(name: string): InvestAction {
@@ -45,6 +46,25 @@ describe('action catalog module', () => {
     expect(JSON.stringify(argKeysOf({ apiKey: 'sk-live' }))).not.toContain('sk-live');
     const many = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`k${String(i).padStart(2, '0')}`, i]));
     expect(argKeysOf(many)).toHaveLength(ACTION_ARG_KEY_LIMIT);
+    expect(argKeysOf({ ['x'.repeat(80)]: 1 })[0]).toHaveLength(40);
+  });
+
+  test('canonical detail matches tool.actionDetailOf when that export exists', async () => {
+    const tool = await import('../../../src/host/actions/tool.ts') as unknown as {
+      readonly actionDetailOf?: (action: InvestActionInfo) => unknown;
+    };
+    // tool.ts 里的 view_action 改动由另一位 agent 持有;导出出现时才做对照，
+    // 出现后两边必须一致，否则界面详情会和模型看到的定义分叉。
+    if (tool.actionDetailOf === undefined) return;
+    const fixtures: InvestActionInfo[] = [
+      { name: 'a.default', side: 'host', title: 'a', idempotency: 'pure', args: { type: 'object', required: ['x'], properties: { x: { default: 7 } } } },
+      { name: 'a.enum', side: 'host', title: 'a', idempotency: 'pure', args: { type: 'object', required: ['x'], properties: { x: { enum: ['buy', 'sell'] } } } },
+      { name: 'a.none', side: 'host', title: 'a', idempotency: 'pure', args: { type: 'object' } },
+      { name: 'a.array', side: 'host', title: 'a', idempotency: 'pure', timeoutMs: 1000, args: { type: 'object', required: ['items'], properties: { items: { type: 'array' } } } },
+    ];
+    for (const fixture of fixtures) {
+      expect(actionDetailOf(fixture)).toEqual(tool.actionDetailOf(fixture));
+    }
   });
 
   test('outcome reflects the business result, not just the tool result', () => {

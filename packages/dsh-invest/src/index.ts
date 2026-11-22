@@ -55,6 +55,7 @@ import { provideInvestActions } from './host/actions/invest-actions.ts';
 import { createActionRegistry, type ActionRegistry } from './host/actions/registry.ts';
 import { registerInvestActionTool, type ToolsLike } from './host/actions/tool.ts';
 import {
+  ACTION_TRACE_MAX_LIMIT,
   createActionCatalogSource,
   withActionTrace,
   type ActionCatalogPayload,
@@ -2217,7 +2218,7 @@ export function createInvestHandler(
         sessionId = session === undefined || session === '' ? undefined : session;
         const rawLimit = params.get('limit');
         const parsed = rawLimit === null ? Number.NaN : Number(rawLimit);
-        if (Number.isInteger(parsed) && parsed > 0) limit = Math.min(parsed, 200);
+        if (Number.isInteger(parsed) && parsed > 0) limit = Math.min(parsed, ACTION_TRACE_MAX_LIMIT);
       } catch {
         /* 坏 URL 用默认值 */
       }
