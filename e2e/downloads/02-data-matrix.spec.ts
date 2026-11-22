@@ -36,7 +36,13 @@ import {
 interface MarketConfig {
   /** 管理页的 `venue:marketType`。 */
   readonly installation: string;
-  /** 长历史用例的起点；`undefined` 表示这个市场不做长历史（事件型市场）。 */
+  /**
+   * 「从最早到现在」的起点；`undefined` 表示这个市场不做长历史（事件型市场）。
+   *
+   * A 股/ETF 只能从 2024-01-01 起：providers 的休市日清单只覆盖 2024–2026，
+   * 更早的工作日休市没有日历可判，湖会把它们当缺口（这是日历数据的边界，
+   * 不是下载链路的错）。加密市场没有这个问题，仍从 2018/2019 起。
+   */
   readonly allFrom?: string;
   /** 想用的标的；空数组表示从目录里取。 */
   readonly symbols: readonly string[];
@@ -48,10 +54,10 @@ const ALL_MARKETS: readonly MarketConfig[] = [
   { installation: 'binance:spot', allFrom: '2018-01-01', symbols: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT'], longRange: true },
   { installation: 'binance:coinm', allFrom: '2020-01-01', symbols: ['BTCUSD_PERP', 'ETHUSD_PERP'], longRange: true },
   { installation: 'binance:usdm', allFrom: '2020-01-01', symbols: ['BTCUSDT', 'ETHUSDT'], longRange: true },
-  { installation: 'tencent:stock', allFrom: '2000-01-01', symbols: ['000001', '000002', '600000'], longRange: true },
-  { installation: 'sse:etf', allFrom: '2013-01-01', symbols: ['510300', '510500', '510050'], longRange: true },
-  { installation: 'szse:etf', allFrom: '2013-01-01', symbols: ['159915', '159919'], longRange: true },
-  { installation: 'eastmoney.sh.etf:etf', allFrom: '2013-01-01', symbols: ['510300', '510500'], longRange: true },
+  { installation: 'tencent:stock', allFrom: '2024-01-01', symbols: ['000001', '000002', '600000'], longRange: true },
+  { installation: 'sse:etf', allFrom: '2024-01-01', symbols: ['510300', '510500', '510050'], longRange: true },
+  { installation: 'szse:etf', allFrom: '2024-01-01', symbols: ['159915', '159919'], longRange: true },
+  { installation: 'eastmoney.sh.etf:etf', allFrom: '2024-01-01', symbols: ['510300', '510500'], longRange: true },
   { installation: 'ccxt.okx:spot', allFrom: '2019-01-01', symbols: [], longRange: true },
   { installation: 'polymarket:prediction', symbols: [], longRange: false },
 ];
