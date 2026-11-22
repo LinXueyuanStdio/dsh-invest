@@ -3902,7 +3902,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         const summaries = await service.list();
         return Promise.all(summaries.map(async (summary) => ({
           ...summary,
-          ...(await service.inspect(summary.executorSessionId).catch(() => ({}))),
+          ...(await service.inspect(summary.executorSessionId, summary.lastSeq).catch(() => ({}))),
         })));
       },
       async pause(id) { return executorServiceFor(root).pause(id); },
@@ -4059,7 +4059,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       const rows = await service.list();
       const detailed = await Promise.all(rows.map(async (row) => ({
         row,
-        detail: await service.inspect(row.executorSessionId).catch(() => undefined),
+        detail: await service.inspect(row.executorSessionId, row.lastSeq).catch(() => undefined),
       })));
       return detailed.map(({ row, detail }) => ({
         id: row.executorSessionId,
