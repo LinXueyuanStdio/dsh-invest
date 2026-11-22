@@ -9,6 +9,8 @@ import { SimulatorDataPage } from '../../src/client/components/simulator-data-pa
 import type {
   CreateIntentResult,
   DownloadsApi,
+  IntentList,
+  IntentView,
   InstallationView,
   IntentProgressView,
   MarketCoverageView,
@@ -94,6 +96,7 @@ interface FakeOptions {
   readonly getMarketCoverage?: () => Promise<MarketCoverageView>;
   readonly getLakeRoot?: () => Promise<string>;
   readonly createStatic?: () => Promise<CreateIntentResult>;
+  readonly listIntents?: () => Promise<IntentList>;
 }
 
 function fakeApi(options: FakeOptions = {}): { api: DownloadsApi; indexed: ReturnType<typeof vi.fn> } {
@@ -110,7 +113,7 @@ function fakeApi(options: FakeOptions = {}): { api: DownloadsApi; indexed: Retur
     subscribe: async () => ({ readOnly: false, revision: 1, intentId: 'in_new' }),
     indexMarketCoverage: indexed,
     getMarketCoverage: options.getMarketCoverage ?? (async () => COVERAGE),
-    listIntents: async () => ({ readOnly: false, revision: 1, intents: [] }),
+    listIntents: options.listIntents ?? (async () => ({ readOnly: false, revision: 1, intents: [] })),
     listSuppressions: async () => [],
     pauseIntent: async () => ({ readOnly: false, revision: 1, intent: intent({ state: 'paused' }) }),
     resumeIntent: async () => ({ readOnly: false, revision: 1, intent: intent({ state: 'queued' }) }),
@@ -186,6 +189,39 @@ describe('SimulatorDataPage', () => {
     expect(text).toContain('pp to go');
     expect(text).toContain('2 gaps');
     expect(text).not.toMatch(/[\u4e00-\u9fff]/);
+    view.unmount();
+  });
+
+  it('回到页面时从湖里的未终态 Intent 恢复进度卡片', async () => {
+    const running: IntentView = {
+      id: 'in_live',
+      venue: 'binance',
+      marketType: 'usdm',
+      target: { kind: 'range', from: 1_000, to: 2_000 },
+      selector: { kind: 'all', symbols: [], frozen: true },
+      kinds: ['trade'],
+      tfs: ['1h'],
+      createdAt: 1,
+      state: 'running',
+      degraded: 0,
+      seriesTotal: 4,
+      seriesDone: 1,
+      coveragePct: 25,
+      startedAt: 1,
+    };
+    const { api } = fakeApi({
+      listIntents: async () => ({ readOnly: false, revision: 1, intents: [running] }),
+      getIntentProgress: async () => intent({ id: 'in_live', state: 'running', seriesDone: 1, seriesTotal: 4, coveragePct: 25, attemptsPerMinute: 3 }),
+    });
+    const view = mount(<SimulatorDataPage t={t} api={api} row={ROW} onBack={vi.fn()} pollMs={5} />);
+    await flush(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    const card = view.query('[data-testid="download-progress"]');
+    expect(card).not.toBeNull();
+    expect(card?.getAttribute('data-state')).toBe('running');
+    // 「下载了什么」从 Intent 快照还原，不依赖已经丢掉的内存入参。
+    const requestText = view.query('[data-testid="download-progress-request"]')?.textContent ?? '';
+    expect(requestText).toContain('全部标的');
+    expect(requestText).toContain('→');
     view.unmount();
   });
 
