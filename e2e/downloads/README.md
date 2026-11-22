@@ -25,7 +25,7 @@ DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:coinm,tencent:stock,sse:etf,eastmo
 | `binance:spot` + `ccxt.okx:spot` | ✅ 20 条全部 done，5.4 分钟（默认矩阵） |
 | `binance:coinm` + `binance:usdm` | ✅ 期货两条腿的 1 年/全史（2021 起；更早上线前的窗口湖会算缺口，见下）/6 个月/多周期/多标的/1 分钟 |
 | `sse:etf` | ✅ 7 条全部 done，8.1 分钟（需要下面的休市日历修复） |
-| `tencent:stock` | ⛔ 本机**直连**腾讯 `fqkline` 被 WAF 回 501；同一请求走 `http_proxy` 是 200（`curl --noproxy '*'` vs 默认代理实测）。E2E 的 host 出站没有吃到 `settings.json` 的 proxy，所以这条腿在本机跑不出来。 |
+| `tencent:stock` | ⚠️ 链路已验证：`recent-90d` / `latest` done、`follow` live，共 130+ 个窗口全部 `bars`；但腾讯 WAF 在几十个窗口后开始回 501/429，并进入数分钟级的限流（30/min 也扛不住全史 300+ 窗口），全矩阵在本机跑不完。驱动已把 501 按限流长退避（5 分钟）。 |
 | `szse:etf` / `eastmoney.sh.etf:etf` | ⛔ 上游目录本机不可达（深交所 502、东财 000），故事按 `skip ... catalog empty` 跳过，不伪装通过。 |
 | `polymarket:prediction` | ✅ 4 条全部 done，3.1 分钟。事件合约没有成交的日子没有 bar：驱动声明 `emptyIsVerified`，调度器把空窗口写成 verified-empty 台账，完成判定按「已核实没有」算，不再卡在 missing。 |
 
