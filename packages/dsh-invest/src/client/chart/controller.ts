@@ -113,6 +113,15 @@ export interface ChartController {
    * 或用户新加了一个自定义源时用它 —— 注册名就是 venue id。
    */
   ensureProviders(providerIds: readonly string[]): void;
+  /**
+   * 延迟登记「可浏览」数据源。
+   *
+   * 与 {@link ensureProviders} 的区别是**时机**：这些源不在当前图上取数，只是为了让
+   * 标的搜索能列出它们。立即登记会让 Vela 为每一个源建标的索引（一次目录请求），
+   * 几十个源同时打上游会把当前图的 history 挤进出站队列。这里先记下，等首屏 bar
+   * 落地后再登记；用户提前打开搜索时也会立刻登记。
+   */
+  deferProviders?(providerIds: readonly string[]): void;
   /** 换周期。 */
   setTimeframe(timeframe: string): Promise<void>;
   /** 在当前 bars 上跑脚本。 */

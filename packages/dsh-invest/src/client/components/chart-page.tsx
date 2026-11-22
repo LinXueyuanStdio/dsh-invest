@@ -241,24 +241,22 @@ function workspaceSymbols(document: ChartDocument): string[] {
  * (`listSymbols()`),而那份目录动辄几百 KB 到 1 MB。用户没看 Coinbase,就不该为
  * 它付一次目录请求 —— 实测「全注册」让页面每隔一分钟打三个交易所,合计 ~1.9 MB。
  *
- * 用到 = 文档里出现过的标的 + 当前活动标的 + **可浏览的源**;空图时取可用源的
- * 第一个,一个可用源都没有就保持空表。切到别的源时 `setSymbol` 会把它补登记
- * (`ensureProviders`)。
+ * 用到 = 文档里出现过的标的 + 当前活动标的;空图时取可用源的第一个,一个可用源
+ * 都没有就保持空表。切到别的源时 `setSymbol` 会把它补登记(`ensureProviders`)。
  *
- * 「可浏览」这一项是必需的:选择器的股票/ETF 页签只列**已注册 provider** 的标的,
- * 而用户的图里通常只有 `BTCUSDT` —— 不给这些源注册,他们除了手写
- * `TENCENT:600519` 就再也没有别的路(2026-11-04 的 e2e/charts/03 正是这样红的)。
+ * **可浏览的源不在这里**。选择器的股票/ETF 页签确实需要它们注册,但「注册」会让
+ * Vela 立刻拉一份目录:几十个源同时打上游会占满宿主的出站并发,把当前图的
+ * history 挤到几秒后。它们走 `deferProviders`,首屏 bar 落地后再登记;用户提前
+ * 打开搜索时也会先登记(`openSymbolSearch`)。
  * @param settings - 当前设置。
  * @param pluginVenueIds - 插件注册的 venue id。
  * @param symbols - 这张图已知的标的。
- * @param browsableVenueIds - 即便没在用也要注册的源(见 {@link browsableVenueIdsOf})。
- * @returns 去重后的 venue id。
+ * @returns 去重后的 venue id(只含这张图真的会取数的源)。
  */
 function providerIdsOf(
   settings: InvestSettings | undefined,
   pluginVenueIds: readonly string[] = [],
   symbols: readonly string[] = [],
-  browsableVenueIds: readonly string[] = [],
 ): string[] {
   const known = new Set<string>([
     ...(settings?.builtins ?? []).filter((provider) => provider.enabled).map((provider) => provider.id),
@@ -278,8 +276,6 @@ function providerIdsOf(
     used.push(canonical);
   };
   for (const symbol of symbols) push(venueOfSymbol(symbol));
-  // 没在用的可浏览源也要注册:选择器要能搜到它们,否则股票/ETF 永远搜不到。
-  for (const id of browsableVenueIds) push(id);
   /*
    * 一张图都没有的时候仍然要能画默认视图,但**不编一个 venue**:取当前可用源里
    * 的第一个(设置顺序 → `/sources` 顺序)。一个源都没有时保持空表 —— 空态由
@@ -499,7 +495,7 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 时机都要能拿到同一份列表。
    */
   const pluginVenueIdsRef = useRef<readonly string[]>([]);
-  /** 要预注册的「可浏览」venue(股票/ETF 等,见 browsableVenueIdsOf)。 */
+  /** 只服务标的搜索、等首屏后延迟登记的「可浏览」venue(见 browsableVenueIdsOf)。 */
   const browsableVenueIdsRef = useRef<readonly string[]>([]);
   /** 设置客户端:读到设置之后保存/检查更新都走它(壳被销毁也不影响已拿到的实例)。 */
   const settingsApiRef = useRef<SettingsApi | undefined>(undefined);
@@ -580,8 +576,11 @@ export function ChartPage(props: ChartPageProps): ReactElement {
           );
         }
       }
-      // 控制器可能已经建好了(文档先到):先补插件 venue,再补设置里的源。
-      controllerRef.current?.ensureProviders(pluginIds);
+      /*
+       * 控制器可能已经建好了(文档先到)。可浏览的源只记下、等首屏 bar 落地再登记:
+       * 它们的目录请求会占满出站并发，而当前图的 history 才是这次要等的。
+       */
+      controllerRef.current?.deferProviders?.(browsableIds);
 
       if (settingsResult.status === 'rejected') {
         // 失败开放:保留已经读到的(或出厂)设置,图表照常画。
@@ -613,7 +612,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
         }, locale);
       }
       // 只注册不重设标的 —— 注册本身会解开「provider 还没到」的挂起加载。
-      controllerRef.current?.ensureProviders(providerIdsOf(loaded, pluginIds, symbolsRef.current, browsableIds));
+      controllerRef.current?.ensureProviders(providerIdsOf(loaded, pluginIds, symbolsRef.current));
+      controllerRef.current?.deferProviders?.(browsableIds);
     })();
     return () => { cancelled = true; };
   }, [settingsReload, pageLocale]);
@@ -983,8 +983,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
             settingsRef.current,
             pluginVenueIdsRef.current,
             [symbol, ...workspaceSymbols(document)],
-            browsableVenueIdsRef.current,
           )),
+          // 仅服务搜索的源:挂载时不登记，等这次 load 的 bar 落地后再进场。
+          deferredProviders: browsableVenueIdsRef.current,
           engines: engineFactories(indicatorEngines),
           resolveSymbolName: async (symbol) => {
             const colon = symbol.indexOf(':');
@@ -1317,8 +1318,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
       saved,
       pluginVenueIdsRef.current,
       symbolsRef.current,
-      browsableVenueIdsRef.current,
     ));
+    controllerRef.current?.deferProviders?.(browsableVenueIdsRef.current);
     return saved;
   };
 

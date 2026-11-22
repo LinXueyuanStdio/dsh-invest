@@ -771,6 +771,30 @@ describe('providers', () => {
     expect(() => { controller.ensureProviders(['extra']); }).not.toThrow();
     expect(vela.registered.map((one) => one.name)).toEqual(['myapi']);
   });
+
+  it('deferredProviders:挂载时不登记,首屏后再登记;后到的源同样延迟', () => {
+    vi.useFakeTimers();
+    try {
+      vela.registered.length = 0;
+      const { controller } = mounted({
+        theme: 'light',
+        providers: createVelaProviders(['binance'], []),
+        deferredProviders: ['myapi'],
+        engines: {},
+        symbol: 'BINANCE:BTCUSDT',
+        timeframe: '60',
+      });
+      // 挂载时只登记当前图要用的源;搜索用的源不参与首屏。
+      expect(vela.registered.map((one) => one.name)).toEqual([]);
+      // 设置晚到:后追加的源也走同一个延迟窗口。
+      controller.deferProviders(['extra']);
+      vi.advanceTimersByTime(1_500);
+      expect(vela.registered.map((one) => one.name).sort()).toEqual(['extra', 'myapi']);
+      controller.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('getState', () => {
