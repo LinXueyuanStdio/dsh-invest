@@ -191,16 +191,15 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       }
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
-      const actions = options.bridge.listActions();
       // 共享的是只读的全量数组；applied 每次连接各自新建，不能跨调用复用。
-      const all = (await replayOf(record, JSON.stringify(actions))).events;
+      const all = (await replayOf(record, JSON.stringify(options.bridge.listActions()))).events;
       const applied: ExecutorEvent[] = [];
       let lastSeq = fromSeq - 1;
       let first = true;
       const frameOf = (event: ExecutorEvent): ExecutorViewEvent => {
         applied.push(event);
         lastSeq = event.seq;
-        const view = buildSessionView({ header: record.header, events: applied, actions, now: now() });
+        const view = buildSessionView({ header: record.header, events: applied, actions: options.bridge.listActions(), now: now() });
         if (first) {
           first = false;
           return { seq: event.seq, type: 'view/replace', view };
