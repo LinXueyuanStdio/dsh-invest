@@ -87,3 +87,20 @@ it('renders the title, accounts, and a status badge without a session summary li
   expect(html).not.toContain('根 bar');
   expect(html).not.toContain('合并');
 });
+
+it('opens the linked agent session from the status badge', async () => {
+  const view = sessionView();
+  const linked = { ...view, link: { status: 'linked' as const, sessionId: 'agent-1' } };
+  const onOpenAgentSession = vi.fn();
+  const tree = mount(
+    <SessionHeader
+      view={linked}
+      ui={createSessionUiState({ executorIds: linked.executors.map((entry) => entry.executorId), accountIds: linked.accounts.map((entry) => entry.accountId) })}
+      onUi={() => {}}
+      onOpenAgentSession={onOpenAgentSession}
+    />,
+  );
+  await flush(() => { (tree.query('[data-session-agent-link]') as HTMLButtonElement).click(); });
+  expect(onOpenAgentSession).toHaveBeenCalledTimes(1);
+  tree.unmount();
+});

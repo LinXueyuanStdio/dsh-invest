@@ -8,6 +8,7 @@ import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSess
 import { loadDepthLevels } from './executor-depth.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 import { withSessionHeader } from './session.ts';
+import { getOpenSession } from './navigation.ts';
 import { openPluginList, startAgentSession } from './navigation.ts';
 import { openSymbolPicker } from './symbol-picker.ts';
 import { downloadCsv, positionCsv, transactionCsv } from './session-exports.ts';
@@ -313,9 +314,11 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
   };
   const onDownloadTransactions = (): void => { downloadCsv(`transaction-${executorSessionId}.csv`, transactionCsv(view)); };
   const onDownloadPositions = (): void => { downloadCsv(`position-${executorSessionId}.csv`, positionCsv(view)); };
+  const linkedSessionId = view.link.status === 'linked' || view.link.status === 'repaired' ? view.link.sessionId : undefined;
+  const onOpenAgentSession = linkedSessionId === undefined ? undefined : (): void => { getOpenSession()?.(linkedSessionId); };
   return (
     <div className="dsh-invest-session-page dsh-invest-executor-session-page" data-executor-session-page>
-      <ExecutorSessionSurface t={translate} view={surfaceView} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} ui={ui} onUi={onUi} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
+      <ExecutorSessionSurface t={translate} view={surfaceView} onDownloadTransactions={onDownloadTransactions} onDownloadPositions={onDownloadPositions} {...(onOpenAgentSession === undefined ? {} : { onOpenAgentSession })} ui={ui} onUi={onUi} {...(onBack === undefined ? {} : { onBack })} tradeStats={tradeStats} equityCard={<ExecutorSessionEquityChart
       t={t ?? fallbackTranslate}
       points={equityPoints}
       loading={equityLoading}

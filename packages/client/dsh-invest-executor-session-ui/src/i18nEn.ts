@@ -65,6 +65,7 @@ export const DICT_EN = {
   'executor.header.status.linkBroken': 'Agent session is gone',
   'executor.header.copy': 'Copy session summary',
   'executor.header.copied': 'Copied',
+  'executor.header.openAgent': 'Open linked agent session',
   'executor.header.download': 'Export session snapshot',
   'executor.account.empty': 'No accounts',
   'executor.account.pick': 'Accounts to show',

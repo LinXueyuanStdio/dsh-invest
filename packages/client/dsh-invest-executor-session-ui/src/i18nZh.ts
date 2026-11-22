@@ -68,6 +68,7 @@ export const DICT_ZH = {
   'executor.header.status.linkBroken': 'Agent 会话已断开',
   'executor.header.copy': '复制会话摘要',
   'executor.header.copied': '已复制',
+  'executor.header.openAgent': '打开已关联的 Agent 会话',
   'executor.header.download': '导出会话快照',
   'executor.account.empty': '暂无账户',
   'executor.account.pick': '选择要显示的账户',

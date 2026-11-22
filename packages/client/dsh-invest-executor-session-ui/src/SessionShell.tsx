@@ -27,6 +27,7 @@ export interface SessionShellProps {
   readonly equityCard?: ReactNode;
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;
+  onOpenAgentSession?(): void;
   onPause?(): void;
   onStop?(): void;
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
@@ -132,7 +133,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   const dockBody = ui.dockTab === 'order' ? dock.order : ui.dockTab === 'positions' ? dock.positions : dock.orders;
   return (
     <section className="dsh-invest-executor-session" data-session-shell>
-      <SessionHeader t={t} view={view} ui={ui} onUi={onUi} {...(props.onBack === undefined ? {} : { onBack: props.onBack })}>
+      <SessionHeader t={t} view={view} ui={ui} onUi={onUi} {...(props.onBack === undefined ? {} : { onBack: props.onBack })} {...(props.onOpenAgentSession === undefined ? {} : { onOpenAgentSession: props.onOpenAgentSession })}>
         <div className="dsh-invest-executor-session-tabs-row">
           <ViewTabs
             t={t}
