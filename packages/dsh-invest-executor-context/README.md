@@ -47,7 +47,7 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 - **Compose 动作台账**：直接读 `ExecutorSessionView.actions`（spec 的 `compose.actions()`
   UI action list，保留每个 executor 的 variant）。按 executor 分组、compose 级最后；
   显示可用数、风险类、owner，展开看 `inputSchema`、capabilities 与 target。
-- **invest_action 目录与规格页**：宿主 `broker.manifest()` 的只读镜像（与 `list_actions` /
+- **invest_action 目录**：紧凑列表 + 行内展开，宿主 `broker.manifest()` 的只读镜像（与 `list_actions` /
   `view_action` 同一份数据），按名字前缀分组，支持名称/标题搜索与宿主/客户端筛选；
   详情给完整 schema 与按顶层 `required` 生成的示例，可复制调用 JSON。不在界面里执行。
 - **本会话调试台账**：执行会话绑定的 agent 会话（`view.link.sessionId`）的 ready 页面、

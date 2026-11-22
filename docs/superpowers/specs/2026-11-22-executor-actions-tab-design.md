@@ -91,11 +91,18 @@ Compose 动作                                    4 个动作 · 3/4 可用
   order.place        executor  写                  不可用
 ════════════════════════════════════════════════════════════════════
 invest_action 目录         [搜索…]  全部 宿主 客户端        7 个动作
-chart 2                        │ 跑一段图表脚本
-  chart.run_script   跑脚本 宿主│ chart.run_script
-  chart.set_symbol   切换标的  │ 执行侧 / 执行类 / 幂等
-quote 1                        │ 参数 schema
-  quote.get          读行情快照│ 示例调用 / 复制调用
+chart 2
+▸ chart.run_script                                    宿主
+▾ chart.run_script                                    宿主
+  跑一段图表脚本                      chart.run_script
+  执行侧 宿主   执行类 展示   幂等 可写
+  参数                                    查看 JSON
+  script          string          ✓
+  示例调用                                  复制调用
+  { "name": "chart.run_script", "args": { ... } }
+▸ chart.set_symbol                                    宿主
+quote 1
+▸ quote.get                                           宿主
 ════════════════════════════════════════════════════════════════════
 本会话调试                                        已连接
 就绪页面 chart · 可选页面 3 · 客户端动作 page.screenshot
@@ -111,8 +118,8 @@ quote 1                        │ 参数 schema
   状态色用 `ctx-text` 与铜绿/琥珀/印章红混合，light/dark 都能读。
 - **字体**：标题/章节 Iowan Old Style / Palatino 系衬线；正文 Avenir Next / Segoe UI；
   动作名、时间、参数用 SFMono 系等宽。字重不超过 500。
-- **版式**：根是 `container-type: inline-size` 容器；≥1000px 目录「索引 + 规格页」两栏，
-  <1000px 规格页落到索引下方；<720px 执行器分组与痕迹行收紧；<520px 单列、收紧内边距。
+- **版式**：根是 `container-type: inline-size` 容器；目录始终是一条紧凑列表，展开详情落在行下方，
+  不再开右侧主从面板；<720px 执行器分组与痕迹行收紧；<520px 单列、收紧内边距。
 - **原则**：规则线编码分组，不做装饰；动作名是每行最大的字；状态是印章/信号，不是彩色
   pill；空态和错误是一句话加可重试入口，不画空卡片。
 - 页签被 session-ui 收进 More 时，标题仍是「动作」；不动 session-ui。
@@ -164,8 +171,8 @@ GET /dsh-invest/action-catalog?sessionId=<agent session id>
 
 - 搜索：按 `name`、`title` 子串，忽略大小写；与 CLI 的 query 语义一致。
 - 过滤：分组 chip（名字第一个 `.` 之前的前缀，取注册表首次出现顺序，与 CLI 一致；没有点号的归「其他」）+ 执行侧 chip（全部/宿主/客户端）。
-- 列表：分组标题 + 行（name、title、side、class、idempotency）；客户端动作带「ready」徽标（它出现在清单里就说明当前页面 ready）。
-- 详情：选中行后展示完整定义——side/class/idempotency/timeoutMs、autoOpen/displayAt（有才画）、args schema 美化 JSON、`example`（没有 required 时不编造）、「复制调用」按钮（复制 `{"name": "...", "args": {...}}`，不执行）。
+- 列表：紧凑单行，按组标题分组；每行只有展开标记、动作名与执行侧，客户端动作带「ready」徽标（它出现在清单里就说明当前页面 ready）。同一时刻只展开一行。
+- 展开：详情直接落在行下方，不再开右侧主从面板——side/class/idempotency/timeoutMs、autoOpen/displayAt（有才画）、顶层参数表（name/type/必填/description），「查看 JSON」按需展开完整 `args` schema，`example`（没有 required 时不编造）与「复制调用」（复制 `{"name": "...", "args": {...}}`，不执行）。与 `references/dsh-context` 的工具行「紧凑列表 + 行内展开 + 参数表 + JSON 开关」同构。
 - 空态：没有动作 → 「没有可展示的动作」；搜索无结果 → 「没有匹配的动作」+ 清除搜索。
 - 读取态：`loading` 显示文本「正在读取动作清单…」；失败显示可重试横幅，保留上一次成功数据并标「可能已过期」。
 
@@ -232,7 +239,7 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 |---|---|
 | `src/client/action-catalog.ts`（新） | wire 类型与 `fetchCatalog(sessionId)` / `fetchTraces(sessionId, limit)`；同源相对路径，错误折成可读结果（不抛给渲染层） |
 | `src/client/actions-model.ts`（新） | Compose 分组（§6）、全局目录分组/搜索/过滤、痕迹筛选与展示行的纯函数；不碰 DOM、不拿翻译 |
-| `src/client/components/actions-tab.tsx`（新，单文件） | 三块台账分节（Compose / 目录+规格页 / 调试）与容器：取数、状态机、痕迹轮询与刷新 |
+| `src/client/components/actions-tab.tsx`（新，单文件） | 三块台账分节（Compose / 目录 / 调试）与容器：取数、状态机、痕迹轮询与刷新 |
 | `src/client/index.tsx` | 第二个页签贡献；语言切换时两个页签一起重注册、一起撤销；组件身份稳定 |
 | `src/client/i18nZh/En.ts` | `executor.actions.*` 全部文案（含空态、错误、按钮、分组标题） |
 | `src/client/styles.ts` | `.dsh-invest-executor-context-actions*` 样式；容器查询；reduced-motion |

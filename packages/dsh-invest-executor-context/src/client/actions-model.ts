@@ -19,6 +19,14 @@ export interface ComposeActionGroup {
   readonly rows: readonly ActionView[];
 }
 
+/** schema 里的一个顶层参数。 */
+export interface SchemaParam {
+  readonly name: string;
+  readonly type: string;
+  readonly required: boolean;
+  readonly description?: string;
+}
+
 /** 目录的一组。 */
 export interface CatalogGroup {
   readonly id: string;
@@ -82,6 +90,44 @@ export function composeActionGroups(view: ExecutorSessionView): readonly Compose
     });
   }
   return groups;
+}
+
+/**
+ * 把参数 schema 压成可扫读的顶层参数行（与 dsh-context 的工具展示同构）。
+ *
+ * 只读顶层 `properties` / `required`；嵌套结构交给 JSON 视图，不在列表里递归。
+ * @param schema - 动作的 args schema。
+ * @returns 参数行，保持 properties 的声明顺序。
+ */
+export function schemaParamsOf(schema: Readonly<Record<string, unknown>>): readonly SchemaParam[] {
+  const properties = schema['properties'];
+  if (typeof properties !== 'object' || properties === null || Array.isArray(properties)) return [];
+  const required = new Set(
+    Array.isArray(schema['required'])
+      ? schema['required'].filter((value): value is string => typeof value === 'string')
+      : [],
+  );
+  const rows: SchemaParam[] = [];
+  for (const [name, value] of Object.entries(properties as Record<string, unknown>)) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
+    const property = value as Record<string, unknown>;
+    const type = typeof property['type'] === 'string'
+      ? property['type']
+      : Array.isArray(property['enum'])
+        ? 'enum'
+        : property['properties'] !== undefined
+          ? 'object'
+          : property['items'] !== undefined
+            ? 'array'
+            : 'any';
+    rows.push({
+      name,
+      type,
+      required: required.has(name),
+      ...(typeof property['description'] === 'string' ? { description: property['description'] } : {}),
+    });
+  }
+  return rows;
 }
 
 /**

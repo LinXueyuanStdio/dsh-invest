@@ -8,6 +8,7 @@ import {
   composeActionGroups,
   filterCatalog,
   filterTraces,
+  schemaParamsOf,
 } from '../../src/client/actions-model.ts';
 import { sessionView } from './helpers.tsx';
 
@@ -31,6 +32,23 @@ describe('actions model', () => {
     expect(filterCatalog(entries, 'CHAR', 'all').map((entry) => entry.name)).toEqual(['chart.run_script', 'chart.set_symbol']);
     expect(filterCatalog(entries, '', 'client')).toEqual([]);
     expect(filterCatalog(entries, '', 'host')).toHaveLength(4);
+  });
+
+  test('schema params keep declaration order and required marks', () => {
+    expect(schemaParamsOf({
+      type: 'object',
+      required: ['qty'],
+      properties: {
+        qty: { type: 'number', description: '数量' },
+        memo: { type: 'string' },
+        side: { enum: ['buy', 'sell'] },
+      },
+    })).toEqual([
+      { name: 'qty', type: 'number', required: true, description: '数量' },
+      { name: 'memo', type: 'string', required: false },
+      { name: 'side', type: 'enum', required: false },
+    ]);
+    expect(schemaParamsOf({ type: 'object' })).toEqual([]);
   });
 
   test('trace issues keep rejected and failed', () => {
