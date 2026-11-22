@@ -899,7 +899,7 @@ describe('标的目录:落盘 + 负缓存', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('上游挂了也拿磁盘那一份回答(新鲜度靠 asOf 表达),失败照样重试', async () => {
+  it('目录过期也先回答磁盘那一份,只在后台刷新;冷却期内不重复打上游', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-symbols-'));
     let now = 1_700_000_000_000;
     let calls = 0;
@@ -918,17 +918,57 @@ describe('标的目录:落盘 + 负缓存', () => {
     await feed.symbols('binance');
 
     broken = true;
-    // 让内存 TTL 与磁盘 24 小时都过期,逼它去上游(然后失败)。
+    // 磁盘 24h 过期:先拿盘上那份回答,后台才去打上游。
     now += 25 * 86_400_000;
     const stale = await feed.symbols('binance');
     expect(stale.symbols).toHaveLength(2);
     expect(stale.asOf).toBe(1_700_000_000_000);
+    // 后台刷新是 fire-and-forget;等一拍让它真的发出去。
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
     expect(calls).toBe(2);
 
-    // 失败**不进缓存**:下一次仍然会试上游(退避是出站层 guard 的事,不在这里)。
+    // 刷新失败后在 24h 冷却期内:继续读旧目录,不再打上游。
     now += 60_000;
     expect((await feed.symbols('binance')).asOf).toBe(1_700_000_000_000);
+    expect(calls).toBe(2);
+
+    // 下一个 24h 窗口才允许再试一次。
+    now += 25 * 60 * 60 * 1000;
+    expect((await feed.symbols('binance')).asOf).toBe(1_700_000_000_000);
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
     expect(calls).toBe(3);
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('过期目录的后台刷新不阻塞当前读取', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-symbols-'));
+    let now = 1_700_000_000_000;
+    let calls = 0;
+    let release: (() => void) | undefined;
+    const feed = createHostFeed({
+      fetchJson: async () => {
+        calls += 1;
+        if (calls === 1) return { status: 200, body: EXCHANGE_INFO };
+        // 第二次(后台刷新)挂住:当前读不该等它。
+        await new Promise<void>((resolve) => { release = resolve; });
+        return { status: 200, body: EXCHANGE_INFO };
+      },
+      venues: [...VENUES, TEST_VENUE],
+      now: () => now,
+      symbolsTtlMs: 1_000,
+      symbolsDisk: createSymbolsDiskCache({ root }),
+    });
+    await feed.symbols('binance');
+    now += 25 * 86_400_000;
+
+    const read = await Promise.race([
+      feed.symbols('binance'),
+      new Promise<'blocked'>((resolve) => { setTimeout(() => resolve('blocked'), 200); }),
+    ]);
+    expect(read).not.toBe('blocked');
+    expect((read as { symbols: unknown[] }).symbols).toHaveLength(2);
+    expect(calls).toBe(2);
+    release?.();
     await rm(root, { recursive: true, force: true });
   });
 });
