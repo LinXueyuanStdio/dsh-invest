@@ -1,0 +1,278 @@
+# 执行会话「动作」页签设计
+
+> 状态：待用户批准
+> 日期：2026-11-22
+> 范围：`dsh-invest-executor-context` 包内新增一个执行会话页签；核心 `dsh-invest` 新增两条只读路由与一份调用痕迹环。
+
+## 1. 意图与为什么
+
+今天 `invest_action` 的能力只能从两个地方看到：
+
+- **模型**：`list_actions` / `view_action` 的文本结果；超过 32k 字符会摘掉 schema，客户端动作只在页面 ready 时出现。
+- **人**：agent 会话里那一大段 JSON，或者 CLI `dsh-invest list`。
+
+用户/运营想确认「这台机器上的 agent 现在能做什么」，又想在某个会话里确认「此刻哪些客户端动作 ready、刚才调了什么、成没成」。同时，执行会话自己的 compose executor 也有一套动作（`ExecutorSessionView.actions`），现在只在 agent 上下文里，界面上没有按执行器分组的视图。
+
+所以做一个执行会话页签：**同一个入口**里放「本会话 compose 动作」「全局 invest_action 目录」「本会话调试」三块。注入点固定为执行会话的 view tab，不占投资宿主的一级导航。
+
+## 2. 目标 / 非目标 / 反目标
+
+**目标**
+
+- 页签里的全局目录与 agent 看到的 `list_actions` / `view_action` 是**同一份 manifest 与同一份定义**，不是另建一张表。
+- Compose 动作卡展示 `view.actions` 的**全部**动作，按 executor（以及 compose）分组，带可用性、风险类、schema 与能力。
+- 本会话调试：agent 会话绑定状态、当前 ready 的页面路径、ready 的客户端动作、最近的 `invest_action` 调用痕迹。
+- 所有读取失败都能重试；没有 agent 绑定、路由缺席、没有动作时都有可断言的说明文本。
+
+**非目标**
+
+- 不在界面里执行动作（不做「试运行」）；调试面不能绕过 agent/审批链。
+- 不编辑动作、不改配置、不写文件、不持久化调用痕迹。
+- 不新增一级导航页，不新增投资宿主窗口。
+- v1 不记录参数值、不记录结果正文、不做跨会话历史。
+- v1 不展示「当前页面会话」的 ready 状态；调试卡只认执行会话绑定的 agent 会话（见 §8）。
+- 不在 v1 记录「动作由哪个插件注册」（注册表没有这个字段，见 §8）。
+
+**反目标（做了就算失败）**
+
+- 界面显示的动作集合与 agent 的不一致（「清单有、界面没有」或反过来）。
+- 为了读清单引入第二份动作定义或第二套示例生成。
+- 把客户端动作的「未就绪」画成「不存在」，或把未绑定的会话画成「没有调用」。
+- 把参数值（可能含凭据）写进痕迹环或页面。
+
+## 3. 约束与现状
+
+- 页签只能拿到 `ExecutorSessionTabProps`：`view`、`selectedAccountIds`、`stats`。本设计只用 `view`。
+- 会话的 agent 绑定在 `view.link`：`{ status, sessionId? }`；没有别的会话 id 来源。
+- 全局动作清单在宿主侧：`broker.manifest(context)` 合并宿主注册表与当前 ready 页面自报的客户端动作，并带 `client.connected / paths / path / sessionId / workspace`、`indicatorEngines`。
+- 已有 CLI 路由 `GET /dsh-invest/actions` 与 `POST /dsh-invest/actions/:name`，前者有 CLI 令牌门且只返回 host 侧；新 UI 路由**不能**复用 `/actions*` 前缀，否则会被 CLI 门拦下。新路径用 `/action-catalog`、`/action-traces`。
+- `view_action` 已经返回 `actionDetailOf(action)`：完整定义 + 按顶层 `required` 生成的示例。目录路由复用同一个函数。
+- 页签注册走 `registerExecutorSessionTab`；当前 session-ui 可能把插件页签放 inline，也可能收进 More（并发 WIP），本设计不依赖其中一种。
+- 仓库规则：文案只进 `i18nZh/En`；样式全部以 `.dsh-invest-executor-context` 开头、根是容器查询容器、`@media` 只用于 reduced-motion；读取必须有 loading / ready / error 三态，不落进永恒转圈。
+
+## 4. 备选与选择
+
+**A. 一张「动作」页签：Compose 卡 + 全局目录 + 本会话调试（选中）**
+
+一个入口服务两类人；宽屏左右分栏、窄屏堆叠；页签空间足够放 schema 与痕迹。
+
+**B. 两张页签：「动作目录」+「会话调试」**
+
+职责更干净，但插件页签在当前 session-ui 里会收进 More，两个条目都更难发现；「能做什么」和「此刻 ready 吗」需要对照看，拆开要来回切。
+
+**C. 目录单独一页签，Compose 卡放进现有「交易动态」页签**
+
+Compose 动作离交易数据近，但动作目录失去会话上下文；交易动态页已经很密。
+
+选 A。页签仍加在现有 `dsh-invest-executor-context` 包里，不新建包。
+
+**调试卡描述哪个会话：选「执行会话绑定的 agent 会话」（`view.link.sessionId`）。** 当前页面会话的 ready 状态需要新的页壳接缝（把页面 session id 传进 tab），v1 不做；从别的对话打开旧执行会话时，调试卡如实描述绑定会话，并在文案里写明作用域，不假装成眼前面板的状态。
+
+## 5. 信息架构与版式
+
+页签 id `executor-context:actions`，order 17（交易动态 15 之后、交易详情 20 之前），标题「动作 / Actions」。
+
+```
+┌ 动作 ───────────────────────────────────────────────────────────┐
+│ 会话运行中 · agent 已绑定 · 面板 chart 已就绪 · 3 执行器   [刷新] │
+├ Compose 动作（按 executor 分组）───────────────────────────────┤
+│ ▾ paper:binance:usdm  Binance 永续 · 模拟      5/7 可用          │
+│   order.place     executor · write · 可用                        │
+│   order.cancel    executor · write · 可用                        │
+│   ▸ 展开：inputSchema / capabilities / target                     │
+│ ▾ live:longbridge:stock  Longbridge · 实盘     2/3 可用          │
+│ ▸ Compose（会话级）                             1/1 可用          │
+├ invest_action 目录  [搜索…] [全部|行情|图表|交易|设置] [宿主|客户端]┤
+│ 行情                                                             │
+│   quote.get        读行情快照   host · display · pure             │
+│   bars.get         读 K 线      host · headless · pure            │
+│ 图表                                                             │
+│   chart.run_script 跑脚本       host · display · mutable          │
+│ ┌ 右侧详情 ────────────────────────────────────────────────────┐ │
+│ │ chart.run_script  跑脚本                                      │ │
+│ │ host · display · mutable · timeout 30000                      │ │
+│ │ 参数 schema / 示例调用 / 复制                                  │ │
+│ └──────────────────────────────────────────────────────────────┘ │
+├ 本会话调试 ────────────────────────────────────────────────────┤
+│ agent: session-abc · 面板 chart 已就绪 · 可选页面 4              │
+│ ready 客户端动作: chart.screenshot                                │
+│ 14:02 chart.run_script  ✓ 1.2s   [参数键: script, symbol]         │
+│ 14:05 settings.get      ✗ bad-args                               │
+└────────────────────────────────────────────────────────────────┘
+```
+
+- 根是 `container-type: inline-size` 容器；≥1000px 目录「列表 + 详情」两栏，<1000px 详情落到选中行下方/列表底部；<720px Compose 分组与 KPI 单列；<520px 收紧内边距、隐藏次要列。
+- 三块按「本会话 → 全局 → 调试」排序：Compose 卡是用户这次明确要的，放最上面；调试卡放最后。
+- 页签被 session-ui 收进 More 时，标题仍是「动作」；不动 session-ui。
+
+## 6. Compose 动作卡（不取数）
+
+**数据**：`view.actions`（`ActionView[]`）、`view.executors`、`view.accounts`。
+
+**分组**
+
+- `target.kind === 'executor'` → 按 `executorId` 分组，顺序跟 `view.executors` 声明顺序；组标题用账户标签 + venue/kind + 模式（账户标签优先，缺省 `<venue>/<kind>`），并给 `executorId` 作为稳定 key。
+- `target.kind === 'compose'` → 单独一组「Compose（会话级）」，排在最后；组内按 `view.actions` 原顺序。
+- 不属于任何已知 executor 的 executor-target 动作（理论不该有）归到「未知执行器」，不丢。
+
+**每行**
+
+- 动作名、`owner`（compose/executor）、`riskClass`（display/write/danger）、`available` 徽标；不可用不隐藏，只降调并写「不可用」。
+- 点击行展开详情（同一时刻可展开多个）：
+  - `inputSchema` 美化 JSON；
+  - `capabilities`：品种数与前 5 个品种、`orderTypes`、`supportsTpSl`、`supportsReduceOnly`、`priceLimit`（有才画）；
+  - `target`（executorId/accountId 或 compose）、`admission`（有才画）。
+- 组头显示「可用/总数」；没有动作的组不画。
+
+**空态**：`view.actions` 为空 → 「这个执行会话还没有注册动作」+ 一句「动作由执行器与 compose 在会话启动时注册」。
+
+## 7. 全局 invest_action 目录
+
+**宿主路由**
+
+```
+GET /dsh-invest/action-catalog?sessionId=<agent session id>
+200 {
+  ok: true,
+  apiVersion,
+  generatedAt: number,
+  host: { version, build },
+  client: { connected: boolean, paths: string[], path?: string, sessionId?: string, workspace?: string },
+  actions: ActionCatalogEntry[]
+}
+```
+
+- `ActionCatalogEntry = actionDetailOf(action)`（即 `list_actions` 的条目 + `example`），保证「界面详情 = `view_action` 的结果」。
+- 数据来源：宿主 broker 的 `manifest({ sessionId })`；`sessionId` 来自 `view.link.sessionId`。**没有 `sessionId` 时不调用 broker 的 legacy 桶**：直接返回 host-only + `client: { connected:false, paths:[] }`，避免把「没有会话 id 的 ready 页面」错算到这个执行会话头上。
+- 没有 tools/broker 时同样降级为 host-only + `client.connected:false`，仍返回 200。
+- 只允许 GET/HEAD；不接 CLI 令牌门（与 `/charts`、`/health` 同一条本机只读面）；`sessionId` 仅做长度与空白校验。
+- 两条新路径与 CLI 的 `/actions`、`/actions/:name` 不共用前缀，不存在被 CLI 门拦截的问题；放在其它只读路由附近即可。
+
+**界面**
+
+- 搜索：按 `name`、`title` 子串，忽略大小写；与 CLI 的 query 语义一致。
+- 过滤：分组 chip（名字第一个 `.` 之前的前缀，取注册表首次出现顺序，与 CLI 一致；没有点号的归「其他」）+ 执行侧 chip（全部/宿主/客户端）。
+- 列表：分组标题 + 行（name、title、side、class、idempotency）；客户端动作带「ready」徽标（它出现在清单里就说明当前页面 ready）。
+- 详情：选中行后展示完整定义——side/class/idempotency/timeoutMs、autoOpen/displayAt（有才画）、args schema 美化 JSON、`example`（没有 required 时不编造）、「复制调用」按钮（复制 `{"name": "...", "args": {...}}`，不执行）。
+- 空态：没有动作 → 「没有可展示的动作」；搜索无结果 → 「没有匹配的动作」+ 清除搜索。
+- 读取态：`loading` 显示文本「正在读取动作清单…」；失败显示可重试横幅，保留上一次成功数据并标「可能已过期」。
+
+## 8. 本会话调试
+
+**痕迹路由**
+
+```
+GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
+200 { ok: true, apiVersion, since: number, traces: ActionTrace[], total: number }
+```
+
+`since` 是痕迹环的创建时刻（宿主本次启动）。页面用它区分「本次启动以来没有调用」和「这个会话从来没有调用」—— 重启清空内存环后，空态不能再断言后者。
+
+`ActionTrace`：
+
+```
+{
+  at: number,             // 调用开始时间
+  action: string,         // invest_action 的 args.name
+  meta: boolean,          // list_actions / view_action
+  outcome: 'ok' | 'rejected' | 'failed',
+  code?: string,          // ActionErrorCode；outcome 非 ok 时给出
+  ms: number,
+  sessionId?: string,     // exec.agent.session.id；缺席表示没有会话线索
+  argKeys: string[]       // 只记顶层键名，排序、上限 20、每个键最长 40
+}
+```
+
+**`outcome` 是「这件事做成了没有」，不是「工具跑完了没有」**：`execute` 的 `ActionResult.ok` 只说明工具跑完，风控/订单门/会话未运行这类拒绝是 `ok:true` + 结果体 `{ ok:false, code, message }`（与 `businessFailureOf` 的判断一致）。所以记录时复用同一套判断：结果体是业务拒绝 → `rejected`；`result.ok === false` → `failed`；否则 `ok`。否则「被风控拒掉的一单」会在调试卡里画成 ✓，而这个页签存在的意义之一就是回答「成没成」。
+
+**`argKeys` 是动作自己的参数对象的顶层键**（`invest_action` 的 `args.args`），不是工具信封的 `['name','args']`；`list_actions` / `view_action` 这类 meta 行记它们自己的参数键（如 `query` / `name`）。只记键名，不记值。
+
+- 在 `invest_action` 的 `execute` 边界记录（`registerInvestActionTool` 新增可选 `trace` 端口），成功、拒绝与失败都记；不记参数值、结果、提示词。
+- 进程内环形缓冲，容量 200，覆盖最旧；`apply` 重建时清空；不落盘、不进遥测。
+- `limit` 默认 50、上限 200；按 `sessionId` 过滤（精确匹配，缺省返回全部），新到旧。
+- 路由只允许 GET/HEAD，本机只读面。
+
+**界面**
+
+调试卡的作用域固定为 `view.link.sessionId`：ready 状态、客户端动作与痕迹都只看这个会话。当前页面若属于另一个 agent 会话，卡片显示的是绑定会话的状态，并写明「执行会话绑定的 agent 会话」；不做两套会话的对照（留作二期）。
+
+- 绑定状态：`view.link.status`（none/linked/unlinked/repaired/broken）对应的说明；没有 `sessionId` 时目录请求不带 sessionId（host-only），调试块显示「执行会话没有绑定 agent 会话，无法读取会话级 ready 状态与调用痕迹」。
+- 就绪状态：catalog 的 `client.connected`、`client.path`、`client.paths`；ready 的客户端动作 = catalog 里 `side === 'client'` 的动作。文案要写明这是**执行会话绑定的 agent 会话**（`view.link.sessionId`）的就绪状态。
+- 痕迹列表：时间、动作名、`outcome`（✓ / 未完成 / 失败）、耗时、meta 徽标；展开看 `argKeys`。筛选「全部 / 异常」（异常 = rejected + failed）；空态按 `since` 区分「本次宿主启动以来没有调用」与「没有该会话的调用」，并在卡片脚注说明「痕迹只保留本次宿主启动以来，重启会清空」。
+- 刷新：目录在挂载时、`sessionId` 变化时、点「刷新」时取；痕迹每 5s 轮询一次（页签只在激活时挂载，卸下即停）。两者失败都保留旧数据 + 可重试说明。
+- 目录请求与痕迹请求独立失败：一边失败不拖垮另一边。
+
+## 9. 宿主改动
+
+| 文件 | 改动 |
+|---|---|
+| `src/shared/action-catalog.ts`（新） | 路由 wire 类型、`ActionTrace`、容量/上限常量、`argKeysOf(args)`（只取键名、排序、截断） |
+| `src/host/actions/trace.ts`（新） | `createActionTraceRing({ limit })`：`record` / `list({ sessionId, limit })`；环形、新到旧、测试可注入时钟 |
+| `src/host/actions/tool.ts` | `RegisterToolOptions.trace?`；`execute` 在 `invoke` 后记录（含 `actionContextOf(exec).sessionId`、meta 判定、耗时、ok/code） |
+| `src/index.ts` | apply 里建 trace ring 与可变的 catalog face；`InvestHandlerExtras` 增加 `actionCatalog` / `actionTraces`；在 CLI `/actions*` 分支前加两条 GET 路由；tools/broker 就绪后把 face 指到 `manifest({ sessionId })` |
+
+- 不新增持久化、不改遥测、不动 CLI 行为。
+- 路由读取失败（没有 face）返回 host-only 降级，而不是 503；只有请求方法错误才 405。
+
+## 10. 客户端改动（`dsh-invest-executor-context`）
+
+| 文件 | 改动 |
+|---|---|
+| `src/client/action-catalog.ts`（新） | wire 类型与 `fetchCatalog(sessionId)` / `fetchTraces(sessionId)`；同源相对路径，错误折成可读结果（不抛给渲染层） |
+| `src/client/actions-model.ts`（新） | Compose 分组（§6）、全局目录分组/搜索/过滤、痕迹筛选与展示行的纯函数；不碰 DOM、不拿翻译 |
+| `src/client/components/actions-tab.tsx`（新） | 页签布局、三块卡片、详情、状态机、轮询与刷新 |
+| `src/client/index.tsx` | 第二个页签贡献；语言切换时两个页签一起重注册、一起撤销；组件身份稳定 |
+| `src/client/i18nZh/En.ts` | `executor.actions.*` 全部文案（含空态、错误、按钮、分组标题） |
+| `src/client/styles.ts` | `.dsh-invest-executor-context-actions*` 样式；容器查询；reduced-motion |
+| `tests/...` | §11 |
+
+- 不改 `ExecutorSessionTabProps`：session 用 `view.link.sessionId`，Compose 用 `view.actions`。
+- 不执行动作；复制示例是唯一写剪贴板的动作。
+- 现有「交易动态」页签保持不变；两个页签共用同一个 locale hub。
+
+## 11. 验收
+
+**宿主（node）**
+
+- trace ring：容量覆盖、新到旧、session 过滤、limit 截断、`argKeys` 取动作参数顶层键（不是 `name`/`args`）且不记值/排序/截断、成功/业务拒绝/失败三种 `outcome`、meta 标记、`since`。
+- `/action-catalog`：GET/HEAD 200；POST 405；带 session 时合并客户端动作；**不带 session 时 host-only 且不读 legacy 桶**；没有 broker 时 host-only 且 `client.connected:false`；返回条目含 `example`（有 required 时）。
+- `/action-traces`：默认/上限 limit、session 过滤、空态、`since`、POST 405。
+- CLI 行为不变。
+
+**插件（jsdom）**
+
+- Compose 分组：executor 顺序、compose 组最后、可用/总数、未知 target 不丢、空态。
+- 目录：搜索、分组 chip、宿主/客户端过滤、详情 schema/example、复制、无匹配空态。
+- 调试：未绑定、loading、error+retry、ready 客户端动作、痕迹（成功/失败/meta/argKeys）、5s 轮询在卸载后停止。
+- i18n：中英切换；样式前缀/容器查询/reduced-motion 门禁。
+- `apply`：注册两个页签、语言切换重注册、二次挂载不重复、卸载两个都撤。
+
+**命令**
+
+```
+pnpm --filter dsh-invest-executor-context run check:all
+pnpm --filter dsh-invest-executor-ui exec tsc --noEmit -p tsconfig.json
+pnpm --filter dsh-invest exec vitest run tests/client/executor-session-page.spec.tsx
+pnpm --filter dsh-invest exec tsc --noEmit -p tsconfig.json
+pnpm --filter dsh-invest-workbench run check:all
+```
+
+再按 `writing-e2e-ui-checks` 做一次真实页面截图（1200 / 860 / 360），确认窄屏无横向溢出。
+
+## 12. 留给构建者
+
+- 具体视觉令牌与间距、分组是否默认折叠、列表是否需要虚拟滚动（先按 100+ 全量渲染，实测卡再引入）。
+- 详情里 schema 的树形/JSON 呈现方式；复制按钮的反馈时长。
+- 痕迹轮询 5s 是否合适；是否默认隐藏 meta 调用。
+- 文案措辞与英文大小写。
+- 是否在 `view_action` 的工具结果里加「在动作页签打开」的入口（二期，涉及页面栈与 nav 的打开方式）。
+- 是否把 `indicatorEngines` 也放进目录响应并画出来（v1 不接，避免无消费方字段）。
+
+## 13. 风险与后续
+
+- **清单体积**：100+ 动作 + schema + 示例一次返回可能到几百 KB；本机回环可接受，实测过大再拆「列表 / 详情」两端点。
+- **痕迹只在内存**：宿主重启即清空；需要历史时二期从 agent 会话日志读 `tool/call` / `tool/result`。
+- **没有 owner/source**：v1 只能按名字前缀分组，不能显示「哪个插件提供」。给 `InvestAction` 加可选 `source` 是后续契约改动。
+- **可发现性**：插件页签可能收进 More；页签标题与「动作」文案要足够显眼，暂不改 session-ui 的放置规则。
+- **未绑定会话**：调试卡只能显示全局目录，不能猜某个会话的 ready 状态；文案必须说清。
+- **绑定会话 ≠ 当前页面会话**：从别的对话打开旧执行会话时，调试卡描述的是绑定会话；这是 v1 的刻意取舍，文案与空态不能读成「眼前这个面板没 ready」。
