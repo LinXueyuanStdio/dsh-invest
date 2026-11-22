@@ -351,6 +351,45 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-pane::-webkit-scrollbar { width: 9px; }
 .dsh-invest-executor-session-pane::-webkit-scrollbar-thumb { background: var(--ex-line-2); border: 3px solid var(--ex-bg); border-radius: 999px; }
 .dsh-invest-executor-session-chat-history-sentinel { width: 100%; height: 1px; pointer-events: none; }
+.dsh-invest-executor-session-chat-history { display: flex; justify-content: center; padding: 2px 0 8px; }
+.dsh-invest-executor-session-chat-history button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ex-dim);
+  font: inherit;
+  font-size: 9.5px;
+  line-height: 1.4;
+  text-align: center;
+  cursor: pointer;
+}
+.dsh-invest-executor-session-chat-history button:hover:not(:disabled) { color: var(--ex-muted); background: var(--ex-panel); }
+.dsh-invest-executor-session-chat-history button:disabled { cursor: default; }
+.dsh-invest-executor-session-chat-history[data-chat-history="error"] button { color: var(--ex-red); }
+.dsh-invest-executor-session-chat-history[data-chat-history="processing"] button { color: var(--ex-amber); }
+.dsh-invest-executor-session-load-dot.is-spinning { animation: dsh-invest-executor-session-spin .7s linear infinite; }
+.dsh-invest-executor-session-chat-new-events {
+  position: sticky;
+  bottom: 8px;
+  align-self: center;
+  margin-top: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--ex-line-2);
+  border-radius: 999px;
+  background: var(--ex-panel);
+  color: var(--ex-text);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .22);
+}
+@keyframes dsh-invest-executor-session-spin { to { transform: rotate(360deg); } }
+
 .dsh-invest-executor-session-load-earlier {
   display: flex;
   align-items: center;

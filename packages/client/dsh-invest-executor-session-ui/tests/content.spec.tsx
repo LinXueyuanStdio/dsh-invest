@@ -136,6 +136,26 @@ it('collapses one order lifecycle into one card and keeps the stage trail in det
 });
 
 
+
+it('exposes loading, processing, error, more, and start history states', () => {
+  const base = {
+    activity: [], firstSeq: 10, hasMore: true, totalEvents: 100, loadedEvents: 50, status: 'idle' as const,
+    loadOlder: async () => {}, consumeOlder: () => false, retry: async () => {},
+  };
+  const cases = [
+    ['loading', { ...base, status: 'loading' as const }, '正在加载更早…'],
+    ['processing', { ...base, status: 'pendingConsumption' as const }, '松开后继续加载更早'],
+    ['error', { ...base, status: 'error' as const }, '加载更早失败'],
+    ['more', base, '已加载 50 / 100 条事件'],
+    ['start', { ...base, hasMore: false, loadedEvents: 100 }, '已到最早'],
+  ] as const;
+  for (const [state, history, text] of cases) {
+    const html = renderToStaticMarkup(<ChatView view={sessionView()} mode="balanced" onMode={() => {}} chatHistory={history} />);
+    expect(html).toContain(`data-chat-history="${state}"`);
+    expect(html).toContain(text);
+  }
+});
+
 it('renders the page history window instead of a local eight-row slice', () => {
   const view = sessionView();
   const activity = Array.from({ length: 51 }, (_, i) => ({

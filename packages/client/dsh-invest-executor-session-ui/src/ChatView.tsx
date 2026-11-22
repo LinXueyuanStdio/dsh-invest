@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 import { executorLabel, executorName, fillSourceLabel, orderStatusLabel } from './labels.ts';
 import type { ChatMode } from './state.ts';
+import { captureChatAnchor, HISTORY_SAMPLE_MS, restoreChatAnchor, shouldPrefetchHistory, type ChatAnchor } from './chat-history-scroll.ts';
 
 export type ChatTone = 'ok' | 'warn' | 'bad' | 'info' | 'muted';
 
@@ -775,9 +776,47 @@ function groupRows(rows: readonly ChatRow[], mode: ChatMode): readonly ChatRowGr
   return groups;
 }
 
+function ChatHistoryControl({ t, history, onMore }: {
+  readonly t: Translate;
+  readonly history: ChatHistoryView;
+  onMore(): void;
+}): ReactElement {
+  const state = history.status === 'loading' ? 'loading'
+    : history.status === 'pendingConsumption' ? 'processing'
+      : history.status === 'error' ? 'error'
+        : history.hasMore ? 'more' : 'start';
+  const label = state === 'loading' ? t('executor.chat.history.loading')
+    : state === 'processing' ? t('executor.chat.history.processing')
+      : state === 'error' ? t('executor.chat.history.error')
+        : state === 'start' ? t('executor.chat.history.start', { total: history.totalEvents })
+          : t('executor.chat.history.more', { loaded: history.loadedEvents, total: history.totalEvents });
+  return (
+    <div className="dsh-invest-executor-session-chat-history" data-chat-history={state}>
+      <button
+        type="button"
+        disabled={state === 'start' || state === 'loading'}
+        onClick={() => {
+          if (state === 'error') void history.retry();
+          else if (state === 'processing') history.consumeOlder();
+          else if (state === 'more') onMore();
+        }}
+      >
+        {state === 'loading' ? <span className="dsh-invest-executor-session-load-dot is-spinning" aria-hidden="true" /> : null}
+        <span>{label}</span>
+      </button>
+    </div>
+  );
+}
+
 export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory }: ChatViewProps): ReactElement {
   const remote = chatHistory !== undefined;
   const rows = buildChatRows(view, t, selectedAccountIds, chatHistory?.activity ?? view.activity);
+  const [unread, setUnread] = useState(0);
+  const pointerHeld = useRef(false);
+  const historyTimer = useRef<number | null>(null);
+  const anchor = useRef<ChatAnchor | null>(null);
+  const previousLastSeq = useRef(chatHistory?.activity.at(-1)?.seq ?? 0);
+  const previousFirstSeq = useRef(chatHistory?.firstSeq ?? 0);
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const scroll = useRef<HTMLElement>(null);
   /** 用户停在底部时跟新;翻历史时不要把他拽回去。 */
@@ -792,15 +831,18 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const loadEarlierRef = useRef<() => void>(() => {});
   const accountKey = selectedAccountIds.join('\u0000');
   useEffect(() => {
+    if (remote) return;
     pendingAnchor.current = null;
     setVisibleCount(pageSize);
     stickToBottom.current = true;
-  }, [mode, pageSize, accountKey]);
+  }, [mode, pageSize, accountKey, remote]);
   const visible = remote ? rows : rows.slice(-visibleCount);
   const lastVisibleId = visible.at(-1)?.id;
-  const loadEarlier = (): void => {
+  const loadEarlier = (defer = false): void => {
     if (remote) {
-      void chatHistory.loadOlder();
+      const node = scroll.current;
+      anchor.current = node === null ? null : captureChatAnchor(node);
+      void chatHistory.loadOlder({ deferConsumption: defer && pointerHeld.current });
       return;
     }
     if (loadingEarlier.current || visibleCount >= rows.length) return;
@@ -834,6 +876,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
    * 不支持 IntersectionObserver 时的后备；两者共用 loadingEarlier 单飞。
    */
   useEffect(() => {
+    if (remote) return undefined;
     const root = scroll.current;
     const target = topSentinel.current;
     if (root === null || target === null || typeof IntersectionObserver === 'undefined') return undefined;
@@ -842,7 +885,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     }, { root, rootMargin: '160px 0px 0px 0px', threshold: 0 });
     observer.observe(target);
     return () => { observer.disconnect(); };
-  }, []);
+  }, [remote]);
   /*
    * 首屏不足一屏时没有滚动可触发；补到刚好溢出，别把用户留在
    * 「按钮在、但滚不动」的状态。jsdom 没有布局（clientHeight=0），跳过。
@@ -854,6 +897,46 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     const timer = window.setTimeout(() => { loadEarlierRef.current(); }, 16);
     return () => { window.clearTimeout(timer); };
   }, [visibleCount, rows.length]);
+  useEffect(() => {
+    if (!remote) return undefined;
+    const down = (): void => { pointerHeld.current = true; };
+    const up = (): void => {
+      pointerHeld.current = false;
+    };
+    window.addEventListener('pointerdown', down);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('touchstart', down, { passive: true });
+    window.addEventListener('touchend', up, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', down);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('touchstart', down);
+      window.removeEventListener('touchend', up);
+    };
+  }, [remote, chatHistory]);
+  useEffect(() => {
+    if (!remote || chatHistory === undefined) return;
+    if (chatHistory.status !== 'pendingConsumption' || pointerHeld.current) return;
+    const timer = window.setTimeout(() => { if (!pointerHeld.current) chatHistory.consumeOlder(); }, 0);
+    return () => { window.clearTimeout(timer); };
+  }, [remote, chatHistory?.status, chatHistory]);
+  useEffect(() => {
+    const node = scroll.current;
+    if (remote && chatHistory !== undefined && node !== null && anchor.current !== null && chatHistory.firstSeq !== previousFirstSeq.current) {
+      restoreChatAnchor(node, anchor.current);
+      anchor.current = null;
+    }
+    previousFirstSeq.current = chatHistory?.firstSeq ?? 0;
+  }, [remote, chatHistory?.firstSeq, chatHistory]);
+  useEffect(() => {
+    const last = chatHistory?.activity.at(-1)?.seq ?? 0;
+    const previous = previousLastSeq.current;
+    previousLastSeq.current = last;
+    if (!remote || last <= previous) return;
+    const delta = Math.max(1, last - previous);
+    if (stickToBottom.current) { setUnread(0); return; }
+    setUnread((count) => count + delta);
+  }, [remote, chatHistory?.activity]);
   const approvalOf = (actionId: string | undefined): ApprovalView | undefined => actionId === undefined
     ? undefined
     : view.approvals.find((approval) => approval.actionId === actionId);
@@ -864,7 +947,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     const showDetail = mode === 'detailed' || (mode === 'balanced' && (row.tone === 'bad' || row.priority === 'high'));
     const meta = mode === 'detailed' && row.meta !== undefined && row.meta.length > 0 ? row.meta.join(' · ') : undefined;
     return (
-      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind="system" data-align="start" data-density={mode} data-tone={row.tone ?? 'muted'}>
+      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="system" data-align="start" data-density={mode} data-tone={row.tone ?? 'muted'}>
         <div className="dsh-invest-executor-session-chat-notice" data-chat-notice data-tone={row.tone ?? 'muted'}>
           <span className="dsh-invest-executor-session-chat-notice-dot" aria-hidden="true" />
           <span className="dsh-invest-executor-session-chat-notice-text" data-chat-title>{row.title}</span>
@@ -881,7 +964,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
    * 外层不再复制 title/status/notional（旧实现会同时出现两套）。
    */
   const renderApproval = (row: ChatRow, approval: ApprovalView): ReactElement => (
-    <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind="approval" data-align="start" data-density={mode}>
+    <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="approval" data-align="start" data-density={mode}>
       <div className="dsh-invest-executor-session-chat-aside">
         <span className="dsh-invest-executor-session-chat-who">{t('executor.chat.who.approval')}</span>
         <span className="dsh-invest-executor-session-chat-time" data-chat-time>{timeOf(row.time)}</span>
@@ -895,7 +978,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const renderRow = (row: ChatRow): ReactElement => {
     if (row.kind === 'turn') {
       return (
-        <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind="turn" data-align="center" data-density={mode}>
+        <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode}>
           <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
             <span>{row.title}</span>
             {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
@@ -924,7 +1007,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
      */
     const hasBubble = !user || row.body !== undefined || fields.length > 0 || row.fill !== undefined || meta !== undefined;
     return (
-      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-kind={row.kind} data-align={user ? 'end' : 'start'} data-density={mode}>
+      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind={row.kind} data-align={user ? 'end' : 'start'} data-density={mode}>
         <div className="dsh-invest-executor-session-chat-aside">
           {user ? (
             <span className="dsh-invest-executor-session-chat-user-title" data-chat-title>{row.title}</span>
@@ -975,20 +1058,35 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         const node = scroll.current;
         if (node === null) return;
         if (Date.now() < skipScrollUntil.current) return;
-        stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+        const atBottom = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+        stickToBottom.current = atBottom;
+        if (atBottom) setUnread(0);
+        if (remote) {
+          const edge = topSentinel.current;
+          if (edge === null) return;
+          if (historyTimer.current !== null) { window.clearTimeout(historyTimer.current); historyTimer.current = null; }
+          if (chatHistory.status === 'idle' && chatHistory.hasMore && shouldPrefetchHistory(node.scrollTop, node.clientHeight)) {
+            historyTimer.current = window.setTimeout(() => {
+              historyTimer.current = null;
+              loadEarlier(true);
+            }, HISTORY_SAMPLE_MS);
+          }
+          return;
+        }
         if (node.scrollTop < 96 && visibleCount < rows.length) loadEarlier();
       }}
     >
       <div ref={topSentinel} className="dsh-invest-executor-session-chat-history-sentinel" data-chat-history-sentinel aria-hidden="true" />
-      {visibleCount < rows.length ? (
-        <button className="dsh-invest-executor-session-load-earlier" type="button" data-load-earlier onClick={loadEarlier}>
+      {remote ? <ChatHistoryControl t={t} history={chatHistory} onMore={() => loadEarlier(false)} /> : null}
+      {!remote && visibleCount < rows.length ? (
+        <button className="dsh-invest-executor-session-load-earlier" type="button" data-load-earlier onClick={() => loadEarlier()}>
           <span className="dsh-invest-executor-session-load-dot" aria-hidden="true" />
           {t('executor.chat.loadEarlier')}
         </button>
       ) : null}
       <div className="dsh-invest-executor-session-chat-rows">
         {groups.map((group) => group.kind === 'fold' ? (
-          <details key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold>
+          <details key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`}>
             <summary>
               <span className="dsh-invest-executor-session-chat-fold-chevron" aria-hidden="true">›</span>
               {t('executor.chat.folded', { count: group.rows.length })}
@@ -997,6 +1095,21 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           </details>
         ) : renderRow(group.row))}
       </div>
+      {remote && unread > 0 ? (
+        <button
+          className="dsh-invest-executor-session-chat-new-events"
+          type="button"
+          data-chat-new-events
+          onClick={() => {
+            const node = scroll.current;
+            stickToBottom.current = true;
+            setUnread(0);
+            if (node !== null) node.scrollTop = node.scrollHeight;
+          }}
+        >
+          {t('executor.chat.newEvents', { count: unread })}
+        </button>
+      ) : null}
     </section>
   );
 }
