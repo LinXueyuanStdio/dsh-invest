@@ -21,18 +21,43 @@ function missing(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT';
 }
 
-/**
- * 列一个策略目录:先 `sessions/`,后 `strategy.md`、`signal.pine` 与 `signal.json`
- * （与详情页的阅读顺序一致）。
+/** 目录清单的缓存时长:策略详情页一次打开就会读文档、脚本与清单三份。 */
+export const STRATEGY_FILES_CACHE_TTL_MS = 5_000;
+
+interface CachedListing {
+  readonly at: number;
+  readonly listing: Promise<StrategyFiles>;
+}
+
+/*
+ * 与 strategy-document 同一套缓存归属:key 是 store 内的策略目录路径,外层按 store
+ * 实例隔离。FileStore 把相对路径钉在自己的 root 下,所以「同一个 store + 同一个目录」
+ * 就是同一个绝对目录;反过来,模块级 Map<路径> 会让两个工作区的 `strategies/main`
+ * 共用一份清单。
  *
- * 目录行的 `updatedAt` 取它下面各 Executor Session 目录 mtime 的最大值 —— 那是「这个目录最后
- * 什么时候被改过」;一个 Executor Session 目录在两次 stat 之间被删掉只跳过它。
- * @param store - 文件存储。
- * @param strategy - 策略。
- * @returns 目录的相对路径与条目。
+ * 只缓存 TTL 内的成功结果:TTL 过后重新 readdir + stat,策略文件(strategy.md /
+ * signal.pine / signal.json)的 mtime/size 与 sessions/ 的增删最迟 5s 反映出来。
+ * 失败(程序错误)立即作废,下一次调用重新读盘 —— 错误不是可以被缓存的内容。
  */
-export async function listStrategyFiles(store: FileStore, strategy: Strategy): Promise<StrategyFiles> {
-  const directory = strategyDirectory(strategy);
+const listings = new WeakMap<FileStore, Map<string, CachedListing>>();
+
+/** 取这个 store 的目录清单缓存。 */
+function cacheOf(store: FileStore): Map<string, CachedListing> {
+  let cache = listings.get(store);
+  if (cache === undefined) {
+    cache = new Map();
+    listings.set(store, cache);
+  }
+  return cache;
+}
+
+/** 缓存里存的是共享对象,交给调用方之前复制一层,免得一次误改污染后续读取。 */
+function copyOf(listing: StrategyFiles): StrategyFiles {
+  return { path: listing.path, files: listing.files.map((entry) => ({ ...entry })) };
+}
+
+/** 真正读盘;只有这里会碰 readdir/stat。 */
+async function readListing(store: FileStore, directory: string): Promise<StrategyFiles> {
   const files: StrategyFileEntry[] = [];
 
   let executorSessions: string[] = [];
@@ -62,4 +87,36 @@ export async function listStrategyFiles(store: FileStore, strategy: Strategy): P
   }
 
   return { path: directory, files };
+}
+
+/**
+ * 列一个策略目录:先 `sessions/`,后 `strategy.md`、`signal.pine` 与 `signal.json`
+ * （与详情页的阅读顺序一致）。
+ *
+ * 目录行的 `updatedAt` 取它下面各 Executor Session 目录 mtime 的最大值 —— 那是「这个目录最后
+ * 什么时候被改过」;一个 Executor Session 目录在两次 stat 之间被删掉只跳过它。
+ *
+ * 整份清单按策略目录缓存 {@link STRATEGY_FILES_CACHE_TTL_MS}:同一进程里连续打开详情页
+ * 不再重复 readdir + 逐项 stat。缓存不改变读盘失败时的语义 —— 抛出的错误照旧穿出去。
+ * @param store - 文件存储。
+ * @param strategy - 策略。
+ * @returns 目录的相对路径与条目。
+ */
+export async function listStrategyFiles(store: FileStore, strategy: Strategy): Promise<StrategyFiles> {
+  const directory = strategyDirectory(strategy);
+  const cache = cacheOf(store);
+  const now = Date.now();
+  const cached = cache.get(directory);
+  if (cached !== undefined && now - cached.at < STRATEGY_FILES_CACHE_TTL_MS) {
+    return copyOf(await cached.listing);
+  }
+  const listing = readListing(store, directory);
+  cache.set(directory, { at: now, listing });
+  try {
+    return copyOf(await listing);
+  } catch (error) {
+    // 失败的 promise 不能留在缓存里,否则这 5s 内每一次打开都会重放同一个错误。
+    if (cache.get(directory)?.listing === listing) cache.delete(directory);
+    throw error;
+  }
 }

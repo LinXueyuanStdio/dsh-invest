@@ -76,6 +76,42 @@ function missing(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT';
 }
 
+interface CachedSignal {
+  readonly scriptId: string;
+  readonly configId: string;
+  readonly value: StrategySignalScript | undefined;
+}
+
+/*
+ * 列表/详情/盯盘每秒都可能读脚本与配置；按两份文件的 stat 身份缓存。
+ * store 是「一个工作区一个运行时」，所以外层按 store 实例隔离，路径仍是 store 内 key。
+ */
+const scripts = new WeakMap<FileStore, Map<string, CachedSignal>>();
+
+function cacheOf(store: FileStore): Map<string, CachedSignal> {
+  let cache = scripts.get(store);
+  if (cache === undefined) {
+    cache = new Map();
+    scripts.set(store, cache);
+  }
+  return cache;
+}
+
+/** 一份文件的 stat 身份；ENOENT 也返回稳定值，文件出现后自然失配。 */
+async function identityOf(store: FileStore, path: string): Promise<string> {
+  try {
+    const info = await store.stat(path);
+    return `${info.mtimeMs}:${info.size}`;
+  } catch (error) {
+    if (missing(error)) return 'missing';
+    throw error;
+  }
+}
+
+function copyOf(value: StrategySignalScript): StrategySignalScript {
+  return { path: value.path, script: value.script, config: { ...value.config } };
+}
+
 /**
  * 读配置,坏值降级成默认而**不抛**。
  *
@@ -109,21 +145,37 @@ export async function readSignalScript(
   store: FileStore,
   strategy: Strategy,
 ): Promise<StrategySignalScript | undefined> {
+  const path = signalScriptPath(strategy);
+  const configPath = signalConfigPath(strategy);
+  const cache = cacheOf(store);
+  const [scriptId, configId] = await Promise.all([
+    identityOf(store, path),
+    identityOf(store, configPath),
+  ]);
+  const cached = cache.get(path);
+  if (cached !== undefined && cached.scriptId === scriptId && cached.configId === configId) {
+    return cached.value === undefined ? undefined : copyOf(cached.value);
+  }
   let script: string;
   try {
-    script = await store.readText(signalScriptPath(strategy));
+    script = await store.readText(path);
   } catch (error) {
-    if (missing(error)) return undefined;
+    if (missing(error)) {
+      cache.set(path, { scriptId, configId, value: undefined });
+      return undefined;
+    }
     throw error;
   }
   let config: SignalScriptConfig = { timeframe: DEFAULT_SIGNAL_TIMEFRAME, plot: DEFAULT_SIGNAL_PLOT };
   try {
-    config = parseSignalConfig(JSON.parse(await store.readText(signalConfigPath(strategy))));
+    config = parseSignalConfig(JSON.parse(await store.readText(configPath)));
   } catch (error) {
     // 缺配置或坏 JSON 都按默认值跑:脚本本身仍然是有效的。
     if (!missing(error) && !(error instanceof SyntaxError)) throw error;
   }
-  return { path: signalScriptPath(strategy), script, config };
+  const value = { path, script, config };
+  cache.set(path, { scriptId, configId, value });
+  return copyOf(value);
 }
 
 /**
@@ -156,6 +208,7 @@ export async function writeSignalScript(
   const normalized = script.endsWith('\n') ? script : `${script}\n`;
   await store.replace(signalScriptPath(strategy), normalized);
   await store.replace(signalConfigPath(strategy), `${JSON.stringify(config, null, 2)}\n`);
+  cacheOf(store).delete(signalScriptPath(strategy));
   return { path: signalScriptPath(strategy), script: normalized, config };
 }
 
@@ -175,6 +228,7 @@ export async function removeSignalScript(store: FileStore, strategy: Strategy): 
       if (!missing(error)) throw error;
     }
   }
+  cacheOf(store).delete(signalScriptPath(strategy));
   return removed;
 }
 
