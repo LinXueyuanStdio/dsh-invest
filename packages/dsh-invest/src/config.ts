@@ -55,6 +55,23 @@ export type { InvestPrefs, PanelSwitch, SettingsField } from './shared/prefs.ts'
 export type { ObservabilityField } from './shared/observability.ts';
 
 /**
+ * 只出现在**插件详情页**表单里的字段(不参与客户端偏好 store)。
+ *
+ * `injectInvestAction` 控制是否把 `invest_action` 注册给 agent:它属于
+ * 「本插件向宿主提供什么」,不是界面偏好,所以不塞进 `PREF_FIELDS` ——
+ * 客户端设置卡片消费的是后者,而这个开关由 harness 从 schema 自动生成。
+ */
+export const AGENT_FIELDS = ['injectInvestAction'] as const;
+
+/** 插件详情页字段名联合。 */
+export type AgentField = (typeof AGENT_FIELDS)[number];
+
+/** 插件详情页字段的默认值。 */
+export const DEFAULT_AGENT_FIELDS: Readonly<Record<AgentField, boolean>> = {
+  injectInvestAction: true,
+};
+
+/**
  * 在宿主真的提供 `.volatile()` 时标上它,否则原样返回。
  *
  * harness 的 Config-form 生成器只服务 volatile 字段;一个更老的 schemastery 没有
@@ -83,6 +100,17 @@ export const Config = z.object({
    */
   pinToSidebar: volatileField(z.boolean().default(DEFAULT_PREFS.pinToSidebar).loose()),
   /*
+   * agent 面向的唯一工具开关:插件详情页的通用 Config 表单会把它画成开关。
+   * 默认保持旧行为(注册),关掉后 agent 不再拿到 invest_action;界面侧
+   * (`/dsh-invest/*` 与右栏)完全不受影响。
+   */
+  injectInvestAction: volatileField(
+    z.boolean()
+      .default(DEFAULT_AGENT_FIELDS.injectInvestAction)
+      .loose()
+      .description('向 agent 注册 invest_action 工具；关闭后 agent 不能调用投资动作，界面功能不受影响。'),
+  ),
+  /*
    * 观测层开关。**刻意非 volatile**:宿主的 Config-form 只渲染 volatile 字段,
    * 所以它们不出现在 Plugins 表单里;部署方从 cordis.yml 配置,改一次重挂一次
    * entry,`apply` 因此每次读到的都是当前值。
@@ -104,7 +132,10 @@ export const Config = z.object({
  * 字段声明为 `unknown` 而不是 `PanelSwitch`:`.volatile()` 字段解析出来是
  * `Volatile` 引用,不是字符串 —— 由 {@link currentValue} 统一取当前值。
  */
-export type ConfigInput = Partial<Record<keyof InvestPrefs | ObservabilityField | 'sceneSelection', unknown>>;
+export type ConfigInput = Partial<Record<
+  keyof InvestPrefs | ObservabilityField | AgentField | 'sceneSelection',
+  unknown
+>>;
 
 /**
  * 从 host 侧配置里读出一项偏好的**当前值**。
@@ -139,6 +170,19 @@ function currentValue(field: unknown): unknown {
 export function resolveSceneSelection(config: ConfigInput | undefined): SceneSelectionMode {
   const value = currentValue(config?.sceneSelection);
   return value === 'declared' ? 'declared' : DEFAULT_SCENE_SELECTION;
+}
+
+/**
+ * 是否向 agent 注册 `invest_action`。
+ *
+ * 只认真正的布尔值:`undefined` / 旧版本的畸形值都退回默认(开启),这样升级
+ * 不会悄悄把 agent 的入口摘掉;要关就明确写 `false`。
+ * @param config - 入口配置(可能为空)。
+ * @returns 当前开关值。
+ */
+export function resolveInjectInvestAction(config: ConfigInput | undefined): boolean {
+  const value = currentValue(config?.injectInvestAction);
+  return typeof value === 'boolean' ? value : DEFAULT_AGENT_FIELDS.injectInvestAction;
 }
 
 /**
