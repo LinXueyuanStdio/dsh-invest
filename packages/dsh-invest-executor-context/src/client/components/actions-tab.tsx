@@ -69,7 +69,9 @@ function ownerLabel(t: Translate, value: ActionView['owner']): string {
 }
 
 function modeLabel(t: Translate, value: string): string | undefined {
-  return value === 'paper' || value === 'live' ? text(t, `executor.actions.mode.${value}`) : undefined;
+  return value === 'paper' || value === 'live' || value === 'testnet' || value === 'backtest'
+    ? text(t, `executor.actions.mode.${value}`)
+    : undefined;
 }
 
 function sideLabel(t: Translate, value: 'host' | 'client'): string {
@@ -168,6 +170,12 @@ function ComposeCard({
                           <span>{text(t, 'executor.actions.target')}</span>
                           <code>{JSON.stringify(row.target)}</code>
                         </div>
+                        {row.admission === undefined ? null : (
+                          <div className="dsh-invest-executor-context-actions-kv">
+                            <span>{text(t, 'executor.actions.admission')}</span>
+                            <code>{row.admission}</code>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -277,6 +285,8 @@ function CatalogCard({
                     <span className="dsh-invest-executor-context-actions-name">{entry.name}</span>
                     <span className="dsh-invest-executor-context-actions-row-title">{entry.title}</span>
                     <Chip tone={entry.side}>{sideLabel(t, entry.side)}</Chip>
+                    {classLabel(t, entry.class) === undefined ? null : <Chip tone="muted">{classLabel(t, entry.class)!}</Chip>}
+                    <Chip tone="muted">{text(t, `executor.actions.${entry.idempotency}`)}</Chip>
                     {entry.side === 'client' ? <Chip tone="ok">{text(t, 'executor.actions.catalog.ready')}</Chip> : null}
                   </button>
                 ))}
@@ -295,6 +305,18 @@ function CatalogCard({
                 <Chip tone="muted">{text(t, `executor.actions.${detail.idempotency}`)}</Chip>
                 {detail.timeoutMs === undefined ? null : <Chip tone="muted">{text(t, 'executor.actions.detail.timeout', { ms: detail.timeoutMs })}</Chip>}
               </div>
+              {detail.autoOpen === undefined ? null : (
+                <div className="dsh-invest-executor-context-actions-kv">
+                  <span>{text(t, 'executor.actions.detail.autoOpen')}</span>
+                  <code>{detail.autoOpen}</code>
+                </div>
+              )}
+              {detail.displayAt === undefined ? null : (
+                <div className="dsh-invest-executor-context-actions-kv">
+                  <span>{text(t, 'executor.actions.detail.displayAt')}</span>
+                  <code>{detail.displayAt}</code>
+                </div>
+              )}
               <SchemaBlock value={detail.args} label={text(t, 'executor.actions.schema')} />
               {detail.example === undefined ? null : (
                 <>
@@ -320,7 +342,10 @@ function DebugCard({
   client,
   clientActions,
   traces,
+  since,
   loading,
+  catalogStatus,
+  catalogReady,
   filter,
   locale,
   t,
@@ -330,7 +355,10 @@ function DebugCard({
   readonly client: ActionCatalogData['client'] | undefined;
   readonly clientActions: readonly ActionCatalogEntry[];
   readonly traces: readonly ActionTrace[];
+  readonly since: number | undefined;
   readonly loading: boolean;
+  readonly catalogStatus: 'loading' | 'ready' | 'error';
+  readonly catalogReady: boolean;
   readonly filter: 'all' | 'issues';
   readonly locale: string;
   readonly t: Translate;
@@ -365,26 +393,34 @@ function DebugCard({
         <span className="dsh-invest-executor-context-card-sub">{linkLabel(t, link.status)}</span>
       </header>
       <div className="dsh-invest-executor-context-actions-debug">
-        <div className="dsh-invest-executor-context-actions-kv">
-          <span>{text(t, 'executor.actions.debug.readyPath')}</span>
-          <code data-ready-path>{client?.path ?? text(t, 'executor.actions.debug.none')}</code>
-        </div>
-        <div className="dsh-invest-executor-context-actions-kv">
-          <span>{text(t, 'executor.actions.debug.paths', { count: client?.paths.length ?? 0 })}</span>
-          <code>{(client?.paths ?? []).join(', ') || text(t, 'executor.actions.debug.none')}</code>
-        </div>
-        <div className="dsh-invest-executor-context-actions-client">
-          <div className="dsh-invest-executor-context-actions-label">{text(t, 'executor.actions.debug.clientActions')}</div>
-          {clientActions.length === 0 ? (
-            <div className="dsh-invest-executor-context-actions-hint">{text(t, 'executor.actions.debug.noClientActions')}</div>
-          ) : (
-            clientActions.map((entry) => (
-              <span key={entry.name} className="dsh-invest-executor-context-actions-chip" data-client-action={entry.name}>
-                {entry.name}
-              </span>
-            ))
-          )}
-        </div>
+        {!catalogReady ? (
+          <div className="dsh-invest-executor-context-actions-hint" data-debug-catalog={catalogStatus}>
+            {text(t, catalogStatus === 'loading' ? 'executor.actions.debug.reading' : 'executor.actions.debug.unavailable')}
+          </div>
+        ) : (
+          <>
+            <div className="dsh-invest-executor-context-actions-kv">
+              <span>{text(t, 'executor.actions.debug.readyPath')}</span>
+              <code data-ready-path>{client?.path ?? text(t, 'executor.actions.debug.none')}</code>
+            </div>
+            <div className="dsh-invest-executor-context-actions-kv">
+              <span>{text(t, 'executor.actions.debug.paths', { count: client?.paths.length ?? 0 })}</span>
+              <code>{(client?.paths ?? []).join(', ') || text(t, 'executor.actions.debug.none')}</code>
+            </div>
+            <div className="dsh-invest-executor-context-actions-client">
+              <div className="dsh-invest-executor-context-actions-label">{text(t, 'executor.actions.debug.clientActions')}</div>
+              {clientActions.length === 0 ? (
+                <div className="dsh-invest-executor-context-actions-hint">{text(t, 'executor.actions.debug.noClientActions')}</div>
+              ) : (
+                clientActions.map((entry) => (
+                  <span key={entry.name} className="dsh-invest-executor-context-actions-chip" data-client-action={entry.name}>
+                    {entry.name}
+                  </span>
+                ))
+              )}
+            </div>
+          </>
+        )}
         <div className="dsh-invest-executor-context-actions-traces">
           <div className="dsh-invest-executor-context-actions-tools">
             <span className="dsh-invest-executor-context-actions-label">{text(t, 'executor.actions.debug.traces')}</span>
@@ -408,7 +444,11 @@ function DebugCard({
           ) : filtered.length === 0 ? (
             <div className="dsh-invest-executor-context-empty" data-empty="traces">
               <span className="dsh-invest-executor-context-empty-title">
-                {traces.length === 0 ? text(t, 'executor.actions.debug.empty') : text(t, 'executor.actions.debug.emptyBefore')}
+                {traces.length > 0
+                  ? text(t, 'executor.actions.debug.noIssues')
+                  : since === undefined
+                    ? text(t, 'executor.actions.debug.emptyBefore')
+                    : text(t, 'executor.actions.debug.empty')}
               </span>
             </div>
           ) : (
@@ -516,7 +556,9 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
         <div>
           <h2 className="dsh-invest-executor-context-actions-title">{text(t, 'executor.actions.tab')}</h2>
           <div className="dsh-invest-executor-context-actions-sub">
-            {text(t, 'executor.actions.debug.linked')} · {linkLabel(t, view.link.status)}
+            {sessionId === undefined
+              ? linkLabel(t, view.link.status)
+              : `${text(t, 'executor.actions.debug.linked')} · ${linkLabel(t, view.link.status)}`}
           </div>
         </div>
         <button type="button" className="dsh-invest-executor-context-actions-button" data-actions-refresh onClick={() => setReload((value) => value + 1)}>
@@ -549,7 +591,10 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
         client={client}
         clientActions={clientActions}
         traces={traces.data?.traces ?? []}
+        since={traces.data?.since}
         loading={traces.status === 'loading'}
+        catalogStatus={catalog.status}
+        catalogReady={catalog.data !== undefined}
         filter={traceFilter}
         locale={locale}
         t={t}

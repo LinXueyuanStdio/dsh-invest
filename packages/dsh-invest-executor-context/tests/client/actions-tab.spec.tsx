@@ -136,6 +136,7 @@ describe('动作页签', () => {
     expect(calls[0]).toBe('/dsh-invest/action-catalog');
     expect(calls.some((url) => url.includes('/action-traces'))).toBe(false);
     expect(tree.query('[data-debug-unlinked]')).not.toBeNull();
+    expect(tree.text()).not.toContain('已绑定 agent 会话');
     tree.unmount();
   });
 
@@ -147,6 +148,7 @@ describe('动作页签', () => {
     const tree = render(fetchImpl);
     await settle();
     expect(tree.query('[data-actions-error]')).not.toBeNull();
+    expect(tree.text()).toContain('读不到该会话的就绪状态');
     await click(tree.query('[data-actions-retry]') as HTMLButtonElement);
     await settle();
     expect(tree.query('[data-actions-error]')).toBeNull();
@@ -155,6 +157,26 @@ describe('动作页签', () => {
     await settle();
     expect(tree.query('[data-stale]')).not.toBeNull();
     expect(tree.queryAll('[data-trace]').length).toBeGreaterThan(0);
+    tree.unmount();
+  });
+
+  it('全成功时点「异常」说没有异常，而不是说没有调用', async () => {
+    const okTrace = { at: NOW - 1_000, action: 'chart.run_script', meta: false, outcome: 'ok', ms: 5, argKeys: [] };
+    const { fetchImpl } = client({ traces: [{ ok: true, status: 200, body: { ...TRACES, traces: [okTrace], total: 1 } }] });
+    const tree = render(fetchImpl);
+    await settle();
+    await click(tree.query('[data-trace-filter="issues"]')!);
+    expect(tree.queryAll('[data-trace]')).toHaveLength(0);
+    expect(tree.text()).toContain('没有异常调用');
+    expect(tree.text()).not.toContain('没有该会话的调用');
+    tree.unmount();
+  });
+
+  it('没有调用时用 since 说明只覆盖本次宿主启动', async () => {
+    const { fetchImpl } = client({ traces: [{ ok: true, status: 200, body: { ...TRACES, traces: [], total: 0 } }] });
+    const tree = render(fetchImpl);
+    await settle();
+    expect(tree.text()).toContain('本次宿主启动以来没有 invest_action 调用');
     tree.unmount();
   });
 
