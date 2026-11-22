@@ -21,9 +21,11 @@ describe('交易动态样式', () => {
 
   it('根是容器查询容器,只有 reduced-motion 用 @media', () => {
     expect(CSS).toContain('container-type: inline-size');
-    expect(CSS).toContain('@container (max-width: 1000px)');
-    expect(CSS).toContain('@container (max-width: 720px)');
-    expect(CSS).toContain('@container (max-width: 520px)');
+    expect(CSS).toContain('container-name: dsh-invest-act-root');
+    expect(CSS).toContain('container: dsh-invest-act-card / inline-size');
+    expect(CSS).toContain('@container dsh-invest-act-root (max-width: 1000px)');
+    expect(CSS).toContain('@container dsh-invest-act-root (max-width: 720px)');
+    expect(CSS).toContain('@container dsh-invest-act-root (max-width: 520px)');
     expect(CSS.match(/@media/gu)).toHaveLength(1);
     expect(CSS).toContain('@media (prefers-reduced-motion: reduce)');
     expect(CSS).not.toMatch(/@media\s*\(max-width/u);

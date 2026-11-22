@@ -129,9 +129,14 @@ describe('动作页签', () => {
     const block = latency.querySelector('.dsh-invest-executor-context-act-pie-block') as HTMLElement;
     await act(async () => { block.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 40, clientY: 40 })); });
     await settle();
-    expect(tree.query('.dsh-invest-executor-context-act-tip')?.textContent).toContain('page.screenshot');
+    const tip = tree.query('.dsh-invest-executor-context-act-tip');
+    expect(tip?.textContent).toContain('page.screenshot');
+    expect(tip?.getAttribute('role')).toBe('tooltip');
+    expect(slice.getAttribute('aria-describedby')).toBe(tip?.id);
 
+    const colorBefore = (slice.querySelector('.dsh-invest-executor-context-act-slice-dot') as HTMLElement).style.background;
     await click(slice);
+    expect(slice.getAttribute('aria-pressed')).toBe('true');
     expect(tree.query('[data-action-filter-clear]')).not.toBeNull();
     expect(tree.queryAll('[data-section="actions-events"] [data-trace]').every((row) => row.getAttribute('data-trace') === 'page.screenshot')).toBe(true);
     await click(tree.query('[data-action-filter-clear]') as HTMLElement);
@@ -139,6 +144,30 @@ describe('动作页签', () => {
 
     await click(tree.query('[data-latency-sort="name"]') as HTMLElement);
     expect(tree.query('[data-section="latency"] .dsh-invest-executor-context-act-slice')?.textContent).toContain('chart.run_script');
+    const afterSort = [...tree.queryAll('[data-section="latency"] .dsh-invest-executor-context-act-slice')]
+      .find((row) => row.textContent?.includes('page.screenshot'));
+    expect((afterSort?.querySelector('.dsh-invest-executor-context-act-slice-dot') as HTMLElement).style.background).toBe(colorBefore);
+    tree.unmount();
+  });
+
+  it('动作/上下文列表支持方向键 roving 焦点', async () => {
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    const traceRows = (): HTMLElement[] => tree.queryAll('[data-trace-row]');
+    await act(async () => { traceRows()[0]!.focus(); });
+    await act(async () => {
+      traceRows()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(document.activeElement).toBe(traceRows()[1]);
+    const contextRows = (): HTMLElement[] => tree.queryAll('[data-context-row]');
+    await act(async () => { contextRows()[0]!.focus(); });
+    await act(async () => {
+      contextRows()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(document.activeElement).toBe(contextRows()[contextRows().length - 1]);
     tree.unmount();
   });
 
@@ -156,9 +185,9 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
-  it('动作事件超过窗口时按批显示', async () => {
+  it('动作事件超过窗口时只渲染可视窗口', async () => {
     const traces = Array.from({ length: 35 }, (_, index) => ({
-      at: NOW - index * 1_000, action: 'chart.run_script', meta: false,
+      at: NOW - index * 1_000, action: `a.${index}`, meta: false,
       outcome: 'ok' as const, ms: index + 1, argKeys: [],
     }));
     const { fetchImpl } = client({
@@ -166,9 +195,43 @@ describe('动作页签', () => {
     });
     const tree = render(fetchImpl);
     await settle();
-    expect(tree.queryAll('[data-section="actions-events"] [data-trace]')).toHaveLength(30);
-    await click(tree.query('[data-events-more]') as HTMLElement);
-    expect(tree.queryAll('[data-section="actions-events"] [data-trace]')).toHaveLength(35);
+    const rendered = tree.queryAll('[data-section="actions-events"] [data-trace]');
+    expect(rendered.length).toBeGreaterThan(0);
+    expect(rendered.length).toBeLessThan(35);
+    expect(tree.query('[data-events-more]')).toBeNull();
+    const body = tree.query('[data-section="actions-events"] .dsh-invest-executor-context-act-card-body') as HTMLElement;
+    await act(async () => {
+      body.scrollTop = 600;
+      body.dispatchEvent(new Event('scroll'));
+    });
+    await settle();
+    expect(tree.query('[data-section="actions-events"] [data-trace]')?.getAttribute('data-trace')).not.toBe('a.0');
+    tree.unmount();
+  });
+
+  it('执行器图例与环段共用 key，hover 能联动', async () => {
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    const stats = tree.query('[data-section="stats"]')!;
+    const first = stats.querySelector('.dsh-invest-executor-context-act-slice') as HTMLElement;
+    await act(async () => { first.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
+    await settle();
+    const donut = stats.querySelector('[data-donut="执行器可用性"]')!;
+    expect(donut.querySelector('.dsh-invest-executor-context-act-donut-seg[data-on="true"]')?.getAttribute('aria-label')).toBe('Binance Perp');
+    tree.unmount();
+  });
+
+  it('图例 focus 也显示 tooltip', async () => {
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    const slice = [...tree.queryAll('[data-section="latency"] .dsh-invest-executor-context-act-slice')]
+      .find((row) => row.textContent?.includes('page.screenshot')) as HTMLElement;
+    await act(async () => { slice.focus(); });
+    await settle();
+    expect(slice.getAttribute('aria-describedby')).not.toBeNull();
+    expect(tree.query('.dsh-invest-executor-context-act-tip')?.textContent).toContain('page.screenshot');
     tree.unmount();
   });
 
@@ -243,13 +306,13 @@ describe('动作页签', () => {
     });
     const tree = render(fetchImpl);
     await settle();
-    expect(tree.query('[data-actions-error]')).not.toBeNull();
+    expect(tree.query('[data-card-error]')).not.toBeNull();
     expect(tree.text()).toContain('读不到动作清单');
     expect(tree.text()).not.toContain('没有可展示的动作');
     expect(tree.text()).not.toContain('选择一个动作查看定义');
-    await click(tree.query('[data-actions-retry]') as HTMLButtonElement);
+    await click(tree.query('[data-card-retry]') as HTMLButtonElement);
     await settle();
-    expect(tree.query('[data-actions-error]')).toBeNull();
+    expect(tree.query('[data-card-error]')).toBeNull();
     expect(tree.queryAll('[data-trace]').length).toBeGreaterThan(0);
     await click(tree.query('[data-actions-refresh]') as HTMLButtonElement);
     await settle();

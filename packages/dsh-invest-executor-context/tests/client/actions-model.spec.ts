@@ -88,6 +88,15 @@ describe('actions model', () => {
       { action: '', calls: 2, totalMs: 100, avgMs: 50, maxMs: 90 },
     ]);
     expect(latencySlicesOf(traces, 3)).toHaveLength(3);
+    const many = [
+      { ...base, at: 10, action: 'slow.once', outcome: 'ok' as const, ms: 100 },
+      { ...base, at: 11, action: 'fast.many', outcome: 'ok' as const, ms: 20 },
+      { ...base, at: 12, action: 'fast.many', outcome: 'ok' as const, ms: 20 },
+      { ...base, at: 13, action: 'fast.many', outcome: 'ok' as const, ms: 20 },
+      { ...base, at: 14, action: 'mid.one', outcome: 'ok' as const, ms: 50 },
+    ];
+    expect(latencySlicesOf(many, 2, 'count')[0]).toMatchObject({ action: 'fast.many', calls: 3 });
+    expect(latencySlicesOf(many, 2, 'name')[0]?.action).toBe('fast.many');
   });
 
   test('session events come from view.activity and filter by kind', () => {

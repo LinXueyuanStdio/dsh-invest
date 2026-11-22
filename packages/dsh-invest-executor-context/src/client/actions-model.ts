@@ -223,7 +223,9 @@ export interface LatencySlice {
  * @param max - 最多几段（含「其他」）。
  * @returns 聚合段。
  */
-export function latencySlicesOf(traces: readonly ActionTrace[], max = 6): readonly LatencySlice[] {
+export type LatencySort = 'total' | 'avg' | 'count' | 'name';
+
+export function latencySlicesOf(traces: readonly ActionTrace[], max = 6, sort: LatencySort = 'total'): readonly LatencySlice[] {
   const byAction = new Map<string, { calls: number; totalMs: number; maxMs: number }>();
   for (const trace of traces) {
     const row = byAction.get(trace.action) ?? { calls: 0, totalMs: 0, maxMs: 0 };
@@ -238,7 +240,13 @@ export function latencySlicesOf(traces: readonly ActionTrace[], max = 6): readon
     totalMs: row.totalMs,
     avgMs: row.calls === 0 ? 0 : Math.round(row.totalMs / row.calls),
     maxMs: row.maxMs,
-  })).sort((a, b) => b.totalMs - a.totalMs);
+  }));
+  rows.sort((a, b) => {
+    if (sort === 'name') return a.action.localeCompare(b.action);
+    if (sort === 'count') return b.calls - a.calls || b.totalMs - a.totalMs;
+    if (sort === 'avg') return b.avgMs - a.avgMs || b.totalMs - a.totalMs;
+    return b.totalMs - a.totalMs;
+  });
   if (rows.length <= max) return rows;
   const head = rows.slice(0, Math.max(1, max - 1));
   const tail = rows.slice(Math.max(1, max - 1));

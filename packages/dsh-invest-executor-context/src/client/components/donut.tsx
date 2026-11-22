@@ -5,10 +5,46 @@
  * 分段之间留细缝，hover 一段会压暗其它段并高亮对应图例行；不引图表依赖。
  * @module dsh-invest-executor-context/client/components/donut
  */
-import { useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 
 /** 稳定的分类色；深浅色主题下都保持可读。 */
 export const SLICE_COLORS = ['#2f8f7a', '#c98a3b', '#5b82c9', '#a06cbf', '#c25b5b', '#3fa3a3', '#8d9a44'] as const;
+
+/**
+ * 按名字取稳定色；同一个动作/执行器换排序也不换色。
+ * @param key - 动作名或执行器 id。
+ * @returns 稳定色。
+ */
+export function sliceColorOf(key: string): string {
+  let hash = 0;
+  for (const char of key) hash = (hash * 31 + char.codePointAt(0)!) | 0;
+  return SLICE_COLORS[Math.abs(hash) % SLICE_COLORS.length]!;
+}
+
+/**
+ * 给一组 key 分配互不重复的稳定色。
+ *
+ * 先按 key 的字典序固定顺序再分配，因此调用方按总耗时/次数/名称排序都不影响颜色；
+ * 哈希撞色时顺延到下一个色位。动作名之外的「其他」也作为普通 key 参与。
+ * @param keys - 动作名/执行器 id。
+ * @returns key → 颜色。
+ */
+export function sliceColorsOf(keys: readonly string[]): ReadonlyMap<string, string> {
+  const map = new Map<string, string>();
+  const used = new Set<number>();
+  for (const key of [...keys].sort()) {
+    if (map.has(key)) continue;
+    let index = 0;
+    for (const char of key) index = (index * 31 + char.codePointAt(0)!) | 0;
+    let slot = Math.abs(index) % SLICE_COLORS.length;
+    for (let tries = 0; tries < SLICE_COLORS.length && used.has(slot); tries++) {
+      slot = (slot + 1) % SLICE_COLORS.length;
+    }
+    used.add(slot);
+    map.set(key, SLICE_COLORS[slot]!);
+  }
+  return map;
+}
 
 /** 一个环段。 */
 export interface DonutSegment {
@@ -47,6 +83,8 @@ export function Donut({
   hoverKey,
   onHoverKey,
   onPickKey,
+  selectedKey,
+  describedBy,
   label,
 }: {
   readonly segments: readonly DonutSegment[];
@@ -56,6 +94,8 @@ export function Donut({
   readonly hoverKey?: string | null;
   readonly onHoverKey?: (key: string | null, point?: { x: number; y: number }) => void;
   readonly onPickKey?: (key: string) => void;
+  readonly selectedKey?: string | null;
+  readonly describedBy?: string;
   readonly label: string;
 }): ReactElement {
   const total = segments.reduce((sum, segment) => sum + (segment.value > 0 ? segment.value : 0), 0);
@@ -101,6 +141,16 @@ export function Donut({
             strokeDashoffset={arc.offset}
             onMouseEnter={(event) => onHoverKey?.(arc.key, { x: event.clientX, y: event.clientY })}
             onClick={() => onPickKey?.(arc.key)}
+            role={onPickKey === undefined ? undefined : 'button'}
+            tabIndex={onPickKey === undefined ? undefined : 0}
+            aria-label={segments.find((segment) => segment.key === arc.key)?.label ?? arc.key}
+            aria-pressed={onPickKey === undefined ? undefined : selectedKey === arc.key}
+            aria-describedby={hoverKey === arc.key ? describedBy : undefined}
+            onKeyDown={(event) => {
+              if (onPickKey === undefined || (event.key !== 'Enter' && event.key !== ' ')) return;
+              event.preventDefault();
+              onPickKey(arc.key);
+            }}
             style={{ stroke: arc.color, '--act-i': index, cursor: onPickKey === undefined ? 'default' : 'pointer' } as CSSProperties}
           >
             <title>{segments.find((segment) => segment.key === arc.key)?.label ?? arc.key}</title>
@@ -126,12 +176,14 @@ export function SliceList({
   onHoverKey,
   onPickKey,
   selectedKey,
+  describedBy,
 }: {
   readonly rows: readonly SliceRow[];
   readonly hoverKey?: string | null;
   readonly onHoverKey?: (key: string | null, point?: { x: number; y: number }) => void;
   readonly onPickKey?: (key: string) => void;
   readonly selectedKey?: string | null;
+  readonly describedBy?: string;
 }): ReactElement {
   return (
     <div className="dsh-invest-executor-context-act-slices" onMouseLeave={() => onHoverKey?.(null)}>
@@ -144,8 +196,14 @@ export function SliceList({
           data-dim={row.dim === true}
           tabIndex={0}
           role={onPickKey === undefined ? undefined : 'button'}
+          aria-label={`${row.label} ${row.pct}% ${row.value}`}
+          aria-pressed={onPickKey === undefined ? undefined : selectedKey === row.key}
+          aria-describedby={hoverKey === row.key ? describedBy : undefined}
           onMouseEnter={(event) => onHoverKey?.(row.key, { x: event.clientX, y: event.clientY })}
-          onFocus={() => onHoverKey?.(row.key)}
+          onFocus={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            onHoverKey?.(row.key, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+          }}
           onBlur={() => onHoverKey?.(null)}
           onClick={() => onPickKey?.(row.key)}
           onKeyDown={(event) => {
@@ -195,16 +253,29 @@ export function PieBlock({
   readonly onHoverKey?: (key: string | null, point?: { x: number; y: number }) => void;
   readonly onPickKey?: (key: string) => void;
   readonly selectedKey?: string | null;
+  readonly describedBy?: string;
 }): ReactElement {
+  const tipId = useId();
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [tipAt, setTipAt] = useState<{ x: number; y: number } | null>(null);
+  const [tipSize, setTipSize] = useState({ width: 190, height: 58 });
   const pointerRef = useRef<{ x: number; y: number } | null>(null);
   const blockRef = useRef<HTMLDivElement | null>(null);
+  const tipRef = useRef<HTMLDivElement | null>(null);
   const localPoint = (point: { x: number; y: number }): { x: number; y: number } => {
     const rect = blockRef.current?.getBoundingClientRect();
     return rect === undefined ? point : { x: point.x - rect.left, y: point.y - rect.top };
   };
   const hoverRow = rows.find((row) => row.key === hoverKey);
+  useLayoutEffect(() => {
+    const el = tipRef.current;
+    if (el === null) return;
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    if (width > 0 && height > 0 && (width !== tipSize.width || height !== tipSize.height)) {
+      setTipSize({ width, height });
+    }
+  }, [hoverKey, tipAt, tipSize.height, tipSize.width]);
   const updateHover = (key: string | null, point?: { x: number; y: number }): void => {
     setHoverKey(key);
     if (key === null) setTipAt(null);
@@ -236,15 +307,27 @@ export function PieBlock({
           hoverKey={hoverKey}
           onHoverKey={updateHover}
           onPickKey={onPickKey === undefined ? undefined : pick}
+          selectedKey={selectedKey}
+          describedBy={tipId}
         />
-        <SliceList rows={rows} hoverKey={hoverKey} onHoverKey={updateHover} onPickKey={onPickKey === undefined ? undefined : pick} selectedKey={selectedKey} />
+        <SliceList
+          rows={rows}
+          hoverKey={hoverKey}
+          onHoverKey={updateHover}
+          onPickKey={onPickKey === undefined ? undefined : pick}
+          selectedKey={selectedKey}
+          describedBy={tipId}
+        />
       </div>
       {hoverRow !== undefined && tipAt !== null ? (
         <div
+          ref={tipRef}
           className="dsh-invest-executor-context-act-tip"
+          id={tipId}
+          role="tooltip"
           style={{
-            left: Math.max(4, Math.min(tipAt.x + 12, (blockRef.current?.clientWidth ?? 320) - 190)),
-            top: Math.max(4, Math.min(tipAt.y + 12, (blockRef.current?.clientHeight ?? 120) - 58)),
+            left: Math.max(4, Math.min(tipAt.x + 12, (blockRef.current?.clientWidth ?? 320) - tipSize.width - 8)),
+            top: Math.max(4, Math.min(tipAt.y + 12, (blockRef.current?.clientHeight ?? 120) - tipSize.height - 8)),
           }}
         >
           <b>{hoverRow.label}</b>
