@@ -10,7 +10,9 @@ import {
   filterCatalog,
   filterTraces,
   latencySlicesOf,
+  matchesSessionEvent,
   schemaParamsOf,
+  sessionEventsOf,
   traceStatsOf,
 } from '../../src/client/actions-model.ts';
 import { sessionView } from './helpers.tsx';
@@ -85,6 +87,16 @@ describe('actions model', () => {
       { action: '', calls: 2, totalMs: 100, avgMs: 50, maxMs: 90 },
     ]);
     expect(latencySlicesOf(traces, 3)).toHaveLength(3);
+  });
+
+  test('session events come from view.activity and filter by kind', () => {
+    const events = sessionEventsOf(sessionView(), 60);
+    expect(events.length).toBeGreaterThan(0);
+    expect(events.some((event) => event.kind === 'order')).toBe(true);
+    expect(events.some((event) => event.kind === 'session')).toBe(true);
+    expect(events.filter((event) => matchesSessionEvent(event, 'actions')).every((event) => event.kind === 'action')).toBe(true);
+    expect(events.filter((event) => matchesSessionEvent(event, 'trade')).every((event) => ['order', 'fill', 'risk', 'venue'].includes(event.kind))).toBe(true);
+    expect(events.filter((event) => matchesSessionEvent(event, 'system')).every((event) => ['session', 'error', 'reconcile'].includes(event.kind))).toBe(true);
   });
 
   test('trace issues keep rejected and failed', () => {

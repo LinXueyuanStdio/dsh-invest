@@ -88,7 +88,7 @@ describe('动作页签', () => {
     expect(tree.query('[data-actions-tab]')).not.toBeNull();
     expect(calls.some((url) => url.includes('/action-catalog?sessionId=agent-1'))).toBe(true);
     expect(calls.some((url) => url.includes('/action-traces?sessionId=agent-1'))).toBe(true);
-    for (const text of ['动作', 'Compose 动作', 'invest_action 目录', '上下文事件', '数据统计', '耗时统计', 'Binance Perp', 'Longbridge']) {
+    for (const text of ['动作', 'Compose 动作', 'invest_action 目录', '动作事件', '上下文事件', '数据统计', '耗时统计', 'Binance Perp', 'Longbridge']) {
       expect(tree.text()).toContain(text);
     }
     expect(tree.query('[data-compose-action="order.place"]')).not.toBeNull();
@@ -96,8 +96,10 @@ describe('动作页签', () => {
     expect(tree.query('[data-catalog-row="chart.run_script"]')).not.toBeNull();
     expect(tree.query('[data-catalog-row="executor.submit"]')).not.toBeNull();
     expect(tree.query('[data-section="stats"]')).not.toBeNull();
-    expect(tree.query('[data-section="events"]')).not.toBeNull();
+    expect(tree.query('[data-section="actions-events"]')).not.toBeNull();
+    expect(tree.query('[data-section="context-events"]')).not.toBeNull();
     expect(tree.query('[data-section="latency"]')).not.toBeNull();
+    expect(tree.queryAll('[data-session-event]').length).toBeGreaterThan(0);
     expect(tree.queryAll('[data-donut]')).toHaveLength(4);
     expect(tree.query('[data-donut="耗时统计"]')).not.toBeNull();
     expect(tree.text()).toContain('数据统计');
@@ -108,6 +110,23 @@ describe('动作页签', () => {
     expect(tree.query('[data-trace="page.screenshot"]')?.getAttribute('data-outcome')).toBe('failed');
     expect(tree.text()).toContain('未完成');
     expect(tree.text()).toContain('失败');
+    expect(tree.query('[data-ready-path]')).toBeNull();
+    expect(tree.text()).not.toContain('痕迹只保留');
+    tree.unmount();
+  });
+
+  it('上下文事件按动作/交易/系统过滤', async () => {
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    const kinds = (): (string | null)[] => tree.queryAll('[data-session-event]').map((event) => event.getAttribute('data-kind'));
+    expect(kinds()).toContain('order');
+    await click(tree.query('[data-event-filter="trade"]') as HTMLButtonElement);
+    expect(kinds().every((kind) => kind === 'order' || kind === 'fill' || kind === 'risk' || kind === 'venue')).toBe(true);
+    await click(tree.query('[data-event-filter="actions"]') as HTMLButtonElement);
+    expect(kinds().every((kind) => kind === 'action')).toBe(true);
+    await click(tree.query('[data-event-filter="system"]') as HTMLButtonElement);
+    expect(kinds().every((kind) => kind === 'session' || kind === 'error' || kind === 'reconcile')).toBe(true);
     tree.unmount();
   });
 

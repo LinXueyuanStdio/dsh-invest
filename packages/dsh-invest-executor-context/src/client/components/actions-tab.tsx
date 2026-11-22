@@ -27,8 +27,11 @@ import {
   filterCatalog,
   filterTraces,
   latencySlicesOf,
+  matchesSessionEvent,
   schemaParamsOf,
+  sessionEventsOf,
   traceStatsOf,
+  type SessionEventFilter,
   type ComposeActionGroup,
 } from '../actions-model.ts';
 import { formatClock, formatLatency } from '../format.ts';
@@ -36,6 +39,7 @@ import type { LocaleHub } from '../i18n.ts';
 import { PieBlock, SLICE_COLORS, type DonutSegment, type SliceRow } from './donut.tsx';
 import {
   IconActivity,
+  IconAlert,
   IconChart,
   IconList,
   IconMinus,
@@ -79,8 +83,12 @@ function CardHead({
     <header className="dsh-invest-executor-context-act-card-head">
       <span className="dsh-invest-executor-context-act-card-icon">{icon}</span>
       <h3 className="dsh-invest-executor-context-act-card-title">{title}</h3>
-      {meta === undefined || meta === '' ? null : <span className="dsh-invest-executor-context-act-card-meta">{meta}</span>}
-      {children === undefined ? null : <div className="dsh-invest-executor-context-act-card-actions">{children}</div>}
+      {meta === undefined && children === undefined ? null : (
+        <div className="dsh-invest-executor-context-act-card-tail">
+          {meta === undefined || meta === '' ? null : <span className="dsh-invest-executor-context-act-card-meta">{meta}</span>}
+          {children === undefined ? null : <div className="dsh-invest-executor-context-act-card-actions">{children}</div>}
+        </div>
+      )}
     </header>
   );
 }
@@ -608,7 +616,7 @@ function LatencyCard({
   );
 }
 
-function ContextEventsCard({
+function ActionEventsCard({
   link,
   traces,
   since,
@@ -637,10 +645,28 @@ function ContextEventsCard({
       return next;
     });
   };
+  const filters = (
+    <div className="dsh-invest-executor-context-act-filters" role="group">
+      {(['all', 'issues'] as const).map((value) => (
+        <button
+          key={value}
+          type="button"
+          className="dsh-invest-executor-context-act-filter"
+          data-trace-filter={value}
+          aria-pressed={filter === value}
+          onClick={() => onFilter(value)}
+        >
+          {text(t, `executor.actions.debug.${value}`)}
+        </button>
+      ))}
+    </div>
+  );
   if (link.sessionId === undefined) {
     return (
-      <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-events" data-section="events">
-        <CardHead icon={<IconActivity size={14} />} title={text(t, 'executor.actions.events.title')} />
+      <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-events" data-section="actions-events">
+        <CardHead icon={<IconActivity size={14} />} title={text(t, 'executor.actions.events.actionTitle')}>
+          {filters}
+        </CardHead>
         <div className="dsh-invest-executor-context-act-card-body">
           <p className="dsh-invest-executor-context-act-empty" data-debug-unlinked>
             {text(t, 'executor.actions.debug.unlinked')}
@@ -650,29 +676,15 @@ function ContextEventsCard({
     );
   }
   return (
-    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-events" data-section="events" data-debug-linked>
+    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-events" data-section="actions-events" data-debug-linked>
       <CardHead
         icon={<IconActivity size={14} />}
-        title={text(t, 'executor.actions.events.title')}
+        title={text(t, 'executor.actions.events.actionTitle')}
         meta={text(t, 'executor.actions.events.count', { count: traces.length })}
-      />
+      >
+        {filters}
+      </CardHead>
       <div className="dsh-invest-executor-context-act-card-body">
-        <div className="dsh-invest-executor-context-act-log-head">
-          <div className="dsh-invest-executor-context-act-filters" role="group">
-            {(['all', 'issues'] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                className="dsh-invest-executor-context-act-filter"
-                data-trace-filter={value}
-                aria-pressed={filter === value}
-                onClick={() => onFilter(value)}
-              >
-                {text(t, `executor.actions.debug.${value}`)}
-              </button>
-            ))}
-          </div>
-        </div>
         {loading ? (
           <div className="dsh-invest-executor-context-act-loading">
             <span className="dsh-invest-executor-context-act-sr">{text(t, 'executor.actions.loading')}</span>
@@ -722,7 +734,74 @@ function ContextEventsCard({
             })}
           </ol>
         )}
-        <p className="dsh-invest-executor-context-act-footnote">{text(t, 'executor.actions.debug.footnote')}</p>
+      </div>
+    </section>
+  );
+}
+
+function SessionEventsCard({
+  view,
+  locale,
+  t,
+}: {
+  readonly view: ExecutorSessionView;
+  readonly locale: string;
+  readonly t: Translate;
+}): ReactElement {
+  const [filter, setFilter] = useState<SessionEventFilter>('all');
+  const events = useMemo(() => sessionEventsOf(view, 60), [view]);
+  const filtered = events.filter((event) => matchesSessionEvent(event, filter)).slice(0, 20);
+  const iconOf = (kind: string): ReactElement => kind === 'error'
+    ? <IconAlert size={13} />
+    : kind === 'order' || kind === 'fill'
+      ? <IconChart size={13} />
+      : kind === 'action'
+        ? <IconTerminal size={13} />
+        : <IconActivity size={13} />;
+  return (
+    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-context" data-section="context-events">
+      <CardHead
+        icon={<IconActivity size={14} />}
+        title={text(t, 'executor.actions.events.contextTitle')}
+        meta={text(t, 'executor.actions.events.count', { count: filtered.length })}
+      >
+        <div className="dsh-invest-executor-context-act-filters" role="group">
+          {(['all', 'actions', 'trade', 'system'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              className="dsh-invest-executor-context-act-filter"
+              data-event-filter={value}
+              aria-pressed={filter === value}
+              onClick={() => setFilter(value)}
+            >
+              {text(t, `executor.actions.events.filter.${value}`)}
+            </button>
+          ))}
+        </div>
+      </CardHead>
+      <div className="dsh-invest-executor-context-act-card-body">
+        {filtered.length === 0 ? (
+          <p className="dsh-invest-executor-context-act-empty" data-empty="context-events">
+            {text(t, 'executor.actions.events.contextEmpty')}
+          </p>
+        ) : (
+          <ol className="dsh-invest-executor-context-act-session-events">
+            {filtered.map((event) => (
+              <li key={event.id} className="dsh-invest-executor-context-act-session-event" data-session-event={event.id} data-kind={event.kind}>
+                <span className="dsh-invest-executor-context-act-session-event-icon">{iconOf(event.kind)}</span>
+                <time className="dsh-invest-executor-context-act-session-event-time">
+                  {event.time === null ? '—' : formatClock(event.time, locale === 'zh' ? 'zh' : 'en')}
+                </time>
+                <span className="dsh-invest-executor-context-act-session-event-body">
+                  <strong>{text(t, event.titleKey)}</strong>
+                  {event.label === undefined ? null : <span>{event.label}</span>}
+                  {event.detail === undefined ? null : <span>{event.detail}</span>}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
       </div>
     </section>
   );
@@ -828,16 +907,19 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
             <LatencyCard traces={traces.data?.traces ?? []} t={t} />
           </div>
         </div>
-        <ContextEventsCard
-          link={view.link}
-          traces={traces.data?.traces ?? []}
-          since={traces.data?.since}
-          loading={traces.status === 'loading'}
-          filter={traceFilter}
-          locale={locale}
-          t={t}
-          onFilter={setTraceFilter}
-        />
+        <div className="dsh-invest-executor-context-act-bottom">
+          <ActionEventsCard
+            link={view.link}
+            traces={traces.data?.traces ?? []}
+            since={traces.data?.since}
+            loading={traces.status === 'loading'}
+            filter={traceFilter}
+            locale={locale}
+            t={t}
+            onFilter={setTraceFilter}
+          />
+          <SessionEventsCard view={view} locale={locale} t={t} />
+        </div>
       </div>
     </section>
   );
