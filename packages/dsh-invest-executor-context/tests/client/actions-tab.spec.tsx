@@ -1,0 +1,190 @@
+/**
+ * 「动作」页签：三块卡片、取数状态、痕迹轮询与刷新。
+ * @module tests/client/actions-tab
+ */
+import { act } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ActionsTab } from '../../src/client/components/actions-tab.tsx';
+import { createLocaleHub } from '../../src/client/i18n.ts';
+import type { FetchLike } from '../../src/client/action-catalog.ts';
+import { mount, sessionView } from './helpers.tsx';
+
+const CATALOG = {
+  ok: true,
+  apiVersion: 1,
+  generatedAt: 1,
+  host: { version: '1', build: 'b' },
+  client: { connected: true, paths: ['chart', 'watchlist'], path: 'chart' },
+  actions: [
+    {
+      name: 'chart.run_script', side: 'host', title: '跑脚本',
+      args: { type: 'object', required: ['script'], properties: { script: { type: 'string' } } },
+      idempotency: 'mutable', example: { name: 'chart.run_script', args: { script: '<string>' } },
+    },
+    {
+      name: 'page.screenshot', side: 'client', title: '截图',
+      args: { type: 'object' }, idempotency: 'pure',
+    },
+  ],
+};
+
+const NOW = Date.now();
+const TRACES = {
+  ok: true,
+  apiVersion: 1,
+  since: NOW - 60_000,
+  total: 4,
+  traces: [
+    { at: NOW - 1_000, action: 'chart.run_script', meta: false, outcome: 'ok', ms: 12, sessionId: 'agent-1', argKeys: ['script'] },
+    { at: NOW - 2_000, action: 'order.place', meta: false, outcome: 'rejected', code: 'bad-args', ms: 5, argKeys: ['qty'] },
+    { at: NOW - 3_000, action: 'page.screenshot', meta: false, outcome: 'failed', code: 'timeout', ms: 3000, argKeys: [] },
+    { at: NOW - 4_000, action: 'list_actions', meta: true, outcome: 'ok', ms: 1, argKeys: ['query'] },
+  ],
+};
+
+type Reply = { ok: boolean; status: number; body: unknown };
+
+function client(replies: { catalog?: Reply[]; traces?: Reply[] } = {}) {
+  const calls: string[] = [];
+  const catalogQueue = [...(replies.catalog ?? [])];
+  const traceQueue = [...(replies.traces ?? [])];
+  const fetchImpl: FetchLike = async (url) => {
+    calls.push(url);
+    const queue = url.includes('/action-traces') ? traceQueue : catalogQueue;
+    const reply = queue.shift() ?? (url.includes('/action-traces')
+      ? { ok: true, status: 200, body: TRACES }
+      : { ok: true, status: 200, body: CATALOG });
+    return { ok: reply.ok, status: reply.status, json: async () => reply.body };
+  };
+  return { calls, fetchImpl };
+}
+
+function render(fetchImpl: FetchLike, view = sessionView()) {
+  return mount(<ActionsTab view={view} selectedAccountIds={[]} hub={createLocaleHub('zh')} fetchImpl={fetchImpl} />);
+}
+
+async function click(element: HTMLElement): Promise<void> {
+  await act(async () => { element.click(); });
+}
+
+async function settle(): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < 8; i += 1) await Promise.resolve();
+  });
+}
+
+afterEach(() => { vi.useRealTimers(); });
+
+describe('动作页签', () => {
+  it('一次画全 Compose 分组、目录与调试三块', async () => {
+    const { calls, fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    expect(tree.query('[data-actions-tab]')).not.toBeNull();
+    expect(calls.some((url) => url.includes('/action-catalog?sessionId=agent-1'))).toBe(true);
+    expect(calls.some((url) => url.includes('/action-traces?sessionId=agent-1'))).toBe(true);
+    for (const text of ['动作', 'Compose 动作', 'invest_action 目录', '本会话调试', 'Binance Perp', 'Longbridge']) {
+      expect(tree.text()).toContain(text);
+    }
+    expect(tree.query('[data-compose-action="order.place"]')).not.toBeNull();
+    expect(tree.query('[data-compose-action="session.status"]')).not.toBeNull();
+    expect(tree.query('[data-catalog-row="chart.run_script"]')).not.toBeNull();
+    expect(tree.query('[data-client-action="page.screenshot"]')).not.toBeNull();
+    expect(tree.query('[data-ready-path]')?.textContent).toContain('chart');
+    expect(tree.query('[data-trace="order.place"]')?.getAttribute('data-outcome')).toBe('rejected');
+    expect(tree.query('[data-trace="page.screenshot"]')?.getAttribute('data-outcome')).toBe('failed');
+    expect(tree.text()).toContain('未完成');
+    expect(tree.text()).toContain('失败');
+    tree.unmount();
+  });
+
+  it('Compose 行可展开 schema；目录可搜索、看详情与示例', async () => {
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    const row = tree.query('[data-compose-action="order.place"]')!;
+    await click(row);
+    await settle();
+    expect(tree.query('[data-compose-detail]')?.textContent).toContain('inputSchema');
+    expect(tree.query('[data-compose-detail]')?.textContent).toContain('qty');
+
+    const search = tree.query('[data-catalog-search]') as HTMLInputElement;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setValue.call(search, 'CHAR');
+    await act(async () => { search.dispatchEvent(new Event('input', { bubbles: true })); });
+    await settle();
+    expect(tree.queryAll('[data-catalog-row]')).toHaveLength(1);
+    await click(tree.query('[data-catalog-row="chart.run_script"]')!);
+    await settle();
+    expect(tree.query('[data-catalog-detail]')?.textContent).toContain('跑脚本');
+    expect(tree.query('[data-catalog-example]')?.textContent).toContain('<string>');
+
+    const side = tree.query('[data-side="client"]')!;
+    await click(side);
+    await settle();
+    expect(tree.queryAll('[data-catalog-row]')).toHaveLength(0);
+    expect(tree.text()).toContain('没有匹配的动作');
+    tree.unmount();
+  });
+
+  it('未绑定会话只读 host-only 目录，不请求痕迹', async () => {
+    const { calls, fetchImpl } = client();
+    const view = { ...sessionView(), link: { status: 'none' as const } };
+    const tree = render(fetchImpl, view);
+    await settle();
+    expect(calls.filter((url) => url.includes('/action-catalog'))).toHaveLength(1);
+    expect(calls[0]).toBe('/dsh-invest/action-catalog');
+    expect(calls.some((url) => url.includes('/action-traces'))).toBe(false);
+    expect(tree.query('[data-debug-unlinked]')).not.toBeNull();
+    tree.unmount();
+  });
+
+  it('读取失败可重试；痕迹失败保留旧数据并标 stale', async () => {
+    const { fetchImpl } = client({
+      catalog: [{ ok: false, status: 503, body: {} }],
+      traces: [{ ok: true, status: 200, body: TRACES }, { ok: false, status: 503, body: {} }, { ok: false, status: 503, body: {} }],
+    });
+    const tree = render(fetchImpl);
+    await settle();
+    expect(tree.query('[data-actions-error]')).not.toBeNull();
+    await click(tree.query('[data-actions-retry]') as HTMLButtonElement);
+    await settle();
+    expect(tree.query('[data-actions-error]')).toBeNull();
+    expect(tree.queryAll('[data-trace]').length).toBeGreaterThan(0);
+    await click(tree.query('[data-actions-refresh]') as HTMLButtonElement);
+    await settle();
+    expect(tree.query('[data-stale]')).not.toBeNull();
+    expect(tree.queryAll('[data-trace]').length).toBeGreaterThan(0);
+    tree.unmount();
+  });
+
+  it('痕迹每 5 秒轮询，卸载后停', async () => {
+    vi.useFakeTimers();
+    const { calls, fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    const before = calls.filter((url) => url.includes('/action-traces')).length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(calls.filter((url) => url.includes('/action-traces')).length).toBe(before + 1);
+    tree.unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(calls.filter((url) => url.includes('/action-traces')).length).toBe(before + 1);
+  });
+
+  it('会话切换后按新 session 重新取数', async () => {
+    const { calls, fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    tree.rerender(
+      <ActionsTab
+        view={{ ...sessionView(), link: { status: 'linked', sessionId: 'agent-2' } }}
+        selectedAccountIds={[]}
+        hub={createLocaleHub('zh')}
+        fetchImpl={fetchImpl}
+      />,
+    );
+    await settle();
+    expect(calls.some((url) => url.includes('sessionId=agent-2'))).toBe(true);
+    tree.unmount();
+  });
+});
