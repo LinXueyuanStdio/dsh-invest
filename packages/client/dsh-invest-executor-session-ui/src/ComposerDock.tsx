@@ -1,11 +1,14 @@
 import type { AccountView, ExecutorView } from 'dsh-invest-executor-api';
-import { useId, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { useId, type ComponentType, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { AccountStrip } from './AccountStrip.tsx';
 import { ExecutorPicker } from './ExecutorPicker.tsx';
 import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
 import type { DockTab, SessionUiAction, SessionUiState } from './state.ts';
 
 export interface ComposerDockProps {
   readonly t?: Translate;
+  /** 折叠/展开图标由核心注入(lucide);展示包不绑定图标库。 */
+  readonly foldIcon?: ComponentType<{ readonly size?: number }>;
   readonly executors: readonly ExecutorView[];
   readonly accounts?: readonly AccountView[];
   readonly ui: SessionUiState;
@@ -14,6 +17,9 @@ export interface ComposerDockProps {
   onToggleExecutor(id: string): void;
   onAllExecutors(): void;
   onClearExecutors(): void;
+  onSelectOrderAccount?(accountId: string): void;
+  onSetPositionAccounts?(ids: readonly string[]): void;
+  onSetOrderAccounts?(ids: readonly string[]): void;
   readonly children?: ReactNode;
 }
 
@@ -24,8 +30,55 @@ const TABS: readonly { readonly tab: DockTab; readonly label: string }[] = [
 ];
 
 export function ComposerDock(props: ComposerDockProps): ReactElement {
-  const { t = LOCAL_TRANSLATE, executors, accounts = [], ui, pendingApproval, onUi, children } = props;
+  const { t = LOCAL_TRANSLATE, foldIcon: FoldIcon, executors, accounts = [], ui, pendingApproval, onUi, children } = props;
   const bodyId = useId();
+  const accountIds = accounts.map((account) => account.accountId);
+  const positionAccounts = ui.positionAccountIds ?? accountIds;
+  const orderAccounts = ui.orderAccountIds ?? accountIds;
+  const soleExecutor = ui.selectedExecutorIds.length === 1
+    ? executors.find((executor) => executor.executorId === ui.selectedExecutorIds[0])
+    : undefined;
+  const orderAccountId = soleExecutor?.accountId;
+  const strip = accounts.length === 0 ? null : ui.dockTab === 'order' ? (
+    <AccountStrip
+      t={t}
+      accounts={accounts}
+      mode="single"
+      label={t('executor.dock.accountOrder')}
+      selected={orderAccountId === undefined ? [] : [orderAccountId]}
+      {...(props.onSelectOrderAccount === undefined ? {} : { onSelect: props.onSelectOrderAccount })}
+    />
+  ) : ui.dockTab === 'positions' ? (
+    <AccountStrip
+      t={t}
+      accounts={accounts}
+      mode="multiple"
+      label={t('executor.dock.accountPositions')}
+      selected={positionAccounts}
+      onToggle={(id) => {
+        const next = positionAccounts.includes(id)
+          ? positionAccounts.filter((entry) => entry !== id)
+          : [...positionAccounts, id];
+        props.onSetPositionAccounts?.(next);
+      }}
+      onAll={() => props.onSetPositionAccounts?.(accountIds)}
+    />
+  ) : (
+    <AccountStrip
+      t={t}
+      accounts={accounts}
+      mode="multiple"
+      label={t('executor.dock.accountOrders')}
+      selected={orderAccounts}
+      onToggle={(id) => {
+        const next = orderAccounts.includes(id)
+          ? orderAccounts.filter((entry) => entry !== id)
+          : [...orderAccounts, id];
+        props.onSetOrderAccounts?.(next);
+      }}
+      onAll={() => props.onSetOrderAccounts?.(accountIds)}
+    />
+  );
   const tabId = (tab: DockTab): string => `${bodyId}-tab-${tab}`;
   function barClick(event: MouseEvent<HTMLDivElement>): void {
     const target = event.target as Element;
@@ -44,6 +97,7 @@ export function ComposerDock(props: ComposerDockProps): ReactElement {
       >
         <div className="dsh-invest-executor-session-dock-inner">{children}</div>
       </div>
+      {strip}
       <div className="dsh-invest-executor-session-dock-bar" data-dock-bar onClick={barClick}>
         <button
           className="dsh-invest-executor-session-dock-fold"
@@ -55,9 +109,9 @@ export function ComposerDock(props: ComposerDockProps): ReactElement {
           title={ui.collapsed ? t('executor.dock.expand') : t('executor.dock.collapse')}
           onClick={() => onUi({ type: 'toggle-collapse' })}
         >
-          <svg className="dsh-invest-executor-session-dock-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="m6 15 6-6 6 6" />
-          </svg>
+          <span className="dsh-invest-executor-session-dock-chevron" aria-hidden="true">
+            {FoldIcon === undefined ? null : <FoldIcon size={14} />}
+          </span>
         </button>
         <div className="dsh-invest-executor-session-dock-tabs" role="tablist" aria-label={t('executor.dock.tabs')}>
           {TABS.map((entry) => (

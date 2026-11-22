@@ -1,6 +1,6 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
-import { Clock, TrendingUp } from 'lucide-react';
-import { createSessionUiState, reduceSessionUi, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
+import { ChevronUp, Clock, TrendingUp } from 'lucide-react';
+import { createSessionUiState, reduceSessionUi, type ApprovalDecisionError, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import type { EquityPoint } from '../shared/trading/index.ts';
 import { ExecutorSessionEquityChart } from './components/session-equity-chart.tsx';
@@ -16,6 +16,7 @@ import { withSessionHeader } from './session.ts';
 function FootClock({ size }: { readonly size?: number }): ReactElement { return <Clock size={size} strokeWidth={1.75} />; }
 function FootTrend({ size }: { readonly size?: number }): ReactElement { return <TrendingUp size={size} strokeWidth={1.75} />; }
 const FOOT_ICONS = { gauge: IconGaugeOutlineRegular, clock: FootClock, trend: FootTrend };
+function FoldChevron({ size }: { readonly size?: number }): ReactElement { return <ChevronUp size={size} strokeWidth={1.75} />; }
 import { getOpenSession } from './navigation.ts';
 import { openPluginList, startAgentSession } from './navigation.ts';
 import { openSymbolPicker } from './symbol-picker.ts';
@@ -97,6 +98,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
   const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
   const [ui, setUi] = useState<SessionUiState | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
+  const [approvalError, setApprovalError] = useState<ApprovalDecisionError | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [nonce, setNonce] = useState(0);
   const [auxTick, setAuxTick] = useState(0);
@@ -316,16 +318,18 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
     }),
   };
   const onDecideApproval = (actionId: string, outcome: 'approved' | 'rejected'): void => {
+    setApprovalError(undefined);
     setBusy(true);
     void decideExecutorSessionApproval(executorSessionId, actionId, outcome)
       .then(() => setNonce((value) => value + 1))
-      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
+      .catch((reason: unknown) => setApprovalError({ actionId, message: reason instanceof Error ? reason.message : String(reason) }))
       .finally(() => setBusy(false));
   };
   const onApprovalPolicy = (actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): void => {
+    setApprovalError(undefined);
     void setExecutorSessionApprovalPolicy(executorSessionId, actionId, policy)
       .then(() => setNonce((value) => value + 1))
-      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)));
+      .catch((reason: unknown) => setApprovalError({ actionId, message: reason instanceof Error ? reason.message : String(reason) }));
   };
   const control = (action: 'pause' | 'resume' | 'stop'): void => {
     setBusy(true);
@@ -355,7 +359,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
       {...(equityUnsupported ? { unsupported: true } : {})}
       {...(equityError === undefined ? {} : { error: equityError })}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
-    />} footIcons={FOOT_ICONS} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
+    />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
     </div>
   );
 }

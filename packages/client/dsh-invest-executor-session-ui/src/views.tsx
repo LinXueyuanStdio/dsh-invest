@@ -123,12 +123,13 @@ function positionCard(position: PositionView, input: {
 }
 
 function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, onPositionAction?: (position: PositionView, action: 'close' | 'protect') => void): ReactNode {
-  const selected = ui.selectedExecutorIds;
-  if (selected.length === 0) {
+  /* 持仓页的账户过滤在 dock 顶部的卡片行里；缺省（undefined）表示不过滤。 */
+  const visibleAccounts = ui.positionAccountIds ?? view.accounts.map((account) => account.accountId);
+  if (visibleAccounts.length === 0) {
     return (
       <div className="dsh-invest-executor-session-pos-empty-block" data-pos-empty>
-        <b>{t('executor.positions.emptyNoExecutorTitle')}</b>
-        <span>{t('executor.positions.emptyNoExecutorBody')}</span>
+        <b>{t('executor.positions.emptyNoAccountTitle')}</b>
+        <span>{t('executor.positions.emptyNoAccountBody')}</span>
       </div>
     );
   }
@@ -146,8 +147,8 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
         <b>{t('executor.positions.ledger')}</b>
         <span>{t('executor.positions.ledgerSub')}</span>
       </div>
-      {selected.map((executorId) => {
-        const executor = view.executors.find((entry) => entry.executorId === executorId);
+      {view.executors.filter((entry) => visibleAccounts.includes(entry.accountId)).map((executor) => {
+        const executorId = executor.executorId;
         const account = view.accounts.find((entry) => entry.accountId === executor?.accountId);
         const rows = view.positions.filter((position) => position.executorId === executorId);
         const notionals = rows.map((row) => numberOrUndefined(row.notional));
@@ -240,10 +241,18 @@ function positionRows(view: ExecutorSessionView, ui: SessionUiState, t: Translat
 const TERMINAL_ORDER_STATUSES: ReadonlySet<string> = new Set(['filled', 'canceled', 'cancelled', 'rejected', 'expired']);
 
 function orderRows(view: ExecutorSessionView, ui: SessionUiState, t: Translate, onSubmitTicket?: (call: ActionCall) => void): ReactNode {
-  const accounts = ui.selectedAccountIds;
-  const rows = view.orders.filter((order) => ui.selectedExecutorIds.includes(order.executorId)
-    && (accounts.length === 0 || accounts.includes(order.accountId))
+  /* 挂单页的账户过滤同样在 dock 顶部；缺省（undefined）表示不过滤。 */
+  const visibleAccounts = ui.orderAccountIds ?? view.accounts.map((account) => account.accountId);
+  const rows = view.orders.filter((order) => visibleAccounts.includes(order.accountId)
     && !TERMINAL_ORDER_STATUSES.has(order.status));
+  if (visibleAccounts.length === 0) {
+    return (
+      <div className="dsh-invest-executor-session-dock-empty" data-orders-empty>
+        <b>{t('executor.orders.emptyNoAccountTitle')}</b>
+        <span>{t('executor.orders.emptyNoAccountBody')}</span>
+      </div>
+    );
+  }
   if (rows.length === 0) {
     return (
       <div className="dsh-invest-executor-session-dock-empty" data-orders-empty>

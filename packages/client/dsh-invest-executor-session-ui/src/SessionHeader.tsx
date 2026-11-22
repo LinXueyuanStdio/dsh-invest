@@ -1,110 +1,12 @@
-import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
-import type { AccountView, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { buildChatRows } from './ChatView.tsx';
-import { executorLabel, modeLabel, sessionStatusLabel } from './labels.ts';
+import { executorLabel, sessionStatusLabel } from './labels.ts';
 import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
-import type { SessionUiAction, SessionUiState } from './state.ts';
-
-const VENUE_TONE: Readonly<Record<string, string>> = {
-  binance: '#f0b90b', longbridge: '#e08a3c', eastmoney: '#d95c5c', ccxt: '#5b9dff',
-};
-
-export interface AccountFilterProps {
-  readonly t?: Translate;
-  readonly accounts: readonly AccountView[];
-  readonly selected: readonly string[];
-  onToggle(id: string): void;
-  onAll(): void;
-}
-
-export function AccountFilter({ t = LOCAL_TRANSLATE, accounts, selected, onToggle, onAll }: AccountFilterProps): ReactElement {
-  const [open, setOpen] = useState(false);
-  if (accounts.length === 0) return <span className="dsh-invest-executor-session-accounts" data-account-empty>{t('executor.account.empty')}</span>;
-  // 账户的第三方标识用 venue 字母徽标(与账户菜单/执行器里的 venue 徽标同一套),
-  // 不再用彩色小圆点 —— 圆点既读不出交易所,也和菜单里的账户行对不上。
-  const icons = accounts.map((account) => (
-    <span
-      key={account.accountId}
-      className="dsh-invest-executor-session-account-icon"
-      data-account-icon
-      data-selected={selected.includes(account.accountId)}
-      style={{ color: VENUE_TONE[account.venue] ?? '#5b9dff' }}
-      aria-hidden="true"
-    >
-      {(account.venue?.[0] ?? '?').toUpperCase()}
-    </span>
-  ));
-  return (
-    <span className="dsh-invest-executor-session-accounts">
-      <Menu
-        open={open}
-        portal
-        align="start"
-        listClassName="dsh-invest-executor-session-account-menu"
-        anchor={(
-          <button
-            className="dsh-invest-executor-session-account-trigger"
-            type="button"
-            data-account-filter
-            aria-expanded={open}
-            aria-haspopup="menu"
-            aria-label={t('executor.account.pick')}
-            onClick={() => setOpen((value) => !value)}
-          >
-            <span className="dsh-invest-executor-session-account-icons">{icons}</span>
-            <span data-account-count>{t('executor.account.count', { count: selected.length })}</span>
-            <svg className="dsh-invest-executor-session-account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </button>
-        )}
-        onClose={() => setOpen(false)}
-      >
-        <div className="dsh-invest-executor-session-menu-body" data-account-menu role="group" aria-label={t('executor.account.menu')}>
-          <div className="dsh-invest-executor-session-menu-title">
-            <span>{t('executor.account.menu')}</span>
-            <small>{t('executor.account.menuSub')}</small>
-          </div>
-          {accounts.map((account) => (
-            <label key={account.accountId} className="dsh-invest-executor-session-account-row" data-account-row>
-              <input
-                type="checkbox"
-                data-account-toggle={account.accountId}
-                checked={selected.includes(account.accountId)}
-                onChange={() => onToggle(account.accountId)}
-              />
-              <span
-                className="dsh-invest-executor-session-venue"
-                style={{ color: VENUE_TONE[account.venue] ?? '#5b9dff' }}
-                aria-hidden="true"
-              >
-                {(account.venue?.[0] ?? '?').toUpperCase()}
-              </span>
-              <span className="dsh-invest-executor-session-account-main">
-                <span className="dsh-invest-executor-session-account-name">
-                  {account.label}
-                  <span className="dsh-invest-executor-session-account-mode">{modeLabel(t, account.mode)}</span>
-                </span>
-                <span className="dsh-invest-executor-session-account-sub">{account.venue} · {account.accountId}</span>
-              </span>
-              <span className="dsh-invest-executor-session-account-balance">
-                {account.equity === null ? t('executor.account.unreadEquity') : `${account.equity} ${account.currency ?? ''}`}
-              </span>
-            </label>
-          ))}
-          <button className="dsh-invest-executor-session-account-all" type="button" data-account-all onClick={onAll}>{t('executor.account.all')}</button>
-        </div>
-      </Menu>
-    </span>
-  );
-}
 
 export interface SessionHeaderProps {
   readonly t?: Translate;
   readonly view: ExecutorSessionView;
-  readonly ui: SessionUiState;
-  onUi(action: SessionUiAction): void;
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
   onBack?(): void;
   /** Header 的第二段（当前是 tablist）；title 行与 tabs 共用一条底边线。 */
@@ -157,7 +59,7 @@ function statusBadge(t: Translate, view: ExecutorSessionView): string {
   return t('executor.header.status.stopped');
 }
 
-export function SessionHeader({ t = LOCAL_TRANSLATE, view, ui, onUi, onBack, children, onOpenAgentSession }: SessionHeaderProps): ReactElement {
+export function SessionHeader({ t = LOCAL_TRANSLATE, view, onBack, children, onOpenAgentSession }: SessionHeaderProps): ReactElement {
   const [copied, setCopied] = useState(false);
   const onCopy = (): void => {
     const clipboard = navigator.clipboard;
@@ -189,13 +91,6 @@ export function SessionHeader({ t = LOCAL_TRANSLATE, view, ui, onUi, onBack, chi
             <h1>{view.title === '' ? t('executor.header.defaultTitle') : view.title}</h1>
           </div>
         </div>
-        <AccountFilter
-          t={t}
-          accounts={view.accounts}
-          selected={ui.selectedAccountIds}
-          onToggle={(id) => onUi({ type: 'toggle-account', id })}
-          onAll={() => onUi({ type: 'select-all-accounts' })}
-        />
         {onOpenAgentSession === undefined || view.link?.sessionId === undefined ? (
           <span className="dsh-invest-executor-session-status" data-session-status={view.status} data-link-status={view.link?.status}>
             {statusBadge(t, view)}

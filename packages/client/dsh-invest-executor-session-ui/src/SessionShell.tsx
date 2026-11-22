@@ -1,10 +1,11 @@
 import type { ActionCall, ExecutorSessionView, PositionView } from 'dsh-invest-executor-api';
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import { ComposerDock } from './ComposerDock.tsx';
 import { ChatView } from './ChatView.tsx';
 import { RecordsView, type RecordFilters } from './RecordsView.tsx';
 import { resolveActiveSessionView, useSessionTabs } from './session-tabs.ts';
 import { SessionHeader } from './SessionHeader.tsx';
+import { SessionApprovalComposer, type ApprovalDecisionError } from './SessionApprovalComposer.tsx';
 import { SessionStatusLine, type SessionFootIcons } from './SessionStatusLine.tsx';
 import { TradeView, type TradeAccountStat } from './TradeView.tsx';
 import { TrajectoryView } from './TrajectoryView.tsx';
@@ -26,8 +27,12 @@ export interface SessionShellProps {
   readonly t?: Translate;
   /** 宿主读到的账户汇总（旧详情页统计卡口径）。 */
   readonly tradeStats?: Readonly<Record<string, TradeAccountStat>>;
+  /** 审批决定/策略更新的失败；只显示在当前审批卡里，不替换整页。 */
+  readonly approvalError?: ApprovalDecisionError;
   /** composer 下方统计行的第三方图标；由核心注入，展示包不绑定图标库。 */
   readonly footIcons?: SessionFootIcons;
+  /** 折叠/展开图标由核心注入(lucide)。 */
+  readonly foldIcon?: import('react').ComponentType<{ readonly size?: number }>;
   /** 交易详情里的账户市值曲线卡；宿主渲染（Vela 不进入本包）。 */
   readonly equityCard?: ReactNode;
   onDownloadTransactions?(): void;
@@ -54,17 +59,11 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   const [orderFilters, setOrderFilters] = useState<RecordFilters>({});
   const [fillFilters, setFillFilters] = useState<RecordFilters>({});
   const [ticketSeed, setTicketSeed] = useState<TicketSeed | undefined>(undefined);
-  /*
-   * 审批可能由别人（另一个窗口、超时策略、后台 agent）结算，本地不会收到
-   * `approval-decided`；view 一刷新待审批就没了。折叠是「审批结束」的默认落点，
-   * 所以盯住民意的 pending 数量，而不是只等本组件的按钮。
-   */
-  const pendingCount = pendingApprovalOf(view, ui).length;
-  const previousPending = useRef(pendingCount);
-  useEffect(() => {
-    if (previousPending.current > 0 && pendingCount === 0) onUi({ type: 'close' });
-    previousPending.current = pendingCount;
-  }, [pendingCount, onUi]);
+  const pendingApprovals = pendingApprovalOf(view, ui);
+  /** 决定失败时卡片要留在原地；不在这里乐观地写 approval-decided。 */
+  const decideApproval = (actionId: string, outcome: 'approved' | 'rejected'): void => {
+    props.onDecideApproval?.(actionId, outcome);
+  };
   const onPositionAction = (position: PositionView, action: 'close' | 'protect'): void => {
     const qty = Math.abs(Number(position.qty));
     if (!Number.isFinite(qty) || qty <= 0) return;
@@ -93,10 +92,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     view,
     ui,
     busy: props.busy,
-    onDecide: (actionId, outcome) => {
-      props.onDecideApproval?.(actionId, outcome);
-      onUi({ type: 'approval-decided', actionId });
-    },
+    onDecide: decideApproval,
     loadBook: props.loadBook,
     ...(props.pickSymbol === undefined ? {} : { pickSymbol: props.pickSymbol }),
     approvalPolicy,
@@ -177,25 +173,43 @@ export function SessionShell(props: SessionShellProps): ReactElement {
         </div>
       </SessionHeader>
       <main className="dsh-invest-executor-session-body" data-session-body key={activeView}>{body}</main>
-      <ComposerDock
-        t={t}
-        executors={view.executors}
-        accounts={view.accounts}
-        ui={ui}
-        pendingApproval={pendingApprovalOf(view, ui).length > 0}
-        onUi={onUi}
-        onToggleExecutor={(id) => onUi({ type: 'toggle-executor', id })}
-        onAllExecutors={() => onUi({ type: 'select-all-executors' })}
-        onClearExecutors={() => onUi({ type: 'clear-all-executors' })}
-        onSelectOrderAccount={(accountId) => {
-          const executor = view.executors.find((entry) => entry.accountId === accountId);
-          if (executor !== undefined) onUi({ type: 'select-executor', id: executor.executorId });
-        }}
-        onSetPositionAccounts={(ids) => onUi({ type: 'set-position-accounts', ids })}
-        onSetOrderAccounts={(ids) => onUi({ type: 'set-order-accounts', ids })}
-      >
-        {dockBody}
-      </ComposerDock>
+      <div className="dsh-invest-executor-session-composer-seat" data-composer-seat>
+        {pendingApprovals.length === 0 ? null : (
+          <SessionApprovalComposer
+            t={t}
+            approvals={pendingApprovals}
+            busy={props.busy}
+            {...(props.approvalError === undefined ? {} : { error: props.approvalError })}
+            policy={approvalPolicy}
+            onDecide={decideApproval}
+            onPolicyChange={(actionId, policy) => { setApprovalPolicy(policy); props.onApprovalPolicy?.(actionId, policy); }}
+            {...(props.onSimulateApprovalTimeout === undefined ? {} : { onSimulateTimeout: props.onSimulateApprovalTimeout })}
+          />
+        )}
+        {/* 对齐 DSH composer chain 的 overlay:true —— 正常 dock 保持挂载、只 display:none 隐藏,草稿/盘口/页签状态不丢。 */}
+        <div className="dsh-invest-executor-session-composer-dock" data-composer-dock hidden={pendingApprovals.length > 0}>
+          <ComposerDock
+            t={t}
+            executors={view.executors}
+            accounts={view.accounts}
+            ui={ui}
+            pendingApproval={pendingApprovals.length > 0}
+            onUi={onUi}
+            onToggleExecutor={(id) => onUi({ type: 'toggle-executor', id })}
+            onAllExecutors={() => onUi({ type: 'select-all-executors' })}
+            onClearExecutors={() => onUi({ type: 'clear-all-executors' })}
+            onSelectOrderAccount={(accountId) => {
+              const executor = view.executors.find((entry) => entry.accountId === accountId);
+              if (executor !== undefined) onUi({ type: 'select-executor', id: executor.executorId });
+            }}
+            onSetPositionAccounts={(ids) => onUi({ type: 'set-position-accounts', ids })}
+            onSetOrderAccounts={(ids) => onUi({ type: 'set-order-accounts', ids })}
+            {...(props.foldIcon === undefined ? {} : { foldIcon: props.foldIcon })}
+          >
+            {dockBody}
+          </ComposerDock>
+        </div>
+      </div>
       <SessionStatusLine
         t={t}
         view={view}

@@ -11,7 +11,7 @@ const view = {
   accounts: [{ accountId: 'a1', executorId: 'paper:binance:usdm', label: 'Binance Perp', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }],
   actions: [], inbox: [], orders: [], fills: [], positions: [],
   portfolio: { asOfSeq: 0, currency: 'USDT', equity: '1000', unrealizedPnl: '0', exposure: '0', openOrders: 0, pendingApprovals: 0, byAccount: [] },
-  approvals: [], reconcile: [],
+  approvals: [], reconcile: [], link: { status: 'none' }, activity: [],
 };
 
 it('loads the migrated session and renders the new five-tab surface', async () => {
@@ -31,6 +31,24 @@ it('renders the read failure and the retry button in English', async () => {
   await flush(async () => { await Promise.resolve(); });
   expect(page.text()).toContain('Could not read the executor session: offline');
   expect(page.text()).toContain('Retry');
+  expect(page.text()).not.toContain('执行会话读取失败');
+  vi.unstubAllGlobals();
+});
+
+it('keeps the session page and shows an inline error when a decision fails', async () => {
+  const pendingView = { ...view, approvals: [{ actionId: 'act-2', target: { kind: 'executor' as const, executorId: 'paper:binance:usdm', accountId: 'a1' }, remainingMs: 60_000, policy: 'auto-reject' }] };
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).includes('/approvals/act-2') && init?.method === 'POST') {
+      return new Response(JSON.stringify({ ok: false, message: 'decide failed' }), { status: 500, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(pendingView), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
+  await flush(async () => { await Promise.resolve(); });
+  await flush(() => { (page.query('[data-approval-action="allow"]') as HTMLButtonElement).click(); });
+  await flush(async () => { await Promise.resolve(); });
+  expect(page.query('[data-session-shell]')).not.toBeNull();
+  expect(page.text()).toContain('操作失败');
   expect(page.text()).not.toContain('执行会话读取失败');
   vi.unstubAllGlobals();
 });
