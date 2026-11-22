@@ -54,6 +54,12 @@ import { validateArgs } from './host/actions/args.ts';
 import { provideInvestActions } from './host/actions/invest-actions.ts';
 import { createActionRegistry, type ActionRegistry } from './host/actions/registry.ts';
 import { registerInvestActionTool, type ToolsLike } from './host/actions/tool.ts';
+import {
+  createActionCatalogSource,
+  withActionTrace,
+  type ActionCatalogPayload,
+  type ActionTraceList,
+} from './host/actions/catalog.ts';
 import { removeOwnEndpoint, waitForOrigin, writeEndpoint } from './host/cli-endpoint.ts';
 import { createBacktest, type Backtest } from './host/backtest/index.ts';
 import { createBacktestEngineRegistry, createBuiltinBacktestEngine } from './host/backtest/engines.ts';
@@ -986,6 +992,13 @@ export interface InvestHandlerExtras {
    * 路由」是两件事:CLI 靠 404 判「宿主太旧」,靠这一条判「宿主没接上」。
    */
   actions?: HostActionFace;
+  /**
+   * 动作目录的读面（`/action-catalog`）。没有 session 时只返回 host 动作。
+   * 缺席时路由回退为空目录，而不是 503 —— 界面仍能显示自己的 Compose 卡。
+   */
+  actionCatalog?: (sessionId?: string) => ActionCatalogPayload;
+  /** 调用痕迹的读面（`/action-traces`）。缺席时回空列表。 */
+  actionTraces?: (filter: { sessionId?: string; limit?: number }) => ActionTraceList;
   /**
    * CLI 的访问令牌,与端点记录里的 `token` 同值。
    *
@@ -2185,6 +2198,49 @@ export function createInvestHandler(
       return;
     }
     /*
+     * 动作读面（页面用，不是 CLI）：目录 + 调用痕迹。
+     *
+     * 与 `/actions` 共用同一份 broker manifest，但不走 CLI 令牌门：它是本机只读面，
+     * 和 `/charts`、`/health` 同一条边界。没有 sessionId 时目录只给 host 动作，
+     * 绝不读 broker 的 legacy 桶 —— 否则「无会话的 ready 页面」会被算到某个执行会话头上。
+     */
+    if (route === '/action-catalog' || route === '/action-traces') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        sendError(res, route, 405, 'method-not-allowed', `不支持 ${method}。`);
+        return;
+      }
+      let sessionId: string | undefined;
+      let limit: number | undefined;
+      try {
+        const params = new URL(raw, 'http://localhost').searchParams;
+        const session = params.get('sessionId')?.trim();
+        sessionId = session === undefined || session === '' ? undefined : session;
+        const rawLimit = params.get('limit');
+        const parsed = rawLimit === null ? Number.NaN : Number(rawLimit);
+        if (Number.isInteger(parsed) && parsed > 0) limit = Math.min(parsed, 200);
+      } catch {
+        /* 坏 URL 用默认值 */
+      }
+      if (route === '/action-catalog') {
+        const payload = extras?.actionCatalog?.(sessionId)
+          ?? { client: { connected: false, paths: [] }, actions: [] };
+        sendJson(res, 200, {
+          ok: true,
+          apiVersion: INVEST_API_VERSION,
+          generatedAt: Date.now(),
+          host: { version: PLUGIN_VERSION, build: BUILD_STAMP },
+          ...payload,
+        });
+      } else {
+        const payload = (limit === undefined
+          ? extras?.actionTraces?.({ ...(sessionId === undefined ? {} : { sessionId }) })
+          : extras?.actionTraces?.({ ...(sessionId === undefined ? {} : { sessionId }), limit }))
+          ?? { since: Date.now(), traces: [], total: 0 };
+        sendJson(res, 200, { ok: true, apiVersion: INVEST_API_VERSION, ...payload });
+      }
+      return;
+    }
+    /*
      * CLI 的读侧:`GET /actions`。
      *
      * 过滤放在**出口**而不是只放在 face 的 `manifest()` 里:这条路由是 wire 上的
@@ -2943,6 +2999,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 所以这条接缝缺席的后果是「插件的能力看不见」,必须在任何注入之前就位。
    */
   const hostActions = createActionRegistry((message) => log.warn(`${message}`));
+  const actionSource = createActionCatalogSource({ hostActions });
   provideInvestActions(ctx, hostActions, log);
   /*
    * 引导状态与画像是**全局**的（$DSH_HOME/invest），不随工作区变。这里只建对象：
@@ -4599,6 +4656,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
            * 三者都只在 webServer 到位后才有意义 —— 它们全部经这条 HTTP 接缝被读。
            */
           actions: actionFaceOf(hostActions),
+          actionCatalog: (sessionId) => actionSource.catalog(sessionId),
+          actionTraces: (filter) => actionSource.traces(filter),
           cliToken: token,
           // 只读视图,不走 `deps()`:后者会建 lake.sqlite,而 GET /health 不该写盘。
           lakeFace: () => lakeRuntime.face(),
@@ -4793,7 +4852,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * 截图目录不再在 apply 时定死:它跟着**每次工具调用**的会话 cwd 走
        * (`<cwd>/.dsh-invest/screenshots`),否则所有会话的截图会落进同一个目录。
        */
-      const dispose = registerInvestActionTool(tools, broker, {
+      actionSource.bindClientManifest((sessionId) => broker.manifest({ sessionId }));
+      const dispose = registerInvestActionTool(withActionTrace(tools, (entry) => actionSource.trace(entry)), broker, {
         log,
         telemetry: (name, fields) => { observability.event(name, fields); },
       });
