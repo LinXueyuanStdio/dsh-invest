@@ -36,6 +36,9 @@ export function createSzseEtfDriver(http: FetchJson, now: () => number = Date.no
     id: 'szse',
     marketTypes: [LAKE_MARKET_TYPE],
     kinds: ['trade'],
+    // fetchBars 只实现日线；不声明的话市场元数据会退到全部周期，界面就会提供
+    // 1m/1h 这些驱动根本不支持的下载，选中即 fatal。
+    timeframes: ['1d'],
     limits: { weightPerMinute: 60, cost: () => 1 },
     async listInstruments(): Promise<readonly InstrumentFile[]> {
       const instruments = await fetchCatalog(http, { base: SITE_BASE });
