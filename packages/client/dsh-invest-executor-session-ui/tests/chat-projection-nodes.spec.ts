@@ -19,4 +19,22 @@ describe('projection-only nodes', () => {
     const groups = buildExecutorGroups(nodes, [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed', endSeq: 3 }]);
     expect(groups.byNode.size).toBe(0);
   });
+
+  it('seeds baseline open actions, orders, and approvals as projection nodes', () => {
+    const nodes = buildProjectionNodes({
+      executorSessionId: 'es1', status: 'running', clock, approvals: [], accounts: [],
+      activity: [],
+      baseline: {
+        projectionAsOfSeq: 20,
+        turns: [],
+        openTurn: { turn: 1, tickSeq: 1, anchorSeq: 1, turnSeq: 2, processStartSeq: 2, stepKeys: [], actionKeys: [], lastSeq: 20 },
+        openActions: [{ actionId: 'a1', name: 'order.place', actor: 'agent', admission: 'next-step', target: { kind: 'executor', executorId: 'x', accountId: 'a' }, seq: 3, time: 3 }],
+        openOrders: [{ clientOrderId: 'o1', executorId: 'x', accountId: 'a', mode: 'paper', status: 'intent', qty: '1', price: '2' }],
+        activeApprovals: [approval],
+      },
+    });
+    expect(nodes.map((node) => node.key)).toContain('action:a1');
+    expect(nodes.map((node) => node.key)).toContain('order:o1');
+    expect(nodes.find((node) => node.key === 'action:a1')?.turn).toBe(1);
+  });
 });

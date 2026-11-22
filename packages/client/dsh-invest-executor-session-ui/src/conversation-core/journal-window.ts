@@ -1,5 +1,5 @@
 /** Cursor-owning journal window independent of React and transport. */
-import type { ActivityEventView, ExecutorHistoryPage, ExecutorHistoryRequest } from 'dsh-invest-executor-api';
+import type { ActivityEventView, ExecutorChatBaseline, ExecutorHistoryPage, ExecutorHistoryRequest } from 'dsh-invest-executor-api';
 
 export type JournalWindowStatus = 'idle' | 'loading' | 'error';
 
@@ -9,6 +9,7 @@ export interface JournalWindowSnapshot {
   readonly lastSeq: number;
   readonly hasMore: boolean;
   readonly historyWasPartial: boolean;
+  readonly baseline?: ExecutorChatBaseline;
   readonly status: JournalWindowStatus;
   readonly error?: string;
 }
@@ -16,6 +17,7 @@ export interface JournalWindowSnapshot {
 export interface JournalWindowInitial {
   readonly entries: readonly ActivityEventView[];
   readonly hasMore: boolean;
+  readonly baseline?: ExecutorChatBaseline;
 }
 
 export interface JournalWindow {
@@ -58,6 +60,7 @@ export function createJournalWindow(options: JournalWindowOptions): JournalWindo
     lastSeq: initial.entries.at(-1)?.seq ?? 0,
     hasMore: initial.hasMore,
     historyWasPartial: initial.hasMore || (initial.entries[0]?.seq ?? 0) > 1,
+    ...(initial.baseline === undefined ? {} : { baseline: initial.baseline }),
     status: 'idle',
   };
   let queued: ActivityEventView[] = [];
@@ -70,13 +73,14 @@ export function createJournalWindow(options: JournalWindowOptions): JournalWindo
   const fail = (error: unknown): void => {
     publish({ ...current, status: 'error', error: error instanceof Error ? error.message : String(error) });
   };
-  const install = (entries: readonly ActivityEventView[], hasMore: boolean, status: JournalWindowStatus = 'idle'): void => {
+  const install = (entries: readonly ActivityEventView[], hasMore: boolean, status: JournalWindowStatus = 'idle', baseline?: ExecutorChatBaseline): void => {
     publish({
       entries,
       firstSeq: entries[0]?.seq ?? 0,
       lastSeq: entries.at(-1)?.seq ?? 0,
       hasMore,
       historyWasPartial: current.historyWasPartial || hasMore || (entries[0]?.seq ?? 0) > 1,
+      ...((baseline ?? current.baseline) === undefined ? {} : { baseline: baseline ?? current.baseline }),
       status,
     });
   };
@@ -121,6 +125,7 @@ export function createJournalWindow(options: JournalWindowOptions): JournalWindo
             lastSeq: merged.at(-1)?.seq ?? 0,
             hasMore: page.hasMore || current.hasMore,
             historyWasPartial: true,
+            ...(current.baseline === undefined ? {} : { baseline: current.baseline }),
             status: 'idle',
           });
           break;
@@ -144,7 +149,7 @@ export function createJournalWindow(options: JournalWindowOptions): JournalWindo
     },
     open(frame) {
       if (current.entries.length === 0) {
-        install(frame.entries, frame.hasMore);
+        install(frame.entries, frame.hasMore, 'idle', frame.baseline);
         return;
       }
       const first = frame.entries[0]?.seq ?? 0;
@@ -166,7 +171,7 @@ export function createJournalWindow(options: JournalWindowOptions): JournalWindo
         void repairTo(last);
         return;
       }
-      install(merged, frame.hasMore || current.hasMore);
+      install(merged, frame.hasMore || current.hasMore, 'idle', frame.baseline);
     },
     append(entry) {
       if (entry.seq <= current.lastSeq) return;
@@ -192,7 +197,7 @@ export function createJournalWindow(options: JournalWindowOptions): JournalWindo
             throw new Error('history page is discontinuous');
           }
           const merged = merge(current.entries, page.activity);
-          install(merged, page.hasMore);
+          install(merged, page.hasMore, 'idle', page.chatBaseline);
           drainQueue();
         } catch (error) {
           fail(error);

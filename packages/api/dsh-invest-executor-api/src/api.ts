@@ -7,7 +7,7 @@ import { toProjectedSession } from './snapshot-map.ts';
 import { selectHistoryPage, type ExecutorHistoryPage, type ExecutorHistoryRequest } from './history.ts';
 import { turnsOf } from './turn-outline.ts';
 import { buildExecutorChatBaseline } from './chat-baseline.ts';
-import type { ExecutorJournalFrame, ExecutorProjectionsBaseline } from './journal.ts';
+import type { ExecutorChatBaseline, ExecutorJournalFrame, ExecutorProjectionsBaseline } from './journal.ts';
 import { foldStatus, foldTitle, type ExecutorSessionRecord, type ExecutorSessionSource } from './source.ts';
 
 export type ExecutorViewEvent =
@@ -134,12 +134,12 @@ function historyWindow(page: ReturnType<typeof selectHistoryPage>): ExecutorHist
   };
 }
 
-function historyPageOf(page: ReturnType<typeof selectHistoryPage>, events: readonly ExecutorEvent[]): ExecutorHistoryPage {
+function historyPageOf(page: ReturnType<typeof selectHistoryPage>, baseline: ExecutorChatBaseline): ExecutorHistoryPage {
   return {
     ...historyWindow(page),
     asOfSeq: page.asOfSeq,
     activity: page.events.map(activityOf),
-    chatBaseline: buildExecutorChatBaseline(events, page.asOfSeq),
+    chatBaseline: baseline,
   };
 }
 
@@ -149,6 +149,8 @@ interface SessionReplay {
   view?: ExecutorSessionView;
   /** 缓存 view 对应的 action 目录签名；目录热更新时只重建 view，不重读 events。 */
   viewActionsKey?: string;
+  /** Bounded per-session Chat baseline cache; replay replacement invalidates it. */
+  baselines?: Map<number, ExecutorChatBaseline>;
 }
 
 /** 会话缓存最多保留多少条；长跑宿主里按会话数增长，必须有上限。 */
@@ -182,6 +184,19 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
    * source 不实现 lastSeq 时一律走原来的无缓存路径，不改变旧契约。
    */
   const replays = new Map<string, SessionReplay>();
+  const baselineOf = (replay: SessionReplay, asOfSeq: number): ExecutorChatBaseline => {
+    replay.baselines ??= new Map();
+    const hit = replay.baselines.get(asOfSeq);
+    if (hit !== undefined) return hit;
+    const baseline = buildExecutorChatBaseline(replay.events, asOfSeq);
+    replay.baselines.set(asOfSeq, baseline);
+    while (replay.baselines.size > 64) {
+      const oldest = replay.baselines.keys().next().value;
+      if (oldest === undefined) break;
+      replay.baselines.delete(oldest);
+    }
+    return baseline;
+  };
   const replayOf = async (record: ExecutorSessionRecord): Promise<SessionReplay> => {
     const lastSeq = record.lastSeq?.();
     if (lastSeq !== undefined) {
@@ -240,7 +255,8 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       const record = await options.sessions.get(executorSessionId);
       if (record === undefined) throw new ExecutorApiError('not-found', executorSessionId);
       const replay = await replayOf(record);
-      return historyPageOf(selectHistoryPage(replay.events, request), replay.events);
+      const page = selectHistoryPage(replay.events, request);
+      return historyPageOf(page, baselineOf(replay, page.asOfSeq));
     },
     async submit(_executorSessionId, call) {
       return options.bridge.submit(call);
@@ -267,7 +283,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         entries: tail.events.map(activityOf),
         hasMore: tail.hasMore,
         projections: projectionsOf(view),
-        chatBaseline: buildExecutorChatBaseline(all, end),
+        chatBaseline: baselineOf((await replayOf(record)), end),
       };
       for (const event of all) {
         if (event.seq < fromSeq || event.seq <= cursor) continue;

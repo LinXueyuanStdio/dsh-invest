@@ -865,14 +865,19 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         if (node.projection?.kind === 'session' && sessionExtra !== undefined) {
           usedExtras.add(sessionExtra.id);
           conversationRows.push(sessionExtra);
-        } else if (node.projection?.kind === 'approval') {
+          continue;
+        }
+        if (node.projection?.kind === 'approval') {
           const row = approvalExtras.get(node.projection.approval.actionId);
           if (row !== undefined) {
             usedExtras.add(row.id);
             conversationRows.push(row);
           }
+          continue;
         }
-        continue;
+        if (node.projection?.kind === 'account') continue;
+        // Baseline open actions/orders carry a synthetic event and render
+        // through the normal row path.
       }
       const built = buildChatRows(view, t, selectedAccountIds, node.events);
       const candidate = node.kind === 'turn-process'
