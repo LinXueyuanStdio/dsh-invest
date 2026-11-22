@@ -73,6 +73,22 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
     panelRef.current?.focus({ preventScroll: true });
   }, [autoFocus]);
   const disabled = busy === true || decided || answered;
+  /*
+   * 视图里的 remainingMs 是快照；审批卡的倒计时必须在两次快照之间自己走。
+   * 以「最近一次快照的剩余 + 本地经过时间」为准，快照一变就重新锚定。
+   */
+  const [clock, setClock] = useState(() => Date.now());
+  const [base, setBase] = useState(() => ({ remainingMs: view.remainingMs, at: Date.now() }));
+  useEffect(() => {
+    setBase({ remainingMs: view.remainingMs, at: Date.now() });
+    setClock(Date.now());
+  }, [view.actionId, view.remainingMs]);
+  useEffect(() => {
+    if (decided) return undefined;
+    const timer = setInterval(() => setClock(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [decided, view.actionId]);
+  const displayRemainingMs = decided ? 0 : Math.max(0, base.remainingMs - (clock - base.at));
   const decide = (outcome: 'approved' | 'rejected'): void => {
     if (disabled || waiting.current) return;
     waiting.current = true;
@@ -127,7 +143,7 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
           <>
             <div className="dsh-invest-executor-action-approval-timeout">
               <span>{t('executor.approval.timeout')}</span>
-              <b data-approval-countdown>{t('executor.approval.remaining', { time: formatRemainingMs(view.remainingMs) })}</b>
+              <b data-approval-countdown>{t('executor.approval.remaining', { time: formatRemainingMs(displayRemainingMs) })}</b>
               <span className="dsh-invest-executor-action-sep" aria-hidden="true">·</span>
               <span>{t('executor.approval.onTimeoutPrefix')} <b data-approval-policy-line>{t(POLICY_KEY[effective])}</b></span>
               {variant === 'composer' || onSimulateTimeout === undefined ? null : (
