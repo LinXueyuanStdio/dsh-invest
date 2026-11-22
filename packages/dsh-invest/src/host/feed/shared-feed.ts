@@ -31,7 +31,7 @@ import type {
 } from './index.ts';
 import { DEFAULT_LIMIT, FeedError, MAX_LIMIT, timeframeMs } from './index.ts';
 import type { Flight } from './flight.ts';
-import { barGaps, calendarGaps } from './gaps.ts';
+import { barGaps, calendarGaps, type BarGap } from './gaps.ts';
 import type { LiveRegistry } from './live-registry.ts';
 import { lakeStats, type FeedSource } from './lake-stats.ts';
 import type { Venue } from './venues.ts';
@@ -242,6 +242,40 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
     return merged.length > limit ? merged.slice(-limit) : merged;
   }
 
+  /**
+   * `[from, to]` 内按周期算出的全部缺口。
+   *
+   * 有交易所日历时按开市窗口算（周末/休市不是缺口，不能每个周末都回源一次）；
+   * 日历拿不到就退回纯时间轴 —— 宁可多补一次，也不能把洞当成连续数据。
+   * @param query - 原始读请求（日历要知道是哪个标的的哪个时段）。
+   * @param from - 窗口起点（闭）。
+   * @param to - 窗口终点（闭）。
+   * @param times - 已有记录的升序时刻。
+   * @param stepMs - 周期步长。
+   * @returns 缺口；空数组表示这段是连续的。
+   */
+  async function gapsWithin(
+    query: FeedQuery,
+    from: number,
+    to: number,
+    times: readonly number[],
+    stepMs: number,
+  ): Promise<BarGap[]> {
+    if (options.inner.calendar !== undefined) {
+      try {
+        const calendar = await options.inner.calendar(query.venue, query.ticker, {
+          from,
+          to,
+          session: query.session ?? 'regular',
+        });
+        return calendarGaps({ from, to }, calendar.windows, times, stepMs);
+      } catch {
+        // 日历失败只是一次降级，不影响「按时间轴找洞」这条兜底。
+      }
+    }
+    return barGaps({ from, to }, times, stepMs);
+  }
+
   return {
     /*
      * 单飞账本必须原样转出去：Router 的 `singleFlight` 计数与「同一窗口只打一次」
@@ -320,9 +354,10 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
           /*
            * **湖就是默认的缓存**:盘上有几根先用几根,只有缺的那几段才去网络补。
            *
-           * 之前这里是「必须覆盖整个窗口才用,否则整段重下」—— 那等于让湖白建:
-           * 形成中的那一根永远不在盘上,于是每一次实时读都整段回源。现在按段补:
-           * 缺尾巴补尾巴、缺脑袋补脑袋,补不到就用盘上那份(而不是让读失败)。
+           * 但**不能假设盘上那段是连续的**:湖会漏掉停摆期的 bar,缺口可能落在中间。
+           * 只按首尾两根判断「缺头/缺尾」会把中间整段当成已有数据(2026-11-23 的
+           * 日线图:11-06..11-20 空了 15 天,图上却没有任何标记)。所以这里先按周期
+           * 扫出**全部**缺口逐段补;补完仍有洞就整窗回源,不把洞留在图上。
            */
           /*
            * 盘上那段的最后一根**在窗口之前**时不要拿它当「只缺尾巴」:补取的起点
@@ -332,12 +367,18 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
            */
           if (bars.length > 0 && bars[bars.length - 1]!.eventTime + tfMs > window.from) {
             const cached = bars.map(toFeedBar);
-            const first = cached[0]!;
-            const last = cached[cached.length - 1]!;
-            const segments: Array<{ from: number; to: number }> = [];
-            // `to` 是窗口右界(闭):最后一根的收盘正好等于它时**不缺**。
-            if (last.time + tfMs < lakeTo) segments.push({ from: last.time + tfMs, to: lakeTo });
-            if (first.time > window.from + tfMs) segments.push({ from: window.from, to: first.time - tfMs });
+            const times = cached.map((bar) => bar.time);
+            const have = new Set(times);
+            const gaps = await gapsWithin(query, window.from, lakeTo, times, tfMs);
+            /*
+             * `gapsWithin` 的容差是 1.5 根:恰好只缺**一根**时它按「边界抖动」放过。
+             * 但最后那一根是**形成中**的 K 线,不是抖动:湖只存收盘 bar,所以每次
+             * 实时读都恰好缺它。少了这一根,图上最新价要等整根收盘才动一下。
+             */
+            const lastCached = times[times.length - 1]!;
+            if (!liveFresh && lastCached + tfMs < lakeTo && !gaps.some((gap) => gap.to >= lastCached + tfMs)) {
+              gaps.push({ from: lastCached, to: lakeTo });
+            }
             const fetched: FeedBar[] = [];
             /*
              * 缺口补取的来源要原样继承内层的归属:补到的那几段可能命中内层的
@@ -346,13 +387,21 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
             let fetchedSources: FeedSources = { lake: 0, cache: 0, upstream: 0 };
             /** 至少有一段补取失败：盘上那份仍然是可用的，但必须标成旧数据。 */
             let backfillFailed = false;
-            for (const segment of segments) {
+            for (const gap of gaps) {
+              /*
+               * 缺口的端点有两种:已有记录的时刻(中间洞)与窗口边界(缺头/缺尾、
+               * 日线按交易日切出来的边界)。只跳过**确实存在**的那一头,否则会
+               * 少补一根(日线洞会变成少两天)。
+               */
+              const from = have.has(gap.from) ? gap.from + tfMs : gap.from;
+              const to = have.has(gap.to) ? gap.to - tfMs : gap.to;
+              if (to < from) continue;
               try {
                 const page = await options.inner.bars({
                   ...query,
-                  from: segment.from,
-                  to: segment.to,
-                  limit: Math.max(1, Math.min(MAX_LIMIT, Math.ceil((segment.to - segment.from + 1) / tfMs))),
+                  from,
+                  to,
+                  limit: Math.max(1, Math.min(MAX_LIMIT, Math.ceil((to - from + 1) / tfMs))),
                 });
                 fetched.push(...page.bars);
                 fetchedSources = addSources(fetchedSources, sourcesOf(page));
@@ -365,34 +414,45 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
             const merged = mergeBars([...cached, ...fetched], liveFresh ? [liveBar.bar] : [], window.limit);
             const asOf = merged[merged.length - 1]!.time;
             /*
-             * 补取没有把窗口末端接上时,盘上那份仍然是**旧**数据:不标 stale 的话,
-             * 执行会话的喂价与图表会把几天前的 bar 当成本次窗口的行情。
+             * 补到的那一段就是这次窗口要的答案,所以不因为「尾巴是补来的」标 stale。
+             * 但补完末端那根**仍然没有**（上游还没产出 / 窗口进了未来）时,盘上那份
+             * 就是旧数据:不标的话,执行会话的喂价会把几天前的 bar 当成今天的。
              */
             const tailMissing = asOf + tfMs < lakeTo;
-            const stale = backfillFailed || tailMissing;
-            // 盘上那份算一次湖命中;缺口补取单独计数(它才是额外的流量)。
-            count('lake');
-            if (fetched.length > 0) countGap(fetched.length);
-            remember(windows, window.key, {
-              bars: merged,
-              asOf,
-              at,
-              ...(stale ? { stale: true as const } : {}),
-            }, maxWindows);
-            return {
-              bars: merged,
-              asOf,
-              ...(stale ? { stale: true } : {}),
-              /*
-               * 湖这几根 + 缺口补取各自的归属。计数是「贡献」而不是「最终留下
-               * 的」—— `limit` 可能把某一层贡献的头部剪掉，但「这次读有没有
-               * 打上游」不该因此变成没有。
-               */
-              sources: addSources(
-                { lake: cached.length, cache: 0, upstream: 0 },
-                fetchedSources,
-              ),
-            };
+            const sources = addSources({ lake: cached.length, cache: 0, upstream: 0 }, fetchedSources);
+            /*
+             * 补取失败:盘上那几根仍然是旧数据,标 stale 返回(不标的话,执行
+             * 会话的喂价与图表会把几天前的 bar 当成本次窗口的行情)。
+             */
+            if (backfillFailed) {
+              count('lake');
+              if (fetched.length > 0) countGap(fetched.length);
+              remember(windows, window.key, { bars: merged, asOf, at, stale: true as const }, maxWindows);
+              return { bars: merged, asOf, stale: true as const, sources };
+            }
+            /*
+             * 补完仍然缺(缺口比一次上游能给的还大):湖回答不了这个窗口。丢掉
+             * 盘上这份、交给下面的整窗上游读 —— 一张中间跳变的图比空图更误导。
+             */
+            const remaining = gaps.length === 0
+              ? []
+              : await gapsWithin(query, window.from, lakeTo, merged.map((bar) => bar.time), tfMs);
+            if (remaining.length === 0) {
+              count('lake');
+              if (fetched.length > 0) countGap(fetched.length);
+              remember(windows, window.key, {
+                bars: merged,
+                asOf,
+                at,
+                ...(tailMissing ? { stale: true as const } : {}),
+              }, maxWindows);
+              return {
+                bars: merged,
+                asOf,
+                ...(tailMissing ? { stale: true as const } : {}),
+                sources,
+              };
+            }
           }
         } catch (error) {
           /*

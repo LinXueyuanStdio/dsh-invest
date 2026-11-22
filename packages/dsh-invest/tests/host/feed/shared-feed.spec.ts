@@ -283,6 +283,95 @@ describe('湖里的数据不完整时', () => {
     expect(written).toEqual([]);
   });
 
+  it('湖中间有空洞时补的是空洞本身，而不是把两段接起来当连续数据', async () => {
+    // 真实事故（2026-11-23，日线）：湖在 11-06..11-20 停了 15 天，读面只补了
+    // 头尾（其实头尾都在），中间那 15 天被当成「湖里有」原样回给图表。
+    const lakeTimes = [60_000, 120_000, 180_000, 420_000, 480_000];
+    const lakeRows = lakeTimes.map((eventTime) => ({
+      eventTime, open: 1, high: 1, low: 1, close: 1,
+    }));
+    const gapRows = [240_000, 300_000, 360_000].map((time) => ({
+      time, open: 2, high: 2, low: 2, close: 2,
+    }));
+    const { calls, inner } = fakeInner(gapRows);
+    const lake = {
+      ensure: async () => ({ complete: false, missing: [] }),
+      readSeries: async () => lakeRows,
+      coverage: async () => undefined,
+      record: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 700_000 });
+    const result = await feed.bars({ ...QUERY, from: 60_000, to: 480_000, limit: 10 });
+    expect(result.bars.map((bar) => bar.time))
+      .toEqual([60_000, 120_000, 180_000, 240_000, 300_000, 360_000, 420_000, 480_000]);
+    // 只补中间那一段，两端已有的不去重下。
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.from).toBe(240_000);
+    expect(calls[0]?.to).toBe(360_000);
+    expect(result.stale).toBeUndefined();
+  });
+
+  it('湖只差形成中的那一根时仍然补它（容差不能吃掉最后一根）', async () => {
+    const lakeRows = [60_000, 120_000, 180_000, 240_000].map((eventTime) => ({
+      eventTime, open: 1, high: 1, low: 1, close: 1,
+    }));
+    const forming = { time: 300_000, open: 1, high: 1, low: 1, close: 9 };
+    const { calls, inner } = fakeInner([forming]);
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => lakeRows,
+      coverage: async () => undefined,
+      record: async () => undefined,
+    };
+    // 现在时刻落在 300_000 那根形成中的 K 线内(300_000 < 320_000):湖只存
+    // 收盘 bar,所以这一根一定不在盘上,而 1.5 根的容差会把它当成「边界抖动」。
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 320_000 });
+    const result = await feed.bars({ ...QUERY, from: 60_000, to: 320_000, limit: 10 });
+    expect(result.bars.map((bar) => bar.time)).toEqual([60_000, 120_000, 180_000, 240_000, 300_000]);
+    expect(result.bars.at(-1)?.close).toBe(9);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.from).toBe(300_000);
+    expect(calls[0]?.to).toBe(320_000);
+  });
+
+  it('中间洞一次补不满时改走整窗上游，而不是把洞留在图上', async () => {
+    const all = Array.from({ length: 11 }, (_, index) => ({
+      time: 60_000 + index * 60_000,
+      open: 1, high: 1, low: 1, close: 1,
+    }));
+    const lakeRows = [60_000, 120_000, 660_000].map((eventTime) => ({
+      eventTime, open: 1, high: 1, low: 1, close: 1,
+    }));
+    const calls: FeedQuery[] = [];
+    const inner = {
+      bars: async (query: FeedQuery) => {
+        calls.push(query);
+        // 第一次是补中间那段：只回一根就断了（模拟缺口比一次上游能给的还大）。
+        // 第二次是整窗回源：给完整的 11 根。
+        const rows = calls.length === 1
+          ? [all[3]!]
+          : all.filter((bar) => bar.time >= (query.from ?? 0) && bar.time <= (query.to ?? Infinity));
+        return { bars: rows, asOf: 1_000 };
+      },
+      symbols: async () => ({ symbols: [], asOf: 0 }),
+      venues: [VENUE],
+    } as unknown as HostFeed;
+    const lake = {
+      ensure: async () => ({ complete: false, missing: [] }),
+      readSeries: async () => lakeRows,
+      coverage: async () => undefined,
+      record: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 700_000 });
+    const result = await feed.bars({ ...QUERY, from: 60_000, to: 660_000, limit: 11 });
+    expect(result.bars.map((bar) => bar.time)).toEqual(all.map((bar) => bar.time));
+    // 补一次（没补齐）+ 整窗回源一次。
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.from).toBe(180_000);
+    expect(calls[1]?.from).toBe(60_000);
+    expect(calls[1]?.to).toBe(660_000);
+  });
+
   it('盘上那段整段在窗口之前：按窗口走上游，不拿旧 bar 当答案', async () => {
     // 湖停在两小时前（真实事故：1m 序列停在 11-09，窗口是今天）。
     const lakeRows = Array.from({ length: 2 }, (_, index) => ({
