@@ -423,6 +423,7 @@ export const DICT_EN = {
   'executor.chat.foldCategory.agent': 'Agent',
   'executor.chat.foldCategory.system': 'System',
   'executor.chat.foldCategory.error': 'Error',
+  'executor.chat.toBottom': 'Back to bottom',
   'executor.chat.fill.status': 'Filled',
   'executor.chat.fill.title': 'Fill report',
   'executor.chat.fill.titled': '{instrument} filled',

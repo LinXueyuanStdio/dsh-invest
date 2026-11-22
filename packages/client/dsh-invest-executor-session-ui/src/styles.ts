@@ -655,6 +655,7 @@ export const SESSION_UI_CSS = `
   transition: grid-template-rows .18s ease;
 }
 .dsh-invest-executor-session-chat-fold-body[data-chat-fold-open="true"] { grid-template-rows: 1fr; }
+.dsh-invest-executor-session-chat-fold-body[data-chat-fold-open="true"] { max-height: min(52vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
 .dsh-invest-executor-session-chat-fold-inner { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 2px 0 4px; }
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-executor-session-chat-turn-chevron,

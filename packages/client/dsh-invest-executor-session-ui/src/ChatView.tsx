@@ -50,6 +50,8 @@ export interface ChatRow {
   readonly turnKey?: string;
   /** 该轮次是否已经收到 turn/end。 */
   readonly turnClosed?: boolean;
+  /** turn/end 的 reason；error/aborted/interrupted 不允许整轮折叠。 */
+  readonly turnReason?: string;
   /** 订单生命周期里的阶段类型：订单事件 / 成交事件。 */
   readonly orderKind?: 'order' | 'fill';
   readonly fill?: ChatFill;
@@ -308,6 +310,7 @@ function activityRow(t: Translate, event: ActivityEventView, view: ExecutorSessi
     };
     case 'turn/end': return {
       ...base, priority: 'high', kind: 'turn', turnClosed: true,
+      ...(text(data['reason']) === '' ? {} : { turnReason: text(data['reason']) }),
       ...(scalar(data['turn']) === '' ? {} : { turnKey: scalar(data['turn']) }),
       title: t('executor.chat.turn.end', { turn: scalar(data['turn']) || t('executor.dash') }),
       event: t('executor.chat.event.turn'),
@@ -566,6 +569,7 @@ function mergeTurnRows(rows: readonly ChatRow[]): readonly ChatRow[] {
       time: last.time,
       title: first.title,
       turnClosed: last.turnClosed === true,
+      ...(last.turnReason === undefined ? {} : { turnReason: last.turnReason }),
       ...(meta.length === 0 ? { meta: undefined } : { meta }),
     });
   }
@@ -804,10 +808,11 @@ const FOLD_CATEGORY_KEY: Readonly<Record<string, string>> = {
   error: 'executor.chat.foldCategory.error',
 };
 
-function ChatHistoryControl({ t, history, onMore }: {
+function ChatHistoryControl({ t, history, onMore, edgeRef }: {
   readonly t: Translate;
   readonly history: ChatHistoryView;
   onMore(): void;
+  edgeRef?: import('react').RefObject<HTMLDivElement>;
 }): ReactElement {
   const state = history.status === 'loading' ? 'loading'
     : history.status === 'pendingConsumption' ? 'processing'
@@ -819,7 +824,7 @@ function ChatHistoryControl({ t, history, onMore }: {
         : state === 'start' ? t('executor.chat.history.start', { total: history.totalEvents })
           : t('executor.chat.history.more', { loaded: history.loadedEvents, total: history.totalEvents });
   return (
-    <div className="dsh-invest-executor-session-chat-history" data-chat-history={state}>
+    <div ref={edgeRef} className="dsh-invest-executor-session-chat-history" data-chat-history={state}>
       <button
         type="button"
         disabled={state === 'start' || state === 'loading'}
@@ -846,6 +851,9 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const previousLastSeq = useRef(chatHistory?.activity.at(-1)?.seq ?? 0);
   const previousFirstSeq = useRef(chatHistory?.firstSeq ?? 0);
   const didInitialScroll = useRef(false);
+  const [following, setFollowing] = useState(true);
+  const [historyHeld, setHistoryHeld] = useState(false);
+  const historyEdge = useRef<HTMLDivElement>(null);
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const scroll = useRef<HTMLElement>(null);
   /** 用户停在底部时跟新;翻历史时不要把他拽回去。 */
@@ -929,9 +937,10 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   }, [visibleCount, rows.length, remote]);
   useEffect(() => {
     if (!remote) return undefined;
-    const down = (): void => { pointerHeld.current = true; };
+    const down = (): void => { pointerHeld.current = true; setHistoryHeld(true); };
     const up = (): void => {
       pointerHeld.current = false;
+      setHistoryHeld(false);
     };
     window.addEventListener('pointerdown', down);
     window.addEventListener('pointerup', up);
@@ -945,11 +954,15 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     };
   }, [remote, chatHistory]);
   useEffect(() => {
-    if (!remote || chatHistory === undefined) return;
-    if (chatHistory.status !== 'pendingConsumption' || pointerHeld.current) return;
-    const timer = window.setTimeout(() => { if (!pointerHeld.current) chatHistory.consumeOlder(); }, 0);
-    return () => { window.clearTimeout(timer); };
-  }, [remote, chatHistory?.status, chatHistory]);
+    if (!remote || chatHistory === undefined || chatHistory.status !== 'pendingConsumption' || historyHeld) return;
+    const frame = typeof requestAnimationFrame === 'function'
+      ? requestAnimationFrame(() => { if (!pointerHeld.current) chatHistory.consumeOlder(); })
+      : window.setTimeout(() => { if (!pointerHeld.current) chatHistory.consumeOlder(); }, 0);
+    return () => {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+      else window.clearTimeout(frame);
+    };
+  }, [remote, chatHistory?.status, chatHistory, historyHeld]);
   useEffect(() => {
     const node = scroll.current;
     if (remote && chatHistory !== undefined && node !== null && anchor.current !== null && chatHistory.firstSeq !== previousFirstSeq.current) {
@@ -1004,7 +1017,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           className="dsh-invest-executor-session-chat-fold-header"
           data-chat-fold-header
           aria-expanded={open}
-          onClick={() => setFoldState((state) => reduceFoldState(state, { type: 'toggle-group', key: group.key }))}
+          onClick={(event) => { event.currentTarget.focus(); setFoldState((state) => reduceFoldState(state, { type: 'toggle-group', key: group.key })); }}
         >
           <span className="dsh-invest-executor-session-chat-fold-chevron" data-open={open} aria-hidden="true">›</span>
           <span className="dsh-invest-executor-session-chat-fold-categories">
@@ -1026,9 +1039,12 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           className="dsh-invest-executor-session-chat-turn dsh-invest-executor-session-chat-turn-control"
           data-chat-turn-control
           aria-expanded={open}
-          onClick={() => setFoldState((state) => (open
-            ? reduceFoldState(state, { type: 'reset-turn', key: fold.key, groups: fold.groups.map((group) => group.key) })
-            : reduceFoldState(state, { type: 'toggle-turn', key: fold.key })))}
+          onClick={(event) => {
+            event.currentTarget.focus();
+            setFoldState((state) => (open
+              ? reduceFoldState(state, { type: 'reset-turn', key: fold.key, groups: fold.groups.map((group) => group.key) })
+              : reduceFoldState(state, { type: 'toggle-turn', key: fold.key })));
+          }}
         >
           <span>{row.title}</span>
           {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
@@ -1065,7 +1081,13 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     if (!remote) return;
     const node = scroll.current;
     if (node === null) return;
-    try { sessionStorage.setItem(scrollMemoryKey, String(node.scrollTop)); } catch { /* storage disabled */ }
+    const captured = captureChatAnchor(node);
+    try {
+      sessionStorage.setItem(scrollMemoryKey, JSON.stringify({
+        ...(captured === null ? {} : { key: captured.key, offset: captured.offset }),
+        scrollTop: node.scrollTop,
+      }));
+    } catch { /* storage disabled */ }
   };
   useIsomorphicLayoutEffect(() => {
     if (!remote) return;
@@ -1074,13 +1096,21 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     if (node === null) return;
     didInitialScroll.current = true;
     if (historyTimer.current !== null) { window.clearTimeout(historyTimer.current); historyTimer.current = null; }
-    let saved: number | null = null;
+    let saved: { key?: string; offset?: number; scrollTop?: number } | null = null;
     try {
       const raw = sessionStorage.getItem(scrollMemoryKey);
-      if (raw !== null) saved = Number(raw);
+      if (raw !== null) saved = JSON.parse(raw) as { key?: string; offset?: number; scrollTop?: number };
     } catch { /* storage disabled */ }
-    node.scrollTop = saved !== null && Number.isFinite(saved) && saved >= 0 ? saved : node.scrollHeight;
+    const restored = saved?.key !== undefined && saved.offset !== undefined
+      ? restoreChatAnchor(node, { key: saved.key, offset: saved.offset })
+      : false;
+    if (!restored && saved?.scrollTop !== undefined && Number.isFinite(saved.scrollTop) && saved.scrollTop >= 0) {
+      node.scrollTop = saved.scrollTop;
+    } else if (!restored) {
+      node.scrollTop = node.scrollHeight;
+    }
     stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+    setFollowing(stickToBottom.current);
   }, [remote, scrollMemoryKey]);
   useEffect(() => () => { rememberScroll(); }, [remote, scrollMemoryKey]);
 
@@ -1207,13 +1237,17 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         if (Date.now() < skipScrollUntil.current) return;
         const atBottom = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
         stickToBottom.current = atBottom;
+        setFollowing(atBottom);
         if (atBottom) setUnread(0);
         if (remote) {
           rememberScroll();
-          const edge = topSentinel.current;
+          const edge = historyEdge.current;
           if (edge === null) return;
           if (historyTimer.current !== null) { window.clearTimeout(historyTimer.current); historyTimer.current = null; }
-          if (chatHistory.status === 'idle' && chatHistory.hasMore && shouldPrefetchHistory(node.scrollTop, node.clientHeight)) {
+          const rootRect = node.getBoundingClientRect();
+          const edgeRect = edge.getBoundingClientRect();
+          const distance = edgeRect.bottom >= rootRect.top ? edgeRect.bottom - rootRect.top : Number.POSITIVE_INFINITY;
+          if (chatHistory.status === 'idle' && chatHistory.hasMore && shouldPrefetchHistory(distance, node.clientHeight)) {
             historyTimer.current = window.setTimeout(() => {
               historyTimer.current = null;
               loadEarlier(true);
@@ -1225,7 +1259,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       }}
     >
       <div ref={topSentinel} className="dsh-invest-executor-session-chat-history-sentinel" data-chat-history-sentinel aria-hidden="true" />
-      {remote ? <ChatHistoryControl t={t} history={chatHistory} onMore={() => loadEarlier(false)} /> : null}
+      {remote ? <ChatHistoryControl t={t} history={chatHistory} onMore={() => loadEarlier(false)} edgeRef={historyEdge} /> : null}
       {!remote && visibleCount < rows.length ? (
         <button className="dsh-invest-executor-session-load-earlier" type="button" data-load-earlier onClick={() => loadEarlier()}>
           <span className="dsh-invest-executor-session-load-dot" aria-hidden="true" />
@@ -1243,19 +1277,22 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           </details>
         ) : renderRow(group.row))}
       </div>
-      {remote && unread > 0 ? (
+      {remote && (!following || unread > 0) ? (
         <button
           className="dsh-invest-executor-session-chat-new-events"
           type="button"
           data-chat-new-events
+          data-chat-to-bottom
+          aria-label={unread > 0 ? t('executor.chat.newEvents', { count: unread }) : t('executor.chat.toBottom')}
           onClick={() => {
             const node = scroll.current;
             stickToBottom.current = true;
+            setFollowing(true);
             setUnread(0);
             if (node !== null) node.scrollTop = node.scrollHeight;
           }}
         >
-          {t('executor.chat.newEvents', { count: unread })}
+          {unread > 0 ? t('executor.chat.newEvents', { count: unread }) : t('executor.chat.toBottom')}
         </button>
       ) : null}
     </section>

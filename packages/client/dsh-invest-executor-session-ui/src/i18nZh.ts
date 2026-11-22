@@ -433,6 +433,7 @@ export const DICT_ZH = {
   'executor.chat.foldCategory.agent': 'Agent',
   'executor.chat.foldCategory.system': '系统',
   'executor.chat.foldCategory.error': '错误',
+  'executor.chat.toBottom': '回到底部',
   'executor.chat.fill.status': '已成交',
   'executor.chat.fill.title': '成交回报',
   'executor.chat.fill.titled': '{instrument} 成交',

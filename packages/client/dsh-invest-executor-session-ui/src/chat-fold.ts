@@ -70,7 +70,9 @@ function categoriesOf(rows: readonly ChatRow[]): readonly ChatFoldCount[] {
 export function buildTurnFolds(rows: readonly ChatRow[], mode: ChatMode): readonly ChatTurnFold[] {
   if (mode === 'detailed') return [];
   const folds: ChatTurnFold[] = [];
-  const controls = rows.filter((row): row is ChatRow & { turnKey: string } => row.kind === 'turn' && row.turnKey !== undefined && row.turnClosed === true);
+  const controls = rows.filter((row): row is ChatRow & { turnKey: string } => row.kind === 'turn'
+    && row.turnKey !== undefined && row.turnClosed === true
+    && row.turnReason !== 'error' && row.turnReason !== 'aborted' && row.turnReason !== 'interrupted');
   for (const control of controls) {
     let pending: ChatRow[] = [];
     let groups: ChatProcessGroup[] = [];

@@ -83,11 +83,18 @@ export function createExecutorHistoryStore(options: ExecutorHistoryStoreOptions)
     const requestGeneration = generation;
     publish({ ...current, status: 'loading', error: undefined });
     try {
-      const page = await options.fetchPage({ beforeSeq: current.firstSeq, minEvents: 50, minTurns: 2, maxEvents: 500 });
+      const page = await options.fetchPage({
+        beforeSeq: current.firstSeq,
+        throughSeq: Math.max(0, current.firstSeq - 1),
+        minEvents: 50,
+        minTurns: 2,
+        maxEvents: 500,
+      });
       if (requestGeneration !== generation) return;
       const first = page.activity[0]?.seq;
-      if (first === undefined || first >= current.firstSeq) {
-        fail(new Error('history page made no progress'));
+      const tail = page.activity.at(-1)?.seq;
+      if (first === undefined || first >= current.firstSeq || tail !== current.firstSeq - 1) {
+        fail(new Error('history page is discontinuous'));
         return;
       }
       pending = page;
@@ -135,6 +142,16 @@ export function createExecutorHistoryStore(options: ExecutorHistoryStoreOptions)
       notify();
     },
     mergeView(view) {
+      const currentLast = current.activity.at(-1)?.seq ?? 0;
+      const incomingFirst = view.activity[0]?.seq ?? 0;
+      // A reconnect may open a tail page that skips events we never loaded.
+      // Rebuild the window from that contiguous tail rather than hiding the hole.
+      if (current.activity.length > 0 && incomingFirst > currentLast + 1) {
+        current = { ...windowOf(view), status: 'idle' };
+        pending = undefined;
+        notify();
+        return;
+      }
       const activity = mergeActivity(current.activity, view.activity);
       const firstSeq = current.firstSeq > 0
         ? Math.min(current.firstSeq, view.history?.firstSeq ?? current.firstSeq)

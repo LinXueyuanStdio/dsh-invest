@@ -25,6 +25,17 @@ describe('selectHistoryPage', () => {
     expect(page.totalEvents).toBe(82);
   });
 
+  it('honors an inclusive through cursor independently of the live tail', () => {
+    const events = [...Array.from({ length: 30 }, (_, i) => event(i + 1)), event(31, 'turn/start'), ...Array.from({ length: 29 }, (_, i) => event(32 + i))];
+    const page = selectHistoryPage(events as never, {
+      beforeSeq: 61, throughSeq: 40, minEvents: 5, minTurns: 1, maxEvents: 100,
+    });
+    expect(page.events.at(-1)?.seq).toBe(40);
+    expect(page.hasMore).toBe(true);
+    expect(page.asOfSeq).toBe(40);
+    expect(page.totalEvents).toBe(60);
+  });
+
   it('caps an oversized turn without claiming history is exhausted', () => {
     const events = Array.from({ length: 700 }, (_, i) => event(i + 1));
     const page = selectHistoryPage(events as never, {

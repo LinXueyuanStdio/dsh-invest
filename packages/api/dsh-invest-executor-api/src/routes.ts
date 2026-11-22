@@ -69,9 +69,11 @@ function historyRequestOf(query: string): ExecutorHistoryRequest | undefined {
   const minEvents = optional('minEvents', true);
   const minTurns = optional('minTurns', false);
   const maxEvents = optional('maxEvents', true);
-  if (minEvents === false || minTurns === false || maxEvents === false) return undefined;
+  const throughSeq = optional('throughSeq', false);
+  if (minEvents === false || minTurns === false || maxEvents === false || throughSeq === false) return undefined;
   return {
     beforeSeq: before,
+    ...(throughSeq === undefined ? {} : { throughSeq }),
     ...(minEvents === undefined ? {} : { minEvents }),
     ...(minTurns === undefined ? {} : { minTurns }),
     ...(maxEvents === undefined ? {} : { maxEvents }),
