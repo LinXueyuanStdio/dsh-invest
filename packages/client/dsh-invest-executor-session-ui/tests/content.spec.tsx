@@ -173,14 +173,14 @@ it('auto-folds a completed turn and reveals its groups on demand', () => {
     ],
   };
   const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} />);
-  const control = chat.query<HTMLButtonElement>('[data-chat-turn-control]');
+  const control = chat.query('[data-chat-turn-control]') as HTMLButtonElement | null;
   expect(control).not.toBeNull();
   expect(control!.getAttribute('aria-expanded')).toBe('false');
   expect(chat.query('[data-chat-fold-header]')).toBeNull();
   expect(chat.query('[data-approval-thread]')).not.toBeNull();
   act(() => control!.click());
   expect(control!.getAttribute('aria-expanded')).toBe('true');
-  const group = chat.query<HTMLButtonElement>('[data-chat-fold-header]');
+  const group = chat.query('[data-chat-fold-header]') as HTMLButtonElement | null;
   expect(group).not.toBeNull();
   act(() => group!.click());
   expect(chat.query('[data-chat-fold-open="true"]')).not.toBeNull();
