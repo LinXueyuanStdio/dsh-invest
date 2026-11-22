@@ -28,7 +28,7 @@ import { mergeSegments, type Segment } from './segments.ts';
 import { existingStateDb, stateDbFor, stateDbPath } from './state.ts';
 
 /** 一次尝试的结果。`error` 只用于**致命**错误（见模块注释）。 */
-export type AttemptOutcome = 'bars' | 'empty' | 'error';
+export type AttemptOutcome = 'bars' | 'empty' | 'verified-empty' | 'error';
 
 /** `appendAttempt` 的入参。 */
 export interface AttemptInput {
@@ -93,7 +93,7 @@ function isName(value: unknown): value is string {
 }
 
 function isOutcome(value: unknown): value is AttemptOutcome {
-  return value === 'bars' || value === 'empty' || value === 'error';
+  return value === 'bars' || value === 'empty' || value === 'verified-empty' || value === 'error';
 }
 
 const ATTEMPT_KEYS: ReadonlySet<string> = new Set([
@@ -393,7 +393,7 @@ export function blockedWindows(
     for (const event of events) {
       if (event.outcome === 'empty') {
         empties += 1;
-      } else if (event.outcome === 'bars') {
+      } else if (event.outcome === 'bars' || event.outcome === 'verified-empty') {
         empties = 0;
         fatal = false;
       } else {

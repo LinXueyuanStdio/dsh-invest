@@ -27,7 +27,7 @@ DSH_E2E_DOWNLOAD_MARKETS=binance:spot,binance:coinm,tencent:stock,sse:etf,eastmo
 | `sse:etf` | ✅ 7 条全部 done，8.1 分钟（需要下面的休市日历修复） |
 | `tencent:stock` | ⛔ 本机**直连**腾讯 `fqkline` 被 WAF 回 501；同一请求走 `http_proxy` 是 200（`curl --noproxy '*'` vs 默认代理实测）。E2E 的 host 出站没有吃到 `settings.json` 的 proxy，所以这条腿在本机跑不出来。 |
 | `szse:etf` / `eastmoney.sh.etf:etf` | ⛔ 上游目录本机不可达（深交所 502、东财 000），故事按 `skip ... catalog empty` 跳过，不伪装通过。 |
-| `polymarket:prediction` | ⚠️ 取数链路能落盘，但事件合约**没有成交的日子就是没有 bar**；湖把空响应记成 `missing`/blocked，不会自动 `done`。要 `done` 得人工 `verified-empty` 断言（`/lake/checks`）。这是预测市场的语义边界，不是下载链路的错。 |
+| `polymarket:prediction` | ✅ 4 条全部 done，3.1 分钟。事件合约没有成交的日子没有 bar：驱动声明 `emptyIsVerified`，调度器把空窗口写成 verified-empty 台账，完成判定按「已核实没有」算，不再卡在 missing。 |
 
 两条数据边界：
 

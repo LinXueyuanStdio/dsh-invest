@@ -26,7 +26,7 @@ import { coverageOf, resolveCoverage, resolveCoverageWithSummary, type CoverageD
 import type { Intent, Selector } from './intents.ts';
 import { listSeriesDirs, parseSeriesId, seriesIdOf } from './paths.ts';
 import type { SeriesView, SeriesWant } from './projections.ts';
-import { DATA_KINDS, TF_MS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type Timeframe } from './types.ts';
+import { DATA_KINDS, TIMEFRAMES, type DataKind, type LakeCache, type SeriesKey, type Timeframe } from './types.ts';
 import { targetEnd, targetStart } from './work.ts';
 import type { Market } from './market.ts';
 import type { MarketCalendar } from './venues/types.ts';
@@ -169,19 +169,19 @@ export async function symbolsOfIntent(
 export interface IntentProgress {
   readonly seriesTotal: number;
   readonly seriesDone: number;
-  /** 各序列「窗口内已落盘比例」的算术平均（0..100）。 */
+  /** 各序列「窗口内已覆盖比例」的算术平均（0..100；verified-empty/closed 也算覆盖）。 */
   readonly coveragePct: number;
 }
 
 /**
- * 粗进度：只读 `cache.seriesState` 的水位，不列目录、不解析覆盖段。
+ * 单条 Intent 的进度：按覆盖段算（verified-empty / closed 都算已覆盖）。
  *
- * 为什么需要它：完整 `IntentView` 要 `resolveCoverage` 每条序列的 part，全市场
- * Intent（上万条序列）实测十几秒；下载页每 2 秒轮询一次完整视图会让 host 一直
- * 卡在投影上。这里用 `firstTs`/`lastTs` 与目标窗口的重叠比例估进度，只回答
- * 「进度条走到哪」，不冒充精确覆盖 —— 终态与错误仍由完整投影 / 结算事实回答。
+ * 不能按水位估：稀疏市场（预测市场）的空窗口是 verified-empty，没有数据却已
+ * 核实；按 firstTs/lastTs 永远到不了 100%，follow 也永远进不了 live。单条
+ * Intent 的序列数是个位数，每 2 秒轮询的代价可接受；全市场投影仍走
+ * projectIntent，那条路径本来就要解析段。
  *
- * @param deps - 解析依赖（只需要 cache / market / now）。
+ * @param deps - 解析依赖（cache / market / now / 覆盖台账）。
  * @param intent - 目标 Intent。
  * @param market - 已注册的市场能力。
  * @param completion - latest 的冻结终点。
@@ -201,6 +201,7 @@ export async function intentProgressOf(
     return { seriesTotal: 0, seriesDone: 0, coveragePct: 0 };
   }
   const symbols = unique(await symbolsOfIntent(deps, intent));
+  const coverageDepsOf = coverageDepsReader(deps);
   let seriesTotal = 0;
   let seriesDone = 0;
   let ratioSum = 0;
@@ -225,14 +226,27 @@ export async function intentProgressOf(
           ratioSum += 1;
           continue;
         }
-        const state = deps.cache.seriesState(seriesId);
-        if (state === undefined || state.lastTs <= 0) continue;
-        const span = Math.max(1, to - from);
-        const overlap = Math.max(0, Math.min(to, state.lastTs) - Math.max(from, state.firstTs));
-        const ratio = Math.min(1, overlap / span);
+        /*
+         * 进度必须按**段**算，不能只看水位：稀疏市场（预测市场）的空窗口是
+         * verified-empty，没有数据却已经核实；按水位永远到不了 100%，follow 也
+         * 永远进不了 live。段的口径与任务卡（projectIntent）同一份。
+         */
+        let segments: readonly CoverageSegment[];
+        try {
+          segments = await resolveCoverage(await coverageDepsOf(key), key, { from, to });
+        } catch {
+          continue;
+        }
+        if (segments.length === 0) continue;
+        let covered = 0;
+        let incomplete = false;
+        for (const segment of segments) {
+          if (segment.status === 'missing' || segment.status === 'unknown') incomplete = true;
+          else covered += segment.to - segment.from + 1;
+        }
+        const ratio = Math.min(1, covered / (Math.max(1, to - from) + 1));
         ratioSum += ratio;
-        const tolerance = TF_MS[tf];
-        if (state.firstTs <= from + tolerance && state.lastTs >= to - tolerance) seriesDone += 1;
+        if (!incomplete && ratio >= 1) seriesDone += 1;
       }
     }
   }
