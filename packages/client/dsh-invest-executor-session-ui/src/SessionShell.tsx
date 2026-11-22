@@ -20,6 +20,7 @@ export interface SessionShellProps {
   readonly ui: SessionUiState;
   /** Host-backed activity window; absent for legacy/local surfaces. */
   readonly chatHistory?: import('./ChatView.tsx').ChatHistoryView;
+  readonly chatConversation?: import('./conversation-core/index.ts').ExecutorConversationSnapshot;
   onUi(action: SessionUiAction): void;
   onDecideApproval?(actionId: string, outcome: 'approved' | 'rejected'): void;
   onSubmitTicket?(call: ActionCall): void;
@@ -110,7 +111,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   const activeView = resolveActiveSessionView(tabs, ui.activeView);
   const PluginTab = tabs.find((tab) => tab.id === activeView && tab.component !== undefined)?.component;
   const chat = (
-    <ChatView t={t} view={view} mode={ui.chatMode} onMode={(mode) => onUi({ type: 'set-chat-mode', mode })} selectedAccountIds={ui.selectedAccountIds} {...(props.chatHistory === undefined ? {} : { chatHistory: props.chatHistory })} />
+    <ChatView t={t} view={view} mode={ui.chatMode} onMode={(mode) => onUi({ type: 'set-chat-mode', mode })} selectedAccountIds={ui.selectedAccountIds} {...(props.chatHistory === undefined ? {} : { chatHistory: props.chatHistory })} {...(props.chatConversation === undefined ? {} : { conversation: props.chatConversation })} />
   );
   const body = activeView === 'chat' ? (
     chat

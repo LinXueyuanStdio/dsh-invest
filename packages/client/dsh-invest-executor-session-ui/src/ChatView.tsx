@@ -8,7 +8,8 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 import { executorLabel, executorName, fillSourceLabel, orderStatusLabel } from './labels.ts';
 import type { ChatMode } from './state.ts';
 import { captureChatAnchor, HISTORY_SAMPLE_MS, restoreChatAnchor, shouldPrefetchHistory, type ChatAnchor } from './chat-history-scroll.ts';
-import { buildTurnFolds, isGroupOpen, isTurnOpen, reduceFoldState, stableGroupKeys, type ChatTurnFold, type ChatProcessGroup, type FoldState } from './chat-fold.ts';
+import { buildTurnFolds, isGroupOpen, isTurnOpen, reduceFoldState, stableGroupKeys, type ChatFoldCategory, type ChatTurnFold, type ChatProcessGroup, type FoldState } from './chat-fold.ts';
+import type { ExecutorConversationSnapshot } from './conversation-core/index.ts';
 
 export type ChatTone = 'ok' | 'warn' | 'bad' | 'info' | 'muted';
 
@@ -709,6 +710,8 @@ export interface ChatViewProps {
   readonly selectedAccountIds?: readonly string[];
   /** Host-backed window; absent only for legacy/local surfaces. */
   readonly chatHistory?: ChatHistoryView;
+  /** Conversation-core snapshot; absent only while the page is still booting. */
+  readonly conversation?: ExecutorConversationSnapshot;
 }
 
 function whoLabel(t: Translate, kind: ChatRow['kind']): string {
@@ -844,9 +847,28 @@ function ChatHistoryControl({ t, history, onMore, edgeRef, held }: {
   );
 }
 
-export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory }: ChatViewProps): ReactElement {
+export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory, conversation }: ChatViewProps): ReactElement {
   const remote = chatHistory !== undefined;
-  const rows = buildChatRows(view, t, selectedAccountIds, chatHistory?.activity ?? view.activity);
+  const legacyRows = buildChatRows(view, t, selectedAccountIds, chatHistory?.activity ?? view.activity);
+  const nodeRows = new Map<string, ChatRow>();
+  const conversationRows: ChatRow[] = [];
+  if (conversation !== undefined) {
+    for (const node of conversation.nodes.values()) {
+      const built = buildChatRows(view, t, selectedAccountIds, node.events);
+      const candidate = node.kind === 'turn-process'
+        ? built.find((row) => row.kind === 'turn')
+        : built.find((row) => row.kind !== 'approval' && row.id !== 'session-status');
+      if (candidate === undefined) continue;
+      const row: ChatRow = { ...candidate, ...(node.turn === undefined ? {} : { turnKey: String(node.turn) }) };
+      nodeRows.set(node.key, row);
+      conversationRows.push(row);
+    }
+    const extras = buildChatRows(view, t, selectedAccountIds, [])
+      .filter((row) => row.kind === 'approval' || row.id === 'session-status');
+    conversationRows.push(...extras);
+    conversationRows.sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
+  }
+  const rows = conversation !== undefined && conversationRows.length > 0 ? conversationRows : legacyRows;
   const [unread, setUnread] = useState(0);
   const pointerHeld = useRef(false);
   const historyTimer = useRef<number | null>(null);
@@ -881,7 +903,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   }, [mode, pageSize, accountKey, remote]);
   const visible = remote ? rows : rows.slice(-visibleCount);
   const lastVisibleId = visible.at(-1)?.id;
-  const turnOutline = view.turns ?? [];
+  const turnOutline = conversation?.turns ?? view.turns ?? [];
   const jumpToTurn = async (turn: number, anchorSeq: number): Promise<void> => {
     const node = scroll.current;
     if (node === null) return;
@@ -1014,8 +1036,25 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const [foldState, setFoldState] = useState<FoldState>({ turns: {}, groups: {} });
   const [closingTurns, setClosingTurns] = useState<ReadonlySet<string>>(new Set());
   const lastFocused = useRef<Element | null>(null);
-  const annotated = annotateTurnKeys(visible);
-  const folds = buildTurnFolds(annotated, mode);
+  const annotated = conversation !== undefined ? [...visible] : annotateTurnKeys(visible);
+  const conversationFolds: ChatTurnFold[] = conversation === undefined ? [] : conversation.groups.turns.flatMap((turn) => {
+    const controlKey = turn.controlKey;
+    const control = controlKey === null ? undefined : nodeRows.get(controlKey);
+    if (control === undefined) return [];
+    const groups: ChatProcessGroup[] = turn.groups.map((group) => ({
+      key: group.key,
+      rows: group.members.flatMap((key) => { const row = nodeRows.get(key); return row === undefined ? [] : [row]; }),
+      categories: group.categories.map((entry) => ({ category: entry.kind as ChatFoldCategory, count: entry.count })),
+    })).filter((group) => group.rows.length > 0);
+    return [{
+      key: `turn:${turn.turn}`,
+      turnKey: String(turn.turn),
+      control,
+      closed: mode === 'detailed' ? false : turn.closed,
+      groups,
+    }];
+  });
+  const folds = conversation !== undefined ? conversationFolds : buildTurnFolds(annotated, mode);
   const foldSignature = folds.map((fold) => `${fold.turnKey}:${fold.groups.map((group) => group.rows.map((row) => row.id).join(',')).join('|')}`).join(';');
   const previousFolds = useRef<readonly ChatTurnFold[]>([]);
   useEffect(() => {

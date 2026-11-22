@@ -28,9 +28,10 @@ export function tickSeqByAnchor(turns: readonly ExecutorTurnView[]): ReadonlyMap
 export function identityOf(
   event: ActivityEventView,
   tickSeqByAnchorSeq: ReadonlyMap<number, number>,
+  inheritedTurn?: number,
 ): { readonly key: string; readonly kind: import('./types.ts').ExecutorChatNodeKind; readonly turn?: number; readonly step?: number } {
   const data = objectOf(event.data) ?? {};
-  const turn = number(data['turn']);
+  const turn = number(data['turn']) ?? inheritedTurn;
   const step = number(data['step']);
   switch (event.type) {
     case 'clock/tick': {

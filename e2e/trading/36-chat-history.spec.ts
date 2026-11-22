@@ -26,8 +26,9 @@ test.describe('US-36 对话历史分页与折叠', () => {
       const turn = Math.min(6, Math.ceil((seq - 2) / 20));
       if ((seq - 3) % 20 === 0) return { type: 'turn/start', data: { turn, cause: 'schedule' } };
       if ((seq - 2) % 20 === 0) return { type: 'turn/end', data: { turn, reason: 'completed' } };
-      if (seq === 4) return action(turn);
-      if (seq === 5) return { type: 'risk/assess', data: { actionId: `e2e-history-act-${turn}`, verdict: 'ask', policy: 'human-approval', reason: '超过本会话单笔上限' } };
+      if (seq === 4) return { type: 'step/start', data: { turn, step: 1 } };
+      if (seq === 5) return action(turn);
+      if (seq === 6) return { type: 'risk/assess', data: { actionId: `e2e-history-act-${turn}`, verdict: 'ask', policy: 'human-approval', reason: '超过本会话单笔上限' } };
       if (seq === 24) return action(turn);
       if (seq === 25) return { type: 'order/intent', data: { clientOrderId: 'e2e-history-c1', executorId: account.executorId, accountId: account.accountId, mode: account.mode, instrument: account.instrument, side: 'buy', orderType: 'limit', qty: '0.01', price: '100', status: 'intent' } };
       if (seq === 26) return { type: 'fill/fill', data: { fillId: 'e2e-history-f1', clientOrderId: 'e2e-history-c1', executorId: account.executorId, accountId: account.accountId, mode: account.mode, instrument: account.instrument, side: 'buy', qty: '0.01', price: '100', fee: '0.01', source: 'session' } };
