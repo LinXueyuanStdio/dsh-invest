@@ -120,7 +120,13 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
 
   useEffect(() => {
     if (view === undefined) return;
-    conversationController.replace(journalSnapshot.entries, view.turns ?? []);
+    conversationController.replace(journalSnapshot.entries, view.turns ?? [], {
+      executorSessionId: view.executorSessionId,
+      status: view.status,
+      clock: view.clock,
+      approvals: view.approvals,
+      accounts: view.accounts,
+    });
   }, [conversationController, journalSnapshot.entries, view]);
 
   /* 主视图走 SSE；这个 3s 心跳只刷新权益/统计这类小接口。 */
