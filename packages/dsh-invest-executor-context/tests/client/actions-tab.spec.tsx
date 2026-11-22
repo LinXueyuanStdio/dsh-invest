@@ -25,6 +25,11 @@ const CATALOG = {
       name: 'page.screenshot', side: 'client', title: '截图',
       args: { type: 'object' }, idempotency: 'pure',
     },
+    {
+      name: 'executor.submit', side: 'host', class: 'display', title: '提交一个执行会话 action',
+      args: { type: 'object', required: ['executorSessionId', 'name', 'target'], properties: { executorSessionId: { type: 'string' }, name: { type: 'string' }, target: { type: 'object' } } },
+      idempotency: 'mutable',
+    },
   ],
 };
 
@@ -89,8 +94,14 @@ describe('动作页签', () => {
     expect(tree.query('[data-compose-action="order.place"]')).not.toBeNull();
     expect(tree.query('[data-compose-action="session.status"]')).not.toBeNull();
     expect(tree.query('[data-catalog-row="chart.run_script"]')).not.toBeNull();
+    expect(tree.query('[data-catalog-row="executor.submit"]')).not.toBeNull();
     expect(tree.query('[data-client-action="page.screenshot"]')).not.toBeNull();
     expect(tree.query('[data-ready-path]')?.textContent).toContain('chart');
+    expect(tree.query('[data-section="stats"]')).not.toBeNull();
+    expect(tree.query('[data-section="events"]')).not.toBeNull();
+    expect(tree.text()).toContain('数据统计');
+    expect(tree.text()).toContain('上下文事件');
+    expect(tree.query('[data-catalog-group]')).toBeNull();
     expect(tree.query('[data-trace="order.place"]')?.getAttribute('data-outcome')).toBe('rejected');
     expect(tree.query('[data-trace="page.screenshot"]')?.getAttribute('data-outcome')).toBe('failed');
     expect(tree.text()).toContain('未完成');

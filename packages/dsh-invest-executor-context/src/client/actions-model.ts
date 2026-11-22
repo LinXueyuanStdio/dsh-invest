@@ -7,6 +7,7 @@
 
 import type { ActionView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ActionCatalogEntry, ActionTrace } from './action-catalog.ts';
+import { dynamicsRows, type DynamicsRow } from './model.ts';
 
 /** 一组 Compose 动作（同一个 executor，或 compose 级）。 */
 export interface ComposeActionGroup {
@@ -174,6 +175,90 @@ export function catalogGroups(actions: readonly ActionCatalogEntry[]): readonly 
     else rows.push(action);
   }
   return [...groups].map(([id, rows]) => ({ id, actions: rows }));
+}
+
+/** 目录构成统计。 */
+export interface ActionStats {
+  readonly total: number;
+  readonly host: number;
+  readonly client: number;
+  readonly classes: readonly { readonly key: string; readonly count: number }[];
+}
+
+/**
+ * 目录构成：宿主/客户端与执行类计数。
+ * @param actions - 目录项。
+ * @returns 统计。
+ */
+export function actionStatsOf(actions: readonly ActionCatalogEntry[]): ActionStats {
+  const classes = new Map<string, number>();
+  let host = 0;
+  let client = 0;
+  for (const action of actions) {
+    if (action.side === 'host') host += 1;
+    else client += 1;
+    const key = action.class ?? 'unknown';
+    classes.set(key, (classes.get(key) ?? 0) + 1);
+  }
+  return {
+    total: actions.length,
+    host,
+    client,
+    classes: [...classes].map(([key, count]) => ({ key, count })),
+  };
+}
+
+/** 调用统计。 */
+export interface TraceStats {
+  readonly total: number;
+  readonly ok: number;
+  readonly rejected: number;
+  readonly failed: number;
+  readonly averageMs: number;
+  readonly maxMs: number;
+  readonly last: readonly number[];
+}
+
+/**
+ * 调用结果与耗时统计。
+ * @param traces - 新到旧。
+ * @returns 统计；没有调用时全是 0。
+ */
+export function traceStatsOf(traces: readonly ActionTrace[]): TraceStats {
+  let ok = 0;
+  let rejected = 0;
+  let failed = 0;
+  let sum = 0;
+  let max = 0;
+  for (const trace of traces) {
+    if (trace.outcome === 'ok') ok += 1;
+    else if (trace.outcome === 'rejected') rejected += 1;
+    else failed += 1;
+    sum += trace.ms;
+    max = Math.max(max, trace.ms);
+  }
+  return {
+    total: traces.length,
+    ok,
+    rejected,
+    failed,
+    averageMs: traces.length === 0 ? 0 : Math.round(sum / traces.length),
+    maxMs: max,
+    last: traces.slice(0, 12).map((trace) => trace.ms),
+  };
+}
+
+/**
+ * 本会话上下文事件：只取 action/session/error/reconcile，避开交易动态的订单/成交流水。
+ * @param view - 会话视图。
+ * @param limit - 最多几条。
+ * @returns 新到旧的事件行。
+ */
+export function contextEventsOf(view: ExecutorSessionView, limit = 6): readonly DynamicsRow[] {
+  if (!Array.isArray(view.activity) || view.activity.length === 0) return [];
+  return dynamicsRows(view, [], 80).rows
+    .filter((row) => row.kind === 'action' || row.kind === 'session' || row.kind === 'error' || row.kind === 'reconcile')
+    .slice(0, limit);
 }
 
 /**
