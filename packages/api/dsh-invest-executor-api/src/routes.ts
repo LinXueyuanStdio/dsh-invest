@@ -1,5 +1,5 @@
 import type { ActionCall } from 'dsh-invest-executor';
-import type { ExecutorSessionApi, ExecutorViewEvent } from './api.ts';
+import type { ExecutorSessionApi } from './api.ts';
 import type { ExecutorHistoryRequest } from './history.ts';
 import { ExecutorApiError } from './view.ts';
 
@@ -27,6 +27,7 @@ export const EXECUTOR_SESSION_ROUTES = {
   actions: '/dsh-invest/executor-sessions/:id/actions',
   stream: '/dsh-invest/executor-sessions/:id/stream',
   history: '/dsh-invest/executor-sessions/:id/history',
+  journal: '/dsh-invest/executor-sessions/:id/journal',
 } as const;
 
 const PREFIX = '/dsh-invest/executor-sessions/';
@@ -39,7 +40,7 @@ function plain(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function routeOf(path: string): { id: string; kind: 'snapshot' | 'actions' | 'stream' | 'history'; query: string } | undefined {
+function routeOf(path: string): { id: string; kind: 'snapshot' | 'actions' | 'stream' | 'history' | 'journal'; query: string } | undefined {
   if (!path.startsWith(PREFIX)) return undefined;
   const [rest = '', query = ''] = path.slice(PREFIX.length).split('?', 2);
   const parts = rest.split('/');
@@ -49,6 +50,7 @@ function routeOf(path: string): { id: string; kind: 'snapshot' | 'actions' | 'st
   if (parts.length === 2 && parts[1] === 'actions') return { id, kind: 'actions', query };
   if (parts.length === 2 && parts[1] === 'stream') return { id, kind: 'stream', query };
   if (parts.length === 2 && parts[1] === 'history') return { id, kind: 'history', query };
+  if (parts.length === 2 && parts[1] === 'journal') return { id, kind: 'journal', query };
   return undefined;
 }
 
@@ -167,13 +169,19 @@ export function createExecutorSessionRoutes(
         throw error;
       }
     }
-    if (route.kind === 'stream') {
+    if (route.kind === 'stream' || route.kind === 'journal') {
       const fromSeq = fromSeqOf(route.query);
       if (fromSeq === undefined && new URLSearchParams(route.query).has('fromSeq')) {
         return fail(400, 'bad-from-seq', 'fromSeq must be a non-negative integer');
       }
       try {
-        return { ok: true, status: 200, stream: toSseFrames(api.eventStream(route.id, fromSeq)) };
+        return {
+          ok: true,
+          status: 200,
+          stream: toSseFrames<unknown>(route.kind === 'journal'
+            ? api.journal(route.id, fromSeq)
+            : api.eventStream(route.id, fromSeq)),
+        };
       } catch (error) {
         if (error instanceof ExecutorApiError) return fail(error.code === 'not-found' ? 404 : 400, error.code, error.message);
         throw error;
@@ -228,7 +236,7 @@ export function registerExecutorSessionRoutes(registrar: ExecutorRouteRegistrar,
     return reply.ok && 'body' in reply ? reply.body : reply;
   });
   const disposeStream = registrar.stream(EXECUTOR_SESSION_ROUTES.stream, ({ params, fromSeq }) =>
-    toSseFrames(api.eventStream(params['id'] ?? '', fromSeq)));
+    toSseFrames<unknown>(api.eventStream(params['id'] ?? '', fromSeq)));
   return () => {
     disposeList();
     disposeCreate();
@@ -239,8 +247,9 @@ export function registerExecutorSessionRoutes(registrar: ExecutorRouteRegistrar,
   };
 }
 
-export async function* toSseFrames(events: AsyncIterable<ExecutorViewEvent>): AsyncIterable<string> {
+export async function* toSseFrames<T>(events: AsyncIterable<T>): AsyncIterable<string> {
   for await (const event of events) {
-    yield `id: ${String(event.seq)}\ndata: ${JSON.stringify(event)}\n\n`;
+    const seq = typeof event === 'object' && event !== null && 'seq' in event ? (event as { seq: number }).seq : '';
+    yield `id: ${String(seq)}\ndata: ${JSON.stringify(event)}\n\n`;
   }
 }
