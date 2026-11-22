@@ -3,7 +3,7 @@
  * 用 JSONL 会话直接补事件，不依赖下单/时钟推进。
  */
 import { expect, test } from '@playwright/test';
-import { appendJsonlSessionEvents, openTrading, readJsonlSessionHeader, seedJsonlSession } from './helpers.ts';
+import { appendJsonlSessionEvents, openSeededExecutorSession, openTrading, readJsonlSessionHeader, seedJsonlSession } from './helpers.ts';
 
 test.describe.configure({ retries: 0 });
 
@@ -38,13 +38,7 @@ test.describe('US-36 对话历史分页与折叠', () => {
     // The 60th event is seq 61; keep the final turn closed.
     await appendJsonlSessionEvents(seeded.executorSessionId, events);
 
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await openTrading(page);
-    const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar button');
-    if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
-    await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
-    await page.locator(`[data-testid="strategy-row-${seeded.strategyId}"] .dsh-invest-strategy-expand`).click();
-    await page.getByTestId(`session-open-${seeded.executorSessionId}`).click({ timeout: 20_000 });
+    await openSeededExecutorSession(page, seeded);
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
     const history = shell.locator('[data-chat-history]');

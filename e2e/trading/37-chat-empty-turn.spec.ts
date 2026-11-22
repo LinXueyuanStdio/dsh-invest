@@ -1,6 +1,6 @@
 /** US-37：空 tick 的 Turn 也必须有自己的 header/group/process mini rows。 */
 import { expect, test } from '@playwright/test';
-import { appendJsonlSessionEvents, openTrading, seedJsonlSession } from './helpers.ts';
+import { appendJsonlSessionEvents, openSeededExecutorSession, openTrading, seedJsonlSession } from './helpers.ts';
 
 test.describe.configure({ retries: 0 });
 
@@ -21,13 +21,7 @@ test.describe('US-37 空 tick Turn', () => {
     ];
     await appendJsonlSessionEvents(seeded.executorSessionId, events);
 
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await openTrading(page);
-    const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar button');
-    if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
-    await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
-    await page.locator(`[data-testid="strategy-row-${seeded.strategyId}"] .dsh-invest-strategy-expand`).click();
-    await page.getByTestId(`session-open-${seeded.executorSessionId}`).click({ timeout: 20_000 });
+    await openSeededExecutorSession(page, seeded);
     const shell = page.locator('[data-session-shell]');
     await expect(shell).toBeVisible({ timeout: 25_000 });
     await expect(shell.locator('[data-chat-turn-nav]')).toBeVisible();
