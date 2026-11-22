@@ -183,7 +183,14 @@ test.describe('US-DL2 执行器数据的全形状下载', () => {
         // 立即核对「提交的就是我填的」：日期/周期/标的由 host 冻结在 Intent 里。
         expect(facts.tfs.length).toBeGreaterThan(0);
         // 提交的就是我选的那几只：少一只等于这条用例没测到「多标的」。
-        expect(facts.selector.symbols.length).toBe(spec.selector === 'rank' ? (spec.rank ?? 20) : useSymbols.length);
+        // rank 解析到的数量取决于目录里可交易的标的数（每个市场不同）；这里只
+        // 钉「非空且不超过请求数」。binance rank 100 的精确 100 由 03-rank-api 钉。
+        if (spec.selector === 'rank') {
+          expect(facts.selector.symbols.length).toBeGreaterThan(0);
+          expect(facts.selector.symbols.length).toBeLessThanOrEqual(spec.rank ?? 20);
+        } else {
+          expect(facts.selector.symbols.length).toBe(useSymbols.length);
+        }
         submitted.push({ market: config.installation, c: { ...spec, symbols: useSymbols }, id, symbols: facts.selector.symbols, tfs: facts.tfs });
         console.info(`[dl2] ${config.installation} ${spec.id} -> ${id} (${facts.selector.symbols.length} symbols × ${facts.tfs.join('+')})`);
       }
