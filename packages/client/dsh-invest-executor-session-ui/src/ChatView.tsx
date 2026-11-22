@@ -856,7 +856,24 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   const nodeRows = new Map<string, ChatRow>();
   const conversationRows: ChatRow[] = [];
   if (conversation !== undefined) {
+    const extras = buildChatRows(view, t, selectedAccountIds, []);
+    const sessionExtra = extras.find((row) => row.id === 'session-status');
+    const approvalExtras = new Map(extras.filter((row) => row.kind === 'approval').map((row) => [row.actionId ?? '', row]));
+    const usedExtras = new Set<string>();
     for (const node of conversation.nodes.values()) {
+      if (node.source === 'projection') {
+        if (node.projection?.kind === 'session' && sessionExtra !== undefined) {
+          usedExtras.add(sessionExtra.id);
+          conversationRows.push(sessionExtra);
+        } else if (node.projection?.kind === 'approval') {
+          const row = approvalExtras.get(node.projection.approval.actionId);
+          if (row !== undefined) {
+            usedExtras.add(row.id);
+            conversationRows.push(row);
+          }
+        }
+        continue;
+      }
       const built = buildChatRows(view, t, selectedAccountIds, node.events);
       const candidate = node.kind === 'turn-process'
         ? built.find((row) => row.kind === 'turn')
@@ -886,9 +903,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       nodeRows.set(node.key, row);
       conversationRows.push(row);
     }
-    const extras = buildChatRows(view, t, selectedAccountIds, [])
-      .filter((row) => row.kind === 'approval' || row.id === 'session-status');
-    conversationRows.push(...extras);
+    conversationRows.push(...extras.filter((row) => !usedExtras.has(row.id) && (row.kind === 'approval' || row.id === 'session-status')));
     conversationRows.sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
   }
   const rows = conversation !== undefined && conversationRows.length > 0 ? conversationRows : legacyRows;

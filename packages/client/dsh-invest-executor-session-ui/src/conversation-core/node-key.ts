@@ -29,14 +29,20 @@ export function identityOf(
   event: ActivityEventView,
   tickSeqByAnchorSeq: ReadonlyMap<number, number>,
   inheritedTurn?: number,
+  boundaryTicks: ReadonlySet<number> = new Set(tickSeqByAnchorSeq.keys()),
 ): { readonly key: string; readonly kind: import('./types.ts').ExecutorChatNodeKind; readonly turn?: number; readonly step?: number } {
   const data = objectOf(event.data) ?? {};
   const turn = number(data['turn']) ?? inheritedTurn;
   const step = number(data['step']);
   switch (event.type) {
     case 'clock/tick': {
-      const tickSeq = tickSeqByAnchorSeq.get(event.seq);
-      return { key: tickSeq === undefined ? `tick:seq:${event.seq}` : `tick:${tickSeq}`, kind: 'clock-tick', ...(turn === undefined ? {} : { turn }) };
+      if (boundaryTicks.has(event.seq)) {
+        const tickSeq = tickSeqByAnchorSeq.get(event.seq);
+        return { key: tickSeq === undefined ? `tick:seq:${event.seq}` : `tick:${tickSeq}`, kind: 'clock-tick', ...(turn === undefined ? {} : { turn }) };
+      }
+      // Only the tick immediately before turn/start is the Turn boundary; ticks
+      // inside an open Turn are process rows and belong to its group.
+      return { key: `clock:${event.seq}`, kind: 'system', ...(turn === undefined ? {} : { turn }) };
     }
     case 'turn/start':
     case 'turn/end':
