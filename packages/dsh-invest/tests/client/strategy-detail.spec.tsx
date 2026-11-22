@@ -4,6 +4,7 @@ import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
 import type { ExecutorSessionSummary } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
+import { setUiWorkspace } from '../../src/client/navigation.ts';
 
 /** 字典在这里是恒等式:断言看到的是 key,所以「有没有说」比「说得美不美」更清楚。 */
 const t = (key: string, params?: Record<string, string | number>): string =>
@@ -737,4 +738,17 @@ test('Runs 表点击 JSONL 会话时走页面栈入口', async () => {
   await flush(() => { (view.query('[data-testid="detail-session-r1"]') as HTMLButtonElement).click(); });
   expect(onOpenJsonlExecutorSession).toHaveBeenCalledWith('r1', 'Executor Session 1');
   view.unmount();
+});
+
+test('Runs 表的已关联会话可直接跳到 agent session', async () => {
+  const openSession = vi.fn();
+  setUiWorkspace({ openSession });
+  try {
+    const view = detail();
+    await flush(() => { (view.query('[data-testid="detail-session-agent-r1"]') as HTMLButtonElement).click(); });
+    expect(openSession).toHaveBeenCalledWith('sess-1');
+    view.unmount();
+  } finally {
+    setUiWorkspace(undefined);
+  }
 });

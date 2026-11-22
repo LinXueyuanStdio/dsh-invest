@@ -20,6 +20,7 @@ import {
 import { accountIdOfExecutorSession, executionModeOf, riskLimitsOf, type ExecutorSessionStatus, type ExecutorSessionSummary, type StrategyFileEntry } from '../../shared/trading/index.ts';
 import { pluralKey, type Translate } from '../i18n.ts';
 import { listExecutorSessions } from '../executor-session-api.ts';
+import { getOpenSession } from '../navigation.ts';
 import { latestExecutorSessionOf, type StrategyView } from '../trading-workspace.ts';
 import type { TradingApi } from '../trading-api.ts';
 import { durationOf, formatDate, formatMoney, formatPct, formatSignedMoney, pnlTone, sourceLabel } from '../trading-format.ts';
@@ -568,7 +569,21 @@ export function StrategyDetail({
                     ) : null}
                     {columnOn('orders') ? <td data-col="orders">{summary === undefined ? MISSING : summary.orders}</td> : null}
                     {columnOn('trades') ? <td data-col="trades">{summary === undefined ? MISSING : summary.trades}</td> : null}
-                    {columnOn('session') ? <td data-col="session">{executorSession.sessionId === '' ? MISSING : t('trading.agent.attached')}</td> : null}
+                    {columnOn('session') ? (
+                      <td data-col="session">
+                        {executorSession.sessionId === '' ? MISSING : (
+                          <button
+                            type="button"
+                            className="dsh-invest-strategy-link"
+                            data-testid={`detail-session-agent-${executorSession.id}`}
+                            title={t('trading.agent.otherHint')}
+                            onClick={(event) => { event.stopPropagation(); getOpenSession()?.(executorSession.sessionId); }}
+                          >
+                            {t('trading.agent.attached')}
+                          </button>
+                        )}
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })}

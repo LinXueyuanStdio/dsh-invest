@@ -109,6 +109,8 @@ export interface SessionHeaderProps {
   onBack?(): void;
   /** Header 的第二段（当前是 tablist）；title 行与 tabs 共用一条底边线。 */
   readonly children?: ReactNode;
+  /** 点击已 link 的 agent session：交给宿主切到那条会话。 */
+  onOpenAgentSession?(): void;
 }
 
 function sessionDigest(t: Translate, view: ExecutorSessionView): string {
@@ -155,7 +157,7 @@ function statusBadge(t: Translate, view: ExecutorSessionView): string {
   return t('executor.header.status.stopped');
 }
 
-export function SessionHeader({ t = LOCAL_TRANSLATE, view, ui, onUi, onBack, children }: SessionHeaderProps): ReactElement {
+export function SessionHeader({ t = LOCAL_TRANSLATE, view, ui, onUi, onBack, children, onOpenAgentSession }: SessionHeaderProps): ReactElement {
   const [copied, setCopied] = useState(false);
   const onCopy = (): void => {
     const clipboard = navigator.clipboard;
@@ -194,9 +196,24 @@ export function SessionHeader({ t = LOCAL_TRANSLATE, view, ui, onUi, onBack, chi
           onToggle={(id) => onUi({ type: 'toggle-account', id })}
           onAll={() => onUi({ type: 'select-all-accounts' })}
         />
-        <span className="dsh-invest-executor-session-status" data-session-status={view.status} data-link-status={view.link?.status}>
-          {statusBadge(t, view)}
-        </span>
+        {onOpenAgentSession === undefined || view.link?.sessionId === undefined ? (
+          <span className="dsh-invest-executor-session-status" data-session-status={view.status} data-link-status={view.link?.status}>
+            {statusBadge(t, view)}
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="dsh-invest-executor-session-status dsh-invest-executor-session-status-link"
+            data-session-status={view.status}
+            data-link-status={view.link?.status}
+            data-session-agent-link={view.link.sessionId}
+            title={t('executor.header.openAgent')}
+            aria-label={t('executor.header.openAgent')}
+            onClick={onOpenAgentSession}
+          >
+            {statusBadge(t, view)}
+          </button>
+        )}
         <span className="dsh-invest-executor-session-header-actions">
           <button
             className="dsh-invest-executor-session-header-action"

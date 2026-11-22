@@ -27,6 +27,7 @@ export interface ExecutorSessionSurfaceProps {
   readonly equityCard?: ReactNode;
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;
+  onOpenAgentSession?(): void;
   loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onBrowsePlugins?(): void;
