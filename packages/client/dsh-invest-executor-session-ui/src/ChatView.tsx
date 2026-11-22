@@ -53,6 +53,8 @@ export interface ChatRow {
   readonly turnClosed?: boolean;
   /** turn/end 的 reason；error/aborted/interrupted 不允许整轮折叠。 */
   readonly turnReason?: string;
+  /** Tick boundary rendered as the Turn header (not the fold control). */
+  readonly turnHeader?: boolean;
   /** 订单生命周期里的阶段类型：订单事件 / 成交事件。 */
   readonly orderKind?: 'order' | 'fill';
   readonly fill?: ChatFill;
@@ -859,6 +861,26 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         ? built.find((row) => row.kind === 'turn')
         : built.find((row) => row.kind !== 'approval' && row.id !== 'session-status');
       if (candidate === undefined) continue;
+      if (node.kind === 'clock-tick') {
+        const turn = conversation.turns.find((entry) => entry.anchorSeq === node.anchorSeq);
+        if (turn !== undefined) {
+          const row: ChatRow = {
+            ...candidate,
+            id: `turn-header:${turn.turn}`,
+            kind: 'turn',
+            title: t('executor.chat.turn.start', { turn: turn.turn }),
+            turnKey: String(turn.turn),
+            turnHeader: true,
+            meta: [
+              new Date(turn.time).toLocaleTimeString(dateLocale(t), { hour: '2-digit', minute: '2-digit', hour12: false }),
+              turn.tickSeq === null ? '' : `#${String(turn.tickSeq)}`,
+            ].filter((value) => value !== ''),
+          };
+          nodeRows.set(node.key, row);
+          conversationRows.push(row);
+          continue;
+        }
+      }
       const row: ChatRow = { ...candidate, ...(node.turn === undefined ? {} : { turnKey: String(node.turn) }) };
       nodeRows.set(node.key, row);
       conversationRows.push(row);
@@ -1152,6 +1174,17 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     const renderedGroups = new Set<string>();
     const elements: ReactElement[] = [];
     for (const row of annotated) {
+      if (row.turnHeader === true) {
+        elements.push(
+          <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-header>
+            <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
+              <span>{row.title}</span>
+              {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
+            </div>
+          </div>,
+        );
+        continue;
+      }
       const first = groupByFirst.get(row.id);
       if (first !== undefined) {
         const closing = closingTurns.has(first.fold.key);
