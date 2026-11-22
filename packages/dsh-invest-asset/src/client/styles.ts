@@ -16,8 +16,8 @@ export const ASSET_CSS = `
    * 涨=红、跌=绿,与自选/K 线的中文口径一致;分不清方向时用 --asset-muted。
    * 颜色只作为**语义**给类用,数据本身不带方向假设。
    */
-  --asset-up: var(--dsw-alias-state-error-primary, #f6465d);
-  --asset-down: var(--dsw-alias-state-success-primary, #0ecb81);
+  --asset-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
+  --asset-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
   --asset-muted: var(--dsw-alias-label-tertiary, #8a8f98);
   --asset-border: var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.22));
   --asset-bg: var(--dsw-alias-bg-base, transparent);

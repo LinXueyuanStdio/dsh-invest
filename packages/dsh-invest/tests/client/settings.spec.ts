@@ -19,7 +19,7 @@ describe('prefsOf', () => {
   test('认全 PREF_FIELDS 里的每一个字段(与 host schema 的运行时耦合)', () => {
     // 这条断言是「两边字段名一致」的客户端一侧。改名漏改一边时,这里或
     // tests/host/config.spec.ts 会红 —— 而不是线上表现成「点了没反应」。
-    const recognisable = { panelSwitch: 'ask', pinToSidebar: false } as const;
+    const recognisable = { panelSwitch: 'ask', pinToSidebar: false, colorScheme: 'intl' } as const;
     expect(Object.keys(recognisable).sort()).toEqual([...PREF_FIELDS].sort());
     expect(prefsOf(recognisable)).toEqual(recognisable);
   });
@@ -33,6 +33,10 @@ describe('prefsOf', () => {
     // 开关只认布尔:字符串 'false' 是过期/手改的值,退回默认而不是当成关闭。
     expect(prefsOf({ pinToSidebar: 'false' })).toEqual({});
     expect(prefsOf({ pinToSidebar: 0 })).toEqual({});
+    expect(prefsOf({ colorScheme: 'cn' })).toEqual({ colorScheme: 'cn' });
+    expect(prefsOf({ colorScheme: 'intl' })).toEqual({ colorScheme: 'intl' });
+    expect(prefsOf({ colorScheme: 'jp' })).toEqual({});
+    expect(prefsOf({ colorScheme: true })).toEqual({});
   });
 
   test('非对象一律返回空(畸形分段不该抛错)', () => {
@@ -52,9 +56,10 @@ describe('createInvestSettings', () => {
     expect(store.getSnapshot()).toEqual({ ...DEFAULT_PREFS, status: 'loading', writable: false });
   });
 
-  test('默认是 switch(不打断 agent 的链路),左栏入口默认固定', () => {
+  test('默认是 switch(不打断 agent 的链路),左栏入口默认固定,配色默认红涨绿跌', () => {
     expect(DEFAULT_PREFS.panelSwitch).toBe('switch');
     expect(DEFAULT_PREFS.pinToSidebar).toBe(true);
+    expect(DEFAULT_PREFS.colorScheme).toBe('cn');
   });
 
   test('attach 后同步宿主分段', () => {
@@ -65,6 +70,7 @@ describe('createInvestSettings', () => {
     expect(store.getSnapshot()).toEqual({
       panelSwitch: 'ask',
       pinToSidebar: false,
+      colorScheme: 'cn',
       status: 'ready',
       writable: true,
     });

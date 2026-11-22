@@ -341,6 +341,17 @@ export function makeSettingsCard(
         ) : null}
         <section className="dsh-invest-pref-section">
           <PrefChoice
+            label={kit.t('settings.colorScheme')}
+            hint={kit.t('settings.colorSchemeHint')}
+            value={prefs.colorScheme}
+            options={[
+              { value: 'cn', label: kit.t('settings.colorSchemeCn') },
+              { value: 'intl', label: kit.t('settings.colorSchemeIntl') },
+            ]}
+            disabled={disabled}
+            onChange={(next) => { settings.set('colorScheme', next); }}
+          />
+          <PrefChoice
             label={kit.t('settings.panelSwitch')}
             hint={kit.t('settings.panelSwitchHint')}
             value={prefs.panelSwitch}

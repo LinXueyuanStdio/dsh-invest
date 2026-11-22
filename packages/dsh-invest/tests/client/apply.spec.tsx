@@ -143,9 +143,9 @@ describe('服务到达时序', () => {
      * + Connection 的 WS 载体(桌面端 origin/认证;缺席时退回同源 URL)。
      * 这些都必须是**可选**依赖:一个都没有时界面照常起得来。
      */
-    // 侧栏、语言、设置、窗口层、左栏、引导基础面、引导草稿面、插件页的 layout 座位，
-    // 以及板式开关的 remote。
-    expect(ctx.pendingCount()).toBe(10);
+    // 侧栏、语言、设置、窗口层、左栏、引导基础面、引导草稿面、插件页的 layout 座位、
+    // 板式开关的 remote、湖目录的 remote.session（File 管理器）、插件行开关的 remote。
+    expect(ctx.pendingCount()).toBe(12);
   });
 
   test('ctx.inject 不可用时直接返回,不抛错(只是没有 tab)', () => {
@@ -404,7 +404,7 @@ describe('设置卡片', () => {
     expect(ctx.slots.optionsOfKey('plugins.bundle.config', NAMESPACE)).toBeUndefined();
   });
 
-  test('卡片渲染出行为下拉与左栏固定开关,并能把选择写回宿主', async () => {
+  test('卡片渲染出涨跌配色、行为下拉与左栏固定开关,并能把选择写回宿主', async () => {
     const ctx = new TestCtx();
     apply(ctx);
     ctx.provide('sidebarRightTabs', makeTabs());
@@ -418,14 +418,22 @@ describe('设置卡片', () => {
     expect(view?.text()).toContain(DICT_EN['settings.appliesNow']);
     // 枚举偏好是宿主原语的下拉(Menu + Button),不再是浏览器原生 select。
     expect(view?.queryAll('select')).toHaveLength(0);
-    const trigger = view?.query('[aria-haspopup="menu"]') as HTMLButtonElement | null;
-    expect(trigger).not.toBeNull();
+    const triggers = view?.queryAll('[aria-haspopup="menu"]') as HTMLButtonElement[] | undefined;
+    expect(triggers).toHaveLength(2);
+    const trigger = triggers!.find((one) =>
+      one.getAttribute('aria-label')?.startsWith(`${DICT_EN['settings.panelSwitch']}:`))!;
+    const schemeTrigger = triggers!.find((one) =>
+      one.getAttribute('aria-label')?.startsWith(`${DICT_EN['settings.colorScheme']}:`))!;
     // 可访问名称带上当前取值:按钮上只有「Switch」时离开这一行就不知道在改什么。
-    expect(trigger?.getAttribute('aria-label')).toBe(
+    expect(trigger.getAttribute('aria-label')).toBe(
       `${DICT_EN['settings.panelSwitch']}:${DICT_EN['settings.panelSwitchSwitch']}`,
     );
-    expect(trigger?.getAttribute('aria-expanded')).toBe('false');
-    expect(trigger?.disabled).toBe(false);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(trigger.disabled).toBe(false);
+    // 默认红涨绿跌,按钮上画的就是这一项。
+    expect(schemeTrigger.getAttribute('aria-label')).toBe(
+      `${DICT_EN['settings.colorScheme']}:${DICT_EN['settings.colorSchemeCn']}`,
+    );
 
     // 布尔偏好是宿主原语里的 switch(role=switch)。
     const toggles = view?.queryAll('[role="switch"]') ?? [];
@@ -433,8 +441,19 @@ describe('设置卡片', () => {
     expect(toggles[0]?.getAttribute('aria-label')).toBe(DICT_EN['settings.pinToSidebar']);
     expect(toggles[0]?.getAttribute('aria-checked')).toBe('true');
 
-    // 打开下拉:两项,当前项被标成选中。
-    await flush(() => { trigger!.click(); });
+    // 打开涨跌配色下拉:两项,当前项被标成选中。
+    await flush(() => { schemeTrigger.click(); });
+    const schemeItems = view?.queryAll('[role="menuitem"]') ?? [];
+    expect(schemeItems.map((one) => one.textContent)).toEqual([
+      DICT_EN['settings.colorSchemeCn'],
+      DICT_EN['settings.colorSchemeIntl'],
+    ]);
+    await flush(() => { (schemeItems[1] as HTMLElement).click(); });
+    expect(forms.get(NAMESPACE).writes).toEqual([{ field: 'colorScheme', value: 'intl' }]);
+    expect(view?.queryAll('[role="menuitem"]')).toHaveLength(0);
+
+    // 打开行为下拉:两项,当前项被标成选中。
+    await flush(() => { trigger.click(); });
     const items = view?.queryAll('[role="menuitem"]') ?? [];
     expect(items.map((one) => one.textContent)).toEqual([
       DICT_EN['settings.panelSwitchSwitch'],
@@ -442,7 +461,7 @@ describe('设置卡片', () => {
     ]);
     // 默认就是默认值:直接切。用户点"先问我"才算选择。
     await flush(() => { (items[1] as HTMLElement).click(); });
-    expect(forms.get(NAMESPACE).writes).toEqual([{ field: 'panelSwitch', value: 'ask' }]);
+    expect(forms.get(NAMESPACE).writes.at(-1)).toEqual({ field: 'panelSwitch', value: 'ask' });
     expect(view?.queryAll('[role="menuitem"]')).toHaveLength(0);
 
     // 点开关 → 写的是布尔,不是字符串。
@@ -471,6 +490,7 @@ describe('设置卡片', () => {
     expect(view?.queryAll('[role="switch"]')).toHaveLength(0);
     expect(view?.text()).not.toContain(DICT_EN['settings.panelSwitch']);
     expect(view?.text()).not.toContain(DICT_EN['settings.pinToSidebar']);
+    expect(view?.text()).not.toContain(DICT_EN['settings.colorScheme']);
     view?.unmount();
   });
 
@@ -486,10 +506,12 @@ describe('设置卡片', () => {
     expect(view?.queryAll('[aria-haspopup="menu"]')).toHaveLength(0);
 
     await flush(() => { forms.get(NAMESPACE).accept({ panelSwitch: 'ask' }); });
-    expect(view?.queryAll('[aria-haspopup="menu"]')).toHaveLength(1);
+    expect(view?.queryAll('[aria-haspopup="menu"]')).toHaveLength(2);
     expect(view?.text()).not.toContain(DICT_EN['settings.loading']);
     // 下拉按钮上画的是当前取值。
-    expect(view?.query('[aria-haspopup="menu"]')?.textContent).toContain(DICT_EN['settings.panelSwitchAsk']);
+    const panelTrigger = (view?.queryAll('[aria-haspopup="menu"]') as HTMLButtonElement[] | undefined)
+      ?.find((one) => one.getAttribute('aria-label')?.startsWith(`${DICT_EN['settings.panelSwitch']}:`));
+    expect(panelTrigger?.textContent).toContain(DICT_EN['settings.panelSwitchAsk']);
     view?.unmount();
   });
 
@@ -503,7 +525,8 @@ describe('设置卡片', () => {
     forms.get(NAMESPACE).accept({}, 'ready', false);
 
     const view = renderSeatKey(ctx, 'plugins.bundle.config', NAMESPACE);
-    expect((view?.query('[aria-haspopup="menu"]') as HTMLButtonElement | null)?.disabled).toBe(true);
+    expect((view?.queryAll('[aria-haspopup="menu"]') as HTMLButtonElement[] | undefined)
+      ?.every((one) => one.disabled)).toBe(true);
     expect(view?.queryAll('[role="switch"]').every((one) => (one as HTMLButtonElement).disabled)).toBe(true);
     expect(view?.text()).toContain(DICT_EN['settings.unavailable']);
     view?.unmount();

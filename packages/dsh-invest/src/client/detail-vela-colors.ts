@@ -1,11 +1,13 @@
 /**
  * 从 Vela 当前图读涨/跌颜色。
  *
- * 面板不写死「红涨绿跌」：用户可能在图表设置里把 candle 颜色对调，也可能换主题。
- * 读不到时退回 Vela 的默认语义色（绿涨红跌），绝不让读色失败把面板打挂。
+ * 面板不写死「红涨绿跌」:用户可能换主题,也可能在设置里把涨跌配色对调。读不到时
+ * 退回**当前偏好**的那一对语义色,绝不让读色失败把面板打挂。
  *
  * @module dsh-invest/client/detail-vela-colors
  */
+
+import { upDownColorsOf } from './color-scheme.ts';
 
 /** 只取用到的 Vela 面（结构类型，不 import Vela）。 */
 export interface DetailColorChart {
@@ -17,9 +19,9 @@ export interface DetailColorChart {
   on?(event: 'theme:changed', handler: () => void): (() => void) | void;
 }
 
-/** Vela 默认：绿涨红跌。 */
-export const DETAIL_DEFAULT_UP = '#0ecb81';
-export const DETAIL_DEFAULT_DOWN = '#f6465d';
+/** Vela 的默认配色(绿涨红跌) —— 只在读不到偏好源时作为常量兜底。 */
+export const DETAIL_DEFAULT_UP = upDownColorsOf('intl').up;
+export const DETAIL_DEFAULT_DOWN = upDownColorsOf('intl').down;
 
 /** 一个字符串颜色。 */
 function colorOf(value: unknown): string | undefined {
@@ -56,10 +58,15 @@ function readColor(chart: DetailColorChart, feature: 'upColor' | 'downColor'): s
 
 /** 读当前 up/down。 */
 export function resolveDetailColors(chart: DetailColorChart | undefined): { up: string; down: string } {
-  if (chart === undefined) return { up: DETAIL_DEFAULT_UP, down: DETAIL_DEFAULT_DOWN };
+  /*
+   * 图读不到时跟随用户偏好(默认红涨),而不是钉回 Vela 的绿涨 —— 详情页的
+   * 涨跌数字与主图必须同色,主图已经按偏好上过色了。
+   */
+  const fallback = upDownColorsOf();
+  if (chart === undefined) return { up: fallback.up, down: fallback.down };
   return {
-    up: readColor(chart, 'upColor') ?? DETAIL_DEFAULT_UP,
-    down: readColor(chart, 'downColor') ?? DETAIL_DEFAULT_DOWN,
+    up: readColor(chart, 'upColor') ?? fallback.up,
+    down: readColor(chart, 'downColor') ?? fallback.down,
   };
 }
 

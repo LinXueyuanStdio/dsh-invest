@@ -99,6 +99,11 @@ vi.mock('@luxalgo/vela/workspace', () => {
       getConfig(): Record<string, unknown> {
         return this.config;
       },
+      /** `set` 收到的显示选项;涨跌色开关断言用。 */
+      sets: [] as unknown[],
+      set(feature: string | Record<string, unknown>, value?: unknown): void {
+        this.sets.push(value === undefined ? feature : { [feature]: value });
+      },
       onConfigChanged(callback: () => void): () => void {
         this.changed = callback;
         return () => { this.changed = undefined; };
@@ -281,6 +286,7 @@ import {
   seriesKey,
   toVela,
 } from '../../../src/client/chart/vela-controller.ts';
+import { applyColorScheme, clearColorScheme } from '../../../src/client/color-scheme.ts';
 import { isActionErrorCode } from '../../../src/shared/actions.ts';
 import { configureVelaExtensions } from '../../../src/client/chart/extensions.ts';
 import { chartContributionRegistry } from '../../../src/client/chart/contributions/registry.ts';
@@ -348,6 +354,14 @@ function workspace(): MockWorkspaceLike {
   return vela.workspaces.at(-1) as MockWorkspaceLike;
 }
 
+/** 推给 workspace 的主题对象 → 主题名(`setTheme` 现在收完整主题,不只收名字)。 */
+function themeNames(): string[] {
+  return workspace().themes.map((theme) => {
+    const record = theme as { background?: string };
+    return record.background === '#151619' ? 'dark' : 'light';
+  });
+}
+
 /** 一个容器。 */
 function container(): HTMLElement {
   return document.createElement('div');
@@ -396,6 +410,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  clearColorScheme();
 });
 
 describe('挂载', () => {
@@ -418,12 +433,27 @@ describe('挂载', () => {
     expect(ws.options['layout']).toBe('1');
     expect(ws.options['symbol']).toBe('BINANCE:ETHUSDT');
     expect(ws.options['timeframe']).toBe('240');
-    expect(ws.options['theme']).toBe('dark');
+    expect(ws.options['theme']).toMatchObject({
+      background: '#151619',
+      upColor: '#f6465d',
+      downColor: '#0ecb81',
+    });
+    // 涨跌色是用户偏好(默认红涨绿跌),不是 Vela 主题自带的绿涨;它盖在完整主题上。
+    expect(ws.options['theme']).toMatchObject({ upColor: '#f6465d', downColor: '#0ecb81' });
     // 手机/窄栏交给 Vela 的 auto:宽度 <640 或粗指针 <920 时切 mobile chrome。
     // 钉成 desktop 会让 390px 下的 topbar 溢出(内容 781px 塞进 389px)。
     expect(ws.options['layoutMode']).toBe('auto');
     // 多 cell 后端口作用在 active cell;单图时 active 就是 `c1`。
     expect(ws.active).toBe(ws.cellObject);
+    controller.destroy();
+  });
+
+  it('切涨跌配色时把两个颜色推进主题(不重建图)', () => {
+    const { controller } = mounted();
+    applyColorScheme('intl');
+    expect(workspace().themes.at(-1)).toMatchObject({ upColor: '#0ecb81', downColor: '#f6465d' });
+    applyColorScheme('cn');
+    expect(workspace().themes.at(-1)).toMatchObject({ upColor: '#f6465d', downColor: '#0ecb81' });
     controller.destroy();
   });
 
@@ -1274,7 +1304,7 @@ describe('主题', () => {
     // 快照已经读过(light),宿主在挂载前切到了深色;观察者只报未来变化。
     document.body.setAttribute('data-ds-dark-theme', '');
     controller.mount(el);
-    expect(workspace().themes).toEqual(['dark']);
+    expect(themeNames()).toEqual(['dark']);
     controller.destroy();
   });
 
@@ -1283,19 +1313,19 @@ describe('主题', () => {
     document.body.setAttribute('data-ds-dark-theme', '');
     await Promise.resolve();
     await Promise.resolve();
-    expect(workspace().themes).toEqual(['dark']);
+    expect(themeNames()).toEqual(['dark']);
 
     // 同一个值不重复推(避免每帧一次 setTheme 把整个工作区重绘)。
     document.body.removeAttribute('data-ds-dark-theme');
     await Promise.resolve();
     await Promise.resolve();
-    expect(workspace().themes).toEqual(['dark', 'light']);
+    expect(themeNames()).toEqual(['dark', 'light']);
 
     controller.destroy();
     document.body.setAttribute('data-ds-dark-theme', '');
     await Promise.resolve();
     await Promise.resolve();
-    expect(workspace().themes).toEqual(['dark', 'light']);
+    expect(themeNames()).toEqual(['dark', 'light']);
   });
 
   it('documentElement 的 data-theme 也驱动 setTheme(旧部署兜底)', async () => {
@@ -1303,7 +1333,7 @@ describe('主题', () => {
     document.documentElement.dataset['theme'] = 'dark';
     await Promise.resolve();
     await Promise.resolve();
-    expect(workspace().themes).toEqual(['dark']);
+    expect(themeNames()).toEqual(['dark']);
     controller.destroy();
   });
 

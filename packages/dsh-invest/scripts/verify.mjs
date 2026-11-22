@@ -121,19 +121,21 @@ check(typeof host.Config === 'function', '导出 Config(宿主据此校验 confi
 check(host.Config?.type === 'object', 'Config 是对象 schema', String(host.Config?.type));
 const configFields = host.Config?.dict ?? {};
 /** 用户偏好:客户端按字段名写,且必须 volatile。 */
-const PREF_FIELDS = ['panelSwitch', 'pinToSidebar'];
+const PREF_FIELDS = ['colorScheme', 'panelSwitch', 'pinToSidebar'];
+/** 只出现在插件详情页的 agent 开关:同样 volatile,由宿主表单画成开关。 */
+const AGENT_FIELDS = ['injectInvestAction'];
 /** 部署方观测开关:刻意非 volatile,不出现在 Plugins 表单里。 */
 const OBSERVABILITY_FIELDS = ['logLevel', 'telemetry', 'otlpEndpoint'];
 /** 部署方场景选择保险丝:与观测开关同类,非 volatile。 */
 const SCENE_SELECTION_FIELDS = ['sceneSelection'];
 check(
   JSON.stringify(Object.keys(configFields))
-    === JSON.stringify([...PREF_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]),
+    === JSON.stringify([...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]),
   'Config 字段 = 客户端偏好 + 部署方观测开关 + 场景选择',
   JSON.stringify(Object.keys(configFields)),
 );
 check(
-  PREF_FIELDS.every((field) => configFields[field]?.meta?.volatile === true),
+  [...PREF_FIELDS, ...AGENT_FIELDS].every((field) => configFields[field]?.meta?.volatile === true),
   '偏好字段都标了 volatile(可在线上改而不重挂 entry)',
 );
 check(
@@ -467,7 +469,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
     JSON.stringify(Object.keys(appliedHealth ?? {})),
   );
   check(
-    JSON.stringify(appliedHealth?.prefs) === JSON.stringify({ panelSwitch: 'ask', pinToSidebar: true }),
+    JSON.stringify(appliedHealth?.prefs) === JSON.stringify({ colorScheme: 'cn', panelSwitch: 'ask', pinToSidebar: true }),
     'apply 从真 config(Volatile 引用)解析出生效偏好',
     JSON.stringify(appliedHealth?.prefs),
   );
@@ -618,7 +620,7 @@ check(json(actionsNoFace)?.code === 'not-implemented', '无动作面的 GET /act
   }, host.Config({ panelSwitch: 'maybe' }));
   const badHealth = json(call(registered[0].handler, { url: '/health' }));
   check(
-    JSON.stringify(badHealth?.prefs) === JSON.stringify({ panelSwitch: 'switch', pinToSidebar: true }),
+    JSON.stringify(badHealth?.prefs) === JSON.stringify({ colorScheme: 'cn', panelSwitch: 'switch', pinToSidebar: true }),
     '过期/非法配置值降级为默认值(loose 生效)',
     JSON.stringify(badHealth?.prefs),
   );

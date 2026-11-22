@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { resolveDetailColors, subscribeDetailColors } from '../../src/client/detail-vela-colors.ts';
+import { applyColorScheme, clearColorScheme } from '../../src/client/color-scheme.ts';
 
 function chartOf(get: (key: string) => unknown, config?: unknown) {
   return {
@@ -25,9 +26,18 @@ describe('Vela detail colors', () => {
     expect(colors).toEqual({ up: '#333333', down: '#444444' });
   });
 
-  test('都读不到时用 Vela 默认（绿涨红跌）', () => {
-    expect(resolveDetailColors(undefined)).toEqual({ up: '#0ecb81', down: '#f6465d' });
-    expect(resolveDetailColors(chartOf(() => undefined, {}))).toEqual({ up: '#0ecb81', down: '#f6465d' });
+  test('都读不到时跟随页级涨跌配色(默认红涨绿跌)', () => {
+    expect(resolveDetailColors(undefined)).toEqual({ up: '#f6465d', down: '#0ecb81' });
+    expect(resolveDetailColors(chartOf(() => undefined, {}))).toEqual({ up: '#f6465d', down: '#0ecb81' });
+  });
+
+  test('读不到图颜色时跟随当前偏好:切到绿涨红跌后 fallback 一起换', () => {
+    applyColorScheme('intl');
+    try {
+      expect(resolveDetailColors(undefined)).toEqual({ up: '#0ecb81', down: '#f6465d' });
+    } finally {
+      clearColorScheme();
+    }
   });
 
   test('订阅 renderer 配置与 theme:changed，并一起退订', () => {

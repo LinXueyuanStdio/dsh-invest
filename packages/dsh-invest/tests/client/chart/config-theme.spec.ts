@@ -99,6 +99,21 @@ describe('主题快照', () => {
     expect(stripped['margins']).toEqual(custom.margins);
   });
 
+  it('涨跌色快照也摘掉:切「绿涨红跌」后旧图不会钉回上一套配色', () => {
+    const config = {
+      ...LIGHT_SNAPSHOT,
+      candles: { upColor: '#f6465d', downColor: '#0ecb81', bodyVisible: true },
+      bars: { upColor: '#0ecb81', downColor: '#f6465d' },
+      columns: { upColor: '#f6465d', downColor: '#0ecb81' },
+    };
+    const stripped = stripThemeEchoes(config) as Record<string, unknown>;
+    // 颜色摘掉,同组的其它开关保留;整组只剩颜色时整组消失。
+    expect(stripped['candles']).toEqual({ bodyVisible: true });
+    expect(stripped['bars']).toBeUndefined();
+    expect(stripped['columns']).toBeUndefined();
+    // 用户自己挑的颜色不动(上面「用户定制原样保留」已经钉住)。
+  });
+
   it('摘快照不就地改输入', () => {
     const before = JSON.stringify(LIGHT_SNAPSHOT);
     stripThemeEchoes(LIGHT_SNAPSHOT);

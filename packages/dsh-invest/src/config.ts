@@ -35,6 +35,7 @@
 
 import z from '@deepseek-ai/schemastery';
 import {
+  COLOR_SCHEMES,
   DEFAULT_PREFS,
   PANEL_SWITCH,
   type InvestPrefs,
@@ -92,6 +93,15 @@ export function volatileField<S extends z>(field: S): S {
  * `tests/host/config.spec.ts` 逐项比对字段名与顺序。改名时漏改一边,测试当场红。
  */
 export const Config = z.object({
+  /*
+   * 涨跌配色。枚举字段在插件详情页的自动表单里是原生 select,而我们自己的
+   * `plugins.bundle.config` 卡片把它画成宿主 Menu —— 后者才是用户实际看到的控件
+   * (见 components/settings-card.tsx)。字段本身必须留在 schema 里:持久化、校验
+   * 与在线改都走这条命名空间。
+   */
+  colorScheme: volatileField(
+    z.union(COLOR_SCHEMES).default(DEFAULT_PREFS.colorScheme).loose(),
+  ),
   // `.loose()` 在 `.default()` 之后:先有默认值,再允许过期值降级到它。
   panelSwitch: volatileField(z.union(PANEL_SWITCH).default(DEFAULT_PREFS.panelSwitch).loose()),
   /*
@@ -198,7 +208,9 @@ export function resolveInjectInvestAction(config: ConfigInput | undefined): bool
 export function resolvePrefs(config: ConfigInput | undefined): InvestPrefs {
   const panelSwitch = currentValue(config?.panelSwitch);
   const pinToSidebar = currentValue(config?.pinToSidebar);
+  const colorScheme = currentValue(config?.colorScheme);
   return {
+    colorScheme: colorScheme === 'intl' ? 'intl' : DEFAULT_PREFS.colorScheme,
     panelSwitch: panelSwitch === 'ask' ? 'ask' : DEFAULT_PREFS.panelSwitch,
     /*
      * 布尔值只认真正的 `false`:schema 已经用过 `.loose()`,这里再收窄一次是同一

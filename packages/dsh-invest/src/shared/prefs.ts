@@ -28,12 +28,26 @@ export const PANEL_SWITCH = ['switch', 'ask'] as const;
 export type PanelSwitch = (typeof PANEL_SWITCH)[number];
 
 /**
+ * 涨跌配色。
+ *
+ *  · `cn` —— 红涨绿跌(国内券商习惯,也是默认值);
+ *  · `intl` —— 绿涨红跌(国际行情软件与 Vela 内置主题的习惯)。
+ *
+ * 两个值同时决定蜡烛、价格数字、盈亏和买卖按钮的语义色:只要消费方用的是
+ * `up`/`down` 语义而不是写死颜色,切一次就全站一致。
+ */
+export const COLOR_SCHEMES = ['cn', 'intl'] as const;
+
+/** 涨跌配色。 */
+export type ColorScheme = (typeof COLOR_SCHEMES)[number];
+
+/**
  * 可以被用户改的字段名。顺序即表单顺序。
  *
  * 只剩行为类偏好:显示类那三条(产出物/常见错误/密度)在阶段页退化成兜底页之后
  * 已经没有使用者 —— 一个能改却什么都不影响的开关比没有更糟。
  */
-export const PREF_FIELDS = ['panelSwitch', 'pinToSidebar'] as const;
+export const PREF_FIELDS = ['colorScheme', 'panelSwitch', 'pinToSidebar'] as const;
 
 /** 字段名联合。 */
 export type SettingsField = (typeof PREF_FIELDS)[number];
@@ -50,6 +64,11 @@ export interface InvestPrefs {
    * 右栏 tab 不受影响。
    */
   pinToSidebar: boolean;
+  /**
+   * 涨跌配色。默认 `cn`(红涨绿跌):自选、行情与投顾文案都按国内习惯写,
+   * 图表此前用 Vela 默认才显得是绿涨。切到 `intl` 只是把两个语义色对调。
+   */
+  colorScheme: ColorScheme;
 }
 
 /**
@@ -61,4 +80,5 @@ export interface InvestPrefs {
 export const DEFAULT_PREFS: InvestPrefs = {
   panelSwitch: 'switch',
   pinToSidebar: true,
+  colorScheme: 'cn',
 };

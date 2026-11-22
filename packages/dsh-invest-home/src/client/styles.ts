@@ -23,8 +23,8 @@ export const HOME_CSS = `
 .dsh-invest-home-customize-dialog,
 .dsh-invest-home-update-dialog,
 .dsh-invest-home-search-overlay {
-  --home-up: var(--dsw-alias-state-error-primary, #f6465d);
-  --home-down: var(--dsw-alias-state-success-primary, #0ecb81);
+  --home-up: var(--dsh-invest-up, var(--dsw-alias-state-error-primary, #f6465d));
+  --home-down: var(--dsh-invest-down, var(--dsw-alias-state-success-primary, #0ecb81));
   --home-muted: var(--dsw-alias-label-tertiary, #8a8f98);
   --home-text-soft: var(--dsw-alias-label-secondary, #a8adb5);
   --home-text: var(--dsw-alias-label-primary, #e6e8eb);

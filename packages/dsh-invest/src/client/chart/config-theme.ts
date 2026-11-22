@@ -17,6 +17,13 @@
  * 显式调成另一个主题的调色板值(深色下选纯白)也会被当成快照 —— 但「图表跟随宿主
  * 主题」正是本插件的约定,而那恰好是同一个值。
  *
+ * ## 涨跌色也是快照
+ *
+ * 同一件事发生在蜡烛/OHLC/柱状图上:渲染器把「当前主题的涨跌色」解析成具体值写进
+ * `candles.upColor` 等字段。若原样恢复,用户在设置里把「红涨绿跌」切成「绿涨红跌」
+ * 后,旧图仍旧按上一套颜色画。所以两套内置语义色的四个值也按同一判据摘掉 ——
+ * 用户自己挑的其它颜色一个都不动。
+ *
  * ## 边界在哪
  *
  * 只处理持久化边界,不碰运行中的配置:读 storage / 写 storage、根文档的 `config`、
@@ -26,6 +33,7 @@
  */
 
 import { DARK_THEME, LIGHT_THEME } from '@luxalgo/vela';
+import { UP_DOWN_PALETTES } from '../color-scheme.ts';
 
 /** 调色板里由主题拥有、需要识别的字段。 */
 interface ThemeSurface {
@@ -68,6 +76,45 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
 /** 颜色比较放宽大小写与空白:不该因为 `#FFFFFF` 写法和调色板不同就漏掉一个快照。 */
 function sameColor(value: unknown, expected: string): boolean {
   return typeof value === 'string' && value.trim().toLowerCase() === expected.trim().toLowerCase();
+}
+
+/** 两套涨跌配色会写进系列色的四个值;之外的系列色都当用户定制。 */
+const SERIES_PALETTE: ReadonlySet<string> = new Set([
+  UP_DOWN_PALETTES.cn.up,
+  UP_DOWN_PALETTES.cn.down,
+  UP_DOWN_PALETTES.intl.up,
+  UP_DOWN_PALETTES.intl.down,
+]);
+
+/** 三个系列分组里承载涨跌语义色的键。`candles` 的边框/影线默认跟随实体色。 */
+const SERIES_COLOR_KEYS: Readonly<Record<string, readonly string[]>> = {
+  candles: ['upColor', 'downColor', 'borderUpColor', 'borderDownColor', 'wickUpColor', 'wickDownColor'],
+  bars: ['upColor', 'downColor'],
+  columns: ['upColor', 'downColor'],
+};
+
+/**
+ * 摘掉一个系列分组里「等于内置涨跌色」的字段。
+ * @param group - `candles` / `bars` / `columns` 分组。
+ * @param keys - 这个分组里的涨跌色键。
+ * @returns 去掉快照后的分组;没有可摘的键时返回原对象。
+ */
+function withoutSeriesColors(
+  group: Record<string, unknown> | undefined,
+  keys: readonly string[],
+): Record<string, unknown> | undefined {
+  if (group === undefined) return undefined;
+  let changed = false;
+  const next: Record<string, unknown> = { ...group };
+  for (const key of keys) {
+    const value = group[key];
+    if (typeof value === 'string' && SERIES_PALETTE.has(value.trim().toLowerCase())) {
+      delete next[key];
+      changed = true;
+    }
+  }
+  if (!changed) return group;
+  return Object.keys(next).length === 0 ? undefined : next;
 }
 
 /**
@@ -142,6 +189,12 @@ export function stripThemeEchoes(config: unknown): unknown {
   const panes = recordOf(root['panes']);
   const strippedPanes = withoutThemeColors(panes, PANE_COLORS);
   if (strippedPanes !== panes) setField('panes', strippedPanes);
+
+  for (const [groupKey, keys] of Object.entries(SERIES_COLOR_KEYS)) {
+    const group = recordOf(root[groupKey]);
+    const stripped = withoutSeriesColors(group, keys);
+    if (stripped !== group) setField(groupKey, stripped);
+  }
 
   return next;
 }
