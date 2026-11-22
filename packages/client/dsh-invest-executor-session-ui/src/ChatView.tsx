@@ -1167,6 +1167,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     }
     stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
     setFollowing(stickToBottom.current);
+    setActiveTurn(view.turns?.at(-1)?.turn ?? null);
   }, [remote, scrollMemoryKey]);
   useEffect(() => () => { rememberScroll(); }, [remote, scrollMemoryKey]);
 
