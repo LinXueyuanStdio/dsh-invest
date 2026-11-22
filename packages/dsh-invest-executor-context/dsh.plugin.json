@@ -2,7 +2,7 @@
   "id": "dsh-invest-executor-context",
   "name": {
     "zh": "交易动态 + 动作",
-    "en": "Trade Dynamics"
+    "en": "Trade Dynamics + Actions"
   },
   "description": {
     "zh": "执行会话的交易动态与动作页签:权益/盈亏/持仓/委托/成交/待审批,以及 Compose 动作、invest_action 目录和本会话调用痕迹。",

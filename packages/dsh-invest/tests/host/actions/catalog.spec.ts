@@ -50,12 +50,6 @@ describe('action catalog module', () => {
   });
 
   test('canonical detail matches tool.actionDetailOf when that export exists', async () => {
-    const tool = await import('../../../src/host/actions/tool.ts') as unknown as {
-      readonly actionDetailOf?: (action: InvestActionInfo) => unknown;
-    };
-    // tool.ts 里的 view_action 改动由另一位 agent 持有;导出出现时才做对照，
-    // 出现后两边必须一致，否则界面详情会和模型看到的定义分叉。
-    if (tool.actionDetailOf === undefined) return;
     const fixtures: InvestActionInfo[] = [
       { name: 'a.default', side: 'host', title: 'a', idempotency: 'pure', args: { type: 'object', required: ['x'], properties: { x: { default: 7 } } } },
       { name: 'a.enum', side: 'host', title: 'a', idempotency: 'pure', args: { type: 'object', required: ['x'], properties: { x: { enum: ['buy', 'sell'] } } } },
@@ -67,6 +61,13 @@ describe('action catalog module', () => {
     expect(actionDetailOf(fixtures[1]!)).toEqual({ ...fixtures[1], example: { name: 'a.enum', args: { x: 'buy' } } });
     expect(actionDetailOf(fixtures[2]!)).toEqual({ ...fixtures[2] });
     expect(actionDetailOf(fixtures[3]!)).toEqual({ ...fixtures[3], example: { name: 'a.array', args: { items: [] } } });
+
+    const tool = await import('../../../src/host/actions/tool.ts') as unknown as {
+      readonly actionDetailOf?: (action: InvestActionInfo) => unknown;
+    };
+    // tool.ts 里的 view_action 改动由另一位 agent 持有;导出出现时才做对照，
+    // 出现后两边必须一致，否则界面详情会和模型看到的定义分叉。
+    if (tool.actionDetailOf === undefined) return;
     for (const fixture of fixtures) {
       expect(actionDetailOf(fixture)).toEqual(tool.actionDetailOf(fixture));
     }
