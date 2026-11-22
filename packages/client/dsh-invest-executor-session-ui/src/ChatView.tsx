@@ -1060,15 +1060,29 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     return elements;
   };
 
+  const scrollMemoryKey = `dsh-invest:chat-scroll:${view.executorSessionId}`;
+  const rememberScroll = (): void => {
+    if (!remote) return;
+    const node = scroll.current;
+    if (node === null) return;
+    try { sessionStorage.setItem(scrollMemoryKey, String(node.scrollTop)); } catch { /* storage disabled */ }
+  };
   useIsomorphicLayoutEffect(() => {
-    if (!remote || didInitialScroll.current) return;
+    if (!remote) return;
+    if (didInitialScroll.current) return;
     const node = scroll.current;
     if (node === null) return;
     didInitialScroll.current = true;
     if (historyTimer.current !== null) { window.clearTimeout(historyTimer.current); historyTimer.current = null; }
-    node.scrollTop = node.scrollHeight;
-    stickToBottom.current = true;
-  }, [remote, chatHistory?.activity.length]);
+    let saved: number | null = null;
+    try {
+      const raw = sessionStorage.getItem(scrollMemoryKey);
+      if (raw !== null) saved = Number(raw);
+    } catch { /* storage disabled */ }
+    node.scrollTop = saved !== null && Number.isFinite(saved) && saved >= 0 ? saved : node.scrollHeight;
+    stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+  }, [remote, scrollMemoryKey]);
+  useEffect(() => () => { rememberScroll(); }, [remote, scrollMemoryKey]);
 
   const approvalOf = (actionId: string | undefined): ApprovalView | undefined => actionId === undefined
     ? undefined
@@ -1195,6 +1209,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         stickToBottom.current = atBottom;
         if (atBottom) setUnread(0);
         if (remote) {
+          rememberScroll();
           const edge = topSentinel.current;
           if (edge === null) return;
           if (historyTimer.current !== null) { window.clearTimeout(historyTimer.current); historyTimer.current = null; }

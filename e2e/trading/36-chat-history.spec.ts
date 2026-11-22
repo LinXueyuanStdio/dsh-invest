@@ -66,11 +66,17 @@ test.describe('US-36 对话历史分页与折叠', () => {
     expect(after).not.toBe(initial);
     await page.screenshot({ path: testInfo.outputPath('chat-history-loaded.png'), fullPage: true });
 
-    // Switching tabs must remount ChatView but keep the page-level loaded window.
+    // Switching tabs must remount ChatView but keep the page-level loaded window
+    // and the reader's scroll position.
+    await shell.locator('[data-chat]').evaluate((element) => { element.scrollTop = 300; });
+    await page.waitForTimeout(100);
+    const beforeScroll = await shell.locator('[data-chat]').evaluate((element) => element.scrollTop);
     await shell.locator('[data-view-tab="trajectory"]').click();
     await expect(shell.locator('[data-view-tab="trajectory"]')).toHaveAttribute('aria-selected', 'true');
     await shell.locator('[data-chat-trigger]').click();
     await expect(shell.locator('[data-chat-history]')).toHaveText(after);
+    const restoredScroll = await shell.locator('[data-chat]').evaluate((element) => element.scrollTop);
+    expect(Math.abs(restoredScroll - beforeScroll)).toBeLessThan(4);
     await page.screenshot({ path: testInfo.outputPath('chat-history-restored.png'), fullPage: true });
   });
 });
