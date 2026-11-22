@@ -199,3 +199,25 @@ describe('signalTransitions', () => {
     expect(signals[0]?.at).toBe(2000);
   });
 });
+
+describe('readSignalScript 缓存', () => {
+  it('文件身份没变时复用脚本与配置；写后重新读', async () => {
+    const original = store.readText.bind(store);
+    let reads = 0;
+    store.readText = (path: string): Promise<string> => {
+      reads += 1;
+      return original(path);
+    };
+    await writeSignalScript(store, strategy, { script: 'plot(close, title="signal")' });
+    reads = 0;
+    expect((await readSignalScript(store, strategy))?.script).toContain('plot');
+    expect(reads).toBe(2);
+    expect((await readSignalScript(store, strategy))?.script).toContain('plot');
+    expect(reads).toBe(2);
+
+    await writeSignalScript(store, strategy, { script: 'plot(open, title="signal")' });
+    reads = 0;
+    expect((await readSignalScript(store, strategy))?.script).toContain('plot(open');
+    expect(reads).toBe(2);
+  });
+});
