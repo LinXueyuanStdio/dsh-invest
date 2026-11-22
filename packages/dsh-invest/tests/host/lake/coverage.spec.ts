@@ -87,6 +87,16 @@ describe('lake coverageOf（record/read 用的首尾摘要）', () => {
 });
 
 describe('lake resolveCoverage（唯一覆盖规则）', () => {
+  it('tail 比 part 旧时首末取极值（补历史不让水位倒退）', async () => {
+    await makeRoot();
+    // 先落 2026-10-27 的新数据（压实成 part），再补 2026-10-26 的旧窗口（tail）。
+    await writePart(key, [bar(T0 + 10 * TF, 1, 1, 1, 1), bar(T0 + 11 * TF, 1, 1, 1, 1)]);
+    await appendTail(tailPath(root, key), [bar(T0, 1, 1, 1, 1), bar(T0 + TF, 1, 1, 1, 1)]);
+    const coverage = await coverageOf(root, key);
+    expect(coverage?.firstTs).toBe(T0);
+    expect(coverage?.lastTs).toBe(T0 + 11 * TF);
+  });
+
   it('索引覆盖的段是 covered，中间洞是 missing', async () => {
     await makeRoot();
     await openCache();

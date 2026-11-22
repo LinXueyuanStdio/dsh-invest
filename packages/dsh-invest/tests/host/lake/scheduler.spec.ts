@@ -234,6 +234,43 @@ describe('lake scheduler', () => {
     expect(fetchBars).toHaveBeenCalledTimes(2);
   });
 
+  it('结束日落在周末时，数据到齐就结算，不等下一个交易日', async () => {
+    /*
+     * 2026-01-01 周四，01-03/01-04 是周末。用户在「补齐到」里选到周六时，
+     * target.to 落在休市里；结算若拿原始 to 与最后一根已收盘 bar 的右边界比，
+     * 就永远等不到 done（周末不会再有 bar 到达）。
+     */
+    const saturdayNoon = Date.UTC(2026, 0, 3, 12);
+    const thursday = Date.UTC(2026, 0, 1);
+    const bars = [bar(thursday, 1, 1, 1, 1), bar(thursday + TF_MS['1d'], 1, 1, 1, 1)];
+    const fetchBars = vi.fn(async (request: BarRequest) => ({
+      records: bars.filter((value) => value.eventTime >= request.from && value.eventTime <= request.to),
+    }));
+    const calendar = {
+      timezone: 'UTC',
+      sessions: [{ open: '00:00', close: '24:00' }],
+      holidays: ['2026-01-03', '2026-01-04'],
+    };
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, calendar }),
+      fileOf(intent({
+        target: { kind: 'range', from: thursday, to: saturdayNoon },
+        tfs: ['1d'],
+      })),
+      { now: () => saturdayNoon },
+    );
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(fetchBars.mock.calls[0]![0]).toMatchObject({
+      from: thursday,
+      to: thursday + TF_MS['1d'],
+    });
+
+    await scheduler.tick();
+    expect((await readSettlements(root))?.items['in_1']?.status).toBe('done');
+  });
+
   it('权重配额耗尽的市场本轮跳过，另一个市场照常执行且不占 perTick', async () => {
     const warn = vi.fn();
     const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));

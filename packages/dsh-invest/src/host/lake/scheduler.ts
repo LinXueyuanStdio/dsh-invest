@@ -61,7 +61,7 @@ import { readChecks, type CheckRow } from './checks.ts';
 import { completionOf, readCompletions, setCompletion, type CompletionsFile } from './completions.ts';
 import { resolveCoverage, type CoverageDeps, type CoverageSegment } from './coverage.ts';
 import type { Intent, IntentsFile } from './intents.ts';
-import { lastClosedBar, marketOfDriver, type Market } from './market.ts';
+import { lastClosedBar, marketOfDriver, openRanges, type Market } from './market.ts';
 import { isPortableSegment, seriesIdOf } from './paths.ts';
 import { recordBars } from './record.ts';
 import { readSettlements, settleMany, type SettlementInput, type SettlementsFile } from './settlements.ts';
@@ -577,7 +577,21 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
             return false;
           }
           if (from > endpoint) return false;
-          if (!(intent.target.to < closedEdge)) return false;
+          /*
+           * 终点比最后一根已收盘 bar 的右边界还晚时，要看它落在哪：
+           *
+           *  · 落在交易时段里 —— 那根 bar 还没收线，写 done 等于把还会再来的
+           *    数据说成已完成，继续等；
+           *  · 落在休市里（周末/节假日，用户把「补齐到」选在周六很常见）——
+           *    不会再有 bar 到达；targetEnd 已经裁到最后一根已收盘 bar，
+           *    拿原始的 target.to 判就会永远等不到 done。
+           *
+           * 24x7 市场永远落在时段里，因此行为与以前一致。
+           */
+          if (!(intent.target.to < closedEdge)) {
+            const stillOpen = openRanges(market, { from: intent.target.to, to: intent.target.to + 1 }).length > 0;
+            if (stillOpen) return false;
+          }
           if (blockedWindows(attempts, seriesIdOf(key), sinceRetry).length > 0) return false;
           if (!(await completeCoverage(key, from, endpoint))) return false;
         }
