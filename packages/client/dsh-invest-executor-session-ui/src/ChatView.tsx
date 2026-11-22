@@ -10,6 +10,7 @@ import { executorLabel, executorName, fillSourceLabel, orderStatusLabel } from '
 import type { ChatMode } from './state.ts';
 import { captureChatAnchor, HISTORY_SAMPLE_MS, restoreChatAnchor, shouldPrefetchHistory, type ChatAnchor } from './chat-history-scroll.ts';
 import { readChatScrollPosition, saveChatScrollPosition } from './chat-scroll-memory.ts';
+import { nextTurnNavIndex, turnNavWindow } from './turn-navigator.ts';
 import { buildTurnFolds, foldCategoryOfKind, isGroupOpen, isTurnOpen, reduceFoldState, stableGroupKeys, type ChatFoldCategory, type ChatTurnFold, type ChatProcessGroup, type FoldState } from './chat-fold.ts';
 import type { ExecutorConversationSnapshot, ExecutorNodeStore } from './conversation-core/index.ts';
 import { NodeSeat } from './node-seat.tsx';
@@ -1497,7 +1498,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           </details>
         ) : renderRow(group.row))}
       </div>
-      {remote && turnOutline.length > 1 ? (
+      {remote && turnOutline.length > 1 ? (() => { const navWindow = turnNavWindow(turnOutline, activeTurn); return (
         <nav
           className="dsh-invest-executor-session-chat-turn-nav"
           data-chat-turn-nav
@@ -1505,7 +1506,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           onPointerLeave={() => { setPreviewTurn(null); }}
         >
           <div className="dsh-invest-executor-session-chat-turn-nav-rail">
-            {turnOutline.map((turn) => (
+            {navWindow.turns.map((turn, navIndex) => (
               <button
                 key={turn.turn}
                 type="button"
@@ -1521,6 +1522,15 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
                 onPointerEnter={() => { setPreviewTurn(turn.turn); }}
                 onFocus={() => { setPreviewTurn(turn.turn); }}
                 onBlur={() => { setPreviewTurn(null); }}
+                aria-posinset={navWindow.start + navIndex + 1}
+                aria-setsize={navWindow.total}
+                onKeyDown={(event) => {
+                  const next = nextTurnNavIndex(navIndex, event.key, navWindow.turns.length);
+                  if (next === null) return;
+                  event.preventDefault();
+                  const buttons = event.currentTarget.closest('[data-chat-turn-nav]')?.querySelectorAll<HTMLElement>('[data-chat-turn-nav-item]');
+                  buttons?.[next]?.focus();
+                }}
                 onClick={() => void jumpToTurn(turn.turn, turn.anchorSeq)}
               />
             ))}
@@ -1538,7 +1548,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
             );
           })()}
         </nav>
-      ) : null}
+      ); })() : null}
       {remote && (!following || unread > 0) ? (
         <button
           className="dsh-invest-executor-session-chat-new-events"
