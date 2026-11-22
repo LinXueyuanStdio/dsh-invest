@@ -233,7 +233,7 @@ export const DICT_ZH = {
   'executor.actions.stats.readiness': '执行器可用性',
   'executor.actions.stats.outcomes': '调用结果',
   'executor.actions.stats.composition': '动作构成',
-  'executor.actions.stats.latency': '调用耗时',
+  'executor.actions.stats.latency': '耗时统计',
   'executor.actions.stats.noActions': '没有执行器动作',
   'executor.actions.stats.noCalls': '还没有调用',
   'executor.actions.stats.calls': '{count} 次调用',

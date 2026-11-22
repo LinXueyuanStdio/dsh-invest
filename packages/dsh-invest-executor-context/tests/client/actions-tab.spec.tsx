@@ -88,17 +88,17 @@ describe('动作页签', () => {
     expect(tree.query('[data-actions-tab]')).not.toBeNull();
     expect(calls.some((url) => url.includes('/action-catalog?sessionId=agent-1'))).toBe(true);
     expect(calls.some((url) => url.includes('/action-traces?sessionId=agent-1'))).toBe(true);
-    for (const text of ['动作', 'Compose 动作', 'invest_action 目录', '本会话调试', 'Binance Perp', 'Longbridge']) {
+    for (const text of ['动作', 'Compose 动作', 'invest_action 目录', '上下文事件', '数据统计', '耗时统计', 'Binance Perp', 'Longbridge']) {
       expect(tree.text()).toContain(text);
     }
     expect(tree.query('[data-compose-action="order.place"]')).not.toBeNull();
     expect(tree.query('[data-compose-action="session.status"]')).not.toBeNull();
     expect(tree.query('[data-catalog-row="chart.run_script"]')).not.toBeNull();
     expect(tree.query('[data-catalog-row="executor.submit"]')).not.toBeNull();
-    expect(tree.query('[data-client-action="page.screenshot"]')).not.toBeNull();
-    expect(tree.query('[data-ready-path]')?.textContent).toContain('chart');
     expect(tree.query('[data-section="stats"]')).not.toBeNull();
     expect(tree.query('[data-section="events"]')).not.toBeNull();
+    expect(tree.query('[data-section="latency"]')).not.toBeNull();
+    expect(tree.query('[data-latency-chart]')).not.toBeNull();
     expect(tree.text()).toContain('数据统计');
     expect(tree.text()).toContain('上下文事件');
     expect(tree.query('[data-catalog-group]')).toBeNull();
@@ -167,7 +167,6 @@ describe('动作页签', () => {
     const tree = render(fetchImpl);
     await settle();
     expect(tree.query('[data-actions-error]')).not.toBeNull();
-    expect(tree.text()).toContain('读不到该会话的就绪状态');
     expect(tree.text()).toContain('读不到动作清单');
     expect(tree.text()).not.toContain('没有可展示的动作');
     expect(tree.text()).not.toContain('选择一个动作查看定义');

@@ -24,7 +24,6 @@ import {
 import {
   actionStatsOf,
   composeActionGroups,
-  contextEventsOf,
   filterCatalog,
   filterTraces,
   schemaParamsOf,
@@ -35,11 +34,9 @@ import { formatClock } from '../format.ts';
 import type { LocaleHub } from '../i18n.ts';
 import {
   IconActivity,
-  IconAlert,
   IconChart,
   IconList,
   IconMinus,
-  IconMonitor,
   IconPlus,
   IconRefresh,
   IconTerminal,
@@ -79,10 +76,8 @@ function CardHead({
   return (
     <header className="dsh-invest-executor-context-act-card-head">
       <span className="dsh-invest-executor-context-act-card-icon">{icon}</span>
-      <div className="dsh-invest-executor-context-act-card-title">
-        <h3>{title}</h3>
-        {meta === undefined || meta === '' ? null : <p>{meta}</p>}
-      </div>
+      <h3 className="dsh-invest-executor-context-act-card-title">{title}</h3>
+      {meta === undefined || meta === '' ? null : <span className="dsh-invest-executor-context-act-card-meta">{meta}</span>}
       {children === undefined ? null : <div className="dsh-invest-executor-context-act-card-actions">{children}</div>}
     </header>
   );
@@ -140,19 +135,13 @@ function toneOf(group: ComposeActionGroup): string {
 
 function DashboardHead({
   view,
-  groups,
-  clientActions,
   t,
   onRefresh,
 }: {
   readonly view: ExecutorSessionView;
-  readonly groups: readonly ComposeActionGroup[];
-  readonly clientActions: readonly ActionCatalogEntry[];
   readonly t: Translate;
   onRefresh(): void;
 }): ReactElement {
-  const total = groups.reduce((sum, group) => sum + group.total, 0);
-  const available = groups.reduce((sum, group) => sum + group.available, 0);
   return (
     <header className="dsh-invest-executor-context-act-mast">
       <div className="dsh-invest-executor-context-act-mast-lead">
@@ -162,11 +151,6 @@ function DashboardHead({
             ? linkLabel(t, view.link.status)
             : `${text(t, 'executor.actions.debug.linked')} · ${linkLabel(t, view.link.status)}`}
         </p>
-      </div>
-      <div className="dsh-invest-executor-context-act-summary">
-        <span>{text(t, 'executor.actions.stats.executors', { count: groups.length })}</span>
-        <span>{available}/{total} {text(t, 'executor.actions.available')}</span>
-        <span>{text(t, 'executor.actions.stats.clients', { count: clientActions.length })}</span>
       </div>
       <button type="button" className="dsh-invest-executor-context-act-button" data-actions-refresh onClick={onRefresh}>
         <IconRefresh size={13} />
@@ -515,7 +499,6 @@ function StatsCard({
   const catalog = useMemo(() => actionStatsOf(actions), [actions]);
   const calls = useMemo(() => traceStatsOf(traces), [traces]);
   const maxClass = catalog.classes.reduce((max, entry) => Math.max(max, entry.count), 0);
-  const maxDuration = Math.max(1, ...calls.last);
   return (
     <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-stats" data-section="stats">
       <CardHead
@@ -561,7 +544,7 @@ function StatsCard({
               </>
             )}
           </div>
-          <div className="dsh-invest-executor-context-act-stat-block">
+          <div className="dsh-invest-executor-context-act-stat-block dsh-invest-executor-context-act-stat-block-wide">
             <span className="dsh-invest-executor-context-act-stat-title">{text(t, 'executor.actions.stats.composition')}</span>
             <BarRow label={text(t, 'executor.actions.side.host')} count={catalog.host} max={Math.max(1, catalog.total)} />
             <BarRow label={text(t, 'executor.actions.side.client')} count={catalog.client} max={Math.max(1, catalog.total)} />
@@ -573,89 +556,104 @@ function StatsCard({
               </div>
             )}
           </div>
-          <div className="dsh-invest-executor-context-act-stat-block">
-            <span className="dsh-invest-executor-context-act-stat-title">{text(t, 'executor.actions.stats.latency')}</span>
-            {calls.total === 0 ? (
-              <span className="dsh-invest-executor-context-act-note">{text(t, 'executor.actions.stats.noCalls')}</span>
-            ) : (
-              <>
-                <div className="dsh-invest-executor-context-act-spark" aria-hidden="true">
-                  {calls.last.map((ms, index) => (
-                    <i key={index} style={{ height: `${Math.max(6, Math.round((ms / maxDuration) * 100))}%` }} />
-                  ))}
-                </div>
-                <div className="dsh-invest-executor-context-act-legend">
-                  <span>{text(t, 'executor.actions.stats.avg', { ms: calls.averageMs })}</span>
-                  <span>{text(t, 'executor.actions.stats.max', { ms: calls.maxMs })}</span>
-                </div>
-              </>
-            )}
-          </div>
         </div>
       </div>
     </section>
   );
 }
 
-function EventsCard({ view, locale, t }: { readonly view: ExecutorSessionView; readonly locale: string; readonly t: Translate }): ReactElement {
-  const events = useMemo(() => contextEventsOf(view, 6), [view]);
-  const iconOf = (kind: string): ReactElement => kind === 'error'
-    ? <IconAlert size={13} />
-    : kind === 'session'
-      ? <IconActivity size={13} />
-      : <IconTerminal size={13} />;
+function LatencyCard({
+  traces,
+  locale,
+  t,
+}: {
+  readonly traces: readonly ActionTrace[];
+  readonly locale: string;
+  readonly t: Translate;
+}): ReactElement {
+  const stats = useMemo(() => traceStatsOf(traces), [traces]);
+  const points = useMemo(() => {
+    const recent = [...traces].reverse().slice(-12);
+    if (recent.length === 0) return [];
+    const width = 320;
+    const height = 96;
+    const top = 6;
+    const max = Math.max(1, ...recent.map((trace) => trace.ms));
+    const step = recent.length === 1 ? 0 : width / (recent.length - 1);
+    return recent.map((trace, index) => ({
+      x: recent.length === 1 ? width / 2 : index * step,
+      y: top + (1 - trace.ms / max) * (height - top * 2),
+      trace,
+    }));
+  }, [traces]);
+  const line = points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
+  const area = points.length === 0
+    ? ''
+    : `${line} L${points[points.length - 1]!.x.toFixed(1)},96 L${points[0]!.x.toFixed(1)},96 Z`;
   return (
-    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-events" data-section="events">
+    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-latency" data-section="latency">
       <CardHead
-        icon={<IconActivity size={14} />}
-        title={text(t, 'executor.actions.events.title')}
-        meta={text(t, 'executor.actions.events.count', { count: events.length })}
+        icon={<IconChart size={14} />}
+        title={text(t, 'executor.actions.stats.latency')}
+        meta={text(t, 'executor.actions.stats.calls', { count: stats.total })}
       />
       <div className="dsh-invest-executor-context-act-card-body">
-        {events.length === 0 ? (
-          <p className="dsh-invest-executor-context-act-empty">{text(t, 'executor.actions.events.empty')}</p>
+        {stats.total === 0 ? (
+          <p className="dsh-invest-executor-context-act-empty">{text(t, 'executor.actions.stats.noCalls')}</p>
         ) : (
-          <ol className="dsh-invest-executor-context-act-events">
-            {events.map((event) => (
-              <li key={event.id} className="dsh-invest-executor-context-act-event" data-kind={event.kind}>
-                <span className="dsh-invest-executor-context-act-event-icon">{iconOf(event.kind)}</span>
-                <time>{event.time === null ? '—' : formatClock(event.time, locale === 'zh' ? 'zh' : 'en')}</time>
-                <span className="dsh-invest-executor-context-act-event-title">
-                  <strong>{text(t, event.titleKey)}</strong>
-                  {event.label === undefined ? null : <span>{event.label}</span>}
-                  {event.detail === undefined ? null : <span>{event.detail}</span>}
-                </span>
-              </li>
-            ))}
-          </ol>
+          <>
+            <svg
+              className="dsh-invest-executor-context-act-latency-chart"
+              viewBox="0 0 320 96"
+              preserveAspectRatio="none"
+              role="img"
+              aria-label={text(t, 'executor.actions.stats.latency')}
+              data-latency-chart
+            >
+              <line x1="0" y1="6" x2="320" y2="6" className="dsh-invest-executor-context-act-latency-grid" />
+              <line x1="0" y1="48" x2="320" y2="48" className="dsh-invest-executor-context-act-latency-grid" />
+              <line x1="0" y1="90" x2="320" y2="90" className="dsh-invest-executor-context-act-latency-grid" />
+              <path d={area} className="dsh-invest-executor-context-act-latency-area" />
+              <path d={line} className="dsh-invest-executor-context-act-latency-line" />
+              {points.map((point) => (
+                <circle
+                  key={`${point.trace.at}:${point.trace.action}`}
+                  cx={point.x}
+                  cy={point.y}
+                  r="2.2"
+                  className="dsh-invest-executor-context-act-latency-dot"
+                >
+                  <title>{`${point.trace.action} · ${point.trace.ms} ms`}</title>
+                </circle>
+              ))}
+            </svg>
+            <div className="dsh-invest-executor-context-act-latency-foot">
+              <span>{points.length === 0 ? '' : formatTime(points[0]!.trace.at, locale)}</span>
+              <span>{text(t, 'executor.actions.stats.avg', { ms: stats.averageMs })}</span>
+              <span>{text(t, 'executor.actions.stats.max', { ms: stats.maxMs })}</span>
+              <span>{points.length === 0 ? '' : formatTime(points[points.length - 1]!.trace.at, locale)}</span>
+            </div>
+          </>
         )}
       </div>
     </section>
   );
 }
 
-function DebugLog({
+function ContextEventsCard({
   link,
-  client,
-  clientActions,
   traces,
   since,
   loading,
-  catalogStatus,
-  catalogReady,
   filter,
   locale,
   t,
   onFilter,
 }: {
   readonly link: ExecutorSessionView['link'];
-  readonly client: ActionCatalogData['client'] | undefined;
-  readonly clientActions: readonly ActionCatalogEntry[];
   readonly traces: readonly ActionTrace[];
   readonly since: number | undefined;
   readonly loading: boolean;
-  readonly catalogStatus: 'loading' | 'ready' | 'error';
-  readonly catalogReady: boolean;
   readonly filter: 'all' | 'issues';
   readonly locale: string;
   readonly t: Translate;
@@ -673,8 +671,8 @@ function DebugLog({
   };
   if (link.sessionId === undefined) {
     return (
-      <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-debug" data-section="debug">
-        <CardHead icon={<IconMonitor size={14} />} title={text(t, 'executor.actions.debug.title')} meta={linkLabel(t, link.status)} />
+      <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-events" data-section="events">
+        <CardHead icon={<IconActivity size={14} />} title={text(t, 'executor.actions.events.title')} />
         <div className="dsh-invest-executor-context-act-card-body">
           <p className="dsh-invest-executor-context-act-empty" data-debug-unlinked>
             {text(t, 'executor.actions.debug.unlinked')}
@@ -684,44 +682,14 @@ function DebugLog({
     );
   }
   return (
-    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-debug" data-section="debug" data-debug-linked>
-      <CardHead icon={<IconMonitor size={14} />} title={text(t, 'executor.actions.debug.title')} meta={linkLabel(t, link.status)} />
+    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-events" data-section="events" data-debug-linked>
+      <CardHead
+        icon={<IconActivity size={14} />}
+        title={text(t, 'executor.actions.events.title')}
+        meta={text(t, 'executor.actions.events.count', { count: traces.length })}
+      />
       <div className="dsh-invest-executor-context-act-card-body">
-      <div className="dsh-invest-executor-context-act-log-meta">
-        {!catalogReady ? (
-          <p className="dsh-invest-executor-context-act-note" data-debug-catalog={catalogStatus}>
-            {text(t, catalogStatus === 'loading' ? 'executor.actions.debug.reading' : 'executor.actions.debug.unavailable')}
-          </p>
-        ) : (
-          <>
-            <div className="dsh-invest-executor-context-act-fact">
-              <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.debug.readyPath')}</span>
-              <strong data-ready-path>{client?.path ?? text(t, 'executor.actions.debug.none')}</strong>
-            </div>
-            <div className="dsh-invest-executor-context-act-fact">
-              <span className="dsh-invest-executor-context-act-field-label">
-                {text(t, 'executor.actions.debug.paths', { count: client?.paths.length ?? 0 })}
-              </span>
-              <span>{(client?.paths ?? []).join(', ') || text(t, 'executor.actions.debug.none')}</span>
-            </div>
-            <div className="dsh-invest-executor-context-act-fact dsh-invest-executor-context-act-fact-wide">
-              <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.debug.clientActions')}</span>
-              <span className="dsh-invest-executor-context-act-client-list">
-                {clientActions.length === 0
-                  ? text(t, 'executor.actions.debug.noClientActions')
-                  : clientActions.map((entry) => (
-                    <span key={entry.name} className="dsh-invest-executor-context-act-client" data-client-action={entry.name}>
-                      {entry.name}
-                    </span>
-                  ))}
-              </span>
-            </div>
-          </>
-        )}
-      </div>
-      <div className="dsh-invest-executor-context-act-log">
         <div className="dsh-invest-executor-context-act-log-head">
-          <span className="dsh-invest-executor-context-act-field-label">{text(t, 'executor.actions.debug.traces')}</span>
           <div className="dsh-invest-executor-context-act-filters" role="group">
             {(['all', 'issues'] as const).map((value) => (
               <button
@@ -736,7 +704,6 @@ function DebugLog({
               </button>
             ))}
           </div>
-          <span className="dsh-invest-executor-context-act-log-rule" aria-hidden="true" />
         </div>
         {loading ? (
           <div className="dsh-invest-executor-context-act-loading">
@@ -788,7 +755,6 @@ function DebugLog({
           </ol>
         )}
         <p className="dsh-invest-executor-context-act-footnote">{text(t, 'executor.actions.debug.footnote')}</p>
-      </div>
       </div>
     </section>
   );
@@ -857,21 +823,13 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
 
   const compose = useMemo(() => composeActionGroups(view), [view]);
   const actions = catalog.data?.actions ?? [];
-  const clientActions = useMemo(() => actions.filter((entry) => entry.side === 'client'), [actions]);
-  const client = catalog.data?.client;
   const error = catalog.status === 'error' ? catalog.message : traces.status === 'error' ? traces.message : undefined;
   const stale = catalog.stale === true || traces.stale === true;
 
   return (
     <section className="dsh-invest-executor-context dsh-invest-executor-context-actions" data-actions-tab={view.executorSessionId}>
       <div className="dsh-invest-executor-context-act-dashboard">
-        <DashboardHead
-          groups={compose}
-          clientActions={clientActions}
-          view={view}
-          t={t}
-          onRefresh={() => setReload((value) => value + 1)}
-        />
+        <DashboardHead view={view} t={t} onRefresh={() => setReload((value) => value + 1)} />
         {error === undefined ? null : (
           <div className="dsh-invest-executor-context-act-notice" data-actions-error role="alert">
             <span>{text(t, 'executor.actions.error', { message: error })}</span>
@@ -899,18 +857,14 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
           </div>
           <div className="dsh-invest-executor-context-act-column-side">
             <StatsCard groups={compose} actions={actions} traces={traces.data?.traces ?? []} t={t} />
-            <EventsCard view={view} locale={locale} t={t} />
+            <LatencyCard traces={traces.data?.traces ?? []} locale={locale} t={t} />
           </div>
         </div>
-        <DebugLog
+        <ContextEventsCard
           link={view.link}
-          client={client}
-          clientActions={clientActions}
           traces={traces.data?.traces ?? []}
           since={traces.data?.since}
           loading={traces.status === 'loading'}
-          catalogStatus={catalog.status}
-          catalogReady={catalog.data !== undefined}
           filter={traceFilter}
           locale={locale}
           t={t}
