@@ -941,3 +941,6 @@ The fresh-context whole-branch review found one Critical and five Important issu
 
 Deferred minors from the review (ledgered, not in the fix pass): the inline error sits at the end of the scrollable body (M6); the legacy `pendingApproval` fields and hidden dock dot are plan-directed dead paths (M7); the focus-ring removal is not scoped to the composer variant (M8); test gaps for double-click, dock tab/order-book draft, and a post-tab-switch rerender (M9). The simulate-timeout control is optional and fixture-only today (the page passes no callback and there is no host route), so production shows the three policy buttons without it (P4a).
 
+## Post-delivery correction
+
+The user reported that the approval card's countdown did not move. `ApprovalRequest` now ticks the remaining time locally every second between view snapshots: it anchors on the latest `view.remainingMs`, re-anchors whenever that value or the `actionId` changes, and clamps at zero. It still never triggers the timeout; the host owns that. The old README claim that the countdown was a pure snapshot is corrected. The fake-timer test is `approval-request.spec.tsx` "ticks the remaining approval time locally".

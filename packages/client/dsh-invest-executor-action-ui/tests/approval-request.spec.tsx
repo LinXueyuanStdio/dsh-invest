@@ -1,3 +1,4 @@
+import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 import { ApprovalRequest } from '../src/ApprovalRequest.tsx';
 import { approval, mount } from './helpers.ts';
@@ -128,4 +129,17 @@ it('does not steal focus from an editable field', () => {
   expect(document.activeElement).toBe(input);
   view.unmount();
   input.remove();
+});
+
+it('ticks the remaining approval time locally', () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+  vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+  const view = mount(<ApprovalRequest view={approval()} onDecide={() => {}} />);
+  expect(view.text()).toContain('剩余 05:00');
+  act(() => { vi.advanceTimersByTime(1_000); });
+  expect(view.text()).toContain('剩余 04:59');
+  act(() => { vi.advanceTimersByTime(59_000); });
+  expect(view.text()).toContain('剩余 04:00');
+  view.unmount();
+  vi.useRealTimers();
 });
