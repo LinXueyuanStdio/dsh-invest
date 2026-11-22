@@ -56,6 +56,7 @@
 
 import { createLogger } from '../../shared/log.ts';
 import { appendAttempt, blockedWindows, readAttempts, type AttemptEvent } from './attempts.ts';
+import { upsertCheck } from './checks.ts';
 import { readCalendar } from './calendar.ts';
 import { readChecks, type CheckRow } from './checks.ts';
 import { completionOf, readCompletions, setCompletion, type CompletionsFile } from './completions.ts';
@@ -446,13 +447,33 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
        * 记录实际返回了什么就够了：下一页由覆盖把 missing 缩小后重新规划，跑不动
        * 的窗口最终会因为真的返回空页而进 empty 计数。
        */
+      const verifiedEmpty = page.records.length === 0 && driver.bars.emptyIsVerified === true;
+      if (verifiedEmpty) {
+        /*
+         * 稀疏市场（预测市场）的空窗口是「核实过没有」，不是缺口：写进缺口台账的
+         * verified 行，覆盖解析才会把它当 verified-empty。否则 blockedWindows 三次
+         * 之后挡住窗口，Intent 永远 done 不了。
+         */
+        await upsertCheck(root, {
+          venue: item.key.venue,
+          marketType: item.key.marketType,
+          symbol: item.key.symbol,
+          kind: item.key.kind,
+          timeframe: item.key.tf,
+          from: item.from,
+          to: item.to,
+          reasonType: 'no-data',
+          reason: '驱动报告该窗口没有 bar（稀疏市场）',
+          verified: true,
+        });
+      }
       await appendAttempt(root, {
         intentId: item.intentId,
         seriesId,
         from: item.from,
         to: item.to,
         at: Math.trunc(now()),
-        outcome: page.records.length === 0 ? 'empty' : 'bars',
+        outcome: verifiedEmpty ? 'verified-empty' : (page.records.length === 0 ? 'empty' : 'bars'),
       });
     } catch (error) {
       backoff.set(marketKey, state.at + TRANSIENT_BACKOFF_MS);
@@ -491,7 +512,10 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
             continue;
           }
           resolvedTo = Math.min(resolvedTo, endpoint);
-          if (endpoint < intent.target.from) {
+          // 起点按规划器的网格取：原始 from 是本地零点，1d 会落在前一个 UTC 日的
+          // 中午，规划器从下一天开始，拿原始 from 验覆盖会永远差那半天。
+          const start = targetStart(intent, market, tf);
+          if (endpoint < start) {
             ready = false;
             continue;
           }
@@ -502,8 +526,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           }
           const firstTs = cache.seriesState(seriesId)?.firstTs;
           available += 1;
-          const start = firstTs !== undefined && firstTs > intent.target.from ? firstTs : intent.target.from;
-          if (!(await completeCoverage(key, start, endpoint))) ready = false;
+          const coveredFrom = firstTs !== undefined && firstTs > start ? firstTs : start;
+          if (!(await completeCoverage(key, coveredFrom, endpoint))) ready = false;
         }
       }
     }
@@ -532,10 +556,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
             ready = false;
             continue;
           }
+          const start = targetStart(intent, market, tf);
           resolvedTo = Math.min(resolvedTo, endpoint);
-          if (endpoint < intent.target.from) { ready = false; continue; }
+          if (endpoint < start) { ready = false; continue; }
           if (blockedWindows(attempts, seriesIdOf(key), sinceRetry).length > 0) { ready = false; continue; }
-          if (!(await completeCoverage(key, intent.target.from, endpoint))) ready = false;
+          if (!(await completeCoverage(key, start, endpoint))) ready = false;
         }
       }
     }

@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appendAttempt, readAttempts } from '../../../src/host/lake/attempts.ts';
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
+import { readChecks } from '../../../src/host/lake/checks.ts';
 import { readCompletions, setCompletion } from '../../../src/host/lake/completions.ts';
 import type { Intent, IntentsFile } from '../../../src/host/lake/intents.ts';
 import { seriesDir, seriesIdOf } from '../../../src/host/lake/paths.ts';
@@ -74,6 +75,7 @@ function driverOf(options: {
   readonly marketTypes?: readonly string[];
   readonly weightPerMinute?: number;
   readonly cost?: (request: BarRequest) => number;
+  readonly emptyIsVerified?: boolean;
 }): TestDriver {
   const marketTypes = options.marketTypes ?? ['usdm'];
   return {
@@ -93,6 +95,7 @@ function driverOf(options: {
       listInstruments: async () => [],
       fetchBars: options.fetchBars,
       classifyError: options.classifyError ?? (() => ({ kind: 'transient' })),
+      ...(options.emptyIsVerified === true ? { emptyIsVerified: true } : {}),
     },
   };
 }
@@ -266,6 +269,31 @@ describe('lake scheduler', () => {
       from: thursday,
       to: thursday + TF_MS['1d'],
     });
+
+    await scheduler.tick();
+    expect((await readSettlements(root))?.items['in_1']?.status).toBe('done');
+  });
+
+  it('声明 emptyIsVerified 的稀疏市场：空窗口写 verified-empty 并结算', async () => {
+    const fetchBars = vi.fn(async () => ({ records: [] }));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars, emptyIsVerified: true }),
+      fileOf(intent({ target: { kind: 'range', from: T0, to: T0 + 2 * DAY } })),
+    );
+
+    await scheduler.tick();
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    const checks = await readChecks(root, { venue: 'binance', marketType: 'usdm' });
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toMatchObject({
+      symbol: 'BTCUSDT',
+      timeframe: '1d',
+      from: T0,
+      to: T0 + 2 * DAY,
+      verified: true,
+    });
+    const attempts = await readAttempts(root);
+    expect(attempts[0]).toMatchObject({ outcome: 'verified-empty' });
 
     await scheduler.tick();
     expect((await readSettlements(root))?.items['in_1']?.status).toBe('done');

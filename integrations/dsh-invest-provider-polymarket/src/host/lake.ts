@@ -59,6 +59,8 @@ export function createPolymarketLake(
     marketTypes: [MARKET_KEY],
     kinds: ['trade'],
     timeframes: LAKE_TIMEFRAMES,
+    // 事件合约没有成交的时段就是没有数据；空页是事实，不是缺口。
+    emptyIsVerified: true,
     limits: { weightPerMinute: 30, cost: () => 1 },
     async listInstruments(): Promise<readonly InstrumentFile[]> {
       const rows = await catalog.list(MARKET_KEY, port);

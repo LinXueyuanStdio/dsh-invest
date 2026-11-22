@@ -104,6 +104,14 @@ export interface BarSource {
     readonly weightPerMinute: number;
     cost(request: BarRequest): number;
   };
+  /**
+   * 空页是否算「已核实没有数据」。
+   *
+   * 预测市场这类稀疏市场没有连续 bar：某天没有成交就是没有数据，空响应是**事实**，
+   * 不是缺口。声明后，调度器把空窗口写成 verified-empty 台账，完成判定才可能
+   * 到 done；普通 K 线市场不要开 —— 空页也可能是上游截断。
+   */
+  readonly emptyIsVerified?: boolean;
   listInstruments(): Promise<readonly InstrumentFile[]>;
   fetchBars(request: BarRequest): Promise<BarPage>;
   classifyError(error: unknown): VenueErrorKind;

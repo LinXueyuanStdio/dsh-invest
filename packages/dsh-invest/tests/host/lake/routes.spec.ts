@@ -420,7 +420,7 @@ describe('lake download intents', () => {
     expect(body.intent.target).toBeUndefined();
   });
 
-  it('单条 Intent 的粗进度：只读水位，返回请求序列数与状态', async () => {
+  it('单条 Intent 的进度：按覆盖段算，返回请求序列数与状态', async () => {
     const root = await freshRoot();
     const cache = openCache(root);
     const created = fakeRes();
