@@ -211,8 +211,10 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
         });
         replay.viewActionsKey = actionsKey;
       }
+      const end = replay.events.at(-1)?.seq ?? 0;
       const page = selectHistoryPage(replay.events, {
-        beforeSeq: request?.beforeSeq ?? (replay.events.at(-1)?.seq ?? 0) + 1,
+        beforeSeq: request?.beforeSeq ?? end + 1,
+        throughSeq: request?.throughSeq ?? end,
         ...(request === undefined ? {} : request),
       });
       // 缓存里的 view 同时被后续命中复用，交给调用方前必须断开引用。

@@ -12,6 +12,8 @@ export const HISTORY_MAX_EVENTS = 500;
 export interface ExecutorHistoryRequest {
   /** Exclusive upper seq of the page. */
   readonly beforeSeq: number;
+  /** Inclusive log cut; pins a page while the tail is still appending. */
+  readonly throughSeq?: number;
   readonly minEvents?: number;
   readonly minTurns?: number;
   readonly maxEvents?: number;
@@ -44,41 +46,42 @@ export function selectHistoryPage(
   request: Partial<ExecutorHistoryRequest> & { beforeSeq: number },
 ): SelectedHistoryPage {
   const totalEvents = events.at(-1)?.seq ?? 0;
-  const asOfSeq = totalEvents;
-  const eligible = events.filter((event) => event.seq < request.beforeSeq);
+  const through = request.throughSeq ?? totalEvents;
+  const asOfSeq = through;
+  const eligible = events.filter((event) => event.seq < request.beforeSeq && event.seq <= through);
   if (eligible.length === 0) {
     return { events: [], firstSeq: 0, hasMore: false, totalEvents, asOfSeq };
   }
   const minEvents = Math.max(1, request.minEvents ?? HISTORY_MIN_EVENTS);
-  const minTurns = Math.max(0, request.minTurns ?? HISTORY_MIN_TURNS);
+  const minTurns = Math.max(1, request.minTurns ?? HISTORY_MIN_TURNS);
   const maxEvents = Math.max(1, request.maxEvents ?? HISTORY_MAX_EVENTS);
   const end = eligible.length;
-  let start = Math.max(0, end - minEvents);
-  const turnStarts: number[] = [];
-  for (let index = 0; index < end; index += 1) {
-    if (eligible[index]?.type === 'turn/start') turnStarts.push(index);
-  }
-  const turnsIn = (from: number): number => turnStarts.filter((index) => index >= from).length;
-  if (turnStarts.length < minTurns) {
-    // A log without enough turn markers cannot satisfy the turn budget; use
-    // the hard page cap so paging still makes bounded progress.
-    start = Math.max(0, end - maxEvents);
-  } else {
-    while (turnsIn(start) < minTurns) {
-      const previous = [...turnStarts].reverse().find((index) => index < start);
-      if (previous === undefined) break;
-      start = previous;
+  // Walk backwards exactly like the Session controller: count every activity
+  // event against the budget, stop at a Turn start only once both minima are
+  // met, or at the hard cap (which may split an oversized Turn).
+  let start = 0;
+  let counted = 0;
+  let turns = 0;
+  for (let index = end - 1; index >= 0; index -= 1) {
+    const event = eligible[index]!;
+    if (event.type === 'turn/start') {
+      turns += 1;
+      if (counted >= minEvents && turns >= minTurns) {
+        start = index;
+        break;
+      }
+    }
+    counted += 1;
+    if (counted >= maxEvents) {
+      start = index;
+      break;
     }
   }
-  // Finish on a turn boundary whenever the cap allows it.
-  const boundary = [...turnStarts].reverse().find((index) => index <= start);
-  const boundaryStart = boundary ?? start;
-  if (end - boundaryStart <= maxEvents) start = boundaryStart;
-  if (end - start > maxEvents) start = end - maxEvents;
   const page = eligible.slice(start);
+  const firstSeq = page[0]?.seq ?? 0;
   return {
     events: page,
-    firstSeq: page[0]?.seq ?? 0,
+    firstSeq,
     hasMore: start > 0,
     totalEvents,
     asOfSeq,

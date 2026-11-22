@@ -98,7 +98,10 @@ export function readExecutorSessionView(executorSessionId: string): Promise<Exec
 }
 
 export function readExecutorSessionHistory(executorSessionId: string, request: ExecutorHistoryRequest): Promise<ExecutorHistoryPage> {
-  const query = new URLSearchParams({ beforeSeq: String(request.beforeSeq) });
+  const query = new URLSearchParams({
+    beforeSeq: String(request.beforeSeq),
+    throughSeq: String(request.throughSeq ?? Math.max(0, request.beforeSeq - 1)),
+  });
   if (request.minEvents !== undefined) query.set('minEvents', String(request.minEvents));
   if (request.minTurns !== undefined) query.set('minTurns', String(request.minTurns));
   if (request.maxEvents !== undefined) query.set('maxEvents', String(request.maxEvents));

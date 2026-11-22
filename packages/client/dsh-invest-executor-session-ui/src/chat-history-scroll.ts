@@ -24,10 +24,14 @@ export function captureChatAnchor(scroller: HTMLElement): ChatAnchor | null {
   const bounds = scroller.getBoundingClientRect();
   const candidates = [...scroller.querySelectorAll<HTMLElement>('[data-chat-anchor-key]')];
   if (candidates.length === 0) return null;
-  const visible = candidates.find((element) => {
+  const found = candidates.find((element) => {
     const rect = element.getBoundingClientRect();
     return rect.bottom > bounds.top && rect.top < bounds.bottom;
   }) ?? candidates[0]!;
+  // A group header stays put while older members enter its body; anchoring the
+  // member would move when the group's local disclosure or inner scroll resets.
+  const group = found.closest<HTMLElement>('[data-chat-anchor-key^="fold:"]');
+  const visible = group ?? found;
   return { key: visible.dataset['chatAnchorKey'] ?? '', offset: visible.getBoundingClientRect().top - bounds.top };
 }
 

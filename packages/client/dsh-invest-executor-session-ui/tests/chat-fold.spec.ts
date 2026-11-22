@@ -25,6 +25,12 @@ describe('chat fold model', () => {
     expect(folds[0]!.groups.flatMap((group) => group.rows).map((entry) => entry.id)).not.toContain('approval');
   });
 
+  it('keeps failed and interrupted turns open', () => {
+    const failed = { ...turn('t1', '1'), turnReason: 'error' };
+    const folds = buildTurnFolds([row('a', 'system', '1'), failed], 'balanced');
+    expect(folds).toHaveLength(0);
+  });
+
   it('defers automatic closing while keyboard focus is inside the fold', () => {
     const root = document.createElement('div');
     const member = document.createElement('button');
