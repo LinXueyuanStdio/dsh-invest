@@ -1,6 +1,6 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { ensureActionUiStyles } from 'dsh-invest-executor-action-ui';
-import { ensureSessionUiStyles, SessionShell, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
+import { ensureSessionUiStyles, SessionShell, type SessionFootIcons, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { ensureTicketStyles } from 'dsh-invest-executor-ticket';
 import type { ReactElement, ReactNode } from 'react';
 import type { Translate } from './i18n.ts';
@@ -11,6 +11,7 @@ export interface ExecutorSessionSurfaceProps {
   readonly t?: Translate;
   readonly view: ExecutorSessionView;
   readonly ui: SessionUiState;
+  readonly chatHistory?: import('dsh-invest-executor-session-ui').ChatHistoryView;
   onUi(action: SessionUiAction): void;
   onDecideApproval?(actionId: string, outcome: 'approved' | 'rejected'): void;
   onPause?(): void;
@@ -23,6 +24,8 @@ export interface ExecutorSessionSurfaceProps {
   readonly now?: () => number;
   /** 交易详情的账户汇总（旧详情页统计卡口径）。 */
   readonly tradeStats?: Readonly<Record<string, TradeAccountStat>>;
+  /** composer 统计行的第三方图标（核心注入，展示包不绑定图标库）。 */
+  readonly footIcons?: SessionFootIcons;
   /** 交易详情里的账户市值曲线卡；Vela 留在 core，会话 UI 只提供位置。 */
   readonly equityCard?: ReactNode;
   onDownloadTransactions?(): void;

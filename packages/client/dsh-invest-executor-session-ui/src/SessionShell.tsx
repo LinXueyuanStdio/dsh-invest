@@ -5,6 +5,7 @@ import { ChatView } from './ChatView.tsx';
 import { RecordsView, type RecordFilters } from './RecordsView.tsx';
 import { resolveActiveSessionView, useSessionTabs } from './session-tabs.ts';
 import { SessionHeader } from './SessionHeader.tsx';
+import { SessionStatusLine, type SessionFootIcons } from './SessionStatusLine.tsx';
 import { TradeView, type TradeAccountStat } from './TradeView.tsx';
 import { TrajectoryView } from './TrajectoryView.tsx';
 import { ViewTabs } from './ViewTabs.tsx';
@@ -15,6 +16,8 @@ import { translatorFor, type Translate } from './i18n.ts';
 export interface SessionShellProps {
   readonly view: ExecutorSessionView;
   readonly ui: SessionUiState;
+  /** Host-backed activity window; absent for legacy/local surfaces. */
+  readonly chatHistory?: import('./ChatView.tsx').ChatHistoryView;
   onUi(action: SessionUiAction): void;
   onDecideApproval?(actionId: string, outcome: 'approved' | 'rejected'): void;
   onSubmitTicket?(call: ActionCall): void;
@@ -23,6 +26,8 @@ export interface SessionShellProps {
   readonly t?: Translate;
   /** 宿主读到的账户汇总（旧详情页统计卡口径）。 */
   readonly tradeStats?: Readonly<Record<string, TradeAccountStat>>;
+  /** composer 下方统计行的第三方图标；由核心注入，展示包不绑定图标库。 */
+  readonly footIcons?: SessionFootIcons;
   /** 交易详情里的账户市值曲线卡；宿主渲染（Vela 不进入本包）。 */
   readonly equityCard?: ReactNode;
   onDownloadTransactions?(): void;
@@ -113,7 +118,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   const activeView = resolveActiveSessionView(tabs, ui.activeView);
   const PluginTab = tabs.find((tab) => tab.id === activeView && tab.component !== undefined)?.component;
   const chat = (
-    <ChatView t={t} view={view} mode={ui.chatMode} onMode={(mode) => onUi({ type: 'set-chat-mode', mode })} selectedAccountIds={ui.selectedAccountIds} />
+    <ChatView t={t} view={view} mode={ui.chatMode} onMode={(mode) => onUi({ type: 'set-chat-mode', mode })} selectedAccountIds={ui.selectedAccountIds} {...(props.chatHistory === undefined ? {} : { chatHistory: props.chatHistory })} />
   );
   const body = activeView === 'chat' ? (
     chat
@@ -133,7 +138,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   const dockBody = ui.dockTab === 'order' ? dock.order : ui.dockTab === 'positions' ? dock.positions : dock.orders;
   return (
     <section className="dsh-invest-executor-session" data-session-shell>
-      <SessionHeader t={t} view={view} ui={ui} onUi={onUi} {...(props.onBack === undefined ? {} : { onBack: props.onBack })} {...(props.onOpenAgentSession === undefined ? {} : { onOpenAgentSession: props.onOpenAgentSession })}>
+      <SessionHeader t={t} view={view} {...(props.onBack === undefined ? {} : { onBack: props.onBack })} {...(props.onOpenAgentSession === undefined ? {} : { onOpenAgentSession: props.onOpenAgentSession })}>
         <div className="dsh-invest-executor-session-tabs-row">
           <ViewTabs
             t={t}
@@ -182,9 +187,22 @@ export function SessionShell(props: SessionShellProps): ReactElement {
         onToggleExecutor={(id) => onUi({ type: 'toggle-executor', id })}
         onAllExecutors={() => onUi({ type: 'select-all-executors' })}
         onClearExecutors={() => onUi({ type: 'clear-all-executors' })}
+        onSelectOrderAccount={(accountId) => {
+          const executor = view.executors.find((entry) => entry.accountId === accountId);
+          if (executor !== undefined) onUi({ type: 'select-executor', id: executor.executorId });
+        }}
+        onSetPositionAccounts={(ids) => onUi({ type: 'set-position-accounts', ids })}
+        onSetOrderAccounts={(ids) => onUi({ type: 'set-order-accounts', ids })}
       >
         {dockBody}
       </ComposerDock>
+      <SessionStatusLine
+        t={t}
+        view={view}
+        {...(props.tradeStats === undefined ? {} : { tradeStats: props.tradeStats })}
+        {...(props.now === undefined ? {} : { now: props.now })}
+        {...(props.footIcons === undefined ? {} : { icons: props.footIcons })}
+      />
     </section>
   );
 }

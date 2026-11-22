@@ -567,7 +567,12 @@ function mergeTurnRows(rows: readonly ChatRow[]): readonly ChatRow[] {
   return rest.sort((left, right) => left.time - right.time || left.id.localeCompare(right.id));
 }
 
-export function buildChatRows(view: ExecutorSessionView, t: Translate = LOCAL_TRANSLATE, selectedAccountIds: readonly string[] = []): readonly ChatRow[] {
+export function buildChatRows(
+  view: ExecutorSessionView,
+  t: Translate = LOCAL_TRANSLATE,
+  selectedAccountIds: readonly string[] = [],
+  activity: readonly ActivityEventView[] = view.activity ?? [],
+): readonly ChatRow[] {
   const keep = (event: ActivityEventView): boolean => {
     if (selectedAccountIds.length === 0) return true;
     const data = objectOf(event.data) ?? {};
@@ -579,15 +584,15 @@ export function buildChatRows(view: ExecutorSessionView, t: Translate = LOCAL_TR
   for (const approval of view.approvals) approvals.set(approval.actionId, approvalRow(t, approval, view));
   /** 同一个 actionId 只留审批线程，不再重复画一条动作气泡。 */
   const approvalIds = new Set(approvals.keys());
-  if ((view.activity ?? []).length > 0) {
+  if (activity.length > 0) {
     const results = new Map<string, string>();
-    for (const event of view.activity) {
+    for (const event of activity) {
       if (event.type !== 'action/result') continue;
       const data = objectOf(event.data) ?? {};
       const actionId = text(data['actionId']);
       if (actionId !== '' && text(data['status']) !== '') results.set(actionId, text(data['status']));
     }
-    const rows = (view.activity ?? []).filter(keep)
+    const rows = activity.filter(keep)
       .map((event) => activityRow(t, event, view, results))
       .filter((row): row is ChatRow => row !== undefined && (row.actionId === undefined || !approvalIds.has(row.actionId)));
     // 审批是独立事实:即使同一个 actionId 已经有动作气泡,也要画出审批线程。
@@ -668,6 +673,22 @@ export function buildChatRows(view: ExecutorSessionView, t: Translate = LOCAL_TR
   return mergeTurnRows(mergeOrderRows(rows));
 }
 
+export type ChatHistoryStatus = 'idle' | 'loading' | 'pendingConsumption' | 'error';
+
+/** Paged window owned by the page-level history store. */
+export interface ChatHistoryView {
+  readonly activity: readonly ActivityEventView[];
+  readonly firstSeq: number;
+  readonly hasMore: boolean;
+  readonly totalEvents: number;
+  readonly loadedEvents: number;
+  readonly status: ChatHistoryStatus;
+  readonly error?: string;
+  loadOlder(options?: { deferConsumption?: boolean }): Promise<void>;
+  consumeOlder(): boolean;
+  retry(): Promise<void>;
+}
+
 export interface ChatViewProps {
   readonly t?: Translate;
   readonly view: ExecutorSessionView;
@@ -675,6 +696,8 @@ export interface ChatViewProps {
   onMode(mode: ChatMode): void;
   readonly pageSize?: number;
   readonly selectedAccountIds?: readonly string[];
+  /** Host-backed window; absent only for legacy/local surfaces. */
+  readonly chatHistory?: ChatHistoryView;
 }
 
 function whoLabel(t: Translate, kind: ChatRow['kind']): string {
@@ -752,8 +775,9 @@ function groupRows(rows: readonly ChatRow[], mode: ChatMode): readonly ChatRowGr
   return groups;
 }
 
-export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [] }: ChatViewProps): ReactElement {
-  const rows = buildChatRows(view, t, selectedAccountIds);
+export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, selectedAccountIds = [], chatHistory }: ChatViewProps): ReactElement {
+  const remote = chatHistory !== undefined;
+  const rows = buildChatRows(view, t, selectedAccountIds, chatHistory?.activity ?? view.activity);
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const scroll = useRef<HTMLElement>(null);
   /** 用户停在底部时跟新;翻历史时不要把他拽回去。 */
@@ -772,9 +796,13 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     setVisibleCount(pageSize);
     stickToBottom.current = true;
   }, [mode, pageSize, accountKey]);
-  const visible = rows.slice(-visibleCount);
+  const visible = remote ? rows : rows.slice(-visibleCount);
   const lastVisibleId = visible.at(-1)?.id;
   const loadEarlier = (): void => {
+    if (remote) {
+      void chatHistory.loadOlder();
+      return;
+    }
     if (loadingEarlier.current || visibleCount >= rows.length) return;
     loadingEarlier.current = true;
     const node = scroll.current;

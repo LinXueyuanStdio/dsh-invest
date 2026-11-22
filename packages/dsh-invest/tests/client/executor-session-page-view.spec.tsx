@@ -14,6 +14,7 @@ const sessionView = {
   actions: [], inbox: [], orders: [], fills: [], positions: [],
   portfolio: { asOfSeq: 0, currency: 'USDT', equity: '1000', unrealizedPnl: '0', exposure: '0', openOrders: 0, pendingApprovals: 0, byAccount: [] },
   approvals: [], reconcile: [],
+  link: { status: 'none' },
 };
 
 function params(overrides: Partial<ExecutorSessionPageParams> = {}): ExecutorSessionPageParams {
@@ -74,5 +75,25 @@ describe('ExecutorSessionPageView', () => {
     await flush(() => { (view.query('[data-session-back]') as HTMLButtonElement).click(); });
     expect(back).toHaveBeenCalledTimes(1);
     view.unmount();
+  });
+
+  test('renders the page history window, not a local 8-row slice, and keeps it across remount', async () => {
+    const activity = Array.from({ length: 51 }, (_, i) => ({
+      seq: i + 1, time: i + 1, type: 'clock/tick', data: { barCount: 1, coalescedCount: 0 },
+    }));
+    const paged = {
+      ...sessionView,
+      asOfSeq: 51,
+      activity,
+      history: { firstSeq: 1, hasMore: false, totalEvents: 51, loadedEvents: 51 },
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(paged), { status: 200, headers: { 'content-type': 'application/json' } })));
+    const view = mount(<ExecutorSessionPageView params={params()} back={() => {}} t={t} />);
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(view.queryAll('[data-chat-row]').length).toBeGreaterThan(50);
+    view.unmount();
+    const again = mount(<ExecutorSessionPageView params={params()} back={() => {}} t={t} />);
+    await flush(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(again.queryAll('[data-chat-row]').length).toBeGreaterThan(50);
   });
 });
