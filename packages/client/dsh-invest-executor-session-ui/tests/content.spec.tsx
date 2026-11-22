@@ -148,7 +148,7 @@ it('exposes loading, processing, error, more, and start history states', () => {
     ['processing', { ...base, status: 'pendingConsumption' as const }, '松开后继续加载更早'],
     ['error', { ...base, status: 'error' as const }, '加载更早失败'],
     ['more', base, '已加载 50 / 100 条事件'],
-    ['start', { ...base, hasMore: false, loadedEvents: 100 }, '已到最早'],
+    ['start', { ...base, hasMore: false, loadedEvents: 100, historyWasPartial: true }, '已到最早'],
   ] as const;
   for (const [state, history, text] of cases) {
     const html = renderToStaticMarkup(<ChatView view={sessionView()} mode="balanced" onMode={() => {}} chatHistory={history} />);
@@ -215,6 +215,15 @@ it('auto-folds a completed turn and reveals its groups on demand', () => {
   act(() => group!.click());
   expect(chat.query('[data-chat-fold-open="true"]')).not.toBeNull();
   chat.unmount();
+});
+
+
+it('hides the history control when the whole log was loaded from the start', () => {
+  const chat = mount(<ChatView view={sessionView()} mode="balanced" onMode={() => {}} chatHistory={{
+    activity: [], firstSeq: 0, hasMore: false, totalEvents: 0, loadedEvents: 0, status: 'idle',
+    loadOlder: async () => {}, consumeOlder: () => false, retry: async () => {},
+  }} />);
+  expect(chat.query('[data-chat-history]')).toBeNull();
 });
 
 it('renders the page history window instead of a local eight-row slice', () => {

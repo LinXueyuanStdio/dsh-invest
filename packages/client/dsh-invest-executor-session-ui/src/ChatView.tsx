@@ -691,6 +691,7 @@ export interface ChatHistoryView {
   readonly hasMore: boolean;
   readonly totalEvents: number;
   readonly loadedEvents: number;
+  readonly historyWasPartial?: boolean;
   readonly status: ChatHistoryStatus;
   readonly error?: string;
   loadOlder(options?: { deferConsumption?: boolean }): Promise<void>;
@@ -1260,7 +1261,9 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       }}
     >
       <div ref={topSentinel} className="dsh-invest-executor-session-chat-history-sentinel" data-chat-history-sentinel aria-hidden="true" />
-      {remote ? <ChatHistoryControl t={t} history={chatHistory} onMore={() => loadEarlier(false)} edgeRef={historyEdge} held={historyHeld} /> : null}
+      {remote && (chatHistory.hasMore || chatHistory.historyWasPartial === true)
+        ? <ChatHistoryControl t={t} history={chatHistory} onMore={() => loadEarlier(false)} edgeRef={historyEdge} held={historyHeld} />
+        : null}
       {!remote && visibleCount < rows.length ? (
         <button className="dsh-invest-executor-session-load-earlier" type="button" data-load-earlier onClick={() => loadEarlier()}>
           <span className="dsh-invest-executor-session-load-dot" aria-hidden="true" />
