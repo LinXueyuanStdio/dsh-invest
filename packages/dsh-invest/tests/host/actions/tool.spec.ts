@@ -930,6 +930,26 @@ describe('apply 的接线', () => {
     expect(host.tools).toHaveLength(0);
   });
 
+  test('插件详情页开关关闭时不注册,切换后按新值补注册/撤注册', () => {
+    let enabled = false;
+    const config = { injectInvestAction: { get: () => enabled } };
+    const host = fakeHost();
+    apply(host.ctx as never, config as never);
+
+    expect(host.tools).toHaveLength(0);
+    host.fire('agent/created', { agent: {} });
+    expect(host.tools).toHaveLength(0);
+
+    enabled = true;
+    host.fire('loader/volatile-update', [['injectInvestAction']]);
+    expect(host.tools).toHaveLength(1);
+
+    enabled = false;
+    host.fire('loader/volatile-update', [['injectInvestAction']]);
+    expect(host.tools).toHaveLength(0);
+    expect(host.toolDisposals()).toBe(1);
+  });
+
   test('tools 服务到场时注册 invest_action,并接上清单', async () => {
     const host = fakeHost();
 

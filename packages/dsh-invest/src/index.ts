@@ -37,7 +37,13 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket as WsWebSocket, WebSocketServer } from 'ws';
-import { type ConfigInput, resolvePrefs, resolveSceneSelection, type InvestPrefs } from './config.ts';
+import {
+  type ConfigInput,
+  resolveInjectInvestAction,
+  resolvePrefs,
+  resolveSceneSelection,
+  type InvestPrefs,
+} from './config.ts';
 import { createLogger, type InvestLogger } from './shared/log.ts';
 import { resolveObservability, type ObservabilityStatus, type TelemetrySnapshot } from './shared/observability.ts';
 import {
@@ -4932,7 +4938,21 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         }
         return true;
       };
-      registerTool();
+      /** 撤掉当前注册;没有注册时是 no-op。 */
+      const unregisterTool = (): void => {
+        const previous = disposeTool;
+        disposeTool = undefined;
+        if (previous !== undefined) previous();
+      };
+      /** 让「注册了没有」追上插件详情页里的开关。 */
+      const applyEnabled = (): void => {
+        if (!resolveInjectInvestAction(config)) {
+          unregisterTool();
+          return;
+        }
+        if (disposeTool === undefined) registerTool();
+      };
+      applyEnabled();
       /*
        * 本插件可能比 dsh-context 先加载(profile 的 bundle 顺序由安装顺序决定,
        * 不是我们能控制的)。上面的启动注册那时还没经过它的归因钩子,于是会被
@@ -4941,10 +4961,18 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * 重试;失败不让 agent 创建链断掉。
        */
       let reregistered = false;
-      let off: (() => void) | void = undefined;
+      let offAgent: (() => void) | void = undefined;
       try {
-        off = ctx.on?.('agent/created', () => {
-          if (reregistered) return;
+        offAgent = ctx.on?.('agent/created', () => {
+          if (!resolveInjectInvestAction(config)) {
+            unregisterTool();
+            return;
+          }
+          if (reregistered) {
+            // 开关可能在两次 agent 创建之间被关掉过;补缺,但不重复重注册。
+            applyEnabled();
+            return;
+          }
           try {
             reregistered = registerTool();
           } catch (error) {
@@ -4954,10 +4982,27 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       } catch (error) {
         log.warn(`invest_action 归因重注册监听失败(工具仍可用):${String(error)}`);
       }
+      /*
+       * 插件详情页的开关是 volatile 的:改它不会重挂 entry,所以这里监听
+       * loader 的提交事件,按新值补注册/撤注册。事件不带具体字段时也重读一次 ——
+       * 读一个布尔比维护一份「字段名 → 动作」映射便宜,也不会在改名时漏掉。
+       */
+      let offVolatile: (() => void) | void = undefined;
+      try {
+        offVolatile = ctx.on?.('loader/volatile-update', () => {
+          try {
+            applyEnabled();
+          } catch (error) {
+            log.warn(`invest_action 开关切换失败(保持当前注册状态):${String(error)}`);
+          }
+        });
+      } catch (error) {
+        log.warn(`invest_action 开关监听失败(本次运行仍按启动值):${String(error)}`);
+      }
       disposers.push(() => {
-        if (typeof off === 'function') off();
-        disposeTool?.();
-        disposeTool = undefined;
+        if (typeof offAgent === 'function') offAgent();
+        if (typeof offVolatile === 'function') offVolatile();
+        unregisterTool();
       });
     });
     if (fiber !== undefined && typeof fiber.dispose === 'function') {

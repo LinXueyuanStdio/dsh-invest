@@ -9,7 +9,15 @@
 
 import { describe, expect, test } from 'vitest';
 import z from '@deepseek-ai/schemastery';
-import { Config, resolvePrefs, resolveSceneSelection, volatileField } from '../../src/config.ts';
+import {
+  AGENT_FIELDS,
+  Config,
+  DEFAULT_AGENT_FIELDS,
+  resolveInjectInvestAction,
+  resolvePrefs,
+  resolveSceneSelection,
+  volatileField,
+} from '../../src/config.ts';
 import { DEFAULT_PREFS, PANEL_SWITCH, PREF_FIELDS } from '../../src/shared/prefs.ts';
 import {
   DEFAULT_OBSERVABILITY,
@@ -29,13 +37,16 @@ describe('Config schema 的形态', () => {
     expect((Config as unknown as { type: string }).type).toBe('object');
   });
 
-  test('字段名与顺序 = 用户偏好 + 部署方观测开关', () => {
-    // 前两个字段是客户端会按名写的偏好;后三个只从 cordis.yml 配置。
-    expect(Object.keys(fields())).toEqual([...PREF_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]);
+  test('字段名与顺序 = 用户偏好 + 插件详情页开关 + 部署方观测开关', () => {
+    // PREF_FIELDS 由客户端设置卡片消费;AGENT_FIELDS 只出现在插件详情页;
+    // 观测/场景字段只从 cordis.yml 配置。
+    expect(Object.keys(fields())).toEqual([
+      ...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS,
+    ]);
   });
 
-  test('偏好字段都标了 volatile(可在线改而不重挂 entry)', () => {
-    for (const field of PREF_FIELDS) {
+  test('用户偏好与插件详情页开关都标了 volatile(可在线改而不重挂 entry)', () => {
+    for (const field of [...PREF_FIELDS, ...AGENT_FIELDS]) {
       expect(fields()[field]?.meta?.volatile, field).toBe(true);
     }
   });
@@ -47,7 +58,7 @@ describe('Config schema 的形态', () => {
   });
 
   test('每个字段都标了 loose(过期值降级为默认,而不是让 entry 加载失败)', () => {
-    for (const field of [...PREF_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]) {
+    for (const field of [...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]) {
       expect(fields()[field]?.meta?.loose, field).toBe(true);
     }
   });
@@ -55,6 +66,12 @@ describe('Config schema 的形态', () => {
   test('偏好字段的默认值来自共享的 DEFAULT_PREFS', () => {
     for (const field of PREF_FIELDS) {
       expect(fields()[field]?.meta?.default, field).toBe(DEFAULT_PREFS[field]);
+    }
+  });
+
+  test('插件详情页字段的默认值来自 DEFAULT_AGENT_FIELDS', () => {
+    for (const field of AGENT_FIELDS) {
+      expect(fields()[field]?.meta?.default, field).toBe(DEFAULT_AGENT_FIELDS[field]);
     }
   });
 
@@ -76,8 +93,9 @@ describe('Config schema 的形态', () => {
     expect(PANEL_SWITCH).toEqual(['switch', 'ask']);
   });
 
-  test('pinToSidebar 是布尔字段(Host 表单据此画开关,而不是下拉)', () => {
+  test('pinToSidebar / injectInvestAction 是布尔字段(Host 表单据此画开关,而不是下拉)', () => {
     expect((fields().pinToSidebar as { type?: string } | undefined)?.type).toBe('boolean');
+    expect((fields().injectInvestAction as { type?: string } | undefined)?.type).toBe('boolean');
   });
 });
 
@@ -91,11 +109,18 @@ describe('schema 过一遍序列化再重建(harness 就是这么取表单的)',
     const rebuilt = new z(Config.toJSON() as never) as unknown as {
       dict: Record<string, { meta?: Record<string, unknown> }>;
     };
-    expect(Object.keys(rebuilt.dict)).toEqual([...PREF_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]);
+    expect(Object.keys(rebuilt.dict)).toEqual([
+      ...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS,
+    ]);
     for (const field of PREF_FIELDS) {
       expect(rebuilt.dict[field]?.meta?.volatile, field).toBe(true);
       expect(rebuilt.dict[field]?.meta?.loose, field).toBe(true);
       expect(rebuilt.dict[field]?.meta?.default, field).toBe(DEFAULT_PREFS[field]);
+    }
+    for (const field of AGENT_FIELDS) {
+      expect(rebuilt.dict[field]?.meta?.volatile, field).toBe(true);
+      expect(rebuilt.dict[field]?.meta?.loose, field).toBe(true);
+      expect(rebuilt.dict[field]?.meta?.default, field).toBe(DEFAULT_AGENT_FIELDS[field]);
     }
     for (const field of OBSERVABILITY_FIELDS) {
       expect(rebuilt.dict[field]?.meta?.volatile, field).not.toBe(true);
@@ -121,6 +146,28 @@ describe('volatileField 特征探测', () => {
   test('字段没有 .volatile() 时原样返回(同一份产物能装在更老的 schemastery 上)', () => {
     const field = { type: 'string' };
     expect(volatileField(field as never)).toBe(field);
+  });
+});
+
+describe('resolveInjectInvestAction', () => {
+  test('默认开启:升级不会悄悄摘掉 agent 的入口', () => {
+    expect(DEFAULT_AGENT_FIELDS.injectInvestAction).toBe(true);
+    expect(resolveInjectInvestAction(undefined)).toBe(true);
+    expect(resolveInjectInvestAction({})).toBe(true);
+    expect(resolveInjectInvestAction({ injectInvestAction: 'false' })).toBe(true);
+  });
+
+  test('普通值与 Volatile 引用都能读到 false', () => {
+    expect(resolveInjectInvestAction({ injectInvestAction: false })).toBe(false);
+    const resolved = Config({ injectInvestAction: false });
+    expect(typeof (resolved as { injectInvestAction: unknown }).injectInvestAction).toBe('object');
+    expect(resolveInjectInvestAction(resolved as never)).toBe(false);
+  });
+
+  test('引用的 get() 抛错时退回默认值', () => {
+    expect(resolveInjectInvestAction({
+      injectInvestAction: { get() { throw new Error('hostile'); } },
+    })).toBe(true);
   });
 });
 
