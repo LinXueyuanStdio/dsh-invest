@@ -29,3 +29,23 @@ it('keeps the dock collapsed state when the pending approval clears', async () =
   expect(shell.query('[data-dock]')?.getAttribute('data-collapsed')).toBe('true');
   shell.unmount();
 });
+
+it('keeps the hidden ticket mounted with its draft across the takeover', async () => {
+  const view = sessionView();
+  const ui = { ...createSessionUiState({ executorIds: view.executors.map((entry) => entry.executorId), accountIds: view.accounts.map((entry) => entry.accountId) }), collapsed: false };
+  const shell = mount(<SessionShell view={view} ui={ui} onUi={() => {}} />);
+  const qty = shell.query('[data-ticket-qty]') as HTMLInputElement;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  await flush(() => {
+    setter.call(qty, '0.42');
+    qty.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  shell.rerender(<SessionShell view={withPendingApproval(view)} ui={ui} onUi={() => {}} />);
+  await flush(() => {});
+  expect(shell.query('[data-composer-dock]')?.hasAttribute('hidden')).toBe(true);
+  expect((shell.query('[data-ticket-qty]') as HTMLInputElement).value).toBe('0.42');
+  shell.rerender(<SessionShell view={view} ui={ui} onUi={() => {}} />);
+  await flush(() => {});
+  expect((shell.query('[data-ticket-qty]') as HTMLInputElement).value).toBe('0.42');
+  shell.unmount();
+});

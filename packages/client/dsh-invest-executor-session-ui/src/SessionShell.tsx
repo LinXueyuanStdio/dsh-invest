@@ -91,13 +91,8 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     t,
     view,
     ui,
-    busy: props.busy,
-    onDecide: decideApproval,
     loadBook: props.loadBook,
     ...(props.pickSymbol === undefined ? {} : { pickSymbol: props.pickSymbol }),
-    approvalPolicy,
-    onApprovalPolicy: (actionId, policy) => { setApprovalPolicy(policy); props.onApprovalPolicy?.(actionId, policy); },
-    ...(props.onSimulateApprovalTimeout === undefined ? {} : { onSimulateTimeout: props.onSimulateApprovalTimeout }),
     ticketSeed,
     onPositionAction,
     onSubmitTicket: (call) => {

@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { SESSION_UI_CSS, SessionShell, ensureSessionUiStyles } from '../src/index.ts';
-import { createSessionUiState, reduceSessionUi } from '../src/state.ts';
-import { flush, mount, sessionView, withPendingApproval } from './helpers.ts';
+import { createSessionUiState } from '../src/state.ts';
+import { mount, sessionView, withPendingApproval } from './helpers.ts';
 
 it('renders the four-part skeleton and five tabs with no counts', () => {
   const view = sessionView();
@@ -30,43 +30,16 @@ it('keeps the title row and tablist inside one header, above the body', () => {
   expect(body).toBeGreaterThan(tablist);
 });
 
-it('drops the ticket on the decision render, before the user expands', () => {
+it('sends the approval decision without optimistically hiding the card', () => {
   const view = withPendingApproval(sessionView());
-  const base = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), pendingApprovalIds: ['act-2'] });
-  const shell = mount(<SessionShell view={view} ui={base} onUi={() => {}} />);
-  expect(shell.query('[data-approval-panel]')).not.toBeNull();
-  expect(shell.query('[data-ticket-submit]')).toBeNull();
-  const decided = reduceSessionUi(base, { type: 'approval-decided', actionId: 'act-2' });
-  shell.rerender(<SessionShell view={view} ui={decided} onUi={() => {}} />);
-  expect(shell.query('[data-approval-panel]')).toBeNull();
-  expect(shell.query('[data-ticket-submit]')).toBeNull();
-  expect(shell.query('[data-dock]')!.getAttribute('data-collapsed')).toBe('true');
-});
-
-it('collapses the composer when a pending approval disappears from the refreshed view', async () => {
-  const view = withPendingApproval(sessionView());
-  const base = createSessionUiState({
-    executorIds: view.executors.map((entry) => entry.executorId),
-    pendingApprovalIds: ['act-2'],
-  });
+  const ui = createSessionUiState({ executorIds: view.executors.map((entry) => entry.executorId) });
   const onUi = vi.fn();
-  const shell = mount(<SessionShell view={view} ui={base} onUi={onUi} />);
-  await flush(() => {});
-  // 审批由另一个窗口/超时策略结算：本地没有 approval-decided，但 view 里已经没有了。
-  shell.rerender(<SessionShell view={{ ...view, approvals: [] }} ui={base} onUi={onUi} />);
-  await flush(() => {});
-  expect(onUi).toHaveBeenCalledWith({ type: 'close' });
-  shell.unmount();
-});
-
-it('binds decision and submit to one reducer action each', () => {
-  const view = withPendingApproval(sessionView());
-  const ui = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), pendingApprovalIds: ['act-2'] });
-  const onUi = vi.fn();
-  const shell = mount(<SessionShell view={view} ui={ui} onUi={onUi} />);
+  const onDecideApproval = vi.fn();
+  const shell = mount(<SessionShell view={view} ui={ui} onUi={onUi} onDecideApproval={onDecideApproval} />);
   (shell.query('[data-approval-action="allow"]') as HTMLButtonElement).click();
-  expect(onUi).toHaveBeenCalledTimes(1);
-  expect(onUi.mock.calls[0]![0]).toMatchObject({ type: 'approval-decided' });
+  expect(onDecideApproval).toHaveBeenCalledWith('act-2', 'approved');
+  expect(onUi).not.toHaveBeenCalledWith({ type: 'approval-decided', actionId: 'act-2' });
+  shell.unmount();
 });
 
 it('scopes every selector, uses container queries, and injects once', () => {
@@ -75,6 +48,8 @@ it('scopes every selector, uses container queries, and injects once', () => {
     for (const part of (selector[2] ?? '').split(',')) {
       const trimmed = part.trim();
       if (trimmed === '' || trimmed.startsWith('@')) continue;
+      // @keyframes 里的 from/to/百分比是动画步骤,不是需要命名空间的选择器。
+      if (trimmed === 'from' || trimmed === 'to' || /^\d+(\.\d+)?%$/.test(trimmed)) continue;
       expect(trimmed.startsWith('.dsh-invest-executor-session')).toBe(true);
     }
   }
