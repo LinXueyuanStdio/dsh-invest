@@ -1,6 +1,8 @@
 /** Chat-local baseline for one journal page. */
 import type { ActionCall } from 'dsh-invest-executor';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
+import { projectApprovals } from 'dsh-invest-executor-session-projection';
+import type { ApprovalView } from './view.ts';
 import type { ExecutorActionBaseline, ExecutorChatBaseline, ExecutorOpenTurnBaseline } from './journal.ts';
 import { turnsOf } from './turn-outline.ts';
 import type { OrderView } from './view.ts';
@@ -90,12 +92,23 @@ export function buildExecutorChatBaseline(
       time: event.time,
     });
   }
+  const activeApprovals: ApprovalView[] = projectApprovals(prefix)
+    .filter((approval) => approval.status === 'pending')
+    .map((approval) => ({
+      actionId: approval.actionId,
+      target: approval.target,
+      order: approval.name,
+      notional: '',
+      remainingMs: 0,
+      policy: approval.policy,
+      deadline: approval.deadline,
+    }));
   return {
     projectionAsOfSeq: asOfSeq,
     turns,
     openTurn,
     openActions,
     openOrders: [...orders.values()],
-    activeApprovals: [],
+    activeApprovals,
   };
 }
