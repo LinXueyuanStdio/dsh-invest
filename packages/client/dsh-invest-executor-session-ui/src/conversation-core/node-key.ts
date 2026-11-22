@@ -19,7 +19,8 @@ function number(value: unknown): number | undefined {
 export function tickSeqByAnchor(turns: readonly ExecutorTurnView[]): ReadonlyMap<number, number> {
   const result = new Map<number, number>();
   for (const turn of turns) {
-    if (turn.tickSeq !== null && turn.tickSeq !== undefined) result.set(turn.anchorSeq, turn.tickSeq);
+    // A Turn anchor is the boundary tick even when the event lacks trigger.tickSeq.
+    result.set(turn.anchorSeq, turn.tickSeq ?? turn.anchorSeq);
   }
   return result;
 }

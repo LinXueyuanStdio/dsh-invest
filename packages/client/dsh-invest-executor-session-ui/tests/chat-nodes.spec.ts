@@ -41,11 +41,18 @@ describe('executor chat nodes', () => {
     expect(nodes[0]?.kind).toBe('clock-tick');
   });
 
-  it('falls back to seq keys for unpaired ticks and anonymous events', () => {
+  it('treats an anchor tick as a boundary even without trigger.tickSeq', () => {
     const nodes = buildExecutorNodes({
       turns: [turn({ tickSeq: null })],
       activity: [event(1, 'clock/tick', {}), event(2, 'title/title', {})],
     });
-    expect(nodes.map((node) => node.key)).toEqual(['tick:seq:1', 'event:2']);
+    expect(nodes.map((node) => node.key)).toEqual(['tick:1', 'event:2']);
+    expect(nodes[0]?.kind).toBe('clock-tick');
+  });
+
+  it('falls back to a clock key for a tick outside every Turn', () => {
+    const nodes = buildExecutorNodes({ turns: [], activity: [event(1, 'clock/tick', {})] });
+    expect(nodes[0]?.key).toBe('clock:1');
+    expect(nodes[0]?.kind).toBe('system');
   });
 });
