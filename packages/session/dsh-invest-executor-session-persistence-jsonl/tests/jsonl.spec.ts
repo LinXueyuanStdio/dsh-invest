@@ -6,7 +6,8 @@ import { afterEach, expect, test } from 'vitest';
 import type { ExecutorEvent } from 'dsh-invest-executor-session-format';
 import { sampleHeader } from 'dsh-invest-executor-session-persistence/testing';
 import { createJsonlExecutorSessionPersistence } from '../src/jsonl.ts';
-import { sessionDirectory, sessionFile } from '../src/paths.ts';
+import { projectDirectory, sessionDirectory, sessionFile } from '../src/paths.ts';
+import { listSessionSummaries } from '../src/reader.ts';
 
 const ev = (seq: number): ExecutorEvent => ({ seq, time: 1762596180000 + seq, type: 'order/ack', data: {} });
 const roots: string[] = [];
@@ -45,6 +46,30 @@ test('flush materializes a header-only session', async () => {
   expect(await persistence.list()).toEqual([
     { executorSessionId: 'es_2', createdAt: 7, lastSeq: 0 },
   ]);
+  await writer.close();
+});
+
+test('list reuses a summary until the log file changes', async () => {
+  const { root, persistence } = await setup();
+  const writer = await persistence.create(sampleHeader('es_cache'));
+  await writer.append([ev(1)]);
+  const directory = projectDirectory(root, 'p');
+  const cache = new Map();
+  let reads = 0;
+  const scan = (): Promise<readonly { lastSeq: number }[]> => listSessionSummaries(directory, {
+    cache,
+    onRead: () => { reads += 1; },
+  });
+
+  expect((await scan())[0]?.lastSeq).toBe(1);
+  expect(reads).toBe(1);
+  // 文件没动：只 stat，不再解析整份日志。
+  expect((await scan())[0]?.lastSeq).toBe(1);
+  expect(reads).toBe(1);
+  // 追加之后 size 变了：只重读这一条。
+  await writer.append([ev(2)]);
+  expect((await scan())[0]?.lastSeq).toBe(2);
+  expect(reads).toBe(2);
   await writer.close();
 });
 
