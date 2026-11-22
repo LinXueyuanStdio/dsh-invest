@@ -508,6 +508,18 @@ interface HostCtx {
     fn: (injected: { get(name: string): unknown }) => (() => void) | void,
   ): { dispose?: () => void } | void;
   /**
+   * 读一个服务。**可选**:测试替身与老宿主未必有;缺了必须退回 inject 的注入面。
+   *
+   * 与 `inject` 的回调参数不同,这里用的是**本插件自己的 ctx**,所以
+   * `internal/get` 记下的 reader 名是 `dsh-invest`(见工具接线处的归因说明)。
+   */
+  get?(name: string, strict?: boolean): unknown;
+  /**
+   * cordis 事件订阅。**可选**:测试替身与受限部署可能没有;缺了只少一次
+   * 延迟重注册,工具仍然在启动时注册。
+   */
+  on?(name: string, listener: (...args: unknown[]) => void): (() => void) | void;
+  /**
    * 提供服务。不是每个载体都有(老版本/受限部署),所以是可选的:缺了只少一个
    * 服务面,引擎仍然可以注册进本地注册表。
    */
@@ -4835,8 +4847,31 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   try {
     const fiber = ctx.inject(['tools'], (injected) => {
-      const tools = injected.get('tools') as ToolsLike | undefined;
-      if (tools === undefined || typeof tools.register !== 'function') {
+      /*
+       * 读 tools 时**优先走本插件自己的 ctx**,而不是注入回调的 `injected`。
+       *
+       * 这不是风格问题:dsh-context 的 Context 浏览器给每个工具标「注册插件」,
+       * 它只能看见自己加载之后发生的 `tools.register`;更早注册的工具会落进
+       * boot 快照,显示 `<unknown-plugin>`(界面译作「未知插件」)。而它认人不靠
+       * 工具名,靠注册时拿到的 reader / 调用点:注入回调的 child fiber 由
+       * `callback.name` 命名,匿名箭头在这里是空名字,归因只能退回调用栈,
+       * 中间的 cordis 代理帧会抢在真正的包名之前。本插件 ctx 的名字是
+       * `dsh-invest`,从它读一次就能把 reader 名钉对。
+       */
+      const readTools = (): ToolsLike | undefined => {
+        let own: unknown;
+        try {
+          own = typeof ctx.get === 'function' ? ctx.get('tools', false) : undefined;
+        } catch {
+          own = undefined;
+        }
+        const candidate = own ?? injected.get('tools');
+        if (candidate === undefined || candidate === null) return undefined;
+        return typeof (candidate as ToolsLike).register === 'function'
+          ? candidate as ToolsLike
+          : undefined;
+      };
+      if (readTools() === undefined) {
         log.info('tools 服务不可用,invest_action 工具未注册(其余功能不受影响)。');
         return;
       }
@@ -4854,14 +4889,76 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * (`<cwd>/.dsh-invest/screenshots`),否则所有会话的截图会落进同一个目录。
        */
       actionSource.bindClientManifest((sessionId) => broker.manifest({ sessionId }));
-      const dispose = registerInvestActionTool(withActionTrace(tools, (entry) => actionSource.trace(entry)), broker, {
-        log,
-        telemetry: (name, fields) => { observability.event(name, fields); },
-      });
-      if (typeof dispose === 'function') {
-        disposers.push(dispose);
+      let disposeTool: (() => void) | undefined;
+      let announced = false;
+      /**
+       * 注册(或重注册)工具。
+       * @returns 这次真的注册成功时 true。
+       */
+      const registerTool = (): boolean => {
+        const tools = readTools();
+        if (tools === undefined) return false;
+        // 同名工具不能并存:旧的那份必须在新的注册前让位。中间没有 await,
+        // 所以调用方看不到「工具消失」的窗口。
+        const previous = disposeTool;
+        disposeTool = undefined;
+        if (previous !== undefined) previous();
+        const registerOnce = () => registerInvestActionTool(
+          withActionTrace(tools, (entry) => actionSource.trace(entry)),
+          broker,
+          {
+            log,
+            telemetry: (name, fields) => { observability.event(name, fields); },
+          },
+        );
+        let dispose: (() => void) | undefined;
+        try {
+          dispose = registerOnce();
+        } catch (error) {
+          /*
+           * 旧注册已经让位。再试一次,免得一次瞬时冲突(或别的包装层正在换手)
+           * 让工具从此消失;真的修不好就把错误交回调用方,由它决定记哪句话。
+           */
+          try {
+            dispose = registerOnce();
+          } catch {
+            throw error;
+          }
+        }
+        if (typeof dispose === 'function') disposeTool = dispose;
+        if (!announced) {
+          announced = true;
+          log.info('已注册 invest_action 工具(动作从 list_actions 发现)');
+        }
+        return true;
+      };
+      registerTool();
+      /*
+       * 本插件可能比 dsh-context 先加载(profile 的 bundle 顺序由安装顺序决定,
+       * 不是我们能控制的)。上面的启动注册那时还没经过它的归因钩子,于是会被
+       * 标成「未知插件」。第一个 agent 创建时启动早已结束、钩子必定在位:
+       * 用同名工具重注册一次,给它补一条 live 归因。只在首次尝试成功后才不再
+       * 重试;失败不让 agent 创建链断掉。
+       */
+      let reregistered = false;
+      let off: (() => void) | void = undefined;
+      try {
+        off = ctx.on?.('agent/created', () => {
+          if (reregistered) return;
+          try {
+            reregistered = registerTool();
+          } catch (error) {
+            log.warn(`invest_action 重注册失败(工具暂时缺席,下次 agent 创建会重试):${String(error)}`);
+          }
+        });
+      } catch (error) {
+        log.warn(`invest_action 归因重注册监听失败(工具仍可用):${String(error)}`);
       }
-      log.info('已注册 invest_action 工具(动作从 list_actions 发现)');
+      disposers.push(() => {
+        if (typeof off === 'function') off();
+        disposeTool?.();
+        disposeTool = undefined;
+      });
     });
     if (fiber !== undefined && typeof fiber.dispose === 'function') {
       disposers.push(() => fiber.dispose?.());
