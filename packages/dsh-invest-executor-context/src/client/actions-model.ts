@@ -1,0 +1,141 @@
+/**
+ * 动作页签的纯投影：Compose 分组、目录分组/搜索、痕迹筛选。
+ *
+ * 不碰 DOM、不拿翻译 —— 关键词与标签留在组件里，这样这一层可以直接测。
+ * @module dsh-invest-executor-context/client/actions-model
+ */
+
+import type { ActionView, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ActionCatalogEntry, ActionTrace } from './action-catalog.ts';
+
+/** 一组 Compose 动作（同一个 executor，或 compose 级）。 */
+export interface ComposeActionGroup {
+  readonly id: string;
+  /** 账户标签；compose 组为空，由组件补「Compose」。 */
+  readonly label: string;
+  readonly mode: string;
+  readonly available: number;
+  readonly total: number;
+  readonly rows: readonly ActionView[];
+}
+
+/** 目录的一组。 */
+export interface CatalogGroup {
+  readonly id: string;
+  readonly actions: readonly ActionCatalogEntry[];
+}
+
+/**
+ * 按 executor 给 `view.actions` 分组；compose 组永远最后。
+ *
+ * 空组不画：一个没有任何动作的 executor 只会制造噪音。未知 executor id 不丢，
+ * 排在已知 executor 之后、compose 之前。
+ * @param view - 会话视图。
+ * @returns 有序分组。
+ */
+export function composeActionGroups(view: ExecutorSessionView): readonly ComposeActionGroup[] {
+  const byExecutor = new Map<string, ActionView[]>();
+  const composeRows: ActionView[] = [];
+  for (const action of view.actions) {
+    if (action.target.kind === 'compose') {
+      composeRows.push(action);
+      continue;
+    }
+    const id = action.target.executorId;
+    const rows = byExecutor.get(id);
+    if (rows === undefined) byExecutor.set(id, [action]);
+    else rows.push(action);
+  }
+
+  const known = new Set(view.executors.map((executor) => executor.executorId));
+  const order = view.executors.map((executor) => executor.executorId);
+  for (const action of view.actions) {
+    if (action.target.kind === 'executor' && !known.has(action.target.executorId)) {
+      order.push(action.target.executorId);
+      known.add(action.target.executorId);
+    }
+  }
+
+  const groups: ComposeActionGroup[] = [];
+  for (const id of order) {
+    const rows = byExecutor.get(id);
+    if (rows === undefined || rows.length === 0) continue;
+    const executor = view.executors.find((entry) => entry.executorId === id);
+    const account = view.accounts.find((entry) => entry.executorId === id);
+    groups.push({
+      id,
+      label: account?.label ?? (executor === undefined ? id : `${executor.venue}/${executor.kind}`),
+      mode: executor?.mode ?? '',
+      available: rows.filter((row) => row.available !== false).length,
+      total: rows.length,
+      rows,
+    });
+  }
+  if (composeRows.length > 0) {
+    groups.push({
+      id: 'compose',
+      label: '',
+      mode: '',
+      available: composeRows.filter((row) => row.available !== false).length,
+      total: composeRows.length,
+      rows: composeRows,
+    });
+  }
+  return groups;
+}
+
+/**
+ * 目录分组 key：名字第一个 `.` 之前；没有点号归空串（组件渲染「其他」）。
+ * @param action - 目录项。
+ * @returns 组 id。
+ */
+export function catalogDomainOf(action: ActionCatalogEntry): string {
+  const index = action.name.indexOf('.');
+  return index === -1 ? '' : action.name.slice(0, index);
+}
+
+/**
+ * 按搜索词与执行侧过滤目录。
+ * @param actions - 目录项。
+ * @param query - 名称/标题子串，忽略大小写。
+ * @param side - 全部/宿主/客户端。
+ * @returns 过滤后的项，保持输入顺序。
+ */
+export function filterCatalog(
+  actions: readonly ActionCatalogEntry[],
+  query: string,
+  side: 'all' | 'host' | 'client',
+): readonly ActionCatalogEntry[] {
+  const needle = query.trim().toLowerCase();
+  return actions.filter((action) => {
+    if (side !== 'all' && action.side !== side) return false;
+    if (needle === '') return true;
+    return action.name.toLowerCase().includes(needle) || action.title.toLowerCase().includes(needle);
+  });
+}
+
+/**
+ * 目录按前缀分组，保持首次出现顺序。
+ * @param actions - 已过滤的目录项。
+ * @returns 分组。
+ */
+export function catalogGroups(actions: readonly ActionCatalogEntry[]): readonly CatalogGroup[] {
+  const groups = new Map<string, ActionCatalogEntry[]>();
+  for (const action of actions) {
+    const id = catalogDomainOf(action);
+    const rows = groups.get(id);
+    if (rows === undefined) groups.set(id, [action]);
+    else rows.push(action);
+  }
+  return [...groups].map(([id, rows]) => ({ id, actions: rows }));
+}
+
+/**
+ * 痕迹筛选：异常 = 未完成 + 失败。
+ * @param traces - 新到旧。
+ * @param filter - 全部/异常。
+ * @returns 过滤后的痕迹。
+ */
+export function filterTraces(traces: readonly ActionTrace[], filter: 'all' | 'issues'): readonly ActionTrace[] {
+  return filter === 'all' ? traces : traces.filter((entry) => entry.outcome !== 'ok');
+}

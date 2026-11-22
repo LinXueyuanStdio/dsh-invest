@@ -43,7 +43,26 @@ export function sessionView(): ExecutorSessionView {
       { accountId: 'a1', executorId: HM, label: 'Binance Perp', mode: 'paper', venue: 'binance', equity: '10000', currency: 'USDT' },
       { accountId: 'a2', executorId: HK, label: 'Longbridge', mode: 'live', venue: 'longbridge', equity: '42500', currency: 'HKD' },
     ],
-    actions: [],
+    actions: [
+      {
+        actionId: 'act-hm-place', name: 'order.place', owner: 'executor',
+        inputSchema: { type: 'object', required: ['qty'], properties: { qty: { type: 'number' } } },
+        riskClass: 'write', admission: 'next-step', available: true,
+        kind: 'perp', pluginId: 'binance', mode: 'paper',
+        target: { kind: 'executor', executorId: HM, accountId: 'a1' }, executorId: HM, accountId: 'a1',
+      },
+      {
+        actionId: 'act-hk-cancel', name: 'order.cancel', owner: 'executor',
+        inputSchema: { type: 'object' }, riskClass: 'write', admission: 'next-step', available: true,
+        kind: 'stock', pluginId: 'longbridge', mode: 'live',
+        target: { kind: 'executor', executorId: HK, accountId: 'a2' }, executorId: HK, accountId: 'a2',
+      },
+      {
+        actionId: 'act-compose-status', name: 'session.status', owner: 'compose',
+        inputSchema: { type: 'object' }, riskClass: 'display', available: true,
+        kind: 'compose', pluginId: 'compose', mode: 'paper', target: { kind: 'compose' },
+      },
+    ],
     inbox: [
       {
         actionId: 'act-1', name: 'order.place', status: 'settled', result: 'accepted', actor: 'agent', admission: 'next-step',
