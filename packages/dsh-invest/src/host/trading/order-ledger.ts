@@ -189,6 +189,8 @@ export function createOrderLedger(options: {
 }): OrderLedger {
   const { store, path, executorSessionId, accountId } = options;
   let rows: OrderRow[] | undefined;
+  /** `rows` 对应的文件身份（mtimeMs + size）；外部追加/重写后必须失效。 */
+  let rowsIdentity: string | undefined;
   let queue: Promise<unknown> = Promise.resolve();
 
   const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
@@ -206,16 +208,34 @@ export function createOrderLedger(options: {
     }
   }
 
+  /** 文件的 stat 身份；ENOENT 也返回一个稳定值，文件出现后身份自然变化。 */
+  async function identityOf(): Promise<string> {
+    try {
+      const info = await store.stat(path);
+      return `${info.mtimeMs}:${info.size}`;
+    } catch (error) {
+      if (codeOf(error) === 'ENOENT') return 'missing';
+      throw error;
+    }
+  }
+
   async function load(): Promise<OrderRow[]> {
-    if (rows !== undefined) return rows;
+    /*
+     * 文件是权威，但不必每次重读：读写都在同一 stat 身份内时，内存里的 rows
+     * 就是那份 CSV。外部追加/重写会改 mtime 或 size，下一次读自然重新解析。
+     */
+    const identity = await identityOf();
+    if (rows !== undefined && rowsIdentity === identity) return rows;
     const content = await text();
     if (content === undefined || content.trim() === '') {
       rows = [];
+      rowsIdentity = identity;
       return rows;
     }
     const table = parseCsv(content);
     if (table.length === 0) {
       rows = [];
+      rowsIdentity = identity;
       return rows;
     }
     const header = table[0]!;
@@ -286,6 +306,7 @@ export function createOrderLedger(options: {
     }
     recomputeRealized(values);
     rows = values;
+    rowsIdentity = identity;
     return rows;
   }
 
@@ -321,8 +342,9 @@ export function createOrderLedger(options: {
 
   async function save(values: readonly OrderRow[]): Promise<void> {
     await store.replace(path, encodeRows(values));
-    // 文件是权威:下一次读重新解析,外部/测试对 CSV 的改动不会被内存缓存盖住。
+    // 写后文件身份变了；清掉缓存，下一次读会重新取身份并按需解析。
     rows = undefined;
+    rowsIdentity = undefined;
   }
 
   function rowOf(values: OrderRow[], id: string): OrderRow {
@@ -430,8 +452,7 @@ export function createOrderLedger(options: {
 
     readTransactions() {
       return enqueue(async () => {
-        // 文件是权威:外部/测试对 CSV 的追加必须能被下一次读看到。
-        rows = undefined;
+        // 文件是权威：load() 自己按 stat 身份判断是否需要重读，外部追加仍可见。
         const values = [...(await load())].sort((left, right) => left.placedAt - right.placedAt);
         const records: Array<Record<string, unknown>> = [];
         let seq = 0;
@@ -516,7 +537,6 @@ export function createOrderLedger(options: {
 
     lastSeq() {
       return enqueue(async () => {
-        rows = undefined;
         return (await load()).reduce((sum, row) => sum + syntheticCount(row), 0);
       });
     },
