@@ -325,3 +325,44 @@ describe('dataset store', () => {
     expect(stream.handles[0]!.stop).toHaveBeenCalledTimes(1);
   });
 });
+
+/** 内存 localStorage 替身。 */
+class MemoryStorage {
+  private readonly map = new Map<string, string>();
+  get length(): number { return this.map.size; }
+  key(index: number): string | null { return [...this.map.keys()][index] ?? null; }
+  getItem(key: string): string | null { return this.map.get(key) ?? null; }
+  setItem(key: string, value: string): void { this.map.set(key, value); }
+  removeItem(key: string): void { this.map.delete(key); }
+}
+
+describe('dataset 快照缓存', () => {
+  it('页面重建后 peek 能先拿到最后一帧', async () => {
+    const storage = new MemoryStorage();
+    const firstStream = fakeStream();
+    const first = createDatasetStore({ stream: firstStream, storage, snapshotDelayMs: 0 });
+    const off = first.subscribe('x:y', {}, () => {});
+    firstStream.emit(0, { data: { rows: [1] }, asOf: 123 });
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    off();
+    first.dispose();
+
+    const second = createDatasetStore({ stream: fakeStream(), storage });
+    expect(second.peek('x:y', {})).toMatchObject({ data: { rows: [1] }, asOf: 123 });
+    second.dispose();
+  });
+
+  it('超过 TTL 的快照当作没有', async () => {
+    const storage = new MemoryStorage();
+    const firstStream = fakeStream();
+    const first = createDatasetStore({ stream: firstStream, storage, now: () => 1_000, snapshotDelayMs: 0 });
+    first.subscribe('x:y', {}, () => {});
+    firstStream.emit(0, { data: { rows: [] }, asOf: 1 });
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    first.dispose();
+
+    const second = createDatasetStore({ stream: fakeStream(), storage, now: () => 1_000 + 25 * 60 * 60 * 1000 });
+    expect(second.peek('x:y', {})).toBeUndefined();
+    second.dispose();
+  });
+});
