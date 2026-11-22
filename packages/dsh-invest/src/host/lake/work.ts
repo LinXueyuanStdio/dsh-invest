@@ -180,7 +180,7 @@ export async function planWork(deps: PlanWorkDeps): Promise<WorkItem[]> {
           const to = targetEnd(current, market, completion, deps.now, tf);
           if (to < from) continue;
 
-          const missing = missingSegments(await deps.coverage(key, { from, to }), { from, to });
+          const missing = missingSegments(await deps.coverage(key, { from, to }), { from, to }, tf === '1d');
           if (missing.length === 0) continue;
 
           const blocked = clipSegments(
@@ -223,17 +223,54 @@ async function resolveSymbols(
   return [...new Set(symbols)];
 }
 
-/** 只取 `missing` 段并裁到查询区间；覆盖回调越界或给出反向段都不该变成 work。 */
+/**
+ * 只取 `missing` 段并裁到查询区间；覆盖回调越界或给出反向段都不该变成 work。
+ *
+ * 日线的相邻 missing 段之间只隔着 `closed` 时合并成一个请求窗口：休市日不会返回
+ * bar，一个跨周末的请求和「每个交易周各发一次」拿到的是同一批数据。A 股日线的
+ * 90 天窗口因此从 ~65 个请求降到 ~1 个 —— 腾讯的 WAF 配额是按请求数算的。
+ * 分钟级不合并：一页 bar 的数量与窗口内的交易分钟数成正比，按 session 切更容易
+ * 预估页大小。只跨 closed 合并；隔着 covered/verified-empty/unknown 的段不能合并
+ * （会把已经下过的区间重新请求一遍）。
+ */
 function missingSegments(
   segments: readonly CoverageSegment[],
   range: { from: number; to: number },
+  mergeClosedGaps: boolean,
 ): Segment[] {
-  return clipSegments(
-    segments
-      .filter((segment) => segment.status === 'missing')
-      .map((segment): Segment => [segment.from, segment.to]),
-    range,
-  );
+  if (!mergeClosedGaps) {
+    return clipSegments(
+      segments
+        .filter((segment) => segment.status === 'missing')
+        .map((segment): Segment => [segment.from, segment.to]),
+      range,
+    );
+  }
+  const sorted = [...segments].sort((left, right) => left.from - right.from);
+  const merged: Segment[] = [];
+  let index = 0;
+  while (index < sorted.length) {
+    if (sorted[index]!.status !== 'missing') {
+      index += 1;
+      continue;
+    }
+    let from = sorted[index]!.from;
+    let to = sorted[index]!.to;
+    let next = index + 1;
+    for (;;) {
+      let cursor = next;
+      while (cursor < sorted.length && sorted[cursor]!.status === 'closed') cursor += 1;
+      if (cursor < sorted.length && sorted[cursor]!.status === 'missing') {
+        to = sorted[cursor]!.to;
+        next = cursor + 1;
+      } else {
+        break;
+      }
+    }
+    merged.push([from, to]);
+    index = next;
+  }
+  return clipSegments(merged, range);
 }
 
 /** 从旧到新给定的一段，从 `to` 往 `from` 方向切成 ≤ `maxWindowMs` 的窗口。 */
