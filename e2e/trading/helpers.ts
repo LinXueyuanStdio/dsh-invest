@@ -756,3 +756,31 @@ export async function readJsonlSessionHeader(executorSessionId: string): Promise
     instrument: executor.kind === 'spot' || executor.kind === 'perp' ? 'BTCUSDT' : '0700.HK',
   };
 }
+
+/**
+ * 打开 seed 出来的 JSONL executor session。seed 后列表刷新偶尔晚一拍，点击
+ * `session-open-*` 会一直等不到元素；这里按「刷新 → 展开 strategy → 打开 session」
+ * 重试，避免把列表刷新竞态误判成会话页失败。
+ */
+export async function openSeededExecutorSession(
+  page: Page,
+  seeded: { readonly executorSessionId: string; readonly strategyId: string },
+): Promise<void> {
+  const shell = page.locator('[data-session-shell]');
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await openTrading(page);
+    const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar button');
+    if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
+    await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
+    const row = page.locator(`[data-testid="strategy-row-${seeded.strategyId}"]`);
+    await expect(row).toBeVisible({ timeout: 20_000 });
+    await row.locator('.dsh-invest-strategy-expand').click();
+    const open = page.getByTestId(`session-open-${seeded.executorSessionId}`);
+    if (await open.isVisible({ timeout: 10_000 }).catch(() => false)) {
+      await open.click();
+      if (await shell.isVisible({ timeout: 20_000 }).catch(() => false)) return;
+    }
+  }
+  throw new Error(`seeded executor session ${seeded.executorSessionId} did not open`);
+}
