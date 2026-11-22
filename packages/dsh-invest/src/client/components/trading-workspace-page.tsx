@@ -146,6 +146,13 @@ export interface TradingWorkspacePageProps {
   readonly pages?: InvestPagesApi;
   /** 本页画在哪个席位；页面栈只在右侧栏 tab 渲染，`main` 席位保持局部视图。 */
   readonly seat?: PageSeat;
+  /**
+   * 在系统文件管理器里打开一个宿主目录。
+   *
+   * 缺省表示宿主没有这个能力（网页端/旧宿主）：数据页仍画路径与复制，但不画
+   * 「打开目录」，而不是画一个按下去必然失败的按钮。
+   */
+  readonly revealPath?: (path: string) => Promise<boolean>;
 }
 
 /**
@@ -173,7 +180,7 @@ export function refreshesTradingPage(action: string): boolean {
  * @param props - 见 {@link TradingWorkspacePageProps}。
  * @returns 工作区页面。
  */
-export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSettings, downloadsApi, pages, seat: pageSeat }: TradingWorkspacePageProps): ReactElement {
+export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSettings, downloadsApi, pages, seat: pageSeat, revealPath }: TradingWorkspacePageProps): ReactElement {
   const client = api ?? getShell()?.trading;
   const seat: PageSeat = pageSeat ?? 'tab';
   /** `/sources` 的双语字段按界面语言选；语言变了要重读那一次投影。 */
@@ -914,6 +921,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
             api={simulatorApi}
             row={simulatorRow}
             onBack={() => { setSimulatorRow(undefined); }}
+            {...(revealPath === undefined ? {} : { revealPath })}
           />
         )}
       </div>

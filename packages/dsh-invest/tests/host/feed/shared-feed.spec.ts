@@ -165,6 +165,25 @@ describe('shared feed', () => {
     expect(touchSince).toBe(60_000);
   });
 
+  it('湖不支持该周期时，读路径既不读湖也不 touch', async () => {
+    const { calls, inner } = fakeInner([{ time: 60_000, open: 1, high: 1, low: 1, close: 1 }]);
+    let reads = 0;
+    let touches = 0;
+    const lake = {
+      supportsSeries: () => false,
+      readSeries: async () => { reads += 1; return []; },
+      touch: async () => { touches += 1; },
+      ensure: async () => ({ complete: false, missing: [] }),
+      coverage: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 120_500 });
+    await feed.bars({ ...QUERY, limit: 2 });
+    // history 能读 1m、湖只归档 1d：不该白读湖，更不该排一条永远 blocked 的回填。
+    expect(reads).toBe(0);
+    expect(touches).toBe(0);
+    expect(calls).toHaveLength(1);
+  });
+
   it('实时尾巴在,就不为那一根打上游', async () => {
     let now = 100_000;
     const { calls, inner } = fakeInner();

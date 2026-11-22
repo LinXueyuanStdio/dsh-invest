@@ -21,7 +21,7 @@ import { migrateLegacyQueue, migrateSubscriptions } from './migrate.ts';
 import { createInstrumentRefresher, INSTRUMENT_REFRESH_MS } from './instruments-refresh.ts';
 import { migrateLegacyIndex } from './instrument.ts';
 import { closeStateDbs } from './state.ts';
-import { healthMap, type MarketHealth } from './health.ts';
+import { healthMap, impossibleForMarket, type MarketHealth } from './health.ts';
 import { projectIntent } from './projections.ts';
 import {
   createIntent,
@@ -312,6 +312,17 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
     let checked = 0;
     for (const intent of intents.intents) {
       if (intent.target.kind === 'follow' || paused.has(intent.id)) continue;
+      const market = marketOf(intent.venue, intent.marketType);
+      if (market === undefined) continue;
+      /*
+       * 市场根本不支持这条 Intent 的 kind/tf：调度器每一拍都会跳过它，它永远等不到
+       * 完成。把它当成已结算，否则一条 1m Intent 打到一个只有 1d 的市场，就会让这个
+       * 市场永远显示「回补中」、pendingJobs 永远不归零。
+       */
+      if (impossibleForMarket(intent, market)) {
+        done.add(intent.id);
+        continue;
+      }
       const completion = completions.items[intent.id];
       if (intent.target.kind === 'latest') {
         // latest 没有 completion 就一定没完成；不要为了 health 去展开 5224 条序列。
@@ -320,8 +331,6 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       }
       if (checked >= HEALTH_DONE_MAX) continue;
       checked += 1;
-      const market = marketOf(intent.venue, intent.marketType);
-      if (market === undefined) continue;
       try {
         const rows = await seriesForIntent(resolver, intent, completion === undefined ? {} : { completion });
         const view = projectIntent({

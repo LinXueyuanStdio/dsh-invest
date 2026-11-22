@@ -1,5 +1,3 @@
-import reactDayPickerStyle from 'react-day-picker/style.css';
-
 /**
  * 右侧栏界面的样式表 —— 以字符串常量形式随浏览器产物一起发布。
  *
@@ -13165,18 +13163,6 @@ const CSS = `
   width: min(700px, calc(100vw - 32px));
 }
 
-.dsh-invest-downloads-date-dialog {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: min(300px, calc(100vw - 32px));
-  padding: 12px 14px;
-}
-
-.dsh-invest-downloads-dialog.is-date {
-  width: min(300px, calc(100vw - 32px));
-}
-
 .dsh-invest-downloads-dialog-head {
   display: flex;
   align-items: center;
@@ -13296,6 +13282,42 @@ const CSS = `
   color: var(--dsw-alias-label-primary, inherit);
   font: inherit;
   font-size: 11px;
+}
+
+/* 原生日期输入：保留 Input 的焦点环，只收窄到与同排下拉/按钮一致的高度。 */
+.dsh-invest-downloads-date {
+  flex: none;
+  width: 148px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 7px;
+  background: transparent;
+}
+
+.dsh-invest-downloads-date input {
+  width: 100%;
+  font-size: 11px;
+  line-height: 24px;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-downloads-date input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.72;
+}
+
+/* 触屏：原生日期输入自己也进 16px/40px 档，避免 iOS 聚焦缩放。 */
+@media (pointer: coarse) {
+  .dsh-invest-downloads-date {
+    width: 100%;
+    height: 40px;
+  }
+
+  .dsh-invest-downloads-date input {
+    font-size: 16px;
+    line-height: 38px;
+  }
 }
 
 
@@ -17127,6 +17149,30 @@ const CSS = `
   .dsh-invest-data-title h2{margin:0;font-size:21px;font-weight:680;letter-spacing:-.03em;line-height:1.2}
   .dsh-invest-data-meta{display:flex;flex-wrap:wrap;gap:0 10px;margin:3px 0 0;color:var(--dsw-alias-label-tertiary);font-size:9.5px}
   .dsh-invest-data-meta code{color:var(--dsw-alias-label-secondary);font-family:var(--dsh-invest-mono)}
+  .dsh-invest-data-progress{min-width:0;padding:9px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
+  .dsh-invest-data-progress-head{display:flex;align-items:center;gap:8px;min-width:0}
+  .dsh-invest-data-progress-head h3{margin:0;font-size:12px;font-weight:650;line-height:1.3}
+  .dsh-invest-data-progress-head button{margin-left:auto}
+  .dsh-invest-data-progress-pct{flex:none;color:var(--dsw-alias-label-secondary);font-family:var(--dsh-invest-mono);font-size:11px;font-variant-numeric:tabular-nums}
+  .dsh-invest-data-progress-request{display:flex;gap:6px;min-width:0;margin:4px 0 0;color:var(--dsw-alias-label-secondary);font-size:9.5px;line-height:1.5}
+  .dsh-invest-data-progress-label{flex:none;color:var(--dsw-alias-label-tertiary)}
+  .dsh-invest-data-progress-request>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .dsh-invest-data-progress-bar{height:5px;margin-top:7px;border-radius:99px;background:var(--dsw-alias-bg-layer-2);overflow:hidden}
+  .dsh-invest-data-progress-bar i{display:block;height:100%;border-radius:inherit;background:var(--dsw-alias-state-business-primary);transition:width .2s ease}
+  .dsh-invest-data-progress-bar.is-indeterminate i{width:35%;animation:dsh-invest-progress-slide 1.1s ease-in-out infinite}
+  @keyframes dsh-invest-progress-slide{0%{margin-left:-35%}100%{margin-left:100%}}
+  .dsh-invest-data-progress-facts{margin:4px 0 0;color:var(--dsw-alias-label-secondary);font-family:var(--dsh-invest-mono);font-size:9px}
+  .dsh-invest-data-progress-note{margin:4px 0 0;color:var(--dsw-alias-label-tertiary);font-size:9px}
+  .dsh-invest-data-progress-error{margin:5px 0 0;color:var(--dsw-alias-state-error-primary);font-size:9.5px;line-height:1.5}
+  .dsh-invest-data-progress[data-state="blocked"] .dsh-invest-data-progress-bar i,
+  .dsh-invest-data-progress[data-state="failed"] .dsh-invest-data-progress-bar i{background:var(--dsw-alias-state-warn-primary)}
+  .dsh-invest-data-progress[data-state="done"] .dsh-invest-data-progress-bar i,
+  .dsh-invest-data-progress[data-state="live"] .dsh-invest-data-progress-bar i{background:var(--dsw-alias-state-success-primary)}
+  .dsh-invest-data-path{display:flex;align-items:center;gap:6px;min-width:0;padding:6px 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1)}
+  .dsh-invest-data-path-label{flex:none;color:var(--dsw-alias-label-secondary);font-size:9.5px}
+  .dsh-invest-data-path code{flex:1;min-width:0;overflow:hidden;color:var(--dsw-alias-label-secondary);font-family:var(--dsh-invest-mono);font-size:9.5px;text-overflow:ellipsis;white-space:nowrap}
+  .dsh-invest-data-path button{flex:none}
+  .dsh-invest-data-path-error{flex:none;color:var(--dsw-alias-state-error-primary);font-size:9px}
   .dsh-invest-data-verdict{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:11px 13px;border:1px solid var(--dsw-alias-border-l1);border-radius:11px;background:var(--dsw-alias-bg-layer-1)}
   .dsh-invest-data-ring{--pct:0;position:relative;display:grid;place-items:center;flex:none;width:64px;height:64px;border-radius:50%;background:conic-gradient(var(--dsw-alias-state-business-primary) calc(var(--pct)*1%),var(--dsw-alias-bg-layer-2) 0)}
   .dsh-invest-data-ring::before{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--dsw-alias-bg-layer-1)}
@@ -17150,6 +17196,10 @@ const CSS = `
     .dsh-invest-data-verdict{grid-template-columns:auto minmax(0,1fr)}
     .dsh-invest-data-verdict>button{grid-column:1/-1;justify-self:start}
     .dsh-invest-data-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .dsh-invest-data-progress-request{flex-direction:column;gap:1px}
+    .dsh-invest-data-progress-request>span:last-child{white-space:normal}
+    .dsh-invest-data-path{flex-wrap:wrap}
+    .dsh-invest-data-path code{flex-basis:100%;order:1}
   }
   @container dsh-invest (max-width: 420px){
     .dsh-invest-simulator-summary-main strong{font-size:21px}
@@ -17678,8 +17728,6 @@ const CSS = `
 
 /** 本样式表的 <style> 元素 id(避免重复注入)。 */
 const STYLE_ID = 'dsh-invest-styles';
-/** 第三方（react-day-picker）样式单独一个标签：主标签的 textContent 必须等于 CSS。 */
-const PICKER_STYLE_ID = 'dsh-invest-react-day-picker';
 
 /**
  * 幂等注入样式表。
@@ -17704,12 +17752,6 @@ export function ensureStyles(): void {
     style.id = STYLE_ID;
     style.textContent = CSS;
     document.head.appendChild(style);
-    if (document.getElementById(PICKER_STYLE_ID) === null) {
-      const picker = document.createElement('style');
-      picker.id = PICKER_STYLE_ID;
-      picker.textContent = reactDayPickerStyle;
-      document.head.appendChild(picker);
-    }
   } catch (error) {
     console.warn(`[dsh-invest] 样式注入失败(界面仍可读):${String(error)}`);
   }

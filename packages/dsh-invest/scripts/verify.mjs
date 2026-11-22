@@ -827,9 +827,8 @@ try {
 }
 check(applyThrew === null, 'client apply 不抛错', String(applyThrew));
 /**
- * 主样式表与第三方覆盖表**刻意分开注入**:主标签的 textContent 必须逐字等于 CSS
- * (tests 与下面的内容断言都读它),react-day-picker 的覆盖表因此单独一个标签。
- * 所以这里的判据不是"只有一个 style",而是"主表恰好一个,且没有任何无名 style 漏进宿主"。
+ * 主样式表必须**恰好一个**标签,且没有任何无名 style 漏进宿主:主标签的
+ * textContent 必须逐字等于 CSS(tests 与下面的内容断言都读它)。
  */
 const mainStyleTags = styleTags.filter((one) => one.id === 'dsh-invest-styles');
 check(mainStyleTags.length === 1, '注入且只注入 1 个主 <style> 标签', String(mainStyleTags.length));

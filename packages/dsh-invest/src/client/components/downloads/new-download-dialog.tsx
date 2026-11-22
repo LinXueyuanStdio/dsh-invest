@@ -16,9 +16,16 @@
  *
  * ### 日期只到「日」
  *
- * 起点与终点都是本地零点,见 `date-picker-dialog.tsx`。预设(`近 N 天`)是
+ * 起点与终点都是本地零点,见 `date.ts`。预设(`近 N 天`)是
  * 「今天零点往前推 N 天」,不是「现在往前推 N×24h」:按时刻推会让同一个预设在两
  * 次点击之间得到不同的起点。
+ *
+ * ### 用原生日期输入,不装日历组件
+ *
+ * 这是「下载固定区间」的单字段，预设已经覆盖了绝大多数相对区间；为一个日期再
+ * 维护一套日历弹窗（键盘导航、焦点管理、屏幕阅读器）只会增加依赖与失效面。
+ * 原生 `<input type="date">` 自带系统日历/移动端滚轮与可访问语义；`min`/`max`
+ * 只做提示，提交前仍由 `problem()` 与 host 各校验一次。
  *
  * ### 市场与标的目录
  *
@@ -41,7 +48,7 @@ import {
 } from '../../downloads-api.ts';
 import type { Translate } from '../../i18n.ts';
 import type { ExecutorInfo } from '../../trading-api.ts';
-import { DatePickerDialog, addDays, endOfDay, formatDay, startOfDay } from './date-picker-dialog.tsx';
+import { addDays, endOfDay, formatDay, parseDay, startOfDay } from './date.ts';
 import { SymbolPickerDialog } from './symbol-picker-dialog.tsx';
 
 /** 起点预设(天);顺序就是按钮顺序。 */
@@ -171,7 +178,7 @@ export function NewDownloadDialog({
   const [selectorKind, setSelectorKind] = useState<SelectorInput['kind']>('all');
   const [rankText, setRankText] = useState('100');
   const [symbols, setSymbols] = useState<readonly string[]>([]);
-  const [picking, setPicking] = useState<'from' | 'to' | 'symbols' | undefined>(undefined);
+  const [picking, setPicking] = useState<'symbols' | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
 
   // 市场晚到(页面还在读 `listMarkets()`)时,`usable[0]` 会从 undefined 变成真市场;
@@ -202,6 +209,14 @@ export function NewDownloadDialog({
    * 两个不同的 to,而校验与提交必须对同一份值给出一致的答案。
    */
   const toEnd = toDay === undefined ? undefined : endOfDay(toDay);
+  /*
+   * 原生日期输入只认 `YYYY-MM-DD`；提交值仍是本地零点。
+   * 起点有预设时，输入框显示预设算出来的那一天，用户一改就切回自定义。
+   */
+  const fromValue = from === undefined ? '' : formatDay(from);
+  const fromMax = formatDay(toDay ?? today);
+  const toValue = toDay === undefined ? '' : formatDay(toDay);
+  const toMin = from === undefined ? undefined : formatDay(from);
 
   const selector = useMemo<SelectorInput>(() => {
     if (selectorKind === 'rank') return { kind: 'rank', rank: Number(rankText) };
@@ -221,16 +236,20 @@ export function NewDownloadDialog({
     if (market === undefined) return 'downloads.empty.noMarket';
     if (tfs.length === 0) return 'downloads.new.error.tfs';
     if (from === undefined) return 'downloads.new.error.from';
+    // 原生日期输入允许键盘输入未来日期；host 对 from > now 回 400，在表单层先挡。
+    if (from > now()) return 'downloads.new.error.from';
     if (selectorKind === 'rank' && (!Number.isInteger(Number(rankText)) || Number(rankText) < 1)) {
       return 'downloads.new.error.rank';
     }
     if (selectorKind === 'list' && symbols.length === 0) return 'downloads.new.error.symbols';
     if (action === 'static') {
       if (toEnd === undefined) return 'downloads.new.error.to';
+      // 原生输入允许键盘输入未来日；host 只接受 <= now，表单先给出可读错误。
+      if (toDay !== undefined && toDay > today) return 'downloads.new.error.toFuture';
       if (toEnd < from) return 'downloads.new.error.range';
     }
     return undefined;
-  }, [action, from, market, rankText, selectorKind, symbols.length, tfs.length, toEnd]);
+  }, [action, from, market, now, rankText, selectorKind, symbols.length, tfs.length, toDay, today, toEnd]);
 
   const submit = useCallback((): void => {
     const key = problem();
@@ -372,15 +391,21 @@ export function NewDownloadDialog({
                           {t(`downloads.new.from.${days}d`)}
                         </Button>
                       ))}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        data-action="from-custom"
-                        aria-pressed={fromDay !== undefined}
-                        onClick={() => { setPicking('from'); }}
-                      >
-                        {fromDay === undefined ? t('downloads.new.from.custom') : formatDay(fromDay)}
-                      </Button>
+                      <Input
+                        type="date"
+                        className="dsh-invest-downloads-date"
+                        data-testid="downloads-new-from-date"
+                        aria-label={t('downloads.new.from')}
+                        title={t('downloads.new.from.custom')}
+                        value={fromValue}
+                        max={fromMax}
+                        onChange={(event) => {
+                          // 一改自定义日期就退出预设，否则提交仍按预设计算。
+                          setFromDays(undefined);
+                          setFromDay(parseDay(event.target.value));
+                          setError(undefined);
+                        }}
+                      />
                     </div>
                   </div>
                 </div>
@@ -391,14 +416,20 @@ export function NewDownloadDialog({
                     <span className="dsh-invest-downloads-dialog-label">{t('downloads.new.to')}</span>
                     <div className="dsh-invest-downloads-dialog-control">
                       <div className="dsh-invest-downloads-dialog-row">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          data-action="pick-to"
-                          onClick={() => { setPicking('to'); }}
-                        >
-                          {toDay === undefined ? t('downloads.new.to.pick') : formatDay(toDay)}
-                        </Button>
+                        <Input
+                          type="date"
+                          className="dsh-invest-downloads-date"
+                          data-testid="downloads-new-to-date"
+                          aria-label={t('downloads.new.to')}
+                          title={t('downloads.new.to')}
+                          value={toValue}
+                          min={toMin}
+                          max={formatDay(today)}
+                          onChange={(event) => {
+                            setToDay(parseDay(event.target.value));
+                            setError(undefined);
+                          }}
+                        />
                       </div>
                     </div>
                   </div>
@@ -512,35 +543,17 @@ export function NewDownloadDialog({
         </div>
       </Modal>
 
-      {picking === 'from' ? (
-          <DatePickerDialog
-            t={t}
-            {...(fromDay === undefined ? {} : { value: fromDay })}
-            now={now}
-            onCancel={() => { setPicking(undefined); }}
-            onPick={(day) => { setFromDay(day); setFromDays(undefined); setPicking(undefined); setError(undefined); }}
-          />
-        ) : null}
-        {picking === 'to' ? (
-          <DatePickerDialog
-            t={t}
-            {...(toDay === undefined ? {} : { value: toDay })}
-            now={now}
-            onCancel={() => { setPicking(undefined); }}
-            onPick={(day) => { setToDay(day); setPicking(undefined); setError(undefined); }}
-          />
-        ) : null}
-        {picking === 'symbols' && market !== undefined ? (
-          <SymbolPickerDialog
-            t={t}
-            api={api}
-            venue={market.venue}
-            marketType={market.marketType}
-            selected={symbols}
-            onCancel={() => { setPicking(undefined); }}
-            onApply={(next) => { setSymbols(next); setPicking(undefined); setError(undefined); }}
-          />
-        ) : null}
+      {picking === 'symbols' && market !== undefined ? (
+        <SymbolPickerDialog
+          t={t}
+          api={api}
+          venue={market.venue}
+          marketType={market.marketType}
+          selected={symbols}
+          onCancel={() => { setPicking(undefined); }}
+          onApply={(next) => { setSymbols(next); setPicking(undefined); setError(undefined); }}
+        />
+      ) : null}
     </>
   );
 }

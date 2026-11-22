@@ -25,7 +25,7 @@
 
 import { isTransientFailureCode, type AttemptEvent } from './attempts.ts';
 import type { CompletionsFile } from './completions.ts';
-import type { IntentsFile } from './intents.ts';
+import type { Intent, IntentsFile } from './intents.ts';
 import { lastClosedBar, type Market } from './market.ts';
 import { parseSeriesId } from './paths.ts';
 import type { SuppressionsFile } from './suppressions.ts';
@@ -66,6 +66,27 @@ interface MarketRef {
   readonly venue: string;
   readonly marketType: string;
   readonly market?: Market;
+}
+
+/**
+ * 这条 Intent 在市场当前能力下**一件活都干不了**。
+ *
+ * 判据与调度器 `prepare()` 的裁剪一致：kinds 和 tfs 各自至少要有一条能被市场接受，
+ * 否则它会被每一拍跳过、永远不写完成。健康与安装状态必须把它当成已结算，否则一条
+ * 1m Intent 打到一个只有 1d 的市场，会让这个市场永远显示「回补中」。
+ *
+ * 市场未知时返回 false：「没注册」是 venue-unavailable，不是这里判定的不可执行。
+ * @param intent - 待判定的 Intent（只读 kinds/tfs）。
+ * @param market - 市场能力；缺省/未注册时不判定。
+ * @returns 一件活都干不了时为 true。
+ */
+export function impossibleForMarket(
+  intent: Pick<Intent, 'kinds' | 'tfs'>,
+  market: Market | undefined,
+): boolean {
+  if (market === undefined) return false;
+  return !intent.kinds.some((kind) => market.kinds.includes(kind))
+    || !intent.tfs.some((tf) => market.timeframes.includes(tf));
 }
 
 interface ErrorEvent {

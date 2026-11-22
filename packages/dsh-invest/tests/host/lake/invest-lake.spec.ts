@@ -8,6 +8,7 @@ import { stateDbFor } from '../../../src/host/lake/state.ts';
 import { createLakeReader } from '../../../src/host/lake/venues/reader.ts';
 import { createVenueRegistry } from '../../../src/host/lake/venues/registry.ts';
 import { createLakeService, type LakeReader } from '../../../src/host/lake/venues/service.ts';
+import { createMarket, type Market } from '../../../src/host/lake/market.ts';
 import { cleanupTempLakes, fakeBars, fundingKey, tempLake } from './helpers.ts';
 
 afterEach(cleanupTempLakes);
@@ -68,7 +69,7 @@ describe('investLake 服务', () => {
 });
 
 /** 只实现 ensure 会碰到的字段：读面其余方法要么没被调用，要么自己 catch 掉 ENOENT。 */
-function fakeDeps(root: string, create: LakeRouteDeps['intents']['create']): LakeRouteDeps {
+function fakeDeps(root: string, create: LakeRouteDeps['intents']['create'], market?: Market): LakeRouteDeps {
   return {
     root,
     cache: { readBars: () => [], seriesState: () => undefined } as unknown as LakeCache,
@@ -88,7 +89,7 @@ function fakeDeps(root: string, create: LakeRouteDeps['intents']['create']): Lak
     readOnly: () => false,
     writerPid: () => undefined,
     now: () => 0,
-    market: () => undefined,
+    market: () => market,
     resolveSeries: async () => [],
     seriesForIntent: async () => [],
     intentSymbols: async () => [],
@@ -280,6 +281,29 @@ describe('createLakeReader', () => {
     const reader = createLakeReader(() => fakeDeps(root, create));
 
     expect(await reader.ensure(key, { from: 0, to: 60_000 })).toEqual({
+      complete: false,
+      missing: [{ from: 0, to: 60_000 }],
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('supportsSeries 用湖市场声明的 kind/tf 回答，读面据此决定要不要进湖', async () => {
+    const root = await tempLake();
+    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], timeframes: ['1d'] });
+    const reader = createLakeReader(() => fakeDeps(root, vi.fn(), market));
+    expect(reader.supportsSeries?.(key)).toBe(false);
+    expect(reader.supportsSeries?.({ ...key, tf: '1d' })).toBe(true);
+    expect(reader.supportsSeries?.({ ...key, kind: 'markPrice', tf: '1d' })).toBe(false);
+  });
+
+  it('市场不支持该 kind/tf 时不建注定 blocked 的 Intent', async () => {
+    const root = await tempLake();
+    const create = vi.fn(async () => ({ intent: { id: 'in_test' } as never, revision: 1 }));
+    // key 是 trade × 5m；这个市场只有日线，读面不该把一条永远 blocked 的任务塞进队里。
+    const market = createMarket({ venue: 'binance', marketType: 'usdm', kinds: ['trade'], timeframes: ['1d'] });
+    const reader = createLakeReader(() => fakeDeps(root, create, market));
+
+    expect(await reader.ensure(key, { from: 0, to: 60_000 }, { backfill: true })).toEqual({
       complete: false,
       missing: [{ from: 0, to: 60_000 }],
     });

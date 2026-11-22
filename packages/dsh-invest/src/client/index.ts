@@ -67,6 +67,7 @@ import { globalScope } from './invest/scope.ts';
 import { WindowLayer } from './invest/window-layer.tsx';
 import { createLocaleSource, type LocaleSource } from './locale-source.ts';
 import { installPluginPage } from './plugin-page.tsx';
+import { installPathReveal, revealInstalledPath } from './path-reveal.ts';
 import { setRequestLocale } from './session.ts';
 import { configFormsFaceOf, entrySeated, localeFaceOf, slotsOf, tabTypeSeated } from './services.ts';
 import { createInvestSettings, type InvestSettingsStore } from './settings.ts';
@@ -181,6 +182,9 @@ export function apply(ctx: ClientCtx): void {
    * `plugins.*` 席位,和投资面板是否打开无关;放在这里是为了在 configForms
    * 到达之前就挂上 —— workbench 的总览不依赖宿主设置命名空间。
    */
+  // 行情湖在宿主目录（可能在工作区之外），文件管理器的打开入口只来自宿主 Remote。
+  // 先装它：插件页的安装哪怕抛错，数据页的「打开目录」仍应可用。
+  installPathReveal(ctx, (message) => { log.warn(message); });
   installPluginPage(ctx, {
     localeSource,
     settings,
@@ -423,6 +427,8 @@ export function apply(ctx: ClientCtx): void {
         ...(props.locale === undefined ? {} : { locale: props.locale }),
         ...(props.seat === undefined ? {} : { seat: props.seat }),
         pages,
+        // 数据页的「打开目录」：宿主 Remote 缺席时按钮照常画，点击给出可读失败。
+        revealPath: revealInstalledPath,
       }),
     });
     return () => {

@@ -10,6 +10,7 @@
  * @module dsh-invest/host/lake/installations
  */
 
+import { impossibleForMarket } from './health.ts';
 import type { IntentsFile } from './intents.ts';
 import { parseSeriesId } from './paths.ts';
 import type { LakeRouteDeps } from './routes.ts';
@@ -99,7 +100,15 @@ export function listInstallations(
       grouped.set(id, entry);
     }
     entry.count += 1;
-    if (settledIntentIds.has(intent.id)) entry.settled = true;
+    /*
+     * 两条「已结算」：有结算事实的；以及市场当前能力根本执行不了的（比如 1m 打到
+     * 只有 1d 的市场）。后者永远不会被调度器推进，不算已结算就会让安装行一直
+     * 显示「安装中」。
+     */
+    if (settledIntentIds.has(intent.id)
+      || impossibleForMarket(intent, deps.market?.(intent.venue, intent.marketType))) {
+      entry.settled = true;
+    }
   }
 
   const result: InstallationView[] = [];

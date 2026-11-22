@@ -176,6 +176,13 @@ export interface LakeReader {
     range: { from: number; to: number },
     options?: { backfill?: boolean },
   ): Promise<LakeReadResult>;
+  /**
+   * 湖市场是否支持这条序列（kind × tf）。
+   *
+   * 读面据此在**进湖之前**决定要不要读/订阅；旧读面没有这个方法时按 true 处理。
+   * 与 `ensure` 里的能力检查同一条判据，见 `reader.ts`。
+   */
+  supportsSeries?(key: SeriesKey): boolean;
 }
 
 /** 唯一的湖服务：注册驱动 + 读面。 */
@@ -350,6 +357,10 @@ export function createLakeService(
     },
     async ensure(key, range, options) {
       return await required().ensure(key, range, options);
+    },
+    supportsSeries(key) {
+      const current = required();
+      return current.supportsSeries?.(key) ?? true;
     },
     ensureFunding,
     registerVenue(factory) {

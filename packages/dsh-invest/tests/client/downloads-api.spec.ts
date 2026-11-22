@@ -119,7 +119,7 @@ describe('downloads api', () => {
     setSessionId('session-a');
     const { api, calls } = apiWith(202, { ...ENVELOPE, intent: INTENT });
     await expect(api.createStatic(REQUEST)).resolves.toMatchObject({ intentId: 'in_1', readOnly: false, revision: 3 });
-    expect(calls[0]?.url).toBe('/dsh-invest/lake/downloads/static');
+    expect(calls[0]?.url).toBe('/dsh-invest/lake/downloads/static?view=brief');
     expect(calls[0]?.init?.method).toBe('POST');
     expect(calls[0]?.init?.headers?.['x-dsh-invest-session']).toBe('session-a');
     // `action` 只是客户端的路径选择，不进 body；static 必须把 to 带上。
@@ -139,8 +139,8 @@ describe('downloads api', () => {
     await api.createLatest(latest);
     await api.subscribe(follow);
     expect(calls.map((call) => call.url)).toEqual([
-      '/dsh-invest/lake/downloads/latest',
-      '/dsh-invest/lake/subscriptions',
+      '/dsh-invest/lake/downloads/latest?view=brief',
+      '/dsh-invest/lake/subscriptions?view=brief',
     ]);
     for (const call of calls) {
       expect(JSON.parse(String(call.init?.body))).not.toHaveProperty('to');
@@ -169,6 +169,34 @@ describe('downloads api', () => {
     expect(calls[0]?.url).toBe('/dsh-invest/lake/intents');
     await expect(apiWith(200, { ...ENVELOPE, intents: [{ id: 'in_1' }] }).api.listIntents()).rejects.toThrow('形状不符');
     await expect(apiWith(200, { intents: [] }).api.listIntents()).rejects.toThrow('形状不符');
+  });
+
+  it('getIntent 只取这一条，不拉整张表', async () => {
+    const { api, calls } = apiWith(200, { ...ENVELOPE, intent: INTENT });
+    await expect(api.getIntent('in 1')).resolves.toMatchObject({ id: 'in_1', state: 'queued' });
+    expect(calls[0]?.url).toBe('/dsh-invest/lake/intents/in%201');
+    await expect(apiWith(200, { ...ENVELOPE, intent: null }).api.getIntent('in_1')).rejects.toThrow('形状不符');
+  });
+
+  it('getIntentProgress 只取粗进度，不拉完整视图', async () => {
+    const progress = {
+      id: 'in_1', state: 'running', seriesTotal: 4, seriesDone: 1,
+      coveragePct: 25, attemptsPerMinute: 6,
+    };
+    const { api, calls } = apiWith(200, { ...ENVELOPE, progress });
+    await expect(api.getIntentProgress('in 1')).resolves.toMatchObject({ id: 'in_1', state: 'running', seriesDone: 1 });
+    expect(calls[0]?.url).toBe('/dsh-invest/lake/intents/in%201/progress');
+    await expect(apiWith(200, { ...ENVELOPE, progress: { id: 'in_1', state: 'running' } }).api.getIntentProgress('in_1'))
+      .rejects.toThrow('形状不符');
+    await expect(apiWith(200, { ...ENVELOPE, progress: { ...progress, state: 'weird' } }).api.getIntentProgress('in_1'))
+      .rejects.toThrow('形状不符');
+  });
+
+  it('getLakeRoot 从 /status 取绝对路径', async () => {
+    const { api, calls } = apiWith(200, { readOnly: false, root: '/Users/x/.dsh/invest/lake', venues: [] });
+    await expect(api.getLakeRoot()).resolves.toBe('/Users/x/.dsh/invest/lake');
+    expect(calls[0]?.url).toBe('/dsh-invest/lake/status');
+    await expect(apiWith(200, { readOnly: false, root: '' }).api.getLakeRoot()).rejects.toThrow('形状不符');
   });
 
   it('listSeries 带分页参数并证序列形状，返回 nextCursor', async () => {

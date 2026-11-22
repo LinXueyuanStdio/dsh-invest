@@ -52,6 +52,14 @@ export interface LakeReaderLike {
   record?(key: SeriesKey, bars: readonly LakeBar[]): Promise<void>;
   /** 读一下就订阅(Task 10);`sinceMs` 是这次读的窗口起点（绝对时间戳）；没有它也行。 */
   touch?(key: SeriesKey, sinceMs: number): Promise<void>;
+  /**
+   * 湖市场是否支持这条序列（kind × tf）。
+   *
+   * 图表读与湖能存的能力是两份声明：腾讯日线源可以直接读 1m，但它的湖驱动只
+   * 归档日线。没有这个判据时，一次 1m 图读会先白读一次湖，再给湖排一条永远
+   * blocked 的 1m 回填。旧读面没有这个方法时按 true 处理（fail open，保留原行为）。
+   */
+  supportsSeries?(key: SeriesKey): boolean;
   /** 湖里的标的目录(目录与 K 线同一个来源);没有它也行。 */
   instruments?(
     venue: string,
@@ -272,8 +280,13 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       /*
        * 湖里只存常规时段的 bar（采集驱动按交易日写），拿它回答 extended 会少掉
        * 盘前/盘后。所以非 regular 的读整条跳过湖：不读盘、不写回、也不 touch。
+       *
+       * 另一条跳过条件来自湖自己的声明：图表的 history 能力可以比湖宽（腾讯能读
+       * 1m，但湖只归档 1d）。这种周期不该白读一次湖，更不该被「读即订阅」排进
+       * 注定 blocked 的回填队列。
        */
-      const useLake = (query.session ?? 'regular') === 'regular';
+      const useLake = (query.session ?? 'regular') === 'regular'
+        && (key === undefined || reader?.supportsSeries?.(key) !== false);
       const liveBar = options.live?.()?.last({
         root,
         venue: query.venue,
@@ -465,7 +478,8 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       const full = { from: query.from, to: query.to };
       const key = lakeKeyOf(venueOf(query.venue), query);
       const reader = options.lake?.();
-      if (reader === undefined || key === undefined) {
+      // 湖不支持的周期永远没有冷段；直接回答「全缺」，不去读一个注定为空的目录。
+      if (reader === undefined || key === undefined || reader.supportsSeries?.(key) === false) {
         return { complete: false, bars: 0, gaps: [full] };
       }
       try {

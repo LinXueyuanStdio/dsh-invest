@@ -1,0 +1,16 @@
+/**
+ * dsh-invest 的共享高阶组件。
+ *
+ * 只放「多个插件都会画、而且标准化后不该各写一份」的交互组件；不碰数据、不发请求、
+ * 不读宿主服务。视觉与响应式只依赖宿主主题令牌和具名容器查询。
+ *
+ * @module dsh-invest-ui-primitives
+ */
+
+export { Tabs, type TabItem, type TabsProps, type TabsVariant } from './tabs.tsx';
+export { TabList, type TabListItem, type TabListProps } from './tab-list.tsx';
+export { ViewPager, type ViewPagerPage, type ViewPagerProps } from './view-pager.tsx';
+export { SwipePager, decideSwipe, decideWheel, tallerOf, wheelPixels, type SwipeDirection, type SwipePagerProps } from './swipe-pager.tsx';
+export { DatePicker, type DatePickerProps } from './date-picker.tsx';
+export { TimeField, type TimeFieldProps } from './time-field.tsx';
+export { UI_PRIMITIVES_CSS, ensureUiPrimitivesStyles } from './styles.ts';
