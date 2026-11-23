@@ -27,6 +27,7 @@ import { projectIntent } from './projections.ts';
 import {
   createIntent,
   type Intent,
+  mergeIntentTarget,
   readIntents,
   removeIntent,
 } from './intents.ts';
@@ -403,6 +404,7 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       read: () => readIntents(root),
       create: (input, at) => createIntent(root, input, at),
       remove: (id) => removeIntent(root, id),
+      merge: (id, target) => mergeIntentTarget(root, id, target),
     },
     suppressions: {
       read: () => readSuppressions(root),
