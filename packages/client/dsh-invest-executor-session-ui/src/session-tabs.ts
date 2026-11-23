@@ -51,6 +51,18 @@ const CORE_TAB_DEFINITIONS = [
   ['fills', 'executor.tab.fills'],
 ] as const satisfies readonly (readonly [BuiltinSessionView, string])[];
 
+/** 所有插件页签共用的 tabpanel id。 */
+export const SESSION_VIEW_PANEL_ID = 'dsh-invest-executor-session-view-panel';
+
+/**
+ * 页签按钮的 DOM id；只允许稳定 id 字符。
+ * @param id - 页签 id。
+ * @returns DOM id。
+ */
+export function sessionTabDomId(id: string): string {
+  return `dsh-invest-executor-session-tab-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+}
+
 /** 内建五页，顺序就是 tablist 的顺序。 */
 export const CORE_SESSION_TABS: readonly SessionTabEntry[] = CORE_TAB_DEFINITIONS.map(([id, label]) => ({ id, label }));
 

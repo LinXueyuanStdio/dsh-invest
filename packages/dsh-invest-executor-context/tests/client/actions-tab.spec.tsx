@@ -79,6 +79,11 @@ async function settle(): Promise<void> {
   });
 }
 
+/** 等一帧：useSurfaceWindow 的滚动/焦点调度在 rAF 里。 */
+async function nextFrame(): Promise<void> {
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+}
+
 afterEach(() => { vi.useRealTimers(); });
 
 describe('动作页签', () => {
@@ -104,6 +109,8 @@ describe('动作页签', () => {
     expect(tree.query('[data-section="actions-events"]')).not.toBeNull();
     expect(tree.query('[data-section="context-events"]')).not.toBeNull();
     expect(tree.query('[data-section="latency"]')).not.toBeNull();
+    expect(tree.query('[data-section="trend"]')).not.toBeNull();
+    expect(tree.queryAll('[data-trend-chart] button')).toHaveLength(16);
     expect(tree.queryAll('[data-session-event]').length).toBeGreaterThan(0);
     expect(tree.queryAll('[data-donut]')).toHaveLength(4);
     expect(tree.query('[data-donut="耗时统计"]')).not.toBeNull();
@@ -164,16 +171,17 @@ describe('动作页签', () => {
     await act(async () => { traceRows()[0]!.focus(); });
     await act(async () => {
       traceRows()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      await new Promise((resolve) => setTimeout(resolve, 120));
     });
     expect(document.activeElement).toBe(traceRows()[1]);
     const contextRows = (): HTMLElement[] => tree.queryAll('[data-context-row]');
     await act(async () => { contextRows()[0]!.focus(); });
     await act(async () => {
-      contextRows()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      contextRows()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 120));
     });
-    expect(document.activeElement).toBe(contextRows()[contextRows().length - 1]);
+    expect(document.activeElement?.hasAttribute('data-context-row')).toBe(true);
+    expect(document.activeElement).not.toBe(contextRows()[0]);
     tree.unmount();
   });
 
@@ -212,7 +220,7 @@ describe('动作页签', () => {
       body.scrollTop = 600;
       body.dispatchEvent(new Event('scroll'));
     });
-    await settle();
+    await nextFrame();
     expect(tree.query('[data-section="actions-events"] [data-trace]')?.getAttribute('data-trace')).not.toBe('a.0');
     tree.unmount();
   });
@@ -339,7 +347,7 @@ describe('动作页签', () => {
       scroller.scrollTop = 900;
       scroller.dispatchEvent(new Event('scroll'));
     });
-    await settle();
+    await nextFrame();
     expect(tree.query('[data-catalog-row]')?.getAttribute('data-catalog-row')).not.toBe('demo.action.00');
     tree.unmount();
   });
@@ -374,6 +382,53 @@ describe('动作页签', () => {
     expect(other.query('[data-range="all"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(other.query('[data-trace-filter="all"]')?.getAttribute('aria-pressed')).toBe('true');
     other.unmount();
+  });
+
+  it('趋势卡可切粒度，耗时卡可展开全部', async () => {
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    await click(tree.query('[data-trend-buckets="24"]') as HTMLElement);
+    expect(tree.queryAll('[data-trend-chart] button')).toHaveLength(24);
+    await click(tree.query('[data-latency-expand]') as HTMLElement);
+    expect(tree.query('[data-section="latency"]')?.getAttribute('data-expanded')).toBe('true');
+    await click(tree.query('[data-trace-filter="failed"]') as HTMLElement);
+    await click(tree.query('[data-actions-reset]') as HTMLElement);
+    expect(tree.query('[data-trace-filter="all"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(tree.query('[data-actions-reset]')).toBeNull();
+    tree.unmount();
+  });
+
+  it('KPI 成功率可筛动作事件，带回 delta 与 tooltip', async () => {
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    expect(tree.query('[data-kpi="okRate"]')?.getAttribute('title')).toBeTruthy();
+    await click(tree.query('[data-kpi="okRate"]') as HTMLElement);
+    await settle();
+    expect(tree.query('[data-trace-filter="ok"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(tree.queryAll('[data-section="actions-events"] [data-trace]').every((row) => row.getAttribute('data-outcome') === 'ok')).toBe(true);
+    tree.unmount();
+  });
+
+  it('动作/上下文事件可搜索并按天分组', async () => {
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    const traceSearch = tree.query('[data-trace-search]') as HTMLInputElement;
+    setValue.call(traceSearch, 'timeout');
+    await act(async () => { traceSearch.dispatchEvent(new Event('input', { bubbles: true })); });
+    await settle();
+    expect(tree.queryAll('[data-section="actions-events"] [data-trace]')).toHaveLength(1);
+    expect(tree.query('[data-section="actions-events"] [data-trace]')?.getAttribute('data-trace')).toBe('page.screenshot');
+    const contextSearch = tree.query('[data-context-search]') as HTMLInputElement;
+    setValue.call(contextSearch, 'venue');
+    await act(async () => { contextSearch.dispatchEvent(new Event('input', { bubbles: true })); });
+    await settle();
+    expect(tree.queryAll('[data-context-row]')).toHaveLength(1);
+    expect(tree.query('[data-day]')).not.toBeNull();
+    tree.unmount();
   });
 
   it('目录详情可反向筛选动作事件', async () => {

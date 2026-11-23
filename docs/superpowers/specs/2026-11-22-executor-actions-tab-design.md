@@ -210,7 +210,7 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 - 痕迹列表：时间、动作名 + `payload` 摘要、`outcome`（✓ / 未完成 / 失败）、耗时、meta 徽标；展开看 `argKeys` 与参数摘要。筛选「全部 / 异常」（异常 = rejected + failed）；空态按 `since` 区分「本次宿主启动以来没有调用」「没有该会话的调用」「读不到调用痕迹」，并在卡片脚注说明「痕迹只保留本次宿主启动以来，重启会清空」。
 - 刷新：目录在挂载时、`sessionId` 变化时、点「刷新」时取；痕迹每 5s 轮询一次（页签只在激活时挂载，卸下即停）。两者失败都保留旧数据 + 可重试说明。
 - 时间范围：页头「全部/30 分钟/5 分钟」同时过滤数据统计、耗时统计与动作事件。
-- 窗口：动作事件/上下文事件按滚动位置只渲染可见窗口 + 上下 spacer；方向键/PageUp/Home/End roving 焦点；耗时卡支持按总耗时/平均/次数/名称排序，hover 与点选跨卡联动。
+- 窗口：直接复用 `references/dsh-context` 的 `useRowWindow.ts`（锚点、测量、焦点恢复）；方向键/PageUp/Home/End roving 焦点；耗时卡支持按总耗时/平均/次数/名称排序，hover 与点选跨卡联动。
 - 目录请求与痕迹请求独立失败：一边失败不拖垮另一边。
 
 ### 8.1 上下文事件卡（executor session 事件流）

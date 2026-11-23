@@ -5,9 +5,9 @@ import {
   Menu,
   MenuItemButton,
 } from '@deepseek-ai/dsh-client-ui-primitives';
-import { useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, type Translate } from './i18n.ts';
-import { CORE_SESSION_TABS, type SessionTabEntry } from './session-tabs.ts';
+import { CORE_SESSION_TABS, SESSION_VIEW_PANEL_ID, sessionTabDomId, type SessionTabEntry } from './session-tabs.ts';
 import type { ChatMode, SessionView } from './state.ts';
 
 const MODES: readonly { readonly mode: ChatMode; readonly label: string; readonly detail: string }[] = [
@@ -45,18 +45,44 @@ export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, 
   const [modeOpen, setModeOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const hasMoreActions = onBrowsePlugins !== undefined || onCreatePlugin !== undefined;
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  useEffect(() => {
+    const button = buttons.current.get(active);
+    if (button !== undefined && typeof button.scrollIntoView === 'function') {
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [active, all]);
+  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return;
+    const nodes = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    if (nodes.length === 0) return;
+    const current = Math.max(0, nodes.indexOf(document.activeElement as HTMLButtonElement));
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? nodes.length - 1
+        : (current + (event.key === 'ArrowRight' ? 1 : -1) + nodes.length) % nodes.length;
+    event.preventDefault();
+    const node = nodes[next]!;
+    node.focus();
+    const id = node.dataset['viewTab'];
+    if (id !== undefined) onView(id);
+  };
   return (
     <div className="dsh-invest-executor-session-tabs-cluster">
       <div className="dsh-invest-executor-session-tabs-scroll">
-        <div className="dsh-invest-executor-session-tabs" role="tablist" aria-label={t('executor.tab.listLabel')}>
+        <div className="dsh-invest-executor-session-tabs" role="tablist" aria-label={t('executor.tab.listLabel')} onKeyDown={onTabKeyDown}>
           {all.map((entry) => entry.id === 'chat' ? (
             <span key={entry.id} className="dsh-invest-executor-session-chat-tab">
               <button
                 className="dsh-invest-executor-session-tab-button"
                 type="button"
                 role="tab"
+                id={sessionTabDomId('chat')}
+                aria-controls={SESSION_VIEW_PANEL_ID}
                 aria-selected={active === 'chat'}
+                tabIndex={active === 'chat' ? 0 : -1}
                 data-chat-trigger
+                data-view-tab="chat"
+                ref={(el) => { if (el === null) buttons.current.delete('chat'); else buttons.current.set('chat', el); }}
                 onClick={() => onView('chat')}
               >
                 {labelOf(entry)}
@@ -114,9 +140,13 @@ export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, 
               className="dsh-invest-executor-session-tab-button"
               type="button"
               role="tab"
+              id={sessionTabDomId(entry.id)}
+              aria-controls={SESSION_VIEW_PANEL_ID}
               aria-selected={active === entry.id}
+              tabIndex={active === entry.id ? 0 : -1}
               data-view-tab={entry.id}
               data-plugin-tab={entry.component === undefined ? undefined : entry.id}
+              ref={(el) => { if (el === null) buttons.current.delete(entry.id); else buttons.current.set(entry.id, el); }}
               onClick={() => onView(entry.id)}
             >
               {labelOf(entry)}

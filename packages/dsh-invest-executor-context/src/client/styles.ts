@@ -1964,6 +1964,23 @@ export const DYNAMICS_CSS = `
   min-width: 0;
   padding: 2px 0;
 }
+.dsh-invest-executor-context-act-kpi-pick {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 5px;
+}
+.dsh-invest-executor-context-act-kpi-pick:hover { background: var(--ctx-bg-2); }
+.dsh-invest-executor-context-act-kpi > small {
+  font-family: var(--act-mono);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-invest-executor-context-act-kpi > small[data-tone="up"] { color: var(--act-good); }
+.dsh-invest-executor-context-act-kpi > small[data-tone="down"] { color: var(--act-bad); }
 .dsh-invest-executor-context-act-kpi > span {
   color: var(--act-dim);
   font-size: 10px;
@@ -1991,6 +2008,7 @@ export const DYNAMICS_CSS = `
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-gutter: stable;
 }
 
 .dsh-invest-executor-context-act-card-kpi,
@@ -1998,6 +2016,10 @@ export const DYNAMICS_CSS = `
 .dsh-invest-executor-context-act-card-stats,
 .dsh-invest-executor-context-act-card-latency {
   max-height: none;
+}
+.dsh-invest-executor-context-act-card-latency[data-expanded="true"] .dsh-invest-executor-context-act-card-body {
+  max-height: 420px;
+  overflow-y: auto;
 }
 .dsh-invest-executor-context-act-card-kpi .dsh-invest-executor-context-act-card-body,
 .dsh-invest-executor-context-act-card-compose .dsh-invest-executor-context-act-card-body,
@@ -2008,6 +2030,63 @@ export const DYNAMICS_CSS = `
 .dsh-invest-executor-context-act-card-catalog { max-height: 560px; }
 .dsh-invest-executor-context-act-card-events,
 .dsh-invest-executor-context-act-card-context { max-height: 420px; }
+
+.dsh-invest-executor-context-act-card-trend { max-height: none; }
+.dsh-invest-executor-context-act-trend-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 120px;
+  padding: 8px 0 4px;
+  border-bottom: 1px solid var(--ctx-line-soft);
+}
+.dsh-invest-executor-context-act-trend-bar {
+  flex: 1;
+  min-width: 2px;
+  border: 0;
+  border-radius: 2px 2px 0 0;
+  background: color-mix(in srgb, var(--act-good) 65%, var(--ctx-bg));
+  opacity: 0.72;
+}
+.dsh-invest-executor-context-act-trend-bar[data-empty="true"] { height: 3px !important; opacity: 0.3; }
+.dsh-invest-executor-context-act-trend-bar[data-active="true"] { background: var(--act-warn); opacity: 1; }
+.dsh-invest-executor-context-act-trend-bar:focus-visible { outline: 2px solid var(--act-warn); outline-offset: 1px; }
+.dsh-invest-executor-context-act-trend-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  color: var(--act-dim);
+  font-family: var(--act-mono);
+  font-size: 9.5px;
+}
+.dsh-invest-executor-context-act-trend-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 18px;
+  padding-top: 4px;
+  color: var(--act-dim);
+  font-family: var(--act-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-invest-executor-context-act-trend-detail time { color: var(--ctx-text); }
+
+.dsh-invest-executor-context-act-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.dsh-invest-executor-context-act-search-row .dsh-invest-executor-context-act-search { flex: 1; }
+.dsh-invest-executor-context-act-day {
+  grid-column: 1 / -1;
+  color: var(--act-dim);
+  font-family: var(--act-mono);
+  font-size: 9.5px;
+  padding: 3px 0 2px;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-executor-context-live[data-tone="ok"] { animation: none; }

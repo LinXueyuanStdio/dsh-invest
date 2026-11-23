@@ -334,6 +334,13 @@ export function latencyBucketsOf(traces: readonly ActionTrace[], count = 16): re
   return buckets;
 }
 
+/** 上一段时间范围内的痕迹；`all` 没有上一窗口。 */
+export function previousTracesOf(traces: readonly ActionTrace[], range: TraceRange, now = Date.now()): readonly ActionTrace[] {
+  if (range === 'all') return [];
+  const span = range === '5m' ? 5 * 60_000 : 30 * 60_000;
+  return traces.filter((trace) => trace.at >= now - span * 2 && trace.at < now - span);
+}
+
 /** 痕迹时间范围。 */
 export type TraceRange = 'all' | '30m' | '5m';
 
