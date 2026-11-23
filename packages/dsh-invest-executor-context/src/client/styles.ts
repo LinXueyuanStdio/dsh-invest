@@ -246,6 +246,19 @@ export const DYNAMICS_CSS = `
   outline: 2px solid var(--ctx-info);
   outline-offset: 1px;
 }
+.dsh-invest-executor-context-tape-scroll {
+  height: 320px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.dsh-invest-executor-context-tape-scroll::-webkit-scrollbar { width: 9px; }
+.dsh-invest-executor-context-tape-scroll::-webkit-scrollbar-thumb {
+  background: var(--ctx-line-soft);
+  border: 3px solid var(--ctx-bg);
+  border-radius: 999px;
+}
 .dsh-invest-executor-context-tape {
   display: flex;
   flex-direction: column;
@@ -586,7 +599,20 @@ export const DYNAMICS_CSS = `
 }
 @container dsh-invest-act-root (max-width: 720px) {
   .dsh-invest-executor-context-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dsh-invest-executor-context-tape { max-height: 380px; }
+  .dsh-invest-executor-context-tape-scroll {
+  height: 320px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.dsh-invest-executor-context-tape-scroll::-webkit-scrollbar { width: 9px; }
+.dsh-invest-executor-context-tape-scroll::-webkit-scrollbar-thumb {
+  background: var(--ctx-line-soft);
+  border: 3px solid var(--ctx-bg);
+  border-radius: 999px;
+}
+.dsh-invest-executor-context-tape { max-height: 380px; }
 }
 @container dsh-invest-act-root (max-width: 520px) {
   .dsh-invest-executor-context { padding: 10px 12px 14px; }

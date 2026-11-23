@@ -11,7 +11,7 @@
  */
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
-import { useMemo, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import {
   formatClock,
   formatCountdown,
@@ -23,8 +23,10 @@ import {
   formatSigned,
 } from '../format.ts';
 import type { LocaleHub, LocaleId } from '../i18n.ts';
+import { useRowWindow } from '../use-row-window.ts';
 import {
   buildDynamics,
+  flattenTape,
   groupByDay,
   matchesFilter,
   type DynamicsFilter,
@@ -117,8 +119,11 @@ function Amount({ row, t }: { readonly row: DynamicsRow; readonly t: LocaleHub['
   );
 }
 
-function Row({ row, t, locale, accountLabels }: {
+function Row({ row, rowKey, tabIndex, onFocus, t, locale, accountLabels }: {
   readonly row: DynamicsRow;
+  readonly rowKey: string;
+  readonly tabIndex: number;
+  onFocus(): void;
   readonly t: LocaleHub['t'];
   readonly locale: LocaleId;
   readonly accountLabels: ReadonlyMap<string, string>;
@@ -128,7 +133,15 @@ function Row({ row, t, locale, accountLabels }: {
   const mode = modeLabel(t, row.mode);
   const source = row.source === undefined ? undefined : t(`executor.dynamics.event.source.${row.source}`);
   return (
-    <li className="dsh-invest-executor-context-row" data-tape-row data-kind={row.kind} data-tone={row.tone}>
+    <li
+      className="dsh-invest-executor-context-row"
+      data-tape-row
+      data-vrow-key={rowKey}
+      data-kind={row.kind}
+      data-tone={row.tone}
+      tabIndex={tabIndex}
+      onFocus={onFocus}
+    >
       <time className="dsh-invest-executor-context-time">{row.time === null ? '—' : formatClock(row.time, locale)}</time>
       <span className="dsh-invest-executor-context-dot" aria-hidden="true" />
       <div className="dsh-invest-executor-context-row-main">
@@ -148,22 +161,6 @@ function Row({ row, t, locale, accountLabels }: {
       </div>
       <Amount row={row} t={t} />
     </li>
-  );
-}
-
-function DayGroup({ group, t, locale, accountLabels }: {
-  readonly group: TapeGroup;
-  readonly t: LocaleHub['t'];
-  readonly locale: LocaleId;
-  readonly accountLabels: ReadonlyMap<string, string>;
-}): ReactElement {
-  return (
-    <div className="dsh-invest-executor-context-daygroup" data-tape-day={group.key}>
-      <div className="dsh-invest-executor-context-day">{group.time === null ? t('executor.dynamics.event.unknownTime') : formatDay(group.time, locale)}</div>
-      <ol className="dsh-invest-executor-context-rows">
-        {group.rows.map((row) => <Row key={row.id} row={row} t={t} locale={locale} accountLabels={accountLabels} />)}
-      </ol>
-    </div>
   );
 }
 
@@ -281,10 +278,11 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
     [view.accounts],
   );
   const [filter, setFilter] = useState<DynamicsFilter>('all');
-  const [limit, setLimit] = useState(TAPE_PAGE);
+  const tapeRef = useRef<HTMLDivElement | null>(null);
   const filtered = model.rows.filter((row) => matchesFilter(row, filter));
-  const visible = filtered.slice(0, limit);
-  const groups = groupByDay(visible);
+  const groups = groupByDay(filtered);
+  const tapeItems = useMemo(() => flattenTape(groups), [groups]);
+  const window = useRowWindow(tapeRef, tapeItems.length, (index) => tapeItems[index]?.key ?? String(index), 40, 8);
   const tone = statusTone(view.status);
   const clock = view.clock;
   const clockStatus = t(`executor.dynamics.clock.${clock.status}`);
@@ -372,9 +370,7 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
           <header className="dsh-invest-executor-context-card-head">
             <span className="dsh-invest-executor-context-card-title">{t('executor.dynamics.tape.title')}</span>
             <span className="dsh-invest-executor-context-card-sub">
-              {visible.length === filtered.length
-                ? t('executor.dynamics.tape.countAll', { count: filtered.length })
-                : t('executor.dynamics.tape.count', { shown: visible.length, total: filtered.length })}
+              {t('executor.dynamics.tape.countAll', { count: filtered.length })}
             </span>
             <div className="dsh-invest-executor-context-filters" role="group" aria-label={t('executor.dynamics.tape.title')}>
               {FILTERS.map((entry) => (
@@ -384,7 +380,7 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
                   type="button"
                   data-filter={entry}
                   aria-pressed={filter === entry}
-                  onClick={() => { setFilter(entry); setLimit(TAPE_PAGE); }}
+                  onClick={() => { setFilter(entry); window.setActiveKey(null); }}
                 >
                   {t(`executor.dynamics.tape.filter.${entry}`)}
                 </button>
@@ -395,19 +391,33 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
             <Empty title={t('executor.dynamics.tape.empty')} hint={t('executor.dynamics.tape.emptyHint')} />
           ) : (
             <>
-              <div className="dsh-invest-executor-context-tape" data-tape>
-                {groups.map((group) => <DayGroup key={group.key} group={group} t={t} locale={locale} accountLabels={accountLabels} />)}
+              <div
+                ref={tapeRef}
+                className="dsh-invest-executor-context-tape-scroll"
+                data-tape-scroll
+                onKeyDown={window.onKeyDown}
+              >
+                <div className="dsh-invest-executor-context-tape" data-tape>
+                  {window.topPad > 0 ? <div style={{ height: window.topPad }} aria-hidden="true" /> : null}
+                  {tapeItems.slice(window.from, window.to + 1).map((item) => item.kind === 'day' ? (
+                    <div key={item.key} className="dsh-invest-executor-context-day" data-tape-day={item.key} data-vrow-key={item.key}>
+                      {item.time === null ? t('executor.dynamics.event.unknownTime') : formatDay(item.time, locale)}
+                    </div>
+                  ) : (
+                    <Row
+                      key={item.key}
+                      row={item.row}
+                      rowKey={item.key}
+                      tabIndex={window.tabIndexFor(item.key)}
+                      onFocus={() => window.setActiveKey(item.key)}
+                      t={t}
+                      locale={locale}
+                      accountLabels={accountLabels}
+                    />
+                  ))}
+                  {window.bottomPad > 0 ? <div style={{ height: window.bottomPad }} aria-hidden="true" /> : null}
+                </div>
               </div>
-              {visible.length < filtered.length && limit < TAPE_LIMIT ? (
-                <button
-                  className="dsh-invest-executor-context-more"
-                  type="button"
-                  data-more
-                  onClick={() => { setLimit((value) => Math.min(TAPE_LIMIT, value + TAPE_PAGE)); }}
-                >
-                  {t('executor.dynamics.tape.more')}
-                </button>
-              ) : null}
             </>
           )}
         </section>
