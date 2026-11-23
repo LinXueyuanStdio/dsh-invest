@@ -12,7 +12,7 @@ import { appendAttempt, appendRetry, readAttempts } from '../../../src/host/lake
 import { openLakeCache } from '../../../src/host/lake/cache.ts';
 import { readCompletions, removeCompletion, setCompletion } from '../../../src/host/lake/completions.ts';
 import type { InstrumentFile } from '../../../src/host/lake/instrument.ts';
-import { createIntent, readIntents, removeIntent } from '../../../src/host/lake/intents.ts';
+import { createIntent, mergeIntentTarget, readIntents, removeIntent } from '../../../src/host/lake/intents.ts';
 import { createMarket } from '../../../src/host/lake/market.ts';
 import { instrumentKeyOf, partName, seriesDir, seriesIdOf, tailPath } from '../../../src/host/lake/paths.ts';
 import { listSeries } from '../../../src/host/lake/reconcile.ts';
@@ -113,6 +113,7 @@ function deps(): LakeRouteDeps {
       read: async () => ({ version: 1, revision: 0, intents: [] }),
       create: async () => { throw new Error('旧用例不该建 Intent'); },
       remove: async () => ({ removed: false, revision: 0 }),
+      merge: async () => undefined,
     },
     suppressions: {
       read: async () => ({ version: 1, items: [] }),
@@ -140,6 +141,7 @@ function storeDeps(root: string, overrides: Partial<LakeRouteDeps> = {}): LakeRo
       read: () => readIntents(root),
       create: (input, now) => createIntent(root, input, now),
       remove: (id) => removeIntent(root, id),
+      merge: (id, target) => mergeIntentTarget(root, id, target),
     },
     suppressions: {
       read: () => readSuppressions(root),
@@ -451,6 +453,36 @@ describe('lake download intents', () => {
     await handleLakeRoute(req('POST', '/lake/subscriptions', JSON.stringify(createBody({ to: NOW - HOUR }))), withTo, '/lake/subscriptions', storeDeps(root));
     expect(withTo.status).toBe(400);
     expect((await readIntents(root)).intents).toHaveLength(1);
+  });
+
+  it('重复/重叠的 range 下载合并到同一条 Intent', async () => {
+    const root = await freshRoot();
+    const first = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW - HOUR, requestId: 'd1' }))), first, '/lake/downloads/static', storeDeps(root));
+    expect(first.status).toBe(202);
+    const id = JSON.parse(first.body).intent.id as string;
+
+    // 完全相同的窗口（新的 requestId）：复用同一条。
+    const same = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ to: NOW - HOUR, requestId: 'd2' }))), same, '/lake/downloads/static', storeDeps(root));
+    expect(same.status).toBe(202);
+    expect(JSON.parse(same.body).intent.id).toBe(id);
+
+    // 同标的、窗口更宽（重叠）：并到并集，id 不变。
+    const wider = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ from: NOW - 20 * DAY, to: NOW - HOUR, requestId: 'd3' }))), wider, '/lake/downloads/static', storeDeps(root));
+    expect(wider.status).toBe(202);
+    expect(JSON.parse(wider.body).intent.id).toBe(id);
+    const merged = (await readIntents(root)).intents;
+    expect(merged).toHaveLength(1);
+    expect(merged[0]!.target).toEqual({ kind: 'range', from: NOW - 20 * DAY, to: NOW - HOUR });
+
+    // 多了一个标的：不合并。
+    const other = fakeRes();
+    await handleLakeRoute(req('POST', '/lake/downloads/static', JSON.stringify(createBody({ selector: { kind: 'list', symbols: ['ETHUSDT'] }, to: NOW - HOUR, requestId: 'd4' }))), other, '/lake/downloads/static', storeDeps(root));
+    expect(other.status).toBe(202);
+    expect(JSON.parse(other.body).intent.id).not.toBe(id);
+    expect((await readIntents(root)).intents).toHaveLength(2);
   });
 
   it('all/rank 由服务端解析；标的与序列不再设 Intent 上限', async () => {

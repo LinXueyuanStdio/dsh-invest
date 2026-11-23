@@ -58,6 +58,7 @@ import { readSettlements, removeSettlement } from './settlements.ts';
 import { listInstallations } from './installations.ts';
 import { indexSeries } from './indexer.ts';
 import { isTradableStatus } from './instrument.ts';
+import { dedupeIntent } from './dedupe.ts';
 import { storageSnapshot } from './storage.ts';
 import { targetEnd } from './work.ts';
 import type { SuppressionScope, SuppressionsFile } from './suppressions.ts';
@@ -80,6 +81,11 @@ export interface IntentStore {
     now: number,
   ): Promise<{ intent: Intent; revision: number }>;
   remove(intentId: string): Promise<{ removed: boolean; revision: number }>;
+  /** 把 range 窗口并到已有 Intent（去重合并）；不支持/不存在时 undefined。 */
+  merge(
+    intentId: string,
+    target: Target,
+  ): Promise<{ intent: Intent; revision: number } | undefined>;
 }
 
 /** 暂停事实存储。 */
@@ -852,6 +858,16 @@ function replyCreated(
  * 路由只做校验/归一/转发：selector 的 `all` / `rank` 必须由调用点解析（`resolveSeries`），
  * 这里**不**猜标的。`to` 的语义由 action 决定：range 必须有、latest/follow 必须没有。
  */
+/**
+ * 立刻踢一拍调度器：新 Intent 不该等下一个 60 秒的 tick 才第一次取数。
+ * tick 自带 in-flight 守卫；fire-and-forget，不拖慢 202 回执。
+ */
+function kickScheduler(deps: LakeRouteDeps): void {
+  void deps.scheduler.tick().catch((error: unknown) => {
+    deps.warn(`[lake] 创建后立即调度失败：${messageOf(error)}`);
+  });
+}
+
 async function handleCreate(
   req: HttpRequestLike,
   res: HttpResponseLike,
@@ -996,6 +1012,66 @@ async function handleCreate(
     frozen,
     resolvedAt: now,
   };
+  /*
+   * 建之前先去重/合并：重复点「补齐缺口」不该留下一条条窗口重叠的 Intent。
+   * 包含（含已 done）直接复用；同标的的 range 窗口重叠/相邻就并到并集。
+   */
+  try {
+    const [intentsFile, suppressionsFile, settlementsFile, attemptEvents] = await Promise.all([
+      deps.intents.read(),
+      deps.suppressions.read(),
+      readSettlements(deps.root).catch(() => undefined),
+      deps.attempts.read().catch(() => [] as readonly AttemptEvent[]),
+    ]);
+    const attemptedIds = new Set<string>(
+      attemptEvents.filter((event) => event.type === 'attempt').map((event) => event.intentId),
+    );
+    const doneIds = new Set<string>(
+      settlementsFile === undefined
+        ? []
+        : Object.entries(settlementsFile.items)
+          .filter(([, value]) => value.status === 'done')
+          .map(([id]) => id),
+    );
+    const suppressedIds = new Set<string>(
+      suppressionsFile.items
+        .filter((item) => item.scope.kind === 'intent')
+        .map((item) => (item.scope as { readonly intentId: string }).intentId),
+    );
+    const decision = dedupeIntent(
+      intentsFile.intents,
+      { venue, marketType, kinds, tfs, target, symbols: unique },
+      { doneIds, suppressedIds, now, attemptedIds },
+    );
+    if (decision.kind === 'reuse') {
+      kickScheduler(deps);
+      if (wantsBrief) replyCreated(res, deps, intentsFile.revision, decision.intent);
+      else await replyIntent(res, deps, intentsFile.revision, decision.intent, now);
+      return;
+    }
+    if (decision.kind === 'extend') {
+      const merged = await deps.intents.merge(decision.intent.id, decision.target);
+      if (merged !== undefined) {
+        /*
+         * 扩展窗口等于重新打开这条任务：已有结算事实必须作废，否则会出现
+         * 「done 但 coveragePct 只有个位数」（窗口变大、完成时刻还是旧的）。
+         * 调度器下一拍按并集重新验覆盖，完整后才会再写 done。
+         */
+        await removeSettlement(deps.root, merged.intent.id).catch((error: unknown) => {
+          deps.warn(`[lake] 合并后清除旧结算失败：${messageOf(error)}`);
+        });
+        kickScheduler(deps);
+        if (wantsBrief) replyCreated(res, deps, merged.revision, merged.intent);
+        else await replyIntent(res, deps, merged.revision, merged.intent, now);
+        return;
+      }
+      // 并发删掉了/换了形状：退回新建。
+    }
+  } catch (error) {
+    // 去重是优化，不是正确性门槛：读/合并失败就照常新建。
+    deps.warn(`[lake] 去重合并失败，按新建处理：${messageOf(error)}`);
+  }
+
   let created: { intent: Intent; revision: number };
   try {
     created = await deps.intents.create({
@@ -1011,14 +1087,7 @@ async function handleCreate(
     sendError(res, 400, 'bad-intent', messageOf(error));
     return;
   }
-  /*
-   * 立刻踢一拍调度器：不踢的话新 Intent 要等下一个 60 秒的 tick 才第一次取数，
-   * 用户看到的就是「点确定后一直排队」。tick 有 in-flight 守卫，和正在跑的一拍
-   * 重叠时直接返回；这里 fire-and-forget，不拖慢 202 回执。
-   */
-  void deps.scheduler.tick().catch((error: unknown) => {
-    deps.warn(`[lake] 创建后立即调度失败：${messageOf(error)}`);
-  });
+  kickScheduler(deps);
   if (wantsBrief) replyCreated(res, deps, created.revision, created.intent);
   else await replyIntent(res, deps, created.revision, created.intent, now);
 }
