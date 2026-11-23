@@ -25,7 +25,7 @@ export interface ExecutorSessionServiceOptions {
   readonly approval?: ApprovalGate;
   readonly riskFor?: (handle: ExecutorSessionHandle) => RiskGate | undefined;
   readonly approvalFor?: (handle: ExecutorSessionHandle) => ApprovalGate | undefined;
-  readonly decideApproval?: (executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean;
+  readonly decideApproval?: (executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   readonly setApprovalPolicy?: (executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean;
   readonly now?: () => number;
   readonly timers?: ClockTimers;
@@ -72,7 +72,7 @@ export interface ExecutorSessionService {
   /** 插件卸载/重挂时释放所有句柄与 session.lock；返回后旧实例不再写日志。 */
   dispose(): Promise<void>;
   composeOf(executorSessionId: string): ComposeExecutor | undefined;
-  decideApproval(executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected'): boolean;
+  decideApproval(executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected'): boolean | Promise<boolean>;
   setApprovalPolicy(executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): boolean;
   pause(executorSessionId: string): Promise<boolean>;
   resume(executorSessionId: string): Promise<boolean>;
@@ -398,7 +398,32 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       return true;
     },
     composeOf: (id) => composes.get(id),
-    decideApproval: (executorSessionId, actionId, outcome) => options.decideApproval?.(executorSessionId, actionId, outcome) ?? false,
+    async decideApproval(executorSessionId, actionId, outcome) {
+      if (await options.decideApproval?.(executorSessionId, actionId, outcome) === true) return true;
+      // The cached handle and compose can predate an external JSONL append
+      // (seed/another writer), leaving lastSeq stale. Close the runtime and
+      // append through the persistence seam with the actual file tail.
+      await service.close(executorSessionId);
+      const events = await options.persistence.read(executorSessionId);
+      const last = events.at(-1)?.seq ?? 0;
+      const writer = await options.persistence.open(executorSessionId);
+      try {
+        await writer.append([{
+          type: 'action/result',
+          data: {
+            status: outcome === 'approved' ? 'accepted' : 'rejected',
+            actionId,
+            approval: { outcome, decisionSource: 'human', decidedBy: 'user', policy: 'human-approval', deadline: 0, decidedAt: now() },
+          },
+          seq: last + 1,
+          time: now(),
+        }]);
+        await writer.flush();
+      } finally {
+        await writer.close();
+      }
+      return true;
+    },
     setApprovalPolicy: (executorSessionId, actionId, policy) => options.setApprovalPolicy?.(executorSessionId, actionId, policy) ?? false,
     runtime,
     get size() { return handles.size; },
