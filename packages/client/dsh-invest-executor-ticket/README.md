@@ -17,8 +17,8 @@
 草稿到 `ActionCall` 的唯一构造器（`call.ts`）、以及票与盘口的渲染加一份作用域 CSS。
 
 它**不拥有**：执行器与品种的选择、标的的来源（标的菜单只画 capability 给的 `instruments`，
-会话由 `...-session-ui` 用订单/持仓里见过的标的补齐）、盘口的抓取（`loadBook` 由调用方注入；
-core 的 `src/client/executor-depth.ts` 把 `/dsh-invest/detail/.../depth` 折成 `OrderBookLevel[]`）、
+会话由 `...-session-ui` 用订单/持仓里见过的标的补齐）、盘口的抓取（`loadBook` 首屏 + `subscribeBook` 后续推送，均由调用方注入；
+core 的 `src/client/executor-depth.ts` 把 `/dsh-invest/detail/.../depth` 快照与 `/dsh-invest/detail/ws` 的 depth 推送都折成 `OrderBookLevel[]`）、
 下单之后的回执与订单状态、以及任何网络请求或 Cordis 生命周期。它不 import 任何 provider，
 不读 session log，不注册任何席位。
 
@@ -116,7 +116,7 @@ ticketActionCall(model, { instrument: '600519.SH', side: 'buy', type: 'limit', q
 ```
 
 渲染这一侧是**完全受控**的——草稿由调用方持有，组件自己只留两个局部状态：
-是否已经动过（决定错误提示显不显示）与 `loadBook` 拉回来的盘口。
+是否已经动过（决定错误提示显不显示）与盘口（`loadBook` 的首屏 / `subscribeBook` 的后续快照）。
 
 ```tsx
 <Ticket
@@ -125,6 +125,7 @@ ticketActionCall(model, { instrument: '600519.SH', side: 'buy', type: 'limit', q
   onChange={setDraft}
   onSubmit={(call) => submit(call)}
   loadBook={async (venue, instrument) => levels}
+  subscribeBook={(venue, instrument, onLevels) => /* 通常接 sharedDetailStream */ {}}
 />
 ```
 
@@ -188,6 +189,7 @@ ticketActionCall(model, { instrument: '600519.SH', side: 'buy', type: 'limit', q
   所以「该执行器只支持高级单」在界面上表现为只剩两个按钮。
 - **双击的第二下靠调用方挡**。`Ticket` 内部不记「正在提交」，`disabled` 是唯一机制；
   父组件既不传它、也不在 `onSubmit` 之后立刻禁用，就可能拿到两次 `onSubmit`。
+- **盘口不轮询**：`loadBook` 只在标的/挂载变化时取一次 HTTP 首屏，后续更新走 `subscribeBook`（核心接图表详情面板同一条 `/dsh-invest/detail/ws` 的 depth）；订阅缺席时保留 HTTP 快照。
 - **一旦 `loadBook` 返回过结果，`props.book` 就不再被使用**，只有 `loadBook` 缺席或标的为空时
   才回落到它。
 

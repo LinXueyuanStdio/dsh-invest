@@ -20,8 +20,8 @@ and the rendering of the ticket and the order book plus one scoped stylesheet.
 
 It **does not own**: picking the executor or the variant, where instruments come from (the symbol
 menu only shows the `instruments` the capability provides; the session container backfills them from
-orders and positions), fetching the order book (`loadBook` is injected by the caller — the core's
-`src/client/executor-depth.ts` folds `/dsh-invest/detail/.../depth` into `OrderBookLevel[]`), the
+orders and positions), fetching the order book (`loadBook` first paint + `subscribeBook` updates, both injected by the caller — the core's
+`src/client/executor-depth.ts` folds both `/dsh-invest/detail/.../depth` snapshots and `/dsh-invest/detail/ws` depth pushes into `OrderBookLevel[]`), the
 receipt or the order state after submission, or any network call and any Cordis lifecycle. It
 imports no provider, reads no session log, and registers no slot.
 
@@ -122,7 +122,7 @@ ticketActionCall(model, { instrument: '600519.SH', side: 'buy', type: 'limit', q
 
 The rendering side is **fully controlled** — the caller holds the draft, and the component keeps only
 two pieces of local state: whether the user has touched the form yet (which gates the error message)
-and the book returned by `loadBook`.
+and the book (the `loadBook` first paint / `subscribeBook` snapshots).
 
 ```tsx
 <Ticket
@@ -131,6 +131,7 @@ and the book returned by `loadBook`.
   onChange={setDraft}
   onSubmit={(call) => submit(call)}
   loadBook={async (venue, instrument) => levels}
+  subscribeBook={(venue, instrument, onLevels) => /* usually sharedDetailStream */ {}}
 />
 ```
 
