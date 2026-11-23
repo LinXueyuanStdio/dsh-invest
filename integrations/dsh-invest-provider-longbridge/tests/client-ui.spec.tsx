@@ -34,13 +34,16 @@ it('renders the Longbridge HK form', () => {
         target: { kind: 'executor', executorId, accountId: 'a1' }, args: {},
         capabilities: { instruments: [{ symbol: '700.HK' }] }, available: true,
         kind: 'hk', pluginId: 'longbridge', mode: 'paper',
-      } as TicketUiProps['action'],
+      } as unknown as TicketUiProps['action'],
       instruments: [{ symbol: '700.HK' }],
+      book: [{ price: '380.20', qty: '100', side: 'bid' }, { price: '380.40', qty: '80', side: 'ask' }],
       submit: () => {},
     };
     const html = renderToStaticMarkup(<Ticket {...props} />);
     expect(html).toContain('data-executor-ui="longbridge"');
     expect(html).toContain('700.HK');
+    expect(html).toContain('data-ticket-book');
+    expect(html).toContain('380.2');
   } finally {
     cleanup?.();
   }

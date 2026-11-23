@@ -18,4 +18,6 @@ export * from './types.ts';
 export * from './registry.ts';
 export * from './order-card-frame.tsx';
 export * from './order-card-frame-styles.ts';
+export * from './order-book.ts';
+export { OrderBook } from 'dsh-invest-executor-ticket';
 export * from './session-tabs.ts';

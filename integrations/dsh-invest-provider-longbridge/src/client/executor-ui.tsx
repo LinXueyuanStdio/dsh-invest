@@ -10,8 +10,10 @@
 
 import { useState, type CSSProperties, type ReactElement } from 'react';
 import {
+  OrderBook,
   OrderCardFrame,
   registerExecutorUi,
+  useOrderBook,
   type OrderCardUiProps,
   type PositionCardUiProps,
   type TicketUiProps,
@@ -62,6 +64,13 @@ function LongbridgeTicket(props: TicketUiProps): ReactElement {
   const [type, setType] = useState<'limit' | 'market'>(props.seed?.type ?? 'limit');
   const [qty, setQty] = useState(props.seed?.qty ?? '');
   const [price, setPrice] = useState(props.seed?.price ?? '');
+  const book = useOrderBook({
+    venue: props.action.pluginId,
+    instrument,
+    ...(props.book === undefined ? {} : { book: props.book }),
+    ...(props.loadBook === undefined ? {} : { loadBook: props.loadBook }),
+    ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),
+  });
   const lot = props.action.capabilities?.lotSize ?? 100;
   const qtyNumber = Number(qty);
   const priceNumber = Number(price);
@@ -130,6 +139,7 @@ function LongbridgeTicket(props: TicketUiProps): ReactElement {
         style={{ height: 34, border: 0, borderRadius: 8, background: side === 'buy' ? '#0a9b62' : '#d92d4a', color: '#fff', fontSize: 12, fontWeight: 650, opacity: valid ? 1 : .5 }}>
         {side === 'buy' ? '买入' : '卖出'} {instrument}
       </button>
+      <OrderBook t={props.t} levels={book} priceUnit="HKD" quantityUnit="股" instrument={instrument} />
     </div>
   );
 }

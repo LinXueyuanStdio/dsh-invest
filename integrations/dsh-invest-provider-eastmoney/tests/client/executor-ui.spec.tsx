@@ -32,13 +32,16 @@ it('renders the Eastmoney A-share form', () => {
         target: { kind: 'executor', executorId, accountId: 'a1' }, args: {},
         capabilities: { instruments: [{ symbol: '510300.SH' }] }, available: true,
         kind: 'etf', pluginId: 'eastmoney.sh.etf', mode: 'paper',
-      } as TicketUiProps['action'],
+      } as unknown as TicketUiProps['action'],
       instruments: [{ symbol: '510300.SH' }],
+      book: [{ price: '3.980', qty: '1000', side: 'bid' }, { price: '3.984', qty: '800', side: 'ask' }],
       submit: () => {},
     };
     const html = renderToStaticMarkup(<Ticket {...props} />);
     expect(html).toContain('data-executor-ui="eastmoney"');
     expect(html).toContain('510300.SH');
+    expect(html).toContain('data-ticket-book');
+    expect(html).toContain('3.98');
   } finally {
     cleanup?.();
   }
