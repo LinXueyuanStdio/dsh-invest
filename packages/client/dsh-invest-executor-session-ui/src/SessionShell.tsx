@@ -147,7 +147,9 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   ) : PluginTab === undefined ? (
     chat
   ) : (
-    <PluginTab view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { stats: props.tradeStats })} />
+    <div className="dsh-invest-executor-session-plugin-pane" data-plugin-pane>
+      <PluginTab view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { stats: props.tradeStats })} />
+    </div>
   );
   const dockBody = ui.dockTab === 'order' ? dock.order : ui.dockTab === 'positions' ? dock.positions : dock.orders;
   return (

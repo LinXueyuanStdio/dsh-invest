@@ -49,7 +49,7 @@
 - 全局动作清单在宿主侧：`broker.manifest(context)` 合并宿主注册表与当前 ready 页面自报的客户端动作，并带 `client.connected / paths / path / sessionId / workspace`、`indicatorEngines`。
 - 已有 CLI 路由 `GET /dsh-invest/actions` 与 `POST /dsh-invest/actions/:name`，前者有 CLI 令牌门且只返回 host 侧；新 UI 路由**不能**复用 `/actions*` 前缀，否则会被 CLI 门拦下。新路径用 `/action-catalog`、`/action-traces`。
 - `view_action` 已经返回 `actionDetailOf(action)`：完整定义 + 按顶层 `required` 生成的示例。目录路由复用同一个函数。
-- 页签注册走 `registerExecutorSessionTab`；当前 session-ui 可能把插件页签放 inline，也可能收进 More（并发 WIP），本设计不依赖其中一种。
+- 页签注册走 `registerExecutorSessionTab`；插件页签直接排进 `role="tablist"`，与内建页按 `order` 排序，不再收进 More。
 - 仓库规则：文案只进 `i18nZh/En`；样式全部以 `.dsh-invest-executor-context` 开头、根是容器查询容器、`@media` 只用于 reduced-motion；读取必须有 loading / ready / error 三态，不落进永恒转圈。
 
 ## 4. 备选与选择
@@ -60,7 +60,7 @@
 
 **B. 两张页签：「动作目录」+「会话调试」**
 
-职责更干净，但插件页签在当前 session-ui 里会收进 More，两个条目都更难发现；「能做什么」和「此刻 ready 吗」需要对照看，拆开要来回切。
+职责更干净，但拆成两个条目会需要来回切；「能做什么」和「此刻 ready 吗」放在同一页对照看。
 
 **C. 目录单独一页签，Compose 卡放进现有「交易动态」页签**
 
@@ -296,6 +296,6 @@ pnpm --filter dsh-invest-workbench run check:all
 - **清单体积**：100+ 动作 + schema + 示例一次返回可能到几百 KB；本机回环可接受，实测过大再拆「列表 / 详情」两端点。
 - **痕迹只在内存**：宿主重启即清空；需要历史时二期从 agent 会话日志读 `tool/call` / `tool/result`。
 - **没有 owner/source**：目录平铺后只能靠名字识别来源，不能显示「哪个插件提供」。给 `InvestAction` 加可选 `source` 是后续契约改动。
-- **可发现性**：插件页签可能收进 More；页签标题与「动作」文案要足够显眼，暂不改 session-ui 的放置规则。
+- **可发现性**：插件页签直接出现在 tablist；页签标题与「动作」文案要足够显眼。
 - **未绑定会话**：动作事件卡只能显示全局目录，不能猜某个会话的调用；文案必须说清；上下文事件卡仍读 `view.activity`，不依赖 agent link。
 - **绑定会话 ≠ 当前页面会话**：从别的对话打开旧执行会话时，动作事件卡描述的是绑定会话；这是 v1 的刻意取舍，文案与空态不能读成「眼前这个面板没 ready」。

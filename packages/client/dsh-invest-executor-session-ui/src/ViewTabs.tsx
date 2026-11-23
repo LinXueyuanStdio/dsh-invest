@@ -1,5 +1,4 @@
 import {
-  IconCheckOutlineRegular,
   IconEllipsisOutlineRegular,
   IconPluginPinwheelOutlineRegular,
   IconPlusOutlineRegular,
@@ -43,17 +42,14 @@ export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, 
    */
   const labelOf = (entry: SessionTabEntry): string => entry.component === undefined ? t(entry.label) : entry.label;
   const all = tabs ?? CORE_SESSION_TABS;
-  // 内建五页留在 tablist 里；插件页收进末尾的 More，长尾不再把 tablist 挤爆。
-  const coreTabs = all.filter((entry) => entry.component === undefined);
-  const pluginTabs = all.filter((entry) => entry.component !== undefined);
-  const activePlugin = pluginTabs.some((entry) => entry.id === active);
   const [modeOpen, setModeOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const hasMoreActions = onBrowsePlugins !== undefined || onCreatePlugin !== undefined;
   return (
     <div className="dsh-invest-executor-session-tabs-cluster">
       <div className="dsh-invest-executor-session-tabs-scroll">
         <div className="dsh-invest-executor-session-tabs" role="tablist" aria-label={t('executor.tab.listLabel')}>
-          {coreTabs.map((entry) => entry.id === 'chat' ? (
+          {all.map((entry) => entry.id === 'chat' ? (
             <span key={entry.id} className="dsh-invest-executor-session-chat-tab">
               <button
                 className="dsh-invest-executor-session-tab-button"
@@ -120,6 +116,7 @@ export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, 
               role="tab"
               aria-selected={active === entry.id}
               data-view-tab={entry.id}
+              data-plugin-tab={entry.component === undefined ? undefined : entry.id}
               onClick={() => onView(entry.id)}
             >
               {labelOf(entry)}
@@ -130,57 +127,45 @@ export function ViewTabs({ t = LOCAL_TRANSLATE, active, chatMode, tabs, onView, 
           More 紧跟在最后一个内建页签后面，而不是用 flex 推到 tablist 最右；
           窄栏里它随 tablist 一起横向滚动，和 agent session 的 View 标签行一致。
         */}
-        <Menu
-          open={moreOpen}
-          portal
-          autoFocus
-          align="end"
-          listClassName="dsh-invest-executor-session-more-menu"
-          anchor={(
-            <button
-              className="dsh-invest-executor-session-tabs-more"
-              type="button"
-              data-more-trigger
-              data-active={activePlugin || undefined}
-              aria-label={t('executor.tab.moreViews')}
-              title={t('executor.tab.more')}
-              aria-haspopup="menu"
-              aria-expanded={moreOpen}
-              onClick={() => setMoreOpen((value) => !value)}
-            >
-              <IconEllipsisOutlineRegular size={13} />
-            </button>
-          )}
-          onClose={() => setMoreOpen(false)}
-        >
-          <div className="dsh-invest-executor-session-menu-body dsh-invest-executor-session-more-body" data-more-menu role="menu" aria-label={t('executor.tab.moreViews')}>
-            {pluginTabs.map((entry) => (
-              <div key={entry.id} data-plugin-tab={entry.id}>
-                <MenuItemButton onSelect={() => { onView(entry.id); setMoreOpen(false); }}>
-                  <span className="dsh-invest-executor-session-more-row">
-                    <span className="dsh-invest-executor-session-more-label">{entry.label}</span>
-                    {active === entry.id
-                      ? <IconCheckOutlineRegular size={16} className="dsh-invest-executor-session-more-check" />
-                      : null}
-                  </span>
-                </MenuItemButton>
-              </div>
-            ))}
-            <MenuItemButton
-              icon={<IconPluginPinwheelOutlineRegular size={16} />}
-              separatorBefore={pluginTabs.length > 0}
-              onSelect={() => { setMoreOpen(false); onBrowsePlugins?.(); }}
-            >
-              {t('executor.tab.browsePlugins')}
-            </MenuItemButton>
-            <MenuItemButton
-              icon={<IconPlusOutlineRegular size={16} />}
-              onSelect={() => { setMoreOpen(false); onCreatePlugin?.(); }}
-            >
-              {t('executor.tab.createPlugin')}
-            </MenuItemButton>
-          </div>
-        </Menu>
+        {hasMoreActions ? (
+          <Menu
+            open={moreOpen}
+            portal
+            autoFocus
+            align="end"
+            listClassName="dsh-invest-executor-session-more-menu"
+            anchor={(
+              <button
+                className="dsh-invest-executor-session-tabs-more"
+                type="button"
+                data-more-trigger
+                aria-label={t('executor.tab.moreViews')}
+                title={t('executor.tab.more')}
+                aria-haspopup="menu"
+                aria-expanded={moreOpen}
+                onClick={() => setMoreOpen((value) => !value)}
+              >
+                <IconEllipsisOutlineRegular size={13} />
+              </button>
+            )}
+            onClose={() => setMoreOpen(false)}
+          >
+            <div className="dsh-invest-executor-session-menu-body dsh-invest-executor-session-more-body" data-more-menu role="menu" aria-label={t('executor.tab.moreViews')}>
+              <MenuItemButton
+                icon={<IconPluginPinwheelOutlineRegular size={16} />}
+                onSelect={() => { setMoreOpen(false); onBrowsePlugins?.(); }}
+              >
+                {t('executor.tab.browsePlugins')}
+              </MenuItemButton>
+              <MenuItemButton
+                icon={<IconPlusOutlineRegular size={16} />}
+                onSelect={() => { setMoreOpen(false); onCreatePlugin?.(); }}
+              >
+                {t('executor.tab.createPlugin')}
+              </MenuItemButton>
+            </div>
+          </Menu>
+        ) : null}
       </div>
     </div>
   );

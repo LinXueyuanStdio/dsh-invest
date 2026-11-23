@@ -41,11 +41,8 @@ it('translates core labels and leaves provider labels verbatim', async () => {
   });
   try {
     expect((shell.query('[data-chat-trigger]') as HTMLElement).textContent).toBe('对话');
-    const more = shell.query('[data-more-trigger]') as HTMLButtonElement;
-    expect(more).not.toBeNull();
-    await flush(() => { more.click(); });
     // 插件文案不是字典 key：即使长得像，也不能被翻译。
-    expect((shell.query('[data-plugin-tab="demo:literal"]') as HTMLElement).querySelector('.dsh-invest-executor-session-more-label')!.textContent).toBe('executor.tab.chat');
+    expect((shell.query('[data-plugin-tab="demo:literal"]') as HTMLElement).textContent).toBe('executor.tab.chat');
   } finally {
     await flush(() => { dispose(); });
     shell.unmount();
@@ -74,19 +71,16 @@ it('shows a tab registered after mount, renders its body on selection, and falls
     });
   });
   try {
-    // 插件页签不进 tablist 本体，而是收在末尾的 More 里。
-    expect(strip().querySelector('[data-plugin-tab="demo:depth"]')).toBeNull();
-    const more = shell.query('[data-more-trigger]') as HTMLButtonElement;
-    expect(more).not.toBeNull();
-    await flush(() => { more.click(); });
-    const tab = shell.query('[data-plugin-tab="demo:depth"]') as HTMLElement | null;
+    // 注入的页签直接排在 tablist 里，不再藏进 More。
+    const tab = strip().querySelector<HTMLElement>('[data-plugin-tab="demo:depth"]');
     expect(tab).not.toBeNull();
     expect(tab!.textContent).toContain('深度');
-
-    await flush(() => { (tab!.querySelector('button') as HTMLButtonElement).click(); });
+    expect(tab!.getAttribute('role')).toBe('tab');
+    await flush(() => { tab!.click(); });
     expect(onUi).toHaveBeenCalledWith({ type: 'select-view', view: 'demo:depth' });
 
     shell.rerender(<SessionShell view={view} ui={reduceSessionUi(base, { type: 'select-view', view: 'demo:depth' })} onUi={onUi} tradeStats={tradeStats} />);
+    expect(shell.query('[data-plugin-pane]')).not.toBeNull();
     const body = shell.query('[data-plugin-session-tab]');
     expect(body).not.toBeNull();
     expect(body!.textContent).toContain('深度正文');
@@ -99,13 +93,8 @@ it('shows a tab registered after mount, renders its body on selection, and falls
 
     await flush(() => { dispose(); });
     expect(shell.query('[data-plugin-tab="demo:depth"]')).toBeNull();
-    // More 入口始终在末尾；没有插件页签时给一条可读的空态，而不是把入口藏起来。
-    const emptyMore = shell.query('[data-more-trigger]') as HTMLButtonElement;
-    expect(emptyMore).not.toBeNull();
-    await flush(() => { emptyMore.click(); });
-    const menu = shell.query('[data-more-menu]') as HTMLElement;
-    expect(menu.textContent).toContain('浏览更多插件');
-    expect(menu.textContent).toContain('创建你的插件');
+    // 没有注入页签、也没有宿主给的 More 动作时，不画空 More 入口。
+    expect(shell.query('[data-more-trigger]')).toBeNull();
     // 活动 id 还停在已撤销的页签上：正文必须回退到对话，不能落进最后那个内建分支。
     expect(shell.query('[data-plugin-session-tab]')).toBeNull();
     expect(shell.query('[data-chat]')).not.toBeNull();

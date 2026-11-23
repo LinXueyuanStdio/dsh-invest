@@ -80,7 +80,7 @@ s.selectedExecutorIds; // ['paper:binance:usdm'] —— 回到声明的第一个
 
 ## 页签注入
 
-内建五页固定在 tablist；下游插件加的页签收在 tablist 末尾的 More 菜单里，不把长尾页签挤进横向滚动。注册面在
+内建五页与下游插件页签都在同一个 tablist 里，按 `order` 排序；tablist 横向滚动。注册面在
 [`dsh-invest-executor-ui`](../dsh-invest-executor-ui/)（provider 的 client 半本来就用
 那张表注入 ticket/卡片），本包只订阅它：
 
@@ -118,7 +118,7 @@ ctx.effect(() => registerExecutorSessionTab({
 - composer 是 stage 底部的绝对定位覆盖层，不是把 chat 截短的 flex 兄弟。`SessionShell` 把 seat 的实测高度写成 `--ex-composer-height`；view pane 的底部留白与「回到底部」按钮读它，chat 的滚动条因此贯穿到 footer 上方。
 - 审批决定/策略失败只在卡片里显示 `操作失败：…`（`approvalError` 按 `actionId` 匹配，卡片保持打开、按钮可重试），绝不写页面级 `error`；卡片聚焦时 Enter 批准、Esc 拒绝，summary/按钮/输入框、repeat 与 IME 不触发，也不注册宿主快捷键。
 - `select-tab`（dock 页签）和 `select-view`（顶部视图页签）在折叠状态下都会展开 dock；展开时 dock 高度过渡、内容从 -12px 滑入（视差），`prefers-reduced-motion` 下退化为瞬切。
-- tablist 与右侧暂停/停止共用 26px 行高，文字同一条 5px 内基线；页签间距 20px，窄容器收到 14/10px。插件页签的 More 入口紧跟最后一个内建页签，随 tablist 一起横向滚动；菜单宽度 288px，行用宿主的 `MenuItemButton`，当前项带勾，底部固定「浏览更多插件」「创建你的插件」两行。
+- tablist 与右侧暂停/停止共用 26px 行高，文字同一条 5px 内基线；页签间距 20px，窄容器收到 14/10px。内建与插件页签同排，trailing More 只保留「浏览更多插件」「创建你的插件」两项，不再承载页签。
 - **持仓账本**按选中的执行器分组：账户条（venue 色块、名称 + 账户 id、品种 · 模式 · 币种、权益与持仓市值）→ 四格汇总（总市值 / 未实现盈亏 / 敞口 / 持仓占比 + 比例条）→ 每个仓位一张卡（标的 + 多空/持有、数量、平仓与保护单、均价/标记/市值/盈亏/占仓）。现货/港股/A 股显示「持有」，只有永续分多空。
 - 标的行的搜索由调用方注入：`SessionShellProps.pickSymbol(venue, current, kind)` 一路传到票据；核心页用 `openSymbolPicker({ venue, current, kind })` 打开按 market 作用域的 symbol search，返回 ticker。未注入时票据保留原生 select。
 - **平仓/保护单只在该执行器有可用的 `order.place` 时出现**。点「平仓」会 `select-executor`（只留这一个）、切到下单 tab，并带一份只减仓市价草稿；「保护单」带限价 + 止盈止损面板，价格取标记价。草稿由 `SessionShell` 的 `ticketSeed` 持有，提交后清空；nonce 变化会重挂表单。
