@@ -25,6 +25,8 @@ export type ChatPriority = 'high' | 'normal' | 'low';
 
 export interface ChatRow {
   readonly id: string;
+  /** First durable event seq that produced this row. */
+  readonly seq?: number;
   readonly kind: 'user' | 'agent' | 'venue' | 'session' | 'system' | 'approval' | 'reconcile' | 'turn';
   /** 平衡/精简的折叠判据；高优先级在两种模式下都不折。 */
   readonly priority: ChatPriority;
@@ -176,7 +178,7 @@ function actionFields(t: Translate, args: Record<string, unknown>): readonly Cha
 
 function sessionRow(t: Translate, event: ActivityEventView, view: ExecutorSessionView, data: Record<string, unknown>): ChatRow {
   // 会话生命周期是「系统 / 过程」，用居中通知而不是气泡；它是关键节点，不折。
-  const base = { id: `event:${String(event.seq)}`, priority: 'high' as const, time: event.time };
+  const base = { seq: event.seq, id: `event:${String(event.seq)}`, priority: 'high' as const, time: event.time };
   // 不能用 map(executorLabel)：回调的第二个参数是 index，会被误当成 t/executor 重载。
   const executors = view.executors.map((entry) => executorLabel(t, entry));
   const meta = executors.length === 0 ? [] : [executors.join(' · ')];
@@ -205,7 +207,7 @@ function sessionRow(t: Translate, event: ActivityEventView, view: ExecutorSessio
 }
 
 function orderRow(t: Translate, event: ActivityEventView, view: ExecutorSessionView, data: Record<string, unknown>): ChatRow {
-  const base = { id: `event:${String(event.seq)}`, priority: 'high' as const, time: event.time };
+  const base = { seq: event.seq, id: `event:${String(event.seq)}`, priority: 'high' as const, time: event.time };
   const status = event.type.slice('order/'.length);
   const executorId = text(data['executorId']);
   const instrument = text(data['instrument']);
@@ -249,6 +251,7 @@ function fillRow(t: Translate, event: ActivityEventView, view: ExecutorSessionVi
   const executorId = text(data['executorId']);
   const orderKey = text(data['clientOrderId']) || text(data['orderId']);
   return {
+    seq: event.seq,
     id: `event:${String(event.seq)}`, priority: 'high', time: event.time, kind: 'venue',
     orderKind: 'fill',
     ...(orderKey === '' ? {} : { orderKey, stages: [t('executor.chat.fill.status')] }),
@@ -268,9 +271,9 @@ function fillRow(t: Translate, event: ActivityEventView, view: ExecutorSessionVi
   };
 }
 
-function activityRow(t: Translate, event: ActivityEventView, view: ExecutorSessionView, results: ReadonlyMap<string, string>): ChatRow | undefined {
+function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSessionView, results: ReadonlyMap<string, string>): ChatRow | undefined {
   const data = objectOf(event.data) ?? {};
-  const base = { id: `event:${String(event.seq)}`, priority: 'normal' as const, time: event.time };
+  const base = { seq: event.seq, id: `event:${String(event.seq)}`, priority: 'normal' as const, time: event.time };
   if (event.type === 'title/title') return undefined;
   if (event.type.startsWith('session/')) return sessionRow(t, event, view, data);
   if (event.type.startsWith('order/')) return orderRow(t, event, view, data);
@@ -477,6 +480,11 @@ function activityRow(t: Translate, event: ActivityEventView, view: ExecutorSessi
       return { ...base, priority: 'low', kind: 'system', title: t('executor.chat.event.sessionFallback'), event: t('executor.chat.event.status') };
     }
   }
+}
+
+function activityRow(t: Translate, event: ActivityEventView, view: ExecutorSessionView, results: ReadonlyMap<string, string>): ChatRow | undefined {
+  const row = activityRowRaw(t, event, view, results);
+  return row === undefined ? undefined : { ...row, seq: event.seq };
 }
 
 function approvalRow(t: Translate, approval: ApprovalView, view: ExecutorSessionView): ChatRow {
