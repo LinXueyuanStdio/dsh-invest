@@ -1,3 +1,4 @@
+import { act } from 'react';
 import { describe, expect, it } from 'vitest';
 import { DynamicsTab } from '../../src/client/components/dynamics-tab.tsx';
 import { createLocaleHub, DICT_EN, DICT_ZH, NAMESPACE } from '../../src/client/i18n.ts';
@@ -82,10 +83,10 @@ describe('交易动态页签', () => {
     tree.unmount();
   });
 
-  it('超过一页时「显示更早」逐页追加', async () => {
+  it('windows a long trade tape and keeps keyboard focus in the window', async () => {
     const base = singleCurrencyView();
     const template = base.activity.find((entry) => entry.type === 'fill/fill')!;
-    const activity = Array.from({ length: 30 }, (_, index) => ({
+    const activity = Array.from({ length: 80 }, (_, index) => ({
       ...template,
       seq: 1000 + index,
       time: template.time + index * 1000,
@@ -93,11 +94,19 @@ describe('交易动态页签', () => {
     const view = { ...base, activity };
     const hub = createLocaleHub('zh');
     const tree = mount(<DynamicsTab view={view} selectedAccountIds={[]} hub={hub} />);
-    expect(tree.queryAll('[data-tape-row]')).toHaveLength(24);
-    expect(tree.text()).toContain('24 条 / 共 30 条');
-    await flush(() => { (tree.query('[data-more]') as HTMLButtonElement).click(); });
-    expect(tree.queryAll('[data-tape-row]')).toHaveLength(30);
+    expect(tree.queryAll('[data-tape-row]').length).toBeGreaterThan(0);
+    expect(tree.queryAll('[data-tape-row]').length).toBeLessThan(80);
     expect(tree.query('[data-more]')).toBeNull();
+
+    const scroller = tree.query('[data-tape-scroll]') as HTMLElement;
+    const first = tree.query('[data-tape-row]') as HTMLElement;
+    await act(async () => {
+      first.focus();
+      first.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(document.activeElement?.hasAttribute('data-tape-row')).toBe(true);
+    expect(scroller.scrollTop).toBeGreaterThan(0);
     tree.unmount();
   });
 

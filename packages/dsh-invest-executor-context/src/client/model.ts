@@ -166,6 +166,36 @@ export interface TapeGroup {
   readonly rows: readonly DynamicsRow[];
 }
 
+/** 虚拟交易流中的日期分隔项。 */
+export interface TapeDayItem {
+  readonly kind: 'day';
+  readonly key: string;
+  readonly time: number | null;
+}
+
+/** 虚拟交易流中的事件行。 */
+export interface TapeRowItem {
+  readonly kind: 'row';
+  readonly key: string;
+  readonly row: DynamicsRow;
+}
+
+export type TapeItem = TapeDayItem | TapeRowItem;
+
+/**
+ * 把按天分组拍平成日期头 + 事件行的单一序列，供行窗口使用。
+ * @param groups - `groupByDay` 的结果。
+ * @returns 稳定的 day/row 序列。
+ */
+export function flattenTape(groups: readonly TapeGroup[]): readonly TapeItem[] {
+  const items: TapeItem[] = [];
+  groups.forEach((group, index) => {
+    items.push({ kind: 'day', key: `day-${index}`, time: group.time });
+    for (const row of group.rows) items.push({ kind: 'row', key: `row-${row.id}`, row });
+  });
+  return items;
+}
+
 /** 页签一次渲染需要的全部数据。 */
 export interface DynamicsModel {
   readonly accounts: readonly AccountRow[];

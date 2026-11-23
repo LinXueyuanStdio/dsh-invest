@@ -5,6 +5,7 @@ import {
   buildDynamics,
   compositionOf,
   dynamicsRows,
+  flattenTape,
   groupByDay,
   matchesFilter,
   pendingOf,
@@ -98,6 +99,18 @@ describe('交易流', () => {
     const actions = rows.filter((row) => matchesFilter(row, 'actions'));
     expect(actions.some((row) => row.kind === 'order' || row.kind === 'fill')).toBe(false);
     expect(rows.filter((row) => matchesFilter(row, 'all'))).toHaveLength(rows.length);
+  });
+
+  it('flattens day groups into stable day/row items', () => {
+    const view = sessionView();
+    const t0 = view.activity[0]!.time;
+    const template = dynamicsRows(view, []).rows[0]!;
+    const group = groupByDay([{ ...template, id: 'a', time: t0 }, { ...template, id: 'b', time: t0 + 1_000 }]);
+    expect(flattenTape(group)).toEqual([
+      { kind: 'day', key: 'day-0', time: t0 },
+      { kind: 'row', key: 'row-a', row: expect.objectContaining({ id: 'a' }) },
+      { kind: 'row', key: 'row-b', row: expect.objectContaining({ id: 'b' }) },
+    ]);
   });
 
   it('没有 activity 时回退收件箱/委托/成交', () => {
