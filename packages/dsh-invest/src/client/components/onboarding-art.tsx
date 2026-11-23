@@ -1,5 +1,5 @@
 /**
- * 首跑弹窗左栏的插画：五块地图（首页/自选/图表/资产/策略）围着一组 K 线。
+ * 首跑弹窗左栏的插画：六块地图（首页/行情/自选/图表/资产/策略）围着一组 K 线。
  *
  * 纯内联 SVG + 样式表里的 token 颜色，不引图片、不新增依赖；所有动效都在
  * `prefers-reduced-motion` 下关掉。装饰性元素一律 `aria-hidden`——屏幕阅读器
@@ -10,13 +10,14 @@
 
 import { createElement, type ReactElement } from 'react';
 
-/** 五个方向上的节点（相对 180×150 画布）。 */
+/** 六个方向上的节点（相对 180×150 画布）；accent 是默认落点（首页）。 */
 const NODES = [
-  { x: 30, y: 28, accent: false },
-  { x: 150, y: 30, accent: false },
-  { x: 24, y: 116, accent: false },
-  { x: 156, y: 114, accent: false },
-  { x: 90, y: 18, accent: true },
+  { x: 90, y: 16, accent: true },
+  { x: 152, y: 48, accent: false },
+  { x: 152, y: 112, accent: false },
+  { x: 90, y: 140, accent: false },
+  { x: 28, y: 112, accent: false },
+  { x: 28, y: 48, accent: false },
 ] as const;
 
 /**

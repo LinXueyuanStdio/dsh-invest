@@ -259,7 +259,6 @@ export function InvestTab({
               />
               <OnboardingHost
                 t={kit.t}
-                autoOpen={!globalPanel}
                 {...(workspace === undefined ? {} : { workspace })}
               />
             </>

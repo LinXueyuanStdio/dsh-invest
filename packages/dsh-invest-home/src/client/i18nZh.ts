@@ -48,7 +48,7 @@ export const DICT_ZH = {
 
   'tabs.label': '首页内容标签',
   'tabs.empty': '还没有内容来源',
-  'tabs.emptyHint': '让引导按你关心的市场挑几只标的，再把五个页面讲一遍。',
+  'tabs.emptyHint': '让引导按你关心的市场挑几只标的，再把六个页面讲一遍。',
   'tabs.emptyAction': '重新开始引导',
 
   'tab.discover': '发现',
