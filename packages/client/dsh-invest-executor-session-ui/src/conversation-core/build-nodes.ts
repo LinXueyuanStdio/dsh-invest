@@ -9,7 +9,7 @@ import { identityOf, tickSeqByAnchor } from './node-key.ts';
  */
 export function buildExecutorNodes(input: ExecutorNodeBuildInput): readonly ExecutorChatNode[] {
   const tickMap = tickSeqByAnchor(input.turns);
-  const boundaryTicks = new Set(tickMap.keys());
+  const boundaryTicks = new Set(input.turns.map((turn) => turn.anchorSeq));
   const byKey = new Map<string, ExecutorChatNode>();
   let inheritedTurn: number | undefined;
   for (const event of input.activity) {

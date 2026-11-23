@@ -22,7 +22,7 @@ describe('conversation row set', () => {
     expect(set.rows.some((row) => row.id === 'turn-header:1')).toBe(true);
     expect(set.nodeRows.has('turn-process:1')).toBe(true);
     expect(set.nodeRows.has('action:a1')).toBe(true);
-    expect(set.rowNodeKey.get('turn-header:1')).toBe('tick:1');
+    expect(set.rowNodeKey.get('turn-header:1')).toBe('tick:seq:1');
     expect(set.rows.filter((row) => row.id === 'turn-header:1')).toHaveLength(1);
   });
 });
