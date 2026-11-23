@@ -15,7 +15,24 @@ describe('executor node store', () => {
     first.subscribe(listener);
     store.replace([...initial, ...buildExecutorNodes({ turns: [], activity: [event(3, 'clock/tick', {})] })]);
     expect(listener).not.toHaveBeenCalled();
-    expect(store.get('tick:seq:3')?.kind).toBe('clock-tick');
+    expect(store.get('clock:3')?.kind).toBe('system');
+  });
+
+  it('exposes stable turn data, bottom, and process sources', () => {
+    const nodes = buildExecutorNodes({
+      turns: [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed' }],
+      activity: [event(1, 'clock/tick', {}), event(2, 'turn/start', { turn: 1 }), event(3, 'action/call', { actionId: 'a1', turn: 1 })],
+    });
+    const store = createExecutorNodeStore(nodes);
+    const actionSource = store.turnDataSource(1, 'action');
+    const listener = vi.fn();
+    actionSource.subscribe(listener);
+    expect(actionSource.getSnapshot().map((node) => node.key)).toEqual(['action:a1']);
+    expect(store.bottomSource('action:a1').getSnapshot()).toBe(false);
+    expect(store.processSource('turn-process:1').getSnapshot()?.kind).toBe('turn-process');
+    store.replace([...nodes, ...buildExecutorNodes({ turns: [], activity: [event(4, 'action/call', { actionId: 'a2', turn: 1 })] })]);
+    expect(actionSource.getSnapshot().map((node) => node.key)).toEqual(['action:a1', 'action:a2']);
+    expect(listener).toHaveBeenCalled();
   });
 
   it('groups one Turn, leaves tick/approval/error outside, and reuses the key on prepend', () => {
