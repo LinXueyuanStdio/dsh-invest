@@ -56,6 +56,23 @@ describe('交易动态页签', () => {
     tree.unmount();
   });
 
+  it('searches the tape and keeps filter counts in the searched scope', async () => {
+    const view = singleCurrencyView();
+    const hub = createLocaleHub('zh');
+    const tree = mount(<DynamicsTab view={view} selectedAccountIds={[]} hub={hub} />);
+    const allCount = Number(tree.query('[data-tape-filter-count="all"]')?.textContent);
+    expect(allCount).toBeGreaterThan(0);
+    const search = tree.query('[data-tape-search]') as HTMLInputElement;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setValue.call(search, 'BTC');
+    await flush(() => { search.dispatchEvent(new Event('input', { bubbles: true })); });
+    expect(Number(tree.query('[data-tape-filter-count="all"]')?.textContent)).toBeLessThan(allCount);
+    expect(tree.queryAll('[data-tape-row]').every((row) => row.textContent?.includes('BTC'))).toBe(true);
+    await flush(() => { (tree.query('[data-tape-search]') as HTMLInputElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect((tree.query('[data-tape-search]') as HTMLInputElement).value).toBe('');
+    tree.unmount();
+  });
+
   it('多币种账户不做合并汇总', () => {
     const view = sessionView();
     const hub = createLocaleHub('zh');

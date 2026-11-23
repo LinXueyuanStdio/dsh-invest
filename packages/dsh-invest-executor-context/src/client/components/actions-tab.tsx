@@ -38,6 +38,7 @@ import {
   type CatalogSort,
   type LatencySort,
   type SessionEventFilter,
+  type TraceFilter,
   type TraceRange,
   type ComposeActionGroup,
 } from '../actions-model.ts';
@@ -919,14 +920,14 @@ function ActionEventsCard({
   readonly traces: readonly ActionTrace[];
   readonly since: number | undefined;
   readonly loading: boolean;
-  readonly filter: 'all' | 'issues';
+  readonly filter: TraceFilter;
   readonly actionFilter: string | null;
   readonly range: TraceRange;
   readonly highlight: string | null;
   readonly locale: string;
   readonly error?: string;
   readonly t: Translate;
-  onFilter(value: 'all' | 'issues'): void;
+  onFilter(value: TraceFilter): void;
   onClearAction(): void;
   onRetry(): void;
   onHoverAction(action: string | null): void;
@@ -954,10 +955,9 @@ function ActionEventsCard({
     })), null, 2);
     void navigator.clipboard?.writeText(body).catch(() => undefined);
   };
-  const issueCount = filterTraces(scoped, 'issues').length;
   const filters = (
     <div className="dsh-invest-executor-context-act-filters" role="group">
-      {(['all', 'issues'] as const).map((value) => (
+      {(['all', 'ok', 'rejected', 'failed'] as const).map((value) => (
         <button
           key={value}
           type="button"
@@ -966,8 +966,8 @@ function ActionEventsCard({
           aria-pressed={filter === value}
           onClick={() => onFilter(value)}
         >
-          {text(t, `executor.actions.debug.${value}`)}
-          <span className="dsh-invest-executor-context-act-filter-count">{value === 'all' ? scoped.length : issueCount}</span>
+          {value === 'all' ? text(t, 'executor.actions.debug.all') : text(t, `executor.actions.outcome.${value}`)}
+          <span className="dsh-invest-executor-context-act-filter-count">{filterTraces(scoped, value).length}</span>
         </button>
       ))}
       <button type="button" className="dsh-invest-executor-context-act-text-button" data-events-copy title={text(t, 'executor.actions.events.copy')} onClick={copyVisible}>
@@ -1015,7 +1015,7 @@ function ActionEventsCard({
               : range !== 'all' && traces.length === 0
                 ? text(t, 'executor.actions.events.rangeEmpty')
                 : scoped.length > 0
-                  ? text(t, 'executor.actions.debug.noIssues')
+                  ? text(t, 'executor.actions.debug.noMatch')
                   : since === undefined
                     ? text(t, 'executor.actions.debug.tracesUnavailable')
                     : text(t, 'executor.actions.debug.empty')}
@@ -1229,7 +1229,7 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
   const [query, setQuery] = useState('');
   const [side, setSide] = useState<'all' | 'host' | 'client'>('all');
   const [selected, setSelected] = useState<string | null>(null);
-  const [traceFilter, setTraceFilter] = useState<'all' | 'issues'>('all');
+  const [traceFilter, setTraceFilter] = useState<TraceFilter>('all');
   const [range, setRange] = useState<TraceRange>('all');
   const [latencySort, setLatencySort] = useState<LatencySort>('total');
   const [hoveredAction, setHoveredAction] = useState<string | null>(null);

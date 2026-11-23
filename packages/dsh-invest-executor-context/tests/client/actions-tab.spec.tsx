@@ -427,14 +427,14 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
-  it('全成功时点「异常」说没有异常，而不是说没有调用', async () => {
+  it('全成功时点「失败」说没有匹配，而不是说没有调用', async () => {
     const okTrace = { at: NOW - 1_000, action: 'chart.run_script', meta: false, outcome: 'ok', ms: 5, argKeys: [] };
     const { fetchImpl } = client({ traces: [{ ok: true, status: 200, body: { ...TRACES, traces: [okTrace], total: 1 } }] });
     const tree = render(fetchImpl);
     await settle();
-    await click(tree.query('[data-trace-filter="issues"]')!);
+    await click(tree.query('[data-trace-filter="failed"]')!);
     expect(tree.queryAll('[data-trace]')).toHaveLength(0);
-    expect(tree.text()).toContain('没有异常调用');
+    expect(tree.text()).toContain('没有匹配的调用');
     expect(tree.text()).not.toContain('没有该会话的调用');
     tree.unmount();
   });
