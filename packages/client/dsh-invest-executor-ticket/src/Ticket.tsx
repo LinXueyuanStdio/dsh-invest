@@ -131,21 +131,24 @@ export function Ticket(props: TicketProps): ReactElement {
    */
   const loadBookRef = useRef(props.loadBook);
   const subscribeBookRef = useRef(props.subscribeBook);
+  /** 订阅一旦推过快照，晚到的 HTTP 首屏不再覆盖它（避免慢请求把实时盘口打回旧值/空）。 */
+  const liveBook = useRef(false);
   const hasLoader = props.loadBook !== undefined;
   const hasSubscriber = props.subscribeBook !== undefined;
   useEffect(() => { loadBookRef.current = props.loadBook; }, [props.loadBook]);
   useEffect(() => { subscribeBookRef.current = props.subscribeBook; }, [props.subscribeBook]);
   useEffect(() => {
     const loader = loadBookRef.current;
+    liveBook.current = false;
     if (loader === undefined || draft.instrument === '') { setLoadedBook(undefined); return; }
     let alive = true;
     void loader(model.pluginId, draft.instrument)
       .then((levels) => {
-        if (!alive) return;
+        if (!alive || liveBook.current) return;
         rememberBook(bookKey, levels);
         setLoadedBook({ key: bookKey, levels });
       })
-      .catch(() => { if (alive) setLoadedBook({ key: bookKey, levels: [] }); });
+      .catch(() => { if (alive && !liveBook.current) setLoadedBook({ key: bookKey, levels: [] }); });
     return () => { alive = false; };
   }, [bookKey, model.pluginId, draft.instrument, hasLoader]);
   /*
@@ -159,6 +162,7 @@ export function Ticket(props: TicketProps): ReactElement {
     let alive = true;
     const off = subscribe(model.pluginId, draft.instrument, (levels) => {
       if (!alive) return;
+      liveBook.current = true;
       rememberBook(bookKey, levels);
       setLoadedBook({ key: bookKey, levels });
     });

@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 
 export interface OrderBookLevel {
@@ -14,6 +14,24 @@ export interface OrderBookProps {
   readonly quantityUnit?: string;
   readonly instrument?: string;
   readonly maxLevels?: number;
+}
+
+/** 数字原地更新：值变化时只短暂高亮，不重新挂载、不做透明度淡入。 */
+function TickedText({ value, className, price, qty }: { readonly value: string; readonly className: string; readonly price?: boolean; readonly qty?: boolean }): ReactElement {
+  const previous = useRef(value);
+  const [tick, setTick] = useState(false);
+  useEffect(() => {
+    if (previous.current === value) return undefined;
+    previous.current = value;
+    setTick(true);
+    const timer = setTimeout(() => setTick(false), 280);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return (
+    <span className={className} data-ob-price={price === true ? '' : undefined} data-ob-qty={qty === true ? '' : undefined} data-tick={tick ? '' : undefined}>
+      {value}
+    </span>
+  );
 }
 
 function numeric(value: string): number | undefined {
@@ -56,8 +74,8 @@ export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit
       // 值本身再用自己的 key 触发一次淡入，避免数字硬跳。
       <div key={`${level.side}-${index}`} className="dsh-invest-ticket-ob-row" data-ob-row data-side={level.side}>
         <i className={`dsh-invest-ticket-ob-depth dsh-invest-ticket-ob-depth-${level.side === 'ask' ? 'ask' : 'bid'}`} style={{ width: `${width}%` }} aria-hidden="true" />
-        <span key={`p-${level.price}`} className="dsh-invest-ticket-ob-price" data-ob-price>{formatNumber(level.price)}</span>
-        <span key={`q-${level.qty}`} className="dsh-invest-ticket-ob-qty" data-ob-qty>{level.qty}</span>
+        <TickedText className="dsh-invest-ticket-ob-price" price value={formatNumber(level.price)} />
+        <TickedText className="dsh-invest-ticket-ob-qty" qty value={level.qty} />
       </div>
     );
   };
@@ -93,8 +111,8 @@ export function OrderBook({ t = LOCAL_TRANSLATE, levels, priceUnit, quantityUnit
       <div className="dsh-invest-ticket-ob-cols"><span>{t('executor.book.price')}</span><span>{t('executor.book.qty')}{quantityUnit === undefined ? '' : ` (${quantityUnit})`}</span></div>
       <div className="dsh-invest-ticket-ob-asks" data-ob-asks>{asks.map((level, index) => row(level, index, askMax))}</div>
       <div className="dsh-invest-ticket-ob-mid" data-ob-mid>
-        <b key={`m-${mid === undefined ? '—' : formatNumber(String(mid))}`}>{mid === undefined ? '—' : formatNumber(String(mid))}</b>
-        <span key={`s-${spread === undefined ? '—' : formatNumber(spread)}`}>{spread === undefined ? t('executor.book.spreadNone') : spreadPct === undefined ? t('executor.book.spread', { spread: formatNumber(spread) }) : t('executor.book.spreadPct', { spread: formatNumber(spread), pct: spreadPct })}</span>
+        <TickedText className="dsh-invest-ticket-ob-mid-price" value={mid === undefined ? '—' : formatNumber(String(mid))} />
+        <TickedText className="dsh-invest-ticket-ob-mid-spread" value={spread === undefined ? t('executor.book.spreadNone') : spreadPct === undefined ? t('executor.book.spread', { spread: formatNumber(spread) }) : t('executor.book.spreadPct', { spread: formatNumber(spread), pct: spreadPct })} />
       </div>
       <div className="dsh-invest-ticket-ob-bids" data-ob-bids>{bids.map((level, index) => row(level, index, bidMax))}</div>
       {bidShare === undefined ? null : (

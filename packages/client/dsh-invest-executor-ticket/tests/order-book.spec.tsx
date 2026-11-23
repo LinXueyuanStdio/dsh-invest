@@ -112,3 +112,43 @@ it('applies streamed depth updates without a reload and unsubscribes', async () 
   view.unmount();
   expect(off).toHaveBeenCalledTimes(1);
 });
+
+it('updates prices in place and highlights the changed cell without remounting', async () => {
+  const levels = tenLevels();
+  const view = mount(<OrderBook levels={levels} priceUnit="USDT" quantityUnit="BTC" instrument="BTC/USDT" />);
+  const before = view.query('[data-ob-price]')!;
+  const changed = levels.map((level) => level.side === 'ask' && level.price === '68425.0' ? { ...level, price: '68426.0' } : level);
+  await act(async () => { view.rerender(<OrderBook levels={changed} priceUnit="USDT" quantityUnit="BTC" instrument="BTC/USDT" />); });
+  const after = view.query('[data-ob-price]')!;
+  expect(after).toBe(before);
+  expect(after.textContent).toContain('68,426.0');
+  expect(after.hasAttribute('data-tick')).toBe(true);
+  view.unmount();
+});
+
+it('uses a background pulse for the number tick, not an opacity fade', () => {
+  expect(TICKET_CSS).toContain('.dsh-invest-ticket-ob-price[data-tick]');
+  expect(TICKET_CSS).toContain('background-color: color-mix(in srgb, var(--tk-text) 12%, transparent)');
+  expect(TICKET_CSS).not.toContain('opacity: .35');
+});
+
+it('does not let a late HTTP first paint overwrite a live snapshot', async () => {
+  const model = createTicketModel(actionView({ kind: 'perp', capabilities: { instruments: [{ symbol: 'RACEUSDT' }] } }));
+  const draft = createTicketDraft(model);
+  let resolveLoad: ((levels: readonly OrderBookLevel[]) => void) | undefined;
+  let push: ((levels: readonly OrderBookLevel[]) => void) | undefined;
+  const loadBook = vi.fn(() => new Promise<readonly OrderBookLevel[]>((resolve) => { resolveLoad = resolve; }));
+  const subscribeBook = vi.fn((_venue: string, _instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
+    push = onLevels;
+    return () => {};
+  });
+  const view = mount(<Ticket model={model} draft={draft} loadBook={loadBook} subscribeBook={subscribeBook} onChange={() => {}} onSubmit={() => {}} />);
+  await act(async () => { await Promise.resolve(); });
+  act(() => push!(tenLevels()));
+  await act(async () => {
+    resolveLoad!([]);
+    await Promise.resolve();
+  });
+  expect(view.query('[data-ticket-book]')?.textContent).toContain('68,425.0');
+  view.unmount();
+});

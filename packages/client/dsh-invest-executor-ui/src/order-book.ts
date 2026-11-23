@@ -21,17 +21,23 @@ export function useOrderBook(options: OrderBookFeedOptions): readonly OrderBookL
   const [levels, setLevels] = useState<readonly OrderBookLevel[]>(() => options.book ?? []);
   const loadBookRef = useRef(options.loadBook);
   const subscribeBookRef = useRef(options.subscribeBook);
+  const liveBook = useRef(false);
   useEffect(() => { loadBookRef.current = options.loadBook; }, [options.loadBook]);
   useEffect(() => { subscribeBookRef.current = options.subscribeBook; }, [options.subscribeBook]);
   useEffect(() => {
     let alive = true;
+    liveBook.current = false;
     setLevels(options.book ?? []);
     if (instrument === '') return () => { alive = false; };
     const load = loadBookRef.current;
     if (load !== undefined) {
-      void load(venue, instrument).then((next) => { if (alive) setLevels(next); }).catch(() => { /* 保留上一份 */ });
+      void load(venue, instrument).then((next) => { if (alive && !liveBook.current) setLevels(next); }).catch(() => { /* 保留上一份 */ });
     }
-    const off = subscribeBookRef.current?.(venue, instrument, (next) => { if (alive) setLevels(next); });
+    const off = subscribeBookRef.current?.(venue, instrument, (next) => {
+      if (!alive) return;
+      liveBook.current = true;
+      setLevels(next);
+    });
     return () => {
       alive = false;
       off?.();
