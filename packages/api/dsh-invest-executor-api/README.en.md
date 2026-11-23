@@ -15,20 +15,24 @@ It owns three things.
 
 **1. Wire types and a pure builder** (`src/view.ts`). The fields of `ExecutorSessionView` are defined
 once here: `executors` / `accounts` / `actions` / `inbox` / `orders` / `fills` / `positions` /
-`portfolio` / `approvals` / `reconcile` / `clock` / `activity`, plus `executorSessionId` / `asOfSeq` /
-`status` / `title`. `createExecutorSessionView` is pure: it takes the header, an already-folded
-projection, the Bridge action catalog and a `now`, and returns that structure. It only normalizes
+`portfolio` / `approvals` / `reconcile` / `clock` / `activity` / `link` / `turns` / `history`, plus
+`executorSessionId` / `asOfSeq` / `status` / `title`. `createExecutorSessionView` is pure: it takes the
+header, an already-folded projection, the Bridge action catalog and a `now`, and returns that
+structure. It only normalizes
 shape — numbers become decimal strings, projections are read whether they are `Record<id, T>` or
 arrays, missing values get defaults — and makes no aggregation decisions: no FX conversion, no account
 merging, no invented schedule for a missing clock. An action whose `target` names an executor absent
 from the header throws `foreign-action-target` instead of degrading silently.
 
-**2. The read surface** (`src/api.ts`). `snapshot()` takes the header and all events from an
-`ExecutorSessionSource`, folds the projection with `projectExecutorSession`, folds title and status
-with `foldTitle` / `foldStatus`, takes the action catalog from `bridge.listActions()`, and hands the
-result to the builder. `submit()` is a thin delegate to `bridge.submit()`. `eventStream()` replays the
-same events incrementally by `seq`: the first frame is a `view/replace` carrying the whole view, then
-each frame is a `view/patch` holding only the sections of `PATCH_SECTIONS[event group]` plus `asOfSeq`.
+**2. The read surface** (`src/api.ts`). `snapshot()` and `history()` take the header and all events from
+an `ExecutorSessionSource`, fold the projection with `projectExecutorSession`, fold title and status
+with `foldTitle` / `foldStatus`, take the action catalog from `bridge.listActions()`, and hand the
+result to the builder. Projections always see the full log; `activity` is only the latest page
+(`selectHistoryPage`), accompanied by `history` window metadata. `submit()` is a thin delegate to
+`bridge.submit()`; `journal()` opens the conversation stream. `eventStream()` first emits one tail-page
+baseline `view/replace` (`seq` = last log entry, `activity` = the tail window), then emits only the
+`PATCH_SECTIONS[event group]` sections plus `asOfSeq` / `activity` / `history` for events appended
+after that baseline; with `live` it polls every `pollMs`.
 
 **3. The HTTP shape** (`src/routes.ts`). The single matcher for the three paths, body validation and
 the SSE frame format. It translates a request into API calls; it does not duplicate business logic and
@@ -70,13 +74,13 @@ with `main` / `types` / `exports` all pointing at `./src/index.ts`.
 
 ## Public surface
 
-`src/index.ts` is five `export *` lines and merges the exports of the five modules below. There are
-exactly 14 **runtime values**, and `tests/contract.spec.ts` pins that list via `Object.keys(api)`:
+`src/index.ts` is seven `export *` lines and merges the exports of the seven modules below. There are
+exactly 18 **runtime values**, and `tests/contract.spec.ts` pins that list via `Object.keys(api)`:
 
 | Name | Purpose |
 |---|---|
 | `createExecutorSessionView` | pure builder: header + projection + action catalog → `ExecutorSessionView` |
-| `createExecutorSessionApi` | assembles `snapshot` / `submit` / `eventStream` |
+| `createExecutorSessionApi` | assembles `snapshot` / `history` / `submit` / `eventStream` / `journal` |
 | `createExecutorSessionRoutes` | dispatches a request into an API call and returns an `ExecutorRouteReply` |
 | `registerExecutorSessionRoutes` | registers the same three paths on a `get` / `post` / `stream` registrar and returns one combined disposer |
 | `toSseFrames` | encodes an `ExecutorViewEvent` stream as `id: <seq>\ndata: <json>\n\n` frames |
@@ -89,22 +93,32 @@ exactly 14 **runtime values**, and `tests/contract.spec.ts` pins that list via `
 | `PATCH_SECTIONS` | event group → the view sections that group's delta replaces |
 | `EXECUTOR_SESSION_ROUTES` | string constants for the three paths (with an `:id` placeholder) |
 | `ExecutorApiError` | typed error carrying a `code` (`instanceof`-checkable) |
+| `selectHistoryPage` | selects a Turn-aligned history window from the full log (`beforeSeq` / `throughSeq` / event and Turn budgets) |
+| `HISTORY_MIN_EVENTS` | default minimum events in a history page (50) |
+| `HISTORY_MIN_TURNS` | default minimum complete Turns in a history page (2) |
+| `HISTORY_MAX_EVENTS` | hard event cap when one Turn is oversized (500) |
 
-**Type exports** fall into four groups: view layer (`ExecutorSessionView`, `ExecutorView`,
+**Type exports** fall into five groups: view layer (`ExecutorSessionView`, `ExecutorView`,
 `AccountView`, `ActionView`, `InboxView`, `OrderView`, `FillView`, `PositionView`, `PortfolioView`,
 `PortfolioSlice`, `ApprovalView`, `ReconcileView`, `ClockView`, `ClockScheduleKind`,
 `ActivityEventView`, `ActionCapabilities`, `ActionListingWithCapabilities`, `ExecutorSessionStatus`,
-`ActionActor`, `ActionAdmission`, `ExecutorSessionViewInput`), projection input (`ProjectedSession`
+`ActionActor`, `ActionAdmission`, `ExecutorSessionViewInput`, `ExecutorSessionLinkView`,
+`ExecutorTurnView`, `ExecutorTurnStatus`, `ExecutorHistoryWindow`), projection input (`ProjectedSession`
 and the `Projected*` sub-structures, `ProjectedCollection`), read surface (`ExecutorSessionApi`,
-`ExecutorApiOptions`, `ExecutorViewEvent`, `ExecutorSessionSource`, `ExecutorSessionRecord`), and
-routes (`ExecutorRouteRequest`, `ExecutorRouteReply`, `ExecutorRouteRegistrar`). `view.ts` also
-re-exports the `ActionCall` type so a downstream package does not need an extra import for one type.
+`ExecutorApiOptions`, `ExecutorViewEvent`, `ExecutorSessionSource`, `ExecutorSessionRecord`), routes
+(`ExecutorRouteRequest`, `ExecutorRouteReply`, `ExecutorRouteRegistrar`), and history/journal
+(`ExecutorHistoryRequest`, `ExecutorHistoryPage`, `SelectedHistoryPage`, `ExecutorJournalFrame`,
+`ExecutorChatBaseline`, `ExecutorProjectionsBaseline`, `ExecutorActionBaseline`,
+`ExecutorOpenTurnBaseline`). `view.ts` also re-exports the `ActionCall` type so a downstream package
+does not need an extra import for one type.
 
 ```ts
 export interface ExecutorSessionApi {
-  snapshot(executorSessionId: string): Promise<ExecutorSessionView>;
+  snapshot(executorSessionId: string, request?: ExecutorHistoryRequest): Promise<ExecutorSessionView>;
+  history(executorSessionId: string, request: ExecutorHistoryRequest): Promise<ExecutorHistoryPage>;
   submit(executorSessionId: string, call: ActionCall): Promise<BridgeResult>;
   eventStream(executorSessionId: string, fromSeq?: number): AsyncIterable<ExecutorViewEvent>;
+  journal(executorSessionId: string, fromSeq?: number): AsyncIterable<ExecutorJournalFrame>;
 }
 
 export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorSessionApi;
@@ -173,15 +187,17 @@ caller's body is never mutated.
 
 ## Invariants
 
-- **`asOfSeq` never decreases.** Events with `event.seq < fromSeq` only build the baseline and are not
-  yielded; events with `event.seq <= lastSeq` are skipped; every `view/patch` carries `asOfSeq`.
+- **`asOfSeq` never decreases.** `eventStream` always opens with one tail-page baseline `view/replace`
+  (`seq` = last log entry, `activity` = the tail window) and never replays the whole log; events with
+  `event.seq <= lastSeq` (duplicates or late arrivals) are skipped; every later `view/patch` carries
+  `asOfSeq`, `activity` and `history`.
 - **The first frame is `view/replace`; later frames can only be `view/patch`.** A patch holds only the
-  sections from `PATCH_SECTIONS[event group]` plus `asOfSeq` and never smuggles in another section —
-  the client relies on that to replace section by section.
-- **`PATCH_SECTIONS` covers 9 groups only** (session / clock / title / action / order / fill / position /
-  account / reconcile). When the log contains any other group (link / turn / step / market / risk /
-  venue / error), `eventStream` throws `no patch sections for <type>` after it has already yielded some
-  frames.
+  sections from `PATCH_SECTIONS[event group]` and never smuggles in another section — the client relies
+  on that to replace section by section.
+- **`PATCH_SECTIONS` covers all 16 event groups** (session / link / turn / step / clock / market /
+  action / risk / venue / order / fill / position / account / reconcile / error / title). Groups with
+  no dedicated view field map to an empty list, so no real log can make `eventStream` throw
+  `no patch sections` any more.
 - **The clock is display state with exactly seven fields**: `status` / `scheduleKind` / `nextAt` /
   `lastTickAt` / `lastCause` / `coalescedCount` / `barCount`. A missing projection is an idle clock
   (`null` timestamps, `0` counts), and schedule parameters (cron, rrule, everyMs) never reach the wire.
@@ -206,15 +222,16 @@ caller's body is never mutated.
 
 ## Known limitations and deferred work
 
-- **`eventStream` is a replay, not a subscription.** It reads all of the source's events before emitting
-  the first frame; when the source iterator ends, the stream ends. It does not tail files, poll, or send
-  heartbeat frames, so resuming means reconnecting with `fromSeq`.
-- **Every read replays the whole log.** `snapshot()` and `eventStream()` are O(events) with no cache and
-  no checkpoint read.
-- **Only 9 of the 16 event groups have a delta mapping.** See the third invariant: any real log carrying
-  `risk/*`, `venue/*`, `market/*`, `turn/*`, `step/*`, `link/*` or `error/*` breaks the stream.
+- **`eventStream` sends a tail-page baseline and then follows.** The first frame does not replay history
+  by `fromSeq` (the client always gets the tail window); with `live` it polls the log tail every
+  `pollMs` and emits patches for new events only, and the generator is cancelled when the client
+  disconnects. `fromSeq` is now input validation only — it no longer decides the first frame.
+- **The first read replays the whole log.** `snapshot()` and `eventStream()` are O(events) the first
+  time; afterwards they reuse the event array and fold in-process by `id + lastSeq` (and the action
+  catalog signature). There is no checkpoint read and no cross-process cache; once the log changes the
+  next read replays naturally.
 - **`activity` is the only wire field that carries raw event fields.** It copies `seq` / `time` /
-  `type` / `data` per event, so it grows linearly with the log; the browser half renders its chat stream
+  `type` / `data` per event, so it grows with the window; the browser half renders its chat stream
   from it.
 - **`submit` validates no session.** A POST to a non-existent session still reaches the Bridge; codes
   such as `missing-target` come from the Bridge side, not from a pre-check here.

@@ -609,7 +609,7 @@ describe('Vela colors', () => {
     document.body.replaceChildren();
   });
 
-  test('读色失败时退回 Vela 默认，不崩', async () => {
+  test('读色失败时退回默认配色（红涨绿跌），不崩', async () => {
     const chart: StockDetailChart = {
       symbol: 'TENCENT:600519',
       on: () => () => {},
@@ -622,8 +622,9 @@ describe('Vela colors', () => {
     const { view } = renderPanel({ chart });
     await flush(async () => {});
     const root = view.query('[data-testid="stock-detail-panel"]') as HTMLElement;
-    expect(root.getAttribute('data-up-color')).toBe('#0ecb81');
-    expect(root.getAttribute('data-down-color')).toBe('#f6465d');
+    // 读不到 Vela 配置时退回插件默认（A 股习惯：红涨绿跌），而不是 Vela 的绿涨红跌。
+    expect(root.getAttribute('data-up-color')).toBe('#f6465d');
+    expect(root.getAttribute('data-down-color')).toBe('#0ecb81');
     view.unmount();
     document.body.replaceChildren();
   });

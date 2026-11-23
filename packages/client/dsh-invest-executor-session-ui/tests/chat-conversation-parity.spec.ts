@@ -19,8 +19,8 @@ describe('conversation shadow parity', () => {
   it('reports a duplicated event when two nodes claim the same seq', () => {
     const activity = [event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 })];
     const nodes = [
-      { key: 'a', kind: 'system' as const, source: 'activity' as const, anchorSeq: 1, lastSeq: 1, time: 1, events: [activity[0]!] },
-      { key: 'b', kind: 'system' as const, source: 'activity' as const, anchorSeq: 1, lastSeq: 1, time: 1, events: [activity[0]!] },
+      { key: 'a', kind: 'system' as const, source: 'activity' as const, anchorSeq: 1, lastSeq: 1, time: 1, events: [activity[0]!], data: { kind: 'system' as const }, presentation: { at: 1 } },
+      { key: 'b', kind: 'system' as const, source: 'activity' as const, anchorSeq: 1, lastSeq: 1, time: 1, events: [activity[0]!], data: { kind: 'system' as const }, presentation: { at: 1 } },
     ];
     const issues = checkNodeParity(activity, nodes, []);
     expect(issues.map((issue) => issue.kind)).toEqual(['duplicate-event', 'missing-event']);

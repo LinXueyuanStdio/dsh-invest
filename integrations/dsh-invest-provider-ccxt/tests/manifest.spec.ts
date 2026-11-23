@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { projectVenue } from '../../../packages/dsh-invest/src/host/invest/project.ts';
 import { catalogOf, ccxtLongTailManifests, ccxtManifests, ccxtMarketDecl, ccxtSymbolGrammar } from '../src/shared/manifest.ts';
 import { exchangeIdOfVenue, SOURCES, venueIdOfExchange } from '../src/shared/descriptor.ts';
+import type { CcxtExchangeInfo } from '../src/host/discovery.ts';
 
 /** 上游交易所 id → 本插件的 venue id。 */
 const venue = venueIdOfExchange;
@@ -340,5 +341,21 @@ describe('catalogOf 按市场过滤', () => {
     const facet = catalogOf(venue, markets);
     await expect(facet.list('future-linear-usdt-20261231', { fetchJson: vi.fn() }))
       .rejects.toThrow(/没有市场/);
+  });
+});
+
+describe('ccxt Pro bars 的能力声明', () => {
+  it('只有 hasWatchOHLCV 为 true 的交易所才声明 stream 切面', () => {
+    const withWs = ccxtLongTailManifests([{
+      ...infoOf('mexc', ['spot']),
+      hasWatchOHLCV: true,
+      hasWatchTicker: true,
+      hasWatchTrades: true,
+    } as unknown as CcxtExchangeInfo])[0]!;
+    expect(withWs.facets.stream?.caps.channels).toEqual(['bars', 'ticker', 'trades']);
+    expect(withWs.facets.stream?.caps.unwatch).toBe(true);
+
+    const withoutWs = ccxtLongTailManifests([{ ...infoOf('mexc', ['spot']), hasWatchOHLCV: false } as unknown as CcxtExchangeInfo])[0]!;
+    expect(withoutWs.facets.stream).toBeUndefined();
   });
 });

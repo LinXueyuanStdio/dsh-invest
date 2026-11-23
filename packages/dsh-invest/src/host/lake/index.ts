@@ -245,11 +245,22 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
         }
         return resolveSelection(intent.venue, intent.marketType, { kind: 'all' });
       },
+      /*
+       * 可交易目录是**缓存读**，刻意不走 `symbolsOfVenue` 的上游回退（那条回退是给
+       * follow 的 `all` / `rank` 的 —— 它们非有目录不可）。它在这里只是一个可选的
+       * 收窄：索引还没建时返回 `undefined` 就是不收窄，而不是在规划里插一次网络请求。
+       * 否则冷启动的第一拍会被后台名录刷新（ccxt 一百多个市场）卡住，重新变成
+       * 「点开始下载后一直 queued」；索引一落盘，下一拍自然开始收窄。
+       */
       tradableSymbols: async (venue, marketType) => {
-        const driver = registry.get(venue, marketType);
-        if (driver === undefined) return undefined;
-        const symbols = await symbolsOfVenue(venue, marketType, driver);
-        return symbols.length === 0 ? undefined : symbols;
+        const current = ensureCache();
+        if (current === undefined) return undefined;
+        const rows = current.instrumentsOf(venue, marketType);
+        if (rows.length === 0) return undefined;
+        const symbols = rows
+          .filter((instrument) => isTradableStatus(instrument.status))
+          .map((instrument) => instrument.symbol);
+        return symbols.length === 0 ? undefined : [...new Set(symbols)];
       },
     });
     return scheduler;
@@ -551,6 +562,12 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
       await starting?.catch(() => undefined);
       for (const timer of timers) clearInterval(timer);
       timers.length = 0;
+      /*
+       * 先等在途的那一拍写完再关缓存/放写锁：路由建完 Intent 会 fire-and-forget
+       * 踢一拍，停在它中间的话，下个实例可能看到半份文件（测试里删临时目录也会
+       * 撞 ENOTEMPTY）。关掉定时器之后调用，不会再起新的一拍。
+       */
+      await scheduler?.idle().catch(() => undefined);
       try { cache?.close(); } catch { /* 已关闭 */ }
       /*
        * 状态库的连接是进程级复用的（`_state/invest.sqlite`）：不关就会拖住 WAL 与

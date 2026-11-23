@@ -34,7 +34,9 @@ describe('安装状态读模型', () => {
           state('binance:usdm:SOLUSDT:trade:1h', NOW - HOUR),
           state('binance:spot:BTCUSDT:trade:1h', NOW - HOUR),
         ],
+        instrumentMarkets: () => [{ venue: 'binance', marketType: 'usdm', count: 3 }],
       } as never,
+      market: () => ({ kinds: ['trade'], timeframes: ['1h'] } as never),
     }, { version: 1, revision: 1, intents: [intent('i1')] }, new Set(), NOW);
     expect(rows).toHaveLength(1);
     const usdm = rows.find((row) => row.id === 'binance:usdm')!;
@@ -46,10 +48,10 @@ describe('安装状态读模型', () => {
   });
 
   it('有结算且覆盖 >=95% 才是 installed，否则 incomplete', () => {
-    const cache = { allSeries: () => [1, 2, 3, 4].map((n) => state(`okx:spot:S${n}:trade:1h`, NOW - HOUR)) } as never;
+    const cache = { allSeries: () => [1, 2, 3, 4].map((n) => state(`okx:spot:S${n}:trade:1h`, NOW - HOUR)), instrumentMarkets: () => [{ venue: 'okx', marketType: 'spot', count: 4 }] } as never;
     const intents = { version: 1 as const, revision: 1, intents: [intent('i1', 'okx', 'spot')] };
-    expect(listInstallations({ cache }, intents, new Set(['i1']), NOW)[0]?.state).toBe('installed');
-    const partial = { allSeries: () => [state('okx:spot:S1:trade:1h', NOW - HOUR), state('okx:spot:S2:trade:1h', NOW - 5 * 24 * HOUR)] } as never;
-    expect(listInstallations({ cache: partial }, intents, new Set(['i1']), NOW)[0]?.state).toBe('incomplete');
+    expect(listInstallations({ cache, market: () => ({ kinds: ['trade'], timeframes: ['1h'] } as never) }, intents, new Set(['i1']), NOW)[0]?.state).toBe('installed');
+    const partial = { allSeries: () => [state('okx:spot:S1:trade:1h', NOW - HOUR), state('okx:spot:S2:trade:1h', NOW - 5 * 24 * HOUR)], instrumentMarkets: () => [{ venue: 'okx', marketType: 'spot', count: 4 }] } as never;
+    expect(listInstallations({ cache: partial, market: () => ({ kinds: ['trade'], timeframes: ['1h'] } as never) }, intents, new Set(['i1']), NOW)[0]?.state).toBe('incomplete');
   });
 });

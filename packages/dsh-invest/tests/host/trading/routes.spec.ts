@@ -305,7 +305,7 @@ describe('trading routes', () => {
         assetClasses: ['spot'], capabilities: { fees: false, slippage: false, funding: false },
       },
       async estimate() { throw new Error('estimate-down'); },
-      async executorSession() { throw new Error('session-down'); },
+      async run() { return {} as never; },
     });
     await expect(call('/trading/backtest/estimate', { method: 'POST', backtestEngines: registry, body: { sources: ['LOCAL'] } }))
       .resolves.toMatchObject({ status: 500, body: { code: 'estimate-down' } });
@@ -770,7 +770,9 @@ describe('trading routes', () => {
     try {
       const listed = await call('/trading/executors');
       expect(listed.status).toBe(200);
-      expect(listed.body.executors).toEqual(expect.arrayContaining([{
+      // 列表行还会带 kind/venue/marketType 等派生字段；本用例的契约是执行器自己声明的
+      // 凭据字段，所以按包含匹配，credentialFields 仍逐项全等。
+      expect(listed.body.executors).toEqual(expect.arrayContaining([expect.objectContaining({
         id: 'simcred',
         modes: ['testnet'],
         orderTypes: ['limit'],
@@ -778,7 +780,7 @@ describe('trading routes', () => {
           { key: 'apiKey', label: 'API Key', required: true },
           { key: 'apiSecret', label: 'API Secret', secret: true, required: true },
         ],
-      }]));
+      })]));
       // 通用 paper 只为旧账户/旧 Executor Session 保留，不出现在可新建执行器列表里。
       expect((listed.body.executors as Array<{ id: string }>).some((executor) => executor.id === 'paper')).toBe(false);
     } finally {

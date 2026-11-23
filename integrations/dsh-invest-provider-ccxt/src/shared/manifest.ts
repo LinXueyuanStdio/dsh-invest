@@ -28,6 +28,7 @@ import type {
   LakeFacet,
   MarketDecl,
   Resolution,
+  StreamChannel,
   StreamFacet,
   SymbolGrammar,
   SymbolRow,
@@ -42,7 +43,8 @@ import { createCcxtBarSource, encodeLakeSymbol, weightPerMinuteOf } from '../hos
 import { createCcxtPaperExecutor } from '../host/paper.ts';
 import { hyperliquidStream } from '../host/stream.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
-import { ccxtVenue, classifyCcxtError } from '../host/venue.ts';
+import { connectCcxtProBars, connectCcxtProTicker, connectCcxtProTrades } from '../host/stream-pro.ts';
+import { CCXT_TIMEFRAMES, ccxtVenue, classifyCcxtError, createClientCache, loadCcxtProExchange } from '../host/venue.ts';
 import {
   DEFAULT_TIMEFRAMES,
   exchangeIdOfVenue,
@@ -258,8 +260,77 @@ export function catalogOf(venue: Venue, markets: readonly MarketDecl[]): Catalog
   };
 }
 
-/** 只有 Hyperliquid 有可用的推送描述；其它 curated 源没有 WS。 */
-function streamOf(source: CcxtSource): StreamFacet | undefined {
+/** 一条 CCXT Pro 的 bars 切面；`connKey` 按 symbol+timeframe 分开，一条连接只装一个。 */
+/** 契约层周期 → ccxt unified 周期（经 Vela）。 */
+function ccxtTimeframeOf(timeframe: string): string | undefined {
+  const vela = VELA_OF[timeframe];
+  return vela === undefined ? undefined : CCXT_TIMEFRAMES[vela];
+}
+
+/**
+ * CCXT Pro 的推送切面：bars / ticker / trades 共用一个 facet，按 `channel` 分流。
+ *
+ * 每个通道的 `connKey` 必须不同：一条 slot 只装一种帧，否则 Hub 的帧泵会把
+ * ticker 投给 bars 的 topic。
+ */
+function proStream(
+  venueId: string,
+  channels: readonly StreamChannel[],
+  timeframes: readonly Resolution[],
+): StreamFacet {
+  // bars/ticker/trades 共用一份 Pro 客户端（一个工作区/交易所一个），
+  // 避免三个通道各建一个市场缓存与限流器。
+  const clients = createClientCache(loadCcxtProExchange);
+  const bars = connectCcxtProBars(ccxtTimeframeOf, undefined, clients);
+  const ticker = connectCcxtProTicker(undefined, clients);
+  const trades = connectCcxtProTrades(undefined, clients);
+  return {
+    caps: {
+      channels,
+      ...(channels.includes('bars') ? { timeframes } : {}),
+      // 三种驱动都真的发退订帧；说 false 只会让 Hub 白关连接。
+      unwatch: true,
+      connKey: (spec) => spec.channel === 'bars'
+        ? `${venueId}#bars#${spec.series.symbol}#${VELA_OF[spec.series.timeframe] ?? ''}`
+        : `${venueId}#${spec.channel}#${spec.series.symbol}`,
+    },
+    async connect(init) {
+      const channel = init.specs[0]?.channel;
+      if (channel === 'bars') return bars(init);
+      if (channel === 'ticker') return ticker(init);
+      if (channel === 'trades') return trades(init);
+      throw new Error(`ccxt: 不支持的通道 ${String(channel)}`);
+    },
+  };
+}
+
+/**
+ * 推送能力来自发现：`has.watchOHLCV` / `watchTicker` / `watchTrades` 各声明一个通道。
+ *
+ * 发现前（curated 的首次注册）只有 Hyperliquid 的手写描述；发现完成后
+ * `handle.replace` 会把有 Pro 推送的交易所换成 {@link proStream}。
+ */
+function proStreamOfInfo(
+  venueId: string,
+  info: CcxtExchangeInfo,
+  resolutions: readonly Resolution[],
+): StreamFacet | undefined {
+  const channels: StreamChannel[] = [];
+  if (info.hasWatchOHLCV === true) channels.push('bars');
+  if (info.hasWatchTicker === true) channels.push('ticker');
+  if (info.hasWatchTrades === true) channels.push('trades');
+  return channels.length === 0 ? undefined : proStream(venueId, channels, resolutions);
+}
+
+function streamOf(source: CcxtSource, info?: CcxtExchangeInfo, vela?: readonly string[]): StreamFacet | undefined {
+  const channels: StreamChannel[] = [];
+  if (info?.hasWatchOHLCV === true) channels.push('bars');
+  if (info?.hasWatchTicker === true) channels.push('ticker');
+  if (info?.hasWatchTrades === true) channels.push('trades');
+  if (channels.length > 0) {
+    const discovered = vela ?? timeframesOf(source);
+    return proStream(source.id, channels, resolutionsFrom(discovered));
+  }
   // 判的是上游交易所(命名空间之外的 id),不是 venue id。
   if (exchangeIdOfVenue(source.id) !== 'hyperliquid') return undefined;
   return {
@@ -308,6 +379,7 @@ function manifestOf(
    */
   const discovered = info === undefined ? undefined : ccxtVelaTimeframes(info.timeframes);
   const vela = discovered ?? timeframesOf(source);
+  const stream = streamOf(source, info, vela);
   const venue = ccxtVenue({
     id: source.id,
     market: source.market,
@@ -328,7 +400,7 @@ function manifestOf(
     facets: {
       catalog: catalogOf(venue, markets),
       history: historyOf(venue, { timeframes: resolutionsFrom(vela), pageSize: source.maxLimit ?? 1000 }),
-      ...(streamOf(source) === undefined ? {} : { stream: streamOf(source)! }),
+      ...(stream === undefined ? {} : { stream }),
       lake: lakeOfSource(source),
       detail: detailOf(source.id),
       execution: info === undefined
@@ -364,6 +436,10 @@ function detailOf(venueId: string): DetailFacet {
     priority: provider.priority ?? 200,
     accepts: (ref) => ref.venue === venueId,
     depth: (q, ports) => provider.depth!(q, ports),
+    // 原生盘口推送也随 manifest 投影；漏掉它 detail.live 永远找不到 CCXT。
+    ...(provider.live === undefined ? {} : {
+      live: (section, q, ports, onResult) => provider.live!(section, q, ports, onResult),
+    }),
   };
 }
 
@@ -555,6 +631,7 @@ export function ccxtLongTailManifests(
     });
     const venueId = venueIdOfExchange(info.id);
     const venue = ccxtVenue({ id: venueId, market: 'any', timeframes: vela, maxLimit: 1000 });
+    const stream = proStreamOfInfo(venueId, info, resolutions);
     manifests.push({
       id: venueId,
       // 展示名仍是上游交易所的名字:命名空间是身份,不是给人看的标题。
@@ -575,6 +652,7 @@ export function ccxtLongTailManifests(
             ...(executionOf(info, markets, credentialStore) === undefined
               ? {}
               : { execution: executionOf(info, markets, credentialStore)! }),
+            ...(stream === undefined ? {} : { stream }),
           }
           : {}),
       },

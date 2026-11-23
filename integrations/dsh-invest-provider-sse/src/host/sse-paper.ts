@@ -142,7 +142,6 @@ export interface SsePaperExecutor extends TradingExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
   snapshot(account: TradingAccount): Promise<SseSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<SseSnapshot>;
-  snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<SseSnapshot>;
   readState(executorSessionId: string): unknown;
   restoreState(executorSessionId: string, state: unknown): void;
 }
@@ -328,8 +327,6 @@ export function createSsePaperExecutor(options: SsePaperOptions): SsePaperExecut
     async snapshotExecutorSession(account, executorSessionId) {
       return await snapshotOf(account, executorSessionId);
     },
-
-    // 核心把 `snapshotExecutorSession` 改名成 `snapshotExecutorSession`；只保留一版。
 
     readState(executorSessionId) {
       const book = books.get(executorSessionId);

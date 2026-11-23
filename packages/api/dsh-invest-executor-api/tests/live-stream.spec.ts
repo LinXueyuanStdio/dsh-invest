@@ -32,7 +32,7 @@ it('keeps following the log after the initial replay', async () => {
   await iterator.return?.();
 });
 
-it('replays the cached full log on a second connection while lastSeq is unchanged', async () => {
+it('replays the cached tail baseline on a second connection while lastSeq is unchanged', async () => {
   const log = [
     event(1, 'session/created', { status: 'created' }),
     event(2, 'title/title', { text: '缓存标题', source: 'auto' }),
@@ -61,19 +61,29 @@ it('replays the cached full log on a second connection while lastSeq is unchange
   };
 
   const first = await collect(1);
-  expect(first.map((frame) => frame.seq)).toEqual([1, 2, 3]);
+  expect(first.map((frame) => frame.seq)).toEqual([3]);
   expect(reads).toBe(1);
+  expect(first[0]).toMatchObject({ seq: 3, type: 'view/replace' });
+  const firstView = first[0];
+  if (firstView?.type === 'view/replace') {
+    expect(firstView.view.asOfSeq).toBe(3);
+    expect(firstView.view.title).toBe('缓存标题');
+    expect(firstView.view.activity.map((entry) => entry.seq)).toEqual([1, 2, 3]);
+    expect(firstView.view.history).toEqual({ firstSeq: 1, hasMore: false, totalEvents: 3, loadedEvents: 3 });
+  }
 
   const second = await collect(2);
-  // 同 lastSeq 命中缓存：不再读全量，但 fromSeq 过滤仍生效。
+  // 同 lastSeq 命中缓存：不再读全量。尾页 baseline 与 fromSeq 无关，仍是一帧 seq 3。
   expect(reads).toBe(1);
-  expect(second.map((frame) => frame.seq)).toEqual([2, 3]);
-  expect(second[0]).toMatchObject({ seq: 2, type: 'view/replace' });
+  expect(second.map((frame) => frame.seq)).toEqual([3]);
+  expect(second[0]).toMatchObject({ seq: 3, type: 'view/replace' });
   const replacement = second[0];
-  if (replacement?.type === 'view/replace') expect(replacement.view.title).toBe('缓存标题');
-  expect(second[1]).toMatchObject({ seq: 3, type: 'view/patch' });
+  if (replacement?.type === 'view/replace') {
+    expect(replacement.view.title).toBe('缓存标题');
+    expect(replacement.view.activity.map((entry) => entry.seq)).toEqual([1, 2, 3]);
+  }
 
-  // baseline 只在本连接的 applied 里重建，不继承上一次连接的状态。
+  // baseline 只在本次连接的窗口里重建，不继承上一次连接的状态。
   const third = await collect(3);
   expect(reads).toBe(1);
   expect(third.map((frame) => frame.seq)).toEqual([3]);

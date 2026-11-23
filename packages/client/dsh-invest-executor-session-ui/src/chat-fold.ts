@@ -135,8 +135,12 @@ export function isTurnOpen(state: FoldState, key: string, closed: boolean): bool
   return state.turns[key] ?? !closed;
 }
 
-export function isGroupOpen(state: FoldState, key: string): boolean {
-  return state.groups[key] ?? false;
+/**
+ * 组默认展开当且仅当它所在的 Turn 还在跑：把正在发生的步骤藏在折叠头后面，
+ * 会让「他到底在干什么」变成要靠点一下才知道。
+ */
+export function isGroupOpen(state: FoldState, key: string, closed = true): boolean {
+  return state.groups[key] ?? !closed;
 }
 
 export function reduceFoldState(state: FoldState, action: FoldAction): FoldState {
@@ -160,7 +164,8 @@ export function foldCategoryOfKind(kind: string): ChatFoldCategory {
   if (kind === 'account') return 'account';
   if (kind === 'error') return 'error';
   if (kind === 'market') return 'market';
+  // executor 的 step 是执行器步骤，不是 agent 轮次（D-45 术语裁定）。
   if (kind === 'step' || kind === 'executor') return 'executor';
-  if (kind === 'step' || kind === 'action' || kind === 'agent') return 'agent';
+  if (kind === 'action' || kind === 'agent') return 'agent';
   return 'system';
 }

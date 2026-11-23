@@ -11,6 +11,7 @@
 export const COMMON_ZH = {
   back: '返回',
   retry: '重试',
+  close: '关闭',
 } as const;
 
 export const DICT_ZH = {
@@ -308,10 +309,6 @@ export const DICT_ZH = {
   'prefs.about.checking': '正在检查…',
   'prefs.about.retry': '重新检查',
   'prefs.about.release': '打开发布页',
-  'prefs.about.upToDate': '已是最新版本(v{current})。',
-  'prefs.about.newer': '发现新版本 v{latest}。',
-  'prefs.about.failed': '检查更新失败:{message}',
-
   'prefs.about.bundle': '投资工作台',
   'prefs.about.bundleVersion': '工作台版本',
   'prefs.about.updateUnavailable': '这个部署没有提供插件更新检查。',
@@ -332,6 +329,10 @@ export const DICT_ZH = {
   'prefs.about.updateConfirmAction': '确认更新',
   'prefs.about.retryUpdate': '重试更新',
   'prefs.about.restart': '已安装 v{version},重启 DSH 后生效。',
+  'prefs.about.upToDate': '已是最新版本(v{current})。',
+  'prefs.about.newer': '发现新版本 v{latest}。',
+  'prefs.about.failed': '检查更新失败:{message}',
+
   'downloads.entry': '模拟交易',
   'downloads.reason.venue-unavailable': '数据源不可用',
   'downloads.coverage.status.verified-empty': '核对为空',
@@ -597,7 +598,7 @@ export const DICT_ZH = {
   'trading.strategies.risk': '风险',
   'trading.strategies.name': '策略 / 执行会话',
   'trading.strategies.actions': '操作',
-  'trading.strategies.run': '运行',
+  'trading.strategies.executorSession': '执行会话',
 
   'trading.workspace.newStrategy': '新建策略',
   'trading.workspace.manage': '管理工作区',

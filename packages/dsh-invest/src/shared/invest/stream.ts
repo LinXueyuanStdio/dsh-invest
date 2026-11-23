@@ -12,7 +12,7 @@ import { marketKey } from './identity.ts';
 import type { EgressPort } from './manifest.ts';
 import type { SeriesKey } from './identity.ts';
 
-/** 一条流的通道。M3 只实现 bars；其余留给各自的数据面计划。 */
+/** 一条流的通道。bars / ticker / trades 走 provider 的 `stream` 切面；orderbook 由宿主的 detail-depth 适配器提供（provider 有原生推送时复用它）。 */
 export type StreamChannel = 'bars' | 'ticker' | 'orderbook' | 'trades';
 
 /**
@@ -32,6 +32,31 @@ export interface StreamRequest {
   readonly depth?: number;
   /** 成交/bar 的条数上限。 */
   readonly limit?: number;
+}
+
+/** 一条实时报价；topic 已经带标的，payload 不再重复 symbol。 */
+export interface StreamTicker {
+  /** 最新成交价；源只给收盘价时由驱动回填。 */
+  readonly last?: number;
+  readonly bid?: number;
+  readonly ask?: number;
+  /** 24 小时涨跌幅（百分数，`1.5` = +1.5%）。 */
+  readonly changePct?: number;
+  readonly baseVolume?: number;
+  readonly quoteVolume?: number;
+  /** 上游事件时间；源没给时用收到它的时刻。 */
+  readonly timestamp: number;
+}
+
+/** 一笔公开成交。 */
+export interface StreamTrade {
+  /** 上游成交 id；没有时缺省。 */
+  readonly id?: string;
+  readonly price: number;
+  readonly amount: number;
+  readonly side?: 'buy' | 'sell';
+  /** 上游成交时间（epoch ms）；源没给时用收到它的时刻。 */
+  readonly timestamp: number;
 }
 
 /** Hub 的订阅单位（不含页面 / 客户端 / 请求 id）。 */
@@ -119,6 +144,14 @@ export interface ConnectionInit {
    * 开一条 WebSocket；核心已经应用好代理/UA/超时。缺席时 facet 只能回 not-covered。
    */
   readonly openSocket?: (url: string, opts?: { readonly workspace?: string }) => Promise<ConnectionSocket> | ConnectionSocket;
+  /**
+   * 这个工作区当前生效的 HTTP(S) 代理 URL；没有代理时缺席。
+   *
+   * 给**自己建 WS**、不走 `openSocket` 的驱动用（目前是 CCXT Pro 的
+   * `watchOHLCV` / `watchOrderBook`）。`openSocket` 路径不需要读它 —— 代理已经
+   * 在核心那一层应用过了。
+   */
+  readonly proxyUrl?: string;
 }
 
 /**

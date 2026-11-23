@@ -1,12 +1,15 @@
 /** Keyed NodeKind renderer registry, the executor counterpart of ui-chat node seats. */
 import type { ReactElement } from 'react';
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ChatRow } from '../chat-row-model.ts';
 import type { Translate } from '../i18n.ts';
 import type { ChatMode } from '../state.ts';
 import type { ExecutorChatNode, ExecutorChatNodeKind } from './types.ts';
 
 export interface ExecutorNodeRendererProps {
   readonly node: ExecutorChatNode;
+  /** The row this Node materialized into; kinds own layout, not data extraction. */
+  readonly row: ChatRow;
   readonly view: ExecutorSessionView;
   readonly t: Translate;
   readonly mode: ChatMode;

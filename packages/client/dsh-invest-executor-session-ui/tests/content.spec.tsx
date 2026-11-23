@@ -141,7 +141,7 @@ it('collapses one order lifecycle into one card and keeps the stage trail in det
 it('exposes loading, processing, error, more, and start history states', () => {
   const base = {
     activity: [], firstSeq: 10, hasMore: true, totalEvents: 100, loadedEvents: 50, status: 'idle' as const,
-    loadOlder: async () => {}, consumeOlder: () => false, retry: async () => {},
+    loadOlder: async () => {}, loadThrough: async () => {}, consumeOlder: () => false, retry: async () => {},
   };
   const cases = [
     ['loading', { ...base, status: 'loading' as const }, '正在加载更早…'],
@@ -165,7 +165,7 @@ it('shows a new-events pill while reading up and lands at the tail', async () =>
   }));
   const history = {
     activity, firstSeq: 1, hasMore: false, totalEvents: 51, loadedEvents: 51, status: 'idle' as const,
-    loadOlder: async () => {}, consumeOlder: () => false, retry: async () => {},
+    loadOlder: async () => {}, loadThrough: async () => {}, consumeOlder: () => false, retry: async () => {},
   };
   const chat = mount(<ChatView view={sessionView()} mode="balanced" onMode={() => {}} chatHistory={history} />);
   const scroller = chat.query('[data-chat]') as HTMLElement;
@@ -245,7 +245,7 @@ it('auto-folds a completed turn and reveals its groups on demand', () => {
 it('hides the history control when the whole log was loaded from the start', () => {
   const chat = mount(<ChatView view={sessionView()} mode="balanced" onMode={() => {}} chatHistory={{
     activity: [], firstSeq: 0, hasMore: false, totalEvents: 0, loadedEvents: 0, status: 'idle',
-    loadOlder: async () => {}, consumeOlder: () => false, retry: async () => {},
+    loadOlder: async () => {}, loadThrough: async () => {}, consumeOlder: () => false, retry: async () => {},
   }} />);
   expect(chat.query('[data-chat-history]')).toBeNull();
 });
@@ -257,7 +257,7 @@ it('renders the page history window instead of a local eight-row slice', () => {
   }));
   const history = {
     activity, firstSeq: 1, hasMore: false, totalEvents: 51, loadedEvents: 51, status: 'idle' as const,
-    loadOlder: async () => {}, consumeOlder: () => false, retry: async () => {},
+    loadOlder: async () => {}, loadThrough: async () => {}, consumeOlder: () => false, retry: async () => {},
   };
   const chat = mount(<ChatView view={view} mode="balanced" onMode={() => {}} chatHistory={history} />);
   expect(chat.queryAll('[data-chat-row]').length).toBeGreaterThan(50);

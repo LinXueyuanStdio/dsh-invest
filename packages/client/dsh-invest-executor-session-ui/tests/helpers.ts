@@ -41,7 +41,7 @@ export function sessionView(): ExecutorSessionView {
     { actionId: 'act-2', target: { kind: 'executor', executorId: HK, accountId: 'a3' }, order: 'BUY 100 0700.HK · limit 380.20', notional: 'HK$38,020', reason: '超过本会话单笔上限 HK$30,000', remainingMs: 300_000, policy: 'human-approval', deadline: 300_002 },
   ];
   return {
-    executorSessionId: 'es_1', asOfSeq: 2, status: 'running', title: '多市场组合',
+    executorSessionId: 'es_1', asOfSeq: 2, status: 'running', title: '多市场组合', link: { status: 'none' },
     clock: {
       status: 'running', scheduleKind: 'every',
       schedule: { kind: 'every', everyMs: 60_000 },

@@ -55,6 +55,15 @@ it('rejects a missing target, a foreign executor, an unknown action, a bad admis
   expect(executor.inbox()).toHaveLength(1);
 });
 
+it('claims inject items at the next-step boundary on both owners', async () => {
+  const { compose, executor } = build();
+  await compose.submit(call('compose.pause', { kind: 'compose' }, { actionId: 'c', admission: 'inject' }));
+  await compose.submit(call('order.place', E1, { actionId: 'e', admission: 'inject' }));
+  expect(compose.inbox().map((entry) => [entry.actionId, entry.status])).toEqual([['c', 'pending'], ['e', 'pending']]);
+  expect(compose.claim('next-step').map((entry) => entry.actionId)).toEqual(['c']);
+  expect(executor.claim('next-step').map((entry) => entry.actionId)).toEqual(['e']);
+});
+
 it('keeps next-turn items out of next-step and defers the executor one to its own claim', async () => {
   const { compose, executor } = build();
   await compose.submit(call('compose.pause', { kind: 'compose' }, { actionId: 'c', admission: 'next-turn' }));

@@ -99,10 +99,10 @@ import type { VenueInfoPort } from './instrument/types.ts';
 import { sharedDataStream } from './data-stream.ts';
 import { createDatasetStore } from './dataset-store.ts';
 import { createInvestDataApi } from './data-api.ts';
-
 import { createInvestUpdateStore } from './update/store.ts';
 import { createUpdateInstallPort } from './update/remote.ts';
 import { createUpdateRequest } from './update/request.ts';
+
 /** Cordis 插件名。 */
 export const name = 'dsh-invest';
 
@@ -181,7 +181,6 @@ export function apply(ctx: ClientCtx): void {
    * 选择冻死 —— 用户可能在设置页里随时改。
    */
   const settings = createInvestSettings();
-
   /*
    * 涨跌配色要**在壳挂载前**就写到根元素:壳里的图表、下单面板与详情页都在
    * 首帧读这两个变量。订阅本身只处理后续改动;偏好第一次到达(status → ready)
@@ -302,23 +301,6 @@ export function apply(ctx: ClientCtx): void {
       t: (key, params) => translateWith(localeSource, NAMESPACE, key, params),
     }),
   });
-  const invest = createInvestWorkbenchService({
-    warn: (message) => { log.warn(`${message}`); },
-    instrumentDetail,
-    data,
-    pages,
-  });
-  ctx.effect(() => pages.register({
-    kind: 'instrument',
-    component: createInstrumentPage(instrumentDetail),
-  }), 'dsh-invest: instrument page');
-  /*
-   * 策略 tab 的第三层（Executor Session）也走页面栈：和行情卡打开标的详情同一条
-   * 路，整页覆盖工作台、Esc/返回键退栈，底页保留列表/策略详情与滚动位置。
-   */
-  ctx.effect(() => pages.register({
-    kind: EXECUTOR_SESSION_PAGE,
-    title: (params: Parameters<typeof executorSessionPageTitle>[0]) => executorSessionPageTitle(params),
   /*
    * 插件更新面。检查走 host 的 24h 缓存(懒启动:有人订阅才问),安装走 DSH
    * 插件管理器的远端面;两者都只在这一处装配,首页按钮与设置页共用同一份状态。
@@ -350,12 +332,29 @@ export function apply(ctx: ClientCtx): void {
       log.warn(`更新权限探测失败,按有权限处理:${String(error)}`);
     }
   }
+  const invest = createInvestWorkbenchService({
+    warn: (message) => { log.warn(`${message}`); },
+    instrumentDetail,
+    data,
+    pages,
+    update,
+  });
+  ctx.effect(() => pages.register({
+    kind: 'instrument',
+    component: createInstrumentPage(instrumentDetail),
+  }), 'dsh-invest: instrument page');
+  /*
+   * 策略 tab 的第三层（Executor Session）也走页面栈：和行情卡打开标的详情同一条
+   * 路，整页覆盖工作台、Esc/返回键退栈，底页保留列表/策略详情与滚动位置。
+   */
+  ctx.effect(() => pages.register({
+    kind: EXECUTOR_SESSION_PAGE,
+    title: (params: Parameters<typeof executorSessionPageTitle>[0]) => executorSessionPageTitle(params),
     component: ExecutorSessionPageView,
   }), 'dsh-invest: executor session page');
   setCurrentInvestService(invest);
   const shell = mountShell(ctx, {
     log,
-    update,
     panelSwitch: () => settings.getSnapshot().panelSwitch,
     nav: invest.nav,
   });

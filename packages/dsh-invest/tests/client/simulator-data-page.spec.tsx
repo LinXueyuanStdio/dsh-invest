@@ -10,6 +10,7 @@ import type {
   CreateIntentResult,
   DownloadsApi,
   InstallationView,
+  IntentList,
   IntentProgressView,
   MarketCoverageView,
   MarketView,

@@ -14,17 +14,19 @@ host 接线（[`packages/dsh-invest`](../../dsh-invest)）和它的浏览器半�
 
 **1. wire 类型与纯 builder**（`src/view.ts`）。`ExecutorSessionView` 的字段在这里定义一次：
 `executors` / `accounts` / `actions` / `inbox` / `orders` / `fills` / `positions` / `portfolio` /
-`approvals` / `reconcile` / `clock` / `activity`，外加 `executorSessionId` / `asOfSeq` / `status` /
-`title`。`createExecutorSessionView` 是纯函数：输入 header、已 fold 的投影、Bridge 的 action 目录和一个
-`now`，输出上面那份结构。它只做**形状归一**——数字折成十进制字符串、`Record<id, T>` 与数组两种投影形状
+`approvals` / `reconcile` / `clock` / `activity` / `link` / `turns` / `history`，外加
+`executorSessionId` / `asOfSeq` / `status` / `title`。`createExecutorSessionView` 是纯函数：输入 header、
+已 fold 的投影、Bridge 的 action 目录和一个 `now`，输出上面那份结构。它只做**形状归一**——数字折成十进制字符串、`Record<id, T>` 与数组两种投影形状
 都读、缺省值补齐——不做聚合决策：没有汇率换算、不合并账户、不为缺失的 clock 编一个 schedule。action 的
 `target` 指向 header 里没有的 executor 时它直接抛 `foreign-action-target`，不静默降级。
 
-**2. 读取面**（`src/api.ts`）。`snapshot()` 从 `ExecutorSessionSource` 取 header 与全量事件，
-`projectExecutorSession` 折投影，`foldTitle` / `foldStatus` 折标题与状态，`bridge.listActions()` 给能力
-目录，最后交给 builder。`submit()` 是 `bridge.submit()` 的薄委托。`eventStream()` 把同一份事件按 `seq`
-增量重放：第一帧是 `view/replace`（带整份 view），之后每帧只发 `PATCH_SECTIONS[事件组]` 那几个 section
-加 `asOfSeq` 的 `view/patch`。
+**2. 读取面**（`src/api.ts`）。`snapshot()` 与 `history()` 从 `ExecutorSessionSource` 取 header 与全量
+事件，`projectExecutorSession` 折投影，`foldTitle` / `foldStatus` 折标题与状态，`bridge.listActions()`
+给能力目录，最后交给 builder。投影永远读全量日志；`activity` 只是最近一页（`selectHistoryPage`），
+另带 `history` 窗口元数据。`submit()` 是 `bridge.submit()` 的薄委托；`journal()` 打开对话流。
+`eventStream()` 先发一帧尾页 baseline 的 `view/replace`（`seq` = 日志末条，`activity` = 尾页窗口），
+之后只对 baseline 之后的新事件发 `PATCH_SECTIONS[事件组]` 的 section 加 `asOfSeq` / `activity` /
+`history` 的 `view/patch`；`live` 打开时按 `pollMs` 轮询。
 
 **3. HTTP 形状**（`src/routes.ts`）。三条路径的唯一匹配器、body 校验与 SSE 帧格式。它只把 request 翻成
 API 调用，不复制业务逻辑，也不提供第二条提交路径。
@@ -62,13 +64,13 @@ API 调用，不复制业务逻辑，也不提供第二条提交路径。
 
 ## 公共出口
 
-`src/index.ts` 是五行 `export *`，把下面五个模块的导出原样合并。**运行时值**恰好 14 个，名单由
+`src/index.ts` 是七行 `export *`，把下面七个模块的导出原样合并。**运行时值**恰好 18 个，名单由
 `tests/contract.spec.ts` 的 `Object.keys(api)` 断言钉死：
 
 | 名字 | 用途 |
 |---|---|
 | `createExecutorSessionView` | 纯 builder：header + 投影 + action 目录 → `ExecutorSessionView` |
-| `createExecutorSessionApi` | 组装 `snapshot` / `submit` / `eventStream` |
+| `createExecutorSessionApi` | 组装 `snapshot` / `history` / `submit` / `eventStream` / `journal` |
 | `createExecutorSessionRoutes` | 把 request 派发成 API 调用，返回 `ExecutorRouteReply` |
 | `registerExecutorSessionRoutes` | 把同样三条路径注册到带 `get` / `post` / `stream` 的注册器，返回一个组合 disposer |
 | `toSseFrames` | 把 `ExecutorViewEvent` 流编码成 `id: <seq>\ndata: <json>\n\n` 帧 |
@@ -81,21 +83,31 @@ API 调用，不复制业务逻辑，也不提供第二条提交路径。
 | `PATCH_SECTIONS` | 事件组 → 该组增量要替换的 view section 列表 |
 | `EXECUTOR_SESSION_ROUTES` | 三条路径的字符串常量（带 `:id` 占位） |
 | `ExecutorApiError` | 带 `code` 的类型化错误（`instanceof` 可判） |
+| `selectHistoryPage` | 从全量日志按 Turn 对齐切一页历史窗口（`beforeSeq` / `throughSeq` / 事件与 Turn 预算） |
+| `HISTORY_MIN_EVENTS` | 历史页默认至少包含的事件数（50） |
+| `HISTORY_MIN_TURNS` | 历史页默认至少包含的完整 Turn 数（2） |
+| `HISTORY_MAX_EVENTS` | 单个 Turn 过长时的事件硬上限（500） |
 
-**类型导出**按用途分四组：view 层（`ExecutorSessionView`、`ExecutorView`、`AccountView`、`ActionView`、
+**类型导出**按用途分五组：view 层（`ExecutorSessionView`、`ExecutorView`、`AccountView`、`ActionView`、
 `InboxView`、`OrderView`、`FillView`、`PositionView`、`PortfolioView`、`PortfolioSlice`、`ApprovalView`、
 `ReconcileView`、`ClockView`、`ClockScheduleKind`、`ActivityEventView`、`ActionCapabilities`、
 `ActionListingWithCapabilities`、`ExecutorSessionStatus`、`ActionActor`、`ActionAdmission`、
-`ExecutorSessionViewInput`）、投影输入侧（`ProjectedSession` 与 `Projected*` 各子结构、
+`ExecutorSessionViewInput`、`ExecutorSessionLinkView`、`ExecutorTurnView`、`ExecutorTurnStatus`、
+`ExecutorHistoryWindow`）、投影输入侧（`ProjectedSession` 与 `Projected*` 各子结构、
 `ProjectedCollection`）、读取面（`ExecutorSessionApi`、`ExecutorApiOptions`、`ExecutorViewEvent`、
 `ExecutorSessionSource`、`ExecutorSessionRecord`）、路由（`ExecutorRouteRequest`、`ExecutorRouteReply`、
-`ExecutorRouteRegistrar`）。`view.ts` 还转出 `ActionCall` 类型，省得下游为了一个类型多引一个包。
+`ExecutorRouteRegistrar`）、历史与对话（`ExecutorHistoryRequest`、`ExecutorHistoryPage`、
+`SelectedHistoryPage`、`ExecutorJournalFrame`、`ExecutorChatBaseline`、`ExecutorProjectionsBaseline`、
+`ExecutorActionBaseline`、`ExecutorOpenTurnBaseline`）。`view.ts` 还转出 `ActionCall` 类型，省得下游为了
+一个类型多引一个包。
 
 ```ts
 export interface ExecutorSessionApi {
-  snapshot(executorSessionId: string): Promise<ExecutorSessionView>;
+  snapshot(executorSessionId: string, request?: ExecutorHistoryRequest): Promise<ExecutorSessionView>;
+  history(executorSessionId: string, request: ExecutorHistoryRequest): Promise<ExecutorHistoryPage>;
   submit(executorSessionId: string, call: ActionCall): Promise<BridgeResult>;
   eventStream(executorSessionId: string, fromSeq?: number): AsyncIterable<ExecutorViewEvent>;
+  journal(executorSessionId: string, fromSeq?: number): AsyncIterable<ExecutorJournalFrame>;
 }
 
 export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorSessionApi;
@@ -161,13 +173,14 @@ POST 的 body 契约：`target` 必填（缺键或 body 不是对象 → `missin
 
 ## 不变量
 
-- **`asOfSeq` 只增不减。** `event.seq < fromSeq` 的事件只用来堆 baseline、不 yield；`event.seq <= lastSeq`
-  的事件直接跳过；每个 `view/patch` 都带 `asOfSeq`。
-- **首帧是 `view/replace`，之后只能是 `view/patch`。** patch 只含 `PATCH_SECTIONS[事件组]` 里的 section
-  加 `asOfSeq`，绝不夹带别的 section——client 靠这一点做按 section 替换。
-- **`PATCH_SECTIONS` 只有 9 组**（session / clock / title / action / order / fill / position / account /
-  reconcile）。日志里出现其它组（link / turn / step / market / risk / venue / error）时，`eventStream`
-  会在已经 yield 若干帧之后抛 `no patch sections for <type>`。
+- **`asOfSeq` 只增不减。** `eventStream` 的首帧固定是尾页 baseline 的 `view/replace`（`seq` = 日志末条，
+  `activity` = 尾页窗口），不回放整段；`seq <= lastSeq` 的事件（重复/迟到）直接跳过；之后每个
+  `view/patch` 都带 `asOfSeq`、`activity` 与 `history`。
+- **首帧是 `view/replace`，之后只能是 `view/patch`。** patch 的 section 只含
+  `PATCH_SECTIONS[事件组]` 里的那几个，client 靠这一点做按 section 替换。
+- **`PATCH_SECTIONS` 覆盖全部 16 个事件组**（session / link / turn / step / clock / market / action /
+  risk / venue / order / fill / position / account / reconcile / error / title）。没有专属 view 字段的组
+  映射到空数组，日志里出现任何一组都不再让 `eventStream` 抛 `no patch sections`。
 - **clock 是展示态，且只有七个字段**：`status` / `scheduleKind` / `nextAt` / `lastTickAt` / `lastCause` /
   `coalescedCount` / `barCount`。缺投影就是 idle（`null` 时间、`0` 计数），schedule 的表达式（cron、
   rrule、everyMs）永不上 wire。
@@ -188,13 +201,12 @@ POST 的 body 契约：`target` 必填（缺键或 body 不是对象 → `missin
 ## 已知限制与后续
 
 - **订单/成交的 `instrument` / `side` 来自投影的 intent。** 权威 `order/*` / `fill/fill` 事件本身不带这两个字段；没有对应 intent 的旧日志在记录页只会少两个过滤选项，不会编造方向或标的。记录页的时间由 `toProjectedSession` 的 `eventTimes` 从事件日志补，缺席时 `time` 保持未定义。
-- **`eventStream` 是重放，不是订阅。** 它先把源的事件读完再逐帧发；源的迭代器结束，流就结束。不 tail 文件、
-  不轮询、不发心跳帧。要续传只能带 `fromSeq` 重连。
+- **`eventStream` 先发尾页 baseline，再跟随。** 首帧不按 `fromSeq` 回放历史（客户端永远拿到尾页窗口）；
+  `live` 打开时按 `pollMs` 轮询日志尾部并只发新事件的 patch，客户端断开时生成器被取消。
+  `fromSeq` 现在只做输入校验，不再决定首帧内容。
 - **首次读取全量重放日志。** `snapshot()` 与 `eventStream()` 的第一次仍是 O(事件数)；之后按 `id + lastSeq`（以及 action 目录签名）在进程内复用上次的事件数组与 fold 结果。没有读 checkpoint，也没有跨进程缓存；日志变化后下一次自然重放。
-- **只有 9 / 16 个事件组有增量映射。** 见「不变量」第三条：真实日志里只要有 `risk/*`、`venue/*`、
-  `market/*`、`turn/*`、`step/*`、`link/*`、`error/*`，流就会中断。
 - **`activity` 是 wire 上唯一带原始事件字段的出口。** 它逐条复制 `seq` / `time` / `type` / `data`，体积随
-  日志线性增长；浏览器半的对话流靠它渲染。
+  窗口增长；浏览器半的对话流靠它渲染。
 - **`submit` 不校验会话。** POST 到不存在的 session 仍会到达 Bridge；`missing-target` 之类由 Bridge 那一侧
   的 code 说明，本包不预检。
 - **`registerExecutorSessionRoutes` 的 GET / stream 处理器直接调 api**（只有 POST 走

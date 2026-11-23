@@ -53,9 +53,11 @@ test.describe('US-EXEC-UI 执行会话五 tab / 折叠 / 审批', () => {
     await shell.locator('[data-dock-tab="order"]').click();
 
     // 顶部账户筛选、执行器多选都用宿主 Menu。
-    await shell.locator('[data-account-filter]').click();
-    await expect(page.locator('[data-account-menu]')).toBeVisible();
-    await page.keyboard.press('Escape');
+    // 账户筛选已移到 dock 顶部:持仓页是多选账户卡片 + 全选。
+    await shell.locator('[data-dock-tab="positions"]').click();
+    await expect(shell.locator('[data-dock-accounts]')).toBeVisible();
+    await shell.locator('[data-dock-accounts-all]').click();
+    await shell.locator('[data-dock-tab="order"]').click();
     await shell.locator('[data-executor-trigger]').click();
     await expect(page.locator('[data-executor-menu]')).toBeVisible();
     await expect(page.locator('[data-executor-all]')).toBeVisible();

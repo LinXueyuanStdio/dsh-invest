@@ -13,6 +13,7 @@ import { COMMON_ZH, type DictKey } from './i18nZh.ts';
 export const COMMON_EN = {
   back: 'Back',
   retry: 'Retry',
+  close: 'Close',
 } satisfies Record<keyof typeof COMMON_ZH, string>;
 
 export const DICT_EN = {
@@ -312,10 +313,6 @@ export const DICT_EN = {
   'prefs.about.checking': 'Checking…',
   'prefs.about.retry': 'Check again',
   'prefs.about.release': 'Open the release',
-  'prefs.about.upToDate': 'Up to date (v{current}).',
-  'prefs.about.newer': 'Version v{latest} is available.',
-  'prefs.about.failed': 'Update check failed: {message}',
-
   'prefs.about.bundle': 'Invest workbench',
   'prefs.about.bundleVersion': 'Workbench version',
   'prefs.about.updateUnavailable': 'This deployment does not offer plugin update checks.',
@@ -336,6 +333,10 @@ export const DICT_EN = {
   'prefs.about.updateConfirmAction': 'Update now',
   'prefs.about.retryUpdate': 'Retry update',
   'prefs.about.restart': 'v{version} is installed; restart DSH to apply it.',
+  'prefs.about.upToDate': 'Up to date (v{current}).',
+  'prefs.about.newer': 'Version v{latest} is available.',
+  'prefs.about.failed': 'Update check failed: {message}',
+
   'downloads.entry': 'Paper trading',
   'downloads.reason.venue-unavailable': 'Venue unavailable',
   'downloads.coverage.status.verified-empty': 'Verified empty',
@@ -601,7 +602,7 @@ export const DICT_EN = {
   'trading.strategies.risk': 'Risk',
   'trading.strategies.name': 'Strategy / Executor Session',
   'trading.strategies.actions': 'Actions',
-  'trading.strategies.run': 'Run',
+  'trading.strategies.executorSession': 'Executor Session',
 
   'trading.workspace.newStrategy': 'New strategy',
   'trading.workspace.manage': 'Manage workspace',

@@ -45,8 +45,8 @@ describe('executor session UI 的双语', () => {
       executorIds: view.executors.map((entry) => entry.executorId),
       accountIds: view.accounts.map((entry) => entry.accountId),
     });
-    const en = renderToStaticMarkup(<SessionHeader t={translatorFor('en')} view={view} ui={ui} onUi={() => {}} onBack={() => {}} />);
-    expect(en).toContain('Connected to this session');
+    const en = renderToStaticMarkup(<SessionHeader t={translatorFor('en')} view={view} onBack={() => {}} />);
+    expect(en).toContain('Unlinked');
     expect(en).toContain('Copy session summary');
     expect(en).toContain('title="Back"');
     expect(en).not.toContain('已连接到当前会话');

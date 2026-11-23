@@ -23,9 +23,9 @@ describe('executor api boundary', () => {
     });
     expect(Object.keys(view).sort()).toEqual([
       'accounts', 'actions', 'activity', 'approvals', 'asOfSeq', 'clock',
-      'executorSessionId', 'executors', 'fills',
+      'executorSessionId', 'executors', 'fills', 'history',
       'inbox', 'link', 'orders', 'portfolio', 'positions', 'reconcile',
-      'status', 'title',
+      'status', 'title', 'turns',
     ]);
     const wire = JSON.stringify(view);
     expect(wire).not.toContain('"ignorable"');
@@ -55,10 +55,12 @@ describe('executor api boundary', () => {
 
   it('exports the documented public names', () => {
     expect(Object.keys(api).sort()).toEqual([
-      'EXECUTOR_SESSION_ROUTES', 'ExecutorApiError', 'PATCH_SECTIONS',
+      'EXECUTOR_SESSION_ROUTES', 'ExecutorApiError', 'HISTORY_MAX_EVENTS',
+      'HISTORY_MIN_EVENTS', 'HISTORY_MIN_TURNS', 'PATCH_SECTIONS',
       'createExecutorSessionApi', 'createExecutorSessionRoutes', 'createExecutorSessionView',
       'decimalString', 'foldStatus', 'foldTitle', 'pendingInboxOf', 'readList',
-      'registerExecutorSessionRoutes', 'toProjectedSession', 'toSseFrames',
+      'registerExecutorSessionRoutes', 'selectHistoryPage',
+      'toProjectedSession', 'toSseFrames',
     ].sort());
   });
 });

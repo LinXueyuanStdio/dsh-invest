@@ -110,6 +110,7 @@ describe('discoverExchanges', () => {
         id: 'alpha',
         timeframes: ['1m', '1h', '1d'],
         hasFetchOHLCV: true,
+        hasWatchOHLCV: false,
         sandbox: true,
         marketTypes: ['spot'],
         spot: true,
@@ -123,6 +124,7 @@ describe('discoverExchanges', () => {
         id: 'beta',
         timeframes: [],
         hasFetchOHLCV: false,
+        hasWatchOHLCV: false,
         sandbox: false,
         // has.swap 但没有方向声明:ccxt 的默认方向是 linear;settle 未知。
         marketTypes: ['linear-unknown'],
@@ -137,6 +139,7 @@ describe('discoverExchanges', () => {
         id: 'gamma',
         timeframes: [],
         hasFetchOHLCV: true,
+        hasWatchOHLCV: false,
         sandbox: false,
         // 构造失败时退到 ccxt unified 的缺省市场(现货),不是空集合。
         marketTypes: ['spot'],
@@ -177,6 +180,7 @@ describe('discoverExchanges', () => {
       id: 'missing',
       timeframes: [],
       hasFetchOHLCV: true,
+      hasWatchOHLCV: false,
       sandbox: false,
       marketTypes: ['spot'],
       spot: true,

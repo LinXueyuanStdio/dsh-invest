@@ -13,7 +13,7 @@ executor 侧的时钟：把 `ClockSchedule` 与 bar、manual 请求变成 tick�
 
 - 一个 clock 一个 timer：`arm()` 与 `stop()` 都先 clear 再设或等。多出来的 timer 会让真实派发与 `nextAt` 脱钩。
 - `at = max(now(), lastAt + 1)`，`lastAt` 只在 `onTick` 成功返回后推进。挪动 `lastAt` 的更新点会同时改变「同一毫秒内两次 tick」与「失败后重试」的语义。
-- busy 只留一个 pending：`cause` / `scheduledAt` 取最后一次折叠，`coalescedCount` / `barCount` 累加，`manual` 直接丢弃，`stopping` 中不派发。
+- busy 只留一个 pending：`cause` / `scheduledAt` 取最后一次折叠，`coalescedCount` / `barCount` 累加，`manual` 也折叠（丢一次「人点了下单」比多跑一个 tick 昂贵），`stopping` 中不派发。
 - `onCoalesced` 每个 busy episode 至多一次，`pendingCount` 是首次折叠时的计数（实现里恒为 1）；合并总数只出现在下一 tick 的 `coalescedCount`。
 - `stop()` 幂等且返回同一个 promise；active tick 结算前 `status` 保持 `running`；`stopped` 是终态，`stopped` / `stopping` 下 `start` 与 `requestTick` 都抛 `stopped`。
 - schedule 校验必须在改状态、arm timer 之前完成；失败只能抛 `invalid-schedule`，状态留 `idle`，不 arm。没有未来时刻的规则同样如此。

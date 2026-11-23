@@ -130,6 +130,10 @@ export interface SchedulerOptions {
    * 的旧代码会让每一拍都对上游发一次注定 400 的请求（用户看到「下载频繁 400」）。
    * 给了这个查询就只保留仍在目录里的；被丢掉的记 `pruned`，不把没下过的部分
    * 冻结成「完成」。
+   *
+   * **实现必须是缓存读**：这个查询在每拍 prepare 的临界路径上，回退到上游
+   * （`listInstruments()`）会让冷启动的第一拍等完整份名录（ccxt 一百多个市场），
+   * 名录还没建时返回 `undefined` 即可 —— 那只是「这一拍不收窄」。
    */
   readonly tradableSymbols?: (
     venue: string,
@@ -147,7 +151,10 @@ export interface SchedulerOptions {
 
 /** 调度器。 */
 export interface Scheduler {
+  /** 跑一拍；已在跑时返回**那一拍**的 promise，不另起一拍。 */
   tick(): Promise<void>;
+  /** 等正在跑的那一拍收尾；空闲时立即返回。 */
+  idle(): Promise<void>;
 }
 
 /** 规划结果：可执行的 Intent、每条的标的、被裁剪过的 Intent。 */
@@ -222,6 +229,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   /** 每个市场下一次可以发请求的时刻（按 minIntervalMs 摊平突发）。 */
   const nextSlotAt = new Map<string, number>();
   let ticking = false;
+  /** 正在跑的那一拍；`idle()` 与重叠的 `tick()` 都等它。 */
+  let inFlight: Promise<void> | undefined;
   /** 每拍的「市场 → 可交易标的」缓存；按 tick 清空。 */
   const tradableByMarket = new Map<string, ReadonlySet<string> | null>();
   /** 跨 tick 的告警去重（重新出现的坏 Intent 不该每 60 秒刷一行）。 */
@@ -766,11 +775,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   }
 
   return {
-    async tick(): Promise<void> {
+    tick(): Promise<void> {
       // 长 tick（按间隔摊平请求）时不要让下一拍叠上来：两拍同时规划同一批
-      // missing 会把同一窗口取两遍。
-      if (ticking) return;
+      // missing 会把同一窗口取两遍。重叠调用返回在跑的那一拍 —— 关闭路径要靠它
+      // 等到写盘收尾（否则停机会和落盘重叠）。
+      if (ticking) return inFlight ?? Promise.resolve();
       ticking = true;
+      inFlight = (async (): Promise<void> => {
       try {
       tradableByMarket.clear();
       const at = Math.trunc(now());
@@ -1007,7 +1018,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       );
       } finally {
         ticking = false;
+        inFlight = undefined;
       }
+      })();
+      return inFlight;
+    },
+    idle(): Promise<void> {
+      return inFlight ?? Promise.resolve();
     },
   };
 }

@@ -21,6 +21,7 @@ const ALLOWED = new Set([
   'shared/log.ts',
   'client/diagnostics.ts',
   'client/components/error-boundary.tsx',
+  'client/executor-session-boundary.tsx',
   'client/styles.ts',
 ]);
 

@@ -102,7 +102,7 @@ vi.mock('@luxalgo/vela/workspace', () => {
       /** `set` 收到的显示选项;涨跌色开关断言用。 */
       sets: [] as unknown[],
       set(feature: string | Record<string, unknown>, value?: unknown): void {
-        this.sets.push(value === undefined ? feature : { [feature]: value });
+        this.sets.push(value === undefined || typeof feature !== 'string' ? feature : { [feature]: value });
       },
       onConfigChanged(callback: () => void): () => void {
         this.changed = callback;
@@ -817,7 +817,7 @@ describe('providers', () => {
       // 挂载时只登记当前图要用的源;搜索用的源不参与首屏。
       expect(vela.registered.map((one) => one.name)).toEqual([]);
       // 设置晚到:后追加的源也走同一个延迟窗口。
-      controller.deferProviders(['extra']);
+      controller.deferProviders?.(['extra']);
       vi.advanceTimersByTime(1_500);
       expect(vela.registered.map((one) => one.name).sort()).toEqual(['extra', 'myapi']);
       controller.destroy();

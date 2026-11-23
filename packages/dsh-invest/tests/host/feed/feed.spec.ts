@@ -8,6 +8,7 @@
  * @module tests/host/feed/feed
  */
 
+import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -969,6 +970,15 @@ describe('标的目录:落盘 + 负缓存', () => {
     expect((read as { symbols: unknown[] }).symbols).toHaveLength(2);
     expect(calls).toBe(2);
     release?.();
+    /*
+     * 后台刷新在 release 之后才落盘；直接 rm 会和它的 rename 竞态（CI 上偶发
+     * ENOTEMPTY）。等目标文件真的出现——rename 之后不会再写任何东西。
+     */
+    const cacheFile = join(root, '.dsh-invest', 'cache', 'symbols', `${encodeURIComponent('binance')}.json`);
+    for (let attempt = 0; attempt < 200 && !existsSync(cacheFile); attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(existsSync(cacheFile)).toBe(true);
     await rm(root, { recursive: true, force: true });
   });
 });

@@ -13,7 +13,7 @@ import { DEFAULT_RISK_LIMITS, DEFAULT_RISK_RULE_CONFIG, type RiskLimits, type Ri
 function input(overrides: {
   limits?: Partial<RiskLimits>;
   killSwitch?: boolean;
-  status?: RiskInput['session']['status'];
+  status?: RiskInput['executorSession']['status'];
   state?: RiskInput['account']['state'];
   notional?: number;
   filled?: number;

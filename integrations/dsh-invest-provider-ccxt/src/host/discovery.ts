@@ -112,6 +112,12 @@ export interface CcxtExchangeInfo {
   readonly timeframes: readonly string[];
   /** ccxt `has.fetchOHLCV` 是否可用(true 或 'emulated' 都算可用)。 */
   readonly hasFetchOHLCV: boolean;
+  /** ccxt `has.watchOHLCV` 是否可用：为 true 时才声明原生 bars 推送。 */
+  readonly hasWatchOHLCV?: boolean;
+  /** ccxt `has.watchTicker`；只有 true 时才出现在 `stream.caps.channels`。 */
+  readonly hasWatchTicker?: boolean;
+  /** ccxt `has.watchTrades`；只有 true 时才出现在 `stream.caps.channels`。 */
+  readonly hasWatchTrades?: boolean;
   /** ccxt `has.sandbox`:能否切 testnet。 */
   readonly sandbox: boolean;
   /**
@@ -177,6 +183,8 @@ function conservativeInfo(id: string): CcxtExchangeInfo {
     id,
     timeframes: [],
     hasFetchOHLCV: true,
+    // 保守默认：不知道就是没有推送，不要为不存在的 WS 建一条永远不 ready 的连接。
+    hasWatchOHLCV: false,
     sandbox: false,
     marketTypes: ['spot'],
     spot: true,
@@ -321,11 +329,43 @@ function staticMarketTypesOf(
 }
 
 /**
+ * Pro 类是否声明了某个 watch 能力。
+ *
+ * `has.watchOHLCV` 只在 `ccxt.pro.<id>` 上，REST 类上那个同名方法只是
+ * `NotSupported` 桩；所以能力探测必须实例化 Pro 类，不能看 REST 类的 `has`。
+ */
+interface ProWatchFlags {
+  readonly watchOHLCV: boolean;
+  readonly watchTicker: boolean;
+  readonly watchTrades: boolean;
+}
+
+function proFlagsOf(Constructor: unknown): ProWatchFlags {
+  const none: ProWatchFlags = { watchOHLCV: false, watchTicker: false, watchTrades: false };
+  if (typeof Constructor !== 'function') return none;
+  try {
+    const instance: unknown = new (Constructor as new (config: { enableRateLimit: boolean }) => unknown)({
+      enableRateLimit: false,
+    });
+    if (!isRecord(instance)) return none;
+    const has = isRecord(instance['has']) ? instance['has'] : {};
+    return {
+      watchOHLCV: hasFlag(has, 'watchOHLCV'),
+      watchTicker: hasFlag(has, 'watchTicker'),
+      watchTrades: hasFlag(has, 'watchTrades'),
+    };
+  } catch {
+    // Pro 类构造失败（缺少可选依赖）按「没有推送」处理，不挡注册。
+    return none;
+  }
+}
+
+/**
  * 用构造函数实例化一个交易所并读它的静态能力。
  *
  * 不调 loadMarkets:构造函数只填元数据,联网发生在 loadMarkets 里。
  */
-function infoOf(id: string, Constructor: unknown): CcxtExchangeInfo {
+function infoOf(id: string, Constructor: unknown, proConstructor?: unknown): CcxtExchangeInfo {
   // 清单里有 id 而表里没有对应导出(版本差异、构建裁剪),按构造失败处理。
   if (typeof Constructor !== 'function') return conservativeInfo(id);
 
@@ -339,6 +379,7 @@ function infoOf(id: string, Constructor: unknown): CcxtExchangeInfo {
     // has 在个别交易所上缺省;缺省当作「没有这项能力」,不是构造失败。
     const has = isRecord(instance['has']) ? instance['has'] : {};
     const options = isRecord(instance['options']) ? instance['options'] : {};
+    const proFlags = proFlagsOf(proConstructor);
     const statics = staticMarketTypesOf(has, options);
     const declared = withCuratedHint(id, statics.types);
     /*
@@ -366,6 +407,9 @@ function infoOf(id: string, Constructor: unknown): CcxtExchangeInfo {
       id,
       timeframes,
       hasFetchOHLCV: hasFlag(has, 'fetchOHLCV'),
+      hasWatchOHLCV: proFlags.watchOHLCV,
+      ...(proFlags.watchTicker ? { hasWatchTicker: true } : {}),
+      ...(proFlags.watchTrades ? { hasWatchTrades: true } : {}),
       sandbox: has['sandbox'] === true,
       marketTypes,
       spot: marketTypes.includes('spot'),
@@ -445,5 +489,7 @@ export async function discoverExchanges(load?: ExchangeListLoader): Promise<read
   const module = await (load ?? loadCcxtExchanges)();
   const namespace = namespaceOf(module) ?? {};
   const ids = normalizedIdsOf(namespace['exchanges']);
-  return ids.map((id) => infoOf(id, namespace[id]));
+  const pro = namespace['pro'];
+  const proTable = typeof pro === 'object' && pro !== null ? pro as Record<string, unknown> : undefined;
+  return ids.map((id) => infoOf(id, namespace[id], proTable?.[id]));
 }

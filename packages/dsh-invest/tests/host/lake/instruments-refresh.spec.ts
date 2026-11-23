@@ -300,7 +300,9 @@ describe('lake instruments on the runtime', () => {
     expect(list).toHaveBeenCalled();
     expect(cacheAt(at).instrumentCount()).toBe(0);
 
-    // 调度器第一拍照常跑：建一条 static Intent 并 tick，取数发生、目录仍未就绪。
+    // 调度器第一拍照常跑：建一条 static Intent —— 路由会立刻 fire-and-forget 踢一拍，
+    // 取数发生、目录仍未就绪。（手动 `runtime.tick()` 会和这一拍重叠，被 in-flight
+    // 守卫直接返回，所以这里等取数这个事实，而不是假设手动那一拍就是第一拍。）
     const res = fakeRes();
     await runtime.handle(fakeReq('POST', '/lake/downloads/static', JSON.stringify({
       venue: 'fake', marketType: 'spot',
@@ -308,8 +310,7 @@ describe('lake instruments on the runtime', () => {
       kinds: ['trade'], tfs: ['5m'], from: NOW - 86_400_000, to: NOW,
     })), res as never, '/lake/downloads/static');
     expect(res.statusCode).toBe(202);
-    await runtime.tick();
-    expect(fetch).toHaveBeenCalled();
+    await waitFor(async () => fetch.mock.calls.length > 0);
     expect(cacheAt(at).instrumentCount()).toBe(0);
 
     // 目录回来之后，后台刷新把索引写好。

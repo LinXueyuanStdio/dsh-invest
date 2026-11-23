@@ -28,3 +28,4 @@
 
 版式不变量（粘滞/视差/只有一根纵向滚动条）与分类覆盖矩阵见
 [`docs/market/13-market-layout.md`](../../docs/market/13-market-layout.md)。
+| US-17e | 打开行情页后读 `/dsh-invest/scenes`；排除 A 股指数主源再读 | 场景包含 `market:global` / `market:a-share-indices` / `detail:news` / `bars:history*`；`mode=auto`；排除后该候选 `excluded=true` 且 `next` 换人；结束时还原 | — |

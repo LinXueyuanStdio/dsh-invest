@@ -142,7 +142,6 @@ export interface SzsePaperExecutor extends TradingExecutor {
   place(intent: OrderIntent, account: TradingAccount): Promise<OrderFill>;
   snapshot(account: TradingAccount): Promise<SzseSnapshot>;
   snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<SzseSnapshot>;
-  snapshotExecutorSession(account: TradingAccount, executorSessionId: string): Promise<SzseSnapshot>;
   readState(executorSessionId: string): unknown;
   restoreState(executorSessionId: string, state: unknown): void;
 }

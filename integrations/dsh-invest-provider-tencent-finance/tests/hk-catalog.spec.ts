@@ -4,13 +4,19 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import type { EgressPort } from 'dsh-invest';
 import { HK_SEED, tencentHkCatalogFacet } from '../src/host/hk-catalog.ts';
 import { tencentManifests } from '../src/shared/manifest.ts';
+
+/** 种子目录不该读上游：出站面被调用就说明实现偷偷发了请求。 */
+const NO_EGRESS: EgressPort = {
+  fetchJson: async () => { throw new Error('hk catalog must not fetch'); },
+};
 
 describe('tencent 港股目录', () => {
   it('投影 hk 前缀的种子列表，且不与 A 股目录共用', async () => {
     const facet = tencentHkCatalogFacet();
-    const rows = await facet.list();
+    const rows = await facet.list('stock', NO_EGRESS);
     expect(rows.length).toBe(HK_SEED.length);
     expect(rows.every((row) => row.ticker.startsWith('hk'))).toBe(true);
     expect(rows.some((row) => row.ticker === 'hk00700')).toBe(true);

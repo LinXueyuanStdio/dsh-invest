@@ -1,6 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { vi } from 'vitest';
-import { vi } from 'vitest';
 import { expect, it } from 'vitest';
 import { registerExecutorUi } from 'dsh-invest-executor-ui';
 import { buildDockViews } from '../src/views.tsx';
@@ -21,7 +20,7 @@ it('renders executor-provided ticket, position, and order cards', () => {
     }),
   ];
   try {
-    const dock = buildDockViews({ t: (key: string) => key, view, ui, onDecide: () => {}, onSubmitTicket: () => {} });
+    const dock = buildDockViews({ t: (key: string) => key, view, ui, onSubmitTicket: () => {} });
     const ticket = renderToStaticMarkup(<>{dock.order}</>);
     expect(ticket).toContain('data-plugin-ui="ticket"');
 
@@ -34,7 +33,7 @@ it('renders executor-provided ticket, position, and order cards', () => {
       PositionCard: () => <div data-plugin-ui="position">plugin position</div>,
     });
     try {
-      expect(renderToStaticMarkup(<>{buildDockViews({ t: (key: string) => key, view, ui: withHk, onDecide: () => {}, onSubmitTicket: () => {} }).positions}</>))
+      expect(renderToStaticMarkup(<>{buildDockViews({ t: (key: string) => key, view, ui: withHk, onSubmitTicket: () => {} }).positions}</>))
         .toContain('data-plugin-ui="position"');
     } finally {
       hkDispose();
@@ -65,7 +64,7 @@ it('renders executor-provided ticket, position, and order cards', () => {
 it('falls back to the generic ticket when no executor component is registered', () => {
   const view = { ...sessionView(), approvals: [] };
   const ui = reduceSessionUi(createSessionUiState({ executorIds: view.executors.map((entry) => entry.executorId) }), { type: 'open' });
-  const dock = buildDockViews({ t: (key: string) => key, view, ui, onDecide: () => {}, onSubmitTicket: () => {} });
+  const dock = buildDockViews({ t: (key: string) => key, view, ui, onSubmitTicket: () => {} });
   expect(renderToStaticMarkup(<>{dock.order}</>)).not.toContain('data-plugin-ui="ticket"');
 });
 
@@ -81,7 +80,7 @@ it('routes a plugin ticket intent through the session-ui ActionCall wrapper', as
   });
   const onSubmitTicket = vi.fn();
   try {
-    const dock = buildDockViews({ t: (key: string) => key, view, ui, onDecide: () => {}, onSubmitTicket });
+    const dock = buildDockViews({ t: (key: string) => key, view, ui, onSubmitTicket });
     const tree = mount(<>{dock.order}</>);
     await flush(() => { (tree.query('[data-plugin-submit]') as HTMLButtonElement).click(); });
     expect(onSubmitTicket).toHaveBeenCalledWith(expect.objectContaining({
@@ -108,7 +107,7 @@ it('passes position close intent back to session-ui instead of submitting inside
     ),
   });
   try {
-    const dock = buildDockViews({ t: (key: string) => key, view, ui, onDecide: () => {}, onSubmitTicket: () => {}, onPositionAction });
+    const dock = buildDockViews({ t: (key: string) => key, view, ui, onSubmitTicket: () => {}, onPositionAction });
     const tree = mount(<>{dock.positions}</>);
     await flush(() => { (tree.query('[data-plugin-close]') as HTMLButtonElement).click(); });
     expect(onPositionAction).toHaveBeenCalledWith(expect.objectContaining({ instrument: '0700.HK' }), 'close');
@@ -124,7 +123,7 @@ it('renders the generic ticket for stock, ETF, and prediction executors', () => 
   for (const kind of ['stock', 'etf', 'prediction'] as const) {
     const action = base.actions.find((entry) => entry.name === 'order.place')!;
     const view = { ...base, actions: [{ ...action, kind, pluginId: `fallback.${kind}` }] };
-    const dock = buildDockViews({ t: (key: string) => key, view, ui: baseUi, onDecide: () => {}, onSubmitTicket: () => {} });
+    const dock = buildDockViews({ t: (key: string) => key, view, ui: baseUi, onSubmitTicket: () => {} });
     expect(dock.orderKind).toBe('ticket');
     expect(renderToStaticMarkup(<>{dock.order}</>)).toContain('data-ticket');
   }

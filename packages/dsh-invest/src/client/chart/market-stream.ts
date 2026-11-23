@@ -26,10 +26,17 @@ import {
   createDataStream,
   hubStreamUrl,
   sharedDataStream,
+  type BookHandler,
+  type BookQuery,
   type DataSocketLike,
   type DataStream,
   type DataStreamOptions,
+  type SeriesErrorHandler,
   type SeriesQuery,
+  type TickerHandler,
+  type TickerQuery,
+  type TradeHandler,
+  type TradeQuery,
 } from '../data-stream.ts';
 
 export type MarketSocketLike = DataSocketLike;
@@ -50,6 +57,17 @@ export interface MarketStream {
     onBar: (bar: OHLCV) => void,
     onError?: (code: string, message: string) => void,
   ): () => void;
+  /**
+   * 订阅一份盘口快照；与 K 线共用页面连接与 Hub 的 `orderbook` 通道。
+   * @param query - 标的；周期不属于盘口身份。
+   * @param onBook - 每次完整快照。
+   * @param onError - 宿主明确拒绝这条订阅时调用一次。
+   */
+  subscribeBook(query: BookQuery, onBook: BookHandler, onError?: SeriesErrorHandler): () => void;
+  /** 订阅实时报价；与 K 线共用页面连接与 Hub 的 `ticker` 通道。 */
+  subscribeTicker(query: TickerQuery, onTicker: TickerHandler, onError?: SeriesErrorHandler): () => void;
+  /** 订阅逐笔成交；与 K 线共用页面连接与 Hub 的 `trades` 通道。 */
+  subscribeTrades(query: TradeQuery, onTrade: TradeHandler, onError?: SeriesErrorHandler): () => void;
   /** 连接状态变化;立即回调一次当前值。 */
   onStatus(callback: (connected: boolean) => void): () => void;
   /** 此刻连接是否打开。 */
@@ -83,6 +101,36 @@ function facadeOf(resolve: () => DataStream, onRelease: () => void): MarketStrea
       const off = resolve().subscribeSeries(query, onBar, onError);
       const stop = (): void => {
         // 只退一次；真正要调的是底层的退订，不是这个包装函数自己。
+        if (!subscriptions.delete(stop)) return;
+        off();
+      };
+      subscriptions.add(stop);
+      return stop;
+    },
+    subscribeBook(query, onBook, onError) {
+      if (disposed) return () => {};
+      const off = resolve().subscribeBook(query, onBook, onError);
+      const stop = (): void => {
+        if (!subscriptions.delete(stop)) return;
+        off();
+      };
+      subscriptions.add(stop);
+      return stop;
+    },
+    subscribeTicker(query, onTicker, onError) {
+      if (disposed) return () => {};
+      const off = resolve().subscribeTicker(query, onTicker, onError);
+      const stop = (): void => {
+        if (!subscriptions.delete(stop)) return;
+        off();
+      };
+      subscriptions.add(stop);
+      return stop;
+    },
+    subscribeTrades(query, onTrade, onError) {
+      if (disposed) return () => {};
+      const off = resolve().subscribeTrades(query, onTrade, onError);
+      const stop = (): void => {
         if (!subscriptions.delete(stop)) return;
         off();
       };

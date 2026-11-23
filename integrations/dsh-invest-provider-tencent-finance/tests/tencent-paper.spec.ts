@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ExecutorScope, OrderIntent, PaperBar, TradingAccount } from 'dsh-invest';
+import type { TencentPaperExecutor } from '../src/host/tencent-paper.ts';
 import { tencentManifests } from '../src/shared/manifest.ts';
 
 const T0 = 1_700_000_000_000;
@@ -46,9 +47,17 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   } as OrderIntent;
 }
 
-function paperOf(venue: string, market: string, scopeValue: ExecutorScope) {
+/**
+ * 从 manifest 投影出一个 paper 执行器。
+ *
+ * `ExecutionFacet.createIn` 的声明类型是基类 `TradingExecutor`（核心只认识那一面：
+ * `place` 返回 `unknown`，快照/账本方法可选），而本包的切面永交给
+ * `createTencentPaperExecutor` —— 所以这里收窄回它自己的类型，用例才能读
+ * `feeNotional` / `realizedPnl` 与账本方法，而不必对每个返回值逐个断言形状。
+ */
+function paperOf(venue: string, market: string, scopeValue: ExecutorScope): TencentPaperExecutor {
   const manifest = tencentManifests().find((one) => one.id === venue);
-  return manifest!.facets.execution!.createIn!('paper', market, scopeValue);
+  return manifest!.facets.execution!.createIn!('paper', market, scopeValue) as TencentPaperExecutor;
 }
 
 describe('Tencent paper 执行器', () => {
@@ -159,7 +168,9 @@ describe('Tencent paper 执行器', () => {
   it('ETF 与 A 股共用股票行情，但有独立执行器', async () => {
     const ex = paperOf('tencent', 'etf', scope({ 'stock:sh510050': 3 }));
     const fill = await ex.place(intent({ instrumentId: 'sh510050', referencePrice: 3 }), account());
-    expect(fill.id).toBeUndefined();
+    // 立即成交返回 `OrderFill`（`fillId`），不是挂单 `RestingOrder`。
+    expect(fill.fillId).toBeDefined();
+    expect('id' in fill).toBe(false);
     expect(fill.price).toBe(3);
     expect(ex.id).toBe('paper:tencent:etf');
   });

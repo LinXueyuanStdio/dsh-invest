@@ -24,6 +24,14 @@ export interface ManifestLiveOptions {
    */
   /** 订阅所属工作区；Hub 用它选代理。 */
   readonly workspace?: string;
+  /**
+   * Hub 明确拒绝时退回的轮询源。
+   *
+   * `connect` 失败（交易所没有 WS、代理不可用、首帧就报错）不能把 bars 变成
+   * 永久空白；这里退到宿主已有的 `createLiveBars` 轮询，消费者只看到 transport
+   * 从 websocket 变成 polling。
+   */
+  readonly fallback?: Pick<LiveBars, 'subscribe'>;
   readonly warn?: (message: string) => void;
 }
 
@@ -58,6 +66,7 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
       let transport: LiveTransport = 'connecting';
       let stopped = false;
       let subscription: OpenData | undefined;
+      let fallbackSub: { stop(): void } | undefined;
       const controller = new AbortController();
       const sink: TopicSink<unknown> = {
         push: (payload) => {
@@ -87,14 +96,18 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
         }
         if (!result.ok) {
           transport = 'polling';
-          warn?.(`${query.venue}/${query.ticker} 的 Hub 流不可用(${result.code}: ${result.message}),盯盘继续走轮询`);
+          warn?.(`${query.venue}/${query.ticker} 的 Hub 流不可用(${result.code}: ${result.message}),改走轮询`);
+          // 没有 fallback 时只能保持「空轮询」；生产装配总会给一个。
+          fallbackSub = options.fallback?.subscribe(query, onBar);
           return;
         }
         subscription = result.data;
         transport = 'websocket';
       }).catch((error: unknown) => {
+        if (stopped) return;
         transport = 'polling';
-        warn?.(`${query.venue}/${query.ticker} 的 Hub 流不可用(${String(error)}),盯盘继续走轮询`);
+        fallbackSub = options.fallback?.subscribe(query, onBar);
+        warn?.(`${query.venue}/${query.ticker} 的 Hub 流不可用(${String(error)}),改走轮询`);
       });
       const handle = {
         query,
@@ -107,6 +120,7 @@ export function createManifestLive(options: ManifestLiveOptions): LiveBars {
           // 一个没人持有的 Hub 订阅。
           controller.abort();
           void subscription?.stop();
+          fallbackSub?.stop();
         },
       };
       subs.set(key, { query: { venue: query.venue, ticker: query.ticker, timeframe: query.timeframe }, transport: () => transport, stop: handle.stop });

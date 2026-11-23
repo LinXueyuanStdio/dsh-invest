@@ -152,6 +152,61 @@ describe('createDataStream：一条 socket 两种订阅', () => {
     stream.dispose();
   });
 
+  it('subscribeBook 发 orderbook 通道；快照只走 onBook，盘口状态不改页面 connected', () => {
+    const sockets: FakeSocket[] = [];
+    const stream = createDataStream({ url: () => 'ws://x/stream', WebSocketImpl: fakeSocketFactory(sockets) });
+    const books: unknown[] = [];
+    stream.subscribeBook({ venue: 'binance', ticker: 'BTCUSDT', depth: 5 }, (book) => books.push(book));
+    const socket = only(sockets);
+    socket.open();
+    expect(stream.connected).toBe(true);
+
+    const frame = socket.framesOf('subscribe')[0]!;
+    expect(frame).toMatchObject({
+      op: 'subscribe',
+      venue: 'binance',
+      symbol: 'BTCUSDT',
+      timeframe: '1m',
+      channel: 'orderbook',
+      depth: 5,
+    });
+    const id = frame['id'] as string;
+    socket.receive({ op: 'frame', id, payload: { bids: [{ price: 1, volume: 2 }], asks: [{ price: 3, volume: 4 }] } });
+    expect(books).toEqual([{ bids: [{ price: 1, volume: 2 }], asks: [{ price: 3, volume: 4 }] }]);
+
+    // 盘口的 retrying 只属于它自己的 slot；页面级 connected 不能被它拉下来。
+    socket.receive({ op: 'status', id, state: 'retrying' });
+    expect(stream.connected).toBe(true);
+    stream.dispose();
+  });
+
+  it('subscribeTicker / subscribeTrades 发对应通道，帧按类型分流', () => {
+    const sockets: FakeSocket[] = [];
+    const stream = createDataStream({ url: () => 'ws://x/stream', WebSocketImpl: fakeSocketFactory(sockets) });
+    const tickers: unknown[] = [];
+    const trades: unknown[] = [];
+    stream.subscribeTicker({ venue: 'binance', ticker: 'BTCUSDT' }, (ticker) => tickers.push(ticker));
+    stream.subscribeTrades({ venue: 'binance', ticker: 'BTCUSDT' }, (trade) => trades.push(trade));
+    const socket = only(sockets);
+    socket.open();
+
+    const frames = socket.framesOf('subscribe');
+    const tickerFrame = frames.find((one) => one['channel'] === 'ticker')!;
+    const tradeFrame = frames.find((one) => one['channel'] === 'trades')!;
+    expect(tickerFrame).toMatchObject({ symbol: 'BTCUSDT', timeframe: '1m' });
+    expect(tradeFrame).toMatchObject({ symbol: 'BTCUSDT', timeframe: '1m' });
+
+    socket.receive({ op: 'frame', id: tickerFrame['id'], payload: { last: 100, bid: 99, ask: 101, timestamp: 1 } });
+    socket.receive({ op: 'frame', id: tradeFrame['id'], payload: { id: 't1', price: 100, amount: 2, side: 'buy', timestamp: 1 } });
+    expect(tickers).toEqual([{ last: 100, bid: 99, ask: 101, timestamp: 1 }]);
+    expect(trades).toEqual([{ id: 't1', price: 100, amount: 2, side: 'buy', timestamp: 1 }]);
+
+    // 非 bars 订阅的状态不能把页面 connected 拉下来。
+    socket.receive({ op: 'status', id: tickerFrame['id'], state: 'retrying' });
+    expect(stream.connected).toBe(true);
+    stream.dispose();
+  });
+
   it('dataset 订阅帧带 kind/dataset/params；series 帧保持 Hub 的旧形状（不带 kind）', () => {
     const sockets: FakeSocket[] = [];
     const stream = createDataStream({ url: () => 'ws://x/stream', WebSocketImpl: fakeSocketFactory(sockets) });

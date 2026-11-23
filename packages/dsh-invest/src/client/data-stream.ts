@@ -28,6 +28,8 @@
 import type { OHLCV } from '@luxalgo/vela';
 import type { ContractSpec, MarketFamily } from '../shared/invest/identity.ts';
 import type { DatasetEvent } from '../shared/invest/dataset.ts';
+import type { DepthSnapshot } from '../shared/detail.ts';
+import type { StreamTicker, StreamTrade } from '../shared/invest/stream.ts';
 import { timeframeOfVela } from '../shared/invest/timeframe.ts';
 import type { Timeframe } from '../shared/invest/timeframe.ts';
 import { dataError, type DataError, type DataErrorCode } from '../shared/market/result.ts';
@@ -63,6 +65,27 @@ export interface SeriesQuery {
   readonly contract?: ContractSpec;
 }
 
+/** 非 bars 推送（盘口/报价/成交）的公共查询；周期不属于它们的订阅身份。 */
+export interface PushQuery {
+  readonly venue: string;
+  readonly ticker: string;
+  /** 交易时段；缺省 = `regular`。 */
+  readonly session?: 'regular' | 'extended';
+  readonly family?: MarketFamily;
+  readonly contract?: ContractSpec;
+}
+
+/** 一次盘口订阅的查询。 */
+export interface BookQuery extends PushQuery {
+  /** 盘口档数；宿主按源的实际能力处理，缺省由源决定。 */
+  readonly depth?: number;
+}
+
+/** 一次实时报价订阅的查询。 */
+export type TickerQuery = PushQuery;
+/** 一次逐笔成交订阅的查询。 */
+export type TradeQuery = PushQuery;
+
 /** 一条 dataset 订阅的句柄：`stop` 之后句柄失效，`refresh` 不再发帧。 */
 export interface DatasetStreamHandle {
   /** 退订（发 `unsubscribe`）；幂等。 */
@@ -82,6 +105,12 @@ export interface DatasetStreamHandle {
 
 /** 行情帧的处理器：每根形成中/刚收盘的 K 线（epoch ms，与宿主一致）。 */
 export type SeriesBarHandler = (bar: OHLCV) => void;
+/** 盘口快照的处理器：每次都是完整五档（源的档数不足时数组更短，不补 0）。 */
+export type BookHandler = (book: DepthSnapshot) => void;
+/** 实时报价的处理器。 */
+export type TickerHandler = (ticker: StreamTicker) => void;
+/** 逐笔成交的处理器：一次一笔。 */
+export type TradeHandler = (trade: StreamTrade) => void;
 
 /**
  * 行情订阅被宿主明确拒绝时调用一次。
@@ -107,6 +136,30 @@ export interface DataStream {
    * @returns 退订函数。
    */
   subscribeSeries(query: SeriesQuery, onBar: SeriesBarHandler, onError?: SeriesErrorHandler): () => void;
+  /**
+   * 订阅一份盘口快照；与 K 线共用同一条页面连接与 Hub 的 `orderbook` 通道。
+   * @param query - 标的（周期由宿主归一，不进订阅身份）。
+   * @param onBook - 每次完整快照；不是增量。
+   * @param onError - 宿主明确拒绝这条订阅时调用一次。
+   * @returns 退订函数。
+   */
+  subscribeBook(query: BookQuery, onBook: BookHandler, onError?: SeriesErrorHandler): () => void;
+  /**
+   * 订阅实时报价；与 K 线共用同一条页面连接与 Hub 的 `ticker` 通道。
+   * @param query - 标的。
+   * @param onTicker - 每次上游报价快照。
+   * @param onError - 宿主明确拒绝这条订阅时调用一次。
+   * @returns 退订函数。
+   */
+  subscribeTicker(query: TickerQuery, onTicker: TickerHandler, onError?: SeriesErrorHandler): () => void;
+  /**
+   * 订阅逐笔成交；与 K 线共用同一条页面连接与 Hub 的 `trades` 通道。
+   * @param query - 标的。
+   * @param onTrade - 每笔成交（源一次回多笔时逐笔回调）。
+   * @param onError - 宿主明确拒绝这条订阅时调用一次。
+   * @returns 退订函数。
+   */
+  subscribeTrades(query: TradeQuery, onTrade: TradeHandler, onError?: SeriesErrorHandler): () => void;
   /**
    * 订阅一份 dataset;返回可以 `stop` / `refresh` 的句柄。
    * @param dataset - `<plugin>:<local>` 形状的 dataset id。
@@ -170,6 +223,30 @@ interface SeriesSub extends SubBase {
   readonly onError: SeriesErrorHandler | undefined;
 }
 
+/** 一条盘口订阅；与 K 线共用页面连接，但帧形状与状态语义不同。 */
+interface BookSub extends SubBase {
+  readonly kind: 'book';
+  readonly query: BookQuery;
+  readonly onBook: BookHandler;
+  readonly onError: SeriesErrorHandler | undefined;
+}
+
+/** 一条实时报价订阅。 */
+interface TickerSub extends SubBase {
+  readonly kind: 'ticker';
+  readonly query: TickerQuery;
+  readonly onTicker: TickerHandler;
+  readonly onError: SeriesErrorHandler | undefined;
+}
+
+/** 一条逐笔成交订阅。 */
+interface TradeSub extends SubBase {
+  readonly kind: 'trades';
+  readonly query: TradeQuery;
+  readonly onTrade: TradeHandler;
+  readonly onError: SeriesErrorHandler | undefined;
+}
+
 /** 一条 dataset 订阅。 */
 interface DatasetSub extends SubBase {
   readonly kind: 'dataset';
@@ -183,7 +260,7 @@ interface DatasetSub extends SubBase {
 }
 
 /** 一条内部订阅。 */
-type Sub = SeriesSub | DatasetSub;
+type Sub = SeriesSub | BookSub | TickerSub | TradeSub | DatasetSub;
 
 /** dataset 错误码的合法集合（`DataErrorCode` 的运行时投影）。 */
 const DATASET_ERROR_CODES: readonly DataErrorCode[] = [
@@ -322,6 +399,37 @@ export function createDataStream(options: DataStreamOptions): DataStream {
         ...(sub.params === undefined ? {} : { params: sub.params }),
       };
     }
+    if (sub.kind === 'book') {
+      /*
+       * 周期仍要发（Hub 的 subscribe 帧形状对两种通道统一），但盘口身份不含周期；
+       * 宿主会把非 bars 折成同一档，所以这里固定 `1m`，不让图表周期把 topic 拆开。
+       */
+      return {
+        op: 'subscribe',
+        id,
+        venue: sub.query.venue,
+        family: sub.query.family ?? 'spot',
+        ...(sub.query.contract === undefined ? {} : { contract: sub.query.contract }),
+        symbol: sub.query.ticker,
+        timeframe: '1m',
+        channel: 'orderbook',
+        ...(sub.query.depth === undefined ? {} : { depth: sub.query.depth }),
+        ...(sub.query.session === undefined ? {} : { session: sub.query.session }),
+      };
+    }
+    if (sub.kind === 'ticker' || sub.kind === 'trades') {
+      return {
+        op: 'subscribe',
+        id,
+        venue: sub.query.venue,
+        family: sub.query.family ?? 'spot',
+        ...(sub.query.contract === undefined ? {} : { contract: sub.query.contract }),
+        symbol: sub.query.ticker,
+        timeframe: '1m',
+        channel: sub.kind,
+        ...(sub.query.session === undefined ? {} : { session: sub.query.session }),
+      };
+    }
     const timeframe = timeframeOfVela(sub.query.timeframe as Timeframe);
     return {
       op: 'subscribe',
@@ -374,6 +482,18 @@ export function createDataStream(options: DataStreamOptions): DataStream {
       }
       const payload = frame['payload'];
       if (typeof payload !== 'object' || payload === null) return;
+      if (sub.kind === 'book') {
+        sub.onBook(payload as DepthSnapshot);
+        return;
+      }
+      if (sub.kind === 'ticker') {
+        sub.onTicker(payload as StreamTicker);
+        return;
+      }
+      if (sub.kind === 'trades') {
+        sub.onTrade(payload as StreamTrade);
+        return;
+      }
       sub.onBar({ ...(payload as OHLCV) });
       return;
     }
@@ -395,6 +515,11 @@ export function createDataStream(options: DataStreamOptions): DataStream {
         setDatasetStatus(sub, state);
         return;
       }
+      /*
+       * 盘口/报价/成交各有自己的 slot（connKey 按通道分开），它们的 retrying
+       * 不代表图表上游断了。页面级 `connected` 只由 bars 订阅驱动。
+       */
+      if (sub.kind !== 'market') return;
       /*
        * 行情的 status 是页面级的：`connected` 与 `status` 都由它驱动，图表靠它
        * 决定是否回退轮询。同一条 socket 上只有它允许触发页面状态变化。
@@ -525,6 +650,24 @@ export function createDataStream(options: DataStreamOptions): DataStream {
       if (disposed) return () => {};
       const id = `m${++lastId}`;
       addSub(id, { kind: 'market', query, onBar, onError, attempts: 0 });
+      return () => unsubscribe(id);
+    },
+    subscribeBook(query, onBook, onError) {
+      if (disposed) return () => {};
+      const id = `m${++lastId}`;
+      addSub(id, { kind: 'book', query, onBook, onError, attempts: 0 });
+      return () => unsubscribe(id);
+    },
+    subscribeTicker(query, onTicker, onError) {
+      if (disposed) return () => {};
+      const id = `m${++lastId}`;
+      addSub(id, { kind: 'ticker', query, onTicker, onError, attempts: 0 });
+      return () => unsubscribe(id);
+    },
+    subscribeTrades(query, onTrade, onError) {
+      if (disposed) return () => {};
+      const id = `m${++lastId}`;
+      addSub(id, { kind: 'trades', query, onTrade, onError, attempts: 0 });
       return () => unsubscribe(id);
     },
     subscribeDataset(dataset, params, onData, onError) {

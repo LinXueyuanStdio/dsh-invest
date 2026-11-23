@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatRow } from '../src/ChatView.tsx';
-import { buildTurnFolds, foldCategoryOfKind, reduceFoldState, shouldDeferAutoFold, stableGroupKeys } from '../src/chat-fold.ts';
+import { buildTurnFolds, foldCategoryOfKind, isGroupOpen, reduceFoldState, shouldDeferAutoFold, stableGroupKeys } from '../src/chat-fold.ts';
 
 const row = (id: string, kind: ChatRow['kind'] = 'system', turnKey?: string, priority: ChatRow['priority'] = 'low'): ChatRow => ({
   id, kind, priority, time: 1, title: id, ...(turnKey === undefined ? {} : { turnKey }),
@@ -39,8 +39,16 @@ describe('chat fold model', () => {
     expect(shouldDeferAutoFold(document.body, root)).toBe(false);
   });
 
+  it('opens a running turn group by default and closes it once the turn closed', () => {
+    const empty = { turns: {}, groups: {} };
+    expect(isGroupOpen(empty, 'g', false)).toBe(true);
+    expect(isGroupOpen(empty, 'g', true)).toBe(false);
+    expect(isGroupOpen({ turns: {}, groups: { g: true } }, 'g', true)).toBe(true);
+    expect(isGroupOpen({ turns: {}, groups: { g: false } }, 'g', false)).toBe(false);
+  });
+
   it('maps node kinds to non-duplicated UI categories', () => {
-    expect(foldCategoryOfKind('step')).toBe('agent');
+    expect(foldCategoryOfKind('step')).toBe('executor');
     expect(foldCategoryOfKind('action')).toBe('agent');
     expect(foldCategoryOfKind('order')).toBe('order');
     expect(foldCategoryOfKind('fill')).toBe('fill');

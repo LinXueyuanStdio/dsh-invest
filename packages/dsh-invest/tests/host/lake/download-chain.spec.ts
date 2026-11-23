@@ -10,6 +10,10 @@
  *
  * 判据不是「接口回 200」，而是：驱动只被调一次、tail 里没有重复 bar、任务真的结算成
  * done。修之前这三种场景都会每拍重取同一根。
+ *
+ * 建完 Intent 路由会 fire-and-forget 踢一拍调度器，而 `tick()` 的 in-flight 守卫让
+ * 重叠的调用直接返回 —— 所以这里不假设「手动那一拍就是第一次取数」，而是等任务自己
+ * 结算成 done（见 {@link waitForSettled}），再空转几拍验证不重取。
  */
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -176,6 +180,36 @@ async function intentView(lake: LakeRuntime, id: string): Promise<Record<string,
   return jsonOf(res)['intent'] as Record<string, unknown>;
 }
 
+/**
+ * 等「建完 Intent 后路由踢的那一拍」跑完。
+ *
+ * 路由在 202 回执里 fire-and-forget 踢一拍调度器（`routes.ts` 的 `kickScheduler`），
+ * 于是测试再手动 `await lake.tick()` 时多半会和它重叠 —— 而 `tick()` 的 in-flight
+ * 守卫会让重叠的调用直接返回，手动那一拍什么都没做。判据改成等任务自己结算成
+ * `done`：结算写在那一拍的最后，看到它就知道取数、落盘、尝试都写完了。
+ */
+async function waitForSettled(lake: LakeRuntime, id: string, budgetMs = 5_000): Promise<void> {
+  const deadline = Date.now() + budgetMs;
+  while (Date.now() < deadline) {
+    if ((await intentView(lake, id))['state'] === 'done') return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(`waitForSettled 超时（${budgetMs}ms）`);
+}
+
+/**
+ * 空转几拍：已经追平的 Intent 不该再取数。
+ *
+ * 每次先让出一个宏任务 —— 路由踢的那一拍在写完结算后只剩同步收尾，宏任务一定在它
+ * 之后被调度，这样后面这几拍才是真的跑了一拍，而不是又撞上 in-flight 守卫。
+ */
+async function tickIdle(lake: LakeRuntime, times = 2): Promise<void> {
+  for (let index = 0; index < times; index += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await lake.tick();
+  }
+}
+
 async function seriesSegments(
   lake: LakeRuntime,
   intentId: string,
@@ -224,12 +258,13 @@ describe('下载链路（静态端到端）', () => {
     expect(created.status).toBe(202);
     const id = (jsonOf(created)['intent'] as { id: string }).id;
 
-    await lake.tick();
+    // 不用手动踢：路由建完 Intent 就踢了一拍，等它自己结算完。
+    await waitForSettled(lake, id);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ from: T0, to: T0 + 5 * MINUTE });
 
-    await lake.tick();
-    await lake.tick();
+    // 再空转两拍：已追平的 Intent 不该重取。
+    await tickIdle(lake);
     expect(calls).toHaveLength(1);
 
     const key: SeriesKey = { venue: 'fake', marketType: 'crypto', symbol: 'AAA', kind: 'trade', tf: '1m' };
@@ -284,7 +319,7 @@ describe('下载链路（静态端到端）', () => {
     expect(created.status).toBe(202);
     const id = (jsonOf(created)['intent'] as { id: string }).id;
 
-    await lake.tick();
+    await waitForSettled(lake, id);
     const windows = calls
       .map((request) => [request.from, request.to])
       .sort((left, right) => (left[0]! - right[0]!) || (left[1]! - right[1]!));
@@ -293,8 +328,7 @@ describe('下载链路（静态端到端）', () => {
       [T0 + 10.5 * HOUR, T0 + 10.5 * HOUR],
     ]);
 
-    await lake.tick();
-    await lake.tick();
+    await tickIdle(lake);
     expect(calls).toHaveLength(2);
 
     const key: SeriesKey = { venue: 'fake', marketType: 'stock', symbol: 'AAA', kind: 'trade', tf: '15m' };
@@ -343,13 +377,12 @@ describe('下载链路（静态端到端）', () => {
     expect(created.status).toBe(202);
     const id = (jsonOf(created)['intent'] as { id: string }).id;
 
-    await lake.tick();
+    await waitForSettled(lake, id);
     expect(calls).toHaveLength(1);
     // lastClosedBar = T0+2m；起点向下取整到 T0，而不是原样带着 30 秒。
     expect(calls[0]).toMatchObject({ from: T0, to: T0 + 2 * MINUTE });
 
-    await lake.tick();
-    await lake.tick();
+    await tickIdle(lake);
     expect(calls).toHaveLength(1);
 
     const view = await intentView(lake, id);

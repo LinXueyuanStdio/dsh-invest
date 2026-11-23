@@ -41,6 +41,8 @@ export interface SlotOptions {
   readonly readyTimeoutMs?: number;
   /** 核心提供的 WebSocket 工厂；原样透传给 `connect(init)`。 */
   readonly openSocket?: (url: string, opts?: { readonly workspace?: string }) => Promise<ConnectionSocket> | ConnectionSocket;
+  /** 按工作区解析代理 URL；原样透传给 `connect(init)`（给自己建 WS 的驱动）。 */
+  readonly proxyFor?: (workspace?: string) => Promise<string | undefined> | string | undefined;
 }
 
 /** slot 表。 */
@@ -137,6 +139,8 @@ export function createSlotTable(options: SlotOptions): SlotTable {
 
   const open = async (venue: string, connKey: string, specs: readonly StreamSpec[], slotKey: string): Promise<Slot> => {
     const controller = new AbortController();
+    const workspace = specs[0]?.workspace;
+    const proxyUrl = options.proxyFor === undefined ? undefined : await options.proxyFor(workspace);
     const driver = await options.connect({
       venue,
       connKey,
@@ -146,6 +150,7 @@ export function createSlotTable(options: SlotOptions): SlotTable {
       ...(options.openSocket === undefined ? {} : {
         openSocket: (url: string) => options.openSocket!(url, { workspace: specs[0]?.workspace }),
       }),
+      ...(proxyUrl === undefined || proxyUrl === '' ? {} : { proxyUrl }),
     });
     await waitReady(driver, controller);
     return { key: slotKey, venue, connKey, driver, controller, specs: new Map(), refs: 0, closing: false };
