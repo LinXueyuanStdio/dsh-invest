@@ -264,6 +264,7 @@ export const DICT_EN = {
   'executor.actions.events.count': '{count}',
   'executor.actions.events.empty': 'No events in this executor session',
   'executor.actions.events.contextRangeEmpty': 'No events in the selected range',
+  'executor.actions.events.jump': 'Open in action events',
   'executor.actions.events.contextEmpty': 'No events in this executor session',
   'executor.actions.events.actionEmpty': 'No calls for this action in the selected range',
   'executor.actions.events.rangeEmpty': 'No calls in the selected range',

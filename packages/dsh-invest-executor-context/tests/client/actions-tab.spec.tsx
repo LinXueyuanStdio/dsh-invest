@@ -102,6 +102,7 @@ describe('动作页签', () => {
     expect(tree.queryAll('[data-session-event]').length).toBeGreaterThan(0);
     expect(tree.queryAll('[data-donut]')).toHaveLength(4);
     expect(tree.query('[data-donut="耗时统计"]')).not.toBeNull();
+    expect(tree.queryAll('[data-latency-buckets] i')).toHaveLength(16);
     expect(tree.text()).toContain('数据统计');
     expect(tree.text()).toContain('上下文事件');
     expect(tree.query('[data-catalog-group]')).toBeNull();
@@ -285,6 +286,18 @@ describe('动作页签', () => {
     await settle();
     expect(tree.queryAll('[data-catalog-row]')).toHaveLength(0);
     expect(tree.text()).toContain('没有匹配的动作');
+    tree.unmount();
+  });
+
+  it('上下文事件的动作行可定位到动作事件', async () => {
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    const jump = tree.query('[data-context-jump="order.place"]') as HTMLElement;
+    await click(jump);
+    await settle();
+    expect(tree.query('[data-action-filter-clear]')).not.toBeNull();
+    expect(tree.queryAll('[data-section="actions-events"] [data-trace]').every((row) => row.getAttribute('data-trace') === 'order.place')).toBe(true);
     tree.unmount();
   });
 

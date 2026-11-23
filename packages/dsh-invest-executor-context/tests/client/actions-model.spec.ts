@@ -10,6 +10,7 @@ import {
   callCountsOf,
   filterCatalog,
   filterTraces,
+  latencyBucketsOf,
   latencySlicesOf,
   matchesSessionEvent,
   schemaParamsOf,
@@ -109,6 +110,19 @@ describe('actions model', () => {
     expect(events.filter((event) => matchesSessionEvent(event, 'actions')).every((event) => event.kind === 'action')).toBe(true);
     expect(events.filter((event) => matchesSessionEvent(event, 'trade')).every((event) => ['order', 'fill', 'risk', 'venue'].includes(event.kind))).toBe(true);
     expect(events.filter((event) => matchesSessionEvent(event, 'system')).every((event) => ['session', 'error', 'reconcile'].includes(event.kind))).toBe(true);
+  });
+
+  test('latency buckets cover all calls on the time axis', () => {
+    const base = { action: 'a', meta: false, argKeys: [], ms: 2, outcome: 'ok' as const };
+    const traces = [
+      { ...base, at: 0 },
+      { ...base, at: 500 },
+      { ...base, at: 1_000 },
+    ];
+    const buckets = latencyBucketsOf(traces, 4);
+    expect(buckets).toHaveLength(4);
+    expect(buckets.reduce((sum, bucket) => sum + bucket.calls, 0)).toBe(3);
+    expect(buckets.reduce((sum, bucket) => sum + bucket.totalMs, 0)).toBe(6);
   });
 
   test('catalog sort uses call counts and name tiebreak', () => {

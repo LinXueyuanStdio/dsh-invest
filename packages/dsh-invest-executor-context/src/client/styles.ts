@@ -1048,7 +1048,12 @@ export const DYNAMICS_CSS = `
   border-radius: 5px;
   padding: 5px 4px;
 }
+.dsh-invest-executor-context-act-session-event[data-context-jump] { cursor: pointer; }
 .dsh-invest-executor-context-act-session-event:hover { background: var(--ctx-bg-2); }
+.dsh-invest-executor-context-act-session-jump {
+  color: var(--act-warn);
+  font-size: 10px;
+}
 .dsh-invest-executor-context-act-session-event:focus-visible {
   outline: 2px solid var(--act-warn);
   outline-offset: -2px;
@@ -1111,6 +1116,23 @@ export const DYNAMICS_CSS = `
   box-shadow: inset 2px 0 0 var(--act-warn);
 }
 .dsh-invest-executor-context-act-pie-block { position: relative; }
+.dsh-invest-executor-context-act-latency-buckets {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  height: 16px;
+  padding-top: 3px;
+}
+.dsh-invest-executor-context-act-latency-buckets i {
+  flex: 0 0 3px;
+  border-radius: 1px 1px 0 0;
+  background: var(--act-good);
+  opacity: 0.58;
+}
+.dsh-invest-executor-context-act-latency-buckets i[data-empty="true"] {
+  height: 1px !important;
+  background: var(--ctx-line-soft);
+}
 .dsh-invest-executor-context-act-latency-span {
   color: var(--act-dim);
   font-family: var(--act-mono);

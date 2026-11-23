@@ -25,6 +25,7 @@ import {
   actionStatsOf,
   callCountsOf,
   composeActionGroups,
+  latencyBucketsOf,
   filterCatalog,
   sortCatalog,
   filterTraces,
@@ -748,6 +749,8 @@ function LatencyCard({
 }): ReactElement {
   const stats = useMemo(() => traceStatsOf(traces), [traces]);
   const slices = useMemo(() => latencySlicesOf(traces, 6, sort), [traces, sort]);
+  const buckets = useMemo(() => latencyBucketsOf(traces), [traces]);
+  const maxCalls = buckets.reduce((max, bucket) => Math.max(max, bucket.calls), 1);
   const actionColors = useMemo(() => sliceColorsOf([...new Set(traces.map((trace) => trace.action)), 'other']), [traces]);
   const colorOf = (action: string): string => actionColors.get(action === '' ? 'other' : action) ?? sliceColorOf(action === '' ? 'other' : action);
   const totalMs = slices.reduce((sum, slice) => sum + slice.totalMs, 0);
@@ -806,9 +809,21 @@ function LatencyCard({
             size={108}
             selectedKey={selected === null ? null : selected === '' ? 'other' : selected}
             footer={traces.length === 0 ? undefined : (
-              <div className="dsh-invest-executor-context-act-latency-span">
-                {formatTime(Math.min(...traces.map((trace) => trace.at)), locale)} – {formatTime(Math.max(...traces.map((trace) => trace.at)), locale)}
-              </div>
+              <>
+                <div className="dsh-invest-executor-context-act-latency-buckets" data-latency-buckets aria-hidden="true">
+                  {buckets.map((bucket, index) => (
+                    <i
+                      key={index}
+                      data-empty={bucket.calls === 0}
+                      style={{ height: `${Math.max(6, Math.round(bucket.calls / maxCalls * 100))}%` }}
+                      title={`${formatTime(bucket.start, locale)} · ${bucket.calls}`}
+                    />
+                  ))}
+                </div>
+                <div className="dsh-invest-executor-context-act-latency-span">
+                  {formatTime(Math.min(...traces.map((trace) => trace.at)), locale)} – {formatTime(Math.max(...traces.map((trace) => trace.at)), locale)}
+                </div>
+              </>
             )}
             onHoverKey={(key) => onHoverAction(key === null || key === 'other' ? null : key)}
             onPickKey={(key) => onPickAction(key === 'other' ? null : key)}
@@ -1012,11 +1027,13 @@ function SessionEventsCard({
   range,
   locale,
   t,
+  onJumpAction,
 }: {
   readonly view: ExecutorSessionView;
   readonly range: TraceRange;
   readonly locale: string;
   readonly t: Translate;
+  onJumpAction(action: string): void;
 }): ReactElement {
   const [filter, setFilter] = useState<SessionEventFilter>('all');
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -1095,8 +1112,19 @@ function SessionEventsCard({
                   data-context-row
                   data-vrow-key={event.id}
                   data-kind={event.kind}
+                  data-context-jump={event.kind === 'action' && event.label !== undefined ? event.label : undefined}
                   tabIndex={rowWindow.tabIndexFor(event.id)}
                   onFocus={() => rowWindow.setActiveKey(event.id)}
+                  title={event.kind === 'action' && event.label !== undefined ? text(t, 'executor.actions.events.jump') : undefined}
+                  onClick={() => {
+                    if (event.kind === 'action' && event.label !== undefined) onJumpAction(event.label);
+                  }}
+                  onKeyDown={(keyEvent) => {
+                    if (event.kind !== 'action' || event.label === undefined) return;
+                    if (keyEvent.key !== 'Enter' && keyEvent.key !== ' ') return;
+                    keyEvent.preventDefault();
+                    onJumpAction(event.label);
+                  }}
                 >
                   <span className="dsh-invest-executor-context-act-session-event-icon">{iconOf(event.kind)}</span>
                   <time className="dsh-invest-executor-context-act-session-event-time">
@@ -1106,6 +1134,7 @@ function SessionEventsCard({
                     <strong>{text(t, event.titleKey)}</strong>
                     {event.label === undefined ? null : <span>{event.label}</span>}
                     {event.detail === undefined ? null : <span>{event.detail}</span>}
+                    {event.kind === 'action' && event.label !== undefined ? <span className="dsh-invest-executor-context-act-session-jump" aria-hidden="true">↗</span> : null}
                   </span>
                 </li>
                 );
@@ -1269,7 +1298,16 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
             onRetry={retry}
             onHoverAction={setHoveredAction}
           />
-          <SessionEventsCard view={view} range={range} locale={locale} t={t} />
+          <SessionEventsCard
+            view={view}
+            range={range}
+            locale={locale}
+            t={t}
+            onJumpAction={(action) => {
+              setActionFilter(action);
+              setTraceFilter('all');
+            }}
+          />
         </div>
       </div>
     </section>

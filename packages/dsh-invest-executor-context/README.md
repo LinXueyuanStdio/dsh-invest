@@ -57,7 +57,7 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
 - **耗时统计卡**：按动作聚合最近调用（超过 6 个动作合并「其他动作」）的环形图，
   中心是总耗时；图例给每个动作的占比、总耗时、次数与平均耗时。支持按总耗时/平均/次数/名称排序、
   hover 跨卡高亮、点环段或图例把下面的「动作事件」筛到该动作，hover 有边界避让的浮动 tooltip。
-  自绘 SVG，不引 ECharts。
+  自绘 SVG，不引 ECharts；下方还有 16 个时间桶的时间轴（按调用次数），跟首末时间一起看分布。
 - **时间范围**：页头右上「全部 / 30 分钟 / 5 分钟」同时约束数据统计、耗时统计与动作事件。
 - **列表窗口**：动作事件/上下文事件按滚动位置只渲染窗口内的行，上下用 spacer 撑高；方向键、PageUp/Down、Home/End 在行间移动，Tab 只停在当前行。
 - **卡片状态**：目录、数据统计、耗时统计、动作事件各自显示 loading / failed / retry；失败不再只由页面级 banner 承担。
@@ -67,6 +67,7 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
   不落盘；宿主重启即清空。
 - **上下文事件卡**：真正的 executor session 事件流（`view.activity`），按「全部 / 动作 / 交易 / 系统」
   过滤（带分类计数），行内是时间、事件图标、事件名、标的/动作/错误码；新到旧，并受页头时间范围约束。
+  动作类事件可点行（或 Enter/Space）定位到动作事件卡。
 
 信息层级参考 `references/dsh-context`（`5475fe69`）的 Context 仪表盘：KPI 行 +
 卡片栅格 + 堆叠条/图例。边界不同：那边的数据来自宿主 token 计量，本插件只读

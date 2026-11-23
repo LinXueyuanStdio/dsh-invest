@@ -298,6 +298,42 @@ export function latencySlicesOf(traces: readonly ActionTrace[], max = 6, sort: L
   }];
 }
 
+/** 时间轴上的一个桶。 */
+export interface LatencyBucket {
+  readonly start: number;
+  readonly end: number;
+  readonly calls: number;
+  readonly totalMs: number;
+}
+
+/**
+ * 把痕迹摊到固定数量的时间桶里，用作耗时卡的时间轴。
+ * @param traces - 痕迹。
+ * @param count - 桶数。
+ * @returns 按时间从旧到新的桶。
+ */
+export function latencyBucketsOf(traces: readonly ActionTrace[], count = 16): readonly LatencyBucket[] {
+  if (traces.length === 0) return [];
+  const times = traces.map((trace) => trace.at);
+  const min = Math.min(...times);
+  const max = Math.max(...times);
+  if (min === max) return [{ start: min, end: max, calls: traces.length, totalMs: traces.reduce((sum, trace) => sum + trace.ms, 0) }];
+  const size = Math.max(1, Math.floor((max - min + 1) / count));
+  const buckets = Array.from({ length: count }, (_, index) => ({
+    start: min + index * size,
+    end: Math.min(max, min + (index + 1) * size - 1),
+    calls: 0,
+    totalMs: 0,
+  }));
+  for (const trace of traces) {
+    const index = Math.min(count - 1, Math.floor((trace.at - min) / size));
+    const bucket = buckets[index]!;
+    bucket.calls += 1;
+    bucket.totalMs += trace.ms;
+  }
+  return buckets;
+}
+
 /** 痕迹时间范围。 */
 export type TraceRange = 'all' | '30m' | '5m';
 

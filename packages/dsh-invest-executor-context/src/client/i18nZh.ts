@@ -264,6 +264,7 @@ export const DICT_ZH = {
   'executor.actions.events.count': '{count} 条',
   'executor.actions.events.empty': '这个执行会话还没有事件',
   'executor.actions.events.contextRangeEmpty': '该时间范围内没有事件',
+  'executor.actions.events.jump': '定位到动作事件',
   'executor.actions.events.contextEmpty': '这个执行会话还没有事件',
   'executor.actions.events.actionEmpty': '该动作在所选时间范围内没有调用',
   'executor.actions.events.rangeEmpty': '该时间范围内没有调用',
