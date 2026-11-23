@@ -46,7 +46,7 @@ describe('executor chat nodes', () => {
       turns: [turn({ tickSeq: null })],
       activity: [event(1, 'clock/tick', {}), event(2, 'title/title', {})],
     });
-    expect(nodes.map((node) => node.key)).toEqual(['tick:1', 'event:2']);
+    expect(nodes.map((node) => node.key)).toEqual(['tick:seq:1', 'event:2']);
     expect(nodes[0]?.kind).toBe('clock-tick');
   });
 
