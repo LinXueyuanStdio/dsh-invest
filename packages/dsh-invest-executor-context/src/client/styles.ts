@@ -678,6 +678,16 @@ export const DYNAMICS_CSS = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+@container dsh-invest-act-card (max-width: 430px) {
+  .dsh-invest-executor-context-act-card-head { flex-wrap: wrap; }
+  .dsh-invest-executor-context-act-card-title { flex: 1 1 auto; }
+  .dsh-invest-executor-context-act-card-tail {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+  }
+  .dsh-invest-executor-context-act-card-actions { margin-left: auto; }
+}
 @container dsh-invest-act-card (max-width: 360px) {
   .dsh-invest-executor-context-act-card-head { gap: 7px; }
   .dsh-invest-executor-context-act-card-meta { font-size: 10px; }
@@ -1494,6 +1504,13 @@ export const DYNAMICS_CSS = `
   font-size: 11.5px;
   padding: 2px 0;
   cursor: pointer;
+}
+.dsh-invest-executor-context-act-filter-count {
+  margin-left: 4px;
+  color: var(--act-dim);
+  font-family: var(--act-mono);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
 }
 .dsh-invest-executor-context-act-filter[aria-pressed="true"] {
   color: var(--ctx-text);

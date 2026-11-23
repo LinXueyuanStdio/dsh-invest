@@ -161,6 +161,43 @@ export function filterCatalog(
   });
 }
 
+/** 目录排序维度。 */
+export type CatalogSort = 'name' | 'calls' | 'side';
+
+/**
+ * 按目录排序维度排序；调用次数来自痕迹，平手按名称。
+ * @param actions - 已过滤目录。
+ * @param sort - 名称/调用次数/执行侧。
+ * @param calls - 动作名 → 调用次数。
+ * @returns 新数组。
+ */
+export function sortCatalog(
+  actions: readonly ActionCatalogEntry[],
+  sort: CatalogSort,
+  calls: ReadonlyMap<string, number>,
+): readonly ActionCatalogEntry[] {
+  return [...actions].sort((a, b) => {
+    if (sort === 'calls') {
+      const delta = (calls.get(b.name) ?? 0) - (calls.get(a.name) ?? 0);
+      if (delta !== 0) return delta;
+    } else if (sort === 'side' && a.side !== b.side) {
+      return a.side === 'host' ? -1 : 1;
+    }
+    return a.name.localeCompare(b.name);
+  });
+}
+
+/**
+ * 按动作统计痕迹条数。
+ * @param traces - 痕迹。
+ * @returns 动作名 → 次数。
+ */
+export function callCountsOf(traces: readonly ActionTrace[]): ReadonlyMap<string, number> {
+  const map = new Map<string, number>();
+  for (const trace of traces) map.set(trace.action, (map.get(trace.action) ?? 0) + 1);
+  return map;
+}
+
 /**
  * 目录按前缀分组，保持首次出现顺序。
  * @param actions - 已过滤的目录项。

@@ -23,8 +23,10 @@ import {
 } from '../action-catalog.ts';
 import {
   actionStatsOf,
+  callCountsOf,
   composeActionGroups,
   filterCatalog,
+  sortCatalog,
   filterTraces,
   latencySlicesOf,
   matchesSessionEvent,
@@ -32,6 +34,7 @@ import {
   sessionEventsOf,
   traceStatsOf,
   tracesInRange,
+  type CatalogSort,
   type LatencySort,
   type SessionEventFilter,
   type TraceRange,
@@ -345,7 +348,15 @@ function ComposeCard({ groups, highlight, t }: { readonly groups: readonly Compo
   );
 }
 
-function CatalogDetail({ entry, t }: { readonly entry: ActionCatalogEntry; readonly t: Translate }): ReactElement {
+function CatalogDetail({
+  entry,
+  t,
+  onFilter,
+}: {
+  readonly entry: ActionCatalogEntry;
+  readonly t: Translate;
+  onFilter(name: string): void;
+}): ReactElement {
   const params = useMemo(() => schemaParamsOf(entry.args), [entry.args]);
   const [jsonOpen, setJsonOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -361,6 +372,9 @@ function CatalogDetail({ entry, t }: { readonly entry: ActionCatalogEntry; reado
       <header className="dsh-invest-executor-context-act-catalog-head">
         <strong>{entry.title}</strong>
         <code>{entry.name}</code>
+        <button type="button" className="dsh-invest-executor-context-act-text-button" data-catalog-filter onClick={() => onFilter(entry.name)}>
+          {text(t, 'executor.actions.catalog.filterAction')}
+        </button>
       </header>
       <dl className="dsh-invest-executor-context-act-facts dsh-invest-executor-context-act-definition">
         <div>
@@ -456,10 +470,13 @@ function CatalogBook({
   side,
   selected,
   highlight,
+  calls,
   onQuery,
   onSide,
   onSelect,
   onRetry,
+  onHover,
+  onFilterAction,
 }: {
   readonly actions: readonly ActionCatalogEntry[];
   readonly loading: boolean;
@@ -470,18 +487,28 @@ function CatalogBook({
   readonly side: 'all' | 'host' | 'client';
   readonly selected: string | null;
   readonly highlight: string | null;
+  readonly calls: ReadonlyMap<string, number>;
   onQuery(value: string): void;
   onSide(value: 'all' | 'host' | 'client'): void;
   onSelect(name: string | null): void;
   onRetry(): void;
+  onHover(name: string | null): void;
+  onFilterAction(name: string): void;
 }): ReactElement {
+  const [sort, setSort] = useState<CatalogSort>('name');
   const filtered = useMemo(() => filterCatalog(actions, query, side), [actions, query, side]);
+  const sorted = useMemo(() => sortCatalog(filtered, sort, calls), [filtered, sort, calls]);
+  const activeFilter = query.trim() !== '' || side !== 'all';
   return (
     <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-catalog" data-section="catalog" aria-busy={loading || undefined}>
       <CardHead
         icon={<IconList size={14} />}
         title={text(t, 'executor.actions.catalog.title')}
-        meta={status === 'error' && actions.length === 0 ? '—' : text(t, 'executor.actions.catalog.sub', { count: actions.length })}
+        meta={status === 'error' && actions.length === 0
+          ? '—'
+          : activeFilter
+            ? `${filtered.length}/${actions.length}`
+            : text(t, 'executor.actions.catalog.sub', { count: actions.length })}
       />
       <div className="dsh-invest-executor-context-act-card-body">
         <div className="dsh-invest-executor-context-act-tools">
@@ -492,6 +519,12 @@ function CatalogBook({
             placeholder={text(t, 'executor.actions.catalog.search')}
             aria-label={text(t, 'executor.actions.catalog.search')}
             onChange={(event) => onQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || query === '') return;
+              event.preventDefault();
+              event.stopPropagation();
+              onQuery('');
+            }}
           />
           {query === '' ? null : (
             <button type="button" className="dsh-invest-executor-context-act-text-button" data-catalog-clear onClick={() => onQuery('')}>
@@ -509,6 +542,23 @@ function CatalogBook({
                 onClick={() => onSide(value)}
               >
                 {text(t, `executor.actions.catalog.${value}`)}
+                <span className="dsh-invest-executor-context-act-filter-count">
+                  {value === 'all' ? actions.length : actions.filter((entry) => entry.side === value).length}
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="dsh-invest-executor-context-act-filters" role="group">
+            {(['name', 'calls', 'side'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className="dsh-invest-executor-context-act-filter"
+                data-catalog-sort={value}
+                aria-pressed={sort === value}
+                onClick={() => setSort(value)}
+              >
+                {text(t, `executor.actions.catalog.sort.${value}`)}
               </button>
             ))}
           </div>
@@ -526,7 +576,7 @@ function CatalogBook({
           <p className="dsh-invest-executor-context-act-empty" data-empty="catalog-filter">{text(t, 'executor.actions.catalog.noMatch')}</p>
         ) : (
           <div className="dsh-invest-executor-context-act-index-list">
-            {filtered.map((entry) => {
+            {sorted.map((entry) => {
               const open = selected === entry.name;
               return (
                 <div key={entry.name} className="dsh-invest-executor-context-act-catalog-item">
@@ -537,12 +587,17 @@ function CatalogBook({
                     data-highlight={highlight === entry.name}
                     aria-expanded={open}
                     onClick={() => onSelect(open ? null : entry.name)}
+                    onMouseEnter={() => onHover(entry.name)}
+                    onMouseLeave={() => onHover(null)}
                   >
                     <span className="dsh-invest-executor-context-act-catalog-mark" aria-hidden="true">{open ? <IconMinus size={12} /> : <IconPlus size={12} />}</span>
                     <span className="dsh-invest-executor-context-act-catalog-name">{entry.name}</span>
-                    <span className="dsh-invest-executor-context-act-catalog-side">{sideLabel(t, entry.side)}</span>
+                    <span className="dsh-invest-executor-context-act-catalog-side">
+                      {sideLabel(t, entry.side)}
+                      {(calls.get(entry.name) ?? 0) > 0 ? ` ×${calls.get(entry.name)}` : ''}
+                    </span>
                   </button>
-                  {open ? <CatalogDetail entry={entry} t={t} /> : null}
+                  {open ? <CatalogDetail entry={entry} t={t} onFilter={onFilterAction} /> : null}
                 </div>
               );
             })}
@@ -779,6 +834,7 @@ function ActionEventsCard({
   onFilter,
   onClearAction,
   onRetry,
+  onHoverAction,
 }: {
   readonly link: ExecutorSessionView['link'];
   readonly traces: readonly ActionTrace[];
@@ -794,6 +850,7 @@ function ActionEventsCard({
   onFilter(value: 'all' | 'issues'): void;
   onClearAction(): void;
   onRetry(): void;
+  onHoverAction(action: string | null): void;
 }): ReactElement {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -818,6 +875,7 @@ function ActionEventsCard({
     })), null, 2);
     void navigator.clipboard?.writeText(body).catch(() => undefined);
   };
+  const issueCount = filterTraces(scoped, 'issues').length;
   const filters = (
     <div className="dsh-invest-executor-context-act-filters" role="group">
       {(['all', 'issues'] as const).map((value) => (
@@ -830,6 +888,7 @@ function ActionEventsCard({
           onClick={() => onFilter(value)}
         >
           {text(t, `executor.actions.debug.${value}`)}
+          <span className="dsh-invest-executor-context-act-filter-count">{value === 'all' ? scoped.length : issueCount}</span>
         </button>
       ))}
       <button type="button" className="dsh-invest-executor-context-act-text-button" data-events-copy title={text(t, 'executor.actions.events.copy')} onClick={copyVisible}>
@@ -901,6 +960,8 @@ function ActionEventsCard({
                     data-outcome={entry.outcome}
                     data-highlight={highlight === entry.action}
                     data-vrow-key={key}
+                    onMouseEnter={() => onHoverAction(entry.action)}
+                    onMouseLeave={() => onHoverAction(null)}
                   >
                     <button
                       type="button"
@@ -948,16 +1009,24 @@ function ActionEventsCard({
 
 function SessionEventsCard({
   view,
+  range,
   locale,
   t,
 }: {
   readonly view: ExecutorSessionView;
+  readonly range: TraceRange;
   readonly locale: string;
   readonly t: Translate;
 }): ReactElement {
   const [filter, setFilter] = useState<SessionEventFilter>('all');
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  const events = useMemo(() => sessionEventsOf(view, 60), [view]);
+  const allEvents = useMemo(() => sessionEventsOf(view, 60), [view]);
+  const events = useMemo(() => {
+    if (range === 'all') return allEvents;
+    const span = range === '5m' ? 5 * 60_000 : 30 * 60_000;
+    const cutoff = Date.now() - span;
+    return allEvents.filter((event) => event.time === null || event.time >= cutoff);
+  }, [allEvents, range]);
   const filtered = events.filter((event) => matchesSessionEvent(event, filter));
   const rowWindow = useRowWindow(bodyRef, filtered.length, (index) => filtered[index]?.id ?? String(index));
   useEffect(() => { rowWindow.setActiveKey(null); }, [filter, events]);
@@ -992,6 +1061,9 @@ function SessionEventsCard({
               onClick={() => setFilter(value)}
             >
               {text(t, `executor.actions.events.filter.${value}`)}
+              <span className="dsh-invest-executor-context-act-filter-count">
+                {value === 'all' ? events.length : events.filter((event) => matchesSessionEvent(event, value)).length}
+              </span>
             </button>
           ))}
           <button type="button" className="dsh-invest-executor-context-act-text-button" data-context-copy title={text(t, 'executor.actions.events.copy')} onClick={copyVisible}>
@@ -1002,7 +1074,9 @@ function SessionEventsCard({
       <div ref={bodyRef} className="dsh-invest-executor-context-act-card-body">
         {filtered.length === 0 ? (
           <p className="dsh-invest-executor-context-act-empty" data-empty="context-events">
-            {text(t, 'executor.actions.events.contextEmpty')}
+            {range !== 'all' && allEvents.length > 0
+              ? text(t, 'executor.actions.events.contextRangeEmpty')
+              : text(t, 'executor.actions.events.contextEmpty')}
           </p>
         ) : (
           <>
@@ -1113,6 +1187,7 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
   const compose = useMemo(() => composeActionGroups(view), [view]);
   const actions = catalog.data?.actions ?? [];
   const visibleTraces = useMemo(() => tracesInRange(traces.data?.traces ?? [], range), [traces.data, range]);
+  const callCounts = useMemo(() => callCountsOf(traces.data?.traces ?? []), [traces.data]);
   const catalogError = catalog.status === 'error' ? catalog.message : undefined;
   const traceError = traces.status === 'error' ? traces.message : undefined;
   const stale = catalog.stale === true || traces.stale === true;
@@ -1136,10 +1211,16 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
               side={side}
               selected={selected}
               highlight={hoveredAction}
+              calls={callCounts}
               onQuery={setQuery}
               onSide={setSide}
               onSelect={setSelected}
               onRetry={retry}
+              onHover={setHoveredAction}
+              onFilterAction={(name) => {
+                setActionFilter(name);
+                setTraceFilter('all');
+              }}
             />
           </div>
           <div className="dsh-invest-executor-context-act-column-side">
@@ -1186,8 +1267,9 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
             onFilter={setTraceFilter}
             onClearAction={() => setActionFilter(null)}
             onRetry={retry}
+            onHoverAction={setHoveredAction}
           />
-          <SessionEventsCard view={view} locale={locale} t={t} />
+          <SessionEventsCard view={view} range={range} locale={locale} t={t} />
         </div>
       </div>
     </section>

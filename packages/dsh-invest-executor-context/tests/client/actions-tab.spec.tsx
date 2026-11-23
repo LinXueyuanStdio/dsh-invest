@@ -179,6 +179,8 @@ describe('动作页签', () => {
     await settle();
     await click(tree.query('[data-range="5m"]') as HTMLElement);
     expect(tree.query('[data-range="5m"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(tree.queryAll('[data-context-row]')).toHaveLength(0);
+    expect(tree.text()).toContain('该时间范围内没有事件');
     await click(tree.query('[data-events-copy]') as HTMLElement);
     expect(writeText).toHaveBeenCalledOnce();
     expect(String(writeText.mock.calls[0]?.[0])).toContain('chart.run_script');
@@ -286,6 +288,19 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
+  it('目录详情可反向筛选动作事件', async () => {
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    await click(tree.query('[data-catalog-row="page.screenshot"]') as HTMLElement);
+    await settle();
+    await click(tree.query('[data-catalog-filter]') as HTMLElement);
+    await settle();
+    expect(tree.query('[data-action-filter-clear]')).not.toBeNull();
+    expect(tree.queryAll('[data-section="actions-events"] [data-trace]').every((row) => row.getAttribute('data-trace') === 'page.screenshot')).toBe(true);
+    tree.unmount();
+  });
+
   it('未绑定会话只读 host-only 目录，不请求痕迹', async () => {
     const { calls, fetchImpl } = client();
     const view = { ...sessionView(), link: { status: 'none' as const } };
@@ -334,6 +349,28 @@ describe('动作页签', () => {
     await click(tree.query('[data-catalog-clear]') as HTMLButtonElement);
     await settle();
     expect(tree.queryAll('[data-catalog-row]').length).toBeGreaterThan(1);
+    tree.unmount();
+  });
+
+  it('目录显示命中数，Escape 清空搜索，并按调用排序', async () => {
+    const { fetchImpl } = client();
+    const tree = render(fetchImpl);
+    await settle();
+    const search = tree.query('[data-catalog-search]') as HTMLInputElement;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setValue.call(search, 'chart');
+    await act(async () => { search.dispatchEvent(new Event('input', { bubbles: true })); });
+    await settle();
+    expect(tree.query('[data-section="catalog"]')?.textContent).toContain('1/3');
+    await act(async () => {
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await settle();
+    expect(search.value).toBe('');
+    expect(tree.queryAll('[data-catalog-row]').length).toBeGreaterThan(1);
+    await click(tree.query('[data-catalog-sort="calls"]') as HTMLElement);
+    expect(tree.query('[data-catalog-sort="calls"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(tree.query('[data-trace-filter="all"]')?.textContent).toContain('4');
     tree.unmount();
   });
 
