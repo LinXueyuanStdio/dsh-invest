@@ -143,7 +143,7 @@ Owner: 待认领
       （`trading-workspace-page.tsx`）。
 - [x] `/trading/executors` 的湖序列只读一次并建索引，不再每个执行器各扫一遍
       （`host/trading/routes.ts`；回归见 `tests/host/trading/routes.spec.ts`）。
-- [x] Executor Session 的读取加 timeout（view/history 5 s，创建/提交 15 s），
+- [x] Executor Session 的读取加 timeout（view/history 5 s，创建/提交 30 s），
       超时后骨架 → 可重试错误（`executor-session-api.ts`）。
 - [x] `restoreView` 的 session 目标用 `jsonlSessions` 解析；策略页先等 JSONL 列表，
       在它到达前不把保存的 JSONL 路径判成不存在（`trading-workspace-page.tsx`）。
