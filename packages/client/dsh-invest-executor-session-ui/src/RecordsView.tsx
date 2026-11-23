@@ -351,6 +351,7 @@ export function RecordsView({ t = LOCAL_TRANSLATE, view, kind, filters, onFilter
               className="dsh-invest-executor-session-record-row"
               data-record-row
               data-record-id={'clientOrderId' in row ? row.clientOrderId : row.fillId}
+              data-record-custom={orderCard === undefined ? undefined : true}
             >
               {orderCard ?? (
                 <>

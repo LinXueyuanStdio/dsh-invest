@@ -137,10 +137,7 @@ export function ApprovalRequest(props: ApprovalRequestProps): ReactElement {
               {view.notional === undefined || view.notional === '' ? null : <><span>{t('executor.approval.notional')}</span><b>{view.notional}</b></>}
             </>
           ) : (
-            <>
-              <div className="dsh-invest-executor-action-approval-order-card" data-approval-order-card>{orderCard}</div>
-              {view.notional === undefined || view.notional === '' ? null : <><span>{t('executor.approval.notional')}</span><b>{view.notional}</b></>}
-            </>
+            <div className="dsh-invest-executor-action-approval-order-card" data-approval-order-card>{orderCard}</div>
           )}
         </div>
         {view.reason === undefined || view.reason === '' ? null : (
