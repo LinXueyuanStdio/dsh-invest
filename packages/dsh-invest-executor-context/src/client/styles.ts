@@ -1993,6 +1993,22 @@ export const DYNAMICS_CSS = `
   scrollbar-width: thin;
 }
 
+.dsh-invest-executor-context-act-card-kpi,
+.dsh-invest-executor-context-act-card-compose,
+.dsh-invest-executor-context-act-card-stats,
+.dsh-invest-executor-context-act-card-latency {
+  max-height: none;
+}
+.dsh-invest-executor-context-act-card-kpi .dsh-invest-executor-context-act-card-body,
+.dsh-invest-executor-context-act-card-compose .dsh-invest-executor-context-act-card-body,
+.dsh-invest-executor-context-act-card-stats .dsh-invest-executor-context-act-card-body,
+.dsh-invest-executor-context-act-card-latency .dsh-invest-executor-context-act-card-body {
+  overflow: visible;
+}
+.dsh-invest-executor-context-act-card-catalog { max-height: 560px; }
+.dsh-invest-executor-context-act-card-events,
+.dsh-invest-executor-context-act-card-context { max-height: 420px; }
+
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-executor-context-live[data-tone="ok"] { animation: none; }
   .dsh-invest-executor-context-act-donut-seg,
