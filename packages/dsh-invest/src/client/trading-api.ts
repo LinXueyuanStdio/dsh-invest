@@ -220,6 +220,28 @@ export interface ExecutorInfo {
   readonly coveragePct?: number;
 }
 
+/**
+ * `/trading/executors` 的游标分页请求。
+ *
+ * `cursor` 是上一页最后一条执行器的 id（不透明字符串）；服务端返回 `hasNext` 与
+ * `nextCursor`。不带 `limit` 时服务端仍返回全量（旧调用方兼容）。
+ */
+export interface ExecutorPageOptions {
+  readonly cursor?: string;
+  readonly limit?: number;
+  readonly mode?: string;
+  readonly venue?: string;
+  readonly marketType?: string;
+  readonly q?: string;
+}
+
+/** 一页执行器；`hasNext` 为 false 时 `nextCursor` 缺席。 */
+export interface ExecutorPageInfo {
+  readonly executors: readonly ExecutorInfo[];
+  readonly hasNext: boolean;
+  readonly nextCursor?: string;
+}
+
 /** 保护单方向。 */
 export type ProtectiveDirection = 'above' | 'below';
 
@@ -438,6 +460,8 @@ export interface TradingApi {
   readExecutorSessionSummaries?(ids: readonly string[]): Promise<Record<string, ExecutorSessionSummary>>;
   listApprovals(): Promise<readonly PendingApproval[]>;
   listExecutors(): Promise<readonly ExecutorInfo[]>;
+  /** 游标分页；旧 host 没有它时调用方退回 `listExecutors()`。 */
+  listExecutorsPage?(options?: ExecutorPageOptions): Promise<ExecutorPageInfo>;
   listTriggers(executorSessionId?: string): Promise<readonly TriggerSpec[]>;
   listTriggerStates(executorSessionId?: string): Promise<readonly TriggerState[]>;
   addTrigger(input: AddTriggerInput): Promise<TriggerSpec>;
@@ -591,6 +615,13 @@ function exchangeDescriptorOf(value: unknown): ExchangeDescriptor | undefined {
  * @param options - transport 与时限。
  * @returns 客户端。
  */
+/** 取响应里的执行器数组；坏项丢掉，不猜。 */
+function executorsOf(body: Record<string, unknown>): readonly ExecutorInfo[] {
+  const rows = Array.isArray(body['executors']) ? body['executors'] : [];
+  return rows.filter((entry): entry is ExecutorInfo => typeof entry === 'object' && entry !== null
+    && typeof (entry as { id?: unknown }).id === 'string' && Array.isArray((entry as { modes?: unknown }).modes));
+}
+
 export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
   const doFetch: FetchLike = options.fetchImpl ?? ((input, init) => fetch(input, init) as Promise<FetchResponseLike>);
   const timeoutMs = options.timeoutMs ?? 10_000;
@@ -1086,10 +1117,21 @@ export function createTradingApi(options: TradingApiOptions = {}): TradingApi {
     },
 
     async listExecutors() {
-      const body = await request('/executors');
-      const executors = Array.isArray(body['executors']) ? body['executors'] : [];
-      return executors.filter((entry): entry is ExecutorInfo => typeof entry === 'object' && entry !== null
-        && typeof (entry as { id?: unknown }).id === 'string' && Array.isArray((entry as { modes?: unknown }).modes));
+      return executorsOf(await request('/executors'));
+    },
+
+    async listExecutorsPage(options: ExecutorPageOptions = {}) {
+      const query = new URLSearchParams();
+      if (options.cursor !== undefined && options.cursor !== '') query.set('cursor', options.cursor);
+      if (options.limit !== undefined) query.set('limit', String(options.limit));
+      if (options.mode !== undefined && options.mode !== '') query.set('mode', options.mode);
+      if (options.venue !== undefined && options.venue !== '') query.set('venue', options.venue);
+      if (options.marketType !== undefined && options.marketType !== '') query.set('marketType', options.marketType);
+      if (options.q !== undefined && options.q !== '') query.set('q', options.q);
+      const body = await request(`/executors${query.size === 0 ? '' : `?${query.toString()}`}`);
+      const hasNext = body['hasNext'] === true;
+      const nextCursor = typeof body['nextCursor'] === 'string' && body['nextCursor'] !== '' ? body['nextCursor'] : undefined;
+      return { executors: executorsOf(body), hasNext, ...(nextCursor === undefined ? {} : { nextCursor }) };
     },
 
     async listTriggers(executorSessionId) {

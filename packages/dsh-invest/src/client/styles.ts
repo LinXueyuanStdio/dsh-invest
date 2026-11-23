@@ -17086,6 +17086,8 @@ const CSS = `
   .dsh-invest-simulator-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .dsh-invest-simulator-head h2{margin:0;font-size:21px;font-weight:680;letter-spacing:-.03em;line-height:1.2}
   .dsh-invest-simulator-readonly{margin:0;padding:6px 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;color:var(--dsw-alias-label-secondary);font-size:10px}
+  .dsh-invest-simulator-more{display:block;width:100%;margin:10px 0 18px;padding:8px 0;border:0;background:none;color:var(--dsw-alias-label-secondary);font-size:11px;cursor:pointer}
+  .dsh-invest-simulator-more:disabled{cursor:default;opacity:.7}
   .dsh-invest-simulator-summary{padding:11px 13px;border:1px solid var(--dsw-alias-border-l1);border-radius:11px;background:var(--dsw-alias-bg-layer-1)}
   .dsh-invest-simulator-summary-main{display:flex;align-items:baseline;gap:7px}
   .dsh-invest-simulator-summary-main strong{font-size:24px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums}

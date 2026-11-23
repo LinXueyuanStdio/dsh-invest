@@ -488,11 +488,53 @@ export async function handleTradingRoute(
         return true;
       }
       /*
-       * 先把湖序列折叠成一次索引。`allSeries()` 是 SQLite 全表（本机 7k 行），
-       * 以前它在**每个执行器**的 map 里各调一次、再逐条 parseSeriesId —— 本机 222 个
-       * 执行器就是 222 次全表扫描，同步 CPU 会把同轮发出的 /trading/state 堵在后面，
-       * 表现就是策略页长时间停在「正在读取交易状态…」。这里只读一次，按市场分桶。
+       * 分页 + 过滤 + 一次湖索引。
+       *
+       * `allSeries()` 是 SQLite 全表（本机 7k 行），以前它在**每个执行器**的 map 里
+       * 各调一次、再逐条 parseSeriesId —— 本机 222 个执行器就是 222 次全表扫描，
+       * 同步 CPU 会把同轮发出的 /trading/state 堵在后面。这里先按查询过滤出**本页**
+       * 的执行器，只对本页建一次索引；不分页时仍返回全量（兼容旧客户端）。
        */
+      const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
+      const modeFilter = (query.get('mode') ?? '').trim();
+      const venueFilter = (query.get('venue') ?? '').trim();
+      const marketTypeFilter = (query.get('marketType') ?? '').trim();
+      const textFilter = (query.get('q') ?? '').trim().toLowerCase();
+      /** 执行器的市场身份；与下面 map 里用的是同一套判据。 */
+      const keysOf = (executor: import('./executors.ts').TradingExecutor): {
+        readonly venue: string | undefined;
+        readonly marketType: string | undefined;
+        readonly mode: string | undefined;
+      } => {
+        const parts = executor.id.split(':');
+        return {
+          venue: executor.venue ?? (parts.length >= 2 ? parts[1] : undefined),
+          // 带后缀的 id（`paper:tencent:stock:1d`）不推导 —— 否则会得到 `stock:1d`。
+          marketType: executor.marketType ?? (parts.length === 3 ? parts[2] : undefined),
+          mode: executor.mode ?? modeOfExecutorId(executor.id),
+        };
+      };
+      const selectable = runtime.executors.list().filter((executor) => executor.selectable !== false);
+      const filtered = selectable.filter((executor) => {
+        const keys = keysOf(executor);
+        if (modeFilter !== '' && keys.mode !== modeFilter) return false;
+        if (venueFilter !== '' && keys.venue !== venueFilter) return false;
+        if (marketTypeFilter !== '' && keys.marketType !== marketTypeFilter) return false;
+        if (textFilter !== '' && !`${executor.id} ${keys.venue ?? ''} ${keys.marketType ?? ''}`.toLowerCase().includes(textFilter)) return false;
+        return true;
+      });
+      const rawLimit = Number(query.get('limit') ?? '0');
+      const limit = Number.isSafeInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 200) : 0;
+      const cursor = (query.get('cursor') ?? '').trim();
+      let start = 0;
+      if (cursor !== '') {
+        const at = filtered.findIndex((executor) => executor.id === cursor);
+        // 游标对应的执行器已经不在（插件热更新/移除）：从头开始，客户端按 id 去重。
+        start = at < 0 ? 0 : at + 1;
+      }
+      const page = limit === 0 ? filtered : filtered.slice(start, start + limit);
+      const hasNext = start + page.length < filtered.length;
+      const nextCursor = hasNext && page.length > 0 ? page[page.length - 1]!.id : undefined;
       interface SeriesBucket {
         readonly kinds: Set<string>;
         readonly timeframes: Set<string>;
@@ -502,7 +544,7 @@ export async function handleTradingRoute(
       const seriesByMarket = new Map<string, SeriesBucket>();
       // 与 installations.ts 同一条「已就绪」判据：最近 2 天内有数据。
       const recentFloor = Date.now() - 2 * 24 * 60 * 60 * 1_000;
-      if (options.lake !== undefined) {
+      if (page.length > 0 && options.lake !== undefined) {
         for (const state of options.lake.cache.allSeries()) {
           try {
             const key = parseSeriesId(state.seriesId);
@@ -521,53 +563,50 @@ export async function handleTradingRoute(
           }
         }
       }
-      send(res, 200, { executors: runtime.executors.list()
-        .filter((executor) => executor.selectable !== false)
-        .map((executor) => {
-          const parts = executor.id.split(':');
-          const venue = executor.venue ?? (parts.length >= 2 ? parts[1] : undefined);
-          /*
-           * 市场键由执行器自带；只有旧插件（id 恰好三段）才回退到 id 推导。
-           * 带后缀的 id（`paper:tencent:stock:1d`）不推导 —— 否则会得到 `stock:1d`。
-           */
-          const marketType = executor.marketType ?? (parts.length === 3 ? parts[2] : undefined);
-          const source = venue === undefined ? undefined : options.sources?.find((item) => item.venue?.id === venue);
-          const bucket = venue === undefined || marketType === undefined
-            ? undefined
-            : seriesByMarket.get(`${venue}\u0000${marketType}`);
-          const dataKinds = bucket === undefined ? [] : [...bucket.kinds];
-          const timeframes = bucket === undefined ? [] : [...bucket.timeframes];
-          const symbols = bucket?.symbols.size ?? 0;
-          const doneSymbols = bucket?.done.size ?? 0;
-          return {
-            id: executor.id,
-            kind: kindOfExecutorId(executor.id),
-            modes: executor.modes,
-            orderTypes: executor.orderTypes ?? ['limit'],
-            ...(executor.market === undefined ? {} : { market: executor.market }),
-            ...(executor.timeframe === undefined ? {} : { timeframe: executor.timeframe }),
-            ...(executor.settleCurrency === undefined ? {} : { settleCurrency: executor.settleCurrency }),
-            ...(executor.accountKind === undefined ? {} : { accountKind: executor.accountKind }),
-            ...(executor.supportsLeverage === undefined ? {} : { supportsLeverage: executor.supportsLeverage }),
-            ...(executor.maxLeverage === undefined ? {} : { maxLeverage: executor.maxLeverage }),
-            ...(executor.supportsShort === undefined ? {} : { supportsShort: executor.supportsShort }),
-            ...(executor.fees === undefined ? {} : { fees: executor.fees }),
-            ...(executor.lotSize === undefined ? {} : { lotSize: executor.lotSize }),
-            ...(executor.settlementDays === undefined ? {} : { settlementDays: executor.settlementDays }),
-            ...(executor.description === undefined ? {} : { description: executor.description }),
-            ...(venue === undefined || venue === '' ? {} : { venue }),
-            ...(marketType === undefined || marketType === '' ? {} : { marketType }),
-            ...((executor.mode ?? modeOfExecutorId(executor.id)) === undefined ? {} : { mode: executor.mode ?? modeOfExecutorId(executor.id) }),
-            ...(executor.credentialFields === undefined ? {} : { credentialFields: executor.credentialFields }),
-            ...(source?.label === undefined ? {} : { label: source.label }),
-            ...(source?.plugin === undefined ? {} : { source: source.plugin }),
-            ...(source?.assetClass === undefined ? {} : { assetClass: source.assetClass }),
-            ...(dataKinds.length === 0 ? {} : { dataKinds }),
-            ...(timeframes.length === 0 ? {} : { timeframes }),
-            ...(symbols === 0 ? {} : { symbols }),
-            ...(symbols === 0 ? {} : { coveragePct: Math.round((doneSymbols / symbols) * 100) }),
-          };
-        }) });
+      const executors = page.map((executor) => {
+        const { venue, marketType, mode } = keysOf(executor);
+        const source = venue === undefined ? undefined : options.sources?.find((item) => item.venue?.id === venue);
+        const bucket = venue === undefined || marketType === undefined
+          ? undefined
+          : seriesByMarket.get(`${venue}\u0000${marketType}`);
+        const dataKinds = bucket === undefined ? [] : [...bucket.kinds];
+        const timeframes = bucket === undefined ? [] : [...bucket.timeframes];
+        const symbols = bucket?.symbols.size ?? 0;
+        const doneSymbols = bucket?.done.size ?? 0;
+        return {
+          id: executor.id,
+          kind: kindOfExecutorId(executor.id),
+          modes: executor.modes,
+          orderTypes: executor.orderTypes ?? ['limit'],
+          ...(executor.market === undefined ? {} : { market: executor.market }),
+          ...(executor.timeframe === undefined ? {} : { timeframe: executor.timeframe }),
+          ...(executor.settleCurrency === undefined ? {} : { settleCurrency: executor.settleCurrency }),
+          ...(executor.accountKind === undefined ? {} : { accountKind: executor.accountKind }),
+          ...(executor.supportsLeverage === undefined ? {} : { supportsLeverage: executor.supportsLeverage }),
+          ...(executor.maxLeverage === undefined ? {} : { maxLeverage: executor.maxLeverage }),
+          ...(executor.supportsShort === undefined ? {} : { supportsShort: executor.supportsShort }),
+          ...(executor.fees === undefined ? {} : { fees: executor.fees }),
+          ...(executor.lotSize === undefined ? {} : { lotSize: executor.lotSize }),
+          ...(executor.settlementDays === undefined ? {} : { settlementDays: executor.settlementDays }),
+          ...(executor.description === undefined ? {} : { description: executor.description }),
+          ...(venue === undefined || venue === '' ? {} : { venue }),
+          ...(marketType === undefined || marketType === '' ? {} : { marketType }),
+          ...(mode === undefined ? {} : { mode }),
+          ...(executor.credentialFields === undefined ? {} : { credentialFields: executor.credentialFields }),
+          ...(source?.label === undefined ? {} : { label: source.label }),
+          ...(source?.plugin === undefined ? {} : { source: source.plugin }),
+          ...(source?.assetClass === undefined ? {} : { assetClass: source.assetClass }),
+          ...(dataKinds.length === 0 ? {} : { dataKinds }),
+          ...(timeframes.length === 0 ? {} : { timeframes }),
+          ...(symbols === 0 ? {} : { symbols }),
+          ...(symbols === 0 ? {} : { coveragePct: Math.round((doneSymbols / symbols) * 100) }),
+        };
+      });
+      send(res, 200, {
+        executors,
+        hasNext,
+        ...(nextCursor === undefined ? {} : { nextCursor }),
+      });
       return true;
     }
 

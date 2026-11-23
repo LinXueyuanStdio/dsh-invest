@@ -23,7 +23,8 @@ import { getShell } from '../shell.ts';
 import { reportToHost } from '../diagnostics.ts';
 import { getRequestWorkspace, getSessionId, subscribeSessionId, subscribeWorkspace, withSessionHeader } from '../session.ts';
 import { createDownloadsApi, type DownloadsApi, type InstallationView } from '../downloads-api.ts';
-import type { ExecutorInfo, PendingApproval, TradingApi, TradingState } from '../trading-api.ts';
+import type { ExecutorPageInfo, ExecutorPageOptions, PendingApproval, TradingApi, TradingState } from '../trading-api.ts';
+import { useExecutorPager } from '../executor-pager.ts';
 import type { InvestPagesApi } from '../invest/pages.ts';
 import type { PageSeat } from '../../shared/pages.ts';
 import { EXECUTOR_SESSION_PAGE, executorSessionPageTitle, type ExecutorSessionPageParams } from '../pages/executor-session-page.tsx';
@@ -249,7 +250,17 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const [simulatorRow, setSimulatorRow] = useState<InstallationView | undefined>(undefined);
   const [availableInstallations, setAvailableInstallations] = useState<readonly InstallationView[] | undefined>(undefined);
   /** 插件声明的全部本地模拟执行器；管理页用它补「从未下载过」的空行。 */
-  const [simulatorExecutors, setSimulatorExecutors] = useState<readonly ExecutorInfo[] | undefined>(undefined);
+  /*
+   * 模拟交易管理页的执行器清单：游标分页 + 空闲预取。它可能有 200+ 行，且每行都带
+   * 湖覆盖；一次拉全量会把首帧和滚动都变重。策略页本身不读它（enabled 只在管理页打开）。
+   */
+  const executorPageFetcher = useCallback(async (request: ExecutorPageOptions): Promise<ExecutorPageInfo> => {
+    if (client === undefined) return { executors: [], hasNext: false };
+    if (typeof client.listExecutorsPage === 'function') return client.listExecutorsPage(request);
+    // 旧 host 没有分页字段：退回全量，hasNext=false，页面自然只画一页。
+    return { executors: await client.listExecutors(), hasNext: false };
+  }, [client]);
+  const executorPager = useExecutorPager(executorPageFetcher, { enabled: simulatorOpen, pageSize: 40 });
   const [wizard, setWizard] = useState(false);
   /*
    * 免责提示是创建流程的**门**:同一会话只问一次(输入 35)。已确认就直接进向导,
@@ -270,29 +281,6 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   /** 每次 +1 重读设置(在设置里加/删数据源之后)。 */
   const [settingsReload, setSettingsReload] = useState(0);
   const [backtest, setBacktest] = useState<string | undefined>(undefined);
-
-  /* 管理页要列出从未下载过的执行器：**打开管理页时**读一次 /executors。 */
-  useEffect(() => {
-    /*
-     * 这条请求很贵：/trading/executors 要遍历每个执行器对应的行情湖序列，冷启动可到秒级，
-     * 而它服务的只是「模拟交易」管理页。挂在策略页挂载时读会让它的 CPU 与连接占用
-     * 卡住同轮发出的 /trading/state —— 表现就是「正在读取交易状态…」一大段。
-     * 所以只在真正打开管理页（simulatorOpen）时读，且读过一次就复用。
-     */
-    if (!simulatorOpen || simulatorExecutors !== undefined) return undefined;
-    if (client === undefined || typeof client.listExecutors !== 'function') {
-      // 旧宿主/测试替身没有 /executors：管理页只显示安装行，不构造「从未下载」空行。
-      setSimulatorExecutors([]);
-      return undefined;
-    }
-    let cancelled = false;
-    void client.listExecutors().then((list) => {
-      if (!cancelled) setSimulatorExecutors(list);
-    }).catch(() => {
-      if (!cancelled) setSimulatorExecutors([]);
-    });
-    return () => { cancelled = true; };
-  }, [client, simulatorOpen, simulatorExecutors]);
 
   /* 打开运行弹窗时读一次已安装执行器；undefined = 还在读，弹窗不做过滤。 */
   useEffect(() => {
@@ -966,7 +954,11 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           <SimulatorPage
             t={t}
             api={simulatorApi}
-            executors={simulatorExecutors}
+            executors={executorPager.executors}
+            executorsHasNext={executorPager.hasNext}
+            executorsLoading={executorPager.loading}
+            {...(executorPager.error === undefined ? {} : { executorsError: executorPager.error })}
+            onLoadMoreExecutors={executorPager.loadMore}
             {...(settingsApi === undefined ? {} : { settings: settingsApi })}
             onBack={() => {
               restoreDownloadsFocus.current = true;
@@ -977,7 +969,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
         ) : (
           <SimulatorDataPage
             t={t}
-            executors={simulatorExecutors}
+            executors={executorPager.executors}
             api={simulatorApi}
             row={simulatorRow}
             onBack={() => { setSimulatorRow(undefined); }}
