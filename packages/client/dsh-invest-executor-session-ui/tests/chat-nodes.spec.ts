@@ -56,3 +56,20 @@ describe('executor chat nodes', () => {
     expect(nodes[0]?.kind).toBe('system');
   });
 });
+
+
+describe('executor node data', () => {
+  it('carries typed data on activity and projection nodes', () => {
+    const nodes = buildExecutorNodes({
+      turns: [{ turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 7, startSeq: 2, time: 1, status: 'closed', endSeq: 5 }],
+      activity: [
+        event(1, 'clock/tick', { cause: 'clock' }), event(2, 'turn/start', { turn: 1 }),
+        event(3, 'action/call', { actionId: 'a1', name: 'order.place', actor: 'agent', admission: 'next-step', turn: 1 }),
+        event(5, 'turn/end', { turn: 1, reason: 'completed' }),
+      ],
+    });
+    expect(nodes.find((node) => node.kind === 'clock-tick')?.data).toMatchObject({ kind: 'clock-tick', tickSeq: 7, cause: 'clock' });
+    expect(nodes.find((node) => node.kind === 'turn-process')?.data).toMatchObject({ kind: 'turn-process', turn: 1, status: 'closed', reason: 'completed' });
+    expect(nodes.find((node) => node.kind === 'action')?.data).toMatchObject({ kind: 'action', actionId: 'a1', name: 'order.place', actor: 'agent' });
+  });
+});

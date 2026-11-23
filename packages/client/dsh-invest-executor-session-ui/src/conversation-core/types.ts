@@ -14,6 +14,17 @@ export type ExecutorChatNodeKind =
   | 'system'
   | 'error';
 
+/** Node-owned, renderer-facing data. Presentation decisions stay out of this. */
+export type ExecutorNodeData =
+  | { readonly kind: 'clock-tick'; readonly tickSeq: number | null; readonly cause?: string; readonly barCount?: number }
+  | { readonly kind: 'turn-process'; readonly turn: number; readonly status: ExecutorTurnView['status']; readonly reason?: string }
+  | { readonly kind: 'step'; readonly turn?: number; readonly step?: number; readonly status?: string }
+  | { readonly kind: 'action'; readonly actionId?: string; readonly name?: string; readonly actor?: string; readonly admission?: string; readonly status?: string }
+  | { readonly kind: 'order'; readonly clientOrderId?: string; readonly status?: string; readonly instrument?: string; readonly side?: string }
+  | { readonly kind: 'fill'; readonly fillId?: string; readonly status?: string }
+  | { readonly kind: 'approval' | 'account' | 'session'; readonly projection: ExecutorProjectionNode }
+  | { readonly kind: 'reconcile' | 'system' | 'error'; readonly eventType?: string; readonly data?: Readonly<Record<string, unknown>> };
+
 /** One keyed conversation node; lifecycle events are retained in source order. */
 export interface ExecutorChatNode {
   readonly key: string;
@@ -25,6 +36,8 @@ export interface ExecutorChatNode {
   readonly turn?: number;
   readonly step?: number;
   readonly events: readonly ActivityEventView[];
+  /** Node-owned rendering input; never derived from a global row scan. */
+  readonly data: ExecutorNodeData;
   /** Present only for a projection-backed Node. */
   readonly projection?: ExecutorProjectionNode;
 }
