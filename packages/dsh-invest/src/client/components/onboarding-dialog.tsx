@@ -185,7 +185,13 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
             'data-market': market,
             onClick: () => { toggleMarket(market); },
           },
-          withIcon(MARKET_ICON[market], createElement('strong', { className: 'dsh-invest-onboarding-name' }, t(`onboarding.market.${market}`))),
+          withIcon(MARKET_ICON[market], createElement(Fragment, null,
+            createElement('strong', { className: 'dsh-invest-onboarding-name' }, t(`onboarding.market.${market}`)),
+            /*
+             * 副文案是「这一项要不要先去配凭据」的唯一提示：设计 §5.2.2 要求
+             * 在**选之前**说清，而不是等引导问到 Key 才解释。
+             */
+            createElement('small', { className: 'dsh-invest-onboarding-hint' }, t(`onboarding.market.${market}.hint`)))),
           selected ? createElement(Check, { size: 14, 'aria-hidden': 'true', className: 'dsh-invest-onboarding-check' }) : null);
         }))),
       createElement('div', {

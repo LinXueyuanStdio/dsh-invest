@@ -184,8 +184,12 @@ export interface OnboardingHostProps {
   /** 当前会话的工作区（绝对路径）。 */
   readonly workspace?: string;
   /**
-   * 是否允许自动弹窗。两个席位都会挂这个容器；只让右侧 tab 席自动弹，
-   * 否则左栏面板先挂载时会先占住「已弹」标记，而它在窄屏被隐藏后弹窗就没人画。
+   * 是否允许自动弹窗。两个席位都该弹：`pinToSidebar` 默认开，左栏全局面板才是
+   * 大多数人的第一个入口，只让右侧 tab 弹等于「默认入口没有引导」。
+   *
+   * 两个席位不会各弹一次：`dialogClaimed` 是模块级的，先挂载的那个占住；
+   * 弹窗由宿主 `Modal` portal 到 `body`，所以席位被窄屏隐藏也藏不住它。
+   * 退出的那个席位会在 cleanup 里放回标记，另一个席位下次挂载仍能弹。
    */
   readonly autoOpen?: boolean;
 }

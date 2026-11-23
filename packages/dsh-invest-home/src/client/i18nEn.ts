@@ -47,7 +47,7 @@ export const DICT_EN = {
 
   'tabs.label': 'Home content tabs',
   'tabs.empty': 'No content source yet',
-  'tabs.emptyHint': 'Let the guide pick a few names for your markets and walk you through the five pages.',
+  'tabs.emptyHint': 'Let the guide pick a few names for your markets and walk you through the six pages.',
   'tabs.emptyAction': 'Restart the guide',
 
   'tab.discover': 'Discover',

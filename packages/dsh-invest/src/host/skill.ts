@@ -396,7 +396,7 @@ export const ONBOARDING_SKILL_NAME = 'dsh-invest-onboarding';
 /** 目录里的一句话。 */
 export const ONBOARDING_SKILL_DESCRIPTION =
   '当用户第一次使用 dsh-invest、说「带我熟悉一下 / 新手引导 / 从哪开始」，或从首跑弹窗进入时使用：'
-  + '先问一小份问卷落一份初步投资画像，再按画像把自选、图表和五块地图落好。用 invest_action 落地，不要只讲。';
+  + '先问一小份问卷落一份初步投资画像，再按画像把自选、图表和六块地图落好。用 invest_action 落地，不要只讲。';
 
 /** 什么时候加载。 */
 export const ONBOARDING_SKILL_WHEN_TO_USE =
@@ -420,7 +420,7 @@ export const ONBOARDING_SKILL_CONTENT = `# 带一个第一次用 dsh-invest 的�
 弹窗已经带来「市场」与「目标」，**不要再问这两项**；如果 prompt 里带有「已有画像」摘要，
 摘要里已经回答过的字段也不要重问。用一句话说明接下来做什么：
 
-「先问你两三件事，然后把自选和图表配好，最后告诉你五个页面各能干什么。」
+「先问你两三件事，然后把自选和图表配好，最后告诉你六个页面各能干什么。」
 
 如果 prompt 里写的是「市场 = 未选择」（用户点了「先随便看看」），就在对话里补问一次市场与目标，
 再继续后面的步骤。
@@ -513,9 +513,17 @@ invest_action { "name": "list_actions", "args": { "auto_open_path": "chart" } }
 周期跟画像：\`intraday\` → 60，\`swing\` → D，\`long\` → W。第一只选画像里最靠前的市场。
 只教入口，不教 Pine；用户想加指标时再给一句「图表顶栏的指标菜单里可以加」。
 
-## 8. 五块地图（收尾必须说清）
+## 7.5 目标 = 用模拟盘跑策略：把跑道摆好
+
+如果弹窗目标是 \`paper-trade\`，**不要停在「自选 + 图表」**：加载 \`dsh-invest-trading\`，
+按它第 4–7 步用 invest_action 建一个 paper 账户（余额用画像的 \`paperCapital\`，没答就 10000）、
+一个最小策略（document 至少写清标的 / 入场 / 出场 / 仓位 / 风控），再起一个 paper 执行会话。
+仍然**不下单**。用户说「先别建」就只把入口指给他，不追问。
+
+## 8. 六块地图（收尾必须说清）
 
 - **首页**：发现 / 资讯 / 热榜，先看看外面在发生什么。
+- **行情**：全球指数、A股涨跌家数 / 成交额、分时、排行、板块热点与资讯。
 - **自选**：你的观察池；分组、排序、点开看详情。
 - **图表**：研究一只标的；换周期、加指标、画线、多图布局。
 - **资产**：账户与策略组合的持仓、敞口与盈亏。
@@ -544,6 +552,8 @@ invest_action { "name": "list_actions", "args": { "auto_open_path": "chart" } }
 - 画像：profile.get 至少能读到 markets / experience / horizon / risk / goal 中用户答过的那些。
 - 自选：一个分组、5–8 条，全部来自所选且当前部署能取数的市场。
 - 图表：当前图标的 symbol 是第一只，timeframe 与 horizon 对得上。
+- 目标 = \`paper-trade\` 时：有一个 paper 账户、一个策略、一个已启动（未下单）的执行会话；
+  「资产」页能看到这个账户。
 - 对话：一条地图 + 一条「接下来可以直接说」。
 - 全程没有下单、没有 live、没有密钥。
 
