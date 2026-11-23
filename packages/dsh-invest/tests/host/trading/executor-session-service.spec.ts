@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createExecutorSessionService } from '../../../src/host/trading/executor-session-service.ts';
+import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
 import { registerExecutionFactories } from '../../../src/host/trading/executor-host.ts';
 import type { ExecutorSessionRuntime, ExecutorSessionRuntimeOptions } from '../../../src/host/trading/executor-session-runtime.ts';
 import { headerOf, legacyFactory, TRADING_ACCOUNT } from './helpers/executor-session.ts';
@@ -226,6 +227,7 @@ it('re-opens a JSONL session in a fresh service and records approval', async () 
     const events = [];
     for await (const event of handle.events()) events.push(event);
     expect(events.at(-1)).toMatchObject({ type: 'action/result', data: { actionId: 'a1' } });
+    expect(() => projectExecutorSession(events)).not.toThrow();
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
