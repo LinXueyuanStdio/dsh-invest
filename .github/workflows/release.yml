@@ -45,7 +45,7 @@ jobs:
       # 默认源都可能指向镜像。pnpm 读同一份 .npmrc。
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           registry-url: 'https://registry.npmjs.org'
           cache: pnpm
 
