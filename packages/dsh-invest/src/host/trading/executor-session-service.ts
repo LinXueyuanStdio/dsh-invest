@@ -407,7 +407,7 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
         data: {
           status: outcome === 'approved' ? 'accepted' : 'rejected',
           actionId,
-          approval: { outcome, decisionSource: 'human', policy: 'human-approval', deadline: 0, decidedAt: now() },
+          approval: { outcome, decisionSource: 'human', decidedBy: 'user', policy: 'human-approval', deadline: 0, decidedAt: now() },
         },
       });
       return true;
