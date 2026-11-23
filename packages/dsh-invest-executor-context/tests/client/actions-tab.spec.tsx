@@ -303,6 +303,29 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
+  it('windows the catalog instead of rendering every action', async () => {
+    const actions = Array.from({ length: 60 }, (_, index) => ({
+      name: `demo.action.${String(index).padStart(2, '0')}`,
+      side: 'host', title: `Action ${index}`,
+      args: { type: 'object' }, idempotency: 'pure',
+    }));
+    const { fetchImpl } = client({
+      catalog: [{ ok: true, status: 200, body: { ...CATALOG, actions } }],
+    });
+    const tree = render(fetchImpl);
+    await settle();
+    expect(tree.queryAll('[data-catalog-row]').length).toBeGreaterThan(0);
+    expect(tree.queryAll('[data-catalog-row]').length).toBeLessThan(60);
+    const scroller = tree.query('[data-catalog-scroll]') as HTMLElement;
+    await act(async () => {
+      scroller.scrollTop = 900;
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+    await settle();
+    expect(tree.query('[data-catalog-row]')?.getAttribute('data-catalog-row')).not.toBe('demo.action.00');
+    tree.unmount();
+  });
+
   it('目录详情可反向筛选动作事件', async () => {
     const { fetchImpl } = client();
     const tree = render(fetchImpl);

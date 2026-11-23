@@ -1564,6 +1564,18 @@ export const DYNAMICS_CSS = `
   color: var(--ctx-text);
   border-bottom-color: var(--act-warn);
 }
+.dsh-invest-executor-context-act-card-catalog .dsh-invest-executor-context-act-card-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.dsh-invest-executor-context-act-index-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .dsh-invest-executor-context-act-index-list {
   display: flex;
   flex-direction: column;

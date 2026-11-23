@@ -499,7 +499,10 @@ function CatalogBook({
   const [sort, setSort] = useState<CatalogSort>('name');
   const filtered = useMemo(() => filterCatalog(actions, query, side), [actions, query, side]);
   const sorted = useMemo(() => sortCatalog(filtered, sort, calls), [filtered, sort, calls]);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const rowWindow = useRowWindow(listRef, sorted.length, (index) => sorted[index]?.name ?? String(index), 40, 8);
   const activeFilter = query.trim() !== '' || side !== 'all';
+  useEffect(() => { rowWindow.setActiveKey(null); }, [query, side, sort, actions]);
   return (
     <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-catalog" data-section="catalog" aria-busy={loading || undefined}>
       <CardHead
@@ -564,6 +567,7 @@ function CatalogBook({
             ))}
           </div>
         </div>
+        <div ref={listRef} className="dsh-invest-executor-context-act-index-scroll" data-catalog-scroll onKeyDown={rowWindow.onKeyDown}>
         {loading ? (
           <div data-catalog-loading>
             <span className="dsh-invest-executor-context-act-sr">{text(t, 'executor.actions.loading')}</span>
@@ -576,17 +580,21 @@ function CatalogBook({
         ) : filtered.length === 0 ? (
           <p className="dsh-invest-executor-context-act-empty" data-empty="catalog-filter">{text(t, 'executor.actions.catalog.noMatch')}</p>
         ) : (
-          <div className="dsh-invest-executor-context-act-index-list">
-            {sorted.map((entry) => {
+          <>
+            {rowWindow.topPad > 0 ? <div style={{ height: rowWindow.topPad }} aria-hidden="true" /> : null}
+            <div className="dsh-invest-executor-context-act-index-list">
+            {sorted.slice(rowWindow.from, rowWindow.to + 1).map((entry) => {
               const open = selected === entry.name;
               return (
-                <div key={entry.name} className="dsh-invest-executor-context-act-catalog-item">
+                <div key={entry.name} className="dsh-invest-executor-context-act-catalog-item" data-vrow-key={entry.name}>
                   <button
                     type="button"
                     className="dsh-invest-executor-context-act-catalog-row"
                     data-catalog-row={entry.name}
                     data-highlight={highlight === entry.name}
                     aria-expanded={open}
+                    tabIndex={rowWindow.tabIndexFor(entry.name)}
+                    onFocus={() => rowWindow.setActiveKey(entry.name)}
                     onClick={() => onSelect(open ? null : entry.name)}
                     onMouseEnter={() => onHover(entry.name)}
                     onMouseLeave={() => onHover(null)}
@@ -602,8 +610,11 @@ function CatalogBook({
                 </div>
               );
             })}
-          </div>
+            </div>
+            {rowWindow.bottomPad > 0 ? <div style={{ height: rowWindow.bottomPad }} aria-hidden="true" /> : null}
+          </>
         )}
+        </div>
       </div>
     </section>
   );
