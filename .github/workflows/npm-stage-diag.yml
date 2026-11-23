@@ -1,0 +1,23 @@
+name: npm-stage-diag
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+      - name: 查暂存发布
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          npm --version
+          echo "--- stage list dsh-invest ---"
+          npm stage list dsh-invest --registry=https://registry.npmjs.org || true
+          echo "--- stage list workbench ---"
+          npm stage list dsh-invest-workbench --registry=https://registry.npmjs.org || true
