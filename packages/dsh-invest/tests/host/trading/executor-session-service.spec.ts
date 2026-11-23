@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest';
 import { ExecutorRegistry } from 'dsh-invest-executor';
 import { createMemoryExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
+import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createExecutorSessionService } from '../../../src/host/trading/executor-session-service.ts';
 import { registerExecutionFactories } from '../../../src/host/trading/executor-host.ts';
 import type { ExecutorSessionRuntime, ExecutorSessionRuntimeOptions } from '../../../src/host/trading/executor-session-runtime.ts';
@@ -191,4 +195,38 @@ it('records a human approval decision when no external broker is wired', async (
       approval: { outcome: 'approved', decisionSource: 'human' },
     },
   });
+});
+
+
+it('re-opens a JSONL session in a fresh service and records approval', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-executor-approval-'));
+  try {
+    const persistence = createJsonlExecutorSessionPersistence({ root, project: null });
+    const make = () => {
+      const registry = new ExecutorRegistry();
+      const host = registerExecutionFactories({ registry, factories: [legacyFactory()], rules: [{ pluginId: 'binance', marketType: 'usdm', kind: 'perp' }] });
+      return createExecutorSessionService({
+        persistence,
+        registry,
+        bind: host.bind,
+        market: { observe: async () => [] },
+        openExecution: () => ({ trading: legacyFactory().create({} as never), tradingAccount: TRADING_ACCOUNT }),
+        createRuntime: () => fakeRuntime([]),
+        now: () => 1,
+      });
+    };
+    const first = make();
+    await first.create(headerOf());
+    await first.close('es_1');
+
+    const second = make();
+    expect(await second.open('es_1')).toBeDefined();
+    expect(await second.decideApproval('es_1', 'a1', 'approved')).toBe(true);
+    const handle = await second.open('es_1');
+    const events = [];
+    for await (const event of handle.events()) events.push(event);
+    expect(events.at(-1)).toMatchObject({ type: 'action/result', data: { actionId: 'a1' } });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
