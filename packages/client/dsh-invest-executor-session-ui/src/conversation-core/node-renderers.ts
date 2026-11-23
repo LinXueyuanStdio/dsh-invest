@@ -1,0 +1,38 @@
+/** Keyed NodeKind renderer registry, the executor counterpart of ui-chat node seats. */
+import type { ReactElement } from 'react';
+import type { ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { Translate } from '../i18n.ts';
+import type { ChatMode } from '../state.ts';
+import type { ExecutorChatNode, ExecutorChatNodeKind } from './types.ts';
+
+export interface ExecutorNodeRendererProps {
+  readonly node: ExecutorChatNode;
+  readonly view: ExecutorSessionView;
+  readonly t: Translate;
+  readonly mode: ChatMode;
+}
+
+export type ExecutorNodeRenderer = (props: ExecutorNodeRendererProps) => ReactElement | null;
+
+const renderers = new Map<ExecutorChatNodeKind, ExecutorNodeRenderer>();
+
+/** Register one renderer; replacing the same kind is intentional for plugins/tests. */
+export function registerExecutorNodeRenderer(kind: ExecutorChatNodeKind, renderer: ExecutorNodeRenderer): () => void {
+  const previous = renderers.get(kind);
+  renderers.set(kind, renderer);
+  return () => {
+    if (renderers.get(kind) !== renderer) return;
+    if (previous === undefined) renderers.delete(kind);
+    else renderers.set(kind, previous);
+  };
+}
+
+/** @returns the renderer for a Node kind, or undefined for an unknown surface. */
+export function resolveExecutorNodeRenderer(kind: ExecutorChatNodeKind): ExecutorNodeRenderer | undefined {
+  return renderers.get(kind);
+}
+
+/** Test/plugin isolation hook. */
+export function clearExecutorNodeRenderers(): void {
+  renderers.clear();
+}
