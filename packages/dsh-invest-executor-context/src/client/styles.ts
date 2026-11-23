@@ -1878,6 +1878,21 @@ export const DYNAMICS_CSS = `
   .dsh-invest-executor-context-act-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+.dsh-invest-executor-context.dsh-invest-executor-context-embedded {
+  padding: 0;
+}
+/* 跟 references/dsh-context 的 .lc-root 同一个做法：页签根节点自己就是滚动口。
+   SessionShell 的 wrapper 是兜底；根节点拿到确定高度后，滚轮/滚动条在页签内就生效。 */
+.dsh-invest-executor-context.dsh-invest-executor-context-actions {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-executor-context-live[data-tone="ok"] { animation: none; }
   .dsh-invest-executor-context-act-donut-seg,
