@@ -52,6 +52,7 @@ import { NodeSeat } from './node-seat.tsx';
 function whoLabel(t: Translate, kind: ChatRow['kind']): string {
   if (kind === 'user') return t('executor.chat.who.user');
   if (kind === 'agent') return t('executor.chat.who.agent');
+  if (kind === 'executor') return t('executor.chat.who.executor');
   if (kind === 'venue') return t('executor.chat.who.venue');
   if (kind === 'session') return t('executor.chat.who.session');
   if (kind === 'approval') return t('executor.chat.who.approval');
@@ -145,6 +146,7 @@ const FOLD_CATEGORY_KEY: Readonly<Record<string, string>> = {
   account: 'executor.chat.foldCategory.account',
   agent: 'executor.chat.foldCategory.agent',
   system: 'executor.chat.foldCategory.system',
+  executor: 'executor.chat.foldCategory.executor',
   error: 'executor.chat.foldCategory.error',
 };
 

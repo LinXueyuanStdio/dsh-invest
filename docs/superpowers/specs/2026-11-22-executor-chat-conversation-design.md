@@ -70,6 +70,16 @@ executor 的对话 currently 是一个“事件流渲染器”：
 
 ## 4. 核心模型
 
+
+### 4.0 术语边界：executor Turn/Step ≠ Agent Turn/Step
+
+- `turn/start`、`turn/end`、`step/start`、`step/end` 属于 **executor session 自己的 loop**；
+  它们不是 agent session 的 Turn/Step，也不代表 LLM 正在思考。
+- 一个 `clock/tick` 开启一个 executor Turn；Turn 内的 step 是 observe/action/dispatch 等执行步骤。
+- 只有 `action/call.actor = 'agent'` 的动作才允许在对话里显示 Agent 身份；executor 的 step
+  必须显示为 **执行器步骤**，不得出现 “Agent started step”。
+- Node kind `step` 的 presentation category 是 `executor`，不是 `agent`。
+
 ### 4.1 分层
 
 ```

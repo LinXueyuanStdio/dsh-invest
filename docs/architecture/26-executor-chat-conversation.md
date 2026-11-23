@@ -30,3 +30,10 @@
 - page cut 包含开启下一 Turn 的 tick；TurnNavigator 锚 tick。
 - SSE 从 `view/replace`/`view/patch` 改为 `opened`/`entry`；旧协议不长期保留。
 - Node key 使用业务 id + seq 混合；生命周期 Node 合并，单例 Node 用 seq。
+
+
+## 术语裁定
+
+`turn/start` / `step/start` 是 executor session loop 的 Turn/Step，不是 agent session 的
+LLM Turn/Step。executor step 的展示分类是 `executor`，不是 `agent`；只有
+`action/call.actor = 'agent'` 的动作才显示 Agent 身份。

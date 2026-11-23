@@ -24,5 +24,9 @@ describe('conversation row set', () => {
     expect(set.nodeRows.has('action:a1')).toBe(true);
     expect(set.rowNodeKey.get('turn-header:1')).toBe('tick:seq:1');
     expect(set.rows.filter((row) => row.id === 'turn-header:1')).toHaveLength(1);
+    const step = set.rows.find((row) => row.id === 'event:3');
+    expect(step?.kind).toBe('executor');
+    expect(step?.title).toContain('执行器');
+    expect(step?.title).not.toContain('Agent');
   });
 });
