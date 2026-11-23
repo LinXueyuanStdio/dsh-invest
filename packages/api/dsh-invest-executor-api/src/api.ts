@@ -6,7 +6,7 @@ import { ExecutorApiError, createExecutorSessionView, type ActionListingWithCapa
 import { toProjectedSession } from './snapshot-map.ts';
 import { selectHistoryPage, type ExecutorHistoryPage, type ExecutorHistoryRequest } from './history.ts';
 import { turnsOf } from './turn-outline.ts';
-import { buildExecutorChatBaseline } from './chat-baseline.ts';
+import { buildExecutorChatBaseline, extendExecutorChatBaseline } from './chat-baseline.ts';
 import type { ExecutorChatBaseline, ExecutorJournalFrame, ExecutorProjectionsBaseline } from './journal.ts';
 import { foldStatus, foldTitle, type ExecutorSessionRecord, type ExecutorSessionSource } from './source.ts';
 
@@ -188,7 +188,18 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
     replay.baselines ??= new Map();
     const hit = replay.baselines.get(asOfSeq);
     if (hit !== undefined) return hit;
-    const baseline = buildExecutorChatBaseline(replay.events, asOfSeq);
+    const checkpointSeq = Math.floor(asOfSeq / 256) * 256;
+    let base: ExecutorChatBaseline | undefined;
+    if (checkpointSeq > 0) {
+      base = replay.baselines.get(checkpointSeq);
+      if (base === undefined) {
+        base = buildExecutorChatBaseline(replay.events, checkpointSeq);
+        replay.baselines.set(checkpointSeq, base);
+      }
+    }
+    const baseline = base === undefined
+      ? buildExecutorChatBaseline(replay.events, asOfSeq)
+      : extendExecutorChatBaseline(base, replay.events.filter((event) => event.seq > checkpointSeq), asOfSeq);
     replay.baselines.set(asOfSeq, baseline);
     while (replay.baselines.size > 64) {
       const oldest = replay.baselines.keys().next().value;
