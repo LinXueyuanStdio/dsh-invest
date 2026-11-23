@@ -283,17 +283,16 @@ describe('湖里的数据不完整时', () => {
     expect(written).toEqual([]);
   });
 
-  it('湖中间有空洞时补的是空洞本身，而不是把两段接起来当连续数据', async () => {
+  it('湖中间有空洞时整窗回源一次，而不是把两段接起来当连续数据', async () => {
     // 真实事故（2026-11-23，日线）：湖在 11-06..11-20 停了 15 天，读面只补了
     // 头尾（其实头尾都在），中间那 15 天被当成「湖里有」原样回给图表。
+    const all = [60_000, 120_000, 180_000, 240_000, 300_000, 360_000, 420_000, 480_000]
+      .map((time) => ({ time, open: 2, high: 2, low: 2, close: 2 }));
     const lakeTimes = [60_000, 120_000, 180_000, 420_000, 480_000];
     const lakeRows = lakeTimes.map((eventTime) => ({
       eventTime, open: 1, high: 1, low: 1, close: 1,
     }));
-    const gapRows = [240_000, 300_000, 360_000].map((time) => ({
-      time, open: 2, high: 2, low: 2, close: 2,
-    }));
-    const { calls, inner } = fakeInner(gapRows);
+    const { calls, inner } = fakeInner(all);
     const lake = {
       ensure: async () => ({ complete: false, missing: [] }),
       readSeries: async () => lakeRows,
@@ -302,12 +301,11 @@ describe('湖里的数据不完整时', () => {
     };
     const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 700_000 });
     const result = await feed.bars({ ...QUERY, from: 60_000, to: 480_000, limit: 10 });
-    expect(result.bars.map((bar) => bar.time))
-      .toEqual([60_000, 120_000, 180_000, 240_000, 300_000, 360_000, 420_000, 480_000]);
-    // 只补中间那一段，两端已有的不去重下。
+    expect(result.bars.map((bar) => bar.time)).toEqual(all.map((bar) => bar.time));
+    // 洞在中间：不吃盘上那份、也不逐段补，整窗只打一次上游。
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.from).toBe(240_000);
-    expect(calls[0]?.to).toBe(360_000);
+    expect(calls[0]?.from).toBe(60_000);
+    expect(calls[0]?.to).toBe(480_000);
     expect(result.stale).toBeUndefined();
   });
 
@@ -334,42 +332,28 @@ describe('湖里的数据不完整时', () => {
     expect(calls[0]?.to).toBe(320_000);
   });
 
-  it('中间洞一次补不满时改走整窗上游，而不是把洞留在图上', async () => {
-    const all = Array.from({ length: 11 }, (_, index) => ({
-      time: 60_000 + index * 60_000,
-      open: 1, high: 1, low: 1, close: 1,
-    }));
-    const lakeRows = [60_000, 120_000, 660_000].map((eventTime) => ({
-      eventTime, open: 1, high: 1, low: 1, close: 1,
-    }));
-    const calls: FeedQuery[] = [];
-    const inner = {
-      bars: async (query: FeedQuery) => {
-        calls.push(query);
-        // 第一次是补中间那段：只回一根就断了（模拟缺口比一次上游能给的还大）。
-        // 第二次是整窗回源：给完整的 11 根。
-        const rows = calls.length === 1
-          ? [all[3]!]
-          : all.filter((bar) => bar.time >= (query.from ?? 0) && bar.time <= (query.to ?? Infinity));
-        return { bars: rows, asOf: 1_000 };
-      },
-      symbols: async () => ({ symbols: [], asOf: 0 }),
-      venues: [VENUE],
-    } as unknown as HostFeed;
+  it('窗口被夹到一个上游页大小：5000 根的请求按 venue 上限算窗口', async () => {
+    // Vela 的向后补历史会要 10001 根（客户端夹到 5000）。交易所一页只回 1000
+    // （这里 VENUE.maxLimit 是 1500），窗口若按 5000 算，拿回来的会是窗口**最早**
+    // 的那一页，远离 `to`，还会让找洞按 5000 根去扫。
+    const ranges: Array<{ from?: number; to?: number; last?: number }> = [];
+    const { inner } = fakeInner([{ time: 60_000, open: 1, high: 1, low: 1, close: 1 }]);
     const lake = {
-      ensure: async () => ({ complete: false, missing: [] }),
-      readSeries: async () => lakeRows,
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async (_key: unknown, range: { from?: number; to?: number; last?: number }) => {
+        ranges.push(range);
+        return [];
+      },
       coverage: async () => undefined,
       record: async () => undefined,
     };
-    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 700_000 });
-    const result = await feed.bars({ ...QUERY, from: 60_000, to: 660_000, limit: 11 });
-    expect(result.bars.map((bar) => bar.time)).toEqual(all.map((bar) => bar.time));
-    // 补一次（没补齐）+ 整窗回源一次。
-    expect(calls).toHaveLength(2);
-    expect(calls[0]?.from).toBe(180_000);
-    expect(calls[1]?.from).toBe(60_000);
-    expect(calls[1]?.to).toBe(660_000);
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 10_000 });
+    await feed.bars({ ...QUERY, limit: 5_000 });
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0]?.last).toBe(1_500);
+    expect(ranges[0]?.from).toBe(60_000 - 1_500 * 60_000);
+    // 湖只读到「现在」，不读到未来那一根的收盘。
+    expect(ranges[0]?.to).toBe(10_000);
   });
 
   it('盘上那段整段在窗口之前：按窗口走上游，不拿旧 bar 当答案', async () => {
