@@ -4,10 +4,21 @@ import { withSessionHeader } from './session.ts';
 
 const BASE = '/dsh-invest/executor-sessions';
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+/**
+ * 单次 JSON 读取的时限。
+ *
+ * 流（view/journal SSE）不在这里：它们是长连接，不能按一次请求计时。
+ * 页面在 `view` 回来之前只有骨架；没有时限时骨架可以无限转（实测桌面端
+ * 曾出现 10s+ 的「正在读取交易状态…」）。读取类接口 5s，创建/提交类留 15s。
+ */
+const READ_TIMEOUT_MS = 5_000;
+const WRITE_TIMEOUT_MS = 15_000;
+
+async function call<T>(path: string, init: RequestInit = {}, timeoutMs = WRITE_TIMEOUT_MS): Promise<T> {
   const response = await fetch(`${BASE}${path}`, {
     ...init,
     headers: withSessionHeader({ ...(init.body === undefined ? {} : { 'content-type': 'application/json' }), ...(init.headers as Record<string, string> | undefined) }),
+    signal: init.signal ?? AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`executor-session-http-${String(response.status)}`);
   return await response.json() as T;
@@ -94,7 +105,7 @@ export function subscribeExecutorSessionView(
 }
 
 export function readExecutorSessionView(executorSessionId: string): Promise<ExecutorSessionView> {
-  return call(`/${encodeURIComponent(executorSessionId)}`);
+  return call(`/${encodeURIComponent(executorSessionId)}`, {}, READ_TIMEOUT_MS);
 }
 
 export function readExecutorSessionHistory(executorSessionId: string, request: ExecutorHistoryRequest): Promise<ExecutorHistoryPage> {
@@ -105,7 +116,7 @@ export function readExecutorSessionHistory(executorSessionId: string, request: E
   if (request.minEvents !== undefined) query.set('minEvents', String(request.minEvents));
   if (request.minTurns !== undefined) query.set('minTurns', String(request.minTurns));
   if (request.maxEvents !== undefined) query.set('maxEvents', String(request.maxEvents));
-  return call(`/${encodeURIComponent(executorSessionId)}/history?${query.toString()}`);
+  return call(`/${encodeURIComponent(executorSessionId)}/history?${query.toString()}`, {}, READ_TIMEOUT_MS);
 }
 
 export function decideExecutorSessionApproval(executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected'): Promise<unknown> {
