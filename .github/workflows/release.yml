@@ -116,7 +116,11 @@ jobs:
           set -euo pipefail
           dry=""
           if [ "${{ inputs.dry_run }}" = "true" ]; then dry="--dry-run"; fi
-          node scripts/release.mjs publish --require-tag v --provenance $dry
+          # provenance 只支持**公开**源仓库；私有仓库上 npm 会回 E422，整个发布
+          # 停在第 1 个包。仓库公开后这里自动恢复带上 provenance。
+          prov=""
+          if [ "${{ github.event.repository.private }}" = "false" ]; then prov="--provenance"; fi
+          node scripts/release.mjs publish --require-tag v $prov $dry
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
