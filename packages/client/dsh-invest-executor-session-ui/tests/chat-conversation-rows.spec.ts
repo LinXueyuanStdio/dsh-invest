@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ActivityEventView, ExecutorTurnView } from 'dsh-invest-executor-api';
 import { buildConversationRowSet } from '../src/conversation-rows.ts';
 import { createConversationController } from '../src/conversation-core/conversation-controller.ts';
+import { buildChatRows } from '../src/chat-row-model.ts';
 import { translatorFor } from '../src/i18n.ts';
 import { sessionView } from './helpers.ts';
 
@@ -28,5 +29,25 @@ describe('conversation row set', () => {
     expect(step?.kind).toBe('executor');
     expect(step?.title).toContain('执行器');
     expect(step?.title).not.toContain('Agent');
+  });
+});
+
+
+describe('conversation row shadow parity', () => {
+  it('keeps the row identity set equal to the legacy materializer', () => {
+    const turn: ExecutorTurnView = { turn: 1, anchorSeq: 1, turnSeq: 2, tickSeq: 1, startSeq: 2, time: 1, status: 'closed', endSeq: 5 };
+    const activity = [
+      event(1, 'clock/tick'), event(2, 'turn/start', { turn: 1 }),
+      event(3, 'step/start', { turn: 1, step: 1 }), event(4, 'action/call', { actionId: 'a1', turn: 1 }),
+      event(5, 'turn/end', { turn: 1, reason: 'completed' }),
+    ];
+    const view = sessionView();
+    const controller = createConversationController();
+    controller.replace(activity, [turn]);
+    const clockIds = new Set(activity.filter((entry) => entry.type === 'clock/tick').map((entry) => `event:${String(entry.seq)}`));
+    const comparable = (id: string): boolean => id !== 'session-status' && !id.startsWith('turn-header:') && !clockIds.has(id);
+    const legacy = buildChatRows(view, translatorFor('zh'), [], activity).map((row) => row.id).filter(comparable).sort();
+    const next = buildConversationRowSet({ view, t: translatorFor('zh'), selectedAccountIds: [], activity, conversation: controller.snapshot() }).rows.map((row) => row.id).filter(comparable).sort();
+    expect(next).toEqual(legacy);
   });
 });
