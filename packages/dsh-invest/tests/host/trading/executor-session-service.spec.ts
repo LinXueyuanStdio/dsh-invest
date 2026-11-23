@@ -221,7 +221,12 @@ it('re-opens a JSONL session in a fresh service and records approval', async () 
     await first.close('es_1');
 
     const second = make();
-    expect(await second.open('es_1')).toBeDefined();
+    const seeded = await second.open('es_1');
+    expect(seeded).toBeDefined();
+    await seeded!.append([
+      { type: 'action/call', data: { actionId: 'a1', name: 'order.place', actor: 'human', admission: 'next-step', target: { kind: 'executor', executorId: 'paper:binance:usdm', accountId: 'a1' }, args: {} }, seq: seeded!.lastSeq + 1, time: 2 },
+      { type: 'risk/assess', data: { actionId: 'a1', verdict: 'ask', policy: 'human-approval', deadline: 100 }, seq: seeded!.lastSeq + 2, time: 3 },
+    ]);
     expect(await second.decideApproval('es_1', 'a1', 'approved')).toBe(true);
     const handle = await second.open('es_1');
     const events = [];
