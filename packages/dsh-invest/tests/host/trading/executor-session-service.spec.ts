@@ -175,3 +175,20 @@ it('inspect 按 lastSeq 缓存，日志前进后按新 lastSeq 重算', async ()
   expect(next.lastSeq).toBeGreaterThan(first.lastSeq);
   expect(await service.inspect('es_1', next.lastSeq)).toMatchObject({ status: 'paused' });
 });
+
+it('records a human approval decision when no external broker is wired', async () => {
+  const calls: string[] = [];
+  const service = rig(calls);
+  const handle = await service.create(headerOf());
+  expect(await service.decideApproval('es_1', 'a1', 'approved')).toBe(true);
+  const events = [];
+  for await (const event of handle.events()) events.push(event);
+  expect(events.at(-1)).toMatchObject({
+    type: 'action/result',
+    data: {
+      status: 'accepted',
+      actionId: 'a1',
+      approval: { outcome: 'approved', decisionSource: 'human' },
+    },
+  });
+});
