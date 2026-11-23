@@ -51,12 +51,20 @@ function downloadSession(view: ExecutorSessionView): void {
 }
 
 function statusBadge(t: Translate, view: ExecutorSessionView): string {
-  if (view.link?.status === 'broken') return t('executor.header.status.linkBroken');
+  const link = view.link?.status;
+  if (link === 'broken') return t('executor.header.status.linkBroken');
   const status = view.status;
-  if (status === 'running') return t('executor.header.status.running');
-  if (status === 'failed' || status === 'interrupted') return t('executor.header.status.failed');
-  if (status === 'paused') return t('executor.header.status.paused');
-  return t('executor.header.status.stopped');
+  const base = status === 'running'
+    ? t('executor.header.status.running')
+    : status === 'failed' || status === 'interrupted'
+      ? t('executor.header.status.failed')
+      : status === 'paused'
+        ? t('executor.header.status.paused')
+        : t('executor.header.status.stopped');
+  if (link === 'linked') return `${base} · ${t('executor.header.link.linked')}`;
+  if (link === 'repaired') return `${base} · ${t('executor.header.link.repaired')}`;
+  if (link === 'unlinked') return `${base} · ${t('executor.header.link.unlinked')}`;
+  return base;
 }
 
 export function SessionHeader({ t = LOCAL_TRANSLATE, view, onBack, children, onOpenAgentSession }: SessionHeaderProps): ReactElement {
@@ -91,24 +99,34 @@ export function SessionHeader({ t = LOCAL_TRANSLATE, view, onBack, children, onO
             <h1>{view.title === '' ? t('executor.header.defaultTitle') : view.title}</h1>
           </div>
         </div>
-        {onOpenAgentSession === undefined || view.link?.sessionId === undefined ? (
-          <span className="dsh-invest-executor-session-status" data-session-status={view.status} data-link-status={view.link?.status}>
-            {statusBadge(t, view)}
-          </span>
-        ) : (
-          <button
-            type="button"
-            className="dsh-invest-executor-session-status dsh-invest-executor-session-status-link"
-            data-session-status={view.status}
-            data-link-status={view.link?.status}
-            data-session-agent-link={view.link.sessionId}
-            title={t('executor.header.openAgent')}
-            aria-label={t('executor.header.openAgent')}
-            onClick={onOpenAgentSession}
-          >
-            {statusBadge(t, view)}
-          </button>
-        )}
+        {(() => {
+          const link = view.link;
+          const linked = link !== undefined && (link.status === 'linked' || link.status === 'repaired');
+          const canOpen = linked && link?.sessionId !== undefined && onOpenAgentSession !== undefined;
+          const label = statusBadge(t, view);
+          const common = {
+            'data-session-status': view.status,
+            'data-link-status': link?.status,
+          } as const;
+          return canOpen ? (
+            <button
+              type="button"
+              className="dsh-invest-executor-session-status dsh-invest-executor-session-status-link"
+              {...common}
+              data-session-agent-link={link.sessionId}
+              title={t('executor.header.openAgent')}
+              aria-label={`${label} · ${t('executor.header.openAgent')}`}
+              onClick={onOpenAgentSession}
+            >
+              {label}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+              </svg>
+            </button>
+          ) : (
+            <span className="dsh-invest-executor-session-status" {...common}>{label}</span>
+          );
+        })()}
         <span className="dsh-invest-executor-session-header-actions">
           <button
             className="dsh-invest-executor-session-header-action"

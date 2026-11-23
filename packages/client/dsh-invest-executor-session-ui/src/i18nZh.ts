@@ -62,11 +62,14 @@ export const DICT_ZH = {
 
   /* ── 标题行 / 账户筛选（SessionHeader） ─────────────────────────── */
   'executor.header.defaultTitle': '执行会话',
-  'executor.header.status.running': '已连接到当前会话',
-  'executor.header.status.failed': '连接失败',
+  'executor.header.status.running': '运行中',
+  'executor.header.status.failed': '执行失败',
   'executor.header.status.paused': '已暂停',
   'executor.header.status.stopped': '已停止',
   'executor.header.status.linkBroken': 'Agent 会话已断开',
+  'executor.header.link.linked': '已连接',
+  'executor.header.link.repaired': '已恢复',
+  'executor.header.link.unlinked': '未绑定',
   'executor.header.copy': '复制会话摘要',
   'executor.header.copied': '已复制',
   'executor.header.openAgent': '打开已关联的 Agent 会话',
