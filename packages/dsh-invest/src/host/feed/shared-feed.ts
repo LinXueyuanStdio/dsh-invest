@@ -304,20 +304,6 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
       const tfMs = timeframeMs(query.timeframe);
       const window = windowOf(query);
 
-      const cached = windows.get(window.key);
-      if (cached !== undefined && at - cached.at < Math.max(ttlMs, query.ttlMs ?? 0)) {
-        // 命中即刷新 LRU 位置：热窗口不该比一次性的冷窗口先被淘汰。
-        remember(windows, window.key, cached, maxWindows);
-        count('memory');
-        return {
-          bars: [...cached.bars],
-          asOf: cached.asOf,
-          // `stale` 跟着窗口保存，命中时原样返回（不是每次重新猜）。
-          ...(cached.stale === true ? { stale: true as const } : {}),
-          sources: { lake: 0, cache: cached.bars.length, upstream: 0 },
-        };
-      }
-
       const venue = venueOf(query.venue);
       const key = lakeKeyOf(venue, query);
       const reader = options.lake?.();
@@ -331,6 +317,55 @@ export function createSharedFeed(options: SharedFeedOptions): HostFeed {
        */
       const useLake = (query.session ?? 'regular') === 'regular'
         && (key === undefined || reader?.supportsSeries?.(key) !== false);
+
+      /*
+       * **先画后补**的第一帧：盘上有几根就回几根，不补洞、不碰上游。
+       *
+       * 它故意**不进内存窗口缓存**（也不读）：这份可能带洞，缓存它会让随后那次
+       * 修正请求命中同一条无效快照。盘上没有可用数据时落下去走普通读。
+       */
+      if (query.partial === true) {
+        const lakeTo = Math.min(window.to, at);
+        if (reader !== undefined && key !== undefined && useLake && lakeTo > window.from) {
+          try {
+            const bars = await reader.readSeries(key, {
+              from: window.from as EpochMs,
+              to: lakeTo as EpochMs,
+              last: window.limit,
+            });
+            if (bars.length > 0) {
+              count('lake');
+              return {
+                bars: bars.map(toFeedBar),
+                asOf: bars[bars.length - 1]!.eventTime,
+                sources: { lake: bars.length, cache: 0, upstream: 0 },
+              };
+            }
+          } catch (error) {
+            if (error instanceof Error && error.name === 'LakeRangeError') throw error;
+            warn(`[dsh-invest] 读行情湖失败(先画后补),这一帧留空:${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+        /*
+         * 盘上没有可用数据:明确回空，**不要**落到下面的上游读。先画后补的意义
+         * 是「不花额外流量」；这里若回源，没有湖的部署会为每一张图多打一次上游。
+         */
+        return { bars: [], asOf: at, sources: { lake: 0, cache: 0, upstream: 0 } };
+      }
+
+      const cached = windows.get(window.key);
+      if (cached !== undefined && at - cached.at < Math.max(ttlMs, query.ttlMs ?? 0)) {
+        // 命中即刷新 LRU 位置：热窗口不该比一次性的冷窗口先被淘汰。
+        remember(windows, window.key, cached, maxWindows);
+        count('memory');
+        return {
+          bars: [...cached.bars],
+          asOf: cached.asOf,
+          // `stale` 跟着窗口保存，命中时原样返回（不是每次重新猜）。
+          ...(cached.stale === true ? { stale: true as const } : {}),
+          sources: { lake: 0, cache: cached.bars.length, upstream: 0 },
+        };
+      }
       const liveBar = options.live?.()?.last({
         root,
         venue: query.venue,

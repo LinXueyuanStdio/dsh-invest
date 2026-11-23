@@ -356,6 +356,45 @@ describe('湖里的数据不完整时', () => {
     expect(ranges[0]?.to).toBe(10_000);
   });
 
+  it('先画后补：partial 只回盘上现成的（带洞），不补洞也不打上游', async () => {
+    const lakeRows = [60_000, 120_000, 180_000, 420_000, 480_000].map((eventTime) => ({
+      eventTime, open: 1, high: 1, low: 1, close: 1,
+    }));
+    const full = [60_000, 120_000, 180_000, 240_000, 300_000, 360_000, 420_000, 480_000]
+      .map((time) => ({ time, open: 2, high: 2, low: 2, close: 2 }));
+    const { calls, inner } = fakeInner(full);
+    const lake = {
+      ensure: async () => ({ complete: false, missing: [] }),
+      readSeries: async () => lakeRows,
+      coverage: async () => undefined,
+      record: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 700_000 });
+
+    const partial = await feed.bars({ ...QUERY, from: 60_000, to: 480_000, limit: 10, partial: true });
+    expect(partial.bars.map((bar) => bar.time)).toEqual(lakeRows.map((bar) => bar.eventTime));
+    expect(calls).toHaveLength(0);
+
+    // 随后那次不带 partial 的读才是答案：湖不连续 → 整窗回源一次，洞补上。
+    const complete = await feed.bars({ ...QUERY, from: 60_000, to: 480_000, limit: 10 });
+    expect(calls).toHaveLength(1);
+    expect(complete.bars.map((bar) => bar.time)).toEqual(full.map((bar) => bar.time));
+  });
+
+  it('先画后补：湖里没有就回空，不为首屏多打一次上游', async () => {
+    const { calls, inner } = fakeInner([{ time: 60_000, open: 1, high: 1, low: 1, close: 1 }]);
+    const lake = {
+      ensure: async () => ({ complete: true, missing: [] }),
+      readSeries: async () => [],
+      coverage: async () => undefined,
+      record: async () => undefined,
+    };
+    const feed = createSharedFeed({ inner, lake: () => lake as never, now: () => 700_000 });
+    const partial = await feed.bars({ ...QUERY, limit: 5, partial: true });
+    expect(partial.bars).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+
   it('盘上那段整段在窗口之前：按窗口走上游，不拿旧 bar 当答案', async () => {
     // 湖停在两小时前（真实事故：1m 序列停在 11-09，窗口是今天）。
     const lakeRows = Array.from({ length: 2 }, (_, index) => ({
