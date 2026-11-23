@@ -1559,25 +1559,35 @@ export const SESSION_UI_CSS = `
 /* composer 覆盖在滚动视口底部（而不是作为 flex 兄弟把视口截短），滚动条因此能贯穿到 footer 之前。 */
 .dsh-invest-executor-session-composer-seat {
   position: absolute;
+  top: 0;
   right: 0;
   bottom: 0;
   left: 0;
   z-index: 3;
   display: flex;
   flex-direction: column;
+  justify-content: flex-end;
+  box-sizing: border-box;
   min-height: 0;
   max-height: 100%;
+  /* 把 dock 与 footer 之间的 4px 留在 stage 内，避免窄屏 footer 换行时 dock 的
+     下边距被 stage 的 overflow 裁掉，看上去像贴住 clock 行。 */
+  padding-bottom: 4px;
   pointer-events: none;
 }
 .dsh-invest-executor-session-composer-seat > * { pointer-events: auto; }
-.dsh-invest-executor-session-approval-composer { margin: 8px 12px 12px; }
+.dsh-invest-executor-session-approval-composer { margin: 8px 12px 0; }
 .dsh-invest-executor-session-composer-dock[hidden] { display: none; }
 .dsh-invest-executor-session-dock {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  margin: 8px 12px 12px;
+  /*
+   * 对齐 DSH InputBar（references/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/InputBar.module.css:10,39）：
+   * 状态条上方 4px、页面底部 4px；composer stack 的卡片间距是 6px，但我们的 clock 行是状态条，不是 stack card。
+   */
+  margin: 8px 12px 0;
   max-height: 100%;
   border: 1px solid var(--ex-line);
   border-radius: var(--ex-radius-panel);
@@ -1700,7 +1710,7 @@ export const SESSION_UI_CSS = `
   justify-content: center;
   gap: 3px 14px;
   margin-top: 0;
-  padding: 0 12px 9px;
+  padding: 0 12px 4px;
   color: var(--ex-dim);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
@@ -1710,7 +1720,7 @@ export const SESSION_UI_CSS = `
   align-items: center;
   gap: 5px;
   min-width: 0;
-  padding: 2px 6px;
+  padding: 1px 6px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -2229,7 +2239,7 @@ export const SESSION_UI_CSS = `
   .dsh-invest-executor-session-chat-bubble { max-width: 80%; }
   .dsh-invest-executor-session-chat-row[data-align="end"] .dsh-invest-executor-session-chat-bubble { max-width: 74%; }
   .dsh-invest-executor-session-chat-aside { flex-basis: 24%; max-width: 30%; }
-  .dsh-invest-executor-session-dock { margin: 8px 8px 8px; border-radius: var(--ex-radius-panel); }
+  .dsh-invest-executor-session-dock { margin: 8px 8px 0; border-radius: var(--ex-radius-panel); }
   .dsh-invest-executor-session-dock-body { max-height: min(62vh, 520px); }
   .dsh-invest-executor-session-dock-bar { min-height: 40px; padding: 3px 6px; gap: 5px; }
   .dsh-invest-executor-session-dock-tabs { gap: 10px; }
