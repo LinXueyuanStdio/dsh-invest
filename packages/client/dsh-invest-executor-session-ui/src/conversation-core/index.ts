@@ -4,6 +4,7 @@ export * from './build-nodes.ts';
 export * from './node-store.ts';
 export * from './group-definition.ts';
 export * from './journal-window.ts';
+export * from './journal-supervisor.ts';
 export * from './derive-turns.ts';
 export * from './conversation.ts';
 export * from './conversation-controller.ts';
