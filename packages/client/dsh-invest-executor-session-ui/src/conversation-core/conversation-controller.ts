@@ -3,7 +3,7 @@ import type { ActivityEventView, ExecutorTurnView } from 'dsh-invest-executor-ap
 import type { ExecutorProjectionInput } from './types.ts';
 import { buildExecutorNodes, buildProjectionNodes } from './build-nodes.ts';
 import { deriveTurns } from './derive-turns.ts';
-import { buildExecutorGroups, type ExecutorGroupSnapshot } from './group-definition.ts';
+import { createExecutorGroupState } from './group-state.ts';
 import { createExecutorNodeStore, type ExecutorNodeStore } from './node-store.ts';
 import type { ExecutorConversationSnapshot } from './conversation.ts';
 import { checkNodeParity } from './shadow-parity.ts';
@@ -20,11 +20,10 @@ export function createConversationController(
   initialTurns: readonly ExecutorTurnView[] = [],
 ): ExecutorConversationController {
   let currentTurns = initialTurns;
-  let previousGroups: ExecutorGroupSnapshot['turns'][number]['groups'] = [];
+  const groupState = createExecutorGroupState();
   let currentNodes = buildExecutorNodes({ activity: initialActivity, turns: currentTurns });
   const nodes: ExecutorNodeStore = createExecutorNodeStore(currentNodes);
-  let groups = buildExecutorGroups(currentNodes, currentTurns);
-  previousGroups = groups.turns.flatMap((turn) => turn.groups);
+  let groups = groupState.accept(currentNodes, currentTurns);
   let snapshot: ExecutorConversationSnapshot = {
     entries: initialActivity,
     turns: currentTurns,
@@ -46,8 +45,7 @@ export function createConversationController(
         ...(projection === undefined ? [] : buildProjectionNodes({ ...projection, activity })),
       ];
       nodes.replace(currentNodes);
-      groups = buildExecutorGroups(currentNodes, currentTurns, previousGroups);
-      previousGroups = groups.turns.flatMap((turn) => turn.groups);
+      groups = groupState.accept(currentNodes, currentTurns);
       snapshot = { entries: activity, turns: currentTurns, nodes, groups, parityIssues: checkNodeParity(activity, currentNodes, groups.turns) };
       for (const listener of [...listeners]) listener();
     },
