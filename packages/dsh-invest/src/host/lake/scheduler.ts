@@ -112,6 +112,15 @@ export interface SchedulerOptions {
   readonly scanWindow?: number;
   /** 单个窗口的上限，原样交给 `planWork`。 */
   readonly maxWindowMs?: number;
+  /**
+   * 每拍最多规划多少个 Intent（按「最近活动」排序取前 N）。
+   *
+   * 这是给规划 CPU 设的上限，不是删除：更老的 Intent 留在湖里，等它们的优先级
+   * 回到前 N（或用户重试）再继续。缺省 {@link DEFAULT_MAX_PLAN_INTENTS}。
+   */
+  readonly maxPlanIntents?: number;
+  /** 从未取过数、且创建超过这么久的 Intent 不再规划；缺省 30 天。 */
+  readonly staleAfterMs?: number;
   /** follow 的 `all` / `rank` 每轮重新解析标的；缺省用 Intent 自带的快照。 */
   readonly symbolsOf?: (intent: Intent) => Promise<readonly string[]> | readonly string[];
   /**
@@ -176,6 +185,16 @@ interface WeightBucket {
 const DEFAULT_PER_TICK = 50;
 /** 每轮每个 Intent 的默认扫描窗口（见 {@link SchedulerOptions.scanWindow}）。 */
 const DEFAULT_SCAN_WINDOW = 512;
+/**
+ * 每拍最多规划多少个 Intent。
+ *
+ * 规划是 O(Intent 数 × 每拍扫描的序列数)：几百个历史 Intent（尤其带几千标的的
+ * `all`）会把一拍拖到分钟级，新下载一直排不上。只规划「最近有活动/最新创建」的
+ * 前 N 个；更老的留在盘上但不再占规划预算（用户可在界面删除或重试）。
+ */
+const DEFAULT_MAX_PLAN_INTENTS = 32;
+/** 从未取过数、且创建超过这么久的 Intent 不再规划（僵尸任务）。 */
+const DEFAULT_STALE_AFTER_MS = 30 * 24 * 3_600_000;
 /** 429 没给 `retryAfterMs` 时的退避。 */
 const RATE_LIMIT_BACKOFF_MS = 60_000;
 /** 瞬时错误的退避：只求别在一个坏窗口上打转。 */
@@ -786,10 +805,54 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       );
       if (prepared.intents.length === 0) return;
 
+      /*
+       * 规划预算 + 优先级：
+       *
+       * 1. 已结算 done 的不再规划（历史任务占着规划 CPU 是新下载排队的主因）。
+       * 2. 按「最近一次 attempt / 创建时间」倒序，只规划前 N 个 —— 新下载永远是
+       *    最新创建，第一时间进规划；长期没活动的僵尸任务不占预算。
+       * 3. 从未取过数且创建超过 staleAfterMs 的直接跳过（等用户在界面删/重试）。
+       */
+      const lastAttemptAt = new Map<string, number>();
+      for (const event of attempts) {
+        if (event.type !== 'attempt') continue;
+        lastAttemptAt.set(event.intentId, Math.max(lastAttemptAt.get(event.intentId) ?? 0, event.at));
+      }
+      const doneIds = new Set<string>(
+        settlements === undefined
+          ? []
+          : Object.entries(settlements.items)
+            .filter(([, value]) => value.status === 'done')
+            .map(([id]) => id),
+      );
+      const maxPlan = Math.max(1, Math.trunc(options.maxPlanIntents ?? DEFAULT_MAX_PLAN_INTENTS));
+      const staleAfter = Math.max(0, Math.trunc(options.staleAfterMs ?? DEFAULT_STALE_AFTER_MS));
+      const candidates = prepared.intents
+        .filter((intent) => !doneIds.has(intent.id))
+        .filter((intent) => {
+          const last = lastAttemptAt.get(intent.id);
+          if (last !== undefined) return true;
+          if (at - intent.createdAt <= staleAfter) return true;
+          warnOnce(
+            `stale:${intent.id}`,
+            `[lake] ${intent.id}: 创建后从未取过数且已超过 ${Math.round(staleAfter / 3_600_000)} 小时，暂不规划`,
+          );
+          return false;
+        })
+        .sort((left, right) => {
+          const score = (intent: Intent): number => Math.max(
+            intent.createdAt,
+            lastAttemptAt.get(intent.id) ?? 0,
+          );
+          return score(right) - score(left);
+        });
+      const selected = candidates.slice(0, maxPlan);
+      if (selected.length === 0) return;
+
       const scanWindow = Math.max(0, Math.trunc(options.scanWindow ?? DEFAULT_SCAN_WINDOW));
       // 这一拍只看每个 Intent 的一段标的（见 SchedulerOptions.scanWindow）。
       const windowed = new Map<string, readonly string[]>();
-      const planning: Intent[] = prepared.intents.map((intent) => {
+      const planning: Intent[] = selected.map((intent) => {
         const all = prepared.symbols.get(intent.id) ?? intent.selector.symbols;
         const slice = scanWindow === 0 || all.length <= scanWindow
           ? all
@@ -814,7 +877,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       // 只有「整整一圈都没排出活」的 Intent 才在下一拍做终态判定（latest 的完成、
       // range 的结算）：两者都要验全部序列，每拍都验等于把刚省下的扫描又做一遍。
       const completionTargets: Intent[] = [];
-      for (const intent of prepared.intents) {
+      for (const intent of selected) {
         const all = prepared.symbols.get(intent.id) ?? intent.selector.symbols;
         const state = rotations.get(intent.id) ?? { offset: 0, workSeen: false };
         if (withWork.has(intent.id)) state.workSeen = true;
@@ -841,8 +904,9 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         rotations.set(intent.id, state);
       }
       // 只留下这一轮还在的 Intent，别让游标表跟着历史线性长。
+      const selectedIds = new Set(selected.map((intent) => intent.id));
       for (const id of rotations.keys()) {
-        if (!prepared.symbols.has(id)) rotations.delete(id);
+        if (!selectedIds.has(id)) rotations.delete(id);
       }
 
       // fatal 要挡住整条序列，所以先知道每个序列本轮最早还缺哪一段。
@@ -869,11 +933,18 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
        */
       const activeIntents = new Set(work.map((item) => item.intentId)).size;
       const perIntentCap = Math.max(1, Math.ceil(perTick / Math.max(1, activeIntents)));
+      /*
+       * 排在最前面的（最新/最近活跃）Intent 拿一半的 perTick：新下载不该和 155 个
+       * 历史任务均分「每拍 1 个请求」。其余仍按公平配额分剩下的预算。
+       */
+      const headIntentId = work[0]?.intentId;
+      const headCap = Math.max(perIntentCap, Math.ceil(perTick / 2));
       const perIntentDone = new Map<string, number>();
       for (const item of work) {
         if (processed >= perTick) break;
         const done = perIntentDone.get(item.intentId) ?? 0;
-        if (done >= perIntentCap) continue;
+        const cap = item.intentId === headIntentId ? headCap : perIntentCap;
+        if (done >= cap) continue;
         const marketKey = marketKeyOf(item.key.venue, item.key.marketType);
         const seriesId = seriesIdOf(item.key);
         if (state.stoppedMarkets.has(marketKey) || state.stoppedSeries.has(seriesId)) continue;
