@@ -264,8 +264,15 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
   const [settingsReload, setSettingsReload] = useState(0);
   const [backtest, setBacktest] = useState<string | undefined>(undefined);
 
-  /* 管理页要列出从未下载过的执行器：打开时读一次 /executors。 */
+  /* 管理页要列出从未下载过的执行器：**打开管理页时**读一次 /executors。 */
   useEffect(() => {
+    /*
+     * 这条请求很贵：/trading/executors 要遍历每个执行器对应的行情湖序列，冷启动可到秒级，
+     * 而它服务的只是「模拟交易」管理页。挂在策略页挂载时读会让它的 CPU 与连接占用
+     * 卡住同轮发出的 /trading/state —— 表现就是「正在读取交易状态…」一大段。
+     * 所以只在真正打开管理页（simulatorOpen）时读，且读过一次就复用。
+     */
+    if (!simulatorOpen || simulatorExecutors !== undefined) return undefined;
     if (client === undefined || typeof client.listExecutors !== 'function') {
       // 旧宿主/测试替身没有 /executors：管理页只显示安装行，不构造「从未下载」空行。
       setSimulatorExecutors([]);
@@ -278,7 +285,7 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
       if (!cancelled) setSimulatorExecutors([]);
     });
     return () => { cancelled = true; };
-  }, [client]);
+  }, [client, simulatorOpen, simulatorExecutors]);
 
   /* 打开运行弹窗时读一次已安装执行器；undefined = 还在读，弹窗不做过滤。 */
   useEffect(() => {

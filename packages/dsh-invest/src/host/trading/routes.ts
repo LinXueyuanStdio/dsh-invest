@@ -487,6 +487,40 @@ export async function handleTradingRoute(
         send(res, 405, { code: 'method-not-allowed', message: `不支持 ${method}。` });
         return true;
       }
+      /*
+       * 先把湖序列折叠成一次索引。`allSeries()` 是 SQLite 全表（本机 7k 行），
+       * 以前它在**每个执行器**的 map 里各调一次、再逐条 parseSeriesId —— 本机 222 个
+       * 执行器就是 222 次全表扫描，同步 CPU 会把同轮发出的 /trading/state 堵在后面，
+       * 表现就是策略页长时间停在「正在读取交易状态…」。这里只读一次，按市场分桶。
+       */
+      interface SeriesBucket {
+        readonly kinds: Set<string>;
+        readonly timeframes: Set<string>;
+        readonly symbols: Set<string>;
+        readonly done: Set<string>;
+      }
+      const seriesByMarket = new Map<string, SeriesBucket>();
+      // 与 installations.ts 同一条「已就绪」判据：最近 2 天内有数据。
+      const recentFloor = Date.now() - 2 * 24 * 60 * 60 * 1_000;
+      if (options.lake !== undefined) {
+        for (const state of options.lake.cache.allSeries()) {
+          try {
+            const key = parseSeriesId(state.seriesId);
+            const bucketKey = `${key.venue}\u0000${key.marketType}`;
+            let bucket = seriesByMarket.get(bucketKey);
+            if (bucket === undefined) {
+              bucket = { kinds: new Set(), timeframes: new Set(), symbols: new Set(), done: new Set() };
+              seriesByMarket.set(bucketKey, bucket);
+            }
+            bucket.kinds.add(key.kind);
+            bucket.timeframes.add(key.tf);
+            bucket.symbols.add(key.symbol);
+            if (state.lastTs >= recentFloor) bucket.done.add(key.symbol);
+          } catch {
+            // 坏的 seriesId 与以前一样跳过，不影响其它执行器。
+          }
+        }
+      }
       send(res, 200, { executors: runtime.executors.list()
         .filter((executor) => executor.selectable !== false)
         .map((executor) => {
@@ -498,30 +532,13 @@ export async function handleTradingRoute(
            */
           const marketType = executor.marketType ?? (parts.length === 3 ? parts[2] : undefined);
           const source = venue === undefined ? undefined : options.sources?.find((item) => item.venue?.id === venue);
-          const series = options.lake === undefined || venue === undefined || marketType === undefined
-            ? []
-            : options.lake.cache.allSeries().flatMap((state) => {
-              try {
-                const key = parseSeriesId(state.seriesId);
-                return key.venue === venue && key.marketType === marketType ? [state] : [];
-              } catch {
-                return [];
-              }
-            });
-          const dataKinds = [...new Set(series.flatMap((state) => {
-            try { return [parseSeriesId(state.seriesId).kind]; } catch { return []; }
-          }))];
-          const timeframes = [...new Set(series.flatMap((state) => {
-            try { return [parseSeriesId(state.seriesId).tf]; } catch { return []; }
-          }))];
-          const symbols = new Set(series.flatMap((state) => {
-            try { return [parseSeriesId(state.seriesId).symbol]; } catch { return []; }
-          })).size;
-          // 与 installations.ts 同一条「已就绪」判据：最近 2 天内有数据。
-          const recentFloor = Date.now() - 2 * 24 * 60 * 60 * 1_000;
-          const doneSymbols = new Set(series.flatMap((state) => {
-            try { return state.lastTs >= recentFloor ? [parseSeriesId(state.seriesId).symbol] : []; } catch { return []; }
-          })).size;
+          const bucket = venue === undefined || marketType === undefined
+            ? undefined
+            : seriesByMarket.get(`${venue}\u0000${marketType}`);
+          const dataKinds = bucket === undefined ? [] : [...bucket.kinds];
+          const timeframes = bucket === undefined ? [] : [...bucket.timeframes];
+          const symbols = bucket?.symbols.size ?? 0;
+          const doneSymbols = bucket?.done.size ?? 0;
           return {
             id: executor.id,
             kind: kindOfExecutorId(executor.id),
