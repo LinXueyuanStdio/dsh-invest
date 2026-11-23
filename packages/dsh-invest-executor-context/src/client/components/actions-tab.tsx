@@ -44,6 +44,7 @@ import {
 } from '../actions-model.ts';
 import { formatClock, formatLatency } from '../format.ts';
 import type { LocaleHub } from '../i18n.ts';
+import { useActionsViewState } from '../actions-view-state.ts';
 import { useRowWindow } from '../use-row-window.ts';
 import { PieBlock, SLICE_COLORS, sliceColorOf, sliceColorsOf, type DonutSegment, type SliceRow } from './donut.tsx';
 import {
@@ -481,12 +482,14 @@ function CatalogBook({
   selected,
   highlight,
   calls,
+  sort,
   onQuery,
   onSide,
   onSelect,
   onRetry,
   onHover,
   onFilterAction,
+  onSort,
 }: {
   readonly actions: readonly ActionCatalogEntry[];
   readonly loading: boolean;
@@ -498,14 +501,15 @@ function CatalogBook({
   readonly selected: string | null;
   readonly highlight: string | null;
   readonly calls: ReadonlyMap<string, number>;
+  readonly sort: CatalogSort;
   onQuery(value: string): void;
   onSide(value: 'all' | 'host' | 'client'): void;
   onSelect(name: string | null): void;
   onRetry(): void;
   onHover(name: string | null): void;
   onFilterAction(name: string): void;
+  onSort(value: CatalogSort): void;
 }): ReactElement {
-  const [sort, setSort] = useState<CatalogSort>('name');
   const filtered = useMemo(() => filterCatalog(actions, query, side), [actions, query, side]);
   const sorted = useMemo(() => sortCatalog(filtered, sort, calls), [filtered, sort, calls]);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -569,7 +573,7 @@ function CatalogBook({
                 className="dsh-invest-executor-context-act-filter"
                 data-catalog-sort={value}
                 aria-pressed={sort === value}
-                onClick={() => setSort(value)}
+                onClick={() => onSort(value)}
               >
                 {text(t, `executor.actions.catalog.sort.${value}`)}
               </button>
@@ -941,6 +945,10 @@ function ActionEventsCard({
     return entry === undefined ? String(index) : `${entry.at}:${entry.action}:${index}`;
   });
   useEffect(() => { rowWindow.setActiveKey(null); }, [filter, actionFilter, traces]);
+  const { scrollToIndex } = rowWindow;
+  useEffect(() => {
+    if (actionFilter !== null) scrollToIndex(0);
+  }, [actionFilter, scrollToIndex]);
   const toggle = (key: string): void => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -1226,14 +1234,16 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
   const [traces, setTraces] = useState<LoadState<{ readonly since: number; readonly traces: readonly ActionTrace[] }>>({ status: 'loading' });
   const [reload, setReload] = useState(0);
   const [tick, setTick] = useState(0);
-  const [query, setQuery] = useState('');
-  const [side, setSide] = useState<'all' | 'host' | 'client'>('all');
-  const [selected, setSelected] = useState<string | null>(null);
-  const [traceFilter, setTraceFilter] = useState<TraceFilter>('all');
-  const [range, setRange] = useState<TraceRange>('all');
-  const [latencySort, setLatencySort] = useState<LatencySort>('total');
+  const [viewState, updateViewState] = useActionsViewState(sessionId);
+  const { query, side, catalogSort, selected, traceFilter, range, latencySort, actionFilter } = viewState;
+  const setQuery = (value: string): void => updateViewState({ query: value });
+  const setSide = (value: 'all' | 'host' | 'client'): void => updateViewState({ side: value });
+  const setSelected = (value: string | null): void => updateViewState({ selected: value });
+  const setTraceFilter = (value: TraceFilter): void => updateViewState({ traceFilter: value });
+  const setRange = (value: TraceRange): void => updateViewState({ range: value });
+  const setLatencySort = (value: LatencySort): void => updateViewState({ latencySort: value });
+  const setActionFilter = (value: string | null): void => updateViewState({ actionFilter: value });
   const [hoveredAction, setHoveredAction] = useState<string | null>(null);
-  const [actionFilter, setActionFilter] = useState<string | null>(null);
   const read = fetchImpl ?? (typeof fetch === 'function' ? fetch : undefined);
 
   useEffect(() => {
@@ -1312,11 +1322,13 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
               selected={selected}
               highlight={hoveredAction}
               calls={callCounts}
+              sort={catalogSort}
               onQuery={setQuery}
               onSide={setSide}
               onSelect={setSelected}
               onRetry={retry}
               onHover={setHoveredAction}
+              onSort={(value) => updateViewState({ catalogSort: value })}
               onFilterAction={(name) => {
                 setActionFilter(name);
                 setTraceFilter('all');
@@ -1344,7 +1356,7 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
               onSort={setLatencySort}
               onHoverAction={setHoveredAction}
               onPickAction={(action) => {
-                setActionFilter((previous) => previous === action ? null : action);
+                setActionFilter(actionFilter === action ? null : action);
                 setTraceFilter('all');
               }}
               onRetry={retry}

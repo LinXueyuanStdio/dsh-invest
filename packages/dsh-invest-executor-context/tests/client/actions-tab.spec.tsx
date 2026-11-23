@@ -3,8 +3,9 @@
  * @module tests/client/actions-tab
  */
 import { act } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActionsTab } from '../../src/client/components/actions-tab.tsx';
+import { resetActionsViewStateForTests } from '../../src/client/actions-view-state.ts';
 import { createLocaleHub } from '../../src/client/i18n.ts';
 import type { FetchLike } from '../../src/client/action-catalog.ts';
 import { mount, sessionView } from './helpers.tsx';
@@ -81,6 +82,8 @@ async function settle(): Promise<void> {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('动作页签', () => {
+  beforeEach(() => { resetActionsViewStateForTests(); });
+
   it('一次画全 Compose 分组、目录与调试三块', async () => {
     const { calls, fetchImpl } = client();
     const tree = render(fetchImpl);
@@ -339,6 +342,38 @@ describe('动作页签', () => {
     await settle();
     expect(tree.query('[data-catalog-row]')?.getAttribute('data-catalog-row')).not.toBe('demo.action.00');
     tree.unmount();
+  });
+
+  it('keeps selection, range and outcome across tab remounts and isolates sessions', async () => {
+    const { fetchImpl } = client();
+    const first = render(fetchImpl);
+    await settle();
+    const slice = [...first.queryAll('[data-section="latency"] .dsh-invest-executor-context-act-slice')]
+      .find((row) => row.textContent?.includes('page.screenshot')) as HTMLElement;
+    const actionScroller = first.query('[data-section="actions-events"] .dsh-invest-executor-context-act-card-body') as HTMLElement;
+    actionScroller.scrollTop = 120;
+    await act(async () => { slice.click(); });
+    await settle();
+    expect(actionScroller.scrollTop).toBe(0);
+    await click(first.query('[data-range="5m"]') as HTMLElement);
+    await click(first.query('[data-trace-filter="failed"]') as HTMLElement);
+    await click(first.query('[data-catalog-sort="calls"]') as HTMLElement);
+    first.unmount();
+
+    const second = render(fetchImpl);
+    await settle();
+    expect(second.query('[data-action-filter-clear]')).not.toBeNull();
+    expect(second.query('[data-range="5m"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(second.query('[data-trace-filter="failed"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(second.query('[data-catalog-sort="calls"]')?.getAttribute('aria-pressed')).toBe('true');
+    second.unmount();
+
+    const other = render(fetchImpl, { ...sessionView(), link: { status: 'linked', sessionId: 'agent-2' } });
+    await settle();
+    expect(other.query('[data-action-filter-clear]')).toBeNull();
+    expect(other.query('[data-range="all"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(other.query('[data-trace-filter="all"]')?.getAttribute('aria-pressed')).toBe('true');
+    other.unmount();
   });
 
   it('目录详情可反向筛选动作事件', async () => {

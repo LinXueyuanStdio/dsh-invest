@@ -28,6 +28,7 @@ export interface RowWindow {
   onKeyDown(event: ReactKeyboardEvent<HTMLElement>): void;
   tabIndexFor(key: string): number;
   setActiveKey(key: string | null): void;
+  scrollToIndex(index: number): void;
 }
 
 const DEFAULT_ESTIMATE = 34;
@@ -186,5 +187,6 @@ export function useRowWindow(
     onKeyDown,
     tabIndexFor,
     setActiveKey: setActiveKeyState,
+    scrollToIndex,
   };
 }
