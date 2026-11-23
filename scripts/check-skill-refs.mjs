@@ -83,7 +83,23 @@ function resolveRef(pathText, fileIndex) {
 }
 
 const failures = [];
-const stat = { refs: 0, short: 0, links: 0 };
+const stat = { refs: 0, short: 0, links: 0, skipped: 0 };
+const missingProjects = new Set();
+
+/**
+ * 引用落在 `references/<项目>` 下、而这个项目没有检出时返回项目路径。
+ *
+ * `references/*` 是开发机上的只读 symlink，CI 的 checkout 里它们是悬空的。
+ * 项目目录存在、只是里面某个文件被删/被移 → 仍然算失败；整棵参照树不在才跳过。
+ * @param pathText - 引用里的路径。
+ * @returns 未检出的 `references/<项目>`；不适用时 undefined。
+ */
+function uncheckedReferenceRoot(pathText) {
+  if (!pathText.startsWith('references/')) return undefined;
+  const project = pathText.split('/').slice(0, 2).join('/');
+  if (project === 'references/' || project === 'references') return undefined;
+  return existsSync(resolve(ROOT, project)) ? undefined : project;
+}
 const fileIndex = new Set(await indexRepo());
 const lineCache = new Map();
 
@@ -130,7 +146,11 @@ for (const dir of SCAN_DIRS) {
         const clean = target.split('#')[0];
         if (clean === '') continue;
         stat.links += 1;
-        if (!existsSync(resolve(dirname(abs), clean))) {
+        const absent = uncheckedReferenceRoot(clean);
+        if (absent !== undefined) {
+          stat.skipped += 1;
+          missingProjects.add(absent);
+        } else if (!existsSync(resolve(dirname(abs), clean))) {
           failures.push({ file: rel, line: index + 1, message: `链接目标不存在：${target}` });
         }
       }
@@ -140,6 +160,12 @@ for (const dir of SCAN_DIRS) {
 
 for (const item of collected) {
   stat.refs += 1;
+  const absent = uncheckedReferenceRoot(item.pathText);
+  if (absent !== undefined) {
+    stat.skipped += 1;
+    missingProjects.add(absent);
+    continue;
+  }
   const resolved = resolveRef(item.pathText, fileIndex);
   if (!resolved.ok) {
     failures.push({ file: item.markdown, line: item.markdownLine, message: `引用 ${item.ref}：${resolved.reason}` });
@@ -185,5 +211,6 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `技能引用校验通过：${stat.refs} 条 path:line（其中 ${stat.short} 条按后缀解析）、${stat.links} 条相对链接。`,
+  `技能引用校验通过：${stat.refs} 条 path:line（其中 ${stat.short} 条按后缀解析）、${stat.links} 条相对链接。`
+  + (stat.skipped === 0 ? '' : `跳过 ${stat.skipped} 条未检出的参照项目：${[...missingProjects].join('、')}`),
 );
