@@ -115,6 +115,18 @@ export interface SchedulerOptions {
   /** follow 的 `all` / `rank` 每轮重新解析标的；缺省用 Intent 自带的快照。 */
   readonly symbolsOf?: (intent: Intent) => Promise<readonly string[]> | readonly string[];
   /**
+   * 该市场当前**可交易**的标的；缺省不过滤。
+   *
+   * frozen 的 selector 是创建时的快照：目录后来把某只标的下架/改名之后，快照里
+   * 的旧代码会让每一拍都对上游发一次注定 400 的请求（用户看到「下载频繁 400」）。
+   * 给了这个查询就只保留仍在目录里的；被丢掉的记 `pruned`，不把没下过的部分
+   * 冻结成「完成」。
+   */
+  readonly tradableSymbols?: (
+    venue: string,
+    marketType: string,
+  ) => Promise<readonly string[] | undefined>;
+  /**
    * 取数之间的最小间隔（毫秒）；缺省按驱动权重算 `60000 / weightPerMinute`。
    *
    * 权重桶只保证「每分钟不超过 N 个」，但允许 N 个在 tick 开头一起打出去 ——
@@ -191,6 +203,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   /** 每个市场下一次可以发请求的时刻（按 minIntervalMs 摊平突发）。 */
   const nextSlotAt = new Map<string, number>();
   let ticking = false;
+  /** 每拍的「市场 → 可交易标的」缓存；按 tick 清空。 */
+  const tradableByMarket = new Map<string, ReadonlySet<string> | null>();
   /** 跨 tick 的告警去重（重新出现的坏 Intent 不该每 60 秒刷一行）。 */
   const warned = new Set<string>();
   /**
@@ -325,6 +339,31 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       }
       if (usable.length !== resolved.length) pruned.add(intent.id);
       if (usable.length === 0) continue;
+      /*
+       * 目录是活的：快照里的标的可能已经退市/改名。只保留当前可交易的，避免
+       * 每一拍都对上游发一次注定 400 的请求；被裁掉的记 pruned（不写完成）。
+       */
+      if (options.tradableSymbols !== undefined) {
+        let tradable = tradableByMarket.get(marketKey);
+        if (tradable === undefined) {
+          const listed = await options.tradableSymbols(intent.venue, intent.marketType).catch(() => undefined);
+          tradable = listed === undefined || listed.length === 0 ? null : new Set(listed);
+          tradableByMarket.set(marketKey, tradable);
+        }
+        if (tradable !== null) {
+          const kept = usable.filter((symbol) => tradable.has(symbol));
+          if (kept.length !== usable.length) {
+            pruned.add(intent.id);
+            warnOnce(
+              `tradable:${intent.id}`,
+              `[lake] ${intent.id}: ${usable.length - kept.length} 个标的不在当前可交易目录（退市/改名），已跳过`,
+            );
+            usable.length = 0;
+            usable.push(...kept);
+          }
+          if (usable.length === 0) continue;
+        }
+      }
 
       const kinds = intent.kinds.filter((kind) => market.kinds.includes(kind));
       const clocked = needsClock(intent, completions);
@@ -714,6 +753,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       if (ticking) return;
       ticking = true;
       try {
+      tradableByMarket.clear();
       const at = Math.trunc(now());
       extrasByMarket = new Map();
       const [intentsInput, suppressions, completions, attempts, settlements] = await Promise.all([
