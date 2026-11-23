@@ -106,6 +106,13 @@ const DEFAULT_LIMIT = 300;
 const MAX_TRANSPORT_LIMIT = 5000;
 /** `getBarsProgressive` 一页的根数:多数源的单页上限就在这个量级(宿主会再夹)。 */
 const PROGRESSIVE_PAGE_BARS = 1_000;
+/**
+ * 「先画后补」第一帧要多少根。
+ *
+ * 它只读本地湖，几毫秒；给到一屏以上的量才值得画。湖里没有就返回空，不会因此
+ * 多打一次上游。
+ */
+const PARTIAL_FIRST_BARS = 300;
 /** 推送连不上时的轮询间隔;与 Vela 自己对无 `subscribe` 的 provider 用的节奏一致。 */
 const FALLBACK_POLL_MS = 3_000;
 
@@ -486,7 +493,12 @@ export function createHostProvider(
    * 写成局部函数而不是对象方法:`getBarsProgressive` 与 `subscribe` 的回退轮询都要
    * 用它,而对象方法里的 `this` 一被解构调用就会丢。
    */
-  const getBars = async (ticker: string, timeframe: string, range: BarRange): Promise<OHLCV[]> => {
+  const getBars = async (
+    ticker: string,
+    timeframe: string,
+    range: BarRange,
+    readOptions?: { readonly partial?: boolean },
+  ): Promise<OHLCV[]> => {
     const requested = range.limit ?? DEFAULT_LIMIT;
     const limit = Math.min(MAX_TRANSPORT_LIMIT, Math.max(1, Math.floor(requested)));
     /*
@@ -495,10 +507,13 @@ export function createHostProvider(
      */
     const resolution = timeframeOfVela(timeframe as Timeframe);
     const routerPath = options.router === true && resolution !== undefined;
+    // `partial` 只有 Router 认：先画后补是 `/router/history` 的参数。
+    const partial = readOptions?.partial === true && routerPath;
     const common = new URLSearchParams();
     if (range.from !== undefined && range.from > 0) common.set('from', String(range.from));
     if (range.to !== undefined && range.to > 0) common.set('to', String(range.to));
     common.set('limit', String(limit));
+    if (partial) common.set('partial', '1');
 
     const url = routerPath
       ? `${ROUTE_PREFIX}/router/history?${new URLSearchParams({
@@ -602,17 +617,50 @@ export function createHostProvider(
       const want = Math.max(1, Math.floor(range.limit ?? DEFAULT_LIMIT));
       const pages: OHLCV[][] = [];
       const painted = (): OHLCV[] => mergePages(pages);
+      const session = range.session === 'regular' || range.session === 'extended'
+        ? { session: range.session }
+        : {};
       let cursor = range.to;
-      while (painted().length < want) {
+
+      /*
+       * **先画后补**：先问一次盘上现成的（可能带洞），拿到就立刻画出来。
+       *
+       * 这一枪只读湖、不补缺口、不碰上游 —— 湖空时它是空数组，所以不会为「让
+       * 首屏早一点」多打一次上游。随后的整页读会把同一段补成连续数据并重画。
+       */
+      if (options.router === true && timeframeOfVela(timeframe as Timeframe) !== undefined) {
+        try {
+          const peek = await getBars(ticker, timeframe, {
+            ...(cursor === undefined ? {} : { to: cursor }),
+            limit: Math.min(PARTIAL_FIRST_BARS, want),
+            ...session,
+          }, { partial: true });
+          if (peek.length > 0 && opts?.signal?.aborted !== true) {
+            pages.push(peek);
+            onBatch(painted());
+          }
+        } catch {
+          // 先画失败不该挡住完整读：下面那一页照旧。
+        }
+      }
+
+      let firstPage = true;
+      while (painted().length < want || firstPage) {
         if (opts?.signal?.aborted === true) break;
-        const remaining = want - painted().length;
+        const remaining = Math.max(1, want - painted().length);
+        /*
+         * 第一页按**整页**取，而不是 `want - 已画`：刚才的先画快照是这一页的子集，
+         * 只有覆盖同一个窗口，返回的连续数据才能把洞盖掉。
+         */
+        const pageLimit = firstPage
+          ? Math.min(PROGRESSIVE_PAGE_BARS, want)
+          : Math.min(PROGRESSIVE_PAGE_BARS, remaining);
         const page = await getBars(ticker, timeframe, {
           ...(cursor === undefined ? {} : { to: cursor }),
-          limit: Math.min(PROGRESSIVE_PAGE_BARS, remaining),
-          ...(range.session === 'regular' || range.session === 'extended'
-            ? { session: range.session }
-            : {}),
+          limit: pageLimit,
+          ...session,
         });
+        firstPage = false;
         if (page.length === 0) break;
         pages.push(page);
         onBatch(painted());

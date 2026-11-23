@@ -362,6 +362,36 @@ describe('getBarsProgressive', () => {
     expect(final.map((bar) => bar.time)).toEqual([0, 1_000, 2_000, 3_000]);
   });
 
+  it('先画后补:第一枪只要盘上的 partial,随后整页把洞补上', async () => {
+    const calls: string[] = [];
+    const routerPage = (times: number[]) => ({
+      ok: true,
+      asOf: 1,
+      data: { bars: times.map((time) => ({ time, open: 1, high: 2, low: 0.5, close: 1.5 })) },
+    });
+    const fetchImpl: FetchLike = async (url) => {
+      calls.push(url);
+      const partial = new URL(url, 'http://x').searchParams.get('partial') === '1';
+      // 盘上那份带洞（只有 2_000）；随后整页把 1_000 也补回来。
+      const body = partial ? routerPage([2_000]) : routerPage([1_000, 2_000, 3_000]);
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const provider = createHostProvider('binance', fetchImpl, { router: true });
+    const batches: OHLCV[][] = [];
+    const final = await provider.getBarsProgressive!(
+      'BTCUSDT',
+      '1',
+      { to: 3_000, limit: 4 },
+      (bars) => { batches.push(bars); },
+    );
+
+    expect(calls[0]).toContain('partial=1');
+    expect(calls[1]).not.toContain('partial=1');
+    // 第一屏先画盘上那根；随后两批都是修好之后的累计快照。
+    expect(batches[0]?.map((bar) => bar.time)).toEqual([2_000]);
+    expect(final.map((bar) => bar.time)).toEqual([1_000, 2_000, 3_000]);
+  });
+
   it('signal 中止:用已确认的部分落定,不再拉下一页', async () => {
     let calls = 0;
     const controller = new AbortController();

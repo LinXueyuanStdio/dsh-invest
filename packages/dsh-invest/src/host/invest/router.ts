@@ -83,6 +83,13 @@ export interface HistoryRequest {
   readonly limit?: number;
   /** 常规/扩展时段；缺省 regular。 */
   readonly session?: 'regular' | 'extended';
+  /**
+   * **先画后补**：只回盘上现成的几根，不补缺口、不碰上游。
+   *
+   * 图表首屏拿它先把蜡烛画出来，随后再发一次不带它的同一窗口请求修正。
+   * 带洞的结果会标 `partial`，调用方不能把它当成最终答案。
+   */
+  readonly partial?: boolean;
 }
 
 /** 历史结果。 */
@@ -94,6 +101,8 @@ export interface HistoryData {
    * 「这段就这么多」。没有这个标记时，一次截断和一次完整读在载荷上无法区分。
    */
   readonly truncated?: true;
+  /** 这是「先画后补」的第一帧：可能带洞，随后还会用完整读替换。 */
+  readonly partial?: true;
 }
 
 /**
@@ -175,6 +184,8 @@ export interface SeriesQuery {
   readonly to?: number;
   readonly limit?: number;
   readonly session?: 'regular' | 'extended';
+  /** 先画后补的第一帧；见 {@link HistoryRequest.partial}。 */
+  readonly partial?: boolean;
 }
 
 /** 这段数据实际由哪层给出；混合就 mixed。 */
@@ -193,6 +204,8 @@ export interface DataFrame {
   readonly gaps?: readonly BarGap[];
   /** 区间被 `limit`（含缺省与 venue 上限）截断：无法据此判断完整性。 */
   readonly truncated?: true;
+  /** 先画后补的第一帧：可能带洞，调用方随后还会要一次完整读。 */
+  readonly partial?: true;
 }
 
 /** 一次冷段覆盖查询。 */
@@ -604,6 +617,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
       ...(q.to === undefined ? {} : { to: q.to }),
       ...(q.limit === undefined ? {} : { limit: q.limit }),
       session: q.session ?? 'regular',
+      ...(q.partial === true ? { partial: true } : {}),
     });
 
   /** bars 的订阅/粘滞主题：同一标的同一周期共享一个现任，按工作区分开。 */
@@ -701,6 +715,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
           source: sourceOf(sources),
           ...(stale ? { stale: true as const } : {}),
           ...(truncated ? { truncated: true as const } : {}),
+          ...(q.partial === true ? { partial: true as const } : {}),
           ...(gaps === undefined || gaps.length === 0 ? {} : { gaps }),
         },
         asOf: result.asOf,
@@ -721,6 +736,8 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
     q.to ?? '',
     q.limit ?? '',
     q.session ?? 'regular',
+    // 先画后补的那一帧与随后的修正读是两个答案，不能搭同一架飞机。
+    q.partial === true ? 'partial' : '',
   ].join('\u0000');
 
   const queryOf = async (q: SeriesQuery): Promise<DataResult<DataFrame>> => {
@@ -763,6 +780,7 @@ export function createInvestRouter(options: InvestRouterOptions): InvestRouter {
           venue: resolved.venue.id,
           bars: result.bars,
           ...(truncated ? { truncated: true as const } : {}),
+          ...(q.partial === true ? { partial: true as const } : {}),
         },
         asOf: result.asOf,
         ...(result.stale === true ? { stale: true as const } : {}),

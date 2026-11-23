@@ -87,6 +87,17 @@ describe('router.history', () => {
     expect(result).toEqual({ ok: true, data: { venue: 'sse', bars: [BAR] }, asOf: 42 });
   });
 
+  it('partial 透传给 feed，并在结果上标出来', async () => {
+    const bars = vi.fn(async () => ({ bars: [BAR], asOf: 1 }));
+    const router = createInvestRouter({
+      directory: directoryFor(['D'], () => true),
+      feed: { bars, symbols: vi.fn() } as unknown as HostFeed,
+    });
+    const result = await router.history({ instrument: '510050', timeframe: '1d', limit: 5, partial: true });
+    expect(result).toMatchObject({ ok: true, data: { partial: true } });
+    expect(bars).toHaveBeenCalledWith(expect.objectContaining({ partial: true }));
+  });
+
   it('交易所 Key 派生源不在目录里时回退到 feed.venues', async () => {
     const fake = feed(async () => ({ bars: [BAR], asOf: 1 }));
     (fake as unknown as { venues: unknown[] }).venues = [{

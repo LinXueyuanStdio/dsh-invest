@@ -3,7 +3,7 @@
  *
  * 路径（调用方已剥掉 `/dsh-invest`）:
  *  - `GET|HEAD /router/catalog?venue=&market=`
- *  - `GET|HEAD /router/history?instrument=&timeframe=&from=&to=&limit=&session=`
+ *  - `GET|HEAD /router/history?instrument=&timeframe=&from=&to=&limit=&session=&partial=`
  *  - `GET|HEAD /router/query?…`（同 history 的参数，响应带 source/gaps）
  *  - `GET|HEAD /router/coverage?instrument=&timeframe=&from=&to=`
  *  - `GET|HEAD /router/quote?instrument=`
@@ -82,6 +82,8 @@ interface ParsedSeries {
   readonly to?: number;
   readonly limit?: number;
   readonly session?: 'regular' | 'extended';
+  /** 先画后补的第一帧；`1` / `true` 都认。 */
+  readonly partial?: true;
 }
 
 /**
@@ -108,6 +110,7 @@ function seriesParams(params: URLSearchParams): { ok: true; value: ParsedSeries 
   const from = numberParam(params, 'from');
   const to = numberParam(params, 'to');
   const limit = numberParam(params, 'limit');
+  const partial = params.get('partial');
   return {
     ok: true,
     value: {
@@ -117,6 +120,7 @@ function seriesParams(params: URLSearchParams): { ok: true; value: ParsedSeries 
       ...(to === undefined ? {} : { to }),
       ...(limit === undefined ? {} : { limit }),
       ...(session === undefined ? {} : { session }),
+      ...(partial === '1' || partial === 'true' ? { partial: true as const } : {}),
     },
   };
 }
