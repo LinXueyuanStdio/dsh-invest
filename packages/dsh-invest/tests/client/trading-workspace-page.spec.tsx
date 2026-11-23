@@ -254,6 +254,30 @@ describe('TradingWorkspacePage', () => {
     setSessionId(undefined);
   });
 
+  test('loads the simulator executor list page by page', async () => {
+    const client = api();
+    const calls: Array<{ cursor?: string; limit?: number }> = [];
+    (client as unknown as { listExecutorsPage: (options: { cursor?: string; limit?: number }) => Promise<unknown> }).listExecutorsPage = vi.fn(async (options) => {
+      calls.push(options);
+      if (options.cursor === undefined) {
+        return { executors: [{ id: 'paper:bench:0', modes: ['paper'], venue: 'bench', marketType: 'spot' }], hasNext: true, nextCursor: 'paper:bench:0' };
+      }
+      return { executors: [{ id: 'paper:bench:1', modes: ['paper'], venue: 'bench', marketType: 'spot' }], hasNext: false };
+    });
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    await flush(() => { (view.query('[data-testid="trading-downloads"]') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    expect(calls[0]).toMatchObject({ limit: 40 });
+    const more = view.query('[data-testid="simulator-more"]') as HTMLButtonElement | null;
+    expect(more).not.toBeNull();
+    await flush(() => { more!.click(); });
+    await flush(() => {});
+    expect(calls[1]).toMatchObject({ cursor: 'paper:bench:0', limit: 40 });
+    expect(view.query('[data-testid="simulator-more"]')).toBeNull();
+    view.unmount();
+  });
+
   test('shows a skeleton (not a bare loading line) while the first state is loading', async () => {
     const client = api();
     const full = await client.readState();

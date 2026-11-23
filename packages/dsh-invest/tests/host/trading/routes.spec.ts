@@ -636,6 +636,43 @@ describe('trading routes', () => {
     await expect(call('/trading/executors', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
   });
 
+  it('pages /trading/executors with a cursor and filters', async () => {
+    const disposers = [0, 1, 2, 3, 4].map((index) => runtime.executors.register({
+      id: `paper:bench:${index}`, modes: ['paper'], venue: 'bench', marketType: 'spot',
+      async place() { return { ok: true }; },
+    }));
+    try {
+      const first = await call('/trading/executors?venue=bench&limit=2');
+      expect(first.status).toBe(200);
+      expect((first.body.executors as Array<{ id: string }>).map((row) => row.id)).toEqual(['paper:bench:0', 'paper:bench:1']);
+      expect(first.body.hasNext).toBe(true);
+      expect(typeof first.body.nextCursor).toBe('string');
+
+      const second = await call(`/trading/executors?venue=bench&limit=2&cursor=${encodeURIComponent(String(first.body.nextCursor))}`);
+      expect((second.body.executors as Array<{ id: string }>).map((row) => row.id)).toEqual(['paper:bench:2', 'paper:bench:3']);
+      expect(second.body.hasNext).toBe(true);
+
+      const third = await call(`/trading/executors?venue=bench&limit=2&cursor=${encodeURIComponent(String(second.body.nextCursor))}`);
+      expect((third.body.executors as Array<{ id: string }>).map((row) => row.id)).toEqual(['paper:bench:4']);
+      expect(third.body.hasNext).toBe(false);
+      expect(third.body.nextCursor).toBeUndefined();
+
+      // 无 limit 仍是全量（旧客户端兼容）；过滤只收本市场。
+      const full = await call('/trading/executors?venue=bench');
+      expect(full.body.executors).toHaveLength(5);
+      expect(full.body.hasNext).toBe(false);
+
+      const filtered = await call('/trading/executors?venue=bench&q=bench%3A3');
+      expect((filtered.body.executors as Array<{ id: string }>).map((row) => row.id)).toEqual(['paper:bench:3']);
+
+      const byMode = await call('/trading/executors?venue=bench&mode=paper&limit=10');
+      expect(byMode.body.executors).toHaveLength(5);
+      expect(byMode.body.hasNext).toBe(false);
+    } finally {
+      for (const dispose of disposers.reverse()) dispose();
+    }
+  });
+
   it('reads the lake series table once for every executor', async () => {
     /*
      * allSeries() 是 SQLite 全表（本机 7k 行）。以前它在每个执行器的 map 里各调一次，

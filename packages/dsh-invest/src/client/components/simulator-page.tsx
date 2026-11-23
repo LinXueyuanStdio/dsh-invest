@@ -11,7 +11,7 @@
  * @module dsh-invest/client/components/simulator-page
  */
 
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives';
 import type { DownloadsApi, InstallationView, MarketView } from '../downloads-api.ts';
@@ -37,6 +37,14 @@ export interface SimulatorPageProps {
    * `state: 'new'` 的空行，否则用户看不到它们。
    */
   readonly executors?: readonly ExecutorInfo[];
+  /** 执行器清单还有下一页（cursor 分页）。 */
+  readonly executorsHasNext?: boolean;
+  /** 执行器清单正在读（首屏或下一页）。 */
+  readonly executorsLoading?: boolean;
+  /** 执行器清单读取失败；和数据页的 lake 错误分开显示。 */
+  readonly executorsError?: string;
+  /** 滚到底/点「加载更多」时取下页。 */
+  readonly onLoadMoreExecutors?: () => void;
 }
 
 /** 状态筛选。 */
@@ -97,7 +105,7 @@ function marketKeyOf(row: InstallationView): string {
  * @param props - 见 {@link SimulatorPageProps}。
  * @returns 页面。
  */
-export function SimulatorPage({ t, api, settings, onBack, onOpenData, executors }: SimulatorPageProps): ReactElement {
+export function SimulatorPage({ t, api, settings, onBack, onOpenData, executors, executorsHasNext, executorsLoading, executorsError, onLoadMoreExecutors }: SimulatorPageProps): ReactElement {
   const [rows, setRows] = useState<readonly InstallationView[]>([]);
   const [readOnly, setReadOnly] = useState(false);
   const [sources, setSources] = useState<readonly PluginSourceInfo[]>([]);
@@ -108,6 +116,19 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData, executors 
   // 市场名录（标的规模 / kinds / timeframes 的唯一来源）与未建索引时的实时标的数。
   const [marketInfo, setMarketInfo] = useState<ReadonlyMap<string, MarketView>>(new Map());
   const [liveSymbols, setLiveSymbols] = useState<ReadonlyMap<string, number>>(new Map());
+  /** 列表底部的「加载更多」哨兵：进入视口就取下一页。 */
+  const moreRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (executorsHasNext !== true || executorsLoading === true || onLoadMoreExecutors === undefined) return undefined;
+    const node = moreRef.current;
+    if (node === null || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) onLoadMoreExecutors();
+    }, { rootMargin: '320px' });
+    observer.observe(node);
+    return () => { observer.disconnect(); };
+  }, [executorsHasNext, executorsLoading, onLoadMoreExecutors]);
 
   /*
    * 合并「从未下载过的执行器」：/executors 里声明为 paper、但安装行里还没有执行器 id 的，
@@ -319,6 +340,7 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData, executors 
       </div>
 
       {error === undefined ? null : <div className="dsh-invest-downloads-error" role="alert"><p>{error}</p></div>}
+      {executorsError === undefined ? null : <div className="dsh-invest-downloads-error" role="alert"><p>{executorsError}</p></div>}
       {loading ? <p className="dsh-invest-downloads-placeholder">{t('simulator.loading')}</p> : null}
 
       {!loading && rows.length === 0 && error === undefined ? (
@@ -401,6 +423,19 @@ export function SimulatorPage({ t, api, settings, onBack, onOpenData, executors 
             </tbody>
           </table>
         </div>
+      ) : null}
+
+      {executorsHasNext === true || executorsLoading === true ? (
+        <button
+          ref={moreRef}
+          type="button"
+          className="dsh-invest-simulator-more"
+          data-testid="simulator-more"
+          disabled={executorsLoading === true}
+          onClick={onLoadMoreExecutors}
+        >
+          {executorsLoading === true ? t('simulator.loading') : t('downloads.symbol.more')}
+        </button>
       ) : null}
     </section>
   );

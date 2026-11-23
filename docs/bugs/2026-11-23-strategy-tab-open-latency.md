@@ -97,6 +97,33 @@ t+3.4s    state 回来，页面从「正在读取交易状态…」变成列表
 - **首帧骨架**：`state` 未到时画列表骨架（复用 `dsh-invest-board-skeleton`），
   加载文案放在 `aria-label`，不再是单行 `正在读取交易状态…`。
 
+### 0.3 执行器清单分页（2026-11-23 10:10）
+
+`/trading/executors` 现在支持游标分页与过滤：
+
+```
+GET /trading/executors?limit=40&cursor=<last-id>&mode=paper&venue=binance&marketType=spot&q=...
+→ { executors: ExecutorInfo[], hasNext: boolean, nextCursor?: string }
+```
+
+- **兼容**：不带 `limit` 时仍返回全量，`hasNext:false`；旧客户端不受影响。
+- 游标是上一页最后一条执行器的 **id**（不透明）；id 不在当前过滤结果里时从头开始，
+  客户端按 id 去重。`limit` 上限 200。
+- 服务端先过滤、再切片、**只对当页**建一次湖序列索引；空页不读湖。
+- 客户端 `useExecutorPager`（`src/client/executor-pager.ts`）：
+  - 首屏只取一页；
+  - 拿到 `hasNext` 后 `requestIdleCallback` **空闲预取下一页**；
+  - 哨兵（`SimulatorPage` 底部 `simulator-more`）进入视口时 `loadMore`，
+    有预取页直接合并、不再发请求；
+  - 过滤/页大小变化时 generation 自增，旧响应丢弃；按 id 合并，不重复。
+- 只把「浏览全部执行器」的**模拟交易管理页**改成按页加载；图表下单面板/票据、
+  启动弹窗、账户设置、旧工作区、agent `executor.list` 仍读全量 —— 它们是
+  **匹配/选择**，需要完整集合，分页反而要多打几枪。路由已支持 `venue/marketType`
+  过滤，后续可以按图表标的市场收窄。
+
+**为什么之前会卡**：`/trading/executors` 的完整读取在策略页挂载时发生，222 个执行器
+× 7104 条湖序列同一轮同步扫描；现在策略页不读它，读它的管理页也只读一页的索引。
+
 ## 1. 点击之后到底发生了什么
 
 入口：右侧栏「投资」tab 内的一级导航「策略」（`data-nav-id="strategy"`）。
