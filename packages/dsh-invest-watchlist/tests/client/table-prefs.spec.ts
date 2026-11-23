@@ -174,14 +174,22 @@ describe('表格呈现偏好', () => {
 });
 
 describe('呈现偏好 store(同页两个表面共享)', () => {
+  /*
+   * store 读的是 `globalThis.localStorage`，所以这里必须让它指向一个**可被 spy**
+   * 的 Storage。jsdom 的 Storage 实例在 Node 22/24 下不可扩展 —— `vi.spyOn` 会
+   * 静默装不上（写盘成功、计数仍是 0），只在 Node 25 上碰巧能过。注入一个普通对象
+   * 既隔离了用例，也不依赖宿主环境的实现细节。
+   */
+  let storage: Storage;
   beforeEach(() => {
-    localStorage.removeItem(TABLE_PREFS_STORAGE_KEY);
+    storage = fakeStorage();
+    vi.stubGlobal('localStorage', storage);
     resetTablePrefsStoreForTests();
   });
 
   afterEach(() => {
-    localStorage.removeItem(TABLE_PREFS_STORAGE_KEY);
     resetTablePrefsStoreForTests();
+    vi.unstubAllGlobals();
   });
 
   it('快照在两次通知之间是同一个引用(useSyncExternalStore 的前提)', () => {
