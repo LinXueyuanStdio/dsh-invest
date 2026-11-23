@@ -121,20 +121,7 @@ export const SESSION_UI_CSS = `
   font-weight: 600;
   white-space: nowrap;
 }
-.dsh-invest-executor-session-status[data-session-status="running"] { color: var(--ex-green); }
-.dsh-invest-executor-session-status-link {
-  cursor: pointer;
-  font: inherit;
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1;
-}
-.dsh-invest-executor-session-status-link:hover {
-  border-color: color-mix(in srgb, currentColor 42%, var(--ex-line));
-  background: color-mix(in srgb, currentColor 20%, transparent);
-}
-.dsh-invest-executor-session-status-link:focus-visible { outline: 2px solid var(--ex-blue); outline-offset: 1px; }
-.dsh-invest-executor-session-status-link svg { width: 10px; height: 10px; flex: 0 0 auto; }
+.dsh-invest-executor-session-status[data-link-status="none"],
 .dsh-invest-executor-session-status[data-link-status="unlinked"] {
   border-color: var(--ex-line);
   background: var(--ex-panel);
@@ -145,23 +132,26 @@ export const SESSION_UI_CSS = `
   background: color-mix(in srgb, var(--ex-red) 12%, transparent);
   color: var(--ex-red);
 }
-.dsh-invest-executor-session-status::before { content: ""; width: 5px; height: 5px; border-radius: 999px; background: currentColor; }
-.dsh-invest-executor-session-status[data-session-status="paused"] {
-  border-color: color-mix(in srgb, var(--ex-amber) 28%, var(--ex-line));
-  background: color-mix(in srgb, var(--ex-amber) 12%, transparent);
-  color: var(--ex-amber);
+.dsh-invest-executor-session-status.dsh-invest-executor-session-status-link {
+  cursor: pointer;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--ex-green);
 }
-.dsh-invest-executor-session-status[data-session-status="stopped"],
-.dsh-invest-executor-session-status[data-session-status="created"] {
-  border-color: var(--ex-line);
-  background: var(--ex-panel);
-  color: var(--ex-muted);
+.dsh-invest-executor-session-status.dsh-invest-executor-session-status-link:hover {
+  border-color: color-mix(in srgb, currentColor 42%, var(--ex-line));
+  background: color-mix(in srgb, currentColor 20%, transparent);
 }
-.dsh-invest-executor-session-status[data-session-status="failed"],
-.dsh-invest-executor-session-status[data-session-status="interrupted"] {
-  border-color: color-mix(in srgb, var(--ex-red) 28%, var(--ex-line));
-  background: color-mix(in srgb, var(--ex-red) 12%, transparent);
-  color: var(--ex-red);
+.dsh-invest-executor-session-status.dsh-invest-executor-session-status-link:focus-visible {
+  outline: 2px solid var(--ex-blue);
+  outline-offset: 1px;
+}
+.dsh-invest-executor-session-status.dsh-invest-executor-session-status-link svg {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
 }
 .dsh-invest-executor-session-header-actions { margin-left: auto; display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
 .dsh-invest-executor-session-header-action {

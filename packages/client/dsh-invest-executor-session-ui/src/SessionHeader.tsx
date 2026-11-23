@@ -50,21 +50,12 @@ function downloadSession(view: ExecutorSessionView): void {
   URL.revokeObjectURL(url);
 }
 
-function statusBadge(t: Translate, view: ExecutorSessionView): string {
-  const link = view.link?.status;
-  if (link === 'broken') return t('executor.header.status.linkBroken');
-  const status = view.status;
-  const base = status === 'running'
-    ? t('executor.header.status.running')
-    : status === 'failed' || status === 'interrupted'
-      ? t('executor.header.status.failed')
-      : status === 'paused'
-        ? t('executor.header.status.paused')
-        : t('executor.header.status.stopped');
-  if (link === 'linked') return `${base} · ${t('executor.header.link.linked')}`;
-  if (link === 'repaired') return `${base} · ${t('executor.header.link.repaired')}`;
-  if (link === 'unlinked') return `${base} · ${t('executor.header.link.unlinked')}`;
-  return base;
+function linkBadge(t: Translate, view: ExecutorSessionView): string {
+  const status = view.link?.status ?? 'none';
+  if (status === 'linked') return t('executor.header.link.linked');
+  if (status === 'repaired') return t('executor.header.link.repaired');
+  if (status === 'broken') return t('executor.header.link.broken');
+  return t('executor.header.link.unlinked');
 }
 
 export function SessionHeader({ t = LOCAL_TRANSLATE, view, onBack, children, onOpenAgentSession }: SessionHeaderProps): ReactElement {
@@ -101,18 +92,15 @@ export function SessionHeader({ t = LOCAL_TRANSLATE, view, onBack, children, onO
         </div>
         {(() => {
           const link = view.link;
+          const linkStatus = link?.status ?? 'none';
           const linked = link !== undefined && (link.status === 'linked' || link.status === 'repaired');
           const canOpen = linked && link?.sessionId !== undefined && onOpenAgentSession !== undefined;
-          const label = statusBadge(t, view);
-          const common = {
-            'data-session-status': view.status,
-            'data-link-status': link?.status,
-          } as const;
+          const label = linkBadge(t, view);
           return canOpen ? (
             <button
               type="button"
               className="dsh-invest-executor-session-status dsh-invest-executor-session-status-link"
-              {...common}
+              data-link-status={linkStatus}
               data-session-agent-link={link.sessionId}
               title={t('executor.header.openAgent')}
               aria-label={`${label} · ${t('executor.header.openAgent')}`}
@@ -124,7 +112,7 @@ export function SessionHeader({ t = LOCAL_TRANSLATE, view, onBack, children, onO
               </svg>
             </button>
           ) : (
-            <span className="dsh-invest-executor-session-status" {...common}>{label}</span>
+            <span className="dsh-invest-executor-session-status" data-link-status={linkStatus}>{label}</span>
           );
         })()}
         <span className="dsh-invest-executor-session-header-actions">
