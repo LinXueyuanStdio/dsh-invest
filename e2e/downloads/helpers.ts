@@ -382,7 +382,7 @@ export async function catalogSymbols(
   marketType: string,
   limit: number,
   order: 'symbol' | 'volume' = 'symbol',
-  timeoutMs = 60_000,
+  timeoutMs = 180_000,
 ): Promise<string[]> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {

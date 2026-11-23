@@ -140,6 +140,11 @@ function schedulerOf(
   });
 }
 
+/** 连跑几拍；没有这个 helper 时内联循环更啰嗦。 */
+async function forTicks(scheduler: { tick(): Promise<void> }, count: number): Promise<void> {
+  for (let index = 0; index < count; index += 1) await scheduler.tick();
+}
+
 describe('lake scheduler', () => {
   it('一次 tick 执行 missing 窗口，落 attempt，下一 tick 不重复', async () => {
     const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
@@ -274,6 +279,22 @@ describe('lake scheduler', () => {
 
     await scheduler.tick();
     expect((await readSettlements(root))?.items['in_1']?.status).toBe('done');
+  });
+
+  it('frozen 快照里的退市标的不再发请求，也不把没下过的部分写成 done', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(intent({
+        selector: { kind: 'list', symbols: ['BTCUSDT', 'OLDUSDT'], frozen: true },
+      })),
+      { tradableSymbols: async () => ['BTCUSDT'] },
+    );
+
+    await forTicks(scheduler, 2);
+    expect(fetchBars).toHaveBeenCalledTimes(1);
+    expect(fetchBars.mock.calls[0]![0].symbol).toBe('BTCUSDT');
+    expect((await readSettlements(root))?.items['in_1']).toBeUndefined();
   });
 
   it('声明 emptyIsVerified 的稀疏市场：空窗口写 verified-empty 并结算', async () => {

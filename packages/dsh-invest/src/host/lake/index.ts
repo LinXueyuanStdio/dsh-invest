@@ -244,6 +244,12 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
         }
         return resolveSelection(intent.venue, intent.marketType, { kind: 'all' });
       },
+      tradableSymbols: async (venue, marketType) => {
+        const driver = registry.get(venue, marketType);
+        if (driver === undefined) return undefined;
+        const symbols = await symbolsOfVenue(venue, marketType, driver);
+        return symbols.length === 0 ? undefined : symbols;
+      },
     });
     return scheduler;
   }
