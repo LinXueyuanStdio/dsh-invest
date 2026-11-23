@@ -1,4 +1,13 @@
-import { expect, it } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it, vi } from 'vitest';
+
+vi.mock('dsh-invest-executor-ticket', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('dsh-invest-executor-ticket')>();
+  return {
+    ...actual,
+    Ticket: (props: { readonly subscribeBook?: unknown }) => <div data-testid="ticket" data-subscribe={props.subscribeBook === undefined ? 'no' : 'yes'} />,
+  };
+});
 import { resolveExecutorUi } from 'dsh-invest-executor-ui';
 import { apply } from '../src/client/index.tsx';
 
@@ -17,4 +26,31 @@ it('registers Binance executor UI for perp and spot, and disposes it', () => {
     cleanup?.();
   }
   expect(resolveExecutorUi('binance', 'perp').Ticket).toBeUndefined();
+});
+
+
+it('forwards the live order-book subscription into the inner ticket', () => {
+  let cleanup: (() => void) | undefined;
+  apply({ effect: (fn) => { cleanup = fn(); } });
+  try {
+    const TicketComponent = resolveExecutorUi('binance', 'perp').Ticket!;
+    const action = {
+      actionId: 'a1', name: 'order.place', kind: 'perp', pluginId: 'binance', mode: 'paper',
+      target: { kind: 'executor' as const, executorId: 'e1', accountId: 'a1' },
+      available: true, capabilities: { instruments: [{ symbol: 'BTCUSDT' }] },
+    };
+    const html = renderToStaticMarkup(
+      <TicketComponent
+        executor={{ executorId: 'e1', pluginId: 'binance', kind: 'perp', mode: 'paper', accountId: 'a1', venue: 'binance', health: 'ok' }}
+        account={{ accountId: 'a1', executorId: 'e1', label: 'Binance', mode: 'paper', venue: 'binance', equity: '1000', currency: 'USDT' }}
+        action={action as never}
+        instruments={[{ symbol: 'BTCUSDT' }]}
+        submit={() => {}}
+        subscribeBook={() => () => {}}
+      />,
+    );
+    expect(html).toContain('data-subscribe="yes"');
+  } finally {
+    cleanup?.();
+  }
 });

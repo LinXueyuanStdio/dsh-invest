@@ -138,6 +138,7 @@ function BinanceTicket(props: TicketUiProps): ReactElement {
         {...(props.position === undefined ? {} : { position: props.position })}
         {...(props.disabled === undefined ? {} : { disabled: props.disabled })}
         {...(props.loadBook === undefined ? {} : { loadBook: props.loadBook })}
+        {...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook })}
         {...(props.onPickSymbol === undefined ? {} : { onPickSymbol: props.onPickSymbol })}
         onChange={setDraft}
         onSubmit={(call) => { props.submit({ actionName: call.name, args: call.args as Readonly<Record<string, unknown>> }); }}
