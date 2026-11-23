@@ -17,12 +17,13 @@
  * @module dsh-invest/client/components/session-launcher
  */
 
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives';
 import { RefreshCw, X } from 'lucide-react';
 import type { BacktestCostEstimate, BacktestEngineInfo, BacktestExecutorSessionResult } from '../../shared/backtest/engines.ts';
 import type { Translate } from '../i18n.ts';
-import type { ExecutorInfo, TradingApi } from '../trading-api.ts';
+import type { ExecutorInfo, ExecutorPageInfo, ExecutorPageOptions, TradingApi } from '../trading-api.ts';
+import { useExecutorPager } from '../executor-pager.ts';
 import { DEFAULT_CLOCK_EVERY_MS, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { createExecutorSession } from '../executor-session-api.ts';
 import { riskLimitsOf, executionForAccount, type CreateExecutorSessionExecution, type TradingAccount } from '../../shared/trading/index.ts';
@@ -137,7 +138,16 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
    * paper 的账户属于每条 Executor Session，所以这里选的是**执行后端**与起始资金，而不是一个
    * 全局 paper 账户；选中后由 host 在创建 Executor Session 时生成隐藏的 `paper:<executorSessionId>`。
    */
-  const [allExecutors, setAllExecutors] = useState<readonly ExecutorInfo[]>([]);
+  /*
+   * paper 执行器清单可能 200+ 行：只取第一页（20），空闲预取下一页，弹窗里的
+   * 「加载更多」/聚焦 select 时再追加。旧 host 没有分页字段时退回全量。
+   */
+  const executorPageFetcher = useCallback(async (request: ExecutorPageOptions): Promise<ExecutorPageInfo> => {
+    if (typeof api.listExecutorsPage === 'function') return api.listExecutorsPage({ ...request, mode: 'paper' });
+    if (typeof api.listExecutors !== 'function') return { executors: [], hasNext: false };
+    return { executors: (await api.listExecutors()).filter((item) => (item.mode ?? item.id.split(':')[0]) === 'paper'), hasNext: false };
+  }, [api]);
+  const executorPager = useExecutorPager(executorPageFetcher, { pageSize: 20, mode: 'paper' });
   const [paperExecutorIds, setPaperExecutorIds] = useState<readonly string[]>([]);
   const [paperCash, setPaperCash] = useState('10000');
   const [paperLeverage, setPaperLeverage] = useState('');
@@ -178,21 +188,13 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
    */
   const sources = [...new Set(strategy.dataProviderIds.map((id) => id.trim().toUpperCase()).filter((id) => id !== ''))];
   const engine = engines.find((item) => sources.length > 0 && sources.every((entry) => item.sources.includes(entry)));
-  useEffect(() => {
-    if (typeof api.listExecutors !== 'function') return undefined;
-    let alive = true;
-    void api.listExecutors().then((list) => {
-      if (alive) setAllExecutors(list);
-    }).catch(() => undefined);
-    return () => { alive = false; };
-  }, [api]);
   // 账户是 Executor Session 的执行目标:用户在这里选,默认沿用策略上一次用过的那个。
   const account = accounts.find((item) => item.id === selectedAccountId) ?? accounts[0];
   /*
    * 执行器列表用 /executors 的全量：安装/湖只决定「详情跳哪、标的是哪个」，
    * 不该把还没下过数据的执行器从列表里藏掉 —— 用户要看到全部可模拟的执行器。
    */
-  const paperExecutors = allExecutors.filter((item) => (item.mode ?? item.id.split(':')[0]) === 'paper');
+  const paperExecutors = executorPager.executors.filter((item) => (item.mode ?? item.id.split(':')[0]) === 'paper');
   const paperSelected = paperExecutors.filter((item) => paperExecutorIds.includes(item.id));
   const paperExecutor = paperSelected[0];
   const selectedInstallation = paperExecutor === undefined
@@ -314,6 +316,24 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
    * 新执行会话的唯一创建路径：直接写 session.v1.jsonl，不再经过旧 TradingRuntime。
    * 没有 Executor Session 可启动的第二跳 —— create 返回时 loop 已经 attach。
    */
+  /**
+   * 账户对应的执行器信息（venue/kind）。paper 清单只装 paper；live/testnet 账户的
+   * executorId 不一定在已加载页里，所以按 id 精确查一页，旧 host 才退回全量。
+   */
+  const resolveExecutorInfo = useCallback(async (executorId: string): Promise<ExecutorInfo | undefined> => {
+    if (typeof api.listExecutorsPage === 'function') {
+      try {
+        const page = await api.listExecutorsPage({ q: executorId, limit: 5 });
+        const hit = page.executors.find((item) => item.id === executorId);
+        if (hit !== undefined) return hit;
+      } catch {
+        // 查不到就退回全量，与旧 host 同一条路。
+      }
+    }
+    if (typeof api.listExecutors !== 'function') return undefined;
+    return (await api.listExecutors().catch(() => [])).find((item) => item.id === executorId);
+  }, [api]);
+
   async function startExecutorSession(): Promise<void> {
     if (!hasTarget) return;
     setBusy(true);
@@ -340,8 +360,8 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
             ...(leverage === undefined ? {} : { leverage }),
           };
         })
-        : (() => {
-          const info = allExecutors.find((entry) => entry.id === account!.executorId);
+        : await (async () => {
+          const info = await resolveExecutorInfo(account!.executorId);
           const pluginId = info?.venue ?? account!.executorId.split(':')[1] ?? 'unknown';
           return [{
             executorId: account!.executorId,
@@ -466,7 +486,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                 </button>
               ))}
             </div>
-            {availableExecutors !== undefined && paperExecutors.length === 0 ? (
+            {!executorPager.loading && availableExecutors !== undefined && paperExecutors.length === 0 ? (
               <div className="dsh-invest-session-empty" data-testid="session-empty-simulator">
                 <strong>{t('trading.session.emptySimulator')}</strong>
                 {onOpenSimulator === undefined ? null : (
@@ -492,6 +512,7 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                     size={Math.min(4, Math.max(2, paperExecutors.length))}
                     value={[...paperExecutorIds]}
                     onChange={(event) => { setPaperExecutorIds(Array.from(event.target.selectedOptions).map((option) => option.value)); }}
+                    onFocus={() => { if (executorPager.hasNext) executorPager.loadMore(); }}
                   >
                     <option value="">—</option>
                     {paperExecutors.map((item) => {
@@ -502,6 +523,18 @@ export function ExecutorSessionLauncher({ t, api, strategy, accounts: providedAc
                     })}
                   </select>
                 </label>
+                {executorPager.hasNext ? (
+                  <button
+                    type="button"
+                    className="dsh-invest-session-paper-more"
+                    data-testid="session-paper-more"
+                    disabled={executorPager.loading}
+                    onClick={executorPager.loadMore}
+                  >
+                    {executorPager.loading ? t('simulator.loading') : t('downloads.symbol.more')}
+                  </button>
+                ) : null}
+                {executorPager.error === undefined ? null : <p className="dsh-invest-trade-muted" role="alert">{executorPager.error}</p>}
                 {paperTarget ? (
                   <>
                     <label>

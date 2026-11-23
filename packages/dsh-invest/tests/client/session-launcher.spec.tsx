@@ -182,6 +182,29 @@ describe('ExecutorSessionLauncher', () => {
     view.unmount();
   });
 
+  test('pages the paper executor list without reading all executors', async () => {
+    const calls: Array<{ cursor?: string; limit?: number; mode?: string }> = [];
+    const listExecutorsPage = vi.fn(async (options: { cursor?: string; limit?: number; mode?: string }) => {
+      calls.push(options);
+      return options.cursor === undefined
+        ? { executors: [{ id: 'paper:page:a', modes: ['paper'], mode: 'paper', venue: 'binance', market: 'spot' }], hasNext: true, nextCursor: 'paper:page:a' }
+        : { executors: [{ id: 'paper:page:b', modes: ['paper'], mode: 'paper', venue: 'binance', market: 'usdm' }], hasNext: false };
+    });
+    const view = mountDialog(<ExecutorSessionLauncher t={t} api={api({ listExecutorsPage })} strategy={strategyOf()} onClose={vi.fn()} onStarted={vi.fn()} />);
+    await flush(() => {});
+    const select = view.query('[data-testid="session-paper-executor"]') as HTMLSelectElement;
+    const ids = (): string[] => [...select.options].map((option) => option.value).filter((value) => value !== '');
+    expect(ids()).toEqual(['paper:page:a']);
+    expect(view.query('[data-testid="session-paper-more"]')).not.toBeNull();
+    expect(calls[0]).toMatchObject({ mode: 'paper', limit: 20 });
+
+    await flush(() => { (view.query('[data-testid="session-paper-more"]') as HTMLButtonElement).click(); });
+    await flush(() => {});
+    expect(ids()).toEqual(['paper:page:a', 'paper:page:b']);
+    expect(view.query('[data-testid="session-paper-more"]')).toBeNull();
+    view.unmount();
+  });
+
   test('selects multiple paper markets and sends one executor list', async () => {
     const listExecutors = vi.fn(async () => [
       { id: 'paper:binance:spot', kind: 'spot', modes: ['paper'], mode: 'paper', market: 'spot', venue: 'binance' },
