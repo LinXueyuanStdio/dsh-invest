@@ -2,7 +2,7 @@
 import type { ChatMode } from './state.ts';
 import type { ChatRow } from './ChatView.tsx';
 
-export type ChatFoldCategory = 'market' | 'order' | 'fill' | 'account' | 'agent' | 'system' | 'error';
+export type ChatFoldCategory = 'market' | 'order' | 'fill' | 'account' | 'agent' | 'executor' | 'system' | 'error';
 
 export interface ChatFoldCount {
   readonly category: ChatFoldCategory;
@@ -50,6 +50,7 @@ function foldable(row: ChatRow, mode: ChatMode): boolean {
 
 function categoryOf(row: ChatRow): ChatFoldCategory {
   if (row.kind === 'user' || row.kind === 'agent') return 'agent';
+  if (row.kind === 'executor') return 'executor';
   if (row.kind === 'venue') return row.event?.toLowerCase().includes('fill') ? 'fill' : row.event?.toLowerCase().includes('order') ? 'order' : 'market';
   if (row.tone === 'bad') return 'error';
   if (row.event?.toLowerCase().includes('balance')) return 'account';
@@ -159,6 +160,7 @@ export function foldCategoryOfKind(kind: string): ChatFoldCategory {
   if (kind === 'account') return 'account';
   if (kind === 'error') return 'error';
   if (kind === 'market') return 'market';
+  if (kind === 'step' || kind === 'executor') return 'executor';
   if (kind === 'step' || kind === 'action' || kind === 'agent') return 'agent';
   return 'system';
 }

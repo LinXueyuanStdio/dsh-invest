@@ -27,7 +27,7 @@ export interface ChatRow {
   readonly id: string;
   /** First durable event seq that produced this row. */
   readonly seq?: number;
-  readonly kind: 'user' | 'agent' | 'venue' | 'session' | 'system' | 'approval' | 'reconcile' | 'turn';
+  readonly kind: 'user' | 'agent' | 'executor' | 'venue' | 'session' | 'system' | 'approval' | 'reconcile' | 'turn';
   /** 平衡/精简的折叠判据；高优先级在两种模式下都不折。 */
   readonly priority: ChatPriority;
   readonly time: number;
@@ -321,13 +321,13 @@ function activityRowRaw(t: Translate, event: ActivityEventView, view: ExecutorSe
       ]),
     };
     case 'step/start': return {
-      ...base, priority: 'low', kind: 'agent',
+      ...base, priority: 'low', kind: 'executor',
       title: t('executor.chat.step.start', { step: scalar(data['step']) || t('executor.dash') }),
       event: t('executor.chat.event.step'),
       ...(scalar(data['turn']) === '' ? {} : { meta: [t('executor.chat.turn.start', { turn: scalar(data['turn']) })] }),
     };
     case 'step/end': return {
-      ...base, priority: text(data['status']) === 'error' ? 'high' : 'low', kind: 'agent',
+      ...base, priority: text(data['status']) === 'error' ? 'high' : 'low', kind: 'executor',
       title: text(data['status']) === 'error'
         ? t('executor.chat.step.endError', { step: scalar(data['step']) || t('executor.dash') })
         : t('executor.chat.step.endDone', { step: scalar(data['step']) || t('executor.dash') }),
