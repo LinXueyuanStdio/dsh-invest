@@ -34,6 +34,8 @@ describe('交易动态页签', () => {
     const hub = createLocaleHub('zh');
     const tree = mount(<DynamicsTab view={view} selectedAccountIds={[]} stats={{ a1: STATS.a1 }} hub={hub} embedded />);
     expect(tree.query('[data-executor-dynamics]')?.getAttribute('data-embedded')).toBe('true');
+    expect(tree.query('[data-embedded-status]')?.textContent).toMatch(/\d{2}:\d{2}/);
+    expect(tree.query('[data-embedded-pending]')?.textContent).not.toBe('');
     expect(tree.queryAll('[data-kpi]')).toHaveLength(0);
     expect(tree.queryAll('[data-tape-row]')).toHaveLength(7);
     expect(tree.queryAll('[data-position]')).toHaveLength(1);
