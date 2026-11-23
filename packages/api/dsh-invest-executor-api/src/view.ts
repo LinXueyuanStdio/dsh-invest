@@ -160,9 +160,16 @@ export interface ReconcileView {
 
 export type ClockScheduleKind = 'every' | 'cron' | 'rrule';
 
+/** 调度参数；详情弹层要显示具体周期/表达式，而不只是 kind。 */
+export type ClockScheduleView =
+  | { readonly kind: 'every'; readonly everyMs: number }
+  | { readonly kind: 'cron'; readonly expression: string; readonly timeZone: string }
+  | { readonly kind: 'rrule'; readonly rrule: string };
+
 export interface ClockView {
   readonly status: 'idle' | 'running' | 'stopped';
   readonly scheduleKind: ClockScheduleKind | null;
+  readonly schedule?: ClockScheduleView;
   readonly nextAt: number | null;
   readonly lastTickAt: number | null;
   readonly lastCause: 'schedule' | 'bar' | 'restart' | 'manual' | null;
@@ -381,6 +388,7 @@ export interface ProjectedPortfolio {
 export interface ProjectedClock {
   readonly status: 'idle' | 'running' | 'stopped';
   readonly scheduleKind?: ClockScheduleKind;
+  readonly schedule?: ClockScheduleView;
   readonly nextAt?: number;
   readonly lastTickAt?: number;
   readonly lastCause?: 'schedule' | 'bar' | 'restart' | 'manual';
@@ -537,6 +545,7 @@ export function createExecutorSessionView(input: ExecutorSessionViewInput): Exec
   const clock: ClockView = {
     status: clockProjection?.status ?? 'idle',
     scheduleKind: clockProjection?.scheduleKind ?? null,
+    ...(clockProjection?.schedule === undefined ? {} : { schedule: clockProjection.schedule }),
     nextAt: clockProjection?.nextAt ?? null,
     lastTickAt: clockProjection?.lastTickAt ?? null,
     lastCause: clockProjection?.lastCause ?? null,

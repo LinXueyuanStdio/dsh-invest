@@ -169,6 +169,7 @@ export function toProjectedSession(
   const clock = {
     status: snapshot.clock.status,
     ...(snapshot.clock.schedule === null ? {} : { scheduleKind: snapshot.clock.schedule.kind }),
+    ...(snapshot.clock.schedule === null ? {} : { schedule: snapshot.clock.schedule }),
     ...(snapshot.clock.nextAt === null ? {} : { nextAt: snapshot.clock.nextAt }),
     ...(snapshot.clock.lastTickAt === null ? {} : { lastTickAt: snapshot.clock.lastTickAt }),
     ...(snapshot.clock.lastCause === null ? {} : { lastCause: snapshot.clock.lastCause }),
