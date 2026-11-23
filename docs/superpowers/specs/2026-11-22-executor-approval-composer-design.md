@@ -125,3 +125,7 @@ All provider order cards are rendered through `OrderCardFrame` (side rail, quote
 ## Footer clock and session stats
 
 The clock display floors the final second and rolls an `every` schedule past a stale `nextAt`, so the chat tick lands at `00:00` and the countdown does not freeze. The detail popup shows the concrete schedule (interval/Cron/RRULE), next tick with remaining, last tick, cause and counters. The turns/steps popup is aggregate-only, following DSH ActivityPill: counts, completed/running turns, average steps, completed and average duration; no per-turn list.
+
+## Composer dock spacing
+
+Dock-to-clock and clock-to-page-bottom both use 4px (plus the stats pill's 1px padding), matching DSH's InputBar status strip; the 4px dock margin is reserved inside the composer seat so it survives the narrow footer wrapping.
