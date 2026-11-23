@@ -381,8 +381,12 @@ export const TICKET_CSS = `
 .dsh-invest-ticket-ob-qty { color: var(--tk-muted); }
 .dsh-invest-ticket-ob-price,
 .dsh-invest-ticket-ob-qty,
-.dsh-invest-ticket-ob-mid b,
-.dsh-invest-ticket-ob-mid span { animation: dsh-invest-ticket-ob-tick .22s ease; }
+.dsh-invest-ticket-ob-mid-price,
+.dsh-invest-ticket-ob-mid-spread { border-radius: 2px; }
+.dsh-invest-ticket-ob-price[data-tick],
+.dsh-invest-ticket-ob-qty[data-tick],
+.dsh-invest-ticket-ob-mid-price[data-tick],
+.dsh-invest-ticket-ob-mid-spread[data-tick] { animation: dsh-invest-ticket-ob-tick .24s ease; }
 .dsh-invest-ticket-ob-mid {
   display: flex;
   align-items: baseline;
@@ -397,7 +401,8 @@ export const TICKET_CSS = `
   font-variant-numeric: tabular-nums;
   color: var(--tk-text);
 }
-.dsh-invest-ticket-ob-mid span { color: var(--tk-dim); font-family: var(--tk-mono); font-size: 8.5px; }
+.dsh-invest-ticket-ob-mid-price { color: var(--tk-text); font-size: 11.5px; font-weight: 600; }
+.dsh-invest-ticket-ob-mid-spread { color: var(--tk-dim); font-family: var(--tk-mono); font-size: 8.5px; }
 .dsh-invest-ticket-ob-foot {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -428,16 +433,16 @@ export const TICKET_CSS = `
   .dsh-invest-ticket-size-input input { font-size: 22px; }
 }
 @keyframes dsh-invest-ticket-ob-tick {
-  from { opacity: .35; }
-  to { opacity: 1; }
+  from { background-color: color-mix(in srgb, var(--tk-text) 12%, transparent); }
+  to { background-color: transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-ticket-ob-depth,
   .dsh-invest-ticket-ob-foot-bar i { transition: none; }
   .dsh-invest-ticket-ob-price,
   .dsh-invest-ticket-ob-qty,
-  .dsh-invest-ticket-ob-mid b,
-  .dsh-invest-ticket-ob-mid span { animation: none; }
+  .dsh-invest-ticket-ob-mid-price,
+  .dsh-invest-ticket-ob-mid-spread { animation: none; }
 }
 `;
 

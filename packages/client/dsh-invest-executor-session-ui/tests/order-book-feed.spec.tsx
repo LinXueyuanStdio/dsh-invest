@@ -26,3 +26,22 @@ it('loads the first book, applies the live subscription, and unsubscribes', asyn
   view.unmount();
   expect(off).toHaveBeenCalledTimes(1);
 });
+
+it('does not let a late HTTP first paint overwrite a live snapshot', async () => {
+  let resolveLoad: ((levels: readonly OrderBookLevel[]) => void) | undefined;
+  let push: ((levels: readonly OrderBookLevel[]) => void) | undefined;
+  const loadBook = vi.fn(() => new Promise<readonly OrderBookLevel[]>((resolve) => { resolveLoad = resolve; }));
+  const subscribeBook = vi.fn((_venue: string, _instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
+    push = onLevels;
+    return () => {};
+  });
+  const view = mount(<Probe loadBook={loadBook} subscribeBook={subscribeBook} />);
+  await flush(async () => { await Promise.resolve(); });
+  await flush(() => push!([{ price: '101', qty: '2', side: 'bid' }]));
+  await flush(async () => {
+    resolveLoad!([{ price: '99', qty: '3', side: 'bid' }]);
+    await Promise.resolve();
+  });
+  expect(view.query('[data-probe]')?.textContent).toBe('101');
+  view.unmount();
+});
