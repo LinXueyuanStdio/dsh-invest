@@ -1475,6 +1475,12 @@ describe('只读与接管', () => {
     expect(readies()).toHaveLength(1);
 
     // 断线重连同样不能把旧的 ready 重发出去。
+    /*
+     * 页面上其它模块（设置轮询、pageReady 防抖）可能还挂着定时器；先清空，
+     * 让计数只反映「drop 之后排的那一次重连」。不清的话这个断言会随 CI 的
+     * 异步时序在 1/2 之间抖。
+     */
+    vi.clearAllTimers();
     socket.drop();
     expect(vi.getTimerCount()).toBe(1);
     // 重连有 ±20% 抖动,推满 1 s 才能保证第一次重连一定发生。
