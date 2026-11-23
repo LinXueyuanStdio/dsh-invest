@@ -3,9 +3,29 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.4.0] - 2026-11-23
 
 ### Added
+
+- **盘口 / 报价 / 逐笔走 Hub**：页面唯一 WS 新增 `orderbook` / `ticker` /
+  `trades` 三个通道。`orderbook` 由宿主适配器把 detail 的 depth 读/推投影成流 ——
+  有原生推送的 provider（Binance depth WS、CCXT Pro `watchOrderBook`）直接复用，
+  其余按 3s 回退 `detail.read`，REST 源不必各自再写一个轮询驱动。`connKey` 按通道
+  分开；`orderbook` 的订阅身份不含周期，同一标的在 1m / 5m 图表上命中同一个 topic。
+- **CCXT Pro 推送**：发现阶段实例化 `ccxt.pro` 类读 `has.watchOHLCV` /
+  `watchTicker` / `watchTrades`，有哪项就声明哪个通道，随 `handle.replace` 生效；
+  `stream-pro.ts` 用 Pro 的 watch 方法，WS 代理经 `proxyUrl` → `wsProxy` 下发。
+  REST 类上的同名方法只是 `NotSupported` 桩，不能拿来判能力。
+- **提交动作后唤醒 loop**：执行会话的写动作提交成功后请求一次 manual tick，不再等
+  下一次定时 tick（默认 5 分钟）；`inject` 准入按定义不唤醒，只在下一次本来就会
+  发生的 tick 上生效。
+- **执行会话 CSV 导出**：订单 / 成交 / 持仓 / 组合由 session 投影现算，列顺序沿用旧
+  `transaction.csv` / `position.csv`，用户拿到的仍是同一张表。
+- **会话渲染注册表**：`ChatView` 的行渲染改成 NodeKind → renderer 的单一分派
+  （`chat-row-view.tsx`）；审批线程、系统通知与气泡的版式/密度归同一个组件，
+  未注册的 kind 保留通用行并留下 `data-chat-unknown-surface`。
+- **字面量翻译 key 门禁**：`tests/build/client-i18n-keys.spec.ts` 扫 `t('…')` /
+  `translate('…')` 的字面量 key，字典里没有就失败（动态 key 不在判据内）。
 
 - **`invest_action` 的两个元操作**：`list_actions` 列清单；`view_action`
   （`{"name":"view_action","args":{"name":"<动作名>"}}`）读单条动作的完整定义与
@@ -50,21 +70,6 @@
   白名单多半只收 IPv4。探测跟着卡片的出站代理选择走 —— `global` 走 GET，`none` /
   `custom` 走 POST（专用代理地址不落 query string）；`custom` 未填地址时不探测、
   不显示直连 IP。连接/编辑弹窗复用同一块。
-
-
-### Fixed
-
-- 升级后交易所连接「重新探测」报 `connection credentials are missing`、重试无效：
-  0.4.0 之前密钥在工作区 `.dsh-invest/credentials.json` 里，迁移只删了读路径、
-  没有搬数据。现在新凭据域**为空**时，刷新按 `exchange:<连接 id>` 把旧文件里的
-  字段一次性写进 provider 的凭据存储；新存储已有值时绝不覆盖。错误文案也本地化了。
-- 构建预检 `scripts/build.mjs` 的 `cssTemplateBody` 用 `lastIndexOf` 找 CSS 模板
-  结尾；文件尾部新增的 `` `${CSS}\n${...}` `` 注入模板也会以 `` `; `` 结尾，于是
-  后半段代码被算进 CSS，误报 4 个游离反引号。改成从模板起点找第一个 `` `; ``。
-
-## [0.4.0] - 2026-11-18
-
-### Added
 
 - **dataset 数据面（0.4.0 的新公开契约）**：一份**命名、参数化**的 JSON 数据。
   - 契约在 `src/shared/invest/dataset.ts`：`DatasetProvider`
@@ -158,6 +163,33 @@
   `logLevel` / `telemetry` / `otlpEndpoint`（默认 `info` / `local` / 空；OTLP 默认关，
   没有 `ctx.otel` 时自动降级本地）。脱敏、截断、保留与失败纪律见
   `docs/architecture/20-observability.md`。
+
+### Changed
+
+- **manual tick 也折叠**：clock 在 busy 时不再丢弃 manual 请求，与
+  `schedule` / `bar` 一样只留一个 pending，`coalesced.cause` 因此允许 `manual`；
+  丢一次「人点了下单」比多跑一个 tick 昂贵。
+- **`inject` 的 claim 边界**：与 `next-step` 相同，但提交后不唤醒 loop。
+
+### Fixed
+
+- 升级后交易所连接「重新探测」报 `connection credentials are missing`、重试无效：
+  0.4.0 之前密钥在工作区 `.dsh-invest/credentials.json` 里，迁移只删了读路径、
+  没有搬数据。现在新凭据域**为空**时，刷新按 `exchange:<连接 id>` 把旧文件里的
+  字段一次性写进 provider 的凭据存储；新存储已有值时绝不覆盖。错误文案也本地化了。
+- 构建预检 `scripts/build.mjs` 的 `cssTemplateBody` 用 `lastIndexOf` 找 CSS 模板
+  结尾；文件尾部新增的 `` `${CSS}\n${...}` `` 注入模板也会以 `` `; `` 结尾，于是
+  后半段代码被算进 CSS，误报 4 个游离反引号。改成从模板起点找第一个 `` `; ``。
+- 冷启动第一拍被名录刷新卡住（「点开始下载后一直 queued」）：可交易目录改成**只读
+  缓存索引**，索引还没落盘时这一拍不收窄，不再在规划里 await 一次上游
+  `listInstruments()`（ccxt 一百多个市场会串行排在调度前）。
+- 停机与在途落盘重叠：`lake.stop()` 现在先等正在跑的那一拍收尾再关缓存/放写锁，
+  否则路由 fire-and-forget 踢的那一拍可能写在下个实例已经接手的盘上。
+- 执行会话的 live 跟随只更新 `activity`：连接之后追加的事件没有进
+  title / clock / turns / 成交与持仓，`history.totalEvents` 也停住。现在 live patch
+  同时投影到全量日志，窗口内的 `activity` 不变。
+- 新建的 JSONL 会话点开就退：启动器关闭后先读回 `session.v1.jsonl` 投影再打开，
+  页面栈与局部视图都认这条会话；左栏面板/没有页面栈时退回局部视图而不是无反应。
 
 ## [0.3.0] - 2026-11-16
 
