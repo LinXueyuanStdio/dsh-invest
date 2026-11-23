@@ -28,7 +28,7 @@ function ticketProps(kind: string, pluginId = 'ccxt.binance'): TicketUiProps {
       target: { kind: 'executor', executorId, accountId: 'a1' }, args: {},
       capabilities: { instruments: [{ symbol: 'BTC/USDT' }] }, available: true,
       kind, pluginId, mode: 'paper',
-    } as TicketUiProps['action'],
+    } as unknown as TicketUiProps['action'],
     instruments: [{ symbol: 'BTC/USDT' }],
     submit: () => {},
   };
