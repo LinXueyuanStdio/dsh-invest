@@ -10,6 +10,9 @@ export interface ExecutorNodeRendererProps {
   readonly view: ExecutorSessionView;
   readonly t: Translate;
   readonly mode: ChatMode;
+  /** Present only for the turn-process control seat. */
+  readonly open?: boolean;
+  readonly onToggle?: () => void;
 }
 
 export type ExecutorNodeRenderer = (props: ExecutorNodeRendererProps) => ReactElement | null;
