@@ -124,7 +124,10 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+      # 演练不建 Release：dry_run 第一次跑就建出来，会留下一个指向旧提交、
+      # notes 还重复的 release（v0.4.0 真发前就踩过）。
       - name: 建 GitHub Release
+        if: ${{ !inputs.dry_run }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
