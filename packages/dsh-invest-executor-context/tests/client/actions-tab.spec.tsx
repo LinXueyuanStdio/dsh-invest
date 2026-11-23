@@ -291,6 +291,21 @@ describe('动作页签', () => {
     tree.unmount();
   });
 
+  it('KPI shows loading and trace failure states', async () => {
+    const pending = (() => new Promise(() => {})) as unknown as FetchLike;
+    const loadingTree = render(pending);
+    expect(loadingTree.query('[data-kpi-skeleton]')).not.toBeNull();
+    loadingTree.unmount();
+
+    const { fetchImpl } = client({ traces: [{ ok: false, status: 503, body: {} }] });
+    const tree = render(fetchImpl);
+    await settle();
+    expect(tree.query('[data-section="kpi"] [data-card-error]')).not.toBeNull();
+    expect(tree.query('[data-section="kpi"]')?.textContent).toContain('读不到该会话的调用痕迹');
+    expect(tree.query('[data-section="kpi"]')?.textContent).not.toContain('0%');
+    tree.unmount();
+  });
+
   it('上下文事件的动作行可定位到动作事件', async () => {
     const { fetchImpl } = client();
     const tree = render(fetchImpl);

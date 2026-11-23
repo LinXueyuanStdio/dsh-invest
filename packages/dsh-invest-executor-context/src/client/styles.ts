@@ -175,6 +175,24 @@ export const DYNAMICS_CSS = `
 }
 
 /* ── 主栅格 ───────────────────────────────────────────────────────── */
+.dsh-invest-executor-context-embedded-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 2px 0 4px;
+  color: var(--ctx-dim);
+  font-size: 10.5px;
+}
+.dsh-invest-executor-context-embedded-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-invest-executor-context-embedded-pending { white-space: nowrap; }
+.dsh-invest-executor-context-embedded-pending b {
+  color: var(--ctx-text);
+  font-family: var(--act-mono, ui-monospace);
+  font-size: 13px;
+  font-weight: 500;
+}
 .dsh-invest-executor-context-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
@@ -599,20 +617,7 @@ export const DYNAMICS_CSS = `
 }
 @container dsh-invest-act-root (max-width: 720px) {
   .dsh-invest-executor-context-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dsh-invest-executor-context-tape-scroll {
-  height: 320px;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.dsh-invest-executor-context-tape-scroll::-webkit-scrollbar { width: 9px; }
-.dsh-invest-executor-context-tape-scroll::-webkit-scrollbar-thumb {
-  background: var(--ctx-line-soft);
-  border: 3px solid var(--ctx-bg);
-  border-radius: 999px;
-}
-.dsh-invest-executor-context-tape { max-height: 380px; }
+  .dsh-invest-executor-context-tape { max-height: 380px; }
 }
 @container dsh-invest-act-root (max-width: 520px) {
   .dsh-invest-executor-context { padding: 10px 12px 14px; }
@@ -1894,6 +1899,28 @@ export const DYNAMICS_CSS = `
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
+}
+.dsh-invest-executor-context-act-kpi-skeleton {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.dsh-invest-executor-context-act-kpi-skeleton i {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.dsh-invest-executor-context-act-kpi-skeleton span,
+.dsh-invest-executor-context-act-kpi-skeleton b {
+  display: block;
+  height: 9px;
+  border-radius: 4px;
+  background: var(--ctx-bg-2);
+}
+.dsh-invest-executor-context-act-kpi-skeleton b { width: 52%; height: 18px; }
+@container dsh-invest-act-root (max-width: 520px) {
+  .dsh-invest-executor-context-act-kpi-skeleton { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .dsh-invest-executor-context-act-kpi {
   display: flex;

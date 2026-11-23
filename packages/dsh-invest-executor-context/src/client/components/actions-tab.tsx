@@ -133,6 +133,14 @@ function SkeletonPies(): ReactElement {
   );
 }
 
+function SkeletonKpi(): ReactElement {
+  return (
+    <div className="dsh-invest-executor-context-act-kpi-skeleton" data-kpi-skeleton role="status" aria-busy="true">
+      {Array.from({ length: 4 }, (_, index) => <i key={index}><span /><b /></i>)}
+    </div>
+  );
+}
+
 function CardError({
   message,
   label,
@@ -620,7 +628,19 @@ function CatalogBook({
   );
 }
 
-function KpiCard({ traces, t }: { readonly traces: readonly ActionTrace[]; readonly t: Translate }): ReactElement {
+function KpiCard({
+  traces,
+  loading,
+  error,
+  t,
+  onRetry,
+}: {
+  readonly traces: readonly ActionTrace[];
+  readonly loading: boolean;
+  readonly error?: string;
+  readonly t: Translate;
+  onRetry(): void;
+}): ReactElement {
   const total = traces.length;
   const ok = traces.filter((trace) => trace.outcome === 'ok').length;
   const avg = total === 0 ? null : Math.round(traces.reduce((sum, trace) => sum + trace.ms, 0) / total);
@@ -636,6 +656,9 @@ function KpiCard({ traces, t }: { readonly traces: readonly ActionTrace[]; reado
     <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-kpi" data-section="kpi">
       <CardHead icon={<IconChart size={14} />} title={text(t, 'executor.actions.kpi.title')} />
       <div className="dsh-invest-executor-context-act-card-body">
+        {loading ? <SkeletonKpi /> : error !== undefined ? (
+          <CardError message={error} label={text(t, 'executor.actions.debug.tracesUnavailable')} t={t} onRetry={onRetry} />
+        ) : (
         <div className="dsh-invest-executor-context-act-kpi-grid">
           {cells.map((cell) => (
             <div key={cell.key} className="dsh-invest-executor-context-act-kpi" data-kpi={cell.key}>
@@ -644,6 +667,7 @@ function KpiCard({ traces, t }: { readonly traces: readonly ActionTrace[]; reado
             </div>
           ))}
         </div>
+        )}
       </div>
     </section>
   );
@@ -1267,7 +1291,13 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
       <div className="dsh-invest-executor-context-act-dashboard">
         <DashboardHead view={view} range={range} t={t} onRange={setRange} onRefresh={() => setReload((value) => value + 1)} />
         {stale ? <p className="dsh-invest-executor-context-act-notice" data-stale>{text(t, 'executor.actions.stale')}</p> : null}
-        <KpiCard traces={visibleTraces} t={t} />
+        <KpiCard
+          traces={visibleTraces}
+          loading={traces.status === 'loading'}
+          error={traceError}
+          t={t}
+          onRetry={retry}
+        />
         <div className="dsh-invest-executor-context-act-columns">
           <div className="dsh-invest-executor-context-act-column-main">
             <ComposeCard groups={compose} highlight={hoveredAction} t={t} />

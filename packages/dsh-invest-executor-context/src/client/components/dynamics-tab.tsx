@@ -365,6 +365,19 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
 
       </>
       )}
+      {props.embedded === true ? (
+        <div className="dsh-invest-executor-context-embedded-summary" data-embedded-summary>
+          <div className="dsh-invest-executor-context-embedded-status" data-embedded-status>
+            {[clockStatus, schedule, next, lastCause].filter((part): part is string => part !== undefined && part !== '').join(' · ')}
+            {' · '}{t('executor.dynamics.meta.seq', { seq: view.asOfSeq })}
+            {' · '}{t(`executor.dynamics.link.${view.link.status}`)}
+          </div>
+          <div className="dsh-invest-executor-context-embedded-pending" data-embedded-pending>
+            <b>{pendingCount}</b>{' '}
+            {t('executor.dynamics.kpi.pendingHint', { orders: model.totals.openOrders, approvals: model.totals.pendingApprovals })}
+          </div>
+        </div>
+      ) : null}
       <div className="dsh-invest-executor-context-grid">
         <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.tape.title')}>
           <header className="dsh-invest-executor-context-card-head">
