@@ -184,6 +184,7 @@ it('shows a new-events pill while reading up and lands at the tail', async () =>
   />);
   const pill = chat.query('[data-chat-new-events]') as HTMLButtonElement | null;
   expect(pill).not.toBeNull();
+  expect(pill!.querySelector('svg')).not.toBeNull();
   act(() => pill!.click());
   expect(chat.query('[data-chat-new-events]')).toBeNull();
 });

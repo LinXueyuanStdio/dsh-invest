@@ -23,3 +23,16 @@ it('makes the three dock chips 32px tall with 13px centered labels', () => {
   }
   shell.unmount();
 });
+
+it('leaves the dock fold button as a bare icon', () => {
+  ensureSessionUiStyles(document);
+  const view = sessionView();
+  const ui = createSessionUiState({ executorIds: view.executors.map((entry) => entry.executorId), accountIds: view.accounts.map((entry) => entry.accountId) });
+  const shell = mount(<SessionShell view={view} ui={ui} onUi={() => {}} />);
+  const fold = shell.query('[data-dock-fold]') as HTMLButtonElement;
+  const style = getComputedStyle(fold);
+  expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(style.borderTopWidth).toBe('0px');
+  expect(style.width).toBe('28px');
+  shell.unmount();
+});

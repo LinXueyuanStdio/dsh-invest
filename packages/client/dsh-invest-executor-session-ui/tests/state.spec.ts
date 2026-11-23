@@ -44,16 +44,16 @@ it('focuses exactly one executor without touching the declared set', () => {
   expect(unchanged.selectedExecutorIds).toEqual([SPOT]);
 });
 
-it('expands on dock or view tab clicks and keeps the inner dock tab', () => {
+it('expands on dock tab clicks and keeps the inner dock tab and collapse across view switches', () => {
   let s = createSessionUiState({ executorIds: [HM, SPOT] });
   s = reduceSessionUi(s, { type: 'close' });
   s = reduceSessionUi(s, { type: 'select-tab', tab: 'positions' });
   expect([s.collapsed, s.dockTab]).toEqual([false, 'positions']);
 
-  // 折叠后切顶部页签:自动展开,内部页签不回到 order。
+  // 折叠后切顶部页签:只换正文,折叠态与内部页签不回到默认。
   s = reduceSessionUi(s, { type: 'close' });
   s = reduceSessionUi(s, { type: 'select-view', view: 'trade' });
-  expect([s.collapsed, s.activeView, s.dockTab]).toEqual([false, 'trade', 'positions']);
+  expect([s.collapsed, s.activeView, s.dockTab]).toEqual([true, 'trade', 'positions']);
 
   // 展开状态下切页签也保持展开与内部页签。
   s = reduceSessionUi(s, { type: 'select-tab', tab: 'orders' });
