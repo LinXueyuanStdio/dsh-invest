@@ -171,6 +171,7 @@ test.describe('US-EXEC-TRAJECTORY 轨迹 tab 的诊断内容', () => {
       shell.locator('[data-more-trigger]').evaluate((element) => element.getBoundingClientRect().toJSON()),
     ]);
     expect(moreBox.left - lastTabBox.right).toBeLessThan(20);
+    expect(await shell.locator('.dsh-invest-executor-session-tabs-scroll').evaluate((element) => getComputedStyle(element).columnGap)).toBe('16px');
 
     // 折叠的 composer 在切换视图页签时保持用户状态，不自动展开。
     await expect(shell.locator('[data-dock]')).toHaveAttribute('data-collapsed', 'true');

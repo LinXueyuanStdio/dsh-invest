@@ -69,6 +69,8 @@ export interface ExecutorSessionService {
   ): Promise<{ readonly title?: string; readonly status: ReturnType<typeof reduceExecutorSessionState>; readonly strategyId?: string }>;
   open(executorSessionId: string): Promise<ExecutorSessionHandle | undefined>;
   close(executorSessionId: string): Promise<void>;
+  /** 插件卸载/重挂时释放所有句柄与 session.lock；返回后旧实例不再写日志。 */
+  dispose(): Promise<void>;
   composeOf(executorSessionId: string): ComposeExecutor | undefined;
   decideApproval(executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected'): boolean | Promise<boolean>;
   setApprovalPolicy(executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): boolean;
@@ -344,6 +346,20 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       composes.delete(executorSessionId);
       for (const entry of handle.header.compose.executors) options.registry.release(entry.executorId);
       await handle.close();
+    },
+    async dispose() {
+      // 先冻结新 open：清空 handles 之后 service.open 仍可能把会话重新加载回来，
+      // 所以用 opening 里的在途任务一起等；重挂时最怕旧实例还握着 session.lock。
+      const ids = new Set([...handles.keys(), ...composes.keys(), ...opening.keys()]);
+      await Promise.allSettled([...opening.values()]);
+      await Promise.allSettled([...ids].map(async (id) => {
+        await service.close(id).catch(() => undefined);
+        await composes.get(id)?.close().catch(() => undefined);
+        composes.delete(id);
+      }));
+      handles.clear();
+      opening.clear();
+      inspected.clear();
     },
     activeIds() {
       return [...handles.entries()]

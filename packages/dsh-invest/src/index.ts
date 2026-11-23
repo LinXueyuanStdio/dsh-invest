@@ -5042,6 +5042,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     executorMarkets.clear();
     for (const timer of executorReconcileTimers.values()) clearInterval(timer);
     executorReconcileTimers.clear();
+    // 执行会话的 JSONL 句柄持有 session.lock：插件重挂时旧实例不关，新实例会
+    // 看到「session is locked by <本机>:<本进程>」并让 /executor-sessions/:id 回 500。
+    for (const service of executorServices.values()) void service.dispose();
+    executorServices.clear();
+    executorApprovals.clear();
     // 工作区级的 runtimes / 缓存也属于这次 apply:不关库，重挂后旧 sqlite 句柄会一直留着。
     for (const runtime of tradingRuntimes.values()) {
       try { runtime.dispose(); } catch { /* 已释放 */ }

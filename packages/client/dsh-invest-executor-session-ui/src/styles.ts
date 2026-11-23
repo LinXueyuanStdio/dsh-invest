@@ -209,14 +209,16 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-tabs-cluster {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 0;
   flex: 1 1 auto;
   min-width: 0;
 }
 .dsh-invest-executor-session-tabs-scroll {
   display: flex;
   align-items: center;
-  gap: 2px;
+  /* 与 tab 之间的视觉间距一致：末个 tab 的 8px 内边距会被负 margin 抵消，
+     这里 16px 落在文字边缘到 More 按钮之间。 */
+  gap: 16px;
   flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;
@@ -2187,11 +2189,13 @@ export const SESSION_UI_CSS = `
 }
 @container (max-width: 350px) {
   .dsh-invest-executor-session-tabs { gap: 14px; }
+  .dsh-invest-executor-session-tabs-scroll { gap: 12px; }
   /* 窄栏里 tab 间距收到 8–16px:命中区跟着收,别把「轨迹」的左半边抢走。 */
   .dsh-invest-executor-session-tab-chevron-btn::before { inset: -2px -2px -2px 0; }
 }
 @container (max-width: 300px) {
   .dsh-invest-executor-session-tabs { gap: 10px; }
+  .dsh-invest-executor-session-tabs-scroll { gap: 8px; }
 }
 @container (max-width: 560px) {
   .dsh-invest-executor-session-header { padding: 10px 12px 0; }
