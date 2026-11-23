@@ -1,5 +1,5 @@
 /** Keyed conversation store with identity-stable per-key sources. */
-import type { ExecutorChatNode } from './types.ts';
+import type { ExecutorChatNode, ExecutorChatNodeKind } from './types.ts';
 
 export interface ExecutorNodeSource {
   getSnapshot(): ExecutorChatNode | undefined;
@@ -10,8 +10,21 @@ export interface ExecutorNodeStore {
   readonly order: readonly string[];
   get(key: string): ExecutorChatNode | undefined;
   source(key: string): ExecutorNodeSource;
+  turnDataSource(turn: number, kind: ExecutorChatNodeKind): ExecutorNodeListSource;
+  bottomSource(key: string): ExecutorNodeBooleanSource;
+  processSource(key: string): ExecutorNodeSource;
   values(): readonly ExecutorChatNode[];
   replace(nodes: readonly ExecutorChatNode[]): void;
+}
+
+export interface ExecutorNodeListSource {
+  getSnapshot(): readonly ExecutorChatNode[];
+  subscribe(listener: () => void): () => void;
+}
+
+export interface ExecutorNodeBooleanSource {
+  getSnapshot(): boolean;
+  subscribe(listener: () => void): () => void;
 }
 
 /**
@@ -23,6 +36,8 @@ export function createExecutorNodeStore(initial: readonly ExecutorChatNode[] = [
   let order = initial.map((node) => node.key);
   const sources = new Map<string, ExecutorNodeSource>();
   const listeners = new Map<string, Set<() => void>>();
+  const turnSources = new Map<string, { source: ExecutorNodeListSource; value: readonly ExecutorChatNode[]; listeners: Set<() => void> }>();
+  const bottomSource: ExecutorNodeBooleanSource = { getSnapshot: () => false, subscribe: () => () => {} };
 
   const source = (key: string): ExecutorNodeSource => {
     const existing = sources.get(key);
@@ -50,6 +65,31 @@ export function createExecutorNodeStore(initial: readonly ExecutorChatNode[] = [
     get order() { return order; },
     get: (key) => byKey.get(key),
     source,
+    turnDataSource(turn, kind) {
+      const key = `${turn}:${kind}`;
+      const existing = turnSources.get(key);
+      if (existing !== undefined) return existing.source;
+      const select = (): readonly ExecutorChatNode[] => order.flatMap((id) => {
+        const node = byKey.get(id);
+        return node !== undefined && node.turn === turn && node.kind === kind ? [node] : [];
+      });
+      const entry = {
+        value: select(),
+        listeners: new Set<() => void>(),
+        source: {
+          getSnapshot: () => entry.value,
+          subscribe(listener: () => void) {
+            entry.listeners.add(listener);
+            return () => { entry.listeners.delete(listener); };
+          },
+        },
+      };
+      entry.value = select();
+      turnSources.set(key, entry);
+      return entry.source;
+    },
+    bottomSource: () => bottomSource,
+    processSource: (key) => source(key),
     values: () => order.flatMap((key) => {
       const node = byKey.get(key);
       return node === undefined ? [] : [node];
@@ -65,6 +105,17 @@ export function createExecutorNodeStore(initial: readonly ExecutorChatNode[] = [
         const set = listeners.get(key);
         if (set === undefined) continue;
         for (const listener of [...set]) listener();
+      }
+      for (const [key, entry] of turnSources) {
+        const [turnText, kind] = key.split(':', 2);
+        const turn = Number(turnText);
+        const next = order.flatMap((id) => {
+          const node = byKey.get(id);
+          return node !== undefined && node.turn === turn && node.kind === kind ? [node] : [];
+        });
+        if (next.length === entry.value.length && next.every((node, index) => node === entry.value[index])) continue;
+        entry.value = next;
+        for (const listener of [...entry.listeners]) listener();
       }
     },
   };
