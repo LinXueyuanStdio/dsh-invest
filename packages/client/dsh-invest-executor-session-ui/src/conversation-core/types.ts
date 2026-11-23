@@ -25,6 +25,15 @@ export type ExecutorNodeData =
   | { readonly kind: 'approval' | 'account' | 'session'; readonly projection: ExecutorProjectionNode }
   | { readonly kind: 'reconcile' | 'system' | 'error'; readonly eventType?: string; readonly data?: Readonly<Record<string, unknown>> };
 
+/** Language-independent presentation inputs; renderers still own copy/layout. */
+export interface ExecutorNodePresentation {
+  readonly at: number;
+  readonly tickSeq?: number | null;
+  readonly turn?: number;
+  readonly step?: number;
+  readonly status?: string;
+}
+
 /** One keyed conversation node; lifecycle events are retained in source order. */
 export interface ExecutorChatNode {
   readonly key: string;
@@ -38,6 +47,8 @@ export interface ExecutorChatNode {
   readonly events: readonly ActivityEventView[];
   /** Node-owned rendering input; never derived from a global row scan. */
   readonly data: ExecutorNodeData;
+  /** Derived presentation inputs, never copy. */
+  readonly presentation: ExecutorNodePresentation;
   /** Present only for a projection-backed Node. */
   readonly projection?: ExecutorProjectionNode;
 }

@@ -69,6 +69,7 @@ describe('executor node data', () => {
       ],
     });
     expect(nodes.find((node) => node.kind === 'clock-tick')?.data).toMatchObject({ kind: 'clock-tick', tickSeq: 7, cause: 'clock' });
+    expect(nodes.find((node) => node.kind === 'clock-tick')?.presentation).toMatchObject({ at: 1, tickSeq: 7 });
     expect(nodes.find((node) => node.kind === 'turn-process')?.data).toMatchObject({ kind: 'turn-process', turn: 1, status: 'closed', reason: 'completed' });
     expect(nodes.find((node) => node.kind === 'action')?.data).toMatchObject({ kind: 'action', actionId: 'a1', name: 'order.place', actor: 'agent' });
   });
