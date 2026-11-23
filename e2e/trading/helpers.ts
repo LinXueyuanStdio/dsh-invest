@@ -423,7 +423,7 @@ export async function createPaperRun(
   const strategy = await createStrategy(page, unique('e2e-paper'), name);
   await attachStrategy(page, strategy);
   await createExecutorSession(page, name, 'full-access', { executorId, cash });
-  await startExecutorSession(page);
+  await startExecutorSession(page, { name });
   const workspacePath = process.env['DSH_E2E_WORKSPACE'];
   const accountId = await page.evaluate(async ({ executorSessionName, workspace }) => {
     const response = await fetch('/dsh-invest/trading/state', {
@@ -472,10 +472,13 @@ export async function createExecutorSession(
  * @param page - Playwright 页面。
  * @param options.allowedOnce - live + 自动风控下 host 要求的一次人类确认。
  */
-export async function startExecutorSession(page: Page, options?: { readonly allowedOnce?: boolean }): Promise<void> {
+export async function startExecutorSession(page: Page, options?: { readonly allowedOnce?: boolean; readonly name?: string }): Promise<void> {
   await page.waitForTimeout(600);
   // 新建的 Executor Session 在管理工作区列表里；列表项的 testid 就带着 executorSession id。
-  const open = page.locator('[data-testid^="manage-session-open-"]').last();
+  const row = options?.name === undefined
+    ? page.locator('li.dsh-invest-trade-session').last()
+    : page.locator('li.dsh-invest-trade-session').filter({ hasText: options.name }).last();
+  const open = row.locator('[data-testid^="manage-session-open-"]').last();
   await expect(open).toBeVisible({ timeout: 15_000 });
   const testId = await open.getAttribute('data-testid') ?? '';
   const executorSessionId = testId.slice('manage-session-open-'.length);
@@ -502,7 +505,8 @@ export async function startExecutorSession(page: Page, options?: { readonly allo
   await open.click();
   // 迁移后的新详情页没有旧的 Stop testid；以 shell 的 running 状态为准。
   const shell = page.locator('[data-session-shell]');
-  if (await shell.isVisible().catch(() => false)) {
+  const shellVisible = await shell.waitFor({ state: 'visible', timeout: 20_000 }).then(() => true).catch(() => false);
+  if (shellVisible) {
     await expect(page.locator('[data-session-status="running"]').first()).toBeVisible({ timeout: 15_000 });
     return;
   }
@@ -529,7 +533,8 @@ export async function selectRun(page: Page, name: string): Promise<void> {
  */
 export async function openManualOrder(page: Page): Promise<Locator> {
   const shell = page.locator('[data-session-shell]');
-  if (await shell.isVisible().catch(() => false)) {
+  const shellVisible = await shell.waitFor({ state: 'visible', timeout: 20_000 }).then(() => true).catch(() => false);
+  if (shellVisible) {
     return openDockTicket(page);
   }
   const drawer = page.locator('.dsh-invest-order-drawer');
@@ -576,7 +581,8 @@ export async function acknowledgeManualRisk(page: Page): Promise<void> {
 /** 下 paper 单:打开抽屉 → 填数量/限价 → 过风险门 → 提交。 */
 export async function placePaperOrder(page: Page, qty = '0.001', price = '10000'): Promise<void> {
   const shell = page.locator('[data-session-shell]');
-  if (await shell.isVisible().catch(() => false)) {
+  const shellVisible = await shell.waitFor({ state: 'visible', timeout: 20_000 }).then(() => true).catch(() => false);
+  if (shellVisible) {
     await openDockTicket(page);
     await page.locator('[data-ticket-qty]').fill(qty);
     await page.locator('[data-ticket-price]').fill(price);
