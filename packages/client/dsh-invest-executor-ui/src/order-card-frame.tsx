@@ -36,7 +36,7 @@ const ZH: OrderCardCopy = {
   qty: '数量', price: '价格', notional: '约合', filled: '成交', cancel: '撤单', reduceOnly: '只减仓', leverage: '杠杆',
   status: {
     new: '新单', intent: '待提交', submitted: '已提交', ack: '已受理', partial: '部分成交',
-    filled: '已成交', canceled: '已撤销', cancelled: '已撤销', rejected: '已拒绝', expired: '已过期', unknown: '待核对',
+    filled: '已成交', canceled: '已撤销', cancelled: '已撤销', rejected: '已拒绝', expired: '已过期', reconciled: '已对账', unknown: '待核对',
   },
   mode: { paper: '模拟', live: '实盘', testnet: '测试网', backtest: '回测' },
 };
@@ -45,7 +45,7 @@ const EN: OrderCardCopy = {
   qty: 'Qty', price: 'Price', notional: 'Notional', filled: 'Filled', cancel: 'Cancel', reduceOnly: 'Reduce only', leverage: 'Leverage',
   status: {
     new: 'New', intent: 'Pending submit', submitted: 'Submitted', ack: 'Acknowledged', partial: 'Partially filled',
-    filled: 'Filled', canceled: 'Canceled', cancelled: 'Canceled', rejected: 'Rejected', expired: 'Expired', unknown: 'Checking',
+    filled: 'Filled', canceled: 'Canceled', cancelled: 'Canceled', rejected: 'Rejected', expired: 'Expired', reconciled: 'Reconciled', unknown: 'Checking',
   },
   mode: { paper: 'Paper', live: 'Live', testnet: 'Testnet', backtest: 'Backtest' },
 };
