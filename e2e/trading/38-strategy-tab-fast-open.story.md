@@ -1,6 +1,6 @@
 # US-STRATEGY-OPEN 策略 tab 秒开：列表先到，执行会话页随后
 
-Status: ready-for-agent（P0 已完成 5/6，剩首帧兜底与 P1）
+Status: ready-for-agent（P0 全部完成；P1 见下）
 Owner: 待认领
 创建: 2026-11-23
 关联调研: [`docs/bugs/2026-11-23-strategy-tab-open-latency.md`](../../docs/bugs/2026-11-23-strategy-tab-open-latency.md)
@@ -149,7 +149,7 @@ Owner: 待认领
       在它到达前不把保存的 JSONL 路径判成不存在（`trading-workspace-page.tsx`）。
 - [x] 压栈 effect 不再“state 未到先压、到了又退”：JSONL 目标在列表里就保持整页；
       只有确认 legacy 与 JSONL 都没有时才退。
-- [ ] 首帧有兜底：缓存列表或表格骨架，替代 `t('trading.loading')` 一行字。
+- [x] 首帧有兜底：表格骨架（复用 `dsh-invest-board-skeleton`），加载文案进 `aria-label`；不再是单行文字。
 
 **P1（同一次迭代内做完）**
 

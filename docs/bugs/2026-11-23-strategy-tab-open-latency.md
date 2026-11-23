@@ -92,8 +92,10 @@ t+3.4s    state 回来，页面从「正在读取交易状态…」变成列表
   不再用 `strategy!` 硬渲染（之前会抛 `Cannot read properties of undefined (reading 'id')`）。
 - **Executor 读取时限**：`executor-session-api` 的 JSON 读取 view/history **5 s**，
   创建/提交 **15 s**；超时走页面已有的可重试错误，骨架不会无限转。
-- 新用例：JSONL 恢复、2 s 预算、策略页不读执行器清单；
+- 新用例：JSONL 恢复、2 s 预算、策略页不读执行器清单、首帧骨架；
   `tsc -p tsconfig.json` 通过。
+- **首帧骨架**：`state` 未到时画列表骨架（复用 `dsh-invest-board-skeleton`），
+  加载文案放在 `aria-label`，不再是单行 `正在读取交易状态…`。
 
 ## 1. 点击之后到底发生了什么
 

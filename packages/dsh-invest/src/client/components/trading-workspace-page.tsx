@@ -1019,7 +1019,17 @@ export function TradingWorkspacePage({ t, api, locale, settingsApi: injectedSett
           <button type="button" data-testid="workspace-retry" onClick={() => { void load(); }}>{t('trading.files.retry')}</button>
         </div>
       )}
-      {state === undefined ? (error === undefined ? <p className="dsh-invest-trade-muted">{t('trading.loading')}</p> : null) : detailStrategy === undefined ? (
+      {state === undefined ? (error === undefined ? (
+        <div
+          className="dsh-invest-board-skeleton"
+          data-testid="trading-skeleton"
+          role="status"
+          aria-busy="true"
+          aria-label={t('trading.loading')}
+        >
+          {[0, 1, 2, 3, 4, 5].map((row) => <div key={row} className="dsh-invest-board-skeleton-row" />)}
+        </div>
+      ) : null) : detailStrategy === undefined ? (
         <StrategyList
           t={t}
           strategies={strategiesWithJsonl}
