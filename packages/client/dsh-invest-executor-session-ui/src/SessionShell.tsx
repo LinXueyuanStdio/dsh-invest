@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } 
 import { ComposerDock } from './ComposerDock.tsx';
 import { ChatView } from './ChatView.tsx';
 import { RecordsView, type RecordFilters } from './RecordsView.tsx';
-import { resolveActiveSessionView, useSessionTabs } from './session-tabs.ts';
+import { resolveActiveSessionView, SESSION_VIEW_PANEL_ID, sessionTabDomId, useSessionTabs } from './session-tabs.ts';
 import { useTradeSections } from './trade-sections.ts';
 import { SessionHeader } from './SessionHeader.tsx';
 import { SessionApprovalComposer, type ApprovalDecisionError } from './SessionApprovalComposer.tsx';
@@ -209,7 +209,14 @@ export function SessionShell(props: SessionShellProps): ReactElement {
         </div>
       </SessionHeader>
       <div className="dsh-invest-executor-session-stage" data-session-stage ref={stageRef}>
-        <main className="dsh-invest-executor-session-body" data-session-body key={activeView}>{body}</main>
+        <main
+          id={SESSION_VIEW_PANEL_ID}
+          role="tabpanel"
+          aria-labelledby={sessionTabDomId(activeView)}
+          className="dsh-invest-executor-session-body"
+          data-session-body
+          key={activeView}
+        >{body}</main>
         <div className="dsh-invest-executor-session-composer-seat" data-composer-seat ref={seatRef}>
           {pendingApprovals.length === 0 ? null : (
             <SessionApprovalComposer

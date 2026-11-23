@@ -12,7 +12,7 @@
  */
 import type { ActionView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import {
   fetchActionCatalog,
   fetchActionTraces,
@@ -35,6 +35,7 @@ import {
   sessionEventsOf,
   traceStatsOf,
   tracesInRange,
+  previousTracesOf,
   type CatalogSort,
   type LatencySort,
   type SessionEventFilter,
@@ -42,16 +43,18 @@ import {
   type TraceRange,
   type ComposeActionGroup,
 } from '../actions-model.ts';
-import { formatClock, formatLatency } from '../format.ts';
+import { formatClock, formatDay, formatLatency } from '../format.ts';
 import type { LocaleHub } from '../i18n.ts';
 import { useActionsViewState } from '../actions-view-state.ts';
-import { useRowWindow } from '../use-row-window.ts';
+import { useSurfaceWindow } from '../use-row-window.ts';
 import { PieBlock, SLICE_COLORS, sliceColorOf, sliceColorsOf, type DonutSegment, type SliceRow } from './donut.tsx';
 import {
   IconActivity,
   IconAlert,
   IconChart,
+  IconCheck,
   IconCopy,
+  IconDownload,
   IconList,
   IconMinus,
   IconPlus,
@@ -197,6 +200,33 @@ function outcomeLabel(t: Translate, outcome: ActionTrace['outcome']): string {
   return text(t, `executor.actions.outcome.${outcome}`);
 }
 
+function downloadJson(name: string, body: string): void {
+  if (typeof URL.createObjectURL !== 'function') return;
+  const url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function traceMatchesQuery(trace: ActionTrace, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') return true;
+  return trace.action.toLowerCase().includes(needle)
+    || (trace.payload ?? '').toLowerCase().includes(needle)
+    || (trace.code ?? '').toLowerCase().includes(needle);
+}
+
+function contextEventMatches(event: Parameters<typeof matchesSessionEvent>[0], t: Translate, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') return true;
+  return text(t, event.titleKey).toLowerCase().includes(needle)
+    || (event.label ?? '').toLowerCase().includes(needle)
+    || (event.detail ?? '').toLowerCase().includes(needle)
+    || event.kind.toLowerCase().includes(needle);
+}
+
 function formatTime(at: number, locale: string): string {
   try {
     return new Date(at).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-US', { hour12: false });
@@ -214,14 +244,18 @@ function toneOf(group: ComposeActionGroup): string {
 function DashboardHead({
   view,
   range,
+  dirty,
   t,
   onRange,
+  onReset,
   onRefresh,
 }: {
   readonly view: ExecutorSessionView;
   readonly range: TraceRange;
+  readonly dirty: boolean;
   readonly t: Translate;
   onRange(value: TraceRange): void;
+  onReset(): void;
   onRefresh(): void;
 }): ReactElement {
   return (
@@ -249,6 +283,11 @@ function DashboardHead({
             </button>
           ))}
         </div>
+        {dirty ? (
+          <button type="button" className="dsh-invest-executor-context-act-text-button" data-actions-reset onClick={onReset}>
+            {text(t, 'executor.actions.reset')}
+          </button>
+        ) : null}
         <button type="button" className="dsh-invest-executor-context-act-button" data-actions-refresh onClick={onRefresh}>
           <IconRefresh size={13} />
           {text(t, 'executor.actions.refresh')}
@@ -513,7 +552,16 @@ function CatalogBook({
   const filtered = useMemo(() => filterCatalog(actions, query, side), [actions, query, side]);
   const sorted = useMemo(() => sortCatalog(filtered, sort, calls), [filtered, sort, calls]);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const rowWindow = useRowWindow(listRef, sorted.length, (index) => sorted[index]?.name ?? String(index), 40, 8);
+  const catalogKey = useCallback((index: number): string => sorted[index]?.name ?? String(index), [sorted]);
+  const rowHeight = useCallback((): number => 40, []);
+  const rowWindow = useSurfaceWindow(listRef, {
+    count: sorted.length,
+    getKey: catalogKey,
+    estimateSize: rowHeight,
+    overscan: 8,
+    seed: 20,
+    minCount: 0,
+  });
   const activeFilter = query.trim() !== '' || side !== 'all';
   useEffect(() => { rowWindow.setActiveKey(null); }, [query, side, sort, actions]);
   return (
@@ -599,7 +647,7 @@ function CatalogBook({
             {sorted.slice(rowWindow.from, rowWindow.to + 1).map((entry) => {
               const open = selected === entry.name;
               return (
-                <div key={entry.name} className="dsh-invest-executor-context-act-catalog-item" data-vrow-key={entry.name}>
+                <div key={entry.name} ref={rowWindow.measure(entry.name)} className="dsh-invest-executor-context-act-catalog-item" data-vrow-key={entry.name}>
                   <button
                     type="button"
                     className="dsh-invest-executor-context-act-catalog-row"
@@ -635,42 +683,99 @@ function CatalogBook({
 
 function KpiCard({
   traces,
+  previous,
   loading,
   error,
   t,
   onRetry,
+  onPick,
 }: {
   readonly traces: readonly ActionTrace[];
+  readonly previous: readonly ActionTrace[];
   readonly loading: boolean;
   readonly error?: string;
   readonly t: Translate;
   onRetry(): void;
+  onPick(filter: TraceFilter): void;
 }): ReactElement {
   const total = traces.length;
   const ok = traces.filter((trace) => trace.outcome === 'ok').length;
   const avg = total === 0 ? null : Math.round(traces.reduce((sum, trace) => sum + trace.ms, 0) / total);
   const sorted = traces.map((trace) => trace.ms).sort((a, b) => a - b);
   const p95 = sorted.length === 0 ? null : sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]!;
-  const cells = [
-    { key: 'calls', label: text(t, 'executor.actions.kpi.calls'), value: String(total) },
-    { key: 'okRate', label: text(t, 'executor.actions.kpi.okRate'), value: total === 0 ? '—' : `${Math.round(ok / total * 100)}%` },
-    { key: 'avg', label: text(t, 'executor.actions.kpi.avg'), value: avg === null ? '—' : formatLatency(avg) },
-    { key: 'p95', label: text(t, 'executor.actions.kpi.p95'), value: p95 === null ? '—' : formatLatency(p95) },
+  const prevTotal = previous.length;
+  const prevOk = previous.filter((trace) => trace.outcome === 'ok').length;
+  const prevAvg = prevTotal === 0 ? null : Math.round(previous.reduce((sum, trace) => sum + trace.ms, 0) / prevTotal);
+  const prevSorted = previous.map((trace) => trace.ms).sort((a, b) => a - b);
+  const prevP95 = prevSorted.length === 0 ? null : prevSorted[Math.min(prevSorted.length - 1, Math.floor(prevSorted.length * 0.95))]!;
+  const deltaOf = (current: number | null, before: number | null, unit: '%' | 'pt'): string | undefined => {
+    if (current === null || before === null || before === 0) return undefined;
+    const delta = unit === 'pt' ? current - before : (current - before) / before * 100;
+    if (!Number.isFinite(delta) || Math.abs(delta) < 0.5) return undefined;
+    return `${delta > 0 ? '+' : ''}${Math.round(delta)}${unit}`;
+  };
+  const okPct = total === 0 ? null : Math.round(ok / total * 100);
+  const prevOkPct = prevTotal === 0 ? null : Math.round(prevOk / prevTotal * 100);
+  const cells: readonly {
+    key: string;
+    label: string;
+    value: string;
+    tip: string;
+    delta?: string | undefined;
+    filter?: TraceFilter;
+  }[] = [
+    {
+      key: 'calls', label: text(t, 'executor.actions.kpi.calls'), value: String(total),
+      tip: text(t, 'executor.actions.kpi.callsTip'),
+      delta: deltaOf(total, prevTotal, '%'), filter: 'all',
+    },
+    {
+      key: 'okRate', label: text(t, 'executor.actions.kpi.okRate'), value: okPct === null ? '—' : `${okPct}%`,
+      tip: text(t, 'executor.actions.kpi.okRateTip'),
+      delta: deltaOf(okPct, prevOkPct, 'pt'), filter: 'ok',
+    },
+    {
+      key: 'avg', label: text(t, 'executor.actions.kpi.avg'), value: avg === null ? '—' : formatLatency(avg),
+      tip: text(t, 'executor.actions.kpi.avgTip'), delta: deltaOf(avg, prevAvg, '%'),
+    },
+    {
+      key: 'p95', label: text(t, 'executor.actions.kpi.p95'), value: p95 === null ? '—' : formatLatency(p95),
+      tip: text(t, 'executor.actions.kpi.p95Tip'), delta: deltaOf(p95, prevP95, '%'),
+    },
   ];
   return (
     <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-kpi" data-section="kpi">
-      <CardHead icon={<IconChart size={14} />} title={text(t, 'executor.actions.kpi.title')} />
+      <CardHead icon={<IconChart size={14} />} title={text(t, 'executor.actions.kpi.title')} meta={previous.length === 0 ? undefined : text(t, 'executor.actions.kpi.delta')} />
       <div className="dsh-invest-executor-context-act-card-body">
         {loading ? <SkeletonKpi /> : error !== undefined ? (
           <CardError message={error} label={text(t, 'executor.actions.debug.tracesUnavailable')} t={t} onRetry={onRetry} />
         ) : (
-        <div className="dsh-invest-executor-context-act-kpi-grid">
-          {cells.map((cell) => (
-            <div key={cell.key} className="dsh-invest-executor-context-act-kpi" data-kpi={cell.key}>
-              <span>{cell.label}</span>
-              <b>{cell.value}</b>
-            </div>
-          ))}
+        <div className="dsh-invest-executor-context-act-kpi-grid" aria-live="polite">
+          {cells.map((cell) => {
+            const content = (
+              <>
+                <span>{cell.label}</span>
+                <b>{cell.value}</b>
+                {cell.delta === undefined ? null : <small data-tone={cell.delta.startsWith('-') ? 'down' : 'up'}>{cell.delta}</small>}
+              </>
+            );
+            return cell.filter === undefined ? (
+              <div key={cell.key} className="dsh-invest-executor-context-act-kpi" data-kpi={cell.key} title={cell.tip}>
+                {content}
+              </div>
+            ) : (
+              <button
+                key={cell.key}
+                type="button"
+                className="dsh-invest-executor-context-act-kpi dsh-invest-executor-context-act-kpi-pick"
+                data-kpi={cell.key}
+                title={cell.tip}
+                onClick={() => onPick(cell.filter!)}
+              >
+                {content}
+              </button>
+            );
+          })}
         </div>
         )}
       </div>
@@ -817,7 +922,8 @@ function LatencyCard({
   onPickAction(action: string | null): void;
 }): ReactElement {
   const stats = useMemo(() => traceStatsOf(traces), [traces]);
-  const slices = useMemo(() => latencySlicesOf(traces, 6, sort), [traces, sort]);
+  const [expanded, setExpanded] = useState(false);
+  const slices = useMemo(() => latencySlicesOf(traces, expanded ? 24 : 6, sort), [traces, sort, expanded]);
   const buckets = useMemo(() => latencyBucketsOf(traces), [traces]);
   const maxCalls = buckets.reduce((max, bucket) => Math.max(max, bucket.calls), 1);
   const actionColors = useMemo(() => sliceColorsOf([...new Set(traces.map((trace) => trace.action)), 'other']), [traces]);
@@ -839,13 +945,22 @@ function LatencyCard({
   }));
   const sorts: readonly LatencySort[] = ['total', 'avg', 'count', 'name'];
   return (
-    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-latency" data-section="latency" aria-busy={loading || undefined}>
+    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-latency" data-section="latency" data-expanded={expanded ? true : undefined} aria-busy={loading || undefined}>
       <CardHead
         icon={<IconChart size={14} />}
         title={text(t, 'executor.actions.stats.latency')}
         meta={text(t, 'executor.actions.stats.calls', { count: stats.total })}
       >
         <div className="dsh-invest-executor-context-act-filters" role="group">
+          <button
+            type="button"
+            className="dsh-invest-executor-context-act-filter"
+            data-latency-expand
+            aria-pressed={expanded}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {text(t, expanded ? 'executor.actions.latency.collapse' : 'executor.actions.latency.expand')}
+          </button>
           {sorts.map((value) => (
             <button
               key={value}
@@ -903,6 +1018,91 @@ function LatencyCard({
   );
 }
 
+function TrendCard({
+  traces,
+  locale,
+  t,
+}: {
+  readonly traces: readonly ActionTrace[];
+  readonly locale: string;
+  readonly t: Translate;
+}): ReactElement {
+  const [count, setCount] = useState(16);
+  const [hover, setHover] = useState<number | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
+  const buckets = useMemo(() => latencyBucketsOf(traces, count), [traces, count]);
+  const maxCalls = buckets.reduce((max, bucket) => Math.max(max, bucket.calls), 1);
+  const active = picked ?? hover;
+  const selected = active === null ? undefined : buckets[active];
+  return (
+    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-trend" data-section="trend">
+      <CardHead
+        icon={<IconChart size={14} />}
+        title={text(t, 'executor.actions.trend.title')}
+        meta={text(t, 'executor.actions.stats.calls', { count: traces.length })}
+      >
+        <div className="dsh-invest-executor-context-act-filters" role="group">
+          {[12, 24, 48].map((value) => (
+            <button
+              key={value}
+              type="button"
+              className="dsh-invest-executor-context-act-filter"
+              data-trend-buckets={value}
+              aria-pressed={count === value}
+              onClick={() => { setCount(value); setPicked(null); setHover(null); }}
+            >
+              {value}
+            </button>
+          ))}
+        </div>
+      </CardHead>
+      <div className="dsh-invest-executor-context-act-card-body">
+        {traces.length === 0 ? (
+          <p className="dsh-invest-executor-context-act-empty">{text(t, 'executor.actions.stats.noCalls')}</p>
+        ) : (
+          <>
+            <div className="dsh-invest-executor-context-act-trend-chart" data-trend-chart>
+              {buckets.map((bucket, index) => (
+                <button
+                  key={index}
+                  type="button"
+                  className="dsh-invest-executor-context-act-trend-bar"
+                  data-empty={bucket.calls === 0}
+                  data-active={active === index}
+                  aria-label={`${formatTime(bucket.start, locale)} · ${bucket.calls}`}
+                  aria-pressed={picked === index}
+                  style={{ height: `${Math.max(4, Math.round(bucket.calls / maxCalls * 100))}%` }}
+                  onMouseEnter={() => setHover(index)}
+                  onMouseLeave={() => setHover(null)}
+                  onFocus={() => setHover(index)}
+                  onBlur={() => setHover(null)}
+                  onClick={() => setPicked((value) => value === index ? null : index)}
+                />
+              ))}
+            </div>
+            <div className="dsh-invest-executor-context-act-trend-axis">
+              <span>{formatTime(buckets[0]!.start, locale)}</span>
+              <span>{formatTime(buckets[Math.floor(buckets.length / 2)]!.start, locale)}</span>
+              <span>{formatTime(buckets[buckets.length - 1]!.end, locale)}</span>
+            </div>
+            <div className="dsh-invest-executor-context-act-trend-detail" data-trend-detail>
+              {selected === undefined ? (
+                <span>{text(t, 'executor.actions.trend.title')}</span>
+              ) : (
+                <>
+                  <time>{formatTime(selected.start, locale)} – {formatTime(selected.end, locale)}</time>
+                  <span>{text(t, 'executor.actions.stats.calls', { count: selected.calls })}</span>
+                  <span>{formatLatency(selected.totalMs)}</span>
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function ActionEventsCard({
   link,
   traces,
@@ -912,10 +1112,12 @@ function ActionEventsCard({
   actionFilter,
   range,
   highlight,
+  query,
   locale,
   error,
   t,
   onFilter,
+  onQuery,
   onClearAction,
   onRetry,
   onHoverAction,
@@ -928,27 +1130,42 @@ function ActionEventsCard({
   readonly actionFilter: string | null;
   readonly range: TraceRange;
   readonly highlight: string | null;
+  readonly query: string;
   readonly locale: string;
   readonly error?: string;
   readonly t: Translate;
   onFilter(value: TraceFilter): void;
+  onQuery(value: string): void;
   onClearAction(): void;
   onRetry(): void;
   onHoverAction(action: string | null): void;
 }): ReactElement {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [copied, setCopied] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const scoped = actionFilter === null ? traces : traces.filter((entry) => entry.action === actionFilter);
-  const filtered = filterTraces(scoped, filter);
-  const rowWindow = useRowWindow(bodyRef, filtered.length, (index) => {
+  const searched = scoped.filter((entry) => traceMatchesQuery(entry, query));
+  const filtered = filterTraces(searched, filter);
+  const traceKey = useCallback((index: number): string => {
     const entry = filtered[index];
     return entry === undefined ? String(index) : `${entry.at}:${entry.action}:${index}`;
+  }, [filtered]);
+  const rowHeight = useCallback((): number => 40, []);
+  const rowWindow = useSurfaceWindow(bodyRef, {
+    count: filtered.length,
+    getKey: traceKey,
+    estimateSize: rowHeight,
+    overscan: 8,
+    seed: 20,
+    minCount: 0,
   });
   useEffect(() => { rowWindow.setActiveKey(null); }, [filter, actionFilter, traces]);
-  const { scrollToIndex } = rowWindow;
   useEffect(() => {
-    if (actionFilter !== null) scrollToIndex(0);
-  }, [actionFilter, scrollToIndex]);
+    if (actionFilter === null) return;
+    rowWindow.scrollToIndex(0);
+    // 只在筛选变化时回顶；scrollToIndex 的身份随窗口尺寸变化，不能进依赖。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actionFilter]);
   const toggle = (key: string): void => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -961,7 +1178,15 @@ function ActionEventsCard({
     const body = JSON.stringify(filtered.map((entry) => ({
       at: entry.at, action: entry.action, outcome: entry.outcome, ms: entry.ms, code: entry.code, payload: entry.payload,
     })), null, 2);
-    void navigator.clipboard?.writeText(body).catch(() => undefined);
+    void navigator.clipboard?.writeText(body).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1_500);
+    }).catch(() => undefined);
+  };
+  const exportVisible = (): void => {
+    downloadJson('action-events.json', JSON.stringify(filtered.map((entry) => ({
+      at: entry.at, action: entry.action, outcome: entry.outcome, ms: entry.ms, code: entry.code, payload: entry.payload,
+    })), null, 2));
   };
   const filters = (
     <div className="dsh-invest-executor-context-act-filters" role="group">
@@ -978,8 +1203,11 @@ function ActionEventsCard({
           <span className="dsh-invest-executor-context-act-filter-count">{filterTraces(scoped, value).length}</span>
         </button>
       ))}
-      <button type="button" className="dsh-invest-executor-context-act-text-button" data-events-copy title={text(t, 'executor.actions.events.copy')} onClick={copyVisible}>
-        <IconCopy size={12} />
+      <button type="button" className="dsh-invest-executor-context-act-text-button" data-events-copy data-copied={copied || undefined} title={text(t, copied ? 'executor.actions.events.copied' : 'executor.actions.events.copy')} onClick={copyVisible}>
+        {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
+      </button>
+      <button type="button" className="dsh-invest-executor-context-act-text-button" data-events-export title={text(t, 'executor.actions.events.export')} onClick={exportVisible}>
+        <IconDownload size={12} />
       </button>
     </div>
   );
@@ -1012,13 +1240,35 @@ function ActionEventsCard({
         {filters}
       </CardHead>
       <div ref={bodyRef} className="dsh-invest-executor-context-act-card-body">
+        <div className="dsh-invest-executor-context-act-search-row">
+          <input
+            className="dsh-invest-executor-context-act-search"
+            data-trace-search
+            value={query}
+            placeholder={text(t, 'executor.actions.events.search')}
+            aria-label={text(t, 'executor.actions.events.search')}
+            onChange={(event) => onQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || query === '') return;
+              event.preventDefault();
+              onQuery('');
+            }}
+          />
+          {query === '' ? null : (
+            <button type="button" className="dsh-invest-executor-context-act-text-button" data-trace-search-clear onClick={() => onQuery('')}>
+              {text(t, 'executor.actions.catalog.clear')}
+            </button>
+          )}
+        </div>
         {loading ? (
           <SkeletonRows rows={4} />
         ) : error !== undefined ? (
           <CardError message={error} label={text(t, 'executor.actions.debug.tracesUnavailable')} t={t} onRetry={onRetry} />
         ) : filtered.length === 0 ? (
           <p className="dsh-invest-executor-context-act-empty" data-empty="traces">
-            {actionFilter !== null
+            {query !== ''
+              ? text(t, 'executor.actions.events.noMatch')
+              : actionFilter !== null
               ? text(t, 'executor.actions.events.actionEmpty', { action: actionFilter })
               : range !== 'all' && traces.length === 0
                 ? text(t, 'executor.actions.events.rangeEmpty')
@@ -1039,6 +1289,9 @@ function ActionEventsCard({
                 const index = rowWindow.from + offset;
                 const key = `${entry.at}:${entry.action}:${index}`;
                 const open = expanded.has(key);
+                const day = formatDay(entry.at, locale === 'zh' ? 'zh' : 'en');
+                const previous = index === 0 ? undefined : filtered[index - 1];
+                const showDay = previous === undefined || formatDay(previous.at, locale === 'zh' ? 'zh' : 'en') !== day;
                 return (
                   <li
                     key={key}
@@ -1046,10 +1299,12 @@ function ActionEventsCard({
                     data-trace={entry.action}
                     data-outcome={entry.outcome}
                     data-highlight={highlight === entry.action}
+                    ref={rowWindow.measure(key)}
                     data-vrow-key={key}
                     onMouseEnter={() => onHoverAction(entry.action)}
                     onMouseLeave={() => onHoverAction(null)}
                   >
+                    {showDay ? <div className="dsh-invest-executor-context-act-day" data-day>{day}</div> : null}
                     <button
                       type="button"
                       className="dsh-invest-executor-context-act-entry-row"
@@ -1097,17 +1352,22 @@ function ActionEventsCard({
 function SessionEventsCard({
   view,
   range,
+  query,
   locale,
   t,
+  onQuery,
   onJumpAction,
 }: {
   readonly view: ExecutorSessionView;
   readonly range: TraceRange;
+  readonly query: string;
   readonly locale: string;
   readonly t: Translate;
+  onQuery(value: string): void;
   onJumpAction(action: string): void;
 }): ReactElement {
   const [filter, setFilter] = useState<SessionEventFilter>('all');
+  const [copied, setCopied] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const allEvents = useMemo(() => sessionEventsOf(view, 60), [view]);
   const events = useMemo(() => {
@@ -1116,8 +1376,18 @@ function SessionEventsCard({
     const cutoff = Date.now() - span;
     return allEvents.filter((event) => event.time === null || event.time >= cutoff);
   }, [allEvents, range]);
-  const filtered = events.filter((event) => matchesSessionEvent(event, filter));
-  const rowWindow = useRowWindow(bodyRef, filtered.length, (index) => filtered[index]?.id ?? String(index));
+  const searched = events.filter((event) => contextEventMatches(event, t, query));
+  const filtered = searched.filter((event) => matchesSessionEvent(event, filter));
+  const eventKey = useCallback((index: number): string => filtered[index]?.id ?? String(index), [filtered]);
+  const rowHeight = useCallback((): number => 40, []);
+  const rowWindow = useSurfaceWindow(bodyRef, {
+    count: filtered.length,
+    getKey: eventKey,
+    estimateSize: rowHeight,
+    overscan: 8,
+    seed: 20,
+    minCount: 0,
+  });
   useEffect(() => { rowWindow.setActiveKey(null); }, [filter, events]);
   const iconOf = (kind: string): ReactElement => kind === 'error'
     ? <IconAlert size={13} />
@@ -1130,7 +1400,15 @@ function SessionEventsCard({
     const body = JSON.stringify(filtered.map((event) => ({
       time: event.time, kind: event.kind, title: text(t, event.titleKey), label: event.label, detail: event.detail,
     })), null, 2);
-    void navigator.clipboard?.writeText(body).catch(() => undefined);
+    void navigator.clipboard?.writeText(body).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1_500);
+    }).catch(() => undefined);
+  };
+  const exportVisible = (): void => {
+    downloadJson('context-events.json', JSON.stringify(filtered.map((event) => ({
+      time: event.time, kind: event.kind, title: text(t, event.titleKey), label: event.label, detail: event.detail,
+    })), null, 2));
   };
   return (
     <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-context" data-section="context-events">
@@ -1151,21 +1429,46 @@ function SessionEventsCard({
             >
               {text(t, `executor.actions.events.filter.${value}`)}
               <span className="dsh-invest-executor-context-act-filter-count">
-                {value === 'all' ? events.length : events.filter((event) => matchesSessionEvent(event, value)).length}
+                {value === 'all' ? searched.length : searched.filter((event) => matchesSessionEvent(event, value)).length}
               </span>
             </button>
           ))}
-          <button type="button" className="dsh-invest-executor-context-act-text-button" data-context-copy title={text(t, 'executor.actions.events.copy')} onClick={copyVisible}>
-            <IconCopy size={12} />
+          <button type="button" className="dsh-invest-executor-context-act-text-button" data-context-copy data-copied={copied || undefined} title={text(t, copied ? 'executor.actions.events.copied' : 'executor.actions.events.copy')} onClick={copyVisible}>
+            {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
+          </button>
+          <button type="button" className="dsh-invest-executor-context-act-text-button" data-context-export title={text(t, 'executor.actions.events.export')} onClick={exportVisible}>
+            <IconDownload size={12} />
           </button>
         </div>
       </CardHead>
       <div ref={bodyRef} className="dsh-invest-executor-context-act-card-body">
+        <div className="dsh-invest-executor-context-act-search-row">
+          <input
+            className="dsh-invest-executor-context-act-search"
+            data-context-search
+            value={query}
+            placeholder={text(t, 'executor.actions.events.searchContext')}
+            aria-label={text(t, 'executor.actions.events.searchContext')}
+            onChange={(event) => onQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || query === '') return;
+              event.preventDefault();
+              onQuery('');
+            }}
+          />
+          {query === '' ? null : (
+            <button type="button" className="dsh-invest-executor-context-act-text-button" data-context-search-clear onClick={() => onQuery('')}>
+              {text(t, 'executor.actions.catalog.clear')}
+            </button>
+          )}
+        </div>
         {filtered.length === 0 ? (
           <p className="dsh-invest-executor-context-act-empty" data-empty="context-events">
-            {range !== 'all' && allEvents.length > 0
-              ? text(t, 'executor.actions.events.contextRangeEmpty')
-              : text(t, 'executor.actions.events.contextEmpty')}
+            {query !== ''
+              ? text(t, 'executor.actions.events.noMatch')
+              : range !== 'all' && allEvents.length > 0
+                ? text(t, 'executor.actions.events.contextRangeEmpty')
+                : text(t, 'executor.actions.events.contextEmpty')}
           </p>
         ) : (
           <>
@@ -1176,6 +1479,12 @@ function SessionEventsCard({
               {rowWindow.topPad > 0 ? <li className="dsh-invest-executor-context-act-vpad" style={{ height: rowWindow.topPad }} aria-hidden="true" /> : null}
               {filtered.slice(rowWindow.from, rowWindow.to + 1).map((event, offset) => {
                 const index = rowWindow.from + offset;
+                const day = event.time === null ? '—' : formatDay(event.time, locale === 'zh' ? 'zh' : 'en');
+                const previous = index === 0 ? undefined : filtered[index - 1];
+                const previousDay = previous?.time === undefined || previous === undefined
+                  ? undefined
+                  : previous.time === null ? '—' : formatDay(previous.time, locale === 'zh' ? 'zh' : 'en');
+                const showDay = previous === undefined || previousDay !== day;
                 return (
                 <li
                   key={event.id}
@@ -1183,6 +1492,7 @@ function SessionEventsCard({
                   data-session-event={event.id}
                   data-context-row
                   data-vrow-key={event.id}
+                  ref={rowWindow.measure(event.id)}
                   data-kind={event.kind}
                   data-context-jump={event.kind === 'action' && event.label !== undefined ? event.label : undefined}
                   tabIndex={rowWindow.tabIndexFor(event.id)}
@@ -1198,6 +1508,7 @@ function SessionEventsCard({
                     onJumpAction(event.label);
                   }}
                 >
+                  {showDay ? <div className="dsh-invest-executor-context-act-day" data-day>{day}</div> : null}
                   <span className="dsh-invest-executor-context-act-session-event-icon">{iconOf(event.kind)}</span>
                   <time className="dsh-invest-executor-context-act-session-event-time">
                     {event.time === null ? '—' : formatClock(event.time, locale === 'zh' ? 'zh' : 'en')}
@@ -1235,11 +1546,13 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
   const [reload, setReload] = useState(0);
   const [tick, setTick] = useState(0);
   const [viewState, updateViewState] = useActionsViewState(sessionId);
-  const { query, side, catalogSort, selected, traceFilter, range, latencySort, actionFilter } = viewState;
+  const { query, side, catalogSort, selected, traceFilter, traceQuery, contextQuery, range, latencySort, actionFilter } = viewState;
   const setQuery = (value: string): void => updateViewState({ query: value });
   const setSide = (value: 'all' | 'host' | 'client'): void => updateViewState({ side: value });
   const setSelected = (value: string | null): void => updateViewState({ selected: value });
   const setTraceFilter = (value: TraceFilter): void => updateViewState({ traceFilter: value });
+  const setTraceQuery = (value: string): void => updateViewState({ traceQuery: value });
+  const setContextQuery = (value: string): void => updateViewState({ contextQuery: value });
   const setRange = (value: TraceRange): void => updateViewState({ range: value });
   const setLatencySort = (value: LatencySort): void => updateViewState({ latencySort: value });
   const setActionFilter = (value: string | null): void => updateViewState({ actionFilter: value });
@@ -1290,23 +1603,40 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
   const compose = useMemo(() => composeActionGroups(view), [view]);
   const actions = catalog.data?.actions ?? [];
   const visibleTraces = useMemo(() => tracesInRange(traces.data?.traces ?? [], range), [traces.data, range]);
+  const previousTraces = useMemo(() => previousTracesOf(traces.data?.traces ?? [], range), [traces.data, range]);
   const callCounts = useMemo(() => callCountsOf(traces.data?.traces ?? []), [traces.data]);
   const catalogError = catalog.status === 'error' ? catalog.message : undefined;
   const traceError = traces.status === 'error' ? traces.message : undefined;
   const stale = catalog.stale === true || traces.stale === true;
   const retry = (): void => setReload((value) => value + 1);
+  const dirty = query !== '' || side !== 'all' || selected !== null || traceFilter !== 'all'
+    || traceQuery !== '' || contextQuery !== '' || range !== 'all' || latencySort !== 'total' || actionFilter !== null;
+  const reset = (): void => updateViewState({
+    query: '', side: 'all', selected: null, traceFilter: 'all', traceQuery: '', contextQuery: '',
+    range: 'all', latencySort: 'total', actionFilter: null,
+  });
 
   return (
     <section className="dsh-invest-executor-context dsh-invest-executor-context-actions" data-actions-tab={view.executorSessionId}>
       <div className="dsh-invest-executor-context-act-dashboard">
-        <DashboardHead view={view} range={range} t={t} onRange={setRange} onRefresh={() => setReload((value) => value + 1)} />
+        <DashboardHead
+          view={view}
+          range={range}
+          dirty={dirty}
+          t={t}
+          onRange={setRange}
+          onReset={reset}
+          onRefresh={() => setReload((value) => value + 1)}
+        />
         {stale ? <p className="dsh-invest-executor-context-act-notice" data-stale>{text(t, 'executor.actions.stale')}</p> : null}
         <KpiCard
           traces={visibleTraces}
+          previous={previousTraces}
           loading={traces.status === 'loading'}
           error={traceError}
           t={t}
           onRetry={retry}
+          onPick={(filter) => { setTraceFilter(filter); setActionFilter(null); }}
         />
         <div className="dsh-invest-executor-context-act-columns">
           <div className="dsh-invest-executor-context-act-column-main">
@@ -1363,6 +1693,7 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
             />
           </div>
         </div>
+        <TrendCard traces={visibleTraces} locale={locale} t={t} />
         <div className="dsh-invest-executor-context-act-bottom">
           <ActionEventsCard
             link={view.link}
@@ -1373,10 +1704,12 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
             actionFilter={actionFilter}
             range={range}
             highlight={hoveredAction}
+            query={traceQuery}
             locale={locale}
             error={traceError}
             t={t}
             onFilter={setTraceFilter}
+            onQuery={setTraceQuery}
             onClearAction={() => setActionFilter(null)}
             onRetry={retry}
             onHoverAction={setHoveredAction}
@@ -1384,8 +1717,10 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
           <SessionEventsCard
             view={view}
             range={range}
+            query={contextQuery}
             locale={locale}
             t={t}
+            onQuery={setContextQuery}
             onJumpAction={(action) => {
               setActionFilter(action);
               setTraceFilter('all');

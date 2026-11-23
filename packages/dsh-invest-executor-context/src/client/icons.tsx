@@ -147,3 +147,13 @@ export function IconAlert(props: IconProps): ReactElement {
     </Glyph>
   );
 }
+
+export function IconDownload(props: IconProps): ReactElement {
+  return (
+    <Glyph {...props}>
+      <path d="M12 3v12" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M5 21h14" />
+    </Glyph>
+  );
+}

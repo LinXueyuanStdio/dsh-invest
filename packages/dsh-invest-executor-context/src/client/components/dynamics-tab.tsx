@@ -11,7 +11,7 @@
  */
 import type { ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
-import { useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import {
   formatClock,
   formatCountdown,
@@ -23,7 +23,7 @@ import {
   formatSigned,
 } from '../format.ts';
 import type { LocaleHub, LocaleId } from '../i18n.ts';
-import { useRowWindow } from '../use-row-window.ts';
+import { useSurfaceWindow } from '../use-row-window.ts';
 import {
   buildDynamics,
   flattenTape,
@@ -121,11 +121,12 @@ function Amount({ row, t }: { readonly row: DynamicsRow; readonly t: LocaleHub['
   );
 }
 
-function Row({ row, rowKey, tabIndex, onFocus, t, locale, accountLabels }: {
+function Row({ row, rowKey, tabIndex, onFocus, rowRef, t, locale, accountLabels }: {
   readonly row: DynamicsRow;
   readonly rowKey: string;
   readonly tabIndex: number;
   onFocus(): void;
+  readonly rowRef: (el: HTMLElement | null) => void;
   readonly t: LocaleHub['t'];
   readonly locale: LocaleId;
   readonly accountLabels: ReadonlyMap<string, string>;
@@ -136,6 +137,7 @@ function Row({ row, rowKey, tabIndex, onFocus, t, locale, accountLabels }: {
   const source = row.source === undefined ? undefined : t(`executor.dynamics.event.source.${row.source}`);
   return (
     <li
+      ref={rowRef}
       className="dsh-invest-executor-context-row"
       data-tape-row
       data-vrow-key={rowKey}
@@ -287,7 +289,16 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
   const filtered = searched.filter((row) => matchesFilter(row, filter));
   const groups = groupByDay(filtered);
   const tapeItems = useMemo(() => flattenTape(groups), [groups]);
-  const window = useRowWindow(tapeRef, tapeItems.length, (index) => tapeItems[index]?.key ?? String(index), 40, 8);
+  const tapeKey = useCallback((index: number): string => tapeItems[index]?.key ?? String(index), [tapeItems]);
+  const rowHeight = useCallback((): number => 40, []);
+  const window = useSurfaceWindow(tapeRef, {
+    count: tapeItems.length,
+    getKey: tapeKey,
+    estimateSize: rowHeight,
+    overscan: 8,
+    seed: 20,
+    minCount: 0,
+  });
   const tone = statusTone(view.status);
   const clock = view.clock;
   const clockStatus = t(`executor.dynamics.clock.${clock.status}`);
@@ -440,7 +451,7 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
                 <div className="dsh-invest-executor-context-tape" data-tape>
                   {window.topPad > 0 ? <div style={{ height: window.topPad }} aria-hidden="true" /> : null}
                   {tapeItems.slice(window.from, window.to + 1).map((item) => item.kind === 'day' ? (
-                    <div key={item.key} className="dsh-invest-executor-context-day" data-tape-day={item.key} data-vrow-key={item.key}>
+                    <div key={item.key} ref={window.measure(item.key)} className="dsh-invest-executor-context-day" data-tape-day={item.key} data-vrow-key={item.key}>
                       {item.time === null ? t('executor.dynamics.event.unknownTime') : formatDay(item.time, locale)}
                     </div>
                   ) : (
@@ -450,6 +461,7 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
                       rowKey={item.key}
                       tabIndex={window.tabIndexFor(item.key)}
                       onFocus={() => window.setActiveKey(item.key)}
+                      rowRef={window.measure(item.key)}
                       t={t}
                       locale={locale}
                       accountLabels={accountLabels}
