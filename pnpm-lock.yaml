@@ -1129,9 +1129,6 @@ importers:
 
   packages/dsh-invest-home:
     dependencies:
-      dsh-invest-ui-primitives:
-        specifier: workspace:*
-        version: link:../client/dsh-invest-ui-primitives
       lucide-react:
         specifier: ^0.468.0
         version: 0.468.0(react@18.3.1)
@@ -1151,6 +1148,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../dsh-invest
+      dsh-invest-ui-primitives:
+        specifier: workspace:*
+        version: link:../client/dsh-invest-ui-primitives
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1175,9 +1175,6 @@ importers:
 
   packages/dsh-invest-market:
     dependencies:
-      dsh-invest-ui-primitives:
-        specifier: workspace:*
-        version: link:../client/dsh-invest-ui-primitives
       lucide-react:
         specifier: ^0.468.0
         version: 0.468.0(react@18.3.1)
@@ -1194,6 +1191,9 @@ importers:
       dsh-invest:
         specifier: workspace:*
         version: link:../dsh-invest
+      dsh-invest-ui-primitives:
+        specifier: workspace:*
+        version: link:../client/dsh-invest-ui-primitives
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
