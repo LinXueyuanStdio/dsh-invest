@@ -37,3 +37,15 @@
 `turn/start` / `step/start` 是 executor session loop 的 Turn/Step，不是 agent session 的
 LLM Turn/Step。executor step 的展示分类是 `executor`，不是 `agent`；只有
 `action/call.actor = 'agent'` 的动作才显示 Agent 身份。
+
+## D-46
+
+**Node 是 rendering data 的唯一来源；`buildChatRows` 只作为迁移期 shadow。**
+
+- 现有 `conversation-rows.ts` 仍从全窗口生成 `ChatRow`，NodeStore 只负责 key/group；这会让 NodeSource 的订阅只改变 seat 的重渲染，不改变数据 ownership。
+- D-46 之后：Node 携带强类型 `data` + 只读 `presentation`；NodeKind renderer registry 决定视图；`NodeSeat` 只订阅本 key。
+- 迁移期用 shadow 比较旧 rows 与新 renderer；parity 通过后删除 `conversation-rows.ts`。
+- 不新增 wire 字段；presentation 完全在客户端组装。
+
+这是 client-only、可回退但成本较高的结构裁定；理由见 spec
+[2026-11-23-executor-chat-node-authority-design.md](../superpowers/specs/2026-11-23-executor-chat-node-authority-design.md)。
