@@ -1,6 +1,6 @@
 /** Merge one activity window into stable conversation nodes. */
 import type { ActivityEventView, ExecutorTurnView } from 'dsh-invest-executor-api';
-import type { ExecutorChatNode, ExecutorNodeBuildInput, ExecutorNodeData, ExecutorProjectionInput } from './types.ts';
+import type { ExecutorChatNode, ExecutorNodeBuildInput, ExecutorNodeData, ExecutorNodePresentation, ExecutorProjectionInput } from './types.ts';
 import { identityOf, tickSeqByAnchor } from './node-key.ts';
 
 /**
@@ -29,6 +29,7 @@ export function buildExecutorNodes(input: ExecutorNodeBuildInput): readonly Exec
         time: event.time,
         events: [event],
         data: dataOf(identity.kind, [event], input.turns),
+        presentation: presentationOf(dataOf(identity.kind, [event], input.turns), { time: event.time, ...(identity.turn === undefined ? {} : { turn: identity.turn }), ...(identity.step === undefined ? {} : { step: identity.step }) }),
         ...(identity.turn === undefined ? {} : { turn: identity.turn }),
         ...(identity.step === undefined ? {} : { step: identity.step }),
       });
@@ -40,6 +41,7 @@ export function buildExecutorNodes(input: ExecutorNodeBuildInput): readonly Exec
       time: Math.min(previous.time, event.time),
       events: [...previous.events, event],
       data: dataOf(previous.kind, [...previous.events, event], input.turns),
+      presentation: presentationOf(dataOf(previous.kind, [...previous.events, event], input.turns), previous),
     });
   }
   return [...byKey.values()].sort((left, right) => left.anchorSeq - right.anchorSeq || left.key.localeCompare(right.key));
@@ -56,6 +58,7 @@ export function buildProjectionNodes(input: ExecutorProjectionInput): readonly E
     lastSeq: 0,
     time: 0,
     events: [],
+    presentation: { at: 0 },
     data: { kind: 'session', projection: { kind: 'session', executorSessionId: input.executorSessionId, status: input.status, clock: input.clock } },
     projection: { kind: 'session', executorSessionId: input.executorSessionId, status: input.status, clock: input.clock },
   }];
@@ -77,6 +80,7 @@ export function buildProjectionNodes(input: ExecutorProjectionInput): readonly E
       time: 0,
       events: [],
       data: { kind: 'approval', projection: { kind: 'approval', approval } },
+      presentation: { at: 0 },
       projection: { kind: 'approval', approval },
     });
   }
@@ -90,6 +94,7 @@ export function buildProjectionNodes(input: ExecutorProjectionInput): readonly E
       time: 0,
       events: [],
       data: { kind: 'account', projection: { kind: 'account', account } },
+      presentation: { at: 0 },
       projection: { kind: 'account', account },
     });
   }
@@ -111,6 +116,7 @@ export function buildProjectionNodes(input: ExecutorProjectionInput): readonly E
         key: `action:${action.actionId}`, kind: 'action', source: 'projection',
         anchorSeq: action.seq, lastSeq: action.seq, time: action.time, events: [event],
         data: dataOf('action', [event], []),
+        presentation: { at: action.time, ...(turn === undefined ? {} : { turn }) },
         ...(turn === undefined ? {} : { turn }),
       });
     }
@@ -129,7 +135,7 @@ export function buildProjectionNodes(input: ExecutorProjectionInput): readonly E
       nodes.push({
         key: `order:${order.clientOrderId}`, kind: 'order', source: 'projection',
         anchorSeq: baseline.projectionAsOfSeq, lastSeq: baseline.projectionAsOfSeq,
-        time: order.time ?? 0, events: [event], data: dataOf('order', [event], []), ...(turn === undefined ? {} : { turn }),
+        time: order.time ?? 0, events: [event], data: dataOf('order', [event], []), presentation: { at: order.time ?? 0, ...(turn === undefined ? {} : { turn }) }, ...(turn === undefined ? {} : { turn }),
       });
     }
     for (const approval of baseline.activeApprovals) {
@@ -138,11 +144,22 @@ export function buildProjectionNodes(input: ExecutorProjectionInput): readonly E
         key: `approval:${approval.actionId}`, kind: 'approval', source: 'projection',
         anchorSeq: 0, lastSeq: 0, time: 0, events: [],
         data: { kind: 'approval', projection: { kind: 'approval', approval } },
+        presentation: { at: 0, ...(turn === undefined ? {} : { turn }) },
         projection: { kind: 'approval', approval }, ...(turn === undefined ? {} : { turn }),
       });
     }
   }
   return nodes;
+}
+
+function presentationOf(data: ExecutorNodeData, node: { time: number; turn?: number; step?: number }): ExecutorNodePresentation {
+  return {
+    at: node.time,
+    ...(node.turn === undefined ? {} : { turn: node.turn }),
+    ...(node.step === undefined ? {} : { step: node.step }),
+    ...(data.kind === 'clock-tick' ? { tickSeq: data.tickSeq } : {}),
+    ...('status' in data && typeof data.status === 'string' ? { status: data.status } : {}),
+  };
 }
 
 function recordOf(event: ActivityEventView | undefined): Readonly<Record<string, unknown>> {
