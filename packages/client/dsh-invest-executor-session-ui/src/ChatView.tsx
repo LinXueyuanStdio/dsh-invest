@@ -366,9 +366,11 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       nodeKeys: group.members,
       categories: (() => {
         const counts = new Map<ChatFoldCategory, number>();
-        for (const entry of group.categories) {
-          const category = foldCategoryOfKind(entry.kind);
-          counts.set(category, (counts.get(category) ?? 0) + entry.count);
+        for (const member of group.members) {
+          const node = conversation.nodes.get(member);
+          if (node === undefined || !nodeRows.has(member)) continue;
+          const category = foldCategoryOfKind(node.kind);
+          counts.set(category, (counts.get(category) ?? 0) + 1);
         }
         return [...counts.entries()].map(([category, count]) => ({ category, count }));
       })(),
