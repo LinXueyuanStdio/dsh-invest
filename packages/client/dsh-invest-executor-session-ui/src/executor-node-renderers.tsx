@@ -22,9 +22,37 @@ function turnHeader({ node, view, t }: ExecutorNodeRendererProps): ReactElement 
   );
 }
 
+/** Turn footer owns the fold affordance; ChatView only supplies open/onToggle. */
+function turnProcess({ node, view, t, open = false, onToggle }: ExecutorNodeRendererProps): ReactElement | null {
+  const data = node.data;
+  if (data.kind !== 'turn-process') return null;
+  const turn = view.turns?.find((entry) => entry.turn === data.turn);
+  const status = turn?.status === 'open' ? t('executor.chat.turnNav.open')
+    : turn?.status === 'error' ? t('executor.chat.turnNav.failed') : t('executor.chat.turnNav.closed');
+  const time = new Date(turn?.time ?? node.time).toLocaleTimeString(dateLocale(t), { hour: '2-digit', minute: '2-digit', hour12: false });
+  return (
+    <div className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`node:${node.key}`} data-kind="turn" data-align="center" data-density="balanced" data-chat-turn-key={String(data.turn)}>
+      <button
+        type="button"
+        className="dsh-invest-executor-session-chat-turn dsh-invest-executor-session-chat-turn-control"
+        data-chat-turn-control
+        data-chat-turn-key={String(data.turn)}
+        aria-expanded={open}
+        onClick={(event) => { event.currentTarget.focus(); onToggle?.(); }}
+      >
+        <span>{t(data.status === 'open' ? 'executor.chat.turn.start' : 'executor.chat.turn.end', { turn: data.turn })}</span>
+        <span className="dsh-invest-executor-session-chat-turn-status" data-chat-turn-status={turn?.status ?? data.status}>{status}</span>
+        <small>{time}</small>
+        <span className="dsh-invest-executor-session-chat-turn-chevron" data-open={open} aria-hidden="true">›</span>
+      </button>
+    </div>
+  );
+}
+
 /** Register the built-in renderers; HMR may replace the same kind. */
 export function registerDefaultExecutorNodeRenderers(): void {
   registerExecutorNodeRenderer('clock-tick', turnHeader);
+  registerExecutorNodeRenderer('turn-process', turnProcess);
 }
 
 registerDefaultExecutorNodeRenderers();

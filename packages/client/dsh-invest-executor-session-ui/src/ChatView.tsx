@@ -540,8 +540,17 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       const fold = row.turnKey === undefined ? undefined : foldByTurn.get(row.turnKey);
       if (row.kind === 'turn' && fold !== undefined) {
         const controlNodeKey = rowNodeKey.get(row.id);
+        const controlOpen = isTurnOpen(foldState, fold.key, fold.closed);
+        const renderer = resolveExecutorNodeRenderer('turn-process');
+        const onToggle = (): void => {
+          setFoldState((state) => (controlOpen
+            ? reduceFoldState(state, { type: 'reset-turn', key: fold.key, groups: fold.groups.map((group) => group.key) })
+            : reduceFoldState(state, { type: 'toggle-turn', key: fold.key })));
+        };
         elements.push(controlNodeKey !== undefined && conversation !== undefined
-          ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={controlNodeKey} render={() => renderTurnControl(row, fold)} />
+          ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={controlNodeKey} render={(node) => renderer === undefined
+            ? renderTurnControl(row, fold)
+            : renderer({ node, view, t, mode, open: controlOpen, onToggle })} />
           : renderTurnControl(row, fold));
         continue;
       }
