@@ -42,7 +42,9 @@ it('renders executor-provided ticket, position, and order cards', () => {
 
     expect(renderToStaticMarkup(<>{dock.orders}</>)).toContain('data-plugin-ui="order"');
 
-    expect(renderToStaticMarkup(<RecordsView t={(key: string) => key} view={view} kind="orders" filters={{}} onFilters={() => {}} />)).toContain('data-plugin-ui="order"');
+    const records = renderToStaticMarkup(<RecordsView t={(key: string) => key} view={view} kind="orders" filters={{}} onFilters={() => {}} />);
+    expect(records).toContain('data-plugin-ui="order"');
+    expect(records).toContain('data-record-custom="true"');
 
     const approval = {
       actionId: 'act-chat', target: { kind: 'executor' as const, executorId: 'paper:binance:usdm', accountId: view.accounts[0]!.accountId },

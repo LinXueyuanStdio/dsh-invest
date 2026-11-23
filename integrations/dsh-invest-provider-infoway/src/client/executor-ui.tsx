@@ -8,7 +8,7 @@
  */
 
 import { useState, type CSSProperties, type ReactElement } from 'react';
-import { registerExecutorUi, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
+import { OrderCardFrame, registerExecutorUi, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
 
 const panel: CSSProperties = {
   display: 'grid', gap: 6, padding: '8px 10px',
@@ -30,12 +30,6 @@ const input: CSSProperties = {
 const button: CSSProperties = {
   height: 24, padding: '0 9px', border: '1px solid var(--dsw-alias-border-l2, #dde5ee)', borderRadius: 6,
   background: 'transparent', color: 'var(--dsw-alias-label-secondary, #5d6b7e)', fontSize: 10, cursor: 'pointer',
-};
-
-const STATUS: Readonly<Record<string, string>> = {
-  new: '新单', intent: '待提交', submitted: '已提交', ack: '已受理',
-  partial: '部分成交', filled: '已成交', canceled: '已撤销', cancelled: '已撤销',
-  rejected: '已拒绝', expired: '已过期', unknown: '待核对',
 };
 
 function marketOf(pluginId: string): string {
@@ -132,20 +126,8 @@ function InfowayPositionCard({ position, account, onAction }: PositionCardUiProp
   );
 }
 
-function InfowayOrderCard({ order, onAction }: OrderCardUiProps): ReactElement {
-  return (
-    <div data-dock-order-row data-executor-ui="infoway" data-executor-ui-slot="order" style={panel}>
-      <div style={row}>
-        <strong style={strong}>{order.instrument ?? '委托'}</strong>
-        <span style={sub}>{order.side === 'buy' ? '买入' : '卖出'} {order.qty} @ {order.price}</span>
-        <span data-order-status={order.status} style={{ ...sub, marginLeft: 'auto' }}>{STATUS[order.status] ?? '状态更新'}</span>
-      </div>
-      <div style={{ ...row, justifyContent: 'space-between' }}>
-        <span style={sub}>{order.clientOrderId}</span>
-        {onAction === undefined ? null : <button type="button" style={button} onClick={() => { onAction({ kind: 'cancel', order }); }}>撤单</button>}
-      </div>
-    </div>
-  );
+function InfowayOrderCard(props: OrderCardUiProps): ReactElement {
+  return <OrderCardFrame {...props} provider="infoway" venue={{ mark: 'I', accent: '#5b9dff', name: 'Infoway' }} />;
 }
 
 let activeRegistration: (() => void) | undefined;

@@ -149,6 +149,7 @@ it('uses the injected executor order card instead of drawing the order string', 
   const view = mount(<ApprovalRequest variant="composer" view={approval()} orderCard={<div data-test-order-card>executor card</div>} onDecide={() => {}} />);
   expect(view.query('[data-test-order-card]')).not.toBeNull();
   expect(view.query('[data-approval-order]')).toBeNull();
+  expect(view.text()).not.toContain('名义金额');
 });
 
 

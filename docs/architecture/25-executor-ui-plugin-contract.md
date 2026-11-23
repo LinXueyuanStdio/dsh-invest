@@ -42,7 +42,7 @@ schema 只能表达字段，不能表达：
 
 ## 2. 包与解析键
 
-新包 `dsh-invest-executor-ui` 是**纯契约 + 进程内注册表**：
+新包 `dsh-invest-executor-ui` 是**契约 + 进程内注册表 + 共享订单卡骨架**：
 
 - `registerExecutorUi({ pluginId, kind?, Ticket?, PositionCard?, OrderCard? })`
 - `resolveExecutorUi(pluginId, kind)`：精确 `kind` → 该 plugin 的通配 →

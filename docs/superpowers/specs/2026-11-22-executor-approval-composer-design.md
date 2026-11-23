@@ -117,3 +117,7 @@ For `every` schedules the projection advances `nextAt` to `at + everyMs` on ever
 ## Order-card ownership
 
 Approval order info is rendered by the executor's registered `OrderCard` via `ApprovalView.orderView` (proposed order, status `intent`); composer, chat approval thread and order history share the same resolution, with string/generic fallbacks only when no provider card exists.
+
+## Order card visual system
+
+All provider order cards are rendered through `OrderCardFrame` (side rail, quote block, status stamp, fill progress) in `dsh-invest-executor-ui`; see the 2026-11-23 order-card design spec.

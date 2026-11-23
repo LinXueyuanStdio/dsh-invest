@@ -14,6 +14,7 @@
 import { useState, type CSSProperties, type ReactElement } from 'react';
 import { createTicketDraft, createTicketModel, Ticket, translatorFor } from 'dsh-invest-executor-ticket';
 import {
+  OrderCardFrame,
   registerExecutorUi,
   type OrderCardUiProps,
   type PositionCardUiProps,
@@ -176,23 +177,8 @@ function BinancePositionCard({ t, position, account, onAction }: PositionCardUiP
   );
 }
 
-function BinanceOrderCard({ t, order, onAction }: OrderCardUiProps): ReactElement {
-  const copy = copyOf(t?.locale);
-  return (
-    <div data-dock-order-row data-executor-ui="binance" data-executor-ui-slot="order" style={panel}>
-      <div style={row}>
-        <strong style={strong}>{order.instrument ?? copy.orderFallback}</strong>
-        <span style={sub}>{order.side === 'buy' ? copy.buy : copy.sell} {order.qty} @ {order.price}</span>
-        <span data-order-status={order.status} style={{ ...sub, marginLeft: 'auto' }}>{copy.status[order.status] ?? copy.statusOther}</span>
-      </div>
-      <div style={{ ...row, justifyContent: 'space-between' }}>
-        <span style={sub}>{order.clientOrderId}</span>
-        {onAction === undefined ? null : (
-          <button type="button" style={button} data-binance-order-action="cancel" onClick={() => { onAction({ kind: 'cancel', order }); }}>{copy.cancel}</button>
-        )}
-      </div>
-    </div>
-  );
+function BinanceOrderCard(props: OrderCardUiProps): ReactElement {
+  return <OrderCardFrame {...props} provider="binance" venue={{ mark: 'B', accent: '#f0b90b', name: 'Binance' }} />;
 }
 
 /** 浏览器半入口：注册 Binance 的三种 executor UI。 */
