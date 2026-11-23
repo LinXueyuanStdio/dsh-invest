@@ -765,6 +765,19 @@ export async function readJsonlSessionHeader(executorSessionId: string): Promise
   };
 }
 
+
+/** 强制回到策略列表；reload 可能恢复到 session 页，此时 openTrading 不会再点导航。 */
+export async function openStrategyList(page: Page): Promise<void> {
+  await openTrading(page);
+  if (await page.locator('.dsh-invest-strategy-list').isVisible().catch(() => false)) return;
+  const back = page.getByRole('button', { name: /Back to strategies|返回策略/i }).first();
+  if (await back.isVisible().catch(() => false)) {
+    await back.click();
+  } else {
+    await page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]').click({ timeout: 8_000 }).catch(() => undefined);
+  }
+  await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
+}
 /**
  * 打开 seed 出来的 JSONL executor session。seed 后列表刷新偶尔晚一拍，点击
  * `session-open-*` 会一直等不到元素；这里按「刷新 → 展开 strategy → 打开 session」
@@ -777,7 +790,7 @@ export async function openSeededExecutorSession(
   const shell = page.locator('[data-session-shell]');
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await openTrading(page);
+    await openStrategyList(page);
     const legacyBack = page.locator('.dsh-invest-workspace-legacy-bar button');
     if (await legacyBack.isVisible().catch(() => false)) await legacyBack.click();
     await expect(page.locator('.dsh-invest-strategy-list')).toBeVisible({ timeout: 20_000 });
