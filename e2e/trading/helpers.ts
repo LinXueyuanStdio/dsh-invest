@@ -472,7 +472,7 @@ export async function createExecutorSession(
  * @param page - Playwright 页面。
  * @param options.allowedOnce - live + 自动风控下 host 要求的一次人类确认。
  */
-export async function startExecutorSession(page: Page, options?: { readonly allowedOnce?: boolean; readonly name?: string }): Promise<void> {
+export async function startExecutorSession(page: Page, options?: { readonly allowedOnce?: boolean; readonly name?: string; readonly open?: boolean }): Promise<string> {
   await page.waitForTimeout(600);
   // 新建的 Executor Session 在管理工作区列表里；列表项的 testid 就带着 executorSession id。
   const row = options?.name === undefined
@@ -502,16 +502,18 @@ export async function startExecutorSession(page: Page, options?: { readonly allo
     return { executorSessionId, status: response.status, body: await response.text() };
   }, { executorSessionId, allowedOnce: options?.allowedOnce === true });
   expect(started.status, JSON.stringify(started)).toBe(200);
+  if (options?.open === false) return executorSessionId;
   await open.click();
   // 迁移后的新详情页没有旧的 Stop testid；以 shell 的 running 状态为准。
   const shell = page.locator('[data-session-shell]');
   const shellVisible = await shell.waitFor({ state: 'visible', timeout: 20_000 }).then(() => true).catch(() => false);
   if (shellVisible) {
     await expect(page.locator('[data-session-status="running"]').first()).toBeVisible({ timeout: 15_000 });
-    return;
+    return executorSessionId;
   }
   // running 的唯一可靠标志是 Stop 出现:非运行时控制组换成「开始交易」。
   await expect(page.locator('[data-testid$="-stop"]').first()).toBeVisible({ timeout: 15_000 });
+  return executorSessionId;
 }
 
 /** 在手工下单里选中新 Executor Session（故事共享工作区时，默认选中的可能是上一个 Executor Session）。 */
