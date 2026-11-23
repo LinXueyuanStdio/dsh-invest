@@ -400,16 +400,28 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     composeOf: (id) => composes.get(id),
     async decideApproval(executorSessionId, actionId, outcome) {
       if (await options.decideApproval?.(executorSessionId, actionId, outcome) === true) return true;
-      const handle = await service.open(executorSessionId);
-      if (handle === undefined) return false;
-      await appendEvent(handle, {
-        type: 'action/result',
-        data: {
-          status: outcome === 'approved' ? 'accepted' : 'rejected',
-          actionId,
-          approval: { outcome, decisionSource: 'human', decidedBy: 'user', policy: 'human-approval', deadline: 0, decidedAt: now() },
-        },
-      });
+      // The cached handle and compose can predate an external JSONL append
+      // (seed/another writer), leaving lastSeq stale. Close the runtime and
+      // append through the persistence seam with the actual file tail.
+      await service.close(executorSessionId);
+      const events = await options.persistence.read(executorSessionId);
+      const last = events.at(-1)?.seq ?? 0;
+      const writer = await options.persistence.open(executorSessionId);
+      try {
+        await writer.append([{
+          type: 'action/result',
+          data: {
+            status: outcome === 'approved' ? 'accepted' : 'rejected',
+            actionId,
+            approval: { outcome, decisionSource: 'human', decidedBy: 'user', policy: 'human-approval', deadline: 0, decidedAt: now() },
+          },
+          seq: last + 1,
+          time: now(),
+        }]);
+        await writer.flush();
+      } finally {
+        await writer.close();
+      }
       return true;
     },
     setApprovalPolicy: (executorSessionId, actionId, policy) => options.setApprovalPolicy?.(executorSessionId, actionId, policy) ?? false,
