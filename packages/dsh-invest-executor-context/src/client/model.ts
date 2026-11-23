@@ -658,6 +658,33 @@ export function matchesFilter(row: DynamicsRow, filter: DynamicsFilter): boolean
 }
 
 /**
+ * 交易流搜索：标题 key、label、detail、instrument、id 都参与。
+ * @param row - 交易流一行。
+ * @param query - 搜索词；空白表示全部。
+ * @returns 是否匹配。
+ */
+export function matchesTapeQuery(row: DynamicsRow, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') return true;
+  return [row.titleKey, row.label ?? '', row.detail ?? '', row.instrument ?? '', row.id]
+    .some((value) => value.toLowerCase().includes(needle));
+}
+
+/**
+ * 各筛选 chip 的行数（基于搜索后的行）。
+ * @param rows - 搜索后的交易流。
+ * @returns 每个筛选的计数。
+ */
+export function tapeFilterCounts(rows: readonly DynamicsRow[]): Record<DynamicsFilter, number> {
+  return {
+    all: rows.length,
+    orders: rows.filter((row) => matchesFilter(row, 'orders')).length,
+    fills: rows.filter((row) => matchesFilter(row, 'fills')).length,
+    actions: rows.filter((row) => matchesFilter(row, 'actions')).length,
+  };
+}
+
+/**
  * 按本地日期分组(行已新到旧)。
  * @param rows - 交易流行。
  * @returns 分组。

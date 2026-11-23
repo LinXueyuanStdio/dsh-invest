@@ -8,8 +8,10 @@ import {
   flattenTape,
   groupByDay,
   matchesFilter,
+  matchesTapeQuery,
   pendingOf,
   positionRows,
+  tapeFilterCounts,
 } from '../../src/client/model.ts';
 import { sessionView, singleCurrencyView } from './helpers.tsx';
 
@@ -111,6 +113,21 @@ describe('交易流', () => {
       { kind: 'row', key: 'row-a', row: expect.objectContaining({ id: 'a' }) },
       { kind: 'row', key: 'row-b', row: expect.objectContaining({ id: 'b' }) },
     ]);
+  });
+
+  it('searches tape rows and counts filters', () => {
+    const view = sessionView();
+    const template = dynamicsRows(view, []).rows[0]!;
+    const rows = [
+      { ...template, kind: 'order' as const, label: 'order.place', detail: 'BTCUSDT' },
+      { ...template, kind: 'order' as const, label: 'order.cancel', detail: 'ETHUSDT' },
+      { ...template, kind: 'fill' as const, label: 'fill', detail: 'BTCUSDT' },
+      { ...template, kind: 'action' as const, label: 'chart.run_script', detail: 'plot' },
+    ];
+    expect(matchesTapeQuery(rows[0]!, 'btc')).toBe(true);
+    expect(matchesTapeQuery(rows[0]!, 'nope')).toBe(false);
+    expect(matchesTapeQuery(rows[0]!, '  ')).toBe(true);
+    expect(tapeFilterCounts(rows)).toEqual({ all: 4, orders: 2, fills: 1, actions: 1 });
   });
 
   it('没有 activity 时回退收件箱/委托/成交', () => {

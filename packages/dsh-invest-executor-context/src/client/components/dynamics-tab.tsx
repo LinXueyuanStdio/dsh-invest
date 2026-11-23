@@ -29,6 +29,8 @@ import {
   flattenTape,
   groupByDay,
   matchesFilter,
+  matchesTapeQuery,
+  tapeFilterCounts,
   type DynamicsFilter,
   type DynamicsRow,
   type PendingApprovalRow,
@@ -278,8 +280,11 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
     [view.accounts],
   );
   const [filter, setFilter] = useState<DynamicsFilter>('all');
+  const [query, setQuery] = useState('');
   const tapeRef = useRef<HTMLDivElement | null>(null);
-  const filtered = model.rows.filter((row) => matchesFilter(row, filter));
+  const searched = model.rows.filter((row) => matchesTapeQuery(row, query));
+  const counts = tapeFilterCounts(searched);
+  const filtered = searched.filter((row) => matchesFilter(row, filter));
   const groups = groupByDay(filtered);
   const tapeItems = useMemo(() => flattenTape(groups), [groups]);
   const window = useRowWindow(tapeRef, tapeItems.length, (index) => tapeItems[index]?.key ?? String(index), 40, 8);
@@ -396,10 +401,32 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
                   onClick={() => { setFilter(entry); window.setActiveKey(null); }}
                 >
                   {t(`executor.dynamics.tape.filter.${entry}`)}
+                  <span className="dsh-invest-executor-context-filter-count" data-tape-filter-count={entry}>{counts[entry]}</span>
                 </button>
               ))}
             </div>
           </header>
+          <div className="dsh-invest-executor-context-tape-search">
+            <input
+              className="dsh-invest-executor-context-tape-search-input"
+              data-tape-search
+              value={query}
+              placeholder={t('executor.dynamics.tape.search')}
+              aria-label={t('executor.dynamics.tape.search')}
+              onChange={(event) => { setQuery(event.target.value); window.setActiveKey(null); }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape' || query === '') return;
+                event.preventDefault();
+                setQuery('');
+                window.setActiveKey(null);
+              }}
+            />
+            {query === '' ? null : (
+              <button type="button" className="dsh-invest-executor-context-tape-search-clear" data-tape-search-clear onClick={() => { setQuery(''); window.setActiveKey(null); }}>
+                {t('executor.dynamics.tape.clearSearch')}
+              </button>
+            )}
+          </div>
           {groups.length === 0 ? (
             <Empty title={t('executor.dynamics.tape.empty')} hint={t('executor.dynamics.tape.emptyHint')} />
           ) : (

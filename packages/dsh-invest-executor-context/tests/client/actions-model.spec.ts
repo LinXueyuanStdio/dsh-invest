@@ -153,13 +153,16 @@ describe('actions model', () => {
     expect(tracesInRange(traces, 'all', now)).toHaveLength(3);
   });
 
-  test('trace issues keep rejected and failed', () => {
+  test('trace filters select one outcome at a time', () => {
     const base = { at: 1, action: 'a', meta: false, ms: 1, argKeys: [] };
-    expect(filterTraces([
-      { ...base, outcome: 'ok' },
-      { ...base, outcome: 'rejected', code: 'bad-args' },
-      { ...base, outcome: 'failed', code: 'timeout' },
-    ], 'issues').map((entry) => entry.outcome)).toEqual(['rejected', 'failed']);
-    expect(filterTraces([{ ...base, outcome: 'ok' }], 'all')).toHaveLength(1);
+    const traces = [
+      { ...base, outcome: 'ok' as const },
+      { ...base, outcome: 'rejected' as const, code: 'bad-args' },
+      { ...base, outcome: 'failed' as const, code: 'timeout' },
+    ];
+    expect(filterTraces(traces, 'rejected').map((entry) => entry.outcome)).toEqual(['rejected']);
+    expect(filterTraces(traces, 'failed').map((entry) => entry.outcome)).toEqual(['failed']);
+    expect(filterTraces(traces, 'ok').map((entry) => entry.outcome)).toEqual(['ok']);
+    expect(filterTraces(traces, 'all')).toHaveLength(3);
   });
 });

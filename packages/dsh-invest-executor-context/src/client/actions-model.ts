@@ -426,6 +426,9 @@ export function traceStatsOf(traces: readonly ActionTrace[]): TraceStats {
  * @param filter - 全部/异常。
  * @returns 过滤后的痕迹。
  */
-export function filterTraces(traces: readonly ActionTrace[], filter: 'all' | 'issues'): readonly ActionTrace[] {
-  return filter === 'all' ? traces : traces.filter((entry) => entry.outcome !== 'ok');
+export type TraceFilter = 'all' | 'ok' | 'rejected' | 'failed';
+
+export function filterTraces(traces: readonly ActionTrace[], filter: TraceFilter): readonly ActionTrace[] {
+  if (filter === 'all') return traces;
+  return traces.filter((entry) => entry.outcome === filter);
 }

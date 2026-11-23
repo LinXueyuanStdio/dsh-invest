@@ -255,6 +255,13 @@ export const DYNAMICS_CSS = `
   cursor: pointer;
 }
 .dsh-invest-executor-context-filter:hover { color: var(--ctx-text); }
+.dsh-invest-executor-context-filter-count {
+  margin-left: 4px;
+  color: var(--ctx-dim);
+  font-family: var(--ex-mono, ui-monospace);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
 .dsh-invest-executor-context-filter[aria-pressed="true"] {
   background: var(--dsw-alias-button-primary-fill, #1f2a3d);
   color: var(--dsw-alias-label-primary-foreground, #ffffff);
@@ -263,6 +270,34 @@ export const DYNAMICS_CSS = `
 .dsh-invest-executor-context-more:focus-visible {
   outline: 2px solid var(--ctx-info);
   outline-offset: 1px;
+}
+.dsh-invest-executor-context-tape-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 6px;
+}
+.dsh-invest-executor-context-tape-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-bottom: 1px solid var(--ctx-line-soft);
+  background: transparent;
+  color: var(--ctx-text);
+  font: inherit;
+  font-size: 11px;
+  padding: 3px 0;
+  outline: none;
+}
+.dsh-invest-executor-context-tape-search-input:focus { border-bottom-color: var(--ctx-warn); }
+.dsh-invest-executor-context-tape-search-clear {
+  border: 0;
+  background: transparent;
+  color: var(--ctx-dim);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+  padding: 2px 0;
 }
 .dsh-invest-executor-context-tape-scroll {
   height: 320px;
