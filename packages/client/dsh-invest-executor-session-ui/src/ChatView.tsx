@@ -47,7 +47,9 @@ import { readChatScrollPosition, saveChatScrollPosition } from './chat-scroll-me
 import { nextTurnNavIndex, turnNavWindow } from './turn-navigator.ts';
 import { buildTurnFolds, foldCategoryOfKind, isGroupOpen, isTurnOpen, reduceFoldState, stableGroupKeys, type ChatFoldCategory, type ChatTurnFold, type ChatProcessGroup, type FoldState } from './chat-fold.ts';
 import type { ExecutorConversationSnapshot, ExecutorNodeStore } from './conversation-core/index.ts';
+import { resolveExecutorNodeRenderer } from './conversation-core/index.ts';
 import { NodeSeat } from './node-seat.tsx';
+import './executor-node-renderers.tsx';
 
 function whoLabel(t: Translate, kind: ChatRow['kind']): string {
   if (kind === 'user') return t('executor.chat.who.user');
@@ -518,7 +520,10 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         );
         const nodeKey = rowNodeKey.get(row.id);
         elements.push(nodeKey !== undefined && conversation !== undefined
-          ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={nodeKey} render={() => header} />
+          ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={nodeKey} render={(node) => {
+            const renderer = resolveExecutorNodeRenderer('clock-tick');
+            return renderer === undefined ? header : renderer({ node, view, t, mode });
+          }} />
           : <div key={row.id}>{header}</div>);
         continue;
       }
