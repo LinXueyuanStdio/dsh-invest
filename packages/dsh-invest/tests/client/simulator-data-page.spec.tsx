@@ -9,8 +9,6 @@ import { SimulatorDataPage } from '../../src/client/components/simulator-data-pa
 import type {
   CreateIntentResult,
   DownloadsApi,
-  IntentList,
-  IntentView,
   InstallationView,
   IntentProgressView,
   MarketCoverageView,
@@ -192,25 +190,21 @@ describe('SimulatorDataPage', () => {
     view.unmount();
   });
 
-  it('回到页面时从湖里的未终态 Intent 恢复进度卡片', async () => {
-    const running: IntentView = {
-      id: 'in_live',
-      venue: 'binance',
-      marketType: 'usdm',
-      target: { kind: 'range', from: 1_000, to: 2_000 },
-      selector: { kind: 'all', symbols: [], frozen: true },
-      kinds: ['trade'],
-      tfs: ['1h'],
-      createdAt: 1,
-      state: 'running',
-      degraded: 0,
-      seriesTotal: 4,
-      seriesDone: 1,
-      coveragePct: 25,
-      startedAt: 1,
-    };
+  it('回到页面时从 sessionStorage 恢复进度卡片（不读整张 Intent 表）', async () => {
+    sessionStorage.setItem('dsh-invest:download:binance:usdm', JSON.stringify({
+      intentId: 'in_live',
+      request: {
+        action: 'static',
+        venue: 'binance',
+        marketType: 'usdm',
+        selector: { kind: 'all' },
+        kinds: ['trade'],
+        tfs: ['1h'],
+        from: 1_000,
+        to: 2_000,
+      },
+    }));
     const { api } = fakeApi({
-      listIntents: async () => ({ readOnly: false, revision: 1, intents: [running] }),
       getIntentProgress: async () => intent({ id: 'in_live', state: 'running', seriesDone: 1, seriesTotal: 4, coveragePct: 25, attemptsPerMinute: 3 }),
     });
     const view = mount(<SimulatorDataPage t={t} api={api} row={ROW} onBack={vi.fn()} pollMs={5} />);
@@ -218,11 +212,10 @@ describe('SimulatorDataPage', () => {
     const card = view.query('[data-testid="download-progress"]');
     expect(card).not.toBeNull();
     expect(card?.getAttribute('data-state')).toBe('running');
-    // 「下载了什么」从 Intent 快照还原，不依赖已经丢掉的内存入参。
-    const requestText = view.query('[data-testid="download-progress-request"]')?.textContent ?? '';
-    expect(requestText).toContain('全部标的');
-    expect(requestText).toContain('→');
+    // 「下载了什么」来自这次提交的快照，不依赖整表投影。
+    expect(view.query('[data-testid="download-progress-request"]')?.textContent).toContain('全部标的');
     view.unmount();
+    sessionStorage.clear();
   });
 
   it('覆盖率读取失败时给出可重试的失败说明', async () => {

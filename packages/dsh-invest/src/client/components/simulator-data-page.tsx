@@ -124,10 +124,49 @@ function requestOfIntent(view: IntentView): CreateDownloadInput {
   };
 }
 
-/** 回到页面时值得恢复进度的状态：终态（done/live）不再画卡片。 */
-const RESTORABLE_INTENT_STATES: ReadonlySet<IntentState> = new Set([
-  'queued', 'running', 'paused', 'blocked', 'failed',
-]);
+/**
+ * 进度卡片的跨导航恢复。
+ *
+ * 用 `sessionStorage` 只记「哪个 Intent + 这次提交的入参」：`listIntents()` 会
+ * 为每条 Intent 展开全部序列的覆盖，湖里有一个大 Intent 时一次读能到几十秒 ——
+ * 每次进数据台账都拉它，页面会卡住。单条 Intent 的进度仍走便宜的 `/progress`。
+ */
+function storageKey(current: InstallationView): string {
+  return `dsh-invest:download:${current.venue}:${current.marketType}`;
+}
+
+interface StoredRun {
+  readonly intentId: string;
+  readonly request: CreateDownloadInput;
+}
+
+function readStoredRun(current: InstallationView): StoredRun | undefined {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(storageKey(current));
+    if (raw === undefined || raw === null || raw === '') return undefined;
+    const parsed = JSON.parse(raw) as Partial<StoredRun>;
+    if (typeof parsed.intentId !== 'string' || parsed.request === undefined) return undefined;
+    return { intentId: parsed.intentId, request: parsed.request };
+  } catch {
+    return undefined;
+  }
+}
+
+function writeStoredRun(current: InstallationView, run: StoredRun): void {
+  try {
+    globalThis.sessionStorage?.setItem(storageKey(current), JSON.stringify(run));
+  } catch {
+    // 私密模式/配额满：少一次恢复，不影响下载。
+  }
+}
+
+function clearStoredRun(current: InstallationView): void {
+  try {
+    globalThis.sessionStorage?.removeItem(storageKey(current));
+  } catch {
+    // 同上。
+  }
+}
 
 /** 安装状态 → 标签。 */
 function statusOf(t: Translate, row: InstallationView): { readonly label: string; readonly tone: 'success' | 'info' | 'warning' | 'danger' | 'neutral' } {
@@ -312,34 +351,16 @@ export function SimulatorDataPage({
     return () => { cancelled = true; };
   }, [api]);
 
-  /*
-   * 导航离开再回来：进度卡片必须从**湖里的 Intent**恢复，不能只活在组件 state 里。
-   * 选这个执行器最近一条未终态的 Intent（暂停/被挡/失败的也保留，方便看到原因）。
-   */
+  /* 回到页面：从 sessionStorage 里的这次提交恢复（不读整张 Intent 表）。 */
   useEffect(() => {
-    let cancelled = false;
-    void (async (): Promise<void> => {
-      try {
-        const list = await api.listIntents();
-        const candidate = list.intents
-          .filter((intent) => intent.venue === current.venue && intent.marketType === current.marketType)
-          .filter((intent) => RESTORABLE_INTENT_STATES.has(intent.state))
-          .sort((left, right) => right.createdAt - left.createdAt)[0];
-        if (candidate === undefined || cancelled) return;
-        const progress = await api.getIntentProgress(candidate.id);
-        if (cancelled) return;
-        setActive((prev) => prev ?? {
-          request: requestOfIntent(candidate),
-          phase: 'running',
-          intentId: candidate.id,
-          intent: progress,
-        });
-      } catch {
-        // 恢复失败不影响新下载；最多是回来时少一张旧卡片。
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [api, current.marketType, current.venue]);
+    const stored = readStoredRun(current);
+    if (stored === undefined) return;
+    setActive((prev) => prev ?? {
+      request: stored.request,
+      phase: 'running',
+      intentId: stored.intentId,
+    });
+  }, [current]);
 
   /** 只刷新安装行（体积/时间/状态）；覆盖率由终态后的索引补。 */
   const refreshRow = useCallback(async (): Promise<void> => {
@@ -418,6 +439,7 @@ export function SimulatorDataPage({
             ? api.subscribe(input)
             : api.createStatic(input));
         if (!mounted.current) return;
+        writeStoredRun(current, { intentId: created.intentId, request: input });
         setActive((prev) => (prev?.request === input
           ? {
             ...prev,
@@ -555,7 +577,7 @@ export function SimulatorDataPage({
           <div className="dsh-invest-data-progress-head">
             <h3>{activeTitle}</h3>
             <span className="dsh-invest-data-progress-pct">{active.intent === undefined ? '…' : `${activePct}%`}</span>
-            <Button size="sm" variant="outline" data-action="dismiss-progress" onClick={() => { setActive(null); }}>{t('data.download.dismiss')}</Button>
+            <Button size="sm" variant="outline" data-action="dismiss-progress" onClick={() => { clearStoredRun(current); setActive(null); }}>{t('data.download.dismiss')}</Button>
           </div>
           <p className="dsh-invest-data-progress-request">
             <span className="dsh-invest-data-progress-label">{t('data.download.request')}</span>

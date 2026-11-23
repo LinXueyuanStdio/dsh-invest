@@ -236,6 +236,7 @@ export async function submitCase(
   page: Page,
   marketKey: string,
   spec: DownloadCase,
+  options: { readonly dismissProgress?: boolean } = {},
 ): Promise<string> {
   const dialog = await openDownloadDialog(page);
   console.info(`[dl2]   dialog open for ${marketKey}`);
@@ -289,8 +290,11 @@ export async function submitCase(
   const id = body.intent?.id;
   expect(typeof id).toBe('string');
   // 进度条会顶在页面上，收起来给下一条用例让路（还没渲染出来就跳过，不空等 30s）。
-  const dismiss = page.locator('[data-action="dismiss-progress"]');
-  if ((await dismiss.count()) > 0) await dismiss.click({ timeout: 2_000 }).catch(() => {});
+  // 跨页恢复的用例要留着它，不能 dismiss（dismiss 会清掉 sessionStorage 的记录）。
+  if (options.dismissProgress !== false) {
+    const dismiss = page.locator('[data-action="dismiss-progress"]');
+    if ((await dismiss.count()) > 0) await dismiss.click({ timeout: 2_000 }).catch(() => {});
+  }
   return id as string;
 }
 
