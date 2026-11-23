@@ -7074,6 +7074,24 @@ const CSS = `
   font-size: 10px;
 }
 
+.dsh-invest-session-paper-more {
+  align-self: end;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px dashed var(--dsw-alias-border-l2, currentColor);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, inherit);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.dsh-invest-session-paper-more:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
 .dsh-invest-session-start {
   justify-self: start;
   min-height: 26px;

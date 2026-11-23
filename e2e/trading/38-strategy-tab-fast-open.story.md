@@ -123,7 +123,8 @@ Owner: 待认领
 - Then 首屏只发一页（`limit=40`），响应带 `hasNext` / `nextCursor`；
   空闲时预取下一页；滚到底（哨兵进入视口）自动追加，不出现重复行；
   到底后「加载更多」消失；
-- 页大小/过滤条件变化时从第一页重来，旧请求结果丢弃。
+- 页大小/过滤条件变化时从第一页重来，旧请求结果丢弃；
+- 回测/实时启动弹窗里的 paper 执行器选择同样只取 20 条，聚焦/「加载更多」再追加。
 
 **完整读取 `/trading/executors` 的地方**（本次只把「浏览全部」的管理页分页）：
 
@@ -132,7 +133,7 @@ Owner: 待认领
 | `components/trading-workspace-page.tsx` → `SimulatorPage` | 模拟交易管理页的完整执行器表 | **分页**（cursor + hasNext + 自动加载 + 预取） |
 | `chart/order-panel.ts` | 按图表标的/账户匹配执行器 | 全量（需要完整匹配集；后续可传 `venue/marketType` 过滤） |
 | `chart/executor-ticket.tsx` | 同上 | 全量（同上） |
-| `components/session-launcher.tsx` | 回测/实时启动弹窗选 paper 执行器 | 全量（可按 `mode=paper` 过滤；数量不大） |
+| `components/session-launcher.tsx` | 回测/实时启动弹窗选 paper 执行器 | **分页**（`mode=paper`，20/页；聚焦预取页 + 「加载更多」） |
 | `components/trading-accounts.tsx` | 账户面板映射执行器 | 全量（要覆盖所有账户） |
 | `components/strategy-manage.tsx` | 旧平铺工作区建账户 | 全量 |
 | host 动作 `executor.list` | agent 发现执行器/凭据字段 | 全量（agent 需要完整清单） |
@@ -177,6 +178,8 @@ Owner: 待认领
 - [x] 空投影重试：改为 2 s 总预算；到点落成可交互空列表（不再烧 18.05 s）。
 - [x] 执行器清单 cursor 分页：`limit/cursor/mode/venue/marketType/q` + `hasNext/nextCursor`；
       管理页首屏一页、哨兵自动加载、空闲预取下一页。
+- [x] 回测/实时启动弹窗的 paper 执行器选择也走分页：首屏 20 条，
+      聚焦 select 时并入预取页，未加载的执行器用「加载更多」追加。
 - [ ] `/sources` 拆轻：首屏只要 id→label 的轻量表，向导打开时再拉全量（或按需分片）。
 - [ ] 列表行 hover / 列表首屏到达后空闲时预取最近会话的 `view`。
 - [ ] 会话页首帧用列表 summary 画壳（标题、状态、账户条），不等 `view`。

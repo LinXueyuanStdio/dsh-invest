@@ -116,10 +116,14 @@ GET /trading/executors?limit=40&cursor=<last-id>&mode=paper&venue=binance&market
   - 哨兵（`SimulatorPage` 底部 `simulator-more`）进入视口时 `loadMore`，
     有预取页直接合并、不再发请求；
   - 过滤/页大小变化时 generation 自增，旧响应丢弃；按 id 合并，不重复。
-- 只把「浏览全部执行器」的**模拟交易管理页**改成按页加载；图表下单面板/票据、
-  启动弹窗、账户设置、旧工作区、agent `executor.list` 仍读全量 —— 它们是
-  **匹配/选择**，需要完整集合，分页反而要多打几枪。路由已支持 `venue/marketType`
-  过滤，后续可以按图表标的市场收窄。
+- 按页加载的地方：
+  - **模拟交易管理页**（浏览全部，哨兵自动加载）；
+  - **回测/实时启动弹窗**的 paper 执行器选择（`mode=paper`，20/页；聚焦 select 并入
+    预取页，未加载的用「加载更多」追加；live/testnet 账户的执行器信息按 id 精确查
+    一页，旧 host 才退回全量）。
+- 仍读全量：图表下单面板/票据、账户设置、旧工作区、agent `executor.list` ——
+  它们是**匹配/选择**，需要完整集合，分页反而要多打几枪。路由已支持
+  `venue/marketType` 过滤，后续可以按图表标的市场收窄。
 
 **为什么之前会卡**：`/trading/executors` 的完整读取在策略页挂载时发生，222 个执行器
 × 7104 条湖序列同一轮同步扫描；现在策略页不读它，读它的管理页也只读一页的索引。
