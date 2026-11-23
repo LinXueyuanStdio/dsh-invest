@@ -198,7 +198,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       # lockfile 与清单不一致时必须红，而不是悄悄改 lockfile。

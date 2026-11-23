@@ -49,11 +49,14 @@ jobs:
       # pnpm"与"开发者本机 corepack 启用的那个"漂移。
       - uses: pnpm/action-setup@v6
 
-      # Node 22 与 engines 声明的 `^22.19.0 || >=24.0.0` 下限对齐；
+      # Node 24 落在 engines 的 `>=24.0.0` 区间内。**不钉 22**：CI 的 Node 22
+      # 自带 webstorage 全局，会与 jsdom 的 `localStorage` 抢同一个名字 —— watchlist
+      # 的共享 store 用例因此读到一个写不进去的实例（`setItem` 0 次），本机 Node 24+
+      # 不复现。换 24 让 CI 与开发机同一套全局行为。
       # `cache: pnpm` 缓存 pnpm store（key 由 pnpm-lock.yaml 的哈希决定）。
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       # `--frozen-lockfile`：lockfile 与 package.json 不一致时必须**红**，
