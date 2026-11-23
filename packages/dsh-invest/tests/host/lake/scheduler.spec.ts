@@ -10,7 +10,7 @@ import type { Intent, IntentsFile } from '../../../src/host/lake/intents.ts';
 import { seriesDir, seriesIdOf } from '../../../src/host/lake/paths.ts';
 import { recordBars } from '../../../src/host/lake/record.ts';
 import { createScheduler, type SchedulerOptions } from '../../../src/host/lake/scheduler.ts';
-import { readSettlements, settlementsPath } from '../../../src/host/lake/settlements.ts';
+import { readSettlements, settleMany, settlementsPath } from '../../../src/host/lake/settlements.ts';
 import { stateDbFor } from '../../../src/host/lake/state.ts';
 import type { SuppressionsFile } from '../../../src/host/lake/suppressions.ts';
 import { bar, TF_MS, type Bar, type LakeCache, type SeriesKey, type Timeframe } from '../../../src/host/lake/types.ts';
@@ -279,6 +279,42 @@ describe('lake scheduler', () => {
 
     await scheduler.tick();
     expect((await readSettlements(root))?.items['in_1']?.status).toBe('done');
+  });
+
+  it('已结算 done 的 Intent 不再占用规划预算', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(
+        intent({ id: 'in_done' }),
+        intent({ id: 'in_new', createdAt: T0 + 1 }),
+      ),
+    );
+    await settleMany(root, [{ intentId: 'in_done', finishedAt: NOW }]);
+
+    await scheduler.tick();
+    const attempts = (await readAttempts(root)).filter((event) => event.type === 'attempt');
+    expect(attempts.length).toBeGreaterThan(0);
+    expect(attempts.every((event) => event.intentId === 'in_new')).toBe(true);
+  });
+
+  it('每拍只规划优先级最高的前 N 个 Intent，新下载不会被几百个历史任务淹没', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const intents = Array.from({ length: 6 }, (_, index) => intent({
+      id: `in_${String(index)}`,
+      createdAt: T0 + index,
+    }));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(...intents),
+      { maxPlanIntents: 4 },
+    );
+
+    await scheduler.tick();
+    const attempts = (await readAttempts(root)).filter((event) => event.type === 'attempt');
+    const intentsWithWork = new Set(attempts.map((event) => event.intentId));
+    // 只规划创建时间最新的 4 个（in_2..in_5）。
+    expect([...intentsWithWork].sort()).toEqual(['in_2', 'in_3', 'in_4', 'in_5']);
   });
 
   it('frozen 快照里的退市标的不再发请求，也不把没下过的部分写成 done', async () => {
@@ -1030,7 +1066,7 @@ describe('lake scheduler', () => {
           holidays: ['2026-10-31', '2026-11-01'],
         },
       }),
-      fileOf(intent({ target: { kind: 'latest', from: friday }, tfs: ['1d'] })),
+      fileOf(intent({ target: { kind: 'latest', from: friday }, tfs: ['1d'], createdAt: friday })),
       { now: () => monday },
     );
 
