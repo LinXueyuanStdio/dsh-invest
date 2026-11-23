@@ -1440,6 +1440,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   };
   const legacyGroups = groupRows(visible, mode);
   return (
+    <div className="dsh-invest-executor-session-chat-shell">
     <section
       ref={scroll}
       className="dsh-invest-executor-session-pane dsh-invest-executor-session-chat"
@@ -1554,6 +1555,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
           })()}
         </nav>
       ); })() : null}
+    </section>
       {remote && (!following || unread > 0) ? (
         <button
           className="dsh-invest-executor-session-chat-new-events"
@@ -1569,9 +1571,12 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
             if (node !== null) node.scrollTop = node.scrollHeight;
           }}
         >
-          {unread > 0 ? t('executor.chat.newEvents', { count: unread }) : t('executor.chat.toBottom')}
+          <span className="dsh-invest-executor-session-chat-new-events-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+          </span>
+          <span>{unread > 0 ? t('executor.chat.newEvents', { count: unread }) : t('executor.chat.toBottom')}</span>
         </button>
       ) : null}
-    </section>
+    </div>
   );
 }

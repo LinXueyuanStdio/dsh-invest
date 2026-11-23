@@ -52,3 +52,17 @@ it('keeps the session page and shows an inline error when a decision fails', asy
   expect(page.text()).not.toContain('执行会话读取失败');
   vi.unstubAllGlobals();
 });
+
+it('keeps the dock collapsed state and tab across top-tab switches', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(view), { status: 200, headers: { 'content-type': 'application/json' } })));
+  const page = mount(<ExecutorSessionPage executorSessionId="es_1" t={translatorFor('zh')} />);
+  await flush(async () => { await Promise.resolve(); });
+  await flush(() => { (page.query('[data-dock-fold]') as HTMLButtonElement).click(); });
+  await flush(() => { (page.query('[data-dock-tab="positions"]') as HTMLButtonElement).click(); });
+  await flush(() => { (page.query('[data-dock-fold]') as HTMLButtonElement).click(); });
+  expect(page.query('[data-dock]')?.getAttribute('data-collapsed')).toBe('true');
+  await flush(() => { (page.query('[data-view-tab="trade"]') as HTMLButtonElement).click(); });
+  expect(page.query('[data-dock]')?.getAttribute('data-collapsed')).toBe('true');
+  expect(page.query('[data-dock-tab="positions"]')?.getAttribute('aria-selected')).toBe('true');
+  vi.unstubAllGlobals();
+});

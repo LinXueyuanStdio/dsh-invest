@@ -91,6 +91,10 @@ it('scopes every selector, uses container queries, and injects once', () => {
   expect(seatRule).toContain('bottom: 0');
   const newEventsRule = /\.dsh-invest-executor-session-chat-new-events \{[^}]*\}/.exec(SESSION_UI_CSS)?.[0] ?? '';
   expect(newEventsRule).toContain('var(--ex-composer-height');
+  expect(newEventsRule).toContain('position: absolute');
+  expect(newEventsRule).toContain('right: 18px');
+  expect(newEventsRule).toContain('display: flex');
+  expect(newEventsRule).toContain('+ 6px');
   expect(SESSION_UI_CSS).toContain('.dsh-invest-executor-session-stage {');
   ensureSessionUiStyles(document);
   ensureSessionUiStyles(document);

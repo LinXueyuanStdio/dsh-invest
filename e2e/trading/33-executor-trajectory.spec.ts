@@ -172,10 +172,10 @@ test.describe('US-EXEC-TRAJECTORY 轨迹 tab 的诊断内容', () => {
     ]);
     expect(moreBox.left - lastTabBox.right).toBeLessThan(20);
 
-    // 折叠的 composer 在切换视图页签时自动展开（并保留视差过渡）。
+    // 折叠的 composer 在切换视图页签时保持用户状态，不自动展开。
     await expect(shell.locator('[data-dock]')).toHaveAttribute('data-collapsed', 'true');
     await shell.locator('[data-view-tab="trajectory"]').click();
-    await expect(shell.locator('[data-dock]')).toHaveAttribute('data-collapsed', 'false');
+    await expect(shell.locator('[data-dock]')).toHaveAttribute('data-collapsed', 'true');
     expect(await shell.locator('.dsh-invest-executor-session-dock-inner').evaluate((element) => getComputedStyle(element).transitionProperty)).toContain('transform');
     const trajectory = shell.locator('[data-trajectory]');
     await expect(trajectory).toBeVisible({ timeout: 20_000 });
