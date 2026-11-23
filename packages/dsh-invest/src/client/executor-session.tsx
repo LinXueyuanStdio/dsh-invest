@@ -37,6 +37,7 @@ export interface ExecutorSessionSurfaceProps {
   onDownloadPositions?(): void;
   onOpenAgentSession?(): void;
   loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
+  subscribeBook?: (venue: string, instrument: string, onLevels: (levels: readonly import('dsh-invest-executor-ticket').OrderBookLevel[]) => void) => () => void;
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onBrowsePlugins?(): void;
   onCreatePlugin?(): void;

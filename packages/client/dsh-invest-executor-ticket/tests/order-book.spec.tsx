@@ -1,10 +1,11 @@
+import { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { OrderBook, TICKET_CSS, ensureTicketStyles, type OrderBookLevel } from '../src/index.ts';
 import { Ticket } from '../src/Ticket.tsx';
 import { createTicketModel } from '../src/model.ts';
 import { createTicketDraft } from '../src/call.ts';
-import { actionView } from './helpers.ts';
+import { actionView, mount } from './helpers.ts';
 
 function tenLevels(): OrderBookLevel[] {
   const ask = Array.from({ length: 5 }, (_, i) => ({ price: `${68425 + i}.0`, qty: `${0.1 + i / 100}`, side: 'ask' as const }));
@@ -38,6 +39,37 @@ it('never invents a price for an empty book', () => {
   expect(html).not.toMatch(/\d+\.\d{2}/);
 });
 
+it('keeps the last book across remounts so it never flashes empty during the refetch', async () => {
+  const model = createTicketModel(actionView({ kind: 'perp', capabilities: { instruments: [{ symbol: 'CACHEUSDT' }] } }));
+  const draft = createTicketDraft(model);
+  const loadBook = vi.fn(async () => tenLevels());
+  const first = mount(<Ticket model={model} draft={draft} loadBook={loadBook} onChange={() => {}} onSubmit={() => {}} />);
+  await act(async () => { await Promise.resolve(); });
+  expect(first.query('[data-ticket-book]')).not.toBeNull();
+  expect(loadBook).toHaveBeenCalledTimes(1);
+  first.unmount();
+
+  // 重挂时 loader 还没有结果;缓存里的盘口应立即渲染,而不是先空白再出现。
+  const second = mount(<Ticket model={model} draft={draft} loadBook={() => new Promise(() => {})} onChange={() => {}} onSubmit={() => {}} />);
+  expect(second.query('[data-ticket-book]')).not.toBeNull();
+  second.unmount();
+});
+
+it('does not refetch when only the loader identity changes', async () => {
+  const model = createTicketModel(actionView({ kind: 'perp', capabilities: { instruments: [{ symbol: 'STABLEUSDT' }] } }));
+  const draft = createTicketDraft(model);
+  const first = vi.fn(async () => tenLevels());
+  const second = vi.fn(async () => tenLevels());
+  const view = mount(<Ticket model={model} draft={draft} loadBook={first} onChange={() => {}} onSubmit={() => {}} />);
+  await act(async () => { await Promise.resolve(); });
+  expect(first).toHaveBeenCalledTimes(1);
+  view.rerender(<Ticket model={model} draft={draft} loadBook={second} onChange={() => {}} onSubmit={() => {}} />);
+  await act(async () => { await Promise.resolve(); });
+  expect(second).not.toHaveBeenCalled();
+  expect(view.query('[data-ticket-book]')).not.toBeNull();
+  view.unmount();
+});
+
 it('places the book after the submit block in DOM order', () => {
   const model = createTicketModel(actionView({ kind: 'perp' }));
   const html = renderToStaticMarkup(
@@ -61,4 +93,22 @@ it('scopes every selector and injects the stylesheet once', () => {
   ensureTicketStyles(document);
   ensureTicketStyles(document);
   expect(document.querySelectorAll('style[data-dsh-invest-executor="ticket"]')).toHaveLength(1);
+});
+
+it('applies streamed depth updates without a reload and unsubscribes', async () => {
+  const model = createTicketModel(actionView({ kind: 'perp', capabilities: { instruments: [{ symbol: 'STREAMUSDT' }] } }));
+  const draft = createTicketDraft(model);
+  let push: ((levels: readonly OrderBookLevel[]) => void) | undefined;
+  const off = vi.fn();
+  const subscribeBook = vi.fn((_venue: string, _instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => {
+    push = onLevels;
+    return off;
+  });
+  const view = mount(<Ticket model={model} draft={draft} subscribeBook={subscribeBook} onChange={() => {}} onSubmit={() => {}} />);
+  await act(async () => { await Promise.resolve(); });
+  expect(subscribeBook).toHaveBeenCalledWith('binance', 'STREAMUSDT', expect.any(Function));
+  act(() => push!(tenLevels()));
+  expect(view.query('[data-ticket-book]')?.textContent).toContain('68,425.0');
+  view.unmount();
+  expect(off).toHaveBeenCalledTimes(1);
 });

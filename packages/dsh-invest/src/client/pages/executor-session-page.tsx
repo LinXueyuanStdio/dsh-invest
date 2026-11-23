@@ -35,11 +35,12 @@ export interface ExecutorSessionPageParams {
  * @param props - 页面栈的渲染入参；`params` 见 {@link ExecutorSessionPageParams}。
  * @returns 执行会话正文；返回键由 surface 标题行画。
  */
-export function ExecutorSessionPageView({ params, back, t }: PageRenderProps<ExecutorSessionPageParams>): ReactElement {
+export function ExecutorSessionPageView({ params, back, t, locale }: PageRenderProps<ExecutorSessionPageParams>): ReactElement {
   return createElement(ExecutorSessionBoundary, null, createElement(ExecutorSessionPage, {
     executorSessionId: params.executorSessionId,
     onBack: back,
     t,
+    ...(locale === undefined ? {} : { locale }),
   }));
 }
 

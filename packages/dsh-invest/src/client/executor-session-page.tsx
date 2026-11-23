@@ -1,4 +1,5 @@
 import type { ActionCall, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { OrderBookLevel } from 'dsh-invest-executor-ticket';
 import { ChevronUp, Clock, TrendingUp } from 'lucide-react';
 import { createConversationController, createJournalWindow, createSessionUiState, reduceSessionUi, type ApprovalDecisionError, type SessionUiAction, type SessionUiState, type TradeAccountStat } from 'dsh-invest-executor-session-ui';
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
@@ -7,7 +8,8 @@ import { ExecutorSessionEquityChart } from './components/session-equity-chart.ts
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
 import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
-import { loadDepthLevels } from './executor-depth.ts';
+import { loadDepthLevels, subscribeDepthLevels } from './executor-depth.ts';
+import { sharedDetailStream } from './detail-stream.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 import { withSessionHeader } from './session.ts';
 
@@ -27,6 +29,8 @@ export interface ExecutorSessionPageProps {
   onBack?(): void;
   /** 标的搜索弹窗的文案；缺省用字典回退（英文）。 */
   readonly t?: Translate;
+  /** 盘口 WS 的 locale；页面栈会传入，局部用法缺省 zh。 */
+  readonly locale?: 'zh' | 'en';
 }
 
 /**
@@ -79,7 +83,7 @@ function ExecutorSessionLoading({ t, onBack }: { readonly t: Translate; readonly
   );
 }
 
-export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSessionPageProps): ReactElement {
+export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: ExecutorSessionPageProps): ReactElement {
   /* 下面这三条文案是页面外壳的；正文的 t 由 SessionShell 再收一次并下传。 */
   const translate = t ?? fallbackTranslate;
   const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
@@ -389,6 +393,8 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
       .finally(() => setBusy(false));
   };
   const loadBook = (venue: string, instrument: string) => loadDepthLevels(fetch, venue, instrument);
+  const subscribeBook = (venue: string, instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void): (() => void) =>
+    subscribeDepthLevels(sharedDetailStream(), venue, instrument, locale ?? 'zh', onLevels);
   const pickSymbol = (venue: string, current: string, kind: string): Promise<string | undefined> =>
     openSymbolPicker({ venue, current, kind, t: t ?? fallbackTranslate });
   const onBrowsePlugins = (): void => { openPluginList(); };
@@ -409,7 +415,7 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
       {...(equityUnsupported ? { unsupported: true } : {})}
       {...(equityError === undefined ? {} : { error: equityError })}
       onRetry={() => { setEquityAttempt((value) => value + 1); }}
-    />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
+    />} foldIcon={FoldChevron} footIcons={FOOT_ICONS} approvalError={approvalError} onDecideApproval={onDecideApproval} onApprovalPolicy={onApprovalPolicy} onPause={view.status === 'running' || view.status === 'paused' ? () => control(view.status === 'paused' ? 'resume' : 'pause') : undefined} onStop={view.status === 'stopped' || view.status === 'failed' ? undefined : () => control('stop')} onSubmitTicket={onSubmitTicket} busy={busy} now={() => Date.now()} loadBook={loadBook} subscribeBook={subscribeBook} pickSymbol={pickSymbol} onBrowsePlugins={onBrowsePlugins} onCreatePlugin={onCreatePlugin} />
     </div>
   );
 }

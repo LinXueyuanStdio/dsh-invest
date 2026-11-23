@@ -45,6 +45,8 @@ export interface SessionShellProps {
   /** 页面栈里的返回键；局部视图（底页/面板）不传。 */
   onBack?(): void;
   loadBook?: (venue: string, instrument: string) => Promise<readonly import('dsh-invest-executor-ticket').OrderBookLevel[]>;
+  /** 盘口推送；首屏仍由 loadBook，后续更新走订阅（与图表详情面板同一条 WS）。 */
+  subscribeBook?: (venue: string, instrument: string, onLevels: (levels: readonly import('dsh-invest-executor-ticket').OrderBookLevel[]) => void) => () => void;
   /** 标的搜索入口；缺席时票据保留原生 select。 */
   pickSymbol?(venue: string, current: string, kind: string): Promise<string | undefined>;
   onApprovalPolicy?(actionId: string, policy: ApprovalPolicy): void | Promise<void>;
@@ -96,6 +98,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
     view,
     ui,
     loadBook: props.loadBook,
+    ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),
     ...(props.pickSymbol === undefined ? {} : { pickSymbol: props.pickSymbol }),
     ticketSeed,
     onPositionAction,

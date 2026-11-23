@@ -1,10 +1,22 @@
 import type { ActionCall } from 'dsh-invest-executor-api';
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { LOCAL_TRANSLATE, numberLocale, type Translate } from './i18n.ts';
 import { createTicketDraft, ticketActionCall, type TicketDraft } from './call.ts';
 import type { TicketModel } from './model.ts';
 import { validateTicket, type TicketInput } from './validate.ts';
 import { OrderBook, type OrderBookLevel } from './OrderBook.tsx';
+
+/** 盘口按 plugin + instrument 缓存:重挂/切回时先显示旧快照,再由刷新结果替换,避免空白一帧。 */
+const BOOK_CACHE_LIMIT = 32;
+const BOOK_CACHE = new Map<string, readonly OrderBookLevel[]>();
+
+function rememberBook(key: string, levels: readonly OrderBookLevel[]): void {
+  BOOK_CACHE.delete(key);
+  BOOK_CACHE.set(key, levels);
+  if (BOOK_CACHE.size <= BOOK_CACHE_LIMIT) return;
+  const oldest = BOOK_CACHE.keys().next().value;
+  if (oldest !== undefined) BOOK_CACHE.delete(oldest);
+}
 
 export interface TicketProps {
   readonly t?: Translate;
@@ -16,6 +28,8 @@ export interface TicketProps {
   onSubmit(call: ActionCall): void;
   readonly newActionId?: () => string;
   readonly loadBook?: (venue: string, instrument: string) => Promise<readonly OrderBookLevel[]>;
+  /** 盘口推送：首屏仍由 `loadBook` 的 HTTP 快照负责，后续更新走这条订阅（通常是一条 WS）。 */
+  readonly subscribeBook?: (venue: string, instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void) => () => void;
   /** 本会话当前仓位（同标的）；只用于摘要，不参与下单校验。 */
   readonly position?: { readonly qty: string; readonly instrument: string };
   /**
@@ -107,18 +121,53 @@ function unitOf(t: Translate, model: TicketModel, instrument: string): string {
 
 export function Ticket(props: TicketProps): ReactElement {
   const { t = LOCAL_TRANSLATE, model, draft, disabled, onChange, onSubmit } = props;
-  const [loadedBook, setLoadedBook] = useState<readonly OrderBookLevel[] | undefined>(undefined);
+  const [loadedBook, setLoadedBook] = useState<{ readonly key: string; readonly levels: readonly OrderBookLevel[] } | undefined>(undefined);
   const [touched, setTouched] = useState(false);
   const [picking, setPicking] = useState(false);
+  const bookKey = `${model.pluginId}:${draft.instrument}`;
+  /*
+   * loader 的引用每次父级渲染都会变。若把它放进 effect 依赖，页面每次轮询都会
+   * 重新拉盘口，失败/空结果时盘口闪一下。这里只按 instrument 变化重拉。
+   */
+  const loadBookRef = useRef(props.loadBook);
+  const subscribeBookRef = useRef(props.subscribeBook);
+  const hasLoader = props.loadBook !== undefined;
+  const hasSubscriber = props.subscribeBook !== undefined;
+  useEffect(() => { loadBookRef.current = props.loadBook; }, [props.loadBook]);
+  useEffect(() => { subscribeBookRef.current = props.subscribeBook; }, [props.subscribeBook]);
   useEffect(() => {
-    if (props.loadBook === undefined || draft.instrument === '') { setLoadedBook(undefined); return; }
+    const loader = loadBookRef.current;
+    if (loader === undefined || draft.instrument === '') { setLoadedBook(undefined); return; }
     let alive = true;
-    void props.loadBook(model.pluginId, draft.instrument)
-      .then((levels) => { if (alive) setLoadedBook(levels); })
-      .catch(() => { if (alive) setLoadedBook([]); });
+    void loader(model.pluginId, draft.instrument)
+      .then((levels) => {
+        if (!alive) return;
+        rememberBook(bookKey, levels);
+        setLoadedBook({ key: bookKey, levels });
+      })
+      .catch(() => { if (alive) setLoadedBook({ key: bookKey, levels: [] }); });
     return () => { alive = false; };
-  }, [draft.instrument, model.pluginId, props.loadBook]);
-  const book = loadedBook ?? props.book;
+  }, [bookKey, model.pluginId, draft.instrument, hasLoader]);
+  /*
+   * 盘口的后续更新走调用方给的订阅（核心接的是 /dsh-invest/detail/ws 的 depth
+   * section，和图表 tab 的详情面板同一条 WS）。HTTP loader 只负责首屏与断线兜底，
+   * 这里不轮询；订阅函数身份变化不重建订阅，避免页面每次视图刷新都退订重连。
+   */
+  useEffect(() => {
+    const subscribe = subscribeBookRef.current;
+    if (subscribe === undefined || draft.instrument === '') return undefined;
+    let alive = true;
+    const off = subscribe(model.pluginId, draft.instrument, (levels) => {
+      if (!alive) return;
+      rememberBook(bookKey, levels);
+      setLoadedBook({ key: bookKey, levels });
+    });
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [bookKey, model.pluginId, draft.instrument, hasSubscriber]);
+  const book = (loadedBook?.key === bookKey ? loadedBook.levels : undefined) ?? BOOK_CACHE.get(bookKey) ?? props.book;
   const input: TicketInput = {
     instrument: draft.instrument,
     side: draft.side,
