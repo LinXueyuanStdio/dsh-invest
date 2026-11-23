@@ -1806,6 +1806,7 @@ export const SESSION_UI_CSS = `
 .dsh-invest-executor-session-foot-dialog-grid { display: grid; grid-template-columns: auto 1fr; gap: 5px 18px; margin: 0; }
 .dsh-invest-executor-session-foot-dialog-grid dt { color: var(--ex-dim); font-size: 10px; }
 .dsh-invest-executor-session-foot-dialog-grid dd { margin: 0; color: var(--ex-text); font-variant-numeric: tabular-nums; text-align: right; }
+.dsh-invest-executor-session-foot-dialog-grid dd.dsh-invest-executor-session-foot-dialog-long { text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dsh-invest-executor-session-foot-dialog-list { display: grid; gap: 3px; }
 .dsh-invest-executor-session-foot-dialog-turn,
 .dsh-invest-executor-session-foot-dialog-account {

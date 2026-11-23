@@ -121,3 +121,7 @@ Approval order info is rendered by the executor's registered `OrderCard` via `Ap
 ## Order card visual system
 
 All provider order cards are rendered through `OrderCardFrame` (side rail, quote block, status stamp, fill progress) in `dsh-invest-executor-ui`; see the 2026-11-23 order-card design spec.
+
+## Footer clock and session stats
+
+The clock display floors the final second and rolls an `every` schedule past a stale `nextAt`, so the chat tick lands at `00:00` and the countdown does not freeze. The detail popup shows the concrete schedule (interval/Cron/RRULE), next tick with remaining, last tick, cause and counters. The turns/steps popup is aggregate-only, following DSH ActivityPill: counts, completed/running turns, average steps, completed and average duration; no per-turn list.

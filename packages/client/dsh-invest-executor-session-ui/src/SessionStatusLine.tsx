@@ -150,14 +150,42 @@ function accountRowsOf(view: ExecutorSessionView, tradeStats: SessionStatusLineP
   });
 }
 
-function countdownOf(clock: ClockView, now: number): number | undefined {
+function scheduleOf(clock: ClockView): NonNullable<ClockView['schedule']> | undefined {
+  if (clock.schedule !== undefined) return clock.schedule;
+  /*
+   * 旧 host 的 ClockView 没有 schedule；只要投影已把 nextAt 推到「上次 tick +
+   * everyMs」，nextAt - lastTickAt 就是这个间隔，footer 仍能本地滚动并把详情
+   * 写成「每 N 秒/分钟」，不必为这一条再重启 host。
+   */
+  if (clock.scheduleKind !== 'every' || clock.nextAt === null || clock.lastTickAt === null) return undefined;
+  const everyMs = clock.nextAt - clock.lastTickAt;
+  return everyMs >= 1_000 ? { kind: 'every', everyMs } : undefined;
+}
+
+function nextTickAt(clock: ClockView, now: number): number | undefined {
   if (clock.status !== 'running' || clock.nextAt === null) return undefined;
-  return Math.max(0, clock.nextAt - now);
+  if (clock.nextAt > now) return clock.nextAt;
+  /*
+   * 本地的 useNow 可能先于下一次 view 快照越过 nextAt：every 调度按已知周期
+   * 往前滚，避免 footer 停在 00:00 直到 SSE 补上新的 nextAt。cron/rrule 无法
+   * 本地求值，只能等下一份视图。
+   */
+  const schedule = scheduleOf(clock);
+  if (schedule?.kind === 'every' && schedule.everyMs > 0) {
+    return clock.nextAt + (Math.floor((now - clock.nextAt) / schedule.everyMs) + 1) * schedule.everyMs;
+  }
+  return clock.nextAt;
+}
+
+function countdownOf(clock: ClockView, now: number): number | undefined {
+  const next = nextTickAt(clock, now);
+  return next === undefined ? undefined : Math.max(0, next - now);
 }
 
 function clockText(ms: number | undefined): string {
   if (ms === undefined) return '—';
-  const total = Math.ceil(ms / 1_000);
+  /* floor：最后不足 1 秒就显示 00:00，避免 chat 的 tick 先于倒计时归零。 */
+  const total = Math.max(0, Math.floor(ms / 1_000));
   const hours = Math.floor(total / 3_600);
   const minutes = Math.floor((total % 3_600) / 60);
   const seconds = total % 60;
@@ -202,11 +230,29 @@ function useNow(now?: () => number): number {
   return value;
 }
 
-function scheduleText(t: Translate, kind: ClockView['scheduleKind']): string {
-  if (kind === 'every') return t('executor.foot.detail.clockEvery');
-  if (kind === 'cron') return t('executor.foot.detail.clockCron');
-  if (kind === 'rrule') return t('executor.foot.detail.clockRrule');
-  return t('executor.foot.detail.clockNone');
+function intervalText(t: Translate, ms: number): string {
+  if (ms % 3_600_000 === 0) return t('executor.foot.detail.intervalHours', { count: ms / 3_600_000 });
+  if (ms % 60_000 === 0) return t('executor.foot.detail.intervalMinutes', { count: ms / 60_000 });
+  return t('executor.foot.detail.intervalSeconds', { count: Math.round(ms / 1_000) });
+}
+
+function scheduleText(t: Translate, clock: ClockView): string {
+  const schedule = scheduleOf(clock);
+  if (schedule === undefined) {
+    if (clock.scheduleKind === 'every') return t('executor.foot.detail.clockEvery');
+    if (clock.scheduleKind === 'cron') return t('executor.foot.detail.clockCron');
+    if (clock.scheduleKind === 'rrule') return t('executor.foot.detail.clockRrule');
+    return t('executor.foot.detail.clockNone');
+  }
+  if (schedule.kind === 'every') return t('executor.foot.detail.scheduleEvery', { interval: intervalText(t, schedule.everyMs) });
+  if (schedule.kind === 'cron') return t('executor.foot.detail.scheduleCron', { expression: schedule.expression, timeZone: schedule.timeZone });
+  return t('executor.foot.detail.scheduleRrule', { rrule: schedule.rrule });
+}
+
+function statusText(t: Translate, status: ClockView['status']): string {
+  if (status === 'running') return t('executor.foot.detail.statusRunning');
+  if (status === 'stopped') return t('executor.foot.detail.statusStopped');
+  return t('executor.foot.detail.statusIdle');
 }
 
 function causeText(t: Translate, cause: ClockView['lastCause']): string {
@@ -311,8 +357,13 @@ export function SessionStatusLine({ t = LOCAL_TRANSLATE, view, tradeStats, now, 
   const clockNow = useNow(now);
   const turns = turnsOf(view);
   const steps = turns.reduce((sum, turn) => sum + turn.steps, 0);
+  const completedTurns = turns.filter((turn) => turn.end !== undefined);
+  const completedDuration = completedTurns.reduce((sum, turn) => sum + Math.max(0, (turn.end ?? turn.start) - turn.start), 0);
+  const averageSteps = turns.length === 0 ? undefined : steps / turns.length;
+  const averageDuration = completedTurns.length === 0 ? undefined : completedDuration / completedTurns.length;
   const totals = totalsOf(view, tradeStats);
   const rows = accountRowsOf(view, tradeStats);
+  const nextTick = nextTickAt(view.clock, clockNow);
   const remaining = countdownOf(view.clock, clockNow);
   const countdown = remaining === undefined ? '—' : clockText(remaining);
   const amount = signedMoney(t, totals.pnl, totals.currency);
@@ -335,17 +386,14 @@ export function SessionStatusLine({ t = LOCAL_TRANSLATE, view, tradeStats, now, 
             {turns.length === 0 ? (
               <p className="dsh-invest-executor-session-foot-dialog-muted">{t('executor.foot.detail.noTurns')}</p>
             ) : (
-              <div className="dsh-invest-executor-session-foot-dialog-list">
-                {turns.map((turn) => (
-                  <div key={turn.turn} className="dsh-invest-executor-session-foot-dialog-turn">
-                    <span className="dsh-invest-executor-session-foot-dialog-turn-name">{t('executor.foot.detail.turn', { turn: turn.turn })}</span>
-                    <span className="dsh-invest-executor-session-foot-dialog-num">{t('executor.foot.detail.steps', { count: turn.steps })}</span>
-                    <span className="dsh-invest-executor-session-foot-dialog-muted">
-                      {turn.end === undefined ? t('executor.foot.detail.open') : t('executor.foot.detail.duration', { duration: formatDuration(turn.end - turn.start) })}
-                    </span>
-                  </div>
-                ))}
-              </div>
+              /* 对齐 DSH ActivityPill（references/deepseek-harness/packages/client/ui-chat/src/client/chat/StatsPills.tsx:251-291）：只给统计，不铺步骤明细。 */
+              <dl className="dsh-invest-executor-session-foot-dialog-grid">
+                <dt>{t('executor.foot.detail.completedTurns')}</dt><dd>{completedTurns.length}</dd>
+                <dt>{t('executor.foot.detail.runningTurns')}</dt><dd>{turns.length - completedTurns.length}</dd>
+                <dt>{t('executor.foot.detail.averageSteps')}</dt><dd>{averageSteps === undefined ? '—' : averageSteps.toFixed(1)}</dd>
+                <dt>{t('executor.foot.detail.totalDuration')}</dt><dd>{formatDuration(completedDuration)}</dd>
+                <dt>{t('executor.foot.detail.averageDuration')}</dt><dd>{formatDuration(averageDuration)}</dd>
+              </dl>
             )}
           </div>
         )}
@@ -360,8 +408,9 @@ export function SessionStatusLine({ t = LOCAL_TRANSLATE, view, tradeStats, now, 
         label={t('executor.foot.clockAria', { time: countdown })}
         panel={(
           <dl className="dsh-invest-executor-session-foot-dialog-grid">
-            <dt>{t('executor.foot.detail.schedule')}</dt><dd>{scheduleText(t, view.clock.scheduleKind)}</dd>
-            <dt>{t('executor.foot.detail.nextAt')}</dt><dd>{formatTime(t, view.clock.nextAt)}</dd>
+            <dt>{t('executor.foot.detail.status')}</dt><dd>{statusText(t, view.clock.status)}</dd>
+            <dt>{t('executor.foot.detail.schedule')}</dt><dd className="dsh-invest-executor-session-foot-dialog-long">{scheduleText(t, view.clock)}</dd>
+            <dt>{t('executor.foot.detail.nextAt')}</dt><dd>{formatTime(t, nextTick ?? view.clock.nextAt)}{remaining === undefined ? '' : ` · ${t('executor.foot.detail.remaining', { time: countdown })}`}</dd>
             <dt>{t('executor.foot.detail.lastAt')}</dt><dd>{formatTime(t, view.clock.lastTickAt)}</dd>
             <dt>{t('executor.foot.detail.cause')}</dt><dd>{causeText(t, view.clock.lastCause)}</dd>
             <dt>{t('executor.foot.detail.bars')}</dt><dd>{view.clock.barCount}</dd>

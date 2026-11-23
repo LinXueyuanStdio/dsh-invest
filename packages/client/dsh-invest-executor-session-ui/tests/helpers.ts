@@ -44,6 +44,7 @@ export function sessionView(): ExecutorSessionView {
     executorSessionId: 'es_1', asOfSeq: 2, status: 'running', title: '多市场组合',
     clock: {
       status: 'running', scheduleKind: 'every',
+      schedule: { kind: 'every', everyMs: 60_000 },
       nextAt: 60_000, lastTickAt: 2, lastCause: 'schedule',
       coalescedCount: 0, barCount: 0,
     },
