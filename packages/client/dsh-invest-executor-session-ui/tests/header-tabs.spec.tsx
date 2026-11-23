@@ -1,8 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import { AccountFilter, SessionHeader } from '../src/SessionHeader.tsx';
+import { SessionHeader } from '../src/SessionHeader.tsx';
 import { ViewTabs } from '../src/ViewTabs.tsx';
-import { createSessionUiState } from '../src/state.ts';
 import { account, flush, mount, sessionView } from './helpers.ts';
 
 it('renders five tabs without counts and keeps the chat text separate from the chevron', async () => {
@@ -42,15 +41,14 @@ it('renders five tabs without counts and keeps the chat text separate from the c
 });
 
 it('copies a digest and downloads the current view', async () => {
-  const writeText = vi.fn(async () => {});
+  const writeText = vi.fn(async (_text: string) => {});
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   const createObjectURL = vi.fn(() => 'blob:preview');
   const revokeObjectURL = vi.fn();
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL });
   const view = sessionView();
-  const ui = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), accountIds: view.accounts.map((a) => a.accountId) });
-  const header = mount(<SessionHeader view={view} ui={ui} onUi={() => {}} />);
+  const header = mount(<SessionHeader view={view} />);
   await flush(() => { (header.query('[data-header-action="copy"]') as HTMLButtonElement).click(); });
   expect(writeText).toHaveBeenCalledTimes(1);
   expect(String(writeText.mock.calls[0]![0])).toContain('多市场组合');
@@ -62,24 +60,14 @@ it('copies a digest and downloads the current view', async () => {
   header.unmount();
 });
 
-it('filters accounts without touching the executor selection', async () => {
-  const onToggle = vi.fn();
-  const view = mount(<AccountFilter accounts={[account('a1'), account('a2')]} selected={['a1']} onToggle={onToggle} onAll={() => {}} />);
-  expect(view.text()).toContain('1 个账户');
-  await flush(() => { (view.query('[data-account-filter]') as HTMLButtonElement).click(); });
-  expect(view.query('[data-account-menu]')).not.toBeNull();
-  await flush(() => { (view.query('[data-account-toggle="a2"]') as HTMLInputElement).click(); });
-  expect(onToggle).toHaveBeenCalledWith('a2');
-  expect(renderToStaticMarkup(<AccountFilter accounts={[]} selected={[]} onToggle={() => {}} onAll={() => {}} />)).toContain('暂无账户');
-});
-
 it('renders the title, accounts, and a status badge without a session summary line', () => {
   const view = sessionView();
-  const ui = createSessionUiState({ executorIds: view.executors.map((e) => e.executorId), accountIds: view.accounts.map((a) => a.accountId) });
-  const html = renderToStaticMarkup(<SessionHeader view={view} ui={ui} onUi={() => {}} />);
+  const html = renderToStaticMarkup(<SessionHeader view={view} />);
   expect(html).toContain('多市场组合');
-  expect(html).toContain('已连接到当前会话');
-  expect(html).toContain('data-account-filter');
+  expect(html).toContain('未绑定');
+  expect(html).not.toContain('运行中');
+  expect(html).not.toContain('data-session-agent-link');
+  expect(html).not.toContain('data-account-filter');
   expect(html).toContain('data-header-action="copy"');
   expect(html).toContain('data-header-action="download"');
   expect(html).toContain('<h1');
@@ -95,12 +83,35 @@ it('opens the linked agent session from the status badge', async () => {
   const tree = mount(
     <SessionHeader
       view={linked}
-      ui={createSessionUiState({ executorIds: linked.executors.map((entry) => entry.executorId), accountIds: linked.accounts.map((entry) => entry.accountId) })}
-      onUi={() => {}}
       onOpenAgentSession={onOpenAgentSession}
     />,
   );
+  expect(tree.query('[data-session-agent-link]')?.textContent).toContain('已连接');
   await flush(() => { (tree.query('[data-session-agent-link]') as HTMLButtonElement).click(); });
   expect(onOpenAgentSession).toHaveBeenCalledTimes(1);
   tree.unmount();
+});
+
+it('does not make broken or unlinked status clickable', () => {
+  const view = sessionView();
+  for (const [status, text] of [
+    ['broken', '已断开'],
+    ['unlinked', '未绑定'],
+  ] as const) {
+    const linked = { ...view, link: { status, ...(status === 'broken' ? { sessionId: 'agent-1' } : {}) } };
+    const html = renderToStaticMarkup(<SessionHeader view={linked} onOpenAgentSession={() => {}} />);
+    expect(html).toContain(text);
+    expect(html).not.toContain('data-session-agent-link');
+  }
+});
+
+it('keeps the linked status button pointer affordance and icon', () => {
+  const view = sessionView();
+  const linked = { ...view, status: 'paused' as const, link: { status: 'linked' as const, sessionId: 'agent-1' } };
+  const html = renderToStaticMarkup(<SessionHeader view={linked} onOpenAgentSession={() => {}} />);
+  expect(html).toContain('已连接');
+  expect(html).not.toContain('已暂停');
+  expect(html).toContain('dsh-invest-executor-session-status-link');
+  expect(html).toContain('data-session-agent-link="agent-1"');
+  expect(html).toContain('<svg');
 });

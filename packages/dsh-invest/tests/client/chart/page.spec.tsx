@@ -22,6 +22,7 @@ vi.mock('../../../src/client/chart/vela-controller.ts', () => import('./fake-vel
 
 import { ChartPage } from '../../../src/client/components/chart-page.tsx';
 import { createHostProvider } from '../../../src/client/chart/host-provider.ts';
+import { setCurrentInvestService } from '../../../src/client/invest/current.ts';
 import { OPEN_CHART_SETTINGS_EVENT, OPEN_LAYOUT_EVENT, OPEN_TRADING_SETTINGS_EVENT } from '../../../src/client/chart/extensions.ts';
 import type { WorkspaceInfo } from '../../../src/client/chart/controller.ts';
 import { currentVelaExtensionsBridge } from '../../../src/client/chart/extensions.ts';
@@ -1078,9 +1079,28 @@ describe('设置对话框:打开、读取失败与保存', () => {
   afterEach(() => {
     // 失败用例可能留下一个 portal。
     document.body.innerHTML = '';
+    setCurrentInvestService(undefined);
   });
 
   it('点齿轮打开对话框;Esc 关闭', async () => {
+    /*
+     * 关于页的更新面现在挂在 `ctx.invest.update` 上（`apply` 建好再写进当前服务），
+     * 不再随壳下发；单挂 ChartPage 的测试要自己把它放进去。
+     */
+    let notify = (): void => {};
+    let snapshot: import('../../../src/client/update/types.ts').InvestUpdateState = { phase: 'idle', allowed: true };
+    setCurrentInvestService({
+      update: {
+        subscribe(listener: () => void) { notify = listener; return () => { notify = (): void => {}; }; },
+        getSnapshot: () => snapshot,
+        async check() { snapshot = { phase: 'error', failure: 'boom', allowed: true }; notify(); },
+        async start() {},
+        dismiss() {},
+        setAllowed() {},
+        dispose() {},
+      },
+      providerConfigPanels: { list: () => [] },
+    } as never);
     mountTestShell([okDocument(DEFAULT_CHART_DOCUMENT)]);
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();

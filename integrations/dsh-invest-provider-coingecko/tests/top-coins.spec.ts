@@ -22,7 +22,12 @@ import {
   parseTopCoins,
 } from '../src/host/datasets.ts';
 import { API_KEY_HEADER } from '../src/shared/descriptor.ts';
-import { GLOBAL_STATS_DATASET, TOP_COINS_DATASET, type TopCoinsPayload } from '../src/shared/top-coins.ts';
+import {
+  GLOBAL_STATS_DATASET,
+  TOP_COINS_DATASET,
+  type GlobalStatsPayload,
+  type TopCoinsPayload,
+} from '../src/shared/top-coins.ts';
 import { fixedAuth } from './helpers.ts';
 
 const KEY = 'cg-demo-key-should-never-leak';
@@ -362,7 +367,7 @@ describe('全球总览', () => {
       },
     }));
     const [, stats] = coingeckoDatasets({ fetch: okPort.port.fetchJson });
-    const payload = await stats!.read(readOf(okPort.port));
+    const payload = await stats!.read(readOf(okPort.port)) as GlobalStatsPayload;
     expect(payload.totalMarketCapUsd).toBe(1);
     expect(okPort.calls[0]!.url).toContain('/api/v3/global');
 

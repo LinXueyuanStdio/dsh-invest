@@ -9,7 +9,7 @@
  */
 
 import { createElement } from 'react';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { TradingWorkspacePage } from '../../src/client/components/trading-workspace-page.tsx';
 import { ALL_DICT_ZH, DICT_EN, DICT_ZH, fallbackTranslate, interpolate, pluralKey } from '../../src/client/i18n.ts';
 import { DICT_EN as ACTION_EN, DICT_ZH as ACTION_ZH } from 'dsh-invest-executor-action-ui';
@@ -18,6 +18,8 @@ import { DICT_EN as TICKET_EN, DICT_ZH as TICKET_ZH } from 'dsh-invest-executor-
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import { flush, mount } from './helpers/kit.ts';
 import { TestLocale } from './helpers/harness.ts';
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 /** 抽出一段模板里的占位符名。 */
 function placeholders(template: string): string[] {
@@ -155,6 +157,14 @@ describe('本地回退与 harness 的 translate 给出同样的结果', () => {
 
 describe('交易页用真字典渲染', () => {
   test('DICT_EN:列表、详情与 Executor Session 页正文都不出现原始 key', async () => {
+    /*
+     * 详情页的 Runs 表只认 session.v1.jsonl：把这条会话投影回去，才能走到
+     * Executor Session 页（否则点击目标根本不存在）。
+     */
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => [{ executorSessionId: 'r1', status: 'running', createdAt: 2, strategyId: 'main', title: 'Executor Session 1' }],
+    } as unknown as Response)));
     const view = mount(createElement(TradingWorkspacePage, { t: translate(DICT_EN), api: tradingApi(), locale: 'en' }));
     await flush(() => {});
     expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();

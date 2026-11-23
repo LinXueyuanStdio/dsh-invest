@@ -52,7 +52,7 @@ describe('investLakeVenues 临时兼容层', () => {
     const bars = fakeBars('binance', ['spot']);
     const volumeOf = vi.fn(async () => 1);
     const calendar = { timezone: 'UTC', sessions: [{ open: '00:00', close: '24:00' }], holidays: [] };
-    service.registerMany(() => [{
+    service.registerMany?.(() => [{
       id: 'binance',
       marketTypes: ['spot'],
       kinds: ['trade'],
@@ -64,10 +64,7 @@ describe('investLakeVenues 临时兼容层', () => {
     } as unknown as VenueDriver]);
 
     const driver = registry.get('binance', 'spot');
-    expect(driver?.volumeOf).toBe(volumeOf);
-    expect(driver?.calendar).toEqual(calendar);
-    expect(driver?.timeframes).toEqual(['1d']);
-    expect(driver?.label).toBe('Binance Spot');
+    expect(driver).toMatchObject({ volumeOf, calendar, timeframes: ['1d'], label: 'Binance Spot' });
   });
 
   it('list() 映射回 BarSource[]', () => {

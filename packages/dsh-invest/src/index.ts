@@ -78,6 +78,7 @@ import {
 } from './host/channel/server.ts';
 import type { CommitResult, DocumentStore, LoadResult } from './host/document/index.ts';
 import { createIndicatorEngineRegistry } from './shared/indicator/registry.ts';
+import { FeedError } from './host/feed/index.ts';
 import type { FeedErrorCode, HostFeed } from './host/feed/index.ts';
 import { handleBarsRoute } from './host/feed/route.ts';
 import { createCatalogIndex } from './host/catalog/index.ts';
@@ -87,6 +88,8 @@ import { trafficTotal } from './host/feed/meter.ts';
 import { createInvestDirectory, type InvestDirectory } from './host/invest/directory.ts';
 import { provideInvest } from './host/invest/index.ts';
 import { createInvestHub, type InvestHub } from './host/invest/hub/index.ts';
+import { composeStreamFacets } from './host/invest/hub/compose.ts';
+import { createDepthStreamFacet } from './host/invest/depth-stream.ts';
 import { createHubStreamChannel } from './host/invest/hub/stream-channel.ts';
 import { createDatasetHub } from './host/invest/datasets/hub.ts';
 import { createDatasetReader } from './host/invest/datasets/read.ts';
@@ -111,7 +114,7 @@ import { createVenueRegistry } from './host/lake/venues/registry.ts';
 import { createLakeVenueService, type InvestLakeVenues } from './host/lake/venues/service.ts';
 import type { ManifestLakeFactory } from './host/invest/lake.ts';
 import type { ConnectionSocket } from './shared/invest/stream.ts';
-import type { EgressPort } from './shared/invest/manifest.ts';
+import type { EgressPort, StreamFacet } from './shared/invest/manifest.ts';
 import { createLakeReader } from './host/lake/venues/reader.ts';
 import { handleLakeRoute, type LakeRouteDeps } from './host/lake/routes.ts';
 import { parseSeriesId } from './host/lake/paths.ts';
@@ -151,7 +154,7 @@ import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
 import { createLiveRegistry } from './host/feed/live-registry.ts';
 import { DETAIL_STREAM_PATH } from './shared/detail-stream.ts';
-import type { DetailConnect, DetailProviderInfo } from './shared/detail.ts';
+import type { DetailConnect, DetailProviderInfo, DepthSnapshot } from './shared/detail.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { paperLakeSymbolOf } from './host/trading/paper-symbol.ts';
 import { handleTradingRoute } from './host/trading/routes.ts';
@@ -169,6 +172,7 @@ import { createExecutorBridge } from 'dsh-invest-executor-bridge';
 import { createJsonlExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence-jsonl';
 import { createExecutorSessionService, executorSessionRecordOf, type ExecutorSessionService } from './host/trading/executor-session-service.ts';
 import { createExecutorSessionMarket, type ExecutorSessionMarket } from './host/trading/executor-session-market.ts';
+import { shouldWakeOnSubmit } from './host/trading/executor-session-runtime.ts';
 import { kindOfExecutorId } from './host/trading/execution-kind.ts';
 import { DEFAULT_CLOCK_EVERY_MS, type ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
 import { projectExecutorSession } from 'dsh-invest-executor-session-projection';
@@ -414,7 +418,7 @@ export type {
 export type { InvestErrorCode } from './shared/invest/errors.ts';
 export type {
   ConnectionDriver, ConnectionInit, ConnectionSocket, StreamChannel,
-  StreamFrame, StreamSpec, StreamState,
+  StreamFrame, StreamSpec, StreamState, StreamTicker, StreamTrade,
 } from './shared/invest/stream.ts';
 export type { StreamCaps, StreamFacet } from './shared/invest/manifest.ts';
 
@@ -2876,8 +2880,22 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    * 出站 HTTP 端口暂时只给 Hub 的切面兜底；Binance 的 driver 走 openSocket。
    */
   let openHubSocket: ((url: string, opts?: { readonly workspace?: string }) => Promise<ConnectionSocket>) | undefined;
+  /*
+   * 盘口切面在 `detailService` 之后才建（它要用 detail 的读/推），但 Hub 的
+   * `streamOf` 必须在 apply 期间就能被调用。晚绑定：真正的赋值在 detailService
+   * 建好之后；在那之前订阅不可能发生（服务在 apply 返回后才开始收请求）。
+   */
+  let depthStreamFacet: StreamFacet | undefined;
+  /** 设置运行时晚于 Hub 建；订阅发生在 apply 返回之后，所以可以晚绑定。 */
+  let hubProxyFor: ((workspace?: string) => Promise<string | undefined>) | undefined;
   const investHub = createInvestHub({
-    streamOf: (venue) => investRuntime.streamOf(venue),
+    proxyFor: (workspace) => hubProxyFor?.(workspace) ?? Promise.resolve(undefined),
+    streamOf: (venue) => {
+      const primary = investRuntime.streamOf(venue);
+      if (primary === undefined) return depthStreamFacet;
+      if (depthStreamFacet === undefined || primary.caps.channels.includes('orderbook')) return primary;
+      return composeStreamFacets(primary, depthStreamFacet);
+    },
     port: {
       fetchJson: async () => {
         throw new Error('Hub 不提供 HTTP 端口；长连接切面应使用 ConnectionInit.openSocket');
@@ -2976,7 +2994,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       sceneStats.dispose();
     };
   }, 'invest:scene-stats');
-  const manifestLiveFor = (root: string) => createManifestLive({
+  const manifestLiveFor = (root: string, fallback?: LiveBars) => createManifestLive({
     // 盯盘走 Router 的 `open`：与图表/Agent 共用选源、市场身份与错误码，不再自己拼
     // StreamRequest。feed 按工作区懒取，所以 Router 也只能在订阅时建。
     open: async (query, sink, signal) => {
@@ -2994,6 +3012,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       return router.open(query, sink, signal);
     },
     workspace: root,
+    ...(fallback === undefined ? {} : { fallback }),
     warn: (message) => log.warn(`${message}`),
   });
   const hubStream = createHubStreamChannel({
@@ -3381,11 +3400,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       warn: (message) => log.warn(`${message}`),
     });
-    const manifestLive = manifestLiveFor(root);
+    const manifestLive = manifestLiveFor(root, base);
+    /*
+     * 只按 `bars` 通道判断能否走 Hub。盘口的宿主退化切面也会出现在
+     * `streamOf(venue)` 里，但那是 `orderbook` 专用 —— 把「有 stream 切面」当成
+     * 「有 bars 推送」会让没有 bars 的源不再走轮询。
+     */
     const live: LiveBars = {
-      subscribe: (query, onBar) => investRuntime.streamOf(query.venue) === undefined
-        ? base.subscribe(query, onBar)
-        : manifestLive.subscribe(query, onBar),
+      subscribe: (query, onBar) => investRuntime.streamOf(query.venue)?.caps.channels.includes('bars') === true
+        ? manifestLive.subscribe(query, onBar)
+        : base.subscribe(query, onBar),
       transports: () => [...base.transports(), ...manifestLive.transports()],
       stopAll: () => { manifestLive.stopAll(); base.stopAll(); },
     };
@@ -3419,7 +3443,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
        * liveRegistry 只服务没有 stream 切面的源（共享轮询）。两条账本不能互相
        * 复用，否则会把 Hub 订阅降成轮询。
        */
-      const manifest = investRuntime.streamOf(query.venue) !== undefined;
+      const manifest = investRuntime.streamOf(query.venue)?.caps.channels.includes('bars') === true;
       if (manifest) {
         return liveForRoot(root).subscribe(query, onBar);
       }
@@ -4004,7 +4028,12 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       async history(id, request): Promise<ExecutorHistoryPage> {
         return (await executorApiFor(root, id)).history(id, request);
       },
-      async submit(id, call) { return (await executorApiFor(root, id)).submit(id, call); },
+      async submit(id, call) {
+        const result = await (await executorApiFor(root, id)).submit(id, call);
+        // 写操作不该等到下一次定时 tick（默认 5 分钟）才执行；inject 按定义不唤醒 loop。
+        if (result.ok && shouldWakeOnSubmit(call.admission)) executorServiceFor(root).runtime.wake(id);
+        return result;
+      },
       async *eventStream(id, fromSeq) { yield* (await executorApiFor(root, id)).eventStream(id, fromSeq); },
       async *journal(id, fromSeq) { yield* (await executorApiFor(root, id)).journal(id, fromSeq); },
     };
@@ -4262,6 +4291,16 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     diskCacheFor: barsCacheFor,
   });
   settingsRuntime = runtime;
+  const proxyUrlFor = async (hints: WorkspaceHints): Promise<string | undefined> => {
+    try {
+      const current = await runtime.read(hints);
+      return current.proxy.enabled && current.proxy.url.trim() !== '' ? current.proxy.url.trim() : undefined;
+    } catch {
+      // 读不到设置时直连：与 openHubSocket / 详情推送同一条降级。
+      return undefined;
+    }
+  };
+  hubProxyFor = (workspace) => proxyUrlFor(workspace === undefined ? {} : { workspace });
   /*
    * 所有宿主侧读路径（自选报价、脚本动作、盯盘 warmup、服务端轮询回退）都拿这一层：
    * 它是 Router 的 HostFeed 形状门面，`feed.bars/symbols/tickers/...` 都先经
@@ -4397,6 +4436,50 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     // 否则目标交易所的 Key 会跟着 query.venue 漏给同标的的其它详情源。
     credentialsFor: (venue, hints, providerId) => runtime.credentialsFor(hints, providerId.split(':')[0] || venue),
     connect: detailConnect,
+    proxyFor: proxyUrlFor,
+    warn: (message) => log.warn(`${message}`),
+  });
+  /*
+   * 盘口走 Hub：不要求每个 REST provider 自己写轮询驱动（数据切面里不该有定时器，
+   * I-04），而是把已有的 detail depth 读/推投影成 `orderbook` 通道。有原生推送的
+   * provider（Binance 的 depth WS、CCXT Pro 的 watchOrderBook）继续用它；其余按 3s
+   * 回退到 `detail.read`。这样 ccxt/eastmoney/tencent/infoway/longbridge 一处接线
+   * 就全部可用。
+   */
+  depthStreamFacet = createDepthStreamFacet({
+    accepts: ({ venue, ticker }) =>
+      detailRegistry.providers({ venue, ticker })
+        .some((provider) => typeof provider.depth === 'function'),
+    live: (spec, onResult) => detailService.live('depth', {
+      venue: spec.series.venue,
+      ticker: spec.series.symbol,
+      locale: 'zh',
+    }, spec.workspace === undefined ? {} : { workspace: spec.workspace }, (result) => {
+      if (result.ok === true) {
+        onResult({
+          ok: true,
+          data: result.data as DepthSnapshot,
+          asOf: result.asOf,
+          ...(result.stale === true ? { stale: true } : {}),
+        });
+      } else {
+        onResult(result);
+      }
+    }),
+    read: async (spec) => {
+      const response = await detailService.read('depth', {
+        venue: spec.series.venue,
+        ticker: spec.series.symbol,
+        locale: 'zh',
+      }, spec.workspace === undefined ? {} : { workspace: spec.workspace });
+      if (response.ok === true) return response.data as DepthSnapshot;
+      // 永久失败要让适配器停掉轮询；其余保留 undefined，下一拍继续重试。
+      if (response.code === 'not-covered' || response.code === 'bad-args') {
+        throw new FeedError(response.code, response.message);
+      }
+      return undefined;
+    },
+    intervalMs: 3_000,
     warn: (message) => log.warn(`${message}`),
   });
   const detailStreams = createDetailStreams({

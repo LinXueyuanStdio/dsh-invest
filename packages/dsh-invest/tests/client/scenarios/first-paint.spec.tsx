@@ -738,13 +738,13 @@ describe('顶栏换市场要落盘', () => {
     /*
      * `retry()` 走 `setMarket({data: []})`,Vela 会补发一个市场**没变**的
      * `market:changed`。降级启动时页面的市场还是默认文档,这条合成事件若落盘,
-     * 就会把默认的 `BINANCE:BTCUSDT` 写成文档内容。
+     * 就会把默认的 `BINANCE:spot:BTC/USDT` 写成文档内容。
      */
     const server = mountServer();
     const view = mount(createElement(ChartPage, { slug: 'btc-1h', t }));
     await settle();
 
-    await flush(() => { controller().emitMarketChange('BINANCE:BTCUSDT', '60'); });
+    await flush(() => { controller().emitMarketChange(DEFAULT_CHART_DOCUMENT.symbol, DEFAULT_CHART_DOCUMENT.timeframe); });
     await microtasks();
 
     expect(server.commits).toHaveLength(0);
@@ -761,7 +761,7 @@ describe('顶栏换市场要落盘', () => {
 
     // 重试会触发 `setMarket({data: []})` 的合成事件;页面当前市场就是默认文档,
     // 所以它必须被忽略,而不是提交成新版本。
-    await flush(() => { controller().emitMarketChange('BINANCE:BTCUSDT', '60'); });
+    await flush(() => { controller().emitMarketChange(DEFAULT_CHART_DOCUMENT.symbol, DEFAULT_CHART_DOCUMENT.timeframe); });
     await microtasks();
 
     expect(server.commits).toHaveLength(0);

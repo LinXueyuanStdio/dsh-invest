@@ -30,10 +30,10 @@ test('clock/tick is the authority for cause and counts', () => {
   expect(() => assertClockTick({ ...tick, cause: 'restart', barCount: 0 })).not.toThrow();
 });
 
-test('clock/coalesced only reports schedule/bar coalescing', () => {
+test('clock/coalesced reports schedule/bar/manual coalescing', () => {
   const coalesced = { at: 60_000, scheduledAt: 60_000, cause: 'schedule', pendingCount: 1 };
   expect(() => assertClockCoalesced(coalesced)).not.toThrow();
-  expect(() => assertClockCoalesced({ ...coalesced, cause: 'manual' })).toThrow('clock');
+  expect(() => assertClockCoalesced({ ...coalesced, cause: 'manual' })).not.toThrow();
   expect(() => assertClockCoalesced({ ...coalesced, cause: 'restart' })).toThrow('clock');
   expect(() => assertClockCoalesced({ ...coalesced, pendingCount: 0 })).toThrow('clock');
   expect(() => assertClockCoalesced({ ...coalesced, cause: 'bar', pendingCount: 2 })).not.toThrow();

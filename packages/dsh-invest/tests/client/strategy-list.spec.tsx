@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { StrategyList } from '../../src/client/components/strategy-list.tsx';
+import { DICT_ZH, interpolate } from '../../src/client/i18n.ts';
 import type { StrategyView } from '../../src/client/trading-workspace.ts';
 import type { ExecutorSessionSummary, ExecutorSession } from '../../src/shared/trading/index.ts';
 import { flush, mount } from './helpers/kit.ts';
@@ -131,6 +132,16 @@ describe('StrategyList', () => {
     expect(view.query('[data-testid="session-row-r1"]')).not.toBeNull();
     await flush(() => { (view.query('[data-testid="strategy-row-s1"] button') as HTMLButtonElement).click(); });
     expect(view.query('[data-testid="session-row-r1"]')).toBeNull();
+    view.unmount();
+  });
+
+  test('row action uses the localized executor-session label, never a bare key', () => {
+    const zh = (key: string, params?: Record<string, string | number>): string =>
+      interpolate((DICT_ZH as Record<string, string>)[key] ?? key, params);
+    const view = mount(<StrategyList {...props({ t: zh })} />);
+    const label = view.query('[data-testid="strategy-session-s1"]')?.textContent;
+    expect(label).toBe(DICT_ZH['trading.strategies.executorSession']);
+    expect(label).not.toContain('trading.strategies');
     view.unmount();
   });
 

@@ -7,6 +7,7 @@ import { mount } from './helpers.ts';
 
 const node = (lastSeq: number): ExecutorChatNode => ({
   key: 'action:a1', kind: 'action', source: 'activity', anchorSeq: 1, lastSeq, time: 1, events: [],
+  data: { kind: 'action' }, presentation: { at: 1 },
 });
 
 describe('NodeSeat', () => {

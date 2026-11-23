@@ -47,3 +47,15 @@ export function IconPluginPinwheelOutlineRegular({ size = 16 }: { readonly size?
 export function IconPlusOutlineRegular({ size = 16 }: { readonly size?: number }) {
   return <svg data-icon="plus" width={size} height={size} aria-hidden="true" />;
 }
+
+export function IconChevronUpOutlineRegular({ size = 16 }: { readonly size?: number }) {
+  return <svg data-icon="chevron-up" width={size} height={size} aria-hidden="true" />;
+}
+
+export function IconChevronUpOutlineMedium({ size = 16 }: { readonly size?: number }) {
+  return <svg data-icon="chevron-up" width={size} height={size} aria-hidden="true" />;
+}
+
+
+
+

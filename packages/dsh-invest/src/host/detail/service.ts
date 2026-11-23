@@ -55,6 +55,8 @@ export interface DetailServiceDeps {
   readonly fetchJsonFor: (hints: WorkspaceHints) => Promise<DetailFetchJson>;
   /** 上游 WS 面；缺省时所有 provider 都退回 REST 轮询。 */
   readonly connect?: DetailConnect;
+  /** 按工作区解析代理 URL；给自己建 WS 的 provider（CCXT Pro）用。 */
+  readonly proxyFor?: (hints: WorkspaceHints) => Promise<string | undefined>;
   /**
    * 按工作区 + provider 解一次凭据。
    *
@@ -256,6 +258,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
       } catch (error) {
         return failure('upstream-error', `读取行情配置失败：${describeError(error)}`);
       }
+      const proxyUrl = await deps.proxyFor?.(hints).catch(() => undefined);
       /*
        * 凭据与出站面同一条工作区解析：provider 只拿到 `q.credentials`，不再自己
        * 读 `process.env`。解不到不阻塞公共详情（资讯/简况本来就不需要 Key）。
@@ -303,6 +306,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
           result = await method.call(provider, effective, {
             fetchJson, now, warn,
             ...(effective.credentials === undefined ? {} : { credentials: effective.credentials }),
+            ...(proxyUrl === undefined ? {} : { proxyUrl }),
           });
         } catch (error) {
           const at = now();
@@ -424,6 +428,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
       warn(`详情 ${section} 推送：读取行情配置失败：${describeError(error)}`);
       return undefined;
     }
+    const proxyUrl = await deps.proxyFor?.(hints).catch(() => undefined);
     const queryFor = async (provider: { id: string }): Promise<DetailQuery> => {
       if (query.credentials !== undefined) return query;
       if (!requiresApiKeyOf(provider) || deps.credentialsFor === undefined) return query;
@@ -441,6 +446,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
             now,
             warn,
             ...(effective.credentials === undefined ? {} : { credentials: effective.credentials }),
+            ...(proxyUrl === undefined ? {} : { proxyUrl }),
             connect: (url, extra) => deps.connect!(url, {
               ...(hints.workspace === undefined ? {} : { workspace: hints.workspace }),
               ...(typeof hints.sessionId === 'string' ? { sessionId: hints.sessionId } : {}),

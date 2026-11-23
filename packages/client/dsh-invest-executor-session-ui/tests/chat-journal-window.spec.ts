@@ -26,7 +26,7 @@ describe('executor journal window', () => {
   });
 
   it('deduplicates an overlapping opened page after a reconnect', async () => {
-    const window = createJournalWindow({ initial: { entries: [event(1), event(2)], hasMore: false }, fetchPage: async () => page([], 0, false) });
+    const window = createJournalWindow({ initial: { entries: [event(1), event(2)], hasMore: false }, fetchPage: async () => page(1, 0, false) });
     window.open({ entries: [event(2), event(3), event(4)], hasMore: false });
     expect(window.snapshot().entries.map((entry) => entry.seq)).toEqual([1, 2, 3, 4]);
     window.append(event(4));

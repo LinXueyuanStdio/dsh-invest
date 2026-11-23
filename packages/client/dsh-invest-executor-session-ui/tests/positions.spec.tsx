@@ -7,7 +7,7 @@ import { flush, HM, mount, sessionView } from './helpers.ts';
 function positionsHtml(view = sessionView(), executorIds = view.executors.map((entry) => entry.executorId)): string {
   const ui = reduceSessionUi(createSessionUiState({ executorIds }), { type: 'select-all-executors' });
   return renderToStaticMarkup(
-    <>{buildDockViews({ view, ui, onDecide: () => {}, onSubmitTicket: () => {} }).positions}</>,
+    <>{buildDockViews({ view, ui, onSubmitTicket: () => {} }).positions}</>,
   );
 }
 
@@ -76,7 +76,6 @@ it('turns a position action into a seeded order ticket', async () => {
   const views = buildDockViews({
     view,
     ui,
-    onDecide: () => {},
     onSubmitTicket: () => {},
     onPositionAction: (position, action) => actions.push(`${position.instrument}:${action}`),
   });
@@ -87,7 +86,6 @@ it('turns a position action into a seeded order ticket', async () => {
   const seeded = buildDockViews({
     view: { ...view, approvals: [] },
     ui: reduceSessionUi(ui, { type: 'select-tab', tab: 'order' }),
-    onDecide: () => {},
     onSubmitTicket: () => {},
     ticketSeed: {
       executorId: HM, instrument: 'BTCUSDT', side: 'sell', type: 'market',

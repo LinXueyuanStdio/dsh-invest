@@ -19,7 +19,8 @@ export interface ExecutorClockTick {
 export interface ExecutorClockCoalesced {
   readonly at: number;
   readonly scheduledAt: number;
-  readonly cause: 'schedule' | 'bar';
+  /** manual 也会折叠：人在 turn 里点下单不该被丢，只该合并成一次 pending。 */
+  readonly cause: 'schedule' | 'bar' | 'manual';
   readonly pendingCount: number;
 }
 
@@ -91,14 +92,14 @@ export function assertClockTick(value: unknown): asserts value is ExecutorClockT
   count(data['barCount'], 'tick.barCount');
 }
 
-/** 只有 schedule/bar 会 coalesce；manual/restart 不进入 busy pending。 */
+/** schedule/bar/manual 都会 coalesce；restart 由 clock 自己补一个 tick，不进入 pending。 */
 export function assertClockCoalesced(value: unknown): asserts value is ExecutorClockCoalesced {
   const data = plain(value, 'coalesced');
   exact(data, ['at', 'scheduledAt', 'cause', 'pendingCount'], 'coalesced');
   time(data['at'], 'coalesced.at');
   time(data['scheduledAt'], 'coalesced.scheduledAt');
   const cause = data['cause'];
-  if (cause !== 'schedule' && cause !== 'bar') invalid('coalesced.cause must be schedule or bar');
+  if (cause !== 'schedule' && cause !== 'bar' && cause !== 'manual') invalid('coalesced.cause must be schedule, bar or manual');
   count(data['pendingCount'], 'coalesced.pendingCount', 1);
 }
 

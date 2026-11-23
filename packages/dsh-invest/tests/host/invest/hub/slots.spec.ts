@@ -25,6 +25,23 @@ describe('SlotTable', () => {
     a.stop(); b.stop();
   });
 
+  it('proxyFor 的结果原样进 connect(init)；没有代理时不带字段', async () => {
+    const seen: Array<string | undefined> = [];
+    const table = createSlotTable({
+      connect: (async (init: { proxyUrl?: string }) => {
+        seen.push(init.proxyUrl);
+        return driver();
+      }) as never,
+      port: {} as never,
+      schedule: () => () => {},
+      proxyFor: (workspace) => workspace === 'w1' ? 'http://127.0.0.1:7890' : undefined,
+    });
+    await table.subscribe('x#public', [{ ...spec('a'), workspace: 'w1' }], 'w1#slot', 'x');
+    await table.subscribe('x#public', [{ ...spec('b'), workspace: 'w2' }], 'w2#slot', 'x');
+    expect(seen).toEqual(['http://127.0.0.1:7890', undefined]);
+    await table.closeAll();
+  });
+
   it('1→0 延后 graceMs 才 close；宽限内再来订阅复用', async () => {
     vi.useFakeTimers();
     const one = driver();

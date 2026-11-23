@@ -8,8 +8,8 @@ import { ExecutorSessionEquityChart } from './components/session-equity-chart.ts
 import { ExecutorSessionSurface } from './executor-session.tsx';
 import { controlExecutorSession, decideExecutorSessionApproval, readExecutorSessionHistory, readExecutorSessionView, setExecutorSessionApprovalPolicy, submitExecutorSessionAction, subscribeExecutorJournal, subscribeExecutorSessionView } from './executor-session-api.ts';
 import { IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
-import { loadDepthLevels, subscribeDepthLevels } from './executor-depth.ts';
-import { sharedDetailStream } from './detail-stream.ts';
+import { depthLevelsOf, loadDepthLevels } from './executor-depth.ts';
+import { sharedMarketStream } from './chart/market-stream.ts';
 import { fallbackTranslate, type Translate } from './i18n.ts';
 import { withSessionHeader } from './session.ts';
 
@@ -29,7 +29,7 @@ export interface ExecutorSessionPageProps {
   onBack?(): void;
   /** 标的搜索弹窗的文案；缺省用字典回退（英文）。 */
   readonly t?: Translate;
-  /** 盘口 WS 的 locale；页面栈会传入，局部用法缺省 zh。 */
+  /** 页面栈会传入的语言；盘口走 Hub，宿主深度读固定中文，这里只保留调用面。 */
   readonly locale?: 'zh' | 'en';
 }
 
@@ -83,7 +83,7 @@ function ExecutorSessionLoading({ t, onBack }: { readonly t: Translate; readonly
   );
 }
 
-export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: ExecutorSessionPageProps): ReactElement {
+export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSessionPageProps): ReactElement {
   /* 下面这三条文案是页面外壳的；正文的 t 由 SessionShell 再收一次并下传。 */
   const translate = t ?? fallbackTranslate;
   const [view, setView] = useState<ExecutorSessionView | undefined>(undefined);
@@ -379,7 +379,11 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t, locale }: Ex
   };
   const loadBook = (venue: string, instrument: string) => loadDepthLevels(fetch, venue, instrument);
   const subscribeBook = (venue: string, instrument: string, onLevels: (levels: readonly OrderBookLevel[]) => void): (() => void) =>
-    subscribeDepthLevels(sharedDetailStream(), venue, instrument, locale ?? 'zh', onLevels);
+    sharedMarketStream().subscribeBook(
+      { venue, ticker: instrument },
+      (book) => onLevels(depthLevelsOf(book)),
+      () => { /* 保留上一份；Hub 会在同一 topic 上重连并回放 last */ },
+    );
   const pickSymbol = (venue: string, current: string, kind: string): Promise<string | undefined> =>
     openSymbolPicker({ venue, current, kind, t: t ?? fallbackTranslate });
   const onBrowsePlugins = (): void => { openPluginList(); };

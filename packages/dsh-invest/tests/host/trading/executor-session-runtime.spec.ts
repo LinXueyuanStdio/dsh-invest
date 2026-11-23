@@ -4,7 +4,7 @@ import type { ComposeExecutor } from 'dsh-invest-executor';
 import type { ClockSchedule } from 'dsh-invest-executor-clock';
 import type { ExecutorLoop, InboundBar, LoopStartOptions, LoopStatus } from 'dsh-invest-executor-loop';
 import { createSessionCompose } from '../../../src/host/trading/executor-session-compose.ts';
-import { createExecutorSessionRuntime } from '../../../src/host/trading/executor-session-runtime.ts';
+import { createExecutorSessionRuntime, shouldWakeOnSubmit } from '../../../src/host/trading/executor-session-runtime.ts';
 import { registerExecutionFactories } from '../../../src/host/trading/executor-host.ts';
 import { EVERY_MINUTE, event, fakeTimers, flush, handleOf, legacyFactory, TRADING_ACCOUNT } from './helpers/executor-session.ts';
 
@@ -15,14 +15,16 @@ function fakeLoop() {
   const starts: Array<{ schedule: ClockSchedule; options: LoopStartOptions | undefined }> = [];
   const bars: InboundBar[] = [];
   const stops: string[] = [];
+  let wakes = 0;
   const loop: ExecutorLoop = {
     get status() { return state.status; },
     start(schedule, options) { starts.push({ schedule, options }); state.status = 'running'; },
     onBar(bar) { bars.push(bar); return true; },
+    wake() { wakes += 1; return state.status === 'running'; },
     inbox: () => [],
     async stop(reason) { stops.push(reason ?? 'stopped'); state.status = 'stopped'; },
   };
-  return { loop, starts, bars, stops };
+  return { loop, starts, bars, stops, wakes: () => wakes };
 }
 
 async function rig(options: { events?: Parameters<typeof handleOf>[0]; useRealLoop?: boolean; onAttach?: (handle: unknown) => void; onDetach?: (id: string) => void } = {}) {
@@ -164,6 +166,35 @@ it('buffers a bar in the loop before the tick it requests is delivered', async (
   expect(appended.at(-1)?.type).toBe('clock/stopped');
   expect(appended.at(-1)?.data).toEqual({ reason: 'session-closed' });
   expect(runtime.clockOf('es_1')).toBeUndefined();
+});
+
+it('forwards a wake to the loop and ignores unknown ids', async () => {
+  const { runtime, handle, fake } = await rig();
+  expect(runtime.wake('es_1')).toBe(false);
+  await runtime.opened(handle);
+  expect(runtime.wake('es_1')).toBe(true);
+  expect(runtime.wake('missing')).toBe(false);
+  expect(fake.wakes()).toBe(1);
+  await runtime.release('es_1');
+  expect(runtime.wake('es_1')).toBe(false);
+});
+
+it('wakes only for admissions that are not inject', async () => {
+  expect(shouldWakeOnSubmit('immediate')).toBe(true);
+  expect(shouldWakeOnSubmit('next-step')).toBe(true);
+  expect(shouldWakeOnSubmit('next-turn')).toBe(true);
+  expect(shouldWakeOnSubmit('inject')).toBe(false);
+});
+
+it('wakes the real clock into a manual tick without waiting for the schedule', async () => {
+  const { runtime, handle, appended } = await rig({ useRealLoop: true });
+  await runtime.opened(handle);
+  await flush();
+  expect(appended.some((entry) => entry.type === 'clock/tick')).toBe(false);
+  expect(runtime.wake('es_1')).toBe(true);
+  await flush();
+  expect(appended.find((entry) => entry.type === 'clock/tick')?.data).toMatchObject({ cause: 'manual', barCount: 0 });
+  await runtime.release('es_1');
 });
 
 it('does not start the loop for an already stopped migrated session', async () => {

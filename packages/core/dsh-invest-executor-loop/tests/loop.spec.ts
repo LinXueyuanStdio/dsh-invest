@@ -75,6 +75,24 @@ it('stops once, waits for the clock, and refuses to restart', async () => {
   expect(() => loop.start(SCHEDULE)).toThrow('stopped');
 });
 
+it('wakes the clock with a manual request while running and refuses otherwise', async () => {
+  const { compose, appended } = loopCompose();
+  const clock = fakeClock();
+  const loop = createExecutorLoop({ compose, clock, now: () => 1_000 });
+
+  expect(loop.wake()).toBe(false);
+  loop.start(SCHEDULE);
+  expect(loop.wake()).toBe(true);
+  expect(clock.requests).toEqual(['manual']);
+
+  await clock.emit({ cause: 'manual' });
+  expect(appended.find((event) => event.type === 'clock/tick')?.data)
+    .toMatchObject({ cause: 'manual', barCount: 0 });
+
+  await loop.stop();
+  expect(loop.wake()).toBe(false);
+});
+
 it('stops an idle loop without writing a clock event', async () => {
   const { compose, appended } = loopCompose();
   const clock = fakeClock();

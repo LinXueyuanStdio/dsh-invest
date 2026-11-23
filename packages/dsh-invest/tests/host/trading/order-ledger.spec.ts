@@ -113,7 +113,7 @@ describe('transaction.csv 读缓存', () => {
     const store = createFileStore({ root });
     const original = store.readText.bind(store);
     let reads = 0;
-    store.readText = (rel: string): Promise<string | undefined> => {
+    store.readText = (rel: string): Promise<string> => {
       reads += 1;
       return original(rel);
     };

@@ -1,4 +1,4 @@
-import type { ComposeExecutor, PumpAuthorize } from 'dsh-invest-executor';
+import type { ActionCall, ComposeExecutor, PumpAuthorize } from 'dsh-invest-executor';
 import { createClock, type Clock, type ClockTimers } from 'dsh-invest-executor-clock';
 import {
   createExecutorLoop, type ApprovalGate, type ExecutorLoop, type InboundBar, type LoopDeps,
@@ -34,10 +34,17 @@ export interface ExecutorSessionRuntime {
   created(handle: ExecutorSessionHandle): Promise<void>;
   opened(handle: ExecutorSessionHandle): Promise<void>;
   onBar(executorSessionId: string, bar: InboundBar): boolean;
+  /** 请求一次 manual tick；未 attach 或已 paused/stopped 时返回 false。 */
+  wake(executorSessionId: string): boolean;
   release(executorSessionId: string): Promise<void>;
   readonly size: number;
   clockOf(executorSessionId: string): Clock | undefined;
   loopOf(executorSessionId: string): ExecutorLoop | undefined;
+}
+
+/** 提交成功后是否请求一次 manual tick：`inject` 的定义就是不唤醒 loop。 */
+export function shouldWakeOnSubmit(admission: ActionCall['admission']): boolean {
+  return admission !== 'inject';
 }
 
 export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOptions): ExecutorSessionRuntime {
@@ -89,6 +96,9 @@ export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOpti
     opened: (handle) => attach(handle, true),
     onBar(executorSessionId, bar) {
       return entries.get(executorSessionId)?.loop.onBar(bar) ?? false;
+    },
+    wake(executorSessionId) {
+      return entries.get(executorSessionId)?.loop.wake() ?? false;
     },
     async release(executorSessionId) {
       const inFlight = attaching.get(executorSessionId);

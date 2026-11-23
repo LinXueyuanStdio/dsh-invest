@@ -67,7 +67,9 @@ it('maps not-found to 404 and streams SSE frames with ids', async () => {
   const stream = response();
   await handled({ method: 'GET', headers: {} }, stream.res, '/executor-sessions/es_1/stream');
   expect(stream.out.headers['content-type']).toBe('text/event-stream');
-  expect(stream.out.body).toMatch(/^id: 1\ndata: /);
+  // 首帧是尾页 baseline（整份 view + 近期 activity），SSE id 取它的 seq（日志最后一条），
+  // 不是从 1 逐条重放；早于尾页的事件由 history 分页补，不在这条流里。
+  expect(stream.out.body).toMatch(/^id: 2\ndata: /);
   expect(stream.out.body).toContain('"type":"view/replace"');
 });
 

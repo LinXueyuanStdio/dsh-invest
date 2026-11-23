@@ -7,8 +7,8 @@
  * @module tests/detail
  */
 
-import { describe, expect, it } from 'vitest';
-import type { DetailPorts, DetailQuery } from 'dsh-invest';
+import { describe, expect, it, vi } from 'vitest';
+import type { DepthSnapshot, DetailLivePorts, DetailPorts, DetailQuery, DetailResult } from 'dsh-invest';
 import { ccxtDetailProvider, parseCcxtOrderBook } from '../src/host/detail.ts';
 import type { CcxtExchangeLike } from '../src/host/venue.ts';
 
@@ -55,14 +55,16 @@ function ccxtError(name: string, message: string): Error {
   return error;
 }
 
-/** 一个认 gate 的 provider。 */
+/** 一个认 gate 的 provider；REST 与 Pro 用同一个假客户端。 */
 function providerOf(exchange: CcxtExchangeLike, loadCalls?: { count: number }) {
+  const load = async () => {
+    if (loadCalls !== undefined) loadCalls.count += 1;
+    return exchange;
+  };
   return ccxtDetailProvider({
     exchanges: () => ['gate'],
-    load: async () => {
-      if (loadCalls !== undefined) loadCalls.count += 1;
-      return exchange;
-    },
+    load,
+    loadPro: load,
   });
 }
 
@@ -224,6 +226,71 @@ describe('ccxtDetailProvider / depth', () => {
     const provider = providerOf(exchangeOf(undefined, { has: { fetchOrderBook: false } }));
     const result = await provider.depth!(query(), ports());
     expect(result).toMatchObject({ ok: false, code: 'not-covered' });
+  });
+
+  it('live 用 watchOrderBook 原生推送，close 退订', async () => {
+    let resolveBook: ((value: unknown) => void) | undefined;
+    let rejectBook: ((error: unknown) => void) | undefined;
+    const unwatch = vi.fn(async () => { rejectBook?.(new Error('unwatched')); });
+    const exchange = exchangeOf(async () => BOOK, {
+      has: { watchOrderBook: true },
+      watchOrderBook: vi.fn(() => new Promise<unknown>((resolve, reject) => {
+        resolveBook = resolve;
+        rejectBook = reject;
+      })),
+      unwatchOrderBook: unwatch,
+    });
+    const provider = providerOf(exchange);
+    const seen: DetailResult<unknown>[] = [];
+    const livePorts = { ...ports(), connect: async () => { throw new Error('unused'); } } as unknown as DetailLivePorts;
+    const pending = provider.live!('depth', query(), livePorts, (result) => seen.push(result));
+    await vi.waitFor(() => expect(resolveBook).toBeDefined());
+    resolveBook!(BOOK);
+    const handle = await pending;
+    expect(handle).toBeDefined();
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    const first = seen[0]!;
+    expect(first.ok).toBe(true);
+    if (first.ok) {
+      const book = first.data as DepthSnapshot;
+      expect(book.bids[0]).toEqual({ price: 59900, volume: 1.5 });
+      expect(book.asks[0]).toEqual({ price: 60100, volume: 0.5 });
+    }
+    handle!.close();
+    expect(unwatch).toHaveBeenCalledWith('BTC/USDT');
+  });
+
+  it('live 把宿主的 proxyUrl 作为 wsProxy 传给 ccxt', async () => {
+    const exchange = exchangeOf(async () => BOOK, {
+      has: { watchOrderBook: true },
+      watchOrderBook: async () => BOOK,
+      unwatchOrderBook: async () => {},
+    });
+    const loadPro = vi.fn(async (_exchange: string, _fetch: unknown, _config?: Readonly<Record<string, unknown>>) => exchange);
+    const provider = ccxtDetailProvider({
+      exchanges: () => ['gate'],
+      load: async () => exchange,
+      loadPro,
+    });
+    const livePorts = {
+      ...ports(),
+      proxyUrl: 'http://127.0.0.1:7890',
+      connect: async () => { throw new Error('unused'); },
+    } as unknown as DetailLivePorts;
+    const handle = await provider.live!('depth', query(), livePorts, () => {});
+    expect(loadPro).toHaveBeenCalledWith('gate', expect.any(Function), { wsProxy: 'http://127.0.0.1:7890' });
+    handle?.close();
+  });
+
+  it('首帧 watchOrderBook 失败时 live 返回 undefined，让调用方回退轮询', async () => {
+    const exchange = exchangeOf(async () => BOOK, {
+      has: { watchOrderBook: true },
+      watchOrderBook: async () => { throw new Error('watch not supported'); },
+    });
+    const provider = providerOf(exchange);
+    const livePorts = { ...ports(), connect: async () => { throw new Error('unused'); } } as unknown as DetailLivePorts;
+    const handle = await provider.live!('depth', query(), livePorts, () => {});
+    expect(handle).toBeUndefined();
   });
 
   it('ccxt 加载失败 → unavailable,不抛', async () => {

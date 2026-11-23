@@ -18,6 +18,7 @@
 import type {
   DepthLevel,
   DepthSnapshot,
+  DetailLive,
   DetailPorts,
   DetailProvider,
   DetailQuery,
@@ -27,10 +28,12 @@ import { CURATED_IDS } from '../shared/catalog.ts';
 import { exchangeIdOfVenue } from '../shared/descriptor.ts';
 import { coinbaseTicker, hyperliquidTicker } from './ticker.ts';
 import {
+  ccxtProxyConfig,
   createClientCache,
   isNotCoveredError,
   isRateLimitedError,
   loadCcxtExchange,
+  loadCcxtProExchange,
   type CcxtExchangeLike,
   type CcxtLoader,
 } from './venue.ts';
@@ -49,6 +52,8 @@ export interface CcxtDetailOptions {
   readonly exchanges?: () => Iterable<string>;
   /** 交易所加载器;缺省动态加载 ccxt。测试注入假客户端。 */
   readonly load?: CcxtLoader;
+  /** Pro 加载器;`live` 的 watch 方法在 `ccxt.pro`，不是 REST 基类。 */
+  readonly loadPro?: CcxtLoader;
   /** 与别的详情 provider 抢同一个 section 时的排序;缺省 200(让位专家源)。 */
   readonly priority?: number;
 }
@@ -221,8 +226,11 @@ export function ccxtDetailProvider(options: CcxtDetailOptions = {}): DetailProvi
    * 会被 B 工作区的盘口请求继承。
    */
   const clients = createClientCache(load);
+  const proClients = createClientCache(options.loadPro ?? loadCcxtProExchange);
   const clientOf = (exchange: string, ports: DetailPorts): Promise<CcxtExchangeLike> =>
-    clients(ports.fetchJson, exchange);
+    clients(ports.fetchJson, exchange, ccxtProxyConfig(ports.proxyUrl));
+  const proClientOf = (exchange: string, ports: DetailPorts): Promise<CcxtExchangeLike> =>
+    proClients(ports.fetchJson, exchange, ccxtProxyConfig(ports.proxyUrl));
 
   return {
     id: 'ccxt:depth',
@@ -327,6 +335,91 @@ export function ccxtDetailProvider(options: CcxtDetailOptions = {}): DetailProvi
               ),
             }
             : {}),
+        },
+      };
+    },
+
+    /**
+     * CCXT Pro 的原生盘口推送（`watchOrderBook`）。ccxt 自己维护 WS、重连与
+     * checksum；这里只把每次 resolve 的完整快照折成 `DepthSnapshot`。
+     *
+     * 第一次 `watchOrderBook` 失败时返回 undefined，让 `DetailService` 回退到
+     * `depth()` 的 REST 轮询 —— 不是每家交易所都有 WS，也不是每只标的都被支持。
+     */
+    async live(section, query, ports, onResult): Promise<DetailLive | undefined> {
+      if (section !== 'depth') return undefined;
+      const venue = query.venue.trim().toLowerCase();
+      if (venue === '' || !isKnown(venue)) return undefined;
+      const exchangeId = exchangeIdOfVenue(venue) ?? venue;
+      const symbol = symbolOf(exchangeId, query.ticker);
+      if (symbol === undefined) return undefined;
+
+      let exchange: CcxtExchangeLike;
+      try {
+        exchange = await proClientOf(exchangeId, ports);
+      } catch {
+        return undefined;
+      }
+      if (typeof exchange.watchOrderBook !== 'function' || exchange.has?.['watchOrderBook'] !== true) {
+        return undefined;
+      }
+
+      let closed = false;
+      const emit = (body: unknown): void => {
+        const parsed = parseCcxtOrderBook(body, ports.now(), symbol);
+        if (parsed === undefined) {
+          onResult({
+            ok: false,
+            code: 'upstream-error',
+            message: messageOf(
+              query.locale,
+              `${exchangeId} 的盘口推送形状不认识。`,
+              `${exchangeId} pushed an unrecognized order book.`,
+            ),
+            retryable: true,
+          });
+          return;
+        }
+        onResult({ ok: true, asOf: parsed.asOf, data: parsed.snapshot });
+      };
+
+      /*
+       * 先等第一帧再决定是否交出 handle：首帧就失败（不支持 WS / 标的不存在）时
+       * 返回 undefined，让调用方走轮询；交出一个永不产出帧的 handle 会更难诊断。
+       */
+      let first: unknown;
+      try {
+        first = await exchange.watchOrderBook(symbol, DEPTH_LEVELS);
+      } catch {
+        return undefined;
+      }
+      if (closed) return undefined;
+      emit(first);
+
+      void (async () => {
+        while (!closed) {
+          let body: unknown;
+          try {
+            body = await exchange.watchOrderBook!(symbol, DEPTH_LEVELS);
+          } catch (error) {
+            if (!closed) onResult(failureOf(error, exchangeId, query.locale));
+            return;
+          }
+          if (closed) return;
+          emit(body);
+        }
+      })();
+
+      return {
+        close() {
+          closed = true;
+          try {
+            const result = exchange.unwatchOrderBook?.(symbol);
+            // ccxt 可能返回 rejected promise；关闭路径不能留下未处理的拒绝。
+            if (result !== undefined) void Promise.resolve(result).catch(() => {});
+          } catch {
+            // 已经断开/没订上时 ccxt 可能抛；关闭路径不能反过来打断释放。
+          }
         },
       };
     },

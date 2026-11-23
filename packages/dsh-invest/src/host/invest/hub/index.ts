@@ -34,6 +34,8 @@ export interface InvestHubOptions {
   readonly lastTtlMs?: number;
   /** 核心的 WebSocket 工厂；缺席时 provider 的 connect 只能回 not-covered。 */
   readonly openSocket?: (url: string, opts?: { readonly workspace?: string }) => Promise<ConnectionSocket> | ConnectionSocket;
+  /** 按工作区解析代理 URL；给不走 `openSocket` 的驱动（CCXT Pro）用。 */
+  readonly proxyFor?: (workspace?: string) => Promise<string | undefined> | string | undefined;
 }
 
 /** 一个订阅句柄。 */
@@ -90,6 +92,7 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
     ...(options.graceMs === undefined ? {} : { graceMs: options.graceMs }),
     ...(options.readyTimeoutMs === undefined ? {} : { readyTimeoutMs: options.readyTimeoutMs }),
     ...(options.openSocket === undefined ? {} : { openSocket: options.openSocket }),
+    ...(options.proxyFor === undefined ? {} : { proxyFor: options.proxyFor }),
     connect: async (init) => {
       const facet = facets.get(facetKeyOf(init.venue ?? '', init.connKey));
       if (facet === undefined) {
@@ -175,8 +178,16 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
             ...(prefixIdentity.contract === undefined ? {} : { contract: prefixIdentity.contract }),
           },
         };
-      const key = streamTopicKey(normalized);
-      const spec: StreamSpec = { ...normalized, key };
+      /*
+       * 周期只属于 bars。盘口/成交的订阅帧仍带 timeframe（协议形状统一），但它
+       * 不该进 topic 键：同一标的在 1m 与 5m 图表上打开盘口必须命中同一个 topic
+       * 与同一条上游，而不是各建一份轮询/连接。非 bars 统一折成 `1`。
+       */
+      const topicRequest: StreamRequest = normalized.channel === 'bars'
+        ? normalized
+        : { ...normalized, series: { ...normalized.series, timeframe: '1m' } };
+      const key = streamTopicKey(topicRequest);
+      const spec: StreamSpec = { ...topicRequest, key };
       /*
        * 能力是注册期数据（I-03）：订阅前先按 caps 判一次。少了这一步，一个只声明
        * `bars` 的源也能收到 `orderbook` 订阅，错误会推迟到「上游不认这条订阅」才出现，

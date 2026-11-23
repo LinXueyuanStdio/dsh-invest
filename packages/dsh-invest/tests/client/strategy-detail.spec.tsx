@@ -62,7 +62,8 @@ function detail(overrides: {
       sessions={(overrides.strategy ?? strategy).executorSessions.map((session) => ({
         executorSessionId: session.id, createdAt: session.createdAt, lastSeq: 0,
         title: session.name, status: session.status, strategyId: 'main',
-        mode: session.execution.kind, riskRuleId: session.riskRuleId,
+        ...(session.execution.kind === 'testnet' ? {} : { mode: session.execution.kind }),
+        riskRuleId: session.riskRuleId,
         sessionId: session.sessionId, ...(session.startedAt === undefined ? {} : { startedAt: session.startedAt }),
       }))}
       locale={overrides.locale}

@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ExecutorScope, OrderIntent, PaperBar, TradingAccount } from 'dsh-invest';
+import type { SzsePaperExecutor } from '../src/host/szse-paper.ts';
 import { szseManifests } from '../src/shared/manifest.ts';
 
 const T0 = 1_700_000_000_000;
@@ -49,9 +50,20 @@ function intent(overrides: Partial<OrderIntent> = {}): OrderIntent {
   } as OrderIntent;
 }
 
-function paperOf(prices: Readonly<Record<string, number>> = {}) {
+/**
+ * 从 manifest 投影出 ETF paper 执行器。
+ *
+ * `ExecutionFacet.createIn` 声明的是基类 `TradingExecutor`（`place` 返回 `unknown`，
+ * 快照/账本方法可选）；本包的切面永交给 `createSzsePaperExecutor`，所以收窄回它自己
+ * 的类型，用例才能读 `feeNotional` 与账本方法而不必逐个断言返回形状。
+ */
+function executorOf(scopeValue: ExecutorScope): SzsePaperExecutor {
   const manifest = szseManifests()[0]!;
-  return manifest.facets.execution!.createIn!('paper', 'etf', scope(prices));
+  return manifest.facets.execution!.createIn!('paper', 'etf', scopeValue) as SzsePaperExecutor;
+}
+
+function paperOf(prices: Readonly<Record<string, number>> = {}) {
+  return executorOf(scope(prices));
 }
 
 describe('SZSE ETF paper 执行器', () => {
@@ -91,7 +103,7 @@ describe('SZSE ETF paper 执行器', () => {
     await buy.place(intent(), account());
     // 跨日卖出：用第二天的时钟重建执行器。
     const day2 = { ...scope({ '159915': 11 }), now: () => T0 + 86_400_000 } as ExecutorScope;
-    const sellEx = szseManifests()[0]!.facets.execution!.createIn!('paper', 'etf', day2);
+    const sellEx = executorOf(day2);
     sellEx.restoreState('es1', buy.readState('es1'));
     const sell = await sellEx.place(intent({ clientOrderId: 'c2', side: 'sell', qty: 100 }), account());
     expect(sell.feeNotional).toBeCloseTo(5, 8);

@@ -91,6 +91,28 @@ describe('manifest 盯盘桥', () => {
     expect(live.transports()[0]?.transport).toBe('polling');
   });
 
+  it('Hub 拒绝时退回轮询源，transport 变成 polling 且 stop 会停掉 fallback', async () => {
+    let fallbackStopped = false;
+    const live = createManifestLive({
+      open: async () => ({ ok: false, code: 'not-covered', message: '没有 WS' }),
+      fallback: {
+        subscribe: (q, onBar) => {
+          // 轮询源立刻给一帧，证明消费者拿到的是同一条回调。
+          onBar({ bar, closed: false, transport: 'polling' });
+          return { query: q, transport: () => 'polling', stop: () => { fallbackStopped = true; } };
+        },
+      },
+    });
+    const seen: unknown[] = [];
+    const handle = live.subscribe(query, (event) => seen.push(event));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(seen).toMatchObject([{ bar, closed: false, transport: 'polling' }]);
+    expect(live.transports()[0]?.transport).toBe('polling');
+    handle.stop();
+    expect(fallbackStopped).toBe(true);
+  });
+
   it('query.session 原样透传给 Router.open（盯盘与浏览器看同一个时段）', async () => {
     const { open, query: seen } = fakeOpen();
     const live = createManifestLive({ open });

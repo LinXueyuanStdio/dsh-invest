@@ -44,6 +44,11 @@ export interface ExecutorLoop {
   readonly status: LoopStatus;
   start(schedule: ClockSchedule, options?: LoopStartOptions): void;
   onBar(bar: InboundBar): boolean;
+  /**
+   * 请求一次 `manual` tick。人在等结果时不该等下一次定时 tick；turn 仍只由
+   * clock 的 onTick 开，日志括号与回放语义不变。未运行/已停时返回 false。
+   */
+  wake(): boolean;
   stop(reason?: string): Promise<void>;
   inbox(): readonly BarAggregate[];
 }
@@ -122,6 +127,16 @@ class ExecutorLoopImpl implements ExecutorLoop {
 
   inbox(): readonly BarAggregate[] {
     return this.bars.peek();
+  }
+
+  wake(): boolean {
+    if (this.statusValue !== 'running' || this.stopping) return false;
+    try {
+      this.deps.clock.requestTick('manual');
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   stop(reason = 'stopped'): Promise<void> {

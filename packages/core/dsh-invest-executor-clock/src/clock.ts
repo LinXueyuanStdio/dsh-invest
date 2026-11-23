@@ -57,7 +57,7 @@ export function createClock(options: ClockOptions = {}): Clock {
   let stopPromise: Promise<void> | undefined;
   let busy = false;
   let lastAt = -1;
-  let pending: { cause: 'schedule' | 'bar'; scheduledAt: number; count: number; bars: number } | undefined;
+  let pending: { cause: 'schedule' | 'bar' | 'manual'; scheduledAt: number; count: number; bars: number } | undefined;
   let episodeReported = false;
   let active: Promise<void> | undefined;
   let restartAt: number | undefined;
@@ -116,7 +116,7 @@ export function createClock(options: ClockOptions = {}): Clock {
     runTick(tick);
   }
 
-  function coalesce(cause: 'schedule' | 'bar', scheduledAt: number): void {
+  function coalesce(cause: 'schedule' | 'bar' | 'manual', scheduledAt: number): void {
     const count = (pending?.count ?? 0) + 1;
     const bars = (pending?.bars ?? 0) + (cause === 'bar' ? 1 : 0);
     pending = { cause, scheduledAt, count, bars };
@@ -192,9 +192,9 @@ export function createClock(options: ClockOptions = {}): Clock {
     requestTick(cause = 'manual') {
       if (status === 'stopped' || stopping) throw new ClockError('stopped', 'clock is stopped');
       if (status !== 'running') throw new ClockError('not-running', 'clock is not running');
+      // manual 在 busy 时也折叠：丢一次「人点了下单」比多跑一个 tick 昂贵得多。
       if (busy) {
-        if (cause === 'manual') return;
-        coalesce('bar', now());
+        coalesce(cause, now());
         return;
       }
       deliver(cause, now(), cause === 'bar' ? 1 : 0);

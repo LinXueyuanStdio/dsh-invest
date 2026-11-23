@@ -518,6 +518,18 @@ describe('subscribe', () => {
       return () => { this.subs.delete(id); };
     }
 
+    subscribeBook(): () => void {
+      return () => {};
+    }
+
+    subscribeTicker(): () => void {
+      return () => {};
+    }
+
+    subscribeTrades(): () => void {
+      return () => {};
+    }
+
     onStatus(callback: (connected: boolean) => void): () => void {
       this.listeners.add(callback);
       callback(this.connected);

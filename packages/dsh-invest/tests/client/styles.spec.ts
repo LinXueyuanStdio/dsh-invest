@@ -119,9 +119,13 @@ describe('STYLE_TEXT', () => {
       /@container dsh-invest-chart \(max-width: 420px\) \{[\s\S]*?\.dsh-invest-layout-popover \{[\s\S]*?left: 8px;/,
     );
     // 触控尺寸归能力查询,不归宽度断点;最后一块 coarse 必须覆盖图表自己的控件。
-    const coarse = STYLE_TEXT.lastIndexOf('@media (pointer: coarse)');
-    expect(coarse).toBeGreaterThan(-1);
-    const touch = STYLE_TEXT.slice(coarse);
+    /*
+     * 后面的模块还会追加自己的 coarse 块，对话框那块也提到过 chart-tab-close；
+     * 这里取图表控件自己那一块（由带 40px 尺寸的 close 规则定位）。
+     */
+    const touch = STYLE_TEXT.split('@media (pointer: coarse)').slice(1)
+      .find((block) => /\.dsh-invest-chart-tab-close \{\s*width: 40px;\s*height: 40px;/.test(block)) ?? '';
+    expect(touch).not.toBe('');
     expect(touch).toMatch(/\.dsh-invest-chart-tab-close \{\s*width: 40px;\s*height: 40px;/);
     expect(touch).toMatch(/\.dsh-invest-chart-tabs-new,[\s\S]*?min-width: 40px;/);
     // 收起高度跟着头走(头 48px),不再手写一个会和头的下边框差 1px 的 height。

@@ -23,6 +23,8 @@ function apiOf() {
     },
     async submit(_id, call) { submitted.push(call); calls.push(`submit:${call.actionId}`); return { ok: true, actionId: call.actionId, status: 'queued' }; },
     async *eventStream() {},
+    async history() { return {} as never; },
+    async *journal() {},
     async list() { calls.push('list'); return [{ executorSessionId: 'es_1', createdAt: 1, lastSeq: 2 }]; },
     async create(input) { created.push(input); calls.push('create'); return { executorSessionId: 'es_1' } as never; },
     async pause() { calls.push('pause'); return true; },

@@ -4177,7 +4177,12 @@ function emptySnapshot(): InstrumentDetailSnapshot {
     tab: 'core:depth',
     tabs: [],
     visible: false,
-    sections: { depth: { status: 'loading' }, news: { status: 'loading' }, profile: { status: 'loading' } },
+    sections: {
+      news: { status: 'loading' },
+      announcements: { status: 'loading' },
+      profile: { status: 'loading' },
+      depth: { status: 'loading' },
+    },
     version: 0,
   };
 }

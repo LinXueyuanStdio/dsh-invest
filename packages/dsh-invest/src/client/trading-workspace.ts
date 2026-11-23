@@ -117,11 +117,20 @@ export function findExecutorSession(
 }
 
 /** 数据刷新后把失效的页面退回列表。 */
-export function resolveView(state: TradingState, view: TradingWorkspaceView): TradingWorkspaceView {
+export function resolveView(
+  state: TradingState,
+  view: TradingWorkspaceView,
+  jsonlSessionIds?: ReadonlySet<string>,
+): TradingWorkspaceView {
   if (view.kind === 'list') return view;
   if (view.kind === 'strategy') {
     return findStrategy(state, view.strategyId) === undefined ? { kind: 'list' } : view;
   }
   const found = findExecutorSession(state, view.executorSessionId);
-  return found === undefined || found.strategy.id !== view.strategyId ? { kind: 'list' } : view;
+  if (found !== undefined && found.strategy.id === view.strategyId) return view;
+  /*
+   * 新建的会话只写 session.v1.jsonl，不在 legacy state 里；调用方给得出 JSONL
+   * 的 id 集合时，不能把它判成「不存在」—— 那会把刚打开的页在下一拍退回列表。
+   */
+  return jsonlSessionIds?.has(view.executorSessionId) === true ? view : { kind: 'list' };
 }

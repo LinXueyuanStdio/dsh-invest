@@ -1,9 +1,7 @@
-import { actionLabel, ApprovalThread, humanizeOrder } from 'dsh-invest-executor-action-ui';
-import type { ActivityEventView, ApprovalView, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { ActivityEventView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import { dateLocale, LOCAL_TRANSLATE, type Translate } from './i18n.ts';
-import { executorOrderCard } from './executor-order-card.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
-import { buildChatRows, reasonText, type ChatField, type ChatFill, type ChatRow, type ChatTone } from './chat-row-model.ts';
+import { buildChatRows, reasonText, type ChatRow } from './chat-row-model.ts';
 import { buildConversationRowSet } from './conversation-rows.ts';
 export { buildChatRows, type ChatField, type ChatFill, type ChatPriority, type ChatRow, type ChatTone } from './chat-row-model.ts';
 export type ChatHistoryStatus = 'idle' | 'loading' | 'pendingConsumption' | 'error';
@@ -40,52 +38,16 @@ export interface ChatViewProps {
 
 /** SSR（测试里的 renderToStaticMarkup）没有 layout 阶段；退回 useEffect 避免警告。 */
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
-import { executorLabel, executorName, fillSourceLabel, orderStatusLabel } from './labels.ts';
 import type { ChatMode } from './state.ts';
 import { captureChatAnchor, HISTORY_SAMPLE_MS, restoreChatAnchor, shouldPrefetchHistory, type ChatAnchor } from './chat-history-scroll.ts';
 import { readChatScrollPosition, saveChatScrollPosition } from './chat-scroll-memory.ts';
 import { nextTurnNavIndex, turnNavWindow } from './turn-navigator.ts';
 import { buildTurnFolds, foldCategoryOfKind, isGroupOpen, isTurnOpen, reduceFoldState, stableGroupKeys, type ChatFoldCategory, type ChatTurnFold, type ChatProcessGroup, type FoldState } from './chat-fold.ts';
-import type { ExecutorConversationSnapshot, ExecutorNodeStore } from './conversation-core/index.ts';
+import type { ExecutorChatNode, ExecutorConversationSnapshot, ExecutorNodeStore } from './conversation-core/index.ts';
 import { resolveExecutorNodeRenderer } from './conversation-core/index.ts';
 import { NodeSeat } from './node-seat.tsx';
+import { ChatRowView } from './chat-row-view.tsx';
 import './executor-node-renderers.tsx';
-
-function whoLabel(t: Translate, kind: ChatRow['kind']): string {
-  if (kind === 'user') return t('executor.chat.who.user');
-  if (kind === 'agent') return t('executor.chat.who.agent');
-  if (kind === 'executor') return t('executor.chat.who.executor');
-  if (kind === 'venue') return t('executor.chat.who.venue');
-  if (kind === 'session') return t('executor.chat.who.session');
-  if (kind === 'approval') return t('executor.chat.who.approval');
-  if (kind === 'reconcile') return t('executor.chat.who.reconcile');
-  return '';
-}
-
-function ChatFields({ fields }: { readonly fields: readonly ChatField[] }): ReactElement {
-  return (
-    <dl className="dsh-invest-executor-session-chat-fields" data-chat-fields>
-      {fields.map((entry) => (
-        <div key={`${entry.label}:${entry.value}`} className="dsh-invest-executor-session-chat-field" data-chat-field>
-          <dt>{entry.label}</dt>
-          <dd {...(entry.tone === undefined ? {} : { 'data-tone': entry.tone })}>{entry.value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function ChatFillLine({ fill }: { readonly fill: ChatFill }): ReactElement {
-  return (
-    <div className="dsh-invest-executor-session-chat-fill" data-chat-fill>
-      <span className="dsh-invest-executor-session-chat-fill-bar" aria-hidden="true">
-        <i style={{ width: `${Math.max(0, Math.min(100, fill.pct))}%` }} />
-      </span>
-      <span>{fill.text}</span>
-      {fill.value === undefined ? null : <span className="dsh-invest-executor-session-chat-fill-value">{fill.value}</span>}
-    </div>
-  );
-}
 
 function isBubbleRow(row: ChatRow): boolean {
   return row.kind === 'user' || row.kind === 'agent' || row.kind === 'venue' || row.kind === 'reconcile' || row.kind === 'approval';
@@ -435,6 +397,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
       if (first !== undefined) groupByFirst.set(first.id, { fold, group });
     }
   }
+  const timeOf = (time: number): string => new Date(time).toLocaleTimeString(dateLocale(t), { hour12: false });
   const renderMiniRow = (row: ChatRow): ReactElement => (
     <div
       key={row.id}
@@ -450,7 +413,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
     </div>
   );
   const renderGroup = (fold: ChatTurnFold, group: ChatProcessGroup, closing: boolean): ReactElement => {
-    const open = closing || isGroupOpen(foldState, group.key);
+    const open = closing || isGroupOpen(foldState, group.key, fold.closed);
     return (
       <div key={group.key} className="dsh-invest-executor-session-chat-fold" data-chat-fold data-chat-anchor-key={`fold:${group.key}`} data-chat-turn-closing={closing || undefined}>
         <button
@@ -472,10 +435,16 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
                 key={key}
                 store={conversation?.nodes ?? { source: () => ({ getSnapshot: () => undefined, subscribe: () => () => {} }) } as unknown as ExecutorNodeStore}
                 nodeKey={key}
-                render={() => { const row = nodeRows.get(key); return row === undefined ? null : (mode === 'detailed' ? renderRow(row) : renderMiniRow(row)); }}
+                render={(node) => {
+                  const row = nodeRows.get(node.key);
+                  if (row === undefined) return null;
+                  return mode === 'detailed' ? renderNode(node, row) : renderMiniRow(row);
+                }}
               />
             ))
-            : group.rows.map((row) => mode === 'detailed' ? renderRow(row) : renderMiniRow(row))}</div>
+            : group.rows.map((row) => mode === 'detailed'
+              ? <ChatRowView key={row.id} row={row} view={view} t={t} mode={mode} />
+              : renderMiniRow(row))}</div>
         </div>
       </div>
     );
@@ -520,10 +489,7 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         );
         const nodeKey = rowNodeKey.get(row.id);
         elements.push(nodeKey !== undefined && conversation !== undefined
-          ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={nodeKey} render={(node) => {
-            const renderer = resolveExecutorNodeRenderer('clock-tick');
-            return renderer === undefined ? header : renderer({ node, view, t, mode });
-          }} />
+          ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={nodeKey} render={(node) => renderNode(node, row)} />
           : <div key={row.id}>{header}</div>);
         continue;
       }
@@ -550,14 +516,14 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
         elements.push(controlNodeKey !== undefined && conversation !== undefined
           ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={controlNodeKey} render={(node) => renderer === undefined
             ? renderTurnControl(row, fold)
-            : renderer({ node, view, t, mode, open: controlOpen, onToggle })} />
+            : renderer({ node, row, view, t, mode, open: controlOpen, onToggle })} />
           : renderTurnControl(row, fold));
         continue;
       }
       const nodeKey = rowNodeKey.get(row.id);
       elements.push(nodeKey !== undefined && conversation !== undefined
-        ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={nodeKey} render={() => renderRow(row)} />
-        : renderRow(row));
+        ? <NodeSeat key={row.id} store={conversation.nodes} nodeKey={nodeKey} render={(node) => renderNode(node, row)} />
+        : <ChatRowView key={row.id} row={row} view={view} t={t} mode={mode} />);
     }
     return elements;
   };
@@ -611,118 +577,20 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
   }, [remote, scrollMemoryKey]);
   useEffect(() => () => { rememberScroll(); }, [remote, scrollMemoryKey]);
 
-  const approvalOf = (actionId: string | undefined): ApprovalView | undefined => actionId === undefined
-    ? undefined
-    : view.approvals.find((approval) => approval.actionId === actionId);
-  const timeOf = (time: number): string => new Date(time).toLocaleTimeString(dateLocale(t), { hour12: false });
-
-  /** 系统通知：详细显示正文；平衡只给关键/错误；精简只留一行状态。 */
-  const renderNotice = (row: ChatRow): ReactElement => {
-    const showDetail = mode === 'detailed' || (mode === 'balanced' && (row.tone === 'bad' || row.priority === 'high'));
-    const meta = mode === 'detailed' && row.meta !== undefined && row.meta.length > 0 ? row.meta.join(' · ') : undefined;
-    return (
-      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="system" data-align="start" data-density={mode} data-tone={row.tone ?? 'muted'}>
-        <div className="dsh-invest-executor-session-chat-notice" data-chat-notice data-tone={row.tone ?? 'muted'}>
-          <span className="dsh-invest-executor-session-chat-notice-dot" aria-hidden="true" />
-          <span className="dsh-invest-executor-session-chat-notice-text" data-chat-title>{row.title}</span>
-          {showDetail && row.body !== undefined ? <span className="dsh-invest-executor-session-chat-notice-detail">{row.body}</span> : null}
-          {meta === undefined ? null : <span className="dsh-invest-executor-session-chat-notice-detail">{meta}</span>}
-          <time className="dsh-invest-executor-session-chat-notice-time">{timeOf(row.time)}</time>
-        </div>
-      </div>
-    );
-  };
-
   /**
-   * 审批只画一条线程：head/状态/订单/超时/决定都在 ApprovalThread 里，
-   * 外层不再复制 title/status/notional（旧实现会同时出现两套）。
+   * 单一分派点：Node kind → 注册表 → 该 kind 的 renderer。没有注册时退到通用行，
+   * 并留下 `data-chat-unknown-surface` 作为可观测证据（不静默丢内容）。
    */
-  const renderApproval = (row: ChatRow, approval: ApprovalView): ReactElement => {
-    const orderCard = approval.orderView === undefined ? undefined : executorOrderCard({ t, view, order: approval.orderView });
-    return (
-      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="approval" data-align="start" data-density={mode}>
-        <div className="dsh-invest-executor-session-chat-aside">
-          <span className="dsh-invest-executor-session-chat-who">{t('executor.chat.who.approval')}</span>
-          <span className="dsh-invest-executor-session-chat-time" data-chat-time>{timeOf(row.time)}</span>
-        </div>
-        <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'warn'}>
-          <ApprovalThread t={t} view={approval} density={mode} {...(orderCard === undefined ? {} : { orderCard })} />
-        </div>
-      </div>
-    );
-  };
-
-  const renderRow = (row: ChatRow): ReactElement => {
-    if (row.kind === 'turn') {
+  const renderNode = (node: ExecutorChatNode, row: ChatRow): ReactElement | null => {
+    const renderer = resolveExecutorNodeRenderer(node.kind);
+    if (renderer === undefined) {
       return (
-        <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind="turn" data-align="center" data-density={mode} data-chat-turn-key={row.turnKey}>
-          <div className="dsh-invest-executor-session-chat-turn" data-chat-turn>
-            <span>{row.title}</span>
-            {row.meta === undefined ? null : <small>{row.meta.join(' · ')}</small>}
-          </div>
+        <div data-chat-unknown-surface={node.kind} key={row.id}>
+          <ChatRowView row={row} view={view} t={t} mode={mode} />
         </div>
       );
     }
-    if (row.kind === 'system') return renderNotice(row);
-    const approval = approvalOf(row.actionId);
-    if (row.kind === 'approval' && approval !== undefined) return renderApproval(row, approval);
-
-    const user = row.kind === 'user';
-    /*
-     * 信息量按模式分层：详细给全量元信息与字段；平衡只留前两个关键 kv，
-     * 且不给 dashboard 式的 meta；精简只留标题/正文与一个状态点。
-     */
-    const fields = row.fields === undefined || mode === 'compact'
-      ? []
-      : mode === 'detailed'
-        ? row.fields
-        : user ? [] : row.fields.slice(0, 2);
-    const meta = mode === 'detailed' && row.meta !== undefined && row.meta.length > 0 ? row.meta.join(' · ') : undefined;
-    /*
-     * 用户行的标题/状态在左侧 aside；没有正文、字段、成交进度或详细 meta 时
-     * 不再画一个空气泡（截图里会只剩一个圆角空壳）。
-     */
-    const hasBubble = !user || row.body !== undefined || fields.length > 0 || row.fill !== undefined || meta !== undefined;
-    return (
-      <div key={row.id} className="dsh-invest-executor-session-chat-row" data-chat-row data-chat-anchor-key={`row:${row.id}`} data-kind={row.kind} data-align={user ? 'end' : 'start'} data-density={mode}>
-        <div className="dsh-invest-executor-session-chat-aside">
-          {user ? (
-            <span className="dsh-invest-executor-session-chat-user-title" data-chat-title>{row.title}</span>
-          ) : <span className="dsh-invest-executor-session-chat-who">{whoLabel(t, row.kind)}</span>}
-          <span className="dsh-invest-executor-session-chat-time" data-chat-time>{timeOf(row.time)}</span>
-          {!user || row.status === undefined ? null : mode === 'compact' ? (
-            <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
-          ) : (
-            <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
-          )}
-          {user || row.event === undefined ? null : <span className="dsh-invest-executor-session-chat-event">{row.event}</span>}
-          {mode === 'detailed' ? <span className="dsh-invest-executor-session-chat-id">{row.id}</span> : null}
-        </div>
-        {hasBubble ? (
-        <div className="dsh-invest-executor-session-chat-bubble" data-tone={row.tone ?? 'muted'}>
-          {meta === undefined ? null : <div className="dsh-invest-executor-session-chat-meta" data-chat-meta>{meta}</div>}
-          {user ? null : (
-            <div className="dsh-invest-executor-session-chat-head">
-              <span className="dsh-invest-executor-session-chat-title" data-chat-title>{row.title}</span>
-              {row.status === undefined ? null : mode === 'compact' ? (
-                <span className="dsh-invest-executor-session-chat-status-dot" data-chat-status data-tone={row.status.tone} title={row.status.label} aria-label={row.status.label} />
-              ) : (
-                <span className="dsh-invest-executor-session-chat-status" data-chat-status data-tone={row.status.tone}>{row.status.label}</span>
-              )}
-            </div>
-          )}
-          {row.body === undefined ? null : (
-            <div className="dsh-invest-executor-session-chat-body" data-chat-body>{row.body}</div>
-          )}
-          {fields.length === 0 ? null : <ChatFields fields={fields} />}
-          {row.fill === undefined || mode === 'compact' ? null : <ChatFillLine fill={row.fill} />}
-          {mode !== 'detailed' || row.stages === undefined || row.stages.length < 2 ? null : (
-            <div className="dsh-invest-executor-session-chat-stages" data-chat-stages>{row.stages.join(' → ')}</div>
-          )}
-        </div>
-        ) : null}
-      </div>
-    );
+    return renderer({ node, row, view, t, mode });
   };
   const legacyGroups = groupRows(visible, mode);
   return (
@@ -786,9 +654,9 @@ export function ChatView({ t = LOCAL_TRANSLATE, view, mode, pageSize = 8, select
               <span className="dsh-invest-executor-session-chat-fold-chevron" aria-hidden="true">›</span>
               {t('executor.chat.folded', { count: group.rows.length })}
             </summary>
-            <div className="dsh-invest-executor-session-chat-fold-body">{group.rows.map(renderRow)}</div>
+            <div className="dsh-invest-executor-session-chat-fold-body">{group.rows.map((row) => <ChatRowView key={row.id} row={row} view={view} t={t} mode={mode} />)}</div>
           </details>
-        ) : renderRow(group.row))}
+        ) : <ChatRowView key={group.row.id} row={group.row} view={view} t={t} mode={mode} />)}
       </div>
       {remote && turnOutline.length > 1 ? (() => { const navWindow = turnNavWindow(turnOutline, activeTurn); return (
         <nav

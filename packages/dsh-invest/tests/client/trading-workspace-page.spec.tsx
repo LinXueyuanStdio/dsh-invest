@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { TradingWorkspacePage, refreshesTradingPage } from '../../src/client/components/trading-workspace-page.tsx';
 import type { TradingApi } from '../../src/client/trading-api.ts';
 import type { ExecutorSessionSummary, ExecutorSession } from '../../src/shared/trading/index.ts';
@@ -46,6 +46,21 @@ function api(executorSessions: readonly ExecutorSession[] = [executorSession(), 
 
 /* 免责确认记在 sessionStorage,弹层 portal 在 body:两条都要在用例之间清掉。 */
 afterEach(() => { document.body.innerHTML = ''; sessionStorage.clear(); localStorage.clear(); setSessionId(undefined); setRequestWorkspace(undefined); vi.unstubAllGlobals(); });
+
+/*
+ * 详情页的 Runs 表只认 session.v1.jsonl(`listExecutorSessions`),不再从 legacy
+ * state 里补;默认把这些 fixtures 里的会话投影回去,个别用例再覆盖自己的 fetch。
+ */
+const JSONL_SESSIONS = [
+  { executorSessionId: 'r1', status: 'running', createdAt: 2, strategyId: 'main', title: 'Executor Session 1' },
+  { executorSessionId: 'r2', status: 'running', createdAt: 3, strategyId: 'main', title: 'Executor Session 2' },
+];
+const jsonResponse = (body: unknown): Response => ({ ok: true, json: async () => body } as unknown as Response);
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => String(input).includes('/dsh-invest/executor-sessions')
+    ? jsonResponse(JSONL_SESSIONS)
+    : ({ ok: false, status: 404, json: async () => ({}) } as unknown as Response)));
+});
 
 /** 走一次会话级免责门:勾选并确认。 */
 async function passDisclaimer(): Promise<void> {
@@ -439,25 +454,41 @@ describe('TradingWorkspacePage', () => {
   });
 
   test('the live launcher creates a executorSession and opens it', async () => {
-    const created = executorSession({ id: 'r9', slug: 'r9', name: 'Executor Session 9', createdAt: 9, status: 'created' });
-    let items: readonly ExecutorSession[] = [executorSession(), executorSession({ id: 'r2', slug: 'r2', name: 'Executor Session 2', createdAt: 3 })];
-    const client = api(items);
-    client.readState = async () => ({
-      accounts: { revision: 1, items: [{ id: 'a1', label: 'Binance testnet', executorId: 'testnet:binance:spot', mode: 'testnet', limits: {}, defaultRiskRuleId: 'full-access',  createdAt: 1, updatedAt: 1 }] },
-      strategies: { revision: 1, items: [strategy] },
-      executorSessions: items,
-    } as never);
-    const createExecutorSession = vi.fn(async () => { items = [...items, created]; return created; });
-    client.createExecutorSession = createExecutorSession;
-    client.startExecutorSession = vi.fn(async () => created);
-    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    /*
+     * 新建的会话只走 session.v1.jsonl:启动按钮 POST 到 `/executor-sessions`,
+     * 不再经过 legacy 的 `client.createExecutorSession`。断言请求体里的 header
+     * 形状与打开行为。
+     */
+    const posts: Array<Record<string, unknown>> = [];
+    let rows: readonly Record<string, unknown>[] = JSONL_SESSIONS;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (!url.includes('/dsh-invest/executor-sessions')) {
+        return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
+      }
+      if ((init?.method ?? 'GET') === 'POST') {
+        posts.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        // 新的会话立刻出现在下一次列表读取里（服务端写的就是这份投影）。
+        rows = [...rows, { executorSessionId: 'r9', status: 'created', createdAt: 9, strategyId: 'main', title: 'Executor Session 9' }];
+        return jsonResponse({ executorSessionId: 'r9' });
+      }
+      return jsonResponse(rows);
+    }));
+    const view = mount(<TradingWorkspacePage t={t} api={api()} />);
     await flush(() => {});
     await flush(() => { (view.query('[data-testid="strategy-open-main"]') as HTMLButtonElement).click(); });
     await flush(() => { (view.query('[data-testid="trading-session-strategy"]') as HTMLButtonElement).click(); });
     await flush(() => { (document.body.querySelector('[data-mode="live"]') as HTMLButtonElement).click(); });
     await flush(() => { (document.body.querySelector('.dsh-invest-session-start') as HTMLButtonElement).click(); });
     await flush(() => {});
-    expect(createExecutorSession).toHaveBeenCalledWith({ strategyId: 'main', execution: { kind: 'testnet', accountId: 'a1' }, name: 'Main · Executor Session 3', riskRuleId: 'full-access' });
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({
+      strategyId: 'main',
+      header: {
+        compose: { executors: [expect.objectContaining({ mode: 'testnet', accountId: 'a1', executorId: 'testnet:binance:spot' })] },
+        risk: { mode: 'full-access' },
+      },
+    });
     // 创建并启动成功后页面打开那条 Executor Session,弹窗随之关掉。
     expect(view.query('.dsh-invest-session-page')).not.toBeNull();
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
@@ -660,23 +691,21 @@ describe('TradingWorkspacePage / 对话框接线', () => {
 describe('插件源 label 的双语解析', () => {
   /** 把源投影塞进全局 fetch（本页的 `/sources` 是不经壳客户端的裸请求）。 */
   function stubSources(): void {
-    vi.stubGlobal('fetch', vi.fn(async () => ({
-      ok: true,
-      async json() {
-        return {
-          sources: [{
-            id: 'tencent',
-            label: { zh: '腾讯行情', en: 'Tencent Finance' },
-            venue: { id: 'tencent', timeframes: ['D'], maxLimit: 0 },
-          }, {
-            id: 'broken',
-            // 旧宿主/坏 wire：label 还是字符串。两种语言都认不出来时退回 id。
-            label: 'Broken String',
-            venue: { id: 'broken', timeframes: ['D'], maxLimit: 0 },
-          }],
-        };
-      },
-    })));
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/dsh-invest/executor-sessions')) return jsonResponse(JSONL_SESSIONS);
+      return jsonResponse({
+        sources: [{
+          id: 'tencent',
+          label: { zh: '腾讯行情', en: 'Tencent Finance' },
+          venue: { id: 'tencent', timeframes: ['D'], maxLimit: 0 },
+        }, {
+          id: 'broken',
+          // 旧宿主/坏 wire：label 还是字符串。两种语言都认不出来时退回 id。
+          label: 'Broken String',
+          venue: { id: 'broken', timeframes: ['D'], maxLimit: 0 },
+        }],
+      });
+    }));
   }
 
   /** 走到向导第 3 步（数据源绑定），返回页面。 */

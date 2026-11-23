@@ -5,6 +5,16 @@ export type { ActionTarget };
 
 export type ExecutorMode = 'paper' | 'live' | 'testnet' | 'backtest';
 export type ActionActor = 'human' | 'agent' | 'loop' | 'automation';
+/**
+ * 准入档位决定两件事：什么时候被 claim，以及要不要唤醒 loop。
+ *
+ * - `immediate`：turn 开头、排在其它未决项之前（kill switch、紧急撤单）。
+ * - `next-step`：当前 turn 的下一个 step 边界。
+ * - `next-turn`：下一个 turn 的开头。
+ * - `inject`：与 `next-step` 同一个 claim 边界，但**不唤醒 loop**——只在下一次
+ *   本来就会发生的 tick 上生效。宿主提交成功后的那次 manual tick 只为另外三档发。
+ *   把 inject 也做成唤醒，这一档就等同于 next-step 了。
+ */
 export type Admission = 'immediate' | 'next-step' | 'next-turn' | 'inject';
 export type ClaimableAdmission = 'immediate' | 'next-step' | 'next-turn';
 export type ActionOwner = 'compose' | 'executor';

@@ -11,11 +11,14 @@ import { registerExecutionFactories } from '../../../src/host/trading/executor-h
 import type { ExecutorSessionRuntime, ExecutorSessionRuntimeOptions } from '../../../src/host/trading/executor-session-runtime.ts';
 import { headerOf, legacyFactory, TRADING_ACCOUNT } from './helpers/executor-session.ts';
 
+type EventOf = Parameters<typeof projectExecutorSession>[0][number];
+
 function fakeRuntime(calls: string[]): ExecutorSessionRuntime {
   return {
     async created(handle) { calls.push(`created:${handle.id}`); },
     async opened(handle) { calls.push(`opened:${handle.id}`); },
     onBar() { return false; },
+    wake() { return false; },
     async release(id) { calls.push(`release:${id}`); },
     size: 0,
     clockOf: () => undefined,
@@ -55,7 +58,7 @@ it('attaches one runtime per session and reuses the handle it already has', asyn
 it('writes link/agent at create and lists the persisted summaries', async () => {
   const service = rig([]);
   const handle = await service.create(headerOf(), { agentSessionId: 'agent-1', strategyId: 'p1' });
-  const events = [];
+  const events: EventOf[] = [];
   for await (const event of handle.events()) events.push(event);
   expect(events.map((event) => event.type)).toEqual(['link/agent', 'title/title', 'plugin:executor-session/strategy', 'session/running']);
   expect(events[0]).toMatchObject({ type: 'link/agent', data: { sessionId: 'agent-1' } });
@@ -73,8 +76,8 @@ it('links any state and only unlinks paused/stopped sessions', async () => {
   expect(await service.link('es_1', 'agent-2')).toBe(true);
   expect(await service.pause('es_1')).toBe(true);
   expect(await service.unlink('es_1')).toBe(true);
-  const handle = await service.open('es_1');
-  const events = [];
+  const handle = (await service.open('es_1'))!;
+  const events: EventOf[] = [];
   for await (const event of handle.events()) events.push(event);
   expect(events.filter((event) => event.type.startsWith('link/')).map((event) => [event.type, event.data])).toEqual([
     ['link/agent', { sessionId: 'agent-1' }],
@@ -156,7 +159,7 @@ it('writes a terminal backtest record without opening an executor', async () => 
       { type: 'account/snapshot', data: { executorId: 'backtest:simple', accountId: 'a1', mode: 'backtest', venue: 'backtest', currency: 'USDT', equity: 11000, cash: 10000, balances: {} } },
     ],
   });
-  const events = [];
+  const events: EventOf[] = [];
   for await (const event of handle.events({ fromSeq: 1 })) events.push(event);
   expect(events.map((event) => event.type)).toEqual([
     'title/title', 'plugin:executor-session/strategy', 'plugin:backtest-result', 'account/snapshot', 'session/stopped',
@@ -186,7 +189,7 @@ it('records a human approval decision when no external broker is wired', async (
   const service = rig(calls);
   const handle = await service.create(headerOf());
   expect(await service.decideApproval('es_1', 'a1', 'approved')).toBe(true);
-  const events = [];
+  const events: EventOf[] = [];
   for await (const event of handle.events()) events.push(event);
   expect(events.at(-1)).toMatchObject({
     type: 'action/result',
@@ -228,8 +231,8 @@ it('re-opens a JSONL session in a fresh service and records approval', async () 
       { type: 'risk/assess', data: { actionId: 'a1', verdict: 'ask', policy: 'human-approval', deadline: 100 }, seq: seeded!.lastSeq + 2, time: 3 },
     ]);
     expect(await second.decideApproval('es_1', 'a1', 'approved')).toBe(true);
-    const handle = await second.open('es_1');
-    const events = [];
+    const handle = (await second.open('es_1'))!;
+    const events: EventOf[] = [];
     for await (const event of handle.events()) events.push(event);
     expect(events.at(-1)).toMatchObject({ type: 'action/result', data: { actionId: 'a1' } });
     expect(() => projectExecutorSession(events)).not.toThrow();

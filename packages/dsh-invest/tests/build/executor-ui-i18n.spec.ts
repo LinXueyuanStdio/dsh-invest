@@ -44,10 +44,11 @@ const CORE_FILES = [
  * 允许拥有中文的文件。
  *
  * `i18nZh.ts` / `i18nEn.ts` 是字典本身；`trajectory-copy.ts` 是轨迹视图的双语
- * 文案表；`styles.ts` 是 CSS（注释里有中文，值里没有 UI 文案）。其余文件一律
- * 只能通过 `t()` 取文案。
+ * 文案表；`styles.ts` 是 CSS（注释里有中文，值里没有 UI 文案）；`session-export.ts`
+ * 的汉字是 CSV 列头（沿用旧 `transaction.csv` / `position.csv` 的数据契约，不是界面文案）。
+ * 其余文件一律只能通过 `t()` 取文案。
  */
-const COPY_OWNERS = new Set(['i18nZh.ts', 'i18nEn.ts', 'trajectory-copy.ts', 'styles.ts']);
+const COPY_OWNERS = new Set(['i18nZh.ts', 'i18nEn.ts', 'trajectory-copy.ts', 'styles.ts', 'session-export.ts']);
 
 /** 至少扫到这么多文件；发现范围意外收窄时直接失败，而不是空转通过。 */
 const MINIMUM_FILES = 20;

@@ -37,7 +37,6 @@ it('opens a bar tick immediately when idle and folds repeats while busy', async 
 
   clock.requestTick('bar');
   clock.requestTick('bar');
-  clock.requestTick();
   expect(coalesced).toEqual([{ at: 1_060_000, scheduledAt: 1_060_000, cause: 'bar', pendingCount: 1 }]);
   expect(time.armed()).toEqual([{ at: 1_120_000, delay: 60_000 }]);
 
@@ -46,6 +45,43 @@ it('opens a bar tick immediately when idle and folds repeats while busy', async 
   expect(ticks).toHaveLength(2);
   expect(ticks[1]).toEqual({
     at: 1_060_001, scheduledAt: 1_060_000, cause: 'bar', coalescedCount: 2, barCount: 2,
+  });
+});
+
+it('opens a manual tick immediately when idle', async () => {
+  const time = fakeTime(1_000_000);
+  const clock = createClock({ now: time.now, timers: time.timers });
+  const ticks: unknown[] = [];
+
+  clock.start(EVERY_MINUTE, { onTick: (tick) => { ticks.push(tick); } });
+  clock.requestTick();
+  await flush();
+  expect(ticks).toEqual([
+    { at: 1_000_000, scheduledAt: 1_000_000, cause: 'manual', coalescedCount: 0, barCount: 0 },
+  ]);
+});
+
+it('folds a manual request into the busy tick instead of dropping it', async () => {
+  const time = fakeTime(1_000_000);
+  const clock = createClock({ now: time.now, timers: time.timers });
+  const ticks: unknown[] = [];
+  const coalesced: unknown[] = [];
+  const first = hold();
+  let calls = 0;
+
+  clock.start(EVERY_MINUTE, {
+    onTick: async (tick) => { ticks.push(tick); calls += 1; if (calls === 1) await first.promise; },
+    onCoalesced: (event) => { coalesced.push(event); },
+  });
+  await time.advance(60_000);
+
+  clock.requestTick();
+  expect(coalesced).toEqual([{ at: 1_060_000, scheduledAt: 1_060_000, cause: 'manual', pendingCount: 1 }]);
+
+  first.release();
+  await flush();
+  expect(ticks[1]).toEqual({
+    at: 1_060_001, scheduledAt: 1_060_000, cause: 'manual', coalescedCount: 1, barCount: 0,
   });
 });
 

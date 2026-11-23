@@ -327,11 +327,17 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       const initial = selectHistoryPage(all, { beforeSeq: (all.at(-1)?.seq ?? 0) + 1 });
       const loaded: ExecutorEvent[] = [...initial.events];
       let lastSeq = loaded.at(-1)?.seq ?? 0;
+      /*
+       * 投影必须看全量日志，而 activity 只看本次连接的窗口。不能在 live 轮询里拿
+       * `loaded` 当投影输入（它只是尾页，会漏掉更早的订单/持仓），也不能只看
+       * `all`（连接后追加的事件永远不会进 title/clock/turns）。
+       */
+      const projected: ExecutorEvent[] = [...all];
       const fullView = (): ExecutorSessionView => buildSessionView({
         header: record.header,
-        events: all,
+        events: projected,
         activityEvents: loaded,
-        history: historyWindow({ ...initial, firstSeq: loaded[0]?.seq ?? 0, hasMore: (loaded[0]?.seq ?? 1) > 1, totalEvents: all.at(-1)?.seq ?? 0, events: loaded }),
+        history: historyWindow({ ...initial, firstSeq: loaded[0]?.seq ?? 0, hasMore: (loaded[0]?.seq ?? 1) > 1, totalEvents: projected.at(-1)?.seq ?? 0, events: loaded }),
         actions: options.bridge.listActions(),
         now: now(),
       });
@@ -340,6 +346,7 @@ export function createExecutorSessionApi(options: ExecutorApiOptions): ExecutorS
       yield { seq: lastSeq, type: 'view/replace', view: fullView() };
       const frameOf = (event: ExecutorEvent): ExecutorViewEvent => {
         loaded.push(event);
+        projected.push(event);
         lastSeq = event.seq;
         const view = fullView();
         const sections = PATCH_SECTIONS[groupOf(event.type as ExecutorEventType)];

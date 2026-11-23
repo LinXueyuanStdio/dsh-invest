@@ -97,6 +97,13 @@ export interface DetailPorts {
   readonly connect?: DetailConnect;
   /** 与 `DetailQuery.credentials` 同值；provider 不必再从环境变量读 Key。 */
   readonly credentials?: Readonly<Record<string, string>>;
+  /**
+   * 这个工作区当前生效的代理 URL；没有代理时缺席。
+   *
+   * 给不走 `connect`、自己建 WS 的 provider 用（CCXT Pro 的 watchOrderBook）。
+   * REST 请求已经走 `fetchJson`，不需要读它。
+   */
+  readonly proxyUrl?: string;
 }
 
 /** 一个上游推送句柄。 */

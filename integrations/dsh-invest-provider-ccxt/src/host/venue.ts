@@ -235,6 +235,26 @@ export interface CcxtExchangeLike {
   fetchTicker?(symbol: string): Promise<unknown>;
   /** 盘口(公开数据);标的详情面板的 depth 用它。 */
   fetchOrderBook?(symbol: string, limit?: number): Promise<unknown>;
+  /** CCXT Pro 的原生盘口推送；没有它时 detail.live 返回 undefined，调用方回退轮询。 */
+  watchOrderBook?(symbol: string, limit?: number, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  /** 退订原生盘口推送；缺省时 close 只能断开整条客户端。 */
+  unwatchOrderBook?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  /** CCXT Pro 的原生 K 线推送；`timeframe` 是 ccxt unified 写法（1m/1h/1d）。 */
+  watchOHLCV?(
+    symbol: string,
+    timeframe?: string,
+    since?: number,
+    limit?: number,
+    params?: Readonly<Record<string, unknown>>,
+  ): Promise<readonly unknown[][]>;
+  /** 退订原生 K 线推送。 */
+  unwatchOHLCV?(symbol: string, timeframe?: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  /** CCXT Pro 的实时报价推送。 */
+  watchTicker?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  unwatchTicker?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  /** CCXT Pro 的逐笔成交推送；每次 resolve 通常是一批新成交。 */
+  watchTrades?(symbol: string, since?: number, limit?: number, params?: Readonly<Record<string, unknown>>): Promise<readonly unknown[]>;
+  unwatchTrades?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
   setLeverage?(leverage: number, symbol?: string): Promise<unknown>;
   amountToPrecision?(symbol: string, amount: number): string;
   priceToPrecision?(symbol: string, price: number): string;
@@ -327,6 +347,39 @@ export async function loadCcxtExchange(
 }
 
 /**
+ * 默认 Pro 加载器：只取 `ccxt.pro` 的类。
+ *
+ * `ccxt` 的 REST 类上也有 `watchOrderBook` / `watchOHLCV`，但那是基类的
+ * `NotSupported` 桩；真正有 WS 实现的是同包导出的 `ccxt.pro.<id>`。订阅前必须
+ * 用 Pro 类，否则首帧永远失败、只能静默退回轮询。
+ * @param exchange - 上游交易所 id（不是 venue id）。
+ * @param fetchImpl - 核心出站面（REST 快照仍走它）。
+ * @param config - `wsProxy` 等 ccxt 选项。
+ * @returns Pro 交易所实例。
+ */
+export async function loadCcxtProExchange(
+  exchange: string,
+  fetchImpl: CcxtFetch,
+  config: Readonly<Record<string, unknown>> = {},
+): Promise<CcxtExchangeLike> {
+  const specifier = process.env.DSH_INVEST_CCXT_MODULE ?? 'ccxt';
+  const module = await import(specifier) as { default?: unknown };
+  const table = (module.default ?? module) as Record<string, unknown>;
+  const pro = table['pro'];
+  const Constructor = typeof pro === 'object' && pro !== null
+    ? (pro as Record<string, unknown>)[exchange]
+    : undefined;
+  if (typeof Constructor !== 'function') {
+    throw new Error(`ccxt 没有交易所 ${exchange} 的 Pro 实现（ccxt 版本是否包含 ccxt.pro?）`);
+  }
+  return new (Constructor as new (options: Record<string, unknown>) => CcxtExchangeLike)({
+    enableRateLimit: true,
+    fetchImplementation: fetchImpl,
+    ...config,
+  });
+}
+
+/**
  * 把核心的出站面折成 ccxt 期望的 fetch。
  *
  * ccxt 的调用约定是 `fetch(url, method, headers, body)`（**四参**，不是 WHATWG 的
@@ -364,22 +417,42 @@ export function fetchImplOf(fetchJson: FetchJson): CcxtFetch {
  */
 export function createClientCache(
   load: CcxtLoader,
-): (fetchJson: FetchJson, exchange: string) => Promise<CcxtExchangeLike> {
+): (
+  fetchJson: FetchJson,
+  exchange: string,
+  config?: Readonly<Record<string, unknown>>,
+) => Promise<CcxtExchangeLike> {
   const byPort = new WeakMap<FetchJson, Map<string, Promise<CcxtExchangeLike>>>();
-  return (fetchJson, exchange) => {
+  return (fetchJson, exchange, config = {}) => {
     const table = byPort.get(fetchJson) ?? new Map<string, Promise<CcxtExchangeLike>>();
     byPort.set(fetchJson, table);
-    let client = table.get(exchange);
+    // 代理进 key：同一个出站面（工作区）在不同代理设置下不能复用同一个客户端。
+    const proxy = typeof config['wsProxy'] === 'string' ? config['wsProxy'] : '';
+    const key = `${exchange}\u0000${proxy}`;
+    let client = table.get(key);
     if (client === undefined) {
-      client = load(exchange, fetchImplOf(fetchJson));
-      table.set(exchange, client);
+      client = load(exchange, fetchImplOf(fetchJson), config);
+      table.set(key, client);
       // 加载失败不缓存:下一次取数可以重试(ccxt 可能刚装好 / 代理刚恢复)。
       void client.catch(() => {
-        if (table.get(exchange) === client) table.delete(exchange);
+        if (table.get(key) === client) table.delete(key);
       });
     }
     return client;
   };
+}
+
+/**
+ * 把宿主的代理 URL 折成 ccxt 的 WS 配置。
+ *
+ * 传的是 `wsProxy` 而不是 `httpProxy`：REST 已经走宿主的 `fetchImplementation`
+ * （代理/UA/计量都在那一层），再让 ccxt 代理一次会绕开它的记账。只有 ccxt 自己
+ * 建的 WebSocket 需要这个字段。
+ * @param proxyUrl - 宿主解析出的代理 URL；没有时返回空配置。
+ * @returns 可直接展开进 `loadCcxtExchange` 的 config。
+ */
+export function ccxtProxyConfig(proxyUrl: string | undefined): Readonly<Record<string, unknown>> {
+  return proxyUrl === undefined || proxyUrl.trim() === '' ? {} : { wsProxy: proxyUrl.trim() };
 }
 
 /** 有限数;非数抛错(一根 NaN 的 K 线画不出来,0 会被当成真实价格)。 */
