@@ -355,6 +355,25 @@ export const SESSION_UI_CSS = `
 }
 .dsh-invest-executor-session-pane::-webkit-scrollbar { width: 9px; }
 .dsh-invest-executor-session-pane::-webkit-scrollbar-thumb { background: var(--ex-line-2); border: 3px solid var(--ex-bg); border-radius: 999px; }
+/* 插件页签的正文不是 .session-pane；给它一个和视图同级的滚动容器，否则
+   body 的 overflow:hidden 会把超长内容直接裁掉。 */
+.dsh-invest-executor-session-plugin-pane {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: var(--ex-composer-height, 0px);
+  scrollbar-width: thin;
+  scrollbar-color: var(--ex-line-2) transparent;
+}
+.dsh-invest-executor-session-plugin-pane::-webkit-scrollbar { width: 9px; }
+.dsh-invest-executor-session-plugin-pane::-webkit-scrollbar-thumb {
+  background: var(--ex-line-2);
+  border: 3px solid var(--ex-bg);
+  border-radius: 999px;
+}
+
 .dsh-invest-executor-session-chat-history-sentinel { width: 100%; height: 1px; pointer-events: none; }
 .dsh-invest-executor-session-chat-turn-nav {
   position: absolute;

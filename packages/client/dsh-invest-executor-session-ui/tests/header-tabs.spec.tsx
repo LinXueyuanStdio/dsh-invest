@@ -11,8 +11,8 @@ it('renders five tabs without counts and keeps the chat text separate from the c
   expect(html).not.toMatch(/对话\s*(·\s*)?\d/);
   expect(html).toContain('data-chat-trigger');
   expect(html).toContain('data-chat-mode-trigger');
-  // More 是 tablist 的固定末尾入口；没有插件页签也要在。
-  expect(html).toContain('data-more-trigger');
+  // 没有宿主动作时，不渲染空 More；插件页签本身直接进 tablist。
+  expect(html).not.toContain('data-more-trigger');
 
   const onView = vi.fn();
   const onBrowsePlugins = vi.fn();
