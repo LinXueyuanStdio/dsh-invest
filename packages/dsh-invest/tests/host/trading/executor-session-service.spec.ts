@@ -230,3 +230,29 @@ it('re-opens a JSONL session in a fresh service and records approval', async () 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it('releases JSONL session locks on dispose so a reload can reopen the same session', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-invest-lock-'));
+  try {
+    const registry = new ExecutorRegistry();
+    const host = registerExecutionFactories({ registry, factories: [legacyFactory()], rules: [{ pluginId: 'binance', marketType: 'usdm', kind: 'perp' }] });
+    const make = () => createExecutorSessionService({
+      persistence: createJsonlExecutorSessionPersistence({ root, project: null }),
+      registry,
+      bind: host.bind,
+      market: { observe: async () => [] },
+      openExecution: () => ({ trading: legacyFactory().create({} as never), tradingAccount: TRADING_ACCOUNT }),
+      createRuntime: () => fakeRuntime([]),
+      now: () => 1,
+    });
+    const first = make();
+    await first.create(headerOf());
+    await first.dispose();
+    const second = make();
+    const reopened = await second.open('es_1');
+    expect(reopened?.id).toBe('es_1');
+    await second.dispose();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
