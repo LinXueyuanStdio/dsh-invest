@@ -254,6 +254,20 @@ describe('TradingWorkspacePage', () => {
     setSessionId(undefined);
   });
 
+  test('shows a skeleton (not a bare loading line) while the first state is loading', async () => {
+    const client = api();
+    const full = await client.readState();
+    let release: ((value: Awaited<ReturnType<typeof client.readState>>) => void) | undefined;
+    (client as unknown as { readState: () => Promise<unknown> }).readState = () => new Promise((resolve) => { release = resolve as never; });
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    expect(view.query('[data-testid="trading-skeleton"]')).not.toBeNull();
+    await flush(() => { release?.(full); });
+    expect(view.query('[data-testid="trading-skeleton"]')).toBeNull();
+    expect(view.query('[data-testid="strategy-row-main"]')).not.toBeNull();
+    view.unmount();
+  });
+
   test('stops the empty-projection retry after a 2s budget', async () => {
     vi.useFakeTimers();
     try {
