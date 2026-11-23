@@ -7,12 +7,14 @@ import {
   catalogGroups,
   composeActionGroups,
   actionStatsOf,
+  callCountsOf,
   filterCatalog,
   filterTraces,
   latencySlicesOf,
   matchesSessionEvent,
   schemaParamsOf,
   sessionEventsOf,
+  sortCatalog,
   tracesInRange,
   traceStatsOf,
 } from '../../src/client/actions-model.ts';
@@ -107,6 +109,21 @@ describe('actions model', () => {
     expect(events.filter((event) => matchesSessionEvent(event, 'actions')).every((event) => event.kind === 'action')).toBe(true);
     expect(events.filter((event) => matchesSessionEvent(event, 'trade')).every((event) => ['order', 'fill', 'risk', 'venue'].includes(event.kind))).toBe(true);
     expect(events.filter((event) => matchesSessionEvent(event, 'system')).every((event) => ['session', 'error', 'reconcile'].includes(event.kind))).toBe(true);
+  });
+
+  test('catalog sort uses call counts and name tiebreak', () => {
+    const actions = [
+      { name: 'a.one', side: 'host' as const, title: 'A', args: {}, idempotency: 'pure' as const },
+      { name: 'b.two', side: 'client' as const, title: 'B', args: {}, idempotency: 'pure' as const },
+      { name: 'c.three', side: 'host' as const, title: 'C', args: {}, idempotency: 'pure' as const },
+    ];
+    const traces = [
+      { at: 1, action: 'a.one', meta: false, outcome: 'ok' as const, ms: 1, argKeys: [] },
+      { at: 2, action: 'b.two', meta: false, outcome: 'ok' as const, ms: 1, argKeys: [] },
+      { at: 3, action: 'b.two', meta: false, outcome: 'ok' as const, ms: 1, argKeys: [] },
+    ];
+    expect(sortCatalog(actions, 'calls', callCountsOf(traces)).map((a) => a.name)).toEqual(['b.two', 'a.one', 'c.three']);
+    expect(sortCatalog(actions, 'side', new Map()).map((a) => a.name)).toEqual(['a.one', 'c.three', 'b.two']);
   });
 
   test('trace range keeps the last window', () => {

@@ -48,7 +48,8 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
   UI action list，保留每个 executor 的 variant）。按 executor 分组、compose 级最后；
   显示可用数、风险类、owner，展开看 `inputSchema`、capabilities 与 target。
 - **invest_action 目录卡**：紧凑列表 + 行内展开，宿主 `broker.manifest()` 的只读镜像（与 `list_actions` /
-  `view_action` 同一份数据），平铺不按前缀分组，支持名称/标题搜索与宿主/客户端筛选；
+  `view_action` 同一份数据），平铺不按前缀分组，支持名称/标题搜索（Escape 清空）、宿主/客户端筛选与
+  名称/调用次数/执行侧排序，卡头显示 `命中/总数`；每行带调用次数，展开详情可反向筛选动作事件。
   展开给定义、参数表、按需 JSON、示例与复制调用。`executor.sessions/snapshot/actions/submit`
   等工具就在这条清单里。不在界面里执行。
 - **数据统计卡**：执行器可用性、调用结果（ok/rejected/failed）、动作构成三组环形图；
@@ -65,7 +66,7 @@ dsh plugin --profile web add ./packages/dsh-invest-executor-context
   不再有底部说明文字。动作筛选来自耗时图，可一键清除。痕迹每 5 秒轮询，只留脱敏、限长的参数摘要，
   不落盘；宿主重启即清空。
 - **上下文事件卡**：真正的 executor session 事件流（`view.activity`），按「全部 / 动作 / 交易 / 系统」
-  过滤，行内是时间、事件图标、事件名、标的/动作/错误码；新到旧，最多 20 行。
+  过滤（带分类计数），行内是时间、事件图标、事件名、标的/动作/错误码；新到旧，并受页头时间范围约束。
 
 信息层级参考 `references/dsh-context`（`5475fe69`）的 Context 仪表盘：KPI 行 +
 卡片栅格 + 堆叠条/图例。边界不同：那边的数据来自宿主 token 计量，本插件只读

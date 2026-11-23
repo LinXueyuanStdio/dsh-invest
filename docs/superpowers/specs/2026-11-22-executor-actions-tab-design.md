@@ -159,8 +159,8 @@ GET /dsh-invest/action-catalog?sessionId=<agent session id>
 
 **界面**
 
-- 搜索：按 `name`、`title` 子串，忽略大小写；与 CLI 的 query 语义一致。
-- 过滤：执行侧 chip（全部/宿主/客户端）；**不按名字前缀分组**，平铺列表。
+- 搜索：按 `name`、`title` 子串，忽略大小写；与 CLI 的 query 语义一致；Escape 清空。
+- 过滤/排序：执行侧 chip（全部/宿主/客户端）与名称/调用次数/执行侧排序；**不按名字前缀分组**，平铺列表；卡头显示命中/总数。
 - 列表：紧凑单行，按组标题分组；每行只有展开标记、动作名与执行侧，客户端动作带「ready」徽标（它出现在清单里就说明当前页面 ready）。同一时刻只展开一行。
 - 展开：详情直接落在行下方，不再开右侧主从面板——side/class/idempotency/timeoutMs、autoOpen/displayAt（有才画）、顶层参数表（name/type/必填/description），「查看 JSON」按需展开完整 `args` schema，`example`（没有 required 时不编造）与「复制调用」（复制 `{"name": "...", "args": {...}}`，不执行）。与 `references/dsh-context` 的工具行「紧凑列表 + 行内展开 + 参数表 + JSON 开关」同构。
 - 空态：没有动作 → 「没有可展示的动作」；搜索无结果 → 「没有匹配的动作」+ 清除搜索。
