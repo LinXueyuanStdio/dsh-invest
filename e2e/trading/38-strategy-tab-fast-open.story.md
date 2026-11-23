@@ -1,6 +1,6 @@
 # US-STRATEGY-OPEN 策略 tab 秒开：列表先到，执行会话页随后
 
-Status: ready-for-agent
+Status: ready-for-agent（P0 已完成 5/6，剩首帧兜底与 P1）
 Owner: 待认领
 创建: 2026-11-23
 关联调研: [`docs/bugs/2026-11-23-strategy-tab-open-latency.md`](../../docs/bugs/2026-11-23-strategy-tab-open-latency.md)
@@ -143,12 +143,12 @@ Owner: 待认领
       （`trading-workspace-page.tsx`）。
 - [x] `/trading/executors` 的湖序列只读一次并建索引，不再每个执行器各扫一遍
       （`host/trading/routes.ts`；回归见 `tests/host/trading/routes.spec.ts`）。
-- [ ] Executor Session 的所有读取加 timeout（10-15 s），超时后骨架 → 可重试错误；
-      与 `trading-api.ts` 的 10 s 口径统一。
-- [ ] `restoreView` 的 session 目标用 `jsonlSessions` / summaries 解析；
-      能直接 `openJsonlExecutorSession` 就不要先设 `session` 视图再等 state。
-- [ ] 压栈 effect 不再“state 未到先压、到了又退”：目标未确认时保持整页骨架，
-      确认不是整页再退；或先确认再压。
+- [x] Executor Session 的读取加 timeout（view/history 5 s，创建/提交 15 s），
+      超时后骨架 → 可重试错误（`executor-session-api.ts`）。
+- [x] `restoreView` 的 session 目标用 `jsonlSessions` 解析；策略页先等 JSONL 列表，
+      在它到达前不把保存的 JSONL 路径判成不存在（`trading-workspace-page.tsx`）。
+- [x] 压栈 effect 不再“state 未到先压、到了又退”：JSONL 目标在列表里就保持整页；
+      只有确认 legacy 与 JSONL 都没有时才退。
 - [ ] 首帧有兜底：缓存列表或表格骨架，替代 `t('trading.loading')` 一行字。
 
 **P1（同一次迭代内做完）**

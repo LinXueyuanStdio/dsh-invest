@@ -228,6 +228,51 @@ describe('TradingWorkspacePage', () => {
     setSessionId(undefined);
   });
 
+  test('restores a JSONL executorSession page once the JSONL list arrives', async () => {
+    /*
+     * JSONL 会话只在 `listExecutorSessions()` 里，不在 legacy `state.executorSessions`。
+     * 旧实现 state 一到就判「找不到」并把整页退掉；这条用例钉住保存的 session 路径
+     * 在 JSONL 列表到达后仍然打开，而不是静默退回策略详情。
+     */
+    setSessionId('session-a');
+    localStorage.setItem('dsh-invest:workspace-view:session-a', JSON.stringify({ kind: 'session', strategyId: 'main', executorSessionId: 'j1' }));
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/dsh-invest/executor-sessions')) {
+        return { ok: true, json: async () => [{ executorSessionId: 'j1', status: 'running', createdAt: 1, title: 'JSONL 1', strategyId: 'main' }] } as unknown as Response;
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
+    }));
+    const pages = createPages();
+    pages.register({ kind: EXECUTOR_SESSION_PAGE, component: () => null });
+    const view = mount(<TradingWorkspacePage t={t} api={api()} pages={pages} seat="tab" />);
+    await flush(() => {});
+    await flush(() => {});
+    await flush(() => {});
+    expect(pages.stack().some((entry) => (entry.params as { executorSessionId?: string }).executorSessionId === 'j1')).toBe(true);
+    view.unmount();
+    setSessionId(undefined);
+  });
+
+  test('stops the empty-projection retry after a 2s budget', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = api();
+      const full = await client.readState();
+      const readState = vi.fn(async () => ({ ...full, strategies: { ...full.strategies, items: [] } }));
+      (client as unknown as { readState: typeof readState }).readState = readState;
+      const view = mount(<TradingWorkspacePage t={t} api={client} />);
+      await flush(() => {});
+      await flush(() => { vi.advanceTimersByTime(6_000); });
+      // 旧实现会退避 20 次（18s）；预算到了就落成可交互空列表，最多 5 次。
+      expect(readState.mock.calls.length).toBeLessThanOrEqual(5);
+      expect(view.text()).toContain('trading.strategies.empty');
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('does not leak one agent session path into another', async () => {
     setSessionId('session-a');
     const first = mount(<TradingWorkspacePage t={t} api={api()} />);

@@ -81,6 +81,20 @@ t+3.4s    state 回来，页面从「正在读取交易状态…」变成列表
 `AbortSignal.timeout(10_000)` 到点后仍可能因为请求在宿主排队而没有结果，
 表现就是用户说的「卡在 10 秒」。
 
+### 0.2 同一轮继续落的 P0（2026-11-23 09:58）
+
+- **恢复 JSONL 会话**：`pageSession` 现在认 `jsonlSessions`（以及列表尚未读完的一帧），
+  保存的 `{kind:'session'}` 不会因为 legacy `state.executorSessions` 里没有就被退掉；
+  `openJsonlExecutorSession` 也会把这条路径写回 `view`，下次回来才真的能恢复。
+- **空投影重试**：加 2 s 总预算（`emptyRetryStarted`），到点落成可交互空列表，
+  不再白烧 20 次 / 18.05 s。
+- **详情页竞态**：`detailStrategy` 守卫——`state` 未到或策略已删时退回列表，
+  不再用 `strategy!` 硬渲染（之前会抛 `Cannot read properties of undefined (reading 'id')`）。
+- **Executor 读取时限**：`executor-session-api` 的 JSON 读取 view/history **5 s**，
+  创建/提交 **15 s**；超时走页面已有的可重试错误，骨架不会无限转。
+- 新用例：JSONL 恢复、2 s 预算、策略页不读执行器清单；
+  `tsc -p tsconfig.json` 通过。
+
 ## 1. 点击之后到底发生了什么
 
 入口：右侧栏「投资」tab 内的一级导航「策略」（`data-nav-id="strategy"`）。
