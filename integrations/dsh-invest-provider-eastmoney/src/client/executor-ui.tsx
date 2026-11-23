@@ -8,7 +8,7 @@
  */
 
 import { useState, type CSSProperties, type ReactElement } from 'react';
-import { OrderCardFrame, registerExecutorUi, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
+import { OrderBook, OrderCardFrame, registerExecutorUi, useOrderBook, type OrderCardUiProps, type PositionCardUiProps, type TicketUiProps } from 'dsh-invest-executor-ui';
 
 const panel: CSSProperties = {
   display: 'grid', gap: 6, padding: '8px 10px',
@@ -56,6 +56,13 @@ function EastmoneyTicket(props: TicketUiProps): ReactElement {
   const [type, setType] = useState<'limit' | 'market'>(props.seed?.type ?? 'limit');
   const [qty, setQty] = useState(props.seed?.qty ?? '');
   const [price, setPrice] = useState(props.seed?.price ?? '');
+  const book = useOrderBook({
+    venue: props.action.pluginId,
+    instrument,
+    ...(props.book === undefined ? {} : { book: props.book }),
+    ...(props.loadBook === undefined ? {} : { loadBook: props.loadBook }),
+    ...(props.subscribeBook === undefined ? {} : { subscribeBook: props.subscribeBook }),
+  });
   const lot = props.action.capabilities?.lotSize ?? 100;
   const qtyNumber = Number(qty);
   const priceNumber = Number(price);
@@ -101,6 +108,7 @@ function EastmoneyTicket(props: TicketUiProps): ReactElement {
         onClick={() => { props.submit({ actionName: props.action.name, args: { instrument, side, type, qty, ...(type === 'limit' ? { price } : {}) } }); }}>
         {side === 'buy' ? '买入' : '卖出'} {instrument}
       </button>
+      <OrderBook t={props.t} levels={book} priceUnit="CNY" quantityUnit="股" instrument={instrument} />
     </div>
   );
 }

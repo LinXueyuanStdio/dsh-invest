@@ -34,11 +34,14 @@ it('renders the Infoway multi-market form', () => {
         kind: 'stock', pluginId: 'infoway.us', mode: 'paper',
       } as TicketUiProps['action'],
       instruments: [{ symbol: 'AAPL' }],
+      book: [{ price: '189.40', qty: '120', side: 'bid' }, { price: '189.50', qty: '90', side: 'ask' }],
       submit: () => {},
     };
     const html = renderToStaticMarkup(<Ticket {...props} />);
     expect(html).toContain('data-executor-ui="infoway"');
     expect(html).toContain('AAPL');
+    expect(html).toContain('data-ticket-book');
+    expect(html).toContain('189.4');
   } finally {
     cleanup?.();
   }
