@@ -49,7 +49,7 @@
 - 全局动作清单在宿主侧：`broker.manifest(context)` 合并宿主注册表与当前 ready 页面自报的客户端动作，并带 `client.connected / paths / path / sessionId / workspace`、`indicatorEngines`。
 - 已有 CLI 路由 `GET /dsh-invest/actions` 与 `POST /dsh-invest/actions/:name`，前者有 CLI 令牌门且只返回 host 侧；新 UI 路由**不能**复用 `/actions*` 前缀，否则会被 CLI 门拦下。新路径用 `/action-catalog`、`/action-traces`。
 - `view_action` 已经返回 `actionDetailOf(action)`：完整定义 + 按顶层 `required` 生成的示例。目录路由复用同一个函数。
-- 页签注册走 `registerExecutorSessionTab`；插件页签直接排进 `role="tablist"`，与内建页按 `order` 排序，不再收进 More。
+- 唯一页签「上下文」走 `registerExecutorSessionTab`，直接排进 `role="tablist"`；交易动态内容走 `registerExecutorTradeSection` 挂进内置「交易详情」，不再单独占页签。
 - 仓库规则：文案只进 `i18nZh/En`；样式全部以 `.dsh-invest-executor-context` 开头、根是容器查询容器、`@media` 只用于 reduced-motion；读取必须有 loading / ready / error 三态，不落进永恒转圈。
 
 ## 4. 备选与选择
@@ -72,7 +72,7 @@ Compose 动作离交易数据近，但动作目录失去会话上下文；交易
 
 ## 5. 信息架构与版式
 
-页签 id `executor-context:actions`，order 17（交易动态 15 之后、交易详情 20 之前），标题「动作 / Actions」。
+页签 id `executor-context:actions`，order 17，标题「上下文 / Context」；交易动态作为内置交易详情的扩展区块（order 15）。
 
 视觉方向是**卡片仪表盘**：页头只有标题、会话绑定状态与刷新；下面左边 Compose 与
 invest_action 目录，右边数据统计与耗时统计（均为环形图）；底部并排放动作事件与上下文事件。卡片头只有
@@ -245,14 +245,14 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 | `src/client/actions-model.ts`（新） | Compose 分组（§6）、目录平铺/搜索/过滤、统计与上下文事件投影、痕迹筛选的纯函数；不碰 DOM、不拿翻译 |
 | `src/client/components/actions-tab.tsx`（新，单文件） | 五张卡片（Compose / 目录 / 统计 / 事件 / 调试）与容器：取数、状态机、痕迹轮询与刷新 |
 | `src/client/icons.tsx`（新） | 内联 Lucide 线性图标（ISC），不引入运行时依赖 |
-| `src/client/index.tsx` | 第二个页签贡献；语言切换时两个页签一起重注册、一起撤销；组件身份稳定 |
+| `src/client/index.tsx` | 唯一「上下文」页签贡献 + 交易详情扩展区块；语言切换时只重注册页签，区块不重挂；组件身份稳定 |
 | `src/client/i18nZh/En.ts` | `executor.actions.*` 全部文案（含空态、错误、按钮、分组标题） |
 | `src/client/styles.ts` | `.dsh-invest-executor-context-actions*` 样式；容器查询；reduced-motion |
 | `tests/...` | §11 |
 
 - 不改 `ExecutorSessionTabProps`：session 用 `view.link.sessionId`，Compose 用 `view.actions`。
 - 不执行动作；复制示例是唯一写剪贴板的动作。
-- 现有「交易动态」页签保持不变；两个页签共用同一个 locale hub。
+- 交易动态改为内置「交易详情」的扩展区块，不再占页签；扩展区块与页签共用同一个 locale hub。
 
 ## 11. 验收
 
@@ -268,7 +268,7 @@ GET /dsh-invest/action-traces?sessionId=<agent session id>&limit=50
 - 目录：搜索、宿主/客户端过滤、平铺行、行内展开、参数表/JSON 开关、示例/复制、无匹配空态。
 - 调试：未绑定、loading、error+retry、ready 客户端动作、痕迹（成功/失败/meta/argKeys）、5s 轮询在卸载后停止。
 - i18n：中英切换；样式前缀/容器查询/reduced-motion 门禁。
-- `apply`：注册两个页签、语言切换重注册、二次挂载不重复、卸载两个都撤。
+- `apply`：注册一个页签 + 一个交易详情区块、语言切换只重注册页签、二次挂载不重复、卸载都撤。
 
 **命令**
 
@@ -288,7 +288,7 @@ pnpm --filter dsh-invest-workbench run check:all
 - 详情里 schema 的树形/JSON 呈现方式；复制按钮的反馈时长。
 - 痕迹轮询 5s 是否合适；是否默认隐藏 meta 调用。
 - 文案措辞与英文大小写。
-- 是否在 `view_action` 的工具结果里加「在动作页签打开」的入口（二期，涉及页面栈与 nav 的打开方式）。
+- 是否在 `view_action` 的工具结果里加「在上下文页签打开」的入口（二期，涉及页面栈与 nav 的打开方式）。
 - 是否把 `indicatorEngines` 也放进目录响应并画出来（v1 不接，避免无消费方字段）。
 
 ## 13. 风险与后续

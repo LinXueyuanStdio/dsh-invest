@@ -22,6 +22,8 @@ export interface TradeViewProps {
   readonly equityCard?: ReactNode;
   onDownloadTransactions?(): void;
   onDownloadPositions?(): void;
+  /** 插件挂进「交易详情」的扩展区块，跟内置账本共用同一个滚动容器。 */
+  readonly sections?: ReactNode;
 }
 
 function signedAmount(t: Translate, value: number): string {
@@ -83,7 +85,7 @@ function sumOf(slices: readonly PortfolioSlice[], pick: (slice: PortfolioSlice) 
   return values.reduce<number>((sum, value) => sum + (value ?? 0), 0).toFixed(2);
 }
 
-export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], tradeStats, equityCard, onDownloadTransactions, onDownloadPositions }: TradeViewProps): ReactElement {
+export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], tradeStats, equityCard, onDownloadTransactions, onDownloadPositions, sections }: TradeViewProps): ReactElement {
   const portfolio = view.portfolio;
   const slices = selectedAccountIds.length === 0 ? portfolio.byAccount : portfolio.byAccount.filter((slice) => selectedAccountIds.includes(slice.accountId));
   const scopedEquity = selectedAccountIds.length === 0 ? portfolio.equity : sumOf(slices, (slice) => slice.equity);
@@ -223,6 +225,7 @@ export function TradeView({ t = LOCAL_TRANSLATE, view, selectedAccountIds = [], 
           );
         })}
       </div>
+      {sections}
     </section>
   );
 }

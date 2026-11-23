@@ -1,15 +1,17 @@
 {
   "id": "dsh-invest-executor-context",
   "name": {
-    "zh": "交易动态 + 动作",
-    "en": "Trade Dynamics + Actions"
+    "zh": "上下文",
+    "en": "Context"
   },
   "description": {
-    "zh": "执行会话的交易动态与动作页签:权益/盈亏/持仓/委托/成交/待审批,以及 Compose 动作、invest_action 目录和本会话调用痕迹。",
-    "en": "Trade dynamics and actions for executor sessions: equity, P&L, positions, orders, fills, approvals, Compose actions, the invest_action catalog and session call traces."
+    "zh": "执行会话的「上下文」页签:Compose 动作、invest_action 目录、本会话调用痕迹与执行会话事件。",
+    "en": "Context tab for executor sessions: Compose actions, the invest_action catalog, session call traces and executor events."
   },
   "version": "0.1.0",
   "contributes": {
-    "tabs": ["executor-context:trade-dynamics", "executor-context:actions"]
+    "tabs": [
+      "executor-context:actions"
+    ]
   }
 }

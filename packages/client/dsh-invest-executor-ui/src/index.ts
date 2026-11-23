@@ -21,3 +21,4 @@ export * from './order-card-frame-styles.ts';
 export * from './order-book.ts';
 export { OrderBook } from 'dsh-invest-executor-ticket';
 export * from './session-tabs.ts';
+export * from './trade-sections.ts';

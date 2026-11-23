@@ -6,14 +6,14 @@
  * @module dsh-invest-executor-context/client/constants
  */
 
-/** 页签 id:`<plugin>:<local>`。 */
+/** 交易详情扩展区块 id(`<plugin>:<local>`)。 */
 export const TAB_ID = 'executor-context:trade-dynamics';
 
-/** 排序:轨迹(10)之后、交易详情(20)之前——先看「发生了什么」,再看账户账本。 */
+/** 扩展区块排在内置账本之后。 */
 export const TAB_ORDER = 15;
 
-/** 第二个页签:动作目录(Compose / invest_action / 本会话调试)。 */
+/** 唯一页签:上下文(动作目录 / 调用痕迹 / 执行会话事件)。 */
 export const ACTIONS_TAB_ID = 'executor-context:actions';
 
-/** 紧跟在交易动态之后、交易详情之前。 */
+/** 轨迹之后、交易详情之前。 */
 export const ACTIONS_TAB_ORDER = 17;

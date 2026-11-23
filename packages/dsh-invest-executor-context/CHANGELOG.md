@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 交易动态不再单独注册页签；它的交易流/权益构成/持仓/待处理通过 `registerExecutorTradeSection` 挂进内置「交易详情」。
+- 插件只注册一个「上下文」页签；原「动作」页内容迁移到该页，并新增「调用概览」KPI 卡。
+
 ### Added
 
 - 「动作」页签改为卡片仪表盘：Compose、invest_action 目录、数据统计、耗时统计、

@@ -5,6 +5,7 @@ import { ComposerDock } from './ComposerDock.tsx';
 import { ChatView } from './ChatView.tsx';
 import { RecordsView, type RecordFilters } from './RecordsView.tsx';
 import { resolveActiveSessionView, useSessionTabs } from './session-tabs.ts';
+import { useTradeSections } from './trade-sections.ts';
 import { SessionHeader } from './SessionHeader.tsx';
 import { SessionApprovalComposer, type ApprovalDecisionError } from './SessionApprovalComposer.tsx';
 import { SessionStatusLine, type SessionFootIcons } from './SessionStatusLine.tsx';
@@ -113,6 +114,7 @@ export function SessionShell(props: SessionShellProps): ReactElement {
    * 插件页签（注册表晚到/撤走都是正常时序），所以先回退，再决定正文。
    */
   const tabs = useSessionTabs();
+  const tradeSections = useTradeSections();
   const activeView = resolveActiveSessionView(tabs, ui.activeView);
   /*
    * composer 覆盖在滚动视口上，不再挤占 chat 的高度；把它的实测高度写给
@@ -139,7 +141,21 @@ export function SessionShell(props: SessionShellProps): ReactElement {
   ) : activeView === 'trajectory' ? (
     <TrajectoryView t={t} view={view} />
   ) : activeView === 'trade' ? (
-    <TradeView t={t} view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { tradeStats: props.tradeStats })} {...(props.equityCard === undefined ? {} : { equityCard: props.equityCard })} {...(props.onDownloadTransactions === undefined ? {} : { onDownloadTransactions: props.onDownloadTransactions })} {...(props.onDownloadPositions === undefined ? {} : { onDownloadPositions: props.onDownloadPositions })} />
+    <TradeView
+      t={t}
+      view={view}
+      selectedAccountIds={ui.selectedAccountIds}
+      {...(props.tradeStats === undefined ? {} : { tradeStats: props.tradeStats })}
+      {...(props.equityCard === undefined ? {} : { equityCard: props.equityCard })}
+      {...(props.onDownloadTransactions === undefined ? {} : { onDownloadTransactions: props.onDownloadTransactions })}
+      {...(props.onDownloadPositions === undefined ? {} : { onDownloadPositions: props.onDownloadPositions })}
+      {...(tradeSections.length === 0 ? {} : {
+        sections: tradeSections.map((entry) => {
+          const Section = entry.component;
+          return <Section key={entry.id} view={view} selectedAccountIds={ui.selectedAccountIds} {...(props.tradeStats === undefined ? {} : { stats: props.tradeStats })} />;
+        }),
+      })}
+    />
   ) : activeView === 'history' ? (
     <RecordsView t={t} view={view} kind="orders" filters={orderFilters} onFilters={setOrderFilters} visibleAccountIds={ui.selectedAccountIds} />
   ) : activeView === 'fills' ? (

@@ -95,6 +95,19 @@ ctx.effect(() => registerExecutorSessionTab({
 }), 'binance:executor-session-tab');
 ```
 
+往内置「交易详情」里加卡时，不要新开页签；注册一个扩展区块即可，它跟账本共用
+`.session-pane` 滚动容器：
+
+```ts
+import { registerExecutorTradeSection } from 'dsh-invest-executor-ui';
+
+ctx.effect(() => registerExecutorTradeSection({
+  id: 'binance:trade-extra',
+  order: 15,
+  component: TradeExtra,
+}), 'binance:executor-trade-section');
+```
+
 正文组件只拿只读投影（`ExecutorSessionView` 与账户筛选选中项），不提交、不轮询；
 提交仍在 composer dock。`SessionShell` 订阅注册表，所以 provider 晚于页面加载也会
 出现；撤销后菜单里的页签消失，活动 id 若停在被撤销的页签上，正文回退「对话」。

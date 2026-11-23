@@ -1851,6 +1851,33 @@ export const DYNAMICS_CSS = `
 .dsh-invest-executor-context-act-skeleton-lines i:nth-child(2) { width: 46%; }
 .dsh-invest-executor-context-act-skeleton-lines i:nth-child(3) { width: 62%; }
 
+.dsh-invest-executor-context-act-card-kpi { max-height: none; }
+.dsh-invest-executor-context-act-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.dsh-invest-executor-context-act-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 0;
+}
+.dsh-invest-executor-context-act-kpi > span {
+  color: var(--act-dim);
+  font-size: 10px;
+}
+.dsh-invest-executor-context-act-kpi > b {
+  font-family: var(--act-mono);
+  font-size: 18px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+@container dsh-invest-act-root (max-width: 520px) {
+  .dsh-invest-executor-context-act-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dsh-invest-executor-context-live[data-tone="ok"] { animation: none; }
   .dsh-invest-executor-context-act-donut-seg,

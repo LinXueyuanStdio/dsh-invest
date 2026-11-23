@@ -19,7 +19,9 @@
 
 import {
   executorSessionTabs,
+  executorTradeSections,
   registerExecutorSessionTab,
+  registerExecutorTradeSection,
   type ExecutorSessionTabProps,
 } from 'dsh-invest-executor-ui';
 import { createElement, type ReactElement } from 'react';
@@ -41,13 +43,12 @@ export function apply(ctx: ClientCtx): void {
   ensureDynamicsStyles();
   const hub = createLocaleHub();
   // 组件身份只造一次:语言切换重注册时 React 不会把整棵子树重挂。
-  const Tab = (props: ExecutorSessionTabProps): ReactElement => createElement(DynamicsTab, { ...props, hub });
+  const DynamicsSection = (props: ExecutorSessionTabProps): ReactElement => createElement(DynamicsTab, { ...props, hub, embedded: true });
   const Actions = (props: ExecutorSessionTabProps): ReactElement => createElement(ActionsTab, { ...props, hub });
 
   const register = (): (() => void) => {
     const contributions = [
-      { id: TAB_ID, label: hub.t('executor.dynamics.tab'), order: TAB_ORDER, component: Tab },
-      { id: ACTIONS_TAB_ID, label: hub.t('executor.actions.tab'), order: ACTIONS_TAB_ORDER, component: Actions },
+      { id: ACTIONS_TAB_ID, label: hub.t('executor.actions.contextTab'), order: ACTIONS_TAB_ORDER, component: Actions },
     ];
     const disposers: Array<() => void> = [];
     for (const contribution of contributions) {
@@ -65,6 +66,14 @@ export function apply(ctx: ClientCtx): void {
 
   const mount = (): (() => void) => {
     let dispose: (() => void) | undefined;
+    let disposeSection: (() => void) | undefined;
+    if (!executorTradeSections().some((entry) => entry.id === TAB_ID)) {
+      try {
+        disposeSection = registerExecutorTradeSection({ id: TAB_ID, order: TAB_ORDER, component: DynamicsSection });
+      } catch (error) {
+        console.warn(`[${name}] 交易详情区块注册被拒:${String(error)}`);
+      }
+    }
     const sync = (): void => {
       if (typeof dispose === 'function') dispose();
       dispose = register();
@@ -75,6 +84,7 @@ export function apply(ctx: ClientCtx): void {
     return () => {
       offLocale();
       if (typeof dispose === 'function') dispose();
+      if (typeof disposeSection === 'function') disposeSection();
     };
   };
 
