@@ -298,6 +298,28 @@ describe('lake scheduler', () => {
     expect(attempts.every((event) => event.intentId === 'in_new')).toBe(true);
   });
 
+  it('最新的 Intent 拿到一半 perTick，不再和一堆历史任务均分', async () => {
+    const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
+    const scheduler = schedulerOf(
+      driverOf({ fetchBars }),
+      fileOf(
+        intent({ id: 'in_old', createdAt: T0 }),
+        intent({ id: 'in_mid', createdAt: T0 + 1 }),
+        intent({ id: 'in_new', createdAt: T0 + 2 }),
+      ),
+      { perTick: 10, maxPlanIntents: 3, maxWindowMs: DAY },
+    );
+
+    await scheduler.tick();
+    const counts = new Map<string, number>();
+    for (const event of (await readAttempts(root)).filter((one) => one.type === 'attempt')) {
+      counts.set(event.intentId, (counts.get(event.intentId) ?? 0) + 1);
+    }
+    // 三条都有活；最新（in_new）拿 headCap=5，其余按 perIntentCap=4 分剩下的 5 个。
+    expect(counts.get('in_new')).toBe(5);
+    expect([...counts.values()].reduce((sum, value) => sum + value, 0)).toBe(10);
+  });
+
   it('每拍只规划优先级最高的前 N 个 Intent，新下载不会被几百个历史任务淹没', async () => {
     const fetchBars = vi.fn(async (request: BarRequest) => barsBetween(request));
     const intents = Array.from({ length: 6 }, (_, index) => intent({

@@ -861,7 +861,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         return { ...intent, selector: { ...intent.selector, symbols: slice } };
       });
 
-      const work = await planWork({
+      const plannedWork = await planWork({
         intents: planning,
         suppressions,
         completions,
@@ -871,6 +871,17 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         coverage,
         symbolsOf: (intent) => windowed.get(intent.id) ?? intent.selector.symbols,
         ...(options.maxWindowMs === undefined ? {} : { maxWindowMs: options.maxWindowMs }),
+      });
+      /*
+       * `planWork` 按窗口终点排（同一 Intent 内最新窗口先跑）；执行顺序再按 Intent
+       * 优先级分组：最新/最近活跃的 Intent 的窗口先发，才谈得上「新下载拿 head burst」。
+       * 同优先级内保持 planWork 的窗口顺序。
+       */
+      const priorityRank = new Map(selected.map((intent, index) => [intent.id, index]));
+      const work = [...plannedWork].sort((left, right) => {
+        const rank = (priorityRank.get(left.intentId) ?? Number.MAX_SAFE_INTEGER)
+          - (priorityRank.get(right.intentId) ?? Number.MAX_SAFE_INTEGER);
+        return rank !== 0 ? rank : right.to - left.to;
       });
 
       const withWork = new Set(work.map((item) => item.intentId));
