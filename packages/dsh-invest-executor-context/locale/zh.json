@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "交易动态 + 动作",
-    "description": "执行会话的交易动态与动作页签:权益、盈亏、持仓、委托、成交、待审批,以及 Compose 动作、invest_action 目录与本会话调用痕迹。"
+    "title": "上下文",
+    "description": "执行会话的上下文页签:Compose 动作、invest_action 目录、调用概览与耗时、动作事件和上下文事件。"
   }
 }

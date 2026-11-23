@@ -40,6 +40,8 @@ import {
 /** 页签渲染入参;`hub` 由 apply 闭包注入,不是契约的一部分。 */
 export interface DynamicsTabProps extends ExecutorSessionTabProps {
   readonly hub: LocaleHub;
+  /** 挂进内置「交易详情」时只画动态卡片,不重复页面头/KPI。 */
+  readonly embedded?: boolean;
 }
 
 const FILTERS: readonly DynamicsFilter[] = ['all', 'orders', 'fills', 'actions'];
@@ -296,7 +298,14 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
   const composition = model.composition;
   const metricLabel = t(composition.metric === 'positionsValue' ? 'executor.dynamics.kpi.positions' : 'executor.dynamics.kpi.equity');
   return (
-    <section className="dsh-invest-executor-context" data-executor-dynamics data-status={view.status}>
+    <section
+      className={`dsh-invest-executor-context${props.embedded === true ? ' dsh-invest-executor-context-embedded' : ''}`}
+      data-executor-dynamics
+      data-embedded={props.embedded === true ? true : undefined}
+      data-status={view.status}
+    >
+      {props.embedded === true ? null : (
+      <>
       <header className="dsh-invest-executor-context-head">
         <div className="dsh-invest-executor-context-headline">
           <span className="dsh-invest-executor-context-live" data-tone={tone} aria-hidden="true" />
@@ -356,6 +365,8 @@ export function DynamicsTab(props: DynamicsTabProps): ReactElement {
         />
       </div>
 
+      </>
+      )}
       <div className="dsh-invest-executor-context-grid">
         <section className="dsh-invest-executor-context-card" aria-label={t('executor.dynamics.tape.title')}>
           <header className="dsh-invest-executor-context-card-head">

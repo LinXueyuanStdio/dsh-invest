@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Trade Dynamics + Actions",
-    "description": "Trade dynamics and actions for executor sessions, including Compose actions, the invest_action catalog and session call traces."
+    "title": "Context",
+    "description": "Context tab for executor sessions: Compose actions, the invest_action catalog, call overview and latency, action events and context events."
   }
 }

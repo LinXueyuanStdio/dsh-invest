@@ -35,8 +35,7 @@ describe('包清单', () => {
       await expect(read(path)).resolves.toBeTruthy();
     }
     const plugin = JSON.parse(await read('dsh.plugin.json')) as { contributes: { tabs: string[] } };
-    expect(plugin.contributes.tabs).toContain('executor-context:trade-dynamics');
-    expect(plugin.contributes.tabs).toContain('executor-context:actions');
+    expect(plugin.contributes.tabs).toEqual(['executor-context:actions']);
   });
 
   it('核心 / react 的 peer 与 dev 依赖用 workspace 协议', async () => {

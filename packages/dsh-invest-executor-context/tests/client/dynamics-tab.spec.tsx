@@ -28,6 +28,17 @@ describe('交易动态页签', () => {
     tree.unmount();
   });
 
+  it('embedded 模式只画动态卡片，不重复页头/KPI', () => {
+    const view = singleCurrencyView();
+    const hub = createLocaleHub('zh');
+    const tree = mount(<DynamicsTab view={view} selectedAccountIds={[]} stats={{ a1: STATS.a1 }} hub={hub} embedded />);
+    expect(tree.query('[data-executor-dynamics]')?.getAttribute('data-embedded')).toBe('true');
+    expect(tree.queryAll('[data-kpi]')).toHaveLength(0);
+    expect(tree.queryAll('[data-tape-row]')).toHaveLength(7);
+    expect(tree.queryAll('[data-position]')).toHaveLength(1);
+    tree.unmount();
+  });
+
   it('交易流筛选只改列表,并回到第一页', async () => {
     const view = singleCurrencyView();
     const hub = createLocaleHub('zh');

@@ -217,7 +217,7 @@ function DashboardHead({
   return (
     <header className="dsh-invest-executor-context-act-mast">
       <div className="dsh-invest-executor-context-act-mast-lead">
-        <h2 className="dsh-invest-executor-context-act-title">{text(t, 'executor.actions.tab')}</h2>
+        <h2 className="dsh-invest-executor-context-act-title">{text(t, 'executor.actions.contextTab')}</h2>
         <p className="dsh-invest-executor-context-act-kicker">
           {view.link.sessionId === undefined
             ? linkLabel(t, view.link.status)
@@ -604,6 +604,35 @@ function CatalogBook({
             })}
           </div>
         )}
+      </div>
+    </section>
+  );
+}
+
+function KpiCard({ traces, t }: { readonly traces: readonly ActionTrace[]; readonly t: Translate }): ReactElement {
+  const total = traces.length;
+  const ok = traces.filter((trace) => trace.outcome === 'ok').length;
+  const avg = total === 0 ? null : Math.round(traces.reduce((sum, trace) => sum + trace.ms, 0) / total);
+  const sorted = traces.map((trace) => trace.ms).sort((a, b) => a - b);
+  const p95 = sorted.length === 0 ? null : sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]!;
+  const cells = [
+    { key: 'calls', label: text(t, 'executor.actions.kpi.calls'), value: String(total) },
+    { key: 'okRate', label: text(t, 'executor.actions.kpi.okRate'), value: total === 0 ? '—' : `${Math.round(ok / total * 100)}%` },
+    { key: 'avg', label: text(t, 'executor.actions.kpi.avg'), value: avg === null ? '—' : formatLatency(avg) },
+    { key: 'p95', label: text(t, 'executor.actions.kpi.p95'), value: p95 === null ? '—' : formatLatency(p95) },
+  ];
+  return (
+    <section className="dsh-invest-executor-context-act-card dsh-invest-executor-context-act-card-kpi" data-section="kpi">
+      <CardHead icon={<IconChart size={14} />} title={text(t, 'executor.actions.kpi.title')} />
+      <div className="dsh-invest-executor-context-act-card-body">
+        <div className="dsh-invest-executor-context-act-kpi-grid">
+          {cells.map((cell) => (
+            <div key={cell.key} className="dsh-invest-executor-context-act-kpi" data-kpi={cell.key}>
+              <span>{cell.label}</span>
+              <b>{cell.value}</b>
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -1227,6 +1256,7 @@ export function ActionsTab({ view, hub, fetchImpl }: ActionsTabProps): ReactElem
       <div className="dsh-invest-executor-context-act-dashboard">
         <DashboardHead view={view} range={range} t={t} onRange={setRange} onRefresh={() => setReload((value) => value + 1)} />
         {stale ? <p className="dsh-invest-executor-context-act-notice" data-stale>{text(t, 'executor.actions.stale')}</p> : null}
+        <KpiCard traces={visibleTraces} t={t} />
         <div className="dsh-invest-executor-context-act-columns">
           <div className="dsh-invest-executor-context-act-column-main">
             <ComposeCard groups={compose} highlight={hoveredAction} t={t} />

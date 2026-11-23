@@ -1,6 +1,7 @@
-import { registerExecutorSessionTab, type ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
+import { registerExecutorSessionTab, registerExecutorTradeSection, type ExecutorSessionTabProps } from 'dsh-invest-executor-ui';
 import { expect, it, vi } from 'vitest';
 import { SessionShell } from '../src/SessionShell.tsx';
+import { SESSION_UI_CSS } from '../src/styles.ts';
 import { buildSessionTabs, CORE_SESSION_TABS, resolveActiveSessionView } from '../src/session-tabs.ts';
 import { createSessionUiState, reduceSessionUi } from '../src/state.ts';
 import { flush, mount, sessionView } from './helpers.ts';
@@ -30,6 +31,30 @@ it('falls back to chat when the active plugin tab disappears', () => {
   const tabs = buildSessionTabs([]);
   expect(resolveActiveSessionView(tabs, 'demo:gone')).toBe('chat');
   expect(resolveActiveSessionView(tabs, 'history')).toBe('history');
+});
+
+it('插件正文有独立的纵向滚动容器', () => {
+  expect(SESSION_UI_CSS).toMatch(/\.dsh-invest-executor-session-plugin-pane\s*\{[^}]*overflow: auto;/s);
+});
+
+it('renders registered trade sections inside the built-in trade tab', async () => {
+  const view = sessionView();
+  const ui = reduceSessionUi(stateOf(view), { type: 'select-view', view: 'trade' });
+  const shell = mount(<SessionShell view={view} ui={ui} onUi={() => {}} />);
+  let dispose = (): void => { /* 注册失败时没有可撤的 */ };
+  await flush(() => {
+    dispose = registerExecutorTradeSection({
+      id: 'demo:trade-extra', order: 15,
+      component: (props) => <div data-trade-section>{props.view.executorSessionId}</div>,
+    });
+  });
+  try {
+    expect(shell.query('[data-trade] [data-trade-section]')?.textContent).toBe('es_1');
+  } finally {
+    await flush(() => { dispose(); });
+    expect(shell.query('[data-trade-section]')).toBeNull();
+    shell.unmount();
+  }
 });
 
 it('translates core labels and leaves provider labels verbatim', async () => {
