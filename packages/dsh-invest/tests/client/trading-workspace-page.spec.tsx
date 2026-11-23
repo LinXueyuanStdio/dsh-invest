@@ -65,6 +65,20 @@ function apiWithSummaries(options: { summaries?: Record<string, ExecutorSessionS
 }
 
 describe('TradingWorkspacePage', () => {
+  test('does not read the executor inventory until the simulator page opens', async () => {
+    /*
+     * /trading/executors 要遍历行情湖的整张 series 表，冷启动可到秒级。
+     * 策略页挂载时读它，会和 /trading/state 抢同一个同步事件循环 —— 表现就是
+     * 「正在读取交易状态…」长时间不动。管理页才是它的消费者，所以挂载时不该发。
+     */
+    const client = api();
+    const listExecutors = vi.spyOn(client, 'listExecutors');
+    const view = mount(<TradingWorkspacePage t={t} api={client} />);
+    await flush(() => {});
+    expect(listExecutors).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   test('auto refreshes the strategy page every 10 seconds', async () => {
     vi.useFakeTimers();
     try {

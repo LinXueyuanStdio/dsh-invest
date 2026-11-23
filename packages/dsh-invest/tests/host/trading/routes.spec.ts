@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleTradingRoute } from '../../../src/host/trading/routes.ts';
 import { createTradingRuntime, type TradingRuntime } from '../../../src/host/trading/runtime.ts';
 import { createTestRuntime } from './test-runtime.ts';
@@ -19,7 +19,7 @@ interface CallResult {
 
 const TEST_CONFIG = { limits: { ...DEFAULT_RISK_LIMITS, maxOrderNotional: 100000, maxDailyNotional: 100000, maxPositionNotional: 100000, symbolAllowlist: ['BTC/USDT'] } };
 
-async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; instrumentIdOf?: (venue: string, ticker: string) => string | undefined; executorEquityFallback?: (id: string, options: { readonly limit?: number }) => Promise<unknown> } = {}): Promise<CallResult> {
+async function call(route: string, options: { method?: string; body?: unknown; rawBody?: string; headers?: Record<string, string>; fetch?: typeof fetch; runtime?: TradingRuntime; backtestEngines?: import('../../../src/host/backtest/engines.ts').BacktestEngineRegistry; instrumentIdOf?: (venue: string, ticker: string) => string | undefined; executorEquityFallback?: (id: string, options: { readonly limit?: number }) => Promise<unknown>; lake?: import('../../../src/host/lake/routes.ts').LakeRouteDeps; sources?: readonly import('../../../src/shared/sources.ts').PluginSourceInfo[] } = {}): Promise<CallResult> {
   const req = {
     method: options.method ?? 'GET',
     url: route,
@@ -43,6 +43,8 @@ async function call(route: string, options: { method?: string; body?: unknown; r
     ...(options.backtestEngines === undefined ? {} : { backtestEngines: options.backtestEngines }),
     ...(options.instrumentIdOf === undefined ? {} : { instrumentIdOf: options.instrumentIdOf }),
     ...(options.executorEquityFallback === undefined ? {} : { executorEquityFallback: options.executorEquityFallback }),
+    ...(options.lake === undefined ? {} : { lake: options.lake }),
+    ...(options.sources === undefined ? {} : { sources: options.sources }),
   });
   if (options.rawBody !== undefined || options.body !== undefined) {
     let body = options.body;
@@ -632,6 +634,38 @@ describe('trading routes', () => {
     await expect(call('/trading/executors')).resolves.toMatchObject({ status: 200, body: { executors: [{ id: 'paper:binance:spot', modes: ['paper'], orderTypes: ['limit', 'market'], venue: 'binance' }] } });
     await expect(call('/trading/executors', { method: 'HEAD' })).resolves.toMatchObject({ status: 200 });
     await expect(call('/trading/executors', { method: 'POST' })).resolves.toMatchObject({ status: 405 });
+  });
+
+  it('reads the lake series table once for every executor', async () => {
+    /*
+     * allSeries() 是 SQLite 全表（本机 7k 行）。以前它在每个执行器的 map 里各调一次，
+     * 同步 CPU 会堵住同轮发出的 /trading/state（策略页的「正在读取交易状态…」）。
+     * 这条用例钉住：不管注册多少个执行器，全表只读一次。
+     */
+    const now = Date.now();
+    const allSeries = vi.fn(() => [
+      { seriesId: 'acme:spot:BTC:trade:1d', lastTs: now },
+      { seriesId: 'acme:spot:ETH:trade:1d', lastTs: 0 },
+    ]);
+    const disposeA = runtime.executors.register({
+      id: 'paper:acme:spot', modes: ['paper'], venue: 'acme', marketType: 'spot',
+      async place() { return { ok: true }; },
+    });
+    const disposeB = runtime.executors.register({
+      id: 'paper:acme:spot:alt', modes: ['paper'], venue: 'acme', marketType: 'spot',
+      async place() { return { ok: true }; },
+    });
+    try {
+      const listed = await call('/trading/executors', { lake: { cache: { allSeries } } as never });
+      expect(listed.status).toBe(200);
+      expect(allSeries).toHaveBeenCalledTimes(1);
+      const row = (listed.body.executors as Array<Record<string, unknown>>)
+        .find((executor) => executor['id'] === 'paper:acme:spot');
+      expect(row).toMatchObject({ dataKinds: ['trade'], timeframes: ['1d'], symbols: 2, coveragePct: 50 });
+    } finally {
+      disposeB();
+      disposeA();
+    }
   });
 
   it('带后缀的执行器 id 用显式 marketType，不从 id 推导', async () => {
