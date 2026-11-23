@@ -1011,6 +1011,14 @@ async function handleCreate(
     sendError(res, 400, 'bad-intent', messageOf(error));
     return;
   }
+  /*
+   * 立刻踢一拍调度器：不踢的话新 Intent 要等下一个 60 秒的 tick 才第一次取数，
+   * 用户看到的就是「点确定后一直排队」。tick 有 in-flight 守卫，和正在跑的一拍
+   * 重叠时直接返回；这里 fire-and-forget，不拖慢 202 回执。
+   */
+  void deps.scheduler.tick().catch((error: unknown) => {
+    deps.warn(`[lake] 创建后立即调度失败：${messageOf(error)}`);
+  });
   if (wantsBrief) replyCreated(res, deps, created.revision, created.intent);
   else await replyIntent(res, deps, created.revision, created.intent, now);
 }

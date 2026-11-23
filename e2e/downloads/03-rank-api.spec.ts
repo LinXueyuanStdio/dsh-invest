@@ -48,6 +48,20 @@ test.describe('US-DL3 按成交量前 N', () => {
     expect(facts.selector.kind).toBe('rank');
     expect(facts.selector.symbols).toHaveLength(RANK);
 
+    // 创建后应该**立刻**被调度（路由会踢一拍），不该排到下一个 60 秒 tick。
+    const createdAtMs = Date.now();
+    let started = false;
+    while (Date.now() - createdAtMs < 90_000) {
+      const current = await intentFacts(page, id as string);
+      if (current.seriesDone > 0 || current.attemptsPerMinute > 0) {
+        started = true;
+        console.info(`[dl3] first progress after ${String(Date.now() - createdAtMs)}ms`);
+        break;
+      }
+      await page.waitForTimeout(1_000);
+    }
+    expect(started, '90 秒内没有开始取数').toBe(true);
+
     await waitIntentsSettled(page, [id as string]);
     const done = await intentFacts(page, id as string);
     expect(done.state).toBe('done');
