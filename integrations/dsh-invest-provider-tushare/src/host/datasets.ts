@@ -37,7 +37,7 @@
  * @module dsh-invest-provider-tushare/host/datasets
  */
 
-import type { DatasetProvider, LocalizedText } from 'dsh-invest';
+import type { DatasetProvider, DatasetReadContext, LocalizedText } from 'dsh-invest';
 import type { TushareExchange } from '../shared/descriptor.ts';
 import {
   DAILY_BASIC_DATASET,
@@ -45,16 +45,19 @@ import {
   FINANCIALS_DATASET,
   FINA_INDICATOR_DATASET,
   HOLDER_NUMBER_DATASET,
+  INDEX_VALUATION_DATASET,
   MONEYFLOW_DATASET,
   STATEMENT_API,
   TOP_LIST_DATASET,
   type FinancialStatement,
+  type IndexValuationPayload,
   type TushareTablePayload,
 } from '../shared/dataset.ts';
 import { FINANCIAL_STATEMENTS } from '../shared/dataset.ts';
 import { resolveToken, type TokenSourceOptions } from './auth.ts';
 import { missingTokenError, TushareError } from './errors.ts';
 import { createTushareClient, type TushareClient } from './http.ts';
+import { optionalNumberOf } from './parse.ts';
 import { parseTushareTicker, tsCodeOf } from './symbol.ts';
 
 /** 一份 dataset 的缺省行数：够看近期，又不至于撞载荷上限。 */
@@ -441,12 +444,62 @@ export function tushareDatasets(options: DatasetOptions = {}): readonly DatasetP
     options.origin === undefined ? {} : { origin: options.origin },
   );
 
-  return SPECS.map((spec) => ({
+  const indexValuation: DatasetProvider = {
+    id: INDEX_VALUATION_DATASET,
+    title: { zh: '指数估值（TuShare）', en: 'Index valuation (TuShare)' },
+    description: {
+      zh: '中证/上证/深证指数的 PE-TTM/PB/PS-TTM/股息率/总市值（index_dailybasic；需 Token）',
+      en: 'PE-TTM/PB/PS-TTM/dividend yield/market cap for CSI/SSE/SZSE indices (index_dailybasic; token required)',
+    },
+    params: {
+      index: { type: 'string', description: '6 位指数代码，例如 000300' },
+    },
+    async read(ctx: DatasetReadContext): Promise<IndexValuationPayload> {
+      const token = await resolveToken(options);
+      if (token === undefined) throw missingTokenError();
+      const raw = ctx.params['index'];
+      const index = typeof raw === 'string' ? raw.trim() : '';
+      if (!/^\d{6}$/u.test(index)) throw new TushareError('bad-args', 'index 必须是 6 位指数代码');
+      const tsCode = `${index}.${index.startsWith('399') ? 'SZ' : 'SH'}`;
+      // 只取最近 90 天：指数日频表不带日期条件会回整段历史，容易撞载荷上限。
+      const end = new Date();
+      const start = new Date(end.getTime() - 90 * 24 * 60 * 60 * 1_000);
+      const ymd = (date: Date): string =>
+        `${date.getUTCFullYear()}${String(date.getUTCMonth() + 1).padStart(2, '0')}${String(date.getUTCDate()).padStart(2, '0')}`;
+      const table = await client.call(ctx.port, {
+        api: 'index_dailybasic',
+        params: { ts_code: tsCode, start_date: ymd(start), end_date: ymd(end) },
+        token,
+      });
+      const latest = [...table.rows].sort((left, right) =>
+        String(right['trade_date'] ?? '').localeCompare(String(left['trade_date'] ?? '')))[0];
+      if (latest === undefined) return { market: 'cn', index };
+      const day = String(latest['trade_date'] ?? '');
+      const asOf = /^\d{8}$/u.test(day) ? `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}` : undefined;
+      const number = (field: string): number | undefined => optionalNumberOf(latest[field], `${tsCode} 的 ${field}`);
+      const totalMv = number('total_mv');
+      return {
+        market: 'cn',
+        index,
+        ...(asOf === undefined ? {} : { asOf }),
+        ...(number('pe_ttm') === undefined ? {} : { peTtm: number('pe_ttm') }),
+        ...(number('pb') === undefined ? {} : { pb: number('pb') }),
+        ...(number('ps_ttm') === undefined ? {} : { psTtm: number('ps_ttm') }),
+        ...(number('dv_ttm') === undefined ? {} : { dividendYieldPercent: number('dv_ttm') }),
+        ...(totalMv === undefined ? {} : { marketCap: totalMv * 10_000 }),
+      };
+    },
+    classifyError(error: unknown) {
+      return error instanceof TushareError && error.code === 'rate-limited' ? 'rate-limited' : undefined;
+    },
+  };
+
+  return [...SPECS.map((spec) => ({
     id: spec.id,
     title: spec.title,
     description: spec.description,
     params: spec.params,
-    async read(ctx): Promise<TushareTablePayload> {
+    async read(ctx: DatasetReadContext): Promise<TushareTablePayload> {
       const token = await resolveToken(options);
       if (token === undefined) throw missingTokenError();
       const built = spec.build(ctx.params);
@@ -463,5 +516,5 @@ export function tushareDatasets(options: DatasetOptions = {}): readonly DatasetP
       // 只有限流值得单独标出来（界面据此说「稍后重试」）；其余按上游故障处理。
       return error instanceof TushareError && error.code === 'rate-limited' ? 'rate-limited' : undefined;
     },
-  }));
+  })), indexValuation];
 }

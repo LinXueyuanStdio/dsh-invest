@@ -21,6 +21,8 @@
 import type { InvestHostCtx } from 'dsh-invest';
 import { tushareDatasets } from './host/datasets.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
+import { resolveToken } from './host/auth.ts';
+import { INDEX_VALUATION_DATASET } from './shared/dataset.ts';
 import { LOG_PREFIX, PLUGIN_NAME } from './shared/descriptor.ts';
 import { tushareManifests } from './shared/manifest.ts';
 
@@ -109,7 +111,31 @@ export function apply(ctx: InvestHostCtx): void {
     }
   }, 'tushare:datasets');
 
+  /*
+   * 指数估值场景自荐：与理杏仁一起供 `market:index-valuation`。`available` 只检查
+   * Token 是否已配置，不发请求；两个都缺时核心返回 unconfigured，估值卡默认隐藏。
+   */
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => {
+      try {
+        return ctx.invest.provideSceneBinding!({
+          scene: 'market:index-valuation',
+          sceneVersion: 1,
+          source: INDEX_VALUATION_DATASET,
+          plugin: PLUGIN_NAME,
+          available: async () => (await resolveToken({
+            credentials: () => ctx.invest.credentials,
+            environment: () => process.env,
+          })) !== undefined,
+        });
+      } catch (error) {
+        log.warn(`注册指数估值场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+      }
+    }, 'tushare:scene');
+  }
+
   registerProviderConfig(ctx, (message) => log.warn(message));
 
-  log.info('数据源 tushare 已注册（沪/深/北三份 venue：目录 + 日/周/月 K 线，前复权/后复权；七个基本面 dataset）');
+  log.info('数据源 tushare 已注册（沪/深/北三份 venue：目录 + 日/周/月 K 线，前复权/后复权；八个基本面 dataset）');
 }

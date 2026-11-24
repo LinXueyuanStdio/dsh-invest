@@ -9,6 +9,7 @@ import {
   FINANCIALS_DATASET,
   FINA_INDICATOR_DATASET,
   HOLDER_NUMBER_DATASET,
+  INDEX_VALUATION_DATASET,
   MONEYFLOW_DATASET,
   TOP_LIST_DATASET,
 } from '../src/shared/dataset.ts';
@@ -41,7 +42,7 @@ async function read(port: RecordedPort, id: string, params: Record<string, unkno
 }
 
 describe('tushare datasets：身份与参数', () => {
-  it('七个 dataset，id 都是 <plugin>:<local>', () => {
+  it('八个 dataset，id 都是 <plugin>:<local>', () => {
     const port = routedPort({});
     const ids = datasetsOf(port).map((one) => one.id);
     expect(ids).toEqual([
@@ -52,6 +53,7 @@ describe('tushare datasets：身份与参数', () => {
       TOP_LIST_DATASET,
       HOLDER_NUMBER_DATASET,
       DIVIDEND_DATASET,
+      INDEX_VALUATION_DATASET,
     ]);
     for (const id of ids) expect(id).toMatch(/^tushare:[a-z0-9-]+$/);
   });
@@ -186,5 +188,37 @@ describe('tushare datasets：载荷', () => {
     // 不存在「悄悄说成没有这份数据」的路径。
     expect(provider.classifyError?.(error)).toBeUndefined();
     expect(classifyTushareError(error)).toBe('not-covered');
+  });
+});
+
+describe('tushare index-valuation', () => {
+  it('index_dailybasic 归一成 market/index/peTtm/pb/psTtm/股息率/总市值', async () => {
+    const port = routedPort({
+      index_dailybasic: okEnvelope(
+        ['ts_code', 'trade_date', 'pe_ttm', 'pb', 'ps_ttm', 'dv_ttm', 'total_mv'],
+        [
+          ['000300.SH', '20261119', 12.0, 1.3, 1.7, 2.8, 5_000_000],
+          ['000300.SH', '20261120', 12.5, 1.4, 1.8, 2.9, 5_100_000],
+        ],
+      ),
+    });
+    const payload = await read(port, INDEX_VALUATION_DATASET, { index: '000300' }) as {
+      market: string; index: string; asOf?: string; peTtm?: number; pb?: number;
+      psTtm?: number; dividendYieldPercent?: number; marketCap?: number;
+    };
+    expect(payload).toEqual({
+      market: 'cn',
+      index: '000300',
+      asOf: '2026-11-20',
+      peTtm: 12.5,
+      pb: 1.4,
+      psTtm: 1.8,
+      dividendYieldPercent: 2.9,
+      marketCap: 51_000_000_000,
+    });
+    expect(port.calls[0]?.api).toBe('index_dailybasic');
+    expect(port.calls[0]?.params['ts_code']).toBe('000300.SH');
+    expect(port.calls[0]?.params['start_date']).toMatch(/^\d{8}$/u);
+    expect(port.calls[0]?.params['end_date']).toMatch(/^\d{8}$/u);
   });
 });

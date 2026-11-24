@@ -1,5 +1,5 @@
 /**
- * 插件入口：注册一份 venue、七个 dataset 与一张配置卡片；任一块缺席都不该抛。
+ * 插件入口：注册一份 venue、八个 dataset 与一张配置卡片；任一块缺席都不该抛。
  *
  * @module tests/index
  */
@@ -23,13 +23,30 @@ beforeEach(() => {
  * @param options - 关掉某一块服务，模拟旧核心。
  * @returns ctx 与三本账。
  */
-function fakeCtx(options: { datasets?: boolean; providerConfig?: boolean } = {}) {
+function fakeCtx(options: {
+  datasets?: boolean;
+  providerConfig?: boolean;
+  sceneBinding?: boolean;
+  token?: string;
+} = {}) {
   const venues: VenueManifest[] = [];
   const datasets: DatasetProvider[] = [];
   const backends: ProviderConfigBackend[] = [];
   const disposers: Array<() => void> = [];
   const effects: string[] = [];
+  const bindings: Array<{ available?: () => boolean | Promise<boolean> }> = [];
   const invest = {
+    ...(options.sceneBinding === true
+      ? {
+          provideSceneBinding: (binding: { available?: () => boolean | Promise<boolean> }) => {
+            bindings.push(binding);
+            return () => {
+              const index = bindings.indexOf(binding);
+              if (index >= 0) bindings.splice(index, 1);
+            };
+          },
+        }
+      : {}),
     provideVenues: (manifests: readonly VenueManifest[]) => {
       venues.push(...manifests);
       return () => {
@@ -63,7 +80,7 @@ function fakeCtx(options: { datasets?: boolean; providerConfig?: boolean } = {})
             };
           },
         }),
-    credentials: { resolve: async () => undefined },
+    credentials: { resolve: async () => (options.token === undefined ? undefined : { value: options.token }) },
   };
   const ctx = {
     invest,
@@ -74,7 +91,7 @@ function fakeCtx(options: { datasets?: boolean; providerConfig?: boolean } = {})
     },
     logger: () => ({ warn: () => { /* 静音 */ }, info: () => { /* 静音 */ } }),
   };
-  return { ctx, venues, datasets, backends, disposers, effects };
+  return { ctx, venues, datasets, backends, bindings, disposers, effects };
 }
 
 describe('apply', () => {
@@ -83,7 +100,7 @@ describe('apply', () => {
     expect(inject).toEqual(['invest']);
   });
 
-  it('注册一份 venue、七个 dataset 与一张配置卡片', () => {
+  it('注册一份 venue、八个 dataset 与一张配置卡片', () => {
     const { ctx, venues, datasets, backends } = fakeCtx();
     apply(ctx as never);
 
@@ -101,6 +118,7 @@ describe('apply', () => {
       'tushare:top-list',
       'tushare:holder-number',
       'tushare:dividend',
+      'tushare:index-valuation',
     ]);
     // 归属：provider 状态表据此把这七个 dataset 归到本包。
     expect(datasets.every((one) => one.plugin === 'dsh-invest-provider-tushare')).toBe(true);
@@ -138,5 +156,30 @@ describe('apply', () => {
     invest['provideDatasets'] = () => { throw new Error('注册表坏了'); };
     expect(() => apply(ctx as never)).not.toThrow();
     expect(venues).toHaveLength(3);
+  });
+});
+
+
+describe('场景自荐', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('绑定 market:index-valuation；没有 Token 时 available=false，有 Token 时 true', async () => {
+    vi.stubEnv('TUSHARE_TOKEN', '');
+    const missing = fakeCtx({ sceneBinding: true });
+    apply(missing.ctx as never);
+    expect(missing.bindings).toHaveLength(1);
+    expect(missing.bindings[0]).toMatchObject({
+      scene: 'market:index-valuation',
+      sceneVersion: 1,
+      source: 'tushare:index-valuation',
+      plugin: name,
+    });
+    expect(await missing.bindings[0]!.available!()).toBe(false);
+
+    const present = fakeCtx({ sceneBinding: true, token: 'token' });
+    apply(present.ctx as never);
+    expect(await present.bindings[0]!.available!()).toBe(true);
   });
 });

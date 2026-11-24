@@ -23,7 +23,7 @@ describe('行情场景校验', () => {
 
   it('index valuation 由理杏仁供，缺 token 时由 available 拦截', () => {
     const scene = MARKET_SCENES.find((one) => one.id === 'market:index-valuation');
-    expect(scene?.order).toEqual(['lixinger:index-fundamental']);
+    expect(scene?.order).toEqual(['lixinger:index-fundamental', 'tushare:index-valuation']);
     expect(validateIndexFundamental({ market: 'cn', index: '000300', peTtm: 12.3 })).toBe(true);
     expect(validateIndexFundamental({ market: 'cn', index: '000300', peTtm: '12.3' })).toMatch(/peTtm/u);
   });

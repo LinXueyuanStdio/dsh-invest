@@ -5,7 +5,8 @@
 | 面 | 内容 |
 |---|---|
 | venue `tushare.sh.stock` / `tushare.sz.stock` / `tushare.bj.stock` | **按交易所三份**：各自的**目录**（该所上市 A 股，裸 6 位代码）与 **日 / 周 / 月 K 线**（前复权 `qfq` 默认，`hfq` 可选） |
-| dataset `tushare:daily-basic` | 每日指标：PE/PB/PS/股息率、换手率、量比、市值与股本 |
+| dataset `tushare:daily-basic` | 每日指标：PE/PB/PS/股息率、换手率、量比、市值与股本（个股） |
+| dataset `tushare:index-valuation` | 指数估值：PE-TTM/PB/PS-TTM/股息率/总市值（`index_dailybasic`；与理杏仁同供 `market:index-valuation`） |
 | dataset `tushare:financials` | 财务三表：`statement` = `income` / `balancesheet` / `cashflow` |
 | dataset `tushare:fina-indicator` | 财务指标：ROE/ROA、毛利率/净利率、周转、同比增速、每股指标 |
 | dataset `tushare:moneyflow` | 个股资金流：小/中/大/特大单买卖与净流入 |
