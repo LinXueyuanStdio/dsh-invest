@@ -530,6 +530,15 @@ describe('subscribe', () => {
       return () => {};
     }
 
+    subscribeMarkPrice(): () => void { return () => {}; }
+    subscribeFundingRate(): () => void { return () => {}; }
+    subscribeLiquidations(): () => void { return () => {}; }
+    subscribeBidsAsks(): () => void { return () => {}; }
+    subscribeBalance(): () => void { return () => {}; }
+    subscribeOrders(): () => void { return () => {}; }
+    subscribePositions(): () => void { return () => {}; }
+    subscribeMyTrades(): () => void { return () => {}; }
+
     onStatus(callback: (connected: boolean) => void): () => void {
       this.listeners.add(callback);
       callback(this.connected);

@@ -29,4 +29,12 @@ describe('streamTopicKey', () => {
     expect(streamTopicKey({ ...request, workspace: 'a' }))
       .not.toBe(streamTopicKey({ ...request, workspace: 'b' }));
   });
+
+  it('私有通道的 credentialRef 进键；公共通道忽略它', () => {
+    const privateA = { ...request, channel: 'balance' as const, credentialRef: 'conn-a' };
+    const privateB = { ...request, channel: 'balance' as const, credentialRef: 'conn-b' };
+    expect(streamTopicKey(privateA)).not.toBe(streamTopicKey(privateB));
+    expect(streamTopicKey({ ...request, credentialRef: 'conn-a' }))
+      .toBe(streamTopicKey({ ...request, credentialRef: 'conn-b' }));
+  });
 });

@@ -44,6 +44,9 @@ const provider = (id: string): DatasetProvider => ({
 
 const INFO: DatasetInfo = {
   id: 'x:y',
+  current: 1,
+  versions: [1],
+  schemas: 'opaque',
   title: { zh: 'x', en: 'y' },
   control: false,
   minIntervalMs: 5000,

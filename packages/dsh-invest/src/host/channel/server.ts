@@ -78,6 +78,8 @@ interface ReadyInfo {
 /** 一条连接。`ready` 为空表示页面还没挂载完。 */
 interface Entry {
   socket: ChannelSocket;
+  /** 这条连接是 mux 上的逻辑车道（T6），不是独立的 `/dsh-invest/ws`。 */
+  lane?: boolean;
   ready?: ReadyInfo;
   /**
    * 最后一次被接受的 ready 声明的会话(legacy 客户端是空串)。
@@ -130,8 +132,14 @@ export interface SessionBindingInfo {
  * 会话线索」,内部统一落到 legacy 键,所以不存在「空串是另一个会话」的歧义。
  */
 export interface Channel {
-  /** 接管一条连接;返回幂等 detach。 */
-  attach(socket: ChannelSocket): () => void;
+  /**
+   * 接管一条连接;返回幂等 detach。
+   *
+   * `options.lane` 标记「这条连接不是独立的 `/dsh-invest/ws`，而是 mux 上的一条逻辑车道」
+   * （T6）。`clients()` 把两种都算上（它们都是页面），`legacyClients()` 只数真·旧通道 ——
+   * `/health.mux.legacy` 的退场判据要的是后者（D-57）。
+   */
+  attach(socket: ChannelSocket, options?: { readonly lane?: boolean }): () => void;
   /** 向指定会话的活动页面(省略 = legacy)下发一次动作并等回复。 */
   request(action: string, args: unknown, timeoutMs?: number, sessionId?: string): Promise<ActionResult>;
   /**
@@ -181,8 +189,10 @@ export interface Channel {
    * @param view - 要展示的页面 kind 与参数。
    */
   notifyView(sessionId: string | undefined, view: ViewRequest): void;
-  /** 当前连着的 socket 数。 */
+  /** 当前连着的 socket 数（含 mux 上的车道）。 */
   clients(): number;
+  /** 只数**独立**的 `/dsh-invest/ws` 连接（不含 mux 车道）。 */
+  legacyClients(): number;
   /**
    * 每条活连接自报的会话;`undefined` = 还没自报过,`''` = 旧页面半(ready 不带会话)。
    *
@@ -504,10 +514,11 @@ export function createChannel(options: ChannelOptions = {}): Channel {
   }
 
   return {
-    attach(socket) {
+    attach(socket, options) {
       // dispose 是终态;同一 socket 的二次 attach 也只该有一条连接与一份监听。
       if (disposed || entries.has(socket)) return () => {};
       const entry: Entry = { socket };
+      if (options?.lane === true) entry.lane = true;
       entries.set(socket, entry);
       socket.on('message', (data) => handleMessage(entry, data));
       socket.on('close', () => detach(entry));
@@ -622,6 +633,12 @@ export function createChannel(options: ChannelOptions = {}): Channel {
 
     clients() {
       return entries.size;
+    },
+
+    legacyClients() {
+      let count = 0;
+      for (const entry of entries.values()) if (entry.lane !== true) count += 1;
+      return count;
     },
 
     pageSessions() {

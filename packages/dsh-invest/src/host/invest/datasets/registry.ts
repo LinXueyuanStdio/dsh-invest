@@ -23,6 +23,8 @@ import {
   type DatasetInfo,
   type DatasetProvider,
 } from '../../../shared/invest/dataset.ts';
+import { assertVersionDeclaration, declaredVersions, toJsonSchema } from './schema.ts';
+import type { DataColumn } from '../../../shared/mux/wire.ts';
 
 /** 注册表构造参数。 */
 export interface DatasetRegistryOptions {
@@ -140,6 +142,8 @@ export function createDatasetRegistry(options: DatasetRegistryOptions = {}): Dat
     if (provider.plugin !== undefined && (typeof provider.plugin !== 'string' || provider.plugin.trim() === '')) {
       throw new Error(`dataset: '${provider.id}' 的 plugin 必须是非空包名`);
     }
+    // 版本声明：current 必须自洽，声明了旧版本就必须能投影（见 schema.ts）。
+    assertVersionDeclaration(provider);
   };
 
   /**
@@ -177,17 +181,36 @@ export function createDatasetRegistry(options: DatasetRegistryOptions = {}): Dat
     };
   };
 
-  const infoOf = (provider: DatasetProvider): DatasetInfo => ({
-    id: provider.id,
-    ...(provider.plugin === undefined ? {} : { plugin: provider.plugin }),
-    title: provider.title,
-    control: provider.control === true,
-    minIntervalMs: datasetMinIntervalMs(provider),
-    hasSubscribe: typeof provider.subscribe === 'function',
-    // 可选字段只在有值时出现：info() 会直接出站，别把 undefined 塞进 JSON。
-    ...(provider.description === undefined ? {} : { description: provider.description }),
-    ...(provider.params === undefined ? {} : { params: provider.params }),
-  });
+  const infoOf = (provider: DatasetProvider): DatasetInfo => {
+    const { current, versions } = declaredVersions(provider);
+    const schemas: Record<number, unknown> = {};
+    const columns: Record<number, readonly DataColumn[]> = {};
+    let anySchema = false;
+    for (const [key, declaration] of Object.entries(versions)) {
+      const version = Number(key);
+      const json = toJsonSchema(declaration.schema);
+      if (json !== undefined) {
+        schemas[version] = json;
+        anySchema = true;
+      }
+      if (declaration.columns !== undefined) columns[version] = declaration.columns;
+    }
+    return {
+      id: provider.id,
+      current,
+      versions: Object.keys(versions).map(Number).sort((a, b) => a - b),
+      schemas: anySchema ? schemas : 'opaque',
+      ...(Object.keys(columns).length === 0 ? {} : { columns }),
+      ...(provider.plugin === undefined ? {} : { plugin: provider.plugin }),
+      title: provider.title,
+      control: provider.control === true,
+      minIntervalMs: datasetMinIntervalMs(provider),
+      hasSubscribe: typeof provider.subscribe === 'function',
+      // 可选字段只在有值时出现：info() 会直接出站，别把 undefined 塞进 JSON。
+      ...(provider.description === undefined ? {} : { description: provider.description }),
+      ...(provider.params === undefined ? {} : { params: provider.params }),
+    };
+  };
 
   return {
     provide: (provider) => provideMany([provider]),

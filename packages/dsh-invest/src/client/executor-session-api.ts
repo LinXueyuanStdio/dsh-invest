@@ -1,5 +1,6 @@
 import type { ActionCall, ExecutorBacktestCreateInput, ExecutorHistoryPage, ExecutorHistoryRequest, ExecutorJournalFrame, ExecutorSessionSummaryView, ExecutorSessionView } from 'dsh-invest-executor-api';
 import type { ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import { muxExecutorPort } from './mux/port.ts';
 import { withSessionHeader } from './session.ts';
 
 const BASE = '/dsh-invest/executor-sessions';
@@ -48,6 +49,8 @@ export interface ExecutorSessionStreamHandlers {
   onPatch?(patch: Partial<ExecutorSessionView>): void;
   onOpen?(): void;
   onError?(error: Error): void;
+  /** 这条流不再自愈（mux 连接层放弃）。旧 fetch 路径永不给这个回调。 */
+  onDown?(): void;
 }
 
 /**
@@ -55,12 +58,19 @@ export interface ExecutorSessionStreamHandlers {
  *
  * 用 `fetch` 而不是 `EventSource`：宿主的访问门在 `x-dsh-invest-token` 头里，
  * EventSource 不能带自定义头。返回停止函数；调用方负责在组件卸载时调用。
+ *
+ * 有 mux 时走订阅面（同一个视图、同一条语义，重连归连接层）；没有 mux 的旧宿主
+ * 或 `mux: 'off'` 的部署仍走这里的 fetch-SSE——两条路对调用方完全同形。
  */
 export function subscribeExecutorSessionView(
   executorSessionId: string,
   fromSeq: number,
   handlers: ExecutorSessionStreamHandlers,
 ): () => void {
+  const port = muxExecutorPort();
+  if (port !== undefined) {
+    return port.subscribeView(executorSessionId, fromSeq, handlers);
+  }
   const controller = new AbortController();
   let stopped = false;
   void (async () => {
@@ -170,6 +180,10 @@ export function subscribeExecutorJournal(
   fromSeq: number,
   handlers: ExecutorJournalHandlers,
 ): () => void {
+  const port = muxExecutorPort();
+  if (port !== undefined) {
+    return port.subscribeJournal(executorSessionId, fromSeq, handlers);
+  }
   const controller = new AbortController();
   let stopped = false;
   void (async () => {

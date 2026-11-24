@@ -103,8 +103,8 @@ describe('projectProviderStatus', () => {
 
   it('dataset 型 provider 也进表（没有 venue 也能有归属）', async () => {
     const datasets: DatasetInfo[] = [
-      { id: 'sina:global', plugin: 'dsh-invest-provider-sina', title: { zh: '新浪', en: 'Sina' }, control: false, minIntervalMs: 0, hasSubscribe: false },
-      { id: 'anon:rows', title: { zh: '匿名', en: 'Anon' }, control: false, minIntervalMs: 0, hasSubscribe: false },
+      { id: 'sina:global', plugin: 'dsh-invest-provider-sina', title: { zh: '新浪', en: 'Sina' }, control: false, current: 1, versions: [1], schemas: 'opaque', minIntervalMs: 0, hasSubscribe: false },
+      { id: 'anon:rows', title: { zh: '匿名', en: 'Anon' }, control: false, current: 1, versions: [1], schemas: 'opaque', minIntervalMs: 0, hasSubscribe: false },
     ];
     const status = await projectProviderStatus({
       revision: 1,

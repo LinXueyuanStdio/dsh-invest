@@ -128,10 +128,12 @@ const AGENT_FIELDS = ['injectInvestAction'];
 const OBSERVABILITY_FIELDS = ['logLevel', 'telemetry', 'otlpEndpoint'];
 /** 部署方场景选择保险丝:与观测开关同类,非 volatile。 */
 const SCENE_SELECTION_FIELDS = ['sceneSelection'];
+/** mux 部署闸(0.5.x 的回滚开关):非 volatile,只能在 cordis.yml 里改。 */
+const MUX_FIELDS = ['mux'];
 check(
   JSON.stringify(Object.keys(configFields))
-    === JSON.stringify([...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]),
-  'Config 字段 = 客户端偏好 + 部署方观测开关 + 场景选择',
+    === JSON.stringify([...PREF_FIELDS, ...AGENT_FIELDS, ...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS, ...MUX_FIELDS]),
+  'Config 字段 = 客户端偏好 + 部署方观测开关 + 场景选择 + mux 部署闸',
   JSON.stringify(Object.keys(configFields)),
 );
 check(
@@ -139,7 +141,7 @@ check(
   '偏好字段都标了 volatile(可在线上改而不重挂 entry)',
 );
 check(
-  [...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS]
+  [...OBSERVABILITY_FIELDS, ...SCENE_SELECTION_FIELDS, ...MUX_FIELDS]
     .every((field) => configFields[field]?.meta?.volatile !== true),
   '观测/场景字段刻意非 volatile(不出现在 Plugins 表单里)',
 );

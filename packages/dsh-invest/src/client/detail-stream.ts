@@ -13,6 +13,7 @@ import type { DetailResponse, DetailSection } from '../shared/detail.ts';
 import { getSessionId } from './session.ts';
 import { wsUrlOf } from './ws-url.ts';
 import { carrierSocketImpl } from './ws-carrier.ts';
+import { muxDetailPort } from './mux/port.ts';
 
 /** 浏览器 WebSocket 的最小面（测试注入替身）。 */
 export interface DetailSocketLike {
@@ -169,6 +170,9 @@ let shared: DetailStream | undefined;
 
 /** 页面级单例。 */
 export function sharedDetailStream(): DetailStream {
+  // 有 mux 端口就走在它上面（一条页面 socket）；否则回退旧的 /detail/ws。
+  const port = muxDetailPort();
+  if (port !== undefined) return port;
   if (shared === undefined) {
     shared = createDetailStream({
       url: detailStreamUrl,

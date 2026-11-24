@@ -255,6 +255,26 @@ export interface CcxtExchangeLike {
   /** CCXT Pro 的逐笔成交推送；每次 resolve 通常是一批新成交。 */
   watchTrades?(symbol: string, since?: number, limit?: number, params?: Readonly<Record<string, unknown>>): Promise<readonly unknown[]>;
   unwatchTrades?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  /** 衍生品标记价。 */
+  watchMarkPrice?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  unwatchMarkPrice?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  /** 资金费率。 */
+  watchFundingRate?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  unwatchFundingRate?(symbol: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  /** 全市场强平；没有 symbol 参数。 */
+  watchLiquidations?(params?: Readonly<Record<string, unknown>>): Promise<readonly unknown[]>;
+  unwatchLiquidations?(params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  /** 最优买卖档；ccxt 通常要求传 symbols（或空数组表示全部）。 */
+  watchBidsAsks?(symbols?: readonly string[], params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  unwatchBidsAsks?(symbols?: readonly string[], params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  watchBalance?(): Promise<unknown>;
+  unwatchBalance?(): Promise<unknown>;
+  watchOrders?(symbol?: string, since?: number, limit?: number, params?: Readonly<Record<string, unknown>>): Promise<readonly unknown[]>;
+  unwatchOrders?(symbol?: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  watchPositions?(symbols?: readonly string[], since?: number, limit?: number, params?: Readonly<Record<string, unknown>>): Promise<readonly unknown[]>;
+  unwatchPositions?(symbols?: readonly string[], params?: Readonly<Record<string, unknown>>): Promise<unknown>;
+  watchMyTrades?(symbol?: string, since?: number, limit?: number, params?: Readonly<Record<string, unknown>>): Promise<readonly unknown[]>;
+  unwatchMyTrades?(symbol?: string, params?: Readonly<Record<string, unknown>>): Promise<unknown>;
   setLeverage?(leverage: number, symbol?: string): Promise<unknown>;
   amountToPrecision?(symbol: string, amount: number): string;
   priceToPrecision?(symbol: string, price: number): string;
@@ -426,9 +446,11 @@ export function createClientCache(
   return (fetchJson, exchange, config = {}) => {
     const table = byPort.get(fetchJson) ?? new Map<string, Promise<CcxtExchangeLike>>();
     byPort.set(fetchJson, table);
-    // 代理进 key：同一个出站面（工作区）在不同代理设置下不能复用同一个客户端。
+    // 代理与凭据引用都进 key：同一个出站面（工作区）下，换代理或换账户不能复用
+    // 同一个客户端——Pro 客户端会记住第一次传入的 Key。
     const proxy = typeof config['wsProxy'] === 'string' ? config['wsProxy'] : '';
-    const key = `${exchange}\u0000${proxy}`;
+    const auth = typeof config['credentialRef'] === 'string' ? config['credentialRef'] : '';
+    const key = `${exchange}\u0000${proxy}\u0000${auth}`;
     let client = table.get(key);
     if (client === undefined) {
       client = load(exchange, fetchImplOf(fetchJson), config);

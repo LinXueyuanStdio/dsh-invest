@@ -12,8 +12,21 @@ import { marketKey } from './identity.ts';
 import type { EgressPort } from './manifest.ts';
 import type { SeriesKey } from './identity.ts';
 
-/** 一条流的通道。bars / ticker / trades 走 provider 的 `stream` 切面；orderbook 由宿主的 detail-depth 适配器提供（provider 有原生推送时复用它）。 */
-export type StreamChannel = 'bars' | 'ticker' | 'orderbook' | 'trades';
+/** 一条流的通道。 */
+export type StreamChannel =
+  | 'bars' | 'ticker' | 'orderbook' | 'trades'
+  | 'markPrice' | 'fundingRate' | 'liquidations' | 'bidsAsks'
+  | 'balance' | 'orders' | 'positions' | 'myTrades';
+
+/** 需要凭据轴的通道；topic 键会多一段 credentialRef。 */
+export const PRIVATE_STREAM_CHANNELS: readonly StreamChannel[] = [
+  'balance', 'orders', 'positions', 'myTrades',
+];
+
+/** 这个通道是不是账户私有流。 */
+export function isPrivateStreamChannel(channel: StreamChannel): boolean {
+  return PRIVATE_STREAM_CHANNELS.includes(channel);
+}
 
 /**
  * 一个订阅里**由调用方决定**的部分：身份 + 通道 + 可选参数。
@@ -32,6 +45,12 @@ export interface StreamRequest {
   readonly depth?: number;
   /** 成交/bar 的条数上限。 */
   readonly limit?: number;
+  /**
+   * 私有流的凭据引用（连接 id，或 `testnet:<连接 id>`）；公共流不带。
+   *
+   * 它是**不透明引用**，不是密钥；宿主按工作区校验归属，provider 再按它读凭据商店。
+   */
+  readonly credentialRef?: string;
 }
 
 /** 一条实时报价；topic 已经带标的，payload 不再重复 symbol。 */
@@ -57,6 +76,92 @@ export interface StreamTrade {
   readonly side?: 'buy' | 'sell';
   /** 上游成交时间（epoch ms）；源没给时用收到它的时刻。 */
   readonly timestamp: number;
+}
+
+/** 标记价格（衍生品）。 */
+export interface StreamMarkPrice {
+  readonly markPrice: number;
+  readonly indexPrice?: number;
+  /** 上游事件时间；源没给时用收到它的时刻。 */
+  readonly timestamp: number;
+}
+
+/** 资金费率（衍生品）。 */
+export interface StreamFundingRate {
+  /** 本期费率；`0.0001` = 0.01%。 */
+  readonly fundingRate: number;
+  /** 下次结算时间（epoch ms）；源没给时缺省。 */
+  readonly nextFundingTime?: number;
+  readonly timestamp: number;
+}
+
+/** 一笔强平。 */
+export interface StreamLiquidation {
+  readonly id?: string;
+  /** 强平标的；`liquidations` 通道按全市场订阅时用它区分。 */
+  readonly symbol?: string;
+  readonly side: 'buy' | 'sell';
+  readonly price: number;
+  readonly amount: number;
+  readonly timestamp: number;
+}
+
+/** 最优买卖档（比 ticker 更轻）。 */
+export interface StreamBidAsk {
+  readonly bid?: number;
+  readonly bidVolume?: number;
+  readonly ask?: number;
+  readonly askVolume?: number;
+  readonly timestamp: number;
+}
+
+/** 账户余额快照；键是币种，值是该币种的总额/可用/占用。 */
+export interface StreamBalance {
+  readonly total: Readonly<Record<string, number>>;
+  readonly free?: Readonly<Record<string, number>>;
+  readonly used?: Readonly<Record<string, number>>;
+  readonly timestamp: number;
+}
+
+/** 一笔订单（统一形状；私有流）。 */
+export interface StreamOrder {
+  readonly id?: string;
+  readonly clientOrderId?: string;
+  readonly symbol: string;
+  readonly type?: string;
+  readonly side?: 'buy' | 'sell';
+  readonly price?: number;
+  readonly amount?: number;
+  readonly filled?: number;
+  readonly remaining?: number;
+  readonly status?: string;
+  readonly timestamp?: number;
+}
+
+/** 一条持仓（统一形状；私有流）。 */
+export interface StreamPosition {
+  readonly symbol: string;
+  readonly side?: 'long' | 'short';
+  readonly contracts?: number;
+  readonly contractSize?: number;
+  readonly entryPrice?: number;
+  readonly markPrice?: number;
+  readonly liquidationPrice?: number;
+  readonly unrealizedPnl?: number;
+  readonly leverage?: number;
+  readonly timestamp?: number;
+}
+
+/** 一笔私有成交（统一形状；`myTrades`）。 */
+export interface StreamMyTrade {
+  readonly id?: string;
+  readonly orderId?: string;
+  readonly symbol: string;
+  readonly side?: 'buy' | 'sell';
+  readonly price: number;
+  readonly amount: number;
+  readonly fee?: number;
+  readonly timestamp?: number;
 }
 
 /** Hub 的订阅单位（不含页面 / 客户端 / 请求 id）。 */
@@ -90,6 +195,7 @@ export function streamTopicKey(spec: StreamRequest): string {
     spec.session ?? 'regular',
     spec.depth ?? '',
     spec.limit ?? '',
+    isPrivateStreamChannel(spec.channel) ? spec.credentialRef ?? '' : '',
   ].join('\u0000');
 }
 

@@ -118,6 +118,14 @@ export interface CcxtExchangeInfo {
   readonly hasWatchTicker?: boolean;
   /** ccxt `has.watchTrades`；只有 true 时才出现在 `stream.caps.channels`。 */
   readonly hasWatchTrades?: boolean;
+  readonly hasWatchMarkPrice?: boolean;
+  readonly hasWatchFundingRate?: boolean;
+  readonly hasWatchLiquidations?: boolean;
+  readonly hasWatchBidsAsks?: boolean;
+  readonly hasWatchBalance?: boolean;
+  readonly hasWatchOrders?: boolean;
+  readonly hasWatchPositions?: boolean;
+  readonly hasWatchMyTrades?: boolean;
   /** ccxt `has.sandbox`:能否切 testnet。 */
   readonly sandbox: boolean;
   /**
@@ -338,10 +346,22 @@ interface ProWatchFlags {
   readonly watchOHLCV: boolean;
   readonly watchTicker: boolean;
   readonly watchTrades: boolean;
+  readonly watchMarkPrice: boolean;
+  readonly watchFundingRate: boolean;
+  readonly watchLiquidations: boolean;
+  readonly watchBidsAsks: boolean;
+  readonly watchBalance: boolean;
+  readonly watchOrders: boolean;
+  readonly watchPositions: boolean;
+  readonly watchMyTrades: boolean;
 }
 
 function proFlagsOf(Constructor: unknown): ProWatchFlags {
-  const none: ProWatchFlags = { watchOHLCV: false, watchTicker: false, watchTrades: false };
+  const none: ProWatchFlags = {
+    watchOHLCV: false, watchTicker: false, watchTrades: false,
+    watchMarkPrice: false, watchFundingRate: false, watchLiquidations: false, watchBidsAsks: false,
+    watchBalance: false, watchOrders: false, watchPositions: false, watchMyTrades: false,
+  };
   if (typeof Constructor !== 'function') return none;
   try {
     const instance: unknown = new (Constructor as new (config: { enableRateLimit: boolean }) => unknown)({
@@ -353,6 +373,14 @@ function proFlagsOf(Constructor: unknown): ProWatchFlags {
       watchOHLCV: hasFlag(has, 'watchOHLCV'),
       watchTicker: hasFlag(has, 'watchTicker'),
       watchTrades: hasFlag(has, 'watchTrades'),
+      watchMarkPrice: hasFlag(has, 'watchMarkPrice'),
+      watchFundingRate: hasFlag(has, 'watchFundingRate'),
+      watchLiquidations: hasFlag(has, 'watchLiquidations'),
+      watchBidsAsks: hasFlag(has, 'watchBidsAsks'),
+      watchBalance: hasFlag(has, 'watchBalance'),
+      watchOrders: hasFlag(has, 'watchOrders'),
+      watchPositions: hasFlag(has, 'watchPositions'),
+      watchMyTrades: hasFlag(has, 'watchMyTrades'),
     };
   } catch {
     // Pro 类构造失败（缺少可选依赖）按「没有推送」处理，不挡注册。
@@ -410,6 +438,14 @@ function infoOf(id: string, Constructor: unknown, proConstructor?: unknown): Ccx
       hasWatchOHLCV: proFlags.watchOHLCV,
       ...(proFlags.watchTicker ? { hasWatchTicker: true } : {}),
       ...(proFlags.watchTrades ? { hasWatchTrades: true } : {}),
+      ...(proFlags.watchMarkPrice ? { hasWatchMarkPrice: true } : {}),
+      ...(proFlags.watchFundingRate ? { hasWatchFundingRate: true } : {}),
+      ...(proFlags.watchLiquidations ? { hasWatchLiquidations: true } : {}),
+      ...(proFlags.watchBidsAsks ? { hasWatchBidsAsks: true } : {}),
+      ...(proFlags.watchBalance ? { hasWatchBalance: true } : {}),
+      ...(proFlags.watchOrders ? { hasWatchOrders: true } : {}),
+      ...(proFlags.watchPositions ? { hasWatchPositions: true } : {}),
+      ...(proFlags.watchMyTrades ? { hasWatchMyTrades: true } : {}),
       sandbox: has['sandbox'] === true,
       marketTypes,
       spot: marketTypes.includes('spot'),

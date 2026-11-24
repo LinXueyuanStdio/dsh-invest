@@ -1,0 +1,719 @@
+/**
+ * 行情适配器端口：把 mux 客户端收成 `MarketStream` 需要的最小面。
+ *
+ * 为什么要有这一层：`MarketStream`（`client/chart/market-stream.ts`）是图表与
+ * 行情页共用的旧接口，它的六个成员（四个订阅 + 状态 + connected）已经覆盖了
+ * 消费方的全部需求。让新数据面实现同一个面，图表的调用点就不用跟着迁移——
+ * 「换传输」不该顺带重写图表。
+ *
+ * 页面级 `connected` 的语义照旧：**socket 打开 且 bars 上游 live**。盘口/报价/
+ * 成交各有自己的上游，它们的 retrying 不该让图表回退轮询。
+ *
+ * @module dsh-invest/client/mux/port
+ */
+
+import type { OHLCV } from '@luxalgo/vela';
+import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
+import type { ExecutorJournalFrame, ExecutorSessionView } from 'dsh-invest-executor-api';
+import type { WatchlistQuote } from '../../shared/watchlist.ts';
+import type { DatasetEvent } from '../../shared/invest/dataset.ts';
+import type { DetailResponse } from '../../shared/detail.ts';
+import type { DetailStream, DetailStreamQuery } from '../detail-stream.ts';
+import { dataError, type DataErrorCode } from '../../shared/market/result.ts';
+import type { DepthSnapshot } from '../../shared/detail.ts';
+import type { StreamBalance, StreamBidAsk, StreamFundingRate, StreamLiquidation, StreamMarkPrice, StreamMyTrade, StreamOrder, StreamPosition, StreamTicker, StreamTrade } from '../../shared/invest/stream.ts';
+import type {
+  BookHandler,
+  DatasetDataHandler,
+  DatasetErrorHandler,
+  DatasetStreamHandle,
+  StreamStatus,
+  BookQuery,
+  SeriesBarHandler,
+  SeriesErrorHandler,
+  SeriesQuery,
+  TickerHandler,
+  TickerQuery,
+  TradeHandler,
+  TradeQuery,
+  MarkPriceHandler,
+  MarkPriceQuery,
+  FundingRateHandler,
+  FundingRateQuery,
+  LiquidationHandler,
+  LiquidationQuery,
+  BidsAsksHandler,
+  BidsAsksQuery,
+  BalanceHandler,
+  OrderHandler,
+  PositionHandler,
+  MyTradeHandler,
+  PrivateQuery,
+} from '../data-stream.ts';
+import type { MuxClient, MuxStreamStatus, MuxSubscription } from './client.ts';
+
+/** `MarketStream` 消费方需要的六个成员。 */
+export interface MarketPort {
+  subscribeSeries(query: SeriesQuery, onBar: SeriesBarHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeBook(query: BookQuery, onBook: BookHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeTicker(query: TickerQuery, onTicker: TickerHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeTrades(query: TradeQuery, onTrade: TradeHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeMarkPrice(query: MarkPriceQuery, onPrice: MarkPriceHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeFundingRate(query: FundingRateQuery, onRate: FundingRateHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeLiquidations(query: LiquidationQuery, onLiquidation: LiquidationHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeBidsAsks(query: BidsAsksQuery, onQuote: BidsAsksHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeBalance(query: PrivateQuery, onBalance: BalanceHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeOrders(query: PrivateQuery, onOrder: OrderHandler, onError?: SeriesErrorHandler): () => void;
+  subscribePositions(query: PrivateQuery, onPosition: PositionHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeMyTrades(query: PrivateQuery, onTrade: MyTradeHandler, onError?: SeriesErrorHandler): () => void;
+  onStatus(callback: (connected: boolean) => void): () => void;
+  readonly connected: boolean;
+}
+
+/** 对象载荷的守卫：非对象帧直接丢（与旧数据面「payload 必须是对象」一致）。 */
+function recordOf(payload: unknown): Record<string, unknown> | undefined {
+  return typeof payload === 'object' && payload !== null && !Array.isArray(payload)
+    ? payload as Record<string, unknown>
+    : undefined;
+}
+
+/**
+ * 用一条 mux 连接实现行情端口。
+ * @param client - mux 客户端。
+ * @returns 端口。
+ */
+export function createMuxMarketPort(client: MuxClient): MarketPort {
+  /** bars 上游的状态；页面级 `connected` 只由它驱动。 */
+  let marketStatus: MuxStreamStatus = 'live';
+  let barsSubs = 0;
+  const listeners = new Set<(connected: boolean) => void>();
+
+  const isConnected = (): boolean => client.connected && marketStatus === 'live';
+
+  function notify(): void {
+    const connected = isConnected();
+    for (const listener of [...listeners]) {
+      try {
+        listener(connected);
+      } catch {
+        // 单个监听者抛错不影响其他监听者。
+      }
+    }
+  }
+
+  // socket 状态变化也要转发给图表的轮询回退。
+  const offConnection = client.onStatus(() => { notify(); });
+
+  /** 订阅一个对象载荷；非对象帧丢弃。 */
+  function subscribeObject(
+    need: Parameters<MuxClient['subscribe']>[0],
+    onPayload: (payload: Record<string, unknown>) => void,
+    onError: SeriesErrorHandler | undefined,
+    onStatus?: (status: MuxStreamStatus) => void,
+  ): () => void {
+    const sub: MuxSubscription = client.subscribe(need, {
+      onFrame(payload) {
+        const record = recordOf(payload);
+        if (record === undefined) return;
+        onPayload(record);
+      },
+      ...(onStatus === undefined ? {} : { onStatus }),
+      ...(onError === undefined ? {} : { onError: (code, message) => { onError(code as never, message); } }),
+    });
+    let stopped = false;
+    return () => {
+      if (stopped) return;
+      stopped = true;
+      sub.stop();
+    };
+  }
+
+  /**
+   * 页面查询 → mux 的 `bars` 身份。
+   *
+   * 为什么必须映射而不是把 query 原样递过去：旧数据面的查询用 `ticker`（页面侧叫法），
+   * 契约层的身份用 `symbol`（`SeriesKey`）。直接把 query 当 key 送到宿主，会得到
+   * `err(bad-args: symbol 必须是非空字符串)` —— 图表于是**一条 bars 订阅都建不起来**，
+   * 表现是 `/health.mux.logical === 0` 且图不刷新（真页面 e2e 抓到过）。
+   * 非 bars 通道的身份不含周期（Hub 会把它们折成同一档），所以固定 `1m`。
+   */
+  function marketKeyOf(
+    kind: 'bars' | 'orderbook' | 'ticker' | 'trades' | 'markPrice' | 'fundingRate' | 'liquidations' | 'bidsAsks',
+    query: { venue: string; ticker?: string; timeframe?: string; session?: 'regular' | 'extended'; family?: string; contract?: unknown; depth?: number; limit?: number },
+  ): Record<string, unknown> {
+    return {
+      venue: query.venue,
+      symbol: query.ticker ?? '*',
+      /*
+       * Vela 的周期键是 `1`/`60`/`1D` 这种，契约层的 resolution 是 `1m`/`1h`/`1d`。
+       * 旧数据面在发帧前用 `timeframeOfVela` 换过一次；这里漏掉的话，宿主会说
+       * 「stream 不覆盖周期 60」，效果同样是**图表一条 bars 订阅都建不起来**。
+       */
+      timeframe: kind === 'bars'
+        // 与旧数据面同一处转换：Vela 的周期键 → 契约层的 resolution。
+        ? (timeframeOfVela((query.timeframe ?? '1m') as never) ?? query.timeframe ?? '1m')
+        : '1m',
+      family: query.family ?? 'spot',
+      ...(query.contract === undefined ? {} : { contract: query.contract }),
+      ...(query.session === undefined ? {} : { session: query.session }),
+      ...(kind === 'orderbook' && query.depth !== undefined ? { depth: query.depth } : {}),
+      ...(kind === 'bars' && query.limit !== undefined ? { limit: query.limit } : {}),
+    };
+  }
+
+  function privateKeyOf(query: PrivateQuery): Record<string, unknown> {
+    return {
+      venue: query.venue,
+      credential: query.credentialRef,
+      symbol: query.ticker ?? '*',
+      family: query.family ?? 'spot',
+      ...(query.contract === undefined ? {} : { contract: query.contract }),
+      ...(query.session === undefined ? {} : { session: query.session }),
+    };
+  }
+
+  return {
+    subscribeSeries(query, onBar, onError) {
+      barsSubs += 1;
+      const stop = subscribeObject(
+        { kind: 'bars', key: marketKeyOf('bars', query) },
+        (payload) => { onBar({ ...(payload as unknown as OHLCV) }); },
+        onError,
+        (status) => {
+          if (status === marketStatus) return;
+          marketStatus = status;
+          notify();
+        },
+      );
+      return () => {
+        stop();
+        barsSubs = Math.max(0, barsSubs - 1);
+        // 最后一条 bars 订阅走了：页面级状态回到「未知即 live」，
+        // 否则下一次订阅会继承上一条的 retrying。
+        if (barsSubs === 0 && marketStatus !== 'live') {
+          marketStatus = 'live';
+          notify();
+        }
+      };
+    },
+    subscribeBook(query, onBook, onError) {
+      return subscribeObject(
+        { kind: 'orderbook', key: marketKeyOf('orderbook', query) },
+        (payload) => { onBook(payload as unknown as DepthSnapshot); },
+        onError,
+      );
+    },
+    subscribeTicker(query, onTicker, onError) {
+      return subscribeObject(
+        { kind: 'ticker', key: marketKeyOf('ticker', query) },
+        (payload) => { onTicker(payload as unknown as StreamTicker); },
+        onError,
+      );
+    },
+    subscribeTrades(query, onTrade, onError) {
+      return subscribeObject(
+        { kind: 'trades', key: marketKeyOf('trades', query) },
+        (payload) => { onTrade(payload as unknown as StreamTrade); },
+        onError,
+      );
+    },
+    subscribeMarkPrice(query, onPrice, onError) {
+      return subscribeObject(
+        { kind: 'markPrice', key: marketKeyOf('markPrice', query) },
+        (payload) => { onPrice(payload as unknown as StreamMarkPrice); },
+        onError,
+      );
+    },
+    subscribeFundingRate(query, onRate, onError) {
+      return subscribeObject(
+        { kind: 'fundingRate', key: marketKeyOf('fundingRate', query) },
+        (payload) => { onRate(payload as unknown as StreamFundingRate); },
+        onError,
+      );
+    },
+    subscribeLiquidations(query, onLiquidation, onError) {
+      return subscribeObject(
+        { kind: 'liquidations', key: marketKeyOf('liquidations', { ...query, ticker: '*' }) },
+        (payload) => { onLiquidation(payload as unknown as StreamLiquidation); },
+        onError,
+      );
+    },
+    subscribeBidsAsks(query, onQuote, onError) {
+      return subscribeObject(
+        { kind: 'bidsAsks', key: marketKeyOf('bidsAsks', query) },
+        (payload) => { onQuote(payload as unknown as StreamBidAsk); },
+        onError,
+      );
+    },
+    subscribeBalance(query, onBalance, onError) {
+      return subscribeObject(
+        { kind: 'balance', key: privateKeyOf(query) },
+        (payload) => { onBalance(payload as unknown as StreamBalance); },
+        onError,
+      );
+    },
+    subscribeOrders(query, onOrder, onError) {
+      return subscribeObject(
+        { kind: 'orders', key: privateKeyOf(query) },
+        (payload) => { onOrder(payload as unknown as StreamOrder); },
+        onError,
+      );
+    },
+    subscribePositions(query, onPosition, onError) {
+      return subscribeObject(
+        { kind: 'positions', key: privateKeyOf(query) },
+        (payload) => { onPosition(payload as unknown as StreamPosition); },
+        onError,
+      );
+    },
+    subscribeMyTrades(query, onTrade, onError) {
+      return subscribeObject(
+        { kind: 'myTrades', key: privateKeyOf(query) },
+        (payload) => { onTrade(payload as unknown as StreamMyTrade); },
+        onError,
+      );
+    },
+    onStatus(callback) {
+      listeners.add(callback);
+      callback(isConnected());
+      return () => { listeners.delete(callback); };
+    },
+    get connected() { return isConnected(); },
+    // `dispose` 不在这里：端口的生命周期与 client 一致，由装配方统一收口。
+  };
+}
+
+/** 把 mux 的错误码折成数据面码；不认识的按上游错误处理（可重试）。 */
+function datasetErrorCodeOf(code: string): DataErrorCode {
+  switch (code) {
+    case 'bad-args':
+      return 'bad-request';
+    case 'not-covered':
+      return 'not-covered';
+    case 'rate-limited':
+      return 'rate-limited';
+    case 'not-implemented':
+      return 'not-implemented';
+    case 'malformed-source':
+      return 'malformed-source';
+    default:
+      return 'upstream-error';
+  }
+}
+
+/** `DatasetStore` 需要的四个面。 */
+export interface DatasetPort {
+  subscribeDataset(dataset: string, params: unknown, onData: DatasetDataHandler, onError?: DatasetErrorHandler): DatasetStreamHandle;
+  onStatus(callback: (connected: boolean) => void): () => void;
+  readonly connected: boolean;
+  readonly status: StreamStatus;
+}
+
+/**
+ * 用一条 mux 连接实现 dataset 端口（`ctx.invest.data` 的后端）。
+ *
+ * 帧是 `DatasetEvent.data` 的裸载荷；这里补回 `asOf`/`stale`，并保留
+ * 「这条订阅自己的状态」与「页面连接状态」两个层次——一张卡片的上游 down
+ * 不该让整页的图表回退轮询。
+ * @param client - mux 客户端。
+ * @returns 端口。
+ */
+export function createMuxDatasetPort(client: MuxClient): DatasetPort {
+  return {
+    subscribeDataset(dataset, params, onData, onError) {
+      let current: StreamStatus = 'retrying';
+      const listeners = new Set<(status: StreamStatus) => void>();
+      const sub = client.subscribe(
+        { kind: 'dataset', key: { dataset, params: params ?? {} } },
+        {
+          onFrame(payload, meta) {
+            const event: DatasetEvent = {
+              data: payload,
+              asOf: meta.asOf ?? Date.now(),
+              ...(meta.stale === true ? { stale: true as const } : {}),
+            };
+            onData(event);
+          },
+          onStatus(status) {
+            current = status;
+            for (const listener of [...listeners]) listener(status);
+          },
+          ...(onError === undefined
+            ? {}
+            : { onError: (code: string, message: string) => { onError(dataError(datasetErrorCodeOf(code), message)); } }),
+        },
+      );
+      return {
+        stop: () => { sub.stop(); },
+        refresh: () => { sub.refresh(); },
+        onStatus(callback) {
+          listeners.add(callback);
+          callback(current);
+          return () => { listeners.delete(callback); };
+        },
+        get status() { return sub.status; },
+      };
+    },
+    onStatus(callback) {
+      return client.onStatus(callback);
+    },
+    get connected() { return client.connected; },
+    get status() { return client.connected ? 'live' : 'retrying'; },
+  };
+}
+
+/**
+ * 用一条 mux 连接实现详情端口（`sharedDetailStream()` 的首选后端）。
+ *
+ * 首屏仍由 HTTP 读负责，这里只接后续快照；`dispose()` 是 no-op —— 端口的生命周期
+ * 跟 client 走，详情面板释放自己只该退订，不该关掉整条连接。
+ * @param client - mux 客户端。
+ * @returns 详情推送面。
+ */
+export function createMuxDetailPort(client: MuxClient): DetailStream {
+  return {
+    subscribe(query: DetailStreamQuery, onSnapshot, onError) {
+      const sub = client.subscribe(
+        {
+          kind: 'detail',
+          key: {
+            venue: query.venue,
+            ticker: query.ticker,
+            section: query.section,
+            locale: query.locale,
+          },
+        },
+        {
+          onFrame(payload) { onSnapshot(payload as DetailResponse<unknown>); },
+          ...(onError === undefined ? {} : { onError }),
+        },
+      );
+      return () => { sub.stop(); };
+    },
+    onStatus(callback) { return client.onStatus(callback); },
+    get connected() { return client.connected; },
+    dispose() {
+      // 端口是页面级单例：详情面板卸载只退订，连接留给其他页面用。
+    },
+  };
+}
+
+/** 页面级端口单例：图表门面每次解析它，避免把装配时的实例烧进缓存。 */
+let installed: MarketPort | undefined;
+
+/**
+ * 装上/卸下页面级行情端口。
+ * @param port - 端口；undefined 表示卸下。
+ * @returns 幂等撤销（只摘自己装的那一个）。
+ */
+export function installMuxMarketPort(port: MarketPort | undefined): () => void {
+  installed = port;
+  return () => {
+    if (installed === port) installed = undefined;
+  };
+}
+
+/** 取页面级行情端口；没有 mux 时 undefined（调用方回退旧数据面）。 */
+export function muxMarketPort(): MarketPort | undefined {
+  return installed;
+}
+
+/** 页面级 dataset 端口单例。 */
+let installedDataset: DatasetPort | undefined;
+
+/**
+ * 装上/卸下页面级 dataset 端口。
+ * @param port - 端口；undefined 表示卸下。
+ * @returns 幂等撤销（只摘自己装的那一个）。
+ */
+export function installMuxDatasetPort(port: DatasetPort | undefined): () => void {
+  installedDataset = port;
+  return () => {
+    if (installedDataset === port) installedDataset = undefined;
+  };
+}
+
+/** 取页面级 dataset 端口；没有 mux 时 undefined（调用方回退旧数据面）。 */
+export function muxDatasetPort(): DatasetPort | undefined {
+  return installedDataset;
+}
+
+/** 页面级详情端口单例。 */
+let installedDetail: DetailStream | undefined;
+
+/**
+ * 装上/卸下页面级详情端口。
+ * @param port - 端口；undefined 表示卸下。
+ * @returns 幂等撤销（只摘自己装的那一个）。
+ */
+export function installMuxDetailPort(port: DetailStream | undefined): () => void {
+  installedDetail = port;
+  return () => {
+    if (installedDetail === port) installedDetail = undefined;
+  };
+}
+
+/** 取页面级详情端口；没有 mux 时 undefined（调用方回退旧数据面）。 */
+export function muxDetailPort(): DetailStream | undefined {
+  return installedDetail;
+}
+
+/** 执行视图的观察面（形状与 `ExecutorSessionStreamHandlers` 一致）。 */
+export interface ExecutorViewHandlers {
+  onView(view: ExecutorSessionView): void;
+  onPatch?(patch: Partial<ExecutorSessionView>): void;
+  onOpen?(): void;
+  /**
+   * 这条订阅不会再自动恢复了（连接层放弃，或宿主判了终结错误）。
+   *
+   * 与 `onError` 分开：`onError` 在旧 fetch-SSE 路径上意味着「可以自己重连」，
+   * 而在 mux 上重连归连接层 —— 页面拿 `onError` 当重连信号会造出多余的订阅。
+   */
+  onDown?(): void;
+  onError?(error: Error): void;
+}
+
+/** 执行日志的观察面（形状与 `ExecutorJournalHandlers` 一致）。 */
+export interface ExecutorJournalHandlers {
+  onFrame(frame: ExecutorJournalFrame): void;
+  onError?(error: Error): void;
+}
+
+/**
+ * `executor-session-api` 需要的两条订阅面。
+ *
+ * 与旧实现（fetch + SSE）的差别只在**谁负责重连**：页面不再为断流重建订阅，
+ * 由 mux 的连接层原地重放。所以：
+ *  - `err`（可重试）只经 `onError` 报一次，订阅还在，页面不该据此改状态；
+ *  - 只有连接层放弃（`down`）才把这条订阅判死，页面据此切到降级轮询。
+ */
+export interface ExecutorPort {
+  subscribeView(sessionId: string, fromSeq: number, handlers: ExecutorViewHandlers): () => void;
+  subscribeJournal(sessionId: string, fromSeq: number, handlers: ExecutorJournalHandlers): () => void;
+  readonly connected: boolean;
+}
+
+/**
+ * 用一条 mux 连接实现执行会话的两条流。
+ * @param client - mux 客户端。
+ * @returns 端口。
+ */
+export function createMuxExecutorPort(client: MuxClient): ExecutorPort {
+  /**
+   * mux 是否已经放弃（`maxAttempts` 用完）。放弃后新建的订阅也要立刻看到同一条
+   * 终态，否则页面的重试会静默挂住：它等的是错误，而新订阅只会停在 `retrying`。
+   */
+  let gaveUp = false;
+  client.onStatus((connected) => {
+    if (connected) gaveUp = false;
+  });
+
+  /** 已经放弃时，给新订阅者补一条终态错误。 */
+  function signalDown(handlers: { onDown?(): void; onError?(error: Error): void }): void {
+    if (!gaveUp) return;
+    if (handlers.onDown === undefined && handlers.onError === undefined) return;
+    queueMicrotask(() => {
+      if (handlers.onDown !== undefined) handlers.onDown();
+      else handlers.onError?.(new Error('executor-stream-down'));
+    });
+  }
+
+  return {
+    subscribeView(sessionId, fromSeq, handlers) {
+      /*
+       * 视图是 patch 流：丢一帧会让 `status`/`orders` 这类字段停在旧值，而 JSON 帧
+       * 本身没有校验和。所以按 `seq` 自己看门 —— 跳号就要一份完整快照
+       * （`refresh` 让宿主用 `fromSeq: 0` 重开上游），而不是拿 patch 硬拼。
+       */
+      let lastSeq = 0;
+      let refreshing = false;
+      let opened = false;
+      let reported = false;
+      let sub: MuxSubscription | undefined;
+
+      const fail = (error: Error): void => {
+        if (reported) return;
+        reported = true;
+        sub?.stop();
+        if (handlers.onDown !== undefined) handlers.onDown();
+        else handlers.onError?.(error);
+      };
+
+      const open = (): void => {
+        if (opened) return;
+        opened = true;
+        handlers.onOpen?.();
+      };
+
+      sub = client.subscribe({ kind: 'exec-view', key: { sessionId, fromSeq } }, {
+        onFrame(payload) {
+          if (typeof payload !== 'object' || payload === null) return;
+          const event = payload as
+            | { readonly type: 'view/replace'; readonly seq: number; readonly view: ExecutorSessionView }
+            | { readonly type: 'view/patch'; readonly seq: number; readonly patch: Partial<ExecutorSessionView> };
+          if (event.type === 'view/replace') {
+            lastSeq = event.seq;
+            refreshing = false;
+            open();
+            handlers.onView(event.view);
+            return;
+          }
+          if (event.type !== 'view/patch') return;
+          // 重放与重复帧：已经在更后面就不回退。
+          if (lastSeq !== 0 && event.seq <= lastSeq) return;
+          if (lastSeq !== 0 && event.seq > lastSeq + 1) {
+            if (!refreshing) {
+              refreshing = true;
+              sub?.refresh();
+            }
+            return;
+          }
+          lastSeq = event.seq;
+          open();
+          handlers.onPatch?.(event.patch);
+        },
+        onStatus(status) {
+          if (status !== 'down') return;
+          gaveUp = true;
+          fail(new Error('executor-stream-down'));
+        },
+        onError(code, message) {
+          fail(new Error(`executor-session-stream-${code}:${message}`));
+        },
+      });
+      signalDown(handlers);
+      return () => {
+        reported = true;
+        sub?.stop();
+      };
+    },
+    subscribeJournal(sessionId, fromSeq, handlers) {
+      /*
+       * 日志按 `seq` 合并，重放同一段是幂等的（`merge` 按 seq 去重），所以这里
+       * 不做过滤：断线后宿主从同一个 `fromSeq` 重开，窗口自己把重复帧吃掉；
+       * 真有缺口时窗口会用一次分页请求补齐。
+       */
+      let reported = false;
+      const fail = (error: Error): void => {
+        if (reported) return;
+        reported = true;
+        sub.stop();
+        handlers.onError?.(error);
+      };
+      const sub = client.subscribe({ kind: 'exec-journal', key: { sessionId, fromSeq } }, {
+        onFrame(payload) {
+          if (typeof payload !== 'object' || payload === null) return;
+          handlers.onFrame(payload as ExecutorJournalFrame);
+        },
+        onStatus(status) {
+          if (status !== 'down') return;
+          gaveUp = true;
+          fail(new Error('executor-journal-down'));
+        },
+        onError(code, message) {
+          fail(new Error(`executor-journal-${code}:${message}`));
+        },
+      });
+      signalDown(handlers);
+      return () => {
+        reported = true;
+        sub.stop();
+      };
+    },
+    get connected() { return client.connected; },
+  };
+}
+
+/** 页面级执行会话端口单例。 */
+let installedExecutor: ExecutorPort | undefined;
+
+/**
+ * 装上/卸下页面级执行会话端口。
+ * @param port - 端口；undefined 表示卸下。
+ * @returns 幂等撤销（只摘自己装的那一个）。
+ */
+export function installMuxExecutorPort(port: ExecutorPort | undefined): () => void {
+  installedExecutor = port;
+  return () => {
+    if (installedExecutor === port) installedExecutor = undefined;
+  };
+}
+
+/** 取页面级执行会话端口；没有 mux 时 undefined（调用方回退 fetch-SSE）。 */
+export function muxExecutorPort(): ExecutorPort | undefined {
+  return installedExecutor;
+}
+
+/** 一批报价的订阅键（与宿主 kind 的 key 同形）。 */
+export interface QuotesNeed {
+  readonly ids: readonly string[];
+  /** 客户端要的最小推送间隔（秒）；宿主不会比它更快。 */
+  readonly refreshSec?: number;
+  /** `true` = 全局自选。 */
+  readonly global?: boolean;
+}
+
+/** 报价订阅面：自选与资产共用。 */
+export interface QuotesPort {
+  subscribe(need: QuotesNeed, handlers: {
+    onQuotes(quotes: readonly WatchlistQuote[]): void;
+    onStatus?(status: MuxStreamStatus): void;
+    onError?(code: string, message: string): void;
+  }): () => void;
+}
+
+/**
+ * 用一条 mux 连接实现报价订阅。
+ *
+ * 帧是 `{ quotes }`（与 HTTP `/watchlist/quotes` 的响应同形），所以调用方拿到的
+ * 形状与以前的轮询完全一致 —— 换的只是「谁去查」。
+ * @param client - mux 客户端。
+ * @returns 端口。
+ */
+export function createMuxQuotesPort(client: MuxClient): QuotesPort {
+  return {
+    subscribe(need, handlers) {
+      const sub = client.subscribe(
+        {
+          kind: 'quotes',
+          key: {
+            ids: [...need.ids],
+            ...(need.refreshSec === undefined ? {} : { refreshSec: need.refreshSec }),
+            ...(need.global === undefined ? {} : { global: need.global }),
+          },
+        },
+        {
+          onFrame(payload) {
+            const record = recordOf(payload);
+            const quotes = record?.['quotes'];
+            if (!Array.isArray(quotes)) return;
+            handlers.onQuotes(quotes as readonly WatchlistQuote[]);
+          },
+          ...(handlers.onStatus === undefined ? {} : { onStatus: handlers.onStatus }),
+          ...(handlers.onError === undefined ? {} : { onError: handlers.onError }),
+        },
+      );
+      return () => { sub.stop(); };
+    },
+  };
+}
+
+/** 页面级报价端口单例。 */
+let installedQuotes: QuotesPort | undefined;
+
+/**
+ * 装上/卸下页面级报价端口。
+ * @param port - 端口；undefined 表示卸下。
+ * @returns 幂等撤销（只摘自己装的那一个）。
+ */
+export function installMuxQuotesPort(port: QuotesPort | undefined): () => void {
+  installedQuotes = port;
+  return () => {
+    if (installedQuotes === port) installedQuotes = undefined;
+  };
+}
+
+/** 取页面级报价端口；没有 mux 时 undefined（调用方回退自选插件的 HTTP 轮询）。 */
+export function muxQuotesPort(): QuotesPort | undefined {
+  return installedQuotes;
+}

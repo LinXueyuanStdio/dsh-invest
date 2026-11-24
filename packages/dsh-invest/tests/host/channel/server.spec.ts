@@ -1403,18 +1403,33 @@ describe('apply 的 upgrade 接线', () => {
     apply(host.ctx);
 
     expect(host.routes.map((route) => route.path)).toEqual(['/dsh-invest']);
-    // 两条升级路由:动作通道与会话绑定,行情要跨工作区复用订阅,混在一条上会互相牵制。
+    // 四条升级路由：三条旧通道（0.5.x 继续服务旧客户端）+ 新的订阅平面。
     expect(host.upgrades.map((route) => route.path)).toEqual([
       '/dsh-invest/ws',
       '/dsh-invest/stream',
       '/dsh-invest/detail/ws',
+      '/dsh-invest/mux',
     ]);
     for (const route of host.upgrades) expect(typeof route.handler).toBe('function');
 
     // 清理链是最后注册的那条 effect(回测动作的注册在它前面)。
     host.cleanups.at(-1)?.();
-    // HTTP 前缀 + 三条升级路由（动作/Hub/详情），各一条 disposer。
-    expect(host.disposed()).toBe(4);
+    // HTTP 前缀 + 四条升级路由，各一条 disposer。
+    expect(host.disposed()).toBe(5);
+  });
+
+  test("mux: 'off' 时不注册 /dsh-invest/mux（0.5.x 的回滚闸）", () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const host = fakeHost({ withUpgrade: true });
+    apply(host.ctx, { mux: 'off' });
+
+    expect(host.upgrades.map((route) => route.path)).toEqual([
+      '/dsh-invest/ws',
+      '/dsh-invest/stream',
+      '/dsh-invest/detail/ws',
+    ]);
+    host.cleanups.at(-1)?.();
   });
 
   test('registerUpgrade 缺席时不抛错,HTTP 路由照常', () => {

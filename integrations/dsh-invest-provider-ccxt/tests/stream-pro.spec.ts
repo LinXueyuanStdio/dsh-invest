@@ -5,7 +5,11 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionInit, StreamSpec } from 'dsh-invest';
-import { connectCcxtProBars, connectCcxtProTicker, connectCcxtProTrades } from '../src/host/stream-pro.ts';
+import {
+  connectCcxtProBalance, connectCcxtProBars, connectCcxtProBidsAsks, connectCcxtProFundingRate,
+  connectCcxtProLiquidations, connectCcxtProMarkPrice, connectCcxtProMyTrades,
+  connectCcxtProOrders, connectCcxtProPositions, connectCcxtProTicker, connectCcxtProTrades,
+} from '../src/host/stream-pro.ts';
 import type { CcxtExchangeLike } from '../src/host/venue.ts';
 
 const spec: StreamSpec = {
@@ -118,6 +122,84 @@ describe('connectCcxtProBars', () => {
     resolveSecond!([...first, { id: 't3', price: 102, amount: 3, side: 'buy', timestamp: 3 }]);
     expect(await nextFrame(iterator)).toMatchObject({ kind: 'frame', key: 'k1', payload: { id: 't3', price: 102, amount: 3 } });
     await driver.close();
+  });
+
+  it('markPrice / fundingRate / bidsAsks / liquidations 映射到各自的 payload', async () => {
+    const exchange: CcxtExchangeLike = {
+      async fetchOHLCV() { return []; },
+      has: { watchMarkPrice: true, watchFundingRate: true, watchBidsAsks: true, watchLiquidations: true },
+      watchMarkPrice: async () => ({ markPrice: 100, indexPrice: 99, timestamp: 1 }),
+      watchFundingRate: async () => ({ fundingRate: 0.0001, nextFundingTimestamp: 2, timestamp: 1 }),
+      watchBidsAsks: async () => ({ 'BTC/USDT': { bid: 99, bidVolume: 1, ask: 101, askVolume: 2, timestamp: 3 } }),
+      watchLiquidations: async () => [{ id: 'l1', symbol: 'ETH/USDT', side: 'long', price: 50, amount: 2, timestamp: 4 }],
+    };
+    const load = async () => exchange;
+
+    const mark = await connectCcxtProMarkPrice(load)(init());
+    expect(await nextFrame(mark.frames[Symbol.asyncIterator]())).toEqual({
+      kind: 'frame', key: 'k1', payload: { markPrice: 100, indexPrice: 99, timestamp: 1 },
+    });
+    await mark.close();
+
+    const funding = await connectCcxtProFundingRate(load)(init());
+    expect(await nextFrame(funding.frames[Symbol.asyncIterator]())).toEqual({
+      kind: 'frame', key: 'k1', payload: { fundingRate: 0.0001, nextFundingTime: 2, timestamp: 1 },
+    });
+    await funding.close();
+
+    const bids = await connectCcxtProBidsAsks(load)(init());
+    expect(await nextFrame(bids.frames[Symbol.asyncIterator]())).toEqual({
+      kind: 'frame', key: 'k1', payload: { bid: 99, bidVolume: 1, ask: 101, askVolume: 2, timestamp: 3 },
+    });
+    await bids.close();
+
+    const liq = await connectCcxtProLiquidations(load)(init());
+    expect(await nextFrame(liq.frames[Symbol.asyncIterator]())).toEqual({
+      kind: 'frame', key: 'k1', payload: { id: 'l1', symbol: 'ETH/USDT', side: 'sell', price: 50, amount: 2, timestamp: 4 },
+    });
+    await liq.close();
+  });
+
+  it('私有流：凭据进 ccxt 配置，余额/订单/持仓/成交各自映射', async () => {
+    const exchange: CcxtExchangeLike = {
+      async fetchOHLCV() { return []; },
+      has: { watchBalance: true, watchOrders: true, watchPositions: true, watchMyTrades: true },
+      watchBalance: async () => ({ free: { USDT: 10 }, used: { USDT: 2 }, total: { USDT: 12 }, timestamp: 1 }),
+      watchOrders: async () => [{ id: 'o1', symbol: 'BTC/USDT', side: 'buy', type: 'limit', price: 100, amount: 2, filled: 1, remaining: 1, status: 'open', timestamp: 2 }],
+      watchPositions: async () => [{ symbol: 'BTC/USDT', side: 'long', contracts: 1, entryPrice: 100, markPrice: 101, unrealizedPnl: 1, leverage: 5, timestamp: 3 }],
+      watchMyTrades: async () => [{ id: 't1', orderId: 'o1', symbol: 'BTC/USDT', side: 'buy', price: 100, amount: 1, fee: { cost: 0.1 }, timestamp: 4 }],
+    };
+    const load = vi.fn(async (_exchange: string, _fetch: unknown, config?: Readonly<Record<string, unknown>>) => {
+      expect(config).toMatchObject({ apiKey: 'key', secret: 'secret', credentialRef: 'conn-1' });
+      return exchange;
+    });
+    const auth = async () => ({ apiKey: 'key', secret: 'secret' });
+    const spec = { ...init().specs[0]!, credentialRef: 'conn-1' };
+    const base = { ...init(), specs: [spec] };
+
+    const balance = await connectCcxtProBalance(auth, load)(base);
+    expect(await nextFrame(balance.frames[Symbol.asyncIterator]())).toMatchObject({
+      payload: { total: { USDT: 12 }, free: { USDT: 10 }, used: { USDT: 2 }, timestamp: 1 },
+    });
+    await balance.close();
+
+    const orders = await connectCcxtProOrders(auth, load)(base);
+    expect(await nextFrame(orders.frames[Symbol.asyncIterator]())).toMatchObject({
+      payload: { id: 'o1', symbol: 'BTC/USDT', side: 'buy', status: 'open', price: 100, amount: 2 },
+    });
+    await orders.close();
+
+    const positions = await connectCcxtProPositions(auth, load)(base);
+    expect(await nextFrame(positions.frames[Symbol.asyncIterator]())).toMatchObject({
+      payload: { symbol: 'BTC/USDT', side: 'long', contracts: 1, markPrice: 101, leverage: 5 },
+    });
+    await positions.close();
+
+    const trades = await connectCcxtProMyTrades(auth, load)(base);
+    expect(await nextFrame(trades.frames[Symbol.asyncIterator]())).toMatchObject({
+      payload: { id: 't1', orderId: 'o1', symbol: 'BTC/USDT', price: 100, amount: 1, fee: 0.1 },
+    });
+    await trades.close();
   });
 
   it('代理 URL 以 wsProxy 传给 ccxt；没有代理时不传', async () => {

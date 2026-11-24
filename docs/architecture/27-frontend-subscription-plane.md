@@ -1,0 +1,296 @@
+# 27 · 前端订阅平面（D-51…D-58）
+
+> 结论：dsh-invest 的前端只维护**一条** WebSocket（`/dsh-invest/mux`），所有实时数据都是这条连接上的逻辑订阅；
+> 应用插件只声明「我要什么」，provider 只声明「我提供什么、什么形状」，连接、引用计数、背压始终在核心。
+>
+> 落地规格：[`docs/superpowers/specs/2026-11-24-frontend-subscription-plane-design.md`](../superpowers/specs/2026-11-24-frontend-subscription-plane-design.md)；
+> 设计与论证（图表、harness 对照、证据清单）：[`docs/websocket/next.html`](../websocket/next.html)。
+
+## 1. 背景
+
+- 下游已经收口：`host/invest/hub/` 的 slot 表按 `(workspace, connKey)` 引用计数，
+  topic 账本按身份去重后扇出（[slots.ts](../../packages/dsh-invest/src/host/invest/hub/slots.ts)、
+  [topics.ts](../../packages/dsh-invest/src/host/invest/hub/topics.ts)）。
+- 上游没有：一个页面同时持有 3 条 WebSocket + 2 条 fetch 流，各自握手、各自退避、都没有心跳；
+  动作通道在插件 `apply` 时就建（[index.ts:356](../../packages/dsh-invest/src/client/index.ts#L356)）。
+- 子插件没有订阅面：`dsh-invest/client/service` 是 type-only barrel
+  （[service.ts:1-22](../../packages/dsh-invest/src/client/service.ts#L1-L22)），运行时只有 `ctx.invest.data`（dataset）。
+- dataset 已经开放（provider 调 `provideDataset`，核心不列举 id），但载荷是 `unknown`，没有形状
+  （[dataset.ts:127](../../packages/dsh-invest/src/shared/invest/dataset.ts#L127)、
+  [read.ts:294-300](../../packages/dsh-invest/src/host/invest/datasets/read.ts#L294-L300)）。
+- 兼容事实：宿主半只有进程重启才重载，浏览器半是长活页面，DSH 在 release 变化时**冻结**模块图
+  （`references/deepseek-harness/packages/client/modules/src/client/release-change.ts:28-29,71`），
+  且用户可以点「暂不刷新」。所以**删路由**必须留一个 minor。
+
+## 2. 决策
+
+### D-51 · 自建 mux，不搬 `/api/remote.mux`
+
+**决定**：新增 `/dsh-invest/mux` 一条 upgrade；只依赖宿主 `webServer.registerUpgrade`（`auth` 默认 `required`）
+与客户端 `connection.openWebSocket(path)` 两个接缝。`U-07`（HTTP 面迁到 `/api/dsh-invest/*`）单独裁。
+
+**为什么**：行情/详情是 3–5 秒级的推送，不是 RPC；Typert 描述符与 codegen 的版本耦合换不到能力。
+仓库已有同样的拒绝（[ws-carrier.ts:15-19](../../packages/dsh-invest/src/client/ws-carrier.ts#L15-L19)）。
+
+**否决**：把数据面做成 Remote 的一个 domain——描述符 + 生成 codec + 权限/lookup 模型，接入成本与版本耦合都高。
+
+**后果**：线协议自持；必须自己保证心跳、有界上行、Peer 绑定、失败即帧这四条。
+
+### D-52 · 一个信封、一个 id 空间、两条车道
+
+**决定**：顶层只有一个判别式 `ch`；订阅 id 由客户端铸造且**必须**以 `<kind>:` 开头；控制帧（`req`/`res`/`evt`/`ack`）
+与数据帧（`frame`/`status`/`err`）分两条队列，控制优先、数据每 tick 限量。`hello/ready.protocol` 单独版本化信封，
+`sub.schemaVersion`/`ack.version` 是单条 dataset 的载荷版本。
+
+**为什么**：今天的动作通道用 `ch`、行情用 `op`、详情用 `topic`（[frames.ts:35-73](../../packages/dsh-invest/src/shared/frames.ts#L35-L73)、
+[stream-channel.ts:1-21](../../packages/dsh-invest/src/host/invest/hub/stream-channel.ts#L1-L21)、
+[detail-stream.ts:22-38](../../packages/dsh-invest/src/shared/detail-stream.ts#L22-L38)）。
+三套语法今天**不能共处**：hub 收到动作帧会回 `bad-args`「未知 op」（[stream-channel.ts:469](../../packages/dsh-invest/src/host/invest/hub/stream-channel.ts#L469)），
+动作通道把 hub/detail 帧计进 `malformed`（[server.ts:443-455](../../packages/dsh-invest/src/host/channel/server.ts#L443-L455)）。
+合并前必须先统一信封。id 前缀是因为 W2 已经踩过撞号（[data-stream.ts:7-9](../../packages/dsh-invest/src/client/data-stream.ts#L7-L9)）。
+
+**否决**：三条 socket 直接 attach 到一条上——两两互判畸形；取三套协议的并集——`doc`/`broadcast` 无生产者。
+
+**后果**：控制/数据车道成为硬要求；单条坏帧不断连，只有两类协议违规断连。
+
+### D-53 · `ready` 携带目录
+
+**决定**：`ready = { protocol, epoch, kinds, datasets, limits }`；dataset 带 `current`/`versions`/`schemas`/`columns`。
+
+**为什么**：今天 W1 的 `ready` 有 `paths`/`actions`/`epoch`，W2/W3 只有 `hello{sessionId}`；
+WS 上没有任何 dataset 目录（[stream-channel.ts:11-16](../../packages/dsh-invest/src/host/invest/hub/stream-channel.ts#L11-L16)）。
+没有目录，通用组件不敢渲染没见过的数据，插件也无法在旧宿主上降级。
+
+**否决**：目录只走 HTTP——两个半会各自拼一份投影，漂移；把 schema 塞进每条 `ack`——重复传输。
+
+**后果**：`/datasets`、`ready.datasets`、`catalog()` 必须由同一份 `DatasetInfo` 投影生成。
+
+### D-54 · dataset 用 zod 按版本声明，旧版本由 provider 供数
+
+**决定**：`DatasetProvider` 增加 `current`、`versions: { [n]: { schema: z.ZodType, columns? } }`、可选 `project(data, to)`。
+`read()` 永远返回 `current`；宿主按订阅者要的版本调 `project` 并用该版本的 zod schema **复验**，过不了就 `err(dataset-invalid)`。
+声明过的版本是长期承诺：除 `current` 外每个版本都必须有 `project`，否则拒注册；删版本只能换新 id。
+线上传 `z.toJSONSchema(schema, { target: 'draft-2020-12', io: 'output' })`；客户端不打包 zod、不校验。
+**传输 kind 由核心内建**，provider 不能注册新 kind。
+
+**为什么**：dataset 开放的只是数据，形状没有契约；客户端 `frame.data as T` 硬转
+（[use-dataset.ts:72-78](../../packages/dsh-invest-market/src/client/use-dataset.ts#L72-L78)）。
+应用层钉旧版本时，只有 provider 知道新字段的语义（改名？删除？合成？），客户端降级只能丢字段、一旦要回填就必然猜错。
+先例：scene 的 `version` + `validate`（[scene.ts:44-55](../../packages/dsh-invest/src/shared/invest/scene.ts#L44-L55)）。
+
+**否决**：只加一个可序列化字段表（旧版仍会被坏数据打穿）；完整 JSON Schema 方言（浏览器里跑校验器、多一份会漂移的方言）；
+把版本写进订阅身份（同一份上游会被多打一次；版本是投递视图，不是身份）。
+
+**后果**：版本永久；投影发生在扇出而不是读上游；`last` 要缓存「原始帧 + 已投影的旧版本」。
+
+### D-55 · 客户端契约 = 通用面 + 薄 facade
+
+**决定**：`ctx.invest.subscribe(need)` 是契约真身，返回 `{ stop, refresh, status, last }`；
+`ctx.invest.{data,market,detail,executor,quotes}` 是只做 key 归一与状态翻译的薄 facade；`useDataNeed` 是 React 包装。
+`DataNeed = { kind, key, active?, delivery? }`，订阅面仍然**没有 `read`**。
+
+**为什么**：子插件拿不到 bars/详情/执行会话的订阅面，只能看核心内部单例；
+而只有 facade 会把扩展性锁死在核心的发版节奏上（新 kind 要核心加方法）。
+
+**否决**：只做通用面（每个调用点写裸 key、重复三份状态处理）；只做 facade（插件自定义数据没有入口）。
+
+**后果**：插件 API 冻结；facade 不许有自己的状态机。
+
+### D-56 · 动作通道并轨、socket 进程级、`apply` 即连
+
+**决定**：`/ws` 的 `req`/`res`/`evt` 成为 mux 的控制车道子协议；socket 归属从 `apply` 级上移到进程级
+（与 [channel/shared.ts](../../packages/dsh-invest/src/host/channel/shared.ts) 同构：第一个 `apply` 建、最后一个释放）；
+`apply` 时即连，不等用户打开投资界面。订阅租约带 `apply` 作用域，作用域释放只摘自己的订阅。
+
+**为什么**：CLI 只走 HTTP（`apps/dsh-invest-cli/src/client.ts:230,238`），并轨不赶走任何非浏览器客户端；
+`superseded` 的权利本来就是 per-session epoch（[server.ts:665-668](../../packages/dsh-invest/src/host/channel/server.ts#L665-L668)），
+一页一条 socket 时投递目标没变；常驻换来 agent 能把 `view` 推给没打开面板的用户。
+
+**否决**：长期双 socket（达不到一页一条）；惰性连接（牺牲 `ui.ensure`/`view` 的可达性，而省下的只是一条 idle socket）。
+
+**后果**：生命周期重构是本次最大成本；8 个测试文件要迁移。
+
+### D-57 · 0.5.0 只加不删，0.6.0 退场
+
+**决定**：本次只新增 mux 与 kind，旧三条路由原样保留并标 deprecated，`/health.mux.legacy` 计数；删除动作排到 0.6.0。
+
+**为什么**：旧页面可能还在跑旧 bundle（DSH 冻结模块图、用户可「暂不刷新」）；
+删路由的失败模式是「图打不开」，而界面不会告诉用户「刷新一下就好」。
+
+**否决**：shadow 双发一个版本——同时维护两套 fan-out，正好是这次要消灭的重复。
+
+**后果**：0.5.x 期间有两套通道并存；`mux: 'off'` 是这一窗口内的回滚开关。
+
+### D-58 · `refreshSec` 变成节流下限；自选/资产收编
+
+**决定**：新增 `quotes` kind（`workspace + sorted(ids)`，宿主侧轮询合并）；`refreshSec` 语义从「轮询间隔」变成
+「推送节流下限」——宿主不快于它，上游更慢时界面必须说明。页面不可见时的暂停下沉到协议层（`active:false`）。
+
+**为什么**：自选/资产各有一条 `setTimeout` 轮询链、默认 5s（[store.ts:6,211-220](../../packages/dsh-invest-watchlist/src/client/store.ts#L6)），
+请求数随页面数线性增长；把「别太频繁」解释成节流下限，既保住用户意图，又让「设置没生效」变成可显示的事实。
+可见性下沉是对 [dataset-store.ts:13-15](../../packages/dsh-invest/src/client/dataset-store.ts#L13-L15)
+「可见性归消费方」的**修改**：kind 从 2 种变 6 种后，每消费方一份实现必然漏一处。
+
+**否决**：废弃该偏好（用户的设置静默消失）；保留为纯 UI 刷新（两份节奏，用户分不清新旧）。
+
+**后果**：偏好语义变更要在发布说明里写清；后台标签页的暂停行为由核心统一。
+
+### D-59 · 执行会话两 kind 的落地口径（T5 实现后补记）
+
+- **上游用 typed 迭代器，不经 SSE 文本**：`ExecutorSessionApi.eventStream` / `journal` 就是旧
+  `text/event-stream` 路由消费的那两个迭代器。宿主 kind 直接 `for await`，省掉
+  「序列化 → 分帧 → `JSON.parse`」三段 —— 分帧器只在「必须走 `dispatch` 的字符串面」时才是必需的，
+  而 T5 没走那条路，所以 `host/mux/sse.ts` 已删除（不留没有消费者的协议代码）。
+- **`fromSeq` 进订阅身份**（`exec-view` 也进）：它决定首帧 `view/replace` 之后补哪些 `view/patch`。
+  游标不同的两个订阅者若共用一个上游，迟到者会收到自己已有的 patch（视图倒退）。
+  §4.2 的「key = sessionId」说的是 key 的字段，这里明确该字段影响载荷，因此进身份。
+- **断流自愈在宿主 kind 里**：`err`（可重试）+ `status(retrying)` + 1s/2s/4s…10s 重开上游；
+  客户端不重建订阅，所以是 0 次额外请求。`not-found` / `bad-args` / `bad-from-seq` / `internal`
+  是终结错误：一条 `err` + `status(down)`，不排重连。
+- **`refresh` = 「要一份快照」**：宿主用 `fromSeq: 0` 重开上游（先给 `view/replace`，随后无补丁）。
+  客户端按 `seq` 发现跳号时发它，而不是拿 patch 硬拼。
+- **死上游不复用**：`MuxHandle.dead` —— kind 在终结错误后自报已死，broker 在宽限期内遇到它就
+  退役并重开。没有这个标记时，终结错误之后的 30 秒里同身份的新订阅会拿到一个永远不动的句柄
+  （「执行会话被删掉后重进页面」）。
+- **客户端 `onDown` 与 `onError` 分工**：`onError` 保留旧 fetch 路径「可以自己重连」的语义；
+  mux 上断流归连接层，页面只在新增的 `onDown`（连接层放弃 / 宿主终结错误）时切 15s 降级轮询。
+
+### D-60 · 页面就绪（W1 的 `ready`）怎么过 mux（T6 动工前补记）
+
+W1 的 `ready` 与 mux 的 `ready` **方向相反、内容不同**，合并不了：
+
+| 帧 | 方向 | 内容 |
+|---|---|---|
+| mux `ready`（`wire.ts` 已有） | 宿主 → 浏览器 | `protocol`、`epoch`、`kinds`、`datasets`、`limits` —— 能力发现 |
+| W1 `ready`（`host/channel/server.ts` 的 `Entry.ready`） | 浏览器 → 宿主 | 当前 `path`、可选 `paths`、`actions`、`indicatorEngines`、`epoch` —— **这一页现在是什么** |
+
+所以 T6 要补三处信封（都在 `shared/mux/wire.ts`，客户端帧）：
+
+1. **客户端帧新增 `page`**：`{ ch:'page'; path; paths?; actions; indicatorEngines; epoch }`。
+   `sessionId` 不重复放 —— 它已经在 `hello` 里，宿主按连接记。这就是 W1 `ready` 的原样搬移，
+   连「畸形 ready 只警告一次」的限流也一并搬（否则一条坏页面能刷爆日志）。
+2. **`evt.topic` 增加 `superseded`**：`{ ch:'evt'; topic:'superseded'; sessionId }`。§4.1 写的
+   「evt 只保留 navigate/display/view」漏了它，而 `superseded` **必须**有个家：
+   它是 per-session epoch 的判决（新页面接管 → 旧页面转只读），既不是 `err`（订阅没坏），
+   也不是断连（旧页面仍要继续收行情）。
+3. **`req` 带 `deadlineMs`**：默认 20s 的判定留在宿主（与今天一致），帧里只是让宿主能提前告知
+   页面「这次别拖」。迟到回执仍只计数不认领。
+
+另一条口径：**`doc` 不进 mux**（D-52 已定，无生产者）；`display`/`navigate` 的会话过滤原样保留，
+`view` 仍带 `sessionId` 供页面壳过滤。
+
+### D-61 · 动作通道怎么挂在 mux 上（T6 落地口径）
+
+并轨的落点**不是改协议翻译层**，而是换一个 socket 实现：`client/channel/client.ts` 只认
+`WebSocketLike`（`addEventListener`/`send`/`close`），所以给它一条「假 socket」，其余 354 行
+（重连、`ready`、回执、`superseded` 只读）一行不改。宿主侧对称：`host/mux/server.ts` 给每条
+连接造一条 lane，交给进程级共享的 `Channel`（`host/channel/server.ts` 833 行同样一行不改）。
+
+四条落地口径：
+
+1. **页面就绪走 `page` 帧**（D-60），并带 `sessionId`/`workspace`。它们与 `hello.sessionId`
+   分工不同：hello 说「这条 socket 属于哪个会话」，page 说「这一页画的是哪个会话」。
+   **路由用后者**：`readyOfPage` 取 `page.sessionId ?? hello.sessionId`。
+2. **`doc` 被丢掉**：新信封没有它的位置（D-52），而通道会发它。丢掉比换一副面孔安全。
+3. **lane 的 `close()` 只摘自己，不关连接**：socket 是所有数据订阅共用的；`Channel.dispose()`
+   关 socket 时只该把这条 Entry 摘掉。反过来，连接关掉时 lane 收到 `deliverClose`，
+   通道把 Entry 清掉 —— 重连后页面会重新自报（lane 在传输层 `open` 时向通道假报 `open`）。
+4. **`hello` 之前到的 `page` 先缓存**：握手顺序不该由客户端保证；握手完成时补投。
+
+配套的装配改动：`client/index.ts` 里「宿主 Connection 的 WS 载体」那段**移到了 `mountShell`
+之前**——lane 必须在页面壳建通道之前装好，否则页面会先开一条 `/dsh-invest/ws`（E1 的判据正是
+这条）。壳取 socket 实现时按需查 lane，查不到就退旧 `/dsh-invest/ws`：旧宿主行为不变。
+
+### D-62 · quotes 收编的三个口径（T7）
+
+- **`refreshSec` 与 `global` 进订阅身份**：前者决定上游节奏、后者决定作用域。两个页面偏好不同
+  却共用一个上游，等于让其中一个的设置变成谎话。`ids` 去重并排序（顺序不进身份）。
+- **宿主不快于 `refreshSec`**：上游比设置慢时**跳过这一拍**，不并发补发 —— 「如实更慢」比
+  「补上错过的拍」更接近用户对「刷新间隔」的理解。
+- **`ctx.invest.quotes.subscribe()` 无能力时返回 `undefined`**，而不是一个永远没有帧的退订函数。
+  把「这个部署不支持」和「订阅了但上游没数据」分开，子插件才能选对回退路径（继续自己轮询）。
+- **资产页不在范围内**：它读的是 `/asset` 组合，从来没查过 `/watchlist/quotes`。原先票据把它与
+  自选并列是范围笔误；`refreshSec` 在资产页仍是本页轮询间隔。
+
+### D-63 · 客户端链路存活判定
+
+**已落地（2026-11-24，方案 2）**：`client/mux/transport.ts` 的看门狗 —— 一个心跳周期没有入站帧
+就发一次 `refresh` 探针（宿主对 `refresh` 会重开上游并吐帧，所以它是天然的 ping），
+**连续三次**没换来任何入站帧就按一次物理失败处理（关 socket → 走同一条退避链）。
+无订阅时不探（那种页面也没有数据可丢）。两条单测钉住「探针节奏 / 来帧即归零」。
+
+方案 1（协议加 `ping`/`pong`）没有采用：`refresh` 已经是宿主的活跃操作、无需改 `wire.ts` 的 7 帧清单；
+如果将来有「纯空闲也想探」的需求，再升级成独立的 ping 帧。
+
+**仍未闭合**：真页面 E8 里 `logical` 还是回不到 ≥1（90s），下一轮要把 transport 的状态变迁
+挂到 window 上打日志，区分「没探到」与「探到并重连了、但订阅没重放」。
+
+### D-63（原始记录）
+
+**事实**：宿主每 15s 发 WS ping、连续 2 次无活动就回收连接并清掉订阅；**客户端没有任何
+watchdog**（`client/mux/transport.ts` 里既没有 `ping` 也没有"多久没收到帧就重连"的判定）。
+浏览器不暴露 pong 事件，所以拿不到"对面还活着"的证据。
+
+**后果**（e2e 实测，`e2e/mux/07-journal-gap.spec.ts`）：掐网 8s 再恢复，
+`/health.mux.logical` 在 90s 内一直回不到 ≥1 —— 宿主把订阅清掉了，客户端还以为 socket 开着，
+于是不重连。用户看到的是**页面永久停在旧数据**（比"报错"更糟：没有任何提示）。
+
+**两条候选修复**（都需要一次裁定）：
+
+1. **协议加 `ping`/`pong`**：客户端发一个空 `ping`，宿主回 `pong`；客户端 2 个周期收不到就重连。
+   干净、与信封一致，但要动 `wire.ts` 的 7 帧清单（§4.1），并让旧宿主忽略未知帧（旧宿主会丢弃未知 `ch`，安全）。
+2. **用 `refresh` 当探针**：客户端每隔 N 秒对一条 `latest` 订阅发 `refresh`，宿主的读响应就是活着的证据；
+   没有订阅时退回方案 1。改动小但语义别扭（"刷新"被当成心跳用）。
+
+在裁定之前，这条缺陷**不修**；E8 因此 `fixme`，E2 的"恢复后自动重连"也只能证明"没有开第二条连接"。
+
+### D-64 · 行情端口的 key 必须按契约层归一（T3 的两个真 bug）
+
+真页面 e2e（`e2e/mux/08-live-diagnose.spec.ts`）抓到：图表**一条 bars 订阅都建不起来**，
+`/health.mux.logical` 恒为 0，图不刷新、也不报错。两个原因叠在一起，都在客户端端口：
+
+1. **字段名**：页面查询用 `ticker`（`SeriesQuery`），契约层身份用 `symbol`（`SeriesKey`）。
+   端口把查询原样当 key 送到宿主 → `err(bad-args: symbol 必须是非空字符串)`。
+   旧数据面在发帧前做过 `symbol: query.ticker` 的映射（`client/data-stream.ts:413`），端口漏了。
+2. **周期**：Vela 的周期键是 `60`，契约层 resolution 是 `60m`。旧数据面用
+   `timeframeOfVela()` 换过一次（`data-stream.ts:433`），端口也漏了 →
+   `err(not-covered: venue binance 的 stream 不覆盖周期 60)`。
+
+修法：`client/mux/port.ts` 的 `marketKeyOf()` 一处完成两件事（字段名 + 周期），
+非 bars 通道固定 `1m`（Hub 会把它们折成同一档）。
+**教训**：端口是「页面查询 → 契约身份」的边界，不是透传层；旧实现里做过的归一必须逐条搬过来，
+否则失败是"一条 err 帧"——而客户端在 `onError` 里只会回退轮询，界面上看起来只是"图不怎么动"。
+
+## 3. 否决过的替代方案（汇总）
+
+| 方案 | 为什么不 |
+|---|---|
+| 数据面做成 Typert Remote 的 domain | 5 秒级推送伪装成 RPC；描述符与 codegen 的版本耦合换不到能力 |
+| 三套 socket 直接 attach 到一条上 | 三套语法互判畸形（hub 回 `bad-args`、动作通道计 `malformed`、详情静默丢） |
+| shadow 双发过渡 | 两套 fan-out 同时维护，正是要消灭的重复 |
+| provider 自带 socket / 协议 | 绕开 broker 的引用计数与背压；审计与限速无处可放 |
+| 版本写进订阅身份 | 「升级一个消费者」会变成「多打一次上游」 |
+| 客户端做 schema 降级 | 客户端不知道新字段语义，只能丢字段、不能回填 |
+| 惰性连接 | 省一条 idle socket，换来 agent 推不到用户眼前 |
+| 把 bars 并入 dataset | OHLCV/时间轴/周期/缺口语义会被摊平成字段表 |
+
+## 4. 影响面
+
+- **核心 host**：新增 `src/host/mux/**`；`src/index.ts` 只注册一条 upgrade；dataset 契约扩展；`/health` 加 `mux` 段。
+- **核心 client**：新增 `src/client/mux/**` 与 `use-data-need`；动作通道、dataset、详情、执行会话改走 mux。
+- **子插件**：**零改动**（`ctx.invest.data` 门面不变）；新增能力通过 `ctx.invest.market/detail/executor/quotes` 暴露。
+- **provider**：新增声明 `current`/`versions`/`project`（可选）；`packages/dsh-invest` 与声明 schema 的 provider 包引入 `zod`（4.x）。
+- **兼容**：0.5.x 两套通道并存；客户端 `mux: 'off'` 可回滚；0.6.0 删旧路由。
+
+## 5. 不做
+
+见规格 §11。要点：不开放传输 kind、不做 WS 一元读、不做跨标签页共享 socket、不把 provider 浏览器直连收进来、
+不把 bars 并入 dataset、不做客户端校验、本次不写 0.6.0 的删除代码。
+
+## 6. 关联
+
+- 落地规格：[`2026-11-24-frontend-subscription-plane-design.md`](../superpowers/specs/2026-11-24-frontend-subscription-plane-design.md)
+- 设计与证据：[`docs/websocket/next.html`](../websocket/next.html)
+- 上游广播池（前一篇）：[`docs/websocket/index.html`](../websocket/index.html)
+- 数据源插件契约：[17-data-source-plugins.md](./17-data-source-plugins.md)
+- 存储与架构裁定：[15-cache-and-architecture.md](./15-cache-and-architecture.md)

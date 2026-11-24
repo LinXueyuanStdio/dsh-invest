@@ -29,7 +29,7 @@ import type { OHLCV } from '@luxalgo/vela';
 import type { ContractSpec, MarketFamily } from '../shared/invest/identity.ts';
 import type { DatasetEvent } from '../shared/invest/dataset.ts';
 import type { DepthSnapshot } from '../shared/detail.ts';
-import type { StreamTicker, StreamTrade } from '../shared/invest/stream.ts';
+import type { StreamBalance, StreamBidAsk, StreamFundingRate, StreamLiquidation, StreamMarkPrice, StreamMyTrade, StreamOrder, StreamPosition, StreamTicker, StreamTrade } from '../shared/invest/stream.ts';
 import { timeframeOfVela } from '../shared/invest/timeframe.ts';
 import type { Timeframe } from '../shared/invest/timeframe.ts';
 import { dataError, type DataError, type DataErrorCode } from '../shared/market/result.ts';
@@ -85,6 +85,28 @@ export interface BookQuery extends PushQuery {
 export type TickerQuery = PushQuery;
 /** 一次逐笔成交订阅的查询。 */
 export type TradeQuery = PushQuery;
+/** 标记价 / 资金费率 / 最优买卖档的查询。 */
+export type MarkPriceQuery = PushQuery;
+export type FundingRateQuery = PushQuery;
+export type BidsAsksQuery = PushQuery;
+/** 全市场强平没有标的；服务端用 `*` 当身份。 */
+export interface LiquidationQuery {
+  readonly venue: string;
+  readonly session?: 'regular' | 'extended';
+  readonly family?: MarketFamily;
+  readonly contract?: ContractSpec;
+}
+
+/** 私有流查询；`credentialRef` 是连接 id（或 `testnet:<id>`），不是密钥。 */
+export interface PrivateQuery {
+  readonly venue: string;
+  readonly credentialRef: string;
+  /** 订单/持仓/成交的标的；缺省 `*` = 该账户全部。 */
+  readonly ticker?: string;
+  readonly session?: 'regular' | 'extended';
+  readonly family?: MarketFamily;
+  readonly contract?: ContractSpec;
+}
 
 /** 一条 dataset 订阅的句柄：`stop` 之后句柄失效，`refresh` 不再发帧。 */
 export interface DatasetStreamHandle {
@@ -111,6 +133,14 @@ export type BookHandler = (book: DepthSnapshot) => void;
 export type TickerHandler = (ticker: StreamTicker) => void;
 /** 逐笔成交的处理器：一次一笔。 */
 export type TradeHandler = (trade: StreamTrade) => void;
+export type MarkPriceHandler = (price: StreamMarkPrice) => void;
+export type FundingRateHandler = (rate: StreamFundingRate) => void;
+export type LiquidationHandler = (liquidation: StreamLiquidation) => void;
+export type BidsAsksHandler = (quote: StreamBidAsk) => void;
+export type BalanceHandler = (balance: StreamBalance) => void;
+export type OrderHandler = (order: StreamOrder) => void;
+export type PositionHandler = (position: StreamPosition) => void;
+export type MyTradeHandler = (trade: StreamMyTrade) => void;
 
 /**
  * 行情订阅被宿主明确拒绝时调用一次。
@@ -160,6 +190,22 @@ export interface DataStream {
    * @returns 退订函数。
    */
   subscribeTrades(query: TradeQuery, onTrade: TradeHandler, onError?: SeriesErrorHandler): () => void;
+  /** 订阅标记价（衍生品）。 */
+  subscribeMarkPrice(query: MarkPriceQuery, onPrice: MarkPriceHandler, onError?: SeriesErrorHandler): () => void;
+  /** 订阅资金费率（衍生品）。 */
+  subscribeFundingRate(query: FundingRateQuery, onRate: FundingRateHandler, onError?: SeriesErrorHandler): () => void;
+  /** 订阅全市场强平；服务端按 venue 收一条流。 */
+  subscribeLiquidations(query: LiquidationQuery, onLiquidation: LiquidationHandler, onError?: SeriesErrorHandler): () => void;
+  /** 订阅最优买卖档。 */
+  subscribeBidsAsks(query: BidsAsksQuery, onQuote: BidsAsksHandler, onError?: SeriesErrorHandler): () => void;
+  /** 订阅账户余额（私有流）。 */
+  subscribeBalance(query: PrivateQuery, onBalance: BalanceHandler, onError?: SeriesErrorHandler): () => void;
+  /** 订阅账户订单（私有流）。 */
+  subscribeOrders(query: PrivateQuery, onOrder: OrderHandler, onError?: SeriesErrorHandler): () => void;
+  /** 订阅账户持仓（私有流）。 */
+  subscribePositions(query: PrivateQuery, onPosition: PositionHandler, onError?: SeriesErrorHandler): () => void;
+  /** 订阅账户成交（私有流）。 */
+  subscribeMyTrades(query: PrivateQuery, onTrade: MyTradeHandler, onError?: SeriesErrorHandler): () => void;
   /**
    * 订阅一份 dataset;返回可以 `stop` / `refresh` 的句柄。
    * @param dataset - `<plugin>:<local>` 形状的 dataset id。
@@ -247,6 +293,24 @@ interface TradeSub extends SubBase {
   readonly onError: SeriesErrorHandler | undefined;
 }
 
+/** 标记价 / 资金费率 / 强平 / 最优买卖档共用的订阅项。 */
+type ExtraKind = 'markPrice' | 'fundingRate' | 'liquidations' | 'bidsAsks';
+interface ExtraSub extends SubBase {
+  readonly kind: ExtraKind;
+  readonly query: PushQuery | LiquidationQuery;
+  readonly onPayload: (payload: unknown) => void;
+  readonly onError: SeriesErrorHandler | undefined;
+}
+
+/** 私有流订阅项。 */
+type PrivateKind = 'balance' | 'orders' | 'positions' | 'myTrades';
+interface PrivateSub extends SubBase {
+  readonly kind: PrivateKind;
+  readonly query: PrivateQuery;
+  readonly onPayload: (payload: unknown) => void;
+  readonly onError: SeriesErrorHandler | undefined;
+}
+
 /** 一条 dataset 订阅。 */
 interface DatasetSub extends SubBase {
   readonly kind: 'dataset';
@@ -260,7 +324,7 @@ interface DatasetSub extends SubBase {
 }
 
 /** 一条内部订阅。 */
-type Sub = SeriesSub | BookSub | TickerSub | TradeSub | DatasetSub;
+type Sub = SeriesSub | BookSub | TickerSub | TradeSub | ExtraSub | PrivateSub | DatasetSub;
 
 /** dataset 错误码的合法集合（`DataErrorCode` 的运行时投影）。 */
 const DATASET_ERROR_CODES: readonly DataErrorCode[] = [
@@ -417,6 +481,34 @@ export function createDataStream(options: DataStreamOptions): DataStream {
         ...(sub.query.session === undefined ? {} : { session: sub.query.session }),
       };
     }
+    if (sub.kind === 'balance' || sub.kind === 'orders' || sub.kind === 'positions' || sub.kind === 'myTrades') {
+      return {
+        op: 'subscribe',
+        id,
+        venue: sub.query.venue,
+        family: sub.query.family ?? 'spot',
+        ...(sub.query.contract === undefined ? {} : { contract: sub.query.contract }),
+        symbol: sub.query.ticker ?? '*',
+        timeframe: '1m',
+        channel: sub.kind,
+        credential: sub.query.credentialRef,
+        ...(sub.query.session === undefined ? {} : { session: sub.query.session }),
+      };
+    }
+    if (sub.kind === 'markPrice' || sub.kind === 'fundingRate' || sub.kind === 'liquidations' || sub.kind === 'bidsAsks') {
+      const ticker = sub.kind === 'liquidations' ? '*' : (sub.query as PushQuery).ticker;
+      return {
+        op: 'subscribe',
+        id,
+        venue: sub.query.venue,
+        family: sub.query.family ?? 'spot',
+        ...(sub.query.contract === undefined ? {} : { contract: sub.query.contract }),
+        symbol: ticker,
+        timeframe: '1m',
+        channel: sub.kind,
+        ...(sub.query.session === undefined ? {} : { session: sub.query.session }),
+      };
+    }
     if (sub.kind === 'ticker' || sub.kind === 'trades') {
       return {
         op: 'subscribe',
@@ -430,6 +522,7 @@ export function createDataStream(options: DataStreamOptions): DataStream {
         ...(sub.query.session === undefined ? {} : { session: sub.query.session }),
       };
     }
+    if (sub.kind !== 'market') return {};
     const timeframe = timeframeOfVela(sub.query.timeframe as Timeframe);
     return {
       op: 'subscribe',
@@ -494,6 +587,12 @@ export function createDataStream(options: DataStreamOptions): DataStream {
         sub.onTrade(payload as StreamTrade);
         return;
       }
+      if (sub.kind === 'markPrice' || sub.kind === 'fundingRate' || sub.kind === 'liquidations' || sub.kind === 'bidsAsks'
+        || sub.kind === 'balance' || sub.kind === 'orders' || sub.kind === 'positions' || sub.kind === 'myTrades') {
+        sub.onPayload(payload);
+        return;
+      }
+      if (sub.kind !== 'market') return;
       sub.onBar({ ...(payload as OHLCV) });
       return;
     }
@@ -668,6 +767,54 @@ export function createDataStream(options: DataStreamOptions): DataStream {
       if (disposed) return () => {};
       const id = `m${++lastId}`;
       addSub(id, { kind: 'trades', query, onTrade, onError, attempts: 0 });
+      return () => unsubscribe(id);
+    },
+    subscribeMarkPrice(query, onPrice, onError) {
+      if (disposed) return () => {};
+      const id = `m${++lastId}`;
+      addSub(id, { kind: 'markPrice', query, onPayload: (payload) => { onPrice(payload as StreamMarkPrice); }, onError, attempts: 0 });
+      return () => unsubscribe(id);
+    },
+    subscribeFundingRate(query, onRate, onError) {
+      if (disposed) return () => {};
+      const id = `m${++lastId}`;
+      addSub(id, { kind: 'fundingRate', query, onPayload: (payload) => { onRate(payload as StreamFundingRate); }, onError, attempts: 0 });
+      return () => unsubscribe(id);
+    },
+    subscribeLiquidations(query, onLiquidation, onError) {
+      if (disposed) return () => {};
+      const id = `m${++lastId}`;
+      addSub(id, { kind: 'liquidations', query, onPayload: (payload) => { onLiquidation(payload as StreamLiquidation); }, onError, attempts: 0 });
+      return () => unsubscribe(id);
+    },
+    subscribeBidsAsks(query, onQuote, onError) {
+      if (disposed) return () => {};
+      const id = `m${++lastId}`;
+      addSub(id, { kind: 'bidsAsks', query, onPayload: (payload) => { onQuote(payload as StreamBidAsk); }, onError, attempts: 0 });
+      return () => unsubscribe(id);
+    },
+    subscribeBalance(query, onBalance, onError) {
+      if (disposed) return () => {};
+      const id = `m${++lastId}`;
+      addSub(id, { kind: 'balance', query, onPayload: (payload) => { onBalance(payload as StreamBalance); }, onError, attempts: 0 });
+      return () => unsubscribe(id);
+    },
+    subscribeOrders(query, onOrder, onError) {
+      if (disposed) return () => {};
+      const id = `m${++lastId}`;
+      addSub(id, { kind: 'orders', query, onPayload: (payload) => { onOrder(payload as StreamOrder); }, onError, attempts: 0 });
+      return () => unsubscribe(id);
+    },
+    subscribePositions(query, onPosition, onError) {
+      if (disposed) return () => {};
+      const id = `m${++lastId}`;
+      addSub(id, { kind: 'positions', query, onPayload: (payload) => { onPosition(payload as StreamPosition); }, onError, attempts: 0 });
+      return () => unsubscribe(id);
+    },
+    subscribeMyTrades(query, onTrade, onError) {
+      if (disposed) return () => {};
+      const id = `m${++lastId}`;
+      addSub(id, { kind: 'myTrades', query, onPayload: (payload) => { onTrade(payload as StreamMyTrade); }, onError, attempts: 0 });
       return () => unsubscribe(id);
     },
     subscribeDataset(dataset, params, onData, onError) {

@@ -78,6 +78,36 @@ describe('createHubStreamChannel', () => {
     expect(socket.sent).toContainEqual(frame({ op: 'unsubscribed', id: 'a' }));
   });
 
+  it('私有流：缺 credential 报 bad-args，未授权报 forbidden，授权后 credentialRef 进请求', async () => {
+    const specs: StreamRequest[] = [];
+    const hub = marketHubOf(vi.fn(async (_venue, spec) => {
+      specs.push(spec as StreamRequest);
+      return { key: 'k', stop: () => {} };
+    }) as unknown as InvestHub['subscribe']);
+    let allow = false;
+    const channel = createHubStreamChannel({
+      hub,
+      authorizeCredential: () => allow,
+    });
+    const socket = fakeSocket();
+    channel.attach(socket as unknown as ChannelSocket);
+
+    await send(socket, { op: 'subscribe', id: 'a', venue: 'ccxt.okx', family: 'spot', symbol: '*', timeframe: '1m', channel: 'balance' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual({
+      op: 'error', id: 'a', code: 'bad-args', message: '私有流需要 credential',
+    }));
+
+    await send(socket, { op: 'subscribe', id: 'b', venue: 'ccxt.okx', family: 'spot', symbol: '*', timeframe: '1m', channel: 'balance', credential: 'conn-1' });
+    await vi.waitFor(() => expect(parsed(socket)).toContainEqual({
+      op: 'error', id: 'b', code: 'forbidden', message: '无权订阅这个凭据的私有流',
+    }));
+
+    allow = true;
+    await send(socket, { op: 'subscribe', id: 'c', venue: 'ccxt.okx', family: 'spot', symbol: '*', timeframe: '1m', channel: 'balance', credential: 'conn-1' });
+    await vi.waitFor(() => expect(socket.sent).toContainEqual(frame({ op: 'subscribed', id: 'c' })));
+    expect(specs[0]).toMatchObject({ channel: 'balance', credentialRef: 'conn-1' });
+  });
+
   it('ack 之前就 unsubscribe：不再补 subscribed，且订阅被停掉', async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });

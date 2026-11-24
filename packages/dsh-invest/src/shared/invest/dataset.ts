@@ -73,6 +73,17 @@ export interface DatasetSubscription {
   stop(): void;
 }
 
+/** 一版载荷的契约：可选的 zod schema 与展示列。 */
+export interface DatasetVersionDeclaration {
+  /**
+   * zod 4 的 schema。**shared 不 import zod**：这里只持结构未知的值，类型擦除后
+   * 客户端不需要 zod 的类型。宿主用 `safeParse` 校验、`toJSONSchema` 下发。
+   */
+  readonly schema?: unknown;
+  /** 展示列（标签/单位）；与 `schema` 一起进目录。 */
+  readonly columns?: readonly import('../mux/wire.ts').DataColumn[];
+}
+
 /**
  * 一个 dataset 的声明。
  *
@@ -108,11 +119,31 @@ export interface DatasetProvider {
   readonly cacheTtlMs?: number;
   /** 单份载荷上限，缺省 {@link DATASET_PAYLOAD_MAX_BYTES}。 */
   readonly maxBytes?: number;
+  /** 现在读到的最新载荷版本；缺省 1。 */
+  readonly current?: number;
+  /**
+   * 每个**声明过**的版本；缺省只有 `{ [current]: {} }`（形状 opaque）。
+   * 声明过的版本是长期承诺：删版本只能换新 dataset id。
+   */
+  readonly versions?: Readonly<Record<number, DatasetVersionDeclaration>>;
+  /**
+   * 把 `current` 形状投影到旧版本。声明了 `current` 以外的版本时**必填**
+   * （注册期校验）；宿主会在投影后再用目标版本的 schema 复验一次。
+   */
+  readonly project?: (data: unknown, toVersion: number) => unknown;
 }
 
 /** 注册表暴露给页面/agent 的 dataset 信息（provider 的可序列化投影）。 */
 export interface DatasetInfo {
   readonly id: string;
+  /** provider 现在读到的最新版本。 */
+  readonly current: number;
+  /** 承诺长期服务的全部版本（只增不减）。 */
+  readonly versions: readonly number[];
+  /** 每版本的 JSON Schema；`opaque` = 未声明形状。 */
+  readonly schemas: 'opaque' | Readonly<Record<number, unknown>>;
+  /** 每版本的展示列。 */
+  readonly columns?: Readonly<Record<number, readonly import('../mux/wire.ts').DataColumn[]>>;
   /** 提供它的 npm 包名；老插件可能没有。 */
   readonly plugin?: string;
   readonly title: LocalizedText;

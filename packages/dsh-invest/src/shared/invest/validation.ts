@@ -20,7 +20,10 @@ import { velaTimeframe } from './timeframe.ts';
 
 /** 本版本实现的切面。新增切面时**同时**在这里加名字，否则会被当成未知切面拒绝。 */
 const SUPPORTED_FACETS: readonly string[] = ['catalog', 'history', 'snapshot', 'stream', 'detail', 'lake', 'execution'];
-const STREAM_CHANNELS: readonly StreamChannel[] = ['bars', 'ticker', 'orderbook', 'trades'];
+const STREAM_CHANNELS: readonly StreamChannel[] = [
+  'bars', 'ticker', 'orderbook', 'trades', 'markPrice', 'fundingRate', 'liquidations', 'bidsAsks',
+  'balance', 'orders', 'positions', 'myTrades',
+];
 
 /** 一条已注册的 venue（只供撞 id 判断）。 */
 export interface ExistingVenue {

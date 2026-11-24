@@ -154,6 +154,18 @@ import { createWebSocketAgent, parseProxyUrl } from './host/feed/proxy.ts';
 import { createLiveBars, type LiveBars, type LiveBarEvent, type LiveSocket, type LiveTransport } from './host/feed/live.ts';
 import { createLiveRegistry } from './host/feed/live-registry.ts';
 import { DETAIL_STREAM_PATH } from './shared/detail-stream.ts';
+import { MUX_PATH } from './shared/mux/wire.ts';
+import { resolveMuxMode } from './shared/mux/limits.ts';
+import { createMuxServer, type MuxSocket } from './host/mux/server.ts';
+import { createMuxBroker, type MuxPlanner } from './host/mux/broker.ts';
+import { createKindRegistry } from './host/mux/kinds/index.ts';
+import { createMarketPlanners, MARKET_KIND_INFOS, type MarketKindId } from './host/mux/kinds/market.ts';
+import { createPrivatePlanners, PRIVATE_KIND_INFOS, type PrivateKindId } from './host/mux/kinds/private.ts';
+import { createDatasetPlanner } from './host/mux/kinds/dataset.ts';
+import { createDetailPlanner } from './host/mux/kinds/detail.ts';
+import { createExecutorPlanners, EXECUTOR_KIND_INFOS } from './host/mux/kinds/executor.ts';
+import { createQuotesPlanner, QUOTES_KIND_INFO } from './host/mux/kinds/quotes.ts';
+import { muxHealthOf, type MuxHealth } from './host/mux/health.ts';
 import type { DetailConnect, DetailProviderInfo, DepthSnapshot } from './shared/detail.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { paperLakeSymbolOf } from './host/trading/paper-symbol.ts';
@@ -419,6 +431,8 @@ export type { InvestErrorCode } from './shared/invest/errors.ts';
 export type {
   ConnectionDriver, ConnectionInit, ConnectionSocket, StreamChannel,
   StreamFrame, StreamSpec, StreamState, StreamTicker, StreamTrade,
+  StreamMarkPrice, StreamFundingRate, StreamLiquidation, StreamBidAsk,
+  StreamBalance, StreamOrder, StreamPosition, StreamMyTrade,
 } from './shared/invest/stream.ts';
 export type { StreamCaps, StreamFacet } from './shared/invest/manifest.ts';
 
@@ -976,6 +990,23 @@ export interface InvestHandlerExtras {
   };
   /** `/stream` 的浏览器连接数（Hub 之外的独立账本）。 */
   streamClients?: () => { readonly clients: number };
+  /**
+   * `/health.mux`：一条 socket 被用成了什么样（next.html §21.4）。
+   *
+   * 缺席 = 这个部署没有 mux（`mux: 'off'` 之外的旧装配 / 测试替身）。
+   */
+  muxStats?: () => import('./host/mux/health.ts').MuxHealth | undefined;
+  /** `/health.channel`：动作通道此刻的账本（哪一页自报了哪个会话、带多少动作）。 */
+  channelStats?: () => {
+    readonly clients: number;
+    readonly legacy: number;
+    readonly sessions: readonly {
+      readonly sessionId?: string;
+      readonly path?: string;
+      readonly actions: number;
+      readonly engines: number;
+    }[];
+  };
   /** 详情 provider 的目录（manifest 切面 + provideDetail），health 用。 */
   detailProviders?: () => readonly DetailProviderInfo[];
   /** 标的详情读取编排；缺席时 `/detail/*` 回 503。 */
@@ -2555,6 +2586,23 @@ export function createInvestHandler(
             },
           };
         })(),
+        /*
+         * mux 段（next.html §21.4）：一条 socket 被用成了什么样。判据是数，不是形容词 ——
+         * `sockets` 应该等于页面数，不是页面数 × 3；`legacy` 归零是 0.6.0 的退场判据。
+         */
+        ...(() => {
+          const mux = extras?.muxStats?.();
+          return mux === undefined ? {} : { mux };
+        })(),
+        /*
+         * 动作通道的账本：**每一条连接自报了哪个会话、带多少动作**。
+         * 「invest_action 说动作不存在」最常见的原因是「这条请求的会话里没有页面」
+         * （页面 ready 绑在别的会话），而这两种情况在界面上长得一模一样。
+         */
+        ...(() => {
+          const face = extras?.channelStats?.();
+          return face === undefined ? {} : { channel: face };
+        })(),
         note: '预览版本:阶段模型 + 宿主行情热缓存(/data/:venue/bars;读路径另有 cache/bars.sqlite 旁路落盘)。',
       });
       return;
@@ -3015,18 +3063,30 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     ...(fallback === undefined ? {} : { fallback }),
     warn: (message) => log.warn(`${message}`),
   });
+  /*
+   * 浏览器会话 → 工作区。两条通道（旧的 /stream 与新的 mux）共用同一份解析：
+   * 各写一份会让同一个会话在两条通道上落到不同工作区，代理与凭据跟着分叉。
+   */
+  const workspaceOfSession = async (sessionId?: string): Promise<string | undefined> => {
+    try {
+      return await resolveWorkspace.resolve({ sessionId });
+    } catch {
+      return undefined;
+    }
+  };
+  /**
+   * 私有流凭据归属校验；默认拒绝。工作区账户登记在 tradingRuntime 里，
+   * 该运行时晚于 hubStream 建，所以先留一个可替换实现。
+   */
+  let canUseCredential: (workspace: string | undefined, credentialRef: string) => Promise<boolean> =
+    async () => false;
   const hubStream = createHubStreamChannel({
     hub: investHub,
     // 同一条 WS 上复用行情与 dataset 两种订阅；缺了它 dataset 订阅会回
     // not-implemented（连接不断），页面只会看到「数据面没接」。
     datasetHub,
-    workspaceOf: async (sessionId) => {
-      try {
-        return await resolveWorkspace.resolve({ sessionId });
-      } catch {
-        return undefined;
-      }
-    },
+    workspaceOf: workspaceOfSession,
+    authorizeCredential: (workspace, credentialRef) => canUseCredential(workspace, credentialRef),
     warn: (message) => log.warn(`${message}`),
   });
   const detailRegistry = createMergedDetailRegistry({
@@ -3063,6 +3123,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
    */
   const channelLease = acquireSharedChannel((message) => log.warn(`${message}`));
   const channel = channelLease.channel;
+  /**
+   * `/health.mux` 的投影。
+   *
+   * 声明在这里、赋值在 upgrade 注册段：`/health` 的处理器在更早的位置就被创建了，
+   * 而 mux server 要等 `webServer.registerUpgrade` 那一段才建。`off` 部署也要给它一个
+   * 值（`mode: 'off'` + 零计数），否则「为什么没有 mux 段」在两种情况下长得一样。
+   */
+  let muxHealth: (() => MuxHealth) | undefined;
   const disposers: Array<() => void> = [];
   /*
    * 会话服务:工作区的**唯一**真源。
@@ -4301,6 +4369,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     }
   };
   hubProxyFor = (workspace) => proxyUrlFor(workspace === undefined ? {} : { workspace });
+  canUseCredential = async (workspace, credentialRef) => {
+    if (workspace === undefined || credentialRef.trim() === '') return false;
+    const id = credentialRef.startsWith('testnet:') ? credentialRef.slice('testnet:'.length) : credentialRef;
+    const runtime = tradingRuntimeFor(workspace);
+    const accounts = await runtime.accounts.read().catch(() => undefined);
+    if (accounts === undefined) return false;
+    return accounts.items.some((account) => (account.connectionId ?? account.id) === id);
+  };
   /*
    * 所有宿主侧读路径（自选报价、脚本动作、盯盘 warmup、服务端轮询回退）都拿这一层：
    * 它是 Router 的 HostFeed 形状门面，`feed.bars/symbols/tickers/...` 都先经
@@ -4737,6 +4813,26 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           investDirectory,
           hubStats: () => investHub.stats(),
           streamClients: () => hubStream.stats(),
+          /*
+           * 闭包而不是值：mux server 在这段代码**之后**才建（upgrade 注册段），
+           * 而 extras 在这里就要交出去。取不到就说明这个部署没有 mux。
+           */
+          /*
+           * **无条件**挂上：extras 这个字面量在 mux server 建好之前就求值了，
+           * 写成 `...(muxHealth === undefined ? {} : …)` 会把字段整个省掉，
+           * 于是 `/health` 永远没有 mux 段（真页面 e2e 抓到过一次）。
+           */
+          muxStats: () => muxHealth?.(),
+          channelStats: () => ({
+            clients: channel.clients(),
+            legacy: channel.legacyClients(),
+            sessions: channel.pageSessions().map((sessionId) => ({
+              ...(sessionId === undefined ? {} : { sessionId }),
+              ...(channel.readyPath(sessionId) === undefined ? {} : { path: channel.readyPath(sessionId) }),
+              actions: channel.actions(sessionId).length,
+              engines: channel.indicatorEngines(sessionId).length,
+            })),
+          }),
           hub: investHub,
           routerStats: () => routerStats,
           ...(planeSelection === undefined ? {} : { barSelection: planeSelection }),
@@ -4898,11 +4994,168 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
         }
         disposers.push(() => detailServer.close());
         disposers.push(() => detailStreams.stop());
+
+        /*
+         * 前端订阅平面：一条 socket 承载所有实时数据。T1 只装连接层（还没有
+         * kind），旧的 /ws、/stream、/detail/ws 原样保留给旧客户端（D-57）。
+         * `mux: 'off'` 是 0.5.x 的回滚闸：不注册这条路，客户端会先退避再 down。
+         */
+        if (resolveMuxMode((config as ConfigInput | undefined)?.mux) !== 'off') {
+          const marketPlanners = createMarketPlanners({ hub: investHub, workspaceOf: workspaceOfSession });
+          const privatePlanners = createPrivatePlanners({
+            hub: investHub,
+            workspaceOf: workspaceOfSession,
+            authorizeCredential: (workspace, credentialRef) => canUseCredential(workspace, credentialRef),
+          });
+          const datasetPlanner = createDatasetPlanner({
+            hub: datasetHub,
+            providerOf: (id) => investRuntime.datasetOf(id),
+            workspaceOf: workspaceOfSession,
+          });
+          const detailPlanner = createDetailPlanner({
+            read: (section, query, hints) => detailService.read(section, query, hints),
+            resolveRoot: async (sessionId) => resolveWorkspace.resolve(sessionId === undefined ? {} : { sessionId }),
+          });
+          /*
+           * 执行会话的两条订阅：上游就是 HTTP SSE 路由消费的那两个迭代器
+           * （`executorSessionsFor` 的 `eventStream` / `journal`），不再经一遍 SSE 文本。
+           */
+          /*
+           * 自选报价：两个页面（自选/资产）共用一条上游。作用域与 HTTP 路由同一个
+           * 解析器，`refreshSec` 只是下限（宿主不会比它更快）。
+           */
+          const quotesPlanner = createQuotesPlanner({
+            scopeOf: (sessionId, wantsGlobal) => watchlistScope({
+              wantsGlobal,
+              ...(sessionId === undefined ? {} : { sessionId }),
+            }),
+            read: (scope, ids) => watchlist.getQuotes(scope, ids as never),
+          });
+          const executorPlanners = createExecutorPlanners({
+            apiFor: (sessionId) => executorSessionsFor(sessionId === undefined ? {} : { sessionId }),
+          });
+          const kindRegistry = createKindRegistry([
+            ...MARKET_KIND_INFOS.map((info) => ({
+              info,
+              plan: marketPlanners.get(info.id as MarketKindId) as MuxPlanner,
+            })),
+            ...PRIVATE_KIND_INFOS.map((info) => ({
+              info,
+              plan: privatePlanners.get(info.id as PrivateKindId) as MuxPlanner,
+            })),
+            {
+              info: {
+                id: 'dataset',
+                title: { zh: '数据集', en: 'Dataset' },
+                key: 'params',
+                delivery: 'latest',
+                version: 1,
+              },
+              plan: datasetPlanner,
+            },
+            {
+              info: {
+                id: 'detail',
+                title: { zh: '详情', en: 'Detail' },
+                key: 'structured',
+                delivery: 'latest',
+                version: 1,
+              },
+              plan: detailPlanner,
+            },
+            ...EXECUTOR_KIND_INFOS.map((info) => ({
+              info,
+              plan: executorPlanners.get(info.id as 'exec-view' | 'exec-journal') as MuxPlanner,
+            })),
+            { info: QUOTES_KIND_INFO, plan: quotesPlanner },
+          ]);
+          const muxBroker = createMuxBroker({
+            plan: kindRegistry.plan,
+            warn: (message) => log.warn(`${message}`),
+          });
+          const muxServer = createMuxServer({
+            /*
+             * 动作通道并到这条 socket 上（T6）：每条连接租一条 lane 给进程级通道，
+             * 于是页面只剩一条 WS。旧 `/dsh-invest/ws` 仍注册给旧客户端（D-57）。
+             */
+            lane: (socket) => channel.attach(socket, { lane: true }),
+            open: (request) => muxBroker.subscribe(request),
+            kinds: () => kindRegistry.kinds(),
+            // 目录与 HTTP `/datasets` 是同一份投影（`DatasetInfo` 已带 current/versions/schemas）。
+            datasets: () => investRuntime.datasets(),
+            warn: (message) => log.warn(`${message}`),
+          });
+          const muxWs = new WebSocketServer({ noServer: true }) as unknown as UpgradeServerLike;
+          const disposeMux = webServer.registerUpgrade({
+            path: MUX_PATH,
+            handler: createUpgradeHandler({
+              channel: {
+                attach: (socket) => {
+                  const handle = muxServer.attach(socket as unknown as MuxSocket);
+                  // 路由被摘掉时把这条连接也关掉：不留一个没人接管的 socket。
+                  return () => { handle.dispose(); };
+                },
+              },
+              server: muxWs,
+              isLoopback,
+              warn: (message) => log.warn(`${message}`),
+            }),
+          });
+          if (typeof disposeMux === 'function') disposers.push(disposeMux);
+          /*
+           * `/health.mux`：mux 自己的账本 + 旧三条通道此刻的客户端数。
+           * 旧字段不做兼容层 —— 这一整段是 0.5.0 新增的，没有历史读方。
+           */
+          const legacyNow = (): { channel: number; stream: number; detail: number } => ({
+            // 只数真·旧通道：mux 上的车道也是 channel 的一条 Entry，但它不是 legacy。
+            channel: channel.legacyClients(),
+            stream: hubStream.stats().clients,
+            detail: detailStreams.stats().clients,
+          });
+          muxHealth = () => {
+            const stats = muxServer.stats();
+            const shared = muxBroker.stats();
+            return muxHealthOf({
+              mode: 'auto',
+              sockets: stats.sockets,
+              subscriptions: stats.subscriptions,
+              shared: shared.shared,
+              refs: shared.refs,
+              dropped: stats.dropped,
+              framesOut: stats.framesOut,
+              kinds: kindRegistry.kinds().length,
+              datasets: investRuntime.datasets().length,
+              legacy: legacyNow(),
+            });
+          };
+          disposers.push(() => muxServer.close());
+          disposers.push(() => { void muxBroker.dispose(); });
+          disposers.push(() => muxWs.close());
+        } else {
+          log.info(`mux 部署闸为 off,${MUX_PATH} 未注册`);
+          muxHealth = () => muxHealthOf({
+            mode: 'off',
+            sockets: 0,
+            subscriptions: 0,
+            shared: 0,
+            refs: 0,
+            dropped: 0,
+            framesOut: 0,
+            kinds: 0,
+            datasets: investRuntime.datasets().length,
+            legacy: {
+              channel: channel.legacyClients(),
+              stream: hubStream.stats().clients,
+              detail: detailStreams.stats().clients,
+            },
+          });
+        }
+
         disposers.push(() => {
           for (const live of liveBarsByRoot.values()) live.stopAll();
           liveBarsByRoot.clear();
         });
-        log.info(`已注册 ${ROUTE_PREFIX}/ws 与 ${DETAIL_STREAM_PATH} (WebSocket,仅本机)`);
+        log.info(`已注册 ${ROUTE_PREFIX}/ws、${DETAIL_STREAM_PATH} 与 ${MUX_PATH} (WebSocket,仅本机)`);
       } else {
         log.info('webServer 没有 registerUpgrade,/dsh-invest/ws 未注册(HTTP 路由不受影响)。');
       }

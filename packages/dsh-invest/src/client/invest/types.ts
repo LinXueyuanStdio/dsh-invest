@@ -17,6 +17,7 @@ import type { InstrumentId } from '../../shared/market/ids.ts';
 import type { AsOf, Resolution } from '../../shared/market/time.ts';
 import type { PanelRequest, SeriesRequest } from '../../shared/market/series.ts';
 import type { InvestDataApi } from '../data-api.ts';
+import type { InvestQuotesApi } from '../quotes-api.ts';
 import type { ClientCtx } from '../types.ts';
 import type { InvestNavRegistry } from './nav.ts';
 import type { InvestPagesApi } from './pages.ts';
@@ -268,6 +269,14 @@ export interface InvestWorkbenchServiceLike {
    * 能力探测仍看 `features` 里的 `datasets`。
    */
   readonly data?: InvestDataApi;
+  /**
+   * 报价订阅面（`ctx.invest.quotes`）：自选与资产共用的一条批量报价推送。
+   *
+   * 缺席 = 这个部署没有（旧核心 / `mux: 'off'` / 没有 socket 载体），子插件应继续
+   * 自己轮询 `GET /watchlist/quotes`。存在时 `subscribe` 也可能返回 `undefined`：
+   * 那是「这次没订上」，同样该回退，而不是把表压成空白。
+   */
+  readonly quotes?: InvestQuotesApi;
   /**
    * 页面栈（`ctx.invest.pages`）。
    *
