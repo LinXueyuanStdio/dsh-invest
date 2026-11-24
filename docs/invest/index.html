@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
@@ -8,33 +8,6 @@
 <meta name="description" content="把 Run 详情页重构成与 agent session 同构的 Executor Session：五 tab、账户筛选、多执行器/多品种 ticket、审批超时、对账 Agent 事件、独立 JSONL 日志。">
 <style>
   :root {
-    color-scheme: dark;
-    --bg: #080a0e;
-    --panel: #0e1218;
-    --panel-2: #131922;
-    --panel-3: #18202a;
-    --line: #232c38;
-    --line-2: #303b4a;
-    --text: #e8eef7;
-    --muted: #9aa8ba;
-    --dim: #6c7a8c;
-    --green: #17c98b;
-    --green-dim: #0d5f46;
-    --red: #f6465d;
-    --red-dim: #622130;
-    --amber: #f0b90b;
-    --amber-dim: #5e4a08;
-    --blue: #5b9cff;
-    --blue-dim: #1d3f73;
-    --violet: #b49cff;
-    --violet-dim: #3d2f6b;
-    --radius: 12px;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    --content: 1120px;
-    --toc: 236px;
-  }
-  html[data-theme="light"] {
     color-scheme: light;
     --bg: #f3f5f9;
     --panel: #ffffff;
@@ -55,6 +28,33 @@
     --blue-dim: #e5efff;
     --violet: #6947d6;
     --violet-dim: #eee9ff;
+    --radius: 12px;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --content: 1120px;
+    --toc: 236px;
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #080a0e;
+    --panel: #0e1218;
+    --panel-2: #131922;
+    --panel-3: #18202a;
+    --line: #232c38;
+    --line-2: #303b4a;
+    --text: #e8eef7;
+    --muted: #9aa8ba;
+    --dim: #6c7a8c;
+    --green: #17c98b;
+    --green-dim: #0d5f46;
+    --red: #f6465d;
+    --red-dim: #622130;
+    --amber: #f0b90b;
+    --amber-dim: #5e4a08;
+    --blue: #5b9cff;
+    --blue-dim: #1d3f73;
+    --violet: #b49cff;
+    --violet-dim: #3d2f6b;
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
