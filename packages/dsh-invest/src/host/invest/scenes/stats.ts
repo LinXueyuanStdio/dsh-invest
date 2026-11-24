@@ -46,6 +46,13 @@ const DDL = `
     source TEXT NOT NULL,
     PRIMARY KEY(workspace, scene, source)
   ) WITHOUT ROWID;
+
+  CREATE TABLE IF NOT EXISTS pins(
+    workspace TEXT NOT NULL,
+    scene TEXT NOT NULL,
+    source TEXT NOT NULL,
+    PRIMARY KEY(workspace, scene)
+  ) WITHOUT ROWID;
 `;
 
 /** 账本构造参数。 */
@@ -101,6 +108,10 @@ export interface SceneStatsStore {
     source: string,
     excluded: boolean,
   ): void;
+  /** 某个工作区手动指定的候选；没有时 undefined。 */
+  pinned(workspace: string | undefined, scene: string): string | undefined;
+  /** 指定/清除手动候选（`null` = 回到自动）。 */
+  setPinned(workspace: string | undefined, scene: string, source: string | null): void;
   /** 当前模式。 */
   readonly mode: 'sqlite' | 'memory';
   /** flush 后关库；幂等。 */
@@ -142,6 +153,10 @@ export function createSceneStatsStore(options: SceneStatsOptions): SceneStatsSto
   const memoryExcludes = new Map<string, string[]>();
   /** sqlite 模式下排除项的内存缓存：读路径每 5s 一次，不能每次都查库。 */
   const excludeCache = new Map<string, string[]>();
+  /** 内存模式下的手动指定。 */
+  const memoryPins = new Map<string, string>();
+  /** sqlite 模式下的手动指定缓存；`null` = 查过、没有。 */
+  const pinCache = new Map<string, string | null>();
 
   const open = (): DatabaseSync | undefined => {
     if (file !== ':memory:') {
@@ -388,6 +403,47 @@ export function createSceneStatsStore(options: SceneStatsOptions): SceneStatsSto
       return mode;
     },
 
+    pinned(workspace, scene) {
+      const key = workspaceKey(workspace, scene);
+      if (db === undefined) return memoryPins.get(key);
+      if (pinCache.has(key)) return pinCache.get(key) ?? undefined;
+      try {
+        const row = db.prepare(
+          'SELECT source FROM pins WHERE workspace = ? AND scene = ?',
+        ).get(workspace ?? '', scene) as { source?: string } | undefined;
+        const source = typeof row?.source === 'string' ? row.source : null;
+        pinCache.set(key, source);
+        return source ?? undefined;
+      } catch (error) {
+        warn(`scene stats: 读取手动指定失败(${messageOf(error)})`);
+        return undefined;
+      }
+    },
+
+    setPinned(workspace, scene, source) {
+      if (disposed) return;
+      const key = workspaceKey(workspace, scene);
+      if (db === undefined) {
+        if (source === null) memoryPins.delete(key);
+        else memoryPins.set(key, source);
+        return;
+      }
+      try {
+        if (source === null) {
+          db.prepare('DELETE FROM pins WHERE workspace = ? AND scene = ?')
+            .run(workspace ?? '', scene);
+        } else {
+          db.prepare(
+            'INSERT OR REPLACE INTO pins(workspace, scene, source) VALUES (?, ?, ?)',
+          ).run(workspace ?? '', scene, source);
+        }
+        pinCache.delete(key);
+      } catch (error) {
+        writeErrors += 1;
+        warn(`scene stats: 写手动指定失败(${messageOf(error)})`);
+      }
+    },
+
     dispose() {
       if (disposed) return;
       flush();
@@ -402,6 +458,8 @@ export function createSceneStatsStore(options: SceneStatsOptions): SceneStatsSto
       loaded.clear();
       excludeCache.clear();
       memoryExcludes.clear();
+      pinCache.clear();
+      memoryPins.clear();
       pending = [];
     },
   };

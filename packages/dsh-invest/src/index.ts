@@ -2999,6 +2999,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     reader: datasetReader,
     providerOf: (id) => investRuntime.datasetOf(id),
     excludedOf: (workspace, scene) => sceneStats.excluded(workspace, scene),
+    pinnedOf: (workspace, scene) => sceneStats.pinned(workspace, scene),
     mode: sceneSelection,
     warn: (message) => log.warn(`${message}`),
     event: (name, fields) => { observability.event(name, fields); },
@@ -3013,6 +3014,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     warn: (message) => log.warn(`${message}`),
     event: (name, fields) => { observability.event(name, fields); },
     excludedOf: (workspace, scene) => sceneStats.excluded(workspace, scene),
+    pinnedOf: (workspace, scene) => sceneStats.pinned(workspace, scene),
   });
   /*
    * `declared` 是部署保险丝：详情/bars 保持旧行为（详情按 priority 链、bars 只看
@@ -4802,6 +4804,10 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             ],
             setExcluded: (workspace, scene, source, excluded) => {
               sceneStats.setExcluded(workspace, scene, source, excluded);
+              sceneStats.flush();
+            },
+            setPinned: (workspace, scene, source) => {
+              sceneStats.setPinned(workspace, scene, source);
               sceneStats.flush();
             },
             workspaceOf: async (req) => {

@@ -59,6 +59,8 @@ export interface SceneRuntimeOptions {
   readonly warn?: (message: string) => void;
   /** 按工作区读排除项。 */
   excludedOf?(workspace: string | undefined, scene: string): readonly string[];
+  /** 按工作区读用户手动指定的候选。 */
+  pinnedOf?(workspace: string | undefined, scene: string): string | undefined;
   /** 低基数遥测出口。 */
   event?(name: string, fields: Readonly<Record<string, string | number | boolean | null>>): void;
   /** `declared` = 只按先验顺序取第一个（部署保险丝）；默认 `auto`。 */
@@ -91,6 +93,7 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
     ...(options.warn === undefined ? {} : { warn: options.warn }),
     ...(options.event === undefined ? {} : { event: options.event }),
     ...(options.excludedOf === undefined ? {} : { excludedOf: options.excludedOf }),
+    ...(options.pinnedOf === undefined ? {} : { pinnedOf: options.pinnedOf }),
     mode,
   });
 
@@ -279,6 +282,23 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
         };
       }
       const usable = await usableCandidates(sceneId);
+      /*
+       * 手动指定优先于「可用性过滤」：钉了一个没配 Key 的源，要如实说它没配，
+       * 而不是悄悄换一个源继续跑。`declared` 不参与选择，也就不看 pin。
+       */
+      const pinned = mode === 'declared'
+        ? undefined
+        : options.pinnedOf?.(readOptions.workspace, scene.id);
+      if (pinned !== undefined && candidates.some((candidate) => candidate.source === pinned)
+        && !usable.some((candidate) => candidate.source === pinned)) {
+        return {
+          ok: false,
+          error: dataError(
+            'unconfigured',
+            `场景 '${scene.id}' 手动指定的源 '${pinned}' 还没有完成配置（Token / API Key 缺失）`,
+          ),
+        };
+      }
       if (usable.length === 0) {
         options.event?.('scene.unconfigured', { scene: scene.id });
         return {
@@ -329,6 +349,16 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
           error: dataError('not-covered', `场景 '${sceneId}' 没有可用候选`),
         };
       }
+      if (decision.reason === 'pinned-blocked') {
+        // 硬熔断期间不试上游；这就是「钉死的源」此时能给的最诚实的回答。
+        return {
+          ok: false,
+          error: dataError(
+            'upstream-error',
+            `场景 '${scene.id}' 手动指定的源 '${decision.source}' 连续失败，暂停尝试至冷却结束`,
+          ),
+        };
+      }
 
       const budgetMs = scene.budgetMs ?? DEFAULT_SCENE_BUDGET_MS;
       const started = nowOf();
@@ -337,6 +367,8 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
         arbiter.setIncumbent(readOptions.topic, first.source ?? decision.source, nowOf());
         return first;
       }
+      // 手动指定不换源：失败就是失败。
+      if (decision.reason === 'pinned') return first;
 
       if (nowOf() - started + SCENE_MIN_ATTEMPT_MS > budgetMs) return first;
 

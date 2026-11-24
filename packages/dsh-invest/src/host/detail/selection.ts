@@ -75,6 +75,8 @@ export interface DetailSelection {
     sources: readonly SceneSourceInput[],
     options: { readonly topic: string; readonly workspace?: string },
   ): readonly string[];
+  /** 手动指定的候选；有它时不再补其余候选（pin 排他）。 */
+  pinned?(plane: ScenePlane, workspace?: string): string | undefined;
   record(plane: ScenePlane, source: string, sample: SceneSample, retryAfterMs?: number): void;
   setIncumbent(topic: string, source: string, at?: number): void;
   failover?(scene: string, from: string, to: string, code: string): void;
@@ -104,6 +106,8 @@ export function orderDetailProviders(
     const provider = byId.get(id);
     if (provider !== undefined && !result.includes(provider)) result.push(provider);
   }
+  // 手动指定是排他的：冷却中 order 为空，这就是「不换源」的表达。
+  if (selection.pinned?.(scene, options.workspace) !== undefined) return result;
   // 仲裁器只返回它认识的候选；没返回的（理论上不会）不丢，按原顺序补在后面。
   for (const provider of providers) {
     if (!result.includes(provider)) result.push(provider);

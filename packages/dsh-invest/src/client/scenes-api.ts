@@ -25,6 +25,8 @@ export interface ScenesApi {
   list(): Promise<ScenesState>;
   /** 设置/取消某个候选在这个工作区的排除。 */
   setExcluded(scene: string, source: string, excluded: boolean): Promise<void>;
+  /** 手动指定/取消某个候选（`null` = 回到自动调度）。 */
+  setPinned(scene: string, source: string | null): Promise<void>;
 }
 
 /** 构造参数。 */
@@ -106,6 +108,7 @@ export function sceneReportOf(value: unknown): SceneReport | undefined {
     title: { zh, en },
     next: typeof record['next'] === 'string' ? record['next'] : null,
     reason: typeof record['reason'] === 'string' ? record['reason'] : null,
+    pinned: typeof record['pinned'] === 'string' ? record['pinned'] : null,
     candidates: Array.isArray(record['candidates'])
       ? record['candidates'].map(candidateOf).filter((one): one is SceneCandidateReport => one !== undefined)
       : [],
@@ -154,6 +157,22 @@ export function createScenesApi(options: ScenesApiOptions = {}): ScenesApi {
       if (!response.ok) {
         const body = await jsonOf(response);
         throw new Error(messageOf(body) ?? `写入排除项失败(HTTP ${response.status})`);
+      }
+    },
+
+    async setPinned(scene, source) {
+      const response = await doFetch(
+        `/dsh-invest/scenes/${encodeURIComponent(scene)}/pin`,
+        {
+          method: 'PUT',
+          headers: withSessionHeader({ 'content-type': 'application/json' }),
+          body: JSON.stringify({ source }),
+          signal: AbortSignal.timeout(timeoutMs),
+        },
+      );
+      if (!response.ok) {
+        const body = await jsonOf(response);
+        throw new Error(messageOf(body) ?? `写入手动指定失败(HTTP ${response.status})`);
       }
     },
   };

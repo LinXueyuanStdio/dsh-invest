@@ -5,8 +5,9 @@
  * 生成，排除项由账本写 —— 路由不知道选择算法，也不该知道。
  *
  * 路径（调用方已剥掉 `/dsh-invest`）：
- *  - `GET|HEAD /scenes` → `{ ok: true, data: { scenes: SceneReport[] } }`
+ *  - `GET|HEAD /scenes` → `{ ok: true, data: { scenes: SceneReport[], mode } }`
  *  - `PUT /scenes/:scene/exclude` body `{ source, excluded }` → `{ ok: true }`
+ *  - `PUT /scenes/:scene/pin` body `{ source: string | null }` → `{ ok: true }`
  *
  * @module dsh-invest/host/invest/scenes/routes
  */
@@ -41,6 +42,12 @@ export interface SceneRouteDeps {
     source: string,
     excluded: boolean,
   ) => void;
+  /** 指定/清除手动候选；`null` = 回到自动。 */
+  readonly setPinned?: (
+    workspace: string | undefined,
+    scene: string,
+    source: string | null,
+  ) => void;
   /** 从请求解析工作区根（宿主做规范化；解析失败按 undefined）。 */
   readonly workspaceOf: (req: SceneRouteRequest) => Promise<string | undefined>;
   /** 部署选择模式；诊断页据此禁用不会生效的排除开关。 */
@@ -68,7 +75,7 @@ export async function handleSceneRoute(
   route: string,
   deps: SceneRouteDeps,
 ): Promise<boolean> {
-  if (route !== '/scenes' && !/^\/scenes\/[^/]+\/exclude$/u.test(route)) return false;
+  if (route !== '/scenes' && !/^\/scenes\/[^/]+\/(exclude|pin)$/u.test(route)) return false;
   if (!isLoopback(req)) {
     sendError(res, 403, 'forbidden', '只允许本机访问。');
     return true;
@@ -92,9 +99,10 @@ export async function handleSceneRoute(
     sendError(res, 405, 'method-not-allowed', `不支持 ${method}。`);
     return true;
   }
-  const match = /^\/scenes\/([^/]+)\/exclude$/u.exec(route);
+  const match = /^\/scenes\/([^/]+)\/(exclude|pin)$/u.exec(route);
   const scene = decodeURIComponent(match?.[1] ?? '');
-  if (!isSceneId(scene)) {
+  const kind = match?.[2];
+  if (!isSceneId(scene) || kind === undefined) {
     sendError(res, 400, 'bad-request', 'scene id 不是 <app>:<local> 形状。');
     return true;
   }
@@ -103,14 +111,28 @@ export async function handleSceneRoute(
     sendError(res, 400, 'bad-request', `读取 body 失败：${body.message}`);
     return true;
   }
-  const parsed = parseExclude(body);
-  if (parsed === undefined) {
-    sendError(res, 400, 'bad-request', 'body 必须是 { source, excluded: boolean }，source 要合法。');
+  const workspace = await workspaceOf(req, deps);
+  if (kind === 'exclude') {
+    const parsed = parseExclude(body);
+    if (parsed === undefined) {
+      sendError(res, 400, 'bad-request', 'body 必须是 { source, excluded: boolean }，source 要合法。');
+      return true;
+    }
+    deps.setExcluded(workspace, scene, parsed.source, parsed.excluded);
+    sendJson(res, 200, { ok: true, data: { scene, ...parsed } });
     return true;
   }
-  const workspace = await workspaceOf(req, deps);
-  deps.setExcluded(workspace, scene, parsed.source, parsed.excluded);
-  sendJson(res, 200, { ok: true, data: { scene, ...parsed } });
+  if (deps.setPinned === undefined) {
+    sendError(res, 503, 'not-implemented', '这个部署没有接手动指定。');
+    return true;
+  }
+  const parsed = parsePin(body);
+  if (parsed === undefined) {
+    sendError(res, 400, 'bad-request', 'body 必须是 { source: string | null }，source 要合法。');
+    return true;
+  }
+  deps.setPinned(workspace, scene, parsed.source);
+  sendJson(res, 200, { ok: true, data: { scene, source: parsed.source } });
   return true;
 }
 
@@ -132,6 +154,17 @@ function parseExclude(value: unknown): { source: string; excluded: boolean } | u
   const excluded = record['excluded'];
   if (!isDatasetId(source) || typeof excluded !== 'boolean') return undefined;
   return { source, excluded };
+}
+
+/** 解析 pin body；`source: null` 表示回到自动。 */
+function parsePin(value: unknown): { source: string | null } | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (!('source' in record)) return undefined;
+  const source = record['source'];
+  if (source === null) return { source: null };
+  if (!isDatasetId(source)) return undefined;
+  return { source };
 }
 
 /** 读请求体；超上限直接失败。 */

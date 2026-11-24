@@ -43,6 +43,7 @@ function makeRuntime(options: {
   scene?: SceneDeclaration;
   now?: () => number;
   excluded?: readonly string[];
+  pinned?: string;
   mode?: 'auto' | 'declared';
 }) {
   let now = 0;
@@ -67,6 +68,7 @@ function makeRuntime(options: {
     ...(options.excluded === undefined
       ? {}
       : { excludedOf: () => options.excluded ?? [] }),
+    ...(options.pinned === undefined ? {} : { pinnedOf: () => options.pinned }),
     ...(options.mode === undefined ? {} : { mode: options.mode }),
     warn: () => {},
   });
@@ -413,6 +415,68 @@ describe('SceneRuntime 可用性诊断', () => {
     expect(report?.next).toBe('b:two');
     expect(report?.candidates.map((one) => one.source)).toEqual(['b:two']);
     expect(report?.candidates[0]?.configured).toBe(true);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+});
+
+describe('SceneRuntime 手动指定', () => {
+  it('pin 的源不是综合分最高的那个也照用，且只给它记账', async () => {
+    const first = vi.fn(async () => ({ ok: true, from: 'a' }));
+    const second = vi.fn(async () => ({ ok: true, from: 'b' }));
+    const harness = makeRuntime({
+      providers: [provider('sina:global', first), provider('tencent:global', second)],
+      pinned: 'tencent:global',
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result).toMatchObject({ ok: true, source: 'tencent:global' });
+    expect(first).not.toHaveBeenCalled();
+    expect(harness.stats.window('market:global', 1, 'tencent:global', 10, 0)).toHaveLength(1);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('pin 的源失败时不换源', async () => {
+    const fallback = vi.fn(async () => ({ ok: true, from: 'a' }));
+    const harness = makeRuntime({
+      providers: [provider('sina:global', fallback), provider('tencent:global', async () => { throw new Error('boom'); })],
+      pinned: 'tencent:global',
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result.ok).toBe(false);
+    expect(fallback).not.toHaveBeenCalled();
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('pin 的源硬熔断后冷却期内不试、直接报错', async () => {
+    const read = vi.fn(async () => { throw new Error('boom'); });
+    const harness = makeRuntime({ providers: [provider('sina:global', read)], pinned: 'sina:global' });
+    await harness.runtime.read('market:global', {}, { topic: 't1' });
+    harness.advance(6_000);
+    await harness.runtime.read('market:global', {}, { topic: 't1' });
+    const third = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(third.ok).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(third.ok ? '' : third.error.message).toContain('暂停尝试');
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('pin 的源没有配置时不自动切到别人', async () => {
+    const other = vi.fn(async () => ({ ok: true, from: 'a' }));
+    const harness = makeRuntime({
+      providers: [provider('sina:global', other), provider('tencent:global', async () => ({ ok: true, from: 'b' }))],
+      bindings: [
+        { scene: 'market:global', sceneVersion: 1, source: 'sina:global' },
+        { scene: 'market:global', sceneVersion: 1, source: 'tencent:global', available: () => false },
+      ],
+      pinned: 'tencent:global',
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result.ok).toBe(false);
+    expect(result.ok ? '' : result.error.code).toBe('unconfigured');
+    expect(other).not.toHaveBeenCalled();
     harness.reader.dispose();
     harness.stats.dispose();
   });

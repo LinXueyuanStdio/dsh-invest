@@ -78,6 +78,8 @@ export interface SceneArbiterOptions {
   readonly warn?: (message: string) => void;
   readonly event?: (name: string, fields: Readonly<Record<string, string | number | boolean | null>>) => void;
   readonly excludedOf?: (workspace: string | undefined, scene: string) => readonly string[];
+  /** 按工作区读用户手动指定的候选。 */
+  readonly pinnedOf?: (workspace: string | undefined, scene: string) => string | undefined;
   /** `declared` = 按平面给的顺序取第一个，不探测、不熔断、不回退。 */
   readonly mode?: SceneSelectionMode;
 }
@@ -96,8 +98,10 @@ export interface ChooseOptions {
 
 /** 仲裁器面。 */
 export interface SceneArbiter {
-  /** 为一次选择排序；`order[0]` 就是 `choose` 的结果。 */
+  /** 为一次选择排序；`order[0]` 就是 `choose` 的结果。pin 时只返回它（冷却中返回空）。 */
   order(plane: ScenePlane, sources: readonly SceneSourceInput[], options: ChooseOptions): readonly string[];
+  /** 这个工作区手动指定的候选；没有时 undefined。 */
+  pinned(plane: ScenePlane, workspace?: string): string | undefined;
   choose(plane: ScenePlane, sources: readonly SceneSourceInput[], options: ChooseOptions): SelectDecision | undefined;
   /** 记一次上游尝试；`retryAfterMs` 只影响熔断冷却。 */
   record(plane: ScenePlane, source: string, sample: SceneSample, retryAfterMs?: number): void;
@@ -296,11 +300,13 @@ export function createSceneArbiter(options: SceneArbiterOptions): SceneArbiter {
     const excluded = exclusionOf(plane, sources, chooseOptions.workspace, chooseOptions.exclude ?? []);
     const budgetMs = plane.budgetMs ?? DEFAULT_SCENE_BUDGET_MS;
     const incumbent = incumbents.get(chooseOptions.topic);
+    const pinned = options.pinnedOf?.(chooseOptions.workspace, plane.id);
     const decision = select(inputsOf(plane, sources, now), {
       now,
       budgetMs,
       excluded,
       ...(incumbent === undefined ? {} : { incumbent }),
+      ...(pinned === undefined ? {} : { pinned }),
       ...(chooseOptions.forwardOnly === true ? { forwardOnly: true } : {}),
     });
     if (decision !== undefined) emitSelect(plane, decision, chooseOptions.fallback === true);
@@ -312,6 +318,12 @@ export function createSceneArbiter(options: SceneArbiterOptions): SceneArbiter {
     order(plane, sources, chooseOptions) {
       if (sources.length === 0) return [];
       if (mode === 'declared') return sources.map((source) => source.source);
+      const pinned = options.pinnedOf?.(chooseOptions.workspace, plane.id);
+      if (pinned !== undefined) {
+        // pin 是排他的：详情/bars 的调用方会把「没返回的」补在后面，所以这里只给 pin 或不给。
+        const blocked = (breakers.get(keyOf(plane, pinned))?.breakerUntil ?? Number.NEGATIVE_INFINITY) > nowOf();
+        return blocked || !sources.some((source) => source.source === pinned) ? [] : [pinned];
+      }
       const decision = choose(plane, sources, chooseOptions);
       if (decision === undefined) return [];
       const rest = [...decision.candidates]
@@ -319,6 +331,10 @@ export function createSceneArbiter(options: SceneArbiterOptions): SceneArbiter {
         .sort((left, right) => right.utility - left.utility || left.source.localeCompare(right.source))
         .map((view) => view.source);
       return [decision.source, ...rest];
+    },
+
+    pinned(plane, workspace) {
+      return options.pinnedOf?.(workspace, plane.id);
     },
 
     record(plane, source, sample, retryAfterMs) {
@@ -349,10 +365,12 @@ export function createSceneArbiter(options: SceneArbiterOptions): SceneArbiter {
       const declared = new Set(options.excludedOf?.(workspace, plane.id) ?? []);
       const remaining = sources.filter((source) => !declared.has(source.source));
       const excluded = remaining.length === 0 ? [] : [...declared];
+      const pinned = options.pinnedOf?.(workspace, plane.id);
       const decision = select(inputsOf(plane, sources, now), {
         now,
         budgetMs: plane.budgetMs ?? DEFAULT_SCENE_BUDGET_MS,
         excluded,
+        ...(pinned === undefined ? {} : { pinned }),
       });
       const views = decision?.candidates ?? [];
       const weights = weightsOf(views.map((view) => view.utility));
@@ -367,6 +385,7 @@ export function createSceneArbiter(options: SceneArbiterOptions): SceneArbiter {
           );
           const last = samples[samples.length - 1];
           const lastError = [...samples].reverse().find((sample) => sample.outcome !== 'ok');
+          const breakerUntil = breakers.get(keyOf(plane, view.source))?.breakerUntil ?? null;
           return {
             source: view.source,
             weight: weights[index] ?? 0,
@@ -374,8 +393,9 @@ export function createSceneArbiter(options: SceneArbiterOptions): SceneArbiter {
             okRate: view.n > 0 ? view.ok / view.n : null,
             p50Ms: view.p50,
             excluded: declared.has(view.source),
-            blocked: view.blocked,
-            breakerUntil: breakers.get(keyOf(plane, view.source))?.breakerUntil ?? null,
+            // pin 时软降级不再改变选择，只有硬熔断算「挡住」。
+            blocked: view.source === pinned ? breakerUntil !== null && breakerUntil > now : view.blocked,
+            breakerUntil,
             lastError: lastError === undefined
               ? null
               : { code: lastError.code ?? lastError.outcome, at: lastError.at },
@@ -390,6 +410,7 @@ export function createSceneArbiter(options: SceneArbiterOptions): SceneArbiter {
         next: decision?.source ?? null,
         reason: decision?.reason ?? null,
         candidates,
+        pinned: pinned ?? null,
       };
     },
   };

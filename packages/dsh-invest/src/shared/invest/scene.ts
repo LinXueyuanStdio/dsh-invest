@@ -145,9 +145,11 @@ export interface SceneReport {
   readonly title: LocalizedText;
   /** 一个新订阅会选谁；没有候选时为 null。 */
   readonly next: string | null;
-  /** 选择理由（max-utility / probe-cold / …）。 */
+  /** 选择理由（max-utility / probe-cold / pinned / …）。 */
   readonly reason: string | null;
   readonly candidates: readonly SceneCandidateReport[];
+  /** 这个工作区手动指定的候选；`null`/缺席 = 自动调度。 */
+  readonly pinned?: string | null;
 }
 
 /** 诊断用的场景投影。 */
