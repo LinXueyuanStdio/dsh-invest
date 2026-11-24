@@ -34,10 +34,33 @@ export interface MuxFrameMeta {
 }
 
 /** 订阅者的回调。 */
+/** 宿主对一条订阅的回执（`ack`）。 */
+export interface MuxAck {
+  /** 宿主实际用哪种投递：`stream` 有上游推送，`poll` 是宿主自己节奏地读。 */
+  readonly mode: 'stream' | 'poll';
+  /** 宿主实际服务的载荷版本（只对 dataset 有意义）：必须等于订阅时钉住的版本。 */
+  readonly version?: number;
+  /** `poll` 模式的节流间隔。 */
+  readonly intervalMs?: number;
+  /** `journal` 从这里续上（断流重连时用）。 */
+  readonly resumedFrom?: number;
+}
+
 export interface MuxHandlers {
   onFrame(payload: unknown, meta: MuxFrameMeta): void;
   onStatus?(status: MuxStreamStatus): void;
-  onError?(code: string, message: string): void;
+  /**
+   * 订阅被宿主接住。
+   *
+   * `version` 是**宿主实际服务的版本**：钉住 v1 的消费方靠它确认自己拿到的确实是 v1
+   * （而不是被静默升版）。
+   */
+  onAck?(ack: MuxAck): void;
+  /**
+   * 这条订阅失败。
+   * @param details - 宿主附带的结构化信息（例如 `schema-version-unsupported` 的可选版本列表）。
+   */
+  onError?(code: string, message: string, details?: unknown): void;
 }
 
 /** 一条订阅的句柄。 */
@@ -179,6 +202,12 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
       case 'ack':
         sub.sentGeneration = generation;
         setStatus(sub, 'live');
+        sub.handlers.onAck?.({
+          mode: frame.mode,
+          ...(frame.version === undefined ? {} : { version: frame.version }),
+          ...(frame.intervalMs === undefined ? {} : { intervalMs: frame.intervalMs }),
+          ...(frame.resumedFrom === undefined ? {} : { resumedFrom: frame.resumedFrom }),
+        });
         return;
       case 'frame':
         sub.handlers.onFrame(frame.payload, {
@@ -191,7 +220,7 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
         setStatus(sub, frame.state);
         return;
       case 'err':
-        sub.handlers.onError?.(frame.code, frame.message);
+        sub.handlers.onError?.(frame.code, frame.message, frame.details);
         // 不可重试的拒绝是这条订阅的终态；`retryable` 的只是「这次没读到」，
         // 状态由随后的 status 帧决定（与旧数据面的语义一致）。
         if (frame.retryable !== true) setStatus(sub, 'down');
