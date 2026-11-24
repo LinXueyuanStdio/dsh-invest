@@ -86,9 +86,10 @@ test.describe('US-17e 场景选择诊断', () => {
 
 
 test.describe('US-17f 未配置的估值卡', () => {
-  test('没有 Lixinger Token 时估值卡片不出现', async ({ page }) => {
-    test.skip(process.env.LIXINGER_TOKEN !== undefined && process.env.LIXINGER_TOKEN !== '',
-      '环境里配了 Lixinger Token，估值卡应该出现');
+  test('估值双源都没配 Token 时卡片不出现', async ({ page }) => {
+    const configured = [process.env.LIXINGER_TOKEN, process.env.TUSHARE_TOKEN]
+      .some((value) => value !== undefined && value !== '');
+    test.skip(configured, '环境里配了估值 Token，估值卡应该出现');
     test.setTimeout(180_000);
     await openMarket(page);
     const aShare = await openMarketTab(page, 'a-share');
