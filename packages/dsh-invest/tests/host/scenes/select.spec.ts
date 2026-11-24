@@ -234,6 +234,41 @@ describe('select', () => {
     expect(decision?.source).toBe('a');
   });
 
+  it('pin 压过排除与自动调度，理由是 pinned', () => {
+    const now = 10 * MINUTE;
+    const samples = Array.from({ length: 10 }, (_, i) => ok(now - (i + 1) * SECOND, 100));
+    const decision = select(
+      [cand('a', 1, samples), cand('b', 2, [])],
+      ctx(now, { pinned: 'b', excluded: ['b'] }),
+    );
+    expect(decision?.source).toBe('b');
+    expect(decision?.reason).toBe('pinned');
+  });
+
+  it('pin 的源不在候选里时按正常调度', () => {
+    const now = 10 * MINUTE;
+    const samples = Array.from({ length: 10 }, (_, i) => ok(now - (i + 1) * SECOND, 100));
+    const decision = select([cand('a', 1, samples)], ctx(now, { pinned: 'z:z' }));
+    expect(decision?.source).toBe('a');
+    expect(decision?.reason).toBe('only-candidate');
+  });
+
+  it('pin 遇硬熔断给 pinned-blocked，软降级不算', () => {
+    const now = 10 * MINUTE;
+    const samples = Array.from({ length: 10 }, (_, i) => ok(now - (i + 1) * SECOND, 100));
+    const breaker = select(
+      [cand('a', 1, samples, { breakerUntil: now + 30_000 }), cand('b', 2, samples)],
+      ctx(now, { pinned: 'a' }),
+    );
+    expect(breaker?.source).toBe('a');
+    expect(breaker?.reason).toBe('pinned-blocked');
+    const demoted = select(
+      [cand('a', 1, samples, { demoteUntil: now + 30_000 }), cand('b', 2, samples)],
+      ctx(now, { pinned: 'a' }),
+    );
+    expect(demoted?.reason).toBe('pinned');
+  });
+
   it('候选视图里的分数与 scoreOf 一致，便于诊断复用', () => {
     const now = 10 * MINUTE;
     const samples = [ok(now - SECOND, 100), bad(now - 2 * SECOND, 100)];

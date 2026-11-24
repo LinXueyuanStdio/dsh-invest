@@ -56,7 +56,11 @@ export type SelectReason =
   | 'probe-half-open'
   | 'max-utility'
   | 'all-breaker-open'
-  | 'forward-only';
+  | 'forward-only'
+  /** 用户手动指定，正常尝试。 */
+  | 'pinned'
+  /** 用户手动指定，但硬熔断冷却中：不试、不换源。 */
+  | 'pinned-blocked';
 
 /** 诊断视图：候选的得分与当前状态。 */
 export interface CandidateView extends SourceScore {
@@ -87,6 +91,8 @@ export interface SelectContext {
   readonly incumbent?: { readonly source: string; readonly since: number };
   /** 被用户排除的候选。 */
   readonly excluded?: readonly string[];
+  /** 用户手动指定的候选；它压过排除、探测与粘滞，只在硬熔断冷却时让路。 */
+  readonly pinned?: string;
   /** 回退选择：只看 utility，不探测、不粘滞。 */
   readonly forwardOnly?: boolean;
   /** 窗口条数；默认 40。 */
@@ -108,9 +114,6 @@ export function select(
   if (candidates.length === 0) return undefined;
   const views = candidates.map((candidate) => viewOf(candidate, context));
   const sorted = [...views].sort(byUtility);
-  const excluded = new Set(context.excluded ?? []);
-  const pool = candidates.filter((candidate) => !excluded.has(candidate.source));
-  if (pool.length === 0) return undefined;
   const viewBySource = new Map(views.map((view) => [view.source, view]));
   const pick = (source: string, reason: SelectReason): SelectDecision => ({
     source,
@@ -118,6 +121,19 @@ export function select(
     score: viewBySource.get(source)?.utility ?? 0,
     candidates: sorted,
   });
+
+  const pinned = context.pinned === undefined
+    ? undefined
+    : candidates.find((candidate) => candidate.source === context.pinned);
+  if (pinned !== undefined) {
+    // 软降级对 pin 没有意义（没有人可换），只有硬熔断能让它停下来。
+    const breakerOpen = (pinned.breakerUntil ?? Number.NEGATIVE_INFINITY) > context.now;
+    return pick(pinned.source, breakerOpen ? 'pinned-blocked' : 'pinned');
+  }
+
+  const excluded = new Set(context.excluded ?? []);
+  const pool = candidates.filter((candidate) => !excluded.has(candidate.source));
+  if (pool.length === 0) return undefined;
 
   if (pool.length === 1) return pick(pool[0]!.source, 'only-candidate');
 

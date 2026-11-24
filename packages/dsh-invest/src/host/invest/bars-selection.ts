@@ -49,6 +49,8 @@ export interface BarSelection {
       readonly exclude?: readonly string[];
     },
   ): readonly string[];
+  /** 手动指定的候选；有它时不再补其余候选（pin 排他）。 */
+  pinned?(plane: ScenePlane, workspace?: string): string | undefined;
   record(plane: ScenePlane, source: string, sample: SceneSample, retryAfterMs?: number): void;
   setIncumbent(topic: string, source: string, at?: number): void;
   failover?(scene: string, from: string, to: string, code: string): void;
@@ -95,6 +97,8 @@ export function orderBarCandidates<T extends BarVenueLike>(
     const candidate = byId.get(id);
     if (candidate !== undefined && !result.includes(candidate)) result.push(candidate);
   }
+  // 手动指定是排他的：冷却中 order 为空，这就是「不换源」的表达。
+  if (selection.pinned?.(plane, options.workspace) !== undefined) return result;
   for (const candidate of candidates) {
     if (!result.includes(candidate)) result.push(candidate);
   }

@@ -3,7 +3,7 @@ import { createInvestRouter } from '../../../src/host/invest/router.ts';
 import type { InvestDirectory } from '../../../src/host/invest/directory.ts';
 import { FeedError } from '../../../src/host/feed/index.ts';
 import type { HostFeed, Venue } from '../../../src/host/feed/index.ts';
-import type { BarSelection } from '../../../src/host/invest/bars-selection.ts';
+import { orderBarCandidates, type BarSelection } from '../../../src/host/invest/bars-selection.ts';
 
 const BAR = { time: 1, open: 1, high: 2, low: 0.5, close: 1.5, volume: 7 };
 const text = (zh: string, en = zh) => ({ zh, en });
@@ -153,5 +153,30 @@ describe('bars 市场拆分', () => {
     await router.history({ instrument: 'X', timeframe: '1d' });
     expect(planes).toEqual(['bars:history:stock']);
     expect(record).toEqual([{ plane: 'bars:history:stock', source: 'a' }]);
+  });
+});
+
+describe('bars 手动指定', () => {
+  it('pin 生效时只给 pin 的候选，不补其余', () => {
+    const candidates = [venue('a'), venue('b')].map((one) => ({ venue: one }));
+    const selection: BarSelection = {
+      order: () => ['b'],
+      pinned: () => 'b',
+      record: () => {},
+      setIncumbent: () => {},
+    };
+    const ordered = orderBarCandidates(candidates, selection, { topic: 't' });
+    expect(ordered.map((one) => one.venue.id)).toEqual(['b']);
+  });
+
+  it('pin 的源冷却中（order 为空）时返回空，不退回其余候选', () => {
+    const candidates = [venue('a'), venue('b')].map((one) => ({ venue: one }));
+    const selection: BarSelection = {
+      order: () => [],
+      pinned: () => 'b',
+      record: () => {},
+      setIncumbent: () => {},
+    };
+    expect(orderBarCandidates(candidates, selection, { topic: 't' })).toEqual([]);
   });
 });

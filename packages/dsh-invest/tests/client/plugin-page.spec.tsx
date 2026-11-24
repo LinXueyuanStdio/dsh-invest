@@ -171,7 +171,7 @@ function bindingsOf(overrides: Partial<PluginPageBindings> = {}): PluginPageBind
     settings: createInvestSettings(),
     open: seatOf(),
     // 场景段有自己的用例；这里给一个空替身，避免插件页测试去发真实请求。
-    scenes: { list: async () => ({ scenes: [], mode: 'auto' }), setExcluded: async () => {} },
+    scenes: { list: async () => ({ scenes: [], mode: 'auto' }), setExcluded: async () => {}, setPinned: async () => {} },
     ...overrides,
   };
 }

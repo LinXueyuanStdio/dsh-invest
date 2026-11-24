@@ -138,6 +138,66 @@ describe('handleSceneRoute', () => {
     expect(setExcluded).not.toHaveBeenCalled();
   });
 
+  it('PUT pin 调 setPinned；source 为 null 表示回到自动', async () => {
+    const setPinned = vi.fn();
+    const d = { ...deps().deps, setPinned };
+    const first = recorder();
+    const handled = await handleSceneRoute(
+      request({ method: 'PUT', url: 'http://x/scenes/market%3Aglobal/pin', body: { source: 'sina:global' } }),
+      first.res,
+      '/scenes/market%3Aglobal/pin',
+      d,
+    );
+    expect(handled).toBe(true);
+    expect(first.state.status).toBe(200);
+    expect(setPinned).toHaveBeenCalledWith('/ws/a', 'market:global', 'sina:global');
+
+    const second = recorder();
+    await handleSceneRoute(
+      request({ method: 'PUT', url: 'http://x/scenes/market%3Aglobal/pin', body: { source: null } }),
+      second.res,
+      '/scenes/market%3Aglobal/pin',
+      d,
+    );
+    expect(second.state.status).toBe(200);
+    expect(setPinned).toHaveBeenLastCalledWith('/ws/a', 'market:global', null);
+  });
+
+  it('PUT pin 的 body 不合法时 400，不写', async () => {
+    const setPinned = vi.fn();
+    const { res, state } = recorder();
+    await handleSceneRoute(
+      request({ method: 'PUT', url: 'http://x/scenes/market%3Aglobal/pin', body: { source: 'sina' } }),
+      res,
+      '/scenes/market%3Aglobal/pin',
+      { ...deps().deps, setPinned },
+    );
+    expect(state.status).toBe(400);
+    expect(setPinned).not.toHaveBeenCalled();
+  });
+
+  it('没有接 setPinned 的部署回 503', async () => {
+    const { res, state } = recorder();
+    await handleSceneRoute(
+      request({ method: 'PUT', url: 'http://x/scenes/market%3Aglobal/pin', body: { source: 'sina:global' } }),
+      res,
+      '/scenes/market%3Aglobal/pin',
+      deps().deps,
+    );
+    expect(state.status).toBe(503);
+  });
+
+  it('pin 路由同样只允许本机', async () => {
+    const { res, state } = recorder();
+    await handleSceneRoute(
+      request({ method: 'PUT', socket: { remoteAddress: '10.0.0.2' }, body: { source: null } }),
+      res,
+      '/scenes/market%3Aglobal/pin',
+      { ...deps().deps, setPinned: vi.fn() },
+    );
+    expect(state.status).toBe(403);
+  });
+
   it('未知路径不接管', async () => {
     const { deps: d } = deps();
     const { res } = recorder();

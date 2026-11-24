@@ -10,6 +10,7 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createSceneStatsStore } from '../../../src/host/invest/scenes/stats.ts';
 import type { SceneSample } from '../../../src/shared/invest/scene.ts';
@@ -163,5 +164,54 @@ describe('overrides', () => {
     second.setExcluded('ws-a', 'market:global', 'sina:global', false);
     expect(second.excluded('ws-a', 'market:global')).toEqual([]);
     second.dispose();
+  });
+});
+
+describe('pins', () => {
+  it('手动指定按工作区持久化，清掉后消失', () => {
+    const file = join(tempDir(), 'selection.sqlite');
+    const first = createSceneStatsStore({ file, now: () => 10_000 });
+    expect(first.pinned('ws-a', 'market:global')).toBeUndefined();
+    first.setPinned('ws-a', 'market:global', 'sina:global');
+    expect(first.pinned('ws-a', 'market:global')).toBe('sina:global');
+    expect(first.pinned('ws-b', 'market:global')).toBeUndefined();
+    first.dispose();
+
+    const second = createSceneStatsStore({ file, now: () => 10_000 });
+    expect(second.pinned('ws-a', 'market:global')).toBe('sina:global');
+    second.setPinned('ws-a', 'market:global', null);
+    expect(second.pinned('ws-a', 'market:global')).toBeUndefined();
+    second.dispose();
+  });
+
+  it('旧库（user_version=1、没有 pins 表）打开后样本还在，并自动补出 pins', () => {
+    const file = join(tempDir(), 'selection.sqlite');
+    const raw = new DatabaseSync(file);
+    raw.exec(`
+      CREATE TABLE samples(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        scene TEXT NOT NULL, scene_version INTEGER NOT NULL, source TEXT NOT NULL,
+        at INTEGER NOT NULL, ms INTEGER NOT NULL, outcome TEXT NOT NULL,
+        code TEXT, stale INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX samples_pair ON samples(scene, scene_version, source, at DESC);
+      CREATE TABLE overrides(
+        workspace TEXT NOT NULL, scene TEXT NOT NULL, source TEXT NOT NULL,
+        PRIMARY KEY(workspace, scene, source)
+      ) WITHOUT ROWID;
+    `);
+    raw.prepare(
+      'INSERT INTO samples(scene, scene_version, source, at, ms, outcome, code, stale) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run('s:g', 1, 'a:x', 1_000, 10, 'ok', null, 0);
+    raw.exec('PRAGMA user_version = 1;');
+    raw.close();
+
+    const store = createSceneStatsStore({ file, now: () => 10_000 });
+    expect(store.mode).toBe('sqlite');
+    expect(existsSync(`${file}.bad`)).toBe(false);
+    expect(store.window('s:g', 1, 'a:x', 10, 0)).toEqual([{ at: 1_000, ms: 10, outcome: 'ok' }]);
+    store.setPinned('ws-a', 's:g', 'a:x');
+    expect(store.pinned('ws-a', 's:g')).toBe('a:x');
+    store.dispose();
   });
 });
