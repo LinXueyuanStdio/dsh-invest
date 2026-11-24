@@ -67,7 +67,7 @@ describe('SettingsDialog', () => {
     expect(panel).not.toBeNull();
     expect(panel?.textContent).toContain(DICT_EN['settings.title']);
     expect(panel?.textContent).toContain(DICT_EN['settings.hint']);
-    expect(panel?.querySelectorAll('[data-settings-row]')).toHaveLength(3);
+    expect(panel?.querySelectorAll('[data-settings-row]')).toHaveLength(4);
     expect(panel?.textContent).toContain(DICT_EN['section.globalIndices']);
     expect(panel?.textContent).toContain(DICT_EN['section.indexFutures']);
   });
@@ -88,7 +88,7 @@ describe('SettingsDialog', () => {
     const up = dialog()?.querySelector<HTMLButtonElement>('[data-settings-row="g.news"] button[aria-label^="Move up"]')!;
     await flush(() => { up.click(); });
     const ids = [...(dialog()?.querySelectorAll('[data-settings-row]') ?? [])].map((node) => node.getAttribute('data-settings-row'));
-    expect(ids).toEqual(['g.indices', 'g.news', 'g.futures']);
+    expect(ids).toEqual(['g.indices', 'g.futures', 'g.news', 'g.movers']);
   });
 
   it('恢复默认：清掉这一页的记录', async () => {

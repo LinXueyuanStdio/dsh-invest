@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- 新增 history-only venue `eastmoney.world`：海外指数 K 线走 `push2his` 的
+  `100.<CODE>`（日经 `N225`、富时 `FTSE`、DAX `GDAXI`、CAC `FCHI`）。与
+  `eastmoney.index`（`1.`）/ `eastmoney.board`（`90.`）分开三个 venue，避免
+  两种代码形状挤进同一个符号 matcher。行情页的日经/富时/DAX/CAC 详情因此有图。
+- 新增 history-only venue `eastmoney.hk.stock`（`116.<5 位代码>`）与
+  `eastmoney.us.stock`（美股按 `105/106/107` 依次探测交易所，命中后进程内记住）：
+  港股/美股页的个股与涨跌榜因此也能画日线。两只都只做日/周/月。
+
 - 首页卡片详情重做：**财经日历**与**并购重组**从 6–8 列桌面表格改成与卡片同源的
   时间轴（修掉日历日期/时间粘连、表头互压，以及并购日期被截断）；**今天炒什么**
   标题即原文链接、去掉每行「查看原文」、摘要里与标题重复的【…】不再画第二遍；

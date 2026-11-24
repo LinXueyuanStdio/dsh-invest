@@ -43,6 +43,7 @@ export const PAGE_MODULES: Readonly<Record<string, PageModules>> = {
       modules: [
         { id: 'g.indices', titleKey: 'section.globalIndices' },
         { id: 'g.futures', titleKey: 'section.indexFutures' },
+        { id: 'g.movers', titleKey: 'section.globalMovers' },
         { id: 'g.news', titleKey: 'section.news' },
       ],
     }],

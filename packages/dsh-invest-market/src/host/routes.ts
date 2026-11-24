@@ -279,7 +279,7 @@ export async function handleMarketRoute(
   // `/cache`：整表读 + 整批写。读不到缓存只是分区晚一点出数，不能变成页面失败。
   if (method === 'GET' || method === 'HEAD') {
     if (deps.cache === undefined) {
-      fail(req, res, 503, 'storage-unavailable', '行情缓存未接入。');
+      fail(req, res, 503, 'storage-unavailable', '行情缓存不可用。');
       return true;
     }
     try {
@@ -297,7 +297,7 @@ export async function handleMarketRoute(
     return true;
   }
   if (deps.cache === undefined) {
-    fail(req, res, 503, 'storage-unavailable', '行情缓存未接入。');
+    fail(req, res, 503, 'storage-unavailable', '行情缓存不可用。');
     return true;
   }
   const body = await readBody(req);

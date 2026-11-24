@@ -15,6 +15,13 @@ import type { OverseasPayload } from '../market-data.ts';
 import type { MarketTabProps } from '../types.ts';
 import { QuoteBoard, type QuoteBoardGroup } from '../components/modules/quote-board.tsx';
 import {
+  etfInstrumentOf,
+  futuresInstrumentOf,
+  hkStockInstrumentOf,
+  usStockInstrumentOf,
+  worldIndexTargetOf,
+} from '../instrument-link.ts';
+import {
   Section,
   SectionBody,
   SkeletonRows,
@@ -25,16 +32,22 @@ import {
   useReportDataTime,
 } from '../components/modules/shared.tsx';
 
+/** 点一格时打开的详情 target。 */
+export interface QuoteTarget {
+  readonly instrumentId: string;
+  readonly template: string;
+}
+
 /** 一个海外分类页的配置。 */
 export interface QuotePageConfig {
   /** dataset id（`sina:hk` / `sina:us` / `sina:futures` / `sina:metals`）。 */
   readonly datasetId: string;
   /** 分级组：组标题 + 资产 id。 */
   readonly groups: readonly QuoteBoardGroup[];
-  /** 页脚说清覆盖到哪、还差什么。 */
+  /** 页脚说清数据来自哪里、覆盖到哪。 */
   readonly noteKey: DictKey;
-  /** 点一格时打开的标的 id。 */
-  readonly instrumentOf: (id: string) => string;
+  /** 点一格时的标的与模板（期货/贵金属有 K 线，港美个股仍只有报价）。 */
+  readonly targetOf: (id: string) => QuoteTarget;
 }
 
 /** 港股：三大指数 + 蓝筹。 */
@@ -46,7 +59,21 @@ export const HK_QUOTE_CONFIG: QuotePageConfig = {
     { id: 'tech', titleKey: 'quotes.group.hkTech', ids: ['09999', '09618', '00981', '01024', '09868'] },
   ],
   noteKey: 'quotes.note.hk',
-  instrumentOf: (id) => `sina:hk:${id}`,
+  targetOf: (id) => {
+    // 三条指数在腾讯有 K 线；个股走东财港股 venue；两个都没有时退回 quote-only。
+    const index = worldIndexTargetOf(id);
+    if (index.template === 'market:index') return index;
+    const stock = hkStockInstrumentOf(id);
+    if (stock !== undefined) return { instrumentId: stock, template: 'market:index' };
+    return { instrumentId: `sina:hk:${id}`, template: 'market:quote' };
+  },
+};
+
+/** 美股页的指数 id → 全球页那份快照的 id（标普在两边叫法不同）。 */
+const US_INDEX_WORLD_ID: Readonly<Record<string, string>> = {
+  dji: 'dji',
+  ixic: 'nasdaq',
+  spx: 'sp500',
 };
 
 /** 美股：三大指数 + 科技龙头。 */
@@ -58,10 +85,17 @@ export const US_QUOTE_CONFIG: QuotePageConfig = {
     { id: 'china', titleKey: 'quotes.group.usChina', ids: ['pdd', 'baba', 'jd', 'nio', 'bidu'] },
   ],
   noteKey: 'quotes.note.us',
-  instrumentOf: (id) => `sina:us:${id}`,
+  targetOf: (id) => {
+    // 美股页的指数 id 是 `dji/ixic/spx`，全球页那份快照里标普叫 `sp500`。
+    const index = worldIndexTargetOf(US_INDEX_WORLD_ID[id] ?? id);
+    if (index.template === 'market:index') return index;
+    const stock = usStockInstrumentOf(id);
+    if (stock !== undefined) return { instrumentId: stock, template: 'market:index' };
+    return { instrumentId: `sina:us:${id}`, template: 'market:quote' };
+  },
 };
 
-/** 期货：国内商品主连 + 外盘。 */
+/** 期货：国内商品主连 + 外盘（K 线走 sina.futures）。 */
 export const FUTURES_QUOTE_CONFIG: QuotePageConfig = {
   datasetId: 'sina:futures',
   groups: [
@@ -71,10 +105,10 @@ export const FUTURES_QUOTE_CONFIG: QuotePageConfig = {
     { id: 'overseas', titleKey: 'quotes.group.futuresOverseas', ids: ['gc', 'si', 'cl', 'oil'] },
   ],
   noteKey: 'quotes.note.futures',
-  instrumentOf: (id) => `sina:futures:${id}`,
+  targetOf: (id) => ({ instrumentId: futuresInstrumentOf(id), template: 'market:index' }),
 };
 
-/** 黄金：伦敦金银现货 + 纽约/上海期货。 */
+/** 黄金：伦敦金银现货 + 纽约/上海期货 + 场内基金。 */
 export const GOLD_QUOTE_CONFIG: QuotePageConfig = {
   datasetId: 'sina:metals',
   groups: [
@@ -83,7 +117,12 @@ export const GOLD_QUOTE_CONFIG: QuotePageConfig = {
     { id: 'etf', titleKey: 'quotes.group.metalsEtf', ids: ['518880', '161226'] },
   ],
   noteKey: 'quotes.note.gold',
-  instrumentOf: (id) => `sina:metals:${id}`,
+  targetOf: (id) => {
+    // 两只场内基金不是期货：K 线与持仓走腾讯/东财的 ETF 面，模板也不同。
+    const etf = etfInstrumentOf(id);
+    if (etf !== undefined) return { instrumentId: etf, template: 'market:etf' };
+    return { instrumentId: futuresInstrumentOf(id), template: 'market:index' };
+  },
 };
 
 /**
@@ -121,8 +160,7 @@ export function QuoteTab(props: MarketTabProps & {
                 : {
                   onOpen: (id, quote) => {
                     props.onOpenInstrument?.({
-                      instrumentId: config.instrumentOf(id),
-                      template: 'market:quote',
+                      ...config.targetOf(id),
                       name: t(`quote.${id}` as DictKey),
                       price: quote.price,
                       changePct: quote.changePct,

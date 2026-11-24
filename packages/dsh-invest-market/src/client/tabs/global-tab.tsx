@@ -1,26 +1,29 @@
 /**
- * 全球分类页：全球指数（按三个区域）+ 股指期货 + 要闻 + 快讯。
+ * 全球分类页：全球指数（按三个区域）+ 股指期货 + 外盘异动 + 要闻 + 快讯。
  *
- * 参考图的全球页就是这三块：九格指数、九格股指期货、财经资讯。九格指数的资产表
- * 是 `sina:world-indices`（与首页「全球机会」卡的 `sina:global` 分开：那张卡只画
- * 七个资产，改它会把首页一起改掉）；股指期货走 `sina:futures`（与期货页同一份，
- * 只是这里只取指数那八条）。
- *
- * 异动外盘股票需要美股全市场榜单（FMP / 长桥），现在没有，页脚说清而不是编一条。
+ * 参考图的全球页就是前三块：九格指数、八格股指期货、财经资讯；外盘异动是
+ * 后来补的 —— 原来页脚写着「需要 FMP / 长桥」，而东财的港美涨跌榜早就装在这套
+ * 里了（美股/港股页一直在用），这里接同一份 dataset，不再让全球页只有指数。
  *
  * @module dsh-invest-market/client/tabs/global-tab
  */
 
 import type { ReactNode } from 'react';
-import { FLASH_PARAMS, HEADLINES_PARAMS } from '../dataset-params.ts';
+import {
+  FLASH_PARAMS,
+  HEADLINES_PARAMS,
+  HK_MOVERS_PARAMS,
+  US_MOVERS_PARAMS,
+} from '../dataset-params.ts';
 import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { useModulePrefs } from '../module-prefs.ts';
-import { TENCENT_GLOBAL_INDEX } from '../instrument-link.ts';
+import { futuresInstrumentOf, worldIndexTargetOf } from '../instrument-link.ts';
 import { ModuleSlot } from '../components/module-slot.tsx';
 import type { DictKey } from '../i18n.ts';
 import type { NewsPayload, OverseasPayload } from '../market-data.ts';
 import type { MarketTabProps } from '../types.ts';
 import { QuoteBoard, type QuoteBoardGroup } from '../components/modules/quote-board.tsx';
+import { OverseasMoversBoard } from '../components/modules/overseas-movers.tsx';
 import { NewsList } from '../components/modules/news.tsx';
 import {
   Card,
@@ -97,10 +100,8 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
                 ? {}
                 : {
                   onOpen: (id, quote) => {
-                    const indexCode = TENCENT_GLOBAL_INDEX[id];
                     open({
-                      instrumentId: indexCode === undefined ? `sina:world-indices:${id}` : `tencent.index:${indexCode}`,
-                      template: indexCode === undefined ? 'market:quote' : 'market:index',
+                      ...worldIndexTargetOf(id),
                       name: t(`quote.${id}` as DictKey),
                       price: quote.price,
                       changePct: quote.changePct,
@@ -132,8 +133,8 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
                 : {
                   onOpen: (id, quote) => {
                     open({
-                      instrumentId: `sina:futures:${id}`,
-                      template: 'market:quote',
+                      instrumentId: futuresInstrumentOf(id),
+                      template: 'market:index',
                       name: t(`quote.${id}` as DictKey),
                       price: quote.price,
                       changePct: quote.changePct,
@@ -144,6 +145,37 @@ export function GlobalTab(props: MarketTabProps): ReactNode {
           )}
         </SectionBody>
       </Section>
+      </ModuleSlot>
+
+      <ModuleSlot prefs={prefs} id="g.movers">
+        <OverseasMoversBoard
+          datasetId="eastmoney:us-movers"
+          params={US_MOVERS_PARAMS}
+          titleKey="section.usMovers"
+          kind="us-movers"
+          emptyHintKey="movers.usEmpty"
+          data={data}
+          cache={cache}
+          nonce={nonce}
+          localeSource={localeSource}
+          {...(open === undefined ? {} : { onOpenInstrument: open })}
+          instrumentIdOf={(row) => `eastmoney.us.stock:${row.code.toUpperCase()}`}
+          template="market:index"
+        />
+        <OverseasMoversBoard
+          datasetId="eastmoney:hk-movers"
+          params={HK_MOVERS_PARAMS}
+          titleKey="section.hkMovers"
+          kind="hk-movers"
+          emptyHintKey="movers.hkEmpty"
+          data={data}
+          cache={cache}
+          nonce={nonce}
+          localeSource={localeSource}
+          {...(open === undefined ? {} : { onOpenInstrument: open })}
+          instrumentIdOf={(row) => `eastmoney.hk.stock:${row.code}`}
+          template="market:index"
+        />
       </ModuleSlot>
 
       <ModuleSlot prefs={prefs} id="g.news">

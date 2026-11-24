@@ -38,8 +38,7 @@ describe('apply', () => {
   });
 });
 
-describe('apply 场景自荐', () => {
-  it('核心有 provideSceneBinding 时绑定 market:global', () => {
+describe('apply 场景自荐', () => {  it('核心有 provideSceneBinding 时绑定 market:global', () => {
     const bindings: Array<{ scene: string; sceneVersion: number; source: string; plugin: string }> = [];
     const ctx = {
       effect(run: () => (() => void) | void) { run(); },
@@ -58,5 +57,30 @@ describe('apply 场景自荐', () => {
       source: 'sina:global',
       plugin: name,
     }]);
+  });
+});
+
+describe('apply venue 注册', () => {
+  it('核心有 provideVenues 时注册 sina.futures，撤销后清空', () => {
+    const manifests: Array<{ id: string; plugin?: string }> = [];
+    const disposers: Array<() => void> = [];
+    const ctx = {
+      effect(run: () => (() => void) | void) {
+        const dispose = run();
+        disposers.push(typeof dispose === 'function' ? dispose : () => {});
+      },
+      invest: {
+        provideDatasets() { return () => {}; },
+        provideVenues(batch: readonly { id: string; plugin?: string }[]) {
+          manifests.push(...batch);
+          return () => { manifests.splice(0, manifests.length); };
+        },
+      },
+    } as unknown as InvestHostCtx;
+    apply(ctx);
+    expect(manifests.map((one) => one.id)).toEqual(['sina.futures']);
+    expect(manifests[0]?.plugin).toBe(name);
+    for (const dispose of disposers) dispose();
+    expect(manifests).toEqual([]);
   });
 });

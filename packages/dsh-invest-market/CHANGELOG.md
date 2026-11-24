@@ -1,5 +1,32 @@
 # Changelog
 
+## 2026-11-24（把「待接入」的都说成能点的）
+
+- **全球指数九个都有 K 线**：日经/富时/DAX/CAC 改走东财新 venue
+  `eastmoney.world`（`push2his` 的 `100.N225` / `100.FTSE` / `100.GDAXI` /
+  `100.FCHI`），腾讯保留恒生/国企/恒生科技/道指/纳指/标普；详情仍用
+  `market:index`，`market:world-quote` 的「没有可用的 K 线」不再出现。
+- **期货与贵金属有 K 线**：新增 `sina.futures` venue（新浪
+  `InnerFuturesNewService` / `GlobalFuturesService` 的日线，周/月由 provider 聚合）；
+  期货页与全球页的股指期货格点开是图，黄金页的纽约/上海金银也是图，两只场内基金
+  改走 `market:etf`（腾讯画图、东财给持仓）。
+- **可转债有 K 线**：转债行改开 `eastmoney.sh.stock` / `eastmoney.sz.stock` 的
+  `market:bond` 模板（沪 `11xxxx`、深 `12xxxx`），不挂只对正股有意义的研报/股东/
+  资金流 tab。页脚「K 线还没接」删掉。
+- **港美股个股也有 K 线**：新增两个 history-only venue `eastmoney.hk.stock`
+  （`116.<5 位>`）与 `eastmoney.us.stock`（美股按 `105/106/107` 自动探测交易所，命中
+  后缓存）；港股/美股页的指数走腾讯、个股与涨跌榜的行走东财，全部换成
+  `market:index`（报价 + 图）。
+- **全球页接外盘异动**：`eastmoney:us-movers` / `hk-movers` 已经是港股/美股页在用的
+  数据，现在同一段也出现在全球页（模块 `g.movers`，可在行情设置里开关/排序）。
+- **过期文案清理**：期货页脚「中金所国债期货未接」（国债 T/TF/TS/TL 早就在
+  `sina:futures` 里）、黄金「只有纽约金主连」、可转债「还没有 provider 覆盖」、
+  加密货币「K 线仍归 Binance」（点开就是 Binance）全部改写成当前事实；
+  页脚标题从「还差什么」改成「数据说明」。
+- 覆盖度不变：港股/美股/ETF/期货/可转债仍是「部分」（画的是有代表性的那一批），
+  只是不再暗示缺数据源。
+
+
 ## 2026-11-21（指数详情：腾讯 K 线、facts、全球指数）
 
 - A 股指数详情改走腾讯 `tencent.index`（`tencent:sh000001`）：`fqkline` 的日/周/月与

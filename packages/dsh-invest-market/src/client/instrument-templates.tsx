@@ -1,5 +1,5 @@
 /**
- * 行情页自定义详情模板：板块页（有 K 线）与全球资产 quote-only 页（无 K 线）。
+ * 行情页自定义详情模板：板块 / 指数 / 转债（有 K 线）与全球资产 quote-only 页（无 K 线）。
  *
  * 模板只拼核心插槽，不自己取数；tab 与图表仍由核心/各 provider 贡献。
  *
@@ -155,6 +155,20 @@ export function registerMarketTemplates(
       title: 'Index',
       order: 212,
       defaults: { tabs: [] },
+      render: BoardTemplate,
+    }),
+    /*
+     * 可转债：报价 + K 线，不挂任何默认 tab。
+     *
+     * 转债的图表来自东财股票 venue（`1.11xxxx` / `0.12xxxx`），但它的「研报 /
+     * 股东 / 资金流」那些 tab 只对正股有意义；用 `stock` 模板会挂上去，点开全是
+     * 失败卡。所以单独一个模板只画图，缺什么就明确没有。
+     */
+    templates.register({
+      id: 'market:bond',
+      title: 'Bond',
+      order: 214,
+      defaults: { tabs: [], chart: { timeframe: 'D' } },
       render: BoardTemplate,
     }),
     templates.register({

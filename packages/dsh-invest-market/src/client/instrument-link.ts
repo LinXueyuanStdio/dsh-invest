@@ -25,8 +25,8 @@ export const GLOBAL_INDEX_TICKER: Partial<Record<GlobalAssetId, string>> = {
 /**
  * 全球指数 → 腾讯指数代码（`tencent.index` venue）。
  *
- * 只映射腾讯 fqkline 实测有 K 线的六个指数；日经/富时/DAX/CAC 没有可用的
- * 指数 K 线，仍走 Sina 的 quote-only 页（宁可没有图，也不画一条空图）。
+ * 腾讯 fqkline 实测有 K 线的六个指数；日经/富时/DAX/CAC 没有，改走东财的
+ * `eastmoney.world`（`100.<CODE>`），两组合起来九个都有图。
  */
 export const TENCENT_GLOBAL_INDEX: Readonly<Record<string, string>> = {
   hsi: 'hkHSI',
@@ -37,17 +37,50 @@ export const TENCENT_GLOBAL_INDEX: Readonly<Record<string, string>> = {
   dji: 'usDJI',
 };
 
+/**
+ * 全球指数 → 东财 `100.` 代码（腾讯没有的那四个）。
+ *
+ * 代码是东财自己的写法，不是行情快照里的 id：`dax` 对应 `GDAXI`、`cac` 对应
+ * `FCHI`。写错不会报「找不到」——`push2his` 会回 `data: null`，图上是空白。
+ */
+export const EASTMONEY_WORLD_INDEX: Readonly<Record<string, string>> = {
+  nikkei: 'N225',
+  ftse: 'FTSE',
+  dax: 'GDAXI',
+  cac: 'FCHI',
+};
+
 /** 腾讯指数代码 → 全球指数 id（TENCENT_GLOBAL_INDEX 的反表）。 */
 const GLOBAL_INDEX_OF_TENCENT: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries(TENCENT_GLOBAL_INDEX).map(([id, code]) => [code.toUpperCase(), id]),
 );
 
+/** 东财全球指数代码 → 全球指数 id（EASTMONEY_WORLD_INDEX 的反表）。 */
+const GLOBAL_INDEX_OF_EASTMONEY: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(EASTMONEY_WORLD_INDEX).map(([id, code]) => [code.toUpperCase(), id]),
+);
+
+/**
+ * 全球指数 → 详情 target。
+ *
+ * 三个来源：腾讯有图的六个、东财有图的四个、以及只有新浪报价的兜底。
+ * @param id - `sina:world-indices` 的资产 id。
+ * @returns `{ instrumentId, template }`；六+四之外走 quote-only。
+ */
+export function worldIndexTargetOf(id: string): { instrumentId: string; template: string } {
+  const tencent = TENCENT_GLOBAL_INDEX[id];
+  if (tencent !== undefined) return { instrumentId: `tencent.index:${tencent}`, template: 'market:index' };
+  const eastmoney = EASTMONEY_WORLD_INDEX[id];
+  if (eastmoney !== undefined) return { instrumentId: `eastmoney.world:${eastmoney}`, template: 'market:index' };
+  return { instrumentId: `sina:world-indices:${id}`, template: 'market:quote' };
+}
+
 /**
  * 详情 target → 全球指数 id。
  *
- * 认两种写法：`sina:world-indices:<id>`（quote-only 页）与
- * `tencent.index:<CODE>`（有 K 线的指数页）。后者的代码经反表回到 `hsi` 这类 id，
- * 让报价 tab 继续读 `sina:world-indices` 的同一行。
+ * 认三种写法：`sina:world-indices:<id>`（quote-only 页）、`tencent.index:<CODE>`
+ * 与 `eastmoney.world:<CODE>`（有 K 线的指数页）。后两者的代码经反表回到
+ * `hsi` / `nikkei` 这类 id，让报价 tab 继续读 `sina:world-indices` 的同一行。
  * @param instrumentId - `venue:ticker`。
  * @returns 全球指数 id；不是全球指数时 undefined。
  */
@@ -55,9 +88,11 @@ export function worldIndexIdOf(instrumentId: string): string | undefined {
   const text = instrumentId.trim();
   const direct = /^sina:world-indices:([a-z0-9-]+)$/i.exec(text);
   if (direct?.[1] !== undefined) return direct[1];
-  const index = /^tencent\.index:([A-Za-z0-9.]+)$/.exec(text);
-  if (index?.[1] === undefined) return undefined;
-  return GLOBAL_INDEX_OF_TENCENT[index[1].toUpperCase()];
+  const tencent = /^tencent\.index:([A-Za-z0-9.]+)$/.exec(text);
+  if (tencent?.[1] !== undefined) return GLOBAL_INDEX_OF_TENCENT[tencent[1].toUpperCase()];
+  const eastmoney = /^eastmoney\.world:([A-Za-z0-9.]+)$/.exec(text);
+  if (eastmoney?.[1] !== undefined) return GLOBAL_INDEX_OF_EASTMONEY[eastmoney[1].toUpperCase()];
+  return undefined;
 }
 
 /**
@@ -289,4 +324,40 @@ export function optionUnderlyingOf(instrumentId: string): string | undefined {
   const at = text.indexOf(':');
   const ticker = (at >= 0 ? text.slice(at + 1) : text).toUpperCase();
   return /^\d{6}$/.test(ticker) && OPTION_UNDERLYINGS.has(ticker) ? ticker : undefined;
+}
+
+/** 期货 / 贵金属 → `sina.futures` 的标的 id。 */
+export function futuresInstrumentOf(id: string): string {
+  return `sina.futures:${id}`;
+}
+
+/**
+ * 可转债代码 → 东财股票 venue 的标的 id。
+ *
+ * 转债在交易所里就是「股票」那一栏的证券：沪市 `11xxxx`、深市 `12xxxx`。用它
+ * 而不是新造一个 `eastmoney.cb` venue，是因为东财的 stock venue 本来就认这两段
+ * 代码（`segmentsOf('eastmoney.sh.stock')` 含 `11`、深市含 `12`），K 线的 secid
+ * 也正是 `1.<code>` / `0.<code>`。
+ * @param code - 6 位转债代码。
+ * @returns `eastmoney.sh.stock:113050` 一类；不是转债代码时 undefined。
+ */
+export function convertibleInstrumentOf(code: string): string | undefined {
+  if (!/^\d{6}$/.test(code)) return undefined;
+  if (code.startsWith('11')) return `eastmoney.sh.stock:${code}`;
+  if (code.startsWith('12')) return `eastmoney.sz.stock:${code}`;
+  return undefined;
+}
+
+
+/** 港股 5 位代码 → `eastmoney.hk.stock` 的标的 id。 */
+export function hkStockInstrumentOf(id: string): string | undefined {
+  return /^\d{5}$/.test(id) ? `eastmoney.hk.stock:${id}` : undefined;
+}
+
+/** 美股代码 → `eastmoney.us.stock` 的标的 id（统一大写）。 */
+export function usStockInstrumentOf(id: string): string | undefined {
+  const text = id.trim();
+  return /^[A-Za-z][A-Za-z0-9.-]{0,9}$/.test(text)
+    ? `eastmoney.us.stock:${text.toUpperCase()}`
+    : undefined;
 }

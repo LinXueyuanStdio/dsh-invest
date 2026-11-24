@@ -2,8 +2,9 @@
  * 可转债分类页：成交额 / 涨幅 / 跌幅三张榜单。
  *
  * 新浪的转债列表在同一张表上换 `sort`/`asc` 就能给出三种口径，所以页面用同一
- * dataset 的三次订阅，而不是三条 dataset。点一行只有报价详情 —— 转债还没有
- * provider 提供 K 线，页脚把这件事说清。
+ * dataset 的三次订阅，而不是三条 dataset。点一行进整页详情：K 线走东财的股票
+ * venue（沪市 `11xxxx` / 深市 `12xxxx` 在它的代码段里），模板 `market:bond`
+ * 只画报价 + 图，不挂个股的研报/股东/资金流 tab（转债没有那些面）。
  *
  * @module dsh-invest-market/client/tabs/convertible-tab
  */
@@ -19,6 +20,7 @@ import {
 } from '../dataset-params.ts';
 import { formatAmount, formatPct, toneOf } from '../format.ts';
 import type { Translate } from '../i18n.ts';
+import { convertibleInstrumentOf } from '../instrument-link.ts';
 import type { ConvertibleRow, ConvertiblesPayload } from '../market-data.ts';
 import type { MarketTabProps, OpenInstrumentTarget } from '../types.ts';
 import {
@@ -61,9 +63,11 @@ function ConvertibleRows(props: {
             : {
               openLabel: t('instrument.open', { name: row.name }),
               onOpen: () => {
+                const instrumentId = convertibleInstrumentOf(row.code);
+                if (instrumentId === undefined) return;
                 onOpenInstrument({
-                  instrumentId: `sina:cb:${row.code}`,
-                  template: 'market:quote',
+                  instrumentId,
+                  template: 'market:bond',
                   name: row.name,
                   price: row.price,
                   changePct: row.changePct,

@@ -2,11 +2,13 @@
 
 把**行情页**挂进核心 `dsh-invest` 的导航组（一级页面）：页头 + 粘滞分类条 + 十个分类
 页（全球 / A 股 / 港股 / 美股 / 加密货币 / ETF / 期货 / 黄金 / 可转债 / 全部分类），
-左右滑动或点分类切换。全球页是九格指数（亚太 / 欧非中东 / 美洲）、八格股指期货与
-财经资讯；**详情页**：A 股指数用腾讯指数 venue（`tencent.index`，K 线稳定）；港股/美股六个指数
-（恒生/国企/恒生科技/道指/纳指/标普）也有 K 线，日经/富时/DAX/CAC 仍只有报价；ETF 用
-腾讯 venue + `market:etf` 模板（行情页自己的 ETF hero 与持仓 tab；核心 tab 只留
-news/profile）。指数页与个股页共用
+左右滑动或点分类切换。全球页是九格指数（亚太 / 欧非中东 / 美洲）、八格股指期货、
+港美异动与财经资讯；**详情页**：A 股指数用腾讯指数 venue（`tencent.index`，K 线稳定）；
+恒生/国企/恒生科技/道指/纳指/标普同样走腾讯，日经/富时/DAX/CAC 走东财的
+`eastmoney.world`，九个指数都有 K 线；港美股个股走东财的 `eastmoney.hk.stock` /
+`eastmoney.us.stock`，期货与贵金属走 `sina.futures`，可转债走东财股票 venue，
+点开也都是图；ETF 用腾讯 venue + `market:etf` 模板（行情页自己的 ETF hero
+与持仓 tab；核心 tab 只留 news/profile）。指数页与个股页共用
 同一套 StandardLayout（header / 价格 / facts / 图表 / tabs），指数 facts 由
 `tencent:index-quotes` 补上今开/最高/最低/昨收/成交额。
 
@@ -15,7 +17,7 @@ news/profile）。指数页与个股页共用
 （`dsh-invest-market:modules:v1`），刷新后仍生效。
 
 A 股页内分「大盘 / 板块 / 个股」三段（指数含分时、脉搏、资金、涨停、排行、
-热点）；港股/美股是分组报价板 + 涨跌榜，期货/黄金是分组报价板；ETF 是一张行情板
+热点）；港股/美股是分组报价板 + 涨跌榜（指数与个股点开都有 K 线），期货/黄金是分组报价板（同样有 K 线）；ETF 是一张行情板
 （读数带 + 成交额/涨幅/跌幅切换，宽栏并排），可转债画三张榜，加密货币是总览 +
 四张榜单，点一行打开 Binance 详情（有 K 线）。配了理杏仁
 Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息率 + 十年分位），ETF 页多
@@ -63,6 +65,10 @@ Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息�
 | 指数估值（A 股 / 港股 / 美股，需 Token） | `lixinger:index-fundamental` | `dsh-invest-provider-lixinger` |
 | ETF 概况（类型 / 成立 / 最新净值，需 Token） | `lixinger:fund-profile` / `fund-net-value` | `dsh-invest-provider-lixinger` |
 | 指数 K 线（A 股 / 港股 / 美股指数） | venue `tencent.index` | `dsh-invest-provider-tencent-finance` |
+| 指数 K 线（日经 / 富时 / DAX / CAC） | venue `eastmoney.world` | `dsh-invest-provider-eastmoney` |
+| 期货 / 贵金属 K 线（中金所、商品主连、外盘） | venue `sina.futures` | `dsh-invest-provider-sina` |
+| 可转债 K 线 | venue `eastmoney.sh.stock` / `eastmoney.sz.stock` | `dsh-invest-provider-eastmoney` |
+| 港美股个股 K 线 | venue `eastmoney.hk.stock` / `eastmoney.us.stock` | `dsh-invest-provider-eastmoney` |
 | 港股 / 美股涨跌榜 | `eastmoney:hk-movers` / `us-movers` | `dsh-invest-provider-eastmoney` |
 
 没装某个 provider 时，对应分区显示可重试的失败说明（不会永远转圈）；页面其余
@@ -84,8 +90,8 @@ Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息�
 
 十个分类的覆盖度**按现有 provider 如实标注**：全球、A 股、黄金（伦敦/纽约/上海金银）
 与加密货币（市值前 12）是完整面板；港股、美股、期货、ETF、可转债是部分覆盖 ——
-页面画有代表性的那一批，并在页脚说清还差什么（长桥凭据 / FMP Key / 中金所列序 /
-全量目录）。没有数据源时不画 0、不报错、不转圈，只给缺口说明。
+页面画有代表性的那一批，并在页脚说清数据来自哪里、装什么能扩到全市场（长桥凭据 /
+FMP Key / 全量目录）。没有数据源时不画 0、不报错、不转圈，只给缺口说明。
 
 分区内部仍然**按自己的内容排版**，不共用一张「标题 + 灰盒子」：
 
@@ -166,7 +172,15 @@ Token 时，A 股/港股/美股页会多一段「指数估值」（PE/PB/股息�
   `fmp:` 打开（FMP 暂无批量报价，只画权重）；与成分股共用同一份名单。
 - **个股榜的行** → `template: 'stock'`，`tencent:<ticker>`。
 - **板块热点** → `template: 'market:board'`（K 线 + 成员），`eastmoney.board:<BKxxxx>`。
-- **全球资产** → 指数走 `template: 'index'`；其余走 `template: 'market:quote'`
+- **全球指数** → 腾讯有 K 线的六个走 `tencent.index:<CODE>`，日经/富时/DAX/CAC 走
+  `eastmoney.world:<CODE>`；两者都是 `market:index` 模板（报价 + 图）。
+- **港美股** → 指数同样是 `tencent.index`（`hkHSI` / `usINX` 等），个股与涨跌榜的行走
+  `eastmoney.hk.stock:<5 位>` / `eastmoney.us.stock:<TICKER>`；都是 `market:index`。
+- **期货 / 贵金属** → `template: 'market:index'`，venue `sina.futures:<id>`；周/月线由
+  provider 从日线聚合。黄金页的两只场内基金仍走 `market:etf`（腾讯画图、东财给持仓）。
+- **可转债** → `template: 'market:bond'`，venue `eastmoney.sh.stock` / `eastmoney.sz.stock`；
+  不挂研报/股东/资金流 tab（那些面只对正股有意义）。
+- **全球资产**（首页的 `sina-global:` 七资产）→ `template: 'market:quote'`
   （只有报价，没有 K 线；报价 tab 画关键数字 + 日内区间）。
 - 沪深指数的核心 tab（资讯/简况/公告/盘口）在**这个插件提供成分股时**被 tab filter 藏掉：
   东财/巨潮的 `accepts` 会把 `sh000001` 当成个股 `000001`，不藏会画成平安银行。

@@ -3,7 +3,7 @@
  *
  * 报价板（`QuoteTab`）与估值（`IndexValuationPanel`）各自订阅、各自收数据态：
  * 估值日频、报价十秒级，不该被同一条错误拖垮；没配 Token 时估值面板整段隐藏，
- * 报价页看起来与之前一致。
+ * 报价页看起来与之前一致。涨跌榜的行同样点开有 K 线（东财港美股 venue）。
  *
  * @module dsh-invest-market/client/tabs/market-pages
  */
@@ -72,6 +72,7 @@ function QuoteWithValuations(props: {
         localeSource={page.localeSource}
         {...(page.onOpenInstrument === undefined ? {} : { onOpenInstrument: page.onOpenInstrument })}
         instrumentIdOf={movers.instrumentIdOf}
+        template="market:index"
       />
       </ModuleSlot>
       <ModuleSlot prefs={prefs} id={valuationId}>
@@ -107,7 +108,7 @@ export function HkTab(props: MarketTabProps): ReactNode {
         titleKey: 'section.hkMovers',
         kind: 'hk-movers',
         emptyHintKey: 'movers.hkEmpty',
-        instrumentIdOf: (row) => `eastmoney:hk:${row.code}`,
+        instrumentIdOf: (row) => `eastmoney.hk.stock:${row.code}`,
       }}
     />
   );
@@ -131,7 +132,7 @@ export function UsTab(props: MarketTabProps): ReactNode {
         titleKey: 'section.usMovers',
         kind: 'us-movers',
         emptyHintKey: 'movers.usEmpty',
-        instrumentIdOf: (row) => `eastmoney:us:${row.code}`,
+        instrumentIdOf: (row) => `eastmoney.us.stock:${row.code.toUpperCase()}`,
       }}
     />
   );

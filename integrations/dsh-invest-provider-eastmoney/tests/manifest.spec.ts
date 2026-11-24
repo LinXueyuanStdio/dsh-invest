@@ -16,16 +16,29 @@ describe('manifests', () => {
       expect(manifest.markets.map((m) => m.family)).toEqual([venue.marketType]);
     }
     const extra = manifests.filter((m) => !VENUES.some((v) => v.id === m.id));
-    expect(extra.map((m) => m.id)).toEqual(['eastmoney.index', 'eastmoney.board']);
+    expect(extra.map((m) => m.id)).toEqual([
+      'eastmoney.index', 'eastmoney.board', 'eastmoney.world',
+      'eastmoney.hk.stock', 'eastmoney.us.stock',
+    ]);
     for (const manifest of extra) {
-      expect(manifest.assetClass).toBe('index');
       expect(manifest.facets.history).toBeDefined();
       expect(manifest.facets.catalog).toBeUndefined();
+    }
+    for (const manifest of extra.filter((m) => m.id.startsWith('eastmoney.') && !/hk|us/.test(m.id))) {
+      expect(manifest.assetClass).toBe('index');
+    }
+    // 港美股是个股：assetClass 是 equity，时钟各自的市场时段。
+    for (const manifest of extra.filter((m) => /eastmoney\.(hk|us)\.stock/.test(m.id))) {
+      expect(manifest.assetClass).toBe('equity');
+      expect(manifest.markets[0]?.clock?.timezone).toBe(
+        manifest.id === 'eastmoney.hk.stock' ? 'Asia/Hong_Kong' : 'America/New_York',
+      );
     }
     // 指数/板块复用 stock 市场轴，但代码形态不同：不能用股票 matcher，
     // 否则上证 000001 / 板块 BK0475 都会被判成「不属于该 venue」。
     const index = extra.find((m) => m.id === 'eastmoney.index')!;
     const board = extra.find((m) => m.id === 'eastmoney.board')!;
+    const world = extra.find((m) => m.id === 'eastmoney.world')!;
     const matcher = (m: typeof index) =>
       (m.markets[0]?.symbols as { matches?: (ticker: string) => boolean }).matches!;
     expect(matcher(index)('000001')).toBe(true);
@@ -33,6 +46,18 @@ describe('manifests', () => {
     expect(matcher(index)('BK0475')).toBe(false);
     expect(matcher(board)('BK0475')).toBe(true);
     expect(matcher(board)('000001')).toBe(false);
+    // 全球指数是字母代码；沪深 6 位与板块代码都不该落进来（反之亦然）。
+    expect(matcher(world)('N225')).toBe(true);
+    expect(matcher(world)('GDAXI')).toBe(true);
+    expect(matcher(world)('000001')).toBe(false);
+    expect(matcher(world)('BK0475')).toBe(false);
+
+    const hk = extra.find((m) => m.id === 'eastmoney.hk.stock')!;
+    const us = extra.find((m) => m.id === 'eastmoney.us.stock')!;
+    expect(matcher(hk)('00700')).toBe(true);
+    expect(matcher(hk)('AAPL')).toBe(false);
+    expect(matcher(us)('AAPL')).toBe(true);
+    expect(matcher(us)('00700')).toBe(false);
   });
 
   it('detail 只挂一份（股票侧），避免合并式 profile 读三遍', () => {

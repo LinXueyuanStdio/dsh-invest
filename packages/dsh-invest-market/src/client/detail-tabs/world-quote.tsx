@@ -2,9 +2,9 @@
  * 全球指数的报价 tab：读 `sina:world-indices` 的快照，K 线由详情模板提供。
  *
  * 与 `sina-global` 的 7 资产不同，这个数据集是行情页「全球」区的九个指数
- * （恒生/国企/日经/富时/DAX/CAC/道指/纳指/标普）。腾讯能画 K 线的六个指数
- * 走 `market:index` 模板（图和报价都有）；日经/富时/DAX/CAC 仍走 quote-only，
- * 这里明确说「没有可用的 K 线」，不留一片空白。
+ * （恒生/国企/日经/富时/DAX/CAC/道指/纳指/标普）。九个指数现在都有 K 线
+ * （腾讯六个 + 东财 `eastmoney.world` 四个），走 `market:index` 模板；
+ * `hasChart` 仍保留，给将来某个只有报价的指数兜底，不留一片空白。
  *
  * @module dsh-invest-market/client/detail-tabs/world-quote
  */

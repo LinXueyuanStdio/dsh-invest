@@ -8,6 +8,16 @@
 dataset:  sina:global   （上证 / 恒生 / 纳指 / 韩综 / 日经 / 布伦特 / 纽约金）
 ```
 
+另有一个 K 线 venue（不是 dataset）：
+
+```text
+venue:    sina.futures   （期货 / 贵金属的日线；id 与 sina:futures / sina:metals 的资产 id 一致）
+```
+
+它只提供 `history` 切面：中金所与国内商品走 `InnerFuturesNewService.getDailyKLine`，
+外盘走 `GlobalFuturesService.getGlobalFuturesDailyKLine`；上游只有日线，周/月由本包
+从日线聚合。行情页的期货/黄金详情靠它画图，快照仍走 dataset。
+
 卸掉它，依赖它的卡片显示 `dataset-missing`，其它界面不受影响。
 
 首页的「全球机会」卡（`tencent:global`，组件在 `dsh-invest-provider-tencent-finance`
@@ -16,7 +26,10 @@ dataset:  sina:global   （上证 / 恒生 / 纳指 / 韩综 / 日经 / 布伦�
 
 ## 它接什么、不接什么
 
-**接**：`hq.sinajs.cn` 的 `list=` 批量报价 —— 只读**数值字段**与行情时间。
+**接**：`hq.sinajs.cn` 的 `list=` 批量报价 —— 只读**数值字段**与行情时间；
+另外两条期货日线端点（`stock2.finance.sina.com.cn/futures/api/jsonp.php` 的
+`InnerFuturesNewService` / `GlobalFuturesService`）—— 只给 `sina.futures` 的
+history 切面用，不进 dataset。
 
 **不接**：新浪的板块目录、HTML 页面、个股公告页。它们是 GBK，而宿主的出站口
 （`host/feed/index.ts`）把响应体一律按 UTF-8 解码 —— 中文名必然是乱码。数值是

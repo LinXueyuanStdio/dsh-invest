@@ -15,6 +15,7 @@ import { eastmoneyCatalogFacet, eastmoneyHistoryFacet, eastmoneyMarkets } from '
 import { createEastmoneyEtfDriver, LAKE_CALENDAR, lakeMarketTypeOf } from '../host/lake.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL, VENUES } from './descriptor.ts';
 import { eastmoneyIndexManifests } from './index-manifest.ts';
+import { eastmoneyOverseasManifests } from './overseas-manifest.ts';
 
 /**
  * 造东方财富的详情切面。
@@ -82,5 +83,5 @@ export function eastmoneyManifests(): readonly VenueManifest[] {
       execution: eastmoneyExecutionFacet(venue.id, lakeMarketTypeOf(venue.id)),
     },
   }));
-  return [...listed, ...eastmoneyIndexManifests()];
+  return [...listed, ...eastmoneyIndexManifests(), ...eastmoneyOverseasManifests()];
 }

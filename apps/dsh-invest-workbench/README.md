@@ -20,7 +20,7 @@ dsh-invest                 内核(路由 / 数据服务面 / 窗口管理器 / �
 ├─ dsh-invest-provider-ccxt              CCXT 全交易所
 ├─ dsh-invest-provider-polymarket        Polymarket 预测市场(只读)
 ├─ dsh-invest-provider-ths               同花顺人气热榜(发现页 dataset)
-├─ dsh-invest-provider-sina              新浪全球行情快照 + 指数成分回退 + 期权链(dataset)
+├─ dsh-invest-provider-sina              新浪全球行情快照 + 指数成分回退 + 期权链(dataset) + 期货/贵金属 K 线(venue)
 ├─ dsh-invest-provider-cnindex           中证/国证官方指数成分与估值(dataset)
 ├─ dsh-invest-provider-lixinger          理杏仁指数/个股/基金(cn·hk·us)多面 dataset:估值/成分/K 线、财务/分红/股本/质押/公告、净值(需 Token)
 ├─ dsh-invest-provider-tushare          TuShare 沪深京三份 venue:目录 + 日/周/月 K 线(前/后复权) + 估值/财务/资金面 dataset(需 Token)

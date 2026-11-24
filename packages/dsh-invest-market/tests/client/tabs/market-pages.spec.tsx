@@ -4,13 +4,13 @@
  * @module dsh-invest-market/tests/client/tabs/market-pages
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { HkTab, UsTab } from '../../../src/client/tabs/market-pages.tsx';
 import { createLocaleSource } from '../../../src/client/i18n.ts';
 import { createDatasetCacheClient, type DatasetCache } from '../../../src/client/dataset-cache.ts';
 import { CATEGORY_META } from '../../../src/client/category-meta.ts';
-import type { MarketCategory, MarketTabProps } from '../../../src/client/types.ts';
+import type { MarketCategory, MarketTabProps, OpenInstrumentTarget } from '../../../src/client/types.ts';
 import { flush, mount, type Mounted } from '../helpers/kit.ts';
 import { framesData, silentData } from '../helpers/data.ts';
 
@@ -55,6 +55,7 @@ const VALUATION = {
 function mountPage(component: typeof HkTab, options: {
   readonly withValuation?: boolean;
   readonly data?: MarketTabProps['data'];
+  readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
 } = {}): Mounted {
   cache = createDatasetCacheClient({ storage: null, flushMs: 60_000 });
   const props: MarketTabProps = {
@@ -72,6 +73,7 @@ function mountPage(component: typeof HkTab, options: {
     activeId: 'hk',
     categories: CATEGORIES,
     selectTab: () => undefined,
+    ...(options.onOpenInstrument === undefined ? {} : { onOpenInstrument: options.onOpenInstrument }),
   };
   return mount(createElement(component, props));
 }
@@ -104,6 +106,19 @@ describe('港股 / 美股页的估值', () => {
     await flush();
     const section = mounted.query('section[data-section="valuation"]');
     expect(section?.querySelectorAll('.dsh-invest-market-card')).toHaveLength(2);
+  });
+
+  it('涨跌榜的行打开东财港股/美股 K 线详情', async () => {
+    const open = vi.fn();
+    mounted = mountPage(HkTab, { onOpenInstrument: open });
+    await flush();
+    const row = mounted.query('section[data-section="hk-movers"] .dsh-invest-market-row.is-clickable') as HTMLElement | null;
+    expect(row).not.toBeNull();
+    await flush(() => { row?.click(); });
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({
+      instrumentId: 'eastmoney.hk.stock:02800',
+      template: 'market:index',
+    }));
   });
 
   it('加载中不画空段，数据到齐后出现', () => {

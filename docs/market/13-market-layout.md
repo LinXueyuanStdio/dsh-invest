@@ -49,22 +49,28 @@ main.dsh-invest-market-root        ← 唯一纵向滚动容器，container-type
 
 | tab | id | 覆盖 | 页面组件 | 数据源 |
 |---|---|---|---|---|
-| 全球 | `global` | 完整 | `tabs/global-tab.tsx` | `sina:world-indices` + `sina:futures`（股指期货）+ 要闻/快讯 |
+| 全球 | `global` | 完整 | `tabs/global-tab.tsx` | `sina:world-indices` + `sina:futures`（股指期货）+ `eastmoney:us-movers` / `hk-movers`（外盘异动）+ 要闻/快讯 |
 | A 股 | `a-share` | 完整 | `tabs/a-share-tab.tsx` | 三段：大盘（指数/分时/涨跌家数/成交额/估值/资金流）· 板块（热点/热门板块）· 个股（涨停池/排行） |
-| 港股 | `hk` | 部分 | `tabs/market-pages.tsx`（`sina:hk`） | 恒生/国企/恒生科技 + 7 只蓝筹 + 5 只港股科技 + 东财港股涨跌榜；有 Token 时加恒生/恒生科技估值 |
-| 美股 | `us` | 部分 | `tabs/market-pages.tsx`（`sina:us`） | 道指/纳指/标普 500 + 7 只科技龙头 + 5 只中概股 + 东财美股涨跌榜；有 Token 时加标普/纳指估值 |
+| 港股 | `hk` | 部分 | `tabs/market-pages.tsx`（`sina:hk`） | 恒生/国企/恒生科技 + 7 只蓝筹 + 5 只港股科技 + 东财港股涨跌榜；指数走腾讯 K 线、个股走 `eastmoney.hk.stock`；有 Token 时加恒生/恒生科技估值 |
+| 美股 | `us` | 部分 | `tabs/market-pages.tsx`（`sina:us`） | 道指/纳指/标普 500 + 7 只科技龙头 + 5 只中概股 + 东财美股涨跌榜；指数走腾讯 K 线、个股走 `eastmoney.us.stock`（105/106/107 自动探测）；有 Token 时加标普/纳指估值 |
 | 加密货币 | `crypto` | 完整 | `tabs/crypto-tab.tsx` | `coingecko:top-coins` 的 市值 / 成交额 / 24h 涨跌 四榜 + `coingecko:global-stats` 总览；点行开 Binance 详情（K 线） |
 | ETF | `etf` | 部分 | `tabs/etf-tab.tsx` | `eastmoney:etf-quotes` 的 成交额 / 涨幅 / 跌幅 三榜，排成一张行情板（窄栏分段切换、宽栏三列并排）；有 Token 时加「ETF 概况」（理杏仁 fund-profile + 最新净值） |
-| 期货 | `futures` | 部分 | `tabs/quote-tab.tsx`（`sina:futures`） | 股指 8 + 国债 4 + 国内商品主连 8 + 外盘 4 |
+| 期货 | `futures` | 部分 | `tabs/quote-tab.tsx`（`sina:futures`） | 股指 8 + 国债 4 + 国内商品主连 8 + 外盘 4；点格开 `sina.futures:<id>`，日线 + 周/月聚合 |
 | 黄金 | `gold` | 完整 | `tabs/quote-tab.tsx`（`sina:metals`） | 伦敦金银现货 + 纽约金银期货 + 上海金银主连 + 黄金/白银 ETF |
-| 可转债 | `convertible` | 部分 | `tabs/convertible-tab.tsx` | `sina:convertibles` 的 成交额 / 涨幅 / 跌幅 三榜 |
+| 可转债 | `convertible` | 部分 | `tabs/convertible-tab.tsx` | `sina:convertibles` 的 成交额 / 涨幅 / 跌幅 三榜；点行开 `market:bond`（东财股票 venue 的日线） |
 | 全部分类 | `all` | — | `tabs/all-categories-tab.tsx` | 无订阅（索引） |
 
 **覆盖度是诚实度，不是规划**：只有 provider 真的供数才写 `full` / `partial`；
-十个分类现在都有真实数据，`none` 只留给将来的新分类。部分覆盖的页面必须回答
-「覆盖到哪、还差什么」—— 港股/美股点名长桥凭据与 FMP Key，期货点名中金所列序，
-ETF/可转债点名榜单口径；这些说明在页脚（`quotes.note.*` / `etf.note` /
-`convertible.note`），不是一句泛泛的「更多数据待接入」。
+十个分类现在都有真实数据，`none` 只留给将来的新分类。部分覆盖的页面必须在页脚
+回答「数据来自哪里、覆盖到哪」—— 港股/美股点名长桥凭据与 FMP Key，ETF/可转债
+点名榜单口径；这些说明在 `quotes.note.*` / `etf.note` / `convertible.note`，
+不是一句泛泛的「更多数据待接入」。
+
+**K 线不是另一条 dataset**：指数/期货/转债的日线走 venue（`tencent.index` /
+`eastmoney.world` / `sina.futures` / 东财股票 venue），详情页的模板只决定
+「报价 + 图」还是「只有报价」。九个全球指数、港美股指数与个股、期货与贵金属、
+可转债现在都有图；剩下的 quote-only 是首页 `sina-global` 那七条全球资产
+（它们没有对应的个股 venue）。
 
 「多榜」不是多条 dataset：ETF/转债/币都只有一个 dataset id，靠 `sort` 参数订阅多次；
 币的涨跌榜在 provider 里对市值前 100 本地排序（CoinGecko 的 `order` 不认涨跌幅），
@@ -121,9 +127,17 @@ A 股页按参考截图分成**三段**（大盘 / 板块 / 个股），段内�
 - **指数 facts**：指数没有 depth section，核心 facts 行是空的；`market:index-facts`
   用 `tencent:index-quotes` 补今开 / 最高 / 最低 / 昨收 / 成交额。
 - **全球指数**：`tencent.index` 的 `hkHSI` / `hkHSCEI` / `hkHSTECH` / `usINX` /
-  `usIXIC` / `usDJI` 有 K 线，走 `market:index` 模板；`market:world-quote` tab 读
-  `sina:world-indices`，写明「快照来自新浪、K 线来自腾讯」。日经 / 富时 / DAX / CAC
-  没有可用 K 线，仍走 `market:quote` 并明确写「没有可用的 K 线」。
+  `usIXIC` / `usDJI` 有 K 线，走 `market:index` 模板；日经 / 富时 / DAX / CAC 走
+  东财 `eastmoney.world`（`100.N225` / `100.FTSE` / `100.GDAXI` / `100.FCHI`），
+  同样是 `market:index`。`market:world-quote` tab 读 `sina:world-indices`，写明
+  「快照来自新浪、K 线来自腾讯或东财」。
+- **港美股个股**：`eastmoney.hk.stock:<5 位>` 与 `eastmoney.us.stock:<TICKER>`
+  （美股按 `105/106/107` 自动探测交易所）；港股/美股页的个股与涨跌榜都走这两个
+  venue + `market:index`。
+- **期货 / 贵金属**：`sina.futures:<id>`（中金所与国内商品走 Inner，外盘走 Global；
+  周/月由 provider 从日线聚合），`market:index`。
+- **可转债**：`eastmoney.sh.stock` / `eastmoney.sz.stock`（沪 `11xxxx`、深 `12xxxx`），
+  `market:bond`（报价 + 图，不挂正股专属 tab）。
 - **ETF**：`etfInstrumentOf` 折成 `tencent:sh510300` / `tencent:sz159915`（K 线走腾讯），
   模板 `market:etf`；持仓 tab 用 `etfHoldingsOf` 折回东财 ETF dataset，资金流/板块按
   `eastmoneyStockOf`（5/6/9 沪、0/1/2/3 深、4/8 与 92 北）。

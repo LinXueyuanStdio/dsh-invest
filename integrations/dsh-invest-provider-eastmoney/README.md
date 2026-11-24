@@ -32,6 +32,11 @@
 - 标的范围：按「交易所 × 品种」的五个 venue：`eastmoney.sh.etf`（5）、`eastmoney.sh.stock`（6/11）、
   `eastmoney.sz.etf`（15/16/18）、`eastmoney.sz.stock`（0/2/3/12/13）、`eastmoney.bj.stock`（4/8/920）；
   港股、美股、加密不提供，面板会显示空态。
+- 另有五个 history-only venue：`eastmoney.index`（沪深指数，`1.<code>`）、
+  `eastmoney.board`（板块，`90.BKxxxx`）、`eastmoney.world`（海外指数，
+  `100.N225` / `100.FTSE` / `100.GDAXI` / `100.FCHI`）、`eastmoney.hk.stock`
+  （港股个股，`116.<5 位>`）、`eastmoney.us.stock`（美股个股，依次探测
+  `105/106/107.<代码>`）。它们没有目录/快照/详情，只给行情页的详情图供 K 线。
 
 ## 标的 id 与迁移（破坏性）
 

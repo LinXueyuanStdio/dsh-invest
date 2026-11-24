@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- 新增 `sina.futures` venue（只有 `history`）：期货与贵金属的日线。中金所/国内商品走
+  `InnerFuturesNewService.getDailyKLine`，外盘走 `GlobalFuturesService.getGlobalFuturesDailyKLine`；
+  周/月由日线聚合（桶起点、首开末收、极值、量求和）。映射表在 `src/shared/futures.ts`，
+  不含两只场内基金（它们的 K 线归腾讯/东财）。
+
 ## 0.1.0
 
 - 首个版本：注册 dataset `sina:global`（上证 / 恒生 / 纳指 / 韩综 / 日经 / 布伦特 / 纽约金）。
