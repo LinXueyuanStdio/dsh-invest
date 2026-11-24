@@ -166,6 +166,7 @@ import { createDetailPlanner } from './host/mux/kinds/detail.ts';
 import { createExecutorPlanners, EXECUTOR_KIND_INFOS } from './host/mux/kinds/executor.ts';
 import { createQuotesPlanner, QUOTES_KIND_INFO } from './host/mux/kinds/quotes.ts';
 import { muxHealthOf, type MuxHealth } from './host/mux/health.ts';
+import { leaseMux, type MuxBundle } from './host/mux/shared.ts';
 import type { DetailConnect, DetailProviderInfo, DepthSnapshot } from './shared/detail.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
 import { paperLakeSymbolOf } from './host/trading/paper-symbol.ts';
@@ -5001,6 +5002,14 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
          * `mux: 'off'` 是 0.5.x 的回滚闸：不注册这条路，客户端会先退避再 down。
          */
         if (resolveMuxMode((config as ConfigInput | undefined)?.mux) !== 'off') {
+          /*
+           * 整块构造放进 `buildMux`，再由 `leaseMux` 决定用不用它：同一进程里第二次
+           * apply 会**复用**第一份 mux（`host/mux/shared.ts`），否则会出现两套账本
+           * —— 页面连的是 B、`/health.mux` 读的是 A、`shared` 去重失效。
+           */
+          // 收窄要在闭包外做一次：`buildMux` 是延迟调用的，TS 不会把外层的 typeof 收窄带进去。
+          const registerUpgrade = webServer.registerUpgrade;
+          const buildMux = (): MuxBundle => {
           const marketPlanners = createMarketPlanners({ hub: investHub, workspaceOf: workspaceOfSession });
           const privatePlanners = createPrivatePlanners({
             hub: investHub,
@@ -5086,7 +5095,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             warn: (message) => log.warn(`${message}`),
           });
           const muxWs = new WebSocketServer({ noServer: true }) as unknown as UpgradeServerLike;
-          const disposeMux = webServer.registerUpgrade({
+          const disposeMux = registerUpgrade?.call(webServer, {
             path: MUX_PATH,
             handler: createUpgradeHandler({
               channel: {
@@ -5101,7 +5110,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               warn: (message) => log.warn(`${message}`),
             }),
           });
-          if (typeof disposeMux === 'function') disposers.push(disposeMux);
           /*
            * `/health.mux`：mux 自己的账本 + 旧三条通道此刻的客户端数。
            * 旧字段不做兼容层 —— 这一整段是 0.5.0 新增的，没有历史读方。
@@ -5112,7 +5120,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             stream: hubStream.stats().clients,
             detail: detailStreams.stats().clients,
           });
-          muxHealth = () => {
+          const health = (): MuxHealth => {
             const stats = muxServer.stats();
             const shared = muxBroker.stats();
             return muxHealthOf({
@@ -5129,9 +5137,19 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               legacy: legacyNow(),
             });
           };
-          disposers.push(() => muxServer.close());
-          disposers.push(() => { void muxBroker.dispose(); });
-          disposers.push(() => muxWs.close());
+          return {
+            health,
+            close: () => {
+              if (typeof disposeMux === 'function') disposeMux();
+              muxServer.close();
+              void muxBroker.dispose();
+              muxWs.close();
+            },
+          };
+          };
+          const lease = leaseMux(buildMux);
+          muxHealth = lease.mux.health;
+          disposers.push(lease.release);
         } else {
           log.info(`mux 部署闸为 off,${MUX_PATH} 未注册`);
           muxHealth = () => muxHealthOf({

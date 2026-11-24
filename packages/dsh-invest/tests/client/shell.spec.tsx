@@ -13,6 +13,7 @@ import { InvestTab } from '../../src/client/components/invest-tab.tsx';
 import { TAB_ID } from '../../src/client/constants.ts';
 import { DICT_EN } from '../../src/client/i18n.ts';
 import { createLocaleSource } from '../../src/client/locale-source.ts';
+import { installMuxChannelLane } from '../../src/client/mux/lane.ts';
 import {
   declineRequest,
   getApproval,
@@ -209,6 +210,33 @@ describe('mountShell', () => {
     expect(getShell()).toBe(shell);
     expect(FakeSocket.instances).toHaveLength(1);
     expect(lastSocket().url).toBe('ws://localhost:3000/dsh-invest/ws');
+  });
+
+  test('装了 mux lane：通道落在共享 socket 上，不再开 /dsh-invest/ws', () => {
+    /*
+     * W5 的判据是「页面恰好一条 socket」。上面那条覆盖的是**旧宿主**（没有 lane，回退
+     * `/dsh-invest/ws`）；这条覆盖产品路径：lane 在，通道拨号时走 `laneAwareSocketImpl`，
+     * `FakeSocket`（旧实现）一条都不该被创建。
+     */
+    const before = FakeSocket.instances.length;
+    let laneOpened = 0;
+    class LaneSocket {
+      constructor(_url: string) { laneOpened += 1; }
+      addEventListener(): void {}
+      send(): void {}
+      close(): void {}
+    }
+    const release = installMuxChannelLane(LaneSocket as never);
+    try {
+      // 注意：**不注入** `WebSocketImpl` —— 注入了就走注入那条（测试用的假 socket），
+      // 而产品路径是 `laneAwareSocketImpl()`：lane 在就用它。
+      mountShell(new TestCtx());
+      // 通道确实拨号了（一条），但走的是 lane —— 旧实现的 FakeSocket 一条都没多。
+      expect(laneOpened).toBe(1);
+      expect(FakeSocket.instances.length).toBe(before);
+    } finally {
+      release();
+    }
   });
 
   test('显式 url 覆盖默认端点', () => {

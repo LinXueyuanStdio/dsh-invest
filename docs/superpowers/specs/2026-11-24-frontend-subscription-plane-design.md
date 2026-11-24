@@ -304,6 +304,8 @@ readonly project?: (data: unknown, toVersion: number) => unknown
 | **E8** journal 缺口按 seq 续 | 根因已定位：断流后**执行会话页被弹栈退回策略列表**（失败截图证据），订阅随页面卸载 → `logical: 0`。
 这是页面数据态问题（读取失败应留在原地给重试），不在 mux 范围内。本轮顺带修掉空闲日志的 `err/duplicate` 风暴与游标超前 | ❌ 待另一处修 |
 | 首帧 12s 超时进 error（订阅不拆） | `tests/client/dataset-store.spec.ts` 两条用例 | ✅ |
+| 自选/资产不再发 `GET /watchlist/quotes` | 自选由 quotes 订阅接管（`e2e/mux/02`）；
+**资产页从来不走这条链**——它读一元的 `GET /asset`（宿主内部组合），客户端没有 quotes 轮询可收编 | ✅ / N/A |
 | WS 被拦时图表回退到 3s 轮询 | `e2e/mux/03-degrade.spec.ts`（`/router/history` ≥3 且继续增长） | ✅ |
 | 图表 live 尾巴在真页面不订阅（曾 `logical === 0`） | 已修（D-64：端口 key 归一）；`e2e/mux/08-live-diagnose.spec.ts` | ✅ |
 
