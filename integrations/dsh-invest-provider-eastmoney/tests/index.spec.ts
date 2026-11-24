@@ -68,13 +68,13 @@ function start(services: Record<string, unknown> = {}) {
 }
 
 describe('apply', () => {
-  it('用两个动态注入注册行情、二十三个榜单与七张卡片', () => {
+  it('用两个动态注入注册行情、二十三个榜单与十张卡片', () => {
     const host = start();
     expect(host.injections.map((one) => one.deps)).toEqual([['invest'], ['investHomeCards']]);
 
     expect(name).toBe('dsh-invest-provider-eastmoney');
 
-    expect(host.manifests).toHaveLength(7);
+    expect(host.manifests).toHaveLength(10);
     const manifest = host.manifests.find((m) => m.id === 'eastmoney.sh.stock')!;
     expect(manifest.id).toBe('eastmoney.sh.stock');
     expect(Object.keys(manifest.facets).sort()).toEqual(['catalog', 'detail', 'execution', 'history', 'lake']);

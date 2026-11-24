@@ -38,7 +38,14 @@ export const CATEGORY_META: readonly CategoryMeta[] = [
     titleKey: 'category.global',
     summaryKey: 'category.global.summary',
     coverage: 'full',
-    datasets: ['sina:world-indices', 'sina:futures', 'eastmoney:headlines', 'eastmoney:flash'],
+    datasets: [
+      'sina:world-indices',
+      'sina:futures',
+      'eastmoney:us-movers',
+      'eastmoney:hk-movers',
+      'eastmoney:headlines',
+      'eastmoney:flash',
+    ],
   },
   {
     id: 'a-share',

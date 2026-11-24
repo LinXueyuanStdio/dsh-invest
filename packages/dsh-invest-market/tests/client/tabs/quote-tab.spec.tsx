@@ -82,7 +82,7 @@ describe('QuoteTab', () => {
     expect(mounted.text()).toContain(DICT_EN['state.unavailable']);
   });
 
-  it('点一格打开 quote-only 详情（sina:hk:<id>）', async () => {
+  it('点港股个股打开东财港股 K 线详情', async () => {
     const open = vi.fn();
     mounted = mountQuote('hk', HK_QUOTE_CONFIG, { onOpenInstrument: open });
     await flush();
@@ -90,10 +90,23 @@ describe('QuoteTab', () => {
       .find((one) => one.textContent?.includes('Tencent')) as HTMLElement;
     await flush(() => { cell.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'sina:hk:00700',
-      template: 'market:quote',
+      instrumentId: 'eastmoney.hk.stock:00700',
+      template: 'market:index',
       name: 'Tencent',
       price: 344,
+    }));
+  });
+
+  it('点港股指数走腾讯指数模板（有 K 线）', async () => {
+    const open = vi.fn();
+    mounted = mountQuote('hk', HK_QUOTE_CONFIG, { onOpenInstrument: open });
+    await flush();
+    const cell = mounted.queryAll('.dsh-invest-market-quote-item.is-clickable')
+      .find((one) => one.textContent?.includes('Hang Seng')) as HTMLElement;
+    await flush(() => { cell.click(); });
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({
+      instrumentId: 'tencent.index:hkHSI',
+      template: 'market:index',
     }));
   });
 

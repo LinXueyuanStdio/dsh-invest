@@ -1,8 +1,13 @@
 /**
- * 指数/板块的 `push2his` K 线切面。
+ * 指数/板块/全球指数的 `push2his` K 线切面。
  *
  * 市场页的指数卡与板块热点不再走腾讯（当前网络 501 WAF）；`push2his` 的
- * `secid=1.<code>` / `90.<BK>` 实测可用。
+ * `secid=1.<code>` / `90.<BK>` / `100.<CODE>` 实测可用。
+ *
+ * 全球指数（日经 / 富时 / DAX / CAC）与沪深指数是**不同市场号**：东财把海外
+ * 指数放在 `100.` 下，代码是 `N225` / `FTSE` / `GDAXI` / `FCHI` 这类字母串。
+ * 腾讯只有恒生与美股三条，剩下四条以前只能画报价；这里补上同一个 `push2his`
+ * 端点，不引入第二条上游。
  *
  * @module dsh-invest-provider-eastmoney/host/index-history
  */
@@ -11,8 +16,18 @@ import type { Bar, EgressPort, HistoryFacet, HistoryQuery } from 'dsh-invest';
 import { KLINE_BASE, KLINE_UT } from '../shared/descriptor.ts';
 import { parseEastmoneyKline } from './facets.ts';
 
-/** 周期 → 东财 `klt`。只做日/周/月：分钟线对指数/板块没有稳定需求。 */
+/** 三类 K 线共享的周期表。 */
 const KLT: Readonly<Record<string, number>> = { '1d': 101, '1w': 102, '1M': 103 };
+
+/** K 线的种类 → 东财 secid 前缀、代码形状与错误文案。 */
+const KINDS = {
+  index: { secid: '1.', label: '指数', valid: /^\d{6}$/ },
+  board: { secid: '90.', label: '板块', valid: /^BK\d{4}$/ },
+  world: { secid: '100.', label: '全球指数', valid: /^[A-Z][A-Z0-9.]{1,9}$/ },
+} as const;
+
+/** 这条 history 供哪个种类用。 */
+export type EastmoneyHistoryKind = keyof typeof KINDS;
 
 /** 日期戳（东财 `beg/end` 用 `YYYYMMDD`）。 */
 function stampOf(value: number): string {
@@ -37,15 +52,16 @@ function toBar(bar: { time: number; open: number; high: number; low: number; clo
 }
 
 /**
- * 造指数/板块 history。
- * @param kind - `index` 用 `1.`，`board` 用 `90.`。
+ * 造指数/板块/全球指数 history。
+ * @param kind - `index` 用 `1.`，`board` 用 `90.`，`world` 用 `100.`。
  * @param baseUrl - 端点 origin（测试可换）。
  * @returns history 切面。
  */
 export function eastmoneyIndexHistoryFacet(
-  kind: 'index' | 'board',
+  kind: EastmoneyHistoryKind,
   baseUrl: string = KLINE_BASE,
 ): HistoryFacet {
+  const meta = KINDS[kind];
   return {
     caps: {
       markets: ['stock'],
@@ -56,14 +72,13 @@ export function eastmoneyIndexHistoryFacet(
     },
     async fetch(q: HistoryQuery, port: EgressPort) {
       const symbol = q.series.symbol.trim().toUpperCase();
-      const valid = kind === 'index' ? /^\d{6}$/.test(symbol) : /^BK\d{4}$/.test(symbol);
-      if (!valid) throw new Error(`${symbol} 不是合法的${kind === 'index' ? '指数' : '板块'}代码。`);
+      if (!meta.valid.test(symbol)) throw new Error(`${symbol} 不是合法的${meta.label}代码。`);
       const klt = KLT[q.series.timeframe];
       if (klt === undefined) throw new Error(`eastmoney 不支持周期 ${String(q.series.timeframe)}。`);
       const limit = Math.max(1, Math.min(1000, Math.floor(q.limit ?? 1000)));
       const from = q.from ?? 0;
       const to = q.to ?? Date.now();
-      const secid = kind === 'index' ? `1.${symbol}` : `90.${symbol}`;
+      const secid = `${meta.secid}${symbol}`;
       const params = new URLSearchParams({
         secid,
         ut: KLINE_UT,
@@ -77,7 +92,7 @@ export function eastmoneyIndexHistoryFacet(
       });
       const response = await port.fetchJson(`${baseUrl}/api/qt/stock/kline/get?${params.toString()}`);
       if (response.status < 200 || response.status >= 300) {
-        throw new Error(`东方财富${kind === 'index' ? '指数' : '板块'} K 线返回 HTTP ${response.status}。`);
+        throw new Error(`东方财富${meta.label} K 线返回 HTTP ${response.status}。`);
       }
       const inside = parseEastmoneyKline(response.body).filter((bar) => bar.time >= from && bar.time <= to);
       const sliced = inside.length > limit ? inside.slice(inside.length - limit) : inside;

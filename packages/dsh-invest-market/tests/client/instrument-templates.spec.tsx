@@ -86,7 +86,9 @@ describe('market:etf 模板', () => {
     const etf = table.get('market:etf');
     expect(etf).toBeDefined();
     expect(etf?.defaults.tabs).toEqual(['core:news', 'core:profile']);
-    expect([...table.keys()]).toEqual(expect.arrayContaining(['market:board', 'market:quote', 'market:index', 'market:etf']));
+    expect([...table.keys()]).toEqual(expect.arrayContaining(['market:board', 'market:quote', 'market:index', 'market:bond', 'market:etf']));
+    // 转债模板只画报价 + 图，不挂任何默认 tab（研报/股东/资金流只对正股有意义）。
+    expect(table.get('market:bond')?.defaults.tabs).toEqual([]);
   });
 
   it('画基金身份、净值折溢价、当日区间与 facts', async () => {

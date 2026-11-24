@@ -2,8 +2,9 @@
  * 港股 / 美股的涨跌榜（东财 `clist`，港股 `m:116`、美股三个交易所）。
  *
  * 一条 dataset 同时给涨幅与跌幅两张榜（provider 并发两次请求），所以页面上是一段
- * 两卡；哪张失败就只坏那一张。点一行是 quote-only 详情：这些代码没有统一 venue，
- * K 线要么在长桥（港股）要么在 FMP（美股），没有凭据时不该假装有。
+ * 两卡；哪张失败就只坏那一张。点一行打开对应交易所的详情：装了东财时港美个股
+ * 有日线 K 线（`eastmoney.hk.stock` / `eastmoney.us.stock`），没装时只剩报价
+ * hint —— 模板由调用方给，默认 quote-only。
  *
  * @module dsh-invest-market/client/components/modules/overseas-movers
  */
@@ -80,10 +81,12 @@ export function OverseasMoversBoard(props: {
   readonly localeSource: LocaleSource;
   readonly onOpenInstrument?: (target: OpenInstrumentTarget) => void;
   readonly instrumentIdOf: (row: OverseasMoverRow) => string;
+  /** 打开用的详情模板；默认 quote-only，接了 K 线的页面传 `market:index`。 */
+  readonly template?: string;
 }): ReactNode {
   const {
     datasetId, params, titleKey, kind, emptyHintKey, data, cache, nonce, localeSource,
-    onOpenInstrument, instrumentIdOf,
+    onOpenInstrument, instrumentIdOf, template = 'market:quote',
   } = props;
   const state = useDataset<OverseasMoversPayload>(data, datasetId, params, nonce, cache);
   const { t, locale } = useLocale(localeSource);
@@ -93,7 +96,7 @@ export function OverseasMoversBoard(props: {
     : (row: OverseasMoverRow): void => {
       onOpenInstrument({
         instrumentId: instrumentIdOf(row),
-        template: 'market:quote',
+        template,
         name: row.name,
         price: row.price,
         changePct: row.changePct,

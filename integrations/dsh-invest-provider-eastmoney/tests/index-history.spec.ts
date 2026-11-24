@@ -20,9 +20,14 @@ function fakePort(body: unknown) {
 }
 
 function query(symbol: string): HistoryQuery {
+  const venue = symbol.startsWith('BK')
+    ? 'eastmoney.board'
+    : /^[A-Za-z]/.test(symbol)
+      ? 'eastmoney.world'
+      : 'eastmoney.index';
   return {
     series: {
-      venue: symbol.startsWith('BK') ? 'eastmoney.board' : 'eastmoney.index',
+      venue,
       family: 'stock',
       symbol,
       timeframe: '1d',
@@ -51,6 +56,14 @@ describe('eastmoney index/board history', () => {
     const fake = fakePort(BODY);
     await eastmoneyIndexHistoryFacet('board').fetch(query('BK0475'), fake.port);
     expect(fake.urls[0]).toContain('secid=90.BK0475');
+  });
+
+  it('全球指数走 100.<CODE>，小写代码归一成大写', async () => {
+    const fake = fakePort(BODY);
+    await eastmoneyIndexHistoryFacet('world').fetch(query('n225'), fake.port);
+    expect(fake.urls[0]).toContain('secid=100.N225');
+    await expect(eastmoneyIndexHistoryFacet('world').fetch(query('000001'), fakePort(BODY).port))
+      .rejects.toThrow();
   });
 
   it('坏代码抛错，429 分类 rate-limited', async () => {

@@ -69,15 +69,15 @@ describe('ConvertibleTab', () => {
     expect(rows[0]?.querySelector('.dsh-invest-market-secondary')?.textContent).toBe('9.43B');
   });
 
-  it('点一行打开 quote-only 详情（sina:cb:<code>）', async () => {
+  it('点一行打开带 K 线的详情（东财转债 <>）', async () => {
     const open = vi.fn();
     mounted = mountConvertible({ onOpenInstrument: open });
     await flush();
     const row = mounted.query('[data-module="cb-amount"] .dsh-invest-market-row.is-clickable') as HTMLElement | null;
     await flush(() => { row?.click(); });
     expect(open).toHaveBeenCalledWith(expect.objectContaining({
-      instrumentId: 'sina:cb:111012',
-      template: 'market:quote',
+      instrumentId: 'eastmoney.sh.stock:111012',
+      template: 'market:bond',
       name: '福新转债',
     }));
   });
@@ -89,9 +89,9 @@ describe('ConvertibleTab', () => {
     expect(cards.map((one) => one.getAttribute('data-module'))).toEqual(['cb-amount', 'cb-gainers', 'cb-losers']);
   });
 
-  it('页脚说明没有 K 线，不让用户点进去看见空图', async () => {
+  it('页脚说明点开有 K 线（东财日线），不再写「未接」', async () => {
     mounted = mountConvertible();
     await flush();
-    expect(mounted.text()).toContain('charts are not wired yet');
+    expect(mounted.text()).toContain('Eastmoney daily chart');
   });
 });

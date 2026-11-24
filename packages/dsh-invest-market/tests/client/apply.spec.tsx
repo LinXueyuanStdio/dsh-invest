@@ -302,9 +302,9 @@ describe('apply', () => {
     expect(filter.hide({ source: 'core' })).toBe(true);
     expect(filter.hide({ source: 'plugin' })).toBe(false);
 
-    expect(host.registerTemplate).toHaveBeenCalledTimes(4);
+    expect(host.registerTemplate).toHaveBeenCalledTimes(5);
     const templateIds = host.registerTemplate.mock.calls.map((call) => (call[0] as { id: string }).id);
-    expect(templateIds).toEqual(['market:board', 'market:quote', 'market:index', 'market:etf']);
+    expect(templateIds).toEqual(['market:board', 'market:quote', 'market:index', 'market:bond', 'market:etf']);
   });
 
   it('有页面栈时点卡片压进核心页面栈，而不是窗口级浮层', async () => {

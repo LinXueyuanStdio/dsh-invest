@@ -517,7 +517,7 @@ export const MARKET_CSS = `
   line-height: 1.55;
 }
 
-/* 缺口卡里已经有底色，里面的「还差什么」不再叠一层。 */
+/* 缺口卡里已经有底色，里面的数据源说明不再叠一层。 */
 .dsh-invest-market-placeholder .dsh-invest-market-provider-note {
   padding: 0;
   background: transparent;
@@ -1718,7 +1718,7 @@ export const MARKET_CSS = `
   font-variant-numeric: tabular-nums;
 }
 
-/* 数据源说明：ETF 的脚注是一段说明，不再是一张「还差什么」的灰卡。 */
+/* 数据源说明：ETF 的脚注是一段说明，不再是一张缺口灰卡。 */
 .dsh-invest-market-provider-note.is-plain {
   padding: 10px 2px 0;
   border-top: 1px solid var(--market-border);

@@ -117,7 +117,7 @@ describe('AllCategoriesTab', () => {
     const { view } = mountAll({ onRestartGuide });
     mounted = view;
     await flush();
-    expect(view.text()).toContain('What is missing');
+    expect(view.text()).toContain('About the data');
     expect(view.text()).toContain('data-source plugins');
     const action = view.query('.dsh-invest-market-provider-note .dsh-invest-market-empty-card-action') as HTMLElement | null;
     await flush(() => { action?.click(); });
