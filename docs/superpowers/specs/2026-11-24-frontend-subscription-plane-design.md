@@ -293,7 +293,7 @@ readonly project?: (data: unknown, toVersion: number) => unknown
 | 掐网 8s：不白屏、不刷新、单连接、**帧继续涨** | `e2e/mux/04-reconnect.spec.ts`（CDP offline） | ✅ |
 | mux 被拦：页面可用、无未捕获异常、0 条 mux socket、**回退到 3s 轮询** | `e2e/mux/03-degrade.spec.ts` | ✅ |
 | 详情：首屏 HTTP、后续订阅、退订归零 | `e2e/mux/05-detail.spec.ts` | ✅ |
-| 自选 60s 内 0 次 `GET /watchlist/quotes` | `e2e/mux/02-quotes-subscription.spec.ts`（真绿过一次；无 Binance 目录时 skip） | ✅（不稳） |
+| 自选 60s 内 0 次 `GET /watchlist/quotes` | `e2e/mux/02-quotes-subscription.spec.ts`（ticker 用 `BTC/USDT`） | ✅ |
 | 行情页 20 卡 → 物理 1 条 / 逻辑两位数 / 帧在进 | `e2e/mux/09-market-cards.spec.ts` | ✅ |
 | T3 图表 bars 真在推（订阅被 ack、帧持续、周期归一、无轮询） | `e2e/mux/08-live-diagnose.spec.ts` | ✅ |
 | 控制帧不被数据洪峰队头阻塞 | `tests/host/mux/stress.spec.ts`（50×500 帧，req 之前 ≤ 1 tick，零丢帧） | ✅ |
@@ -301,7 +301,9 @@ readonly project?: (data: unknown, toVersion: number) => unknown
 | dataset 多版本：投影、复验、不支持版本、目录投影 | `tests/host/mux/kinds/dataset.spec.ts` + `tests/host/invest/datasets/registry.spec.ts` | ✅ |
 | 终结错误后不复用死上游 | `tests/host/mux/broker.spec.ts`（死句柄重开 / 活句柄复用）+ `executor.spec.ts` | ✅ |
 | **E4** dataset 多版本（`ack.version` 逐版确认、上游只读一次、不支持版本带 `details`） | `tests/host/mux/integration/dataset-versions.spec.ts`：**真客户端 + 真 server** 经内存 socket；载荷形状由 `kinds/dataset.spec.ts` + 真 DatasetHub 钉住 | ✅（不做浏览器版：那要给假 dataset 造一块产品 UI） |
-| **E7** 切标宽限内命中 `last` | 需要不 reload 的切票路径 | 待补 |
+| **E7** 切标不刷新页面 | `e2e/mux/10-detail-grace.spec.ts`：标的 picker 切 A→B→A，socket 恒 1、`logical ≥ 1`、帧继续。
+`replay` 帧在这条路径上不出现（面板切标时旧订阅仍活），补发语义由 `broker.spec.ts` 单测把住 | ✅ |
+| **E6** 自选 60s 内 0 次报价请求 | `e2e/mux/02-quotes-subscription.spec.ts`（目录可用：ticker 是 `BTC/USDT`） | ✅ |
 | **E8** journal 缺口按 seq 续 | `e2e/mux/07-journal-gap.spec.ts` 真页面绿：断流前 `logical≥1`、恢复后 `logical: 2`、`frame` 继续、只加载一次文档、无未捕获异常。
 （先前"页面被弹栈"的结论作废：是**测试自己在按 Escape**，而 `PageStackView` 的全局 Esc 就是 `pages.back()`。）顺带修掉空闲日志的 `err/duplicate` 风暴与游标超前 | ✅ |
 | 页面隐藏 → 宿主停投递、恢复补 `replay`（§18） | `tests/host/mux/server.spec.ts` + `client.spec.ts` + `wire.spec.ts`（D-65） | ✅ |
