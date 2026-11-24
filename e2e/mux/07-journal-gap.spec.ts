@@ -37,7 +37,7 @@ async function ensureStrategyPage(page: import('@playwright/test').Page): Promis
     if (await list.isVisible().catch(() => false)) return;
     await passStartupGates(page);
     await dismissOnboarding(page).catch(() => {});
-    await page.keyboard.press('Escape').catch(() => {});
+    // 不按 Escape：`PageStackView` 有全局 Esc → `pages.back()`，按一下就会把页退掉。
     const nav = page.locator('.dsh-invest-nav-item[data-nav-id="strategy"]');
     if (await nav.isVisible().catch(() => false)) {
       await nav.click({ timeout: 2_000 }).catch(() => {});
@@ -105,6 +105,27 @@ test.describe('US-MUX-7 执行会话断流续读', () => {
         }
       }
       Object.defineProperty(window, 'WebSocket', { value: Traced, configurable: true });
+      // 整页栈的在场情况 + 会话键的变化：用来判断「页面是被谁关掉的」。
+      let lastStack = -1;
+      const sample = (): void => {
+        const depth = document.querySelectorAll('[data-dsh-invest-page-stack]').length;
+        if (depth === lastStack) return;
+        lastStack = depth;
+        scope.__muxEvents!.push(`${String(Math.round(performance.now()))} stack=${String(depth)}`);
+      };
+      const start = (): void => {
+        sample();
+        new MutationObserver(sample).observe(document.documentElement, { childList: true, subtree: true });
+      };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+      else start();
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function patched(key: string, value: string) {
+        if (key.startsWith('dsh-invest:session-workspace:')) {
+          scope.__muxEvents!.push(`${String(Math.round(performance.now()))} session=${value.slice(0, 12)}`);
+        }
+        return setItem.call(this, key, value);
+      };
     });
     const pageErrors: string[] = [];
     page.on('pageerror', (error) => { pageErrors.push(error.message); });
@@ -175,6 +196,9 @@ test.describe('US-MUX-7 执行会话断流续读', () => {
     await page.getByTestId(`session-open-${seeded.executorSessionId}`).click({ timeout: 20_000 });
     await expect(page.locator('[data-dsh-invest-page-stack]')).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('[data-executor-session-page]')).toBeVisible({ timeout: 30_000 });
+    // 先确认它**站得住**（不再几秒后被弹掉），再谈断流。
+    await page.waitForTimeout(6_000);
+    await expect(page.locator('[data-dsh-invest-page-stack]')).toHaveCount(1);
 
     // 会话页开着：mux 上有订阅（exec-view + exec-journal）。
     await expect.poll(() => logical(page), { timeout: 60_000 }).toBeGreaterThanOrEqual(1);

@@ -301,8 +301,8 @@ readonly project?: (data: unknown, toVersion: number) => unknown
 | 终结错误后不复用死上游 | `tests/host/mux/broker.spec.ts`（死句柄重开 / 活句柄复用）+ `executor.spec.ts` | ✅ |
 | **E4** dataset 多版本**真页面** | 需要带 `versions` 的 fixture provider | 待补 |
 | **E7** 切标宽限内命中 `last` | 需要不 reload 的切票路径 | 待补 |
-| **E8** journal 缺口按 seq 续 | 根因已定位：断流后**执行会话页被弹栈退回策略列表**（失败截图证据），订阅随页面卸载 → `logical: 0`。
-这是页面数据态问题（读取失败应留在原地给重试），不在 mux 范围内。本轮顺带修掉空闲日志的 `err/duplicate` 风暴与游标超前 | ❌ 待另一处修 |
+| **E8** journal 缺口按 seq 续 | `e2e/mux/07-journal-gap.spec.ts` 真页面绿：断流前 `logical≥1`、恢复后 `logical: 2`、`frame` 继续、只加载一次文档、无未捕获异常。
+（先前"页面被弹栈"的结论作废：是**测试自己在按 Escape**，而 `PageStackView` 的全局 Esc 就是 `pages.back()`。）顺带修掉空闲日志的 `err/duplicate` 风暴与游标超前 | ✅ |
 | 首帧 12s 超时进 error（订阅不拆） | `tests/client/dataset-store.spec.ts` 两条用例 | ✅ |
 | 自选/资产不再发 `GET /watchlist/quotes` | 自选由 quotes 订阅接管（`e2e/mux/02`）；
 **资产页从来不走这条链**——它读一元的 `GET /asset`（宿主内部组合），客户端没有 quotes 轮询可收编 | ✅ / N/A |
