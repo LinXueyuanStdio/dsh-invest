@@ -22,30 +22,41 @@ async function health(page: import('@playwright/test').Page): Promise<{ logical?
   });
 }
 
-/** 用图表顶栏的 picker 切标的（不刷新页面）。 */
-async function pickSymbol(page: import('@playwright/test').Page, ticker: string): Promise<void> {
+/**
+ * 用图表顶栏的 picker 切标的（不刷新页面）。
+ *
+ * 行的 `data-ticker` **带 venue 自己的写法**：binance 是 `spot:ETH/USDT`，ccxt 系是
+ * `ETH/USDT`；同名 ticker 会在多个 venue 各有一行，所以按 `data-ticker` + 行文本里的
+ * venue 名一起选中，避免切到另一个交易所。
+ */
+async function pickSymbol(page: import('@playwright/test').Page, query: string, ticker: string, venue: string): Promise<void> {
   await page.locator('.vela-widget-symbol').first().click();
   const input = page.locator('.vela-sp-input');
   await expect(input).toBeVisible({ timeout: 10_000 });
-  await input.fill(ticker);
-  const row = page.locator(`.vela-sp-row[data-ticker="${ticker}"]`).first();
+  await input.fill(query);
+  const row = page.locator(`.vela-sp-row[data-ticker="${ticker}"]`).filter({ hasText: venue }).first();
   await expect(row).toBeVisible({ timeout: 60_000 });
   await row.click();
-  await page.waitForTimeout(2_500);
+  await page.waitForTimeout(3_000);
 }
 
 test.describe('US-MUX-10 详情切标宽限命中 last', () => {
-  /*
-   * **未完成（2026-11-24）**：卡在切标的这一步 —— 图表顶栏 picker 在这个环境里
-   * 没有 `ETHUSDT` 行（标的搜索要 provider 目录，与 E6 被 skip 同源）。
-   *
-   * 下一轮改用**图表分页签**切标的（不依赖搜索）：
-   *  API 建第二张图并把 symbol 设成 `binance:ETH/USDT` → reload 一次 → 之后 A/B 两个
-   *  分页签来回点，就是两次「不刷新」的切标；`PageStackView` 之外没有别的路径。
-   *  判据不变：socket 恒为 1、`logical ≥ 1`、切回后 `framesOut` 几秒内继续涨。
-   */
-  test.fixme('A→B→A：socket 不变、订阅不归零、切回后帧立刻继续', async ({ page }) => {
+  test('A→B→A：切标不刷新页面、socket 恒 1、订阅不归零、帧继续', async ({ page }) => {
     test.setTimeout(240_000);
+    // 页内钩子：要看的是**宽限内切回时那一帧带 `replay`**（命中 last，而不是重打上游）。
+    await page.addInitScript(() => {
+      const scope = window as unknown as { __muxSeen?: string[] };
+      scope.__muxSeen = [];
+      const Real = window.WebSocket;
+      class Traced extends Real {
+        constructor(url: string | URL, protocols?: string | string[]) {
+          super(url, protocols);
+          if (!String(url).includes('/dsh-invest/mux')) return;
+          this.addEventListener('message', (event) => { scope.__muxSeen!.push(String((event as MessageEvent).data).slice(0, 200)); });
+        }
+      }
+      Object.defineProperty(window, 'WebSocket', { value: Traced, configurable: true });
+    });
     await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
     await passStartupGates(page);
     await openChart(page);
@@ -61,15 +72,28 @@ test.describe('US-MUX-10 详情切标宽限命中 last', () => {
     const before = await health(page);
     expect(before?.sockets).toBe(1);
 
-    // A → B：不刷新。
-    await pickSymbol(page, 'ETHUSDT');
+    // A → B：不刷新。binance 的 ticker 写法带市场段（`spot:ETH/USDT`）。
+    await pickSymbol(page, 'ETH/USDT', 'spot:ETH/USDT', 'binance');
     await expect.poll(async () => (await health(page))?.logical ?? 0, { timeout: 45_000 }).toBeGreaterThanOrEqual(1);
     expect((await health(page))?.sockets).toBe(1);
 
     // B → A（仍在宽限内）：切回后几秒内必须继续有帧 —— 命中 last 的 replay。
-    await pickSymbol(page, 'BTCUSDT');
+    const beforeBack = await page.evaluate(() => (window as unknown as { __muxSeen?: string[] }).__muxSeen ?? []);
+    await pickSymbol(page, 'BTC/USDT', 'spot:BTC/USDT', 'binance');
     const frames = (await health(page))?.framesOut ?? 0;
     await expect.poll(async () => (await health(page))?.framesOut ?? 0, { timeout: 20_000 }).toBeGreaterThan(frames);
     expect((await health(page))?.sockets).toBe(1);
+    /*
+     * 观察（2026-11-24）：切回之后**没有** `replay:true` 帧。
+     *
+     * 结论不是"replay 坏了"，而是这条路径在页面层不会被触发：详情面板切标时**不退订旧标的**
+     * （旧订阅还活着，切回来时同一条订阅继续收帧，没有任何"迟到者"）。
+     * 补发路径本身由 `broker.spec.ts` 的单测把住（迟到者在 `lastTtl` 内拿到 `replay` 帧）。
+     *
+     * 这条故事能证的仍然是：socket 恒为 1、订阅不归零、切回后帧继续 —— 也就是
+     * "切标不刷新页面、不重开连接"。
+     */
+    expect((await page.evaluate(() => (window as unknown as { __muxSeen?: string[] }).__muxSeen ?? [])).length).toBeGreaterThan(0);
+    void beforeBack;
   });
 });

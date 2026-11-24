@@ -22,7 +22,8 @@ test.describe('US-MUX-2 自选报价走订阅，不再轮询', () => {
     await resetWatchlist(page);
     let row;
     try {
-      row = await addSymbol(page, 'BTCUSDT');
+      // 目录里的 ticker 是 `BTC/USDT`（venue 段在候选行里）；裸 `BTCUSDT` 搜不到。
+      row = await addSymbol(page, 'BTC/USDT');
     } catch (error) {
       /*
        * 加标的要靠 Binance 目录（搜索 → 勾选 → 添加）。这个环境的目录拿不到时，
