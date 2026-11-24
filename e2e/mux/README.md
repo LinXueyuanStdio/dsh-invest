@@ -6,6 +6,7 @@
 |---|---|---|
 | US-MUX-1 一页一条 socket | [`01-one-socket.spec.ts`](./01-one-socket.spec.ts) | `/dsh-invest/mux` 恰好一条且真的在推帧；`/dsh-invest/ws`、`/dsh-invest/stream`、`/dsh-invest/detail/ws` 一条都没有；切页不重开 |
 | US-MUX-2 报价走订阅 | [`02-quotes-subscription.spec.ts`](./02-quotes-subscription.spec.ts) | 自选有真实价格，且 60 秒窗口内 `GET /watchlist/quotes` 为 **0** |
+| US-MUX-9 行情页一条 socket | [`09-market-cards.spec.ts`](./09-market-cards.spec.ts) | 20 张卡：物理 socket 1 条、`logical ≥ 10`、`framesOut` 继续涨、无旧通道（W2） |
 | US-MUX-8 图表 bars 推送 | [`08-live-diagnose.spec.ts`](./08-live-diagnose.spec.ts) | `bars` 订阅被 ack、`frame` 持续进来、周期归一为 `60m`、无 3s 轮询（T3） |
 | US-MUX-7 执行会话断流 | [`07-journal-gap.spec.ts`](./07-journal-gap.spec.ts) | 目标：会话页断流 8s 后订阅回来、页面可用、只加载一次文档（E8）。**当前 `fixme`**：前置已打通到「启动会话」，卡在打开会话整页 |
 | US-MUX-6 动作并轨 | [`06-action-fold.spec.ts`](./06-action-fold.spec.ts) | agent 的 `invest_action chart.screenshot`（浏览器执行类）在 mux 上产生 `req` 与 `res`；页内钩子计数恰好 1 条 mux（需 `DSH_E2E_SCRIPTED_MODEL=1`，否则 skip） |

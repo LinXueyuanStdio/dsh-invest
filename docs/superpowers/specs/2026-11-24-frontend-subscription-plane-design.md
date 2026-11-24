@@ -294,6 +294,7 @@ readonly project?: (data: unknown, toVersion: number) => unknown
 | mux 被拦：页面可用、无未捕获异常、0 条 mux socket、**回退到 3s 轮询** | `e2e/mux/03-degrade.spec.ts` | ✅ |
 | 详情：首屏 HTTP、后续订阅、退订归零 | `e2e/mux/05-detail.spec.ts` | ✅ |
 | 自选 60s 内 0 次 `GET /watchlist/quotes` | `e2e/mux/02-quotes-subscription.spec.ts`（真绿过一次；无 Binance 目录时 skip） | ✅（不稳） |
+| 行情页 20 卡 → 物理 1 条 / 逻辑两位数 / 帧在进 | `e2e/mux/09-market-cards.spec.ts` | ✅ |
 | T3 图表 bars 真在推（订阅被 ack、帧持续、周期归一、无轮询） | `e2e/mux/08-live-diagnose.spec.ts` | ✅ |
 | 控制帧不被数据洪峰队头阻塞 | `tests/host/mux/stress.spec.ts`（50×500 帧，req 之前 ≤ 1 tick，零丢帧） | ✅ |
 | 心跳 / 断连规则 / id 空间 / 背压 / 订阅上限 | `tests/host/mux/server.spec.ts`（22 条） | ✅ |
