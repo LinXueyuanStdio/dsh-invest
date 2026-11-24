@@ -22,7 +22,14 @@ import type { InvestHub } from '../../invest/hub/index.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxSink } from '../server.ts';
 
-/** 本文件负责的四个 kind。 */
+/**
+ * 本文件负责的行情 kind。
+ *
+ * 前四个（bars/orderbook/ticker/trades）有浏览器消费者（图表、执行页盘口、详情）；
+ * 后四个（markPrice/fundingRate/liquidations/bidsAsks）**宿主已能服务、界面还没接**——
+ * 它们是给「标记价 / 资金费率 / 强平 / 买卖档」面板预留的，`next.html` 的 W2 只要求前四个，
+ * 所以 E1 把整张目录钉住时也一并列出了它们：改目录要连 E1 一起改。
+ */
 export const MARKET_KIND_IDS = [
   'bars', 'orderbook', 'ticker', 'trades',
   'markPrice', 'fundingRate', 'liquidations', 'bidsAsks',
