@@ -197,7 +197,7 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
     version: MARKET_SCENE_VERSION,
     title: { zh: '指数估值', en: 'Index valuation' },
     validate: validateIndexFundamental,
-    order: ['lixinger:index-fundamental'],
+    order: ['lixinger:index-fundamental', 'tushare:index-valuation'],
   },
   {
     id: SCENE_A_SHARE_INDICES,

@@ -24,6 +24,9 @@
 /** 每日指标：估值与股本。 */
 export const DAILY_BASIC_DATASET = 'tushare:daily-basic';
 
+/** 指数估值（`index_dailybasic`，PE/PB/PS/股息率/总市值）。 */
+export const INDEX_VALUATION_DATASET = 'tushare:index-valuation';
+
 /** 财务三表（利润表 / 资产负债表 / 现金流量表）。 */
 export const FINANCIALS_DATASET = 'tushare:financials';
 
@@ -41,6 +44,22 @@ export const HOLDER_NUMBER_DATASET = 'tushare:holder-number';
 
 /** 分红送股。 */
 export const DIVIDEND_DATASET = 'tushare:dividend';
+
+/** 指数估值载荷（与行情页 `market:index-valuation` 的归一形状一致）。 */
+export interface IndexValuationPayload {
+  readonly market: 'cn';
+  /** 6 位指数代码。 */
+  readonly index: string;
+  /** 数据日期 `YYYY-MM-DD`；空表时省略。 */
+  readonly asOf?: string;
+  readonly peTtm?: number;
+  readonly pb?: number;
+  readonly psTtm?: number;
+  /** 股息率（百分数）。 */
+  readonly dividendYieldPercent?: number;
+  /** 总市值（元）。 */
+  readonly marketCap?: number;
+}
 
 /** 财务三表的成员；也是 `tushare:financials` 的 `statement` 取值。 */
 export const FINANCIAL_STATEMENTS = ['income', 'balancesheet', 'cashflow'] as const;
