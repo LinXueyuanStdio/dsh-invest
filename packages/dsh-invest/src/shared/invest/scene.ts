@@ -130,6 +130,8 @@ export interface SceneCandidateReport {
   readonly blocked: boolean;
   /** 硬熔断截止时刻；没有熔断时省略或为 null。 */
   readonly breakerUntil?: number | null;
+  /** 候选是否通过 `available()`（Token/API Key 已配置）；未知时省略。 */
+  readonly configured?: boolean;
   /** 最近一次非成功尝试。 */
   readonly lastError: { readonly code: string; readonly at: number } | null;
   /** 最近一次尝试时刻。 */

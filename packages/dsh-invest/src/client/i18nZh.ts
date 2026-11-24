@@ -1628,6 +1628,8 @@ export const DICT_ZH = {
   'pluginPage.sceneWeight': '权重 {weight}%',
   'pluginPage.sceneSamples': '{n} 次 · 成功 {ok}%',
   'pluginPage.sceneNoSamples': '还没有样本',
+  'pluginPage.sceneUnconfigured': '未配置',
+  'pluginPage.sceneReason.unconfigured': '候选都未配置',
   'pluginPage.sceneBlocked': '冷却中',
   'pluginPage.sceneExcluded': '已排除',
   'pluginPage.sceneParticipate': '参与选择',

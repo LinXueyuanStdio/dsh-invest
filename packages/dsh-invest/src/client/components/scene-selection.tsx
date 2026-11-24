@@ -165,7 +165,8 @@ function reasonText(reason: string | null, kit: ReturnType<typeof useInvestKit>)
           : reason === 'probe-half-open' ? 'pluginPage.sceneReason.probeHalfOpen'
             : reason === 'all-breaker-open' ? 'pluginPage.sceneReason.allBreakerOpen'
               : reason === 'forward-only' ? 'pluginPage.sceneReason.forwardOnly'
-                : undefined;
+                : reason === 'unconfigured' ? 'pluginPage.sceneReason.unconfigured'
+                  : undefined;
   return key === undefined ? reason : kit.t(key);
 }
 
@@ -188,6 +189,7 @@ function candidateRow(
     kit.t('pluginPage.sceneWeight', { weight: percent(candidate.weight) }),
     samples,
     candidate.p50Ms === null ? undefined : `p50 ${Math.round(candidate.p50Ms)}ms`,
+    candidate.configured === false ? kit.t('pluginPage.sceneUnconfigured') : undefined,
     candidate.blocked ? kit.t('pluginPage.sceneBlocked') : undefined,
     candidate.excluded ? kit.t('pluginPage.sceneExcluded') : undefined,
     candidate.lastError === null

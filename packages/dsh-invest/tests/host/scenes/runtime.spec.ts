@@ -382,3 +382,38 @@ describe('SceneRuntime 候选可用性', () => {
     harness.stats.dispose();
   });
 });
+
+describe('SceneRuntime 可用性诊断', () => {
+  it('全未配置：report 标 configured=false、next=null、reason=unconfigured', async () => {
+    const harness = makeRuntime({
+      providers: [provider('sina:global', async () => ({ ok: true }))],
+      bindings: [{ ...binding('sina:global'), available: () => false }],
+    });
+    await harness.runtime.read('market:global', {}, { topic: 't1' });
+    const report = harness.runtime.report('market:global');
+    expect(report).toMatchObject({ next: null, reason: 'unconfigured' });
+    expect(report?.candidates[0]).toMatchObject({ source: 'sina:global', configured: false });
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('部分未配置：report 只列已配置候选，next 不指向未配置源', async () => {
+    const harness = makeRuntime({
+      providers: [
+        provider('a:one', async () => ({ ok: true, v: 'a' })),
+        provider('b:two', async () => ({ ok: true, v: 'b' })),
+      ],
+      bindings: [
+        { ...binding('a:one'), available: () => false },
+        { ...binding('b:two'), available: () => true },
+      ],
+    });
+    await harness.runtime.read('market:global', {}, { topic: 't1' });
+    const report = harness.runtime.report('market:global');
+    expect(report?.next).toBe('b:two');
+    expect(report?.candidates.map((one) => one.source)).toEqual(['b:two']);
+    expect(report?.candidates[0]?.configured).toBe(true);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+});

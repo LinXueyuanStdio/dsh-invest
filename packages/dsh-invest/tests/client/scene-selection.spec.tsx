@@ -60,6 +60,7 @@ function report(): SceneReport {
         okRate: null,
         p50Ms: null,
         excluded: true,
+        configured: false,
         blocked: false,
         lastError: { code: 'upstream-error', at: 1 },
         lastSampleAt: null,
@@ -89,6 +90,7 @@ describe('SceneSelection', () => {
     expect(mounted.text()).toContain(copy('pluginPage.sceneNext', { source: 'a:x' }));
     expect(mounted.text()).toContain(copy('pluginPage.sceneReason.maxUtility'));
     expect(mounted.text()).toContain(copy('pluginPage.sceneLastError', { code: 'upstream-error' }));
+    expect(mounted.text()).toContain(copy('pluginPage.sceneUnconfigured'));
     expect(mounted.queryAll('[data-candidate]')).toHaveLength(2);
   });
 
