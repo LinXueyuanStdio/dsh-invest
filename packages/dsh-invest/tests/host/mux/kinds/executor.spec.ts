@@ -295,6 +295,54 @@ describe('exec-journal', () => {
     expect(rec.frames).toEqual([opened, entry]);
   });
 
+  test('游标超前于日志末尾：先用一次 snapshot 夹到 asOfSeq+1 再续读（不报 duplicate）', async () => {
+    const calls: number[] = [];
+    const snapshots = vi.fn(async () => ({ asOfSeq: 5 } as unknown as never));
+    const planners = createExecutorPlanners({
+      apiFor: async () => ({
+        snapshot: snapshots,
+        journal: (_id: string, fromSeq?: number) => { calls.push(fromSeq ?? -1); return feed<unknown>().iterable; },
+      }) as unknown as ExecutorSessionApi,
+      schedule: manualSchedule().schedule,
+    });
+    const rec = recorder();
+    const plan = await planners.get('exec-journal')!(request({ sessionId: 'es_1', fromSeq: 99 }, rec.sink));
+    await plan.open(rec.sink);
+    await flush();
+    expect(snapshots).toHaveBeenCalledTimes(1);
+    // 99 > 5+1 → 夹到 6；这样持久化不会把它当成「缺事件」。
+    expect(calls).toEqual([6]);
+  });
+
+  test('空闲日志的 duplicate 不报错：安静退避，不向订阅者发 err', async () => {
+    const sched = manualSchedule();
+    let opens = 0;
+    const planners = createExecutorPlanners({
+      apiFor: async () => ({
+        snapshot: async () => ({ asOfSeq: 8 } as unknown as never),
+        // 第一次就抛「从末尾之后再读」的 duplicate。
+        journal: () => {
+          opens += 1;
+          return (async function* () {
+            throw Object.assign(new Error('missing event at 9'), { code: 'duplicate' });
+          })();
+        },
+      }) as unknown as ExecutorSessionApi,
+      schedule: sched.schedule,
+    });
+    const rec = recorder();
+    const plan = await planners.get('exec-journal')!(request({ sessionId: 'es_1', fromSeq: 9 }, rec.sink));
+    await plan.open(rec.sink);
+    await flush();
+    expect(opens).toBe(1);
+    expect(rec.errors).toEqual([]);
+    expect(sched.pending.length).toBe(1);
+    sched.run();
+    await flush();
+    expect(opens).toBe(2);
+    expect(rec.errors).toEqual([]);
+  });
+
   test('缺省从 seq 1 续读', async () => {
     const calls: number[] = [];
     const planners = createExecutorPlanners({

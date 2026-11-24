@@ -262,6 +262,7 @@ export const DICT_EN = {
   'status.live': 'Live',
   'status.delayed': 'Delay',
   'status.stale': 'Stale',
+  'status.slowerThanSetting': 'Quotes are slower than the setting (~{sec}s per update)',
   'status.noQuote': 'None',
   'status.simulated': 'Sim',
 

@@ -78,6 +78,14 @@ function messageOf(error: unknown): string {
 const TERMINAL_CODES = new Set(['not-found', 'bad-args', 'bad-from-seq', 'internal']);
 
 /**
+ * 空日志尾巴的"错误码"。
+ *
+ * 执行会话的持久化把「从末尾之后再读」报成 `duplicate`（见 `FollowOptions.toleratedCodes`）。
+ * 对 journal 来说那是**正常**状态：空闲会话没有任何新事件。所以静默退避重试，不发 `err`。
+ */
+const EMPTY_TAIL_CODES: ReadonlySet<string> = new Set(['duplicate']);
+
+/**
  * 归一执行会话订阅的 key。
  * @param raw - 客户端给的原始值：会话 id 字符串，或 `{ sessionId, fromSeq? }`。
  * @param fallbackFromSeq - 没给 `fromSeq` 时的起点（view 用 0，journal 用 1）。
@@ -109,6 +117,15 @@ interface FollowOptions<T> {
   readonly delay: (attempt: number) => number;
   /** 收到 `refresh` 时先改上游起点，再由 follow 重启。 */
   readonly onRefresh?: () => void;
+  /**
+   * 这些错误**不报给客户端**，只安静地退避重试。
+   *
+   * 唯一的用例是 `duplicate`：执行会话的 JSONL 持久化把「从日志末尾之后再读」报成
+   * `duplicate`（"missing event at N"）。空闲会话的 journal 每次都正好读在那个位置，
+   * 于是订阅会被打成一串 `err/duplicate`（真页面 e2e 抓到过，每 8 秒一条，`logical` 归零）。
+   * 语义上那不是错误，是「还没有新事件」。
+   */
+  readonly toleratedCodes?: ReadonlySet<string>;
 }
 
 /**
@@ -182,7 +199,13 @@ function follow<T>(options: FollowOptions<T>): MuxHandle {
         if (mine === generation) scheduleRetry();
       } catch (error) {
         if (stopped || mine !== generation) return;
-        options.sink.error(codeOf(error), messageOf(error));
+        const code = codeOf(error);
+        if (options.toleratedCodes?.has(code) === true) {
+          // 「还没有新事件」不是错误：不打扰客户端，只等下一拍。
+          scheduleRetry();
+          return;
+        }
+        options.sink.error(code, messageOf(error));
         if (TERMINAL_CODES.has(codeOf(error))) {
           dead = true;
           options.sink.status('down');
@@ -274,6 +297,8 @@ export function createExecutorPlanners(
           schedule,
           delay,
           onRefresh: () => { cursor = 0; },
+          // 视图流也会从「日志末尾之后」继续读（同样的持久化语义），所以同样静默重试。
+          toleratedCodes: EMPTY_TAIL_CODES,
         });
       },
     };
@@ -281,11 +306,30 @@ export function createExecutorPlanners(
 
   const journal: MuxPlanner = async (request) => {
     const base = await prepare('exec-journal', request, 1);
+    /** 本次上游的起点；缺口/超前时会被夹到日志末尾之后（见下）。 */
+    let cursor = base.key.fromSeq;
     return {
       identity: base.identity,
       open: async (sink: MuxSink) => follow<ExecutorJournalFrame>({
         sink,
-        source: () => base.api.journal(base.key.sessionId, base.key.fromSeq),
+        /*
+         * 从**比日志末尾更靠后**的位置续读是合法的（断流期间没有新事件），但执行会话的
+         * 持久化把那件事报成 `duplicate`（"missing event at N"）—— 于是订阅会被打成一串
+         * `err/duplicate` 并无限重试（真页面 e2e 抓到过：恢复后 `logical` 归零 + 每 8s 一条 err）。
+         * 所以每次开上游之前先用一次 `snapshot()` 把游标夹到 `asOfSeq + 1`：
+         * 超前就等价于"等到下一帧"，不超前就原样续读。这也正是规格里「缺口 → 一次快照再续」。
+         */
+        source: async function* () {
+          try {
+            const view = await base.api.snapshot(base.key.sessionId);
+            const end = view.asOfSeq + 1;
+            if (cursor > end) cursor = end;
+          } catch {
+            // 拿不到快照就让 journal 自己报错（不把错误吞掉）。
+          }
+          yield* base.api.journal(base.key.sessionId, cursor);
+        },
+        toleratedCodes: EMPTY_TAIL_CODES,
         map: (frame) => frame,
         schedule,
         delay,

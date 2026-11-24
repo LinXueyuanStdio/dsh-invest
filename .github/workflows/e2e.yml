@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: '套件，逗号分隔（watchlist,asset,market,charts,trading,downloads,detail,stream,ccxt,home,onboarding,providers,fmp,longbridge）；all = 全部；留空 = 默认集'
+        description: '套件，逗号分隔（watchlist,mux,asset,market,charts,trading,downloads,detail,stream,ccxt,home,onboarding,providers,fmp,longbridge）；all = 全部；留空 = 默认集'
         required: false
         type: string
         default: ''
@@ -64,6 +64,8 @@ jobs:
              */
             const SUITES = [
               { id: "watchlist", path: "e2e/watchlist", needs: [] },
+              // 订阅平面的传输层判据:一页一条 /dsh-invest/mux、自选不再轮询报价。
+              { id: "mux", path: "e2e/mux", needs: [] },
               // 资产页:交易页建一条 paper Executor Session,再回投资导航组点「资产」;不依赖公网行情。
               { id: "asset", path: "e2e/asset", needs: [] },
               // 行情页:消费 sina/tencent/eastmoney 的 dataset;不要求九个分区全绿。

@@ -5124,6 +5124,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
               dropped: stats.dropped,
               framesOut: stats.framesOut,
               kinds: kindRegistry.kinds().length,
+              kindIds: kindRegistry.kinds().map((info) => info.id),
               datasets: investRuntime.datasets().length,
               legacy: legacyNow(),
             });

@@ -7,7 +7,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReadResult, WatchlistApi, WriteResult } from '../../src/client/api.ts';
-import { createWatchlistStore, clampRefreshSec } from '../../src/client/store.ts';
+import { createWatchlistStore, clampRefreshSec, type WatchlistQuotesStream } from '../../src/client/store.ts';
 import type { WatchlistDocument, WatchlistQuote } from 'dsh-invest/client/service';
 
 /** 造一份文档。 */
@@ -81,12 +81,19 @@ function fakeApi(initial: WatchlistDocument = documentOf(1, 3)) {
 }
 
 /** 造一个 store(注入假定时器)。 */
-function makeStore(options: { sec?: number; api?: ReturnType<typeof fakeApi> } = {}) {
+function makeStore(options: {
+  sec?: number;
+  api?: ReturnType<typeof fakeApi>;
+  quotesStream?: WatchlistQuotesStream;
+  scope?: 'workspace' | 'global';
+} = {}) {
   const target = options.api ?? fakeApi();
   const store = createWatchlistStore({
     api: target.api,
     refreshSec: options.sec ?? 5,
     now: () => 1000,
+    ...(options.scope === undefined ? {} : { scope: options.scope }),
+    ...(options.quotesStream === undefined ? {} : { quotesStream: options.quotesStream }),
   });
   return { store, ...target };
 }
@@ -376,6 +383,150 @@ describe('行情', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(9);
     expect(store.getSnapshot().stale).toBe(true);
+    store.dispose();
+  });
+});
+
+describe('行情订阅（核心的 ctx.invest.quotes）', () => {
+  interface StreamCall {
+    ids: readonly string[];
+    options: { readonly refreshSec: number; readonly global: boolean };
+    onQuotes: (quotes: readonly WatchlistQuote[]) => void;
+    onError?: (error: { readonly code: string; readonly message: string }) => void;
+    onStatus?: (status: 'live' | 'retrying' | 'down') => void;
+    stopped: boolean;
+  }
+
+  function fakeStream(): { calls: StreamCall[]; stream: WatchlistQuotesStream; last: () => StreamCall } {
+    const calls: StreamCall[] = [];
+    return {
+      calls,
+      stream: {
+        subscribe(ids, options, onQuotes, onError, onStatus) {
+          const call: StreamCall = { ids, options, onQuotes, stopped: false, ...(onError === undefined ? {} : { onError }), ...(onStatus === undefined ? {} : { onStatus }) };
+          calls.push(call);
+          if (ids.length === 0) return undefined;
+          return () => { call.stopped = true; };
+        },
+      },
+      last() {
+        const call = calls.at(-1);
+        if (call === undefined) throw new Error('还没有订阅');
+        return call;
+      },
+    };
+  }
+
+  it('有推送面就不发 HTTP：帧直接合并进 quotes', async () => {
+    vi.useFakeTimers();
+    const fake = fakeStream();
+    const target = fakeApi();
+    const { store } = makeStore({ api: target, quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0', 'cn:1']);
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(target.state.quoteCalls).toHaveLength(0);
+    expect(fake.last().ids).toEqual(['cn:0', 'cn:1']);
+    expect(fake.last().options).toEqual({ refreshSec: 5, global: false });
+
+    fake.last().onQuotes([{ ...quoteOf('cn:0', 7), stale: false }]);
+    expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(7);
+    expect(store.getSnapshot().lastUpdated).toBeGreaterThan(0);
+    store.dispose();
+    expect(fake.last().stopped).toBe(true);
+  });
+
+  it('同一批标的重复 setQuotesVisible 不重订；换一批才重订，且旧的被退掉', () => {
+    vi.useFakeTimers();
+    const fake = fakeStream();
+    const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:1', 'cn:0']);
+    store.setQuotesVisible(['cn:0', 'cn:1']);
+    expect(fake.calls).toHaveLength(1);
+
+    store.setQuotesVisible(['cn:1']);
+    expect(fake.calls).toHaveLength(2);
+    expect(fake.calls[0]?.stopped).toBe(true);
+    store.dispose();
+  });
+
+  it('不可见 = 退订（宿主的宽限期自己收上游）；恢复才重订', () => {
+    vi.useFakeTimers();
+    const fake = fakeStream();
+    const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0']);
+    expect(fake.calls).toHaveLength(1);
+
+    store.setVisible(false);
+    expect(fake.last().stopped).toBe(true);
+    store.setVisible(true);
+    expect(fake.calls).toHaveLength(2);
+    store.dispose();
+  });
+
+  it('节奏变了就重订，并把新的 refreshSec 交出去', () => {
+    const fake = fakeStream();
+    const { store } = makeStore({ api: fakeApi(), quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0']);
+    store.setRefreshSec(30);
+    expect(fake.calls).toHaveLength(2);
+    expect(fake.last().options.refreshSec).toBe(30);
+    store.dispose();
+  });
+
+  it('推送面说「不支持」（subscribe 返回 undefined）→ 该次起回退 HTTP 轮询', async () => {
+    vi.useFakeTimers();
+    const target = fakeApi();
+    target.state.quoteResult = { ok: true, quotes: [{ ...quoteOf('cn:0', 3) }] };
+    const stream: WatchlistQuotesStream = { subscribe: () => undefined };
+    const { store } = makeStore({ api: target, quotesStream: stream });
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0']);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(target.state.quoteCalls.length).toBeGreaterThan(0);
+    expect(store.getSnapshot().quotes.get('cn:0')?.price).toBe(3);
+    store.dispose();
+  });
+
+  it('实测间隔进快照：两帧之后界面说得出「比设置慢」', () => {
+    let clock = 1_000;
+    const fake = fakeStream();
+    const store = createWatchlistStore({
+      api: fakeApi().api,
+      refreshSec: 5,
+      now: () => clock,
+      quotesStream: fake.stream,
+    });
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0']);
+    // 第一帧没有「间隔」可言。
+    fake.last().onQuotes([quoteOf('cn:0', 1)]);
+    expect(store.getSnapshot().quoteGapMs).toBeUndefined();
+
+    clock += 12_000;
+    fake.last().onQuotes([quoteOf('cn:0', 2)]);
+    expect(store.getSnapshot().quoteGapMs).toBe(12_000);
+    store.dispose();
+  });
+
+  it('订阅进终态（down）→ 回退 HTTP 拉一次，不让行情永远停住', async () => {
+    vi.useFakeTimers();
+    const target = fakeApi();
+    target.state.quoteResult = { ok: true, quotes: [{ ...quoteOf('cn:0', 4) }] };
+    const fake = fakeStream();
+    const { store } = makeStore({ api: target, quotesStream: fake.stream });
+    store.setVisible(true);
+    store.setQuotesVisible(['cn:0']);
+    expect(target.state.quoteCalls).toHaveLength(0);
+
+    fake.last().onStatus?.('down');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(target.state.quoteCalls.length).toBeGreaterThan(0);
+    expect(fake.last().stopped).toBe(true);
     store.dispose();
   });
 });

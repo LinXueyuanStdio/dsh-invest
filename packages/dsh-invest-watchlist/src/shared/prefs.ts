@@ -5,6 +5,10 @@
  * 靠 `tests/host/config.spec.ts` 逐项比对。这里没有刷新档位:只有一个
  * `refreshSec`(默认 5),不是 demo 的 1/4/10/暂停。
  *
+ * 0.5.0 起它的语义是**节流下限**而不是轮询间隔:有 `ctx.invest.quotes` 时由宿主
+ * 按这个下限推送(宿主不会更快);只有旧核心/没有 socket 载体时才退回本页轮询。
+ * 值域与存储不变。
+ *
  * @module dsh-invest-watchlist/shared/prefs
  */
 
