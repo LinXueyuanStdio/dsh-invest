@@ -1,0 +1,58 @@
+/**
+ * 用户故事 MUX-9：行情页（W2 的第一条验收）——20 张卡收进**一条** socket。
+ *
+ * 判据来自 next.html W2：「物理 socket 恒为 1，逻辑订阅 20 条」。这里读 `/health.mux`：
+ *  - `sockets === 1`（没有第二条连接）；
+ *  - `logical` 至少是两位数（每张卡一条 dataset 订阅，卡数随页面版本浮动，不写死 20）；
+ *  - `framesOut` 在涨（不是只有订阅没有推送）；
+ *  - 旧的 `/dsh-invest/ws` 一条都没有。
+ */
+
+import { expect, test } from '@playwright/test';
+import { openMarket } from '../market/helpers.ts';
+import { passStartupGates } from '../watchlist/helpers.ts';
+import { appUrl, dismissOnboarding, traceSockets } from './helpers.ts';
+
+interface MuxHealth {
+  readonly mux?: { readonly sockets?: number; readonly logical?: number; readonly framesOut?: number; readonly legacy?: Record<string, number> };
+}
+
+async function health(page: import('@playwright/test').Page): Promise<MuxHealth['mux']> {
+  return page.evaluate(async () => {
+    const response = await fetch('/dsh-invest/health');
+    if (!response.ok) return undefined;
+    return (await response.json() as { mux?: { sockets?: number; logical?: number; framesOut?: number } }).mux;
+  });
+}
+
+test.describe('US-MUX-9 行情页收进一条 socket', () => {
+  test('20 张卡：物理 socket 1 条、逻辑订阅两位数、帧在进、没有旧通道', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    const sockets = traceSockets(page);
+    await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
+    await passStartupGates(page);
+    await openMarket(page);
+    await dismissOnboarding(page);
+
+    // 首屏（HTTP）之后订阅才铺开：给它们一点时间，用轮询等 `logical` 上来。
+    await expect.poll(async () => (await health(page))?.logical ?? 0, { timeout: 60_000 })
+      .toBeGreaterThanOrEqual(10);
+    const before = await health(page);
+    expect(before?.sockets).toBe(1);
+    const framesBefore = before?.framesOut ?? 0;
+
+    // 推送真的在流：`framesOut` 继续涨（不是订阅之后一片安静）。
+    await expect.poll(async () => (await health(page))?.framesOut ?? 0, { timeout: 60_000 })
+      .toBeGreaterThan(framesBefore);
+
+    // 没有第二条连接、也没有回退到旧通道。
+    expect((await health(page))?.sockets).toBe(1);
+    expect(sockets.all.filter((one) => !one.closed && one.url.includes('/dsh-invest'))).toHaveLength(1);
+    expect(sockets.legacy().filter((one) => !one.closed)).toHaveLength(0);
+
+    await testInfo.attach('market-mux', {
+      body: JSON.stringify({ before: await health(page) }, null, 2),
+      contentType: 'application/json',
+    });
+  });
+});
