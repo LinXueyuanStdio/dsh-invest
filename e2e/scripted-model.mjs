@@ -111,6 +111,11 @@ function lastToolResult(messages) {
 function callFor(messages) {
   const calls = issuedCalls(messages);
   const last = lastToolResult(messages);
+  // 诊断用标记：只影响带 `mux-e5` 的那条故事（见 e2e/mux/06）。
+  if (JSON.stringify(messages ?? '').includes('mux-e5')) {
+    if (calls.length === 0) return { action: 'chart.screenshot', args: {} };
+    return undefined;
+  }
   const list = { action: 'list_actions', args: { auto_open_path: 'strategy' } };
   // 还没有调用、或还没有结果（首轮）→ 先开面板。
   if (calls.length === 0 || last === undefined) return list;

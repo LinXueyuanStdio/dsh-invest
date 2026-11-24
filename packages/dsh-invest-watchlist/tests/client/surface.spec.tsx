@@ -337,7 +337,9 @@ function makeFetch(initial: WatchlistDocument = baseDocument(), options: FetchOp
           json: async () => ({ code: 'quote-failed', message: '行情后端挂了' }),
         };
       }
-      const ids = decodeURIComponent(url.split('ids=')[1] ?? '').split(',').filter(Boolean);
+      // 用 URL 解析而不是切字符串：服务端可能追加 `&scope=global`（全局自选）。
+      const rawIds = new URL(url, 'http://x').searchParams.get('ids') ?? '';
+      const ids = rawIds.split(',').filter(Boolean);
       // 一批行情默认是「刚刚」的;要观察延迟/过期就按用例把 asOf 往前推。
       const fetchedAt = Date.now();
       return {

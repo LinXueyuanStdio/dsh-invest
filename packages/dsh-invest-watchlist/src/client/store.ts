@@ -23,6 +23,21 @@
 import type { WatchlistDocument, WatchlistOp, WatchlistQuote } from 'dsh-invest/client/service';
 import type { WatchlistApi } from './api.ts';
 
+/**
+ * 报价的推送面（核心 `ctx.invest.quotes`）。
+ *
+ * `subscribe` 返回 `undefined` = 这个部署不支持订阅，调用方回退 HTTP 轮询。
+ */
+export interface WatchlistQuotesStream {
+  subscribe(
+    ids: readonly string[],
+    options: { readonly refreshSec: number; readonly global: boolean },
+    onQuotes: (quotes: readonly WatchlistQuote[]) => void,
+    onError?: (error: { readonly code: string; readonly message: string }) => void,
+    onStatus?: (status: 'live' | 'retrying' | 'down') => void,
+  ): (() => void) | undefined;
+}
+
 /** 自选作用域。 */
 export type WatchlistScopeKind = 'workspace' | 'global';
 
@@ -41,6 +56,13 @@ export interface WatchlistSnapshot {
   readonly error?: WatchlistError;
   readonly source?: 'file' | 'backup' | 'default';
   readonly lastUpdated: number;
+  /**
+   * 相邻两帧报价之间**实测**的间隔（毫秒）。
+   *
+   * 存在的理由：有订阅时节奏归宿主，`refreshSec` 只是下限。上游/宿主比设置更慢时，
+   * 界面必须说得出「慢」，而不是让用户以为 5 秒一定刷一次。第一帧之前没有这个值。
+   */
+  readonly quoteGapMs?: number;
   readonly stale: boolean;
   /** 选中的 membership id(同一只票在多个组时选中的是 membership)。 */
   readonly selected: string | null;
@@ -57,6 +79,11 @@ export interface WatchlistStoreOptions {
   readonly now?: () => number;
   readonly setTimeoutImpl?: typeof setTimeout;
   readonly clearTimeoutImpl?: typeof clearTimeout;
+  /**
+   * 报价推送面。给定时它取代 HTTP 轮询（`refreshSec` 变成宿主侧的节流下限）；
+   * 缺省或它自己说不支持时，仍走 `api.quotes` 的防抖轮询。
+   */
+  readonly quotesStream?: WatchlistQuotesStream;
 }
 
 /** 新增一条 membership 的入参。 */
@@ -158,6 +185,14 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
   let disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let quotesTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 报价订阅的退订；`undefined` = 当前不在订阅路径上（HTTP 或不可见）。 */
+  let stopQuotesStream: (() => void) | undefined;
+  /** 当前订阅的签名（节奏 + 作用域 + 排序后的 ids）；变了就重订。 */
+  let quotesStreamKey = '';
+  /** 这份部署说「不支持订阅」：之后不再尝试，直接走 HTTP。 */
+  let quotesStreamUnavailable = false;
+  /** 订阅已进终态（`down`）：回退 HTTP 轮询，直到页面重建。 */
+  let quotesStreamDown = false;
   let inflight: Promise<void> | undefined;
   let visible = false;
   let visibleIds: readonly string[] = [];
@@ -167,6 +202,8 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
    * 原地 set 会让「窗口先挂载、行情后到」的那一帧永远停在 `—`。
    */
   let quotes: ReadonlyMap<string, WatchlistQuote> = new Map();
+  /** 上一帧报价的时刻（`0` = 还没收到过）；只用来算实测间隔。 */
+  let lastQuoteAt = 0;
   /** 最近一次从服务端看到的 revision;写操作用它做 CAS(即使内容没变)。 */
   let latestRevision = 0;
 
@@ -226,9 +263,97 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     schedule();
   };
 
+  /** 把一帧报价并进 Map（HTTP 与订阅两条路共用同一段落盘逻辑）。 */
+  const applyQuotes = (incoming: readonly WatchlistQuote[]): void => {
+    const at = now();
+    const gapMs = lastQuoteAt === 0 ? undefined : at - lastQuoteAt;
+    lastQuoteAt = at;
+    const next = new Map(quotes);
+    for (const quote of incoming) next.set(quote.instrumentId, quote);
+    quotes = next;
+    commit({
+      lastUpdated: at,
+      ...(gapMs === undefined ? {} : { quoteGapMs: gapMs }),
+      stale: incoming.some((quote) => quote.stale),
+      ...(snapshot.error?.code === 'quote-failed' || snapshot.error?.code === 'quote-source-missing'
+        ? { error: undefined }
+        : {}),
+    });
+  };
+
+  /** 停掉报价订阅（不释放订阅身份之外的东西；重订会重新申请）。 */
+  const stopQuotes = (): void => {
+    stopQuotesStream?.();
+    stopQuotesStream = undefined;
+    quotesStreamKey = '';
+  };
+
+  /**
+   * 让报价订阅跟上「可见窗口 + 节奏 + 作用域」。
+   *
+   * 订阅路径上不再有本地轮询：节奏归宿主（`refreshSec` 只是下限）。只有订阅
+   * 不可用（旧核心/没有 socket 载体）或它进了终态时，才回到 `api.quotes` 的防抖轮询。
+   */
+  const syncQuotes = (): void => {
+    const stream = options.quotesStream;
+    if (disposed || !visible) {
+      stopQuotes();
+      return;
+    }
+    const ids = [...new Set(visibleIds)];
+    if (ids.length === 0) {
+      stopQuotes();
+      return;
+    }
+    const fallback = stream === undefined || quotesStreamUnavailable || quotesStreamDown;
+    if (fallback) {
+      stopQuotes();
+      stopQuotesTimer();
+      quotesTimer = setTimer(() => {
+        quotesTimer = undefined;
+        void fetchQuotes();
+      }, QUOTES_DEBOUNCE_MS);
+      return;
+    }
+    const key = [String(refreshSec), scope, [...ids].sort().join(',')].join('\u0000');
+    if (key === quotesStreamKey && stopQuotesStream !== undefined) return;
+    stopQuotes();
+    const stop = stream.subscribe(
+      ids,
+      { refreshSec, global: scope === 'global' },
+      (incoming) => { if (!disposed) applyQuotes(incoming); },
+      (error) => {
+        if (disposed) return;
+        // 行情失败不该把已有文档压成 error：表继续显示，状态行说明行情不可用。
+        commit({ error: { code: error.code, message: error.message, retryable: true }, stale: true });
+      },
+      (status) => {
+        if (disposed) return;
+        if (status !== 'down') return;
+        // 连接层放弃了：摘掉订阅并回退 HTTP 轮询（与旧宿主同一条路径）。
+        quotesStreamDown = true;
+        stopQuotes();
+        syncQuotes();
+      },
+    );
+    if (stop === undefined) {
+      quotesStreamUnavailable = true;
+      syncQuotes();
+      return;
+    }
+    stopQuotesStream = stop;
+    quotesStreamKey = key;
+  };
+
+  /** 报价是否由推送面负责（那么在流不可用之前一次 HTTP 都不该发）。 */
+  const quotesOnStream = (): boolean =>
+    options.quotesStream !== undefined && !quotesStreamUnavailable && !quotesStreamDown;
+
   /** 取当前可见窗口的行情;同一签名不重复请求。 */
   const fetchQuotes = async (force = false): Promise<void> => {
     if (disposed || !visible) return;
+    // 推送面在管的时候不发 HTTP —— 这正是 T7 要消掉的那条轮询。
+    if (quotesOnStream()) return;
     const ids = [...new Set(visibleIds)];
     if (ids.length === 0) return;
     const signature = ids.join(',');
@@ -244,16 +369,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       });
       return;
     }
-    const next = new Map(quotes);
-    for (const quote of result.quotes) next.set(quote.instrumentId, quote);
-    quotes = next;
-    commit({
-      lastUpdated: now(),
-      stale: result.quotes.some((quote) => quote.stale),
-      ...(snapshot.error?.code === 'quote-failed' || snapshot.error?.code === 'quote-source-missing'
-        ? { error: undefined }
-        : {}),
-    });
+    applyQuotes(result.quotes);
   };
 
   /** 刷新文档。并发调用共享同一次在途请求。 */
@@ -368,10 +484,13 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       if (!next) {
         stopTimer();
         stopQuotesTimer();
+        // 不可见 = 停表也退订：宿主的宽限期会自己收掉上游。
+        stopQuotes();
         return;
       }
-      // 恢复:只立即刷新一次,然后按 refreshSec 继续。
+      // 恢复:只立即刷新一次,然后按 refreshSec 继续;报价按当前路径重新接上。
       void tick();
+      syncQuotes();
     },
     refresh,
     setRefreshSec(seconds) {
@@ -379,6 +498,7 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
       if (next === refreshSec) return;
       refreshSec = next;
       if (visible) schedule();
+      syncQuotes();
     },
     add(items) {
       return write({ ops: [{ kind: 'add', items: items as never }] });
@@ -425,16 +545,15 @@ export function createWatchlistStore(options: WatchlistStoreOptions): WatchlistS
     setQuotesVisible(instrumentIds) {
       visibleIds = instrumentIds;
       if (!visible || disposed) return;
+      // 订阅路径：换一批标的 = 换一条身份，交给宿主归并；回退路径仍是防抖一次。
       stopQuotesTimer();
-      quotesTimer = setTimer(() => {
-        quotesTimer = undefined;
-        void fetchQuotes();
-      }, QUOTES_DEBOUNCE_MS);
+      syncQuotes();
     },
     dispose() {
       disposed = true;
       stopTimer();
       stopQuotesTimer();
+      stopQuotes();
       listeners.clear();
     },
   };

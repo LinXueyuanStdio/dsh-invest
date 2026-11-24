@@ -258,6 +258,8 @@ export const DICT_ZH = {
   'status.live': '实时',
   'status.delayed': '延迟',
   'status.stale': '过期',
+  /** 实测间隔明显大于设置值时的一句说明（宿主/上游比 `refreshSec` 慢）。 */
+  'status.slowerThanSetting': '行情比设置慢(约每 {sec} 秒一次)',
   'status.noQuote': '无行情',
   'status.simulated': '模拟',
 

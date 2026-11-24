@@ -54,7 +54,7 @@ function registration(id: string, overrides: { defaultSpan?: 1 | 2 } = {}) {
 
 /** 一份已注册的 dataset 信息。 */
 function dataset(id: string): DatasetInfo {
-  return { id, title: text(id), control: false, minIntervalMs: 5000, hasSubscribe: false };
+  return { id, title: text(id), control: false, minIntervalMs: 5000, current: 1, versions: [1], schemas: 'opaque', hasSubscribe: false };
 }
 
 /** 一个可控的假 DB:内存行 + 同一条 CAS 判据,不碰文件。 */

@@ -42,7 +42,7 @@ ctx.effect(() => ctx.invest.provideDatasets([hotList]), 'acme:datasets');
 
 - `id` 匹配 `/^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$/`（`shared/invest/dataset.ts:34`）。
   参数是身份的一部分：`(id, canonicalParams, workspace)`。
-- 同 id 再注册抛错；disposer 只撤自己的（`host/invest/datasets/registry.ts:126-140`）。
+- 同 id 再注册抛错；disposer 只撤自己的（`host/invest/datasets/registry.ts:159-183`）。
 - **与 venue 分开注册**：用一个独立的 `ctx.effect`，这样一块坏了另一块还在
   （`integrations/dsh-invest-provider-eastmoney/src/index.ts:186-191` 的做法）。
 - **带上 `plugin` 归属**：`/provider-status` 用它把 dataset 归到包，没有 venue 的

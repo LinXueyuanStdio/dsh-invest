@@ -103,7 +103,7 @@ import { WATCHLIST_WINDOW_ID } from '../constants.ts';
 const NO_QUOTES: ReadonlyMap<string, WatchlistQuote> = new Map();
 import { createWatchlistApi, type FetchLike, type WatchlistSourceInfo } from '../api.ts';
 import { observePanelVisibility } from '../visibility.ts';
-import { createWatchlistStore } from '../store.ts';
+import { createWatchlistStore, type WatchlistQuotesStream } from '../store.ts';
 import {
   clampSplitPct,
   readSplitPct,
@@ -824,7 +824,30 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
     sessionId: () => props.sessionId,
     workspace: () => props.workspace,
   }), [props.sessionId, props.workspace]);
-  const store = useMemo(() => createWatchlistStore({ api, refreshSec: prefs.refreshSec }), [api]);
+  /*
+   * 报价推送面：核心给就订阅（一条 socket 上批量报价），不给就仍走 HTTP 防抖轮询。
+   * 探测按存在性而不是版本号 —— 旧核心没有 `quotes` 这一面。
+   */
+  const quotesStream = useMemo<WatchlistQuotesStream | undefined>(() => {
+    const face = props.invest?.quotes;
+    if (face === undefined) return undefined;
+    return {
+      subscribe: (ids, options, onQuotes, onError, onStatus) => face.subscribe(
+        ids,
+        options,
+        onQuotes,
+        onError === undefined ? undefined : (code, message) => onError({ code, message }),
+        onStatus,
+      ),
+    };
+  }, [props.invest]);
+  const queryScope = props.scope.kind === 'global' ? 'global' : 'workspace';
+  const store = useMemo(() => createWatchlistStore({
+    api,
+    refreshSec: prefs.refreshSec,
+    scope: queryScope,
+    ...(quotesStream === undefined ? {} : { quotesStream }),
+  }), [api, queryScope, quotesStream]);
   const dynamicApi = useMemo(() => createDynamicApi({
     fetcher: browserFetch,
     sessionId: () => props.sessionId,
@@ -2139,6 +2162,19 @@ export function WatchlistSurface(props: WatchlistSurfaceProps): ReactElement {
         'data-testid': 'meta-avg',
       }, avgText));
     }
+  }
+  /*
+   * 实测间隔明显大于设置值时才说一句：有订阅时节奏归宿主，`refreshSec` 只是下限，
+   * 所以「比设置慢」是正常状态，但必须说出来 —— 否则用户以为设置没生效。
+   */
+  const slowQuotes = state.quoteGapMs !== undefined
+    && state.quoteGapMs > Math.round(prefs.refreshSec * 1_500);
+  if (slowQuotes) {
+    metaSegments.push(createElement('span', {
+      key: 'slow',
+      className: 'dsh-invest-watchlist-meta-slow',
+      'data-testid': 'meta-slow',
+    }, t('status.slowerThanSetting', { sec: prefs.refreshSec })));
   }
   if (venue !== '') {
     metaSegments.push(createElement('span', {

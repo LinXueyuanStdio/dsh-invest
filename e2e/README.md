@@ -9,6 +9,7 @@ Playwright 在**真页面**上点出来的轨迹；组件行为与产物接线�
 | 套件（CI id） | 目录 | 回答什么 | 需要 |
 |---|---|---|---|
 | `watchlist` | [`watchlist/`](./watchlist/) | 自选表、分组、表格设置、A 股源 | 公网（腾讯） |
+| `mux` | [`mux/`](./mux/) | 订阅平面：一页一条 `/dsh-invest/mux`、自选不再轮询报价 | 公网（Binance/腾讯） |
 | `asset` | [`asset/`](./asset/) | 资产页:账户空态、策略组合、空持仓 | 无（自己建 paper Executor Session，不启动） |
 | `market` | [`market/`](./market/) | 行情页:分区、真实指数/全球行情、窄栏 | 公网（腾讯/新浪；东财可选） |
 | `charts` | [`charts/`](./charts/) | 图表 tab、布局、标的选择 | 公网 |

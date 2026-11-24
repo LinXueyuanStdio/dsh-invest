@@ -241,7 +241,8 @@ readonly project?: (data: unknown, toVersion: number) => unknown
 > `/health.mux`（§21.4 的指标：`sockets` / `logical` / `shared` / `dropped` / `legacy` / `refs` / `framesOut` /
 > `kinds` / `datasets`）已落地：`src/host/mux/health.ts` 是纯投影（3 条单测），装配处把 mux server、
 > broker、三个旧通道的客户端计数递进来；`mux: 'off'` 时也给 `{ mode: 'off', … }`，而不是让字段缺席。
-> E1 故事在真页面上读它并断言 `sockets === 1`、`kinds === 9`、`legacy.channel === 0`、`framesOut > 0`。
+> E1 故事在真页面上读它并断言 `sockets === 1`、**完整 kind 目录（17 条 id）**、
+> `legacy.channel === 0`、`framesOut > 0`。
 > `legacy.channel` 只数独立的 `/dsh-invest/ws`：mux 上的动作车道也是 `Channel` 的一条 Entry，
 > 所以 `attach(socket, { lane: true })` + `legacyClients()` 把它排除在外。
 
@@ -300,11 +301,11 @@ readonly project?: (data: unknown, toVersion: number) => unknown
 | 终结错误后不复用死上游 | `tests/host/mux/broker.spec.ts`（死句柄重开 / 活句柄复用）+ `executor.spec.ts` | ✅ |
 | **E4** dataset 多版本**真页面** | 需要带 `versions` 的 fixture provider | 待补 |
 | **E7** 切标宽限内命中 `last` | 需要不 reload 的切票路径 | 待补 |
-| **E8** journal 缺口按 seq 续 | 种子/前提/看门狗（D-63 已实现）都就位；断流后 `logical` 仍回不到 ≥1。
-下一步只剩「把页内 WebSocket 事件日志挪到恢复后立刻打印」以定性 | ❌ 未完成 |
+| **E8** journal 缺口按 seq 续 | 根因已定位：断流后**执行会话页被弹栈退回策略列表**（失败截图证据），订阅随页面卸载 → `logical: 0`。
+这是页面数据态问题（读取失败应留在原地给重试），不在 mux 范围内。本轮顺带修掉空闲日志的 `err/duplicate` 风暴与游标超前 | ❌ 待另一处修 |
 | 首帧 12s 超时进 error（订阅不拆） | `tests/client/dataset-store.spec.ts` 两条用例 | ✅ |
-| WS 被拦时图表轮询回退 | 图表 live 路径没有轮询；`next.html` 的旧描述与实现不符 | 待定（见 §7.3） |
-| Vela live 尾巴在真页面不订阅（`logical === 0`） | 票据 03 的排查记录 | 待定 |
+| WS 被拦时图表回退到 3s 轮询 | `e2e/mux/03-degrade.spec.ts`（`/router/history` ≥3 且继续增长） | ✅ |
+| 图表 live 尾巴在真页面不订阅（曾 `logical === 0`） | 已修（D-64：端口 key 归一）；`e2e/mux/08-live-diagnose.spec.ts` | ✅ |
 
 ## 8. 用户故事与 e2e
 

@@ -15,6 +15,7 @@ const BASE = {
   dropped: 3,
   framesOut: 1_234,
   kinds: 9,
+  kindIds: [],
   datasets: 14,
   legacy: { channel: 1, stream: 0, detail: 2 },
 };
@@ -30,6 +31,7 @@ describe('mux health', () => {
       dropped: 3,
       framesOut: 1_234,
       kinds: 9,
+      kindIds: [],
       datasets: 14,
       legacy: { channel: 1, stream: 0, detail: 2 },
     });

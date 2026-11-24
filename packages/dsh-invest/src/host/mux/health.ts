@@ -31,6 +31,8 @@ export interface MuxHealthInput {
   readonly framesOut: number;
   /** 目录里声明的 kind 数。 */
   readonly kinds: number;
+  /** 目录里的 kind id（按注册顺序）。用于排查「目录被装配两次」这类环境问题。 */
+  readonly kindIds?: readonly string[];
   /** 目录里声明的 dataset 数。 */
   readonly datasets: number;
   /** 旧三条通道此刻连着的客户端数。 */
@@ -47,6 +49,8 @@ export interface MuxHealth {
   readonly dropped: number;
   readonly framesOut: number;
   readonly kinds: number;
+  /** 目录里的 kind id（按注册顺序）。用于排查「目录被装配两次」这类环境问题。 */
+  readonly kindIds: readonly string[];
   readonly datasets: number;
   readonly legacy: { readonly channel: number; readonly stream: number; readonly detail: number };
 }
@@ -69,6 +73,7 @@ export function muxHealthOf(input: MuxHealthInput): MuxHealth {
     dropped: input.dropped,
     framesOut: input.framesOut,
     kinds: input.kinds,
+    kindIds: input.kindIds ?? [],
     datasets: input.datasets,
     legacy: {
       channel: input.legacy.channel,

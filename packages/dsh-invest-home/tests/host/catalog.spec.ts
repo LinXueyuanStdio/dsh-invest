@@ -25,6 +25,10 @@ function dataset(id: string): DatasetInfo {
     title: text(id),
     control: false,
     minIntervalMs: 5000,
+    // T2 之后 DatasetInfo 带版本与 schema 投影；老 provider 由核心补 `current: 1` + opaque。
+    current: 1,
+    versions: [1],
+    schemas: 'opaque',
     hasSubscribe: false,
   };
 }

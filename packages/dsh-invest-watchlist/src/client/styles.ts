@@ -699,6 +699,12 @@ const CSS = `
   font-variant-numeric: tabular-nums;
 }
 
+/* 「行情比设置慢」只说事实，不用告警色：它不是故障，是上游的真实节奏。 */
+.dsh-invest-watchlist-meta-slow {
+  color: var(--wl-text-soft, inherit);
+  font-variant-numeric: tabular-nums;
+}
+
 .dsh-invest-watchlist-banner {
   margin: 6px 10px 0;
   padding: 6px 8px;
