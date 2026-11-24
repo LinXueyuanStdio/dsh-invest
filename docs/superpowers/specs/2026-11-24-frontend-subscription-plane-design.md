@@ -304,6 +304,8 @@ readonly project?: (data: unknown, toVersion: number) => unknown
 | **E7** 切标宽限内命中 `last` | 需要不 reload 的切票路径 | 待补 |
 | **E8** journal 缺口按 seq 续 | `e2e/mux/07-journal-gap.spec.ts` 真页面绿：断流前 `logical≥1`、恢复后 `logical: 2`、`frame` 继续、只加载一次文档、无未捕获异常。
 （先前"页面被弹栈"的结论作废：是**测试自己在按 Escape**，而 `PageStackView` 的全局 Esc 就是 `pages.back()`。）顺带修掉空闲日志的 `err/duplicate` 风暴与游标超前 | ✅ |
+| 页面隐藏 → 宿主停投递、恢复补 `replay`（§18） | `tests/host/mux/server.spec.ts` + `client.spec.ts` + `wire.spec.ts`（D-65） | ✅ |
+| 就绪过之后永不放弃重连（§19） | `tests/client/mux/transport.spec.ts`（ready 后连失 6 次仍在退避；从未就绪才 down） | ✅ |
 | 首帧 12s 超时进 error（订阅不拆） | `tests/client/dataset-store.spec.ts` 两条用例 | ✅ |
 | 自选/资产不再发 `GET /watchlist/quotes` | 自选由 quotes 订阅接管（`e2e/mux/02`）；
 **资产页从来不走这条链**——它读一元的 `GET /asset`（宿主内部组合），客户端没有 quotes 轮询可收编 | ✅ / N/A |

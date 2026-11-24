@@ -16,6 +16,8 @@ import type { MuxClient, MuxHandlers, MuxNeed, MuxStreamStatus, MuxSubscription 
 
 /** 假客户端：用例自己推状态与帧。 */
 class FakeClient implements MuxClient {
+  pushVisibility(): void {}
+
   connected = true;
   get ready(): boolean { return this.connected; }
   readonly subs: Array<{ id: string; need: MuxNeed; handlers: MuxHandlers }> = [];

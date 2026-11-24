@@ -67,6 +67,13 @@ export interface MuxClient {
    * @returns 句柄。
    */
   subscribe(need: MuxNeed, handlers: MuxHandlers): MuxSubscription;
+  /**
+   * 把页面可见性推给宿主（§18 / D-65）。
+   *
+   * 隐藏时 `active:false`：宿主停止投递（latest 只留最后一帧、journal 有界缓冲）；
+   * 恢复时 `active:true`：宿主补一帧 `replay` 或按序补发。幂等。
+   */
+  pushVisibility(): void;
   /** 停掉全部订阅并摘掉 transport 回调；幂等。 */
   dispose(): void;
 }
@@ -132,7 +139,7 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
   }
 
   /** 发一条 `sub`。 */
-  function sendSub(sub: Sub): void {
+  function sendSub(sub: Sub, active?: boolean): void {
     sub.sentGeneration = generation;
     transport.send({
       ch: 'sub',
@@ -140,7 +147,26 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
       kind: sub.need.kind,
       key: sub.need.key,
       ...(sub.need.schemaVersion === undefined ? {} : { schemaVersion: sub.need.schemaVersion }),
+      ...(active === undefined ? {} : { active }),
     });
+  }
+
+  /*
+   * 页面可见性（§18 / D-65）：隐藏时把所有订阅标成 inactive，宿主停止投递
+   * （latest 只留最后一帧、journal 有界缓冲），恢复时再发一次 `active:true` 拿回补帧。
+   *
+   * 放在这一层而不是每个消费方：kind 从两种变成多种之后，「隐藏就暂停」如果由每个页面
+   * 自己实现，漏一处就漏一条上游。
+   */
+  const documentLike = (globalThis as { document?: { visibilityState?: string; addEventListener?: (type: string, listener: () => void) => void; removeEventListener?: (type: string, listener: () => void) => void } }).document;
+  const hiddenNow = (): boolean => documentLike?.visibilityState === 'hidden';
+  function pushVisibility(): void {
+    if (transport.state !== 'open') return;
+    const active = !hiddenNow();
+    for (const sub of subs.values()) {
+      if (sub.stopped) continue;
+      sendSub(sub, active);
+    }
   }
 
   /** 帧路由。 */
@@ -204,6 +230,8 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
   return {
     get connected() { return isConnected(); },
     get ready() { return isConnected(); },
+    /** 页面可见性变化后把 active 推给宿主（幂等；外部也可主动调）。 */
+    pushVisibility,
     onStatus(callback) {
       if (disposed) {
         callback(false);
@@ -220,7 +248,7 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
       // 与既有数据面一致：注册时立即回调一次当前状态，消费方不必猜初始值。
       handlers.onStatus?.(sub.status);
       if (transport.state === 'open') {
-        sendSub(sub);
+        sendSub(sub, hiddenNow() ? false : undefined);
         setStatus(sub, 'retrying');
       }
       let released = false;

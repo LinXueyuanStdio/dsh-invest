@@ -9,6 +9,8 @@ import type { MuxClient, MuxHandlers, MuxNeed, MuxStreamStatus, MuxSubscription 
 import type { DetailResponse } from '../../../src/shared/detail.ts';
 
 class FakeClient implements MuxClient {
+  pushVisibility(): void {}
+
   connected = true;
   readonly subs: Array<{ id: string; need: MuxNeed; handlers: MuxHandlers }> = [];
   private seq = 0;

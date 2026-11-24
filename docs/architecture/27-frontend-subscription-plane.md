@@ -261,6 +261,25 @@ watchdog**（`client/mux/transport.ts` 里既没有 `ping` 也没有"多久没�
 **教训**：端口是「页面查询 → 契约身份」的边界，不是透传层；旧实现里做过的归一必须逐条搬过来，
 否则失败是"一条 err 帧"——而客户端在 `onError` 里只会回退轮询，界面上看起来只是"图不怎么动"。
 
+### D-65 · 页面可见性进协议（`sub.active`）
+
+**改动的是既有分工**：以前"页面隐藏就暂停"由每个消费方自己做（`dataset-store` 的注释逐字写着
+"store 自己没有暂停开关 —— 那个开关从来没有生产调用方"）。kind 从两种变成十七种之后，这就不再是
+一个开关，而是每个消费方一份实现，漏一处就漏一条上游。
+
+**做法**：`sub` 帧加可选 `active`；**同一个 id 再发一次 `sub`（kind 相同）表示只更新可见性**，
+不是重复订阅（kind 不同仍按 id 空间违规断连）。宿主侧：
+
+- `active:false` 时**不投递**，只留缓冲：`latest` 只保留最后一帧（它本来就只有"最新值"有意义），
+  `journal` 按序留到 `maxQueue`（64），超了记一次丢弃；
+- `active:true` 时补发：`latest` 补一帧并标 `replay`（补发不是"上游故障"，与 `stale` 分开）；
+  `journal` 按序补，若期间丢过帧，先发 `err(subscription-overflow, retryable)`。
+- 客户端只在**一处**判定（`client/mux/client.ts` 的 `pushVisibility()`，由 `visibilitychange` 驱动）：
+  订阅时按当前可见性带 `active`，之后每次变化把它们全推一遍。
+
+单测：`tests/host/mux/server.spec.ts`（隐藏不投递 / 恢复只补一帧 `replay`）、
+`tests/client/mux/client.spec.ts`（隐藏发 `active:false`、恢复发 `true`）、`tests/shared/mux/wire.spec.ts`（解析）。
+
 ## 3. 否决过的替代方案（汇总）
 
 | 方案 | 为什么不 |

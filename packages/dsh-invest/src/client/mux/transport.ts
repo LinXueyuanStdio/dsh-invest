@@ -183,6 +183,14 @@ export function createMuxTransport(options: MuxTransportOptions): MuxTransport {
   let lastInboundAt = 0;
   /** 连续多少次探针没有换来任何入站帧。 */
   let missedProbes = 0;
+  /**
+   * 这条连接**曾经**就绪过。
+   *
+   * 它决定「放弃」的语义（next.html §19）：旧宿主/代理拦死属于**能力缺失**，快速 down
+   * 让上层回退轮询；而「通过一次之后又断」是**运行期抖动**（合盖、Wi-Fi 切换、NAT 过期），
+   * 那必须一直退避重试——放弃它等于把页面永久停在旧数据上。
+   */
+  let everReady = false;
   let cancelWatchdog: (() => void) | undefined;
 
   /**
@@ -248,6 +256,7 @@ export function createMuxTransport(options: MuxTransportOptions): MuxTransport {
     liveSubs.clear();
     lastInboundAt = 0;
     missedProbes = 0;
+    ready = false;
     cancelHandshake?.();
     cancelHandshake = undefined;
     const current = socket;
@@ -272,7 +281,8 @@ export function createMuxTransport(options: MuxTransportOptions): MuxTransport {
       return;
     }
     attempts += 1;
-    if (attempts >= maxAttempts) {
+    // 只有「从没就绪过」才会耗尽：那是能力缺失；就绪过之后永不放弃（退避封顶）。
+    if (!everReady && attempts >= maxAttempts) {
       setState('down', { reason: 'attempts', attempt: attempts });
       return;
     }
@@ -350,6 +360,7 @@ export function createMuxTransport(options: MuxTransportOptions): MuxTransport {
         }
         if (ready) return;
         ready = true;
+        everReady = true;
         attempts = 0;
         lastInboundAt = Date.now();
         missedProbes = 0;

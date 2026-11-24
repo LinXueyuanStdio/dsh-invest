@@ -263,6 +263,39 @@ describe('握手超时与退避', () => {
   });
 });
 
+describe('永不放弃：就绪过之后不再耗尽尝试（§19）', () => {
+  test('ready 之后连续失败 6 次：仍在退避，不进 down', () => {
+    const sched = manualSchedule();
+    const transport = makeTransport({ schedule: sched.schedule, maxAttempts: 5 });
+    transport.start();
+    const first = FakeSocket.instances[0]!;
+    first.emitOpen();
+    first.emitMessage(ready());
+    expect(transport.state).toBe('open');
+
+    for (let index = 0; index < 6; index += 1) {
+      const socket = FakeSocket.instances[FakeSocket.instances.length - 1]!;
+      socket.emitClose();
+      sched.runNext();
+    }
+    // 旧宿主/代理那条路径仍然是 down；这条是"透过一次之后又断"，必须一直重试。
+    expect(transport.state).not.toBe('down');
+    transport.stop();
+  });
+
+  test('从没就绪过：5 次之后进 down（能力缺失，让上层回退轮询）', () => {
+    const sched = manualSchedule();
+    const transport = makeTransport({ schedule: sched.schedule, maxAttempts: 2 });
+    transport.start();
+    for (let index = 0; index < 2; index += 1) {
+      FakeSocket.instances[FakeSocket.instances.length - 1]!.emitClose();
+      sched.runNext();
+    }
+    expect(transport.state).toBe('down');
+    transport.stop();
+  });
+});
+
 describe('链路存活看门狗（D-63）', () => {
   test('一个心跳没有入站帧就发 refresh 探针；三次都没回应就按物理失败重连', async () => {
     vi.useFakeTimers();

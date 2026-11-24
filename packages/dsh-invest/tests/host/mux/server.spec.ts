@@ -147,6 +147,37 @@ describe('握手', () => {
   });
 });
 
+describe('可见性（§18 / D-65）', () => {
+  test('active:false 时不投递；恢复时 latest 只补一帧并标 replay', async () => {
+    const frames: string[] = [];
+    let push: ((payload: unknown) => void) | undefined;
+    const server = createMuxServer({
+      open: async ({ sink }) => {
+        push = (payload) => { sink.push(payload); };
+        return { stop: () => {} };
+      },
+      kinds: () => [{ id: 'ticker', title: { zh: '报价', en: 'Ticker' }, key: 'structured', delivery: 'latest', version: 1 }],
+    });
+    const { socket } = await connected(server);
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'ticker:x', kind: 'ticker', key: {}, active: false }));
+    await flush();
+    push?.({ last: 1 });
+    push?.({ last: 2 });
+    await flush();
+    // 隐藏期间一帧都不投递。
+    expect(socket.sent.filter((one) => one.includes('"ch":"frame"'))).toHaveLength(0);
+
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'ticker:x', kind: 'ticker', key: {}, active: true }));
+    await flush();
+    const resumed = socket.sent.filter((one) => one.includes('"ch":"frame"'));
+    expect(resumed).toHaveLength(1);
+    // latest 只留最后一帧，并标 replay（补发不是上游故障）。
+    expect(resumed[0]).toContain('"replay":true');
+    expect(resumed[0]).toContain('"last":2');
+    void frames;
+  });
+});
+
 describe('断连规则', () => {
   test('未 hello 就 sub → 1008 sub-before-hello', () => {
     const server = createMuxServer();
@@ -164,12 +195,18 @@ describe('断连规则', () => {
     expect(socket.closed).toEqual({ code: 1008, reason: 'bad-id' });
   });
 
-  test('同一连接重复 id → 1008 duplicate-sub', async () => {
+  test('同一 id 的重复 sub 更新可见性；kind 冲突才断连', async () => {
     const server = createMuxServer({ open: async () => ({ stop: () => {} }) });
     const { socket } = await connected(server);
     socket.receive(JSON.stringify({ ch: 'sub', id: 'bars:x', kind: 'bars', key: {} }));
     await flush();
-    socket.receive(JSON.stringify({ ch: 'sub', id: 'bars:x', kind: 'bars', key: {} }));
+    // 同一个 id + 同一个 kind：当作 active 更新，连接不断。
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'bars:x', kind: 'bars', key: {}, active: false }));
+    await flush();
+    expect(socket.closed).toBeUndefined();
+    // 同一个 id + 另一个 kind：id 空间违规，断连。
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'bars:x', kind: 'ticker', key: {} }));
+    await flush();
     expect(socket.closed).toEqual({ code: 1008, reason: 'duplicate-sub' });
   });
 

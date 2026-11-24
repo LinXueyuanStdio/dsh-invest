@@ -14,6 +14,8 @@ import type { MuxClient, MuxHandlers, MuxNeed, MuxStreamStatus, MuxSubscription 
 import type { WatchlistQuote } from '../../../src/shared/watchlist.ts';
 
 class FakeClient implements MuxClient {
+  pushVisibility(): void {}
+
   connected = true;
   readonly subs: Array<{ need: MuxNeed; handlers: MuxHandlers }> = [];
   private seq = 0;
