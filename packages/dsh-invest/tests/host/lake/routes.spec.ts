@@ -520,6 +520,26 @@ describe('lake download intents', () => {
     expect(manySeries.status).toBe(202);
   });
 
+  it('GET /lake/intents?view=brief 不展开序列覆盖', async () => {
+    const root = await freshRoot();
+    await createIntent(root, {
+      venue: 'binance',
+      marketType: 'usdm',
+      target: { kind: 'range', from: NOW - 7 * DAY, to: NOW - HOUR },
+      selector: { kind: 'list', symbols: ['BTCUSDT'], frozen: true },
+      kinds: ['trade'],
+      tfs: ['5m'],
+    }, NOW);
+    const res = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/intents?view=brief'), res, '/lake/intents', storeDeps(root));
+    expect(res.status).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.intents).toHaveLength(1);
+    expect(body.intents[0].selector.symbolCount).toBe(1);
+    expect(body.intents[0].coveragePct).toBeUndefined();
+    expect(body.intents[0].series).toBeUndefined();
+  });
+
   it('pause 写 Suppression，GET /intents 显示 paused；resume 复原', async () => {
     const root = await freshRoot();
     const created = fakeRes();

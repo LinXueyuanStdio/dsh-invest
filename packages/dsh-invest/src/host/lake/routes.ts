@@ -1948,6 +1948,29 @@ export async function handleLakeRoute(
   if (route === '/lake/intents' && (method === 'GET' || method === 'HEAD')) {
     const file = await deps.intents.read();
     const now = deps.now();
+    /*
+     * `?view=brief`：只回 Intent 本身（不展开每条序列的覆盖）。完整视图对
+     * 「一个 1376 标的全史任务」要读上千条序列，列表页/agent 只是想看有哪些任务时
+     * 没必要付这个代价；要进度就按 id 走 `/intents/:id` 或 `/progress`。
+     */
+    if (queryOf(req.url).get('view') === 'brief') {
+      const briefs = file.intents.map((intent) => ({
+        id: intent.id,
+        venue: intent.venue,
+        marketType: intent.marketType,
+        target: intent.target,
+        selector: {
+          kind: intent.selector.kind,
+          ...(intent.selector.rank === undefined ? {} : { rank: intent.selector.rank }),
+          symbolCount: intent.selector.symbols.length,
+        },
+        kinds: intent.kinds,
+        tfs: intent.tfs,
+        createdAt: intent.createdAt,
+      }));
+      sendJson(res, 200, { ...envelopeOf(deps, file.revision), intents: briefs });
+      return true;
+    }
     const cached = intentsViewCache.get(deps.root);
     const hit = cached !== undefined
       && cached.revision === file.revision
