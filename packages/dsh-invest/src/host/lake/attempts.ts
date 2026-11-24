@@ -26,6 +26,7 @@ import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mergeSegments, type Segment } from './segments.ts';
 import { existingStateDb, stateDbFor, stateDbPath } from './state.ts';
+import { readIntents } from './intents.ts';
 
 /** 一次尝试的结果。`error` 只用于**致命**错误（见模块注释）。 */
 export type AttemptOutcome = 'bars' | 'empty' | 'verified-empty' | 'error';
@@ -367,6 +368,113 @@ interface FromAttempts {
  *
  * 返回排序、互不相交的段（`segments.ts` 的闭区间）。
  */
+/** 尝试日志的保留策略。 */
+export interface PruneAttemptsOptions {
+  /** 当前时刻；测试注入。 */
+  readonly now?: number;
+  /** 早于这个时长的行一律删；缺省 30 天。 */
+  readonly retentionMs?: number;
+  /** 已不存在的 Intent 的行，超过这么久就删；缺省 24 小时。 */
+  readonly orphanGraceMs?: number;
+  /** 至多保留最近这么多条；缺省 200k。 */
+  readonly keepRecent?: number;
+  /** 删完是否 VACUUM 收缩文件；缺省 true（忙时静默跳过）。 */
+  readonly compact?: boolean;
+}
+
+/** 一次保留策略执行的结果。 */
+export interface AttemptPruneResult {
+  readonly removed: number;
+  readonly remaining: number;
+  readonly bytes: number;
+  readonly orphans: number;
+  readonly oldest: number | null;
+  readonly newest: number | null;
+}
+
+/** 尝试日志的统计（行数、字节数、时间范围）。 */
+export function attemptStats(root: string): {
+  count: number;
+  bytes: number;
+  oldest: number | null;
+  newest: number | null;
+} {
+  // 只读查询不该因为「看一眼统计」就在用户的湖里造出 _state/ 库。
+  const db = existingStateDb(root);
+  if (db === undefined) return { count: 0, bytes: 0, oldest: null, newest: null };
+  return { ...db.eventStats(), bytes: db.bytes() };
+}
+
+/**
+ * 执行一次尝试日志保留策略。
+ *
+ * 三类删除：
+ * 1. **按年龄**：`at` 早于 `retentionMs` 的（缺省 30 天）。尝试事实只在「这个窗口
+ *    还缺、且被挡住」时有意义；超过一个月的旧记录继续留着只会拖慢每拍的全量读取。
+ * 2. **孤儿**：Intent 已经删除、且记录也已超过 `orphanGraceMs`（缺省 24h）。删掉
+ *    Intent 不等于它的失败记录要永远挡住同一序列 —— 宽限期留出「刚删就重下」的
+ *    时间，之后让新任务重新试。
+ * 3. **总量上限**：超过 `keepRecent` 就删最旧的（防御性上限，避免单个超大全市场
+ *    任务把日志撑到百万级）。
+ *
+ * 删除后在连接空闲时 VACUUM，把 23MB 的文件真正缩回去（SQLite 不会自动还盘）。
+ * 这是后台维护，失败/忙只意味着下次再来，不影响读。
+ */
+export async function pruneAttempts(
+  root: string,
+  options: PruneAttemptsOptions = {},
+): Promise<AttemptPruneResult> {
+  const now = options.now ?? Date.now();
+  const retentionMs = options.retentionMs ?? 30 * 24 * 3_600_000;
+  const orphanGraceMs = options.orphanGraceMs ?? 24 * 3_600_000;
+  const keepRecent = options.keepRecent ?? 200_000;
+  const db = stateDbFor(root);
+  const current = await readIntents(root).catch(() => undefined);
+  const orphans = current === undefined
+    ? []
+    : db.intentIds().filter((id) => !current.intents.some((intent) => intent.id === id));
+  const removed = db.pruneEvents({
+    before: now - retentionMs,
+    ...(orphans.length === 0 ? {} : { orphanIds: orphans, orphanBefore: now - orphanGraceMs }),
+    keepRecent,
+  });
+  if (removed > 0 && options.compact !== false) {
+    try {
+      db.vacuum();
+    } catch {
+      // 另一个连接正忙：留着下次启动/维护再收缩，数据已经删掉了。
+    }
+  }
+  const stats = db.eventStats();
+  return {
+    removed,
+    remaining: stats.count,
+    bytes: db.bytes(),
+    orphans: orphans.length,
+    oldest: stats.oldest,
+    newest: stats.newest,
+  };
+}
+
+/**
+ * 把尝试事件按 `seriesId` 分桶。
+ *
+ * `blockedWindows` 对每个候选序列扫全量日志，一个 5225 标的的 Intent 会把一拍拖成
+ * O(序列 × 事件)。分桶一次、每条序列只扫自己的事件。
+ */
+export function groupAttemptsBySeries(
+  attempts: readonly AttemptEvent[],
+): Map<string, AttemptEvent[]> {
+  const grouped = new Map<string, AttemptEvent[]>();
+  for (const event of attempts) {
+    if (event.type !== 'attempt') continue;
+    const bucket = grouped.get(event.seriesId);
+    if (bucket === undefined) grouped.set(event.seriesId, [event]);
+    else bucket.push(event);
+  }
+  return grouped;
+}
+
 export function blockedWindows(
   attempts: readonly AttemptEvent[],
   seriesId: string,

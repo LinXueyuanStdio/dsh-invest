@@ -21,7 +21,7 @@
 
 import { stat } from 'node:fs/promises';
 import { sendError, sendJson, readBody, type HttpRequestLike, type HttpResponseLike } from './http.ts';
-import { blockedWindows, isTransientFailureCode, type AttemptEvent } from './attempts.ts';
+import { attemptStats, blockedWindows, isTransientFailureCode, pruneAttempts, type AttemptEvent } from './attempts.ts';
 import { completionOf, type Completion, type CompletionsFile } from './completions.ts';
 import {
   MAX_EPOCH_MS,
@@ -1115,6 +1115,27 @@ export async function handleLakeRoute(
   // 写入口可能不递增 intents.revision（暂停/重试是别的文件），视图缓存必须显式失效。
   if (method !== 'GET' && method !== 'HEAD') intentsViewCache.delete(deps.root);
 
+  if (route === '/lake/attempts/stats' && (method === 'GET' || method === 'HEAD')) {
+    sendJson(res, 200, { ...envelopeOf(deps, 0), ...attemptStats(deps.root) });
+    return true;
+  }
+  if (route === '/lake/attempts/prune' && method === 'POST') {
+    if (readOnlyGuard(deps, res)) return true;
+    const body = await bodyOf(req, res);
+    if (body === undefined) return true;
+    const days = integerOf(body['retentionDays']) ?? 30;
+    const hours = integerOf(body['orphanGraceHours']) ?? 24;
+    const keepRecent = integerOf(body['keepRecent']) ?? 200_000;
+    const result = await pruneAttempts(deps.root, {
+      now: deps.now(),
+      retentionMs: Math.max(0, days) * 86_400_000,
+      orphanGraceMs: Math.max(0, hours) * 3_600_000,
+      keepRecent: Math.max(1, keepRecent),
+      compact: body['compact'] !== false,
+    });
+    sendJson(res, 200, { ...envelopeOf(deps, 0), ...result });
+    return true;
+  }
   if (route === '/lake/status' && (method === 'GET' || method === 'HEAD')) {
     const venues = await Promise.all(deps.registry.list().flatMap((driver) => driver.marketTypes.map(
       async (marketType) => {

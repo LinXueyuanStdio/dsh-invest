@@ -55,7 +55,7 @@
  */
 
 import { createLogger } from '../../shared/log.ts';
-import { appendAttempt, blockedWindows, readAttempts, type AttemptEvent } from './attempts.ts';
+import { appendAttempt, blockedWindows, groupAttemptsBySeries, readAttempts, type AttemptEvent } from './attempts.ts';
 import { upsertCheck } from './checks.ts';
 import { readCalendar } from './calendar.ts';
 import { readChecks, type CheckRow } from './checks.ts';
@@ -570,11 +570,12 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     intent: Intent,
     market: Market,
     attempts: readonly AttemptEvent[],
+    attemptsBySeries: ReadonlyMap<string, readonly AttemptEvent[]>,
     sinceRetry: number,
     at: number,
   ): Promise<number | undefined> {
     if (intent.selector.kind !== 'all' && intent.selector.kind !== 'rank') {
-      return strictLatestResolvedTo(intent, market, attempts, sinceRetry, at);
+      return strictLatestResolvedTo(intent, market, attempts, attemptsBySeries, sinceRetry, at);
     }
     let resolvedTo = Number.POSITIVE_INFINITY;
     let ready = true;
@@ -600,7 +601,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
             continue;
           }
           const seriesId = seriesIdOf(key);
-          if (blockedWindows(attempts, seriesId, sinceRetry).length > 0) {
+          if (blockedWindows(attemptsBySeries.get(seriesId) ?? attempts, seriesId, sinceRetry).length > 0) {
             // 全市场 latest：停牌/退市/未上市的少数票只算 degraded，不能挡住另外几千条。
             continue;
           }
@@ -620,6 +621,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     intent: Intent,
     market: Market,
     attempts: readonly AttemptEvent[],
+    attemptsBySeries: ReadonlyMap<string, readonly AttemptEvent[]>,
     sinceRetry: number,
     at: number,
   ): Promise<number | undefined> {
@@ -639,7 +641,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
           const start = targetStart(intent, market, tf);
           resolvedTo = Math.min(resolvedTo, endpoint);
           if (endpoint < start) { ready = false; continue; }
-          if (blockedWindows(attempts, seriesIdOf(key), sinceRetry).length > 0) { ready = false; continue; }
+          if (blockedWindows(attemptsBySeries.get(seriesIdOf(key)) ?? attempts, seriesIdOf(key), sinceRetry).length > 0) { ready = false; continue; }
           if (!(await completeCoverage(key, start, endpoint))) ready = false;
         }
       }
@@ -659,6 +661,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     intent: Intent,
     market: Market,
     attempts: readonly AttemptEvent[],
+    attemptsBySeries: ReadonlyMap<string, readonly AttemptEvent[]>,
     sinceRetry: number,
     at: number,
   ): Promise<boolean> {
@@ -697,7 +700,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
             const stillOpen = openRanges(market, { from: intent.target.to, to: intent.target.to + 1 }).length > 0;
             if (stillOpen) return false;
           }
-          if (blockedWindows(attempts, seriesIdOf(key), sinceRetry).length > 0) return false;
+          if (blockedWindows(attemptsBySeries.get(seriesIdOf(key)) ?? attempts, seriesIdOf(key), sinceRetry).length > 0) return false;
           if (!(await completeCoverage(key, from, endpoint))) return false;
         }
       }
@@ -757,9 +760,10 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
        * 「done 但没有 finishedAt」。这里按 intentId 收窄，与读侧口径一致。
        */
       const ownAttempts = attempts.filter((event) => event.intentId === intent.id);
+      const ownBySeries = groupAttemptsBySeries(ownAttempts);
       const sinceRetry = latestRetryOf(ownAttempts, intent.id);
       if (intent.target.kind === 'latest') {
-        const resolvedTo = await latestResolvedTo(intent, market, ownAttempts, sinceRetry, at);
+        const resolvedTo = await latestResolvedTo(intent, market, ownAttempts, ownBySeries, sinceRetry, at);
         if (resolvedTo === undefined) continue;
         await setCompletion(root, intent.id, resolvedTo, at);
         if (settlements !== undefined) pending.push({ intentId: intent.id, finishedAt: at });
@@ -767,7 +771,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       }
       if (settlements === undefined) continue;
       // 不写 detail：这一层不存 UI 文案（要展示的「已完成」由投影/界面本地化）。
-      if (await rangeCovered(intent, market, ownAttempts, sinceRetry, at)) {
+      if (await rangeCovered(intent, market, ownAttempts, ownBySeries, sinceRetry, at)) {
         pending.push({ intentId: intent.id, finishedAt: at });
       }
     }
@@ -872,11 +876,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         return { ...intent, selector: { ...intent.selector, symbols: slice } };
       });
 
+      const attemptsBySeries = groupAttemptsBySeries(attempts);
       const plannedWork = await planWork({
         intents: planning,
         suppressions,
         completions,
         attempts,
+        attemptsBySeries,
         markets,
         now: at,
         coverage,
