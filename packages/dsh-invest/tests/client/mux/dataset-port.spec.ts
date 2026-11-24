@@ -11,6 +11,8 @@ import type { DataError } from '../../../src/shared/market/result.ts';
 
 /** 假客户端。 */
 class FakeClient implements MuxClient {
+  pushVisibility(): void {}
+
   connected = true;
   readonly refreshed: string[] = [];
   readonly subs: Array<{ id: string; need: MuxNeed; handlers: MuxHandlers }> = [];

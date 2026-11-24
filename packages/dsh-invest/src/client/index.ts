@@ -455,7 +455,15 @@ export function apply(ctx: ClientCtx): void {
       const removeQuotesPort = mux === undefined
         ? undefined
         : installMuxQuotesPort(createMuxQuotesPort(mux));
+      /*
+       * 页面可见性只在这一处判定（§18 / D-65）：隐藏时告诉宿主停止投递，
+       * 恢复时让它补一帧 `replay`。由每个消费方自己实现的话，漏一处就漏一条上游。
+       */
+      const visibilityDoc = (globalThis as { document?: { addEventListener?: (type: string, listener: () => void) => void; removeEventListener?: (type: string, listener: () => void) => void } }).document;
+      const onVisibility = (): void => { mux?.pushVisibility(); };
+      if (mux !== undefined) visibilityDoc?.addEventListener?.('visibilitychange', onVisibility);
       return () => {
+        visibilityDoc?.removeEventListener?.('visibilitychange', onVisibility);
         removeQuotesPort?.();
         removeExecutorPort?.();
         removeDetailPort?.();

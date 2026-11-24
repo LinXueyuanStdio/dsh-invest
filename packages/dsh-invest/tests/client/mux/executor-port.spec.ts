@@ -10,6 +10,8 @@ import type { ExecutorJournalFrame, ExecutorSessionView } from 'dsh-invest-execu
 import { subscribeExecutorJournal, subscribeExecutorSessionView } from '../../../src/client/executor-session-api.ts';
 
 class FakeClient implements MuxClient {
+  pushVisibility(): void {}
+
   connected = true;
   readonly subs: Array<{ id: string; need: MuxNeed; handlers: MuxHandlers; refreshed: number; stopped: boolean }> = [];
   private seq = 0;

@@ -222,8 +222,16 @@ interface Subscription {
   acked: boolean;
   stopped: boolean;
   handle?: MuxHandle;
+  /** 页面是否可见（§18）：隐藏时不投递，只留缓冲。 */
+  active: boolean;
+  /** 隐藏期间攒下的帧（latest 只留最后一帧）。 */
+  readonly paused: Array<{ readonly payload: unknown; readonly meta?: { asOf?: number; stale?: boolean; replay?: boolean } }>;
+  /** 隐藏期间因为 journal 溢出而丢过帧。 */
+  pausedDropped: boolean;
   /** ack 之前到达的帧，按序补发。 */
   readonly pending: string[];
+  /** 页面切换可见性（同一个 sub id 的重复帧）。 */
+  setActive(next: boolean): void;
 }
 
 /** 默认 opener：没有业务接进来时，任何订阅都是 `unsupported`。 */
@@ -506,33 +514,84 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
   }
 
   /** 开始一条订阅：先入账（防重复），再等 opener，最后 ack。 */
-  function startSubscription(conn: Connection, frame: { id: string; kind: KindId; key: unknown; schemaVersion?: number }, sessionId: string | undefined): void {
+  /** 一份 kind 的投递语义（缺省按 journal：宁可告知丢帧，也不假装最新）。 */
+  function deliveryOf(kind: KindId): 'latest' | 'journal' {
+    return options.kinds?.().find((info) => info.id === kind)?.delivery ?? 'journal';
+  }
+
+  function startSubscription(conn: Connection, frame: { id: string; kind: KindId; key: unknown; schemaVersion?: number; active?: boolean }, sessionId: string | undefined): void {
     const abort = new AbortController();
-    const sub: Subscription = { kind: frame.kind, abort, seq: 0, acked: false, stopped: false, pending: [] };
+    const sub: Subscription = {
+      kind: frame.kind,
+      abort,
+      seq: 0,
+      acked: false,
+      stopped: false,
+      active: frame.active !== false,
+      paused: [],
+      pausedDropped: false,
+      pending: [],
+      setActive: () => {},
+    };
     conn.subscriptions.set(frame.id, sub);
+    /** 写一帧（分配 seq、检查大小、按 ack 状态入队或暂存）。 */
+    const writeFrame = (payload: unknown, meta?: { asOf?: number; stale?: boolean; replay?: boolean }): boolean => {
+      if (sub.stopped || conn.closed) return false;
+      sub.seq += 1;
+      const text = serializeHostFrame({
+        ch: 'frame',
+        id: frame.id,
+        seq: sub.seq,
+        payload,
+        ...(meta?.asOf === undefined ? {} : { asOf: meta.asOf }),
+        ...(meta?.stale === true ? { stale: true as const } : {}),
+        ...(meta?.replay === true ? { replay: true as const } : {}),
+      });
+      if (text.length > limits.maxFrameBytes) {
+        // 单帧过大只关这条订阅：分页是 kind 的职责。
+        errorFrame(conn, frame.id, 'frame-too-large', `单帧 ${String(text.length)} 字节超过上限`);
+        stopSubscription(sub);
+        conn.subscriptions.delete(frame.id);
+        return false;
+      }
+      if (sub.acked) enqueue(conn, 'data', text);
+      else sub.pending.push(text);
+      return true;
+    };
+    /*
+     * 页面重新可见：先把隐藏期间攒下的东西交出去。
+     * latest 只补一帧并标 `replay`（它不是"上游故障"）；journal 按序补，若期间丢过帧，
+     * 先用 `subscription-overflow` 告诉页面（可重试，页面自己决定 refresh 还是显示旧值）。
+     */
+    const resume = (): void => {
+      sub.active = true;
+      if (sub.pausedDropped) {
+        sub.pausedDropped = false;
+        errorFrame(conn, frame.id, 'subscription-overflow', '页面隐藏期间的帧超过上限', true);
+      }
+      const buffered = sub.paused.splice(0, sub.paused.length);
+      const journal = deliveryOf(frame.kind) === 'journal';
+      for (const item of buffered) {
+        if (!journal) { writeFrame(item.payload, { ...(item.meta ?? {}), replay: true }); continue; }
+        writeFrame(item.payload, item.meta);
+      }
+    };
     const sink: MuxSink = {
       push(payload, meta) {
         if (sub.stopped || conn.closed) return false;
-        sub.seq += 1;
-        const text = serializeHostFrame({
-          ch: 'frame',
-          id: frame.id,
-          seq: sub.seq,
-          payload,
-          ...(meta?.asOf === undefined ? {} : { asOf: meta.asOf }),
-          ...(meta?.stale === true ? { stale: true as const } : {}),
-          ...(meta?.replay === true ? { replay: true as const } : {}),
-        });
-        if (text.length > limits.maxFrameBytes) {
-          // 单帧过大只关这条订阅：分页是 kind 的职责。
-          errorFrame(conn, frame.id, 'frame-too-large', `单帧 ${String(text.length)} 字节超过上限`);
-          stopSubscription(sub);
-          conn.subscriptions.delete(frame.id);
-          return false;
+        /*
+         * 页面隐藏（§18 / D-65）：不投递，只留缓冲。
+         * latest 只保留最后一帧（它本来就只有"最新值"有意义）；journal 按序留，
+         * 超过 `maxQueue` 就记一次丢弃，恢复时用 `subscription-overflow` 告诉页面。
+         */
+        if (!sub.active) {
+          const journal = deliveryOf(frame.kind) === 'journal';
+          if (!journal) sub.paused.splice(0, sub.paused.length, { payload, ...(meta === undefined ? {} : { meta }) });
+          else if (sub.paused.length < limits.maxQueue) sub.paused.push({ payload, ...(meta === undefined ? {} : { meta }) });
+          else sub.pausedDropped = true;
+          return true;
         }
-        if (sub.acked) enqueue(conn, 'data', text);
-        else sub.pending.push(text);
-        return true;
+        return writeFrame(payload, meta);
       },
       status(state) {
         if (sub.stopped || conn.closed) return;
@@ -542,6 +601,14 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         if (sub.stopped || conn.closed) return;
         errorFrame(conn, frame.id, code, message, true);
       },
+    };
+    sub.setActive = (next: boolean): void => {
+      if (!next) {
+        sub.active = false;
+        return;
+      }
+      if (sub.active) return;
+      resume();
     };
     void (async (): Promise<void> => {
       let handle: MuxHandle;
@@ -613,8 +680,18 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
           closeConnection(conn, 1008, 'sub-before-hello');
           return;
         }
-        if (conn.subscriptions.has(frame.id)) {
-          closeConnection(conn, 1008, 'duplicate-sub');
+        /*
+         * 同一个 id 再发一次 `sub`（kind 相同）= **更新可见性**（§18 / D-65），不是重复订阅。
+         * 页面隐藏时发 `active:false` 让宿主停止投递，恢复时发 `active:true` 让它补帧。
+         * kind 不同仍然按违规断连（id 空间规则不放宽）。
+         */
+        const existing = conn.subscriptions.get(frame.id);
+        if (existing !== undefined) {
+          if (existing.kind !== frame.kind) {
+            closeConnection(conn, 1008, 'duplicate-sub');
+            return;
+          }
+          existing.setActive(frame.active !== false);
           return;
         }
         if (kindOfSubId(frame.id) !== frame.kind) {

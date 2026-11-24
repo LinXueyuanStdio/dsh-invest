@@ -140,6 +140,14 @@ export type ClientFrame =
       readonly key: unknown;
       /** 只对 dataset 有意义：应用层钉住的载荷版本。 */
       readonly schemaVersion?: number;
+      /**
+       * 页面此刻是否可见（缺省 true）。
+       *
+       * 同一个 id 再发一次 `sub`（kind 相同）表示**只更新这个标记**，不是重复订阅：
+       * 页面隐藏时宿主停止投递（latest 只留最后一帧，journal 有界缓冲），恢复时
+       * 补一帧 `replay` 或按序补发。见 §18 与 D-65。
+       */
+      readonly active?: boolean;
     }
   | { readonly ch: 'unsub'; readonly id: string }
   | { readonly ch: 'refresh'; readonly id: string }
@@ -304,6 +312,8 @@ function parseSub(value: Record<string, unknown>): ClientFrame | undefined {
   if (!isText(value.id)) return undefined;
   if (!isKindId(value.kind)) return undefined;
   const schemaVersion = optionalPositiveInt(value.schemaVersion);
+  const active = value.active;
+  if (active !== undefined && typeof active !== 'boolean') return undefined;
   if (schemaVersion === null) return undefined;
   return {
     ch: 'sub',
@@ -311,6 +321,7 @@ function parseSub(value: Record<string, unknown>): ClientFrame | undefined {
     kind: value.kind,
     key: value.key,
     ...(schemaVersion === undefined ? {} : { schemaVersion }),
+    ...(active === undefined ? {} : { active }),
   };
 }
 
