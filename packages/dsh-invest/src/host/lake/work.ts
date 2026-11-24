@@ -57,6 +57,8 @@ export interface PlanWorkDeps {
   readonly suppressions: SuppressionsFile;
   readonly completions: CompletionsFile;
   readonly attempts: readonly AttemptEvent[];
+  /** `seriesId → 该序列的尝试事件`；给了就不按序列全量扫描（见 groupAttemptsBySeries）。 */
+  readonly attemptsBySeries?: ReadonlyMap<string, readonly AttemptEvent[]>;
   /** `venue:marketType` → 市场（键见 {@link marketKeyOf}）。 */
   readonly markets: ReadonlyMap<string, Market>;
   readonly now: number;
@@ -184,7 +186,7 @@ export async function planWork(deps: PlanWorkDeps): Promise<WorkItem[]> {
           if (missing.length === 0) continue;
 
           const blocked = clipSegments(
-            blockedWindows(deps.attempts, seriesId, sinceRetry),
+            blockedWindows(deps.attemptsBySeries?.get(seriesId) ?? deps.attempts, seriesId, sinceRetry),
             { from, to },
           );
           for (const segment of subtractSegments(missing, blocked)) {

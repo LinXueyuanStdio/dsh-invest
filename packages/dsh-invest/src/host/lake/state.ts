@@ -26,6 +26,14 @@ import { DatabaseSync } from 'node:sqlite';
 /** 状态库的表结构版本（`PRAGMA user_version`）。 */
 export const STATE_SCHEMA_VERSION = 1 as const;
 
+/** {@link StateDb.pruneEvents} 的选项。 */
+export interface PruneEventOptions {
+  readonly before?: number;
+  readonly orphanIds?: readonly string[];
+  readonly orphanBefore?: number;
+  readonly keepRecent?: number;
+}
+
 /** 库文件位置。 */
 export function stateDbPath(root: string): string {
   return join(root, '_state', 'invest.sqlite');
@@ -61,6 +69,22 @@ export interface StateDb {
   write(key: string, value: string): void;
   /** 追加一条事件。 */
   appendEvent(event: StateEvent): void;
+  /**
+   * 删除旧事件（保留策略）。
+   *
+   * @param options.before - 删除 `at` 早于这个时刻的行。
+   * @param options.orphanIds - 已不存在的 Intent id；配合 `orphanBefore` 使用。
+   * @param options.orphanBefore - 只删这些 Intent 的、`at` 早于这个时刻的行。
+   * @param options.keepRecent - 至多保留最近这么多条（按 seq）；超出的从最旧删。
+   * @returns 删除的行数。
+   */
+  pruneEvents(options: PruneEventOptions): number;
+  /** 事件表的行数与时间范围（统计/管理面用）。 */
+  eventStats(): { count: number; oldest: number | null; newest: number | null };
+  /** 事件表里出现过的全部 Intent id（算孤儿用）。 */
+  intentIds(): string[];
+  /** 收缩库文件（VACUUM）；必须在事务外调用。 */
+  vacuum(): void;
   /** 全部事件，按写入顺序。 */
   events(): StateEvent[];
   /**
@@ -98,6 +122,8 @@ function ddl(): string {
       message TEXT
     );
     CREATE INDEX IF NOT EXISTS event_at ON event(at);
+    CREATE INDEX IF NOT EXISTS event_intent_at ON event(intent_id, at);
+    CREATE INDEX IF NOT EXISTS event_series_at ON event(series_id, at);
   `;
 }
 
@@ -120,6 +146,8 @@ export function openStateDb(path: string): StateDb {
     throw new Error(`lake: 状态库版本 ${version} 比本代码认识的 ${STATE_SCHEMA_VERSION} 新（${path}）`);
   }
   db.exec(ddl());
+  // 临时表按连接隔离；`prune_ids` 在 prepare 前必须存在（SQLite 在 prepare 时校表）。
+  db.exec('CREATE TEMP TABLE IF NOT EXISTS prune_ids(id TEXT PRIMARY KEY)');
   if (version === 0) db.exec(`PRAGMA user_version = ${STATE_SCHEMA_VERSION}`);
 
   const readStatement = db.prepare('SELECT value FROM object WHERE key=?');
@@ -128,6 +156,15 @@ export function openStateDb(path: string): StateDb {
     type, intent_id, series_id, from_ts, to_ts, at, outcome, code, message
   ) VALUES(?,?,?,?,?,?,?,?,?)`);
   const eventsStatement = db.prepare('SELECT * FROM event ORDER BY seq');
+  const statsStatement = db.prepare('SELECT COUNT(*) AS n, MIN(at) AS oldest, MAX(at) AS newest FROM event');
+  const intentsStatement = db.prepare('SELECT DISTINCT intent_id AS id FROM event');
+  const pruneBefore = db.prepare('DELETE FROM event WHERE at < ?');
+  const pruneOrphans = db.prepare(
+    'DELETE FROM event WHERE at < ? AND intent_id IN (SELECT id FROM prune_ids)',
+  );
+  const pruneOverflow = db.prepare(
+    'DELETE FROM event WHERE seq IN (SELECT seq FROM event ORDER BY seq ASC LIMIT ?)',
+  );
 
   const transaction = <T>(fn: () => T): T => {
     db.exec('BEGIN IMMEDIATE');
@@ -161,6 +198,47 @@ export function openStateDb(path: string): StateDb {
         event.code ?? null,
         event.message ?? null,
       ));
+    },
+    pruneEvents(options: PruneEventOptions): number {
+      return transaction(() => {
+        let removed = 0;
+        if (options.before !== undefined) {
+          removed += Number(pruneBefore.run(options.before).changes);
+        }
+        const orphans = options.orphanIds ?? [];
+        if (orphans.length > 0 && options.orphanBefore !== undefined) {
+          // 临时表按连接隔离；一次 prune 是单线程的，用完清空即可。
+          db.exec('CREATE TEMP TABLE IF NOT EXISTS prune_ids(id TEXT PRIMARY KEY)');
+          db.exec('DELETE FROM prune_ids');
+          const insert = db.prepare('INSERT OR IGNORE INTO prune_ids(id) VALUES(?)');
+          for (const id of orphans) insert.run(id);
+          removed += Number(pruneOrphans.run(options.orphanBefore).changes);
+          db.exec('DELETE FROM prune_ids');
+        }
+        if (options.keepRecent !== undefined) {
+          const count = Number((statsStatement.get() as Row | undefined)?.['n'] ?? 0);
+          if (count > options.keepRecent) {
+            removed += Number(pruneOverflow.run(count - options.keepRecent).changes);
+          }
+        }
+        return removed;
+      });
+    },
+    eventStats(): { count: number; oldest: number | null; newest: number | null } {
+      const row = statsStatement.get() as Row | undefined;
+      const oldest = row?.['oldest'];
+      const newest = row?.['newest'];
+      return {
+        count: Number(row?.['n'] ?? 0),
+        oldest: typeof oldest === 'number' ? oldest : null,
+        newest: typeof newest === 'number' ? newest : null,
+      };
+    },
+    intentIds(): string[] {
+      return (intentsStatement.all() as Row[]).map((row) => String(row['id']));
+    },
+    vacuum(): void {
+      db.exec('VACUUM');
     },
     events(): StateEvent[] {
       const rows = eventsStatement.all() as Row[];

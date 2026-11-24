@@ -37,7 +37,7 @@ import {
   setSuppression,
 } from './suppressions.ts';
 import { readCompletions, removeCompletion } from './completions.ts';
-import { appendRetry, readAttempts } from './attempts.ts';
+import { appendRetry, pruneAttempts, readAttempts } from './attempts.ts';
 import { marketOfDriver, type Market } from './market.ts';
 import { sweepCompaction } from './sweep.ts';
 import { handleLakeRoute, type LakeRouteDeps, type SelectorInput } from './routes.ts';
@@ -513,6 +513,17 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
         }
         if (!readOnly) {
           await sweepCompaction({ root, cache: ensureCache() as LakeCache, warn, now, force: true });
+          /*
+           * 启动时先清一次尝试日志：库里可能积着已经删掉的 Intent 的失败历史，
+           * 每一拍/每次健康轮询都要读它。放后台，不挡第一拍；删完 VACUUM 缩文件。
+           */
+          void pruneAttempts(root, { now: now() })
+            .then((result) => {
+              if (result.removed > 0) {
+                warn(`[lake] 尝试日志清理：删除 ${result.removed} 条，剩余 ${result.remaining} 条 / ${result.bytes} 字节`);
+              }
+            })
+            .catch((error: unknown) => warn(`[lake] 尝试日志清理失败: ${String(error)}`));
         }
         if (closed) return;
         const tick = setInterval(() => {
@@ -531,13 +542,20 @@ export function createLakeRuntime(options: LakeRuntimeOptions): LakeRuntime {
           current?.indicatorEvict(128 * 1024 * 1024);
         }, BUDGET_MS);
         // 名录是慢变量，6 小时一轮；只读实例不写（刷新的每一步都是写盘）。
+        // 尝试日志的保留策略：6 小时一轮，和名录刷新同一档（都是后台维护）。
+        const attemptsPrune = setInterval(() => {
+          if (lock === undefined) return;
+          void pruneAttempts(root, { now: now() }).catch((error: unknown) => {
+            warn(`[lake] 尝试日志清理失败: ${String(error)}`);
+          });
+        }, 6 * 3_600_000);
         const catalog = setInterval(() => {
           if (lock === undefined) return;
           void instruments.maybeRefresh().catch((error: unknown) => {
             warn(`[lake] 名录刷新失败: ${error instanceof Error ? error.message : String(error)}`);
           });
         }, INSTRUMENT_REFRESH_MS);
-        for (const timer of [tick, sweep, budget, catalog]) {
+        for (const timer of [tick, sweep, budget, catalog, attemptsPrune]) {
           timer.unref();
           timers.push(timer);
         }

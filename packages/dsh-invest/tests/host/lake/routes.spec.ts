@@ -219,6 +219,42 @@ describe('lake routes', () => {
     expect(body.cache.series).toBe(1);
   });
 
+  it('GET /lake/attempts/stats 与 POST /lake/attempts/prune', async () => {
+    const root = await freshRoot();
+    await appendAttempt(root, {
+      intentId: 'in_old',
+      seriesId: 'binance:usdm:BTCUSDT:trade:1d',
+      from: NOW - 2 * DAY,
+      to: NOW - DAY,
+      at: NOW - HOUR,
+      outcome: 'bars',
+    });
+    const stats = fakeRes();
+    await handleLakeRoute(req('GET', '/lake/attempts/stats'), stats, '/lake/attempts/stats', storeDeps(root));
+    expect(stats.status).toBe(200);
+    expect(JSON.parse(stats.body).count).toBe(1);
+
+    const readOnly = fakeRes();
+    await handleLakeRoute(
+      req('POST', '/lake/attempts/prune', JSON.stringify({ compact: false })),
+      readOnly,
+      '/lake/attempts/prune',
+      storeDeps(root, { readOnly: () => true }),
+    );
+    expect(readOnly.status).toBe(409);
+
+    const pruned = fakeRes();
+    await handleLakeRoute(
+      req('POST', '/lake/attempts/prune', JSON.stringify({ retentionDays: 0, compact: false })),
+      pruned,
+      '/lake/attempts/prune',
+      storeDeps(root),
+    );
+    expect(pruned.status).toBe(200);
+    expect(JSON.parse(pruned.body).removed).toBe(1);
+    expect(JSON.parse(pruned.body).remaining).toBe(0);
+  });
+
   it('GET /lake/venues 与 /lake/series', async () => {
     const res = fakeRes();
     await handleLakeRoute(req('GET', '/lake/venues'), res, '/lake/venues', deps());
