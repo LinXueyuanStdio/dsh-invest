@@ -34,7 +34,7 @@ const REPORT = {
   reason: 'max-utility',
   candidates: [{
     source: 'a:x', weight: 1, n: 1, okRate: 1, p50Ms: 100,
-    excluded: false, blocked: false, lastError: null, lastSampleAt: 1,
+    excluded: false, configured: false, blocked: false, lastError: null, lastSampleAt: 1,
   }],
 };
 
@@ -48,6 +48,7 @@ describe('createScenesApi', () => {
     expect(state.mode).toBe('auto');
     expect(state.scenes).toHaveLength(1);
     expect(state.scenes[0]?.candidates[0]?.source).toBe('a:x');
+    expect(state.scenes[0]?.candidates[0]?.configured).toBe(false);
   });
 
   it('declared 模式原样读出', async () => {

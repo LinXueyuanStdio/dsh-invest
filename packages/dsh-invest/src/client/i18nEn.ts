@@ -1632,6 +1632,8 @@ export const DICT_EN = {
   'pluginPage.sceneWeight': 'Weight {weight}%',
   'pluginPage.sceneSamples': '{n} samples · {ok}% ok',
   'pluginPage.sceneNoSamples': 'No samples yet',
+  'pluginPage.sceneUnconfigured': 'Not configured',
+  'pluginPage.sceneReason.unconfigured': 'No candidate configured',
   'pluginPage.sceneBlocked': 'Cooling down',
   'pluginPage.sceneExcluded': 'Excluded',
   'pluginPage.sceneParticipate': 'Participates',

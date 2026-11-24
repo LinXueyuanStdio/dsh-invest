@@ -325,5 +325,6 @@ export function useDataset<T>(
  * @returns unconfigured 时为 true。
  */
 export function hiddenByConfiguration(state: DatasetState<unknown>): boolean {
-  return state.status === 'unconfigured';
+  return state.status === 'unconfigured'
+    || (state.status === 'error' && state.code === 'not-covered');
 }

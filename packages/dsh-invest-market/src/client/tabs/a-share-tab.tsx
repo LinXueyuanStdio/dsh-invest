@@ -134,9 +134,11 @@ export function AShareTab(props: MarketTabProps): ReactNode {
    * 上摆三张「数据源暂时不可用」。有 Token 时先进 loading（骨架），再出数。
    */
   const valuationStates = [valuation300, valuation50, valuation500];
-  // 所有候选都没配置 Token：默认隐藏；暂时失败仍显示可重试说明。
-  const valuationVisible = !valuationStates.every((one) => one.status === 'unconfigured')
-    && valuationStates.some((one) => one.status !== 'unconfigured');
+  // 没有 Token / 没装 provider 时三条都不会进入 loading/ready（unconfigured 或
+  // not-covered），整段隐藏；有 Token 时先 loading 再出数。上游瞬时失败也不显示
+  // 一张永远点不好的错误卡 —— 这一段是可选增强。
+  const valuationVisible = valuationStates
+    .some((one) => one.status === 'loading' || one.status === 'ready');
 
   /** 一个分区的数据态条。 */
   const chipsFor = <T,>(state: DatasetState<T>): readonly ChipSpec[] => maybeChip(dataChip(t, state, locale));

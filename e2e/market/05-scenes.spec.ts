@@ -9,7 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { openMarket } from './helpers.ts';
+import { openMarket, openMarketTab } from './helpers.ts';
 
 interface SceneCandidate {
   readonly source: string;
@@ -81,5 +81,21 @@ test.describe('US-17e 场景选择诊断', () => {
       // 即使断言失败也还原，避免污染同一份 profile 的后续故事。
       await exclude(page, primary, false).catch(() => false);
     }
+  });
+});
+
+
+test.describe('US-17f 未配置的估值卡', () => {
+  test('没有 Lixinger Token 时估值卡片不出现', async ({ page }) => {
+    test.skip(process.env.LIXINGER_TOKEN !== undefined && process.env.LIXINGER_TOKEN !== '',
+      '环境里配了 Lixinger Token，估值卡应该出现');
+    test.setTimeout(180_000);
+    await openMarket(page);
+    const aShare = await openMarketTab(page, 'a-share');
+    // 大盘段先出指数，证明页面本身已经就绪。
+    await expect(aShare.locator('section[data-section="indices"]')).toBeVisible({ timeout: 20_000 });
+    await expect(aShare.locator('.dsh-invest-market-loading')).toHaveCount(0, { timeout: 90_000 });
+    // 估值场景的候选（理杏仁）没有 Token / 没装 provider：整段默认隐藏，不画错误卡。
+    await expect(aShare.locator('section[data-section="valuation"]')).toHaveCount(0);
   });
 });

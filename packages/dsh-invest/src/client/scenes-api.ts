@@ -75,6 +75,7 @@ function candidateOf(value: unknown): SceneCandidateReport | undefined {
     excluded: record['excluded'] === true,
     blocked: record['blocked'] === true,
     breakerUntil: typeof record['breakerUntil'] === 'number' ? record['breakerUntil'] : null,
+    ...(typeof record['configured'] === 'boolean' ? { configured: record['configured'] } : {}),
     lastError: typeof lastError === 'object' && lastError !== null
       && typeof (lastError as { code?: unknown }).code === 'string'
       && typeof (lastError as { at?: unknown }).at === 'number'

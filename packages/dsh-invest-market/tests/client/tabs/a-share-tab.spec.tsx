@@ -152,6 +152,16 @@ describe('AShareTab', () => {
     expect(sections).toEqual(expect.arrayContaining(['indices', 'pulse', 'capital-flow']));
   });
 
+  it('估值候选都没装（not-covered）也默认隐藏', async () => {
+    const fake = framesData(frames(), {
+      errors: { 'market:index-valuation': { code: 'not-covered', message: 'no provider' } },
+    });
+    mounted = mountAShare({ fake });
+    await flush();
+    const sections = mounted.queryAll('section[data-section]').map((one) => one.getAttribute('data-section'));
+    expect(sections).not.toContain('valuation');
+  });
+
   it('切到「板块」：只渲染两组板块榜，且共用同两条 dataset', async () => {
     mounted = mountAShare();
     await flush();

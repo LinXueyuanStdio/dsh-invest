@@ -111,6 +111,9 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
 
   /** `available()` 抛错的告警只发一次，避免每 5s 刷屏。 */
   const warnedAvailability = new Set<string>();
+  /** 最近一次可用性结果，供同步诊断读数使用（读路径仍是唯一真相）。 */
+  const availability = new Map<string, boolean>();
+  const availabilityKey = (sceneId: string, source: string): string => `${sceneId}\u0000${source}`;
 
   /**
    * 候选用前先问 `available()`（Token / API Key 是否配置）。
@@ -122,17 +125,21 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
     const candidates = registry.candidatesOf(sceneId);
     const usable = await Promise.all(candidates.map(async (candidate) => {
       const available = candidate.binding.available;
-      if (typeof available !== 'function') return true;
-      try {
-        return (await available()) !== false;
-      } catch (error) {
-        const key = `${sceneId}\u0000${candidate.source}`;
-        if (!warnedAvailability.has(key)) {
-          warnedAvailability.add(key);
-          options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 可用性检查失败：${describeError(error)}`);
+      let usable = true;
+      if (typeof available === 'function') {
+        try {
+          usable = (await available()) !== false;
+        } catch (error) {
+          const key = `${sceneId}\u0000${candidate.source}`;
+          if (!warnedAvailability.has(key)) {
+            warnedAvailability.add(key);
+            options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 可用性检查失败：${describeError(error)}`);
+          }
+          usable = false;
         }
-        return false;
       }
+      availability.set(availabilityKey(sceneId, candidate.source), usable);
+      return usable;
     }));
     return candidates.filter((_, index) => usable[index] === true);
   };
@@ -204,6 +211,26 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
       : result;
   };
 
+  /**
+   * 诊断读数：优先只列已确认可用的候选；全部不可用时保留候选但 next=null。
+   * 可用性来自读路径的最近一次检查；未知（还没读过）按可用处理。
+   */
+  const reportOf = (scene: SceneDeclaration, workspace?: string): SceneReport => {
+    const all = sourcesOf(scene.id);
+    const usable = all.filter((source) =>
+      availability.get(availabilityKey(scene.id, source.source)) !== false);
+    const report = arbiter.report(planeOf(scene), usable.length > 0 ? usable : all, workspace);
+    const candidates = report.candidates.map((candidate) => ({
+      ...candidate,
+      configured: availability.get(availabilityKey(scene.id, candidate.source)) ?? true,
+    }));
+    const allUnconfigured = candidates.length > 0
+      && candidates.every((candidate) => candidate.configured === false);
+    return allUnconfigured
+      ? { ...report, candidates, next: null, reason: 'unconfigured' }
+      : { ...report, candidates };
+  };
+
   return {
     has: (sceneId) => registry.scene(sceneId) !== undefined,
 
@@ -230,13 +257,11 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
 
     report(sceneId, workspace) {
       const scene = registry.scene(sceneId);
-      return scene === undefined
-        ? undefined
-        : arbiter.report(planeOf(scene), sourcesOf(sceneId), workspace);
+      if (scene === undefined) return undefined;
+      return reportOf(scene, workspace);
     },
 
-    reports: (workspace) => registry.list().map((scene) =>
-      arbiter.report(planeOf(scene), sourcesOf(scene.id), workspace)),
+    reports: (workspace) => registry.list().map((scene) => reportOf(scene, workspace)),
 
     async read(sceneId, params, readOptions) {
       const scene = registry.scene(sceneId);

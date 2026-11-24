@@ -195,6 +195,7 @@ export function SectionBody<T>(props: {
     );
   }
   if (state.status === 'error') {
+    if (state.code === 'not-covered') return null;
     return (
       <div className="dsh-invest-market-notice" role="alert" title={state.message}>
         <span className="dsh-invest-market-notice-text">{t('state.error')}</span>
@@ -208,7 +209,8 @@ export function SectionBody<T>(props: {
   if (state.status === 'empty') {
     return <EmptyState t={t} closed={closed} />;
   }
-  // 所有候选都没配置：卡片默认隐藏，不给一张永远点不好的错误卡。
+  // 所有候选都没配置 / 一个可用的 provider 都没装：卡片默认隐藏，不给一张永远
+  // 点不好的错误卡。
   if (state.status === 'unconfigured') return null;
   return <>{children(state.value)}</>;
 }
