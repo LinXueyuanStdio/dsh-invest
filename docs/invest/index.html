@@ -2287,10 +2287,10 @@ clock → session-format + util-time；executor-loop → executor contract + clo
   const theme = document.getElementById('theme-toggle');
   const apply = (value) => {
     root.dataset.theme = value;
-    try { localStorage.setItem('invest-doc-theme', value); } catch {}
+    try { localStorage.setItem('invest-doc-theme:v2', value); } catch {}
   };
   try {
-    const saved = localStorage.getItem('invest-doc-theme');
+    const saved = localStorage.getItem('invest-doc-theme:v2');
     if (saved === 'light' || saved === 'dark') root.dataset.theme = saved;
   } catch {}
   theme?.addEventListener('click', () => apply(root.dataset.theme === 'dark' ? 'light' : 'dark'));
