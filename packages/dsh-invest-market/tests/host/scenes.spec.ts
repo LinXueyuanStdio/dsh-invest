@@ -9,6 +9,7 @@ import {
   MARKET_SCENES,
   validateBreadth,
   validateGlobal,
+  validateIndexFundamental,
   validateIndexQuotes,
   validateTopCoins,
 } from '../../src/shared/scenes.ts';
@@ -18,6 +19,13 @@ describe('行情场景校验', () => {
     const ids = MARKET_SCENES.map((scene) => scene.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(MARKET_SCENES.every((scene) => scene.version === 1)).toBe(true);
+  });
+
+  it('index valuation 由理杏仁供，缺 token 时由 available 拦截', () => {
+    const scene = MARKET_SCENES.find((one) => one.id === 'market:index-valuation');
+    expect(scene?.order).toEqual(['lixinger:index-fundamental']);
+    expect(validateIndexFundamental({ market: 'cn', index: '000300', peTtm: 12.3 })).toBe(true);
+    expect(validateIndexFundamental({ market: 'cn', index: '000300', peTtm: '12.3' })).toMatch(/peTtm/u);
   });
 
   it('global 由 sina:global 供，载荷要求 id/price/change/changePct', () => {

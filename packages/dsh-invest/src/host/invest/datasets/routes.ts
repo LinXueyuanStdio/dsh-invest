@@ -61,6 +61,7 @@ const STATUS: Readonly<Partial<Record<DataErrorCode, number>>> = Object.freeze({
   'bad-request': 400,
   'no-provider': 404,
   'not-covered': 404,
+  'unconfigured': 503,
   'rate-limited': 429,
   'upstream-error': 502,
 });

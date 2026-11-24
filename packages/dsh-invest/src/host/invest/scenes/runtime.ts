@@ -37,7 +37,7 @@ import {
 } from './arbiter.ts';
 import type { CandidateInput } from './select.ts';
 import type { SceneStatsStore } from './stats.ts';
-import type { SceneRegistry } from './registry.ts';
+import type { SceneCandidate, SceneRegistry } from './registry.ts';
 import type { SceneReadOptions, SceneReadPort } from './port.ts';
 
 export {
@@ -102,12 +102,40 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
     title: scene.title,
   });
 
-  /** 一个场景的候选（注册顺序 / 先验顺序）。 */
+  /** 一个场景的候选（注册顺序 / 先验顺序）；诊断用，不滤可用性。 */
   const sourcesOf = (sceneId: string): readonly SceneSourceInput[] =>
     registry.candidatesOf(sceneId).map((candidate) => ({
       source: candidate.source,
       order: candidate.order,
     }));
+
+  /** `available()` 抛错的告警只发一次，避免每 5s 刷屏。 */
+  const warnedAvailability = new Set<string>();
+
+  /**
+   * 候选用前先问 `available()`（Token / API Key 是否配置）。
+   *
+   * 不可用的候选**不进选择、不记样本、不触发熔断**；否则“用户没配 Key”会被记成
+   * “源坏了”，两次后熔断，补完 Key 还要等冷却。
+   */
+  const usableCandidates = async (sceneId: string): Promise<readonly SceneCandidate[]> => {
+    const candidates = registry.candidatesOf(sceneId);
+    const usable = await Promise.all(candidates.map(async (candidate) => {
+      const available = candidate.binding.available;
+      if (typeof available !== 'function') return true;
+      try {
+        return (await available()) !== false;
+      } catch (error) {
+        const key = `${sceneId}\u0000${candidate.source}`;
+        if (!warnedAvailability.has(key)) {
+          warnedAvailability.add(key);
+          options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 可用性检查失败：${describeError(error)}`);
+        }
+        return false;
+      }
+    }));
+    return candidates.filter((_, index) => usable[index] === true);
+  };
 
   /** 记一次 attempt 并返回带 source/floorMs 的结果。 */
   const attempt = async (
@@ -218,13 +246,28 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
           error: dataError('not-covered', `没有注册场景 '${sceneId}'`),
         };
       }
-      const sources = sourcesOf(sceneId);
-      if (sources.length === 0) {
+      const candidates = registry.candidatesOf(sceneId);
+      if (candidates.length === 0) {
         return {
           ok: false,
           error: dataError('not-covered', `场景 '${sceneId}' 没有候选`),
         };
       }
+      const usable = await usableCandidates(sceneId);
+      if (usable.length === 0) {
+        options.event?.('scene.unconfigured', { scene: scene.id });
+        return {
+          ok: false,
+          error: dataError(
+            'unconfigured',
+            `场景 '${scene.id}' 的候选都没有完成配置（Token / API Key 缺失）`,
+          ),
+        };
+      }
+      const sources: readonly SceneSourceInput[] = usable.map((candidate) => ({
+        source: candidate.source,
+        order: candidate.order,
+      }));
 
       if (mode === 'declared') {
         // 旧行为：只按先验顺序取第一个，不探测、不熔断、不回退、不记账。

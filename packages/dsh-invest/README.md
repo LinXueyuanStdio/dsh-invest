@@ -349,6 +349,9 @@ ctx.invest.provideSceneBinding({
   只按 `order`/自荐顺序取第一个，不探测、不熔断、不回退。
 - **不做旧宿主兼容**：场景 id 只发给带 `scenes` 能力的核心；应用包的
   `peerDependencies` 要钉住首个带 `provideScene` 的版本。
+- **候选可用性（D-20）**：`SceneBinding.available` 可以自报 Token/API Key 是否已配置；
+  返回 false 的候选不进选择、不记样本、不熔断。全部候选都 false 时场景返回
+  `unconfigured`，市场卡片据此默认隐藏（`useDataset` 的独立状态 / `SectionBody`）。
 - **详情与 bars（M6）**：详情 `news` / `announcements` / `depth` 与
   `bars:history` 也走同一套账本，但它们是 **core-owned** 场景：候选来自 manifest
   的 `detail` 切面与目录的 venue 表，不新增 `provideSceneBinding`。详情仍按

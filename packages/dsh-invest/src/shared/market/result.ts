@@ -30,6 +30,13 @@ export type DataErrorCode =
   | 'no-provider'
   /** 有 provider,但没有一个覆盖这个 `(市场, 品种, 频率, 字段)` 组合。 */
   | 'not-covered'
+  /**
+   * 候选都装了，但都没有完成配置（Token / API Key 缺失）。
+   *
+   * 与 `no-provider` / `not-covered` 分开：装一个源或补一个 Key 就能好，**默认隐藏**
+   * 依赖它的卡片，而不是给一张永远点不好的错误卡。
+   */
+  | 'unconfigured'
   /** 被上游限速。**可重试**,通常要等一会儿。 */
   | 'rate-limited'
   /** 上游出错(网络/5xx/解析失败)。**可重试**。 */

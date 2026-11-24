@@ -43,6 +43,10 @@
   软降级（30s）、硬熔断（2 次/60s）、半开探测与 60s 粘滞。`ctx.invest` 新增
   `provideScene` / `provideSceneBinding` / `scenes()`，`features` 新增 `scenes`；
   `DatasetEvent` 新增 `source` / `degraded`。
+- **未配置候选默认隐藏（D-20）**：`SceneBinding.available` 自报 Token/API Key 状态；
+  不可用候选不记账、不触发熔断；全部不可用时返回 `unconfigured`，
+  `useDataset` 增加独立状态，`SectionBody`/估值卡默认隐藏。理杏仁指数估值已接入
+  `market:index-valuation` 作为首个 demo。
 - **`/scenes` 诊断与排除**：`GET /dsh-invest/scenes` 返回每个场景的候选权重、样本数、
   成功率、p50、熔断与选择理由，信封里带 `mode`（`auto` / `declared`）；
   `PUT /dsh-invest/scenes/:scene/exclude` 按工作区设置/取消排除。插件页新增

@@ -57,7 +57,7 @@ function frames(options: { readonly marketStatus?: string; readonly trends?: boo
       concept: [{ code: 'BK1051', name: '昨日连板', changePct: 1.17 }],
       unavailable: [],
     },
-    'lixinger:index-fundamental': {
+    'market:index-valuation': {
       market: 'cn',
       index: '000300',
       asOf: '2026-11-20',
@@ -139,6 +139,17 @@ describe('AShareTab', () => {
     expect(mounted.queryAll('.dsh-invest-market-index-spark svg')).toHaveLength(1);
     expect(mounted.text()).toContain('3,534.83');
     expect(mounted.query('section[data-section="capital-flow"]')?.textContent).toContain('新易盛');
+  });
+
+  it('估值三个候选都没配置时默认隐藏，其他段照常', async () => {
+    const fake = framesData(frames(), {
+      errors: { 'market:index-valuation': { code: 'unconfigured', message: 'missing token' } },
+    });
+    mounted = mountAShare({ fake });
+    await flush();
+    const sections = mounted.queryAll('section[data-section]').map((one) => one.getAttribute('data-section'));
+    expect(sections).not.toContain('valuation');
+    expect(sections).toEqual(expect.arrayContaining(['indices', 'pulse', 'capital-flow']));
   });
 
   it('切到「板块」：只渲染两组板块榜，且共用同两条 dataset', async () => {

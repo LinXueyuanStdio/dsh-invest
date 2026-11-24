@@ -51,6 +51,7 @@ export type DatasetState<T> =
     readonly cached: boolean;
   } & Retryable)
   | ({ readonly status: 'empty' } & Retryable)
+  | ({ readonly status: 'unconfigured' } & Retryable)
   | ({
     readonly status: 'error';
     readonly code: string;
@@ -82,13 +83,16 @@ function frameState<T>(frame: Frame, cached: boolean): InnerState<T> {
 }
 
 /** 失败态；返回具体成员，调用方才能读 `code`/`message`。 */
-type FailureState = { readonly status: 'error'; readonly code: string; readonly message: string };
+type FailureState =
+  | { readonly status: 'error'; readonly code: string; readonly message: string }
+  | { readonly status: 'unconfigured' };
 
 /** 把任意失败折成 code/message。 */
 function errorState(error: unknown): FailureState {
   if (typeof error === 'object' && error !== null) {
     const record = error as Readonly<Record<string, unknown>>;
     const code = typeof record['code'] === 'string' && record['code'] !== '' ? record['code'] : 'unknown';
+    if (code === 'unconfigured') return { status: 'unconfigured' };
     const message = typeof record['message'] === 'string' && record['message'] !== ''
       ? record['message']
       : code;
@@ -117,6 +121,7 @@ function cacheStateOf<T>(hit: CachedMarketFrame): InnerState<T> {
   if (isCacheMarker(hit.data)) {
     if (hit.data[MARKET_CACHE_MARKER_KEY] === 'empty') return { status: 'empty' };
     const code = typeof hit.data.code === 'string' && hit.data.code !== '' ? hit.data.code : 'unknown';
+    if (code === 'unconfigured') return { status: 'unconfigured' };
     const message = typeof hit.data.message === 'string' && hit.data.message !== ''
       ? hit.data.message
       : code;
@@ -236,7 +241,7 @@ export function useDataset<T>(
         // 订阅不拆：下一帧到达时 onData 会覆盖这个 error。
         if (stateRef.current.status !== 'loading') return;
         const next = errorState({ code: 'timeout', message: 'dataset 在 12s 内没有发出第一帧' });
-        remember(errorCacheMarker(next.code, next.message));
+        if (next.status === 'error') remember(errorCacheMarker(next.code, next.message));
         settle(next);
       }, FIRST_FRAME_TIMEOUT_MS);
     }
@@ -269,11 +274,17 @@ export function useDataset<T>(
         if (closed) return;
         // 已经有数据：保留画面，只把这份值标旧（断线不该把「上次看到的值」换成错误卡）。
         const prev = stateRef.current;
+        const failure = errorState(error);
+        // 配置缺失是「这张卡现在不该出现」，不是「上游暂时坏了」：即使有旧数据也
+        // 直接切到 unconfigured，由卡片默认隐藏；补完 Key 后下一帧会恢复。
+        if (failure.status === 'unconfigured') {
+          settle(failure);
+          return;
+        }
         if (prev.status === 'ready') {
           if (!prev.stale) settle({ ...prev, stale: true });
           return;
         }
-        const failure = errorState(error);
         remember(errorCacheMarker(failure.code, failure.message));
         settle(failure);
       },
@@ -288,7 +299,7 @@ export function useDataset<T>(
           // 一次都还没收到就断了：这才是真正的失败，要给出可重试的说明。
           if (status === 'down' && prev.status === 'loading') {
             const failure = errorState({ code: 'down', message: 'dataset 订阅已断开' });
-            remember(errorCacheMarker(failure.code, failure.message));
+            if (failure.status === 'error') remember(errorCacheMarker(failure.code, failure.message));
             settle(failure);
           }
         }
@@ -306,4 +317,13 @@ export function useDataset<T>(
   // `retry` 每次渲染都是同一个 callback；把它挂到每个状态上，分区就能在任何
   // 非实时态（cached / stale）给出重试入口，而不只是 error。
   return useMemo(() => ({ ...state, retry }), [state, retry]);
+}
+
+/**
+ * 这张卡是否只因为「所有候选都没配置」而该默认隐藏。
+ * @param state - dataset 状态。
+ * @returns unconfigured 时为 true。
+ */
+export function hiddenByConfiguration(state: DatasetState<unknown>): boolean {
+  return state.status === 'unconfigured';
 }

@@ -4,7 +4,7 @@
  * 场景是**应用拥有**的契约：id、载荷版本与校验都在这里；provider 只自荐“我能以
  * 版本 1 供这个场景”。核心不认识“全球行情/涨跌家数”的含义，只按 id join。
  *
- * 第一版迁四个场景（A 股指数、涨跌家数、加密市值榜、全球快照）。其余 dataset 仍按
+ * 第一版迁五个场景（A 股指数、涨跌家数、加密市值榜、全球快照、指数估值）。其余 dataset 仍按
  * 旧 id 直连，页面行为不变；等第二个源出现再迁，避免为了迁移而迁移。
  *
  * ⚠️ provider 侧的绑定（`integrations/dsh-invest-provider-*`）把
@@ -93,6 +93,7 @@ export interface TopCoinsPayload {
 export const MARKET_SCENE_VERSION = 1;
 
 export const SCENE_GLOBAL = 'market:global';
+export const SCENE_INDEX_VALUATION = 'market:index-valuation';
 export const SCENE_A_SHARE_INDICES = 'market:a-share-indices';
 export const SCENE_BREADTH = 'market:breadth';
 export const SCENE_CRYPTO_TOP = 'market:crypto-top';
@@ -125,6 +126,20 @@ export function validateGlobal(data: unknown): Verdict {
     for (const field of ['price', 'change', 'changePct'] as const) {
       if (!isNumber(quote[field])) return `quote.${field} 不是有限数`;
     }
+  }
+  return true;
+}
+
+/** 指数估值（理杏仁等 token 源的横向表）。 */
+export function validateIndexFundamental(data: unknown): Verdict {
+  if (!isRecord(data)) return '载荷不是对象';
+  if (!isText(data['market'])) return 'market 不是字符串';
+  if (!isText(data['index'])) return 'index 不是字符串';
+  for (const field of [
+    'peTtm', 'peTtmPercentile10y', 'pb', 'pbPercentile10y', 'psTtm',
+    'dividendYieldPercent', 'dividendYieldPercentile10y', 'marketCap', 'close', 'changePercent',
+  ] as const) {
+    if (data[field] !== undefined && !isNumber(data[field])) return `${field} 不是有限数`;
   }
   return true;
 }
@@ -176,6 +191,13 @@ export const MARKET_SCENES: readonly SceneDeclaration[] = [
     title: { zh: '全球资产快照', en: 'Global asset snapshot' },
     validate: validateGlobal,
     order: ['sina:global'],
+  },
+  {
+    id: SCENE_INDEX_VALUATION,
+    version: MARKET_SCENE_VERSION,
+    title: { zh: '指数估值', en: 'Index valuation' },
+    validate: validateIndexFundamental,
+    order: ['lixinger:index-fundamental'],
   },
   {
     id: SCENE_A_SHARE_INDICES,

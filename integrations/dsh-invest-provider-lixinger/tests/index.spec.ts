@@ -35,11 +35,23 @@ beforeEach(() => {
 });
 
 /** 一个只记录注册的宿主替身。 */
-function fakeCtx(options: { providerConfig?: boolean } = {}) {
+function fakeCtx(options: { providerConfig?: boolean; sceneBinding?: boolean; token?: string } = {}) {
   const datasets: DatasetProvider[] = [];
   const backends: ProviderConfigBackend[] = [];
   const disposers: Array<() => void> = [];
+  const bindings: Array<{ available?: () => boolean | Promise<boolean> }> = [];
   const invest = {
+    ...(options.sceneBinding === true
+      ? {
+          provideSceneBinding: (binding: { available?: () => boolean | Promise<boolean> }) => {
+            bindings.push(binding);
+            return () => {
+              const index = bindings.indexOf(binding);
+              if (index >= 0) bindings.splice(index, 1);
+            };
+          },
+        }
+      : {}),
     provideDatasets: (providers: readonly DatasetProvider[]) => {
       datasets.push(...providers);
       const dispose = () => {
@@ -50,7 +62,7 @@ function fakeCtx(options: { providerConfig?: boolean } = {}) {
       };
       return dispose;
     },
-    credentials: { resolve: async () => undefined },
+    credentials: { resolve: async () => (options.token === undefined ? undefined : { value: options.token }) },
     ...(options.providerConfig === false
       ? {}
       : {
@@ -70,7 +82,7 @@ function fakeCtx(options: { providerConfig?: boolean } = {}) {
       if (typeof dispose === 'function') disposers.push(dispose);
     },
   };
-  return { ctx, datasets, backends, disposers };
+  return { ctx, datasets, backends, bindings, disposers };
 }
 
 describe('apply', () => {
@@ -120,5 +132,30 @@ describe('apply', () => {
     expect(() => apply(ctx as never)).not.toThrow();
     expect(datasets).toHaveLength(15);
     expect(backends).toHaveLength(0);
+  });
+});
+
+
+describe('场景自荐', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('绑定 market:index-valuation；没有 Token 时 available=false，有 Token 时 true', async () => {
+    vi.stubEnv('LIXINGER_TOKEN', '');
+    const missing = fakeCtx({ sceneBinding: true });
+    apply(missing.ctx as never);
+    expect(missing.bindings).toHaveLength(1);
+    expect(missing.bindings[0]).toMatchObject({
+      scene: 'market:index-valuation',
+      sceneVersion: 1,
+      source: INDEX_FUNDAMENTAL_DATASET,
+      plugin: name,
+    });
+    expect(await missing.bindings[0]!.available!()).toBe(false);
+
+    const present = fakeCtx({ sceneBinding: true, token: 'token' });
+    apply(present.ctx as never);
+    expect(await present.bindings[0]!.available!()).toBe(true);
   });
 });
