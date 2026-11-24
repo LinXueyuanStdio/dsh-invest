@@ -6,6 +6,7 @@
 |---|---|---|
 | US-MUX-1 一页一条 socket | [`01-one-socket.spec.ts`](./01-one-socket.spec.ts) | `/dsh-invest/mux` 恰好一条且真的在推帧；`/dsh-invest/ws`、`/dsh-invest/stream`、`/dsh-invest/detail/ws` 一条都没有；切页不重开 |
 | US-MUX-2 报价走订阅 | [`02-quotes-subscription.spec.ts`](./02-quotes-subscription.spec.ts) | 自选有真实价格，且 60 秒窗口内 `GET /watchlist/quotes` 为 **0** |
+| US-MUX-10 详情切标宽限 | [`10-detail-grace.spec.ts`](./10-detail-grace.spec.ts) | A→B→A 不刷新：socket 不变、`logical ≥ 1`、切回后帧几秒内继续（命中 `last`，E7/W3） |
 | US-MUX-9 行情页一条 socket | [`09-market-cards.spec.ts`](./09-market-cards.spec.ts) | 20 张卡：物理 socket 1 条、`logical ≥ 10`、`framesOut` 继续涨、无旧通道（W2） |
 | US-MUX-8 图表 bars 推送 | [`08-live-diagnose.spec.ts`](./08-live-diagnose.spec.ts) | `bars` 订阅被 ack、`frame` 持续进来、周期归一为 `60m`、无 3s 轮询（T3） |
 | US-MUX-7 执行会话断流 | [`07-journal-gap.spec.ts`](./07-journal-gap.spec.ts) | 目标：会话页断流 8s 后订阅回来、页面可用、只加载一次文档（E8）。**当前 `fixme`**：前置已打通到「启动会话」，卡在打开会话整页 |

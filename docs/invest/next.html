@@ -274,7 +274,7 @@
       <li><a href="#scenarios"><span class="n">15</span>场景与逻辑冲突</a></li>
       <li><a href="#downstream"><span class="n">16</span>下游：对话与回执</a></li>
       <li><a href="#invariants"><span class="n">17</span>不变量与验收</a></li>
-      <li><a href="#open"><span class="n">18</span>已裁定与待定</a></li>
+      <li><a href="#open"><span class="n">18</span>已裁定</a></li>
       <li><a href="#appendix"><span class="n">19</span>附录</a></li>
     </ol>
   </aside>
@@ -290,7 +290,7 @@
       <div class="kpi-row">
         <div class="kpi"><div class="v">1</div><div class="l">条日志（删掉 journal / checkpoint / 旁路文件）</div></div>
         <div class="kpi"><div class="v">4</div><div class="l">条独立时间线：记录 / 绑定 / 周期 / 注意力</div></div>
-        <div class="kpi"><div class="v">23 · 93</div><div class="l">事件组 · first-class 类型（v1 是 16 · 53）</div></div>
+        <div class="kpi"><div class="v">23 · 94</div><div class="l">事件组 · first-class 类型（v1 是 16 · 53）</div></div>
         <div class="kpi"><div class="v">13</div><div class="l">张图：分层 / ER / 状态 / 流程 / 时序</div></div>
       </div>
       <p class="small" style="margin:14px 0 0;color:var(--dim)">
@@ -301,7 +301,7 @@
         <span><b>取代</b> <a href="index.html">docs/invest/index.html</a> §06 与 §08</span>
         <span><b>格式</b> session.v2.jsonl · append-only · 单写者</span>
         <span><b>对齐</b> DSH 0.2.2-rc.3 的 schedule / agent inbox</span>
-        <span><b>状态</b> Q1–Q5 已裁定（§18）</span>
+        <span><b>状态</b> Q1–Q9 已裁定（§18）</span>
       </div>
     </div>
 
@@ -907,7 +907,7 @@
             <tr><td><code>active</code></td><td>调度在跑；触发、动作、对账都可能发生</td><td><code>paused</code> / <code>closing</code> / <code>failed</code></td><td>控制命令、不可恢复错误</td></tr>
             <tr><td><code>paused</code></td><td><strong>整体冻结</strong>：不 tick、不收 watch、不注入、不执行；只剩对账的读能力</td><td><code>active</code> / <code>closing</code></td><td><code>session/resumed</code></td></tr>
             <tr><td><code>closing</code></td><td>不再接新意图；收口在途；做终局对账</td><td><code>closed</code> / <code>failed</code></td><td>关闭流程自身推进</td></tr>
-            <tr><td><code>closed</code></td><td>不再有<strong>意图</strong>；只允许结算事实（成交/余额/对账）</td><td><code>settled</code></td><td><code>session/closed</code></td></tr>
+            <tr><td><code>closed</code></td><td>不再有<strong>意图</strong>；只允许结算事实（成交/余额/对账），直到净对账干净或 7 天封顶</td><td><code>settled</code></td><td><code>session/closed</code>；<code>session/settled{reason:'reconciled'|'timeout'}</code></td></tr>
             <tr><td><code>settled</code></td><td>结算窗口关闭；真正的终态</td><td>—</td><td><code>session/settled</code></td></tr>
             <tr><td><code>failed</code></td><td>不可恢复；需要人处理，不自动回 active</td><td><code>closing</code></td><td><code>session/failed{code}</code></td></tr>
           </tbody>
@@ -957,7 +957,7 @@
   <text x="56" y="314" class="sv-text-sm">paused --session/resume-requested--> 强制对账 + trigger/rebased --> session/resumed --> 下一次 tick 才恢复执行</text>
 
   <text x="40" y="348" class="sv-label">终态判定</text>
-  <text x="40" y="372" class="sv-text-sm">closing 必须完成：终局对账 → checkpoint → closed；closed 后只允许结算事实（order/fill/venue/reconcile/error），直到 settled。</text>
+  <text x="40" y="372" class="sv-text-sm">closing 必须完成：终局对账 → checkpoint → closed；closed 后只允许结算事实（order/fill/venue/reconcile/error），直到净对账干净或 7 天封顶 → settled。</text>
   <text x="40" y="392" class="sv-text-sm">paused 也可以直接 close（同样走 closing）；created 可以放弃；failed 只能人工修，不会自动回到 active。</text>
 </svg></div><figcaption><b>图 4 · </b>记录状态机。暂停是「先意图、再冻结」；closed 只关意图，settled 才是真正终态；failed 不会自动回 active。</figcaption></figure>
 
@@ -966,7 +966,7 @@
         <strong>① paused 不是「只停一半」。</strong>没有「只看不下」的暂停：观察和下单一起停。理由是人说「暂停」时指的是整个策略停下来，
         不是「继续盯着但不许动」——后者会让人误以为在盯，实际上没有任何东西在看。<br>
         <strong>② closed 只关「意图」，不关「结算」。</strong>可以在关闭后收到一张迟到的成交；它必须能进账本，否则关闭时刻的账是假的。
-        结算事实只能追加在 <code>closed</code> 之后、<code>settled</code> 之前，且不能再产生 action。<br>
+        结算事实只能追加在 <code>closed</code> 之后、<code>settled</code> 之前，且不能再产生 action；<code>settled</code> 的触发是「净对账干净」或「7 天封顶」，不是固定 24h。<br>
         <strong>③ 没有 interrupted 状态。</strong>「上次进程崩了」是一条<strong>恢复事件</strong>（<code>session/recovered</code>）+ 一个恢复周期，不是会话所处的状态。
       </div>
 
@@ -975,7 +975,7 @@
         用户的原话是「暂停应该是 executor 的整体暂停？同时暂停观察和下单，等下次 resume 的时候重新对账和计算信号」——
         本稿把它写成两段式流程，因为「停」和「冻结」之间还有在途动作，不能假装没有。
       </p>
-      <figure class="fig"><div class="fig-scroll"><svg viewBox="0 0 1000 390" role="img" aria-labelledby="fig-pause-title">
+      <figure class="fig"><div class="fig-scroll"><svg viewBox="0 0 1000 414" role="img" aria-labelledby="fig-pause-title">
   <title id="fig-pause-title">pause / resume 流程</title>
   <text x="20" y="24" class="sv-label">PAUSE · 冻结整个世界，而不是只关掉下单</text>
   <rect x="20" y="40" width="150" height="60" rx="8" class="sv-amber"/>
@@ -983,7 +983,7 @@
   <text x="95" y="82" text-anchor="middle" class="sv-mono">pause-requested</text>
   <rect x="200" y="40" width="150" height="60" rx="8" class="sv-box"/>
   <text x="275" y="64" text-anchor="middle" class="sv-text">P2 收口在途</text>
-  <text x="275" y="82" text-anchor="middle" class="sv-text-sm">不再接新 action</text>
+  <text x="275" y="82" text-anchor="middle" class="sv-text-sm">新 action 入队不执行</text>
   <rect x="380" y="40" width="160" height="60" rx="8" class="sv-box"/>
   <text x="460" y="64" text-anchor="middle" class="sv-text">P3 终局对账</text>
   <text x="460" y="82" text-anchor="middle" class="sv-text-sm">adopt 已发生的事实</text>
@@ -1019,18 +1019,19 @@
   <line x1="550" y1="196" x2="580" y2="196" class="sv-arrow"/>
   <line x1="740" y1="196" x2="770" y2="196" class="sv-arrow"/>
 
-  <rect x="20" y="262" width="930" height="106" rx="9" class="sv-ghost"/>
-  <text x="36" y="286" class="sv-label">三条必须写下来的东西</text>
+  <rect x="20" y="262" width="930" height="130" rx="9" class="sv-ghost"/>
+  <text x="36" y="286" class="sv-label">四条必须写下来的东西</text>
   <text x="36" y="308" class="sv-text-sm">① blindFromSeq：从哪条 seq 起账本可能不完整；resume 的对账必须覆盖它。</text>
   <text x="36" y="328" class="sv-text-sm">② outstanding{orders,approvals,injections}：冻结时手里还有什么，各自的处置（保留/过期/重审）。</text>
   <text x="36" y="348" class="sv-text-sm">③ rebased{triggerId,skipped}：缺口里的信号被丢弃，不是被忽略；基线移动必须留痕。</text>
+  <text x="36" y="368" class="sv-text-sm">④ queuedActions[]：暂停时入队的意图，resume 后逐条重过风控；冻结期间零执行。</text>
 </svg></div><figcaption><b>图 5 · </b>pause / resume。冻结前收口在途并做终局对账；恢复先强制对账、重置基线，再重连世界。</figcaption></figure>
       <div class="table-caption">表 7 · pause / resume 的事件序列</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>阶段</th><th>写什么</th><th>不变量</th></tr></thead>
           <tbody>
-            <tr><td>pause 意图</td><td><code>session/pause-requested{by,reason}</code></td><td>默认拒绝新 action（<code>action/rejected{reason:'paused'}</code>）；若采纳 Q6 的排队方案，则改为 <code>admission:'deferred'</code> 入队、恢复后重过风控。都不打断在途</td></tr>
+            <tr><td>pause 意图</td><td><code>session/pause-requested{by,reason}</code></td><td>新 action 写 <code>action/queued{reason:'paused',policyVersion}</code> <strong>入队、不执行</strong>；在途照常收口，不打断</td></tr>
             <tr><td>收口</td><td><code>step/end{status:'pending'}</code>、<code>cycle/end{reason:'blocked'}</code></td><td>在途订单要么完成要么 unknown；不重发</td></tr>
             <tr><td>终局对账</td><td><code>reconcile/started{cause:'pause'}</code> … <code>finished</code></td><td>冻结前账本等于交易所；差异照常 adopt</td></tr>
             <tr><td>断开世界</td><td><code>scheduler/stopped</code>、<code>market/watch-closed{reason:'paused'}</code></td><td>先停订阅，再写 paused；paused 之后不再有 tick</td></tr>
@@ -1040,6 +1041,7 @@
             <tr><td>重置基线</td><td><code>trigger/rebased{triggerId, skipped, reason:'resume'}</code></td><td>缺口里的信号<strong>不补发</strong>；基线移动本身必须留痕</td></tr>
             <tr><td>接回世界</td><td><code>market/watch-opened</code>、<code>scheduler/armed{committedAt}</code></td><td>只 arm 未来点；下一 tick 才可能下单</td></tr>
             <tr><td>恢复</td><td><code>session/resumed{reconcileId, rebased}</code></td><td>到这一步记录才回到 active</td></tr>
+            <tr><td>处理队列</td><td>逐条 <code>action/queued</code> → <code>cycle/start{stimulus:{kind:'action',ids}}</code> 重过风控；不通过则 <code>action/rejected{reason:'resume-policy'}</code></td><td>排队是记录、不是执行；paused 期间绝不产生 <code>order/intent</code> / <code>venue/call</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -1103,6 +1105,7 @@
             <tr><td><code>approval/request</code></td><td>没有对应 <code>decided|withdrawn</code></td><td>approved / rejected / withdrawn / 超时</td><td>human 或 agent（<code>requiredFrom</code>）</td><td><code>deadline</code>；超时按 policy 落 <code>decided{source:'timeout'}</code></td></tr>
             <tr><td><code>reconcile/drift</code></td><td>没有 <code>resolved</code>，或 disposition 仍是 <code>annotate</code></td><td><code>resolved{by}</code></td><td>按 policy</td><td>策略级 <code>slaMs</code></td></tr>
             <tr><td><code>inject/queued</code></td><td>没有 <code>sent|superseded|expired|reassigned</code></td><td>任一终态</td><td>系统</td><td><code>expiresAt</code>（必填）</td></tr>
+            <tr><td><code>action/queued</code></td><td>没有 <code>routed|result|rejected</code></td><td>执行、拒绝或取消</td><td>人 / agent（按来源）</td><td>无（等 resume；会话关闭则随 closing 处置）</td></tr>
           </tbody>
         </table>
       </div>
@@ -1565,6 +1568,9 @@ AgentPort := {
         这不是责怪 agent，而是让「会话以为 agent 在处理，其实它已经去忙别的了」变成可见状态。
         agent session 被归档/替换时：<code>link/agent-replaced{from,to}</code>，所有未投的注入按 TTL 处理 ——
         仍有效的 <code>reassigned</code>（新 messageId）或 <code>expired</code>；已 delivered 的不追。
+        <strong>是否自动新开一个 agent session 是策略</strong>：<code>policy/set{policyId:'agent', value:{onArchived:'hold'|'new-session'}}</code>，
+        默认 <code>hold</code>（保持 unbound、信号排队、通知人）；只有显式配成 <code>new-session</code> 才会新建并 rebind。
+        理由：新开对话等于换了一个决策者，不能由一次归档隐式发生。
       </p>
       <div class="callout">
         <span class="label">不要做</span>
@@ -1845,7 +1851,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
 
     <!-- ========================= 10 ========================= -->
     <section class="section" id="catalog">
-      <div class="sec-head"><div class="sec-num">10</div><div><h2>事件目录 v2 <span class="proposal">PROPOSED</span></h2><p>23 组 / 93 类。组是「谁的边界」，类是同一条边界的几种事实。</p></div></div>
+      <div class="sec-head"><div class="sec-num">10</div><div><h2>事件目录 v2 <span class="proposal">PROPOSED</span></h2><p>23 组 / 94 类。组是「谁的边界」，类是同一条边界的几种事实。</p></div></div>
 
       <p class="lead-para">
         与 v1 的差别不是多了 40 个类型，而是<strong>分类轴换了</strong>：v1 按「loop 的阶段」分组，v2 按<strong>当事人与边界</strong>分组。
@@ -1903,9 +1909,9 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
               <td>不存正文；<code>act</code> 至少一个 toolCall；ignored 在 TTL 内</td></tr>
 
             <tr><td><strong>action</strong><br><span class="tiny dim">有人想做事</span></td>
-              <td><code>call</code> <code>routed</code> <code>result</code> <code>rejected</code></td>
-              <td><code>actionId, name, actor, origin, admission, target{kinds,route?,scope}, args, rationale, requestId, legs[]</code></td>
-              <td>唯一写意图；agent 带 injection 或 agentTurn；human 带 requestId；重复 actionId → rejected</td></tr>
+              <td><code>call</code> <code>queued</code> <code>routed</code> <code>result</code> <code>rejected</code></td>
+              <td><code>actionId, name, actor, origin, admission, target{kinds,route?,scope}, args, rationale, requestId, legs[], queueReason?</code></td>
+              <td>唯一写意图；agent 带 injection 或 agentTurn；human 带 requestId；重复 actionId → rejected；queued 在 paused 期间不得执行</td></tr>
 
             <tr><td><strong>policy</strong><br><span class="tiny dim">规则</span></td>
               <td><code>set</code></td>
@@ -2002,7 +2008,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
             <tr><td><code>v</code></td><td><code>2</code></td><td>必须显式；缺省视为 v1（只读拒绝，见 §14）</td></tr>
             <tr><td><code>seq</code></td><td>safe int ≥ 1</td><td>从 1 连续；跨 generation 也连续；空洞 = 损坏</td></tr>
             <tr><td><code>at</code></td><td>epoch ms</td><td><strong>记录时刻</strong>，单调不减；交易所发生时刻放 <code>data.venueTime</code></td></tr>
-            <tr><td><code>type</code></td><td>93 类之一</td><td>未知类型拒绝；插件记录 <code>plugin:</code> 必须 <code>ignorable:true</code></td></tr>
+            <tr><td><code>type</code></td><td>94 类之一</td><td>未知类型拒绝；插件记录 <code>plugin:</code> 必须 <code>ignorable:true</code></td></tr>
             <tr><td><code>refs</code></td><td>可选对象</td><td>只指向<strong>更早</strong>的 seq 且类型匹配；键见下表</td></tr>
             <tr><td><code>data</code></td><td>lossless JSON</td><td>无 NaN/Infinity/undefined；不存函数、类实例、Buffer</td></tr>
           </tbody>
@@ -2066,7 +2072,8 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
     "approval":  {"version": 1, "value": {"selfApproval": 0}},
     "injection": {"version": 1, "value": {"agentAbsent": "hold"}},
     "reconcile": {"version": 1, "value": {"id": "auto-review"}},
-    "retention": {"version": 1, "value": {"mode": "tiered"}}
+    "retention": {"version": 1, "value": {"mode": "tiered"}},
+    "agent":     {"version": 1, "value": {"onArchived": "hold"}}
   },
   "triggers": [{"triggerId": "tr_pine_btc_1m", "kind": "market.pine", "params": {…}}],
   "generation": 1 }
@@ -2100,7 +2107,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
           <tbody>
             <tr><td><strong>orders / fills</strong></td><td><code>order/*</code>、<code>fill/*</code></td><td>UI 交易详情、agent tool result</td><td>clientOrderId / fillId 去重；状态取最后一条；late/ignored 不覆盖终态</td></tr>
             <tr><td><strong>book / portfolio</strong></td><td><code>fill/*</code> + <code>book/snapshot</code></td><td>UI、风控、注入证据</td><td>先按 executor/account 归集，再聚合；paper/live 不混；只信 <code>source:'venue'</code></td></tr>
-            <tr><td><strong>attention[]</strong></td><td>审批 + 差异 + queued 注入</td><td>UI 黄点、agent 简报、关闭检查</td><td>按 deadline 排序；过期未决仍算 attention</td></tr>
+            <tr><td><strong>attention[]</strong></td><td>审批 + 差异 + queued 注入 + queued action</td><td>UI 黄点、agent 简报、关闭检查</td><td>按 deadline 排序；过期未决仍算 attention</td></tr>
             <tr><td><strong>connectivity</strong></td><td><code>scheduler/*</code>、<code>inject/*</code>、<code>agent/*</code>、<code>venue/*</code>、<code>watch-*</code></td><td>标题栏、健康徽标</td><td>时间窗计算；不落盘</td></tr>
             <tr><td><strong>cycle timeline</strong></td><td><code>cycle/*</code>、<code>step/*</code></td><td>对话流、轨迹</td><td>按 cycleId 分组；空 tick 不在其中</td></tr>
             <tr><td><strong>reconcile history</strong></td><td><code>reconcile/*</code></td><td>差异面板</td><td>按 reconcileId 分组；started 无 finished 的标记为未完成</td></tr>
@@ -2220,7 +2227,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
             <tr><td>全局开关</td><td><code>restoreOnBoot: boolean</code>，放在 host config，<strong>非 volatile</strong>，默认 <code>false</code></td><td>它是部署决策，不是运行期偏好；默认开会让「重启」变成「自动重新下单」</td></tr>
             <tr><td>逐会话选择</td><td><code>header.restore: 'auto'|'manual'</code>；有效值 = 全局 && 会话</td><td>长期实盘要自动，实验会话要手动；全局是硬上限</td></tr>
             <tr><td>恢复哪些</td><td><code>active</code> 恢复并 arm；<code>paused</code> 恢复但保持冻结（不 arm）；<code>closing</code> 完成关闭；<code>created</code>/<code>failed</code> 不动</td><td>「paused 恢复」是让会话可见，不是让它开始交易</td></tr>
-            <tr><td>并发</td><td>最多 N=2 个同时恢复，其余排队；每个会话独立失败</td><td>避免 N 个会话同时拉快照打爆 venue 限流</td></tr>
+            <tr><td>并发</td><td>默认 <strong>2</strong> 个同时恢复（<code>restoreConcurrency</code>，全局可调 1..8），其余排队；每个会话独立失败</td><td>避免 N 个会话同时拉快照打爆 venue 限流；2 是「够快又不打爆」的默认</td></tr>
             <tr><td>锁被占</td><td>跳过该会话，写宿主级报告 <code>{owner:{pid,host,bootId}}</code>；<strong>不写会话日志</strong></td><td>拿不到写锁就不能往日志里写；这条信息属于宿主诊断</td></tr>
             <tr><td>幂等</td><td>恢复可以重复执行；第二次看到 <code>recovered</code> 已存在就直接走常规 open</td><td>崩溃可能发生在恢复中途</td></tr>
           </tbody>
@@ -2314,12 +2321,33 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
       </div>
     </section>
 
+
+      <h3 id="recovery-settlement">13.6 关闭后的结算窗口</h3>
+      <p>
+        <code>closed</code> 之后不再有意图，但可以继续收结算事实。<code>closing</code> 完成时把调度切成<strong>结算模式</strong>
+        （<code>scheduler/rearmed{mode:'settlement', every:300000}</code>），每个 tick 只做一件事：检查是否还有 open 单或未决 drift。
+      </p>
+      <div class="table-caption">表 30 · settled 的触发</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>条件</th><th>写什么</th><th>之后</th></tr></thead>
+          <tbody>
+            <tr><td>open orders = 0 且 unresolved drift = 0</td><td><code>session/settled{reason:'reconciled', afterSeq}</code></td><td><code>scheduler/stopped</code>，会话真正终态</td></tr>
+            <tr><td>7 天封顶仍有未结项</td><td><code>session/settled{reason:'timeout', outstanding}</code> + 注意力</td><td>停止结算轮询；剩余项留给人处理</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small muted">
+        结算窗口内只允许 <code>order/*</code>、<code>fill/*</code>、<code>venue/*</code>、<code>reconcile/*</code>、<code>error/*</code>、<code>log/*</code>；
+        任何 <code>action/call</code>、<code>inject/*</code>、<code>policy/set</code> 都被拒绝。这样「关闭」既不会虚构一个已结清的账，
+        也不会永远占着注意力。
+      </p>
     <!-- ========================= 14 ========================= -->
     <section class="section" id="migration">
       <div class="sec-head"><div class="sec-num">14</div><div><h2>v1 → v2，和两套事实的合并</h2><p>不是格式升级，是先删掉第二套真相，再把两个对象模型并成一个。</p></div></div>
 
       <h3 id="migration-map">14.1 事件映射</h3>
-      <div class="table-caption">表 30 · v1 53 类 → v2 93 类（只列语义变化）</div>
+      <div class="table-caption">表 31 · v1 53 类 → v2 94 类（只列语义变化）</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>v1</th><th>v2</th><th>变化</th></tr></thead>
@@ -2333,7 +2361,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
             <tr><td><code>link/agent</code></td><td><code>link/agent-opened</code></td><td>新增 closed/replaced；去掉「agent 日志插件记录」的声称</td></tr>
             <tr><td><code>session/policy</code></td><td><code>policy/set</code></td><td>带 version；运行中可改，不再冻结在 header</td></tr>
             <tr><td><code>action/result.approval</code></td><td><code>approval/request|decided|withdrawn</code></td><td>一等时间线；不阻塞 loop；可被 agent 审批</td></tr>
-            <tr><td><code>action/*</code></td><td>同名 + <code>action/routed</code></td><td>新增组合级路由计划</td></tr>
+            <tr><td><code>action/*</code></td><td>同名 + <code>action/queued</code> / <code>action/routed</code></td><td>新增排队（暂停/deferred）与组合级路由计划</td></tr>
             <tr><td><code>order/*</code></td><td>同名 + <code>adopted</code></td><td>外部单；cancel 的 late/ignored；unknown 由 lookup 关闭</td></tr>
             <tr><td><code>fill/fill</code></td><td>同名</td><td>增 venueTime/cumQty/duplicateOf；paper 用确定性 id</td></tr>
             <tr><td><code>position/snapshot</code></td><td><em>删除</em></td><td>持仓是 fold，不是事实</td></tr>
@@ -2370,7 +2398,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
       </p>
 
       <h3 id="migration-gaps">14.4 已知实现缺口（必须随本次改造修掉）</h3>
-      <div class="table-caption">表 31 · 按严重度排序；每条都有代码位置</div>
+      <div class="table-caption">表 32 · 按严重度排序；每条都有代码位置</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>#</th><th>现状</th><th>必须变成</th></tr></thead>
@@ -2392,12 +2420,12 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
       </div>
 
       <h3 id="migration-steps">14.5 落地顺序（可增量）</h3>
-      <div class="table-caption">表 32 · 五个 PR，每个都能独立合并</div>
+      <div class="table-caption">表 33 · 五个 PR，每个都能独立合并</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>#</th><th>改什么</th><th>验收</th></tr></thead>
           <tbody>
-            <tr><td>1</td><td><strong>format v2</strong>：93 类、header、refs、log 组</td><td>单元：往返 / 前向 refs 拒绝 / 状态迁移</td></tr>
+            <tr><td>1</td><td><strong>format v2</strong>：94 类、header、refs、log 组</td><td>单元：往返 / 前向 refs 拒绝 / 状态迁移</td></tr>
             <tr><td>2</td><td><strong>projection v2</strong>：book/portfolio/attention/connectivity/checkpoint</td><td>重放同一段日志得到同一 digest</td></tr>
             <tr><td>3</td><td><strong>trigger + inject 接入新 session</strong>：market-watch / signal-script / admission 搬家</td><td>假 venue + 假 agent：信号 → inject → delivered → action</td></tr>
             <tr><td>4</td><td><strong>reconcile v2</strong>：adopt 优先、lookup、policy 分发</td><td>外部成交 → adopt → agent 收到 drift → 账本相等</td></tr>
@@ -2417,7 +2445,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
       </p>
 
       <h3 id="scenarios-matrix">15.1 场景矩阵</h3>
-      <div class="table-caption">表 33 · 经典路径（C）、人（H）、agent（A）</div>
+      <div class="table-caption">表 34 · 经典路径（C）、人（H）、agent（A）</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>#</th><th>场景</th><th>关键事件</th><th>必须看见 / 裁定</th></tr></thead>
@@ -2444,7 +2472,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
         </table>
       </div>
 
-      <div class="table-caption">表 34 · 交易所（V）、对账（R）、生命周期（L）</div>
+      <div class="table-caption">表 35 · 交易所（V）、对账（R）、生命周期（L）</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>#</th><th>场景</th><th>关键事件</th><th>必须看见 / 裁定</th></tr></thead>
@@ -2461,7 +2489,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
             <tr><td>R2</td><td>暂停期间交易所又动了</td><td><code>paused{blindFromSeq}</code>；resume 时 <code>reconcile{cause:'resume'}</code> 覆盖它</td><td>暂停期间不轮询；盲区必须显式</td></tr>
             <tr><td>R3</td><td>本地有单、交易所说已成交但无明细</td><td><code>drift{missing-order} → disposition{halt} → risk/kill-switch</code></td><td>不合成假 fill；「消失」不等于「撤销」</td></tr>
             <tr><td>R4</td><td>对账中途崩溃</td><td><code>started</code> 无 <code>finished</code> → 恢复写 <code>failed{interrupted}</code> 或新一轮</td><td>半轮不能当干净；已写的 drift 保持 open</td></tr>
-            <tr><td>L1</td><td>带挂单/审批/积压暂停</td><td><code>pause-requested → 收口 → 终局对账 → watch-closed/stopped → paused{outstanding,blindFromSeq}</code></td><td>保留 outstanding 清单；暂停后无 tick</td></tr>
+            <tr><td>L1</td><td>带挂单/审批/积压暂停</td><td><code>pause-requested → 新 action 入队（action/queued）→ 收口 → 终局对账 → watch-closed/stopped → paused{outstanding,blindFromSeq}</code></td><td>保留 outstanding 清单；暂停期间零 order/intent、零 venue/call</td></tr>
             <tr><td>L2</td><td>暂停 9 小时后恢复</td><td><code>resume-requested → reconcile → trigger/rebased{skipped} → watch-opened/armed → resumed</code></td><td>不补发缺口信号；第一次动作要等新 tick</td></tr>
             <tr><td>L3</td><td>在途订单时关闭</td><td><code>closing → 收口 → 终局对账 → checkpoint → closed{outstanding}</code>；迟到成交到 <code>settled</code> 前可追加</td><td>closed 后无意图，但允许结算事实</td></tr>
             <tr><td>L4</td><td>kill switch 时有在途单</td><td><code>risk/kill-switch{latched} → 后续 assess{deny}</code>；在途单照常收口</td><td>拉闸不能宣称「撤掉了在途单」</td></tr>
@@ -2471,7 +2499,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
         </table>
       </div>
 
-      <div class="table-caption">表 35 · 崩溃（X）、时钟（K）、多执行器（M）</div>
+      <div class="table-caption">表 36 · 崩溃（X）、时钟（K）、多执行器（M）</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>#</th><th>场景</th><th>关键事件</th><th>必须看见 / 裁定</th></tr></thead>
@@ -2489,7 +2517,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
             <tr><td>K3</td><td>长时间审批拖住 tick</td><td><code>coalesced{pendingCount}</code>；<code>stalled{blockedBy:'approval'}</code></td><td>busy 与 dead 是两种病</td></tr>
             <tr><td>K4</td><td>WS 断线回补</td><td><code>watch-degraded{mode:'poll'} → gap{from,to} → rebased{reason:'gap'}</code></td><td>回补的 bar 只作证据，不批量 fired</td></tr>
             <tr><td>K5</td><td>标的太多被截断</td><td><code>watch-truncated{skipped[]}</code></td><td>静默截断比报错危险（曾导致止损单盲区）</td></tr>
-            <tr><td>K6</td><td>手动「现在检查」</td><td><code>tick{cause:'manual'}</code>；<code>admission:'deferred'</code> 的 action 写 <code>result{status:'deferred',until}</code></td><td>「不唤醒 loop」的动作也要可见</td></tr>
+            <tr><td>K6</td><td>手动「现在检查」</td><td><code>tick{cause:'manual'}</code>；<code>admission:'deferred'</code> 的 action 写 <code>action/queued{reason:'admission-deferred'}</code>，下个 cycle 再执行</td><td>排队是记录、不是执行；任何 queued 动作都要有下落</td></tr>
             <tr><td>M1</td><td>两个账户，一个连不上</td><td><code>activated{degraded:true,excluded:[X2]}</code> + <code>error{scope:executor:X2}</code></td><td>部分组合不能伪装成完整组合</td></tr>
             <tr><td>M2</td><td>运行中加一个交易所</td><td><code>link/account-opened</code> → <code>book/snapshot{scope}</code> → 后续订单可路由到它</td><td>target 校验用当前账户表，不是 header</td></tr>
             <tr><td>M3</td><td>跨账户反向净额</td><td>两条 <code>risk/assess</code> 共享同一 <code>exposureSeq</code></td><td>风控按组合净额；订单不跨执行器合并</td></tr>
@@ -2500,7 +2528,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
 
       <h3 id="conflicts">15.2 逻辑冲突与裁定</h3>
       <p>以下十五条是「两条规则单独看都对、放在一起会打架」的地方。每条都给出裁法与理由。</p>
-      <div class="table-caption">表 36 · 冲突 → 裁定</div>
+      <div class="table-caption">表 37 · 冲突 → 裁定</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>#</th><th>冲突</th><th>裁定</th></tr></thead>
@@ -2520,6 +2548,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
             <tr><td>F13</td><td>unknown 是状态 vs unknown 必须能关</td><td>由 lookup 关闭：找到 → ack/fill；找不到 → <code>reconciled{abandoned}</code>；绝不重发。</td></tr>
             <tr><td>F14</td><td>成交去重 vs 重启后 id 变化</td><td>paper 用 <code>orderId+cumQty</code> 派生确定性 fillId；live 用 venue trade id；重复写 <code>duplicateOf</code>。</td></tr>
             <tr><td>F15</td><td>保护单必须执行 vs 一切都走 action</td><td>保护单也是 <code>actor:'automation'</code> 的 action，带 <code>origin.ruleId</code>；不允许旁路 placeOrder。</td></tr>
+            <tr><td>F16</td><td>暂停期间接受排队 vs 暂停是整体冻结</td><td>排队只写 <code>action/queued</code>，不产生任何执行；resume 后逐条重过风控，可能被拒。冻结的是副作用，不是意图的记录。</td></tr>
           </tbody>
         </table>
       </div>
@@ -2537,7 +2566,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
       <div class="sec-head"><div class="sec-num">16</div><div><h2>下游：对话流与 agent 回执</h2><p>日志换了分类轴，UI 的 Node 和 agent 的 tool result 跟着换；它们是消费者，不是权威。</p></div></div>
 
       <h3 id="downstream-nodes">16.1 事件 → 对话 Node</h3>
-      <div class="table-caption">表 37 · 渲染映射（详细 / 平衡 / 精简）</div>
+      <div class="table-caption">表 38 · 渲染映射（详细 / 平衡 / 精简）</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>事件</th><th>Node</th><th>详细</th><th>平衡</th><th>精简</th></tr></thead>
@@ -2572,9 +2601,9 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
 
     <!-- ========================= 17 ========================= -->
     <section class="section" id="invariants">
-      <div class="sec-head"><div class="sec-num">17</div><div><h2>不变量与验收</h2><p>16 条能被测试钉住的规则。写不出测试的裁定，不算裁定。</p></div></div>
+      <div class="sec-head"><div class="sec-num">17</div><div><h2>不变量与验收</h2><p>17 条能被测试钉住的规则。写不出测试的裁定，不算裁定。</p></div></div>
 
-      <div class="table-caption">表 38 · 不变量</div>
+      <div class="table-caption">表 39 · 不变量</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>#</th><th>不变量</th><th>怎么测</th></tr></thead>
@@ -2595,6 +2624,7 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
             <tr><td>I14</td><td>paused 之后没有 tick/watch-opened/sent；resumed 之前没有 active 行为</td><td>暂停状态下调用一切入口</td></tr>
             <tr><td>I15</td><td>没有 step/end 的 step 不算提交；恢复后必须补 closer 或标记 interrupted</td><td>半批写入后重开</td></tr>
             <tr><td>I16</td><td>有 step 就必须有 cycle 的 start/end；有 phase 就必须有 session 状态事件</td><td>随机截断日志</td></tr>
+            <tr><td>I17</td><td>queued action 在 paused 期间不产生 order/intent 或 venue/call；resume 后每条都重过 risk/assess 并出现在 cycle stimulus 里</td><td>暂停时入队 3 条，断言零执行；resume 后断言 3 条风控</td></tr>
           </tbody>
         </table>
       </div>
@@ -2612,9 +2642,9 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
 
     <!-- ========================= 18 ========================= -->
     <section class="section" id="open">
-      <div class="sec-head"><div class="sec-num">18</div><div><h2>已裁定与待定</h2><p>Q1–Q5 已拍板；剩下四个真正需要你决定的。</p></div></div>
+      <div class="sec-head"><div class="sec-num">18</div><div><h2>已裁定</h2><p>九个问题全部拍板；余下是实现顺序与一个未验证的宿主能力。</p></div></div>
 
-      <div class="table-caption">表 39 · 已裁定（本轮）</div>
+      <div class="table-caption">表 40 · 已裁定（Q1–Q9）</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>#</th><th>问题</th><th>裁定</th><th>落在哪</th></tr></thead>
@@ -2624,22 +2654,18 @@ reconcile/finished   {reconcileId, driftCount, unresolvedCount, perExecutor:[…
             <tr><td>Q3</td><td>人的外部单默认是否入账本？</td><td><strong>无条件 adopt</strong>；超限在 adopt 之后 halt</td><td>§8.3、§9.4</td></tr>
             <tr><td>Q4</td><td>注入正文存不存？</td><td><strong>存</strong>，≤16 KiB + 截断标记；权威副本仍在 agent 日志</td><td>§6.2</td></tr>
             <tr><td>Q5</td><td>保留期？</td><td><strong>默认分级</strong>（事实永久 / 调度 30 天 / 观察 90 天），<strong>可选 forever</strong></td><td>§12.2</td></tr>
+            <tr><td>Q6</td><td>暂停期间人能不能排队下单？</td><td><strong>允许 deferred 入队</strong>：<code>action/queued{reason:'paused'}</code>，resume 后逐条重过风控；<strong>绝不在暂停期间执行</strong></td><td>§4.2、§10 action</td></tr>
+            <tr><td>Q7</td><td>关闭后的结算窗口多长？</td><td><strong>净对账干净或 7 天封顶</strong>，然后 <code>session/settled{reason}</code></td><td>§4.1、§13</td></tr>
+            <tr><td>Q8</td><td>自动恢复的并发与顺序？</td><td><strong>默认 2</strong>（<code>restoreConcurrency</code>，全局可调 1..8），其余排队；逐会话独立失败</td><td>§13.1</td></tr>
+            <tr><td>Q9</td><td>agent session 被归档时？</td><td><strong>按 policy</strong>：<code>onArchived</code> 默认 <code>hold</code>（不自动新开），可配 <code>new-session</code></td><td>§7.4、§11.2</td></tr>
           </tbody>
         </table>
       </div>
 
-      <div class="table-caption">表 40 · 仍需拍板</div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>#</th><th>问题</th><th>选项</th><th>我的建议</th></tr></thead>
-          <tbody>
-            <tr><td>Q6</td><td><strong>暂停期间人能不能排队下单？</strong></td><td>① 直接拒绝（<code>action/rejected{reason:'paused'}</code>）<br>② 允许 <code>admission:'deferred'</code> 排队，resume 后重过风控再执行</td><td>②。人的意图不该因为一次暂停丢掉，但<strong>绝不</strong>在暂停期间执行；恢复时如果价格已变，让风控重新裁决。</td></tr>
-            <tr><td>Q7</td><td><strong>关闭后的结算窗口多长？</strong></td><td>① 固定 24h 后强制 settled<br>② 直到净对账一次（无 open 单/无未决 drift）或 7 天封顶<br>③ 永不 settled</td><td>②。固定时间会在周末/假日误关；永不 settled 会让会话永远占着注意力。</td></tr>
-            <tr><td>Q8</td><td><strong>自动恢复的并发与顺序</strong></td><td>① 顺序、每个间隔 250ms<br>② 最多 2 个并发、带 jitter<br>③ 全部并发</td><td>②。N 个会话同时拉快照会打爆 venue 限流；顺序又太慢。</td></tr>
-            <tr><td>Q9</td><td><strong>agent session 被归档时的策略</strong></td><td>① 保持 unbound，信号排队 + 通知人<br>② 自动新建一个 agent session 接管<br>③ 按 policy：默认 ①，可配 ②</td><td>③。自动新开对话意味着「换了一个决策者」，必须是显式策略，不能默认发生。</td></tr>
-          </tbody>
-        </table>
-      </div>
+      <p class="small muted" style="margin-top:12px">
+        Q6 与 Q2 一起构成「暂停」的完整语义：<strong>冻结时只记录意图，恢复时重新裁决</strong>。
+        排队不是执行，拒绝也不是丢失；两者都留下事件，UI 与投影都能回答「暂停时我下过什么、为什么没成」。
+      </p>
 
       <div class="callout callout--blue">
         <span class="label">还需要补的证据</span>
