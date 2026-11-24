@@ -37,7 +37,22 @@ import {
   type TickerQuery,
   type TradeHandler,
   type TradeQuery,
+  type MarkPriceQuery,
+  type MarkPriceHandler,
+  type FundingRateQuery,
+  type FundingRateHandler,
+  type LiquidationQuery,
+  type LiquidationHandler,
+  type BidsAsksQuery,
+  type BidsAsksHandler,
+  type PrivateQuery,
+  type BalanceHandler,
+  type OrderHandler,
+  type PositionHandler,
+  type MyTradeHandler,
 } from '../data-stream.ts';
+
+import { muxMarketPort, type MarketPort } from '../mux/port.ts';
 
 export type MarketSocketLike = DataSocketLike;
 
@@ -68,6 +83,14 @@ export interface MarketStream {
   subscribeTicker(query: TickerQuery, onTicker: TickerHandler, onError?: SeriesErrorHandler): () => void;
   /** 订阅逐笔成交；与 K 线共用页面连接与 Hub 的 `trades` 通道。 */
   subscribeTrades(query: TradeQuery, onTrade: TradeHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeMarkPrice(query: MarkPriceQuery, onPrice: MarkPriceHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeFundingRate(query: FundingRateQuery, onRate: FundingRateHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeLiquidations(query: LiquidationQuery, onLiquidation: LiquidationHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeBidsAsks(query: BidsAsksQuery, onQuote: BidsAsksHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeBalance(query: PrivateQuery, onBalance: BalanceHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeOrders(query: PrivateQuery, onOrder: OrderHandler, onError?: SeriesErrorHandler): () => void;
+  subscribePositions(query: PrivateQuery, onPosition: PositionHandler, onError?: SeriesErrorHandler): () => void;
+  subscribeMyTrades(query: PrivateQuery, onTrade: MyTradeHandler, onError?: SeriesErrorHandler): () => void;
   /** 连接状态变化;立即回调一次当前值。 */
   onStatus(callback: (connected: boolean) => void): () => void;
   /** 此刻连接是否打开。 */
@@ -90,7 +113,7 @@ export type MarketStreamOptions = DataStreamOptions;
  * @param onRelease - `dispose()` 末尾的钩子（单例用它摘掉自己；不处置页面连接）。
  * @returns 行情推送面。
  */
-function facadeOf(resolve: () => DataStream, onRelease: () => void): MarketStream {
+function facadeOf(resolve: () => MarketPort, onRelease: () => void): MarketStream {
   const subscriptions = new Set<() => void>();
   const statusOffs = new Set<() => void>();
   let disposed = false;
@@ -134,6 +157,62 @@ function facadeOf(resolve: () => DataStream, onRelease: () => void): MarketStrea
         if (!subscriptions.delete(stop)) return;
         off();
       };
+      subscriptions.add(stop);
+      return stop;
+    },
+    subscribeMarkPrice(query, onPrice, onError) {
+      if (disposed) return () => {};
+      const off = resolve().subscribeMarkPrice(query, onPrice, onError);
+      const stop = (): void => { if (subscriptions.delete(stop)) off(); };
+      subscriptions.add(stop);
+      return stop;
+    },
+    subscribeFundingRate(query, onRate, onError) {
+      if (disposed) return () => {};
+      const off = resolve().subscribeFundingRate(query, onRate, onError);
+      const stop = (): void => { if (subscriptions.delete(stop)) off(); };
+      subscriptions.add(stop);
+      return stop;
+    },
+    subscribeLiquidations(query, onLiquidation, onError) {
+      if (disposed) return () => {};
+      const off = resolve().subscribeLiquidations(query, onLiquidation, onError);
+      const stop = (): void => { if (subscriptions.delete(stop)) off(); };
+      subscriptions.add(stop);
+      return stop;
+    },
+    subscribeBidsAsks(query, onQuote, onError) {
+      if (disposed) return () => {};
+      const off = resolve().subscribeBidsAsks(query, onQuote, onError);
+      const stop = (): void => { if (subscriptions.delete(stop)) off(); };
+      subscriptions.add(stop);
+      return stop;
+    },
+    subscribeBalance(query, onBalance, onError) {
+      if (disposed) return () => {};
+      const off = resolve().subscribeBalance(query, onBalance, onError);
+      const stop = (): void => { if (subscriptions.delete(stop)) off(); };
+      subscriptions.add(stop);
+      return stop;
+    },
+    subscribeOrders(query, onOrder, onError) {
+      if (disposed) return () => {};
+      const off = resolve().subscribeOrders(query, onOrder, onError);
+      const stop = (): void => { if (subscriptions.delete(stop)) off(); };
+      subscriptions.add(stop);
+      return stop;
+    },
+    subscribePositions(query, onPosition, onError) {
+      if (disposed) return () => {};
+      const off = resolve().subscribePositions(query, onPosition, onError);
+      const stop = (): void => { if (subscriptions.delete(stop)) off(); };
+      subscriptions.add(stop);
+      return stop;
+    },
+    subscribeMyTrades(query, onTrade, onError) {
+      if (disposed) return () => {};
+      const off = resolve().subscribeMyTrades(query, onTrade, onError);
+      const stop = (): void => { if (subscriptions.delete(stop)) off(); };
       subscriptions.add(stop);
       return stop;
     },
@@ -183,7 +262,8 @@ let shared: MarketStream | undefined;
  */
 export function sharedMarketStream(): MarketStream {
   if (shared === undefined) {
-    const created = facadeOf(() => sharedDataStream(), () => {
+    // 有 mux 端口就走在它上面（一条页面 socket）；否则回退旧数据面。
+    const created = facadeOf(() => muxMarketPort() ?? sharedDataStream(), () => {
       if (shared === created) shared = undefined;
     });
     shared = created;

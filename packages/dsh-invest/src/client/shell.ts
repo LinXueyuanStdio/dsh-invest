@@ -78,6 +78,7 @@ import { createTradingApi, type TradingApi } from './trading-api.ts';
 import { withSessionHeader } from './session.ts';
 import { wsUrlOf } from './ws-url.ts';
 import { carrierSocketImpl } from './ws-carrier.ts';
+import { muxChannelLane, onMuxChannelLane } from './mux/lane.ts';
 import { getOpenSession, setSidebarResourceFace } from './navigation.ts';
 import { isDeclined, requestApproval, resetApproval } from './invest/approval.ts';
 import type { PanelSwitch } from '../shared/prefs.ts';
@@ -572,6 +573,34 @@ function provideService(ctx: ClientCtx, name: string, value: unknown, warn: (mes
  * @param options - 可选注入(端点/socket/fetch/epoch,测试用)。
  * @returns 外壳。
  */
+/**
+ * 通道的 socket 实现：有 mux lane 就落在共享 socket 上，否则回退旧 `/dsh-invest/ws`。
+ *
+ * 判据取在**构造时**（也就是通道真正拨号的那一刻），而不是模块加载时：lane 由
+ * `client/index.ts` 在拿到宿主 `connection` 载体之后才装，早于页面壳建通道。
+ * 没有载体的旧宿主永远看不到 lane，于是行为与 0.4.x 完全一致。
+ */
+function laneAwareSocketImpl(): new (url: string) => WebSocketLike {
+  return class LaneAwareSocket implements WebSocketLike {
+    private readonly inner: WebSocketLike;
+
+    constructor(url: string) {
+      const lane = muxChannelLane();
+      this.inner = lane === undefined
+        ? new (carrierSocketImpl('/dsh-invest/ws'))(url)
+        : new lane(url);
+    }
+
+    addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void {
+      this.inner.addEventListener(type, listener);
+    }
+
+    send(data: string): void { this.inner.send(data); }
+
+    close(): void { this.inner.close(); }
+  };
+}
+
 export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): Shell {
   const log = options.log ?? createLogger(ctx.logger, 'dsh-invest');
   const warn = (message: string): void => {
@@ -1024,7 +1053,7 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
    * 有宿主 Connection 时走它的 `openWebSocket`(桌面端的真实 origin 与认证由
    * harness 决定);没有时这个构造器自己回退到 `channelUrl` 的原生 WebSocket。
    */
-  const socketImpl = options.WebSocketImpl ?? carrierSocketImpl('/dsh-invest/ws');
+  const socketImpl = options.WebSocketImpl ?? laneAwareSocketImpl();
   const channel = createClientChannel({
     log,
     url: channelUrl,
@@ -1071,7 +1100,35 @@ export function mountShell(ctx: ClientCtx, options: MountShellOptions = {}): She
       }
     },
   });
-  channel.connect();
+  /*
+   * 动作通道的**落地选择**推一拍：新宿主上 mux lane 由 `client/index.ts` 在拿到
+   * `connection` 载体之后装上，而壳在它之前就建好了。若此刻立刻连，页面会先开一条
+   * `/dsh-invest/ws` —— 那正是 E1 要消灭的第二条 socket。
+   *
+   * 所以：lane 已经在就直接连；否则等它最多 300ms。旧宿主永远等不到 lane，300ms 后
+   * 退回原来的 `/dsh-invest/ws`（行为与 0.4.x 一致，只是晚了 300ms 才连上）。
+   */
+  let laneWait: (() => void) | undefined;
+  const connectChannel = (): void => {
+    if (laneWait !== undefined) {
+      laneWait();
+      laneWait = undefined;
+    }
+    channel.connect();
+  };
+  /*
+   * 注入了 socket 实现（测试、嵌套装配）就不猜：立刻连。只有产品路径才等 lane ——
+   * 那里「先开旧通道」代价是多一条 socket，而测试里代价是每个用例白等 300ms。
+   */
+  if (options.WebSocketImpl !== undefined || muxChannelLane() !== undefined) {
+    connectChannel();
+  } else {
+    const timer = setTimeout(connectChannel, 300);
+    laneWait = onMuxChannelLane(() => {
+      clearTimeout(timer);
+      connectChannel();
+    });
+  }
 
   /** 重发 ready(首次就绪、以及注册表变化后刷新清单)。只读页永远不再自报。 */
   function sendReady(): void {

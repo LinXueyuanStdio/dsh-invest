@@ -655,6 +655,9 @@ describe('dataset 注册面', () => {
     expect(runtime.datasets()).toEqual([
       {
         id: 'x:data',
+        current: 1,
+        versions: [1],
+        schemas: 'opaque',
         title: { zh: 'x:data', en: 'x:data' },
         control: false,
         minIntervalMs: 5_000,
@@ -662,6 +665,9 @@ describe('dataset 注册面', () => {
       },
       {
         id: 'x:layout',
+        current: 1,
+        versions: [1],
+        schemas: 'opaque',
         title: { zh: 'x:layout', en: 'x:layout' },
         control: true,
         minIntervalMs: 0,

@@ -1,0 +1,238 @@
+/**
+ * 行情四 kind：key 归一、身份稳定性、落到 Hub 的 StreamRequest。
+ *
+ * 身份是这里最值得钉的一条：字段顺序不同必须得到同一个身份（否则同一个市场被
+ * 开成两条上游），而 timeframe/合约/时段/档数/工作区不同必须得到不同身份
+ * （否则两条不同的订阅会共用一份数据）。
+ * @module tests/host/mux/kinds/market
+ */
+
+import { describe, expect, test, vi } from 'vitest';
+import type { InvestHub } from '../../../../src/host/invest/hub/index.ts';
+import type { MuxOpenRequest, MuxSink } from '../../../../src/host/mux/server.ts';
+import { createKindRegistry } from '../../../../src/host/mux/kinds/index.ts';
+import {
+  createMarketPlanners,
+  marketIdentity,
+  MARKET_KIND_INFOS,
+  normalizeMarketKey,
+  type MarketKindId,
+} from '../../../../src/host/mux/kinds/market.ts';
+import type { StreamRequest } from '../../../../src/shared/invest/stream.ts';
+
+/** 一条规划器的错误码。 */
+async function codeOf(promise: Promise<unknown>): Promise<string | undefined> {
+  try {
+    await promise;
+    return undefined;
+  } catch (error) {
+    return (error as { code?: string }).code;
+  }
+}
+
+/** 假 Hub：只实现 `subscribe`，把请求与 sink 交出来。 */
+function fakeHub(): {
+  hub: InvestHub;
+  calls: Array<{ venue: string; request: StreamRequest; sink: { push(value: unknown): void | boolean; status?(state: string): void; error?(error: { code: string; message: string }): void } }>;
+  stop: ReturnType<typeof vi.fn>;
+} {
+  const calls: Array<{ venue: string; request: StreamRequest; sink: never }> = [];
+  const stop = vi.fn();
+  const hub = {
+    subscribe: async (venue: string, request: StreamRequest, sink: never) => {
+      calls.push({ venue, request, sink });
+      return { key: 'k', stop };
+    },
+  };
+  return { hub: hub as unknown as InvestHub, calls: calls as never, stop };
+}
+
+/** 一条订阅请求。 */
+function request(kind: MarketKindId, key: unknown, sessionId = 's1'): MuxOpenRequest {
+  return { kind, key, sessionId, sink: recorder().sink, signal: new AbortController().signal };
+}
+
+/** 记录 sink 收到什么。 */
+function recorder(): { sink: MuxSink; frames: unknown[]; states: string[]; errors: string[] } {
+  const frames: unknown[] = [];
+  const states: string[] = [];
+  const errors: string[] = [];
+  return {
+    frames,
+    states,
+    errors,
+    sink: {
+      push(payload) { frames.push(payload); return true; },
+      status(state) { states.push(state); },
+      error(code) { errors.push(code); },
+    },
+  };
+}
+
+describe('key 归一', () => {
+  test('必填三项 + family 缺省 spot', () => {
+    expect(normalizeMarketKey({ venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' })).toEqual({
+      venue: 'binance',
+      symbol: 'BTCUSDT',
+      timeframe: '1m',
+      family: 'spot',
+    });
+  });
+
+  test('非法输入都折成 bad-args', async () => {
+    const planners = createMarketPlanners({ hub: fakeHub().hub });
+    const plan = planners.get('bars');
+    if (plan === undefined) throw new Error('unreachable');
+    const cases: unknown[] = [
+      undefined,
+      [],
+      { symbol: 'X', timeframe: '1m' },
+      { venue: 'v', symbol: '', timeframe: '1m' },
+      { venue: 'v', symbol: 'X', timeframe: '1m', family: 'nope' },
+      { venue: 'v', symbol: 'X', timeframe: '1m', session: 'overnight' },
+      { venue: 'v', symbol: 'X', timeframe: '1m', depth: 0 },
+      { venue: 'v', symbol: 'X', timeframe: '1m', family: 'future' },
+      { venue: 'v', symbol: 'X', timeframe: '1m', contract: { margin: 'linear' } },
+    ];
+    for (const key of cases) {
+      expect(await codeOf(plan(request('bars', key)))).toBe('bad-args');
+    }
+  });
+
+  test('合约按 family 判必填，规整后保留', () => {
+    const key = normalizeMarketKey({
+      venue: 'binance',
+      symbol: 'BTCUSDT',
+      timeframe: '1m',
+      family: 'future',
+      contract: { margin: 'linear', settle: ' USDT ', expiry: 1 },
+    });
+    expect(key.contract).toEqual({ margin: 'linear', settle: 'USDT', expiry: 1 });
+  });
+});
+
+describe('身份', () => {
+  const base = normalizeMarketKey({ venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' });
+
+  test('字段顺序不影响身份', () => {
+    const a = normalizeMarketKey({ venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m' });
+    const b = normalizeMarketKey({ timeframe: '1m', symbol: 'BTCUSDT', venue: 'binance' });
+    expect(marketIdentity('bars', a, 'ws')).toBe(marketIdentity('bars', b, 'ws'));
+  });
+
+  test('会改变数据的字段都参与身份', () => {
+    const variants = [
+      marketIdentity('bars', base, 'ws'),
+      marketIdentity('orderbook', base, 'ws'),
+      marketIdentity('bars', base, 'other'),
+      marketIdentity('bars', { ...base, timeframe: '5m' }, 'ws'),
+      marketIdentity('bars', { ...base, session: 'extended' }, 'ws'),
+      marketIdentity('orderbook', { ...base, depth: 5 }, 'ws'),
+      marketIdentity('bars', { ...base, limit: 500 }, 'ws'),
+      marketIdentity('bars', {
+        ...base,
+        family: 'future',
+        contract: { margin: 'linear', settle: 'USDT', expiry: 1 },
+      }, 'ws'),
+    ];
+    expect(new Set(variants).size).toBe(variants.length);
+  });
+});
+
+describe('落到 Hub', () => {
+  test('bars：StreamRequest 的每个字段都对', async () => {
+    const { hub, calls, stop } = fakeHub();
+    const planners = createMarketPlanners({ hub, workspaceOf: async () => 'ws1' });
+    const plan = await planners.get('bars')!(request('bars', {
+      venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m', session: 'extended', limit: 500,
+    }));
+    const rec = recorder();
+    const handle = await plan.open(rec.sink);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.venue).toBe('binance');
+    expect(calls[0]?.request).toEqual({
+      workspace: 'ws1',
+      series: { venue: 'binance', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m' },
+      channel: 'bars',
+      session: 'extended',
+      limit: 500,
+    });
+    expect(handle.mode).toBe('stream');
+
+    calls[0]?.sink.push({ close: 1 });
+    calls[0]?.sink.status?.('live');
+    calls[0]?.sink.error?.({ code: 'rate-limited', message: '慢点' });
+    expect(rec.frames).toEqual([{ close: 1 }]);
+    expect(rec.states).toEqual(['live']);
+    expect(rec.errors).toEqual(['rate-limited']);
+
+    handle.stop();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  test('orderbook 带 depth，ticker/trades 用各自的 channel', async () => {
+    const { hub, calls } = fakeHub();
+    const planners = createMarketPlanners({ hub });
+    const bookPlan = await planners.get('orderbook')!(request('orderbook', {
+      venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m', depth: 5,
+    }));
+    await bookPlan.open(recorder().sink);
+    expect(calls[0]?.request.channel).toBe('orderbook');
+    expect(calls[0]?.request.depth).toBe(5);
+
+    const tickerPlan = await planners.get('ticker')!(request('ticker', {
+      venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m',
+    }));
+    await tickerPlan.open(recorder().sink);
+    expect(calls[1]?.request.channel).toBe('ticker');
+    expect(calls[1]?.request.depth).toBeUndefined();
+  });
+
+  test('工作区解析失败不阻塞订阅（按无工作区开）', async () => {
+    const { hub, calls } = fakeHub();
+    const planners = createMarketPlanners({
+      hub,
+      workspaceOf: () => { throw new Error('boom'); },
+    });
+    const plan = await planners.get('bars')!(request('bars', {
+      venue: 'binance', symbol: 'BTCUSDT', timeframe: '1m',
+    }));
+    await plan.open(recorder().sink);
+    expect(calls[0]?.request.workspace).toBeUndefined();
+  });
+
+  test('Hub 的上游失败原样抛出（server 折成 err）', async () => {
+    const hub = {
+      subscribe: async () => { throw Object.assign(new Error('没有 venue'), { code: 'not-covered' }); },
+    } as unknown as InvestHub;
+    const planners = createMarketPlanners({ hub });
+    const plan = await planners.get('bars')!(request('bars', {
+      venue: 'nope', symbol: 'X', timeframe: '1m',
+    }));
+    await expect(plan.open(recorder().sink)).rejects.toThrow('没有 venue');
+  });
+});
+
+describe('注册表', () => {
+  const entries = MARKET_KIND_INFOS.map((info) => ({
+    info,
+    plan: async () => ({ identity: info.id, open: async () => ({ stop: () => {} }) }),
+  }));
+
+  test('目录就是登记的四项，未注册的 kind 回 unsupported', async () => {
+    const registry = createKindRegistry(entries);
+    expect(registry.kinds().map((info) => info.id)).toEqual([
+      'bars', 'orderbook', 'ticker', 'trades', 'markPrice', 'fundingRate', 'liquidations', 'bidsAsks',
+    ]);
+    expect(registry.has('bars')).toBe(true);
+    expect(registry.has('dataset')).toBe(false);
+    await expect(registry.plan({ ...request('bars', {}), kind: 'dataset' })).rejects.toMatchObject({
+      code: 'unsupported',
+    });
+  });
+
+  test('重复 kind 直接抛错（后注册不覆盖）', () => {
+    expect(() => createKindRegistry([entries[0]!, entries[0]!])).toThrow(/重复注册/);
+  });
+});

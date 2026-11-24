@@ -1,0 +1,210 @@
+/**
+ * 行情四 kind：`bars` / `orderbook` / `ticker` / `trades` 的规划器。
+ *
+ * 四个 kind 共享 95% 的映射（key 归一 → `StreamRequest` → `InvestHub.subscribe`），
+ * 差别只在 `channel` 与默认投递语义，所以放在一个文件里而不是四个几乎一样的文件。
+ * 名字与既有的 `StreamChannel`（`shared/invest/stream.ts:17`）逐字对齐。
+ *
+ * 这一层不碰 socket、不碰引用计数：身份与宽限在 broker，上游连接在 Hub。
+ *
+ * @module dsh-invest/host/mux/kinds/market
+ */
+
+import { contractIdentity, contractOf } from '../../../shared/invest/contract.ts';
+import {
+  MARKET_FAMILIES,
+  type ContractSpec,
+  type MarketFamily,
+} from '../../../shared/invest/identity.ts';
+import type { StreamChannel, StreamRequest, StreamSpec } from '../../../shared/invest/stream.ts';
+import type { KindInfo } from '../../../shared/mux/wire.ts';
+import type { InvestHub } from '../../invest/hub/index.ts';
+import type { MuxPlanner } from '../broker.ts';
+import type { MuxSink } from '../server.ts';
+
+/** 本文件负责的四个 kind。 */
+export const MARKET_KIND_IDS = [
+  'bars', 'orderbook', 'ticker', 'trades',
+  'markPrice', 'fundingRate', 'liquidations', 'bidsAsks',
+] as const;
+
+/** 行情 kind。 */
+export type MarketKindId = (typeof MARKET_KIND_IDS)[number];
+
+/** 目录项：`key: 'structured'`，投递语义与既有 `StreamChannel` 的默认一致。 */
+export const MARKET_KIND_INFOS: readonly KindInfo[] = [
+  { id: 'bars', title: { zh: 'K 线', en: 'Bars' }, key: 'structured', delivery: 'journal', version: 1 },
+  { id: 'orderbook', title: { zh: '盘口', en: 'Order book' }, key: 'structured', delivery: 'latest', version: 1 },
+  { id: 'ticker', title: { zh: '报价', en: 'Ticker' }, key: 'structured', delivery: 'latest', version: 1 },
+  { id: 'trades', title: { zh: '成交', en: 'Trades' }, key: 'structured', delivery: 'journal', version: 1 },
+  { id: 'markPrice', title: { zh: '标记价', en: 'Mark price' }, key: 'structured', delivery: 'latest', version: 1 },
+  { id: 'fundingRate', title: { zh: '资金费率', en: 'Funding rate' }, key: 'structured', delivery: 'latest', version: 1 },
+  { id: 'liquidations', title: { zh: '强平', en: 'Liquidations' }, key: 'structured', delivery: 'journal', version: 1 },
+  { id: 'bidsAsks', title: { zh: '买卖档', en: 'Bid/ask' }, key: 'structured', delivery: 'latest', version: 1 },
+];
+
+/** 归一后的行情 key。 */
+export interface MarketKey {
+  readonly venue: string;
+  readonly symbol: string;
+  readonly timeframe: string;
+  readonly family: MarketFamily;
+  readonly contract?: ContractSpec;
+  readonly session?: 'regular' | 'extended';
+  readonly depth?: number;
+  readonly limit?: number;
+}
+
+/** 构造参数。 */
+export interface MarketPlannerOptions {
+  readonly hub: InvestHub;
+  /** 把浏览器会话翻成工作区；拿不到时按「无工作区」处理。 */
+  readonly workspaceOf?: (sessionId?: string) => Promise<string | undefined> | string | undefined;
+}
+
+/** 造一个 `bad-args` 错误：server 会把它折成一条 `err(bad-args)`。 */
+function badArgs(message: string): never {
+  throw Object.assign(new Error(message), { code: 'bad-args' });
+}
+
+/** 读一个非空字符串字段。 */
+function text(value: unknown, name: string): string {
+  if (typeof value !== 'string' || value.trim() === '') badArgs(`${name} 必须是非空字符串`);
+  return value.trim();
+}
+
+/** 读一个可选正整数。 */
+function positiveInt(value: unknown, name: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+    badArgs(`${name} 必须是正整数`);
+  }
+  return value;
+}
+
+/**
+ * 归一行情订阅的 key。
+ * @param raw - 客户端给的原始值。
+ * @returns 规整后的 key；非法时抛 `bad-args`。
+ */
+export function normalizeMarketKey(raw: unknown): MarketKey {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) badArgs('key 必须是对象');
+  const row = raw as Record<string, unknown>;
+  const venue = text(row['venue'], 'venue');
+  const symbol = text(row['symbol'], 'symbol');
+  const timeframe = text(row['timeframe'], 'timeframe');
+  const familyValue = row['family'];
+  const family: MarketFamily = familyValue === undefined
+    ? 'spot'
+    : (MARKET_FAMILIES as readonly unknown[]).includes(familyValue)
+      ? familyValue as MarketFamily
+      : badArgs(`family 只能是 ${MARKET_FAMILIES.join(' / ')}`);
+  const contract = contractOf(row['contract'], family);
+  if (contract === null) badArgs('contract 需要 margin/settle，可选 expiry/strike/right');
+  /*
+   * 合约家族必须带 contract：否则 `marketKey` 会在 Hub 里抛一个没有错误码的
+   * TypeError，浏览器只看到「订阅失败」。在 key 归一时就拒掉，错误才是可读的。
+   */
+  if (contract === undefined && (family === 'perp' || family === 'future' || family === 'option')) {
+    badArgs(`${family} 需要 contract(margin/settle，future 还要 expiry)`);
+  }
+  const sessionValue = row['session'];
+  if (sessionValue !== undefined && sessionValue !== 'regular' && sessionValue !== 'extended') {
+    badArgs('session 只能是 regular 或 extended');
+  }
+  const depth = positiveInt(row['depth'], 'depth');
+  const limit = positiveInt(row['limit'], 'limit');
+  return {
+    venue,
+    symbol,
+    timeframe,
+    family,
+    ...(contract === undefined ? {} : { contract }),
+    ...(sessionValue === undefined ? {} : { session: sessionValue as 'regular' | 'extended' }),
+    ...(depth === undefined ? {} : { depth }),
+    ...(limit === undefined ? {} : { limit }),
+  };
+}
+
+/**
+ * 一条订阅的身份。
+ *
+ * 只含会改变数据的字段：kind、工作区、venue/symbol/timeframe、market family、
+ * 合约、时段、盘口档数、条数上限。**不含**连接/页面/订阅 id。
+ * @param kind - 行情 kind。
+ * @param key - 归一后的 key。
+ * @param workspace - 工作区（可能没有）。
+ * @returns 身份串。
+ */
+export function marketIdentity(kind: MarketKindId, key: MarketKey, workspace: string | undefined): string {
+  return [
+    kind,
+    workspace ?? '',
+    key.venue,
+    key.symbol,
+    key.timeframe,
+    key.family,
+    contractIdentity(key.contract),
+    key.session ?? '',
+    key.depth ?? '',
+    key.limit ?? '',
+  ].join('\u0000');
+}
+
+/**
+ * 造四个行情 kind 的规划器。
+ * @param options - Hub 与工作区解析。
+ * @returns kind → 规划器。
+ */
+export function createMarketPlanners(options: MarketPlannerOptions): ReadonlyMap<MarketKindId, MuxPlanner> {
+  const planners = new Map<MarketKindId, MuxPlanner>();
+  for (const kind of MARKET_KIND_IDS) {
+    planners.set(kind, async (request) => {
+      const key = normalizeMarketKey(request.key);
+      let workspace: string | undefined;
+      try {
+        workspace = await options.workspaceOf?.(request.sessionId);
+      } catch {
+        workspace = undefined;
+      }
+      return {
+        identity: marketIdentity(kind, key, workspace),
+        open: (sink) => openMarket(kind, key, workspace, options.hub, sink),
+      };
+    });
+  }
+  return planners;
+}
+
+/** 真正向 Hub 订阅。只在 broker 判定「这个身份还没有上游」时被调用一次。 */
+async function openMarket(
+  kind: MarketKindId,
+  key: MarketKey,
+  workspace: string | undefined,
+  hub: InvestHub,
+  sink: MuxSink,
+): Promise<{ stop: () => void; mode: 'stream' }> {
+  const request: StreamRequest = {
+    ...(workspace === undefined ? {} : { workspace }),
+    series: {
+      venue: key.venue,
+      family: key.family,
+      symbol: key.symbol,
+      timeframe: key.timeframe as StreamSpec['series']['timeframe'],
+      ...(key.contract === undefined ? {} : { contract: key.contract }),
+    },
+    channel: kind as StreamChannel,
+    ...(key.session === undefined ? {} : { session: key.session }),
+    ...(key.depth === undefined ? {} : { depth: key.depth }),
+    ...(key.limit === undefined ? {} : { limit: key.limit }),
+  };
+  const topic = kind === 'liquidations'
+    ? { delivery: 'journal' as const, maxQueue: 64, overflow: 'reset' as const }
+    : undefined;
+  const subscription = await hub.subscribe(key.venue, request, {
+    push: (payload) => sink.push(payload),
+    status: (state) => sink.status(state),
+    error: (failure) => sink.error(failure.code, failure.message),
+  }, topic);
+  return { stop: () => { subscription.stop(); }, mode: 'stream' };
+}

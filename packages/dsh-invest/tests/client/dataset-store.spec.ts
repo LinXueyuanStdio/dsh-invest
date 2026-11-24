@@ -240,6 +240,46 @@ describe('dataset store', () => {
     store.dispose();
   });
 
+  it('首帧超过 12s：给一次可重试的失败，但订阅不拆；来帧之后不再报', async () => {
+    vi.useFakeTimers();
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+
+    const errors: DataError[] = [];
+    const frames: DatasetEvent[] = [];
+    store.subscribe('x:y', {}, (event) => frames.push(event), (error) => errors.push(error));
+    expect(stream.calls).toHaveLength(1);
+
+    // 11s：还没有动静，什么都不该报。
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(errors).toHaveLength(0);
+
+    // 12s：报一次可重试的失败，**订阅仍在**（不撤句柄、不重开）。
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.retryable).toBe(true);
+    expect(stream.calls).toHaveLength(1);
+
+    // 帧到了：数据照常交付，而且不会再补一条超时。
+    stream.emit(0, eventOf(1));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(frames).toHaveLength(1);
+    expect(errors).toHaveLength(1);
+    store.dispose();
+  });
+
+  it('首帧在 12s 内到达：一次失败都不报', async () => {
+    vi.useFakeTimers();
+    const stream = fakeStream();
+    const store = createDatasetStore({ stream });
+    const errors: DataError[] = [];
+    store.subscribe('x:y', {}, () => {}, (error) => errors.push(error));
+    stream.emit(0, eventOf(1));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(errors).toHaveLength(0);
+    store.dispose();
+  });
+
   it('错误只交给提供了 onError 的订阅者', () => {
     const stream = fakeStream();
     const store = createDatasetStore({ stream });

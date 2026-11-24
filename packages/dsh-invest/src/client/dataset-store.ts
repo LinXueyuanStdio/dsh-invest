@@ -171,6 +171,14 @@ function defaultSnapshotStorage(): DatasetSnapshotStorage | undefined {
   }
 }
 
+/**
+ * 首帧等待上限（规格 §7.2）：超过它就先给一次可重试的失败，订阅不拆。
+ *
+ * 12s 的来源：宿主侧上游的默认超时是 5–10s，再叠一次重试；比 12s 更短会把「慢但能成」
+ * 的正常路径也报成失败。
+ */
+const FIRST_FRAME_TIMEOUT_MS = 12_000;
+
 export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
   const stream = options.stream;
   const graceMs = options.graceMs ?? 1_000;
@@ -373,10 +381,40 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
    */
   const openHandle = (key: string, entry: Entry): void => {
     if (disposed || entry.handle !== undefined || entry.consumers.size === 0) return;
+    /*
+     * 首帧计时器（规格 §7.2）：订阅开出去 12s 还没有一帧，就给一次**可重试的失败**，
+     * 但**不拆订阅** —— 下一帧到了卡片自己会好。
+     *
+     * 没有它的时候，「上游很慢」和「订阅根本没建起来」在界面上长得一模一样：都是转圈。
+     * 计时器只报一次：反复报同一件事只会把界面的重试按钮刷成噪音。
+     */
+    let firstFrameTimer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+      firstFrameTimer = undefined;
+      if (disposed || entry.consumers.size === 0) return;
+      const error = {
+        code: 'upstream-error' as const,
+        message: `${entry.dataset} 还没有数据（首帧超过 ${String(FIRST_FRAME_TIMEOUT_MS / 1_000)}s）`,
+        retryable: true,
+      };
+      for (const consumer of [...entry.consumers]) {
+        if (disposed) break;
+        try {
+          consumer.onError?.(error);
+        } catch {
+          /* 一个 listener 抛错不影响其它 listener */
+        }
+      }
+    }, FIRST_FRAME_TIMEOUT_MS);
+    const clearFirstFrame = (): void => {
+      if (firstFrameTimer === undefined) return;
+      clearTimeout(firstFrameTimer);
+      firstFrameTimer = undefined;
+    };
     const handle = stream.subscribeDataset(
       entry.dataset,
       entry.params,
       (event) => {
+        clearFirstFrame();
         remember(key, entry, event);
         for (const consumer of [...entry.consumers]) {
           // 某个 listener 在回调里 dispose 了 store：剩下的不该再收到这一帧。
@@ -393,6 +431,7 @@ export function createDatasetStore(options: DatasetStoreOptions): DatasetStore {
         }
       },
       (error: DataError) => {
+        clearFirstFrame();
         for (const consumer of [...entry.consumers]) {
           if (disposed) break;
           try {

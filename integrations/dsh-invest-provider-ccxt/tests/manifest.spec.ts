@@ -344,6 +344,39 @@ describe('catalogOf 按市场过滤', () => {
   });
 });
 
+describe('ccxt 私有流的能力声明', () => {
+  it('有凭据存储且 has.watch* 为 true 时才声明私有通道', () => {
+    const info = {
+      ...infoOf('mexc', ['spot']),
+      requiredCredentials: [],
+      hasWatchBalance: true,
+      hasWatchOrders: true,
+      hasWatchPositions: true,
+      hasWatchMyTrades: true,
+    } as unknown as CcxtExchangeInfo;
+    const store = () => ({
+      read: async () => ({ apiKey: 'k', secret: 's' }),
+      write: async () => {},
+      remove: async () => {},
+    });
+    const withStore = ccxtLongTailManifests([info], store as never)[0]!;
+    expect(withStore.facets.stream?.caps.channels).toEqual(
+      expect.arrayContaining(['balance', 'orders', 'positions', 'myTrades']),
+    );
+    const connKey = withStore.facets.stream!.caps.connKey;
+    const specOf = (credentialRef: string) => ({
+      key: credentialRef,
+      series: { venue: 'ccxt.mexc', family: 'spot' as const, symbol: '*', timeframe: '1m' as const },
+      channel: 'balance' as const,
+      credentialRef,
+    });
+    expect(connKey(specOf('conn-a'))).not.toBe(connKey(specOf('conn-b')));
+
+    const withoutStore = ccxtLongTailManifests([info])[0]!;
+    expect(withoutStore.facets.stream?.caps.channels ?? []).not.toContain('balance');
+  });
+});
+
 describe('ccxt Pro bars 的能力声明', () => {
   it('只有 hasWatchOHLCV 为 true 的交易所才声明 stream 切面', () => {
     const withWs = ccxtLongTailManifests([{
@@ -351,8 +384,14 @@ describe('ccxt Pro bars 的能力声明', () => {
       hasWatchOHLCV: true,
       hasWatchTicker: true,
       hasWatchTrades: true,
+      hasWatchMarkPrice: true,
+      hasWatchFundingRate: true,
+      hasWatchLiquidations: true,
+      hasWatchBidsAsks: true,
     } as unknown as CcxtExchangeInfo])[0]!;
-    expect(withWs.facets.stream?.caps.channels).toEqual(['bars', 'ticker', 'trades']);
+    expect(withWs.facets.stream?.caps.channels).toEqual([
+      'bars', 'ticker', 'trades', 'markPrice', 'fundingRate', 'liquidations', 'bidsAsks',
+    ]);
     expect(withWs.facets.stream?.caps.unwatch).toBe(true);
 
     const withoutWs = ccxtLongTailManifests([{ ...infoOf('mexc', ['spot']), hasWatchOHLCV: false } as unknown as CcxtExchangeInfo])[0]!;

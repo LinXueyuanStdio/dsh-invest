@@ -78,6 +78,26 @@ import { adoptLandingPath } from './landing.ts';
 import { createOnboardingApi } from './onboarding-api.ts';
 import { attachOnboardingDraft, attachOnboardingRuntime } from './onboarding-host.tsx';
 import { installWsCarrier } from './ws-carrier.ts';
+import { createMuxTransport, muxSocketImpl } from './mux/transport.ts';
+import { createMuxClient } from './mux/client.ts';
+import { createMuxChannelLane, installMuxChannelLane } from './mux/lane.ts';
+import {
+  createMuxDatasetPort,
+  createMuxDetailPort,
+  createMuxExecutorPort,
+  createMuxMarketPort,
+  createMuxQuotesPort,
+  installMuxDatasetPort,
+  installMuxDetailPort,
+  installMuxExecutorPort,
+  installMuxMarketPort,
+  installMuxQuotesPort,
+  muxDatasetPort,
+  muxQuotesPort,
+} from './mux/port.ts';
+import { MUX_PATH } from '../shared/mux/wire.ts';
+import { getSessionId } from './session.ts';
+import { wsUrlOf } from './ws-url.ts';
 import { setPluginNavigation, setUiWorkspace, type PluginNavigationFace, type UiWorkspaceFace } from './navigation.ts';
 import { ensureStyles } from './styles.ts';
 import type { ClientCtx, SidebarRightTabsLike, SlotsLike, TabSessionProps } from './types.ts';
@@ -99,6 +119,7 @@ import type { VenueInfoPort } from './instrument/types.ts';
 import { sharedDataStream } from './data-stream.ts';
 import { createDatasetStore } from './dataset-store.ts';
 import { createInvestDataApi } from './data-api.ts';
+import { createInvestQuotesApi } from './quotes-api.ts';
 import { createInvestUpdateStore } from './update/store.ts';
 import { createUpdateInstallPort } from './update/remote.ts';
 import { createUpdateRequest } from './update/request.ts';
@@ -288,7 +309,20 @@ export function apply(ctx: ClientCtx): void {
    * R19)。socket 是懒连的:没人订阅时这里不产生上游连接。
    */
   const dataStream = sharedDataStream();
-  const datasetStore = createDatasetStore({ stream: dataStream });
+  /*
+   * dataset 后端：装了 mux 端口就走它（一条页面 socket），否则回退旧数据面。
+   * **动态解析**而不是构造时抓住一个实例：端口要等 connection 服务到位才装得上，
+   * 而 store 在这里就已经建好。
+   */
+  const datasetBackend = {
+    subscribeDataset: (...args: Parameters<typeof dataStream.subscribeDataset>) =>
+      (muxDatasetPort() ?? dataStream).subscribeDataset(...args),
+    onStatus: (callback: (connected: boolean) => void) =>
+      (muxDatasetPort() ?? dataStream).onStatus(callback),
+    get connected() { return (muxDatasetPort() ?? dataStream).connected; },
+    get status() { return (muxDatasetPort() ?? dataStream).status; },
+  };
+  const datasetStore = createDatasetStore({ stream: datasetBackend });
   const data = createInvestDataApi({ store: datasetStore });
   ctx.effect(() => () => {
     // 先收账本(它负责停掉各订阅句柄与宽限计时器),再关页面 socket 本身。
@@ -336,6 +370,12 @@ export function apply(ctx: ClientCtx): void {
     warn: (message) => { log.warn(`${message}`); },
     instrumentDetail,
     data,
+    /*
+     * 报价订阅面：端口要等 `connection` 服务到位才装得上，所以每次订阅时再解析
+     * （与 `datasetBackend` 同一条理由）。没有端口时 `subscribe` 返回 undefined，
+     * 自选/资产据此回退自己的 HTTP 轮询。
+     */
+    quotes: createInvestQuotesApi({ port: () => muxQuotesPort() }),
     pages,
     update,
   });
@@ -352,6 +392,83 @@ export function apply(ctx: ClientCtx): void {
     title: (params: Parameters<typeof executorSessionPageTitle>[0]) => executorSessionPageTitle(params),
     component: ExecutorSessionPageView,
   }), 'dsh-invest: executor session page');
+  /*
+   * 宿主 Connection 的 WS 载体(桌面端的「自带 ws」)。页面在 `dsh-app://app` 下时
+   * 只有它知道真实 origin 与宿主的认证;三条 WS 的构造器在**连接时**读这份载体,
+   * 所以晚到也没关系 —— 没装(旧宿主/测试)就退回 `wsUrlOf` 拼出来的同源 URL。
+   */
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['connection'], (injected) => {
+      const connection = injected.get('connection') as {
+        openWebSocket?: (path: string) => {
+          addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void;
+          send(data: string): void;
+          close(code?: number, reason?: string): void;
+        };
+      } | undefined;
+      if (typeof connection?.openWebSocket !== 'function') return undefined;
+      const removeCarrier = installWsCarrier({
+        open: (path) => connection.openWebSocket!(path),
+      });
+      /*
+       * mux 传输：**只有拿到载体才启动**。没有载体 = 旧宿主或非 DSH 页面，
+       * 一次升级请求都不发（不靠连失败去探测）。T1 还没有 kind，先用它把
+       * 「一条 socket 能长期活着」钉住；数据面在 T2 之后接上来。
+       */
+      const impl = muxSocketImpl(connection);
+      const transport = impl === undefined
+        ? undefined
+        : createMuxTransport({
+          url: () => wsUrlOf(MUX_PATH),
+          revision: BUILD_STAMP,
+          WebSocketImpl: impl,
+          sessionId: () => getSessionId(),
+        });
+      transport?.start();
+      /*
+       * 订阅客户端与行情端口：装上去之后 `sharedMarketStream()` 自动走 mux
+       * （图表/行情页的调用点一行不改）；没有连接时端口缺席，旧数据面照常。
+       */
+      /*
+       * 动作通道也并到这条 socket 上（T6）：lane 让 `client/channel/client.ts` 的
+       * `WebSocketLike` 直接落在 mux 上。装在这里、且必须早于 `mountShell` 建通道，
+       * 否则页面会先开一条 `/dsh-invest/ws`（E1 的判据就是这一条）。
+       */
+      const removeLane = transport === undefined
+        ? undefined
+        : installMuxChannelLane(createMuxChannelLane(transport));
+      const mux = transport === undefined ? undefined : createMuxClient({ transport });
+      const removePort = mux === undefined
+        ? undefined
+        : installMuxMarketPort(createMuxMarketPort(mux));
+      const removeDatasetPort = mux === undefined
+        ? undefined
+        : installMuxDatasetPort(createMuxDatasetPort(mux));
+      const removeDetailPort = mux === undefined
+        ? undefined
+        : installMuxDetailPort(createMuxDetailPort(mux));
+      // 执行会话的两条流（view / journal）：同样只在有 socket 载体时才装。
+      const removeExecutorPort = mux === undefined
+        ? undefined
+        : installMuxExecutorPort(createMuxExecutorPort(mux));
+      // 自选/资产的批量报价：两个页面共用一个上游节奏。
+      const removeQuotesPort = mux === undefined
+        ? undefined
+        : installMuxQuotesPort(createMuxQuotesPort(mux));
+      return () => {
+        removeQuotesPort?.();
+        removeExecutorPort?.();
+        removeDetailPort?.();
+        removeDatasetPort?.();
+        removePort?.();
+        removeLane?.();
+        mux?.dispose();
+        transport?.stop();
+        removeCarrier();
+      };
+    });
+  }
+
   setCurrentInvestService(invest);
   const shell = mountShell(ctx, {
     log,
@@ -384,27 +501,6 @@ export function apply(ctx: ClientCtx): void {
     ?? instrumentDetail.global()?.controller.getChartPort()), 'dsh-invest: detail chart actions');
   // 插件卸载时把常驻全局实例的 WS/订阅一并停掉；浮层 DOM 由宿主卸载。
   ctx.effect(() => () => { instrumentDetail.global()?.dispose(); }, 'dsh-invest: detail global dispose');
-
-  /*
-   * 宿主 Connection 的 WS 载体(桌面端的「自带 ws」)。页面在 `dsh-app://app` 下时
-   * 只有它知道真实 origin 与宿主的认证;三条 WS 的构造器在**连接时**读这份载体,
-   * 所以晚到也没关系 —— 没装(旧宿主/测试)就退回 `wsUrlOf` 拼出来的同源 URL。
-   */
-  if (typeof ctx.inject === 'function') {
-    ctx.inject(['connection'], (injected) => {
-      const connection = injected.get('connection') as {
-        openWebSocket?: (path: string) => {
-          addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: any) => void): void;
-          send(data: string): void;
-          close(code?: number, reason?: string): void;
-        };
-      } | undefined;
-      if (typeof connection?.openWebSocket !== 'function') return undefined;
-      return installWsCarrier({
-        open: (path) => connection.openWebSocket!(path),
-      });
-    });
-  }
 
   /*
    * 左侧栏入口(偏好 `pinToSidebar`,默认开)。它和右侧栏 tab 是同一块工作台的

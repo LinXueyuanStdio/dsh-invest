@@ -204,6 +204,11 @@ export function ExecutorSessionPage({ executorSessionId, onBack, t }: ExecutorSe
           if (failures < 3) retry = setTimeout(connect, 1_500);
           else setStreamDown(true);
         },
+        /*
+         * mux 上「断流」不是错误：连接层原地重连，页面一次请求都不该多发。
+         * 只有连接层放弃时它才报 `onDown`，那才是切降级轮询的时机。
+         */
+        onDown: () => { if (alive) setStreamDown(true); },
       });
     };
     connect();

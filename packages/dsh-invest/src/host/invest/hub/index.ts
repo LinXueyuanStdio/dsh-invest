@@ -10,7 +10,7 @@
 import { FeedError } from '../../feed/index.ts';
 import { marketKey, marketOfKey } from '../../../shared/invest/identity.ts';
 import type { EgressPort, StreamFacet } from '../../../shared/invest/manifest.ts';
-import { streamTopicKey } from '../../../shared/invest/stream.ts';
+import { isPrivateStreamChannel, streamTopicKey } from '../../../shared/invest/stream.ts';
 import type { ConnectionSocket, StreamRequest, StreamSpec } from '../../../shared/invest/stream.ts';
 import { createBroadcastPool, type BroadcastPool, type TopicSink, type TopicSpec, type TopicStats } from './topics.ts';
 import { createSlotTable, type SlotStats } from './slots.ts';
@@ -195,6 +195,9 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
        */
       if (!facet.caps.channels.includes(spec.channel)) {
         throw new FeedError('not-covered', `venue ${venue} 没有 ${spec.channel} 通道`);
+      }
+      if (isPrivateStreamChannel(spec.channel) && (spec.credentialRef ?? '').trim() === '') {
+        throw new FeedError('bad-args', `${spec.channel} 是私有流，credentialRef 不能为空`);
       }
       let market: string;
       try {

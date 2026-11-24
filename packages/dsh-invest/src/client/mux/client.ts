@@ -1,0 +1,256 @@
+/**
+ * 浏览器侧的订阅客户端：把「页面要的数据」折成一条 socket 上的逻辑订阅。
+ *
+ * 它只做三件事：
+ *  1. **发订阅 / 退订 / 刷新**，并给每条订阅一个符合 `<kind>:` 规则的 id；
+ *  2. **把帧路由回订阅者**（按 `id`），状态与错误只影响对应的那条；
+ *  3. **重连后按当前订阅集重放**——沿用原 id，所以页面的句柄不会失效。
+ *
+ * 它不认识行情/详情/数据集，只认识 `kind` 字符串；具体 key 的形状由各 facade 负责。
+ * 这一层不建 socket：socket 归 `transport`。
+ *
+ * @module dsh-invest/client/mux/client
+ */
+
+import type { HostFrame, KindId } from '../../shared/mux/wire.ts';
+import type { MuxTransport, MuxTransportHandlers, MuxTransportState } from './transport.ts';
+
+/** 一条订阅的状态（与旧数据面同义）。 */
+export type MuxStreamStatus = 'live' | 'retrying' | 'down';
+
+/** 页面要什么：kind + 该 kind 自己的身份。 */
+export interface MuxNeed {
+  readonly kind: KindId;
+  readonly key: unknown;
+  /** 只对 dataset 有意义：应用层钉住的载荷版本。 */
+  readonly schemaVersion?: number;
+}
+
+/** 一帧的附加信息。 */
+export interface MuxFrameMeta {
+  readonly asOf?: number;
+  readonly stale?: true;
+  readonly replay?: true;
+}
+
+/** 订阅者的回调。 */
+export interface MuxHandlers {
+  onFrame(payload: unknown, meta: MuxFrameMeta): void;
+  onStatus?(status: MuxStreamStatus): void;
+  onError?(code: string, message: string): void;
+}
+
+/** 一条订阅的句柄。 */
+export interface MuxSubscription {
+  /** 线上 id（`<kind>:<uuid>`）。 */
+  readonly id: string;
+  /** 退订；幂等。 */
+  stop(): void;
+  /** 让宿主重读一次（只对支持 refresh 的 kind 有意义）。 */
+  refresh(): void;
+  /** 此刻的状态；`stop()` 之后是 `down`。 */
+  readonly status: MuxStreamStatus;
+}
+
+/** 客户端面。 */
+export interface MuxClient {
+  /** socket 是否打开。 */
+  readonly connected: boolean;
+  /** 是否已经收到 `ready`。 */
+  readonly ready: boolean;
+  /** 连接状态变化；立即回调一次当前值。 */
+  onStatus(callback: (connected: boolean) => void): () => void;
+  /**
+   * 订阅一份数据。
+   * @param need - kind 与身份。
+   * @param handlers - 帧、状态与错误回调。
+   * @returns 句柄。
+   */
+  subscribe(need: MuxNeed, handlers: MuxHandlers): MuxSubscription;
+  /** 停掉全部订阅并摘掉 transport 回调；幂等。 */
+  dispose(): void;
+}
+
+/** 构造参数。 */
+export interface MuxClientOptions {
+  readonly transport: MuxTransport;
+  /** id 后缀生成器（测试可注入确定性实现）。 */
+  readonly uuid?: () => string;
+}
+
+/** 一条订阅的内部状态。 */
+interface Sub {
+  readonly id: string;
+  readonly need: MuxNeed;
+  readonly handlers: MuxHandlers;
+  status: MuxStreamStatus;
+  /** 已经在这个连接代次里发过 `sub` 的代号。 */
+  sentGeneration: number;
+  stopped: boolean;
+}
+
+/** 默认 id 后缀。 */
+function randomSuffix(): string {
+  const crypto = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  if (typeof crypto?.randomUUID === 'function') return crypto.randomUUID();
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+}
+
+/**
+ * 造一个 mux 客户端。
+ * @param options - transport 与 id 生成器。
+ * @returns 客户端面。
+ */
+export function createMuxClient(options: MuxClientOptions): MuxClient {
+  const transport = options.transport;
+  const uuid = options.uuid ?? randomSuffix;
+  const subs = new Map<string, Sub>();
+  const statusListeners = new Set<(connected: boolean) => void>();
+  let generation = 0;
+  let disposed = false;
+
+  /** 当前是否「socket 打开着」。 */
+  const isConnected = (): boolean => !disposed && transport.connected;
+
+  /** 通知连接状态。 */
+  function notify(): void {
+    const connected = isConnected();
+    for (const listener of [...statusListeners]) {
+      try {
+        listener(connected);
+      } catch {
+        // 单个订阅者抛错不该让其他监听者停在旧状态上。
+      }
+    }
+  }
+
+  /** 把一条订阅的状态推给它的回调。 */
+  function setStatus(sub: Sub, status: MuxStreamStatus): void {
+    if (sub.stopped || sub.status === status) return;
+    sub.status = status;
+    sub.handlers.onStatus?.(status);
+  }
+
+  /** 发一条 `sub`。 */
+  function sendSub(sub: Sub): void {
+    sub.sentGeneration = generation;
+    transport.send({
+      ch: 'sub',
+      id: sub.id,
+      kind: sub.need.kind,
+      key: sub.need.key,
+      ...(sub.need.schemaVersion === undefined ? {} : { schemaVersion: sub.need.schemaVersion }),
+    });
+  }
+
+  /** 帧路由。 */
+  function onFrame(frame: HostFrame): void {
+    const id = 'id' in frame && typeof frame.id === 'string' ? frame.id : undefined;
+    if (id === undefined) return;
+    const sub = subs.get(id);
+    if (sub === undefined || sub.stopped) return;
+    switch (frame.ch) {
+      case 'ack':
+        sub.sentGeneration = generation;
+        setStatus(sub, 'live');
+        return;
+      case 'frame':
+        sub.handlers.onFrame(frame.payload, {
+          ...(frame.asOf === undefined ? {} : { asOf: frame.asOf }),
+          ...(frame.stale === true ? { stale: true } : {}),
+          ...(frame.replay === true ? { replay: true } : {}),
+        });
+        return;
+      case 'status':
+        setStatus(sub, frame.state);
+        return;
+      case 'err':
+        sub.handlers.onError?.(frame.code, frame.message);
+        // 不可重试的拒绝是这条订阅的终态；`retryable` 的只是「这次没读到」，
+        // 状态由随后的 status 帧决定（与旧数据面的语义一致）。
+        if (frame.retryable !== true) setStatus(sub, 'down');
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** 连接状态变化时，维护每条订阅的发送与状态。 */
+  function onTransportState(state: MuxTransportState): void {
+    if (disposed) return;
+    if (state === 'open') {
+      generation += 1;
+      for (const sub of subs.values()) {
+        if (sub.stopped) continue;
+        sendSub(sub);
+        setStatus(sub, 'retrying');
+      }
+      notify();
+      return;
+    }
+    if (state === 'down' || state === 'closed') {
+      for (const sub of subs.values()) setStatus(sub, 'down');
+    } else if (state === 'backoff') {
+      for (const sub of subs.values()) setStatus(sub, 'retrying');
+    }
+    notify();
+  }
+
+  transport.setHandlers({
+    onFrame: (frame) => { onFrame(frame); },
+    onState: (state) => { onTransportState(state); },
+  });
+
+  return {
+    get connected() { return isConnected(); },
+    get ready() { return isConnected(); },
+    onStatus(callback) {
+      if (disposed) {
+        callback(false);
+        return () => {};
+      }
+      statusListeners.add(callback);
+      callback(isConnected());
+      return () => { statusListeners.delete(callback); };
+    },
+    subscribe(need, handlers) {
+      const id = `${need.kind}:${uuid()}`;
+      const sub: Sub = { id, need, handlers, status: 'retrying', sentGeneration: 0, stopped: false };
+      subs.set(id, sub);
+      // 与既有数据面一致：注册时立即回调一次当前状态，消费方不必猜初始值。
+      handlers.onStatus?.(sub.status);
+      if (transport.state === 'open') {
+        sendSub(sub);
+        setStatus(sub, 'retrying');
+      }
+      let released = false;
+      return {
+        id,
+        stop: () => {
+          if (released) return;
+          released = true;
+          sub.stopped = true;
+          subs.delete(id);
+          sub.status = 'down';
+          if (transport.state === 'open') transport.send({ ch: 'unsub', id });
+        },
+        refresh: () => {
+          if (sub.stopped || transport.state !== 'open') return;
+          transport.send({ ch: 'refresh', id });
+        },
+        get status() { return sub.stopped ? 'down' : sub.status; },
+      };
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const sub of [...subs.values()]) {
+        sub.stopped = true;
+        sub.status = 'down';
+      }
+      subs.clear();
+      statusListeners.clear();
+      transport.setHandlers({});
+    },
+  };
+}

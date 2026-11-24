@@ -207,6 +207,68 @@ describe('createDataStream：一条 socket 两种订阅', () => {
     stream.dispose();
   });
 
+  it('markPrice / fundingRate / liquidations / bidsAsks 走各自通道', () => {
+    const sockets: FakeSocket[] = [];
+    const stream = createDataStream({ url: () => 'ws://x/stream', WebSocketImpl: fakeSocketFactory(sockets) });
+    const seen: Record<string, unknown[]> = { markPrice: [], fundingRate: [], liquidations: [], bidsAsks: [] };
+    stream.subscribeMarkPrice({ venue: 'binance', ticker: 'BTCUSDT' }, (payload) => seen.markPrice!.push(payload));
+    stream.subscribeFundingRate({ venue: 'binance', ticker: 'BTCUSDT' }, (payload) => seen.fundingRate!.push(payload));
+    stream.subscribeLiquidations({ venue: 'binance' }, (payload) => seen.liquidations!.push(payload));
+    stream.subscribeBidsAsks({ venue: 'binance', ticker: 'BTCUSDT' }, (payload) => seen.bidsAsks!.push(payload));
+    const socket = only(sockets);
+    socket.open();
+
+    const frames = socket.framesOf('subscribe');
+    const frameOf = (channel: string): Record<string, unknown> => frames.find((one) => one['channel'] === channel)!;
+    expect(frameOf('markPrice')).toMatchObject({ symbol: 'BTCUSDT', timeframe: '1m' });
+    expect(frameOf('fundingRate')).toMatchObject({ symbol: 'BTCUSDT', timeframe: '1m' });
+    expect(frameOf('liquidations')).toMatchObject({ symbol: '*', timeframe: '1m' });
+    expect(frameOf('bidsAsks')).toMatchObject({ symbol: 'BTCUSDT', timeframe: '1m' });
+
+    socket.receive({ op: 'frame', id: frameOf('markPrice')['id'], payload: { markPrice: 100, timestamp: 1 } });
+    socket.receive({ op: 'frame', id: frameOf('fundingRate')['id'], payload: { fundingRate: 0.0001, timestamp: 1 } });
+    socket.receive({ op: 'frame', id: frameOf('liquidations')['id'], payload: { side: 'sell', price: 50, amount: 2, timestamp: 1 } });
+    socket.receive({ op: 'frame', id: frameOf('bidsAsks')['id'], payload: { bid: 99, ask: 101, timestamp: 1 } });
+    expect(seen).toEqual({
+      markPrice: [{ markPrice: 100, timestamp: 1 }],
+      fundingRate: [{ fundingRate: 0.0001, timestamp: 1 }],
+      liquidations: [{ side: 'sell', price: 50, amount: 2, timestamp: 1 }],
+      bidsAsks: [{ bid: 99, ask: 101, timestamp: 1 }],
+    });
+    stream.dispose();
+  });
+
+  it('私有流帧带 credential，余额/订单/持仓/成交按类型分流', () => {
+    const sockets: FakeSocket[] = [];
+    const stream = createDataStream({ url: () => 'ws://x/stream', WebSocketImpl: fakeSocketFactory(sockets) });
+    const seen: Record<string, unknown[]> = { balance: [], orders: [], positions: [], myTrades: [] };
+    stream.subscribeBalance({ venue: 'ccxt.okx', credentialRef: 'conn-1' }, (payload) => seen.balance!.push(payload));
+    stream.subscribeOrders({ venue: 'ccxt.okx', credentialRef: 'conn-1', ticker: 'BTC/USDT' }, (payload) => seen.orders!.push(payload));
+    stream.subscribePositions({ venue: 'ccxt.okx', credentialRef: 'conn-1' }, (payload) => seen.positions!.push(payload));
+    stream.subscribeMyTrades({ venue: 'ccxt.okx', credentialRef: 'conn-1' }, (payload) => seen.myTrades!.push(payload));
+    const socket = only(sockets);
+    socket.open();
+
+    const frames = socket.framesOf('subscribe');
+    const frameOf = (channel: string): Record<string, unknown> => frames.find((one) => one['channel'] === channel)!;
+    expect(frameOf('balance')).toMatchObject({ credential: 'conn-1', symbol: '*', timeframe: '1m' });
+    expect(frameOf('orders')).toMatchObject({ credential: 'conn-1', symbol: 'BTC/USDT' });
+    expect(frameOf('positions')).toMatchObject({ credential: 'conn-1', symbol: '*' });
+    expect(frameOf('myTrades')).toMatchObject({ credential: 'conn-1', symbol: '*' });
+
+    socket.receive({ op: 'frame', id: frameOf('balance')['id'], payload: { total: { USDT: 10 }, timestamp: 1 } });
+    socket.receive({ op: 'frame', id: frameOf('orders')['id'], payload: { symbol: 'BTC/USDT', side: 'buy', status: 'open' } });
+    socket.receive({ op: 'frame', id: frameOf('positions')['id'], payload: { symbol: 'BTC/USDT', side: 'long' } });
+    socket.receive({ op: 'frame', id: frameOf('myTrades')['id'], payload: { symbol: 'BTC/USDT', price: 1, amount: 2 } });
+    expect(seen).toEqual({
+      balance: [{ total: { USDT: 10 }, timestamp: 1 }],
+      orders: [{ symbol: 'BTC/USDT', side: 'buy', status: 'open' }],
+      positions: [{ symbol: 'BTC/USDT', side: 'long' }],
+      myTrades: [{ symbol: 'BTC/USDT', price: 1, amount: 2 }],
+    });
+    stream.dispose();
+  });
+
   it('dataset 订阅帧带 kind/dataset/params；series 帧保持 Hub 的旧形状（不带 kind）', () => {
     const sockets: FakeSocket[] = [];
     const stream = createDataStream({ url: () => 'ws://x/stream', WebSocketImpl: fakeSocketFactory(sockets) });

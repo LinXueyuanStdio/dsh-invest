@@ -236,7 +236,12 @@ interface PayloadFrame {
 function connectCcxtProWatch<S>(
   options: {
     readonly channel: 'ticker' | 'trades';
-    readonly flag: 'watchTicker' | 'watchTrades';
+    readonly flag:
+      | 'watchTicker' | 'watchTrades' | 'watchMarkPrice' | 'watchFundingRate'
+      | 'watchLiquidations' | 'watchBidsAsks'
+      | 'watchBalance' | 'watchOrders' | 'watchPositions' | 'watchMyTrades';
+    /** 私有流的凭据解析；返回 undefined 表示没有配置。 */
+    auth?(spec: StreamSpec): Promise<Readonly<Record<string, string>> | undefined>;
     watch(exchange: CcxtExchangeLike, spec: StreamSpec): Promise<unknown>;
     unwatch?(exchange: CcxtExchangeLike, spec: StreamSpec): void;
     state(): S;
@@ -249,10 +254,18 @@ function connectCcxtProWatch<S>(
     const first = init.specs[0];
     if (first === undefined) throw new Error('ccxt: 这条连接没有可用的 spec');
     const exchangeId = exchangeIdOfVenue(first.series.venue) ?? first.series.venue;
+    const credentials = options.auth === undefined ? undefined : await options.auth(first);
+    if (options.auth !== undefined && credentials === undefined) {
+      throw new Error(`ccxt: ${exchangeId} 缺少私有流凭据`);
+    }
     const exchange = await clients(
       init.port.fetchJson,
       exchangeId,
-      ccxtProxyConfig(init.proxyUrl),
+      {
+        ...ccxtProxyConfig(init.proxyUrl),
+        ...(credentials ?? {}),
+        ...(first.credentialRef === undefined ? {} : { credentialRef: first.credentialRef }),
+      },
     );
     if (exchange.has?.[options.flag] !== true) {
       throw new Error(`ccxt: ${exchangeId} 没有 ${options.flag}`);
@@ -388,5 +401,359 @@ export function connectCcxtProTrades(
       }
       return frames;
     },
+  }, load, clients);
+}
+
+/** 标记价：`watchMarkPrice` 的返回值。 */
+function markPricePayload(result: unknown, now: number): unknown {
+  const row = recordOf(result);
+  if (row === undefined) return undefined;
+  const markPrice = numberOf(row['markPrice']);
+  if (markPrice === undefined) return undefined;
+  const indexPrice = numberOf(row['indexPrice']);
+  return {
+    markPrice,
+    ...(indexPrice === undefined ? {} : { indexPrice }),
+    timestamp: numberOf(row['timestamp']) ?? now,
+  };
+}
+
+/** 资金费率：`watchFundingRate` 的返回值。 */
+function fundingRatePayload(result: unknown, now: number): unknown {
+  const row = recordOf(result);
+  if (row === undefined) return undefined;
+  const fundingRate = numberOf(row['fundingRate']);
+  if (fundingRate === undefined) return undefined;
+  const next = numberOf(row['nextFundingTimestamp']) ?? numberOf(row['nextFundingTime']);
+  return {
+    fundingRate,
+    ...(next === undefined ? {} : { nextFundingTime: next }),
+    timestamp: numberOf(row['timestamp']) ?? now,
+  };
+}
+
+/** 强平方向：ccxt 可能给 buy/sell，也可能给 long/short（持仓方向）。 */
+function liquidationSideOf(value: unknown): 'buy' | 'sell' | undefined {
+  if (value === 'buy' || value === 'sell') return value;
+  // long 被强平 = 卖出；short 被强平 = 买入。
+  if (value === 'long') return 'sell';
+  if (value === 'short') return 'buy';
+  return undefined;
+}
+
+/** 最优买卖档：`watchBidsAsks` 可能回单条 ticker，也可能回 `{symbol: ticker}`。 */
+function bidsAsksPayload(result: unknown, spec: StreamSpec, now: number): unknown {
+  const outer = recordOf(result);
+  if (outer === undefined) return undefined;
+  const row = (() => {
+    if (outer['bid'] !== undefined || outer['ask'] !== undefined) return outer;
+    const direct = recordOf(outer[spec.series.symbol]);
+    if (direct !== undefined) return direct;
+    const first = Object.values(outer).find((value) => recordOf(value) !== undefined);
+    return first === undefined ? undefined : recordOf(first);
+  })();
+  if (row === undefined) return undefined;
+  const bid = numberOf(row['bid']);
+  const ask = numberOf(row['ask']);
+  if (bid === undefined && ask === undefined) return undefined;
+  const bidVolume = numberOf(row['bidVolume']);
+  const askVolume = numberOf(row['askVolume']);
+  return {
+    ...(bid === undefined ? {} : { bid }),
+    ...(bidVolume === undefined ? {} : { bidVolume }),
+    ...(ask === undefined ? {} : { ask }),
+    ...(askVolume === undefined ? {} : { askVolume }),
+    timestamp: numberOf(row['timestamp']) ?? now,
+  };
+}
+
+/** 标记价驱动。 */
+export function connectCcxtProMarkPrice(
+  load: CcxtLoader = loadCcxtProExchange,
+  clients: CcxtProClients = createClientCache(load),
+): (init: ConnectionInit) => Promise<ConnectionDriver> {
+  return connectCcxtProWatch({
+    channel: 'ticker',
+    flag: 'watchMarkPrice',
+    watch: (exchange, spec) => exchange.watchMarkPrice!(spec.series.symbol),
+    unwatch: (exchange, spec) => { void exchange.unwatchMarkPrice?.(spec.series.symbol)?.catch(() => {}); },
+    state: () => undefined,
+    frames: (result, _spec, _state, now) => {
+      const payload = markPricePayload(result, now);
+      return payload === undefined ? [] : [{ payload }];
+    },
+  }, load, clients);
+}
+
+/** 资金费率驱动。 */
+export function connectCcxtProFundingRate(
+  load: CcxtLoader = loadCcxtProExchange,
+  clients: CcxtProClients = createClientCache(load),
+): (init: ConnectionInit) => Promise<ConnectionDriver> {
+  return connectCcxtProWatch({
+    channel: 'ticker',
+    flag: 'watchFundingRate',
+    watch: (exchange, spec) => exchange.watchFundingRate!(spec.series.symbol),
+    unwatch: (exchange, spec) => { void exchange.unwatchFundingRate?.(spec.series.symbol)?.catch(() => {}); },
+    state: () => undefined,
+    frames: (result, _spec, _state, now) => {
+      const payload = fundingRatePayload(result, now);
+      return payload === undefined ? [] : [{ payload }];
+    },
+  }, load, clients);
+}
+
+/** 最优买卖档驱动。 */
+export function connectCcxtProBidsAsks(
+  load: CcxtLoader = loadCcxtProExchange,
+  clients: CcxtProClients = createClientCache(load),
+): (init: ConnectionInit) => Promise<ConnectionDriver> {
+  return connectCcxtProWatch({
+    channel: 'ticker',
+    flag: 'watchBidsAsks',
+    watch: (exchange, spec) => exchange.watchBidsAsks!(spec.series.symbol === '*' ? [] : [spec.series.symbol]),
+    unwatch: (exchange, spec) => {
+      void exchange.unwatchBidsAsks?.(spec.series.symbol === '*' ? [] : [spec.series.symbol])?.catch(() => {});
+    },
+    state: () => undefined,
+    frames: (result, spec, _state, now) => {
+      const payload = bidsAsksPayload(result, spec, now);
+      return payload === undefined ? [] : [{ payload }];
+    },
+  }, load, clients);
+}
+
+/** 强平驱动：`watchLiquidations` 没有 symbol 参数，一条连接收全市场。 */
+export function connectCcxtProLiquidations(
+  load: CcxtLoader = loadCcxtProExchange,
+  clients: CcxtProClients = createClientCache(load),
+): (init: ConnectionInit) => Promise<ConnectionDriver> {
+  return connectCcxtProWatch({
+    channel: 'trades',
+    flag: 'watchLiquidations',
+    watch: (exchange) => exchange.watchLiquidations!(),
+    unwatch: (exchange) => { void exchange.unwatchLiquidations?.()?.catch(() => {}); },
+    state: () => undefined,
+    frames: (result, _spec, _state, now) => {
+      const rows = Array.isArray(result) ? result : (result === undefined || result === null ? [] : [result]);
+      const frames: PayloadFrame[] = [];
+      for (const raw of rows) {
+        const row = recordOf(raw);
+        if (row === undefined) continue;
+        const price = numberOf(row['price']);
+        const amount = numberOf(row['amount']);
+        const side = liquidationSideOf(row['side']);
+        if (price === undefined || amount === undefined || side === undefined) continue;
+        const id = typeof row['id'] === 'string' ? row['id'] : undefined;
+        const symbol = typeof row['symbol'] === 'string' ? row['symbol'] : undefined;
+        frames.push({
+          payload: {
+            ...(id === undefined ? {} : { id }),
+            ...(symbol === undefined ? {} : { symbol }),
+            side,
+            price,
+            amount,
+            timestamp: numberOf(row['timestamp']) ?? now,
+          },
+        });
+      }
+      return frames;
+    },
+  }, load, clients);
+}
+
+/** 非空字符串。 */
+function textOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+}
+
+/** 币种 → 数值；坏值丢弃，不补 0。 */
+function numberMapOf(value: unknown): Record<string, number> {
+  const row = recordOf(value);
+  if (row === undefined) return {};
+  const out: Record<string, number> = {};
+  for (const [key, raw] of Object.entries(row)) {
+    const number = numberOf(raw);
+    if (number !== undefined) out[key] = number;
+  }
+  return out;
+}
+
+function orderFrames(result: unknown, now: number): readonly PayloadFrame[] {
+  const rows = Array.isArray(result) ? result : (result === undefined || result === null ? [] : [result]);
+  const frames: PayloadFrame[] = [];
+  for (const raw of rows) {
+    const row = recordOf(raw);
+    if (row === undefined) continue;
+    const symbol = textOf(row['symbol']);
+    if (symbol === undefined) continue;
+    const price = numberOf(row['price']);
+    const amount = numberOf(row['amount']);
+    const filled = numberOf(row['filled']);
+    const remaining = numberOf(row['remaining']);
+    frames.push({
+      payload: {
+        ...(textOf(row['id']) === undefined ? {} : { id: textOf(row['id'])! }),
+        ...(textOf(row['clientOrderId']) === undefined ? {} : { clientOrderId: textOf(row['clientOrderId'])! }),
+        symbol,
+        ...(textOf(row['type']) === undefined ? {} : { type: textOf(row['type'])! }),
+        ...(row['side'] === 'buy' || row['side'] === 'sell' ? { side: row['side'] } : {}),
+        ...(price === undefined ? {} : { price }),
+        ...(amount === undefined ? {} : { amount }),
+        ...(filled === undefined ? {} : { filled }),
+        ...(remaining === undefined ? {} : { remaining }),
+        ...(textOf(row['status']) === undefined ? {} : { status: textOf(row['status'])! }),
+        ...(numberOf(row['timestamp']) === undefined ? { timestamp: now } : { timestamp: numberOf(row['timestamp'])! }),
+      },
+    });
+  }
+  return frames;
+}
+
+function positionFrames(result: unknown, now: number): readonly PayloadFrame[] {
+  const rows = Array.isArray(result) ? result : (result === undefined || result === null ? [] : [result]);
+  const frames: PayloadFrame[] = [];
+  for (const raw of rows) {
+    const row = recordOf(raw);
+    if (row === undefined) continue;
+    const symbol = textOf(row['symbol']);
+    if (symbol === undefined) continue;
+    const contracts = numberOf(row['contracts']);
+    const contractSize = numberOf(row['contractSize']);
+    const entryPrice = numberOf(row['entryPrice']);
+    const markPrice = numberOf(row['markPrice']);
+    const liquidationPrice = numberOf(row['liquidationPrice']);
+    const unrealizedPnl = numberOf(row['unrealizedPnl']);
+    const leverage = numberOf(row['leverage']);
+    const side = row['side'] === 'long' || row['side'] === 'short' ? row['side'] : undefined;
+    frames.push({
+      payload: {
+        symbol,
+        ...(side === undefined ? {} : { side }),
+        ...(contracts === undefined ? {} : { contracts }),
+        ...(contractSize === undefined ? {} : { contractSize }),
+        ...(entryPrice === undefined ? {} : { entryPrice }),
+        ...(markPrice === undefined ? {} : { markPrice }),
+        ...(liquidationPrice === undefined ? {} : { liquidationPrice }),
+        ...(unrealizedPnl === undefined ? {} : { unrealizedPnl }),
+        ...(leverage === undefined ? {} : { leverage }),
+        ...(numberOf(row['timestamp']) === undefined ? { timestamp: now } : { timestamp: numberOf(row['timestamp'])! }),
+      },
+    });
+  }
+  return frames;
+}
+
+function myTradeFrames(result: unknown, state: Set<string>, now: number): readonly PayloadFrame[] {
+  const rows = Array.isArray(result) ? result : (result === undefined || result === null ? [] : [result]);
+  const frames: PayloadFrame[] = [];
+  for (const raw of rows) {
+    const row = recordOf(raw);
+    if (row === undefined) continue;
+    const symbol = textOf(row['symbol']);
+    const price = numberOf(row['price']);
+    const amount = numberOf(row['amount']);
+    if (symbol === undefined || price === undefined || amount === undefined) continue;
+    const id = textOf(row['id']);
+    const key = id ?? `${numberOf(row['timestamp']) ?? now}:${price}:${amount}`;
+    if (state.has(key)) continue;
+    if (state.size >= 2048) state.clear();
+    state.add(key);
+    const feeRow = recordOf(row['fee']);
+    const fee = numberOf(feeRow?.['cost']) ?? numberOf(row['fee']);
+    frames.push({
+      payload: {
+        ...(id === undefined ? {} : { id }),
+        ...(textOf(row['orderId']) === undefined ? {} : { orderId: textOf(row['orderId'])! }),
+        symbol,
+        ...(row['side'] === 'buy' || row['side'] === 'sell' ? { side: row['side'] } : {}),
+        price,
+        amount,
+        ...(fee === undefined ? {} : { fee }),
+        ...(numberOf(row['timestamp']) === undefined ? { timestamp: now } : { timestamp: numberOf(row['timestamp'])! }),
+      },
+    });
+  }
+  return frames;
+}
+
+/** 私有流：余额。 */
+export function connectCcxtProBalance(
+  auth: (spec: StreamSpec) => Promise<Readonly<Record<string, string>> | undefined>,
+  load: CcxtLoader = loadCcxtProExchange,
+  clients: CcxtProClients = createClientCache(load),
+): (init: ConnectionInit) => Promise<ConnectionDriver> {
+  return connectCcxtProWatch({
+    channel: 'trades',
+    flag: 'watchBalance',
+    auth,
+    watch: (exchange) => exchange.watchBalance!(),
+    unwatch: (exchange) => { void exchange.unwatchBalance?.()?.catch(() => {}); },
+    state: () => undefined,
+    frames: (result, _spec, _state, now) => {
+      const row = recordOf(result);
+      if (row === undefined) return [];
+      return [{
+        payload: {
+          total: numberMapOf(row['total']),
+          free: numberMapOf(row['free']),
+          used: numberMapOf(row['used']),
+          timestamp: numberOf(row['timestamp']) ?? now,
+        },
+      }];
+    },
+  }, load, clients);
+}
+
+/** 私有流：订单。 */
+export function connectCcxtProOrders(
+  auth: (spec: StreamSpec) => Promise<Readonly<Record<string, string>> | undefined>,
+  load: CcxtLoader = loadCcxtProExchange,
+  clients: CcxtProClients = createClientCache(load),
+): (init: ConnectionInit) => Promise<ConnectionDriver> {
+  return connectCcxtProWatch({
+    channel: 'trades',
+    flag: 'watchOrders',
+    auth,
+    watch: (exchange, spec) => exchange.watchOrders!(spec.series.symbol === '*' ? undefined : spec.series.symbol),
+    unwatch: (exchange, spec) => { void exchange.unwatchOrders?.(spec.series.symbol === '*' ? undefined : spec.series.symbol)?.catch(() => {}); },
+    state: () => undefined,
+    frames: (result, _spec, _state, now) => orderFrames(result, now),
+  }, load, clients);
+}
+
+/** 私有流：持仓。 */
+export function connectCcxtProPositions(
+  auth: (spec: StreamSpec) => Promise<Readonly<Record<string, string>> | undefined>,
+  load: CcxtLoader = loadCcxtProExchange,
+  clients: CcxtProClients = createClientCache(load),
+): (init: ConnectionInit) => Promise<ConnectionDriver> {
+  return connectCcxtProWatch({
+    channel: 'trades',
+    flag: 'watchPositions',
+    auth,
+    watch: (exchange, spec) => exchange.watchPositions!(spec.series.symbol === '*' ? undefined : [spec.series.symbol]),
+    unwatch: (exchange, spec) => {
+      void exchange.unwatchPositions?.(spec.series.symbol === '*' ? undefined : [spec.series.symbol])?.catch(() => {});
+    },
+    state: () => undefined,
+    frames: (result, _spec, _state, now) => positionFrames(result, now),
+  }, load, clients);
+}
+
+/** 私有流：我的成交。 */
+export function connectCcxtProMyTrades(
+  auth: (spec: StreamSpec) => Promise<Readonly<Record<string, string>> | undefined>,
+  load: CcxtLoader = loadCcxtProExchange,
+  clients: CcxtProClients = createClientCache(load),
+): (init: ConnectionInit) => Promise<ConnectionDriver> {
+  return connectCcxtProWatch<Set<string>>({
+    channel: 'trades',
+    flag: 'watchMyTrades',
+    auth,
+    watch: (exchange, spec) => exchange.watchMyTrades!(spec.series.symbol === '*' ? undefined : spec.series.symbol),
+    unwatch: (exchange, spec) => { void exchange.unwatchMyTrades?.(spec.series.symbol === '*' ? undefined : spec.series.symbol)?.catch(() => {}); },
+    state: () => new Set<string>(),
+    frames: (result, _spec, seen, now) => myTradeFrames(result, seen, now),
   }, load, clients);
 }

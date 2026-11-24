@@ -30,6 +30,7 @@ import type {
   Resolution,
   StreamChannel,
   StreamFacet,
+  StreamSpec,
   SymbolGrammar,
   SymbolRow,
   Venue,
@@ -43,7 +44,11 @@ import { createCcxtBarSource, encodeLakeSymbol, weightPerMinuteOf } from '../hos
 import { createCcxtPaperExecutor } from '../host/paper.ts';
 import { hyperliquidStream } from '../host/stream.ts';
 import { connectCcxtStream } from '../host/stream-driver.ts';
-import { connectCcxtProBars, connectCcxtProTicker, connectCcxtProTrades } from '../host/stream-pro.ts';
+import {
+  connectCcxtProBalance, connectCcxtProBars, connectCcxtProBidsAsks, connectCcxtProFundingRate,
+  connectCcxtProLiquidations, connectCcxtProMarkPrice, connectCcxtProMyTrades,
+  connectCcxtProOrders, connectCcxtProPositions, connectCcxtProTicker, connectCcxtProTrades,
+} from '../host/stream-pro.ts';
 import { CCXT_TIMEFRAMES, ccxtVenue, classifyCcxtError, createClientCache, loadCcxtProExchange } from '../host/venue.ts';
 import {
   DEFAULT_TIMEFRAMES,
@@ -277,28 +282,68 @@ function proStream(
   venueId: string,
   channels: readonly StreamChannel[],
   timeframes: readonly Resolution[],
+  info: CcxtExchangeInfo,
+  credentialStore?: CredentialStoreFactory,
 ): StreamFacet {
-  // bars/ticker/trades 共用一份 Pro 客户端（一个工作区/交易所一个），
-  // 避免三个通道各建一个市场缓存与限流器。
+  // 公共通道共用一份 Pro 客户端（一个工作区/交易所一个），避免各建一份市场缓存。
   const clients = createClientCache(loadCcxtProExchange);
   const bars = connectCcxtProBars(ccxtTimeframeOf, undefined, clients);
   const ticker = connectCcxtProTicker(undefined, clients);
   const trades = connectCcxtProTrades(undefined, clients);
+  const markPrice = connectCcxtProMarkPrice(undefined, clients);
+  const fundingRate = connectCcxtProFundingRate(undefined, clients);
+  const liquidations = connectCcxtProLiquidations(undefined, clients);
+  const bidsAsks = connectCcxtProBidsAsks(undefined, clients);
+  /*
+   * 私有通道按 credentialRef 读凭据；读不到就拒绝订阅。凭据引用是连接 id
+   * （`testnet:<id>` 走测试网），不是密钥本身。
+   */
+  const wantsPrivate = channels.some((channel) =>
+    channel === 'balance' || channel === 'orders' || channel === 'positions' || channel === 'myTrades');
+  const credentials = credentialStore === undefined || !wantsPrivate
+    ? undefined
+    : ccxtCredentials(info, credentialStore);
+  const authOf = credentials === undefined ? undefined : async (spec: StreamSpec) => {
+    const ref = spec.credentialRef;
+    if (ref === undefined || ref.trim() === '') return undefined;
+    const testnet = ref.startsWith('testnet:');
+    const id = testnet ? ref.slice('testnet:'.length) : ref;
+    return credentials.read({ id, mode: testnet ? 'testnet' : 'live' });
+  };
+  const balance = authOf === undefined ? undefined : connectCcxtProBalance(authOf, undefined, clients);
+  const orders = authOf === undefined ? undefined : connectCcxtProOrders(authOf, undefined, clients);
+  const positions = authOf === undefined ? undefined : connectCcxtProPositions(authOf, undefined, clients);
+  const myTrades = authOf === undefined ? undefined : connectCcxtProMyTrades(authOf, undefined, clients);
   return {
     caps: {
       channels,
       ...(channels.includes('bars') ? { timeframes } : {}),
       // 三种驱动都真的发退订帧；说 false 只会让 Hub 白关连接。
       unwatch: true,
-      connKey: (spec) => spec.channel === 'bars'
-        ? `${venueId}#bars#${spec.series.symbol}#${VELA_OF[spec.series.timeframe] ?? ''}`
-        : `${venueId}#${spec.channel}#${spec.series.symbol}`,
+      connKey: (spec) => {
+        if (spec.channel === 'bars') {
+          return `${venueId}#bars#${spec.series.symbol}#${VELA_OF[spec.series.timeframe] ?? ''}`;
+        }
+        // 强平是全市场一条流，symbol 固定为 `*`；其余按标的。
+        if (spec.channel === 'liquidations') return `${venueId}#liquidations#*`;
+        // 私有流必须按凭据分开：两个账户共用一条连接会收到第一个账户的帧。
+        const credential = spec.credentialRef ?? '';
+        return `${venueId}#${spec.channel}#${credential}#${spec.series.symbol}`;
+      },
     },
     async connect(init) {
       const channel = init.specs[0]?.channel;
       if (channel === 'bars') return bars(init);
       if (channel === 'ticker') return ticker(init);
       if (channel === 'trades') return trades(init);
+      if (channel === 'markPrice') return markPrice(init);
+      if (channel === 'fundingRate') return fundingRate(init);
+      if (channel === 'liquidations') return liquidations(init);
+      if (channel === 'bidsAsks') return bidsAsks(init);
+      if (channel === 'balance' && balance !== undefined) return balance(init);
+      if (channel === 'orders' && orders !== undefined) return orders(init);
+      if (channel === 'positions' && positions !== undefined) return positions(init);
+      if (channel === 'myTrades' && myTrades !== undefined) return myTrades(init);
       throw new Error(`ccxt: 不支持的通道 ${String(channel)}`);
     },
   };
@@ -310,26 +355,47 @@ function proStream(
  * 发现前（curated 的首次注册）只有 Hyperliquid 的手写描述；发现完成后
  * `handle.replace` 会把有 Pro 推送的交易所换成 {@link proStream}。
  */
-function proStreamOfInfo(
-  venueId: string,
-  info: CcxtExchangeInfo,
-  resolutions: readonly Resolution[],
-): StreamFacet | undefined {
+function channelsOf(info: CcxtExchangeInfo, credentialStore?: CredentialStoreFactory): StreamChannel[] {
   const channels: StreamChannel[] = [];
   if (info.hasWatchOHLCV === true) channels.push('bars');
   if (info.hasWatchTicker === true) channels.push('ticker');
   if (info.hasWatchTrades === true) channels.push('trades');
-  return channels.length === 0 ? undefined : proStream(venueId, channels, resolutions);
+  if (info.hasWatchMarkPrice === true) channels.push('markPrice');
+  if (info.hasWatchFundingRate === true) channels.push('fundingRate');
+  if (info.hasWatchLiquidations === true) channels.push('liquidations');
+  if (info.hasWatchBidsAsks === true) channels.push('bidsAsks');
+  // 没有凭据存储就不声明私有通道：声明了也读不到 Key，只会把「未配置」变成订阅错误。
+  if (credentialStore !== undefined) {
+    if (info.hasWatchBalance === true) channels.push('balance');
+    if (info.hasWatchOrders === true) channels.push('orders');
+    if (info.hasWatchPositions === true) channels.push('positions');
+    if (info.hasWatchMyTrades === true) channels.push('myTrades');
+  }
+  return channels;
 }
 
-function streamOf(source: CcxtSource, info?: CcxtExchangeInfo, vela?: readonly string[]): StreamFacet | undefined {
-  const channels: StreamChannel[] = [];
-  if (info?.hasWatchOHLCV === true) channels.push('bars');
-  if (info?.hasWatchTicker === true) channels.push('ticker');
-  if (info?.hasWatchTrades === true) channels.push('trades');
-  if (channels.length > 0) {
-    const discovered = vela ?? timeframesOf(source);
-    return proStream(source.id, channels, resolutionsFrom(discovered));
+function proStreamOfInfo(
+  venueId: string,
+  info: CcxtExchangeInfo,
+  resolutions: readonly Resolution[],
+  credentialStore?: CredentialStoreFactory,
+): StreamFacet | undefined {
+  const channels = channelsOf(info, credentialStore);
+  return channels.length === 0 ? undefined : proStream(venueId, channels, resolutions, info, credentialStore);
+}
+
+function streamOf(
+  source: CcxtSource,
+  info?: CcxtExchangeInfo,
+  vela?: readonly string[],
+  credentialStore?: CredentialStoreFactory,
+): StreamFacet | undefined {
+  if (info !== undefined) {
+    const channels = channelsOf(info, credentialStore);
+    if (channels.length > 0) {
+      const discovered = vela ?? timeframesOf(source);
+      return proStream(source.id, channels, resolutionsFrom(discovered), info, credentialStore);
+    }
   }
   // 判的是上游交易所(命名空间之外的 id),不是 venue id。
   if (exchangeIdOfVenue(source.id) !== 'hyperliquid') return undefined;
@@ -379,7 +445,7 @@ function manifestOf(
    */
   const discovered = info === undefined ? undefined : ccxtVelaTimeframes(info.timeframes);
   const vela = discovered ?? timeframesOf(source);
-  const stream = streamOf(source, info, vela);
+  const stream = streamOf(source, info, vela, credentialStore);
   const venue = ccxtVenue({
     id: source.id,
     market: source.market,
@@ -631,7 +697,7 @@ export function ccxtLongTailManifests(
     });
     const venueId = venueIdOfExchange(info.id);
     const venue = ccxtVenue({ id: venueId, market: 'any', timeframes: vela, maxLimit: 1000 });
-    const stream = proStreamOfInfo(venueId, info, resolutions);
+    const stream = proStreamOfInfo(venueId, info, resolutions, credentialStore);
     manifests.push({
       id: venueId,
       // 展示名仍是上游交易所的名字:命名空间是身份,不是给人看的标题。

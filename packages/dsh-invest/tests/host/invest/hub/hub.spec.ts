@@ -59,6 +59,21 @@ describe('InvestHub', () => {
     await hub.dispose();
   });
 
+  it('私有通道缺 credentialRef 在订阅入口就拒绝', async () => {
+    const connect = vi.fn();
+    const facet = {
+      caps: { channels: ['balance'] as const, markets: ['spot'], unwatch: true, connKey: () => 'x#private' },
+      connect,
+    };
+    const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });
+    await expect(hub.subscribe('x', {
+      series: { venue: 'x', family: 'spot', symbol: '*', timeframe: '1m' },
+      channel: 'balance',
+    }, { push: () => {} })).rejects.toMatchObject({ code: 'bad-args' });
+    expect(connect).not.toHaveBeenCalled();
+    await hub.dispose();
+  });
+
   it('同一 connKey 的不同标的是不同 topic，互不串帧', async () => {
     const { facet, queue } = fakeFacet();
     const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });

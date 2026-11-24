@@ -25,11 +25,12 @@
  */
 
 import { FeedError } from '../../feed/index.ts';
+import { contractOf } from '../../../shared/invest/contract.ts';
 import type { ChannelSocket } from '../../channel/server.ts';
 import type { DatasetEvent } from '../../../shared/invest/dataset.ts';
 import { datasetErrorOf, isDatasetId } from '../../../shared/invest/dataset.ts';
 import type { ContractSpec, MarketFamily } from '../../../shared/invest/identity.ts';
-import type { StreamChannel, StreamRequest, StreamSpec } from '../../../shared/invest/stream.ts';
+import { isPrivateStreamChannel, type StreamChannel, type StreamRequest, type StreamSpec } from '../../../shared/invest/stream.ts';
 import type { DatasetHub, DatasetHubSubscription } from '../datasets/hub.ts';
 import type { HubSubscription, InvestHub } from './index.ts';
 import type { TopicSink } from './topics.ts';
@@ -46,6 +47,15 @@ export interface HubStreamChannelOptions {
   readonly datasetHub?: DatasetHub;
   /** 把浏览器会话 id 解析成工作区根；用于按工作区选代理。 */
   readonly workspaceOf?: (sessionId: string) => Promise<string | undefined> | string | undefined;
+  /**
+   * 私有流的凭据归属校验；缺席时**拒绝**所有私有订阅（fail closed）。
+   * 只有返回 true 才会把 credentialRef 交给 Provider。
+   */
+  readonly authorizeCredential?: (
+    workspace: string | undefined,
+    credentialRef: string,
+    channel: StreamChannel,
+  ) => Promise<boolean> | boolean;
   readonly warn?: (message: string) => void;
 }
 
@@ -76,6 +86,8 @@ interface SubscribeFrame {
   readonly contract?: unknown;
   /** 常规/扩展时段；缺省 regular。 */
   readonly session?: unknown;
+  /** 私有流的凭据引用；公共流不带。 */
+  readonly credential?: string;
   readonly depth?: number;
   readonly limit?: number;
 }
@@ -101,42 +113,6 @@ const HIGH_WATER_BYTES = 1 << 20;
 /** 失败消息的文本投影。 */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/**
- * 校验订阅帧里的合约条款。
- *
- * 按 `family` 判**必填**，而不是只查「给了的字段形状对不对」：`future` 没有
- * expiry、`option` 没有 strike/right 时，Hub 的 `marketKey` 会抛一个原始 TypeError
- * —— 浏览器只能看到一条没有码的异常，而它其实是订阅参数错。
- *
- * @param value - 原始 JSON 值。
- * @param family - 帧里的市场族；缺省按 `spot` 调用方已经补过。
- * @returns `undefined` = 没给；`null` = 形状不合法；否则规整后的合约。
- */
-function contractOf(value: unknown, family: MarketFamily): ContractSpec | undefined | null {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  const row = value as Record<string, unknown>;
-  const margin = row['margin'];
-  if (margin !== 'linear' && margin !== 'inverse') return null;
-  const settle = row['settle'];
-  if (typeof settle !== 'string' || settle.trim() === '') return null;
-  const expiry = row['expiry'];
-  if (expiry !== undefined && (typeof expiry !== 'number' || !Number.isFinite(expiry))) return null;
-  const strike = row['strike'];
-  if (strike !== undefined && (typeof strike !== 'number' || !Number.isFinite(strike) || strike <= 0)) return null;
-  const right = row['right'];
-  if (right !== undefined && right !== 'call' && right !== 'put') return null;
-  if (family === 'future' && expiry === undefined) return null;
-  if (family === 'option' && (strike === undefined || right === undefined)) return null;
-  return {
-    margin,
-    settle: settle.trim(),
-    ...(expiry === undefined ? {} : { expiry }),
-    ...(strike === undefined ? {} : { strike }),
-    ...(right === undefined ? {} : { right }),
-  };
 }
 
 /** 把 ws 的消息（string/Buffer/ArrayBuffer）读成文本。 */
@@ -305,6 +281,28 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
 
       const subscribe = async (frame: ValidSubscription): Promise<void> => {
         const resolvedWorkspace = await workspace;
+        const channel = frame.channel ?? 'bars';
+        const credentialRef = typeof frame.credential === 'string' ? frame.credential.trim() : '';
+        if (isPrivateStreamChannel(channel)) {
+          if (credentialRef === '') {
+            send({ op: 'error', id: frame.id, code: 'bad-args', message: '私有流需要 credential' });
+            return;
+          }
+          if (options.authorizeCredential === undefined) {
+            send({ op: 'error', id: frame.id, code: 'forbidden', message: '这个部署没有开放私有流' });
+            return;
+          }
+          let allowed = false;
+          try {
+            allowed = await options.authorizeCredential(resolvedWorkspace, credentialRef, channel);
+          } catch {
+            allowed = false;
+          }
+          if (!allowed) {
+            send({ op: 'error', id: frame.id, code: 'forbidden', message: '无权订阅这个凭据的私有流' });
+            return;
+          }
+        }
         const request: StreamRequest = {
           ...(resolvedWorkspace === undefined ? {} : { workspace: resolvedWorkspace }),
           series: {
@@ -314,7 +312,8 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
             symbol: frame.symbol,
             timeframe: frame.timeframe as StreamSpec['series']['timeframe'],
           },
-          channel: frame.channel ?? 'bars',
+          channel,
+          ...(credentialRef === '' ? {} : { credentialRef }),
           ...(frame.session === undefined ? {} : { session: frame.session }),
           ...(frame.depth === undefined ? {} : { depth: frame.depth }),
           ...(frame.limit === undefined ? {} : { limit: frame.limit }),
@@ -428,6 +427,7 @@ export function createHubStreamChannel(options: HubStreamChannelOptions): HubStr
             timeframe: one.timeframe,
             ...(one.family === undefined ? {} : { family: one.family }),
             ...(one.channel === undefined ? {} : { channel: one.channel }),
+            ...(one.credential === undefined ? {} : { credential: one.credential }),
             ...(one.depth === undefined ? {} : { depth: one.depth }),
             ...(one.limit === undefined ? {} : { limit: one.limit }),
             ...(contract === undefined ? {} : { contract }),

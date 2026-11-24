@@ -162,6 +162,8 @@ export interface InvestWorkbenchOptions {
   readonly pages?: InvestPagesApi;
   /** 插件更新面；不传时 `ctx.invest.update` 缺席（老测试/嵌套装配仍工作）。 */
   readonly update?: import('../update/types.ts').InvestUpdateFace;
+  /** 报价订阅面；不传时 `ctx.invest.quotes` 缺席（子插件回退自己的轮询）。 */
+  readonly quotes?: import('../quotes-api.ts').InvestQuotesApi;
 }
 
 /** 注册表的内容总览(命令面板、诊断、测试用)。 */
@@ -381,6 +383,7 @@ export function createInvestWorkbenchService(
     version: options.version ?? INVEST_SERVICE_VERSION,
     features: INVEST_FEATURES,
     data: options.data,
+    ...(options.quotes === undefined ? {} : { quotes: options.quotes }),
     ...(options.update === undefined ? {} : { update: options.update }),
     pages,
     watchlist,

@@ -1732,13 +1732,19 @@ describe('documents 客户端', () => {
 });
 
 describe('apply 的接线', () => {
-  test('apply 挂上 shell 并连接;卸载时撤掉(InvestTab 回落静态页)', () => {
+  test('apply 挂上 shell 并连接;卸载时撤掉(InvestTab 回落静态页)', async () => {
     vi.stubGlobal('WebSocket', FakeSocket);
     const ctx = new TestCtx();
     apply(ctx);
 
     const shell = getShell();
     expect(shell).toBeDefined();
+    /*
+     * 产品路径下动作通道会**等一拍**才连：新宿主上 mux lane 由 `connection` 到位后
+     * 装上，先连就会先开一条旧 `/dsh-invest/ws`（E1 要消灭的第二条 socket）。
+     * 这个测试的 ctx 没有 `connection`，所以等的是超时分支（300ms）。
+     */
+    await new Promise((resolve) => { setTimeout(resolve, 400); });
     expect(FakeSocket.instances).toHaveLength(1);
 
     ctx.disposeAll();
