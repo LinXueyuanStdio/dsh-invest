@@ -82,6 +82,14 @@ export interface SceneBinding {
   readonly source: string;
   /** 提供它的 npm 包名，只用于诊断。 */
   readonly plugin?: string;
+  /**
+   * 候选自报「现在能不能读」——典型是 Token/API Key 是否已配置。
+   *
+   * 返回 false 的候选**不进选择、不记样本、不触发熔断**；全部候选都 false 时
+   * 场景返回 `unconfigured`，卡片据此默认隐藏。缺省 = 总是可读。
+   * 允许异步（凭据域解析跨异步边界）；每次读前现问一次。
+   */
+  readonly available?: () => boolean | Promise<boolean>;
 }
 
 /**

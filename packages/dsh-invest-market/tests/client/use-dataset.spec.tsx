@@ -10,6 +10,7 @@ import {
   createDatasetCacheClient,
   emptyCacheMarker,
   errorCacheMarker,
+  MARKET_CACHE_MARKER_KEY,
   type DatasetCache,
 } from '../../src/client/dataset-cache.ts';
 import { flush, mount, settle, type Mounted } from './helpers/kit.ts';
@@ -194,5 +195,30 @@ describe('useDataset', () => {
     mounted.rerender(createElement(Probe, { data: fake.api, nonce: 1 }));
     await settle();
     expect(fake.subscribe).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('useDataset unconfigured', () => {
+  it('unconfigured → 独立状态；已有数据也切过去（卡片隐藏）', async () => {
+    const fake = fakeData({ data: { n: 1 }, asOf: 1 });
+    mounted = mount(createElement(Probe, { data: fake.api }));
+    await settle();
+    expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
+    fake.fail({ code: 'unconfigured', message: 'missing token' });
+    await settle();
+    expect(mounted.query('[data-testid="status"]')?.textContent).toBe('unconfigured');
+  });
+
+  it('缓存里的 unconfigured 也直接进该状态', async () => {
+    const cache = memoryCache();
+    cache.save({
+      dataset: 'demo:one',
+      data: { [MARKET_CACHE_MARKER_KEY]: 'error', code: 'unconfigured', message: 'missing token' },
+      asOf: 1,
+    });
+    const fake = fakeData();
+    mounted = mount(createElement(Probe, { data: fake.api, cache }));
+    await settle();
+    expect(mounted.query('[data-testid="status"]')?.textContent).toBe('unconfigured');
   });
 });

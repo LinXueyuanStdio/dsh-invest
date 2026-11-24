@@ -10,6 +10,7 @@
 
 import type { InvestHostCtx, InvestLogger } from 'dsh-invest';
 import { lixingerDatasetProviders } from './host/datasets.ts';
+import { resolveToken } from './host/auth.ts';
 import { registerProviderConfig } from './host/provider-config.ts';
 
 /** 插件名（宿主 loader 诊断用）。 */
@@ -47,5 +48,28 @@ export function apply(ctx: InvestHostCtx): void {
       return undefined;
     }
   }, 'dsh-invest-provider-lixinger:datasets');
+  /*
+   * 场景自荐：指数估值卡片用 `market:index-valuation`。`available` 让核心在选源前
+   * 就知道 Token 有没有配 —— 全部候选都缺时返回 unconfigured，卡片默认隐藏，
+   * 而不是先打一次上游、把「没配置」记成 provider 失败。
+   */
+  if (typeof ctx.invest.provideSceneBinding === 'function') {
+    ctx.effect(() => {
+      try {
+        return ctx.invest.provideSceneBinding!({
+          scene: 'market:index-valuation',
+          sceneVersion: 1,
+          source: 'lixinger:index-fundamental',
+          plugin: name,
+          available: async () => (await resolveToken({
+            credentials: () => ctx.invest.credentials,
+          })) !== undefined,
+        });
+      } catch (error) {
+        warn(`注册指数估值场景绑定失败：${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+      }
+    }, 'dsh-invest-provider-lixinger:scene');
+  }
   registerProviderConfig(ctx, warn);
 }

@@ -331,6 +331,7 @@ const DATASET_ERROR_CODES: readonly DataErrorCode[] = [
   'bad-request',
   'no-provider',
   'not-covered',
+  'unconfigured',
   'rate-limited',
   'upstream-error',
   'malformed-source',

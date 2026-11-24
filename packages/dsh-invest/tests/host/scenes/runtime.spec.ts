@@ -346,3 +346,39 @@ describe('SceneRuntime 熔断', () => {
     harness.stats.dispose();
   });
 });
+
+describe('SceneRuntime 候选可用性', () => {
+  it('全部候选未配置 → unconfigured，零上游调用、零样本', async () => {
+    const read = vi.fn(async () => ({ ok: true }));
+    const harness = makeRuntime({
+      providers: [provider('sina:global', read)],
+      bindings: [{ ...binding('sina:global'), available: async () => false }],
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result).toMatchObject({ ok: false, error: { code: 'unconfigured' } });
+    expect(read).not.toHaveBeenCalled();
+    expect(harness.stats.window('market:global', 1, 'sina:global', 10, 0)).toEqual([]);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('只选已配置的候选；未配置的候选不记样本', async () => {
+    const readA = vi.fn(async () => ({ ok: true, v: 'a' }));
+    const readB = vi.fn(async () => ({ ok: true, v: 'b' }));
+    const harness = makeRuntime({
+      providers: [provider('a:one', readA), provider('b:two', readB)],
+      bindings: [
+        { ...binding('a:one'), available: () => false },
+        { ...binding('b:two'), available: () => true },
+      ],
+    });
+    const result = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(result).toMatchObject({ ok: true, source: 'b:two', data: { ok: true, v: 'b' } });
+    expect(readA).not.toHaveBeenCalled();
+    expect(readB).toHaveBeenCalledTimes(1);
+    expect(harness.stats.window('market:global', 1, 'a:one', 10, 0)).toEqual([]);
+    expect(harness.stats.window('market:global', 1, 'b:two', 10, 0)).toHaveLength(1);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+});

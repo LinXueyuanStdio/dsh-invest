@@ -208,6 +208,8 @@ export function SectionBody<T>(props: {
   if (state.status === 'empty') {
     return <EmptyState t={t} closed={closed} />;
   }
+  // 所有候选都没配置：卡片默认隐藏，不给一张永远点不好的错误卡。
+  if (state.status === 'unconfigured') return null;
   return <>{children(state.value)}</>;
 }
 

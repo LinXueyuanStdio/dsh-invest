@@ -23,7 +23,7 @@ import {
 import { useDataset, type DatasetState } from '../use-dataset.ts';
 import { useModulePrefs } from '../module-prefs.ts';
 import { ModuleSlot } from '../components/module-slot.tsx';
-import { SCENE_A_SHARE_INDICES, SCENE_BREADTH } from '../../shared/scenes.ts';
+import { SCENE_A_SHARE_INDICES, SCENE_BREADTH, SCENE_INDEX_VALUATION } from '../../shared/scenes.ts';
 import { INDEX_TICKERS } from '../instrument-link.ts';
 import { isMarketStatus, isQuietPhase, resolveMarketPhase } from '../market-phase.ts';
 import type { DictKey } from '../i18n.ts';
@@ -109,13 +109,13 @@ export function AShareTab(props: MarketTabProps): ReactNode {
   const hotSectors = useDataset<HotSectorsPayload>(data, 'eastmoney:hot-sectors', HOT_SECTORS_PARAMS, nonce, cache, { enabled: sectorPrefs.enabled('a.hot-sectors') });
   const valuationEnabled = marketPrefs.enabled('a.valuation');
   const valuation300 = useDataset<IndexFundamentalPayload>(
-    data, 'lixinger:index-fundamental', { market: 'cn', index: '000300' }, nonce, cache, { enabled: valuationEnabled },
+    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000300' }, nonce, cache, { enabled: valuationEnabled },
   );
   const valuation50 = useDataset<IndexFundamentalPayload>(
-    data, 'lixinger:index-fundamental', { market: 'cn', index: '000016' }, nonce, cache, { enabled: valuationEnabled },
+    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000016' }, nonce, cache, { enabled: valuationEnabled },
   );
   const valuation500 = useDataset<IndexFundamentalPayload>(
-    data, 'lixinger:index-fundamental', { market: 'cn', index: '000905' }, nonce, cache, { enabled: valuationEnabled },
+    data, SCENE_INDEX_VALUATION, { market: 'cn', index: '000905' }, nonce, cache, { enabled: valuationEnabled },
   );
 
   const states = [
@@ -133,8 +133,10 @@ export function AShareTab(props: MarketTabProps): ReactNode {
    * 估值是可选增强：没配理杏仁 Token 时三条都会失败，这时整段隐藏，而不是在 A 股页
    * 上摆三张「数据源暂时不可用」。有 Token 时先进 loading（骨架），再出数。
    */
-  const valuationVisible = [valuation300, valuation50, valuation500]
-    .some((one) => one.status === 'loading' || one.status === 'ready');
+  const valuationStates = [valuation300, valuation50, valuation500];
+  // 所有候选都没配置 Token：默认隐藏；暂时失败仍显示可重试说明。
+  const valuationVisible = !valuationStates.every((one) => one.status === 'unconfigured')
+    && valuationStates.some((one) => one.status !== 'unconfigured');
 
   /** 一个分区的数据态条。 */
   const chipsFor = <T,>(state: DatasetState<T>): readonly ChipSpec[] => maybeChip(dataChip(t, state, locale));

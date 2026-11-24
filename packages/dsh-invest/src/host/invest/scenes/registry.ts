@@ -216,6 +216,9 @@ function checkBinding(binding: SceneBinding): void {
   if (!isDatasetId(binding.source)) {
     throw new Error(`scene binding '${binding.scene}': source '${String(binding.source)}' 不是合法 id`);
   }
+  if (binding.available !== undefined && typeof binding.available !== 'function') {
+    throw new Error(`scene binding '${binding.scene}': available 必须是函数`);
+  }
 }
 
 /** 异常折成一句话（不 import 共享 logger，注册表只接 warn）。 */

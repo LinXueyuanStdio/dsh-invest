@@ -24,7 +24,12 @@ export interface FakeData {
  */
 export function framesData(
   frames: Record<string, unknown> = {},
-  options: { readonly failAll?: boolean; readonly silent?: boolean } = {},
+  options: {
+    readonly failAll?: boolean;
+    readonly silent?: boolean;
+    /** 按 dataset id 注入失败（优先于帧）。 */
+    readonly errors?: Readonly<Record<string, unknown>>;
+  } = {},
 ): FakeData {
   let calls = 0;
   const perId = new Map<string, number>();
@@ -40,6 +45,10 @@ export function framesData(
       perId.set(id, (perId.get(id) ?? 0) + 1);
       onStatus?.('live');
       if (options.silent === true) return () => {};
+      if (options.errors?.[id] !== undefined) {
+        onError?.(options.errors[id]);
+        return () => {};
+      }
       if (options.failAll === true) {
         onError?.({ code: 'upstream-error', message: 'boom' });
         return () => {};
