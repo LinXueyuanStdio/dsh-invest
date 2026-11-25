@@ -58,7 +58,7 @@
 - [x] 3 Tushare 分钟
 - [x] 4 Polygon
 - [x] 5 Twelve Data
-- [ ] 6 Alpaca
+- [x] 6 Alpaca
 - [ ] 7 Tiingo
 - [ ] 8 Futu
 
