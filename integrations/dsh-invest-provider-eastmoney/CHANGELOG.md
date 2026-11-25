@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- 分钟线补齐：A 股 / ETF 的 `1m` 改走 `trends2`（上游 `kline` 没有 1 分钟序列），
+  港股的 `5m/15m/30m/60m` 走 `kline` 的 `klt`，港美股再各加一条 `1m`（`trends2`，
+  最近 5 个交易日）。美股仍然**没有** 5–60 分钟 —— 上游没有，周期表里不声明。
+- `beg`/`end` 改按**市场本地日期**计算。原先是 UTC 日期，美股晚上 22:00 ET 已经是
+  UTC 次日，分钟窗口翻到当天会被上游裁掉，表现为「翻页翻到当天就空」。
+- 窗口内没有交易日现在是**合法空页**（`{ bars: [] }`），不再折成错误 ——
+  错误会杀掉图表的回溯分页。
+
 - 新增 history-only venue `eastmoney.world`：海外指数 K 线走 `push2his` 的
   `100.<CODE>`（日经 `N225`、富时 `FTSE`、DAX `GDAXI`、CAC `FCHI`）。与
   `eastmoney.index`（`1.`）/ `eastmoney.board`（`90.`）分开三个 venue，避免

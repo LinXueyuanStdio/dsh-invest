@@ -7,7 +7,8 @@
  * 还是美股（来自 `sina:hk` / `sina:us` 的行），所以拆开是免费的。
  *
  * 它们只有 `history`：没有目录、没有盘口、没有快照。港美股的完整目录属于长桥 /
- * FMP 的业务，这两个 venue 只回答「这一段日线是什么」。
+ * FMP 的业务，这两个 venue 只回答「这一段 K 线是什么」。周期按市场分开声明 ——
+ * 港股有 5–60 分钟，美股只有日/周/月，两者都靠 `trends2` 提供 1 分钟。
  *
  * @module dsh-invest-provider-eastmoney/shared/overseas-manifest
  */
@@ -43,8 +44,8 @@ export function eastmoneyOverseasManifests(): readonly VenueManifest[] {
       id: 'eastmoney.hk.stock',
       display: { zh: '东方财富·港股', en: 'Eastmoney · Hong Kong stocks' },
       description: {
-        zh: '港股个股日线（push2his 116.<5 位代码>），只给详情图供 K 线',
-        en: 'Hong Kong stock daily candles (push2his 116.<5-digit code>) for detail charts',
+        zh: '港股个股 K 线（push2his 116.<5 位代码>；日/周/月、5–60 分钟，1 分钟为最近 5 个交易日的分时）',
+        en: 'Hong Kong stock candles (push2his 116.<5-digit code>): daily/weekly/monthly, 5–60m, and 1m for the last 5 sessions',
       },
       assetClass: 'equity',
       marketType: 'stock',
@@ -57,8 +58,8 @@ export function eastmoneyOverseasManifests(): readonly VenueManifest[] {
       id: 'eastmoney.us.stock',
       display: { zh: '东方财富·美股', en: 'Eastmoney · US stocks' },
       description: {
-        zh: '美股个股日线（push2his 105/106/107.<代码>，按交易所自动探测），只给详情图供 K 线',
-        en: 'US stock daily candles (push2his 105/106/107.<code>, exchange probed automatically) for detail charts',
+        zh: '美股个股 K 线（push2his 105/106/107.<代码>，按交易所自动探测；日/周/月与 1 分钟分时，无 5–60 分钟）',
+        en: 'US stock candles (push2his 105/106/107.<code>, exchange probed automatically): daily/weekly/monthly and 1m, no 5–60m',
       },
       assetClass: 'equity',
       marketType: 'stock',

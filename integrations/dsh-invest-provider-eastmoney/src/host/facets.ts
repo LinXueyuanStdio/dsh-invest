@@ -12,7 +12,7 @@
  * @module dsh-invest-provider-eastmoney/host/facets
  */
 
-import type { Bar, CatalogFacet, FeedBar, HistoryFacet, MarketDecl, SymbolRow } from 'dsh-invest';
+import type { Bar, CatalogFacet, EgressPort, FeedBar, HistoryFacet, MarketDecl, SymbolRow } from 'dsh-invest';
 import {
   CATALOG_BASE,
   CATALOG_HOSTS,
@@ -24,9 +24,12 @@ import { fetchCatalog, venueSymbolOf } from './catalog.ts';
 import { eastmoneySymbolOf } from './symbol.ts';
 import { venueDeclOf } from '../shared/descriptor.ts';
 
-/** 契约层周期 → 东财的 `klt`。 */
+/**
+ * 契约层周期 → `kline/get` 的 `klt`。
+ *
+ * 没有 `1m`：一分钟只有 `trends2` 有，见 {@link fetchEastmoneyTrends}。
+ */
 const KLT: Readonly<Record<string, number>> = {
-  '1m': 1,
   '5m': 5,
   '15m': 15,
   '30m': 30,
@@ -176,6 +179,94 @@ export function parseEastmoneyKline(payload: unknown): FeedBar[] {
   return bars.sort((a, b) => a.time - b.time);
 }
 
+/** 分时最多往回取几个交易日（上游 `ndays` 上限）。 */
+export const TRENDS_MAX_DAYS = 5;
+
+const DAY_MS = 86_400_000;
+
+/**
+ * 分时往回取几天。`trends2` 只认「从今天往回 N 天」，窗口越窄请求越小。
+ * @param from - 窗口起点。
+ * @param to - 窗口终点。
+ * @returns 1–{@link TRENDS_MAX_DAYS}。
+ */
+function trendsDaysOf(from: number, to: number): number {
+  const span = Math.max(0, to - from);
+  return Math.min(TRENDS_MAX_DAYS, Math.max(1, Math.ceil(span / DAY_MS) + 1));
+}
+
+/**
+ * 解析 `trends2` 响应。
+ *
+ * 列序是 `time, open, close, high, low, volume, amount, average`——第 3 列是收盘。
+ * 时间戳是**北京时间**，港美股也一样（实测美股首根 `22:30` = 09:30 ET）。
+ * @param payload - `trends2` 的响应。
+ * @returns 升序的分钟 bar。
+ */
+export function parseEastmoneyTrends(payload: unknown): FeedBar[] {
+  const record = recordOf(payload);
+  if (record === undefined) throw new Error('东方财富分时响应不是对象。');
+  const rc = record['rc'];
+  if (rc !== undefined && rc !== 0 && rc !== '0') {
+    throw new Error(`东方财富分时返回 rc=${String(rc)}`);
+  }
+  const data = recordOf(record['data']);
+  if (data === undefined) throw new Error('东方财富分时没有 data(代码不存在或上游拒绝)。');
+  const rows = data['trends'];
+  if (!Array.isArray(rows)) throw new Error('东方财富分时缺 data.trends 数组。');
+
+  const bars: FeedBar[] = [];
+  for (const raw of rows) {
+    if (typeof raw !== 'string') throw new Error('东方财富分时行不是字符串。');
+    const cells = raw.split(',');
+    if (cells.length < 6) throw new Error(`东方财富分时行少列:${raw}`);
+    bars.push({
+      time: timeOf(cells[0]!),
+      open: numberOf(cells[1], 'open'),
+      close: numberOf(cells[2], 'close'),
+      high: numberOf(cells[3], 'high'),
+      low: numberOf(cells[4], 'low'),
+      volume: numberOf(cells[5], 'volume'),
+      ...(cells[6] === undefined ? {} : { quoteVolume: numberOf(cells[6], 'amount') }),
+    });
+  }
+  return bars.sort((a, b) => a.time - b.time);
+}
+
+/** 一次分时读取的入参。 */
+export interface TrendsBarsInput {
+  readonly port: EgressPort;
+  readonly baseUrl: string;
+  readonly secid: string;
+  readonly from: number;
+  readonly to: number;
+  readonly limit: number;
+}
+
+/**
+ * 读一页一分钟 bar（`trends2`）。上游只给最近 {@link TRENDS_MAX_DAYS} 个交易日，
+ * 更早的窗口回空页 —— 这是限制，不是错误。
+ * @param input - 端口、端点、secid 与窗口。
+ * @returns 窗口内、离 `to` 最近的至多 `limit` 根。
+ */
+export async function fetchEastmoneyTrends(input: TrendsBarsInput): Promise<FeedBar[]> {
+  const params = new URLSearchParams({
+    secid: input.secid,
+    ut: KLINE_UT,
+    fields1: 'f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13',
+    fields2: 'f51,f52,f53,f54,f55,f56,f57,f58',
+    ndays: String(trendsDaysOf(input.from, input.to)),
+    iscr: '0',
+  });
+  const response = await input.port.fetchJson(`${input.baseUrl}/api/qt/stock/trends2/get?${params.toString()}`);
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`东方财富分时接口返回 HTTP ${response.status}。`);
+  }
+  const inside = parseEastmoneyTrends(response.body)
+    .filter((bar) => bar.time >= input.from && bar.time <= input.to);
+  return inside.length > input.limit ? inside.slice(inside.length - input.limit) : inside;
+}
+
 /**
  * 造东财 venue。
  * @param baseUrl - K 线端点 origin(测试/代理镜像可换)。
@@ -252,8 +343,9 @@ function toBar(bar: FeedBar): Bar {
 /**
  * 历史 K 线切面。
  *
- * 东财的 `lmt` 实测不生效，边界由 `beg`/`end` 决定；拿回全量后再按窗口裁
- * （与核心 `windowOf` 同一条规则）。
+ * 日/周/月与 5–60 分钟走 `kline/get`；**一分钟走 `trends2`** —— 上游的
+ * `kline/get` 没有真正的 1 分钟序列。`lmt` 实测不生效，边界由 `beg`/`end` 决定；
+ * 拿回全量后再按窗口裁（与核心 `windowOf` 同一条规则）。
  * @param baseUrl - K 线端点 origin（测试/代理镜像可换）。
  * @returns 日/周/月与分钟的统一读取面。
  */
@@ -268,16 +360,23 @@ export function eastmoneyHistoryFacet(venue: string, baseUrl: string = KLINE_BAS
     async fetch(q, port) {
       const symbol = eastmoneySymbolOf(venue, q.series.symbol);
       if (symbol === undefined) throw new Error(`${q.series.symbol} 不属于该 venue 的品种。`);
-      const klt = KLT[q.series.timeframe];
-      if (klt === undefined) {
-        throw new Error(`eastmoney 不支持周期 ${String(q.series.timeframe)}。`);
-      }
       const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(q.limit ?? MAX_LIMIT)));
       const from = q.from ?? 0;
       // `to` 是可选的；缺省成 0 会让下面的窗口过滤恒假，把整页 K 线裁空。
       const to = q.to ?? Date.now();
+      const secid = `${symbol.market}.${symbol.code}`;
+
+      if (q.series.timeframe === '1m') {
+        const bars = await fetchEastmoneyTrends({ port, baseUrl, secid, from, to, limit });
+        return { bars: bars.map(toBar) };
+      }
+
+      const klt = KLT[q.series.timeframe];
+      if (klt === undefined) {
+        throw new Error(`eastmoney 不支持周期 ${String(q.series.timeframe)}。`);
+      }
       const params = new URLSearchParams({
-        secid: `${symbol.market}.${symbol.code}`,
+        secid,
         ut: KLINE_UT,
         fields1: 'f1,f2,f3,f4,f5,f6',
         fields2: 'f51,f52,f53,f54,f55,f56,f57',
