@@ -120,9 +120,12 @@ describe('useMasonrySpan', () => {
 });
 
 describe('masonry 样式', () => {
-  it('uses 8px auto rows and a 12px slot gutter', () => {
+  it('uses 8px auto rows and a slot gutter that also spaces the columns', () => {
     expect(HOME_CSS).toMatch(/\.dsh-invest-home-masonry\s*\{[^}]*grid-auto-rows:\s*8px/);
-    expect(HOME_CSS).toMatch(/\.dsh-invest-home-masonry-item\s*\{[^}]*padding-bottom:\s*12px/);
+    // 列间距与卡槽底留白必须同一个值:两套口径时纵向节奏与列宽会在断点上错开。
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-masonry\s*\{[^}]*--home-masonry-gap:\s*12px/);
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-masonry\s*\{[^}]*column-gap:\s*var\(--home-masonry-gap\)/);
+    expect(HOME_CSS).toMatch(/\.dsh-invest-home-masonry-item\s*\{[^}]*padding-bottom:\s*var\(--home-masonry-gap\)/);
   });
 
   it('is one column by default and two columns from a 520px container', () => {
@@ -134,5 +137,67 @@ describe('masonry 样式', () => {
     // span 2 只写在宽容器的规则里:窄容器不靠覆盖,而是从没有这个规则。
     expect(wide).toMatch(/\.dsh-invest-home-masonry-item\[data-span='2'\]\s*\{[^}]*grid-column:\s*span 2/);
     expect(narrow).not.toContain(".dsh-invest-home-masonry-item[data-span='2']");
+  });
+});
+
+/**
+ * 取一段以 `@container (min-width: Npx)` 开头的样式(到下一个 `@container` 为止)。
+ * @param minWidth - 断点像素值。
+ * @returns 该断点的全部规则;没有这个断点时为 undefined。
+ */
+function containerBlock(minWidth: number): string | undefined {
+  const marker = `@container (min-width: ${minWidth}px)`;
+  const start = HOME_CSS.indexOf(marker);
+  if (start < 0) return undefined;
+  const next = HOME_CSS.indexOf('@container', start + marker.length);
+  return HOME_CSS.slice(start, next < 0 ? undefined : next);
+}
+
+describe('masonry 宽屏列数', () => {
+  /** 容器宽度 → 列数;每档都保证单列不窄于约 300px,且只加偶数列。 */
+  const BREAKPOINTS: readonly (readonly [number, number])[] = [
+    [520, 2], [1280, 4], [1960, 6], [2680, 8],
+  ];
+
+  it('每档断点都只改列数,按容器宽度给出更多列', () => {
+    for (const [minWidth, columns] of BREAKPOINTS) {
+      const block = containerBlock(minWidth);
+      expect(block, `缺少 @container (min-width: ${minWidth}px)`).toBeDefined();
+      expect(block).toMatch(new RegExp(
+        `\\.dsh-invest-home-masonry\\s*\\{[^}]*grid-template-columns:\\s*repeat\\(${columns}, minmax\\(0, 1fr\\)\\)`,
+      ));
+    }
+  });
+
+  it('断点是严格递增的,不会出现「更宽的容器反而更少列」', () => {
+    const widths = BREAKPOINTS.map(([minWidth]) => minWidth);
+    expect(widths.every((width, index) => index === 0 || width > widths[index - 1]!)).toBe(true);
+    // 最窄的一档之后就不再是一列:两列规则必须早于三列规则出现。
+    expect(HOME_CSS.indexOf('@container (min-width: 520px)'))
+      .toBeLessThan(HOME_CSS.indexOf('@container (min-width: 960px)'));
+  });
+
+  it('只在 4 列起启用 dense:2 列保持严格 DOM 顺序', () => {
+    expect(containerBlock(520)).not.toContain('grid-auto-flow');
+    expect(containerBlock(1280)).toContain('grid-auto-flow: row dense');
+    // dense 一旦打开,后面的断点只改列数,不该把它关掉。
+    for (const [minWidth] of BREAKPOINTS.slice(2)) {
+      expect(containerBlock(minWidth)).not.toMatch(/grid-auto-flow:\s*row\s*;/);
+    }
+  });
+
+  it('不出现奇数列:跨 2 列的大卡在奇数列里每行必留一个单列洞', () => {
+    /*
+     * 默认布局 10 张卡有 7 张跨 2 列。3/5/7 列时一行的 2 列卡装不满整行,dense
+     * 拿后面的小卡去补洞 —— 实测 3 列时第 10 张会出现在第 5 位。这条钉住「只加
+     * 偶数列」这个决定,否则下一次「顺手加个 5 列」又会把顺序打乱。
+     */
+    for (const [, columns] of BREAKPOINTS) expect(columns % 2).toBe(0);
+    // 只查网格自己的规则:信息流是等宽条目,3 列没有这个问题。
+    const declared = [...HOME_CSS.matchAll(/@container \(min-width: (\d+)px\)([^@]*)/g)]
+      .filter(([, , body]) => body!.includes('.dsh-invest-home-masonry {'))
+      .map(([, , body]) => Number(/grid-template-columns:\s*repeat\((\d+),/.exec(body!)?.[1] ?? 0));
+    expect(declared.length).toBeGreaterThanOrEqual(BREAKPOINTS.length);
+    for (const columns of declared) expect(columns % 2).toBe(0);
   });
 });

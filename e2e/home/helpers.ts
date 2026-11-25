@@ -27,10 +27,21 @@ export function homeRoot(page: Page): Locator {
 async function dismissInvestOnboarding(page: Page): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const dialog = page.getByRole('dialog', { name: /Welcome to DSH Invest|欢迎使用大烧货投资/ });
-    if (await dialog.count() === 0) return;
-    const close = dialog.getByRole('button', { name: /^Close$|^关闭$/ }).first();
-    if (await close.count() > 0) await close.click({ timeout: 4_000 }).catch(() => undefined);
-    else await page.keyboard.press('Escape');
+    if (await dialog.count() > 0) {
+      const close = dialog.getByRole('button', { name: /^Close$|^关闭$/ }).first();
+      if (await close.count() > 0) await close.click({ timeout: 4_000 }).catch(() => undefined);
+      else await page.keyboard.press('Escape');
+      await page.waitForTimeout(400);
+      continue;
+    }
+    /*
+     * 这一版的首跑引导是页面栈里的一页(D-18),不是弹窗:它盖住整个投资面板,
+     * 一级导航的点击会被它拦下。返回键与 Esc 走同一条「写 dismissed」的路。
+     */
+    const guide = page.locator('[data-testid="onboarding-page"]');
+    if (await guide.count() === 0) return;
+    await guide.locator('.dsh-invest-page-back').click({ timeout: 4_000 }).catch(() => undefined);
+    await guide.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined);
     await page.waitForTimeout(400);
   }
 }
