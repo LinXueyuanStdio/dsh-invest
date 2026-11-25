@@ -1997,17 +1997,13 @@ export const DYNAMICS_CSS = `
 .dsh-invest-executor-context.dsh-invest-executor-context-embedded {
   padding: 0;
 }
-/* 跟 references/同类插件 的 .lc-root 同一个做法：页签根节点自己就是滚动口。
-   SessionShell 的 wrapper 是兜底；根节点拿到确定高度后，滚轮/滚动条在页签内就生效。 */
+/* 根节点保持内容高度；滚动口是 session-ui 的 .session-plugin-pane。
+   根节点若 height:100% + overflow:auto，会变成第二个滚动口并把直接子项 flex-shrink 压扁。 */
 .dsh-invest-executor-context.dsh-invest-executor-context-actions {
   box-sizing: border-box;
-  height: 100%;
+  height: auto;
   min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-gutter: stable;
+  overflow: visible;
 }
 
 .dsh-invest-executor-context-act-card-kpi,

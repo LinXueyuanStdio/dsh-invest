@@ -23,7 +23,7 @@ describe('交易动态样式', () => {
     expect(CSS).toContain('container-type: inline-size');
     expect(CSS).toContain('container-name: dsh-invest-act-root');
     expect(CSS).toContain('container: dsh-invest-act-card / inline-size');
-    expect(CSS).toMatch(/\.dsh-invest-executor-context\.dsh-invest-executor-context-actions\s*\{[^}]*overflow-y: auto;/s);
+    expect(CSS).toMatch(/\.dsh-invest-executor-context\.dsh-invest-executor-context-actions\s*\{[^}]*height: auto;[^}]*overflow: visible;/s);
     expect(CSS).toMatch(/\.dsh-invest-executor-context-act-card-kpi[^}]*max-height: none/s);
     expect(CSS).toMatch(/\.dsh-invest-executor-context-act-card-events[^}]*max-height: 420px/s);
     expect(CSS).toMatch(/\.dsh-invest-executor-context-act-card-context[^}]*max-height: 420px/s);
