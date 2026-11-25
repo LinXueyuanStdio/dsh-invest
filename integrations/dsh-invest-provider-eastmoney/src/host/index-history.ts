@@ -14,6 +14,7 @@
 
 import type { Bar, EgressPort, HistoryFacet, HistoryQuery } from 'dsh-invest';
 import { KLINE_BASE, KLINE_UT } from '../shared/descriptor.ts';
+import { fetchEastmoneyTrends } from './facets.ts';
 import { parseEastmoneyKline } from './facets.ts';
 
 /** 三类 K 线共享的周期表。 */
@@ -65,7 +66,8 @@ export function eastmoneyIndexHistoryFacet(
   return {
     caps: {
       markets: ['stock'],
-      timeframes: ['1d', '1w', '1M'],
+      // 全球指数跨时区，`trends2` 的本地裸串折不准，所以只有日周月。
+      timeframes: kind === 'world' ? ['1d', '1w', '1M'] : ['1m', '1d', '1w', '1M'],
       pageSize: 1000,
       adjust: ['none'],
       notCoveredStatus: [],
@@ -73,12 +75,20 @@ export function eastmoneyIndexHistoryFacet(
     async fetch(q: HistoryQuery, port: EgressPort) {
       const symbol = q.series.symbol.trim().toUpperCase();
       if (!meta.valid.test(symbol)) throw new Error(`${symbol} 不是合法的${meta.label}代码。`);
-      const klt = KLT[q.series.timeframe];
-      if (klt === undefined) throw new Error(`eastmoney 不支持周期 ${String(q.series.timeframe)}。`);
+      const timeframe = q.series.timeframe;
+      const klt = KLT[timeframe];
+      const minute = timeframe === '1m';
+      if (klt === undefined && !minute) {
+        throw new Error(`eastmoney 不支持周期 ${String(timeframe)}。`);
+      }
       const limit = Math.max(1, Math.min(1000, Math.floor(q.limit ?? 1000)));
       const from = q.from ?? 0;
       const to = q.to ?? Date.now();
       const secid = `${meta.secid}${symbol}`;
+      if (minute) {
+        const bars = await fetchEastmoneyTrends({ port, baseUrl, secid, from, to, limit });
+        return { bars: bars.map(toBar) };
+      }
       const params = new URLSearchParams({
         secid,
         ut: KLINE_UT,
