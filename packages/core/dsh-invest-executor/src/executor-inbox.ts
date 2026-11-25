@@ -98,6 +98,7 @@ export function createExecutorInbox(options: {
         admission: call.admission,
         args: call.args,
         ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+        ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
         status: 'pending',
         seq,
         time: now(),
@@ -220,7 +221,9 @@ export function createExecutorWorker(options: ExecutorWorkerOptions): Executor {
       try {
         const executed = await options.execute({
           actionId: item.actionId, name: item.name, actor: item.actor, admission: item.admission,
-          target: item.target, args: item.args, ...(item.rationale === undefined ? {} : { rationale: item.rationale }),
+          target: item.target, args: item.args,
+          ...(item.rationale === undefined ? {} : { rationale: item.rationale }),
+          ...(item.agentSessionId === undefined ? {} : { agentSessionId: item.agentSessionId }),
         });
         await options.append?.({
           type: 'venue/result',

@@ -103,6 +103,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
         data: {
           actionId: call.actionId, name: call.name, actor: call.actor,
           admission: call.admission, target: call.target, args: call.args, reason,
+          ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
         },
       });
     } catch {
@@ -181,6 +182,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
             actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
             target: call.target, args: call.args,
             ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+            ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
           },
         });
         admissionSeq += 1;
@@ -188,6 +190,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
           actionId: call.actionId, name: call.name, target: call.target, actor: call.actor,
           admission: call.admission, args: call.args,
           ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+          ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
           status: 'pending', seq: admissionSeq, time: options.now?.() ?? Date.now(), owner: 'compose',
         }));
       } else {
@@ -206,6 +209,7 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
             actionId: call.actionId, name: call.name, actor: call.actor, admission: call.admission,
             target: call.target, args: call.args,
             ...(call.rationale === undefined ? {} : { rationale: call.rationale }),
+            ...(call.agentSessionId === undefined ? {} : { agentSessionId: call.agentSessionId }),
           },
         });
         await executor.submit(call);
@@ -277,5 +281,6 @@ export function actionCallOf(item: InboxItem): ActionCall {
     target: item.target,
     args: item.args,
     ...(item.rationale === undefined ? {} : { rationale: item.rationale }),
+    ...(item.agentSessionId === undefined ? {} : { agentSessionId: item.agentSessionId }),
   };
 }
