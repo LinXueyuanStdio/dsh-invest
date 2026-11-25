@@ -8,7 +8,7 @@ const EXECUTION_GROUPS: ReadonlySet<string> = new Set([
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
-/** inject/prepared.text 是提示正文，允许换行，只限长度。 */
+/** inject/prepared.text 是提示正文，允许换行，上限按 UTF-8 字节算。 */
 const MAX_BODY = 16_384;
 
 const TURN_DECISIONS = ['act', 'hold', 'ask'] as const;
@@ -78,9 +78,25 @@ function text(value: unknown, group: string, label: string, max = 200): void {
   }
 }
 
+/** UTF-8 字节数：中文一个字占 3 字节，不能按 UTF-16 码元算 16 KiB。 */
+function utf8Length(value: string): number {
+  let bytes = 0;
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code < 0x1_0000) bytes += 3;
+    else bytes += 4;
+  }
+  return bytes;
+}
+
 function body(value: unknown, group: string, label: string): void {
-  if (typeof value !== 'string' || value === '' || value.length > MAX_BODY) {
-    invalid(group, `${label} must be a non-empty string of at most ${String(MAX_BODY)} characters`);
+  if (typeof value !== 'string' || value === '') {
+    invalid(group, `${label} must be a non-empty string`);
+  }
+  if (utf8Length(value) > MAX_BODY) {
+    invalid(group, `${label} must be at most ${String(MAX_BODY)} UTF-8 bytes`);
   }
 }
 
@@ -175,11 +191,11 @@ const SHAPES: Readonly<Record<string, Shape>> = {
       messageId: 'text', digest: 'text', text: 'body',
     },
   ),
-  'inject/sent': shape(['injectionId'], ['at'], { injectionId: 'text', at: 'time' }),
-  'inject/delivered': shape(['injectionId', 'agentSeq'], [], {
+  'inject/sent': shape([], ['injectionId', 'at'], { injectionId: 'text', at: 'time' }),
+  'inject/delivered': shape(['agentSeq'], ['injectionId'], {
     injectionId: 'text', agentSeq: 'count',
   }),
-  'inject/failed': shape(['injectionId', 'reason'], [], { injectionId: 'text', reason: 'text' }),
+  'inject/failed': shape(['reason'], ['injectionId'], { injectionId: 'text', reason: 'text' }),
 
   'agent/turn': shape(
     ['agentSessionId', 'decision', 'seqFrom', 'seqTo'],
@@ -191,11 +207,12 @@ const SHAPES: Readonly<Record<string, Shape>> = {
   ),
 
   'action/call': shape(
-    ['actionId', 'name', 'actor', 'admission', 'target', 'args'],
-    ['rationale', 'agentSessionId'],
+    ['actionId', 'name', 'actor', 'args'],
+    ['agentSessionId', 'requestId', 'admission', 'target', 'rationale'],
     {
-      actionId: 'text', name: 'text', actor: 'actor', admission: 'admission', target: 'target',
-      args: 'json-object', rationale: 'text', agentSessionId: 'text',
+      actionId: 'text', name: 'text', actor: 'actor', args: 'json-object',
+      agentSessionId: 'text', requestId: 'text', admission: 'admission', target: 'target',
+      rationale: 'text',
     },
   ),
   'action/result': shape(['actionId', 'status'], ['data'], {
@@ -215,8 +232,9 @@ const SHAPES: Readonly<Record<string, Shape>> = {
   'approval/request': shape(['approvalId', 'actionId', 'policyId', 'dueAt'], [], {
     approvalId: 'text', actionId: 'text', policyId: 'text', dueAt: 'time',
   }),
-  'approval/decided': shape(['approvalId', 'outcome', 'by', 'policyVersion'], [], {
+  'approval/decided': shape(['approvalId', 'outcome', 'by', 'policyVersion'], ['reason'], {
     approvalId: 'text', outcome: 'approval-outcome', by: 'approval-by', policyVersion: 'version',
+    reason: 'text',
   }),
   'approval/withdrawn': shape(['approvalId', 'by', 'reason'], [], {
     approvalId: 'text', by: 'text', reason: 'text',
@@ -225,7 +243,7 @@ const SHAPES: Readonly<Record<string, Shape>> = {
   'venue/call': shape(['executorId', 'method'], ['at'], {
     executorId: 'text', method: 'text', at: 'time',
   }),
-  'venue/result': shape(['executorId', 'method', 'ok'], ['latencyMs', 'error'], {
+  'venue/result': shape(['executorId', 'method'], ['ok', 'latencyMs', 'error'], {
     executorId: 'text', method: 'text', ok: 'boolean', latencyMs: 'count', error: 'text',
   }),
   'venue/error': shape(['executorId', 'method', 'error'], [], {

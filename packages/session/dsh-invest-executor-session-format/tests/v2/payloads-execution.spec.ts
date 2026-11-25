@@ -42,9 +42,10 @@ const call = {
   agentSessionId: 'session-4af5',
 };
 
-test('inject prepared binds messageId to injectionId and caps text at 16 KiB', () => {
+test('inject prepared binds messageId to injectionId and caps text at 16 KiB of UTF-8 bytes', () => {
   ok('inject/prepared', prepared);
   ok('inject/prepared', { ...prepared, text: 'x'.repeat(16_384) });
+  ok('inject/prepared', { ...prepared, text: '中'.repeat(5_461) });
   ok('inject/prepared', {
     ...prepared,
     source: { kind: 'frames', key: 'exec-journal' },
@@ -61,6 +62,8 @@ test('inject prepared binds messageId to injectionId and caps text at 16 KiB', (
   bad('inject/prepared', { ...prepared, text: '' }, 'text');
   bad('inject/prepared', { ...prepared, text: 7 }, 'text');
   bad('inject/prepared', { ...prepared, text: 'x'.repeat(16_385) }, 'text');
+  bad('inject/prepared', { ...prepared, text: '中'.repeat(5_462) }, 'text');
+  bad('inject/prepared', { ...prepared, text: '中'.repeat(6_000) }, 'text');
 });
 
 test('inject prepared source is an exact kind/key/at object', () => {
@@ -78,17 +81,21 @@ test('inject prepared source is an exact kind/key/at object', () => {
 });
 
 test('inject sent/delivered/failed carry their own fields', () => {
+  ok('inject/sent', {});
   ok('inject/sent', { injectionId: 'inj_a1' });
   ok('inject/sent', { injectionId: 'inj_a1', at: 1_762_596_180_450 });
+  ok('inject/delivered', { agentSeq: 8_123 });
   ok('inject/delivered', { injectionId: 'inj_a1', agentSeq: 8_123 });
+  ok('inject/failed', { reason: 'offline' });
   ok('inject/failed', { injectionId: 'inj_a1', reason: 'offline' });
 
-  bad('inject/sent', {}, 'injectionId');
+  bad('inject/sent', { injectionId: 7 }, 'injectionId');
   bad('inject/sent', { injectionId: 'inj_a1', at: -1 }, 'at');
-  bad('inject/delivered', { injectionId: 'inj_a1' }, 'agentSeq');
-  bad('inject/delivered', { injectionId: 'inj_a1', agentSeq: -1 }, 'agentSeq');
-  bad('inject/failed', { injectionId: 'inj_a1' }, 'reason');
-  bad('inject/failed', { reason: 'offline' }, 'injectionId');
+  bad('inject/delivered', {}, 'agentSeq');
+  bad('inject/delivered', { agentSeq: -1 }, 'agentSeq');
+  bad('inject/delivered', { agentSeq: 1, injectionId: 7 }, 'injectionId');
+  bad('inject/failed', {}, 'reason');
+  bad('inject/failed', { injectionId: 7, reason: 'offline' }, 'injectionId');
 });
 
 test('agent turn requires a decision and bounded agent sequence', () => {
@@ -122,20 +129,13 @@ test('agent turn requires a decision and bounded agent sequence', () => {
   bad('agent/turn', { agentSessionId: 's1', decision: 'act', seqFrom: 1, seqTo: 2, digest: 7 }, 'digest');
 });
 
-test('action call types actor, admission and target', () => {
+test('action call requires identity and types the optional routing fields', () => {
   ok('action/call', call);
   ok('action/call', { ...call, rationale: 'breakout on 1m close' });
+  ok('action/call', { ...call, admission: 'immediate' });
   ok('action/call', {
     ...call,
     target: { kind: 'executor', executorId: 'live:binance:spot', accountId: 'acc-live-02' },
-  });
-  ok('action/call', {
-    actionId: 'a_h_31',
-    name: 'order.place',
-    actor: 'human',
-    admission: 'immediate',
-    target: compose,
-    args: {},
   });
   ok('action/call', { ...call, actor: 'automation', agentSessionId: undefined, admission: 'inject' });
   ok('action/call', { ...call, actor: 'loop', admission: 'next-turn', agentSessionId: undefined });
@@ -144,7 +144,6 @@ test('action call types actor, admission and target', () => {
   bad('action/call', { ...call, name: '' }, 'name');
   bad('action/call', { ...call, actor: 'robot' }, 'actor');
   bad('action/call', { ...call, admission: 'queued' }, 'admission');
-  bad('action/call', { ...call, target: undefined }, 'target');
   bad('action/call', { ...call, target: 'compose' }, 'target');
   bad('action/call', { ...call, target: { kind: 'venue' } }, 'target.kind');
   bad('action/call', { ...call, target: { kind: 'compose', executorId: 'e' } }, 'target.executorId');
@@ -161,6 +160,36 @@ test('action call types actor, admission and target', () => {
   bad('action/call', { ...call, args: { qty: Number.NaN } }, 'args');
   bad('action/call', { ...call, rationale: '' }, 'rationale');
   bad('action/call', { ...call, agentSessionId: 7 }, 'agentSessionId');
+  bad('action/call', { ...call, requestId: '' }, 'requestId');
+});
+
+test('accepts the spec action call shapes', () => {
+  ok('action/call', {
+    actionId: 'a_h_31',
+    name: 'order.place',
+    actor: 'human',
+    args: {
+      executorId: 'live:binance:spot', accountId: 'acc-live-02',
+      symbol: 'BTCUSDT', side: 'buy', qty: '0.05',
+    },
+    requestId: 'req_7f1',
+  });
+  ok('action/call', {
+    actionId: 'a_77c2', name: 'order.place', actor: 'agent', agentSessionId: 'session-4af5',
+    args: { symbol: 'BTCUSDT', side: 'buy', qty: '0.05' },
+  });
+  ok('action/call', {
+    actionId: 'a_s1', name: 'subscribe', actor: 'agent', agentSessionId: 'session-4af5',
+    args: {
+      kind: 'bars',
+      key: { venue: 'binance', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m', limit: 500 },
+    },
+  });
+  ok('action/call', {
+    actionId: 'a_77c2', name: 'order.place', actor: 'agent', agentSessionId: 'session-4af5',
+    admission: 'next-step', target: compose, rationale: 'breakout on 1m close',
+    requestId: 'req_7f1', args: { symbol: 'BTCUSDT', side: 'buy', qty: '0.05' },
+  });
 });
 
 test('agent action requires agentSessionId', () => {
@@ -226,6 +255,9 @@ test('approval request/decided/withdrawn, decided by is policy|human|timeout', (
   ok('approval/decided', { approvalId: 'ap_1', outcome: 'approved', by: 'policy', policyVersion: 1 });
   ok('approval/decided', { approvalId: 'ap_1', outcome: 'rejected', by: 'human', policyVersion: 1 });
   ok('approval/decided', { approvalId: 'ap_1', outcome: 'rejected', by: 'timeout', policyVersion: 1 });
+  ok('approval/decided', {
+    approvalId: 'ap_1', outcome: 'rejected', by: 'policy', policyVersion: 1, reason: 'notional above cap',
+  });
   ok('approval/withdrawn', { approvalId: 'ap_1', by: 'human:lxy', reason: 'stopped' });
 
   bad('approval/request', {}, 'approvalId');
@@ -238,6 +270,9 @@ test('approval request/decided/withdrawn, decided by is policy|human|timeout', (
     approvalId: 'ap_1', outcome: 'approved', by: 'workflow', policyVersion: 1,
   }, 'by');
   bad('approval/decided', { approvalId: 'ap_1', outcome: 'maybe', by: 'policy', policyVersion: 1 }, 'outcome');
+  bad('approval/decided', {
+    approvalId: 'ap_1', outcome: 'approved', by: 'policy', policyVersion: 1, reason: '',
+  }, 'reason');
   bad('approval/decided', { approvalId: 'ap_1', outcome: 'approved', by: 'policy' }, 'policyVersion');
   bad('approval/decided', {
     approvalId: 'ap_1', outcome: 'approved', by: 'policy', policyVersion: 1, workflowId: 'wf_1',
@@ -252,6 +287,7 @@ test('approval request/decided/withdrawn, decided by is policy|human|timeout', (
 test('venue call/result/error type the call triple', () => {
   ok('venue/call', { executorId: 'live:binance:spot', method: 'placeOrder' });
   ok('venue/call', { executorId: 'live:binance:spot', method: 'placeOrder', at: 1_762_596_180_000 });
+  ok('venue/result', { executorId: 'live:binance:spot', method: 'placeOrder' });
   ok('venue/result', { executorId: 'live:binance:spot', method: 'placeOrder', ok: true });
   ok('venue/result', {
     executorId: 'live:binance:spot', method: 'placeOrder', ok: false,
@@ -264,7 +300,7 @@ test('venue call/result/error type the call triple', () => {
   bad('venue/call', {}, 'executorId');
   bad('venue/call', { executorId: 'e' }, 'method');
   bad('venue/call', { executorId: 'e', method: 'placeOrder', at: -1 }, 'at');
-  bad('venue/result', { executorId: 'e', method: 'placeOrder' }, 'ok');
+  bad('venue/result', { executorId: 'e' }, 'method');
   bad('venue/result', { executorId: 'e', method: 'placeOrder', ok: 'true' }, 'ok');
   bad('venue/result', {
     executorId: 'e', method: 'placeOrder', ok: true, latencyMs: -1,
@@ -284,11 +320,29 @@ test('covers exactly the catalog types of the seven execution groups', () => {
   for (const type of V2_EXECUTION_PAYLOAD_TYPES) {
     expect(groups.has(type.slice(0, type.indexOf('/')))).toBe(true);
   }
+  const invalidSamples: Readonly<Record<string, unknown>> = {
+    'inject/prepared': {},
+    'inject/sent': { injectionId: 7 },
+    'inject/delivered': {},
+    'inject/failed': {},
+    'agent/turn': {},
+    'action/call': {},
+    'action/result': {},
+    'action/rejected': {},
+    'policy/set': {},
+    'risk/assess': {},
+    'risk/kill-switch': {},
+    'approval/request': {},
+    'approval/decided': {},
+    'approval/withdrawn': {},
+    'venue/call': {},
+    'venue/result': {},
+    'venue/error': {},
+  };
   for (const type of catalog) {
-    const error = caught(() => { assertV2ExecutionPayload(type, {}); });
-    if (error !== undefined) {
-      expect((error as SessionFormatError).code).not.toBe('unknown-event');
-    }
+    const error = caught(() => { assertV2ExecutionPayload(type, invalidSamples[type]); });
+    expect(error).toBeInstanceOf(SessionFormatError);
+    expect((error as SessionFormatError).code).toBe('invalid-event');
   }
 });
 
@@ -319,7 +373,6 @@ test('unknown keys are rejected per event', () => {
   bad('agent/turn', {
     agentSessionId: 's1', decision: 'act', seqFrom: 1, seqTo: 2, text: 'hi',
   }, 'text');
-  bad('action/call', { ...call, requestId: 'req_7f1' }, 'requestId');
   bad('action/result', { actionId: 'a', status: 'accepted', ok: true }, 'ok');
   bad('policy/set', { policyId: 'risk', version: 1, value: {}, by: 'human', scope: 'risk' }, 'scope');
   bad('risk/assess', { verdict: 'allow', scope: 'pretrade', policyVersion: 1, latched: true }, 'latched');
