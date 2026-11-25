@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import type { EgressPort, HistoryQuery } from 'dsh-invest';
+import { yahooManifests } from '../src/shared/manifest.ts';
+
+const NOW = Date.UTC(2026, 10, 25, 12);
+
+const body = {
+  chart: {
+    result: [{
+      timestamp: [Math.floor((NOW - 120_000) / 1000), Math.floor((NOW - 60_000) / 1000)],
+      indicators: {
+        quote: [{
+          open: [100, 101], high: [101, 102], low: [99, 100], close: [100.5, 101.5], volume: [10, 20],
+        }],
+      },
+    }],
+    error: null,
+  },
+};
+
+const port: EgressPort = { async fetchJson() { return { status: 200, body }; } };
+
+describe('yahooManifests', () => {
+  const manifests = yahooManifests();
+
+  it('三个 venue 的 id 与顺序', () => {
+    expect(manifests.map((one) => one.id)).toEqual(['yahoo.us', 'yahoo.hk', 'yahoo.cn']);
+  });
+
+  it('caps 三处一致且不撒谎', () => {
+    for (const manifest of manifests) {
+      expect(manifest.facets.history!.caps).toEqual({
+        timeframes: ['1m', '5m', '15m', '30m', '60m', '1d'],
+        pageSize: 5000,
+        adjust: ['none'],
+      });
+    }
+  });
+
+  it('history 真的接上了上游（不是空桩）', async () => {
+    const manifest = manifests[0]!;
+    const page = await manifest.facets.history!.fetch({
+      series: { venue: 'yahoo.us', family: 'stock', symbol: 'AAPL', timeframe: '1m' },
+      from: NOW - 3_600_000,
+      to: NOW,
+      limit: 2,
+    } as HistoryQuery, port);
+    expect(page.bars).toHaveLength(2);
+  });
+
+  it('时钟按市场分派', () => {
+    const clockOf = (index: number): string => manifests[index]!.markets[0]!.clock!.timezone;
+    expect([clockOf(0), clockOf(1), clockOf(2)]).toEqual(['America/New_York', 'Asia/Hong_Kong', 'Asia/Shanghai']);
+  });
+});

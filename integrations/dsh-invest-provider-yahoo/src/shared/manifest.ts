@@ -8,51 +8,44 @@
  * @module dsh-invest-provider-yahoo/shared/manifest
  */
 
-import type { HistoryFacet, HistoryQuery, VenueManifest } from 'dsh-invest';
+import type { VenueManifest } from 'dsh-invest';
+import { CN_MARKET_HOLIDAYS, US_MARKET_HOLIDAYS } from './calendar.ts';
 import {
-  PAGE_SIZE,
   SOURCE_DESCRIPTION,
   SOURCE_LABEL,
-  TIMEFRAMES,
   type YahooMarket,
 } from './descriptor.ts';
+import { yahooHistoryFacet } from '../host/venue.ts';
+import { yahooAccepts } from '../host/symbol.ts';
 
-const historyOf = (): HistoryFacet => ({
-  caps: {
-    timeframes: [...TIMEFRAMES],
-    pageSize: PAGE_SIZE,
-    // Yahoo 的 adjclose 只是一条额外的收盘价序列，OHLC 不复权；声明 qfq 会是一句谎。
-    adjust: ['none'],
-  },
-  async fetch(_q: HistoryQuery) {
-    return { bars: [] };
-  },
-  classifyError() {
-    return undefined;
-  },
-});
+interface VenueSpec {
+  readonly id: string;
+  readonly display: { readonly zh: string; readonly en: string };
+  readonly timezone: string;
+  readonly sessions: readonly { readonly open: string; readonly close: string }[];
+  readonly holidays?: readonly string[];
+}
 
-const VENUES: Readonly<Record<YahooMarket, { id: string; display: { zh: string; en: string }; matches: RegExp; timezone: string; sessions: readonly { open: string; close: string }[] }>> = {
+const VENUES: Readonly<Record<YahooMarket, VenueSpec>> = {
   us: {
     id: 'yahoo.us',
     display: { zh: '美股', en: 'US equities' },
-    matches: /^[A-Z][A-Z0-9.-]{0,9}$/,
     timezone: 'America/New_York',
     sessions: [{ open: '09:30', close: '16:00' }],
+    holidays: US_MARKET_HOLIDAYS,
   },
   hk: {
     id: 'yahoo.hk',
     display: { zh: '港股', en: 'Hong Kong stocks' },
-    matches: /^\d{4}\.HK$/,
     timezone: 'Asia/Hong_Kong',
     sessions: [{ open: '09:30', close: '12:00' }, { open: '13:00', close: '16:00' }],
   },
   cn: {
     id: 'yahoo.cn',
     display: { zh: 'A 股', en: 'China A-shares' },
-    matches: /^\d{6}\.(SS|SZ)$/,
     timezone: 'Asia/Shanghai',
     sessions: [{ open: '09:30', close: '11:30' }, { open: '13:00', close: '15:00' }],
+    holidays: CN_MARKET_HOLIDAYS,
   },
 };
 
@@ -72,10 +65,14 @@ export function yahooManifests(): VenueManifest[] {
       markets: [{
         family: 'stock',
         display: venue.display,
-        symbols: { matches: (symbol: string) => venue.matches.test(symbol) },
-        clock: { timezone: venue.timezone, sessions: [...venue.sessions] },
+        symbols: { matches: yahooAccepts(market) },
+        clock: {
+          timezone: venue.timezone,
+          sessions: [...venue.sessions],
+          ...(venue.holidays === undefined ? {} : { holidays: [...venue.holidays] }),
+        },
       }],
-      facets: { history: historyOf() },
+      facets: { history: yahooHistoryFacet(market) },
     };
   });
 }
