@@ -74,8 +74,7 @@ export interface ExecutorSessionService {
   composeOf(executorSessionId: string): ComposeExecutor | undefined;
   decideApproval(executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected'): boolean | Promise<boolean>;
   setApprovalPolicy(executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent'): boolean;
-  pause(executorSessionId: string): Promise<boolean>;
-  resume(executorSessionId: string): Promise<boolean>;
+  /** 终态：先停 runtime/行情订阅，再写 `session/stopped`；之后不再接收写入。 */
   stop(executorSessionId: string): Promise<boolean>;
   reconcile(executorSessionId: string): Promise<ReconcileReport>;
   /** 当前已 attach 且状态为 running 的会话；定时对账只扫这些。 */
@@ -90,6 +89,8 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
   const handles = new Map<string, ExecutorSessionHandle>();
   const composes = new Map<string, ComposeExecutor>();
   const opening = new Map<string, Promise<ExecutorSessionHandle | undefined>>();
+  /** 并发 stop 只让第一个执行；后来的等它结束并返回 false。 */
+  const stopping = new Map<string, Promise<boolean>>();
   /** 列表 inspect 的结果缓存，仅在调用方给了 lastSeq 时启用。 */
   const inspected = new Map<string, {
     readonly lastSeq: number;
@@ -308,34 +309,29 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       opening.set(executorSessionId, run);
       try { return await run; } finally { opening.delete(executorSessionId); }
     },
-    async pause(executorSessionId) {
+    async stop(executorSessionId) {
+      const inFlight = stopping.get(executorSessionId);
+      if (inFlight !== undefined) {
+        await inFlight.catch(() => undefined);
+        return false;
+      }
       const handle = handles.get(executorSessionId);
       if (handle === undefined) return false;
-      if (handle.state === 'paused' || handle.state === 'stopped') return false;
-      await appendEvent(handle, { type: 'session/paused', data: { reason: 'user' } });
-      await runtime.release(executorSessionId);
-      return true;
-    },
-    async resume(executorSessionId) {
-      const handle = handles.get(executorSessionId);
-      if (handle === undefined || handle.state !== 'paused') return false;
-      await appendEvent(handle, { type: 'session/running', data: { status: 'running' } });
-      // pause 时已经 release；这里必须重新 attach，否则 entries 还在但 loop 不会重启。
-      await runtime.release(executorSessionId);
-      await runtime.opened(handle);
-      return true;
-    },
-    async stop(executorSessionId) {
-      const handle = handles.get(executorSessionId);
-      if (handle === undefined || handle.state === 'stopped') return false;
-      await appendEvent(handle, { type: 'session/stopped', data: { reason: 'user' } });
-      await runtime.release(executorSessionId);
-      await composes.get(executorSessionId)?.close().catch(() => undefined);
-      composes.delete(executorSessionId);
-      for (const entry of handle.header.compose.executors) options.registry.release(entry.executorId);
-      handles.delete(executorSessionId);
-      await handle.close();
-      return true;
+      // failed 也是终态：不再改写已结束的日志。
+      if (handle.state === 'stopped' || handle.state === 'failed') return false;
+      const run = (async () => {
+        // 先停 loop 与行情订阅（release 触发 onDetach），在途写入都落在 stopped 之前。
+        await runtime.release(executorSessionId);
+        await appendEvent(handle, { type: 'session/stopped', data: { reason: 'user' } });
+        await composes.get(executorSessionId)?.close().catch(() => undefined);
+        composes.delete(executorSessionId);
+        for (const entry of handle.header.compose.executors) options.registry.release(entry.executorId);
+        handles.delete(executorSessionId);
+        await handle.close();
+        return true;
+      })();
+      stopping.set(executorSessionId, run);
+      try { return await run; } finally { stopping.delete(executorSessionId); }
     },
     async close(executorSessionId) {
       const handle = handles.get(executorSessionId);

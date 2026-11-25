@@ -69,12 +69,12 @@ it('writes link/agent at create and lists the persisted summaries', async () => 
   expect(await service.inspect('es_1')).toEqual({ title: '执行会话 · binance/perp · paper', status: 'running', strategyId: 'p1', sessionId: 'agent-1', startedAt: 1, mode: 'paper', riskRuleId: 'human-approval' });
 });
 
-it('links any state and only unlinks paused/stopped sessions', async () => {
+it('links any state and only unlinks stopped sessions', async () => {
   const service = rig([]);
   await service.create(headerOf(), { agentSessionId: 'agent-1' });
   expect(await service.unlink('es_1')).toBe(false);
   expect(await service.link('es_1', 'agent-2')).toBe(true);
-  expect(await service.pause('es_1')).toBe(true);
+  expect(await service.stop('es_1')).toBe(true);
   expect(await service.unlink('es_1')).toBe(true);
   const handle = (await service.open('es_1'))!;
   const events: EventOf[] = [];
@@ -84,19 +84,7 @@ it('links any state and only unlinks paused/stopped sessions', async () => {
     ['link/agent', { sessionId: 'agent-2' }],
     ['link/unlinked', { reason: 'user' }],
   ]);
-});
-
-it('resumes a paused session by reattaching the runtime', async () => {
-  const calls: string[] = [];
-  const service = rig(calls);
-  await service.create(headerOf());
-  expect(await service.pause('es_1')).toBe(true);
-  expect(await service.pause('es_1')).toBe(false);
-  expect(await service.resume('es_1')).toBe(true);
-  expect(await service.resume('es_1')).toBe(false);
-  expect(calls).toEqual([
-    'created:es_1', 'release:es_1', 'release:es_1', 'opened:es_1',
-  ]);
+  await service.close('es_1');
 });
 
 it('re-opens a persisted session in a fresh registry and builds one compose', async () => {
@@ -175,13 +163,13 @@ it('inspect 按 lastSeq 缓存，日志前进后按新 lastSeq 重算', async ()
   const first = (await service.list())[0]!;
   expect(await service.inspect('es_1', first.lastSeq)).toMatchObject({ status: 'running' });
 
-  await service.pause('es_1');
+  await service.stop('es_1');
   // 同一个 lastSeq：命中缓存，返回动作前的结果。
   expect(await service.inspect('es_1', first.lastSeq)).toMatchObject({ status: 'running' });
-  // 新 lastSeq：重新读日志并反映 paused。
+  // 新 lastSeq：重新读日志并反映 stopped。
   const next = (await service.list())[0]!;
   expect(next.lastSeq).toBeGreaterThan(first.lastSeq);
-  expect(await service.inspect('es_1', next.lastSeq)).toMatchObject({ status: 'paused' });
+  expect(await service.inspect('es_1', next.lastSeq)).toMatchObject({ status: 'stopped' });
 });
 
 it('records a human approval decision when no external broker is wired', async () => {

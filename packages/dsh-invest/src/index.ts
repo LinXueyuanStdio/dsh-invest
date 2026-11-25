@@ -1023,7 +1023,7 @@ export interface InvestHandlerExtras {
   /** 新执行会话的人工审批决定；缺席时 POST approvals 返回 404。 */
   decideExecutorApproval?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, outcome: 'approved' | 'rejected') => boolean | Promise<boolean>;
   setExecutorApprovalPolicy?: (hints: WorkspaceHints, executorSessionId: string, actionId: string, policy: 'auto-reject' | 'auto-accept' | 'agent') => boolean | Promise<boolean>;
-  controlExecutorSession?: (hints: WorkspaceHints, executorSessionId: string, action: 'pause' | 'resume' | 'stop') => boolean | Promise<boolean>;
+  controlExecutorSession?: (hints: WorkspaceHints, executorSessionId: string) => boolean | Promise<boolean>;
   /**
    * 交易所 Key 服务。缺席时 `/trading/exchanges*` 回 503 —— 账户/数据源卡由它
    * 派生,不能在没有它的部署里假装成功。
@@ -2130,7 +2130,12 @@ export function createInvestHandler(
       return;
     }
     if (route === '/executor-sessions' || route.startsWith('/executor-sessions/')) {
-      const controlRoute = /\/(pause|resume|stop)$/.test(route);
+      // pause/resume 已从生命周期移除；旧客户端拿到 404，而不是一个静默停掉的会话。
+      if (/\/(pause|resume)$/.test(route)) {
+        sendError(res, route, 404, 'not-found', '未知的执行会话路由。');
+        return;
+      }
+      const controlRoute = /\/stop$/.test(route);
       const bodyPromise = method === 'POST' && !controlRoute ? readBody(req) : undefined;
       let body: unknown;
       if (bodyPromise !== undefined) {
@@ -2154,9 +2159,9 @@ export function createInvestHandler(
         setApprovalPolicy: async (id, actionId, policy) => extras?.setExecutorApprovalPolicy === undefined
           ? false
           : extras.setExecutorApprovalPolicy(sessionHintOf(req), id, actionId, policy),
-        controlSession: async (id, action) => extras?.controlExecutorSession === undefined
+        controlSession: async (id) => extras?.controlExecutorSession === undefined
           ? false
-          : extras.controlExecutorSession(sessionHintOf(req), id, action),
+          : extras.controlExecutorSession(sessionHintOf(req), id),
       })(req, res as unknown as Parameters<ReturnType<typeof createExecutorRouteHandler>>[1], route);
       if (!handled) sendError(res, route, 404, 'not-found', '未知的执行会话路由。');
       return;
@@ -3819,8 +3824,8 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             return undefined;
           }
         },
-        // halt：停住这条会话（release 运行时，不再自动开仓）；恢复是人/agent 的决定。
-        halt: async (id) => { await createdService.pause(id); },
+        // halt：停住这条会话（终态，release 运行时）；之后由人/agent 重新建会话。
+        halt: async (id) => { await createdService.stop(id); },
       });
       const createdService = service;
       market = createExecutorSessionMarket({
@@ -3997,8 +4002,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           ...(await service.inspect(summary.executorSessionId, summary.lastSeq).catch(() => ({}))),
         })));
       },
-      async pause(id) { return executorServiceFor(root).pause(id); },
-      async resume(id) { return executorServiceFor(root).resume(id); },
       async stop(id) {
         const changed = await executorServiceFor(root).stop(id);
         if (changed) executorApis.delete(`${root}\u0000${id}`);
@@ -4120,20 +4123,6 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       });
       const rows = await executorServiceFor(root).list();
       return rows.some((row) => row.executorSessionId === id);
-    },
-    pauseNewExecutorSession: async (id, context) => {
-      const root = await resolveWorkspace.resolve({
-        ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
-        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
-      });
-      return executorServiceFor(root).pause(id);
-    },
-    resumeNewExecutorSession: async (id, context) => {
-      const root = await resolveWorkspace.resolve({
-        ...(context?.cwd === undefined ? {} : { cwd: context.cwd }),
-        ...(context?.sessionId === undefined ? {} : { sessionId: context.sessionId }),
-      });
-      return executorServiceFor(root).resume(id);
     },
     stopNewExecutorSession: async (id, context) => {
       const root = await resolveWorkspace.resolve({
@@ -4704,9 +4693,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           executorEquity: executorEquityFor,
           decideExecutorApproval: async (hints, id, actionId, outcome) => executorServiceFor(await resolveWorkspace.resolve(hints)).decideApproval(id, actionId, outcome),
           setExecutorApprovalPolicy: async (hints, id, actionId, policy) => executorServiceFor(await resolveWorkspace.resolve(hints)).setApprovalPolicy(id, actionId, policy),
-          controlExecutorSession: async (hints, id, action) => {
+          controlExecutorSession: async (hints, id) => {
             const service = executorServiceFor(await resolveWorkspace.resolve(hints));
-            return action === 'pause' ? service.pause(id) : action === 'resume' ? service.resume(id) : service.stop(id);
+            return service.stop(id);
           },
           exchanges: exchangesFor,
           instrumentIdOf: (venue, ticker) => investRuntime.instrumentIdOf(venue, ticker),
