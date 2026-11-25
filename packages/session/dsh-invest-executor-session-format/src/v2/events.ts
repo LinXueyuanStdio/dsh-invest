@@ -1,0 +1,52 @@
+/** v2 的 22 个事件组，顺序即 spec §09 的分类树顺序。 */
+export const EXECUTOR_V2_EVENT_GROUPS = [
+  'session', 'link', 'scheduler', 'trigger', 'cycle', 'market', 'inject', 'agent',
+  'action', 'policy', 'risk', 'approval', 'venue', 'order', 'fill', 'book',
+  'reconcile', 'error', 'checkpoint', 'log', 'title', 'strategy',
+] as const;
+
+export type ExecutorV2EventGroup = (typeof EXECUTOR_V2_EVENT_GROUPS)[number];
+
+/** v2 的 69 个一等事件类型。 */
+export const EXECUTOR_V2_EVENT_TYPES = [
+  'session/created', 'session/started', 'session/stopped', 'session/failed', 'session/recovered',
+  'link/agent-opened', 'link/agent-closed', 'link/account-opened', 'link/account-closed',
+  'scheduler/armed', 'scheduler/tick', 'scheduler/coalesced', 'scheduler/stalled', 'scheduler/stopped',
+  'trigger/defined', 'trigger/armed', 'trigger/disarmed', 'trigger/fired', 'trigger/suppressed',
+  'trigger/rebased', 'trigger/rejected', 'trigger/closed',
+  'cycle/start', 'cycle/end',
+  'market/watch-opened', 'market/watch-degraded', 'market/watch-closed', 'market/watch-truncated',
+  'market/observation', 'market/gap',
+  'inject/prepared', 'inject/sent', 'inject/delivered', 'inject/failed',
+  'agent/turn',
+  'action/call', 'action/result', 'action/rejected',
+  'policy/set',
+  'risk/assess', 'risk/kill-switch',
+  'approval/request', 'approval/decided', 'approval/withdrawn',
+  'venue/call', 'venue/result', 'venue/error',
+  'order/intent', 'order/ack', 'order/partial', 'order/filled', 'order/canceled', 'order/rejected',
+  'order/unknown', 'order/adopted',
+  'fill/fill',
+  'book/snapshot',
+  'reconcile/started', 'reconcile/snapshot', 'reconcile/drift', 'reconcile/resolved',
+  'reconcile/finished', 'reconcile/failed',
+  'error/raised', 'error/cleared',
+  'checkpoint/created',
+  'log/repaired',
+  'title/title',
+  'strategy/revision',
+] as const;
+
+export type ExecutorV2EventType = (typeof EXECUTOR_V2_EVENT_TYPES)[number];
+
+const TYPE_SET: ReadonlySet<string> = new Set(EXECUTOR_V2_EVENT_TYPES);
+
+/** 类型名前缀。 */
+export function groupOfV2(type: ExecutorV2EventType): ExecutorV2EventGroup {
+  return type.slice(0, type.indexOf('/')) as ExecutorV2EventGroup;
+}
+
+/** 判断一个字符串是否是 v2 一等事件类型。 */
+export function isV2EventType(value: string): value is ExecutorV2EventType {
+  return TYPE_SET.has(value);
+}
