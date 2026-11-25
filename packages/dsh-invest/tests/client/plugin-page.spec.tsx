@@ -771,8 +771,8 @@ describe('provider 行页', () => {
     const api = apiOf([view]);
     await withView(createElement(ProviderRowPage, { view: 'page', packageName: PROVIDER, bindings: bindingsOf({ providerConfigs: api }) }), async (container) => {
       await flush(async () => { await Promise.resolve(); });
-      // 未配置时说明会从哪个环境变量读,而不是只给一个空输入框。
-      expect(container.text()).toContain(copy('providerPage.envFallback', { env: 'DEMO_KEY' }));
+      // 未配置时只给状态，不解释从哪读。
+      expect(container.text()).toContain(copy('providerPage.notConfigured'));
       const save = container.queryAll('button').find((one) => one.textContent === copy('prefs.providers.save'));
       expect(save).toBeDefined();
       await flush(() => { (save as HTMLButtonElement).click(); });

@@ -111,10 +111,6 @@ function registerProviderConfigs(
     const backend: ProviderConfigBackend = {
       id,
       label: { zh: `CCXT · ${label ?? exchangeId}`, en: `CCXT · ${label ?? exchangeId}` },
-      description: {
-        zh: '全局 API Key：保存进全局凭据域；读取时工作区 .env / 环境变量优先。连接/账户仍可按账户覆盖。',
-        en: 'Global API key: saved into the global credential store; workspace .env and environment variables take precedence when reading. A connection/account can still override it.',
-      },
       plugin: PLUGIN_NAME,
       fields,
       async read() {

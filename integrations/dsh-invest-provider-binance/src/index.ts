@@ -262,10 +262,6 @@ function registerProviderConfigs(ctx: InvestHostCtx, log: ReturnType<typeof logO
     const backend: ProviderConfigBackend = {
       id: variant.id,
       label: variant.label,
-      description: {
-        zh: '现货/合约共用的全局 Key：写入全局凭据域；读取时工作区 .env / 环境变量优先。连接仍可按账户覆盖。',
-        en: 'Global spot/futures key saved into the global credential store; workspace .env and environment variables take precedence when reading. A connection can still override it.',
-      },
       plugin: PLUGIN_NAME,
       fields,
       async read() {
