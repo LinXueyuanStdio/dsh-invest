@@ -15,7 +15,7 @@ import {
   type SceneSample,
   type SceneSelectionMode,
 } from '../../../shared/invest/scene.ts';
-import { SCENE_SAMPLE_MAX_AGE_MS, weightsOf } from './score.ts';
+import { SCENE_SAMPLE_MAX_AGE_MS, isNeutralSample, weightsOf } from './score.ts';
 import {
   select,
   type CandidateInput,
@@ -173,6 +173,8 @@ export function createSceneArbiter(options: SceneArbiterOptions): SceneArbiter {
     at: number,
     retryAfterMs: number | undefined,
   ): void => {
+    // 「不覆盖 / 参数不对 / 凭据没配」不是源的质量问题，不参与熔断与降级。
+    if (isNeutralSample(sample)) return;
     const key = keyOf(plane, source);
     const state = breakers.get(key) ?? { failures: 0, cooldownMs: SCENE_BREAKER_BASE_MS };
     if (sample.outcome === 'ok') {
@@ -416,20 +418,23 @@ export function createSceneArbiter(options: SceneArbiterOptions): SceneArbiter {
   };
 }
 
-/** 末尾连续失败数。 */
+/** 末尾连续失败数；「不覆盖 / 参数不对 / 未配置」不算失败。 */
 function trailingFailures(samples: readonly SceneSample[]): number {
   let count = 0;
   for (let index = samples.length - 1; index >= 0; index -= 1) {
-    if (samples[index]!.outcome === 'ok') break;
+    const sample = samples[index]!;
+    if (isNeutralSample(sample)) continue;
+    if (sample.outcome === 'ok') break;
     count += 1;
   }
   return count;
 }
 
-/** 最近一次尝试。 */
+/** 最近一次真正计质量的尝试；中性样本不算。 */
 function lastAttemptAt(samples: readonly SceneSample[]): number | null {
   let last: number | null = null;
   for (const sample of samples) {
+    if (isNeutralSample(sample)) continue;
     if (last === null || sample.at > last) last = sample.at;
   }
   return last;

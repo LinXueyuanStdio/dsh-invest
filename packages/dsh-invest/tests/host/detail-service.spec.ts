@@ -411,6 +411,73 @@ describe('createDetailService 场景选择', () => {
     expect(setIncumbent).toHaveBeenCalledWith(expect.stringContaining('detail:news'), 'a:news');
   });
 
+  test('not-covered 进样本但不发 failover', async () => {
+    const order = vi.fn(() => ['a:news', 'b:news']);
+    const record = vi.fn();
+    const failover = vi.fn();
+    const selection: DetailSelection = { order, record, setIncumbent: () => {}, failover };
+    const first = vi.fn(async (): Promise<DetailResult<NewsFeed>> => ({
+      ok: false, code: 'not-covered', message: 'no',
+    }));
+    const second = vi.fn(async () => ok(1));
+    const { service } = serviceOf(
+      [provider('a:news', first), provider('b:news', second)],
+      { selection },
+    );
+    const result = await service.read('news', query, {});
+    expect(result.ok).toBe(true);
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(record.mock.calls[0]?.[2]).toMatchObject({ outcome: 'error', code: 'not-covered' });
+    expect(record.mock.calls[1]?.[2]).toMatchObject({ outcome: 'ok' });
+    expect(failover).not.toHaveBeenCalled();
+  });
+
+  test('unavailable 进样本但不发 failover', async () => {
+    const order = vi.fn(() => ['a:news', 'b:news']);
+    const record = vi.fn();
+    const failover = vi.fn();
+    const selection: DetailSelection = { order, record, setIncumbent: () => {}, failover };
+    const first = vi.fn(async (): Promise<DetailResult<NewsFeed>> => ({
+      ok: false, code: 'unavailable', message: 'key', retryable: true,
+    }));
+    const second = vi.fn(async () => ok(1));
+    const { service } = serviceOf(
+      [provider('a:news', first), provider('b:news', second)],
+      { selection },
+    );
+    const result = await service.read('news', query, {});
+    expect(result.ok).toBe(true);
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(record.mock.calls[0]?.[2]).toMatchObject({ outcome: 'error', code: 'unavailable' });
+    expect(record.mock.calls[1]?.[2]).toMatchObject({ outcome: 'ok' });
+    expect(failover).not.toHaveBeenCalled();
+  });
+
+  test('upstream-error 仍记账，并从失败源发 failover', async () => {
+    const order = vi.fn(() => ['a:news', 'b:news']);
+    const record = vi.fn();
+    const failover = vi.fn();
+    const selection: DetailSelection = { order, record, setIncumbent: () => {}, failover };
+    const first = vi.fn(async (): Promise<DetailResult<NewsFeed>> => ({
+      ok: false, code: 'upstream-error', message: 'boom', retryable: true,
+    }));
+    const second = vi.fn(async () => ok(1));
+    const { service } = serviceOf(
+      [provider('a:news', first), provider('b:news', second)],
+      { selection },
+    );
+    const result = await service.read('news', query, {});
+    expect(result.ok).toBe(true);
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(record.mock.calls[0]?.[2]).toMatchObject({ outcome: 'error', code: 'upstream-error' });
+    expect(failover).toHaveBeenCalledWith(
+      expect.stringContaining('detail:news'),
+      'a:news',
+      'b:news',
+      'upstream-error',
+    );
+  });
+
   test('缓存命中不记账', async () => {
     const record = vi.fn();
     const selection: DetailSelection = {

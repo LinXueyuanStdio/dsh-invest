@@ -104,6 +104,18 @@ export interface SceneBinding {
 }
 
 /**
+ * 这些失败只说明「这组参数不归这个候选」或「凭据没配」，不是候选的质量。
+ *
+ * 它们仍算一次尝试（推进 `lastAttemptAt`），但不进打分窗口，也不触发熔断。
+ */
+export const NEUTRAL_SCENE_CODES = ['not-covered', 'bad-args', 'unavailable'] as const;
+
+/** 这个失败码是否只表示「不覆盖 / 参数不对 / 未配置」。 */
+export function isNeutralSceneCode(code: string | undefined): boolean {
+  return code !== undefined && (NEUTRAL_SCENE_CODES as readonly string[]).includes(code);
+}
+
+/**
  * 一条尝试样本。
  *
  * `outcome` 只有三种：成功、失败、载荷不合格。超时是 `error`；用户取消不记账
@@ -119,7 +131,7 @@ export interface SceneSample {
   readonly outcome: 'ok' | 'error' | 'malformed';
   /** 这次返回的是 last-good。 */
   readonly stale?: true;
-  /** 失败原因（诊断用）；成功时省略。 */
+  /** 失败原因（诊断用）；成功时省略。属于 {@link NEUTRAL_SCENE_CODES} 时不算质量。 */
   readonly code?: string;
 }
 

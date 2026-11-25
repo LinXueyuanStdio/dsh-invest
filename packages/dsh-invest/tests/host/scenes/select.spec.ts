@@ -71,6 +71,20 @@ describe('select', () => {
     expect(decision?.reason).toBe('probe-cold');
   });
 
+  it('not-covered 只更新最近尝试，不让冷探测每拍重试', () => {
+    const now = 10 * MINUTE;
+    const decision = select(
+      [
+        // a 刚被试过 10s，但只是「不覆盖」：不该再作为冷启动目标。
+        cand('a', 1, [{ at: now - 10 * SECOND, ms: 100, outcome: 'error', code: 'not-covered' }]),
+        cand('b', 2, [ok(now - MINUTE), ok(now - 2 * MINUTE), ok(now - 3 * MINUTE)]),
+      ],
+      ctx(now),
+    );
+    expect(decision?.source).toBe('b');
+    expect(decision?.reason).toBe('max-utility');
+  });
+
   it('同一候选的两次冷探测至少间隔 30s', () => {
     const now = 10 * MINUTE;
     const decision = select(
