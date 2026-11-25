@@ -69,20 +69,23 @@ it('writes link/agent at create and lists the persisted summaries', async () => 
   expect(await service.inspect('es_1')).toEqual({ title: '执行会话 · binance/perp · paper', status: 'running', strategyId: 'p1', sessionId: 'agent-1', startedAt: 1, mode: 'paper', riskRuleId: 'human-approval' });
 });
 
-it('links any state and only unlinks stopped sessions', async () => {
+it('links running sessions and refuses duplicate or terminated link/unlink', async () => {
   const service = rig([]);
   await service.create(headerOf(), { agentSessionId: 'agent-1' });
-  expect(await service.unlink('es_1')).toBe(false);
+  expect(await service.link('es_1', 'agent-1')).toBe(false);
   expect(await service.link('es_1', 'agent-2')).toBe(true);
+  expect(await service.listAgents('es_1')).toEqual(['agent-1', 'agent-2']);
+  expect(await service.unlink('es_1', 'agent-2')).toBe(true);
   expect(await service.stop('es_1')).toBe(true);
-  expect(await service.unlink('es_1')).toBe(true);
+  expect(await service.unlink('es_1')).toBe(false);
+  expect(await service.link('es_1', 'agent-3')).toBe(false);
   const handle = (await service.open('es_1'))!;
   const events: EventOf[] = [];
   for await (const event of handle.events()) events.push(event);
   expect(events.filter((event) => event.type.startsWith('link/')).map((event) => [event.type, event.data])).toEqual([
     ['link/agent', { sessionId: 'agent-1' }],
     ['link/agent', { sessionId: 'agent-2' }],
-    ['link/unlinked', { reason: 'user' }],
+    ['link/unlinked', { sessionId: 'agent-2', reason: 'user' }],
   ]);
   await service.close('es_1');
 });
