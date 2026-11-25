@@ -1,0 +1,217 @@
+/**
+ * agent 订阅端口：一条订阅 = broker 里一条引用，帧折成一次投递。
+ *
+ * 这些行为失败时都很安静：close 没真停上游、外来 close 停掉了别人的订阅、投递乱序、
+ * 投递失败把整条链带走。用例把手动 sink 与投递回调的记录直接钉死。
+ * @module tests/host/trading/session-subscriptions
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { MuxBroker } from '../../../src/host/mux/broker.ts';
+import type { MuxOpenRequest } from '../../../src/host/mux/server.ts';
+import { createMuxSessionSubscriptions, type MuxSubscriptionDelivery } from '../../../src/host/mux/session-subscriptions.ts';
+import { flush } from './helpers/executor-session.ts';
+
+const KEY = { venue: 'binance', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m' };
+
+/** 替身 broker：记下每条请求与每个 stop。 */
+function fakeBroker(): {
+  broker: Pick<MuxBroker, 'subscribe'>;
+  requests: MuxOpenRequest[];
+  stops: string[];
+} {
+  const requests: MuxOpenRequest[] = [];
+  const stops: string[] = [];
+  return {
+    requests,
+    stops,
+    broker: {
+      async subscribe(request) {
+        requests.push(request);
+        return { stop: () => { stops.push(request.kind); } };
+      },
+    },
+  };
+}
+
+function portOf(options: {
+  broker: Pick<MuxBroker, 'subscribe'>;
+  workshop?: (agentSessionId: string) => string | undefined | Promise<string | undefined>;
+  deliver?: (input: MuxSubscriptionDelivery) => Promise<{ messageId?: string; agentSeq?: number }>;
+  warn?: (message: string) => void;
+}) {
+  return createMuxSessionSubscriptions({
+    broker: options.broker,
+    workspaceOf: options.workshop ?? (() => 'ws'),
+    deliver: options.deliver ?? (async () => ({ messageId: 'msg_1', agentSeq: 1 })),
+    ...(options.warn === undefined ? {} : { warn: options.warn }),
+  });
+}
+
+describe('open/close 与 broker 的对应', () => {
+  it('opens one mux subscription and stops it on close', async () => {
+    const fake = fakeBroker();
+    const port = portOf({ broker: fake.broker });
+
+    const { subscriptionId } = await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+
+    expect(subscriptionId).toBe('sub_1');
+    expect(fake.requests).toHaveLength(1);
+    expect(fake.requests[0]).toMatchObject({ kind: 'bars', key: KEY, sessionId: 's1' });
+    expect(fake.requests[0]!.signal.aborted).toBe(false);
+
+    expect(await port.close({ agentSessionId: 's1', subscriptionId })).toBe(true);
+    expect(fake.stops).toEqual(['bars']);
+    expect(fake.requests[0]!.signal.aborted).toBe(true);
+
+    // 幂等：第二次 close 不再碰上游。
+    expect(await port.close({ agentSessionId: 's1', subscriptionId })).toBe(false);
+    expect(fake.stops).toEqual(['bars']);
+  });
+
+  it('closes foreign or unknown ids without touching the subscription', async () => {
+    const fake = fakeBroker();
+    const delivered: MuxSubscriptionDelivery[] = [];
+    const port = portOf({ broker: fake.broker, deliver: async (input) => { delivered.push(input); return {}; } });
+    const { subscriptionId } = await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+
+    expect(await port.close({ agentSessionId: 's2', subscriptionId })).toBe(false);
+    expect(await port.close({ agentSessionId: 's1', subscriptionId: 'sub_404' })).toBe(false);
+    expect(fake.stops).toEqual([]);
+    expect(fake.requests[0]!.signal.aborted).toBe(false);
+
+    // 外来 close 之后这条订阅仍然属于 s1，且还能投递。
+    fake.requests[0]!.sink.push({ n: 1 });
+    await flush();
+    expect(delivered.map((entry) => entry.subscriptionId)).toEqual([subscriptionId]);
+    expect(await port.close({ agentSessionId: 's1', subscriptionId })).toBe(true);
+  });
+
+  it('mints distinct ids and keeps the other subscription alive', async () => {
+    const fake = fakeBroker();
+    const port = portOf({ broker: fake.broker });
+    const first = await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    const second = await port.open({ agentSessionId: 's1', kind: 'ticker', key: KEY });
+
+    expect([first.subscriptionId, second.subscriptionId]).toEqual(['sub_1', 'sub_2']);
+    expect(await port.close({ agentSessionId: 's1', subscriptionId: first.subscriptionId })).toBe(true);
+    expect(fake.stops).toEqual(['bars']);
+    expect(fake.requests[1]!.signal.aborted).toBe(false);
+    expect(await port.close({ agentSessionId: 's1', subscriptionId: second.subscriptionId })).toBe(true);
+    expect(fake.stops).toEqual(['bars', 'ticker']);
+  });
+});
+
+describe('拒绝的 open', () => {
+  it('rejects unknown kind before touching the broker', async () => {
+    const fake = fakeBroker();
+    const port = portOf({ broker: fake.broker });
+
+    await expect(port.open({ agentSessionId: 's1', kind: 'not-a-kind', key: KEY }))
+      .rejects.toMatchObject({ code: 'unsupported' });
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('fails closed when the agent session has no workspace', async () => {
+    const fake = fakeBroker();
+    const missing = portOf({ broker: fake.broker, workshop: () => undefined });
+    const throwing = portOf({ broker: fake.broker, workshop: () => { throw new Error('no session'); } });
+
+    await expect(missing.open({ agentSessionId: 's1', kind: 'bars', key: KEY }))
+      .rejects.toMatchObject({ code: 'forbidden' });
+    await expect(throwing.open({ agentSessionId: 's1', kind: 'bars', key: KEY }))
+      .rejects.toMatchObject({ code: 'forbidden' });
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('does not leak the id when the broker refuses to open', async () => {
+    const port = portOf({
+      broker: { subscribe: async () => { throw Object.assign(new Error('上游不可用'), { code: 'internal' }); } },
+    });
+
+    await expect(port.open({ agentSessionId: 's1', kind: 'bars', key: KEY })).rejects.toMatchObject({ code: 'internal' });
+    expect(await port.close({ agentSessionId: 's1', subscriptionId: 'sub_1' })).toBe(false);
+  });
+});
+
+describe('sink → deliver', () => {
+  it('delivers payloads in arrival order and passes meta', async () => {
+    const fake = fakeBroker();
+    const delivered: MuxSubscriptionDelivery[] = [];
+    const port = portOf({ broker: fake.broker, deliver: async (input) => { delivered.push(input); return { messageId: 'msg_1' }; } });
+    await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    const sink = fake.requests[0]!.sink;
+
+    expect(sink.push({ n: 1 })).toBe(true);
+    sink.push({ n: 2 }, { asOf: 7, stale: true });
+    await flush();
+
+    expect(delivered.map((entry) => entry.payload)).toEqual([{ n: 1 }, { n: 2 }]);
+    expect(delivered[1]!.meta).toEqual({ asOf: 7, stale: true });
+    expect(delivered[0]!.meta).toBeUndefined();
+    expect(delivered[0]).toMatchObject({ agentSessionId: 's1', subscriptionId: 'sub_1', kind: 'bars', key: KEY });
+  });
+
+  it('keeps order when a delivery is slower than the frames behind it', async () => {
+    const fake = fakeBroker();
+    const delivered: unknown[] = [];
+    let release: (() => void) | undefined;
+    const port = portOf({
+      broker: fake.broker,
+      deliver: async (input) => {
+        delivered.push(input.payload);
+        if (delivered.length === 1) await new Promise<void>((resolve) => { release = resolve; });
+        return {};
+      },
+    });
+    await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    const sink = fake.requests[0]!.sink;
+
+    sink.push({ n: 1 });
+    sink.push({ n: 2 });
+    sink.push({ n: 3 });
+    await flush();
+    expect(delivered).toEqual([{ n: 1 }]);
+
+    release!();
+    await flush();
+    expect(delivered).toEqual([{ n: 1 }, { n: 2 }, { n: 3 }]);
+  });
+
+  it('reports a rejected delivery and keeps the later frames', async () => {
+    const fake = fakeBroker();
+    const delivered: MuxSubscriptionDelivery[] = [];
+    const warns: string[] = [];
+    const port = portOf({
+      broker: fake.broker,
+      warn: (message) => { warns.push(message); },
+      deliver: async (input) => {
+        if ((input.payload as { n: number }).n === 1) throw new Error('agent 离线');
+        delivered.push(input);
+        return {};
+      },
+    });
+    await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    const sink = fake.requests[0]!.sink;
+
+    expect(sink.push({ n: 1 })).toBe(true);
+    expect(sink.push({ n: 2 })).toBe(true);
+    await flush();
+
+    expect(delivered.map((entry) => entry.payload)).toEqual([{ n: 2 }]);
+    expect(warns.some((message) => message.includes('deliver-failed'))).toBe(true);
+  });
+
+  it('stops delivering after close', async () => {
+    const fake = fakeBroker();
+    const delivered: unknown[] = [];
+    const port = portOf({ broker: fake.broker, deliver: async (input) => { delivered.push(input.payload); return {}; } });
+    const { subscriptionId } = await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    const sink = fake.requests[0]!.sink;
+
+    await port.close({ agentSessionId: 's1', subscriptionId });
+    expect(sink.push({ n: 1 })).toBe(false);
+    await flush();
+    expect(delivered).toEqual([]);
+  });
+});
