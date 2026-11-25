@@ -21,6 +21,14 @@ const ev = (seq: number, type: ExecutorEventV2['type'], data: unknown = {}): Exe
   data,
 });
 
+const call = (seq: number, target: unknown): ExecutorEventV2 => ev(seq, 'action/call', {
+  actionId: `a${seq}`, name: 'order.place', actor: 'human', args: {}, target,
+});
+
+const order = (seq: number, executorId: string, accountId: string): ExecutorEventV2 => ev(seq, 'order/ack', {
+  clientOrderId: `c${seq}`, status: 'ack', executorId, accountId,
+});
+
 function header(sessionId = 's_1'): ExecutorSessionHeaderV2 {
   return parseExecutorSessionHeaderV2({
     v: 2,
@@ -214,6 +222,56 @@ test('rejects a payload the v2 guard refuses', async () => {
   await handle.close();
 });
 
+test('session/recovered only appends while running', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await expect(handle.append([ev(1, 'session/recovered', { previousOwner: 'host:old', gapMs: 0 })])).rejects
+    .toMatchObject({ code: 'invalid-transition' });
+  await handle.append([ev(1, 'session/created', { by: 'human:lxy' }), ev(2, 'session/started', { by: 'human:lxy' })]);
+  await handle.append([ev(3, 'session/recovered', { previousOwner: 'host:old', gapMs: 0 })]);
+  expect(handle.state).toBe('running');
+  expect(handle.lastSeq).toBe(3);
+  await handle.append([ev(4, 'session/stopped', { reason: 'operator' })]);
+  await expect(handle.append([ev(5, 'session/recovered', { previousOwner: 'host:old', gapMs: 0 })])).rejects
+    .toMatchObject({ code: 'invalid-transition' });
+  expect(handle.lastSeq).toBe(4);
+  await handle.close();
+});
+
+test('rejects foreign executor and account targets before persisting', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await handle.append([ev(1, 'session/created', { by: 'human:lxy' }), ev(2, 'session/started', { by: 'human:lxy' })]);
+
+  await expect(handle.append([call(3, { kind: 'executor', executorId: 'missing', accountId: 'acc-1' })])).rejects
+    .toMatchObject({ code: 'foreign-target' });
+  await expect(handle.append([call(3, { kind: 'executor', executorId: 'paper:binance:spot', accountId: 'other' })])).rejects
+    .toMatchObject({ code: 'foreign-target' });
+  await expect(handle.append([order(3, 'missing', 'acc-1')])).rejects.toMatchObject({ code: 'foreign-target' });
+  await expect(handle.append([order(3, 'paper:binance:spot', 'other')])).rejects.toMatchObject({
+    code: 'foreign-target',
+  });
+  await expect(handle.append([ev(3, 'reconcile/finished', { driftCount: 0, unresolvedCount: 0, accountId: 'other' })])).rejects
+    .toMatchObject({ code: 'foreign-target' });
+
+  expect(handle.lastSeq).toBe(2);
+  expect(await persistence.read('s_1')).toHaveLength(2);
+  await handle.close();
+});
+
+test('accepts compose targets and targets declared in header.accounts', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await handle.append([ev(1, 'session/created', { by: 'human:lxy' }), ev(2, 'session/started', { by: 'human:lxy' })]);
+  await handle.append([call(3, { kind: 'compose' })]);
+  await handle.append([call(4, { kind: 'executor', executorId: 'paper:binance:spot', accountId: 'acc-1' })]);
+  await handle.append([order(5, 'paper:binance:spot', 'acc-1')]);
+  await handle.append([ev(6, 'reconcile/finished', { driftCount: 0, unresolvedCount: 0, accountId: 'acc-1' })]);
+  expect(handle.lastSeq).toBe(6);
+  expect(await persistence.read('s_1')).toHaveLength(6);
+  await handle.close();
+});
+
 test('rejects an illegal transition without persisting or moving the state', async () => {
   const persistence = memoryPersistenceV2();
   const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
@@ -230,29 +288,33 @@ test('rejects an illegal transition without persisting or moving the state', asy
 test('stopped is terminal except for title/title', async () => {
   const persistence = memoryPersistenceV2();
   const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
-  await handle.append([ev(1, 'session/created', { by: 'human:lxy' })]);
-  await handle.append([ev(2, 'session/stopped', { reason: 'operator' })]);
-  await expect(handle.append([ev(3, 'log/repaired', { truncatedToSeq: 2 })])).rejects.toMatchObject({
+  await handle.append([ev(1, 'session/created', { by: 'human:lxy' }), ev(2, 'session/started', { by: 'human:lxy' })]);
+  await handle.append([ev(3, 'session/stopped', { reason: 'operator' })]);
+  await expect(handle.append([ev(4, 'log/repaired', { truncatedToSeq: 3 })])).rejects.toMatchObject({
     code: 'invalid-transition',
   });
-  expect(handle.lastSeq).toBe(2);
-  await handle.append([ev(3, 'title/title', { title: 'BTC paper run' })]);
-  expect(handle.state).toBe('stopped');
   expect(handle.lastSeq).toBe(3);
+  await handle.append([ev(4, 'title/title', { title: 'BTC paper run' })]);
+  expect(handle.state).toBe('stopped');
+  expect(handle.lastSeq).toBe(4);
   await handle.close();
 });
 
 test('failed is terminal except for title/title', async () => {
   const persistence = memoryPersistenceV2();
   const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
-  await handle.append([ev(1, 'session/failed', { code: 'clock-crash' })]);
+  await handle.append([
+    ev(1, 'session/created', { by: 'human:lxy' }),
+    ev(2, 'session/started', { by: 'human:lxy' }),
+    ev(3, 'session/failed', { code: 'clock-crash' }),
+  ]);
   expect(handle.state).toBe('failed');
-  await expect(handle.append([ev(2, 'cycle/start', { cycleId: 'c1', stimulus: {} })])).rejects.toMatchObject({
+  await expect(handle.append([ev(4, 'cycle/start', { cycleId: 'c1', stimulus: {} })])).rejects.toMatchObject({
     code: 'invalid-transition',
   });
-  await handle.append([ev(2, 'title/title', { title: 'halted' })]);
+  await handle.append([ev(4, 'title/title', { title: 'halted' })]);
   expect(handle.state).toBe('failed');
-  expect(await persistence.read('s_1')).toHaveLength(2);
+  expect(await persistence.read('s_1')).toHaveLength(4);
   await handle.close();
 });
 
@@ -261,8 +323,9 @@ test('a batch that stops midway rejects a later non-title event as a whole', asy
   const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
   await expect(handle.append([
     ev(1, 'session/created', { by: 'human:lxy' }),
-    ev(2, 'session/stopped', { reason: 'operator' }),
-    ev(3, 'log/repaired', { truncatedToSeq: 1 }),
+    ev(2, 'session/started', { by: 'human:lxy' }),
+    ev(3, 'session/stopped', { reason: 'operator' }),
+    ev(4, 'log/repaired', { truncatedToSeq: 1 }),
   ])).rejects.toMatchObject({ code: 'invalid-transition' });
   expect(handle.state).toBe('created');
   expect(handle.lastSeq).toBe(0);

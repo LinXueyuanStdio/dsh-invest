@@ -57,6 +57,46 @@ function readSequence(events: readonly ExecutorEventV2[]): void {
   }
 }
 
+function isPlain(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function foreign(id: string): SessionLifecycleError {
+  return new SessionLifecycleError('foreign-target', id);
+}
+
+/** 目标校验在信封之后：guard 已保证 target 形状，这里只判归属。 */
+function validateTargets(header: ExecutorSessionHeaderV2, event: ExecutorEventV2): void {
+  if (!isPlain(event.data)) return;
+  const data = event.data;
+  const target = data['target'];
+  if (isPlain(target) && target['kind'] === 'executor') {
+    const executorId = target['executorId'];
+    const accountId = target['accountId'];
+    if (typeof executorId !== 'string' || typeof accountId !== 'string') {
+      throw new SessionLifecycleError(
+        'invalid-target',
+        `seq ${String(event.seq)} executor target needs executorId and accountId`,
+      );
+    }
+    const matched = header.accounts.some((entry) =>
+      entry.executorId === executorId && entry.accountId === accountId);
+    if (!matched) throw foreign(`${executorId}/${accountId}`);
+  }
+  if (typeof data['executorId'] === 'string') {
+    const entry = header.accounts.find((candidate) => candidate.executorId === data['executorId']);
+    if (entry === undefined) throw foreign(data['executorId']);
+    if (typeof data['accountId'] === 'string' && entry.accountId !== data['accountId']) {
+      throw foreign(`${data['executorId']}/${data['accountId']}`);
+    }
+  } else if (typeof data['accountId'] === 'string') {
+    const matches = header.accounts.filter((candidate) => candidate.accountId === data['accountId']);
+    if (matches.length !== 1) throw foreign(data['accountId']);
+  }
+}
+
 function makeHandle(state: HandleStateV2): ExecutorSessionHandleV2 {
   let queue: Promise<void> = Promise.resolve();
   let closing: Promise<void> | undefined;
@@ -71,8 +111,9 @@ function makeHandle(state: HandleStateV2): ExecutorSessionHandleV2 {
       const run = async (): Promise<void> => {
         if (state.closed) throw new SessionLifecycleError('closed', state.writer.sessionId);
         sequence(events, state.lastSeq);
-        // 信封/payload 失败原样冒泡（SessionFormatError）；本包只把状态与持久化错误翻成生命周期错误。
+        // 信封/payload 失败原样冒泡（SessionFormatError）；本包只把目标、状态与持久化错误翻成生命周期错误。
         for (const event of events) assertExecutorV2Event(event);
+        for (const event of events) validateTargets(state.writer.header, event);
         const nextState = advanceExecutorSessionStateV2(state.state, events);
         try {
           await state.writer.append(events);
