@@ -92,6 +92,8 @@ const POLYGON_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-polygon');
 const TWELVEDATA_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-twelvedata');
 // 美股分钟线:Alpaca(需 APCA_API_KEY_ID / APCA_API_SECRET_KEY;没配时故事自己跳过)。
 const ALPACA_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-alpaca');
+// 美股分钟线:Tiingo(需 TIINGO_API_KEY;没配时故事自己跳过)。
+const TIINGO_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tiingo');
 const COINDESK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-coindesk');
 const THEBLOCK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-theblock');
 const COINGECKO_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-coingecko');
@@ -415,6 +417,7 @@ async function main() {
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-polymarket'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-fmp'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-longbridge'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-tiingo'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-alpaca'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-twelvedata'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-polygon'], { env });
@@ -457,6 +460,7 @@ async function main() {
     run(DSH, ['plugin', '--profile', 'web', 'add', POLYGON_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', TWELVEDATA_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', ALPACA_DIR], { env });
+    run(DSH, ['plugin', '--profile', 'web', 'add', TIINGO_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', COINDESK_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', THEBLOCK_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', COINGECKO_DIR], { env });

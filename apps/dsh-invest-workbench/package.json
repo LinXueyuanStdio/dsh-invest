@@ -86,6 +86,7 @@
     "dsh-invest-provider-polygon": "workspace:^",
     "dsh-invest-provider-twelvedata": "workspace:^",
     "dsh-invest-provider-alpaca": "workspace:^",
+    "dsh-invest-provider-tiingo": "workspace:^",
     "dsh-invest-watchlist": "workspace:^"
   }
 }
