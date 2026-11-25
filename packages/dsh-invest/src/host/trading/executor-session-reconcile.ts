@@ -106,6 +106,8 @@ export async function reconcileExecutorSession(options: ExecutorSessionReconcile
   let drift = 0;
   let resolved = 0;
   let failed = 0;
+  /** halt 会停掉会话（compose/handle 随之关闭），所以只能等本轮记录都落完再拉。 */
+  let haltRequested = false;
 
   for (const entry of options.handle.header.compose.executors) {
     let opened: OpenedExecution;
@@ -195,10 +197,10 @@ export async function reconcileExecutorSession(options: ExecutorSessionReconcile
 
     const plan = planReconcile(options.policy?.id, options.policy?.config);
     /*
-     * `halt` 先拉总闸再写差异：顺序反过来的话，读到 drift 的人可能在总闸落下之前
-     * 又开了一仓。总闸只对**新开仓**生效，已有持仓不受影响。
+     * halt 留到本轮 append 全部落完后再拉：停会话会关闭 compose/handle，
+     * 先拉的话 drift/assigned/finished 就成了「停后写入」。
      */
-    if (plan.halt) await options.halt?.(options.handle.id);
+    if (plan.halt) haltRequested = true;
     drift += 1;
     await options.append({
       type: 'reconcile/drift',
@@ -251,5 +253,6 @@ export async function reconcileExecutorSession(options: ExecutorSessionReconcile
     await finish(diffs.length);
   }
 
+  if (haltRequested) await options.halt?.(options.handle.id);
   return { checked, drift, resolved, failed };
 }
