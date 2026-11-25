@@ -130,6 +130,23 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
   };
   const terminal = (status: ExecutorSessionState): boolean => status === 'stopped' || status === 'failed';
   /**
+   * 每条会话一条 link/unlink 串行链。stop 要等它排空再写终态；link/unlink 在链内
+   * 复查 stoppingIds —— 否则 stopped 与 link 的 append 会按各自时序交错。
+   */
+  const linkChains = new Map<string, Promise<void>>();
+  /** 已开始的 stop：在任何 await 之前同步置位，在途与新来的 link/unlink 都让路。 */
+  const stoppingIds = new Set<string>();
+  const serialized = <T>(executorSessionId: string, work: () => Promise<T>): Promise<T> => {
+    const previous = linkChains.get(executorSessionId) ?? Promise.resolve();
+    const run = previous.then(() => work());
+    const tail = run.then(() => undefined, () => undefined);
+    linkChains.set(executorSessionId, tail);
+    void tail.then(() => {
+      if (linkChains.get(executorSessionId) === tail) linkChains.delete(executorSessionId);
+    });
+    return run;
+  };
+  /**
    * 首帧账户/持仓快照：新会话没有旧 journal 可迁移，KPI 与持仓页只能从事件流来。
    * 执行器不提供 snapshot 时跳过（不编造 0 权益）。
    */
@@ -344,21 +361,29 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       if (handle === undefined) return false;
       // failed 也是终态：不再改写已结束的日志。
       if (handle.state === 'stopped' || handle.state === 'failed') return false;
+      // 必须在第一个 await 之前置位：之后开始的 link/unlink 立即返回 false。
+      stoppingIds.add(executorSessionId);
       const run = (async () => {
-        // 先停 loop 与行情订阅（release 触发 onDetach），在途写入都落在 stopped 之前。
-        await runtime.release(executorSessionId);
-        // stopped 之后不能再写 link 事件：还开着的 link 必须在它之前一次性关掉。
-        const open = await linkStateOf(executorSessionId);
-        if (open !== undefined && open.agents.length > 0) {
-          await appendEvent(handle, { type: 'link/unlinked', data: { reason: 'stopped' } });
+        try {
+          // 等在途 link/unlink 结算，否则 stopped 会排在它们前面、link 落在终态之后。
+          await (linkChains.get(executorSessionId) ?? Promise.resolve()).catch(() => undefined);
+          // 先停 loop 与行情订阅（release 触发 onDetach），在途写入都落在 stopped 之前。
+          await runtime.release(executorSessionId);
+          // stopped 之后不能再写 link 事件：还开着的 link 必须在它之前一次性关掉。
+          const open = await linkStateOf(executorSessionId);
+          if (open !== undefined && open.agents.length > 0) {
+            await appendEvent(handle, { type: 'link/unlinked', data: { reason: 'stopped' } });
+          }
+          await appendEvent(handle, { type: 'session/stopped', data: { reason: 'user' } });
+          await composes.get(executorSessionId)?.close().catch(() => undefined);
+          composes.delete(executorSessionId);
+          for (const entry of handle.header.compose.executors) options.registry.release(entry.executorId);
+          handles.delete(executorSessionId);
+          await handle.close();
+          return true;
+        } finally {
+          stoppingIds.delete(executorSessionId);
         }
-        await appendEvent(handle, { type: 'session/stopped', data: { reason: 'user' } });
-        await composes.get(executorSessionId)?.close().catch(() => undefined);
-        composes.delete(executorSessionId);
-        for (const entry of handle.header.compose.executors) options.registry.release(entry.executorId);
-        handles.delete(executorSessionId);
-        await handle.close();
-        return true;
       })();
       stopping.set(executorSessionId, run);
       try { return await run; } finally { stopping.delete(executorSessionId); }
@@ -375,10 +400,11 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     },
     async dispose() {
       // 先冻结新 open：清空 handles 之后 service.open 仍可能把会话重新加载回来，
-      // 所以用 opening/stopping 里的在途任务一起等；重挂时最怕旧实例还握着 session.lock。
-      const ids = new Set([...handles.keys(), ...composes.keys(), ...opening.keys(), ...stopping.keys()]);
+      // 所以用 opening/stopping/link 链里的在途任务一起等；重挂时最怕旧实例还握着 session.lock。
+      const ids = new Set([...handles.keys(), ...composes.keys(), ...opening.keys(), ...stopping.keys(), ...linkChains.keys()]);
       await Promise.allSettled([...opening.values()]);
       await Promise.allSettled([...stopping.values()]);
+      await Promise.allSettled([...linkChains.values()]);
       await Promise.allSettled([...ids].map(async (id) => {
         await service.close(id).catch(() => undefined);
         await composes.get(id)?.close().catch(() => undefined);
@@ -387,6 +413,8 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       handles.clear();
       opening.clear();
       stopping.clear();
+      linkChains.clear();
+      stoppingIds.clear();
       inspected.clear();
     },
     activeIds() {
@@ -413,34 +441,45 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       });
     },
     async link(executorSessionId, agentSessionId) {
-      if (agentSessionId === '') return false;
-      const current = await linkStateOf(executorSessionId);
-      if (current === undefined || terminal(current.status)) return false;
-      // 已打开的 agent 不重复写 link/agent：N 个会话各自一行，没有覆盖语义。
-      if (current.agents.includes(agentSessionId)) return false;
-      const handle = await service.open(executorSessionId);
-      if (handle === undefined) return false;
-      // open 可能落在一次并发 stop 之后：按打开后的 handle 与日志再判一次。
-      const latest = await linkStateOf(executorSessionId);
-      if (latest === undefined || terminal(latest.status) || terminal(handle.state)) return false;
-      if (latest.agents.includes(agentSessionId)) return false;
-      await appendEvent(handle, { type: 'link/agent', data: { sessionId: agentSessionId } });
-      return true;
+      if (agentSessionId === '' || stoppingIds.has(executorSessionId)) return false;
+      return serialized(executorSessionId, async () => {
+        if (stoppingIds.has(executorSessionId)) return false;
+        const current = await linkStateOf(executorSessionId);
+        if (current === undefined || terminal(current.status)) return false;
+        // 已打开的 agent 不重复写 link/agent：N 个会话各自一行，没有覆盖语义。
+        if (current.agents.includes(agentSessionId)) return false;
+        const handle = await service.open(executorSessionId);
+        if (handle === undefined) return false;
+        // open 期间可能刚好开始一次 stop：让路，不写终态之后的 link。
+        if (stoppingIds.has(executorSessionId)) return false;
+        const latest = await linkStateOf(executorSessionId);
+        if (latest === undefined || terminal(latest.status) || terminal(handle.state)) return false;
+        if (latest.agents.includes(agentSessionId)) return false;
+        if (stoppingIds.has(executorSessionId)) return false;
+        await appendEvent(handle, { type: 'link/agent', data: { sessionId: agentSessionId } });
+        return true;
+      });
     },
     async unlink(executorSessionId, agentSessionId) {
-      const current = await linkStateOf(executorSessionId);
-      if (current === undefined || terminal(current.status)) return false;
-      if (agentSessionId === undefined ? current.agents.length === 0 : !current.agents.includes(agentSessionId)) return false;
-      const handle = await service.open(executorSessionId);
-      if (handle === undefined) return false;
-      const latest = await linkStateOf(executorSessionId);
-      if (latest === undefined || terminal(latest.status) || terminal(handle.state)) return false;
-      if (agentSessionId === undefined ? latest.agents.length === 0 : !latest.agents.includes(agentSessionId)) return false;
-      await appendEvent(handle, {
-        type: 'link/unlinked',
-        data: { ...(agentSessionId === undefined ? {} : { sessionId: agentSessionId }), reason: 'user' },
+      if (stoppingIds.has(executorSessionId)) return false;
+      return serialized(executorSessionId, async () => {
+        if (stoppingIds.has(executorSessionId)) return false;
+        const current = await linkStateOf(executorSessionId);
+        if (current === undefined || terminal(current.status)) return false;
+        if (agentSessionId === undefined ? current.agents.length === 0 : !current.agents.includes(agentSessionId)) return false;
+        const handle = await service.open(executorSessionId);
+        if (handle === undefined) return false;
+        if (stoppingIds.has(executorSessionId)) return false;
+        const latest = await linkStateOf(executorSessionId);
+        if (latest === undefined || terminal(latest.status) || terminal(handle.state)) return false;
+        if (agentSessionId === undefined ? latest.agents.length === 0 : !latest.agents.includes(agentSessionId)) return false;
+        if (stoppingIds.has(executorSessionId)) return false;
+        await appendEvent(handle, {
+          type: 'link/unlinked',
+          data: { ...(agentSessionId === undefined ? {} : { sessionId: agentSessionId }), reason: 'user' },
+        });
+        return true;
       });
-      return true;
     },
     async listAgents(executorSessionId) {
       const current = await linkStateOf(executorSessionId);
