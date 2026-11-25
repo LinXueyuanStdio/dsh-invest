@@ -59,7 +59,7 @@
 - [x] 4 Polygon
 - [x] 5 Twelve Data
 - [x] 6 Alpaca
-- [ ] 7 Tiingo
+- [x] 7 Tiingo
 - [ ] 8 Futu
 
 ## Review Focus（跨 plan）
