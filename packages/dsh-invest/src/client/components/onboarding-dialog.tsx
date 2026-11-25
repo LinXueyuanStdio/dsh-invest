@@ -5,7 +5,7 @@
  * 写状态由容器（`index.ts` 里的接线）通过 `onStart` 发起；这里不碰宿主服务，
  * 因此可以在 jsdom 里整块渲染。
  *
- * 视觉规则见设计 §5.2.2：宽屏两栏（插画 + 三步导轨 / 表单），窄屏单列；
+ * 视觉规则见设计 §5.2.2 的 2026-11-25 修订：**不再有插画/导轨**，宽档单列表单；
  * 窄档把同一份 DOM 拆成三步分页（市场 → 目标 → 开始），正文区上下滚动，
  * 底部主操作固定。宽窄由容器查询分档，不用 JS 量宽度。
  *
@@ -27,7 +27,6 @@ import {
   type OnboardingMarket,
 } from '../../shared/onboarding.ts';
 import type { Translate } from '../i18n.ts';
-import { OnboardingArt } from './onboarding-art.tsx';
 
 /** 引导表单的入参（弹窗与整页共用）。 */
 export interface OnboardingFormProps {
@@ -39,9 +38,6 @@ export interface OnboardingFormProps {
   readonly workspaceLabel: string;
   readonly workspacePath?: string;
   readonly onStart: (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }) => void;
-  readonly onDismiss: (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }) => void;
-  /** 用户不想答题：直接开一个会话，让 agent 在对话里补问。 */
-  readonly onSkip?: () => void;
   /** 上一次的选择（dismissed 后重开 / 重新引导时恢复）。 */
   readonly initialMarkets?: OnboardingMarket[];
   readonly initialGoal?: OnboardingGoal;
@@ -111,7 +107,6 @@ export function OnboardingForm(props: OnboardingFormProps): ReactElement {
   const fallbackPrompt = props.fallbackPrompt;
   const fallback = fallbackPrompt !== undefined;
   const canStart = markets.length > 0 && !props.busy;
-  const step = markets.length === 0 ? 0 : 1;
   const stepNames = [t('onboarding.steps.markets'), t('onboarding.steps.goal'), t('onboarding.steps.start')] as const;
 
   const toggleMarket = (market: OnboardingMarket): void => {
@@ -331,17 +326,6 @@ export function OnboardingForm(props: OnboardingFormProps): ReactElement {
     className: 'dsh-invest-onboarding-layout',
     'data-page': String(page),
   },
-  createElement('aside', { className: 'dsh-invest-onboarding-hero' },
-    createElement(OnboardingArt),
-    createElement('ol', {
-      className: 'dsh-invest-onboarding-steps',
-      'data-testid': 'onboarding-steps',
-      'aria-hidden': 'true',
-    },
-    createElement('li', { className: step >= 0 ? 'is-current' : '' }, t('onboarding.steps.markets')),
-    createElement('li', { className: step >= 1 ? 'is-current' : '' }, t('onboarding.steps.goal')),
-    createElement('li', { className: canStart ? 'is-current' : '' }, t('onboarding.steps.start'))),
-    createElement('p', { className: 'dsh-invest-onboarding-art-caption' }, t('onboarding.art.caption'))),
   createElement('div', { className: 'dsh-invest-onboarding-pane' },
     createElement('div', { className: 'dsh-invest-onboarding-main', ref: mainRef },
       createElement('section', { className: 'dsh-invest-onboarding-step', 'data-step': '0' },
@@ -371,21 +355,6 @@ export function OnboardingForm(props: OnboardingFormProps): ReactElement {
           markets.length === 0
             ? createElement('span', { className: 'dsh-invest-onboarding-need' }, t('onboarding.needMarket'))
             : null,
-          props.onSkip === undefined
-            ? null
-            : createElement('button', {
-              type: 'button',
-              className: 'dsh-invest-onboarding-link dsh-invest-onboarding-skip',
-              'data-testid': 'onboarding-skip',
-              disabled: props.busy,
-              onClick: props.onSkip,
-            }, t('onboarding.skipQuestionnaire')),
-          createElement('button', {
-            type: 'button',
-            className: 'dsh-invest-onboarding-later',
-            disabled: props.busy,
-            onClick: () => { props.onDismiss({ markets, goal }); },
-          }, t('onboarding.later')),
           pager)))));
 }
 
