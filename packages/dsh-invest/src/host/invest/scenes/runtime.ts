@@ -65,6 +65,8 @@ export interface SceneRuntimeOptions {
   event?(name: string, fields: Readonly<Record<string, string | number | boolean | null>>): void;
   /** `declared` = 只按先验顺序取第一个（部署保险丝）；默认 `auto`。 */
   readonly mode?: SceneSelectionMode;
+  /** 凭据/覆盖检查的上限；卡住的 credentials 服务不能把整次读挂死。默认 2000ms。 */
+  readonly availabilityTimeoutMs?: number;
 }
 
 /** 场景 runtime 面（同时就是 hub 要的场景端口）。 */
@@ -124,6 +126,24 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
    * 不可用的候选**不进选择、不记样本、不触发熔断**；否则“用户没配 Key”会被记成
    * “源坏了”，两次后熔断，补完 Key 还要等冷却。
    */
+  const availabilityTimeoutMs = options.availabilityTimeoutMs ?? 2_000;
+  const TIMED_OUT = Symbol('availability-timeout');
+  const withDeadline = async <T>(task: Promise<T>): Promise<T | typeof TIMED_OUT> => {
+    // 不能让一个卡住的凭据服务把整次读挂死：超时按“这次不可用”处理，下一拍再问。
+    void task.catch(() => undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        task,
+        new Promise<typeof TIMED_OUT>((resolve) => {
+          timer = setTimeout(() => resolve(TIMED_OUT), availabilityTimeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  };
+
   const usableCandidates = async (
     sceneId: string,
     params: unknown,
@@ -135,7 +155,15 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
       let configured = true;
       if (typeof available === 'function') {
         try {
-          configured = (await available()) !== false;
+          const verdict = await withDeadline(Promise.resolve().then(() => available()));
+          configured = verdict !== TIMED_OUT && verdict !== false;
+          if (verdict === TIMED_OUT) {
+            const key = `${sceneId}\u0000timeout\u0000${candidate.source}`;
+            if (!warnedAvailability.has(key)) {
+              warnedAvailability.add(key);
+              options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 可用性检查超时(${availabilityTimeoutMs}ms)`);
+            }
+          }
         } catch (error) {
           const key = `${sceneId}\u0000${candidate.source}`;
           if (!warnedAvailability.has(key)) {
@@ -150,10 +178,19 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
       const supports = candidate.binding.supports;
       if (typeof supports !== 'function') return true;
       try {
-        return (await supports({
+        const verdict = await withDeadline(Promise.resolve().then(() => supports({
           params,
           ...(workspace === undefined ? {} : { workspace }),
-        })) !== false;
+        })));
+        if (verdict === TIMED_OUT) {
+          const key = `${sceneId}\u0000supports-timeout\u0000${candidate.source}`;
+          if (!warnedAvailability.has(key)) {
+            warnedAvailability.add(key);
+            options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 覆盖检查超时(${availabilityTimeoutMs}ms)`);
+          }
+          return false;
+        }
+        return verdict !== false;
       } catch (error) {
         const key = `${sceneId}\u0000supports\u0000${candidate.source}`;
         if (!warnedAvailability.has(key)) {

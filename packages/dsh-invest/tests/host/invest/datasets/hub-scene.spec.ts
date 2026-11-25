@@ -124,6 +124,28 @@ describe('DatasetHub 场景模式', () => {
     hub.dispose();
   });
 
+  it('首拍 unconfigured 不会停掉 source，下一拍成功照常恢复', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    let calls = 0;
+    const read = vi.fn<SceneRead>(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return { ok: false, error: { code: 'unconfigured', message: 'missing token' } };
+      }
+      return { ok: true, data: { v: 1 }, asOf: 0, source: 'sina:global' };
+    });
+    const hub = makeHub(makeScenes(read), makeReader());
+    const { frames, errors, sink } = collector();
+    await hub.subscribe('market:global', {}, undefined, sink);
+    expect(errors[0]).toMatchObject({ code: 'unconfigured' });
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toMatchObject({ source: 'sina:global', data: { v: 1 } });
+    hub.dispose();
+  });
+
   it('刷新走 force，并且不调用 dataset reader 的 invalidate', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
