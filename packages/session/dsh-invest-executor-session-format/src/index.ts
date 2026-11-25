@@ -9,3 +9,5 @@ export * from './payloads-clock.ts';
 export * from './payloads-market.ts';
 export * from './dispatch.ts';
 export * from './v2/dispatch.ts';
+export * from './v2/header.ts';
+export * from './v2/envelope.ts';

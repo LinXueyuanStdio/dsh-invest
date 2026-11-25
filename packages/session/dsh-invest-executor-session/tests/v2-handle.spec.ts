@@ -1,0 +1,390 @@
+import { expect, test } from 'vitest';
+import {
+  parseExecutorSessionHeaderV2,
+  type ExecutorEventV2,
+  type ExecutorSessionHeaderV2,
+} from 'dsh-invest-executor-session-format';
+import {
+  PersistenceError,
+  type ExecutorSessionPersistenceV2,
+  type ExecutorSessionSummaryV2,
+  type ExecutorSessionWriterV2,
+} from 'dsh-invest-executor-session-persistence';
+import { sampleHeader } from 'dsh-invest-executor-session-persistence/testing';
+import { createExecutorSessionV2, openExecutorSessionV2 } from '../src/v2.ts';
+
+const ev = (seq: number, type: ExecutorEventV2['type'], data: unknown = {}): ExecutorEventV2 => ({
+  v: 2,
+  seq,
+  at: 1762596180000 + seq,
+  type,
+  data,
+});
+
+function header(sessionId = 's_1'): ExecutorSessionHeaderV2 {
+  return parseExecutorSessionHeaderV2({
+    v: 2,
+    kind: 'header',
+    sessionId,
+    seq: 0,
+    createdAt: 1762596180000,
+    by: 'human:lxy',
+    timezone: 'Asia/Shanghai',
+    restore: 'auto',
+    agents: ['a1'],
+    accounts: [{
+      executorId: 'paper:binance:spot',
+      pluginId: 'binance',
+      kind: 'spot',
+      mode: 'paper',
+      venue: 'binance',
+      accountId: 'acc-1',
+      accountRef: 'vault:binance-paper-01',
+      instruments: ['BTC/USDT'],
+    }],
+    policies: {},
+    generation: 1,
+  });
+}
+
+interface StoredV2 {
+  header: ExecutorSessionHeaderV2;
+  events: ExecutorEventV2[];
+  writerOpen: boolean;
+}
+
+/** 只实现本包用到的 seam；落盘语义与 v1 内存后端同构。 */
+function memoryPersistenceV2(): ExecutorSessionPersistenceV2 {
+  const sessions = new Map<string, StoredV2>();
+
+  const get = (sessionId: string): StoredV2 => {
+    const stored = sessions.get(sessionId);
+    if (stored === undefined) throw new PersistenceError('not-found', sessionId);
+    return stored;
+  };
+
+  const writerFor = (sessionId: string, stored: StoredV2): ExecutorSessionWriterV2 => {
+    let closed = false;
+    return {
+      sessionId,
+      header: stored.header,
+      async append(events) {
+        if (closed) throw new PersistenceError('closed', sessionId);
+        if (events.length === 0) return;
+        const last = stored.events.at(-1)?.seq ?? 0;
+        for (let index = 0; index < events.length; index += 1) {
+          const expected = last + index + 1;
+          if (events[index]!.seq !== expected) {
+            throw new PersistenceError('duplicate', `expected seq ${String(expected)} at index ${String(index)}`);
+          }
+        }
+        for (const event of events) stored.events.push(structuredClone(event));
+      },
+      async flush() {
+        if (closed) throw new PersistenceError('closed', sessionId);
+      },
+      async close() {
+        if (closed) return;
+        closed = true;
+        stored.writerOpen = false;
+      },
+    };
+  };
+
+  return {
+    async create(value) {
+      if (sessions.has(value.sessionId)) throw new PersistenceError('duplicate', value.sessionId);
+      const stored: StoredV2 = { header: structuredClone(value), events: [], writerOpen: true };
+      sessions.set(value.sessionId, stored);
+      return writerFor(value.sessionId, stored);
+    },
+    async open(sessionId) {
+      const stored = get(sessionId);
+      if (stored.writerOpen) throw new PersistenceError('duplicate', sessionId);
+      stored.writerOpen = true;
+      return writerFor(sessionId, stored);
+    },
+    async list() {
+      return [...sessions.entries()]
+        .map(([sessionId, stored]): ExecutorSessionSummaryV2 => ({
+          sessionId,
+          createdAt: stored.header.createdAt,
+          lastSeq: stored.events.at(-1)?.seq ?? 0,
+        }))
+        .sort((left, right) => left.createdAt - right.createdAt || left.sessionId.localeCompare(right.sessionId));
+    },
+    async read(sessionId) {
+      return structuredClone(get(sessionId).events);
+    },
+    async readHeader(sessionId) {
+      return structuredClone(get(sessionId).header);
+    },
+  };
+}
+
+function recording(persistence: ExecutorSessionPersistenceV2): {
+  calls: string[];
+  persistence: ExecutorSessionPersistenceV2;
+} {
+  const calls: string[] = [];
+  const wrap = (writer: ExecutorSessionWriterV2): ExecutorSessionWriterV2 => ({
+    sessionId: writer.sessionId,
+    header: writer.header,
+    append: (events) => writer.append(events),
+    flush: async () => {
+      calls.push('flush');
+      await writer.flush();
+    },
+    close: async () => {
+      calls.push('close');
+      await writer.close();
+    },
+  });
+  return {
+    calls,
+    persistence: {
+      create: async (value) => wrap(await persistence.create(value)),
+      open: async (sessionId) => wrap(await persistence.open(sessionId)),
+      list: () => persistence.list(),
+      read: (sessionId) => persistence.read(sessionId),
+      readHeader: (sessionId) => persistence.readHeader!(sessionId),
+    },
+  };
+}
+
+test('creates at created/0 and advances through started then stopped', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  expect(handle.id).toBe('s_1');
+  expect(handle.lastSeq).toBe(0);
+  expect(handle.state).toBe('created');
+  await handle.append([ev(1, 'session/created', { by: 'human:lxy' })]);
+  expect(handle.state).toBe('created');
+  await handle.append([ev(2, 'session/started', { by: 'human:lxy' })]);
+  expect(handle.state).toBe('running');
+  await handle.append([ev(3, 'session/stopped', { reason: 'operator' })]);
+  expect(handle.state).toBe('stopped');
+  expect(handle.lastSeq).toBe(3);
+  expect((await persistence.read('s_1')).map((event) => event.seq)).toEqual([1, 2, 3]);
+  await handle.close();
+});
+
+test('session/recovered is persisted but does not move the state', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await handle.append([ev(1, 'session/created', { by: 'human:lxy' })]);
+  await handle.append([ev(2, 'session/started', { by: 'human:lxy' })]);
+  await handle.append([ev(3, 'session/recovered', { previousOwner: 'host:old', gapMs: 5000 })]);
+  expect(handle.state).toBe('running');
+  expect(handle.lastSeq).toBe(3);
+  await handle.close();
+});
+
+test('rejects a non-contiguous batch before persistence and keeps lastSeq', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await handle.append([ev(1, 'session/created', { by: 'human:lxy' }), ev(2, 'session/started', { by: 'human:lxy' })]);
+  await expect(handle.append([ev(4, 'log/repaired', { truncatedToSeq: 2 })])).rejects.toMatchObject({
+    code: 'sequence',
+  });
+  expect(handle.lastSeq).toBe(2);
+  expect(handle.state).toBe('running');
+  expect(await persistence.read('s_1')).toHaveLength(2);
+  await handle.close();
+});
+
+test('rejects a v1 envelope before persistence', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  const v1 = { seq: 1, time: 1762596180001, type: 'session/created', data: { by: 'human:lxy' } };
+  await expect(handle.append([v1 as unknown as ExecutorEventV2])).rejects.toMatchObject({
+    code: 'invalid-envelope',
+  });
+  expect(handle.lastSeq).toBe(0);
+  expect(await persistence.read('s_1')).toEqual([]);
+  await handle.close();
+});
+
+test('rejects a payload the v2 guard refuses', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await expect(handle.append([ev(1, 'session/started', {})])).rejects.toMatchObject({ code: 'invalid-event' });
+  expect(handle.lastSeq).toBe(0);
+  expect(await persistence.read('s_1')).toEqual([]);
+  await handle.close();
+});
+
+test('rejects an illegal transition without persisting or moving the state', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await handle.append([ev(1, 'session/created', { by: 'human:lxy' }), ev(2, 'session/started', { by: 'human:lxy' })]);
+  await expect(handle.append([ev(3, 'session/started', { by: 'human:lxy' })])).rejects.toMatchObject({
+    code: 'invalid-transition',
+  });
+  expect(handle.state).toBe('running');
+  expect(handle.lastSeq).toBe(2);
+  expect((await persistence.read('s_1')).map((event) => event.seq)).toEqual([1, 2]);
+  await handle.close();
+});
+
+test('stopped is terminal except for title/title', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await handle.append([ev(1, 'session/created', { by: 'human:lxy' })]);
+  await handle.append([ev(2, 'session/stopped', { reason: 'operator' })]);
+  await expect(handle.append([ev(3, 'log/repaired', { truncatedToSeq: 2 })])).rejects.toMatchObject({
+    code: 'invalid-transition',
+  });
+  expect(handle.lastSeq).toBe(2);
+  await handle.append([ev(3, 'title/title', { title: 'BTC paper run' })]);
+  expect(handle.state).toBe('stopped');
+  expect(handle.lastSeq).toBe(3);
+  await handle.close();
+});
+
+test('failed is terminal except for title/title', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await handle.append([ev(1, 'session/failed', { code: 'clock-crash' })]);
+  expect(handle.state).toBe('failed');
+  await expect(handle.append([ev(2, 'cycle/start', { cycleId: 'c1', stimulus: {} })])).rejects.toMatchObject({
+    code: 'invalid-transition',
+  });
+  await handle.append([ev(2, 'title/title', { title: 'halted' })]);
+  expect(handle.state).toBe('failed');
+  expect(await persistence.read('s_1')).toHaveLength(2);
+  await handle.close();
+});
+
+test('a batch that stops midway rejects a later non-title event as a whole', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await expect(handle.append([
+    ev(1, 'session/created', { by: 'human:lxy' }),
+    ev(2, 'session/stopped', { reason: 'operator' }),
+    ev(3, 'log/repaired', { truncatedToSeq: 1 }),
+  ])).rejects.toMatchObject({ code: 'invalid-transition' });
+  expect(handle.state).toBe('created');
+  expect(handle.lastSeq).toBe(0);
+  expect(await persistence.read('s_1')).toEqual([]);
+  await handle.close();
+});
+
+test('an empty batch is a no-op', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await handle.append([]);
+  expect(handle.lastSeq).toBe(0);
+  expect(handle.state).toBe('created');
+  await handle.close();
+});
+
+test('open restores header, lastSeq and state from the log', async () => {
+  const persistence = memoryPersistenceV2();
+  const created = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await created.append([ev(1, 'session/created', { by: 'human:lxy' }), ev(2, 'session/started', { by: 'human:lxy' })]);
+  await created.close();
+
+  const reopened = await openExecutorSessionV2({ sessionId: 's_1', persistence });
+  expect(reopened.id).toBe('s_1');
+  expect(reopened.lastSeq).toBe(2);
+  expect(reopened.state).toBe('running');
+  expect(reopened.header.sessionId).toBe('s_1');
+  await expect(reopened.append([ev(4, 'log/repaired', { truncatedToSeq: 2 })])).rejects.toMatchObject({
+    code: 'sequence',
+  });
+  await reopened.close();
+});
+
+test('open folds a recovered event without moving the state', async () => {
+  const persistence = memoryPersistenceV2();
+  const created = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await created.append([
+    ev(1, 'session/created', { by: 'human:lxy' }),
+    ev(2, 'session/started', { by: 'human:lxy' }),
+    ev(3, 'session/recovered', { previousOwner: 'host:old', gapMs: 0 }),
+  ]);
+  await created.close();
+
+  const reopened = await openExecutorSessionV2({ sessionId: 's_1', persistence });
+  expect(reopened.state).toBe('running');
+  expect(reopened.lastSeq).toBe(3);
+  await reopened.close();
+});
+
+test('open rejects a missing session as not-found', async () => {
+  const persistence = memoryPersistenceV2();
+  await expect(openExecutorSessionV2({ sessionId: 'missing', persistence })).rejects.toMatchObject({
+    code: 'not-found',
+  });
+});
+
+test('create rejects a non-v2 header as invalid-header', async () => {
+  const persistence = memoryPersistenceV2();
+  const legacy = sampleHeader('s_1') as unknown as ExecutorSessionHeaderV2;
+  await expect(createExecutorSessionV2({ header: legacy, persistence })).rejects.toMatchObject({
+    code: 'invalid-header',
+  });
+  expect(await persistence.list()).toEqual([]);
+});
+
+test('create propagates a duplicate from persistence', async () => {
+  const persistence = memoryPersistenceV2();
+  await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await expect(createExecutorSessionV2({ header: header('s_1'), persistence })).rejects.toMatchObject({
+    code: 'duplicate',
+  });
+});
+
+test('events replays in order from an inclusive seq', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await handle.append([
+    ev(1, 'session/created', { by: 'human:lxy' }),
+    ev(2, 'title/title', { title: 'one' }),
+    ev(3, 'title/title', { title: 'two' }),
+  ]);
+
+  const fromTwo: number[] = [];
+  for await (const event of handle.events({ fromSeq: 2 })) fromTwo.push(event.seq);
+  expect(fromTwo).toEqual([2, 3]);
+
+  const all: number[] = [];
+  for await (const event of handle.events()) all.push(event.seq);
+  expect(all).toEqual([1, 2, 3]);
+  await handle.close();
+});
+
+test('close is idempotent, does not flush, and closes the writer', async () => {
+  const recorder = recording(memoryPersistenceV2());
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence: recorder.persistence });
+  await handle.append([ev(1, 'session/created', { by: 'human:lxy' })]);
+  await handle.close();
+  await handle.close();
+  expect(recorder.calls).toEqual(['close']);
+  await expect(handle.append([ev(2, 'title/title', { title: 'late' })])).rejects.toMatchObject({ code: 'closed' });
+  await expect(handle.flush()).rejects.toMatchObject({ code: 'closed' });
+});
+
+test('flush delegates to the writer even before an append', async () => {
+  const recorder = recording(memoryPersistenceV2());
+  const handle = await createExecutorSessionV2({ header: header('s_2'), persistence: recorder.persistence });
+  await handle.flush();
+  expect(recorder.calls).toEqual(['flush']);
+  const seqs: number[] = [];
+  for await (const event of handle.events()) seqs.push(event.seq);
+  expect(seqs).toEqual([]);
+  await handle.close();
+});
+
+test('serializes concurrent appends instead of double-claiming a seq', async () => {
+  const persistence = memoryPersistenceV2();
+  const handle = await createExecutorSessionV2({ header: header('s_1'), persistence });
+  await Promise.all([
+    handle.append([ev(1, 'session/created', { by: 'human:lxy' })]),
+    handle.append([ev(2, 'session/started', { by: 'human:lxy' })]),
+  ]);
+  expect((await persistence.read('s_1')).map((event) => event.seq)).toEqual([1, 2]);
+  expect(handle.state).toBe('running');
+  await handle.close();
+});
