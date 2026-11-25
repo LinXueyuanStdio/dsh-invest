@@ -16,7 +16,8 @@ import type { IndexFundamentalPayload } from '../../market-data.ts';
 import type { DatasetCache } from '../../dataset-cache.ts';
 import type { MarketTabProps } from '../../types.ts';
 import { useDataset, type DatasetState } from '../../use-dataset.ts';
-import { Card, Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from './shared.tsx';
+import { SCENE_INDEX_VALUATION } from '../../../shared/scenes.ts';
+import { Card, ConfiguredGate, Section, SectionBody, SkeletonRows, dataChip, maybeChip, retryActionOf, useLocale } from './shared.tsx';
 
 /** 一个要展示的指数。 */
 export interface ValuationSpec {
@@ -147,25 +148,25 @@ export function IndexValuationPair(props: {
 }): ReactNode {
   const { specs, data, cache, nonce, localeSource } = props;
   const first = useDataset<IndexFundamentalPayload>(
-    data, 'lixinger:index-fundamental', { market: specs[0].market, index: specs[0].index }, nonce, cache,
+    data, SCENE_INDEX_VALUATION, { market: specs[0].market, index: specs[0].index }, nonce, cache,
   );
   const second = useDataset<IndexFundamentalPayload>(
-    data, 'lixinger:index-fundamental', { market: specs[1].market, index: specs[1].index }, nonce, cache,
+    data, SCENE_INDEX_VALUATION, { market: specs[1].market, index: specs[1].index }, nonce, cache,
   );
   const { t, locale } = useLocale(localeSource);
-  const visible = [first, second].some((one) => one.status === 'loading' || one.status === 'ready');
-  if (!visible) return null;
   return (
-    <Section kind="valuation" title={t('section.valuation')}>
-      <ValuationSection
-        title={t('section.valuation')}
-        cards={[
-          { spec: specs[0], state: first },
-          { spec: specs[1], state: second },
-        ]}
-        t={t}
-        locale={locale}
-      />
-    </Section>
+    <ConfiguredGate states={[first, second]}>
+      <Section kind="valuation" title={t('section.valuation')}>
+        <ValuationSection
+          title={t('section.valuation')}
+          cards={[
+            { spec: specs[0], state: first },
+            { spec: specs[1], state: second },
+          ]}
+          t={t}
+          locale={locale}
+        />
+      </Section>
+    </ConfiguredGate>
   );
 }

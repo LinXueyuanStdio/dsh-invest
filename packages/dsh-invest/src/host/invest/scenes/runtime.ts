@@ -124,25 +124,44 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
    * 不可用的候选**不进选择、不记样本、不触发熔断**；否则“用户没配 Key”会被记成
    * “源坏了”，两次后熔断，补完 Key 还要等冷却。
    */
-  const usableCandidates = async (sceneId: string): Promise<readonly SceneCandidate[]> => {
+  const usableCandidates = async (
+    sceneId: string,
+    params: unknown,
+    workspace?: string,
+  ): Promise<readonly SceneCandidate[]> => {
     const candidates = registry.candidatesOf(sceneId);
     const usable = await Promise.all(candidates.map(async (candidate) => {
       const available = candidate.binding.available;
-      let usable = true;
+      let configured = true;
       if (typeof available === 'function') {
         try {
-          usable = (await available()) !== false;
+          configured = (await available()) !== false;
         } catch (error) {
           const key = `${sceneId}\u0000${candidate.source}`;
           if (!warnedAvailability.has(key)) {
             warnedAvailability.add(key);
             options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 可用性检查失败：${describeError(error)}`);
           }
-          usable = false;
+          configured = false;
         }
       }
-      availability.set(availabilityKey(sceneId, candidate.source), usable);
-      return usable;
+      availability.set(availabilityKey(sceneId, candidate.source), configured);
+      if (!configured) return false;
+      const supports = candidate.binding.supports;
+      if (typeof supports !== 'function') return true;
+      try {
+        return (await supports({
+          params,
+          ...(workspace === undefined ? {} : { workspace }),
+        })) !== false;
+      } catch (error) {
+        const key = `${sceneId}\u0000supports\u0000${candidate.source}`;
+        if (!warnedAvailability.has(key)) {
+          warnedAvailability.add(key);
+          options.warn?.(`场景 '${sceneId}' 的候选 '${candidate.source}' 覆盖检查失败：${describeError(error)}`);
+        }
+        return false;
+      }
     }));
     return candidates.filter((_, index) => usable[index] === true);
   };
@@ -266,6 +285,13 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
 
     reports: (workspace) => registry.list().map((scene) => reportOf(scene, workspace)),
 
+    async configured(sceneId, params, workspace) {
+      if (registry.scene(sceneId) === undefined) return undefined;
+      if (registry.candidatesOf(sceneId).length === 0) return undefined;
+      const usable = await usableCandidates(sceneId, params, workspace);
+      return usable.length > 0;
+    },
+
     async read(sceneId, params, readOptions) {
       const scene = registry.scene(sceneId);
       if (scene === undefined) {
@@ -281,7 +307,7 @@ export function createSceneRuntime(options: SceneRuntimeOptions): SceneRuntime {
           error: dataError('not-covered', `场景 '${sceneId}' 没有候选`),
         };
       }
-      const usable = await usableCandidates(sceneId);
+      const usable = await usableCandidates(sceneId, params, readOptions.workspace);
       /*
        * 手动指定优先于「可用性过滤」：钉了一个没配 Key 的源，要如实说它没配，
        * 而不是悄悄换一个源继续跑。`declared` 不参与选择，也就不看 pin。

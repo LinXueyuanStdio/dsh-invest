@@ -359,7 +359,9 @@ ctx.invest.provideSceneBinding({
   湖/缓存命中不记样本、空 bar 页不回退；bars 统计按市场拆成
   `bars:history:<market>`。详情载荷在记账前做基本形状校验，
   坏载荷记 `malformed` 且不写正缓存。`/scenes` 会多出这些平面的读数，
-  `/health.scenes.registered` 也把它们算进去。
+  `/health.scenes.registered` 也把它们算进去。候选可用 `available` 声明“Token/Key 未配置”
+  并用 `supports` 声明“这组参数不归我供”；hub 订阅时会先拿 configured 快照，全不可用
+  直接发 `unconfigured`，补完配置后照常恢复。
 
 ### provider 一致性套件（`dsh-invest/testing`）
 

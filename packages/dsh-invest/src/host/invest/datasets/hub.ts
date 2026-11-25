@@ -77,6 +77,13 @@ export interface DatasetHubOptions {
   readonly scenes?: SceneReadPort;
   /** 宿主读路径（缓存/单飞/超时/载荷上限都在它里面）。 */
   reader: DatasetReader;
+  /**
+   * 某个 dataset 的 current 载荷校验器（注册期的 schema 投影）。
+   *
+   * 在 **publish 之前**调用一次，而不是每个 sink 各验一次：一份上游只该验一份。
+   * 场景 id 没有 provider，返回 undefined 即不校验（场景的 validate 在读路径里）。
+   */
+  readonly validateOf?: (dataset: string) => ((data: unknown) => true | string) | undefined;
   /** 定时器。宽限、地板与 refresh 去抖都只用它，测试才能注入假钟。 */
   schedule(fn: () => void, ms: number): () => void;
   /** `provider.subscribe` 的出站端口；缺省时订阅式 provider 会拿到一个必失败的端口。 */
@@ -391,6 +398,19 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       return;
     }
     source.failureReported = false;
+    const validate = options.validateOf?.(source.dataset);
+    if (validate !== undefined) {
+      let verdict: true | string;
+      try {
+        verdict = validate(result.data);
+      } catch (error) {
+        verdict = describeError(error);
+      }
+      if (verdict !== true) {
+        pool.publishError(source.key, { code: 'dataset-invalid', message: verdict });
+        return;
+      }
+    }
     const event: DatasetEvent = {
       data: result.data,
       asOf: result.asOf,
@@ -725,6 +745,23 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
       }
       const checked = normalized as Readonly<Record<string, unknown>>;
       const key = datasetTopicKey(workspace, dataset, checked);
+
+      /*
+       * 场景的「配置快照」：在挂 source 之前先问一次可用性（凭据 + 覆盖范围）。
+       * 全不可用时先把 unconfigured 发给这个 sink，卡片无需等第一拍轮询就能隐藏；
+       * source 仍然照常挂上，用户补完 Key 后下一拍会恢复，不会因为首帧失败而永久失订。
+       */
+      if (scene?.configured !== undefined) {
+        // 不阻塞 source 的创建：凭据域检查可能慢（跨进程/文件锁），但第一拍轮询
+        // 仍应照常开始；检查结果只用于提前发一个 unconfigured 状态。
+        void scene.configured(dataset, checked, workspace).then((configured) => {
+          if (configured !== false) return;
+          sink.error?.({
+            code: 'unconfigured',
+            message: `场景 '${dataset}' 没有可用候选（Token / API Key 未配置，或没有候选覆盖这组参数）`,
+          });
+        }).catch(() => undefined);
+      }
 
       const existing = sources.get(key);
       if (existing !== undefined) {

@@ -110,7 +110,7 @@ export interface DatasetProvider {
     emit: (data: unknown) => void,
   ): DatasetSubscription;
   /** 把 provider 的异常折成数据面码；返回 undefined 按 `upstream-error`。 */
-  classifyError?(error: unknown): 'rate-limited' | 'not-covered' | 'upstream-error' | undefined;
+  classifyError?(error: unknown): 'rate-limited' | 'not-covered' | 'unconfigured' | 'upstream-error' | undefined;
   /** 布局这类控制数据：无 5s 地板、无读缓存。 */
   readonly control?: true;
   /** 数据下限；核心取 `max(DATASET_FLOOR_MS, minIntervalMs ?? DATASET_FLOOR_MS)`，`control` 为 0。 */
@@ -250,6 +250,7 @@ export function datasetErrorOf(error: unknown): DataErrorCode {
       return 'bad-request';
     case 'not-covered':
     case 'rate-limited':
+    case 'unconfigured':
     case 'upstream-error':
       return code;
     default:

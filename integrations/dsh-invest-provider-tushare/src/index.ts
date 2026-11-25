@@ -86,10 +86,12 @@ export function apply(ctx: InvestHostCtx): void {
 
   // venue 与服务面之外的依赖都按「缺席就少一块」处理：核心旧版本没有
   // `provideDatasets` 时，行情照旧可用。
+  const origin = process.env.TUSHARE_ORIGIN;
   const options = () => ({
     credentials: () => ctx.invest.credentials,
     environment: () => process.env,
     warn: (message: string) => log.warn(message),
+    ...(origin === undefined || origin === '' ? {} : { origin }),
   });
 
   registerEffect(ctx, 'tushare:venues', () => ctx.invest.provideVenues(
@@ -127,6 +129,14 @@ export function apply(ctx: InvestHostCtx): void {
             credentials: () => ctx.invest.credentials,
             environment: () => process.env,
           })) !== undefined,
+          // TuShare 的指数估值只覆盖 A 股 6 位指数；港股/美股由理杏仁单独供。
+          supports: ({ params }) => {
+            if (typeof params !== 'object' || params === null) return false;
+            const record = params as { readonly market?: unknown; readonly index?: unknown };
+            return record.market === 'cn'
+              && typeof record.index === 'string'
+              && /^\d{6}$/u.test(record.index);
+          },
         });
       } catch (error) {
         log.warn(`注册指数估值场景绑定失败：${error instanceof Error ? error.message : String(error)}`);

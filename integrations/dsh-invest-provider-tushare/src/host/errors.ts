@@ -16,7 +16,7 @@
  */
 
 /** 数据面错误码。 */
-export type TushareErrorCode = 'rate-limited' | 'not-covered' | 'upstream-error' | 'bad-args';
+export type TushareErrorCode = 'rate-limited' | 'not-covered' | 'unconfigured' | 'upstream-error' | 'bad-args';
 
 /** 带封闭错误码的 provider 异常。 */
 export class TushareError extends Error {
@@ -45,6 +45,8 @@ export function classifyTushareError(
   if (!(error instanceof TushareError)) return undefined;
   // `bad-args` 不是核心认识的码：参数问题在数据面上最接近「这个标的/周期给不了」。
   if (error.code === 'bad-args') return 'not-covered';
+  // venue/bars 的码表没有 unconfigured；那里按上游错误展示，dataset 自己有更细的分类。
+  if (error.code === 'unconfigured') return 'upstream-error';
   return error.code;
 }
 
@@ -108,7 +110,7 @@ export function errorOfStatus(status: number, what: string): TushareError {
  */
 export function missingTokenError(): TushareError {
   return new TushareError(
-    'upstream-error',
+    'unconfigured',
     'TuShare Token 未配置：在「投资设置 → 数据源 → TuShare」里填写，' +
     '或写进 .env（TUSHARE_TOKEN=…），或导出同名环境变量。',
   );

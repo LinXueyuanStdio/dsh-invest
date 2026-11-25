@@ -9,7 +9,7 @@
  */
 
 /** 本包会抛出的失败类别。 */
-export type LixingerErrorCode = 'bad-args' | 'rate-limited' | 'not-covered' | 'upstream-error';
+export type LixingerErrorCode = 'bad-args' | 'rate-limited' | 'not-covered' | 'unconfigured' | 'upstream-error';
 
 /** 带数据面分类的错误。 */
 export class LixingerError extends Error {
@@ -27,7 +27,7 @@ export class LixingerError extends Error {
  * @param error - 任意异常。
  * @returns 分类；`bad-args` 与非本包异常返回 undefined（交给结构分类）。
  */
-export function classifyLixingerError(error: unknown): 'rate-limited' | 'not-covered' | 'upstream-error' | undefined {
+export function classifyLixingerError(error: unknown): 'rate-limited' | 'not-covered' | 'unconfigured' | 'upstream-error' | undefined {
   if (!(error instanceof LixingerError)) return undefined;
   return error.code === 'bad-args' ? undefined : error.code;
 }
@@ -40,7 +40,7 @@ export function classifyLixingerError(error: unknown): 'rate-limited' | 'not-cov
  */
 export function missingTokenError(): LixingerError {
   return new LixingerError(
-    'upstream-error',
+    'unconfigured',
     '未配置理杏仁 Token：在「投资设置 → 理杏仁」里保存，或设置环境变量 LIXINGER_TOKEN 后重启。',
   );
 }

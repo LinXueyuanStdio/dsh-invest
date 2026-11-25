@@ -131,10 +131,10 @@ describe('lixinger:tracking-fund', () => {
     expect(payload).toEqual({ index: '000688', rows: [] });
   });
 
-  it('缺 Token 是 upstream-error；坏参数是 bad-args', async () => {
+  it('缺 Token 是 unconfigured；坏参数是 bad-args', async () => {
     const { port } = fakePort(() => ({ status: 200, body: { code: 1, data: [] } }));
     await expect(read(providerOf({ environment: () => ({}) }), { index: '000300' }, port))
-      .rejects.toMatchObject({ code: 'upstream-error' });
+      .rejects.toMatchObject({ code: 'unconfigured' });
     await expect(read(providerOf({ environment: () => ({ LIXINGER_TOKEN: 't' }) }), { index: 'abc' }, port))
       .rejects.toMatchObject({ code: 'bad-args' });
   });

@@ -30,4 +30,14 @@ export interface SceneReadPort {
   floorMs(sceneId: string): number;
   /** 读一次；失败是返回值，永不 reject。 */
   read(sceneId: string, params: unknown, options: SceneReadOptions): Promise<DatasetReadResult>;
+  /**
+   * 这组参数下是否至少有一个候选可用（凭据 + 覆盖范围）。
+   *
+   * 只查配置/覆盖，不打上游；没有候选时 undefined（交给 read 回 not-covered）。
+   */
+  configured?(
+    sceneId: string,
+    params: unknown,
+    workspace?: string,
+  ): Promise<boolean | undefined>;
 }
