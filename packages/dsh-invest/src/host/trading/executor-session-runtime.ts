@@ -34,7 +34,7 @@ export interface ExecutorSessionRuntime {
   created(handle: ExecutorSessionHandle): Promise<void>;
   opened(handle: ExecutorSessionHandle): Promise<void>;
   onBar(executorSessionId: string, bar: InboundBar): boolean;
-  /** 请求一次 manual tick；未 attach 或已 paused/stopped 时返回 false。 */
+  /** 请求一次 manual tick；未 attach 或已停止时返回 false。 */
   wake(executorSessionId: string): boolean;
   release(executorSessionId: string): Promise<void>;
   readonly size: number;
@@ -48,18 +48,18 @@ export function shouldWakeOnSubmit(admission: ActionCall['admission']): boolean 
 }
 
 export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOptions): ExecutorSessionRuntime {
-  const entries = new Map<string, { clock: Clock; loop: ExecutorLoop; attached: boolean }>();
+  const entries = new Map<string, { clock: Clock; loop: ExecutorLoop }>();
   const attaching = new Map<string, Promise<void>>();
 
-  async function attach(handle: ExecutorSessionHandle, catchUp: boolean): Promise<void> {
+  /** recovery 路径只重新武装最后状态为 running 的日志；created/paused/终态一律不动。 */
+  async function attach(handle: ExecutorSessionHandle, catchUp: boolean, recovery: boolean): Promise<void> {
     if (entries.has(handle.id)) return;
     const inFlight = attaching.get(handle.id);
     if (inFlight !== undefined) return inFlight;
     const run = (async () => {
       try {
         const seed = await sessionSeedOf(handle);
-        // 终态记录（回测）没有可 attach 的执行器；open 只返回只读 handle。
-        if (seed.terminal) return;
+        if (seed.terminal || (recovery && !seed.recoverable)) return;
         const compose = await options.composeOf(handle, seed);
         const clock = createClock({
           ...(options.now === undefined ? {} : { now: options.now }),
@@ -75,12 +75,9 @@ export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOpti
           ...((options.approvalFor?.(handle) ?? options.approval) === undefined ? {} : { approval: options.approvalFor?.(handle) ?? options.approval }),
           ...(options.onUnknownOrder === undefined ? {} : { onUnknown: () => options.onUnknownOrder!(handle.id) }),
         });
-        const attached = !seed.terminal && !seed.paused;
-        entries.set(handle.id, { clock, loop, attached });
-        if (attached) {
-          loop.start(handle.header.clock.schedule, { catchUp, lastTickAt: seed.lastTickAt, tickSeq: seed.tickSeq });
-          options.onAttach?.(handle);
-        }
+        entries.set(handle.id, { clock, loop });
+        loop.start(handle.header.clock.schedule, { catchUp, lastTickAt: seed.lastTickAt, tickSeq: seed.tickSeq });
+        options.onAttach?.(handle);
       } catch (error) {
         entries.delete(handle.id);
         options.onError?.(handle.id, error);
@@ -92,8 +89,8 @@ export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOpti
   }
 
   return {
-    created: (handle) => attach(handle, false),
-    opened: (handle) => attach(handle, true),
+    created: (handle) => attach(handle, false, false),
+    opened: (handle) => attach(handle, true, true),
     onBar(executorSessionId, bar) {
       return entries.get(executorSessionId)?.loop.onBar(bar) ?? false;
     },
@@ -107,7 +104,7 @@ export function createExecutorSessionRuntime(options: ExecutorSessionRuntimeOpti
       if (entry === undefined) return;
       entries.delete(executorSessionId);
       await entry.loop.stop('session-closed');
-      if (entry.attached) options.onDetach?.(executorSessionId);
+      options.onDetach?.(executorSessionId);
     },
     get size() { return entries.size; },
     clockOf: (id) => entries.get(id)?.clock,

@@ -13,7 +13,8 @@ const REQUEST = { policy: 'human-approval', deadline: 1_000, summary: 'order.pla
 it('leaves an ask claimed without executing, then pumps the same item on allow', async () => {
   const E1 = targetOf('paper:binance:usdm', 'a1');
   const { handle, appended } = handleOf([
-    event(1, 'action/call', {
+    event(1, 'session/running', {}),
+    event(2, 'action/call', {
       actionId: 'a', name: 'order.place', actor: 'human', admission: 'next-step', target: E1,
       args: { instrument: 'BTCUSDT', side: 'buy', type: 'limit', qty: '0.05', price: '68420' },
     }),

@@ -48,9 +48,10 @@ async function rig(options: { events?: Parameters<typeof handleOf>[0]; useRealLo
 
 it('opens with the header schedule, catch-up, lastTickAt, and the projected tickSeq', async () => {
   const { runtime, handle, fake } = await rig({ events: [
-    event(1, 'clock/started', { schedule: EVERY_MINUTE, nextAt: 60_000 }),
-    event(2, 'clock/tick', { at: 60_000, scheduledAt: 60_000, cause: 'schedule', coalescedCount: 0, barCount: 0 }),
-    event(3, 'turn/start', { turn: 1, trigger: { kind: 'clock', tickSeq: 3 } }),
+    event(1, 'session/running', {}),
+    event(2, 'clock/started', { schedule: EVERY_MINUTE, nextAt: 60_000 }),
+    event(3, 'clock/tick', { at: 60_000, scheduledAt: 60_000, cause: 'schedule', coalescedCount: 0, barCount: 0 }),
+    event(4, 'turn/start', { turn: 1, trigger: { kind: 'clock', tickSeq: 3 } }),
   ] });
   await runtime.opened(handle);
   expect(fake.starts).toEqual([{ schedule: EVERY_MINUTE, options: { catchUp: true, lastTickAt: 60_000, tickSeq: 3 } }]);
@@ -66,7 +67,7 @@ it('creates without catch-up and attaches one session per id', async () => {
 });
 
 it('hands a bar to the loop and leaves the clock to the loop on release', async () => {
-  const { runtime, handle, fake } = await rig();
+  const { runtime, handle, fake } = await rig({ events: [event(1, 'session/running', {})] });
   await runtime.opened(handle);
   const clock = runtime.clockOf('es_1')!;
   expect(runtime.onBar('es_1', BAR)).toBe(true);
@@ -110,7 +111,7 @@ it('does not attach a stopped session and does not detach what never attached', 
   expect(detached).toEqual([]);
 });
 
-it('keeps a paused session attached without starting its clock', async () => {
+it('does not attach a legacy paused session', async () => {
   const attached: string[] = [];
   const { runtime, handle, fake } = await rig({
     events: [event(1, 'session/created', {}), event(2, 'session/running', {}), event(3, 'session/paused', {})],
@@ -119,15 +120,15 @@ it('keeps a paused session attached without starting its clock', async () => {
   await runtime.opened(handle);
   expect(fake.starts).toEqual([]);
   expect(attached).toEqual([]);
-  expect(runtime.size).toBe(1);
-  await runtime.release('es_1');
+  expect(runtime.size).toBe(0);
 });
 
 it('lets the real loop write clock/started and one tick per catch-up', async () => {
   const { runtime, handle, appended, time } = await rig({ useRealLoop: true, events: [
-    event(1, 'clock/started', { schedule: EVERY_MINUTE, nextAt: 60_000 }),
-    event(2, 'clock/tick', { at: 59_000, scheduledAt: 59_000, cause: 'schedule', coalescedCount: 0, barCount: 0 }),
-    event(3, 'turn/start', { turn: 1, trigger: { kind: 'clock', tickSeq: 1 } }),
+    event(1, 'session/running', {}),
+    event(2, 'clock/started', { schedule: EVERY_MINUTE, nextAt: 60_000 }),
+    event(3, 'clock/tick', { at: 59_000, scheduledAt: 59_000, cause: 'schedule', coalescedCount: 0, barCount: 0 }),
+    event(4, 'turn/start', { turn: 1, trigger: { kind: 'clock', tickSeq: 1 } }),
   ] });
   await runtime.opened(handle);
   await flush();
@@ -145,7 +146,7 @@ it('lets the real loop write clock/started and one tick per catch-up', async () 
 });
 
 it('buffers a bar in the loop before the tick it requests is delivered', async () => {
-  const { runtime, handle, appended, time } = await rig({ useRealLoop: true });
+  const { runtime, handle, appended, time } = await rig({ useRealLoop: true, events: [event(1, 'session/running', {})] });
   await runtime.opened(handle);
   await flush();
   const loop = runtime.loopOf('es_1')!;
@@ -169,7 +170,7 @@ it('buffers a bar in the loop before the tick it requests is delivered', async (
 });
 
 it('forwards a wake to the loop and ignores unknown ids', async () => {
-  const { runtime, handle, fake } = await rig();
+  const { runtime, handle, fake } = await rig({ events: [event(1, 'session/running', {})] });
   expect(runtime.wake('es_1')).toBe(false);
   await runtime.opened(handle);
   expect(runtime.wake('es_1')).toBe(true);
@@ -187,7 +188,7 @@ it('wakes only for admissions that are not inject', async () => {
 });
 
 it('wakes the real clock into a manual tick without waiting for the schedule', async () => {
-  const { runtime, handle, appended } = await rig({ useRealLoop: true });
+  const { runtime, handle, appended } = await rig({ useRealLoop: true, events: [event(1, 'session/running', {})] });
   await runtime.opened(handle);
   await flush();
   expect(appended.some((entry) => entry.type === 'clock/tick')).toBe(false);
