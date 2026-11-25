@@ -22,6 +22,7 @@ import {
 } from '../../../shared/invest/dataset.ts';
 import type { DatasetHub } from '../../invest/datasets/hub.ts';
 import { declaredVersions, validatePayload } from '../../invest/datasets/schema.ts';
+import type { SceneReadPort } from '../../invest/scenes/port.ts';
 import type { TopicSink } from '../../invest/hub/topics.ts';
 import type { MuxPlanner } from '../broker.ts';
 import type { MuxSink } from '../server.ts';
@@ -31,6 +32,8 @@ export interface DatasetPlannerOptions {
   readonly hub: DatasetHub;
   /** 按 id 取 provider；被撤销后返回 undefined。 */
   readonly providerOf: (id: string) => DatasetProvider | undefined;
+  /** 场景读端口：provider 表里没有的 id 交给它判是不是场景。 */
+  readonly scenes?: Pick<SceneReadPort, 'has' | 'floorMs'>;
   readonly workspaceOf?: (sessionId?: string) => Promise<string | undefined> | string | undefined;
 }
 
@@ -76,17 +79,6 @@ export function createDatasetPlanner(options: DatasetPlannerOptions): MuxPlanner
   return async (request) => {
     const key = normalizeDatasetKey(request.key);
     const provider = options.providerOf(key.dataset);
-    if (provider === undefined) {
-      throw Object.assign(new Error(`没有注册 dataset '${key.dataset}'`), { code: 'not-covered' });
-    }
-    const { current, versions } = declaredVersions(provider);
-    const served = request.schemaVersion ?? current;
-    if (versions[served] === undefined) {
-      throw Object.assign(new Error(`dataset '${key.dataset}' 不支持 v${String(served)}`), {
-        code: 'schema-version-unsupported',
-        details: { versions: Object.keys(versions).map(Number).sort((a, b) => a - b) },
-      });
-    }
 
     let workspace: string | undefined;
     try {
@@ -95,7 +87,50 @@ export function createDatasetPlanner(options: DatasetPlannerOptions): MuxPlanner
       workspace = undefined;
     }
     const identity = datasetTopicKey(workspace, key.dataset, key.params);
-    const currentSchema = versions[current]?.schema;
+
+    /*
+     * 场景是「虚拟 dataset」：`DatasetHub` 已经实现了「先场景、后 provider」的解析，
+     * 这里不再自己判 provider 表；场景没有 provider 载荷 schema，版本协商不适用。
+     */
+    if (provider === undefined) {
+      if (options.scenes?.has(key.dataset) === true) {
+        const floorMs = options.scenes.floorMs(key.dataset);
+        return {
+          identity,
+          open: async (sink) => {
+            const subscription = await options.hub.subscribe(key.dataset, key.params ?? {}, workspace, {
+              push(event) {
+                sink.push(event.data, {
+                  asOf: event.asOf,
+                  ...(event.stale === true ? { stale: true as const } : {}),
+                  ...(event.source === undefined ? {} : { source: event.source }),
+                  ...(event.degraded === true ? { degraded: true as const } : {}),
+                });
+                return true;
+              },
+              status: (state) => sink.status(state),
+              error: (failure) => sink.error(failure.code, failure.message),
+            } satisfies TopicSink<DatasetEvent>);
+            return {
+              stop: () => { subscription.stop(); },
+              refresh: () => { options.hub.refresh(subscription.key); },
+              mode: 'poll' as const,
+              intervalMs: Math.max(1_000, floorMs),
+            };
+          },
+        };
+      }
+      throw Object.assign(new Error(`没有注册 dataset '${key.dataset}'`), { code: 'not-covered' });
+    }
+
+    const { current, versions } = declaredVersions(provider);
+    const served = request.schemaVersion ?? current;
+    if (versions[served] === undefined) {
+      throw Object.assign(new Error(`dataset '${key.dataset}' 不支持 v${String(served)}`), {
+        code: 'schema-version-unsupported',
+        details: { versions: Object.keys(versions).map(Number).sort((a, b) => a - b) },
+      });
+    }
     const control = provider.control === true;
 
     return {
@@ -118,15 +153,12 @@ export function createDatasetPlanner(options: DatasetPlannerOptions): MuxPlanner
       open: async (sink: MuxSink) => {
         const subscription = await options.hub.subscribe(key.dataset, key.params ?? {}, workspace, {
           push(event: DatasetEvent) {
-            const verdict = validatePayload(currentSchema, event.data);
-            if (verdict !== true) {
-              // 坏载荷不发布：这条订阅拿到可重试的错误帧，旧值在页面上保留。
-              sink.error('dataset-invalid', verdict);
-              return true;
-            }
+            // current 载荷的校验已经在 DatasetHub 的 publish 点做过一次（§B3）。
             sink.push(event.data, {
               asOf: event.asOf,
               ...(event.stale === true ? { stale: true as const } : {}),
+              ...(event.source === undefined ? {} : { source: event.source }),
+              ...(event.degraded === true ? { degraded: true as const } : {}),
             });
             return true;
           },
