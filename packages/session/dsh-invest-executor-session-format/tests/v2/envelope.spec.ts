@@ -95,6 +95,14 @@ test('rejects data that cannot survive a JSON round-trip', () => {
   );
 });
 
+test('keeps a literal __proto__ ref without polluting the prototype', () => {
+  const refs = JSON.parse('{"__proto__":"p","trigger":"t"}') as Record<string, unknown>;
+  const event = parseExecutorEventV2(envelope({ refs }));
+  expect(Object.getPrototypeOf(event.refs)).toBe(Object.prototype);
+  expect(Object.prototype.hasOwnProperty.call(event.refs, '__proto__')).toBe(true);
+  expect(event.refs?.['__proto__']).toBe('p');
+});
+
 test('freezes the result and detaches it from the input', () => {
   const data = { qty: 1 };
   const refs = { order: 'co_1' };
