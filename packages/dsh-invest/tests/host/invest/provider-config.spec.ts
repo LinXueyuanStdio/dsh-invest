@@ -49,7 +49,10 @@ function demoBackend(): ProviderConfigBackend & { readonly state: Record<string,
 }
 
 /** 请求/响应替身。 */
-function harness(registry: ReturnType<typeof createProviderConfigRegistry>) {
+function harness(
+  registry: ReturnType<typeof createProviderConfigRegistry>,
+  onChanged?: (id: string) => void,
+) {
   async function call(
     path: string,
     method: string,
@@ -69,7 +72,7 @@ function harness(registry: ReturnType<typeof createProviderConfigRegistry>) {
       setHeader() {},
       end(bodyText?: string) { status = res.statusCode; text = bodyText ?? ''; },
     };
-    const handled = handleProviderConfigRoute(req as never, res as never, path, method, registry);
+    const handled = handleProviderConfigRoute(req as never, res as never, path, method, registry, onChanged);
     const payload = rawBody ?? (body === undefined
       ? ((method === 'POST' || method === 'PUT') ? '{}' : undefined)
       : JSON.stringify(body));
@@ -162,6 +165,19 @@ describe('provider config HTTP', () => {
     expect(result.body.provider.values.region).toBe('eu');
     expect(result.body.provider.secrets.apiKey.masked).toBe('••••alue');
     expect(JSON.stringify(result.body)).not.toContain('rotated-key-value');
+  });
+
+  it('写成功后通知 onChanged；读/失败不通知', async () => {
+    const registry = createProviderConfigRegistry();
+    registry.register(demoBackend());
+    const changed: string[] = [];
+    const { call } = harness(registry, (id) => { changed.push(id); });
+    await call('/provider-config/demo', 'GET');
+    expect(changed).toEqual([]);
+    await call('/provider-config/demo', 'POST', { region: 'eu' });
+    expect(changed).toEqual(['demo']);
+    await call('/provider-config/demo', 'POST', undefined, '{');
+    expect(changed).toEqual(['demo']);
   });
 
   it('未知 id / 方法 / 坏 body 都有可读响应', async () => {

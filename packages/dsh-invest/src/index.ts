@@ -915,6 +915,8 @@ export interface InvestHandlerExtras {
   pluginSources?: () => readonly PluginSourceInfo[];
   /** provider 注册的配置（字段 + 后端实现）；缺席时 `/provider-config*` 回 503。 */
   providerConfigs?: ProviderConfigRegistry;
+  /** provider 配置写成功后：让活着的场景 topic 重读一次（Token 补上了）。 */
+  providerConfigChanged?: (id: string) => void;
   /**
    * 当前注册的 venue 投影（带 `plugin` 归属）；`/provider-status` 与
    * `/provider-config` 一起决定这张表能不能答。缺席时回 503。
@@ -2434,7 +2436,7 @@ export function createInvestHandler(
         sendError(res, route, 503, 'not-implemented', '这个部署没有接 provider 配置注册表。');
         return;
       }
-      await handleProviderConfigRoute(req, res, route, method, extras.providerConfigs);
+      await handleProviderConfigRoute(req, res, route, method, extras.providerConfigs, extras.providerConfigChanged);
       return;
     }
     /*
@@ -4774,6 +4776,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           updateCheck: (hints, force) => runtime.updateCheck(hints, { force }),
           pluginSources: () => sourceRegistry.list(),
           providerConfigs,
+          providerConfigChanged: () => { datasetHub.refreshScenes(); },
           venueInfos: () => investRuntime.venues(),
           providerUsage,
           venueHealth: () => venueHealth.snapshot(),

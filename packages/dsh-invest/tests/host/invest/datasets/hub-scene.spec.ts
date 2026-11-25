@@ -124,6 +124,22 @@ describe('DatasetHub 场景模式', () => {
     hub.dispose();
   });
 
+  it('refreshScenes 只重读活着的场景 topic', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const read = vi.fn<SceneRead>(async () => ({
+      ok: true, data: { v: 1 }, asOf: 0, source: 'sina:global',
+    }));
+    const hub = makeHub(makeScenes(read), makeReader());
+    const { sink } = collector();
+    await hub.subscribe('market:global', {}, undefined, sink);
+    expect(read).toHaveBeenCalledTimes(1);
+    hub.refreshScenes();
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(read).toHaveBeenCalledTimes(2);
+    hub.dispose();
+  });
+
   it('首拍 unconfigured 不会停掉 source，下一拍成功照常恢复', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(0);
