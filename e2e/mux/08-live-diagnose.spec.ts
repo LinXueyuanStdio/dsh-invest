@@ -96,9 +96,21 @@ test.describe('诊断：图表的实时数据路径', () => {
     await expect(page.locator('.vela-widget-symbol')).toContainText('BTC/USDT', { timeout: 30_000 });
     await expect(page.locator('.dsh-invest-chart-root')).toBeVisible({ timeout: 30_000 });
 
-    // 观察窗：足够覆盖 3 秒轮询的好几拍。
-    const before = historyUrls.length;
-    await page.waitForTimeout(20_000);
+    /*
+     * 先等它**真的进入 live**（订阅被 ack、且已经来过帧），再开观察窗。
+     * 否则窗口里会混进"首屏/重载期间的回退轮询"——那些不是"退回轮询"。
+     */
+    await expect.poll(async () => (await muxTrace(page)).received.filter((one) => one.includes('"ch":"frame"')).length, {
+      timeout: 60_000,
+    }).toBeGreaterThan(0);
+    /*
+     * 稳态窗口：进入 live 之后**清零**再数 8 秒。
+     * 首屏/重连瞬间的轮询不算"退回轮询"；3 秒一拍的轮询在 8 秒里会出现 2–3 次，
+     * 所以 0 是真判据。
+     */
+    historyUrls.length = 0;
+    await page.waitForTimeout(8_000);
+    const before = 0;
     const after = historyUrls.length;
 
     const health = await page.evaluate(async () => {
