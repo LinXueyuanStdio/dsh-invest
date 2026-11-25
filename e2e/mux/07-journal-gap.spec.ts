@@ -13,7 +13,7 @@
 
 import { expect, test } from '@playwright/test';
 import { openChart, seedJsonlSession } from '../trading/helpers.ts';
-import { appUrl, dismissOnboarding } from './helpers.ts';
+import { appUrl, dismissOnboarding, openPanel } from './helpers.ts';
 import { passStartupGates } from '../watchlist/helpers.ts';
 
 async function logical(page: import('@playwright/test').Page): Promise<number> {
@@ -138,10 +138,7 @@ test.describe('US-MUX-7 执行会话断流续读', () => {
     const pageErrors: string[] = [];
     page.on('pageerror', (error) => { pageErrors.push(error.message); });
 
-    await page.goto(process.env.DSH_E2E_URL ?? '', { waitUntil: 'domcontentloaded' });
-    await passStartupGates(page);
-    await openChart(page);
-    await dismissOnboarding(page);
+    await openPanel(page);
 
     /*
      * 种子必须走 **JSONL 会话**（`session.create` 动作），不能用 UI 表单：

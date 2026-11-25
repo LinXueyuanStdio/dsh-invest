@@ -11,7 +11,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { appUrl, dismissOnboarding, traceSockets } from './helpers.ts';
+import { appUrl, dismissOnboarding, traceSockets, openPanel } from './helpers.ts';
 import { openChart } from '../trading/helpers.ts';
 import { passStartupGates } from '../watchlist/helpers.ts';
 
@@ -45,10 +45,7 @@ test.describe('US-MUX-4 断线恢复', () => {
      * 自选页在空工作区没有订阅，`framesOut` 会一动不动 —— 用它判活会假红。
      */
     const sockets = traceSockets(page);
-    await page.goto(appUrl());
-    await passStartupGates(page);
-    await openChart(page);
-    await dismissOnboarding(page);
+    await openPanel(page);
     await expect(page.locator('.dsh-invest-chart-root')).toBeVisible({ timeout: 30_000 });
 
     const before = await muxHealth(page);
@@ -81,9 +78,15 @@ test.describe('US-MUX-4 断线恢复', () => {
     };
 
     await setOffline(true);
-    // 断网期间：图表还在，没有掉进错误边界。
-    await page.waitForTimeout(8_000);
-    await expect(page.locator('.dsh-invest-chart-root')).toBeVisible({ timeout: 10_000 });
+    /*
+     * 断网窗口取 **30s**（next.html §21.2 E2 的数字）。8s 只够看一次退避；
+     * 30s 越过了宿主的 30s 心跳回收窗口，才真正检验「画面保留 + 恢复后重新订阅」。
+     * 期间每 10s 确认一次图表还在（不掉进错误边界）。
+     */
+    for (let tick = 0; tick < 3; tick += 1) {
+      await page.waitForTimeout(10_000);
+      await expect(page.locator('.dsh-invest-chart-root')).toBeVisible({ timeout: 10_000 });
+    }
 
     await setOffline(false);
     /*
