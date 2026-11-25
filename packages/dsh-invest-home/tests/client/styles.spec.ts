@@ -99,6 +99,35 @@ describe('样式表', () => {
     expect(HOME_CSS).not.toContain('.dsh-invest-home-panel[hidden]');
     expect(HOME_CSS).toMatch(/\.dsh-invest-home-tab\[aria-selected='true'\]::after/);
   });
+
+  it('宽容器里信息流按列排,列数随容器变多', () => {
+    // 一列 flex 在 2000px 的页面上是一条横跨整页的标题;900px 起改网格。
+    const at = (minWidth: number): string => {
+      const marker = `@container (min-width: ${minWidth}px)`;
+      const start = HOME_CSS.indexOf(marker);
+      expect(start, `缺少 ${marker}`).toBeGreaterThanOrEqual(0);
+      const next = HOME_CSS.indexOf('@container', start + marker.length);
+      return HOME_CSS.slice(start, next < 0 ? undefined : next);
+    };
+    for (const [minWidth, columns] of [[900, 2], [1500, 3], [2200, 4]] as const) {
+      expect(at(minWidth)).toMatch(new RegExp(
+        `\\.dsh-invest-home-feed-list\\s*\\{[^}]*grid-template-columns:\\s*repeat\\(${columns}, minmax\\(0, 1fr\\)\\)`,
+      ));
+    }
+    // 窄容器保持既有的单列(display: flex 不被任何容器查询覆盖)。
+    const narrow = HOME_CSS.slice(0, HOME_CSS.indexOf('@container (min-width: 900px)'));
+    expect(narrow).toMatch(/\.dsh-invest-home-feed-list\s*\{[^}]*display:\s*flex/);
+  });
+
+  it('宽容器里网格末尾的动作与空态收窄居中,不横跨整页', () => {
+    // 960 有两个块(网格与尾巴),取最后那个 —— 尾巴那一块在文件里靠后。
+    const start = HOME_CSS.lastIndexOf('@container (min-width: 960px)');
+    const next = HOME_CSS.indexOf('@container', start + 10);
+    const block = HOME_CSS.slice(start, next < 0 ? undefined : next);
+    expect(block).toMatch(
+      /\.dsh-invest-home-discover-customize,\s*\.dsh-invest-home-discover-empty\s*\{[^}]*max-width:\s*560px/,
+    );
+  });
 });
 
 describe('ensureStyles', () => {

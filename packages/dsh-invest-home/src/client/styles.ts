@@ -436,10 +436,15 @@ export const HOME_CSS = `
 }
 
 .dsh-invest-home-masonry {
+  /*
+   * 槽间距一个变量吃两处:列间距与卡槽底留白。纵向不用 row-gap(行高是 8px
+   * 的跨度单位,row-gap 会把这套测量弄成两套口径),所以两处必须同时改。
+   */
+  --home-masonry-gap: 12px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: 8px;
-  column-gap: 12px;
+  column-gap: var(--home-masonry-gap);
   /*
    * 网格项默认 stretch 到自己的网格区域高度;那样量到的就是「已经拉伸过」的
    * 高度,跨度永远收敛到 1 行。start 让项保持内容高度,量到的才是卡片真正需要
@@ -451,7 +456,7 @@ export const HOME_CSS = `
 .dsh-invest-home-masonry-item {
   min-width: 0;
   /* 卡片之间的纵向留白算进量到的高度里,否则跨度会少一行、卡片贴在一起。 */
-  padding-bottom: 12px;
+  padding-bottom: var(--home-masonry-gap);
   grid-column: span 1;
 }
 
@@ -462,6 +467,35 @@ export const HOME_CSS = `
 
   .dsh-invest-home-masonry-item[data-span='2'] {
     grid-column: span 2;
+  }
+}
+
+/*
+ * 宽容器只加**偶数**列:默认布局里 10 张卡有 7 张跨 2 列,奇数列时每行都会剩下
+ * 一个单列空档,dense 只能拿后面的小卡去补 —— 实测 3 列时第 10 张会跑到第 5 位,
+ * 用户刚在弹窗里排好的顺序看起来就废了。偶数列里 2 列一档正好整除,顺序不变。
+ *
+ * 每档单列都落在 300px 上下(卡片自己的表在 260–380px 才开始切列);再窄就不加列。
+ * dense 从 4 列起:那时一张高卡留下的洞没有后续短卡会补,不 dense 会出现整列高的
+ * 空白。2 列不加 —— 那里本来就没有洞,严格 DOM 顺序让拖拽插入线更好预期。
+ */
+@container (min-width: 1280px) {
+  .dsh-invest-home-masonry {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+    --home-masonry-gap: 16px;
+  }
+}
+
+@container (min-width: 1960px) {
+  .dsh-invest-home-masonry {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 2680px) {
+  .dsh-invest-home-masonry {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
   }
 }
 
@@ -807,6 +841,30 @@ export const HOME_CSS = `
   }
 }
 
+/*
+ * 宽容器里信息流按列排:一条快讯横跨 2000px 的页宽时,一行标题要扫过大半屏才读得
+ * 完。列数仍按容器宽度走(右栏与全局面板各按自己的宽度),不是视口宽度。
+ */
+@container (min-width: 900px) {
+  .dsh-invest-home-feed-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 20px;
+  }
+}
+
+@container (min-width: 1500px) {
+  .dsh-invest-home-feed-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 2200px) {
+  .dsh-invest-home-feed-list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .dsh-invest-home-discover-notice {
   margin: 2px 0 10px;
   padding: 6px 10px;
@@ -852,6 +910,18 @@ export const HOME_CSS = `
 .dsh-invest-home-discover-customize:hover {
   color: var(--home-text);
   background: var(--home-hover);
+}
+
+/*
+ * 网格之后的尾巴不再横跨整个宽容器:一条 2000px 宽的虚线按钮看起来像页面边框,
+ * 而不是「列表末尾的一个动作」。收起成一个居中的动作条。
+ */
+@container (min-width: 960px) {
+  .dsh-invest-home-discover-customize,
+  .dsh-invest-home-discover-empty {
+    max-width: 560px;
+    margin-inline: auto;
+  }
 }
 
 /*
