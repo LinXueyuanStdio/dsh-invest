@@ -1,8 +1,9 @@
 import type { ComposeExecutor, ExecutorRegistry, PendingExecutorEvent, PumpAuthorize } from 'dsh-invest-executor';
-import type { ExecutorSessionHandle } from 'dsh-invest-executor-session';
+import type { ExecutorSessionHandle, ExecutorSessionState } from 'dsh-invest-executor-session';
 import { createExecutorSession, openExecutorSession, reduceExecutorSessionState } from 'dsh-invest-executor-session';
 import type { ExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
-import type { ComposedExecutorRef, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import type { ComposedExecutorRef, ExecutorEvent, ExecutorSessionHeader } from 'dsh-invest-executor-session-format';
+import { projectLink } from 'dsh-invest-executor-session-projection';
 import type { ClockTimers } from 'dsh-invest-executor-clock';
 import type { ApprovalGate, MarketObservationPort, MarketSeries, RiskGate } from 'dsh-invest-executor-loop';
 import type { ExecutorSessionRecord, ExecutorSessionSource } from 'dsh-invest-executor-api';
@@ -80,7 +81,10 @@ export interface ExecutorSessionService {
   /** 当前已 attach 且状态为 running 的会话；定时对账只扫这些。 */
   activeIds(): readonly string[];
   link(executorSessionId: string, agentSessionId: string): Promise<boolean>;
-  unlink(executorSessionId: string): Promise<boolean>;
+  /** 省略 agentSessionId = 解除全部；没有打开的 link 时返回 false。 */
+  unlink(executorSessionId: string, agentSessionId?: string): Promise<boolean>;
+  /** 仍然打开的 agent session，按 link 顺序。 */
+  listAgents(executorSessionId: string): Promise<readonly string[]>;
   readonly runtime: ExecutorSessionRuntime;
   readonly size: number;
 }
@@ -104,6 +108,27 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     if (compose !== undefined) { await compose.append(event); return; }
     await handle.append([{ ...event, seq: handle.lastSeq + 1, time: now() }]);
   };
+  /**
+   * link 的读侧入口：先读日志再决定要不要 open，避免为一次注定被拒的 link/unlink
+   * 把 stopped/failed 的会话重新 attach 起来。终态与打开的 agent 都从同一份事件折叠。
+   */
+  const linkStateOf = async (executorSessionId: string): Promise<{
+    readonly status: ExecutorSessionState;
+    readonly agents: readonly string[];
+  } | undefined> => {
+    let events: readonly ExecutorEvent[];
+    try {
+      events = await options.persistence.read(executorSessionId);
+    } catch (error) {
+      if ((error as { readonly code?: unknown }).code !== 'not-found') throw error;
+      return undefined;
+    }
+    return {
+      status: reduceExecutorSessionState(events),
+      agents: projectLink(events).links.filter((link) => link.status !== 'unlinked').map((link) => link.sessionId),
+    };
+  };
+  const terminal = (status: ExecutorSessionState): boolean => status === 'stopped' || status === 'failed';
   /**
    * 首帧账户/持仓快照：新会话没有旧 journal 可迁移，KPI 与持仓页只能从事件流来。
    * 执行器不提供 snapshot 时跳过（不编造 0 权益）。
@@ -383,17 +408,30 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       });
     },
     async link(executorSessionId, agentSessionId) {
+      if (agentSessionId === '') return false;
+      const current = await linkStateOf(executorSessionId);
+      if (current === undefined || terminal(current.status)) return false;
+      // 已打开的 agent 不重复写 link/agent：N 个会话各自一行，没有覆盖语义。
+      if (current.agents.includes(agentSessionId)) return false;
       const handle = await service.open(executorSessionId);
-      if (handle === undefined || agentSessionId === '') return false;
+      if (handle === undefined) return false;
       await appendEvent(handle, { type: 'link/agent', data: { sessionId: agentSessionId } });
       return true;
     },
-    async unlink(executorSessionId) {
+    async unlink(executorSessionId, agentSessionId) {
+      const current = await linkStateOf(executorSessionId);
+      if (current === undefined || terminal(current.status)) return false;
+      if (agentSessionId === undefined ? current.agents.length === 0 : !current.agents.includes(agentSessionId)) return false;
       const handle = await service.open(executorSessionId);
       if (handle === undefined) return false;
-      if (handle.state !== 'paused' && handle.state !== 'stopped') return false;
-      await appendEvent(handle, { type: 'link/unlinked', data: { reason: 'user' } });
+      await appendEvent(handle, {
+        type: 'link/unlinked',
+        data: { ...(agentSessionId === undefined ? {} : { sessionId: agentSessionId }), reason: 'user' },
+      });
       return true;
+    },
+    async listAgents(executorSessionId) {
+      return (await linkStateOf(executorSessionId))?.agents ?? [];
     },
     composeOf: (id) => composes.get(id),
     async decideApproval(executorSessionId, actionId, outcome) {

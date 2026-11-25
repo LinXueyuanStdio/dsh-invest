@@ -4009,7 +4009,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
       },
       async reconcile(id) { return executorServiceFor(root).reconcile(id); },
       async link(id, agentSessionId) { return executorServiceFor(root).link(id, agentSessionId); },
-      async unlink(id) { return executorServiceFor(root).unlink(id); },
+      async unlink(id, agentSessionId) { return executorServiceFor(root).unlink(id, agentSessionId); },
       async createBacktest(input) {
         const executorSessionId = `es_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
         const executorId = `backtest:${input.engineId}`;

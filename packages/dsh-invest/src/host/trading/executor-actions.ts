@@ -146,12 +146,15 @@ export function registerExecutorBridgeActions(registry: ActionRegistry, apiFor: 
 
   add({
     name: 'executor.unlink', side: 'host', title: '解除执行会话的 agent link', idempotency: 'mutable', class: 'display',
-    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' } } },
+    args: { type: 'object', required: ['executorSessionId'], properties: { executorSessionId: { type: 'string' }, agentSessionId: { type: 'string' } } },
     run: async (args, context) => {
       const value = objectOf(args, 'args');
       const api = await apiFor(context);
       if (api.unlink === undefined) throw new Error('this deployment cannot unlink executor sessions');
-      return { ok: await api.unlink(text(value['executorSessionId'], 'executorSessionId')) };
+      const id = text(value['executorSessionId'], 'executorSessionId');
+      // 不给 agentSessionId = 解除全部，与旧动作一致。
+      const agentSessionId = typeof value['agentSessionId'] === 'string' && value['agentSessionId'] !== '' ? value['agentSessionId'] : undefined;
+      return { ok: agentSessionId === undefined ? await api.unlink(id) : await api.unlink(id, agentSessionId) };
     },
   });
 

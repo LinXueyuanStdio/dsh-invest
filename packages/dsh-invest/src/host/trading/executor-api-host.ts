@@ -112,10 +112,23 @@ export function createExecutorRouteHandler(
       }
       const unlink = /^\/executor-sessions\/([^/]+)\/unlink$/.exec(route);
       if (unlink !== null && (request.method ?? 'GET').toUpperCase() === 'POST' && options.api.unlink !== undefined) {
-        const unlinked = await options.api.unlink(decodeURIComponent(unlink[1]!));
+        const body = await options.body?.();
+        const bodyId = typeof body === 'object' && body !== null ? (body as { agentSessionId?: unknown }).agentSessionId : undefined;
+        const queryId = new URL(request.url ?? '/', 'http://localhost').searchParams.get('agentSessionId') ?? undefined;
+        const candidate = bodyId ?? queryId;
+        if (candidate !== undefined && (typeof candidate !== 'string' || candidate === '')) {
+          response.statusCode = 400;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ code: 'bad-agent-session', message: 'agentSessionId 必须是非空字符串' }));
+          return true;
+        }
+        // 不给 agentSessionId = 解除全部（旧路由行为）。
+        const agentSessionId = typeof candidate === 'string' ? candidate : undefined;
+        const id = decodeURIComponent(unlink[1]!);
+        const unlinked = agentSessionId === undefined ? await options.api.unlink(id) : await options.api.unlink(id, agentSessionId);
         response.statusCode = unlinked ? 200 : 409;
         response.setHeader('content-type', 'application/json; charset=utf-8');
-        response.end(JSON.stringify(unlinked ? { ok: true } : { code: 'invalid-state', message: '只有 paused/stopped 的执行会话能解除 link' }));
+        response.end(JSON.stringify(unlinked ? { ok: true } : { code: 'invalid-state', message: '没有可解除的 agent link' }));
         return true;
       }
       const control = /^\/executor-sessions\/([^/]+)\/(pause|resume|stop)$/.exec(route);

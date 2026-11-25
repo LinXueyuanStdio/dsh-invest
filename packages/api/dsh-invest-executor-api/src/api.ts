@@ -53,7 +53,8 @@ export interface ExecutorSessionApi {
   stop?(executorSessionId: string): Promise<boolean>;
   reconcile?(executorSessionId: string): Promise<ExecutorReconcileReport>;
   link?(executorSessionId: string, agentSessionId: string): Promise<boolean>;
-  unlink?(executorSessionId: string): Promise<boolean>;
+  /** 省略 agentSessionId = 解除全部；给一个不存在的 id 返回 false。 */
+  unlink?(executorSessionId: string, agentSessionId?: string): Promise<boolean>;
 }
 
 export interface ExecutorApiOptions {
