@@ -80,7 +80,8 @@ import { adoptLandingPath } from './landing.ts';
 import { createOnboardingApi } from './onboarding-api.ts';
 import { attachOnboardingDraft, attachOnboardingRuntime } from './onboarding-host.tsx';
 import { installWsCarrier } from './ws-carrier.ts';
-import { createMuxTransport, muxSocketImpl } from './mux/transport.ts';
+import { createMuxTransport } from './mux/transport.ts';
+import { carrierSocketImpl } from './ws-carrier.ts';
 import { createMuxClient } from './mux/client.ts';
 import { createMuxChannelLane, installMuxChannelLane } from './mux/lane.ts';
 import {
@@ -422,7 +423,13 @@ export function apply(ctx: ClientCtx): void {
        * 一次升级请求都不发（不靠连失败去探测）。T1 还没有 kind，先用它把
        * 「一条 socket 能长期活着」钉住；数据面在 T2 之后接上来。
        */
-      const impl = muxSocketImpl(connection);
+      /*
+       * 载体由宿主的 `connection.openWebSocket` 提供；**没有它就不建传输**（旧宿主一次升级请求都不发）。
+       * 构造与「载体在位就用它」已经在 `ws-carrier.carrierSocketImpl` 里，这里不再包一层。
+       */
+      const impl = typeof connection?.openWebSocket === 'function'
+        ? carrierSocketImpl(MUX_PATH)
+        : undefined;
       const transport = impl === undefined
         ? undefined
         : createMuxTransport({

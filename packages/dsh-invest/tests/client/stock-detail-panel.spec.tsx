@@ -55,6 +55,47 @@ function renderPanel(props: {
   return { view, headerSlot };
 }
 
+describe('StockDetailPanel 跟随标的', () => {
+  test('切标：旧标的的 section 订阅被显式退掉，新标的重新订阅', async () => {
+    const stops: string[] = [];
+    const subscribed: string[] = [];
+    const stream: DetailStream = {
+      subscribe(query, _onSnapshot) {
+        const key = `${query.venue}:${query.ticker}#${query.section}`;
+        subscribed.push(key);
+        return () => { stops.push(key); };
+      },
+      onStatus: () => () => {},
+      connected: true,
+      dispose: () => {},
+    };
+    const handlers = new Map<string, () => void>();
+    const chart = {
+      symbol: 'TENCENT:600519',
+      // 面板会分别订阅 `market:changed` 与 `theme:changed`：按事件名存，别互相覆盖。
+      on: (event: string, next: () => void) => { handlers.set(event, next); return () => {}; },
+      renderer: { get: () => '#0ecb81', onConfigChanged: () => () => {} },
+    } as unknown as StockDetailChart;
+    const headerSlot = document.createElement('div');
+    document.body.append(headerSlot);
+    const view = mount(
+      <StockDetailPanel chart={chart} locale="zh" api={fakeApi()} tabStore={fakeTabStore()} stream={stream} headerSlot={headerSlot} />,
+    );
+    await flush(() => {});
+    // 默认 tab（news）一条订阅；tabStore 是异步的，这里只关心"切标时的退订"。
+    expect(subscribed).toContain('tencent:600519#news');
+
+    // 面板读的是这一份 chart 的 symbol（真实实现是 Vela 的 cell 状态）。
+    (chart as { symbol: string }).symbol = 'TENCENT:000001';
+    await flush(() => { handlers.get('market:changed')?.(); });
+    // 状态提交后再跑一轮，让 effect 的 cleanup（退订）与新订阅落地。
+    await flush(() => {});
+    expect(stops).toContain('tencent:600519#news');
+    expect(subscribed.at(-1)).toBe('tencent:000001#news');
+    view.unmount();
+  });
+});
+
 describe('StockDetailPanel shell', () => {
   test('四个 tab、默认资讯、testid 与标的解析', async () => {
     const { view, headerSlot } = renderPanel({});

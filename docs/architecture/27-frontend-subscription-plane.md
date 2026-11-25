@@ -280,6 +280,19 @@ watchdog**（`client/mux/transport.ts` 里既没有 `ping` 也没有"多久没�
 单测：`tests/host/mux/server.spec.ts`（隐藏不投递 / 恢复只补一帧 `replay`）、
 `tests/client/mux/client.spec.ts`（隐藏发 `active:false`、恢复发 `true`）、`tests/shared/mux/wire.spec.ts`（解析）。
 
+### D-66 · 复用审计（broker 与 hub 账本重复；transport 退避是已知偏离）
+
+复盘三条：
+
+1. **broker 的 topic 账本与 `host/invest/hub/topics.ts` 重复**：hub 已有 `entries`（引用计数）、
+   `last` + `lastTtlMs`、`graceMs` 延迟清理、`peek()`（迟到者取当前值，带拷贝防污染）。
+   mux 的 kind 本来就走 hub，所以 broker 那层是叠上去的第二份。**待合流**（票据 09）。
+2. **transport 自己开退避定时器**：设计稿 §04 说「mux 只做一次物理尝试，不自己开定时器」。
+   但本仓库的载体接缝（`ws-carrier.carrierSocketImpl`）只负责开 socket，没有暴露重连调度，
+   旧数据面的退避又是页面单例私有的 —— **没有可复用的入口**，所以这是偏离而非遗漏，
+   等载体面加 `openWithRetry` 或抽出 `client/reconnect.ts` 再回头改。
+3. `muxSocketImpl` 只是 `carrierSocketImpl(MUX_PATH)` 的包一层，**已删**。
+
 ## 3. 否决过的替代方案（汇总）
 
 | 方案 | 为什么不 |

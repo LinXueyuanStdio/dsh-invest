@@ -179,6 +179,8 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
     return () => { alive = false; };
   }, [tabStore]);
 
+  /** 当前 tab 的自动推送订阅；换标的时**显式**退掉，不依赖 effect cleanup 的时序。 */
+  const unsubscribeRef = useRef<(() => void) | undefined>(undefined);
   // 跟随活动 cell 的标的；换标的清掉三个 tab 的缓存与数据。
   useEffect(() => {
     if (chart === undefined) return;
@@ -195,6 +197,9 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
       loaded.current = {};
       for (const controller of Object.values(flights.current)) controller?.abort();
       flights.current = {};
+      // 切标即退订旧标的：旧标的的 section 订阅不该在宽限里继续占着上游。
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = undefined;
     };
     sync();
     return chart.on('market:changed', sync);
@@ -319,7 +324,7 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
   // 自动推送：只订阅当前 tab；连接断开/面板隐藏就退订，重连由 DetailStream 负责。
   useEffect(() => {
     if (stream === undefined || !visible || symbol === '' || parsed.venue === '' || parsed.ticker === '') return;
-    return stream.subscribe(
+    const off = stream.subscribe(
       { venue: parsed.venue, ticker: parsed.ticker, section: tab, locale },
       (response) => {
         if (response.ok === true) applySuccess(tab, response);
@@ -327,6 +332,11 @@ export function StockDetailPanel(props: StockDetailPanelProps): ReactNode {
       },
       (code, message) => { applyFailure(tab, code, message, true); },
     );
+    unsubscribeRef.current = off;
+    return () => {
+      off();
+      if (unsubscribeRef.current === off) unsubscribeRef.current = undefined;
+    };
   }, [applyFailure, applySuccess, locale, parsed.ticker, parsed.venue, stream, symbol, tab, visible]);
 
   // 打开面板：第一次 openKey 只记“已开过”，不刷新；重开才刷新当前 tab。
