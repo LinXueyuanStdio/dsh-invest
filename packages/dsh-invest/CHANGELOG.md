@@ -55,6 +55,8 @@
   不可用候选不记账、不触发熔断；全部不可用时返回 `unconfigured`，
   `useDataset` 增加独立状态，`SectionBody`/估值卡默认隐藏。理杏仁指数估值已接入
   `market:index-valuation` 作为首个 demo。
+- **配置补齐即时恢复**：provider 配置写成功会刷新活着的场景 topic；客户端对
+  `unconfigured` 每 5s 重订阅（含缓存里的旧状态），补完 Key 后卡片无需手动刷新。
 - **候选覆盖与配置快照**：`SceneBinding.supports` 让候选按请求参数声明覆盖范围
   （例如 TuShare 只覆盖 A 股 6 位指数）；hub 在 subscribe 时先问
   `scene.configured`，全不可用先发 `unconfigured`，source 仍会轮询，补完 Key 后恢复。
