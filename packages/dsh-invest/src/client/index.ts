@@ -56,6 +56,8 @@ import { INVEST_FEATURES, createInvestWorkbenchService } from './invest/service.
 import { createPages, type InvestPagesApi } from './invest/pages.ts';
 import { createInstrumentPage } from './pages/instrument-page.tsx';
 import { EXECUTOR_SESSION_PAGE, ExecutorSessionPageView, executorSessionPageTitle } from './pages/executor-session-page.tsx';
+import { OnboardingPageView } from './pages/onboarding-page.tsx';
+import { ONBOARDING_PAGE } from '../shared/pages.ts';
 import { applyViewRequest } from './view-request.ts';
 
 export { AnimatePresence, LayoutGroup, MotionConfig, motion, useReducedMotion } from './pages/motion.ts';
@@ -392,6 +394,11 @@ export function apply(ctx: ClientCtx): void {
     title: (params: Parameters<typeof executorSessionPageTitle>[0]) => executorSessionPageTitle(params),
     component: ExecutorSessionPageView,
   }), 'dsh-invest: executor session page');
+  /* 窄屏的首跑引导是整页，不是弹窗：注册在核心里，宿主 provider 只负责 open。 */
+  ctx.effect(() => pages.register({
+    kind: ONBOARDING_PAGE,
+    component: OnboardingPageView,
+  }), 'dsh-invest: onboarding page');
   /*
    * 宿主 Connection 的 WS 载体(桌面端的「自带 ws」)。页面在 `dsh-app://app` 下时
    * 只有它知道真实 origin 与宿主的认证;三条 WS 的构造器在**连接时**读这份载体,

@@ -20,6 +20,13 @@ export type PageSeat = 'tab' | 'main';
  */
 export const EXECUTOR_SESSION_PAGE = 'executor-session';
 
+/**
+ * 首跑引导页的 kind（窄屏走页面栈，宽屏仍弹窗）。
+ *
+ * 同样放共享层：host 侧的 provider 要 open，浏览器侧要注册同一个字符串。
+ */
+export const ONBOARDING_PAGE = 'onboarding';
+
 /** 栈内一个页面的快照。 */
 export interface PageEntry<P = unknown> {
   /** 栈内唯一，open 时生成。 */

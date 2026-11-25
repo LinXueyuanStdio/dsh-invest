@@ -16505,9 +16505,35 @@ const CSS = `
 
 /* ── 首跑引导弹窗 ─────────────────────────────────────────────────────── */
 .dsh-invest-onboarding {
+  /* 容器查询的宽度基准是卡片（342@390），不是卡片内容（294）；页面档用页根做容器。 */
   container: dsh-invest-onboarding / inline-size;
   width: min(760px, 94vw);
   max-height: min(88vh, 760px);
+  overflow: hidden;
+}
+
+.dsh-invest-onboarding-form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dsh-invest-onboarding-page {
+  container: dsh-invest-onboarding / inline-size;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dsh-invest-onboarding-page-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -17172,7 +17198,7 @@ const CSS = `
     padding: 8px 12px;
   }
 
-  .dsh-invest-onboarding-skip {
+  .dsh-invest-onboarding-actions > .dsh-invest-onboarding-skip {
     display: none;
   }
 }

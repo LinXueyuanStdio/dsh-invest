@@ -17,7 +17,7 @@ import {
   type OnboardingStatus,
 } from '../shared/onboarding.ts';
 import { withSessionHeader } from './session.ts';
-import type { FetchLike } from './shell.ts';
+import type { FetchLike, FetchResponseLike } from './shell.ts';
 
 /** `GET /onboarding` 的响应。 */
 export interface OnboardingSnapshot {
@@ -79,13 +79,27 @@ function messageOf(body: unknown, fallback: string): string {
 export function createOnboardingApi(options: { fetchImpl?: FetchLike; timeoutMs?: number } = {}): OnboardingApi {
   const doFetch = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init) as never);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  /*
+   * 首屏/首次写入可能撞上 host 路由还没挂好（404）或存储面还没接上（503）。
+   * 只在这两种「现在没有、马上可能有」的状态下重试一次；真的没实现时第二次
+   * 仍会失败，错误照常上抛。
+   */
+  const send = async (
+    path: string,
+    init: { method: string; headers: Record<string, string>; body?: string },
+  ): Promise<FetchResponseLike> => {
+    const once = (): Promise<FetchResponseLike> => doFetch(path, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    const first = await once();
+    if (first.status !== 404 && first.status !== 503) return first;
+    await new Promise((resolve) => { setTimeout(resolve, 400); });
+    return once();
+  };
 
   return {
     async read() {
-      const response = await doFetch('/dsh-invest/onboarding', {
+      const response = await send('/dsh-invest/onboarding', {
         method: 'GET',
         headers: withSessionHeader(),
-        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!response.ok) throw new Error(`读取引导状态失败(HTTP ${response.status})`);
       return snapshotOf(await response.json());
@@ -106,11 +120,10 @@ export function createOnboardingApi(options: { fetchImpl?: FetchLike; timeoutMs?
     },
 
     async update(input) {
-      const response = await doFetch('/dsh-invest/onboarding', {
+      const response = await send('/dsh-invest/onboarding', {
         method: 'PUT',
         headers: withSessionHeader({ 'content-type': 'application/json' }),
         body: JSON.stringify(input),
-        signal: AbortSignal.timeout(timeoutMs),
       });
       const body: unknown = await response.json().catch(() => undefined);
       if (!response.ok) throw new Error(messageOf(body, `保存引导状态失败(HTTP ${response.status})`));

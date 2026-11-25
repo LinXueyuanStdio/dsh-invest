@@ -12,7 +12,8 @@
  */
 
 import {
-  createElement, Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement,
+  createElement, Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore,
+  type ReactElement,
 } from 'react';
 import { createPortal } from 'react-dom';
 import type {
@@ -21,10 +22,18 @@ import type {
   OnboardingMarket,
 } from '../shared/onboarding.ts';
 import { currentInvestService } from './invest/current.ts';
+import type { InvestPagesApi } from './invest/pages.ts';
+import type { PageSeat } from '../shared/pages.ts';
+import { ONBOARDING_PAGE } from '../shared/pages.ts';
 import { buildOnboardingPrompt } from './onboarding-prompt.ts';
 import { prefillOnboardingSession, type OnboardingServices } from './onboarding-flow.ts';
 import { createOnboardingApi, type OnboardingApi, type OnboardingSnapshot } from './onboarding-api.ts';
 import { coachSeen, markCoachSeen, touchCoachActive } from './coach-storage.ts';
+import {
+  clearOnboardingFlow,
+  setOnboardingFlow,
+  type OnboardingFlowValue,
+} from './onboarding-surface.ts';
 import type { Translate } from './i18n.ts';
 import { OnboardingDialog } from './components/onboarding-dialog.tsx';
 
@@ -184,26 +193,29 @@ export interface OnboardingHostProps {
   /** 当前会话的工作区（绝对路径）。 */
   readonly workspace?: string;
   /**
-   * 是否允许自动弹窗。两个席位都该弹：`pinToSidebar` 默认开，左栏全局面板才是
-   * 大多数人的第一个入口，只让右侧 tab 弹等于「默认入口没有引导」。
-   *
-   * 两个席位不会各弹一次：`dialogClaimed` 是模块级的，先挂载的那个占住；
-   * 弹窗由宿主 `Modal` portal 到 `body`，所以席位被窄屏隐藏也藏不住它。
-   * 退出的那个席位会在 cleanup 里放回标记，另一个席位下次挂载仍能弹。
+   * 页面栈：窄屏把引导做成整页压进去；宽屏仍弹窗。
+   * 两个席位都会挂这个容器；只有 `seat === 'tab'` 能承载页面栈整页。
    */
+  readonly pages?: InvestPagesApi;
+  /** 工作台当前是不是窄档（导航翻到底部）；`undefined` = 还没量到。 */
+  readonly narrow?: boolean;
+  /** 当前席位（右栏 tab / 左栏 main 面板）。 */
+  readonly seat?: PageSeat;
+  /** 是否允许自动打开。 */
   readonly autoOpen?: boolean;
 }
 
 /**
- * 首跑引导容器。没有运行期依赖时什么都不画。
- * @param props - 翻译函数与当前工作区。
- * @returns 弹窗或 null。
+ * 首跑引导容器。宽屏渲染弹窗；窄屏把同一份表单作为页面栈整页打开。
+ * @param props - 翻译函数、工作区、页面栈与窄档信号。
+ * @returns 弹窗 / 页面入口 / 状态标记。
  */
 export function OnboardingHost(props: OnboardingHostProps): ReactElement | null {
   const { t } = props;
   const autoOpen = props.autoOpen ?? true;
   const [snapshot, setSnapshot] = useState<OnboardingSnapshot | undefined>(undefined);
   const [open, setOpen] = useState(false);
+  const [openRequest, setOpenRequest] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [fallback, setFallback] = useState<{ prompt: string; copied: boolean } | undefined>(undefined);
@@ -215,11 +227,38 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
   const [seenReceipt, setSeenReceipt] = useState<boolean>(() => coachSeen('receipt'));
   const [receiptSymbol, setReceiptSymbol] = useState<string | undefined>(undefined);
   const autoOpened = useRef(false);
+  const pageId = useRef<string | undefined>(undefined);
+  const answersRef = useRef<{ markets: OnboardingMarket[]; goal: OnboardingGoal }>({ markets: [], goal: 'watch' });
+  const flowRef = useRef<OnboardingFlowValue | undefined>(undefined);
   const restartRef = useRef<() => void>(() => { /* 等下面装配 */ });
   const ready = useSyncExternalStore(subscribeOnboardingRuntime, onboardingRuntimeReady, onboardingRuntimeReady);
   useOnboardingRequest(() => { restartRef.current(); });
   useEffect(() => () => { dialogClaimed = false; }, []);
+  useEffect(() => () => {
+    const api = props.pages;
+    const id = pageId.current;
+    if (api === undefined || id === undefined) return;
+    pageId.current = undefined;
+    if (api.top()?.id === id) api.back();
+  }, [props.pages]);
   useEffect(() => { touchCoachActive(); }, []);
+
+  /*
+   * 页面被 Esc/外部退栈时，宿主也要松手：否则下一次 auto-open 会以为页面还在。
+   * 不在这里补写 dismissed —— 页面自己的 header/Esc 已经接管；真被别处弹掉，
+   * 下次打开再问一遍是更安全的结果。
+   */
+  useEffect(() => {
+    const api = props.pages;
+    if (api === undefined) return undefined;
+    return api.subscribe(() => {
+      const id = pageId.current;
+      if (id === undefined) return;
+      if (api.stack().some((entry) => entry.id === id)) return;
+      pageId.current = undefined;
+      setFallback(undefined);
+    });
+  }, [props.pages]);
 
   /* 完成回执：需要图上的标的；取不到就只说画像已存。 */
   useEffect(() => {
@@ -268,6 +307,45 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     try { globalThis.localStorage?.setItem(RESUME_KEY, '1'); } catch { /* 存不进去只是下次还会出现 */ }
   };
 
+  /** 宽屏弹窗；`dialogClaimed` 挡住两个席位各弹一次。 */
+  const openModal = (): void => {
+    if (dialogClaimed) return;
+    dialogClaimed = true;
+    setOpen(true);
+  };
+
+  /** 窄屏整页；只有 tab 席承载页面栈。 */
+  const openPage = (): void => {
+    const api = props.pages;
+    if (api === undefined || props.seat !== 'tab') return;
+    if (pageId.current !== undefined) return;
+    /* 与弹窗共用同一个「本页只出一次」标记：两席都挂着时不要一页一弹窗。 */
+    if (dialogClaimed) return;
+    const existing = api.stack().find((entry) => entry.kind === ONBOARDING_PAGE);
+    if (existing !== undefined) {
+      pageId.current = existing.id;
+      dialogClaimed = true;
+      return;
+    }
+    try {
+      pageId.current = api.open({ kind: ONBOARDING_PAGE, params: {}, title: t('onboarding.title') });
+      dialogClaimed = true;
+    } catch {
+      /* 页面未注册（旧构建/缺注册）时不要退回弹窗：窄屏规则优先。 */
+    }
+  };
+
+  /** 关闭当前面：宽屏收弹窗，窄屏退页面。 */
+  const close = (): void => {
+    dialogClaimed = false;
+    setOpen(false);
+    setFallback(undefined);
+    const id = pageId.current;
+    if (id === undefined) return;
+    pageId.current = undefined;
+    if (props.pages?.top()?.id === id) props.pages.back();
+  };
+
   useEffect(() => {
     if (!ready) return undefined;
     const attached = runtime;
@@ -276,11 +354,8 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     void attached.api.read().then((next) => {
       if (!live) return;
       setSnapshot(next);
-      const requested = currentInvestService()?.onboarding.getSnapshot().open === true;
-      if ((next.status === 'new' || requested) && autoOpen && !autoOpened.current && !dialogClaimed) {
-        autoOpened.current = true;
-        dialogClaimed = true;
-        setOpen(true);
+      if (next.answers !== undefined) {
+        answersRef.current = { markets: next.answers.markets, goal: next.answers.goal };
       }
     }).catch(() => {
       /*
@@ -290,29 +365,20 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
       setSnapshot({ status: 'new', skill: 'unavailable' });
     });
     return () => { live = false; };
-  }, [ready, autoOpen]);
+  }, [ready]);
 
-  /*
-   * 一个隐藏的状态标记：e2e 与排障需要一个「组件到底挂上没有」的事实。
-   * 它不是产品 UI，`hidden` 且不参与布局。
-   */
-  const marker = createElement('span', {
-    hidden: true,
-    'data-dsh-onboarding': '1',
-    'data-runtime': runtime === undefined ? 'missing' : 'ready',
-    'data-status': snapshot?.status ?? 'none',
-  });
-  if (runtime === undefined || snapshot === undefined) return marker;
-
-  const workspacePath = choice.path ?? props.workspace;
-  const workspaceLabel = workspacePath === undefined ? t('onboarding.workspace.none') : baseName(workspacePath);
-
-  /** 关弹窗并释放「已占用」标记（另一个席位可以再弹）。 */
-  const close = (): void => {
-    dialogClaimed = false;
-    setOpen(false);
-    setFallback(undefined);
-  };
+  /* 宽/窄都先等量到布局；`undefined` 时不决定，避免桌面先闪一下整页。 */
+  useEffect(() => {
+    if (!autoOpen || props.narrow === undefined || snapshot === undefined) return;
+    const wanted = snapshot.status === 'new' || openRequest > 0;
+    if (!wanted) return;
+    if (autoOpened.current && openRequest === 0) return;
+    autoOpened.current = true;
+    if (props.narrow) openPage();
+    else openModal();
+    /* 一次主动重开只消费一次，否则 dismiss 后 snapshot 变化会把页面又弹回来。 */
+    if (openRequest > 0) setOpenRequest(0);
+  }, [props.narrow, snapshot, openRequest, autoOpen]);
 
   const dismiss = (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }): void => {
     const answers = input.markets.length === 0 ? undefined : { markets: input.markets, goal: input.goal };
@@ -327,7 +393,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
   /** 兜底：用户确认已经把引导内容处理好了。 */
   const finishFallback = (): void => {
     void runtime?.api.update({ status: 'started' })
-      .then(() => { setSnapshot({ status: 'started', skill: snapshot.skill }); close(); })
+      .then(() => { setSnapshot({ status: 'started', skill: snapshot?.skill ?? 'unavailable' }); close(); })
       .catch(() => { setError(t('onboarding.error.state')); });
   };
 
@@ -352,7 +418,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     }
     const answers: OnboardingAnswers = { markets: input.markets, goal: input.goal };
     const prompt = buildOnboardingPrompt({
-      mode: snapshot.skill === 'unavailable' ? 'fallback' : 'first',
+      mode: snapshot?.skill === 'unavailable' ? 'fallback' : 'first',
       t,
       markets: answers.markets,
       goal: answers.goal,
@@ -370,12 +436,12 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     }).then((result) => {
       setBusy(false);
       if (result.ok && result.prefill === 'verified') {
-        setSnapshot({ status: 'started', skill: snapshot.skill });
+        setSnapshot({ status: 'started', skill: snapshot?.skill ?? 'unavailable' });
         close();
         return;
       }
       if (result.ok) {
-        // 会话开了但 prompt 没落框：不写 started，留在弹窗里给可复制的兜底。
+        // 会话开了但 prompt 没落框：不写 started，留在页面/弹窗里给可复制的兜底。
         setFallback({ prompt, copied: false });
         return;
       }
@@ -407,7 +473,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     const profile = snapshot?.profile;
     if (attached === undefined || profile === undefined || profile.markets.length === 0) {
       setError(undefined);
-      setOpen(true);
+      setOpenRequest((current) => current + 1);
       return;
     }
     const markets = profile.markets;
@@ -426,16 +492,16 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     }).then((result) => {
       setBusy(false);
       if (result.ok && result.prefill === 'verified') {
-        setSnapshot({ status: 'started', skill: snapshot.skill });
+        setSnapshot({ status: 'started', skill: snapshot?.skill ?? 'unavailable' });
         close();
         return;
       }
-      setOpen(true);
+      setOpenRequest((current) => current + 1);
       if (result.ok) setFallback({ prompt, copied: false });
       else setError(result.message);
     }).catch((cause: unknown) => {
       setBusy(false);
-      setOpen(true);
+      setOpenRequest((current) => current + 1);
       setError(cause instanceof Error ? cause.message : t('onboarding.error.prefill'));
     });
   };
@@ -444,13 +510,61 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     if (snapshot?.profile !== undefined) startFromProfile();
     else {
       setError(undefined);
-      setOpen(true);
+      setOpenRequest((current) => current + 1);
     }
   };
 
-  const hint = snapshot.skill === 'unavailable'
+  const workspacePath = choice.path ?? props.workspace;
+  const workspaceLabel = workspacePath === undefined ? t('onboarding.workspace.none') : baseName(workspacePath);
+  const hint = snapshot?.skill === 'unavailable'
     ? t('onboarding.hint.noSkill')
     : (runtime?.services.conversation === undefined ? t('onboarding.hint.legacy') : undefined);
+
+  const flowValue: OnboardingFlowValue | undefined = runtime === undefined || snapshot === undefined
+    ? undefined
+    : {
+      t,
+      busy,
+      ...(error === undefined ? {} : { error }),
+      workspaceLabel,
+      ...(workspacePath === undefined ? {} : { workspacePath }),
+      onStart: start,
+      onDismiss: dismiss,
+      onSkip: () => { start({ markets: [], goal: 'browse' }); },
+      ...(snapshot.answers === undefined ? {} : {
+        initialMarkets: snapshot.answers.markets,
+        initialGoal: snapshot.answers.goal,
+      }),
+      ...(hint === undefined ? {} : { hint }),
+      onPickWorkspace: pickWorkspace,
+      ...(fallback === undefined ? {} : {
+        fallbackPrompt: fallback.prompt,
+        fallbackCopied: fallback.copied,
+        onCopyFallback: copyFallback,
+        onFinishFallback: finishFallback,
+      }),
+      onAnswers: (input) => { answersRef.current = input; },
+      onClose: () => { dismiss(answersRef.current); },
+    };
+
+  /* 页面栈整页由 ShellBody 渲染，状态在这里：每次渲染投一次给页面。 */
+  useLayoutEffect(() => {
+    flowRef.current = flowValue;
+    setOnboardingFlow(flowValue);
+  });
+  useEffect(() => () => { clearOnboardingFlow(flowRef.current); }, []);
+
+  /*
+   * 一个隐藏的状态标记：e2e 与排障需要一个「组件到底挂上没有」的事实。
+   * 它不是产品 UI，`hidden` 且不参与布局。
+   */
+  const marker = createElement('span', {
+    hidden: true,
+    'data-dsh-onboarding': '1',
+    'data-runtime': runtime === undefined ? 'missing' : 'ready',
+    'data-status': snapshot?.status ?? 'none',
+  });
+  if (runtime === undefined || snapshot === undefined) return marker;
 
   if (!open) {
     const showReceipt = autoOpen && !seenReceipt && snapshot.status === 'started' && snapshot.profile !== undefined;
@@ -502,6 +616,9 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
         }, t('onboarding.resume.continue')))),
       document.body));
   }
+
+  /* 窄屏的引导已经在页面栈里；这里不要再出弹窗。 */
+  if (props.narrow === true) return marker;
 
   return createElement(Fragment, null, marker, createElement(OnboardingDialog, {
     t,
