@@ -84,6 +84,8 @@ const TUSHARE_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-tushare');
 // 全球多市场:Infoway(需要 INFOWAY_API_KEY;免费档即可,没配时那条故事自己跳过)。
 const INFOWAY_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-infoway');
 // 通用加密资讯/资料：和后端 provider 一起装，e2e 才能点到真实回退链。
+// 美股/港股/A 股分钟线:Yahoo(免 Key,非官方接口)。
+const YAHOO_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-yahoo');
 const COINDESK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-coindesk');
 const THEBLOCK_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-theblock');
 const COINGECKO_DIR = join(ROOT, 'integrations', 'dsh-invest-provider-coingecko');
@@ -407,6 +409,7 @@ async function main() {
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-polymarket'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-fmp'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-longbridge'], { env });
+    runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-yahoo'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-coindesk'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-theblock'], { env });
     runOptional(DSH, ['plugin', '--profile', 'web', 'remove', 'dsh-invest-provider-coingecko'], { env });
@@ -440,6 +443,8 @@ async function main() {
     // Infoway:API Key 只经启动环境传给宿主(INFOWAY_API_KEY),不写进 profile/设置文件。
     run(DSH, ['plugin', '--profile', 'web', 'add', INFOWAY_DIR], { env });
     // 通用加密资讯/资料:CoinDesk/The Block 走 RSS，CoinGecko 走公共 API；无需 Key。
+    // Yahoo:免 Key 的三市场分钟线;故事只断言数据路由,它没有目录面。
+    run(DSH, ['plugin', '--profile', 'web', 'add', YAHOO_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', COINDESK_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', THEBLOCK_DIR], { env });
     run(DSH, ['plugin', '--profile', 'web', 'add', COINGECKO_DIR], { env });
