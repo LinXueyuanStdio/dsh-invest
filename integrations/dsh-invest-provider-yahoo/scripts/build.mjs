@@ -15,8 +15,7 @@ const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url
  * 上游标记：每个数据面至少一个，写域名 + 关键路径 + 上游字段名。
  * 少一个面时构建会成功、装上会静默少数据 —— 这是唯一能发现它的闸。
  */
-// url/parse 要等 venue 接起来才会进 bundle；Task 5 一并恢复两个标记。
-const MARKERS = [];
+const MARKERS = ['finance.yahoo.com', '/v8/finance/chart/', 'indicators'];
 
 await rm(new URL('../lib', import.meta.url), { recursive: true, force: true });
 await mkdir(new URL('../lib', import.meta.url), { recursive: true });
