@@ -83,6 +83,7 @@
     "dsh-invest-provider-theblock": "workspace:^",
     "dsh-invest-provider-viben": "workspace:^",
     "dsh-invest-provider-yahoo": "workspace:^",
+    "dsh-invest-provider-polygon": "workspace:^",
     "dsh-invest-watchlist": "workspace:^"
   }
 }

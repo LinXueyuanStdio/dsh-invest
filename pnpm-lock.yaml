@@ -83,6 +83,9 @@ importers:
       dsh-invest-provider-longbridge:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-longbridge
+      dsh-invest-provider-polygon:
+        specifier: workspace:^
+        version: link:../../integrations/dsh-invest-provider-polygon
       dsh-invest-provider-polymarket:
         specifier: workspace:^
         version: link:../../integrations/dsh-invest-provider-polymarket
@@ -424,6 +427,24 @@ importers:
       react-dom:
         specifier: ^18.3.1
         version: 18.3.1(react@18.3.1)
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
+
+  integrations/dsh-invest-provider-polygon:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      dsh-invest:
+        specifier: workspace:*
+        version: link:../../packages/dsh-invest
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       typescript:
         specifier: ^7.0.2
         version: 7.0.2

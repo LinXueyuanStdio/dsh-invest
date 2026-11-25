@@ -1,0 +1,9 @@
+# 第三方声明 / Third-Party Notices
+
+本包**不包含**任何第三方代码：`lib/index.js` 是自包含 ESM，`dsh-invest` 只有 `import type`。
+
+## 数据来源
+
+数据来自 Polygon.io 的公开 REST API（`api.polygon.io/v2/aggs`）。使用需遵守其服务条款与套餐限制。
+
+本包与 Polygon.io **没有**隶属或合作关系。
