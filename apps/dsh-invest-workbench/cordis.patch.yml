@@ -108,6 +108,10 @@
     - id: dsh-invest-provider-yahoo
       name: dsh-invest-provider-yahoo
 
+    # ── 美股分钟线:Polygon(需 POLYGON_API_KEY)────────────────────────────
+    - id: dsh-invest-provider-polygon
+      name: dsh-invest-provider-polygon
+
     # ── 社区:Viben 首页(关注 / 发现 / 推荐 / 热榜;匿名可读,登录走 OAuth)──
     - id: dsh-invest-provider-viben
       name: dsh-invest-provider-viben
