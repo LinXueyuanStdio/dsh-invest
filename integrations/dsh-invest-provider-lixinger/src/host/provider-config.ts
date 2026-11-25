@@ -32,8 +32,8 @@ export function createProviderConfig(
       required: true,
       env: TOKEN_REF,
       description: {
-        zh: `存进当前工作区设置；工作区 .env、环境变量 ${TOKEN_REF}、全局凭据域依次兜底。留空保存表示不改。`,
-        en: `Saved into the current workspace; workspace .env, environment variable ${TOKEN_REF}, and the global store are fallbacks. Saving an empty value changes nothing.`,
+        zh: `保存进全局凭据域；读取时工作区 .env、环境变量 ${TOKEN_REF} 优先。留空保存表示不改。`,
+        en: `Saved into the global credential store; workspace .env and environment variable ${TOKEN_REF} take precedence when reading. Saving an empty value changes nothing.`,
       },
     },
   ];
