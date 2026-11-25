@@ -232,6 +232,33 @@ describe('useDataset unconfigured', () => {
     }
   });
 
+  it('缓存里的 unconfigured 也会定时重订阅', async () => {
+    vi.useFakeTimers();
+    try {
+      const cache = memoryCache();
+      cache.save({
+        dataset: 'demo:one',
+        data: { [MARKET_CACHE_MARKER_KEY]: 'error', code: 'unconfigured', message: 'missing token' },
+        asOf: 1,
+      });
+      const fake = fakeData();
+      mounted = mount(createElement(Probe, { data: fake.api, cache }));
+      await settle();
+      expect(mounted.query('[data-testid="status"]')?.textContent).toBe('unconfigured');
+      expect(fake.subscribe).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      await settle();
+      expect(fake.subscribe).toHaveBeenCalledTimes(2);
+      fake.emit({ data: { n: 3 }, asOf: 2 });
+      await settle();
+      expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
+      cache.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('缓存里的 unconfigured 也直接进该状态', async () => {
     const cache = memoryCache();
     cache.save({

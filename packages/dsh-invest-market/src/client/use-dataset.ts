@@ -221,6 +221,14 @@ export function useDataset<T>(
       clearTimeout(retryTimer);
       retryTimer = undefined;
     };
+    const scheduleUnconfiguredRetry = (): void => {
+      if (retryTimer !== undefined) return;
+      retryTimer = setTimeout(() => {
+        retryTimer = undefined;
+        if (closed || stateRef.current.status !== 'unconfigured') return;
+        setGeneration((one) => one + 1);
+      }, UNCONFIGURED_RETRY_MS);
+    };
 
     const settle = (next: InnerState<T>): void => {
       if (closed) return;
@@ -265,6 +273,9 @@ export function useDataset<T>(
       });
     }
 
+    // 缓存里可能躺着上一次的 unconfigured；配置可能已经补上，照常定时重订阅。
+    if (stateRef.current.status === 'unconfigured') scheduleUnconfiguredRetry();
+
     const off = data.subscribe(
       id,
       params ?? {},
@@ -288,13 +299,7 @@ export function useDataset<T>(
         // 直接切到 unconfigured，由卡片默认隐藏；补完 Key 后下一帧会恢复。
         if (failure.status === 'unconfigured') {
           settle(failure);
-          if (retryTimer === undefined) {
-            retryTimer = setTimeout(() => {
-              retryTimer = undefined;
-              if (closed || stateRef.current.status !== 'unconfigured') return;
-              setGeneration((one) => one + 1);
-            }, UNCONFIGURED_RETRY_MS);
-          }
+          scheduleUnconfiguredRetry();
           return;
         }
         if (prev.status === 'ready') {
