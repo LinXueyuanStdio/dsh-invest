@@ -347,6 +347,11 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       const run = (async () => {
         // 先停 loop 与行情订阅（release 触发 onDetach），在途写入都落在 stopped 之前。
         await runtime.release(executorSessionId);
+        // stopped 之后不能再写 link 事件：还开着的 link 必须在它之前一次性关掉。
+        const open = await linkStateOf(executorSessionId);
+        if (open !== undefined && open.agents.length > 0) {
+          await appendEvent(handle, { type: 'link/unlinked', data: { reason: 'stopped' } });
+        }
         await appendEvent(handle, { type: 'session/stopped', data: { reason: 'user' } });
         await composes.get(executorSessionId)?.close().catch(() => undefined);
         composes.delete(executorSessionId);
@@ -415,6 +420,10 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       if (current.agents.includes(agentSessionId)) return false;
       const handle = await service.open(executorSessionId);
       if (handle === undefined) return false;
+      // open 可能落在一次并发 stop 之后：按打开后的 handle 与日志再判一次。
+      const latest = await linkStateOf(executorSessionId);
+      if (latest === undefined || terminal(latest.status) || terminal(handle.state)) return false;
+      if (latest.agents.includes(agentSessionId)) return false;
       await appendEvent(handle, { type: 'link/agent', data: { sessionId: agentSessionId } });
       return true;
     },
@@ -424,6 +433,9 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       if (agentSessionId === undefined ? current.agents.length === 0 : !current.agents.includes(agentSessionId)) return false;
       const handle = await service.open(executorSessionId);
       if (handle === undefined) return false;
+      const latest = await linkStateOf(executorSessionId);
+      if (latest === undefined || terminal(latest.status) || terminal(handle.state)) return false;
+      if (agentSessionId === undefined ? latest.agents.length === 0 : !latest.agents.includes(agentSessionId)) return false;
       await appendEvent(handle, {
         type: 'link/unlinked',
         data: { ...(agentSessionId === undefined ? {} : { sessionId: agentSessionId }), reason: 'user' },
@@ -431,7 +443,8 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       return true;
     },
     async listAgents(executorSessionId) {
-      return (await linkStateOf(executorSessionId))?.agents ?? [];
+      const current = await linkStateOf(executorSessionId);
+      return current === undefined || terminal(current.status) ? [] : current.agents;
     },
     composeOf: (id) => composes.get(id),
     async decideApproval(executorSessionId, actionId, outcome) {

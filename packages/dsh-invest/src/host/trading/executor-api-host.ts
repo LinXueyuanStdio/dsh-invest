@@ -107,7 +107,7 @@ export function createExecutorRouteHandler(
         const linked = await options.api.link(decodeURIComponent(link[1]!), agentSessionId);
         response.statusCode = linked ? 200 : 404;
         response.setHeader('content-type', 'application/json; charset=utf-8');
-        response.end(JSON.stringify(linked ? { ok: true } : { code: 'link-failed', message: '没有这条执行会话' }));
+        response.end(JSON.stringify(linked ? { ok: true } : { code: 'link-failed', message: '没有这条执行会话，或会话已终止/这个 agent 已经连上' }));
         return true;
       }
       const unlink = /^\/executor-sessions\/([^/]+)\/unlink$/.exec(route);
@@ -128,7 +128,7 @@ export function createExecutorRouteHandler(
         const unlinked = agentSessionId === undefined ? await options.api.unlink(id) : await options.api.unlink(id, agentSessionId);
         response.statusCode = unlinked ? 200 : 409;
         response.setHeader('content-type', 'application/json; charset=utf-8');
-        response.end(JSON.stringify(unlinked ? { ok: true } : { code: 'invalid-state', message: '没有可解除的 agent link' }));
+        response.end(JSON.stringify(unlinked ? { ok: true } : { code: 'invalid-state', message: '没有可解除的 agent link（会话不存在、已终止，或该 agent 未连接）' }));
         return true;
       }
       const control = /^\/executor-sessions\/([^/]+)\/(pause|resume|stop)$/.exec(route);

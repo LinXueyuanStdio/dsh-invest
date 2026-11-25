@@ -65,6 +65,7 @@ it('refuses link and unlink once the session is terminal', async () => {
   const stopped = rig();
   await stopped.create(headerOf(), { agentSessionId: 's1' });
   expect(await stopped.stop('es_1')).toBe(true);
+  expect(await stopped.listAgents('es_1')).toEqual([]);
   expect(await stopped.link('es_1', 's2')).toBe(false);
   expect(await stopped.unlink('es_1', 's1')).toBe(false);
   expect(await stopped.unlink('es_1')).toBe(false);
@@ -76,6 +77,61 @@ it('refuses link and unlink once the session is terminal', async () => {
   expect(await failed.unlink('es_1')).toBe(false);
   expect(await failed.listAgents('es_1')).toEqual([]);
   await failed.close('es_1');
+});
+
+it('closes open links before session/stopped', async () => {
+  const service = rig();
+  await service.create(headerOf(), { agentSessionId: 's1' });
+  expect(await service.link('es_1', 's2')).toBe(true);
+  expect(await service.listAgents('es_1')).toEqual(['s1', 's2']);
+  expect(await service.stop('es_1')).toBe(true);
+  expect(await service.listAgents('es_1')).toEqual([]);
+
+  const handle = (await service.open('es_1'))!;
+  const read = async (): Promise<EventOf[]> => {
+    const events: EventOf[] = [];
+    for await (const event of handle.events()) events.push(event);
+    return events;
+  };
+  const events = await read();
+  const tail = events.slice(-2);
+  expect(tail.map((event) => event.type)).toEqual(['link/unlinked', 'session/stopped']);
+  expect(tail[0]).toMatchObject({ data: { reason: 'stopped' } });
+  expect(projectLink(events).links.map((link) => link.status)).toEqual(['unlinked', 'unlinked']);
+
+  // stopped 之后不再接受 link/unlink：日志不应再长出一条 link 事件。
+  expect(await service.link('es_1', 's3')).toBe(false);
+  expect(await service.unlink('es_1')).toBe(false);
+  expect((await read()).map((event) => event.type)).toEqual(events.map((event) => event.type));
+  await service.close('es_1');
+});
+
+it('re-checks the terminal state after opening, so a concurrent stop wins', async () => {
+  let onOpened: (() => Promise<void>) | undefined;
+  const service = createExecutorSessionService({
+    persistence: createMemoryExecutorSessionPersistence(),
+    registry: new ExecutorRegistry(),
+    market: { observe: async () => [] },
+    openExecution: () => ({ trading: legacyFactory().create({} as never), tradingAccount: TRADING_ACCOUNT }),
+    createRuntime: () => ({
+      ...fakeRuntime(),
+      async opened() { const hook = onOpened; onOpened = undefined; await hook?.(); },
+    }),
+    now: () => 1,
+  });
+  await service.create(headerOf(), { agentSessionId: 's1' });
+  await service.close('es_1');
+  // 第一次读发生在 open 之前；open 期间 stop 让会话进入终态，写操作必须被拒。
+  onOpened = async () => { await service.stop('es_1'); };
+  expect(await service.link('es_1', 's2')).toBe(false);
+  expect(await service.listAgents('es_1')).toEqual([]);
+
+  const handle = (await service.open('es_1'))!;
+  const events: EventOf[] = [];
+  for await (const event of handle.events()) events.push(event);
+  expect(events.slice(-2).map((event) => event.type)).toEqual(['link/unlinked', 'session/stopped']);
+  expect(events.filter((event) => event.type === 'link/agent' && (event.data as { sessionId?: string }).sessionId === 's2')).toEqual([]);
+  await service.close('es_1');
 });
 
 it('folds multiple links in the log and closes one', async () => {
