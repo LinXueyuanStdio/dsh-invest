@@ -6,6 +6,7 @@ import { describe, expect, test, vi } from 'vitest';
 import type { DepthSnapshot, DetailResponse, DetailSection, NewsFeed, ProfileDocument } from '../../src/shared/detail.ts';
 import type { DetailStream, DetailStreamQuery } from '../../src/client/detail-stream.ts';
 import type { DetailApi, DetailClientQuery } from '../../src/client/detail-api.ts';
+import type { MarketApi } from '../../src/shared/chart-contributions/types.ts';
 import { createInstrumentDetailController } from '../../src/client/instrument/controller.ts';
 import { createSlotRegistry, createTemplateRegistry } from '../../src/client/instrument/registry.ts';
 import { createDetailPersistence } from '../../src/client/instrument/persistence.ts';
@@ -70,6 +71,7 @@ interface SetupOptions {
   readonly onBack?: () => void;
   readonly onSearch?: () => void;
   readonly onSelect?: (target: InstrumentDetailTarget) => void;
+  readonly market?: MarketApi;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -103,6 +105,7 @@ function setup(options: SetupOptions = {}) {
     templates,
     slots,
     now,
+    ...(options.market === undefined ? {} : { market: options.market }),
     ...(options.persistence === undefined ? {} : { persistence: options.persistence }),
     ...(options.persistKey === undefined ? {} : { persistKey: options.persistKey }),
     ...(options.onBack === undefined ? {} : { onBack: options.onBack }),
@@ -154,6 +157,82 @@ describe('InstrumentDetailController: data + visibility', () => {
     const sections = stream.subscribe.mock.calls.map(([query]) => (query as DetailStreamQuery).section);
     expect(new Set(sections)).toEqual(new Set(['depth', 'news']));
     expect(controller.getSnapshot().tab).toBe('core:news');
+  });
+
+  test('depth 返回 marketClosed 后不再轮询 summary depth', async () => {
+    const { controller, api, stream } = setup();
+    api.depth.mockImplementation((async () => ok('depth', { ...depthData(), marketClosed: true })) as DetailApi['depth']);
+    controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
+    controller.setVisible(true);
+    await settle();
+    expect(api.depth).toHaveBeenCalledTimes(1);
+    expect(stream.active.has('depth')).toBe(false);
+    expect(controller.getSnapshot().sections.depth.status).toBe('ready');
+
+    controller.setVisible(false);
+    controller.setVisible(true);
+    await settle();
+    expect(api.depth).toHaveBeenCalledTimes(1);
+  });
+
+  test('有 mux 盘口端口时 depth 走 market，不再调 detail API', async () => {
+    let emit: ((book: DepthSnapshot) => void) | undefined;
+    const off = vi.fn();
+    const book = vi.fn(((_query, onBook: (book: DepthSnapshot) => void) => {
+      emit = onBook;
+      return off;
+    }) as NonNullable<MarketApi['book']>);
+    const market: MarketApi = {
+      bars: async () => [],
+      symbols: async () => [],
+      symbolInfo: async () => undefined,
+      capabilities: async () => ({ enumerate: false, stream: true, symbolInfo: false }),
+      subscribe: () => () => undefined,
+      book,
+    };
+    const { controller, api } = setup({ market });
+    controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
+    controller.setVisible(true);
+    await settle();
+    expect(book).toHaveBeenCalledTimes(1);
+    expect(api.depth).not.toHaveBeenCalled();
+
+    emit?.({ last: 123, bids: [], asks: [], asOf: 42 });
+    await settle();
+    expect(controller.getSnapshot().sections.depth).toMatchObject({
+      status: 'ready',
+      data: { last: 123 },
+    });
+  });
+
+  test('market 盘口休市后关闭 orderbook，不再重订阅', async () => {
+    let emit: ((book: DepthSnapshot) => void) | undefined;
+    const off = vi.fn();
+    const book = vi.fn(((_query, onBook: (book: DepthSnapshot) => void) => {
+      emit = onBook;
+      return off;
+    }) as NonNullable<MarketApi['book']>);
+    const market: MarketApi = {
+      bars: async () => [],
+      symbols: async () => [],
+      symbolInfo: async () => undefined,
+      capabilities: async () => ({ enumerate: false, stream: true, symbolInfo: false }),
+      subscribe: () => () => undefined,
+      book,
+    };
+    const { controller, api } = setup({ market });
+    controller.setTarget({ instrumentId: 'binance:BTCUSDT' });
+    controller.setVisible(true);
+    await settle();
+    emit?.({ last: 123, bids: [], asks: [], marketClosed: true });
+    await settle();
+    expect(off).toHaveBeenCalledTimes(1);
+    expect(api.depth).not.toHaveBeenCalled();
+
+    controller.setVisible(false);
+    controller.setVisible(true);
+    await settle();
+    expect(book).toHaveBeenCalledTimes(1);
   });
 
   test('隐藏：退订、暂停 chart、中止在飞请求', async () => {

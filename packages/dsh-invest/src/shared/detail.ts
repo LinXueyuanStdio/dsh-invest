@@ -270,6 +270,10 @@ export interface DepthSnapshot {
   readonly asks: readonly DepthLevel[];
   /** 源自己说「不是实时」。 */
   readonly stale?: boolean;
+  /** 快照的数据时刻（epoch ms）；市场盘口通道用它补 asOf。 */
+  readonly asOf?: number;
+  /** 当前是休市（收盘/午休/周末/节假日），不是源故障。 */
+  readonly marketClosed?: boolean;
   readonly note?: string;
 }
 

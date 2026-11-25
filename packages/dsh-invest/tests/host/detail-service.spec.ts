@@ -133,6 +133,23 @@ describe('createDetailService', () => {
     expect(high).toHaveBeenCalledTimes(1);
   });
 
+  test('休市 depth 缓存 5 分钟，3s 轮询不再打上游', async () => {
+    const depth = vi.fn(async () => ({
+      ok: true as const,
+      asOf: 1,
+      data: { bids: [], asks: [], marketClosed: true },
+    }));
+    const { service, advance } = serviceOf([
+      { ...provider('a:depth', undefined), depth },
+    ]);
+    const first = await service.read('depth', query, {});
+    expect(first.ok).toBe(true);
+    advance(3_000);
+    const second = await service.read('depth', query, {});
+    expect(second.ok).toBe(true);
+    expect(depth).toHaveBeenCalledTimes(1);
+  });
+
   test('成功结果缓存 TTL；失败不缓存', async () => {
     const news = vi.fn(async () => ok(1));
     const { service, advance } = serviceOf([provider('a:news', news)]);

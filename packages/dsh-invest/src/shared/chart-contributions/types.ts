@@ -13,6 +13,8 @@
  * @module dsh-invest/shared/chart-contributions/types
  */
 
+import type { DepthSnapshot } from '../detail.ts';
+import type { ContractSpec, MarketFamily } from '../invest/identity.ts';
 import type { ChartTypeSettingsSection } from './settings.ts';
 
 /** 一根 K 线；`time` 是 epoch 毫秒。 */
@@ -76,6 +78,21 @@ export interface MarketApi {
     },
     onBar: (bar: ContributionBar) => void,
   ): () => void;
+  /**
+   * 盘口快照。有 mux 端口时走 market 的 `orderbook`；没有时返回 undefined，
+   * 调用方退回旧的 detail depth。
+   */
+  book?(
+    query: {
+      readonly venue: string;
+      readonly ticker: string;
+      readonly family?: MarketFamily;
+      readonly contract?: ContractSpec;
+      readonly session?: 'regular' | 'extended';
+    },
+    onBook: (book: DepthSnapshot) => void,
+    onError?: (code: string, message: string) => void,
+  ): (() => void) | undefined;
 }
 
 /** 时间轴标记。不是注册表：随 api 走，面板/动作卸载时一起消失。 */

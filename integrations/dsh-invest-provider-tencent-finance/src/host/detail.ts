@@ -18,6 +18,7 @@ import type {
   DetailResult,
 } from 'dsh-invest';
 import { DAILY_BASE_URL, SOURCE_LABEL } from '../shared/descriptor.ts';
+import { A_SHARE_HOLIDAYS } from './holidays.ts';
 import { tencentSymbolOf } from './symbol.ts';
 
 /**
@@ -30,6 +31,31 @@ export const NAME_CACHE_LIMIT = 5000;
 
 const UA = 'Mozilla/5.0 (compatible; dsh-invest detail)';
 const CN_VENUES = new Set(['tencent', 'eastmoney', 'sse', 'szse']);
+
+const SHANGHAI_CLOCK = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  weekday: 'short',
+  hourCycle: 'h23',
+});
+const A_SHARE_HOLIDAY_SET = new Set(A_SHARE_HOLIDAYS);
+
+/** 沪深 A 股是否在交易时段（含周末/法定节假日判断）。 */
+function isAshareSession(now: number): boolean {
+  const parts = SHANGHAI_CLOCK.formatToParts(new Date(now));
+  const at = (type: string): string => parts.find((part) => part.type === type)?.value ?? '';
+  const weekday = at('weekday');
+  if (weekday === 'Sat' || weekday === 'Sun') return false;
+  const date = `${at('year')}-${at('month')}-${at('day')}`;
+  if (A_SHARE_HOLIDAY_SET.has(date)) return false;
+  const minutes = Number(at('hour')) * 60 + Number(at('minute'));
+  return (minutes >= 9 * 60 + 30 && minutes < 11 * 60 + 30)
+    || (minutes >= 13 * 60 && minutes < 15 * 60);
+}
 
 /** 对象但不是数组。 */
 function recordOf(value: unknown): Record<string, unknown> | undefined {
@@ -119,14 +145,21 @@ function snapshotOf(
   }
   const amountWan = numberOf(values[37]);
   const asOf = timeOf(values[30]) ?? now;
-  const stale = (amountWan === 0 && last === prevClose && last > 0)
-    || now - asOf > 5 * 60_000;
+  /*
+   * 收盘/午休/周末/节假日不是「源坏了」：此时行情本来就不再变化，
+   * 标成 stale 会让选择器把正常盘口当成失败并反复熔断。
+   */
+  const marketClosed = !isAshareSession(now);
+  const stale = !marketClosed && ((amountWan === 0 && last === prevClose && last > 0)
+    || now - asOf > 5 * 60_000);
   return {
     ok: true,
     asOf,
     ...(stale ? { stale: true } : {}),
     data: {
       ...(name === undefined ? {} : { name }),
+      asOf,
+      ...(marketClosed ? { marketClosed: true, note: '休市' } : {}),
       last,
       prevClose,
       open: numberOf(values[5]),
