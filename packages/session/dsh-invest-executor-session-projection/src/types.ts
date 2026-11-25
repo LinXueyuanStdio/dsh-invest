@@ -170,3 +170,12 @@ export interface PortfolioState {
   readonly totals: Readonly<Record<string, number>>;
   readonly slices: readonly PortfolioSlice[];
 }
+
+export interface SubscriptionState {
+  readonly subscriptionId: string;
+  readonly agentSessionId: string;
+  readonly kind: string;
+  readonly key: unknown;
+  readonly openedAt: number;
+  readonly closedAt?: number;
+}

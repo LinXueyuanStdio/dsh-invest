@@ -9,6 +9,7 @@ import type {
   PortfolioState,
   PositionState,
   ReconcileState,
+  SubscriptionState,
 } from './types.ts';
 import { ProjectionError } from './projection.ts';
 import { projectInbox } from './inbox.ts';
@@ -18,6 +19,7 @@ import { projectApprovals } from './approvals.ts';
 import { projectReconcile } from './reconcile.ts';
 import { projectClock } from './clock.ts';
 import { projectLink, type LinkProjectionState } from './link.ts';
+import { projectSubscriptions } from './subscriptions.ts';
 
 export interface ExecutorSessionSnapshot {
   readonly asOfSeq: number;
@@ -30,6 +32,7 @@ export interface ExecutorSessionSnapshot {
   readonly approvals: readonly ApprovalState[];
   readonly reconcile: readonly ReconcileState[];
   readonly link: LinkProjectionState;
+  readonly subscriptions: readonly SubscriptionState[];
   readonly portfolio: PortfolioState;
 }
 
@@ -56,6 +59,7 @@ export function projectExecutorSession(events: readonly ExecutorEvent[]): Execut
     approvals,
     reconcile: projectReconcile(events),
     link: projectLink(events),
+    subscriptions: projectSubscriptions(events),
     portfolio: buildPortfolio({ accounts: accounts.accounts, orders: trades.orders, approvals }),
   };
 }
