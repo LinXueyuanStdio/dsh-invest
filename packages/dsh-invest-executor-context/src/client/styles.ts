@@ -785,7 +785,6 @@ export const DYNAMICS_CSS = `
   min-width: 0;
   padding: 10px 12px 12px;
   overflow-y: auto;
-  overscroll-behavior: contain;
 }
 .dsh-invest-executor-context-act-card-compose .dsh-invest-executor-context-act-groups,
 .dsh-invest-executor-context-act-card-compose .dsh-invest-executor-context-act-group { gap: 10px; }
