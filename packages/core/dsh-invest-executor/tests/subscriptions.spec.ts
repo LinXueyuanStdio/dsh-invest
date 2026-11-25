@@ -74,11 +74,14 @@ it('rejects a missing agentSessionId and a non-agent actor without touching the 
   const subscribe = actions.find((action) => action.descriptor.name === 'subscribe')!;
   const unsubscribe = actions.find((action) => action.descriptor.name === 'unsubscribe')!;
 
-  await expect(subscribe.execute(agentCall({ agentSessionId: undefined }))).resolves.toMatchObject({ status: 'rejected' });
-  await expect(subscribe.execute(agentCall({ agentSessionId: '   ' }))).resolves.toMatchObject({ status: 'rejected' });
-  await expect(subscribe.execute(agentCall({ actor: 'human' }))).resolves.toMatchObject({ status: 'rejected' });
+  await expect(subscribe.execute(agentCall({ agentSessionId: undefined })))
+    .resolves.toMatchObject({ status: 'rejected', data: { code: 'missing-agent-session' } });
+  await expect(subscribe.execute(agentCall({ agentSessionId: '   ' })))
+    .resolves.toMatchObject({ status: 'rejected', data: { code: 'missing-agent-session' } });
+  await expect(subscribe.execute(agentCall({ actor: 'human' })))
+    .resolves.toMatchObject({ status: 'rejected', data: { code: 'bad-actor' } });
   await expect(unsubscribe.execute(agentCall({ name: 'unsubscribe', actor: 'loop', args: { subscriptionId: 'sub_1' } })))
-    .resolves.toMatchObject({ status: 'rejected' });
+    .resolves.toMatchObject({ status: 'rejected', data: { code: 'bad-actor' } });
   expect(opened).toEqual([]);
   expect(closed).toEqual([]);
 });
@@ -97,15 +100,34 @@ it('rejects malformed args without touching the port', async () => {
     { kind: 'bars', key: undefined },
   ];
   for (const args of badSubscribeArgs) {
-    await expect(subscribe.execute(agentCall({ args }))).resolves.toMatchObject({ status: 'rejected' });
+    await expect(subscribe.execute(agentCall({ args })))
+      .resolves.toMatchObject({ status: 'rejected', data: { code: 'bad-args' } });
   }
 
   const badUnsubscribeArgs: unknown[] = [undefined, null, [], {}, { subscriptionId: '' }, { subscriptionId: '  ' }, { subscriptionId: 1 }];
   for (const args of badUnsubscribeArgs) {
-    await expect(unsubscribe.execute(agentCall({ name: 'unsubscribe', args }))).resolves.toMatchObject({ status: 'rejected' });
+    await expect(unsubscribe.execute(agentCall({ name: 'unsubscribe', args })))
+      .resolves.toMatchObject({ status: 'rejected', data: { code: 'bad-args' } });
   }
   expect(opened).toEqual([]);
   expect(closed).toEqual([]);
+});
+
+it('preserves the ComposeError code when runOwn catches a refusing unsubscribe', async () => {
+  const appended: PendingExecutorEvent[] = [];
+  const { port } = fakePort({ close: async () => false });
+  const compose = build(port, appended);
+  const call = agentCall({ actionId: 'u1', name: 'unsubscribe', args: { subscriptionId: 'sub_9' } });
+  await compose.submit(call);
+  compose.claim('next-step');
+
+  const result = await compose.runOwn(call);
+  expect(result).toMatchObject({ status: 'rejected', data: { code: 'unknown-subscription' } });
+  expect((result.data as { error: string }).error).toContain('unknown-subscription');
+  expect(appended.at(-1)).toMatchObject({
+    type: 'action/result',
+    data: { actionId: 'u1', status: 'rejected', data: { code: 'unknown-subscription' } },
+  });
 });
 
 it('preserves agentSessionId through compose submit, the inbox item, actionCallOf and action/rejected', async () => {
@@ -121,6 +143,27 @@ it('preserves agentSessionId through compose submit, the inbox item, actionCallO
 
   await expect(compose.submit(agentCall({ actionId: 'a2', name: 'unknown' }))).rejects.toMatchObject({ code: 'unknown-action' });
   expect(appended.at(-1)).toMatchObject({ type: 'action/rejected', data: { actionId: 'a2', agentSessionId: 's1' } });
+});
+
+it('carries agentSessionId into an executor-owned action and its execute call', async () => {
+  const appended: PendingExecutorEvent[] = [];
+  const executor = fakeExecutor(EXEC, account('a1'));
+  const compose = createComposeExecutor({
+    ownActions: createSubscriptionActions(fakePort().port),
+    executors: [executor],
+    append: async (event) => { appended.push(event); },
+    now: () => 100,
+  });
+
+  await compose.submit(agentCall({
+    actionId: 'o1', name: 'order.place', target: E1,
+    args: { symbol: 'BTCUSDT', side: 'buy', qty: '0.02' },
+  }));
+  expect(appended[0]).toMatchObject({ type: 'action/call', data: { actionId: 'o1', target: E1, agentSessionId: 's1' } });
+  expect(actionCallOf(executor.inbox()[0]!)).toMatchObject({ actionId: 'o1', name: 'order.place', agentSessionId: 's1' });
+
+  await executor.pumpOne();
+  expect(executor.calls[0]).toMatchObject({ actionId: 'o1', name: 'order.place', agentSessionId: 's1' });
 });
 
 it('projects agentSessionId through action/call and action/rejected', () => {

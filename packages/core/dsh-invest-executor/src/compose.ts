@@ -229,7 +229,9 @@ export function createComposeExecutor(options: ComposeExecutorOptions): ComposeE
       try {
         result = await action.execute(call);
       } catch (error) {
-        result = { status: 'rejected', data: { error: error instanceof Error ? error.message : String(error) } };
+        result = error instanceof ComposeError
+          ? { status: 'rejected', data: { code: error.code, error: error.message } }
+          : { status: 'rejected', data: { error: error instanceof Error ? error.message : String(error) } };
       }
       await this.recordResult(call.actionId, {
         requestId: `own:${call.actionId}`,
