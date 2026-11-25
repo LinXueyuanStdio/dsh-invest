@@ -46,13 +46,14 @@
 - [ ] `tests/conformance.spec.ts` 用 `describeVenue` 过一遍（新包必做）。
 - [ ] 根 `package.json` 的 `build:all` 与 `check:all` **两条**都加了包名。
 - [ ] workbench 的 `dependencies` 与 `cordis.patch.yml` **两边**都有这一行。
+- [ ] `packages/dsh-invest` 的 `PROVIDER_CATALOG` 有这一行（workbench `verify.mjs` 会查）。
 - [ ] `scripts/e2e.mjs` 的 provider 常量加了目录；需要 key 的故事标 manual。
 - [ ] README 写清：市场、周期、单页上限、历史深度、所需权限/凭据名。
 - [ ] 真实 e2e：零 key 的故事自动跑；需要 key/网关的标 `manual`。
 
 ## 进度
 
-- [ ] 1 Yahoo
+- [x] 1 Yahoo
 - [ ] 2 东财补口
 - [ ] 3 Tushare 分钟
 - [ ] 4 Polygon

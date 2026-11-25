@@ -72,8 +72,9 @@
 响应 fixture 做单测；真实上游 e2e 写成 manual story，README 写清需要的权限档位。
 零 key 的（Yahoo/东财）加一条可自动跑的 e2e。
 
-**D8 · 三处接线一次做完。** 每个新包都要：根 `package.json` 的 `build:all` + `check:all`、
-workbench 的 `dependencies` + `cordis.patch.yml`、`scripts/e2e.mjs` 的 provider 常量。
+**D8 · 四处接线一次做完。** 每个新包都要：根 `package.json` 的 `build:all` + `check:all`、
+workbench 的 `dependencies` + `cordis.patch.yml`、`scripts/e2e.mjs` 的 provider 常量，以及核心
+`src/client/provider-catalog.ts` 的 `PROVIDER_CATALOG` 登记（漏这处 workbench 的 `verify` 直接红）。
 
 **D9 · 日线时间戳一律 `00:00 UTC`。** Yahoo / Twelve Data 的日线按交易所本地开盘给，
 必须折到 UTC 日零点；分钟线用真实时区与 DST。

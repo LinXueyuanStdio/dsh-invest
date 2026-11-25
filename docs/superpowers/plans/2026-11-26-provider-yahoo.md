@@ -68,7 +68,8 @@ rm src/index.guarded.ts
 
 - [ ] **Step 4: 三处接线**
 
-根 `package.json` 的 `build:all`、`check:all` 各加一条；workbench 的 `dependencies` 加
+根 `package.json` 的 `build:all`、`check:all` 各加一条；核心 `packages/dsh-invest/src/client/provider-catalog.ts`
+的 `PROVIDER_CATALOG` 加一行（`group: 'global-equity'`，`chips: ['quote']`）；workbench 的 `dependencies` 加
 `"dsh-invest-provider-yahoo": "workspace:^"`，`cordis.patch.yml` 加 `- id: …` / `name: …` 两行。
 
 - [ ] **Step 5: 装依赖并跑包内全链路**

@@ -43,7 +43,7 @@ export function yahooHistoryFacet(
   return {
     caps: {
       timeframes: [...TIMEFRAMES],
-      pageSize: 5000,
+      pageSize: 2000,
       adjust: ['none'],
     },
 
@@ -57,13 +57,18 @@ export function yahooHistoryFacet(
         throw new YahooError(`yahoo 不支持周期 ${timeframe}`, 'not-covered');
       }
 
-      const to = Number.isFinite(q.to) ? (q.to as number) : now();
+      const nowMs = now();
+      const to = Number.isFinite(q.to) ? (q.to as number) : nowMs;
       const limit = q.limit ?? 300;
-      const from = Number.isFinite(q.from) ? (q.from as number) : to - limit * barMsOf(timeframe);
+      const asked = Number.isFinite(q.from) ? (q.from as number) : to - limit * barMsOf(timeframe);
 
-      // 整段窗口都早于保留期：上游给不了，也不必打一次注定失败的请求。
+      /*
+       * 保留期是相对 **now** 的限制：`to - retention` 会随 `to` 一起往后挪，
+       * 翻到边界时就会请求一段上游根本没有的区间（上游回错误而不是空页）。
+       */
       const retention = retentionMsOf(timeframe);
-      if (retention !== undefined && to < now() - retention) return { bars: [] };
+      const from = retention === undefined ? asked : Math.max(asked, nowMs - retention);
+      if (from >= to) return { bars: [] };
 
       const response = await port.fetchJson(
         chartUrl({ symbol, timeframe, from, to, ...(options.base === undefined ? {} : { base: options.base }) }),

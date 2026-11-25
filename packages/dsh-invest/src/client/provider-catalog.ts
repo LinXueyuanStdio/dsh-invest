@@ -68,7 +68,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
 
-/** 20 个数据源。 */
+/** 21 个数据源。 */
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-tencent-finance',
@@ -173,6 +173,16 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     coverage: { zh: '美股 EOD、股票 / ETF 目录；简况、新闻、指数成分与 ETF 持仓', en: 'US EOD bars, stock/ETF directories; profiles, news, index constituents and ETF holdings' },
     docs: `${REPO}/integrations/dsh-invest-provider-fmp`,
     configurable: true,
+  },
+  {
+    package: 'dsh-invest-provider-yahoo',
+    title: { zh: 'Yahoo 分钟线', en: 'Yahoo intraday' },
+    group: 'global-equity',
+    order: 15,
+    chips: ['quote'],
+    summary: { zh: '美股 / 港股 / A 股的分钟与日线 K 线，免 Key；只有行情，没有目录。', en: 'US / HK / China intraday and daily bars, no key; quotes only, no directory.' },
+    coverage: { zh: '美股 / 港股 / A 股；1 / 5 / 15 / 30 / 60 分钟与日线（不复权）', en: 'US / HK / China; 1/5/15/30/60-minute and daily bars (unadjusted)' },
+    docs: `${REPO}/integrations/dsh-invest-provider-yahoo`,
   },
   {
     package: 'dsh-invest-provider-longbridge',

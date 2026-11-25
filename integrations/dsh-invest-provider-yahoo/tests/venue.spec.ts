@@ -6,6 +6,27 @@ import { yahooHistoryFacet } from '../src/host/venue.ts';
 const NOW = Date.UTC(2026, 10, 25, 12);
 
 /** 造一个带 `count` 根、每根 `stepMs` 的响应。 */
+/** 用显式的行造响应（去重/裁剪用）。 */
+function bodyFrom(rows: { t: number; open?: number; close?: number }[]): unknown {
+  return {
+    chart: {
+      result: [{
+        timestamp: rows.map((row) => Math.floor(row.t / 1000)),
+        indicators: {
+          quote: [{
+            open: rows.map((row) => row.open ?? 100),
+            high: rows.map((row) => (row.open ?? 100) + 1),
+            low: rows.map((row) => (row.open ?? 100) - 1),
+            close: rows.map((row) => row.close ?? 100.5),
+            volume: rows.map(() => 10),
+          }],
+        },
+      }],
+      error: null,
+    },
+  };
+}
+
 function bodyOf(count: number, end: number, stepMs = 60_000): unknown {
   const timestamp: number[] = [];
   const open: number[] = [];
@@ -48,12 +69,42 @@ const query = (overrides: Partial<HistoryQuery['series']> = {}, window: { from?:
 });
 
 describe('yahooHistoryFacet', () => {
-  it('留尾部 limit 根，且升序', async () => {
+  it('留的是尾部（离 to 最近的 limit 根），不是头部', async () => {
     const facet = yahooHistoryFacet('us', { now: () => NOW });
     const port = fakePort(() => ({ status: 200, body: bodyOf(10, NOW) }));
     const page = await facet.fetch(query({}, { limit: 2 }), port);
-    expect(page.bars).toHaveLength(2);
-    expect(page.bars[1]!.eventTime).toBeGreaterThan(page.bars[0]!.eventTime);
+    expect(page.bars.map((bar) => bar.eventTime)).toEqual([NOW - 60_000, NOW]);
+  });
+
+  it('同一时刻重复时留最后一条', async () => {
+    const facet = yahooHistoryFacet('us', { now: () => NOW });
+    const body = bodyFrom([
+      { t: NOW - 120_000, close: 1 },
+      { t: NOW - 60_000, close: 2 },
+      { t: NOW - 60_000, close: 3 },
+    ]);
+    const page = await facet.fetch(query({}, { limit: 10 }), fakePort(() => ({ status: 200, body })));
+    expect(page.bars.map((bar) => bar.close)).toEqual([1, 3]);
+  });
+
+  it('窗口外的 bar 被裁掉', async () => {
+    const facet = yahooHistoryFacet('us', { now: () => NOW });
+    const body = bodyFrom([
+      { t: NOW - 600_000 },
+      { t: NOW - 60_000 },
+      { t: NOW + 60_000 },
+    ]);
+    const page = await facet.fetch(query({}, { from: NOW - 300_000, to: NOW, limit: 10 }), fakePort(() => ({ status: 200, body })));
+    expect(page.bars.map((bar) => bar.eventTime)).toEqual([NOW - 60_000]);
+  });
+
+  it('窗口跨过保留期边界时，起点夹到 now - 保留期（不是 to - 保留期）', async () => {
+    const facet = yahooHistoryFacet('us', { now: () => NOW });
+    const port = fakePort(() => ({ status: 200, body: bodyOf(3, NOW - 6 * 86_400_000) }));
+    // to 比 now 早 6 天：to - 7d 会落到保留期外，而 now - 7d 不会。
+    await facet.fetch(query({}, { from: NOW - 30 * 86_400_000, to: NOW - 6 * 86_400_000, limit: 3 }), port);
+    const url = new URL(port.calls[0]!.url);
+    expect(Number(url.searchParams.get('period1'))).toBe(Math.floor((NOW - 7 * 86_400_000) / 1000));
   });
 
   it('请求带 UA 与 interval', async () => {
