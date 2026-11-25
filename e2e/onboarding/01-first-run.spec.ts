@@ -51,8 +51,9 @@ test.describe('首次引导', () => {
     await openChart(page);
     await expect(onboardingPage(page)).toHaveCount(0, { timeout: 10_000 });
 
-    // 390：删掉状态、缩小视口，确认仍是整页、市场选项在。
+    // 390：删掉状态与本地兜底、缩小视口，确认仍是整页、市场选项在。
     await forgetOnboarding();
+    await page.evaluate(() => { try { localStorage.removeItem('dsh-invest:onboarding:done:v1'); } catch { /* ignore */ } });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
     await openChart(page);

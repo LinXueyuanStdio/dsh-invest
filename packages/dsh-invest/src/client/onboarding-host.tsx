@@ -51,6 +51,27 @@ let dialogClaimed = false;
 /** 两个席位只允许一条「继续上手」提示。 */
 let resumeClaimed = false;
 const RESUME_KEY = 'dsh-invest:onboarding:resume:v1';
+/*
+ * 「这次不引导了」的本地兜底：状态文件写失败（host 忙/连接被关）时，至少本浏览器
+ * 下次不再自动弹。真正的权威仍是 onboarding.json；这里只在 status=new 时挡 auto-open，
+ * 用户主动重开会清掉它。
+ */
+const DONE_KEY = 'dsh-invest:onboarding:done:v1';
+
+/** 本浏览器是否已经处理过引导（跳过/开始/兜底完成）。 */
+function localDone(): boolean {
+  try { return globalThis.localStorage?.getItem(DONE_KEY) === '1'; } catch { return false; }
+}
+
+/** 记下「本浏览器处理过」；写不进去只是下次还可能被问。 */
+function markLocalDone(): void {
+  try { globalThis.localStorage?.setItem(DONE_KEY, '1'); } catch { /* 忽略 */ }
+}
+
+/** 用户主动重开时清掉本地兜底，让 auto-open 重新生效。 */
+function clearLocalDone(): void {
+  try { globalThis.localStorage?.removeItem(DONE_KEY); } catch { /* 忽略 */ }
+}
 const runtimeListeners = new Set<() => void>();
 
 /** 运行期依赖变化时通知（注入可能晚于组件挂载）。 */
@@ -231,6 +252,11 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
   const answersRef = useRef<{ markets: OnboardingMarket[]; goal: OnboardingGoal }>({ markets: [], goal: 'watch' });
   const flowRef = useRef<OnboardingFlowValue | undefined>(undefined);
   const restartRef = useRef<() => void>(() => { /* 等下面装配 */ });
+  const openRef = useRef(false);
+  const statusRef = useRef<OnboardingSnapshot['status'] | undefined>(undefined);
+  const markDoneRef = useRef<() => void>(() => { /* 等下面装配 */ });
+  openRef.current = open;
+  statusRef.current = snapshot?.status;
   const ready = useSyncExternalStore(subscribeOnboardingRuntime, onboardingRuntimeReady, onboardingRuntimeReady);
   useOnboardingRequest(() => { restartRef.current(); });
   useEffect(() => () => { dialogClaimed = false; }, []);
@@ -238,15 +264,17 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     const api = props.pages;
     const id = pageId.current;
     if (api === undefined || id === undefined) return;
+    /* 页面还开着宿主就卸载/换席：按跳过落盘，下次不再自动弹。 */
+    if (statusRef.current === 'new') markDoneRef.current();
     pageId.current = undefined;
     if (api.top()?.id === id) api.back();
   }, [props.pages]);
   useEffect(() => { touchCoachActive(); }, []);
 
   /*
-   * 页面被 Esc/外部退栈时，宿主也要松手：否则下一次 auto-open 会以为页面还在。
-   * 不在这里补写 dismissed —— 页面自己的 header/Esc 已经接管；真被别处弹掉，
-   * 下次打开再问一遍是更安全的结果。
+   * 页面被任何别的路径退栈（Esc、宿主清栈、切席位…）也算「用户跳过」：
+   * 清本地页面引用，并按 dismissed 落盘。页面自己的 header/Esc 走 dismiss()
+   * 时 pageId 已经先清掉，不会重复写。
    */
   useEffect(() => {
     const api = props.pages;
@@ -257,8 +285,15 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
       if (api.stack().some((entry) => entry.id === id)) return;
       pageId.current = undefined;
       setFallback(undefined);
+      if (statusRef.current === 'new') markDoneRef.current();
     });
   }, [props.pages]);
+
+  /* 弹窗开着时宿主卸载（关 tab / 切走）也算跳过；页面由上面的 pop 清理负责。 */
+  useEffect(() => () => {
+    if (!openRef.current || statusRef.current !== 'new') return;
+    markDoneRef.current();
+  }, []);
 
   /* 完成回执：需要图上的标的；取不到就只说画像已存。 */
   useEffect(() => {
@@ -370,31 +405,51 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
   /* 宽/窄都先等量到布局；`undefined` 时不决定，避免桌面先闪一下整页。 */
   useEffect(() => {
     if (!autoOpen || props.narrow === undefined || snapshot === undefined) return;
-    const wanted = snapshot.status === 'new' || openRequest > 0;
+    const explicit = openRequest > 0;
+    /* 已经跳过/开始过（本地兜底）就不再自动弹；主动重开（explicit）跳过这个门。 */
+    const wanted = explicit || (snapshot.status === 'new' && !localDone());
     if (!wanted) return;
-    if (autoOpened.current && openRequest === 0) return;
+    if (autoOpened.current && !explicit) return;
     autoOpened.current = true;
+    if (explicit) clearLocalDone();
     if (props.narrow) openPage();
     else openModal();
     /* 一次主动重开只消费一次，否则 dismiss 后 snapshot 变化会把页面又弹回来。 */
-    if (openRequest > 0) setOpenRequest(0);
+    if (explicit) setOpenRequest(0);
   }, [props.narrow, snapshot, openRequest, autoOpen]);
 
-  const dismiss = (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }): void => {
-    const answers = input.markets.length === 0 ? undefined : { markets: input.markets, goal: input.goal };
+  const markDone = (input?: { markets: OnboardingMarket[]; goal: OnboardingGoal }): void => {
+    const answers = input ?? answersRef.current;
+    markLocalDone();
+    dialogClaimed = false;
+    setFallback(undefined);
+    const payload = answers.markets.length === 0
+      ? { status: 'dismissed' as const }
+      : { status: 'dismissed' as const, answers: { markets: answers.markets, goal: answers.goal } };
     setSnapshot((previous) => previous === undefined
       ? previous
-      : { ...previous, status: 'dismissed', ...(answers === undefined ? {} : { answers }) });
-    void runtime?.api.update({ status: 'dismissed', ...(answers === undefined ? {} : { answers }) })
-      .then(close)
-      .catch(() => { setError(t('onboarding.error.state')); });
+      : { ...previous, status: 'dismissed', ...(payload.answers === undefined ? {} : { answers: payload.answers }) });
+    void runtime?.api.update(payload).catch(() => { /* 本地标记兜底 */ });
+  };
+  markDoneRef.current = markDone;
+
+  /**
+   * 关掉引导 = 用户跳过。先收面（弹窗/页面）再后台落盘：
+   * 写失败不拦用户，本地 DONE_KEY 保证本浏览器下次不再自动弹。
+   */
+  const dismiss = (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }): void => {
+    markDone(input);
+    close();
   };
 
   /** 兜底：用户确认已经把引导内容处理好了。 */
   const finishFallback = (): void => {
-    void runtime?.api.update({ status: 'started' })
-      .then(() => { setSnapshot({ status: 'started', skill: snapshot?.skill ?? 'unavailable' }); close(); })
-      .catch(() => { setError(t('onboarding.error.state')); });
+    markLocalDone();
+    dialogClaimed = false;
+    setFallback(undefined);
+    setSnapshot({ status: 'started', skill: snapshot?.skill ?? 'unavailable' });
+    close();
+    void runtime?.api.update({ status: 'started' }).catch(() => { /* 本地标记兜底 */ });
   };
 
   const copyFallback = (): void => {
@@ -436,6 +491,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     }).then((result) => {
       setBusy(false);
       if (result.ok && result.prefill === 'verified') {
+        markLocalDone();
         setSnapshot({ status: 'started', skill: snapshot?.skill ?? 'unavailable' });
         close();
         return;
@@ -492,6 +548,7 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     }).then((result) => {
       setBusy(false);
       if (result.ok && result.prefill === 'verified') {
+        markLocalDone();
         setSnapshot({ status: 'started', skill: snapshot?.skill ?? 'unavailable' });
         close();
         return;

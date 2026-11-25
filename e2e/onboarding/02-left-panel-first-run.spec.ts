@@ -82,5 +82,18 @@ test.describe('首次引导（左栏入口）', () => {
 
     await expect(onboardingDialog(page)).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: testInfo.outputPath('onboarding-left-panel.png') });
+
+    // Esc（等同点遮罩/返回）= 用户跳过：关掉后刷新再进，不应再弹。
+    await page.keyboard.press('Escape');
+    await expect(onboardingDialog(page)).toHaveCount(0);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(1_500);
+    await dismissHostGates(page);
+    await dismissHostGates(page);
+    await entry.click({ timeout: 5_000 });
+    await expect(page.locator('.dsh-invest-home-root, .dsh-invest-chart-root').first())
+      .toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(1_500);
+    await expect(onboardingDialog(page)).toHaveCount(0);
   });
 });

@@ -1459,7 +1459,6 @@ export const DICT_ZH = {
   'onboarding.error.workspace': '还没有可用的工作区：先选一个文件夹，或打开一个会话后再试。',
   'onboarding.error.prefill': '没能把引导内容放进输入框：会话还没准备好，稍后再试。',
   'onboarding.error.connect': '没能打开新会话：稍后再试一次。',
-  'onboarding.error.state': '引导状态没写进去；不影响已经打开的会话。',
   'onboarding.title': '欢迎使用大烧货投资',
   'onboarding.promise': '一个由 agent 带着用的投资工作台。接下来五分钟：挑几只标的、画一张图，认识六个页面。',
   'onboarding.close': '关闭',
