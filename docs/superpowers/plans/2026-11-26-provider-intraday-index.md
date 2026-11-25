@@ -60,7 +60,7 @@
 - [x] 5 Twelve Data
 - [x] 6 Alpaca
 - [x] 7 Tiingo
-- [ ] 8 Futu
+- [x] 8 Futu
 
 ## Review Focus（跨 plan）
 

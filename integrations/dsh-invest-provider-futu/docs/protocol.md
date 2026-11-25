@@ -15,6 +15,9 @@
 
 ## 2 · WebSocket 帧头（`base.js:32-33, 134-160`）
 
+**请求与响应的头不一样长**：`packBuff` 只写 sign + cmd + section（20 字节）就接 body；
+`unpackBuff` 读的是 44 字节（多 error i32 + errmsg 20）。
+
 ```
 偏移  长度  字段
 0     8     sign      固定 "ft-v1.0"，不足 8 字节补 0
