@@ -1,0 +1,109 @@
+import { expect, test } from 'vitest';
+import { parseExecutorEventV2 } from '../../src/v2/envelope.ts';
+
+const envelope = (patch: Record<string, unknown> = {}): Record<string, unknown> => ({
+  v: 2,
+  seq: 1,
+  at: 1,
+  type: 'session/created',
+  data: {},
+  ...patch,
+});
+
+test('accepts a v2 envelope and keeps refs', () => {
+  const event = parseExecutorEventV2(envelope({ refs: { trigger: 't', fire: 7 } }));
+  expect(event.v).toBe(2);
+  expect(event.refs).toEqual({ trigger: 't', fire: 7 });
+  expect(event.ignorable).toBeUndefined();
+});
+
+test('rejects v1 and any other version', () => {
+  expect(() => parseExecutorEventV2({
+    v: 1, seq: 1, at: 1, type: 'session/created', data: {},
+  })).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ v: '2' }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ v: undefined }))).toThrow('invalid-envelope');
+});
+
+test('requires ignorable on plugin records', () => {
+  expect(() => parseExecutorEventV2(envelope({ type: 'plugin:x' }))).toThrow('plugin record');
+  expect(() => parseExecutorEventV2(envelope({ type: 'plugin:', ignorable: true }))).toThrow(
+    'plugin record',
+  );
+  const event = parseExecutorEventV2(envelope({ type: 'plugin:x', ignorable: true }));
+  expect(event.type).toBe('plugin:x');
+  expect(event.ignorable).toBe(true);
+});
+
+test('first-class events must not be ignorable', () => {
+  expect(() => parseExecutorEventV2(envelope({ ignorable: true }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ ignorable: false }))).toThrow('invalid-envelope');
+});
+
+test('rejects unknown event types', () => {
+  expect(() => parseExecutorEventV2(envelope({ type: 'session/paused' }))).toThrow('unknown');
+  expect(() => parseExecutorEventV2(envelope({ type: 'order/submitted' }))).toThrow('unknown');
+});
+
+test('reports the v2 error codes on .code', () => {
+  const codeOf = (value: unknown): unknown => {
+    try {
+      parseExecutorEventV2(value);
+      return undefined;
+    } catch (error) {
+      return (error as { code?: unknown }).code;
+    }
+  };
+  expect(codeOf(envelope({ v: 1 }))).toBe('invalid-envelope');
+  expect(codeOf(envelope({ type: 'session/paused' }))).toBe('unknown-event');
+});
+
+test('rejects a malformed envelope', () => {
+  expect(() => parseExecutorEventV2(null)).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2([])).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2('event')).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ seq: 0 }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ seq: 1.5 }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ seq: '1' }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ at: -1 }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ at: Number.NaN }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ type: '' }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ extra: 1 }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2({
+    v: 2, seq: 1, at: 1, type: 'session/created',
+  })).toThrow('invalid-envelope');
+});
+
+test('refs must be a plain object of strings and numbers', () => {
+  expect(() => parseExecutorEventV2(envelope({ refs: [] }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ refs: null }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ refs: 'x' }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ refs: { at: true } }))).toThrow('invalid-envelope');
+  expect(() => parseExecutorEventV2(envelope({ refs: { at: Number.NaN } }))).toThrow(
+    'invalid-envelope',
+  );
+  const empty = parseExecutorEventV2(envelope({ refs: Object.create(null) as Record<string, never> }));
+  expect(empty.refs).toEqual({});
+});
+
+test('rejects data that cannot survive a JSON round-trip', () => {
+  expect(() => parseExecutorEventV2(envelope({ data: { qty: Number.NaN } }))).toThrow(
+    'invalid-envelope',
+  );
+  expect(() => parseExecutorEventV2(envelope({ data: { qty: undefined } }))).toThrow(
+    'invalid-envelope',
+  );
+});
+
+test('freezes the result and detaches it from the input', () => {
+  const data = { qty: 1 };
+  const refs = { order: 'co_1' };
+  const event = parseExecutorEventV2(envelope({ data, refs }));
+  expect(Object.isFrozen(event)).toBe(true);
+  expect(Object.isFrozen(event.data)).toBe(true);
+  expect(Object.isFrozen(event.refs)).toBe(true);
+  data.qty = 2;
+  refs.order = 'co_2';
+  expect(event.data).toEqual({ qty: 1 });
+  expect(event.refs).toEqual({ order: 'co_1' });
+});
