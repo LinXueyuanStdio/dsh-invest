@@ -14,6 +14,7 @@
  */
 
 import { FeedError, type FeedBar, type FetchJson, type Venue, type VenueSymbol } from '../feed/index.ts';
+import { createWebSocketOpener } from '../feed/ws.ts';
 import { InvestError } from '../../shared/invest/errors.ts';
 import { marketKey, type Adjust } from '../../shared/invest/identity.ts';
 import { projectVenueInfo } from '../../shared/invest/projection.ts';
@@ -293,7 +294,7 @@ export function projectVenue(manifest: VenueManifest, hooks?: VenueReadHooks): V
             ...(query.limit === undefined ? {} : { limit: query.limit }),
             ...(query.session === undefined ? {} : { session: query.session }),
             ...(query.credentials === undefined ? {} : { credentials: query.credentials }),
-          }, { fetchJson: ports.fetchJson }));
+          }, { fetchJson: ports.fetchJson, openWebSocket: createWebSocketOpener() }));
           return page.bars.map(feedBarOf);
         },
       }),

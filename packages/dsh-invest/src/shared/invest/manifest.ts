@@ -109,6 +109,23 @@ export interface EgressPort {
     /** `binary: true` 时的原始字节；其它情况不出现。 */
     readonly bytes?: Uint8Array;
   }>;
+  /**
+   * 可选：打开一条**本机** WebSocket 会话。
+   *
+   * 只有本机网关类数据源（Futu）需要；没有它的部署里该端点不存在（不是报错）。
+   * 实现必须只允许 loopback。
+   */
+  readonly openWebSocket?: (url: string) => Promise<SocketLike>;
+}
+
+/** 一条本机会话式连接（当前只有 Futu 的 WebSocket 用到）。 */
+export interface SocketLike {
+  /** 发一帧。 */
+  send(bytes: Uint8Array): void;
+  /** 收下一帧；超时或关闭时 reject。 */
+  receive(): Promise<Uint8Array>;
+  /** 关闭。 */
+  close(): void;
 }
 
 /** 标的目录的能力。 */
