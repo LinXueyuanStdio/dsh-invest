@@ -1,9 +1,9 @@
 /**
- * 用户故事：窄屏上的首跑引导。
+ * 用户故事：窄屏上的首跑引导走页面栈整页，不是弹窗。
  *
- * 390px 下不再是「一屏从头滚到尾」：市场 → 目标 → 开始三页，正文区自己上下滚，
- * 翻页条固定在底部；320px 下正文必须真的能滚，且任何一档都不能横向溢出。
- * 844×390 与 768×1024 是回归档：宽档仍是两栏同屏（翻页条隐藏），不能出现整页横滑。
+ * 390 / 320 下是 workbench 的 `onboarding` 页：header + 三步分页表单，正文自己
+ * 上下滚，翻页条固定；844×390 横屏（导航翻到底部）同样是整页。768×1024 是宽档，
+ * 由 01/02 覆盖弹窗；这里只保证从整页缩到宽档不横向溢出。
  */
 
 import { rm } from 'node:fs/promises';
@@ -20,7 +20,7 @@ async function forgetOnboarding(): Promise<void> {
   await rm(join(home, 'invest', 'onboarding.json'), { force: true });
 }
 
-/** 只关宿主自己的启动门 —— 不要碰投资插件的欢迎弹窗，那是被测对象。 */
+/** 只关宿主自己的启动门 —— 不要碰投资插件的引导整页。 */
 async function dismissHostGates(page: Page): Promise<void> {
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const login = page.getByRole('dialog', { name: /Get started|开始使用/ });
@@ -47,14 +47,14 @@ async function dismissHostGates(page: Page): Promise<void> {
   }
 }
 
-/** 引导弹窗（宿主 Modal 的 role=dialog）。 */
-function onboardingDialog(page: Page): Locator {
-  return page.locator('[role="dialog"]').filter({ hasText: /欢迎使用大烧货投资|Welcome to DSH Invest/ });
+/** 窄屏引导整页。 */
+function onboardingPage(page: Page): Locator {
+  return page.locator('[data-testid="onboarding-page"]');
 }
 
-/** 量一次版面：卡片宽、正文滚动/横向溢出、整页横向溢出、翻页按钮高度。 */
+/** 量一次版面：表单宽、正文滚动/横向溢出、整页横向溢出、翻页按钮高、底栏位置。 */
 async function measure(page: Page): Promise<{
-  cardWidth: number;
+  formWidth: number;
   mainScrollHeight: number;
   mainClientHeight: number;
   mainOverflowX: number;
@@ -65,13 +65,13 @@ async function measure(page: Page): Promise<{
 }> {
   return page.evaluate(() => {
     const q = (selector: string): HTMLElement | null => document.querySelector(selector);
-    const card = q('.dsh-invest-onboarding');
+    const form = q('.dsh-invest-onboarding-form');
     const main = q('.dsh-invest-onboarding-main');
     const next = q('[data-testid="onboarding-next"]');
     const footer = q('.dsh-invest-onboarding-footer');
     const rect = (node: HTMLElement | null): DOMRect | undefined => node?.getBoundingClientRect();
     return {
-      cardWidth: rect(card)?.width ?? 0,
+      formWidth: rect(form)?.width ?? 0,
       mainScrollHeight: main?.scrollHeight ?? 0,
       mainClientHeight: main?.clientHeight ?? 0,
       mainOverflowX: main === null ? 0 : main.scrollWidth - main.clientWidth,
@@ -83,16 +83,19 @@ async function measure(page: Page): Promise<{
   });
 }
 
-test.describe('首次引导（窄屏分页）', () => {
-  test('390px 三步分页；正文上下滚；320/横屏/平板都不横向溢出', async ({ page }, testInfo) => {
+test.describe('首次引导（窄屏整页）', () => {
+  test('390 三步分页；正文上下滚；320/横屏/平板都不横向溢出', async ({ page }, testInfo) => {
     await forgetOnboarding();
     await openChart(page);
-    const dialog = onboardingDialog(page);
-    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    const onboarding = onboardingPage(page);
+    await expect(onboarding).toBeVisible({ timeout: 20_000 });
     await dismissHostGates(page);
+    /* 窄屏必须是页面栈整页，不是 Modal。 */
+    await expect(page.locator('[role="dialog"]').filter({ hasText: /欢迎使用大烧货投资|Welcome to DSH Invest/ }))
+      .toHaveCount(0);
 
-    const step = (index: number): Locator => dialog.locator(`.dsh-invest-onboarding-step[data-step="${index}"]`);
-    const progress = (): Locator => dialog.getByTestId('onboarding-progress');
+    const step = (index: number): Locator => onboarding.locator(`.dsh-invest-onboarding-step[data-step="${index}"]`);
+    const progress = (): Locator => onboarding.getByTestId('onboarding-progress');
 
     await expect(step(0)).toBeVisible();
     await expect(step(1)).toBeHidden();
@@ -102,59 +105,58 @@ test.describe('首次引导（窄屏分页）', () => {
     const at390 = await measure(page);
     expect(at390.pageOverflowX).toBe(0);
     expect(at390.mainOverflowX).toBe(0);
-    expect(at390.cardWidth).toBeLessThanOrEqual(342.5);
+    expect(at390.formWidth).toBeGreaterThan(0);
+    expect(at390.formWidth).toBeLessThanOrEqual(390);
     expect(at390.nextHeight).toBeGreaterThanOrEqual(40);
     expect(at390.footerBottom).toBeLessThanOrEqual(at390.viewportHeight);
     await page.screenshot({ path: testInfo.outputPath('onboarding-mobile-390-step1.png') });
 
-    // 没选市场：下一步禁用；选一个后才能走。
-    await expect(dialog.getByTestId('onboarding-next')).toBeDisabled();
-    await dialog.locator('[data-market="cn"]').click();
-    await expect(dialog.getByTestId('onboarding-next')).toBeEnabled();
-    await dialog.getByTestId('onboarding-next').click();
+    await expect(onboarding.getByTestId('onboarding-next')).toBeDisabled();
+    await onboarding.locator('[data-market="cn"]').click();
+    await expect(onboarding.getByTestId('onboarding-next')).toBeEnabled();
+    await onboarding.getByTestId('onboarding-next').click();
     await expect(step(0)).toBeHidden();
     await expect(step(1)).toBeVisible();
     await expect(progress()).toContainText(/2 \/ 3|Step 2 of 3/);
-    // 焦点跟着页走，键盘/读屏不会停在上一页。
-    await expect(dialog.locator('[data-goal="watch"]')).toBeVisible();
+    await expect(onboarding.locator('[data-goal="watch"]')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('onboarding-mobile-390-step2.png') });
 
-    await dialog.getByTestId('onboarding-next').click();
+    await onboarding.getByTestId('onboarding-next').click();
     await expect(step(1)).toBeHidden();
     await expect(step(2)).toBeVisible();
-    await expect(dialog.getByTestId('onboarding-start')).toBeVisible();
-    await expect(dialog.getByTestId('onboarding-back')).toBeVisible();
-    await expect(dialog.getByTestId('onboarding-next')).toHaveCount(0);
+    await expect(onboarding.getByTestId('onboarding-start')).toBeVisible();
+    await expect(onboarding.getByTestId('onboarding-back')).toBeVisible();
+    await expect(onboarding.getByTestId('onboarding-next')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('onboarding-mobile-390-step3.png') });
 
-    await dialog.getByTestId('onboarding-back').click();
+    await onboarding.getByTestId('onboarding-back').click();
     await expect(step(1)).toBeVisible();
 
     // 320×568：正文必须真的能上下滚，且仍无横向溢出。
     await page.setViewportSize({ width: 320, height: 568 });
-    await dialog.getByTestId('onboarding-back').click();
+    await onboarding.getByTestId('onboarding-back').click();
     await expect(step(0)).toBeVisible();
     const at320 = await measure(page);
     expect(at320.pageOverflowX).toBe(0);
     expect(at320.mainOverflowX).toBe(0);
-    expect(at320.cardWidth).toBeLessThanOrEqual(280);
+    expect(at320.formWidth).toBeLessThanOrEqual(320);
     expect(at320.mainScrollHeight).toBeGreaterThan(at320.mainClientHeight);
     expect(at320.footerBottom).toBeLessThanOrEqual(at320.viewportHeight);
     await page.screenshot({ path: testInfo.outputPath('onboarding-mobile-320.png') });
 
-    // 844×390 横屏：回到宽档两栏，翻页条隐藏，主操作仍在视口内。
+    // 844×390 横屏：导航按高度翻到底部，引导仍是整页；投资 tab 可能仍窄，
+    // 所以翻页条/开始按钮谁在，取决于 tab 实际宽度，不在这里钉死。
     await page.setViewportSize({ width: 844, height: 390 });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByTestId('onboarding-progress')).toBeHidden();
-    await expect(dialog.getByTestId('onboarding-start')).toBeVisible();
+    await expect(onboarding).toBeVisible();
+    await expect(onboarding.locator('.dsh-invest-onboarding-form')).toBeVisible();
     const landscape = await measure(page);
     expect(landscape.pageOverflowX).toBe(0);
     expect(landscape.footerBottom).toBeLessThanOrEqual(landscape.viewportHeight);
     await page.screenshot({ path: testInfo.outputPath('onboarding-mobile-landscape.png') });
 
-    // 768×1024 平板：宽档不变，无横向溢出。
+    // 768×1024 平板：缩到宽档不再横向溢出。宽档首开会弹窗，由 01/02 覆盖。
     await page.setViewportSize({ width: 768, height: 1024 });
-    await expect(dialog).toBeVisible();
+    await expect(onboarding).toBeVisible();
     const tablet = await measure(page);
     expect(tablet.pageOverflowX).toBe(0);
     expect(tablet.mainOverflowX).toBe(0);

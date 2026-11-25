@@ -23,6 +23,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
   type ComponentType,
   type ReactElement,
@@ -179,6 +180,12 @@ export function InvestTab({
   const currentSessionId = direct ?? selected.sessionId;
   setSessionId(currentSessionId);
   const kit = useInvestKit(localeSource, NAMESPACE);
+  /*
+   * 工作台宽窄：由 InvestApp 量页面+导航父元素后回报。undefined = 还没量到，
+   * 引导在这之前不决定弹窗/整页，免得桌面先闪一下整页。
+   */
+  const [narrow, setNarrow] = useState<boolean | undefined>(undefined);
+  const handleNarrow = useCallback((next: boolean) => { setNarrow(next); }, []);
   const shell = getShell();
   const binding = shell?.getBinding();
   /*
@@ -255,11 +262,15 @@ export function InvestTab({
                 locale={kit.locale}
                 seat={seat}
                 {...(pages === undefined ? {} : { pages })}
+                onNarrowChange={handleNarrow}
                 {...globalPanel ? { navigate: (path: string) => { shell.setPath(path); } } : {}}
               />
               <OnboardingHost
                 t={kit.t}
                 {...(workspace === undefined ? {} : { workspace })}
+                {...(pages === undefined ? {} : { pages })}
+                narrow={narrow}
+                seat={seat}
               />
             </>
           )}
@@ -286,6 +297,8 @@ interface ShellBodyProps {
    * 全局面板传 {@link Shell.setPath}:主列就是那块面板,不该再去开右侧栏。
    */
   navigate?: (path: string) => void;
+  /** 工作台翻到窄档时回报；引导据此走页面栈整页。 */
+  onNarrowChange?: (narrow: boolean) => void;
 }
 
 /** 没有页面栈时的稳定空快照（useSyncExternalStore 要求同一引用）。 */
@@ -299,7 +312,7 @@ const EMPTY_STACK: readonly never[] = [];
  * @param props - 壳与翻译函数。
  * @returns 当前页面(或占位)。
  */
-function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, navigate }: ShellBodyProps): ReactElement {
+function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, navigate, onNarrowChange }: ShellBodyProps): ReactElement {
   const snapshot = useSyncExternalStore(shell.subscribe, shell.getSnapshot, shell.getSnapshot);
   const pagesSubscribe = useCallback((listener: () => void) => pages?.subscribe(listener) ?? (() => {}), [pages]);
   const pagesStack = useCallback(() => pages?.stack() ?? EMPTY_STACK, [pages]);
@@ -372,8 +385,9 @@ function ShellBody({ shell, t, locale, seat, pages, sessionId, workspace, naviga
           t,
           onSelect,
           children: content,
+          ...(onNarrowChange === undefined ? {} : { onNarrowChange }),
         }),
-    [shell, content, snapshot.path, t, onSelect],
+    [shell, content, snapshot.path, t, onSelect, onNarrowChange],
   );
   /*
    * 页面层也 memo：它自己订阅 `pages`，栈变化时由 store 通知它重画；ShellBody

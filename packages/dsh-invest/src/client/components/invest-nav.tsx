@@ -67,9 +67,10 @@ type NavLayout = 'rail' | 'bottom';
  * —— 被换掉包含块就会缩进面板里。这里只写一个 `data-layout` 属性，不动包含块，
  * 也不产生视口断点。
  * @param ref - 页面与导航的共同父元素。
+ * @param onNarrow - 量到形态变化时回报（引导据此决定弹窗还是整页）。
  * @returns 当前形态（宽度还没量到时按宽档）。
  */
-function useNavLayout(ref: RefObject<HTMLDivElement | null>): NavLayout {
+function useNavLayout(ref: RefObject<HTMLDivElement | null>, onNarrow?: (narrow: boolean) => void): NavLayout {
   const [layout, setLayout] = useState<NavLayout>('rail');
   useLayoutEffect(() => {
     const node = ref.current;
@@ -80,6 +81,7 @@ function useNavLayout(ref: RefObject<HTMLDivElement | null>): NavLayout {
       const short = box.height > 0 && box.height <= BOTTOM_MAX_HEIGHT;
       const next: NavLayout = narrow || short ? 'bottom' : 'rail';
       setLayout((current) => (current === next ? current : next));
+      onNarrow?.(next === 'bottom');
     };
     measure();
     // jsdom/旧内核没有 ResizeObserver：宽度不会变，量一次就够。
@@ -87,7 +89,7 @@ function useNavLayout(ref: RefObject<HTMLDivElement | null>): NavLayout {
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => { observer.disconnect(); };
-  }, [ref]);
+  }, [ref, onNarrow]);
   return layout;
 }
 
@@ -262,6 +264,8 @@ export interface InvestAppProps {
   readonly t: Translate;
   /** 当前页面的节点。 */
   readonly children: ReactNode;
+  /** 布局翻到窄档（底部导航）时回报；引导用它选整页而不是弹窗。 */
+  readonly onNarrowChange?: (narrow: boolean) => void;
 }
 
 /**
@@ -269,9 +273,9 @@ export interface InvestAppProps {
  * @param props - 见 {@link InvestAppProps}。
  * @returns 页面壳。
  */
-export function InvestApp({ nav, active, onSelect, t, children }: InvestAppProps): ReactElement {
+export function InvestApp({ nav, active, onSelect, t, children, onNarrowChange }: InvestAppProps): ReactElement {
   const ref = useRef<HTMLDivElement | null>(null);
-  const layout = useNavLayout(ref);
+  const layout = useNavLayout(ref, onNarrowChange);
   const entries = useSyncExternalStore(nav.subscribe, nav.list, nav.list);
   const { pages, unavailable, saving, saveError, save } = useNavPreferences();
   const [editorOpen, setEditorOpen] = useState(false);

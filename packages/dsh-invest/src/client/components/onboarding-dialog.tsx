@@ -29,8 +29,8 @@ import {
 import type { Translate } from '../i18n.ts';
 import { OnboardingArt } from './onboarding-art.tsx';
 
-/** 弹窗入参。 */
-export interface OnboardingDialogProps {
+/** 引导表单的入参（弹窗与整页共用）。 */
+export interface OnboardingFormProps {
   readonly t: Translate;
   /** 正在开新会话 / 写状态：期间按钮禁用。 */
   readonly busy: boolean;
@@ -48,12 +48,20 @@ export interface OnboardingDialogProps {
   /** 预填能力或 skill 的降级说明（点之前就告知）。 */
   readonly hint?: string;
   readonly onPickWorkspace: () => void;
-  readonly onClose: (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }) => void;
   /** 会话打开了但 prompt 没落进输入框时的兜底内容。 */
   readonly fallbackPrompt?: string;
   readonly fallbackCopied?: boolean;
   readonly onCopyFallback?: () => void;
   readonly onFinishFallback?: () => void;
+  /** 表单把当前选择报给宿主（页面 header 的关闭要用它写 dismissed）。 */
+  readonly onAnswers?: (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }) => void;
+  /** `dialog` = Modal 卡片里；`page` = 页面栈整页。 */
+  readonly variant?: 'dialog' | 'page';
+}
+
+/** 弹窗入参。 */
+export interface OnboardingDialogProps extends OnboardingFormProps {
+  readonly onClose: (input: { markets: OnboardingMarket[]; goal: OnboardingGoal }) => void;
 }
 
 /** 市场 → 图标。 */
@@ -84,11 +92,11 @@ function withIcon(Icon: typeof Landmark, children: ReactNode): ReactElement {
 }
 
 /**
- * 引导弹窗。
- * @param props - 见 {@link OnboardingDialogProps}。
- * @returns 弹窗元素。
+ * 引导表单本体：问卷、三步分页与页脚；弹窗和页面栈整页共用。
+ * @param props - 见 {@link OnboardingFormProps}。
+ * @returns 表单元素。
  */
-export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
+export function OnboardingForm(props: OnboardingFormProps): ReactElement {
   const { t } = props;
   const [markets, setMarkets] = useState<OnboardingMarket[]>(props.initialMarkets ?? []);
   const [goal, setGoal] = useState<OnboardingGoal>(props.initialGoal ?? 'watch');
@@ -107,9 +115,13 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
   const stepNames = [t('onboarding.steps.markets'), t('onboarding.steps.goal'), t('onboarding.steps.start')] as const;
 
   const toggleMarket = (market: OnboardingMarket): void => {
-    setMarkets((current) => current.includes(market)
-      ? current.filter((one) => one !== market)
-      : [...current, market]);
+    setMarkets((current) => {
+      const next = current.includes(market)
+        ? current.filter((one) => one !== market)
+        : [...current, market];
+      props.onAnswers?.({ markets: next, goal });
+      return next;
+    });
   };
 
   /** 目标卡的 roving tabindex：方向键在 2×2 网格里移动。 */
@@ -117,6 +129,7 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
     const index = ONBOARDING_GOALS.indexOf(goal);
     const next = (index + delta + ONBOARDING_GOALS.length) % ONBOARDING_GOALS.length;
     setGoal(ONBOARDING_GOALS[next] as OnboardingGoal);
+    props.onAnswers?.({ markets, goal: ONBOARDING_GOALS[next] as OnboardingGoal });
     goalRefs.current[next]?.focus();
   };
 
@@ -212,7 +225,7 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
         tabIndex: checked ? 0 : -1,
         className: 'dsh-invest-onboarding-goal',
         'data-goal': one,
-        onClick: () => { setGoal(one); },
+        onClick: () => { setGoal(one); props.onAnswers?.({ markets, goal: one }); },
       },
       withIcon(GOAL_ICON[one], createElement(Fragment, null,
         createElement('strong', { className: 'dsh-invest-onboarding-name' }, t(`onboarding.goal.${one}`)),
@@ -310,13 +323,9 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
     props.busy ? t('onboarding.starting') : t('onboarding.start'),
     createElement(ArrowRight, { size: 16, 'aria-hidden': 'true' })));
 
-  return createElement(Modal, {
-    open: true,
-    onClose: () => { props.onClose({ markets, goal }); },
-    title: t('onboarding.title'),
-    closeLabel: t('onboarding.close'),
-    className: 'dsh-invest-onboarding',
-    contentClassName: 'dsh-invest-onboarding-content',
+  return createElement('div', {
+    className: 'dsh-invest-onboarding-form',
+    'data-variant': props.variant ?? 'dialog',
   },
   createElement('div', {
     className: 'dsh-invest-onboarding-layout',
@@ -378,4 +387,25 @@ export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
             onClick: () => { props.onDismiss({ markets, goal }); },
           }, t('onboarding.later')),
           pager)))));
+}
+
+/**
+ * 弹窗外壳：Modal + 表单。Modal 的关闭（X/Esc/遮罩）也走 dismissed。
+ * @param props - 见 {@link OnboardingDialogProps}。
+ * @returns 弹窗元素。
+ */
+export function OnboardingDialog(props: OnboardingDialogProps): ReactElement {
+  const answers = useRef({ markets: props.initialMarkets ?? [], goal: props.initialGoal ?? 'watch' });
+  return createElement(Modal, {
+    open: true,
+    onClose: () => { props.onClose(answers.current); },
+    title: props.t('onboarding.title'),
+    closeLabel: props.t('onboarding.close'),
+    className: 'dsh-invest-onboarding',
+    contentClassName: 'dsh-invest-onboarding-content',
+  },
+  createElement(OnboardingForm, {
+    ...props,
+    onAnswers: (input) => { answers.current = input; props.onAnswers?.(input); },
+  }));
 }
