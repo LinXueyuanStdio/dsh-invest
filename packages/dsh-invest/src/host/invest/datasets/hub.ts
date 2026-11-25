@@ -154,6 +154,8 @@ export interface DatasetHub {
   ): Promise<DatasetHubSubscription>;
   /** 用户重试：丢掉该 dataset 的读缓存，并在数据地板之后重读一次（control/push 无操作）。 */
   refresh(key: string): void;
+  /** 配置变化后重读所有活着的场景 topic；普通 dataset 不动。 */
+  refreshScenes(): void;
   /** provider 撤销：停掉该 dataset 的全部 source（含只剩 last 的 key），并给 sink 发 `down`。 */
   drop(dataset: string): void;
   /** 当前统计。 */
@@ -844,6 +846,13 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
        */
       if (source.mode !== 'poll' && source.mode !== 'scene') return;
       queueRefresh(source);
+    },
+
+    refreshScenes() {
+      if (disposed) return;
+      for (const source of [...sources.values()]) {
+        if (source.mode === 'scene' && !source.closed) queueRefresh(source);
+      }
     },
 
     drop(dataset) {

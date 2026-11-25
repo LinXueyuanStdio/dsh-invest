@@ -209,6 +209,29 @@ describe('useDataset unconfigured', () => {
     expect(mounted.query('[data-testid="status"]')?.textContent).toBe('unconfigured');
   });
 
+  it('unconfigured 后定时重订阅；补配置后恢复', async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = fakeData();
+      mounted = mount(createElement(Probe, { data: fake.api }));
+      expect(fake.subscribe).toHaveBeenCalledTimes(1);
+      fake.fail({ code: 'unconfigured', message: 'missing token' });
+      await settle();
+      expect(mounted.query('[data-testid="status"]')?.textContent).toBe('unconfigured');
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      await settle();
+      expect(fake.subscribe).toHaveBeenCalledTimes(2);
+
+      fake.emit({ data: { n: 9 }, asOf: 2 });
+      await settle();
+      expect(mounted.query('[data-testid="status"]')?.textContent).toBe('ready');
+      expect(mounted.query('[data-testid="value"]')?.textContent).toBe('9');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('缓存里的 unconfigured 也直接进该状态', async () => {
     const cache = memoryCache();
     cache.save({

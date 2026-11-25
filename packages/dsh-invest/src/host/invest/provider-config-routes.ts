@@ -177,6 +177,7 @@ export async function handleProviderConfigRoute(
   path: string,
   method: string,
   registry: ProviderConfigRegistry,
+  onChanged?: (id: string) => void,
 ): Promise<boolean> {
   if (path !== '/provider-config' && !path.startsWith('/provider-config/')) return false;
 
@@ -231,6 +232,11 @@ export async function handleProviderConfigRoute(
   try {
     await backend.write(sanitizeProviderConfig(backend, raw));
     send(res, 200, { provider: await projectProviderConfig(backend) });
+    try {
+      onChanged?.(id);
+    } catch {
+      // 刷新失败不能把已经保存成功的响应改成失败。
+    }
   } catch (error) {
     send(res, 400, {
       code: 'provider-config-write-failed',

@@ -31,6 +31,8 @@ import {
 
 /** 第一帧的等待上限。 */
 export const FIRST_FRAME_TIMEOUT_MS = 12_000;
+/** 未配置不是永久终态：隔一会儿重新订阅，用户补完 Key 后无需手动刷新。 */
+const UNCONFIGURED_RETRY_MS = 5_000;
 
 /** 每个数据态都带重试入口：有旧数据时也能重订阅，不必等下一次断线。 */
 interface Retryable {
@@ -213,6 +215,12 @@ export function useDataset<T>(
     }
     let closed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearRetry = (): void => {
+      if (retryTimer === undefined) return;
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+    };
 
     const settle = (next: InnerState<T>): void => {
       if (closed) return;
@@ -261,6 +269,7 @@ export function useDataset<T>(
       id,
       params ?? {},
       (frame) => {
+        clearRetry();
         const next = frameState<T>(frame, false);
         settle(next);
         // 空帧也是「这次的结果」：缓存它，重开时先画空态而不是骨架。
@@ -279,12 +288,20 @@ export function useDataset<T>(
         // 直接切到 unconfigured，由卡片默认隐藏；补完 Key 后下一帧会恢复。
         if (failure.status === 'unconfigured') {
           settle(failure);
+          if (retryTimer === undefined) {
+            retryTimer = setTimeout(() => {
+              retryTimer = undefined;
+              if (closed || stateRef.current.status !== 'unconfigured') return;
+              setGeneration((one) => one + 1);
+            }, UNCONFIGURED_RETRY_MS);
+          }
           return;
         }
         if (prev.status === 'ready') {
           if (!prev.stale) settle({ ...prev, stale: true });
           return;
         }
+        clearRetry();
         remember(errorCacheMarker(failure.code, failure.message));
         settle(failure);
       },
@@ -308,6 +325,7 @@ export function useDataset<T>(
 
     return () => {
       closed = true;
+      clearRetry();
       if (timer !== undefined) clearTimeout(timer);
       off();
     };
