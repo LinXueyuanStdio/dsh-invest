@@ -27,7 +27,6 @@
 
 import type { CredentialField, ExecutionMode } from '../../shared/trading/index.ts';
 import type { WorkspaceCredentials } from './workspace-credentials.ts';
-import { maskWorkspaceSecret } from './workspace-credentials.ts';
 
 /** 一次调用用的字段值；只在这次调用里活着，不缓存、不落日志。 */
 export type CredentialValues = Readonly<Record<string, string>>;
@@ -179,7 +178,7 @@ export function createCredentialSeam(
     },
 
     async resolve(ref) {
-      // 工作区设置 → 工作区 .env → 启动环境 → 官方凭据域（全局）。
+      // 工作区 .env → 启动环境 → 官方凭据域（全局）。
       const local = await workspace?.resolve(ref);
       if (local !== undefined) return { value: local.value, source: local.source };
       const ambient = textOf(environment()[ref]);
@@ -200,7 +199,7 @@ export function createCredentialSeam(
           configured: true,
           writable: true,
           source: local.source,
-          masked: maskWorkspaceSecret(local.value),
+          masked: maskSecret(local.value),
         };
       }
       const seam = current();
@@ -221,10 +220,7 @@ export function createCredentialSeam(
     },
 
     async set(ref, value) {
-      if (workspace !== undefined) {
-        await workspace.set(ref, value);
-        return;
-      }
+      // 写永远进全局凭据域；工作区 `.env` 只提供读取层。
       const seam = current();
       if (seam === undefined || typeof seam.set !== 'function') {
         throw new Error('credentials-unavailable: 当前部署没有凭据域，无法保存密钥');
@@ -233,11 +229,6 @@ export function createCredentialSeam(
     },
 
     async unset(ref) {
-      // 先撤工作区覆盖；没有工作区时才动官方域。撤掉后自动露出下一层。
-      if (workspace !== undefined) {
-        await workspace.unset(ref);
-        return;
-      }
       const seam = current();
       if (seam === undefined || typeof seam.unset !== 'function') return;
       await seam.unset(ref);

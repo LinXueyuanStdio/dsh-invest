@@ -1,45 +1,25 @@
 /**
- * 工作区级凭据层：工作区设置 > 工作区 `.env` > 启动环境 > 继承的全局凭据。
+ * 工作区 `.env`：只读的一层凭据来源。
  *
- * 官方凭据域是**全局**的；同一个 DSH 里两个工作区应该能各自配一把 Key。这里不改
- * provider 的读取协议，只在 `CredentialSeam` 前面加一层：provider 照旧 resolve
- * 名字，先命中的那层胜出。
- *
- * 工作区设置落在 `<workspace>/.dsh-invest/provider-credentials.json`（已 gitignore，
- * 0600）；工作区 `.env` 是 `<workspace>/.env`。两处都只按引用名存值，不碰 provider
- * 字段名。
+ * 写永远进全局凭据域；工作区只额外提供一个 `.env` 读取层，让同一台机器上的
+ * 工作区可以带自己的 Key 而不改全局值。读取顺序：工作区 `.env` > 启动环境 >
+ * 全局凭据域。
  *
  * @module dsh-invest/host/trading/workspace-credentials
  */
 
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** 一次解析的结果；`source` 只给诊断/界面。 */
 export interface WorkspaceSecret {
   readonly value: string;
-  readonly source: 'workspace' | 'workspace-env';
+  readonly source: 'workspace-env';
 }
 
-/** 工作区凭据层。 */
+/** 工作区凭据读取层。 */
 export interface WorkspaceCredentials {
   resolve(ref: string): Promise<WorkspaceSecret | undefined>;
-  set(ref: string, value: string): Promise<void>;
-  unset(ref: string): Promise<void>;
-}
-
-/** 文件形状；版本化是为了以后能迁移。 */
-interface SecretFile {
-  readonly version: 1;
-  readonly refs: Record<string, string>;
-}
-
-const FILE_NAME = 'provider-credentials.json';
-
-/** 掩码：短值全掩，长值留末四位。 */
-export function maskWorkspaceSecret(value: string): string {
-  return value.length <= 8 ? '••••' : `••••${value.slice(-4)}`;
 }
 
 /** 非空字符串。 */
@@ -47,7 +27,7 @@ function textOf(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 
-/** 读 `.env`（同步：解析器可能被同步的诊断路径调用）。 */
+/** 读 `.env`；坏行忽略，不因为一个变量写错就让整层消失。 */
 function dotenvOf(root: string): Record<string, string> {
   let text: string;
   try {
@@ -69,99 +49,24 @@ function dotenvOf(root: string): Record<string, string> {
       || (value.startsWith("'") && value.endsWith("'"))) {
       value = value.slice(1, -1);
     }
-    if (value !== '') values[key] = value;
+    const text = textOf(value);
+    if (text !== undefined) values[key] = text;
   }
   return values;
 }
 
-/** 读设置文件；坏文件当空（不覆盖、不把旧值清掉）。 */
-async function readFileOf(root: string): Promise<SecretFile> {
-  let raw: string;
-  try {
-    raw = await readFile(join(root, '.dsh-invest', FILE_NAME), 'utf8');
-  } catch {
-    return { version: 1, refs: {} };
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null) return { version: 1, refs: {} };
-    const refs = (parsed as { refs?: unknown }).refs;
-    if (typeof refs !== 'object' || refs === null) return { version: 1, refs: {} };
-    const clean: Record<string, string> = {};
-    for (const [key, value] of Object.entries(refs)) {
-      const text = textOf(value);
-      if (text !== undefined) clean[key] = text;
-    }
-    return { version: 1, refs: clean };
-  } catch {
-    return { version: 1, refs: {} };
-  }
-}
-
-/** 写设置文件：临时文件 + rename，权限 0600。 */
-async function writeFileOf(root: string, file: SecretFile): Promise<void> {
-  const dir = join(root, '.dsh-invest');
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  const target = join(dir, FILE_NAME);
-  const temp = `${target}.${String(process.pid)}.tmp`;
-  await writeFile(temp, `${JSON.stringify(file, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  await rename(temp, target);
-}
-
 /**
- * 造一个工作区凭据层。
- * @param rootOf - 当前工作区根；返回 undefined 表示没有工作区（只用全局层）。
- * @returns 凭据层。
+ * 造一个工作区 `.env` 读取层。
+ * @param rootOf - 当前工作区根；返回 undefined 表示没有工作区。
+ * @returns 只读层。
  */
 export function createWorkspaceCredentials(rootOf: () => string | undefined): WorkspaceCredentials {
-  /*
-   * 配置页会一次读几百个 provider；每个 secret 都摸一遍磁盘会把列表拖过 HTTP
-   * 超时。设置与 `.env` 都是用户手动改的，短 TTL 足够；写入路径立即刷新缓存。
-   */
-  const TTL_MS = 1_000;
-  let fileCache: { readonly root: string; readonly at: number; readonly file: SecretFile } | undefined;
-
-  const fileOf = async (root: string): Promise<SecretFile> => {
-    const now = Date.now();
-    if (fileCache !== undefined && fileCache.root === root && now - fileCache.at < TTL_MS) return fileCache.file;
-    const file = await readFileOf(root);
-    fileCache = { root, at: now, file };
-    return file;
-  };
-  const remember = (root: string, file: SecretFile): void => {
-    fileCache = { root, at: Date.now(), file };
-  };
-
   return {
     async resolve(ref) {
       const root = rootOf();
       if (root === undefined) return undefined;
-      const stored = (await fileOf(root)).refs[ref];
-      if (stored !== undefined) return { value: stored, source: 'workspace' };
-      const env = dotenvOf(root)[ref];
-      if (env !== undefined) return { value: env, source: 'workspace-env' };
-      return undefined;
-    },
-
-    async set(ref, value) {
-      const root = rootOf();
-      if (root === undefined) return;
-      fileCache = undefined;
-      const file = await fileOf(root);
-      file.refs[ref] = value;
-      await writeFileOf(root, file);
-      remember(root, file);
-    },
-
-    async unset(ref) {
-      const root = rootOf();
-      if (root === undefined) return;
-      fileCache = undefined;
-      const file = await fileOf(root);
-      if (!Object.hasOwn(file.refs, ref)) return;
-      delete file.refs[ref];
-      await writeFileOf(root, file);
-      remember(root, file);
+      const value = textOf(dotenvOf(root)[ref]);
+      return value === undefined ? undefined : { value, source: 'workspace-env' };
     },
   };
 }
@@ -176,15 +81,3 @@ export function processWorkspaceRoot(): string | undefined {
 export function createProcessWorkspaceCredentials(): WorkspaceCredentials {
   return createWorkspaceCredentials(() => processWorkspaceRoot());
 }
-
-/** 诊断文件名。 */
-export const WORKSPACE_SECRETS_FILE = FILE_NAME;
-
-/** 目录名（导出给测试断言路径）。 */
-export const WORKSPACE_SECRETS_DIR = '.dsh-invest';
-
-/** 把文件位置写清楚（不上报值）。 */
-export function workspaceSecretsPath(root: string): string {
-  return join(root, WORKSPACE_SECRETS_DIR, WORKSPACE_SECRETS_FILE);
-}
-

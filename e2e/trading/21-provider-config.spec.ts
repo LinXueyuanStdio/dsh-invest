@@ -4,9 +4,8 @@
  * 这条故事证明：
  *  1. provider 注册的配置出现在图表设置里（和插件详情页共用同一份 ProviderConfigEditor）；
  *  2. 保存后界面只留掩码，完整值不回显，已配置的字段立刻高亮；
- *  3. 值写进**工作区设置**（`<workspace>/.dsh-invest/provider-credentials.json`），
- *     不覆盖全局凭据域；
- *  4. 工作区 `.env` 的优先级高于启动环境/全局凭据。
+ *  3. 值写进**全局凭据域**（临时 DSH_HOME 的 `.credentials.yaml`），不产生工作区凭据文件；
+ *  4. 工作区 `.env` 的读取优先级高于启动环境/全局凭据。
  */
 
 import { readFile, rm, writeFile } from 'node:fs/promises';
@@ -14,8 +13,8 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { openProviderSettings, unique } from './helpers.ts';
 
-test.describe('US-18 提供商配置写入工作区设置', () => {
-  test('保存 Kraken 工作区 Key：界面高亮已配置，值进工作区设置', async ({ page }, testInfo) => {
+test.describe('US-18 提供商配置写入全局凭据域', () => {
+  test('保存 Kraken Key：界面高亮已配置，值进全局凭据域', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     await openProviderSettings(page);
 
@@ -52,14 +51,14 @@ test.describe('US-18 提供商配置写入工作区设置', () => {
     await expect(card).toContainText(/••••/);
     expect(await page.locator('[data-testid="provider-config"]').innerText()).not.toContain(apiSecret);
 
-    // 工作区设置文件：临时工作区里的 .dsh-invest/provider-credentials.json。
-    const workspace = process.env.DSH_E2E_WORKSPACE;
-    if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
-    const secretsPath = join(workspace, '.dsh-invest', 'provider-credentials.json');
+    // 全局凭据域：临时 DSH_HOME 下的 .credentials.yaml。
+    const home = process.env.DSH_E2E_HOME;
+    if (home === undefined || home === '') throw new Error('DSH_E2E_HOME is not set');
+    const credentialsPath = join(home, '.credentials.yaml');
     let text = '';
     for (let attempt = 0; attempt < 25; attempt += 1) {
       try {
-        text = await readFile(secretsPath, 'utf8');
+        text = await readFile(credentialsPath, 'utf8');
         if (text.includes(apiKey)) break;
       } catch {
         /* 文件可能还没落盘；等一拍再读。 */
@@ -69,8 +68,10 @@ test.describe('US-18 提供商配置写入工作区设置', () => {
     expect(text).toContain(apiKey);
     expect(text).toContain(apiSecret);
 
-    // 旧的核心凭据文件不应该再出现。
-    await expect(readFile(join(workspace, '.dsh-invest', 'credentials.json'), 'utf8'))
+    // 不再有工作区凭据文件。
+    const workspace = process.env.DSH_E2E_WORKSPACE;
+    if (workspace === undefined || workspace === '') throw new Error('DSH_E2E_WORKSPACE is not set');
+    await expect(readFile(join(workspace, '.dsh-invest', 'provider-credentials.json'), 'utf8'))
       .rejects.toMatchObject({ code: 'ENOENT' });
 
     // 已配置卡片在表单下方：滚到它，证明「默认折叠 + 只在已配置列表里出现」。

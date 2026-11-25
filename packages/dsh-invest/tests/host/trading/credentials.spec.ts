@@ -17,7 +17,7 @@ import {
   type CredentialServiceLike,
   type ProviderCredentials,
 } from '../../../src/host/trading/credentials.ts';
-import { createWorkspaceCredentials, workspaceSecretsPath } from '../../../src/host/trading/workspace-credentials.ts';
+import { createWorkspaceCredentials } from '../../../src/host/trading/workspace-credentials.ts';
 import { DEFAULT_RISK_LIMITS, orderPrice, parseAccount, parseStrategy } from '../../../src/shared/trading/index.ts';
 
 let root = '';
@@ -202,7 +202,7 @@ describe('account credentials via the provider', () => {
 
 
 describe('CredentialSeam 工作区优先级', () => {
-  it('工作区设置 > 工作区 .env > 启动环境 > 全局凭据域', async () => {
+  it('工作区 .env > 启动环境 > 全局凭据域', async () => {
     const official = fakeCredentials();
     official.refs.set('DEMO_TOKEN', 'from-global');
     const workspace = createWorkspaceCredentials(() => root);
@@ -215,11 +215,9 @@ describe('CredentialSeam 工作区优先级', () => {
     expect(await seam.resolve('DEMO_TOKEN')).toEqual({ value: 'from-env', source: 'env' });
     await writeFile(join(root, '.env'), 'DEMO_TOKEN=from-workspace-env\n', 'utf8');
     expect(await seam.resolve('DEMO_TOKEN')).toEqual({ value: 'from-workspace-env', source: 'workspace-env' });
-    await workspace.set('DEMO_TOKEN', 'from-workspace-settings');
-    expect(await seam.resolve('DEMO_TOKEN')).toEqual({ value: 'from-workspace-settings', source: 'workspace' });
 
     const described = await seam.describe('DEMO_TOKEN');
-    expect(described).toMatchObject({ configured: true, source: 'workspace', masked: '••••ings' });
+    expect(described).toMatchObject({ configured: true, source: 'workspace-env', masked: '••••-env' });
   });
 
   it('工作区没有覆盖时继承全局凭据域', async () => {
@@ -233,18 +231,16 @@ describe('CredentialSeam 工作区优先级', () => {
     expect(await seam.resolve('GLOBAL_TOKEN')).toEqual({ value: 'from-global', source: 'file' });
   });
 
-  it('保存写工作区设置，不覆盖全局凭据域；无工作区时仍写全局', async () => {
+  it('保存永远写全局凭据域；工作区 .env 只读', async () => {
     const official = fakeCredentials();
-    const workspace = createWorkspaceCredentials(() => root);
-    const seam = createCredentialSeam(() => official.service, () => ({}), workspace);
-    await seam.set('DEMO_TOKEN', 'workspace-only');
-    expect(JSON.parse(await readFile(workspaceSecretsPath(root), 'utf8'))).toMatchObject({
-      refs: { DEMO_TOKEN: 'workspace-only' },
-    });
-    expect(official.refs.has('DEMO_TOKEN')).toBe(false);
-
-    const globalSeam = createCredentialSeam(() => official.service, () => ({}));
-    await globalSeam.set('DEMO_TOKEN', 'global-only');
+    const seam = createCredentialSeam(
+      () => official.service,
+      () => ({}),
+      createWorkspaceCredentials(() => root),
+    );
+    await seam.set('DEMO_TOKEN', 'global-only');
     expect(official.refs.get('DEMO_TOKEN')).toBe('global-only');
+    await expect(readFile(join(root, '.dsh-invest', 'provider-credentials.json'), 'utf8'))
+      .rejects.toMatchObject({ code: 'ENOENT' });
   });
 });

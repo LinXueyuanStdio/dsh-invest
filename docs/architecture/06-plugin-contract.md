@@ -400,11 +400,10 @@ const off = ctx.invest.nav.register({
 交易所也只在这里出现）+ provider 协议表单 + **只画已配置项的折叠列表**（分页）。
 未配置的 provider 不生成卡片；`ProviderConfigView.configured` 决定它进不进列表。
 
-凭据按工作区解析（`CredentialSeam` 前一层的 `WorkspaceCredentials`）：**工作区设置 >
-工作区 `.env` > 启动环境 > 全局凭据域**。保存写
-`<workspace>/.dsh-invest/provider-credentials.json`（0600）；没有工作区时才写全局凭据域。
-插件详情页与图表设置共用 `ProviderConfigEditor`，保存返回的新视图会立刻替换掩码与
-「已配置」高亮，不要求整页刷新。
+凭据读取多一层工作区 `.env`（`CredentialSeam` 前的 `WorkspaceCredentials`）：
+**工作区 `.env` > 启动环境 > 全局凭据域**。保存**永远**写全局凭据域，不产生工作区
+凭据文件。插件详情页与图表设置共用 `ProviderConfigEditor`，保存返回的新视图会立刻
+替换掩码与「已配置」高亮，不要求整页刷新。
 
 执行器与交易所适配器各自声明 `credentials?: ProviderCredentials`：
 

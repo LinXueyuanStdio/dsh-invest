@@ -213,7 +213,7 @@ export interface InvestRuntimeOptions {
    */
   readonly credentials?: () => unknown;
   /**
-   * 当前工作区根；给了就启用「工作区设置 > 工作区 .env > 环境 > 全局凭据」。
+   * 当前工作区根；给了就在读取时额外查工作区 .env（.env > 环境 > 全局凭据）。
    * 测试/嵌入不给时保持旧的全局流程。
    */
   readonly workspaceRoot?: () => string | undefined;
