@@ -53,9 +53,9 @@ point straight at `src/index.ts`, and there is no build step.
 
 ## Public surface
 
-`src/index.ts` re-exports `contract.ts`, `action-set.ts`, `executor-inbox.ts`, `compose.ts` and
-`registry.ts` in that order. `package.json` also maps the `./contract` subpath to `src/contract.ts`
-for providers.
+`src/index.ts` re-exports `contract.ts`, `action-set.ts`, `executor-inbox.ts`, `compose.ts`,
+`registry.ts` and `subscriptions.ts` in that order. `package.json` also maps the `./contract`
+subpath to `src/contract.ts` for providers.
 
 **Types and value sets**: `ExecutorMode`, `ActionActor`, `Admission`, `ClaimableAdmission`,
 `ActionOwner`, `RiskClass`, `ActionTarget` (re-exported from session-format).
@@ -77,6 +77,8 @@ for providers.
 **Compose**: `createComposeExecutor`, `ComposeExecutor`, `ComposeExecutorOptions`, `OwnAction`,
 `OwnActionResult`, `actionCallOf`.
 
+**Subscriptions**: `SubscriptionPort`, `createSubscriptionActions`.
+
 **Registry**: `ExecutorRegistry`, `ExecutorProviderRegistration`.
 
 Key signatures (identical to the source):
@@ -86,6 +88,7 @@ export function executorActionKey(listing: Pick<ActionListing, 'owner' | 'name' 
 export function nextInboxItem(items: readonly InboxItem[]): InboxItem | undefined;
 export function createExecutorWorker(options: ExecutorWorkerOptions): Executor;
 export function createComposeExecutor(options: ComposeExecutorOptions): ComposeExecutor;
+export function createSubscriptionActions(port: SubscriptionPort): OwnAction[];
 
 // The only two write methods on Executor
 submit(call: ActionCall): Promise<ExecutorReceipt>;                    // queue only, status:'queued'
@@ -171,6 +174,13 @@ await compose.recordResult('a1', receipt!);
   action that is not `owner: 'compose'`, makes `createComposeExecutor` throw `bad-owner` — nothing
   is rewritten silently. An empty composition, a duplicate `executorId` or a duplicate `accountId`
   throws `invalid-composition`.
+- **Subscriptions are compose-owned actions**: `createSubscriptionActions(port)` provides
+  `subscribe` / `unsubscribe`, which accept only `actor: 'agent'` with a non-empty
+  `agentSessionId`; otherwise they return `status: 'rejected'` with `data.code` equal to
+  `bad-actor` / `missing-agent-session` / `bad-args`. When `port.close()` returns `false` (the
+  subscription is not this agent's, or no longer exists) they throw
+  `ComposeError('unknown-subscription')`; `runOwn` records a rejected result and keeps that code
+  in `data.code`.
 - **Exactly one `action/result` per `actionId`.** A second `recordResult` throws `unknown-action`; a
   `queued` / `pending` receipt throws `bad-admission`.
 - **All events go through one `append` sink.** This package writes no files and imports no
@@ -204,7 +214,9 @@ await compose.recordResult('a1', receipt!);
   does not split it by target. Callers split with
   `restoreInboxItems(rows, ownerOf(target))`.
 - **`runOwn(call)` requires the `actionId` to already be in the compose inbox** (`submit`, then
-  `claim`, then `runOwn`); otherwise it throws `unknown-action`.
+  `claim`, then `runOwn`); otherwise it throws `unknown-action`. An own action's throw never
+  escapes: it returns `status: 'rejected'` and writes one `action/result`; a `ComposeError` keeps
+  its `code` in `data.code` (with `data.error`), while any other error leaves only `data.error`.
 
 ## Development
 

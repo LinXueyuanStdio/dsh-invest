@@ -49,7 +49,7 @@ LLM、没有策略决策、没有 timer，也不 import 任何 provider。
 ## 公共出口
 
 `src/index.ts` 依次 re-export `contract.ts`、`action-set.ts`、`executor-inbox.ts`、`compose.ts`、
-`registry.ts`。`package.json` 另有 `./contract` 子路径，映射到 `src/contract.ts`，给 provider 用。
+`registry.ts`、`subscriptions.ts`。`package.json` 另有 `./contract` 子路径，映射到 `src/contract.ts`，给 provider 用。
 
 **类型与取值集合**：`ExecutorMode`、`ActionActor`、`Admission`、`ClaimableAdmission`、
 `ActionOwner`、`RiskClass`、`ActionTarget`（从 session-format re-export）。
@@ -71,6 +71,8 @@ LLM、没有策略决策、没有 timer，也不 import 任何 provider。
 **compose**：`createComposeExecutor`、`ComposeExecutor`、`ComposeExecutorOptions`、`OwnAction`、
 `OwnActionResult`、`actionCallOf`。
 
+**订阅**：`SubscriptionPort`、`createSubscriptionActions`。
+
 **registry**：`ExecutorRegistry`、`ExecutorProviderRegistration`。
 
 关键签名（与源码一致）：
@@ -80,6 +82,7 @@ export function executorActionKey(listing: Pick<ActionListing, 'owner' | 'name' 
 export function nextInboxItem(items: readonly InboxItem[]): InboxItem | undefined;
 export function createExecutorWorker(options: ExecutorWorkerOptions): Executor;
 export function createComposeExecutor(options: ComposeExecutorOptions): ComposeExecutor;
+export function createSubscriptionActions(port: SubscriptionPort): OwnAction[];
 
 // Executor 上仅有的两个写方法
 submit(call: ActionCall): Promise<ExecutorReceipt>;                    // 只入队，status:'queued'
@@ -163,6 +166,11 @@ await compose.recordResult('a1', receipt!);
 - **owner 不对是硬失败**：executor 返回 `owner: 'compose'` 的 descriptor，或 own action 不是
   `owner: 'compose'`，`createComposeExecutor` 抛 `bad-owner`，不会静默改写；空组合、重复
   `executorId`、重复 `accountId` 抛 `invalid-composition`。
+- **订阅是 compose-owned action**：`createSubscriptionActions(port)` 提供 `subscribe` /
+  `unsubscribe`，两者只接受 `actor: 'agent'` 与非空 `agentSessionId`；参数或归属不合法时返回
+  `status: 'rejected'`，`data.code` 为 `bad-actor` / `missing-agent-session` / `bad-args`。
+  `port.close()` 返回 `false`（不是该 agent 的订阅或已不存在）时抛
+  `ComposeError('unknown-subscription')`；`runOwn` 把结果记成 rejected 并在 `data.code` 保留该 code。
 - **每个 `actionId` 只写一条 `action/result`**。第二次 `recordResult` 抛 `unknown-action`；
   `queued` / `pending` 的 receipt 抛 `bad-admission`。
 - **所有事件只经一个 `append` sink**。本包不写文件、不 import 持久化；worker 的 `venue/call`、
@@ -190,7 +198,9 @@ await compose.recordResult('a1', receipt!);
 - **`ExecutorRegistry.create(..., restore)` 原样透传**给 factory，不按 target 切分；切分由调用
   方用 `restoreInboxItems(rows, ownerOf(target))` 做。
 - **`runOwn(call)` 要求该 `actionId` 已在 compose inbox 里**（先 `submit`、再 `claim`、再
-  `runOwn`），否则抛 `unknown-action`。
+  `runOwn`），否则抛 `unknown-action`。own action 抛错不会穿透：返回 `status: 'rejected'` 并记
+  一条 `action/result`；`ComposeError` 的 `code` 留在 `data.code`（同时有 `data.error`），其它
+  异常只有 `data.error`。
 
 ## 开发
 
