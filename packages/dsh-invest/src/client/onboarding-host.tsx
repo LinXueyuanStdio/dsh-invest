@@ -529,8 +529,6 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
       workspaceLabel,
       ...(workspacePath === undefined ? {} : { workspacePath }),
       onStart: start,
-      onDismiss: dismiss,
-      onSkip: () => { start({ markets: [], goal: 'browse' }); },
       ...(snapshot.answers === undefined ? {} : {
         initialMarkets: snapshot.answers.markets,
         initialGoal: snapshot.answers.goal,
@@ -627,8 +625,6 @@ export function OnboardingHost(props: OnboardingHostProps): ReactElement | null 
     workspaceLabel,
     ...(workspacePath === undefined ? {} : { workspacePath }),
     onStart: start,
-    onDismiss: dismiss,
-    onSkip: () => { start({ markets: [], goal: 'browse' }); },
     ...(snapshot.answers === undefined ? {} : {
       initialMarkets: snapshot.answers.markets,
       initialGoal: snapshot.answers.goal,

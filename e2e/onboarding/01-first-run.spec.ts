@@ -27,7 +27,7 @@ function onboardingPage(page: Page): Locator {
 }
 
 test.describe('首次引导', () => {
-  test('首开整页、问卷可选、稍后后刷新不再弹、390 仍是整页', async ({ page }, testInfo) => {
+  test('首开整页、问卷可选、返回后刷新不再弹、390 仍是整页', async ({ page }, testInfo) => {
     await forgetOnboarding();
     await openChart(page);
 
@@ -43,8 +43,8 @@ test.describe('首次引导', () => {
     await expect(onboarding.locator('[data-market="cn"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(onboarding.getByTestId('onboarding-start')).toBeVisible();
 
-    // 「稍后」写 dismissed：刷新后不再出现。
-    await onboarding.getByRole('button', { name: /稍后|Later/ }).click();
+    // 页面 header 的返回就是关闭：写 dismissed 后退栈，刷新后不再出现。
+    await onboarding.locator('.dsh-invest-page-back').click();
     await expect(onboarding).toBeHidden();
     await page.reload();
     await passModalGates(page);

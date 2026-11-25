@@ -3,7 +3,7 @@
  *
  * 页面只做壳：`PageHeader` + 共享的 `OnboardingForm`。状态与提交仍在
  * `OnboardingHost`，经 `onboarding-surface` 投影进来；页面卸载不会改引导状态，
- * 用户点 Later / header 返回才写 dismissed。
+ * 用户点 header 返回 / Esc 才写 dismissed。
  *
  * @module dsh-invest/client/pages/onboarding-page
  */

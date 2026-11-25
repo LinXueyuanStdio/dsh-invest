@@ -22,7 +22,6 @@ function flow(overrides: Partial<OnboardingFlowValue> = {}): OnboardingFlowValue
     workspaceLabel: 'Invest',
     workspacePath: '/tmp/invest',
     onStart: vi.fn(),
-    onDismiss: vi.fn(),
     onPickWorkspace: vi.fn(),
     onClose: vi.fn(),
     ...overrides,
@@ -30,7 +29,7 @@ function flow(overrides: Partial<OnboardingFlowValue> = {}): OnboardingFlowValue
 }
 
 describe('OnboardingPage', () => {
-  test('有 header 和同一份表单；Later 走 onDismiss，header 返回走 onClose', async () => {
+  test('有 header 和同一份表单；header 返回走 onClose', async () => {
     const value = flow();
     setOnboardingFlow(value);
     const view = mount(<OnboardingPageView params={{}} back={vi.fn()} t={t} />);
@@ -38,11 +37,6 @@ describe('OnboardingPage', () => {
     expect(document.body.querySelector('[data-testid="onboarding-page"]')).not.toBeNull();
     expect(document.body.textContent).toContain('onboarding.title');
     expect(document.body.querySelector('.dsh-invest-onboarding-form')).not.toBeNull();
-
-    const later = [...document.body.querySelectorAll('button')]
-      .find((node) => node.textContent?.includes('onboarding.later')) as HTMLButtonElement | undefined;
-    await flush(() => { later?.click(); });
-    expect(value.onDismiss).toHaveBeenCalledTimes(1);
 
     const back = document.body.querySelector('.dsh-invest-page-back') as HTMLButtonElement | null;
     await flush(() => { back?.click(); });

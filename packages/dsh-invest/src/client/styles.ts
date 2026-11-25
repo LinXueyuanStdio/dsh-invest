@@ -16565,121 +16565,11 @@ const CSS = `
 .dsh-invest-onboarding-layout {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: minmax(0, 250px) minmax(0, 1fr);
-  /* 宽档也只有一行：让正文拿到确定高度，横屏矮视口下底栏才不会被裁。 */
+  grid-template-columns: minmax(0, 1fr);
+  /* 只有一行：让正文拿到确定高度，横屏矮视口下底栏才不会被裁。 */
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
-}
-
-.dsh-invest-onboarding-hero {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 14px;
-  padding: 22px 20px;
-  background:
-    radial-gradient(120% 90% at 12% 0%, color-mix(in srgb, var(--dsw-alias-brand-primary, #4d6bfe) 18%, transparent), transparent 62%),
-    radial-gradient(90% 70% at 100% 100%, color-mix(in srgb, var(--dsw-alias-state-success-primary, #2ea043) 12%, transparent), transparent 60%),
-    var(--dsw-alias-bg-layer-1, transparent);
-  border-right: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
-}
-
-.dsh-invest-onboarding-art {
-  width: 100%;
-  height: auto;
-  display: block;
-  overflow: visible;
-}
-
-.dsh-invest-onboarding-art-grid {
-  fill: none;
-  stroke: var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.14));
-  stroke-width: 1;
-}
-
-.dsh-invest-onboarding-art-wick {
-  stroke: var(--dsw-alias-label-tertiary, rgba(127, 127, 127, 0.7));
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
-
-.dsh-invest-onboarding-art-candle {
-  fill: var(--dsw-alias-label-tertiary, rgba(127, 127, 127, 0.7));
-  opacity: 0.55;
-  transform-box: fill-box;
-  transform-origin: center bottom;
-  animation: dsh-invest-onboarding-breathe 4s ease-in-out infinite;
-}
-
-.dsh-invest-onboarding-art-candle.is-up {
-  fill: var(--dsw-alias-brand-primary, #4d6bfe);
-  opacity: 0.9;
-  animation-delay: 120ms;
-}
-
-.dsh-invest-onboarding-art-candle:nth-of-type(3) {
-  animation-delay: 240ms;
-}
-
-.dsh-invest-onboarding-art-link {
-  stroke: var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.24));
-  stroke-width: 1;
-  stroke-dasharray: 3 4;
-}
-
-.dsh-invest-onboarding-art-node {
-  fill: var(--dsw-alias-bg-layer-2, transparent);
-  stroke: var(--dsw-alias-label-tertiary, rgba(127, 127, 127, 0.7));
-  stroke-width: 1.5;
-}
-
-.dsh-invest-onboarding-art-node.is-accent {
-  fill: var(--dsw-alias-brand-primary, #4d6bfe);
-  stroke: none;
-}
-
-.dsh-invest-onboarding-art-caption {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
-
-.dsh-invest-onboarding-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 12px;
-  color: var(--dsw-alias-label-tertiary, inherit);
-}
-
-.dsh-invest-onboarding-steps li {
-  position: relative;
-  padding-left: 20px;
-}
-
-.dsh-invest-onboarding-steps li::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 4px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  border: 1.5px solid var(--dsw-alias-border-l2, rgba(127, 127, 127, 0.4));
-}
-
-.dsh-invest-onboarding-steps li.is-current {
-  color: var(--dsw-alias-label-primary, inherit);
-}
-
-.dsh-invest-onboarding-steps li.is-current::before {
-  background: var(--dsw-alias-brand-primary, #4d6bfe);
-  border-color: var(--dsw-alias-brand-primary, #4d6bfe);
 }
 
 .dsh-invest-onboarding-main {
@@ -16899,10 +16789,6 @@ const CSS = `
   border-radius: 6px;
 }
 
-.dsh-invest-onboarding-skip {
-  flex: none;
-}
-
 .dsh-invest-onboarding-link:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
 }
@@ -17012,11 +16898,6 @@ const CSS = `
   cursor: default;
 }
 
-@keyframes dsh-invest-onboarding-breathe {
-  0%, 100% { transform: scaleY(1); }
-  50% { transform: scaleY(0.72); }
-}
-
 /* 自选右栏最窄时(约 250px):标签放上行、值放下行,值不再被挤成两三行。 */
 @container dsh-invest-instrument (max-width: 300px) {
   .dsh-invest-detail-fact {
@@ -17031,10 +16912,6 @@ const CSS = `
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dsh-invest-onboarding-art-candle {
-    animation: none;
-  }
-
   .dsh-invest-onboarding-market,
   .dsh-invest-onboarding-goal {
     transition: none;
@@ -17042,31 +16919,6 @@ const CSS = `
 }
 
 @container dsh-invest-onboarding (max-width: 560px) {
-  .dsh-invest-onboarding-layout {
-    grid-template-columns: minmax(0, 1fr);
-    /* 插画行按内容高，剩下的全给正文；否则 auto 行会撑破卡片、底栏被裁。 */
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-
-  .dsh-invest-onboarding-hero {
-    flex-direction: row;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 16px;
-    border-right: 0;
-    border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
-  }
-
-  .dsh-invest-onboarding-art {
-    width: 72px;
-    flex: none;
-  }
-
-  .dsh-invest-onboarding-steps,
-  .dsh-invest-onboarding-art-caption {
-    display: none;
-  }
-
   .dsh-invest-onboarding-main {
     padding: 16px;
   }
@@ -17082,11 +16934,6 @@ const CSS = `
 
   .dsh-invest-onboarding-layout[data-page='2'] .dsh-invest-onboarding-note {
     display: flex;
-  }
-
-  .dsh-invest-onboarding-layout[data-page='1'] .dsh-invest-onboarding-skip,
-  .dsh-invest-onboarding-layout[data-page='2'] .dsh-invest-onboarding-skip {
-    display: none;
   }
 
   .dsh-invest-onboarding-market-grid,
@@ -17173,12 +17020,6 @@ const CSS = `
     height: 40px;
   }
 
-  /* 次要动作（跳过/稍后）别各占一整行，把底部留给翻页主操作。 */
-  .dsh-invest-onboarding-actions > .dsh-invest-onboarding-link {
-    flex: 0 0 auto;
-    text-align: left;
-  }
-
   .dsh-invest-onboarding-footer {
     padding: 10px 16px max(14px, env(safe-area-inset-bottom, 0px));
   }
@@ -17190,17 +17031,6 @@ const CSS = `
     display: none;
   }
 
-  .dsh-invest-onboarding-art {
-    width: 56px;
-  }
-
-  .dsh-invest-onboarding-hero {
-    padding: 8px 12px;
-  }
-
-  .dsh-invest-onboarding-actions > .dsh-invest-onboarding-skip {
-    display: none;
-  }
 }
 
 /* 触控目标归能力查询，不归宽度断点；16px 是 iOS 聚焦不放大整页的下限。 */

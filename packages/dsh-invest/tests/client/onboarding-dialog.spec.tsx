@@ -18,7 +18,6 @@ const base = {
   workspaceLabel: 'Invest',
   workspacePath: '/tmp/invest',
   onStart: vi.fn(),
-  onDismiss: vi.fn(),
   onPickWorkspace: vi.fn(),
   onClose: vi.fn(),
 };
@@ -51,10 +50,11 @@ describe('OnboardingDialog', () => {
     view.unmount();
   });
 
-  test('点「稍后」走 onDismiss，关闭走 onClose', () => {
+  test('右上关闭走 onClose（footer 不再放「稍后」）', () => {
     const view = mount(<OnboardingDialog {...base} busy={false} />);
-    buttonByText('onboarding.later')!.click();
-    expect(base.onDismiss).toHaveBeenCalledTimes(1);
+    const close = document.body.querySelector('button[aria-label="onboarding.close"]') as HTMLButtonElement | null;
+    close?.click();
+    expect(base.onClose).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 
@@ -67,11 +67,10 @@ describe('OnboardingDialog', () => {
     view.unmount();
   });
 
-  test('busy 时开始/稍后都禁用；error 文本可见', async () => {
+  test('busy 时开始禁用；error 文本可见', async () => {
     const view = mount(<OnboardingDialog {...base} busy error="onboarding.error.prefill" />);
     await flush(() => {});
     expect(buttonByText('onboarding.start')!.disabled).toBe(true);
-    expect(buttonByText('onboarding.later')!.disabled).toBe(true);
     expect(document.body.textContent).toContain('onboarding.error.prefill');
     view.unmount();
   });
@@ -98,14 +97,14 @@ describe('OnboardingDialog', () => {
     view.unmount();
   });
 
-  test('恢复上次选择；方向键切换目标；关闭/稍后带上当前答案', async () => {
-    const onDismiss = vi.fn();
+  test('恢复上次选择；方向键切换目标；关闭带上当前答案', async () => {
+    const onClose = vi.fn();
     const view = mount(<OnboardingDialog
       {...base}
       busy={false}
       initialMarkets={['cn', 'crypto']}
       initialGoal="research"
-      onDismiss={onDismiss}
+      onClose={onClose}
     />);
     expect(document.body.querySelector('[data-market="cn"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(document.body.querySelector('[data-goal="research"]')?.getAttribute('aria-checked')).toBe('true');
@@ -116,8 +115,9 @@ describe('OnboardingDialog', () => {
     });
     expect(document.body.querySelector('[data-goal="paper-trade"]')?.getAttribute('aria-checked')).toBe('true');
 
-    await flush(() => { buttonByText('onboarding.later')!.click(); });
-    expect(onDismiss).toHaveBeenCalledWith({ markets: ['cn', 'crypto'], goal: 'paper-trade' });
+    const close = document.body.querySelector('button[aria-label="onboarding.close"]') as HTMLButtonElement | null;
+    await flush(() => { close?.click(); });
+    expect(onClose).toHaveBeenCalledWith({ markets: ['cn', 'crypto'], goal: 'paper-trade' });
     view.unmount();
   });
 
@@ -148,24 +148,16 @@ describe('OnboardingDialog', () => {
     view.unmount();
   });
 
-  test('「先随便看看」不选市场也能开始', async () => {
-    const onSkip = vi.fn();
-    const view = mount(<OnboardingDialog {...base} busy={false} onSkip={onSkip} />);
-    await flush(() => { buttonByText('onboarding.skipQuestionnaire')!.click(); });
-    expect(onSkip).toHaveBeenCalledTimes(1);
-    view.unmount();
-  });
-
   test('降级说明在点之前就可见', async () => {
     const view = mount(<OnboardingDialog {...base} busy={false} hint="onboarding.hint.legacy" />);
     expect(document.body.textContent).toContain('onboarding.hint.legacy');
     view.unmount();
   });
 
-  test('插画与导轨 aria-hidden；chips 是 toggle、目标组是 radiogroup', () => {
+  test('chips 是 toggle、目标组是 radiogroup；插画已移除', () => {
     const view = mount(<OnboardingDialog {...base} busy={false} />);
-    expect(document.body.querySelector('[data-testid="onboarding-art"]')?.getAttribute('aria-hidden')).toBe('true');
-    expect(document.body.querySelector('[data-testid="onboarding-steps"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(document.body.querySelector('[data-testid="onboarding-art"]')).toBeNull();
+    expect(document.body.querySelector('[data-testid="onboarding-steps"]')).toBeNull();
     expect(document.body.querySelector('[role="radiogroup"]')).not.toBeNull();
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     view.unmount();

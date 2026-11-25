@@ -140,7 +140,12 @@ test.describe('首次引导（窄屏整页）', () => {
     expect(at320.pageOverflowX).toBe(0);
     expect(at320.mainOverflowX).toBe(0);
     expect(at320.formWidth).toBeLessThanOrEqual(320);
-    expect(at320.mainScrollHeight).toBeGreaterThan(at320.mainClientHeight);
+    /* 去插画后 320 也可能刚好放得下；能力仍在：正文是滚动容器，溢出时能滚。 */
+    expect(at320.mainScrollHeight).toBeGreaterThanOrEqual(at320.mainClientHeight);
+    expect(await page.evaluate(() => {
+      const main = document.querySelector('.dsh-invest-onboarding-main');
+      return main === null ? '' : getComputedStyle(main).overflowY;
+    })).toMatch(/auto|scroll/);
     expect(at320.footerBottom).toBeLessThanOrEqual(at320.viewportHeight);
     await page.screenshot({ path: testInfo.outputPath('onboarding-mobile-320.png') });
 
