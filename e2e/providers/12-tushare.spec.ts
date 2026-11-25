@@ -16,7 +16,7 @@
  * 表示「这个 Token 确实能取数」。否则一条没权限的 Token 会让整个 providers 套件变红,
  * 而那不是代码的问题。
  */
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { runProviderStory, type ProviderStory } from './helpers.ts';
 
 const story: ProviderStory = {
@@ -41,5 +41,30 @@ const story: ProviderStory = {
 test.describe('provider / tushare', () => {
   test('搜到、点中、画出 K 线', async ({ page }, testInfo) => {
     await runProviderStory(page, testInfo, story);
+  });
+});
+
+// 分钟线需要**单独开通**「A股历史分钟」权限，与积分无关；没开时上游回 40203。
+test.describe('provider / tushare 分钟线', () => {
+  test('5m 取到多于一根', async ({ page }) => {
+    if ((process.env.TUSHARE_TOKEN ?? '') === '' || process.env.TUSHARE_E2E !== '1') {
+      test.skip(true, '需要 TUSHARE_TOKEN 与 TUSHARE_E2E=1（含分钟权限）');
+    }
+    const base = process.env.DSH_E2E_URL;
+    if (base === undefined || base === '') throw new Error('DSH_E2E_URL is not set');
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    const result = await page.evaluate(async () => {
+      const to = Date.now();
+      const from = to - 5 * 86_400_000;
+      const url = `/dsh-invest/router/history?instrument=tushare.sh.stock%3A600519`
+        + `&timeframe=5m&from=${from}&to=${to}&limit=300`;
+      const response = await fetch(url);
+      const body = await response.json().catch(() => ({})) as { data?: { bars?: unknown[] } };
+      const bars = body.data?.bars;
+      return { status: response.status, count: Array.isArray(bars) ? bars.length : 0 };
+    });
+    if (result.status === 404) test.skip(true, '账户没有「A股历史分钟」权限（上游 40203 → not-covered）');
+    expect(result.status).toBe(200);
+    expect(result.count).toBeGreaterThan(1);
   });
 });

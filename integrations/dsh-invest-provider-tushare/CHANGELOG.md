@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- 新增 `stk_mins` 分钟线：`1m / 5m / 15m / 30m / 60m`（需单独开通「A股历史分钟」权限）。
+- 分钟线不复权；`vol` 按股、`amount` 按元解析。
+
+
 ## 0.1.0
 
 - 首个版本：**按交易所三份 venue** —— `tushare.sh.stock` / `tushare.sz.stock` /

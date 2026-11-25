@@ -124,6 +124,26 @@ export function exchangeVenueOf(venue: string): ExchangeVenue | undefined {
  */
 export const HISTORY_TIMEFRAMES = ['1d', '1w', '1M'] as const;
 
+/** 分钟周期（`stk_mins` 原生五档）。 */
+export const MINUTE_TIMEFRAMES = ['1m', '5m', '15m', '30m', '60m'] as const;
+
+/** 契约周期 → `stk_mins` 的 `freq`。 */
+export const MINUTE_FREQ: Readonly<Record<string, string>> = Object.freeze({
+  '1m': '1min',
+  '5m': '5min',
+  '15m': '15min',
+  '30m': '30min',
+  '60m': '60min',
+});
+
+/**
+ * 分钟单页根数。
+ *
+ * 上游单次上限 8000 行，但 caps 只有一个 `pageSize`（日/周/月里最小的是 4500），
+ * 报大一点会让日线的一页看起来还能装更多。取保守值，分钟页也用它。
+ */
+export const MINUTE_PAGE_SIZE = 4500;
+
 /** 各周期对应的上游接口名。 */
 export const HISTORY_API: Readonly<Record<string, string>> = Object.freeze({
   '1d': 'daily',
