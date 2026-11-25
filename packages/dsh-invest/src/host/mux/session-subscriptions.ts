@@ -1,0 +1,190 @@
+/**
+ * agent 的订阅端口：把 `MuxBroker` 包成 executor 的 `SubscriptionPort`。
+ *
+ * 一条订阅就是 broker 里的一条引用：同 kind+key 的多个 agent 各占一条 ref，broker
+ * 仍只开一份上游。帧不进 mux 连接 —— 它们被折成每个订阅者各自的一次投递（inject），
+ * 所以订阅者之间不共享投递状态，也没有默认广播。
+ *
+ * 两条约束：
+ *  1. **按订阅保序**。`sink.push` 是同步回调而投递是异步的；每个订阅一条 promise 链，
+ *     帧按到达顺序投递，慢投递不会让后一帧超车。
+ *  2. **工作区是授权边界**。`workspaceOf` 解析不出工作区就拒绝（fail closed）。
+ *
+ * @module dsh-invest/host/mux/session-subscriptions
+ */
+
+import type { SubscriptionPort } from 'dsh-invest-executor';
+import { isKindId, type KindId } from '../../shared/mux/wire.ts';
+import type { MuxBroker } from './broker.ts';
+import type { MuxHandle, MuxSink } from './server.ts';
+
+/** 一帧的附加信息（与 `MuxSink.push` 的 meta 同形）。 */
+export type SubscriptionFrameMeta = NonNullable<Parameters<MuxSink['push']>[1]>;
+
+/** 一次要交给 agent 的投递。 */
+export interface MuxSubscriptionDelivery {
+  readonly agentSessionId: string;
+  readonly subscriptionId: string;
+  readonly kind: KindId;
+  readonly key: unknown;
+  readonly payload: unknown;
+  readonly meta?: SubscriptionFrameMeta;
+}
+
+/**
+ * 投递端口。返回的 id 是给投影与 UI 用的回执；端口自身不消费它们。
+ *
+ * 投递失败就是这一次失败：不排队、不重试（重试会让 agent 看到重复的行情）。
+ */
+export type MuxSubscriptionDeliver = (
+  input: MuxSubscriptionDelivery,
+) => Promise<{ messageId?: string; agentSeq?: number }>;
+
+/** 构造参数。 */
+export interface MuxSessionSubscriptionsOptions {
+  readonly broker: Pick<MuxBroker, 'subscribe'>;
+  /** agent 会话 → 工作区；解析不出即拒绝开订阅。 */
+  readonly workspaceOf: (agentSessionId: string) => string | undefined | Promise<string | undefined>;
+  readonly deliver: MuxSubscriptionDeliver;
+  /** 非致命失败的出口（停上游失败、投递失败）。 */
+  readonly warn?: (message: string) => void;
+}
+
+/** 一条 agent 订阅的登记。 */
+interface Subscription {
+  readonly subscriptionId: string;
+  readonly owner: string;
+  readonly kind: KindId;
+  readonly key: unknown;
+  readonly abort: AbortController;
+  /** 投递链：链尾永远是最后一次投递。 */
+  chain: Promise<void>;
+  stopped: boolean;
+  handle?: MuxHandle;
+}
+
+/** 失败消息的文本投影。 */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * 造订阅端口。
+ * @param options - 上游 broker、工作区解析与投递。
+ * @returns executor 认的订阅面。
+ */
+export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOptions): SubscriptionPort {
+  const warn = options.warn ?? ((): void => {});
+  const records = new Map<string, Subscription>();
+  let seq = 0;
+
+  function report(subscriptionId: string, code: string, message: string): void {
+    warn(`[mux] 订阅 ${subscriptionId} ${code}:${message}`);
+  }
+
+  /** 工作区解析；抛错等同于解析不出。 */
+  async function workspaceFor(agentSessionId: string): Promise<string | undefined> {
+    try {
+      return await options.workspaceOf(agentSessionId);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** 投一帧；失败只记账，链继续往下走。 */
+  async function flush(record: Subscription, payload: unknown, meta?: SubscriptionFrameMeta): Promise<void> {
+    if (record.stopped) return;
+    try {
+      await options.deliver({
+        agentSessionId: record.owner,
+        subscriptionId: record.subscriptionId,
+        kind: record.kind,
+        key: record.key,
+        payload,
+        ...(meta === undefined ? {} : { meta }),
+      });
+    } catch (error) {
+      report(record.subscriptionId, 'deliver-failed', messageOf(error));
+    }
+  }
+
+  /** 这条订阅的接收端：同步入链，保证到达顺序就是投递顺序。 */
+  function createSink(record: Subscription): MuxSink {
+    return {
+      push(payload, meta) {
+        if (record.stopped) return false;
+        record.chain = record.chain.then(() => flush(record, payload, meta));
+        return true;
+      },
+      status() {
+        // 投递面只有 inject 的四个状态；live/retrying/down 只对浏览器订阅者有意义。
+      },
+      error(code, message) {
+        report(record.subscriptionId, code, message);
+      },
+    };
+  }
+
+  /** 停掉一条订阅（幂等）。先断信号再停上游，与 mux server 的顺序一致。 */
+  function stop(record: Subscription): void {
+    if (record.stopped) return;
+    record.stopped = true;
+    record.abort.abort(new Error('mux: 订阅已停止'));
+    try {
+      record.handle?.stop();
+    } catch (error) {
+      report(record.subscriptionId, 'stop-failed', messageOf(error));
+    }
+    record.handle = undefined;
+  }
+
+  return {
+    async open({ agentSessionId, kind, key }) {
+      if (!isKindId(kind)) {
+        throw Object.assign(new Error(`未知订阅 kind '${kind}'`), { code: 'unsupported' });
+      }
+      // 工作区只在这里当授权判据；转发给 kind 的是 agent 会话 id（见下）。
+      if ((await workspaceFor(agentSessionId)) === undefined) {
+        throw Object.assign(new Error(`agent 会话 ${agentSessionId} 没有工作区`), { code: 'forbidden' });
+      }
+      seq += 1;
+      const record: Subscription = {
+        subscriptionId: `sub_${String(seq)}`,
+        owner: agentSessionId,
+        kind,
+        key,
+        abort: new AbortController(),
+        chain: Promise.resolve(),
+        stopped: false,
+      };
+      const sink = createSink(record);
+      records.set(record.subscriptionId, record);
+      try {
+        /*
+         * `sessionId` 传 agent 会话 id：kind 的规划器拿它经同一个 `workspaceOf` 解析工作区，
+         * 并把它算进共享身份。缺了它，不同工作区的两个 agent 会话会共用一条上游。
+         */
+        record.handle = await options.broker.subscribe({
+          kind,
+          key,
+          sessionId: agentSessionId,
+          sink,
+          signal: record.abort.signal,
+        });
+      } catch (error) {
+        record.stopped = true;
+        records.delete(record.subscriptionId);
+        throw error;
+      }
+      return { subscriptionId: record.subscriptionId };
+    },
+    async close({ agentSessionId, subscriptionId }) {
+      const record = records.get(subscriptionId);
+      if (record === undefined) return false;
+      if (record.owner !== agentSessionId) return false;
+      records.delete(subscriptionId);
+      stop(record);
+      return true;
+    },
+  };
+}
