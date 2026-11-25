@@ -97,6 +97,13 @@ export interface MuxClient {
    * 恢复时 `active:true`：宿主补一帧 `replay` 或按序补发。幂等。
    */
   pushVisibility(): void;
+  /**
+   * 连接级错误（`err` 不带 id，§12）：说明**整条连接**要降级，而不是某条订阅。
+   * @param details - 宿主附带的结构化信息。
+   */
+  onConnError(callback: (code: string, message: string, details?: unknown) => void): () => void;
+  /** 连接级状态（`status` 不带 id）。 */
+  onConnStatus(callback: (state: MuxStreamStatus) => void): () => void;
   /** 停掉全部订阅并摘掉 transport 回调；幂等。 */
   dispose(): void;
 }
@@ -136,6 +143,11 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
   const uuid = options.uuid ?? randomSuffix;
   const subs = new Map<string, Sub>();
   const statusListeners = new Set<(connected: boolean) => void>();
+  /** 连接级事件（无 id 的 err/status）：与逐订阅回调分开。 */
+  const connHandlers: {
+    onConnError?: (code: string, message: string, details?: unknown) => void;
+    onConnStatus?: (state: MuxStreamStatus) => void;
+  } = {};
   let generation = 0;
   let disposed = false;
 
@@ -181,8 +193,9 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
    * 放在这一层而不是每个消费方：kind 从两种变成多种之后，「隐藏就暂停」如果由每个页面
    * 自己实现，漏一处就漏一条上游。
    */
-  const documentLike = (globalThis as { document?: { visibilityState?: string; addEventListener?: (type: string, listener: () => void) => void; removeEventListener?: (type: string, listener: () => void) => void } }).document;
-  const hiddenNow = (): boolean => documentLike?.visibilityState === 'hidden';
+  // 每次现读：模块加载时抓一个 document 会让"之后换掉的文档"（测试、内嵌载体）不生效。
+  const hiddenNow = (): boolean =>
+    (globalThis as { document?: { visibilityState?: string } }).document?.visibilityState === 'hidden';
   function pushVisibility(): void {
     if (transport.state !== 'open') return;
     const active = !hiddenNow();
@@ -195,7 +208,15 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
   /** 帧路由。 */
   function onFrame(frame: HostFrame): void {
     const id = 'id' in frame && typeof frame.id === 'string' ? frame.id : undefined;
-    if (id === undefined) return;
+    if (id === undefined) {
+      /*
+       * 连接级帧（§12：不带 id 才是连接级）。以前这里直接 return，等于把
+       * 「连接要降级/为什么断」这类信息全丢了。现在交给 `onConnError` / `onConnStatus`。
+       */
+      if (frame.ch === 'err') connHandlers.onConnError?.(frame.code, frame.message, frame.details);
+      else if (frame.ch === 'status') connHandlers.onConnStatus?.(frame.state);
+      return;
+    }
     const sub = subs.get(id);
     if (sub === undefined || sub.stopped) return;
     switch (frame.ch) {
@@ -235,9 +256,11 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
     if (disposed) return;
     if (state === 'open') {
       generation += 1;
+      const active = hiddenNow() ? false : undefined;
       for (const sub of subs.values()) {
         if (sub.stopped) continue;
-        sendSub(sub);
+        // 重放也要带上当前可见性（§18）：隐藏中的页面重连后不该被当成 active。
+        sendSub(sub, active);
         setStatus(sub, 'retrying');
       }
       notify();
@@ -261,6 +284,14 @@ export function createMuxClient(options: MuxClientOptions): MuxClient {
     get ready() { return isConnected(); },
     /** 页面可见性变化后把 active 推给宿主（幂等；外部也可主动调）。 */
     pushVisibility,
+    onConnError(callback) {
+      connHandlers.onConnError = callback;
+      return () => { if (connHandlers.onConnError === callback) delete connHandlers.onConnError; };
+    },
+    onConnStatus(callback) {
+      connHandlers.onConnStatus = callback;
+      return () => { if (connHandlers.onConnStatus === callback) delete connHandlers.onConnStatus; };
+    },
     onStatus(callback) {
       if (disposed) {
         callback(false);

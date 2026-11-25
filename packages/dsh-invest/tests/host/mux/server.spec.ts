@@ -147,6 +147,108 @@ describe('握手', () => {
   });
 });
 
+describe('入站帧大小上限（§18 单帧过大）', () => {
+  test('超大 sub 帧只拒这一帧：回 err(frame-too-large) 带 id，连接仍开着', async () => {
+    const server = createMuxServer({ open: async () => ({ stop: () => {} }) });
+    const { socket } = await connected(server);
+    // 入站上限是**固定**的 2 MiB（与出站按 `limits.maxFrameBytes` 的那条分开：
+    // 后者是单条订阅的载荷预算，可以被不同的 kind 调小）。
+    const huge = 'x'.repeat(2 * 1024 * 1024 + 1);
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'bars:big', kind: 'bars', key: { blob: huge } }));
+    await flush();
+    const err = socket.sent.find((one) => one.includes('frame-too-large'));
+    expect(err).toBeDefined();
+    expect(err).toContain('"id":"bars:big"');
+    expect(socket.closed).toBeUndefined();
+  });
+});
+
+describe('hello.wants 收窄目录（§12）', () => {
+  test('声明 wants:["bars"] → ready.kinds 只有 bars', async () => {
+    const server = createMuxServer({
+      open: async () => ({ stop: () => {} }),
+      kinds: () => [
+        { id: 'bars', title: { zh: 'K线', en: 'Bars' }, key: 'structured', delivery: 'journal', version: 1 },
+        { id: 'quotes', title: { zh: '报价', en: 'Quotes' }, key: 'params', delivery: 'latest', version: 1 },
+      ],
+    });
+    const socket = new FakeSocket();
+    server.attach(socket);
+    socket.receive(JSON.stringify({ ch: 'hello', protocol: 1, revision: 'r', wants: ['bars'] }));
+    await flush();
+    const ready = socket.frames().find((frame) => frame.ch === 'ready') as { kinds?: Array<{ id: string }> } | undefined;
+    expect(ready?.kinds?.map((info) => info.id)).toEqual(['bars']);
+    server.close();
+  });
+});
+
+describe('连接级 err（§12：不带 id）', () => {
+  test('控制帧积压关闭前发一条无 id 的 err', async () => {
+    const server = createMuxServer({
+      open: async () => ({ stop: () => {} }),
+      limits: { controlHighWaterBytes: 1, dataFramesPerTick: 1 },
+    });
+    const { socket } = await connected(server);
+    socket.bufferedAmount = 4096;
+    // 制造一条控制帧：任何 evt 都会走控制车道。
+    server.notify({ topic: 'display' } as never);
+    await flush();
+    const err = socket.frames().find((frame) => frame.ch === 'err' && frame.code === 'control-backpressure');
+    expect(err).toBeDefined();
+    expect(err !== undefined && 'id' in err).toBe(false);
+    expect(socket.closed?.code).toBe(1011);
+  });
+});
+
+describe('数据车道积压（§18 两行）', () => {
+  test('latest：丢中间帧、水位回落补一帧 replay；订阅不停', async () => {
+    let push: ((payload: unknown) => void) | undefined;
+    const server = createMuxServer({
+      open: async (request) => { push = (payload) => { request.sink.push(payload); }; return { stop: () => {} }; },
+      kinds: () => [{ id: 'ticker', title: { zh: '报价', en: 'Ticker' }, key: 'structured', delivery: 'latest', version: 1 }],
+      limits: { dataFramesPerTick: 4, dataHighWaterBytes: 1024 },
+    });
+    const { socket } = await connected(server);
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'ticker:x', kind: 'ticker', key: {} }));
+    await flush();
+    // 让接收端"跟不上"：水位高企时泵会丢中间帧。
+    socket.bufferedAmount = 4096;
+    for (let index = 0; index < 10; index += 1) push?.({ n: index });
+    await flush();
+    const beforeDrop = socket.frames().filter((frame) => frame.ch === 'frame').length;
+    expect(beforeDrop).toBeLessThanOrEqual(4);
+
+    // 水位回落 + 再来一帧（真实场景里数据仍在流）→ 补一帧 replay（latest 只补最后一帧）。
+    socket.bufferedAmount = 0;
+    push?.({ n: 99 });
+    await flush();
+    const replays = socket.frames().filter((frame) => frame.ch === 'frame' && frame.replay === true);
+    expect(replays.length).toBeGreaterThanOrEqual(1);
+    expect(server.stats().subscriptions).toBe(1);
+    server.close();
+  });
+
+  test('journal：积压时 status:down + subscription-overflow，并停掉这条订阅', async () => {
+    const stop = vi.fn();
+    let push: ((payload: unknown) => void) | undefined;
+    const server = createMuxServer({
+      open: async (request) => { push = (payload) => { request.sink.push(payload); }; return { stop }; },
+      kinds: () => [{ id: 'exec-journal', title: { zh: '日志', en: 'Journal' }, key: 'structured', delivery: 'journal', version: 1 }],
+      limits: { dataFramesPerTick: 2, dataHighWaterBytes: 1024 },
+    });
+    const { socket } = await connected(server);
+    socket.receive(JSON.stringify({ ch: 'sub', id: 'exec-journal:x', kind: 'exec-journal', key: {} }));
+    await flush();
+    socket.bufferedAmount = 4096;
+    for (let index = 0; index < 8; index += 1) push?.({ n: index });
+    await flush();
+    expect(socket.frames().some((frame) => frame.ch === 'err' && frame.code === 'subscription-overflow')).toBe(true);
+    expect(server.stats().subscriptions).toBe(0);
+    expect(stop).toHaveBeenCalled();
+    server.close();
+  });
+});
+
 describe('可见性（§18 / D-65）', () => {
   test('active:false 时不投递；恢复时 latest 只补一帧并标 replay', async () => {
     const frames: string[] = [];

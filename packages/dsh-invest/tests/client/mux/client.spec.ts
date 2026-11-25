@@ -189,6 +189,46 @@ describe('重连重放', () => {
   });
 });
 
+describe('连接级帧（§12：不带 id）', () => {
+  test('无 id 的 err → onConnError；有 id 的 err 仍然只给那条订阅', () => {
+    const transport = new FakeTransport();
+    const client = createMuxClient({ transport });
+    transport.start();
+    const connErrors: string[] = [];
+    const subErrors: string[] = [];
+    client.onConnError((code) => { connErrors.push(code); });
+    const handle = client.subscribe({ kind: 'ticker', key: {} }, { onFrame: () => {}, onError: (code) => { subErrors.push(code); } });
+    transport.frame({ ch: 'err', code: 'control-backpressure', message: 'x' } as never);
+    transport.frame({ ch: 'err', id: handle.id, code: 'too-many-subscriptions', message: 'y' });
+    expect(connErrors).toEqual(['control-backpressure']);
+    expect(subErrors).toEqual(['too-many-subscriptions']);
+    client.dispose();
+  });
+
+  test('hidden 时断线重连：重放的 sub 带 active:false', () => {
+    const transport = new FakeTransport();
+    const client = createMuxClient({ transport });
+    transport.start();
+    client.subscribe({ kind: 'ticker', key: {} }, { onFrame: () => {} });
+    // jsdom 的 `visibilityState` 只有 getter：用一个可写的替身把 document 换掉。
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: { visibilityState: 'hidden', addEventListener: () => {}, removeEventListener: () => {} },
+    });
+    try {
+      transport.sent.length = 0;
+      transport.to('backoff');
+      transport.to('open');
+      expect(transport.subs().at(-1)).toMatchObject({ ch: 'sub', active: false });
+    } finally {
+      if (original === undefined) delete (globalThis as { document?: unknown }).document;
+      else Object.defineProperty(globalThis, 'document', original);
+    }
+    client.dispose();
+  });
+});
+
 describe('连接状态', () => {
   test('onStatus 立即回调一次，之后跟随 transport', () => {
     const { transport, client } = setup();

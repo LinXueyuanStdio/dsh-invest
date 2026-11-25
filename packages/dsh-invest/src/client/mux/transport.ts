@@ -90,6 +90,14 @@ export interface MuxTransportOptions {
   readonly handshakeTimeoutMs?: number;
   /** 连续失败多少次后 `down`；缺省 5。 */
   readonly maxAttempts?: number;
+  /**
+   * `down` 之后多久再试一次；缺省 60s，`0` 关闭后台重试。
+   *
+   * §19：「WS 被中间层拦掉 → 保持后台低频重试（指数退避，不放弃），一旦通了自动切回推送」。
+   * 前台那条快退避已经放弃（让页面先回退轮询），这里留一条**很慢**的复查，
+   * 否则启动时被拦一次就等于永久轮询到刷新。
+   */
+  readonly downRetryMs?: number;
   /** 定时器注入（测试用）；返回取消函数。 */
   readonly schedule?: (fn: () => void, ms: number) => () => void;
 }
@@ -158,6 +166,8 @@ export function createMuxTransport(options: MuxTransportOptions): MuxTransport {
   };
   const handshakeTimeoutMs = options.handshakeTimeoutMs ?? MUX_HANDSHAKE_TIMEOUT_MS;
   const maxAttempts = options.maxAttempts ?? MUX_MAX_ATTEMPTS;
+  const downRetryMs = options.downRetryMs ?? 60_000;
+  let cancelDownRetry: (() => void) | undefined;
   const schedule = options.schedule ?? defaultSchedule;
   let handlers = options.handlers;
   const taps = new Set<MuxTransportListener>();
@@ -284,6 +294,7 @@ export function createMuxTransport(options: MuxTransportOptions): MuxTransport {
     // 只有「从没就绪过」才会耗尽：那是能力缺失；就绪过之后永不放弃（退避封顶）。
     if (!everReady && attempts >= maxAttempts) {
       setState('down', { reason: 'attempts', attempt: attempts });
+      scheduleDownRetry();
       return;
     }
     const base = Math.min(reconnect.maxMs, reconnect.baseMs * 2 ** (attempts - 1));
@@ -294,6 +305,23 @@ export function createMuxTransport(options: MuxTransportOptions): MuxTransport {
       cancelRetry = undefined;
       connect();
     }, wait);
+  }
+
+  /**
+   * `down` 之后的后台复查（§19）。
+   *
+   * 与前台退避分开：前台已经放弃并让页面回退轮询，这里只负责「网络/代理恢复了就自己
+   * 好起来」。间隔固定且很长（默认 60s），成功一次即回到 `open`，之后不再安排。
+   */
+  function scheduleDownRetry(): void {
+    if (!running || downRetryMs <= 0) return;
+    cancelDownRetry?.();
+    cancelDownRetry = schedule(() => {
+      cancelDownRetry = undefined;
+      if (!running || state !== 'down') return;
+      attempts = 0;
+      connect();
+    }, downRetryMs);
   }
 
   /** 起一次物理尝试。 */
@@ -431,6 +459,8 @@ export function createMuxTransport(options: MuxTransportOptions): MuxTransport {
       running = false;
       cancelRetry?.();
       cancelRetry = undefined;
+      cancelDownRetry?.();
+      cancelDownRetry = undefined;
       dropSocket();
       outbox = [];
       setState('closed');

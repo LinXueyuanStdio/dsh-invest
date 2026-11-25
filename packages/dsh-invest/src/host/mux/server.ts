@@ -20,6 +20,7 @@ import { createLogger, type InvestLogger } from '../../shared/log.ts';
 import {
   DEFAULT_MUX_LIMITS,
   MUX_HEARTBEAT_INTERVAL_MS,
+  MUX_MAX_FRAME_BYTES,
   MUX_MAX_MISSED_HEARTBEATS,
   MUX_PROTOCOL,
   type MuxLimits,
@@ -193,10 +194,13 @@ interface Connection {
   pendingPage?: Extract<ClientFrame, { ch: 'page' }>;
   /** 连续多少个心跳周期没有任何活动。 */
   missed: number;
+  /** `hello.wants`：这一页声明的 kind（缺省 = 全都要）。 */
+  wants?: readonly string[];
   /** 动作通道租用的逻辑 lane（没有时这条连接只做数据面）。 */
   lane?: MuxLane;
   readonly control: string[];
-  readonly data: string[];
+  /** 数据帧带订阅 id：超水位时要按 kind 的投递语义分别处理（§18）。 */
+  readonly data: Array<{ readonly id: string; readonly text: string }>;
   pumping: boolean;
   closed: boolean;
   /** 丢弃计数（坏帧/超水位），随统计上报。 */
@@ -232,6 +236,12 @@ interface Subscription {
   readonly pending: string[];
   /** 页面切换可见性（同一个 sub id 的重复帧）。 */
   setActive(next: boolean): void;
+  /** 最近一次真正写出的帧（数据车道丢帧后用它补一帧 `replay`）。 */
+  lastPushed?: { readonly payload: unknown; readonly meta?: { asOf?: number; stale?: boolean } };
+  /** 数据车道丢过帧，下一次水位回落时补一帧 `replay`。 */
+  replayPending: boolean;
+  /** 补那帧 `replay`（由 `startSubscription` 的闭包实现）。 */
+  replay(): void;
 }
 
 /** 默认 opener：没有业务接进来时，任何订阅都是 `unsupported`。 */
@@ -292,12 +302,13 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
   let closed = false;
 
   /** 目录快照；目录变了由上层用 `kinds()` 的闭包自然跟上。 */
-  function readyFrame(epoch: number): HostFrame {
+  function readyFrame(conn: Connection, epoch: number): HostFrame {
     return {
       ch: 'ready',
       protocol: MUX_PROTOCOL,
       epoch,
-      kinds: options.kinds?.() ?? [],
+      // `hello.wants` 收窄目录（§12）：页面没声明的 kind 不必回给它。
+      kinds: (options.kinds?.() ?? []).filter((info) => conn.wants === undefined || conn.wants.includes(info.id)),
       datasets: options.datasets?.() ?? [],
       limits,
     };
@@ -333,30 +344,76 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
       if (conn.control.length > 0 && buffered > limits.controlHighWaterBytes) {
         // 控制帧积压说明对端根本没在读；留着只会让所有订阅一起恶化。
         warn(`[mux] 控制帧积压超过 ${String(limits.controlHighWaterBytes)}B,关闭连接 ${conn.id}`);
+        // 关闭之前先给一条**连接级** err（无 id，§12）：页面能拿到"为什么断了"，
+        // 而不是只有 close code。写不出去也无所谓 —— 下一行就断了。
+        write(conn, serializeHostFrame({
+          ch: 'err',
+          code: 'control-backpressure',
+          message: '接收端没有在读，连接已断开',
+        }));
         closeConnection(conn, 1011, 'control backpressure');
         return;
       }
       while (conn.control.length > 0) write(conn, conn.control.shift() as string);
-      while (conn.data.length > 0) {
+      /*
+       * 数据车道**限量轮转**（§12.1）：一轮最多 `dataFramesPerTick` 帧，然后回头看一眼
+       * 控制车道。一口排干的话，一次洪峰会把控制帧压到好几个 microtask 之后。
+       */
+      let written = 0;
+      while (conn.data.length > 0 && written < limits.dataFramesPerTick) {
         if ((conn.socket.bufferedAmount ?? 0) > limits.dataHighWaterBytes) {
-          // 数据帧积压：丢掉中间帧（latest 语义），不通知页面；T3 会按订阅合并。
-          dropped += conn.data.length;
-          conn.dropped += conn.data.length;
-          conn.data.length = 0;
+          /*
+           * 数据帧积压（§18 两行，按投递语义分开）：
+           *  - `latest`：丢掉中间帧，只留最后一帧；水位回落时补一帧 `replay`（不通知页面）；
+           *  - `journal`：`status:down` + `err(subscription-overflow, retryable)`，并停掉
+           *    这条订阅 —— 页面自己决定 refresh 还是显示旧值。
+           */
+          const droppedEntries = conn.data.splice(0, conn.data.length);
+          dropped += droppedEntries.length;
+          conn.dropped += droppedEntries.length;
+          const seen = new Set<string>();
+          for (const entry of droppedEntries) {
+            if (seen.has(entry.id)) continue;
+            seen.add(entry.id);
+            const sub = conn.subscriptions.get(entry.id);
+            if (sub === undefined) continue;
+            if (deliveryOf(sub.kind) === 'journal') {
+              enqueue(conn, 'control', serializeHostFrame({ ch: 'status', id: entry.id, state: 'down' }));
+              errorFrame(conn, entry.id, 'subscription-overflow', '这条订阅的接收端跟不上，已停止', true);
+              stopSubscription(sub);
+              conn.subscriptions.delete(entry.id);
+              continue;
+            }
+            // latest：记住"欠一帧"，水位回落时用 `replay` 补上。
+            sub.replayPending = true;
+          }
           break;
         }
-        write(conn, conn.data.shift() as string);
+        const nextFrame = conn.data.shift() as { id: string; text: string };
+        write(conn, nextFrame.text);
+        written += 1;
         if (conn.control.length > 0) break;
+      }
+      /*
+       * 水位回落：把「欠一帧」的 latest 订阅补上（§18：恢复后补一帧并标 `replay`，
+       * 不通知页面 —— 它本来就只有"最新值"有意义）。
+       */
+      if ((conn.socket.bufferedAmount ?? 0) <= limits.dataHighWaterBytes) {
+        for (const sub of conn.subscriptions.values()) {
+          if (!sub.replayPending) continue;
+          sub.replayPending = false;
+          sub.replay();
+        }
       }
       if (conn.control.length > 0 || conn.data.length > 0) schedulePump(conn);
     });
   }
 
   /** 入队一条帧。 */
-  function enqueue(conn: Connection, lane: 'control' | 'data', text: string): void {
+  function enqueue(conn: Connection, lane: 'control' | 'data', text: string, id?: string): void {
     if (conn.closed) return;
     if (lane === 'control') conn.control.push(text);
-    else conn.data.push(text);
+    else conn.data.push({ id: id ?? '', text });
     schedulePump(conn);
   }
 
@@ -531,7 +588,9 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
       paused: [],
       pausedDropped: false,
       pending: [],
+      replayPending: false,
       setActive: () => {},
+      replay: () => {},
     };
     conn.subscriptions.set(frame.id, sub);
     /** 写一帧（分配 seq、检查大小、按 ack 状态入队或暂存）。 */
@@ -554,7 +613,7 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         conn.subscriptions.delete(frame.id);
         return false;
       }
-      if (sub.acked) enqueue(conn, 'data', text);
+      if (sub.acked) enqueue(conn, 'data', text, frame.id);
       else sub.pending.push(text);
       return true;
     };
@@ -579,6 +638,12 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
     const sink: MuxSink = {
       push(payload, meta) {
         if (sub.stopped || conn.closed) return false;
+        // 最后一帧**在投递之前**就记下：水位高时这一帧可能一帧都写不出去，
+        // 回头补 `replay` 用的就是它。
+        sub.lastPushed = {
+          payload,
+          ...(meta === undefined ? {} : { meta: { ...(meta.asOf === undefined ? {} : { asOf: meta.asOf }), ...(meta.stale === true ? { stale: true } : {}) } }),
+        };
         /*
          * 页面隐藏（§18 / D-65）：不投递，只留缓冲。
          * latest 只保留最后一帧（它本来就只有"最新值"有意义）；journal 按序留，
@@ -601,6 +666,11 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         if (sub.stopped || conn.closed) return;
         errorFrame(conn, frame.id, code, message, true);
       },
+    };
+    sub.replay = (): void => {
+      const last = sub.lastPushed;
+      if (last === undefined) return;
+      writeFrame(last.payload, { ...(last.meta ?? {}), replay: true });
     };
     sub.setActive = (next: boolean): void => {
       if (!next) {
@@ -646,13 +716,23 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         ...(handle.version === undefined ? {} : { version: handle.version }),
         ...(handle.intervalMs === undefined ? {} : { intervalMs: handle.intervalMs }),
       }));
-      for (const text of sub.pending) enqueue(conn, 'data', text);
+      for (const text of sub.pending) enqueue(conn, 'data', text, frame.id);
       sub.pending.length = 0;
     })();
   }
 
   /** 处理一条入站文本。 */
   function receive(conn: Connection, text: string): void {
+    /*
+     * 入站帧的大小上限（§18）：`ws` 的 `maxPayload` 在真实部署里先挡一道，这里是可测的那道，
+     * 也保证替身/内嵌载体走同一条规则。超限只拒这一帧，不断连。
+     */
+    if (text.length > MUX_MAX_FRAME_BYTES) {
+      const maybe = parseClientFrame(text) as { id?: unknown } | undefined;
+      const id = typeof maybe?.id === 'string' ? maybe.id : undefined;
+      errorFrame(conn, id, 'frame-too-large', `单帧 ${String(text.length)} 字节超过上限`);
+      return;
+    }
     conn.missed = 0;
     const frame = parseClientFrame(text);
     if (frame === undefined) {
@@ -666,8 +746,9 @@ export function createMuxServer(options: MuxServerOptions = {}): MuxServer {
         if (conn.helloed) return;
         conn.helloed = true;
         conn.sessionId = frame.sessionId;
+        conn.wants = frame.wants;
         conn.epoch = ++epochSeq;
-        enqueue(conn, 'control', serializeHostFrame(readyFrame(conn.epoch)));
+        enqueue(conn, 'control', serializeHostFrame(readyFrame(conn, conn.epoch)));
         if (conn.pendingPage !== undefined) {
           const pending = conn.pendingPage;
           conn.pendingPage = undefined;
