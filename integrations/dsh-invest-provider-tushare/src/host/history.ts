@@ -37,6 +37,9 @@ import {
   HISTORY_ADJUST,
   HISTORY_API,
   HISTORY_TIMEFRAMES,
+  MINUTE_FREQ,
+  MINUTE_PAGE_SIZE,
+  MINUTE_TIMEFRAMES,
   PAGE_SIZE,
   type ExchangeVenue,
 } from '../shared/descriptor.ts';
@@ -44,6 +47,7 @@ import { resolveTokenForQuery, type TokenSourceOptions } from './auth.ts';
 import { classifyTushareError, missingTokenError, TushareError } from './errors.ts';
 import { createTushareClient, type TushareCall, type TushareClient } from './http.ts';
 import { numberOf, optionalNumberOf } from './parse.ts';
+import { minuteBarsOf, minuteStampOf } from './minutes.ts';
 import { parseTushareTicker, tsCodeOf } from './symbol.ts';
 import { dayOfYmd, eventTimeOf, ONE_DAY_MS, ymdOf } from './time.ts';
 
@@ -114,6 +118,9 @@ const FACTOR_SLACK_MS = ANCHOR_LOOKBACK_MS;
 
 /** 需要的列。`amount` 是**千元**，`vol` 是**手**（见 `rawBarOf`）。 */
 const HISTORY_FIELDS = ['ts_code', 'trade_date', 'open', 'high', 'low', 'close', 'vol', 'amount'] as const;
+
+/** 分钟接口的列。 */
+const MINUTE_FIELDS = ['ts_code', 'trade_time', 'open', 'close', 'high', 'low', 'vol', 'amount'] as const;
 
 /** 因子端点需要的列。 */
 const FACTOR_FIELDS = ['ts_code', 'trade_date', 'adj_factor'] as const;
@@ -288,7 +295,7 @@ export function createTushareHistory(options: HistoryOptions): HistoryFacet {
 
   return {
     caps: {
-      timeframes: [...HISTORY_TIMEFRAMES],
+      timeframes: [...HISTORY_TIMEFRAMES, ...MINUTE_TIMEFRAMES],
       pageSize: PAGE_SIZE,
       // 不声明 `none`：核心的旧投影按「有 none 就先取 none」挑默认值，声明了它
       // 图表默认就会画未复权价 —— A 股跨除权会有假缺口。第一档就是默认档。
@@ -313,6 +320,25 @@ export function createTushareHistory(options: HistoryOptions): HistoryFacet {
       }
       const tsCode = tsCodeOf(parsed.code, venue.exchange);
       const timeframe = q.series.timeframe;
+      const freq = MINUTE_FREQ[timeframe];
+      if (freq !== undefined) {
+        const token = await resolveTokenForQuery(q.credentials, options);
+        if (token === undefined) throw missingTokenError();
+        const limit = Math.max(1, Math.min(Math.floor(q.limit ?? DEFAULT_LIMIT), MINUTE_PAGE_SIZE));
+        const to = Number.isFinite(q.to) ? (q.to as number) : now();
+        const from = Number.isFinite(q.from) ? (q.from as number) : to - limit * 60_000;
+        if (to < from) throw new TushareError('bad-args', `窗口起点晚于终点：${String(from)} > ${String(to)}`);
+        const table = await client.call(port, {
+          api: 'stk_mins',
+          params: { ts_code: tsCode, freq, start_date: minuteStampOf(from), end_date: minuteStampOf(to) },
+          fields: MINUTE_FIELDS,
+          token,
+        });
+        const inside = minuteBarsOf(table.rows, `${tsCode} 的 stk_mins`)
+          .filter((bar) => bar.eventTime >= from && bar.eventTime <= to);
+        const page = inside.length > limit ? inside.slice(inside.length - limit) : inside;
+        return { bars: page };
+      }
       const api = HISTORY_API[timeframe];
       if (api === undefined) {
         throw new TushareError('not-covered', `tushare 不提供周期 ${String(timeframe)}`);
