@@ -14,8 +14,8 @@ export interface SessionSeed {
   readonly tickSeq: number;
   /** 已停止的日志不再启动 clock，避免只读会话继续追加 turn。 */
   readonly terminal: boolean;
-  /** 用户显式暂停：保留 compose/market 但不派发 tick。 */
-  readonly paused: boolean;
+  /** 最后状态是 running：只有这类日志允许在 open 时重新 attach。 */
+  readonly recoverable: boolean;
   /** paper/live 执行器自己持有的账本快照；按 executorId 取最新一条 plugin 记录。 */
   readonly executorStates: Readonly<Record<string, unknown>>;
 }
@@ -33,6 +33,7 @@ export async function sessionSeedOf(handle: ExecutorSessionHandle): Promise<Sess
       }
     }
   }
+  // 旧日志可能停在 session/paused：不再可恢复，但仍要识别为最后状态。
   const lastState = [...events].reverse().find((event) =>
     event.type === 'session/running' || event.type === 'session/paused'
     || event.type === 'session/stopped' || event.type === 'session/interrupted' || event.type === 'session/failed');
@@ -51,7 +52,7 @@ export async function sessionSeedOf(handle: ExecutorSessionHandle): Promise<Sess
     lastTickAt: snapshot.clock.lastTickAt ?? undefined,
     tickSeq,
     terminal: events.some((event) => event.type === 'session/stopped' || event.type === 'session/interrupted' || event.type === 'session/failed'),
-    paused: lastState?.type === 'session/paused',
+    recoverable: lastState?.type === 'session/running',
     executorStates,
   };
 }
