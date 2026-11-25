@@ -68,7 +68,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
 
-/** 25 个数据源。 */
+/** 26 个数据源。 */
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-tencent-finance',
@@ -223,6 +223,16 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '美股 / 港股 / A 股的分钟与日线 K 线，免 Key；只有行情，没有目录。', en: 'US / HK / China intraday and daily bars, no key; quotes only, no directory.' },
     coverage: { zh: '美股 / 港股 / A 股；1 / 5 / 15 / 30 / 60 分钟与日线（不复权）', en: 'US / HK / China; 1/5/15/30/60-minute and daily bars (unadjusted)' },
     docs: `${REPO}/integrations/dsh-invest-provider-yahoo`,
+  },
+  {
+    package: 'dsh-invest-provider-futu',
+    title: { zh: 'Futu 本地网关', en: 'Futu local gateway' },
+    group: 'global-equity',
+    order: 22,
+    chips: ['quote'],
+    summary: { zh: '通过本机 FutuOpenD 取港股 / 美股 / A 股 K 线；需要 OpenD 与行情权限。', en: 'HK/US/CN bars through a local FutuOpenD; needs OpenD and quote entitlement.' },
+    coverage: { zh: '港股 / 美股 / 沪股 / 深股；1 / 5 / 15 / 30 / 60 分钟与日线（不复权）', en: 'HK / US / Shanghai / Shenzhen; 1/5/15/30/60-minute and daily bars (unadjusted)' },
+    docs: `${REPO}/integrations/dsh-invest-provider-futu`,
   },
   {
     package: 'dsh-invest-provider-longbridge',
