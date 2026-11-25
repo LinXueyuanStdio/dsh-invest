@@ -25,14 +25,22 @@ export function marketSurface(page: Page): Locator {
  * `nav.click()` 一直重试到超时。
  */
 async function passInvestOnboarding(page: Page): Promise<void> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
     const dialog = page.getByRole('dialog', { name: /Welcome to DSH Invest|欢迎/ });
     if (await dialog.count() === 0) return;
-    const close = dialog.getByRole('button', { name: /^Close$|^关闭$/ }).first();
-    if (await close.count() === 0) return;
-    await close.click({ timeout: 4_000 }).catch(() => {});
+    // 只点 X 时引导状态可能不落盘、重新挂载又弹；优先走「Later / 随便看看」。
+    const later = dialog.getByRole('button', { name: /Later|稍后|Just look around|随便看看/i }).first();
+    if (await later.count() > 0 && await later.isEnabled().catch(() => false)) {
+      await later.click({ timeout: 4_000 }).catch(() => {});
+    } else {
+      const close = dialog.getByRole('button', { name: /^Close$|^关闭$/ }).first();
+      if (await close.count() === 0) return;
+      await close.click({ timeout: 4_000 }).catch(() => {});
+    }
+    await expect(dialog).toBeHidden({ timeout: 5_000 }).catch(() => {});
     await page.waitForTimeout(400);
   }
+  await expect(page.getByRole('dialog', { name: /Welcome to DSH Invest|欢迎/ })).toBeHidden({ timeout: 5_000 });
 }
 
 /** 一个分类 tab 按钮（按 data-category，不按文案：文案随语言变）。 */
