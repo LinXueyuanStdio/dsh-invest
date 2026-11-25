@@ -167,6 +167,8 @@ import { createDetailPlanner } from './host/mux/kinds/detail.ts';
 import { createExecutorPlanners, EXECUTOR_KIND_INFOS } from './host/mux/kinds/executor.ts';
 import { createQuotesPlanner, QUOTES_KIND_INFO } from './host/mux/kinds/quotes.ts';
 import { muxHealthOf, type MuxHealth } from './host/mux/health.ts';
+import { MUX_MAX_FRAME_BYTES } from './shared/mux/limits.ts';
+import { KIND_IDS } from './shared/mux/wire.ts';
 import { leaseMux, type MuxBundle } from './host/mux/shared.ts';
 import type { DetailConnect, DetailProviderInfo, DepthSnapshot } from './shared/detail.ts';
 import { selectSignalPlot } from './host/trading/signal-script.ts';
@@ -5102,7 +5104,11 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
             datasets: () => investRuntime.datasets(),
             warn: (message) => log.warn(`${message}`),
           });
-          const muxWs = new WebSocketServer({ noServer: true }) as unknown as UpgradeServerLike;
+          /*
+           * `maxPayload` 是入站帧的硬上限（§18「单帧过大」）：不设的话 `ws` 默认放行 100 MiB，
+           * 一个坏客户端就能让宿主分配一份同尺寸的字符串。和出站的 `maxFrameBytes` 同一个值。
+           */
+          const muxWs = new WebSocketServer({ noServer: true, maxPayload: MUX_MAX_FRAME_BYTES }) as unknown as UpgradeServerLike;
           const disposeMux = registerUpgrade?.call(webServer, {
             path: MUX_PATH,
             handler: createUpgradeHandler({

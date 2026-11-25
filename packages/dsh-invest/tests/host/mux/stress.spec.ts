@@ -108,8 +108,13 @@ describe('洪峰下的控制车道', () => {
     expect(Math.max(...positions)).toBeLessThanOrEqual(tick);
     expect(Math.min(...positions)).toBeGreaterThanOrEqual(0);
 
-    // 没有背压时不丢帧：50 × 500 条数据帧全部写出（外加 ack/req/ready 之类）。
-    await flush(200);
+    /*
+     * 没有背压时不丢帧：50 × 500 条数据帧全部写出（外加 ack/req/ready 之类）。
+     * 泵一轮最多 `dataFramesPerTick`（默认 8）帧（§12.1 的限量轮转），所以这里要跑到
+     * 25000 / 8 ≈ 3125 轮才排空 —— 换成"跑够为止"而不是拍一个固定轮数。
+     */
+    // 25000 / 8 ≈ 3125 个泵轮次；多给一些余量（不在每轮里重新解析整帧数组，那是 O(n²)）。
+    await flush(4_000);
     const dataFrames = socket.frames().filter((frame) => frame.ch === 'frame');
     expect(dataFrames).toHaveLength(50 * 500);
     server.close();

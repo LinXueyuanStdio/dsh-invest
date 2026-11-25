@@ -95,7 +95,7 @@ import {
   muxDatasetPort,
   muxQuotesPort,
 } from './mux/port.ts';
-import { MUX_PATH } from '../shared/mux/wire.ts';
+import { KIND_IDS, MUX_PATH } from '../shared/mux/wire.ts';
 import { getSessionId } from './session.ts';
 import { wsUrlOf } from './ws-url.ts';
 import { setPluginNavigation, setUiWorkspace, type PluginNavigationFace, type UiWorkspaceFace } from './navigation.ts';
@@ -423,6 +423,12 @@ export function apply(ctx: ClientCtx): void {
           revision: BUILD_STAMP,
           WebSocketImpl: impl,
           sessionId: () => getSessionId(),
+          /*
+           * 声明的 kind 目录（§12 `hello.wants`）：宿主据此只回这一页要的部分目录。
+           * 这一层还分不清"哪个页面要哪个 kind"，所以列全部内建 kind —— 多回几条目录
+           * 不产生流量，真正的订阅仍由端口按需发起。
+           */
+          wants: KIND_IDS,
         });
       transport?.start();
       /*

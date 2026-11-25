@@ -11,6 +11,8 @@ import { subscribeExecutorJournal, subscribeExecutorSessionView } from '../../..
 
 class FakeClient implements MuxClient {
   pushVisibility(): void {}
+  onConnError(): () => void { return () => {}; }
+  onConnStatus(): () => void { return () => {}; }
 
   connected = true;
   readonly subs: Array<{ id: string; need: MuxNeed; handlers: MuxHandlers; refreshed: number; stopped: boolean }> = [];

@@ -122,8 +122,22 @@ export async function dismissOnboarding(page: Page): Promise<void> {
   const dialog = page.locator('[role="dialog"]').filter({ hasText: /欢迎使用大烧货投资|Welcome to DSH Invest/ });
   if (await dialog.count() === 0) return;
   await expect(dialog).toBeVisible({ timeout: 20_000 });
-  await dialog.getByRole('button', { name: /稍后|Later/ }).click();
-  await expect(dialog).toBeHidden({ timeout: 20_000 });
+  /*
+   * 「稍后」这一下不保证一次就关：引导里可能还有后续一步（场景/画像），
+   * 或者按钮在 prefill 期间是 disabled 的。反复点 + Esc 兜底，直到它真的消失。
+   */
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    if (!(await dialog.isVisible().catch(() => false))) return;
+    const later = dialog.getByRole('button', { name: /稍后|Later/ }).first();
+    // prefill 期间按钮是 disabled 的；等它可点，而不是按固定次数盲点。
+    if (await later.isEnabled().catch(() => false)) {
+      await later.click({ timeout: 2_000 }).catch(() => {});
+      await page.waitForTimeout(300);
+    } else {
+      await page.waitForTimeout(500);
+    }
+  }
+  await expect(dialog).toBeHidden({ timeout: 10_000 });
 }
 
 /**

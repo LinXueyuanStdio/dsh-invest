@@ -15,6 +15,8 @@ import type { WatchlistQuote } from '../../../src/shared/watchlist.ts';
 
 class FakeClient implements MuxClient {
   pushVisibility(): void {}
+  onConnError(): () => void { return () => {}; }
+  onConnStatus(): () => void { return () => {}; }
 
   connected = true;
   readonly subs: Array<{ need: MuxNeed; handlers: MuxHandlers }> = [];

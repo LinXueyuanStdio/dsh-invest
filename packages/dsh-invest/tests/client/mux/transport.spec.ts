@@ -107,6 +107,7 @@ function manualSchedule(): {
 function makeTransport(overrides: {
   schedule?: (fn: () => void, ms: number) => () => void;
   maxAttempts?: number;
+  downRetryMs?: number;
   sessionId?: () => string | undefined;
   onState?: (state: string) => void;
   onReady?: (frame: unknown) => void;
@@ -119,6 +120,7 @@ function makeTransport(overrides: {
     ...(overrides.sessionId === undefined ? {} : { sessionId: overrides.sessionId }),
     ...(overrides.schedule === undefined ? {} : { schedule: overrides.schedule }),
     ...(overrides.maxAttempts === undefined ? {} : { maxAttempts: overrides.maxAttempts }),
+    ...(overrides.downRetryMs === undefined ? {} : { downRetryMs: overrides.downRetryMs }),
     wants: ['bars'],
     handlers: {
       ...(overrides.onState === undefined ? {} : { onState: (state) => overrides.onState?.(state) }),
@@ -220,7 +222,7 @@ describe('握手超时与退避', () => {
     transport.stop();
   });
 
-  test('连续失败到上限 → down，且不再建 socket', () => {
+  test('连续失败到上限 → down（前台停手），但留一次后台复查', () => {
     const scheduler = manualSchedule();
     const transport = makeTransport({ schedule: scheduler.schedule, maxAttempts: 3 });
     transport.start();
@@ -228,9 +230,23 @@ describe('握手超时与退避', () => {
     expect(transport.state).toBe('down');
     const created = FakeSocket.instances.length;
     expect(created).toBe(3);
-    expect(scheduler.runNext()).toBe(false);
-    expect(FakeSocket.instances).toHaveLength(created);
+    // §19：被拦死也要有后台复查；这一拍就是它。
+    expect(scheduler.runNext()).toBe(true);
+    expect(FakeSocket.instances).toHaveLength(created + 1);
     transport.stop();
+  });
+
+  test('后台复查失败后自己再排一次，不会就此停摆', () => {
+    const scheduler = manualSchedule();
+    const transport = makeTransport({ schedule: scheduler.schedule, maxAttempts: 1 });
+    transport.start();
+    scheduler.runUntil(() => transport.state === 'down');
+    scheduler.runNext();                       // 第一次复查
+    FakeSocket.instances[FakeSocket.instances.length - 1]!.emitClose();
+    scheduler.runUntil(() => transport.state === 'down');
+    expect(scheduler.runNext()).toBe(true);    // 又排了一次
+    transport.stop();
+    expect(scheduler.runNext()).toBe(false);   // stop 之后清干净
   });
 
   test('已连接后掉线 → backoff → 新 socket 重新握手', () => {
@@ -285,12 +301,9 @@ describe('永不放弃：就绪过之后不再耗尽尝试（§19）', () => {
 
   test('从没就绪过：5 次之后进 down（能力缺失，让上层回退轮询）', () => {
     const sched = manualSchedule();
-    const transport = makeTransport({ schedule: sched.schedule, maxAttempts: 2 });
+    const transport = makeTransport({ schedule: sched.schedule, maxAttempts: 2, downRetryMs: 0 });
     transport.start();
-    for (let index = 0; index < 2; index += 1) {
-      FakeSocket.instances[FakeSocket.instances.length - 1]!.emitClose();
-      sched.runNext();
-    }
+    sched.runUntil(() => transport.state === 'down');
     expect(transport.state).toBe('down');
     transport.stop();
   });
