@@ -490,7 +490,11 @@ export function tushareDatasets(options: DatasetOptions = {}): readonly DatasetP
       };
     },
     classifyError(error: unknown) {
-      return error instanceof TushareError && error.code === 'rate-limited' ? 'rate-limited' : undefined;
+      if (!(error instanceof TushareError)) return undefined;
+      if (error.code === 'unconfigured' || error.code === 'rate-limited' || error.code === 'not-covered') {
+        return error.code;
+      }
+      return undefined;
     },
   };
 
@@ -513,8 +517,11 @@ export function tushareDatasets(options: DatasetOptions = {}): readonly DatasetP
       };
     },
     classifyError(error: unknown) {
-      // 只有限流值得单独标出来（界面据此说「稍后重试」）；其余按上游故障处理。
-      return error instanceof TushareError && error.code === 'rate-limited' ? 'rate-limited' : undefined;
+      if (!(error instanceof TushareError)) return undefined;
+      if (error.code === 'unconfigured' || error.code === 'rate-limited' || error.code === 'not-covered') {
+        return error.code;
+      }
+      return undefined;
     },
   })), indexValuation];
 }

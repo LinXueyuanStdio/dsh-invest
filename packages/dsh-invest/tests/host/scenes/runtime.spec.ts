@@ -364,6 +364,24 @@ describe('SceneRuntime 候选可用性', () => {
     harness.stats.dispose();
   });
 
+  it('supports=false 的候选不参与这组参数；另一个照常', async () => {
+    const readA = vi.fn(async () => ({ ok: true, v: 'a' }));
+    const readB = vi.fn(async () => ({ ok: true, v: 'b' }));
+    const harness = makeRuntime({
+      providers: [provider('a:one', readA), provider('b:two', readB)],
+      bindings: [
+        { ...binding('a:one'), supports: () => false },
+        { ...binding('b:two'), supports: () => true },
+      ],
+    });
+    const result = await harness.runtime.read('market:global', { market: 'cn' }, { topic: 't1' });
+    expect(result).toMatchObject({ ok: true, source: 'b:two' });
+    expect(readA).not.toHaveBeenCalled();
+    expect(readB).toHaveBeenCalledTimes(1);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
   it('只选已配置的候选；未配置的候选不记样本', async () => {
     const readA = vi.fn(async () => ({ ok: true, v: 'a' }));
     const readB = vi.fn(async () => ({ ok: true, v: 'b' }));
@@ -380,6 +398,23 @@ describe('SceneRuntime 候选可用性', () => {
     expect(readB).toHaveBeenCalledTimes(1);
     expect(harness.stats.window('market:global', 1, 'a:one', 10, 0)).toEqual([]);
     expect(harness.stats.window('market:global', 1, 'b:two', 10, 0)).toHaveLength(1);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+});
+
+describe('SceneRuntime 配置快照', () => {
+  it('configured：都未配置 false、有可用 true、未知/无候选 undefined', async () => {
+    const harness = makeRuntime({
+      providers: [provider('a:one', async () => ({ ok: true })), provider('b:two', async () => ({ ok: true }))],
+      bindings: [
+        { ...binding('a:one'), available: () => false },
+        { ...binding('b:two'), available: () => false },
+      ],
+    });
+    expect(await harness.runtime.configured?.('market:global', {})).toBe(false);
+    harness.registry.provideBinding(binding('c:three'));
+    expect(await harness.runtime.configured?.('nope:none', {})).toBeUndefined();
     harness.reader.dispose();
     harness.stats.dispose();
   });

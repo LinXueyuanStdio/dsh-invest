@@ -62,6 +62,7 @@ import {
   retryActionOf,
   useLocale,
   useReportDataTime,
+  ConfiguredGate,
   type ChipSpec,
 } from '../components/modules/shared.tsx';
 import { TurnoverBody } from '../components/modules/turnover.tsx';
@@ -134,11 +135,7 @@ export function AShareTab(props: MarketTabProps): ReactNode {
    * 上摆三张「数据源暂时不可用」。有 Token 时先进 loading（骨架），再出数。
    */
   const valuationStates = [valuation300, valuation50, valuation500];
-  // 没有 Token / 没装 provider 时三条都不会进入 loading/ready（unconfigured 或
-  // not-covered），整段隐藏；有 Token 时先 loading 再出数。上游瞬时失败也不显示
-  // 一张永远点不好的错误卡 —— 这一段是可选增强。
-  const valuationVisible = valuationStates
-    .some((one) => one.status === 'loading' || one.status === 'ready');
+  // 估值是可选增强：只在至少一条 ready 时画，未配置/空/失败都不先摆骨架。
 
   /** 一个分区的数据态条。 */
   const chipsFor = <T,>(state: DatasetState<T>): readonly ChipSpec[] => maybeChip(dataChip(t, state, locale));
@@ -264,21 +261,23 @@ export function AShareTab(props: MarketTabProps): ReactNode {
           </ModuleSlot>
 
           <ModuleSlot prefs={marketPrefs} id="a.valuation">
-          {valuationVisible ? <Section
-            kind="valuation"
-            title={t('section.valuation')}
-          >
-            <ValuationSection
+          <ConfiguredGate states={valuationStates}>
+            <Section
+              kind="valuation"
               title={t('section.valuation')}
-              cards={[
-                { spec: VALUATIONS[0]!, state: valuation300 },
-                { spec: VALUATIONS[1]!, state: valuation50 },
-                { spec: VALUATIONS[2]!, state: valuation500 },
-              ]}
-              t={t}
-              locale={locale}
-            />
-          </Section> : null}
+            >
+              <ValuationSection
+                title={t('section.valuation')}
+                cards={[
+                  { spec: VALUATIONS[0]!, state: valuation300 },
+                  { spec: VALUATIONS[1]!, state: valuation50 },
+                  { spec: VALUATIONS[2]!, state: valuation500 },
+                ]}
+                t={t}
+                locale={locale}
+              />
+            </Section>
+          </ConfiguredGate>
           </ModuleSlot>
 
           <ModuleSlot prefs={marketPrefs} id="a.capital">

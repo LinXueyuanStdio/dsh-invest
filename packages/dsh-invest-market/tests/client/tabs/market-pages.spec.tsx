@@ -64,7 +64,7 @@ function mountPage(component: typeof HkTab, options: {
       'sina:us': HK_FRAME,
       'eastmoney:hk-movers': MOVERS,
       'eastmoney:us-movers': MOVERS,
-      ...(options.withValuation === false ? {} : { 'lixinger:index-fundamental': VALUATION }),
+      ...(options.withValuation === false ? {} : { 'market:index-valuation': VALUATION }),
     }).api,
     localeSource: createLocaleSource(),
     cache,
@@ -121,9 +121,9 @@ describe('港股 / 美股页的估值', () => {
     }));
   });
 
-  it('加载中不画空段，数据到齐后出现', () => {
+  it('加载中不先画估值段（避免先骨架再隐藏）', () => {
     const data = silentData();
     mounted = mountPage(HkTab, { data });
-    expect(mounted.query('section[data-section="valuation"]')).not.toBeNull();
+    expect(mounted.query('section[data-section="valuation"]')).toBeNull();
   });
 });

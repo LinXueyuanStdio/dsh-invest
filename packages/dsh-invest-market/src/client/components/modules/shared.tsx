@@ -27,7 +27,7 @@ import {
   type Translate,
 } from '../../i18n.ts';
 import { isQuietPhase } from '../../market-phase.ts';
-import type { DatasetState } from '../../use-dataset.ts';
+import { hiddenByConfiguration, type DatasetState } from '../../use-dataset.ts';
 import type { MarketStatus } from '../../market-data.ts';
 
 /** 当前语言 + 翻译函数（语言面晚到时页面自己重渲染）。 */
@@ -177,6 +177,20 @@ export function EmptyCard(props: {
   );
 }
 
+/**
+ * 只在至少一个数据态 ready 时画卡片。
+ *
+ * 可选增强（估值这类）不能用 loading 当「会出现」的信号：候选全缺 Token 时
+ * 先画骨架再收到 unconfigured 会闪一下。loading / empty / error / unconfigured
+ * 全部先不画，数据到了再出现。
+ */
+export function ConfiguredGate(props: {
+  readonly states: readonly DatasetState<unknown>[];
+  readonly children: ReactNode;
+}): ReactNode {
+  return props.states.some((state) => state.status === 'ready') ? props.children : null;
+}
+
 /** 一个分区的数据态外壳。 */
 export function SectionBody<T>(props: {
   readonly state: DatasetState<T>;
@@ -186,6 +200,8 @@ export function SectionBody<T>(props: {
   readonly children: (value: T) => ReactNode;
 }): ReactNode {
   const { state, t, closed, skeleton, children } = props;
+  // 全未配置 / 一个可用 provider 都没装：不给一张永远点不好的错误卡。
+  if (hiddenByConfiguration(state)) return null;
   if (state.status === 'loading') {
     return (
       <div className="dsh-invest-market-loading" aria-busy="true" aria-label={t('state.loading')}>
@@ -195,7 +211,6 @@ export function SectionBody<T>(props: {
     );
   }
   if (state.status === 'error') {
-    if (state.code === 'not-covered') return null;
     return (
       <div className="dsh-invest-market-notice" role="alert" title={state.message}>
         <span className="dsh-invest-market-notice-text">{t('state.error')}</span>
@@ -209,9 +224,7 @@ export function SectionBody<T>(props: {
   if (state.status === 'empty') {
     return <EmptyState t={t} closed={closed} />;
   }
-  // 所有候选都没配置 / 一个可用的 provider 都没装：卡片默认隐藏，不给一张永远
-  // 点不好的错误卡。
-  if (state.status === 'unconfigured') return null;
+  if (state.status !== 'ready') return null;
   return <>{children(state.value)}</>;
 }
 

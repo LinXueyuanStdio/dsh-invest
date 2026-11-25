@@ -101,6 +101,23 @@ export async function openMarket(page: Page): Promise<Locator> {
   // 干净 profile 的首启模态（登录/预览）会盖在导航上；openChart 在图表已可见时
   // 不会走它自己的 gate 流程，所以这里显式过一次。
   await passStartupGates(page);
+  /*
+   * 投资首启引导有两种形态：dialog，和页面栈的一整页。后者没有 Later/Close，
+   * 只能把状态标成 dismissed 后刷新；否则遮罩会一直拦导航（180s 超时）。
+   */
+  const onboardingStack = page.locator('[data-dsh-invest-page-stack]')
+    .filter({ hasText: /Welcome to DSH Invest|欢迎使用大烧货投资/ });
+  if (await onboardingStack.count() > 0) {
+    await page.evaluate(async () => {
+      await fetch('/dsh-invest/onboarding', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'dismissed' }),
+      });
+    }).catch(() => undefined);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await passStartupGates(page);
+  }
   await passInvestOnboarding(page);
   const nav = page.locator('.dsh-invest-nav-item[data-nav-id="market"]');
   await expect(nav).toBeVisible({ timeout: 20_000 });

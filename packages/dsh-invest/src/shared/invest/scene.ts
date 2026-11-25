@@ -90,6 +90,17 @@ export interface SceneBinding {
    * 允许异步（凭据域解析跨异步边界）；每次读前现问一次。
    */
   readonly available?: () => boolean | Promise<boolean>;
+  /**
+   * 这组参数是否归这个候选供。
+   *
+   * 与 `available` 分开：`available` 只回答「凭据配没配」，供诊断与全缺省判断；
+   * 覆盖范围是请求相关的（例如 TuShare 的指数估值只覆盖 A 股），所以 params 进来。
+   * 返回 false 的候选不进选择、不记样本。
+   */
+  readonly supports?: (query: {
+    readonly params: unknown;
+    readonly workspace?: string;
+  }) => boolean | Promise<boolean>;
 }
 
 /**

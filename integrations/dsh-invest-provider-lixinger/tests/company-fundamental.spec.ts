@@ -145,7 +145,7 @@ describe('lixinger:company-fundamental', () => {
       .rejects.toMatchObject({ code: 'bad-args' });
   });
 
-  it('不是 6 位代码是 bad-args；缺 Token 是 upstream-error', async () => {
+  it('不是 6 位代码是 bad-args；缺 Token 是 unconfigured', async () => {
     const { port } = twoStep([INFO_ROW], []);
     await expect(read(providerOf(COMPANY_FUNDAMENTAL_DATASET), { ticker: '60051' }, port))
       .rejects.toMatchObject({ code: 'bad-args' });
@@ -153,6 +153,6 @@ describe('lixinger:company-fundamental', () => {
       providerOf(COMPANY_FUNDAMENTAL_DATASET, { environment: () => ({}) }),
       { ticker: '600519' },
       port,
-    )).rejects.toMatchObject({ code: 'upstream-error' });
+    )).rejects.toMatchObject({ code: 'unconfigured' });
   });
 });

@@ -37,11 +37,15 @@ function makeReader(): DatasetReader {
 type SceneRead = (scene: string, params: unknown, options: { force?: boolean }) => Promise<DatasetReadResult>;
 
 /** 一个只认 `market:global` 的场景端口。 */
-function makeScenes(read: SceneRead, extra: { floorMs?: number } = {}) {
+function makeScenes(
+  read: SceneRead,
+  extra: { floorMs?: number; configured?: () => Promise<boolean | undefined> } = {},
+) {
   return {
     has: (id: string) => id === 'market:global',
     floorMs: () => extra.floorMs ?? 5_000,
     read,
+    ...(extra.configured === undefined ? {} : { configured: extra.configured }),
   };
 }
 
@@ -97,6 +101,25 @@ describe('DatasetHub 场景模式', () => {
     await hub.subscribe('market:global', {}, undefined, sink);
     expect(frames).toHaveLength(1);
     expect(frames[0]).toMatchObject({ source: 'sina:global', data: { v: 1 } });
+    expect(read).toHaveBeenCalledTimes(1);
+    hub.dispose();
+  });
+
+  it('订阅时 configured=false 先发 unconfigured；source 仍会轮询，补完配置后恢复', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    const read = vi.fn<SceneRead>(async () => ({
+      ok: true, data: { v: 1 }, asOf: 0, source: 'sina:global',
+    }));
+    const configured = vi.fn(async () => false);
+    const hub = makeHub(makeScenes(read, { configured }), makeReader());
+    const { frames, errors, sink } = collector();
+    await hub.subscribe('market:global', {}, undefined, sink);
+    expect(configured).toHaveBeenCalledTimes(1);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ code: 'unconfigured' });
+    // 不因为首帧未配置就永久失订：首拍仍然会读，成功帧照常到。
+    expect(frames).toHaveLength(1);
     expect(read).toHaveBeenCalledTimes(1);
     hub.dispose();
   });

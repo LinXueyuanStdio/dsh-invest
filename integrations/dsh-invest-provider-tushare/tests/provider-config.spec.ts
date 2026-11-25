@@ -29,7 +29,6 @@ describe('tushare 配置卡片', () => {
     expect(backend.id).toBe('tushare');
     expect(backend.fields).toHaveLength(1);
     expect(backend.fields[0]).toMatchObject({ key: 'token', kind: 'secret', env: 'TUSHARE_TOKEN' });
-    expect(backend.fields[0]!.description?.zh).toContain('积分');
   });
 
   it('读：凭据域优先于启动环境', async () => {

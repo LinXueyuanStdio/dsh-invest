@@ -34,11 +34,17 @@ function fakeCtx(options: {
   const backends: ProviderConfigBackend[] = [];
   const disposers: Array<() => void> = [];
   const effects: string[] = [];
-  const bindings: Array<{ available?: () => boolean | Promise<boolean> }> = [];
+  const bindings: Array<{
+    available?: () => boolean | Promise<boolean>;
+    supports?: (query: { params: unknown }) => boolean | Promise<boolean>;
+  }> = [];
   const invest = {
     ...(options.sceneBinding === true
       ? {
-          provideSceneBinding: (binding: { available?: () => boolean | Promise<boolean> }) => {
+          provideSceneBinding: (binding: {
+            available?: () => boolean | Promise<boolean>;
+            supports?: (query: { params: unknown }) => boolean | Promise<boolean>;
+          }) => {
             bindings.push(binding);
             return () => {
               const index = bindings.indexOf(binding);
@@ -181,5 +187,7 @@ describe('场景自荐', () => {
     const present = fakeCtx({ sceneBinding: true, token: 'token' });
     apply(present.ctx as never);
     expect(await present.bindings[0]!.available!()).toBe(true);
+    expect(await present.bindings[0]!.supports!({ params: { market: 'cn', index: '000300' } })).toBe(true);
+    expect(await present.bindings[0]!.supports!({ params: { market: 'hk', index: 'HSI' } })).toBe(false);
   });
 });
