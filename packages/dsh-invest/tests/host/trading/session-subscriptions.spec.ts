@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { MuxBroker } from '../../../src/host/mux/broker.ts';
-import type { MuxOpenRequest } from '../../../src/host/mux/server.ts';
+import type { MuxHandle, MuxOpenRequest } from '../../../src/host/mux/server.ts';
 import { createMuxSessionSubscriptions, type MuxSubscriptionDelivery } from '../../../src/host/mux/session-subscriptions.ts';
 import { flush } from './helpers/executor-session.ts';
 
@@ -213,5 +213,68 @@ describe('sink → deliver', () => {
     expect(sink.push({ n: 1 })).toBe(false);
     await flush();
     expect(delivered).toEqual([]);
+  });
+});
+
+describe('批量收尾', () => {
+  it('closes only the given agent and reports the count', async () => {
+    const fake = fakeBroker();
+    const delivered: unknown[] = [];
+    const port = portOf({ broker: fake.broker, deliver: async (input) => { delivered.push(input.payload); return {}; } });
+    await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    await port.open({ agentSessionId: 's2', kind: 'ticker', key: KEY });
+
+    expect(await port.closeAll('s1')).toBe(1);
+    expect(fake.stops).toEqual(['bars']);
+    expect(fake.requests[0]!.signal.aborted).toBe(true);
+    expect(fake.requests[1]!.signal.aborted).toBe(false);
+
+    // s1 不再投递；s2 照旧。
+    expect(fake.requests[0]!.sink.push({ n: 1 })).toBe(false);
+    fake.requests[1]!.sink.push({ n: 2 });
+    await flush();
+    expect(delivered).toEqual([{ n: 2 }]);
+
+    // 幂等；没有订阅的 agent 也返回 0。
+    expect(await port.closeAll('s1')).toBe(0);
+    expect(await port.closeAll('nobody')).toBe(0);
+    expect(fake.stops).toEqual(['bars']);
+  });
+
+  it('dispose closes everything left and is idempotent', async () => {
+    const fake = fakeBroker();
+    const port = portOf({ broker: fake.broker });
+    await port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    await port.open({ agentSessionId: 's2', kind: 'ticker', key: KEY });
+
+    await port.dispose();
+    expect(fake.stops).toEqual(['bars', 'ticker']);
+    expect(fake.requests[0]!.signal.aborted).toBe(true);
+    expect(fake.requests[1]!.signal.aborted).toBe(true);
+    expect(fake.requests[0]!.sink.push({ n: 1 })).toBe(false);
+    expect(fake.requests[1]!.sink.push({ n: 1 })).toBe(false);
+    expect(await port.close({ agentSessionId: 's1', subscriptionId: 'sub_1' })).toBe(false);
+    expect(await port.closeAll('s2')).toBe(0);
+
+    await port.dispose();
+    expect(fake.stops).toEqual(['bars', 'ticker']);
+  });
+
+  it('stops the handle when the agent is closed while opening', async () => {
+    const stops: string[] = [];
+    let release: ((handle: MuxHandle) => void) | undefined;
+    const port = portOf({
+      broker: {
+        subscribe: async () => new Promise<MuxHandle>((resolve) => { release = resolve; }),
+      },
+    });
+
+    const opening = port.open({ agentSessionId: 's1', kind: 'bars', key: KEY });
+    await flush();
+    expect(await port.closeAll('s1')).toBe(1);
+
+    release!({ stop: () => { stops.push('bars'); } });
+    await expect(opening).rejects.toMatchObject({ code: 'aborted' });
+    expect(stops).toEqual(['bars']);
   });
 });
