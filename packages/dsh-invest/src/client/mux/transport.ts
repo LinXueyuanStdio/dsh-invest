@@ -142,18 +142,6 @@ function defaultSchedule(fn: () => void, ms: number): () => void {
 }
 
 /**
- * 选出 mux 的 socket 构造器；**没有载体时返回 undefined**。
- *
- * 这是「旧宿主一次也不发升级请求」的实现点：调用方拿到 undefined 就不该 `start`。
- * @param connection - 宿主 Connection 服务（只读 `openWebSocket`）。
- * @returns 构造器，或 undefined。
- */
-export function muxSocketImpl(connection: { openWebSocket?: (path: string) => MuxSocketLike } | undefined): MuxSocketFactory | undefined {
-  if (typeof connection?.openWebSocket !== 'function') return undefined;
-  return carrierSocketImpl(MUX_PATH);
-}
-
-/**
  * 造一条 mux 传输。
  * @param options - 端点、构造器、会话与退避参数。
  * @returns 传输面。

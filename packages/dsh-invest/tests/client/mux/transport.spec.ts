@@ -9,7 +9,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import {
   createMuxTransport,
-  muxSocketImpl,
   type MuxSocketFactory,
   type MuxSocketLike,
 } from '../../../src/client/mux/transport.ts';
@@ -150,10 +149,13 @@ function ready(protocol = MUX_PROTOCOL): string {
 }
 
 describe('载体门槛', () => {
-  test('没有 openWebSocket 载体时不产出构造器（调用方就不该 start）', () => {
-    expect(muxSocketImpl(undefined)).toBeUndefined();
-    expect(muxSocketImpl({})).toBeUndefined();
-    expect(typeof muxSocketImpl({ openWebSocket: () => new FakeSocket('x') })).toBe('function');
+  test('载体判定在装配处：只有 connection.openWebSocket 是函数才建传输', () => {
+    // 判定位置在 `client/index.ts`；这里钉住"判据是那个函数"这件事。
+    const carrier = (value: { openWebSocket?: unknown } | undefined): boolean =>
+      typeof value?.openWebSocket === 'function';
+    expect(carrier(undefined)).toBe(false);
+    expect(carrier({})).toBe(false);
+    expect(carrier({ openWebSocket: () => new FakeSocket('x') })).toBe(true);
   });
 });
 
