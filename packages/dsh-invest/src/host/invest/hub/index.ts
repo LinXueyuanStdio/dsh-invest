@@ -206,12 +206,16 @@ export function createInvestHub(options: InvestHubOptions): InvestHub {
         /*
          * `marketKey` 对缺 expiry/strike/right 的合约抛原始 TypeError。那是**订阅
          * 参数**的问题，不是上游坏了：折成 bad-args，浏览器才拿得到稳定错误码
-         * （stream-channel 的 codeOf 只认 FeedError）。
+         * （mux 的 codeOf 只认 FeedError）。
          */
         throw new FeedError('bad-args', error instanceof Error ? error.message : String(error));
       }
       if (facet.caps.markets !== undefined && !facet.caps.markets.includes(market)) {
         throw new FeedError('not-covered', `venue ${venue} 的 stream 不覆盖市场 ${market}`);
+      }
+      const channelMarkets = facet.caps.channelMarkets?.[spec.channel];
+      if (channelMarkets !== undefined && !channelMarkets.includes(market)) {
+        throw new FeedError('not-covered', `venue ${venue} 的 ${spec.channel} 不覆盖市场 ${market}`);
       }
       if (spec.channel === 'bars' && facet.caps.timeframes !== undefined && !facet.caps.timeframes.includes(spec.series.timeframe)) {
         throw new FeedError('not-covered', `venue ${venue} 的 stream 不覆盖周期 ${spec.series.timeframe}`);

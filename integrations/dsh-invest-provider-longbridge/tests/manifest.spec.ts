@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createHostFeed } from '../../../packages/dsh-invest/src/host/feed/index.ts';
 import { projectVenue } from '../../../packages/dsh-invest/src/host/invest/project.ts';
+import type { StreamFacet } from 'dsh-invest';
 import { longbridgeManifests } from '../src/shared/manifest.ts';
 
 describe('longbridgeManifests', () => {
@@ -17,6 +18,24 @@ describe('longbridgeManifests', () => {
     expect(manifest!.defaultInstrument).toBe('LONGBRIDGE:700.HK');
     // 行情与详情都要宿主按工作区注入凭据；不声明会让设置页的连接永远到不了签名。
     expect(manifest!.requiresApiKey).toBe(true);
+  });
+
+  it('公开流 + 私有流合成一个 stream，按 channel 路由 connKey', () => {
+    const facet = (channels: string[], connKey: string) => ({
+      caps: { channels, markets: ['stock'], unwatch: true, connKey: () => connKey },
+      connect: (() => { throw new Error('not used'); }) as never,
+    }) as unknown as StreamFacet;
+    const manifest = longbridgeManifests(
+      {},
+      undefined,
+      undefined,
+      facet(['ticker', 'orderbook', 'trades'], 'public'),
+      facet(['orders', 'myTrades'], 'private'),
+    )[0]!;
+    const stream = manifest.facets.stream!;
+    expect(stream.caps.channels).toEqual(['ticker', 'orderbook', 'trades', 'orders', 'myTrades']);
+    expect(stream.caps.connKey({ key: 't', series: { venue: 'longbridge', family: 'stock', symbol: '700.HK', timeframe: '1m' }, channel: 'ticker' } as never)).toBe('public');
+    expect(stream.caps.connKey({ key: 'o', series: { venue: 'longbridge', family: 'stock', symbol: '700.HK', timeframe: '1m' }, channel: 'orders', credentialRef: 'conn-1' } as never)).toBe('private');
   });
 
   it('周期表映射为契约写法，页面 1000，adjust 只有 none', () => {

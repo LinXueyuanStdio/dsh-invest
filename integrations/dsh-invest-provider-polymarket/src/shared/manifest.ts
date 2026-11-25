@@ -15,6 +15,7 @@ import { createPolymarketCatalog } from '../host/catalog.ts';
 import { createPolymarketDetail } from '../host/detail.ts';
 import { createPolymarketHistory } from '../host/history.ts';
 import { createPolymarketSnapshot } from '../host/snapshot.ts';
+import { createPolymarketStream } from '../host/stream.ts';
 import { createPolymarketLake } from '../host/lake.ts';
 import { createPolymarketPaperExecutor } from '../host/paper.ts';
 import { acceptsPolymarketTicker } from '../host/symbol.ts';
@@ -41,6 +42,8 @@ export interface PolymarketManifestOptions {
   readonly pages?: number;
   /** 时钟;测试注入固定值。 */
   readonly now?: () => number;
+  /** CLOB 行情 WS origin;测试注入。 */
+  readonly wsUrl?: string;
   /** 诊断出口(目录提前结束时说明一次)。 */
   readonly warn?: (message: string) => void;
 }
@@ -99,6 +102,11 @@ export function polymarketManifests(options: PolymarketManifestOptions = {}): re
       detail: createPolymarketDetail({
         ...(options.gammaBase === undefined ? {} : { base: options.gammaBase }),
         ...(now === undefined ? {} : { now }),
+      }),
+      stream: createPolymarketStream({
+        resolver,
+        ...(options.wsUrl === undefined ? {} : { wsUrl: options.wsUrl }),
+        ...(warn === undefined ? {} : { warn }),
       }),
     },
   }];

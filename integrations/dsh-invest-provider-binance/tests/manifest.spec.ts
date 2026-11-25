@@ -3,6 +3,7 @@ import type { ConnectionInit, EgressPort, HistoryQuery, StreamSpec, VenueManifes
 import { createHostFeed } from '../../../packages/dsh-invest/src/host/feed/index.ts';
 import { projectVenue } from '../../../packages/dsh-invest/src/host/invest/project.ts';
 import { binanceManifests, binanceVelaOf } from '../src/shared/manifest.ts';
+import { createBinancePrivateStream } from '../src/host/private-stream.ts';
 import { binanceDailyExecutionFacet, binanceExecutionFacet } from '../src/index.ts';
 import { fakeHttp } from './helpers.ts';
 
@@ -150,8 +151,13 @@ describe('binanceManifests', () => {
     expect(main.facets.history!.caps.timeframes).toEqual(['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M']);
     expect(main.facets.snapshot!.caps.markets).toEqual(['spot', 'linear-usdt', 'inverse-btc']);
     expect(main.facets.stream!.caps).toMatchObject({
-      channels: ['bars'],
+      channels: ['bars', 'ticker', 'trades', 'orderbook', 'markPrice', 'fundingRate', 'liquidations', 'bidsAsks'],
       markets: ['spot', 'linear-usdt', 'inverse-btc'],
+      channelMarkets: {
+        markPrice: ['linear-usdt', 'inverse-btc'],
+        fundingRate: ['linear-usdt', 'inverse-btc'],
+        liquidations: ['linear-usdt', 'inverse-btc'],
+      },
       timeframes: ['1m', '5m', '15m', '30m', '60m', '4h', '1d', '1w', '1M'],
       unwatch: true,
     });
@@ -273,6 +279,22 @@ describe('binanceManifests', () => {
     expect(page.tickers[3]).toMatchObject({ ticker: 'BTC/USD:BTC', price: 99, changePct: -1, quoteVolume: 1000 });
     expect(page.asOf).toBeGreaterThan(0);
     expect(urls.some((url) => url.includes('/fapi/v1/ticker/24hr'))).toBe(true);
+  });
+
+  it('有私有流切面时合并出 balance/orders/positions/myTrades，且只覆盖永续', () => {
+    const credentials = {
+      read: async () => ({ apiKey: 'k', apiSecret: 's' }),
+      write: async () => {},
+      remove: async () => {},
+    };
+    const withPrivate = binanceManifests(undefined, undefined, createBinancePrivateStream({ credentials }))[0]!;
+    const caps = withPrivate.facets.stream!.caps;
+    expect(caps.channels).toEqual(expect.arrayContaining(['balance', 'orders', 'positions', 'myTrades']));
+    expect(caps.channelMarkets).toMatchObject({
+      balance: ['linear-usdt', 'inverse-btc'],
+      positions: ['linear-usdt', 'inverse-btc'],
+    });
+    expect(binanceManifests()[0]!.facets.stream!.caps.channels).not.toContain('balance');
   });
 
   it('stream 的 connKey 按 ticker 分市场；同一市场共享一条连接', () => {

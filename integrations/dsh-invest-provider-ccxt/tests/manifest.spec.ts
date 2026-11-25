@@ -384,13 +384,14 @@ describe('ccxt Pro bars 的能力声明', () => {
       hasWatchOHLCV: true,
       hasWatchTicker: true,
       hasWatchTrades: true,
+      hasWatchOrderBook: true,
       hasWatchMarkPrice: true,
       hasWatchFundingRate: true,
       hasWatchLiquidations: true,
       hasWatchBidsAsks: true,
     } as unknown as CcxtExchangeInfo])[0]!;
     expect(withWs.facets.stream?.caps.channels).toEqual([
-      'bars', 'ticker', 'trades', 'markPrice', 'fundingRate', 'liquidations', 'bidsAsks',
+      'bars', 'ticker', 'trades', 'orderbook', 'markPrice', 'fundingRate', 'liquidations', 'bidsAsks',
     ]);
     expect(withWs.facets.stream?.caps.unwatch).toBe(true);
 

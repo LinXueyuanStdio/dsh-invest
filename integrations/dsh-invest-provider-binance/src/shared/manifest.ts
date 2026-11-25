@@ -30,7 +30,9 @@ import type {
   VenueManifest,
 } from 'dsh-invest';
 import { binanceDetailProvider } from '../host/detail.ts';
-import { connectBinanceMarkets, connectBinanceStream } from '../host/stream-driver.ts';
+import { connectBinanceMarkets } from '../host/stream-driver.ts';
+import { connectBinanceMarketStream } from '../host/market-stream.ts';
+import { createBinancePrivateStream } from '../host/private-stream.ts';
 import { binanceStreams } from '../host/stream.ts';
 import { createBinanceCoinmDriver, createBinanceUsdmDriver } from '../host/binance-usdm.ts';
 import { createBinanceSpotLakeDriver } from '../host/binance-spot-lake.ts';
@@ -307,11 +309,17 @@ function venueSnapshot(venue: Venue): SnapshotFacet {
 }
 
 /** 合并推送：一条连接只装一个市场的频道，建连时按 ticker 挑上游。 */
-function mergedStream(): StreamFacet {
-  return {
+function mergedStream(privateFacet?: StreamFacet): StreamFacet {
+  const publicFacet: StreamFacet = {
     caps: {
-      channels: ['bars'],
+      channels: ['bars', 'ticker', 'trades', 'orderbook', 'markPrice', 'fundingRate', 'liquidations', 'bidsAsks'],
       markets: [...READABLE_MARKETS],
+      // 这三项只在永续/币本位存在；spot 订阅在 Hub 入口就拒，不会拖垮同 slot 的 bars。
+      channelMarkets: {
+        markPrice: [LINEAR_MARKET, INVERSE_MARKET],
+        fundingRate: [LINEAR_MARKET, INVERSE_MARKET],
+        liquidations: [LINEAR_MARKET, INVERSE_MARKET],
+      },
       // driver 只映射这 9 档；不声明的话 Hub 会接受 `2h`/`6h` 这类订阅，
       // 但 connect 映射不出频道，订阅者只能永远等下一帧。
       timeframes: sharedResolutions([SPOT_VENUE, FUTURES_VENUE, COINM_VENUE]),
@@ -325,19 +333,42 @@ function mergedStream(): StreamFacet {
       velaOf,
     ),
   };
+  if (privateFacet === undefined) return publicFacet;
+  const privateChannels = new Set(privateFacet.caps.channels);
+  return {
+    caps: {
+      channels: [...new Set([...publicFacet.caps.channels, ...privateFacet.caps.channels])],
+      ...(publicFacet.caps.markets === undefined ? {} : { markets: publicFacet.caps.markets }),
+      ...(publicFacet.caps.timeframes === undefined ? {} : { timeframes: publicFacet.caps.timeframes }),
+      ...(publicFacet.caps.channelMarkets === undefined && privateFacet.caps.channelMarkets === undefined
+        ? {}
+        : { channelMarkets: { ...publicFacet.caps.channelMarkets, ...privateFacet.caps.channelMarkets } }),
+      unwatch: publicFacet.caps.unwatch && privateFacet.caps.unwatch,
+      connKey: (spec) => privateChannels.has(spec.channel)
+        ? privateFacet.caps.connKey(spec)
+        : publicFacet.caps.connKey(spec),
+    },
+    connect(init) {
+      const owners = new Set(init.specs.map((spec) => privateChannels.has(spec.channel) ? 'private' : 'public'));
+      if (owners.size !== 1) {
+        throw Object.assign(new Error('binance: 一条连接不能混用公开与私有通道'), { code: 'bad-args' });
+      }
+      return owners.has('private') ? privateFacet.connect(init) : publicFacet.connect(init);
+    },
+  };
 }
 
 /** 测试网推送（独立上游、独立连接）。 */
 function testnetStream(): StreamFacet {
   return {
     caps: {
-      channels: ['bars'],
+      channels: ['bars', 'ticker', 'trades', 'orderbook', 'bidsAsks'],
       markets: [SPOT_MARKET],
       timeframes: resolutionsOf(TESTNET_VENUE),
       unwatch: true,
       connKey: () => `${SOURCE_IDS.testnet}#public`,
     },
-    connect: connectBinanceStream(STREAMS.testnet, velaOf),
+    connect: connectBinanceMarketStream(STREAMS.testnet, velaOf),
   };
 }
 
@@ -413,7 +444,7 @@ function mergedLake(): LakeFacet {
 }
 
 /** 一个身份 + 三个市场。 */
-function mainManifest(execution: ExecutionFacet | undefined): VenueManifest {
+function mainManifest(execution: ExecutionFacet | undefined, privateStream?: StreamFacet): VenueManifest {
   return {
     id: SOURCE_IDS.main,
     display: { zh: 'Binance', en: 'Binance' },
@@ -453,7 +484,7 @@ function mainManifest(execution: ExecutionFacet | undefined): VenueManifest {
       history: mergedHistory(),
       snapshot: mergedSnapshot(),
       detail: detailOf(SOURCE_IDS.main),
-      stream: mergedStream(),
+      stream: mergedStream(privateStream),
       lake: mergedLake(),
       ...(execution === undefined ? {} : { execution }),
     },
@@ -490,8 +521,12 @@ function testnetManifest(): VenueManifest {
  * @param execution - 合并后的单份执行切面；测试网不参与。
  * @returns 顺序稳定：主身份在前。
  */
-export function binanceManifests(execution?: ExecutionFacet, daily?: ExecutionFacet): readonly VenueManifest[] {
-  const manifests = [mainManifest(execution), testnetManifest()];
+export function binanceManifests(
+  execution?: ExecutionFacet,
+  daily?: ExecutionFacet,
+  privateStream?: StreamFacet,
+): readonly VenueManifest[] {
+  const manifests = [mainManifest(execution, privateStream), testnetManifest()];
   if (daily !== undefined) manifests.push(dailyManifest(daily));
   return manifests;
 }

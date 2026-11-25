@@ -1,7 +1,7 @@
 /**
  * Longbridge 的 manifest：单市场（港/美/新股票）+ history。
  *
- * 长桥没有全量标的目录，也没有推送/快照切面；行情面只有「按交易对取 K 线」。
+ * 长桥没有全量标的目录；行情面是「按交易对取 K 线 + SDK 推送切面（ticker/orderbook/trades）」。
  * 市场身份沿用旧 venue 的粗粒度 `stock`（HK/US/SG 由 symbol 的时钟区分，不是三套
  * marketKey）。逐标的时钟走 `MarketDecl.clocks`：投影成 `Venue.clockOf`，`/data`
  * 的 `symbolInfo` 与开市窗口都从那里取 —— 少了它，`session` 会退化成 24x7。
@@ -9,7 +9,7 @@
  * @module dsh-invest-provider-longbridge/shared/manifest
  */
 
-import type { Bar, DetailFacet, ExecutionFacet, HistoryFacet, MarketDecl, Resolution, VenueManifest } from 'dsh-invest';
+import type { Bar, DetailFacet, ExecutionFacet, HistoryFacet, MarketDecl, Resolution, StreamChannel, StreamFacet, VenueManifest } from 'dsh-invest';
 import { createLongbridgeVenue, MARKET_CLOCKS, type LongbridgeVenueOptions } from '../host/venue.ts';
 import { normalizeLongbridgeSymbol } from '../host/symbol.ts';
 import { SOURCE_DESCRIPTION, SOURCE_ID, SOURCE_LABEL } from './descriptor.ts';
@@ -61,10 +61,42 @@ const DEFAULT_WINDOW_MS = 30 * 86_400_000;
  * @param options - 环境/网关/时钟注入（与旧 venue 同一份）。
  * @returns 单元素数组。
  */
+/** 把公开行情与私有推送合成一个 stream 切面；两边都缺席时返回 undefined。 */
+function combineStreams(publicFacet?: StreamFacet, privateFacet?: StreamFacet): StreamFacet | undefined {
+  if (publicFacet === undefined) return privateFacet;
+  if (privateFacet === undefined) return publicFacet;
+  const privateChannels = new Set<StreamChannel>(privateFacet.caps.channels);
+  return {
+    caps: {
+      channels: [...new Set([...publicFacet.caps.channels, ...privateFacet.caps.channels])],
+      ...(publicFacet.caps.markets === undefined && privateFacet.caps.markets === undefined
+        ? {}
+        : { markets: [...new Set([...(publicFacet.caps.markets ?? []), ...(privateFacet.caps.markets ?? [])])] }),
+      ...(publicFacet.caps.timeframes === undefined ? {} : { timeframes: publicFacet.caps.timeframes }),
+      ...(publicFacet.caps.channelMarkets === undefined && privateFacet.caps.channelMarkets === undefined
+        ? {}
+        : { channelMarkets: { ...publicFacet.caps.channelMarkets, ...privateFacet.caps.channelMarkets } }),
+      unwatch: publicFacet.caps.unwatch === true && privateFacet.caps.unwatch === true,
+      connKey: (spec) => privateChannels.has(spec.channel)
+        ? privateFacet.caps.connKey(spec)
+        : publicFacet.caps.connKey(spec),
+    },
+    connect(init) {
+      const owners = new Set(init.specs.map((spec) => privateChannels.has(spec.channel) ? 'private' : 'public'));
+      if (owners.size !== 1) {
+        throw Object.assign(new Error('longbridge: 一条连接不能混用公开与私有通道'), { code: 'bad-args' });
+      }
+      return owners.has('private') ? privateFacet.connect(init) : publicFacet.connect(init);
+    },
+  };
+}
+
 export function longbridgeManifests(
   options: LongbridgeVenueOptions = {},
   execution?: ExecutionFacet,
   detail?: DetailFacet,
+  stream?: StreamFacet,
+  privateStream?: StreamFacet,
 ): readonly VenueManifest[] {
   const venue = createLongbridgeVenue(options);
   const timeframes = venue.timeframes.flatMap((vela) => {
@@ -123,6 +155,7 @@ export function longbridgeManifests(
     },
     ...(venue.classifyError === undefined ? {} : { classifyError: venue.classifyError }),
   };
+  const combinedStream = combineStreams(stream, privateStream);
   return [{
     id: SOURCE_ID,
     display: SOURCE_LABEL,
@@ -134,6 +167,11 @@ export function longbridgeManifests(
     order: 11,
     defaultInstrument: 'LONGBRIDGE:700.HK',
     markets: [market],
-    facets: { history, ...(execution === undefined ? {} : { execution }), ...(detail === undefined ? {} : { detail }) },
+    facets: {
+      history,
+      ...(execution === undefined ? {} : { execution }),
+      ...(detail === undefined ? {} : { detail }),
+      ...(combinedStream === undefined ? {} : { stream: combinedStream }),
+    },
   }];
 }

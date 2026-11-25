@@ -1,7 +1,8 @@
 /**
  * dsh-invest-provider-longbridge 的双入口构建。
  *
- * host 半:node 20 ESM,零运行期依赖(签名/HMAC 用 node:crypto)。
+ * host 半:node 20 ESM;签名/HMAC 用 node:crypto,行情 SDK `longbridge` 作为
+ * 运行期依赖外置(它带平台原生 .node,不能打进 bundle)。
  * client 半:CJS factory(宿主 __ModuleLoader__ 认的形态),只登记图表周期表 ——
  * 数据仍走宿主路由,所以浏览器半不打任何交易所协议。
  *
@@ -31,7 +32,7 @@ await build({
   platform: 'node',
   target: 'node20',
   sourcemap: true,
-  external: ['dsh-invest'],
+  external: ['dsh-invest', 'longbridge'],
   charset: 'utf8',
 });
 
@@ -104,6 +105,6 @@ if (problems.length > 0) {
   const size = (text) => `${Math.round(Buffer.byteLength(text) / 1024)}KB`;
   console.log(
     `${pkg.name}: lib/index.js (${size(indexJs)}) + lib/client.js (${size(clientJs)}) 构建完成;`
-    + ` client build id = ${pkg.name};零运行期依赖`,
+    + ` client build id = ${pkg.name}`,
   );
 }
