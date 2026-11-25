@@ -40,6 +40,19 @@ export type MuxSubscriptionDeliver = (
   input: MuxSubscriptionDelivery,
 ) => Promise<{ messageId?: string; agentSeq?: number }>;
 
+/**
+ * 端口 + 收尾面。
+ *
+ * `SubscriptionPort` 只有逐条 open/close；agent 会话结束与宿主关机需要一次释放，
+ * 所以另给两个方法。返回值仍满足 `SubscriptionPort`，compose 那边只认它。
+ */
+export interface MuxSessionSubscriptions extends SubscriptionPort {
+  /** 停掉这个 agent 的全部订阅并返回条数；幂等，不影响别的 agent。 */
+  closeAll(agentSessionId: string): Promise<number>;
+  /** 停掉全部订阅（宿主关机）；幂等。 */
+  dispose(): Promise<void>;
+}
+
 /** 构造参数。 */
 export interface MuxSessionSubscriptionsOptions {
   readonly broker: Pick<MuxBroker, 'subscribe'>;
@@ -71,9 +84,9 @@ function messageOf(error: unknown): string {
 /**
  * 造订阅端口。
  * @param options - 上游 broker、工作区解析与投递。
- * @returns executor 认的订阅面。
+ * @returns 逐条订阅面 + 一次释放的收尾面。
  */
-export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOptions): SubscriptionPort {
+export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOptions): MuxSessionSubscriptions {
   const warn = options.warn ?? ((): void => {});
   const records = new Map<string, Subscription>();
   let seq = 0;
@@ -138,6 +151,19 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
     record.handle = undefined;
   }
 
+  /** 停掉一批记录并返回条数；closeAll 与 dispose 共用。 */
+  function closeWhere(match: (record: Subscription) => boolean): number {
+    let closed = 0;
+    // 先拷一份：循环里会删账本。
+    for (const record of [...records.values()]) {
+      if (!match(record)) continue;
+      records.delete(record.subscriptionId);
+      stop(record);
+      closed += 1;
+    }
+    return closed;
+  }
+
   return {
     async open({ agentSessionId, kind, key }) {
       if (!isKindId(kind)) {
@@ -176,6 +202,19 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
         records.delete(record.subscriptionId);
         throw error;
       }
+      /*
+       * 开的过程中被 closeAll/dispose 收走（agent 会话在订阅还没开好时就结束了）：
+       * 这条句柄没人能再 close，自己停掉，别把上游留成孤儿。
+       */
+      if (record.stopped) {
+        try {
+          record.handle.stop();
+        } catch (error) {
+          report(record.subscriptionId, 'stop-failed', messageOf(error));
+        }
+        record.handle = undefined;
+        throw Object.assign(new Error('订阅在打开期间被关闭'), { code: 'aborted' });
+      }
       return { subscriptionId: record.subscriptionId };
     },
     async close({ agentSessionId, subscriptionId }) {
@@ -185,6 +224,12 @@ export function createMuxSessionSubscriptions(options: MuxSessionSubscriptionsOp
       records.delete(subscriptionId);
       stop(record);
       return true;
+    },
+    async closeAll(agentSessionId) {
+      return closeWhere((record) => record.owner === agentSessionId);
+    },
+    async dispose() {
+      closeWhere(() => true);
     },
   };
 }
