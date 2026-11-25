@@ -378,3 +378,28 @@ readonly credentials: 'none' | 'user-provided';
 
 **宿主侧的锚点根**：`/Applications/DSH Desktop.app/Contents/Resources/app/node_modules/@deepseek-ai/`
 （DSH `0.2.0-rc.2`）；本文引用宿主时的行号都**相对该包的 `lib/`**，跨版本复核请重新定位。
+
+## U-38 · WebSocket 出站：Futu 这类「本机网关」怎么进
+
+**事实**（`futu-api@10.12.7208` 的 `proto/`、`main.js:11-37`、`base.js:32-33,134-160`，
+完整字段表见 `integrations/dsh-invest-provider-futu/docs/protocol.md`）：
+
+- FutuOpenD 不提供 HTTP 行情面。两条传输：**TCP 11111**（长度前缀 + `Common.PacketID` + 业务包）
+  与 **WebSocket 33333**（44 字节头 + 业务包），业务协议号 `1001` 初始化、`3103` 拉 K 线。
+- 现有 `EgressPort` 只有 `fetchJson`；`stream` 切面的 `ConnectionDriver` 是**推送**通道，
+  不是「请求-应答」的会话式连接，套不上。
+
+**裁定**：`EgressPort` 增加**可选** `openWebSocket(url) => SocketLike`（`send` / `receive` / `close`），
+策略与出站闸同层：**只允许 `ws://127.0.0.1` / `ws://[::1]`**，端口限 1024–65535，
+连接与单帧超时由实现负责。协议帧（44 字节头 + protobuf）由 provider 自己拼，
+核心不认识 Futu。没有这个方法的部署里，Futu 端点不存在（不是报错）。
+
+**为什么不选另外两条**：
+
+- 走 TCP 11111：要自己在 core 里实现 `PacketID` 封装与长度前缀，而 SDK 的 Node 侧实现是
+  WebSocket 版（`futu-api` 的 `base.js` 就是 WS），TCP 的逐字节布局**没有可读参考**。
+- 引 `futu-api` / `protobufjs` 当运行期依赖：违反 provider「零 dependencies」约束，
+  且 `futu-api` 自身依赖一串包（供应链面积大）。
+
+**代价**：核心多一条出站能力面（安全敏感，必须只放 localhost）；Futu 的 protobuf 编解码
+要手写最小子集，字段号只能靠 `docs/protocol.md` 里的抄录，上游改协议时只能靠测试发现。

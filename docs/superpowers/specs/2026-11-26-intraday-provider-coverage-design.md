@@ -63,10 +63,12 @@
 1000/day）由包内的令牌桶或串行闸控制，等待而不是 429；被限流一律 `rate-limited` 长退避。
 依据：`Tushare 积分/OA 权限` 与三家官方文档；用户此前明确要求限流进代码。
 
-**D6 · Futu 必须新增 TCP 端口。** FutuOpenD 只讲 protobuf over TCP（默认 `127.0.0.1:11111`），
-现有 `EgressPort` 只有 `fetchJson`，而 provider 包不许带运行期依赖。所以先在核心加
-`SocketPort`（与 `EgressPort` 并列），Futu 包只写最小 protobuf 编解码，不引 SDK。
-这一步是**核心契约变更**，单独成 plan，排在最后。
+**D6 · Futu 走 WebSocket 出站（修订）。** FutuOpenD 有两条传输：TCP 11111（长度前缀 +
+`PacketID`）与 **WebSocket 33333**（44 字节头 + protobuf）。Node 22 起有全局 `WebSocket`，
+零运行期依赖；TCP 那条没有可读参考实现。所以核心给 `EgressPort` 加可选
+`openWebSocket`（只允许 localhost），Futu 包自己拼 44 字节头与最小 protobuf 编解码。
+裁定与证据见 [17 §U-38](../architecture/17-data-source-plugins.md)。这一步是**核心契约变更**，
+单独成 plan，排在最后。
 
 **D7 · 验收口径：fixtures 单测 + 真实 e2e 标 manual。** 无 key 的 provider 用录制的
 响应 fixture 做单测；真实上游 e2e 写成 manual story，README 写清需要的权限档位。

@@ -5,10 +5,11 @@
 **Goal:** 新增 `dsh-invest-provider-futu`，通过本机 FutuOpenD 给港股 / A 股 / 美股提供分钟线。
 这是唯一会**改动核心契约**的 provider：`EgressPort` 要长出 `openSocket`。
 
-**Architecture:** FutuOpenD 只讲 **protobuf over TCP**（默认 `127.0.0.1:11111`），没有 HTTP。
-所以先在核心把「出站」从单一 `fetchJson` 扩成 `{ fetchJson, openSocket? }`（同一个端口对象、
-同一套策略闸），再在 provider 里写最小帧协议（`u32 length` + protobuf header + protobuf body）
-与只覆盖 3 个消息的编解码，不引入任何运行期依赖。
+**Architecture:** FutuOpenD 没有 HTTP 行情面，但有 **WebSocket 33333**（44 字节头 + protobuf），
+Node 22 起有全局 `WebSocket`。所以先在核心把出站从 `fetchJson` 扩成
+`{ fetchJson, openWebSocket? }`（localhost-only），再在 provider 里拼帧并手写最小 protobuf
+编解码。协议事实与裁定见 `integrations/dsh-invest-provider-futu/docs/protocol.md`
+与 [17 §U-38](../../architecture/17-data-source-plugins.md)。
 
 **Tech Stack:** TypeScript、vitest、Node `net`、手写 protobuf（varint + length-delimited）。
 
@@ -72,7 +73,7 @@ git commit -m "docs(provider-futu): socket 端口裁定与协议事实"
 
 ---
 
-### Task 2: 核心 `EgressPort.openSocket`
+### Task 2: 核心 `EgressPort.openWebSocket`
 
 **Files:**
 - Modify: `packages/dsh-invest/src/shared/invest/manifest.ts`（`EgressPort` 加可选 `openSocket`）
