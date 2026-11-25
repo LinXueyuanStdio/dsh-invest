@@ -97,6 +97,39 @@ test('an unsubscribe from another agent session does not close the owner', () =>
   expect(snapshot.subscriptions[0]?.closedAt).toBe(T(4));
 });
 
+test('drops a pending subscribe when its agent session unlinks', () => {
+  const snapshot = projectExecutorSession([
+    subscribe(1, 'a1', 'agent-1'),
+    ev(2, 'link/unlinked', { sessionId: 'agent-1', reason: 'user' }),
+    accepted(3, 'a1', 'sub_1'),
+  ]);
+  expect(snapshot.subscriptions).toEqual([]);
+});
+
+test('keeps the pending subscribes of other agent sessions on unlink', () => {
+  const snapshot = projectExecutorSession([
+    subscribe(1, 'a1', 'agent-1'),
+    subscribe(2, 'a2', 'agent-2'),
+    ev(3, 'link/unlinked', { sessionId: 'agent-1', reason: 'user' }),
+    accepted(4, 'a1', 'sub_1'),
+    accepted(5, 'a2', 'sub_2'),
+  ]);
+  expect(snapshot.subscriptions).toEqual([
+    { subscriptionId: 'sub_2', agentSessionId: 'agent-2', kind: 'bars', key: KEY, openedAt: T(5) },
+  ]);
+});
+
+test('drops every pending subscribe when link/unlinked carries no sessionId', () => {
+  const snapshot = projectExecutorSession([
+    subscribe(1, 'a1', 'agent-1'),
+    subscribe(2, 'a2', 'agent-2'),
+    ev(3, 'link/unlinked', { reason: 'user' }),
+    accepted(4, 'a1', 'sub_1'),
+    accepted(5, 'a2', 'sub_2'),
+  ]);
+  expect(snapshot.subscriptions).toEqual([]);
+});
+
 test('link/unlinked closes only the named agent session', () => {
   const snapshot = projectExecutorSession([
     subscribe(1, 'a1', 'agent-1'),

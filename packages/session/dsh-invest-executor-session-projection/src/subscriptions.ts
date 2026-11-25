@@ -51,7 +51,12 @@ export function projectSubscriptions(events: readonly ExecutorEvent[]): readonly
     if (event.type === 'link/unlinked') {
       const data = record(event.data);
       // v1 的 unlinked 可以没有 sessionId（见 link.ts），那时按「全部失效」处理。
-      subscriptions = closeOpen(subscriptions, event.time, data === undefined ? undefined : text(data['sessionId']));
+      const sessionId = data === undefined ? undefined : text(data['sessionId']);
+      subscriptions = closeOpen(subscriptions, event.time, sessionId);
+      // 已解链的 agent 不该再靠迟到的 result 开出一条活订阅。
+      for (const [actionId, opened] of pending) {
+        if (sessionId === undefined || opened.agentSessionId === sessionId) pending.delete(actionId);
+      }
       continue;
     }
     if (event.type !== 'action/call' && event.type !== 'action/result') continue;
