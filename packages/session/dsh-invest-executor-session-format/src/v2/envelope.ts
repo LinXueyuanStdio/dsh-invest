@@ -1,5 +1,4 @@
 import { SessionFormatError } from '../errors.ts';
-import type { SessionFormatErrorCode } from '../errors.ts';
 import { assertLosslessJson, cloneLosslessJson } from '../json.ts';
 import { isV2EventType } from './events.ts';
 import type { ExecutorV2EventType } from './events.ts';
@@ -18,15 +17,8 @@ export interface ExecutorEventV2 {
 
 const KEYS: ReadonlySet<string> = new Set(['v', 'seq', 'at', 'type', 'refs', 'data', 'ignorable']);
 
-type EnvelopeV2ErrorCode = 'invalid-envelope' | 'unknown-event';
-
-/** v1 的 code union 是封闭集合；v2 的新码先留在 v2 子树，避免提前改 v1 契约。 */
-function v1Code(code: EnvelopeV2ErrorCode): SessionFormatErrorCode {
-  return code as string as SessionFormatErrorCode;
-}
-
 function invalid(detail: string): never {
-  throw new SessionFormatError(v1Code('invalid-envelope'), detail);
+  throw new SessionFormatError('invalid-envelope', detail);
 }
 
 function isPlain(value: unknown): value is Record<string, unknown> {
@@ -80,11 +72,11 @@ export function parseExecutorEventV2(value: unknown): ExecutorEventV2 {
     if (type.length === 'plugin:'.length) invalid('plugin record type must have a suffix');
     resolved = type as PluginRecordV2Type;
   } else {
-    throw new SessionFormatError(v1Code('unknown-event'), type);
+    throw new SessionFormatError('unknown-event', type);
   }
 
   if (!('data' in value)) invalid('data is required');
-  assertLosslessJson(value['data'], v1Code('invalid-envelope'), '$.data');
+  assertLosslessJson(value['data'], 'invalid-envelope', '$.data');
 
   const refs = value['refs'];
   return Object.freeze({
