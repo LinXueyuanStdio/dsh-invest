@@ -1463,7 +1463,6 @@ export const DICT_EN = {
   'onboarding.error.workspace': 'No workspace is available yet: pick a folder, or open a session and try again.',
   'onboarding.error.prefill': 'Could not put the guide into the composer: the session is not ready yet. Try again in a moment.',
   'onboarding.error.connect': 'Could not open a new session. Try again in a moment.',
-  'onboarding.error.state': 'The onboarding state was not saved; the session that opened is unaffected.',
   'onboarding.title': 'Welcome to DSH Invest',
   'onboarding.promise': 'An agent-driven investing workbench. In five minutes: pick a few names, draw one chart, and see what each of the six pages is for.',
   'onboarding.close': 'Close',
