@@ -8,7 +8,7 @@ export const EXECUTOR_SESSION_TRANSITIONS_V2: Readonly<
   Record<ExecutorSessionStateV2, readonly ExecutorSessionStateV2[]>
 > = {
   // created -> created：日志首条就是 session/created，折叠从 created 起步。
-  created: ['created', 'running', 'stopped', 'failed'],
+  created: ['created', 'running'],
   running: ['stopped', 'failed'],
   stopped: [],
   failed: [],
@@ -28,6 +28,11 @@ export function isSessionStateEventV2(type: string): boolean {
   return Object.hasOwn(SESSION_EVENT_V2, type) && SESSION_EVENT_V2[type] !== null;
 }
 
+/** session/recovered 只在 running 时合法：只有被接管的会话才谈得上恢复。 */
+export function isRecoveredEventV2(type: string): boolean {
+  return type === 'session/recovered';
+}
+
 /** stopped 与 failed 都不可再迁移。 */
 export function isTerminalSessionStateV2(state: ExecutorSessionStateV2): boolean {
   return state === 'stopped' || state === 'failed';
@@ -45,8 +50,8 @@ function invalidTransition(event: ExecutorEventV2, detail: string): never {
 }
 
 /**
- * 推进状态：状态事件走转换表；终态之后只有 title 能改；
- * 未知的 session/* 是损坏日志（v2 的 session 组只有五个 type），不能当普通事件放过。
+ * 推进状态：状态事件走转换表；recovered 只在 running 合法；
+ * 终态之后只有 title 能改；未知的 session/* 是损坏日志（v2 的 session 组只有五个 type）。
  */
 export function advanceExecutorSessionStateV2(
   state: ExecutorSessionStateV2,
@@ -58,6 +63,10 @@ export function advanceExecutorSessionStateV2(
       const target = stateAfterV2(next, event.type);
       if (target === undefined) invalidTransition(event, `cannot move ${next} -> ${event.type}`);
       next = target;
+      continue;
+    }
+    if (isRecoveredEventV2(event.type)) {
+      if (next !== 'running') invalidTransition(event, `cannot recover from ${next}`);
       continue;
     }
     if (isTerminalSessionStateV2(next) && event.type !== 'title/title') {

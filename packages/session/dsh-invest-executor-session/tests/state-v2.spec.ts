@@ -24,18 +24,24 @@ test('created->running->stopped and recovered ignored', () => {
   ])).toBe('stopped');
 });
 
-test('rejects pause and post-stopped start', () => {
+test('rejects pause, created->stopped jumps and post-stopped start', () => {
   expect(() => reduceExecutorSessionStateV2([ev('session/paused')])).toThrow('invalid-transition');
-  expect(() => reduceExecutorSessionStateV2([ev('session/stopped'), ev('session/started', 2)])).toThrow(
+  expect(() => reduceExecutorSessionStateV2([ev('session/created'), ev('session/stopped', 2)])).toThrow(
     'invalid-transition',
   );
+  expect(() => reduceExecutorSessionStateV2([
+    ev('session/created', 1),
+    ev('session/started', 2),
+    ev('session/stopped', 3),
+    ev('session/started', 4),
+  ])).toThrow('invalid-transition');
 });
 
 test('maps the four state events and keeps two terminal states', () => {
   expect(stateAfterV2('created', 'session/created')).toBe('created');
   expect(stateAfterV2('created', 'session/started')).toBe('running');
-  expect(stateAfterV2('created', 'session/stopped')).toBe('stopped');
-  expect(stateAfterV2('created', 'session/failed')).toBe('failed');
+  expect(stateAfterV2('created', 'session/stopped')).toBeUndefined();
+  expect(stateAfterV2('created', 'session/failed')).toBeUndefined();
   expect(stateAfterV2('running', 'session/stopped')).toBe('stopped');
   expect(stateAfterV2('running', 'session/failed')).toBe('failed');
   expect(stateAfterV2('running', 'session/started')).toBeUndefined();
@@ -69,16 +75,48 @@ test('other groups do not move state but unknown session events are corruption',
   );
 });
 
+const startedThenStopped = (): ExecutorEventV2[] => [
+  ev('session/created', 1),
+  ev('session/started', 2),
+  ev('session/stopped', 3),
+];
+
 test('terminal states only accept title', () => {
-  expect(reduceExecutorSessionStateV2([ev('session/stopped'), ev('title/title', 2)])).toBe('stopped');
-  expect(reduceExecutorSessionStateV2([ev('session/failed'), ev('title/title', 2)])).toBe('failed');
-  expect(() => reduceExecutorSessionStateV2([ev('session/stopped'), ev('log/repaired', 2)])).toThrow(
+  expect(reduceExecutorSessionStateV2([...startedThenStopped(), ev('title/title', 4)])).toBe('stopped');
+  expect(reduceExecutorSessionStateV2([
+    ev('session/created', 1),
+    ev('session/started', 2),
+    ev('session/failed', 3),
+    ev('title/title', 4),
+  ])).toBe('failed');
+  expect(() => reduceExecutorSessionStateV2([...startedThenStopped(), ev('log/repaired', 4)])).toThrow(
     'invalid-transition',
   );
-  expect(() => reduceExecutorSessionStateV2([ev('session/failed'), ev('cycle/start', 2)])).toThrow(
+  expect(() => reduceExecutorSessionStateV2([
+    ev('session/created', 1),
+    ev('session/started', 2),
+    ev('session/failed', 3),
+    ev('cycle/start', 4),
+  ])).toThrow('invalid-transition');
+});
+
+test('session/recovered only appends while running', () => {
+  expect(reduceExecutorSessionStateV2([
+    ev('session/created', 1),
+    ev('session/started', 2),
+    ev('session/recovered', 3),
+  ])).toBe('running');
+  expect(() => reduceExecutorSessionStateV2([
+    ev('session/created', 1),
+    ev('session/recovered', 2),
+  ])).toThrow('invalid-transition');
+  expect(() => reduceExecutorSessionStateV2([...startedThenStopped(), ev('session/recovered', 4)])).toThrow(
     'invalid-transition',
   );
-  expect(() => reduceExecutorSessionStateV2([ev('session/stopped'), ev('session/recovered', 2)])).toThrow(
-    'invalid-transition',
-  );
+  expect(() => reduceExecutorSessionStateV2([
+    ev('session/created', 1),
+    ev('session/started', 2),
+    ev('session/failed', 3),
+    ev('session/recovered', 4),
+  ])).toThrow('invalid-transition');
 });
