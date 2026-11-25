@@ -8,7 +8,7 @@
  * @module dsh-invest/host/invest/scenes/score
  */
 
-import type { SceneSample } from '../../../shared/invest/scene.ts';
+import { isNeutralSceneCode, type SceneSample } from '../../../shared/invest/scene.ts';
 
 export type { SceneSample } from '../../../shared/invest/scene.ts';
 
@@ -21,6 +21,11 @@ export const SCENE_SAMPLE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1_000;
 /** 可靠度的 Beta 先验（成功 +2、失败 +1）。 */
 export const SCENE_PRIOR_ALPHA = 2;
 export const SCENE_PRIOR_BETA = 1;
+
+/** 这条样本是否只算「试过了」，不算「供得差」。 */
+export function isNeutralSample(sample: SceneSample): boolean {
+  return isNeutralSceneCode(sample.code);
+}
 
 /** 一个候选在当前窗口里的得分明细。 */
 export interface SourceScore {
@@ -61,6 +66,7 @@ export function scoreOf(
   maxAgeMs: number = SCENE_SAMPLE_MAX_AGE_MS,
 ): SourceScore {
   const usable = samples
+    .filter((sample) => !isNeutralSample(sample))
     .filter((sample) => sample.at <= now && now - sample.at <= maxAgeMs)
     .slice()
     .sort((left, right) => left.at - right.at);

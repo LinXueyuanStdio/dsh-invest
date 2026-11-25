@@ -57,6 +57,18 @@ describe('scoreOf', () => {
     expect(score.reliability).toBeCloseTo(42 / 43, 12);
   });
 
+  it('not-covered / unavailable 只算尝试，不进窗口', () => {
+    const score = scoreOf([
+      sample(1_000),
+      { at: 2_000, ms: 5_000, outcome: 'error', code: 'not-covered' },
+      { at: 3_000, ms: 5_000, outcome: 'error', code: 'unavailable' },
+    ], 3_000, 2_000);
+    expect(score.n).toBe(1);
+    expect(score.ok).toBe(1);
+    expect(score.reliability).toBeCloseTo(3 / 4, 12);
+    expect(score.p50).toBe(100);
+  });
+
   it('超过 14 天的样本不参与打分', () => {
     const now = 30 * DAY;
     const samples = [sample(now - 15 * DAY), sample(now - DAY), sample(now - 1_000)];

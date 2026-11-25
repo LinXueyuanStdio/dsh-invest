@@ -11,7 +11,7 @@
  */
 
 import { describeError } from '../../shared/errors.ts';
-import type { SceneSample } from '../../shared/invest/scene.ts';
+import { isNeutralSceneCode, type SceneSample } from '../../shared/invest/scene.ts';
 import { createLru, type Lru } from '../feed/lru.ts';
 import {
   noteDetailAttempt,
@@ -201,6 +201,11 @@ function retryableOf(code: DetailErrorCode): boolean {
   return code !== 'not-covered' && code !== 'bad-args';
 }
 
+/** 这次失败是否该算作 provider 的质量问题（不是「不覆盖 / 参数不对 / 未配置」）。 */
+function recordableFailure(code: DetailErrorCode): boolean {
+  return !isNeutralSceneCode(code);
+}
+
 /** 一个失败响应。 */
 function failure(
   code: DetailErrorCode,
@@ -290,8 +295,9 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
       let remembered: DetailResponse<never> | undefined;
       let lastNotCovered: DetailResponse<never> | undefined;
       const merged: MergedProfile[] = [];
-      let firstAttempted: string | undefined;
-      let lastErrorCode: string | undefined;
+      /** 第一个可归因于源质量的失败；`not-covered` 等不算。 */
+      let failedSource: string | undefined;
+      let failoverCode: string | undefined;
 
       for (const provider of ordered) {
         const method = provider[section] as (
@@ -301,7 +307,6 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         const effective = await queryFor(provider);
         const started = now();
         let result: DetailResult<unknown>;
-        firstAttempted ??= provider.id;
         try {
           result = await method.call(provider, effective, {
             fetchJson, now, warn,
@@ -317,7 +322,8 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
             code: 'upstream-error',
           }, deps.selection);
           const thrown = failure('upstream-error', describeError(error));
-          lastErrorCode = 'upstream-error';
+          failedSource ??= provider.id;
+          failoverCode ??= 'upstream-error';
           warn(`详情 ${section} ${provider.id}: ${thrown.ok === false ? thrown.message : ''}`);
           if (remembered === undefined) remembered = thrown;
           continue;
@@ -346,7 +352,8 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         if (malformed) {
           const message = `详情 ${section} ${provider.id} 载荷校验失败：${verdict}`;
           warn(message);
-          lastErrorCode = 'malformed';
+          failedSource ??= provider.id;
+          failoverCode ??= 'malformed';
           if (remembered === undefined) {
             remembered = failure('upstream-error', message, true);
           }
@@ -359,8 +366,8 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
             continue;
           }
           noteDetailIncumbent(topic, provider.id, deps.selection);
-          if (firstAttempted !== undefined && firstAttempted !== provider.id) {
-            deps.selection?.failover?.(`detail:${section}`, firstAttempted, provider.id, lastErrorCode ?? 'error');
+          if (failedSource !== undefined && failedSource !== provider.id) {
+            deps.selection?.failover?.(`detail:${section}`, failedSource, provider.id, failoverCode ?? 'error');
           }
           const response: DetailResponse<unknown> = {
             ok: true,
@@ -376,10 +383,13 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
         }
 
         const code: DetailErrorCode = result.code;
-        lastErrorCode = code;
         const message = result.message.trim() !== '' ? result.message : `详情 ${section} ${provider.id} 读取失败。`;
         const failed = failure(code, message, result.retryable ?? retryableOf(code));
         warn(`详情 ${section} ${provider.id}: ${message}`);
+        if (recordableFailure(code)) {
+          failedSource ??= provider.id;
+          failoverCode ??= code;
+        }
         if (code === 'not-covered') lastNotCovered = failed;
         if (remembered === undefined && code !== 'not-covered' && code !== 'unavailable') remembered = failed;
       }

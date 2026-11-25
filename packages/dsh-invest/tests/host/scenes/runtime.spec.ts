@@ -12,6 +12,7 @@ import { createSceneRegistry } from '../../../src/host/invest/scenes/registry.ts
 import { createSceneRuntime } from '../../../src/host/invest/scenes/runtime.ts';
 import { createSceneStatsStore } from '../../../src/host/invest/scenes/stats.ts';
 import { createDatasetReader } from '../../../src/host/invest/datasets/read.ts';
+import { FeedError } from '../../../src/host/feed/index.ts';
 import type { DatasetProvider } from '../../../src/shared/invest/dataset.ts';
 import type { SceneBinding, SceneDeclaration } from '../../../src/shared/invest/scene.ts';
 
@@ -321,6 +322,49 @@ describe('SceneRuntime declared 模式', () => {
 });
 
 describe('SceneRuntime 熔断', () => {
+  it('not-covered 不进熔断，但仍更新最近尝试', async () => {
+    const harness = makeRuntime({
+      providers: [
+        provider('sina:global', async () => { throw new FeedError('not-covered', 'no'); }),
+        provider('tencent:global', async () => ({ ok: true })),
+      ],
+    });
+    const first = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(first).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+
+    harness.advance(31_000);
+    const second = await harness.runtime.read('market:global', {}, { topic: 't1' });
+    expect(second).toMatchObject({ ok: true, source: 'tencent:global', degraded: true });
+
+    const report = harness.runtime.report('market:global');
+    const a = report?.candidates.find((one) => one.source === 'sina:global');
+    expect(a?.blocked).toBe(false);
+    expect(a?.n).toBe(0);
+    expect(a?.lastSampleAt).toBe(31_000);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
+  it('历史里的 not-covered 不会在重启后重建熔断', async () => {
+    const harness = makeRuntime({
+      providers: [
+        provider('sina:global', async () => ({ ok: true })),
+        provider('tencent:global', async () => ({ ok: true })),
+      ],
+    });
+    harness.stats.record('market:global', 1, 'sina:global', {
+      at: 0, ms: 100, outcome: 'error', code: 'not-covered',
+    });
+    harness.stats.record('market:global', 1, 'sina:global', {
+      at: 0, ms: 100, outcome: 'error', code: 'not-covered',
+    });
+    const report = harness.runtime.report('market:global');
+    const a = report?.candidates.find((one) => one.source === 'sina:global');
+    expect(a?.blocked).toBe(false);
+    harness.reader.dispose();
+    harness.stats.dispose();
+  });
+
   it('连续两次失败后硬熔断 60s；冷却结束以半开探测，失败则冷却翻倍', async () => {
     const harness = makeRuntime({
       providers: [
