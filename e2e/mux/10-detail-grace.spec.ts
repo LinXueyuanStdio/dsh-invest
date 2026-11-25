@@ -45,14 +45,20 @@ test.describe('US-MUX-10 详情切标宽限命中 last', () => {
     test.setTimeout(240_000);
     // 页内钩子：要看的是**宽限内切回时那一帧带 `replay`**（命中 last，而不是重打上游）。
     await page.addInitScript(() => {
-      const scope = window as unknown as { __muxSeen?: string[] };
+      const scope = window as unknown as { __muxSeen?: string[]; __muxSent?: string[] };
       scope.__muxSeen = [];
+      scope.__muxSent = [];
       const Real = window.WebSocket;
       class Traced extends Real {
         constructor(url: string | URL, protocols?: string | string[]) {
           super(url, protocols);
           if (!String(url).includes('/dsh-invest/mux')) return;
           this.addEventListener('message', (event) => { scope.__muxSeen!.push(String((event as MessageEvent).data).slice(0, 200)); });
+          const send = this.send.bind(this);
+          this.send = (data: string | ArrayBufferLike | Blob | ArrayBufferView) => {
+            scope.__muxSent!.push(String(data).slice(0, 220));
+            send(data as string);
+          };
         }
       }
       Object.defineProperty(window, 'WebSocket', { value: Traced, configurable: true });
@@ -62,10 +68,17 @@ test.describe('US-MUX-10 详情切标宽限命中 last', () => {
     await openChart(page);
     await dismissOnboarding(page);
     await expect(page.locator('.dsh-invest-chart-root')).toBeVisible({ timeout: 30_000 });
+    // 引导可能是整页（D-21），会盖住 Vela 的 widget；再关一次。
+    await dismissOnboarding(page);
 
-    // 打开详情面板（图表右侧面板的开关）。
+    /*
+     * 打开详情面板。**用元素 click 而不是 Playwright 的命中测试**：右侧栏的 tab body
+     * 盖在 Vela 的 widget 按钮上（`data-sidebar-right-tab` 拦截指针事件），
+     * 那是版式叠层，不是这条故事要测的东西。
+     */
     const toggle = page.locator('button.vela-widget-panel-dsh-invest-stock-detail').first();
-    await toggle.click();
+    await expect(toggle).toBeVisible({ timeout: 20_000 });
+    await toggle.evaluate((node) => { (node as HTMLElement).click(); });
     await expect(page.locator('[data-testid="stock-detail-panel"]')).toBeVisible({ timeout: 20_000 });
     await expect.poll(async () => (await health(page))?.logical ?? 0, { timeout: 45_000 }).toBeGreaterThanOrEqual(1);
 
@@ -73,7 +86,20 @@ test.describe('US-MUX-10 详情切标宽限命中 last', () => {
     expect(before?.sockets).toBe(1);
 
     // A → B：不刷新。binance 的 ticker 写法带市场段（`spot:ETH/USDT`）。
+    const detailSubA = (await page.evaluate(() => (window as unknown as { __muxSent?: string[] }).__muxSent ?? []))
+      .filter((one) => one.startsWith('{"ch":"sub"') && one.includes('"kind":"detail"'))
+      .at(-1) ?? '';
     await pickSymbol(page, 'ETH/USDT', 'spot:ETH/USDT', 'binance');
+    /*
+     * **切标即退订旧标的**：新订阅建立之前/之后，旧标的的 detail 订阅必须被显式退掉。
+     * 否则宽限里那条上游会一直活着，而"切回来命中 last"也就永远测不到。
+     */
+    const idA = /"id":"([^"]+)"/.exec(detailSubA)?.[1];
+    expect(idA, `没抓到 A 的 detail 订阅: ${detailSubA}`).toBeTruthy();
+    await expect.poll(async () => {
+      const sent = await page.evaluate(() => (window as unknown as { __muxSent?: string[] }).__muxSent ?? []);
+      return sent.some((one) => one === `{"ch":"unsub","id":"${idA!}"}`);
+    }, { timeout: 20_000 }).toBe(true);
     await expect.poll(async () => (await health(page))?.logical ?? 0, { timeout: 45_000 }).toBeGreaterThanOrEqual(1);
     expect((await health(page))?.sockets).toBe(1);
 
