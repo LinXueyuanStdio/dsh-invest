@@ -850,8 +850,13 @@ export function createDatasetHub(options: DatasetHubOptions): DatasetHub {
 
     refreshScenes() {
       if (disposed) return;
+      // 配置变化是明确事件，不等 1s 去抖/5s 地板：直接重读，否则用户会看到
+      // 「保存成功但卡片几分钟不出现」。
       for (const source of [...sources.values()]) {
-        if (source.mode === 'scene' && !source.closed) queueRefresh(source);
+        if (source.mode !== 'scene' || source.closed) continue;
+        source.cancelRefresh?.();
+        source.cancelRefresh = undefined;
+        executeRefresh(source);
       }
     },
 
