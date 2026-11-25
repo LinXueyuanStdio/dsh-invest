@@ -93,6 +93,8 @@ describe('OnboardingDialog', () => {
     expect(onCopyFallback).toHaveBeenCalledTimes(1);
     await flush(() => { buttonByText('onboarding.fallback.done')!.click(); });
     expect(onFinishFallback).toHaveBeenCalledTimes(1);
+    /* 兜底是收尾页：翻页条不该再把用户带去空白页。 */
+    expect(document.body.querySelector('[data-testid="onboarding-pager"]')).toBeNull();
     view.unmount();
   });
 
@@ -116,6 +118,33 @@ describe('OnboardingDialog', () => {
 
     await flush(() => { buttonByText('onboarding.later')!.click(); });
     expect(onDismiss).toHaveBeenCalledWith({ markets: ['cn', 'crypto'], goal: 'paper-trade' });
+    view.unmount();
+  });
+
+  test('窄屏分页：没选市场不前进；选后逐页前进/后退，焦点跟页走', async () => {
+    const view = mount(<OnboardingDialog {...base} busy={false} />);
+    const layout = (): Element => document.body.querySelector('.dsh-invest-onboarding-layout')!;
+    expect(layout().getAttribute('data-page')).toBe('0');
+
+    const next = (): HTMLButtonElement => buttonByText('onboarding.pager.next')!;
+    expect(next().disabled).toBe(true);
+    await flush(() => { next().click(); });
+    expect(layout().getAttribute('data-page')).toBe('0');
+
+    await flush(() => { (document.body.querySelector('[data-market="cn"]') as HTMLButtonElement).click(); });
+    expect(next().disabled).toBe(false);
+    await flush(() => { next().click(); });
+    expect(layout().getAttribute('data-page')).toBe('1');
+    expect(document.activeElement?.textContent).toContain('onboarding.goals.label');
+
+    await flush(() => { next().click(); });
+    expect(layout().getAttribute('data-page')).toBe('2');
+    expect(document.activeElement?.textContent).toContain('onboarding.startPage.title');
+    expect(document.body.textContent).toContain('onboarding.profile.markets');
+
+    await flush(() => { (buttonByText('onboarding.pager.back') as HTMLButtonElement).click(); });
+    expect(layout().getAttribute('data-page')).toBe('1');
+    expect(document.activeElement?.textContent).toContain('onboarding.goals.label');
     view.unmount();
   });
 
