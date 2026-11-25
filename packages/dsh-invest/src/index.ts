@@ -5029,6 +5029,9 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
           const datasetPlanner = createDatasetPlanner({
             hub: datasetHub,
             providerOf: (id) => investRuntime.datasetOf(id),
+            // 场景是虚拟 dataset：mux 的 dataset kind 必须把 scene id 交回 hub 解析，
+            // 否则新传输上 `market:a-share-indices` 会被当成没注册的 dataset。
+            scenes: sceneRuntime,
             workspaceOf: workspaceOfSession,
           });
           const detailPlanner = createDetailPlanner({
