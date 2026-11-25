@@ -406,6 +406,7 @@ export function ProviderBoard({ t, providerConfigs, providerStatus, panels, stor
           api={providerConfigs}
           panels={panels}
           onClose={() => { setOpenPackage(undefined); }}
+          onStatusReload={reload}
         />
       )}
     </div>
@@ -510,6 +511,7 @@ interface DialogProps {
   readonly api: ProviderConfigApi | undefined;
   readonly panels?: readonly ProviderConfigPanel[];
   readonly onClose: () => void;
+  readonly onStatusReload?: () => void;
 }
 
 /**
@@ -518,8 +520,9 @@ interface DialogProps {
  * 用宿主 `Modal`（焦点陷阱 / Esc / 点遮罩关闭都由它管），底部只放「关闭」：保存是每个
  * 编辑面自己的按钮 —— 一个 provider 可能有多个后端，底部再放一个保存会分不清存哪个。
  */
-function ProviderDialog({ t, packageName, row, status, api, panels, onClose }: DialogProps): ReactElement {
+function ProviderDialog({ t, packageName, row, status, api, panels, onClose, onStatusReload }: DialogProps): ReactElement {
   const { state, reload } = useProviderViews(api, packageName);
+  const [saved, setSaved] = useState<Record<string, ProviderConfigView>>({});
   const statusEntry = statusEntryOf(status, packageName);
   const title = row?.title ?? packageName;
   let body: ReactNode;
@@ -538,17 +541,24 @@ function ProviderDialog({ t, packageName, row, status, api, panels, onClose }: D
   } else if (state.views.length === 0) {
     body = <p className="dsh-invest-board-note" role="status">{t('providerPage.noFields')}</p>;
   } else {
-    body = state.views.map((view) => (
-      <ProviderConfigEditor
-        key={view.id}
-        view={view}
-        api={api}
-        t={t}
-        testIdPrefix={`board-provider-${view.id}`}
-        {...(panels === undefined ? {} : { panels })}
-        showDescription={false}
-      />
-    ));
+    body = state.views.map((entry) => {
+      const view = saved[entry.id] ?? entry;
+      return (
+        <ProviderConfigEditor
+          key={view.id}
+          view={view}
+          api={api}
+          t={t}
+          testIdPrefix={`board-provider-${view.id}`}
+          {...(panels === undefined ? {} : { panels })}
+          showDescription={false}
+          onSaved={(next) => {
+            setSaved((current) => ({ ...current, [next.id]: next }));
+            onStatusReload?.();
+          }}
+        />
+      );
+    });
   }
   return (
     <Modal

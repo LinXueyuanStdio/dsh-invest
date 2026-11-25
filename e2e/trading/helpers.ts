@@ -47,12 +47,19 @@ export async function passModalGates(page: Page): Promise<void> {
     // 首次打开投资 tab 的欢迎页也是宿主模态，遮罩会拦住导航组。
     const welcome = page.getByRole('dialog', { name: /Welcome to DSH Invest|欢迎使用 DSH Invest/ });
     if (await welcome.count()) {
-      const close = welcome.getByRole('button', { name: /^Close$|^关闭$/ }).first();
-      if (await close.count()) await close.click({ timeout: 4000 }).catch(() => {});
+      // 只点 X 时 onboarding 状态可能不落盘、下一次挂载又弹；优先走「Later」。
+      const skip = welcome.getByRole('button', { name: /Later|稍后|Just look around|随便看看/i }).first();
+      if (await skip.count()) {
+        await skip.click({ timeout: 4000 }).catch(() => {});
+        await expect(welcome).toBeHidden({ timeout: 5000 }).catch(() => {});
+      } else {
+        const close = welcome.getByRole('button', { name: /^Close$|^关闭$/ }).first();
+        if (await close.count()) await close.click({ timeout: 4000 }).catch(() => {});
+      }
       await page.waitForTimeout(500);
       continue;
     }
-    const later = page.getByRole('button', { name: /Configure later|稍后配置/ });
+    const later = page.getByRole('button', { name: /^(Configure later|Later)$|稍后配置|稍后$/ });
     if (await later.count()) {
       await later.first().click({ timeout: 4000 }).catch(() => {});
       await page.waitForTimeout(500);
@@ -285,10 +292,23 @@ export async function openProviderSettings(page: Page): Promise<Locator> {
 
   await openChart(page);
   const dialog = page.locator('.dsh-invest-dialog');
-  if (!(await dialog.isVisible().catch(() => false))) {
-    await page.locator('.dsh-invest-chart-settings').click({ timeout: 8000 });
-    await expect(dialog).toBeVisible({ timeout: 20_000 });
+  /*
+   * 欢迎模态在图表挂载后才出现；先关一轮再点，遮罩拦住就重试 —— 单独跑这条
+   * 故事时没有前面的故事替我们关门。
+   */
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    await passModalGates(page);
+    if (await dialog.isVisible().catch(() => false)) break;
+    try {
+      await page.locator('.dsh-invest-chart-settings').click({ timeout: 2_000 });
+    } catch {
+      await page.waitForTimeout(500);
+    }
   }
+  if (!(await dialog.isVisible().catch(() => false))) {
+    await page.locator('.dsh-invest-chart-settings').click({ timeout: 8_000 });
+  }
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
   const tab = dialog.getByRole('tab', { name: /提供商配置|Provider settings|Providers/i }).first();
   await expect(tab).toBeVisible({ timeout: 20_000 });
   await tab.click();

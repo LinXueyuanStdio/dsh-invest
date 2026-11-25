@@ -102,21 +102,29 @@ function viewOf(id: string, plugin: string, overrides: Partial<ProviderConfigVie
 /** provider 配置客户端替身。 */
 function apiOf(views: readonly ProviderConfigView[], failure?: string): ProviderConfigApi & { writes: unknown[] } {
   const writes: unknown[] = [];
+  const state = [...views];
   return {
     writes,
     list: async (): Promise<ProviderConfigList> => {
       if (failure !== undefined) throw new Error(failure);
-      return { providers: [...views], errors: [] };
+      return { providers: [...state], errors: [] };
     },
     read: async (id: string) => {
-      const found = views.find((entry) => entry.id === id);
+      const found = state.find((entry) => entry.id === id);
       if (found === undefined) throw new Error('missing');
       return found;
     },
     write: async (id, values) => {
       writes.push({ id, values });
-      const found = views.find((entry) => entry.id === id) ?? viewOf(id, 'x');
-      return { ...found, configured: true };
+      const index = state.findIndex((entry) => entry.id === id);
+      const found = index >= 0 ? state[index]! : viewOf(id, 'x');
+      const next: ProviderConfigView = {
+        ...found,
+        configured: true,
+        secrets: { ...found.secrets, apiKey: { configured: true, masked: '••••test' } },
+      };
+      if (index >= 0) state[index] = next;
+      return next;
     },
   };
 }
@@ -771,6 +779,11 @@ describe('provider 行页', () => {
       // secret 没填 ⇒ 不写这个字段;写请求仍然发出(空的 values)。
       expect(api.writes).toEqual([{ id: 'mine', values: {} }]);
       expect(container.text()).toContain(copy('prefs.providers.saved'));
+      // 保存返回的新视图立刻进状态行与 secret 高亮，不必手动刷新页面。
+      await flush(async () => { await Promise.resolve(); });
+      expect(container.text()).toContain(copy('providerPage.configuredMasked', { masked: '••••test' }));
+      expect(container.query('[data-testid="plugin-provider-mine-apiKey-configured"]')).not.toBeNull();
+      expect(container.query('[data-testid="plugin-provider-mine-apiKey"]')?.getAttribute('data-configured')).toBe('true');
     });
   });
 

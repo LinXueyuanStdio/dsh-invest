@@ -9458,6 +9458,35 @@ const CSS = `
   gap: 10px;
 }
 
+.dsh-invest-connect-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dsh-invest-connect-configured {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border: 1px solid var(--dsw-alias-state-success-secondary, currentColor);
+  border-radius: 999px;
+  color: var(--dsw-alias-state-success-primary, #067647);
+  font-size: 10px;
+  font-weight: 560;
+  line-height: 1.5;
+}
+
+.dsh-invest-connect-field[data-configured="true"] > .dsh-invest-connect-input-wrap > input {
+  border-color: var(--dsw-alias-state-success-secondary, currentColor);
+  box-shadow: inset 3px 0 0 var(--dsw-alias-state-success-primary, #067647);
+}
+
+.dsh-invest-connect-field[data-configured="true"] > .dsh-invest-connect-input-wrap > input:focus {
+  border-color: var(--dsw-alias-state-success-primary, #067647);
+}
+
 .dsh-invest-connect-field {
   display: grid;
   gap: 5px;

@@ -144,8 +144,8 @@ function registerProviderConfigs(ctx: InvestHostCtx & CtxLike, log: ReturnType<t
     id: 'longbridge',
     label: { zh: '长桥 OpenAPI', en: 'Longbridge OpenAPI' },
     description: {
-      zh: 'App Key / Secret / Access Token 写进 DSH 官方凭据域；连接仍可按账户覆盖。',
-      en: 'App Key / Secret / Access Token saved into the official DSH credential store; a connection can still override them.',
+      zh: 'App Key / Secret / Access Token 写进当前工作区设置；工作区 .env / 环境变量 / 全局凭据域依次兜底。连接仍可按账户覆盖。',
+      en: 'App Key / Secret / Access Token saved into the current workspace; workspace .env, environment variables and the global store are fallbacks. A connection can still override them.',
     },
     plugin: PLUGIN_NAME,
     fields,

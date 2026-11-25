@@ -3,6 +3,16 @@
 本项目的版本记录。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Changed
+
+- **提供商配置按工作区解析**：保存写当前工作区
+  `.dsh-invest/provider-credentials.json`（0600），读取顺序为工作区设置 > 工作区
+  `.env` > 启动环境 > 全局凭据域；没有工作区时才回全局凭据 + 环境变量。图表设置的
+  「提供商配置」与插件详情页共用同一个表单；保存后字段立刻变成「已配置」高亮，
+  状态行无需刷新页面。
+
 ## [0.4.0] - 2026-11-23
 
 ### Added

@@ -144,6 +144,7 @@ import { registerTradingActions } from './host/trading/actions.ts';
 import { createFullAccessRule, createHumanApprovalRule, createRiskRuleRegistry, type RiskRuleRegistry } from './host/trading/risk.ts';
 import { createTradingRuntime, type TradingRuntime } from './host/trading/runtime.ts';
 import { createCredentialSeam, createSeamCredentialStore, type CredentialStoreOptions, type ProviderCredentials } from './host/trading/credentials.ts';
+import { createProcessWorkspaceCredentials, processWorkspaceRoot } from './host/trading/workspace-credentials.ts';
 import { createProviderConfigRegistry, type ProviderConfigRegistry } from './host/invest/provider-config.ts';
 import { handleProviderConfigRoute } from './host/invest/provider-config-routes.ts';
 import { handleProviderStatusRoute } from './host/invest/provider-status-routes.ts';
@@ -2887,6 +2888,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
     // 首页这类插件要一个宿主解析好的本机 home（`home.sqlite` 落在它下面）。
     homeDir: dshHome(),
     credentials: () => credentialsService,
+    workspaceRoot: processWorkspaceRoot,
     providerConfig: providerConfigs,
     onVenueRemoved: (venue) => {
       venueHealth.forget(venue);
@@ -3395,7 +3397,7 @@ export function apply(ctx: HostCtx, config?: ConfigInput): void {
   const credentialStoreFor = (storeOptions: CredentialStoreOptions): ProviderCredentials =>
     createSeamCredentialStore({
       ...storeOptions,
-      seam: () => createCredentialSeam(() => credentialsService),
+      seam: () => createCredentialSeam(() => credentialsService, undefined, createProcessWorkspaceCredentials()),
     });
 
   const executorsForRoot = (root: string): ExecutorRegistry => {

@@ -263,8 +263,8 @@ function registerProviderConfigs(ctx: InvestHostCtx, log: ReturnType<typeof logO
       id: variant.id,
       label: variant.label,
       description: {
-        zh: '现货/合约共用的全局 Key：写入 DSH 官方凭据域，优先于启动环境；连接仍可按账户覆盖。',
-        en: 'Global spot/futures key, saved into the official DSH credential store and overriding the launch environment; a connection can still override it.',
+        zh: '现货/合约共用的全局 Key：写入当前工作区设置；工作区 .env / 环境变量 / 全局凭据域依次兜底。连接仍可按账户覆盖。',
+        en: 'Global spot/futures key saved into the current workspace; workspace .env, environment variables and the global store are fallbacks. A connection can still override it.',
       },
       plugin: PLUGIN_NAME,
       fields,

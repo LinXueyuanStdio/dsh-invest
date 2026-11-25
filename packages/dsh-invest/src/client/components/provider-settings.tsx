@@ -17,7 +17,7 @@
  */
 
 import { createElement, Fragment, useEffect, useState, type ReactElement } from 'react';
-import { ChevronDown, ChevronRight, Plug, RefreshCw, Search } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Plug, RefreshCw, Search } from 'lucide-react';
 import { describeError } from '../../shared/errors.ts';
 import { resolveText, type LocalizedText } from '../../shared/locale.ts';
 import type { ProviderConfigField, ProviderConfigPanel, ProviderConfigView } from '../../shared/provider-config.ts';
@@ -82,13 +82,15 @@ function secretHint(field: ProviderConfigField, view: ProviderConfigView, t: Tra
 }
 
 /** 一个字段的输入控件。 */
-function FieldInput({ field, value, placeholder, onChange, t, testId }: {
+function FieldInput({ field, value, placeholder, onChange, t, testId, configured }: {
   readonly field: ProviderConfigField;
   readonly value: DraftValue | undefined;
   readonly placeholder: string;
   readonly onChange: (value: DraftValue) => void;
   readonly t: Translate;
   readonly testId?: string;
+  /** secret 已配置：输入框用成功色描边，和「未配置」一眼分开。 */
+  readonly configured?: boolean;
 }): ReactElement {
   if (field.kind === 'boolean') {
     return (
@@ -124,6 +126,8 @@ function FieldInput({ field, value, placeholder, onChange, t, testId }: {
       autoComplete="off"
       placeholder={placeholder}
       value={value === undefined ? '' : String(value)}
+      data-configured={configured === true ? 'true' : undefined}
+      className={configured === true ? 'dsh-invest-connect-input-configured' : undefined}
       onChange={(event) => { onChange(event.target.value); }}
     />
   );
@@ -145,29 +149,45 @@ function ProviderForm({ view, t, draft, onField, onSave, busy, notice, custom, t
     <>
       {custom ?? (
         <div className="dsh-invest-connect-fields">
-          {view.fields.map((field) => (
-            <label key={field.key} className="dsh-invest-connect-field">
-              <span>
-                {textOf(field.label, t)}
-                {field.required === true ? <span className="dsh-invest-connect-required" aria-hidden="true">*</span> : null}
-              </span>
-              <span className="dsh-invest-connect-input-wrap">
-                <FieldInput
-                  testId={`${testIdPrefix}-${field.key}`}
-                  field={field}
-                  value={draft[field.key]}
-                  placeholder={field.kind === 'secret'
-                    ? secretHint(field, view, t)
-                    : textOf(field.placeholder ?? { zh: '', en: '' }, t)}
-                  onChange={(value) => { onField(field.key, value); }}
-                  t={t}
-                />
-              </span>
-              {field.description === undefined
-                ? null
-                : <span className="dsh-invest-connect-hint">{textOf(field.description, t)}</span>}
-            </label>
-          ))}
+          {view.fields.map((field) => {
+            const configured = field.kind === 'secret' && view.secrets[field.key]?.configured === true;
+            return (
+              <label
+                key={field.key}
+                className={`dsh-invest-connect-field${configured ? ' dsh-invest-connect-field-configured' : ''}`}
+                data-configured={configured ? 'true' : undefined}
+              >
+                <span className="dsh-invest-connect-field-label">
+                  {textOf(field.label, t)}
+                  {field.required === true ? <span className="dsh-invest-connect-required" aria-hidden="true">*</span> : null}
+                  {configured
+                    ? createElement('span', {
+                      className: 'dsh-invest-connect-configured',
+                      'data-testid': `${testIdPrefix}-${field.key}-configured`,
+                    },
+                    createElement(Check, { size: 11, 'aria-hidden': true }),
+                    t('prefs.providers.secretConfigured'))
+                    : null}
+                </span>
+                <span className="dsh-invest-connect-input-wrap">
+                  <FieldInput
+                    testId={`${testIdPrefix}-${field.key}`}
+                    field={field}
+                    value={draft[field.key]}
+                    placeholder={field.kind === 'secret'
+                      ? secretHint(field, view, t)
+                      : textOf(field.placeholder ?? { zh: '', en: '' }, t)}
+                    onChange={(value) => { onField(field.key, value); }}
+                    t={t}
+                    configured={configured}
+                  />
+                </span>
+                {field.description === undefined
+                  ? null
+                  : <span className="dsh-invest-connect-hint">{textOf(field.description, t)}</span>}
+              </label>
+            );
+          })}
         </div>
       )}
       {view.writable ? (
@@ -247,13 +267,17 @@ export function ProviderConfigEditor({ view, api, t, testIdPrefix, panels, onSav
   const [draft, setDraft] = useState<Record<string, DraftValue>>(() => initialDraftOf(view));
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | undefined>(undefined);
-  const panel = panels?.find((candidate) => candidate.id === view.id);
+  /** 保存返回的新视图：父级即使不重读，也要立刻把掩码/已配置标签换过来。 */
+  const [current, setCurrent] = useState(view);
+  useEffect(() => { setCurrent(view); }, [view]);
+  const panel = panels?.find((candidate) => candidate.id === current.id);
   const custom = panel === undefined
     ? null
     : createElement(panel.component as unknown as (props: Record<string, unknown>) => ReactElement, {
-      view,
+      view: current,
       save: async (values: Readonly<Record<string, DraftValue>>) => {
-        const next = await api.write(view.id, values);
+        const next = await api.write(current.id, values);
+        setCurrent(next);
         onSaved?.(next);
         return next;
       },
@@ -264,12 +288,13 @@ export function ProviderConfigEditor({ view, api, t, testIdPrefix, panels, onSav
     setBusy(true);
     setNotice(undefined);
     try {
-      const next = await api.write(view.id, draftValuesForSave(view, draft));
+      const next = await api.write(current.id, draftValuesForSave(current, draft));
       const cleared = { ...draft };
-      for (const field of view.fields) {
+      for (const field of current.fields) {
         if (field.kind === 'secret') cleared[field.key] = '';
       }
       setDraft(cleared);
+      setCurrent(next);
       setNotice(t('prefs.providers.saved'));
       onSaved?.(next);
     } catch (error) {
@@ -280,14 +305,14 @@ export function ProviderConfigEditor({ view, api, t, testIdPrefix, panels, onSav
   };
 
   return createElement(Fragment, null,
-    !showDescription || view.description === undefined
+    !showDescription || current.description === undefined
       ? null
-      : createElement('p', { className: 'dsh-invest-provider-config-desc' }, textOf(view.description, t)),
-    view.writable
+      : createElement('p', { className: 'dsh-invest-provider-config-desc' }, textOf(current.description, t)),
+    current.writable
       ? null
       : createElement('p', { className: 'dsh-invest-settings-note', role: 'status' }, t('providerPage.readonly')),
     createElement(ProviderForm, {
-      view,
+      view: current,
       t,
       draft,
       onField: (key, value) => { setDraft((current) => ({ ...current, [key]: value })); },

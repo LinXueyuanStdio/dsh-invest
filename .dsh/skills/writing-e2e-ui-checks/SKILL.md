@@ -48,9 +48,18 @@ description: 'Use when you implemented or changed a UI surface in this repo (pan
 | `DSH_E2E_KEEP=1` | 保留临时 HOME/工作区并打印路径 |
 | `DSH_E2E_REUSE_CREDENTIALS=1` | 把本机模型凭据复制进临时 HOME（仅本次） |
 | `DSH_E2E_REAL_MODEL=1` | 解锁需要真实模型的故事（如 US-12） |
+| `DSH_E2E_DISABLE_DOTENV=1` | 不读仓库根 `.env`，用来验证「没有 Token」的隐藏/跳过分支 |
 | `CI=true` | 失败重试 1 次 |
 
 前置：`dsh` 在 PATH、本机有 Chrome（配置用 `channel: 'chrome'`，不下载浏览器）、`pnpm install` 过。
+
+### 本地 `.env`（Token / API Key）
+
+`scripts/e2e.mjs` 启动时会读**仓库根**的 `.env`（已 gitignore），把键值放进这次 DSH 与 Playwright 的环境；**工作区 `.env` 的值优先于启动环境**，空值不覆盖已有值，`DSH_E2E_*` 控制变量不会被 `.env` 覆盖。日志只打印载入了多少个变量，不打印值。
+
+- 把 `LIXINGER_TOKEN` / `TUSHARE_TOKEN` / `FMP_API_KEY` / `INFOWAY_API_KEY` 等放进 `.env`，`pnpm run e2e` 就能跑需要凭据的故事；故事用 `process.env.XXX` 自己决定跳过。
+- 要验证「没配 Token 时入口隐藏」，加 `DSH_E2E_DISABLE_DOTENV=1`，并确保 shell 里也没有同名变量。
+- `.env` 里不要写 `DSH_E2E_PATH` / `DSH_E2E_GREP` 这类控制变量（会被忽略）；测试断言里也永远不要出现 Token 值本身。
 
 ## 1. 在自己的实现里埋锚点
 
@@ -252,3 +261,4 @@ read_image("/Users/<you>/<repo>/artifacts/e2e/results-1792.../watchlist-13-my-pa
 - [ ] `e2e/<dir>/README.md` 故事表已更新；新目录已在 `e2e/README.md` 与 CI 的 `SUITES` 登记。
 - [ ] 截图全部走 `testInfo.outputPath()` / `shot()`，没有写进 `e2e/**/screenshots/`。
 - [ ] 没有留下临时 spec、硬编码 URL、被改脏的 `settings.json`/`watchlist.json`。
+- [ ] 需要 Token 的故事用本地 `.env` 跑过；验证隐藏分支时用 `DSH_E2E_DISABLE_DOTENV=1`，没有把 Token 值写进截图/断言/日志。

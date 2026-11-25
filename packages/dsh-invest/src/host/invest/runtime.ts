@@ -26,6 +26,7 @@ import type { MarketKey } from '../../shared/invest/identity.ts';
 import type { StreamFacet, VenueManifest } from '../../shared/invest/manifest.ts';
 import type { DetailProvider } from '../../shared/detail.ts';
 import { createCredentialSeam, createSeamCredentialStore, type CredentialSeam, type CredentialStoreOptions, type ProviderCredentials } from '../trading/credentials.ts';
+import { createWorkspaceCredentials } from '../trading/workspace-credentials.ts';
 import type { ProviderConfigBackend } from '../../shared/provider-config.ts';
 import type { ProviderConfigRegistry } from './provider-config.ts';
 import type { ExecutorFactory } from '../trading/executors.ts';
@@ -211,6 +212,11 @@ export interface InvestRuntimeOptions {
    * 环境，写操作会明确失败。
    */
   readonly credentials?: () => unknown;
+  /**
+   * 当前工作区根；给了就启用「工作区设置 > 工作区 .env > 环境 > 全局凭据」。
+   * 测试/嵌入不给时保持旧的全局流程。
+   */
+  readonly workspaceRoot?: () => string | undefined;
   /** provider 配置注册表；由宿主装配侧创建，HTTP 面与 seam 共用同一份。 */
   readonly providerConfig?: ProviderConfigRegistry;
   /**
@@ -421,7 +427,11 @@ const FEATURES = Object.freeze([
 export function createInvestRuntime(options: InvestRuntimeOptions = {}): InvestRuntime {
   const entries = new Map<string, Entry>();
   const lakeDisposers = new Map<Entry, () => void>();
-  const seam = createCredentialSeam(options.credentials ?? (() => undefined));
+  const seam = createCredentialSeam(
+    options.credentials ?? (() => undefined),
+    undefined,
+    options.workspaceRoot === undefined ? undefined : createWorkspaceCredentials(options.workspaceRoot),
+  );
   const credentialStore = (storeOptions: CredentialStoreOptions): ProviderCredentials =>
     createSeamCredentialStore({ ...storeOptions, seam: () => seam });
   const datasets = createDatasetRegistry();

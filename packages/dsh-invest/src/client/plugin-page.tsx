@@ -623,7 +623,12 @@ function ProviderDialog({ packageName, bindings, onClose }: {
   const { read, reload } = useProviderList(bindings, configurable);
   const usage = useProviderUsage(packageName, bindings);
   const api = configurable ? (bindings.providerConfigs ?? getShell()?.providerConfigs) : undefined;
-  const views = read.status === 'ready' ? read.value.providers.filter((entry) => entry.plugin === packageName) : [];
+  const [saved, setSaved] = useState<Record<string, ProviderConfigView>>({});
+  const views = read.status === 'ready'
+    ? read.value.providers
+      .filter((entry) => entry.plugin === packageName)
+      .map((entry) => saved[entry.id] ?? entry)
+    : [];
   const panels = currentInvestService()?.providerConfigPanels.list();
 
   const configContent = (): ReactElement | ReactElement[] | null => {
@@ -649,7 +654,7 @@ function ProviderDialog({ packageName, bindings, onClose }: {
         t: kit.t,
         testIdPrefix: `plugin-dialog-${entry.id}`,
         showDescription: false,
-        onSaved: () => { reload(); },
+        onSaved: (next) => { setSaved((current) => ({ ...current, [next.id]: next })); usage.reload(); },
         ...(panels === undefined ? {} : { panels }),
       })));
   };
@@ -689,9 +694,14 @@ export function ProviderRowPage({ view, packageName, bindings }: { readonly view
   const usage = useProviderUsage(packageName, bindings);
   // 没有配置后端的源不发配置请求:它的页只回答覆盖 / 状态 / 文档。
   const api = catalog?.configurable === true ? (bindings.providerConfigs ?? getShell()?.providerConfigs) : undefined;
+  const [saved, setSaved] = useState<Record<string, ProviderConfigView>>({});
   if (view !== undefined && view !== 'page') return null;
 
-  const views = read.status === 'ready' ? read.value.providers.filter((entry) => entry.plugin === packageName) : [];
+  const views = read.status === 'ready'
+    ? read.value.providers
+      .filter((entry) => entry.plugin === packageName)
+      .map((entry) => saved[entry.id] ?? entry)
+    : [];
   const panels = currentInvestService()?.providerConfigPanels.list();
   const note = (text: string): ReactElement => createElement(
     'p',
@@ -718,6 +728,7 @@ export function ProviderRowPage({ view, packageName, bindings }: { readonly view
       t: kit.t,
       testIdPrefix: `plugin-provider-${entry.id}`,
       showDescription: false,
+      onSaved: (next) => { setSaved((current) => ({ ...current, [next.id]: next })); usage.reload(); },
       ...(panels === undefined ? {} : { panels }),
     })));
   };

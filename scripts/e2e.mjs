@@ -26,6 +26,45 @@ import { resolveDshBin } from '../packages/dsh-invest/scripts/dsh-bin.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
+/** 读仓库根的 `.env`（已 gitignore）：只把键值放进本次 e2e 的环境，不打印值。 */
+async function loadLocalEnv() {
+  // 需要验证「没有 Token」的分支时，显式关掉 .env 注入，让启动环境决定。
+  if (process.env.DSH_E2E_DISABLE_DOTENV === '1') return [];
+  const file = join(ROOT, '.env');
+  let text;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch {
+    return [];
+  }
+  const keys = [];
+  for (const rawLine of text.split(/\r?\n/u)) {
+    const line = rawLine.trim();
+    if (line === '' || line.startsWith('#')) continue;
+    const match = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/u.exec(line);
+    if (match === null) continue;
+    const key = match[1];
+    // e2e 自己的控制变量留给命令行；进程必需变量也不让 .env 误覆盖。
+    if (key.startsWith('DSH_E2E_')) continue;
+    if (['PATH', 'HOME', 'SHELL', 'USER', 'LOGNAME', 'NODE_OPTIONS', 'LD_PRELOAD'].includes(key)) continue;
+    let value = match[2].trim();
+    if ((value.startsWith('"') && value.endsWith('"'))
+      || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    if (value === '') continue;
+    // 工作区 `.env` 的优先级高于启动环境；空值不覆盖已有值。
+    process.env[key] = value;
+    keys.push(key);
+  }
+  return keys;
+}
+
+const localEnvKeys = await loadLocalEnv();
+if (localEnvKeys.length > 0) {
+  console.log(`[e2e] 已载入仓库 .env 的 ${localEnvKeys.length} 个变量（值不打印）`);
+}
+
 /**
  * 这次跑哪一个 dsh。默认 PATH 上的 `dsh`；`DSH_BIN` 可以指向桌面内置包或
  * 源码 checkout，避免「本地 rc.3、e2e 却用 rc.2」这种版本错位。
