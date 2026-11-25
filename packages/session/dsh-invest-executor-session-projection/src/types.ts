@@ -15,6 +15,7 @@ export interface InboxItem {
   readonly admission: InboxAdmission;
   readonly args: unknown;
   readonly rationale?: string;
+  readonly agentSessionId?: string;
   readonly status: InboxStatus;
   readonly result?: InboxResult;
   readonly seq: number;

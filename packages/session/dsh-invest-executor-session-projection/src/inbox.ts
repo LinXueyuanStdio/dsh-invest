@@ -7,6 +7,11 @@ function record(value: unknown, detail: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+function agentSessionIdOf(data: Record<string, unknown>): string | undefined {
+  const value = data['agentSessionId'];
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
 function targetOf(value: unknown): ActionTarget {
   const data = record(value, 'action target must be a plain object');
   if (data['kind'] === 'compose') return { kind: 'compose' };
@@ -45,6 +50,7 @@ function apply(state: InboxProjectionState, event: ExecutorEvent): InboxProjecti
     if (typeof name !== 'string' || typeof actor !== 'string' || typeof admission !== 'string') {
       throw new ProjectionError('unknown', 'action/call needs name, actor, admission');
     }
+    const agentSessionId = agentSessionIdOf(data);
     items.set(actionId, {
       actionId,
       name,
@@ -53,6 +59,7 @@ function apply(state: InboxProjectionState, event: ExecutorEvent): InboxProjecti
       admission: admission as InboxItem['admission'],
       args: data['args'] ?? {},
       ...(typeof data['rationale'] === 'string' ? { rationale: data['rationale'] } : {}),
+      ...(agentSessionId === undefined ? {} : { agentSessionId }),
       status: 'pending',
       seq: event.seq,
       time: event.time,
@@ -84,8 +91,14 @@ function apply(state: InboxProjectionState, event: ExecutorEvent): InboxProjecti
     const actionId = data['actionId'];
     if (typeof actionId !== 'string' || actionId === '') throw new ProjectionError('unknown', 'action/rejected needs actionId');
     const existing = items.get(actionId);
+    const agentSessionId = agentSessionIdOf(data);
     if (existing !== undefined) {
-      items.set(actionId, { ...existing, status: 'settled', result: 'rejected' });
+      items.set(actionId, {
+        ...existing,
+        ...(agentSessionId === undefined ? {} : { agentSessionId }),
+        status: 'settled',
+        result: 'rejected',
+      });
     } else {
       const name = data['name'];
       const actor = data['actor'];
@@ -100,6 +113,7 @@ function apply(state: InboxProjectionState, event: ExecutorEvent): InboxProjecti
         actor: actor as InboxItem['actor'],
         admission: admission as InboxItem['admission'],
         args: data['args'] ?? {},
+        ...(agentSessionId === undefined ? {} : { agentSessionId }),
         status: 'settled',
         result: 'rejected',
         seq: event.seq,

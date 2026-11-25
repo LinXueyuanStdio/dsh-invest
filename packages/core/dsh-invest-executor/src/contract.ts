@@ -45,6 +45,7 @@ export interface ActionCall {
   readonly target: ActionTarget;
   readonly args: unknown;
   readonly rationale?: string;
+  readonly agentSessionId?: string;
 }
 
 export interface ActionListing extends ActionDescriptor {
@@ -135,6 +136,7 @@ export type ComposeErrorCode =
   | 'duplicate'
   | 'bad-owner'
   | 'invalid-composition'
+  | 'unknown-subscription'
   | 'closed';
 
 export class ComposeError extends Error {
