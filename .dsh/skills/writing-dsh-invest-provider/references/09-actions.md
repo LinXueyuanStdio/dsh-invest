@@ -78,7 +78,7 @@ agent 与 CLI 都按这个集合分支。
   （`apps/dsh-invest-cli`）。所以动作名就是命令名，`name` 别起得太丑。
 - `GET /dsh-invest/actions` 与 `/actions/:name`（`packages/dsh-invest/src/index.ts:2271-2272`）
   是同一份注册表的只读面。
-- 端点记录里有 `apiVersion`（`INVEST_API_VERSION`，`packages/dsh-invest/src/index.ts:241`）—— CLI 拿它做**相等**
+- 端点记录里有 `apiVersion`（`INVEST_API_VERSION`，`packages/dsh-invest/src/index.ts:302`）—— CLI 拿它做**相等**
   比较，所以接口变了一定要动它。
 
 ## 5 · 三条经验

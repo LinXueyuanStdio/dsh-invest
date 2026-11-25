@@ -45,7 +45,7 @@
 | `credentialStore(opts)` | 造一份**你自己的**凭据存储（官方凭据域 + 启动环境兜底） | `host/invest/runtime.ts:93-99`；`host/trading/credentials.ts:288-357` |
 | `provideProviderConfig(backend)` | 注册配置卡片的后端（字段声明 + 读写） | `host/invest/runtime.ts:100-105`；`shared/provider-config.ts:72-84` |
 | `providerConfigs()` | 读**所有** provider 的配置后端 | `host/invest/runtime.ts:107,741` |
-| `credentials` | 官方凭据域的接缝（引用 + 记录读写） | `host/invest/runtime.ts:108-109`；`host/trading/credentials.ts:95-110` |
+| `credentials` | 官方凭据域的接缝（引用 + 记录读写） | `host/invest/runtime.ts:108-109`；`host/trading/credentials.ts:96-112` |
 | `provideDataset(p)` / `provideDatasets(ps)` | 注册一次命名、参数化的 JSON 数据面 | `host/invest/runtime.ts:110-124,743-751` |
 | `datasets()` | 读回 dataset 目录（地板已取过） | `host/invest/runtime.ts:121-122,753` |
 | `homeDir` | 宿主编译好的 `$DSH_HOME`；**别自己再读环境变量** | `host/invest/runtime.ts:125-131,395` |

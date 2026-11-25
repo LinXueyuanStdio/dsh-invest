@@ -308,6 +308,13 @@ readonly project?: (data: unknown, toVersion: number) => unknown
 （先前"页面被弹栈"的结论作废：是**测试自己在按 Escape**，而 `PageStackView` 的全局 Esc 就是 `pages.back()`。）顺带修掉空闲日志的 `err/duplicate` 风暴与游标超前 | ✅ |
 | 页面隐藏 → 宿主停投递、恢复补 `replay`（§18） | `tests/host/mux/server.spec.ts` + `client.spec.ts` + `wire.spec.ts`（D-65） | ✅ |
 | 就绪过之后永不放弃重连（§19） | `tests/client/mux/transport.spec.ts`（ready 后连失 6 次仍在退避；从未就绪才 down） | ✅ |
+| §18 入站单帧上限（2 MiB） | `server.spec` 超大 sub 只拒这一帧 + `maxPayload` | ✅ |
+| §12.1 数据车道每轮最多 `dataFramesPerTick` 帧 | `stress.spec` / `server.spec` | ✅ |
+| §18 积压分流：latest 留最后一帧 + `replay`；journal `subscription-overflow` | `server.spec` 两条 | ✅ |
+| §19 `down` 之后 60s 后台复查（被拦也能自愈） | `transport.spec` 三条 | ✅ |
+| §12 连接级 `err`（无 id）：生产 + `onConnError` 消费 | `server.spec` + `client.spec` | ✅ |
+| §18 重连重放携带 `active` | `client.spec` | ✅ |
+| §12 `hello.wants` 收窄 `ready.kinds` | `server.spec` | ✅ |
 | 首帧 12s 超时进 error（订阅不拆） | `tests/client/dataset-store.spec.ts` 两条用例 | ✅ |
 | 自选/资产不再发 `GET /watchlist/quotes` | 自选由 quotes 订阅接管（`e2e/mux/02`）；
 **资产页从来不走这条链**——它读一元的 `GET /asset`（宿主内部组合），客户端没有 quotes 轮询可收编 | ✅ / N/A |

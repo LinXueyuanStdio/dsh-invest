@@ -92,7 +92,7 @@ const store = ctx.invest.credentialStore({
 
 ### 3.3 `credentials` 接缝
 
-`CredentialSeam`（`host/trading/credentials.ts:95-110`）：`resolve(ref)` / `describe(ref)` /
+`CredentialSeam`（`host/trading/credentials.ts:96-112`）：`resolve(ref)` / `describe(ref)` /
 `set` / `unset` / `readRecord` / `modifyRecord` / `deleteRecord` / `records`。
 
 - `resolve` 是**唯一**能拿到值的口；`describe` **永不返回值**。
