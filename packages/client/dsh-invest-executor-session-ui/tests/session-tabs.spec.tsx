@@ -34,7 +34,7 @@ it('falls back to chat when the active plugin tab disappears', () => {
 });
 
 it('插件正文有独立的纵向滚动容器', () => {
-  expect(SESSION_UI_CSS).toMatch(/\.dsh-invest-executor-session-plugin-pane\s*\{[^}]*overflow: auto;/s);
+  expect(SESSION_UI_CSS).toMatch(/\.dsh-invest-executor-session-plugin-pane\s*\{[^}]*flex: 1 1 0;[^}]*overflow: auto;/s);
 });
 
 it('renders registered trade sections inside the built-in trade tab', async () => {

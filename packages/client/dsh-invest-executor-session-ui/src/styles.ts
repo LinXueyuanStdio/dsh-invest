@@ -368,7 +368,8 @@ export const SESSION_UI_CSS = `
    body 的 overflow:hidden 会把超长内容直接裁掉。 */
 .dsh-invest-executor-session-plugin-pane {
   box-sizing: border-box;
-  height: 100%;
+  flex: 1 1 0;
+  height: auto;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
