@@ -1,6 +1,7 @@
 # Third-party notices
 
-本包**没有运行期第三方依赖**,产物里也不含第三方代码。
+本包的宿主半依赖长桥官方 SDK `longbridge`（Apache-2.0 OR MIT）；它带平台原生
+`.node`，构建时外置、不从源码重新打包。
 
 ## 协议依据
 

@@ -74,6 +74,27 @@ describe('InvestHub', () => {
     await hub.dispose();
   });
 
+  it('channelMarkets 把「通道只在部分市场存在」拒绝在订阅入口', async () => {
+    const connect = vi.fn();
+    const facet = {
+      caps: {
+        channels: ['bars', 'ticker'] as const,
+        markets: ['spot', 'linear-usdt'],
+        channelMarkets: { ticker: ['linear-usdt'] },
+        unwatch: true,
+        connKey: () => 'x#public',
+      },
+      connect,
+    };
+    const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });
+    await expect(hub.subscribe('x', {
+      series: { venue: 'x', family: 'spot', symbol: 'BTCUSDT', timeframe: '1m' },
+      channel: 'ticker',
+    }, { push: () => {} })).rejects.toMatchObject({ code: 'not-covered' });
+    expect(connect).not.toHaveBeenCalled();
+    await hub.dispose();
+  });
+
   it('同一 connKey 的不同标的是不同 topic，互不串帧', async () => {
     const { facet, queue } = fakeFacet();
     const hub = createInvestHub({ streamOf: () => facet, port: {} as never, schedule: () => () => {} });

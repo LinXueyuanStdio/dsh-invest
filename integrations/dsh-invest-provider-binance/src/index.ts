@@ -43,6 +43,7 @@ import {
   binanceModesFor,
 } from './shared/descriptor.ts';
 import { binanceManifests } from './shared/manifest.ts';
+import { createBinancePrivateStream } from './host/private-stream.ts';
 
 /** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
 function logOf(ctx: unknown, name: string): { warn(message: string): void; info(message: string): void } {
@@ -299,12 +300,21 @@ export function apply(ctx: InvestHostCtx): void {
   registerVenueEffect(
     ctx,
     'binance:venues',
-    () => ctx.invest.provideVenues(binanceManifests(
-      binanceExecutionFacet(
-        typeof ctx.invest.credentialStore === 'function'
-          ? (options) => ctx.invest.credentialStore(options)
-          : undefined,
-      ),
-    ).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME }))),
+    () => {
+      const credentialStore = typeof ctx.invest.credentialStore === 'function'
+        ? (options: Parameters<NonNullable<typeof ctx.invest.credentialStore>>[0]) => ctx.invest.credentialStore!(options)
+        : undefined;
+      const privateStream = credentialStore === undefined
+        ? undefined
+        : createBinancePrivateStream({
+          credentials: binanceCredentials(credentialStore, FUTURES_PREFIXES),
+          warn: (message) => log.warn(message),
+        });
+      return ctx.invest.provideVenues(binanceManifests(
+        binanceExecutionFacet(credentialStore),
+        undefined,
+        privateStream,
+      ).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })));
+    },
   );
 }

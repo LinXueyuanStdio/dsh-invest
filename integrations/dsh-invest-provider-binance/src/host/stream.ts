@@ -12,6 +12,12 @@ import { upstreamSymbolOf } from '../shared/market.ts';
 /** Binance 自己的频道描述（本包的建连素材）。 */
 export interface BinanceStream {
   readonly id: string;
+  /** WebSocket origin（不含 `/stream`）。 */
+  readonly origin: string;
+  /** 频道路径前缀；现货/永续都是 `/ws`。 */
+  readonly path: string;
+  /** kline 帧里成交量字段：COIN-M 是 `q`，其余是 `v`。 */
+  readonly volumeField: 'v' | 'q';
   url(query: { readonly ticker: string; readonly timeframe: string }): string | undefined;
   parse(payload: unknown): StreamBar[];
   readonly batch?: {
@@ -46,6 +52,11 @@ const BINANCE_STREAM_INTERVALS: Record<string, string> = {
   W: '1w',
   M: '1M',
 };
+
+/** 契约周期 → Binance interval；不支持时 undefined。 */
+export function binanceIntervalOf(timeframe: string): string | undefined {
+  return BINANCE_STREAM_INTERVALS[timeframe];
+}
 
 /** 有限数;字符串数字也认。 */
 function numberOf(value: unknown): number | undefined {
@@ -132,6 +143,9 @@ export function binanceStream(
   };
   return {
     id,
+    origin,
+    path,
+    volumeField,
     url(query) {
       const channel = klineChannel(query);
       if (channel === undefined) return undefined;

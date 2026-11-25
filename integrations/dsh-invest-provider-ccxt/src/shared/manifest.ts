@@ -47,7 +47,7 @@ import { connectCcxtStream } from '../host/stream-driver.ts';
 import {
   connectCcxtProBalance, connectCcxtProBars, connectCcxtProBidsAsks, connectCcxtProFundingRate,
   connectCcxtProLiquidations, connectCcxtProMarkPrice, connectCcxtProMyTrades,
-  connectCcxtProOrders, connectCcxtProPositions, connectCcxtProTicker, connectCcxtProTrades,
+  connectCcxtProOrderBook, connectCcxtProOrders, connectCcxtProPositions, connectCcxtProTicker, connectCcxtProTrades,
 } from '../host/stream-pro.ts';
 import { CCXT_TIMEFRAMES, ccxtVenue, classifyCcxtError, createClientCache, loadCcxtProExchange } from '../host/venue.ts';
 import {
@@ -290,6 +290,7 @@ function proStream(
   const bars = connectCcxtProBars(ccxtTimeframeOf, undefined, clients);
   const ticker = connectCcxtProTicker(undefined, clients);
   const trades = connectCcxtProTrades(undefined, clients);
+  const orderBook = connectCcxtProOrderBook(undefined, clients);
   const markPrice = connectCcxtProMarkPrice(undefined, clients);
   const fundingRate = connectCcxtProFundingRate(undefined, clients);
   const liquidations = connectCcxtProLiquidations(undefined, clients);
@@ -336,6 +337,7 @@ function proStream(
       if (channel === 'bars') return bars(init);
       if (channel === 'ticker') return ticker(init);
       if (channel === 'trades') return trades(init);
+      if (channel === 'orderbook') return orderBook(init);
       if (channel === 'markPrice') return markPrice(init);
       if (channel === 'fundingRate') return fundingRate(init);
       if (channel === 'liquidations') return liquidations(init);
@@ -360,6 +362,7 @@ function channelsOf(info: CcxtExchangeInfo, credentialStore?: CredentialStoreFac
   if (info.hasWatchOHLCV === true) channels.push('bars');
   if (info.hasWatchTicker === true) channels.push('ticker');
   if (info.hasWatchTrades === true) channels.push('trades');
+  if (info.hasWatchOrderBook === true) channels.push('orderbook');
   if (info.hasWatchMarkPrice === true) channels.push('markPrice');
   if (info.hasWatchFundingRate === true) channels.push('fundingRate');
   if (info.hasWatchLiquidations === true) channels.push('liquidations');

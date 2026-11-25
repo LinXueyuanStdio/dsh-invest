@@ -8,7 +8,7 @@ import type { ConnectionInit, StreamSpec } from 'dsh-invest';
 import {
   connectCcxtProBalance, connectCcxtProBars, connectCcxtProBidsAsks, connectCcxtProFundingRate,
   connectCcxtProLiquidations, connectCcxtProMarkPrice, connectCcxtProMyTrades,
-  connectCcxtProOrders, connectCcxtProPositions, connectCcxtProTicker, connectCcxtProTrades,
+  connectCcxtProOrderBook, connectCcxtProOrders, connectCcxtProPositions, connectCcxtProTicker, connectCcxtProTrades,
 } from '../src/host/stream-pro.ts';
 import type { CcxtExchangeLike } from '../src/host/venue.ts';
 
@@ -121,6 +121,28 @@ describe('connectCcxtProBars', () => {
     await vi.waitFor(() => expect(resolveSecond).toBeDefined());
     resolveSecond!([...first, { id: 't3', price: 102, amount: 3, side: 'buy', timestamp: 3 }]);
     expect(await nextFrame(iterator)).toMatchObject({ kind: 'frame', key: 'k1', payload: { id: 't3', price: 102, amount: 3 } });
+    await driver.close();
+  });
+
+  it('orderbook：watchOrderBook 的档位折成 DepthSnapshot，按 depth 截断', async () => {
+    const exchange: CcxtExchangeLike = {
+      async fetchOHLCV() { return []; },
+      has: { watchOrderBook: true },
+      watchOrderBook: async () => ({
+        bids: [[100, 1], [99, 2], [98, 3]],
+        asks: [[101, 1], [102, 2], [103, 3]],
+        timestamp: 1_700_000_000_000,
+      }),
+      unwatchOrderBook: vi.fn(async () => {}),
+    };
+    const bookSpec = { ...spec, channel: 'orderbook' as const, depth: 2 };
+    const driver = await connectCcxtProOrderBook(async () => exchange)({ ...init(), specs: [bookSpec] });
+    const frame = await nextFrame(driver.frames[Symbol.asyncIterator]()) as { payload: unknown };
+    expect(frame.payload).toEqual({
+      bids: [{ price: 100, volume: 1 }, { price: 99, volume: 2 }],
+      asks: [{ price: 101, volume: 1 }, { price: 102, volume: 2 }],
+      asOf: 1_700_000_000_000,
+    });
     await driver.close();
   });
 

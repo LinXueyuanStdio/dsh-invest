@@ -120,6 +120,8 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   /** 有 mux 时 depth 走 market 的 orderbook；没有时退回 detail depth。 */
   let bookOff: (() => void) | undefined;
   let bookAvailable = false;
+  /** 这个标的的 market orderbook 明确不支持；切标/刷新才重试。 */
+  let bookUnsupported = false;
   let self: InstrumentDetailController;
   const market = deps.market ?? EMPTY_MARKET;
   const chrome = {
@@ -169,8 +171,8 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     const active = sectionOfTab(snapshot.tab);
     const wanted = new Set<DetailSection>();
     // summary depth 总是要有；休市后不再订阅（最后一次快照已经留在 state 里）。
-    if (!depthClosed && !bookAvailable) wanted.add('depth');
-    if (active !== undefined && !(active === 'depth' && (depthClosed || bookAvailable))) wanted.add(active);
+    if (!depthClosed && (!bookAvailable || bookUnsupported)) wanted.add('depth');
+    if (active !== undefined && !(active === 'depth' && !bookUnsupported && (depthClosed || bookAvailable))) wanted.add(active);
     return [...wanted];
   };
 
@@ -277,7 +279,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   const syncSubscriptions = (): void => {
     const { venue, ticker } = parseDetailSymbol(snapshot.target.instrumentId);
     const book = market.book;
-    if (book !== undefined && visible && !depthClosed && venue !== '' && ticker !== '') {
+    if (book !== undefined && !bookUnsupported && visible && !depthClosed && venue !== '' && ticker !== '') {
       if (bookOff === undefined) {
         try {
           const off = book({ venue, ticker }, (snapshotData) => {
@@ -291,9 +293,20 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
               ...(snapshotData.stale === true ? { stale: true } : {}),
               data: snapshotData,
             };
+            if (!bookAvailable) {
+              bookAvailable = true;
+              syncSubscriptions();
+            }
             applySuccess('depth', response);
           }, (code, message) => {
             if (disposed || !isVisible()) return;
+            if (code === 'not-covered' || code === 'not-implemented' || code === 'unsupported') {
+              bookUnsupported = true;
+              bookOff?.();
+              bookOff = undefined;
+              bookAvailable = false;
+              ensureData();
+            }
             applyFailure('depth', code, message, true);
           });
           if (off !== undefined) {
@@ -538,6 +551,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       bookOff?.();
       bookOff = undefined;
       bookAvailable = false;
+      bookUnsupported = false;
       commit({
         target: next,
         symbols: symbols ?? [],
@@ -608,6 +622,7 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
         bookOff?.();
         bookOff = undefined;
         bookAvailable = false;
+        bookUnsupported = false;
       }
       if (section !== undefined) {
         flights.get(section)?.abort();

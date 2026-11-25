@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- 接入官方 `longbridge` SDK 的 `QuoteContext`：`ticker` / `orderbook` / `trades`
+  走 `setOnQuote/setOnDepth/setOnTrades` + `subscribe`；SDK 作为运行期依赖外置，
+  由包管理器安装（原生 `.node` 不进 bundle）。
+- 私有推送：SDK `TradeContext` 的 `TopicType.Private` 接 `orders` / `myTrades`；
+  成交按 `executedQuantity` 增量发。`balance` / `positions` 没有推送，建连时发
+  快照并 30s 刷新。
 - 诊断改走宿主 context 的 `ctx.logger`（缺席时 console 后备）；不再直接写 console。
 
 ## 0.2.0 - 2026-11-16
@@ -30,4 +36,4 @@
     实盘与模拟盘(`testnet` 档)共用一套 REST。
   - 交易所适配器:`longbridge`(Key → 账户卡)。
   - 浏览器半:登记 `LONGBRIDGE` 的图表周期表。
-- 零运行期依赖:HMAC-SHA256 签名走 `node:crypto`,不引入 `longbridge` 原生 SDK。
+- 当时零运行期依赖:HMAC-SHA256 签名走 `node:crypto`（0.3 起行情推送改用 SDK）。

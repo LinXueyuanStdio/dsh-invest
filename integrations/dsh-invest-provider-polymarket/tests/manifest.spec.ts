@@ -19,7 +19,7 @@ describe('polymarket manifest', () => {
     // 只能模拟，没有实盘：执行器只有 paper。
     expect(manifest!.facets.execution!.caps.modes).toEqual(['paper']);
     expect(manifest!.facets.execution!.executorId!('paper', 'prediction')).toBe('paper:polymarket:prediction');
-    expect(manifest!.facets.stream).toBeUndefined();
+    expect(manifest!.facets.stream!.caps.channels).toEqual(['orderbook', 'trades']);
   });
 
   it('符号语法认 <marketId>[.<index>],不认别的', () => {

@@ -181,6 +181,14 @@ export interface StreamCaps {
   readonly markets?: readonly MarketKey[];
   /** bars 通道支持的周期；缺省 = 声明市场支持的全部周期。 */
   readonly timeframes?: readonly Timeframe[];
+  /**
+   * 单个通道的市场范围；缺省 = `markets` 的全部。
+   *
+   * `channels` 是 venue 级粗粒度能力；有些通道只在部分市场存在（Binance 的
+   * `markPrice/fundingRate/liquidations` 只在永续/币本位有），用这张表把拒绝提前到
+   * 订阅入口，避免一条不支持的 spec 把同一 slot 的支持通道一起拖垮。
+   */
+  readonly channelMarkets?: Readonly<Partial<Record<StreamChannel, readonly MarketKey[]>>>;
   /** 一条连接最多装多少个 symbol（0/缺省 = 不限制）。 */
   readonly maxSymbolsPerConn?: number;
   /** 驱动能否真的发退订帧；`false` 时 Hub 只能靠重连退订。 */

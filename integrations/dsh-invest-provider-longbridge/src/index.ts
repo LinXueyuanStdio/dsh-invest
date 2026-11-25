@@ -29,6 +29,8 @@ import { createLongbridgeExecutor } from './host/executor.ts';
 import type { LongbridgeFetch } from './host/rest.ts';
 import { EXECUTOR_ID, PLUGIN_NAME, SOURCE_ID } from './shared/descriptor.ts';
 import { longbridgeManifests } from './shared/manifest.ts';
+import { createLongbridgeQuoteContext, createLongbridgeStream } from './host/stream.ts';
+import { createLongbridgePrivateStream, createLongbridgeTradeContext } from './host/private-stream.ts';
 import type { CtxLike } from './shared/context.ts';
 
 /** 本次 apply 的 logger;宿主没提供时退回 console 后备。 */
@@ -114,11 +116,31 @@ export function apply(ctx: InvestHostCtx & CtxLike): void {
           ? (options) => ctx.invest.credentialStore(options)
           : undefined;
         return ctx.invest.provideVenues(
-          longbridgeManifests(
-            { credentials: () => ctx.invest.credentials },
-            longbridgeExecutionFacet(credentialStore),
-            longbridgeDetailFacet(() => ctx.invest.credentials, log),
-          ).map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })),
+          (() => {
+            const quoteContext = createLongbridgeQuoteContext({
+              credentials: () => ctx.invest.credentials,
+              env: process.env,
+            });
+            const privateStream = credentialStore === undefined
+              ? undefined
+              : createLongbridgePrivateStream({
+                context: createLongbridgeTradeContext({
+                  credentials: longbridgeCredentials(credentialStore),
+                  env: process.env,
+                }),
+                warn: (message) => log.warn(message),
+              });
+            return longbridgeManifests(
+              { credentials: () => ctx.invest.credentials },
+              longbridgeExecutionFacet(credentialStore),
+              longbridgeDetailFacet(() => ctx.invest.credentials, log),
+              createLongbridgeStream({
+                context: quoteContext,
+                warn: (message) => log.warn(message),
+              }),
+              privateStream,
+            );
+          })().map((manifest) => ({ ...manifest, plugin: PLUGIN_NAME })),
         );
       },
     );

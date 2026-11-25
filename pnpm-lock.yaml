@@ -392,6 +392,10 @@ importers:
         version: 3.2.7(@types/node@22.20.5)(jsdom@26.1.0(bufferutil@4.1.0))
 
   integrations/dsh-invest-provider-longbridge:
+    dependencies:
+      longbridge:
+        specifier: ^4.5.0
+        version: 4.5.0
     devDependencies:
       '@types/node':
         specifier: ^22.20.5
@@ -2666,6 +2670,28 @@ packages:
       canvas:
         optional: true
 
+  longbridge-darwin-arm64@4.5.0:
+    resolution: {integrity: sha512-xBem9v/qiR7PuWi/t51fYfoMEzo5Knm/1FFI/F1KYIuVWk73Zr4itL6YGni547plmKVn8eZJFJMf3ApaLuH2+A==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [darwin]
+
+  longbridge-darwin-x64@4.5.0:
+    resolution: {integrity: sha512-hYd2y28FBhXM5UyHp2q42wtIX/Lf4wSevYl9n7rYKPb2pIL7NKJWrymolZbpyHyZXXbBxQp7jMB97qKI0hg3VA==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [darwin]
+
+  longbridge-win32-x64-msvc@4.5.0:
+    resolution: {integrity: sha512-ZSYYwuuuAv4x7BqRTsgsdixKHFJx8s9Sx2BMJFrveH1pjifaWrKfOfp2ME6lOSkGcwnfUD6KJ63DH8DnZc7UzQ==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [win32]
+
+  longbridge@4.5.0:
+    resolution: {integrity: sha512-RbU+svgcIs/UrP6lZ0obSQ54vJ4wl4xADKqX+jSO1Rp+Nqvxgwfq6VUpH79416qpSZuYE6TVUuD2bZs6uR/TGg==}
+    engines: {node: '>= 10'}
+
   loose-envify@1.4.0:
     resolution: {integrity: sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q==}
     hasBin: true
@@ -4645,6 +4671,21 @@ snapshots:
       - bufferutil
       - supports-color
       - utf-8-validate
+
+  longbridge-darwin-arm64@4.5.0:
+    optional: true
+
+  longbridge-darwin-x64@4.5.0:
+    optional: true
+
+  longbridge-win32-x64-msvc@4.5.0:
+    optional: true
+
+  longbridge@4.5.0:
+    optionalDependencies:
+      longbridge-darwin-arm64: 4.5.0
+      longbridge-darwin-x64: 4.5.0
+      longbridge-win32-x64-msvc: 4.5.0
 
   loose-envify@1.4.0:
     dependencies:

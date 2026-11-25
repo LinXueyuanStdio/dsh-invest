@@ -14,6 +14,7 @@
 
 import type { VenueManifest } from 'dsh-invest';
 import { sinaFuturesHistoryFacet } from '../host/futures-history.ts';
+import { createSinaStream } from '../host/stream.ts';
 import { sinaFuturesAccepts } from './futures.ts';
 
 /** venue id；行情页的详情 target 用它。 */
@@ -37,6 +38,6 @@ export function sinaManifests(): readonly VenueManifest[] {
       display: { zh: '期货连续合约', en: 'Futures continuous contracts' },
       symbols: { matches: (ticker: string) => sinaFuturesAccepts(ticker) },
     }],
-    facets: { history: sinaFuturesHistoryFacet() },
+    facets: { history: sinaFuturesHistoryFacet(), stream: createSinaStream() },
   }];
 }

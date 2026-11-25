@@ -118,6 +118,8 @@ export interface CcxtExchangeInfo {
   readonly hasWatchTicker?: boolean;
   /** ccxt `has.watchTrades`；只有 true 时才出现在 `stream.caps.channels`。 */
   readonly hasWatchTrades?: boolean;
+  /** ccxt `has.watchOrderBook`；只有 true 时才声明 orderbook 推送。 */
+  readonly hasWatchOrderBook?: boolean;
   readonly hasWatchMarkPrice?: boolean;
   readonly hasWatchFundingRate?: boolean;
   readonly hasWatchLiquidations?: boolean;
@@ -346,6 +348,7 @@ interface ProWatchFlags {
   readonly watchOHLCV: boolean;
   readonly watchTicker: boolean;
   readonly watchTrades: boolean;
+  readonly watchOrderBook: boolean;
   readonly watchMarkPrice: boolean;
   readonly watchFundingRate: boolean;
   readonly watchLiquidations: boolean;
@@ -358,7 +361,7 @@ interface ProWatchFlags {
 
 function proFlagsOf(Constructor: unknown): ProWatchFlags {
   const none: ProWatchFlags = {
-    watchOHLCV: false, watchTicker: false, watchTrades: false,
+    watchOHLCV: false, watchTicker: false, watchTrades: false, watchOrderBook: false,
     watchMarkPrice: false, watchFundingRate: false, watchLiquidations: false, watchBidsAsks: false,
     watchBalance: false, watchOrders: false, watchPositions: false, watchMyTrades: false,
   };
@@ -373,6 +376,7 @@ function proFlagsOf(Constructor: unknown): ProWatchFlags {
       watchOHLCV: hasFlag(has, 'watchOHLCV'),
       watchTicker: hasFlag(has, 'watchTicker'),
       watchTrades: hasFlag(has, 'watchTrades'),
+      watchOrderBook: hasFlag(has, 'watchOrderBook'),
       watchMarkPrice: hasFlag(has, 'watchMarkPrice'),
       watchFundingRate: hasFlag(has, 'watchFundingRate'),
       watchLiquidations: hasFlag(has, 'watchLiquidations'),
@@ -438,6 +442,7 @@ function infoOf(id: string, Constructor: unknown, proConstructor?: unknown): Ccx
       hasWatchOHLCV: proFlags.watchOHLCV,
       ...(proFlags.watchTicker ? { hasWatchTicker: true } : {}),
       ...(proFlags.watchTrades ? { hasWatchTrades: true } : {}),
+      ...(proFlags.watchOrderBook ? { hasWatchOrderBook: true } : {}),
       ...(proFlags.watchMarkPrice ? { hasWatchMarkPrice: true } : {}),
       ...(proFlags.watchFundingRate ? { hasWatchFundingRate: true } : {}),
       ...(proFlags.watchLiquidations ? { hasWatchLiquidations: true } : {}),

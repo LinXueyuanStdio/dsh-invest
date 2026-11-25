@@ -30,7 +30,10 @@ check(pkg.dsh?.client?.platform === 'web', 'dsh.client.platform = web');
 const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8');
 check(patch.includes('dsh-invest-provider-longbridge'), 'cordis.patch.yml 里的 insert 用完整包名');
 check(String(pkg.peerDependencies?.['dsh-invest'] ?? '').startsWith('workspace:'), 'peerDependencies 用 workspace 协议依赖核心');
-check(pkg.dependencies === undefined, '没有运行期 dependencies');
+const deps = pkg.dependencies ?? {};
+check(Object.keys(deps).length > 0, '声明运行期 dependencies');
+check(Object.keys(deps).every((one) => one === 'longbridge'), '运行期依赖只有 longbridge');
+check(typeof deps.longbridge === 'string' && deps.longbridge !== '', 'longbridge 依赖有版本');
 check(pkg.license === 'MIT', `清单 license 是 MIT(${pkg.license})`);
 
 console.log('打包内容:');

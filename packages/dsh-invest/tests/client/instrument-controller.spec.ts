@@ -205,6 +205,41 @@ describe('InstrumentDetailController: data + visibility', () => {
     });
   });
 
+  test('market orderbook 明确 not-covered 时回退 detail depth，且不反复重试', async () => {
+    let fail: ((code: string, message: string) => void) | undefined;
+    const off = vi.fn();
+    const book = vi.fn(((_query, _onBook: unknown, onError: (code: string, message: string) => void) => {
+      fail = onError;
+      return off;
+    }) as NonNullable<MarketApi['book']>);
+    const market: MarketApi = {
+      bars: async () => [],
+      symbols: async () => [],
+      symbolInfo: async () => undefined,
+      capabilities: async () => ({ enumerate: false, stream: true, symbolInfo: false }),
+      subscribe: () => () => undefined,
+      book,
+    };
+    const { controller, api } = setup({ market });
+    controller.setTarget({ instrumentId: 'eastmoney.sh.stock:600519' });
+    controller.setVisible(true);
+    await settle();
+    expect(book).toHaveBeenCalledTimes(1);
+    expect(api.depth).not.toHaveBeenCalled();
+
+    fail?.('not-covered', '没有盘口源');
+    await settle();
+    expect(off).toHaveBeenCalledTimes(1);
+    expect(api.depth).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot().sections.depth.status).toBe('ready');
+
+    controller.setVisible(false);
+    controller.setVisible(true);
+    await settle();
+    expect(book).toHaveBeenCalledTimes(1);
+    expect(api.depth).toHaveBeenCalledTimes(1);
+  });
+
   test('market 盘口休市后关闭 orderbook，不再重订阅', async () => {
     let emit: ((book: DepthSnapshot) => void) | undefined;
     const off = vi.fn();

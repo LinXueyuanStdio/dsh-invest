@@ -12,6 +12,7 @@
 import type {
   ConnectionDriver,
   ConnectionInit,
+  DepthSnapshot,
   FeedBar,
   FetchJson,
   StreamFrame,
@@ -198,6 +199,35 @@ function sideOf(value: unknown): 'buy' | 'sell' | undefined {
   return value === 'buy' || value === 'sell' ? value : undefined;
 }
 
+/** ccxt 的盘口档位：`[price, amount]`，两段都必须是有限数。 */
+function depthLevelsOf(value: unknown): readonly { readonly price: number; readonly volume: number }[] {
+  if (!Array.isArray(value)) return [];
+  const levels: { price: number; volume: number }[] = [];
+  for (const raw of value) {
+    if (!Array.isArray(raw) || raw.length < 2) continue;
+    const price = numberOf(raw[0]);
+    const volume = numberOf(raw[1]);
+    if (price === undefined || volume === undefined) continue;
+    levels.push({ price, volume });
+  }
+  return levels;
+}
+
+/** ccxt `watchOrderBook` → `DepthSnapshot`；只保留前 N 档（N 由 spec.depth 决定）。 */
+function orderBookPayload(result: unknown, spec: StreamSpec, now: number): unknown {
+  const row = recordOf(result);
+  if (row === undefined) return undefined;
+  const limit = Math.max(1, Math.min(20, spec.depth ?? 5));
+  const bids = depthLevelsOf(row['bids']).slice(0, limit);
+  const asks = depthLevelsOf(row['asks']).slice(0, limit);
+  if (bids.length === 0 && asks.length === 0) return undefined;
+  return {
+    bids,
+    asks,
+    asOf: numberOf(row['timestamp']) ?? now,
+  } satisfies DepthSnapshot;
+}
+
 /** ccxt ticker → StreamTicker；字段缺失就不写，不补 0。 */
 function tickerPayload(result: unknown, now: number): unknown {
   const row = recordOf(result);
@@ -235,9 +265,9 @@ interface PayloadFrame {
  */
 function connectCcxtProWatch<S>(
   options: {
-    readonly channel: 'ticker' | 'trades';
+    readonly channel: 'ticker' | 'trades' | 'orderbook';
     readonly flag:
-      | 'watchTicker' | 'watchTrades' | 'watchMarkPrice' | 'watchFundingRate'
+      | 'watchTicker' | 'watchTrades' | 'watchOrderBook' | 'watchMarkPrice' | 'watchFundingRate'
       | 'watchLiquidations' | 'watchBidsAsks'
       | 'watchBalance' | 'watchOrders' | 'watchPositions' | 'watchMyTrades';
     /** 私有流的凭据解析；返回 undefined 表示没有配置。 */
@@ -400,6 +430,24 @@ export function connectCcxtProTrades(
         });
       }
       return frames;
+    },
+  }, load, clients);
+}
+
+/** CCXT Pro 的原生盘口驱动；有 `watchOrderBook` 的交易所直接走推送。 */
+export function connectCcxtProOrderBook(
+  load: CcxtLoader = loadCcxtProExchange,
+  clients: CcxtProClients = createClientCache(load),
+): (init: ConnectionInit) => Promise<ConnectionDriver> {
+  return connectCcxtProWatch({
+    channel: 'orderbook',
+    flag: 'watchOrderBook',
+    watch: (exchange, spec) => exchange.watchOrderBook!(spec.series.symbol, spec.depth),
+    unwatch: (exchange, spec) => { void exchange.unwatchOrderBook?.(spec.series.symbol)?.catch(() => {}); },
+    state: () => undefined,
+    frames: (result, spec, _state, now) => {
+      const payload = orderBookPayload(result, spec, now);
+      return payload === undefined ? [] : [{ payload }];
     },
   }, load, clients);
 }
