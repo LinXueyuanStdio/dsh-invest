@@ -10,6 +10,7 @@
 |---|---|---|
 | `01-first-run.spec.ts` | 右侧栏 tab（`openChart`） | 首开弹窗出现；市场可选；「稍后」后刷新不再弹；窄屏单列；「开始引导」要么预填 composer，要么给可复制兜底 |
 | `02-left-panel-first-run.spec.ts` | 左栏 `sidebar.panellist` 的「投资」 | `pinToSidebar` 默认开时，**默认入口**也能自动弹首跑引导 |
+| `03-mobile-pager.spec.ts` | 右侧栏 tab（390px，`hasTouch`） | 窄档三步分页、正文上下滚动、320/横屏/平板无横向溢出 |
 
 两个入口都要有：`01` 走的是 tab 席，`02` 走的是左栏全局面板席（`surface: 'panel'`）。
 2026-11-23 之前只有 tab 席自动弹，默认入口实际看不到引导；`02` 是那条回归的钉子。

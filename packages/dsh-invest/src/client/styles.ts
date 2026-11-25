@@ -16519,6 +16519,15 @@ const CSS = `
   overflow: hidden;
 }
 
+/*
+ * 宿主 Modal 的 .content 里，.body 默认按内容高度排；不给它 flex:1/min-height:0，
+ * 正文就永远滚不起来，底部翻页条会被卡片的 overflow:hidden 裁掉（390 下实测）。
+ */
+.dsh-invest-onboarding-content > :last-child {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .dsh-invest-onboarding-pane {
   display: flex;
   flex-direction: column;
@@ -16531,6 +16540,8 @@ const CSS = `
   display: grid;
   flex: 1 1 auto;
   grid-template-columns: minmax(0, 250px) minmax(0, 1fr);
+  /* 宽档也只有一行：让正文拿到确定高度，横屏矮视口下底栏才不会被裁。 */
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
 }
@@ -16653,6 +16664,52 @@ const CSS = `
   min-height: 0;
   padding: 22px 24px 16px;
   overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 三步在宽档同屏；窄档只显示 data-page 对应的那一页（见文件末尾的容器查询）。 */
+.dsh-invest-onboarding-step {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* 窄档分页的翻页条；宽档 display:contents，让开始按钮回到原来的操作行。 */
+.dsh-invest-onboarding-nav {
+  display: contents;
+}
+
+.dsh-invest-onboarding-progress {
+  display: none;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-onboarding-back,
+.dsh-invest-onboarding-next {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 64px;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.24));
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+}
+
+.dsh-invest-onboarding-next { /* dup-ok: 与 back 共享次要按钮基样式，这里补主按钮填充 */
+  border: 1px solid var(--dsw-alias-button-primary-fill, #4d6bfe);
+  background: var(--dsw-alias-button-primary-fill, #4d6bfe);
+  color: var(--dsw-alias-label-primary-foreground, #fff);
 }
 
 .dsh-invest-onboarding-promise {
@@ -16669,6 +16726,7 @@ const CSS = `
 }
 
 .dsh-invest-onboarding-label {
+  margin: 0;
   font-size: 12px;
   font-weight: 600;
   color: var(--dsw-alias-label-primary, inherit);
@@ -16747,6 +16805,32 @@ const CSS = `
   color: var(--dsw-alias-brand-primary, #4d6bfe);
 }
 
+.dsh-invest-onboarding-summary {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dsh-invest-onboarding-summary-row {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dsh-invest-onboarding-summary-key {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary, inherit);
+}
+
+.dsh-invest-onboarding-summary-value {
+  min-width: 0;
+  color: var(--dsw-alias-label-primary, inherit);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .dsh-invest-onboarding-workspace {
   display: flex;
   align-items: center;
@@ -16789,6 +16873,10 @@ const CSS = `
   border-radius: 6px;
 }
 
+.dsh-invest-onboarding-skip {
+  flex: none;
+}
+
 .dsh-invest-onboarding-link:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
 }
@@ -16809,7 +16897,7 @@ const CSS = `
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
-  padding: 10px 24px 16px;
+  padding: 10px 24px max(16px, env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
   background: var(--dsw-alias-bg-base, var(--dsw-alias-bg-layer-1, #fff));
 }
@@ -16881,11 +16969,18 @@ const CSS = `
   background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
 }
 
-.dsh-invest-onboarding-start:hover {
+.dsh-invest-onboarding-back:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
+}
+
+.dsh-invest-onboarding-start:hover,
+.dsh-invest-onboarding-next:hover {
   background: var(--dsw-alias-button-primary-hover, #3f59d9);
 }
 
 .dsh-invest-onboarding-later:disabled,
+.dsh-invest-onboarding-back:disabled,
+.dsh-invest-onboarding-next:disabled,
 .dsh-invest-onboarding-start:disabled {
   opacity: 0.55;
   cursor: default;
@@ -16923,19 +17018,21 @@ const CSS = `
 @container dsh-invest-onboarding (max-width: 560px) {
   .dsh-invest-onboarding-layout {
     grid-template-columns: minmax(0, 1fr);
+    /* 插画行按内容高，剩下的全给正文；否则 auto 行会撑破卡片、底栏被裁。 */
+    grid-template-rows: auto minmax(0, 1fr);
   }
 
   .dsh-invest-onboarding-hero {
     flex-direction: row;
     align-items: center;
     gap: 12px;
-    padding: 12px 16px;
+    padding: 10px 16px;
     border-right: 0;
     border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(127, 127, 127, 0.18));
   }
 
   .dsh-invest-onboarding-art {
-    width: 96px;
+    width: 72px;
     flex: none;
   }
 
@@ -16946,6 +17043,24 @@ const CSS = `
 
   .dsh-invest-onboarding-main {
     padding: 16px;
+  }
+
+  .dsh-invest-onboarding-summary {
+    display: flex;
+  }
+
+  /* 本地存储提示留给最后一步；翻页条只留当前页真正能用的动作。 */
+  .dsh-invest-onboarding-note {
+    display: none;
+  }
+
+  .dsh-invest-onboarding-layout[data-page='2'] .dsh-invest-onboarding-note {
+    display: flex;
+  }
+
+  .dsh-invest-onboarding-layout[data-page='1'] .dsh-invest-onboarding-skip,
+  .dsh-invest-onboarding-layout[data-page='2'] .dsh-invest-onboarding-skip {
+    display: none;
   }
 
   .dsh-invest-onboarding-market-grid,
@@ -16984,11 +17099,101 @@ const CSS = `
   }
 
   .dsh-invest-onboarding-later {
-    flex: 1 1 auto;
+    flex: 0 0 auto;
   }
 
-  .dsh-invest-onboarding-start {
+  /*
+   * 窄档分页：只画当前页，正文区（.main）上下滚动，翻页条固定在底部。
+   * 宽档三步同屏，靠的正是这里不隐藏 .step、且 .nav 是 display:contents。
+   */
+  .dsh-invest-onboarding-step {
+    display: none;
+  }
+
+  .dsh-invest-onboarding-layout[data-page='0'] .dsh-invest-onboarding-step[data-step='0'],
+  .dsh-invest-onboarding-layout[data-page='1'] .dsh-invest-onboarding-step[data-step='1'],
+  .dsh-invest-onboarding-layout[data-page='2'] .dsh-invest-onboarding-step[data-step='2'] {
+    display: flex;
+  }
+
+  .dsh-invest-onboarding-nav {
+    display: flex;
     flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .dsh-invest-onboarding-progress {
+    display: block;
+    flex: 1 1 100%;
+  }
+
+  .dsh-invest-onboarding-back,
+  .dsh-invest-onboarding-next {
+    display: inline-flex;
+    flex: 1 1 0;
+    height: 40px;
+  }
+
+  /* 只藏翻页条里的开始；兜底页的「完成」也用这个类，不能一起藏掉。 */
+  .dsh-invest-onboarding-nav > .dsh-invest-onboarding-start {
+    display: none;
+  }
+
+  .dsh-invest-onboarding-layout[data-page='2'] .dsh-invest-onboarding-nav > .dsh-invest-onboarding-start {
+    display: inline-flex;
+    flex: 1 1 0;
+    height: 40px;
+  }
+
+  /* 次要动作（跳过/稍后）别各占一整行，把底部留给翻页主操作。 */
+  .dsh-invest-onboarding-actions > .dsh-invest-onboarding-link {
+    flex: 0 0 auto;
+    text-align: left;
+  }
+
+  .dsh-invest-onboarding-footer {
+    padding: 10px 16px max(14px, env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* 320 档：装饰性的产品说明让位给问题本身，否则正文只剩一条缝。 */
+@container dsh-invest-onboarding (max-width: 340px) {
+  .dsh-invest-onboarding-promise {
+    display: none;
+  }
+
+  .dsh-invest-onboarding-art {
+    width: 56px;
+  }
+
+  .dsh-invest-onboarding-hero {
+    padding: 8px 12px;
+  }
+
+  .dsh-invest-onboarding-skip {
+    display: none;
+  }
+}
+
+/* 触控目标归能力查询，不归宽度断点；16px 是 iOS 聚焦不放大整页的下限。 */
+@media (pointer: coarse) {
+  .dsh-invest-onboarding-back,
+  .dsh-invest-onboarding-next,
+  .dsh-invest-onboarding-later,
+  .dsh-invest-onboarding-start {
+    min-height: 40px;
+  }
+
+  .dsh-invest-onboarding-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+
+  .dsh-invest-onboarding-fallback-text {
+    font-size: 16px;
   }
 }
 
