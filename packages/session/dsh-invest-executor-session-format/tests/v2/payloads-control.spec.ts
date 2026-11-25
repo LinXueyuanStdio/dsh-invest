@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { SessionFormatError } from '../../src/errors.ts';
-import { assertV2ControlPayload } from '../../src/v2/payloads-control.ts';
+import { EXECUTOR_V2_EVENT_TYPES, groupOfV2 } from '../../src/v2/events.ts';
+import { V2_CONTROL_PAYLOAD_TYPES, assertV2ControlPayload } from '../../src/v2/payloads-control.ts';
 
 const ok = (type: string, data: unknown): void => {
   expect(() => { assertV2ControlPayload(type, data); }).not.toThrow();
@@ -21,23 +22,33 @@ const caught = (run: () => void): unknown => {
 
 const schedule = { kind: 'every', everyMs: 60_000 };
 
-test('session requires by and types the optional fields', () => {
+test('session requires by, then a reason/code, and types the optional fields', () => {
   ok('session/created', { by: 'human:lxy' });
   ok('session/started', { by: 'human:lxy' });
-  ok('session/stopped', { by: 'human:lxy', reason: 'user' });
-  ok('session/failed', { reason: 'venue-down' });
-  bad('session/failed', { by: 'runtime', reason: 5 }, 'reason');
-  ok('session/recovered', { previousOwner: 'host:1', gapMs: 1_200, reconcileId: 'rec_1' });
-  ok('session/recovered', { by: 'runtime' });
+  ok('session/stopped', { reason: 'user' });
+  ok('session/stopped', { reason: 'user', by: 'human:lxy' });
+  ok('session/failed', { code: 'venue-down' });
+  ok('session/failed', { code: 'venue-down', by: 'runtime', reason: 'ws closed' });
+  ok('session/recovered', { previousOwner: 'host:1', gapMs: 1_200 });
+  ok('session/recovered', { previousOwner: 'host:1', gapMs: 1_200, by: 'runtime', reconcileId: 'rec_1' });
 
   bad('session/created', {}, 'by');
   bad('session/started', { by: '' }, 'by');
   bad('session/started', { by: 7 }, 'by');
-  bad('session/stopped', { by: 'human', reason: 7 }, 'reason');
-  bad('session/recovered', { previousOwner: 1 }, 'previousOwner');
-  bad('session/recovered', { gapMs: -1 }, 'gapMs');
-  bad('session/recovered', { gapMs: 1.5 }, 'gapMs');
-  bad('session/recovered', { reconcileId: null }, 'reconcileId');
+  bad('session/stopped', {}, 'reason');
+  bad('session/stopped', { by: 'human' }, 'reason');
+  bad('session/stopped', { reason: 'user', by: 7 }, 'by');
+  bad('session/failed', {}, 'code');
+  bad('session/failed', { reason: 'venue-down' }, 'code');
+  bad('session/failed', { code: '', reason: 'venue-down' }, 'code');
+  bad('session/failed', { code: 'venue-down', reason: 7 }, 'reason');
+  bad('session/recovered', {}, 'previousOwner');
+  bad('session/recovered', { previousOwner: 'host:1' }, 'gapMs');
+  bad('session/recovered', { previousOwner: 1, gapMs: 1 }, 'previousOwner');
+  bad('session/recovered', { previousOwner: 'host:1', gapMs: -1 }, 'gapMs');
+  bad('session/recovered', { previousOwner: 'host:1', gapMs: 1.5 }, 'gapMs');
+  bad('session/recovered', { previousOwner: 'host:1', gapMs: 1, by: 7 }, 'by');
+  bad('session/recovered', { previousOwner: 'host:1', gapMs: 1, reconcileId: null }, 'reconcileId');
 });
 
 test('link requires the identity of the side that opened', () => {
@@ -60,8 +71,10 @@ test('scheduler enforces required times, counts and the cause enum', () => {
   ok('scheduler/armed', { schedule, committedAt: 1, nextAt: 2, timeZone: 'Asia/Shanghai' });
   ok('scheduler/tick', { at: 1, scheduledAt: 2, cause: 'schedule', evaluated: 3, fired: 1 });
   ok('scheduler/tick', { at: 1, scheduledAt: 2, cause: 'restore', evaluated: 0, fired: 0, skipped: 2 });
-  ok('scheduler/coalesced', { at: 3, pendingCount: 2, causes: ['schedule', 'push'] });
-  ok('scheduler/stalled', { expectedAt: 4, lateMs: 250 });
+  ok('scheduler/coalesced', { pendingCount: 2, causes: ['schedule', 'push'] });
+  ok('scheduler/coalesced', { pendingCount: 2, causes: ['schedule'], at: 3 });
+  ok('scheduler/stalled', { lateMs: 250 });
+  ok('scheduler/stalled', { lateMs: 250, expectedAt: 4, blockedBy: 'venue-call' });
   ok('scheduler/stopped', { reason: 'stopped', lastTickAt: 5 });
 
   bad('scheduler/armed', {}, 'schedule');
@@ -74,18 +87,25 @@ test('scheduler enforces required times, counts and the cause enum', () => {
   bad('scheduler/tick', { at: 1, scheduledAt: 2, cause: 'schedule', fired: 0 }, 'evaluated');
   bad('scheduler/tick', { at: 1, scheduledAt: 2, cause: 'schedule', evaluated: 0, fired: '1' }, 'fired');
   bad('scheduler/tick', { at: 1, scheduledAt: 2, cause: 'schedule', evaluated: 0, fired: 0, skipped: -1 }, 'skipped');
-  bad('scheduler/coalesced', { pendingCount: 1, causes: ['push'] }, 'at');
-  bad('scheduler/coalesced', { at: 1, pendingCount: 1, causes: 'push' }, 'causes');
-  bad('scheduler/coalesced', { at: 1, pendingCount: 1, causes: ['bar'] }, 'causes');
-  bad('scheduler/stalled', {}, 'expectedAt');
-  bad('scheduler/stalled', { expectedAt: 4, lateMs: 1.5 }, 'lateMs');
-  bad('scheduler/stalled', { expectedAt: 4, lateMs: 1, blockedBy: 5 }, 'blockedBy');
+  bad('scheduler/coalesced', {}, 'pendingCount');
+  bad('scheduler/coalesced', { pendingCount: 1 }, 'causes');
+  bad('scheduler/coalesced', { pendingCount: 1, causes: 'push' }, 'causes');
+  bad('scheduler/coalesced', { pendingCount: 1, causes: ['bar'] }, 'causes');
+  const sparse = new Array<string>(2);
+  sparse[0] = 'push';
+  bad('scheduler/coalesced', { pendingCount: 1, causes: sparse }, 'causes');
+  bad('scheduler/coalesced', { pendingCount: 1, causes: ['push'], at: -1 }, 'at');
+  bad('scheduler/stalled', {}, 'lateMs');
+  bad('scheduler/stalled', { lateMs: 1.5 }, 'lateMs');
+  bad('scheduler/stalled', { lateMs: 1, expectedAt: -1 }, 'expectedAt');
+  bad('scheduler/stalled', { lateMs: 1, blockedBy: 5 }, 'blockedBy');
   bad('scheduler/stopped', { reason: 'stopped' }, 'lastTickAt');
   bad('scheduler/stopped', { reason: 'stopped', lastTickAt: -1 }, 'lastTickAt');
 });
 
 test('trigger requires identity and the closed outcome enum', () => {
   ok('trigger/defined', { triggerId: 'tr_btc' });
+  ok('trigger/defined', { triggerId: 'tr_btc', definition: { kind: 'every', everyMs: 60_000 } });
   ok('trigger/armed', { triggerId: 'tr_btc' });
   ok('trigger/disarmed', { triggerId: 'tr_btc' });
   ok('trigger/fired', { triggerId: 'tr_btc', fireId: 'tf_9c1e', occurrenceKey: 'btc1m:1762596120000:long' });
@@ -100,11 +120,16 @@ test('trigger requires identity and the closed outcome enum', () => {
   ok('trigger/closed', { triggerId: 'tr_btc', outcome: 'no-agent', reason: 'no open link' });
 
   bad('trigger/defined', {}, 'triggerId');
+  bad('trigger/defined', { definition: {} }, 'triggerId');
+  bad('trigger/defined', { triggerId: 't', definition: 'every' }, 'defined.definition');
+  bad('trigger/defined', { triggerId: 't', definition: { n: Number.NaN } }, 'defined.definition');
   bad('trigger/armed', { triggerId: '' }, 'triggerId');
   bad('trigger/fired', { triggerId: 't', fireId: 'f' }, 'occurrenceKey');
   bad('trigger/fired', { triggerId: 't', occurrenceKey: 'k' }, 'fireId');
   bad('trigger/fired', { fireId: 'f', occurrenceKey: 'k' }, 'triggerId');
-  bad('trigger/fired', { triggerId: 't', fireId: 'f', occurrenceKey: 'k', evidence: { n: Number.NaN } }, 'evidence');
+  bad('trigger/fired', { triggerId: 't', fireId: 'f', occurrenceKey: 'k', evidence: { n: Number.NaN } }, 'fired.evidence');
+  bad('trigger/fired', { triggerId: 't', fireId: 'f', occurrenceKey: 'k', evidence: 'B' }, 'fired.evidence');
+  bad('trigger/fired', { triggerId: 't', fireId: 'f', occurrenceKey: 'k', evidence: [1] }, 'fired.evidence');
   bad('trigger/suppressed', { triggerId: 't' }, 'reason');
   bad('trigger/rebased', { triggerId: 't' }, 'reason');
   bad('trigger/rejected', {}, 'reason');
@@ -131,6 +156,7 @@ test('market watch events carry watchId plus mode/reason/skipped', () => {
   ok('market/watch-opened', { watchId: 'w_1', mode: 'ws' });
   ok('market/watch-degraded', { watchId: 'w_1', mode: 'poll' });
   ok('market/watch-degraded', { watchId: 'w_1', mode: 'poll', reason: 'ws-closed' });
+  ok('market/watch-closed', { watchId: 'w_1' });
   ok('market/watch-closed', { watchId: 'w_1', reason: 'stopped' });
   ok('market/watch-truncated', { watchId: 'w_1', skipped: 3 });
   ok('market/observation', { watchId: 'w_1', at: 1_762_596_180_000 });
@@ -140,7 +166,8 @@ test('market watch events carry watchId plus mode/reason/skipped', () => {
   bad('market/watch-opened', { mode: 'ws' }, 'watchId');
   bad('market/watch-degraded', { watchId: 'w_1' }, 'mode');
   bad('market/watch-degraded', { watchId: 'w_1', mode: 'poll', reason: 7 }, 'reason');
-  bad('market/watch-closed', { watchId: 'w_1' }, 'reason');
+  bad('market/watch-closed', {}, 'watchId');
+  bad('market/watch-closed', { watchId: 'w_1', reason: 7 }, 'reason');
   bad('market/watch-truncated', { watchId: 'w_1' }, 'skipped');
   bad('market/watch-truncated', { watchId: 'w_1', skipped: -2 }, 'skipped');
   bad('market/observation', { watchId: 'w_1' }, 'at');
@@ -148,6 +175,31 @@ test('market watch events carry watchId plus mode/reason/skipped', () => {
   bad('market/gap', { from: 1, to: 2 }, 'missingBars');
   bad('market/gap', { from: -1, to: 2, missingBars: 3 }, 'from');
   bad('market/gap', { from: 1, to: 2, missingBars: '3' }, 'missingBars');
+});
+
+test('evidence and definition errors start with their own path', () => {
+  const evidence = caught(() => {
+    assertV2ControlPayload('trigger/fired', {
+      triggerId: 't', fireId: 'f', occurrenceKey: 'k', evidence: { n: Number.NaN },
+    });
+  });
+  expect(String((evidence as Error).message).startsWith('invalid-event: fired.evidence')).toBe(true);
+  const definition = caught(() => {
+    assertV2ControlPayload('trigger/defined', { triggerId: 't', definition: { n: Number.NaN } });
+  });
+  expect(String((definition as Error).message).startsWith('invalid-event: defined.definition')).toBe(true);
+});
+
+test('covers exactly the catalog types of the six control groups', () => {
+  const groups: ReadonlySet<string> = new Set(['session', 'link', 'scheduler', 'trigger', 'cycle', 'market']);
+  const catalog = EXECUTOR_V2_EVENT_TYPES.filter((type) => groups.has(groupOfV2(type)));
+  expect([...V2_CONTROL_PAYLOAD_TYPES].sort()).toEqual([...catalog].sort());
+  for (const type of catalog) {
+    const error = caught(() => { assertV2ControlPayload(type, {}); });
+    if (error !== undefined) {
+      expect((error as SessionFormatError).code).not.toBe('unknown-event');
+    }
+  }
 });
 
 test('unknown groups and unknown types are unknown-event, not invalid-event', () => {

@@ -9,7 +9,7 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 const TICK_CAUSES = ['schedule', 'push', 'manual', 'restore'] as const;
 const CLOSED_OUTCOMES = ['injected', 'held', 'no-agent', 'expired'] as const;
 
-type FieldKind = 'text' | 'time' | 'count' | 'plain' | 'cause' | 'causes' | 'outcome' | 'lossless';
+type FieldKind = 'text' | 'time' | 'count' | 'plain' | 'json-object' | 'cause' | 'causes' | 'outcome';
 
 interface Shape {
   readonly required: readonly string[];
@@ -66,11 +66,18 @@ function oneOf(value: unknown, allowed: readonly string[], group: string, label:
   }
 }
 
+function jsonObject(value: unknown, group: string, label: string): void {
+  nestedPlain(value, group, label);
+  assertLosslessJson(value, 'invalid-event', label);
+}
+
 function causeList(value: unknown, group: string, label: string): void {
   if (!Array.isArray(value)) invalid(group, `${label} must be an array`);
-  value.forEach((entry, index) => {
-    oneOf(entry, TICK_CAUSES, group, `${label}[${String(index)}]`);
-  });
+  // 稀疏数组的洞不会被 forEach 看到，先过一遍 JSON 往返再按索引校验。
+  assertLosslessJson(value, 'invalid-event', label);
+  for (let index = 0; index < value.length; index += 1) {
+    oneOf(value[index], TICK_CAUSES, group, `${label}[${String(index)}]`);
+  }
 }
 
 function shape(required: readonly string[], optional: readonly string[], kinds: Record<string, FieldKind>): Shape {
@@ -81,10 +88,10 @@ function shape(required: readonly string[], optional: readonly string[], kinds: 
 const SHAPES: Readonly<Record<string, Shape>> = {
   'session/created': shape(['by'], [], { by: 'text' }),
   'session/started': shape(['by'], [], { by: 'text' }),
-  'session/stopped': shape(['by'], ['reason'], { by: 'text', reason: 'text' }),
-  'session/failed': shape([], ['by', 'reason'], { by: 'text', reason: 'text' }),
-  'session/recovered': shape([], ['by', 'previousOwner', 'gapMs', 'reconcileId'], {
-    by: 'text', previousOwner: 'text', gapMs: 'count', reconcileId: 'text',
+  'session/stopped': shape(['reason'], ['by'], { reason: 'text', by: 'text' }),
+  'session/failed': shape(['code'], ['by', 'reason'], { code: 'text', by: 'text', reason: 'text' }),
+  'session/recovered': shape(['previousOwner', 'gapMs'], ['by', 'reconcileId'], {
+    previousOwner: 'text', gapMs: 'count', by: 'text', reconcileId: 'text',
   }),
 
   'link/agent-opened': shape(['agentSessionId'], ['by'], { agentSessionId: 'text', by: 'text' }),
@@ -104,19 +111,21 @@ const SHAPES: Readonly<Record<string, Shape>> = {
   'scheduler/tick': shape(['at', 'scheduledAt', 'cause', 'evaluated', 'fired'], ['skipped'], {
     at: 'time', scheduledAt: 'time', cause: 'cause', evaluated: 'count', fired: 'count', skipped: 'count',
   }),
-  'scheduler/coalesced': shape(['at', 'pendingCount', 'causes'], [], {
-    at: 'time', pendingCount: 'count', causes: 'causes',
+  'scheduler/coalesced': shape(['pendingCount', 'causes'], ['at'], {
+    pendingCount: 'count', causes: 'causes', at: 'time',
   }),
-  'scheduler/stalled': shape(['expectedAt', 'lateMs'], ['blockedBy'], {
-    expectedAt: 'time', lateMs: 'count', blockedBy: 'text',
+  'scheduler/stalled': shape(['lateMs'], ['expectedAt', 'blockedBy'], {
+    lateMs: 'count', expectedAt: 'time', blockedBy: 'text',
   }),
   'scheduler/stopped': shape(['reason', 'lastTickAt'], [], { reason: 'text', lastTickAt: 'time' }),
 
-  'trigger/defined': shape(['triggerId'], [], { triggerId: 'text' }),
+  'trigger/defined': shape(['triggerId'], ['definition'], {
+    triggerId: 'text', definition: 'json-object',
+  }),
   'trigger/armed': shape(['triggerId'], [], { triggerId: 'text' }),
   'trigger/disarmed': shape(['triggerId'], [], { triggerId: 'text' }),
   'trigger/fired': shape(['triggerId', 'fireId', 'occurrenceKey'], ['evidence'], {
-    triggerId: 'text', fireId: 'text', occurrenceKey: 'text', evidence: 'lossless',
+    triggerId: 'text', fireId: 'text', occurrenceKey: 'text', evidence: 'json-object',
   }),
   'trigger/suppressed': shape(['triggerId', 'reason'], [], { triggerId: 'text', reason: 'text' }),
   'trigger/rebased': shape(['triggerId', 'reason'], [], { triggerId: 'text', reason: 'text' }),
@@ -130,13 +139,16 @@ const SHAPES: Readonly<Record<string, Shape>> = {
 
   'market/watch-opened': shape(['watchId', 'mode'], [], { watchId: 'text', mode: 'text' }),
   'market/watch-degraded': shape(['watchId', 'mode'], ['reason'], { watchId: 'text', mode: 'text', reason: 'text' }),
-  'market/watch-closed': shape(['watchId', 'reason'], [], { watchId: 'text', reason: 'text' }),
+  'market/watch-closed': shape(['watchId'], ['reason'], { watchId: 'text', reason: 'text' }),
   'market/watch-truncated': shape(['watchId', 'skipped'], [], { watchId: 'text', skipped: 'count' }),
   'market/observation': shape(['watchId', 'at'], [], { watchId: 'text', at: 'time' }),
   'market/gap': shape(['from', 'to', 'missingBars'], ['watchId'], {
     from: 'time', to: 'time', missingBars: 'count', watchId: 'text',
   }),
 };
+
+/** 本文件能校验的 type 全集；测试用它钉住「目录里六组的每个 type 都有形状」。 */
+export const V2_CONTROL_PAYLOAD_TYPES: readonly string[] = Object.freeze(Object.keys(SHAPES));
 
 function field(group: string, name: string, kind: FieldKind, value: unknown, label: string): void {
   switch (kind) {
@@ -154,8 +166,8 @@ function field(group: string, name: string, kind: FieldKind, value: unknown, lab
       return causeList(value, group, `${label}.${name}`);
     case 'outcome':
       return oneOf(value, CLOSED_OUTCOMES, group, `${label}.${name}`);
-    case 'lossless':
-      return assertLosslessJson(value, 'invalid-event', `$.${label}.${name}`);
+    case 'json-object':
+      return jsonObject(value, group, `${label}.${name}`);
     default:
       return invalid(group, `${label}.${name} has no validator`);
   }
