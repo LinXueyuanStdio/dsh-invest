@@ -26,6 +26,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import { BUILD_STAMP, PLUGIN_VERSION } from '../../shared/about.ts';
+import { sharedMarketStream } from '../chart/market-stream.ts';
 import type { InvestSettings } from '../../shared/settings.ts';
 import type { PluginSourceInfo } from '../../shared/sources.ts';
 import { viewIsUsable } from '../../shared/timeframe.ts';
@@ -463,6 +464,18 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 只有下一次**成功**的保存才清掉它。
    */
   const [marketFailed, setMarketFailed] = useState(false);
+  /**
+   * 实时推送是否可用。false 时图表靠 3s 轮询续命 —— 界面必须说出来，
+   * 否则「慢了」和「坏了」看起来一样（next.html §21.5 的可截图状态）。
+   */
+  const [liveDown, setLiveDown] = useState(false);
+  useEffect(() => {
+    const stream = sharedMarketStream();
+    // 端口给出的状态就是「推送是否在走」：mux 没装/被拦/断开都为 false。
+    const off = stream.onStatus((connected) => { setLiveDown(!connected); });
+    setLiveDown(!stream.connected);
+    return off;
+  }, []);
   /** 初始化失败的**翻译后**明细;技术原因留在 `status.message` 里,不直接上屏。 */
   const [detail, setDetail] = useState<string | undefined>(undefined);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -1382,7 +1395,8 @@ export function ChartPage(props: ChartPageProps): ReactElement {
    * 数据源信息不再占一行：它已经体现在图表自身（Vela 的 symbol 行）。
    * 状态行只在**有话说**的时候出现（加载中/不可用/告警/引导），没有就不占高度。
    */
-  const hasStatus = stateText !== undefined
+  const hasStatus = liveDown
+    || stateText !== undefined
     || guide !== undefined
     || (note !== undefined && note !== guide)
     || drawingsDisabled
@@ -1396,6 +1410,9 @@ export function ChartPage(props: ChartPageProps): ReactElement {
 
       {hasStatus ? (
         <div className="dsh-invest-chart-status">
+          {liveDown ? (
+            <span className="dsh-invest-chart-state" data-state="live-down">{t('chart.status.liveDown')}</span>
+          ) : null}
           {stateText === undefined ? null : (
             <span className="dsh-invest-chart-state" data-state={status.kind}>{stateText}</span>
           )}

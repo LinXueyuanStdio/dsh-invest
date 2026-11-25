@@ -25,7 +25,7 @@
 
 import { expect, test } from '@playwright/test';
 import { openChart } from '../trading/helpers.ts';
-import { appUrl, dismissOnboarding } from './helpers.ts';
+import { appUrl, dismissOnboarding, openPanel } from './helpers.ts';
 import { passStartupGates } from '../watchlist/helpers.ts';
 
 async function muxTrace(page: import('@playwright/test').Page): Promise<{ sent: string[]; received: string[]; sockets: number }> {
@@ -65,8 +65,7 @@ test.describe('诊断：图表的实时数据路径', () => {
       if (request.url().includes('/dsh-invest/router/history')) historyUrls.push(request.url());
     });
 
-    await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
-    await passStartupGates(page);
+    await openPanel(page);
     /*
      * **必须先把标的钉死**：套件共用同一个工作区，前面的故事会改 chart.json 的 symbol
      * （详情故事会把它切到 A 股）。不钉的话这条会随执行顺序时绿时红 —— 全量跑时它就没发过 bars 订阅。

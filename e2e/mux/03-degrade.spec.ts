@@ -9,7 +9,7 @@
  */
 
 import { expect, test } from '@playwright/test';
-import { appUrl, dismissOnboarding, traceRequests, traceSockets } from './helpers.ts';
+import { appUrl, dismissOnboarding, traceRequests, traceSockets, openPanel } from './helpers.ts';
 import { openChart } from '../trading/helpers.ts';
 import { passStartupGates } from '../watchlist/helpers.ts';
 
@@ -42,10 +42,7 @@ test.describe('US-MUX-3 mux 被拦 → 轮询回退', () => {
      */
     const historyRequests = traceRequests(page, '/dsh-invest/router/history');
 
-    await page.goto(appUrl());
-    await passStartupGates(page);
-    await openChart(page);
-    await dismissOnboarding(page);
+    await openPanel(page);
 
     // 1) 首屏不受影响：图表照样画出来（HTTP 首屏 + 轮询）。
     await expect(page.locator('.dsh-invest-chart-root')).toBeVisible({ timeout: 30_000 });
@@ -70,7 +67,13 @@ test.describe('US-MUX-3 mux 被拦 → 轮询回退', () => {
     expect(historyRequests.length, `history requests: ${JSON.stringify(historyRequests.slice(0, 8))}`)
       .toBeGreaterThanOrEqual(1);
     await testInfo.attach('history-requests', { body: JSON.stringify(historyRequests, null, 2), contentType: 'application/json' });
-    // 4) 拦 Upgrade 不该变成页面异常（用户看不到的错误边界）。
+    /*
+     * 4) §21.5 的可截图状态：被拦时界面要说出「实时不可用」，
+     *    否则「慢了」和「坏了」在屏幕上长得一样。
+     */
+    await expect(page.locator('.dsh-invest-chart-state[data-state="live-down"]'))
+      .toHaveText(/实时不可用|Live unavailable/, { timeout: 20_000 });
+    // 5) 拦 Upgrade 不该变成页面异常（用户看不到的错误边界）。
     expect(pageErrors).toEqual([]);
   });
 });

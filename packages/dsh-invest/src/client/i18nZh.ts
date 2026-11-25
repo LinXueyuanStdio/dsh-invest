@@ -93,6 +93,7 @@ export const DICT_ZH = {
   'chart.action.settings': '打开设置',
   'chart.action.refresh': '刷新页面',
   'chart.status.loading': '加载中',
+  'chart.status.liveDown': '实时不可用',
   'chart.status.ready': '就绪',
   'chart.status.unavailable': '数据源不可用',
   'chart.status.unresolved': '无法解析标的',

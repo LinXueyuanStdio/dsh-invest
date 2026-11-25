@@ -8,6 +8,8 @@
  * @module e2e/helpers/mux
  */
 
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { openChart } from '../trading/helpers.ts';
 import { openWatchlist, passStartupGates } from '../watchlist/helpers.ts';
@@ -114,59 +116,73 @@ export function traceRequests(page: Page, fragment: string): string[] {
 /**
  * 关掉首次引导（干净 DSH_HOME 的第一次打开投资面板时会弹）。
  *
- * 它带遮罩，不点掉的话之后每一次点击都被 `<div aria-hidden="true">` 拦下，
- * 表现是 180s 超时而不是断言失败 —— 很难从错误里看出「是有个弹窗」。
+ * 引导改成了**页面栈整页**（六页地图 + 「Start guide」），没有「稍后」可点，遮罩还会让
+ * 之后每次点击都超时。所以这里直接写引导状态（`PUT /onboarding { status:'dismissed' }`，
+ * 幂等、不依赖按钮文案），再把当前这一页退掉；状态写下去之后不会再弹。
  * @param page - 页面。
  */
 export async function dismissOnboarding(page: Page): Promise<void> {
-  /*
-   * 引导有两种形态（D-21 之后都出现过）：
-   *  1. `role="dialog"` 的模态；
-   *  2. **页面栈的一整页**（`data-dsh-invest-page-stack` + aria-label "Welcome to DSH Invest"），
-   *     它盖住 Vela 的 widget，点不到标的按钮。
-   * 两种都用「稍后」退出；再兜底按页面 header 的返回。
-   */
-  const dialog = page.locator('[role="dialog"]').filter({ hasText: /欢迎使用大烧货投资|Welcome to DSH Invest/ });
   const stack = page.locator('[data-dsh-invest-page-stack]').filter({ hasText: /欢迎使用大烧货投资|Welcome to DSH Invest/ });
-  if (await dialog.count() === 0 && await stack.count() === 0) return;
-
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    if (await dialog.isVisible().catch(() => false)) {
-      const later = dialog.getByRole('button', { name: /稍后|Later/ }).first();
-      if (await later.isEnabled().catch(() => false)) {
-        await later.click({ timeout: 2_000 }).catch(() => {});
-        await page.waitForTimeout(300);
-      } else {
-        await page.waitForTimeout(500);
-      }
-      continue;
-    }
-    if (await stack.isVisible().catch(() => false)) {
+  const dialog = page.locator('[role="dialog"]').filter({ hasText: /欢迎使用大烧货投资|Welcome to DSH Invest/ });
+  const visible = await stack.isVisible().catch(() => false) || await dialog.isVisible().catch(() => false);
+  // 无论此刻看不看得见都写一次：干净 home 的下一帧挂载就不会再弹。
+  await page.request.put('/dsh-invest/onboarding', { data: { status: 'dismissed' } }).catch(() => undefined);
+  if (!visible) return;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (!(await stack.isVisible().catch(() => false)) && !(await dialog.isVisible().catch(() => false))) return;
+    const back = stack.locator('[data-session-back]').first();
+    if (await back.isVisible().catch(() => false)) {
+      await back.click({ timeout: 2_000 }).catch(() => {});
+    } else {
       const later = stack.getByRole('button', { name: /稍后|Later/ }).first();
-      if (await later.isEnabled().catch(() => false)) {
-        await later.click({ timeout: 2_000 }).catch(() => {});
-      } else {
-        const back = stack.locator('[data-session-back]').first();
-        if (await back.isVisible().catch(() => false)) await back.click({ timeout: 2_000 }).catch(() => {});
-      }
-      await page.waitForTimeout(300);
-      continue;
+      if (await later.isVisible().catch(() => false)) await later.click({ timeout: 2_000 }).catch(() => {});
     }
-    return;
+    await page.waitForTimeout(300);
   }
-  await expect(dialog).toBeHidden({ timeout: 5_000 });
+  // 兜底：一整页退不掉就重载一次，状态已落盘。
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await passStartupGates(page);
 }
 
+/**
+ * 直接在隔离 home 里把引导标成 dismissed。
+ *
+ * 比点按钮稳：新的引导是**页面栈整页**（六页地图 + 「Start guide」），关掉它的按钮
+ * 文案随语言变、还要求先选市场；而这一步只是让 e2e 从「已经引导过」的状态开始。
+ */
+export async function seedOnboardingDismissed(): Promise<void> {
+  const home = process.env['DSH_E2E_HOME'];
+  if (home === undefined || home === '') return;
+  const dir = join(home, 'invest');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'onboarding.json'), JSON.stringify({
+    version: 1,
+    status: 'dismissed',
+    at: new Date().toISOString(),
+  }), 'utf8');
+}
+
+/**
+ * 打开面板并就绪：过启动门、关引导、再打开图表。
+ *
+ * 顺序很重要 —— 引导是**整页**，先 openChart 会被它挡在导航上（表现为 3 分钟超时）。
+ * @param page - 页面。
+ */
+export async function openPanel(page: Page): Promise<void> {
+  await seedOnboardingDismissed();
+  await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
+  await passStartupGates(page);
+  await dismissOnboarding(page);
+  await openChart(page);
+  await dismissOnboarding(page);
+}
 
 /**
  * 进到投资面板（首屏 + 一次真实数据订阅）。
  * @param page - 页面。
  */
 export async function enterInvest(page: Page): Promise<void> {
-  await page.goto(appUrl());
-  await passStartupGates(page);
-  await openChart(page);
-  await dismissOnboarding(page);
+  await openPanel(page);
   // 打开自选：它既是「一条真实订阅」也保证面板已经画出来，而不是停在首屏骨架。
   const panel = await openWatchlist(page);
   await expect(panel).toBeVisible({ timeout: 20_000 });

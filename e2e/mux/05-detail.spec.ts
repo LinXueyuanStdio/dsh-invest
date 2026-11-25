@@ -13,6 +13,7 @@
 import { expect, test } from '@playwright/test';
 import { openDetail, seedTencentSymbol, closeDetail } from '../stock-detail/helpers.ts';
 import { passStartupGates } from '../watchlist/helpers.ts';
+import { openPanel } from './helpers.ts';
 
 async function logical(page: import('@playwright/test').Page): Promise<number> {
   return page.evaluate(async () => {
@@ -32,7 +33,7 @@ test.describe('US-MUX-5 详情：首屏 HTTP、后续订阅', () => {
     const pageErrors: string[] = [];
     page.on('pageerror', (error) => { pageErrors.push(error.message); });
 
-    await page.goto(process.env.DSH_E2E_URL ?? '');
+    await openPanel(page);
     await passStartupGates(page);
     await seedTencentSymbol(page, '600519');
 

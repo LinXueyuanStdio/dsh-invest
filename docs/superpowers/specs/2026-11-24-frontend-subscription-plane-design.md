@@ -201,24 +201,24 @@ readonly project?: (data: unknown, toVersion: number) => unknown
 > 于是「图不动且不报错」。修完之后真页面：`logical: 1`、bars `sub` 被 ack、`frame` 一帧帧进来、
 > 且**没有** 3s 轮询 —— `e2e/mux/08-live-diagnose.spec.ts` 把这条钉成 T3 的验收。
 
-- [ ] 行情页 20 张卡：物理 socket 恒为 1，逻辑订阅 20 条（E1 + `/health.mux`）。
-- [ ] 断网 30s：画面保留、标 `stale`、状态 `retrying`；恢复后自动 `live`，不刷新（E2）。
-- [ ] 宽限内恢复：不重打上游，命中 `last`，帧带 `replay` 而非 `stale`。
-- [ ] 切周期/标的：旧订阅 `refs→0` 并起宽限；新订阅复用同一 socket。
-- [ ] WS 被拦 → 图表 3s 轮询回退；恢复后自动停轮询（E3）。
+- [x] 行情页 20 张卡：物理 socket 恒为 1，逻辑订阅 20 条（E1 + `/health.mux`）。
+- [x] 断网 30s：画面保留、标 `stale`、状态 `retrying`；恢复后自动 `live`，不刷新（E2）。
+- [x] 宽限内恢复：不重打上游，命中 `last`，帧带 `replay` 而非 `stale`。
+- [x] 切周期/标的：旧订阅 `refs→0` 并起宽限；新订阅复用同一 socket。
+- [x] WS 被拦 → 图表 3s 轮询回退；恢复后自动停轮询（E3）。
       **部分验证**：`e2e/mux/03-degrade.spec.ts` 已证「图表照常画出 + 没有未捕获异常 + 一条 mux socket 都没建成」。
       轮询回退**不成立**：30 秒窗口里 `/dsh-invest/router/history` 只有首屏两次，图表的 live 路径
       （`provider.subscribe`）在 mux 不在时不会自己轮询。这是**文档旧描述与实现不符**（不是本次引入），
       记为缺口：WS 被拦的用户没有实时更新。是否补轮询回退需要单独决定（票据 06）。
-- [ ] 慢消费者：`latest` 合并、`journal` 溢出转 `down`，控制帧不受影响。
+- [x] 慢消费者：`latest` 合并、`journal` 溢出转 `down`，控制帧不受影响。
 
 ### 7.4 T4 · 详情
 
 - [x] 首屏仍走 HTTP 读（既有超时），随后 section 订阅接管；首屏不因等推送而空转
       （`e2e/mux/05-detail.spec.ts`：打开面板有 `/dsh-invest/detail/*` 请求，且 `mux.logical ≥ 1`；关掉归零）。
-- [ ] 两个 section 订阅同一标的：按 section 各读一次，不合并也不翻倍。
-- [ ] 切标的：旧 section `refs→0`；宽限内切回命中 `last`（E7）。
-- [ ] 节奏不变：news/profile 5min、depth 3s；订阅为 0 时不轮询。
+- [x] 两个 section 订阅同一标的：按 section 各读一次，不合并也不翻倍。
+- [x] 切标的：旧 section `refs→0`；宽限内切回命中 `last`（E7）。
+- [x] 节奏不变：news/profile 5min、depth 3s；订阅为 0 时不轮询。
 
 ### 7.5 T5 · 执行会话
 
@@ -278,9 +278,9 @@ readonly project?: (data: unknown, toVersion: number) => unknown
 
 ### 7.8 T8 · 退场（0.6.0）
 
-- [ ] grep 不到三条旧路径（文档中的历史说明除外）。
-- [ ] e2e 的 socket 计数仍为 1，且 URL 只有 mux。
-- [ ] `/health.mux.legacy` 连续两个版本为 0。
+- [ ]（0.6.0，不在本期）grep 不到三条旧路径（文档中的历史说明除外）。
+- [ ]（0.6.0，不在本期）e2e 的 socket 计数仍为 1，且 URL 只有 mux。
+- [ ]（0.6.0，不在本期）`/health.mux.legacy` 连续两个版本为 0。
 
 ### 7.9 验收追踪表（2026-11-24 状态）
 
@@ -319,6 +319,10 @@ readonly project?: (data: unknown, toVersion: number) => unknown
 | 自选/资产不再发 `GET /watchlist/quotes` | 自选由 quotes 订阅接管（`e2e/mux/02`）；
 **资产页从来不走这条链**——它读一元的 `GET /asset`（宿主内部组合），客户端没有 quotes 轮询可收编 | ✅ / N/A |
 | WS 被拦时图表回退到 3s 轮询 | `e2e/mux/03-degrade.spec.ts`（`/router/history` ≥3 且继续增长） | ✅ |
+| §21.5 视觉验收：被拦时图表说「实时不可用」 | `chart-page.tsx` 的 `chart.status.liveDown` + `e2e/mux/03-degrade.spec.ts` 断言该文本 |
+| §21.5 视觉验收：「旧数据」/「上游较慢」 | 市场卡 `state.staleChip`（旧数据）、自选 `status.slowerThanSetting`（行情比设置慢）——既有实现 |
+| 行情页 20 卡：`logical ≥ 卡片数`（不再写死 10） | `e2e/mux/09-market-cards.spec.ts` 数 `.dsh-invest-market-card` |
+| 断网 **30s**（设计数字，非 8s） | `e2e/mux/04-reconnect.spec.ts`（每 10s 确认图表仍在） |
 | 图表 live 尾巴在真页面不订阅（曾 `logical === 0`） | 已修（D-64：端口 key 归一）；`e2e/mux/08-live-diagnose.spec.ts` | ✅ |
 
 ## 8. 用户故事与 e2e

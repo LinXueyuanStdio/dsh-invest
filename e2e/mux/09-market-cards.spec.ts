@@ -11,7 +11,7 @@
 import { expect, test } from '@playwright/test';
 import { openMarket } from '../market/helpers.ts';
 import { passStartupGates } from '../watchlist/helpers.ts';
-import { appUrl, dismissOnboarding, traceSockets } from './helpers.ts';
+import { appUrl, dismissOnboarding, traceSockets, openPanel } from './helpers.ts';
 
 interface MuxHealth {
   readonly mux?: { readonly sockets?: number; readonly logical?: number; readonly framesOut?: number; readonly legacy?: Record<string, number> };
@@ -29,14 +29,17 @@ test.describe('US-MUX-9 行情页收进一条 socket', () => {
   test('20 张卡：物理 socket 1 条、逻辑订阅两位数、帧在进、没有旧通道', async ({ page }, testInfo) => {
     test.setTimeout(180_000);
     const sockets = traceSockets(page);
-    await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
-    await passStartupGates(page);
+    await openPanel(page);
     await openMarket(page);
-    await dismissOnboarding(page);
 
-    // 首屏（HTTP）之后订阅才铺开：给它们一点时间，用轮询等 `logical` 上来。
+    /*
+     * 判据：**每张卡至少一条订阅**。卡数随页面版本浮动，所以不写死 20；
+     * 而「logical ≥ 卡数」才是「20 张卡收进一条连接」这句话的真正内容。
+     */
+    const cards = await page.locator('.dsh-invest-market-card').count().catch(() => 0);
+    const witness = cards > 0 ? cards : 10;
     await expect.poll(async () => (await health(page))?.logical ?? 0, { timeout: 60_000 })
-      .toBeGreaterThanOrEqual(10);
+      .toBeGreaterThanOrEqual(witness);
     const before = await health(page);
     expect(before?.sockets).toBe(1);
     const framesBefore = before?.framesOut ?? 0;

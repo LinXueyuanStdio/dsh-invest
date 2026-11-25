@@ -97,6 +97,7 @@ export const DICT_EN = {
   'chart.action.settings': 'Open settings',
   'chart.action.refresh': 'Refresh',
   'chart.status.loading': 'Loading',
+  'chart.status.liveDown': 'Live unavailable',
   'chart.status.ready': 'Ready',
   'chart.status.unavailable': 'Data source unavailable',
   'chart.status.unresolved': 'Symbol not resolvable',

@@ -11,7 +11,7 @@
 
 import { expect, test } from '@playwright/test';
 import { openChart } from '../trading/helpers.ts';
-import { appUrl, dismissOnboarding } from './helpers.ts';
+import { appUrl, dismissOnboarding, openPanel } from './helpers.ts';
 import { passStartupGates } from '../watchlist/helpers.ts';
 
 async function health(page: import('@playwright/test').Page): Promise<{ logical?: number; framesOut?: number; sockets?: number } | undefined> {
@@ -63,10 +63,7 @@ test.describe('US-MUX-10 详情切标宽限命中 last', () => {
       }
       Object.defineProperty(window, 'WebSocket', { value: Traced, configurable: true });
     });
-    await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
-    await passStartupGates(page);
-    await openChart(page);
-    await dismissOnboarding(page);
+    await openPanel(page);
     await expect(page.locator('.dsh-invest-chart-root')).toBeVisible({ timeout: 30_000 });
     // 引导可能是整页（D-21），会盖住 Vela 的 widget；再关一次。
     await dismissOnboarding(page);

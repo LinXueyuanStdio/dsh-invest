@@ -11,7 +11,7 @@
 
 import { expect, test } from '@playwright/test';
 import { openChart } from '../trading/helpers.ts';
-import { appUrl, dismissOnboarding } from './helpers.ts';
+import { appUrl, dismissOnboarding, openPanel } from './helpers.ts';
 import { passStartupGates } from '../watchlist/helpers.ts';
 
 interface MuxTrace {
@@ -57,10 +57,7 @@ test.describe('US-MUX-6 动作走 mux 控制车道', () => {
       Object.defineProperty(window, 'WebSocket', { value: Traced, configurable: true });
     });
 
-    await page.goto(appUrl(), { waitUntil: 'domcontentloaded' });
-    await passStartupGates(page);
-    await openChart(page);
-    await dismissOnboarding(page);
+    await openPanel(page);
     await expect(page.locator('.dsh-invest-chart-root')).toBeVisible({ timeout: 30_000 });
 
     const composer = page.locator('[data-input-scroll] [contenteditable="true"]').first();
