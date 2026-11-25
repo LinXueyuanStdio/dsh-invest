@@ -31,10 +31,6 @@ export function createProviderConfig(
       kind: 'secret',
       required: true,
       env: TOKEN_REF,
-      description: {
-        zh: `保存进全局凭据域；读取时工作区 .env、环境变量 ${TOKEN_REF} 优先。留空保存表示不改。`,
-        en: `Saved into the global credential store; workspace .env and environment variable ${TOKEN_REF} take precedence when reading. Saving an empty value changes nothing.`,
-      },
     },
   ];
   const backend: ProviderConfigBackend = {

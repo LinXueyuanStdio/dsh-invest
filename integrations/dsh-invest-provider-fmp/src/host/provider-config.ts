@@ -35,10 +35,6 @@ export function createProviderConfig(
       kind: 'secret',
       required: true,
       env: refOf(),
-      description: {
-        zh: '保存进全局凭据域;读取时工作区 .env / 环境变量优先。每次请求解析,改完即生效。',
-        en: 'Saved into the global credential store; workspace .env and environment variables take precedence when reading. Resolved per request.',
-      },
     },
   ];
   const backend: ProviderConfigBackend = {

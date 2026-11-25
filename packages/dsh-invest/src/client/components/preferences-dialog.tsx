@@ -441,10 +441,10 @@ export function PreferencesDialog({
   };
 
   /** 每个子页面的标题区。dialog 本身没有标题,页面自己回答「这一页是什么」。 */
-  const sectionHead = (title: string, description: string): ReactElement => (
+  const sectionHead = (title: string, description?: string): ReactElement => (
     <header className="dsh-invest-dialog-section-head">
       <h3 className="dsh-invest-dialog-section-title">{title}</h3>
-      <p className="dsh-invest-dialog-section-desc">{description}</p>
+      {description === undefined ? null : <p className="dsh-invest-dialog-section-desc">{description}</p>}
     </header>
   );
 
@@ -816,7 +816,7 @@ export function PreferencesDialog({
    */
   const providersPanel = (current: InvestSettings): ReactElement => (
     <div className="dsh-invest-dialog-panel">
-      {sectionHead(t('prefs.tab.providers'), t('prefs.providers.desc'))}
+      {sectionHead(t('prefs.tab.providers'))}
       <ProviderSettings
         t={t}
         {...(providerConfigs === undefined ? {} : { api: providerConfigs })}

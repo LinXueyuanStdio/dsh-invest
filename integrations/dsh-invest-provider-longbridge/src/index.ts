@@ -143,10 +143,6 @@ function registerProviderConfigs(ctx: InvestHostCtx & CtxLike, log: ReturnType<t
   const backend: ProviderConfigBackend = {
     id: 'longbridge',
     label: { zh: '长桥 OpenAPI', en: 'Longbridge OpenAPI' },
-    description: {
-      zh: 'App Key / Secret / Access Token 写进全局凭据域；读取时工作区 .env / 环境变量优先。连接仍可按账户覆盖。',
-      en: 'App Key / Secret / Access Token saved into the global credential store; workspace .env and environment variables take precedence when reading. A connection can still override them.',
-    },
     plugin: PLUGIN_NAME,
     fields,
     async read() {

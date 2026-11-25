@@ -31,12 +31,6 @@ export function createProviderConfig(
       kind: 'secret',
       required: true,
       env: TOKEN_REF,
-      description: {
-        zh: `存在 TuShare 用户中心 → 接口 TOKEN。留空保存表示不改；保存进全局凭据域，读取时工作区 .env / 环境变量里的 ${TOKEN_REF} 优先。`
-          + `目录/周月线/复权/基本面接口需要 ${String(POINTS_NOTE.stockBasic)} 积分（日线 ${String(POINTS_NOTE.daily)} 积分可试用）。`,
-        en: `From the TuShare account page (interface TOKEN). Saving an empty value changes nothing; saved into the global store, while ${TOKEN_REF} in workspace .env or the environment takes precedence when reading.`
-          + ` Catalog/weekly/monthly/adjusted/fundamental endpoints need ${String(POINTS_NOTE.stockBasic)} points (daily works from ${String(POINTS_NOTE.daily)}).`,
-      },
     },
   ];
   const backend: ProviderConfigBackend = {

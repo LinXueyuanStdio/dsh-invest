@@ -75,9 +75,6 @@ function secretHint(field: ProviderConfigField, view: ProviderConfigView, t: Tra
       ? t('prefs.providers.secretSaved')
       : t('prefs.providers.secretSavedMasked', { masked });
   }
-  if (field.env !== undefined && field.env !== '') {
-    return t('prefs.providers.secretEnv', { env: field.env });
-  }
   return t('prefs.providers.secretMissing');
 }
 
@@ -474,7 +471,6 @@ export function ProviderSettings({ t, api, panels }: ProviderSettingsProps): Rea
           <span className="dsh-invest-provider-config-form-icon"><Plug size={14} aria-hidden="true" /></span>
           <span>
             <h4>{t('prefs.providers.addTitle')}</h4>
-            <p className="dsh-invest-dialog-hint">{t('prefs.providers.addHint')}</p>
           </span>
           <button
             type="button"
@@ -539,9 +535,6 @@ export function ProviderSettings({ t, api, panels }: ProviderSettingsProps): Rea
             />
           </>
         )}
-        <p className="dsh-invest-provider-config-foot">
-          <span>{t('prefs.providers.foot')}</span>
-        </p>
       </form>
 
       <div className="dsh-invest-provider-config-list-head">

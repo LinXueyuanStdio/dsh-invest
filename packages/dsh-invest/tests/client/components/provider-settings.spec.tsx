@@ -110,11 +110,11 @@ describe('ProviderSettings', () => {
     mounted = mount(createElement(ProviderSettings, { t, api: fake.api }));
     await flush(async () => { await Promise.resolve(); });
 
-    // 选择器默认选中第一项；secret 只给环境变量提示。
+    // 选择器默认选中第一项；secret 只给状态提示。
     const select = mounted.query('[data-testid="provider-config-id"]') as HTMLSelectElement;
     expect(select.value).toBe('demo');
     const secret = mounted.query('[data-testid="provider-config-form-apiKey"]') as HTMLInputElement;
-    expect(secret.placeholder).toBe(DICT_ZH['prefs.providers.secretEnv'].replace('{env}', 'DEMO_API_KEY'));
+    expect(secret.placeholder).toBe(DICT_ZH['prefs.providers.secretMissing']);
 
     await flush(() => {
       typeInto(secret, 'super-secret-value');

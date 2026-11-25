@@ -766,10 +766,9 @@ function statusLine(
   kit: { t: (key: string, params?: Record<string, string | number>) => string },
 ): ReactElement {
   const masked = Object.values(entry.secrets).find((secret) => secret.configured)?.masked;
-  const env = entry.fields.find((field) => field.kind === 'secret' && field.env !== undefined)?.env;
   const text = entry.configured
     ? masked === undefined ? kit.t('providerPage.configured') : kit.t('providerPage.configuredMasked', { masked })
-    : env === undefined ? kit.t('providerPage.notConfigured') : kit.t('providerPage.envFallback', { env });
+    : kit.t('providerPage.notConfigured');
   return createElement('p', {
     className: 'dsh-invest-provider-config-note',
     'data-state': entry.configured ? 'configured' : 'missing',
