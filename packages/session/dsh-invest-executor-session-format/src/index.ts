@@ -8,3 +8,4 @@ export * from './payloads.ts';
 export * from './payloads-clock.ts';
 export * from './payloads-market.ts';
 export * from './dispatch.ts';
+export * from './v2/dispatch.ts';
