@@ -345,9 +345,10 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
     },
     async dispose() {
       // 先冻结新 open：清空 handles 之后 service.open 仍可能把会话重新加载回来，
-      // 所以用 opening 里的在途任务一起等；重挂时最怕旧实例还握着 session.lock。
-      const ids = new Set([...handles.keys(), ...composes.keys(), ...opening.keys()]);
+      // 所以用 opening/stopping 里的在途任务一起等；重挂时最怕旧实例还握着 session.lock。
+      const ids = new Set([...handles.keys(), ...composes.keys(), ...opening.keys(), ...stopping.keys()]);
       await Promise.allSettled([...opening.values()]);
+      await Promise.allSettled([...stopping.values()]);
       await Promise.allSettled([...ids].map(async (id) => {
         await service.close(id).catch(() => undefined);
         await composes.get(id)?.close().catch(() => undefined);
@@ -355,6 +356,7 @@ export function createExecutorSessionService(options: ExecutorSessionServiceOpti
       }));
       handles.clear();
       opening.clear();
+      stopping.clear();
       inspected.clear();
     },
     activeIds() {

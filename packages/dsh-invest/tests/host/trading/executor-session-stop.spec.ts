@@ -40,7 +40,7 @@ function tracingPersistence(log: string[]): ExecutorSessionPersistence {
   };
 }
 
-function rig(log: string[]) {
+function rig(log: string[], override?: ExecutorSessionRuntime) {
   const persistence = tracingPersistence(log);
   const registry = new ExecutorRegistry();
   const host = registerExecutionFactories({
@@ -48,7 +48,7 @@ function rig(log: string[]) {
     factories: [legacyFactory()],
     rules: [{ pluginId: 'binance', marketType: 'usdm', kind: 'perp' }],
   });
-  const runtime: ExecutorSessionRuntime = {
+  const runtime: ExecutorSessionRuntime = override ?? {
     async created() {},
     async opened() {},
     onBar() { return false; },
@@ -161,6 +161,40 @@ it('serializes concurrent stops so only the first wins', async () => {
   expect(first).toBe(true);
   expect(second).toBe(false);
   expect(log.filter((entry) => entry === 'append:session/stopped')).toHaveLength(1);
+  const events = await persistence.read('es_1');
+  expect(events.at(-1)?.type).toBe('session/stopped');
+});
+
+it('dispose awaits an in-flight stop instead of closing under it', async () => {
+  const log: string[] = [];
+  let openGate = (): void => {};
+  const gate = new Promise<void>((resolve) => { openGate = resolve; });
+  let releases = 0;
+  const gated: ExecutorSessionRuntime = {
+    async created() {},
+    async opened() {},
+    onBar() { return false; },
+    wake() { return false; },
+    async release(id) {
+      releases += 1;
+      // 只拦住 stop 的那次 release，让 dispose 在 stop 还没落盘时启动。
+      if (releases === 1) await gate;
+      log.push(`release:${id}`);
+    },
+    size: 0,
+    clockOf: () => undefined,
+    loopOf: () => undefined,
+  };
+  const { service, persistence } = rig(log, gated);
+  await service.create(headerOf());
+
+  const stopped = service.stop('es_1');
+  const disposed = service.dispose();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  openGate();
+
+  await expect(Promise.all([stopped, disposed])).resolves.toEqual([true, undefined]);
+  expect(service.size).toBe(0);
   const events = await persistence.read('es_1');
   expect(events.at(-1)?.type).toBe('session/stopped');
 });
