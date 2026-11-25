@@ -96,7 +96,12 @@ export interface DetailService {
 interface CacheEntry {
   readonly at: number;
   readonly value: DetailResponse<unknown>;
+  /** 覆盖该 section 的缺省 TTL；休市盘口用更长的一个。 */
+  readonly ttl?: number;
 }
+
+/** 休市盘口不再变化；缓存 5 分钟，避免 3s 轮询继续打上游。 */
+const CLOSED_TTL_MS = 5 * 60_000;
 
 /** section 的中文/英文名。 */
 const SECTION_TEXT: Readonly<Record<DetailSection, { zh: string; en: string }>> = {
@@ -237,6 +242,18 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
   const cache: Lru<string, CacheEntry> = createLru({ capacity: CACHE_ENTRIES });
   const flights = new Map<string, Promise<DetailResponse<unknown>>>();
 
+  /** 休市的 depth 结果（含 `marketClosed`）缓存更久。 */
+  const remember = (section: DetailSection, key: string, response: DetailResponse<unknown>): void => {
+    const closed = section === 'depth'
+      && response.ok === true
+      && (response.data as { readonly marketClosed?: boolean }).marketClosed === true;
+    cache.set(key, {
+      at: now(),
+      value: response,
+      ...(closed ? { ttl: CLOSED_TTL_MS } : {}),
+    });
+  };
+
   const read = async (
     section: DetailSection,
     query: DetailQuery,
@@ -248,7 +265,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
     // 否则 A 工作区凭据取到的结果会被 B 工作区复用。
     const cacheKey = `${key}\u0002${deps.registry.signature()}\u0003${workspaceKeyOf(hints)}`;
     const cached = cache.get(cacheKey);
-    if (cached !== undefined && now() - cached.at < TTL_MS[section]) return cached.value;
+    if (cached !== undefined && now() - cached.at < (cached.ttl ?? TTL_MS[section])) return cached.value;
 
     // 成功结果按 section/标的共享；单飞按工作区分开，避免 A 工作区的出站端口
     // 被 B 工作区的并发读复用。
@@ -378,7 +395,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
             ...(result.stale === true ? { stale: true } : {}),
             data: result.data,
           };
-          cache.set(cacheKey, { at: now(), value: response });
+          remember(section, cacheKey, response);
           return response;
         }
 
@@ -406,7 +423,7 @@ export function createDetailService(deps: DetailServiceDeps): DetailService {
           fetchedAt: now(),
           data: mergeProfiles(merged),
         };
-        cache.set(cacheKey, { at: now(), value: response });
+        remember(section, cacheKey, response);
         return response;
       }
       return remembered ?? lastNotCovered ?? notCovered(section, query.locale);

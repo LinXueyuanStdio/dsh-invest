@@ -115,6 +115,11 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   let explicitTemplate: string | undefined;
   let appliedTemplate: string | undefined;
   let chartPort: DetailChartPort | undefined;
+  /** 最近一次 depth 明确说休市；休市期间不再轮询，切标的/手动刷新才重试。 */
+  let depthClosed = false;
+  /** 有 mux 时 depth 走 market 的 orderbook；没有时退回 detail depth。 */
+  let bookOff: (() => void) | undefined;
+  let bookAvailable = false;
   let self: InstrumentDetailController;
   const market = deps.market ?? EMPTY_MARKET;
   const chrome = {
@@ -163,9 +168,9 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
     if (!visible) return [];
     const active = sectionOfTab(snapshot.tab);
     const wanted = new Set<DetailSection>();
-    // summary depth 总是要有；active tab 是 depth 时共用同一份。
-    wanted.add('depth');
-    if (active !== undefined) wanted.add(active);
+    // summary depth 总是要有；休市后不再订阅（最后一次快照已经留在 state 里）。
+    if (!depthClosed && !bookAvailable) wanted.add('depth');
+    if (active !== undefined && !(active === 'depth' && (depthClosed || bookAvailable))) wanted.add(active);
     return [...wanted];
   };
 
@@ -174,6 +179,9 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       try { off(); } catch { /* 连接已断:退订尽力而为 */ }
     }
     subs.clear();
+    bookOff?.();
+    bookOff = undefined;
+    bookAvailable = false;
   };
 
   const abortAll = (): void => {
@@ -196,9 +204,21 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
         : {}),
     });
     if (section === 'depth') {
-      const name = (response.data as DepthSnapshot).name;
+      const depth = response.data as DepthSnapshot;
+      const name = depth.name;
       if (name !== undefined && name !== snapshot.target.name) {
         commit({ target: { ...snapshot.target, name } });
+      }
+      if (depth.marketClosed === true) {
+        depthClosed = true;
+        bookOff?.();
+        bookOff = undefined;
+        bookAvailable = false;
+        const off = subs.get('depth');
+        if (off !== undefined) {
+          subs.delete('depth');
+          try { off(); } catch { /* 连接已断 */ }
+        }
       }
     } else if (section === 'profile') {
       const title = (response.data as ProfileDocument).title;
@@ -255,6 +275,40 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
   };
 
   const syncSubscriptions = (): void => {
+    const { venue, ticker } = parseDetailSymbol(snapshot.target.instrumentId);
+    const book = market.book;
+    if (book !== undefined && visible && !depthClosed && venue !== '' && ticker !== '') {
+      if (bookOff === undefined) {
+        try {
+          const off = book({ venue, ticker }, (snapshotData) => {
+            if (disposed || !isVisible()) return;
+            const response: DetailResponse<DepthSnapshot> = {
+              ok: true,
+              section: 'depth',
+              source: { id: venue, label: { zh: venue, en: venue } },
+              asOf: snapshotData.asOf ?? now(),
+              fetchedAt: now(),
+              ...(snapshotData.stale === true ? { stale: true } : {}),
+              data: snapshotData,
+            };
+            applySuccess('depth', response);
+          }, (code, message) => {
+            if (disposed || !isVisible()) return;
+            applyFailure('depth', code, message, true);
+          });
+          if (off !== undefined) {
+            bookOff = off;
+            bookAvailable = true;
+          }
+        } catch {
+          // 端口不可用时退回 detail depth。
+        }
+      }
+    } else if (bookOff !== undefined) {
+      bookOff();
+      bookOff = undefined;
+      bookAvailable = false;
+    }
     const wanted = new Set(desiredSections());
     for (const [section, off] of [...subs.entries()]) {
       if (wanted.has(section)) continue;
@@ -262,7 +316,6 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       subs.delete(section);
     }
     if (deps.stream === undefined) return;
-    const { venue, ticker } = parseDetailSymbol(snapshot.target.instrumentId);
     if (venue === '' || ticker === '') return;
     for (const section of wanted) {
       if (subs.has(section)) continue;
@@ -284,10 +337,10 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
 
   const ensureData = (): void => {
     if (disposed || !visible || snapshot.template.status !== 'ready') return;
-    const active = sectionOfTab(snapshot.tab);
-    if (due('depth')) void loadSection('depth', true);
-    if (active !== undefined && active !== 'depth' && due(active)) void loadSection(active);
     syncSubscriptions();
+    const active = sectionOfTab(snapshot.tab);
+    if (!bookAvailable && !depthClosed && due('depth')) void loadSection('depth', true);
+    if (active !== undefined && active !== 'depth' && due(active)) void loadSection(active);
   };
 
   const tabViewOf = (tab: DetailTabContribution): DetailTabView => ({
@@ -481,6 +534,10 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       abortAll();
       unsubscribeAll();
       const previousTab = snapshot.tab;
+      depthClosed = false;
+      bookOff?.();
+      bookOff = undefined;
+      bookAvailable = false;
       commit({
         target: next,
         symbols: symbols ?? [],
@@ -546,10 +603,16 @@ export function createInstrumentDetailController(deps: InstrumentDetailControlle
       if (disposed) return;
       const targetTab = tabId === undefined ? snapshot.tab : tabId;
       const section = sectionOfTab(targetTab);
+      if (section === 'depth') {
+        depthClosed = false;
+        bookOff?.();
+        bookOff = undefined;
+        bookAvailable = false;
+      }
       if (section !== undefined) {
         flights.get(section)?.abort();
         flights.delete(section);
-        if (visible) void loadSection(section);
+        if (visible && !(section === 'depth' && market.book !== undefined)) void loadSection(section);
       }
       if (section !== 'depth') {
         flights.get('depth')?.abort();

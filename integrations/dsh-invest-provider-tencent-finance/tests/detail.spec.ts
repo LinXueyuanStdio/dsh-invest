@@ -164,6 +164,20 @@ describe('tencent depth provider', () => {
     expect(result.data.stale).toBe(true);
   });
 
+  test('收盘后标 marketClosed，不标 stale', async () => {
+    const fetchJson = vi.fn(async () => ({ status: 200, body: fqklineBody('sh600519', quote()) })) as unknown as DetailFetchJson;
+    const afterClose = Date.parse('2026-11-05T16:00:00+08:00');
+    const result = await tencentDetailProvider().depth!(
+      { venue: 'tencent', ticker: '600519', locale: 'zh' },
+      ports(fetchJson, afterClose),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.marketClosed).toBe(true);
+    expect(result.data.stale).toBeUndefined();
+    expect(result.stale).toBeUndefined();
+  });
+
   test('accepts 只认沪深 A 股', () => {
     const provider = tencentDetailProvider();
     expect(provider.accepts({ venue: 'tencent', ticker: '600519' })).toBe(true);

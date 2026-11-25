@@ -12,6 +12,7 @@ import type { MarketApi } from '../../shared/chart-contributions/types.ts';
 import { timeframeOfVela } from '../../shared/invest/timeframe.ts';
 import type { ContractSpec, MarketFamily } from '../../shared/invest/identity.ts';
 import { sharedMarketStream } from '../chart/market-stream.ts';
+import { muxMarketPort } from '../mux/port.ts';
 import { marketIdentityOfKey } from '../chart/venue-market.ts';
 import { detailProviderOf, loadDetailBars } from '../detail-bars.ts';
 
@@ -51,6 +52,18 @@ export function createDetailMarketApi(): MarketApi {
     },
     async capabilities() {
       return { enumerate: false, stream: true, symbolInfo: false };
+    },
+    book(query, onBook, onError) {
+      // 没有 mux 端口时不接管：调用方退回 detail depth，旧宿主仍可用。
+      if (muxMarketPort() === undefined) return undefined;
+      const market = marketOfTicker(query.ticker);
+      return sharedMarketStream().subscribeBook({
+        venue: query.venue,
+        ticker: market.ticker,
+        ...(query.session === undefined ? {} : { session: query.session }),
+        ...(market.family === undefined ? {} : { family: market.family }),
+        ...(market.contract === undefined ? {} : { contract: market.contract }),
+      }, onBook, onError);
     },
     subscribe({ venue, ticker, timeframe }, onBar) {
       const market = marketOfTicker(ticker);

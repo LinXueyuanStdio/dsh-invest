@@ -31,6 +31,8 @@ export interface DepthStreamOptions {
   read(spec: StreamSpec): Promise<DepthSnapshot | undefined>;
   /** 轮询间隔；缺省 3 秒（与旧 `/detail/ws` 的 depth 一致）。 */
   readonly intervalMs?: number;
+  /** 休市后的轮询间隔；缺省 5 分钟。 */
+  readonly closedIntervalMs?: number;
   /** 定时器注入；Hub 用同一个 `setTimeout` 包装，测试用假时钟。 */
   readonly schedule?: (fn: () => void, ms: number) => () => void;
   readonly warn?: (message: string) => void;
@@ -44,6 +46,8 @@ interface Control {
   cancel?: () => void;
   live?: DetailLive;
   warned: boolean;
+  /** 最近一帧明确说休市；下一拍用更长的间隔。 */
+  closed?: boolean;
 }
 
 /**
@@ -57,6 +61,7 @@ interface Control {
  */
 export function createDepthStreamFacet(options: DepthStreamOptions): StreamFacet {
   const intervalMs = options.intervalMs ?? 3_000;
+  const closedIntervalMs = options.closedIntervalMs ?? 5 * 60_000;
   const schedule = options.schedule ?? ((fn, ms) => {
     const timer = setTimeout(fn, ms);
     return () => { clearTimeout(timer); };
@@ -128,6 +133,7 @@ export function createDepthStreamFacet(options: DepthStreamOptions): StreamFacet
             setState(control, 'retrying');
           } else {
             control.warned = false;
+            control.closed = snapshot.marketClosed === true;
             push({ kind: 'frame', key: control.spec.key, payload: snapshot });
             setState(control, 'live');
           }
@@ -139,7 +145,7 @@ export function createDepthStreamFacet(options: DepthStreamOptions): StreamFacet
           control.cancel = schedule(() => {
             control.cancel = undefined;
             poll(control);
-          }, intervalMs);
+          }, control.closed === true ? closedIntervalMs : intervalMs);
         });
       };
 

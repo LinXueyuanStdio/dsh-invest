@@ -30,6 +30,23 @@ async function nextFrame(iterator: AsyncIterator<unknown>, timeoutMs = 200): Pro
 }
 
 describe('createDepthStreamFacet', () => {
+  it('休市后的下一拍改用长间隔，不再 3 秒一次', async () => {
+    const delays: number[] = [];
+    const timers: Array<() => void> = [];
+    const facet = createDepthStreamFacet({
+      accepts: () => true,
+      live: async () => undefined,
+      read: async () => ({ ...snapshot(100), marketClosed: true }),
+      schedule: (fn, ms) => { timers.push(fn); delays.push(ms); return () => {}; },
+    });
+    const driver = await facet.connect(init([spec()]));
+    const iterator = driver.frames[Symbol.asyncIterator]();
+    expect(await nextFrame(iterator)).toMatchObject({ kind: 'frame', payload: { marketClosed: true } });
+    expect(await nextFrame(iterator)).toEqual({ kind: 'status', state: 'live' });
+    expect(delays).toEqual([5 * 60_000]);
+    await driver.close();
+  });
+
   it('没有原生推送时按间隔读快照，并先发 live 状态', async () => {
     const reads: string[] = [];
     const timers: Array<() => void> = [];
