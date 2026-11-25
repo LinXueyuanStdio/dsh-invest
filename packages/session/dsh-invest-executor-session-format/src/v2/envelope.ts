@@ -29,17 +29,18 @@ function isPlain(value: unknown): value is Record<string, unknown> {
 
 function parseRefs(value: unknown): Readonly<Record<string, string | number>> {
   if (!isPlain(value)) invalid('refs must be a plain object');
-  const refs: Record<string, string | number> = {};
+  const entries: Array<[string, string | number]> = [];
   for (const [key, entry] of Object.entries(value)) {
     if (typeof entry === 'string') {
-      refs[key] = entry;
+      entries.push([key, entry]);
     } else if (typeof entry === 'number' && Number.isFinite(entry)) {
-      refs[key] = entry;
+      entries.push([key, entry]);
     } else {
       invalid(`refs.${key} must be a string or number`);
     }
   }
-  return Object.freeze(refs);
+  // Object.fromEntries 用 CreateDataProperty，__proto__ 这类 ref 名不会被原型 setter 吞掉。
+  return Object.freeze(Object.fromEntries(entries));
 }
 
 /** 解析并冻结一条 v2 事件信封；v1 信封按 invalid-envelope 拒绝。 */

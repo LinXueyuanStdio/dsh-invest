@@ -18,8 +18,7 @@ export interface ComposedAccountV2 {
 export interface SessionStrategyRefV2 {
   readonly strategyId: string;
   readonly revision: number;
-  /** 缺省表示该 revision 未带脚本摘要；有值时必须非空。 */
-  readonly digest?: string;
+  readonly digest: string;
 }
 
 export interface SessionPolicyV2 {
@@ -52,10 +51,10 @@ const HEADER_OPTIONAL_KEYS = ['strategy'] as const;
 const ACCOUNT_KEYS = [
   'executorId', 'pluginId', 'kind', 'mode', 'venue', 'accountId', 'accountRef', 'instruments',
 ] as const;
-const STRATEGY_KEYS = ['strategyId', 'revision'] as const;
-const STRATEGY_OPTIONAL_KEYS = ['digest'] as const;
+const STRATEGY_KEYS = ['strategyId', 'revision', 'digest'] as const;
 const POLICY_KEYS = ['version', 'value'] as const;
 const CONTROL = /[\u0000-\u001f]/;
+const SECRET_KEY = /secret|token|api[_-]?key|password|passphrase|private[_-]?key|credential|authorization|cookie/i;
 
 function invalid(detail: string): never {
   throw new SessionFormatError('invalid-header', detail);
@@ -109,6 +108,18 @@ function assertUnique(values: readonly string[], label: string, kind: string): v
   }
 }
 
+function scanSecrets(value: unknown, path: string): void {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => { scanSecrets(item, `${path}[${String(index)}]`); });
+    return;
+  }
+  if (!isPlain(value)) return;
+  for (const [key, item] of Object.entries(value)) {
+    if (SECRET_KEY.test(key)) throw new SessionFormatError('secret-field', `${path}.${key}`);
+    scanSecrets(item, `${path}.${key}`);
+  }
+}
+
 function parseAccount(value: unknown, index: number): ComposedAccountV2 {
   const label = `accounts[${String(index)}]`;
   if (!isPlain(value)) invalid(`${label} must be a plain object`);
@@ -118,7 +129,6 @@ function parseAccount(value: unknown, index: number): ComposedAccountV2 {
     invalid(`${label}.mode must be paper, live, testnet or backtest`);
   }
   const instruments = stringArray(value['instruments'], `${label}.instruments`);
-  if (instruments.length === 0) invalid(`${label}.instruments must not be empty`);
   assertUnique(instruments, `${label}.instruments`, 'instrument');
   return Object.freeze({
     executorId: stringField(value['executorId'], `${label}.executorId`),
@@ -134,19 +144,17 @@ function parseAccount(value: unknown, index: number): ComposedAccountV2 {
 
 function parseStrategy(value: unknown): SessionStrategyRefV2 {
   if (!isPlain(value)) invalid('strategy must be a plain object');
-  assertKeys(value, STRATEGY_KEYS, STRATEGY_OPTIONAL_KEYS, 'strategy');
-  const revision = integerField(value['revision'], 'strategy.revision', 0);
-  const digest = value['digest'];
+  assertKeys(value, STRATEGY_KEYS, [], 'strategy');
   return Object.freeze({
     strategyId: stringField(value['strategyId'], 'strategy.strategyId'),
-    revision,
-    ...(digest === undefined ? {} : { digest: stringField(digest, 'strategy.digest') }),
+    revision: integerField(value['revision'], 'strategy.revision', 0),
+    digest: stringField(value['digest'], 'strategy.digest'),
   });
 }
 
 function parsePolicies(value: unknown): Readonly<Record<string, SessionPolicyV2>> {
   if (!isPlain(value)) invalid('policies must be a plain object');
-  const policies: Record<string, SessionPolicyV2> = {};
+  const entries: Array<[string, SessionPolicyV2]> = [];
   for (const [rawName, entry] of Object.entries(value)) {
     const name = stringField(rawName, 'policies key', 200);
     const label = `policies.${name}`;
@@ -155,17 +163,19 @@ function parsePolicies(value: unknown): Readonly<Record<string, SessionPolicyV2>
     const version = integerField(entry['version'], `${label}.version`, 1);
     const policyValue = entry['value'];
     assertLosslessJson(policyValue, 'invalid-header', `$.${label}.value`);
-    policies[name] = Object.freeze({
+    entries.push([name, Object.freeze({
       version,
       value: Object.freeze(cloneLosslessJson(policyValue)),
-    });
+    })]);
   }
-  return Object.freeze(policies);
+  // Object.fromEntries 用 CreateDataProperty，名字为 __proto__ 的 policy 才不会被 setter 吞掉。
+  return Object.freeze(Object.fromEntries(entries));
 }
 
-/** v1 header 只读；v2 reader 遇到 v1 出生事实必须报 legacy-format，不能当 v2 解析。 */
+/** 判据是 v2 标记；只有没有 v2 标记的 v1 出生事实才报 legacy-format。 */
 function isLegacyHeader(value: Record<string, unknown>): boolean {
-  return value['type'] === 'executor-session' || (value['version'] === 1 && !('v' in value));
+  if (value['v'] === 2 || value['kind'] === 'header') return false;
+  return value['type'] === 'executor-session' || value['version'] === 1;
 }
 
 /** 解析并冻结一个 v2 header。 */
@@ -174,6 +184,8 @@ export function parseExecutorSessionHeaderV2(value: unknown): ExecutorSessionHea
   if (isLegacyHeader(value)) {
     throw new SessionFormatError('legacy-format', 'v1 executor-session header is read-only');
   }
+  // 与 v1 header 同序：secret 扫描先于未知键检查，避免 secret-field 被 invalid-header 掩盖。
+  scanSecrets(value, '$');
   assertKeys(value, HEADER_KEYS, HEADER_OPTIONAL_KEYS, 'header');
 
   if (value['v'] !== 2) invalid('v must be 2');
@@ -188,7 +200,6 @@ export function parseExecutorSessionHeaderV2(value: unknown): ExecutorSessionHea
   if (restore !== 'auto' && restore !== 'manual') invalid('restore must be auto or manual');
 
   const agents = stringArray(value['agents'], 'agents');
-  if (agents.length === 0) invalid('agents must not be empty');
   assertUnique(agents, 'agents', 'agent');
 
   const rawAccounts = value['accounts'];
@@ -203,7 +214,7 @@ export function parseExecutorSessionHeaderV2(value: unknown): ExecutorSessionHea
   const policies = parsePolicies(value['policies']);
   const generation = integerField(value['generation'], 'generation', 1);
 
-  return Object.freeze({
+  const parsed: ExecutorSessionHeaderV2 = {
     v: 2,
     kind: 'header',
     sessionId,
@@ -217,5 +228,8 @@ export function parseExecutorSessionHeaderV2(value: unknown): ExecutorSessionHea
     ...(strategy === undefined ? {} : { strategy }),
     policies,
     generation,
-  });
+  };
+  // 组装后整份再校验一次：稀疏数组这类字段级校验看不出的输入在这里落网。
+  assertLosslessJson(parsed, 'invalid-header', '$');
+  return Object.freeze(parsed);
 }

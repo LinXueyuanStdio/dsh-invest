@@ -51,15 +51,13 @@ test('parses agents/accounts/policies', () => {
   expect(parsed.generation).toBe(1);
 });
 
-test('accepts manual restore and an optional strategy', () => {
+test('accepts manual restore and a full strategy ref', () => {
   const parsed = parseExecutorSessionHeaderV2(header({
     restore: 'manual',
     strategy: { strategyId: 'st_btc', revision: 0, digest: 'sha256:abc' },
   }));
   expect(parsed.restore).toBe('manual');
   expect(parsed.strategy).toEqual({ strategyId: 'st_btc', revision: 0, digest: 'sha256:abc' });
-  const bare = parseExecutorSessionHeaderV2(header({ strategy: { strategyId: 'st', revision: 0 } }));
-  expect(bare.strategy).toEqual({ strategyId: 'st', revision: 0 });
 });
 
 test('rejects a v1 header as legacy-format', () => {
@@ -70,6 +68,12 @@ test('rejects a v1 header as legacy-format', () => {
     type: 'executor-session', version: 1, executorSessionId: 'exs_1', createdAt: 1,
   } as never)).toThrow('legacy-format');
   expect(codeOf({ type: 'executor-session', version: 1 })).toBe('legacy-format');
+  expect(codeOf({ version: 1 })).toBe('legacy-format');
+});
+
+test('a v2 marker wins over a stray v1 discriminator', () => {
+  expect(() => parseExecutorSessionHeaderV2(header({ type: 'executor-session' }))).toThrow('invalid-header');
+  expect(codeOf(header({ type: 'executor-session' }))).toBe('invalid-header');
 });
 
 test('requires a v2 header with seq 0 and an exact key set', () => {
@@ -97,8 +101,8 @@ test('requires non-empty identity fields', () => {
   expect(() => parseExecutorSessionHeaderV2(header({ generation: 1.5 }))).toThrow('generation');
 });
 
-test('requires non-empty unique agents', () => {
-  expect(() => parseExecutorSessionHeaderV2(header({ agents: [] }))).toThrow('agents');
+test('allows empty agents but rejects non-strings and duplicates', () => {
+  expect(parseExecutorSessionHeaderV2(header({ agents: [] })).agents).toEqual([]);
   expect(() => parseExecutorSessionHeaderV2(header({ agents: 's1' }))).toThrow('agents');
   expect(() => parseExecutorSessionHeaderV2(header({ agents: ['s1', 's1'] }))).toThrow('duplicate');
   expect(() => parseExecutorSessionHeaderV2(header({ agents: [''] }))).toThrow('agents');
@@ -118,11 +122,14 @@ test('requires unique executorId and accountId across accounts', () => {
   expect(parseExecutorSessionHeaderV2(header({ accounts: [account(), second] })).accounts).toHaveLength(2);
 });
 
-test('validates composed accounts', () => {
+test('validates composed accounts but leaves cardinality to session creation', () => {
+  expect(parseExecutorSessionHeaderV2(header({ accounts: [] })).accounts).toEqual([]);
+  expect(parseExecutorSessionHeaderV2(header({
+    accounts: [account({ instruments: [] })],
+  })).accounts[0]?.instruments).toEqual([]);
   expect(() => parseExecutorSessionHeaderV2(header({ accounts: {} }))).toThrow('accounts');
   expect(() => parseExecutorSessionHeaderV2(header({ accounts: [{ ...account(), mode: 'real' }] }))).toThrow('mode');
   expect(() => parseExecutorSessionHeaderV2(header({ accounts: [{ ...account(), extra: 1 }] }))).toThrow('unknown');
-  expect(() => parseExecutorSessionHeaderV2(header({ accounts: [account({ instruments: [] })] }))).toThrow('instruments');
   expect(() => parseExecutorSessionHeaderV2(header({ accounts: [account({ instruments: 'BTCUSDT' })] }))).toThrow('instruments');
   expect(() => parseExecutorSessionHeaderV2(header({
     accounts: [account({ instruments: ['BTCUSDT', 'BTCUSDT'] })],
@@ -143,11 +150,26 @@ test('validates policy versions and JSON values', () => {
   expect(parseExecutorSessionHeaderV2(header({ policies: { risk: { version: 2, value: { max: 1 } } } })).policies['risk']?.version).toBe(2);
 });
 
-test('validates the optional strategy', () => {
+test('rejects secret-named keys inside policies and values', () => {
+  expect(() => parseExecutorSessionHeaderV2(header({
+    policies: { risk: { version: 1, value: { apiKey: 'x' } } },
+  }))).toThrow('secret-field');
+  expect(() => parseExecutorSessionHeaderV2(header({
+    policies: { risk: { version: 1, value: { nested: { authorization: 'Bearer x' } } } },
+  }))).toThrow('secret-field');
+  expect(() => parseExecutorSessionHeaderV2(header({
+    policies: { credentials: { version: 1, value: {} } },
+  }))).toThrow('secret-field');
+  expect(() => parseExecutorSessionHeaderV2(header({ token: 'x' }))).toThrow('secret-field');
+  expect(codeOf(header({ policies: { risk: { version: 1, value: { password: 'x' } } } }))).toBe('secret-field');
+});
+
+test('validates a required strategy ref', () => {
   expect(() => parseExecutorSessionHeaderV2(header({ strategy: null }))).toThrow('strategy');
-  expect(() => parseExecutorSessionHeaderV2(header({ strategy: { revision: 0 } }))).toThrow('strategyId');
-  expect(() => parseExecutorSessionHeaderV2(header({ strategy: { strategyId: 'st', revision: -1 } }))).toThrow('revision');
-  expect(() => parseExecutorSessionHeaderV2(header({ strategy: { strategyId: 'st', revision: 0.5 } }))).toThrow('revision');
+  expect(() => parseExecutorSessionHeaderV2(header({ strategy: { revision: 0, digest: 'sha256:x' } }))).toThrow('strategyId');
+  expect(() => parseExecutorSessionHeaderV2(header({ strategy: { strategyId: 'st', revision: -1, digest: 'sha256:x' } }))).toThrow('revision');
+  expect(() => parseExecutorSessionHeaderV2(header({ strategy: { strategyId: 'st', revision: 0.5, digest: 'sha256:x' } }))).toThrow('revision');
+  expect(() => parseExecutorSessionHeaderV2(header({ strategy: { strategyId: 'st', revision: 0 } }))).toThrow('digest');
   expect(() => parseExecutorSessionHeaderV2(header({ strategy: { strategyId: 'st', revision: 0, digest: '' } }))).toThrow('digest');
   expect(() => parseExecutorSessionHeaderV2(header({
     strategy: { strategyId: 'st', revision: 0, digest: 'sha256:x', extra: 1 },
@@ -157,9 +179,25 @@ test('validates the optional strategy', () => {
   })).strategy?.revision).toBe(3);
 });
 
+test('rejects arrays that cannot survive a JSON round-trip', () => {
+  const sparse = ['s1', 's2'];
+  sparse.length = 3;
+  expect(() => parseExecutorSessionHeaderV2(header({ agents: sparse }))).toThrow('invalid-header');
+  expect(() => parseExecutorSessionHeaderV2(header({ accounts: [account({ instruments: sparse })] }))).toThrow('invalid-header');
+});
+
+test('keeps a literal __proto__ policy without polluting the prototype', () => {
+  const policies = JSON.parse(
+    '{"risk":{"version":1,"value":{}},"__proto__":{"version":1,"value":{}}}',
+  ) as Record<string, unknown>;
+  const parsed = parseExecutorSessionHeaderV2(header({ policies }));
+  expect(Object.getPrototypeOf(parsed.policies)).toBe(Object.prototype);
+  expect(Object.prototype.hasOwnProperty.call(parsed.policies, '__proto__')).toBe(true);
+});
+
 test('reports invalid-header on .code', () => {
   expect(codeOf(header({ seq: 1 }))).toBe('invalid-header');
-  expect(codeOf(header({ agents: [] }))).toBe('invalid-header');
+  expect(codeOf(header({ agents: 's1' }))).toBe('invalid-header');
 });
 
 test('freezes the result and detaches it from the input', () => {
