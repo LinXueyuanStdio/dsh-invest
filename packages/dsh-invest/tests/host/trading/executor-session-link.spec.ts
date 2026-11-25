@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { ExecutorRegistry } from 'dsh-invest-executor';
 import type { ExecutorSessionApi } from 'dsh-invest-executor-api';
-import { createMemoryExecutorSessionPersistence } from 'dsh-invest-executor-session-persistence';
+import { createMemoryExecutorSessionPersistence, type ExecutorSessionPersistence, type ExecutorSessionWriter } from 'dsh-invest-executor-session-persistence';
 import { projectLink } from 'dsh-invest-executor-session-projection';
 import { createExecutorSessionService } from '../../../src/host/trading/executor-session-service.ts';
 import { createExecutorRouteHandler } from '../../../src/host/trading/executor-api-host.ts';
@@ -9,6 +9,31 @@ import type { ExecutorSessionRuntime } from '../../../src/host/trading/executor-
 import { headerOf, legacyFactory, TRADING_ACCOUNT } from './helpers/executor-session.ts';
 
 type EventOf = Parameters<typeof projectLink>[0][number];
+
+/** 把指定事件的 append 卡住，用来测 stop 与 link 的先后顺序。 */
+function gatedPersistence(hold: (event: EventOf) => boolean) {
+  const inner = createMemoryExecutorSessionPersistence();
+  let openGate: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { openGate = resolve; });
+  let enter: () => void = () => undefined;
+  const entered = new Promise<void>((resolve) => { enter = resolve; });
+  const wrap = (writer: ExecutorSessionWriter): ExecutorSessionWriter => ({
+    ...writer,
+    async append(events) {
+      if (events.some(hold)) {
+        enter();
+        await gate;
+      }
+      return writer.append(events);
+    },
+  });
+  const persistence: ExecutorSessionPersistence = {
+    ...inner,
+    async create(header) { return wrap(await inner.create(header)); },
+    async open(executorSessionId) { return wrap(await inner.open(executorSessionId)); },
+  };
+  return { persistence, entered, release: () => openGate() };
+}
 
 function fakeRuntime(): ExecutorSessionRuntime {
   return {
@@ -106,31 +131,62 @@ it('closes open links before session/stopped', async () => {
   await service.close('es_1');
 });
 
-it('re-checks the terminal state after opening, so a concurrent stop wins', async () => {
-  let onOpened: (() => Promise<void>) | undefined;
+it('serializes link behind a stop whose stopped write is still pending', async () => {
+  const gated = gatedPersistence((event) => event.type === 'session/stopped');
   const service = createExecutorSessionService({
-    persistence: createMemoryExecutorSessionPersistence(),
+    persistence: gated.persistence,
     registry: new ExecutorRegistry(),
     market: { observe: async () => [] },
     openExecution: () => ({ trading: legacyFactory().create({} as never), tradingAccount: TRADING_ACCOUNT }),
-    createRuntime: () => ({
-      ...fakeRuntime(),
-      async opened() { const hook = onOpened; onOpened = undefined; await hook?.(); },
-    }),
+    createRuntime: () => fakeRuntime(),
     now: () => 1,
   });
   await service.create(headerOf(), { agentSessionId: 's1' });
-  await service.close('es_1');
-  // 第一次读发生在 open 之前；open 期间 stop 让会话进入终态，写操作必须被拒。
-  onOpened = async () => { await service.stop('es_1'); };
-  expect(await service.link('es_1', 's2')).toBe(false);
-  expect(await service.listAgents('es_1')).toEqual([]);
+  const stopping = service.stop('es_1');
+  // session/stopped 已排到 writer，但还没落盘：此时 link 必须让路。
+  await gated.entered;
+  const linked = await service.link('es_1', 's2');
+  gated.release();
+  expect(await stopping).toBe(true);
+  expect(linked).toBe(false);
 
   const handle = (await service.open('es_1'))!;
   const events: EventOf[] = [];
   for await (const event of handle.events()) events.push(event);
   expect(events.slice(-2).map((event) => event.type)).toEqual(['link/unlinked', 'session/stopped']);
+  expect(events.at(-2)).toMatchObject({ data: { reason: 'stopped' } });
+  expect(projectLink(events).links.map((link) => link.status)).toEqual(['unlinked']);
   expect(events.filter((event) => event.type === 'link/agent' && (event.data as { sessionId?: string }).sessionId === 's2')).toEqual([]);
+  expect(await service.listAgents('es_1')).toEqual([]);
+  await service.close('es_1');
+});
+
+it('lets an in-flight link finish before stop closes the links', async () => {
+  const gated = gatedPersistence((event) => event.type === 'link/agent' && (event.data as { sessionId?: string }).sessionId === 's2');
+  const service = createExecutorSessionService({
+    persistence: gated.persistence,
+    registry: new ExecutorRegistry(),
+    market: { observe: async () => [] },
+    openExecution: () => ({ trading: legacyFactory().create({} as never), tradingAccount: TRADING_ACCOUNT }),
+    createRuntime: () => fakeRuntime(),
+    now: () => 1,
+  });
+  await service.create(headerOf(), { agentSessionId: 's1' });
+  const linking = service.link('es_1', 's2');
+  // link/agent 还卡在 writer 里；stop 必须等这条链结算，再读打开的 link。
+  await gated.entered;
+  const stopping = service.stop('es_1');
+  gated.release();
+  expect(await linking).toBe(true);
+  expect(await stopping).toBe(true);
+
+  const handle = (await service.open('es_1'))!;
+  const events: EventOf[] = [];
+  for await (const event of handle.events()) events.push(event);
+  expect(events.slice(-2).map((event) => event.type)).toEqual(['link/unlinked', 'session/stopped']);
+  expect(events.at(-2)).toMatchObject({ data: { reason: 'stopped' } });
+  expect(projectLink(events).links.map((link) => link.status)).toEqual(['unlinked', 'unlinked']);
+  expect(await service.listAgents('es_1')).toEqual([]);
   await service.close('es_1');
 });
 
