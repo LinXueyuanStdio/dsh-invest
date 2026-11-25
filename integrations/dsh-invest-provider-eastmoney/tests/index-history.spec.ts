@@ -75,4 +75,25 @@ describe('eastmoney index/board history', () => {
     // classifyError 只看消息，不依赖 HTTP 响应对象。
     expect(facet.classifyError!(new Error('东方财富 K 线返回 HTTP 429。'))).toBe('rate-limited');
   });
+
+  it('指数与板块声明 1m，且走 trends2', async () => {
+    expect(eastmoneyIndexHistoryFacet('index').caps.timeframes).toContain('1m');
+    expect(eastmoneyIndexHistoryFacet('board').caps.timeframes).toContain('1m');
+    const fake = fakePort({ rc: 0, data: { trends: ['2026-11-20 09:31,100,100,101,99,1000,2000,100'] } });
+    const base = query('000300');
+    const q: HistoryQuery = {
+      ...base,
+      series: { ...base.series, timeframe: '1m' },
+      from: Date.parse('2026-11-20T00:00:00Z'),
+      to: Date.parse('2026-11-20T08:00:00Z'),
+    };
+    const page = await eastmoneyIndexHistoryFacet('index').fetch(q, fake.port);
+    expect(fake.urls[0]).toContain('/api/qt/stock/trends2/get');
+    expect(page.bars).toHaveLength(1);
+    expect(page.bars[0]!.eventTime).toBe(Date.UTC(2026, 10, 20, 1, 31));
+  });
+
+  it('全球指数不声明 1m：没有可靠的时区映射', () => {
+    expect(eastmoneyIndexHistoryFacet('world').caps.timeframes).toEqual(['1d', '1w', '1M']);
+  });
 });
