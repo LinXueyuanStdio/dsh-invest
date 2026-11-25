@@ -54,7 +54,7 @@
 ## 进度
 
 - [x] 1 Yahoo
-- [ ] 2 东财补口
+- [x] 2 东财补口（主体由并发 agent 的 41fa93ba 落地，指数/板块 1m 由 e2196ce5 补上）
 - [ ] 3 Tushare 分钟
 - [ ] 4 Polygon
 - [ ] 5 Twelve Data
