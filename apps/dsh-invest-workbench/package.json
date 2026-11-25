@@ -84,6 +84,7 @@
     "dsh-invest-provider-viben": "workspace:^",
     "dsh-invest-provider-yahoo": "workspace:^",
     "dsh-invest-provider-polygon": "workspace:^",
+    "dsh-invest-provider-twelvedata": "workspace:^",
     "dsh-invest-watchlist": "workspace:^"
   }
 }

@@ -68,7 +68,7 @@ export const PROVIDER_GROUPS: readonly ProviderGroup[] = [
   { id: 'workbench', order: 70, titleKey: 'pluginGroup.workbench', descriptionKey: 'pluginGroup.workbenchDesc' },
 ];
 
-/** 22 个数据源。 */
+/** 23 个数据源。 */
 export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
   {
     package: 'dsh-invest-provider-tencent-finance',
@@ -172,6 +172,16 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
     summary: { zh: '美股分钟与日线 K 线；需 API Key，免费档 5 次/分钟。', en: 'US intraday and daily bars; API key required, free tier 5 req/min.' },
     coverage: { zh: '美股；1 / 5 / 15 / 30 / 60 分钟与日线（不复权）', en: 'US equities; 1/5/15/30/60-minute and daily bars (unadjusted)' },
     docs: `${REPO}/integrations/dsh-invest-provider-polygon`,
+  },
+  {
+    package: 'dsh-invest-provider-twelvedata',
+    title: { zh: 'Twelve Data 美股', en: 'Twelve Data US' },
+    group: 'global-equity',
+    order: 13,
+    chips: ['quote'],
+    summary: { zh: '美股分钟与日线 K 线；需 API Key，免费档 8 credits/分钟。', en: 'US intraday and daily bars; API key required, free tier 8 credits/min.' },
+    coverage: { zh: '美股；1 / 5 / 15 / 30 / 60 分钟与日线（不复权）', en: 'US equities; 1/5/15/30/60-minute and daily bars (unadjusted)' },
+    docs: `${REPO}/integrations/dsh-invest-provider-twelvedata`,
   },
   {
     package: 'dsh-invest-provider-fmp',
