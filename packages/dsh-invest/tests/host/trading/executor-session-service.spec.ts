@@ -77,6 +77,7 @@ it('links running sessions and refuses duplicate or terminated link/unlink', asy
   expect(await service.listAgents('es_1')).toEqual(['agent-1', 'agent-2']);
   expect(await service.unlink('es_1', 'agent-2')).toBe(true);
   expect(await service.stop('es_1')).toBe(true);
+  expect(await service.listAgents('es_1')).toEqual([]);
   expect(await service.unlink('es_1')).toBe(false);
   expect(await service.link('es_1', 'agent-3')).toBe(false);
   const handle = (await service.open('es_1'))!;
@@ -86,7 +87,9 @@ it('links running sessions and refuses duplicate or terminated link/unlink', asy
     ['link/agent', { sessionId: 'agent-1' }],
     ['link/agent', { sessionId: 'agent-2' }],
     ['link/unlinked', { sessionId: 'agent-2', reason: 'user' }],
+    ['link/unlinked', { reason: 'stopped' }],
   ]);
+  expect(events.at(-1)).toMatchObject({ type: 'session/stopped' });
   await service.close('es_1');
 });
 
