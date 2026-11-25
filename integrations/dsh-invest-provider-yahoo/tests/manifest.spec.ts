@@ -31,7 +31,7 @@ describe('yahooManifests', () => {
     for (const manifest of manifests) {
       expect(manifest.facets.history!.caps).toEqual({
         timeframes: ['1m', '5m', '15m', '30m', '60m', '1d'],
-        pageSize: 5000,
+        pageSize: 2000,
         adjust: ['none'],
       });
     }
@@ -46,6 +46,10 @@ describe('yahooManifests', () => {
       limit: 2,
     } as HistoryQuery, port);
     expect(page.bars).toHaveLength(2);
+  });
+
+  it('三个 venue 的展示名能区分市场', () => {
+    expect(yahooManifests().map((one) => one.display.zh)).toEqual(['Yahoo 美股', 'Yahoo 港股', 'Yahoo A 股']);
   });
 
   it('时钟按市场分派', () => {

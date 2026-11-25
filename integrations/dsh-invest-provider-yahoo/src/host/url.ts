@@ -1,9 +1,8 @@
 /**
  * 图表请求的 URL 与保留期。
  *
- * 上游对每个 interval 只保留一段时间（`1m` 7 天、`5m–60m` 60 天），而核心的分页会一直
- * 往更早的 `to` 走。把起点夹进保留期有两个作用：早于保留期的请求不发（省一次往返），
- * 以及窗口永远不会超出上游能给的区间 —— 超出时上游会回错误而不是空页。
+ * 保留期（`1m` 7 天、`5m–60m` 60 天）是相对 `now` 的上游限制，不是相对 `to` 的窗口属性，
+ * 所以夹取在 `venue.ts` 里按 `now` 做；这里只负责把给定的窗口折成请求参数。
  *
  * @module dsh-invest-provider-yahoo/host/url
  */
@@ -35,11 +34,9 @@ export function chartUrl(input: {
   readonly to: number;
   readonly base?: string;
 }): string {
-  const retention = retentionMsOf(input.timeframe);
-  const start = retention === undefined ? input.from : Math.max(input.from, input.to - retention);
   const params = new URLSearchParams({
     interval: input.timeframe,
-    period1: String(Math.floor(start / 1000)),
+    period1: String(Math.floor(input.from / 1000)),
     // 上游的 period2 是右开区间：不 +1s，`to` 正好落在边界时最后一根会消失。
     period2: String(Math.floor((input.to + 1000) / 1000)),
     includePrePost: 'false',

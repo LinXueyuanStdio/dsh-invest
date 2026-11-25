@@ -23,11 +23,12 @@ describe('barsOf', () => {
   });
 
   it('null 槽位丢整行，不补 0', () => {
+    const before = barsOf(body, '1m');
     const withNulls = structuredClone(body);
     withNulls.chart.result[0].indicators.quote[0].open[0] = null;
-    const bars = barsOf(withNulls, '1m');
-    expect(bars.length).toBeGreaterThan(10);
-    expect(bars.every((bar) => Number.isFinite(bar.open))).toBe(true);
+    const after = barsOf(withNulls, '1m');
+    expect(after.length).toBe(before.length - 1);
+    expect(after.some((bar) => bar.eventTime === before[0]!.eventTime)).toBe(false);
   });
 
   it('上游 error 抛 not-covered / upstream-error', () => {
